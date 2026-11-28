@@ -73,6 +73,8 @@ _COLUMN = {
     "bank_open": "cCusBank",
     "ccustradeccode": "cCusTradeCCode",
     "self_define1": "cCusDefine1",
+    "credit_check": "bCredit",
+    "active": "bCusState",
 }
 _ABBR_LIMIT = 60
 _NAME_LIMIT = 98
@@ -472,6 +474,6 @@ CUSFIELDS_HANDLERS = {"core_cusfields": step_cusfields}
 
 def cusfields_cases() -> list[CaseSpec]:
     step = Step("core_cusfields", id_from="none")
-    title = "客户简称、地区、停用日期、收付款协议、名称、税号、联系人、开户银行、所属行业、自定义项按白名单只改请求的列并还原"
+    title = "客户简称、地区、停用日期、收付款协议、名称、税号、联系人、开户银行、所属行业、自定义项、信用控制、有效状态按白名单只改请求的列并还原"
     tags = frozenset({"arc:customer", "arc:district_class", "arc:write"})
     return [CaseSpec(_NAME, title, (), (step,), True, data=_DATA, tags=tags, routes=_ROUTES)]

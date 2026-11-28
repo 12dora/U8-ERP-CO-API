@@ -10,10 +10,16 @@ from co.client.u8co_client import KIND_NAMES, U8Call, U8CoClient
 from co.client.u8co_kinds import NOTE_KINDS  # 票据列表
 from co.client.u8co_cli_invoice import HANDLERS as INVOICE_HANDLERS  # 客户开票单位新增、删除、设默认
 from co.client.u8co_cli_invoice import add_commands as add_invoice_commands
+from co.client.u8co_cli_person_sales import HANDLERS as PERSON_SALES_HANDLERS  # 人员设置 / 取消业务员
+from co.client.u8co_cli_person_sales import add_commands as add_person_sales_commands
 from co.client.u8co_cli_head_fix import HANDLERS as HEAD_FIX_HANDLERS  # 历史发货单表头修正
 from co.client.u8co_cli_head_fix import add_commands as add_head_fix_commands
+from co.client.u8co_cli_position_clear import HANDLERS as POSITION_CLEAR_HANDLERS  # 取消货位
+from co.client.u8co_cli_position_clear import add_commands as add_position_clear_commands
 from co.client.u8co_cli_so_defines import HANDLERS as SO_DEFINES_HANDLERS  # 销售订单表头自定义项写入
 from co.client.u8co_cli_so_defines import add_commands as add_so_defines_commands
+from co.client.u8co_cli_change import HANDLERS as CHANGE_HANDLERS  # 已审核单据变更
+from co.client.u8co_cli_change import add_commands as add_change_commands
 from co.client.u8co_cli_lock import HANDLERS as LOCK_HANDLERS  # 锁定、解锁
 from co.client.u8co_cli_lock import add_commands as add_lock_commands
 from co.client.u8co_cli_openings import HANDLERS as OPENINGS_HANDLERS  # 期初记账
@@ -26,6 +32,10 @@ from co.client.u8co_cli_ia_voucher import HANDLERS as IA_VOUCHER_HANDLERS  # 存
 from co.client.u8co_cli_ia_voucher import add_commands as add_ia_voucher_commands
 from co.client.u8co_cli_gl_reverse import HANDLERS as GL_REVERSE_HANDLERS  # 红字冲销
 from co.client.u8co_cli_gl_reverse import add_commands as add_gl_reverse_commands
+from co.client.u8co_cli_gl_copy import HANDLERS as GL_COPY_HANDLERS  # 复制凭证
+from co.client.u8co_cli_gl_copy import add_commands as add_gl_copy_commands
+from co.client.u8co_cli_gl_cash_flow import HANDLERS as GL_CASH_FLOW_HANDLERS  # 现金流量录入
+from co.client.u8co_cli_gl_cash_flow import add_commands as add_gl_cash_flow_commands
 from co.client.u8co_cli_gl_transfer import HANDLERS as GL_TRANSFER_HANDLERS  # 期间损益结转、自定义转账
 from co.client.u8co_cli_gl_transfer import add_commands as add_gl_transfer_commands
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
@@ -58,13 +68,18 @@ def add_commands(sub: Any) -> None:
     _list_commands(sub)
     add_lock_commands(sub)
     add_invoice_commands(sub)
+    add_person_sales_commands(sub)
     add_head_fix_commands(sub)
+    add_position_clear_commands(sub)
     add_so_defines_commands(sub)
+    add_change_commands(sub)
     add_openings_commands(sub)
     add_periods_commands(sub)
     add_ia_commands(sub)
     add_ia_voucher_commands(sub)
     add_gl_reverse_commands(sub)
+    add_gl_copy_commands(sub)
+    add_gl_cash_flow_commands(sub)
     add_gl_transfer_commands(sub)
 
 
@@ -340,11 +355,16 @@ HANDLERS = {
 HANDLERS.update({f"gl-{op}": _cmd_gl_key for op in GL_OPS})
 HANDLERS.update(LOCK_HANDLERS)
 HANDLERS.update(INVOICE_HANDLERS)
+HANDLERS.update(PERSON_SALES_HANDLERS)
 HANDLERS.update(HEAD_FIX_HANDLERS)
+HANDLERS.update(POSITION_CLEAR_HANDLERS)
 HANDLERS.update(SO_DEFINES_HANDLERS)
+HANDLERS.update(CHANGE_HANDLERS)
 HANDLERS.update(OPENINGS_HANDLERS)
 HANDLERS.update(PERIODS_HANDLERS)
 HANDLERS.update(IA_HANDLERS)
 HANDLERS.update(IA_VOUCHER_HANDLERS)
 HANDLERS.update(GL_REVERSE_HANDLERS)
+HANDLERS.update(GL_COPY_HANDLERS)
+HANDLERS.update(GL_CASH_FLOW_HANDLERS)
 HANDLERS.update(GL_TRANSFER_HANDLERS)

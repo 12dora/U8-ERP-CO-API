@@ -35,6 +35,10 @@ FIELD_COLUMNS = (
     "cCusTradeCCode",
     "cTrade",
     "cCusDefine1",
+    "bCredit",
+    "iCusCreDate",
+    "cCusCreditCompany",
+    "bCusState",
     "cModifyPerson",
 )
 # 收货地址表里 customer_address 可能改的列：还原兜底只写这几列。

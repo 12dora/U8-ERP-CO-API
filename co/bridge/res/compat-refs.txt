@@ -8,7 +8,9 @@ _debit
 _dir
 _extradefine
 _id
+_IGlVoucherProvider
 _invalid
+_IXmlSerializable
 _name
 _pair
 _quantity
@@ -98,6 +100,7 @@ aid
 ALIAS
 alive
 all_dates
+allocate_id
 AllocateId
 allocates
 allocations
@@ -314,6 +317,7 @@ AS020302
 AS020305
 AS020306
 AS020Q
+AS020T
 AS021
 AS021Q
 AS025
@@ -439,6 +443,7 @@ bas_calendardetail
 Bas_Part
 BASE
 base_object_id
+base_qty_d
 base_qty_n
 BaseCodeOID
 baseline
@@ -516,12 +521,14 @@ bCoupon
 bCrCheckWhen
 bCreate
 bCredit
+bCreditByHead
 bCreditDate
 bcSexID
 bcTasteID
 bcus
 bCusDomestic
 bCusOverseas
+bCusState
 bd_c
 BDC6E3F0
 bDCEnd
@@ -561,7 +568,15 @@ bflag_PU
 bflag_SA
 bflag_ST
 bflag_WA
+BFMomProcess_AuditdMoSave
 BFMomProcess_GetMOGenBaseData
+BFMomProcess_GetSTApplyFlag
+BFMomProcess_GetSTFlag
+BFMomProcess_HMOSaveWithDocNoPara
+BFMOrder_LoadAuditData
+BFMOrder_LoadData
+BFMOrder_LoadMoAllocates
+BFMOrder_LoadMoAllocateSubs
 bFree1
 bFree10
 bFree2
@@ -582,6 +597,7 @@ bgift
 bGsp
 bGSPStop
 BGUIDETYPE
+bHomeBranch
 bIAFirst
 bill
 bill_code
@@ -616,6 +632,7 @@ BizObjectId
 bJustInFlag
 bJustOutFlag
 bKeepBlankMonthData
+bLimitSale
 BLOCK
 blocked
 bLPUseFree
@@ -632,6 +649,7 @@ bMasterSign
 BMERGECHECKFLAG
 bMerger
 bMMOpeningProcess
+bModifyBizData
 bmoid
 bMoneyFlag
 BMUSTCHECK
@@ -712,6 +730,7 @@ bproperty
 bPropertyCheck
 bproxyforeign
 bProxyWh
+bPsnPerson
 bPTHavePO
 bPuFirst
 BPUINFLAG
@@ -724,8 +743,11 @@ bQCInput_true
 bQryCtlSubj
 bQuality
 branch
+branch_addr
 branch_id
 branch_id_sec
+branch_person
+branch_phone
 BranchId
 BranchIdSec
 bRdBVAutoSettle
@@ -795,6 +817,7 @@ bvalueedit
 bvencargo
 bvenservice
 bverify
+bVerifyCanModify
 bvid
 bVisible
 bvouchAddordele
@@ -807,11 +830,13 @@ bXJLL
 by_customer
 by_date
 by_wh
+ByMoDId
 ByproductFlag
 bYPzKMHB
 BZAP
 BZAR
 bZDMonth
+C000
 C01
 C2F41010
 CA010101
@@ -1061,6 +1086,7 @@ cCusCCode
 cCusCMProtocol
 CCUSCODE
 cCusContactCode
+cCusCountryCode
 cCusCreditCompany
 cCusCreGrade
 cCusDefine
@@ -1090,6 +1116,7 @@ cCusPayCond
 cCusPerson
 ccuspersoncode
 cCusPhone
+cCusPortCode
 cCusPostCode
 cCusPPerson
 cCusRegCode
@@ -1238,6 +1265,8 @@ cgrprelinvcode
 cgsjkm
 CGUIDEUNIT
 cHandler
+change
+change_audited
 changed
 changed_since
 ChangeRate
@@ -1324,6 +1353,7 @@ class_grade
 class_name
 ClassName
 cleanOrphanTasks
+cleared
 ClearPosition
 cLink
 cLinkPerson
@@ -1353,6 +1383,7 @@ clsBillComponent
 cLsCancel
 clsCloseBill
 clsColAuth
+clsCommon
 clsCRMEAI
 clsDataAccess
 clsFCSumInfo
@@ -1404,6 +1435,7 @@ cModifyTime
 cmpocode
 cn_id
 cName
+cNationCode
 cNative
 cnnFrom
 cno
@@ -1450,6 +1482,7 @@ Command
 CommandText
 CommandTimeout
 comment
+commission_rate
 CommitTrans
 commoncaption
 comp
@@ -1468,6 +1501,7 @@ compatPatchVendors
 completed_qty
 ComponentId
 components
+components_audited
 ComponentSubId
 CompScrap
 ComputationGroup
@@ -1499,7 +1533,9 @@ contract
 controlled
 controlled_only
 cOperator
+copies
 cOppHead
+copy
 cORdCode
 CORDERCODE
 cOrderNo
@@ -1516,11 +1552,13 @@ CostItemName
 CostPrec
 CostSource
 CostWIPRel
+CostWIPRelFlag
 cother
 cotype
 count_24h
 count_mismatch
 counted
+country
 counts
 coutaccset
 coutbillsign
@@ -1553,6 +1591,7 @@ cpiccode
 cPIVCode
 CPOCODE
 cPOID
+cPortCode
 cPosCode
 cPosition
 cPosName
@@ -1620,6 +1659,13 @@ cReceiveBankID
 cReceiver
 cReceiverCode
 credit
+credit_by_head
+credit_check
+credit_company
+credit_days
+credit_days_check
+credit_grade
+credit_line
 CREJECTCODE
 cRelArchive
 cRelCustomer
@@ -1868,6 +1914,7 @@ DATA_TYPE
 DATABASE_DEFAULT
 database_id
 databases
+DataObjectReBuilder
 DataSource
 date_field
 date_from
@@ -2005,6 +2052,8 @@ depreciationmanner
 dept
 dept_code
 dept_id
+dept_invalid
+dept_required
 depth
 deptno
 deptscale
@@ -2226,12 +2275,18 @@ element
 email
 empty
 empty_values
+en_addr1
+en_addr2
+en_addr3
+en_addr4
 en_area
+en_name
 enabled
 enableReplicatedWrites
 enc
 encoding
 encrypted
+end_dem_date
 end_flag
 end_rank_flag
 EndDemDate
@@ -2271,6 +2326,8 @@ est
 est_amount
 estFlag
 evaluate
+EX_Nation
+EX_Port
 exact
 exceeded
 Exception
@@ -2364,6 +2421,7 @@ fchildqty
 fchildrate
 FCHKQUANTITY
 FCHKVALIDQTY
+fCommisionRate
 FCONNUM
 fconquantity
 FCONQUANTIY
@@ -2422,6 +2480,7 @@ Finish
 fInQuantity
 fInspectNum
 fInspectQuantity
+fInsueRate
 fInvalidInNum
 fInValidInQuan
 finvciqexch
@@ -2465,6 +2524,7 @@ foreigncurrencyRef
 format
 fOutNum
 fOutQuantity
+fPoArrQuantity
 fPoRetQuantity
 fPrjMatLimit
 fProcessCost
@@ -2550,6 +2610,7 @@ get_many
 getAttribute
 GetAuthString
 GetBillRuleXml
+GetCashFlowColFromDB
 getDefaltVTID
 GetDefaultVoucherDom
 GetDefaultVTID
@@ -2573,6 +2634,7 @@ GetVoucherNO
 GetVoucherTrueNO
 GetVTID
 GetVtidList
+GL0077
 GL010303
 GL010304
 GL010801
@@ -2581,6 +2643,7 @@ GL0202
 GL0203
 GL0204
 GL0208
+GL0213
 GL0214
 GL030101
 GL030301
@@ -2679,6 +2742,8 @@ history
 hold
 holdWritesWhen
 home
+home_branch
+home_branch_off
 home_currency
 hooks
 HPAP
@@ -2892,6 +2957,7 @@ iconsignmentautoid
 iCorID
 icoridlsid
 iCost
+iCostGrade
 iCostSrc
 icostsum
 iCount
@@ -3063,6 +3129,7 @@ in_approval
 in_code
 in_flight
 in_line_id
+in_workflow
 ina
 InAbsPrice
 iname
@@ -3117,6 +3184,7 @@ INSPECTID
 InstallDate
 Instance
 InstanceId
+insure_rate
 intdjnum
 integer
 internal
@@ -3164,6 +3232,7 @@ InvokeApi
 InvPosContrapose
 InvPosition
 InvPositionSum
+InvPostionPst
 iOCost
 iODif
 iOldAutoID
@@ -3304,6 +3373,7 @@ ISalePrice8
 ISalePrice9
 iSBsID
 iSBVID
+IsByproduct
 ISDATE
 isen
 IsEnum
@@ -3327,6 +3397,7 @@ ISOURCEPROORDERAUTOID
 ISOURCEPROORDERID
 isPayment
 iSProcessFee
+IsQc
 iSQuantity
 iSrcID
 IsReportApplyAuthControl
@@ -3517,6 +3588,7 @@ licenseWarnFree
 LID
 life
 limit
+limit_sale
 Line
 line_control
 line_id
@@ -3527,6 +3599,7 @@ listenPrefix
 lLife
 Load
 load_many
+LoadById
 LoadTemp
 loadXML
 Loc
@@ -3564,6 +3637,7 @@ lPreOptID
 LServer
 lUsedMonths
 LZW
+m_bAlterPO
 m_cstBFProvider
 mac
 machine_hours
@@ -3616,6 +3690,7 @@ merge_rules
 merge_sources
 MERGECHECKAUTOID
 MERGECHECKRULE
+MergeWithExclude
 message
 meta
 meta_fields
@@ -3643,12 +3718,16 @@ mnem
 mnemonic
 mny
 MO02001D
+MO02001IM
 MO02001M
 MO02001N
 MO02001Q
 MO03001CLS
 MO03001D
+MO03001IM
 MO03001UNC
+MO03002IM
+MO03002M
 MO03005Q
 MO04002_01
 MO04005_01
@@ -3666,13 +3745,16 @@ mo_update_refs
 mo_update_remap
 mo_update_snapshot
 MoAllocateId
+MoAllocates
 MoallocateSubId
+MoAllocateSubs
 MoApi
 mobile
 mobilePush
 MoClass
 MoClose
 MoCode
+MoComp
 MoCreate
 mode
 MoDelete
@@ -3705,6 +3787,7 @@ MOrder
 MOrderAdd
 MOrderAuditing
 MOrderDelete
+MOrderDetails
 MOrderLoad
 MOrderUnauditing
 MOrderUpdate
@@ -3826,6 +3909,7 @@ obj
 object
 OBJECT_NAME
 objects
+objLogin
 occur
 ODATE
 odt
@@ -3886,6 +3970,7 @@ OptionsId
 ORD
 order_execution
 OrderClose
+OrderDetails
 OrderDId
 OrderId
 orders
@@ -3962,6 +4047,7 @@ pay_condition
 PayCondition
 payday
 PBVID
+PDID
 pe21
 pending
 PER
@@ -3969,6 +4055,7 @@ per_bill
 period
 period_c
 period_close
+period_closed
 period_d
 period_end
 period_end_cancel
@@ -3987,6 +4074,7 @@ Person
 person_department_mismatch
 person_empty
 person_invalid
+person_salesperson
 PersonAuthCtrl
 personnel_id
 PersonRef
@@ -4022,10 +4110,12 @@ PO_Podetails
 PO_Pomain
 POID
 policy
+port
 pos
 pos_name
 Position
 position_adjust
+position_clear
 position_stock
 positionclass
 PositionRef
@@ -4050,6 +4140,7 @@ PREV
 preview_error
 previous
 price
+price_grade
 price_list
 primary_
 Prinvince
@@ -4098,6 +4189,7 @@ psw
 PU0205
 PU0206
 PU0207
+PU0306
 PU0310
 PU040301
 PU040302
@@ -4175,6 +4267,7 @@ QM02010101
 QM020102
 QM02010201
 QM02010203
+QM02010211
 QM020103
 QM02010301
 QM020201
@@ -4182,6 +4275,7 @@ QM02020101
 QM020202
 QM02020201
 QM02020203
+QM02020211
 QM020203
 QM02020301
 QM020601
@@ -4357,6 +4451,7 @@ recycles_24h
 Red
 red_offset
 redvouch
+ReEditVoucher
 ref
 ref_cost
 refs
@@ -4540,6 +4635,7 @@ sales
 Sales_FHD_T
 Sales_FHD_W
 sales_price_history
+salesperson
 SaleType
 SaleTypeRef
 SaleTypeXmlRs
@@ -4548,6 +4644,7 @@ sAssetName
 sAssetNum
 saunit_ichangrate
 saunit_name
+SaveCashFlowColFromXml
 Saved
 SaveVouch
 SAVouchCanSign
@@ -4642,6 +4739,7 @@ side
 Sig
 Sign_PurBill
 Sign_SaleBill
+sign_to
 signature
 signature_check
 signatureid
@@ -4728,6 +4826,7 @@ ST010803
 ST010806
 ST010807
 ST010812_01
+ST010813
 ST01130101
 ST020102_03
 ST020102_04
@@ -4751,6 +4850,7 @@ ST_SNDetail_MaOut
 STA
 START
 start_date
+start_dem_date
 StartDate
 StartDemDate
 started
@@ -4783,6 +4883,7 @@ STProxyWhFlag
 strContractCode
 strict
 string
+struct
 stunit_ichangrate
 stunit_name
 style
@@ -4934,6 +5035,7 @@ U8API
 U8APIFramework
 U8AuditWebSite
 U8CAReport
+U8CashFlow
 U8Co
 u8co_purbill
 u8co_rn
@@ -4987,6 +5089,7 @@ ufinterface
 UFLTMService
 UFMeta_
 UFMOM
+UFNoDataException
 UFPAClient
 UFQMCo
 UFQMVOCom
@@ -5054,6 +5157,7 @@ unverify_first
 unvoid
 unvouchered_ap
 unvouchered_ar
+update_in_wf
 UpdateBillForAP
 UpdateBillForAR
 UpdateByDiff
@@ -5084,6 +5188,7 @@ UserHrPersonContro
 UserID
 UserName
 USERPCO
+USERPDMO
 userToken
 Usp_MO_Close
 Usp_MO_UnClose
@@ -5104,6 +5209,7 @@ VagQuantity
 val
 vAliaName
 valid
+valid_date
 validate
 validate_only
 Value
@@ -5188,6 +5294,7 @@ voucheritems
 voucheritems_lang
 VoucherNumber
 VoucherOperate
+VoucherProvider
 vouchers
 VoucherSave2
 vouchertemplates_base

@@ -75,9 +75,25 @@ namespace U8Co
                 {
                     throw new BridgeException(400, "bad_request", "不认识操作 " + StepIo.Op(step));
                 }
+                CheckIface(step);
                 steps.Add(step);
             }
             return steps;
+        }
+
+        // iface / typelib 只给 call、get、set；形式在跑任何步骤之前就校验。
+        static void CheckIface(Dictionary<string, object> step)
+        {
+            string op = StepIo.Op(step);
+            if (op == "call" || op == "get" || op == "set")
+            {
+                IfaceSpec.From(step);
+                return;
+            }
+            if (StepIo.Present(step, "iface") || StepIo.Present(step, "typelib"))
+            {
+                throw new BridgeException(400, "bad_request", "iface、typelib 只用于 call、get、set");
+            }
         }
 
         static bool Known(string op)

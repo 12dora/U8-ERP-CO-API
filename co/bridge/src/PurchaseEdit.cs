@@ -42,18 +42,30 @@ namespace U8Co
 
         public static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
         {
+            return Edit(ctx, kind, id, head, lines, null);
+        }
+
+        // 已审核采购订单变更（VoucherChange）：同一管线；闸门要求已审核（GateChange）、m_bAlterPO、表头写变更人，
+        // 数量下限由桥核对（PurchaseChange.cs，U8 不查）。
+        public static ApiResult Change(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk ask)
+        {
+            if (ask == null)
+            {
+                throw new BridgeException(400, "bad_request", "该单据类型不支持变更");
+            }
+            return Edit(ctx, kind, id, head, lines, ask);
+        }
+
+        static ApiResult Edit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk change)
+        {
             if (kind == null || kind.Name != "purchase_order")
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
-            if (head == null)
-            {
-                head = new Dictionary<string, object>();
-            }
-            if (lines == null)
-            {
-                lines = new object[0];
-            }
+            head = head ?? new Dictionary<string, object>();
+            lines = lines ?? new object[0];
             if (head.Count == 0 && lines.Length == 0)
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
@@ -62,7 +74,14 @@ namespace U8Co
             PuFields.CheckHead(headFields);
             DropBlankCodes(lines);
             List<PuOp> ops = PuFields.Ops(lines);
-            GateMutable(ctx, kind, id);
+            if (change != null)
+            {
+                GateChange(ctx, kind, id, lines, PuFields.Contains(headFields, "nflat"));
+            }
+            else
+            {
+                GateMutable(ctx, kind, id);
+            }
             object info = null;
             object co = null;
             object[] doms = new object[2];
@@ -75,7 +94,7 @@ namespace U8Co
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 ApplyUpdate(ctx, doms, id, headFields, ops);
-                CommitSave(ctx, co, doms, (short)1, id.ToString(CultureInfo.InvariantCulture));
+                SaveEdit(ctx, co, doms, id, ops, change);
                 return AfterSaved(ctx, kind, id, doms[0]);
             }
             finally

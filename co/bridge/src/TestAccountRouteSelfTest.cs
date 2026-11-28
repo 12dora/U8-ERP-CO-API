@@ -39,6 +39,12 @@ namespace U8Co
                 "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
                 + "\"allocations\":[{\"sort_seq\":10,\"inv_code\":\"C001\",\"substitutes\":[]}]}]"
             },
+            new string[]
+            {
+                "/u8co/v1/vouchers/update", MoCompReq.TestOnly,
+                "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
+                + "\"components\":[{\"op\":\"delete\",\"allocate_id\":101}]}]"
+            },
             new string[] { ArapBadReq.Path, ArapBadReq.TestOnly, "\"action\":\"provision\"" },
             new string[] { ArapExGainReq.Path, ArapExGainReq.TestOnly, "\"flag\":\"AR\",\"currency\":\"美元\"" },
             new string[] { ArapExGainReq.CancelPath, ArapExGainReq.TestOnly, "\"flag\":\"AR\"" },

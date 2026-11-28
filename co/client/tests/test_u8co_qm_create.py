@@ -24,8 +24,8 @@ _CHECK = ("qm_incoming_check", "qm_product_check")
 _ITEMS = [{"cChkItemCode": "I01", "cChkGuideCode": "G01", "cTargetQJug": "合格"}]
 _HEAD = {"cCheckPersonCode": "P01", "project_code": "0000000001", "items": _ITEMS}
 _LINE = [{"source_line_id": 21, "quantity": 1}]
-# 产品报检单可单独弃审（桥只收 unverify），其余报检单、检验单仍不开放审核。
-_NO_VERIFY = ("qm_incoming_inspect",) + _CHECK
+# 报检单可单独弃审（桥只收 unverify），检验单仍不开放审核。
+_NO_VERIFY = _CHECK
 
 
 def _call(action: str = "") -> U8Call:
@@ -49,10 +49,11 @@ class QmCreateTests(unittest.TestCase):
         for kind in _INSPECT + _CHECK:
             self.assertIn(kind, DELETABLE_KINDS)
             self.assertIn(kind, GENERATABLE_KINDS)
-        # 来料报检单不开放单独审核、弃审（U8 只在保存时自动审核）；产品报检单只开弃审；检验单走 workflow/*。
+        # 报检单只开弃审（U8 只在保存时自动审核）；检验单走 workflow/*。
         for kind in _NO_VERIFY:
             self.assertNotIn(kind, VERIFIABLE_KINDS)
-        self.assertIn("qm_product_inspect", VERIFIABLE_KINDS)
+        for kind in _INSPECT:
+            self.assertIn(kind, VERIFIABLE_KINDS)
         for kind in _CHECK:
             self.assertIn(kind, WORKFLOW_KINDS)
         self.assertEqual(GENERATE_SOURCES["qm_incoming_inspect"], ("arrival",))

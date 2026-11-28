@@ -53,6 +53,7 @@ from co.e2e.casespec.openings_live import OPENINGS_LIVE_OPS
 from co.e2e.casespec.qm_reject import QM_REJECT_OPS
 from co.e2e.casespec.qm_reject_update import QM_REJECT_UPDATE_OPS
 from co.e2e.casespec.purchase_in_qm_reject import PURCHASE_IN_QM_REJECT_OPS
+from co.e2e.casespec.mo_comps import MO_COMPS_OPS
 from co.e2e.casespec.mo_subs_replace import MO_SUBS_REPLACE_OPS
 from co.e2e.casespec.stock_opening import STOCK_OPENING_OPS
 from co.e2e.casespec.arap_extra import ARAP_EXTRA_OPS
@@ -62,6 +63,7 @@ from co.e2e.casespec.flip import FLIP_OPS
 from co.e2e.casespec.mo_probe import MO_PROBE_OPS
 from co.e2e.casespec.notes import NOTES_OPS
 from co.e2e.casespec.stock_binned import STOCK_BINNED_OPS
+from co.e2e.casespec.stock_pos_clear import STOCK_POS_CLEAR_OPS
 from co.e2e.casespec.operator_probe import UA_PROBE_OPS
 from co.e2e.casespec.bad_debt import BAD_DEBT_OPS
 from co.e2e.casespec.bom_qty import BOM_MORE_OPS
@@ -99,9 +101,12 @@ from co.e2e.casespec.sale_blue_red import BLUE_RED_OPS
 from co.e2e.casespec.invoice_multi import INVOICE_MULTI_OPS
 from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
+from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
+from co.e2e.casespec.gl_copy import GL_COPY_OPS
+from co.e2e.casespec.gl_cash_flow import GL_CASH_FLOW_OPS
 from co.e2e.casespec.gl_transfer import GL_TRANSFER_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
@@ -255,6 +260,7 @@ _OPS.update(QM_REJECT_OPS)
 _OPS.update(QM_REJECT_UPDATE_OPS)  # 不良品处理单修改（qm_reject_update）
 _OPS.update(PURCHASE_IN_QM_REJECT_OPS)  # 采购入库参照来料不良品处理单（purchase_in_qm_reject）
 _OPS.update(MO_SUBS_REPLACE_OPS)  # 生产订单修改替换替代料（mo_subs_replace）
+_OPS.update(MO_COMPS_OPS)  # 生产订单子件增删改（mo_comps）
 # 档案写入附加核对（arc_probe）、操作员读取附加核对（operator_probe）、生产订单新增探查（mo_probe）。
 _OPS.update(ARC_PROBE_OPS)
 _OPS.update(UA_PROBE_OPS)
@@ -277,6 +283,8 @@ _OPS.update(BOM_MORE_OPS)
 _OPS.update(STOCK_MORE_OPS)
 # 有货位记录的采购入库、其他出库删除（stock_binned）。
 _OPS.update(STOCK_BINNED_OPS)
+# 取消货位（stock_pos_clear）。
+_OPS.update(STOCK_POS_CLEAR_OPS)
 # 参照来料检验单生成带货位的采购入库（qm_binned_in）。
 _OPS.update(QM_BIN_OPS)
 # 货位调整单往返（position_adjust）。
@@ -322,6 +330,8 @@ _OPS.update(SALE_OUT_NOSRC_OPS)
 _OPS.update(GL_CONTROLLED_OPS)
 # 发货单修改新增行（dispatch_add）。
 _OPS.update(DISPATCH_ADD_OPS)
+# 已审核单据变更（voucher_change）。
+_OPS.update(VOUCHER_CHANGE_OPS)
 # 红冲蓝字销售发票（sale_blue_red）。
 _OPS.update(BLUE_RED_OPS)
 # 一张销售发票参照多张发货单（invoice_multi）。
@@ -343,6 +353,10 @@ _OPS.update(EXGAIN_REPLAY_OPS)
 _OPS.update(SETTLE_REPLAY_OPS)
 # 总账红字冲销（gl_reverse）。
 _OPS.update(GL_REVERSE_OPS)
+# 总账复制凭证（gl_copy）。
+_OPS.update(GL_COPY_OPS)
+# 总账现金流量录入（gl_cash_flow）。
+_OPS.update(GL_CASH_FLOW_OPS)
 # 期间损益结转、自定义转账的核对（gl_transfer）。
 _OPS.update(GL_TRANSFER_OPS)
 # 应收 / 应付单据用例的前置：账套没有受控科目时 N/A（arap_ctl）；质量单据模板必输的自定义项（qm_tpl）。

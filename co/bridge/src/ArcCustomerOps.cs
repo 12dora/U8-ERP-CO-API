@@ -21,6 +21,8 @@ namespace U8Co
         {
             List<string> all = new List<string>(new string[] { "get", "list", "create", "update", "delete" });
             all.AddRange(Ops);
+            // 人员设置 / 取消业务员（ArcSalesperson）不是客户路由，不进 Ops（不带客户锁、客户权限和只读例外）。
+            all.Add(ArcSalesperson.Op);
             return all.ToArray();
         }
 

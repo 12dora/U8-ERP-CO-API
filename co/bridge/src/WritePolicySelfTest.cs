@@ -34,6 +34,7 @@ namespace U8Co
                 CheckParse();
                 CheckRejects();
                 CheckAllow();
+                CheckChange();
                 CheckFreezeAndWindow();
                 CheckOperators();
                 CheckLimits();
@@ -139,6 +140,19 @@ namespace U8Co
                 && (string)ex.Detail["type"] == "gl" && (string)ex.Detail["op"] == "create");
             WritePolicySnapshot open = WritePolicySnapshot.Parse(Q("{'version':1,'unlisted':'allow'}"), DateTime.UtcNow);
             Code("unlisted allow", open, Req("999", "periods", "close"), null);
+        }
+
+        // 已审核单据变更（vouchers/change）单列 op change：放行 update 不连带放行 change，反之亦然。
+        static void CheckChange()
+        {
+            WritePolicySnapshot upd = WritePolicySnapshot.Parse(
+                Q("{'version':1,'accounts':{'801':{'allow':[{'type':'purchase_order','ops':['update']}]}}}"), DateTime.UtcNow);
+            Code("update not change", upd, Req("801", "purchase_order", VoucherChange.Op), "write_not_allowed");
+            Code("update still update", upd, Req("801", "purchase_order", "update"), null);
+            WritePolicySnapshot chg = WritePolicySnapshot.Parse(
+                Q("{'version':1,'accounts':{'801':{'allow':[{'type':'dispatch','ops':['change']}]}}}"), DateTime.UtcNow);
+            Code("change allowed", chg, Req("801", "dispatch", VoucherChange.Op), null);
+            Code("change not update", chg, Req("801", "dispatch", "update"), "write_not_allowed");
         }
 
         // 第 2、3 步：冻结（全局或账套，带原因）先于时段；denyDates 整天、时段外都拒绝。

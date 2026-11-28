@@ -314,6 +314,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `arc-customer-address` | `--code` `--address` `--file`，文件 `{"fields":{"code","name","unit","default"},"expect":{...}}`（改 `name` / `unit` / `default` 时 `expect` 必填）。只改客户已有收货地址。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-add` | `--code` `--address` `--file`，文件 `{"fields":{"name","unit","default"}}`（`name` 必填）。给客户新增一个收货地址；同编码内容一致的重放不写库。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-delete` | `--code` `--address` `--file`，文件 `{"expect":{"name","unit","default"}}`（三项必填）。删除客户的一个收货地址（用于回滚新增）；被单据引用、或是默认地址且还有其它地址时被拒。写命令，可加 `--dry-run`、`--idempotency-key` |
+| `arc-person-salesperson` | `--code` `--salesperson true\|false`，可选 `--dept` `--valid-date` `--expect true\|false`（`--dept`、`--valid-date` 只在设为业务员时给）。设置或取消人员的业务员身份（取消时 U8 删除业务员档案，已在总账辅助核算中使用的人员被拒）。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-list` | `--archive`，可选 `--code-prefix` `--name-like` `--changed-since` `--after` `--limit`（最多 500）；`project` 另可 `--project-class`；`exchange_rate` 另可 `--currency`（币种名称）、`--fiscal-year`（省略时取登录日期的年份）；`fa_card` 另可 `--type-code` `--dept-code` `--include-disposed` |
 | `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
 | `stock` | 可选 `--wh` `--inv` `--batch` `--after` `--limit`（最多 500） |
@@ -373,6 +374,7 @@ doc = client.load_voucher(call, "sale_order")
 | `update_voucher(call, VoucherEdit)` | 修改 |
 | `close_voucher(call, kind, action, line_ids)` | 关闭、打开 |
 | `lock_voucher(call, kind, action)` | 销售订单锁定、解锁 |
+| `position_clear(call, kind, line_id=None)` | 取消库存单据整张或一行已指定的货位（`call.doc_id` 是单据 id，`line_id` 是表体行主键）。命令行 `position-clear --type other_out --id N [--line-id M]` |
 | `voucher_head_fix(call, HeadFix(kind, fields, expect))` | 已审核发货单表头修正（`call.doc_id` 是发货单 id；`fields` 键 `addr_code`、`person_code`，`expect` 给当前值；回滚时带正向响应的 `undo`） |
 | `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False))` | 销售订单表头自定义项写入（`call.doc_id` 是订单主键；`fields` 为 `cdefine1`–`cdefine16` 的键值，`expect` 的键须与 `fields` 完全一致，`None` 或空串表示当前为空，`empty_values` 给出额外按「空」处理的标记，`cascade=True` 同时写下游单据表头；409 `state_mismatch` 时 `U8CoStateMismatch.current` 是当前原值）。命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=文本A --expect cdefine1=` |
 | `generate_voucher(call, VoucherGen)` | 参照生单 |

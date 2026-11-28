@@ -119,6 +119,10 @@ namespace U8Co
             string t = text.Trim();
             if (t.Length == 0)
             {
+                if (col.Required && !expect)
+                {
+                    throw ArcReq.Bad(path + " 不能为空", path);
+                }
                 return t;
             }
             decimal v = ParseDecimal(t, path, expect);
@@ -152,6 +156,14 @@ namespace U8Co
 
         static void CheckRange(ArcCusCol col, decimal v, string path)
         {
+            if (col.NoHigh)
+            {
+                if (v < col.Low)
+                {
+                    throw ArcReq.Bad(path + " 必须大于等于 " + Canon(col.Low, false), path);
+                }
+                return;
+            }
             bool over = v > col.High || (col.HighOpen && v >= col.High);
             if (v < col.Low || over)
             {

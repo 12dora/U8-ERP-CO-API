@@ -52,6 +52,41 @@ namespace U8Co
             }
         }
 
+        // 子件删除（MoComp）：同一份名单，只查这一个 AllocateId（每个分支一个 ?）。
+        public static void GateAllocate(object conn, int allocateId)
+        {
+            List<string[]> found = Existing(conn);
+            if (found.Count == 0)
+            {
+                return;
+            }
+            object[] args = new object[found.Count];
+            for (int i = 0; i < args.Length; i++)
+            {
+                args[i] = allocateId;
+            }
+            string hit = Rows.Scalar(conn, ProbeIdSql(found), args);
+            if (!string.IsNullOrEmpty(hit))
+            {
+                throw new BridgeException(409, "state_mismatch", "子件已被其他单据或计划引用，不能删除（" + hit.Trim() + "）");
+            }
+        }
+
+        internal static string ProbeIdSql(List<string[]> found)
+        {
+            StringBuilder sb = new StringBuilder("select top 1 x.t from (");
+            for (int i = 0; i < found.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(" union all ");
+                }
+                sb.Append("select '").Append(found[i][0]).Append("' as t where exists (select 1 from ").Append(found[i][0])
+                    .Append(" r where r.").Append(found[i][1]).Append("=?)");
+            }
+            return sb.Append(") x").ToString();
+        }
+
         // 账套里实际有的（表、列）。
         static List<string[]> Existing(object conn)
         {

@@ -49,6 +49,8 @@ _COLUMNS = {
     "bank_open": "cCusBank",
     "ccustradeccode": "cCusTradeCCode",
     "self_define1": "cCusDefine1",
+    "credit_check": "bCredit",
+    "active": "bCusState",
 }
 _ROW = {
     "cCusCode": "C900001",
@@ -63,6 +65,10 @@ _ROW = {
     "cCusTradeCCode": "",
     "cTrade": "",
     "cCusDefine1": "",
+    "bCredit": "0",
+    "iCusCreDate": "",
+    "cCusCreditCompany": "C900001",
+    "bCusState": "1",
     "cModifyPerson": "h:mp0",
     "dModifyDate": "h:md0",
     "pubufts": "h:1",
@@ -259,10 +265,18 @@ class _Client:
             raise U8CoError(409, "sa_protocol_invalid", f"收付款协议已停用：{value}")
         fields["sa_protocol"] = code
 
+    def _check_credit(self, fields: dict) -> None:
+        if not fields or set(fields) - set(_COLUMNS) - {"credit_days", "credit_company"}:
+            raise U8CoError(400, "bad_request", "字段不合法")
+        if fields.get("credit_days", "0").startswith("-"):
+            raise U8CoError(400, "bad_request", "信用天数不能为负")
+        company = fields.get("credit_company")
+        if company and company != self.store.row["cCusCode"]:
+            raise U8CoError(409, "credit_company_invalid", "信用单位不存在")
+
     def _check(self, fields: dict) -> None:
         store = self.store
-        if not fields or set(fields) - set(_COLUMNS):
-            raise U8CoError(400, "bad_request", "字段不合法")
+        self._check_credit(fields)
         for key in ("abbrname", "name"):
             if key in fields and not str(fields[key]).strip():
                 raise U8CoError(400, "bad_request", "简称、名称不能为空")
@@ -323,6 +337,8 @@ class _Client:
         if "ccustradeccode" in want:  # 行业名称只在请求写行业编码时随它一起写
             row["cTrade"] = self.store.trades.get(target["ccustradeccode"], "")
         row["cCusDefine1"] = target["self_define1"]
+        row["bCredit"] = target["credit_check"]
+        row["bCusState"] = target["active"]
         row["cModifyPerson"] = "h:" + _OPERATOR
         row["dModifyDate"] = "h:md1"
         row["pubufts"] = "h:" + str(int(row["pubufts"][2:]) + 1)
@@ -406,6 +422,7 @@ class PureTests(unittest.TestCase):
         row = load_row(cells)
         want = {"abbrname": "甲", "district": "", "end_date": "2026-10-20", "sa_protocol": "A001", "name": "示例客户", "tax_no": ""}
         want.update({"contact": "", "bank_open": "", "ccustradeccode": "", "self_define1": ""})
+        want.update({"credit_check": "", "credit_days": "", "credit_company": "", "active": ""})
         self.assertEqual(field_view(row), want)
         self.assertEqual(field_view({"cCusSAProtocol": ""})["sa_protocol"], "")
         self.assertEqual(merged({"cDCCode": "1"}, {"cdccode": "2", "new": "3"}), {"cDCCode": "2", "new": "3"})
@@ -481,6 +498,8 @@ class ReplayTests(unittest.TestCase):
         keys = [tuple(body["fields"]) for body in _bodies(client)]
         for want in (("abbrname",), ("district",), ("end_date",), ("sa_protocol",), ("name",), ("tax_no",), ("nickname",)):
             self.assertIn(want, keys)
+        for want in (("credit_check",), ("active",), ("credit_days",), ("credit_company",)):
+            self.assertIn(want, keys)  # 信用键、状态键各来回一次，另有两个被拒绝的请求
         self.assertIn(("name", "tax_no"), keys)  # 名称 expect 不符：两键都在 fields，detail.current 也是两键
         names = [body["fields"]["name"] for body in _bodies(client) if "name" in body["fields"]]
         self.assertEqual(names, ["E2E名称示例客户有限公司", "E2E不符", "示例客户有限公司"])

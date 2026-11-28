@@ -21,6 +21,7 @@ namespace U8Co
             public string LineState = "";
             public Dictionary<string, object> State;
             public int Lines;
+            public string Wf = "";
         }
 
         public static ApiResult Confirm(QmEditJob job, QmOutcome outcome)
@@ -83,6 +84,7 @@ namespace U8Co
                 after.State = QmSql.One(conn, job.Ask.Check ? QmOthOps.ChkDocSql : QmOthOps.InsDocSql, job.Id, job.VouchType);
                 string count = "select count(*) from " + (job.Ask.Check ? "QMCHECKVOUCHERS" : "QMINSPECTVOUCHERS") + " where ID=?";
                 after.Lines = CoRows.AsId(QmSql.Scalar(conn, count, job.Id));
+                after.Wf = job.InWf ? QmWfEdit.Snapshot(conn, job) : "";
                 return after;
             }
             catch (Exception ex)
@@ -114,6 +116,10 @@ namespace U8Co
                 }
             }
             diff.AddRange(QmEditItems.Diff(job, after.Items));
+            if (job.InWf && after.Wf != job.WfState)
+            {
+                diff.Add("审批状态或待办任务变化");
+            }
             if (job.Ask.Check && after.LineState != job.LineState)
             {
                 diff.Add("报检单行累计检验数量或检验标记变化");

@@ -138,6 +138,17 @@ def check_min_datetime(value: dt.datetime, key: str) -> None:
         raise FieldValueError(key, key + " 不能早于 1753-01-01")
 
 
+class CoMoComponentChanged(BaseModel):
+    """生产订单修改（components）里改动的一个子件。"""
+
+    model_config = _OUT
+    allocate_id: int = Field(description="子件主键 AllocateId（新增的是新主键，修改、删除的不变）")
+    sort_seq: int = Field(description="子件行号")
+    inv_code: str = Field(description="子件存货编码")
+    qty: float = Field(description="子件数量（删除的是原数量）")
+    op: str = Field(description="add、update 或 delete")
+
+
 class CoMoCreatedLine(BaseModel):
     model_config = _OUT
     line_id: int = Field(description="明细主键 MoDId")
@@ -150,3 +161,6 @@ class CoMoCreatedLine(BaseModel):
         None, description="参照销售订单生单：来源销售订单行 iSOsID。其它场合省略"
     )
     cust_bom: bool | None = Field(None, description="参照销售订单生单：是否按销售订单的选配结果展开子件。其它场合省略")
+    components: list[CoMoComponentChanged] | None = Field(
+        None, description="生产订单修改带 components：这一行改动的子件。其它场合省略"
+    )

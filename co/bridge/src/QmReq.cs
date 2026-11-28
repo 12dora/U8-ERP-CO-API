@@ -31,8 +31,7 @@ namespace U8Co
         static readonly string[] ItemKeys = new string[] { "cchkitemcode", "cchkguidecode", "ccheckvalue", "ctargetqjug" };
 
         // RequestsSpecs.CheckKind 的钩子：报检单、检验单（QM01–QM04）的生单、删除改用 QM 登录，生单在登录前校验。其他返回 false。
-        // 来料报检单不开放单独审核、弃审（Verifiable 为假，vouchers/verify 在 RequestsGuard 就 400）；产品报检单
-        // 只开放弃审，action 不是 unverify 在登录前 400（QmInsUnverify）。
+        // 来料、产品报检单只开放弃审，action 不是 unverify 在登录前 400（QmInsUnverify）。
         public static bool Check(WorkItem item, string path)
         {
             // 检验单、其他报检单、其他检验单修改：同样用 QM 登录，登录前校验（QmEditReq）。

@@ -18,6 +18,8 @@ OP_NAMES = (
     "workflow", "writeoff", "voucher", "post", "process", "other", "customer_person",
     "customer_fields", "customer_address", "customer_address_add", "customer_address_delete", "head_fix",
     "so_defines", "customer_invoice_company_add", "customer_invoice_company_delete", "customer_invoice_company",
+    "copy", "person_salesperson", "position_clear", "change",
+    "cash_flow",  # 现金流量录入
 )  # fmt: skip
 
 _TOP_KEYS = frozenset(

@@ -34,11 +34,11 @@ namespace U8Co
             return where == null ? sql : sql + " AND " + where;
         }
 
-        // 请求的引用对应的写入值：空串清空（总公司留空是客户自己）；否则必须在档案里（末级 / 用途 / 未停用），返回档案里存的编码，
+        // 请求的引用对应的写入值：空串清空（总公司、信用单位留空是客户自己）；否则必须在档案里（末级 / 用途 / 未停用），返回档案里存的编码，
         // 并记下联动列要写的值。
         public static string Stored(object conn, WorkContext ctx, ArcCusFieldsAsk ask, ArcCusCol col, string wanted)
         {
-            bool head = col.Special == ArcCusCol.SpHead;
+            bool head = col.SelfDefault;
             if (wanted.Length == 0)
             {
                 Pair(ask, col, "");

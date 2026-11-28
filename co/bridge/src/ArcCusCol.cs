@@ -38,6 +38,10 @@ namespace U8Co
         public bool EndLevel;
         public bool HasRange;
         public bool HighOpen;
+        // 只有下限（没有上限）。
+        public bool NoHigh;
+        // 留空时存客户自己的编码（所属总公司、信用单位）。
+        public bool SelfDefault;
         public decimal Low;
         public decimal High;
         public string RefTable;
@@ -137,9 +141,30 @@ namespace U8Co
             Needs = new string[] { key };
             return this;
         }
+
+        public ArcCusCol NeedAll(params string[] keys)
+        {
+            Needs = keys;
+            return this;
+        }
+
+        // 只有下限的数值（含下限）。
+        public ArcCusCol Min(decimal low)
+        {
+            HasRange = true;
+            NoHigh = true;
+            Low = low;
+            return this;
+        }
+
+        public ArcCusCol SelfDef()
+        {
+            SelfDefault = true;
+            return this;
+        }
     }
 
-    // 客户字段声明表（固定顺序：响应、SQL 都按它）。不在表里的键一律拒绝；不在表里的列（信用、统计、派生、开票单位、
+    // 客户字段声明表（固定顺序：响应、SQL 都按它）。不在表里的键一律拒绝；不在表里的列（统计、派生、开票单位、
     // 部门 / 专管业务员、可修订、GSP / 许可证）不进这条路由。
     internal static class ArcCusCols
     {
@@ -186,6 +211,9 @@ namespace U8Co
             Protocols(t);
             Defines(t);
             Flags(t);
+            Credit(t);
+            Status(t);
+            Export(t);
             return t.ToArray();
         }
 
@@ -223,7 +251,7 @@ namespace U8Co
             t.Add(ArcCusCol.Ref("ccustradeccode", "cCusTradeCCode", "所属行业", 12, "TradeClass", "cTradeCCode")
                 .End("bTradeCEnd").Pair("cTrade", "cTradeCName"));
             t.Add(ArcCusCol.Ref("head_corp_code", "cCusHeadCode", "所属总公司", 20, "Customer", "cCusCode")
-                .Sp(ArcCusCol.SpHead));
+                .Sp(ArcCusCol.SpHead).SelfDef());
             t.Add(ArcCusCol.Ref("crelvendor", "cRelVendor", "对应供应商", 20, "Vendor", "cVenCode")
                 .Sp(ArcCusCol.SpVendor));
         }
@@ -305,6 +333,48 @@ namespace U8Co
             t.Add(ArcCusCol.Of(ArcCusCol.KNum, "fadvancepaymentratio", "fAdvancePaymentRatio", "预付款比例")
                 .Range(0m, 100m, false));
             t.Add(ArcCusCol.Of(ArcCusCol.KNum, "icustaxrate", "iCusTaxRate", "税率").Range(0m, 100m, true));
+        }
+
+        // 信用控制：天数与额度不能为负；信用单位留空即客户自己（U8 同样存自己的编码）。
+        static void Credit(List<ArcCusCol> t)
+        {
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "credit_check", "bCredit", "信用额度控制"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "credit_by_head", "bCreditByHead", "按总公司控制信用"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KNum, "credit_line", "iCusCreLine", "信用额度").Min(0m));
+            t.Add(ArcCusCol.Text("credit_grade", "cCusCreGrade", "信用等级", 6));
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "credit_days_check", "bCreditDate", "信用期限控制"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KInt, "credit_days", "iCusCreDate", "信用天数").Min(0m).Req());
+            t.Add(ArcCusCol.Ref("credit_company", "cCusCreditCompany", "信用单位", 20, "Customer", "cCusCode").SelfDef());
+        }
+
+        // 状态与等级：价格等级 -1 表示无（U8 客户卡片同样用 -1）。
+        static void Status(List<ArcCusCol> t)
+        {
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "active", "bCusState", "有效"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KInt, "price_grade", "iCostGrade", "价格等级").Range(-1m, 32767m, false).Req());
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "limit_sale", "bLimitSale", "限销"));
+        }
+
+        // 出口：国家、港口取自出口档案（EX_Nation、EX_Port，只查存在）；佣金率、保险费率与税率同口径（0 至 100，不含 100）；
+        // 非国内分公司时分公司地址、电话必须为空（U8 保存时会清掉），见 ArcCusCheck.CheckBranch。
+        static void Export(List<ArcCusCol> t)
+        {
+            t.Add(ArcCusCol.Ref("country", "cCusCountryCode", "国家", 10, "EX_Nation", "cNationCode"));
+            t.Add(ArcCusCol.Ref("port", "cCusPortCode", "港口", 10, "EX_Port", "cPortCode"));
+            t.Add(ArcCusCol.Text("en_name", "cCusEnName", "英文名称", 100));
+            t.Add(ArcCusCol.Text("en_addr1", "cCusEnAddr1", "英文地址1", 255));
+            t.Add(ArcCusCol.Text("en_addr2", "cCusEnAddr2", "英文地址2", 255));
+            t.Add(ArcCusCol.Text("en_addr3", "cCusEnAddr3", "英文地址3", 255));
+            t.Add(ArcCusCol.Text("en_addr4", "cCusEnAddr4", "英文地址4", 255));
+            t.Add(ArcCusCol.Of(ArcCusCol.KNum, "commission_rate", "fCommisionRate", "佣金率").Range(0m, 100m, true));
+            t.Add(ArcCusCol.Of(ArcCusCol.KNum, "insure_rate", "fInsueRate", "保险费率").Range(0m, 100m, true));
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "home_branch", "bHomeBranch", "国内分公司")
+                .NeedAll("branch_addr", "branch_phone"));
+            t.Add(ArcCusCol.Text("branch_addr", "cBranchAddr", "分公司地址", 255)
+                .NeedAll("home_branch", "branch_phone"));
+            t.Add(ArcCusCol.Text("branch_phone", "cBranchPhone", "分公司电话", 100)
+                .NeedAll("home_branch", "branch_addr"));
+            t.Add(ArcCusCol.Text("branch_person", "cBranchPerson", "分公司联系人", 50));
         }
     }
 }

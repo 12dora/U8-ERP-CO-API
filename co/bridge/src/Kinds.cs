@@ -372,7 +372,7 @@ namespace U8Co
                 Inspect("qm_other_inspect", "其他报检单", "QM11"),
                 OtherCheck()
             };
-            // 报检单、检验单可生单、删除（QmGen / QmDelete，登录子系统 QM）。报检单不开放单独审核、弃审：U8 的 confirm
+            // 报检单、检验单可生单、删除（QmGen / QmDelete，登录子系统 QM）。报检单不开放单独审核：U8 的 confirm
             // 对报检单总是失败（QMINSPECTVOUCHER 没有 IVERIFYSTATE 列），只在保存时自动审核；删除时 QmDelete 先弃审。
             QmWrite(qm[0], false, "arrival");
             QmWrite(qm[1], false, "production_order");
@@ -396,8 +396,10 @@ namespace U8Co
             // 不良品处理单可修改（vouchers/update，QmRejEdit：表头日期与自定义项，处理行可增删改）。
             qm[4].Updatable = true;
             qm[5].Updatable = true;
-            // 产品报检单可单独弃审（只收 unverify，QmInsUnverify；审核仍 400）。不开放修改：
+            // 来料、产品报检单可单独弃审（只收 unverify，QmInsUnverify；审核仍 400）。不开放修改：
             // VoucherOperate("update") 报「表体行数必须大于0行！」或「更新发退货报检单失败！」。
+            qm[0].Verifiable = true;
+            qm[0].VerifySub = QmCo.LoginSub;
             qm[1].Verifiable = true;
             qm[1].VerifySub = QmCo.LoginSub;
             return qm;

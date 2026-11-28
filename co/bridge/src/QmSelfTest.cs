@@ -21,7 +21,7 @@ namespace U8Co
             QmOtherSelfTest.Run();
             // 质量单据修改。
             QmEditSelfTest.Run();
-            // 产品报检单单独弃审。
+            // 来料、产品报检单单独弃审。
             QmInsUnverifySelfTest.Run();
             // 产品检验单合并检验。
             QmMergeSelfTest.Run();

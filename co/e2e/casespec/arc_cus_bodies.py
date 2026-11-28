@@ -83,6 +83,10 @@ def field_view(row: dict[str, str]) -> dict[str, str]:
         "bank_open": cell(row, "cCusBank"),
         "ccustradeccode": cell(row, "cCusTradeCCode"),
         "self_define1": cell(row, "cCusDefine1"),
+        "credit_check": cell(row, "bCredit"),
+        "credit_days": cell(row, "iCusCreDate"),
+        "credit_company": cell(row, "cCusCreditCompany"),
+        "active": cell(row, "bCusState"),
     }
 
 

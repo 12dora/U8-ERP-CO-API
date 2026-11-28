@@ -3,6 +3,7 @@ namespace U8Co
     // 质量单据修改的闸门（全部在 U8 调用之前）。U8 自己不拦：已审核的其他报检单照样能改（也不盖修改人），
     // 所以下面每一条都由桥判断，不自动弃审（弃审是另一项状态变化，调用方要自己先做）。
     // 检验单（QM03 / QM04 / QM15）：受审批流控制且已提交或已审核、未受控却在途 409 workflow_enabled（先在 workflow/* 撤回或弃审）；
+    // 例外：来料 / 产品检验单受控、在审批中（未审核、有在途流程）时，功能权限、流程允许修改、当前待办人三项都过则放行（QmWfEdit）；
     // 已审核 409（其他检验单可经 vouchers/verify 弃审）；已入库（FSUMQUANTITY、各类入库行的 iCheckIdBaks）、已生成不良品处理单
     // （BREJFLAG、QMREJECTVOUCHER.CHECKID）409。其他报检单（QM11）：已审核 409（先弃审）；已有其他检验单 409。
     internal static class QmEditGate
@@ -15,7 +16,7 @@ namespace U8Co
 
         public static void Check(object conn, QmEditJob job, int id)
         {
-            RequireOpen(job);
+            RequireOpen(conn, job, id);
             if (QmSql.Dec(CoRows.Col(job.Doc, "FSUMQUANTITY")) > 0m)
             {
                 throw new BridgeException(409, "state_mismatch", job.Title + "已入库，不能修改");
@@ -33,11 +34,17 @@ namespace U8Co
         }
 
         // 审批流与审核状态：受控且已提交（iVerifyStateNew 不为 0）或已审核，或未受控却在途，都按审批流处理。
-        static void RequireOpen(QmEditJob job)
+        // 来料 / 产品检验单在审批中（受控、已提交、未审核）且桥侧检查都过（QmWfEdit）时放行，其余照旧。
+        static void RequireOpen(object conn, QmEditJob job, int id)
         {
             bool wf = Flag(CoRows.Col(job.Doc, "IsWfControlled"));
             bool moving = QmSql.Dec(CoRows.Col(job.Doc, "iVerifyStateNew")) != 0m;
             bool verified = CoRows.Col(job.Doc, "CVERIFIER").Length > 0;
+            if (QmWfEdit.Applies(job.Ask.Kind.Name, wf, moving, verified) && QmWfEdit.Running(conn, job.VouchType, id))
+            {
+                QmWfEdit.Require(conn, job, id);
+                return;
+            }
             if (moving || (wf && verified))
             {
                 throw new BridgeException(409, "workflow_enabled",

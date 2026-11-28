@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.co_doctext import section
 from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _qty, _text
+from u8co_api.co_models_mo_comps import COMPS_HELP, check_line, check_mix, has_components
 from u8co_api.co_models_mo_subs import check_allocations
 
 LINES_MAX = 50
@@ -17,7 +18,9 @@ _HEAD = {"remark": 255}
 _LINE_TEXT = {"due_date": 10, "remark": 255, "inv_code": 60}
 _NO_START = "暂不支持修改开工日期（U8 重建子件时不重算需求日期）"
 _DEFINES = {f"define{n}": 60 for n in (22, 23, 24, 25)} | {f"define{n}": 120 for n in range(28, 34)}
-_LINE_KEYS = {"op": 0, "line_id": 0, "qty": 0, "start_date": 0, "allocations": 0, **_LINE_TEXT, **_DEFINES}
+_LINE_KEYS = {
+    "op": 0, "line_id": 0, "qty": 0, "start_date": 0, "allocations": 0, "components": 0, **_LINE_TEXT, **_DEFINES
+}
 _NOT_EMPTY = ("remark", "inv_code", *_DEFINES)
 MO_UPDATE_HELP = section(
     "生产订单（production_order，id 是 MoId）",
@@ -37,6 +40,7 @@ MO_UPDATE_HELP = section(
         "行上可带 allocations（每项 sort_seq、inv_code 定位子件，substitutes 整组替换该子件的替代料，空数组清空；"
         "替代料每项同物料清单，另收 defines）；只带 allocations 的行也算修改，只改替代料时不调用 U8；"
         "带 allocations 的请求只对配置为测试账套的账套开放（403 test_account_only / feature_disabled）",
+        *COMPS_HELP,
         "回读子件数、数量、关联列或替代料对不上时 504 outcome_unknown",
     ),
 )
@@ -58,6 +62,8 @@ def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> b
     seen: set[int] = set()
     for row in rows:
         _check_line(row, seen)
+    if has_components(rows):
+        check_mix(head, rows)
     return True
 
 
@@ -67,6 +73,10 @@ def _check_line(row: dict, seen: set[int]) -> None:
         raise ValueError("生产订单修改暂不能新增或删除行，请在 U8 客户端修改")
     if op != "update":
         raise ValueError("op 只能是 update")
+    if _get(row, "components") is not None:
+        _line_id(_get(row, "line_id"), seen)
+        check_line(row)
+        return
     _only(row, _LINE_KEYS)
     _line_id(_get(row, "line_id"), seen)
     if not any(value is not None for key, value in row.items() if key.lower() not in ("op", "line_id")):

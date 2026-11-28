@@ -110,7 +110,7 @@ namespace U8Co
             Bound bound = Bind(run, StepIo.List(step, "args"));
             ApplyNull(bound, StepIo.List(step, "dispatch_null"));
             int[] refs = Refs(StepIo.List(step, "byref"), bound.Args.Length);
-            object ret = Invoke(target, method, bound.Args, refs);
+            object ret = Invoke(target, IfaceSpec.From(step), method, bound.Args, refs);
             WriteBack(run, bound, refs);
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, ret, line);
@@ -119,8 +119,13 @@ namespace U8Co
             ProbeOut.Emit(line);
         }
 
-        static object Invoke(object target, string method, object[] args, int[] refs)
+        // iface 给出时经该具名接口调用，否则走缺省 IDispatch。
+        static object Invoke(object target, IfaceSpec spec, string method, object[] args, int[] refs)
         {
+            if (spec != null)
+            {
+                return ProbeIface.Call(target, spec, method, args, refs);
+            }
             if (refs == null)
             {
                 return ComUtil.Call(target, method, args);
@@ -131,7 +136,9 @@ namespace U8Co
         static void Get(ProbeRun run, Dictionary<string, object> step)
         {
             object target = run.NeedRef(StepIo.Req(step, "target"));
-            object value = ComUtil.Get(target, StepIo.Req(step, "prop"));
+            IfaceSpec spec = IfaceSpec.From(step);
+            string prop = StepIo.Req(step, "prop");
+            object value = spec == null ? ComUtil.Get(target, prop) : ProbeIface.Get(target, spec, prop);
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, value, line);
             ProbeOut.Scalar(line, value);
@@ -145,7 +152,17 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "缺少 value");
             }
             object target = run.NeedRef(StepIo.Req(step, "target"));
-            ComUtil.Set(target, StepIo.Req(step, "prop"), Arg(run, step["value"]));
+            IfaceSpec spec = IfaceSpec.From(step);
+            string prop = StepIo.Req(step, "prop");
+            object value = Arg(run, step["value"]);
+            if (spec == null)
+            {
+                ComUtil.Set(target, prop, value);
+            }
+            else
+            {
+                ProbeIface.Set(target, spec, prop, value);
+            }
             ProbeOut.Emit(ProbeOut.Begin(run, step, true));
         }
 

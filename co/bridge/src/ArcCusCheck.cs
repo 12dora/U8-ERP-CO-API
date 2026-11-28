@@ -11,6 +11,10 @@ namespace U8Co
         // 名称是否要求唯一取决于账套参数（AccInformation，系统 AA、编号 79、RptCusName=1），与 U8 的 CheckCusNameMul 一致。
         internal const string NameFlagSql = "SELECT cValue AS v FROM AccInformation"
             + " WHERE cSysID=N'AA' AND cID=N'79' AND cName=N'RptCusName' AND cValue=N'1'";
+        // 分公司三个键：非国内分公司时地址、电话必须为空。
+        internal const string HomeBranch = "home_branch";
+        internal const string BranchAddr = "branch_addr";
+        internal const string BranchPhone = "branch_phone";
         internal const string NameTakenSql = "SELECT TOP 1 LTRIM(RTRIM(cCusCode)) AS code FROM Customer"
             + " WHERE cCusName=? AND cCusCode<>?";
 
@@ -27,6 +31,7 @@ namespace U8Co
                 }
             }
             CheckDates(ask, cur, created);
+            CheckBranch(ask, cur);
             CheckAbbr(conn, ask, cur);
             CheckName(conn, ask, cur);
             ArcCusRefs.CheckHeadInvoice(conn, ask, cur);
@@ -36,7 +41,7 @@ namespace U8Co
         static string Stored(
             object conn, WorkContext ctx, ArcCusFieldsAsk ask, ArcCusCol col, string wanted, string current)
         {
-            if (col.Special == ArcCusCol.SpHead && wanted.Length == 0)
+            if (col.SelfDefault && wanted.Length == 0)
             {
                 wanted = ask.Self;
             }
@@ -53,6 +58,28 @@ namespace U8Co
                 return ArcCusDefine.Check(conn, col, wanted);
             }
             return wanted;
+        }
+
+        // 国内分公司为 0 时分公司地址、电话必须为空（U8 保存时会清掉，这里不替调用方清，直接拦）：只拦这次请求造成的新状态，
+        // 旧数据里已有的组合原样保留。
+        internal static void CheckBranch(ArcCusFieldsAsk ask, Dictionary<string, string> cur)
+        {
+            string[] keys = new string[] { BranchAddr, BranchPhone };
+            if (!ask.Fields.ContainsKey(HomeBranch) && !ask.Fields.ContainsKey(keys[0]) && !ask.Fields.ContainsKey(keys[1]))
+            {
+                return;
+            }
+            string home = Effective(ask, cur, HomeBranch);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string now = Effective(ask, cur, keys[i]);
+                bool moved = home != cur[HomeBranch] || now != cur[keys[i]];
+                if (home == "0" && now.Length > 0 && moved)
+                {
+                    throw new BridgeException(409, "home_branch_off", "国内分公司为 0 时不能填写分公司地址、电话，请先清空或同时设置 home_branch 为 1",
+                        FieldPath.Join("fields", keys[i]));
+                }
+            }
         }
 
         // 停用日期不早于发展日期（发展日期为空时不早于建档日期）：请求改了其中任何一个、结果与当前值不同、停用日期非空时才查。

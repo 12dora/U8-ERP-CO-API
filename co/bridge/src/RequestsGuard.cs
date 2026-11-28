@@ -20,6 +20,8 @@ namespace U8Co
             map.Add(LockPath, GuardLock);
             map.Add(VoucherHeadFix.Path, VoucherHeadFix.GuardKind);
             map.Add(VoucherSoDefines.Path, VoucherSoDefines.GuardKind);
+            map.Add(VoucherChange.Path, VoucherChange.GuardKind);
+            map.Add(StockPosClear.Path, StockPosClear.GuardKind);
             return map;
         }
 
@@ -39,7 +41,7 @@ namespace U8Co
             }
             if (!kind.Verifiable)
             {
-                // 报检单另给原因（QmVerify.RefuseText）。
+                // 消息见 QmVerify.RefuseText。
                 throw new BridgeException(400, "bad_request", QmVerify.RefuseText(kind));
             }
         }

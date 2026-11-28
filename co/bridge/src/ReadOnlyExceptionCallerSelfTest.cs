@@ -45,7 +45,7 @@ namespace U8Co
         static void CheckParse()
         {
             string[] ro = new string[] { Listed };
-            Expect("roc caller ops", ConfigRulesReadOnly.CallerOps.Length == 6 && HasCallerOps());
+            Expect("roc caller ops", ConfigRulesReadOnly.CallerOps.Length == 7 && HasCallerOps());
             ReadOnlyExceptionRule[] rules = ReadOnlyExceptionSelfTest.Parse(Rule("create", So), ro);
             Expect("roc parse", rules.Length == 1 && rules[0].Operators == null && rules[0].Callers.Length == 1
                 && rules[0].Callers[0] == App && rules[0].Voucher == So);
@@ -53,7 +53,7 @@ namespace U8Co
 
         static bool HasCallerOps()
         {
-            string[] want = new string[] { "create", "update", "close", "verify", "generate", "delete" };
+            string[] want = new string[] { "create", "update", "close", "verify", "generate", "delete", "change" };
             for (int i = 0; i < want.Length; i++)
             {
                 if (Array.IndexOf(ConfigRulesReadOnly.CallerOps, want[i]) < 0)

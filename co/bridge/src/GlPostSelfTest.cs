@@ -21,6 +21,9 @@ namespace U8Co
             GlUnpostSelfTest.Run();
             // 红字冲销（GlReverseSelfTest）同上。
             GlReverseSelfTest.Run();
+            GlCopySelfTest.Run();
+            // 现金流量录入（GlCashFlowSelfTest，含 ComIface 的参数打包）。
+            GlCashFlowSelfTest.Run();
             // 期间损益结转、自定义转账（GlTransferSelfTest）同上。
             GlTransferSelfTest.Run();
         }

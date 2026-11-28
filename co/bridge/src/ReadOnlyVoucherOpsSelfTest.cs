@@ -62,12 +62,22 @@ namespace U8Co
 
         static void CheckRegistry()
         {
-            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 8
+            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 9
                 && ReadOnlyVoucherOps.VoucherOf("verify", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("create", Dl) == null
                 && ReadOnlyVoucherOps.VoucherOf(VoucherHeadFix.Op, null) == VoucherHeadFix.Kind
                 && ReadOnlyVoucherOps.VoucherOf("create", null) == null && ReadOnlyVoucherOps.Find("lock") == null);
             CheckRegistryDelete();
             CheckRegistrySources();
+            CheckRegistryChange();
+        }
+
+        // 变更 change：发货单、销售订单、采购订单，不固定类型；放行 update 不连带放行（ClassOps 只有 change）。
+        static void CheckRegistryChange()
+        {
+            ReadOnlyVoucherOps.Row chg = ReadOnlyVoucherOps.Find(VoucherChange.Op);
+            Expect("rov change row", chg != null && !chg.Fixed && chg.Kinds.Length == 3 && chg.ClassOps.Length == 1
+                && chg.ClassOps[0] == VoucherChange.Op && ReadOnlyVoucherOps.VoucherOf(VoucherChange.Op, "purchase_order") == "purchase_order"
+                && ReadOnlyVoucherOps.VoucherOf(VoucherChange.Op, null) == null);
         }
 
         // delete 一行：销售订单、发货单两种单据类型，不限生单来源与 action。

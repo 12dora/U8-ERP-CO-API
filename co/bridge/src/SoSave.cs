@@ -204,13 +204,19 @@ namespace U8Co
 
         public static void SaveModify(object conn, object co, object[] doms, WorkItem item, SalePins pins)
         {
+            SaveModify(conn, co, doms, item, pins, null);
+        }
+
+        // kept 不为 null 是变更（已审核订单，VoucherChange）：Save 状态 2，提交前再跑 kept（仍已审核）。
+        public static void SaveModify(object conn, object co, object[] doms, WorkItem item, SalePins pins, StockCheck kept)
+        {
             bool open = false;
             try
             {
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
-                object[] args = new object[] { doms[0], doms[1], (short)1, "" };
+                object[] args = new object[] { doms[0], doms[1], kept != null ? (short)2 : (short)1, "" };
                 object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
                 item.TranAfter = CoTrans.Count(conn);
                 string msg = ret == null ? "" : Convert.ToString(ret);
@@ -222,6 +228,10 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 SalePins.Settle(conn, item, pins, 0, "");
+                if (kept != null)
+                {
+                    StockCall.AfterCheck(conn, item, kept, "销售订单变更");
+                }
                 CoTrans.CommitSeen(conn);
                 open = false;
             }

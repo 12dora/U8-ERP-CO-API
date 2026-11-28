@@ -11,6 +11,7 @@ namespace U8Co
     // 子件数量等于原值或按新行数量重算的值，否则 504 outcome_unknown（MOrderUpdate 会重写全部子件，不能悄悄丢用料）。
     // API 自己开 TransactionScope 提交，不包 CoTrans。见 docs/u8-notes.md「生产订单修改」。
     // 行上带了 allocations（调用方给的替代料）是第二级写入（TestAccountGate）；只改替代料时不调用 U8（MoUpdateSubsWrite）。
+    // 行上带了 components（子件增删改）的请求整个交给 MoComp（BF 保存，保留 AllocateId），也是第二级写入。
     internal static class MoUpdate
     {
         public const string UpdateRule = "write:production_order:update";
@@ -36,6 +37,11 @@ namespace U8Co
             }
             MoUpdateAsk ask = MoUpdateReq.Parse(head, lines);
             MoUpdateSubsReq.RequireTier(ctx.Item, ask);
+            if (ask.HasComps)
+            {
+                // 子件增删改走 U8 卡片同一套 BF 保存（MoComp），不走 MOrderUpdate。
+                return MoComp.Run(ctx, kind, id, ask);
+            }
             PermContext perm = PermCheck.Of(ctx);
             PermRule rule = PermRegistry.ForKey(UpdateRule);
             PermCheck.RequireRule(perm, rule);

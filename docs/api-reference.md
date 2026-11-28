@@ -102,11 +102,13 @@
 | POST | `vouchers/verify` | 写 | 按类型审核、弃审 |
 | POST | `vouchers/create` | 写 | 新增 |
 | POST | `vouchers/update` | 写 | 修改 |
+| POST | `vouchers/change` | 写 | 变更已审核的发货单、销售订单、采购订单，保存后仍为已审核（§8） |
 | POST | `vouchers/delete` | 写 | 删除 |
 | POST | `vouchers/close` | 写 | 关闭、打开 |
 | POST | `vouchers/lock` | 写 | 销售订单锁定、解锁（§10；采购订单不支持） |
 | POST | `vouchers/head_fix` | 写 | 历史发货单表头修正：只改已审核发货单的收货地址编码、业务员，按规则同步下游销售出库单、销售发票和应收明细的业务员（§8；只读账套上须有只读例外） |
 | POST | `vouchers/so_defines` | 写 | 销售订单表头自定义项回写：按调用方给的列、值只改销售订单表头的文本自定义项（`cdefine1`–`cdefine16`），可选连带下游单据表头；已审核的订单也能写（§8；只读账套上须有只读例外） |
+| POST | `vouchers/position_clear` | 写 | 取消库存单据整张或一行已指定的货位，单据本身保留（§8） |
 | POST | `vouchers/generate` | 写 | 参照生单 |
 | POST | `notes/get` | 读 | 读一张应收 / 应付票据及其处理记录（§16） |
 | POST | `notes/create` | 写 | 票据登记，同时生成收款单；应付票据（生成付款单）是第二级（§16） |
@@ -139,18 +141,21 @@
 | POST | `gl/vouchers/create`、`update`、`void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete` | 写 | 总账凭证写操作 |
 | POST | `gl/vouchers/post` | 写 | 总账记账（§14） |
 | POST | `gl/vouchers/reverse` | 写 | 红字冲销：整张复制一张已记账的凭证、金额取负（§14） |
+| POST | `gl/vouchers/copy` | 写 | 复制凭证：把一张凭证的分录复制成新的总账凭证，可一次复制多份（§14） |
+| POST | `gl/vouchers/cash_flow` | 写 | 现金流量录入：整张替换一张已有凭证的现金流量，已审核、已记账的凭证也可以（§14） |
 | POST | `gl/vouchers/unpost` | 写（第二级） | 取消记账，恢复到最近一次记账之前（§14） |
 | POST | `gl/transfer/pnl`、`gl/transfer/custom` | 写（第二级） | 期间损益结转、自定义转账：按 U8 的转账定义生成结转凭证（§14） |
 | POST | `archives/get`、`archives/list` | 读 | 基础档案读取、列表 |
 | POST | `archives/create`、`update`、`delete` | 写 | 基础档案写操作 |
 | POST | `archives/customer_person` | 写 | 修改客户专管业务员（只改 `cCusPPerson`，条件满足时一并改分管部门和 `Customer_Auth`；§15） |
-| POST | `archives/customer_fields` | 写 | 按白名单修改客户档案列（名称、简称、联系方式、银行、结算、协议、分类与行业、总公司、发展 / 停用日期、自定义项、对应供应商、标志位、扣率税率；只改请求里列出的列；§15） |
+| POST | `archives/customer_fields` | 写 | 按白名单修改客户档案列（名称、简称、联系方式、银行、结算、协议、分类与行业、总公司、发展 / 停用日期、自定义项、对应供应商、标志位、扣率税率、信用控制、有效状态与价格等级、出口信息；只改请求里列出的列；§15） |
 | POST | `archives/customer_address` | 写 | 修改客户已有收货地址的编码、名称、收货单位、默认标志（`CusDeliverAdd`；§15） |
 | POST | `archives/customer_address_add` | 写 | 给客户新增一个收货地址（`CusDeliverAdd`；§15） |
 | POST | `archives/customer_address_delete` | 写 | 删除客户的一个收货地址，`expect` 为并发核对；用于回滚新增（§15） |
 | POST | `archives/customer_invoice_company_add` | 写 | 给客户新增一个开票单位（`sa_invoicecustomers`；§15） |
 | POST | `archives/customer_invoice_company_delete` | 写 | 删除客户的一个开票单位，默认行不能删，`expect` 为并发核对；用于回滚新增（§15） |
 | POST | `archives/customer_invoice_company` | 写 | 设置客户的默认开票单位，同事务更新客户的 `cInvoiceCompany`（§15） |
+| POST | `archives/person_salesperson` | 写 | 设置或取消人员的业务员身份（U8「设置业务员」，走人员档案 EAI 修改；§15） |
 | POST | `archives/get_many` | 读 | 一次按编码读同一档案的 1 到 20 条（§28） |
 | POST | `archives/resolve` | 读 | 按名称、简称、助记码查编码，一次最多 20 项（§24） |
 | POST | `idempotency/get` | 读 | 按幂等键查第一次请求的结果（§20） |
@@ -227,7 +232,7 @@
 | `material_out` | 材料出库单 | 是 | 是 | 无来源 | 是 | 是 | | `production_order` | `AutoID` |
 | `production_order` | 生产订单 | SQL | 是（U8 API） | 是（U8 API；ATO 用 §11） | 是（U8 API，§8） | 是（U8 API） | 是 | `sale_order`（ATO，§11） | `MoDId` |
 | `bom` | 物料清单（标准 BOM） | SQL | 是（U8 API） | 是（U8 API） | 是（U8 API） | 是（U8 API） | | | `sort_seq`（§8） |
-| `qm_incoming_inspect` | 来料报检单（QM01） | SQL | 保存时自动 | 生单 | | 是 | | `arrival` | `AUTOID` |
+| `qm_incoming_inspect` | 来料报检单（QM01） | SQL | 保存时自动；可单独弃审 | 生单 | | 是 | | `arrival` | `AUTOID` |
 | `qm_product_inspect` | 产品报检单（QM02） | SQL | 保存时自动；可单独弃审 | 生单 | | 是 | | `production_order` | `AUTOID` |
 | `qm_incoming_check` | 来料检验单（QM03） | SQL | 审批流 | 生单 | 只改表头 | 是 | | `qm_incoming_inspect` | `AUTOID`（报检单表体） |
 | `qm_product_check` | 产品检验单（QM04） | SQL | 审批流 | 生单 | 只改表头 | 是 | | `qm_product_inspect` | `AUTOID`（报检单表体） |
@@ -246,7 +251,7 @@
 
 质量单据：
 
-- 报检单（QM01、QM02）没有审批流，不能修改、关闭，也不开放单独审核：U8 在保存时按选项自动审核，删除时桥先弃审（§6、§9）；产品报检单可单独弃审（§6）。
+- 报检单（QM01、QM02）没有审批流，不能修改、关闭，也不开放单独审核：U8 在保存时按选项自动审核，删除时桥先弃审（§6、§9）；来料、产品报检单可单独弃审（§6）。
 - 检验单（QM03、QM04）的审核走 `workflow/*`，可修改表头（§8「质量单据」），不能关闭。
 - 不良品处理单（QM05、QM06）可参照检验单生单、修改、删除；不受审批流控制的可直接审核、弃审，受控的走 `workflow/*`。
 - 其他报检单（QM11）、其他检验单（QM15）没有来源单据、没有审批流（`IsWfControlled` 恒为 0，`workflow/*` 400）。其他报检单可无来源新增（§7）、审核、弃审、删除；其他检验单可参照其他报检单生单（§11）、审核、弃审、删除；两者都可修改表头。
@@ -364,8 +369,8 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 
 ### 质量
 
-- 报检单不开放单独审核。来料报检单（`qm_incoming_inspect`）审核、弃审都 400 `bad_request`「来料报检单不支持单独审核、弃审（保存时由 U8 自动审核；删除时桥会先弃审）」（经 API 时请求校验就失败）。产品报检单（`qm_product_inspect`）只收 `action=unverify`，`verify` 400「产品报检单只支持弃审（action=unverify）：审核由 U8 在保存时按选项自动完成」（经 API 时请求校验就失败，直接调桥在登录前 400）。
-- 产品报检单弃审走 `VoucherOperate(…, "unconfirm", …)`（同删除前的弃审，U8 自己提交，预演只做校验），要求已审核（409「单据未审核」）且还没有检验单（行累计检验数量大于 0 或有检验单关联，409「已有检验单，不能弃审」）；回读同删除。弃审后接口不能再审核，也不能修改（§8「质量单据」），只能删除或在 U8 客户端处理。功能权限 `QM02020107`，数据权限按每行存货、仓库和表头部门。
+- 报检单（`qm_incoming_inspect`、`qm_product_inspect`）不开放单独审核，只收 `action=unverify`。`verify` 400 `bad_request`：来料报检单「来料报检单不支持单独审核、弃审（保存时由 U8 自动审核；删除时桥会先弃审）」，产品报检单「产品报检单只支持弃审（action=unverify）：审核由 U8 在保存时按选项自动完成」（经 API 时请求校验就失败，直接调桥在登录前 400）。
+- 报检单弃审走 `VoucherOperate(…, "unconfirm", …)`（同删除前的弃审，U8 自己提交，预演只做校验）。U8 不拒绝重复弃审，由桥在调用前核对：要求已审核（409 `state_mismatch`，来料「来料报检单未审核」、产品「单据未审核」）且还没有检验单（行累计检验数量大于 0 或有检验单关联，409 `state_mismatch`，来料「已生成检验单，不能弃审」、产品「已有检验单，不能弃审」）；回读同删除。来料报检单弃审不退回到货行的已报检数量（`fInspectQuantity`），删除报检单时才退回。弃审后接口不能再审核，也不能修改（§8「质量单据」），只能删除或在 U8 客户端处理。功能权限来料 `QM02010107`、产品 `QM02020107`，数据权限按每行存货、仓库和表头部门，来料另按供应商。
 - 报检单只在保存时按质量选项（来料 `bArrInspectAutoVerify`、产品 `bProInspectAutoVerify`）自动审核，U8 组件的审核对未审核的报检单无效（`u8-notes.md`「质量单据新增」）。选项关闭的账套里经本服务生成的报检单是未审核的，不能用来生成检验单。
 - 检验单（QM03、QM04）不能直接审核，请用 `workflow/*`。经 API 时请求校验就失败（400「请求参数无效」）；直接调桥 400「该单据类型不支持直接审核」。
 - 不良品处理单（`qm_incoming_reject`、`qm_product_reject`）：U8 质量管理组件的 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），登录子系统 `QM`，由 U8 自己提交（不在桥的事务里）。受审批流控制（`IsWfControlled=1`）或已提交审批（`iVerifyStateNew` 非 0）的 409 `workflow_enabled`，请用 `workflow/*`。审核要求未审核，弃审要求已审核且没有下游（同删除的下游判断），否则 409 `state_mismatch`。U8 拒绝时 409 `u8_rejected`（`ErrBag` 原文）；U8 报单据不存在或没有数据权限时 404。调用后在新连接上回读审核人（`CVERIFIER`），回读失败或调用异常且状态未到 504 `outcome_unknown`。响应另有顶层 `verified_by`、`verified_at`（弃审后为空串）。功能权限：来料 `QM02010305` 审核、`QM02010307` 弃审，产品 `QM02020305`、`QM02020307`；数据权限按表头供应商、存货、仓库。
@@ -755,6 +760,22 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 成功响应同新增：`lines`、`allocates`（全部行的子件行数）、`details`（每行 `line_id`、`sort_seq`、`inv_code`、`qty`、`status`、`allocates`），另有 `changed`（本次改动的行数，含只改了替代料的行）；替代料改了时另给 `allocations`（这些子件回读的值：`line_id`、`allocate_id`、`sort_seq`、`inv_code`、`substitutes`，`substitutes` 形状同读取）。API 模型为 `CoUpdateOut`。调用了 U8 时子件 `AllocateId` 会变。
 - 已在测试账套实测：固定用量（`FVFlag=2`）、带子件损耗率的子件改数量后，U8 写入的数量等于上述算法；已审核订单改后仍为已审核；领料后修改时已领量带到新子件。尚未验证：Load 的数量精度是否就是 `iStrsQuanDecDgt`；主用量与辅用量 × 换算率严格相等时辅计量子件改数量的写入；小数位多于件数精度的子件换算率写回；替代料写回与替换（U8 客户端显示和「用替代料出库」是否认 SQL 插入的替代料）。
 
+#### 生产订单子件增删改（`components`）
+
+行上带 `components` 时整个请求改走 U8 生产订单卡片子件页同一套组件（`UFSoft.U8.U8M.BFDispatcher.MOMExecutor`）：装载整张订单（未审核 `BFMOrder_LoadData`，已审核 `BFMOrder_LoadAuditData`，每行并入子件和替代料），在数据集上只改请求涉及的子件，再保存（未审核 `BFMomProcess_HMOSaveWithDocNoPara`，已审核 `BFMomProcess_AuditdMoSave`，状态保持已审核）。U8 自行提交，不在桥的事务里。没动的子件保留 `AllocateId` 和全部列，不改写材料出库引用。
+
+- 行写成 `{"op": "update", "line_id": <MoDId>, "components": [...]}`，只能有这三个键；同一请求里不能再改行字段（`qty`、`due_date`…）、表头 `remark` 或替代料 `allocations`（400，分两次提交）。`components` 1 到 200 项，`allocate_id` 在整个请求里不能重复。
+- `op: "update"`：`allocate_id`（`mom_moallocate.AllocateId`）必填；`inv_code` 可作核对值，与子件当前存货不同 409 `state_mismatch`；至少再给一项：`qty`（大于 0，小数位不超过账套存货数量小数位）、`wh_code`、`comp_scrap`（0 到小于 100，最多 3 位小数）、`wip_type`（1–4；5 会让 U8 保存时生成集合生产订单，不收）、`base_qty_n`、`base_qty_d`（大于 0，最多 6 位小数）、`remark`（最长 255，可为空串）、`start_dem_date`、`end_dem_date`（`yyyy-MM-dd`，开始不晚于结束）。没给的保留。改了数量且子件有辅计量时件数按换算率重算；用量不随数量自动重算。
+- `op: "add"`：`inv_code`、`qty` 必填；`sort_seq`（1–99999，缺省为该行子件最大行号 + 10，同账套里子件行号 10、20、30… 的步长）、`wh_code`、`comp_scrap`（缺省 0）、`wip_type`（1–4，缺省 3 领用）、`base_qty_n` 与 `base_qty_d`（要么都给，要么都不给；缺省为 子件数量 / 行数量）、`remark` 可省。需求日期取行的开工日期，工序行号 `0000`、变动用量、普通件。存货须存在、允许做 BOM 子件、未停用、有不带自由项的物料（400）；仓库须存在、未停用（400）。与同一行已有子件行号、存货都相同 409。
+- `op: "delete"`：`allocate_id` 必填，`inv_code` 可作核对值。子件已领料（`IssQty` 非 0）409「子件已领料，不能删除」；有材料出库（`rdrecords11.iMPoIds` 或 U8 `GetSTFlag`）409「子件已有材料出库，不能删除」；有领料申请（`GetSTApplyFlag`）409「子件已有领料申请，不能删除」；有质检标记（`QmFlag`）409；被其他单据或计划按 `AllocateId` 引用（同上文名单）409。子件的替代料随子件删除。
+- 闸门：先定位行和子件、查功能和数据权限（403 在任何状态闸门之前），再查：供应类型为 5 的子件不能改、删（409，U8 保存时会生成或删除集合生产订单）；改动涉及的行按上文行闸门（已关闭 409 等）；涉及的行须同为未审核（`Status` 1 / 2）或同为已审核（3），混合 409；请求改了数量时，改后数量小于已领数量 409。`allocate_id` 不是该行的子件 404 `not_found`；`line_id` 不是本单的行 400。
+- 功能权限：在「修改」（`MO02001M`）之外，未审核另要「子件修改」（`MO02001IM` 或列表的 `MO03001IM`），已审核另要「子件修改」（`MO03002IM`）和「变更」（`MO03002M`）。数据权限：涉及的行（存货、部门、仓库）和每个子件（存货、仓库；改仓库时原、新两个仓库都查），403。
+- 第二级写入：带 `components` 的请求（含预演）只对测试账套开放，开关未开 403 `feature_disabled`、账套不在名单 403 `test_account_only`。
+- 预演（`dry_run`，校验模式）：闸门、U8 的删除检查、装载与数据集修改都做完，在保存前停，`detail.input` 给分支（`audited`）和每项目标值。
+- 回读核对（新连接）：没动的子件 `AllocateId` 和全部列不变，修改的子件目标列等于请求，删除的不在了，新增的按（行、行号、存货）恰好出现一个新 `AllocateId`；不符 504 `outcome_unknown`（消息带前几项）。保存报错且库里没有任何变化：U8 原文第一行 409 `u8_rejected`，生产制造服务未运行 503 `u8_unavailable`。
+- 成功响应同上，另在改动的行（`details[]`）上给 `components`：每项 `allocate_id`（新增的是新主键）、`sort_seq`、`inv_code`、`qty`、`op`；`changed` 为改动的行数。
+- 本路径的保存尚未在测试账套实测（见 `u8-notes.md`）。
+
 ### 质量单据
 
 可修改来料检验单（QM03）、产品检验单（QM04）、其他检验单（QM15）、其他报检单（QM11），以及不良品处理单（QM05、QM06，见下文「不良品处理单」）。前四类只收 `head`，送了非空 `lines` 400「质量单据修改只收表头 head（检验项目放在 head.items），不收 lines」；字段名不分大小写，名单外 400「不能设置字段 x」。
@@ -769,8 +790,9 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 让步接收：`creasoncode` 是「让步接收原因」。改了数量且让步数量大于 0 时须有原因（请求带或单据已有，400）；只有不良数量不要求原因。其他检验单修改后没有让步数量时不能填原因，400（U8 要到审核时才报「没有'让步接收数量'，'让步接收原因'不能填写！」）。来料 / 产品检验单修改后让步数量大于 0 时须有核准人（请求带 `cyieldercode` 或单据已有），否则 400（U8 模板必输）；让步数量改回 0 时桥不清核准人。单据已有的 `chdefine11`–`chdefine16` 原样写回（`chdefine15` 是处置说明，不是核准人）。
 - `items`：1 到 50 项 `{cchkitemcode, cchkguidecode, ccheckvalue?, ctargetqjug?}`，按检验项目和指标对到单据已有的检验项目行，覆盖检验值和单项判定，不增删行；对不上 400「单据中没有检验项目 x 指标 y」。单项判定变化时该行抽检量挪到指标合格数或不合格数（同生单）。
 - 送了的 `ccheckpersoncode`、`cchkconclusion`、`creasoncode`、`cinspectdepcode` 不能是空串（400）；检验员、报检部门不存在 400。
-- 状态：只改未提交审批、未审核、没有下游的单据。检验单受审批流控制且已提交或已审核（或 `iVerifyStateNew` 不为 0）409 `workflow_enabled`，先在 `workflow/*` 撤回或弃审；已审核 409 `state_mismatch`（其他检验单、其他报检单先用 `vouchers/verify` 弃审，桥不自动弃审）；已入库、已生成不良品处理单 409；其他报检单已有其他检验单 409。U8 本身不拦已审核的其他报检单，这些闸门由桥做。
+- 状态：只改未提交审批、未审核、没有下游的单据（来料、产品检验单在审批中的修改见下条）。检验单受审批流控制且已提交或已审核（或 `iVerifyStateNew` 不为 0）409 `workflow_enabled`，先在 `workflow/*` 撤回或弃审；已审核 409 `state_mismatch`（其他检验单、其他报检单先用 `vouchers/verify` 弃审，桥不自动弃审）；已入库、已生成不良品处理单 409；其他报检单已有其他检验单 409。U8 本身不拦已审核的其他报检单，这些闸门由桥做。
 - 功能权限（修改按钮）：来料检验单 `QM02010203`、产品检验单 `QM02020203`、其他检验单 `QM02060203`、其他报检单 `QM02060103`（与新增同一 id）；数据权限同删除。
+- 审批中修改（仅来料检验单、产品检验单）：单据受审批流控制、已提交（含退回）、未审核且审批流在途（已结束、终止的单据按上条 409 `workflow_enabled`，不查权限）时，下面四项都满足才修改，否则按上条 409：① 另要「审批中修改单据」功能权限（来料 `QM02010211`、产品 `QM02020211`，与 `update` 各自独立，持有 `update` 不连带），缺失 403「没有审核中修改单据的权限」；② 该单据审批流实例对应的已发布流程设置了允许审核中修改（`bModifyBizData`），否则 409 `workflow_enabled`「流程设置审核中不允许修改」；③ 操作员是当前待办人（待审任务），或单据被退回而操作员是待重新提交的人（任务类型 1、4、5，通知类任务不算），否则 409 `not_current_approver`「只有当前审批人或退回后的提交人可以修改」，操作员未关联人员同样 409；④ 已审核仍按上条 409（受审批流控制的 `workflow_enabled`，未受控的 `state_mismatch`，先弃审）。通过后桥先让 U8 载入单据并核对审批中修改权限（U8 拒绝 409 `u8_rejected`，原文），再按「重新编辑」打开单据，保存仍走上面的 `update`。`dry_run` 做完检查、载入与 U8 核对后即停，不重新编辑、不写入（响应 `detail.in_workflow` 为 true）。修改不改变审批状态和待办任务；保存后在新连接上回读，审批状态或待办任务有变化按 504 `outcome_unknown` 处理。其他检验单、不良品处理单不开放审批中修改。
 - 检验单经 `VoucherOperate(…, "update", …)`，其他检验单、其他报检单经 VO 的 `UpdateVoucher`，均由 U8 自行提交；`dry_run` 只做校验（模式 `validate`）。调用后在新连接上回读：`ufts` 已变、请求的每个字段都读到、检验单对应的报检单行累计检验数量和检验标记未变，才算成功。`ufts` 未变时 409 `u8_rejected`（U8 原文）；`ufts` 已变但有不符，或 U8 报错，504 `outcome_unknown`（已修改，不要重投，先用 `idempotency/get` 或回读核对）。检验单、其他检验单由 U8 写修改人，其他报检单不写。
 - 产品报检单（`qm_product_inspect`）、来料报检单不能修改（400「该单据类型不支持修改」）：U8 组件对这两类的修改接口在测试账套上无法写入（见 `u8-notes.md`）。
 - 成功响应同其他修改，`lines` 是检验项目（检验单）或表体（其他报检单）行数。
@@ -804,6 +826,24 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 收款单、付款单改到别的月份时，桥同时改表头会计期间 `iPeriod` 并在提交前核对。
 - UFAPBO 以 `SaveVouch(…, IsAdd=false)` 保存，在事务里；提交前核对仍没有往来明细、表头金额等于表体合计。
 - 成功响应同新增（`state` 带 `gl_voucher`、`settled`、`amount`、`unsettled_amount`）。
+
+### 已审核单据变更 `vouchers/change`
+
+与 U8 客户端卡片上的「变更」相同：改已审核的发货单（`dispatch`）、销售订单（`sale_order`）、采购订单（`purchase_order`），保存后单据仍为已审核，表头写变更人（`cChanger`）。其他类型 400。
+
+请求同 `vouchers/update`：`type`、`id`，`head`、`lines` 至少一项非空，行 `op` 为 `add`、`update`、`delete`，可写字段、新增行规则与该类型的修改相同。另收可选 `reason`（1 到 120 字，去首尾空白，不含控制字符）：只有发货单可填，写入变更原因（`cChangeMemo`）；销售订单、采购订单填写 400。
+
+| 类型 | 与修改的不同 |
+| --- | --- |
+| 发货单 | 数量可以增加；低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 的原文）。不查下游单据 |
+| 销售订单 | 低于已发货数量由 U8 拒绝（409 `u8_rejected`，U8 的原文）。不查下游单据 |
+| 采购订单 | U8 不核对下游，由桥核对：改了数量的行不能小于该行已到货、已入库、已开票数量中的最大值，有这些数量的行不能删，409 `state_mismatch`「第 n 行数量不能小于已到货/已入库/已开票数量」，数据不动；保存后、提交前按实际保存的数量再核对一次 |
+
+拒绝：未审核（`cVerifier` 为空）409 `state_mismatch`「单据未审核，请用修改」；整单关闭、要改或删的行已关闭、他人锁定（销售订单、采购订单）409 `state_mismatch`；表头改汇率（采购订单 `nflat`，销售订单 `iexchrate`、`cexch_name`，会重算全部明细）而单据有已关闭明细，409 `state_mismatch`「单据存在已关闭明细，不能变更汇率」；审批流控制或审批中 409 `workflow_enabled`。保存后、提交前回读仍为已审核，否则回滚 409 `u8_rejected`。
+
+响应同 `vouchers/update`。单据锁、幂等键、预演（`dry_run`，`rollback` 模式：销售、采购组件都留在桥的事务里，最后回滚）同修改。U8 已保存但回读失败 504 `outcome_unknown`，先 `vouchers/load` 核对再决定是否重试。不写变更历史表（`…History`；U8 的变更历史选项关闭时客户端也不写）。
+
+写入分类 `(<type>, change)`，规则键 `write:voucher:<type>:change`，功能权限：发货单变更 `SA03020113`、销售订单变更 `SA03010105`、采购订单变更 `PU0306`（「录入」「修改」的功能 id 不放行变更）；数据权限对象同该类型的读取。写入策略放行 `update` 不连带放行 `change`，要单独加 `{"type":"dispatch","ops":["change"]}` 之类。只读账套上 403 `account_read_only`；只读例外可配 `{"type":"vouchers","op":"change","voucher":"<type>"}`（本版没有配置任何例外）。客户端 `voucher_change(call, VoucherChange(kind, head, lines, reason=None), idempotency_key=None)`（`call.doc_id` 是单据 id）；命令行 `voucher-change --type dispatch --id N --file change.json [--reason 文本]`（文件同 `update`，只含 `head`、`lines`），可加 `--dry-run`、`--idempotency-key`。
 
 ### 历史发货单表头修正 `vouchers/head_fix`
 
@@ -931,6 +971,25 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 写入分类 `(sale_order, so_defines)`，规则键 `write:voucher:sale_order:so_defines`，功能权限为销售订单卡片的修改 / 变更按钮（功能 id 以桥 `PermRegistry` 登记为准；数据权限按订单表头的客户、部门、业务员、销售类型 `cSTCode`）；写入策略放行 `vouchers/update` 不连带放行本路由，策略 `allow` 要单独加 `{"type":"sale_order","ops":["so_defines"]}`。只读账套上须配只读例外 `{"type":"vouchers","op":"so_defines"}`（路径必须恰好是 `vouchers/so_defines`，且请求体 `type` 为 `sale_order`）；该例外只放行本路由，`vouchers/update` 等其它单据写入须有各自的只读例外（§2），否则仍 403；该例外不接受 `callers`，须按操作员放行。写入建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果；一次写入只对应一个键。
 
 客户端 `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False), idempotency_key=None)`（`call.doc_id` 是订单主键）；命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=X [--set cdefine3=Y …] --expect cdefine1=A [--expect cdefine3= …] [--empty-value TOKEN …] [--cascade]`，每个 `--set` 键都要有对应的 `--expect`（`--expect key=` 空值表示当前为空），可加 `--dry-run`、`--idempotency-key`。
+
+### 取消货位 `vouchers/position_clear`
+
+撤销库存单据已指定的货位：整张单据，或只取消一行。单据本身、数量、现存量和审核状态不变。
+
+请求：`type`、`id`，可选 `line_id`（表体行主键 `AutoID`；省略时取消整张单据）。`type` 只收 `purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`，其他类型 400「该单据类型不支持取消货位」（经 API 时请求校验就失败）。期初结存单、货位调整单、调拨单、形态转换单、调拨申请单、盘点单不支持。
+
+```json
+{"acc":"801","operator":"op001","password":"…","type":"other_out","id":900000001,"line_id":900000011}
+```
+
+成功：`{"ok":true,"type","id","code","line_id","cleared"}`；`cleared` 是删除的货位记录行数，整单取消时没有 `line_id`。
+
+- 前提：单据存在（404）；`line_id` 是本单据的表体行（400「明细行不存在」，`field=line_id`）；仓库启用货位管理且本单（本行）有货位记录，否则 409 `state_mismatch`「单据没有指定货位」；单据日期所在会计期间库存未结账，否则 409 `period_closed`「库存已结账的月份不能取消货位」。已审核、已记账的单据可以取消。
+- 执行：在桥自己的事务里调 U8 库存组件（整单 `USERPCO.VoucherCO.ClearPosition`，一行 `USERPDMO.InvPostionPst.ClearPosition`）：删除货位台账 `InvPosition`、回写货位结存 `InvPositionSum`、清空表体行 `cPosition`。提交前在同一事务里回读，货位记录和涉及行的 `cPosition` 都清空才提交，否则回滚并返回 409 `u8_rejected`「U8 取消货位的结果与请求不一致」。
+- 货位结存会变为负数时 U8 拒绝，整笔回滚，409 `u8_rejected`：整单带 U8 原文，按行为「U8 拒绝取消该行货位（货位结存不允许为负）」。U8 结束了事务且结果无法核对时 504 `outcome_unknown`。
+- 预演是 `rollback` 模式：照常执行后回滚。支持 `Idempotency-Key`；单据锁与修改该单据相同。
+
+功能权限「取消货位」`ST010813`，规则键 `write:voucher:<type>:position_clear`，数据权限按单据仓库和涉及行的存货。写入分类 `(<type>, position_clear)`：放行 `vouchers/update`、`delete` 不连带放行本路由。只读账套上 403 `account_read_only`，没有只读例外。客户端 `position_clear(call, kind, line_id=None, idempotency_key=None)`（`call.doc_id` 是单据 id）；命令行 `position-clear --type other_out --id N [--line-id M]`，可加 `--dry-run`、`--idempotency-key`。
 
 ## 9. 删除 `vouchers/delete`
 
@@ -1664,6 +1723,7 @@ U8 应收（应付）款管理的汇兑损益（处理方式 9M）：按外币�
 | 出纳签字、取消签字 | `GL0203` |
 | 审核、取消审核 | `GL0204` |
 | 记账、取消记账 | `GL0208` |
+| 现金流量录入 | `GL0077` |
 
 第二级写入（取消记账、期间损益结转、自定义转账）复现 U8 界面执行的 SQL：桥的 `enableReplicatedWrites` 缺省关闭，关闭时 403 `feature_disabled`；打开后只对 `testAccounts` 里的账套开放（含预演），其他账套登录前 403 `test_account_only`。正式账套请在 U8 客户端操作。开关说明见 configuration.md，风险见 limitations.md。
 
@@ -1759,6 +1819,45 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 - 执行：读原凭证（加锁）、检查、拼分录 → 凭证导入组件保存（U8 自己提交）→ 一个事务里取号、写关联、补现金流量的类别 → 新连接上逐行回读核对。保存之后任何一步失败都是 504 `outcome_unknown`（消息写明红字凭证可能已保存及其期间、类别）：先 `load` 或 `list` 核对，不要直接重发，因为没写上关联的红字凭证桥识别不出来。
 - 预演是 `validate` 模式：`detail.voucher` 给出红字凭证的分录和预取的外部业务号（随回滚撤销，实际冲销会重新取号）。与同类别 `create` 互斥、与记账互斥（`gl:post`）。写入策略里归 (`gl`, `create`)。
 
+### copy（复制凭证）
+
+把一张凭证的分录复制成新的总账手工凭证，可一次复制多份，同 U8 填制凭证里的「复制凭证」。请求：`period`、`sign`、`no` 定位源凭证（登录年度）；可选 `voucher_date`（新凭证日期，缺省取源凭证日期，必须在登录年度内；`date` 是登录日期，不能代替它）、`sign_to`（新凭证类别，缺省同源凭证）、`copies`（份数，1 到 20，缺省 1）。例：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "date": "2026-02-10",
+ "period": 1, "sign": "转", "no": 9, "copies": 2}
+```
+
+成功 `{"ok":true,"period","sign","created":[{"no"}],"source":{"period","sign","no"}}`：`period`、`sign` 是新凭证的期间（取 `voucher_date` 的月份）和类别，`created` 按生成顺序给出新凭证号，`source` 是源凭证。新凭证是总账手工凭证：未审核、未出纳签字、未记账，制单人是登录操作员，号由 U8 按期间和类别编。
+
+- 复制：科目、摘要、本币借贷、数量、币种、汇率、原币，部门、人员、客户、供应商、项目辅助核算，结算方式、票号、票据日期，附单据数，现金流量项目和金额。源凭证不变。
+- 不复制：来源与关联（来源系统、外部业务类型和业务号、红字冲销关联、原始单据类型和单号）、业务员、表头备注、自定义项。源凭证由应收、应付、存货核算等模块生成时，新凭证与来源模块没有任何关联，不会占用来源单据的凭证号。
+- 源凭证可以已审核、已记账、已出纳签字、由其他模块生成；已作废的 409 `state_mismatch`「作废凭证不能复制」。源凭证不存在 404，对源凭证的任一科目没有数据权限 403。
+- 日期：缺省取源凭证日期，其所在月份已结账时 400「源凭证所在月份已结账，请给出新凭证日期」（`field` 为 `voucher_date`）；给了日期而该期间已结账 409。
+- 检查同 `create`（409 `state_mismatch`）：期间未结账、科目末级未封存、辅助核算、现金流量平衡、「制单序时」。源凭证的分录不能原样复制时（科目已封存、辅助核算有变、应收应付受控科目总账不让用）409「源凭证的分录不能原样复制：…」；数量与金额方向不一致、有原币而汇率为 0 的源凭证 409，请在 U8 客户端复制。U8 导入拒绝时 409 `u8_rejected`，库里没有改动。
+- 多份：`copies` 大于 1 时一份一次凭证导入，顺序保存，每份由 U8 自己提交。第一份失败时库里没有改动；第 2 份起失败时返回原状态码（结果不明的仍是 504 `outcome_unknown`），消息写明第几份没有生成和已生成的凭证号，4xx 的 `detail` 带 `period`、`sign`、`created`（已生成的 `[{"no"}]`），不要整体重发，只补缺的份数。
+- 执行：读源凭证、检查、拼分录 → 与 `create` 相同的凭证导入保存（U8 自己提交）→ 补现金流量的类别 → 新连接上回读核对。保存之后失败都是 504 `outcome_unknown`（消息写明凭证已保存或可能已保存）：先 `load` 或 `list` 核对。
+- 预演是 `validate` 模式：停在凭证导入之前，`detail.voucher` 给出新凭证的分录，`detail.copy` 给出源凭证和份数。与同类别 `create` 互斥（`new:gl:<类别>`），与源凭证的修改、删除互斥。功能权限要同时有「凭证复制」`GL0213` 和「填制凭证」`GL0201`，数据权限同凭证查询。写入策略里归 (`gl`, `copy`)：放行 `create` 不连带放行复制。
+
+### cash_flow（现金流量录入）
+
+整张替换一张已有总账凭证的现金流量，同 U8「现金流量录入修改」，经 U8 的现金流量组件保存。请求：`period`、`sign`、`no` 定位凭证（登录年度）；`lines` 最多 50 条分录，每条 `{entry, cash_flow}`：`entry` 是凭证行号（同 `load` 返回的 `entry`），`cash_flow` 1 到 50 项，写法同 `create`（`item` 加 `debit` 流入或 `credit` 流出，二选一、不为 0，红字凭证用负数）。没列出的分录不再有现金流量；`lines: []` 清空整张凭证的现金流量。U8 按凭证上现金流量科目的金额核对合计，不符时 409 `u8_rejected`（原文如「你能录入的现金流量合计金额…」）；账套要求现金流量科目必须指定项目时，清空同样按合计被拒绝。例：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "date": "2026-09-30",
+ "period": 9, "sign": "付", "no": 12,
+ "lines": [{"entry": 1, "cash_flow": [{"item": "07", "debit": 600}, {"item": "08", "debit": 400}]}]}
+```
+
+成功 `{"ok":true,"period","sign","no","entries","rows"}`：`entries` 是带现金流量的分录数，`rows` 是现金流量行数。
+
+- 凭证可以已审核、已出纳签字、已记账、由其他模块生成，凭证本身（分录、审核、签字、记账状态）不变。
+- 门槛：凭证不存在 404；已作废、各行状态不一致、正被他人编辑、凭证上没有请求的分录、现金流量项目不存在或已关闭 409 `state_mismatch`；凭证所在月份总账已结账 409 `period_closed`（U8 组件自己不查期间，桥拒绝）。对凭证的任一科目没有数据权限 403。
+- U8 核对现金流量合计与凭证上现金科目的金额，不符时拒绝：409 `u8_rejected`，消息带 U8 原文（如「你能录入的现金流量合计金额:流出 1000.00；实际金额：流出 100.00」），库里没有改动。
+- 每行的科目、部门、人员、客户、供应商、项目取凭证分录；原币和数量的现金流量份额记 0。原来就有的同一（分录、项目）行沿用其行标识和自定义项。
+- 执行（一个事务）：读凭证、检查 → U8 组件读出原有现金流量 → 按请求替换并保存 → 同一事务里回读核对：行与请求逐条一致、凭证的审核、签字、记账、作废状态不变，否则 409 `u8_rejected`「U8 保存的现金流量与请求不一致」并回滚 → 提交。
+- 预演是 `rollback` 模式：保存、回读后回滚，`detail.cash_flow` 给出凭证、分录数和行数。与这张凭证的其他写操作互斥（锁同 `update`）。功能权限「现金流量录入」`GL0077`，数据权限同凭证查询。写入策略里归 (`gl`, `cash_flow`)：放行 `create`、`update` 不连带放行。
+
 ### unpost（取消记账，第二级写入）
 
 相当于 U8「恢复记账前状态 → 最近一次记账」：把本年度最近一次记账（桥记的和 U8 客户端记的都算）整批恢复为未记账，不能挑单张凭证。
@@ -1839,6 +1938,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 | `archives/customer_address_delete` | `code`、`address`、`expect` | 同上 |
 | `archives/customer_invoice_company_add` | `code`、可选 `default`、`expect` | `{"ok":true,"code","changed","before","after"}` |
 | `archives/customer_invoice_company_delete`、`archives/customer_invoice_company` | `code`、`expect` | 同上 |
+| `archives/person_salesperson` | `code`、`salesperson`，可选 `dept`、`valid_date`、`expect` | `{"ok":true,"archive":"person","code","salesperson","changed"}` |
 
 九类可写档案的 `fields` 键是 U8 EAI 的标签名（不分大小写，发送时换成 U8 对照表的写法），值是字符串、数字或布尔，`null` 表示不发送。未知标签 400「未知字段 x」；`code`、建档/变更人和日期、统计类标签（例如客户的应收余额、最后交易日）400「不能设置字段 x」。
 
@@ -1915,8 +2015,22 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 | `bcusdomestic`、`bcusoverseas`、`bserviceattribute`、`brequestsign` | `bCusDomestic`、`bCusOverseas`、`bServiceAttribute`、`bRequestSign` | 0/1 |
 | `discount_rate`、`fcusdiscountrate`、`fadvancepaymentratio` | `iCusDisRate`、`fCusDiscountRate`、`fAdvancePaymentRatio` | 数值 0–100（含） |
 | `icustaxrate` | `iCusTaxRate` | 数值 0–100（含 0，不含 100） |
+| `credit_check`、`credit_by_head`、`credit_days_check` | `bCredit`、`bCreditByHead`、`bCreditDate` | 0/1：信用额度控制、按总公司控制信用、信用期限控制 |
+| `credit_line` | `iCusCreLine` | 数值，不小于 0（信用额度） |
+| `credit_grade` | `cCusCreGrade` | 文本 6（信用等级） |
+| `credit_days` | `iCusCreDate` | 整数，不小于 0，必填（信用天数；不能清空，不设限写 0） |
+| `credit_company` | `cCusCreditCompany` | 编码 20，`Customer`；空串表示信用单位为本客户（库里存客户自己的编码），否则须是已有客户，409 `credit_company_invalid` |
+| `active` | `bCusState` | 0/1：有效 |
+| `price_grade` | `iCostGrade` | 整数 −1 到 32767，必填；−1 表示无（U8 客户卡片同样用 −1） |
+| `limit_sale` | `bLimitSale` | 0/1：限销 |
+| `country`、`port` | `cCusCountryCode`、`cCusPortCode` | 编码 10，出口档案 `EX_Nation`、`EX_Port`，只查存在，409 `country_invalid`、`port_invalid` |
+| `en_name` | `cCusEnName` | 文本 100（英文名称） |
+| `en_addr1`…`en_addr4` | `cCusEnAddr1`…`cCusEnAddr4` | 文本 255（英文地址） |
+| `commission_rate`、`insure_rate` | `fCommisionRate`、`fInsueRate` | 数值 0–100（含 0，不含 100）：佣金率、保险费率 |
+| `home_branch` | `bHomeBranch` | 0/1：国内分公司。为 0 时分公司地址、电话必须为空：请求造成「`home_branch` 为 0 且地址或电话非空」的新状态时 409 `home_branch_off`（先清空地址、电话，或同时把 `home_branch` 设为 1；库里已有的组合原样保留） |
+| `branch_addr`、`branch_phone`、`branch_person` | `cBranchAddr`、`cBranchPhone`、`cBranchPerson` | 文本 255、100、50（分公司地址、电话、联系人） |
 
-不在上表的列不进这条路由：信用控制（`bCredit*`、`iCusCreLine`、`cCusCreGrade`、`cCusCreditCompany` 等）、U8 维护的期末与往来统计（`iARMoney`、`dLastDate`、`dLRDate` 等）、助记码、版本与审计列、默认开票单位（用 `customer_invoice_company*`）、部门与专管业务员（用 `customer_person`）、可修订项（`bShop`、`bOnGPinStore`）、限销与 GSP / 许可证列。
+不在上表的列不进这条路由：U8 维护的期末与往来统计（`iARMoney`、`dLastDate`、`dLRDate` 等）、助记码、版本与审计列、默认开票单位（用 `customer_invoice_company*`）、部门与专管业务员（用 `customer_person`）、可修订项（`bShop`、`bOnGPinStore`）、GSP / 许可证列、主要供应商（`cPrimaryVen`）。
 
 请求值全部已等于当前值时成功返回 `changed:false`，不 `UPDATE`、不改审计列。响应 `{"ok":true,"code":C,"changed":true,"before":{…},"after":{…}}`，`before` / `after` 只含请求 `fields` 里的键，空值是空串。预演是 `validate`：事务里跑完全部检查后回滚，不写库。客户档案读取不按字段权限遮蔽，`detail.current` 与 `archives/get` 返回的数据相同。
 
@@ -1928,7 +2042,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 写入分类 `(archives, customer_fields)`，规则键 `write:archive:customer:customer_fields`；写入策略放行 `archives/update` 不连带放行。功能权限：客户档案编辑 `AS011`；记录级客户权限同档案读取。锁键 `arc:customer:<编码>`、`arc:write`。客户端 `arc_customer_fields(call, code, fields, expect=None, idempotency_key=None)`；命令行 `arc-customer-fields --code C --file edit.json`（文件内容 `{"fields":{...},"expect":{...}}`，`expect` 可选），可选 `--dry-run`、`--idempotency-key`。
 
-错误：404 `not_found` 客户不存在；400 键、长度、格式、数值范围、必填键为空、停用日期早于发展日期 / 建档日期；409 `state_mismatch` 为 `expect` 与当前值不符或并发修改；409 `<键>_invalid`（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`self_define3_invalid` 等）引用的档案不存在、不是末级、已停用或不符合协议用途；409 `abbrname_taken`、`name_taken`、`crelvendor_taken`；409 `head_corp_invoice_company`；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。**升级顺序：先桥，后 API**（桥不认识的键回 400「未知字段」）。
+错误：404 `not_found` 客户不存在；400 键、长度、格式、数值范围、必填键为空、停用日期早于发展日期 / 建档日期；409 `state_mismatch` 为 `expect` 与当前值不符或并发修改；409 `<键>_invalid`（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`credit_company_invalid`、`country_invalid`、`self_define3_invalid` 等）引用的档案不存在、不是末级、已停用或不符合协议用途；409 `abbrname_taken`、`name_taken`、`crelvendor_taken`；409 `head_corp_invoice_company`；409 `home_branch_off`；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。**升级顺序：先桥，后 API**（桥不认识的键回 400「未知字段」）。
 
 `expect` 不符时的错误体（并发修改「客户 C 已被他人修改」没有 `detail`）：
 
@@ -2245,6 +2359,34 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 - 删除前查引用，被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」：不良品处理单（表头退货原因、表体不良原因）、检验单（不良原因、退货原因）、报检单（退货原因）、发货单、销售发票、退货申请单、销售结算。生产、车间单据的原因列不查；U8 自己拒绝时 409 `u8_rejected`。
 - 功能权限：U8 没有为原因码档案设功能 id；读取登录即可、不按记录过滤，写入由 U8 判断。
 - `meta` 的 `field_refs` 把 `creasoncode` 指向 `reason`；`archives/resolve` 可按名称解析原因码。
+
+### 人员设置 / 取消业务员 `archives/person_salesperson`
+
+U8「设置业务员」（人员档案菜单上的按钮，`AS020T`）：把人员设为业务员，或取消。走人员档案的 EAI 修改（`hr_hi_person` 的 `bpsnperson`，设为业务员时另带业务部门 `cdepcode` 和有效日期 `dpvaliddate`），不另写 SQL。人员的其他字段不动。
+
+| 字段 | 说明 |
+| --- | --- |
+| `code` | 人员编码（`hr_hi_person.cPsn_Num`），校验同 `archives/update` 的 `code` |
+| `salesperson` | 布尔，必填：`true` 设为业务员，`false` 取消 |
+| `dept` | 可选，只在 `salesperson` 为 `true` 时给：业务部门编码，最长 12，须是已有的末级部门；省略时取人员档案的部门（`hr_hi_person.cDept_num`） |
+| `valid_date` | 可选，只在 `salesperson` 为 `true` 时给：业务员有效日期 `yyyy-MM-dd`，年份不早于 1900；省略时 U8 取登录日期 |
+| `expect` | 可选，布尔：调用方认为的当前是否业务员；省略则不校验 |
+
+规则：
+
+- 当前已是请求的状态（标志位相同）时成功返回 `changed:false`，不调用 U8；预演同样如此。
+- 取消业务员：U8 把 `hr_hi_person.bPsnPerson` 置 0 并**删除** `Person` 行；人员已在总账辅助核算（人员往来）中使用时 U8 拒绝，409 `u8_rejected`（消息为 U8 原文）。
+- 设为业务员：U8 要求业务部门不为空；桥在调用前先查：没有可用的部门 409 `dept_required`，部门不存在或不是末级 409 `dept_invalid`。U8 重建 `Person` 行；`valid_date` 省略时有效日期取登录日期。
+- 调用 U8 之后桥在新连接上回读 `hr_hi_person.bPsnPerson` 与 `Person` 行是否存在（设为业务员时部门也核对），与请求不符 504 `outcome_unknown`（EAI 自己提交，先 `archives/get` 核对再决定是否重试）。
+- 功能权限「设置业务员」`AS020T`（放行「人员档案编辑」`AS020` 不连带）；数据权限：人员，设为业务员时业务部门另按部门数据权限判断。预演是 `validate`：校验完停在 U8 之前，响应 `{"ok":true,"dry_run":true,"mode":"validate","archive","code","salesperson","changed"}`。
+
+```json
+{"acc":"801","operator":"op001","code":"P901","salesperson":true,"dept":"D901","valid_date":"2026-10-20","expect":false}
+```
+
+写入分类 `(archives, person_salesperson)`，规则键 `write:archive:person:person_salesperson`；写入策略放行 `archives/update` 不连带放行本路由（策略 `allow` 要单独加 `{"type":"archives","ops":["person_salesperson"]}`）。只读账套上一律 403 `account_read_only`，本路由不接受只读例外。锁键 `arc:person:<人员编码>`、`arc:write`。客户端 `arc_person_salesperson(call, PersonSalesperson(code, salesperson, dept=None, valid_date=None, expect=None), idempotency_key=None)`；命令行 `arc-person-salesperson --code P901 --salesperson true|false`，可选 `--dept`、`--valid-date`、`--expect true|false`、`--dry-run`、`--idempotency-key`。
+
+错误：404 `not_found` 人员不存在；400 `salesperson`、`expect` 不是布尔值，`dept`、`valid_date` 写法不对，或 `salesperson` 为 `false` 时给了 `dept`、`valid_date`；409 `state_mismatch`（`expect` 与当前不符，`error.detail.current.salesperson` 是当前值）；409 `dept_required`；409 `dept_invalid`；409 `u8_rejected`；504 `outcome_unknown`。
 
 ### 客户、供应商的银行账户和联系人
 
@@ -2578,6 +2720,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 409 | `workflow_unknown` | 查不到审批流配置，按失败处理 |
 | 409 | `workflow_disabled`、`already_submitted`、`not_submitted`、`not_current_approver` | 审批流状态不符（§13） |
 | 409 | `stock_shortage` | 库存不足 |
+| 409 | `period_closed` | 单据日期所在期间库存已结账，不能取消货位（§8）；凭证所在月份总账已结账，不能修改现金流量（§14） |
 | 409 | `idempotency_mismatch` | 同一个幂等键已用于内容不同的请求（§20） |
 | 422 | `login_failed` | U8 登录失败，`message` 是 U8 的原文 |
 | 429 | `busy` | 写队列或读队列已满；入队本身失败时同一个码以 503 返回。都没有执行，可以重试 |
@@ -4109,12 +4252,15 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 
 | 路由 | `rollback` | `validate` |
 | --- | --- | --- |
-| `vouchers/create`、`update`、`delete`、`verify`、`close`、`lock`、`generate` | 除右列以外的全部单据类型和操作，包括：生产订单的关闭、打开；报检单（`qm_*_inspect`）的生单；期初结存单（`stock_opening`）的删除、审核、弃审；供应商退款、客户退款、无来源销售出库、采购手工结算、红冲蓝字发票、参照退货申请单生成退货单 | 期初结存单的新增（EAI 导入）；生产订单的新增、修改、删除、审核、弃审、参照销售订单生单；物料清单的全部写操作；检验单（`qm_*_check`）的生单、删除；不良品处理单（`qm_*_reject`）的生单、审核、弃审、删除；报检单的删除（含删除前的弃审）；产品报检单（`qm_product_inspect`）的弃审；其他报检单（`qm_other_inspect`）的新增、审核、弃审、删除；其他检验单（`qm_other_check`）的生单、审核、弃审、删除；退货申请单（`sale_return_apply`）的新增、修改、删除、审核、弃审 |
-| `gl/vouchers/*` | `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete`、`unpost` | `create`、`update`、`post`、`reverse` |
+| `vouchers/create`、`update`、`delete`、`verify`、`close`、`lock`、`generate` | 除右列以外的全部单据类型和操作，包括：生产订单的关闭、打开；报检单（`qm_*_inspect`）的生单；期初结存单（`stock_opening`）的删除、审核、弃审；供应商退款、客户退款、无来源销售出库、采购手工结算、红冲蓝字发票、参照退货申请单生成退货单 | 期初结存单的新增（EAI 导入）；生产订单的新增、修改、删除、审核、弃审、参照销售订单生单；物料清单的全部写操作；检验单（`qm_*_check`）的生单、删除；不良品处理单（`qm_*_reject`）的生单、审核、弃审、删除；报检单的删除（含删除前的弃审）；报检单（`qm_*_inspect`）的弃审；其他报检单（`qm_other_inspect`）的新增、审核、弃审、删除；其他检验单（`qm_other_check`）的生单、审核、弃审、删除；退货申请单（`sale_return_apply`）的新增、修改、删除、审核、弃审 |
+| `gl/vouchers/*` | `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete`、`unpost` | `create`、`update`、`post`、`reverse`、`copy` |
 | `gl/transfer/pnl`、`gl/transfer/custom` | — | 全部：停在凭证导入之前，分录在 `detail.transfer` |
 | `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）的新增、修改、删除；币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）的修改、删除 | 其余走 EAI 的档案（含原因码 `reason`）；币种、凭证类别、汇率、供应商联系人的新增；客户联系人（`customer_contact`） |
 | `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company` | — | 全部（SQL，不走 EAI） |
 | `vouchers/head_fix`、`vouchers/so_defines` | — | 全部（SQL，不走单据修改） |
+| `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
+| `vouchers/change` | 全部（发货单、销售订单、采购订单） | — |
+| `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
 | `workflow/*` 写操作 | — | `submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` |
 | `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete` | `voucher`：桥算完分录、停在凭证导入之前，计划的凭证在 `detail` 里 |
 | `openings/post` | `post`、`unpost` | — |

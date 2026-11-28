@@ -69,6 +69,18 @@ namespace U8Co
                 GlReverseReq.Parse(body, 0);
                 return true;
             }
+            // 复制凭证：period、sign、no、可选 voucher_date、sign_to、copies（GlCopyReq）。
+            if (op == GlCopyReq.Op)
+            {
+                GlCopyReq.Parse(body, 0);
+                return true;
+            }
+            // 现金流量录入：period、sign、no、lines（GlCashFlowReq）。
+            if (op == GlCashFlowReq.Op)
+            {
+                GlCashFlowReq.Parse(body, 0);
+                return true;
+            }
             return false;
         }
 
@@ -97,10 +109,10 @@ namespace U8Co
             {
                 return GlUnpost.Run(ctx);
             }
-            // 红字冲销（GlReverse）。
-            if (op == GlReverseReq.Op)
+            ApiResult made = Derived(ctx, op);
+            if (made != null)
             {
-                return GlReverse.Run(ctx);
+                return made;
             }
             GlKey key = GlReq.Key(body, GlState.LoginYear(ctx));
             if (op == "load")
@@ -112,6 +124,24 @@ namespace U8Co
                 return GlSave.Update(ctx, key, GlReq.Draft(body));
             }
             return GlOps.Run(ctx, key, op);
+        }
+
+        // 红字冲销、复制凭证、现金流量录入（Handle 拆出）；不是这几个 op 时返回 null。
+        static ApiResult Derived(WorkContext ctx, string op)
+        {
+            if (op == GlReverseReq.Op)
+            {
+                return GlReverse.Run(ctx);
+            }
+            if (op == GlCopyReq.Op)
+            {
+                return GlCopy.Run(ctx);
+            }
+            if (op == GlCashFlowReq.Op)
+            {
+                return GlCashFlow.Run(ctx);
+            }
+            return null;
         }
     }
 }

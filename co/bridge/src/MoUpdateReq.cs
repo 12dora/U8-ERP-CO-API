@@ -10,6 +10,7 @@ namespace U8Co
     // start_date 一律 400：U8 改开工日期时会按工作日历 + 偏置期重算子件需求日期，MOrderUpdate 重建子件却沿用 Load 带出的旧日期（实测）。
     // U8 对空串不写（IsValidString），所以 remark 和自定义项不能清空。
     // 行上可带 allocations（子件的替代料，MoUpdateSubsReq）；只带 allocations 的行也算修改。
+    // 行上可带 components（子件增删改，MoCompReq，走 U8 生产订单卡片同一套 BF 保存，见 MoComp）；带了就不能混改其他内容。
     internal static class MoUpdateReq
     {
         internal static readonly string[] Defines = new string[]
@@ -35,6 +36,7 @@ namespace U8Co
             List<string> all = new List<string>(FieldKeys);
             all.AddRange(Defines);
             all.Add(MoUpdateSubsReq.Key);
+            all.Add(MoCompReq.Key);
             return all.ToArray();
         }
 
@@ -80,6 +82,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
+            MoCompReq.CheckMix(ask);
             return ask;
         }
 
@@ -102,6 +105,10 @@ namespace U8Co
             if (op != "update")
             {
                 throw BridgeException.BadField("op", "op 只能是 update");
+            }
+            if (MfgReq.Raw(row, MoCompReq.Key) != null)
+            {
+                return MoCompReq.Line(row, LineId(MfgReq.Raw(row, "line_id")));
             }
             CheckKeys(row);
             MoEdit edit = new MoEdit();
@@ -219,6 +226,22 @@ namespace U8Co
         // 调用方给的替代料：快照子件的 AllocateId → 目标替代料（MoUpdateSubsReq.Resolve 登录后填）。
         public Dictionary<int, List<MoSubRow>> Subs = new Dictionary<int, List<MoSubRow>>();
 
+        // 有行带了 components（子件增删改，第二级写入，走 MoComp）。
+        public bool HasComps
+        {
+            get
+            {
+                for (int i = 0; i < Edits.Count; i++)
+                {
+                    if (Edits[i].Comps != null)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
         // 有行带了 allocations（第二级写入）。
         public bool HasAllocs
         {
@@ -248,5 +271,7 @@ namespace U8Co
         public Dictionary<string, string> Defines = new Dictionary<string, string>(StringComparer.Ordinal);
         // 子件的替代料；null 表示这次没给（全部子件保留现有替代料）。
         public List<MoAllocEdit> Allocs;
+        // 子件增删改；null 表示这次没给（MoCompReq）。
+        public List<MoCompEdit> Comps;
     }
 }

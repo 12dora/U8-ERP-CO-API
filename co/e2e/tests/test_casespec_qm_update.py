@@ -14,7 +14,9 @@ from co.e2e.casespec.tags import auto_tags, conflicts
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
-_CHECK_CASES = ("qm03-update-split", "qm03-update-verified-409", "qm04-update-split", "qm02-unverify")
+_CHECK_CASES = ("qm03-update-split", "qm03-update-verified-409", "qm04-update-split", "qm-product-check-update-in-wf",
+                "qm02-unverify", "qm-incoming-inspect-unverify", "qm-incoming-inspect-unverify-twice-409",
+                "qm-incoming-inspect-unverify-checked-409")
 _OTHER_CASES = ("qm11-update-nodown", "qm11-update-verified-409", "qm15-update-cycle", "qm15-update-verified-409")
 
 

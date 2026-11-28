@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 客户档案字段修改（archives/customer_fields）：受控 SQL 只改 Customer 上白名单里的列（声明表 ArcCusCols：
-    // 简称、名称、税号、联系方式、银行、结算与协议、分类与行业、总公司、发展 / 停用日期、自定义项、对应供应商、标志位、扣率税率等），
+    // 简称、名称、税号、联系方式、银行、结算与协议、分类与行业、总公司、发展 / 停用日期、自定义项、对应供应商、标志位、扣率税率、
+    // 信用控制、状态与价格等级、出口信息等），
     // 不走 EAI：客户 diffedit 会清银行账号、改最近收款日、补助记码，并拒无所属行业的客户。
     // fields 里只写要改的键，expect 核对当前值（空串表示当前为空）；响应的 before / after 与 409 的 detail.current 只含请求的键。
     internal static class ArcCusFields

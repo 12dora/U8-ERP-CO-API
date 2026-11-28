@@ -15,6 +15,7 @@ namespace U8Co
             CheckSplit();
             CheckYield();
             CheckSame();
+            QmWfEditSelfTest.Run();
         }
 
         // 让步接收核准人（QmYield）：让步数量大于 0 时要有编码（请求或单据上已有）；其他检验单不要求；日期格式。

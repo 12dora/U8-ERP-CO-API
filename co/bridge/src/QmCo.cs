@@ -33,6 +33,12 @@ namespace U8Co
 
         object _co;
 
+        // 已 Init 的组件本体（审批中修改的 GetTheVoucher / ReEditVoucher 用同一个对象，见 QmWfModify）。
+        internal object Com
+        {
+            get { return _co; }
+        }
+
         public static QmCo Open(WorkContext ctx, QmSpec spec)
         {
             if (ctx == null || ctx.Session == null)

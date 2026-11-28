@@ -101,11 +101,37 @@ namespace U8Co
         {
             List<string> missing = MissingRules();
             Expect("rule missing: " + string.Join(", ", missing.ToArray()), missing.Count == 0);
+            CheckGlRules();
+            CheckReadRoutes();
+        }
+
+        // 凭证查询、复制凭证的规则（CheckRegistry 拆出）。
+        static void CheckGlRules()
+        {
             Expect("rule gl", PermRegistry.ForKey("gl") != null && PermRegistry.ForKey("stock") != null);
             // 凭证查询按科目过滤（整张凭证，PermObj.Gl）；科目档案仍不按科目过滤。
             PermObj[] gl = PermRegistry.ForKey("gl").Objs;
             Expect("gl account filter", gl.Length == 1 && gl[0].Mode == PermObj.GlLines && gl[0].Obj == PermObj.Account
                 && PermRegistry.ForKey("archive:account").Objs.Length == 0);
+            // 复制凭证：GL0213，数据权限同凭证查询；放行 GL0201 不连带 GL0213。
+            PermRule copy = PermRegistry.ForKey(GlCopyReq.RuleKey);
+            Expect("gl copy rule", copy != null && copy.Auths.Length == 1 && copy.Auths[0] == "GL0213"
+                && copy.Objs.Length == 1 && copy.Objs[0].Mode == PermObj.GlLines && copy.Objs[0].Obj == PermObj.Account);
+            CheckGlCashFlowRule();
+        }
+
+        // 现金流量录入：GL0077，数据权限同凭证查询；放行填制 GL0201 不连带 GL0077。
+        static void CheckGlCashFlowRule()
+        {
+            PermRule cf = PermRegistry.ForKey(GlCashFlowReq.RuleKey);
+            Expect("gl cash flow rule", cf != null && cf.Auths.Length == 1 && cf.Objs.Length == 1
+                && cf.Objs[0].Mode == PermObj.GlLines && cf.Objs[0].Obj == PermObj.Account);
+            Pins("gl cash flow", GlCashFlowReq.RuleKey, "GL0077", "GL0201");
+        }
+
+        // 读路由判定：写路由、登录检查不算读路由（CheckRegistry 拆出）。
+        static void CheckReadRoutes()
+        {
             Expect("read list", PermRegistry.IsRead(Requests.ListPath) && PermRegistry.IsRead(Requests.GlRoot + "load"));
             Expect("write skipped", !PermRegistry.IsRead("/u8co/v1/vouchers/create") && !PermRegistry.IsRead(Requests.GlRoot + "create"));
             Expect("login skipped", !PermRegistry.IsRead("/u8co/v1/login-check") && !PermRegistry.IsRead("/u8co/v1/meta"));
@@ -169,6 +195,16 @@ namespace U8Co
             Pins("mo create", MoCreate.CreateRule, "MO02001N", "MO03009N");
             Pins("mo delete", MoDelete.DeleteRule, "MO03001D", "MO02009D");
             Pins("mo update", MoUpdate.UpdateRule, "MO02001M", "MO03009M");
+            // 子件增删改：持有修改（MO02001M）不等于持有子件修改；已审核的子件修改、变更各自独立。
+            Pins("mo components", MoComp.CompRule, "MO02001IM", "MO02001M");
+            Pins("mo components list", MoComp.CompRule, "MO03001IM", "MO03002IM");
+            Pins("mo components audited", MoComp.AuditCompRule, "MO03002IM", "MO02001IM");
+            Pins("mo change audited", MoComp.AuditChangeRule, "MO03002M", "MO02001M");
+            // 已审核单据变更：各类型的「变更」功能 id，「录入」不放行；数据权限对象同读取规则。
+            Pins("dispatch change", VoucherChange.RuleKey("dispatch"), "SA03020113", "SA03020101");
+            Pins("so change", VoucherChange.RuleKey("sale_order"), "SA03010105", "SA03010101");
+            Pins("po change", VoucherChange.RuleKey("purchase_order"), "PU0306", "PU0301");
+            Expect("change objs", SameObjs("dispatch") && SameObjs("sale_order") && SameObjs("purchase_order"));
             Pins("sale invoice", "voucher:sale_invoice", "SA03030202", "SA03030204");
             Pins("stock opening", "report:opening_balance:stock", "ST000101", "ST0102");
             Pins("stock opening voucher", "voucher:stock_opening", "ST000101", "ST0102");
@@ -177,8 +213,11 @@ namespace U8Co
             Pins("pay agreement", "archive:pay_agreement", "AS60202", "AS011Q");
             Pins("pay agreement browse", "archive:pay_agreement", "AS60201", "AS011Q");
             Pins("customer invoice company", "archive:customer_invoice_company", "AS011Q", "AS60202");
+            // 设置业务员：AS020T；放行人员档案编辑 AS020 / 查询 AS020Q 不连带。
+            Pins("person salesperson", ArcSalesperson.RuleKey, "AS020T", "AS020");
             CheckAuthCatalogIds();
             CheckFamilyIds();
+            CheckBinAndInspectIds();
             // admin 只认 Supervisor：Funcs 里有 admin 行（如某年收回的主管）不算。
             PermRule bank = PermRegistry.ForKey("archive:aa_bank");
             PermContext stale = Ctx();
@@ -274,6 +313,25 @@ namespace U8Co
             Pins("options ca", "report:options:ca", "CA010101", "GL010801");
         }
 
+        static bool SameObjs(string kind)
+        {
+            PermRule change = PermRegistry.ForKey(VoucherChange.RuleKey(kind));
+            PermRule read = PermRegistry.ForKey("voucher:" + kind);
+            if (change == null || read == null || change.Objs.Length != read.Objs.Length)
+            {
+                return false;
+            }
+            for (int i = 0; i < read.Objs.Length; i++)
+            {
+                if (change.Objs[i].Obj != read.Objs[i].Obj || change.Objs[i].Column != read.Objs[i].Column
+                    || change.Objs[i].Mode != read.Objs[i].Mode)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         static void Pins(string name, string key, string good, string bad)
         {
             PermRule rule = PermRegistry.ForKey(key);
@@ -282,6 +340,21 @@ namespace U8Co
             PermContext no = Ctx();
             no.Funcs.Add(bad);
             Expect("ids " + name, rule != null && yes.HasAny(rule.Auths) && !no.HasAny(rule.Auths));
+        }
+
+        // 来料报检单弃审（QM02010107，不连带产品报检单的 QM02020107）；取消货位 ST010813（放行录入 ST010806 不连带）。
+        static void CheckBinAndInspectIds()
+        {
+            Pins("qm incoming unverify", "write:qm_incoming_inspect:unverify", "QM02010107", "QM02020107");
+            Pins("qm product unverify", "write:qm_product_inspect:unverify", "QM02020107", "QM02010107");
+            Pins("qm incoming update in wf", "write:qm_incoming_check:update_in_wf", "QM02010211", "QM02010203");
+            Pins("qm product update in wf", "write:qm_product_check:update_in_wf", "QM02020211", "QM02020203");
+            Pins("qm product update", "write:qm_product_check:update", "QM02020203", "QM02020211");
+            for (int i = 0; i < StockPosClear.KindNames.Length; i++)
+            {
+                Pins("position clear " + StockPosClear.KindNames[i], StockPosClear.RuleKey(StockPosClear.KindNames[i]),
+                    "ST010813", "ST010806");
+            }
         }
 
         static void CheckAllow()

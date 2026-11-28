@@ -27,6 +27,8 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.KindName, StockOpening.TestOnlyText },
             // 只限带 allocations（替代料）的生产订单修改；不带的修改是第一级。
             new string[] { "/u8co/v1/vouchers/update", "production_order", MoUpdateSubsReq.TestOnly },
+            // 只限带 components（子件增删改，MoCompReq）的生产订单修改。
+            new string[] { "/u8co/v1/vouchers/update", "production_order", MoCompReq.TestOnly },
             new string[] { ArapBadReq.Path, "arap", ArapBadReq.TestOnly },
             new string[] { ArapExGainReq.Path, "arap", ArapExGainReq.TestOnly },
             new string[] { ArapExGainReq.CancelPath, "arap", ArapExGainReq.TestOnly },
@@ -104,6 +106,7 @@ namespace U8Co
             Is("legacy sale", "/u8co/v1/sale-orders/verify", Body(null, "unverify"), "sale_order", "unverify");
             Is("legacy dispatch", "/u8co/v1/dispatches/verify", Body(null, "verify"), "dispatch", "verify");
             Is("so defines", VoucherSoDefines.Path, Body("sale_order", null), "sale_order", "so_defines");
+            Is("change", VoucherChange.Path, Body("purchase_order", null), "purchase_order", "change");
             Expect("load is read", WriteClass.Of(V("load"), Body("sale_order", null)) == null);
             Expect("null path", WriteClass.Of(null, null) == null && WriteClass.Of((WorkItem)null) == null);
         }

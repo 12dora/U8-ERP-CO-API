@@ -17,7 +17,11 @@ namespace U8Co
             "create", "update", "delete", "verify", "unverify", "close", "open", "generate", "lock", "unlock",
             "workflow", "writeoff", "voucher", "post", "process", "other", "customer_person", "customer_fields",
             "customer_address", "customer_address_add", "customer_address_delete", "customer_invoice_company_add",
-            "customer_invoice_company_delete", "customer_invoice_company", "head_fix", "so_defines"
+            "customer_invoice_company_delete", "customer_invoice_company", "head_fix", "so_defines", "position_clear", "copy", "person_salesperson",
+            // 已审核单据变更（VoucherChange）。
+            "change",
+            // 现金流量录入（GlCashFlow）。
+            "cash_flow"
         };
 
         static readonly string[] TopKeys = new string[]

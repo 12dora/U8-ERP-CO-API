@@ -31,8 +31,26 @@ _INVALID = {
     "int": ("1.5", "2147483648", "-2147483649", "1e3", "x"),
     "num": ("1e3", "1.123456789", "abc", "1,5", ".5"),
 }
-_RANGED = {"discount_rate": ("0", "100", "99.99"), "icustaxrate": ("0", "99.99")}
-_OUT_OF_RANGE = {"discount_rate": ("-0.1", "100.1"), "fcusdiscountrate": ("101",), "icustaxrate": ("100", "-1")}
+_RANGED = {
+    "discount_rate": ("0", "100", "99.99"),
+    "icustaxrate": ("0", "99.99"),
+    "credit_line": ("0", "123456789.5"),
+    "credit_days": ("0", "30", "2147483647"),
+    "price_grade": ("-1", "0", "32767"),
+    "commission_rate": ("0", "99.99"),
+    "insure_rate": ("0", "99.99"),
+}
+_OUT_OF_RANGE = {
+    "discount_rate": ("-0.1", "100.1"),
+    "fcusdiscountrate": ("101",),
+    "icustaxrate": ("100", "-1"),
+    "credit_line": ("-0.01",),
+    "credit_days": ("-1", "1.5"),
+    "price_grade": ("-2", "32768", "1.5"),
+    "commission_rate": ("100", "-1"),
+    "insure_rate": ("100", "-0.1"),
+}
+_REQUIRED = ["abbrname", "ccusexch_name", "credit_days", "name", "price_grade", "sort_code"]
 
 
 def _post(fields: dict, **over) -> object:
@@ -46,6 +64,8 @@ def _cases(values: dict) -> list[tuple[str, str]]:
             blank = value.strip() == ""
             if blank and spec.required or spec.kind == "text" and len(value.strip()) > spec.limit:
                 continue
+            if values is _VALID and spec.kind == "int" and spec.lo is not None:
+                continue  # 有区间的整数键见 _RANGED
             found.append((key, value))
     return found
 
@@ -87,9 +107,10 @@ def test_code_keys_enforce_their_limit_and_whitespace(key: str) -> None:
 
 @pytest.mark.parametrize("key", [k for k, s in KEYS.items() if s.required])
 def test_required_keys_cannot_be_empty(key: str) -> None:
+    sample = "X" if KEYS[key].kind in ("text", "code") else "0"
     assert _post({key: ""}).status_code == 400
     assert _post({key: "  "}).status_code == 400
-    assert _post({key: "X"}, expect={key: ""}).status_code == 200  # expect 可以是空
+    assert _post({key: sample}, expect={key: ""}).status_code == 200  # expect 可以是空
 
 
 @pytest.mark.parametrize("key", [k for k, s in KEYS.items() if not s.required and s.kind != "bit"])
@@ -98,7 +119,7 @@ def test_optional_keys_accept_the_clearing_empty_string(key: str) -> None:
 
 
 def test_required_keys_are_exactly_these() -> None:
-    assert sorted(k for k, s in KEYS.items() if s.required) == ["abbrname", "ccusexch_name", "name", "sort_code"]
+    assert sorted(k for k, s in KEYS.items() if s.required) == _REQUIRED
 
 
 @pytest.mark.parametrize(("key", "values"), tuple(_RANGED.items()))
@@ -111,6 +132,18 @@ def test_number_ranges_accept_the_boundaries(key: str, values: tuple[str, ...]) 
 def test_number_ranges_reject_outside_values(key: str, values: tuple[str, ...]) -> None:
     for value in values:
         assert _post({key: value}).status_code == 400, (key, value)
+
+
+def test_credit_and_export_keys_declare_their_limits() -> None:
+    assert [KEYS[k].spec for k in ("credit_line", "credit_days", "price_grade", "commission_rate")] == [
+        "num[0,)", "int[0,)!", "int[-1,32767]!", "num[0,100)",
+    ]
+    assert KEYS["credit_grade"].limit == 6 and KEYS["country"].limit == 10 and KEYS["credit_company"].limit == 20
+    assert _post({"credit_grade": "x" * 7}).status_code == 400
+    assert _post({"credit_company": ""}).status_code == 200  # 空串 = 客户自己
+    assert _post({"country": "A" * 11}).status_code == 400
+    assert _post({"credit_days": ""}).status_code == 400
+    assert _post({"credit_days": "7"}, expect={"credit_days": "0"}).status_code == 200
 
 
 def test_self_define_kinds_follow_the_item_number() -> None:
@@ -144,6 +177,13 @@ def test_keys_map_to_the_documented_columns() -> None:
         "ccusbankcode": "cCusBankCode", "devliver_site": "cCusOAddress", "sort_code": "cCCCode",
         "ccustradeccode": "cCusTradeCCode", "head_corp_code": "cCusHeadCode", "seed_date": "dCusDevDate",
         "crelvendor": "cRelVendor", "discount_rate": "iCusDisRate", "memo": "cMemo", "self_define16": "cCusDefine16",
+        "credit_check": "bCredit", "credit_by_head": "bCreditByHead", "credit_line": "iCusCreLine",
+        "credit_grade": "cCusCreGrade", "credit_days_check": "bCreditDate", "credit_days": "iCusCreDate",
+        "credit_company": "cCusCreditCompany", "active": "bCusState", "price_grade": "iCostGrade",
+        "limit_sale": "bLimitSale", "country": "cCusCountryCode", "port": "cCusPortCode", "en_name": "cCusEnName",
+        "en_addr4": "cCusEnAddr4", "commission_rate": "fCommisionRate", "insure_rate": "fInsueRate",
+        "home_branch": "bHomeBranch", "branch_addr": "cBranchAddr", "branch_phone": "cBranchPhone",
+        "branch_person": "cBranchPerson",
     }
     for key, column in expected.items():
         assert KEYS[key].column == column

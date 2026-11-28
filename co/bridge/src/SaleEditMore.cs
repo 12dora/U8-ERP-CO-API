@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 生单来的销售单据修改：发货单、退货单（红字发货单，同一 Save 状态 1 的做法）、销售发票。
-    // v1 只改未审核、没有下游的单据（闸门同删除，SaleEditMoreGate.cs）；可以删行但至少留一行原有明细；
+    // v1 只改未审核、没有下游的单据（闸门同删除，SaleEditMoreGate.cs；已审核发货单走变更 Change，闸门 SaleChangeGate.cs）；可以删行但至少留一行原有明细；
     // 发货单可新增行（op=add，参照本单来源销售订单的行，SaleEditMoreAdd.cs），退货单、销售发票仍不能新增行；
     // 数量只能减少（退货单按绝对值：请求写正数，桥写负数）；来源关联、bneedbill、iCorID 不能改。
     // GetVoucherData 读入，按 editprop 标 M / D，数量变了按比例缩放金额再单行 BodyCheck（同生单），桥写修改人，
@@ -26,7 +26,25 @@ namespace U8Co
 
         internal static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
         {
-            SaleEditPlan plan = Prepare(ctx.Conn, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0]);
+            return Run(ctx, kind, id, head, lines, null);
+        }
+
+        // 已审核发货单变更（VoucherChange）：同一管线；闸门要求已审核、数量可增加、Save 状态 2、表头写变更人。
+        internal static ApiResult Change(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk ask)
+        {
+            if (kind == null || kind.Name != "dispatch" || ask == null)
+            {
+                throw new BridgeException(400, "bad_request", "该单据类型不支持变更");
+            }
+            return Run(ctx, kind, id, head, lines, ask);
+        }
+
+        static ApiResult Run(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk change)
+        {
+            SaleEditPlan plan = Prepare(ctx.Conn, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0],
+                change);
             // 预演：登记上游单据（来源的累计数量随改数量回写）。
             DocMark.Upstream(ctx.Conn, kind, id);
             object sys = null;
@@ -91,7 +109,8 @@ namespace U8Co
             return "";
         }
 
-        static SaleEditPlan Prepare(object conn, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
+        static SaleEditPlan Prepare(object conn, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk change)
         {
             if (head.Count == 0 && lines.Length == 0)
             {
@@ -104,6 +123,7 @@ namespace U8Co
             SaleEditPlan plan = new SaleEditPlan();
             plan.Kind = kind;
             plan.Id = id;
+            plan.Change = change;
             plan.Head = Texts(Clean(kind, true, head));
             Dictionary<string, object> snap = Gate(conn, plan);
             plan.Code = CoRows.Col(snap, "code");
@@ -113,6 +133,10 @@ namespace U8Co
                 RefuseAdvance(conn, plan);
             }
             ReadOps(plan, lines);
+            if (change != null)
+            {
+                VoucherChangeGate.RefuseClosedLines(conn, kind, id, lines);
+            }
             if (kind.Name == "dispatch")
             {
                 CheckAdds(conn, plan);
@@ -130,6 +154,10 @@ namespace U8Co
                 return snap;
             }
             plan.Vt = SaSession.SaVt(plan.Kind);
+            if (plan.Change != null)
+            {
+                return SaleEdit.GateChangeDispatch(conn, plan.Kind, plan.Id);
+            }
             return SaleEdit.GateEditDispatch(conn, plan.Kind, plan.Id);
         }
 
@@ -250,14 +278,15 @@ namespace U8Co
         }
 
         // 退货单行是负数：比较绝对值，请求写正数，写回负数。
-        static decimal NewQty(SaleEditPlan plan, SaleEditRow row, object value)
+        internal static decimal NewQty(SaleEditPlan plan, SaleEditRow row, object value)
         {
             decimal qty;
             if (!StockUnits.Dec(Cell(value), out qty) || qty <= 0m)
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
-            if (qty > Math.Abs(row.Old))
+            // 变更（已审核发货单）可以增加数量；低于已出库数量由 U8 拒绝。
+            if (plan.Change == null && qty > Math.Abs(row.Old))
             {
                 throw BridgeException.BadField("lines.iquantity", "修改只能减少数量");
             }
@@ -345,6 +374,8 @@ namespace U8Co
         internal string Code;
         internal Dictionary<string, string> Head;
         internal List<SaleEditRow> Rows;
+        // 变更模式（vouchers/change）；null 为普通修改。
+        internal ChangeAsk Change;
 
         internal bool Invoice
         {

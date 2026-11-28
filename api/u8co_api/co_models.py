@@ -113,7 +113,7 @@ class CoVoucherVerifyIn(CoAuth):
     @model_validator(mode="after")
     def _arap_checked(self) -> CoVoucherVerifyIn:
         check_verify_action(self.type, self.action)
-        check_qm_verify(self.type, self.action)  # 产品报检单只收 unverify
+        check_qm_verify(self.type, self.action)  # 报检单只收 unverify
         return self
 
 

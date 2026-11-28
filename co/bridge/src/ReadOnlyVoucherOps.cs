@@ -17,6 +17,7 @@ namespace U8Co
         const string SaleOrder = "sale_order";
         const string Dispatch = "dispatch";
         const string SaleInvoice = "sale_invoice";
+        const string PurchaseOrder = "purchase_order";
         const string SourceField = "source_type";
         const string ActionField = "action";
 
@@ -47,6 +48,8 @@ namespace U8Co
             // 删除未审核的销售订单、发货单（SaleOrderCo / SaleEdit 另查未审核、无下游、不在审批流；预演同一路由、随事务回滚）。
             // 不含销售发票等其它单据。
             Make("delete", new string[] { SaleOrder, Dispatch }, new string[] { "delete" }, false, null),
+            // 已审核单据变更（VoucherChange）：只登记可开放的类型，是否开放看配置。
+            Make(VoucherChange.Op, new string[] { SaleOrder, Dispatch, PurchaseOrder }, new string[] { VoucherChange.Op }, false, null),
         };
 
         static Row Make(string op, string[] kinds, string[] classOps, bool fixedKind, string[] sources)

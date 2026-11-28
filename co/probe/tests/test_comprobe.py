@@ -125,6 +125,30 @@ class ScriptTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_script({"steps": [{"op": "call", "target": "$co", "method": "X", "args": [{"date": bad}]}]})
 
+    def test_iface_and_typelib_keys(self) -> None:
+        call = {"op": "call", "target": "$cfp", "method": "GetCashFlowColFromDB", "iface": "_IGlVoucherProvider",
+                "args": ["$conn", "GL_accvouch", {"int": 9}, {"short": 2}, {"int": 105}, {"date": "2026-09-23"}],
+                "byref": [0], "var": "col"}
+        validate_script({"steps": [call]})
+        validate_script({"steps": [dict(call, typelib="D:\\U8SOFT\\ufcomsql\\U8CashFlow.dll")]})
+        validate_script({"steps": [
+            {"op": "set", "target": "$cfp", "prop": "objLogin", "value": "$login", "iface": "_IGlVoucherProvider"},
+            {"op": "get", "target": "$cfp", "prop": "VoucherTempTable", "iface": "_IGlVoucherProvider"},
+        ]})
+        bad = [
+            dict(call, iface="bad name"),
+            dict(call, iface=5),
+            {k: v for k, v in dict(call, typelib="D:\\a\\b.dll").items() if k != "iface"},
+            dict(call, typelib="relative.dll"),
+            dict(call, typelib="D:\\a\\..\\b.dll"),
+            dict(call, typelib="D:\\a\\b.txt"),
+            {"op": "sql", "query": "select 1", "iface": "_X"},
+            {"op": "create", "progid": "A.B", "var": "x", "typelib": "D:\\a\\b.dll"},
+        ]
+        for step in bad:
+            with self.subTest(step=step), self.assertRaises(ValueError):
+                validate_script({"steps": [step]})
+
     def test_bad_script_file(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.json"

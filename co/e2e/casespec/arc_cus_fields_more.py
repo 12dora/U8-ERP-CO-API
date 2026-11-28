@@ -1,5 +1,5 @@
 """客户字段 `archive-customer-fields` 的扩展键步骤：联系人 + 开户银行（一次改两键）、所属行业（联动行业名称）、
-自定义项 1（按账套设置取值）。
+自定义项 1（按账套设置取值）、信用额度控制与有效状态（0/1 翻一次再翻回）。
 
 只负责挑数据、排步骤；请求和整行核对由 arc_cus_fields 的 _apply 做。每一步改完再改回原值，
 挑不到数据（没有别的末级行业、自定义项取自其他档案、现值写不回去）时只跳过那一步并给出说明。
@@ -20,6 +20,7 @@ from co.e2e.casespec.arc_cus_fields_more_sql import (
 )
 
 NO_TRADE = "ZZNOTRD9"
+NO_CUSTOMER = "ZZNOCUS01"
 NO_DEFINE_VALUE = "ZZ不存在档案值"
 _DEFINE_TEXT = 20
 _FIXED_FILL = ("E", "F")
@@ -161,6 +162,28 @@ def _define(ask: Callable[[str], str], orig: dict[str, str], picks: Picks) -> No
     ]
 
 
+def _flip(orig: dict[str, str], key: str, column: str, label: str) -> list[Write]:
+    """0/1 列翻一次再翻回；现值不是 0/1（读不到）时不动。"""
+    now = orig[key]
+    if now not in ("0", "1"):
+        return []
+    new = "0" if now == "1" else "1"
+    return [
+        Write(f"设{label}", {key: new}, {column: new}),
+        Write(f"{label}改回", {key: now}, {column: now}),
+    ]
+
+
+def _credit_status(orig: dict[str, str], picks: Picks) -> None:
+    """信用额度控制（信用键）与有效状态（状态键）各来回写一次；信用天数为负、信用单位不存在被拒绝。"""
+    picks.steps += _flip(orig, "credit_check", "bCredit", "信用额度控制")
+    picks.steps += _flip(orig, "active", "bCusState", "有效状态")
+    picks.rejects += [
+        Reject("信用天数为负", {"credit_days": "-1"}, (400, "")),
+        Reject("不存在的信用单位", {"credit_company": NO_CUSTOMER}, (409, "credit_company_invalid")),
+    ]
+
+
 def pick_more(
     ask: Callable[[str], str], orig: dict[str, str], row: dict[str, str]
 ) -> Picks:
@@ -168,4 +191,5 @@ def pick_more(
     picks = Picks(steps=_contact_bank(orig))
     _trade(ask, orig, row, picks)
     _define(ask, orig, picks)
+    _credit_status(orig, picks)
     return picks

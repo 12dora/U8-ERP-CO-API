@@ -73,7 +73,7 @@ _PREFIX = {_ARCHIVES: "co:archives/", _VOUCHERS: "co:vouchers/"}
 CREATE_ARCHIVES = frozenset(("district_class", "customer"))
 DELETE_ARCHIVES = frozenset(("district_class",))
 _ELIGIBLE = {_CREATE: CREATE_ARCHIVES, _DELETE: DELETE_ARCHIVES}
-# callers 只能用于这些 op（登记表里单据类型不固定的行：create、update、close、verify、generate、delete），与桥
+# callers 只能用于这些 op（登记表里单据类型不固定的行：create、update、close、verify、generate、delete、change），与桥
 # ConfigRulesReadOnly.CallerOps 一致。head_fix、so_defines、archives 只能按操作员开放。
 CALLER_OPS = frozenset(op for op, row in VOUCHER_OPS.items() if not row.fixed)
 # 信任项 name 的写法（同 trust._NAME）。桥按 API 单独发来的 caller_trust 比较（co_idem.TRUST_FIELD）；

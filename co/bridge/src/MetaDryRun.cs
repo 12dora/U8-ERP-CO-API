@@ -12,6 +12,10 @@ namespace U8Co
             "gl/vouchers/unverify", "gl/vouchers/sign", "gl/vouchers/unsign", "gl/vouchers/delete", "gl/vouchers/post",
             // 红字冲销（GlReverse）。
             "gl/vouchers/reverse",
+            // 复制凭证（GlCopy）。
+            "gl/vouchers/copy",
+            // 现金流量录入（GlCashFlow）。
+            "gl/vouchers/cash_flow",
             // 取消记账（GlUnpost，测试账套）。
             "gl/vouchers/unpost",
             // 期间损益结转、自定义转账（GlTransfer，测试账套）。
@@ -21,10 +25,16 @@ namespace U8Co
             "archives/customer_address_add", "archives/customer_address_delete",
             "archives/customer_invoice_company_add", "archives/customer_invoice_company_delete",
             "archives/customer_invoice_company",
+            // 人员设置 / 取消业务员（ArcSalesperson）。
+            "archives/person_salesperson",
             // 历史发货单表头修正（VoucherHeadFix）。
             "vouchers/head_fix",
             // 销售订单表头自定义项写入（VoucherSoDefines）。
             "vouchers/so_defines",
+            // 已审核单据变更（VoucherChange）。
+            "vouchers/change",
+            // 取消货位（StockPosClear）。
+            "vouchers/position_clear",
             "arap/writeoff", "arap/writeoff/cancel", "arap/writeoff/auto", "arap/voucher", "arap/voucher/delete", "arap/merge",
             "openings/post", "openings/arap", "periods/close", "ia/post", "ia/period_end",
             // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop，测试账套）。

@@ -36,6 +36,7 @@ namespace U8Co
                 PinInvoice(ctx, doms);
             }
             Stamp(ctx, doms[0]);
+            VoucherChange.StampHead(ctx, doms[0], plan.Change);
         }
 
         static void ApplyHead(object dom, Dictionary<string, string> head)

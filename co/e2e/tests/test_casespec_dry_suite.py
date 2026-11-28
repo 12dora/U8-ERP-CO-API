@@ -140,7 +140,7 @@ class RegistryTests(unittest.TestCase):
                    if step.sql_name == "dry_op" and dict(step.fields).get("type") == kind]
             self.assertEqual(ops, [(VERIFY, "verify"), (VERIFY, "unverify"), (DELETE, None)], name)
         qm = [step for step in cases["dry-qm-incoming"].steps if step.sql_name in ("dry_op", "dry_refuse")]
-        self.assertEqual([dict(step.fields).get("@m") for step in qm], ["rollback", None, "validate"])
+        self.assertEqual([dict(step.fields).get("@m") for step in qm], ["rollback", "validate", "validate"])
         self.assertIn("dry-mo-open", DRY_SUITE_CLEANUP)
 
     def test_coverage(self) -> None:

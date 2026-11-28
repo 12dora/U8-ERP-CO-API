@@ -45,6 +45,10 @@ namespace U8Co
             Add(map, VoucherHeadFix.Path, "", VoucherHeadFix.Op);
             // 销售订单表头自定义项写入（VoucherSoDefines）：同上，op 单列 so_defines，放行 update 不连带放行。
             Add(map, VoucherSoDefines.Path, "", VoucherSoDefines.Op);
+            // 已审核单据变更（VoucherChange）：type 取请求体，op 单列 change，放行 update 不连带放行。
+            Add(map, VoucherChange.Path, "", VoucherChange.Op);
+            // 取消货位（StockPosClear）：type 取请求体的单据类型，op 单列 position_clear，放行 update、delete 不连带放行。
+            Add(map, StockPosClear.Path, "", StockPosClear.Op);
             // 审批流：七个操作都记 workflow，type 是单据类型。
             string[] wf = new string[] { "submit", "withdraw", "approve", "disagree", "return", "abandon", "resubmit" };
             for (int i = 0; i < wf.Length; i++)
@@ -63,6 +67,8 @@ namespace U8Co
             {
                 Add(map, Requests.ArcRoot + ArcCustomerOps.Ops[i], "archives", ArcCustomerOps.Ops[i]);
             }
+            // 人员设置 / 取消业务员（ArcSalesperson）：op 单列 person_salesperson，放行 update 不连带放行。
+            Add(map, ArcSalesperson.Path, "archives", ArcSalesperson.Op);
             AddArap(map);
             AddLedger(map);
             return map;
@@ -83,6 +89,10 @@ namespace U8Co
             }
             // 红字冲销（GlReverse）：填制一张红字凭证，功能权限同填制（GL0201），记 create。
             Add(map, Requests.GlRoot + "reverse", "gl", "create");
+            // 复制凭证（GlCopy）：填制新凭证，op 单列 copy，放行 create 不连带放行。
+            Add(map, GlCopyReq.Path, "gl", GlCopyReq.Op);
+            // 现金流量录入（GlCashFlow）：op 单列 cash_flow，放行 create、update 不连带放行。
+            Add(map, GlCashFlowReq.Path, "gl", GlCashFlowReq.Op);
             // 期间损益结转、自定义转账（GlTransfer，测试账套）：按定义生成结转凭证，记 voucher（同制单），
             // 放行手工填制（create）不连带放行自动转账。
             Add(map, GlTransferReq.PnlPath, "gl", "voucher");
@@ -252,7 +262,7 @@ namespace U8Co
         // 新增、修改、生单的表体行数（请求体 lines 数组；销售发票参照多张发货单是 sources 各张 lines 的合计）；其余为 0。
         static int LinesOf(string op, Dictionary<string, object> body)
         {
-            if (op != "create" && op != "update" && op != "generate")
+            if (op != "create" && op != "update" && op != "generate" && op != VoucherChange.Op)
             {
                 return 0;
             }

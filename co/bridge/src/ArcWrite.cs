@@ -35,6 +35,12 @@ namespace U8Co
         public static ApiResult Update(WorkContext ctx, ArcReq req)
         {
             ArcGuard.Permit(ctx, req);
+            return Apply(ctx, req);
+        }
+
+        // 修改的其余部分（不判功能权限）：专用路由（人员设为业务员 ArcSalesperson）按自己的规则判完权限后调用。
+        internal static ApiResult Apply(WorkContext ctx, ArcReq req)
+        {
             Dictionary<string, string> row = ArcRead.Row(ctx.Conn, req.Kind, req.Code);
             if (row == null)
             {

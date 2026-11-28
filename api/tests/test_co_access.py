@@ -15,6 +15,9 @@ from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
 from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
+from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
+from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 凭证复制
+from u8co_api.co_routes_gl_cash_flow import GL_CASH_FLOW_ROUTES  # 现金流量录入
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单
 from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
@@ -27,6 +30,7 @@ from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限
 from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账；存货核算
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
+from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
 from u8co_api.co_table import ROUTES
 from u8co_api.co_ic_core import FANOUT_ACTIONS  # 公司间路由（多账套，单独测试）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
@@ -151,6 +155,7 @@ _WRITES = (
     ("/v1/co/vouchers/create", _auth(type="sale_order", head={"a": "b"}, lines=[{"a": 1}])),
     ("/v1/co/vouchers/delete", _auth(type="sale_order", id=1)),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, head={"cMemo": "a"})),
+    ("/v1/co/vouchers/change", _auth(type="dispatch", id=1, head={"cMemo": "a"}, reason="客户追加")),
     (
         "/v1/co/vouchers/head_fix",
         _auth(type="dispatch", id=1, fields={"addr_code": "02"}, expect={"addr_code": "01"}),
@@ -193,6 +198,8 @@ _WRITES = (
     ("/v1/co/gl/vouchers/post", _auth(period=9, vouchers=[{"sign": "转", "no": 3}])),  # 记账
     ("/v1/co/gl/vouchers/unpost", _auth()),  # 取消记账（测试账套）
     ("/v1/co/gl/vouchers/reverse", _auth(**_KEY)),  # 红字冲销
+    ("/v1/co/gl/vouchers/copy", _auth(**_KEY)),  # 复制凭证
+    ("/v1/co/gl/vouchers/cash_flow", _auth(lines=[], **_KEY)),  # 现金流量录入
     ("/v1/co/gl/transfer/pnl", _auth(fiscal_year=2026, period=9)),  # 期间损益结转（测试账套）
     ("/v1/co/gl/transfer/custom", _auth(fiscal_year=2026, period=9, tran_id="0001")),  # 自定义转账（测试账套）
     ("/v1/co/archives/create", _auth(fields={"name": "客户甲"}, **_ARC)),
@@ -215,6 +222,8 @@ _WRITES = (
         _auth(code="C900001:C900002", expect={"bdefault": False}),
     ),
     ("/v1/co/archives/customer_invoice_company", _auth(code="C900001:C900002", expect={"bdefault": False})),
+    ("/v1/co/archives/person_salesperson", _auth(code="P900011", salesperson=True)),
+    ("/v1/co/vouchers/position_clear", _auth(type="other_out", id=7)),  # 取消货位
 )
 
 # 不经 bridge.call 的读路由：健康检查、字段元数据（GET），兼容性自检状态（不登录，test_co_compat 单独测）。
@@ -235,8 +244,12 @@ _ALL.update({route.path: route for route in LOOKUP_ROUTES})
 _ALL.update({route.path: route for route in IC_WRITE_ROUTES})
 _ALL.update({route.path: route for route in PERM_ROUTES})
 _ALL.update({route.path: route for route in GL_TRANSFER_ROUTES})
+_ALL.update({route.path: route for route in ARC_PERSON_ROUTES})
+_ALL.update({route.path: route for route in GL_COPY_ROUTES})
+_ALL.update({route.path: route for route in GL_CASH_FLOW_ROUTES})
 _ALL.update({route.path: route for route in IA_VOUCHER_ROUTES})
 _ALL.update({route.path: route for route in COMPAT_ROUTES})
+_ALL.update({route.path: route for route in STOCK_ROUTES})
 
 
 def _reader(fake: FakeBridge, **extra):

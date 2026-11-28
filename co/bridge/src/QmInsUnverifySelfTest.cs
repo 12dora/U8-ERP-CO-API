@@ -2,36 +2,36 @@ using System;
 
 namespace U8Co
 {
-    // --selftest 的产品报检单单独弃审部分：类型登记、预演模式、写规则与功能 id、登录前的 action 校验；
-    // 产品报检单不开放修改。不连库、不建 COM。
+    // --selftest 的报检单单独弃审部分（来料、产品）：类型登记、预演模式、写规则与功能 id、登录前的 action 校验；
+    // 报检单不开放修改。不连库、不建 COM。
     internal static class QmInsUnverifySelfTest
     {
-        const string Kind = "qm_product_inspect";
-
         public static void Run()
         {
-            CheckWiring();
-            CheckPreLogin();
+            CheckWiring(QmInsUnverify.ProductKind, "QM02020107");
+            CheckWiring(QmInsUnverify.IncomingKind, "QM02010107");
+            CheckPreLogin(QmInsUnverify.ProductKind, QmInsUnverify.OnlyUnverify);
+            CheckPreLogin(QmInsUnverify.IncomingKind, QmVerify.NoInspectVerify);
         }
 
-        static void CheckWiring()
+        static void CheckWiring(string name, string auth)
         {
-            VoucherKind k = Kinds.Find(Kind);
-            True("ins unverify kind", k != null && k.Verifiable && k.VerifySub == QmCo.LoginSub && QmInsUnverify.Handles(k));
-            True("ins no update", !k.Updatable && !QmEditReq.Handles(k) && PermRegistry.ForKey("write:" + Kind + ":update") == null);
-            Expect("ins verify dry", "validate", DryRunModes.Lookup("vouchers/verify", Kind, "unverify", ""));
-            True("ins rules", PermRegistry.ForKey("write:" + Kind + ":unverify") != null
-                && PermRegistry.ForKey("write:" + Kind + ":verify") == null);
-            Expect("ins unverify auth", "QM02020107", QmSpec.Find(Kind).UnverifyAuth);
-            VoucherKind incoming = Kinds.Find("qm_incoming_inspect");
-            True("ins incoming fixed", !incoming.Updatable && !incoming.Verifiable && !QmInsUnverify.Handles(incoming));
+            VoucherKind k = Kinds.Find(name);
+            True("ins unverify kind " + name, k != null && k.Verifiable && k.VerifySub == QmCo.LoginSub
+                && QmInsUnverify.Handles(k));
+            True("ins no update " + name, !k.Updatable && !QmEditReq.Handles(k)
+                && PermRegistry.ForKey("write:" + name + ":update") == null);
+            Expect("ins verify dry " + name, "validate", DryRunModes.Lookup("vouchers/verify", name, "unverify", ""));
+            True("ins rules " + name, PermRegistry.ForKey("write:" + name + ":unverify") != null
+                && PermRegistry.ForKey("write:" + name + ":verify") == null);
+            Expect("ins unverify auth " + name, auth, QmSpec.Find(name).UnverifyAuth);
         }
 
-        // 产品报检单 vouchers/verify 只收 unverify（登录前）；别的路由不管。
-        static void CheckPreLogin()
+        // 报检单 vouchers/verify 只收 unverify（登录前）；别的路由不管。
+        static void CheckPreLogin(string name, string refusal)
         {
             WorkItem item = new WorkItem();
-            item.Type = Kinds.Find(Kind);
+            item.Type = Kinds.Find(name);
             item.Action = "unverify";
             QmInsUnverify.PreLogin(item, "/u8co/v1/vouchers/verify");
             item.Action = "verify";
@@ -42,10 +42,10 @@ namespace U8Co
             }
             catch (BridgeException ex)
             {
-                True("ins prelogin verify", ex.Status == 400 && ex.Field == "action");
+                True("ins prelogin verify " + name, ex.Status == 400 && ex.Field == "action" && ex.Message == refusal);
                 return;
             }
-            throw new InvalidOperationException("ins prelogin verify: no error");
+            throw new InvalidOperationException("ins prelogin verify " + name + ": no error");
         }
 
         static void True(string name, bool ok)

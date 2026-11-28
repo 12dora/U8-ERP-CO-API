@@ -111,8 +111,9 @@ def test_bad_yield_date_names_its_own_field() -> None:
 _VERIFY = "/v1/co/vouchers/verify"
 
 
-def test_product_inspect_unverify_is_forwarded() -> None:
-    body = _auth(type="qm_product_inspect", id=9, action="unverify")
+@pytest.mark.parametrize("kind", ["qm_product_inspect", "qm_incoming_inspect"])
+def test_inspect_unverify_is_forwarded(kind: str) -> None:
+    body = _auth(type=kind, id=9, action="unverify")
     _forwards(_VERIFY, "/v1/vouchers/verify", body, _sealed("type", "id", "action"))
 
 

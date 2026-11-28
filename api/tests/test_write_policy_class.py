@@ -66,8 +66,8 @@ def test_read_routes_do_not_classify(route: str) -> None:
             ("archives", "customer_invoice_company_delete"),
         ),
         ("archives/customer_invoice_company", {"code": "C900001:C900002"}, ("archives", "customer_invoice_company")),
-        ("vouchers/head_fix", {"type": "dispatch", "id": 1}, ("dispatch", "head_fix")),
-        ("vouchers/so_defines", {"type": "sale_order", "id": 1}, ("sale_order", "so_defines")),
+        ("archives/person_salesperson", {"code": "P900011"}, ("archives", "person_salesperson")),
+        ("vouchers/position_clear", {"type": "other_out", "id": 1}, ("other_out", "position_clear")),
         ("arap/writeoff/auto", {}, ("arap", "writeoff")),
         ("arap/writeoff/cancel", {}, ("arap", "other")),
         ("arap/process/voucher", {}, ("arap", "voucher")),
@@ -88,6 +88,19 @@ def test_type_and_op(route: str, payload: dict, expected: tuple[str, str]) -> No
     assert info is not None
     assert (info.type, info.op) == expected
     assert (info.acc, info.operator) == ("801", "op001")
+
+
+# 单列 op 的单据路由：放行 update 不连带放行（表头修正、表头自定义项、已审核单据变更）。
+@pytest.mark.parametrize(
+    ("route", "payload", "expected"),
+    [
+        ("vouchers/head_fix", {"type": "dispatch", "id": 1}, ("dispatch", "head_fix")),
+        ("vouchers/so_defines", {"type": "sale_order", "id": 1}, ("sale_order", "so_defines")),
+        ("vouchers/change", {"type": "purchase_order", "id": 1}, ("purchase_order", "change")),
+    ],
+)
+def test_own_voucher_ops(route: str, payload: dict, expected: tuple[str, str]) -> None:
+    test_type_and_op(route, payload, expected)
 
 
 def test_lines_count_only_for_create_update_generate() -> None:

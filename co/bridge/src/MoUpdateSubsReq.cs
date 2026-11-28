@@ -23,6 +23,8 @@ namespace U8Co
             {
                 TestAccountGate.Require(item, TestOnly);
             }
+            // 子件增删改（components）同样是第二级（MoCompReq）。
+            MoCompReq.RequireTier(item, ask);
         }
 
         // 登录前：解析一行的 allocations（1 到 200 项，同一行里（行号、存货）不重复）。

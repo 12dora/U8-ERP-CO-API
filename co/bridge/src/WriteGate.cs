@@ -29,18 +29,26 @@ namespace U8Co
             set.Add(VoucherHeadFix.Path);
             // 销售订单表头自定义项写入（VoucherSoDefines）：单据锁同修改销售订单（"sale_order:<id>"）。
             set.Add(VoucherSoDefines.Path);
+            // 已审核单据变更（VoucherChange）：单据锁同修改（"<type>:<id>"）。
+            set.Add(VoucherChange.Path);
+            // 取消货位（StockPosClear）：单据锁同修改该库存单据（"<类型>:<id>"）。
+            set.Add(StockPosClear.Path);
             // 审批流：提交、撤销、同意、不同意、退回、弃审、重新提交（state / history / tasks 是读）。
             AddOps(set, WorkflowRoot, new string[] { "submit", "withdraw", "approve", "disagree", "return", "abandon", "resubmit" });
             // 总账凭证：load / list / attachments 是读；post（记账）先登记；unpost（取消记账，测试账套）。
             AddOps(set, Requests.GlRoot, new string[]
             {
                 "create", "update", "void", "unvoid", "verify", "unverify", "sign", "unsign", "delete", "post", "unpost",
-                // 红字冲销（GlReverse）。
-                "reverse"
+                // 红字冲销（GlReverse）、复制凭证（GlCopy）。
+                "reverse", "copy",
+                // 现金流量录入（GlCashFlow）。
+                "cash_flow"
             });
             // 档案：get / list 是读。
             AddOps(set, Requests.ArcRoot, new string[] { "create", "update", "delete" });
             AddOps(set, Requests.ArcRoot, ArcCustomerOps.Ops);
+            // 人员设置 / 取消业务员（ArcSalesperson）。
+            set.Add(ArcSalesperson.Path);
             // 旧版审核路由。
             set.Add("/u8co/v1/sale-orders/verify");
             set.Add("/u8co/v1/dispatches/verify");

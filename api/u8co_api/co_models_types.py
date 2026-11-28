@@ -65,8 +65,8 @@ VERIFY_TYPE_HELP = field_doc(
         "限制",
         (
             "检验单不能直接审核，请用 workflow/*",
-            "来料报检单不支持单独审核、弃审（保存时由 U8 按选项自动审核；删除时桥会先弃审）",
-            "产品报检单（qm_product_inspect）只支持弃审（action=unverify，要求还没有检验单），不能审核、不能修改",
+            "来料报检单、产品报检单只支持弃审（action=unverify，要求已审核且还没有检验单），不能审核、不能修改；"
+            "审核由 U8 在保存时按选项自动完成",
             "盘点单暂不支持审核（请到 U8 客户端审核）",
         ),
     ),
@@ -206,8 +206,8 @@ VerifyType = Literal[
     "position_adjust",
     # 其他报检单、其他检验单（不受审批流控制）
     "qm_other_inspect", "qm_other_check",
-    # 产品报检单只收 unverify（co_edit_qm.check_qm_verify）
-    "qm_product_inspect",
+    # 来料、产品报检单只收 unverify（co_edit_qm.check_qm_verify）
+    "qm_product_inspect", "qm_incoming_inspect",
     # 退货申请单（销售 CO，VT 34）
     "sale_return_apply",
 ]

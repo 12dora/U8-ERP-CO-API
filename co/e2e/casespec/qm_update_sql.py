@@ -1,6 +1,6 @@
 """质量单据修改用例（qm_update、qm_other_update）的挑单与回读 SQL。只读；标识符是常量，id 只接受正整数再拼进 SQL。
 
-QMU_PACKS 进挑单（不良原因编码、让步接收核准人、来料检验单审批流），has_qmu / qmu_sql 进 stash / pred 的回读，qmu_samples() 进样例 SQL（接线在 wiring 汇总模块）。
+QMU_PACKS 进挑单（不良原因编码、让步接收核准人、来料检验单审批流、产品检验单审批流），has_qmu / qmu_sql 进 stash / pred 的回读，qmu_samples() 进样例 SQL（接线在 wiring 汇总模块）。
 """
 
 from __future__ import annotations
@@ -108,17 +108,26 @@ ORDER BY x.o;
 """
 
 
-def incoming_flow_sql() -> str:
-    """一行：QM03（账套发布了来料检验单的提交审批流）；没有时没有行，提交审批的用例记 N/A。口径同桥的审批流判断。
-    没有审批流表（Table_WorkFlowRelease / AuditBizObjects）的账套也没有行，不报错。"""
-    return """SET NOCOUNT ON;
+def _flow_sql(biz: str, modify: int) -> str:
+    # biz、modify 只来自本模块常量。没有审批流表（Table_WorkFlowRelease / AuditBizObjects）的账套也没有行，不报错。
+    return f"""SET NOCOUNT ON;
 IF OBJECT_ID(N'dbo.Table_WorkFlowRelease') IS NOT NULL AND OBJECT_ID(N'dbo.AuditBizObjects') IS NOT NULL
   SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(r.cBizObjectId)) AS v
   FROM dbo.Table_WorkFlowRelease AS r
   JOIN dbo.AuditBizObjects AS o ON o.cBizObjectId = r.cBizObjectId
-  WHERE r.Status = 0 AND o.srcTable = N'QMCHECKVOUCHER' AND r.cBizObjectId = N'QM03'
-    AND r.cBizEventId = o.cBizObjectId + N'.Submit';
+  WHERE r.Status = 0 AND o.srcTable = N'QMCHECKVOUCHER' AND r.cBizObjectId = N'{biz}'
+    AND r.cBizEventId = o.cBizObjectId + N'.Submit' AND ISNULL(r.bModifyBizData, 0) = {modify};
 """
+
+
+def incoming_flow_sql() -> str:
+    """一行：QM03（账套发布了来料检验单的提交审批流，且流程设置「审核中不允许修改」）；没有时没有行，用例记 N/A。口径同桥的审批流判断。"""
+    return _flow_sql("QM03", 0)
+
+
+def product_flow_sql() -> str:
+    """一行：QM04（产品检验单提交审批流，且流程设置「审核中允许修改」，bModifyBizData=1）；没有时没有行，用例记 N/A。"""
+    return _flow_sql("QM04", 1)
 
 
 # 挑单登记（同 returns_misc_sql.CUSTOM_PACKS 的形状）：前导键、按 | 拆开的键、是否必须是正整数 id、SQL。
@@ -126,6 +135,7 @@ QMU_PACKS = (
     ("qmu_rsn", ("qmu_rsn",), (False,), reason_pick_sql),
     ("qmu_ylr", ("qmu_ylr",), (False,), yielder_pick_sql),
     ("qmu_wf3", ("qmu_wf3",), (False,), incoming_flow_sql),
+    ("qmu_wf4", ("qmu_wf4",), (False,), product_flow_sql),
 )
 
 
@@ -166,5 +176,5 @@ def qmu_samples() -> list[tuple[str, str]]:
     rows = [(name.replace("_", "-"), fn("100", {})) for name, fn in _READBACK.items()]
     rows += [("qmu-oth-inspect", inspect_state_sql("100")), ("qmu-oth-check", check_state_sql("100"))]
     rows += [("qmu-item-pick", item_pick_sql("100")), ("qmu-item-value", item_value_sql("100"))]
-    rows += [("qmu-ylr", yielder_pick_sql()), ("qmu-wf3", incoming_flow_sql())]
+    rows += [("qmu-ylr", yielder_pick_sql()), ("qmu-wf3", incoming_flow_sql()), ("qmu-wf4", product_flow_sql())]
     return rows

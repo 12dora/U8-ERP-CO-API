@@ -31,13 +31,19 @@ namespace U8Co
             job.Component = "UFQMCo.VoucherOperate(update)";
             object[] doms = null;
             QmCo co = null;
+            QmWfModify wf = null;
             try
             {
                 co = QmCo.Open(ctx, spec);
                 doms = QmDom.LoadedPair(ctx.Conn, spec, id);
                 QmEditDom.Apply(job, doms[0], doms[1], false);
                 DryInput(job, doms);
+                wf = job.InWf ? WfVerify(job, co, spec, id) : null;
                 DryRun.Stop(ctx, job.Component);
+                if (wf != null)
+                {
+                    wf.ReEdit();
+                }
                 QmOutcome outcome = co.Operate(doms, "update", id.ToString(CultureInfo.InvariantCulture));
                 if (!outcome.Ok)
                 {
@@ -53,10 +59,32 @@ namespace U8Co
             finally
             {
                 QmDom.Release(doms);
+                if (wf != null)
+                {
+                    wf.Dispose();
+                }
                 if (co != null)
                 {
                     co.Dispose();
                 }
+            }
+        }
+
+        // 审批中修改：载入单据并过 U8 的 bVerifyCanModify（不写库）；预演到此为止，ReEditVoucher 在预演停点之后。
+        static QmWfModify WfVerify(QmEditJob job, QmCo co, QmSpec spec, int id)
+        {
+            QmWfModify wf = QmWfModify.Load(job.Ctx, co, id);
+            try
+            {
+                wf.VerifyCanModify(spec.VouchType, QmWfEdit.Auth(spec.Kind));
+                job.Component = "UFQMCo.ReEditVoucher, VoucherOperate(update)";
+                DryRun.Set("in_workflow", true);
+                return wf;
+            }
+            catch
+            {
+                wf.Dispose();
+                throw;
             }
         }
 

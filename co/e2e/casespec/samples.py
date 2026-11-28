@@ -35,6 +35,7 @@ from co.e2e.casespec.flip import flip_samples
 from co.e2e.casespec.mo_probe_sql import mo_probe_samples
 from co.e2e.casespec.notes_sql import notes_samples
 from co.e2e.casespec.stock_binned_sql import stock_binned_samples
+from co.e2e.casespec.stock_pos_clear_sql import stock_pos_clear_samples
 from co.e2e.casespec.bad_debt_sql import bad_debt_samples
 from co.e2e.casespec.bom_qty_sql import bom_more_samples
 from co.e2e.casespec.notes_return_sql import notes_more_samples
@@ -55,6 +56,7 @@ from co.e2e.casespec.qm_other_write_sql import qm_other_write_samples
 from co.e2e.casespec.sale_out_trim_sql import sale_out_trim_samples
 from co.e2e.casespec.sale_blue_red_sql import blue_red_samples
 from co.e2e.casespec.dispatch_add_sql import dispatch_add_samples
+from co.e2e.casespec.voucher_change_sql import voucher_change_samples
 from co.e2e.casespec.invoice_multi_sql import invoice_multi_samples
 from co.e2e.casespec.dispatch_line_bdefine_sql import dispatch_bdefine_samples
 from co.e2e.casespec.return_apply_cycle_sql import return_apply_cycle_samples
@@ -160,6 +162,14 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(bom_more_samples())  # bom_qty
     rows.extend(stock_more_samples())  # stock_more
     rows.extend(stock_binned_samples())  # stock_binned
+    rows.extend(stock_pos_clear_samples())  # 取消货位
+    rows.extend(_round_samples_more())
+    return rows
+
+
+def _round_samples_more() -> list[tuple[str, str]]:
+    """后加用例的样例 SQL（续，从 _round_samples 拆出：语句数上限 PLR0915）。"""
+    rows: list[tuple[str, str]] = []
     rows.extend(qm_bin_samples())  # qm_binned_in
     rows.extend(position_adjust_samples())  # position_adjust
     rows.extend(qm_merged_samples() + qm_merge_samples())  # qm_merged_in；产品检验单合并检验 qm_merge
@@ -171,7 +181,7 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(arrival_close_samples())  # arrival_close
     rows.extend(made_samples())  # made_inv / mo_alloc
     rows.extend(sale_out_trim_samples())  # sale_out_trim
-    rows.extend(dispatch_add_samples() + blue_red_samples() + invoice_multi_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi；dispatch_line_bdefine
+    rows.extend(dispatch_add_samples() + voucher_change_samples() + blue_red_samples() + invoice_multi_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
     rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples())  # arap_refund；refund_voucher、fa_eq

@@ -13,7 +13,8 @@ namespace U8Co
     {
         const string CountSql = "select count(*) as n from InvPosition where RdID=? and cvouchtype=?";
 
-        static int Count(object conn, VoucherKind kind, int id)
+        // 取消货位（StockPosClearSql）也用。
+        internal static int Count(object conn, VoucherKind kind, int id)
         {
             if (kind == null || kind.StType == null || kind.StType.Length == 0)
             {
@@ -40,7 +41,8 @@ namespace U8Co
         }
 
         // USERPCO ClearPosition("<RdID>", err, "<类型短码>", conn)，by-ref {1,2,3}。返回 false 或 err 非空即 409。
-        static void Clear(WorkContext ctx, object co, VoucherKind kind, int id)
+        // 删除前清货位与整单取消货位（StockPosClear）共用。
+        internal static void Clear(WorkContext ctx, object co, VoucherKind kind, int id)
         {
             object[] args = new object[] { id.ToString(CultureInfo.InvariantCulture), "", kind.StType, ctx.Conn };
             try

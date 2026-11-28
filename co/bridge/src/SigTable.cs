@@ -28,15 +28,15 @@ namespace U8Co
         const string V = "/u8co/v1/vouchers/";
         const string All = "*";
         const string SaRoutes = "/u8co/v1/sale-orders/verify,/u8co/v1/dispatches/verify," + V + "load," + V + "verify,"
-            + V + "create," + V + "update," + V + "delete," + V + "close," + V + "generate," + V + "lock";
+            + V + "create," + V + "update," + V + "delete," + V + "close," + V + "generate," + V + "lock," + V + "change";
         const string PuRoutes = V + "load," + V + "verify," + V + "create," + V + "update," + V + "delete,"
-            + V + "close," + V + "generate";
+            + V + "close," + V + "generate," + V + "change";
         const string StRoutes = V + "load," + V + "verify," + V + "create," + V + "update," + V + "delete," + V + "generate";
         const string ArRoutes = V + "load," + V + "verify," + V + "create," + V + "update," + V + "delete";
         // 收款单审核组件另被坏账收回（审核）和取消坏账收回（弃审）用（ArapBadRecover / ArapProcCancelBad）。
         const string ArSignRoutes = ArRoutes + ",/u8co/v1/arap/bad_debt,/u8co/v1/arap/process/cancel";
         const string SaleVerify = "/u8co/v1/sale-orders/verify,/u8co/v1/dispatches/verify," + V + "verify";
-        const string SaleEdit = V + "create," + V + "update," + V + "generate";
+        const string SaleEdit = V + "create," + V + "update," + V + "generate," + V + "change";
         const string StNumber = V + "create," + V + "generate";
         // 期间损益结转、自定义转账（GlTransfer）同样经 U8PzInsert.clsPZInsert 保存凭证。
         const string GlWrite = "/u8co/v1/gl/vouchers/create,/u8co/v1/gl/vouchers/update,/u8co/v1/gl/transfer/pnl,"
@@ -83,6 +83,8 @@ namespace U8Co
             all.AddRange(ArapVoucherSigs());
             // 通用报表（SigTableUap）：过滤对象、字段权限组件与点名的报表组件。
             all.AddRange(SigTableUap.Rows());
+            // 现金流量录入（SigTableGlCashFlow）。
+            all.AddRange(SigTableGlCashFlow.Rows());
             // 票据登记、删除（NotesReg）不再调用 NoteManageAR：NoteSave 无界面时在桥里挂起（测试账套实测），
             // 票据行由桥照 U8 写 AP_Note，收款单仍走上面的 UFAPBO clsCloseBill，没有另外的签名要核对。
             return all.ToArray();
@@ -149,6 +151,8 @@ namespace U8Co
                 Need("pu", PuRoutes, PuCo, "GetVoucherDataById", "callref 5 ref=0,1,4 tail=0"),
                 Need("pu", PuRoutes, PuCo, "GetVoucherNO", "callref 4 ref=0,1,2,3 tail=5"),
                 Need("pu", PuRoutes, PuCo, "VoucherSave2", "callref 4 ref=3 tail=2"),
+                // 采购订单变更（PurchaseChange）：VoucherSave2 之前置 true（实测）。
+                Need("pu", V + "change", PuCo, "m_bAlterPO", "set 1 tail=0"),
                 Need("pu", PuRoutes, PuCo, "Delete", "callref 2 ref=0,1 tail=1 measured"),
                 Need("pu", V + "verify", PuCo, "ConfirmPO", "callref 3 ref=1 tail=0"),
                 Need("pu", V + "verify", PuCo, "CancelconfirmPO", "call 2 tail=0"),
@@ -191,6 +195,11 @@ namespace U8Co
                 Need("st", V + "verify", StCo, "Verify", "callref 12 ref=2,3,4,5,6,7,8,10,11 tail=0 measured"),
                 Need("st", V + "generate", StCo, "MakeOutVouch", "callref 6 ref=1,2,3,4,5 tail=1"),
                 Need("st", V + "generate", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
+                // 取消货位（StockPosClear）：整单走 VoucherCO；一行把 VoucherCO 的 Login 交给 InvPostionPst（测试账套实测）。
+                Need("st", V + "position_clear", StCo, "IniLogin", "callref 2 ref=1 tail=0"),
+                Need("st", V + "position_clear", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
+                Need("st", V + "position_clear", "USERPDMO.InvPostionPst", "Login", "set 1 measured"),
+                Need("st", V + "position_clear", "USERPDMO.InvPostionPst", "ClearPosition", "callref 4 ref=1,2,3 measured"),
                 Need("st", StNumber, "USCOMMON.PublicSub", "GetBillRuleXml", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "InitBill", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "GetNumber", "call 2"),
@@ -303,22 +312,29 @@ namespace U8Co
         // 桥总是传（新增传空串），by-ref 以实测为准。检验单取号另走 USERPCO / USCOMMON / UFBillComponent（见 Stock 组）。
         static SigNeed[] Quality()
         {
-            // 报检单不开放单独审核（vouchers/verify 在登录前 400），只有生单和删除（删除前的弃审）用到这两个组件。
+            // 报检单不开放单独审核（vouchers/verify 送 verify 在登录前 400）；生单、删除（删除前的弃审）和单独弃审
+            // （vouchers/verify，unconfirm）用到这两个组件。
             string inspect = V + "generate," + V + "delete";
             // 检验单修改：同一 VoucherOperate，actionType 用 update。
             string gen = inspect + "," + V + "update";
-            // 产品报检单另有单独弃审（unconfirm，vouchers/verify），同一 VoucherOperate。
-            string proInspect = inspect + "," + V + "verify";
+            // 单独弃审（unconfirm，vouchers/verify），同一 VoucherOperate。
+            string unverify = inspect + "," + V + "verify";
             return new SigNeed[]
             {
-                Need("qm", inspect, "UFQMCo.clsArrInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
-                Need("qm", inspect, "UFQMCo.clsArrInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
-                Need("qm", proInspect, "UFQMCo.clsProInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
-                Need("qm", proInspect, "UFQMCo.clsProInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
+                Need("qm", unverify, "UFQMCo.clsArrInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
+                Need("qm", unverify, "UFQMCo.clsArrInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
+                Need("qm", unverify, "UFQMCo.clsProInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
+                Need("qm", unverify, "UFQMCo.clsProInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsArrCheckCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsArrCheckCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsProCheckCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsProCheckCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
+                // 检验单审批中修改（vouchers/update）：载入、bVerifyCanModify、ReEditVoucher 后再 VoucherOperate(update)。
+                Need("qm", V + "update", "UFQMCo.clsArrCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
+                Need("qm", V + "update", "UFQMCo.clsArrCheckCO", "ReEditVoucher", "callref 2 ref=0,1 tail=0 measured"),
+                Need("qm", V + "update", "UFQMCo.clsProCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
+                Need("qm", V + "update", "UFQMCo.clsProCheckCO", "ReEditVoucher", "callref 2 ref=0,1 tail=0 measured"),
+                Need("qm", V + "update", "UFQMCo.clsCommon", "bVerifyCanModify", "callref 5 ref=0,2,3 tail=0 measured"),
             };
         }
 

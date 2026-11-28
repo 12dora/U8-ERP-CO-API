@@ -37,9 +37,9 @@ class QmUpdateTests(unittest.TestCase):
             self.assertNotIn(kind, UPDATABLE_KINDS)
         for kind in ("qm_incoming_reject", "qm_product_reject"):
             self.assertIn(kind, UPDATABLE_KINDS)
-        # 产品报检单只开放弃审（不能修改）。
+        # 报检单只开放弃审（不能修改）。
         self.assertIn("qm_product_inspect", VERIFIABLE_KINDS)
-        self.assertNotIn("qm_incoming_inspect", VERIFIABLE_KINDS)
+        self.assertIn("qm_incoming_inspect", VERIFIABLE_KINDS)
 
     def test_check_update_keeps_the_items_list(self) -> None:
         for kind in ("qm_product_check", "qm_other_check"):

@@ -564,7 +564,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | --- | --- | --- | --- | --- |
 | API 账套白名单 | `U8CO_ACCOUNTS`、信任项的 `accounts`、令牌的账套声明 | 哪些账套能被调用 | 403 `account_not_allowed` | 重启 API |
 | API 只读账套 | `U8CO_READONLY_ACCOUNTS` | 名单中的账套一律不能写（含预演） | 403 `account_read_only` | 重启 API |
-| API 只读例外 | `U8CO_READONLY_EXCEPTIONS` | 只读账套上按账套、操作员（登记表里的单据 `create` / `update` / `close` / `verify` / `generate` / `delete` 也可按调用系统 `callers`）精确放行 `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`，`vouchers/head_fix`、`vouchers/so_defines`，登记表里的单据 (`op`, `voucher`)（销售订单新增、修改、关闭、审核 / 弃审，发货单审核 / 弃审，发货单参照销售订单生单，销售发票参照发货单生单、复核 / 弃复，删除未审核的销售订单、发货单），`archives/create` 的 `district_class`、`customer`，以及 `archives/delete` 的 `district_class` | 不匹配时仍 403 `account_read_only` | 重启 API |
+| API 只读例外 | `U8CO_READONLY_EXCEPTIONS` | 只读账套上按账套、操作员（登记表里的单据 `create` / `update` / `close` / `verify` / `generate` / `delete` / `change` 也可按调用系统 `callers`）精确放行 `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`，`vouchers/head_fix`、`vouchers/so_defines`，登记表里的单据 (`op`, `voucher`)（销售订单新增、修改、关闭、审核 / 弃审，发货单审核 / 弃审，发货单参照销售订单生单，销售发票参照发货单生单、复核 / 弃复，删除未审核的销售订单、发货单），`archives/create` 的 `district_class`、`customer`，以及 `archives/delete` 的 `district_class` | 不匹配时仍 403 `account_read_only` | 重启 API |
 | API 读写权限 | 令牌的写权限声明或 scope | 哪个调用方能写 | 403 `forbidden`，不访问桥 | 更换令牌 |
 | API 写入策略 | `U8CO_WRITE_POLICY_FILE` | 按账套、单据类型、操作放行；冻结、时段、操作员、行数和金额上限 | 见「写入策略」的判定顺序 | 自动重载 |
 | 桥账套白名单 | `allowedAccounts` | 该桥登录哪些账套 | 403 `account_not_allowed` | 重启桥 |
@@ -629,9 +629,10 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
   | `verify` | `vouchers/verify` | `sale_order`、`dispatch`、`sale_invoice` | `(<voucher>, verify)`、`(<voucher>, unverify)` | 审核与弃审同开；每个单据类型各写一项；`action` 只能是 `verify` / `unverify`，销售发票的应收审核 `arap_verify` / `arap_unverify`（写入分类同记 verify）不放行，`sale_invoice` 这一项只开放复核、弃复 |
   | `generate` | `vouchers/generate` | `dispatch`、`sale_invoice` | `(<voucher>, generate)` | 来源按单据类型：`dispatch` 的 `source_type` 省略或为 `sale_order`，`sale_invoice` 的省略或为 `dispatch`（单张 `id` + `lines` 或多张 `sources` 都算），参照退货单、红冲蓝字发票不放行；其它来源不放行，显式 `null` 是 400（不等同于省略）；两项互不连带 |
   | `delete` | `vouchers/delete` | `sale_order`、`dispatch` | `(<voucher>, delete)` | 预演（`dry_run`）同样放行（随事务回滚）；桥另查只删未审核、无下游单据、不在审批中的单据（销售订单另须未关闭；发货单只删蓝字），否则照常 409；每个单据类型各写一项，两项互不连带；销售发票等其它单据的删除不放行 |
+  | `change` | `vouchers/change` | `sale_order`、`dispatch`、`purchase_order` | `(<voucher>, change)` | 已审核单据变更；每个单据类型各写一项；与 `update` 互不连带 |
 
   请求体 `type` 必须与 `voucher` 完全相同（区分大小写）。`create` + `sale_order` 不放行发货单等其它单据的新增（含预演），也不放行 `vouchers/delete`（要删除须另配 `delete` 项）、`vouchers/lock`、专用审核路由 `sale-orders/verify`、`dispatches/verify` 或任何其它路径。`verify` + `dispatch` 是登记表里的合法一对，但只在配置里列出时才开放。`generate` + `sale_invoice` 不放行发货单生单，`generate` + `dispatch` 也不放行销售发票生单。`delete` + `sale_order` 不放行发货单删除，反之亦然，也不放行新增、关闭、锁定等其它路由。
-- `type` 只收 `archives`、`vouchers`。`type=archives` 的 `op` 只收 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`；`type=vouchers` 的 (`op`, `voucher`) 只收上表里的组合，路径必须恰好是 `vouchers/<op>`；`create`、`update`、`close`、`verify`、`generate`、`delete` 必须写 `voucher`，`head_fix`、`so_defines` 可省（写了须是表里那一种）；各项互不连带，要用哪个就配哪个。`voucher` 只用于 `type=vouchers`。`archives` 只用于 `create`、`delete`，且这两项必须写：非空列表，每个档案种类须在代码里该 `op` 的可开放集合内：`create` 收 `district_class`、`customer`，`delete` 只收 `district_class`（地区分类走官方 EAI 组件，新增后可以删掉；客户 EAI 新增是 INSERT，不经清银行账号的 `diffedit`，但客户不开放删除，`delete` 列 `customer` 启动失败）；其它 `op`（含 `vouchers`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`）带 `archives` 启动失败。其它 `type`、未知键、账套不在只读名单里，API 启动失败。
+- `type` 只收 `archives`、`vouchers`。`type=archives` 的 `op` 只收 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`；`type=vouchers` 的 (`op`, `voucher`) 只收上表里的组合，路径必须恰好是 `vouchers/<op>`；`create`、`update`、`close`、`verify`、`generate`、`delete`、`change` 必须写 `voucher`，`head_fix`、`so_defines` 可省（写了须是表里那一种）；各项互不连带，要用哪个就配哪个。`voucher` 只用于 `type=vouchers`。`archives` 只用于 `create`、`delete`，且这两项必须写：非空列表，每个档案种类须在代码里该 `op` 的可开放集合内：`create` 收 `district_class`、`customer`，`delete` 只收 `district_class`（地区分类走官方 EAI 组件，新增后可以删掉；客户 EAI 新增是 INSERT，不经清银行账号的 `diffedit`，但客户不开放删除，`delete` 列 `customer` 启动失败）；其它 `op`（含 `vouchers`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`）带 `archives` 启动失败。其它 `type`、未知键、账套不在只读名单里，API 启动失败。
 - `customer_fields` 的例外按路由放行、不按键区分：同一项放行请求 `fields` 里白名单内的全部键（键表见 [api-reference.md](api-reference.md) 的客户字段一节），不能只开放其中几个键；需要限制时在调用方一侧限制。
 - 回滚：`customer_address_add` 用 `customer_address_delete` 回滚（两个 `op` 要成对开放）；`customer_invoice_company_add` 用 `customer_invoice_company_delete` 回滚（同样成对开放），`customer_invoice_company`（设默认）对原默认行再调用一次；`create` 的 `customer` 没有删除可开，新增错的客户用 `customer_fields` 写 `end_date` 停用（`customer_fields` 要另开一项）；`vouchers/head_fix` 用把 `fields` 与 `expect` 对调的同一路由回滚（不需要另开）；`vouchers/so_defines` 同样用同一路由回滚（`fields` 写回原值、`expect` 换成刚写入的值；原值为空时该列无法写回空，本路由只写入、不清空，只能在 U8 里清）。
 - 命中后仍走写入策略（若已配置）；预演（`dry_run`）也必须是同一路由、同一单据类型。写入策略要另外放行对应的 `(type, op)`：例如上表的销售订单新增、修改、关闭、审核、弃审和发货单生单，账套的 `allow` 需要 `{"type": "sale_order", "ops": ["create", "update", "close", "verify", "unverify"]}`、`{"type": "dispatch", "ops": ["generate"]}` 与销售发票的 `{"type": "sale_invoice", "ops": ["generate", "verify", "unverify"]}`（只列实际开放的那几个）；开放删除时销售订单、发货单的 `ops` 另加 `delete`。注意写入策略按 `(type, op)` 判定，`arap_verify` 同记 `verify`：只读例外挡住了应收审核，可写账套上的写入策略不区分复核与应收审核。不匹配的写入（`archives/update`——包括客户，EAI 客户修改会清空开户银行与银行账号——、其它档案的新增和删除、客户删除、其它操作员、其它账套、不匹配的带键重发）仍 403 `account_read_only`。开放客户新增时写入策略的 `ops` 只加 `create`，不要加 `update`。
@@ -643,7 +644,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 | 键 | 说明 |
 | --- | --- |
 | `operators` | 按操作员放行。与 `callers` 恰好写一个，非空 |
-| `callers` | 按调用系统放行：信任项 `name` 的数组（字母开头，字母、数字、`_`、`-`，1 到 63 个字符，逐字比较、区分大小写，不能重复，不能是 `sha256`）。只能用于 `type=vouchers` 且 `op` 是 `create`、`update`、`close`、`verify`、`generate`、`delete`（登记表里单据类型不固定的行，`voucher` 照样必填）；档案项、`head_fix`、`so_defines` 只能写 `operators` |
+| `callers` | 按调用系统放行：信任项 `name` 的数组（字母开头，字母、数字、`_`、`-`，1 到 63 个字符，逐字比较、区分大小写，不能重复，不能是 `sha256`）。只能用于 `type=vouchers` 且 `op` 是 `create`、`update`、`close`、`verify`、`generate`、`delete`、`change`（登记表里单据类型不固定的行，`voucher` 照样必填）；档案项、`head_fix`、`so_defines` 只能写 `operators` |
 
 - 两个键都写、都不写、`callers` 为空或用在不允许的项上，API 和桥都启动失败（不会悄悄放宽）。
 - 命中：账套在 `accounts` 里、本次请求的**已验签信任项** `name` 在 `callers` 里，路由、请求体 `type`、`action`、生单来源的规则与按操作员的项完全相同（上表）。这时任何操作员都放行该对；操作员仍用自己的口令登录 U8、受 U8 权限约束，也仍受该信任项自己的 `operators.allow` / `deny` 约束（在只读闸门之前判定），写入策略照常判定。谁能写由调用系统的权限和个人 U8 账号决定，不由 U8 CO 的配置决定。
@@ -728,7 +729,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 
 测试环境放行全部写入的写法：`{"version": 1, "unlisted": "allow"}`。
 
-**操作词与分类。** 每个写请求先归为（`type`，`op`）再按规则匹配。`op` 只有：`create`、`update`、`delete`、`verify`、`unverify`、`close`、`open`、`generate`、`lock`、`unlock`、`workflow`、`writeoff`、`voucher`、`post`、`process`、`other`。
+**操作词与分类。** 每个写请求先归为（`type`，`op`）再按规则匹配。`op` 只有：`create`、`update`、`delete`、`verify`、`unverify`、`close`、`open`、`generate`、`lock`、`unlock`、`workflow`、`writeoff`、`voucher`、`post`、`process`、`other`、`copy`、`position_clear`、`change`、`cash_flow`。
 
 | 路由 | `type` | `op` |
 | --- | --- | --- |
@@ -736,10 +737,14 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 | `vouchers/verify` | 请求体的 `type` | `action`：`verify`、`arap_verify` → `verify`；`unverify`、`arap_unverify` → `unverify` |
 | `vouchers/close` | 请求体的 `type` | `close` / `open` |
 | `vouchers/lock` | 请求体的 `type` | `lock` / `unlock` |
+| `vouchers/position_clear` | 请求体的 `type` | `position_clear`（单列：放行 `update`、`delete` 不连带放行取消货位） |
+| `vouchers/change` | 请求体的 `type` | `change`（单列：放行 `update` 不连带放行变更） |
 | `workflow/*`（提交、撤回、同意、不同意、退回、弃审、重新提交） | 请求体的 `type` | `workflow` |
 | `sale-orders/verify`、`dispatches/verify`（专用审核路由） | `sale_order`、`dispatch` | `verify` / `unverify` |
 | `gl/vouchers/create`、`update`、`delete`、`verify`、`unverify`、`post` | `gl` | 同路由名 |
 | `gl/vouchers/reverse` | `gl` | `create` |
+| `gl/vouchers/copy` | `gl` | `copy`（单列：放行 `create` 不连带放行复制） |
+| `gl/vouchers/cash_flow` | `gl` | `cash_flow`（单列：放行 `create`、`update` 不连带放行现金流量录入） |
 | `gl/transfer/pnl`、`gl/transfer/custom` | `gl` | `voucher` |
 | `gl/vouchers/void`、`unvoid`、`sign`、`unsign`、`unpost` | `gl` | `other` |
 | `archives/create`、`update`、`delete` | `archives` | 同路由名 |
@@ -780,7 +785,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 
 - 预演（`dry_run`）同样经过第 1–7 步；第 8 步对预演只检查不计数（已满时同样 429）。
 - 第 4、5 步：未列出、按 `unlisted: "allow"` 放行的账套不查操作员名单。
-- 第 6 步的行数只对 `create`、`update`、`generate` 计，按请求体 `lines` 数组的元素个数：不带 `lines` 的整单生单不受限，`gl/vouchers/reverse` 也不带行。
+- 第 6 步的行数只对 `create`、`update`、`generate` 计，按请求体 `lines` 数组的元素个数：不带 `lines` 的整单生单不受限，`gl/vouchers/reverse`、`gl/vouchers/copy` 也不带行。
 - 第 6 步的金额只对 `ar_receipt`、`ap_payment`、`ar_refund`、`ap_refund` 的 `create`、`update` 计：本次请求各行合计（每行取本币 `iamt`，没有时取原币 `iamt_f` × 表头 `iexchrate`，未给汇率按 1），取绝对值比较；没有一行带金额（例如只改表头）时不检查。数字按写入时相同的规则解析（允许指数写法，如 `6e6`）。配置了 `maxAmount` 时以下情况一律按超限 400：金额或汇率无法解析、类型不对；同一字段有只差大小写的两个键；超出数值范围；修改时某行只给 `iamt_f` 而未给 `iamt`（外币修改须连同本币一起给）。
 - 金额上限不覆盖：`notes/create`（生成收款单）、坏账收回（`arap/bad_debt` 生成收款单）、期初单据 `openings/arap`、全部参照生单。上限只按本次请求中的行计，不含单据上未改动的行。
 - 503 和 429 可以重试（API 的 `Retry-After`：`write_policy_unavailable`、`u8_license_hold` 30 秒，`write_frozen`、`write_window` 300 秒，`write_quota` 取桥给出的秒数，没有时 60 秒；桥本身不发 `Retry-After` 头，只在 `detail.retry_after_seconds` 中给出）；403、400 不要原样重试。这些错误都保证没有写入，不占幂等键，同一个 `Idempotency-Key` 可以再次使用。

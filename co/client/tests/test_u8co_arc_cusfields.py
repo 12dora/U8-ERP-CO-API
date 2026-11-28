@@ -178,6 +178,11 @@ class CustomerFieldKeyTableTests(unittest.TestCase):
         "fcusdiscountrate": (("0", "100"), ("101", "-1")),
         "fadvancepaymentratio": (("50",), ("100.5",)),
         "icustaxrate": (("0", "99.99"), ("100", "-1")),
+        "credit_line": (("0", "123456789.5"), ("-0.01",)),
+        "credit_days": (("0", "30", "2147483647"), ("-1", "1.5")),
+        "price_grade": (("-1", "0", "32767"), ("-2", "32768", "1.5")),
+        "commission_rate": (("0", "99.99"), ("100", "-1")),
+        "insure_rate": (("0", "99.99"), ("100", "-0.1")),
     }
 
     def _check(self, fields: object, expect: object = None) -> object:
@@ -193,18 +198,21 @@ class CustomerFieldKeyTableTests(unittest.TestCase):
                 blank = isinstance(value, str) and value.strip() == ""
                 if blank and spec.required or spec.kind == "text" and len(str(value).strip()) > spec.limit:
                     continue
+                if values is self.VALID and spec.kind == "int" and spec.lo is not None:
+                    continue  # 有区间的整数键见 RANGES
                 found.append((key, value))
         return found
 
     def test_table_has_the_documented_keys(self) -> None:
-        self.assertEqual(len(KEYS), 58)
+        self.assertEqual(len(KEYS), 81)
         self.assertEqual(list(KEYS)[:6], ["abbrname", "district", "end_date", "sa_protocol", "name", "tax_no"])
         self.assertTrue(all(key == key.lower() for key in KEYS))
         self.assertEqual(KEYS["devliver_site"].column, "cCusOAddress")
         self.assertEqual(KEYS["ccustradeccode"].column, "cCusTradeCCode")
         self.assertEqual(KEYS["self_define16"].column, "cCusDefine16")
         self.assertEqual(
-            sorted(key for key, spec in KEYS.items() if spec.required), ["abbrname", "ccusexch_name", "name", "sort_code"]
+            sorted(key for key, spec in KEYS.items() if spec.required),
+            ["abbrname", "ccusexch_name", "credit_days", "name", "price_grade", "sort_code"],
         )
         self.assertEqual(len({spec.column for spec in KEYS.values()}), len(KEYS))
 
@@ -241,12 +249,12 @@ class CustomerFieldKeyTableTests(unittest.TestCase):
                         self._check({key: bad})
 
     def test_required_keys_cannot_be_empty_but_expect_can(self) -> None:
-        for key in ("abbrname", "name", "ccusexch_name", "sort_code"):
+        for key in ("abbrname", "name", "ccusexch_name", "sort_code", "credit_days", "price_grade"):
             with self.subTest(key=key):
                 for bad in ("", "  "):
                     with self.assertRaises(ValueError):
                         self._check({key: bad})
-                self._check({key: "X"}, {key: ""})
+                self._check({key: "0" if KEYS[key].kind == "int" else "X"}, {key: ""})
 
     def test_optional_keys_accept_the_clearing_empty_string(self) -> None:
         for key, spec in KEYS.items():
@@ -332,7 +340,7 @@ class NewKeysSendTests(unittest.TestCase):
     def test_unknown_key_message_lists_the_whitelist(self) -> None:
         client = U8CoClient("http://127.0.0.1/u8co", SECRET, timeout=5)
         with self.assertRaises(ValueError) as caught:
-            client.arc_customer_fields(_call(), _CODE, {"credit_line": "1"})
+            client.arc_customer_fields(_call(), _CODE, {"bshop": "1"})
         self.assertIn("bank_open", str(caught.exception))
 
 

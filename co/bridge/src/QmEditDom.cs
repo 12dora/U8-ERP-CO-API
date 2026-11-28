@@ -20,6 +20,9 @@ namespace U8Co
         public Dictionary<string, object> Extra;
         public string LineState = "";
         public Dictionary<string, string> DefineNames;
+        // 审批中修改（QmWfEdit）：闸门通过后为真，WfState 是当时的审批状态快照，保存后回读核对。
+        public bool InWf;
+        public string WfState = "";
         public readonly List<string[]> Fields = new List<string[]>();
 
         public string Ufts

@@ -55,6 +55,7 @@ from co.e2e.casespec.openings_live import openings_live_cases
 from co.e2e.casespec.qm_reject import qm_reject_cases
 from co.e2e.casespec.qm_reject_update import qm_reject_update_cases
 from co.e2e.casespec.purchase_in_qm_reject import purchase_in_qm_reject_cases
+from co.e2e.casespec.mo_comps import mo_comps_cases
 from co.e2e.casespec.mo_subs_replace import mo_subs_replace_cases
 from co.e2e.casespec.stock_opening import stock_opening_cases
 from co.e2e.casespec.arap_extra import arap_extra_cases
@@ -63,6 +64,7 @@ from co.e2e.casespec.flip import flip_cases
 from co.e2e.casespec.mo_probe import mo_probe_cases
 from co.e2e.casespec.notes import notes_cases
 from co.e2e.casespec.stock_binned import stock_binned_cases
+from co.e2e.casespec.stock_pos_clear import stock_pos_clear_cases
 from co.e2e.casespec.bad_debt import bad_debt_cases
 from co.e2e.casespec.bom_qty import bom_more_cases
 from co.e2e.casespec.notes_return import notes_more_cases
@@ -94,11 +96,14 @@ from co.e2e.casespec.sale_out_nosrc import sale_out_nosrc_cases
 from co.e2e.casespec.sale_out_nosrc_update import sale_out_nosrc_update_cases
 from co.e2e.casespec.sale_blue_red import blue_red_cases
 from co.e2e.casespec.dispatch_add import dispatch_add_cases
+from co.e2e.casespec.voucher_change import voucher_change_cases  # 已审核单据变更
 from co.e2e.casespec.invoice_multi import invoice_multi_cases
 from co.e2e.casespec.dispatch_line_bdefine import dispatch_bdefine_cases
 from co.e2e.casespec.gl_unpost import gl_unpost_cases
 from co.e2e.casespec.write_policy import write_policy_cases
 from co.e2e.casespec.gl_reverse import gl_reverse_cases
+from co.e2e.casespec.gl_copy import gl_copy_cases
+from co.e2e.casespec.gl_cash_flow import gl_cash_flow_cases
 from co.e2e.casespec.gl_transfer import gl_transfer_cases
 from co.e2e.casespec.mgmt_gl import mgmt_gl_cases
 from co.e2e.casespec.mgmt_sa import mgmt_sa_cases
@@ -152,7 +157,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 不良品处理单参照检验单生单、审核弃审、删除；不良品处理单修改；生产订单修改替换替代料
     # （都自建自删，失败时尽力补偿）
     later += qm_reject_cases() + qm_reject_update_cases() + purchase_in_qm_reject_cases() + mo_subs_replace_cases()
-    later += rs_cases() + ro_cases()  # 红字销售发票、红字销售出库参照退货单
+    later += mo_comps_cases() + rs_cases() + ro_cases()  # 生产订单子件增删改；红字销售发票、红字销售出库参照退货单
     later += redpur_cases()  # 红字采购链路
     later += lock_cases()  # 销售订单 / 采购订单锁定、解锁
     later += sm_cases()  # 形态转换单、调拨申请单、盘点单
@@ -168,7 +173,8 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += hx_cases()  # 应收 / 应付核销（取消核销自己清理，失败时 HX_CLEANUP 补偿）
     # 总账记账（不清理，快照还原）；记账、取消记账、删除（测试账套）；红字冲销（红字凭证自己删除，原凭证快照还原）。
     # 期间损益结转、自定义转账在带历史数据的账套上的核对（预演比对；重新生成的留给快照还原）。
-    later += glpost_cases() + gl_unpost_cases() + gl_reverse_cases() + gl_transfer_cases()
+    # 现金流量录入（自建银行凭证，作废并删除；已结账月份只发预演）与它们合一条语句（PLR0915）。
+    later += glpost_cases() + gl_unpost_cases() + gl_reverse_cases() + gl_copy_cases() + gl_transfer_cases() + gl_cash_flow_cases()
     later += hxa_cases()  # 应收自动核销（取消核销自己清理，失败时 HXA_CLEANUP 补偿）
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
     later += voucher_merge_cases()  # 应收合并制单（自建两张收款单，取消制单、弃审、删除自己清理）
@@ -188,7 +194,8 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += notes_more_cases()  # 应收票据退回（整张、分包子票）、应付票据登记到退回（仅测试账套）的一整轮（失败时倒序补偿）
     later += bad_debt_cases()  # 坏账发生、收回、计提的一整轮（取消到处理之前、参数行复原，失败时倒序补偿）
     later += stock_more_cases()  # 库存待实测补用例：改批号日期列、保质期入库、货位盘点、单号卡片、调拨申请关闭（自建自删）
-    later += stock_binned_cases()  # 有货位记录的采购入库、其他出库删除（货位台账写入时点）
+    # 有货位记录的采购入库、其他出库删除（货位台账写入时点）；取消货位：整单、按行（自建自删）与拒绝路径。合一条语句（PLR0915）。
+    later += stock_binned_cases() + stock_pos_clear_cases()
     # 参照来料检验单生成带货位的采购入库后删除；货位调整单新建、审核、弃审、删除（货位结存回到原值，所有账套）。
     later += qm_bin_cases() + position_adjust_cases()
     # 参照合并检验的产品检验单按来源生成产成品入库后删除；产品检验单合并检验生成、删除（qm_merge）；其他报检单、其他检验单只读核对（没有数据 N/A）；
@@ -219,7 +226,8 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += flip_cases()  # 临时改选项或造数据、跑完原样恢复（采购取消记账、浮动汇率、信用余额表选项、价格表、别人锁定）
     # 发货单修改新增参照来源订单的行（自建订单、发货单，本步删除）、红冲蓝字销售发票（自建订单到蓝字发票，
     # 蓝字发票删不掉时留给快照还原），与写预演等合一条语句（PLR0915）。
-    later += dispatch_add_cases() + blue_red_cases() + invoice_multi_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽
+    # 已审核发货单、销售订单、采购订单变更（voucher_change，自建自删）并入同一句。
+    later += dispatch_add_cases() + voucher_change_cases() + blue_red_cases() + invoice_multi_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽
     # 存货核算记账与月末结账的真实写入：改整个账套的期间状态，独占、排在最后，各自还原（失败时尽力还原）。
     # 写入策略（write_policy_cases）：临时换本通道桥的策略文件（独占，退出时写回原文件），排在真写结账之前。
     # 权限核对（perm_cases）：evaluate / snapshot 与账套库独立算出的数据权限一致（只读，没配评估操作员记 N/A），

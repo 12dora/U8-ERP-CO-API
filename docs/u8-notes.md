@@ -378,6 +378,14 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 回滚靠 `undo`：正向响应记下实际写了哪些行（出库单、发票的表头主键，`Ar_Detail` 的 `Auto_ID`），反向调用（`fields` 与 `expect` 对调）把它原样带回，下游只恢复这些行，每行当前必须等于 `expect`，不再判断 shared / differs。只靠重新判断不能保证恰好改回：合并发票的另一张发货单已经是新值时，正向会更新发票，而反向的判断会因为其它来源发货单还不是旧值把它跳过；出库单本来就是新值（`already_new`）时，反向的判断会把它当作可改的行改走。`Ar_Detail` 只会是被更新发票自己的行，`Auto_ID` 逐个记录。
 - 权限与锁：功能权限「发货单变更」`SA03020113`；数据权限按发货单表头的客户、部门、原业务员，以及销售类型（`cSTCode`，与读取发货单的规则一致），新业务员另按人员权限。红字发货单（`bReturnFlag=1`）同时取 `sale_return:<id>` 单据锁。收货地址存在性检查带 `UPDLOCK, HOLDLOCK, ROWLOCK`。
 
+### 已审核发货单、销售订单的变更（`vouchers/change`）
+
+- U8 客户端的「变更」不是单独的组件，是同一张卡片的变更模式（发货单按钮 `changeorder`、订单 `changeorders`，功能 id `SA03020113` / `SA03010105`）。`VoucherCO_SA` 没有变更开关属性，区别只在 `Save` 的 `VoucherState`。
+- 测试账套实测：已审核单据 `Save(头, 体, 1, "")` 被拒（「发货单[..]已经审核,不可以修改!」「…已经审核,不能修改」）；`Save(头, 体, 2, "")` 保存成功，单据仍为已审核，表头 DOM 里写的 `cchanger` 落到 `cChanger`。状态 3–6 实测与 2 相同，桥用 2。`bManualTrans` 下留在桥的事务里，回滚有效。
+- U8 自己的核对：发货单数量可以增加（超过已出库也行），低于已出库被拒「发货单[..]存货[..]数量小于已经出库数量」；订单数量低于已发货被拒「销售订单[..]第1条记录数量小于已经发货数量…」。桥不再查下游，把这些文字原样作 409 `u8_rejected`。
+- 变更历史表（`DispatchListHistory` / `DispatchListsHistory`、`SO_SOMainHistory` / `SO_SODetailsHistory`）实测保持 0 行：只有打开销售选项「变更历史」时 U8 才写，桥不写。变更原因发货单写 `DispatchList.cChangeMemo`（订单表头没有这一列）。
+- 桥复用修改管线（DOM 的 `editprop`、单行 `BodyCheck`、来源累计数核对），提交前另核对仍为已审核。
+
 ### 销售订单表头自定义项回写（`vouchers/so_defines`）
 
 - 原因：已审核、已有下游单据的订单，U8 界面和 `vouchers/update` 都不让改（`SaleOrderCo.RefuseWritable`）。本路由只改调用方指定的表头文本自定义项 `SO_SOMain.cDefine1`–`cDefine16`，列的含义由调用方决定，桥不作假设。
@@ -427,6 +435,12 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - U8 有时在 `VoucherSave2` 里自行提交事务（本连接 `@@TRANCOUNT` 回到 0）。回写核对要放在提交之前，并处理这种情况（见 `architecture.md`）。
 - 采购订单模板号 `ivtid` 用 `GetDefaultVTID(conn, "88")` 取。
 - 请购单（卡片 27，`PU_AppVouch` / `PU_AppVouchs`，视图 `pu_AppHead` / `pu_AppBody`，缺省模板 8171）：`Init` 的 VT 为 0，`sBillType` 空串；读取、删除同订单（`GetVoucherDataById`、`Delete`）；审核 `ConfirmApp(头, DomMsg)` by-ref `{1}`，弃审 `CancelconfirmApp(头, 体)`；整单关闭 `CloseApp(头)`、打开 `OpenApp(头)`；新增 `GetVoucherNO(头, "27", err, no)` 后 `VoucherSave2(…, 2, "")`，空白 DOM 同采购发票。表体数量列 `fquantity`；金额列：`ioricost` 原币单价、`ioritaxcost` 原币含税单价、`iorimoney` 原币金额、`ioritaxprice` 原币税额、`iorisum` 原币价税合计、`funitprice` / `ftaxprice` 本币单价、含税单价、`imoney` 本币金额、`itaxprice` 本币税额、`fmoney` 本币价税合计。卡片必输：`ccode`、`ddate`、`fquantity`、`drequirdate`、`cexch_name`、`iexchrate`。
+
+### 已审核采购订单的变更（`vouchers/change`）
+
+- 卡片按钮 `AlterPO`，功能 id `PU0306`；组件属性 `m_bAlterPO`。测试账套实测：已审核订单 `VoucherSave2(头, 体, 1, "<POID>")` 不论是否设 `m_bAlterPO` 都保存，单据仍为已审核；表头 DOM 里写的 `cchanger` 落到 `cChanger`（不写就为空）。桥按 U8 客户端设 `m_bAlterPO = true` 并写 `cchanger`。
+- U8 不核对下游：数量改到低于已到货（`iArrQTY`）也照样保存。桥在同一事务里 `UPDLOCK` 读各行的 `iArrQTY`、`fPoArrQuantity`、`iReceivedQTY`、`iInvQTY`，保存前、保存后（提交前）各核对一次。
+- `OrderChange`（变更历史与原因）不需要：采购选项 `bPuOrderChange` 关闭时 `PO_PomainHistory` 保持 0 行。
 
 ### 采购结算
 
@@ -511,6 +525,12 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 正确做法：在本连接的事务里先 `ClearPosition("<RdID>", err, "<短码，如 08>", conn)`，by-ref `{1,2,3}`，返回 true、`err` 为空，该单据的 `InvPosition` 行被删、表体 `cPosition` 被清空；再 `Delete(type, id, err, conn, ufts, msg, true, true, true)`（`bList=true`），返回 true，单据被删，`InvPositionSum` 回退；不卡、不自行提交。`ufts` 用表头视图的 `ufts` 串，只去右侧空格。不先 `ClearPosition` 直接 `bList=true` 删除，U8 回「存货[..]已经指定了货位,请先修改存货的货位数量.」。`Web_StkDelete` 返回 true 但不删除任何数据，不要用。
 - 桥删除各类入出库单时按 `RdID` + 短码查 `InvPosition`，有行才 `ClearPosition` 并用 `bList=true`，否则 `bList=false`；`ClearPosition` 失败回滚 409 `u8_rejected`，提交前确认货位记录和表头都已删除。
 - 桥拒绝的改法（U8 是否支持未验证）：`Update` 改已有行的货位（400）；删除带货位的行、改带货位行除备注和自定义项以外的字段、给有货位记录的单据换仓库（409）。调拨弃审删除生成的其他入出库单时，若生成单有货位记录是否同样卡住，未验证。
+- 单独取消货位（单据保留，`vouchers/position_clear`）实测：
+  - 整单：`USERPCO.VoucherCO` `IniLogin(login, "")`（by-ref `{1}`）后 `ClearPosition("<RdID>", err, "<短码>", conn)`，by-ref `{1,2,3}`。
+  - 一行：`USERPDMO.InvPostionPst`，先把 `Login` 设为 `IniLogin` 之后那个 `VoucherCO` 的 `Login`（不设时调用报「未设置对象变量或 With block 变量」），再 `ClearPosition("<RdID>", "<短码>", conn, "<表体 AutoID>")`，by-ref `{1,2,3}`。
+  - 两种调用都认调用方事务（回滚后记录和结存复原），都更新 `InvPositionSum`（出库单加回、入库单减掉）并清空表体 `cPosition`；已审核、未审核的单据都能清。
+  - 两种调用都查货位结存不能为负，但返回 false 时已经写了一部分（货位记录已删、结存为负），调用方必须回滚。整单的 `err` 带原文（「仓库[..]存货[..]的货位[..]不允许零出库!」），按行没有任何文本。
+  - U8 组件不检查会计期间和记账：库存已结账期间里已记账的销售出库单也能清掉货位。桥自己拒绝库存已结账月份。
 
 ### 形态转换单、调拨申请单、盘点单
 
@@ -624,6 +644,12 @@ U8 API 的行为：
 - 产成品入库按行 `MoDId` 引用（行不重建），仍然拒绝。
 - 未验证：已审核订单改完工日期；U8 客户端变更时领料申请（`MaterialAppVouchs`）等其他引用怎样改写。
 
+#### 子件增删改（`components`，U8 卡片同一套 BF 保存）
+
+U8 客户端改子件（生产订单输入 / 列表的子件卡片，已审核生产订单修改的子件卡片）不走 `MOrderUpdate`，而是 `UFSoft.U8.U8M.BFDispatcher.MOMExecutor` 上的 BF：装载 `BFMOrder_LoadData` / `BFMOrder_LoadAuditData`（`LoadById`，表头 + 行），每行 `BFMOrder_LoadMoAllocates("ByMoDId")`、`BFMOrder_LoadMoAllocateSubs("ByMoDId")` 用 `UFSoft.U8.U8M.Common.DataObjectReBuilder.MergeWithExclude` 并进订单数据集；保存未审核 `BFMomProcess_HMOSaveWithDocNoPara(数据集, null, ctx)`，已审核 `BFMomProcess_AuditdMoSave(1, 数据集, ctx)`。持久化按数据集的行状态：新增行先取号再插入，修改行按原 `AllocateId` 更新，删除行删除，未改的行不动，所以**没动的子件保留 `AllocateId`**，材料出库行（`rdrecords11.iMPoIds`）不用改写。两个保存都自己提交。U8 卡片删除子件前查 `BFMomProcess_GetSTFlag`（有材料出库）、已审核时查已领数量、查质检标记；`GetSTApplyFlag` 判断领料申请。
+
+桥的做法（`MoComp*`）：线程上下文同生单（`MoU8Ctx`）；闸门、权限、存货 / 仓库 / 引用检查后装载，只给请求给了的列赋值、删除行先删其替代料，改完核对各表行状态数与计划一致（表头、行不变；没动的子件 `Unchanged`），不一致不保存；新增行先给临时负数 `AllocateId`，非空列缺值时按类型补缺省并记在 notes。预演在保存前停。每一步 BF 调用、保存前后各表的行状态数、回读结果都记在 notes。保存后的实测行为待测试账套验证后补在这里。
+
 ### 参照销售订单生成（ATO）
 
 ATO 模型存货（`Inventory.bATOModel=1`）不能用 `MOrderAdd` 建标准生产订单：U8 在订单行校验里遇到「标准订单、ATO 模型、非订单生成（`OrdFlag` 不为 1）」就拒绝（「标准生产订单物料X属性不可为ATO模型」），而 U8 API 的 `MOrder` 只有新增、修改、删除、读取、审核、弃审，没有任何一个会写 `OrdFlag`、`CustBomId`、需求跟踪键。U8 客户端走的是「生产订单生成（参照销售订单）」（`MO05001`），它的组件可以在桥里直接调用：
@@ -715,6 +741,25 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - U8 做的红字冲销凭证：摘要前缀 `[冲销yyyy.MM.dd 类别-NNNN号凭证]`（原凭证的制单日期、类别字、补零的凭证号）加原摘要；红字凭证的 `cblueoutno_id` = 原凭证的外部业务号 `coutno_id`，自己的 `coutno_id` 从 `Ap_Proc_CancelNo` 的 `PZ` / `GL` 计数取；辅助项、结算方式、票号、币种汇率、原始单据、业务员照抄，金额、原币、数量取负，附单据数照抄，类别同原凭证。常见用法是跨年冲销（上年 12 月的凭证在本年 1 月冲销）。U8 允许同一张凭证冲销多次、部分冲销或冲销后再改，桥只做整张、一次。
 - 凭证导入（`U8PzInsert`）生成的凭证没有 `coutno_id`；桥冲销时先给原凭证补一个（原凭证所在期间已结账时照样补，只是关联标识）。红字凭证的金额、原币、数量在导入报文里写负数（单价写正数），只有冲销这条路放开负数。导入组件自己提交，所以取号、写关联放在保存之后的一个事务里，U8 拒绝保存时什么都不留。
 
+### 复制凭证
+
+- U8 客户端的「复制凭证」（授权 `GL0213`，填制凭证 `GL0201` 界面里的按钮，选项 `iCopyVoucher`）是 `ZzPz.clsPZ` 里的模态窗体，`U8PzInsert`、`ZzPz.clsPZ` 都没有无界面的复制方法；API 读源凭证后经凭证导入（`U8PzInsert`，同 `gl/vouchers/create`）新增，新凭证是总账来源（`voucher_making_system` 为 `GL`，`reserve2` 为空）、未审核、未出纳签字、未记账，导入组件不会动源凭证的审核、记账状态。
+- 不带过去的列：`coutsysname`、`coutno_id`、`cblueoutno_id`、`coutbillsign`、`coutid`、`coutsign`（带了会抢占应收、应付、存货核算的关联）。凭证导入的报文不含自定义项，与新增一样不写。
+- 每份新凭证单独一次凭证导入（自己提交），号由 U8 取；导入不填 `GL_CashTable.csign`，桥照新增的做法补上。
+
+### 现金流量录入
+
+- U8 客户端的「现金流量录入修改」（授权 `GL0077`，填制凭证、凭证查询界面上的按钮）是 `U8CashFlow.clsMain.ShowCashFlow` 的窗体。无界面的组件是 `U8CashFlow.VoucherProvider`：缺省接口只有 `CreateCashFlowCollection`，读取和保存在它实现的 `_IGlVoucherProvider` 接口上，晚绑定看不到，要按接口名取 IID、`QueryInterface` 后走该接口的 `IDispatch`（桥的 `ComIface`）。ProgID `U8CashFlow.IGlVoucherProvider` 是接口类本身，调用全返回空。
+- 参数全按值传。类型库写的是按引用，按引用传连接时 `DISP_E_TYPEMISMATCH`。实测可用的调用：`set objLogin = 登录对象`；`GetCashFlowColFromDB(连接, "GL_accvouch", 期间, 类别序号, 凭证号, 制单日期)` 返回集合；集合的 `_IXmlSerializable.Save()` 返回一段 XML：根元素 `root`（属性 `iperiod`、`isignseq`、`ino_id`）下是 `struct` 与 `rows` 两段，每条现金流量一个 `row`；`struct` 列出各字段（`key`、`RowGuid`、`iYear`、`iPeriod`、`iSignSeq`、`csign`、`iNo_id`、`inid`、`cCashItem`、`md`、`mc`、`ccode`、`md_f`、`mc_f`、`nd_s`、`nc_s`、辅助核算、`cDefine1`…`cDefine16`、`dbill_date` 等），行上的日期写成 `2026/9/5` 的样子。
+- `SaveCashFlowColFromXml(连接, "GL_accvouch", 期间, 类别序号, 凭证号, XML, true)` 先删后插，替换这张凭证的全部 `GL_CashTable` 行（一条分录拆成多行可以），再从 `GL_accvouch` 回写 `cexch_name`、`csign`。XML 不带 `struct` 时报「不存在的对象！」；新行 `RowGuid` 留空可以保存。
+- 组件认调用方的事务（调用前开事务，回滚后表里恢复原样）。最后一个参数为 `true` 时 U8 核对现金流量合计与凭证上现金科目的金额，不符时以 COM 错误抛出「你能录入的现金流量合计金额:流出 …」「实际金额：流出 …」（两行），没有改动。
+- 组件不查审核、出纳签字、记账和期间：已记账的凭证照样保存，凭证的审核、签字、记账标志不变。总账已结账月份由桥拒绝（月末结账后报表已定稿）。
+
+### 应收、应付生成的凭证的修改（桥不开放）
+
+- 用 `U8PzInsert` 的 `proc=edit`、报文带应收的制单系统（`voucher_making_system=AR`）、外部业务号（`reserve2`）和单据字段修改应收生成的凭证：导入组件回 `succeed=0`，但凭证已被改写成总账凭证——`coutsysname` 为空，`coutno_id` 换成新号，`coutbillsign`、`coutid`、`coutsign`、`ccodecontrol`、`ioutyear` 清空，`bvalueedit` 由 0 变 1（金额锁定丢失），应收明细表 `Ar_Detail.cPZid` 仍指向旧号（成了孤儿）。
+- 客户端修改这类凭证走 `ZzPz.clsPZ.StartUpPz` 模态窗体，没有无界面的入口，所以不开放；`gl/vouchers/update` 对非总账来源的凭证继续 409。
+
 ### 期间损益结转、自定义转账（只限测试账套）
 
 - 转账定义只在 `GL_bautotran`：`itype=30` 期间损益，每个转账序号 `ctran_id` 两行（`inid=1` 损益科目、第 2 行本年利润科目），没有公式，`bd_c` 不用（方向按余额）；`itype=10` 自定义转账，`ccode` 行科目、`bd_c` 1 借 0 贷、`cformula` 金额公式（另有数量、外币公式 `cformula_s` / `cformula_f`）、`cdigest` 摘要、`ctext` 说明、`csign` 凭证类别；`itype=50` 的汇兑损益遗留空壳桥不碰。定义上的运行列（`RefVouch*`、`iCount`、`bAuto`、`operater`）U8 不维护。
@@ -805,7 +850,8 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
   - 对应供应商 `cRelVendor`：一个供应商只能对应一个客户（`CheckExist`）；供应商档案上有反向关联 `Vendor.cRelCustomer`，库里两边总是成对，所以改 `cRelVendor` 时同一事务里先把本客户原来关联的供应商置空、再指向新的。
   - 自定义项 `cCusDefine1`…`16`：列类型 1–3 `nvarchar(20)`、4–6 `nvarchar(60)`、7–10 `nvarchar(120)`、11–12 `int`、13–14 `float`、15–16 `datetime`；含义和档案约束取账套的 `UserDef_Base`（`cClass=客户`，`cDicDbName`=列名），次序同 U8 `CheckComUserDef`：`bInput=1` 必输不能清空 → `iLength`（`bFixLength=1` 时定长）、`iMaxLen`、`iDecimalDigits` → `bCheckVal=1`（合法性检查）的值必须在自定义项档案 `UserDefine`（`cID` 同 `UserDef_Base.cID`）里，`iDataSource=1` 或 `cRelArchive` 非空的取自其他档案（桥不处理）；`bCheckVal=0` 的任意值都放行。`bArchive`（自动建档）只对 U8 界面录入生效，路由不往 `UserDefine` 里加值。
   - 日期：`dEndDate` 不得早于发展日期 `dCusDevDate`，发展日期为空时不得早于 `dCusCreateDatetime` 的日期。
-  - 不进本路由的列：信用控制、U8 维护的统计列（`iARMoney`、`dLRDate` 等，EAI 修改会改写）、助记码、开票单位（`sa_invoicecustomers` 与 `cInvoiceCompany` 走开票单位路由）、`cCusDepart` 与专管业务员（`customer_person`）、可修订项 `bShop` / `bOnGPinStore`（被已审核单据引用时 U8 的 `CheckRevisable` 拦截）、限销与 GSP / 许可证列。
+  - 信用控制、状态与出口列（`credit_*`、`active`、`price_grade`、`limit_sale`、出口各键，口径取 U8 `CustomerSvcFacade` 的 `CheckValid`、`CheckRef`，字段意义不由桥假设）：信用额度 `iCusCreLine` 不小于 0；信用天数 `iCusCreDate` 必须是不小于 0 的整数（U8 在为空时存 0，所以本路由不允许清空）；信用等级 `cCusCreGrade` 列宽 6 个字符；`bCredit`、`bCreditByHead`、`bCreditDate`、`bCusState`、`bLimitSale` 是 NOT NULL 的 `bit`。信用单位 `cCusCreditCompany` 留空即客户自己（U8 保存时同样把空值换成客户自己的编码），不是自己时必须是 `Customer` 里已有的客户（`CheckRef`，不看停用日期）。价格等级 `iCostGrade` 是 `smallint`，库里 −1 表示无（客户卡片的价格档来自 `sa_pricedef`，U8 对该列不做引用检查，桥只收 −1 到 32767 的整数）。国家 `cCusCountryCode`、港口 `cCusPortCode` 引用出口档案 `EX_Nation.cNationCode`、`EX_Port.cPortCode`（`CheckRef` 只查存在，不查末级，也不查港口属于哪个国家）。佣金率 `fCommisionRate`、保险费率 `fInsueRate` 与税率同口径，大于等于 0、小于 100（`CheckRate`）。`bHomeBranch` 为 0 时 U8 保存会把分公司地址、电话清空；桥不替调用方清，请求会造成「非国内分公司却有地址或电话」的新状态时 409 `home_branch_off`，库里已有的组合原样保留；分公司联系人 `cBranchPerson` U8 不清，也不受这条限制。
+  - 不进本路由的列：U8 维护的统计列（`iARMoney`、`dLRDate` 等，EAI 修改会改写）、助记码、开票单位（`sa_invoicecustomers` 与 `cInvoiceCompany` 走开票单位路由）、`cCusDepart` 与专管业务员（`customer_person`）、可修订项 `bShop` / `bOnGPinStore`（被已审核单据引用时 U8 的 `CheckRevisable` 拦截，需要 U8 的引用扫描）、GSP / 许可证列（日期成对规则 `CheckLBP` 需要在 U8 上核实，样本账套里没有数据）、主要供应商 `cPrimaryVen`（引用 `Vendor`，卡片用法未确认前不开放）。
   - 客户档案读取不按字段权限遮蔽（`AA_ColumnAuth` 没有客户档案的对象），409 `detail.current` 与 `archives/get` 返回的数据相同。
   - 同一事务内 `SELECT … WITH (UPDLOCK, ROWLOCK)` 读出请求的列、校验要用的列和 `pubufts`，`expect` 逐项核对（空串表示当前为空或 `NULL`；不符 409 `state_mismatch`，`detail.current` 给请求 `fields` 各键的当前值），`UPDATE … WHERE cCusCode=? AND pubufts=<读到的值>`；修改人、修改日期的写法同 `customer_person`；`pubufts` 变了 409，写后回读对不上 504。请求值已等于当前值时提交、不 `UPDATE`，响应 `changed:false`。
 - `CusDeliverAdd`：`id` 自增，`cCusCode`、`cAddCode`（每个客户内唯一）、`cDeliverAdd`（地址名称，可为 NULL）、`cDeliverUnit`（收货单位，可为 NULL）、`cLinkPerson`、`bDefault`（NOT NULL）、`cEnglishAdd*`、`cCusAddressGUID`。**没有行版本**，所以 `customer_address` 的 `expect` 必填：它是唯一的并发判据（比较前 NULL 当空串）；事务内先 `UPDLOCK, ROWLOCK` 锁住该客户的全部地址行，再核对、改写、回读。
@@ -814,6 +860,14 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - 功能权限客户档案编辑 `AS011`；记录级客户权限同档案读取。锁键 `arc:customer:<编码>`、`arc:write`。写入分类 `(archives, customer_fields)`、`(archives, customer_address)`，放行 `archives/update` 不连带放行。命令行 `arc-customer-fields`、`arc-customer-address`。
 - 新增与删除：`archives/customer_address_add` 往 `CusDeliverAdd` `INSERT` 一行，只写 `cAddCode`、`cDeliverAdd`、`cDeliverUnit`、`bDefault`，行 GUID `cCusAddressGUID` 一律写 `NEWID()`，`id` 自增，`cEnglishAdd*`、`cLinkPerson` 等其余列留 NULL；`default:true` 时同一事务把同客户其它行 `bDefault` 清 0。表上没有「同客户地址编码唯一」「地址名称唯一」的约束，编码不重复是桥在行锁内检查的（同编码且名称、收货单位、默认标志都相同视为重放，`changed:false`，否则 409 `address_code_taken`）；同客户另一行已用同样的名称时 409 `address_name_taken`，是桥自己的约定，免得出现分不清的重名地址。
 - `archives/customer_address_delete` 删一行，`expect`（名称、收货单位、默认标志，NULL 按空串）是唯一的并发判据；删之前做和改编码相同的引用检查（任何带 `cAddCode` 列的表引用了该客户的这个编码就 409 `address_in_use`），默认地址且客户还有其它地址时 409 `address_is_default`（先把默认移走），只剩一行时可以删。两条路由都不改客户档案的修改人和修改日期，写入分类 `(archives, customer_address_add)`、`(archives, customer_address_delete)`，锁键与权限同 `customer_address`；新增写错了用删除回滚。
+
+### 人员设置 / 取消业务员
+
+- 路由 `archives/person_salesperson` 走现有人员档案的 EAI 修改：`roottag=v_aa_hr_hi_person`、`proc=diffedit`（`ArcWrite`），只带 `bpsnperson`（`1` / `0`），设为业务员时另带 `cdepcode`、`dpvaliddate`；其余字段是人员当前行的值（同 `archives/update` 的人员修改）。U8 的人员由两张表组成：`hr_hi_person`（人事，`bPsnPerson` 是否业务员）和 `Person`（业务员档案，`cDepCode` 业务部门、`dPValidDate` / `dPInValidDate` 有效期），视图 `V_AA_Hr_hi_Person` 把它们连起来。
+- 实测（测试账套，人员 `bPsnPerson` 1 → 0 → 1）：1 → 0 时 `hr_hi_person.bPsnPerson` 置 0，`Person` 行被**删除**；人员已在总账辅助核算中使用时 U8 拒绝，返回「此业务员已经在总账(辅助总账)中使用！不可删除！」，桥 409 `u8_rejected` 原样带回。0 → 1 时必须有业务部门，缺少时 U8 返回「业务员业务或费用部门不可为空！」；带了 `cdepcode` 就重建 `Person` 行，不带 `dpvaliddate` 时 `dPValidDate` 取登录日期。不改系统库（UFSystem）。
+- 桥在调用 U8 之前自己查：人员存在（404）、当前标志位已是请求值（`changed:false`，不调 U8）、设为业务员时的部门存在且是末级（`Department.bDepEnd=1`）。部门缺省取 `hr_hi_person.cDept_num`；人事部门和业务部门可以不同，这时调用方要给 `dept`。U8 自己提交，所以先校验完再调用，之后在新连接上回读 `bPsnPerson` 和 `Person` 行是否存在（设为业务员时 `Person.cDepCode` 也核对），不符 504 `outcome_unknown`。
+- 功能权限「设置业务员」`AS020T`（人员档案菜单的按钮；「人员档案编辑」`AS020`、查询 `AS020Q` 不连带）；人员和业务部门按记录级数据权限。写入分类 `(archives, person_salesperson)`，放行 `archives/update` 不连带放行；不是客户路由，不进只读例外。锁键 `arc:person:<编码>`、`arc:write`。
+- 「取消已在总账辅助核算中使用的人员」被 U8 拒绝这一条没有放进回归用例：用例不去动真实人员（U8 若意外放行就无法还原），只能在有这类数据的账套上人工核对。
 
 ### 原因码
 
@@ -895,8 +949,8 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - **必输字段**：单据模板里 `voucheritems.IsNull = 1` 的字段（VT 351 到 354）。账套可把表头扩展自定义项（如 `chdefine11`–`chdefine13`，标签如「示例标题」）设为必输；它们不在视图里，作为 DOM 属性送进去 U8 照收。桥按模板读出清单，能推的自己填，其余缺的一次列出，400「缺少必输字段 x（U8 单据模板设置为必输）」。
 - **QM01 字段**：表头 `CVOUCHTYPE` QM01、`CSOURCE` 到货单、`CSOURCEID` / `CSOURCECODE`、`DDATE`、`DARRIVALDATE`、`CVENCODE`、`CDEPCODE`、`CINSPECTDEPCODE`、`IVTID` 351、`CCHECKTYPECODE` `ARR`、`CMAKER`（操作员**姓名**，标签「报检人」）、`CINSPECTCODE`；表体 `SOURCEAUTOID`（到货行 `Autoid`）、`CINVCODE`、`FQUANTITY`、`CWHCODE`、`ITESTSTYLE`。保存后 U8 按 `bArrInspectAutoVerify` 自动审核（`CVERIFIER` 为操作员），到货行 `fInspectQuantity` 加本次数量，新 `ID` / `AUTOID` 写回 DOM。
 - **QM03 字段**（一张一个存货）：`CCHECKCODE`、`INSPECTID` / `CINSPECTCODE` / `INSPECTAUTOID`（报检单）、`SOURCEID` / `SOURCEAUTOID` / `SOURCECODE`（到货单）、`CDEPCODE` + `CDEPNAME`（检验部门，U8 校验名称）、`CCHECKPERSONCODE`（检验员）、`PROJECTID` + `CPROJECTCODE` + `CPROJECTNAME` + `CCHKNORMALCODE`（检验方案 `QMCHECKPROJECT`；存货到方案的对照 `QMINVPROJECTS` 可能为空）、`FQUANTITY`、`FREGQUANTITY` / `FCONQUANTIY` / `FDISQUANTITY`、`FDTQUANTITY`（抽检量，`ITESTSTYLE=3` 时必须大于 0；不是 `FCHECKQTY`）、`CCHKCONCLUSION`、`ISWFCONTROLLED`（非空；有启用的审批流时 1）、`IVERIFYSTATENEW` 0，另有一组标志列置 0。表体每行一个方案项目（`QMCHECKPROJECTS`，至少 1 行）：`CCHKITEMCODE`、`CCHKGUIDECODE`、`CSTANDARD`、`CCHECKVALUE`、`CTARGETQJUG`，计量单位组 `CGROUPCODE` 与单位 `CGCOMUNITCODE` 要么都给要么都不给。保存后报检单行 `FSUMCHECKQTY` 加本次数量、检完 `BFLAG=1`；新检验单 `IsWfControlled=1`、`iVerifyStateNew=0`，照常提交审批。
-- **删除**：QM03 删除后报检单行 `FSUMCHECKQTY`、`BFLAG` 回 0。已审核的 QM01 删除报「单据已审核不能删除！」，要先 `unconfirm`（清 `CVERIFIER` / `DVERIFYDATE`）、重新读 DOM 再 `delete`；到货行 `fInspectQuantity`、`fInspectNum`、`bInspect` 回 0。弃审后删除失败时不能恢复审核：504 `outcome_unknown`，消息注明「报检单已弃审且未删除」，只能再次删除或在 U8 客户端处理。
-- **报检单不能经接口审核**：`confirm` 总是失败（「单据审核失败！」）：组件的审核语句要写 `IVERIFYSTATE`，而报检单表 `QMINSPECTVOUCHER` 没有这一列。U8 只在保存时按 `bArrInspectAutoVerify` / `bProInspectAutoVerify` 自动审核报检单；`unconfirm` 正常。所以桥对报检单的单独审核 400；产品报检单可单独弃审（见「质检单修改」）。
+- **删除**：QM03 删除后报检单行 `FSUMCHECKQTY`、`BFLAG` 回 0。已审核的 QM01 删除报「单据已审核不能删除！」，要先 `unconfirm`（清 `CVERIFIER` / `DVERIFYDATE`）、重新读 DOM 再 `delete`；到货行 `fInspectQuantity`、`fInspectNum`、`bInspect` 回 0。弃审后删除失败时不能恢复审核：504 `outcome_unknown`，消息注明「报检单已弃审且未删除」，只能再次删除或在 U8 客户端处理。单独弃审（`unconfirm`）不退回到货行 `fInspectQuantity`，删除报检单时才退回。对已弃审的报检单再次 `unconfirm`，U8 照样返回 true，须由调用方先核对已审核、还没有检验单。
+- **报检单不能经接口审核**：`confirm` 总是失败（「单据审核失败！」）：组件的审核语句要写 `IVERIFYSTATE`，而报检单表 `QMINSPECTVOUCHER` 没有这一列。U8 只在保存时按 `bArrInspectAutoVerify` / `bProInspectAutoVerify` 自动审核报检单；`unconfirm` 正常。所以桥对报检单的单独审核 400；来料、产品报检单可单独弃审。
 - **到货单的 `bInspect`** 是「已全部报检」（`fInspectQuantity` = `iQuantity`），可以分次报检（参照视图 `QM_QREFARR` 只列 `binspect=0` 且有剩余的行），桥对已全部报检的行 409。「要检验」是 `bGsp`（存货 `bPropertyCheck`）；产品报检只针对 `QcFlag=1` 的生产订单行。
 
 ### 产品检验单合并检验
@@ -941,12 +995,13 @@ U8 质量管理没有单独的「合并检验」菜单：在产品检验单参�
 - **QM03 / QM04**：`clsArrCheckCO` / `clsProCheckCO` 的 `Init(login, conn, False)` → 从 `QM_QARRCHECKB/T`（`QM_QPROCHECKB/T`）按 `ID` 读出 DOM（保留 `UFTS`）→ 表头 `editprop=M` 并改字段 → `VoucherOperate(头, 体, "update", "", ID)`。U8 盖修改人 `CMODIFIER`（操作员姓名）、换 `UFTS`，并**自己提交**（外层事务回滚撤不掉），所以不包 `CoTrans`，预演只做校验。读出的视图不带 `chdefine11`–`16`，而保存时按模板核对必输，桥把 `QMCHECKVOUCHER_extradefine` 上的已有值按模板字段名照抄进表头，请求改了的以请求为准。
 - **QM15**：`clsOtherCheckVoucherCO`（同上节的前奏），`GetTheVoucher` 后改 `vo.domHead` / `vo.domBody`（表头 `editprop=M`）→ `vo.InitByXml` → **`UpdateVoucher(login, vo)` {0,1}**，自己提交，盖 `CMODIFIER`、换 `UFTS`。`ModifyVoucher` 返回 true 但什么也不改，不要用。
 - **QM11**：`clsOtherInspectVoucherCO`，同样 `UpdateVoucher`。U8 **接受修改已审核的其他报检单**，也**不盖** `CMODIFIER`，闸门全部由桥做（已审核 409，先弃审；已有其他检验单 409）。
-- **闸门**（调用前）：QM03 / QM04 `IsWfControlled=1` 且（`iVerifyStateNew<>0` 或已有 `CVERIFIER`）409 `workflow_enabled`；已审核 409（QM15 先经 `vouchers/verify` 弃审，桥不自动弃审）；已入库（`FSUMQUANTITY`、入库行 `iCheckIdBaks`）、已生成不良品处理单（`BREJFLAG`、`QMREJECTVOUCHER.CHECKID`）409。
+- **闸门**（调用前）：QM03 / QM04 `IsWfControlled=1` 且（`iVerifyStateNew<>0` 或已有 `CVERIFIER`）409 `workflow_enabled`（受控、已提交、未审核的另按下条「审批中修改」放行）；已审核 409（QM15 先经 `vouchers/verify` 弃审，桥不自动弃审）；已入库（`FSUMQUANTITY`、入库行 `iCheckIdBaks`）、已生成不良品处理单（`BREJFLAG`、`QMREJECTVOUCHER.CHECKID`）409。
+- **审批中修改（QM03 / QM04）**：受控、已提交（`iVerifyStateNew<>0`）、未审核时，`Init` 之后先 `GetTheVoucher(login, VO, id)` {0,1}（`VO` 用 `UFQMVOCom.clsVoucherVO`），再 `UFQMCo.clsCommon.bVerifyCanModify(login, "QM03"|"QM04", VO, err, 功能 id)` {0,2,3}（来料 `QM02010211`、产品 `QM02020211`），为 True 再 `ReEditVoucher(login, VO)` {0,1}，之后同样 `VoucherOperate(…, "update", …)`。**实测 `bVerifyCanModify` 在无界面下对不是待办人的操作员也返回 True**，所以桥自己查（只读）：①功能 id；②审批流实例（`WF_ActiveFlow` 按 `VoucherType`、`VoucherId`，只取在途的 `FlagCode=0`；已结束、终止的单据不走本路径，仍 409 `workflow_enabled`）的 `PDID` 关联 `Table_WorkFlowRelease.PDID`，其 `bModifyBizData` 为 1（`Table_Task.cProcID` 不是 `PDID`，待办任务靠 `cProcInstID` = `WF_ActiveFlow.PIID` 关联流程）；③`Table_Task` 里该单据 `cTK_State=0` 且 `cUserID`（人员编码）是操作员所属人员的待办（任务类型 1 审批、4 弃审后重审、5 退回后重新提交；2、3 是通知类不算），且任务属于在途实例（`cProcInstID` = `WF_ActiveFlow.PIID`、`FlagCode=0`）。修改不改 `iVerifyStateNew`、不动待办任务，桥保存后回读核对。测试账套 QM03 / QM04 的已发布流程均 `bModifyBizData=1`。
 - **数量**：不改检验数量 `FQUANTITY`（U8 的修改不回写报检单累计）。合格 / 让步 / 不良之和按已有 `FQUANTITY` 核对；有辅计量时件数按单据换算率同时写。
 - **让步接收原因**：`CREASONCODE` 是「让步接收原因」。QM15 带原因而没有让步数量 `FCONQUANTIY` 时修改能保存，但审核报「没有'让步接收数量'，'让步接收原因'不能填写！」，所以桥对 QM15 调用前 400；QM03 / QM04 只要求「有让步数量必须有原因」。
 - **让步接收核准人**：有让步数量时 U8 可能要求「让步接收核准人」。模板（VT 353 / 354，表头）里核准人编码是 `CYIELDERCODE`（人员编码）、姓名 `CYIELDERNAME`、核准日期 `DYIELDDATE`。核准人是模板固有字段，不在表头扩展自定义项里。桥（`QmYield`）：修改和生单都收 `cyieldercode` / `dyielddate`，按人员档案写姓名，日期缺省取单据日期或登录日期；来料 / 产品检验单让步数量大于 0 而没有核准人（请求或单据上已有）时 400；让步数量改回 0 时不清这三列。其他检验单只写不要求。
 - **回读**：`UFTS` 变了、请求字段都读到、报检单行 `FSUMCHECKQTY` / `BFLAG` 没变才算成功；`UFTS` 没变 409（U8 原文），否则 504 `outcome_unknown`。
-- **QM02 不开放修改**：`clsProInspectCO` 的 `VoucherOperate(…, "update", …)` 都失败且不写入：表体行不标 `editprop` 时「表体行数必须大于0行！」，标 `editprop=M`（即使不改字段）时「更新发退货报检单失败！」。QM02 上的 `CMODIFIER` 是保存即审核时盖的，不代表真实修改。产品报检单只开放单独弃审（`vouchers/verify action=unverify`，即 `unconfirm`）。
+- **QM02 不开放修改**：`clsProInspectCO` 的 `VoucherOperate(…, "update", …)` 都失败且不写入：表体行不标 `editprop` 时「表体行数必须大于0行！」，标 `editprop=M`（即使不改字段）时「更新发退货报检单失败！」。QM02 上的 `CMODIFIER` 是保存即审核时盖的，不代表真实修改。来料、产品报检单只开放单独弃审（`vouchers/verify action=unverify`，即 `unconfirm`）。
 - **功能 id**：修改与新增、保存同一个 id（来料检验单 `QM02010203`、产品检验单 `QM02020203`、其他检验单 `QM02060203`、其他报检单 `QM02060103`），见 UFMeta `AA_FormButtonAuths` 里 `cButtonKey='Modify'`（卡片 `QM_QM020102_Doc`、`QM_QM020202_Doc`、`QM_QM020602_Doc`、`QM_QM020601_Doc`；`QmEditReq.Auth`）。
 
 ## 13. SQL

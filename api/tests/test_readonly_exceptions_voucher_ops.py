@@ -66,6 +66,7 @@ def test_registry_holds_the_open_pairs_and_the_two_fixed_ops() -> None:
         "verify": (("sale_order", "dispatch", "sale_invoice"), False),
         "generate": (("dispatch", "sale_invoice"), False),
         "delete": (("sale_order", "dispatch"), False),
+        "change": (("sale_order", "dispatch", "purchase_order"), False),
     }
     assert VOUCHER_OPS["generate"].source_of("dispatch") == "sale_order"
     assert VOUCHER_OPS["generate"].source_of("sale_invoice") == "dispatch"

@@ -7,7 +7,7 @@ U8CO_READONLY_EXCEPTIONS 是 JSON 数组，按账套、操作员精确放行只�
 customer_address、customer_address_add、customer_address_delete、customer_invoice_company_add、
 customer_invoice_company_delete、customer_invoice_company，archives/create、archives/delete 的 district_class，
 以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines，销售订单的 create、update、close、verify，
-发货单的 verify 与参照销售订单 generate（见 readonly_exceptions、readonly_voucher_ops）。
+发货单的 verify 与参照销售订单 generate，三类单据的 change（见 readonly_exceptions、readonly_voucher_ops）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
 调用统计的 U8CO_STATS_* 见 co_stats_config。
 """

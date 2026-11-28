@@ -5,7 +5,7 @@
 fRegQuantity、fConQuantiy、fDisQuantity、cDefine1–16、chDefine11–16 和 items（按检验项目、指标覆盖已有行）；
 三个数量之和由桥按单据上已有的检验数量核对。
 其他报检单只改 dDate、cInspectDepCode、cDefine1–16、chDefine11–16。表头键不区分大小写，同名只能出现一次。
-产品报检单不能修改（测试账套实测 U8 对该单据不提供修改），vouchers/verify 只收 unverify（check_qm_verify）。
+报检单不能修改（测试账套实测 U8 对该单据不提供修改），vouchers/verify 只收 unverify（check_qm_verify）。
 不良品处理单表头同生单（dDate、cDefine1–16、chDefine11–16），lines 按 op 增删改处理行（line_id 是表体 AUTOID）；
 处理数量合计、处理方式与原因的档案、降级后存货由桥按单据和检验单核对。
 """
@@ -31,6 +31,10 @@ QM_EDIT_INSPECT = "qm_other_inspect"
 QM_EDIT_KINDS = QM_EDIT_CHECKS + (QM_EDIT_INSPECT,)
 QM_PRO_INSPECT = "qm_product_inspect"
 QM_PRO_VERIFY_REFUSED = "产品报检单只支持弃审（action=unverify）：审核由 U8 在保存时按选项自动完成"
+QM_IN_INSPECT = "qm_incoming_inspect"
+# 来料报检单送 verify 时的原文（桥 QmVerify.NoInspectVerify）。
+QM_IN_VERIFY_REFUSED = "来料报检单不支持单独审核、弃审（保存时由 U8 自动审核；删除时桥会先弃审）"
+_INSPECT_REFUSED = {QM_PRO_INSPECT: QM_PRO_VERIFY_REFUSED, QM_IN_INSPECT: QM_IN_VERIFY_REFUSED}
 QM_UPDATE_HELP = "\n\n".join(
     (
         section(
@@ -190,6 +194,6 @@ def check_qm_update(kind: str, head: dict | None, lines: list | None) -> bool:
 
 
 def check_qm_verify(kind: str, action: str) -> None:
-    """产品报检单的 vouchers/verify 只收 unverify（U8 的审核对报检单总是失败）；不合规抛 ValueError（API 层 400）。"""
-    if kind == QM_PRO_INSPECT and action != "unverify":
-        raise ValueError(QM_PRO_VERIFY_REFUSED)
+    """报检单的 vouchers/verify 只收 unverify（U8 的审核对报检单总是失败）；不合规抛 ValueError（API 层 400）。"""
+    if kind in _INSPECT_REFUSED and action != "unverify":
+        raise ValueError(_INSPECT_REFUSED[kind])

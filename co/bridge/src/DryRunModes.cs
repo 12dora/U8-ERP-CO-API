@@ -41,6 +41,15 @@ namespace U8Co
             Add(list, "vouchers/head_fix", "dispatch", Any, Any, Validate);
             // 销售订单表头自定义项写入：受控 SQL，检查都在事务里做完，写入之前停下并回滚（validate）；只认 sale_order。
             Add(list, "vouchers/so_defines", "sale_order", Any, Any, Validate);
+            // 已审核单据变更：同修改，销售 bManualTrans、采购 bOutTrans 都留在桥的事务里，提交钩子回滚。
+            Add(list, "vouchers/change", "dispatch", Any, Any, Rollback);
+            Add(list, "vouchers/change", "sale_order", Any, Any, Rollback);
+            Add(list, "vouchers/change", "purchase_order", Any, Any, Rollback);
+            // 取消货位：U8 组件在请求连接的事务里（实测能回滚），提交钩子回滚；只认带货位的收发单据。
+            for (int i = 0; i < StockPosClear.KindNames.Length; i++)
+            {
+                Add(list, "vouchers/position_clear", StockPosClear.KindNames[i], Any, Any, Rollback);
+            }
             AddMany(list, WorkflowRoutes, Any, Any, Validate);
             Add(list, "arap/writeoff", Any, Any, Any, Rollback);
             Add(list, "arap/writeoff/cancel", Any, Any, Any, Rollback);
@@ -123,8 +132,8 @@ namespace U8Co
             // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停。
             "production_order close | create update delete verify generate",
             "bom | create update delete verify",
-            "qm_incoming_inspect generate | delete",
-            // 产品报检单单独弃审（unconfirm）由 U8 自己提交（QmInsUnverify）。
+            // 报检单单独弃审（unconfirm）由 U8 自己提交（QmInsUnverify）。
+            "qm_incoming_inspect generate | delete verify",
             "qm_product_inspect generate | delete verify",
             "qm_incoming_check | generate delete update",
             "qm_product_check | generate delete update",
@@ -191,6 +200,10 @@ namespace U8Co
             Add(list, "gl/vouchers/unpost", Any, Any, Any, Rollback);
             // 红字冲销：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，凭证导入不调用（同 arap/voucher）。
             Add(list, "gl/vouchers/reverse", Any, Any, Any, Validate);
+            // 复制凭证：同 create，停在 U8PzInsert.Transact 之前。
+            Add(list, "gl/vouchers/copy", Any, Any, Any, Validate);
+            // 现金流量录入：请求连接上的一个事务（GlCashFlow），组件保存、回读后走到提交点由钩子回滚。
+            Add(list, "gl/vouchers/cash_flow", Any, Any, Any, Rollback);
             // 期间损益结转、自定义转账：算完、校验完停在凭证导入之前（GlTransfer.Preview）。
             Add(list, "gl/transfer/pnl", Any, Any, Any, Validate);
             Add(list, "gl/transfer/custom", Any, Any, Any, Validate);
@@ -204,6 +217,8 @@ namespace U8Co
             {
                 Add(list, "archives/" + ArcCustomerOps.Ops[i], Any, Any, Any, Validate);
             }
+            // 人员设置 / 取消业务员（ArcSalesperson）：校验完停在 EAI 之前。
+            Add(list, "archives/" + ArcSalesperson.Op, Any, Any, Any, Validate);
             string[] ops = new string[] { "archives/create", "archives/update", "archives/delete" };
             AddMany(list, ops, "project", Any, Rollback);
             AddMany(list, ops, "customer_bank", Any, Rollback);

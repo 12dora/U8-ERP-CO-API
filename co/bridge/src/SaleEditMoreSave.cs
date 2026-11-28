@@ -23,7 +23,9 @@ namespace U8Co
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 SaleEditBack back = SaleGen.EditBase(ctx.Conn, plan);
                 RecheckAdds(plan, back);
-                object[] args = new object[] { doms[0], doms[1], (short)1, "" };
+                // 变更（已审核发货单）用 VoucherState 2，修改用 1（实测：已审核单据状态 1 被拒）。
+                short state = plan.Change != null ? (short)2 : (short)1;
+                object[] args = new object[] { doms[0], doms[1], state, "" };
                 object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
                 string msg = ret == null ? "" : Convert.ToString(ret);
@@ -37,6 +39,10 @@ namespace U8Co
                 {
                     SaleGen.EditCheck(conn, item, back);
                     RequireLines(conn, item, plan);
+                    if (plan.Change != null)
+                    {
+                        VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);
+                    }
                 }, plan.Kind.Title + " " + plan.Code);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;

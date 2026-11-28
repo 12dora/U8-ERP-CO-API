@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from fnmatch import fnmatchcase
 
+from co.e2e.casespec.coverage_infra import INFRA
+
 ALWAYS = ("health", "login")
 ALL = ("*",)
 NONE: tuple[str, ...] = ()
@@ -69,7 +71,7 @@ BOM = ("bom-", "report-bom")
 QM = ("qm0", "load-qm", "wf-qm", "purchase-in-from-qm", "purchase-in-qm-", "product-in-from-reject")
 QM += ("qm-incoming-reject-", "qm-product-reject-", "qm-reject-")  # 不良品处理单生单、审核、删除
 QM += ("qm-other-",)  # 其他报检单、其他检验单（读取 load-qm_other_* 已在 load-qm 里）
-QM += ("qm11-", "qm15-")  # 其他报检单、其他检验单修改
+QM += ("qm11-", "qm15-", "qm-incoming-inspect-", "qm-product-check-")  # 其他报检单、其他检验单修改；审批中修改
 WF = ("wf-", "opinion-too-long")
 REPORT = ("report-",)
 LIST = ("list-", "stock-current-filter")
@@ -110,74 +112,13 @@ EQ = ("equipment-", "archive-read-equipment")
 HEAD_FIX = ("voucher-head-fix",)
 # 销售订单表头自定义项写入（vouchers/so_defines）：订单表头 cdefineN，订单行与下游发货单、出库单、发票的整行快照。
 SO_DEFINES = ("voucher-so-defines",)
+# 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）。
+CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-")
 
 _SRC = "co/bridge/src/"
 
-# 桥的共享基础设施：分派、HTTP、STA 线程池、事务、DOM 行、登录与权限、配置、读单。改了就全跑。
-_INFRA = (
-    "AdoCreds.cs",
-    "AdoXml.cs",
-    "ApiResult.cs",
-    "AppHost.cs",
-    "Auth*.cs",
-    "BillNo.cs",
-    "CoRows.cs",
-    "CoTrans.cs",
-    "ComUtil.cs",
-    "Config*.cs",
-    "Crypto.cs",
-    "Dispatch.cs",
-    "DispatchRoutes.cs",  # 写闸门自检用的路由表访问器
-    "DispatchMore.cs",  # Dispatch.Handle 的后段分派：每个请求都先经它（库存期初、退货申请单），返回 null 再走路由表
-    "DispatchFixes.cs",  # Dispatch.Handle 路由表的受控 SQL 单据表头修正段（head_fix、so_defines 的登记）
-    "DispatchLedger.cs",  # Dispatch 路由表的账务处理段（坏账、期初、月末结账、存货核算、自动转账的登记）
-    "DocLocks.cs",
-    "DomRows*.cs",
-    # 预演：每个写任务都经 DryRunRun.Run、DryRunReq（ParseNew）、DryRun.End，不只是预演时。其余 DryRun* 只在预演时起作用。
-    "DryRun.cs",
-    "DryRunReq.cs",
-    "DryRunRun.cs",
-    "FileAcl.cs",
-    "HttpServer.cs",
-    "IdemReq.cs",  # 全部写路由都经 IdemReq.Take（ParseNew），不只是带幂等键时
-    "LicenseRetry.cs",  # U8Session.Open 里的登录重试，每次登录都走
-    "LicenseState.cs",
-    "LoginCache*.cs",  # 登录复用：每个要登录的请求都经 LoginCache.Acquire / Release
-    "MetaAccess.cs",  # 其实是 StockDom、PuArr、Requests、SaleGen、StockGen 的 partial class
-    "Json.cs",
-    "NestedFields.cs",  # Json.CheckMap 的数组字段登记（检验单表头 items、物料清单行替代料 / 定位符），每个写请求都经过
-    "Kinds.cs",
-    "Paths.cs",
-    "Perm*.cs",
-    "Program.cs",
-    "Requests*.cs",
-    "RouteClass.cs",
-    "WedgedChainSelfTest.cs",  # 「登录状态不是 0」自愈的失败计数链自检，只在 --selftest 跑
-    "WedgedLoginSelfTest.cs",  # 同上，登录换线与探测的自检，只在 --selftest 跑
-    "Wedged*.cs",  # 「登录状态不是 0」自愈：登录失败计数、换写线、请求重启；每个要登录的请求都经 WedgedLogin
-    "ReadLeakSelfTest.cs",  # 读权限收紧的自检（GL、FA、经营管理、幂等查询），只在 --selftest 跑
-    "TestAccountRouteSelfTest.cs",  # 第二级写入总开关的路由矩阵自检，只在 --selftest 跑
-    "ReadOnlyGate*.cs",  # 只读账套：所有写路由登录前、出队后都经过它
-    "ReadOnlyException*.cs",  # 只读例外的用例(从 ReadOnlyGateSelfTest 拆出)
-    "ReadOnlyVoucherOps*.cs",  # 只读例外 type=vouchers 的 (op, voucher) 登记表：只读账套上的单据写都经过它
-    "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
-    "Rows*.cs",
-    "SqlRead.cs",
-    "Sta*.cs",
-    "OperatorPin*.cs",  # 写线程按操作员固定，每个要登录的任务都经它
-    "Tpl*.cs",
-    "U8*.cs",
-    "VoucherAttach.cs",  # 单据附件列表，还没有用例
-    "VoucherRead.cs",
-    "Watchdog.cs",  # 每个请求登记忙闲，健康检查按它回 503
-    "StopGuard.cs",  # 服务停止限时退出（OnStop、看门狗强制结束前报告已停止）
-    "WorkContext.cs",
-    "WorkItem.cs",
-    "WorkRun.cs",
-    "WriteGate*.cs",  # 全局写闸门：所有写路由都经过它
-    "WriteClass*.cs",  # 写入分类：所有写路由登录前、出队后都经过它
-    "WriteQuota*.cs",  # 账套写入限额：策略开着时每个写任务都占、结算名额
-)
+# 桥的共享基础设施（改了就全跑）：文件表在 coverage_infra.INFRA。
+_INFRA = INFRA
 
 # 桥源码按文件名前缀分族。放在 _INFRA 之后：Sta*、Perm* 等已在上面全跑。
 _BRIDGE = (
@@ -225,6 +166,9 @@ _BRIDGE = (
     ("VoucherLock*.cs", LOCK + SALE + PU),
     ("VoucherHeadFix*.cs", HEAD_FIX),  # 发货单表头修正
     ("VoucherSoDefines*.cs", SO_DEFINES),  # 销售订单表头自定义项写入
+    ("VoucherChange*.cs", CHANGE + SALE + PU),  # 已审核单据变更（闸门、数量规则也经修改管线）
+    ("PurchaseChange*.cs", CHANGE + PU),  # 采购订单变更的数量下限（在 Pu*.cs 之前）
+    ("SaleChange*.cs", CHANGE + SALE),  # 销售变更闸门（在 Sale*.cs 之前）
     # 无来源发货单、先开票发票、到货单、材料出库单；名单也给 meta。无来源销售出库单也从 SrcLess.TryCreate 进。
     ("SrcLess*.cs", SALE + PU + MFG + META + ("dry-sale-out-nosrc",)),
     ("StockGenSale*.cs", STOCK + SALE),  # 销售出库参照发货单（含批量）
@@ -265,6 +209,7 @@ _BRIDGE = (
     ("Arap*.cs", ARAP),
     ("Arc*.cs", ARC),
     ("Gl*.cs", GL),
+    ("ComIface*.cs", ("gl-voucher-cash-flow",)),  # 按具名接口调用 COM，只有现金流量录入用
     ("Mo*.cs", MO),
     ("Mfg*.cs", MFG),
     ("Bom*.cs", BOM),
@@ -318,6 +263,7 @@ _CLIENT = (
     ("co/client/u8co_periods.py", PERIODS),  # 月末结账
     ("co/client/u8co_ia.py", IA + PERIODS),  # 存货核算；长时操作的读超时也管 periods/close
     ("co/client/u8co_so_defines.py", SO_DEFINES),  # 销售订单表头自定义项写入（e2e 直接拼正文）
+    ("co/client/u8co_change.py", CHANGE),  # 已审核单据变更（e2e 直接拼正文）
     ("co/client/u8co_idem.py", DRY + IDEM),  # 写路由表 WRITE_ROUTES：client.call 的预演、client.keyed 都按它
 )
 
@@ -328,8 +274,10 @@ _API = (
     ("api/u8co_api/co_models_arc*.py", ARC),
     ("api/u8co_api/co_models_head_fix.py", HEAD_FIX),  # 发货单表头修正
     ("api/u8co_api/co_models_so_defines.py", SO_DEFINES),  # 销售订单表头自定义项写入
+    ("api/u8co_api/co_models_change.py", CHANGE),  # 已审核单据变更
     ("api/u8co_api/co_models_bom.py", BOM),
     ("api/u8co_api/co_models_mo.py", MO),
+    ("api/u8co_api/co_models_mo_comps.py", MO),  # 生产订单子件增删改
     ("api/u8co_api/co_models_wf.py", WF),
     ("api/u8co_api/co_meta.py", META),
     ("api/u8co_api/co_models_compat.py", COMPAT),  # 兼容性自检
@@ -340,9 +288,14 @@ _API = (
     ("api/u8co_api/co_models_gl_post.py", GL),  # 记账
     ("api/u8co_api/co_models_gl_unpost.py", GL),  # 取消记账
     ("api/u8co_api/co_models_gl_reverse.py", GL),  # 红字冲销
+    ("api/u8co_api/co_models_gl_copy.py", GL),  # 复制凭证
+    ("api/u8co_api/co_routes_gl_copy.py", GL),
+    ("api/u8co_api/co_models_gl_cash_flow.py", GL),  # 现金流量录入
+    ("api/u8co_api/co_routes_gl_cash_flow.py", GL),
     ("api/u8co_api/co_models_gl_transfer.py", GL),  # 期间损益结转、自定义转账
     ("api/u8co_api/co_routes_gl_transfer.py", GL),
     ("api/u8co_api/co_routes_gl_arc.py", GL + ARC + LIST),
+    ("api/u8co_api/co_routes_arc_person.py", ARC),
     ("api/u8co_api/co_gen_sale_return.py", ("sale-return-",)),
     ("api/u8co_api/co_gen_source.py", PU + QM),
     ("api/u8co_api/co_models_arap.py", ARAP),
@@ -357,7 +310,7 @@ _API = (
     ("api/u8co_api/co_models_periods.py", PERIODS),  # 月末结账
     ("api/u8co_api/co_routes_periods.py", PERIODS + IA),  # 存货核算路由也在这里
     ("api/u8co_api/co_models_ia.py", IA),  # 存货核算
-    ("api/u8co_api/co_models_stock_opening.py", STOCK),  # 期初结存单：不能修改、新增响应 docs
+    ("api/u8co_api/co_*_stock*.py", STOCK),  # 期初结存单（不能修改、新增响应 docs）、取消货位的模型与路由
     ("api/u8co_api/co_models_notes_*.py", NOTES),  # 票据登记、读取、处理
     ("api/u8co_api/co_routes_notes_*.py", NOTES),
     ("api/u8co_api/co_models_arap_bad.py", BAD_DEBT + ARAP),  # 坏账
@@ -375,6 +328,7 @@ _DOCS = (
     ("api/tests/*", NONE),
     ("co/e2e/tests/*", NONE), ("co/e2e/reconcile*", NONE),  # 对账命令不在回归里
     ("co/e2e/casespec/coverage.py", NONE),  # 只影响挑选本身，由单元测试守
+    ("co/e2e/casespec/coverage_infra.py", NONE),  # 同上（coverage 的基础设施文件表）
 )
 
 # 兜底：这些目录里表中没有的文件一律全跑。必须放在表尾。

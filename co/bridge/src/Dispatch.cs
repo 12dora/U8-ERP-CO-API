@@ -15,6 +15,10 @@ namespace U8Co
             "post",
             // 红字冲销（GlReverse）。
             GlReverseReq.Op,
+            // 复制凭证（GlCopy）。
+            GlCopyReq.Op,
+            // 现金流量录入（GlCashFlow）。
+            GlCashFlowReq.Op,
             // 取消记账（GlUnpost，测试账套）。
             "unpost",
             // 凭证摘要（GlDigest，事件源）。
@@ -85,7 +89,7 @@ namespace U8Co
             map.Add("/u8co/v1/vouchers/delete", Delete);
             map.Add("/u8co/v1/vouchers/close", Close);
             map.Add("/u8co/v1/vouchers/generate", Generate);
-            // 受控 SQL 的单据表头修正（DispatchFixes.cs）；销售订单 / 采购订单锁定、解锁（VoucherLock）。
+            // 受控 SQL 的单据表头修正、取消货位（DispatchFixes.cs）；销售订单 / 采购订单锁定、解锁（VoucherLock）。
             AddFixes(map);
             map.Add(Requests.LockPath, VoucherLock.Run);
             map.Add("/u8co/v1/workflow/state", Workflow.State);
@@ -220,7 +224,7 @@ namespace U8Co
             {
                 return QmRejOps.Verify(ctx, kind, id, action);
             }
-            // 产品报检单只开放弃审（VoucherOperate unconfirm，U8 自己提交，QmInsUnverify）。
+            // 来料、产品报检单只开放弃审（VoucherOperate unconfirm，U8 自己提交，QmInsUnverify）。
             if (QmInsUnverify.Handles(kind))
             {
                 return QmInsUnverify.Run(ctx, kind, id, action);

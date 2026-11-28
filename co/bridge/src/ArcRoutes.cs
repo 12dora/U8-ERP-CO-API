@@ -32,6 +32,12 @@ namespace U8Co
                 ArcCustomerOps.Check(op, body);
                 return;
             }
+            // 人员设置 / 取消业务员（ArcSalesperson）：请求体是 code + salesperson，不走 ArcReq。
+            if (op == ArcSalesperson.Op)
+            {
+                ArcSalesperson.Parse(body);
+                return;
+            }
             ArcReq.Parse(op, body);
         }
 
@@ -44,6 +50,10 @@ namespace U8Co
             if (ArcCustomerOps.Is(op))
             {
                 return ArcCustomerOps.Run(ctx, op);
+            }
+            if (op == ArcSalesperson.Op)
+            {
+                return ArcSalesperson.Run(ctx, op);
             }
             ArcReq req = ArcReq.Parse(op, ctx.Item.Body);
             switch (req.Op)

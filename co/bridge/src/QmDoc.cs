@@ -61,11 +61,19 @@ namespace U8Co
             return rows;
         }
 
+        public const string HasCheckText = "已有检验单";
+
         public static void RequireNoCheck(object conn, int id, string what)
+        {
+            RequireNoCheck(conn, id, HasCheckText, what);
+        }
+
+        // reason 是消息前半句（来料报检单弃审用「已生成检验单」）。
+        public static void RequireNoCheck(object conn, int id, string reason, string what)
         {
             if (QmSql.Dec(QmSql.Scalar(conn, InsDownSql, id, id)) > 0m)
             {
-                throw new BridgeException(409, "state_mismatch", "已有检验单，不能" + what);
+                throw new BridgeException(409, "state_mismatch", reason + "，不能" + what);
             }
         }
 

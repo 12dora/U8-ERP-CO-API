@@ -163,8 +163,8 @@ QM_UPDATE_KINDS = ("qm_incoming_check", "qm_product_check") + OTHER_QM_KINDS
 UPDATABLE_KINDS += QM_UPDATE_KINDS
 # 不良品处理单可修改：表头 dDate、cDefine1–16、chDefine11–16，lines 按 op 增删改处理行（line_id 是表体 AUTOID）。
 UPDATABLE_KINDS += REJECT_KINDS
-# 产品报检单 vouchers/verify 只收 unverify（不能修改、不能审核）。
-VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + ("qm_product_inspect",))
+# 来料、产品报检单 vouchers/verify 只收 unverify（不能修改、不能审核）。
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + INSPECT_KINDS)
 # 采购结算单（卡片 99）：没有审核；读取、列表、查找，事件服务按 psufts / psdufts 轮询新增、修改、删除。
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("purchase_settle",) + ARAP_KINDS  # 应收应付仍在最后
 # 采购结算单参照采购发票整张自动结算（不带 lines，表头只收 settle_date）、删除。

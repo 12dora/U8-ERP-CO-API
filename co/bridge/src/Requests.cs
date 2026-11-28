@@ -28,6 +28,10 @@ namespace U8Co
                 QmMergeReq.Field, QmMergeRules.Field },
             // 历史发货单表头修正（VoucherHeadFix）。
             VoucherHeadFix.Spec,
+            // 已审核单据变更（VoucherChange）。
+            VoucherChange.Spec,
+            // 取消货位（StockPosClear）。
+            StockPosClear.Spec,
             new string[] { "/u8co/v1/workflow/state", "type", "id" },
             new string[] { "/u8co/v1/workflow/history", "type", "id" },
             new string[] { "/u8co/v1/workflow/tasks", "type" },
@@ -336,6 +340,12 @@ namespace U8Co
             if (path == "/u8co/v1/vouchers/update")
             {
                 FillUpdate(body, item);
+                return;
+            }
+            // 已审核单据变更：head / lines 同修改，另校验 reason（VoucherChange.Fill）。
+            if (path == VoucherChange.Path)
+            {
+                VoucherChange.Fill(body, item);
                 return;
             }
             if (path == "/u8co/v1/vouchers/close")

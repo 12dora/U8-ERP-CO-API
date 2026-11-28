@@ -284,6 +284,11 @@ namespace U8Co
             {
                 return GlReverseReq.LockKeys(body, GlYear(item));
             }
+            // 复制凭证：源凭证的键和新凭证编号 "new:gl:<目标类别>"（GlCopyReq.LockKeys）。
+            if (path == GlCopyReq.Path)
+            {
+                return GlCopyReq.LockKeys(body, GlYear(item));
+            }
             if (body == null || !body.ContainsKey("no"))
             {
                 return None;
@@ -313,6 +318,10 @@ namespace U8Co
             }
             string archive = ArcCustomerOps.IsPath(item.Path)
                 ? "customer" : Requests.KeyPart(Requests.Field(body, "archive"));
+            if (item.Path == ArcSalesperson.Path)
+            {
+                archive = "person";
+            }
             string code = Requests.KeyPart(Requests.Field(body, "code")).ToUpperInvariant();
             if (ArcCustomerOps.IsPath(item.Path))
             {

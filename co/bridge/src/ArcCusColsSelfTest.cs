@@ -20,6 +20,7 @@ namespace U8Co
             CheckSql();
             CheckViews();
             CheckRefSql();
+            ArcCusCreditSelfTest.Run();
         }
 
         // 键全小写不重复、列不重复、必填的只有四个文本 / 编码键与四个 0/1 键；每个键都能被解析。
@@ -35,10 +36,10 @@ namespace U8Co
                 Expect("table column unique " + col.Column, columns.Add(col.Column));
                 Expect("table of " + col.Key, ArcCusCols.Of(col.Key) == col);
             }
-            Expect("table size", ArcCusCols.All.Length == 58 && ArcCusCols.Keys.Length == 58);
+            Expect("table size", ArcCusCols.All.Length == 81 && ArcCusCols.Keys.Length == 81);
             Expect("table unknown", ArcCusCols.Of("cCusPerson") == null && ArcCusCols.Of(null) == null
                 && ArcCusCols.Of("Contact") == null);
-            // 不进本路由的列：信用、统计、派生、开票单位、部门 / 专管业务员、可修订、GSP。
+            // 不进本路由的列：统计、派生、开票单位、部门 / 专管业务员、可修订、GSP（信用控制列用 credit_* 键，不用 EAI 标签名）。
             string[] kept = new string[] { "ccuscreditcompany", "icuscreline", "iarmoney", "ccusmnemcode", "cinvoicecompany",
                 "ccusdepart", "ccusperson", "bshop", "bongpinstore", "pubufts", "ccuscode" };
             for (int i = 0; i < kept.Length; i++)

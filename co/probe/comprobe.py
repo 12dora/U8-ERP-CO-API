@@ -26,6 +26,7 @@ _SUB = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,15}\Z")
 _OP = re.compile(r"^[A-Za-z0-9_-]{1,20}\Z")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 _SERVER = re.compile(r"^[A-Za-z0-9._-]{1,80}\Z")
+_TYPELIB = re.compile(r"^[A-Za-z]:[\\/][^\x00-\x1f*?<>|\"]{1,250}\.(?:dll|tlb|ocx|olb|exe)\Z", re.IGNORECASE)
 _KEYS = {
     "login": {"op", "sub", "year", "operator", "acc", "account", "server", "date", "var"},
     # hold：连续登录 count 次并保持，记下成功次数，最后全部登出（测许可剩余点数）。
@@ -33,9 +34,10 @@ _KEYS = {
     "create": {"op", "progid", "var"},
     # tolerate：这一步失败时照常输出错误行，然后继续后面的步骤（便于失败后再查 lastsql、回滚）；
     # 跑完后退出码为 2（不是 0）。写步骤时间预算用完的拒绝从不容忍，立即停下（退出码 1）。
-    "call": {"op", "target", "method", "args", "byref", "dispatch_null", "var", "tolerate"},
-    "get": {"op", "target", "prop", "var"},
-    "set": {"op", "target", "prop", "value"},
+    # iface：经具名（非缺省）接口调用，如 VB6 的 Implements 接口；typelib：对象给不出类型库时的类型库路径。
+    "call": {"op", "target", "method", "args", "byref", "dispatch_null", "var", "tolerate", "iface", "typelib"},
+    "get": {"op", "target", "prop", "var", "iface", "typelib"},
+    "set": {"op", "target", "prop", "value", "iface", "typelib"},
     "dom.new": {"op", "var"},
     "dom.blank": {"op", "sql", "var"},
     "dom.load": {"op", "sql", "id", "var"},
@@ -211,8 +213,19 @@ def _forms(step: dict, op: str) -> None:
     _opt(step, "progid", lambda text: _match(text, _PROGID, "ProgID 无效"))
     _opt(step, "target", _ref)
     _opt(step, "dom", _ref)
+    _iface(step)
     _lists(step)
     _texts(step, op)
+
+
+def _iface(step: dict) -> None:
+    _opt(step, "iface", _ident)
+    if "typelib" in step:
+        if step.get("iface") is None:
+            raise ValueError("typelib 需要 iface")
+        if ".." in str(step["typelib"]):
+            raise ValueError("typelib 路径无效")
+        _match(step["typelib"], _TYPELIB, "typelib 路径无效")
 
 
 def _lists(step: dict) -> None:

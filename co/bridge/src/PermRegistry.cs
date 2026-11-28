@@ -199,8 +199,14 @@ namespace U8Co
             AddAll(map, PartnerRules());
             // 历史发货单表头修正（PermRegistryHeadFix.cs）。
             AddAll(map, HeadFixRules());
+            // 人员设置 / 取消业务员（PermRegistrySalesperson.cs）。
+            AddAll(map, SalespersonRules());
             // 销售订单表头自定义项写入（PermRegistrySoDefines.cs）。
             AddAll(map, SoDefinesRules());
+            // 已审核发货单、销售订单、采购订单变更（PermRegistryChange.cs）。
+            AddAll(map, ChangeRules());
+            // 取消货位（PermRegistryPosClear.cs）。
+            AddAll(map, PosClearRules());
             // 采购发票应付审核、销售发票应收审核及弃审（PermRegistryArap.cs）。
             AddAll(map, ArapAuditRules());
             // 应收 / 应付核销（PermRegistryWriteoff.cs）。
@@ -225,6 +231,10 @@ namespace U8Co
             AddAll(map, BadDebtRules());
             // 总账记账（PermRegistryGl.cs）。
             AddAll(map, GlPostRules());
+            // 复制凭证（PermRegistryGlCopy.cs）。
+            AddAll(map, GlCopyRules());
+            // 现金流量录入（PermRegistryGlCashFlow.cs）。
+            AddAll(map, GlCashFlowRules());
             // 应收 / 应付制单、取消制单（PermRegistryArapVoucher.cs）。
             AddAll(map, ArapVoucherRules());
             // 期初记账 / 取消记账（PermRegistryOpening.cs）。

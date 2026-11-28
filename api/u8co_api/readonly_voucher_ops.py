@@ -18,6 +18,7 @@ from u8co_api.write_class import classify
 SALE_ORDER = "sale_order"
 DISPATCH = "dispatch"
 SALE_INVOICE = "sale_invoice"
+PURCHASE_ORDER = "purchase_order"
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,8 @@ VOUCHER_OPS: dict[str, VoucherOp] = {
     "generate": VoucherOp((DISPATCH, SALE_INVOICE), ("generate",), sources=(SALE_ORDER, DISPATCH)),
     # 删除未审核的销售订单、发货单（桥另查未审核、无下游、不在审批流；预演同一路由、随事务回滚）。不含销售发票等其它单据。
     "delete": VoucherOp((SALE_ORDER, DISPATCH), ("delete",)),
+    # 已审核单据变更：只登记可开放的类型，是否开放看配置；放行 update 不连带放行。
+    "change": VoucherOp((SALE_ORDER, DISPATCH, PURCHASE_ORDER), ("change",)),
 }
 _PREFIX = "co:vouchers/"
 _SOURCE = "source_type"

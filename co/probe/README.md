@@ -51,13 +51,20 @@ $RUN co.e2e.session close
 | `hold` | `sub`、`count`（1–20）：连续登录并保持 `count` 次，记下成功次数，最后全部登出；用来测许可点数 |
 | `create` | `progid`（ProgID 或 `{CLSID}`）和 `var`，得到 COM 对象 |
 | `call` | `target`、`method`，可选 `args`、`byref`、`dispatch_null`、`var`、`tolerate`。参数可以是字面量、`$var`、`{"short":n}`、`{"int":n}`、`{"bool":b}`、`{"date":"yyyy-MM-dd"}`（按引用传的 VB 日期参数要用它）和 `$__secret`（操作员口令，只能当 `call` 的参数，不进变量表、不回显） |
-| `get` / `set` | 读、写 `target` 的 `prop`（`set` 另有 `value`） |
+| `get` / `set` | 读、写 `target` 的 `prop`（`set` 另有 `value`；对象值用 PROPERTYPUTREF） |
 | `dom.new` / `dom.blank` / `dom.load` | 空的 MSXML DOM；按 `sql` 存成没有行的 DOM；按 `sql` 和整数 `id`（绑定 `?`）装载，没有行就失败 |
 | `dom.addrow` / `dom.set` / `dom.single` | 在 DOM 上追加 `z:row`；设置或（`value` 为 null 时）删除某行的属性；克隆 DOM 只留一行 |
 | `dom.rows` / `dom.xml` | 打印行（`cols` 为 `*` 或逗号分隔的列名）；打印 XML（`max` 为截断长度） |
 | `sql` | `query` 和 `params`（`?` 绑定），走本次登录的连接，打印行；可选 `max`、`timeout_s` |
 | `trans.begin` / `trans.commit` / `trans.rollback` | 登录连接上的事务；提交时把「没有事务」当成已经提交 |
 | `lastsql` | 另开一条连接，读本进程每个会话最近执行的 SQL |
+
+`call`、`get`、`set` 另可带 `iface`（接口名，如 `_IGlVoucherProvider`）：对象的缺省 IDispatch 看不到 VB6 `Implements` 的接口方法时，探针按对象所在类型库找到该接口的 IID，`QueryInterface` 后直接在该接口指针上 `GetIDsOfNames` / `Invoke`；按引用参数的写回规则与缺省调用相同。`typelib`（类型库的盘符绝对路径，`.dll`/`.tlb`/`.ocx`/`.olb`/`.exe`，须同时给 `iface`）只在对象自己给不出类型库时回退使用，只读载入、不登记。找不到接口报「找不到接口 X」，`QueryInterface` 失败报 HRESULT。
+
+```json
+{"op":"call","target":"$cfp","iface":"_IGlVoucherProvider","method":"GetCashFlowColFromDB",
+ "args":["$conn","GL_accvouch",{"int":9},{"short":2},{"int":105},{"date":"2026-09-23"}],"byref":[0],"var":"col"}
+```
 
 例：读一张销售订单的表头，打印单号和审核人。
 

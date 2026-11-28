@@ -23,6 +23,7 @@ from u8co_api.co_models_edit import (
     CoGenerateOut,
     CoUpdateIn,
 )
+from u8co_api.co_models_change import CHANGE_HELP, CoChangeIn
 from u8co_api.co_models_head_fix import HEAD_FIX_HELP, VoucherHeadFixIn, VoucherHeadFixOut
 from u8co_api.co_models_lock import LOCK_HELP, LOCK_SUMMARY, CoLockIn, CoLockOut
 from u8co_api.co_models_so_defines import SO_DEFINES_HELP, VoucherSoDefinesIn, VoucherSoDefinesOut
@@ -177,6 +178,17 @@ ROUTES = (
         UPDATE_HELP,
         "coVoucherUpdate",
         "co:vouchers/update",
+        TAG_EDIT,
+    ),
+    CoRoute(
+        "/v1/co/vouchers/change",
+        "/v1/vouchers/change",
+        CoChangeIn,
+        CoUpdateOut,
+        "变更已审核单据",
+        CHANGE_HELP,
+        "coVoucherChange",
+        "co:vouchers/change",
         TAG_EDIT,
     ),
     CoRoute(

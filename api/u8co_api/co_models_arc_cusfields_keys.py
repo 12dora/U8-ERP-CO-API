@@ -22,7 +22,7 @@ _MAX_DIGITS = 15
 _INT = re.compile(r"-?\d+")
 _POSTCODE = re.compile(r"[0-9a-z-]*")
 _TEXT = re.compile(r"(text|code)(!?)\((\d+)\)")
-_RANGE = re.compile(r"num\[(-?\d+),(-?\d+)([\])])")
+_RANGE = re.compile(r"(num|int)\[(-?\d+),(-?\d*)([\])])(!?)")
 _SIMPLE = ("date", "bit", "int", "num", "postcode")
 
 
@@ -82,6 +82,26 @@ _ROWS: tuple[tuple[str, str, str, str], ...] = (
     ("fcusdiscountrate", "fCusDiscountRate", "num[0,100]", "现金折扣率 %"),
     ("fadvancepaymentratio", "fAdvancePaymentRatio", "num[0,100]", "预付款比例 %"),
     ("icustaxrate", "iCusTaxRate", "num[0,100)", "税率 %"),
+    ("credit_check", "bCredit", "bit", "信用额度控制"),
+    ("credit_by_head", "bCreditByHead", "bit", "按总公司控制信用"),
+    ("credit_line", "iCusCreLine", "num[0,)", "信用额度，不小于 0"),
+    ("credit_grade", "cCusCreGrade", "text(6)", "信用等级"),
+    ("credit_days_check", "bCreditDate", "bit", "信用期限控制"),
+    ("credit_days", "iCusCreDate", "int[0,)!", "信用天数，不小于 0，必填"),
+    ("credit_company", "cCusCreditCompany", "code(20)", "已有客户；空串 = 本客户"),
+    ("active", "bCusState", "bit", "有效"),
+    ("price_grade", "iCostGrade", "int[-1,32767]!", "价格等级，-1 表示无，必填"),
+    ("limit_sale", "bLimitSale", "bit", "限销"),
+    ("country", "cCusCountryCode", "code(10)", "EX_Nation，只查存在"),
+    ("port", "cCusPortCode", "code(10)", "EX_Port，只查存在"),
+    ("en_name", "cCusEnName", "text(100)", "英文名称"),
+    *((f"en_addr{n}", f"cCusEnAddr{n}", "text(255)", f"英文地址{n}") for n in range(1, 5)),
+    ("commission_rate", "fCommisionRate", "num[0,100)", "佣金率 %"),
+    ("insure_rate", "fInsueRate", "num[0,100)", "保险费率 %"),
+    ("home_branch", "bHomeBranch", "bit", "国内分公司；0 时分公司地址、电话必须为空"),
+    ("branch_addr", "cBranchAddr", "text(255)", "分公司地址"),
+    ("branch_phone", "cBranchPhone", "text(100)", "分公司电话"),
+    ("branch_person", "cBranchPerson", "text(50)", "分公司联系人"),
 )
 
 
@@ -98,14 +118,20 @@ class FieldKey:
     ref: str = ""
 
     @property
+    def span(self) -> str:
+        """数值区间的写法：[lo,hi]、[lo,hi) 或只有下限的 [lo,)；没有区间为空。"""
+        if self.lo is None:
+            return ""
+        top = "" if self.hi is None else str(self.hi)
+        return f"[{self.lo},{top}{')' if self.hi_open or self.hi is None else ']'}"
+
+    @property
     def spec(self) -> str:
         """类型的写法（同表里的类型列）。"""
         bang = "!" if self.required else ""
         if self.kind in ("text", "code"):
             return f"{self.kind}{bang}({self.limit})"
-        if self.lo is not None and self.hi is not None:
-            return f"num[{self.lo},{self.hi}{')' if self.hi_open else ']'}"
-        return self.kind
+        return f"{self.kind}{self.span}{bang if self.span else ''}"
 
 
 def _parse(row: tuple[str, str, str, str]) -> FieldKey:
@@ -115,7 +141,16 @@ def _parse(row: tuple[str, str, str, str]) -> FieldKey:
         return FieldKey(key, column, text[1], int(text[3]), text[2] == "!", ref=ref)
     span = _RANGE.fullmatch(spec)
     if span is not None:
-        return FieldKey(key, column, "num", lo=Decimal(span[1]), hi=Decimal(span[2]), hi_open=span[3] == ")", ref=ref)
+        return FieldKey(
+            key,
+            column,
+            span[1],
+            lo=Decimal(span[2]),
+            hi=Decimal(span[3]) if span[3] else None,
+            hi_open=span[4] == ")",
+            required=span[5] == "!",
+            ref=ref,
+        )
     if spec not in _SIMPLE:
         raise ValueError(f"未知类型 {spec}")
     return FieldKey(key, column, spec, 20 if spec == "postcode" else 0, ref=ref)
@@ -130,11 +165,15 @@ def _check_num(spec: FieldKey, value: str, label: str) -> None:
         raise ValueError(f"{label} 必须是小数（可带负号，小数最多 8 位）")
     if len(value.replace("-", "").replace(".", "").lstrip("0")) > _MAX_DIGITS:
         raise ValueError(f"{label} 最多 {_MAX_DIGITS} 位有效数字")
-    number = Decimal(value)
-    if spec.lo is None or spec.hi is None:
+    _check_range(spec, Decimal(value), label)
+
+
+def _check_range(spec: FieldKey, number: Decimal, label: str) -> None:
+    if spec.lo is None:
         return
-    if number < spec.lo or number > spec.hi or (spec.hi_open and number == spec.hi):
-        raise ValueError(f"{label} 必须在 {spec.spec[3:]} 内")
+    over = spec.hi is not None and (number > spec.hi or (spec.hi_open and number == spec.hi))
+    if number < spec.lo or over:
+        raise ValueError(f"{label} 必须在 {spec.span} 内")
 
 
 def _check_date(value: str, label: str) -> None:
@@ -170,13 +209,15 @@ def check_value(spec: FieldKey, value: str, label: str) -> None:
     elif kind == "code":
         _check_code(spec, value, label)
     elif value == "":
-        return
+        if spec.required:
+            raise ValueError(f"{label} 不能为空")
     elif kind == "postcode":
         _check_postcode(value.strip(), label)
     elif kind == "date":
         _check_date(value, label)
     elif kind == "int":
         _check_int(value, label)
+        _check_range(spec, Decimal(value), label)
     else:
         _check_num(spec, value, label)
 
@@ -232,7 +273,8 @@ def _describe(spec: FieldKey) -> str:
     extra = f"，{spec.ref}" if spec.ref else ""
     if spec.kind in ("text", "code"):
         return f"{spec.key}→{spec.column}（最长 {spec.limit}{'，必填' if spec.required else ''}{extra}）"
-    return f"{spec.key}→{spec.column}（{spec.spec}{extra}）"
+    required = "，必填" if spec.required else ""
+    return f"{spec.key}→{spec.column}（{spec.kind}{spec.span}{required}{extra}）"
 
 
 _GROUPS = (

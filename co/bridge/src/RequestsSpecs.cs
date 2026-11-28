@@ -38,6 +38,10 @@ namespace U8Co
             new string[] { GlUnpostReq.Path, "fiscal_year", "period", "vouchers" },
             // 红字冲销（GlReverse）：原凭证 period、sign、no，fiscal_year 省略取登录年度，voucher_date 是红字凭证日期。
             new string[] { GlReverseReq.Path, "period", "sign", "no", "fiscal_year", "voucher_date" },
+            // 复制凭证（GlCopy）：源凭证 period、sign、no；voucher_date 是新凭证日期，sign_to 是新凭证类别，copies 是份数（1 到 20）。
+            new string[] { GlCopyReq.Path, "period", "sign", "no", "voucher_date", "sign_to", "copies" },
+            // 现金流量录入（GlCashFlow）：凭证 period、sign、no；lines 是整张凭证的现金流量（entry、cash_flow），空数组清空。
+            new string[] { GlCashFlowReq.Path, "period", "sign", "no", "lines" },
             // 期间损益结转、自定义转账（GlTransferReq，处理在 GlTransfer，测试账套）：dry_run、幂等键在字段校验前已取走。
             GlTransferReq.PnlSpec,
             GlTransferReq.CustomSpec,
@@ -68,6 +72,8 @@ namespace U8Co
             new string[] { ArcCusInvoice.AddPath, "code", "default", "expect" },
             new string[] { ArcCusInvoice.DeletePath, "code", "expect" },
             new string[] { ArcCusInvoice.DefaultPath, "code", "expect" },
+            // 人员设置 / 取消业务员（ArcSalesperson）。
+            new string[] { ArcSalesperson.Path, "code", "salesperson", "dept", "valid_date", "expect" },
             new string[] { ListPath, "type", "filter", "keys_only", "changed_since", "after", "limit" },
             // 单据搜索（VoucherSearchArgs）、单据批量读取（LoadManyReq）、档案批量读取（ArcGetMany）。
             new string[]
@@ -242,6 +248,16 @@ namespace U8Co
             {
                 return VoucherSoDefines.Op;
             }
+            // 已审核单据变更（VoucherChange）。
+            if (path == VoucherChange.Path)
+            {
+                return VoucherChange.Op;
+            }
+            // 取消货位（StockPosClear）。
+            if (path == StockPosClear.Path)
+            {
+                return StockPosClear.Op;
+            }
             return path == VoucherHeadFix.Path ? VoucherHeadFix.Op : null;
         }
 
@@ -356,6 +372,11 @@ namespace U8Co
             {
                 VoucherSoDefines.Parse(body);
                 return;
+            }
+            // 取消货位：line_id 在登录前校验（StockPosClear.LineOf），其余同按单据类型的路由（登录子系统 ST）。
+            if (path == StockPosClear.Path)
+            {
+                StockPosClear.LineOf(body);
             }
             // 期间损益结转、自定义转账：登录前校验、测试账套名单，登录子系统 GL（ApplyGlTransfer，RequestsGlTransfer.cs）。
             if (ApplyGlTransfer(body, item, path))

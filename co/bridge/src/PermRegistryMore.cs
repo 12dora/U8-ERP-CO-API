@@ -19,6 +19,11 @@ namespace U8Co
                 MoWrite(MoDelete.DeleteRule, "生产订单删除", A("MO02001D", "MO03001D")),
                 // 修改（MoUpdate）：生产订单输入卡片 MO_Voucher_MO02001 的 tlbModify（MO02001M）。
                 MoWrite(MoUpdate.UpdateRule, "生产订单修改", A("MO02001M")),
+                // 子件增删改（MoComp，在修改规则之外另要）：未审核 = 生产订单输入 / 列表的「子件修改」（MO02001IM / MO03001IM）；
+                // 已审核 = 已审核生产订单修改的「子件修改」（MO03002IM）和「变更」（MO03002M）。数据权限对象同生产订单（子件按存货、仓库判断）。
+                MoWrite(MoComp.CompRule, "生产订单子件修改", A("MO02001IM", "MO03001IM")),
+                MoWrite(MoComp.AuditCompRule, "已审核生产订单子件修改", A("MO03002IM")),
+                MoWrite(MoComp.AuditChangeRule, "已审核生产订单变更", A("MO03002M")),
                 // 参照销售订单生成（MoGen）：生产订单生成列表 MO_List_MO05001 的「Save」（MO05001M，UFMeta AA_FormButtonAuths）。
                 MoWrite(MoGen.GenRule, "生产订单生成", A("MO05001M")),
                 Inspect("qm_incoming_inspect", "来料报检单", A("QM02010101"), true),

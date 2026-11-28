@@ -9,7 +9,7 @@
 
 dry-mo-open：生产订单行关闭预演 → 真关闭 → 打开预演（行仍关闭）→ 真打开，其他行不变（可选）。
 dry-qm-incoming：采购订单真生到货单并审核 → 来料报检单生单预演（rollback，到货行已报检数不变）→ 真生报检单（U8 自动审核）
-  → 报检单单独弃审带 dry_run 仍 400（报检单不开放单独弃审）→ 删除报检单预演（validate：先弃审再删，都在 U8 组件里，停在它之前）
+  → 报检单单独弃审预演（validate：U8 组件自行提交，停在它之前）→ 删除报检单预演（validate：先弃审再删，都在 U8 组件里，停在它之前）
   → 真删除 → 到货单弃审、删除（可选）。
 dry-sale-out-cycle / dry-other-out-cycle / dry-material-out-cycle / dry-product-in-cycle / dry-sale-return-cycle /
 dry-purchase-return-cycle：见上。
@@ -20,7 +20,7 @@ from __future__ import annotations
 from co.e2e.casespec.returns_misc_bodies import SR_QTY
 from co.e2e.casespec.model import CaseSpec, Step, apply_step, call_from, keep_step, pred_step, stash_step
 from co.e2e.casespec.qm_tpl import tpl_step
-from co.e2e.casespec.dry_steps import CLOSE, DELETE, GEN, LOAD, VERIFY, dry, dry_doc, dry_new, ref, refuse
+from co.e2e.casespec.dry_steps import CLOSE, DELETE, GEN, LOAD, VERIFY, dry, dry_doc, dry_new, ref
 from co.e2e.testdata import MATERIAL_OUT_RD, PRODUCT_IN_RD
 
 _GONE = (("deleted", "true"),)
@@ -95,7 +95,7 @@ def _qm_incoming() -> CaseSpec:
         pred_step("qmi_arr_insp", "eq:0.0000|0", arr_src),
         apply_step(GEN, "qmi_qm01", arr_src, inspect),
         keep_step(q1),
-        refuse(VERIFY, ref("qm_incoming_inspect", ("action", "unverify")), dry="1", id_from=q1_src),
+        dry_doc(VERIFY, "qm_incoming_inspect", q1_src, ("action", "unverify"), mode="validate"),
         dry(DELETE, ref("qm_incoming_inspect"), q1_src, mode="validate", watch="qm_incoming_inspect:$id"),
         call_from(DELETE, ref("qm_incoming_inspect"), q1_src, _GONE + (("unverified", "true"),)),
         pred_step("qmi_q1_gone", "eq:0", q1_src),
@@ -103,7 +103,7 @@ def _qm_incoming() -> CaseSpec:
         _real("arrival", arr, "unverify"),
     ) + _drop("arrival", arr)
     title = (
-        "预演：到货单生来料报检单回滚（到货行已报检数不变）；报检单单独弃审带 dry_run 仍 400；"
+        "预演：到货单生来料报检单回滚（到货行已报检数不变）；报检单单独弃审只校验；"
         "删除已审核的报检单只校验（先弃审再删都停在 U8 组件之前）"
     )
     tags = frozenset(("src:purchase_order:qmi_po", "stock"))

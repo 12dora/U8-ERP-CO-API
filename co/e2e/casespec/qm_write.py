@@ -1,7 +1,8 @@
-"""质量单据新增 / 删除（VoucherOperate add / delete；删除已审核的报检单前 unconfirm）。报检单不开放单独审核、弃审。
+"""质量单据新增 / 删除（VoucherOperate add / delete；删除已审核的报检单前 unconfirm）。报检单不开放单独审核
+（单独弃审见 qm_update）。
 
 qm01-create-delete：采购订单生成新到货单（要检验的存货，bGsp = 1、bInspect = 0）→ 审核 → 来料报检单（部分数量，
-  U8 按选项自动审核，到货行 fInspectQuantity、bInspect 回写）→ 报检单单独弃审 400 → 来料检验单（检验员取报检部门的人员，
+  U8 按选项自动审核，到货行 fInspectQuantity、bInspect 回写）→ 报检单单独审核 400 → 来料检验单（检验员取报检部门的人员，
   检验方案取该存货最近一张来料检验单的方案）→ 报检单行 FSUMCHECKQTY、BFLAG 回写 → 删检验单 → 删报检单（桥先弃审）→
   计数回到 0、bInspect 回 0 → 弃审并删除到货单（补偿）。途中夹着拒绝路径：报检超出剩余 409、检验单缺检验员 400、
   检验超出报检数量 409、已有检验单的报检单删除 409。
@@ -148,7 +149,7 @@ _CONFLICT = (409, "state_mismatch")
 
 
 def _qm01_head_steps() -> tuple:
-    # 新到货单 → 审核 → 来料报检单（U8 按 bArrInspectAutoVerify 自动审核）→ 回写、拒绝路径（含报检单单独弃审 400）。
+    # 新到货单 → 审核 → 来料报检单（U8 按 bArrInspectAutoVerify 自动审核）→ 回写、拒绝路径（含报检单单独审核 400）。
     inspect = _made("qm_incoming_inspect", ("lines", "1"), ("source_type", "arrival"), ("state.verified", "true"))
     return TPL75 + (
         apply_step(_GEN, "qmi_arrival", "need", _made("arrival")),
@@ -161,8 +162,8 @@ def _qm01_head_steps() -> tuple:
         pred_step("qmi_q1_maker", "opname", _Q1),
         pred_step("qmi_arr_insp", "eq:1.0000|0", _ARR),
         apply_step(_GEN, "qmi_qm01_over", _ARR, (), _CONFLICT),
-        # 报检单不开放单独审核、弃审（U8 的 confirm 对报检单总是失败），桥在登录前 400。
-        call_from(_VERIFY, _ref("qm_incoming_inspect", ("action", "unverify")), _Q1, (), (400, "bad_request")),
+        # 报检单不开放单独审核（U8 的 confirm 对报检单总是失败），桥在登录前 400。
+        call_from(_VERIFY, _ref("qm_incoming_inspect", ("action", "verify")), _Q1, (), (400, "bad_request")),
         stash_step("qmi_q1l", "qmi_q1l", _Q1),
     )
 

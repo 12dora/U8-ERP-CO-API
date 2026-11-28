@@ -43,10 +43,23 @@ namespace U8Co
 
         public static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
         {
-            if (kind == null || kind.Name != "sale_order")
+            return Edit(ctx, kind, id, head, lines, null);
+        }
+
+        // 已审核销售订单变更（VoucherChange）：同一管线；闸门要求已审核（GateChangeOrder）、Save 状态 2、表头写变更人。
+        public static ApiResult Change(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk ask)
+        {
+            if (ask == null)
             {
-                throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
+                throw new BridgeException(400, "bad_request", "该单据类型不支持变更");
             }
+            return Edit(ctx, kind, id, head, lines, ask);
+        }
+
+        static ApiResult Edit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+            ChangeAsk change)
+        {
             if (head == null)
             {
                 head = new Dictionary<string, object>();
@@ -55,21 +68,7 @@ namespace U8Co
             {
                 lines = new object[0];
             }
-            if (head.Count == 0 && lines.Length == 0)
-            {
-                throw new BridgeException(400, "bad_request", "没有要修改的内容");
-            }
-            if (lines.Length > 200)
-            {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
-            }
-            Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
-            if (snap == null)
-            {
-                throw new BridgeException(404, "not_found", "单据不存在");
-            }
-            VoucherLockGate.Refuse(ctx.Conn, kind.Name, id, ctx.OperatorName);
-            SaleOrderCo.RefuseWritable(ctx.Conn, kind, id, snap, "单据正在审批，不能修改");
+            Dictionary<string, object> snap = GateOrderEdit(ctx, kind, id, head, lines, change);
             object sys = null;
             object co = null;
             object[] doms = new object[2];
@@ -88,13 +87,53 @@ namespace U8Co
                 SalePins pins = SalePins.ForOrderEdit(ctx.Conn, LoginDate(ctx), id, head, lines);
                 pins.MarkDom(Has(doms[0]), Has(doms[1]));
                 Apply(ctx, co, doms, head, lines);
-                SoSave.SaveModify(ctx.Conn, co, doms, ctx.Item, pins);
+                VoucherChange.StampHead(ctx, doms[0], change);
+                SoSave.SaveModify(ctx.Conn, co, doms, ctx.Item, pins, change == null ? null : KeptCheck(kind, id));
                 return AfterUpdate(ctx, kind, id, CoRows.Col(snap, "code"));
             }
             finally
             {
                 SaSession.Release(sys, co, doms);
             }
+        }
+
+        // 修改：未审核、未关闭、无下游、不在审批中；变更：已审核（GateChangeOrder）。两者都查他人锁定。
+        static Dictionary<string, object> GateOrderEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head,
+            object[] lines, ChangeAsk change)
+        {
+            if (kind == null || kind.Name != "sale_order")
+            {
+                throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
+            }
+            if (head.Count == 0 && lines.Length == 0)
+            {
+                throw new BridgeException(400, "bad_request", "没有要修改的内容");
+            }
+            if (lines.Length > 200)
+            {
+                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+            }
+            Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
+            if (snap == null)
+            {
+                throw new BridgeException(404, "not_found", "单据不存在");
+            }
+            VoucherLockGate.Refuse(ctx.Conn, kind.Name, id, ctx.OperatorName);
+            if (change != null)
+            {
+                GateChangeOrder(ctx, kind, id, snap, lines);
+                RefuseRateChange(ctx, kind, id, head);
+            }
+            else
+            {
+                SaleOrderCo.RefuseWritable(ctx.Conn, kind, id, snap, "单据正在审批，不能修改");
+            }
+            return snap;
+        }
+
+        static StockCheck KeptCheck(VoucherKind kind, int id)
+        {
+            return delegate(object conn) { VoucherChangeGate.RequireKept(conn, kind, id); };
         }
 
         public static ApiResult Close(WorkContext ctx, VoucherKind kind, int id, string action, int[] lineIds)

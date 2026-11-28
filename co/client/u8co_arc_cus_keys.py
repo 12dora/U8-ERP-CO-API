@@ -21,7 +21,7 @@ _MAX_DIGITS = 15
 _INT = re.compile(r"-?\d+")
 _POSTCODE = re.compile(r"[0-9a-z-]*")
 _TEXT = re.compile(r"(text|code)(!?)\((\d+)\)")
-_RANGE = re.compile(r"num\[(-?\d+),(-?\d+)([\])])")
+_RANGE = re.compile(r"(num|int)\[(-?\d+),(-?\d*)([\])])(!?)")
 _SIMPLE = ("date", "bit", "int", "num", "postcode")
 
 
@@ -80,6 +80,26 @@ _ROWS: tuple[tuple[str, str, str], ...] = (
     ("fcusdiscountrate", "fCusDiscountRate", "num[0,100]"),
     ("fadvancepaymentratio", "fAdvancePaymentRatio", "num[0,100]"),
     ("icustaxrate", "iCusTaxRate", "num[0,100)"),
+    ("credit_check", "bCredit", "bit"),
+    ("credit_by_head", "bCreditByHead", "bit"),
+    ("credit_line", "iCusCreLine", "num[0,)"),
+    ("credit_grade", "cCusCreGrade", "text(6)"),
+    ("credit_days_check", "bCreditDate", "bit"),
+    ("credit_days", "iCusCreDate", "int[0,)!"),
+    ("credit_company", "cCusCreditCompany", "code(20)"),
+    ("active", "bCusState", "bit"),
+    ("price_grade", "iCostGrade", "int[-1,32767]!"),
+    ("limit_sale", "bLimitSale", "bit"),
+    ("country", "cCusCountryCode", "code(10)"),
+    ("port", "cCusPortCode", "code(10)"),
+    ("en_name", "cCusEnName", "text(100)"),
+    *((f"en_addr{n}", f"cCusEnAddr{n}", "text(255)") for n in range(1, 5)),
+    ("commission_rate", "fCommisionRate", "num[0,100)"),
+    ("insure_rate", "fInsueRate", "num[0,100)"),
+    ("home_branch", "bHomeBranch", "bit"),
+    ("branch_addr", "cBranchAddr", "text(255)"),
+    ("branch_phone", "cBranchPhone", "text(100)"),
+    ("branch_person", "cBranchPerson", "text(50)"),
 )
 
 
@@ -105,10 +125,11 @@ def _parse(row: tuple[str, str, str]) -> FieldKey:
         return FieldKey(
             key,
             column,
-            "num",
-            lo=Decimal(span[1]),
-            hi=Decimal(span[2]),
-            hi_open=span[3] == ")",
+            span[1],
+            lo=Decimal(span[2]),
+            hi=Decimal(span[3]) if span[3] else None,
+            hi_open=span[4] == ")",
+            required=span[5] == "!",
         )
     if spec not in _SIMPLE:
         raise ValueError(f"未知类型 {spec}")
@@ -169,8 +190,15 @@ def _check_num(spec: FieldKey, value: object, label: str) -> None:
         raise ValueError(f"{label} 必须是小数（可带负号，小数最多 8 位）")
     if len(value.replace("-", "").replace(".", "").lstrip("0")) > _MAX_DIGITS:
         raise ValueError(f"{label} 最多 {_MAX_DIGITS} 位有效数字")
-    number = Decimal(value)
-    if spec.lo is None or spec.hi is None:
+    _check_range(spec, Decimal(value), label)
+
+
+def _check_range(spec: FieldKey, number: Decimal, label: str) -> None:
+    if spec.lo is None:
+        return
+    if spec.hi is None:
+        if number < spec.lo:
+            raise ValueError(f"{label} 不能小于 {spec.lo}")
         return
     if number < spec.lo or number > spec.hi or (spec.hi_open and number == spec.hi):
         raise ValueError(
@@ -193,13 +221,15 @@ def _check_value(spec: FieldKey, value: object, label: str) -> None:
     elif kind == "code":
         _check_code(spec, value, label)
     elif value == "":
-        return
+        if spec.required:
+            raise ValueError(f"{label} 不能为空")
     elif kind == "postcode":
         _check_postcode(value, label)
     elif kind == "date":
         _check_date(value, label)
     elif kind == "int":
         _check_int(value, label)
+        _check_range(spec, Decimal(str(value)), label)
     else:
         _check_num(spec, value, label)
 

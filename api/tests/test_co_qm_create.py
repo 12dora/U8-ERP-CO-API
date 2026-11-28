@@ -221,13 +221,13 @@ def test_qm_delete_is_allowed(kind: str) -> None:
     assert fake.calls[-1][1]["type"] == kind
 
 
-# 报检单不开放单独审核、弃审（U8 的 confirm 对报检单总是失败，只在保存时自动审核）；检验单走 workflow/*。
-# 不良品处理单可直接审核（见 test_co_qm_reject）。产品报检单可弃审（见下一个用例）。
+# 报检单不开放单独审核（U8 的 confirm 对报检单总是失败，只在保存时自动审核），只能弃审（见 test_co_qm_update）；
+# 检验单走 workflow/*。不良品处理单可直接审核（见 test_co_qm_reject）。
 _QM_REFUSED = [
     (kind, action)
     for kind in ("qm_incoming_inspect", "qm_product_inspect", "qm_incoming_check", "qm_product_check")
     for action in ("verify", "unverify")
-    if (kind, action) != ("qm_product_inspect", "unverify")
+    if not (kind.endswith("_inspect") and action == "unverify")
 ]
 
 

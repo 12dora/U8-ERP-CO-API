@@ -15,7 +15,7 @@ from co.client.u8co_kinds import whole_generate
 # 检验单表头的 items（u8co_qm.qm_head 细查），物料清单明细行的 substitutes、locators（每项只收标量），
 # 生产订单修改行的 allocations（每项可再嵌对象数组、对象）。
 NESTED_HEAD = {kind: ("items",) for kind in ("qm_incoming_check", "qm_product_check", "qm_other_check")}
-NESTED_LINES = {"bom": ("substitutes", "locators"), "production_order": ("allocations",)}
+NESTED_LINES = {"bom": ("substitutes", "locators"), "production_order": ("allocations", "components")}
 # 数组项里还能再嵌的层数（allocations → substitutes → defines）；其余登记字段的项只收标量。
 _DEEP = {"allocations": 2}
 

@@ -49,7 +49,7 @@ def _ask(voucher: str, **extra) -> dict:
 
 
 def test_caller_ops_are_the_non_fixed_registry_rows() -> None:
-    assert CALLER_OPS == {"create", "update", "close", "verify", "generate", "delete"}
+    assert CALLER_OPS == {"create", "update", "close", "verify", "generate", "delete", "change"}
 
 
 def test_caller_row_parses_and_summarises() -> None:

@@ -22,13 +22,13 @@ from u8co_api.co_models_gl import PASS, Scalar
 
 CUSTOMER_FIELDS_HELP = op_doc(
     "按白名单改客户档案的单个或多个列（名称、简称、联系方式、银行、结算、协议、分类、自定义项、比率等，"
-    "键 → Customer 列见「用法」），不走 EAI。",
+    "信用控制、状态与价格等级、出口信息等，键 → Customer 列见「用法」），不走 EAI。",
     (
         "用法",
         (
             "code 是客户编码；fields 至少一项，键只收白名单里的键（键名全小写，区分大小写，不认识的键 400）",
             *key_help_lines(),
-            "必填的键（abbrname、name、ccusexch_name、sort_code）不能为空；其余文本、编码、日期、数值键写空串清空",
+            "必填的键（abbrname、name、ccusexch_name、sort_code、credit_days、price_grade）不能为空；其余文本、编码、日期、数值键写空串清空",
             "expect 为调用方认为的当前值（键须是 fields 里的键；空串表示当前为空；日期按 yyyy-MM-dd；"
             "编码类不分大小写，其余逐字比较）；强烈建议带上",
             "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
@@ -45,6 +45,8 @@ CUSTOMER_FIELDS_HELP = op_doc(
             "ccustradeccode 同时写行业名称；crelvendor 同时维护供应商的关联客户；"
             "sa_protocol 与四个协议键按协议类别（iLZYJ）过滤；自定义项按账套的用户自定义设置校验",
             "end_date 不得早于 seed_date（同一请求都给了值时按请求值比较，否则与库里的值比较）",
+            "credit_company 写空串表示信用单位为本客户，否则须是已有客户；country、port 须在出口档案里；"
+            "home_branch 为 0 时分公司地址、电话必须为空",
             "全部请求值已等于当前值时成功返回 changed=false，不写库、不改审计列",
             *PERMISSION_RULES,
             "客户档案读取不按字段权限遮蔽，detail.current 与 archives/get 返回的数据相同；本路由只读取请求里的列",
@@ -62,6 +64,7 @@ CUSTOMER_FIELDS_HELP = op_doc(
             "sa_protocol_invalid、ccustradeccode_invalid、self_define3_invalid；请求值已等于当前值时不检查）",
             "409 abbrname_taken、name_taken、crelvendor_taken：简称 / 名称 / 供应商已被其他客户使用",
             "409 head_corp_invoice_company：客户的开票单位既不是本客户也不是新总公司",
+            "409 home_branch_off：请求造成「国内分公司为 0 却有分公司地址或电话」的状态",
             "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
         ),
     ),

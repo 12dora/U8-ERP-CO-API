@@ -28,7 +28,11 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     "vouchers/head_fix": (None, "head_fix"),
     # 销售订单表头自定义项写入：独立 op，放行 update 不连带放行；type 取请求体（目前只有 sale_order）。
     "vouchers/so_defines": (None, "so_defines"),
+    # 已审核单据变更：独立 op，放行 update 不连带放行；type 取请求体（dispatch、sale_order、purchase_order）。
+    "vouchers/change": (None, "change"),
     "vouchers/delete": (None, "delete"),
+    # 取消货位：独立 op，放行 update、delete 不连带放行；type 取请求体。
+    "vouchers/position_clear": (None, "position_clear"),
     "vouchers/close": (None, {"close": "close", "open": "open"}),
     "vouchers/generate": (None, "generate"),
     "vouchers/lock": (None, {"lock": "lock", "unlock": "unlock"}),
@@ -45,6 +49,10 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     **{"gl/vouchers/" + name: ("gl", "other") for name in ("void", "unvoid", "sign", "unsign", "unpost")},
     # 红字冲销：填制一张红字凭证，功能权限同填制，记 create。
     "gl/vouchers/reverse": ("gl", "create"),
+    # 复制凭证：填制新凭证，op 单列 copy，放行 create 不连带放行。
+    "gl/vouchers/copy": ("gl", "copy"),
+    # 现金流量录入：op 单列 cash_flow，放行 create、update 不连带放行。
+    "gl/vouchers/cash_flow": ("gl", "cash_flow"),
     # 期间损益结转、自定义转账：按定义生成结转凭证，记 voucher（同制单）；放行手工填制不连带放行自动转账。
     "gl/transfer/pnl": ("gl", "voucher"),
     "gl/transfer/custom": ("gl", "voucher"),
@@ -60,6 +68,8 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     "archives/customer_invoice_company_add": ("archives", "customer_invoice_company_add"),
     "archives/customer_invoice_company_delete": ("archives", "customer_invoice_company_delete"),
     "archives/customer_invoice_company": ("archives", "customer_invoice_company"),
+    # 人员设置 / 取消业务员：独立 op，放行 update 不连带放行。
+    "archives/person_salesperson": ("archives", "person_salesperson"),
     # 应收 / 应付：核销、自动核销 writeoff；制单、处理制单 voucher；
     # 并账、转账、红票对冲、汇兑损益、坏账 process；取消类 other。
     "arap/writeoff": ("arap", "writeoff"),
@@ -98,7 +108,7 @@ _OWN_ARCHIVES = {("archives", "create"): frozenset(("fa_card",)), ("archives", "
 # 金额上限只对这些收付款类单据生效（与桥 WritePolicyEval.AmountTypes 相同）。
 AMOUNT_TYPES = frozenset(("ar_receipt", "ap_payment", "ar_refund", "ap_refund"))
 # 行数上限只对这些操作生效。
-LINE_OPS = frozenset(("create", "update", "generate"))
+LINE_OPS = frozenset(("create", "update", "generate", "change"))
 _AMOUNT_OPS = frozenset(("create", "update"))
 # .NET NumberStyles.Float 收的写法（ASCII）：可选符号、数字和小数点、可选指数。
 # .NET decimal 的最大值：桥按 decimal 解析和累加，超出即解析失败或溢出，这里同样置 bad。

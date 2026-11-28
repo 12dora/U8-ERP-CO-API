@@ -22,6 +22,9 @@ from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单、取消制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
 from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
+from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
+from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 复制凭证
+from u8co_api.co_routes_gl_cash_flow import GL_CASH_FLOW_ROUTES  # 现金流量录入
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账（测试账套）
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单（测试账套）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
@@ -36,6 +39,7 @@ from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账�
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_routes_stats import register_stats  # 调用统计（GET，调用统计权限）
+from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
 from u8co_api.co_service import ensure_co, run_health
 from u8co_api.co_table import ROUTES, TAG_CO
 from u8co_api.deps import current_caller as _caller
@@ -62,6 +66,9 @@ POST_ROUTES = (
     + PERIOD_ROUTES
     + IA_ROUTES
     + IA_VOUCHER_ROUTES
+    + GL_COPY_ROUTES
+    + GL_CASH_FLOW_ROUTES
+    + ARC_PERSON_ROUTES
     + GL_TRANSFER_ROUTES
     + AI_ROUTES
     + LOOKUP_ROUTES
@@ -69,6 +76,7 @@ POST_ROUTES = (
     + IC_WRITE_ROUTES
     + MGMT_ROUTES
     + PERM_ROUTES
+    + STOCK_ROUTES
 )
 _DESCRIPTION = """\
 通过 HTTP 调用用友 U8 的业务组件（/v1/co）：单据、凭证、档案和报表的读写与审核。
@@ -118,7 +126,7 @@ _DESCRIPTION = """\
 |---|---|
 | 请求与认证 | bad_request、unauthorized、forbidden、account_not_allowed、login_failed |
 | 功能开关 | feature_disabled、test_account_only |
-| 单据与业务 | not_found、state_mismatch、u8_rejected、stock_shortage（库存不足） |
+| 单据与业务 | not_found、state_mismatch、u8_rejected、stock_shortage（库存不足）、period_closed（期间已结账） |
 | 审批流 | workflow_enabled、workflow_unknown、workflow_disabled（单据未启用审批流） |
 | 审批动作 | already_submitted（已经提交）、not_submitted（未提交或没有在途实例）、\
 not_current_approver（当前操作员不是待办人） |

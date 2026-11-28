@@ -28,11 +28,16 @@ WRITE_COMMANDS = (
     "gl-create", "gl-update", "arc-create", "arc-update", "arc-delete", "arc-customer-person",
     "arc-customer-fields", "arc-customer-address", "arc-customer-address-add", "arc-customer-address-delete",
     "arc-customer-invoice-company-add", "arc-customer-invoice-company-delete", "arc-customer-invoice-company",
+    "arc-person-salesperson",  # 人员设置 / 取消业务员
     "voucher-head-fix",  # 历史发货单表头修正
     "voucher-so-defines",  # 销售订单表头自定义项写入
+    "voucher-change",  # 已审核单据变更
+    "position-clear",  # 取消货位
     "openings-post", "periods-close",
     "ia-post", "ia-period-end", "openings-arap",
     "gl-reverse",  # 红字冲销
+    "gl-copy",  # 复制凭证
+    "gl-cash-flow",  # 现金流量录入
     "gl-transfer-pnl", "gl-transfer-custom",  # 期间损益结转、自定义转账（测试账套）
     "ia-voucher", "ia-voucher-delete",  # 存货核算制单、取消制单（测试账套）
 ) + tuple(f"gl-{op}" for op in GL_OPS)
