@@ -109,12 +109,18 @@ from co.e2e.casespec.qm_update import qmu_cases
 from co.e2e.casespec.taxno_search import taxno_cases
 from co.e2e.casespec.dry_suite import dry_suite_cases
 from co.e2e.casespec.rpt_acct import rpt_acct_cases
+from co.e2e.casespec.rpt_cash_flow import rpt_cash_flow_cases
+from co.e2e.casespec.rpt_dispatch_mo import rpt_dispatch_mo_cases
+from co.e2e.casespec.rpt_uap import rpt_uap_cases
+from co.e2e.casespec.rpt_cashier import rpt_cashier_cases
 from co.e2e.casespec.rpt_fin import rpt_fin_cases
+from co.e2e.casespec.rpt_ia import rpt_ia_cases
 from co.e2e.casespec.rpt_mfg import rpt_mfg_cases
 from co.e2e.casespec.rpt_pu import rpt_pu_cases
 from co.e2e.casespec.rpt_qm import rpt_qm_cases
 from co.e2e.casespec.rpt_sa import rpt_sa_cases
 from co.e2e.casespec.rpt_stock_age import rpt_stock_age_cases
+from co.e2e.casespec.rpt_work import rpt_work_cases
 
 
 def role_report_cases() -> list[CaseSpec]:
@@ -125,8 +131,14 @@ def role_report_cases() -> list[CaseSpec]:
         + rpt_stock_age_cases()
         + rpt_pu_cases()
         + rpt_sa_cases()
+        + rpt_dispatch_mo_cases()
+        + rpt_uap_cases()
         + rpt_fin_cases()
+        + rpt_cash_flow_cases()
+        + rpt_cashier_cases()
         + rpt_acct_cases()
+        + rpt_work_cases()
+        + rpt_ia_cases()
     )
 
 

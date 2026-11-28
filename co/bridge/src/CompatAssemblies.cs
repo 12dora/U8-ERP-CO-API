@@ -32,6 +32,8 @@ namespace U8Co
             Many(MoGenU8.Dispatcher, U8Resolve.SubDirs),
             Many(MoGenU8.ContextSrv, U8Resolve.SubDirs),
             Many(MoGenU8.DbConn, U8Resolve.SubDirs),
+            // 通用报表（UapEngine.Load）：u8Home\UAP。
+            Asm("UFIDA.U8.UAP.Services.ReportFilterService", "UAP"),
             // 许可租约（LicenseUfpa）：先按短名加载，找不到再试 u8Home、u8Home\U8Framework。
             Native("UFPAClient.dll"),
             Native("UMiscell.dll")

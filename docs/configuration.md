@@ -208,7 +208,24 @@ U8 打补丁或升级之后：
 
 1. 告警：健康检查 `compat` 变成 `drift`（或审计出现 `compat_drift`），用 `compat/status` 或 `--check-compat` 看差在哪里。
 2. 在测试账套的桥上跑回归（与验收时同一套用例），不通过的先修正桥或请服务商处理。
-3. 回归通过后，在每台桥的服务器上执行 `u8co-bridge.exe --compat-accept --root <root> --note "<补丁说明>"`。账套库的快照取 `latest.json` 里各库最近一次成功的那份（要把某个账套库纳入基线，先让它被探测一次：当天有过业务登录，或调一次 `compat/check`）。快照记着探测时用的引用清单版本；升级桥后清单变了（改过桥的 SQL），各账套库在下一次业务登录时重探（当天探测过也重探），差异按新清单列出，接受基线前先等它们重探完。服务一分钟内读到新基线，与基线的差异随之清零。签名自检本身报的不匹配或缺失不是基线差异，接受后 `signatures` 仍为 `drift`（命令会提示），要修好桥或组件之后才回到 `ok`。
+3. 在与正式账套同源的测试账套通道上跑对账：`python -m co.e2e.reconcile --lane <通道名>=<通道配置> --all`（每条通道一个 `--lane`），用 U8 自己的报表组件核对报表路由的行数和合计，并核对报表组件只写临时表（[co/e2e/README.md](../co/e2e/README.md)「对账」）。结论为 `fail` 或 `error` 的先查明并修正，再接受基线。
+4. 回归和对账通过后，在每台桥的服务器上执行 `u8co-bridge.exe --compat-accept --root <root> --note "<补丁说明>"`。账套库的快照取 `latest.json` 里各库最近一次成功的那份（要把某个账套库纳入基线，先让它被探测一次：当天有过业务登录，或调一次 `compat/check`）。快照记着探测时用的引用清单版本；升级桥后清单变了（改过桥的 SQL），各账套库在下一次业务登录时重探（当天探测过也重探），差异按新清单列出，接受基线前先等它们重探完。服务一分钟内读到新基线，与基线的差异随之清零。签名自检本身报的不匹配或缺失不是基线差异，接受后 `signatures` 仍为 `drift`（命令会提示），要修好桥或组件之后才回到 `ok`。
+
+#### 通用报表（uapReports）
+
+`reports/uap/*`（[API 参考 §19](api-reference.md)）的开关与护栏，一个对象。不写这个键时接口关闭。
+
+| 键 | 缺省 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 开放通用报表接口 |
+| `ratePerMinute` | 6 | 每个调用方、每个账套每分钟最多运行几次报表组件（1 到 120；缓存命中、翻页不计） |
+| `timeBudgetSeconds` | 60 | 一次运行的时间预算（5 到 70 秒）。`run` 的等待时间为预算加 75 秒 |
+| `cacheMinutes` | 10 | 结果保留分钟数（1 到 60） |
+| `scarcePacks` | `["HK"]` | 稀缺产品包：其中子系统的登录用完即注销、不复用。包成员取自许可租约，读不到时 HK 按成本管理 CA |
+| `readonlyVerifiedFamilies` | 四个已验证的报表组件 | 只读账套上允许运行的报表组件 ClassName |
+| `debugWhere` | `false` | `run` 响应带 U8 生成的查询条件 |
+
+桥建的结果表名记在 `<root>\uap\tables.txt`（只有表名）：进程重启后第一次运行时删除上次留下的表；只删桥自己建的 `tempdb..u8co_uap_*`。
 
 ### secret.hex
 
@@ -284,7 +301,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | --- | --- | --- |
 | `U8CO_BRIDGE_URL` | 无，必须设置 | 桥的前缀，例如 `http://192.0.2.10:18089/u8co`。只收 `http` / `https`，路径必须是 `/u8co` |
 | `U8CO_BRIDGE_SECRET_FILE` | 无，必须设置 | 共享密钥文件，内容为 64 位小写十六进制。普通文件对属组或其他用户有任何权限（不是 0400 / 0600 这类）时拒绝使用，记一条警告并按未配置处理；`/run/secrets/` 下（docker secrets）不查权限 |
-| `U8CO_BRIDGE_TIMEOUT` | 90 | 读桥的超时（秒），至少 80（桥自身最多等 75 秒） |
+| `U8CO_BRIDGE_TIMEOUT` | 90 | 读桥的超时（秒），至少 80（桥自身最多等 75 秒）。`reports/uap/run` 的读桥超时不低于 150 秒 |
 | `U8CO_BRIDGE_LONG_TIMEOUT` | 1000 | 长时操作读桥的超时（秒）：`ia/post`、`ia/period_end`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`。桥对它们等 `iaCommandSeconds` + 60 秒（缺省 960），本值须比之更大。不写时取 1000 与 `U8CO_BRIDGE_TIMEOUT` 中的较大者；写了就不能小于 `U8CO_BRIDGE_TIMEOUT`，否则按未配置处理。API 前的反向代理对这几条路径的读超时也须放长 |
 | `U8CO_BRIDGE_ROUTES_FILE` | 无 | 可选，按账套分流的桥配置文件（JSON）。文件有任何问题时进程启动失败。见下文「按账套分流的桥」 |
 | `U8CO_SHUTDOWN_GRACE` | 100 | 停机时等待在途请求的秒数（uvicorn 的 `timeout_graceful_shutdown`；只在用 `u8co-api` 命令启动时生效）。要让在途的长时操作完成，设为不小于 `U8CO_BRIDGE_LONG_TIMEOUT`，并同步调整容器的停止宽限（compose 的 `stop_grace_period`）。不是正整数时按 100 并记警告 |
@@ -316,6 +333,14 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `U8CO_JWT_LEEWAY` | 60 | 校验 `exp` / `nbf` 的时钟偏差（秒），0 到 300 |
 | `U8CO_USER_HEADER` | `X-U8co-User` | 可选的终端用户标识头（UUID），只记审计，不参与授权。只对信任项设置了 `on_behalf_header: true` 的调用方生效；其余令牌有 `sub` 时审计的终端用户就是 `sub`，该头被忽略 |
 | `U8CO_AUDIT_LOG` | `stdout` | 审计输出：`stdout`、`stderr`、`off`，或一个绝对路径 |
+
+**调用统计**
+
+| 变量 | 缺省 | 说明 |
+| --- | --- | --- |
+| `U8CO_STATS_DB` | 无（停用） | 调用统计的 SQLite 库文件，绝对路径；不设或写 `off` 时停用。相对路径使进程启动失败；目录不可写只使统计降级。见下文「调用统计」 |
+| `U8CO_STATS_FLUSH_SECONDS` | 30 | 落库间隔（秒），1 到 3600 |
+| `U8CO_STATS_RETENTION_DAYS` | 400 | 保留天数，1 到 3660，更早的数据每天清理 |
 
 **其他**
 
@@ -459,6 +484,25 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 - 桥按定义中最长的科目前缀决定取数粒度：都是 4 位时按一级科目（`prefix4`）取数，有更长前缀时按末级科目（`leaf`）取数。`prefix4` 假定一级科目为 4 位编码。
 - 修改后须重启 API。
 
+### 调用统计
+
+`U8CO_STATS_DB` 指向一个 SQLite 库文件后，API 服务按小时汇总每个接口的调用次数、错误和耗时（内容和接口见 [接口参考](api-reference.md) §37）。
+
+- 库用 WAL 模式，同一目录下还会生成 `-wal`、`-shm` 文件，所以要让运行用户（镜像里是 uid 10001）能写整个目录。服务不创建目录。
+- 容器根文件系统只读时挂一个数据卷。先在宿主机建目录并改属主（`mkdir -p data && chown 10001 data`），再设置：
+
+```yaml
+    environment:
+      U8CO_STATS_DB: /data/stats.db
+    volumes:
+      - ./data:/data
+```
+
+- 库放在本地磁盘上，不要放网络文件系统；一个库只给一个 API 进程写。
+- 库打不开或写不进去时请求照常处理，健康检查 `stats.state` 为 `degraded`，`/healthz` 的 `stats` 同样为 `degraded`；修好后下一次落库自动补写内存里暂存的数据。启动时不因此失败。
+- 备份用 `sqlite3` 的 `.backup`，或停服务后复制库文件。删掉库文件只丢统计历史。
+- 信任项要查询统计时另设 `stats: true`（见下节）。旧版本服务不认识这个键，会启动失败：先升级服务，再改信任文件；回退版本前先删掉它。
+
 ### OIDC 信任配置
 
 信任文件是 JSON 数组，每项对应一个可信的（发行者、受众）。样例 `api/trust.example.json`：
@@ -502,6 +546,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `perm_evaluate` | `false` | 可选，设为 JSON `true` 才能调用 `/v1/co/perm/evaluate`（查询其他操作员的权限），令牌还须有读或写权限；令牌中的声明不能打开它。只授予专门的系统后台调用方；桥一侧另须把调用操作员列入 `permEvaluateOperators` |
 | `on_behalf_header` | `false` | 可选，设为 JSON `true` 表示这是代人调用的机器调用方：审计的终端用户取 `U8CO_USER_HEADER` 头中的 UUID，令牌自身的 `sub` 另记在审计的 `sub` 字段。不设置时令牌有 `sub` 即以 `sub` 为终端用户，该头被忽略 |
 | `operators` | 无 | 可选，`{"allow": [...], "deny": [...]}`（两个列表都可省略，只收这两个键），限定该调用方能用的 U8 登录操作员：编码去首尾空白、不分大小写比较；`allow` 为空或没写表示不限，`deny` 优先。登录操作员不在范围内时 403 `operator_forbidden`，不访问桥（单账套、公司间、经营管理、`perm/*`、`idempotency/get` 都判定；`perm/evaluate` 的 `subject` 不算）。与写入策略的操作员规则是两层。用于让只给后台服务用的操作员不被其他调用方使用 |
+| `stats` | `false` | 可选，设为 JSON `true` 才能调用 `/v1/co/stats/*`（调用统计，见上文「调用统计」），令牌还须有读或写权限；令牌中的声明不能打开它。能看到全部调用方和账套的调用计数，只授予运维用的调用方 |
 
 - 令牌的 `iss` 和 `aud` 必须恰好命中一项。重复的（`issuer`、`audience`）和未知键都使启动失败。没有任何信任项时，所有 `/v1` 请求返回 401。修改信任配置后须重启服务。
 - JWKS 按地址缓存：遇到未知 `kid` 才刷新，同一地址两次成功刷新至少间隔 300 秒，失败记忆 30 秒，响应上限 256 KiB。拉取发现文档和公钥时只跟随 https 到 https 的跳转，跳到 http 或其他协议、以及 http 来源的任何跳转都按拉取失败处理。
@@ -834,6 +879,15 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 
 密钥文件不能给属组和其他用户任何权限（`0600` 或 `0400`），内容为一行 64 位小写十六进制。
 
+调用统计命令（`stats usage`、`stats candidates`）调的是 API 服务而不是桥，不需要上面几项：
+
+| 设置 | 来源（按优先级） |
+| --- | --- |
+| API 地址 | `--api-url`，然后环境变量 `U8CO_API_URL`。除本机回环地址外必须是 https |
+| 访问令牌 | `--token-file`，然后 `U8CO_API_TOKEN_FILE` 指向的文件（权限要求同密钥文件），然后环境变量 `U8CO_API_TOKEN`。不接受命令行参数 |
+
+令牌须来自信任项设置了 `stats: true` 的调用方，且带读或写权限。
+
 ## 5. 本地 MCP 服务 `mcp.json`
 
 `mcp/` 中的 `u8co-mcp` 运行在使用者自己的电脑上，由 AI 客户端（Claude Code、Claude Desktop、Cursor 等）以子进程启动，经 HTTPS 调用 API 服务（`/v1/co/*`）。安装和各客户端的接入见 [MCP](mcp.md)。
@@ -856,7 +910,7 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 | `u8.year` | 可选，四位账套库年度；省略时由 API 按登录日期取 |
 | `u8.password_file` | U8 操作员口令文件。也可改用环境变量 `U8CO_MCP_PASSWORD`（优先） |
 | `read_only` | 缺省 `false`。`true` 时不提供写工具 `u8_write`，调用也被拒绝。只读场景建议同时使用只读令牌 |
-| `timeout_s` | 调用 API 的超时秒数，1 到 600，缺省 90（须大于桥的 75 秒） |
+| `timeout_s` | 调用 API 的超时秒数，1 到 600，缺省 90（须大于桥的 75 秒）。`reports/uap/run` 不低于 180 秒 |
 | `long_timeout_s` | 长时操作调用 API 的超时秒数（`ia/post`、`ia/period_end`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）。不小于 `timeout_s`、不大于 7300；不写时取 1000 与 `timeout_s` 中的较大者。桥对这几条路由等 `iaCommandSeconds` + 60 秒（缺省 960，最多 7260），API 的 `U8CO_BRIDGE_LONG_TIMEOUT` 也须相应放长 |
 | `ca_file` | 可选，自签证书时的 CA 文件（PEM）。TLS 证书校验始终开启 |
 | `allow_insecure_http` | 缺省 `false`。`true` 时 `base_url` 可以使用非回环地址的 `http://`（例如 HTTP 方式与 API 同在一个容器网络：`http://u8co-api:8080`）。只能与 `token.type: incoming` 一起使用，其他令牌类型设置后启动失败；只放宽 `base_url`，`token_url` 仍须 `https://` |

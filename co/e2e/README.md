@@ -36,6 +36,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `wpolicy.py` | 写入策略用例：替换本通道桥的 `writePolicyFile`、等桥重载、用完写回。写回重试后仍失败时把通道标记为阻塞（`lane_blocked`），本次运行之后的用例记 SKIP 并带上原因。阻塞标记只在本进程内存里，不落盘、不跨进程：`multi` 的其他通道进程、下一次 `run_e2e` 或 `session` 命令都看不到它。看到「没有还原」的报错后，先按报错手工恢复桥的 `writePolicyFile`（`/u8co/v1/health` 的 `write_policy.state` 回到 `ok`）再跑这条通道 |
 | `perm_oracle.py` | 权限核对的纯计算：按账套库数据独立算出应有权限 |
 | `perf_reads*.py`、`concurrency_probe.py` | 只读路由性能和并发登录探测（见「只读路由性能」） |
+| `reconcile*.py` | 对账：报表路由与 U8 报表组件比较、内部核对、只读证明（见「对账」） |
 | `seed/` | 空账套造数：`python -m co.e2e.seed plan` / `run`，含 `config.py`（可选 `seed` 配置段）和 `preflight.py`（造数前的只读预检） |
 | `casespec/` | 用例登记表（`catalog.py` 汇总）、挑单 SQL、正文构造、断言、资源标签（`tags.py`）、`--changed-since` 的映射（`coverage.py`） |
 | `casespec/sched.py`、`casespec/runner.py`、`casespec/gate.py` | 跑用例：`--serial` 一条接一条；`--jobs N`（N>1）时登录及其之前串行，其余资源标签不相交的同时跑，每条用例一份 Env，报告按登记顺序；中断后闸门关上，不再发桥调用和 SQL |
@@ -746,6 +747,25 @@ $E2E close --keep
 U8CO_E2E_CONFIG=~/.config/u8co/lanes/802.json python -m co.e2e.perf_reads --repeat 3
 U8CO_E2E_CONFIG=… python -m co.e2e.perf_reads --only health,search,aging   # 冒烟
 ```
+
+### 对账
+
+`python -m co.e2e.reconcile` 用 U8 自己的报表组件核对报表路由：对每个配对，用等价的过滤条件分别调用我们的路由（按 `next` 翻完）和桥的通用报表 `reports/uap/run`（翻完，第一页带 `verify_readonly`），比较行数、列出的合计和行键集合，并记录组件运行前后账套库的 `@@DBTS`、索引更新计数和新建表数（只读证明）。开发时对正在做的报表跑；U8 升级或打补丁后、`--compat-accept` 之前对全部配对跑（[configuration.md](../../docs/configuration.md)「兼容性自检」）。不在回归门禁里，`run_e2e`、`multi` 不调用它。
+
+```bash
+python -m co.e2e.reconcile --list
+python -m co.e2e.reconcile --lane l802=~/.config/u8co/lanes/802.json --all
+python -m co.e2e.reconcile --lane l802=… --pair dispatch_match cost_finished --period 2026-08
+```
+
+- **通道**：`--lane 通道名=配置文件` 可重复，逐条运行。只用通道配置里的测试账套和测试操作员（`account.operator_file`）；桥把该账套列为只读账套时拒绝运行。不开会话、不建快照，但持本通道 `session.lock` 的独占锁，通道上有会话或回归的标记（`session.json`）时拒绝运行。
+- **期间**：`--period YYYY-MM`；缺省取总账最近已结账的月份。待制单清单的核对在缺省时用下一个月（未结账，才能预演制单）。
+- **样本**：明细账类配对需要一个存货、银行科目或现金科目，缺省从本期数据里取（存货流水账的第一个存货、资金日报里余额不为零的末级科目），`--set inv=… --set bank_code=… --set cash_code=…` 可指定。样本不写进报告。
+- **配对表**在 `reconcile_pairs.py`（明细账、勾对、成本明细、出纳类路由）和 `reconcile_pairs_more.py`（已有路由、内部核对、没有对应报表的路由），是可以直接改的数据：U8 报表标识和视图、过滤项（名称同 U8 过滤定义）、合计映射（我们的字段 → U8 结果列名候选）、行键映射、行数口径（`equal` 必须相等；`info` 粒度不同，行数和行键差异只记录）、只读证明的组件类名。列名候选找不到时记 `unmapped`，首次实跑后按 `reconcile.json` 里的结果列补全。
+- **内部核对**（没有 U8 报表组件）：`cash_flow_identity`（现金流量明细按项目、期间求和等于 `cash_flow`）；`arap_pending_vouchers`（每个可制单项在预演中被 `arap/voucher` 或 `arap/process/voucher` 接受，每个方向至多 `--dry-cap` 项，缺省 50；`counts.bill` 等于 `close_check` 的 `unvouchered_ar` / `unvouchered_ap`；汇兑损益批次要调用方给损益科目，不预演，单独计数）。
+- **没有 U8 对应报表**的路由（不参加对账）：`mo_consumption`、`ca_inputs`、`stock_ledger`、`ia_anomalies`、`production_daily`、`close_status`、`close_check`、`gl_balance`、`bom`、`doc_trace`、`opening_balance`、`fa_*`、`account_readiness`、`arap_writeoffs`、`mgmt/*`、`cash_flow_vouchers`、`options`；`--list` 列出全部及原因。
+- **结论**：每个配对 `pass`（全部可比项相等且只读证明通过）、`fail`、`unmapped`（没有不相等的项，但有合计或行键找不到 U8 列）、`error`（取数出错、超过 5 万行）或 `skipped`（账套没有可用的样本，例如没有现金科目；不算失败）。只读证明按组件类名汇总，同一组件的配对全部通过才算通过。
+- **输出**：运行目录（缺省通道 `report.dir/reconcile-<时间>/`，`--out` 可改；多条通道时 `--out` 下每条通道一个子目录）里的 `reconcile.json` 和 `reconcile.md`：每个配对的结论、行数、合计、两边计时（含组件的登录等待、GetSql、读取）和只读证明。报告只有期间、日期、计数和合计；行键差异（前 20 个）只在 `reconcile.json`，留在运行目录，不进 git。退出码：0 没有 `fail`、`error`；1 有；2 参数、配置或通道状态不允许运行。
 
 `python -m co.e2e.concurrency_probe --n 6 --rounds 3 [--mode burst|hold]` 验证同一操作员并发登录：只在 `session open` 之后跑（与 `session call` 同一把共享锁、同一条签名调用），只调 `login-check`、小的 `reports/mgmt/cash_stock`、小页 `archives/list`；`burst` 每轮并发 N 个，`hold` 在整份 `cash_stock` 运行期间顺序 3 次 `login-check`。打印表格和 JSON 汇总（另存会话目录 `calls/`），出现 422「登录状态不是 0」退出 1，其他非 200 且非 503 `busy`/`busy_timeout` 退出 2（含 429 `busy`，即队列已满；缺省 `--n` 不会出现）。
 

@@ -22,6 +22,7 @@ from u8co_api.co_routes_openings import TAG_OPENING
 from u8co_api.co_routes_gl_arc import TAG_ARC, TAG_GL, TAG_STOCK
 from u8co_api.co_routes_periods import TAG_IA, TAG_PERIOD
 from u8co_api.co_routes_reports import TAG_REPORT
+from u8co_api.co_routes_stats import TAG_STATS  # 调用统计
 from u8co_api.co_table import TAG_AUDIT, TAG_CO, TAG_EDIT, TAG_FLOW, TAG_GEN, TAG_READ
 from u8co_api.config import Settings, parse_accounts
 from u8co_api.main import AppDeps, create_app
@@ -47,6 +48,7 @@ TAG_NOTES = (
     (TAG_IA, "存货核算的正常单据记账、恢复记账、期末处理和取消期末处理。" + _TIER2),
     (TAG_ARAP_PROC, "应收冲应付、应付冲应收、并账、红票对冲、汇兑损益，及其取消和制单。" + _TIER2),
     (TAG_MGMT, "多账套的月结状态、利润表、销售毛利、往来账期、资金存货和概览，可合并抵销。\n\n另需经营管理权限。"),
+    (TAG_STATS, "接口调用的次数、错误和耗时统计，以及通用报表转专用接口的候选。只读。\n\n另需调用统计权限。"),
 )
 
 _METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}

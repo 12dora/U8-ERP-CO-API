@@ -3,3 +3,4 @@
 secrets/
 config/
 compose.yml
+data/

@@ -119,8 +119,25 @@ namespace U8Co
                 && ReportsAcctCheckSql.All[9].Sql.IndexOf(PeriodCloseSql.UnpostedWhere) > 0
                 && ReportsAcctCheckSql.All[13].Sql.IndexOf(PeriodCloseSql.ProfitFrom) > 0);
             Expect("closed sql", Marks(ReportsAcctCheckSql.ClosedSql) == 2);
+            CheckUnvouchedSql();
             CheckIaSql();
             CheckCostSql();
+        }
+
+        // 应收应付未制单按单据（类型、单号）计数，条件与月末结账的检查共用。
+        static void CheckUnvouchedSql()
+        {
+            Expect("unvouched where", All(Marks(PeriodCloseSql.UnvouchedWhere) == 3,
+                PeriodCloseSql.UnvouchedWhere.IndexOf("cPZid IS NULL") > 0,
+                PeriodCloseSql.UnvouchedWhere.IndexOf("dRegDate>=CONVERT(date, ?, 23)") > 0,
+                PeriodCloseSql.UnvouchedWhere.IndexOf("YEAR(") < 0));
+            for (int i = 11; i <= 12; i++)
+            {
+                string sql = ReportsAcctCheckSql.All[i].Sql;
+                Expect("unvouched sql " + ReportsAcctCheckSql.All[i].Item, All(sql.IndexOf(PeriodCloseSql.UnvouchedWhere) > 0,
+                    sql.IndexOf("SELECT cVouchID code FROM ") > 0, sql.IndexOf(" GROUP BY cVouchType, cVouchID) q") > 0,
+                    sql.IndexOf("cCode") < 0));
+            }
         }
 
         static void CheckIaSql()
@@ -167,7 +184,8 @@ namespace U8Co
             object[] args = ReportsAcctCheckSql.ArgsOf(ReportsAcctCheckSql.All[0], 2026, 12);
             Expect("check args", args.Length == 2 && (string)args[0] == "2026-12-01" && (string)args[1] == "2027-01-01");
             args = ReportsAcctCheckSql.ArgsOf(ReportsAcctCheckSql.All[11], 2026, 9);
-            Expect("check args py", args.Length == 2 && (int)args[0] == 9 && (int)args[1] == 2026);
+            Expect("check args pse", All(args.Length == 3, (int)args[0] == 9, (string)args[1] == "2026-01-01",
+                (string)args[2] == "2027-01-01"));
         }
 
         static void CheckCloseItem()

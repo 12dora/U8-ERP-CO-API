@@ -15,7 +15,7 @@ import time
 import uuid
 
 from u8co_mcp import describe as desc
-from u8co_mcp import mgmt, person
+from u8co_mcp import mgmt, person, report_uap
 from u8co_mcp.auth import TokenError, TokenProvider
 from u8co_mcp.config import Config, ConfigError, read_password, read_secret_file
 from u8co_mcp.http import Api, Response, Send, TransportError, make_transport, scrub
@@ -178,6 +178,7 @@ class App:
             "u8_write": self._write,
             "u8_resolve": self._resolve,
             "u8_idempotency_get": self._idem_get,
+            report_uap.NAME: self._report_uap,
         }[name]
         return handler(args)
 
@@ -232,6 +233,13 @@ class App:
     def _idem_get(self, args: dict) -> dict:
         body = {"path": "/v1/co/" + args["route"], "key": args["key"]}
         return self._call("idempotency/get", self._body(body))
+
+    def _report_uap(self, args: dict) -> dict:
+        try:
+            route, body = report_uap.build_call(args)
+        except report_uap.ArgsError as exc:
+            raise local_failure("bad_arguments", str(exc), field=exc.field) from None
+        return self._call(route, self._body(body))
 
     def _mgmt(self, name: str, args: dict) -> dict:
         assert self.config is not None and self.config.mgmt is not None

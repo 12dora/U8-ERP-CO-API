@@ -395,8 +395,11 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 | `status`、`took_ms` | HTTP 状态、耗时 |
 | `dry_run` | 布尔：写预演（包括失败的预演）为 `true`，其余为 `false` |
 | `bridge` | 服务本次调用的桥：`default`（`U8CO_BRIDGE_URL`）或 `routes[序号]`（`U8CO_BRIDGE_ROUTES_FILE` 中的分流桥）；未访问桥的请求为 `null` |
+| `report`、`rows`、`cache_hit` | 只在有值时出现：通用报表的报表 id、报表路由返回的行数、是否命中结果缓存 |
 
 不记录令牌、口令、正文、审批意见和档案字段。
+
+另按小时把每个接口的次数和耗时汇总进本地 SQLite（`U8CO_STATS_DB`，缺省停用）：请求只写内存，后台线程落库，库出问题不影响请求。见 [接口参考](api-reference.md) §37。
 
 ## 7. API 服务的分层
 

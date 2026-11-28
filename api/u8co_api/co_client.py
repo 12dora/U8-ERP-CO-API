@@ -24,6 +24,9 @@ _CONNECT_TIMEOUT = 5.0
 LONG_ROUTES = frozenset({"/v1/ia/post", "/v1/ia/period_end"})
 PERIODS_CLOSE = "/v1/periods/close"
 OPENINGS_POST = "/v1/openings/post"
+# 通用报表运行：桥的时间预算缺省 60 秒，另有登录和排队，读取超时不低于 UAP_RUN_TIMEOUT。
+UAP_RUN = "/v1/reports/uap/run"
+UAP_RUN_TIMEOUT = 150.0
 # 分流桥健康探测的读取超时（秒）。缺省桥的健康检查仍用 U8CO_BRIDGE_TIMEOUT。
 PROBE_READ_TIMEOUT = 8.0
 # 后台刷新 /healthz 的 bridge 字段时探测缺省桥的超时（秒，建连和读取各自不超过它）。
@@ -104,6 +107,8 @@ class CoBridge:
             raise bad_request("缺少操作员口令")
         sealed = _sealed(payload, encrypt_password(self._k_enc, password))
         timeout = self._long_timeout if is_long_call(path, payload) else self._timeout
+        if path == UAP_RUN:
+            timeout = max(timeout, UAP_RUN_TIMEOUT)
         return self._roundtrip("POST", path, body_bytes(sealed), signed=True, timeout=timeout)
 
     def _roundtrip(
@@ -115,12 +120,12 @@ class CoBridge:
             headers["Content-Type"] = "application/json; charset=utf-8"
         if signed:
             headers.update(auth_headers(self._k_mac, fresh_signed(method, path, body or b"")))
-        status, raw = self._send(method, path, body, headers, timeout or self._timeout)
-        return _finish(status, raw)
+        status, raw, *extra = self._send(method, path, body, headers, timeout or self._timeout)
+        return _finish(status, raw, *extra)
 
     def _send(
         self, method: str, path: str, body: bytes | None, headers: dict[str, str], timeout: float
-    ) -> tuple[int, bytes]:
+    ) -> tuple[int, bytes, str | None]:
         # 建连最多 5 秒（超时设得更短时不超过它）。连上之后才按读取超时等桥：桥自己大约等 75 秒，长时操作等 iaCommandSeconds + 60 秒。
         conn = _connection(self._parts, min(_CONNECT_TIMEOUT, timeout))
         sent = False
@@ -130,7 +135,8 @@ class CoBridge:
             sent = True
             conn.request(method, path, body=body, headers=headers)
             response = conn.getresponse()
-            return response.status, response.read(_limit(response.status) + 1)
+            raw = response.read(_limit(response.status) + 1)
+            return response.status, raw, response.getheader("Retry-After")
         except (http.client.HTTPException, TimeoutError, OSError) as exc:
             failure = _AfterSend() if sent else exc
             raise transport_error(failure) from exc
@@ -232,11 +238,11 @@ def _sealed(payload: dict, password_enc: str) -> dict[str, object]:
     return sealed
 
 
-def _finish(status: int, raw: bytes) -> dict[str, Any]:
+def _finish(status: int, raw: bytes, retry_header: str | None = None) -> dict[str, Any]:
     parsed = _object(status, raw)
     if parsed is not None and status == 200 and parsed.get("ok") is True:
         return parsed
-    raise to_api_error(status, parsed)
+    raise to_api_error(status, parsed, retry_header)
 
 
 def _object(status: int, raw: bytes) -> dict[str, Any] | None:

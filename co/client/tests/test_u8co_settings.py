@@ -57,6 +57,16 @@ class SecretTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 read_secret_file(path)
 
+    def test_error_text_names_the_file_kind(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "missing"
+            with self.assertRaises(SystemExit) as default:
+                read_secret_file(path)
+            with self.assertRaises(SystemExit) as labelled:
+                read_secret_file(path, "访问令牌文件")
+        self.assertIn("找不到服务密钥文件", str(default.exception))
+        self.assertIn("找不到访问令牌文件", str(labelled.exception))
+
     def test_missing_secret(self) -> None:
         with _Env(), self.assertRaises(SystemExit):
             resolve_secret({})

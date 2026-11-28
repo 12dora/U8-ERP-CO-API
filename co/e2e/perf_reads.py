@@ -21,10 +21,17 @@ from co.client.u8co_client import U8Call
 from co.e2e import settings
 from co.e2e.bridge_job import read_service_secret
 from co.e2e.cases import load_operator
+from co.e2e.perf_reads_ca import run_ca
+from co.e2e.perf_reads_cashflow import run_cashflow
+from co.e2e.perf_reads_cashier import run_cashier
+from co.e2e.perf_reads_dispatch_mo import run_dispatch, run_molines
 from co.e2e.perf_reads_groups import PerfCtx, run_aging, run_archives, run_gl, run_lists, run_process, run_search
+from co.e2e.perf_reads_ia import run_ia
 from co.e2e.perf_reads_poll import run_deletescan, run_health, run_poll
 from co.e2e.perf_reads_probe import MeteredClient, Probe
 from co.e2e.perf_reads_report import build_doc, write_outputs
+from co.e2e.perf_reads_uap import run_uap
+from co.e2e.perf_reads_work import run_pending
 from co.e2e.settings_parse import ConfigError
 from co.e2e.suite import login_delta, read_login_counters
 
@@ -35,6 +42,14 @@ RUNNERS = {
     "search": run_search,
     "aging": run_aging,
     "gl": run_gl,
+    "cashflow": run_cashflow,
+    "cashier": run_cashier,
+    "dispatch": run_dispatch,
+    "molines": run_molines,
+    "ia": run_ia,
+    "ca": run_ca,
+    "pending": run_pending,
+    "uap": run_uap,
     "process": run_process,
     "poll": run_poll,
     "deletescan": run_deletescan,

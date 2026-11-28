@@ -234,6 +234,20 @@ namespace U8Co
             return hit == null ? null : hit[2];
         }
 
+        // 属于 flag（AR / AP）一侧的批次号前缀（待制单清单排除另一侧的批次）。
+        internal static string[] PrefixesOf(string flag)
+        {
+            List<string> list = new List<string>();
+            foreach (string[] one in Prefixes)
+            {
+                if (one[2] == flag)
+                {
+                    list.Add(one[0]);
+                }
+            }
+            return list.ToArray();
+        }
+
         static string[] Prefix(string no)
         {
             Match m = NoShape.Match(no ?? "");

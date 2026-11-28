@@ -53,6 +53,7 @@
 | `Fa*` | 固定资产 |
 | `Arc*` | 基础档案 |
 | `List*`、`Reports*` | 单据列表、现存量、报表 |
+| `Uap*` | 通用报表 `reports/uap/*`：运行 U8 自己的 UAP 报表组件（低频），配置 `config.json` 的 `uapReports`（缺省关闭，见 `docs/configuration.md`） |
 | `Wf*`、`Workflow*`、`VoucherRead` | 审批流和读取 |
 
 ## 编译和自检

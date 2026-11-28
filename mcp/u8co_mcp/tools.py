@@ -9,6 +9,8 @@ import json
 from functools import lru_cache
 from importlib import resources
 
+from u8co_mcp import report_uap
+
 GET_ROUTES = ("health", "meta")
 # POST 但不带账套、操作员、口令的只读路由：本服务不注入登录，body 经本地校验后转给 API。
 NO_LOGIN_ROUTES = ("compat/status",)
@@ -52,7 +54,7 @@ _BODY = {
 
 
 def tool_list(read_only: bool) -> list[dict]:
-    tools = [_guide(), _describe(), _read(), _resolve(), _idem_get()]
+    tools = [_guide(), _describe(), _read(), _resolve(), _idem_get(), report_uap.tool()]
     if not read_only:
         tools.insert(3, _write())
     return tools

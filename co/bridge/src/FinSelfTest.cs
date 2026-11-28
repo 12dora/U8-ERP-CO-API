@@ -203,7 +203,7 @@ namespace U8Co
             List<object> ps = new List<object>();
             string sql = ReportsFinCashSql.Items(false, 2026, 1, 9, ps);
             Expect("cash items posted", All(Count(sql) == ps.Count, ps.Count == 3, (int)ps[0] == 2026, (int)ps[1] == 1, (int)ps[2] == 9,
-                sql.Contains("AND ISNULL(g.ibook, 0)=1"), sql.Contains("g.iflag<>1"), sql.Contains("g.isignseq=c.iSignSeq"),
+                sql.Contains("AND g.ibook=1"), sql.Contains("g.iflag<>1"), sql.Contains("g.isignseq=c.iSignSeq"),
                 sql.Contains("LEFT JOIN fitemss98 f ON f.citemcode=c.cCashItem"), !sql.Contains("{")));
             ps = new List<object>();
             sql = ReportsFinCashSql.Items(true, 2026, 1, 9, ps);
@@ -211,8 +211,9 @@ namespace U8Co
             ps = new List<object>();
             sql = ReportsFinCashSql.Unassigned(false, 2026, 2, 8, ps);
             Expect("cash unassigned", All(Count(sql) == ps.Count, ps.Count == 4, (int)ps[1] == 2, (int)ps[2] == 8, (int)ps[3] == 2026,
-                sql.Contains("N'1001%'"), sql.Contains("N'1002%'"), sql.Contains("N'1012%'"), sql.Contains("NOT EXISTS"),
-                sql.Contains("ISNULL(g.ibook, 0)=1"), !sql.Contains("{")));
+                sql.Contains("JOIN code a ON a.iyear=g.iyear AND a.ccode=g.ccode AND a.bend=1 AND (a.bcash=1 OR a.bbank=1)"),
+                !sql.Contains("LIKE"), !sql.Contains("1001"), !sql.Contains("1002"), !sql.Contains("1012"),
+                sql.Contains("NOT EXISTS"), sql.Contains("AND g.ibook=1"), !sql.Contains("{")));
             ps = new List<object>();
             Expect("cash unassigned unposted", !ReportsFinCashSql.Unassigned(true, 2026, 2, 8, ps).Contains("ibook"));
         }

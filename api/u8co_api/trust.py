@@ -15,6 +15,7 @@ jwks_url 必须是 https；http 只允许本机回环地址，或该项显式写
 可选的 operators（{"allow": [...], "deny": [...]}，两个列表都可省略）：该调用方能用哪些 U8 登录操作员。操作员编码去首尾空白后
 不分大小写比较；allow 为空或没写表示不限，deny 优先于 allow。只管请求里登录用的操作员（perm/evaluate 的 subject 不算），
 与写入策略的操作员 allow / deny 是两层，互不合并。
+可选的 stats（布尔，缺省 false）：只有为 true 的信任项能调 /v1/co/stats/*（调用统计，含全部调用系统和账套的计数）。
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ _KEYS = frozenset(
         "perm_evaluate",
         "on_behalf_header",
         "operators",
+        "stats",
     }
 )
 _OPERATOR_KEYS = ("allow", "deny")
@@ -120,6 +122,8 @@ class TrustEntry:
     on_behalf_header: bool = False
     # 可用的 U8 操作员；None 表示不限。
     operators: OperatorRule | None = None
+    # 能否查调用统计（stats/*）。只能在信任配置里打开。
+    stats: bool = False
 
     @property
     def key_source(self) -> KeySource:
@@ -209,6 +213,7 @@ def parse_entry(item: object) -> TrustEntry:
         perm_evaluate=_bool(item, "perm_evaluate", name),
         on_behalf_header=_bool(item, "on_behalf_header", name),
         operators=_operators(item.get("operators"), name),
+        stats=_bool(item, "stats", name),
     )
     _check(entry)
     return entry

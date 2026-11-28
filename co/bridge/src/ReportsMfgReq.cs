@@ -22,18 +22,21 @@ namespace U8Co
         public int Limit;
     }
 
-    // 生产类报表族：产成品入库日报 production_daily、生产订单完工状况 mo_progress、生产订单用料分析 mo_consumption。
-    // 只读，全是 SQL。字段名由 Requests.ReportSpecs（Specs）把关，Check 只校验取值，登录前抛 400；处理函数里再 Parse 一次。
-    // 登录子系统：production_daily 用 ST（同只要产量的 mgmt/cash_stock），生产订单两张用 SA（同 vouchers/load production_order）。
+    // 生产类报表族：产成品入库日报 production_daily、生产订单完工状况 mo_progress、生产订单用料分析 mo_consumption、
+    // 生产订单明细 mo_lines（参数在 ReportsMfgMoLines）。只读，全是 SQL。
+    // 字段名由 Requests.ReportSpecs（Specs）把关，Check 只校验取值，登录前抛 400；处理函数里再解析一次。
+    // 登录子系统：production_daily 用 ST（同只要产量的 mgmt/cash_stock），完工状况和用料分析用 SA（同 vouchers/load
+    // production_order），订单明细用 MO。
     internal static class ReportsMfgReq
     {
         internal const string DailyName = "production_daily";
         internal const string ProgressName = "mo_progress";
         internal const string ConsumptionName = "mo_consumption";
+        internal const string LinesName = "mo_lines";
 
-        internal static readonly string[] Names = new string[] { DailyName, ProgressName, ConsumptionName };
+        internal static readonly string[] Names = new string[] { DailyName, ProgressName, ConsumptionName, LinesName };
 
-        // { 路径, 允许的请求字段… }，并入 Requests.ReportSpecs。三张都是聚合结果，不收 after。
+        // { 路径, 允许的请求字段… }，并入 Requests.ReportSpecs。前三张是聚合结果，不收 after。
         internal static readonly string[][] Specs = new string[][]
         {
             new string[]
@@ -48,6 +51,11 @@ namespace U8Co
             new string[]
             {
                 Requests.ReportRoot + ConsumptionName, "date_from", "date_to", "parent", "inv_class", "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + LinesName, "date_from", "date_to", "date_field", "inv", "mo_code", "dept", "status",
+                "include_issued", "after", "limit"
             }
         };
 
@@ -61,6 +69,11 @@ namespace U8Co
 
         internal static void Check(string name, Dictionary<string, object> body)
         {
+            if (name == LinesName)
+            {
+                ReportsMfgMoLines.Parse(body);
+                return;
+            }
             Parse(name, body);
         }
 
@@ -70,6 +83,10 @@ namespace U8Co
             {
                 return null;
             }
+            if (name == LinesName)
+            {
+                return "MO";
+            }
             return name == DailyName ? "ST" : "SA";
         }
 
@@ -78,6 +95,7 @@ namespace U8Co
             map.Add(DailyName, ReportsMfgDaily.Run);
             map.Add(ProgressName, ReportsMfgMo.Progress);
             map.Add(ConsumptionName, ReportsMfgMo.Consumption);
+            map.Add(LinesName, ReportsMfgMoLines.Run);
         }
 
         internal static MfgArgs Parse(string name, Dictionary<string, object> body)

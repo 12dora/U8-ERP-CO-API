@@ -75,11 +75,8 @@ namespace U8Co
         public static List<ProcVoucherRow> LoadPara(object conn, ProcVoucherAsk ask)
         {
             object[] nos = ask.CancelNos.ToArray();
-            string inList = "(?" + new StringBuilder().Insert(0, ",?", nos.Length - 1).ToString() + ")";
-            string sql = "select " + ParaCols.Replace("{jt}", WriteoffSql.Dec("isnull(b.iJtAmount,0)", 2))
-                + " from Ar_BadPara b with (UPDLOCK, HOLDLOCK) where b.cProcStyle=N'9F' and b.dJtDate is not null and b.cCancelNo in " + inList;
             List<ProcVoucherRow> rows = new List<ProcVoucherRow>();
-            foreach (Dictionary<string, object> r in Rows.Query(conn, sql, nos, ArapProcVoucherReq.Max + 1))
+            foreach (Dictionary<string, object> r in Rows.Query(conn, ParaSql(nos.Length, true), nos, ArapProcVoucherReq.Max + 1))
             {
                 rows.Add(ParaRow(r));
             }
@@ -89,6 +86,15 @@ namespace U8Co
             }
             CheckPara(rows);
             return rows;
+        }
+
+        // count 个批次的坏账准备参数行。locked：制单带锁读；待制单清单只读不加锁。
+        internal static string ParaSql(int count, bool locked)
+        {
+            string inList = "(?" + new StringBuilder().Insert(0, ",?", count - 1).ToString() + ")";
+            return "select " + ParaCols.Replace("{jt}", WriteoffSql.Dec("isnull(b.iJtAmount,0)", 2))
+                + " from Ar_BadPara b" + (locked ? " with (UPDLOCK, HOLDLOCK)" : "")
+                + " where b.cProcStyle=N'9F' and b.dJtDate is not null and b.cCancelNo in " + inList;
         }
 
         internal static ProcVoucherRow ParaRow(Dictionary<string, object> r)

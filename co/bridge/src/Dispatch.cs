@@ -118,6 +118,8 @@ namespace U8Co
             map.Add(Requests.StockPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.StockPath)));
             // 只读报表：reports/<name>。
             AddOps(map, Requests.ReportRoot, Reports.Names, Reports.Handle);
+            // 通用报表（UAP）reports/uap/*（UapCatalog.AddRoutes）。
+            UapCatalog.AddRoutes(map);
             // 凭证附件、单据附件列表（只读，GlAttach、VoucherAttach）。
             map.Add(GlAttach.Path, GlAttach.Handle);
             map.Add(VoucherAttach.Path, VoucherAttach.Handle);

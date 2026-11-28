@@ -38,6 +38,14 @@ namespace U8Co
             new Fam(ReportsPuReq.Names, ReportsPuReq.Specs, ReportsPuReq.Check, ReportsPuReq.SubOf, ReportsPuReq.AddRunners),
             new Fam(ReportsSaReq.Names, ReportsSaReq.Specs, ReportsSaReq.Check, ReportsSaReq.SubOf, ReportsSaReq.AddRunners),
             new Fam(ReportsFinReq.Names, ReportsFinReq.Specs, ReportsFinReq.Check, ReportsFinReq.SubOf, ReportsFinReq.AddRunners),
+            new Fam(ReportsCashFlowReq.Names, ReportsCashFlowReq.Specs, ReportsCashFlowReq.Check, ReportsCashFlowReq.SubOf,
+                ReportsCashFlowReq.AddRunners),
+            new Fam(ReportsCashierReq.Names, ReportsCashierReq.Specs, ReportsCashierReq.Check, ReportsCashierReq.SubOf,
+                ReportsCashierReq.AddRunners),
+            new Fam(ReportsCaDetailReq.Names, ReportsCaDetailReq.Specs, ReportsCaDetailReq.Check, ReportsCaDetailReq.SubOf,
+                ReportsCaDetailReq.AddRunners),
+            new Fam(ReportsWorkReq.Names, ReportsWorkReq.Specs, ReportsWorkReq.Check, ReportsWorkReq.SubOf, ReportsWorkReq.AddRunners),
+            new Fam(ReportsIaReq.Names, ReportsIaReq.Specs, ReportsIaReq.Check, ReportsIaReq.SubOf, ReportsIaReq.AddRunners),
             new Fam(ReportsAcctReq.Names, ReportsAcctReq.Specs, ReportsAcctReq.Check, ReportsAcctReq.SubOf, ReportsAcctReq.AddRunners)
         };
 

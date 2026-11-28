@@ -53,6 +53,12 @@ DEFAULT_HINTS = {
     "no_permission": _NO_PERMISSION,
     "forbidden": _NO_PERMISSION,
     "state_mismatch": "先 load 看单据当前状态",
+    # 通用报表（reports/uap/*）
+    "missing_filter": "用 reports/uap/describe 查看必填过滤项",
+    "bad_filter": "用 reports/uap/describe 查看过滤项和可选值",
+    "cursor_mismatch": "翻页时 report、view、filters 须与第一页一致，否则从第一页重新查询",
+    "report_not_found": "用 reports/uap/catalog 查找报表标识或菜单编码",
+    "report_timeout": "缩小过滤范围（日期、存货、客户等）后重试",
 }
 
 # 只给桥返回的 not_found（单据、档案不存在）；本服务自己的 404（路径不存在、接口未启用）不带提示。

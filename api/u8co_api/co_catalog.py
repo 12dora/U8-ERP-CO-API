@@ -2,7 +2,7 @@
 
 route 是去掉 /v1/co/ 的 API 路径（含 GET 的 health、meta），access 取自 co_access。
 多账套路由（FANOUT_ACTIONS）不进目录：MCP 服务只注入一个账套的登录，这些路由以后由专门的 MCP 工具提供。
-读、写以外级别的路由（perm/evaluate）也不进目录。重新生成：
+读、写以外级别的路由（perm/evaluate、stats/*）也不进目录。重新生成：
     cd api && uv run --frozen python -m u8co_api.co_catalog > ../mcp/u8co_mcp/routes.json
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import sys
 
-from u8co_api.co_access import READ, WRITE, access_of
+from u8co_api.co_access import ACCESS, READ, STATS, WRITE, access_of
 from u8co_api.co_ic_core import FANOUT_ACTIONS
 from u8co_api.co_meta import META_ACTION
 from u8co_api.co_routes import POST_ROUTES
@@ -30,7 +30,9 @@ def _in_mcp(action: str) -> bool:
 
 def mcp_excluded() -> set[str]:
     """注册了但不进 MCP 目录的路由名（多账套路由，以及读、写以外级别的路由）。"""
-    return {route.path.removeprefix(PREFIX) for route in POST_ROUTES if not _in_mcp(route.action)}
+    found = {route.path.removeprefix(PREFIX) for route in POST_ROUTES if not _in_mcp(route.action)}
+    # 调用统计（GET，不在 POST 路由表里）只给运维用。
+    return found | {action.removeprefix("co:") for action, level in ACCESS.items() if level == STATS}
 
 
 def catalog() -> list[dict[str, str]]:

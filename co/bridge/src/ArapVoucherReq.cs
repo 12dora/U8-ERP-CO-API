@@ -53,24 +53,18 @@ namespace U8Co
             return (string[])(drop ? DropKeys : AskKeys).Clone();
         }
 
+        // 能制单的单据类型，应收、应付各一组；待制单清单 reports/arap_pending_vouchers 取同一份名单。
+        internal static readonly string[] ArKinds = new string[] { "sale_invoice", "ar_receipt", "ar_bill", "ar_refund" };
+        internal static readonly string[] ApKinds = new string[] { "purchase_invoice", "ap_payment", "ap_bill", "ap_refund" };
+
         // 单据类型 → AR / AP；不支持制单的返回 null。
         public static string FlagOf(string kind)
         {
-            switch (kind)
+            if (Array.IndexOf(ArKinds, kind) >= 0)
             {
-                case "sale_invoice":
-                case "ar_receipt":
-                case "ar_bill":
-                case "ar_refund":
-                    return "AR";
-                case "purchase_invoice":
-                case "ap_payment":
-                case "ap_bill":
-                case "ap_refund":
-                    return "AP";
-                default:
-                    return null;
+                return "AR";
             }
+            return Array.IndexOf(ApKinds, kind) >= 0 ? "AP" : null;
         }
 
         // meta 的 ops.arap_voucher。

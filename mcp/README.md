@@ -2,7 +2,7 @@
 
 用友 U8+ CO 接口（`/v1/co`）的本地 stdio MCP 服务，给 Claude Code、Claude Desktop、Cursor 等 MCP 客户端用。只用 Python 标准库（3.10+），没有第三方运行依赖。
 
-- 工具：`u8_guide`、`u8_describe`、`u8_read`、`u8_write`、`u8_resolve`、`u8_idempotency_get`。
+- 工具：`u8_guide`、`u8_describe`、`u8_read`、`u8_write`、`u8_resolve`、`u8_idempotency_get`、`u8_report_uap`（通用报表，低频）。
 - 配置：`$U8CO_MCP_CONFIG` 或 `~/.config/u8co/mcp.json`，格式见 `mcp.example.json`。密钥和口令放在权限 600 的文件里（或环境变量 `U8CO_MCP_PASSWORD`），不要写进配置文件和仓库。
 - `read_only: true` 时不提供写工具。
 - 经营管理查询 `u8_mgmt_*`（概览、利润表、销售、往来、资金与存货）：配置 `mgmt` 段且令牌带经营管理声明时才出现。stdio 方式用配置的各账套登录；HTTP 方式不能配共用登录（配了不启动），每次调用经 `mgmt.person_proxy`（你自己运行的身份绑定服务）以调用者本人绑定的 U8 操作员执行。

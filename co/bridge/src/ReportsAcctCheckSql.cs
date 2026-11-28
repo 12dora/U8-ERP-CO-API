@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 月末结账检查 close_check 的一项检查：属于哪个模块、结果里的 item 键、SQL、SQL 里 ? 的取值顺序。
-    // Args 每个字符一个参数：f 本月 1 日、n 下月 1 日、y 会计年度、p 期间（yyyy-MM-dd 文本）。
+    // Args 每个字符一个参数：f 本月 1 日、n 下月 1 日、s 本年 1 月 1 日、e 次年 1 月 1 日（日期是 yyyy-MM-dd 文本），
+    // y 会计年度、p 期间。
     internal sealed class AcctCheck
     {
         public readonly string Module;
@@ -55,8 +56,8 @@ namespace U8Co
                 Stock("unverified_other_out", "RdRecord09"),
                 new AcctCheck("GL", "unposted_vouchers", Unposted(), "yp"),
                 new AcctCheck("IA", "unbooked_ia", Unbooked(), "fnfnfnfnfnfn"),
-                new AcctCheck("AR", "unvouchered_ar", Unvouched("Ar_Detail"), "py"),
-                new AcctCheck("AP", "unvouchered_ap", Unvouched("Ap_Detail"), "py"),
+                new AcctCheck("AR", "unvouchered_ar", Unvouched("Ar_Detail"), "pse"),
+                new AcctCheck("AP", "unvouchered_ap", Unvouched("Ap_Detail"), "pse"),
                 new AcctCheck("GL", "pl_not_transferred", ProfitOpen(), "ypyp")
             };
         }
@@ -106,10 +107,11 @@ namespace U8Co
             return Grouped("SELECT u.code code FROM (" + ReportsAcctIaSql.UnbookedUnion + ") u GROUP BY u.typ, u.code");
         }
 
-        // 应收 / 应付本月审核登记、还没制单的原始往来明细，按单据号算一张。
+        // 应收 / 应付本月审核登记、还没制单的原始往来明细，按单据（单据类型、单号）算一张，示例是单号。
         static string Unvouched(string table)
         {
-            return Grouped("SELECT cCode code FROM " + table + " WHERE " + PeriodCloseSql.UnvouchedWhere + " GROUP BY cCode");
+            return Grouped("SELECT cVouchID code FROM " + table + " WHERE " + PeriodCloseSql.UnvouchedWhere
+                + " GROUP BY cVouchType, cVouchID");
         }
 
         // 本期没有期间损益结转凭证，损益类末级科目的借贷还不平：示例是科目编码。
@@ -138,6 +140,10 @@ namespace U8Co
                     return ReportsAcctParse.FirstDay(year, period);
                 case 'n':
                     return ReportsAcctParse.NextDay(year, period);
+                case 's':
+                    return ReportsAcctParse.FirstDay(year, 1);
+                case 'e':
+                    return ReportsAcctParse.NextDay(year, 12);
                 case 'y':
                     return year;
                 default:

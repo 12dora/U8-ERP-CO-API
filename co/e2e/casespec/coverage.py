@@ -204,8 +204,12 @@ _BRIDGE = (
     ("StockAgeSelfTest.cs", REPORT),  # rpt 库龄报表自检（在 Stock*.cs 之前）
     ("SaSelfTest.cs", REPORT),  # rpt 销售报表自检
     ("FinSelfTest.cs", REPORT),  # rpt 收付款、票据、现金流量报表自检
+    ("CashFlowSelfTest.cs", REPORT),  # rpt 现金流量明细表、凭证查询自检（在 Ca*.cs 之前）
     ("AcctSelfTest.cs", REPORT),  # rpt 结账检查、存货核算、成本报表自检
+    ("CaDetailSelfTest.cs", REPORT),  # rpt 完工 / 在产品成本明细自检（在 Ca*.cs 之前）
     ("CaInputsSelfTest.cs", REPORT),  # 成本核算期间数据报表 ca_inputs 自检（在 Ca*.cs 之前）
+    ("WorkSelfTest.cs", REPORT),  # rpt 待制单清单、系统选项自检（在 Wf*.cs、Workflow*.cs 之前列全名）
+    ("WorkSqlSelfTest.cs", REPORT), ("WorkDetailSelfTest.cs", REPORT),  # rpt 同上，SQL、遮蔽与批次核对
     ("PeriodCloseSql.cs", REPORT + ("periods-",)),  # rpt 月结检查与结账检查报表共用的 SQL
     ("FaWriteSelfTest.cs", FA + EQ),  # 固定资产写入与设备台账的自检
     ("Fa*.cs", FA),  # 固定资产卡片、变动单的请求校验、EAI 报文、期间闸门
@@ -277,6 +281,8 @@ _BRIDGE = (
     ("Idem*.cs", IDEM),
     ("Meta*.cs", META),
     ("License*.cs", ("health",) + META),
+    ("Uap*.cs", ("report-uap",)),  # 通用报表 reports/uap/*；PermRegistryUap.cs 归 _INFRA 的 Perm*.cs
+    ("SigTableUap.cs", ("health", "report-uap") + META + COMPAT),  # 通用报表用到的组件签名
     ("Sig*.cs", ("health",) + META + COMPAT),  # COM 签名自检，结果在 meta 的 features 里，兼容性自检把它并进 signatures 范围
     ("Compat*.cs", ("health",) + COMPAT),  # 兼容性自检：探测、清单、基线比对、路由、健康检查字段
     ("WritePolicy*.cs", ("health",) + WP),  # 写入策略：模型、解析、重载、判定，健康检查带 write_policy
@@ -367,7 +373,7 @@ _DOCS = (
     ("events/*", NONE),
     ("scripts/docs/*", NONE),
     ("api/tests/*", NONE),
-    ("co/e2e/tests/*", NONE),
+    ("co/e2e/tests/*", NONE), ("co/e2e/reconcile*", NONE),  # 对账命令不在回归里
     ("co/e2e/casespec/coverage.py", NONE),  # 只影响挑选本身，由单元测试守
 )
 

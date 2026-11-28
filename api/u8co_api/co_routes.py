@@ -35,6 +35,7 @@ from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限（自己的、�
 from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账；存货核算记账、期末处理
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
+from u8co_api.co_routes_stats import register_stats  # 调用统计（GET，调用统计权限）
 from u8co_api.co_service import ensure_co, run_health
 from u8co_api.co_table import ROUTES, TAG_CO
 from u8co_api.deps import current_caller as _caller
@@ -45,7 +46,7 @@ _ERRORS = {code: {"model": ErrorBody} for code in _ERROR_CODES}
 _METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
 _DOCUMENT_LOCK = threading.Lock()
 ACCESS_KEY = "x-u8co-access"
-# 全部 POST 路由（注册顺序即文档顺序）。GET 的 health、meta 另外注册。
+# 全部 POST 路由（注册顺序即文档顺序）。GET 的 health、meta、stats/* 另外注册。
 POST_ROUTES = (
     ROUTES
     + GL_ARC_ROUTES
@@ -86,10 +87,11 @@ _DESCRIPTION = """\
 | 经营管理（信任项的 `mgmt_claim` 或 `mgmt_scope`） | `/v1/co/mgmt/*`，以及多账套汇总、合并报表、公司间对账\
 （reports/aggregate、consolidation、intercompany_match）；读、写权限都不代替它 |
 | 权限评估（信任项写了 `perm_evaluate: true`） | `/v1/co/perm/evaluate`（查别的操作员的权限）；令牌还要有读或写权限 |
+| 调用统计（信任项写了 `stats: true`） | `/v1/co/stats/*`（本服务的调用统计）；令牌还要有读或写权限 |
 
 - 只有读权限时调用写路径：403 `forbidden`，不会访问桥。
 - 缺经营管理权限：403 `mgmt_forbidden`。
-- 每个操作的说明末尾写明所需权限；操作上的 `x-u8co-access` 标为 read、write、mgmt 或 perm_evaluate。
+- 每个操作的说明末尾写明所需权限；操作上的 `x-u8co-access` 标为 read、write、mgmt、perm_evaluate 或 stats。
 
 ## 账套
 
@@ -227,6 +229,7 @@ def _co_router() -> APIRouter:
         dependencies=[Depends(co_health_slot)],
         openapi_extra={ACCESS_KEY: access_of("co:health")},
     )
+    register_stats(router, _ERRORS)
     router.add_api_route(
         "/v1/openapi.json",
         co_openapi,

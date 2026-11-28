@@ -41,12 +41,18 @@ namespace U8Co
 
         public static string SubSql(int count)
         {
+            return SubSql(count, true);
+        }
+
+        // locked：制单带锁读；待制单清单只读不加锁。
+        internal static string SubSql(int count, bool locked)
+        {
             string inList = "(?" + new StringBuilder().Insert(0, ",?", count - 1).ToString() + ")";
             string cols = SubCols.Replace("{amt}", WriteoffSql.Dec("isnull(s.iAmount_Local,s.iAmount)", 2))
                 .Replace("{exp}", WriteoffSql.Dec("isnull(s.iExpense_Local,s.iExpense)", 2))
                 .Replace("{intr}", WriteoffSql.Dec("isnull(s.iIntrest_Local,s.iIntrest)", 2));
-            return "select " + cols + " from AP_Note_Sub s with (UPDLOCK, HOLDLOCK) left join AP_Note n on n.cLink=s.cLink "
-                + "where s.cProcStyle=? and s.cCancelNo in " + inList + " order by s.ID";
+            return "select " + cols + " from AP_Note_Sub s" + (locked ? " with (UPDLOCK, HOLDLOCK)" : "")
+                + " left join AP_Note n on n.cLink=s.cLink where s.cProcStyle=? and s.cCancelNo in " + inList + " order by s.ID";
         }
 
         // Prepare 事务里：带锁读票据处理行、逐批核对、防重复制单。不是票据处理什么也不做。
@@ -66,7 +72,7 @@ namespace U8Co
             NoOrphan(conn, ask, plan.NoteSubs);
         }
 
-        static ProcNoteSub SubOf(Dictionary<string, object> r)
+        internal static ProcNoteSub SubOf(Dictionary<string, object> r)
         {
             ProcNoteSub sub = new ProcNoteSub();
             sub.Id = CoRows.AsId(CoRows.Col(r, "id"));

@@ -19,7 +19,8 @@ from pydantic import BaseModel
 from u8co_api.co_dryrun import dry_response, is_dry
 from u8co_api.co_service import run_call
 from u8co_api.co_shape import parse_fields, shape
-from u8co_api.errors import bad_request
+from u8co_api.co_stats_capture import note_failure, note_reply, note_request
+from u8co_api.errors import ApiError, bad_request
 from u8co_api.http import UnicodeJSONResponse
 
 _CONTAINERS = ("head", "lines", "items", "fields")
@@ -52,7 +53,14 @@ def call_route(route, request, caller, body, view: View) -> Any:
     if not dry:
         _check_shapeable(route, view)
     runner = route.runner or run_call
-    result = runner(request, caller, route.action, route.bridge_path, body)
+    # 调用统计：报表路由的报表 id、行数、缓存命中、桥耗时统一在这里记（co_stats_capture）。
+    note_request(request, route.action, body)
+    try:
+        result = runner(request, caller, route.action, route.bridge_path, body)
+    except ApiError as exc:
+        note_failure(request, exc.status)
+        raise
+    note_reply(request, route.action, result)
     if dry:
         # 预演不按路由的正式出参校验：直接返回 DryRunOut 的 JSON。
         return UnicodeJSONResponse(dry_response(result, view.fields, view.compact, route.keep_null))

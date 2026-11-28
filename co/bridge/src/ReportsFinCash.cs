@@ -8,7 +8,9 @@ namespace U8Co
     // 金额按贷方减借方。class_code、class_name 是一级分类（经营活动、投资活动、筹资活动、汇率变动、现金及现金等价物）。
     // 缺省只含已记账凭证，作废凭证不算；include_unposted 为 true 时连未记账凭证一起算。
     // 只列范围内有数据的项目；periods 列出 period_from 到 period_to 每个期间（没有数据的期间为 0），amount 是各期之和。
-    // unassigned：范围内现金账户（1001、1002、1012）有净流入或净流出、却没有指定任何项目的凭证张数和金额（每张凭证取净额的绝对值）。
+    // unassigned：范围内现金和银行科目（科目档案勾选「现金科目」或「银行科目」的末级科目）有净流入或净流出、却没有指定任何项目的
+    // 凭证张数和金额（每张凭证取净额的绝对值）。
+    // 分录行和凭证级的查询见 cash_flow_detail、cash_flow_vouchers（范围与正负规则相同）。
     // period_to 缺省：会计年度是登录年度时取登录月份，否则取 12。
     internal static class ReportsFinCash
     {
@@ -16,11 +18,7 @@ namespace U8Co
         {
             FinCashArgs q = ReportsFinParse.Cash(ctx.Item.Body);
             int year = a.FiscalYear;
-            int to = q.To > 0 ? q.To : DefaultTo(ctx, year);
-            if (q.From > to)
-            {
-                throw GlReq.Bad("period_from 不能大于 period_to（period_to 缺省为登录月份）", "period_from");
-            }
+            int to = PeriodTo(ctx, year, q.From, q.To);
             List<object> ps = new List<object>();
             string sql = ReportsFinCashSql.Items(q.Unposted, year, q.From, to, ps);
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, sql, ps.ToArray(), 5000);
@@ -32,6 +30,17 @@ namespace U8Co
             body["items"] = Fold(rows, q.From, to);
             body["unassigned"] = Unassigned(ctx, q, year, to);
             return ApiResult.Ok(body);
+        }
+
+        // 截止期间：请求没给（0）时，会计年度是登录年度取登录月份，否则取 12；起始期间大于它时 400。
+        internal static int PeriodTo(WorkContext ctx, int year, int from, int requested)
+        {
+            int to = requested > 0 ? requested : DefaultTo(ctx, year);
+            if (from > to)
+            {
+                throw GlReq.Bad("period_from 不能大于 period_to（period_to 缺省为登录月份）", "period_from");
+            }
+            return to;
         }
 
         static int DefaultTo(WorkContext ctx, int year)

@@ -1,8 +1,9 @@
-"""销售类报表 /v1/co/reports/open_orders、sales_price_history、customer_churn 的请求和响应。
+"""销售类报表 /v1/co/reports/open_orders、sales_price_history、customer_churn、dispatch_match 的请求和响应。
 字段名与桥一致，响应放行桥多给的字段。
 
-金额是数字（本币，两位小数），数量是数字（六位小数），单价是数字（六位小数）。三张报表都不翻页：
-open_orders 和 sales_price_history 用 limit 截断，customer_churn 每张名单各取前 limit 个，counts 是全部个数。
+金额是数字（两位小数），数量是数字（六位小数），单价是数字（六位小数）。前三张报表不翻页：
+open_orders 和 sales_price_history 用 limit 截断，customer_churn 每张名单各取前 limit 个，counts 是全部个数；
+dispatch_match 按发货行翻页（after / next）。
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, m
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
-from u8co_api.co_models_reports import Word, _real_date
+from u8co_api.co_models_reports import After, Word, _check_span, _real_date
 
 _DB = "只查数据库，不调用 U8 组件"
 _CUSTOMER = "客户编码，1 到 20 个，每个 1 到 60 个字符"
@@ -209,3 +210,79 @@ class CustomerChurnOut(_Page):
     declining: list[dict[str, Any]] | None = Field(None, description="收入下降的客户（按月均下降额排序）。" + _CHURN_ROW)
     counts: dict[str, Any] | None = Field(None, description="各名单的全部个数：new、lost、declining，和当前窗口有发票的客户数 active")
     windows: dict[str, Any] | None = Field(None, description="实际使用的窗口：current_from、current_to、baseline_from、baseline_to")
+
+
+class DispatchMatchIn(CoAuth):
+    date_from: str = Field(..., pattern=DATE, description="发货日期起 yyyy-MM-dd（含）")
+    date_to: str | None = Field(None, pattern=DATE, description="发货日期止 yyyy-MM-dd（含），缺省为 date；区间最多 366 天")
+    partner: Word | None = Field(None, description="客户编码")
+    inv: list[Word] | None = Field(None, min_length=1, max_length=20, description=_INV)
+    include_unverified: StrictBool | None = Field(None, description="为 true 时含未审核的发退货单。缺省只含已审核")
+    include_closed: StrictBool | None = Field(None, description="为 false 时去掉已关闭的发退货单。缺省 true")
+    open_only: StrictBool | None = Field(None, description="为 true 时只要未开票数量或未回款金额不为 0 的行")
+    invoice_date_from: str | None = Field(
+        None, pattern=DATE, description="只要在此日期（含）以后开过发票的发货行 yyyy-MM-dd"
+    )
+    invoice_date_to: str | None = Field(
+        None, pattern=DATE, description="只要在此日期（含）以前开过发票的发货行 yyyy-MM-dd"
+    )
+    after: After | None = Field(None, description="上一页响应的 next，原样传回；翻页时其他条件保持不变")
+    limit: StrictInt | None = Field(None, ge=1, le=1000, description="每页行数，1 到 1000，缺省 200")
+
+    @field_validator("date_from", "date_to", "invoice_date_from", "invoice_date_to")
+    @classmethod
+    def _real(cls, value: str | None) -> str | None:
+        return _real_date(value)
+
+    @model_validator(mode="after")
+    def _range(self) -> DispatchMatchIn:
+        _check_span(self.date_from, self.date_to)
+        low, high = self.invoice_date_from, self.invoice_date_to
+        if low is not None and high is not None and low > high:
+            raise ValueError("invoice_date_from 不能晚于 invoice_date_to")
+        return self
+
+
+class DispatchMatchOut(_Page):
+    date_from: Scalar = Field(None, description="发货日期起")
+    date_to: Scalar = Field(None, description="发货日期止")
+    items: list[dict[str, Any]] | None = Field(
+        None,
+        description="每个发退货单行一行，按发货日期、单据、行排序：id、line_id、row_no、code、date、return（退货）、verified、"
+        "closed、partner、partner_name、dept_code、person_code、sale_type、currency、wh_code、inv_code、inv_name、inv_std；"
+        "shipped_qty、shipped_amount（原币价税合计）、shipped_net_amount（原币无税）、shipped_nat_amount（本币价税合计）、"
+        "shipped_nat_net_amount（本币无税）；invoiced_qty、invoiced_amount、invoiced_nat_amount（价税合计）；"
+        "received_amount、received_nat_amount（回款）；open_invoice_qty（未开票数量）、open_receipt（未回款金额原币）",
+    )
+    totals: dict[str, Any] | None = Field(
+        None,
+        description="整个过滤范围的合计（不受翻页影响）：count（行数）、shipped_qty、shipped_nat_amount、invoiced_qty、"
+        "invoiced_nat_amount、received_nat_amount",
+    )
+    next: Scalar = Field(None, description="下一页的 after。最后一页为 null")
+
+
+DISPATCH_MATCH_SUMMARY = "发货单开票收款勾对"
+DISPATCH_MATCH_DOC = op_doc(
+    "按发退货单行列出发货、开票、回款的数量和金额，以及未开票数量和未回款金额。",
+    (
+        "用法",
+        (
+            "date_from 必填，按发货日期取区间；date_to 缺省为 date；区间最多 366 天",
+            "可按客户 partner、存货 inv 过滤；include_unverified、include_closed、open_only 控制单据范围",
+            "invoice_date_from、invoice_date_to 只用来挑选发货行，行上的开票和回款仍是该行全部发票的合计",
+            "按 next 翻页；totals 覆盖整个过滤范围",
+        ),
+    ),
+    (
+        "规则",
+        (
+            "口径同 U8「发货单开票收款勾对表」：开票数量、开票金额、回款金额按该发货行的销售发票行合计，不含作废发票",
+            "open_invoice_qty = 发货数量 − 开票数量；开票结清和超开的行为 0；退货行为负数",
+            "open_receipt = 未开票金额 + 已开票金额 − 已回款金额（原币）",
+            "amount 结尾的字段中，不带 nat 的是原币（currency），带 nat 的是本币",
+            _DB,
+        ),
+    ),
+    ("权限", ("数据权限同发货单查询：客户、部门、业务员、销售类型、存货、仓库，逐行过滤",)),
+)

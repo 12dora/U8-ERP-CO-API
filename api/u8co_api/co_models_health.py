@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from u8co_api.co_models_license import PACKS_HELP, SOURCE_HELP, CoLicensePack, license_packs, license_source
+from u8co_api.co_models_stats import STATS_HEALTH_HELP, CoStatsWriterOut
 
 _OUT = ConfigDict(extra="ignore")
 _LICENSE_STATES = frozenset(("ok", "near", "full", "unknown"))
@@ -249,6 +250,7 @@ class CoHealthOut(BaseModel):
     compat: str | None = Field(None, description=COMPAT_HELP)
     compat_changes: int | None = Field(None, description=COMPAT_CHANGES_HELP)
     compat_checked_at: str | None = Field(None, description=COMPAT_AT_HELP)
+    stats: CoStatsWriterOut | None = Field(None, description=STATS_HEALTH_HELP)
 
     @field_validator("compat", mode="before")
     @classmethod

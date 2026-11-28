@@ -29,7 +29,7 @@ namespace U8Co
         // 该报表要遮的范围；不遮（或不是这些报表）返回 null。
         internal static ColScope ScopeOf(WorkItem item, string name)
         {
-            return SaleScope(item, name) ?? StockScope(item, name);
+            return SaleScope(item, name) ?? StockScope(item, name) ?? PermColumnIa.ScopeOf(name);
         }
 
         static ColScope SaleScope(WorkItem item, string name)

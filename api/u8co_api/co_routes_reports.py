@@ -71,6 +71,7 @@ from u8co_api.co_models_ic_reports import (
 from u8co_api.co_doctext import PAGE, op_doc
 from u8co_api.co_report_route import TAG_REPORT, report as _report
 from u8co_api.co_routes_reports_roles import ROLE_REPORT_ROUTES  # 按角色分族的报表
+from u8co_api.co_routes_reports_uap import UAP_REPORT_ROUTES  # 通用报表（U8 报表组件）
 from u8co_api.co_table import CoRoute
 
 _DB = "只查数据库，不调用 U8 组件"
@@ -384,4 +385,4 @@ REPORT_ROUTES = (
         runner=run_consolidation,
         keep_null=True,
     ),
-) + ROLE_REPORT_ROUTES
+) + ROLE_REPORT_ROUTES + UAP_REPORT_ROUTES

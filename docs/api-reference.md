@@ -40,6 +40,7 @@
 - [34. 经营管理查询](#34-经营管理查询)
 - [35. 其他单据和写入](#35-其他单据和写入)
 - [36. U8 兼容性自检 `compat/status`、`compat/check`](#36-u8-兼容性自检-compatstatuscompatcheck)
+- [37. 调用统计 `stats/*`（仅 API）](#37-调用统计-stats仅-api)
 
 ## 1. 两层接口
 
@@ -62,7 +63,7 @@
 
 ## 2. 公共字段
 
-除 `health`、`meta`、`compat/status` 外，每个请求都带：
+除 `health`、`meta`、`compat/status` 和 `stats/*`（§37）外，每个请求都带：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -89,6 +90,8 @@
 | POST | `meta/fields` | 读 | 字段标签：本账套单据模板里的中文名、类型、必填、枚举（§26） |
 | POST | `compat/status` | 读 | U8 兼容性自检的最近结果：不带账套和口令，不登录 U8（§36） |
 | POST | `compat/check` | 读 | U8 兼容性自检，立即检查并带出本账套库的结构探测：登录一次，须账套主管（§36） |
+| GET | `stats/usage` | 调用统计 | 调用次数、错误、耗时分布，按接口、报表、调用系统或账套合并（仅 API，§37） |
+| GET | `stats/candidates` | 调用统计 | 调用频繁或较慢、可考虑改做专用接口的通用报表（仅 API，§37） |
 | POST | `sale-orders/verify` | 写 | 销售订单审核、弃审（专用路由） |
 | POST | `dispatches/verify` | 写 | 蓝字发货单审核、弃审（专用路由） |
 | POST | `vouchers/load` | 读 | 读取单据 |
@@ -156,14 +159,22 @@
 | POST | `reports/order_execution`、`doc_trace` | 读 | 只读报表：订单执行、单据追溯（§19） |
 | POST | `reports/qm_indicators`、`qm_pass_rate` | 读 | 只读报表：来料、产品检验的指标统计、合格率（§19） |
 | POST | `reports/production_daily`、`mo_progress`、`mo_consumption` | 读 | 只读报表：产成品入库日报、生产订单完工状况、生产订单用料分析（§19） |
+| POST | `reports/mo_lines` | 读 | 只读报表：生产订单明细（订单行粒度，可翻页，§19） |
 | POST | `reports/stock_age` | 读 | 只读报表：库龄与呆滞分析，金额需存货核算查询权限（§19）；`stock_summary` 的 `include_amount` 同 |
 | POST | `reports/purchase_analysis`、`arrival_otif` | 读 | 只读报表：采购综合统计、采购到货时效（§19） |
 | POST | `reports/open_orders`、`sales_price_history`、`customer_churn` | 读 | 只读报表：销售订单执行、单据历史价格、客户新增 / 流失 / 下滑（§19） |
+| POST | `reports/dispatch_match` | 读 | 只读报表：发货单开票收款勾对（发货行粒度，可翻页，§19） |
 | POST | `reports/receipts_payments`、`notes_due`、`cash_flow` | 读 | 只读报表：收付款汇总、票据到期分析、现金流量统计（§19） |
+| POST | `reports/cash_flow_detail`、`cash_flow_vouchers` | 读 | 只读报表：现金流量明细表、现金流量凭证查询（§19） |
+| POST | `reports/bank_diary`、`cash_diary`、`funds_daily` | 读 | 只读报表：银行日记账、现金日记账、资金日报（§19） |
 | POST | `reports/close_check`、`ia_anomalies`、`cost_unit`、`ca_inputs` | 读 | 只读报表：月末结账检查、存货核算检查、完工产品单位成本、成本核算期间数据（§19） |
+| POST | `reports/cost_finished`、`cost_wip` | 读 | 只读报表：完工产品成本明细、在产品成本明细（§19） |
+| POST | `reports/ia_journal`、`ia_ledger`、`ia_en_summary` | 读 | 只读报表：存货流水账、存货明细账、发出商品汇总表（可翻页，§19） |
 | POST | `reports/opening_balance` | 读 | 只读报表：期初余额（库存、应收应付、总账，§19） |
 | POST | `reports/fa_changes`、`fa_depreciation` | 读 | 只读报表：固定资产变动单、按卡片和期间的折旧（§19） |
+| POST | `reports/arap_pending_vouchers`、`options` | 读 | 只读报表：待制单清单（可翻页）、系统选项（§19） |
 | POST | `reports/account_readiness` | 读 | 账套体检：账套是否具备各接口所需的模块与基础设置，逐项给出状态和修复提示（§30） |
+| POST | `reports/uap/catalog`、`reports/uap/describe`、`reports/uap/run` | 读 | 通用报表（低频）：用 U8 自己的报表组件查报表目录、过滤项并运行报表（§19） |
 | POST | `reports/mgmt/pnl`、`mgmt/meta`、`mgmt/sales`、`mgmt/arap_terms`、`mgmt/cash_stock` | 仅桥 | 单账套的经营管理报表（§34）。API 不直接开放，经下一行的 `/v1/co/mgmt/*` 按账套调用 |
 | POST | `mgmt/meta`、`mgmt/pnl`、`mgmt/sales`、`mgmt/arap`、`mgmt/cash_stock`、`mgmt/overview` | 经营管理 | 仅 API：1 到 8 个账套的经营管理查询，可合并（§34） |
 | POST | `reports/intercompany_match`、`reports/aggregate`、`reports/consolidation` | 经营管理 | 仅 API：公司间对账、多账套汇总、合并试算，按账套、往来单位返回数量和金额（§33） |
@@ -2451,7 +2462,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 `license`、`license_detail` 只统计桥自己会登录的子系统（桥用不到的包满了不影响 `license`），`license_packs` 列出全部产品包。`leases` 时 `near`、`full` 按包的数字算，已用 ≥ 总数也算 `full`。只有数字和子系统码，不含授权方信息。
 
-API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`、`license_detail`、`license_source`、`license_packs`、`write_policy`、`read_only_accounts`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`（桥未报告或值为 `null` 时省略，例如桥还没完成第一次探测时没有 `compat_checked_at`），另有本服务的 `api_write_policy`（配了 `U8CO_WRITE_POLICY_FILE` 时，形状同 `write_policy`）和 `api_read_only_accounts`（配了 `U8CO_READONLY_ACCOUNTS` 时）。API 校验桥给的值：`license` 只收上面四个值；`license_detail` 只收两位大写字母的子系统码和三个非负整数；`license_source` 只收 `leases`、`tasklog`；`license_packs` 的包码和模块码只收两位大写字母或数字，`used`、`limit` 须为非负整数、`modules` 须为列表，最多 32 个包、每包 16 个子系统；`write_policy`、`wedged_logins` 形状不对整项丢掉；`compat` 只收 `pending`、`ok`、`drift`、`no_baseline`、`unknown`，`compat_changes` 须为非负整数；其余丢掉。桥不可达一律 503 `unavailable`，不计入调用方的每分钟次数。配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`，见 configuration.md）时多一个 `routes` 数组，每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`，不可用时带错误码 `error`；顶层字段只描述缺省桥，某个分流桥不通不影响整体状态码。分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`。
+API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`、`license_detail`、`license_source`、`license_packs`、`write_policy`、`read_only_accounts`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`（桥未报告或值为 `null` 时省略，例如桥还没完成第一次探测时没有 `compat_checked_at`），另有本服务的 `api_write_policy`（配了 `U8CO_WRITE_POLICY_FILE` 时，形状同 `write_policy`）和 `api_read_only_accounts`（配了 `U8CO_READONLY_ACCOUNTS` 时）。API 校验桥给的值：`license` 只收上面四个值；`license_detail` 只收两位大写字母的子系统码和三个非负整数；`license_source` 只收 `leases`、`tasklog`；`license_packs` 的包码和模块码只收两位大写字母或数字，`used`、`limit` 须为非负整数、`modules` 须为列表，最多 32 个包、每包 16 个子系统；`write_policy`、`wedged_logins` 形状不对整项丢掉；`compat` 只收 `pending`、`ok`、`drift`、`no_baseline`、`unknown`，`compat_changes` 须为非负整数；其余丢掉。本服务另给 `stats`（调用统计写入状态，§37）。桥不可达一律 503 `unavailable`，不计入调用方的每分钟次数。配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`，见 configuration.md）时多一个 `routes` 数组，每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`，不可用时带错误码 `error`；顶层字段只描述缺省桥，某个分流桥不通不影响整体状态码。分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`。
 
 `login-check`：`{"ok":true,"operator","operator_name"}`，`operator_name` 是 U8 的操作员姓名。
 
@@ -2468,6 +2479,7 @@ API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`�
 | 两个都没有 | 无 | 403 `forbidden`「无权使用 CO 接口」 |
 | 经营管理权限（信任项的 `mgmt_claim` 声明为 `true`，或 `scope` 含 `mgmt_scope`） | 经营管理查询 `/v1/co/mgmt/*`（§34），公司间对账、多账套汇总、合并试算 `reports/intercompany_match`、`aggregate`、`consolidation`（§33）。写权限不代替它 | 403 `mgmt_forbidden`「无权查询经营管理数据」 |
 | 信任项写了 `perm_evaluate: true`，且令牌有读或写权限 | `perm/evaluate`（查别的操作员的权限）。桥上另按 `permEvaluateOperators` 校验 | 403 `forbidden`「无权查询其他操作员的权限」，不访问桥 |
+| 信任项写了 `stats: true`，且令牌有读或写权限 | `stats/usage`、`stats/candidates`（调用统计，§37）。写权限、经营管理权限都不代替它 | 403 `forbidden`「无权查询调用统计」 |
 
 读写登记表只有一张：`api/u8co_api/co_access.py` 的 `ACCESS`，没登记的路由按写处理。
 
@@ -2484,7 +2496,7 @@ API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`�
 
 ### 不需要令牌的路由
 
-`GET /healthz` 返回 `{"ok":true,"configured":…}`，`configured` 表示 CO 已启用且桥地址和密钥都已配置。配了按账套分流的桥时多一个 `bridge_routes`（分流桥个数）。已配置时另有 `bridge` 和 `bridge_checked_at`：缺省桥的可达性，由后台线程每 30 秒探测一次（不签名地 `GET /u8co/v1/health`，超时 3 秒），请求本身不访问桥。`bridge` 为 `pending`（第一次探测还没完成，`bridge_checked_at` 为 `null`）、`ok`（桥回 200）、`unhealthy`（桥回 503，自己报不健康）、`unreachable`（其他状态、连不上或超时）；`bridge_checked_at` 是最近一次探测的时间（UTC，如 `2026-01-01T00:00:00Z`）。不论桥状态如何，本端点都回 HTTP 200，不列账套号，只用于容器和负载均衡的存活检查，以及监控对桥的可达性告警（`bridge` 不是 `ok`）。分流桥不探测，见 `/v1/co/health` 的 `routes`。`/docs`、`/redoc`、`/openapi.json` 都是 404。
+`GET /healthz` 返回 `{"ok":true,"configured":…}`，`configured` 表示 CO 已启用且桥地址和密钥都已配置。配了按账套分流的桥时多一个 `bridge_routes`（分流桥个数）。已配置时另有 `bridge` 和 `bridge_checked_at`：缺省桥的可达性，由后台线程每 30 秒探测一次（不签名地 `GET /u8co/v1/health`，超时 3 秒），请求本身不访问桥。`bridge` 为 `pending`（第一次探测还没完成，`bridge_checked_at` 为 `null`）、`ok`（桥回 200）、`unhealthy`（桥回 503，自己报不健康）、`unreachable`（其他状态、连不上或超时）；`bridge_checked_at` 是最近一次探测的时间（UTC，如 `2026-01-01T00:00:00Z`）。不论桥状态如何，本端点都回 HTTP 200，不列账套号，只用于容器和负载均衡的存活检查，以及监控对桥的可达性告警（`bridge` 不是 `ok`）。分流桥不探测，见 `/v1/co/health` 的 `routes`。启用了调用统计时另有 `stats`（`ok`、`degraded`，§37）。`/docs`、`/redoc`、`/openapi.json` 都是 404。
 
 ### 离线接口参考页
 
@@ -2645,6 +2657,8 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `gl_balance`、`gl_aux_balance`、`gl_detail` | GL |
 | `arap_balance`、`arap_aging`、`arap_detail` | 按 `side`：AR 或 AP |
 | `arap_writeoffs` | 按 `flag`：AR 或 AP |
+| `arap_pending_vouchers` | 按 `flag`：AR 或 AP |
+| `options` | GL |
 | `order_execution` | 销售订单 SA，采购订单 PU |
 | `doc_trace` | 同起点单据的 `vouchers/load` |
 | `stock_ledger`、`stock_summary`、`position_stock`、`batch_stock` | ST |
@@ -2655,9 +2669,15 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `mo_progress`、`mo_consumption` | 同生产订单的 `vouchers/load` |
 | `purchase_analysis`、`arrival_otif` | PU |
 | `open_orders`、`sales_price_history`、`customer_churn` | SA |
+| `dispatch_match` | SA |
+| `mo_lines` | MO |
 | `receipts_payments`、`notes_due` | 按 `side`：AR 或 AP |
 | `cash_flow`、`close_check`、`cost_unit`、`ca_inputs` | GL |
+| `cost_finished`、`cost_wip` | GL |
+| `cash_flow_detail`、`cash_flow_vouchers` | GL |
+| `bank_diary`、`cash_diary`、`funds_daily` | GL |
 | `ia_anomalies` | IA |
+| `ia_journal`、`ia_ledger`、`ia_en_summary` | IA |
 
 公共约定：
 
@@ -2681,6 +2701,8 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `arap_aging` | 应收账龄分析 `AR060301` 或 UAP 报表视图「查询:应收账龄分析」`AR[__]bdfd5d21-763b-4d7b-a6ae-eb3abb026f91_001_01`（应付 `AP060301` / `AP[__]5d20e375-da98-4d59-a5a5-345d9123f2d0_002_01`） |
 | `arap_detail` | 应收明细账 `AR060202_01`、对账单 `AR060203_01`、总账表 `AR060201_01`（应付同理） |
 | `arap_writeoffs` | 应收核销明细表 `AR060107`、手工核销 `AR050201`、选择收款 `AR0503`、取消操作 `AR0807`（应付 `AP060107`、`AP050201`、`AP0503`、`AP0807`） |
+| `arap_pending_vouchers` | 应收生成凭证列表查询 `AR0402`（应付 `AP0402`） |
+| `options` | 按 `sys_id` 的选项查询：总账 `GL010801`、应收 `AR0808`、应付 `AP0808`、销售 `SA0201`、采购 `PU0205`、库存 `ST0000001`、存货核算 `IA000001`、成本 `CA010101` |
 | `opening_balance` | 见「期初余额」 |
 | `bom` | `BO01001Q` |
 | `order_execution` | 销售订单 `SA03010104` / `SA03010201` 或采购订单 `PU0310`，再按 `type` 要求对应类型 |
@@ -2699,19 +2721,31 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `production_daily` | 产成品入库单查询 `ASM0301` |
 | `mo_progress` | `MO04005_01` |
 | `mo_consumption` | `MO04005_01`、`MO03005Q` |
+| `mo_lines` | `MO04002_01` |
 | `stock_age` | `ST020205_01`、`ST020204_01`；金额另需存货核算 `IA3011_01`，没有时金额为 `null`，响应带 `masked_fields: ["amount"]`（`stock_summary` 的 `include_amount` 同） |
 | `purchase_analysis` | `PU050307_01` |
 | `arrival_otif` | `PU050314_01` |
 | `open_orders` | `SA030105_01` |
 | `sales_price_history` | `SA031209`、`SA040401_01` |
 | `customer_churn` | `SA040401_01` |
+| `dispatch_match` | `SA040405_01` |
 | `receipts_payments` | 收款单查询 `AR0601031`（`side=ap` 为付款单查询 `AP0601031`） |
 | `notes_due` | 应收 `AR212013`、`AR2231`（`side=ap` 为 `AP212013`、`AP2231`） |
 | `cash_flow` | `GL1302`、`GL1301` |
+| `cash_flow_detail` | `GL1301` |
+| `cash_flow_vouchers` | `GL0214` |
+| `bank_diary` | 银行日记账查询 `GL040301` |
+| `cash_diary` | 现金日记账查询 `GL040101` |
+| `funds_daily` | 资金日报查询 `GL040501` |
 | `close_check` | 同 `close_status` |
 | `ia_anomalies` | `IA3017_01`、`IA3011_01` |
+| `ia_journal` | 流水账查询 `IA3004_01` |
+| `ia_ledger` | 存货明细账查询 `IA3002_01` |
+| `ia_en_summary` | 发出商品汇总表查询 `IA3018_01` |
 | `cost_unit` | `CA0504_01`、`CA0512` |
 | `ca_inputs` | 按所读的表：人工费用 `CA0303`、折旧费用 `CA0304`、制造费用 `CA0305`、工时统计与工时日报 `CA0308`、完工产品产量统计 `CA0309`、在产品约当 `CA0314`、自定义分配项目 `CA0315`；所读的每张表都要有，缺一张 403 |
+| `cost_finished` | 完工产品成本明细表查询 `CA0512_01` |
+| `cost_wip` | 在产品成本明细表查询 `CA0513_01` |
 
 数据权限见 §22，各报表的过滤对象在各小节说明。
 
@@ -2838,6 +2872,51 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 
 客户端命令：`report-close-status`、`report-gl-balance`、`report-gl-aux`、`report-gl-detail`（`--period-from`/`--period-to` 或 `--date-from`/`--date-to`，`--exact` 不含下级科目，`--include-unposted`，`--customer`、`--vendor`、`--dept`、`--person`、`--project`、`--project-class`）、`report-arap-balance`、`report-arap-aging`（`--buckets 30,60,90`、`--group-by person`、`--person` 可重复、`--overdue-only`、`--default-credit-days 30`）、`report-arap-detail`（`--partner` 可重复、`--include-writeoff`）、`report-bom`。往来报表的 `--account`、`--exclude-account` 可重复，`--include-zero` 保留余额为 0 的单位。
 
+### `bank_diary` 银行日记账、`cash_diary` 现金日记账
+
+两个接口的参数和响应相同，只是科目属性不同：`bank_diary` 查银行科目（`code.bbank`），`cash_diary` 查现金科目（`code.bcash`）。科目按这两个属性认定，与编码无关。登录子系统 GL。
+
+| 字段 | 说明 |
+| --- | --- |
+| `code` | 必填，科目编码。该年度没有这个科目、或科目没有本接口要求的属性时 400 `bad_request`（`field` 为 `code`） |
+| `include_sub` | 缺省 true：`code` 及其下级中带该属性的末级科目；false 只查 `code` 本身，须是末级科目，否则 400 |
+| `fiscal_year`、`period_from`、`period_to`、`date_from`、`date_to` | 同 `gl_detail`：期间与日期二选一，日期须在同一年度 |
+| `include_unposted` | 含未记账凭证（不含作废），缺省 false。起始期间之前的计入期初，区间内的列为分录（`posted` 为 false） |
+| `cashier_signed_only` | 只列出纳已签字的分录，缺省 false。合计和余额按列出的分录累计，期初不受影响 |
+| `include_adjust` | 含期间大于 12 的记录，缺省 false。这类记录是 U8 在账套库里另存的行（如跨年保留的银行对账记录），不在科目总账里；为 true 时列在 12 期之后并计入合计和余额，期末余额与总账不同 |
+| `after`、`limit` | 翻页，`limit` 1 到 1000，缺省 200 |
+
+响应顶层回显查询条件，另有 `name`、`leaf`，全部科目合计的 `open_dir`、`open_debit`、`open_credit`、`total_debit`、`total_credit`、`close_dir`、`close_debit`、`close_credit`、`line_count`（整个区间的，每页相同），`accounts`、`items`、`next`。
+
+- `accounts` 按编码列出本次查询的末级科目：`code`、`name`、`currency`，以及本科目的期初、借贷合计、期末和 `line_count`。每页都给全部科目。
+- `items` 按科目、期间、日期、凭证类别、凭证号、分录号排序：`period`、`date`、`sign`、`no`、`entry`、`account`、`account_name`、`digest`、`debit`、`credit`、`dir`、`balance`、`posted`、`settle`、`settle_name`（结算方式）、`ticket_no`、`ticket_date`（票据号、票据日期）、`contra`（对方科目）、`cashier`（出纳签字人）、`currency`、`debit_fc`、`credit_fc`、`rate`。科目未设币种时后四项为 null。
+- `dir`、`balance` 是本科目的滚动余额：换科目时从该科目的期初起算，翻页后由桥按游标重算。
+- 只返回分录，不返回日小计、月计、累计行。
+- 期初规则同 `gl_detail`。同一末级科目、同一区间和记账范围下（不用 `cashier_signed_only`、`include_adjust`），期初、合计、期末和分录与 `gl_detail` 一致。
+
+数据权限同 `gl_detail`：分录和辅助总账按科目与各辅助项过滤，科目总账只按科目过滤；科目只在「明细账查询权限控制到科目」打开时受控。科目受控时，操作员对 `code` 没有权限、且（`include_sub` 为 true 时）对其下带该属性的末级科目也都没有权限，返回 403 `forbidden`，科目是否存在、名称和属性都不返回。字段权限不遮蔽。
+
+### `funds_daily` 资金日报
+
+一个日期各现金、银行科目的昨日余额、当日借贷发生额和笔数。登录子系统 GL。不分页，不带 `fiscal_year`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `date` | 必填，报表日期，同时作为登录日期；年度和期间取自这一天 |
+| `include_unposted` | 含未记账凭证（不含作废），缺省 false |
+| `kind` | `bank` 银行科目、`cash` 现金科目、`both` 两类（缺省） |
+| `grade_from`、`grade_to` | 输出的科目级次，1 到 9，缺省全部 |
+| `activity` | `moved`（缺省）只列当日有发生的科目（本币、外币发生额或笔数任一不为 0）；`nonzero` 本币或外币有余额，或当日有发生；`all` 全部 |
+
+响应 `{"ok":true,"date","fiscal_year","period","include_unposted","kind","grade_from","grade_to","activity","count","totals","items"}`。`items` 按编码排序：`code`、`name`、`grade`、`leaf`、`bank`、`cash`、`currency`、`opening`、`debit`、`credit`、`closing`、`debit_count`、`credit_count`，设了币种的科目另有 `opening_fc`、`debit_fc`、`credit_fc`、`closing_fc`（其他科目为 null）。
+
+- 金额借方为正、贷方为负；`opening` 是报表日期之前的余额，`closing = opening + debit − credit`。
+- 非末级科目由其下级末级科目汇总。`totals` 只合计末级科目（`opening`、`debit`、`credit`、`closing`、`debit_count`、`credit_count`），不受级次和 `activity` 影响。
+- 笔数分别是当日借方、贷方不为 0 的分录条数。标错凭证的分录计入金额、不计笔数，与 U8 资金日报一致。
+- 结果超过 2000 行返回 400，请用 `grade_from` / `grade_to` 缩小级次范围。
+
+数据权限同 `gl_detail`；受限时上级科目只汇总可查询的分录和科目。字段权限不遮蔽。
+
 ### `order_execution` 订单执行
 
 逐行列出订单的数量、金额和执行进度。执行数取 U8 订单行上的累计列（由 U8 回写），桥不另外汇总下游单据。
@@ -2927,7 +3006,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 
 ### `stock_summary` 收发存汇总表
 
-必填 `date_from`；可选 `date_to`、`wh`、`inv`、`inv_class`（存货分类编码前缀，含下级）、`by_wh`（缺省 true 按存货 + 仓库分行，false 每个存货一行）、`include_unverified`、`nonzero`（缺省 true，去掉期初、入库、出库都为 0 的行）、`include_amount`（缺省 false，见下）、`after`、`limit`（1 到 1000，缺省 200）。
+必填 `date_from`；可选 `date_to`、`wh`、`inv`、`inv_class`（存货分类编码前缀，含下级）、`by_wh`（缺省 true 按存货 + 仓库分行，false 每个存货一行）、`include_unverified`、`nonzero`（缺省 true，按数量去掉期初、入库、出库都为 0 的行；带 `include_amount` 时只调金额、不动数量的行（如存货核算的调整单）也被去掉，要与存货核算金额合计一致请传 false）、`include_amount`（缺省 false，见下）、`after`、`limit`（1 到 1000，缺省 200）。
 
 每项 `inv_code`、`inv_name`、`inv_std`、`inv_class`、`unit`（计量单位名）、`wh_code`、`wh_name`（`by_wh=false` 时为 null）、`opening`、`in_qty`、`out_qty`、`closing`（= 期初 + 入 − 出）。按存货、仓库编码排序。数量来自已审核的收发记录；`date_to` 为今天时 `closing` 等于现存量。
 
@@ -3060,6 +3139,59 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 `cancellable` 与取消核销用同一套判断，顺序和消息相同：超过 500 行、不是一张收付款单对单据的核销、已制单、涉及合同、外币、跨期间、收付款单或单据找不到、采购发票被网络锁定、期间已结账、之后还有其他处理（同取消核销，见 §12）、应收一侧账套里有未审核的收款单。只读判断不加锁，结果是查询时刻的快照，取消时桥在事务里带锁重查。
 
 数据权限按客户或供应商（`cDwCode`），越权的批次不列。
+
+### `arap_pending_vouchers` 待制单清单
+
+应收或应付已审核登记、还没有生成凭证的单据和处理批次（U8「生成凭证」的工作清单），每行直接给出制单接口的入参。
+
+| 字段 | 说明 |
+| --- | --- |
+| `flag` | 必填。`AR` 应收（`Ar_Detail`），`AP` 应付（`Ap_Detail`） |
+| `date_from`、`date_to` | 登记日期（`dRegDate`）区间，含两端；缺省为登录月份首日、末日（只给一端时另一端同样取登录月份）。超过 366 天 400 |
+| `kind` | `bill` 单据、`process` 往来处理、`writeoff` 核销；缺省全部 |
+| `partner` | 客户或供应商编码等于。整张单据（整批）里有该往来单位就列出，金额仍是整张（整批）的；此时不列计提坏账（没有往来单位） |
+| `after`、`limit` | 翻页，`limit` 1 到 200，缺省 50 |
+
+单据按未制单明细中最早的登记日期归入区间，`reg_date`、`amount` 按整张单据的未制单明细计算，同一单据不会在两个不重叠的区间重复出现。
+
+按登记日期、类别（单据、处理、核销）、单据类型与单号（批次是批次号与处理类型）升序。
+
+响应 `{"ok":true,"flag","date_from","date_to","items","counts","next"}`。`counts` 是整个筛选范围内各类别的行数（只含请求的类别），与翻页无关。每项：
+
+| 字段 | 说明 |
+| --- | --- |
+| `class` | `bill`、`process`、`writeoff` |
+| `vouch_type`、`proc_style` | 单据行给单据类型（`cVouchType`），批次行给处理类型（`cProcStyle`），另一个为 null |
+| `kind`、`id` | 单据行：`arap/voucher` 的 `type` 和 `id`（单据主键）。不支持制单的单据类型和批次行为 null |
+| `cancel_no` | 批次行的处理号，放进 `arap/process/voucher` 的 `cancel_nos`；单据行为 null |
+| `code` | 单号或处理号 |
+| `partner` | 往来单位编码；涉及多个时为 null |
+| `reg_date`、`period` | 登记日期、期间（`iPeriod`；计提坏账为计提月份） |
+| `amount` | 本币，两位小数。单据按自身方向记（红字为负，收付款单、退款单按单据金额记正数）；批次取借方、贷方两列正数合计中较大的一个（全为负数时取负数合计），汇兑损益是往来余额调整额（应收借减贷、应付贷减借），计提坏账是计提额 |
+| `voucherable`、`route`、`reason` | 能否用本服务制单；能时 `route` 为 `arap/voucher` 或 `arap/process/voucher`、`reason` 为 null，不能时 `route` 为 null、`reason` 是原因 |
+
+- 单据行的类型对应：应收 销售发票 `26` / `27` → `sale_invoice`，应收单 `R0` → `ar_bill`，收款单 `48` → `ar_receipt`，退款 `49` → `ar_refund`；应付 采购发票 `01` / `02` → `purchase_invoice`，应付单 `P0` → `ap_bill`，付款单 `49` → `ap_payment`，退款 `48` → `ap_refund`。只列审核登记（期间大于 0）的单据。
+- 处理批次按处理号前缀归应收或应付一侧（应收冲应付在 `flag=AR`，应付冲应收在 `flag=AP`）。
+- 不能制单的情况：核销批次；单据类型、处理类型或处理号不在两个制单接口的范围内；只对测试账套开放的处理（汇兑损益、坏账处理、应付票据）；外币单据、红字单据（退款单除外）、现结发票、已用于坏账收回的收款单、部分行已制单、登记期间应收（应付）已结账、计提坏账金额为 0 或参数行异常、票据处理记录缺失或不完整（含有贴现利息、没有银行科目）等。判断与制单接口读单据时的检查一致，只读不加锁，是查询时刻的快照。
+- `voucherable` 不检查制单日期：`voucher_date`（缺省单据日期或最晚的处理日期）须在登录年度内，该期间总账和应收（应付）未结账。生成分录时的科目、辅助核算、现金流量项目、凭证类别和重复凭证检查也在制单时进行。汇兑损益制单另需 `pl_code`。
+- 未制单按往来明细 `cPZid` 为空（NULL）认定。
+- 数据权限按客户或供应商（`cDwCode`），部门、业务员有值时一并检查；整张单据（整批）在本侧往来明细上的行都有权限才列出和计数。
+
+### `options` 系统选项
+
+按子系统读取 U8 系统选项（`AccInformation`）。
+
+| 字段 | 说明 |
+| --- | --- |
+| `sys_id` | `GL`（缺省）、`AR`、`AP`、`SA`、`PU`、`ST`、`IA`、`CA` |
+| `names` | 只取这些选项名（`cName`），1 到 200 个；缺省全部 |
+| `fiscal_year` | 2000 到 2099。给出时只读该年度的分年度选项（`AccInformation_Year`），不与当前选项合并；不给时读当前选项。账套库年度仍是公共字段 `year` |
+
+一次返回全部结果，不收 `after`、`limit`。响应 `{"ok":true,"sys_id","fiscal_year","items"}`，按选项编号、选项名排序；每项 `name`、`id`、`caption`（U8 的选项标题）、`type`（`cType`）、`value`（`cValue`）、`default`（`cDefault`）、`visible`、`enabled`。
+
+- `value`、`default` 是库里的原始文本，不做类型转换：布尔值写法不统一（`True`、`false`、`1`、`0` 等），`value` 为空时 U8 界面按 `default` 显示。库里为 NULL 的为 null。
+- 选项名含 `pwd`、`password`、`passwd`、`psw`、`secret`、`key`（不分大小写）的按口令、密钥处理：`value`、`default` 为 null，该项另有 `redacted: true`。
+- 界面上隐藏的选项（`visible` 为 false）也返回。没有记录级和字段级权限。
 
 ### `fa_changes` 固定资产变动单
 
@@ -3216,6 +3348,25 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 - 母件的 `mo_count`、`mo_qty`、`qualified_in` 在各子件行上重复，已先按订单行合计再连子件，不会被子件行数翻倍。
 - 标准单耗 = `bom_qty ÷ mo_qty`，实际单耗 = `issued_qty ÷ qualified_in`，由调用方算。实际领用取 `IssQty` 而不汇总材料出库单：出库单的 `iMPoIds` 关联在订单被修改后可能指向已删除的子件。子件与母件的单位可能不同（如 KG、千克），按 `comp_unit` 换算。
 
+### `mo_lines` 生产订单明细
+
+按订单行列出生产订单明细，可翻页读全；登录子系统 MO，功能权限 `MO04002_01`，数据权限同 `mo_progress`（按订单行过滤），没有字段遮蔽。
+
+| 字段 | 说明 |
+| --- | --- |
+| `date_field` | `date_from`、`date_to` 按哪个日期取区间：`create` 订单制单日期（缺省，`mom_order.CreateDate`）、`start` 订单行开工日期（`mom_morder.StartDate`） |
+| `date_from`、`date_to` | `date_from` 必填，`date_to` 缺省为 `date`；区间最多 366 天，超过时 400 |
+| `inv` | 产品存货编码，1 到 20 个 |
+| `mo_code`、`dept` | 生产订单号、生产部门编码（等于） |
+| `status` | 数组，取值 `planned`、`open`、`closed`（同 `mo_progress`），缺省全部 |
+| `include_issued` | true 时每项另给 `issued_qty`，缺省 false |
+| `after`、`limit` | 翻页；`limit` 1 到 1000，缺省 200 |
+
+响应 `{"ok":true,"date_field","date_from","date_to","items","next"}`。按所选日期、订单、订单行升序，游标不能跨 `date_field` 使用（400）。每项 `mo_id`、`line_id`（订单行 `MoDId`）、`mo_code`、`mo_line`、`create_date`、`start_date`、`due_date`、`inv_code`、`inv_name`、`inv_std`、`unit`、`dept_code`、`dept_name`、`wh_code`、`wh_name`（预入仓库）、`qty`（订单数量）、`qualified_in`（合格入库数量累计）、`declared_qty`（报检数量）、`status`、`closed`。
+
+- `issued_qty` 是该订单行各子件已领数量（`mom_moallocate.IssQty`）直接相加，副产品不计；子件计量单位不同时只用来判断是否领过料，按子件分析用 `mo_consumption`。
+- U8「生产订单明细表」（`MO04002`）只列已审核且未关闭的订单行，日期条件是开工日期：`date_field=start`、`status=["open"]` 为同一范围。
+
 ### `stock_age` 库龄分析
 
 按（存货，仓库）列出现存量的库龄、呆滞和库存金额，并给出库龄分段合计、呆滞合计和总计。登录日期（`date`）作为计算日期。登录子系统 ST，数据权限按仓库 `cWhCode`、存货 `cInvCode`。
@@ -3358,17 +3509,55 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 - `declining`：两个窗口都有发票，基线收入为正，且当前月均收入 < 基线月均收入 × (100 − `decline_pct`) ÷ 100。月均 = 窗口收入 ÷ 窗口月数；窗口恰好是整月时月数取整数，否则按天数 ÷ 30.4375。按月均收入下降额从大到小。
 - 窗口内有发票的客户超过 20000 个时 400，请缩短日期范围或回看月数。
 
+### `dispatch_match` 发货单开票收款勾对
+
+按发退货单行列出发货、开票、回款和未结数量金额，口径同 U8「发货单开票收款勾对表」。登录子系统 SA，功能权限 `SA040405_01`；数据权限同发货单查询（客户、部门、业务员、销售类型、存货、仓库，逐行过滤），没有字段遮蔽。
+
+| 字段 | 说明 |
+| --- | --- |
+| `date_from`、`date_to` | 发货日期（含两端）。`date_from` 必填，`date_to` 缺省为 `date`；区间最多 366 天，超过时 400 |
+| `partner` | 客户编码 |
+| `inv` | 存货编码，1 到 20 个 |
+| `include_unverified` | 含未审核的发退货单，缺省 false |
+| `include_closed` | 含已关闭（表头关闭人非空）的发退货单，缺省 true |
+| `open_only` | true 时只要 `open_invoice_qty` 或 `open_receipt` 不为 0 的行，缺省 false |
+| `invoice_date_from`、`invoice_date_to` | 只要有发票日期落在区间内的发货行；行上的开票、回款仍是该行全部发票的合计 |
+| `after`、`limit` | 翻页；`limit` 1 到 1000，缺省 200 |
+
+响应 `{"ok":true,"date_from","date_to","items","totals","next"}`，按发货日期、单据、行升序。每项：
+
+| 键 | 说明（U8 报表栏目） |
+| --- | --- |
+| `id`、`line_id`、`row_no`、`code`、`date` | 发退货单 `DLID`、行 `iDLsID`、行号、单号、发货日期 |
+| `return`、`verified`、`closed` | 退货、已审核、已关闭 |
+| `partner`、`partner_name`、`dept_code`、`person_code`、`sale_type`、`currency`、`wh_code`、`inv_code`、`inv_name`、`inv_std` | 单据与存货信息 |
+| `shipped_qty` | 发货数量 |
+| `shipped_amount`、`shipped_nat_amount` | 发货含税金额原币、本币 |
+| `shipped_net_amount`、`shipped_nat_net_amount` | 发货无税金额原币、本币 |
+| `invoiced_qty`、`invoiced_amount`、`invoiced_nat_amount` | 开票数量、开票金额原币、本币（价税合计） |
+| `received_amount`、`received_nat_amount` | 回款金额原币、本币 |
+| `open_invoice_qty` | 未开票数量 = 发货数量 − 开票数量；开票结清、超开时 0，退货行为负 |
+| `open_receipt` | 未回款金额原币 = 未开票金额 + 发货行累计开票金额 − 发货行累计回款 |
+
+`totals` 覆盖整个过滤范围（不受翻页影响）：`count`、`shipped_qty`、`shipped_nat_amount`、`invoiced_qty`、`invoiced_nat_amount`、`received_nat_amount`。
+
+- 开票和回款按发货行的销售发票行合计，不含作废发票；开票是否复核不区分。
+- 选配件的子件行、数量和含税金额都为 0 的行不列。
+- 无需开票的退货行，未开票金额按原发货行含税单价计算。
+
 ### 收付款与现金流报表
 
-`receipts_payments`（收付款汇总）、`notes_due`（到期票据）、`cash_flow`（现金流量统计）。单账套聚合结果，不翻页：前两张用 `limit` 截断（`count`、`truncated`），`totals` 覆盖全部符合条件的记录，不受 `limit` 影响。金额是本币两位小数，日期 `yyyy-MM-dd`，月份 `yyyy-MM`。登录子系统：前两张按 `side`（`ar` 用 AR，`ap` 用 AP），`cash_flow` 用 GL。
+`receipts_payments`（收付款汇总）、`notes_due`（到期票据）、`cash_flow`（现金流量统计）。单账套聚合结果，不翻页：前两张用 `limit` 截断（`count`、`truncated`），`totals` 覆盖全部符合条件的记录，不受 `limit` 影响。`cash_flow_detail`（现金流量明细表）、`cash_flow_vouchers`（现金流量凭证查询）按 `limit`、`after` 翻页。金额是本币两位小数，日期 `yyyy-MM-dd`，月份 `yyyy-MM`。登录子系统：前两张按 `side`（`ar` 用 AR，`ap` 用 AP），现金流量三张用 GL。
 
 | 报表 | 功能权限（任一） | 数据权限 |
 | --- | --- | --- |
 | `receipts_payments` 应收 / 应付 | 收款单查询 `AR0601031` / 付款单查询 `AP0601031` | 往来单位（必需，`cDwCode`）、部门（可空，`cDeptCode`）、业务员（可空，`cPerson`） |
 | `notes_due` 应收 / 应付 | `AR212013`、`AR2231` / `AP212013`、`AP2231` | 往来单位（可空，`cDwCode`） |
 | `cash_flow` | `GL1302`、`GL1301` | 无 |
+| `cash_flow_detail` | `GL1301` | 科目（分录科目，仅总账选项「明细账查询权限控制到科目」打开时） |
+| `cash_flow_vouchers` | `GL0214` | 同 `cash_flow_detail` |
 
-数据权限条件加在单据（票据）表头上：列表变少照常 200。字段权限只对 `receipts_payments` 生效，见 §22。
+数据权限条件加在单据（票据）表头或凭证分录上：列表变少照常 200。字段权限只对 `receipts_payments` 生效，见 §22。
 
 ### `receipts_payments` 收付款汇总
 
@@ -3423,8 +3612,85 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 
 - 来源是凭证的现金流量表 `GL_CashTable`，项目档案 `fitemss98`。项目挂在对方科目分录上：流入类金额 = 贷方 − 借方，流出类 = 借方 − 贷方，所以正常收入、支出都是正数，冲销、红字和汇兑调整为负；项目不在档案里时按贷方 − 借方。
 - 只汇总凭证上已指定的项目，不推算「现金及现金等价物净增加额」，也不按流入、流出分类小计；需要时按 `class_code`、`direction` 自行相加。
-- `unassigned`：范围内库存现金、银行存款、其他货币资金（1001、1002、1012 及其下级）分录借贷净额不为 0、却没指定任何现金流量项目的凭证，`vouchers` 是张数，`amount` 是每张凭证净额的绝对值之和；现金账户之间互转（净额为 0）的不计。
+- `unassigned`：范围内现金和银行科目（科目档案勾选「现金科目」或「银行科目」的末级科目）分录借贷净额不为 0、却没指定任何现金流量项目的凭证，`vouchers` 是张数，`amount` 是每张凭证净额的绝对值之和；这些科目之间互转（净额为 0）的不计。哪些科目算现金和银行科目以账套科目档案为准。
 - 未与 U8 客户端「现金流量统计表」逐项核对；UFO 报表定义不在数据库里，本接口是按凭证项目的直接汇总。
+
+### `cash_flow_detail` 现金流量明细表
+
+逐条列出凭证分录上指定的现金流量项目。登录子系统 GL，功能权限 `GL1301`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `fiscal_year`、`period_from`、`period_to`、`include_unposted` | 同 `cash_flow` |
+| `item` | 只查一个现金流量项目，1 到 60 个字符 |
+| `after` | 上一页的 `next`；翻页时其他条件保持不变 |
+| `limit` | 每页行数，1 到 1000，缺省 200 |
+
+响应 `{"ok":true,"fiscal_year","period_from","period_to","include_unposted","item","items","next"}`（没给 `item` 时它为 null）。`items` 按期间、制单日期、凭证类别、凭证号、分录号、项目排序，每项 `period`、`date`（制单日期）、`sign`（凭证类别字）、`no`、`entry`（分录号）、`account`（分录科目）、`digest`、`item`、`item_name`、`class_code`（一级分类编码）、`direction`（`in`、`out`，项目不在档案里时为 null）、`debit`、`credit`（该项目的借贷金额）、`amount`、`posted`。
+
+- 一行是一条分录上的一个现金流量项目指定（`GL_CashTable`），作废凭证不列。`amount` 的正负规则同 `cash_flow`：流入类 = `credit − debit`，流出类 = `debit − credit`。
+- 与 `cash_flow` 一致：相同的 `fiscal_year`、期间和 `include_unposted` 下，按 `item` 和 `period` 对 `amount` 求和，等于 `cash_flow` 的 `items[].periods`。受科目数据权限限制时只含可查询科目的分录，合计可能小于 `cash_flow`。
+- 数据权限：总账选项「明细账查询权限控制到科目」打开时按分录科目过滤；关闭时不过滤。字段权限不遮蔽。
+- 未与 U8 客户端「现金流量明细表」逐项核对。
+
+### `cash_flow_vouchers` 现金流量凭证查询
+
+列出指定了现金流量项目的凭证，一张凭证一行。登录子系统 GL，功能权限 `GL0214`。
+
+请求字段同 `cash_flow_detail`；`limit` 是每页凭证张数。响应字段同上，`items` 按期间、凭证类别、凭证号排序，每项 `period`、`sign`、`no`、`date`、`posted`、`digest`（第一条分录的摘要）、`cash_items`（按项目汇总：`item`、`item_name`、`direction`、`amount`）。
+
+- 指定 `item` 时只返回含该项目的凭证，`cash_items` 也只列该项目。
+- `amount` 的正负规则和作废凭证处理同 `cash_flow_detail`；按项目和期间汇总全部凭证的 `cash_items`，结果与 `cash_flow` 一致（受科目数据权限限制时除外）。
+- 数据权限同 `cash_flow_detail`：受限时 `cash_items` 只汇总可查询科目的分录，一条都没有的凭证不返回，`digest` 取可查询的第一条分录。字段权限不遮蔽。
+
+### 存货核算账表
+
+`ia_journal`（存货流水账）、`ia_ledger`（存货明细账）、`ia_en_summary`（发出商品汇总表）。只查已记账的账表数据，登录子系统 IA。数量六位小数，金额本币两位小数，单位成本六位小数，日期 `yyyy-MM-dd`。
+
+三张共有的字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `fiscal_year` | 必填，2000 到 2099 |
+| `period_from`、`period_to` | 必填，1 到 12，`period_from` 不大于 `period_to`。期间是存货核算的记账期间，单据日期可能不在该月 |
+| `wh` | 仓库编码，1 到 10 个字符 |
+| `after`、`limit` | 翻页；`limit` 1 到 1000，缺省 200。翻页时其他条件保持不变 |
+
+| 报表 | 数据权限 | 字段权限 |
+| --- | --- | --- |
+| `ia_journal` | 存货（必需）、仓库（可空） | 遮金额和单价，见 §22 |
+| `ia_ledger` | 没有所查存货的权限 403；仓库（可空），没有权限的仓库不列示，也不计入期初、合计和结存 | 同上 |
+| `ia_en_summary` | 存货、仓库、客户（均必需） | 同上；金额被遮时 `nonzero` 只按数量判断 |
+
+#### `ia_journal` 存货流水账
+
+另可带 `inv`（存货编码）、`vou_type`（单据类型代码，1 到 4 个字符）、`date_from`、`date_to`（在所选期间内按单据日期筛选）。不带 `inv` 时 `period_from` 必须等于 `period_to`，否则 400。
+
+响应 `{"ok":true,"fiscal_year","period_from","period_to","inv","wh","vou_type","date_from","date_to","totals","items","next"}`。`items` 按期间、单据日期、记录号排序，每行 `date`、`period`、`vou_type`、`code`、`inv_code`、`inv_name`、`wh_code`、`wh_name`、`batch`、`bus_type`、`in_qty`、`out_qty`、`in_amt`、`out_amt`、`unit_cost`、`pz_id`（凭证业务号）、`line_id`（记录号）。`totals` 是过滤范围内全部记录的 `count`、`in_qty`、`out_qty`、`in_amt`、`out_amt`。
+
+- 指定 `inv` 且没有带 `vou_type`、`date_from`、`date_to` 时，每行另有结存 `balance`、`balance_amt`（口径同 `ia_ledger`）；其他情况不给结存。
+- 只含 `IA_Subsidiary` 里已记账的记录。未记账单据见 `ia_anomalies` 的 `unbooked`。年初结存行（记账期间 0）不在 1 到 12 期里，不列。
+
+#### `ia_ledger` 存货明细账
+
+另需 `inv`（必填），可带 `batch`（批号）。
+
+响应 `{"ok":true,"fiscal_year","period_from","period_to","inv","inv_name","inv_std","wh","batch","opening","carry","closing","period_in_qty","period_out_qty","period_in_amt","period_out_amt","items","next"}`。`opening`、`carry`、`closing` 是 `{"qty","amt"}`；`items` 的字段同 `ia_journal`（不含 `inv_code`、`inv_name`），每行另有 `balance`、`balance_amt`。存货不存在 404。
+
+- `opening`：该年度 `period_from` 之前的结存，由年初结存（期间 0 的期初结存单；期初暂估单已含在结存里，不重复累计）加之前各期间的收发得出。
+- 结存逐行累计收入减发出；入库调整、出库调整只有金额。`carry` 是本页第一行之前的结存，由服务端按游标现算；`closing` 只在最后一页给出。
+- `period_in_*`、`period_out_*` 是所选期间全部记录的收发合计。
+
+#### `ia_en_summary` 发出商品汇总表
+
+另可带 `inv`、`customer`（客户编码）、`bus_type`（业务类型名称，如普通销售、分期收款、委托代销）、`by_wh`、`by_customer`、`nonzero`（三个开关缺省都是 true）。
+
+响应 `{"ok":true,"fiscal_year","period_from","period_to","by_wh","by_customer","nonzero","sale_costing","totals","items","next"}`。`items` 按存货、仓库、客户编码排序，每行 `inv_code`、`inv_name`、`wh_code`、`wh_name`、`cus_code`、`cus_name`、`opening`、`in_qty`、`out_qty`、`closing`、`opening_amt`、`in_amt`、`out_amt`、`closing_amt`；没有按仓库或客户分行时对应编码、名称为 null。`totals` 是过滤范围内全部分组行的 `count` 和八个数值。
+
+- 来源是发出商品账 `IA_EnSubsidiary`。`in` 是借方（发出），`out` 是贷方（开票结转、冲回、调整）；`closing = opening + in − out`。
+- `opening` 是该年度年初余额（期间 0 的行只取借方列）加 `period_from` 之前各期间的借贷。
+- `sale_costing` 是存货核算选项「销售成本核算方式」（`AccInformation` IA `bSaleType`）。按销售出库单核算的账套没有发出商品账，`items` 为空，不用销售出库单的账代替。
+- `nonzero` 去掉期初、借方、贷方的数量和金额全为 0 的行。
 
 ### 账务核对报表
 
@@ -3458,7 +3724,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | ST | `unverified_purchase_in`、`unverified_product_in`、`unverified_material_out`、`unverified_sale_out`、`unverified_other_in`、`unverified_other_out` | 本期未审核的采购入库、产成品入库、材料出库、销售出库、其他入库、其他出库单 |
 | GL | `unposted_vouchers` | 本期未记账的凭证（作废的不算，`samples` 如「记-0001」） |
 | IA | `unbooked_ia` | 本期已审核、存货核算还没记账的库存单据（口径同 `ia_anomalies` 的 `unbooked`，不含不参与成本核算的仓库，按单据算） |
-| AR、AP | `unvouchered_ar`、`unvouchered_ap` | 本期审核登记、还没制单的原始往来明细（按单据号算） |
+| AR、AP | `unvouchered_ar`、`unvouchered_ap` | 本期审核登记、还没制单的应收、应付单据（按单据计数：单据类型加单号算一张；`samples` 是单号） |
 | GL | `pl_not_transferred` | 本期没有期间损益结转凭证时，借贷还不平的损益类末级科目个数（`samples` 是科目编码）；已有结转凭证时为 0 |
 
 - 库存单据按单据日期在本期数，采购发票按日期在本期末及以前数；发货单、销售发票、采购发票、总账、往来的条件在 `PeriodCloseSql`，库存单据取自库存结账逐条查的那份（`PeriodStockSql.Unaudited`）。
@@ -3534,6 +3800,96 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 - 成本核算对象来自 `Caq_CoReal`（`cPPID` = `iRealCOID`；`wip_fixed` 的 `cPPID` 是基础对象，来自 `Caq_CoBase.iBaseCOID`），成本中心名称取 `CA_CostCenter`，成本项目取 `CA_CostCD` 里该年度制造费用要素（成本要素 3）的项目，`overhead` 按项目编码的数值排序。期初行（期间 YYYY00）不在 1 到 12 期里，不返回。
 - 读哪张表要有对应录入窗体的功能权限（见 §19 功能权限表）：指定的表缺权限就 403；没带 `tables` 时只读有权限的表，其余列在 `skipped`（`[{"table","reason":"no_permission"}]`），一张都读不了仍是 403。
 - 费用、约当、分配项目等表是会计人员每期录入或取数的结果；`work_hours`、`product_qty` 由成本计算汇总生成，该期间还没计算时为空或不是最新，对照 `status.calculated_through`。本接口只读，不写入、不触发成本计算。
+
+### `cost_finished` 完工产品成本明细、`cost_wip` 在产品成本明细
+
+查成本管理（CA）成本计算结果的明细：每个会计期间、成本核算对象、批号、成本项目一行，`by=element` 时按成本要素汇总。口径同 U8「完工产品成本明细表」「在产品成本明细表」的默认显示（不做成本还原，变动与固定成本都列）。只读，只查数据库，键集翻页，登录子系统 GL。
+
+| 字段 | 说明 |
+| --- | --- |
+| `fiscal_year` | 必填，2000 到 2099 |
+| `period_from`、`period_to` | 必填，1 到 12，`period_from` 不大于 `period_to`。一次最多 3 个会计期间，超过 400 |
+| `inv` | 产品存货编码，1 到 20 个，每个 1 到 60 个字符 |
+| `mo_code` | 生产订单号，1 到 60 个字符 |
+| `cost_center` | 成本中心编码，1 到 40 个字符 |
+| `by` | `item`（缺省）按成本项目，`element` 按成本要素汇总 |
+| `include_zero` | 缺省 false，见下面的取数范围 |
+| `limit` | 每页行数，1 到 2000，缺省 500 |
+| `after` | 上一页的 `next`，原样传回；其他条件保持不变 |
+
+响应 `{"ok":true,"fiscal_year","period_from","period_to","by","include_zero","items","next","totals","element_names"}`。
+
+两张报表的行都带：`period`（`yyyy-MM`）、`object_id`（成本核算对象号）、`batch`、`cost_center`、`cost_center_name`、`inv_code`、`inv_name`、`unit`（产品主计量单位）、`mo_code`、`mo_line`（生产订单行号，没有订单时为 null）、`element`（成本要素编码）；`by=item` 另有 `item_code`、`item_name`（成本项目）。
+
+| 报表 | 数值字段 |
+| --- | --- |
+| `cost_finished` | `fin_qty`（该对象本期完工数量，同一对象各行相同）、`fin_amt`（完工成本 = 总成本 − 在产成本）、`unit_amt`（单位完工成本，没有完工数量时为 null）、`adj_amt`（调整金额） |
+| `cost_wip` | `wip_amt`（在产成本）、`wip_qty`（在产数量 = 在线数量 + 在产完工数量）、`online_qty`（在线数量）、`completed_qty`（在产完工数量）、`wip_hours`（在产工时）、`labor_hours`、`machine_hours`、`mould_hours`、`other_hours`（人工、机器、模具、其他工时）。数量和工时按成本核算对象记录，同一对象各行相同，没有记录时为 null |
+
+- 排序：期间、成本核算对象号、批号、成本项目编号、成本要素（`by=element` 时到成本要素为止）。
+- 取数范围（`include_zero=false`）：`cost_finished` 列完工数量不为 0 或完工成本四舍五入到分不为 0 的行；`cost_wip` 列在产成本不为 0 或在产数量不为 0 的行。`include_zero=true` 列出全部成本行。
+- `totals` 是全部符合条件的行（不只本页）：`count`（行数）、`fin_qty` 或 `wip_qty`（每个期间、成本核算对象、批号计一次；产品的计量单位不同时仅供核对）、`fin_amt` 与 `adj_amt` 或 `wip_amt`、`elements`（成本要素编码 → 金额）。在产是期末余额，`cost_wip` 查多个期间时合计是各期末相加。
+- `element_names` 是 `totals.elements` 里的要素编码 → 名称，同 `cost_unit`。
+- 合计只在第一页返回：带 `after` 的请求不返回 `totals`、`element_names`。
+- 成本项目：材料要素（0）的成本项目是子件物料，`item_code`、`item_name` 取子件的存货编码和名称（废品回收行名称为「废品回收」）；其他要素的名称取当期成本项目（`Ca_CostExpDetail_Period`），当期没有时取该年度的成本项目定义（`CA_CostCD`），都没有时为 null。
+- 来源是 `CA_AmoCt`、成本核算对象 `Caq_CoReal`，在产数量与工时取 `CA_EnMOP`。还没做成本计算的期间没有行；成本计算的期初行（`CA_AmoCt.bQC` = 1）不返回。
+- `cost_wip` 不含在产品专用材料剩余盘点（`CA_EnMOM`）：U8「在产品成本明细表」选择计入时，材料成本会多出这部分。
+- 功能权限：`cost_finished` 为 `CA0512_01`，`cost_wip` 为 `CA0513_01`。数据权限：存货（成本核算对象的产品，必需），子件物料不另行过滤；不遮蔽字段。
+
+### 通用报表（UAP）
+
+`reports/uap/*` 用 U8 自己的报表组件运行 UFMeta 里登记的 UAP 报表（`UAP_Report`），结果与 U8 客户端相同。每次运行都在生产库的 tempdb 里整表生成结果、并在操作员的 U8 登录上排队，**只供低频、临时查询**；下游应用常用的报表请用本节的专用路由。桥配置 `uapReports.enabled` 为 `true` 时才开放（[配置](configuration.md)）。
+
+- **报表的指定**：`report` 可写 UAP 报表标识（目录的 `id`，如 `SA[__]…`）、菜单编码（`menu`）或功能权限前缀（如 `SA040405`），按这个顺序查找。只有带 COM 报表组件（`class_name`）且有过滤定义的报表可以运行（目录的 `runnable`）；无组件的报表、.NET 组件、数据源不是临时表的报表回 422 `report_not_runnable`（`detail.data_source_type` 给出数据源类型，如 `SQL`、`StoreProc`）。
+- **登录**：`catalog`、`describe` 用 SA 登录。`run` 在报表自己的子系统（`UAP_Report.SubID`）上运行组件：报表标识形如「SA[__]…」时按前缀登录，没有这种前缀或属于稀缺产品包时先用 SA 登录，再按 `SubID` 另开一次登录、用完即关。稀缺产品包（`uapReports.scarcePacks`，缺省 HK，即成本管理 CA）只在运行组件时登录、用完即注销；翻页和缓存命中只读桥的结果表，用 SA 登录，不占该产品包。许可点数已满时 503 `u8_license_full`。
+- **过滤项**（`describe` 的 `filters`）：来自报表的过滤定义。`type` 为 `date`、`enum`、`period`、`ref`、`number`、`text`；`range` 为 `true` 的项传 `[起, 止]`（只传一个值时为起点）；`multi` 为 `true` 的项可传数组，桥用逗号连起来交给 U8；`options` 是枚举的可选值，取值不在其中时 400 `bad_filter`。期间项（`type` 为 `period`）传 `yyyyMM` 或 `yyyy-MM`（桥统一成 `yyyyMM` 交给 U8，不受可选值限制），也可以传可选值里的月份。`required` 的项缺少时 400 `missing_filter`，`detail` 给 `name`、`caption`。没给的项用过滤定义里的缺省值（`default`），没有缺省值时为空，与 U8 引擎一致；U8 的「空日期」（1899-12-30 / 1899-12-01）不算缺省值。
+- **视图**：`view` 缺省为操作员有权的视图里、他在 U8 里选过的那个，没有时为第一个有权的视图；`describe` 的 `views` 只列有权的视图。`describe` 的 `columns` 是视图列字典里的列与显示名称；`run` 的列以实际结果表为准（`name` 是 U8 结果表的列名，`type` 为 `string`、`number`、`date`、`datetime`、`bool`、`binary`）。
+- **功能权限**：同 U8 报表引擎。查询功能号 = 功能权限前缀 + `_01`；前缀按视图、再按报表取自 UFMeta 的 `UAP_ReportView_AuthId`，没有时取账套库 `Rpt_GlbDef_Base`（目录、说明、响应里的 `function_id`）。另要求视图功能号（前缀 + 视图序号）。账套主管放行；U8 标为不受控的报表不查。缺少时 403 `forbidden`，消息给出功能号。
+- **数据权限**：带报表组件的报表由组件自己按登录的操作员过滤，桥不再另加条件。
+- **字段权限**：用 U8 的字段权限组件取该视图对操作员不可见的列，这些列从 `describe` 与 `run` 的 `columns`（及 `rows`）里去掉，列名列在 `masked_fields`。
+- **只读账套**：只开放 `uapReports.readonlyVerifiedFamilies` 里的报表组件（已在测试通道上核对过运行前后账套库的版本号、索引更新计数和用户表总数都不变），其他回 403 `report_not_verified`。测试账套（`testAccounts`）上可传 `verify_readonly: true`，响应多出 `readonly_check`（三项的前后值和 `ok`，以及更新计数有变化的表名 `changed_tables`，最多 20 个），这次总是重新运行组件。
+- **结果与翻页**：组件的结果复制到桥自己的 tempdb 表，按行序键集翻页（`limit` 1 到 1000，缺省 200；一页超过约 6 MB 时提前截断并给 `next`）。组件结果表有标识列时按它排序复制，否则行序是组件结果表的扫描顺序。`total` 是结果总行数。`next` 不透明。翻页可以只带 `after`；带了 `report`、`view`、`filters` 时须与第一页一致（`verify_readonly` 不参与比较），否则 400 `cursor_mismatch`；结果已失效时 400 `cursor_expired`，不带 `after` 重新运行。
+- **结果缓存**：同一账套、年度、操作员、报表、视图和条件在 `uapReports.cacheMinutes`（缺省 10 分钟）内重复运行时复用结果（`cache_hit` 为 `true`），`expires_at` 为失效时刻（UTC）。多页结果的最后一页送出、到期或桥重启后，桥删除自己的结果表（一页就能读完的结果留到到期）；组件生成的临时表在复制后立即删除。
+- **护栏**：同一调用方在同一账套上同时只跑一个请求（含翻页），报表组件每分钟最多运行 `uapReports.ratePerMinute`（缺省 6）次，缓存命中和翻页不计；超出时 429 `rate_limited`，`detail.retry_after_seconds` 为建议等待秒数。一次运行（过滤定义、组件取数、复制结果）超过 `uapReports.timeBudgetSeconds`（缺省 60 秒）时丢弃结果，504 `report_timeout`，请缩小过滤范围。组件报错或取消时 502 `report_failed`，消息为 U8 的原文（去掉连接信息）。
+- **耗时**：`timing` 为 `login_wait_ms`（排队与登录）、`getsql_ms`（组件取数）、`read_ms`（读本页）。桥配置 `uapReports.debugWhere` 为 `true` 时另给 `where`（U8 根据条件生成的查询条件）。
+
+### 通用报表 CLI / MCP
+
+`reports/uap/catalog`、`reports/uap/describe`、`reports/uap/run` 与本节其它报表不同：由 U8 自己的报表组件取数，供临时查询长尾报表。低频使用，常用报表请用上面的专用路由。三条路由为只读权限。
+
+公共字段之外的请求字段：
+
+| 路由 | 字段 |
+| --- | --- |
+| `reports/uap/catalog` | `sub`（子系统标识）、`q`（按名称、菜单编码或报表标识查找）、`after`、`limit`（1 到 500，缺省 200） |
+| `reports/uap/describe` | `report`（必填，报表标识或菜单编码）、`view`（视图标识） |
+| `reports/uap/run` | `report`（必填）、`view`、`filters`、`after`、`limit`（1 到 1000，缺省 200） |
+
+- `filters` 是 `{过滤项名: 值}`，名称取自 `describe`。值为字符串、数字、布尔、字符串数组（多选，最多 200 项）或区间 `[起, 止]`（不限的一端写空串）；最多 100 项，字符串最长 1000 个字符。形状不对时 API 返回 400 `bad_request`（`field` 为 `filters`）；过滤项是否存在、是否必填、取值是否有效由桥判断。
+- `run` 响应的 `columns[].name` 是 U8 结果表的列名，`rows` 每行按 `columns` 的顺序排列；翻页时 `report`、`view`、`filters` 与第一页保持一致。
+- 错误码与状态原样返回：400 `missing_filter`（`detail` 给出缺少的过滤项）、`bad_filter`、`cursor_mismatch`；403 `no_permission`、`feature_disabled`（接口未启用）、`report_not_verified`；404 `report_not_found`；409 或 422 `report_not_runnable`；429 `rate_limited` 和 503 `u8_license_full`（带 `Retry-After`）；502 `report_failed`；504 `report_timeout`。没有收到桥的结果时返回 503 `unavailable`，可以重试。
+- API 对 `reports/uap/run` 的读桥超时不低于 150 秒（`U8CO_BRIDGE_TIMEOUT` 更大时取它）；API 前的反向代理对这条路径的读超时须相应放长。
+- 审计行另记 `report`、`rows`、`cache_hit`；过滤条件和结果数据不记录。
+
+**命令行**（直接访问桥，地址和密钥配置同其它命令）：
+
+```bash
+python3 -m co.client.u8co_client report-uap catalog --acc 801 --year 2026 --operator op001 --date 2026-09-27 --sub SA
+python3 -m co.client.u8co_client report-uap describe --acc 801 --year 2026 --operator op001 --date 2026-09-27 \
+  --report <报表标识或菜单编码>
+python3 -m co.client.u8co_client report-uap run --acc 801 --year 2026 --operator op001 --date 2026-09-27 \
+  --report <报表标识或菜单编码> --filter <日期项>=2026-08-01..2026-08-31 --filter <多选项>=甲,乙 --all-pages --format csv
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--filter 名=值` | 可重复。`名=起..止` 为区间（任一端可空），`名=a,b` 为多选 |
+| `--all-pages` | 按 `next` 读完所有页后一起输出；没给 `--limit` 时每页 1000 行，遇到 429 按建议的秒数等待后继续 |
+| `--format` | `json`（缺省）或 `csv`（表头为 U8 列名）。`csv` 且还有下一页时，在标准错误给出 `--after` |
+
+Python 客户端：`report_uap_catalog`、`report_uap_describe`、`report_uap_run`、`report_uap_run_all`。
+
+**MCP**：工具 `u8_report_uap`，参数 `action`（`catalog`、`describe`、`run`）加上表中的字段；`run` 缺省每页 50 行。
 
 ## 20. 幂等键
 
@@ -3681,8 +4037,9 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `reports/receipts_payments` | `side=ar` 为收款单 `VCH_AR48`、`VCH_AR49`，`side=ap` 为付款单 `VCH_AP48`、`VCH_AP49`（遮 `amount`、`refund_amount`、`net_amount`） |
 | `reports/purchase_analysis` | `source=invoice` 为采购发票 `25`，`source=receipt` 为 `24`，另加采购综合统计表 |
 | `reports/ia_anomalies` | 只遮 `unbilled` 段（`est_amount`），对象 `24` |
+| `reports/ia_journal`、`ia_ledger`、`ia_en_summary` | 各自的报表视图对象（流水账 `IA[__]流水账`；明细账 `5a981275-…`、`e41f8866-…`；发出商品汇总表 `463aeba9-…`）加出入库单列表的并集（遮 `*_amt`、`amt`、`unit_cost`）；报表对象上的任何拒绝都按金额组处理 |
 | `reports/stock_summary`（`include_amount`）、`reports/stock_age` | 各自的报表对象加出入库单列表的并集（遮 `*_amt`、`unit_cost`、`amount`）；另外没有 `IA3011_01` 时按功能权限遮（`masked_fields: ["amount"]`），两者并集 |
-| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`notes_due`、`cash_flow`、`close_check`、`cost_unit`、`ca_inputs` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
+| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
 | 其余应收应付、票据、总账、档案、`perm/*`、写路由 | 不遮（U8 没有对应的字段权限对象） |
 | `sale_order` | `17`、`VCH_17`、`solist` |
 | `sale_invoice` | `07`、`VCH_07`、`VCH_13`、`invoicepriceref` |
@@ -4733,3 +5090,88 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 **错误。** 桥不可达 503 `unavailable`（`compat/status` 传输中断也按它处理，只读可直接重试）；`compat/check` 的登录失败 422 `login_failed`，探测超时 503 `busy_timeout`，操作员不是账套主管 403 `no_permission`；桥版本没有这条路由时 404。其余同 §18。
 
 **客户端和回归。** 命令行 `compat status [--detail]`（不读口令）、`compat check --acc … --year … --operator … --date …`；Python 客户端 `compat_status(detail=False)`、`compat_check(call)`；MCP 的 `u8_read` 读路由 `compat/status`（不登录，body 只收 `detail`）和 `compat/check`。自动回归用例 `compat`（[testing.md](testing.md)）。
+
+## 37. 调用统计 `stats/*`（仅 API）
+
+API 服务把每个 `/v1/co/*` 请求按小时汇总进本地 SQLite 库（`U8CO_STATS_DB`，见 [configuration.md](configuration.md)「调用统计」），用来决定哪些接口要优化、哪些通用报表要改做专用接口。不设库路径时停用。
+
+**记什么。** 一行是一个 UTC 小时内同一组合的汇总：
+
+| 项 | 说明 |
+| --- | --- |
+| `endpoint` | 路由名，如 `co:vouchers/load`、`co:reports/uap/run`。不含单据主键等 |
+| `report` | 通用报表的报表 id，只有 `reports/uap/run` 有。调用失败时，429 和 5xx 按请求里的报表 id（`XX[__]…` 或 GUID）记名；其它 4xx 和写菜单编码的记为无报表 |
+| `caller` | 信任项 `name`；令牌的客户端标识（审计的 `caller`）与 `sub` 不同时记 `信任项/客户端`。不记个人标识 |
+| `account` | 账套号。一次请求涉及多个账套时记一次，账套号逗号分隔；不带账套的请求为空 |
+| 计数 | 调用次数、4xx 次数、5xx 次数、返回行数、响应字节、缓存命中次数 |
+| 耗时 | 总和、最大值和分布；分档上界（毫秒）：10、25、50、100、250、500、1000、2000、5000、10000、30000、更大 |
+| 桥耗时 | 桥返回 `timing` 时累计 `login_wait_ms`、`getsql_ms`、`read_ms` |
+
+不记过滤条件、请求体、响应内容、操作员和终端用户。`/healthz`、`/v1/openapi.json` 不计。
+
+**写入。** 请求只在内存里累加，后台每 `U8CO_STATS_FLUSH_SECONDS` 秒（缺省 30）落库一次，停机时再落一次。落库失败不影响任何请求：数据留在内存下次重试，内存里最多暂存 5000 组，超出的调用只计入 `dropped`。超过 `U8CO_STATS_RETENTION_DAYS` 天（缺省 400）的数据每天清理。
+
+**健康检查。** `/v1/co/health` 的 `stats`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `state` | `ok`、`disabled`（未启用）、`degraded`（最近一次落库或清理失败） |
+| `last_flush` | 最近一次落库时间（UTC），还没有时省略 |
+| `last_error` | 失败的简短原因，恢复后省略 |
+| `pending_keys` | 内存里还没落库的组数 |
+| `dropped` | 进程启动以来丢弃的调用次数 |
+
+**权限。** `stats/*` 只给信任项写了 `stats: true` 且令牌有读或写权限的调用方（403 `forbidden`），能看到全部调用方和账套的计数。两条路由都是 GET，不带账套和口令，不访问桥；计入调用方的频率限制。未启用统计返回 404 `stats_not_configured`，统计库读不出返回 503 `unavailable`。
+
+### `stats/usage`
+
+`GET /v1/co/stats/usage`
+
+| 查询参数 | 缺省 | 说明 |
+| --- | --- | --- |
+| `from`、`to` | 最近 7 天（含当天） | UTC，`yyyy-MM-dd` 或 `yyyy-MM-ddTHH`，首尾都含 |
+| `group_by` | `endpoint` | `endpoint`、`report`、`caller`、`account`。按 `report` 分组时只统计带报表 id 的调用 |
+| `endpoint` | 无 | 只看一个接口 |
+| `report` | 无 | 只看一张通用报表 |
+
+响应：`ok`、`from`、`to`（实际的起止小时）、`group_by`、`items`（按调用次数从多到少）、`total`（`items` 合计）、`writer`（同健康检查的 `stats`）。`items` 每项：
+
+| 字段 | 说明 |
+| --- | --- |
+| `key` | 分组值；没有时为 `null` |
+| `count`、`errors_4xx`、`errors_5xx` | 次数 |
+| `p50_ms`、`p95_ms`、`p99_ms` | 百分位所在分档的上界；落在最后一档时给最大耗时；没有调用为 `null` |
+| `avg_ms`、`max_ms` | 平均、最大耗时 |
+| `rows`、`bytes`、`cache_hits` | 返回行数（报表接口）、响应字节、缓存命中次数 |
+| `bridge_timing` | `calls`、`avg_login_wait_ms`、`avg_getsql_ms`、`avg_read_ms`；桥没给过耗时分解时为 `null` |
+
+```json
+{
+  "ok": true,
+  "from": "2026-09-21T00",
+  "to": "2026-09-27T10",
+  "group_by": "endpoint",
+  "items": [
+    {"key": "co:vouchers/load", "count": 120, "errors_4xx": 2, "errors_5xx": 0, "p50_ms": 250, "p95_ms": 1000,
+     "p99_ms": 2000, "avg_ms": 310.5, "max_ms": 1840, "rows": 0, "bytes": 912345, "cache_hits": 0,
+     "bridge_timing": null}
+  ],
+  "total": {"count": 120, "errors_4xx": 2, "errors_5xx": 0, "p50_ms": 250, "p95_ms": 1000, "p99_ms": 2000,
+            "avg_ms": 310.5, "max_ms": 1840, "rows": 0, "bytes": 912345, "cache_hits": 0, "bridge_timing": null},
+  "writer": {"state": "ok", "last_flush": "2026-09-27T10:30:00Z", "last_error": null, "pending_keys": 0, "dropped": 0}
+}
+```
+
+### `stats/candidates`
+
+`GET /v1/co/stats/candidates`：时间窗内 `reports/uap/run` 的报表里，日均调用超过门槛或 p95 超过门槛（均为严格大于）的清单，供决定是否改做专用接口。只列出，不做任何改动。
+
+| 查询参数 | 缺省 | 说明 |
+| --- | --- | --- |
+| `days` | 30 | 时间窗天数，1 到 400。日均按整个时间窗平均 |
+| `min_daily_calls` | 20 | 日均调用门槛 |
+| `min_p95_ms` | 2000 | p95 门槛（毫秒）。p95 取分档上界，门槛宜取分档值 |
+
+响应：`ok`、`from`、`to`、`days`、`min_daily_calls`、`min_p95_ms`、`items`、`writer`。`items` 每项为 `report`、`daily_calls`、`reasons`（`daily_calls`、`p95`）以及 `stats/usage` 各项的计数和耗时字段。
+
+**命令行。** `stats usage [--from …] [--to …] [--group-by …] [--endpoint …] [--report …]`、`stats candidates [--days …] [--min-daily-calls …] [--min-p95-ms …]`。地址和令牌见 [configuration.md](configuration.md) 第 4 节。

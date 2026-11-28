@@ -85,6 +85,8 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/production_daily", Any },
             new string[] { "/u8co/v1/reports/mo_progress", Any },
             new string[] { "/u8co/v1/reports/mo_consumption", Any },
+            // 生产订单明细（ReportsMfgMoLines*.cs）：同上。
+            new string[] { "/u8co/v1/reports/mo_lines", Any },
             // 库龄分析（ReportsStockAge*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/stock_age", Any },
             // 采购综合统计、采购时效（ReportsPu*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
@@ -94,19 +96,41 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/open_orders", Any },
             new string[] { "/u8co/v1/reports/sales_price_history", Any },
             new string[] { "/u8co/v1/reports/customer_churn", Any },
+            // 发货单开票收款勾对（ReportsSaDispatch*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
+            new string[] { "/u8co/v1/reports/dispatch_match", Any },
             // 收付款汇总、到期票据、现金流量统计（ReportsFin*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/receipts_payments", Any },
             new string[] { "/u8co/v1/reports/notes_due", Any },
             new string[] { "/u8co/v1/reports/cash_flow", Any },
+            // 现金流量明细表、现金流量凭证查询（ReportsCashFlow*.cs）：同上。
+            new string[] { "/u8co/v1/reports/cash_flow_detail", Any },
+            new string[] { "/u8co/v1/reports/cash_flow_vouchers", Any },
+            // 银行日记账、现金日记账、资金日报（ReportsCashier*.cs）：只用 ctx.Conn、登录日期和权限快照。
+            new string[] { "/u8co/v1/reports/bank_diary", Any },
+            new string[] { "/u8co/v1/reports/cash_diary", Any },
+            new string[] { "/u8co/v1/reports/funds_daily", Any },
             // 月末结账检查、存货核算检查、完工产品成本（ReportsAcct*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/close_check", Any },
             new string[] { "/u8co/v1/reports/ia_anomalies", Any },
+            // 存货流水账、存货明细账、发出商品汇总表（ReportsIa*.cs）：同上。
+            new string[] { "/u8co/v1/reports/ia_journal", Any },
+            new string[] { "/u8co/v1/reports/ia_ledger", Any },
+            new string[] { "/u8co/v1/reports/ia_en_summary", Any },
             new string[] { "/u8co/v1/reports/cost_unit", Any },
             new string[] { "/u8co/v1/reports/ca_inputs", Any },
+            // 通用报表目录（UapCatalog）：只读 UFMeta / 账套库的元数据，只用 ctx.Conn 和权限快照。说明要用登录对象调 U8 字段权限组件、
+            // 执行要跑报表组件，这两条留在写线程池。
+            new string[] { UapReq.CatalogPath, Any },
+            // 完工产品成本明细、在产品成本明细（ReportsCaDetail*.cs）：同上。
+            new string[] { "/u8co/v1/reports/cost_finished", Any },
+            new string[] { "/u8co/v1/reports/cost_wip", Any },
             // 期初余额（ReportsOpening*.cs）、凭证附件和单据附件列表（GlAttach、VoucherAttach）：只用 ctx.Conn 和权限快照。
             new string[] { "/u8co/v1/reports/opening_balance", Any },
             // 核销记录（ReportsArapWriteoff*.cs）：只用 ctx.Conn、登录账套和权限快照；能否取消用取消核销的闸门规则只读判断。
             new string[] { "/u8co/v1/reports/arap_writeoffs", Any },
+            // 待制单清单、系统选项（ReportsArapPend*.cs、ReportsOptions.cs）：只用 ctx.Conn、登录日期和权限快照。
+            new string[] { "/u8co/v1/reports/arap_pending_vouchers", Any },
+            new string[] { "/u8co/v1/reports/options", Any },
             // 账套体检（ReportsReadiness*.cs）：只用 ctx.Conn、账套号、操作员编码和登录日期。
             new string[] { ReportsReadinessReq.Path, Any },
             new string[] { GlAttach.Path, Any },

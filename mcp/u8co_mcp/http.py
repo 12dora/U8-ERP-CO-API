@@ -132,6 +132,11 @@ LONG_PATHS = frozenset({"/v1/co/ia/post", "/v1/co/ia/period_end"})
 PERIODS_CLOSE = "/v1/co/periods/close"
 
 
+# 通用报表运行：API 读桥最长约 150 秒，本服务多等一会儿；timeout_s 更大时用 timeout_s。
+UAP_RUN_PATH = "/v1/co/reports/uap/run"
+UAP_RUN_TIMEOUT = 180.0
+
+
 def is_long_call(path: str, body: object) -> bool:
     if path in LONG_PATHS:
         return True
@@ -160,6 +165,8 @@ class Api:
             url += "?" + urlencode(query)
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         timeout = self.long_timeout if is_long_call(path, body) else self.timeout
+        if path == UAP_RUN_PATH:
+            timeout = max(timeout, UAP_RUN_TIMEOUT)
         resp = self._once(method, url, data, headers, timeout)
         if resp.status == 401 and self.tokens.refreshable:
             self.tokens.invalidate()

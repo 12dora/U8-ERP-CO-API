@@ -70,8 +70,9 @@ def test_fanout_routes_are_registered_but_not_in_the_mcp_catalog() -> None:
         "intercompany/generate_buyer",
     }
     # 经营管理路由（mgmt/*）同样按账套多次调桥，由 MCP 的专门工具提供。
-    # perm/evaluate（读、写以外的级别）同样不进目录。
-    assert {route for route in mcp_excluded() if not route.startswith("mgmt/")} == fanout | {"perm/evaluate"}
+    # perm/evaluate、调用统计 stats/*（读、写以外的级别）同样不进目录。
+    other = {"perm/evaluate", "stats/usage", "stats/candidates"}
+    assert {route for route in mcp_excluded() if not route.startswith("mgmt/")} == fanout | other
     assert {"mgmt/meta", "mgmt/pnl"} <= mcp_excluded()
     assert fanout <= {route for route, _access in _registered(with_fanout=True)}
     assert fanout.isdisjoint(item["route"] for item in catalog())

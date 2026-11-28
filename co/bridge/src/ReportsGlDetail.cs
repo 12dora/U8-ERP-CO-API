@@ -14,7 +14,7 @@ namespace U8Co
     internal static class ReportsGlDetail
     {
         const string CodeSql = "SELECT ccode, ccode_name, CONVERT(int, bend) bend FROM code WHERE iyear=? AND ccode=?";
-        const string NoAux = "ISNULL(c.bperson,0)=0 AND ISNULL(c.bcus,0)=0 AND ISNULL(c.bsup,0)=0 AND ISNULL(c.bdept,0)=0"
+        internal const string NoAux = "ISNULL(c.bperson,0)=0 AND ISNULL(c.bcus,0)=0 AND ISNULL(c.bsup,0)=0 AND ISNULL(c.bdept,0)=0"
             + " AND ISNULL(c.bitem,0)=0";
 
         // 绑定顺序：year, period_from, period_to, unposted, [date_from, date_to], {明细条件}。
@@ -221,14 +221,14 @@ namespace U8Co
             VoucherFilter(ctx, d, sql, args);
         }
 
-        static string Signed(string alias)
+        internal static string Signed(string alias)
         {
             return "CASE " + alias + ".cbegind_c WHEN N'借' THEN ISNULL(" + alias + ".mb,0) WHEN N'贷' THEN -ISNULL("
                 + alias + ".mb,0) ELSE 0 END";
         }
 
         // GL_accsum 只有科目列：只按科目数据权限过滤（总账选项 bQryCtlSubj 打开时，见 PermContext.Controls）。
-        static void AccountPerm(WorkContext ctx, StringBuilder sql, List<object> args, string expr)
+        internal static void AccountPerm(WorkContext ctx, StringBuilder sql, List<object> args, string expr)
         {
             if (ctx == null || ctx.Item == null || !PermRegistry.IsRead(ctx.Item.Path))
             {
@@ -283,7 +283,7 @@ namespace U8Co
         }
 
         // 滚动余额：dir 借 / 贷 / 平，balance 为绝对值（同余额表的方向拆分）。
-        static void PutRunning(Dictionary<string, object> item, decimal signed)
+        internal static void PutRunning(Dictionary<string, object> item, decimal signed)
         {
             decimal value = decimal.Round(signed, 2, MidpointRounding.AwayFromZero);
             item["dir"] = value > 0 ? "借" : (value < 0 ? "贷" : "平");

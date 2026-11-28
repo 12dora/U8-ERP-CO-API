@@ -54,17 +54,18 @@ def resolve_base_url(given: str | None, config: dict[str, str] | None = None) ->
     raise SystemExit("没有服务地址：用 --base-url、环境变量 U8CO_BASE_URL 或客户端配置的 base_url 指定")
 
 
-def read_secret_file(path: Path) -> str:
+def read_secret_file(path: Path, label: str = "服务密钥文件") -> str:
+    """读只有本人可读的密钥类文件；label 是出错提示里对这个文件的称呼。"""
     try:
         mode = path.stat().st_mode
     except OSError:
-        raise SystemExit(f"找不到服务密钥文件 {path}") from None
+        raise SystemExit(f"找不到{label} {path}") from None
     if mode & 0o077:
-        raise SystemExit(f"服务密钥文件 {path} 权限过宽，请 chmod 600")
+        raise SystemExit(f"{label} {path} 权限过宽，请 chmod 600")
     try:
         return path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
-        raise SystemExit(f"读不了服务密钥文件 {path}") from None
+        raise SystemExit(f"读不了{label} {path}") from None
 
 
 def resolve_secret(config: dict[str, str] | None = None) -> str:

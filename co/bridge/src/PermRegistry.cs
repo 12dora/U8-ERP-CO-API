@@ -155,7 +155,8 @@ namespace U8Co
             {
                 return ReportsArapWriteoffReq.RuleKey(item.Body);
             }
-            return MgmtReportKey(name, item.Body) ?? "report:" + name;
+            // 待制单清单按 flag、系统选项按 sys_id 分规则（ReportsWorkReq）。
+            return MgmtReportKey(name, item.Body) ?? ReportsWorkReq.RuleKey(name, item.Body) ?? "report:" + name;
         }
 
         // 经营管理往来账期按 side 分应收 / 应付两条，资金存货只要产量时另用产量规则；不是这两张时返回 null。
@@ -252,6 +253,10 @@ namespace U8Co
             AddAll(map, FaEqRules());
             // 按角色分族的报表（质量、生产、库龄、采购、销售、收付款与现金流、账务核对），PermRegistryFamilies.cs，只读。
             AddAll(map, FamilyReportRules());
+            // 通用报表 reports/uap/*（PermRegistryUap.cs，逐张报表的功能权限在 UapAuth）。
+            AddAll(map, UapRules());
+            // 待制单清单、系统选项（PermRegistryWork.cs），只读。
+            AddAll(map, WorkReportRules());
             return map;
         }
 
@@ -284,16 +289,24 @@ namespace U8Co
             };
         }
 
+        // 发货单的数据权限对象：发货单查询 voucher:dispatch 和发货单开票收款勾对 report:dispatch_match 共用。
+        static PermObj[] DispatchObjs()
+        {
+            return new PermObj[]
+            {
+                PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
+                PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
+                PermObj.B(PermObj.Inventory, "DispatchLists", "DLID", "DLID", "cInvCode"),
+                PermObj.B(PermObj.Warehouse, "DispatchLists", "DLID", "DLID", "cWhCode")
+            };
+        }
+
         static PermRule[] SaRules()
         {
             return new PermRule[]
             {
                 V("sale_order", "销售订单", A("SA03010104", "SA03010201"), SaleOrderObjs()),
-                V("dispatch", "发货单", A("SA03020104", "SA03020301"),
-                    PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
-                    PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
-                    PermObj.B(PermObj.Inventory, "DispatchLists", "DLID", "DLID", "cInvCode"),
-                    PermObj.B(PermObj.Warehouse, "DispatchLists", "DLID", "DLID", "cWhCode")),
+                V("dispatch", "发货单", A("SA03020104", "SA03020301"), DispatchObjs()),
                 // 销售专用发票、普通发票的菜单 SA03030201 / SA03030301，卡片 SAM030401 / SAM030402 的增加、修改
                 // SA03030202 / SA03030302，或销售发票的下查 SA03030101（核对；原先的 SA03030204 / SA03030304 是作废 / 弃废）。
                 V("sale_invoice", "销售发票", A("SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),

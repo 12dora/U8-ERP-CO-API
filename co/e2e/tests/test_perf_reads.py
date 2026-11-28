@@ -10,6 +10,7 @@ from unittest import mock
 
 from co.client.u8co_client import U8Call, U8CoClient, U8CoError
 from co.e2e import perf_reads
+from co.e2e.perf_reads_cashflow import run_cashflow
 from co.e2e.perf_reads_groups import (
     LIST_TYPES,
     NO_TS_ARCHIVES,
@@ -21,6 +22,7 @@ from co.e2e.perf_reads_groups import (
     run_lists,
     run_process,
 )
+from co.e2e.perf_reads_ia import run_ia
 from co.e2e.perf_reads_poll import PRIME_GROUP, run_deletescan, run_poll
 from co.e2e.perf_reads_probe import MeteredClient, Probe, params_text, walk
 from co.e2e.perf_reads_report import build_doc, render_markdown, write_outputs
@@ -91,6 +93,10 @@ class _FakeClient:
     def arap_process_digest(self, call: U8Call, query) -> dict:
         self.calls.append(("procd", query))
         return {"ok": True, "items": [], "next": None}
+
+    def call(self, route: str, fields: dict) -> dict:
+        self.calls.append(("raw", (route, fields)))
+        return _paged(fields.get("after"), "c2")
 
     def of(self, kind: str) -> list:
         return [query for name, query in self.calls if name == kind]
@@ -170,7 +176,64 @@ class WalkTests(unittest.TestCase):
         self.assertFalse(probe.records[-1].ok)
 
 
+class _FlowClient(_FakeClient):
+    # 现金流量统计返回最近期间 7（期间 1 无发生额）；其余路由同 _FakeClient 的两页。
+    def call(self, route: str, fields: dict) -> dict:
+        if route != "/v1/reports/cash_flow":
+            return super().call(route, fields)
+        self.calls.append(("raw", (route, fields)))
+        return {"ok": True, "items": [{"periods": {"1": 0, "7": 12.5}}]}
+
+
+class _IaClient(_FakeClient):
+    # 流水账返回带存货编码的行（9909001 最多），明细账两页，汇总表空。
+    def call(self, route: str, fields: dict) -> dict:
+        self.calls.append(("raw", (route, fields)))
+        if route == "/v1/reports/ia_ledger":
+            return _paged(fields.get("after"), "c2")
+        rows = [{"inv_code": code} for code in ("9909002", "9909001", "9909001")]
+        return {"ok": True, "items": rows if route == "/v1/reports/ia_journal" else [], "next": None}
+
+
 class GroupTests(unittest.TestCase):
+    def test_ia_ledger_uses_busiest_inventory_without_recording_it(self) -> None:
+        ctx = _ctx(_IaClient())
+        run_ia(ctx)
+        ledger = [
+            (f["inv"], f["period_from"], f["period_to"], f["limit"], f.get("after"))
+            for route, f in ctx.client.of("raw") if route == "/v1/reports/ia_ledger"
+        ]
+        self.assertEqual(ledger, [
+            ("9909001", 10, 10, 200, None),
+            ("9909001", 10, 10, 200, "c2"),
+            ("9909001", 1, 12, 200, None),
+            ("9909001", 1, 12, 200, "c2"),
+        ])
+        recorded = [r.params.split() for r in ctx.probe.records if r.route == "reports/ia_ledger"]
+        self.assertEqual(len(recorded), 4)
+        self.assertTrue(all("inv" in words for words in recorded))
+        dumped = json.dumps(ctx.probe.dump(), ensure_ascii=False)
+        self.assertNotIn("9909001", dumped)
+        self.assertNotIn("9909002", dumped)
+
+    def test_cashflow_probes_month_year_and_vouchers(self) -> None:
+        ctx = _ctx(_FlowClient())
+        run_cashflow(ctx)
+        seen = [
+            (route.removeprefix("/v1/reports/"), f["period_from"], f["period_to"], f.get("after"))
+            for route, f in ctx.client.of("raw")
+        ]
+        self.assertEqual(seen, [
+            ("cash_flow", 1, 12, None),
+            ("cash_flow_detail", 7, 7, None),
+            ("cash_flow_detail", 7, 7, "c2"),
+            ("cash_flow_detail", 1, 12, None),
+            ("cash_flow_detail", 1, 12, "c2"),
+            ("cash_flow_vouchers", 7, 7, None),
+            ("cash_flow_vouchers", 7, 7, "c2"),
+        ])
+        self.assertTrue(all(f["include_unposted"] is True for _, f in ctx.client.of("raw")))
+
     def test_lists_cover_every_type(self) -> None:
         ctx = _ctx()
         run_lists(ctx)

@@ -107,7 +107,9 @@ namespace U8Co
             new string[]
             {
                 ReportRoot + ReportsMgmtArapReq.Name, "side", "as_of", "accounts", "buckets", "default_credit_days", "top"
-            }
+            },
+            // 通用报表（UAP）目录、说明、执行（UapReq）：取值在 UapReq 校验。
+            UapReq.CatalogSpec, UapReq.DescribeSpec, UapReq.RunSpec
         };
 
         // FixedReportSpecs 后面接上按角色分族的报表（质量、生产、库龄、采购、销售、收付款与现金流、账务核对），字段表在各族的 Specs（ReportsFamilies）。
@@ -135,6 +137,12 @@ namespace U8Co
         static void ApplyReport(Dictionary<string, object> body, WorkItem item, string path)
         {
             string name = ReportName(path);
+            // 通用报表（UAP）：参数与登录子系统由 UapReq 定。
+            if (UapReq.Owns(name))
+            {
+                UapReq.Apply(body, item, name);
+                return;
+            }
             Reports.Check(name, body);
             item.SubId = Reports.SubOf(name, body);
         }

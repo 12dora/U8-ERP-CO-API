@@ -109,6 +109,8 @@ namespace U8Co
             Expect("read list", PermRegistry.IsRead(Requests.ListPath) && PermRegistry.IsRead(Requests.GlRoot + "load"));
             Expect("write skipped", !PermRegistry.IsRead("/u8co/v1/vouchers/create") && !PermRegistry.IsRead(Requests.GlRoot + "create"));
             Expect("login skipped", !PermRegistry.IsRead("/u8co/v1/login-check") && !PermRegistry.IsRead("/u8co/v1/meta"));
+            // 通用报表：路由闸门只要登录，逐张报表的查询功能号（前缀 + _01）在 UapAuth 里查（UapSelfTest 钉住）。
+            UapSelfTest.CheckGate();
         }
 
         // 没有规则的单据类型、档案、报表，一次全部列出。
@@ -226,6 +228,7 @@ namespace U8Co
             Pins("production daily", "report:production_daily", "ASM0301", "MO04005_01");
             Pins("mo progress", "report:mo_progress", "MO04005_01", "MO03005Q");
             Pins("mo consumption", "report:mo_consumption", "MO03005Q", "ASM0301");
+            Pins("mo lines", "report:mo_lines", "MO04002_01", "MO04005_01");
             Pins("stock age", "report:stock_age", "ST020205_01", "ST020301_01");
             Pins("purchase analysis", "report:purchase_analysis", "PU050307_01", "PU050314_01");
             Pins("arrival otif", "report:arrival_otif", "PU050314_01", "PU050307_01");
@@ -236,12 +239,39 @@ namespace U8Co
             Pins("open orders", "report:open_orders", "SA030105_01", "SA03010104");
             Pins("price history", "report:sales_price_history", "SA031209", "SA030105_01");
             Pins("customer churn", "report:customer_churn", "SA040401_01", "SA031209");
+            Pins("dispatch match", "report:dispatch_match", "SA040405_01", "SA030105_01");
             Pins("cash flow", "report:cash_flow", "GL1302", "GL1512");
+            Pins("cash flow detail", "report:cash_flow_detail", "GL1301", "GL1302");
+            Pins("cash flow vouchers", "report:cash_flow_vouchers", "GL0214", "GL1301");
+            Pins("bank diary", "report:bank_diary", "GL040301", "GL040101");
+            Pins("cash diary", "report:cash_diary", "GL040101", "GL040301");
+            Pins("funds daily", "report:funds_daily", "GL040501", "GL040301");
             Pins("close check", "report:close_check", "GL1520", "GL1302");
             Pins("ia anomalies", "report:ia_anomalies", "IA3017_01", "IA2004");
+            Pins("ia journal", "report:ia_journal", "IA3004_01", "IA3002_01");
+            Pins("ia ledger", "report:ia_ledger", "IA3002_01", "IA3004_01");
+            Pins("ia en summary", "report:ia_en_summary", "IA3018_01", "IA3002_01");
             Pins("cost unit", "report:cost_unit", "CA0504_01", "IA3017_01");
             Pins("ca inputs", "report:ca_inputs", "CA0305", "CA0504_01");
+            Pins("cost finished", "report:cost_finished", "CA0512_01", "CA0504_01");
+            Pins("cost wip", "report:cost_wip", "CA0513_01", "CA0512_01");
             Pins("amount mask", PermRegistry.AmountRule, PermRegistry.AmountAuth, "IA3017_01");
+            CheckWorkIds();
+        }
+
+        // 待制单清单（列表查询，不是生成按钮 AR0508 / AP0508）和系统选项（各模块选项查询，不是选项设置）。
+        static void CheckWorkIds()
+        {
+            Pins("pending ar", "report:arap_pending_vouchers:ar", "AR0402", "AR0508");
+            Pins("pending ap", "report:arap_pending_vouchers:ap", "AP0402", "AP0508");
+            Pins("options gl", "report:options", "GL010801", "GL010802");
+            Pins("options ar", "report:options:ar", "AR0808", "AR0808B");
+            Pins("options ap", "report:options:ap", "AP0808", "AP0808B");
+            Pins("options sa", "report:options:sa", "SA0201", "SA0202");
+            Pins("options pu", "report:options:pu", "PU0205", "GL010801");
+            Pins("options st", "report:options:st", "ST0000001", "GL010801");
+            Pins("options ia", "report:options:ia", "IA000001", "IA000002");
+            Pins("options ca", "report:options:ca", "CA010101", "GL010801");
         }
 
         static void Pins(string name, string key, string good, string bad)

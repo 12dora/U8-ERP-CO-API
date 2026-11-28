@@ -88,7 +88,9 @@ class ToolCallTests(ProtocolCase):
         names = [t["name"] for t in tools]
         self.assertEqual(
             sorted(names),
-            sorted(["u8_guide", "u8_describe", "u8_read", "u8_write", "u8_resolve", "u8_idempotency_get"]),
+            sorted(
+                ["u8_guide", "u8_describe", "u8_read", "u8_write", "u8_resolve", "u8_idempotency_get", "u8_report_uap"]
+            ),
         )
         by_name = {t["name"]: t for t in tools}
         write_enum = by_name["u8_write"]["inputSchema"]["properties"]["route"]["enum"]

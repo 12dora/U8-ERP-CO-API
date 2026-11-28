@@ -25,8 +25,15 @@ from co.e2e.casespec.arc_partner import PARTNER_OPS
 from co.e2e.casespec.stock_plus import STOCKPLUS_OPS
 from co.e2e.casespec.gl_post import GLPOST_OPS
 from co.e2e.casespec.writeoff_list import HX_LIST_OPS
+from co.e2e.casespec.rpt_cash_flow import RPT_CASH_FLOW_OPS
+from co.e2e.casespec.rpt_dispatch_mo import RPT_DM_OPS
+from co.e2e.casespec.rpt_uap import RPT_UAP_OPS
+from co.e2e.casespec.rpt_cashier import RPT_CASHIER_OPS
 from co.e2e.casespec.rpt_fin import RPT_FIN_OPS
+from co.e2e.casespec.rpt_ia import RPT_IA_OPS
 from co.e2e.casespec.rpt_sa import RPT_SA_OPS
+from co.e2e.casespec.rpt_work import RPT_WORK_OPS
+from co.e2e.casespec.rpt_acct import RPT_ACCT_OPS
 from co.e2e.casespec.writeoff_auto_ops import HXA_OPS
 from co.e2e.casespec.preds import judge_pred
 from co.e2e.casespec.qm_tpl import QM_TPL_OPS
@@ -350,7 +357,14 @@ _OPS.update(TAXNO_OPS)
 # 审批流用例的收尾步骤：还有待办时继续同意，没有时核对已通过（qm_workflow）。
 _OPS.update(QM_WF_OPS)
 _OPS.update(RPT_FIN_OPS)
+_OPS.update(RPT_CASH_FLOW_OPS)
+_OPS.update(RPT_CASHIER_OPS)
 _OPS.update(RPT_SA_OPS)
+_OPS.update(RPT_WORK_OPS)
+_OPS.update(RPT_DM_OPS)
+_OPS.update(RPT_UAP_OPS)
+_OPS.update(RPT_IA_OPS)
+_OPS.update(RPT_ACCT_OPS)  # 完工产品成本明细第二页（rpt_acct）
 
 
 def step_custom(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:

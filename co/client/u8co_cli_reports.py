@@ -8,6 +8,8 @@ from typing import Any
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_cli_open import HANDLERS as OPEN_HANDLERS
 from co.client.u8co_cli_open import add_commands as add_open_commands
+from co.client.u8co_cli_report_uap import HANDLERS as UAP_HANDLERS
+from co.client.u8co_cli_report_uap import add_commands as add_uap_commands
 from co.client.u8co_cli_reports_detail import HANDLERS as DETAIL_HANDLERS
 from co.client.u8co_cli_reports_detail import add_commands as add_detail_commands
 from co.client.u8co_cli_reports_trace import HANDLERS as TRACE_HANDLERS
@@ -43,6 +45,7 @@ def add_commands(sub: Any) -> None:
     add_trace_commands(sub)
     add_stock_commands(sub)
     add_open_commands(sub)
+    add_uap_commands(sub)
 
 
 def _period_args(cmd: argparse.ArgumentParser) -> None:
@@ -205,3 +208,5 @@ HANDLERS.update(TRACE_HANDLERS)
 HANDLERS.update(STOCK_HANDLERS)
 # 期初余额、账套体检与附件列表命令（report-opening-balance、report-account-readiness 等）在 u8co_cli_open.py。
 HANDLERS.update(OPEN_HANDLERS)
+# 通用报表命令（report-uap catalog / describe / run）在 u8co_cli_report_uap.py。
+HANDLERS.update(UAP_HANDLERS)

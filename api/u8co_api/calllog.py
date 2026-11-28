@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
 
+from u8co_api.co_stats_capture import audit_fields, record_usage
+
 _LOGGER = "u8co.audit"
 
 
@@ -56,6 +58,7 @@ def install_audit(app: FastAPI) -> None:
     async def audit_middleware(request: Request, call_next):
         started = time.perf_counter()
         status = 500
+        response = None
         try:
             response = await call_next(request)
             status = response.status_code
@@ -63,6 +66,8 @@ def install_audit(app: FastAPI) -> None:
         finally:
             took = int((time.perf_counter() - started) * 1000)
             write_audit(request, status, took)
+            # 调用统计（co_stats）：只写内存，出错不影响请求。
+            record_usage(request, status, took, response)
 
 
 def write_audit(request: Request, status: int, took_ms: int) -> None:
@@ -95,5 +100,7 @@ def write_audit(request: Request, status: int, took_ms: int) -> None:
         # 经营管理查询（co_mgmt_core）：report、fiscal_year、periods、consolidate、cache_hit；其它路由为 null。
         "mgmt": getattr(request.state, "mgmt_audit", None),
     }
+    # 报表路由另有 report（通用报表的报表 id）、rows（返回行数）、cache_hit；没有的键不写。
+    payload.update(audit_fields(request))
     line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     logging.getLogger(_LOGGER).info(line)

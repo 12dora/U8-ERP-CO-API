@@ -189,7 +189,7 @@ namespace U8Co
             }
             // 选项 bZDMonth「月末结账前全部制单」。
             string unvouched = string.Format(CultureInfo.InvariantCulture, UnvouchedSql, spec[6]);
-            if (Option(conn, spec[0], "bZDMonth") && Has(conn, unvouched, period, year))
+            if (Option(conn, spec[0], "bZDMonth") && Has(conn, unvouched, period, Day(year, 1), NextDay(year, 12)))
             {
                 return spec[1] + "选项要求月末结账前全部制单：本月还有未制单的单据";
             }

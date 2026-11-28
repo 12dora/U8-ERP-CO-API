@@ -51,6 +51,15 @@ _STATUS_BY_CODE = {
     "write_limit": 400,
     "write_quota": 429,
     "u8_license_hold": 503,
+    # 通用报表（reports/uap/*）。report_not_runnable 沿用桥给的 409 或 422。
+    "missing_filter": 400,
+    "bad_filter": 400,
+    "cursor_mismatch": 400,
+    "report_not_verified": 403,
+    "report_not_found": 404,
+    "rate_limited": 429,
+    "report_failed": 502,
+    "report_timeout": 504,
 }
 
 # 可以稍后重试的码，值写进 Retry-After（秒）。许可点数已满时桥自己已重试过，等久一点。
@@ -66,7 +75,10 @@ _RETRY_AFTER = {
     "busy": 5,
     "busy_timeout": 5,
     "stopping": 5,
+    "rate_limited": 10,
 }
+# 桥把建议等待秒数放在 detail.retry_after_seconds 的码。
+_DETAIL_WAIT = ("write_quota", "rate_limited", "u8_license_full")
 
 _BY_STATUS = {
     400: "bad_request",
@@ -103,7 +115,8 @@ class _AfterSend(Exception):
     """The request bytes already left this process."""
 
 
-def to_api_error(status: int, body: dict | None) -> ApiError:
+def to_api_error(status: int, body: dict | None, retry_header: str | None = None) -> ApiError:
+    """retry_header 是桥响应的 Retry-After 头：429、503 时原样沿用（秒），没有时按错误码取值。"""
     if status == 401:
         return unavailable("CO 桥认证失败")
     if not isinstance(body, dict):
@@ -111,7 +124,7 @@ def to_api_error(status: int, body: dict | None) -> ApiError:
     code = _code(body, status)
     mapped = _status_for(code, status)
     error = _make(mapped, code, _message(body, mapped))
-    error.retry_after = _retry_after(code, body)
+    error.retry_after = _retry_after(code, body, retry_header if error.status in (429, 503) else None)
     if error.status in (400, 409):
         # 409 也透传桥给的字段路径（如 abbrname_taken 的 fields.abbrname）；桥没给就是 None。
         error.field = _field(body)
@@ -209,16 +222,31 @@ def _safe(value: object) -> object:
     return clip_message(value) if isinstance(value, str) else value
 
 
-def _retry_after(code: str, body: dict) -> int | None:
-    # 写入限额由桥按窗口算出等待秒数，放在 detail.retry_after_seconds；读不到时用表里的缺省。
+def _retry_after(code: str, body: dict, header: str | None = None) -> int | None:
+    # 先看桥的 Retry-After 头；写入限额、报表限频、许可已满时桥把等待秒数放在 detail.retry_after_seconds；
+    # 都读不到时用表里的缺省。
+    sent = _header_seconds(header)
+    if sent is not None:
+        return sent
     fallback = _RETRY_AFTER.get(code)
-    if code != "write_quota":
+    if code not in _DETAIL_WAIT:
         return fallback
     detail = body.get("detail")
     wait = detail.get("retry_after_seconds") if isinstance(detail, dict) else None
-    if isinstance(wait, int) and not isinstance(wait, bool) and 1 <= wait <= 86400:
+    if isinstance(wait, int) and not isinstance(wait, bool) and _wait_ok(wait):
         return wait
     return fallback
+
+
+def _header_seconds(header: str | None) -> int | None:
+    text = header.strip() if isinstance(header, str) else ""
+    if not (text.isascii() and text.isdecimal() and len(text) <= 5):
+        return None
+    return int(text) if _wait_ok(int(text)) else None
+
+
+def _wait_ok(seconds: int) -> bool:
+    return 1 <= seconds <= 86400
 
 
 def default_retry_after(code: str) -> int | None:

@@ -81,6 +81,8 @@ namespace U8Co
             all.AddRange(WriteoffSigs());
             // 应收 / 应付制单（ArapVoucher）：凭证导入同总账新增。
             all.AddRange(ArapVoucherSigs());
+            // 通用报表（SigTableUap）：过滤对象、字段权限组件与点名的报表组件。
+            all.AddRange(SigTableUap.Rows());
             // 票据登记、删除（NotesReg）不再调用 NoteManageAR：NoteSave 无界面时在桥里挂起（测试账套实测），
             // 票据行由桥照 U8 写 AP_Note，收款单仍走上面的 UFAPBO clsCloseBill，没有另外的签名要核对。
             return all.ToArray();
@@ -446,6 +448,11 @@ namespace U8Co
                 Need("arap-voucher", VoucherRoutes, "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
                 Need("arap-voucher", VoucherRoutes, "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
             };
+        }
+
+        internal static SigNeed NeedRow(string feature, string routes, string progId, string member, string spec)
+        {
+            return Need(feature, routes, progId, member, spec);
         }
 
         // spec 形如 "callref 5 ref=0,1,4 tail=1 measured"：调用方式、实参个数、按引用下标、可选尾参数个数、以实测为准。

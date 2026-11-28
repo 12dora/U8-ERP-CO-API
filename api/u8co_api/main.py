@@ -16,6 +16,7 @@ from u8co_api.calllog import configure_audit, install_audit
 from u8co_api.co_client import BridgeRoutes, build_bridge, build_routes
 from u8co_api.co_clock import set_zone
 from u8co_api.co_routes import register_co_routes
+from u8co_api.co_stats import build_recorder
 from u8co_api.config import Settings, load_settings, parse_zone
 from u8co_api.http import UnicodeJSONResponse, install_errors
 from u8co_api.jwks import JwksCache, JwksRegistry
@@ -61,15 +62,17 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # 后台探测缺省桥，随应用启动、停止。
+    # 后台探测缺省桥和调用统计的落库线程，随应用启动、停止；停止时统计再落一次库。
     watch = app.state.bridge_watch
     if watch is not None:
         watch.start()
+    app.state.stats.start()
     try:
         yield
     finally:
         if watch is not None:
             watch.stop()
+        app.state.stats.stop()
 
 
 def healthz(request: Request) -> dict:
@@ -83,6 +86,10 @@ def healthz(request: Request) -> dict:
     routed = len(request.app.state.co_routes.entries)
     if routed:
         body["bridge_routes"] = routed
+    # 调用统计只报状态（ok、degraded），停用时不报；原因等细节见 /v1/co/health。
+    state = request.app.state.stats.health()["state"]
+    if state != "disabled":
+        body["stats"] = state
     return body
 
 
@@ -104,6 +111,8 @@ def _install_state(app: FastAPI, settings: Settings, chosen: AppDeps) -> None:
         concurrency=_positive(settings.concurrency),
     )
     app.state.bridge_watch = _watch(app, settings, chosen.bridge_watch)
+    # 调用统计（U8CO_STATS_DB）；没配时是停用的记录器。
+    app.state.stats = build_recorder(settings.stats)
     _prefetch(app.state.jwks)
 
 

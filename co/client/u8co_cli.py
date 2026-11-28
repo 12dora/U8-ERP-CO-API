@@ -28,6 +28,7 @@ from co.client.u8co_client import (
     WORKFLOW_KINDS,
     derive_keys,
 )
+from co.client.u8co_cli_stats import run_stats  # 调用统计（调 API 服务）
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_kinds import SOURCE_TYPES, whole_generate
 from co.client.u8co_invoice import InvoiceSources
@@ -46,6 +47,8 @@ def _reject_password_arg(argv: list[str]) -> None:
     for item in argv:
         if item == "--password" or item.startswith("--password="):
             raise SystemExit("口令不能放在命令行参数里")
+        if item == "--token" or item.startswith("--token="):
+            raise SystemExit("令牌不能放在命令行参数里")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -440,6 +443,8 @@ def _with_dry(client: U8CoClient, parsed: argparse.Namespace) -> U8CoClient:
 
 
 def _run(parsed: argparse.Namespace) -> dict[str, Any]:
+    if parsed.command == "stats":
+        return run_stats(parsed)  # 调 API 服务，不连桥，不要账套和口令
     config = load_config()
     client = U8CoClient(resolve_base_url(parsed.base_url, config), _secret(config))
     if parsed.command == "health":
@@ -468,9 +473,17 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    _emit(payload)
+    return 0
+
+
+def _emit(payload: object) -> None:
+    # 字符串是已排好版的文本（report-uap run --format csv），其余按 JSON 输出。
+    if isinstance(payload, str):
+        sys.stdout.write(payload)
+        return
     json.dump(payload, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")
-    return 0
 
 
 if __name__ == "__main__":

@@ -38,6 +38,16 @@ Dim = Literal["customer", "vendor", "dept", "person", "project"]
 Side = Literal["ar", "ap"]
 
 
+def _check_span(low: str, high: str | None) -> None:
+    """日期区间（yyyy-MM-dd，已校验）：起不晚于止，最多 366 天。止缺省时由桥按登录日期再查。"""
+    if high is None:
+        return
+    if low > high:
+        raise ValueError("date_from 不能晚于 date_to")
+    if (dt.date.fromisoformat(high) - dt.date.fromisoformat(low)).days >= 366:
+        raise ValueError("日期区间最多 366 天，请缩小范围")
+
+
 def _real_date(value: str | None) -> str | None:
     if value is None:
         return value

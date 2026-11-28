@@ -240,10 +240,18 @@ def run_health(request, caller: Caller) -> dict:
         exceptions = health_of(request.app.state.settings.read_only_exceptions)
         if exceptions:
             out["api_read_only_exceptions"] = exceptions
+        _add_stats(request, out)
         return out
     finally:
         if probes is not None:
             probes.close()
+
+
+def _add_stats(request, out: dict) -> None:
+    # 本服务的调用统计写入状态（disabled、ok、degraded）；桥回复里的同名键一律不用。
+    out.pop("stats", None)
+    if request.app.state.settings.stats is not None:
+        out["stats"] = request.app.state.stats.health()
 
 
 def _default_health(request) -> dict:

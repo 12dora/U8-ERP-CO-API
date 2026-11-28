@@ -5,6 +5,7 @@
 MGMT（经营管理查询，/v1/co/mgmt/*）只认经营管理权限（信任项的 mgmt_claim / mgmt_scope），读、写权限都不代替它。
 多账套汇总、合并报表、公司间对账（reports/aggregate、consolidation、intercompany_match）按账套返回金额，同样归 MGMT。
 PERM_EVALUATE（perm/evaluate，查别的操作员的权限）只给信任项写了 perm_evaluate: true 的调用方，且令牌要有读或写权限。
+STATS（调用统计，/v1/co/stats/*）只给信任项写了 stats: true 的调用方，同样要有读或写权限；由 may_read_stats 判定。
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ READ = "read"
 WRITE = "write"
 MGMT = "mgmt"
 PERM_EVALUATE = "perm_evaluate"
+STATS = "stats"
 
 ACCESS = {
     "co:health": READ,
@@ -129,28 +131,49 @@ ACCESS = {
     "co:reports/production_daily": READ,
     "co:reports/mo_progress": READ,
     "co:reports/mo_consumption": READ,
+    "co:reports/mo_lines": READ,
     "co:reports/stock_age": READ,
     "co:reports/purchase_analysis": READ,
     "co:reports/arrival_otif": READ,
     "co:reports/open_orders": READ,
     "co:reports/sales_price_history": READ,
     "co:reports/customer_churn": READ,
+    "co:reports/dispatch_match": READ,
     "co:reports/receipts_payments": READ,
     "co:reports/notes_due": READ,
     "co:reports/cash_flow": READ,
+    "co:reports/cash_flow_detail": READ,
+    "co:reports/cash_flow_vouchers": READ,
     "co:reports/close_check": READ,
     "co:reports/ia_anomalies": READ,
+    "co:reports/ia_journal": READ,
+    "co:reports/ia_ledger": READ,
+    "co:reports/ia_en_summary": READ,
     "co:reports/cost_unit": READ,
     "co:reports/ca_inputs": READ,
+    # 完工产品成本明细、在产品成本明细。
+    "co:reports/cost_finished": READ,
+    "co:reports/cost_wip": READ,
+    # 银行日记账、现金日记账、资金日报。
+    "co:reports/bank_diary": READ,
+    "co:reports/cash_diary": READ,
+    "co:reports/funds_daily": READ,
     # 期初余额、凭证附件与单据附件列表（只读）。
     "co:reports/opening_balance": READ,
     # 核销记录。
     "co:reports/arap_writeoffs": READ,
+    # 待制单清单、系统选项。
+    "co:reports/arap_pending_vouchers": READ,
+    "co:reports/options": READ,
     # 账套体检。
     "co:reports/account_readiness": READ,
     # 固定资产变动单、折旧。
     "co:reports/fa_changes": READ,
     "co:reports/fa_depreciation": READ,
+    # 通用报表（U8 报表组件）：目录、说明、运行，只读。
+    "co:reports/uap/catalog": READ,
+    "co:reports/uap/describe": READ,
+    "co:reports/uap/run": READ,
     "co:gl/vouchers/attachments/list": READ,
     "co:vouchers/attachments/list": READ,
     # 字段元数据。
@@ -185,6 +208,9 @@ ACCESS = {
     # 当前操作员自己的有效权限（与桥过滤数据用的是同一份）；查别的操作员的权限另有一级。
     "co:perm/snapshot": READ,
     "co:perm/evaluate": PERM_EVALUATE,
+    # 调用统计（本服务自己的统计库，不访问桥）。
+    "co:stats/usage": STATS,
+    "co:stats/candidates": STATS,
 }
 # 经营管理路由族（/v1/co/mgmt/*，co_mgmt_core）。MGMT 级别还包括多账套报表，但它们不是这个路由族。
 MGMT_ACTIONS = frozenset(action for action, level in ACCESS.items() if level == MGMT and action.startswith("co:mgmt/"))
@@ -194,6 +220,7 @@ _NOTE = {
     WRITE: "**令牌权限：写**（缺省声明 u8co_write）；只有读权限返回 403。",
     MGMT: "**令牌权限：经营管理**（信任项的 mgmt_claim / mgmt_scope，读、写权限不能代替）；没有时 403 mgmt_forbidden。",
     PERM_EVALUATE: "**令牌权限：权限评估**（信任项写了 perm_evaluate: true，且有读或写权限）；否则 403 forbidden。",
+    STATS: "**令牌权限：调用统计**（信任项写了 stats: true，且有读或写权限）；否则 403 forbidden。",
 }
 
 
@@ -209,22 +236,34 @@ def is_perm_evaluate(action: str) -> bool:
     return ACCESS.get(action) == PERM_EVALUATE
 
 
+def is_stats(action: str) -> bool:
+    return ACCESS.get(action) == STATS
+
+
 def may_call(write: bool, read: bool, action: str, mgmt: bool = False, perm_evaluate: bool = False) -> bool:
     if is_mgmt(action):
         return mgmt
     if is_perm_evaluate(action):
         return perm_evaluate and (write or read)
+    if is_stats(action):
+        return False  # 只认 may_read_stats
     if write:
         return True
     return read and is_read(action)
 
 
+def may_read_stats(write: bool, read: bool, stats: bool) -> bool:
+    return stats and (write or read)
+
+
 def access_of(action: str) -> str:
-    """READ、WRITE、MGMT 或 PERM_EVALUATE（没登记的按写）。写进 OpenAPI 的 x-u8co-access。"""
+    """READ、WRITE、MGMT、PERM_EVALUATE 或 STATS（没登记的按写）。写进 OpenAPI 的 x-u8co-access。"""
     if is_mgmt(action):
         return MGMT
     if is_perm_evaluate(action):
         return PERM_EVALUATE
+    if is_stats(action):
+        return STATS
     return READ if is_read(action) else WRITE
 
 

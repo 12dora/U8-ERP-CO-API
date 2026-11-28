@@ -25,5 +25,14 @@
   "wedgedLoginRecycle": 2,
   "compatIntervalMinutes": 60,
   "compatDailyDb": true,
-  "compatPatchVendors": ["用友", "yonyou", "ufida"]
+  "compatPatchVendors": ["用友", "yonyou", "ufida"],
+  "uapReports": {
+    "enabled": false,
+    "ratePerMinute": 6,
+    "timeBudgetSeconds": 60,
+    "cacheMinutes": 10,
+    "scarcePacks": ["HK"],
+    "readonlyVerifiedFamilies": ["IARep.ClsWtInfo", "SaleReport.ClsReportDaoConsignment", "U8CAReport.clsRptMxFin", "U8MReportShow.clsDataAccess"],
+    "debugWhere": false
+  }
 }

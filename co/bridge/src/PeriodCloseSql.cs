@@ -29,7 +29,8 @@ namespace U8Co
             + " AND (iflag IS NULL OR iflag<>1)";
 
         // 应收、应付：本月审核登记的原始往来明细（cProcStyle=cVouchType）还没制单的条件，表名是 Ar_Detail / Ap_Detail。
-        // 参数：期间、年度。
-        internal const string UnvouchedWhere = "iPeriod=? AND YEAR(dRegDate)=? AND cProcStyle=cVouchType AND ISNULL(cPZid,N'')=N''";
+        // 登记日期按会计年度取左闭右开区间。参数：期间、本年 1 月 1 日、次年 1 月 1 日。
+        internal const string UnvouchedWhere = "iPeriod=? AND dRegDate>=CONVERT(date, ?, 23) AND dRegDate<CONVERT(date, ?, 23)"
+            + " AND cProcStyle=cVouchType AND cPZid IS NULL";
     }
 }

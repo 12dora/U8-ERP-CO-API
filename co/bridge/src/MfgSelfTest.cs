@@ -22,12 +22,12 @@ namespace U8Co
 
         static void CheckRoutes()
         {
-            Expect("mfg names", All(ReportsMfgReq.Names.Length == 3, ReportsMfgReq.Owns("production_daily"),
+            Expect("mfg names", All(ReportsMfgReq.Names.Length == 4, ReportsMfgReq.Owns("production_daily"),
                 ReportsMfgReq.Owns("mo_progress"), ReportsMfgReq.Owns("mo_consumption"), !ReportsMfgReq.Owns("bom")));
             Expect("mfg sub", All(ReportsMfgReq.SubOf("production_daily", null) == "ST",
                 ReportsMfgReq.SubOf("mo_progress", null) == "SA", ReportsMfgReq.SubOf("mo_consumption", null) == "SA",
                 ReportsMfgReq.SubOf("bom", null) == null));
-            Expect("mfg specs", All(ReportsMfgReq.Specs.Length == 3,
+            Expect("mfg specs", All(ReportsMfgReq.Specs.Length == 4,
                 ReportsMfgReq.Specs[0][0] == Requests.ReportRoot + "production_daily",
                 Array.IndexOf(ReportsMfgReq.Specs[0], "class_grade") > 0, Array.IndexOf(ReportsMfgReq.Specs[1], "open_only") > 0,
                 Array.IndexOf(ReportsMfgReq.Specs[2], "parent") > 0, Array.IndexOf(ReportsMfgReq.Specs[2], "after") < 0));

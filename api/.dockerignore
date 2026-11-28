@@ -6,3 +6,4 @@ tests
 *.pyc
 .env
 secrets
+data

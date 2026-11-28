@@ -174,8 +174,8 @@ namespace U8Co
             }
         }
 
-        // 把出现过的成本要素编码补上名称；名称表里没有的保持 null。
-        static void FillNames(WorkContext ctx, Dictionary<string, object> names)
+        // 把出现过的成本要素编码补上名称；名称表里没有的保持 null。成本明细报表（ReportsCaDetail）共用。
+        internal static void FillNames(WorkContext ctx, Dictionary<string, object> names)
         {
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, ReportsAcctCostSql.ElementNames, new object[0], 100);
             for (int i = 0; i < rows.Count; i++)

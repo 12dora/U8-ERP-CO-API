@@ -122,7 +122,9 @@ namespace U8Co
             // 销售发票数电 / 金税号列
             "taxInvoiceNoFields",
             // 兼容性自检
-            "compatIntervalMinutes", "compatDailyDb", "compatPatchVendors"
+            "compatIntervalMinutes", "compatDailyDb", "compatPatchVendors",
+            // 通用报表（UAP，UapConfig）
+            "uapReports"
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -145,6 +147,7 @@ namespace U8Co
             cfg.LoginReuse = ConfigRules.OptionalBool(map, "loginReuse", false);
             cfg.LoginReuseOffHours = ReuseWindow.FromConfig(map);
             WedgedRules.Load(cfg, map);
+            UapConfig.Load(map);
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
             CompatRules.Load(cfg, map);

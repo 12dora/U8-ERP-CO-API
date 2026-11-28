@@ -119,7 +119,8 @@ namespace U8Co
             return head;
         }
 
-        static string[] Types(string kind)
+        // 制单类型 → 往来明细上的单据类型（待制单清单反查用同一份）。
+        internal static string[] Types(string kind)
         {
             if (kind == "ar_receipt" || kind == "ap_refund")
             {

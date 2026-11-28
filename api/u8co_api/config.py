@@ -9,6 +9,7 @@ customer_invoice_company_delete、customer_invoice_company，archives/create、a
 以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines，销售订单的 create、update、close、verify，
 发货单的 verify 与参照销售订单 generate（见 readonly_exceptions、readonly_voucher_ops）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
+调用统计的 U8CO_STATS_* 见 co_stats_config。
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from urllib.parse import urlsplit
 
 from u8co_api.co_ic_map import IcMap, load_ic_map  # 公司间对照
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
+from u8co_api.co_stats_config import StatsConfig, load_stats_config  # 调用统计
 from u8co_api.readonly_exceptions import ReadOnlyException, parse_exceptions
 from u8co_api.trust import TrustEntry, load_trust
 
@@ -309,6 +311,8 @@ class Settings:
     ic_map: IcMap | None = None
     # 经营管理利润表行定义（U8CO_MGMT_LINES_FILE）。没设时用内置的通用一级科目定义。
     mgmt_lines: MgmtLines = DEFAULT_LINES
+    # 调用统计（U8CO_STATS_*）。从环境变量加载时总有值（库路径为空即停用）；直接构造 Settings 不给时，健康检查不带 stats。
+    stats: StatsConfig | None = None
 
     @property
     def configured(self) -> bool:
@@ -366,6 +370,7 @@ def load_settings() -> Settings:
         write_policy_file=_env_str("U8CO_WRITE_POLICY_FILE"),
         ic_map=_ic_map(_env_str("U8CO_IC_MAP_FILE")),
         mgmt_lines=load_mgmt_lines(_env_str("U8CO_MGMT_LINES_FILE")),
+        stats=load_stats_config(os.environ),
     )
 
 

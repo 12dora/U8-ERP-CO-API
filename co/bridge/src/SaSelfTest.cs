@@ -215,15 +215,15 @@ namespace U8Co
 
         static void CheckRoutes()
         {
-            Expect("sa names", ReportsSaReq.Names.Length == 3, ReportsSaReq.Owns("open_orders"), ReportsSaReq.Owns("customer_churn"),
+            Expect("sa names", ReportsSaReq.Names.Length == 4, ReportsSaReq.Owns("open_orders"), ReportsSaReq.Owns("customer_churn"),
                 !ReportsSaReq.Owns("customer_credit"));
             Expect("sa sub", ReportsSaReq.SubOf("sales_price_history", null) == "SA", ReportsSaReq.SubOf("stock_summary", null) == null);
-            Expect("sa specs", ReportsSaReq.Specs.Length == 3, ReportsSaReq.Specs[0][0].EndsWith("/open_orders", StringComparison.Ordinal),
+            Expect("sa specs", ReportsSaReq.Specs.Length == 4, ReportsSaReq.Specs[0][0].EndsWith("/open_orders", StringComparison.Ordinal),
                 Array.IndexOf(ReportsSaReq.Specs[1], "include_unverified") > 0, Array.IndexOf(ReportsSaReq.Specs[2], "decline_pct") > 0);
             Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>> map =
                 new Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>>();
             ReportsSaReq.AddRunners(map);
-            Expect("sa runners", map.Count == 3, map.ContainsKey("open_orders"), map.ContainsKey("sales_price_history"),
+            Expect("sa runners", map.Count == 4, map.ContainsKey("open_orders"), map.ContainsKey("sales_price_history"),
                 map.ContainsKey("customer_churn"));
             Dictionary<string, object> bad = new Dictionary<string, object>();
             bad["basis"] = "x";

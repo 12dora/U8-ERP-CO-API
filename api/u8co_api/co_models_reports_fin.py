@@ -91,7 +91,9 @@ CASH_FLOW_DOC = op_doc(
             "只列范围内有数据的项目；amount 是各期之和，periods 是每个期间的金额（没有数据的期间为 0）",
             "流入类项目金额 = 贷方 − 借方，流出类项目金额 = 借方 − 贷方，正常的收入、支出都是正数，冲销和红字为负数",
             "class_code、class_name 是项目的一级分类（经营活动、投资活动、筹资活动、汇率变动、现金及现金等价物）",
-            "unassigned：范围内现金账户（1001、1002、1012）有净流入或净流出、却没有指定任何现金流量项目的凭证张数和金额",
+            "unassigned：范围内现金和银行科目（科目档案勾选「现金科目」或「银行科目」的末级科目）有净流入或净流出、"
+            "却没有指定任何现金流量项目的凭证张数和金额",
+            "分录行和凭证明细见 cash_flow_detail、cash_flow_vouchers",
             _DB,
         ),
     ),
@@ -237,5 +239,6 @@ class CashFlowOut(_Out):
     )
     unassigned: dict[str, Any] | None = Field(
         None,
-        description="范围内现金账户有净流入或净流出却没有指定现金流量项目的凭证：vouchers（张数）、amount（每张取净额的绝对值之和）",
+        description="范围内现金和银行科目有净流入或净流出却没有指定现金流量项目的凭证：vouchers（张数）、"
+        "amount（每张取净额的绝对值之和）",
     )

@@ -9,7 +9,7 @@ from tests.test_co_core_routes import _auth
 from tests.test_co_update_close_gen import _spec
 from tests.test_co_gl_arc import _HEAD, _KEY, _LINES
 from u8co_api.auth import caller_from
-from u8co_api.co_access import ACCESS, MGMT, MGMT_ACTIONS, PERM_EVALUATE, READ, WRITE
+from u8co_api.co_access import ACCESS, MGMT, MGMT_ACTIONS, PERM_EVALUATE, READ, STATS, WRITE
 from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单
@@ -64,6 +64,8 @@ _READS = (
     ("/v1/co/reports/position_stock", _auth()),
     ("/v1/co/reports/batch_stock", _auth()),
     ("/v1/co/reports/customer_credit", _auth()),
+    ("/v1/co/reports/arap_pending_vouchers", _auth(flag="AR")),  # 待制单清单
+    ("/v1/co/reports/options", _auth()),  # 系统选项
     ("/v1/co/reports/price_list", _auth(kind="customer")),
     # 期初余额、凭证附件与单据附件列表。
     ("/v1/co/reports/opening_balance", _auth(module="stock")),
@@ -78,19 +80,31 @@ _READS = (
     ("/v1/co/reports/production_daily", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/mo_progress", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/mo_consumption", _auth(date_from="2026-08-01")),
+    ("/v1/co/reports/mo_lines", _auth(date_from="2026-09-01")),
     ("/v1/co/reports/stock_age", _auth()),
     ("/v1/co/reports/purchase_analysis", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/arrival_otif", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/open_orders", _auth()),
     ("/v1/co/reports/sales_price_history", _auth(customer=["C900001"], date_from="2026-08-01")),
     ("/v1/co/reports/customer_churn", _auth(date_from="2026-08-01")),
+    ("/v1/co/reports/dispatch_match", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/receipts_payments", _auth(side="ar", date_from="2026-08-01")),
     ("/v1/co/reports/notes_due", _auth(side="ap")),
     ("/v1/co/reports/cash_flow", _auth()),
+    ("/v1/co/reports/cash_flow_detail", _auth()),
+    ("/v1/co/reports/cash_flow_vouchers", _auth()),
     ("/v1/co/reports/close_check", _auth()),
     ("/v1/co/reports/ia_anomalies", _auth()),
+    ("/v1/co/reports/ia_journal", _auth(fiscal_year=2026, period_from=8, period_to=8)),
+    ("/v1/co/reports/ia_ledger", _auth(inv="INV0001", fiscal_year=2026, period_from=8, period_to=8)),
+    ("/v1/co/reports/ia_en_summary", _auth(fiscal_year=2026, period_from=8, period_to=8)),
     ("/v1/co/reports/cost_unit", _auth()),
     ("/v1/co/reports/ca_inputs", _auth()),
+    ("/v1/co/reports/cost_finished", _auth(fiscal_year=2026, period_from=8, period_to=8)),
+    ("/v1/co/reports/cost_wip", _auth(fiscal_year=2026, period_from=8, period_to=8)),
+    ("/v1/co/reports/bank_diary", _auth(code="801", period_from=8, period_to=8)),
+    ("/v1/co/reports/cash_diary", _auth(code="802", period_from=8, period_to=8)),
+    ("/v1/co/reports/funds_daily", _auth()),  # 资金日报（报表日期即 date）
     ("/v1/co/gl/vouchers/attachments/list", _auth(**_KEY)),
     ("/v1/co/vouchers/attachments/list", _auth(type="sale_order", id=1)),
     # 档案名称解析、幂等结果查询。
@@ -104,6 +118,10 @@ _READS = (
     ("/v1/co/notes/get", _auth(type="ar_note", id=1)),  # 票据读取
     ("/v1/co/perm/snapshot", _auth()),  # 当前操作员的有效权限
     ("/v1/co/compat/check", _auth()),  # U8 兼容性自检（立即检查）
+    # 通用报表（U8 报表组件）。
+    ("/v1/co/reports/uap/catalog", _auth()),
+    ("/v1/co/reports/uap/describe", _auth(report="SA0001")),
+    ("/v1/co/reports/uap/run", _auth(report="SA0001")),
 )
 
 _LINE = {"type": "26", "id": "0000000001", "amount": 5}
@@ -228,8 +246,9 @@ def _reader(fake: FakeBridge, **extra):
 def test_every_route_is_classified_exactly_once() -> None:
     actions = {route.action for route in _ALL.values()} | _GET_ACTIONS
     # 经营管理路由（co_routes_mgmt）只认经营管理权限，在 test_co_mgmt_* 里单独测。
-    assert actions == set(ACCESS) - MGMT_ACTIONS
-    assert set(ACCESS.values()) == {READ, WRITE, MGMT, PERM_EVALUATE}
+    # 调用统计路由只认统计权限，在 test_co_stats_routes 里单独测。
+    assert actions == set(ACCESS) - MGMT_ACTIONS - {k for k, v in ACCESS.items() if v == STATS}
+    assert set(ACCESS.values()) == {READ, WRITE, MGMT, PERM_EVALUATE, STATS}
     # 公司间路由一次请求调多个账套的桥，读写分级在 test_co_ic_* 里单独测。
     reads = {k for k, v in ACCESS.items() if v == READ} - _GET_ACTIONS - FANOUT_ACTIONS
     assert {_ALL[path].action for path, _ in _READS} == reads

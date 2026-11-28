@@ -19,9 +19,16 @@ namespace U8Co
 
         public static string RowSql(int count)
         {
+            return RowSql(count, true);
+        }
+
+        // locked：制单带锁读；待制单清单只读不加锁。
+        internal static string RowSql(int count, bool locked)
+        {
             string inList = "(?" + new StringBuilder().Insert(0, ",?", count - 1).ToString() + ")";
             string cols = RowCols.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2));
-            string where = " with (UPDLOCK, HOLDLOCK) where d.cCancelNo in " + inList + " and d.cProcStyle in " + Styles;
+            string where = (locked ? " with (UPDLOCK, HOLDLOCK)" : "") + " where d.cCancelNo in " + inList + " and d.cProcStyle in "
+                + Styles;
             return "select N'AR' as led, " + cols + " from Ar_Detail d" + where + " union all select N'AP' as led, " + cols
                 + " from Ap_Detail d" + where + " order by led desc, n";
         }

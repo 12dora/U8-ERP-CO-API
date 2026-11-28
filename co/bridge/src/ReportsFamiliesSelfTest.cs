@@ -10,8 +10,14 @@ namespace U8Co
         static readonly string[] Expected = new string[]
         {
             "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "stock_age",
+            "mo_lines", "dispatch_match",
             "purchase_analysis", "arrival_otif", "open_orders", "sales_price_history", "customer_churn",
-            "receipts_payments", "notes_due", "cash_flow", "close_check", "ia_anomalies", "cost_unit", "ca_inputs"
+            "receipts_payments", "notes_due", "cash_flow", "close_check", "ia_anomalies", "cost_unit", "ca_inputs",
+            "arap_pending_vouchers", "options",
+            "cost_finished", "cost_wip",
+            "cash_flow_detail", "cash_flow_vouchers",
+            "bank_diary", "cash_diary", "funds_daily",
+            "ia_journal", "ia_ledger", "ia_en_summary"
         };
 
         public static void Run()
@@ -66,9 +72,12 @@ namespace U8Co
                 new string[] { "production_daily", "ST" }, new string[] { "stock_age", "ST" },
                 new string[] { "purchase_analysis", "PU" }, new string[] { "arrival_otif", "PU" },
                 new string[] { "open_orders", "SA" }, new string[] { "sales_price_history", "SA" },
-                new string[] { "customer_churn", "SA" }, new string[] { "cash_flow", "GL" },
+                new string[] { "customer_churn", "SA" }, new string[] { "dispatch_match", "SA" },
+                new string[] { "mo_lines", "MO" }, new string[] { "cash_flow", "GL" },
                 new string[] { "close_check", "GL" }, new string[] { "ia_anomalies", "IA" }, new string[] { "cost_unit", "GL" },
-                new string[] { "ca_inputs", "GL" }
+                new string[] { "cost_finished", "GL" }, new string[] { "cost_wip", "GL" },
+                new string[] { "ca_inputs", "GL" }, new string[] { "ia_journal", "IA" },
+                new string[] { "ia_ledger", "IA" }, new string[] { "ia_en_summary", "IA" }
             };
             for (int i = 0; i < fixedSubs.Length; i++)
             {
@@ -96,6 +105,11 @@ namespace U8Co
                 if (!split)
                 {
                     ExpectKey(name, Body(null, null), "report:" + name);
+                    continue;
+                }
+                // 待制单清单按 flag（AR / AP）分条，在 WorkSelfTest 里核对。
+                if (name == ReportsArapPendReq.Name)
+                {
                     continue;
                 }
                 Expect("suffix count " + name, suffixes.Length == 2 && suffixes[0] != suffixes[1]);
@@ -147,8 +161,10 @@ namespace U8Co
             ExpectPlan("stock_age", Body(null, null), "", "0303");
             string[] plain = new string[]
             {
+                "mo_lines", "dispatch_match",
                 "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "notes_due",
-                "cash_flow", "close_check", "cost_unit", "ca_inputs"
+                "cash_flow", "cash_flow_detail", "cash_flow_vouchers", "close_check", "cost_unit", "ca_inputs", "cost_finished", "cost_wip",
+                "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options"
             };
             for (int i = 0; i < plain.Length; i++)
             {

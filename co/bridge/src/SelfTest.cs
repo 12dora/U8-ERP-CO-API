@@ -247,14 +247,23 @@ namespace U8Co
         static void RunReportFamilies()
         {
             ReportsFamiliesSelfTest.Run();
+            // 通用报表（UAP）：过滤定义解析、条件校验、缓存键、游标、分页 SQL、护栏、字段权限（UapSelfTest）。
+            UapSelfTest.Run();
             ReportsQmSelfTest.Run();
             MfgSelfTest.Run();
+            ReportsMoLinesSelfTest.Run();
             StockAgeSelfTest.Run();
             PuSelfTest.Run();
             SaSelfTest.Run();
+            ReportsSaDispatchSelfTest.Run();
             FinSelfTest.Run();
+            CashFlowSelfTest.Run();
+            ReportsCashierSelfTest.Run();
             AcctSelfTest.Run();
+            WorkSelfTest.Run();
             CaInputsSelfTest.Run();
+            CaDetailSelfTest.Run();
+            ReportsIaSelfTest.Run();
         }
 
         // 应收应付其他处理、票据处理的自检（从 Run 拆出，控制函数长度）。
