@@ -14,6 +14,7 @@ from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
+from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单
 from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
@@ -102,6 +103,7 @@ _READS = (
     ("/v1/co/archives/get_many", _auth(archive="customer", codes=["C900001"])),
     ("/v1/co/notes/get", _auth(type="ar_note", id=1)),  # 票据读取
     ("/v1/co/perm/snapshot", _auth()),  # 当前操作员的有效权限
+    ("/v1/co/compat/check", _auth()),  # U8 兼容性自检（立即检查）
 )
 
 _LINE = {"type": "26", "id": "0000000001", "amount": 5}
@@ -197,8 +199,8 @@ _WRITES = (
     ("/v1/co/archives/customer_invoice_company", _auth(code="C900001:C900002", expect={"bdefault": False})),
 )
 
-# 不在路由表里的 GET 路由：健康检查、字段元数据。
-_GET_ACTIONS = {"co:health", "co:meta"}
+# 不经 bridge.call 的读路由：健康检查、字段元数据（GET），兼容性自检状态（不登录，test_co_compat 单独测）。
+_GET_ACTIONS = {"co:health", "co:meta", "co:compat/status"}
 _ALL = {route.path: route for route in ROUTES + GL_ARC_ROUTES}
 _ALL.update({route.path: route for route in REPORT_ROUTES})
 _ALL.update({route.path: route for route in ATTACH_ROUTES})
@@ -216,6 +218,7 @@ _ALL.update({route.path: route for route in IC_WRITE_ROUTES})
 _ALL.update({route.path: route for route in PERM_ROUTES})
 _ALL.update({route.path: route for route in GL_TRANSFER_ROUTES})
 _ALL.update({route.path: route for route in IA_VOUCHER_ROUTES})
+_ALL.update({route.path: route for route in COMPAT_ROUTES})
 
 
 def _reader(fake: FakeBridge, **extra):

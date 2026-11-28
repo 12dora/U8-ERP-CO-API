@@ -53,6 +53,13 @@ def license_detail(value: object) -> dict[str, dict[str, int]] | None:
     return kept or None
 
 
+_COMPAT_STATES = frozenset(("pending", "ok", "drift", "no_baseline", "unknown"))
+COMPAT_HELP = (
+    "缺省桥的 U8 兼容性自检摘要（桥只告警，不拦读写）：pending（服务器侧探测还没跑完）、ok、drift（与已接受的基线不同）、"
+    "no_baseline（还没有基线）、unknown（探测失败）。细节用 compat/status。旧版桥不报或值不认识则省略"
+)
+COMPAT_CHANGES_HELP = "缺省桥自检发现的差异条数（与基线不同的条目总数）。旧版桥不报则省略"
+COMPAT_AT_HELP = "缺省桥最近一次服务器侧探测完成的时间（UTC，ISO 8601）。还没有或旧版桥不报则省略"
 _POLICY_STATES = frozenset(("off", "ok", "invalid", "missing", "unknown"))
 WRITE_POLICY_HELP = (
     "缺省桥的写入策略（桥 config.json 的 writePolicyFile）：state 为 off（未配置）、ok、invalid（新内容无效，仍按上一份"
@@ -92,6 +99,19 @@ def read_only_of(value: object) -> list[str] | None:
         return None
     kept = [item for item in value if isinstance(item, str) and _ACC.fullmatch(item)]
     return kept or None
+
+
+def compat_of(value: object) -> str | None:
+    """桥报告的兼容性自检摘要：只收已知的五个值。"""
+    return value if isinstance(value, str) and value in _COMPAT_STATES else None
+
+
+def compat_changes_of(value: object) -> int | None:
+    return value if _count(value) else None
+
+
+def compat_at_of(value: object) -> str | None:
+    return value if isinstance(value, str) and 0 < len(value) <= 40 else None
 
 
 def replicated_of(value: object) -> bool | None:
@@ -167,6 +187,9 @@ class CoRouteHealth(BaseModel):
     write_policy: CoWritePolicyHealth | None = Field(None, description="这个桥的写入策略，形状同顶层 write_policy")
     replicated_writes: bool | None = Field(None, description="这个桥的第二级写入总开关，含义同顶层 replicated_writes")
     wedged_logins: CoWedgedLogins | None = Field(None, description="这个桥的「登录状态不是 0」自愈，形状同顶层 wedged_logins")
+    compat: str | None = Field(None, description="这个桥的兼容性自检摘要，含义同顶层 compat")
+    compat_changes: int | None = Field(None, description="这个桥自检发现的差异条数，含义同顶层 compat_changes")
+    compat_checked_at: str | None = Field(None, description="这个桥最近一次服务器侧探测的时间，含义同顶层 compat_checked_at")
 
     @field_validator("replicated_writes", mode="before")
     @classmethod
@@ -182,6 +205,21 @@ class CoRouteHealth(BaseModel):
     @classmethod
     def _wedged_logins(cls, value: object) -> CoWedgedLogins | None:
         return wedged_logins_of(value)
+
+    @field_validator("compat", mode="before")
+    @classmethod
+    def _compat(cls, value: object) -> str | None:
+        return compat_of(value)
+
+    @field_validator("compat_changes", mode="before")
+    @classmethod
+    def _compat_changes(cls, value: object) -> int | None:
+        return compat_changes_of(value)
+
+    @field_validator("compat_checked_at", mode="before")
+    @classmethod
+    def _compat_at(cls, value: object) -> str | None:
+        return compat_at_of(value)
 
 
 class CoHealthOut(BaseModel):
@@ -208,6 +246,24 @@ class CoHealthOut(BaseModel):
     api_read_only_exceptions: list[dict] | None = Field(None, description=API_READ_ONLY_EXC_HELP)
     replicated_writes: bool | None = Field(None, description=REPLICATED_HELP)
     wedged_logins: CoWedgedLogins | None = Field(None, description=WEDGED_HELP)
+    compat: str | None = Field(None, description=COMPAT_HELP)
+    compat_changes: int | None = Field(None, description=COMPAT_CHANGES_HELP)
+    compat_checked_at: str | None = Field(None, description=COMPAT_AT_HELP)
+
+    @field_validator("compat", mode="before")
+    @classmethod
+    def _compat(cls, value: object) -> str | None:
+        return compat_of(value)
+
+    @field_validator("compat_changes", mode="before")
+    @classmethod
+    def _compat_changes(cls, value: object) -> int | None:
+        return compat_changes_of(value)
+
+    @field_validator("compat_checked_at", mode="before")
+    @classmethod
+    def _compat_at(cls, value: object) -> str | None:
+        return compat_at_of(value)
 
     @field_validator("replicated_writes", mode="before")
     @classmethod

@@ -24,6 +24,12 @@ namespace U8Co
             return name;
         }
 
+        // 行上该属性的实际写法（不分大小写），没有为 null。
+        internal static string AttrOf(object row, string name)
+        {
+            return FindAttr(row, name);
+        }
+
         static string FindAttr(object row, string name)
         {
             if (row == null || name == null || name.Length == 0)

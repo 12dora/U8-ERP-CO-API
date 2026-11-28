@@ -15,6 +15,8 @@ namespace U8Co
         sealed class OutSpec
         {
             public int Line;
+            // 请求里的行号（lines 下标），用于 field。
+            public int At;
             public decimal Qty;
             public string Batch;
             public string Pos;
@@ -38,6 +40,7 @@ namespace U8Co
             for (int i = 0; i < lines.Length; i++)
             {
                 OutSpec spec = OutSpecOf(lines[i]);
+                spec.At = i;
                 decimal[] have;
                 if (!open.TryGetValue(spec.Line, out have))
                 {

@@ -12,6 +12,8 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
+from co.client.u8co_cli_compat import HANDLERS as COMPAT_HANDLERS
+from co.client.u8co_cli_compat import add_commands as add_compat_commands
 from co.client.u8co_cli_lookup import HANDLERS as LOOKUP_HANDLERS
 from co.client.u8co_cli_lookup import add_commands as add_lookup_commands
 from co.client.u8co_idem import IDEMPOTENT_ROUTES, add_key_arg
@@ -64,6 +66,7 @@ def add_commands(sub: Any) -> None:
     idem.add_argument("--key", required=True)
     idem.add_argument("--caller")
     add_lookup_commands(sub)
+    add_compat_commands(sub)
 
 
 def parse_items(values: list[str]) -> list[dict[str, str]]:
@@ -94,4 +97,4 @@ def _cmd_idem(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> d
     return client.idempotency_get(call, parsed.route, parsed.key, parsed.caller)
 
 
-HANDLERS = {"resolve": _cmd_resolve, "idem-get": _cmd_idem, **LOOKUP_HANDLERS}
+HANDLERS = {"resolve": _cmd_resolve, "idem-get": _cmd_idem, **LOOKUP_HANDLERS, **COMPAT_HANDLERS}

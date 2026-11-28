@@ -131,7 +131,7 @@ namespace U8Co
             }
             SetIf(dom, row, schema, "cmodifier", user);
             SetIf(dom, row, schema, "dmoddate", date);
-            SetIf(dom, row, schema, "dmodifysystime", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            SaStamp.Modified(ctx, dom, row, schema, false);
         }
 
         static void SetIf(object dom, object row, List<string> schema, string name, string value)

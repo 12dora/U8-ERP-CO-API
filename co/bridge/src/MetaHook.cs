@@ -5,6 +5,7 @@ namespace U8Co
 {
     // meta 路由的 features 扩展点：由签名自检等模块填充；此处只返回当前可公开的摘要。
     // signatures：COM 签名自检报告（按功能分组，见 SigReport）；自检未完成时只有 {"summary":"pending"}。
+    // compat：兼容性自检的 {"summary":…}（CompatState）。
     internal static class MetaHook
     {
         internal static Dictionary<string, object> MetaFeatures()
@@ -20,6 +21,8 @@ namespace U8Co
                 fallback["summary"] = "unknown";
                 features["signatures"] = fallback;
             }
+            // compat：兼容性自检的 summary（明细见 compat/status）。
+            features["compat"] = CompatState.MetaView();
             // mobile_push：config.json 的 mobilePush 实际生效值（审批时是否推送 U8 移动审批）。
             features["mobile_push"] = U8Resolve.MobilePush;
             // clean_orphan_tasks：config.json 的 cleanOrphanTasks（审批流操作后清理 QM 终审插件留下的孤儿任务）。

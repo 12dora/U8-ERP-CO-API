@@ -20,7 +20,7 @@ from u8co_mcp.auth import TokenError, TokenProvider
 from u8co_mcp.config import Config, ConfigError, read_password, read_secret_file
 from u8co_mcp.http import Api, Response, Send, TransportError, make_transport, scrub
 from u8co_mcp.schema import validate
-from u8co_mcp.tools import GET_ROUTES, load_guide, load_routes, route_entry, tool_list
+from u8co_mcp.tools import GET_ROUTES, NO_LOGIN_FIELDS, NO_LOGIN_ROUTES, load_guide, load_routes, route_entry, tool_list
 
 log = logging.getLogger("u8co_mcp")
 
@@ -190,6 +190,8 @@ class App:
             if body:
                 raise local_failure("bad_arguments", f"{route} 是 GET，不带 body")
             return self._call(route)
+        if route in NO_LOGIN_ROUTES:
+            return self._call(route, _no_login_body(route, body))
         query = {}
         if args.get("fields"):
             query["fields"] = args["fields"]
@@ -410,6 +412,21 @@ def _describe_selector(args: dict) -> str:
 
 def _unknown(message: str) -> dict:
     return {"code": "outcome_unknown", "message": message, "retryable": False, "hint": _CHECK_FIRST}
+
+
+def _no_login_body(route: str, body: object) -> dict:
+    """不登录路由的 body：只许 NO_LOGIN_FIELDS 里的字段和类型；账套、操作员、口令之类在本地拒绝，不会发出去。"""
+    allowed = NO_LOGIN_FIELDS[route]
+    given = {} if body is None else body
+    if not isinstance(given, dict):
+        raise local_failure("bad_arguments", f"{route} 的 body 必须是对象")
+    bad = sorted(str(k) for k in given if k not in allowed)
+    if bad:
+        raise local_failure("bad_arguments", f"{route} 的 body 只能有 {', '.join(allowed)}，不能带 {', '.join(bad)}")
+    for key, value in given.items():
+        if type(value) is not allowed[key]:
+            raise local_failure("bad_arguments", f"{route} 的 {key} 类型不对", field=key)
+    return dict(given)
 
 
 def _dry_run(args: dict, body: dict) -> bool:

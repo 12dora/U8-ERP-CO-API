@@ -11,7 +11,7 @@ def repo_root() -> Path:
 
 
 def kit_files(root: Path) -> list[tuple[Path, str]]:
-    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。src 下的 .cs、private 下的 .cs（可选的附加源码目录，存在时才带上）、sql 下（含子目录）的 .sql、build.ps1、exe.config、SafePath.ps1。"""
+    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。src 下的 .cs、private 下的 .cs（可选的附加源码目录，存在时才带上）、sql 下（含子目录）的 .sql、res 下的 .txt、build.ps1、exe.config、SafePath.ps1。"""
     folder = root / "co" / "bridge" / "src"
     sources = sorted(folder.glob("*.cs"))
     if not sources:
@@ -20,6 +20,7 @@ def kit_files(root: Path) -> list[tuple[Path, str]]:
     items = [(path, "bridge/src/" + path.name) for path in sources]
     items.extend((path, "bridge/private/" + path.name) for path in sorted((bridge / "private").glob("*.cs")))
     items.extend(sql_files(bridge))
+    items.extend(res_files(bridge))
     items.append((bridge / "build.ps1", "bridge/build.ps1"))
     items.append((bridge / "u8co-bridge.exe.config", "bridge/u8co-bridge.exe.config"))
     items.append((root / "co" / "SafePath.ps1", "SafePath.ps1"))
@@ -42,6 +43,14 @@ def sql_files(bridge: Path) -> list[tuple[Path, str]]:
             raise RuntimeError("sql 脚本只能放在 sql/<模块>/ 下、扩展名小写 .sql：" + rel.as_posix())
         found.append((path, "bridge/" + rel.as_posix()))
     return sorted(found, key=lambda item: item[1])
+
+
+def res_files(bridge: Path) -> list[tuple[Path, str]]:
+    """bridge/res 下一层的 .txt（build.ps1 把它们嵌进 exe，如兼容性自检的引用清单）。没有 res 目录时为空。"""
+    folder = bridge / "res"
+    if not folder.is_dir():
+        return []
+    return [(path, "bridge/res/" + path.name) for path in sorted(folder.glob("*.txt")) if path.is_file()]
 
 
 def pack_bridge(dest: Path) -> None:

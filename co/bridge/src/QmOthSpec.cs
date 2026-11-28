@@ -22,7 +22,9 @@ namespace U8Co
         public string Kind;
         public string VouchType;
         public string ProgId;
-        public string View;
+        // 空白 DOM 用的表头、表体视图（全名，不拼接：兼容性自检的引用清单从源码常量里取对象名）。
+        public string HeadView;
+        public string BodyView;
         public int Vt;
         public bool Inspect;
         public string Title;
@@ -33,8 +35,8 @@ namespace U8Co
 
         static readonly QmOthSpec[] All = new QmOthSpec[]
         {
-            Make(InspectKind, "QM11", "UFQMCo.clsOtherInspectVoucherCO", "QM_QOthInspect", 361, "QM020601"),
-            Make(CheckKind, "QM15", "UFQMCo.clsOtherCheckVoucherCO", "QM_QOthCheck", 365, "QM020602")
+            Make(InspectKind, "QM11", "UFQMCo.clsOtherInspectVoucherCO", new string[] { "QM_QOthInspectB", "QM_QOthInspectT" }, 361, "QM020601"),
+            Make(CheckKind, "QM15", "UFQMCo.clsOtherCheckVoucherCO", new string[] { "QM_QOthCheckB", "QM_QOthCheckT" }, 365, "QM020602")
         };
 
         // 其他检验单生单请求的校验同来料检验单（QmReq.Parse 只看 Inspect），检验方案缺省等也按 QM15 取：
@@ -86,16 +88,6 @@ namespace U8Co
             return "write:" + Kind + ":" + op;
         }
 
-        public string HeadView
-        {
-            get { return View + "B"; }
-        }
-
-        public string BodyView
-        {
-            get { return View + "T"; }
-        }
-
         public string CodeColumn
         {
             get { return Inspect ? "CINSPECTCODE" : "CCHECKCODE"; }
@@ -117,13 +109,14 @@ namespace U8Co
             return QmRejCo.Open(ctx, ProgId, Vt, false, !Inspect);
         }
 
-        static QmOthSpec Make(string kind, string vouchType, string progId, string view, int vt, string auth)
+        static QmOthSpec Make(string kind, string vouchType, string progId, string[] views, int vt, string auth)
         {
             QmOthSpec s = new QmOthSpec();
             s.Kind = kind;
             s.VouchType = vouchType;
             s.ProgId = progId;
-            s.View = view;
+            s.HeadView = views[0];
+            s.BodyView = views[1];
             s.Vt = vt;
             s.Inspect = vouchType == "QM11";
             s.Title = s.Inspect ? "其他报检单" : "其他检验单";

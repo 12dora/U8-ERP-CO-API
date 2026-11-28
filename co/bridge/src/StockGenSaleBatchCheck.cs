@@ -51,8 +51,8 @@ namespace U8Co
             return sql.ToString();
         }
 
-        // 预检入口：ask.Any 为假时不调用。
-        static void CheckOutStock(object conn, int dlid, OutAsk ask)
+        // 预检入口：ask.Any 为假时不调用。红字（sign −1）入库不查可用量、货位结存。
+        static void CheckOutStock(object conn, int dlid, OutAsk ask, int sign)
         {
             Dictionary<int, Dictionary<string, object>> info = OutLineInfo(conn, dlid);
             Dictionary<string, decimal> batchNeed = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
@@ -74,8 +74,11 @@ namespace U8Co
                     NeedPos(row, spec, posNeed, args);
                 }
             }
-            EnoughStock(conn, batchNeed, args, CurStockSql, "批号");
-            EnoughStock(conn, posNeed, args, PosStockSql, "货位");
+            if (sign > 0)
+            {
+                EnoughStock(conn, batchNeed, args, CurStockSql, "批号");
+                EnoughStock(conn, posNeed, args, PosStockSql, "货位");
+            }
         }
 
         static Dictionary<int, Dictionary<string, object>> OutLineInfo(object conn, int dlid)
@@ -130,15 +133,18 @@ namespace U8Co
         {
             if (!batch && !binned)
             {
-                throw new BridgeException(400, "bad_request", "存货 " + inv + " 不管批次、仓库 " + wh + " 不管货位，同一发货行不能拆成多行");
+                throw BridgeException.BadField(FieldPath.Item("lines", spec.At) + ".source_line_id",
+                    "存货 " + inv + " 不管批次、仓库 " + wh + " 不管货位，同一发货行不能拆成多行");
             }
             if (batch && spec.Batch.Length == 0)
             {
-                throw new BridgeException(400, "bad_request", "存货 " + inv + " 启用批次管理，拆行时每行都要填批号 cbatch");
+                throw BridgeException.BadField(FieldPath.Item("lines", spec.At) + ".cbatch",
+                    "存货 " + inv + " 启用批次管理，拆行时每行都要填批号 cbatch");
             }
             if (binned && spec.Pos.Length == 0)
             {
-                throw new BridgeException(400, "bad_request", "仓库 " + wh + " 有货位管理，拆行时每行都要填货位 cposition");
+                throw BridgeException.BadField(FieldPath.Item("lines", spec.At) + ".cposition",
+                    "仓库 " + wh + " 有货位管理，拆行时每行都要填货位 cposition");
             }
         }
 

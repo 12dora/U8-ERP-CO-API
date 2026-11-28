@@ -10,6 +10,10 @@ from functools import lru_cache
 from importlib import resources
 
 GET_ROUTES = ("health", "meta")
+# POST 但不带账套、操作员、口令的只读路由：本服务不注入登录，body 经本地校验后转给 API。
+NO_LOGIN_ROUTES = ("compat/status",)
+# 这些路由 body 里允许的字段和类型（其余字段本地拒绝，不发送）。
+NO_LOGIN_FIELDS = {"compat/status": {"detail": bool}}
 
 
 @lru_cache(maxsize=1)
@@ -96,7 +100,10 @@ def _read() -> dict:
     return {
         "name": "u8_read",
         "title": "U8 只读调用",
-        "description": "调用只读路由（读取、列表、报表、审批状态等）。health、meta 不带 body。",
+        "description": (
+            "调用只读路由（读取、列表、报表、审批状态等）。health、meta 不带 body；"
+            "compat/status 不带登录，body 只收 detail。"
+        ),
         "inputSchema": _obj(
             {
                 "route": {"type": "string", "enum": route_names("read"), "description": "只读路由名"},

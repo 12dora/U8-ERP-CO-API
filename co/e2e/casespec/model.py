@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,8 @@ class Step:
     checks: tuple[tuple[str, str], ...] = ()
     sql_name: str = ""
     id_from: str = "need"
+    # 非空时：响应 200 且带有效 id，先把它存进 bag[early]，再核对状态和断言。生成类步骤用，核对失败时补偿也找得到已建的单据。
+    early: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,11 @@ def _expect(expect: tuple) -> tuple[int, str]:
 def apply_step(route: str, builder: str, id_from: str = "made", checks: tuple = (), expect: tuple = ()) -> Step:
     status, code = _expect(expect)
     return Step("apply", route, (), status, code, checks, builder, id_from)
+
+
+def early_keep(step: Step, key: str) -> Step:
+    """响应 200 就先把返回的单据 id 存进 bag[key]，再核对（见 Step.early）。"""
+    return replace(step, early=key)
 
 
 def call_from(route: str, fields: tuple, id_from: str, checks: tuple = (), expect: tuple = ()) -> Step:

@@ -10,7 +10,9 @@ namespace U8Co
             return new PermRule[]
             {
                 R(PermSnapshot.RuleKey, "权限快照", A()),
-                R(PermEvaluate.RuleKey, "权限评估", A())
+                R(PermEvaluate.RuleKey, "权限评估", A()),
+                // 兼容性自检 compat/check：账套主管才放行，由 CompatRoute.Check 判断（同 ArcUa 的操作员、角色档案）。
+                R(CompatRoute.RuleKey, "兼容性自检", A())
             };
         }
 
@@ -20,6 +22,10 @@ namespace U8Co
             if (path == PermSnapshot.Path)
             {
                 return PermSnapshot.RuleKey;
+            }
+            if (path == CompatRoute.CheckPath)
+            {
+                return CompatRoute.RuleKey;
             }
             return path == PermEvaluate.Path ? PermEvaluate.RuleKey : null;
         }

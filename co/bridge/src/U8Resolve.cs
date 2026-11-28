@@ -10,7 +10,7 @@ namespace U8Co
     internal static class U8Resolve
     {
         // U8 API 框架目录排第一：同名程序集在 Interop 等目录也有旧副本时，优先用框架自带的那份。
-        static readonly string[] SubDirs = new string[]
+        internal static readonly string[] SubDirs = new string[]
         {
             @"UFMOM\U8APIFramework", "Interop", "EAI", @"EAI\U8M",
             "Framework", @"AppServer\Bin\U8M", @"AppServer\Bin", "U8M",

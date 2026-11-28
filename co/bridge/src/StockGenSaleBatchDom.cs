@@ -13,6 +13,8 @@ namespace U8Co
         sealed class OutDom
         {
             public WorkContext Ctx;
+            // 1 蓝字、−1 红字：请求数量是正数，写进 DOM 时带上符号。
+            public int Sign;
             public OutAsk Ask;
             public HashSet<int> Lines;
             object dom;
@@ -123,11 +125,12 @@ namespace U8Co
             {
                 decimal have;
                 bool known = StockUnits.Dec(DomRows.Get(row, "iQuantity"), out have);
-                bool qty = prop == "A" || !known || Math.Abs(have - spec.Qty) > 0.000001m;
+                bool qty = prop == "A" || !known || Math.Abs(OutQty(have, Sign) - spec.Qty) > 0.000001m;
                 if (qty)
                 {
-                    StockDom.SetCell(dom, row, "iQuantity", StockUnits.Price(spec.Qty), names);
-                    SetKnown(row, "iNQuantity", StockUnits.Price(spec.Qty));
+                    string signed = StockUnits.Price(OutQty(spec.Qty, Sign));
+                    StockDom.SetCell(dom, row, "iQuantity", signed, names);
+                    SetKnown(row, "iNQuantity", signed);
                 }
                 if (spec.Batch.Length > 0 && !string.Equals(DomRows.Get(row, "cBatch").Trim(), spec.Batch, StringComparison.OrdinalIgnoreCase))
                 {

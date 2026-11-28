@@ -116,6 +116,8 @@ namespace U8Co
                 list.Add(Route(pair.Key, pair.Value));
             }
             list.Add(Route(BridgeMeta.Path, new string[0]));
+            // 兼容性自检状态（CompatRoute）：同 meta 不登录，只收可选的 detail。
+            list.Add(Route(CompatRoute.StatusPath, new string[] { "detail" }));
             return list;
         }
 

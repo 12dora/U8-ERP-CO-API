@@ -496,5 +496,124 @@ class RecomputeCliTest(unittest.TestCase):
         self.assertIn("--report", err)
 
 
+class TopLevelEverywhereTest(unittest.TestCase):
+    """顶层 everywhere：登录之后每条线都跑（如 compat），归属线仍只有一条。"""
+
+    def _assign(self, everywhere: tuple[str, ...] = ("c",)) -> shard_assign.Assign:
+        classes = {"opts": shard_assign.LaneClass(("lane3",), ())}
+        lanes = {"main": ("a",), "lane2": ("b",), "lane3": ()}
+        return shard_assign.Assign(tuple(HEAD), lanes, "main", classes, everywhere=everywhere)
+
+    def test_runs_on_every_present_lane_in_catalog_order(self) -> None:
+        required = shard_assign.plan(self._assign(), CATALOG, LANES)
+        self.assertEqual(required["甲"], [*HEAD, "a", "c", "d"])
+        self.assertEqual(required["乙"], [*HEAD, "b", "c"])
+        with_class = shard_assign.plan(self._assign(), CATALOG, {**LANES, "lane3": "丙"})
+        self.assertEqual(with_class["丙"], [*HEAD, "c"])
+        got = shard_assign.plan_detail(self._assign(), CATALOG, LANES)
+        self.assertEqual(got.owner["c"], "甲")
+        self.assertEqual(shard_assign.completeness(got.cases, CATALOG), [])
+
+    def test_unknown_warns_and_wave0_refused(self) -> None:
+        notes: list[str] = []
+        shard_assign.plan(self._assign(("c", "gone")), CATALOG, LANES, notes)
+        self.assertTrue(any(line.startswith("everywhere") and "gone" in line for line in notes))
+        with self.assertRaisesRegex(ValueError, "第 0 波"):
+            shard_assign.plan(self._assign(("login",)), CATALOG, LANES)
+
+    def test_load_and_refuse_version_one(self) -> None:
+        base = {"version": 2, "wave0": HEAD, "lanes": {"main": ["a"]}, "default_lane": "main", "everywhere": ["a"]}
+        self.assertEqual(shard_assign.from_dict(base).everywhere, ("a",))
+        self.assertEqual(shard_assign.from_dict(dict(base, everywhere=[])).everywhere, ())
+        with self.assertRaisesRegex(ValueError, "第 1 版"):
+            shard_assign.from_dict(dict(base, version=1))
+        with self.assertRaisesRegex(ValueError, "用例名列表"):
+            shard_assign.from_dict(dict(base, everywhere="a"))
+
+    def test_recompute_keeps_it_and_drops_removed_names(self) -> None:
+        runs = {"main": _run(ALL_PASS, {"c": 7}), "lane2": _run(ALL_PASS, {"c": 7})}
+        old = shard_assign.Assign(tuple(HEAD), {"main": ("a",), "lane2": ("b", "d")}, "main", everywhere=("c", "gone"))
+        got = sr.recompute(runs, CATALOG, old)
+        self.assertEqual((got["everywhere"], got["version"]), (["c"], 2))
+        self.assertEqual(shard_assign.from_dict(got).everywhere, ("c",))
+        owners = [label for label, names in got["lanes"].items() if "c" in names]
+        self.assertEqual(len(owners), 1)
+        self.assertEqual(sr.predict(got, runs), {"main": 7, "lane2": 7})
+
+    def test_asymmetric_shared_cost_is_seeded_before_balancing(self) -> None:
+        # c 在 main 上 1 毫秒、在 lane2 上 100 毫秒，两条线都跑；普通用例 a 两边都 1 毫秒，应放到累计较少的 main。
+        status = dict(ALL_PASS, b="N/A", d="N/A")
+        runs = {"main": _run(status, {"c": 1, "a": 1}), "lane2": _run(status, {"c": 100, "a": 1})}
+        old = shard_assign.Assign(tuple(HEAD), {"main": (), "lane2": ()}, "main", everywhere=("c",))
+        got = sr.recompute(runs, CATALOG, old)
+        owner = {name: label for label, names in got["lanes"].items() for name in names}
+        self.assertEqual(owner["a"], "main")
+        self.assertEqual(owner["c"], "main")  # 记账归属，不再加第二遍耗时
+        self.assertEqual(sr.predict(got, runs), {"main": 2, "lane2": 100})
+
+    def test_overlapping_top_level_and_class_entries_count_once_per_lane(self) -> None:
+        status = dict(ALL_PASS, b="N/A", d="PASS")
+        cost = {"c": 5, "d": 7, "a": 1}
+        runs = {label: _run(status, cost) for label in ("main", "lane2", "lane3")}
+        classes = {"opts": shard_assign.LaneClass(("lane3",), ("c",))}
+        old = shard_assign.Assign(
+            tuple(HEAD), {"main": (), "lane2": (), "lane3": ()}, "main", classes, everywhere=("c", "d")
+        )
+        got = sr.recompute(runs, CATALOG, old)
+        self.assertEqual(sr.predict(got, runs), {"main": 12, "lane2": 13, "lane3": 12})
+        owner = {name: label for label, names in got["lanes"].items() for name in names}
+        self.assertEqual((owner["a"], owner["c"], owner["d"]), ("lane2", "main", "main"))
+        shard_assign.plan(shard_assign.from_dict(got), CATALOG, {"main": "甲", "lane2": "乙", "lane3": "丙"})
+
+    def test_class_only_case_keeps_the_default_lane_when_only_the_class_lane_passes(self) -> None:
+        # c 只在类里 everywhere：类外所有线都是 N/A、只有类线 PASS 时，归属仍是缺省线，缺省线不能丢掉它
+        na = dict(ALL_PASS, c="N/A")
+        cost = {"c": 5, "a": 1}
+        runs = {"main": _run(na, cost), "lane2": _run(na, cost), "lane3": _run(ALL_PASS, cost)}
+        got = sr.recompute(runs, CATALOG, _classed())
+        owner = {name: label for label, names in got["lanes"].items() for name in names}
+        self.assertEqual(owner["c"], "main")
+        plan = shard_assign.plan(shard_assign.from_dict(got), CATALOG, {"main": "甲", "lane2": "乙", "lane3": "丙"})
+        self.assertIn("c", plan["甲"])
+        self.assertIn("c", plan["丙"])
+        self.assertEqual(sr.predict(got, runs)["lane3"], 5 + sum(cost.get(name, 0) for name in got["lanes"]["lane3"]))
+
+    def test_top_level_case_uses_an_in_spread_owner_when_no_lane_passes_outside(self) -> None:
+        runs = {"main": _run(dict(ALL_PASS, c="N/A"), {"c": 5}), "lane2": _run(ALL_PASS, {"c": 5})}
+        old = shard_assign.Assign(tuple(HEAD), {"main": (), "lane2": ()}, "main", everywhere=("c",))
+        got = sr.recompute(runs, CATALOG, old)
+        owner = {name: label for label, names in got["lanes"].items() for name in names}
+        self.assertEqual(owner["c"], "lane2")
+
+    def test_tail_case_cannot_be_top_level_everywhere(self) -> None:
+        base = {
+            "version": 2, "wave0": HEAD, "lanes": {"main": ["a", "c"]}, "default_lane": "main",
+            "tail": {"main": ["c"]},
+        }
+        self.assertEqual(shard_assign.from_dict(base).tail, {"main": ("c",)})
+        self.assertEqual(shard_assign.from_dict(dict(base, everywhere=["a"])).everywhere, ("a",))
+        with self.assertRaisesRegex(ValueError, "everywhere 不能含 tail.*c"):
+            shard_assign.from_dict(dict(base, everywhere=["c"]))
+
+    def test_pins_are_honoured_for_shared_cases(self) -> None:
+        runs = {"main": _run(ALL_PASS, {"c": 4}), "lane2": _run(ALL_PASS, {"c": 4})}
+        old = shard_assign.Assign(
+            tuple(HEAD), {"main": ("a",), "lane2": ("b", "c")}, "main", pinned={"lane2": ("c",)}, everywhere=("c",)
+        )
+        got = sr.recompute(runs, CATALOG, old)
+        self.assertIn("c", got["lanes"]["lane2"])
+        self.assertNotIn("c", got["lanes"]["main"])
+        self.assertEqual(got["pinned"], {"lane2": ["c"]})
+        self.assertEqual(sr.predict(got, runs), {"main": 4, "lane2": 4})
+
+    def test_summary_reports_a_failed_shared_case_on_a_non_owner_lane(self) -> None:
+        runs = {"main": _run(ALL_PASS), "lane2": _run(dict(ALL_PASS, c="FAIL"))}
+        old = shard_assign.Assign(tuple(HEAD), {"main": (), "lane2": ()}, "main", everywhere=("c",))
+        got = sr.recompute(runs, CATALOG, old)
+        text = "\n".join(sr.summary(old, got, runs, CATALOG))
+        self.assertIn("everywhere 用例在 lane2 报告里不是 PASS 的：c", text)
+        self.assertNotIn("在 main 报告里不是 PASS", text)
+
+
 if __name__ == "__main__":
     unittest.main()

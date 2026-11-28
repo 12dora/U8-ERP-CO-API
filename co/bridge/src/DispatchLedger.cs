@@ -25,6 +25,8 @@ namespace U8Co
             // 期间损益结转、自定义转账（GlTransfer，只对测试账套开放）。
             map.Add(GlTransferReq.PnlPath, GlTransfer.Run);
             map.Add(GlTransferReq.CustomPath, GlTransfer.Run);
+            // 兼容性自检 compat/check（CompatRoute，读路由，限账套主管）。
+            map.Add(CompatRoute.CheckPath, CompatRoute.Check);
         }
     }
 }

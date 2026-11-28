@@ -10,15 +10,15 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.auth import Caller
 from u8co_api.co_access import access_note, access_of
-from u8co_api.co_service import bridge_of, ensure_co, remember_user
+from u8co_api.co_service import bridge_of, ensure_co, read_unlogged, remember_user
 from u8co_api.co_table import TAG_CO
 from u8co_api.deps import current_caller as _caller
-from u8co_api.errors import ApiError, unavailable
+from u8co_api.errors import unavailable
 
 META_ACTION = "co:meta"
 META_PATH = "/v1/co/meta"
@@ -139,8 +139,8 @@ class MetaCache:
         return flight.value
 
 
-def register_meta(app: FastAPI, errors: dict, slot: Callable) -> None:
-    app.add_api_route(
+def register_meta(router: APIRouter, errors: dict, slot: Callable) -> None:
+    router.add_api_route(
         META_PATH,
         co_meta,
         methods=["GET"],
@@ -170,13 +170,7 @@ def run_meta(request: Request, caller: Caller) -> dict[str, Any]:
 
 
 def _fetch(bridge) -> dict[str, Any]:
-    # 只读，不会改动 U8；传输中断也按不可用处理，可以直接重试。
-    try:
-        return bridge.meta()
-    except ApiError as exc:
-        if exc.code == "outcome_unknown":
-            raise unavailable("CO 桥没有返回元数据") from exc
-        raise
+    return read_unlogged(bridge.meta, "元数据")
 
 
 def _cache(state) -> MetaCache:

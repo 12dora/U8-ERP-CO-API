@@ -59,6 +59,8 @@ NEED_KIND = {
     "lock_sov": "sale_order",
     # 红字销售发票参照退货单（sale_red_invoice）。
     "rs_src": "dispatch",
+    # 红字销售出库参照退货单（sale_red_out）。
+    "ro_src": "dispatch",
     # 应付审核（arap_verify）。
     "arv_pu": "purchase_invoice",
     "arv_pudone": "purchase_invoice",

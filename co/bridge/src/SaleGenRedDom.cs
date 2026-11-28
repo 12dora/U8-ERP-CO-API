@@ -14,10 +14,10 @@ namespace U8Co
     {
         // 置 false 则跳过 A，直接按参照视图拼。
         static readonly bool RedTryNega = true;
+        // 系统戳记（SaStamp.Names）不在这里：新建的公共一步 SoSave.Stamp 统一清。
         static readonly string[] RInvHeadClear = new string[] {
-            "sbvid", "csbvcode", "ufts", "cchecker", "cverifier", "dverifydate", "dverifysystime", "ccloser",
-            "cmodifier", "dmoddate", "dmodifysystime", "dcreatesystime", "iprintcount", "cinvalider", "iverifystate",
-            "iswfcontrolled", "ccurrentauditor", "ivtid", "corufts"
+            "sbvid", "csbvcode", "ufts", "cchecker", "cverifier", "dverifydate", "ccloser",
+            "iprintcount", "cinvalider", "iverifystate", "iswfcontrolled", "ccurrentauditor", "ivtid", "corufts"
         };
         static readonly string[] RInvLineClear = new string[] {
             "autoid", "sbvid", "ufts", "corufts", "cbsysbarcode", "isettlequantity", "isettlenum", "foutquantity",
@@ -35,10 +35,12 @@ namespace U8Co
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, job.Want.Vt, out sys, out co);
                 if (RedTryNega && RedNegaDoms(job, co, doms))
                 {
+                    CoRows.Note(job.Ctx.Item, "红字路A");
                     FillRedFromNega(job, sys, co, doms);
                 }
                 else
                 {
+                    CoRows.Note(job.Ctx.Item, "红字路B");
                     // 路 A 试过（或跳过）之后换一个新 Init 的组件，免得 GetNegaVouchData 留在组件里的状态带进保存。
                     SaSession.Release(sys, co, doms);
                     sys = null;

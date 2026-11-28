@@ -8,8 +8,12 @@ namespace U8Co
     // keys_only 每行只留 code、ufts（删除扫描）；有停用日期的六类档案整行另给 end_date（yyyy-mm-dd 或 null）和 disabled。
     // disabled 只看停用日期是否已填（与当天日期无关），同一份数据每次结果相同，事件指纹可重复计算。
     // 列名只来自本表，不收调用方输入；人员的失效日期在 Person（ArcRead.ListSql 的别名 s），其余在主表 h。
-    // 选择器标志：仓库 bin_managed（货位管理）、货位 leaf（末级）、存货 batch_managed（批次管理）和
-    // shelf_life_managed（保质期管理），整行给布尔（NULL 按 false）；keys_only 不给，其他档案不加。
+    // 附加列（整行，keys_only 不给，其他档案不加）：
+    // 布尔标志（NULL 按 false）：仓库 bin_managed（货位管理）、货位 leaf（末级）、科目 leaf（末级科目）、存货 batch_managed（批次管理）和
+    // shelf_life_managed（保质期管理）、客户 / 供应商银行账户 default（默认账户）；
+    // 文本列（NULL 给 null）：客户 / 供应商银行账户 account_name（账户名称）、bank_code（所属银行编码）。
+    // 输出键是该档案的可写标签（ArcPartner.Bank 的 SqlMap），值读自对应的表列（get 的 fields 用列名）；
+    // 列表的记录权限由 PermHook.Where 加在主表，与 get 同一规则，列不另做遮蔽。
     internal static class ArcListExtra
     {
         // 档案名 → 停用日期表达式（已带别名）。列名按 U8 表结构（均为 datetime）。
@@ -23,13 +27,20 @@ namespace U8Co
             "inventory", "h.dEDate"
         };
 
-        // 档案名、输出键、列（已带别名 h）。列名按 U8 表结构（均为 bit）。
-        static readonly string[] FlagCols = new string[]
+        // 档案名、输出键、列（已带别名 h）、类型（b 布尔 bit 列，s 文本列）。列名按 U8 表结构。
+        static readonly string[] ListCols = new string[]
         {
-            "warehouse", "bin_managed", "h.bWhPos",
-            "position", "leaf", "h.bPosEnd",
-            "inventory", "batch_managed", "h.bInvBatch",
-            "inventory", "shelf_life_managed", "h.bInvQuality"
+            "warehouse", "bin_managed", "h.bWhPos", "b",
+            "position", "leaf", "h.bPosEnd", "b",
+            "account", "leaf", "h.bend", "b",
+            "inventory", "batch_managed", "h.bInvBatch", "b",
+            "inventory", "shelf_life_managed", "h.bInvQuality", "b",
+            "customer_bank", "account_name", "h.cAccountName", "s",
+            "customer_bank", "bank_code", "h.cBank", "s",
+            "customer_bank", "default", "h.bDefault", "b",
+            "vendor_bank", "account_name", "h.cAccountName", "s",
+            "vendor_bank", "bank_code", "h.cBank", "s",
+            "vendor_bank", "default", "h.bDefault", "b"
         };
 
         internal static string EndExpr(ArcKind kind)
@@ -74,35 +85,40 @@ namespace U8Co
             sql.Append(", CONVERT(varchar(10), ").Append(expr).Append(", 23) AS end_date");
         }
 
-        // 列表 SELECT 追加选择器标志列（只用主表 h，只读档案的列表也调用）；keys_only 不加。
+        // 列表 SELECT 追加附加列（只用主表 h，只读档案、两列主键档案的列表也调用）；keys_only 不加。别名加方括号（default 是保留字）。
         internal static void AppendFlags(StringBuilder sql, ArcReq req)
         {
             if (req.Kind == null || req.KeysOnly)
             {
                 return;
             }
-            for (int i = 0; i + 2 < FlagCols.Length; i += 3)
+            for (int i = 0; i + 3 < ListCols.Length; i += 4)
             {
-                if (FlagCols[i] == req.Kind.Name)
+                if (ListCols[i] != req.Kind.Name)
                 {
-                    sql.Append(", ISNULL(").Append(FlagCols[i + 2]).Append(", 0) AS ").Append(FlagCols[i + 1]);
+                    continue;
                 }
+                bool flag = ListCols[i + 3] == "b";
+                sql.Append(", ").Append(flag ? "ISNULL(" + ListCols[i + 2] + ", 0)" : ListCols[i + 2]);
+                sql.Append(" AS [").Append(ListCols[i + 1]).Append(']');
             }
         }
 
-        // 整行附加选择器标志（布尔）；没有标志的档案不加。
+        // 整行附加列：布尔标志给 true / false，文本列给原值；没有附加列的档案不加。
         internal static void PutFlags(Dictionary<string, object> item, ArcKind kind, Dictionary<string, object> row)
         {
             if (kind == null)
             {
                 return;
             }
-            for (int i = 0; i + 2 < FlagCols.Length; i += 3)
+            for (int i = 0; i + 3 < ListCols.Length; i += 4)
             {
-                if (FlagCols[i] == kind.Name)
+                if (ListCols[i] != kind.Name)
                 {
-                    item[FlagCols[i + 1]] = ArcRead.Cell(row, FlagCols[i + 1]) == "1";
+                    continue;
                 }
+                string value = ArcRead.Cell(row, ListCols[i + 1]);
+                item[ListCols[i + 1]] = ListCols[i + 3] == "b" ? (object)(value == "1") : value;
             }
         }
 
@@ -182,11 +198,11 @@ namespace U8Co
             req.Kind = ArcKind.Find("warehouse");
             StringBuilder sql = new StringBuilder();
             ArcListExtra.AppendSelect(sql, req);
-            Expect("flag select wh", sql.ToString() == ", ISNULL(h.bWhPos, 0) AS bin_managed, CONVERT(varchar(10), h.dWhEndDate, 23) AS end_date");
+            Expect("flag select wh", sql.ToString() == ", ISNULL(h.bWhPos, 0) AS [bin_managed], CONVERT(varchar(10), h.dWhEndDate, 23) AS end_date");
             req.Kind = ArcKind.Find("inventory");
             sql.Length = 0;
             ArcListExtra.AppendFlags(sql, req);
-            Expect("flag select inv", sql.ToString() == ", ISNULL(h.bInvBatch, 0) AS batch_managed, ISNULL(h.bInvQuality, 0) AS shelf_life_managed");
+            Expect("flag select inv", sql.ToString() == ", ISNULL(h.bInvBatch, 0) AS [batch_managed], ISNULL(h.bInvQuality, 0) AS [shelf_life_managed]");
             req.Kind = ArcKind.Find("unit");
             sql.Length = 0;
             ArcListExtra.AppendFlags(sql, req);
@@ -207,6 +223,47 @@ namespace U8Co
             item = new Dictionary<string, object>();
             ArcListExtra.PutFlags(item, ArcKind.Find("customer"), row);
             Expect("flag item other", item.Count == 0);
+            CheckAccountBank();
+        }
+
+        // 科目 leaf、银行账户的 account_name / bank_code / default：SELECT 列、整行形状、keys_only。
+        static void CheckAccountBank()
+        {
+            ArcReq req = new ArcReq();
+            req.Kind = ArcKind.Find("account");
+            StringBuilder sql = new StringBuilder();
+            ArcListExtra.AppendFlags(sql, req);
+            Expect("list col account", sql.ToString() == ", ISNULL(h.bend, 0) AS [leaf]");
+            string[] banks = new string[] { "customer_bank", "vendor_bank" };
+            for (int i = 0; i < banks.Length; i++)
+            {
+                req.Kind = ArcKind.Find(banks[i]);
+                req.KeysOnly = false;
+                sql.Length = 0;
+                ArcListExtra.AppendFlags(sql, req);
+                Expect("list col bank " + banks[i],
+                    sql.ToString() == ", h.cAccountName AS [account_name], h.cBank AS [bank_code], ISNULL(h.bDefault, 0) AS [default]");
+                req.KeysOnly = true;
+                sql.Length = 0;
+                ArcListExtra.AppendFlags(sql, req);
+                Expect("list col bank keys " + banks[i], sql.Length == 0);
+                Dictionary<string, object> row = new Dictionary<string, object>();
+                row["account_name"] = "文本A";
+                row["bank_code"] = "001";
+                row["default"] = "1";
+                Dictionary<string, object> item = new Dictionary<string, object>();
+                ArcListExtra.PutFlags(item, req.Kind, row);
+                Expect("list item bank " + banks[i], item.Count == 3 && (string)item["account_name"] == "文本A"
+                    && (string)item["bank_code"] == "001" && (bool)item["default"]);
+                item = new Dictionary<string, object>();
+                ArcListExtra.PutFlags(item, req.Kind, new Dictionary<string, object>());
+                Expect("list item bank null " + banks[i], item["account_name"] == null && item["bank_code"] == null && !(bool)item["default"]);
+            }
+            Dictionary<string, object> acct = new Dictionary<string, object>();
+            acct["leaf"] = "1";
+            Dictionary<string, object> leaf = new Dictionary<string, object>();
+            ArcListExtra.PutFlags(leaf, ArcKind.Find("account"), acct);
+            Expect("list item account", leaf.Count == 1 && (bool)leaf["leaf"]);
         }
 
         static void CheckItems()

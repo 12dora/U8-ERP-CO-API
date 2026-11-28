@@ -5,6 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 销售出库生成的第 2 步（StockGenSalePart）：把 MakeOutVouch 已提交的出库单改回应出数量。
+    // 数量都按出库方向比较（红字取反，OutQty），写回 DOM 时再带上符号。
     // 实测的改单路径（u8-notes §8）：USERPCO Load 在事务外（它用 U8 自己的连接，事务里读不到新单、还会互锁），
     // 然后在新事务里 Update("32") 改数量 / editprop=D 删行，一行都不要的整张 Delete；提交前核对发货行 fOutQuantity。
     internal static partial class StockGen
@@ -14,6 +15,9 @@ namespace U8Co
             public WorkContext Ctx;
             public VoucherKind Kind;
             public int DlId;
+            // 1 蓝字（参照发货单），−1 红字（参照退货单）；来源单据类型跟着走（dispatch / sale_return）。
+            public int Sign;
+            public VoucherKind Src;
             public int Floor;
             public bool Whole;
             public Dictionary<int, decimal[]> Before;
@@ -31,7 +35,7 @@ namespace U8Co
             {
                 try
                 {
-                    List<int> kept = NeedTrim(MadeOf(Ctx.Conn, Made)) ? Trim() : Made;
+                    List<int> kept = NeedTrim(MadeOf(Ctx.Conn, Made, Sign)) ? Trim() : Untrimmed();
                     if (Batch != null)
                     {
                         Batch.Apply(this, kept);
@@ -48,8 +52,18 @@ namespace U8Co
                 }
             }
 
-            // 应出 = min(生成, 请求或剩余)。部分出库时生成不足请求数量就失败；整单时照旧接受 U8 生成的数量。
-            bool NeedTrim(Dictionary<int, decimal> made)
+            // 不用改数量时：红字另核对来源行 fOutQuantity 正好比生成前多出本次生成的数量（蓝字不加这条检查）。
+            List<int> Untrimmed()
+            {
+                if (Sign < 0)
+                {
+                    CheckLines(Ctx.Conn, target, "的累计出库数量与生成的出库数量不符");
+                }
+                return Made;
+            }
+
+            // 应出 = min(生成, 请求或剩余)。部分出库时生成不足请求数量就失败；整单的口径见下。
+            internal bool NeedTrim(Dictionary<int, decimal> made)
             {
                 target = new Dictionary<int, decimal>();
                 bool excess = false;
@@ -60,7 +74,8 @@ namespace U8Co
                     excess = excess || kv.Value - want > 0.000001m;
                     target[kv.Key] = kv.Value < want ? kv.Value : want;
                 }
-                if (Whole)
+                // 蓝字整单照旧接受 U8 生成的数量；红字整单的应出行是预检时算好的有效行，每一行都要达到目标。
+                if (Whole && Sign > 0)
                 {
                     return excess;
                 }
@@ -70,7 +85,8 @@ namespace U8Co
                     made.TryGetValue(kv.Key, out got);
                     if (kv.Value - got > 0.000001m)
                     {
-                        throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单不足请求数量");
+                        throw new BridgeException(409, "u8_rejected",
+                            Whole ? "U8 生成的销售出库单不足应出数量" : "U8 生成的销售出库单不足请求数量");
                     }
                 }
                 return excess;
@@ -226,26 +242,32 @@ namespace U8Co
                 return still;
             }
 
-            // 每个基线发货行：fOutQuantity = 基线 + add（没有的行 +0）。
+            // 每个基线发货行：带符号的 fOutQuantity = 基线 + 方向 × add（没有的行 +0；红字方向为 −1，OutMoved）。
             void CheckLines(object conn, Dictionary<int, decimal> add, string what)
             {
-                Dictionary<int, decimal[]> now = OpenLines(conn, DlId);
+                Dictionary<int, decimal[]> now = OpenLines(conn, DlId, Sign);
                 foreach (KeyValuePair<int, decimal[]> kv in Before)
                 {
                     decimal plus;
                     add.TryGetValue(kv.Key, out plus);
                     decimal[] cur;
-                    if (!now.TryGetValue(kv.Key, out cur) || Math.Abs(cur[1] - kv.Value[1] - plus) > 0.000001m)
+                    if (!now.TryGetValue(kv.Key, out cur) || !OutMoved(cur, kv.Value, plus, Sign))
                     {
                         throw new BridgeException(409, "u8_rejected",
-                            "发货单行 " + kv.Key.ToString(CultureInfo.InvariantCulture) + what);
+                            Title() + "行 " + kv.Key.ToString(CultureInfo.InvariantCulture) + what);
                     }
                 }
             }
 
             string Label()
             {
-                return "发货单 " + DlId.ToString(CultureInfo.InvariantCulture) + " 出库单 " + IdList(Made);
+                return Title() + " " + DlId.ToString(CultureInfo.InvariantCulture) + " 出库单 " + IdList(Made);
+            }
+
+            // 消息里的来源单据名：发货单 / 退货单。
+            public string Title()
+            {
+                return SrcTitle(Sign);
             }
 
             // 补偿已成功时的原因：AfterCheck 的 500 / outcome_unknown 只说「调整后核对不符」（细节已记在审计备注），
@@ -336,11 +358,12 @@ namespace U8Co
                     StockDom.SetCell(dom, row, "editprop", "D", names);
                     return "D";
                 }
-                decimal have;
-                if (!StockUnits.Dec(DomRows.Get(row, "iQuantity"), out have) || have <= 0m)
+                decimal raw;
+                if (!StockUnits.Dec(DomRows.Get(row, "iQuantity"), out raw) || OutQty(raw, Sign) <= 0m)
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单行数量无法识别");
                 }
+                decimal have = OutQty(raw, Sign);
                 decimal take = have < rest ? have : rest;
                 left[line] = rest - take;
                 if (take == have)
@@ -348,7 +371,7 @@ namespace U8Co
                     StockDom.SetCell(dom, row, "editprop", "", names);
                     return "";
                 }
-                StockDom.SetCell(dom, row, "iQuantity", StockUnits.Price(take), names);
+                StockDom.SetCell(dom, row, "iQuantity", StockUnits.Price(OutQty(take, Sign)), names);
                 StockDom.SetCell(dom, row, "editprop", "M", names);
                 StockUnits.UnitJob job = new StockUnits.UnitJob();
                 job.QtyName = "iQuantity";

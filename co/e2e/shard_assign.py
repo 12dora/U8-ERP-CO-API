@@ -6,6 +6,8 @@
 - 第 2 版可写 lane_classes：一类线（账套选项不同的一组通道）的标签和 everywhere 名单。everywhere
   里的用例除归属线外，在这一类到场的每条线都再跑一遍。类里的线是可选的：命令行没给时，
   归属这些线的用例回到 default_lane，everywhere 只在到场的线上跑。
+- 第 2 版还可写顶层 everywhere：登录之后每条线都要跑的用例名单（如 compat 兼容性自检）。它们除归属线外，在到场的每条线再跑一遍；
+  与类里的 everywhere 一样不能含第 0 波，登记表已没有的用例只警告；也不能含 tail 里的独占用例（它们只能在所属线上跑）。
 - 同一用例列在两条线、标签对不上一律拒绝。文件里有登记表已没有的用例（改名、删除）只警告并忽略，
   第 0 波与登记表不一致时警告并按登记表补齐，免得一次改名挡住所有分片回归。
 - 第 2 版还可写 pinned（{线: [用例…]}）和 tail（{线: [用例…]}）：固定在某条线的用例，重算分片表时不动。
@@ -53,6 +55,7 @@ class Assign:
     pinned: dict[str, tuple[str, ...]] = field(default_factory=dict)
     tail: dict[str, tuple[str, ...]] = field(default_factory=dict)
     known_na: dict[str, dict[str, str]] = field(default_factory=dict)
+    everywhere: tuple[str, ...] = ()
 
     def fixed(self) -> dict[str, str]:
         """固定用例 -> 线：pinned 加 tail。"""
@@ -133,6 +136,13 @@ def _known_na(data: dict) -> dict[str, dict[str, str]]:
     return out
 
 
+def _everywhere(data: dict) -> tuple[str, ...]:
+    """顶层 everywhere：每条线都要跑的用例（第 2 版）。"""
+    if data.get("version") == VERSION and "everywhere" in data:
+        raise ValueError("第 1 版分片文件不能写 everywhere，请把 version 改成 2")
+    return _names(data.get("everywhere", []), "everywhere")
+
+
 def _check_pins(assign: Assign) -> None:
     """pinned、tail 只写必到的线，用例须已列在这条线；同一用例不能固定两处；tail 是本线名单最后几条。"""
     seen: dict[str, str] = {}
@@ -153,6 +163,13 @@ def _check_pins(assign: Assign) -> None:
             raise ValueError("tail." + label + " 必须是 lanes." + label + " 最后几条且顺序一致：" + ",".join(names))
 
 
+def _check_everywhere_tail(assign: Assign) -> None:
+    """tail 是本线独占的最后几条，顶层 everywhere 会把它们排到每条线上，两者不能重叠。"""
+    clash = sorted(set(assign.everywhere) & {name for names in assign.tail.values() for name in names})
+    if clash:
+        raise ValueError("everywhere 不能含 tail 里的独占用例：" + ",".join(clash))
+
+
 def from_dict(data: object) -> Assign:
     if not isinstance(data, dict):
         raise ValueError("分片文件必须是 JSON 对象")
@@ -166,8 +183,12 @@ def from_dict(data: object) -> Assign:
         raise ValueError("分片文件缺少 default_lane")
     wave0 = _names(data.get("wave0"), "wave0")
     parsed = {str(label): _names(names, "lanes." + str(label)) for label, names in lanes.items()}
-    out = Assign(wave0, parsed, default, _classes(data, default), _pin_group(data, "pinned"), _pin_group(data, "tail"), _known_na(data))
+    out = Assign(
+        wave0, parsed, default, _classes(data, default), _pin_group(data, "pinned"), _pin_group(data, "tail"),
+        _known_na(data), _everywhere(data),
+    )
     _check_pins(out)
+    _check_everywhere_tail(out)
     stray = sorted(set(out.known_na) - out.labels())
     if stray:
         raise ValueError("known_na 里有分片表没有的线：" + ",".join(stray))
@@ -231,22 +252,30 @@ def _owner_map(assign: Assign, known: set[str], wave0: set[str], notes: list[str
     return owner
 
 
-def _everywhere_map(assign: Assign, known: set[str], wave0: set[str], notes: list[str]) -> dict[str, list[str]]:
-    """用例 -> 还要在哪些类线上跑。规则与 _owner_map 相同：已删的用例警告，第 0 波的拒绝。"""
-    out: dict[str, list[str]] = {}
-    unknown: list[str] = []
+def _spread(assign: Assign) -> Iterable[tuple[str, tuple[str, ...], str]]:
+    """（用例，要再跑的线标签，文件里的位置）：每个类里的 everywhere 对类里的线，顶层 everywhere 对所有线。"""
     for cname, item in assign.classes.items():
         for name in item.everywhere:
-            if name not in known:
-                unknown.append(name)
-            elif name in assign.wave0:
-                raise ValueError("用例 " + name + " 属于第 0 波，不能再列进 lane_classes." + cname + ".everywhere")
-            elif name in wave0:
-                notes.append("用例 " + name + " 现属第 0 波，每条线都跑，不必再列进 lane_classes." + cname)
-            else:
-                out.setdefault(name, []).extend(item.lanes)
-    if unknown:
-        notes.append("lane_classes 里有登记表已没有的用例，已忽略：" + ",".join(unknown))
+            yield name, item.lanes, "lane_classes." + cname + ".everywhere"
+    for name in assign.everywhere:
+        yield name, tuple(sorted(assign.labels())), "everywhere"
+
+
+def _everywhere_map(assign: Assign, known: set[str], wave0: set[str], notes: list[str]) -> dict[str, list[str]]:
+    """用例 -> 还要在哪些线上跑。规则与 _owner_map 相同：已删的用例警告，第 0 波的拒绝。"""
+    out: dict[str, list[str]] = {}
+    unknown: dict[str, list[str]] = {}
+    for name, labels, where in _spread(assign):
+        if name not in known:
+            unknown.setdefault(where.split(".")[0], []).append(name)
+        elif name in assign.wave0:
+            raise ValueError("用例 " + name + " 属于第 0 波，不能再列进 " + where)
+        elif name in wave0:
+            notes.append("用例 " + name + " 现属第 0 波，每条线都跑，不必再列进 " + where)
+        else:
+            out.setdefault(name, []).extend(labels)
+    for place, names in unknown.items():
+        notes.append(place + " 里有登记表已没有的用例，已忽略：" + ",".join(names))
     return out
 
 

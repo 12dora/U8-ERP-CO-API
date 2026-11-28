@@ -39,6 +39,7 @@
 - [33. 公司间接口（仅 API）](#33-公司间接口仅-api)
 - [34. 经营管理查询](#34-经营管理查询)
 - [35. 其他单据和写入](#35-其他单据和写入)
+- [36. U8 兼容性自检 `compat/status`、`compat/check`](#36-u8-兼容性自检-compatstatuscompatcheck)
 
 ## 1. 两层接口
 
@@ -61,7 +62,7 @@
 
 ## 2. 公共字段
 
-除 `health`、`meta` 外，每个请求都带：
+除 `health`、`meta`、`compat/status` 外，每个请求都带：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -86,6 +87,8 @@
 | GET（桥上 POST） | `meta` | 读 | 字段元数据：单据类型、可写字段、档案标签、路由（§21） |
 | POST | `login-check` | 读 | 校验操作员能否登录 |
 | POST | `meta/fields` | 读 | 字段标签：本账套单据模板里的中文名、类型、必填、枚举（§26） |
+| POST | `compat/status` | 读 | U8 兼容性自检的最近结果：不带账套和口令，不登录 U8（§36） |
+| POST | `compat/check` | 读 | U8 兼容性自检，立即检查并带出本账套库的结构探测：登录一次，须账套主管（§36） |
 | POST | `sale-orders/verify` | 写 | 销售订单审核、弃审（专用路由） |
 | POST | `dispatches/verify` | 写 | 蓝字发货单审核、弃审（专用路由） |
 | POST | `vouchers/load` | 读 | 读取单据 |
@@ -431,7 +434,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 保存前校验，不符 400 `bad_request`（`field` 为请求字段路径，如 `lines.0.cbdefine5`）：列须在账套里存在（表或列不在本账套 400「账套的 SO_SODetails 没有列 cWhCode」「账套没有扩展自定义项 cbdefine5（表 SO_SODetails_extradefine）」）；文本不超过列宽（按字符，`INFORMATION_SCHEMA`），数值列要能按数值解析（与计算路径同一解析器，认指数写法如 `1E+01`；桥写的列只收十进制写法，千分位、括号负数、货币符号 400，写入前按列类型改写成纯文本，如整数列 `3.000` → `3`），且列能表示该值（`tinyint` / `smallint` / `int` / `bigint` 按类型范围且须是整数，`decimal` / `numeric` 按精度和小数位，`money` / `smallmoney` 按范围、最多 4 位小数；只走组件的 `cunitid`、`inum`、`cgatheringplan` 不在此列），日期列要是 `yyyy-MM-dd`。编码：`cgatheringplan` 须在收付款协议档案 `AA_Agreement`，已停用（停用日期不晚于登录日期）400「收付款协议已停用：X」；`caddcode` 须是表头客户（修改时为请求的 `ccuscode`，没给取订单客户；新增没给 `ccuscode` 时 400）在 `CusDeliverAdd` 里的编码；`cwhcode` 须在仓库档案；`cunitid` 须在计量单位档案且属于该行存货的计量单位组；单计量存货（`iGroupType=0`）不能设置 `cunitid`、`inum`。
 - 参与 U8 计算的 `cunitid`、`inum`（数量、换算率、金额）和 `cgatheringplan`（收付款计划、到期日）只交给 U8 组件：本账套模板里没有时保存前 400「本账套的单据模板没有 inum：它参与 U8 的计算，只能由 U8 组件保存，不能设置」，桥不补写。
 - 计量组（数量 `iquantity`、件数 `inum`、换算率 `iinvexchrate`、计量单位 `cunitid`）：新增订单的每一行、修改的 `op=add` 行，以及 `op=update` 行带了 `iquantity`、`inum`、`iinvexchrate`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode` 或 `cinvcode` 之一的，都先走 U8 组件的单行 `BodyCheck` 重算再保存（只改换算率或单位也重算；换单位而没给换算率时按单位档案重填换算率、按数量重算件数）。给了数量就按数量算，只给件数才按件数算。同时给了数量、件数、换算率而 |数量 − 件数 × 换算率| 大于数量小数位半个单位时保存前 400「数量 100 不等于件数 7 × 换算率 10」（`field` 为 `lines.N`）。保存后、提交前逐行核对，不符回滚 409 `u8_rejected`「U8 保存后 lines.0 的计量不一致：…」：请求给了的数量、件数、换算率必须原样落库（例如固定换算率 10 时同时送 `iquantity:100`、`inum:7`，U8 按数量算出件数 10，409「件数请求 7，保存 10」，不会悄悄改掉）；有换算的存货单位须属于存货的计量单位组、换算率大于 0，固定换算（`iGroupType=1`）时等于单位档案的换算率；固定和浮动换算（2）都要 数量 = 件数 × 换算率：请求明确给了其中两个或三个时，容差只取数量小数位（`AccInformation` 的 `iStrsQuanDecDgt`）的半个单位（`|数量 − 件数 × 换算率| ≤ 0.5 × 10^(−数量小数位)`，decimal，无额外容差）；只给了其中一个、由组件算出另一个时，把算出值按被算字段自己的小数位（件数 `iNumDecDgt` 或数量）用 `AwayFromZero` 舍入后须与落库值相等（不容差）。
-- 表头、表体扩展自定义项不进 DOM；模板里没有的纯标注主表列（`caddcode`、`cdefine1`–`cdefine16`、`cwhcode`）同样不进 DOM（不再报「未知字段」）。这些由桥在 `Save` 之后、提交之前在同一事务里写入（日期列按列的实际类型显式转换：`date` 列 `CONVERT(date, ?, 23)`，`datetime` / `smalldatetime` 列 `CONVERT(datetime, CONVERT(date, ?, 23))`，`datetime2` 列 `CAST(CONVERT(date, ?, 23) AS datetime2)`；只收 `yyyy-MM-dd`，超出列类型日期范围（`datetime` 早于 1753-01-01，`smalldatetime` 1900-01-01 至 2079-06-06 之外）保存前 400）；之后逐项回读，与请求不同（数值按数值、日期按日期、文本去首尾空白后不分大小写）回滚 409 `u8_rejected`「U8 保存后 lines.0.cbdefine5 与请求不一致：请求 X，保存 Y」，`field` 为字段路径。U8 组件已自行提交时 504 `outcome_unknown`。见 `u8-notes.md`「扩展自定义项表与「落库字段」核对」。
+- 表头、表体扩展自定义项不进 DOM；模板里没有的纯标注主表列（`caddcode`、`cdefine1`–`cdefine16`、`cwhcode`）同样不进 DOM（不报「未知字段」）。这些由桥在 `Save` 之后、提交之前在同一事务里写入（日期列按列的实际类型显式转换：`date` 列 `CONVERT(date, ?, 23)`，`datetime` / `smalldatetime` 列 `CONVERT(datetime, CONVERT(date, ?, 23))`，`datetime2` 列 `CAST(CONVERT(date, ?, 23) AS datetime2)`；只收 `yyyy-MM-dd`，超出列类型日期范围（`datetime` 早于 1753-01-01，`smalldatetime` 1900-01-01 至 2079-06-06 之外）保存前 400）；之后逐项回读，与请求不同（数值按数值、日期按日期、文本去首尾空白后不分大小写）回滚 409 `u8_rejected`「U8 保存后 lines.0.cbdefine5 与请求不一致：请求 X，保存 Y」，`field` 为字段路径。U8 组件已自行提交时 504 `outcome_unknown`。见 `u8-notes.md`「扩展自定义项表与「落库字段」核对」。
 - `caddcode` 不带出地址文本 `cshipaddress`，需要时一并送。
 - 预演（`dry_run`）的 `docs` 和 `vouchers/load` 的表头、表体另带扩展自定义项列（小写，如 `cbdefine5`、`chdefine3`），见 §「读取」。
 
@@ -605,7 +608,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 | `replace_flag` | 可选，布尔，是否替换，缺省 `false`。为 `true` 时替代存货不能是 MPS 件、不能有替换日期（U8 拒绝 409） |
 | `eff_begin`、`eff_end` | 可选，`yyyy-MM-dd`（不早于 1753-01-01），缺省取该行子件的生效、失效日期；生效晚于失效 400 |
 
-替代料的表体自定义项不经接口写入（新加的为空）。母件是选项类（`bCheckItem`）时子件不能带替代料，409「母件是选项类，子件不能带替代料」（U8 1011098）；母件是 PTO 模型同样不行，由 U8 拒绝（409 `u8_rejected`）。产出品、虚拟件的行不能带替代料（U8 拒绝 409）。修改时只查新增行和带了 `substitutes` 的行上的替代料，原样保留的现有替代料不再查。
+替代料的表体自定义项不经接口写入（新加的为空）。母件是选项类（`bCheckItem`）时子件不能带替代料，409「母件是选项类，子件不能带替代料」（U8 1011098）；母件是 PTO 模型同样不行，由 U8 拒绝（409 `u8_rejected`）。产出品、虚拟件的行不能带替代料（U8 拒绝 409）。修改时只查新增行和带了 `substitutes` 的行上的替代料，原样保留的现有替代料不查。
 
 - 明细 1 到 200 行。子件的生效日期取版本生效日期，失效日期 `2099-12-31`。每行的其他标志按 U8 缺省送（变动用量、偏置期 0、计划比例 100、非产出品、计成本、非选配、互斥全部、产出类型 1、不带分段损耗、不关联成本在制；选配、互斥按 `optional`、`mutex_rule`），缺了 U8 保存时报 `CheckStructureIntegrity`。
 - 新版本的状态按 U8 选项「BOM 缺省状态」（`mom_parameter.BomDefaultStatus`，一般是 1 未审核），审批流启用时 U8 自己标 `IsWFControlled`。审核、弃审走 §6，修改走 §8，删除走 §9。
@@ -851,7 +854,7 @@ U8 客户端不让改「已审核、并且已有销售出库单或销售发票�
          "person_code":{"rdrecord32":[900000002],"Ar_Detail":[501,502,503,504]}}}
 ```
 
-写入分类 `(dispatch, head_fix)`，规则键 `write:voucher:dispatch:head_fix`，功能权限「发货单变更」`SA03020113`（数据权限按发货单表头的客户、部门、原业务员、销售类型（`cSTCode`，与发货单读取的规则一致），新业务员另按人员权限）；写入策略放行 `vouchers/update` 不连带放行本路由。只读账套上须配只读例外 `{"type":"vouchers","op":"head_fix"}`（路径必须恰好是 `vouchers/head_fix`），`vouchers/update` 等其它单据写入仍 403。客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`（`call.doc_id` 是发货单 id）；命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（给了哪个字段就要同时给它的 `--expect-…`，空串表示当前为空；`--addr-code ""` 清空地址），可加 `--dry-run`、`--idempotency-key`。
+写入分类 `(dispatch, head_fix)`，规则键 `write:voucher:dispatch:head_fix`，功能权限「发货单变更」`SA03020113`（数据权限按发货单表头的客户、部门、原业务员、销售类型（`cSTCode`，与发货单读取的规则一致），新业务员另按人员权限）；写入策略放行 `vouchers/update` 不连带放行本路由。只读账套上须配只读例外 `{"type":"vouchers","op":"head_fix"}`（路径必须恰好是 `vouchers/head_fix`）；该例外只放行本路由，`vouchers/update` 等其它单据写入须有各自的只读例外（§2），否则仍 403。客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`（`call.doc_id` 是发货单 id）；命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（给了哪个字段就要同时给它的 `--expect-…`，空串表示当前为空；`--addr-code ""` 清空地址），可加 `--dry-run`、`--idempotency-key`。
 
 ### 销售订单表头自定义项回写 `vouchers/so_defines`
 
@@ -859,7 +862,7 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 
 | 字段 | 说明 |
 | --- | --- |
-| `type` | 目前只收 `sale_order`，其它值 400 |
+| `type` | 只收 `sale_order`，其它值 400 |
 | `id` | 销售订单主键（`SO_SOMain.ID`） |
 | `fields` | 对象，1 到 16 项。键 `cdefine1` 到 `cdefine16`，不分大小写，按小写处理，规整后不能重复；值为非空字符串，首尾不能有空白，不含控制字符，不能等于（去首尾空白、区分大小写）`empty_values` 的任一项。长度不能超过 U8 自定义项档案里该项的长度（`UserDef_Base.iLength`）和列宽，超过 400 `bad_request`（API 只收最长 120 个字符，细的长度由桥核对）。本路由只写入、不清空 |
 | `expect` | 必填，键集合必须与 `fields` 完全一致；值为调用方看到的当前原值，字符串或 `null`。`null`、空串、空白和 `empty_values` 的任一项都表示当前为空，彼此等价；其余去首尾空白后区分大小写比较（API 转发时把 `null` 换成空串）。与订单当前值不符 409 `state_mismatch` |
@@ -914,7 +917,7 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
  "empty_values":["N/A"],"cascade":true}
 ```
 
-写入分类 `(sale_order, so_defines)`，规则键 `write:voucher:sale_order:so_defines`，功能权限为销售订单卡片的修改 / 变更按钮（功能 id 以桥 `PermRegistry` 登记为准；数据权限按订单表头的客户、部门、业务员、销售类型 `cSTCode`）；写入策略放行 `vouchers/update` 不连带放行本路由，策略 `allow` 要单独加 `{"type":"sale_order","ops":["so_defines"]}`。只读账套上须配只读例外 `{"type":"vouchers","op":"so_defines"}`（路径必须恰好是 `vouchers/so_defines`，且请求体 `type` 为 `sale_order`），`vouchers/update` 等其它单据写入仍 403；该例外不接受 `callers`，须按操作员放行。写入建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果；一次写入只对应一个键。
+写入分类 `(sale_order, so_defines)`，规则键 `write:voucher:sale_order:so_defines`，功能权限为销售订单卡片的修改 / 变更按钮（功能 id 以桥 `PermRegistry` 登记为准；数据权限按订单表头的客户、部门、业务员、销售类型 `cSTCode`）；写入策略放行 `vouchers/update` 不连带放行本路由，策略 `allow` 要单独加 `{"type":"sale_order","ops":["so_defines"]}`。只读账套上须配只读例外 `{"type":"vouchers","op":"so_defines"}`（路径必须恰好是 `vouchers/so_defines`，且请求体 `type` 为 `sale_order`）；该例外只放行本路由，`vouchers/update` 等其它单据写入须有各自的只读例外（§2），否则仍 403；该例外不接受 `callers`，须按操作员放行。写入建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果；一次写入只对应一个键。
 
 客户端 `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False), idempotency_key=None)`（`call.doc_id` 是订单主键）；命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=X [--set cdefine3=Y …] --expect cdefine1=A [--expect cdefine3= …] [--empty-value TOKEN …] [--cascade]`，每个 `--set` 键都要有对应的 `--expect`（`--expect key=` 空值表示当前为空），可加 `--dry-run`、`--idempotency-key`。
 
@@ -1033,6 +1036,7 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 | `sale_invoice`（`source_type: "sale_return"`） | 退货单（红字发货单，`id` 是 `DLID`），生成红字发票 | 可省略（全部有剩余的退货行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数 | `abs(iQuantity) - abs(isnull(iSettleQuantity,0))` | 同蓝字发票；`cvouchtype` 省略时取原蓝字发票（退货行 `iCorID` 上的发票）的类型，没有则 26 | `cmemo`、`cdefine22`…`37` |
 | `sale_invoice`（`source_type: "sale_invoice"`） | 已复核的蓝字销售发票（`id` 是 `SBVID`），红冲 | 可省略（全部有剩余的蓝字行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是蓝字发票行 `AutoID`，`quantity` 填正数 | 蓝字行数量 − 已红冲数量（指向该行的红字行合计） | `cvouchtype`（只能同蓝字）、`ddate`（不早于蓝字发票）、`cmemo`、`cdefine1`…`16` | `cmemo`、`cdefine22`…`37`。见 §35「红冲蓝字销售发票」 |
 | `sale_out` | 发货单 | 可省略（整张剩余）；带了是 1 到 200 行，`source_line_id` 是 `iDLsID`，只收 `source_line_id`、`quantity`、`cbatch`、`cposition`（同一发货行可按批号 / 货位拆行） | 整张：`sum(iQuantity - isnull(fOutQuantity,0)) > 0`；按行：`iQuantity - isnull(fOutQuantity,0)` | 不能带表头字段 | 两步、非原子，见下文 |
+| `sale_out`（`source_type: "sale_return"`） | 已审核的退货单（红字发货单，`id` 是 `DLID`），生成红字销售出库 | 同上，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数 | 整张：`sum(abs(iQuantity) - abs(isnull(fOutQuantity,0))) > 0`；按行：`abs(iQuantity) - abs(isnull(fOutQuantity,0))` | 不能带表头字段 | 同蓝字，见 §35「红字销售出库」 |
 | `purchase_in` | 采购订单 | 1 到 200 行，`source_line_id` 是 `PO_Podetails.ID` | `iQuantity - isnull(iReceivedQTY,0)` | `cwhcode` 必填（400「必须指定仓库」），另可写 `crdcode`（缺省见下文「收发类别」）、`ddate`、`cmemo`、`cdepcode`、`cpersoncode`、`cdefine1`…`16` | `cbatch`、`cbmemo`、`cposition`。一张入库单一个仓库 |
 | `purchase_in`（`source_type: "qm_incoming_check"`） | 来料检验单 | 恰好 1 行，`source_line_id` 等于检验单 ID（即 `id`） | 合格 + 让步接收 − 累计入库 | 同上，`cwhcode` 必填 | `cbatch`（缺省检验单批号）、`cbmemo`、`cposition` |
 | `purchase_in`（`source_type: "qm_incoming_reject"`） | 来料不良品处理单（QM05，`id` 是处理单 `ID`） | 1 到 200 行，`source_line_id` 是处理单表体 `AUTOID` | 处理后数量（`FDIMQUANTITY`，为空时取不良品数量）− 已入库数（`rdrecords01.iRejectIds` 汇总）；U8 不接受部分入库，`quantity` 必须等于该值，否则 409「参照不良品处理单须一次入库全部处理后数量，本行应为 N」 | 同上，`cwhcode` 必填 | `cbatch`（缺省处理后批号；处理后存货与检验存货相同时再缺省处理单批号）、`cbmemo`、`cposition`。同一张处理单的多行生成一张入库单 |
@@ -1094,6 +1098,7 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 - 两步、非原子：桥先让 U8 整单生成并提交，再按发货行比较生成数量与应出数量（带 `lines` 为请求数量，不带为该行剩余数量），多出的在另一个事务里改回：新单的行改为应出数量（辅数量按换算率、有单位成本时金额按数量重算），不要的行删掉，一行都不要的整张删掉，提交前核对发货行累计出库数量等于生成前加应出数量。不带 `lines` 时这一步通常无动作；此前部分出库过的发货单 U8 会按原剩余数量整份再出，桥把它改回真实剩余。
 - 第二步失败（含带 `lines` 时生成不足请求数量、要改数量的出库单有货位记录）时，桥删除第一步生成的全部出库单，核对累计出库数量回到生成前，返回 409 `u8_rejected`「已撤回生成的销售出库单：<原因>」；撤回也失败时 504 `outcome_unknown`，消息列出生成的出库单 id，先到 U8 核对，不要直接重发。
 - 跨仓库时一张发货单生成多张销售出库，响应另有 `ids`（保留下来的全部新主键，升序，`id` 是第一张）。
+- 不带 `source_type` 时来源必须是蓝字发货单，退货单 400「仅支持蓝字发货单；参照退货单生成红字销售出库请用 source_type: sale_return」，`field` 为 `source_type`。
 - 第一步总是出该发货单剩余的全部行，所以带 `lines` 时每一个未出完的行都须能按剩余数量整行出库（库存够、货位仓有货位、批次存货有批号）；任何一行出不了，整个请求 409（例如 `stock_shortage`，消息里可能是未列出的另一行的存货）。此时先在 U8 处理那一行（补库存、关闭该行等），或在 U8 客户端出库。
 - 批号、货位：每行另可带字符串 `cbatch`（最长 60）、`cposition`（最长 20）；同一 `source_line_id` 可列多次（拆行），批号或货位不同，各次数量之和是该发货行的应出数量。仓库不能改（跟发货行；要换仓库请在发货单生单时写行上的 `cwhcode`）。调用 U8 之前桥先查：存货未启用批次管理却填批号 400「存货 X 未启用批次管理，不能填批号 cbatch」，保质期管理的存货填批号 409（暂不支持）；仓库未启用货位管理却填货位 400「仓库 W 未启用货位管理，不能填货位 cposition」；货位不存在、不属于该仓库、非末级 400；拆行时批次存货每次都要有批号、货位仓每次都要有货位，两样都不管理的存货不能拆（400）；批号在该仓库的可用量（`iQuantity − fStopQuantity`，冻结行为 0，按自由项匹配）、货位上该存货的结存（`InvPositionSum`，批号取请求的或发货行的）不足 409 `stock_shortage`（多行合计）。
 - 按上述两步生成、改数量后再多一步：出库行的批号、货位与请求一致（U8 已按发货行带出且数量一致）则不改；否则在事务外读出单据、在新事务里修改（只带数量的请求行不动，U8 生成几行就是几行）：该发货行的第 1 行改为请求的第 1 次（数量、批号、货位；换批号时清掉批次属性和生产 / 失效日期等随批号的列，再按批次属性档案 `AA_BatchProperty` 填新批号属性；应发数量、应发件数随之改），多出的次数复制该行追加（同一 `iDLsID`），多余的行删掉；货位记录（`InvPosition`）由 U8 保存时写。提交前核对发货行累计出库数量、每个发货行的出库行与请求一一对上、带货位的行都有货位记录、指定批号的行批次属性与档案一致，不符回滚。这一步失败同样按上文补偿（409 `u8_rejected`「已撤回生成的销售出库单：…」）。U8 生成时已带出货位记录的出库单又要改批号或货位时拒绝（按失败补偿）。
@@ -1830,12 +1835,13 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 - `list` 按编码翻页，`after` 是上一页最后的编码，`limit` 1 到 500（缺省 100），`changed_since` 见 §16「翻页和增量」。
 - `keys_only: true`（只收布尔，任何档案都可用）时每项只有 `code`、`ufts`，整轮的编码集合用来发现被删的档案。
 - `customer`、`vendor`、`warehouse`、`department`、`person`、`inventory` 的整行另有 `end_date`（停用日期 `yyyy-mm-dd`）和 `disabled`（已填停用日期即为 true，不与当天比较）；未填时桥给 `null`，API 省略。
-- 选择器标志（整行才有，`keys_only` 不给；列值为空按 `false`）：`warehouse` 的 `bin_managed`（启用货位管理）；`position` 的 `leaf`（末级货位，`class_code` 是所属仓库）；`inventory` 的 `batch_managed`（批次管理）、`shelf_life_managed`（保质期管理）。这些键不影响事件服务的档案指纹（只看名称、分类、停用状态和停用日期）。
+- 选择器标志（整行才有，`keys_only` 不给；列值为空按 `false`）：`warehouse` 的 `bin_managed`（启用货位管理）；`position` 的 `leaf`（末级货位，`class_code` 是所属仓库）；`account` 的 `leaf`（末级科目，读登录年度的科目）；`inventory` 的 `batch_managed`（批次管理）、`shelf_life_managed`（保质期管理）；`customer_bank`、`vendor_bank` 的 `default`（默认账户）。这些键不影响事件服务的档案指纹（只看名称、分类、停用状态和停用日期）。
+- `customer_bank`、`vendor_bank` 的整行另有 `account_name`（账户名称）、`bank_code`（所属银行编码），数据库值为 NULL 时省略（桥给 `null`，API 不返回），空字符串原样返回；`name` 是开户银行。三个键读自 `cAccountName`、`cBank`、`bDefault` 列，`default` 为布尔（`get` 的 `fields` 是列名和字符串值）。与 `get` 使用相同的记录权限规则，按所属客户或供应商过滤，不另做字段遮蔽。
 - 新增必须有 `name`；存货新增必须带 `template`（已有存货编码，桥按它铺满其余标签），其他档案可选。编码已存在 409「档案编码已存在」。客户、供应商要给税号类必填项，缺了由 U8 报错。
 - 存货的 `Inventory_Sub` 扩展属性（采购、批次、质量、定价自由项、标准成本等）：`get` 的 `fields` 返回 `Inventory_Sub` 的列，值都是字符串（bit 为 `"0"` / `"1"`），共 113 列：RsXml 表头里的 14 列、下面可写的 64 列，加 35 个只读列（`bCheckSubitemCost`、`bConsiderFreeStock`、`bCoupon`、`bFeatureMatch`、`bImport`、`bIsAttachFile`、`bMaintenance`、`bProcessMaterial`、`bProcessProduct`、`bProduceByFeatureAllocate`、`bStoreCard`、`bSuitRetail`、`bX64`、`cInvAppDocNo`、`fMaterialCost`、`fProcessCost`、`fRoundFactor`、`iCalcStartingPoint`、`iMaintenanceCycle`、`iMaintenanceCycleUnit`、`iNearRejectDays`、`dInvCreateDatetime`，以及 U8 导入样式表里有、但存货 EAI 实测不写的 `iPlanCheckDay`、`iMaterialsCycle`、`iTimeBucketId`、`bSCkeyProjections`、`iRequireTrackStyle` 和八个标准成本列 `fCurLLaborCost` 等，U8 的存货 EAI 不写它们，写入 400「不能设置字段」）；列的 EAI 标签与列名相同（不分大小写，桥按小写发送和返回）。值为 NULL 的列不返回。`create` / `update` 可写：RsXml 表头已有的 `fbuyexcess`（请购超额上限）、`isurenesstype`（安全库存方法）、`idatetype`、`idatesum`、`idynamicsurenesstype`、`ibestrowsum`、`ipercentumsum`、`bPUQuota`、`bInvROHS`、`fPrjMatLimit`、`bPrjMat`、`bInvAsset`、`bSrvProduct`、`iAcceptDelayDays`，以及 U8 导入样式表里才有的 `binbyprocheck`（是否依据产品检验结果入库）、`finvoutuplimit`（发货允超上限）、`finvciqexch`（海关单位换算率）、`bbondedinv`（保税品）、`iwarrantyperiod`、`iwarrantyunit`、`iexpiratdatecalcu`、`iacceptearlydays`、`ibomexpandunittype`、`idrawtype`、`iSupplyPeriodType`、`iAvailabilityDate`、`binvkeypart`、`bbatchcreate`、以及成组的 `bbatchproperty1`–`10`、`bcontrolfreerange1`–`10`、`bpurpricefree1`–`10`、`bompricefree1`–`10`、`bsalepricefree1`–`10`（完整名单见 `meta` 的 `archives[inventory].writable`）。批次档案标志 `bbatchcreate` 和批次属性只在存货启用批次管理时写入，`iexpiratdatecalcu` 只在启用保质期管理时写入，条件不满足时 U8 不写、桥返回 502 `u8_fields_ignored`。值按列类型校验：bit 收布尔或 0 / 1，整数、smallint（-32768 到 32767）收十进制整数，浮点收十进制小数，不收空串，不符 400。扩展标签只发调用方给出的，不从 `template`、不从当前值带。`bas_part`（物料档案的自由项组合行）不写。
 - 存货新增、修改成功后，桥在新连接上核对调用方给的每个 `Inventory_Sub` 标签都已落库（数值按数值比，float 列按双精度比，所以浮点值最多 15 位有效数字，超过 400）。U8 的存货 EAI 对不认的标签、被别的列压住的值不报错、只是不写，例如批次档案标志 `bBatchCreate` 为 0 时批次属性 `bBatchProperty1`–`10`（标签 `bbatchproperty1`–`10`）恒为 0。有没写进去的返回 502 `u8_fields_ignored`「档案已保存，但 U8 未写入以下字段：…」，`error.detail.fields` 是 `{标签: {"sent": 请求值, "stored": 库里的值}}`；存货本身已经保存（新增的不要重发，用 `get` 核对，要回滚就 `archives/delete`）；桥的审计记下这次不符。
 - 修改至少一个字段，不能改编码。桥发整条记录（当前值打底，再用 `fields` 覆盖），因为 U8 修改时按档案设置检查全部必输项。
-- 只读账套上的档案写入一律 403 `account_read_only`。配置了 `U8CO_READONLY_EXCEPTIONS` 时，仅当账套、操作员、路由 `archives/<op>` 命中例外（`type=archives`、`op` 为 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`）才穿过只读闸门（仍受写入策略约束）；另有 `type=vouchers` 的 `op=head_fix`、`op=so_defines` 两种，各自只放行路由 `vouchers/head_fix`、`vouchers/so_defines`（§8；后者另要求请求体 `type` 为 `sale_order`），`vouchers/update` 等其它单据写入仍 403；`create`、`delete` 另须请求体的 `archive` 在例外的 `archives` 列表里：`create` 可列 `district_class`、`customer`，`delete` 只能列 `district_class`（地区分类新增和删除成对开放，新增错了可以删掉；客户只开放新增——EAI 新增是 INSERT，不经清银行账号的 `diffedit`——不开放删除，新增错的客户用 `customer_fields` 写 `end_date` 停用，`archives/update` 的客户修改也不能开放）。审计字段 `read_only_exception` 为 true，成功时 `outcome` 也记 `read_only_exception`。`archives/update`、其它档案的新增和删除、其它操作员或其它账套、不匹配的带键重发都不放行。预演（`dry_run`）同样必须是这条路由。例如只读账套上 `archives/create` 的 `district_class`：例外 `{"op":"create","archives":["district_class"]}` 配上之后，同一账套同一操作员新增地区分类照常走 EAI，新增 `customer` 仍 403；要开放客户新增另配 `{"op":"create","archives":["customer"]}`（或与地区分类写在同一项 `["district_class","customer"]`）。客户端 `arc_update` 与 `arc_create` 一样可带 `idempotency_key`。
+- 只读账套上的档案写入一律 403 `account_read_only`。配置了 `U8CO_READONLY_EXCEPTIONS` 时，仅当账套、操作员、路由 `archives/<op>` 命中例外（`type=archives`、`op` 为 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`）才穿过只读闸门（仍受写入策略约束）；`type=vouchers` 的例外按登记表放行单据路由（§2 的 `acc` 一行；`head_fix`、`so_defines` 见 §8），每项只放行 `vouchers/<op>` 与其单据类型，未登记的单据写入仍 403；`create`、`delete` 另须请求体的 `archive` 在例外的 `archives` 列表里：`create` 可列 `district_class`、`customer`，`delete` 只能列 `district_class`（地区分类新增和删除成对开放，新增错了可以删掉；客户只开放新增——EAI 新增是 INSERT，不经清银行账号的 `diffedit`——不开放删除，新增错的客户用 `customer_fields` 写 `end_date` 停用，`archives/update` 的客户修改也不能开放）。审计字段 `read_only_exception` 为 true，成功时 `outcome` 也记 `read_only_exception`。`archives/update`、其它档案的新增和删除、其它操作员或其它账套、不匹配的带键重发都不放行。预演（`dry_run`）同样必须是这条路由。例如只读账套上 `archives/create` 的 `district_class`：例外 `{"op":"create","archives":["district_class"]}` 配上之后，同一账套同一操作员新增地区分类照常走 EAI，新增 `customer` 仍 403；要开放客户新增另配 `{"op":"create","archives":["customer"]}`（或与地区分类写在同一项 `["district_class","customer"]`）。客户端 `arc_update` 与 `arc_create` 一样可带 `idempotency_key`。
 - 删除：已被单据使用的档案由 U8 拒绝，409 `u8_rejected`。
 
 ### 客户专管业务员 `archives/customer_person`
@@ -1852,7 +1858,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 写入分类 `(archives, customer_person)`：写入策略放行 `archives/update` 不连带放行本路由。功能权限：客户档案编辑 `AS011`；记录级客户权限同档案读取。锁键与档案写入相同（`arc:customer:<编码>`、`arc:write`）。客户端 `arc_customer_person(call, code, person, expect=None, idempotency_key=None)`；命令行 `arc-customer-person --code C --person P`，可选 `--expect`、`--dry-run`、`--idempotency-key`；预演用 `client.dry()`。
 
-错误：404 `not_found` 客户不存在；409 `state_mismatch` 为 `expect` 与当前值不符（消息照旧是「当前专管业务员是…」，另有 `error.detail.current = {"person": 当前编码}`，当前为空时是空串）或并发修改（「已被他人修改」，没有 `detail`）；409 `u8_rejected` 业务员不存在；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。
+错误：404 `not_found` 客户不存在；409 `state_mismatch` 为 `expect` 与当前值不符（消息为「当前专管业务员是…」，另有 `error.detail.current = {"person": 当前编码}`，当前为空时是空串）或并发修改（「已被他人修改」，没有 `detail`）；409 `u8_rejected` 业务员不存在；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。
 
 ### 客户字段 `archives/customer_fields`
 
@@ -1911,7 +1917,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 写入分类 `(archives, customer_fields)`，规则键 `write:archive:customer:customer_fields`；写入策略放行 `archives/update` 不连带放行。功能权限：客户档案编辑 `AS011`；记录级客户权限同档案读取。锁键 `arc:customer:<编码>`、`arc:write`。客户端 `arc_customer_fields(call, code, fields, expect=None, idempotency_key=None)`；命令行 `arc-customer-fields --code C --file edit.json`（文件内容 `{"fields":{...},"expect":{...}}`，`expect` 可选），可选 `--dry-run`、`--idempotency-key`。
 
-错误：404 `not_found` 客户不存在；400 键、长度、格式、数值范围、必填键为空、停用日期早于发展日期 / 建档日期；409 `state_mismatch` 为 `expect` 与当前值不符或并发修改；409 `<键>_invalid`（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`self_define3_invalid` 等）引用的档案不存在、不是末级、已停用或不符合协议用途；409 `abbrname_taken`、`name_taken`、`crelvendor_taken`；409 `head_corp_invoice_company`；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。**升级顺序：先桥，后 API**（旧桥遇新增的键回 400「未知字段」）。
+错误：404 `not_found` 客户不存在；400 键、长度、格式、数值范围、必填键为空、停用日期早于发展日期 / 建档日期；409 `state_mismatch` 为 `expect` 与当前值不符或并发修改；409 `<键>_invalid`（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`self_define3_invalid` 等）引用的档案不存在、不是末级、已停用或不符合协议用途；409 `abbrname_taken`、`name_taken`、`crelvendor_taken`；409 `head_corp_invoice_company`；504 `outcome_unknown` 写后回读不一致，先 `archives/get` 核对再决定是否重试。**升级顺序：先桥，后 API**（桥不认识的键回 400「未知字段」）。
 
 `expect` 不符时的错误体（并发修改「客户 C 已被他人修改」没有 `detail`）：
 
@@ -2235,7 +2241,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 | `archive` | 表 | `code` | 列表 `name` | `changed_since` | 可写标签 | 新增必填 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `customer_bank` 客户银行账户 | `CustomerBank` | `<客户编码>:<银行账号>`（20、50） | 开户银行 `cBranch` | 不支持（400） | `branch` 开户银行（最长 100）、`bank_code` 所属银行编码（最长 5）、`account_name` 账户名称（60）、`default` 默认账户（布尔）、`province`、`city`（20）、`cbb_dep_id`、`branch_id`（60）、`branch_id_sec`（5） | `branch` |
+| `customer_bank` 客户银行账户 | `CustomerBank` | `<客户编码>:<银行账号>`（20、50） | 开户银行 `cBranch`（整行另有 `account_name`、`bank_code`、`default`） | 不支持（400） | `branch` 开户银行（最长 100）、`bank_code` 所属银行编码（最长 5）、`account_name` 账户名称（60）、`default` 默认账户（布尔）、`province`、`city`（20）、`cbb_dep_id`、`branch_id`（60）、`branch_id_sec`（5） | `branch` |
 | `vendor_bank` 供应商银行账户 | `VendorBank` | `<供应商编码>:<银行账号>`（20、50） | 同上 | 不支持（400） | 同上 | `branch` |
 | `customer_contact` 客户联系人 | `Crm_Contact` | `<客户编码>:<联系人编码>`（20、30）；新增写成 `<客户编码>:`（冒号后留空） | `cContactName` | 支持 | `name`、`title`、`sex`（男 / 女 / 不详）、`birthday`（YYYY-MM-DD）、`native`、`position`、`direct_leader`、`mobile`、`office_phone`、`family_phone`、`bp`、`email`、`web`、`work_address`、`postcode`、`marriage`（已婚 / 未婚 / 离异 / 不详）、`family_member`、`family_address`、`favorite`、`be_main_linker`（布尔）、`charge_person`、`memo`、`self_define1`–`self_define10`；长度按列宽（`name` 50，`title`、`bp`、`postcode`、`charge_person`、`self_define1`–`3` 20，`native`、`direct_leader` 30，`web` 50，`memo` 240，`self_define4`–`6` 60、`7`–`10` 120，其余 100 到 255），超长 400；`name` 前后不能有空格 | `name` |
 | `vendor_contact` 供应商联系人 | `Ven_Contact` | `<供应商编码>:<联系人编码>`（20、30）；新增写成 `<供应商编码>:` | `cContactName` | 支持 | 同客户联系人，但没有 `position`、`favorite`；列宽相同 | `name` |
@@ -2398,7 +2404,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 ### `stock/current`
 
-可选 `wh`、`inv`、`batch`、`nonzero`（布尔，缺省 `false`；`true` 时只要现存量不为 0 的行，API 原样转给桥）、`changed_since`、`after`、`limit`。响应 `{"ok":true,"items","next","watermark"}`。每项有仓库、存货、批次、自由项和各项数量，以及三种可用量。`inv_unit` 是存货的主计量单位名（`Inventory.cComUnitCode` → `ComputationUnit.cComUnitName`，与经营管理报表同一个连接；没有主计量单位时为 `null`），数量（`qty`、`qty_available` 等）都是这个单位下的数，不同存货的数量要先看单位再比较。**升级顺序：先桥，后 API**（旧桥的行里没有 `inv_unit`，API 不拦也不补）：
+可选 `wh`、`inv`、`batch`、`nonzero`（布尔，缺省 `false`；`true` 时只要现存量不为 0 的行，API 原样转给桥）、`changed_since`、`after`、`limit`。响应 `{"ok":true,"items","next","watermark"}`。每项有仓库、存货、批次、自由项和各项数量，以及三种可用量。`inv_unit` 是存货的主计量单位名（`Inventory.cComUnitCode` → `ComputationUnit.cComUnitName`，与经营管理报表同一个连接；没有主计量单位时为 `null`），数量（`qty`、`qty_available` 等）都是这个单位下的数，不同存货的数量要先看单位再比较。**升级顺序：先桥，后 API**（桥的行里没有 `inv_unit` 时 API 不拦也不补）：
 
 | 字段 | 口径 |
 | --- | --- |
@@ -2434,6 +2440,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 | `pinning`、`worker_queued` | 是否把需要登录的任务按操作员固定写线程（`true`）；按写线程序号列出排给各线程的任务数（不含不带操作员和已过期、已放弃的任务；命中登录缓存但已失效的读转到写线程时可能 429 `busy` 或 503 `stopping`） |
 | `wedged_logins` | 「登录状态不是 0」自愈（见 configuration.md）：`{"active":false,"count_24h":0,"last_at":null,"recycles_24h":0,"restarts_24h":0}`。`active` 有操作员此刻判为卡住；`count_24h` 近 24 小时判为卡住的次数，`last_at` 最近一次（UTC），`recycles_24h` 换写线程次数，`restarts_24h` 因此请求重启进程的次数。不含操作员 |
 | `signatures` | COM 签名自检摘要：`pending`、`ok`、`mismatch:<n>`、`unknown`（细节见 `meta` 的 `features.signatures` 和 getting-started.md） |
+| `compat`、`compat_changes`、`compat_checked_at` | U8 兼容性自检摘要（§36）：`compat` 为 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 是与基线不同的条目总数；`compat_checked_at` 是最近一次服务器侧探测完成的时间（UTC，没有为 `null`）。只是告警，不影响健康检查的状态码；不含账套信息 |
 | `license` | U8 许可点数：`ok`、`near`（将满）、`full`（已满）、`unknown`（读不到或还没采到） |
 | `license_detail` | 按子系统两位码给出点数，如 `{"SA":{"used":3,"limit":10,"full_24h":0}}`：`used` 已用、`limit` 总数、`full_24h` 近 24 小时出现「已满」的次数 |
 | `license_source` | `leases`：加密服务器上实时的点数租约，按产品包计数，与 U8「许可管理」一致，`license_detail` 里某子系统的数字是它所在产品包的数（「加密点数已饱和」就是这个包满了），独立模块给自己的数。`tasklog`：读不到租约时的回落，`used` 是登记的工作站数（偏少，只是下限），`limit` 是 U8 许可总数或 `licenseLimits` |
@@ -2444,7 +2451,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 `license`、`license_detail` 只统计桥自己会登录的子系统（桥用不到的包满了不影响 `license`），`license_packs` 列出全部产品包。`leases` 时 `near`、`full` 按包的数字算，已用 ≥ 总数也算 `full`。只有数字和子系统码，不含授权方信息。
 
-API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`、`license_detail`、`license_source`、`license_packs`、`write_policy`、`read_only_accounts`、`replicated_writes`、`wedged_logins`（桥未报告时省略），另有本服务的 `api_write_policy`（配了 `U8CO_WRITE_POLICY_FILE` 时，形状同 `write_policy`）和 `api_read_only_accounts`（配了 `U8CO_READONLY_ACCOUNTS` 时）。API 校验桥给的值：`license` 只收上面四个值；`license_detail` 只收两位大写字母的子系统码和三个非负整数；`license_source` 只收 `leases`、`tasklog`；`license_packs` 的包码和模块码只收两位大写字母或数字，`used`、`limit` 须为非负整数、`modules` 须为列表，最多 32 个包、每包 16 个子系统；`write_policy`、`wedged_logins` 形状不对整项丢掉；其余丢掉。桥不可达一律 503 `unavailable`，不计入调用方的每分钟次数。配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`，见 configuration.md）时多一个 `routes` 数组，每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`、`wedged_logins`，不可用时带错误码 `error`；顶层字段只描述缺省桥，某个分流桥不通不影响整体状态码。分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`。
+API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`、`license_detail`、`license_source`、`license_packs`、`write_policy`、`read_only_accounts`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`（桥未报告或值为 `null` 时省略，例如桥还没完成第一次探测时没有 `compat_checked_at`），另有本服务的 `api_write_policy`（配了 `U8CO_WRITE_POLICY_FILE` 时，形状同 `write_policy`）和 `api_read_only_accounts`（配了 `U8CO_READONLY_ACCOUNTS` 时）。API 校验桥给的值：`license` 只收上面四个值；`license_detail` 只收两位大写字母的子系统码和三个非负整数；`license_source` 只收 `leases`、`tasklog`；`license_packs` 的包码和模块码只收两位大写字母或数字，`used`、`limit` 须为非负整数、`modules` 须为列表，最多 32 个包、每包 16 个子系统；`write_policy`、`wedged_logins` 形状不对整项丢掉；`compat` 只收 `pending`、`ok`、`drift`、`no_baseline`、`unknown`，`compat_changes` 须为非负整数；其余丢掉。桥不可达一律 503 `unavailable`，不计入调用方的每分钟次数。配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`，见 configuration.md）时多一个 `routes` 数组，每个分流桥一项：`route`（`routes[序号]`）、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`、`wedged_logins`、`compat`、`compat_changes`、`compat_checked_at`，不可用时带错误码 `error`；顶层字段只描述缺省桥，某个分流桥不通不影响整体状态码。分流桥并行探测，每个读取超时 8 秒，合计最多等 10 秒，超时记 `ok: false`、`error: "unavailable"`。
 
 `login-check`：`{"ok":true,"operator","operator_name"}`，`operator_name` 是 U8 的操作员姓名。
 
@@ -2477,7 +2484,7 @@ API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`�
 
 ### 不需要令牌的路由
 
-`GET /healthz` 返回 `{"ok":true,"configured":…}`，`configured` 表示 CO 已启用且桥地址和密钥都已配置。配了按账套分流的桥时多一个 `bridge_routes`（分流桥个数）。它不访问桥，只用于容器和负载均衡的存活检查。`/docs`、`/redoc`、`/openapi.json` 都是 404。
+`GET /healthz` 返回 `{"ok":true,"configured":…}`，`configured` 表示 CO 已启用且桥地址和密钥都已配置。配了按账套分流的桥时多一个 `bridge_routes`（分流桥个数）。已配置时另有 `bridge` 和 `bridge_checked_at`：缺省桥的可达性，由后台线程每 30 秒探测一次（不签名地 `GET /u8co/v1/health`，超时 3 秒），请求本身不访问桥。`bridge` 为 `pending`（第一次探测还没完成，`bridge_checked_at` 为 `null`）、`ok`（桥回 200）、`unhealthy`（桥回 503，自己报不健康）、`unreachable`（其他状态、连不上或超时）；`bridge_checked_at` 是最近一次探测的时间（UTC，如 `2026-01-01T00:00:00Z`）。不论桥状态如何，本端点都回 HTTP 200，不列账套号，只用于容器和负载均衡的存活检查，以及监控对桥的可达性告警（`bridge` 不是 `ok`）。分流桥不探测，见 `/v1/co/health` 的 `routes`。`/docs`、`/redoc`、`/openapi.json` 都是 404。
 
 ### 离线接口参考页
 
@@ -2503,7 +2510,7 @@ API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`�
 | `retryable` | 仅 API，总是有 | 布尔。`busy`、`busy_timeout`、`stopping`、`u8_license_full`、`ia_timeout`、`rate_limited`、`unavailable`、`store_unavailable`、`write_policy_unavailable`、`write_frozen`、`write_window`、`write_quota`、`u8_license_hold` 为 `true`（请求没有执行，按 `Retry-After` 稍后重发）；其余一律 `false`，`outcome_unknown` 也是 `false`（见下文「重试」） |
 | `field` | 知道是哪个字段时。桥在 401 以外的 4xx 上都可能带；API 在 400 和 409 上转出（409 如 `abbrname_taken` 的 `fields.abbrname`） | 出错字段在请求体里的路径：点号分隔，键名写法同调用方发来的（桥自己生成的路径用小写），数组下标从 0 开始，例如 `lines`、`head.ccuscode`、`lines.2.iquantity`（不知道下标时 `lines.iquantity`）、`fields.ccusname`（档案）、`items.0.archive`。只含字母、数字、`_`、`.`、`-`，最长 200 |
 | `hint` | 桥和 API，可能没有 | 简短的中文处理建议。桥给了就用桥的（最长 300），否则 API 按码补缺省的，见下表。401 和 500 不带 |
-| `detail` | 桥和 API，只在 4xx（401 除外），可能没有 | 结构化补充（JSON 对象），各路由自己定义键，例如存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`（§32）。API 转出桥给的对象（403 只保留标量值，字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉 |
+| `detail` | 桥和 API，只在 4xx（401 除外）和 502 `u8_fields_ignored`，可能没有 | 结构化补充（JSON 对象），各路由自己定义键，例如存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`（§32）。API 转出桥给的对象（403 只保留标量值，字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉 |
 
 API 自己的请求校验失败时，`field` 取校验器报的第一个错误位置（去掉开头的 `body`；查询参数 `fields`、`compact` 出错时就是 `fields` / `compact`），`message` 为「请求参数无效：<field>」；取不到位置时为「请求参数无效」。仍是 400 `bad_request`。
 
@@ -2564,6 +2571,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 429 | `busy` | 写队列或读队列已满；入队本身失败时同一个码以 503 返回。都没有执行，可以重试 |
 | 429 | `write_quota` | 账套写入限额已满，`detail.retry_after_seconds` 是建议等待的秒数 |
 | 500 | `internal` | 桥内部错误 |
+| 502 | `u8_fields_ignored` | 档案已保存，但 U8 没有写入调用方给的某些列，`detail.fields` 列出这些列（§15） |
 | 503 | `com_unavailable` | COM 组件没有注册、创建失败，或所需程序集加载失败 |
 | 503 | `u8_unavailable` | U8 自己的服务或文件不可用（例如生产制造服务没在运行、EAI 对照文件读不到） |
 | 503 | `busy_timeout` | 排队超过 75 秒，任务已放弃，可以重试；写入（新增、修改、删除、审核、关闭、生单、锁定、审批流操作、总账和档案写入、应收应付的核销和取消核销）排队超过 45 秒、剩余时间不足 30 秒时也不再开始，同样返回它（没有执行）；开了 `cleanOrphanTasks` 时也可能是审批流操作等孤儿清理锁超时（没有调用 U8），同样可以重发 |
@@ -2599,6 +2607,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | 429 | `rate_limited` | 本服务的频率或在途上限。与桥的 `busy` 不是一回事 |
 | 502 | `internal` | 桥返回 500 |
 | 502 | `bad_response` | 桥的错误响应不是可解析的 JSON、超过 64 KiB，或发生了重定向 |
+| 502 | `u8_fields_ignored` | 原样带上桥的码、`message` 和 `detail`（档案已保存，不要重发新增） |
 | 503 | `unavailable` | 桥没有配置、连不上、健康检查失败，或桥拒绝了 API 的签名（两边密钥不一致） |
 | 503 | `u8_license_full` | 原样带上桥的码和 `message`，响应头 `Retry-After: 60` |
 | 503 | `ia_timeout` | 原样带上桥的码和 `message`，响应头 `Retry-After: 60`，`retryable` 为 `true` |
@@ -2859,8 +2868,8 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 - 收付款列随发票核销回写，可能超过订单金额（例如开票金额大于订单金额）；预收款按订单核销时同样回写。
 - `only_open`：订单和该行都未关闭（采购订单表头 `cState=2` 也算关闭），且销售的累计发货、出库、开票（采购的累计入库、开票）至少一项的绝对值小于订单数量。未审核的订单也算。
 
-**最新在前（`order`）**：缺省 `asc` 与以前完全一样（订单 id、行 id 升序，`after` / `next` 是 `{订单 id, 行 id}` 游标）。`desc` 按订单日期降序，同日按订单 id、再按行 id 降序，同一页里一张订单的行也是行 id 从大到小。`next` 换成 `{订单日期, 订单 id, 行 id}` 的不透明游标，原样放回 `after`，下一页严格接在上一页最后一行之后（keyset，不用 OFFSET，不重读前面的页）。游标只对产生它的 `order` 有效，换了 `order` 要从头读，错的游标 400（`field` 为 `after`）。订单日期是 NULL 的订单排在最后。续读条件 `(日期 <= D AND (日期 < D OR 订单 id < H OR (订单 id = H AND 行 id < L))) OR 日期 IS NULL`（等价于 `日期 < D OR 日期 IS NULL OR (日期 = D AND (订单 id, 行 id) 在游标之后)`），日期按 datetime 全精度比较（游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，须在 datetime 范围 1753-01-01 到 9999-12-31 23:59:59.997 内，否则 400）。`日期 <= D` 是可用日期索引的区间条件，是否 seek 由优化器决定；没有日期索引时每页要扫一遍筛选后的行再取前 N 行。`order` 不是 `asc` / `desc`：400，`field` 为 `order`。
-- **升级顺序：先桥，后 API。** 新 API 对旧桥仍可用：`order` 为 `desc` 而旧桥回 400（`field` 为 `order`，消息「含未知字段」/「不能设置字段」）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`，列表是最旧在前、`next` 是旧游标，继续读时不要带 `order`。`order_applied: true` 表示按请求的顺序排；`asc` 不转给桥，总是 `true`；没给 `order` 时响应没有 `order_applied`。
+**最新在前（`order`）**：缺省 `asc`（订单 id、行 id 升序，`after` / `next` 是 `{订单 id, 行 id}` 游标）。`desc` 按订单日期降序，同日按订单 id、再按行 id 降序，同一页里一张订单的行也是行 id 从大到小。`next` 换成 `{订单日期, 订单 id, 行 id}` 的不透明游标，原样放回 `after`，下一页严格接在上一页最后一行之后（keyset，不用 OFFSET，不重读前面的页）。游标只对产生它的 `order` 有效，换了 `order` 要从头读，错的游标 400（`field` 为 `after`）。订单日期是 NULL 的订单排在最后。续读条件 `(日期 <= D AND (日期 < D OR 订单 id < H OR (订单 id = H AND 行 id < L))) OR 日期 IS NULL`（等价于 `日期 < D OR 日期 IS NULL OR (日期 = D AND (订单 id, 行 id) 在游标之后)`），日期按 datetime 全精度比较（游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，须在 datetime 范围 1753-01-01 到 9999-12-31 23:59:59.997 内，否则 400）。`日期 <= D` 是可用日期索引的区间条件，是否 seek 由优化器决定；没有日期索引时每页要扫一遍筛选后的行再取前 N 行。`order` 不是 `asc` / `desc`：400，`field` 为 `order`。
+- **升级顺序：先桥，后 API。** `order` 为 `desc` 而桥不认识它（400，`field` 为 `order`，消息「含未知字段」/「不能设置字段」）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`，列表是最旧在前、`next` 是 `{订单 id, 行 id}` 游标，继续读时不要带 `order`。`order_applied: true` 表示按请求的顺序排；`asc` 不转给桥，总是 `true`；没给 `order` 时响应没有 `order_applied`。
 
 数据权限同该订单类型的 `vouchers/list`：记录级条件（客户、供应商、部门、业务员、销售 / 采购类型、表体存货）加在订单表头上，整张订单要么全列要么不列。
 
@@ -3532,7 +3541,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 
 | 层 | 写法 |
 | --- | --- |
-| API | 请求头 `Idempotency-Key`，只能出现一次。API 把它转成桥请求体的 `idempotency_key`，并加上 `caller` = `<信任项名>:<客户端>`（超过 200 字符时换成 `sha256:<摘要>`） |
+| API | 请求头 `Idempotency-Key`，只能出现一次。API 把它转成桥请求体的 `idempotency_key`，并加上 `caller` = `<信任项名>:<客户端>`（令牌有 `sub` 且与客户端不同时再加 `:<sub>`，§17；超过 200 字符或含控制字符时换成 `sha256:<摘要>`） |
 | 桥 | 请求体字段 `idempotency_key`，可选 `caller`（1 到 200 个字符，不含控制字符），都在签名的请求体里。API 在写路由上另带 `caller_trust`（信任项 `name`，只给只读例外的 `callers` 项用），它不参与幂等的摘要和存储键 |
 | 客户端 | `client.keyed(键)` 返回带键的副本；`create_voucher`、`generate_voucher`、`gl_create`、`arc_create` 另有 `idempotency_key` 参数；命令行全部写命令都有 `--idempotency-key`（见 `docs/getting-started.md`） |
 
@@ -3570,7 +3579,7 @@ API 请求（公共字段之外）：
 
 | 字段 | 说明 |
 | --- | --- |
-| `path` | 第一次请求的 API 路径，须是写路由，如 `/v1/co/vouchers/create`、`/v1/co/gl/vouchers/void`、`/v1/co/arap/writeoff`；读路由 400（`field` 为 `path`） |
+| `path` | 第一次请求的 API 路径，须是写路由，如 `/v1/co/vouchers/create`、`/v1/co/gl/vouchers/void`、`/v1/co/arap/writeoff`；读路由 400（`field` 为 `path`）。`/v1/co/intercompany/generate_buyer` 按买方桥上 `vouchers/generate` 的记录查（§33） |
 | `key` | 第一次请求头 `Idempotency-Key` 的值 |
 
 API 按与第一次请求相同的规则算出 `caller`，转给桥 `route`（桥路径）、`idempotency_key`、`caller`，所以只有同一信任项、同一客户端查得到自己的记录。直接调桥时请求体是 `route`（写路由的桥路径，否则 400、`field` 为 `route`）、`idempotency_key`、可选 `caller`（缺省 `direct`）。
@@ -3789,7 +3798,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | --- | --- |
 | `dry_run`、`mode` | 恒为 `true`；`rollback` 或 `validate` |
 | `route`、`type`、`action` | 预演的路由（不带前缀）、单据类型、操作 |
-| `docs` | 受影响单据在事务里的样子，最多 10 张：先是请求的 `type` / `id` 那张（生单时是**来源单据**），之后是新单据和其他受影响单据。`state` 是 `exists`（新建、修改、审核后的样子）或 `deleted`（事务里已删，没有 `head`、`lines`）。`head`、`lines` 是表头表、表体表的整行（`SELECT *`），列名小写，去掉空值和二进制列（`ufts` 等），数字是 JSON 数字，日期时间为 0 点时写成 `yyyy-MM-dd`、否则 `yyyy-MM-ddTHH:mm:ss`，字符串去掉右侧空格。每张最多 200 行，`lines_total` 是实际行数。注意这是表列，与 `vouchers/load`（U8 行集、值为字符串）写法不同。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true` |
+| `docs` | 受影响单据在事务里的样子，最多 10 张：先是请求的 `type` / `id` 那张（生单时是**来源单据**），之后是新单据和其他受影响单据。`state` 是 `exists`（新建、修改、审核后的样子）、`deleted`（事务里已删，没有 `head`、`lines`）或 `no_permission`（操作员读不了这张单据，只有 `type`、`id`、`state`）。`head`、`lines` 是表头表、表体表的整行（`SELECT *`），列名小写，去掉空值和二进制列（`ufts` 等），数字是 JSON 数字，日期时间为 0 点时写成 `yyyy-MM-dd`、否则 `yyyy-MM-ddTHH:mm:ss`，字符串去掉右侧空格。每张最多 200 行，`lines_total` 是实际行数。注意这是表列，与 `vouchers/load`（U8 行集、值为字符串）写法不同。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true` |
 | `detail` | 各路由的补充和提醒，见下表；没有内容时不出现 |
 | `warnings` | `number_may_skip`（`rollback` 的新增、生单：U8 在预演中取过的单号可能不退回，真做时号码可能跳一个）、`validate_only`（`validate` 模式：U8 保存时自己的检查没有跑）、`locks_held`（`rollback` 总有：预演期间持有与真写相同的锁） |
 | `message` | 中文说明：`rollback`「预演完成，已回滚，没有写入」；停在组件之前的 `validate`「预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入」；在桥事务里算完再停的 `validate`（如 `arap/voucher`）「预演完成（校验模式），已回滚，没有写入」；没有改动「预演完成：没有需要写入的改动」。程序不要按文字判断 |
@@ -3824,7 +3833,9 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `preview_error` | 档案写入 | 事务里写后的档案记录没读出来，`archive` 里没有 `after` |
 | `docs_unavailable` | `validate`、`no_change` | 已有单据的当前映像读不出来，`docs` 为空 |
 
-最后几项提醒键出现时预演仍然成功（没有写入），只是 `docs` 不完整，应一并告知确认的人。预演中途失败是正常的错误响应，与真做时相同（例如 409 `u8_rejected` 带 U8 原文、400 带 `field`，§18），事务照常回滚。
+最后几项提醒键出现时预演仍然成功（没有写入），只是 `docs` 不完整，应一并告知确认的人。
+
+`docs` 的每份映像先按同类型 `vouchers/load` 的读取规则处理：操作员没有该单据类型的读取功能权限、或该单据不在其数据权限内时，这一份只给 `type`、`id` 和 `state: "no_permission"`，不给表头、表体；能读的按字段权限遮蔽（被遮的字段为 `null`，映像上另有 `masked_fields`），账套主管不受限。预演中途失败是正常的错误响应，与真做时相同（例如 409 `u8_rejected` 带 U8 原文、400 带 `field`，§18），事务照常回滚。
 
 ### 规则
 
@@ -3998,12 +4009,12 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 
 响应 `{"ok": true, "type", "items", "next"}`：`items` 缺省按主键排序（`order` 为 `desc` 时见下），每项同 `vouchers/list` 的完整条目，有往来单位列的类型另有 `partner_name`；销售发票另有 `tax_invoice_no`、`amount`、`open_amount`、`settled`（金额三项只含可见明细行，无权看任何明细行或金额字段时为 `null`），应收应付单另有 `open_amount`、`settled`（只受记录权限约束）；请求带了 `defines` 时每项另有 `defines`（只含请求里的键，值是表头上规整后的值，空为 `null`）。还有下一页时 `next` 是本页最后的主键。`fields`、`compact`（§25）作用在 `items` 上。
 
-**最新在前（`order`）**：缺省 `asc`（或不给）与以前完全一样：主键升序，`after` 是整数主键。`desc` 按单据日期降序，同日按主键降序，一次调用 `limit: 20` 就是最新的 20 张。`next` 是不透明的游标文本（单据日期加主键），原样放进下一次请求的 `after`，下一页严格接在本页最后一行之后。响应另有 `order: "desc"`。
+**最新在前（`order`）**：缺省 `asc`（或不给）：主键升序，`after` 是整数主键。`desc` 按单据日期降序，同日按主键降序，一次调用 `limit: 20` 就是最新的 20 张。`next` 是不透明的游标文本（单据日期加主键），原样放进下一次请求的 `after`，下一页严格接在本页最后一行之后。响应另有 `order: "desc"`。
 
 - 分页是 keyset，不用 OFFSET：续读条件 `(单据日期 <= D AND (单据日期 < D OR 主键 < ID)) OR 单据日期 IS NULL`（等价于 `单据日期 < D OR 单据日期 IS NULL OR (单据日期 = D AND 主键 < ID)`），排序 `ORDER BY 单据日期 DESC, 主键 DESC`。日期按 datetime 全精度比较（游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，来回不丢精度，须在 datetime 范围 1753-01-01 到 9999-12-31 23:59:59.997 内，否则 400）；日期是 NULL 的单据排在最后（游标日期为空表示停在这一段，只剩日期为 NULL 的行）。其他筛选条件和数据权限条件与升序时相同。`单据日期 <= D` 是可用日期索引的区间条件，是否 seek 由优化器决定；没有日期索引时每页要扫一遍筛选后的集合再取前 N 行（`date_from` 等条件会缩小集合）。
-- 游标只对产生它的 `order` 有效：`desc` 的 `after` 给整数（桥会拒绝；API 放行整数只为兼容旧桥的兜底）、或 `asc` 的 `after` 给游标文本，400（`field` 为 `after`）；游标文本格式不对同样 400。`asc` 的 `after` 写成数字字符串（`"123"`）照旧收成整数。换了 `order` 要从头读。
+- 游标只对产生它的 `order` 有效：`desc` 的 `after` 给整数（桥会拒绝；API 放行整数只为上一条的去掉 `order` 重试）、或 `asc` 的 `after` 给游标文本，400（`field` 为 `after`）；游标文本格式不对同样 400。`asc` 的 `after` 写成数字字符串（`"123"`）时收成整数。换了 `order` 要从头读。
 - `order` 不是 `asc` / `desc`：400，`field` 为 `order`。该类型没有单据日期列时 `desc` 400（现有类型都有）。
-- **升级顺序：先桥，后 API。** 新 API 对旧桥仍可用：`order` 为 `desc` 而旧桥回 400（`field` 为 `order`，消息「含未知字段」/「不能设置字段」）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`，列表是最旧在前、`next` 还是整数主键，继续读时不要带 `order`（`after` 继续给整数即可）。`order_applied: true` 表示按请求的顺序排；`asc` 不转给桥，总是 `true`；没给 `order` 时响应没有 `order_applied`。`field` 不是 `order` 的 400（例如 `after` 无效）不重试，原样返回。
+- **升级顺序：先桥，后 API。** `order` 为 `desc` 而桥不认识它（400，`field` 为 `order`，消息「含未知字段」/「不能设置字段」）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`，列表是最旧在前、`next` 是整数主键，继续读时不要带 `order`（`after` 继续给整数即可）。`order_applied: true` 表示按请求的顺序排；`asc` 不转给桥，总是 `true`；没给 `order` 时响应没有 `order_applied`。`field` 不是 `order` 的 400（例如 `after` 无效）不重试，原样返回。
 
 ```json
 {"acc": "801", "operator": "op001", "password": "...", "type": "sale_order", "order": "desc", "limit": 20}
@@ -4309,7 +4320,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 {"ok": true, "module": "st", "action": "close", "fiscal_year": 2026, "period": 8, "closed": true, "stock_rows": {"account": 120, "accounts": 120, "v": 120, "vs": 120, "check": 560}}
 ```
 
-`closed` 是操作后的状态（`reopen` 为 false）。库存另有 `stock_rows`：结账时写入（取消时删除）`ST_MonthAccount`、`ST_MonthAccounts`、`ST_MonthAccountV`、`ST_MonthAccountVs`、`ST_MonthAccountCheck` 的行数；`through` 时在库存各项里各带一份。有提示时另有 `warnings`（字符串数组，以提示码开头，目前只有 `ia_opening_not_posted`），没有则不出现。`through` 按执行顺序列出结了账的期间，没有要结的期间时 `count` 为 0、HTTP 仍为 200。锁键 `period:<模块>`（`through` 锁全部七个），受全局写闸门约束。预演的 `detail.periods` 是同样的 `{module, fiscal_year, period}` 列表（库存项带 `stock_rows`），单个库存请求另有 `detail.stock_rows`；库存快照照样写入、随事务回滚。审计动作 `period_close` / `period_reopen`。
+`closed` 是操作后的状态（`reopen` 为 false）。库存另有 `stock_rows`：结账时写入（取消时删除）`ST_MonthAccount`、`ST_MonthAccounts`、`ST_MonthAccountV`、`ST_MonthAccountVs`、`ST_MonthAccountCheck` 的行数；`through` 时在库存各项里各带一份。有提示时另有 `warnings`（字符串数组，以提示码开头，提示码只有 `ia_opening_not_posted`），没有则不出现。`through` 按执行顺序列出结了账的期间，没有要结的期间时 `count` 为 0、HTTP 仍为 200。锁键 `period:<模块>`（`through` 锁全部七个），受全局写闸门约束。预演的 `detail.periods` 是同样的 `{module, fiscal_year, period}` 列表（库存项带 `stock_rows`），单个库存请求另有 `detail.stock_rows`；库存快照照样写入、随事务回滚。审计动作 `period_close` / `period_reopen`。
 
 不做：不改 `UFSYSTEM..UA_Account_sub` 的 `iModiPeri`（请求连接从不写 `UFSYSTEM`）；库存的 `ST_MonthAccountsbus` / `ST_MonthAccountVsbus`、`ST_TotalVenSum`；年度结转。见 `limitations.md`。
 
@@ -4559,7 +4570,7 @@ U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：<U8 原文>」
 
 - 关联方 = 公司间对照（`U8CO_IC_MAP_FILE`）里本账套的客户编码（`as_customer`）所代表的、同一公司组内的其他账套，与本次请求选了哪些账套无关（只查一个账套时同样标出）。每个账套各自找自己所在的组，`consolidate: false` 时跨组的多个账套也各自标注。没有配置对照、账套不在任何组里时下面两项都是 `null`。
 - 按客户分组（`group_by` 含 `customer`）的每一行带 `ic_account`：该客户在本账套里代表的账套号，不是关联方则 `null`。
-- `by_account[acc].ic_totals`：只在 `group_by` 含 `customer` 时给（桥要多扫一遍发票和核算明细），其他分组为 `null`；`{qty, revenue, revenue_tax_incl, cost_qty, cogs}`，是所有关联方客户的合计，与 `top`、`group_by` 无关，分类过滤（`inv_class`）和期间、复核口径同主查询。取法：API 把这些客户编码（最多 20 个）放进桥请求的 `ic_customers`，桥多跑一遍只含这些客户、不分组的汇总（数据权限照挂），所以关联方客户落在 `top` 之外或并进 `others` 时仍然准确。被字段权限遮蔽的度量保持 `null`，不当 0。对照里没有登记其他公司的客户、关联方客户超过 20 个（只送前 20 个，`warnings` 提醒）时按上述处理；桥太旧不认识 `ic_customers`（400「含未知字段」）时对该账套去掉它重试一次，`ic_totals` 为 `null`，`warnings` 提醒先升级桥。**部署顺序：先升级桥，再升级 API。**
+- `by_account[acc].ic_totals`：只在 `group_by` 含 `customer` 时给（桥要多扫一遍发票和核算明细），其他分组为 `null`；`{qty, revenue, revenue_tax_incl, cost_qty, cogs}`，是所有关联方客户的合计，与 `top`、`group_by` 无关，分类过滤（`inv_class`）和期间、复核口径同主查询。取法：API 把这些客户编码（最多 20 个）放进桥请求的 `ic_customers`，桥多跑一遍只含这些客户、不分组的汇总（数据权限照挂），所以关联方客户落在 `top` 之外或并进 `others` 时仍然准确。被字段权限遮蔽的度量保持 `null`，不当 0。对照里没有登记其他公司的客户、关联方客户超过 20 个（只送前 20 个，`warnings` 提醒）时按上述处理；桥不认识 `ic_customers`（400「含未知字段」）时对该账套去掉它重试一次，`ic_totals` 为 `null`，`warnings` 提醒先升级桥。**部署顺序：先升级桥，再升级 API。**
 - `ic_customers` 是桥参数（最多 20 个客户编码，1 到 60 个字符，不含控制字符），响应的 `ic_totals` 只在传了它时才有。
 
 口径：
@@ -4572,7 +4583,7 @@ U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：<U8 原文>」
 - 权限：`pnl` 要总账余额表或明细账的查询权限（`GL030301`、`GL0305`、`GL030101` 之一），明细账按科目控制数据权限时按科目过滤，没有部门权限时部门名称为空、金额照常；`meta` 要结账或余额表的查询权限（`GL1512`、`GL1520`、`GL030301`、`GL0305` 之一）；`sales` 要销售统计类报表的权限，按客户、存货（业务员、部门可空）过滤；`arap_terms` 同账龄分析（`AR060201_01`、`AR060301` 或账龄视图，应付同理），按往来单位过滤；`cash_stock` 各段分别按科目、客户、存货和仓库、供应商过滤，没有授权的段为 0，不报错。
   - `cash_stock` 的功能权限随 `sections` 而定（规则 key：`report:mgmt/cash_stock` 与 `report:mgmt/cash_stock#production`，由 `PermRegistry` 按请求体选）：只要 `production` 时要产成品入库单的查询权限（`ASM0301`，同 `vouchers/search` 查 `product_in` 用的那个），不要总账权限，数据权限只挂存货（必有）和仓库（可空），不读结账状态；请求里有任何别的段（`cash`、`notes`、`inventory`、`purchases`）一律走上面的总账权限，`sections` 不合法回 400。
   - 产量段（任何请求里）的数据权限对象与 `voucher:product_in` 完全相同：部门、仓库必有，客户、供应商、业务员、收发类别可空，存货按表体行逐行过滤（汇总行数据，比单据级「有一行放行即保留」更严）。部门受限的操作员只能看到自己部门的入库产量。
-  - **部署顺序：先升级桥，再升级 API。** 桥不认识 `sections` 时（400 含未知字段），API 对该账套去掉 `sections` 重试一次、再筛出要的段，`warnings` 提醒先升级桥；旧桥按总账规则放行，没有总账权限的操作员（如车间）在旧桥上仍是 403。
+  - **部署顺序：先升级桥，再升级 API。** 桥不认识 `sections` 时（400 含未知字段），API 对该账套去掉 `sections` 重试一次、再筛出要的段，`warnings` 提醒先升级桥；此时桥按总账规则放行，没有总账权限的操作员（如车间）仍是 403。
   - `sales`、`arap_terms` 本来就不要总账权限（销售发票查询类、往来账查询类 id）；总账 id 只用在 `pnl`、`meta`、`cash_stock`（含 `cash`、`notes`、`inventory`、`purchases` 段）。
 
 ### API 的 `/v1/co/mgmt/*`
@@ -4582,7 +4593,7 @@ U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：<U8 原文>」
 | `mgmt/meta` | 无。不缓存、不合并 |
 | `mgmt/pnl` | `period_from`、`period_to`、`consolidate`、`include_unposted`、`dims`（最多 1 项：`dept` 或 `item`）。取数粒度由利润表行定义决定（`configuration.md`「利润表行定义」），不收 `detail` |
 | `mgmt/sales` | `period_from`、`period_to`、`consolidate`、`group_by`（同桥，含 `inventory_class`，最多 6 项）、`top`、`include_unverified`、`class_grade`、`inv_class`。每个账套的结果另有 `ic_totals`，按客户分组的行另有 `ic_account`（见下方「销售的存货分类与关联方合计」） |
-| `mgmt/arap` | `period_from`、`period_to`、`consolidate`、`side`（`ar`、`ap`、`both`，缺省 `both`）、`as_of`（缺省 `period_to` 的月末，晚于今天时取今天，按 `U8CO_TIMEZONE`）、`buckets`（1 到 8 项、严格递增）、`default_credit_days`、`top`。另给净额：未核销的收款（付款）按先进先出冲抵该单位最早的账龄段，得到 `aging_net`、`overdue_net`（`aging`、`overdue` 不变）；未核销金额超过账龄合计 10% 时附警告。余额小于等于 0 时 DSO / DPO 为 null |
+| `mgmt/arap` | `period_from`、`period_to`、`consolidate`、`side`（`ar`、`ap`、`both`，缺省 `both`）、`as_of`（缺省 `period_to` 的月末，晚于今天时取今天，按 `U8CO_TIMEZONE`）、`buckets`（1 到 8 项、严格递增，每项 1 到 3650 天）、`default_credit_days`、`top`。另给净额：未核销的收款（付款）按先进先出冲抵该单位最早的账龄段，得到 `aging_net`、`overdue_net`（`aging`、`overdue` 不变）；未核销金额超过账龄合计 10% 时附警告。余额小于等于 0 时 DSO / DPO 为 null |
 | `mgmt/cash_stock` | `period_from`、`period_to`、`consolidate`、`top`、`purchase_source`、`include_unverified`、`class_grade`、`inv_class`（只过滤产量）、`sections`（只出哪几段，缺省五段全出；不重复，空数组、未知段名、重复 400）。只按 `period_to` 一个期间出具（`period_from` 小于它时 `notes` 说明）。`sections` 只有 `production` 时不读 `mgmt/meta`、不要总账权限（见下方「meta 与权限」），合并也只合要的段 |
 | `mgmt/overview` | `period_from`、`period_to`、`consolidate`、`as_of`。一次给出关键指标：营业收入、营业成本、毛利和毛利率、净利润和净利率、货币资金、存货、应收票据、应收余额和逾期、应付余额和逾期、DSO、DPO（由利润表、资金存货、往来三部分组成；逾期用冲抵未核销收付款后的净额） |
 
@@ -4605,7 +4616,7 @@ U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：<U8 原文>」
   - 往来：按对照的往来单位编码去掉内部往来（`rule: ic_arap`），DSO、DPO 按抵销后的余额重算；内部单位可能并在 `others` 里时只提醒。合并后的回款天数不重算。不使用 `ar_ap` 抵销对（那是 `reports/consolidation` 用的）。
   - 资金存货：资金、票据、存货金额相加，不抵销存货中的内部利润；存货数量直接相加（单位可能不同，仅供参考）；产量按对照的存货相加；采购去掉供应商为所选其他公司的部分（`rule: ic_purchase`）。
 - 比率：毛利率、净利率；DSO / DPO = 余额 × 天数 ÷ 近 12 个月单据金额（天数按往来报表的统计窗口，缺省 365，合并时取最后一个账套的窗口）。不提供存货周转。
-- 缓存：进程内，最多 256 项。键为路由、各账套和操作员（不含口令）、全部参数和各账套 `mgmt/meta` 的数据水位（meta 每次都读，开销很小）；所选期间在每个账套都已总账结账时保留 6 小时，否则 60 秒。结果不完整、有账套 meta 读取失败时不缓存。缓存不区分调用方：在 U8 中收回某操作员的权限后，缓存过期前同一组参数仍可能返回旧结果。
+- 缓存：进程内，最多 256 项。键为路由、调用方（「信任项:客户端:sub」）、各账套「账套、操作员、口令、年度、日期」的 HMAC（进程内随机密钥）、全部参数和各账套 `mgmt/meta` 的数据水位（meta 每次都读，开销很小；水位含登录操作员的权限指纹 `perm_fingerprint`，权限变化即换键）；所选期间在每个账套都已总账结账时保留 6 小时，否则 60 秒。某账套的 meta 没有权限指纹、或没有能反映金额变化的水位（`gl_content_checksum`）时只缓存 60 秒。结果不完整、有账套 meta 读取失败时不缓存。
 - 审计：每个请求一行，`mgmt` 字段记 `report`、`fiscal_year`、`periods`、`consolidate`、`cache_hit`。
 
 ## 35. 其他单据和写入
@@ -4642,6 +4653,16 @@ U8「付款单据录入」中的供应商退款（应付的收款单，`Ap_Close
 - 修改：来源为库存的可自由修改（加行、改行、删行），来源为发货单的按生单单据处理（§8），其他来源 409。不能换仓库（409「不能修改销售出库单的仓库」），不能清空客户、部门；改了客户、部门、销售类型、收发类别时重新检查档案。
 - 删除：来源为库存的照常删除（没有发货单回写），已开票 409。预演都是 `rollback` 模式。
 
+### 红字销售出库 `sale_out`（参照退货单）
+
+`vouchers/generate`，`type: sale_out`、`source_type: sale_return`，`id` 是已审核、未关闭的退货单 `DLID`；同 U8 客户端销售出库「参照发货单」选红字发货单（出库单来源 `发货单`，`cDLCode` 为退货单 `DLID`）。操作员须有退货单的读取权限（功能权限和该单据的数据权限），否则 403，且在读取权限通过之前不返回来源单据的任何信息。
+
+- 请求同蓝字（§11「销售出库」）：`lines` 可省，带了每行 `source_line_id`（退货行 `iDLsID`）、`quantity`（正数，桥写负数）、可选 `cbatch`、`cposition`，可按批号 / 货位拆行；不能带表头字段。剩余按行的绝对值算：`abs(iQuantity) - abs(isnull(fOutQuantity,0))`。省略 `lines` 时应出的是未关闭且剩余为正的退货行，各按剩余数量；这样的行一行都没有 409「没有可出库数量」（调用 U8 之前判，已关闭的行或超出的行不会抵消别的行的剩余）。来源不是退货单 400，`field` 为 `source_type`；未审核、已关闭 409。
+- 生成、按行改回数量、写批号货位、失败补偿都同蓝字（两步、非原子），数量按负数处理，核对退货行累计出库数量（绝对值）。红字另核对：U8 生成的每一行数量方向都与退货单一致，每个应出行都生成到应出数量（省略 `lines` 也一样），退货行累计出库数量正好比生成前多出本次生成的数量；不符的撤回并 409。生成已提交而新出库单无法定位时返回 504 `outcome_unknown`，先到 U8 核对来源退货单的累计出库数量，不要直接重发。
+- 红字是入库方向：不查现存量、货位结存。批次管理的存货要有批号：缺省取退货行的 `cBatch`，退货行没有批号时须按行给 `cbatch`；缺少时 400，按行请求的 `field` 为 `lines.<i>.cbatch`，整张请求（没有 `lines`）为 `lines`，消息不含存货编码。该预检只在退货行没有批号的情形下起作用，这种情形未在 U8 上实测。
+- 货位管理的仓库不必给货位：U8 生成出库单时自己带出货位（取原出库的货位）并写 `InvPosition`。`cposition` 可选；给了就在数量调整之后改到该末级货位。出库单已带出货位记录时只支持单行、数量不变、不换批号地改货位，其他情形（拆行、改批号、需要把数量改小）409「请在 U8 客户端处理」并撤回；改货位后桥在事务内核对 `InvPosition` 只剩新货位一条记录、带符号数量和批号与出库行一致。拆行时每个拆分项都要给 `cbatch`（批次存货）和 `cposition`（货位仓），缺少 400，`field` 为 `lines.<i>.cbatch` / `lines.<i>.cposition`。
+- 删除用 `vouchers/delete`，同蓝字销售出库（删除与销售出库生单共用 `new:sale_out` 锁，串行执行）；退货行累计出库数量由 U8 删除组件退回。预演是 `rollback` 模式，与蓝字相同只预演第一步。
+
 ### 发货单修改新增行
 
 `vouchers/update` 的发货单可以带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票仍不能新增行，400「该单据类型修改不能新增行」）。
@@ -4675,3 +4696,40 @@ U8「付款单据录入」中的供应商退款（应付的收款单，`Ap_Close
 - `purchase_in` 参照到货单（`source_type: arrival`）见 §11。
 - 写入策略（`writePolicyFile` / `U8CO_WRITE_POLICY_FILE`）可能在登录前拒绝任何写路由：错误码见 §18，规则见 `configuration.md`「写入策略」。
 - 取消汇兑损益（`arap/exchange_gain/cancel`）的采购发票累计回写使用采购侧组件 `Pu_Productinf.cls_ForAPsrv.UpdateBillForAP`（`u8-notes.md`）。
+
+## 36. U8 兼容性自检 `compat/status`、`compat/check`
+
+U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时不同。桥把当前环境与已接受的基线比较，两条路由给出每一项差异。**只告警，不拦任何读写。** 基线由运维在桥上用命令接受（`--compat-accept`，步骤见 [configuration.md](configuration.md)「兼容性自检」），不会自动更新；每个部署各建自己的基线。
+
+| 路由 | 登录 | 权限 | 作用 |
+| --- | --- | --- | --- |
+| `compat/status` | 不登录 | 读 | 最近一次自检的结果，不跑探测 |
+| `compat/check` | 登录一次 | 读；操作员须是该账套的账套主管，否则 403 `no_permission` | 立即做一次自检，含这次登录的账套库的结构探测 |
+
+**请求。** API 路径 `POST /v1/co/compat/status`、`/v1/co/compat/check`，桥上是 `/u8co/v1/compat/…`。
+- `compat/status`：同 `meta`，要签名，不带 `acc`、`year`、`operator`、`password`（带了 400），请求体是 `{}` 或 `{"detail": true}`（必须是 JSON 布尔）。不登录 U8，不占许可点数；API 配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`）时只查缺省桥，分流桥各自的摘要看 `/v1/co/health` 的 `routes`。任何有读权限的调用方都能调，信任项的 `operators` 限制不适用；账套库信息按调用方的账套授权收窄，见下。
+- `compat/check`：公共字段（§2），其余字段 400。与其他读路由一样登录一次（占一个许可点数），只读账套（`U8CO_READONLY_ACCOUNTS`）也能调，不带 `dry_run`，也不收 `Idempotency-Key`（带了 400）。探测预算 60 秒，超过 503 `busy_timeout`，可稍后重试。
+
+**响应**（两条相同，成功 200，值为 `null` 的键保留；账套库部分的范围见下）：
+
+
+| 字段 | 说明 |
+| --- | --- |
+| `summary` | `pending`（服务器侧探测还没跑完）、`unknown`（探测失败）、`drift`（任一范围或账套库与基线不同，或 COM 签名自检不通过）、`no_baseline`（还没有基线）、`ok`。按这个顺序取第一个成立的 |
+| `checked_at` | 最近一次服务器侧探测完成的时间（UTC）；还没有为 `null` |
+| `baseline` | `{"accepted_at","note"}`；还没有基线为 `null` |
+| `sections` | 服务器侧五个范围，每项 `name`、`status`、`items`（当前条数）、`changes`（与基线不同的条数）、`error`（探测失败的原因，没有为 `null`）：`signatures`（COM 签名自检，没有基线也会判 `drift`）、`components`（桥用到的 COM 组件所在文件的版本、大小、修改时间、SHA-256）、`assemblies`（桥加载的 .NET 程序集和原生 DLL，同样的指纹）、`eai`（桥读取的 EAI 报文文件 `EAI\XML\RsXml`）、`patches`（Windows 已装程序里的用友产品及版本，范围由桥配置 `compatPatchVendors` 决定） |
+| `databases` | 已探测过的账套库，每项 `key`（`UFDATA_<账套>_<年度>`、`UFSystem`）、`acc`、`year`、`checked_at`、`status`、`objects`（探测到的表、视图、存储过程、函数个数）、`changes`、`error`。结构探测只读系统目录：桥引用的对象的列（类型、长度、可空）、存储过程和函数的参数与定义指纹；每个账套库每天在第一次业务登录时顺带探测一次，`compat/check` 立即探测 |
+| `changes` | 差异明细，按范围、键排序，最多 200 条：`scope`（范围名，账套库为 `db:<库名>`）、`key`、`change`（`added`、`removed`、`changed`）、`before`、`after`；`changes_truncated` 为 `true` 表示桥还有更多（服务器范围的标志，沿用桥的值，与调用方看得到几条无关；收窄后看到的条数可以少于 200，也可能没有被截掉的） |
+| `inventory` | 只在 `detail: true` 时给：`{范围: {键: 当前值}}`；探测失败（如库登录没有 VIEW DEFINITION 权限）或还没跑的范围值为 `null` |
+| `inventory_truncated` | 只在 `detail: true` 且桥因响应超过 8 MiB（UTF-8）省略了清单时给，值为 `true`：先省略所有账套库的清单，这时 `inventory` 只含服务器范围的各段；仍超时服务器范围的清单也省略，`inventory` 为 `{}`。省略清单后仍超（其余字段本身过大）时回 500 `internal`，不返回超限的响应体 |
+
+**账套授权。** 桥的自检是服务器范围的，`sections`、`summary`、`checked_at`、`baseline` 任何有读权限的调用方都能看；账套库的信息按调用方可用的账套（`U8CO_ACCOUNTS` 与令牌的账套声明的交集，与其他路由判定 `acc` 的是同一个集合）收窄：`databases`、`scope` 为 `db:<库名>` 的 `changes`、`inventory` 里 `db:<库名>` 的清单，只留 `acc` 在这个集合里的库。每个普通库必须有明确的 `acc` 且在这个集合里，缺 `acc` 的不给。`UFSystem`（键不分大小写）是服务器范围的系统库，只给至少被授权一个账套的调用方，桥附在它上面的 `acc`、`year`（最近一次探测它的登录）在响应里一律为 `null`；没有任何可用账套的调用方看不到任何账套库。`compat/check` 只含检查的这个账套的库和 `UFSystem`。`summary`、`changes_truncated` 仍是桥的服务器范围的值，与调用方看得到几条无关。`summary` 另见桥的健康检查和 API 已认证的 `/v1/co/health`（§17），不在无需令牌的 `/healthz` 里。
+
+范围和账套库的 `status`：`ok`、`drift`（有差异）、`new`（基线里没有这个范围或账套库，不算差异，也不使 `summary` 变 `drift`）、`unknown`（探测失败或还没跑）。基线里有而现在没有的条目是 `removed`。响应不含连接串和口令。
+
+**其他出口。** 自检摘要 `compat`、`compat_changes`、`compat_checked_at` 在桥的健康检查和 API 已认证的 `/v1/co/health`（§17）里；无需令牌的 `/healthz` 不含摘要，只带缺省桥的可达性 `bridge`、`bridge_checked_at`（§17）。
+
+**错误。** 桥不可达 503 `unavailable`（`compat/status` 传输中断也按它处理，只读可直接重试）；`compat/check` 的登录失败 422 `login_failed`，探测超时 503 `busy_timeout`，操作员不是账套主管 403 `no_permission`；桥版本没有这条路由时 404。其余同 §18。
+
+**客户端和回归。** 命令行 `compat status [--detail]`（不读口令）、`compat check --acc … --year … --operator … --date …`；Python 客户端 `compat_status(detail=False)`、`compat_check(call)`；MCP 的 `u8_read` 读路由 `compat/status`（不登录，body 只收 `detail`）和 `compat/check`。自动回归用例 `compat`（[testing.md](testing.md)）。

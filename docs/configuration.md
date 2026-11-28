@@ -18,6 +18,7 @@
 | `<root>\sql.json` | 可选，专用 SQL 登录 |
 | `<root>\logs\u8co-yyyyMMdd.log` | 审计日志（缺省位置）。超过 `auditLogRetentionDays` 的按日文件（`.log` 与 `.log.gz`）会清理 |
 | `<root>\logs\write-quota.json` | 写入策略的日限额计数（配置了写入策略和审计目录时） |
+| `<root>\compat\latest.json`、`baseline.json` | 兼容性自检的当前清单和已接受的基线（见下文「兼容性自检」） |
 | `<root>\unhandled.log` | 未处理异常和程序集解析诊断 |
 | `<root>\startup-error.txt` | 启动失败的原因 |
 
@@ -32,6 +33,8 @@
 
 只在服务启动时读取，修改后须重启服务（`writePolicyFile` 指向的策略文件除外，见第 3 节）。未知键、类型不对或超出范围的值都会导致启动失败。完整示例在 `co/bridge/config.example.json`。
 
+因为旧版桥把未知键当作启动失败，使用新版本引入的键时：**先升级桥二进制，再写入该键；回滚到旧桥前先删除该键**（值为空对象 `{}` 也算未知键）。新版桥读不含这些键的旧配置时按缺省处理。
+
 **站点与白名单**
 
 | 键 | 必填 | 缺省 | 说明 |
@@ -41,8 +44,8 @@
 | `allowedAccounts` | 否 | `[]` | 允许登录的账套号（三位数字）。为空时拒绝所有账套，请求在登录 U8 之前返回 403 `account_not_allowed` |
 | `allowedClients` | 否 | `[]` | 允许调用的来源 IP，逐字比较，只写单个地址的规范写法，不支持网段和主机名。为空时拒绝所有来源 |
 | `auditLog` | 否 | `<root>\logs` | 审计目录，必须位于 `<root>` 之下。安装脚本不写这个键 |
-| `auditLogRetentionDays` | 否 | 30 | 审计日志保留天数，0 到 3650。0 表示不清理。服务启动时生效：启动 60 秒后清理一次，之后每 6 小时清理一次。只处理 `auditLog` 目录顶层、文件名符合 `u8co-yyyyMMdd.log` 或 `u8co-yyyyMMdd.log.gz` 的普通文件（不区分大小写），今天及以后日期的文件不删。审计目录或其上级是重解析点时不清理。`--check-config` 打印该键。**先升级桥二进制，再写入本键；回滚到旧桥前先删除本键** |
-| `auditLogCompressAfterDays` | 否 | 0 | 审计日志压缩天数，0 到 3650。0 表示不压缩。把 `auditLog` 目录顶层、文件名符合 `u8co-yyyyMMdd.log` 且早于 N 天的普通文件压成同名 `.log.gz`（gzip，解压后校验长度和 SHA-256 一致才替换）。同一天已有 `.log.gz` 且内容不同时两份都保留并记 `audit_log_compress_conflict`。与保留同一轮清理：启动 60 秒后一次，之后每 6 小时一次，先压缩再按 `auditLogRetentionDays` 删除。今天及以后日期的文件不压。审计目录或其上级是重解析点时不处理。`--check-config` 打印该键。**先升级桥二进制，再写入本键；回滚到旧桥前先删除本键。旧版桥不清理 `.log.gz`，回滚后需手工处理** |
+| `auditLogRetentionDays` | 否 | 30 | 审计日志保留天数，0 到 3650。0 表示不清理。服务启动时生效：启动 60 秒后清理一次，之后每 6 小时清理一次。只处理 `auditLog` 目录顶层、文件名符合 `u8co-yyyyMMdd.log` 或 `u8co-yyyyMMdd.log.gz` 的普通文件（不区分大小写），今天及以后日期的文件不删。审计目录或其上级是重解析点时不清理。`--check-config` 打印该键 |
+| `auditLogCompressAfterDays` | 否 | 0 | 审计日志压缩天数，0 到 3650。0 表示不压缩。把 `auditLog` 目录顶层、文件名符合 `u8co-yyyyMMdd.log` 且早于 N 天的普通文件压成同名 `.log.gz`（gzip，解压后校验长度和 SHA-256 一致才替换）。同一天已有 `.log.gz` 且内容不同时两份都保留并记 `audit_log_compress_conflict`。与保留同一轮清理：启动 60 秒后一次，之后每 6 小时一次，先压缩再按 `auditLogRetentionDays` 删除。今天及以后日期的文件不压。审计目录或其上级是重解析点时不处理。`--check-config` 打印该键。旧版桥不清理 `.log.gz`，回滚后需手工处理 |
 | `u8Home` | 否 | `C:\U8SOFT` | U8 安装目录（缺省是 U8 安装程序的缺省目录，按实际安装目录填写）。桥只从这里读取 .NET 程序集和 EAI 字段对照表（`EAI\XML\RsXml`），从不写入。必须是带盘符的绝对路径，不能是盘符根，不能与 `<root>` 相同或互相包含 |
 
 **写入分级、只读与权限评估**
@@ -51,10 +54,10 @@
 | --- | --- | --- | --- |
 | `enableReplicatedWrites` | 否 | `false` | 第二级写入（复现 U8 界面 SQL 的写入，清单见 [已知限制](limitations.md)「写入分级」）的总开关，只能写 `true` / `false`。为 `false` 时第二级写入（含预演）一律返回 403 `feature_disabled`，即使账套在 `testAccounts` 里；一般在登录 U8 之前返回，`arap/voucher/delete` 取消处理凭证时在登录后、写入前返回（见第 3 节「第二级写入」）。为 `true` 时仍只对 `testAccounts` 里的账套开放。健康检查的 `replicated_writes`、`meta` 的 `features.replicated_writes` 报告该值；`--check-config` 打印该值 |
 | `testAccounts` | 否 | `[]` | 测试账套（三位数字）。`enableReplicatedWrites` 为 `true` 时，第二级写入只对这些账套开放，其他账套返回 403 `test_account_only`（判定时机同上）。只放测试账套，**不要放正式账套**。名单中的账套还须在 `allowedAccounts` 里，否则 `--check-config` 和启动时给出警告；名单不为空而 `enableReplicatedWrites` 不是 `true` 时同样警告（第二级写入仍全部关闭）。`--check-config` 打印该键 |
-| `readOnlyAccounts` | 否 | `[]` | 只读账套（三位数字）。名单中的账套只开放读取，每条写路由（含预演和带幂等键的重发）一律在解密口令、登录 U8 之前返回 403 `account_read_only`「该账套只开放读取」（配置了只读例外 `readOnlyExceptions` / `U8CO_READONLY_EXCEPTIONS` 时，与例外完全一致的那一种写入放行，见「只读例外」），出队后登录前再检查一次。写入策略放行、账套在 `testAccounts` 里都不能解除。检查位于 `allowedAccounts` 之后（名单外的账套仍是 `account_not_allowed`）；审计行 `policy` 记 `account_read_only`；读路由不受影响。可以先于 `allowedAccounts` 配置。健康检查和 `meta` 列出 `read_only_accounts`；`--check-config` 打印该键。详见第 3 节「只读账套」 |
-| `readOnlyExceptions` | 否 | `[]` | 只读账套的例外写入。数组，每项 `{accounts, operators, type, op}`（单据项 `create` / `update` / `close` / `verify` / `generate` / `delete` 可用 `callers` 代替 `operators`：按调用系统放行，见第 3 节「只读例外」「按调用系统放行」；`operators`、`callers` 恰好写一个，两个都写或都不写、`callers` 用在档案项或 `head_fix` / `so_defines` 上、`callers` 的项不是信任项 name 时启动失败），`type=archives` 的 `op` 为 `create`、`delete` 时另有 `archives`，`type=vouchers` 另有单据类型 `voucher`（`head_fix`、`so_defines` 可省）。账套必须同时在 `readOnlyAccounts` 里；未知键、空 `accounts` / `operators`、`type` 不是 `archives` / `vouchers`、`type=archives` 时 `op` 不是 `customer_person` / `customer_fields` / `customer_address` / `customer_address_add` / `customer_address_delete` / `customer_invoice_company_add` / `customer_invoice_company_delete` / `customer_invoice_company` / `create` / `delete`、`type=vouchers` 时 (`op`, `voucher`) 不在登记表里（见第 3 节「只读例外」；`create`、`update`、`close`、`verify`、`generate`、`delete` 缺 `voucher` 也算）、`type=archives` 带了 `voucher`、`create` 和 `delete` 缺 `archives` 或列了不可开放的档案（`create` 可列 `district_class`、`customer`，`delete` 只能列 `district_class`）、其它 `op`（含 `vouchers`）带了 `archives` 时启动失败。`type=archives` 只认路径 `/u8co/v1/archives/<op>`，`create`、`delete` 另看请求体 `archive` 是否在 `archives` 里；`type=vouchers` 只认路径 `/u8co/v1/vouchers/<op>`，另要求请求体 `type` 等于该项的 `voucher`（`head_fix` 为 `dispatch`、`so_defines` 为 `sale_order`）、按 `action` 分类的写入 `op` 在该项范围内、`generate` 的 `source_type` 为该单据类型的来源（发货单 `sale_order`、销售发票 `dispatch`，可省）、`verify` 的 `action` 只能是 `verify` / `unverify`、`delete` 只有销售订单和发货单（销售发票等其它单据的 `vouchers/delete`、`vouchers/lock`、专用审核路由等其它单据写路由仍 403；其它写路由即使请求体 `type`/`op` 写成 `archives`/`customer_person` 也不放行）。操作员比较只忽略 ASCII 字母大小写（非 ASCII 字符逐字比较，`opß` 与 `opss` 不同）、不去首尾空白；`operators` 不能含双引号、反斜杠或控制字符。命中后仍走写入策略。匹配时审计 `policy` 记 `read_only_exception`；`archives/update` 等其它写路由仍 403 `account_read_only`。健康检查和 `meta` 列出 `read_only_exceptions`（字符串已转义，`create` / `delete` 档案项另含 `archives`，配了 `voucher` 的单据项另含 `voucher`，按调用系统的项列 `callers`、不列 `operators`）；审计行另有 `read_only_match`（`operator` / `caller`，没命中不写）；`--check-config` 打印该键。修改后须重启桥。形状见第 3 节「只读例外」 |
+| `readOnlyAccounts` | 否 | `[]` | 只读账套（三位数字）。名单中的账套拒绝一切写入（含预演和带幂等键的重发），在解密口令、登录 U8 之前返回 403 `account_read_only`；只读例外 `readOnlyExceptions` 可放行指定的几种写入。写入策略、`testAccounts` 都不能解除。健康检查、`meta` 列出 `read_only_accounts`；`--check-config` 打印该键。详见第 3 节「只读账套」 |
+| `readOnlyExceptions` | 否 | `[]` | 只读账套的例外写入，数组，每项 `{accounts, operators 或 callers, type, op}`，另有 `voucher`（`type=vouchers`）或 `archives`（`archives/create`、`archives/delete`）。与 API 的 `U8CO_READONLY_EXCEPTIONS` 使用同一份内容；账套必须同时在 `readOnlyAccounts` 里。形状、可开放的组合、命中条件和启动校验见第 3 节「只读例外」。健康检查和 `meta` 列出 `read_only_exceptions`（不含口令，按调用系统的项列 `callers`）；`--check-config` 打印该键。修改后须重启桥 |
 | `permEvaluateOperators` | 否 | `[]` | 允许调用 `perm/evaluate`（查询其他操作员的有效权限）的 U8 操作员编码，每项 1 到 20 个字符，不含空白、单引号、分号，不区分大小写。为空时一个都不放行，账套主管也不例外；名单外的调用操作员在登录 U8 之前返回 403 `no_permission`。`perm/snapshot`（查询本人权限）不受影响。建议只配置专门的系统后台身份，不需要时留空。`--check-config` 打印该键。见 [接口参考](api-reference.md)「操作员权限」 |
-| `taxInvoiceNoFields` | 否 | `{}` | 各账套把数电 / 金税发票号存在销售发票（`sale_invoice`）表头的哪一列，由部署方配置。对象，键是三位账套号（必须同时在 `allowedAccounts` 里），值是 `SaleBillVouch` 表头文本列名，只认 `cDefine1`–`3`、`cDefine8`–`14`、`cTaxBillCode`（大小写不敏感，写入时用规范大小写）。未配置或该账套没有键时，`vouchers/search` 的 `code_like` 仍只匹配 U8 单号，列表 / 搜索行的 `tax_invoice_no` 为 `null`。列名不在白名单、账套不在 `allowedAccounts`、键不是三位数字或值不是字符串时服务不启动。`--check-config` 打印该键。修改后须重启桥。**先升级桥二进制，再写入本键；回滚到旧桥前先删除本键**（旧桥把未知键当启动失败，值为 `{}` 也不行）。新桥读不含本键的旧配置正常。见下文「销售发票数电号列」 |
+| `taxInvoiceNoFields` | 否 | `{}` | 各账套把数电 / 金税发票号存在销售发票（`sale_invoice`）表头的哪一列，由部署方配置。对象，键是三位账套号（必须同时在 `allowedAccounts` 里），值是 `SaleBillVouch` 表头文本列名，只认 `cDefine1`–`3`、`cDefine8`–`14`、`cTaxBillCode`（大小写不敏感，写入时用规范大小写）。未配置或该账套没有键时，`vouchers/search` 的 `code_like` 仍只匹配 U8 单号，列表 / 搜索行的 `tax_invoice_no` 为 `null`。列名不在白名单、账套不在 `allowedAccounts`、键不是三位数字或值不是字符串时服务不启动。`--check-config` 打印该键。见下文「销售发票数电号列」 |
 | `writePolicyFile` | 否 | 无 | 写入策略文件的路径，相对路径按 `<root>` 解析，必须位于 `<root>` 之下。不配置时不启用写入策略；配置后必须指向一份有效策略，文件不存在或无效时所有写入（含预演）返回 503 `write_policy_unavailable`，读路由不受影响。策略文件改动不必重启（按内容哈希每 `reloadSeconds` 秒重读），增加或修改这个键须重启。格式见第 3 节「写入策略」。健康检查多出 `write_policy`；`--check-config` 打印路径和状态，并在 `license.maxConcurrentLogins` 小于 2、或开启 `loginReuse` 而该值不大于 `staWorkers` 时警告 |
 
 **线程、队列与超时**
@@ -65,7 +68,7 @@
 | `readWorkers` | 否 | 4 | 读线程数，1 到 16 |
 | `queueCap` | 否 | 32 | 写队列、读队列各自的上限，1 到 256 |
 | `authCacheSeconds` | 否 | 600 | 登录缓存有效秒数，0 到 3600，0 关闭 |
-| `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后需重启桥。0 不缓存：每个读请求都重新读取操作员权限，用于测试中改了 U8 权限、须立即生效的场合。当前值见健康检查 `perm_cache_s` 和 `--check-config`。旧版桥不认识本键、启动即拒绝：先升级桥，再写入本键；回滚到旧桥前先删除本键 |
+| `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后需重启桥。0 不缓存：每个读请求都重新读取操作员权限，用于测试中改了 U8 权限、须立即生效的场合。当前值见健康检查 `perm_cache_s` 和 `--check-config` |
 | `iaCommandSeconds` | 否 | 900 | 长时操作的请求级时间预算（秒），300 到 7200，从任务开始执行时起算。适用于 `ia/post`、`ia/period_end`，以及 `periods/close` 中有数据月份的存货核算结账、取消结账。说明见下文「长时操作」 |
 | `serializeWrites` | 否 | `true` | 写闸门。经 U8 组件的写入（单据新增、修改、删除、审核、关闭、生单、锁定，审批流操作，总账凭证写入，档案写入）在单据锁之外再持闸门键：`true` 为全局键 `u8:write`，同一时刻只执行一笔写入；`"account"` 为按账套的键 `u8:write:<账套>`，同一账套一次一笔、不同账套并行（限制见第 3 节「按账套串行写入」）；`false` 只按单据锁排程。读路由不受影响。开启后写入在桥上排队，超过 75 秒排队期限按原样返回。只能写 `true`、`false` 或 `"account"`；`--check-config` 打印该值。见 [架构](architecture.md)「写闸门」 |
 | `templateCache` | 否 | `true` | 空白模板缓存开关，只能写 `true` / `false`。见下文「空白模板缓存」 |
@@ -107,8 +110,6 @@
 
 **销售发票数电号列（`taxInvoiceNoFields`）。** 数电 / 金税发票号存在哪一列因账套而异，由部署方在这份映射里配置，不是 U8 固定列。`vouchers/search` 在 `type` 为 `sale_invoice` 且该账套有配置时，`code_like` 同时匹配 U8 单号（`cSBVCode`）和配置列（同一模式两个参数）；操作员被拒绝查看该列时只匹配 U8 单号，行上 `tax_invoice_no` 为 `null`。其他单据类型不变。
 
-部署顺序：先升级桥的二进制并确认服务能启动，再把本键写进 `config.json` 后重启。回滚到不含本键的旧桥时，必须先从 `config.json` 删掉本键再换二进制——旧桥的 `Load → CheckKeys → RejectUnknown` 遇到未知键（含 `"taxInvoiceNoFields": {}`）会报 `config.json 含未知字段 taxInvoiceNoFields` 并拒绝启动。新桥读没有本键的旧配置按缺省 `{}` 处理，数电号列视为未配置。
-
 示例（账套号是占位）：
 
 ```json
@@ -130,16 +131,16 @@
 - 每个写线程最多保留 16 个；闲置 60 秒作废（线程空闲时也按时关闭）；从真正登录起最长使用 600 秒，到期重新登录（口令修改、操作员停用最迟此时生效）。复用前确认登录状态仍为 0、操作员姓名可读，否则关闭重登。
 - 请求出现任何错误、请求连接上仍有未结束的事务时，本次登录不保留；登录子系统为质量管理（QM）、应收（AR）、应付（AP）的请求一律不复用，用完即关。
 - 许可影响：保留的登录在作废前一直占用本机该子系统的 1 个许可点数，`UA_TaskLog` 中的登记行也一直存在；许可紧张时人工用户可能因此无法登录。
-- 同一操作员不能在同一台机器上同时保持两个登录：第二个登录 U8 回「登录状态不是 0」。桥因此把需要登录的请求按操作员固定在一个写线程上（不论是否开启复用；命中登录缓存的纯 SQL 读路由不登录，仍在读线程池上并行）：同一操作员需要登录的请求逐笔执行，复用的登录只留在这个线程上，桥自己的线程之间不再冲突。代价是时延：同一操作员同时发出的多笔请求排队依次执行，前面的长请求会推迟后面的；哈希到同一写线程的不同操作员也共用该线程。读路由和 `login-check` 最多排队 75 秒，写路由 45 秒内开始不了即放弃，都返回 503 `busy_timeout`（可重试）。命中登录缓存但执行前发现已失效的读路由转给该操作员固定的写线程，此时写队列已满返回 429 `busy`，桥正在停止返回 503 `stopping`。U8 客户端或另一台机器上的程序以同一操作员登录时仍会冲突。
+- 同一操作员不能在同一台机器上同时保持两个登录（第二个回「登录状态不是 0」），因此不论是否开启复用，桥都把需要登录的请求按操作员固定在一个写线程上：同一操作员的请求逐笔执行，复用的登录只留在这个线程上。排队期限、错误码和代价见 [架构](architecture.md)「按操作员固定写线程」。U8 客户端或另一台机器上的程序以同一操作员登录时仍会冲突。
 - 每个操作员在本机只留一个复用登录：该写线程要为同一操作员换账套、子系统或登录日期登录时，先关掉旧的闲置登录（计入 `logins_closed`）。同一操作员在几个账套之间交替请求时每次都要重新登录，复用主要对同一账套的连续请求有效。
 - 用途是减少登录次数、缩短每笔请求的登录耗时。先在测试账套上对比核对，再在其他账套开启。
-- 健康检查多出 `login_reuse`（配置的开关）、`login_reuse_active`（此刻是否真的在复用）、`logins_opened`、`logins_reused`、`logins_closed`；另有 `pinning`（按操作员固定写线程，`true`）和 `worker_queued`（按写线程序号列出各线程排队的任务数，不含不带操作员和已过期、已放弃的任务）。
+- 健康检查多出 `login_reuse`、`login_reuse_active`（此刻是否真的在复用）、`logins_opened`、`logins_reused`、`logins_closed`、`pinning`、`worker_queued`。
 - `loginReuseOffHours` 设置停用时段：`loginReuse` 开启时，时段内不复用登录，每笔请求照旧新建登录、用完即关；时段外照常复用。`days` 是 ISO 星期（1 为星期一，7 为星期日），写成 `1-5`、`1,3,5` 或 `1-3,6`；`start`、`end` 为 `HH:MM`，含 `start`、不含 `end`，`end` 必须晚于 `start`（不支持跨午夜）；按桥所在机器的本地时间计算。进入时段时，写线程已保留的登录在该线程下一次取用或空闲清理（约 0.5 秒）时全部关闭，最迟到原有效期。每次取用、放回都按当时时间判断，不必重启。缺少或写 `null` 表示不设时段；`loginReuse` 为 `false` 时该键不起作用。写错（不是对象、未知字段、星期或时刻不合法、`end` 不晚于 `start`）时服务不启动。`--check-config` 打印如「开（工作时间 周一至周六 08:00–20:00 关闭）」的取值。
 - 见 [架构](architecture.md)「登录复用」。
 
 **登录状态不是 0 自愈（`wedgedLoginRecycle`、`wedgedLoginRestart`）。**
 
-- 现象：许可点数饱和过一阵之后，桥里某个操作员的每次登录都回 422 `login_failed`「登录状态不是 0」，而桥并没有这个操作员的登录（健康检查 `logins_opened` 等于 `logins_closed`、没有排队），`UFSystem` 里也没有它在本机的任务行，同一台机器上新起的进程却能立即登录；重启桥服务即恢复。推测原因是 U8 登录组件按 STA 线程保存的状态卡在了该操作员固定的写线程上，换线程能否恢复有待在实际环境中确认（见 [架构](architecture.md)「登录状态不是 0 自愈」）。
+- 现象：许可点数饱和过一阵之后，桥里某个操作员的每次登录都回 422 `login_failed`「登录状态不是 0」，而桥并没有这个操作员的登录；重启桥服务即恢复。成因推测和实现见 [架构](architecture.md)「登录状态不是 0 自愈」。
 - 判定：写线程上一次登录（`licenseRetries` 重试用完之后）最终回「登录状态不是 0」，且此刻桥没有这个操作员的任何登录（正在使用的和复用缓存里的都算）、也没有它的另一个正在进行的登录时，记一次「卡住」。桥自己持有该操作员登录时的冲突不算。同一操作员相邻两次相隔不超过 10 分钟才连续计数；该操作员任何一次登录成功即清零。
 - 第一步：连续 `wedgedLoginRecycle` 次（缺省 2）后，换掉该操作员固定的写线程：在该线程上关掉它缓存的全部登录、释放本套间里已无引用的 COM 对象，在同一序号上起一条新的 STA 线程，旧线程退出。排给这个线程的任务由新线程接着执行，排队期限不变；触发这一步的请求照常返回 422 `login_failed`（可重试）。新线程等旧线程退出（最多 5 秒）后，先用这次请求的参数登录一次（成功即关），结果写审计事件 `login_probe`，并照样计入判定；恢复在审计里表现为 `worker_recycled` 之后 `login_probe` 的 `action` 为 `ok`。
 - 第二步：换线程后 30 分钟内该操作员又判为卡住（新线程的那次登录或之后的请求），且第二步开着时，桥请求重启进程：健康检查立即变为 503，不再接新任务、排队中的返回 503 `stopping`，等其他线程手上的任务做完（最多 75 秒）后退出，由服务的失败动作拉起（与看门狗相同）。SCM 的失败计数只在距上一次失败满重置周期（`dwResetPeriod`）都没有再失败时才清零，第 N 次失败用第 N 条动作（超出条数用最后一条），桥自己导致的每一次进程结束（自愈重启、看门狗卡死、终止进程的未处理异常）都算。桥把这些结束的时刻记在 `<root>\bridge-failfast.log`（以服务运行时才记，跨进程有效），从现在往前找相邻间隔都小于重置周期的那串记录作为 SCM 此刻计数的估计；只有「这串的长度 + 本次 ≤ 开头连续「重启」的条数 K − 1」时才重启，始终留一次重启给真正的卡死。服务的失败动作若全部为「重启」（至少一条），SCM 重复最后一条、失败多少次都会拉起，这时不按这串的长度封顶，只受下面的 30 分钟间隔限制；有「无操作」等非重启条目时照上面的规则留一次。现装的失败动作（K = 2、重置 24 小时）下，自愈重启至多一次，并且只在此前 24 小时内桥没有结束过进程时才会发生；另外距桥上一次结束进程不到 30 分钟也不重启。不重启时照常返回 422，健康检查 `wedged_logins.active` 保持 `true`。手工停止、外部结束进程等不经桥的进程结束不在文件里，估计会偏少。停止服务时：只有本桥在 `OnStop` 返回前自己向 SCM 报已停止成功、随即结束进程时才不记，其余桥自己结束进程（含 `OnStop` 返回后、报已停止失败、未处理异常崩溃）一律记（宁可多记，不可少记）。多记只让第二步在重置周期内偏保守，少记却可能用掉留给看门狗的那次重启、之后服务没人拉起。
@@ -165,6 +166,49 @@
 - 开启后桥的审批流操作串行执行：后到的在调用 U8 之前排队，最多等 60 秒且不超过请求期限减 30 秒，等不到返回 503 `busy_timeout`（未调用 U8，可重发）。
 - 服务器控制台上同一时间窗口内、同一操作员和账套的 QM 登录无法区分，见 [U8 行为说明](u8-notes.md)。
 - 这是对 `UFSystem` 的写操作：配置了 `sql.json` 时专用登录须能读写 `UFSYSTEM..UA_TaskLog` 和 `UFSYSTEM..ua_Task_Common`，否则每次审批流操作都写 `orphan_tasks_failed`。`--check-config` 打印该值。
+
+#### 兼容性自检
+
+配置键 `compatIntervalMinutes`、`compatDailyDb`、`compatPatchVendors`。
+
+服务商给 U8 打补丁或升级后，桥自己发现「现在跑的 U8 与验收时的不一样」并列出差在哪里。只告警，从不拦截读写。每个部署自己建基线，代码里没有任何站点的清单。
+
+| 键 | 必填 | 缺省 | 说明 |
+| --- | --- | --- | --- |
+| `compatIntervalMinutes` | 否 | 60 | 服务器侧探测的间隔（分钟），0 到 1440。服务启动时总跑一轮；0 表示只在启动时跑 |
+| `compatDailyDb` | 否 | `true` | 每个账套库每天第一次业务登录之后，在后台顺带探测一次库结构（不另外登录、不占许可点数；与 `authCacheSeconds` 无关）。`false` 时只有 `compat/check` 探测库结构 |
+| `compatPatchVendors` | 否 | `["用友", "yonyou", "ufida"]` | 「已装补丁」一节只收发行者或显示名含其中之一（不区分大小写）的条目。至多 20 项，每项 1 到 64 个字符，不能重复。写 `[]` 关掉这一节 |
+
+三个键 `--check-config` 都打印。检查的内容：
+
+- 服务器侧（不登录 U8、不创建 COM 对象、不写注册表；启动时和每隔 `compatIntervalMinutes` 跑一轮，单轮超过 120 秒记 `unknown`；超时那一轮的探测线程还没结束时，下一轮直接记 `unknown`（「上一轮仍未结束」））：
+  - `signatures`：COM 签名自检（同 `--check-signatures`）逐行的状态。签名自检本身报不匹配或缺失时，这一节即使没有基线也是 `drift`。
+  - `components`：签名表里每个 ProgID 登记的服务器文件：路径、文件版本、大小、修改时间、SHA-256。.NET 组件的登记里没有 `CodeBase`（按程序集名加载）时，这一项记 `unresolved` 和原因，另记程序集名。
+  - `assemblies`：桥从 `u8Home` 加载的 .NET 程序集和本机 DLL（总账记账、许可、生产订单生单用到的），按桥加载时的目录顺序取第一个。本机 DLL 已经加载进桥进程的，取实际加载的那个文件。
+  - `eai`：`<u8Home>\EAI\XML\RsXml` 下档案读写用到的报文字段表。
+  - `patches`：Windows「卸载程序」（64 位与 32 位两个视图）里匹配 `compatPatchVendors` 的条目：显示名、版本、安装日期。不记 GUID 和安装路径。
+- 账套库（用调用方已有的数据库连接，只跑 `SELECT`；当前库和 `UFSystem` 各一份）：桥的 SQL 里引用到、在库里真实存在的表、视图、存储过程和函数，表和视图记每列的位置（第几列，列序变了也算差异）、类型、长度、精度、小数位、可空、标识列、计算列，过程和函数记参数和定义文本的 SHA-256（加密的记 `encrypted`）。连接的登录没有 `VIEW DEFINITION` 权限（例如权限收得很紧的 `sql.json` 专用登录）或访问不了 `UFSystem` 时，该库记 `unknown` 和原因。引用清单由 `scripts/gen-compat-refs.py` 从桥的源码生成，编进程序。
+
+文件在 `<root>\compat\` 下（UTF-8，不含口令和连接串；先写临时文件再替换）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `latest.json` | 当前清单：服务器侧各节，以及见过的每个账套库最近一次的快照（键为库名，如 `UFDATA_801_2024`，另记登录的账套号和年度、探测时间；`UFSystem` 是全服务器的，账套号和年度为 `null`）。某一范围这次探测失败时记失败的时间和原因，最近一次成功的清单另存一份，差异仍按它算 |
+| `baseline.json` | 已接受的基线：同样的清单，另有 `accepted_at`、`note`、`bridge_version`。只由 `--compat-accept` 写，从不自动更新 |
+
+服务启动时读两份文件，文件缺失或损坏都不影响启动。两份文件都要求 `format` 为 1、有 `sections`，时间（含文件的 `mtime_utc`）都是 UTC 的 `yyyy-MM-ddTHH:mm:ssZ`，`absolute` 是布尔，基线另要有 `accepted_at` 且 `sections` 不为空；除 `UFSystem` 外，没有账套号的账套库条目一律丢掉。形状不对或丢了条目时写一次审计事件 `compat_store_error`，`compat` 为 `unknown`：基线的问题到换成正确的基线为止，`latest.json` 的问题到下一轮服务器侧探测成功并写回为止。内容是空对象 `{}` 的文件按不存在处理（同样写审计）。服务每分钟看一次 `baseline.json` 的修改时间，换了就按已有的清单重新比较，不重新探测。
+
+状态：每一节、每个账套库为 `ok`（与基线相同）、`drift`（有差异）、`new`（基线里没有，或基线里这个库的账套号不同）或 `unknown`（探测失败或还没跑）。总体 `compat` 依次取：`pending`（本进程还没有跑完一轮服务器侧探测）、`unknown`（服务器侧探测失败、某一节整体失败、`compat` 下的文件损坏，或兼容性自检的后台线程没能启动——桥照常启动）、`drift`（任一处 `drift`）、`no_baseline`（还没有基线）、`ok`。基线里没有的账套库是 `new`，不算 `drift`。
+
+健康检查多出 `compat`（上面的总体状态）、`compat_changes`（与基线不同的条目总数）、`compat_checked_at`（最近一次服务器侧探测的 UTC 时间，还没有为 `null`）；`meta` 的 `features.compat` 只有 `summary`。明细用 `compat/status`（不登录）或 `compat/check`（现在探测本账套库，限账套主管），见 [接口参考](api-reference.md)。审计事件：`compat_check`（每轮服务器侧探测：总体状态、各节状态与条数、耗时）、`compat_drift`（总体状态变成 `drift` 时，至多 20 条差异键）、`compat_db`（每次账套库探测：库名、状态、对象数、差异数、耗时）、`compat_accepted`（接受基线：各范围条数、备注）。事件里只有 ProgID、文件名、库名和对象名，没有完整路径和连接串。
+
+顺带探测在写线程每次真正登录（不是复用已有登录）之后排队，与 `authCacheSeconds` 无关：该库今天还没探测、也不在队列里才入队，队列至多 8 个，满了丢弃，排队超过 10 分钟的在入队和取出时丢掉；后台线程每处理 2 个任务就看一次计时。派出时认领这个库（与 `compat/check` 共用，同一个库同一时刻只有一次探测），每个库、`UFSystem` 每个进程每天至多探测一次。探测在后台线程用这个连接串自开一条连接（连接超时和命令超时都按剩余预算给），做完即关；连接串只交给打开连接这一步，队列在停止时连同连接串一起清空。连接串里取不到库名、探测又失败时，不留任何记录。探测超时时，被放弃的线程里正在进行的 ADO 或 COM 调用要等驱动或组件自己返回才结束；这期间同一范围的下一轮记 `unknown`，别的库的任务不派出，也不算当天已探测。
+
+U8 打补丁或升级之后：
+
+1. 告警：健康检查 `compat` 变成 `drift`（或审计出现 `compat_drift`），用 `compat/status` 或 `--check-compat` 看差在哪里。
+2. 在测试账套的桥上跑回归（与验收时同一套用例），不通过的先修正桥或请服务商处理。
+3. 回归通过后，在每台桥的服务器上执行 `u8co-bridge.exe --compat-accept --root <root> --note "<补丁说明>"`。账套库的快照取 `latest.json` 里各库最近一次成功的那份（要把某个账套库纳入基线，先让它被探测一次：当天有过业务登录，或调一次 `compat/check`）。快照记着探测时用的引用清单版本；升级桥后清单变了（改过桥的 SQL），各账套库在下一次业务登录时重探（当天探测过也重探），差异按新清单列出，接受基线前先等它们重探完。服务一分钟内读到新基线，与基线的差异随之清零。签名自检本身报的不匹配或缺失不是基线差异，接受后 `signatures` 仍为 `drift`（命令会提示），要修好桥或组件之后才回到 `ok`。
 
 ### secret.hex
 
@@ -195,11 +239,14 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `--console` | 在控制台前台运行，Ctrl+C 退出。仍需 urlacl、配置和密钥 |
 | `--check-config` | 加载配置和密钥并执行全部检查，0 成功，1 失败 |
 | `--check-signatures [--strict]` | 核对本机 U8 业务组件的运行时类型库签名（方法名、参数个数、按引用方式），不需要运行目录和配置。加 `--strict` 时有不匹配即以退出码 2 结束 |
+| `--check-compat [--strict]` | 兼容性自检：在前台跑一轮服务器侧探测（不探测账套库），只与 `<root>\compat\baseline.json` 的服务器侧各节比较（两份文件的账套库部分不读、不校验），打印与 `compat/status` 相同形状的 JSON（纯 ASCII），不写文件。必须给 `--root`。加 `--strict` 时总体状态不是 `ok` 即以退出码 2 结束 |
+| `--compat-accept [--note <备注>]` | 跑一轮服务器侧探测，连同 `latest.json` 里的账套库快照写成新的 `baseline.json`，打印各范围条数并写审计 `compat_accepted`。必须给 `--root`。备注至多 200 字。服务器侧探测失败时拒绝，退出码 1 |
 | `--selftest` | 核对密钥派生、口令解密和签名的测试向量，并运行桥内部各模块的自检；不连 U8、不读 `secret.hex` |
 | `--root <目录>` | 运行目录 |
 | `--service-name <名字>` | 服务名，缺省 `u8co`。只含字母、数字、`.`、`_`、`-`，以字母或数字开头，最长 64 |
+| `--u8-home <目录>` | 只用于 `--selftest`、`--check-signatures`、`--check-compat`、`--compat-accept`：U8 安装目录（缺省 `C:\U8SOFT`）。服务和 `--check-config` 用 `config.json` 的 `u8Home`；两个兼容性自检命令不给时按 `<root>\config.json` 的 `u8Home`、`compatPatchVendors` |
 
-用法：`u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]] [--root <目录>] [--service-name <名字>]`。
+用法：`u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]] [--root <目录>] [--service-name <名字>] [--u8-home <目录>]`。
 
 ### 安装脚本参数
 
@@ -247,8 +294,8 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | 变量 | 缺省 | 说明 |
 | --- | --- | --- |
 | `U8CO_ACCOUNTS` | 空 | 允许的账套，逗号分隔的三位数字。为空时所有业务调用返回 403 `account_not_allowed` |
-| `U8CO_READONLY_ACCOUNTS` | 空 | 可选，只开放读取的账套，写法同 `U8CO_ACCOUNTS`，每个都必须同时在 `U8CO_ACCOUNTS` 中（否则启动失败）。这些账套的写路由（含 `dry_run` 预演、带 `Idempotency-Key` 的重试、`intercompany/generate_buyer` 的买方）一律返回 403 `account_read_only`「该账套只开放读取」，在调桥和写入策略之前判定，不重放幂等结果，不带 `Retry-After`；读路由、经营管理查询不受影响。与桥的 `readOnlyAccounts` 相互独立，建议两侧同时配置。`/v1/co/health` 的 `api_read_only_accounts` 列出本值（未配置时省略），`read_only_accounts` 是桥报告的列表 |
-| `U8CO_READONLY_EXCEPTIONS` | 空 | 可选，只读例外（JSON 数组）。只读账套上仅当路由是 `archives/<op>`（`type=archives`）或恰好是 `vouchers/<op>`（`type=vouchers`；请求体 `type` 须等于该项的 `voucher`，`action` 分类须在该 `op` 范围内，`generate` 的 `source_type` 须是该单据类型的来源（发货单 `sale_order`、销售发票 `dispatch`），`verify` 的 `action` 只能是 `verify` / `unverify`，`delete` 只有销售订单、发货单，见第 3 节「只读例外」的登记表），且账套、操作员（或按调用系统的项：已验签令牌的信任项 `name` 在 `callers` 里）、`type`、`op` 与某一项相同才穿过只读闸门（操作员只忽略 ASCII 大小写、不去首尾空白；`op` 为 `create`、`delete` 时请求体的 `archive` 还须在该项的 `archives` 里）；审计字段 `read_only_exception` 为 true，`read_only_match` 记 `operator` 或 `caller`，成功时 `outcome` 也是 `read_only_exception`。`archives/update` 等其它写入仍 403 `account_read_only`。账套必须是 `U8CO_READONLY_ACCOUNTS` 的子集；未知键、`type` 不是 `archives` / `vouchers`、`type=archives` 时 `op` 不在 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete` 内、`type=vouchers` 时 (`op`, `voucher`) 不在登记表里（含缺 `voucher`）、`archives` / `voucher` 的有无或内容不符合规则时进程启动失败。预演也必须是同一路由。写入策略若已配置仍在闸门之后判定。`/v1/co/health` 的 `api_read_only_exceptions` 列出本服务摘要（未配置时省略），`read_only_exceptions` 透传桥的摘要。与桥的 `readOnlyExceptions` 使用同一份内容。撤回：去掉本变量并重启。见第 3 节「只读例外」 |
+| `U8CO_READONLY_ACCOUNTS` | 空 | 可选，只开放读取的账套，写法同 `U8CO_ACCOUNTS`，每个都必须同时在 `U8CO_ACCOUNTS` 中（否则启动失败）。这些账套的写路由（含 `dry_run` 预演、带 `Idempotency-Key` 的重试、`intercompany/generate_buyer` 的买方）一律返回 403 `account_read_only`，在调桥和写入策略之前判定，不重放幂等结果，不带 `Retry-After`；读路由、经营管理查询不受影响。与桥的 `readOnlyAccounts` 相互独立，建议两侧同时配置。`/v1/co/health` 的 `api_read_only_accounts` 列出本值（未配置时省略），`read_only_accounts` 是桥报告的列表。见第 3 节「只读账套」 |
+| `U8CO_READONLY_EXCEPTIONS` | 空 | 可选，只读例外（JSON 数组），与桥的 `readOnlyExceptions` 使用同一份内容；账套必须是 `U8CO_READONLY_ACCOUNTS` 的子集，内容不合规则时进程启动失败。在写入策略之前判定。`/v1/co/health` 的 `api_read_only_exceptions` 列出本服务摘要（未配置时省略），`read_only_exceptions` 透传桥的摘要。撤回：去掉本变量并重启。见第 3 节「只读例外」 |
 | `U8CO_WRITE_POLICY_FILE` | 无 | 可选，写入策略文件，与桥的 `writePolicyFile` 使用同一份 JSON（第 3 节）。API 在调桥之前按它判定冻结、时段、放行规则、操作员、行数和金额上限（限额和许可保护只在桥上）。设置后文件不存在或无效时所有写入返回 503 `write_policy_unavailable`；无效的新内容不替换上一份有效内容。文件不超过 1 MiB，判定或健康检查时距上次读取超过 `reloadSeconds` 即按内容哈希重读，不必重启。时段按 `U8CO_TIMEZONE` |
 | `U8CO_ENABLED` | `1` | 设为 `0` 时 `/v1/co/*` 返回 404，用作总开关 |
 
@@ -318,7 +365,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 - 幂等记录按桥隔离：`Idempotency-Key` 重放和 `idempotency/get` 都落到服务该账套的桥。把账套从一个桥迁到另一个桥后，旧记录查不到，带同一个键重试会被当作新请求再执行一次；迁移前先确认没有待重试的写请求。不同桥上的两个账套使用同一个键不会被识别为重复，调用方不要跨账套复用幂等键。
 - `/v1/co/meta` 不带账套，总是读缺省桥，反映缺省桥那个版本的能力；分流桥版本不同时，以 `/v1/co/health` 的 `routes[].version` 为准。
 - 审计行的 `bridge` 字段记录服务该次调用的桥：`default` 或 `routes[序号]`；未访问桥的请求为 `null`。
-- `/v1/co/health` 顶层只描述缺省桥；配置了分流时多一个 `routes` 数组，每个分流桥一项：`route`、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`，不可用时带错误码 `error`。分流桥与缺省桥并行探测，每个读取超时 8 秒（建连 5 秒），合计最多 10 秒，超时记 `ok: false`、`error: "unavailable"`；某个分流桥不可用不影响整体状态码。无需令牌的 `/healthz` 只多一个 `bridge_routes`（分流桥个数），不列账套号。
+- `/v1/co/health` 顶层只描述缺省桥；配置了分流时多一个 `routes` 数组，每个分流桥一项：`route`、`accounts`、`ok`，可用时带 `version`、`write_policy`、`replicated_writes`，不可用时带错误码 `error`。分流桥与缺省桥并行探测，每个读取超时 8 秒（建连 5 秒），合计最多 10 秒，超时记 `ok: false`、`error: "unavailable"`；某个分流桥不可用不影响整体状态码。无需令牌的 `/healthz` 另有 `bridge_routes`（分流桥个数，不列账套号）；已配置时还有 `bridge`（`pending`、`ok`、`unhealthy`、`unreachable`）和 `bridge_checked_at`：缺省桥的可达性，后台线程每 30 秒探测一次，请求本身不访问桥。
 
 ### 公司间对照
 
@@ -468,19 +515,19 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 
 一笔写入依次通过下列各层，任一层拒绝即不写入：
 
-| 层 | 配置位置 | 作用 | 修改后 |
-| --- | --- | --- | --- |
-| API 账套白名单 | `U8CO_ACCOUNTS`、信任项的 `accounts`、令牌的账套声明 | 哪些账套能被调用 | 重启 API |
-| API 只读账套 | `U8CO_READONLY_ACCOUNTS` | 名单中的账套一律不能写（含预演） | 重启 API |
-| API 只读例外 | `U8CO_READONLY_EXCEPTIONS` | 只读账套上按账套、操作员（登记表里的单据 `create` / `update` / `close` / `verify` / `generate` / `delete` 也可按调用系统 `callers`）精确放行 `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`，`vouchers/head_fix`、`vouchers/so_defines`，登记表里的单据 (`op`, `voucher`)（销售订单新增、修改、关闭、审核 / 弃审，发货单审核 / 弃审，发货单参照销售订单生单，销售发票参照发货单生单、复核 / 弃复，删除未审核的销售订单、发货单），`archives/create` 的 `district_class`、`customer`，以及 `archives/delete` 的 `district_class` | 重启 API |
-| API 读写权限 | 令牌的写权限声明或 scope | 哪个调用方能写 | 更换令牌 |
-| API 写入策略 | `U8CO_WRITE_POLICY_FILE` | 按账套、单据类型、操作放行；冻结、时段、操作员、行数和金额上限 | 自动重载 |
-| 桥账套白名单 | `allowedAccounts` | 该桥登录哪些账套 | 重启桥 |
-| 桥只读账套 | `readOnlyAccounts` | 名单中的账套一律不能写（含预演） | 重启桥 |
-| 桥只读例外 | `readOnlyExceptions` | 同上 | 重启桥 |
-| 写入分级 | `enableReplicatedWrites`、`testAccounts` | 第二级写入默认关闭；开启后也只对测试账套开放 | 重启桥 |
-| 桥写入策略 | `writePolicyFile` 指向的文件 | 同 API，另加写入限额和许可点数保护 | 自动重载 |
-| U8 权限 | U8 系统管理 | 操作员的功能权限、数据权限、字段权限 | 立即生效（读路由的权限快照缓存 60 秒） |
+| 层 | 配置位置 | 作用 | 拒绝时 | 修改后 |
+| --- | --- | --- | --- | --- |
+| API 账套白名单 | `U8CO_ACCOUNTS`、信任项的 `accounts`、令牌的账套声明 | 哪些账套能被调用 | 403 `account_not_allowed` | 重启 API |
+| API 只读账套 | `U8CO_READONLY_ACCOUNTS` | 名单中的账套一律不能写（含预演） | 403 `account_read_only` | 重启 API |
+| API 只读例外 | `U8CO_READONLY_EXCEPTIONS` | 只读账套上按账套、操作员（登记表里的单据 `create` / `update` / `close` / `verify` / `generate` / `delete` 也可按调用系统 `callers`）精确放行 `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`，`vouchers/head_fix`、`vouchers/so_defines`，登记表里的单据 (`op`, `voucher`)（销售订单新增、修改、关闭、审核 / 弃审，发货单审核 / 弃审，发货单参照销售订单生单，销售发票参照发货单生单、复核 / 弃复，删除未审核的销售订单、发货单），`archives/create` 的 `district_class`、`customer`，以及 `archives/delete` 的 `district_class` | 不匹配时仍 403 `account_read_only` | 重启 API |
+| API 读写权限 | 令牌的写权限声明或 scope | 哪个调用方能写 | 403 `forbidden`，不访问桥 | 更换令牌 |
+| API 写入策略 | `U8CO_WRITE_POLICY_FILE` | 按账套、单据类型、操作放行；冻结、时段、操作员、行数和金额上限 | 见「写入策略」的判定顺序 | 自动重载 |
+| 桥账套白名单 | `allowedAccounts` | 该桥登录哪些账套 | 403 `account_not_allowed` | 重启桥 |
+| 桥只读账套 | `readOnlyAccounts` | 名单中的账套一律不能写（含预演） | 403 `account_read_only`（解密口令、登录 U8 之前；出队后登录前再查一次） | 重启桥 |
+| 桥只读例外 | `readOnlyExceptions` | 同上 | 同 API 只读例外 | 重启桥 |
+| 写入分级 | `enableReplicatedWrites`、`testAccounts` | 第二级写入默认关闭；开启后也只对测试账套开放 | 403 `feature_disabled` / `test_account_only` | 重启桥 |
+| 桥写入策略 | `writePolicyFile` 指向的文件 | 同 API，另加写入限额和许可点数保护 | 见「写入策略」的判定顺序 | 自动重载 |
+| U8 权限 | U8 系统管理 | 操作员的功能权限、数据权限、字段权限 | U8 拒绝（如 409 `u8_rejected`） | 立即生效（读路由的权限快照缓存 60 秒） |
 
 API 和桥配置同一份策略。API 一侧在调桥之前即拒绝，省一次往返、不占桥的队列；桥一侧是最后一道，直接调桥的客户端（`co/client`）也无法绕过。只配置 API 一侧时，限额和许可保护不生效。
 
@@ -524,21 +571,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 ]
 ```
 
-**按调用系统放行（`callers`）。** 调用系统让各业务人员用自己的 U8 操作员（个人口令，受 U8 自己的功能权限和数据权限约束）录入单据时，人员变动不应每次都改只读例外：单据项可以用 `callers`（API 信任项的 `name`，如 `app-a`）代替 `operators`。
-
-| 键 | 说明 |
-| --- | --- |
-| `operators` | 按操作员放行（原有形状）。与 `callers` 恰好写一个，非空 |
-| `callers` | 按调用系统放行：信任项 `name` 的数组（字母开头，字母、数字、`_`、`-`，1 到 63 个字符，逐字比较、区分大小写，不能重复，不能是 `sha256`）。只能用于 `type=vouchers` 且 `op` 是 `create`、`update`、`close`、`verify`、`generate`、`delete`（登记表里单据类型不固定的行，`voucher` 照样必填）；档案项、`head_fix`、`so_defines` 只能写 `operators` |
-
-- 两个键都写、都不写、`callers` 为空或用在不允许的项上，API 和桥都启动失败（不会悄悄放宽）。
-- 命中：账套在 `accounts` 里、本次请求的**已验签信任项** `name` 在 `callers` 里，路由、请求体 `type`、`action`、生单来源的规则与按操作员的项完全相同（上表）。这时任何操作员都放行该对；操作员仍用自己的口令登录 U8、受 U8 权限约束，也仍受该信任项自己的 `operators.allow` / `deny` 约束（在只读闸门之前判定），写入策略照常判定。谁能写由调用系统的权限和个人 U8 账号决定，不由 U8 CO 的配置决定。
-- 信任项 `name` 在信任文件和环境变量项之间必须唯一（见上文「OIDC 信任配置」的 `name`），否则 API 启动失败：同名的另一个信任项不会继承 `callers` 放行。
-- API 和桥比较的是同一个值：验过签的令牌所属信任项的 `name`。API 在写路由上把它作为单独的请求体字段 `caller_trust` 发给桥（1 到 63 个字符，写法同信任项 `name`），与 `caller`（「信任项:客户端[:sub]」，幂等记录和审计 `caller` 用，超过 200 字符或含控制字符时换成 `sha256:<摘要>`）互不影响：客户端标识或 `sub` 再长，`caller_trust` 也不变，两边结论一致。桥不再从 `caller` 里拆信任项。两个字段都由 API 按验过签的令牌生成（请求体带这两个键 API 照旧拒绝），整个请求体在 HMAC 签名里（`X-U8co-Sig` 覆盖请求体的 SHA-256），没有共享密钥改不了。`caller_trust` 不进幂等的业务摘要和存储键，已有的幂等记录照样对得上。桥上不带 `caller_trust`（直连桥、旧版 API）一律不命中 `callers` 项；带了但不合写法 400 `bad_request`。注意：桥只能证明请求来自持共享密钥的一方，桥密钥只给 API。
-- 同一请求同时命中按操作员和按调用系统的项时记 `operator`。审计 `read_only_match`：API 审计行为 `operator` / `caller` / `null`，桥审计行命中时写 `operator` / `caller`。健康检查摘要按调用系统的项列 `callers`、不列 `operators`。
-- 新形状只有新版桥和 API 认得（旧版遇未知键 `callers` 启动失败）：**先升桥，再升 API，最后才写 `callers` 项；回滚前先删除这些项**。必须先升桥：旧版桥不认 `caller_trust`，新版 API 发来的每个写请求都会 400「含未知字段」；新版桥收到旧版 API 的请求（没有 `caller_trust`）只是 `callers` 项不命中（按操作员的项照旧），不会放宽。回滚时反过来，先回滚 API 再回滚桥。
-
-- 命中条件：账套在该项的 `accounts` 里，操作员在 `operators` 里（只忽略 ASCII 字母大小写，非 ASCII 字符逐字比较；不去首尾空白），路由恰好是 `archives/<op>`（`type=archives`，写入分类 `type=archives`、`op` 同名）或 `vouchers/head_fix`（`type=vouchers`，写入分类 `(dispatch, head_fix)`，规则键 `write:voucher:dispatch:head_fix`）、`vouchers/so_defines`（`type=vouchers`，写入分类 `(sale_order, so_defines)`，规则键 `write:voucher:sale_order:so_defines`，请求体 `type` 须是 `sale_order`），或登记表里其它单据 `op` 的 `vouchers/<op>`（请求体 `type` 须等于该项 `voucher`，见下表）。`op=create`、`op=delete` 的路由是 `archives/create`、`archives/delete`，另须请求体的 `archive` 在该项 `archives` 里。
+- 命中条件：账套在该项的 `accounts` 里，操作员在 `operators` 里（只忽略 ASCII 字母大小写，非 ASCII 字符逐字比较，`opß` 与 `opss` 不同；不去首尾空白；`operators` 不能含双引号、反斜杠或控制字符），路由恰好是 `archives/<op>`（`type=archives`，写入分类 `type=archives`、`op` 同名）或 `vouchers/head_fix`（`type=vouchers`，写入分类 `(dispatch, head_fix)`，规则键 `write:voucher:dispatch:head_fix`）、`vouchers/so_defines`（`type=vouchers`，写入分类 `(sale_order, so_defines)`，规则键 `write:voucher:sale_order:so_defines`，请求体 `type` 须是 `sale_order`），或登记表里其它单据 `op` 的 `vouchers/<op>`（请求体 `type` 须等于该项 `voucher`，见下表）。`op=create`、`op=delete` 的路由是 `archives/create`、`archives/delete`，另须请求体的 `archive` 在该项 `archives` 里。
 - `type=vouchers` 的登记表（API `readonly_voucher_ops.VOUCHER_OPS` 与桥 `ReadOnlyVoucherOps.Rows` 同一份）。一项只开放一对 (`op`, `voucher`)；要开几对就写几项，同一项不能列多个单据类型：
 
   | `op` | 路径 | `voucher` 可取 | 放行的写入分类 `(type, op)` | 另外的条件 |
@@ -553,12 +586,26 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
   | `delete` | `vouchers/delete` | `sale_order`、`dispatch` | `(<voucher>, delete)` | 预演（`dry_run`）同样放行（随事务回滚）；桥另查只删未审核、无下游单据、不在审批中的单据（销售订单另须未关闭；发货单只删蓝字），否则照常 409；每个单据类型各写一项，两项互不连带；销售发票等其它单据的删除不放行 |
 
   请求体 `type` 必须与 `voucher` 完全相同（区分大小写）。`create` + `sale_order` 不放行发货单等其它单据的新增（含预演），也不放行 `vouchers/delete`（要删除须另配 `delete` 项）、`vouchers/lock`、专用审核路由 `sale-orders/verify`、`dispatches/verify` 或任何其它路径。`verify` + `dispatch` 是登记表里的合法一对，但只在配置里列出时才开放。`generate` + `sale_invoice` 不放行发货单生单，`generate` + `dispatch` 也不放行销售发票生单。`delete` + `sale_order` 不放行发货单删除，反之亦然，也不放行新增、关闭、锁定等其它路由。
-- `type` 只收 `archives`、`vouchers`。`type=archives` 的 `op` 只收 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`；`type=vouchers` 的 (`op`, `voucher`) 只收上表里的组合，路径必须恰好是 `vouchers/<op>`；`create`、`update`、`close`、`verify`、`generate`、`delete` 必须写 `voucher`，`head_fix`、`so_defines` 可省（写了须是表里那一种）；各项互不连带，要用哪个就配哪个。`voucher` 只用于 `type=vouchers`。`archives` 只用于 `create`、`delete`，且这两项必须写：非空列表，每个档案种类须在代码里该 `op` 的可开放集合内：`create` 收 `district_class`、`customer`，`delete` 只收 `district_class`（地区分类走官方 EAI 组件，新增后可以删掉；客户 EAI 新增是 INSERT，不经清银行账号的 `diffedit`，但客户不开放删除，`delete` 列 `customer` 启动失败）；其它 `op`（含 `vouchers`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`）带 `archives` 启动失败。其它 `type`、未知键、账套不在只读名单里，API 启动失败。已有的配置不用改。
+- `type` 只收 `archives`、`vouchers`。`type=archives` 的 `op` 只收 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete`；`type=vouchers` 的 (`op`, `voucher`) 只收上表里的组合，路径必须恰好是 `vouchers/<op>`；`create`、`update`、`close`、`verify`、`generate`、`delete` 必须写 `voucher`，`head_fix`、`so_defines` 可省（写了须是表里那一种）；各项互不连带，要用哪个就配哪个。`voucher` 只用于 `type=vouchers`。`archives` 只用于 `create`、`delete`，且这两项必须写：非空列表，每个档案种类须在代码里该 `op` 的可开放集合内：`create` 收 `district_class`、`customer`，`delete` 只收 `district_class`（地区分类走官方 EAI 组件，新增后可以删掉；客户 EAI 新增是 INSERT，不经清银行账号的 `diffedit`，但客户不开放删除，`delete` 列 `customer` 启动失败）；其它 `op`（含 `vouchers`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`）带 `archives` 启动失败。其它 `type`、未知键、账套不在只读名单里，API 启动失败。
 - `customer_fields` 的例外按路由放行、不按键区分：同一项放行请求 `fields` 里白名单内的全部键（键表见 [api-reference.md](api-reference.md) 的客户字段一节），不能只开放其中几个键；需要限制时在调用方一侧限制。
 - 回滚：`customer_address_add` 用 `customer_address_delete` 回滚（两个 `op` 要成对开放）；`customer_invoice_company_add` 用 `customer_invoice_company_delete` 回滚（同样成对开放），`customer_invoice_company`（设默认）对原默认行再调用一次；`create` 的 `customer` 没有删除可开，新增错的客户用 `customer_fields` 写 `end_date` 停用（`customer_fields` 要另开一项）；`vouchers/head_fix` 用把 `fields` 与 `expect` 对调的同一路由回滚（不需要另开）；`vouchers/so_defines` 同样用同一路由回滚（`fields` 写回原值、`expect` 换成刚写入的值；原值为空时该列无法写回空，本路由只写入、不清空，只能在 U8 里清）。
 - 命中后仍走写入策略（若已配置）；预演（`dry_run`）也必须是同一路由、同一单据类型。写入策略要另外放行对应的 `(type, op)`：例如上表的销售订单新增、修改、关闭、审核、弃审和发货单生单，账套的 `allow` 需要 `{"type": "sale_order", "ops": ["create", "update", "close", "verify", "unverify"]}`、`{"type": "dispatch", "ops": ["generate"]}` 与销售发票的 `{"type": "sale_invoice", "ops": ["generate", "verify", "unverify"]}`（只列实际开放的那几个）；开放删除时销售订单、发货单的 `ops` 另加 `delete`。注意写入策略按 `(type, op)` 判定，`arap_verify` 同记 `verify`：只读例外挡住了应收审核，可写账套上的写入策略不区分复核与应收审核。不匹配的写入（`archives/update`——包括客户，EAI 客户修改会清空开户银行与银行账号——、其它档案的新增和删除、客户删除、其它操作员、其它账套、不匹配的带键重发）仍 403 `account_read_only`。开放客户新增时写入策略的 `ops` 只加 `create`，不要加 `update`。
 - 命中时审计字段 `read_only_exception` 为 true，`read_only_match` 记命中的是 `operator` 还是 `caller`（与 `outcome` 独立：成功时 `outcome` 也是 `read_only_exception`，桥返回错误或策略拒绝时 `outcome` 是错误码）。健康检查 `api_read_only_exceptions` 列出本服务摘要，`read_only_exceptions` 透传桥的摘要。
 - 撤回：去掉 `U8CO_READONLY_EXCEPTIONS`（以及桥的 `readOnlyExceptions`）并重启，只读闸门恢复为「一律不能写」。
+
+**按调用系统放行（`callers`）。** 调用系统让各业务人员用自己的 U8 操作员（个人口令，受 U8 自己的功能权限和数据权限约束）录入单据时，人员变动不应每次都改只读例外：单据项可以用 `callers`（API 信任项的 `name`，如 `app-a`）代替 `operators`。
+
+| 键 | 说明 |
+| --- | --- |
+| `operators` | 按操作员放行。与 `callers` 恰好写一个，非空 |
+| `callers` | 按调用系统放行：信任项 `name` 的数组（字母开头，字母、数字、`_`、`-`，1 到 63 个字符，逐字比较、区分大小写，不能重复，不能是 `sha256`）。只能用于 `type=vouchers` 且 `op` 是 `create`、`update`、`close`、`verify`、`generate`、`delete`（登记表里单据类型不固定的行，`voucher` 照样必填）；档案项、`head_fix`、`so_defines` 只能写 `operators` |
+
+- 两个键都写、都不写、`callers` 为空或用在不允许的项上，API 和桥都启动失败（不会悄悄放宽）。
+- 命中：账套在 `accounts` 里、本次请求的**已验签信任项** `name` 在 `callers` 里，路由、请求体 `type`、`action`、生单来源的规则与按操作员的项完全相同（上表）。这时任何操作员都放行该对；操作员仍用自己的口令登录 U8、受 U8 权限约束，也仍受该信任项自己的 `operators.allow` / `deny` 约束（在只读闸门之前判定），写入策略照常判定。谁能写由调用系统的权限和个人 U8 账号决定，不由 U8 CO 的配置决定。
+- 信任项 `name` 在信任文件和环境变量项之间必须唯一（见上文「OIDC 信任配置」的 `name`），否则 API 启动失败：同名的另一个信任项不会继承 `callers` 放行。
+- API 和桥比较的是同一个值：验过签的令牌所属信任项的 `name`。API 在写路由上把它作为单独的请求体字段 `caller_trust` 发给桥（1 到 63 个字符，写法同信任项 `name`），与 `caller`（「信任项:客户端[:sub]」，幂等记录和审计 `caller` 用，超过 200 字符或含控制字符时换成 `sha256:<摘要>`）互不影响：客户端标识或 `sub` 再长，`caller_trust` 也不变，两边结论一致。两个字段都由 API 按验过签的令牌生成（请求体带这两个键 API 照旧拒绝），整个请求体在 HMAC 签名里（`X-U8co-Sig` 覆盖请求体的 SHA-256），没有共享密钥改不了。`caller_trust` 不进幂等的业务摘要和存储键。桥上不带 `caller_trust`（直连桥、旧版 API）一律不命中 `callers` 项；带了但不合写法 400 `bad_request`。注意：桥只能证明请求来自持共享密钥的一方，桥密钥只给 API。
+- 同一请求同时命中按操作员和按调用系统的项时记 `operator`。审计 `read_only_match`：API 审计行为 `operator` / `caller` / `null`，桥审计行命中时写 `operator` / `caller`。健康检查摘要按调用系统的项列 `callers`、不列 `operators`。
+- 升级与回滚顺序：旧版桥和 API 遇到未知键 `callers` 启动失败，旧版桥也不认 `caller_trust`（新版 API 的每个写请求会 400「含未知字段」）。因此**先升桥，再升 API，最后才写 `callers` 项**；回滚时先删除这些项，再先回滚 API、后回滚桥。
 
 ### 第二级写入
 
@@ -834,11 +881,9 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 - `token.type` 必须是 `incoming`，否则不启动（退出码 2），以免共享的机器令牌暴露在网络上；反过来 `incoming` 也只能用于 HTTP 方式。
 - 必须配置 `read_only: true`，否则不启动（退出码 2）。
 - 只提供 `u8_guide` 和 `u8_mgmt_*`，不提供 `u8_read`、`u8_write` 等通用工具，`u8` 段可以省略。
-- 连接：非 2xx 响应一律关闭连接；`Transfer-Encoding` 请求回 411；请求体上限 256 KiB；同时最多 32 个连接（超出回 503）；套接字超时 30 秒；收到 `SIGTERM` 时停止接受新连接，在途请求最多等 25 秒。
-- 每个 `POST` 必须带 `Authorization: Bearer <令牌>`，否则 401（带 `WWW-Authenticate: Bearer`）；令牌是 JWT 且 `exp` 已过期时也回 401（`error="invalid_token"`），让客户端刷新。签名和权限由 API 按信任配置校验，本服务只解码载荷。
-- 工具列表、经营管理门控（`mgmt.claim` / `mgmt.scope`）和缺省账套（`mgmt.accounts_claim`）按本次请求的令牌计算。
-- 令牌 `sub` 是 UUID 时，调用 API 时另带 `http.user_header`（缺省 `X-U8co-User`）头，API 只记审计，不参与授权。
-- 经营管理查询按调用者本人的 U8 权限执行：本服务不保存任何共用的 U8 登录，每次调用经 `mgmt.person_proxy`（部署方自行运行的身份绑定服务）以调用者本人绑定的 U8 操作员调用 API，结果继承该操作员的功能权限和数据权限。协议见 [MCP](mcp.md)「身份绑定服务」。
+- 工具列表、经营管理门控（`mgmt.claim` / `mgmt.scope`）和缺省账套（`mgmt.accounts_claim`）按本次请求的令牌计算；令牌 `sub` 是 UUID 时调用 API 另带 `http.user_header` 头（只记审计）。
+- 经营管理查询不保存共用的 U8 登录，每次调用经 `mgmt.person_proxy`（部署方自行运行的身份绑定服务）以调用者本人绑定的 U8 操作员执行。
+- 协议、连接限制、令牌校验和身份绑定服务的接口见 [MCP](mcp.md)「托管（HTTP 方式，多人共用）」「身份绑定服务」。
 
 | `mgmt.person_proxy` 的键 | 说明 |
 | --- | --- |

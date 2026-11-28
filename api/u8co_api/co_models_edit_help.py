@@ -5,12 +5,12 @@ from __future__ import annotations
 from u8co_api.co_doctext import field_doc
 from u8co_api.co_edit_dispatch_add import DISPATCH_ADD_HELP
 from u8co_api.co_edit_qm import QM_REJECT_LINES_HELP, QM_UPDATE_HELP
+from u8co_api.co_gen_mo import MO_GEN_HELP
 from u8co_api.co_gen_pu_settle import SETTLE_GEN_HELP
 from u8co_api.co_gen_qm import QM_GEN_HELP
 from u8co_api.co_gen_qm_merge import QM_MERGE_HELP
 from u8co_api.co_gen_red_sale import RED_SALE_HELP
 from u8co_api.co_gen_sale_out import SALE_OUT_LINES_HELP
-from u8co_api.co_gen_mo import MO_GEN_HELP
 from u8co_api.co_gen_transfer import TRANSFER_GEN_HELP
 from u8co_api.co_models_bom import BOM_UPDATE_HELP
 from u8co_api.co_models_mo_update import MO_UPDATE_HELP
@@ -94,6 +94,7 @@ GENERATE_ID_HELP = field_doc(
         "",
         (
             "发货单来自销售订单；销售出库来自发货单；销售发票来自发货单",
+            "红字销售出库（type=sale_out、source_type=sale_return）来自已审核的退货单（DLID），quantity 填正数",
             "采购入库来自采购订单、来料检验单、来料不良品处理单或蓝字到货单（ID）",
             "材料出库来自生产订单（MoId）",
             "产成品入库来自产品检验单（检验单 ID）、产品不良品处理单（处理单 ID）或生产订单（MoId）",
@@ -121,6 +122,7 @@ GENERATE_SOURCE_HELP = (
     "| 采购发票 | 只能是 purchase_in |\n"
     "| 采购退货单 | arrival、purchase_order |\n"
     "| 退货单 | dispatch、sale_return_apply（退货申请单）、sale_order（销售订单，只挂订单行） |\n"
+    "| 销售出库 | dispatch、sale_return（退货单，生成红字销售出库，lines 可省） |\n"
     "| 销售发票 | dispatch、sale_return（退货单，生成红字发票）、sale_invoice（蓝字发票，红冲） |\n"
     "| 采购结算单 | 只能是 purchase_invoice |\n"
     "| 生产订单 | 只能是 sale_order |\n"

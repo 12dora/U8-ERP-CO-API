@@ -106,7 +106,9 @@ namespace U8Co
                 // 总账凭证摘要（事件服务用）：只读，不持写闸门。
                 GlDigest.Path,
                 // 权限快照、权限评估：只读，不持写闸门。
-                PermSnapshot.Path, PermEvaluate.Path
+                PermSnapshot.Path, PermEvaluate.Path,
+                // 兼容性自检：只读，不持写闸门。
+                CompatRoute.CheckPath
             };
             return Array.IndexOf(reads, path) >= 0 || path.StartsWith(Requests.ReportRoot, StringComparison.Ordinal);
         }

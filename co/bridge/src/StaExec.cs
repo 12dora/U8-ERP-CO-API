@@ -105,6 +105,7 @@ namespace U8Co
         }
 
         // 只在真实登录之后记连接串和操作员姓名：复用的登录不刷新 AuthCache，口令核对仍跟着真实登录走。
+        // 兼容性自检的日常库结构探测同样只跟真实登录。
         static U8Session Open(WorkItem item, string subId)
         {
             string key = AuthCache.Enabled ? AuthCache.KeyOf(item, subId) : null;
@@ -124,19 +125,25 @@ namespace U8Co
                 PermCache.Forget(item.Acc, item.Operator);
                 throw;
             }
-            if (key != null && !LoginCache.LastAcquireReused)
+            if ((key != null || CompatWorker.WantsLogins) && !LoginCache.LastAcquireReused)
             {
                 Remember(key, item, session);
             }
             return session;
         }
 
+        // key 为 null（没开 AuthCache）时只交给兼容性自检。
         static void Remember(string key, WorkItem item, U8Session session)
         {
             try
             {
                 string conn = AdoXml.ConnectionString(session.Login, item.Config);
-                AuthCache.Store(key, conn, session.OperatorName);
+                if (key != null)
+                {
+                    AuthCache.Store(key, conn, session.OperatorName);
+                }
+                // 兼容性自检（compatDailyDb，不看 authCacheSeconds）：这个账套库今天第一次真实登录时把库结构探测排进后台队列（只入队，不等）。
+                CompatWorker.NoteLogin(conn, item.Acc, item.Year);
             }
             catch (Exception)
             {

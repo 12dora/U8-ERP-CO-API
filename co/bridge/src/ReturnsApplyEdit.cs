@@ -146,6 +146,7 @@ namespace U8Co
             {
                 DomRows.Set(dom, row, "dmoddate", ctx.Item.Date, schema);
             }
+            SaStamp.Modified(ctx, dom, row, schema, false);
             DomRows.Set(dom, row, "editprop", "M", schema);
         }
 

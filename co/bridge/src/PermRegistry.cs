@@ -33,7 +33,9 @@ namespace U8Co
             // 应收 / 应付处理记录（ArapProcList，事件源）：按 flag 分 read:arap:process_list:ar|ap。
             ArapProcListReq.Path,
             // 权限快照、权限评估（PermRegistryPerm.cs）：登录即可；评估另在处理函数里查 permEvaluateOperators。
-            PermSnapshot.Path, PermEvaluate.Path
+            PermSnapshot.Path, PermEvaluate.Path,
+            // 兼容性自检（PermRegistryPerm.cs）：登录即可，处理函数里只放行账套主管。
+            CompatRoute.CheckPath
         };
 
         public static bool IsRead(string path)

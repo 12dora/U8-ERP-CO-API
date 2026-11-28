@@ -78,6 +78,7 @@ from co.client.u8co_invoice import U8CoInvoiceMixin  # 销售发票参照多张�
 from co.client.u8co_qm_merge import U8CoQmMergeMixin  # 产品检验单合并检验（source_ids）
 from co.client.u8co_reports import U8CoReportsMixin  # 只读报表
 from co.client.u8co_meta import U8CoMetaMixin  # 字段元数据
+from co.client.u8co_compat import U8CoCompatMixin  # U8 兼容性自检
 from co.client.u8co_lock import U8CoLockMixin  # 销售订单 / 采购订单锁定、解锁
 from co.client.u8co_openings import U8CoOpeningsMixin  # 期初记账
 from co.client.u8co_periods import U8CoPeriodsMixin  # 月末结账
@@ -239,7 +240,7 @@ class U8CoClient(
     U8CoAssistMixin, U8CoLookupMixin, U8CoArapProcMixin, U8CoGlDigestMixin, U8CoNotesReadMixin,
     U8CoArapProcListMixin, U8CoNotesRegMixin, U8CoNotesProcMixin, U8CoArapBadMixin, U8CoGlUnpostMixin,
     U8CoGlReverseMixin, U8CoMgmtGlMixin, U8CoMgmtSaMixin, U8CoGlTransferMixin, U8CoArcCusMixin,
-    U8CoArcInvoiceMixin,
+    U8CoArcInvoiceMixin, U8CoCompatMixin,
     U8CoHeadFixMixin, U8CoSoDefinesMixin, U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin,
 ):
     def __init__(self, base_url: str, secret_hex: str, timeout: float = 90, long_timeout: float = 1000) -> None:

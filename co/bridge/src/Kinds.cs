@@ -434,9 +434,10 @@ namespace U8Co
             {
                 kind.Deletable = true;
                 kind.Updatable = true;
-                // 无来源新增（cSource=库存，StockSaleOut；销售管理已启用的账套 409）。生单仍参照发货单。
+                // 无来源新增（cSource=库存，StockSaleOut；销售管理已启用的账套 409）。生单参照发货单，
+                // 或参照退货单生成红字（StockGenSaleRed）。
                 kind.Creatable = true;
-                Source(kind, "dispatch");
+                Source(kind, "dispatch", SaleReturn.KindName);
             }
             else if (name == "other_in" || name == "other_out")
             {

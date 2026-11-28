@@ -12,6 +12,9 @@ dist/
 .coverage
 htmlcov/
 
+# 选测映射、失败清单(scripts/test-api.sh 生成)
+api/.testmap/
+
 # C# 编译产物（各项目的 out/ 等）
 out/
 bin/

@@ -4,20 +4,24 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库参照发货单。
+    // 销售出库参照发货单（蓝字）或退货单（红字，StockGenSaleRed）。
     internal static partial class StockGen
     {
 
-        static void RefuseDispatch(object conn, int id)
+        // 蓝字（sign 1）要蓝字发货单，红字（sign −1，source_type=sale_return）要退货单（同表 bReturnFlag=1）。
+        // 蓝字另查整单有没有剩余；红字的整单剩余按有效应出行判（PrepareOut），不在这里按合计判。
+        static void RefuseDispatch(object conn, int id, int sign)
         {
             Dictionary<string, object> row = Rows.One(conn, DispSql, new object[] { id });
             if (row == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            if (CoRows.Col(row, "cVouchType") != "05" || CoRows.FlagOf(row, "bReturnFlag"))
+            bool red = CoRows.FlagOf(row, "bReturnFlag");
+            if (CoRows.Col(row, "cVouchType") != "05" || red != (sign < 0))
             {
-                throw new BridgeException(400, "bad_request", "仅支持蓝字发货单");
+                throw BridgeException.BadField("source_type", sign < 0 ? "来源须为退货单（红字发货单）"
+                    : "仅支持蓝字发货单；参照退货单生成红字销售出库请用 source_type: sale_return");
             }
             if (CoRows.Col(row, "cVerifier").Length == 0)
             {
@@ -27,8 +31,13 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
+            if (sign < 0)
+            {
+                return;
+            }
             decimal left;
-            if (!StockUnits.Dec(Rows.Scalar(conn, RemainSql, new object[] { id }), out left) || left <= 0m)
+            string remain = Rows.Scalar(conn, RemainSql, new object[] { id });
+            if (!StockUnits.Dec(remain, out left) || left <= 0m)
             {
                 throw new BridgeException(409, "state_mismatch", "没有可出库数量");
             }
@@ -78,11 +87,11 @@ namespace U8Co
 
         // 预演：MakeOutVouch 之后、提交前在请求连接上登记本次生成的出库单（比调用前 max(ID) 大的）和来源发货单。
         // 只为预览而读：读失败不让预演失败，记 generated_unknown 后照常走到提交钩子（回滚）。
-        static StockCheck DrySaleOut(VoucherKind kind, int dlid, int floor)
+        static StockCheck DrySaleOut(VoucherKind kind, VoucherKind src, int dlid, int floor)
         {
             return delegate(object conn)
             {
-                DryRun.Touched(Kinds.Find("dispatch"), dlid);
+                DryRun.Touched(src, dlid);
                 List<int> ids;
                 try
                 {

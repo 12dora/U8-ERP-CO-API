@@ -6,7 +6,7 @@ namespace U8Co
     internal static class Program
     {
         const string Usage =
-            "用法: u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]";
+            "用法: u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]";
 
         static int Main(string[] args)
         {
@@ -42,6 +42,11 @@ namespace U8Co
             {
                 return AppHost.CheckConfig();
             }
+            // 兼容性自检：--check-compat 只读（服务器侧探测，对照 <运行目录>\compat 下的基线），--compat-accept 写 baseline.json
+            if (CompatCli.Owns(opts.Mode))
+            {
+                return CompatCli.Run(opts);
+            }
             if (opts.Mode == "--console")
             {
                 AppHost.RunConsole();
@@ -53,7 +58,7 @@ namespace U8Co
             return 0;
         }
 
-        // --u8-home 只给 --selftest、--check-signatures 用（服务和 --check-config 用 config.json 的 u8Home）。
+        // --u8-home 只给 --selftest、--check-signatures、--check-compat、--compat-accept 用（服务和 --check-config 用 config.json 的 u8Home）。
         static bool ApplyU8Home(string dir)
         {
             try
@@ -97,6 +102,8 @@ namespace U8Co
         public string U8Home;
         // --check-signatures 的 --strict：有不匹配时退出码 2
         public bool Strict;
+        // --compat-accept 的 --note：写进基线的备注（至多 200 字）
+        public string Note;
 
         public static BridgeArgs Parse(string[] args)
         {
@@ -111,6 +118,11 @@ namespace U8Co
                 }
                 i += used;
             }
+            // --note 只跟 --compat-accept。
+            if (opts.Note != null && opts.Mode != "--compat-accept")
+            {
+                return null;
+            }
             return opts;
         }
 
@@ -118,7 +130,7 @@ namespace U8Co
         int Take(string[] args, int i)
         {
             string flag = args[i].ToLowerInvariant();
-            if (flag == "--console" || flag == "--selftest" || flag == "--check-config" || flag == "--check-signatures")
+            if (IsMode(flag))
             {
                 if (Mode.Length > 0)
                 {
@@ -139,6 +151,16 @@ namespace U8Co
             return TakeValue(flag, args[i + 1]);
         }
 
+        static bool IsMode(string flag)
+        {
+            return Array.IndexOf(Modes, flag) >= 0;
+        }
+
+        static readonly string[] Modes = new string[]
+        {
+            "--console", "--selftest", "--check-config", "--check-signatures", "--check-compat", "--compat-accept"
+        };
+
         int TakeValue(string flag, string value)
         {
             if (flag == "--root" && Root == null)
@@ -149,6 +171,11 @@ namespace U8Co
             if (flag == "--u8-home" && U8Home == null)
             {
                 U8Home = value;
+                return 2;
+            }
+            if (flag == "--note" && Note == null)
+            {
+                Note = value;
                 return 2;
             }
             if (flag == "--service-name" && ServiceNameOk(value))

@@ -22,6 +22,12 @@ namespace U8Co
                 item.SubId = MetaFieldsReq.Sub;
                 return true;
             }
+            // 兼容性自检：没有额外字段，登录子系统 AS。
+            if (path == CompatRoute.CheckPath)
+            {
+                item.SubId = CompatRoute.Sub;
+                return true;
+            }
             return false;
         }
     }

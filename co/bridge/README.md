@@ -30,20 +30,27 @@
 | 前缀 | 内容 |
 | --- | --- |
 | `Program`、`AppHost`、`HttpServer`、`Auth`、`Crypto`、`Config*`、`Paths`、`FileAcl`、`AuditLog`、`SelfTest` | 进程、HTTP、鉴权、配置、审计、自检 |
-| `StaPool`、`StaWorker`、`StaExec`、`WorkItem`、`WorkRun`、`WorkContext`、`DocLocks`、`RouteClass`、`WriteGate`、`AuthCache`、`LoginCache`、`Watchdog` | 线程池、队列、锁、写闸门、登录缓存与复用、看门狗 |
+| `StaPool`、`StaWorker`、`StaExec`、`WorkItem`、`WorkRun`、`WorkContext`、`DocLocks`、`RouteClass`、`WriteGate`、`AuthCache`、`LoginCache`、`Watchdog`、`Wedged*` | 线程池、队列、锁、写闸门、登录缓存与复用、看门狗、「登录状态不是 0」自愈 |
+| `License*` | 许可点数采样、登录重试和保护 |
 | `ReadOnlyGate`、`TestAccountGate`、`WritePolicy*`、`WriteClass` | 只读账套、第二级写入开关、写入策略 |
 | `Perm*` | 操作员的功能、记录和字段权限 |
 | `Idem*`、`DryRun*` | 幂等键、写预演 |
 | `Sig*` | COM 签名自检（`--check-signatures`） |
+| `Compat*` | 兼容性自检（`--check-compat`、`--compat-accept`、`compat/status`、`compat/check`）；库结构探测的引用清单 `res/compat-refs.txt` 由 `scripts/gen-compat-refs.py` 生成，改了桥的 SQL 要重新生成 |
 | `U8Session`、`U8Resolve`、`ComUtil`、`CoTrans`、`AdoCreds`、`AdoXml`、`DomRows*`、`Rows*`、`CoRows`、`SqlRead`、`BillNo` | 登录、程序集解析、晚绑定调用、事务、DOM 和 SQL 工具、单号 |
 | `Requests*`、`Kinds`、`Json`、`ApiResult`、`EditMsg`、`Meta*` | 请求解析、单据类型表、JSON、响应、元数据 |
-| `Sale*`、`So*`、`Sa*`、`Dispatch` | 销售：订单、发货、发票、审核、生单 |
+| `Sale*`、`So*`、`Sa*`、`Dispatch*` | 销售：订单、发货、发票、审核、生单 |
+| `Voucher*` | 跨类型的单据操作：读取、查询、锁定、附件、发货单表头修正、销售订单表头自定义项 |
+| `SrcLess*`、`Returns*` | 无来源单据、退货 |
 | `Purchase*`、`Pu*` | 采购：订单、到货、发票、结算 |
-| `Stock*` | 库存：其他出入库、调拨、采购入库、销售出库 |
-| `Mfg*`、`Mo*` | 生产：材料出库、产成品入库、生产订单 |
+| `Stock*`、`Position*` | 库存：其他出入库、调拨、采购入库、销售出库、货位调整单 |
+| `Mfg*`、`Mo*`、`Bom*` | 生产：材料出库、产成品入库、生产订单、物料清单 |
 | `Qm*` | 质量管理 |
-| `Arap*` | 应收应付 |
+| `Arap*`、`Notes*` | 应收应付、票据 |
 | `Gl*` | 总账凭证 |
+| `Ia*` | 存货核算 |
+| `Opening*`、`Period*` | 期初记账、月末结账 |
+| `Fa*` | 固定资产 |
 | `Arc*` | 基础档案 |
 | `List*`、`Reports*` | 单据列表、现存量、报表 |
 | `Wf*`、`Workflow*`、`VoucherRead` | 审批流和读取 |

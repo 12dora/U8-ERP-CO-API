@@ -31,6 +31,7 @@
 - burst                bridge-concurrency 自己就发 12 个并发请求；CaseSpec 上同时写 exclusive=True。
 - login                登录用例本身（屏障由 sched 第 0 波保证，不当互斥）。
 - meta                 只走桥的 HTTP 线程（健康检查、错误签名、名单外账套、字段元数据），不和任何用例冲突。
+- compat               兼容性自检用例（compat/check：登录一次的只读调用），不和任何别的用例冲突。
 - opt:<选项>           依赖账套选项（只读，e2e 从不改选项），不参与冲突。
 - probe                只探参数校验（桥在进 U8 之前就拒绝），不参与冲突。
 """

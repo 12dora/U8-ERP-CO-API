@@ -218,6 +218,8 @@ GENERATE_SOURCES["sale_return"] += ("sale_return_apply",)
 SOURCE_TYPES += ("sale_return_apply",)
 # 退货单另可只挂订单行参照销售订单（id 是 SO_SOMain.ID，source_line_id 是 iSOsID）。
 GENERATE_SOURCES["sale_return"] += ("sale_order",)
+# 销售出库参照发货单（缺省）或退货单（sale_return，生成红字，lines 可省）。
+GENERATE_SOURCES["sale_out"] = ("dispatch", "sale_return")
 
 _ALL_KINDS = frozenset(KIND_NAMES)
 # 应收 / 应付票据（AP_Note）只是列表类型：vouchers/list 收，vouchers/load 和写路由都不收（单张读取走 notes/get）。

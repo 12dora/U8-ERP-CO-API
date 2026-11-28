@@ -118,7 +118,9 @@ namespace U8Co
             ArapProcListReq.Spec,
             // 权限快照（本人）、权限评估（subject，限 permEvaluateOperators）：只读（PermSnapshot、PermEvaluate）。
             PermSnapshot.Spec,
-            PermEvaluate.Spec
+            PermEvaluate.Spec,
+            // 兼容性自检（CompatRoute，只读，限账套主管）。
+            CompatRoute.Spec
         };
 
         // 不带 type 的路由：总账、档案、现存量。vouchers/list 带 type。

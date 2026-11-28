@@ -107,7 +107,23 @@ def _remember(env: Env, spec: CaseSpec, payload: dict) -> None:
         env.made[spec.name] = raw
 
 
+def _early(env: Env, step: Step, status: int, payload: dict) -> None:
+    # 生成类步骤：200 响应里的单据 id（id 与 ids，去重）在核对前存进 bag：bag[early] 是第一个，bag[early + "_all"]
+    # 是累计的全部（逗号分隔），补偿用它找齐已建的单据。
+    if status != 200 or not step.early or _KEY.fullmatch(step.early) is None:
+        return
+    extra = payload.get("ids")
+    raws = [payload.get("id")] + (list(extra) if isinstance(extra, list) else [])
+    found = [text for text in dict.fromkeys(str(raw) for raw in raws if type(raw) in (int, str)) if _ID.fullmatch(text)]
+    if not found:
+        return
+    env.bag[step.early] = found[0]
+    seen = [text for text in env.bag.get(step.early + "_all", "").split(",") if text]
+    env.bag[step.early + "_all"] = ",".join(dict.fromkeys(seen + found))
+
+
 def finish_call(env: Env, spec: CaseSpec, step: Step, status: int, payload: dict) -> tuple[str, str]:
+    _early(env, step, status, payload)
     bad = status_problem(status, payload, step.status, step.code)
     if bad:
         return "FAIL", bad[:240]

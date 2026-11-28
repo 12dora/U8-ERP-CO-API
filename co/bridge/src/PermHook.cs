@@ -31,7 +31,7 @@ namespace U8Co
             {
                 return;
             }
-            if (!Probe(ctx, kind, id, p, rule, null))
+            if (!Probe(ctx.Conn, kind, id, p, rule, null))
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
             }
@@ -48,22 +48,35 @@ namespace U8Co
                 return true;
             }
             string cond = CondOf(kind);
-            if (Probe(ctx, kind, id, p, rule, cond))
+            if (Probe(ctx.Conn, kind, id, p, rule, cond))
             {
                 return true;
             }
-            if (Probe(ctx, kind, id, null, null, cond))
+            if (Probe(ctx.Conn, kind, id, null, null, cond))
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
             }
             return false;
         }
 
-        static bool Probe(WorkContext ctx, VoucherKind kind, int id, PermContext p, PermRule rule, string cond)
+        // 不依赖路由上下文的记录级读取判断（写路由里读来源单据、预演映像用，PermRead）：单据在该类型里存在却不在
+        // 操作员的数据权限内才返回 false；放行、不需要过滤、单据不存在（由调用方回 404 或标 deleted）都返回 true。
+        internal static bool Readable(object conn, PermContext p, PermRule rule, VoucherKind kind, int id)
+        {
+            if (p == null || rule == null || kind == null || !Needed(p, rule)
+                || string.IsNullOrEmpty(kind.HeadTable) || string.IsNullOrEmpty(kind.IdColumn))
+            {
+                return true;
+            }
+            string cond = CondOf(kind);
+            return Probe(conn, kind, id, p, rule, cond) || !Probe(conn, kind, id, null, null, cond);
+        }
+
+        static bool Probe(object conn, VoucherKind kind, int id, PermContext p, PermRule rule, string cond)
         {
             List<object> ps = new List<object>();
             string sql = ProbeSql(kind, id, p, rule, ps, cond);
-            return Rows.One(ctx.Conn, sql, ps.ToArray()) != null;
+            return Rows.One(conn, sql, ps.ToArray()) != null;
         }
 
         // 列表的类型条件（收付款单按 cFlag / cVouchType 等），没有列表定义时为 null。

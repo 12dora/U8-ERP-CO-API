@@ -200,34 +200,17 @@ cat > config/u8co-bridge-routes.json <<'EOF'
 EOF
 ```
 
-然后在 compose 中挂载分流文件和该密钥（`compose.example.yml` 中有注释掉的样例），`.env` 的 `U8CO_ACCOUNTS` 加上 `802`。要点：
-
-- 每个分流桥使用自己的共享密钥，与该桥实例的 `secret.hex` 相同；密钥文件 0400 / 0600、属主为运行用户，或挂成 docker secrets。
-- 路由中的账套必须同时在 `U8CO_ACCOUNTS` 中；令牌配置了账套声明时，声明中也要有它；分流桥的 `allowedAccounts` 也要包含它。
-- 分流文件有任何问题（未知键、账套重复或不在白名单、地址不合法、密钥文件读不到或权限过宽），进程都启动失败，不会悄悄退回缺省桥。格式见 [配置参考](configuration.md)「按账套分流的桥」。
-- 启动后用 `/v1/co/health` 查看 `routes` 中每个分流桥的 `ok`；审计行的 `bridge` 字段记录每次调用使用的桥。
+然后在 compose 中挂载分流文件和该密钥（`compose.example.yml` 中有注释掉的样例），`.env` 的 `U8CO_ACCOUNTS` 加上 `802`。每个分流桥使用自己的共享密钥（与该桥实例的 `secret.hex` 相同）；路由中的账套还须在 `U8CO_ACCOUNTS`、令牌的账套声明（如有）和该桥的 `allowedAccounts` 中。文件格式和校验规则见 [配置参考](configuration.md)「按账套分流的桥」。启动后用 `/v1/co/health` 查看 `routes` 中每个分流桥的 `ok`。
 
 **停止：** 进程停止时会等待正在执行的请求：uvicorn 使用 `--timeout-graceful-shutdown 100`，compose 的 `stop_grace_period` 也是 100 秒；桥对普通请求最多等 75 秒，足够一次请求完成。强行终止进程时，已送出的写请求结果未知，调用方看到连接断开。
 
 长时操作例外（`ia/post`、`ia/period_end`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）：桥对它们等待 `iaCommandSeconds` + 60 秒（缺省 960 秒），API 读桥使用 `U8CO_BRIDGE_LONG_TIMEOUT`（缺省 1000 秒）。要让停机等这类请求完成，把 `U8CO_SHUTDOWN_GRACE`（缺省 100 秒）和 compose 的 `stop_grace_period` 一并调到不小于 `U8CO_BRIDGE_LONG_TIMEOUT`；否则停服务前先确认没有这类请求在执行。API 前面有反向代理或负载均衡时，这几条路径的读超时也要大于 `U8CO_BRIDGE_LONG_TIMEOUT`。
 
-**启动检查：**
-
-- 环境变量格式错误（例如账套不是三位数字）、显式指定的信任文件不存在、信任文件中有未知键或重复的（`issuer`、`audience`）：进程启动失败。
-- 设置了 `U8CO_BRIDGE_ROUTES_FILE` 而文件不可读、不合法，或其中的地址、密钥文件、账套有问题：进程启动失败。
-- `U8CO_READONLY_ACCOUNTS` 中的账套不在 `U8CO_ACCOUNTS` 中：进程启动失败。
-- 桥地址或密钥文件未配置、读不到、权限过宽或不合法：进程照常启动，`/healthz` 返回 `"configured": false`，`/v1/co/*` 返回 503 `unavailable`。
-- `U8CO_BRIDGE_TIMEOUT`、`U8CO_BRIDGE_LONG_TIMEOUT`、`U8CO_CONCURRENCY`、`U8CO_CALLER_CONCURRENCY`、`U8CO_RPM` 不是整数时按 0 处理，同样视为未配置：进程照常启动，`/v1/co/*` 返回 503 `unavailable`，启动日志列出这些变量名。
+**启动检查：** 环境变量格式错误、信任文件或分流文件有问题、`U8CO_READONLY_ACCOUNTS` 不在 `U8CO_ACCOUNTS` 中时进程启动失败；桥地址或密钥文件缺失、不合法、权限过宽，或超时、并发、限流变量不是整数时进程照常启动，`/healthz` 返回 `"configured": false`、`/v1/co/*` 返回 503 `unavailable`，启动日志列出有问题的变量名。规则见 [配置参考](configuration.md)「API 服务」。
 
 ### 3.4 OIDC
 
-API 服务离线校验 Bearer JWT：
-
-- 令牌的 `iss` 和 `aud` 必须恰好命中信任配置中的一项（[配置参考](configuration.md)「OIDC 信任配置」）。
-- 头部必须有 `kid`。算法必须在该项的 `algorithms` 中（缺省只有 RS256；支持 RS、PS、ES 系列，永远不接受 HS），密钥类型须与算法一致（JWK 带 `alg` 时也须一致）。
-- 公钥取自该项的 `jwks_url`；未配置时读取 `{issuer}/.well-known/openid-configuration`，要求其中的 `issuer` 与配置一致，再使用其 `jwks_uri`。这两个地址都必须是 https（本机回环地址，或该项显式写了 `allow_insecure_http: true` 时才允许 http），重定向只跟随 https 到 https。
-- 检查 `exp` / `nbf`，时钟偏差为 `U8CO_JWT_LEEWAY`（缺省 60 秒）；`exp`、`iss`、`aud` 必须存在。
-- 调用方在审计中的标识依次取 `azp`、`client_id`、`sub`；限流键为信任项的 `name` 加该标识，同一发行者下的多个客户端分别计数。
+API 服务按信任配置离线校验 Bearer JWT：`iss`、`aud` 须恰好命中一个信任项，头部须有 `kid`，算法缺省只收 RS256（永远不接受 HS），公钥取自 `jwks_url` 或发现文档，`exp` / `nbf` 的时钟偏差为 `U8CO_JWT_LEEWAY`（缺省 60 秒）。完整规则见 [配置参考](configuration.md)「OIDC 信任配置」和 [安全](../SECURITY.md)。
 
 权限（每个信任项可分别设置）：
 
@@ -238,7 +221,7 @@ API 服务离线校验 Bearer JWT：
 
 声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。只读权限只能调用读路由。经营管理查询和公司间接口另需经营管理权限（`mgmt_claim` 或 `mgmt_scope`），`perm/evaluate` 另需信任项写明 `perm_evaluate: true`（[接口参考](api-reference.md)「API 的读写分级」）。
 
-可选的 `accounts_claim`：设置后，令牌只能使用该声明中列出的账套（JSON 数组，或以逗号、空格分隔的字符串；缺少该声明表示一个都不能用），且账套仍须在 `U8CO_ACCOUNTS` 中。不设置时令牌本身不限制账套。
+可选的 `accounts_claim` 和 `accounts` 限制令牌可用的账套，见 [配置参考](configuration.md)「OIDC 信任配置」。
 
 在身份提供方一侧：
 
@@ -250,7 +233,7 @@ API 服务离线校验 Bearer JWT：
 ### 3.5 验证
 
 ```bash
-curl -s http://127.0.0.1:8080/healthz          # 不需要令牌，不访问桥：{"ok":true,"configured":true}
+curl -s http://127.0.0.1:8080/healthz          # 不需要令牌，请求本身不访问桥：{"ok":true,"configured":true,"bridge":"ok","bridge_checked_at":"…"}
 
 TOKEN=$(curl -s -d grant_type=client_credentials -u "$CLIENT_ID:$CLIENT_SECRET" \
   https://idp.example.com/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
@@ -281,7 +264,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### 4.1 安装与凭据
 
-需要 Python 3.11 以上和 `cryptography`。在仓库根目录：
+需要 Python 3.12（CI 所用版本）和 `cryptography`。在仓库根目录：
 
 ```bash
 uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_client --help
@@ -289,8 +272,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 
 或在已安装 `cryptography` 的环境中直接执行 `python3 -m co.client.u8co_client`。
 
-- 桥地址没有缺省值，依次取 `--base-url`、环境变量 `U8CO_BASE_URL`、客户端配置文件（缺省 `~/.config/u8co/client.json`，可用 `U8CO_CLIENT_CONFIG` 更改）的 `base_url`。
-- 共享密钥（64 位小写十六进制，与桥的 `secret.hex` 相同）依次取环境变量 `U8CO_SECRET`、`U8CO_SECRET_FILE` 指向的文件、客户端配置文件的 `secret_file`。密钥文件不能给属组和其他用户任何权限（`0600` 或 `0400`）。不接受命令行参数。见 [配置参考](configuration.md)「Python 客户端」。
+- 桥地址、共享密钥（与桥的 `secret.hex` 相同）的来源和优先级见 [配置参考](configuration.md)「Python 客户端」；密钥不接受命令行参数。
 - 口令只在终端提示时输入，没有 `--password`。
 - 客户端经 `http.client` 调用桥，不读取 `http_proxy` 等代理变量。
 
@@ -342,6 +324,8 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `resolve` | `--item ARCHIVE=Q`（可重复，1 到 20 项，如 `--item customer=甲公司 --item inventory=示例存货X1`），可选 `--limit`（1 到 20）`--include-disabled` |
 | `idem-get` | `--route`（任一写路由的桥路径，如 `/v1/vouchers/create`）`--key`，可选 `--caller`（缺省按 `direct` 查询） |
 | `report-account-readiness` | 可选 `--as-of yyyy-MM-dd`。账套体检（第 7 节） |
+| `compat status` | 可选 `--detail`。U8 兼容性自检的最近结果，不要账套和口令、不读口令（`api-reference.md` §36） |
+| `compat check` | 公共参数。立即自检并探测本账套库的结构，登录一次，须账套主管（`api-reference.md` §36） |
 
 其余命令（只读报表、附件列表等）以 `--help` 为准。
 
@@ -589,9 +573,9 @@ claude mcp add u8co --scope user -- u8co-mcp
 ## 6. 开放更多账套
 
 - **新增账套：** 在桥 `config.json` 的 `allowedAccounts` 和 API 的 `U8CO_ACCOUNTS` 中都加上，然后重启两端。
-- **只读开放：** 只读取的账套先放进桥的 `readOnlyAccounts` 和 API 的 `U8CO_READONLY_ACCOUNTS`，再加入白名单。这些账套的写路由（含预演和带幂等键的重发）一律 403 `account_read_only`（配置了只读例外 `readOnlyExceptions` / `U8CO_READONLY_EXCEPTIONS` 时，与例外完全一致的那一种写入放行，见「只读例外」）。
-- **写入策略：** 开放写入的正式账套配置写入策略文件（桥 `writePolicyFile`、API `U8CO_WRITE_POLICY_FILE`），按账套、单据类型和操作逐项放行。
-- **复现写入：** 结账、存货核算、期初、坏账、汇兑损益、应付票据、总账取消记账、损益结转与自定义转账等第二级写入缺省关闭：桥未设 `enableReplicatedWrites: true` 时一律 403 `feature_disabled`；开启后仍只对 `testAccounts` 中的账套开放，其他账套 403 `test_account_only`。它们按 U8 界面执行的 SQL 写入，已在测试账套上实测核对，用于测试账套；正式账套上请在 U8 客户端中完成这些操作。正式账套不要放进 `testAccounts`。
+- **只读开放：** 只读取的账套先放进桥的 `readOnlyAccounts` 和 API 的 `U8CO_READONLY_ACCOUNTS`，再加入白名单（[配置参考](configuration.md)「只读账套」「只读例外」）。
+- **写入策略：** 开放写入的正式账套配置写入策略文件（桥 `writePolicyFile`、API `U8CO_WRITE_POLICY_FILE`），按账套、单据类型和操作逐项放行；先按「预演检查清单」「开放检查清单」逐项核对。
+- **复现写入：** 结账、存货核算、期初等第二级写入缺省关闭，开启后也只对 `testAccounts` 中的测试账套开放；正式账套上在 U8 客户端中完成这些操作，不要放进 `testAccounts`（[已知限制](limitations.md)「写入分级」）。
 
 配置项见 [配置参考](configuration.md)，分级和风险见 [已知限制](limitations.md)。
 
@@ -619,17 +603,17 @@ $CLI report-account-readiness --acc 801 --year 2026 --operator op001 --date 2026
 
 `status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [接口参考](api-reference.md)「账套体检」。
 
-| 检查项 | 小节 |
+| 检查项（按响应 `checks` 的顺序） | 小节 |
 | --- | --- |
 | `patches` | [补丁](#patches) |
 | `years` | [年度](#years) |
-| `prior_gl_close` | [之前年度的总账结账](#prior_gl_close) |
 | `calendar` | [工作日历](#calendar) |
 | `yearly_config` | [年度配置](#yearly_config) |
-| `modules` | [系统启用](#modules) |
-| `workflow` | [审批流和人员](#workflow) |
 | `pu_opening` | [采购期初](#pu_opening) |
 | `vendor_extradefine` | [供应商扩展自定义项表](#vendor_extradefine) |
+| `modules` | [系统启用](#modules) |
+| `prior_gl_close` | [之前年度的总账结账](#prior_gl_close) |
+| `workflow` | [审批流和人员](#workflow) |
 | `defaults` | [缺省档案和编号规则](#defaults) |
 
 <a id="patches"></a>

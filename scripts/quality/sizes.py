@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LIMITS = {"py": 400, "py_test": 800, "sh": 300, "sql": 400, "ps1": 400}
 FUNC_LIMIT = 60
 SKIP_DIRS = {".git", "__pycache__", ".ruff_cache", ".venv", "venv", "node_modules", "out"}
+# 原样引入的第三方工具，与上游保持一致，不按本仓库规则检查（与 ruff.toml 的 exclude 同一份清单）。
+VENDORED = ("api/tools/testmap/",)
 PY_SKIP = {
     tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
     tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
@@ -403,18 +405,22 @@ def powershell_rows(paths: list[Path]) -> list[str]:
     return rows
 
 
+def _vendored(path: Path) -> bool:
+    return rel_path(path).startswith(VENDORED)
+
+
 def iter_files(selected: list[Path] | None) -> list[Path]:
     if selected is not None:
         picked = []
         for path in selected:
             candidate = path if path.is_absolute() else ROOT / path
-            if candidate.is_file():
+            if candidate.is_file() and not _vendored(candidate):
                 picked.append(candidate)
         return picked
     return [
         path
         for path in ROOT.rglob("*")
-        if path.is_file() and not any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts)
+        if path.is_file() and not _vendored(path) and not any(p in SKIP_DIRS for p in path.relative_to(ROOT).parts)
     ]
 
 

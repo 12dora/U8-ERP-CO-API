@@ -17,9 +17,9 @@ namespace U8Co
         const string AppNoSql = "select cCode from SA_ReturnsApplyMain where ID=?";
         const string AppSavedSql = "select count(*) as n, sum(case when iQuantity >= 0 then 1 else 0 end) as pos, "
             + "convert(varchar(40), isnull(sum(-iQuantity),0)) as back from SA_ReturnsApplyDetail where ID=?";
-        const string AppHeadSkip = "id,dlid,ccode,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,ddate,editprop,cmemo,ccloser,"
-            + "iswfcontrolled,iverifystate,ireturncount,icreditstate,cmodifier,dmoddate,dcreatesystime,dverifysystime,"
-            + "dmodifysystime,iprintcount,csysbarcode,ccurrentauditor,iflowid,cvouchtype,breturnflag,bfirst,sbvid,csbvcode,csocode";
+        internal const string AppHeadSkip = SaStamp.Cols + ",id,dlid,ccode,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,ddate,"
+            + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,ireturncount,icreditstate,iprintcount,csysbarcode,"
+            + "ccurrentauditor,iflowid,cvouchtype,breturnflag,bfirst,sbvid,csbvcode,csocode";
         const string AppLineSkip = "autoid,id,dlid,editprop,ufts,corufts,cbsysbarcode,cscloser,fretqty,fretsum,isaleoutid,"
             + "isaleoutrowno,csaleoutcode,cverifymemo,icorid,irowno,ccode,cdlcode,idlsid,creasoncode,cmemo,cbodymemo";
 

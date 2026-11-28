@@ -76,6 +76,8 @@ LIST = ("list-", "stock-current-filter")
 META = ("meta-fields",)
 IDEM = ("idempotency-",)
 AUDIT = ("account-foreign",)
+# U8 兼容性自检（compat/status、compat/check）：桥的自检引擎、签名自检。
+COMPAT = ("compat",)
 # 销售订单 / 采购订单锁定；锁定闸门挂在销售、采购的修改、删除、审核上。
 LOCK = ("sale-order-lock", "po-lock", "sale-lock-bad-type")
 EDIT = SALE + PU + STOCK + ARAP
@@ -233,6 +235,7 @@ _BRIDGE = (
     ("SaleGenApply*.cs", SALE + ("sale-return-apply-",)),  # 退货申请单新增、退货单参照退货申请单（在 Sale*.cs 之前）
     ("Sale*.cs", SALE),
     ("SaSession.cs", SALE),
+    ("SaStamp*.cs", SALE),  # 销售单据新增、修改时写的系统时间戳
     ("So*.cs", SALE),
     ("AccDefaults*.cs", PU + ARC + ARAP),  # 账套缺省（本位币、默认采购类型）：采购单据、客商档案、核销都读
     ("OpeningsArap*.cs", OPENINGS + ARAP),  # 应收 / 应付期初单据（在 Opening*.cs 之前）
@@ -274,7 +277,8 @@ _BRIDGE = (
     ("Idem*.cs", IDEM),
     ("Meta*.cs", META),
     ("License*.cs", ("health",) + META),
-    ("Sig*.cs", ("health",) + META),  # COM 签名自检，结果在 meta 的 features 里
+    ("Sig*.cs", ("health",) + META + COMPAT),  # COM 签名自检，结果在 meta 的 features 里，兼容性自检把它并进 signatures 范围
+    ("Compat*.cs", ("health",) + COMPAT),  # 兼容性自检：探测、清单、基线比对、路由、健康检查字段
     ("WritePolicy*.cs", ("health",) + WP),  # 写入策略：模型、解析、重载、判定，健康检查带 write_policy
     ("Audit*.cs", AUDIT),  # 每个请求都写审计；login 已覆盖写入，这两个用例核对名单外账套的审计行
     ("SelfTest.cs", ("bad-signature",)),  # 启动自检（签名测试向量、配置校验）
@@ -299,6 +303,7 @@ _CLIENT = (
     ("co/client/u8co_settings.py", NONE),  # 只给命令行用
     ("co/client/u8co_reports*.py", REPORT),
     ("co/client/u8co_meta.py", META),
+    ("co/client/u8co_compat.py", COMPAT),  # compat_status、compat_check（e2e 直接拼正文）
     ("co/client/u8co_gl_arc.py", GL + ARC + LIST + REPORT),  # 报表复用它的参数校验
     ("co/client/u8co_partner.py", ARC),  # 银行账户、联系人的档案名
     ("co/client/u8co_assist.py", DRY + RESOLVE + IDEM),  # client.dry()、resolve、idempotency_get（e2e 直接拼正文，不经它们）
@@ -321,6 +326,9 @@ _API = (
     ("api/u8co_api/co_models_mo.py", MO),
     ("api/u8co_api/co_models_wf.py", WF),
     ("api/u8co_api/co_meta.py", META),
+    ("api/u8co_api/co_models_compat.py", COMPAT),  # 兼容性自检
+    ("api/u8co_api/co_routes_compat.py", COMPAT),
+    ("api/u8co_api/bridge_watch.py", NONE),  # /healthz 的 bridge 字段，只在 API 里，e2e 不经过
     ("api/u8co_api/co_models_list.py", LIST),
     ("api/u8co_api/co_models_gl.py", GL),
     ("api/u8co_api/co_models_gl_post.py", GL),  # 记账

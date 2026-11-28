@@ -9,6 +9,7 @@ namespace U8Co
         public static void Run()
         {
             CheckKinds();
+            CheckList();
             CheckRules();
             CheckDefaults();
             CheckContact();
@@ -27,6 +28,33 @@ namespace U8Co
             string[] keys = ArcPartner.LockKeys(ArcPartner.VendorBank, "V01:6222");
             Expect("partner lock keys", keys.Length == 2 && keys[0] == "arc:vendor:V01" && keys[1] == "arc:vendor_bank:V01:6222");
             Expect("partner lock other", ArcPartner.LockKeys("customer", "C01") == null);
+        }
+
+        // 银行账户列表的完整 SQL：附加列、两段 after（与 ORDER BY 同序）、keys_only 不加列；其他两列主键档案的 SQL 不变。
+        static void CheckList()
+        {
+            string[] names = new string[] { ArcPartner.CustomerBank, ArcPartner.VendorBank };
+            string[] cols = new string[] { "cCusCode", "cVenCode" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                ArcReq req = new ArcReq();
+                req.Kind = ArcKind.Find(names[i]);
+                req.After = "P900001:6222000001";
+                List<object> args = new List<object>();
+                string head = "SELECT TOP (?) (h." + cols[i] + " + ':' + h.cAccountNum) AS code, h.cBranch AS name, h." + cols[i] + " AS class_code";
+                string tail = " FROM " + req.Kind.Table + " h WHERE 1=1 AND (h." + cols[i] + " > ? OR (h." + cols[i] + " = ? AND h.cAccountNum > ?))"
+                    + " ORDER BY h." + cols[i] + ", h.cAccountNum";
+                string full = head + ", h.cAccountName AS [account_name], h.cBank AS [bank_code], ISNULL(h.bDefault, 0) AS [default]" + tail;
+                Expect("partner list sql " + names[i], ArcPair.ListSql(null, req, args) == full);
+                Expect("partner list args " + names[i], args.Count == 4 && (int)args[0] == 101 && (string)args[1] == "P900001"
+                    && (string)args[2] == "P900001" && (string)args[3] == "6222000001");
+                req.KeysOnly = true;
+                Expect("partner list keys sql " + names[i], ArcPair.ListSql(null, req, new List<object>()) == head + tail);
+            }
+            ArcReq other = new ArcReq();
+            other.Kind = ArcKind.Find("customer_address");
+            string plain = ArcPair.ListSql(null, other, new List<object>());
+            Expect("partner list other kind", plain.IndexOf(" AS [", StringComparison.Ordinal) < 0 && plain.StartsWith("SELECT TOP (?) (h.cCusCode + ':' + h.cAddCode) AS code"));
         }
 
         static void CheckRules()

@@ -28,11 +28,45 @@ namespace U8Co
             object rs = null;
             try
             {
-                rs = OpenRs(conn, sql, args, out cmd);
+                rs = OpenRs(conn, sql, args, 45, out cmd);
                 return ReadRs(rs, maxRows);
             }
             finally
             {
+                CloseRs(rs);
+                ComUtil.Final(cmd);
+            }
+        }
+
+        // 逐行交给 each，不攒结果；命令超时（秒）由调用方给。
+        public static void Each(object conn, string sql, object[] args, int timeoutSeconds,
+            Action<Dictionary<string, object>> each)
+        {
+            if (conn == null)
+            {
+                throw new BridgeException(500, "internal", "数据库连接为空");
+            }
+            object cmd = null;
+            object rs = null;
+            object fields = null;
+            try
+            {
+                rs = OpenRs(conn, sql, args, timeoutSeconds, out cmd);
+                if (Eof(rs))
+                {
+                    return;
+                }
+                fields = ComUtil.Get(rs, "Fields");
+                int count = Convert.ToInt32(ComUtil.Get(fields, "Count"));
+                while (!Eof(rs))
+                {
+                    each(ReadRow(fields, count));
+                    ComUtil.Call(rs, "MoveNext", new object[0]);
+                }
+            }
+            finally
+            {
+                ComUtil.ReleaseOne(fields);
                 CloseRs(rs);
                 ComUtil.Final(cmd);
             }
@@ -111,7 +145,7 @@ namespace U8Co
                 || (c >= '0' && c <= '9') || c == '_';
         }
 
-        static object OpenRs(object conn, string sql, object[] args, out object cmd)
+        static object OpenRs(object conn, string sql, object[] args, int timeoutSeconds, out object cmd)
         {
             cmd = ComUtil.Create("ADODB.Command");
             if (cmd == null)
@@ -123,7 +157,7 @@ namespace U8Co
             {
                 ComUtil.Set(cmd, "ActiveConnection", conn);
                 ComUtil.Set(cmd, "CommandText", sql);
-                ComUtil.Set(cmd, "CommandTimeout", 45);
+                ComUtil.Set(cmd, "CommandTimeout", timeoutSeconds);
                 AddParams(cmd, args);
                 rs = ComUtil.Create("ADODB.Recordset");
                 if (rs == null)

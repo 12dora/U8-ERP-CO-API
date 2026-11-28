@@ -16,6 +16,7 @@ u8co-api = "u8co_api.main:main"
 
 [dependency-groups]
 dev = [
+    "coverage==7.17.3",
     "httpx==0.28.1",
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
@@ -37,6 +38,8 @@ pythonpath = ["."]
 line-length = 120
 target-version = "py312"
 src = ["u8co_api", "tests"]
+# 原样引入的选测工具,与上游保持一致,不按本仓库规则检查。
+extend-exclude = ["tools/testmap"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "C901"]

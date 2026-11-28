@@ -65,9 +65,17 @@ if [[ "$CHANGED" -eq 1 ]]; then
   done < <(git diff -z --name-only --diff-filter=ACMR HEAD; git ls-files -z --others --exclude-standard)
 fi
 
+# 原样引入的第三方工具（api/tools/testmap，选测）：与上游保持一致，不按本仓库规则检查。
+# ruff.toml 的 exclude 和 scripts/quality/sizes.py 的 VENDORED 是同一份清单；--changed 把文件逐个传给 ruff，
+# exclude 对显式传入的路径不生效，所以这里也要滤掉。
+is_vendored() {
+  [[ "$1" == api/tools/testmap/* ]]
+}
+
 # 与 ruff.toml 的 include 一致：api/、co/、events/、mcp/ 下的 Python，以及泄露扫描脚本、文档站点脚本和它们的测试。
 is_app_py() {
   [[ "$1" == *.py ]] || return 1
+  is_vendored "$1" && return 1
   [[ "$1" == api/* || "$1" == co/* || "$1" == events/* || "$1" == mcp/* ]] && return 0
   [[ "$1" == scripts/scan-public.py || "$1" == scripts/docs/*.py || "$1" == scripts/tests/* ]]
 }

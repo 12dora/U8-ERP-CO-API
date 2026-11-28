@@ -1,4 +1,4 @@
-"""销售出库参照发货单按行生单的明细校验。与桥 StockGen.ParseOut 一致。
+"""销售出库参照发货单（或退货单，红字）按行生单的明细校验。与桥 StockGen.ParseOut 一致。
 
 每行只收 source_line_id（发货单行 iDLsID）、quantity，另可带批号 cbatch、货位 cposition（字符串）。
 同一发货行可以列多次（按批号 / 货位拆行），（行、批号、货位）不能重复；是否批次存货、货位仓库、可用量由桥查。
@@ -20,6 +20,8 @@ SALE_OUT_LINES_HELP = (
     "另可带字符串 cbatch（批号，最长 60）、cposition（货位，最长 20）",
     "同一发货行可以列多次、批号或货位不同（拆行），各次数量之和不超过发货数量减累计出库数量",
     "没列出的发货行不出库",
+    "source_type=sale_return 时参照退货单生成红字（id、source_line_id 是退货单的，quantity 仍填正数，"
+    "剩余按绝对值算；批次存货的退货行没有批号时须按行给出 cbatch；货位仓由 U8 带出货位，cposition 可选）",
 )
 
 

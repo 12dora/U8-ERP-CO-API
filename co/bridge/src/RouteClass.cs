@@ -127,7 +127,9 @@ namespace U8Co
             new string[] { ArapProcListReq.Path, Any },
             // 权限快照、权限评估（PermSnapshot、PermEvaluate）：只用 ctx.Conn 和权限快照（PermLoad 的只读 SQL）。
             new string[] { PermSnapshot.Path, Any },
-            new string[] { PermEvaluate.Path, Any }
+            new string[] { PermEvaluate.Path, Any },
+            // 兼容性自检（CompatRoute）：库结构探测只用 ctx.Conn，服务器侧探测在自己的线程上，不碰 ctx.Session。
+            new string[] { CompatRoute.CheckPath, Any }
         };
 
         public static bool IsSqlRead(WorkItem item)

@@ -26,7 +26,7 @@ SourceType = Literal[
     "qm_product_inspect",
     # 红字采购入库参照采购退货单（红字到货单）。
     "purchase_return",
-    # 红字销售发票参照退货单（红字发货单）。
+    # 红字销售发票、红字销售出库参照退货单（红字发货单）。
     "sale_return",
     # 调拨单参照调拨申请单。
     "transfer_request",
@@ -42,7 +42,8 @@ SourceType = Literal[
 # 目标类型 → 允许的来源类型。第一个是 source_type 省略时的缺省值。
 SOURCES = {
     "dispatch": ("sale_order",),
-    "sale_out": ("dispatch",),
+    # 销售出库参照发货单；红字销售出库参照退货单（sale_return，lines 可省）。
+    "sale_out": ("dispatch", "sale_return"),
     "arrival": ("purchase_order",),
     # 红字采购入库参照采购退货单（purchase_return）；蓝字采购入库参照到货单（arrival，lines 可省）。
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject", "purchase_return", "arrival"),

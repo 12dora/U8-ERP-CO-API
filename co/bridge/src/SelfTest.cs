@@ -71,6 +71,8 @@ namespace U8Co
             LicenseSelfTest.Run();
             AuditLogRetentionSelfTest.Run();
             AuditLogCompressionSelfTest.Run();
+            // 兼容性自检：差异与状态规则、引用清单、配置、命令行、健康检查字段、状态 JSON、探测队列（CompatSelfTest）。
+            CompatSelfTest.Run();
             MoCreateSelfTest.Run();
             MoGenSelfTest.Run();
             MoUpdateSelfTest.Run();
@@ -83,6 +85,8 @@ namespace U8Co
             QmRejSelfTest.Run();
             // 采购入库参照来料不良品处理单（StockGenRejSelfTest）。
             StockGenRejSelfTest.Run();
+            // 红字销售出库参照退货单（StockGenSaleRedSelfTest）。
+            StockGen.SaleRedSelfTest();
             ArcPartnerSelfTest.Run();
             // 原因码档案（ArcReasonSelfTest）。
             ArcReasonSelfTest.Run();
@@ -224,6 +228,8 @@ namespace U8Co
             ReturnsApplySelfTest.Run();
             // 红冲蓝字销售发票（SaleBlueRedSelfTest）。
             SaleBlueRedSelfTest.Run();
+            // 销售类单据系统戳记的共用定义与各构造路径的复制 / 清除列表（SaStampSelfTest）。
+            SaStampSelfTest.Run();
             // 经营管理报表（总账口径）mgmt/pnl、mgmt/meta、mgmt/cash_stock（MgmtGlSelfTest）。
             MgmtGlSelfTest.Run();
             // 经营管理销售分析、往来账期 mgmt/sales、mgmt/arap_terms（ReportsMgmtSalesSelfTest、ReportsMgmtArapSelfTest）。

@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -105,14 +105,27 @@ def cost(runs: Mapping[str, Run], label: str, name: str) -> int:
     return own or max((run.durations.get(name, 0) for run in runs.values()), default=0)
 
 
-def class_lanes(classes: Mapping[str, object]) -> dict[str, set[str]]:
-    """用例 -> 要在哪些类线上都跑。classes 是分片文件里 lane_classes 的字典形式。"""
+def spread_lanes(classes: Mapping[str, object], everywhere: Iterable[str] = (), labels: Iterable[str] = ()) -> dict[str, set[str]]:
+    """用例 -> 要在哪几条线上都跑：类里的 everywhere 对类里的线，顶层 everywhere 对 labels（到场的所有线）。
+    classes 是分片文件里 lane_classes 的字典形式。总时长预估、初始累计和「不是 PASS」提示都用这一张表，同一用例在一条线上只算一次。"""
     out: dict[str, set[str]] = {}
     for item in classes.values():
         if isinstance(item, dict):
             for name in item.get("everywhere") or ():
                 out.setdefault(name, set()).update(item.get("lanes") or ())
+    every = set(labels)
+    for name in everywhere or ():
+        out.setdefault(name, set()).update(every)
     return out
+
+
+def _shared_owner(runs: Mapping[str, Run], name: str, where: set[str] | tuple, default: str, top_level: bool) -> str:
+    """没有跑在 where 之外的 PASS 线时，共享用例的记账归属。顶层 everywhere 用例：在 where 里 PASS 的线
+    （缺省线优先，再按报告顺序），都没有归缺省线；只在类里 everywhere 的用例：始终归缺省线（可选线不在时它仍要跑）。"""
+    if not top_level:
+        return default
+    inside = [label for label in runs if label in where and runs[label].statuses.get(name) == "PASS"]
+    return default if default in inside or not inside else inside[0]
 
 
 def _balance(open_: dict[str, list[str]], runs: Mapping[str, Run], totals: dict[str, int], choice: dict[str, str], default: str) -> None:
@@ -189,19 +202,22 @@ def recompute(runs: Mapping[str, Run], catalog: list[str], old: Assign | None = 
     wave0 = wave0_of(catalog)
     rest = [name for name in catalog if name not in set(wave0)]
     classes = classes_dict(base)
-    spread = class_lanes(classes)
+    spread = spread_lanes(classes, base.everywhere, runs)
     pins = _pins_out(base, rest)
     fixed = {name: label for group in pins.values() for label, names in group.items() for name in names}
     totals = _base_totals(runs, wave0, rest, spread)
     choice: dict[str, str] = {}
     open_: dict[str, list[str]] = {}
     for name in rest:
-        cands = [label for label in runs if runs[label].statuses.get(name) == "PASS" and label not in spread.get(name, ())]
+        where = spread.get(name, ())
+        cands = [label for label in runs if runs[label].statuses.get(name) == "PASS" and label not in where]
         if name not in fixed and len(cands) > 1:
             open_[name] = cands
             continue
-        choice[name] = fixed.get(name) or (cands[0] if cands else default)
-        totals[choice[name]] += cost(runs, choice[name], name)
+        owner = fixed.get(name) or (cands[0] if cands else _shared_owner(runs, name, where, default, name in base.everywhere))
+        choice[name] = owner
+        if owner not in where:  # 在 where 里的线已经按共享用例记过一次，归属不再重复记
+            totals[owner] += cost(runs, owner, name)
     _balance(open_, runs, totals, choice, default)
     labels = [default, *(label for label in runs if label != default)]
     out = {"version": VERSION, "wave0": wave0, "lanes": _lane_lists(labels, rest, choice, pins.get("tail", {}))}
@@ -213,12 +229,14 @@ def recompute(runs: Mapping[str, Run], catalog: list[str], old: Assign | None = 
     known_na = _known_na_out(base, rest)
     if known_na:
         out.update(version=CLASS_VERSION, known_na=known_na)
+    if base.everywhere:
+        out.update(version=CLASS_VERSION, everywhere=[name for name in base.everywhere if name in rest])
     return out
 
 
 def predict(new: dict, runs: Mapping[str, Run]) -> dict[str, int]:
-    """按报告耗时预计每条有报告的线的总时长（毫秒）：固定开销 + 第 0 波 + 归属用例 + 本类 everywhere 用例。"""
-    spread = class_lanes(new.get("lane_classes") or {})
+    """按报告耗时预计每条有报告的线的总时长（毫秒）：固定开销 + 第 0 波 + 归属用例 + 本类 everywhere 用例 + 顶层 everywhere 用例。"""
+    spread = spread_lanes(new.get("lane_classes") or {}, new.get("everywhere") or (), runs)
     out = {}
     for label, run in runs.items():
         names = dict.fromkeys([*new["wave0"], *new["lanes"].get(label, ())])
@@ -242,7 +260,7 @@ def _moves(old: Assign | None, new: dict, label: str) -> str:
 def _class_weak(new: dict, runs: Mapping[str, Run]) -> list[str]:
     lines = []
     for label in runs:
-        weak = [name for name, where in class_lanes(new.get("lane_classes") or {}).items() if label in where and runs[label].statuses.get(name) != "PASS"]
+        weak = [name for name, where in spread_lanes(new.get("lane_classes") or {}, new.get("everywhere") or (), runs).items() if label in where and runs[label].statuses.get(name) != "PASS"]
         if weak:
             lines.append("everywhere 用例在 " + label + " 报告里不是 PASS 的：" + ",".join(weak))
     return lines

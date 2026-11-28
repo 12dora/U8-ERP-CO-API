@@ -74,15 +74,15 @@ namespace U8Co
         {
             return new QmSpec[]
             {
-                Make("qm_incoming_inspect", "QM01", "UFQMCo.clsArrInspectCO", "QM_QARRINSPECT", 351, "QM020101"),
-                Make("qm_product_inspect", "QM02", "UFQMCo.clsProInspectCO", "QM_QPROINSPECT", 352, "QM020201"),
-                Make("qm_incoming_check", "QM03", "UFQMCo.clsArrCheckCO", "QM_QARRCHECK", 353, "QM020102"),
-                Make("qm_product_check", "QM04", "UFQMCo.clsProCheckCO", "QM_QPROCHECK", 354, "QM020202")
+                Make("qm_incoming_inspect", "QM01", "UFQMCo.clsArrInspectCO", new string[] { "QM_QARRINSPECTB", "QM_QARRINSPECTT" }, 351, "QM020101"),
+                Make("qm_product_inspect", "QM02", "UFQMCo.clsProInspectCO", new string[] { "QM_QPROINSPECTB", "QM_QPROINSPECTT" }, 352, "QM020201"),
+                Make("qm_incoming_check", "QM03", "UFQMCo.clsArrCheckCO", new string[] { "QM_QARRCHECKB", "QM_QARRCHECKT" }, 353, "QM020102"),
+                Make("qm_product_check", "QM04", "UFQMCo.clsProCheckCO", new string[] { "QM_QPROCHECKB", "QM_QPROCHECKT" }, 354, "QM020202")
             };
         }
 
-        // QM01 / QM02 是报检单，QM01 / QM03 是来料。
-        static QmSpec Make(string kind, string vouchType, string progId, string view, int vt, string auth)
+        // QM01 / QM02 是报检单，QM01 / QM03 是来料。views：空白 DOM 用的表头、表体视图全名（不拼接，见 QmOthSpec.HeadView）。
+        static QmSpec Make(string kind, string vouchType, string progId, string[] views, int vt, string auth)
         {
             bool inspect = vouchType == "QM01" || vouchType == "QM02";
             bool incoming = vouchType == "QM01" || vouchType == "QM03";
@@ -90,8 +90,8 @@ namespace U8Co
             s.Kind = kind;
             s.VouchType = vouchType;
             s.ProgId = progId;
-            s.HeadView = view + "B";
-            s.BodyView = view + "T";
+            s.HeadView = views[0];
+            s.BodyView = views[1];
             s.Vt = vt;
             s.Inspect = inspect;
             s.Incoming = incoming;

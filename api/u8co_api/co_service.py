@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from u8co_api.auth import Caller
 from u8co_api.co_access import WRITE, access_of, is_mgmt, is_perm_evaluate, is_read, may_call
@@ -253,6 +253,16 @@ def _default_health(request) -> dict:
         raise
     except Exception as exc:
         raise unavailable("CO 桥不可达") from exc
+
+
+def read_unlogged(fetch: Callable[[], dict], what: str) -> dict:
+    """不登录 U8 的桥读取（字段元数据、兼容性自检状态）：没有写入，传输中断不是「结果未知」，按不可用处理，可以直接重试。"""
+    try:
+        return fetch()
+    except ApiError as exc:
+        if exc.code == "outcome_unknown":
+            raise unavailable(f"CO 桥没有返回{what}") from exc
+        raise
 
 
 def bridge_of(request, acc: str | None = None):

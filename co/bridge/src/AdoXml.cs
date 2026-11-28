@@ -26,6 +26,12 @@ namespace U8Co
 
         public static object Open(string connectionString)
         {
+            return Open(connectionString, 0, 45);
+        }
+
+        // connectSeconds 为 0 时用 ADO 缺省的连接超时；commandSeconds 是连接上命令的缺省超时。
+        public static object Open(string connectionString, int connectSeconds, int commandSeconds)
+        {
             object conn = ComUtil.Create("ADODB.Connection");
             if (conn == null)
             {
@@ -33,7 +39,11 @@ namespace U8Co
             }
             try
             {
-                ComUtil.Set(conn, "CommandTimeout", 45);
+                if (connectSeconds > 0)
+                {
+                    ComUtil.Set(conn, "ConnectionTimeout", connectSeconds);
+                }
+                ComUtil.Set(conn, "CommandTimeout", commandSeconds);
                 ComUtil.Call(conn, "Open", new object[] { connectionString });
                 return conn;
             }

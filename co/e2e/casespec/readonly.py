@@ -12,6 +12,7 @@ from co.client.u8co_client import U8CoError
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.doc_list import ids_of, items_of
+from co.e2e.casespec.compat import COMPAT_OPS
 from co.e2e.casespec.readiness import READY_OPS, expect_ready, readiness_cases
 from co.e2e.casespec.operator_probe import ua_probe_step
 from co.e2e.casespec.steps import auth_fields, invoke
@@ -378,6 +379,8 @@ def voucher_list(env: Env, _spec: CaseSpec, step: Step) -> tuple[str, str]:
 READ_OPS = {"meta": meta, "report": report, "archive_read": archive_read, "voucher_list": voucher_list}
 # 账套体检（readiness）。
 READ_OPS.update(READY_OPS)
+# 兼容性自检（compat）。
+READ_OPS.update(COMPAT_OPS)
 
 
 def _custom(op: str, fields: tuple = ()) -> Step:

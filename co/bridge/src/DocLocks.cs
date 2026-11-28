@@ -126,10 +126,12 @@ namespace U8Co
             return new string[] { Key(kind, item.Id) };
         }
 
-        // 质量单据、采购结算单的删除另锁 "new:<kind>"。
+        // 质量单据、采购结算单的删除另锁 "new:<kind>"。销售出库单删除同样：删除会退回来源发货 / 退货行的累计出库数量，
+        // 要与参照发货单 / 退货单生成销售出库（持 "new:sale_out"）串行，否则生单读到的基线会被并发删除改掉。
         static bool DeleteLocksNew(VoucherKind type)
         {
-            return QmSpec.Handles(type) || QmRejSpec.Handles(type) || QmOthSpec.Handles(type) || PuSettleReq.Handles(type);
+            return QmSpec.Handles(type) || QmRejSpec.Handles(type) || QmOthSpec.Handles(type) || PuSettleReq.Handles(type)
+                || (type != null && type.Name == "sale_out");
         }
 
         // 不按单据类型分的路由；返回 null 表示不是这类路由。

@@ -384,7 +384,20 @@ class ArcListItem(BaseModel):
         "inventory：已填停用日期（不比较当天日期）",
     )
     bin_managed: bool | None = Field(None, description="warehouse：启用货位管理（bWhPos）。keys_only 时省略")
-    leaf: bool | None = Field(None, description="position：末级货位（bPosEnd），只有末级能出入库。keys_only 时省略")
+    leaf: bool | None = Field(
+        None, description="position：末级货位（bPosEnd），只有末级能出入库；account：末级科目（bend）。keys_only 时省略"
+    )
+    account_name: str | None = Field(
+        None,
+        description="customer_bank、vendor_bank：账户名称（cAccountName）。"
+        "数据库值为 NULL 时省略，空字符串原样返回；keys_only 时省略",
+    )
+    bank_code: str | None = Field(
+        None,
+        description="customer_bank、vendor_bank：所属银行编码（cBank）。"
+        "数据库值为 NULL 时省略，空字符串原样返回；keys_only 时省略",
+    )
+    default: bool | None = Field(None, description="customer_bank、vendor_bank：默认账户（bDefault）。keys_only 时省略")
     batch_managed: bool | None = Field(None, description="inventory：批次管理（bInvBatch）。keys_only 时省略")
     shelf_life_managed: bool | None = Field(
         None, description="inventory：保质期管理（bInvQuality）。keys_only 时省略"

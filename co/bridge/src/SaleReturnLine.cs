@@ -14,9 +14,9 @@ namespace U8Co
         static readonly bool RetLinkSo = true;
         // 实测保存成功的 DOM 上这三列写 0（原行的累计不能带到新行）。
         static readonly string[] RetLineZero = new string[] { "iretquantity", "fretqtywkp", "fretqtyykp" };
+        // 系统戳记（SaStamp.Names）不在这里：新建的公共一步 SoSave.Stamp 统一清。
         static readonly string[] RetHeadClear = new string[] {
-            "ufts", "cverifier", "dverifydate", "dverifysystime", "ccloser", "dhclosedate", "dhclosesystime",
-            "cmodifier", "dmoddate", "dmodifysystime", "dcreatesystime", "sbvid", "csbvcode", "iprintcount",
+            "ufts", "cverifier", "dverifydate", "ccloser", "dhclosedate", "sbvid", "csbvcode", "iprintcount",
             "ccurrentauditor", "iverifystate", "ireturncount", "cchanger", "cchangememo", "caccounter",
             "csysbarcode", "outid", "iflowid", "cflowname"
         };

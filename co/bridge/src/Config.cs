@@ -80,6 +80,10 @@ namespace U8Co
         public string WritePolicyFile;
         // 销售发票数电 / 金税号列（taxInvoiceNoFields）：账套 → SaleBillVouch 表头文本列。缺省空。
         public Dictionary<string, string> TaxInvoiceNoFields = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 兼容性自检（CompatRules）：服务器侧探测间隔（分钟，0 只在启动时）、每天第一次登录后顺带探测库结构、已装补丁的厂商关键字。
+        public int CompatIntervalMinutes = 60;
+        public bool CompatDailyDb = true;
+        public string[] CompatPatchVendors = (string[])CompatRules.DefaultVendors.Clone();
 
         static readonly string[] ConfigKeys = new string[]
         {
@@ -116,7 +120,9 @@ namespace U8Co
             // 写入策略文件
             "writePolicyFile",
             // 销售发票数电 / 金税号列
-            "taxInvoiceNoFields"
+            "taxInvoiceNoFields",
+            // 兼容性自检
+            "compatIntervalMinutes", "compatDailyDb", "compatPatchVendors"
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -141,6 +147,7 @@ namespace U8Co
             WedgedRules.Load(cfg, map);
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
+            CompatRules.Load(cfg, map);
             FileAcl.RefuseExtraReaders(Paths.SecretFile);
             cfg.Secret = ReadSecret(Paths.SecretFile);
             cfg.MacKey = Crypto.MacKey(cfg.Secret);

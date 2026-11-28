@@ -9,6 +9,7 @@ namespace U8Co
     // 预演响应的 docs：在给定连接上（回滚模式是同一事务里、回滚之前）读受影响单据的表头、表体。
     // 先是请求本身的 type/id（生单是来源单据），再按登记顺序是 Created / Touched，去重，最多 MaxDocs 张。
     // 表名、列名只来自 VoucherKind 并加方括号；id 走参数。列名转小写，值的写法见 DryRunValue。
+    // 每份映像先过同类型 vouchers/load 的读取权限（功能、记录、字段遮蔽，PermRead.Preview）：读不了的只给 type / id。
     internal static class DryRunPreview
     {
         public const int MaxDocs = 10;
@@ -27,7 +28,7 @@ namespace U8Co
             List<object> docs = new List<object>();
             for (int i = 0; i < kinds.Count && i < MaxDocs; i++)
             {
-                docs.Add(Doc(conn, kinds[i], ids[i]));
+                docs.Add(PermRead.Preview(conn, s, kinds[i], ids[i]));
             }
             return docs;
         }

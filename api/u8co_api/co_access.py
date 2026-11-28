@@ -155,6 +155,9 @@ ACCESS = {
     "co:vouchers/attachments/list": READ,
     # 字段元数据。
     "co:meta": READ,
+    # U8 兼容性自检：状态（不登录）、立即检查（登录一次）。
+    "co:compat/status": READ,
+    "co:compat/check": READ,
     # 档案名称解析、幂等结果查询。
     "co:archives/resolve": READ,
     "co:idempotency/get": READ,

@@ -6,29 +6,14 @@ namespace U8Co
 {
     // COM 签名自检：ProgID → CLSID → 类型库（注册表 + LoadTypeLibEx(REGKIND_NONE)），核对 SigTable 里桥的调用方式。
     // 只读：不创建 U8 对象、不登录、不写注册表。任何一行出错只把这一行记成 unknown，不抛出。
-    // 服务启动后在后台线程跑一次（不阻塞启动）；命令行 --check-signatures 在前台跑并打印 JSON。
+    // 服务里由兼容性自检（CompatServer）在它的后台 STA 线程上跑：启动时一次、之后每隔 compatIntervalMinutes 一次；
+    // 命令行 --check-signatures 在前台跑并打印 JSON。
     internal static class SigCheck
     {
         const int CliWaitMs = 120000;
         static readonly object Gate = new object();
         static string _summary = "pending";
         static Dictionary<string, object> _report;
-
-        public static void StartBackground()
-        {
-            try
-            {
-                Thread t = new Thread(RunBackground);
-                t.IsBackground = true;
-                t.Name = "u8co-sigcheck";
-                t.SetApartmentState(ApartmentState.STA);
-                t.Start();
-            }
-            catch (Exception)
-            {
-                Store("unknown", null);
-            }
-        }
 
         // health 用：pending / ok / mismatch:<n> / unknown（自检本身失败）。不含细节。
         public static string HealthSummary()
@@ -63,26 +48,44 @@ namespace U8Co
             }
         }
 
-        static void RunBackground()
+        // 兼容性自检采用一轮结果后记下。返回要写的审计事件 signature_check（只在 summary 变化时，含第一次），否则 null；
+        // 由调用方在锁外写出。
+        internal static Dictionary<string, object> Record(List<SigEntry> entries)
         {
+            Dictionary<string, object> report = SigReport.Build(entries, DateTime.UtcNow);
+            string summary = (string)report["summary"];
+            string before = HealthSummary();
+            Store(summary, report);
+            if (before == summary)
+            {
+                return null;
+            }
             Dictionary<string, object> evt = new Dictionary<string, object>();
-            try
+            evt["summary"] = summary;
+            evt["counts"] = report["counts"];
+            evt["problems"] = SigReport.Problems(entries);
+            return evt;
+        }
+
+        // 自检本身出错（ex 为 null 表示超时）：summary 记成 unknown。返回同上。
+        internal static Dictionary<string, object> Fail(Exception ex)
+        {
+            string before = HealthSummary();
+            Store("unknown", null);
+            if (before == "unknown")
             {
-                List<SigEntry> entries = RunAll();
-                Dictionary<string, object> report = SigReport.Build(entries, DateTime.UtcNow);
-                string summary = (string)report["summary"];
-                Store(summary, report);
-                evt["summary"] = summary;
-                evt["counts"] = report["counts"];
-                evt["problems"] = SigReport.Problems(entries);
+                return null;
             }
-            catch (Exception ex)
-            {
-                Store("unknown", null);
-                evt["summary"] = "unknown";
-                evt["error"] = ex.GetType().Name;
-            }
-            AuditEvent.Write("signature_check", evt);
+            Dictionary<string, object> evt = new Dictionary<string, object>();
+            evt["summary"] = "unknown";
+            evt["error"] = ex == null ? "自检超时" : ex.GetType().Name;
+            return evt;
+        }
+
+        // 一轮超时或失败：还没有结果时记成 unknown，已有结果的保留上一轮的。返回同上。
+        internal static Dictionary<string, object> FailIfPending()
+        {
+            return HealthSummary() == "pending" ? Fail(null) : null;
         }
 
         // 在当前线程逐行核对。类型库与注册表查询结果在一次运行内缓存。

@@ -203,6 +203,12 @@ namespace U8Co
                 BridgeMeta.Serve(_cfg, ctx, draft, body);
                 return;
             }
+            // 兼容性自检状态：同样不登录 U8、不进 STA 队列（CompatRoute）。
+            if (draft.Path == CompatRoute.StatusPath)
+            {
+                CompatRoute.ServeStatus(_cfg, ctx, draft, body);
+                return;
+            }
             WorkItem item = Requests.ForPath(_cfg, draft.Path, body, draft);
             if (item == null)
             {

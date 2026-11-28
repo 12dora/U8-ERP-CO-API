@@ -8,8 +8,9 @@ namespace U8Co
     // 同第 2 步的改单路径：USERPCO Load 在事务外，新事务里 Update("32")：
     // 发货行对应的第 1 行改成请求的第 1 次（数量、cBatch、cPosition，editprop=M），多出的次数克隆这一行（editprop=A，
     // 同一 iDLsID），多出的行 editprop=D。货位 DOM 传空的，由 U8 写 InvPosition（同无来源采购入库）。
-    // U8 已按发货行带出了同样的批号 / 货位、数量也一样时不改。单据已有货位记录（InvPosition）又要改时拒绝（ClearPosition 后改未实测）。
-    // 提交前核对：发货行 fOutQuantity = 基线 + 应出；每个发货行的出库行与请求一一对上；有货位的行 InvPosition 有对应记录；
+    // U8 已按发货行带出了同样的批号 / 货位、数量也一样时不改。蓝字单据已有货位记录（InvPosition）又要改时拒绝（ClearPosition 后改未实测）；红字单据由 U8 带出货位并写 InvPosition，
+    // 只放行实测过的情形：单行、数量不变、不换批号，只把货位改到另一个末级货位（Update 后记录移到新货位），其他一律 409（RefuseRedBinned）。
+    // 提交前核对：发货行 fOutQuantity = 基线 + 应出；每个发货行的出库行与请求一一对上；有货位的行 InvPosition 有对应记录（红字另核对带符号数量、批号、旧货位无残留，RedBinsOk）；
     // 指定了批号的行批次属性与 AA_BatchProperty 一致。只有数量的行（没有批号、货位）不动 U8 生成的行。
     // 任何失败都由 OutPart.Settle 走补偿（删掉本次生成的全部出库单）。
     internal static partial class StockGen
@@ -20,6 +21,9 @@ namespace U8Co
             + " (select count(*) from InvPosition p where p.RdID=b.ID and p.RdsID=b.AutoID and p.cvouchtype='32'"
             + " and p.cPosCode=b.cPosition) as binned, " + PropOkExpr() + " as propok from rdrecords32 b where b.ID=?";
 
+        const string BinRowsSql = "select isnull(cPosCode,'') as pos, convert(varchar(40), isnull(iQuantity,0)) as qty,"
+            + " isnull(cBatch,'') as batch from InvPosition where RdID=? and RdsID=? and cvouchtype='32'";
+
         sealed class OutRow
         {
             public int Id;
@@ -29,6 +33,7 @@ namespace U8Co
             public string Pos;
             public bool Binned;
             public bool PropOk;
+            public string Auto;
         }
 
         sealed class OutBatch
@@ -39,11 +44,14 @@ namespace U8Co
             List<int> ids;
             List<StockLoaded> loads;
             HashSet<int> lines;
+            // 红字、单据已带出货位记录的发货行：数量不变改货位，提交前逐行核对 InvPosition（RedBinsOk）。
+            HashSet<int> redBins;
 
             public void Apply(OutPart owner, List<int> kept)
             {
                 job = owner;
                 lines = new HashSet<int>();
+                redBins = new HashSet<int>();
                 ids = Changing(job.Ctx.Conn, kept);
                 if (ids.Count == 0)
                 {
@@ -55,7 +63,7 @@ namespace U8Co
                     co = StockCall.OpenCo(job.Ctx);
                     for (int i = 0; i < ids.Count; i++)
                     {
-                        loads.Add(LoadFor(ids[i]));
+                        LoadFor(ids[i]);
                     }
                     InTx(job.Ctx, ApplyIn);
                 }
@@ -73,7 +81,7 @@ namespace U8Co
                 Dictionary<int, List<OutRow>> byLine = new Dictionary<int, List<OutRow>>();
                 for (int i = 0; i < kept.Count; i++)
                 {
-                    List<OutRow> rows = ReadOutRows(conn, kept[i]);
+                    List<OutRow> rows = ReadOutRows(conn, kept[i], job.Sign);
                     for (int j = 0; j < rows.Count; j++)
                     {
                         int line = CoRows.AsId(rows[j].Line);
@@ -94,6 +102,10 @@ namespace U8Co
                         continue;
                     }
                     int id = OneVoucher(rows);
+                    if (RefuseRedBinned(conn, id, rows, kv.Value))
+                    {
+                        redBins.Add(kv.Key);
+                    }
                     lines.Add(kv.Key);
                     if (!change.Contains(id))
                     {
@@ -116,14 +128,34 @@ namespace U8Co
                 return rows[0].Id;
             }
 
-            // 事务外 Load。有货位记录的单据不改。
+            // 红字单据已带出货位记录（MakeOutVouch 自己写的）时只放行实测过的改法：单行、数量不变、不换批号，改到另一个货位。
+            // 返回 true 表示这一行属于该情形（提交前要核对 InvPosition）。其他改法 409。
+            bool RefuseRedBinned(object conn, int id, List<OutRow> rows, List<OutSpec> specs)
+            {
+                if (job.Sign > 0 || StockPosGuard.BinnedLines(conn, job.Kind, id).Count == 0)
+                {
+                    return false;
+                }
+                OutSpec one = specs[0];
+                if (specs.Count != 1 || rows.Count != 1 || Math.Abs(rows[0].Qty - one.Qty) > 0.000001m
+                    || (one.Batch.Length > 0 && !string.Equals(rows[0].Batch, one.Batch, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new BridgeException(409, "u8_rejected",
+                        "生成的红字销售出库单已由 U8 带出货位记录，桥只支持单行、数量不变地改货位，拆行或改批号请在 U8 客户端处理");
+                }
+                return true;
+            }
+
+            // 事务外 Load。蓝字单据有货位记录时不改（未实测）；红字的情形已在 Changing 里核对过。
+            // 载入对象先登记再装载，失败时由 Apply 的 finally 统一释放。
             StockLoaded LoadFor(int id)
             {
-                if (StockPosGuard.BinnedLines(job.Ctx.Conn, job.Kind, id).Count > 0)
+                if (job.Sign > 0 && StockPosGuard.BinnedLines(job.Ctx.Conn, job.Kind, id).Count > 0)
                 {
                     throw new BridgeException(409, "u8_rejected", "生成的销售出库单已有货位记录，桥暂不支持改批号或货位");
                 }
                 StockLoaded loaded = new StockLoaded();
+                loads.Add(loaded);
                 loaded.Head = Rows.NewDom();
                 loaded.Body = Rows.NewDom();
                 loaded.Pos = Rows.NewDom();
@@ -132,6 +164,7 @@ namespace U8Co
                 loaded.Pos = Rows.NewDom();
                 OutDom mark = new OutDom();
                 mark.Ctx = job.Ctx;
+                mark.Sign = job.Sign;
                 mark.Ask = Ask;
                 mark.Lines = lines;
                 mark.Mark(loaded);
@@ -145,7 +178,7 @@ namespace U8Co
                     UpdateLoaded(loads[i]);
                 }
                 StockCall.AfterCheck(job.Ctx, CheckIn,
-                    "发货单 " + job.DlId.ToString(CultureInfo.InvariantCulture) + " 出库单 " + IdList(ids));
+                    job.Title() + " " + job.DlId.ToString(CultureInfo.InvariantCulture) + " 出库单 " + IdList(ids));
             }
 
             void UpdateLoaded(StockLoaded loaded)
@@ -166,16 +199,16 @@ namespace U8Co
 
             void CheckIn(object conn)
             {
-                Dictionary<int, decimal[]> now = OpenLines(conn, job.DlId);
+                Dictionary<int, decimal[]> now = OpenLines(conn, job.DlId, job.Sign);
                 foreach (KeyValuePair<int, decimal[]> kv in job.Before)
                 {
                     decimal plus;
                     Ask.Want.TryGetValue(kv.Key, out plus);
                     decimal[] cur;
-                    if (!now.TryGetValue(kv.Key, out cur) || Math.Abs(cur[1] - kv.Value[1] - plus) > 0.000001m)
+                    if (!now.TryGetValue(kv.Key, out cur) || !OutMoved(cur, kv.Value, plus, job.Sign))
                     {
                         throw new BridgeException(409, "u8_rejected",
-                            "发货单行 " + kv.Key.ToString(CultureInfo.InvariantCulture) + " 的累计出库数量与请求不符");
+                            job.Title() + "行 " + kv.Key.ToString(CultureInfo.InvariantCulture) + " 的累计出库数量与请求不符");
                     }
                 }
                 CheckRows(conn);
@@ -186,7 +219,7 @@ namespace U8Co
                 Dictionary<int, List<OutRow>> byLine = new Dictionary<int, List<OutRow>>();
                 for (int i = 0; i < ids.Count; i++)
                 {
-                    List<OutRow> rows = ReadOutRows(conn, ids[i]);
+                    List<OutRow> rows = ReadOutRows(conn, ids[i], job.Sign);
                     for (int j = 0; j < rows.Count; j++)
                     {
                         int line = CoRows.AsId(rows[j].Line);
@@ -200,13 +233,39 @@ namespace U8Co
                 foreach (int line in lines)
                 {
                     List<OutRow> rows;
-                    if (!byLine.TryGetValue(line, out rows) || !Matches(rows, Ask.ByLine[line]) || !BinsWritten(rows)
-                        || !PropsOk(rows, Ask.ByLine[line]))
+                    if (!byLine.TryGetValue(line, out rows) || !LineOk(conn, line, rows))
                     {
                         throw new BridgeException(409, "u8_rejected",
-                            "发货单行 " + line.ToString(CultureInfo.InvariantCulture) + " 保存后的批号、货位或数量与请求不符");
+                            job.Title() + "行 " + line.ToString(CultureInfo.InvariantCulture) + " 保存后的批号、货位或数量与请求不符");
                     }
                 }
+            }
+
+            bool LineOk(object conn, int line, List<OutRow> rows)
+            {
+                List<OutSpec> specs = Ask.ByLine[line];
+                return Matches(rows, specs) && BinsWritten(rows) && PropsOk(rows, specs)
+                    && (!redBins.Contains(line) || RedBinsOk(conn, rows, specs));
+            }
+
+            // 红字、数量不变改货位的行：InvPosition 里这一行只剩一条记录，货位是请求的新货位，带符号数量等于行数量，
+            // 批号与出库行一致；旧货位没有残留。
+            bool RedBinsOk(object conn, List<OutRow> rows, List<OutSpec> specs)
+            {
+                if (rows.Count != 1 || specs.Count != 1)
+                {
+                    return false;
+                }
+                List<Dictionary<string, object>> bins = Rows.Query(conn, BinRowsSql,
+                    new object[] { rows[0].Id, CoRows.AsId(rows[0].Auto) }, 10);
+                if (bins == null || bins.Count != 1)
+                {
+                    return false;
+                }
+                decimal have = DecOf(CoRows.Col(bins[0], "qty"));
+                return string.Equals(CoRows.Col(bins[0], "pos"), specs[0].Pos, StringComparison.OrdinalIgnoreCase)
+                    && Math.Abs(have - OutQty(rows[0].Qty, job.Sign)) <= 0.000001m
+                    && string.Equals(CoRows.Col(bins[0], "batch"), rows[0].Batch, StringComparison.OrdinalIgnoreCase);
             }
 
             // 请求里给了批号的发货行：出库行的批次属性要与档案一致。
@@ -250,7 +309,8 @@ namespace U8Co
             }
         }
 
-        static List<OutRow> ReadOutRows(object conn, int id)
+        // 数量按出库方向（OutQty，红字取反），与请求的正数比较。
+        static List<OutRow> ReadOutRows(object conn, int id, int sign)
         {
             List<Dictionary<string, object>> rows = Rows.Query(conn, OutRowsSql, new object[] { id }, 5000);
             List<OutRow> list = new List<OutRow>();
@@ -258,8 +318,9 @@ namespace U8Co
             {
                 OutRow row = new OutRow();
                 row.Id = CoRows.AsId(CoRows.Col(rows[i], "id"));
+                row.Auto = CoRows.Col(rows[i], "autoid");
                 row.Line = CoRows.Col(rows[i], "line");
-                row.Qty = DecOf(CoRows.Col(rows[i], "qty"));
+                row.Qty = OutQty(DecOf(CoRows.Col(rows[i], "qty")), sign);
                 row.Batch = CoRows.Col(rows[i], "batch");
                 row.Pos = CoRows.Col(rows[i], "pos");
                 row.Binned = DecOf(CoRows.Col(rows[i], "binned")) > 0m;

@@ -22,9 +22,9 @@ namespace U8Co
     // 免得同一线程上随后的调用（其他账套的 U8 API、下一次生单）用到这次账套的连接。
     internal sealed class MoGenU8 : IDisposable
     {
-        const string Dispatcher = "UFSoft.U8.U8M.BFDispatcher";
-        const string ContextSrv = "UFSoft.U8.Framework.ContextSrv";
-        const string DbConn = "UFSoft.U8.Framework.DBConnection";
+        internal const string Dispatcher = "UFSoft.U8.U8M.BFDispatcher";
+        internal const string ContextSrv = "UFSoft.U8.Framework.ContextSrv";
+        internal const string DbConn = "UFSoft.U8.Framework.DBConnection";
         static readonly object Gate = new object();
         static Net _net;
 

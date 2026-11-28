@@ -54,6 +54,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `bad-signature` | 错误签名得 401 |
 | `account-foreign` | 名单外账套得 403，审计里没有操作员和年度 |
 | `login` | 登录检查 |
+| `compat` | 兼容性自检 `compat/check`：COM 签名范围不是 `drift` 才通过；其余范围与基线的差异只记在说明里；桥没有这条路由（404）记 N/A |
 | `sale-verify` / `dispatch-verify` | 未审核的销售订单、蓝字发货单审核再弃审 |
 | `missing-404` | 不存在的单据 404 |
 | `bad-action` | 非法 `action` 400 |
@@ -185,6 +186,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `archive-voucher-sign-write` | 凭证类别（新增走 `IDsign`，改名、删除走受控 SQL）：挑空闲类别字 `Z?`，新增（`type_name`）→ 读取 `ctext` → 改名 → 读取 → 删除 → 读取 404；再删预置的「转」→ 409 `state_mismatch`，之后仍能读取。挑不到记 N/A |
 | `archive-currency-write` | 币种（新增走 `ICurrency`，修改、删除走受控 SQL）：挑空闲名称 `ZZE2E?` 和符号，新增（`code`、`caltype`、`precision`）→ 读取 `idec` → 改 `precision` → 读取 → 删除 → 读取 404；再删本位币 → 409，之后仍能读取 |
 | `sale-red-invoice` | 红字销售发票（`sale_red_invoice`）：蓝字发货行按已开票退 1 个（`bneedbill=1`）→ 退货单未审核时生红票 409 → 审核 → 参照退货单生成红字发票（`bReturnFlag=1`、`iDisp=1`、数量 −1），退货行 `iSettleQuantity` −1、订单行 `iKPQuantity` 净减 1 → 删除后两处回到原值 → 再生成一张、复核、已复核删除 409、弃复后删除成功（红字弃复后可删，与蓝字不同），退货行回写归零，再弃审并删除退货单。可选 |
+| `sale-red-out` | 红字销售出库（`sale_red_out`）：蓝字发货行按未开票退 1 个 → 退货单未审核时生红字出库 409 → 审核 → 整张参照退货单生成红字销售出库（来源 `发货单`、`cDLCode` 为退货单 `DLID`、数量 −1），退货行累计出库数量（绝对值）加 1 → `vouchers/load` 读得到 → 删除后回到原值 → 弃审并删除退货单。挑单避开保质期存货和没有批号的批次存货（货位仓可以，U8 自己带出货位）。可选 |
 | `shape-change-cycle` | 形态转换单（`stock_other_docs`）：挑一个不管货位的仓库里两种有现存量的简单存货和一个末级部门，新建（转换前 / 转换后各 1，同组）→ 改表头和转换后行的备注 → 审核，响应 `generated` 为其他出库、其他入库，`cSource=形态转换` 的生成单 2 张 → 已审核删除 409 → 弃审，生成单 0 张 → 删除。审核走 12 参 `Verify`（`StockCo.MiscMake`）。可选 |
 | `transfer-request-cycle` | 调拨申请单：两个不同的仓库和一种简单存货，新建 → 改数量并加一行（2 行、合计 3）→ 审核（不生单）→ 已审核删除 409 → 弃审 → 删除。可选 |
 | `transfer-from-request` | 调拨单参照调拨申请单（`transfer_gen`）：挑单同 `transfer-request-cycle`（另要求账套没开「允许超调拨申请调拨」），新建申请单（申请 3、核准 2）→ 审核 → 生单 3 个 409 → 生单 1 个（调拨单行带 `iTRIds`，申请单累计调拨 1）→ 申请单弃审 409 → 删除调拨单（累计调拨回 0）→ 弃审、删除申请单。可选 |
@@ -319,7 +321,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 编排器 `co/e2e/run_e2e.py` 对已经安装的桥服务跑全部用例（或 `--cases` 选的），顺序是：
 
 1. **只读预检。** SSH 可达；桥服务已注册且在运行，配置和密钥在，端口在监听，读得到当天审计；测试账套的两个库（`UFDATA_<账套>_<年度>` 和 `UFMeta_<账套>`）在线且是 MULTI_USER；没有残留的快照或会话标记；测试用的 Windows 账户是这两个库的所有者、有 CREATE ANY DATABASE、不是 sysadmin、对其他 U8 库没有访问权；快照所在盘至少还有 2 GiB；桥的 `allowedAccounts` 正好只有测试账套；本机的密钥文件存在且权限是 `0600`。另外报告测试账户能不能执行 `master.dbo.u8co_release_db`（见「SQL Server」），不能时只在报告里警告，不拦。
-2. **指纹。** 每个用户表的行数和 `CHECKSUM_AGG(BINARY_CHECKSUM(*))`。空表先用 `EXISTS` 判出来，不再扫表算校验，记 0 行、校验为空。
+2. **指纹。** 每个用户表的行数和 `CHECKSUM_AGG(BINARY_CHECKSUM(*))`。空表先用 `EXISTS` 判出来，不扫表算校验，记 0 行、校验为空。
 3. **S4U 检查。** 用 S4U 计划任务（不保存密码）以测试账户对测试库执行 `SELECT 1`。失败则到此为止，不写库。
 4. **快照。** 为两个库的每个数据文件建稀疏快照，只给 SQL Server 服务账号快照目录的修改权限。
 5. **看门狗。** 登记一次性计划任务，到点若还没有「已还原」标记，就停桥、从快照还原、再启动桥。分钟数限制在 10 到 120，缺省 25。
@@ -412,25 +414,11 @@ New-NetFirewallRule -Name u8co-e2e-ssh -DisplayName u8co-e2e-ssh -Direction Inbo
 
 ### 运行
 
-先做试运行。它只做只读预检和指纹，不建快照、不登录 U8：
+基本命令和推荐顺序（`--dry-run` → `--cases health,login` → 完整回归）见 [`docs/testing.md`](../../docs/testing.md) 4.3。补充：
 
-```bash
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e --dry-run
-```
-
-预检没问题后跑完整测试：
-
-```bash
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e --watchdog-min 25
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e --cases health,login
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e --serial
-uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e --changed-since origin/main
-```
-
-`--cases` 是逗号分隔的用例名，缺省全部。名字不在登记表里就直接退出，不建快照。用例清单见上文「用例」。
-
-试运行会在服务器上建远程工作目录并上传脚本，以便做预检和指纹；它不建快照，也不写测试账套的业务数据。
+- `--dry-run` 只做只读预检和指纹，不建快照、不登录 U8、不写测试账套的业务数据；它会在服务器上建远程工作目录并上传脚本。
+- `--cases` 是逗号分隔的用例名，缺省全部；名字不在登记表里就直接退出，不建快照。
+- `--watchdog-min N` 改看门狗时长（10 到 120，缺省取配置 `watchdog.run_minutes`，样例 25）。
 
 #### 并行和串行
 
@@ -453,13 +441,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.e2e.run_e2e -
 
 #### 业务时间护栏
 
-回归要反复登录 U8，许可按工作站和模块计点，白天跑会和同事争用许可点数（点数满了，同事登录时会看到「加密点数已饱和」）。在 e2e 配置里写上业务时间，回归（全量或 `--cases` 部分）和 `session open` 在这个时间段内拒绝启动：
-
-```json
-"business_hours": {"days": "1-6", "start": "08:00", "end": "17:30"}
-```
-
-`days` 是 ISO 星期（1 星期一到 7 星期日），写成 `1-5`、`1,3,5` 或 `1-3,6`；`start`、`end` 是 `HH:MM`，含开始、不含结束，不支持跨午夜；`tz` 缺省取 `server.timezone`。不认识的键、格式不对都算配置错误。这个键必须写：缺了算配置错误，写 `null` 才表示不设护栏；样例里是星期一到星期六 08:00–17:30。回归或会话的看门狗时长会进入业务时间时也拒绝（可以缩短 `--watchdog-min`）。确实要白天跑就加 `--allow-daytime`（`run_e2e` 和 `session open` 都认）。`--dry-run` 不登录 U8，从不拦；已经打开的会话里的 `call`、`sql`、`close` 等也不拦。
+回归要反复登录 U8，许可按工作站和模块计点，白天跑会和同事争用许可点数（点数满了，同事登录时会看到「加密点数已饱和」）。`business_hours` 的写法和放行规则见 [`docs/testing.md`](../../docs/testing.md) 4.7：回归（全量或 `--cases` 部分）和 `session open` 在这段时间内、或看门狗时长会进入这段时间时拒绝启动（可以缩短 `--watchdog-min`），确实要白天跑就加 `--allow-daytime`。不认识的键、格式不对都算配置错误；`e2e.example.json` 里是星期一到星期五 08:00–17:30。
 
 #### 按改动挑用例
 
@@ -591,8 +573,7 @@ $E2E close --keep           # 核对无误后把结果留作这条通道的基�
 - `UFSystem` 不在快照内：登录记录、锁行、主键计数和凭证导入改动的开放接口令牌行不会被还原，只留下主键断号。报告里的登录次数来自桥的审计。
 - 某张表 `BINARY_CHECKSUM(*)` 报错时，前后两次相同的错误视为一致，错误文本变了则算失败。
 - 停服务要等在途的请求结束（最多约 150 秒），否则 `SINGLE_USER` 可能等不到。桥这一侧有上限：`OnStop` 起 90 秒内进程一定结束（[architecture.md](../../docs/architecture.md)「超时和看门狗」）。`service-stop.ps1` 在服务报 Stopped 之后还确认本通道的桥进程已退出（15 秒不退按路径和进程号结束），残留的桥进程不会带着 U8 连接进入还原；服务本来就是 Stopped 时也会清掉上一次留下的残留进程（先给 5 秒自行退出）。
-- **单用户被别人占住。** U8 应用服务器可能以自己的登录连着测试账套库（.Net SqlClient 连接池，可能在另一台主机上）。`SET SINGLE_USER` 之后，池里的连接可能抢先连上，占住唯一的连接：`RESTORE` 失败，`SET MULTI_USER` 报 5064 或 1205，库停在 `SINGLE_USER`。e2e 登录是库的所有者但不是 sysadmin，自己不能 `KILL`。装了 `master.dbo.u8co_release_db`（见「SQL Server」）时，`snapshot-revert.ps1`（看门狗也用它）在每个 `SET SINGLE_USER`、`RESTORE` 之前，以及库还不是 MULTI_USER 时的 `SET MULTI_USER` 之前，在同一批、同一连接里调用它结束占用该库的其他会话（含跨库持有该库库级锁的会话，例如 U8 应用服务器的任务服务从 `UFSystem` 周期性重连轮询各账套库），间隔最短（库已是 MULTI_USER 时不调用，免得杀掉 U8 和桥刚连上的池连接）；过程不在、没权限或库不归本登录所有时跳过，照旧靠重试。每次调用在还原日志里记一行「u8co_release_db <库> 结束会话 N 个：会话号 主机 程序 登录 …」（服务器上是旧版过程时没有冒号后的说明；重跑 `install-release-proc.sql` 即升级）。`RESTORE` 之后同一个 TRY 里紧接着再 `SET SINGLE_USER`；`USE` 之前不再调用它：进不去（924，别人抢先占了唯一的连接、可能已经写入）就报「未能进入 <库>（最后错误 924）」，连 `RESTORE` 一起整批重来，而不是结束占用者再进。遇到 924、1205、3101、3102、5061、5064、5070 时整批重来（`SINGLE_USER` + `RESTORE` + 同会话指纹），每 2–5 秒一次，最多约 3 分钟；放开多用户也同样重试，并且在还连着库时就放开。仍然失败时报「被另一个连接以单用户模式占住」并附上最近结束过的占用会话，快照完好：请 DBA `KILL` 占用该库的会话，再 `ALTER DATABASE … SET MULTI_USER`，然后重新还原。
-  U8 应用服务器频繁轮询测试账套库时，池连接可能在 1 秒内就重连，上面的客户端重试抢不过：两步之间每次都隔着一次 `sqlcmd` 往返。新版过程（有 `@restore_snapshot` 参数；重跑 `install-release-proc.sql` 即升级）把重试搬到服务器端：每轮先结束占用会话，紧接着在**同一个动态语句**里 `SET SINGLE_USER WITH ROLLBACK IMMEDIATE` + `RESTORE … FROM DATABASE_SNAPSHOT`，`RESTORE` 之后紧接着再 `SET SINGLE_USER WITH ROLLBACK IMMEDIATE`（`RESTORE` 会回到快照当时的 MULTI_USER，中间不留空档），任何一步失败都连 `RESTORE` 一起整句重来，失败只停 0.1 秒，最多 60 轮、约 90 秒；回到批里马上 `USE` 该库占住唯一的连接（被抢先说明别人进过库、可能已经写入，就让过程连 `RESTORE` 一起重做，最多 20 轮），之后照旧导出 `U8TaskConfig`、算同会话指纹、在库里放开多用户。放开多用户（含看门狗「已无快照」时）也走过程的同样循环。过程用尽重试时先放开多用户（不把库留在被别人占着的 `SINGLE_USER`），报「u8co_release_db <库>：重试 N 次仍被占用，最后错误 <号>」，编排器把它当占用、整批重来，最终报错附上最后一次的原文。日志里每次调用一行「u8co_release_db <库> 结束会话 N 个，尝试 T 次：…」，同一主机、程序、登录只记第一个会话。还原脚本先查过程有没有 `@restore_snapshot` 参数，旧版过程或没装时仍按上面的旧批执行。
+- **单用户被别人占住。** U8 应用服务器可能以自己的登录连着测试账套库（.Net SqlClient 连接池，可能在另一台主机上）。`SET SINGLE_USER` 之后，池里的连接可能抢先连上，占住唯一的连接：`RESTORE` 失败，`SET MULTI_USER` 报 5064 或 1205，库停在 `SINGLE_USER`。e2e 登录是库的所有者但不是 sysadmin，自己不能 `KILL`。装了 `master.dbo.u8co_release_db`（见「SQL Server」）时，`snapshot-revert.ps1`（看门狗也用它）在每个 `SET SINGLE_USER`、`RESTORE` 之前，以及库还不是 MULTI_USER 时的 `SET MULTI_USER` 之前，在同一批、同一连接里调用它结束占用该库的会话（库已是 MULTI_USER 时不调用，免得杀掉 U8 和桥刚连上的池连接）；过程有 `@restore_snapshot` 参数时改用服务器端的紧凑重试。过程的结束范围、重试参数和日志格式见 [`scripts/lane/README.md`](../../scripts/lane/README.md)。过程不在、没权限或库不归本登录所有时跳过，照旧靠客户端重试：`RESTORE` 之后同一个 TRY 里紧接着再 `SET SINGLE_USER`；`USE` 进不去（924，别人抢先占了唯一的连接、可能已经写入）就报「未能进入 <库>（最后错误 924）」，连 `RESTORE` 一起整批重来。遇到 924、1205、3101、3102、5061、5064、5070 时整批重来（`SINGLE_USER` + `RESTORE` + 同会话指纹），每 2–5 秒一次，最多约 3 分钟；放开多用户也同样重试。仍然失败时报「被另一个连接以单用户模式占住」并附上最近结束过的占用会话，快照完好：请 DBA `KILL` 占用该库的会话，再 `ALTER DATABASE … SET MULTI_USER`，然后重新还原。
 
 ### 加用例
 
@@ -721,14 +702,14 @@ $RUN co.e2e.multi --lane main=~/.config/u8co/e2e.json --lane lane2=~/.config/u8c
 - `--lane 通道名=配置文件`：通道名由你起，必须出现在分片表里；配置文件就是该通道的 `U8CO_E2E_CONFIG`。`--assign` 换分片表；`--allow-daytime`、`--watchdog-min`、`--force-deploy`、`--dry-run` 原样传给每条通道。
 - 没有 `co/e2e/shards.json` 时用 `co/e2e/shards.example.json`：只有一条通道 `main`，也是缺省通道，所有用例都分给它，所以单通道可以直接 `--lane main=…`。要用别的通道名或几条通道，需要自己的分片表，先让每条通道各自跑一轮完整回归，再用各自的报告生成（见下面「维护分片表」）。
 - 第 0 波（`health`、`bad-signature`、`account-foreign`、`login`）每条通道都跑；其余用例每条有一条归属通道，分片表没列的落到 `default_lane`。
-- **分片表（`shards.json` 第 2 版）。** 在第 1 版（`wave0`、`lanes`、`default_lane`）之外可写 `lane_classes`：把账套选项不同的一组通道归成一类，例如 `{"full": {"lanes": ["lane3"], "everywhere": [用例名…]}}`。类里的通道是可选的：命令行没给时，归属它们的用例回到 `default_lane`；给了时，`everywhere` 里的用例除在归属通道跑一次外，在这一类到场的每条通道各再跑一次。`everywhere` 放结果取决于账套选项的关键业务（应收应付、总账凭证、票据、质检模板、带货位和批次的库存），各账套的选项不同，每个都要实测。缺省通道不能列进类里；一条通道只能属于一个类；`everywhere` 不能含第 0 波。第 1 版文件写 `lane_classes` 拒绝。起子进程之前先查：各通道配置能加载、同一台服务器上的通道指纹两两不同（主机名按解析出的地址比，别名和 IP 视为同一台；解析不了时，账套号加快照后缀、或服务名加端口相同也拒绝）、每条通道都分到用例、不在业务时间内（或带了 `--allow-daytime`）；不过就退出码 2。
+- **分片表（`shards.json` 第 2 版）。** 在第 1 版（`wave0`、`lanes`、`default_lane`）之外可写 `lane_classes`：把账套选项不同的一组通道归成一类，例如 `{"full": {"lanes": ["lane3"], "everywhere": [用例名…]}}`。类里的通道是可选的：命令行没给时，归属它们的用例回到 `default_lane`；给了时，`everywhere` 里的用例除在归属通道跑一次外，在这一类到场的每条通道各再跑一次。`everywhere` 放结果取决于账套选项的关键业务（应收应付、总账凭证、票据、质检模板、带货位和批次的库存），各账套的选项不同，每个都要实测。缺省通道不能列进类里；一条通道只能属于一个类；`everywhere` 不能含第 0 波。顶层还可写 `everywhere`（用例名列表）：登录之后每条通道都要跑的用例（如 `compat`），除归属通道外在到场的每条通道再跑一遍，规则同类里的 `everywhere`，另外不能含 `tail` 里的独占用例。第 1 版文件写 `lane_classes`、顶层 `everywhere` 拒绝。起子进程之前先查：各通道配置能加载、同一台服务器上的通道指纹两两不同（主机名按解析出的地址比，别名和 IP 视为同一台；解析不了时，账套号加快照后缀、或服务名加端口相同也拒绝）、每条通道都分到用例、不在业务时间内（或带了 `--allow-daytime`）；不过就退出码 2。
 - **固定用例（`pinned`、`tail`，第 2 版）。** `"pinned": {"lane2": [用例名…]}` 列固定在某条通道的用例：依赖本通道造数、要临时改账套选项或只认测试账套（`testAccounts`）的放在可造数通道，依赖某条通道的历史数据的放在那条通道；反过来核对「非测试账套登录前 403 `test_account_only`（或总开关未打开时 `feature_disabled`）」的 `*-test-only` 用例和写入策略用例（`wp-*`）放在对应的通道。`"tail": {"lane2": ["ia-post-period-end-live", "periods-unclose-reclose", "ia-voucher-post-cycle"]}` 是本通道最后跑的独占用例（存货记账月结、反结账再结账、存货核算制单），须是该通道 `lanes` 名单的最后几条、顺序一致，在登记表里也要注册在最后（实际按登记表顺序跑，不是最后几条时分线打印警告）。两者都只能写必到的通道（不能写类里的通道），用例须已列在该通道的 `lanes` 里，同一用例不能固定两处，`tail` 里的不必再列进 `pinned`；违反任一条加载即拒绝。重算分片表不动固定用例，只重分其余的。新用例要固定时把名字同时加进 `lanes` 和 `pinned`，并在用例的单元测试里断言它在 `pinned` 里（参照 `test_casespec_flip.py`）。
 - **已知必然 N/A（`known_na`）。** `{"lane2": {"openings-arap-cycle": "原因…"}}` 登记已知在归属通道上必然 N/A 的用例，这些不再触发合并报告的提醒；按通道列用例名和原因，原因必填；第 1 版文件写 `known_na`、或写了分片表里没有的通道都拒绝加载；重算分片表时原样保留（登记表已没有、或现属第 0 波的用例去掉）。
 - 每条通道一个 `run_e2e` 子进程（工作目录是仓库根，配置里的相对路径按仓库根解析），各自预检、快照、部署、还原。子进程的输出直接写进各通道报告目录的 `multi-<时间>-<序号>-<随机>.log`，不经编排进程，编排进程断开（终端掉线）也不影响它们跑完、还原；子进程的 pid 和日志位置在合并报告目录的 `children.json`。终端只打印启动、结束和每分钟一行进度。某条通道提前中止（许可已满、桥 stopping），另一条照常跑到自己的还原。Ctrl-C 只转发一次给各子进程，还没启动的通道不再启动；`run_e2e` 进入还原阶段后屏蔽中断，直到报告写完，所以不会打断还原。不要强行结束。
 - 合并报告写在第一条 `--lane` 的报告目录下 `multi-<时间>-<序号>-<随机>/report.json` 和 `report.md`（与日志同名）：各通道一行汇总（账套、PASS/SKIP/N/A/FAIL、rollback_verified、用时），警告和失败原因，再列全部用例并注明通道，完整性在开头。各通道的报告按子进程最后打印的报告目录找；没打印时只在开跑之后该通道报告目录里恰好新出现一份报告时采用，多于一份就判这条通道没有报告。任一子进程退出码非 0 或判定不是 PASS、有 SKIP 或失败的用例、任一 `rollback_verified` 不是 true、各通道结果的并集缺登记表里的用例，结论就是 FAIL（退出码 1）。同一条用例在几条通道跑（第 0 波、`everywhere`），每条通道的结果都参与判定，任一通道失败即 FAIL；完整性只要求每条用例至少在一条通道有结果。第 0 波以外在几条通道跑过的用例另列「多通道用例」表（JSON 的 `spread`），各通道结果并排。非缺省通道上归属这条通道的用例出现 N/A 只记警告（JSON 的 `warnings`）：那条用例当初是在这条通道 PASS 才分过去的，N/A 说明数据变了，考虑重算分片表；`everywhere` 和第 0 波在别的通道多跑的那几遍出现 N/A 不提醒（`sparse_samples` 通道本来就可能没有这类单据）。
 - **多通道的同机注意事项。** 同一台服务器上同时跑几条通道时，两个桥的 `cleanOrphanTasks` 都必须保持缺省的 `false`：它们是同一个工作站名，打开后会互删对方的 QM 孤儿任务行。快照所在的盘要按每条通道各 2 GiB 以上留余量（预检各自只查 2 GiB）。一条通道的还原和另一条的用例可能重叠，SQL 负载会叠加；U8 并发登录许可要够用。
 - `multi` 不接受 `--in-session`（退出码 2），合并报告也不收 `mode` 为 `in-session` 的通道报告：会话内运行不能作为完整回归的结论。
-- **维护分片表。** 加了用例不必改分片表（自动落到 `default_lane`）；要重新按实测结果分配时，用各通道最近一次全量报告重算：`python -m co.e2e.shard_assign recompute --report main=<report.json> --report lane2=<report.json> [--report lane3=<report.json> …] --write`。不加 `--write` 只打印差异。第一份 `--report` 的通道成为缺省通道；必到的通道都要给报告；类里的通道没给报告就不分给它归属用例。每条用例只在报告 PASS 的通道里挑归属：只在一条通道 PASS 的归那条；几条都 PASS 的按报告里的用例耗时从长到短分配，让这几条通道里预计总时长（含各自准备、部署、还原，以及类通道上的 `everywhere` 用例）最长的那条尽量短；哪条都没 PASS 的归 `default_lane`。`everywhere` 用例的归属只在类外挑。`lane_classes` 原样保留；`pinned`、`tail` 里的用例留在原通道（`tail` 写在名单最后），打印每条通道固定了几条、其中本通道报告不是 PASS 的，登记表已没有或现属第 0 波的固定用例从名单里去掉并提示。先看打印的差异、各通道预计时长和「everywhere 用例在某通道不是 PASS」的提示，再加 `--write` 写回。每份报告都必须是全量轮次（缺用例时拒绝，确要按部分结果重算加 `--allow-partial`）。全量里 PASS 的用例可能依赖前面用例留下的数据，分到别的通道后不一定还能过，重分之后先跑一轮分片回归确认，再信这份分片表。分片表里有登记表已没有的用例名（改名、删除）或第 0 波与登记表不一致时只打印警告，照常分配。分片表里只有用例名和抽象通道名，不写账套号和路径。
+- **维护分片表。** 加了用例不必改分片表（自动落到 `default_lane`）；要重新按实测结果分配时，用各通道最近一次全量报告重算：`python -m co.e2e.shard_assign recompute --report main=<report.json> --report lane2=<report.json> [--report lane3=<report.json> …] --write`。不加 `--write` 只打印差异。第一份 `--report` 的通道成为缺省通道；必到的通道都要给报告；类里的通道没给报告就不分给它归属用例。每条用例只在报告 PASS 的通道里挑归属：只在一条通道 PASS 的归那条；几条都 PASS 的按报告里的用例耗时从长到短分配，让这几条通道里预计总时长（含各自准备、部署、还原，以及类通道上的 `everywhere` 用例）最长的那条尽量短；哪条都没 PASS 的归 `default_lane`。类里的 `everywhere` 用例的归属只在类外挑，类外没有 PASS 时仍归 `default_lane`（类线可能不在场）；顶层 `everywhere` 用例的归属在报告 PASS 的通道里挑（缺省通道优先），都没 PASS 归 `default_lane`。`lane_classes` 原样保留；`pinned`、`tail` 里的用例留在原通道（`tail` 写在名单最后），打印每条通道固定了几条、其中本通道报告不是 PASS 的，登记表已没有或现属第 0 波的固定用例从名单里去掉并提示。先看打印的差异、各通道预计时长和「everywhere 用例在某通道不是 PASS」的提示，再加 `--write` 写回。每份报告都必须是全量轮次（缺用例时拒绝，确要按部分结果重算加 `--allow-partial`）。全量里 PASS 的用例可能依赖前面用例留下的数据，分到别的通道后不一定还能过，重分之后先跑一轮分片回归确认，再信这份分片表。分片表里有登记表已没有的用例名（改名、删除）或第 0 波与登记表不一致时只打印警告，照常分配。分片表里只有用例名和抽象通道名，不写账套号和路径。
 
 #### 登录复用对比
 

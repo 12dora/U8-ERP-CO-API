@@ -1,7 +1,8 @@
-"""基础用例：健康检查、签名、名单外账套、登录、销售订单和发货单审核弃审。"""
+"""基础用例：健康检查、签名、名单外账套、登录、兼容性自检、销售订单和发货单审核弃审。"""
 
 from __future__ import annotations
 
+from co.e2e.casespec.compat import compat_cases
 from co.e2e.casespec.model import CaseSpec, Step, call, read_step
 
 
@@ -66,6 +67,7 @@ def smoke_cases(bag: dict) -> list[CaseSpec]:
         CaseSpec("bad-signature", "错误签名", (), (Step("badsig"),), False),
         CaseSpec("account-foreign", "名单外账套", (), (Step("accforeign"), Step("audit")), False),
         CaseSpec("login", "登录", (), (Step("login"),), False),
+        *compat_cases(),  # 登录之后，进第 1 波；只读
         _sale(),
         _dispatch(bag),
     ]

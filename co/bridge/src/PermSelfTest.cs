@@ -25,6 +25,7 @@ namespace U8Co
             PermCacheSelfTest.Run();
             // 字段权限（PermColumnSelfTest）。
             PermColumnSelfTest.Run();
+            PermReadSelfTest.Run();
             // 读权限收紧：凭证按科目整张过滤、水位不给金额、按部门过滤、幂等查询按操作员（ReadLeakSelfTest）。
             ReadLeakSelfTest.Run();
         }

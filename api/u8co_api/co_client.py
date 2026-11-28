@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
+import threading
+import time
 import urllib.parse
 from typing import Any
 
@@ -23,6 +26,8 @@ PERIODS_CLOSE = "/v1/periods/close"
 OPENINGS_POST = "/v1/openings/post"
 # 分流桥健康探测的读取超时（秒）。缺省桥的健康检查仍用 U8CO_BRIDGE_TIMEOUT。
 PROBE_READ_TIMEOUT = 8.0
+# 后台刷新 /healthz 的 bridge 字段时探测缺省桥的超时（秒，建连和读取各自不超过它）。
+HEALTH_WATCH_TIMEOUT = 3.0
 
 
 def is_long_call(path: str, payload: dict) -> bool:
@@ -60,6 +65,39 @@ class CoBridge:
         # 字段元数据：要签名，但不带账套和口令，桥不登录 U8。请求体固定为 {}。
         return self._roundtrip("POST", "/v1/meta", body_bytes({}), signed=True)
 
+    def compat_status(self, detail: bool = False) -> dict[str, Any]:
+        # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
+        return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}), signed=True)
+
+    def health_status(self, timeout: float = HEALTH_WATCH_TIMEOUT) -> int | None:
+        """未签名的 GET /u8co/v1/health 的 HTTP 状态码；连不上、超时或中断为 None。
+        只看状态码：读到响应头就关连接，不读响应体；整个探测（建连、发送、等响应头）最多 timeout 秒，
+        不是每次读写各 timeout 秒：到点由计时器关掉套接字，卡在慢响应头上也退得出来。
+        建连阶段（解析、connect）的计时器只是尽力而为：套接字建好之前关不到它，
+        所以连上后先核对截止时刻，已过就不再发 GET。
+        健康检查失败本身（503）不是错误。"""
+        try:
+            conn = _connection(self._parts, timeout)
+        except ApiError:
+            return None
+        timer = threading.Timer(timeout, _abort, (conn,))
+        timer.daemon = True
+        timer.start()
+        started = time.monotonic()
+        try:
+            conn.connect()
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                return None
+            _arm_read(conn, max(remaining, 0.05))
+            conn.request("GET", "/u8co/v1/health", headers={"Accept": "application/json", "Connection": "close"})
+            return conn.getresponse().status
+        except (http.client.HTTPException, TimeoutError, OSError):
+            return None
+        finally:
+            timer.cancel()
+            conn.close()
+
     def call(self, path: str, payload: dict) -> dict[str, Any]:
         password = payload.get("password")
         if not isinstance(password, str):
@@ -83,8 +121,8 @@ class CoBridge:
     def _send(
         self, method: str, path: str, body: bytes | None, headers: dict[str, str], timeout: float
     ) -> tuple[int, bytes]:
-        # 建连最多 5 秒。连上之后才按读取超时等桥：桥自己大约等 75 秒，长时操作等 iaCommandSeconds + 60 秒。
-        conn = _connection(self._parts)
+        # 建连最多 5 秒（超时设得更短时不超过它）。连上之后才按读取超时等桥：桥自己大约等 75 秒，长时操作等 iaCommandSeconds + 60 秒。
+        conn = _connection(self._parts, min(_CONNECT_TIMEOUT, timeout))
         sent = False
         try:
             conn.connect()
@@ -146,13 +184,13 @@ def _base(base_url: str) -> urllib.parse.SplitResult:
     return parts
 
 
-def _connection(parts: urllib.parse.SplitResult) -> http.client.HTTPConnection:
+def _connection(parts: urllib.parse.SplitResult, connect: float = _CONNECT_TIMEOUT) -> http.client.HTTPConnection:
     # http.client 不走 http_proxy，也不会改写 X-U8co-* 的大小写。
     port = _port(parts)
     host = parts.hostname or ""
     if parts.scheme == "https":
-        return http.client.HTTPSConnection(host, port, timeout=_CONNECT_TIMEOUT)
-    return http.client.HTTPConnection(host, port, timeout=_CONNECT_TIMEOUT)
+        return http.client.HTTPSConnection(host, port, timeout=connect)
+    return http.client.HTTPConnection(host, port, timeout=connect)
 
 
 def _port(parts: urllib.parse.SplitResult) -> int:
@@ -171,6 +209,17 @@ def _arm_read(conn: http.client.HTTPConnection, timeout: float) -> None:
     sock = conn.sock
     if sock is not None:
         sock.settimeout(timeout)
+
+
+def _abort(conn: http.client.HTTPConnection) -> None:
+    # 探测超时：关掉底层套接字，阻塞中的读写立刻出错返回。
+    sock = conn.sock
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
 
 
 def _sealed(payload: dict, password_enc: str) -> dict[str, object]:

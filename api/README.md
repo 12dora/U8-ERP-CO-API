@@ -9,5 +9,8 @@ U8+ CO 接口的 HTTP 服务（`u8co-api`，FastAPI）：对外发布 `/v1/co/*`
 单元测试（不连接桥或 U8）：
 
 ```bash
-cd api && uv run pytest -n auto
+scripts/test-api.sh --affected  # 在仓库根目录：只跑受改动影响的用例；--failed 重跑上次失败的
+cd api && uv run pytest -n auto  # 全量
 ```
+
+选测的用法与回退规则见 [`docs/testing.md`](../docs/testing.md)。

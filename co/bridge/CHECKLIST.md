@@ -100,7 +100,6 @@
 - 新的纯 SQL 路由要在 `RouteClass.cs` 登记；新的写路由要在 `DocLocks.KeysOf` 里有锁键（单据、来源、`new:<类型>`、总账 `gl:…`、档案 `arc:…`）。漏了就会和别的写线程并发改同一张单据或同一段编号。（`docs/architecture.md` §4）
 - 登录缓存的键带登录日期。不要为了命中率把日期去掉，否则会绕过 U8 的日期检查。（`docs/architecture.md` §4；`AuthCache.cs`）
 - 登录复用（`loginReuse`）打开时登录对象会留给下一笔请求。任何 by-ref 登录槽（`Init`、`Transact` 等把 `login` 按引用交给组件的调用）都要先 `ctx.DropLogin()` 或经 `LoginBack`；改写登录对象属性、可能在请求连接上留下未结束事务的新路径同样先 `ctx.DropLogin()`。登录子系统 QM、AR、AP 的请求由 `StaExec.KeepAfter` 一律不放回，确认无副作用之前不要去掉。（`docs/architecture.md`「登录复用」；`LoginCache.cs`、`StaExec.cs`、`WorkContext.cs`）
-
 - U8 登录一律经 `U8Session.Open`（或 `LoginCache.Acquire`），用完 `Dispose`，不要另起 `clsLogin`：「登录状态不是 0」自愈（`WedgedLogin`）靠它登记某操作员的在用和进行中的登录，绕过去会把桥自己的冲突误判成卡住、换掉写线程。（`docs/architecture.md`「登录状态不是 0 自愈」；`U8Session.cs`、`WedgedLogin.cs`）
 - SCM 失败动作若全部为重启，第二步按无限次（仍隔 30 分钟）；有非重启条目时仍留一次给看门狗；停止过程中的结束进程不计入失败链（仅限本桥在 `OnStop` 返回前自己报已停止成功的那次，其余一律记，宁可多记；桥自己结束进程一律走 `StopGuard.Kill(…, kind)`、崩溃走 `StopGuard.NoteCrash`，不要另调 `WedgedRestart.RecordFailure` 或 `Environment.FailFast`）。（`docs/configuration.md`「登录状态不是 0 自愈」；`docs/architecture.md`「超时和看门狗」；`WedgedState.cs`、`StopGuard.cs` 的 `StopExit`）
 
@@ -109,6 +108,7 @@
 - 列表 SQL：`TOP (?)` 带整数参数，日期 `CONVERT(date, ?, 23)`，rowversion 输出 `CONVERT(varchar(20), CONVERT(bigint, ufts))`、比较 `CONVERT(binary(8), CONVERT(bigint, ?))`，水位 `MIN_ACTIVE_ROWVERSION() - 1` 在查询前取。（`docs/u8-notes.md` §13）
 - SQL 只用参数 `?`。调用方的输入不拼进 SQL 文本。表名和列名只来自 `VoucherKind`，不要用来路字符串当标识符。（`docs/architecture.md` §5）
 - 聚合子查询不要引用外层查询的列，否则 SQL Server 报 8124。相关条件写在子查询的 `WHERE` 里，`SUM` 只读子查询自己连接上的表。发票删除的残留检查用内层发货行的 `iTB`，不要写外层别名上的 `itb`；比较时加上 `0.000001`，并只统计已复核发票。（`docs/u8-notes.md` §13）
+- 字符串转日期写 `CONVERT(date, ?, 23)`；要 datetime 时再包一层 `CONVERT(datetime, CONVERT(date, ?, 23))`。`CONVERT(datetime, ?, 23)` 在 U8 的 SQL Server 上报「从字符串转换日期和/或时间时，转换失败」。
 
 ## 响应与错误码
 
@@ -121,13 +121,12 @@
 ## 门禁
 
 - C#（`co/**/*.cs`）：文件非空非注释行不超过 500，函数 NLOC 不超过 60，圈复杂度不超过 10，参数不超过 6。Python：文件不超过 400（`test_*.py` 不超过 800），函数不超过 60，圈复杂度不超过 10，参数不超过 5。没有基线，已有文件超限同样失败，超了就拆开。（`CONTRIBUTING.md`）
-- 停在 C# 5：不用 `?.`、`$""`、`nameof`、表达式体成员、`out var`、元组、模式匹配、`using static`。晚绑定 COM 只走 `ComUtil.*`，不引用互操作程序集。（`CONTRIBUTING.md` §4）
+- 停在 C# 5：不用 `?.`、`$""`、`nameof`、表达式体成员、`out var`、元组、模式匹配、`using static`。晚绑定 COM 只走 `ComUtil.*`，不引用互操作程序集。（`CONTRIBUTING.md` §5）
 - 提交前对改过的 `.cs` 跑 `python3 scripts/quality/cs_metrics.py`，对改过的 Python 跑 `uvx ruff@0.16.9 check --config ruff.toml`。lizard 的退出码不是 0 时，即使标准输出看起来像 CSV，也要判失败。（`CONTRIBUTING.md`）
 - 不要写 `# noqa` 或 `ruff: noqa`，除非同一行写明为什么必须豁免、谁同意的。不要跑 `ruff check --add-noqa`。（`CONTRIBUTING.md`）
 
 ## 实测
 
-- 文档里没有写过的 COM 调用，先在测试账套核对，再写进 `docs/u8-notes.md` 和桥。不要在正式账套上试，代码里也不要把任何账套写进白名单。（`CONTRIBUTING.md` §1、§5）
+- 文档里没有写过的 COM 调用，先在测试账套核对，再写进 `docs/u8-notes.md` 和桥。不要在正式账套上试，代码里也不要把任何账套写进白名单。（`CONTRIBUTING.md` §1）
 - 写操作只在可恢复的测试账套里做，测试删掉自己新建的单据。例外：蓝字发票复核再弃复之后，删除可能因已复核开票数量残留而 409，记了账的凭证也不做取消记账，这两类测试后用备份恢复测试账套。（`docs/testing.md` §3）
 - 不要部署第三方 U8 封装包，也不要把那类程序或代码拷进本仓库。（`CONTRIBUTING.md` §1）
-- 字符串转日期写 `CONVERT(date, ?, 23)`；要 datetime 时再包一层 `CONVERT(datetime, CONVERT(date, ?, 23))`。`CONVERT(datetime, ?, 23)` 在 U8 的 SQL Server 上报「从字符串转换日期和/或时间时，转换失败」。

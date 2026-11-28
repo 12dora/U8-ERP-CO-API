@@ -10,6 +10,8 @@ from u8co_api.errors import ApiError
 
 # 所有分流桥合计最多等这么久；单个桥的读取超时见 co_client.PROBE_READ_TIMEOUT（建连 5 秒）。
 PROBE_DEADLINE = 10.0
+# 桥健康检查里的兼容性自检字段（摘要、差异条数、最近探测时间），原样带上。
+COMPAT_KEYS = ("compat", "compat_changes", "compat_checked_at")
 
 
 class RouteProbes:
@@ -55,4 +57,7 @@ class RouteProbes:
         wedged = reply.get("wedged_logins") if isinstance(reply, dict) else None
         if isinstance(wedged, dict):
             item["wedged_logins"] = wedged
+        # 桥的兼容性自检摘要；值由 CoRouteHealth 校验，不认的丢掉。
+        if isinstance(reply, dict):
+            item.update({key: reply[key] for key in COMPAT_KEYS if key in reply})
         return item

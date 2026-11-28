@@ -84,6 +84,32 @@ function Get-SqlResources {
     return @($items | Sort-Object Name)
 }
 
+# res 下的 .txt（兼容性自检的引用清单 res/compat-refs.txt，由 scripts/gen-compat-refs.py 生成）同样作为清单资源嵌入，
+# 逻辑名 res/<文件名>.txt。只认 res 下一层、扩展名小写 .txt，与 sql 的规则分开。
+function Get-TextResources {
+    $dir = Join-Path $here "res"
+    if (-not (Test-Path -LiteralPath $dir)) {
+        throw "缺少 res 目录"
+    }
+    $root = [System.IO.Path]::GetFullPath($here).TrimEnd("\") + "\"
+    $items = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -eq ".txt" })) {
+        $full = Assert-UnderStaging $file.FullName
+        if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "资源文件不在 bridge 目录下: $full"
+        }
+        $name = $full.Substring($root.Length).Replace("\", "/")
+        if ($name.Split("/").Count -ne 2 -or $file.Extension -cne ".txt" -or $full.Contains(",")) {
+            throw "资源文件只能放在 res\ 下一层、扩展名小写 .txt、路径不含逗号: $full"
+        }
+        $items += [pscustomobject]@{ Path = $full; Name = $name }
+    }
+    if ($items.Count -eq 0) {
+        throw "res 下没有 .txt"
+    }
+    return @($items | Sort-Object Name)
+}
+
 function New-CscArgs($Out, $Files, $Resources) {
     $cscArgs = @(
         "/nologo",
@@ -139,7 +165,7 @@ $files = Get-SourceList
 $outDir = Assert-UnderStaging (Join-Path $here "out")
 [void][System.IO.Directory]::CreateDirectory($outDir)
 $out = Assert-UnderStaging (Join-Path $outDir "u8co-bridge.exe")
-$resources = Get-SqlResources
+$resources = @(Get-SqlResources) + @(Get-TextResources)
 $cscArgs = New-CscArgs $out $files $resources
 $rsp = Write-CscResponse $csc $outDir $cscArgs
 & $csc ("@" + $rsp)

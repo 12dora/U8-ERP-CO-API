@@ -1,9 +1,12 @@
 """/v1/co 路由和只给已认证调用方看的 OpenAPI 文档。"""
 
 import copy
+import functools
 import inspect
+import threading
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.openapi.utils import get_openapi
 
 from u8co_api.auth import Caller, caller_key
 from u8co_api.co_access import access_note, access_of
@@ -18,6 +21,7 @@ from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单、取消制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
+from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账（测试账套）
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单（测试账套）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
@@ -34,10 +38,12 @@ from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_service import ensure_co, run_health
 from u8co_api.co_table import ROUTES, TAG_CO
 from u8co_api.deps import current_caller as _caller
+from u8co_api.http import UnicodeJSONResponse
 
 _ERROR_CODES = (400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504)
 _ERRORS = {code: {"model": ErrorBody} for code in _ERROR_CODES}
 _METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
+_DOCUMENT_LOCK = threading.Lock()
 ACCESS_KEY = "x-u8co-access"
 # 全部 POST 路由（注册顺序即文档顺序）。GET 的 health、meta 另外注册。
 POST_ROUTES = (
@@ -58,6 +64,7 @@ POST_ROUTES = (
     + GL_TRANSFER_ROUTES
     + AI_ROUTES
     + LOOKUP_ROUTES
+    + COMPAT_ROUTES
     + IC_WRITE_ROUTES
     + MGMT_ROUTES
     + PERM_ROUTES
@@ -193,11 +200,20 @@ def describe(accounts: tuple[str, ...]) -> str:
 
 
 def register_co_routes(app: FastAPI) -> None:
+    app.router.routes.extend(_co_router().routes)
+
+
+@functools.cache
+def _co_router() -> APIRouter:
+    # 路由只经 request.app.state 取配置、桥和限流，与具体应用无关：每个进程只建一次
+    # （每条路由的 pydantic 建模约 10 ms，一百多条约 1.5 s）。include_router 会在各应用首个请求时重建，省不下来。
+    # 共享的路由不读 app.dependency_overrides（本项目不用）；响应类在这里显式给出，与应用缺省一致。
+    router = APIRouter(default_response_class=UnicodeJSONResponse)
     for route in POST_ROUTES:
-        _add_post(app, route)
+        _add_post(router, route)
     # 字段元数据（GET，不带账套和口令）。
-    register_meta(app, _ERRORS, co_slot(META_ACTION))
-    app.add_api_route(
+    register_meta(router, _ERRORS, co_slot(META_ACTION))
+    router.add_api_route(
         "/v1/co/health",
         co_health,
         methods=["GET"],
@@ -211,7 +227,7 @@ def register_co_routes(app: FastAPI) -> None:
         dependencies=[Depends(co_health_slot)],
         openapi_extra={ACCESS_KEY: access_of("co:health")},
     )
-    app.add_api_route(
+    router.add_api_route(
         "/v1/openapi.json",
         co_openapi,
         methods=["GET"],
@@ -222,6 +238,7 @@ def register_co_routes(app: FastAPI) -> None:
         operation_id="coOpenApi",
         dependencies=[Depends(_caller)],
     )
+    return router
 
 
 def co_slot(action: str):
@@ -254,7 +271,18 @@ def co_openapi(request: Request) -> dict:
 
 
 def co_document(app: FastAPI) -> dict:
-    document = copy.deepcopy(app.openapi())
+    # 加锁：冷进程上并发的首批请求只生成一次（生成约 2 s，functools.cache 本身不防并发重复计算）。
+    with _DOCUMENT_LOCK:
+        cached = _co_document(app.title, app.version, app.openapi_version)
+    document = copy.deepcopy(cached)
+    document.setdefault("info", {})["description"] = describe(app.state.settings.accounts)
+    return document
+
+
+@functools.cache
+def _co_document(title: str, version: str, openapi_version: str) -> dict:
+    # 只由进程内共用的 /v1/co 路由决定（账套说明除外，由 co_document 按应用填）：每个进程生成一次。
+    document = get_openapi(title=title, version=version, openapi_version=openapi_version, routes=_co_router().routes)
     paths = {path: item for path, item in document.get("paths", {}).items() if path.startswith("/v1/co/")}
     _stamp_security(paths)
     document["paths"] = paths
@@ -266,14 +294,12 @@ def co_document(app: FastAPI) -> dict:
     document_dry_run(paths, document["components"]["schemas"])
     if not str(document.get("openapi", "")).startswith("3.1"):
         document["openapi"] = "3.1.0"
-    info = document.setdefault("info", {})
-    info["description"] = describe(app.state.settings.accounts)
     _strip_examples(document)
     return document
 
 
-def _add_post(app: FastAPI, route) -> None:
-    app.add_api_route(
+def _add_post(router: APIRouter, route) -> None:
+    router.add_api_route(
         route.path,
         _endpoint(route),
         methods=["POST"],

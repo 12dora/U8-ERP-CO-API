@@ -22,5 +22,8 @@
   "serializeWrites": true,
   "loginReuse": false,
   "loginReuseOffHours": { "days": "1-6", "start": "08:00", "end": "20:00" },
-  "wedgedLoginRecycle": 2
+  "wedgedLoginRecycle": 2,
+  "compatIntervalMinutes": 60,
+  "compatDailyDb": true,
+  "compatPatchVendors": ["用友", "yonyou", "ufida"]
 }

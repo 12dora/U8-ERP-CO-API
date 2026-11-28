@@ -129,6 +129,8 @@ namespace U8Co
             object ret;
             // 制单人由桥写成登录操作员的姓名（调用方不能自带）；U8 Save 不填会报「制单人不能为空」。
             SoDom.SetAttr(dom, "cMaker", user);
+            // 创建系统时间：所有销售单据的新建路径都经此处，取数据库服务器当前时间（SaStamp）。
+            SaStamp.Created(ctx, dom);
             string vtid = "";
             try
             {

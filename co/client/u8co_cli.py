@@ -446,6 +446,8 @@ def _run(parsed: argparse.Namespace) -> dict[str, Any]:
         return client.health()
     if parsed.command == "meta":
         return client.meta()
+    if parsed.command == "compat" and parsed.compat_command == "status":
+        return client.compat_status(parsed.detail)  # 同 meta：不要账套和口令
     handler = _HANDLERS.get(parsed.command) or _gl_arc_handler(parsed.command) or _report_handler(parsed.command)
     handler = handler or _assist_handler(parsed.command)
     if handler is None:

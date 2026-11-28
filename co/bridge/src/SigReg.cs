@@ -13,6 +13,8 @@ namespace U8Co
         public string Server = "";
         public bool Managed;
         public string CodeBase = "";
+        // .NET 组件 InprocServer32 的 Assembly 值（程序集全名；装在 GAC、没有 CodeBase 时兼容性自检按它比较）。
+        public string AssemblyName = "";
         public string TypeLibPath = "";
         // 非空表示组件缺失（ProgID 未注册、没有服务器、文件不存在）。
         public string Missing;
@@ -83,6 +85,7 @@ namespace U8Co
                 || NamedValue(key + @"\InprocServer32", "Assembly") != null;
             if (comp.Managed)
             {
+                comp.AssemblyName = NamedValue(key + @"\InprocServer32", "Assembly") ?? "";
                 comp.CodeBase = LocalPath(NamedValue(key + @"\InprocServer32", "CodeBase"));
                 if (comp.CodeBase.Length > 0 && !File.Exists(comp.CodeBase))
                 {

@@ -36,7 +36,7 @@
 - **参数。** SQL 脚本顶部是 `:setvar`，值是尖括号占位，不改就在首个批次的检查里失败。`:setvar` 的优先级高于 `sqlcmd -v`，所以要改文件里的值（或复制一份改），不要只在命令行传。SSMS 里执行要打开「SQLCMD 模式」。
 - **执行。** `sqlcmd -S <SQL 实例> -E -b -f 65001 -i <脚本>`。脚本是 UTF-8（中文注释和报错），`-f 65001` 让 sqlcmd 按 UTF-8 读；不加时按系统代码页读，中文报错会变乱码。脚本开头是 `:on error exit`，任何一批出错就停；写入在一个事务里（`SET XACT_ABORT ON`），失败整体回滚。末尾的 `SELECT` 是核对结果，按脚本头部的说明看。
 - **可以重跑。** 已存在的跳过或按键覆盖。
-- **补丁重放。** `replay-patches.ps1` 先用 `-WhatIf` 看清单；正式执行要 `-BackupConfirmed`，连接串只从环境变量 `U8_PATCH_CS` 取。每个补丁文件一个事务，出错停在那个文件，之前已提交的文件不回滚。执行前它扫一遍全部脚本，列出写三段名（`库.架构.对象`、`库..对象`）的批次（含 `CREATE` 和 `SELECT … INTO`）：对 `UFSystem` 的 `INSERT` / `UPDATE` / `MERGE` 是补丁里已知的可重复执行的定义 upsert，标「提示」照常执行（DBEnginSys 也会执行）；对 `UFSystem` 的其他写法（`DELETE`、`DROP`、`TRUNCATE`、`CREATE`、`SELECT … INTO`、`ALTER`、`EXEC`）标「拒绝」，加 `-Force` 才标「放行」照常执行；写目标两个库、`tempdb`、`UFSystem` 之外其他库的一律「拒绝」，`-Force` 也不放行。有「拒绝」时正式执行一个文件都不跑就停，`-WhatIf` 只列出。识别只看写语句后紧跟的对象名，是清单不是安全边界。
+- **补丁重放。** `replay-patches.ps1` 先用 `-WhatIf` 看清单；正式执行要 `-BackupConfirmed`，连接串取环境变量 `U8_PATCH_CS`（或参数 `-ConnectionString`），不写进文件。每个补丁文件一个事务，出错停在那个文件，之前已提交的文件不回滚。执行前它扫一遍全部脚本，列出写三段名（`库.架构.对象`、`库..对象`）的批次（含 `CREATE` 和 `SELECT … INTO`）：对 `UFSystem` 的 `INSERT` / `UPDATE` / `MERGE` 是补丁里已知的可重复执行的定义 upsert，标「提示」照常执行（DBEnginSys 也会执行）；对 `UFSystem` 的其他写法（`DELETE`、`DROP`、`TRUNCATE`、`CREATE`、`SELECT … INTO`、`ALTER`、`EXEC`）标「拒绝」，加 `-Force` 才标「放行」照常执行；写目标两个库、`tempdb`、`UFSystem` 之外其他库的一律「拒绝」，`-Force` 也不放行。有「拒绝」时正式执行一个文件都不跑就停，`-WhatIf` 只列出。识别只看写语句后紧跟的对象名，是清单不是安全边界。
 
 ## 不在这里的
 

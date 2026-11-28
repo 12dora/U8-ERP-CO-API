@@ -7,7 +7,7 @@
 
 include = ["api/**/*.py", "co/**/*.py", "events/**/*.py", "mcp/**/*.py", "scripts/scan-public.py", "scripts/docs/**/*.py", "scripts/tests/**/*.py"]
 
-exclude = [".git", ".ruff_cache", "__pycache__", ".venv", "venv"]
+exclude = [".git", ".ruff_cache", "__pycache__", ".venv", "venv", "api/tools/testmap"]
 
 [lint]
 select = ["C901", "PLR0912", "PLR0913", "PLR0915"]

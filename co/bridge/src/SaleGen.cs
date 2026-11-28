@@ -13,7 +13,7 @@ namespace U8Co
         const string RefHead = "select * from sale_RefSOVouch_T where id=?";
         const string RefBody = "select * from sale_RefSOVouch_B where isosid=?";
         const string IdSql = "select top 1 DLID from DispatchList where cDLCode=? order by DLID desc";
-        const string HeadSkip = "id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
+        internal const string HeadSkip = SaStamp.Cols + ",id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
             + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode";
         const string BodySkip = "autoid,dlid,idlsid,id,editprop,ufts,corufts,cbsysbarcode,ifhquantity,ifhnum,"
             + "ifhmoney,ikpquantity,ikpnum,ikpmoney,foutquantity,cscloser";
@@ -37,7 +37,7 @@ namespace U8Co
         const string InvRefHead = "select * from Sales_FHD_T where dlid=?";
         const string InvRefBody = "select * from Sales_FHD_W where idlsid=?";
         const string InvIdSql = "select top 1 SBVID from SaleBillVouch where cSBVCode=? order by SBVID desc";
-        const string InvHeadSkip = "sbvid,csbvcode,dlid,cdlcode,ufts,cmaker,cverifier,cchecker,dverifydate,ivtid,"
+        internal const string InvHeadSkip = SaStamp.Cols + ",sbvid,csbvcode,dlid,cdlcode,ufts,cmaker,cverifier,cchecker,dverifydate,ivtid,"
             + "cvouchtype,ddate,editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode,bfirst,cinvalider";
         const string InvBodySkip = "autoid,sbvid,dlid,editprop,ufts,corufts,cbsysbarcode,isettlequantity,isettlenum,"
             + "foutquantity,foutnum,fsalecost,fsaleprice,ikpquantity,ikpnum,ikpmoney,cbdlcode";

@@ -200,7 +200,7 @@ namespace U8Co
                 read == null ? 0 : read.Queued,
                 running,
                 SigCheck.HealthSummary(),
-                LicenseHealth(),
+                CompatState.HealthFragment() + LicenseHealth(),
                 LoginCache.HealthFragment() + PermCache.HealthFragment(),
                 WritePolicy.HealthFragment(),
                 ReadOnlyGate.HealthFragment(),

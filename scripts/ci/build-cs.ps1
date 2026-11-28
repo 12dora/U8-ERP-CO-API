@@ -67,11 +67,30 @@ function Get-SqlResourceArgs([string]$Bridge) {
     return $out
 }
 
+# 与 co/bridge/build.ps1 相同：res/*.txt（兼容性自检的引用清单）作为清单资源嵌入，逻辑名如 res/compat-refs.txt。
+function Get-TextResourceArgs([string]$Bridge) {
+    $root = [System.IO.Path]::GetFullPath($Bridge).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $Bridge "res") -File -Recurse | Where-Object { $_.Extension -ceq ".txt" })
+    if ($files.Count -eq 0) {
+        throw "res 下没有 .txt"
+    }
+    $out = @()
+    foreach ($file in ($files | Sort-Object FullName)) {
+        $name = $file.FullName.Substring($root.Length).Replace("\", "/")
+        if ($name.Split("/").Count -ne 2 -or $file.FullName.Contains(",")) {
+            throw "资源文件只能放在 res/ 下一层且路径不含逗号: $($file.FullName)"
+        }
+        $out += ("/resource:" + $file.FullName + "," + $name)
+    }
+    return $out
+}
+
 function Build-Bridge([string]$Csc, [string]$Dir) {
     $bridge = Join-Path $RepoRoot "co/bridge"
     $out = Join-Path $Dir "u8co-bridge.exe"
     $extra = @("/reference:System.ServiceProcess.dll", "/reference:System.Data.dll", "/reference:System.Transactions.dll")
     $extra += Get-SqlResourceArgs $bridge
+    $extra += Get-TextResourceArgs $bridge
     Invoke-Csc $Csc $out $extra (Get-CsSource (Join-Path $bridge "src"))
     Copy-Item -LiteralPath (Join-Path $bridge "u8co-bridge.exe.config") -Destination $Dir -Force
     return $out

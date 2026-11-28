@@ -138,8 +138,7 @@ namespace U8Co
             DomRows.Set(dom, row, "editprop", "M");
             DomRows.Set(dom, row, "cmodifier", User(ctx));
             DomRows.Set(dom, row, "dmoddate", LoginDate(ctx));
-            string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-            DomRows.Set(dom, row, "dmodifysystime", now);
+            SaStamp.Modified(ctx, dom, row, DomRows.Schema(dom), true);
         }
 
         static void BlankEdit(object body)

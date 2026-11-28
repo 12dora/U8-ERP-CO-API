@@ -96,8 +96,8 @@ namespace U8Co
             _prefix = cfg.ListenPrefix;
             _http = new HttpServer(cfg);
             _http.Start();
-            // COM 签名自检：后台跑一次，不阻塞启动
-            SigCheck.StartBackground();
+            // 兼容性自检（含 COM 签名自检）：后台线程，启动时一轮、之后按 compatIntervalMinutes，不阻塞启动
+            CompatWorker.Start(cfg);
             ClearStartupError();
         }
 
@@ -245,6 +245,11 @@ namespace U8Co
                 Console.WriteLine(WritePolicy.Describe(cfg));
                 Console.WriteLine(AuditLogRetention.Describe(cfg));
                 Console.WriteLine(AuditLogCompression.Describe(cfg));
+                string[] compat = CompatRules.Describe(cfg);
+                for (int i = 0; i < compat.Length; i++)
+                {
+                    Console.WriteLine(compat[i]);
+                }
                 string[] extra = LicenseRules.Describe(cfg);
                 for (int i = 0; i < extra.Length; i++)
                 {
@@ -377,6 +382,7 @@ namespace U8Co
 
         public static void Stop()
         {
+            CompatWorker.Stop();
             if (_http != null)
             {
                 _http.Stop();

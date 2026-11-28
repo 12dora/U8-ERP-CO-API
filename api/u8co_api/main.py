@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
 from fastapi import FastAPI, Request
 
+from u8co_api.bridge_watch import BridgeWatch
 from u8co_api.calllog import configure_audit, install_audit
 from u8co_api.co_client import BridgeRoutes, build_bridge, build_routes
 from u8co_api.co_clock import set_zone
@@ -28,6 +31,8 @@ class AppDeps:
     co_routes: BridgeRoutes | None = None
     co_limit: Limit | None = None
     co_global_limit: Limit | None = None
+    # /healthz 的 bridge 字段的后台探测；缺省按配置建（CO 未配置时没有）。
+    bridge_watch: BridgeWatch | None = None
 
 
 def create_app(deps: AppDeps | None = None) -> FastAPI:
@@ -40,6 +45,7 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
         title="u8co-api",
         version=_version(),
         default_response_class=UnicodeJSONResponse,
+        lifespan=_lifespan,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -53,10 +59,26 @@ def create_app(deps: AppDeps | None = None) -> FastAPI:
     return app
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # 后台探测缺省桥，随应用启动、停止。
+    watch = app.state.bridge_watch
+    if watch is not None:
+        watch.start()
+    try:
+        yield
+    finally:
+        if watch is not None:
+            watch.stop()
+
+
 def healthz(request: Request) -> dict:
-    # 只说明进程活着，不访问桥，也不访问身份提供方。
+    # 只说明进程活着，不访问桥，也不访问身份提供方：bridge 是后台线程最近一次探测缺省桥的结果。
     settings = request.app.state.settings
     body = {"ok": True, "configured": settings.enabled and settings.configured}
+    watch = request.app.state.bridge_watch
+    if watch is not None:
+        body["bridge"], body["bridge_checked_at"] = watch.snapshot()
     # 配了分流时只报分流桥个数：这个端点不要令牌，不列账套号。
     routed = len(request.app.state.co_routes.entries)
     if routed:
@@ -81,7 +103,21 @@ def _install_state(app: FastAPI, settings: Settings, chosen: AppDeps) -> None:
         rpm=1_000_000,
         concurrency=_positive(settings.concurrency),
     )
+    app.state.bridge_watch = _watch(app, settings, chosen.bridge_watch)
     _prefetch(app.state.jwks)
+
+
+def _watch(app: FastAPI, settings: Settings, injected: BridgeWatch | None = None) -> BridgeWatch | None:
+    # 没启用或没配好时一律没有后台探测（含注入的）：/healthz 与以前完全一样，也不会去探测桥。
+    if not settings.enabled or not settings.configured:
+        return None
+    return injected if injected is not None else BridgeWatch(lambda: _probe(app))
+
+
+def _probe(app: FastAPI) -> int | None:
+    # 每次取当前的缺省桥，不在建应用时绑定：换了桥对象也探测新的。
+    bridge = app.state.co_bridge
+    return bridge.health_status() if bridge is not None else None
 
 
 def _positive(value: int) -> int:

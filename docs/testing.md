@@ -9,7 +9,7 @@
 | 在你自己的 U8 测试账套上手工验证（第 3 节） | 你的测试环境 | 是，只用测试账套 |
 | 自动回归 `co/e2e`（第 4 节） | 开发机经 SSH 驱动你的 U8 测试服务器 | 是，只用专用测试账套，结束时快照还原 |
 
-贡献者在自己的测试账套上，按第 3 节的公开步骤或第 4 节的自动回归验证改动（`CONTRIBUTING.md`）；账套、操作员和数据由贡献者自行准备。自动回归需要的服务器条件较多（见 4.1），不具备时用第 3 节。
+贡献者在自己的测试账套上，按第 3 节的公开步骤或第 4 节的自动回归验证改动（`CONTRIBUTING.md`）；开发中的日常验证只跑受影响的单元测试（第 1 节），自动回归在提交前 / 发版前跑一次；账套、操作员和数据由贡献者自行准备。自动回归需要的服务器条件较多（见 4.1），不具备时用第 3 节。
 
 ## 1. 离线单元测试
 
@@ -17,13 +17,25 @@
 
 | 组件 | 命令 |
 | --- | --- |
-| API 服务 | `cd api && uv run pytest -n auto` |
+| API 服务 | 日常 `scripts/test-api.sh --affected`（选测见下）；发版前 / CI 全量 `cd api && uv run pytest -n auto` |
 | Python 客户端 | `uv run --no-project --python 3.12 --with cryptography python -m unittest discover -s co/client/tests -t .` |
 | MCP 服务 | `python3 -m unittest discover -s mcp/tests -t mcp`（只用标准库，Python 3.10 及以上） |
 | 事件服务 | `cd events && uv run pytest`（假桥、假 Redis） |
 | 桥 | Windows 上 `pwsh scripts/ci/build-cs.ps1`：编译并运行 `--selftest` |
 | 仓库脚本（公开前扫描） | `python3 -m unittest discover -s scripts/tests` |
 
+- API 测试数量多，日常开发用 `scripts/test-api.sh` 只跑受改动影响的用例，发版前跑全量（CI 也是全量）：
+
+  ```bash
+  scripts/test-api.sh --affected   # 开发中：相对 HEAD 的改动（含未提交、未跟踪）影响到的用例
+  scripts/test-api.sh --failed     # 修完后：只重跑上次失败的用例；可与 --affected 合用取并集
+  scripts/test-api.sh              # 发版前：全量，等价于 cd api && uv run pytest -n auto
+  ```
+
+  - 「用例 → 执行过的源文件」映射由 coverage 记录，存在 `api/.testmap/`（已忽略）；映射缺失、只是部分映射或超过 24 小时（`TESTMAP_MAX_AGE_H`），全量运行会顺带重建；映射也可来自夜间刷新的共享库（`TESTMAP_STORE`）；本机和共享库都没有映射时 `--affected` 回退全量并提示 `scripts/test-api.sh --map`。
+  - `--list` 只打印选择，不运行；`-x` 等其余参数原样传给 pytest。
+  - 改到 `pyproject.toml`、`uv.lock`、选测工具与配置（`api/testmap.toml`）、应用构建代码（`u8co_api/main.py`、`co_routes.py` 的路由装配），选中超过全量的 60%，或映射只是部分映射时，自动回退全量并说明原因。
+  - 只看 `api/` 内的改动：被测试读取的 `mcp/u8co_mcp/routes.json`、`co/bridge/src/ArcCusCol.cs` 改了之后请跑全量。
 - 客户端测试单进程较慢，可改用 pytest 并行：`uv run --no-project --python 3.12 --with cryptography --with pytest --with pytest-xdist python -m pytest -q -n auto co/client/tests`。
 - API 测试中有一条核对 `mcp/u8co_mcp/routes.json` 与 API 路由表一致。
 - 协议测试向量在 API、客户端和桥的 `--selftest` 中各有一份，修改时三处须同步（`architecture.md`「桥协议」）。
@@ -40,15 +52,19 @@ $exe = "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe"
 & $exe --check-config
 & $exe --check-signatures
 & $exe --check-signatures --strict   # 有不通过项时退出码 2
+$root = "$env:ProgramData\U8Co\u8co"
+& $exe --check-compat --root $root                # U8 兼容性自检（服务器侧各范围），输出 JSON；必须给 --root
+& $exe --check-compat --root $root --strict       # 摘要不是 ok 时退出码 2
 ```
 
 | 命令 | 检查内容 | 退出码 |
 | --- | --- | --- |
 | `--selftest` | 密钥派生、口令解密、签名的测试向量，以及桥内部各模块的自检。不连 U8、不读 `secret.hex` | 0 通过，1 失败 |
 | `--check-config` | 加载 `config.json` 和密钥，做与服务启动相同的全部检查（运行目录与文件权限、白名单、各开关），并打印生效的取值 | 0 通过，1 失败 |
+| `--check-compat` | U8 兼容性自检的服务器侧各范围（COM 签名、组件与程序集文件、EAI 报文文件、已装补丁）与已接受的基线比较，打印状态 JSON。只读：不登录 U8、不写注册表，不需要停服务；账套库结构探测要登录，用 `compat/check` | 0；带 `--strict` 且摘要不是 `ok` 时 2 |
 | `--check-signatures` | 对桥用到的每个 ProgID 读取已注册的类型库，与桥内置的期望表对比成员、参数个数、可选尾参数和按引用位置。只读：不创建对象、不登录 U8、不写注册表，不需要停服务 | 0；带 `--strict` 且有不通过项时 2 |
 
-`--check-signatures` 输出一行 JSON：`summary` 为 `ok` 或 `mismatch:<n>`，`features` 按功能列出状态和受影响的路由。每行状态为 `ok`、`mismatch`、`missing`（ProgID 未注册或组件文件不存在）或 `unknown`（读不到类型库，通常是 .NET 组件）。U8 升级或打补丁之后应先运行一次。服务启动后也会在后台运行一次，结果见健康检查的 `signatures` 字段和 `meta` 的 `features.signatures`。
+输出格式、各状态的含义和服务启动后的后台自检见 [快速开始](getting-started.md)「2.5 签名自检」。U8 升级或打补丁之后应先运行一次 `--check-signatures`，再看兼容性自检（`--check-compat`，或经 API `compat/status`）；核对无误后用 `--compat-accept` 接受新基线，步骤见 [configuration.md](configuration.md)「兼容性自检」。
 
 ## 3. 在你自己的 U8 测试账套上验证
 
@@ -248,3 +264,13 @@ $RUN co.e2e.session close --keep               # 核对无误后保留造数结�
 - 看门狗：到点还没还原，服务器上的计划任务自己停桥、还原、启桥。会话忘了 `close` 也一样。
 - 路径和权限：只在 `server.remote_root` 之下写文件，不碰 U8 安装目录及其所在盘；不改桥的 `config.json`、`secret.hex`，不删审计日志；SSH 用户不应是你不信任的账户（它能改回归脚本）。
 - 同一时刻只有一个所有者（`run` 或 `session`）持有一条通道；标记还在、或还有快照、看门狗时，回归和 `session open` 都会拒绝。
+
+### 4.8 兼容性自检用例 `compat`
+
+`compat` 在登记表里紧跟 `login`，串行跑时先于其余用例；并行跑（`--jobs`）时与其他不冲突的用例同在 `login` 之后的一波，可能与它们同时进行，它只依赖 `login` 成功，不写账套。对测试账套调一次 `compat/check`（只读，登录一次，测试操作员须是账套主管），不改账套、不需要还原。
+
+- 通过：调用成功，响应形状对，且 `signatures`（COM 签名自检）范围不是 `drift`。签名不符就是桥与当前 U8 对不上，必须先处理。
+- 说明里记 `summary`、各范围的状态和差异总数。组件、程序集、EAI 文件、补丁和账套库结构与基线不同只是告警（`summary` 为 `drift`），不影响结果；新装的通道没有基线，各范围为 `new`，同样通过。
+- 桥回 404（旧版桥没有这条路由）记 N/A；其余 HTTP 错误（含操作员不是账套主管的 403）记 FAIL。
+- 任何通道都能跑，用例本身不依赖测试数据。分片表顶层的 `everywhere` 列了它，每条通道都跑一遍，所以每条通道都校验桥的 COM 签名。显式选用例时（`--cases`）与所有要登录的用例一样须同时列 `health,login`（如 `--cases health,login,compat`），不会自动补；只列 `compat` 会因登录未成功而 SKIP。
+- 观察型用例：PASS 时报告里保留 `summary`、各范围状态和差异总数，不只是用例标题。`--changed-since` 在改了桥的 `Compat*.cs`、`Sig*.cs`，客户端、API 的兼容性自检文件时选中它。

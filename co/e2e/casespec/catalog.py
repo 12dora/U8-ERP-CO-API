@@ -23,6 +23,7 @@ from co.e2e.casespec.report_trace import trace_cases
 from co.e2e.casespec.arc_gl import glarc_cases
 from co.e2e.casespec.qm_write import qmi_cases
 from co.e2e.casespec.sale_red_invoice import rs_cases
+from co.e2e.casespec.sale_red_out import ro_cases
 from co.e2e.casespec.so_lock import lock_cases
 from co.e2e.casespec.pu_red_chain import redpur_cases
 from co.e2e.casespec.stock_other_docs import sm_cases
@@ -139,7 +140,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 不良品处理单参照检验单生单、审核弃审、删除；不良品处理单修改；生产订单修改替换替代料
     # （都自建自删，失败时尽力补偿）
     later += qm_reject_cases() + qm_reject_update_cases() + purchase_in_qm_reject_cases() + mo_subs_replace_cases()
-    later += rs_cases()  # 红字销售发票参照退货单
+    later += rs_cases() + ro_cases()  # 红字销售发票、红字销售出库参照退货单
     later += redpur_cases()  # 红字采购链路
     later += lock_cases()  # 销售订单 / 采购订单锁定、解锁
     later += sm_cases()  # 形态转换单、调拨申请单、盘点单

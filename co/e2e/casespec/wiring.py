@@ -31,6 +31,8 @@ from co.e2e.casespec.qm_write import QMI_BUILDERS
 from co.e2e.casespec.qm_write_sql import QMI_PACKS, has_qmi, qmi_samples, qmi_sql
 from co.e2e.casespec.sale_red_invoice import RS_BUILDERS
 from co.e2e.casespec.sale_red_invoice_sql import RS_PACKS, has_rs, rs_samples, rs_sql
+from co.e2e.casespec.sale_red_out import RO_BUILDERS
+from co.e2e.casespec.sale_red_out_sql import RO_PACKS, has_ro, ro_samples, ro_sql
 from co.e2e.casespec.so_lock_sql import LOCK_PACKS, has_lock, lock_samples, lock_sql
 from co.e2e.casespec.pu_red_chain import REDPUR_BUILDERS
 from co.e2e.casespec.pu_red_chain_sql import REDPUR_PACKS, has_redpur, redpur_samples, redpur_sql
@@ -69,6 +71,8 @@ EDIT_PACKS += LOCK_PACKS
 EDIT_PACKS += REDPUR_PACKS
 # 红字销售发票参照退货单（sale_red_invoice）同样汇到这里；用例在 catalog 里另列（sale_red_invoice.rs_cases）。
 EDIT_PACKS += RS_PACKS
+# 红字销售出库参照退货单（sale_red_out）；用例在 catalog 里另列（sale_red_out.ro_cases）。
+EDIT_PACKS += RO_PACKS
 # 形态转换单、调拨申请单、盘点单（stock_other_docs）同样汇到这里；用例在 catalog 里另列（stock_other_docs.sm_cases）。
 EDIT_PACKS += SM_PACKS
 # 调拨单参照调拨申请单（transfer_gen）；用例在 catalog 里另列（transfer_gen.tg_cases）。
@@ -89,6 +93,7 @@ _BUILDER_SETS += (MOC_BUILDERS, BOMW_BUILDERS)
 _BUILDER_SETS += (QMI_BUILDERS,)
 _BUILDER_SETS += (REDPUR_BUILDERS,)
 _BUILDER_SETS += (RS_BUILDERS,)
+_BUILDER_SETS += (RO_BUILDERS,)
 _BUILDER_SETS += (SM_BUILDERS,)
 _BUILDER_SETS += (TG_BUILDERS,)
 # 生产订单修改（mo_update）：挑单沿用 MOC_PACKS；用例在 catalog 里另列（mo_update.mou_cases）。
@@ -116,6 +121,7 @@ _READERS = (
     (has_redpur, redpur_sql),
     (has_lock, lock_sql),
     (has_rs, rs_sql),
+    (has_ro, ro_sql),
     (has_sm, sm_sql),
     (has_tg, tg_sql),
     (has_mou, mou_sql),
@@ -151,7 +157,7 @@ def edit_sql(name: str, doc_id: str, bag: dict[str, str]) -> str:
 
 
 def edit_samples() -> list[tuple[str, str]]:
-    rows = rs_samples() + sa_mod_samples() + pu_mod_samples() + stock_edit_samples() + stock_misc_samples()
+    rows = rs_samples() + ro_samples() + sa_mod_samples() + pu_mod_samples() + stock_edit_samples() + stock_misc_samples()
     rows += edit_arap_samples() + misc_samples() + mo_samples() + moc_samples() + bomw_samples()
     rows += lock_samples()
     rows += sm_samples()

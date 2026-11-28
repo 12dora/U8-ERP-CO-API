@@ -186,14 +186,23 @@ namespace U8Co
 
         public static ApiResult List(WorkContext ctx, ArcReq req)
         {
+            object conn = ctx.Conn;
+            string watermark = req.Kind.Ts == null ? null : Rows.Scalar(conn, ArcRead.WatermarkSql, null);
+            List<object> args = new List<object>();
+            string sql = ListSql(ctx, req, args);
+            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, args.ToArray(), req.Limit + 1);
+            return ApiResult.Ok(ArcReadRo.Page(req, rows, watermark));
+        }
+
+        // 一页列表的 SQL 和参数（自检也调：不连库）。
+        internal static string ListSql(WorkContext ctx, ArcReq req, List<object> args)
+        {
             ArcKind k = req.Kind;
             ArcPair p = Of(k);
-            object conn = ctx.Conn;
-            string watermark = k.Ts == null ? null : Rows.Scalar(conn, ArcRead.WatermarkSql, null);
-            List<object> args = new List<object>();
             args.Add(req.Limit + 1);
             StringBuilder sql = new StringBuilder("SELECT TOP (?) ").Append(p.CodeExpr()).Append(" AS code, h.");
             sql.Append(k.NameCol).Append(" AS name, h.").Append(p.Col1).Append(" AS class_code");
+            ArcListExtra.AppendFlags(sql, req);
             if (k.Ts != null)
             {
                 sql.Append(", CONVERT(varchar(20), CONVERT(bigint, h.").Append(k.Ts).Append(")) AS ufts");
@@ -209,8 +218,7 @@ namespace U8Co
             // 数据权限：客户收货地址按客户，客户存货对照按客户和存货。
             PermHook.Where(sql, args, ctx, "h");
             sql.Append(" ORDER BY h.").Append(p.Col1).Append(", h.").Append(p.Col2);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql.ToString(), args.ToArray(), req.Limit + 1);
-            return ApiResult.Ok(ArcReadRo.Page(req, rows, watermark));
+            return sql.ToString();
         }
 
         // after 拆成两段，与 ORDER BY (第一列, 第二列) 同序：第一列更大，或第一列相同而第二列更大。

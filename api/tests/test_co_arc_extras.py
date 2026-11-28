@@ -1,4 +1,4 @@
-"""archives/list extras: keys_only forwarding and the end_date / disabled response fields."""
+"""archives/list extras: keys_only forwarding, end_date / disabled, bank-account and account leaf response fields."""
 
 from __future__ import annotations
 
@@ -65,9 +65,43 @@ def test_keys_only_response_has_code_and_ufts_only() -> None:
     assert listed.json()["items"] == [{"code": "C001", "ufts": "25328063"}]
 
 
+class _ColsBridge(FakeBridge):
+    def call(self, path: str, payload: dict) -> dict:
+        self.calls.append((path, payload))
+        if payload["archive"] == "account":
+            items = [{"code": "1001", "name": "科目A", "leaf": True}, {"code": "10", "name": "科目B", "leaf": False}]
+        else:
+            bank = {"code": "P900001:6222000001", "name": "开户行A", "class_code": "P900001", "bank_code": "001"}
+            bank.update(account_name="文本A", default=True)
+            empty = {"code": "P900001:6222000002", "name": "开户行B", "class_code": "P900001", "bank_code": ""}
+            empty.update(account_name="", default=False)
+            null = {"code": "P900001:6222000003", "name": "开户行C", "class_code": "P900001", "bank_code": None}
+            null.update(account_name=None, default=False)
+            items = [bank, empty, null]
+        return {"ok": True, "archive": payload["archive"], "items": items, "next": None, "watermark": None}
+
+
+@pytest.mark.parametrize("archive", ["customer_bank", "vendor_bank"])
+def test_list_passes_bank_account_fields(archive: str) -> None:
+    client = _client(_ColsBridge())
+    banks = client.post(_LIST, json=_auth(archive=archive)).json()["items"]
+    assert (banks[0]["account_name"], banks[0]["bank_code"], banks[0]["default"]) == ("文本A", "001", True)
+    # 空字符串原样返回，NULL 省略，false 保留。
+    assert (banks[1]["account_name"], banks[1]["bank_code"], banks[1]["default"]) == ("", "", False)
+    assert "account_name" not in banks[2] and "bank_code" not in banks[2]
+    assert banks[2]["default"] is False
+
+
+def test_list_passes_account_leaf() -> None:
+    accounts = _client(_ColsBridge()).post(_LIST, json=_auth(archive="account")).json()["items"]
+    assert [item["leaf"] for item in accounts] == [True, False]
+
+
 def test_openapi_documents_extras() -> None:
     schemas = _spec()["components"]["schemas"]
     assert schemas["ArcListIn"]["properties"]["keys_only"]
     item = schemas["ArcListItem"]["properties"]
     assert "end_date" in item
     assert "customer" in item["disabled"]["description"]
+    assert {"account_name", "bank_code", "default", "leaf"} <= set(item)
+    assert "account" in item["leaf"]["description"]

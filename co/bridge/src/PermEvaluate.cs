@@ -116,7 +116,7 @@ namespace U8Co
             }
         }
 
-        // 审计 action（ActionExtra 调用）：字段说明 meta_fields、权限快照 perm_snapshot、权限评估 perm_evaluate；其他路由返回 null。
+        // 审计 action（ActionExtra 调用）：字段说明 meta_fields、权限快照 perm_snapshot、权限评估 perm_evaluate、兼容性自检 compat_check；其他路由返回 null。
         static string MetaReadAction(string path)
         {
             if (path == MetaFieldsReq.Path)
@@ -127,13 +127,17 @@ namespace U8Co
             {
                 return PermSnapshot.Action;
             }
+            if (path == CompatRoute.CheckPath)
+            {
+                return CompatRoute.Action;
+            }
             return path == PermEvaluate.Path ? PermEvaluate.Action : null;
         }
 
-        // 不带 type 的只读元数据路由（Typeless）：幂等结果查询、字段说明、权限快照与评估。
+        // 不带 type 的只读元数据路由（Typeless）：幂等结果查询、字段说明、权限快照与评估、兼容性自检。
         static bool MetaReadPath(string path)
         {
-            return path == IdemGet.Path || path == MetaFieldsReq.Path || PermSnapshot.Owns(path);
+            return path == IdemGet.Path || path == MetaFieldsReq.Path || PermSnapshot.Owns(path) || path == CompatRoute.CheckPath;
         }
     }
 }
