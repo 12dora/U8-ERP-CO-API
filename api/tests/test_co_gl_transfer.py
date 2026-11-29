@@ -168,3 +168,22 @@ def test_existing_vouchers_pass_through() -> None:
     ok = _client(fake).post(_PNL, json=_auth(**_MONTH))
     assert ok.status_code == 200, ok.text
     assert ok.json()["existing"] == [{"sign": "转", "no": 30, "pack": "income"}]
+
+
+def test_pnl_refuses_confirm_unposted_and_passes_u8_message() -> None:
+    fake = _TransferBridge()
+    bad = _client(fake).post(_PNL, json=_auth(confirm_unposted=True, **_MONTH))
+    assert bad.status_code in (400, 422), bad.text
+    original = fake.call
+
+    def call(path: str, payload: dict) -> dict:
+        out = original(path, payload)
+        out["message"] = "9月之前有未记账凭证"
+        return out
+
+    fake.call = call
+    ok = _client(fake).post(_PNL, json=_auth(**_MONTH))
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["message"] == "9月之前有未记账凭证"
+    pnl = _spec()["paths"][_PNL]["post"]["description"]
+    assert "GL1510" not in pnl and "confirm_unposted" not in pnl and "U8 组件" in pnl

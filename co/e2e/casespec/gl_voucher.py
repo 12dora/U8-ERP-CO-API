@@ -83,12 +83,14 @@ def _load(checks: tuple) -> Step:
 
 
 def _drop() -> tuple[Step, ...]:
-    # 作废 → 删除 → 读取 404 → 库里没有行。
+    # 作废 → 删除 → 读取 404 → 库里没有凭证行，现金流量、凭证备注也没有残留（U8 应用服务的 DeleteVoucher 一并删除）。
     return (
         _gl("void", "key", _OK),
         _gl("delete", "key", (("deleted", "true"),)),
         _gl("load", "key", (), 404, "not_found"),
         _sql("rows", "0"),
+        _sql("cash_rows", "0"),
+        _sql("remark_rows", "0"),
     )
 
 
@@ -111,7 +113,8 @@ def _cycle() -> CaseSpec:
         _gl("sign", "key", (), 409),
         _load((("voucher.cashier", ""),)),
         _gl("void", "key", _OK),
-        _load((("voucher.void", "true"),)),
+        # U8 作废时把制单人改成作废的操作员（同一操作员，仍是本人）。
+        _load((("voucher.void", "true"), ("voucher.maker", "$opname"), ("voucher.checker", ""))),
         _gl("unvoid", "key", _OK),
         _load((("voucher.void", "false"),)),
     ) + _drop()
@@ -130,7 +133,7 @@ def _bank() -> CaseSpec:
         _load((("voucher.cashier", "$opname"),)),
         _gl("unsign", "key", _OK),
         _load((("voucher.cashier", ""),)),
-    ) + _drop() + (_sql("cash_rows", "0"),)
+    ) + _drop()
     return CaseSpec("gl-bank-cashflow", "银行凭证带现金流量：出纳签字取消后删除", (), steps, True, data=BANK_DATA)
 
 

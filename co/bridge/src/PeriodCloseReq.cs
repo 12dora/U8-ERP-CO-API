@@ -113,8 +113,10 @@ namespace U8Co
             return "write:period:" + PeriodModules.Code(mod) + (glReopen ? ":reopen" : ":close");
         }
 
-        // 同一模块的结账 / 取消结账串行；through 锁全部模块。请求体不合法时（登录前已 400）返回空。
-        public static string[] LockKeys(Dictionary<string, object> body)
+        // 同一模块的结账 / 取消结账串行；through 锁全部模块。涉及总账且经 U8 应用服务（glCloseViaService，不是预演）时另持
+        // "gl:post"：总账步骤调用服务时桥已放了 SQL 锁，不与记账、取消记账等持这把键的写入交错；预演和退回 SQL 时同 12f4f11。
+        // 请求体不合法时（登录前已 400）返回空。
+        public static string[] LockKeys(Dictionary<string, object> body, bool dry)
         {
             PeriodAsk ask;
             try
@@ -125,16 +127,19 @@ namespace U8Co
             {
                 return new string[0];
             }
-            if (!ask.Through)
+            List<string> keys = new List<string>();
+            for (int m = 0; m < PeriodModules.Count; m++)
             {
-                return new string[] { "period:" + PeriodModules.Code(ask.Mod) };
+                if (ask.Through || m == ask.Mod)
+                {
+                    keys.Add("period:" + PeriodModules.Code(m));
+                }
             }
-            string[] keys = new string[PeriodModules.Count];
-            for (int m = 0; m < keys.Length; m++)
+            if ((ask.Through || ask.Mod == PeriodModules.Gl) && GlCloseConfig.ViaService && !dry)
             {
-                keys[m] = "period:" + PeriodModules.Code(m);
+                keys.Add("gl:post");
             }
-            return keys;
+            return keys.ToArray();
         }
 
         // 用户决定：结账、取消结账（含预演）只对 config.json 的 testAccounts 里的账套开放，其余登录前 403。

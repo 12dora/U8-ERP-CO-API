@@ -91,6 +91,14 @@ def _cash_rows(year: str, key: GlKey) -> str:
     return _one("CONVERT(varchar(12), COUNT(*))", "FROM dbo.GL_CashTable AS c WHERE " + _cash_where(year, key))
 
 
+def _remark_rows(year: str, key: GlKey) -> str:
+    # 凭证备注（GL_CodeRemark）按年度、期间、类别字、凭证号；删除凭证后不该留行。
+    where = (
+        f"r.iyear = {_year(year)} AND r.iPeriod = {key.period} AND r.csign = N'{key.sign}' AND r.iNo_id = {key.no}"
+    )
+    return _one("CONVERT(varchar(12), COUNT(*))", "FROM dbo.GL_CodeRemark AS r WHERE " + where)
+
+
 def _cash_sign(year: str, key: GlKey) -> str:
     # 每一行现金流量的 csign 都已补成凭证类别字，且有配置的现金流量项目这一项。
     expr = f"""CONVERT(varchar(2), CASE WHEN COUNT(*) > 0
@@ -100,7 +108,13 @@ def _cash_sign(year: str, key: GlKey) -> str:
     return _one(expr, "FROM dbo.GL_CashTable AS c WHERE " + _cash_where(year, key))
 
 
-_GL_READ = {"rows": _rows, "void_rows": _void_rows, "cash_rows": _cash_rows, "cash_sign": _cash_sign}
+_GL_READ = {
+    "rows": _rows,
+    "void_rows": _void_rows,
+    "cash_rows": _cash_rows,
+    "remark_rows": _remark_rows,
+    "cash_sign": _cash_sign,
+}
 
 
 def gl_sql(name: str, year: str, key: GlKey) -> str:

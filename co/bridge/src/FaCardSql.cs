@@ -68,7 +68,7 @@ namespace U8Co
             string[] codes = new string[] { plan.Type, plan.Origin, plan.Status, plan.Method };
             for (int i = 0; i < Refs.Length; i++)
             {
-                Leaf(conn, Refs[i], codes[i]);
+                Leaf(conn, Refs[i], codes[i], FieldPath.Join("fields", Refs[i][3]));
             }
             string end = Rows.Scalar(conn, DeptSql, new object[] { plan.Dept });
             if (end == null)
@@ -82,17 +82,18 @@ namespace U8Co
             return Currency(conn, plan.Currency);
         }
 
-        static void Leaf(object conn, string[] spec, string code)
+        // 编码存在（spec 要求时还要是末级），否则 400（字段 at）；返回库里的编码写法。变动单（FaChangeValue）也用。
+        internal static string Leaf(object conn, string[] spec, string code, string at)
         {
-            string at = FieldPath.Join("fields", spec[3]);
             string head = "SELECT TOP 1 " + spec[1] + " AS c FROM " + spec[0] + " WHERE ";
-            if (Rows.Scalar(conn, head + spec[1] + "=?", new object[] { code }) == null)
+            string stored = Rows.Scalar(conn, head + spec[1] + "=?", new object[] { code });
+            if (stored == null)
             {
                 throw ArcReq.Bad(spec[2] + " " + code + " 不存在", at);
             }
             if (spec[4] != "1")
             {
-                return;
+                return stored.Trim();
             }
             string child = Rows.Scalar(conn, head + spec[1] + " LIKE ? ESCAPE '\\' AND " + spec[1] + "<>?",
                 new object[] { ArcRead.Like(code, false), code });
@@ -100,6 +101,7 @@ namespace U8Co
             {
                 throw ArcReq.Bad(spec[2] + " " + code + " 不是末级", at);
             }
+            return stored.Trim();
         }
 
         // 只收本位币：没给取本位币，给了必须等于本位币名称。

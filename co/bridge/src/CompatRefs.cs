@@ -5,7 +5,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 库结构探测的引用清单：桥的 SQL 里出现过的标识符（内嵌资源 res/compat-refs.txt，由 scripts/gen-compat-refs.py
+    // 库结构探测的引用清单：被引用的库对象名（表、视图、存储过程、函数；内嵌资源 res/compat-refs.txt，由 scripts/gen-compat-refs.py
     // 从源码生成，不手工维护）。多收的名字无害：探测只保留在库里真实存在的对象。
     internal static class CompatRefs
     {

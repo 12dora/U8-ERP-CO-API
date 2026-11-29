@@ -53,6 +53,16 @@ _IA_CLOSE = (
     " AND s.cVouType = N'24')) AS v;\n"
 )
 
+# 一行：该年该期总账的结账标志 bflag|bflag_GLGZ|账套总账选项 bAdjust（调整期，1 开、0 关或没有这一项）。
+_GL_CLOSE = (
+    "SET NOCOUNT ON;\n"
+    "SELECT N'ROW:' + CONVERT(nvarchar(1), CONVERT(int, ISNULL(m.bflag, 0)))"
+    " + N'|' + CONVERT(nvarchar(1), CONVERT(int, ISNULL(m.bflag_GLGZ, 0)))"
+    " + N'|' + CASE WHEN EXISTS (SELECT 1 FROM dbo.AccInformation a WHERE a.cSysID = N'GL' AND a.cName = N'bAdjust'"
+    " AND LTRIM(RTRIM(CONVERT(nvarchar(40), a.cValue))) IN (N'True', N'true', N'1')) THEN N'1' ELSE N'0' END AS v\n"
+    "FROM dbo.GL_mend m WHERE m.iyear = {y} AND m.iperiod = {m};\n"
+)
+
 
 def _checked(year: int, month: int) -> None:
     if type(year) is not int or type(month) is not int or not 1000 <= year <= 9999 or not 1 <= month <= 12:
@@ -77,9 +87,16 @@ def ia_close_sql(year: int, month: int) -> str:
     return _IA_CLOSE.format(y=year, m=month, n=month + 1)
 
 
+def gl_close_sql(year: int, month: int) -> str:
+    """一行：<bflag>|<bflag_GLGZ>|<bAdjust>，例如 1|1|0。"""
+    _checked(year, month)
+    return _GL_CLOSE.format(y=year, m=month)
+
+
 def live_close_samples() -> list[tuple[str, str]]:
     return [
         ("live-ia-extra", ia_extra_sql(2026, 10)),
         ("live-stock-month", stock_month_sql(2026, 9)),
         ("live-ia-close", ia_close_sql(2026, 9)),
+        ("live-gl-close", gl_close_sql(2026, 9)),
     ]

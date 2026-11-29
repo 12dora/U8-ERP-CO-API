@@ -26,7 +26,7 @@ namespace U8Co
             Asm("UFIDA.U8.GL.Rules", "LZW"),
             Asm("UFIDA.U8.U8HttpPoolContext", "LServer"),
             Asm("UFSoft.U8.Framework.LoginContext", "Framework"),
-            // 汇兑损益结转（GlFxDto.Serialize）：凭证 JSON 用 U8 自己的 Newtonsoft.Json。
+            // 汇兑损益、期间损益结转（GlFxDto.Serialize）：凭证 JSON 用 U8 自己的 Newtonsoft.Json。
             Asm("Newtonsoft.Json", "Framework"),
             // 读许可总数（LicenseTotalsCall，在 LicenseDomain 的专用 AppDomain 里）：u8Home\Framework。
             Asm("UFSoft.U8.Framework.Login.BO", "Framework"),

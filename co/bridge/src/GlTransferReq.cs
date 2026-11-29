@@ -4,23 +4,29 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // gl/transfer/pnl、gl/transfer/custom的请求。Pnl 为真是期间损益结转（GL_bautotran.itype=30），否则自定义转账（itype=10）。
+    // gl/transfer/pnl、gl/transfer/custom 的请求。Pnl 为真是期间损益结转（GL_bautotran.itype=30），否则自定义转账（itype=10）。
     internal sealed class GlTransferAsk
     {
         public bool Pnl;
         public int Year;
         public int Period;
-        // 凭证日期；空串取该期间最后一天（U8 的结转凭证都是月末日期）。
+        // 凭证日期；空串取该期间最后一天（期间损益：月末晚于登录日期且登录日期在期间内时取登录日期，见 GlPnlCheck.VoucherDate）。
         public string Date = "";
         // 只生成这一个自定义转账序号（ctran_id）；空串为全部定义。
         public string TranId = "";
-        // 核对模式（只能和 dry_run 一起用）：余额里去掉本期已生成的同类结转凭证及其后的结转凭证，
-        // 不查结账、未记账、重复生成三道闸门，用来与 U8 已生成的凭证逐行核对。
+        // 核对模式（只能和 dry_run 一起用）：不查结账、未记账、重复生成三道闸门。自定义转账在余额里去掉本期已生成的同类结转凭证
+        // 及其后的结转凭证；期间损益由 U8 按当前已记账余额生成（不扣减），另列出本期已有的期间损益凭证（GlTransferPnlDone）。
         public bool Exclude;
 
         public string OutSign
         {
             get { return Pnl ? GlTransferReq.PnlSign : GlTransferReq.CustomSign; }
+        }
+
+        // U8 BalanceRule 的期间参数 yyyyMM。
+        public string YearMonth
+        {
+            get { return Year.ToString("0000", CultureInfo.InvariantCulture) + Period.ToString("00", CultureInfo.InvariantCulture); }
         }
 
         public string Title()

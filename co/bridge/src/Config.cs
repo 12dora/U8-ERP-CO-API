@@ -126,7 +126,11 @@ namespace U8Co
             // 通用报表（UAP，UapConfig）
             "uapReports",
             // 本机 U8 应用服务（汇兑损益结转保存凭证，GlFxConfig）
-            "u8AppServiceUrl", "u8AppServiceSeconds"
+            "u8AppServiceUrl", "u8AppServiceSeconds",
+            // 总账凭证状态操作经 U8 应用服务（GlStateConfig）
+            "glStateViaService",
+            // 总账月末结账经 U8 应用服务（GlCloseConfig）
+            "glCloseViaService"
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -151,6 +155,8 @@ namespace U8Co
             WedgedRules.Load(cfg, map);
             UapConfig.Load(map);
             GlFxConfig.Load(map);
+            GlStateConfig.Load(map);
+            GlCloseConfig.Load(map);
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
             CompatRules.Load(cfg, map);

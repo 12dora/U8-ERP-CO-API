@@ -15,6 +15,7 @@ namespace U8Co
             CheckXml();
             CheckPeriod();
             CheckWiring();
+            FaChangeValueSelfTest.Run();
         }
 
         static void CheckParse()
@@ -69,23 +70,25 @@ namespace U8Co
             Reject("fa rate no currency", With(Body(1, "1"), "exchange_rate", 2), "currency");
         }
 
-        // 只收实测通过的变动类型 1、2、11；其余 1 到 13 的类型一律 409（先于其他字段的校验）。
+        // 只收实测通过的变动类型；其余 1 到 13 的类型一律 409（先于其他字段的校验），消息同 12f4f11、指向 U8 客户端。
         static void CheckUnsupported()
         {
-            Eq("fa supported list", string.Join(",", Array.ConvertAll(FaChangeReq.Supported, delegate(int t) { return t.ToString(); })), "1,2,11");
+            Eq("fa supported list", string.Join(",", Array.ConvertAll(FaChangeReq.Supported, delegate(int t) { return t.ToString(); })),
+                "1,2,4,5,6,7,9,10,11");
+            int[] other = new int[] { 3, 8, 12, 13 };
             for (int type = 1; type <= FaChangeReq.Types; type++)
             {
-                Eq("fa supported " + type, FaChangeReq.IsSupported(type), type == 1 || type == 2 || type == 11);
+                Eq("fa supported " + type, FaChangeReq.IsSupported(type), Array.IndexOf(other, type) < 0);
             }
-            int[] other = new int[] { 3, 4, 5, 6, 7, 8, 9, 10, 12, 13 };
             for (int i = 0; i < other.Length; i++)
             {
-                ExpectState("fa unsupported " + other[i], Body(other[i], "1"));
+                ExpectState("fa unsupported " + other[i], other[i], Body(other[i], "1"));
             }
-            ExpectState("fa unsupported before fields", With(Without(Body(3, "x"), "reason"), "depts", new List<object>()));
+            ExpectState("fa unsupported before fields", 3, With(Without(Body(3, "x"), "reason"), "depts", new List<object>()));
+            Eq("fa unsupported text", FaChangeReq.Unsupported, "该变动类型暂不支持经接口办理，请在 U8 客户端操作");
         }
 
-        static void ExpectState(string name, Dictionary<string, object> body)
+        static void ExpectState(string name, int type, Dictionary<string, object> body)
         {
             try
             {

@@ -1,19 +1,22 @@
 """期间损益结转、自定义转账（gl/transfer/pnl、gl/transfer/custom，第二级写入）的核对。
 
-都在 U8 客户端做过结转的测试账套上跑：U8 自己做的结转凭证当标准答案。
-gl-transfer-pnl-parity：挑不晚于今年、本期凭证全部记账的最近一个有 U8 期间损益凭证的期间，读出这些凭证的分录 →
-  以该期间最后一天为登录日期预演 gl/transfer/pnl（exclude_existing：余额里去掉已生成的结转凭证）→ 桥算出的分录
-  （科目、部门、人员、客户、供应商、项目、借方、贷方）与 U8 的逐行比对（多重集合，金额为 0 的行不计）。
+期间损益结转由 U8 组件按收入、支出各生成一张（桥只核对、经 U8 应用服务保存），自定义转账由桥按定义计算。
+gl-transfer-pnl-parity：挑不晚于今年、本期凭证全部记账的最近一个有 U8 期间损益凭证的期间 →
+  以该期间最后一天为登录日期预演 gl/transfer/pnl（exclude_existing：不查结账、已做过，按当前已记账余额生成）→
+  余额已结平（409「没有需要结转的金额」）PASS；生成了凭证时：一到两张（pack income / expense 各至多一张）、各自借贷平衡、
+  detail.transfer.excluded 正好列出 U8 的那些期间损益凭证。
   桥 403 test_account_only / feature_disabled（账套不在 testAccounts 里或总开关未打开）时改跑不经桥的 SQL 口径（gl_transfer_sql.pnl_oracle_sql），
   一致记 N/A（说明里写明桥未核对），不一致 FAIL。
 gl-transfer-custom-parity：同样挑有 U8 自定义转账凭证的期间，预演 gl/transfer/custom（全部定义、exclude_existing），
   按摘要把桥算出的凭证与 U8 的对上，逐行比对；U8 有、桥没算出的 FAIL（说明带桥的跳过原因）；
   桥算出、U8 当期没做的定义只记在说明里。403 记 N/A。用到按年取数（QM(…,年,…)）的定义桥不生成（口径未经实证），
   挑期间和比对都去掉这些定义的凭证；U8 做过的自定义转账全是这类时记 N/A。
-gl-transfer-pnl-regen：今年总账未结账、U8 期间损益凭证未记账未审核、本期再没有别的未记账凭证的期间 →
-  先同上预演比对 → 作废、删除 U8 的期间损益凭证 → 经桥正式生成 → 新凭证的分录与原凭证逐行一致，标记照 U8
-  （coutsign、idoc=-1、coutno_id GL+13 位、coutsysname 为空、未记账）→ 再生成 409。不补偿，留给快照还原。
-  挑不到、403、U8 不许作废他人凭证（第一张作废被拒）记 N/A。
+gl-transfer-pnl-regen（生成一轮）：今年不晚于登录月份、总账未结账、除期间损益凭证外本期没有未记账凭证、已有的期间损益凭证
+  （如有）未记账未审核的最近一个期间 → 已有的期间损益凭证先读出分录、再作废、删除（不补偿，留给快照还原；第一张作废被拒记 N/A）→
+  预演：一到两张（pack income / expense）、各自借贷平衡（409 没有需要结转的金额等记 N/A）→ 经桥生成：响应 count 与张数一致、
+  pack 与预演相同、各张 out_no 与凭证号互不相同，回读每张每行 coutsign 期间损益、有凭证线索号 cpzchcode、idoc=-1、
+  同一个 GL+13 位的 coutno_id（实测如 GL0000000002672）且等于响应的 out_no、coutsysname 为空、未记账，分录与预演一致；
+  删过原凭证时全部分录与原凭证逐行一致（diff_lines，同 12f4f11）→ 再生成 409 state_mismatch（新凭证未记账，同 12f4f11 报未记账）→ 作废、删除这些凭证。挑不到、403 记 N/A。
 gl-transfer-test-only：非测试账套上预演本月期间损益结转应 403 test_account_only 或 feature_disabled；本账套是测试账套（不是 403）时 N/A。
 步骤 kind 为 "custom"，GL_TRANSFER_OPS 并入 ops_run。
 """
@@ -29,7 +32,7 @@ from co.e2e.casespec import gl_transfer_sql as q
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _Fail, _guard, _NotApplicable, _Run
-from co.e2e.casespec.gl_voucher_sql import gl_key
+from co.e2e.casespec.gl_voucher_sql import GlKey, gl_key
 from co.e2e.casespec.tier2 import TEST_ONLY, tier2_refused
 
 PNL = "/v1/gl/transfer/pnl"
@@ -150,17 +153,47 @@ def _oracle(run: _Run, year: int, period: int) -> None:
 def pnl_parity_body(run: _Run) -> tuple[str, str]:
     year, period = _month(run, q.PNL_SIGN)
     rows = _u8_vouchers(run, year, period, q.PNL_SIGN)
-    u8 = _u8_lines(run, year, period, rows)
     status, payload = _dry(run, PNL, year, period, last_day(year, period))
     if tier2_refused(status, payload):
         _oracle(run, year, period)
+    if (status, payload.get("code")) == (409, "state_mismatch") and _zero(payload):
+        return "PASS", f"{year}年{period}期：U8 按当前已记账余额生成为零，已有的 {len(rows)} 张期间损益凭证已结平"
     _refused(status, payload, "期间损益结转")
+    listed = _excluded(payload)
+    if listed != sorted(f"{row[0]}-{row[1]}" for row in rows):
+        raise _Fail(f"{year}年{period}期核对模式的 excluded {listed[:3]} 与 U8 的期间损益凭证不一致"[:240])
+    made = _made_vouchers(payload)
+    tail = f"U8 按当前余额另生成 {len(made)} 张 {sum(len(v[1]) for v in made)} 行（有结转后记账的凭证）"
+    return "PASS", f"{year}年{period}期：已有 {len(rows)} 张期间损益凭证列在 excluded，{tail}"
+
+
+def _excluded(payload: dict) -> list[str]:
+    """预演 detail.transfer.excluded 的凭证键「类别-凭证号」，排好序。"""
+    detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+    transfer = detail.get("transfer") if isinstance(detail.get("transfer"), dict) else {}
+    excluded = transfer.get("excluded") if isinstance(transfer.get("excluded"), list) else []
+    return sorted(f"{item.get('sign')}-{item.get('no')}" for item in excluded if isinstance(item, dict))
+
+
+def _zero(payload: dict) -> bool:
+    """余额已结平：桥 409「没有需要结转的金额」（U8 两类都没有生成分录）。"""
+    return "没有需要结转的金额" in str(payload.get("message") or "")
+
+
+def _made_vouchers(payload: dict) -> list[tuple[str, list[Line]]]:
+    """预演应是一到两张非空、各自借贷平衡的凭证，pack 是 income / expense 且不重复（收入在前）；返回 [(pack, 分录)]。"""
     made = bridge_vouchers(payload)
-    bridge = [line for voucher in made for line in _lines_of(voucher)]
-    problem = diff_lines(u8, bridge)
-    if problem:
-        raise _Fail(f"{year}年{period}期期间损益分录不一致：{problem}"[:240])
-    return "PASS", f"{year}年{period}期：桥算出 {len(made)} 张 {len(bridge)} 行，与 U8 的 {len(rows)} 张期间损益凭证逐行一致"
+    packs = [str(voucher.get("pack") or "") for voucher in made]
+    out = [(pack, _lines_of(voucher)) for pack, voucher in zip(packs, made, strict=True)]
+    ordered = packs in (["income"], ["expense"], ["income", "expense"])
+    if not ordered or any(not lines or _sums(lines)[0] != _sums(lines)[1] for _, lines in out):
+        raise _Fail(f"预演应是一到两张借贷平衡的期间损益凭证（收入在前）：pack {packs}，行数 {[len(x[1]) for x in out]}")
+    return out
+
+
+def _sums(lines: list[Line]) -> tuple[Decimal, Decimal]:
+    debit = sum((Decimal(line[-2]) for line in lines), Decimal(0))
+    return debit, sum((Decimal(line[-1]) for line in lines), Decimal(0))
 
 
 def _custom_month(run: _Run) -> tuple[int, int]:
@@ -208,43 +241,79 @@ def _drop_u8(run: _Run, period: int, rows: list[list[str]]) -> None:
         run.ok(DELETE, ident, f"删除 {row[0]}-{row[1]}")
 
 
-def _check_made(run: _Run, year: int, payload: dict) -> list[Line]:
+def _body(year: int, period: int) -> dict:
+    """不给 voucher_date：桥缺省月末，登录月份取登录日期（U8 不许凭证日期晚于系统日期）。"""
+    return {"fiscal_year": year, "period": period}
+
+
+def _preview(run: _Run, body: dict, note: str) -> list[tuple[str, list[Line]]]:
+    status, payload = run.send(PNL, dict(body, dry_run=True))
+    _refused_or_na(status, payload, note)
+    return _made_vouchers(payload)
+
+
+def _refused_or_na(status: int, payload: dict, note: str) -> None:
+    if (status, payload.get("code")) == (409, "state_mismatch"):
+        raise _NotApplicable(f"{note}本期不能结转期间损益（{payload.get('message')}）"[:240])
+    _refused(status, payload, "期间损益结转")
+
+
+def _check_made(run: _Run, year: int, payload: dict, packs: list[str]) -> list[tuple[GlKey, list[Line]]]:
     raw = payload.get("vouchers")
-    if not isinstance(raw, list) or not raw:
-        raise _Fail("生成的响应没有 vouchers")
-    lines: list[Line] = []
-    for item in raw:
-        key = gl_key(item.get("period"), item.get("sign"), item.get("no"))
-        marks = run.cell(q.marks_sql(year, key)).split("|")
-        n = marks[0] if marks else "0"
-        if n == "0" or marks != [n, n, n, n, n, "1", n]:
-            raise _Fail(f"{key.sign}-{key.no} 的标记不像 U8 的结转凭证：{'|'.join(marks)}")
-        lines += [u8_line(cell) for cell in run.cells(q.lines_sql(year, key))]
-    return lines
+    if not isinstance(raw, list) or payload.get("count") != len(packs) or len(raw) != len(packs):
+        raise _Fail(f"生成的响应应是 {len(packs)} 张凭证：count {payload.get('count')}")
+    got = [str(item.get("pack") or "") for item in raw if isinstance(item, dict)]
+    if got != packs:
+        raise _Fail(f"生成的 pack {got} 与预演 {packs} 不同")
+    outs = {str(item.get("out_no") or "") for item in raw}
+    nos = {(str(item.get("sign") or ""), str(item.get("no") or "")) for item in raw}
+    if len(outs) != len(raw) or len(nos) != len(raw):
+        raise _Fail(f"各张凭证的 out_no / 凭证号应互不相同：{sorted(outs)} {sorted(nos)}"[:240])
+    return [_check_one(run, year, item) for item in raw]
+
+
+def _check_one(run: _Run, year: int, item: dict) -> tuple[GlKey, list[Line]]:
+    key = gl_key(item.get("period"), item.get("sign"), item.get("no"))
+    run.undo.append((DELETE, {"period": key.period, "sign": key.sign, "no": key.no}, f"删除 {key.sign}-{key.no}"))
+    run.undo.append((VOID, {"period": key.period, "sign": key.sign, "no": key.no}, f"作废 {key.sign}-{key.no}"))
+    marks = run.cell(q.marks_sql(year, key)).split("|")
+    counts, out_no = marks[:8], marks[8] if len(marks) == 9 else ""
+    n = counts[0] if counts else "0"
+    if n == "0" or counts != [n, n, n, n, n, "1", n, n]:
+        head = "行数|期间损益|idoc|GL+13 位|制单系统|外部业务号|未记账|线索号"
+        raise _Fail(f"{key.sign}-{key.no} 的标记不像 U8 的期间损益凭证（{head}）：{'|'.join(counts)}")
+    if str(item.get("out_no") or "") != out_no:
+        raise _Fail(f"{key.sign}-{key.no} 响应的 out_no {item.get('out_no')} 与保存的 coutno_id {out_no} 不同"[:240])
+    return key, [u8_line(cell) for cell in run.cells(q.lines_sql(year, key))]
 
 
 def regen_body(run: _Run) -> tuple[str, str]:
     year = int(run.env.today[:4])
-    row = run.pick(q.regen_month_sql(year), 2)
+    row = run.pick(q.cycle_month_sql(year, int(run.env.today[5:7])), 2)
     if row is None:
-        raise _NotApplicable("今年没有总账未结账、U8 期间损益凭证未记账未审核、又没有别的未记账凭证的期间")
-    period = int(row[0])
-    rows = _u8_vouchers(run, year, period, q.PNL_SIGN)
-    u8 = _u8_lines(run, year, period, rows)
-    status, payload = _dry(run, PNL, year, period, run.env.today)
-    _refused(status, payload, "期间损益结转")
-    problem = diff_lines(u8, [line for voucher in bridge_vouchers(payload) for line in _lines_of(voucher)])
+        raise _NotApplicable("今年没有总账未结账、本期凭证（期间损益凭证除外）全部记账的期间")
+    period, note, u8 = int(row[0]), "", None
+    if row[1] != "0":
+        rows = _u8_vouchers(run, year, period, q.PNL_SIGN)
+        u8 = _u8_lines(run, year, period, rows)  # 删之前读出，重新生成后逐行比对（同 12f4f11）
+        _drop_u8(run, period, rows)
+        note = f"作废删除 U8 的 {row[1]} 张期间损益凭证（留给快照还原）；"
+    body = _body(year, period)
+    preview = _preview(run, body, note)
+    made = _check_made(run, year, run.ok(PNL, body, "经桥生成期间损益结转"), [pack for pack, _ in preview])
+    for (_, want), (key, saved) in zip(preview, made, strict=True):
+        problem = diff_lines(want, saved)
+        if problem:
+            raise _Fail(f"保存的 {key.sign}-{key.no} 与预演不一致：{problem}"[:240])
+    problem = diff_lines(u8, [line for _, saved in made for line in saved]) if u8 is not None else ""
     if problem:
-        raise _Fail(f"{year}年{period}期预演与 U8 不一致（未改账套）：{problem}"[:240])
-    _drop_u8(run, period, rows)
-    made = run.ok(PNL, {"fiscal_year": year, "period": period}, "经桥生成期间损益结转")
-    problem = diff_lines(u8, _check_made(run, year, made))
-    if problem:
-        raise _Fail(f"重新生成的凭证与原凭证不一致（留给快照还原）：{problem}"[:240])
-    status, again = run.send(PNL, {"fiscal_year": year, "period": period})
+        raise _Fail(f"重新生成的凭证与原 U8 凭证不一致（留给快照还原）：{problem}"[:240])
+    note += "分录与原凭证一致；" if u8 is not None else ""
+    status, again = run.send(PNL, body)
     if (status, again.get("code")) != (409, "state_mismatch"):
-        raise _Fail(f"再生成应 409 state_mismatch，实际 {status} {again.get('code')}（留给快照还原）")
-    return "PASS", f"{year}年{period}期：删掉 U8 的 {len(rows)} 张期间损益凭证后经桥重新生成，分录与标记一致，再生成 409"
+        raise _Fail(f"再生成应 409 state_mismatch，实际 {status} {again.get('code')} {again.get('message')}"[:240])
+    keys = "、".join(f"{key.sign}-{key.no}" for key, _ in made)
+    return "PASS", f"{year}年{period}期：{note}U8 生成 {keys}（{len(made)} 张），标记、线索号与预演一致，再生成 409，已作废删除"[:240]
 
 
 def test_only_body(run: _Run) -> tuple[str, str]:
@@ -275,11 +344,11 @@ def gl_transfer_cases() -> list[CaseSpec]:
     read = frozenset(("gl",))
     write = frozenset(("gl", "new:gl:转", "period:close"))
     specs = (
-        ("gl-transfer-pnl-parity", "gl_transfer_pnl_parity", "期间损益结转预演（去掉已生成的）与 U8 的期间损益凭证逐行一致", read,
-         (PNL,)),
+        ("gl-transfer-pnl-parity", "gl_transfer_pnl_parity", "期间损益结转核对模式预演：已结平为零，或收入、支出至多各一张且列出已有的凭证",
+         read, (PNL,)),
         ("gl-transfer-custom-parity", "gl_transfer_custom_parity", "自定义转账预演（去掉已生成的）与 U8 的凭证按摘要逐行一致", read,
          (CUSTOM,)),
-        ("gl-transfer-pnl-regen", "gl_transfer_pnl_regen", "删掉 U8 未记账的期间损益凭证后经桥重新生成，分录、标记一致，再生成 409",
+        ("gl-transfer-pnl-regen", "gl_transfer_pnl_regen", "期间损益结转一轮：U8 按收入、支出生成、标记与线索号照 U8、再生成 409、作废删除",
          write, (PNL, VOID, DELETE)),
         ("gl-transfer-test-only", "gl_transfer_test_only", "非测试账套上期间损益结转预演 403 test_account_only / feature_disabled", read, (PNL,)),
     )

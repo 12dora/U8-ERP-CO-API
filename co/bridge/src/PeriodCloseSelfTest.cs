@@ -25,6 +25,8 @@ namespace U8Co
             CheckStockBody();
             CheckIaText();
             CheckIaBody();
+            // 总账步骤经 U8 应用服务（PeriodGlSvcSelfTest）。
+            PeriodGlSvcSelfTest.Run();
         }
 
         static void CheckParse()
@@ -196,12 +198,23 @@ namespace U8Co
             item.Config = new BridgeConfig();
             item.Path = path;
             item.Body = Body("gl", 2026, 9, "close");
-            string[] keys = DocLocks.KeysOf(item);
-            Expect("period locks", Array.IndexOf(keys, "period:gl") >= 0 && Array.IndexOf(keys, WriteGate.Key) >= 0);
-            item.Body["through"] = true;
-            keys = DocLocks.KeysOf(item);
-            Expect("period through locks", string.Join(",", keys).StartsWith("period:pu,period:sa,", StringComparison.Ordinal));
+            CheckLocks(item);
             Expect("period not sql read", !RouteClass.IsSqlRead(item));
+        }
+
+        // 涉及总账（module=gl 或 through）经 U8 应用服务时另持 "gl:post"，预演和其他模块不持。item 进来时是总账结账。
+        static void CheckLocks(WorkItem item)
+        {
+            string[] keys = DocLocks.KeysOf(item);
+            Expect("period locks", Array.IndexOf(keys, "period:gl") >= 0 && Array.IndexOf(keys, "gl:post") >= 0
+                && Array.IndexOf(keys, WriteGate.Key) >= 0);
+            Expect("period reopen locks", string.Join(",", PeriodCloseReq.LockKeys(Body("gl", 2026, 9, "reopen"), false)) == "period:gl,gl:post");
+            Expect("period dry locks", string.Join(",", PeriodCloseReq.LockKeys(Body("gl", 2026, 9, "close"), true)) == "period:gl");
+            Expect("period pu locks", string.Join(",", PeriodCloseReq.LockKeys(Body("pu", 2026, 9, "close"), false)) == "period:pu");
+            item.Body["through"] = true;
+            string all = string.Join(",", DocLocks.KeysOf(item));
+            Expect("period through locks", all.StartsWith("period:pu,period:sa,", StringComparison.Ordinal)
+                && all.IndexOf("period:gl,gl:post", StringComparison.Ordinal) > 0);
         }
 
         // 库存月结：SQL 文本的关键条件（七种单据、假退料、三个期初标志、只取上月结存）、表名与参数。

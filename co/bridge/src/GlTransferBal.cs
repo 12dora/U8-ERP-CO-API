@@ -13,7 +13,7 @@ namespace U8Co
         public decimal Value;
     }
 
-    // 结转取数：已记账的期末余额（同 U8：期间损益、QM() 都只取已记账，所以要求本期凭证全部记账）。
+    // 自定义转账取数：已记账的期末余额（同 U8：QM() 只取已记账，所以要求本期凭证全部记账）。期间损益由 U8 取数（GlPnlNet）。
     // 不带辅助核算的末级科目取 GL_accsum.me，带辅助核算的取 GL_accass.me，按 cendd_c 定正负。
     // 核对模式（exclude_existing）再减去本期已生成的同类结转凭证及其后（同类别、凭证号更大）的结转凭证里已记账的分录。
     // 表名、列名是常量；科目编码、年度、期间、摘要只进参数。
@@ -36,12 +36,6 @@ namespace U8Co
             + " WHERE x.iyear=? AND x.iperiod=? AND ISNULL(x.iflag,0)<>1 AND " + LaterSql + " GROUP BY x.csign, x.ino_id"
             + " ORDER BY x.csign, x.ino_id";
         const int MaxRows = 200000;
-
-        // 期间损益：全部损益类末级科目。
-        public static List<GlTransferBalRow> Pnl(object conn, GlTransferAsk ask)
-        {
-            return Read(conn, ask, "c.cclass=N'" + ReportsMgmtPnlSql.PlClass + "'", new object[0], "");
-        }
 
         // 自定义转账：QM() 里出现的科目及其下级（非末级科目按下级合计）。digest 是该定义的摘要（核对模式按它认已生成的凭证）。
         public static List<GlTransferBalRow> Codes(object conn, GlTransferAsk ask, ICollection<string> codes, string digest)

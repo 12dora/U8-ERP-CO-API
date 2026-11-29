@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的结转补充部分：数据权限、自定义转账的前后依赖、期间损益补生成、部分保存的补救文案。
+    // --selftest 的结转补充部分：数据权限、自定义转账的前后依赖、期间损益已做过、部分保存的补救文案。
     // 不连库。由 GlTransferSelfTest.Run 调用。
     internal static class GlTransferFixSelfTest
     {
@@ -99,6 +99,7 @@ namespace U8Co
             Expect("month ok", GlTransferCustom.YearGate(ask, month) == null);
         }
 
+        // 本期已有期间损益凭证（同 12f4f11）：缺的那一类照常生成并列出已有的，同类或认不出类时 409，什么都不缺时 409。
         static void CheckDone()
         {
             GlTransferCodes codes = Codes();
@@ -106,44 +107,48 @@ namespace U8Co
                 && GlTransferPnlDone.PackOf(codes, "6602") == GlTransferPnl.Expense && GlTransferPnlDone.PackOf(codes, "4103") == null);
             List<string[]> existing = new List<string[]>();
             existing.Add(new string[] { "转-355", "转", "355", GlTransferPnl.Income });
-            GlTransferPlan plan = Plan(GlTransferPnl.Expense);
-            GlTransferPnlDone.Filter(plan, existing);
-            Dictionary<string, object> one = (Dictionary<string, object>)plan.Existing[0];
-            Expect("done completes missing", plan.Existing.Count == 1 && (int)one["no"] == 355);
-            Expect("done same pack", Status(delegate { GlTransferPnlDone.Filter(Plan(GlTransferPnl.Income), existing); }) == 409);
-            Expect("done nothing missing", Status(delegate { GlTransferPnlDone.Filter(Plan(null), existing); }) == 409);
+            List<object> into = new List<object>();
+            GlTransferPnlDone.Filter(Packs(GlTransferPnl.Expense), existing, into);
+            Dictionary<string, object> one = (Dictionary<string, object>)into[0];
+            Expect("done completes missing", into.Count == 1 && (int)one["no"] == 355 && (string)one["pack"] == GlTransferPnl.Income);
+            Expect("done same pack", Status(delegate { GlTransferPnlDone.Filter(Packs(GlTransferPnl.Income), existing, new List<object>()); }) == 409);
+            Expect("done nothing missing", Status(delegate { GlTransferPnlDone.Filter(Packs(null), existing, new List<object>()); }) == 409);
             existing[0][3] = GlTransferPnlDone.Unknown;
-            Expect("done unknown", Status(delegate { GlTransferPnlDone.Filter(Plan(GlTransferPnl.Expense), existing); }) == 409);
-            plan = Plan(GlTransferPnl.Income);
-            GlTransferPnlDone.Filter(plan, new List<string[]>());
-            Expect("done none", plan.Existing.Count == 0);
+            Expect("done unknown", Status(delegate { GlTransferPnlDone.Filter(Packs(GlTransferPnl.Expense), existing, new List<object>()); }) == 409);
+            into = new List<object>();
+            GlTransferPnlDone.Filter(Packs(GlTransferPnl.Income), new List<string[]>(), into);
+            Expect("done none", into.Count == 0);
+        }
+
+        static List<string> Packs(string pack)
+        {
+            List<string> list = new List<string>();
+            if (pack != null)
+            {
+                list.Add(pack);
+            }
+            return list;
         }
 
         static void CheckRemedy()
         {
-            GlTransferPlan plan = Plan(GlTransferPnl.Income);
+            GlTransferPlan plan = Plan(2);
             plan.Ask = new GlTransferAsk();
-            plan.Ask.Pnl = true;
-            GlTransferVoucher second = new GlTransferVoucher();
-            second.Pack = GlTransferPnl.Expense;
-            plan.Vouchers.Add(second);
             Expect("remedy none saved", GlTransferSave.Remedy(plan) == "");
             plan.Vouchers[0].Key = new GlKey();
             plan.Vouchers[0].Key.No = 5;
-            Expect("remedy pnl", GlTransferSave.Remedy(plan).IndexOf("gl/transfer/pnl", StringComparison.Ordinal) >= 0);
-            second.Key = new GlKey();
-            second.Key.No = 6;
+            Expect("remedy custom", GlTransferSave.Remedy(plan).IndexOf("自定义转账", StringComparison.Ordinal) >= 0);
+            plan.Vouchers[1].Key = new GlKey();
+            plan.Vouchers[1].Key.No = 6;
             Expect("remedy all saved", GlTransferSave.Remedy(plan) == "");
         }
 
-        static GlTransferPlan Plan(string pack)
+        static GlTransferPlan Plan(int count)
         {
             GlTransferPlan plan = new GlTransferPlan();
-            if (pack != null)
+            for (int i = 0; i < count; i++)
             {
-                GlTransferVoucher v = new GlTransferVoucher();
-                v.Pack = pack;
-                plan.Vouchers.Add(v);
+                plan.Vouchers.Add(new GlTransferVoucher());
             }
             return plan;
         }

@@ -4,12 +4,12 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 期间损益结转 gl/transfer/pnl、自定义转账 gl/transfer/custom（第二级写入，只对测试账套开放）。
-    // U8 的自动转账在 VB6 客户端里，没有可无界面调用的组件：桥按 GL_bautotran 的定义和已记账余额算出分录（GlTransferPnl、
-    // GlTransferCustom），保存走与 gl/vouchers/create 相同的凭证导入 U8PzInsert.Transact（它自己提交），保存后照 U8 生成的结转凭证
-    // 补标记（GlTransferSave：coutsign、coutno_id、idoc=-1、coutsysname 为空），在新连接上回读核对。
-    // 闸门（核对模式 exclude_existing 不查，它只能预演）：期间未结账、本期凭证全部记账（取数只取已记账）、本期没有做过同类结转
-    // （期间损益只差一张时补生成，见 GlTransferPnlDone）。数据权限同总账查询（GlTransferPerm），在算出任何金额之前查。
+    // 自定义转账 gl/transfer/custom（第二级写入，只对测试账套开放）。期间损益结转 gl/transfer/pnl 由 U8 组件生成，见 GlPnl。
+    // U8 的自定义转账生成没有可无界面调用的组件（GetTranCreateData 没有 itype=10 分支）：桥按 GL_bautotran 的定义和已记账余额
+    // 算出分录（GlTransferCustom），保存走与 gl/vouchers/create 相同的凭证导入 U8PzInsert.Transact（它自己提交），保存后照 U8
+    // 生成的结转凭证补标记（GlTransferSave：coutsign、coutno_id、idoc=-1、coutsysname 为空），在新连接上回读核对。
+    // 闸门（Gates，期间损益共用；核对模式 exclude_existing 不查，它只能预演）：期间未结账、本期凭证全部记账（取数只取已记账）。
+    // 数据权限同总账查询（GlTransferPerm），在算出任何金额之前查。
     // 预演（validate）在算完、校验完之后停在凭证导入之前，detail.transfer 是要生成的全部凭证和分录。
     internal static class GlTransfer
     {
@@ -45,22 +45,10 @@ namespace U8Co
             CoRows.Note(ctx.Item, ask.Title());
             if (!ask.Exclude)
             {
-                GlState.PeriodOpen(conn, ask.Year, ask.Period);
-                string open = Rows.Scalar(conn, UnpostedSql, new object[] { ask.Year, ask.Period });
-                if (open != null)
-                {
-                    throw GlState.Refuse("本期还有未记账的凭证（" + open.Trim() + " 等），请先记账：结转只取已记账的余额");
-                }
+                Gates(conn, ask);
             }
             GlTransferCodes codes = GlTransferCodes.Load(conn, ask.Year);
-            if (ask.Pnl)
-            {
-                GlTransferPnl.Build(conn, plan, codes);
-            }
-            else
-            {
-                GlTransferCustom.Build(conn, plan, codes);
-            }
+            GlTransferCustom.Build(conn, plan, codes);
             GlTransferPerm.Lines(perm, plan, codes);
             if (plan.Vouchers.Count == 0)
             {
@@ -72,6 +60,23 @@ namespace U8Co
                 Check(conn, plan, v);
             }
             return plan;
+        }
+
+        // 结账、未记账两道闸门：该期间总账未结账（409），本期没有未作废的未记账凭证（409，结转只取已记账的余额）。
+        internal static void Gates(object conn, GlTransferAsk ask)
+        {
+            GlState.PeriodOpen(conn, ask.Year, ask.Period);
+            Unposted(conn, ask);
+        }
+
+        // 未记账闸门：本期有未作废的未记账凭证时 409。
+        internal static void Unposted(object conn, GlTransferAsk ask)
+        {
+            string open = Rows.Scalar(conn, UnpostedSql, new object[] { ask.Year, ask.Period });
+            if (open != null)
+            {
+                throw GlState.Refuse("本期还有未记账的凭证（" + open.Trim() + " 等），请先记账：结转只取已记账的余额");
+            }
         }
 
         // 每张凭证：类别存在、借贷平衡、行数不超限，科目和辅助项照 create 的规则查（400 改为 409：定义或余额的问题，不是请求的），
@@ -124,11 +129,7 @@ namespace U8Co
 
         internal static string Name(GlTransferVoucher v)
         {
-            if (v.TranId.Length > 0)
-            {
-                return "自定义转账 " + v.TranId + " ";
-            }
-            return "期间损益结转（" + (v.Pack == GlTransferPnl.Income ? "收入" : "支出") + "）";
+            return "自定义转账 " + v.TranId + " ";
         }
 
         internal static string Money(decimal value)
@@ -179,7 +180,7 @@ namespace U8Co
             return head;
         }
 
-        // 一张凭证的概要：类别、摘要、转账序号或收入 / 支出、借贷合计。
+        // 一张凭证的概要：类别、摘要、转账序号、借贷合计。
         internal static Dictionary<string, object> Brief(GlTransferVoucher v)
         {
             Dictionary<string, object> one = new Dictionary<string, object>();
@@ -188,10 +189,6 @@ namespace U8Co
             if (v.TranId.Length > 0)
             {
                 one["tran_id"] = v.TranId;
-            }
-            if (v.Pack.Length > 0)
-            {
-                one["pack"] = v.Pack;
             }
             decimal[] sums = Sums(v.Draft);
             one["debit"] = sums[0];

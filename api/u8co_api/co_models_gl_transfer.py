@@ -1,5 +1,7 @@
 """期间损益结转 /v1/co/gl/transfer/pnl、自定义转账 /v1/co/gl/transfer/custom 的请求和响应。
 
+期间损益由 U8 组件生成（收入、支出各一张）、经本机 U8 应用服务保存；自定义转账由桥按定义计算、经凭证导入保存。
+
 字段名与桥一致，响应放行桥多给的字段。两条都是第二级写入：只对桥配置为测试账套（testAccounts）的账套开放。
 """
 
@@ -13,11 +15,13 @@ from u8co_api.co_models import CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 
-_USAGE = (
-    "- 跳过的定义在 detail.transfer.skipped\n"
+_EXCLUDE = (
     "- exclude_existing（只和 dry_run 一起用）：余额里去掉本期已生成的同类结转凭证及其后的结转凭证\n"
     "- exclude_existing 不查结账、未记账、重复三道闸门，用来与 U8 已生成的凭证逐行核对\n"
     "- exclude_existing 去掉的凭证在 detail.transfer.excluded\n"
+)
+_USAGE = (
+    "- 跳过的定义在 detail.transfer.skipped\n"
     "- 生成的凭证未审核、未记账：之后用 gl/vouchers/verify、gl/vouchers/post 审核、记账\n"
     "- 要重做时作废后删除：gl/vouchers/void、gl/vouchers/delete\n\n"
 )
@@ -49,24 +53,33 @@ def _help(first: str, usage: str, rules: str, errors: str) -> str:
 
 
 _DRY = "- dry_run：算完、校验完停在凭证导入之前（validate 模式），返回 DryRunOut\n"
+_DRY_PNL = "- dry_run：U8 组件生成、分录核对完停在保存之前（validate 模式），返回 DryRunOut\n"
 
 PNL_SUMMARY = "期间损益结转"
 PNL_HELP = _help(
-    "按 U8 的期间损益结转定义（总账「期间损益」）把损益类末级科目结平，差额转入本年利润科目。",
-    _DRY + "- 预演要生成的凭证在 detail.transfer.vouchers：sign、digest、debit、credit、lines、pack\n",
+    "按 U8 的期间损益结转定义（总账「转账生成 - 期间损益」）把损益类末级科目结平，差额转入本年利润科目。"
+    "分录由 U8 组件生成，保存经本机 U8 应用服务（U8FAGHttpPool）。",
+    _DRY_PNL + "- 预演要生成的凭证在 detail.transfer.vouchers：sign、digest、debit、credit、lines、pack\n"
+    "- voucher_date 缺省取该期间最后一天；月末晚于登录日期 date 且 date 在该期间内时取 date"
+    "（U8 拒绝晚于系统日期的凭证）\n"
+    "- exclude_existing（只和 dry_run 一起用）：不查结账、未记账、重复三道闸门，按当前已记账余额生成"
+    "（U8 组件不能从余额里去掉已有凭证）；本期已有的结转凭证列在 detail.transfer.excluded\n",
     "- 结平已记账的期末余额；带辅助核算的科目按辅助项结转\n"
-    "- 收入（贷方性质）一张凭证、费用（借方性质）一张，摘要「期间损益结转」\n"
+    "- 收入（贷方性质）一张凭证、费用（借方性质）一张，摘要「期间损益结转」：U8 按收入、费用各生成一次\n"
     "- 凭证类别取定义上的类别；反方向余额写成同一边的负数\n"
-    "- 定义里的科目不存在或不是末级时跳过该定义（skipped）\n"
+    "- 定义里的科目不存在或不是末级、本年利润科目带辅助核算时跳过该定义（skipped）\n"
     "- 本期只存了收入或费用一张时：先审核、记账它，再调用只补生成缺的那张\n"
-    "- 补生成时响应的 existing 列出已有的凭证\n",
-    "- 409：本期已做过期间损益结转（有未作废的结转凭证），只存一张的补生成除外\n",
+    "- 补生成时响应的 existing 列出已有的凭证\n"
+    "- U8 提示之前月份有未记账凭证时照样结转（同 U8 客户端确认后继续），提示原话在响应的 message\n",
+    "- 409：本期已做过期间损益结转（有未作废的结转凭证），只存一张的补生成除外\n"
+    "- 409 u8_rejected：U8 拒绝保存第一张（U8 的原话）；502 u8_service_error：本机 U8 应用服务连不上或出错，未保存\n"
+    "- 504 outcome_unknown：第一张保存之后出错（含第二张被 U8 拒绝），消息列出已保存的凭证\n",
 )
 CUSTOM_SUMMARY = "自定义转账"
 CUSTOM_HELP = _help(
     "按 U8 的自定义转账定义（总账「自定义转账」）生成凭证，每个转账序号一张。",
     _DRY + "- 预演要生成的凭证在 detail.transfer.vouchers：sign、digest、debit、credit、lines、tran_id\n"
-    "- 定义之间有取数依赖时，用 tran_id 逐个生成、审核、记账\n",
+    "- 定义之间有取数依赖时，用 tran_id 逐个生成、审核、记账\n" + _EXCLUDE,
     "- 行的科目、方向取定义，金额按公式计算\n"
     "- 支持 QM(科目, 月|年, [借|贷], [辅助项])：已记账的期末余额，非末级科目按下级合计\n"
     "- 支持 CE()（借贷差额）、数字和 + - * / 括号\n"
@@ -142,3 +155,4 @@ class GlTransferOut(BaseModel):
     vouchers: list[GlTransferVoucherOut] | None = Field(None, description="生成的凭证")
     skipped: list[dict[str, Any]] | None = Field(None, description="跳过的定义：[{tran_id, account, reason}]")
     existing: list[dict[str, Any]] | None = Field(None, description="期间损益补生成时本期已有的期间损益凭证：[{sign, no, pack}]")
+    message: Scalar = Field(None, description="期间损益：U8 的提示（结转前的「…月之前有未记账凭证」、保存后的提示）；没有时省略")

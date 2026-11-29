@@ -17,10 +17,17 @@ namespace U8Co
 
         public static void Calc(WorkContext ctx, GlFxPlan plan, string conn)
         {
+            Run(ctx, Net, plan.Ask.Year, conn, "汇兑损益", delegate { Work(plan); });
+        }
+
+        // 在 U8 登录上下文里执行 work；组件抛的异常：「余额为零」→ 409 ZeroText，其他 → 409 u8_rejected（name 是结转名称）。
+        // 汇兑损益、期间损益结转（GlPnlNet）共用。
+        internal static void Run(WorkContext ctx, GlNet net, int year, string conn, string name, GlNetWork work)
+        {
             Exception failure = null;
             try
             {
-                GlNetCtx.Run(Net, GlNetLogin.Of(ctx, conn, plan.Ask.Year), delegate { Work(plan); });
+                GlNetCtx.Run(net, GlNetLogin.Of(ctx, conn, year), work);
             }
             catch (BridgeException)
             {
@@ -33,12 +40,12 @@ namespace U8Co
             if (failure != null)
             {
                 string text = GlPostTx.FirstLine(failure.Message);
-                CoRows.Note(ctx.Item, "GlFxCalc " + failure.GetType().Name + " " + text);
+                CoRows.Note(ctx.Item, "GlNetCalc " + name + " " + failure.GetType().Name + " " + text);
                 if (text.IndexOf("余额为零", StringComparison.Ordinal) >= 0)
                 {
                     throw GlState.Refuse(ZeroText);
                 }
-                throw new BridgeException(409, "u8_rejected", "U8 拒绝汇兑损益结转计算：" + text);
+                throw new BridgeException(409, "u8_rejected", "U8 拒绝" + name + "结转计算：" + text);
             }
         }
 
@@ -46,7 +53,7 @@ namespace U8Co
         {
             Type balance = Net.TypeIn("LZW", "UFIDA.U8.GL.Rules", "UFIDA.U8.GL.Rules.BalanceRule");
             Type voucher = Net.TypeIn("LZW", "UFIDA.U8.GL.Rules", "UFIDA.U8.GL.Rules.VoucherRule");
-            Unposted(balance, plan.Ask);
+            Unposted(Net, balance, plan.Ask.YearMonth, plan.Ask.Period, plan.Ask.ConfirmUnposted);
             MethodInfo create = Net.NeedMethod(balance, "GetHdSyJZCreateData",
                 new Type[] { typeof(string), typeof(List<string>), typeof(bool) });
             object dto = GlNet.New(balance, create, new object[] { plan.Ask.YearMonth, new List<string>(plan.Accounts), plan.Ask.ByPerson });
@@ -60,7 +67,7 @@ namespace U8Co
             {
                 throw Net.Unavailable("GetVouchDefualtValue 没有返回凭证默认值");
             }
-            GlFxDto.Fill(Net, dto, def, plan);
+            GlFxDto.Fill(Net, dto, def, plan.Manual, plan.No);
             plan.OutNo = GlFxDto.Text(GlFxDto.Get(Net, dto, "coutno_id"));
             if (plan.OutNo.Length == 0)
             {
@@ -70,22 +77,33 @@ namespace U8Co
             plan.Json = GlFxDto.Serialize(Net, dto);
         }
 
-        // CheckSyJZ 返回 {result, msg}（匿名类型）；result=false 是 U8 的「…月之前有未记账凭证，是否继续结转?」。
-        static void Unposted(Type balance, GlFxAsk ask)
+        // CheckSyJZ 返回 {result, msg}（匿名类型）；result=false 是 U8 的确认提示（「…月之前有未记账凭证，是否继续结转?」，
+        // 期间损益另有「期间损益结转设置有科目…未指定本年利润科目」）。汇兑损益：confirm 为真时照样继续，否则 409。
+        internal static void Unposted(GlNet net, Type balance, string yearMonth, int period, bool confirm)
         {
-            MethodInfo check = Net.NeedMethod(balance, "CheckSyJZ", new Type[] { typeof(string) });
-            object result = GlNet.New(balance, check, new object[] { ask.YearMonth });
+            string text = Notice(net, balance, yearMonth, period);
+            if (text == null || confirm)
+            {
+                return;
+            }
+            throw GlState.Refuse(text + "（确认继续请带 confirm_unposted=true 重试）");
+        }
+
+        // CheckSyJZ 的提示原话（UnpostedText）；没有提示（result 为真或读不出）返回 null。
+        internal static string Notice(GlNet net, Type balance, string yearMonth, int period)
+        {
+            MethodInfo check = net.NeedMethod(balance, "CheckSyJZ", new Type[] { typeof(string) });
+            object result = GlNet.New(balance, check, new object[] { yearMonth });
             if (result == null)
             {
-                return;
+                return null;
             }
-            object ok = GlFxDto.Get(Net, result, "result");
-            if (!(ok is bool) || (bool)ok || ask.ConfirmUnposted)
+            object ok = GlFxDto.Get(net, result, "result");
+            if (!(ok is bool) || (bool)ok)
             {
-                return;
+                return null;
             }
-            throw GlState.Refuse(UnpostedText(GlFxDto.Text(GlFxDto.Get(Net, result, "msg")), ask.Period)
-                + "（确认继续请带 confirm_unposted=true 重试）");
+            return UnpostedText(GlFxDto.Text(GlFxDto.Get(net, result, "msg")), period);
         }
 
         // U8 的原话：{0} 是期间号，去掉换行。

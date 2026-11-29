@@ -1,11 +1,13 @@
 """总账期间损益结转、自定义转账、汇兑损益结转：/v1/gl/transfer/pnl、/v1/gl/transfer/custom、/v1/gl/transfer/fx。混入 U8CoClient。
 
 按 U8 的转账定义（GL_bautotran）和已记账余额生成结转凭证，标记照 U8 自动转账（coutsign 期间损益 / 自定义转账）。
-fiscal_year 必须是登录日期的年份；voucher_date 缺省取该期间最后一天。自定义转账的 tran_id 只生成一个转账序号。
+期间损益结转由 U8 组件生成（收入、费用各一张）、经本机 U8 应用服务保存；自定义转账由桥计算、经凭证导入保存。
+fiscal_year 必须是登录日期的年份；voucher_date 缺省取该期间最后一天（期间损益在月末晚于登录日期、且登录日期在该期间内时
+取登录日期：U8 拒绝晚于系统日期的凭证）。自定义转账的 tran_id 只生成一个转账序号。
 第二级写入：桥 config.json 的 enableReplicatedWrites 缺省关闭（403 feature_disabled）；打开后
 只对 testAccounts 里的账套开放，其余账套桥在登录前返回 403 test_account_only。
-预演用 client.dry()（桥 validate 模式，停在凭证导入之前，分录在 detail.transfer）；exclude_existing 只能和预演一起用，
-余额里去掉本期已生成的同类结转凭证，用来与 U8 已生成的凭证核对。幂等键用 idempotency_key 或 client.keyed(key)。
+预演用 client.dry()（桥 validate 模式，停在保存之前，分录在 detail.transfer）；exclude_existing 只能和预演一起用：
+自定义转账在余额里去掉本期已生成的同类结转凭证，期间损益按当前余额生成并列出本期已有的结转凭证（excluded）。幂等键用 idempotency_key 或 client.keyed(key)。
 汇兑损益结转（gl_transfer_fx）由 U8 组件计算、经本机 U8 应用服务保存；登录日期 call.date 必须在该期间内（U8 以它作凭证日期）。
 """
 

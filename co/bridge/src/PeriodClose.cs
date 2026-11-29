@@ -22,15 +22,19 @@ namespace U8Co
         public readonly Dictionary<int, Dictionary<string, object>> IaCounts = new Dictionary<int, Dictionary<string, object>>();
         // 请求上下文：存货核算脚本在它的请求连接上执行（PeriodIa），记账人、时间预算、审计都从它取。
         public WorkContext Ctx;
+        // 总账步骤经 U8 应用服务（配置 glCloseViaService，PeriodGlRun）：事务里只检查，不改 bflag。预演时为假（同 12f4f11 只改标志后回滚）。
+        public bool GlViaService;
     }
 
-    // 月末结账 / 取消结账（periods/close）。U8 的采购、销售、应收、应付、总账月末结账没有可无界面调用的组件，
+    // 月末结账 / 取消结账（periods/close）。U8 的采购、销售、应收、应付月末结账没有可无界面调用的组件，
     // 桥与 U8 界面的结果一致（实测）：过完检查后改 GL_mend 该模块该期的结账标志（采购取消结账同样只改标志）。
+    // 总账缺省经本机 U8 应用服务做月末结账检查和结账 / 取消结账（PeriodGlRun，U8 自己提交）；配置 glCloseViaService=false 时同上只改标志。
     // 库存照 U8 写 / 删 ST_MonthAccount* 月结快照后再改标志（PeriodStock）；存货核算有数据的月份
     // 执行 sql/ia/close.sql / unclose.sql，标志由脚本改（PeriodIa），没有数据的月份只改标志（PeriodCloseChecks、PeriodReopenChecks）；
     // 采购结账要求启用年度已期初记账，总账结账要求已启用的固定资产、薪资、成本已结账（PeriodCloseFacts）。UA_Account_sub.iModiPeri 不改：桥的请求连接从不写 UFSYSTEM。
-    // 一个请求一个事务（through 也是）：UPDLOCK, HOLDLOCK 读全部标志 → 逐步闸门 → 改 → 再读 → 提交；提交后在新连接上回读。
-    // 预演（rollback）照样走到提交点，由提交钩子回滚。只对配置为测试账套的账套开放（PeriodCloseReq.RequireTestAccount）。
+    // 一个请求一个事务（through 也是）：UPDLOCK, HOLDLOCK 读全部标志 → 逐步闸门 → 改 → 再读 → 提交 →（总账步骤经服务时在事务之后做）
+    // → 在新连接上回读。预演（rollback）不经服务，同 12f4f11 照样走到提交点，由提交钩子回滚。
+    // 只对配置为测试账套的账套开放（PeriodCloseReq.RequireTestAccount）。
     internal static class PeriodClose
     {
         const string FlagCols = "iyear, iperiod, CONVERT(int, ISNULL(bflag_PU,0)) f0, CONVERT(int, ISNULL(bflag_SA,0)) f1,"
@@ -47,6 +51,7 @@ namespace U8Co
             PeriodRun run = new PeriodRun();
             run.Ask = PeriodCloseReq.Parse(ctx.Item.Body);
             run.Ctx = ctx;
+            run.GlViaService = GlCloseConfig.ViaService && !ctx.Item.DryRun;
             // 入队后再查一次测试账套名单（登录前已查过）。
             PeriodCloseReq.RequireTestAccount(ctx.Item);
             if (!run.Ask.Through)
@@ -63,6 +68,7 @@ namespace U8Co
             }
             CoRows.Note(ctx.Item, Note(run.Ask));
             Tran(ctx, run);
+            PeriodGlRun.Execute(ctx, run);
             Reread(ctx, run);
             return ApiResult.Ok(Body(run));
         }
@@ -85,11 +91,13 @@ namespace U8Co
                 PeriodMend mend = Load(conn, LockedSql);
                 Plan(ctx, run, mend);
                 PeriodCloseFacts.Opening(conn, run, mend.MinYear);
+                PeriodGlRun.Ready(ctx, run);
                 foreach (int[] step in run.Steps)
                 {
                     Apply(conn, run, mend, step);
                 }
-                if (Mismatch(Load(conn, LockedSql), run) != null)
+                List<int[]> written = PeriodGlRun.Pick(run, false);
+                if (Mismatch(Load(conn, LockedSql), written, run.Ask.Close) != null)
                 {
                     throw new BridgeException(409, "u8_rejected", "结账标志没有改过来，已回滚");
                 }
@@ -101,7 +109,7 @@ namespace U8Co
                 {
                     throw broken;
                 }
-                CoTrans.CommitSeen(conn);
+                End(conn, PeriodGlRun.Commits(written.Count, run.Steps.Count));
                 open = false;
             }
             catch (Exception)
@@ -117,6 +125,16 @@ namespace U8Co
                 }
                 throw;
             }
+        }
+
+        static void End(object conn, bool commit)
+        {
+            if (commit)
+            {
+                CoTrans.CommitSeen(conn);
+                return;
+            }
+            CoTrans.Rollback(conn);
         }
 
         // 单个模块：就是请求的那一期。through：各已启用模块（总账最后）从最早的年度到请求的期间为止的每个未结账期间；
@@ -146,7 +164,7 @@ namespace U8Co
         }
 
         // 一步：顺序闸门、同期其他模块、单据检查，然后改标志（内存里的标志同步改，后面的步骤按改后的看）。
-        // 存货核算有数据的月份由脚本改标志，这里不再改。
+        // 存货核算有数据的月份由脚本改标志，经 U8 应用服务的总账步骤事务之后才改，这两种这里不改。
         static void Apply(object conn, PeriodRun run, PeriodMend mend, int[] step)
         {
             int mod = step[0];
@@ -167,7 +185,7 @@ namespace U8Co
             {
                 run.IaCounts[year * 100 + period] = PeriodIa.Run(run, year, period);
             }
-            else
+            else if (!PeriodGlRun.ByService(run, step))
             {
                 GlSql.Exec(conn, SetSql.Replace("{COL}", PeriodModules.Col(mod)), new object[] { close ? 1 : 0, year, period });
             }
@@ -194,9 +212,14 @@ namespace U8Co
         // 各步骤的标志与目标不符时返回第一个不符的步骤，都对时返回 null。纯函数，--selftest 用。
         internal static int[] Mismatch(PeriodMend mend, PeriodRun run)
         {
-            foreach (int[] step in run.Steps)
+            return Mismatch(mend, run.Steps, run.Ask.Close);
+        }
+
+        static int[] Mismatch(PeriodMend mend, List<int[]> steps, bool close)
+        {
+            foreach (int[] step in steps)
             {
-                if (mend.Closed(step[0], step[1], step[2]) != run.Ask.Close)
+                if (mend.Closed(step[0], step[1], step[2]) != close)
                 {
                     return step;
                 }

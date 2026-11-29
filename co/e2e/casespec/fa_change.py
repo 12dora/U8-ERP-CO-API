@@ -9,7 +9,8 @@ fa-change-cycle：预演（validate，版本数、变动单数不变）→ 原�
   允许连续变动）→ 原值回到原来。
 fa-change-impairment：计提减值准备 0.01（类型 11）：预演不改卡片 → 做变动单 → 回读多一个版本、多一张变动单（类型 11）。
   没有对应的撤销（转回 12 暂不支持，U8 的 EAI 又不能删），变动单留给快照还原；删除这张减值准备变动单只能在 U8 客户端。
-fa-change-unsupported：类型 3、4、5…10、12、13 都 409 state_mismatch（只办理实测通过的 1、2、11），带 dry_run，不写账套。
+fa-change-unsupported：类型 3、8、12、13 都 409 state_mismatch（没有开放），消息指向 U8 客户端，带 dry_run，不写账套。
+类型 4、5、6、7、9、10 见 fa_change_types。
 fa-change-new-card-refuse：自建一张本期新增的卡片 → 做变动单 409 state_mismatch（本期新增的资产请直接修改卡片）、
   版本数不变 → 撤销新增。当前期间已计提折旧时 N/A（同 fa-card-cycle）。
 fa-change-refused：不合法的请求 400（不限错误码）、不存在的卡片 404，全部带 dry_run，不写账套。
@@ -145,11 +146,11 @@ def _impair(run: _Run) -> tuple[str, str]:
     return "PASS", f"卡片 {ref.card}：预演、计提减值准备 0.01（变动单 {made['change_no']}，版本 {made['version']}）、读回；留给快照还原"
 
 
-_UNSUPPORTED = (3, 4, 5, 6, 7, 8, 9, 10, 12, 13)
+_UNSUPPORTED = (3, 8, 12, 13)
 
 
 def _unsupported(run: _Run) -> tuple[str, str]:
-    """只办理实测通过的类型 1、2、11：其余类型 409 state_mismatch（先于登录，卡片编号不必存在），带 dry_run 不写账套。"""
+    """没有开放的类型 409 state_mismatch（先于登录，卡片编号不必存在），带 dry_run 不写账套。"""
     bad = []
     for kind in _UNSUPPORTED:
         body = {"card": "E2E-NOPE", "change_type": kind, "reason": "r", "dry_run": True}
@@ -185,6 +186,9 @@ _BAD = (
     ("金额 0", {"card": "00001", "change_type": 1, "value": "0", "reason": "r"}),
     ("缺变动原因", {"card": "00001", "change_type": 1, "value": "1"}),
     ("非部门转移给 depts", {"card": "00001", "change_type": 1, "value": "1", "reason": "r", "depts": [{"dept": "D901", "scale": 1}]}),
+    ("使用状况编码含非法字符", {"card": "00001", "change_type": 4, "value": "1<2", "reason": "r"}),
+    ("使用年限 0", {"card": "00001", "change_type": 6, "value": "0", "reason": "r"}),
+    ("净残值负数", {"card": "00001", "change_type": 9, "value": "-1", "reason": "r"}),
 )
 
 

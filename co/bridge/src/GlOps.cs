@@ -4,8 +4,9 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 作废、取消作废、审核、弃审、出纳签字、取消签字、删除：U8 没有无界面的 COM，按 U8 凭证界面执行的 SQL 写（实测核对）。
-    // 同一事务里先加锁读状态、过闸门、写，再读一遍确认；提交后在新连接上回读。
+    // 作废、取消作废、审核、弃审、出纳签字、取消签字、删除。缺省（glStateViaService=true）由本机 U8 应用服务执行（GlOpsSvc）；
+    // 为 false 时、以及预演（不论开关）按 U8 凭证界面执行的 SQL 写（实测核对）：同一事务里先加锁读状态、过闸门、写，再读一遍确认；
+    // 提交后在新连接上回读。预演走到提交点由钩子回滚（rollback 模式，与迁移前一致）。两条路径的闸门（Check）、响应（Done）共用。
     internal static class GlOps
     {
         const string Where = GlState.KeyWhere;
@@ -35,10 +36,24 @@ namespace U8Co
                 || op == "sign" || op == "unsign" || op == "delete";
         }
 
+        // 凭证类别先查（不存在 → 400，与迁移前一致），再分服务 / SQL 路径；自检替换它验证先后。
+        internal static Func<WorkContext, string, int> SignSeqOf = delegate(WorkContext c, string sign)
+        {
+            return GlState.SignSeq(c.Conn, sign);
+        };
+
         public static ApiResult Run(WorkContext ctx, GlKey key, string op)
         {
+            int seq = SignSeqOf(ctx, key.Sign);
+            if (GlStateConfig.ViaService && !DryRun.Active)
+            {
+                return GlOpsSvc.Run(ctx, key, op);
+            }
+            if (!DryRun.Active)
+            {
+                CoRows.Note(ctx.Item, "GlOps SQL（" + GlStateConfig.Key + "=false）");
+            }
             object conn = ctx.Conn;
-            int seq = GlState.SignSeq(conn, key.Sign);
             string user = GlState.Operator(ctx);
             string date = GlState.LoginDate(ctx);
             bool open = false;
@@ -47,17 +62,8 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                GlHead head = GlState.Need(conn, key, true);
-                GlState.Writable(conn, key, head, op == "void" || op == "unvoid" || op == "delete");
-                GlState.Permit(ctx, op);
-                Guard(conn, key, head, op, user, date);
-                Apply(conn, key, seq, op, user, date);
-                GlHead after = GlState.Read(conn, key, true);
-                if (!Reached(op, after, user))
-                {
-                    throw GlState.Refuse("凭证状态已变化，未写入");
-                }
-                Preview(key, op, after);
+                Check(ctx, conn, key, op, user, date);
+                Write(conn, key, seq, op, user, date);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 CoTrans.CommitSeen(conn);
                 open = false;
@@ -68,6 +74,29 @@ namespace U8Co
                 throw;
             }
             return Readback(ctx, key, op, user);
+        }
+
+        // 事务内（凭证行已加锁）：凭证存在、可写（未记账、期间未结账、没人编辑、各行一致，作废 / 取消作废 / 删除只收总账凭证）、
+        // 功能权限、各操作的状态门槛。
+        internal static GlHead Check(WorkContext ctx, object conn, GlKey key, string op, string user, string date)
+        {
+            GlHead head = GlState.Need(conn, key, true);
+            GlState.Writable(conn, key, head, op == "void" || op == "unvoid" || op == "delete");
+            GlState.Permit(ctx, op);
+            Guard(conn, key, head, op, user, date);
+            return head;
+        }
+
+        // 在本事务里按 SQL 写并读回确认，预演时登记 detail.gl（随后提交；预演时提交钩子回滚）。
+        static void Write(object conn, GlKey key, int seq, string op, string user, string date)
+        {
+            Apply(conn, key, seq, op, user, date);
+            GlHead after = GlState.Read(conn, key, true);
+            if (!Reached(op, after, user))
+            {
+                throw GlState.Refuse("凭证状态已变化，未写入");
+            }
+            Preview(key, op, after);
         }
 
         static void Guard(object conn, GlKey key, GlHead head, string op, string user, string date)
@@ -177,7 +206,7 @@ namespace U8Co
             }
         }
 
-        static bool Reached(string op, GlHead head, string user)
+        internal static bool Reached(string op, GlHead head, string user)
         {
             if (op == "delete")
             {
@@ -241,16 +270,7 @@ namespace U8Co
                 {
                     throw new BridgeException(504, "outcome_unknown", Unknown(key));
                 }
-                Dictionary<string, object> body = Body(key);
-                if (op == "delete")
-                {
-                    body["deleted"] = true;
-                }
-                else
-                {
-                    body["state"] = GlState.StateOf(head);
-                }
-                return ApiResult.Ok(body);
+                return Done(key, op, head);
             }
             catch (BridgeException)
             {
@@ -265,6 +285,21 @@ namespace U8Co
             {
                 AdoXml.Close(fresh);
             }
+        }
+
+        // 成功响应：删除带 deleted，其余带回读到的 state。
+        internal static ApiResult Done(GlKey key, string op, GlHead head)
+        {
+            Dictionary<string, object> body = Body(key);
+            if (op == "delete")
+            {
+                body["deleted"] = true;
+            }
+            else
+            {
+                body["state"] = GlState.StateOf(head);
+            }
+            return ApiResult.Ok(body);
         }
 
         internal static Dictionary<string, object> Body(GlKey key)

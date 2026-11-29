@@ -4,19 +4,22 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // --selftest 的结转部分（gl/transfer/pnl、gl/transfer/custom）：请求校验、锁键、公式解析与计算、QM 取数、CE 差额、
-    // 期间损益分组与行序、回读核对、写入分类与测试账套登记。不连库。由 GlPostSelfTest.Run 调用。
+    // 期间损益定义对、回读核对、写入分类与测试账套登记。不连库。由 GlPostSelfTest.Run 调用。
     internal static class GlTransferSelfTest
     {
         public static void Run()
         {
             CheckParse();
+            CheckConfirm();
             CheckFormula();
             CheckQm();
             CheckPnl();
             CheckCompare();
             CheckRegistry();
-            // 结转补充：数据权限、前后依赖、期间损益补生成（GlTransferFixSelfTest）。
+            // 结转补充：数据权限、前后依赖、期间损益已做过（GlTransferFixSelfTest）。
             GlTransferFixSelfTest.Run();
+            // 期间损益结转经 U8 组件生成、U8 应用服务保存（GlPnlSelfTest）。
+            GlPnlSelfTest.Run();
         }
 
         static void CheckParse()
@@ -47,6 +50,16 @@ namespace U8Co
             Expect("keys", keys[0] == "gl:transfer:2025-6" && keys[1] == "gl:post" && Array.IndexOf(keys, "new:gl:转") > 0);
             Expect("paths", GlTransferReq.IsPath(GlTransferReq.CustomPath) && !GlTransferReq.IsPath(Requests.GlRoot + "create")
                 && GlTransferReq.ActionOf(GlTransferReq.PnlPath) == "gl_transfer_pnl");
+        }
+
+        // confirm_unposted 不是期间损益结转的字段（同 12f4f11，400）；yyyyMM 给 U8 BalanceRule。
+        static void CheckConfirm()
+        {
+            Dictionary<string, object> body = Body(2025, 6);
+            GlTransferAsk ask = GlTransferReq.Parse(GlTransferReq.PnlPath, body, false, 2025);
+            Expect("year month", ask.YearMonth == "202506");
+            Expect("no confirm field", Array.IndexOf(GlTransferReq.PnlSpec, "confirm_unposted") < 0
+                && Array.IndexOf(GlTransferReq.CustomSpec, "confirm_unposted") < 0);
         }
 
         static void CheckFormula()
@@ -104,34 +117,40 @@ namespace U8Co
             defs.Add(Pair("1", 2, "4103"));
             defs.Add(Pair("3", 1, "671199"));
             defs.Add(Pair("3", 2, "4103"));
+            defs.Add(Pair("4", 1, "6001"));
+            defs.Add(Pair("4", 2, "4103"));
+            defs.Add(Pair("10", 1, "64019901"));
+            defs.Add(Pair("10", 2, "6602"));
             List<string[]> pairs = GlTransferPnl.Pairs(defs, plan, codes);
-            Expect("pairs", pairs.Count == 2 && pairs[0][2] == "6001" && plan.Skipped.Count == 1);
-            Dictionary<string, GlTransferBalRow> bal = new Dictionary<string, GlTransferBalRow>();
-            bal["a"] = Bal("6001", -800m, null);
-            bal["b"] = Bal("6602", 300m, null);
-            bal["c"] = Bal("6602", -20m, "D2");
-            GlTransferPnl.Assemble(plan, pairs, bal, codes);
-            CheckPacks(plan);
+            // 同 12f4f11：不是末级、重复定义、本年利润科目带辅助核算（6602 有部门）的跳过。
+            Expect("pairs", pairs.Count == 2 && pairs[0][2] == "6001" && pairs[1][2] == "6602" && plan.Skipped.Count == 3);
+            Expect("skip reasons", plan.SkipText().IndexOf("不是末级", StringComparison.Ordinal) >= 0
+                && plan.SkipText().IndexOf("重复定义", StringComparison.Ordinal) >= 0
+                && plan.SkipText().IndexOf("带辅助核算", StringComparison.Ordinal) >= 0);
+            CheckPnlGroups(pairs, codes);
         }
 
-        static void CheckPacks(GlTransferPlan plan)
+        // 分组：收入（贷方性质）在前、支出在后，每组各调一次 U8 生成；定义上没有凭证类别的跳过。
+        static void CheckPnlGroups(List<string[]> pairs, GlTransferCodes codes)
         {
-            Expect("two packs", plan.Vouchers.Count == 2 && plan.Vouchers[0].Pack == GlTransferPnl.Income);
-            List<GlLine> income = plan.Vouchers[0].Draft.Lines;
-            Expect("income lines", income.Count == 2 && income[0].Account == "6001" && income[0].Debit == 800m
-                && income[1].Account == "4103" && income[1].Credit == 800m);
-            List<GlLine> expense = plan.Vouchers[1].Draft.Lines;
-            Expect("expense lines", expense.Count == 3 && expense[0].Account == "4103" && expense[0].Debit == 280m
-                && expense[1].Credit + expense[2].Credit == 280m && expense[0].Digest == GlTransferReq.PnlDigest);
-            decimal[] sums = GlTransfer.Sums(plan.Vouchers[1].Draft);
-            Expect("balanced", sums[0] == sums[1]);
+            List<GlPnlVoucher> groups = GlPnlCheck.Groups(pairs, codes);
+            Expect("groups", groups.Count == 2 && groups[0].Pack == GlTransferPnl.Income && groups[1].Pack == GlTransferPnl.Expense
+                && groups[0].Sign == "转" && groups[1].Profit == "4103");
+            string[] args = GlTransferPnl.Codes(groups[1].Pairs);
+            Expect("u8 codes", args.Length == 1 && args[0] == "6602,4103");
+            List<Dictionary<string, object>> blank = new List<Dictionary<string, object>>();
+            blank.Add(Pair("1", 1, "6001"));
+            blank[0]["csign"] = "";
+            blank.Add(Pair("1", 2, "4103"));
+            blank[1]["csign"] = "";
+            GlTransferPlan skipped = new GlTransferPlan();
+            Expect("no sign skipped", GlTransferPnl.Pairs(blank, skipped, codes).Count == 0 && skipped.Skipped.Count == 1);
         }
 
         static void CheckCompare()
         {
             GlTransferPlan plan = new GlTransferPlan();
             plan.Ask = new GlTransferAsk();
-            plan.Ask.Pnl = true;
             GlTransferVoucher v = new GlTransferVoucher();
             v.OutNo = "GL0000000000007";
             v.Draft = new GlDraft();
@@ -240,7 +259,7 @@ namespace U8Co
             row["ccode"] = code;
             row["md"] = md;
             row["mc"] = mc;
-            row["outsign"] = GlTransferReq.PnlSign;
+            row["outsign"] = GlTransferReq.CustomSign;
             row["outno"] = outNo;
             row["idoc"] = "-1";
             return row;

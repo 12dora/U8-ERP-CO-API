@@ -65,6 +65,7 @@ from co.e2e.casespec.exgain_replay_sql import exgain_replay_samples
 from co.e2e.casespec.refund_voucher_sql import refund_voucher_samples
 from co.e2e.casespec.replay_prep_sql import replay_prep_samples
 from co.e2e.casespec.fa_change_sql import fa_change_samples
+from co.e2e.casespec.fa_change_types_sql import fa_change_types_samples
 from co.e2e.casespec.ia_estimate_sql import estimate_samples
 from co.e2e.casespec.fa_eq_sql import fa_eq_samples
 from co.e2e.casespec.settle_replay_sql import settle_replay_samples
@@ -186,7 +187,7 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(dispatch_add_samples() + voucher_change_samples() + blue_red_samples() + invoice_multi_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
-    rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate
+    rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + fa_change_types_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate
     rows.extend(return_apply_cycle_samples())  # return_apply_cycle
     rows.extend(mgmt_gl_samples())  # mgmt_gl
     rows.extend(mgmt_sa_samples() + perm_samples() + col_auth_samples())  # mgmt_sa；perm_check、col_auth（合一条语句，PLR0915）

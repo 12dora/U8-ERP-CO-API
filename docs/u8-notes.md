@@ -732,10 +732,17 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - 修改 `proc="edit"`，`renewproofno="false"`，带原凭证号。这是整张替换：U8 删了再插，内部主键和时间戳会变。报文里调用方不能填的列（备注、外部单据类型和号、业务员等）要从原凭证照抄。
 - 导入器留下 `GL_CashTable.csign` 为 NULL（U8 界面会填），导入后在事务里补：`UPDATE GL_CashTable SET csign=? WHERE … AND csign IS NULL`。
 - 导入器自己提交，外层事务管不到；它还会改 `UFSystem` 里的一行开放接口令牌记录，这一行不在账套库里。
-- 作废（`iflag=1`）、取消作废（`iflag` 置 NULL）、审核（写 `ccheck`、`daudit_date`）、出纳签字（`ccashier`）、删除（删 `GL_CashTable`、`GL_CodeRemark`、`GL_accvouch` 的行，不重排号）与 U8 界面执行的 SQL 一致（实测核对）。门槛：未记账（`ibook=0`）、期间未结账（`GL_mend.bflag=0`）、`GL_mvcontrol` 里没有这张凭证的锁、只动总账自己的凭证时看 `coutsysname`。
+- 作废、取消作废、审核、取消审核、出纳签字、取消签字、删除经本机 U8 应用服务（U8FAGHttpPool，同 U8 新界面）：`POST voucher/CancelVoucher`、`RestoreVoucher`、`VoucherAudit`（`{id, batch:false}`，回应总是 `{code, id, message}`，`code` 200 才是审核了，400 / 500 时 `message` 是原因）、`CancelVoucherAudit`、`CashierSign`、`CancelCashierSign`（以上正文 `{id}`）、`DeleteVoucher`（正文是 id 数组，桥一次一张），头同汇兑损益结转（`userToken`、`isDebug=True`）。id 是 `<iYPeriod>-<isignseq>-<ino_id>`（如 `202611-1-5`），桥从凭证行上读，不按请求拼。签字、审核、作废写的是登录数据的操作员姓名（`UserName`），审核日期是登录日期（`operDate`）。服务在自己的 `TransactionScope` 里写并提交（不在桥的连接上），作废、审核、出纳签字时自己在 `Gl_mvcontrol` 里加锁再放掉，所以桥做完检查先回滚、放掉行锁再调用。业务错误的回应正文是 `WebApiException:<消息>`。
+- 与桥原来的 SQL（配置 `glStateViaService=false` 时、以及不论开关的预演 `dry_run` 仍用）的差异：作废时 U8 把 `cbill` 改成作废的操作员，清空 `ccheck`、`ccashier` 和预算相关列（`iBG_*`、`cBudgetBuffer`），把 `GL_tranReport.iflag` 置 1，不清 `CErrReason`；取消作废同样改 `cbill`、清 `cBudgetBuffer`、`GL_tranReport.iflag` 置空。审核、出纳签字一律把 `iflag` 置空（桥只清「有错」2），但 U8 对有错的凭证拒绝签字、审核。取消出纳签字清全部行的 `ccashier`，不看 `ccheck`（桥仍要求先取消审核）。删除除 `GL_CashTable`、`GL_CodeRemark`、`GL_accvouch` 外还删 `GovAccRelate` / `GovAccDiff`、预算占用、`GL_ltdata1`（主管签字）、`AccAttachs`（附件）、`BatchPZ`、`GL_tranReport` 的行，并清掉 `gl_bautotran`（类型 80 / 81）的 `RefVouch*`；`DeleteVoucher` 自己不查作废（`iflag=1`，U8 界面只列已作废、在最后一张已记账凭证之后的凭证），但仍查未记账（`DeleteGL_accvouch` 带 `ibook=0`），不重排凭证号。U8 多查：主管签字（`GL_ltdata1`）的凭证不能作废、取消审核、取消出纳签字，实时销账标志、外部系统凭证（任一行 `coutsysname`）、已记账（作废、取消作废）；审核时再做 `SHVouch_Valid`（空凭证、借贷平衡、日期、凭证类别限制科目）。U8 少查（桥照旧先查）：期间已结账（`GL_mend`）、别人正在编辑（`Gl_mvcontrol`）、红字冲销、各行状态一致、出纳签字要有现金或银行科目行（API 不查，只是 U8 列表按科目过滤）、审核和签字前未记账、`bProofSign` 时先签字后审核、删除前须已作废。桥的门槛：未记账（`ibook=0`）、期间未结账（`GL_mend.bflag=0`）、`GL_mvcontrol` 里没有这张凭证的锁、只动总账自己的凭证时看 `coutsysname`。桥在检查后放掉行锁才调用服务，期间只与桥内的结账、记账 / 取消记账、本期凭证整理互斥（锁键），U8 客户端用户仍可能改动这张凭证；删除在调用前再读一次表头（仍须已作废、未记账），窗口缩小但没有消除。
 - 功能权限在 `UFSYSTEM..UA_HoldAuth`（本人或 `UA_Role` 里的角色，或 `admin`）。业务授权挂在建账年度（`UFSYSTEM..UA_Account.iYear`）下，新年度的库里通常只有账套主管的 `admin` 行；桥按请求年度或建账年度认授权；账套主管只看不晚于请求年度、最近一个有 `admin` 行的年度；不看凭证的会计年度，也不看调用方给的登录日期。`GL0201` 填制、`GL0202` 整理、`GL0203` 出纳签字、`GL0204` 审核。
 - 数据权限的「用户」对象（`user`，按制单人控制）：打开开关、`AA_HoldAuth` 里没有一条授权时，U8 照样让别的操作员查看、审核他人制单的凭证。所以这个对象不限制查看他人单据，桥的读取不按它过滤（`PermObj.NotForRead`）。
 - 总账选项 `bProofModify`、`bAllowSameCheck`、`bAllowUnCheckOther`、`bProofSign`、`bMakShtSort`、`bUseYSKM` / `bUseYFKM` 照 U8 的规则执行。
+
+### 月末结账
+
+- U8 界面的「月末结账」向导经本机 U8 应用服务：`POST balance/MonthCheck` `{iperiod, iyear, isCloseAcc:false}` 回一个布尔对象 `GLUpper_Lower`、`GLSum_Vouch`、`GLSum_Ass`、`GLAss_Vouch`、`GLSum_MultiAss`、`GLAss_MultiAss`、`GLMultiAss_Vouch`、`GLMonthCheck`（实测本期有未记账凭证时只有最后一项为 `false`）。向导只按 `GLMonthCheck` 放行（桥同样只按它拒绝结账，对账各项不平不拦）；按 U8 代码，它等于「没有未记账凭证、总账与明细账（含上下级）平衡、其他系统（应收、应付、成本、固定资产、项目、存货核算、薪资、出纳）本期已结账」，辅助账各项对账和试算结果不影响它。
+- 检查会写库：报告写进 `GL_AccJZReport`（`cno` 序号、`ctext` 正文、`iperiod`、`iyear`，按 `id` 先后即行序；先删该期再插，实测一次 152 行，含未记账凭证清单如「付款凭证10号」、试算平衡表、账账核对、工作量、其他系统结账状态）；按 U8 代码另写对账错误 `GL_merror` 和 `GL_mend` 的 `dpri_check`、`bpri_check`。不改结账标志。
+- `POST balance/MonthSettle` `{iperiod, iyear, isJz, isCloseAcc:false}`：成功 200、正文空；`isJz:true` 置 `GL_mend.bflag=1`，账套总账选项 `bAdjust`（调整期）为 False 时同时置 `bflag_GLGZ=1`，`isJz:false` 取消结账、两个标志清 0（实测）。它不做任何检查（实测本期有 123 张未记账凭证照样结账），用自己的数据库连接提交，调用方的事务管不到；出错回 HTTP 500。`isCloseAcc:true` 是「关账」，只改 `bflag_GLGZ`。取消结账在向导里要输口令是界面行为，接口不要。
 
 ### 记账
 
@@ -785,8 +792,12 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 
 - 转账定义只在 `GL_bautotran`：`itype=30` 期间损益，每个转账序号 `ctran_id` 两行（`inid=1` 损益科目、第 2 行本年利润科目），没有公式，`bd_c` 不用（方向按余额）；`itype=10` 自定义转账，`ccode` 行科目、`bd_c` 1 借 0 贷、`cformula` 金额公式（另有数量、外币公式 `cformula_s` / `cformula_f`）、`cdigest` 摘要、`ctext` 说明、`csign` 凭证类别；`itype=50` 是汇兑损益结转定义，只有一行、`ccode` 为空，只用它的凭证类别 `csign`（`gl/transfer/fx` 的缺省类别）。定义上的运行列（`RefVouch*`、`iCount`、`bAuto`、`operater`）U8 不维护。
 - 公式：桥支持 `QM(科目,月)`、`QM(科目,月,,部门)` 乘常数和 `CE()`，`QM` 的科目可以不是本行科目。带方向的按年取数 `QM(…,年,借|贷)` 的口径无法核对，桥不支持（给 `tran_id` 时 400，不给时跳过该定义）；`FS`、`JE`、`QC`、`LFS` 不支持。余额在反方向的科目、带多个辅助项参数的 `QM` 未验证。
-- U8 生成的结转凭证：`coutsign` 为 `期间损益` / `自定义转账`（摘要改了也不变），`coutno_id` 是 `GL` 加 13 位（`Ap_CancelNo` 的 `PZ` / `GL` 计数），`idoc=-1`，`coutsysname` 为空（作废、删除按总账手工凭证处理），`ioutyear` 为空、`ioutperiod` 是期间、`doutbilldate` 是凭证日期（月末），`bvouchAddordele=0`，`coutid` / `coutbillsign` 为空。期间损益每月两张：收入（借损益科目、贷本年利润在最后一行）和费用（借本年利润在第一行、贷损益科目）；同一科目按辅助项分行。凭证上推不回转账序号，「本期已生成」只能按期间、`coutsign`、摘要认。
-- 结转取已记账余额（`GL_accsum` / `GL_accass` 的 `me`），生成前本期凭证应已全部记账。桥导入时不带外部来源（报文同 `create`），保存后在事务里补上面这些列再回读。`exclude_existing` 去掉已生成的结转凭证后重算，可与 U8 已生成的凭证逐行比对。
+- U8 生成的结转凭证：`coutsign` 为 `期间损益` / `自定义转账`（摘要改了也不变），`coutno_id` 是 `GL` 加 13 位（`Ap_CancelNo` 的 `PZ` / `GL` 计数），`idoc=-1`，`coutsysname` 为空（作废、删除按总账手工凭证处理），`ioutyear` 为空、`ioutperiod` 是期间、`doutbilldate` 是凭证日期，`bvouchAddordele=0`，`coutid` / `coutbillsign` 为空。凭证上推不回转账序号，「本期已生成」只能按期间、`coutsign`、摘要认。
+- 自定义转账取已记账余额（`GL_accsum` / `GL_accass` 的 `me`），生成前本期凭证应已全部记账。桥导入时不带外部来源（报文同 `create`），保存后在事务里补上面这些列再回读。`exclude_existing` 去掉已生成的结转凭证后重算，可与 U8 已生成的凭证逐行比对。
+- 期间损益结转（`gl/transfer/pnl`）由 U8 组件生成，桥不再计算、不补标记：U8 新界面 `UFIDA.U8.GL.Ending.UCZZSC.TranserQjsy` 的生成是 `BalanceRule().GetSyJZCreateData(yyyyMM, string[] "损益科目,本年利润科目", isaux, isperson, isinclude)`（FAG 同名 `POST balance/GetSyJZCreateData`），与汇兑损益同一套程序集和登录上下文；转账序号 `ctran_id` 不是生成参数。界面的「收入 / 支出 / 全部」只是过滤表格行，不是生成参数：「全部」加全选生成**一张**凭证，收入、费用都在里面；在界面上先筛「收入」生成、再筛「支出」生成就是两张。桥保持两张（与改用组件之前的响应一致）：按损益科目性质（`bproperty`）把定义对分成收入、支出两组（类别或本年利润科目不同的再分组），每组只传这组的定义对各调一次，某组余额为零时那一组不生成。三个开关是界面的复选框：`isaux` 按科目 + 辅助核算 + 自定义项展开、`isperson` 客商往来科目按业务员、`isinclude` 包含未记账凭证（`cbook` 为空、`iflag` 为空或 2），界面缺省都不勾，桥都传 `false`。
+- 取数：不带辅助核算的末级科目取 `GL_accsum`，带辅助核算（含辅助自定义项）的取 **`GL_AccMultiAss`**（不是 `GL_accass`），按 `cendd_c` 定正负。支出类（`bproperty` 为真）贷记损益科目、收入类借记；本年利润按净额汇总，净额在借方时那一行 `inid=0`（排在最前），在贷方时 `inid=2`（排在最后）；本年利润科目带辅助核算时 U8 把辅助项带到本年利润行。借贷都为 0 的行不写。外币取 `me_f` 按汇率折算，数量取 `ne_s`。摘要一律「期间损益结转」。
+- 生成的 `VoucherDto`：`coutsign` 期间损益、`idoc=-1`、`coutno_id` 由 `VoucherNumberDao.GetXHNum("PZ","GL")`（`Ap_Proc_CancelNo`，独立连接、自己提交）取，所以只生成不保存（桥的预演）也会消耗一个号；凭证日期是登录日期 `UserData.operDate`（`DateTime`），桥改成请求的 `voucher_date`（缺省月末，月末晚于登录日期且登录日期在期间内时取登录日期）；保存时 `VouchCheck` 拒绝晚于服务器当天（`DateTime.Now`）的凭证日期「日期不能滞后系统日期」；类别、期间、凭证号未设，分录 `inid` 不是 1..n、`_status` 为空。保存前的处理同汇兑损益（`GetVouchDefualtValue` 抄表头、`_status=Insert`、分录重排），保存经 U8FAGHttpPool `voucher/SaveVoucher`：U8 按 `coutsign` 设 `ioutperiod`、按凭证日期设分录的 `doutbilldate`、生成 `cpzchcode`，不用桥补 SQL。实测（测试账套）：生成一张 16 行的凭证，`coutno_id` 是 `GL` 加 13 位；手工编号保存返回 `{"id":"<yyyyMM>-<类别序号>-<凭证号>"}`，回读 `inid` 为 1..n、每行有 `cpzchcode`、`coutsysname` 为空，`Gl_mvcontrol` 无残留，没有现金流量行。
+- 生成组件不查结账、不查本期是否已结转（已有未记账的期间损益凭证时再生成会重复）、不把本期未记账凭证当作禁止。`BalanceRule().CheckSyJZ(yyyyMM)` 是界面的确认提示：有损益科目没在期间损益定义里指定本年利润科目时「期间损益结转设置有科目(…)未指定本年利润科目」，1 到本期（含本期）有未记账凭证时「{0}月之前有未记账凭证」，再「是否继续结转?」。桥照样结转（同界面确认继续），提示原话去掉问句后放在成功响应的 `message`。余额全为零时界面提示「所选科目余额为零，没有生成转账凭证」。保存时 `VouchCheck` 照手工凭证查结账、摘要、末级、类别限制等。U8 没有「取消结转」，要重做时作废、删除凭证。
 
 ### 汇兑损益结转（只限测试账套）
 
@@ -945,7 +956,7 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - EAI 导入的是原始卡片：`startusedate` 要早于登录期间，新卡片 `iOptType=2`（`bNewAssetDepr=False` 时录入当月不计提折旧）。表体 `deptno` + `deptscale`（多部门看 `bMultiDept`）。
 - 期间：`AccInformation` 的 FA `iLastPeriod`（当前期间）、`dWritableDate`（可写日期），结账标志 `GL_mend.bflag_FA`。桥在调用前按登录日期核对。
 - 卡片 `proc=delete` 只带表头 `assetno`，是撤销本期新增，不是资产减少。
-- 变动单类型（`vouchertype`）：1 原值增加、2 原值减少、3 部门转移、4 使用状况调整、5 累计折旧调整、6 使用年限（可使用月份）调整、7 折旧方法调整、8 工作总量调整、9 净残值调整、10 类别调整、11 计提减值准备、12 转回减值准备、13 减值准备期初。`voucherdata` 对 1 / 2 / 11–13 是金额，对 4–10 是变动后的值，部门转移在表体（桥目前只收 1、2、11，见下）。资产减少没有 EAI，在 U8 客户端做。
+- 变动单类型（`vouchertype`）：1 原值增加、2 原值减少、3 部门转移、4 使用状况调整、5 累计折旧调整、6 使用年限（可使用月份）调整、7 折旧方法调整、8 工作总量调整、9 净残值调整、10 类别调整、11 计提减值准备、12 转回减值准备、13 减值准备期初。`voucherdata` 对 1 / 2 / 11–13 是金额，对 4–10 是变动后的值（见下表），部门转移在表体。U8 的 EAI 模板只收 1 到 13（14 增值税调整在范围外）。资产减少没有 EAI，在 U8 客户端做。
 - 变动单（`fa/changes/create`）：`ImOperation.xml` 里只有 `capitalasserts`，没有 `capitalvouchers`，经 `ProcessEx` 导入回「未设置对象变量」；直接调 `EAIFaCards.clsFaVouchers.Transact(xml, login)`（登录按引用）可用（探查实测）。
   - 报文：表头带模板的全部节点（`vouchertype`、`assetno`、`voucherdata`、`currency`、`exchangerate`、`memreason`、`siteafter`、`worktotal`、`accwork`、`workunit`、`transdate`、`transperiod`、`operator`，没用到的留空）；表体是平铺的 `<deptscale>` 元素，每个使用部门一个，字段 `assetno`、`deptno`、`deptscale`、`depreciationitemno`、`depreciationitemname`、`relativeprojectno`、`relativeprojectname`、`relativecItemclsId`，后面跟 `<sourcescale>`（资金来源；卡片没有来源比例时一个空的 `sourcenum`、比例 1，也可以写成 `dblScale` / `sSourceNum`）。`assetno` 是资产编号，不是卡片编号。
   - 表体不能照模板包一层 `<entry>`（回「传入的XML没有body节点:deptscale」），没有 `sourcescale` 回 999「未设置对象变量」。
@@ -953,7 +964,19 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
   - 组件自己提交（`IF @@TRANCOUNT > 0 COMMIT TRAN`），并写 UFSystem 的 `UA_Account_Sub.iModiPeri`（U8 自己的行为，不随桥的事务回滚）。
   - 变动期间必须等于固定资产当前期间，变动日期不早于当前期间的第一天；当月原始录入或新增的资产不允许做变动业务（桥在调用前拒绝，409）。
   - `proc=delete` 回 710「固定资产模块暂不提供delete功能」，没有撤销；删除变动单在 U8 客户端（`FA1606`）。
-  - 现场实测（测试账套）：1 原值增加、2 原值减少通过；11 计提减值准备通过（只多一张变动单和一个卡片版本，金额记在减值准备上）；3 部门转移被组件拒绝，应答「BOF 或 EOF 中有一个是“真”…」；12 转回减值准备被拒绝，应答「未设置对象变量或 With block 变量」；4 使用状况等其余类型没有验证（现场只有一个使用状况）。桥因此只收 1、2、11，其余一律 409（`FaChangeReq.Supported`，验证通过一个加一个）。部门转移的请求体（`depts`）随之取消。
+  - 每张变动单成功后固定资产的可写日期（`AccInformation` FA `dWritableDate`）前移到变动日期：之后的变动日期必须在最新会计期间内且不早于它，否则回「变动日期必须在本账套最新会计期间内！」。可写日期因此不一定是当前期间的第一天。
+  - 现场实测通过（测试账套，`succeed="0"`，各多一张变动单和卡片新版本）：1、2、11（金额；11 记在减值准备上），以及下表六类。表体同金额类：照抄当前版本的 `fa_DeptScale`，后跟 `<sourcescale>`。
+
+| 类型 | `voucherdata` | 卡片上变化的列 | 实测要点 |
+| --- | --- | --- | --- |
+| 4 使用状况调整 | `fa_Status.sID`（末级，不同于现值；`0` 不选） | `sStatusID` | |
+| 5 累计折旧调整 | 变动后的累计折旧金额（上限由 U8 判断，桥不核对；与现值相同 U8 不拒绝，照样生成变动单） | 不在 `fa_Cards` 上：实测做完 `dblDecDeprT` 仍是 0，前后值记在 `fa_Vouchers.sBeforeVoucher` / `sAfterVoucher` | `dblDecDeprT` 只在资产减少时记减少时的累计折旧，平时的累计折旧在 `fa_DeprTransactions` |
+| 6 使用年限调整 | 变动后的可使用月份（整数） | `lLife` | |
+| 7 折旧方法调整 | `fa_Depreciations.sID` | `sDeprMethodID` | 只实测过两端都不是工作量法；桥拒绝工作量法（`bNeedWorkInfo=1`）；不计提折旧资产由 U8 拒绝（资产类别的计提属性可能盖过使用状况，桥不判断） |
+| 9 净残值调整 | 变动后的净残值**金额**（不是净残值率） | `dblBV`（`dblBVRate` 随之换算） | 换算出的净残值率不变时回「变动后内容不应和变动前内容相同!」；变动单上记的前后值是净残值率 |
+| 10 类别调整 | 末级 `fa_AssetTypes.sNum` | `sTypeNum` | 一次生成两个卡片版本，变动单的 `lOptID` 是后一个 |
+
+  - 现场实测失败或未验证：3 部门转移组件内部出错，回「BOF 或 EOF 中有一个是“真”…」（给了对应折旧科目也一样）；12 转回减值准备在报文完整时仍回「未设置对象变量或 With block 变量」；8 工作总量调整、13 减值准备期初没有可实测的卡片。桥只收 1、2、4、5、6、7、9、10、11，其余 3、8、12、13 一律 409（`FaChangeReq.Supported`，验证通过一个加一个），各类型 `value` 的规则在 `FaChangeValue`。部门转移的请求体（`depts`）随之取消。
   - 变动单、减值准备变动单只能在 U8 客户端删除（`FA1606`）。
 - 设备台账 `EQ_EQData`（主键 `AutoID`，业务键 `cEQCode`，有 `ufts`）：EAI 只能新增；`cAssetNum` / `cCardNum` 可为空。
 - 未验证：卡片 `proc=delete` 的实际行为；设备管理的功能权限 id；`eqdata` 的必输标签。

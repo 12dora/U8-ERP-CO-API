@@ -25,39 +25,53 @@ namespace U8Co
             GlFxPlan plan = GlFxCheck.Prepare(ctx, ask, perm);
             string conn = GlPostSql.Text(AdoXml.ConnectionString(ctx.Session.Login, ctx.Config));
             GlFxNet.Calc(ctx, plan, conn);
-            CheckLines(plan);
+            CheckLines(plan.Perm, plan.Lines, "汇兑损益", null, false);
             Preview(ctx, plan);
             return GlFxSave.Save(ctx, plan);
         }
 
-        // 算出的分录：每行科目和辅助项有查询权限（403 不带金额），不为空、借贷平衡、行数不超限。
-        internal static void CheckLines(GlFxPlan plan)
+        // 算出的分录：每行科目和辅助项有查询权限（403 不带金额），至少一行金额不为零、借贷平衡、行数不超限。name 是结转名称
+        //（汇兑损益、期间损益，GlPnl 共用）；codes 给项目大类的回退（分录没带 citem_class 时按科目取，可空）。
+        // offset 为真（期间损益，同改用 U8 组件之前）：带符号的金额可以互相抵消，合计为零但有非零行的凭证照常生成；
+        // 为假（汇兑损益，同以前）：借贷合计都为零时 409「余额为零」。
+        internal static void CheckLines(PermContext perm, List<GlFxLine> lines, string name, GlTransferCodes codes, bool offset)
         {
-            // 先查数据权限（同期间损益结转的顺序），之后的 409 才会带金额。
-            foreach (GlFxLine line in plan.Lines)
+            // 先查数据权限，之后的 409 才会带金额。
+            foreach (GlFxLine line in lines)
             {
-                GlTransferPerm.Check(plan.Perm, line.Account, line.Aux, null);
+                GlTransferPerm.Check(perm, line.Account, line.Aux, codes);
             }
-            decimal debit = 0;
-            decimal credit = 0;
-            foreach (GlFxLine line in plan.Lines)
-            {
-                debit += line.Debit;
-                credit += line.Credit;
-            }
-            if (plan.Lines.Count == 0 || (debit == 0 && credit == 0))
+            decimal debit;
+            decimal credit;
+            bool any = Totals(lines, out debit, out credit);
+            if (!any || (!offset && debit == 0m && credit == 0m))
             {
                 throw GlState.Refuse(GlFxNet.ZeroText);
             }
             if (debit != credit)
             {
-                throw GlState.Refuse("U8 算出的汇兑损益凭证借贷不平（借 " + GlTransfer.Money(debit) + "，贷 " + GlTransfer.Money(credit) + "）");
+                throw GlState.Refuse("U8 算出的" + name + "凭证借贷不平（借 " + GlTransfer.Money(debit) + "，贷 " + GlTransfer.Money(credit) + "）");
             }
-            if (plan.Lines.Count > GlTransfer.MaxLines)
+            if (lines.Count > GlTransfer.MaxLines)
             {
-                throw GlState.Refuse("汇兑损益凭证有 " + plan.Lines.Count.ToString(CultureInfo.InvariantCulture) + " 行分录，超过 "
+                throw GlState.Refuse(name + "凭证有 " + lines.Count.ToString(CultureInfo.InvariantCulture) + " 行分录，超过 "
                     + GlTransfer.MaxLines.ToString(CultureInfo.InvariantCulture) + " 行，请在 U8 客户端结转");
             }
+        }
+
+        // 借、贷合计；返回是否有金额不为零的行。
+        internal static bool Totals(List<GlFxLine> lines, out decimal debit, out decimal credit)
+        {
+            debit = 0m;
+            credit = 0m;
+            bool any = false;
+            foreach (GlFxLine line in lines)
+            {
+                debit += line.Debit;
+                credit += line.Credit;
+                any = any || line.Debit != 0m || line.Credit != 0m;
+            }
+            return any;
         }
 
         // 预演：要生成的凭证和分录，停在 U8 应用服务的保存之前。自动编号时 no 为空（保存时由 U8 取号）。

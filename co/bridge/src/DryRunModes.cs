@@ -82,7 +82,7 @@ namespace U8Co
             Add(list, "openings/post", Any, Any, Any, Rollback);
             // 应收 / 应付期初单据：与 ar_bill / ap_bill 相同，UFAPBO 在请求连接的事务里，提交钩子回滚。
             Add(list, "openings/arap", Any, Any, Any, Rollback);
-            // 月末结账 / 取消结账：同样是请求连接上的 SQL。
+            // 月末结账 / 取消结账：同样是请求连接上的 SQL（总账步骤实际执行经 U8 应用服务，预演不经服务，PeriodClose.Run）。
             Add(list, "periods/close", Any, Any, Any, Rollback);
             // 存货核算记账、期末处理：请求连接上的脚本，没有自行提交，提交钩子回滚。
             Add(list, "ia/post", Any, Any, Any, Rollback);
@@ -191,10 +191,12 @@ namespace U8Co
 
         static void AddGl(List<Rule> list)
         {
-            string[] sql = new string[] { "void", "unvoid", "verify", "unverify", "sign", "unsign", "delete" };
-            for (int i = 0; i < sql.Length; i++)
+            // 作废、取消作废、审核、弃审、出纳签字、取消签字、删除：实际执行经 U8 应用服务（glStateViaService），
+            // 预演不论开关都走 SQL 路径，事务里写完由提交钩子回滚（GlOps.Run），与迁移前一致。
+            string[] state = new string[] { "void", "unvoid", "verify", "unverify", "sign", "unsign", "delete" };
+            for (int i = 0; i < state.Length; i++)
             {
-                Add(list, "gl/vouchers/" + sql[i], Any, Any, Any, Rollback);
+                Add(list, "gl/vouchers/" + state[i], Any, Any, Any, Rollback);
             }
             // 新增 / 修改走 U8PzInsert.Transact，记账走 TransactionScope + VouchPostAll：都停在组件之前。
             Add(list, "gl/vouchers/create", Any, Any, Any, Validate);
@@ -208,7 +210,8 @@ namespace U8Co
             Add(list, "gl/vouchers/copy", Any, Any, Any, Validate);
             // 现金流量录入：请求连接上的一个事务（GlCashFlow），组件保存、回读后走到提交点由钩子回滚。
             Add(list, "gl/vouchers/cash_flow", Any, Any, Any, Rollback);
-            // 期间损益结转、自定义转账：算完、校验完停在凭证导入之前（GlTransfer.Preview）。
+            // 期间损益结转：U8 组件生成、分录核对完停在 U8 应用服务保存之前（GlPnl.Preview）；
+            // 自定义转账：算完、校验完停在凭证导入之前（GlTransfer.Preview）。
             Add(list, "gl/transfer/pnl", Any, Any, Any, Validate);
             Add(list, "gl/transfer/custom", Any, Any, Any, Validate);
             // 汇兑损益结转：组件算完、分录核对完停在 U8 应用服务保存之前（GlFx.Preview）。

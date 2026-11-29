@@ -63,7 +63,7 @@ namespace U8Co
         public string SubId;
         // 幂等键（只在新建类路由上、调用方带了 idempotency_key 时非空），见 IdemReq / IdemFlow。
         public IdemAsk Idem;
-        // 写预演（DryRunReq）：请求体 dry_run=true；DryRunMode 是登录前按 DryRunModes 查到的 rollback / validate。
+        // 写预演（DryRunReq）：请求体 dry_run=true；DryRunMode 是登录前按 DryRunModes 查到的 rollback / validate，预演结束时改成实际停下的模式。
         public bool DryRun;
         public string DryRunMode;
         // 请求体的 caller（调用方，进审计；不带为空）。

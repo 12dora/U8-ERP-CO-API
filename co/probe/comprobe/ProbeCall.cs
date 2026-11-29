@@ -262,6 +262,11 @@ namespace U8Co
             {
                 return Nums.AsInt(map["int"]);
             }
+            if (map.ContainsKey("byte"))
+            {
+                // VT_UI1：VB 的 Byte 参数（如按引用传的月份标志）。
+                return AsByte(map["byte"]);
+            }
             if (map.ContainsKey("bool"))
             {
                 return AsBool(map["bool"]);
@@ -272,6 +277,16 @@ namespace U8Co
                 return DateTime.ParseExact(Values.Text(map["date"]), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             }
             throw new BridgeException(400, "bad_request", "参数形式无效");
+        }
+
+        static byte AsByte(object value)
+        {
+            int number = Nums.AsInt(value);
+            if (number < byte.MinValue || number > byte.MaxValue)
+            {
+                throw new BridgeException(400, "bad_request", "byte 须在 0–255 之间");
+            }
+            return (byte)number;
         }
 
         static bool AsBool(object value)

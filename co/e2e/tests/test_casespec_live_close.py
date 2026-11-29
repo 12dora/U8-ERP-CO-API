@@ -24,7 +24,13 @@ from co.e2e.casespec.live_close import (
     periods_unclose_reclose,
     reopen_plan,
 )
-from co.e2e.casespec.live_close_sql import ia_close_sql, ia_extra_sql, live_close_samples, stock_month_sql
+from co.e2e.casespec.live_close_sql import (
+    gl_close_sql,
+    ia_close_sql,
+    ia_extra_sql,
+    live_close_samples,
+    stock_month_sql,
+)
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.casespec.tags import auto_tags, conflicts, is_exclusive
 from co.e2e.sqlguard import sql_block_reason
@@ -104,6 +110,8 @@ class _CloseSim:
         self.flags = {p: dict.fromkeys(_MODULES, 1 if p <= closed_to else 0) for p in range(1, 13)}
         self.stock, self.ia, self.ia_before = stock, ia, ia
         self.written = stock
+        # 总账该期的 bflag_GLGZ、账套选项 bAdjust；glgz_follows 为假时模拟只改 bflag 的桥。
+        self.glgz, self.adjust, self.glgz_follows = 1, 0, True
         self.errors: dict[tuple[str, str], list[U8CoError]] = {}
         self.persistent: dict[tuple[str, str], U8CoError] = {}
         self.deleted_reply: tuple | None = None
@@ -121,6 +129,8 @@ class _CloseSim:
         module, close = key[0], key[1] == "close"
         self.flags[fields["period"]][module] = 1 if close else 0
         reply: dict = {"ok": True, "module": module, "closed": close}
+        if module == "gl" and self.glgz_follows:
+            self.glgz = 1 if close else 0
         if module == "st":
             rows = self.written if close else (self.deleted_reply or self.stock)
             self.stock = self.written if close else (0, 0, 0, 0, 0)
@@ -132,6 +142,8 @@ class _CloseSim:
     def sql(self, _env: object, query: str, _label: str) -> str:
         if "GL_mend m WHERE m.iperiod BETWEEN" in query:
             return "".join(_row(2026, p, *[flags[m] for m in _MODULES]) for p, flags in sorted(self.flags.items()))
+        if "bflag_GLGZ" in query:
+            return _row(self.flags[9]["gl"], self.glgz, self.adjust)
         if "ST_MonthAccountCheck" in query:
             return _row(*self.stock)
         return _row(*self.ia)
@@ -187,10 +199,13 @@ class LiveCloseSqlTests(unittest.TestCase):
         close = ia_close_sql(2026, 12)
         self.assertIn("iMonth = 13", close)
         self.assertIn("cVouType = N'24'", close)
+        gl = gl_close_sql(2026, 9)
+        for text in ("bflag_GLGZ", "bAdjust", "m.iperiod = 9"):
+            self.assertIn(text, gl)
         extra = ia_extra_sql(2026, 10)
         for text in ("rdrecords32", "SaleBillVouchs", "iOutCost IS NULL", "iMonth = 10"):
             self.assertIn(text, extra)
-        for build in (ia_extra_sql, stock_month_sql, ia_close_sql):
+        for build in (ia_extra_sql, stock_month_sql, ia_close_sql, gl_close_sql):
             for year, month in ((26, 1), (2026, 0), (2026, 13), ("2026", 1)):
                 with self.subTest(build=build.__name__, year=year, month=month), self.assertRaises(ValueError):
                     build(year, month)  # type: ignore[arg-type]
@@ -348,6 +363,19 @@ class PeriodsLiveReplayTests(unittest.TestCase):
         self.assertIn("stock_rows", detail)
         self.assertNotIn("仍未结账", detail)
         self.assertTrue(all(value == 1 for value in sim.flags[9].values()))
+
+    def test_gl_closing_flag_follows_when_adjust_period_is_off(self) -> None:
+        sim = _CloseSim()
+        sim.glgz_follows = False
+        status, detail = self._run(sim)
+        self.assertEqual(status, "FAIL", detail)
+        self.assertIn("bflag_GLGZ=1", detail)
+        self.assertTrue(all(value == 1 for value in sim.flags[9].values()))
+        # 开着调整期时 U8 只改 bflag，bflag_GLGZ 不看。
+        sim = _CloseSim()
+        sim.glgz_follows, sim.adjust = False, 1
+        status, detail = self._run(sim)
+        self.assertEqual(status, "PASS", detail)
 
     def test_rewritten_snapshot_must_match_before(self) -> None:
         sim = _CloseSim()

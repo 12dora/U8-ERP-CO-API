@@ -15,6 +15,7 @@ namespace U8Co
             CheckValues();
             CheckRequest();
             CheckIdle();
+            CheckStopMode();
             CheckSql();
             CheckFit();
             CheckMeta();
@@ -188,6 +189,29 @@ namespace U8Co
             DryRun.Stop(null, "nothing");
             DryRun.BeforeBegin();
             Expect("still idle", !DryRun.Active);
+        }
+
+        // 登记为 rollback 的任务停在自行提交的服务之前（如含总账步骤的 periods/close）：item 改记 validate，审计与响应一致。
+        static void CheckStopMode()
+        {
+            WorkContext ctx = new WorkContext();
+            ctx.Item = new WorkItem();
+            ctx.Item.DryRun = true;
+            ctx.Item.DryRunMode = DryRunModes.Rollback;
+            DryRun.Begin(ctx);
+            try
+            {
+                DryRun.StopWith(null, new Dictionary<string, object>());
+            }
+            catch (DryRunDone)
+            {
+                DryRunRun.Outcome(ctx.Item, DryRun.Current);
+            }
+            finally
+            {
+                DryRun.End();
+            }
+            Expect("dry stop mode", ctx.Item.DryRunMode == DryRunModes.Validate);
         }
 
         static void CheckSql()

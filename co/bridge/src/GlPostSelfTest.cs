@@ -30,6 +30,8 @@ namespace U8Co
             GlNetSelfTest.Run();
             // 汇兑损益结转（GlFxSelfTest）。
             GlFxSelfTest.Run();
+            // 总账凭证状态操作经 U8 应用服务（GlOpsSvcSelfTest）。
+            GlOpsSvcSelfTest.Run();
         }
 
         static Dictionary<string, object> Body(object vouchers)

@@ -322,8 +322,10 @@ def _typed(value: dict) -> None:
     if len(value) != 1:
         raise ValueError("参数形式无效")
     key = next(iter(value))
-    if key in ("short", "int"):
+    if key in ("short", "int", "byte"):
         _num(value[key], "需要整数")
+        if key == "byte" and not 0 <= value[key] <= 255:
+            raise ValueError("byte 须在 0–255 之间")
         return
     if key == "bool" and isinstance(value[key], bool):
         return

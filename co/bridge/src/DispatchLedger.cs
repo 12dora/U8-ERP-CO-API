@@ -26,8 +26,8 @@ namespace U8Co
             map.Add(IaEstimateReq.Path, IaEstimate.Run);
             // 固定资产变动单新增（FaChange）。
             map.Add(FaChangeReq.Path, FaChange.Run);
-            // 期间损益结转、自定义转账（GlTransfer，只对测试账套开放）。
-            map.Add(GlTransferReq.PnlPath, GlTransfer.Run);
+            // 期间损益结转（GlPnl，U8 组件生成）、自定义转账（GlTransfer），只对测试账套开放。
+            map.Add(GlTransferReq.PnlPath, GlPnl.Run);
             map.Add(GlTransferReq.CustomPath, GlTransfer.Run);
             // 汇兑损益结转（GlFx，只对测试账套开放）。
             map.Add(GlFxReq.Path, GlFx.Run);

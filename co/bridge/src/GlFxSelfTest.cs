@@ -154,16 +154,17 @@ namespace U8Co
 
         static void CheckSave()
         {
+            GlFxJob job = Job();
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
             rows.Add(Saved("转", "198", "H1", GlFxReq.OutSign));
             rows.Add(Saved("转", "198", "H1", GlFxReq.OutSign));
-            Expect("saved ok", GlFxSave.Problem(rows) == null);
+            Expect("saved ok", GlFxSave.Problem(rows, job) == null);
             rows.Add(Saved("转", "198", "", GlFxReq.OutSign));
-            Expect("no chain code", GlFxSave.Problem(rows) != null);
+            Expect("no chain code", GlFxSave.Problem(rows, job) != null);
             rows[2] = Saved("转", "199", "H1", GlFxReq.OutSign);
-            Expect("two vouchers", GlFxSave.Problem(rows) != null);
+            Expect("two vouchers", GlFxSave.Problem(rows, job) != null);
             rows[2] = Saved("转", "198", "H1", "期间损益");
-            Expect("out sign", GlFxSave.Problem(rows) != null);
+            Expect("out sign", GlFxSave.Problem(rows, job) != null);
             GlFxLine line = GlFx.Saved(Saved("转", "198", "H1", GlFxReq.OutSign));
             Expect("saved line", line.Entry == 1 && line.Account == "801" && line.Debit == 0.0031m);
             Expect("saved line fc", line.Fc == 0m && line.Rate == 7.1234m);
@@ -175,13 +176,14 @@ namespace U8Co
         // 回读没有凭证时按服务的回应定性；超时预算。
         static void CheckReplies()
         {
-            GlFxPlan plan = new GlFxPlan();
-            plan.OutNo = "GL0000000000001";
+            GlFxJob plan = Job();
             Expect("rejected", Code(plan, 500, "WebApiException:凭证号重复") == "409 u8_rejected");
             Expect("not found", Code(plan, 404, "") == "502 u8_service_error");
             Expect("http error", Code(plan, 500, "boom") == "502 u8_service_error");
             Expect("timeout", Code(plan, 0, "") == "504 outcome_unknown");
             Expect("ok but none", Code(plan, 200, "{\"id\":\"x\"}") == "504 outcome_unknown");
+            Expect("token 200", Code(plan, 200, "token失效,请重新登录") == "502 u8_service_error");
+            Expect("token quoted", Code(plan, 401, "\"token失效,请重新登录\"") == "502 u8_service_error");
             long now = 1000L * TimeSpan.TicksPerSecond;
             Expect("budget config", GlFxSave.Budget(60, 0, now) == 60 && GlFxSave.Budget(60, now + 100 * TimeSpan.TicksPerSecond, now) == 60);
             Expect("budget left", GlFxSave.Budget(60, now + 40 * TimeSpan.TicksPerSecond, now) == 30);
@@ -221,7 +223,17 @@ namespace U8Co
             return row;
         }
 
-        static string Code(GlFxPlan plan, int status, string body)
+        static GlFxJob Job()
+        {
+            GlFxPlan plan = new GlFxPlan();
+            plan.Ask = GlFxReq.Parse(Body(2026, 9), 0);
+            plan.OutNo = "GL0000000000001";
+            GlFxJob job = GlFxSave.Job(plan);
+            Expect("job", job.OutSign == GlFxReq.OutSign && job.Year == 2026 && job.Period == 9 && job.OutNo == plan.OutNo);
+            return job;
+        }
+
+        static string Code(GlFxJob plan, int status, string body)
         {
             GlFxReply reply = new GlFxReply();
             reply.Sent = true;

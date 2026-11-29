@@ -118,7 +118,7 @@ def lines_sql(year: object, key: GlKey) -> str:
 
 def marks_sql(year: object, key: GlKey) -> str:
     """一行 <行数>|<coutsign 期间损益的行数>|<idoc=-1 的行数>|<coutno_id 是 GL+13 位的行数>|<coutsysname 为空的行数>
-    |<不同 coutno_id 个数>|<未记账行数>。"""
+    |<不同 coutno_id 个数>|<未记账行数>|<有凭证线索号 cpzchcode 的行数>|<coutno_id>（实测如 GL0000000002672）。"""
     key = gl_key(key.period, key.sign, key.no)
     where = f"v.iyear = {_year(year)} AND v.iperiod = {key.period} AND v.csign = N'{key.sign}' AND v.ino_id = {key.no}"
     parts = (
@@ -129,8 +129,10 @@ def marks_sql(year: object, key: GlKey) -> str:
         "SUM(CASE WHEN ISNULL(v.coutsysname, N'') = N'' THEN 1 ELSE 0 END)",
         "COUNT(DISTINCT v.coutno_id)",
         "SUM(CASE WHEN ISNULL(CONVERT(int, v.ibook), 0) = 0 THEN 1 ELSE 0 END)",
+        "SUM(CASE WHEN ISNULL(v.cpzchcode, N'') <> N'' THEN 1 ELSE 0 END)",
     )
     expr = " + N'|' + ".join(f"CONVERT(varchar(12), {part})" for part in parts)
+    expr += " + N'|' + ISNULL(MAX(v.coutno_id), N'')"
     return f"SET NOCOUNT ON;\nSELECT N'ROW:' + {expr} AS v FROM dbo.GL_accvouch AS v WHERE {where};\n"
 
 
@@ -171,25 +173,29 @@ def pnl_oracle_sql(year: object, period: object) -> str:
     )
 
 
-def regen_month_sql(year: object) -> str:
-    """一行 <期间>|<期间损益凭证张数>：year 年里总账未结账、有未作废的 U8 期间损益凭证且这些凭证都未记账、未审核、
-    未出纳签字，本期再没有别的未记账凭证的最近一个期间（桥重新生成要过的闸门）。没有时为空。"""
-    y = _year(year)
+def cycle_month_sql(year: object, upto: object) -> str:
+    """一行 <期间>|<已有期间损益凭证张数>：year 年 1 到 upto 期里总账未结账、除期间损益凭证外本期没有未作废的未记账凭证、
+    已有的未作废期间损益凭证（如有）都未记账、未审核、未出纳签字的最近一个期间（桥生成要过的闸门；已有的先作废删除）。
+    没有时为空。"""
+    y, p = _year(year), _period(upto)
+    same = "v.iyear = m.iyear AND v.iperiod = m.iperiod"
     others = (
-        "NOT EXISTS (SELECT 1 FROM dbo.GL_accvouch AS u WHERE u.iyear = v.iyear AND u.iperiod = v.iperiod"
-        f" AND ISNULL(CONVERT(int, u.ibook), 0) = 0 AND ISNULL(u.iflag, 0) <> 1 AND ISNULL(u.coutsign, N'') <> N'{PNL_SIGN}')"
+        f"NOT EXISTS (SELECT 1 FROM dbo.GL_accvouch AS v WHERE {same} AND ISNULL(CONVERT(int, v.ibook), 0) = 0"
+        f" AND {_LIVE} AND ISNULL(v.coutsign, N'') <> N'{PNL_SIGN}')"
     )
-    opened = "EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = v.iyear AND m.iperiod = v.iperiod AND ISNULL(m.bflag, 0) = 0)"
-    clean = (
-        "MAX(ISNULL(CONVERT(int, v.ibook), 0)) = 0 AND MAX(ISNULL(v.ccheck, N'')) = N''"
-        " AND MAX(ISNULL(v.ccashier, N'')) = N''"
+    touched = (
+        f"NOT EXISTS (SELECT 1 FROM dbo.GL_accvouch AS v WHERE {same} AND v.coutsign = N'{PNL_SIGN}' AND {_LIVE}"
+        f" AND ({_POSTED} OR ISNULL(v.ccheck, N'') <> N'' OR ISNULL(v.ccashier, N'') <> N''))"
     )
-    count = "COUNT(DISTINCT v.csign + N'-' + CONVERT(varchar(12), v.ino_id))"
+    count = (
+        "(SELECT COUNT(DISTINCT v.csign + N'-' + CONVERT(varchar(12), v.ino_id)) FROM dbo.GL_accvouch AS v"
+        f" WHERE {same} AND v.coutsign = N'{PNL_SIGN}' AND {_LIVE})"
+    )
     return (
         "SET NOCOUNT ON;\n"
-        f"SELECT TOP (1) N'ROW:' + CONVERT(varchar(2), v.iperiod) + N'|' + CONVERT(varchar(12), {count}) AS v"
-        f" FROM dbo.GL_accvouch AS v WHERE v.iyear = {y} AND v.coutsign = N'{PNL_SIGN}' AND {_LIVE} AND {opened}"
-        f" AND {others} GROUP BY v.iyear, v.iperiod HAVING {clean} ORDER BY v.iperiod DESC;\n"
+        f"SELECT TOP (1) N'ROW:' + CONVERT(varchar(2), m.iperiod) + N'|' + CONVERT(varchar(12), {count}) AS v"
+        f" FROM dbo.GL_mend AS m WHERE m.iyear = {y} AND m.iperiod BETWEEN 1 AND {p} AND ISNULL(m.bflag, 0) = 0"
+        f" AND {others} AND {touched} ORDER BY m.iperiod DESC;\n"
     )
 
 
@@ -203,5 +209,5 @@ def gl_transfer_samples() -> list[tuple[str, str]]:
         ("gltransfer-lines", lines_sql("2025", key)),
         ("gltransfer-marks", marks_sql("2025", key)),
         ("gltransfer-oracle", pnl_oracle_sql("2025", "6")),
-        ("gltransfer-regen", regen_month_sql("2026")),
+        ("gltransfer-cycle", cycle_month_sql("2026", "9")),
     ]

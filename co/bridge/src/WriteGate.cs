@@ -101,7 +101,8 @@ namespace U8Co
             set.Add(IaEstimateReq.Path);
             // 固定资产变动单新增（FaChange）：EAI 组件 EAIFaCards.clsFaVouchers.Transact，自行提交。
             set.Add(FaChangeReq.Path);
-            // 期间损益结转、自定义转账（GlTransfer）：凭证导入 U8PzInsert.Transact 加补标记 SQL。
+            // 期间损益结转（GlPnl）：U8 总账 .NET 组件生成，经本机 U8 应用服务 voucher/SaveVoucher 保存。
+            // 自定义转账（GlTransfer）：凭证导入 U8PzInsert.Transact 加补标记 SQL。
             set.Add(GlTransferReq.PnlPath);
             set.Add(GlTransferReq.CustomPath);
             // 汇兑损益结转（GlFx，测试账套）：U8 总账 .NET 组件计算，经本机 U8 应用服务 voucher/SaveVoucher 保存。

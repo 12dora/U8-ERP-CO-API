@@ -190,11 +190,11 @@ class CycleTests(unittest.TestCase):
 class MoreTests(unittest.TestCase):
     def test_refused(self) -> None:
         bad = _err(400, "bad_request")
-        client = _Replay({"/v1/fa/changes/create": [bad] * 5 + [_err(404, "not_found")]})
+        client = _Replay({"/v1/fa/changes/create": [bad] * len(fc._BAD) + [_err(404, "not_found")]})
         status, detail = _run("fa_change_refused", client, _Sql([("iLastPeriod", _rows(_STATE))]))
         self.assertEqual(status, "PASS", detail)
         self.assertTrue(all(fields.get("dry_run") is True for _route, fields in client.calls))
-        client = _Replay({"/v1/fa/changes/create": [bad] * 4 + [_DRY]})
+        client = _Replay({"/v1/fa/changes/create": [bad] * 4 + [_DRY] + [bad] * (len(fc._BAD) - 5)})
         status, detail = _run("fa_change_refused", client, _Sql([]))
         self.assertEqual(status, "FAIL")
         self.assertIn("非部门转移给 depts 200", detail)
@@ -216,7 +216,8 @@ class MoreTests(unittest.TestCase):
         self.assertEqual(status, "PASS", detail)
         self.assertEqual([f["change_type"] for _r, f in client.calls], list(fc._UNSUPPORTED))
         self.assertTrue(all(f["dry_run"] is True for _r, f in client.calls))
-        client = _Replay({"/v1/fa/changes/create": [_DRY] + [U8CoError(409, "state_mismatch", "请在 U8 客户端操作")] * 9})
+        refused = [U8CoError(409, "state_mismatch", "请在 U8 客户端操作")] * (len(fc._UNSUPPORTED) - 1)
+        client = _Replay({"/v1/fa/changes/create": [_DRY] + refused})
         self.assertEqual(_run("fa_change_unsupported", client, _Sql([]))[0], "FAIL")
 
 

@@ -51,7 +51,7 @@ $RUN co.e2e.session close
 | `login` | `sub`（子系统，必填），可选 `year`、`operator`、`date`、`server`；`year`、`operator` 省略时取操作员凭据文件里的值，`server` 省略时读桥 `config.json` 的 `u8Server`。登录后内置变量 `$login`、`$conn`（账套库 ADO 连接）和 `$sysconn`（同一账号在 `UFSystem` 库上另开的 ADO 连接，打不开时为 null，输出 `"sysconn":false`） |
 | `hold` | `sub`、`count`（1–20）：连续登录并保持 `count` 次，记下成功次数，最后全部登出；用来测许可点数 |
 | `create` | `progid`（ProgID 或 `{CLSID}`）和 `var`，得到 COM 对象 |
-| `call` | `target`、`method`，可选 `args`、`byref`、`dispatch_null`、`var`、`tolerate`。参数可以是字面量、`$var`、`{"short":n}`、`{"int":n}`、`{"bool":b}`、`{"date":"yyyy-MM-dd"}`（按引用传的 VB 日期参数要用它）、`$__secret`（操作员口令，只能当 `call` 的参数，不进变量表、不回显）和 `$__connstr`（`$conn` 所用的登录连接串，只能当 `call` / `net.call` 的参数，同样不进变量表，输出里含它的字符串整个换成 `***`） |
+| `call` | `target`、`method`，可选 `args`、`byref`、`dispatch_null`、`var`、`tolerate`。参数可以是字面量、`$var`、`{"short":n}`、`{"int":n}`、`{"byte":n}`（VB 的 Byte）、`{"bool":b}`、`{"date":"yyyy-MM-dd"}`（按引用传的 VB 日期参数要用它）、`$__secret`（操作员口令，只能当 `call` 的参数，不进变量表、不回显）和 `$__connstr`（`$conn` 所用的登录连接串，只能当 `call` / `net.call` 的参数，同样不进变量表，输出里含它的字符串整个换成 `***`） |
 | `get` / `set` | 读、写 `target` 的 `prop`（`set` 另有 `value`；对象值用 PROPERTYPUTREF） |
 | `dom.new` / `dom.blank` / `dom.load` | 空的 MSXML DOM；按 `sql` 存成没有行的 DOM；按 `sql` 和整数 `id`（绑定 `?`）装载，没有行就失败 |
 | `dom.addrow` / `dom.set` / `dom.single` | 在 DOM 上追加 `z:row`；设置或（`value` 为 null 时）删除某行的属性；克隆 DOM 只留一行 |

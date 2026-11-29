@@ -96,7 +96,7 @@ namespace U8Co
             Rates(conn, ask, Needed(codes, plan.Accounts));
             plan.Sign = ask.Sign.Length > 0 ? ask.Sign : DefaultSign(conn);
             GlState.SignSeq(conn, plan.Sign);
-            Number(conn, plan);
+            plan.No = Number(conn, ask.Year, ask.Period, plan.Sign, ask.No, out plan.Manual);
             return plan;
         }
 
@@ -265,39 +265,37 @@ namespace U8Co
             return sign.Trim();
         }
 
-        // 手工编号（总账选项 bProofSndSprt）时凭证号由桥给：缺省取本期该类别已用和正在填制的最大号 + 1；
-        // 自动编号时 U8 保存时取号，不许指定 no。
-        static void Number(object conn, GlFxPlan plan)
+        // 手工编号（总账选项 bProofSndSprt）时凭证号由桥给：asked 为 0 取本期该类别已用和正在填制的最大号 + 1，否则核对 asked
+        // 未被占用；自动编号时 U8 保存时取号（返回 0），不许指定 no。汇兑损益、期间损益结转（GlPnlCheck）共用。
+        internal static int Number(object conn, int year, int period, string sign, int asked, out bool manual)
         {
-            GlFxAsk ask = plan.Ask;
-            plan.Manual = GlState.Option(conn, "bProofSndSprt", false);
-            if (!plan.Manual)
+            manual = GlState.Option(conn, "bProofSndSprt", false);
+            if (!manual)
             {
-                if (ask.No > 0)
+                if (asked > 0)
                 {
                     throw GlReq.Bad("账套是自动编号，凭证号由 U8 保存时取，不能指定 no", "no");
                 }
-                return;
+                return 0;
             }
-            if (ask.No == 0)
+            if (asked == 0)
             {
-                string max = Rows.Scalar(conn, MaxNoSql, new object[] { ask.Year, ask.Period, plan.Sign, ask.Year, ask.Period, plan.Sign });
+                string max = Rows.Scalar(conn, MaxNoSql, new object[] { year, period, sign, year, period, sign });
                 int n;
                 int.TryParse((max ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
-                plan.No = n + 1;
-                return;
+                return n + 1;
             }
-            if (Rows.Scalar(conn, NoUsedSql, new object[] { ask.Year, ask.Period, plan.Sign, ask.No }) != null)
+            if (Rows.Scalar(conn, NoUsedSql, new object[] { year, period, sign, asked }) != null)
             {
-                throw GlState.Refuse("凭证号 " + plan.Sign + "-" + GlTransferReq.Int(ask.No) + " 已存在");
+                throw GlState.Refuse("凭证号 " + sign + "-" + GlTransferReq.Int(asked) + " 已存在");
             }
             GlKey key = new GlKey();
-            key.Year = ask.Year;
-            key.Period = ask.Period;
-            key.Sign = plan.Sign;
-            key.No = ask.No;
+            key.Year = year;
+            key.Period = period;
+            key.Sign = sign;
+            key.No = asked;
             GlState.NotLocked(conn, key);
-            plan.No = ask.No;
+            return asked;
         }
     }
 }

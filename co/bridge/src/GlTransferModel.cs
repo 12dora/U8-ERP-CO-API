@@ -3,22 +3,21 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 一张要生成的结转凭证。期间损益按（类别、本年利润科目、收入 / 支出）各一张；自定义转账每个转账序号一张。
+    // 一张要生成的自定义转账凭证（每个转账序号一张）。
     internal sealed class GlTransferVoucher
     {
         public string Sign = "";
         public string Digest = "";
-        // 自定义转账的转账序号；期间损益为空。
+        // 自定义转账的转账序号。
         public string TranId = "";
-        // 期间损益：income（贷方性质的损益科目）/ expense（借方性质）；自定义转账为空。
-        public string Pack = "";
         public GlDraft Draft;
         public GlKey Key;
         public int Seq;
         public string OutNo = "";
     }
 
-    // 生成计划：要生成的凭证、跳过的定义（原因），核对模式下从余额里去掉的已有凭证。
+    // 生成计划：要生成的凭证、跳过的定义（原因），核对模式下的已有凭证（自定义转账从余额里去掉，期间损益只列出）。
+    // 期间损益（GlPnlPlan.Base）只用到请求、日期、制单人、跳过、核对、补生成时的已有凭证和权限快照。
     internal sealed class GlTransferPlan
     {
         public GlTransferAsk Ask;

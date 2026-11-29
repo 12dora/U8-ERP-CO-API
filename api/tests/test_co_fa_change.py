@@ -104,15 +104,65 @@ def test_invalid_body_does_not_call(body: dict) -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize(("kind", "value"), ((1, "0.01"), (2, "10"), (11, "100.5")))
-def test_supported_types_forward_the_amount(kind: int, value: str) -> None:
+_VALUES = (
+    (1, "0.01"),
+    (2, "10"),
+    (11, "100.5"),
+    (4, "1002"),
+    (5, "0"),
+    (5, "100.50"),
+    (6, "999"),
+    (7, "A_1.b-2"),
+    (9, "0.00"),
+    (9, "500.01"),
+    (10, "10"),
+)
+_BAD_VALUES = (
+    (4, ""),
+    (4, "1<2"),
+    (4, "1" * 21),
+    (7, "10 01"),
+    (10, "类别"),
+    (5, "-0.01"),
+    (5, "0.001"),
+    (6, "0"),
+    (6, "1000"),
+    (6, "012"),
+    (6, "1.5"),
+    (9, "-1"),
+    (9, "5%"),
+    (1, "0"),
+    (2, "x"),
+    (11, "0.00"),
+)
+
+
+@pytest.mark.parametrize(("kind", "value"), _VALUES)
+def test_supported_types_forward_the_value(kind: int, value: str) -> None:
     fake = _FaBridge()
     ok = _post(fake, change_type=kind, value=value)
     assert ok.status_code == 200, ok.text
     assert fake.calls[-1][1]["value"] == value
 
 
-@pytest.mark.parametrize("kind", (3, 4, 5, 6, 7, 8, 9, 10, 12, 13))
+@pytest.mark.parametrize(("kind", "value"), _BAD_VALUES)
+def test_bad_value_for_the_type_does_not_call(kind: int, value: str) -> None:
+    fake = FakeBridge()
+    denied = _post(fake, change_type=kind, value=value)
+    assert denied.status_code == 400, denied.text
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("kind", (4, 5, 6, 7, 9, 10))
+def test_supported_types_require_a_value(kind: int) -> None:
+    fake = FakeBridge()
+    body = {k: v for k, v in _BODY.items() if k != "value"}
+    denied = _client(fake).post(_PATH, json=_auth(**{**body, "change_type": kind}))
+    assert denied.status_code == 400, denied.text
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("kind", (3, 8, 12, 13))
 def test_other_types_are_left_to_the_bridge(kind: int) -> None:
     """不支持的类型由桥回 409，API 不替它拒绝，也不要求 value。"""
     fake = _FaBridge()

@@ -12,6 +12,11 @@ namespace U8Co
         public int Version;
         public string Input;
         public string Disposed;
+        // 当前版本的使用状况、折旧方法、资产类别、使用年限（月）。
+        public string Status = "";
+        public string Method = "";
+        public string TypeCode = "";
+        public string Life = "";
         public List<FaDeptRow> Depts = new List<FaDeptRow>();
         public List<FaChangeXml.Source> Sources = new List<FaChangeXml.Source>();
     }
@@ -25,14 +30,18 @@ namespace U8Co
         const string SharedSql = "SELECT COUNT(DISTINCT sCardNum) FROM fa_Cards WHERE sAssetNum=?";
         // 当前版本：卡片编号下 sCardID 最大的一行（每次变动新增一行）。
         const string NowSql = "SELECT TOP 1 sAssetNum AS asset, CONVERT(varchar(12), lOptID) AS opt, CONVERT(varchar(10), dInputDate, 23) AS input,"
-            + " CONVERT(varchar(10), dDisposeDate, 23) AS disposed FROM fa_Cards WHERE sCardNum=? ORDER BY sCardID DESC";
+            + " CONVERT(varchar(10), dDisposeDate, 23) AS disposed, sStatusID AS st, sDeprMethodID AS method, sTypeNum AS tn,"
+            + " CONVERT(varchar(12), lLife) AS life FROM fa_Cards WHERE sCardNum=? ORDER BY sCardID DESC";
+        // 折旧方法调整的闸门：变动前后两个方法里用工作量信息的个数。
+        const string WorkMethodSql = "SELECT COUNT(*) FROM fa_Depreciations WHERE sID IN (?, ?) AND bNeedWorkInfo=1";
         const string SplitSql = "SELECT sDeptNum AS d, CONVERT(varchar(30), dblScale) AS s, ISNULL(sDeprSubjectNum, N'') AS an,"
             + " ISNULL(sDeprSubjectName, N'') AS ann, ISNULL(sProjectNum, N'') AS pn, ISNULL(sProjectName, N'') AS pnn,"
             + " ISNULL(cItemclsId, N'') AS pc FROM fa_DeptScale WHERE sCardNum=? AND lOptID=? ORDER BY sID";
         const string SourceSql = "SELECT sSourceNum AS n, CONVERT(varchar(30), dblScale) AS s FROM fa_sourcescale WHERE sCardNum=? AND lOptID=? ORDER BY sID";
         const string BaseSql = "SELECT TOP 1 cexch_name AS c FROM foreigncurrency WHERE iotherused=-1";
         // 新变动单：本卡片、本类型、本期间、变动前版本正是调用前的当前版本，且新版本已落在 fa_Cards。
-        const string FoundSql = "SELECT TOP 1 v.sNum AS num, CONVERT(varchar(12), v.lOptID) AS opt FROM fa_Vouchers v"
+        const string FoundSql = "SELECT TOP 1 v.sNum AS num, CONVERT(varchar(12), v.lOptID) AS opt,"
+            + " CONVERT(nvarchar(255), v.sBeforeVoucher) AS b, CONVERT(nvarchar(255), v.sAfterVoucher) AS a FROM fa_Vouchers v"
             + " WHERE v.sCardNum=? AND v.iVoucherType=? AND v.iTransPeriod=? AND v.lPreOptID=?"
             + " AND EXISTS (SELECT 1 FROM fa_Cards c WHERE c.sCardNum=v.sCardNum AND c.lOptID=v.lOptID) ORDER BY v.sNum DESC";
 
@@ -60,8 +69,29 @@ namespace U8Co
             now.Version = CoRows.AsId(Text(row, "opt"));
             now.Input = ArcRead.Cell(row, "input");
             now.Disposed = ArcRead.Cell(row, "disposed");
+            Attributes(row, now);
             Split(conn, now);
             return now;
+        }
+
+        // 变动单可能改到的列（FaChangeValue 比较现值用）。
+        static void Attributes(Dictionary<string, object> row, FaCardNow now)
+        {
+            now.Status = Text(row, "st");
+            now.Method = Text(row, "method");
+            now.TypeCode = Text(row, "tn");
+            now.Life = Text(row, "life");
+        }
+
+        // 变动前后的折旧方法里有没有工作量法。
+        internal static bool UsesWork(object conn, string before, string after)
+        {
+            return Any(Rows.Scalar(conn, WorkMethodSql, new object[] { before, after }));
+        }
+
+        static bool Any(string count)
+        {
+            return count != null && count.Trim() != "0";
         }
 
         // 资产编号必须非空且只属于这一张卡片：否则 U8 按资产编号定位可能把变动单做到别的卡片上，409，请在 U8 客户端处理。
@@ -123,21 +153,17 @@ namespace U8Co
             return name.Trim();
         }
 
-        // 调用后的回读：在新连接上按卡片、变动类型、期间、变动前版本找新变动单。找不到返回 null；返回 {变动单号, 新版本}。
+        // 调用后的回读：在新连接上按卡片、变动类型、期间、变动前版本找新变动单。找不到返回 null；
+        // 返回 {变动单号, 新版本, 变动前内容, 变动后内容}，后两项是 U8 在变动单上记的值。
         internal static string[] Found(object conn, FaCardNow now, int type, int period)
         {
             Dictionary<string, object> row = Rows.One(conn, FoundSql, new object[] { now.Card, type, period, now.Version });
-            return row == null ? null : new string[] { Text(row, "num"), Text(row, "opt") };
+            return row == null ? null : new string[] { Text(row, "num"), Text(row, "opt"), Text(row, "b"), Text(row, "a") };
         }
 
         internal static string Text(Dictionary<string, object> row, string col)
         {
             return (ArcRead.Cell(row, col) ?? "").Trim();
-        }
-
-        static BridgeException Bad(string message, string field)
-        {
-            return new BridgeException(400, "bad_request", message, field);
         }
     }
 }

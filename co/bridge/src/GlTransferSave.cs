@@ -5,12 +5,11 @@ using System.Text;
 
 namespace U8Co
 {
-    // 结转凭证的保存与标记。每张凭证：U8PzInsert.Transact 保存（自己提交）→ 桥的事务里照 U8 取外部业务号（Ap_CancelNo 的 PZ / GL 行，
+    // 自定义转账凭证的保存与标记（期间损益结转经 U8 应用服务保存，不在这里，见 GlPnl）。每张凭证：U8PzInsert.Transact 保存（自己提交）→ 桥的事务里照 U8 取外部业务号（Ap_CancelNo 的 PZ / GL 行，
     // 同 GlReverse）、补标记、补 GL_CashTable.csign，提交。全部保存后在新连接上回读核对。
-    // 标记照 U8 生成的结转凭证：coutsign「期间损益」/「自定义转账」、coutno_id = GL + 13 位、idoc=-1、coutsysname 为空
+    // 标记照 U8 生成的结转凭证：coutsign「自定义转账」、coutno_id = GL + 13 位、idoc=-1、coutsysname 为空
     // （不是 GL）、ioutyear 为空、ioutperiod = 期间、doutbilldate = 凭证日期、bvouchAddordele=0。凭证未审核、未记账。
-    // 第一张保存之后出错（含第二张被 U8 拒绝）一律 504 outcome_unknown，消息列出已保存的凭证和补救办法
-    // （期间损益：已保存的那张审核、记账后重新调用只补生成缺的那张，见 GlTransferPnlDone）。
+    // 第一张保存之后出错（含第二张被 U8 拒绝）一律 504 outcome_unknown，消息列出已保存的凭证和补救办法。
     internal static class GlTransferSave
     {
         const string PatchSql = "UPDATE GL_accvouch SET coutsign=?, coutno_id=?, idoc=-1, coutsysname=NULL, ioutyear=NULL,"
@@ -211,11 +210,6 @@ namespace U8Co
             if (saved == 0 || saved >= plan.Vouchers.Count)
             {
                 return "";
-            }
-            if (plan.Ask.Pnl)
-            {
-                return "。补救：已保存的凭证带有期间损益标记（coutsign）时，审核、记账后再调用 gl/transfer/pnl，桥只补生成缺的那张；"
-                    + "没有标记或不想补生成时，作废并删除已保存的凭证后整体重做";
             }
             return "。补救：已保存的转账序号带有自定义转账标记时，审核、记账后再调用会按「本期已生成」跳过它、生成其余序号";
         }

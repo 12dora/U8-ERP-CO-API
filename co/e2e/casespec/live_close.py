@@ -10,6 +10,8 @@ periods-unclose-reclose：总账最后一个已结账的期间，按 U8 结账�
   → 库存 → 销售、采购，只取该期已结账、以后没有再结账的模块，有依赖它的模块仍结着账时跳过），再按结账顺序重新结账。
   库存：取消后五张月结快照表该月没有行、stock_rows 等于取消前的行数；重结后 stock_rows 与回读一致，
   结账前有快照时行数与结账前相同。存货核算（该月有数据时）：取消后下月的结转明细行被删掉，重结后汇总表和结转行与结账前相同。
+  总账（桥缺省经 U8 应用服务结账，glCloseViaService）：取消后 bflag 为 0、重结后为 1；账套总账选项 bAdjust 关着时
+  bflag_GLGZ 与 bflag 一致（结账后 1，取消后 0）。重结时 U8 月末结账检查判定不能结账（结账条件 GLMonthCheck）按 FAIL 记。
   最后 GL_mend 全部结账标志与用例之前相同。桥按环境原因拒绝取消某个模块（未启用、接口不支持、请在 U8 里处理）时
   跳过它和被它挡住的模块，写进说明；一个模块都没取消时记 N/A。
 
@@ -27,7 +29,7 @@ from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.periods_close_sql import period_flags_sql
 from co.e2e.casespec.ia_post_sql import ia_month_sql
-from co.e2e.casespec.live_close_sql import ia_close_sql, ia_extra_sql, stock_month_sql
+from co.e2e.casespec.live_close_sql import gl_close_sql, ia_close_sql, ia_extra_sql, stock_month_sql
 from co.e2e.casespec.sqlexec import run_guarded
 from co.e2e.casespec.steps import auth_fields, invoke
 from co.e2e.casespec.tier2 import tier2_refused
@@ -376,7 +378,15 @@ def _after_reopen(run: _CloseRun, module: str, payload: dict) -> str:
             return f"stock_rows 应是删掉的行数 {run.stock}，实际 {payload.get('stock_rows')}"
     if module == "ia" and run.ia[0] > 0 and run.ia_now()[3] != 0:
         return "取消结账后下月仍有结转明细行（cVouType 24），IA_UnClose 应删掉"
-    return ""
+    return _gl_flag_problem(run, 0) if module == "gl" else ""
+
+
+def _gl_flag_problem(run: _CloseRun, want: int) -> str:
+    """总账该期的 bflag 应为 want；账套选项 bAdjust 关着时 U8 连 bflag_GLGZ 一起改。"""
+    flag, closing, adjust = _read(run.env, run.spec, gl_close_sql(run.year, run.period), 3)
+    if flag == want and (adjust == 1 or closing == want):
+        return ""
+    return f"GL_mend 应为 {want}（bAdjust={adjust}），实际 bflag={flag}、bflag_GLGZ={closing}"
 
 
 def _close(run: _CloseRun, module: str) -> str:
@@ -389,6 +399,8 @@ def _close(run: _CloseRun, module: str) -> str:
         problem = _stock_close_problem(run, payload)
     if module == "ia":
         problem = _ia_close_problem(run.ia, run.ia_now())
+    if module == "gl":
+        problem = _gl_flag_problem(run, 1)
     return run.head(module) + "：" + problem if problem else ""
 
 

@@ -1,7 +1,11 @@
-"""期间损益结转、自定义转账用例（gl_transfer）的登记、分片、SQL 形状和离线回放。不连接服务器。"""
+"""期间损益结转、自定义转账用例（gl_transfer）的登记、分片、SQL 形状和离线回放。不连接服务器。
+
+期间损益由 U8 组件按收入、支出各生成一张：核对模式只核对「已结平为零 / 至多各一张且列出已有凭证」，
+生成一轮核对 pack、标记、线索号、再生成 409。"""
 
 from __future__ import annotations
 
+import re
 import unittest
 from types import SimpleNamespace
 
@@ -77,9 +81,57 @@ class _CustomRun(_FakeRun):
         return super().cells(query)
 
 
-def _dry(lines: list[dict]) -> tuple[int, dict]:
-    vouchers = [{"sign": "转", "digest": "期间损益结转", "lines": lines}]
-    return 200, {"ok": True, "dry_run": True, "mode": "validate", "detail": {"transfer": {"vouchers": vouchers}}}
+def _dry(lines: list[dict], excluded: list[dict] | None = None, packs: tuple[str, ...] = ("income",)) -> tuple[int, dict]:
+    vouchers = [{"sign": "转", "digest": "期间损益结转", "pack": pack, "lines": lines} for pack in packs]
+    listed = excluded if excluded is not None else [{"sign": "转", "no": 355}]
+    transfer = {"kind": "pnl", "vouchers": vouchers, "excluded": listed}
+    return 200, {"ok": True, "dry_run": True, "mode": "validate", "detail": {"transfer": transfer}}
+
+
+_ZERO = (409, {"code": "state_mismatch", "message": "没有需要结转的金额"})
+
+
+class _CycleRun(_FakeRun):
+    """生成一轮：第 9 期可结转；预演、生成、再生成按顺序回答，回读标记全对。"""
+
+    def __init__(
+        self, preview: tuple[int, dict], marks: str = "2|2|2|2|2|1|2|2", existing: str = "0", packs: tuple[str, ...] = ("income",)
+    ) -> None:
+        super().__init__(preview)
+        self.marks = marks
+        self.existing = existing
+        self.undo: list[tuple[str, dict, str]] = []
+        vouchers = [
+            {"sign": "转", "period": 9, "no": 31 + i, "lines": 2, "pack": pack, "out_no": _out_no(31 + i)} for i, pack in enumerate(packs)
+        ]
+        made = {"ok": True, "count": len(packs), "vouchers": vouchers}
+        again = (409, {"code": "state_mismatch", "message": "本期还有未记账的凭证（转-31 等），请先记账：结转只取已记账的余额"})
+        self.replies = [preview, (200, made), again]
+
+    def send(self, route: str, extra: dict) -> tuple[int, dict]:
+        self.sent.append((route, dict(extra)))
+        if route in (gt.VOID, gt.DELETE):
+            return 200, {"ok": True}
+        return self.replies.pop(0)
+
+    def ok(self, route: str, extra: dict, what: str) -> dict:
+        status, payload = self.send(route, extra)
+        if status != 200:
+            raise gt._Fail(what)
+        return payload
+
+    def cells(self, query: str) -> list[str]:
+        if "dbo.GL_mend AS m" in query:
+            return ["9|" + self.existing]
+        if "COUNT(DISTINCT v.coutno_id)" in query:
+            found = re.search(r"v\.ino_id = (\d+)", query)
+            return [self.marks + "|" + _out_no(int(found.group(1)) if found else 0)]
+        return super().cells(query)
+
+
+def _out_no(no: int) -> str:
+    """回读的 coutno_id：GL + 13 位（实测如 GL0000000002672），按凭证号区分。"""
+    return f"GL{2641 + no:013d}"
 
 
 _GOOD = [
@@ -126,24 +178,117 @@ class SqlTests(unittest.TestCase):
         self.assertIn("t.cformula LIKE N'%年%'", q.month_sql("2026", q.CUSTOM_SIGN, skip_year=True))
         self.assertEqual(q.safe_digest("结转示例费用分摊"), "结转示例费用分摊")
 
+    def test_cycle_and_marks_sql(self) -> None:
+        query = q.cycle_month_sql("2026", "9")
+        self.assertIn("m.iperiod BETWEEN 1 AND 9", query)
+        self.assertIn("ISNULL(m.bflag, 0) = 0", query)
+        with self.assertRaises(ValueError):
+            q.cycle_month_sql("2026", "13")
+        marks = q.marks_sql("2025", gl_key(6, "转", 355))
+        self.assertIn("v.cpzchcode", marks)
+        self.assertIn("LIKE N'GL" + "[0-9]" * 13 + "'", marks)
+        self.assertIn("ISNULL(MAX(v.coutno_id), N'')", marks)
+
     def test_last_day(self) -> None:
         self.assertEqual(gt.last_day(2025, 6), "2025-06-30")
         self.assertEqual(gt.last_day(2024, 2), "2024-02-29")
 
 
 class ReplayTests(unittest.TestCase):
-    def test_pnl_parity_passes_and_sends_exclude(self) -> None:
-        run = _FakeRun(_dry(_GOOD))
+    def test_pnl_parity_zero_passes_and_sends_exclude(self) -> None:
+        run = _FakeRun(_ZERO)
         status, detail = gt.pnl_parity_body(run)  # type: ignore[arg-type]
         self.assertEqual(status, "PASS", detail)
+        self.assertIn("结平", detail)
         route, body = run.sent[-1]
         self.assertEqual(route, gt.PNL)
         self.assertEqual(body, {"fiscal_year": 2025, "period": 6, "dry_run": True, "exclude_existing": True, "date": "2025-06-30"})
 
-    def test_pnl_parity_mismatch_fails(self) -> None:
-        bad = [dict(_GOOD[0], debit=799.99), dict(_GOOD[1], credit=799.99)]
+    def test_pnl_parity_vouchers_list_existing(self) -> None:
+        for packs in (("income",), ("expense",), ("income", "expense")):
+            status, detail = gt.pnl_parity_body(_FakeRun(_dry(_GOOD, packs=packs)))  # type: ignore[arg-type]
+            self.assertEqual(status, "PASS", detail)
+            self.assertIn("excluded", detail)
+
+    def test_pnl_parity_bad_preview_fails(self) -> None:
+        bad = [dict(_GOOD[0], debit=799.99), _GOOD[1]]
+        closed = (409, {"code": "state_mismatch", "message": "该期间总账已结账"})
+        twice = _dry(_GOOD, packs=("income", "income"))
+        swapped = _dry(_GOOD, packs=("expense", "income"))
+        for reply in (_dry(bad), _dry(_GOOD, excluded=[]), twice, swapped, _dry(_GOOD, packs=()), closed):
+            with self.assertRaises(gt._Fail):
+                gt.pnl_parity_body(_FakeRun(reply))  # type: ignore[arg-type]
+
+    def test_pnl_cycle_passes_and_registers_cleanup(self) -> None:
+        run = _CycleRun(_dry(_GOOD))
+        status, detail = gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertEqual(status, "PASS", detail)
+        dry, made, again = run.sent
+        self.assertEqual(dry[1], {"fiscal_year": 2026, "period": 9, "dry_run": True})
+        self.assertNotIn("dry_run", made[1])
+        self.assertEqual(made, again)
+        self.assertEqual([item[0] for item in run.undo], [gt.DELETE, gt.VOID])
+        self.assertEqual(run.undo[0][1], {"period": 9, "sign": "转", "no": 31})
+
+    def test_pnl_cycle_two_packs(self) -> None:
+        packs = ("income", "expense")
+        run = _CycleRun(_dry(_GOOD, packs=packs), packs=packs)
+        status, detail = gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertEqual(status, "PASS", detail)
+        self.assertIn("2 张", detail)
+        self.assertEqual(len(run.undo), 4)
         with self.assertRaises(gt._Fail):
-            gt.pnl_parity_body(_FakeRun(_dry(bad)))  # type: ignore[arg-type]
+            gt.regen_body(_CycleRun(_dry(_GOOD, packs=packs)))  # type: ignore[arg-type]
+
+    def test_pnl_cycle_drops_existing_u8_vouchers_first(self) -> None:
+        run = _CycleRun(_dry(_GOOD), existing="1")
+        status, detail = gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertEqual(status, "PASS", detail)
+        self.assertEqual([route for route, _ in run.sent[:2]], [gt.VOID, gt.DELETE])
+        self.assertIn("作废删除 U8", detail)
+        self.assertIn("与原凭证一致", detail)
+
+    def test_pnl_cycle_compares_with_deleted_u8_vouchers(self) -> None:
+        """原 U8 凭证的分录在删除前读出；重新生成的与它不同 FAIL（预演与保存一致也不行）。"""
+        run = _CycleRun(_dry(_GOOD), existing="1")
+        lines = run.cells
+        deleted: list[bool] = []
+
+        def cells(query: str) -> list[str]:
+            if "ORDER BY v.inid" in query and not deleted:
+                deleted.append(True)
+                return ["6001|||||P1|700.00|0.00", "4103||||||0.00|700.00"]
+            return lines(query)
+
+        run.cells = cells  # type: ignore[method-assign]
+        with self.assertRaises(gt._Fail) as caught:
+            gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertIn("原 U8 凭证", str(caught.exception))
+
+    def test_pnl_cycle_out_no(self) -> None:
+        """响应的 out_no 要等于保存的 coutno_id；两张的 out_no、凭证号要不同。"""
+        run = _CycleRun(_dry(_GOOD))
+        run.replies[1][1]["vouchers"][0]["out_no"] = "GL0000000009999"
+        with self.assertRaises(gt._Fail) as caught:
+            gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertIn("coutno_id", str(caught.exception))
+        packs = ("income", "expense")
+        for field, value in (("out_no", _out_no(31)), ("no", 31)):
+            run = _CycleRun(_dry(_GOOD, packs=packs), packs=packs)
+            run.replies[1][1]["vouchers"][1][field] = value
+            with self.assertRaises(gt._Fail) as caught:
+                gt.regen_body(run)  # type: ignore[arg-type]
+            self.assertIn("互不相同", str(caught.exception))
+
+    def test_pnl_cycle_failures(self) -> None:
+        with self.assertRaises(gt._NotApplicable):
+            gt.regen_body(_CycleRun(_ZERO))  # type: ignore[arg-type]
+        run = _CycleRun(_dry(_GOOD), marks="2|2|2|2|2|1|2|1")
+        with self.assertRaises(gt._Fail):
+            gt.regen_body(run)  # type: ignore[arg-type]
+        self.assertEqual(len(run.undo), 2)
+        with self.assertRaises(gt._Fail):
+            gt.regen_body(_CycleRun(_dry([dict(_GOOD[0], item=""), _GOOD[1]])))  # type: ignore[arg-type]
 
     def test_test_only_bridge_falls_back_to_sql(self) -> None:
         refused = (403, {"code": gt.TEST_ONLY, "message": "期间损益结转只对配置为测试账套的账套开放"})

@@ -1,0 +1,28 @@
+# 表名 / 视图名在 C# 里以裸常量出现、之后才被拼进 SQL（"… FROM " + kind.HeadTable 一类），对象位置扫不到，在这里列出。
+# 每一项都按库里的真实对象核对过；scripts/tests/test_gen_compat_refs.py 检查它们仍以字符串常量出现在桥的源码里（过期就删），
+# 并把新的拼接处报出来（有新的变量表名要么加进这里，要么确认只是动态名字）。# 开头的行是注释，名字以空白分隔。
+# 质检参照视图（QmSpec / QmOthSpec / QmRejSpec / QmMergeDom 的 kind 规格）
+QM_QARRCHECKB QM_QARRCHECKT QM_QARRINSPECTB QM_QARRINSPECTT QM_QPROCHECKB QM_QPROCHECKT QM_QPROINSPECTB QM_QPROINSPECTT
+QM_QOthCheckB QM_QOthCheckT QM_QOthInspectB QM_QOthInspectT QM_QProCheckMergeDetailB
+# 自定义项扩展表（SaleExtraRead / SalePins / QmRejReq）
+SO_SODetails_extradefine SO_SOMain_extradefine DispatchList_extradefine DispatchLists_extradefine
+SaleBillVouch_extradefine SaleBillVouchs_extradefine QMREJECTVOUCHER_extradefine
+# 质检单修改的扩展自定义项表（QmEditLoad.Extra 按 <表头表>_extradefine 拼出来）
+QMCHECKVOUCHER_extradefine QMINSPECTVOUCHER_extradefine
+# 生产订单子件被引用的表（MoUpdateRefs）
+mom_moallocatescrap mom_moallocateShortDetail mom_moallocatehistory MaterialOut_SubTable MaterialRecordOutList
+mom_replenishapplydtl mps_demand mps_refonlinedata mps_schedule mps_schedule_closedcomp mps_ssr_reserve mps_substitute
+CJTM_RefOnlineData CJTM_ZJYL_occupyRes hy_dz_scdd_moallocate SR_ServiceItems mom_orderdetail_ref
+ScrapVouchs TransVouchsHistory MaterialAppVouchsHistory RdRecords11History qt_modetails qt_modetailses ST_SNDetail_MaOut
+# 出入库单据头 / 体视图（StockDomFields）
+zpurrkdhead zpurrkdtail KCOtherInH KCOtherInB KCOtherOutH KCOtherOutB RecordInQ RecordInSQ RecordOutQ RecordOutSQ
+kcsaleouth kcsaleoutb transm TransD transrequestm transrequestd AdjustPM AdjustPD AssemM AssemD checkm checkd KCQCHead KCQCBody
+AssemVouchs CheckVouchs
+# 成本核算表（ReportsCaInputsDef）
+CA_TimSt CA_DayTiS CA_DirMA CA_ManCt CA_DepCs CA_OnPQu CA_OnPCE CA_DistrInput CA_ComPS
+# 年度配置表（ReportsReadinessSql）
+AP_CtrlCodeSet Ap_SStyleCode
+# 档案参照表（ArcCusCol / ArcKind / ArcRefs / ArcGlRefs / PermRegistryMore）
+CustomerClass DistrictClass TradeClass EX_Nation EX_Port ShippingChoice VendorClass CusInvContrapose Inventory_Sub
+v_aa_hr_hi_person v_BOM_BomParent CustomerBank VendorBank MaterialAppVouch SA_SettleVouchs
+GL_bfreq GL_VouchDraft dsigns Bank

@@ -115,7 +115,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `list-changed-since` | 取水位，新建一张其他入库，按 `changed_since` 只返回之后改过的行，再删除 |
 | `stock-current-filter` | 现存量按仓库和存货筛选，行数与 SQL 计数一致 |
 | `bridge-concurrency` | 同时发 12 个请求（9 种读取 + 3 张其他入库新建），单号和 id 不重复，再并发删除 |
-| `gl-cycle` | 转账凭证新建、修改、审核、已审修改 409、取消审核、无现金行签字 409、作废、取消作废、作废、删除 |
+| `gl-cycle` | 转账凭证新建、修改、审核、已审修改 409、取消审核、无现金行签字 409、作废（制单人仍是本人、审核人为空）、取消作废、作废、删除；删除后凭证行、现金流量、凭证备注（`GL_CodeRemark`）都没有残留（`gl-bank-cashflow`、`gl-list` 同样核对） |
 | `gl-bank-cashflow` | 带现金流量的付款凭证，出纳签字、取消签字后删除 |
 | `gl-module-readonly` | 其他模块生成的凭证不能在总账作废 |
 | `gl-list` | 列表能查到新建的凭证 |
@@ -226,7 +226,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `stock-opening-live-cycle` | 库存已月结时临时清标志：新增 2 行（2 张）、审核、已审核拒删、弃审、删除，标志原样恢复 |
 | `openings-ia-post-live` | 存货核算期初记账：预演计数与回滚；取消必然成功的账套真记账、核对期初汇总后取消 |
 | `ia-post-dry` / `ia-period-end-dry` / `ia-bad-action` | 存货核算记账、期末处理的预演（回读不变）和坏 `action` 400 |
-| `ia-post-period-end-live` / `periods-unclose-reclose` | 真实写入（排在最后）：正式记账、期末处理再取消；各模块取消结账再结账，库存快照、存货结转、结账标志复原 |
+| `ia-post-period-end-live` / `periods-unclose-reclose` | 真实写入（排在最后）：正式记账、期末处理再取消；各模块取消结账再结账，库存快照、存货结转、结账标志复原（总账另核对调整期关着时 `bflag_GLGZ` 与 `bflag` 一致） |
 | `ia-voucher-post-cycle` | 存货核算制单真实写入（排在最后）：本月记账后入库单据预演、逐张制单，回读凭证和存货明细账、`gl/vouchers/load`、再制单 409，取消制单、恢复记账后回到用例之前 |
 | `ar-writeoff-prepay` / `ap-writeoff-prepay` | 预收 / 预付行对发票行核销 1.00，余额各少 1、冲减行 `bPrePay=1`；取消后复原 |
 | `ar-writeoff-fx` / `ap-writeoff-fx` | 外币收付款单对同币种、同汇率的应收单 / 应付单整单核销原币 1.00，本币按汇率、没有汇兑损益；取消后复原。账套没有外币往来科目时 N/A |
@@ -266,7 +266,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `ap-refund-cycle` / `ar-refund-cycle` | 供应商退款 AP48、客户退款 AR49（`arap_refund`）：给 `ap_master` / `ar_master` 新建 100.00 的退款单 → 回读模板 `VT_ID`、条码 `||ap48|` / `||ar49|` + 单号、表头表体金额为正、`iType=0`、`bPrePay=0`；`vouchers/load` 可读，同一 id 按付款单 / 收款单读 404 → 改摘要 → 审核（往来明细行金额为负）→ 已审核删除 409 → 弃审 → 删除 → 读取 404。账套没有应收 / 应付受控科目记 N/A |
 | `refund-voucher-cycle` / `ar-refund-voucher-cycle` | 退款单制单（`refund_voucher`）：给 `ap_master` / `ar_master` 新建 100.00 的退款单并审核 → `arap/voucher` 制单 → 响应和总账都是 2 行一张凭证：往来科目红字 −100.00、结算科目 +100.00，供应商退款都在借方（类别「收」）、客户退款都在贷方（「付」），每行带本单来源（`AP`/`48` 或 `AR`/`49`、单号），往来行辅助项是本单往来单位；表头 `cPzID` 和原始往来明细全部回写 → 再制单 409 → `arap/voucher/delete` 后总账、往来明细、表头都不再引用外部业务号 → 弃审 → 删除。账套没有应收 / 应付受控科目记 N/A |
 | `ia-estimate-cost-cycle` / `ia-estimate-cost-refused` | 存货核算暂估成本录入 `ia/estimate_cost`（`ia_estimate`，第二级写入，可选，只在测试账套通道）：挑一行未记账、未结算、已有单价和金额的普通采购入库单行 → 预演（rollback，读回不变）→ `expect` 写错 409 → 单价加 0.01 写入（响应 `previous` 等于改前、金额按单价 × 数量取整，读回单价 = 暂估单价、金额 = 暂估金额、价税合计 = 金额 + 税额）→ 按 `previous` 再调一次，读回与用例之前逐列相同；非测试账套 N/A。`-refused`：不合法的请求 400（任何通道），已记账 / 已结算 409、不存在 404（带 `dry_run`） |
-| `fa-change-cycle` / `fa-change-impairment` / `fa-change-unsupported` / `fa-change-new-card-refuse` / `fa-change-refused` / `fa-change-period-closed` | 固定资产变动单新增 `fa/changes/create`（`fa_change`，可选）：原值增加再减少回到原值（预演、响应、新版本、变动单行、原值逐项核对）、计提减值准备 0.01（类型 11，没有反向，留给快照还原，只在测试账套的快照里跑）、暂不支持的变动类型（3、4、5…10、12、13）409 `state_mismatch`、本期新增的卡片 409、不合法请求 400 与不存在的卡片 404、固定资产当前期间已结账 409 `period_closed`（没有已结账期间 N/A）。写标签 `arc:fa_card`、`fa:change` |
+| `fa-change-cycle` / `fa-change-impairment` / `fa-change-unsupported` / `fa-change-new-card-refuse` / `fa-change-refused` / `fa-change-period-closed` | 固定资产变动单新增 `fa/changes/create`（`fa_change`，可选）：原值增加再减少回到原值（预演、响应、新版本、变动单行、原值逐项核对）、计提减值准备 0.01（类型 11，没有反向，留给快照还原，只在测试账套的快照里跑）、没有开放的变动类型（3、8、12、13）409 `state_mismatch`、本期新增的卡片 409、不合法请求 400 与不存在的卡片 404、固定资产当前期间已结账 409 `period_closed`（没有已结账期间 N/A）。写标签 `arc:fa_card`、`fa:change` |
+| `fa-change-types` / `fa-change-types-amount` | 固定资产变动单的其余开放类型（`fa_change_types`，可选）：types 跑使用状况（4）、使用年限（6）、折旧方法（7）、类别（10），amount 跑累计折旧（5）、净残值（9）。每个类型按 SQL 挑卡片（当前版本、未减少、资产编号唯一、本期之前录入、单部门，同一用例里各类型用不同的卡片）和变动后的值（使用状况只改到计提折旧的状况；折旧方法、累计折旧、净残值只挑在计提折旧且非工作量法的卡片；累计折旧现值取 `fa_DeprTransactions`，做过累计折旧调整的卡片不用于类型 5、9）：编码类先发不存在的编码 400、预演、做变动单、回读新变动单和当前版本、卡片对应列等于请求值（累计折旧不在 `fa_Cards` 上，按变动单记的变动后内容核对）、同样的值再给一次：4、6、7、10 预演 409「变动后内容与变动前相同」，5、9 真发一次应 409 `u8_rejected` 且不多变动单。部分类型挑不到卡片时说明里列出，全部挑不到 N/A；变动单没有撤销，留给快照还原。写标签同上 |
 | `fa-card-cycle` / `fa-card-period-refuse` / `fa-dispose-refused` / `archive-read-equipment` / `equipment-create` | 固定资产与设备台账（`fa_eq`、`fa_eq_more`，可选）。账套没启用固定资产或设备、或当前期间已结账时记 N/A。固定资产用例的登录日期取固定资产当前期间的可写日期（`AccInformation` FA `dWritableDate`）；新卡片照抄最新一张在役单部门卡片的类别、增加方式、使用状况、折旧方法、部门（都是末级），开始使用日期取上个月 1 日，币种不传（本位币）。card-cycle：预演（最大 `sCardID` 不变）→ `archives/create fa_card`（`code` 是资产编号，响应 `code` 是卡片编号）→ 读取（资产编号一致、录入日期在当前期间）→ `archives/delete`（撤销本期新增）→ 读取 404；中途失败按卡片编号撤销。period-refuse：登录日期取本年度更早的已结账期间 → 409，卡片表不变。dispose-refused：变动单、资产减少不在 API 里（在 U8 客户端做），`vouchers/create` 的 `fa_change` / `fa_dispose`（未知单据类型）、`vouchers/load fa_change`、`archives/update fa_card` 都 400（不限错误码，带 `dry_run`、不存在的卡片编号）。archive-read-equipment：列表、读取、`keys_only`、`code_prefix`，没有设备 N/A。equipment-create：预演、新增 `ZZ` 开头的设备、读取，修改 / 删除 400；新设备留给快照还原（API 没有设备删除） |
 | `fa-card-edit` | 固定资产卡片修改（`archives/update fa_card`，桥的受控 SQL，`fa_card_edit`，可选）。自建一张本期新增的卡片（同 card-cycle，当前期间已计提折旧时 N/A）：预演（rollback，读回仍是原值）→ 带 `expect` 改 `name`、`spec`、`location`（响应 `fields`、`previous`）→ 读回新值 → 同一个 `expect` 再改 409 `state_mismatch`（`detail.current` 是新名称）→ 把 `previous` 原样当 `fields` 改回 → 读回与最初一致；价值字段 400、名称为空 400、不存在的卡片 404（带 `dry_run`）；全程卡片表最大 `sCardID` 和资产编号的版本数不变；结束按卡片编号撤销本期新增。全版本写入的判断（版本不一致 409、回读）由桥自检覆盖 |
 | `list-ap-refund` / `list-ar-refund` | 退款单只读：列表行数与 SQL 一致，`vouch_type`、所属系统对，按单号过滤、读取；同一 id 按付款单 / 收款单读 404。没有这类单据记 N/A |

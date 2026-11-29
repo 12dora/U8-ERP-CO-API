@@ -1,9 +1,12 @@
 """固定资产变动单新增：/v1/fa/changes/create。混入 U8CoClient（经 u8co_ia_voucher 的基类并入，u8co_client.py 有行数上限）。
 
 为一张在用的固定资产卡片新增变动单（U8「固定资产 → 变动单」）：card（卡片编号）或 asset_no（资产编号）二选一，
-change_type 1 到 13（U8 的变动类型），value 是变动金额（大于 0、最多 2 位小数），reason 必填。
-目前只办理现场实测通过的 1 原值增加、2 原值减少、11 计提减值准备；其余类型（部门转移、使用状况、折旧方法等）桥一律回
-409 state_mismatch「该变动类型暂不支持经接口办理，请在 U8 客户端操作」。变动日期和期间取固定资产当前期间，U8 在卡片上生成新版本。
+change_type 1 到 13（U8 的变动类型），value 是变动内容，reason 必填。办理现场实测通过的类型，value 按类型取值：
+1 原值增加、2 原值减少、11 计提减值准备：变动金额（大于 0、最多 2 位小数）；5 累计折旧调整：变动后的累计折旧（不小于 0）；
+6 使用年限调整：变动后的使用年限（月，1 到 999）；9 净残值调整：变动后的净残值金额（不是净残值率，不小于 0）；
+4 使用状况调整、7 折旧方法调整、10 类别调整：变动后的编码。
+3 部门转移、8 工作总量调整、12 转回减值准备、13 减值准备期初桥一律回 409 state_mismatch，请在 U8 客户端操作。
+变动日期和期间取固定资产当前期间，U8 在卡片上生成新版本。
 没有撤销：变动单删除请在 U8 客户端处理。预演用 client.dry()（validate，停在 U8 组件之前），幂等键用 idempotency_key 或 client.keyed(key)。
 """
 
@@ -21,13 +24,18 @@ if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 FA_CHANGE_ROUTE = "/v1/fa/changes/create"
-SUPPORTED_TYPES = (1, 2, 11)
-_AMOUNT = re.compile(r"[0-9]{1,12}(\.[0-9]{1,2})?\Z")
+SUPPORTED_TYPES = (1, 2, 4, 5, 6, 7, 9, 10, 11)
+_CODE_TYPES = (4, 7, 10)
+_LIFE_TYPE = 6
+_ZERO_OK_TYPES = (5, 9)
+_AMOUNT = re.compile(r"[0-9]{1,12}(\.[0-9]{1,2})?")
+_CODE = re.compile(r"[0-9A-Za-z_.-]{1,20}")
+_MONTHS = re.compile(r"[1-9][0-9]{0,2}")
 
 
 @dataclass(frozen=True)
 class FaChangeAsk:
-    """card 与 asset_no 二选一；value 是变动金额。空串 / None 表示不传。"""
+    """card 与 asset_no 二选一；value 是变动内容（金额、月数或编码，随 change_type）。空串 / None 表示不传。"""
 
     change_type: int
     reason: str
@@ -63,13 +71,25 @@ def _number(value: object, label: str) -> Decimal:
 
 
 def _value(kind: int, value: str) -> str | None:
-    """支持的类型必须是大于 0 的金额；其余类型桥回 409，给了就原样带上，没给不要求。"""
+    """支持的类型按类型校验 value；其余类型桥回 409，给了就原样带上，没给不要求。"""
     if kind not in SUPPORTED_TYPES and not value:
         return None
     text = _text(value, "value", 50).strip()
-    if kind in SUPPORTED_TYPES and (_AMOUNT.fullmatch(text) is None or Decimal(text) <= 0):
-        raise ValueError("value 必须是大于 0 的金额，最多 2 位小数")
+    if kind in SUPPORTED_TYPES:
+        _check_value(kind, text)
     return text
+
+
+def _check_value(kind: int, text: str) -> None:
+    if kind in _CODE_TYPES:
+        if _CODE.fullmatch(text) is None:
+            raise ValueError("value 必须是编码：1 到 20 个数字、字母、下划线、点或连字符")
+    elif kind == _LIFE_TYPE:
+        if _MONTHS.fullmatch(text) is None:
+            raise ValueError("value 必须是 1 到 999 的整数（变动后的使用年限，月）")
+    elif _AMOUNT.fullmatch(text) is None or (kind not in _ZERO_OK_TYPES and Decimal(text) <= 0):
+        floor = "不小于 0" if kind in _ZERO_OK_TYPES else "大于 0"
+        raise ValueError(f"value 必须是{floor} 的金额，最多 2 位小数")
 
 
 def fa_change_fields(call: U8Call, ask: FaChangeAsk) -> dict[str, Any]:

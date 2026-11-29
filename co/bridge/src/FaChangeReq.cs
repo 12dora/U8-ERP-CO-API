@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace U8Co
 {
@@ -34,8 +33,9 @@ namespace U8Co
     // 固定资产变动单新增 fa/changes/create 在登录前的校验（400、不支持的变动类型 409）、锁键和常量。处理在 FaChange，报文在 FaChangeXml。
     // 经 U8 官方 EAI 组件 EAIFaCards.clsFaVouchers.Transact 直接调用（ImOperation 没有 capitalvouchers，不能走 ProcessEx）；
     // 登录子系统与固定资产卡片写入一致取 AS（实测探查用 FA 也成功，要改只改 Sub）。
-    // 只收现场实测通过的变动类型（Supported）：其余类型 U8 组件拒绝（部门转移回 BOF/EOF，转回减值准备回「未设置对象变量」），
-    // 一律 409，请在 U8 客户端办理；某个类型实测通过后只往 Supported 里加。
+    // 只收现场实测通过的变动类型（Supported）：其余类型一律 409，请在 U8 客户端办理（3 部门转移被组件回 BOF/EOF，
+    // 12 转回减值准备回「未设置对象变量」，8、13 没有可实测的卡片）；某个类型实测通过后往 Supported 里加，
+    // value 的规则在 FaChangeValue。
     internal static class FaChangeReq
     {
         public const string Path = "/u8co/v1/fa/changes/create";
@@ -48,10 +48,10 @@ namespace U8Co
         public const string Method = "Transact";
         public const int ReasonMax = 200;
         public const int Types = 13;
-        // 现场实测通过的变动类型：1 原值增加、2 原值减少、11 计提减值准备（都是金额）。
-        internal static readonly int[] Supported = new int[] { 1, 2, 11 };
+        // 现场实测通过的变动类型。
+        internal static readonly int[] Supported = new int[] { 1, 2, 4, 5, 6, 7, 9, 10, 11 };
+        // 暂不支持的变动类型的 409 消息（同 12f4f11）。
         public const string Unsupported = "该变动类型暂不支持经接口办理，请在 U8 客户端操作";
-        static readonly Regex AmountRe = new Regex("^[0-9]{1,12}(\\.[0-9]{1,2})?\\z", RegexOptions.CultureInvariant);
 
         // 登录前的字段名单（RequestsSpecs 的 ExtraSpecs）：dry_run、幂等键在字段校验前已取走。
         internal static readonly string[] Spec = new string[]
@@ -96,7 +96,7 @@ namespace U8Co
             ask.Handler = Text(Requests.Field(body, "handler"), "handler", 20, false);
             ask.Currency = Text(Requests.Field(body, "currency"), "currency", 8, false);
             ask.Rate = Rate(Requests.Field(body, "exchange_rate"), ask.Currency);
-            ask.Value = Amount(Requests.Field(body, "value"));
+            ask.Value = FaChangeValue.Parse(ask.Type, Requests.Field(body, "value"));
             return ask;
         }
 
@@ -111,23 +111,6 @@ namespace U8Co
                     "change_type");
             }
             return (int)n;
-        }
-
-        // 变动内容：大于 0 的金额，最多 2 位小数（支持的类型都是金额）。
-        static string Amount(object value)
-        {
-            string text = Text(value, "value", 50, true);
-            if (!AmountRe.IsMatch(text) || IsZero(text))
-            {
-                throw Bad("value 必须是大于 0 的金额，最多 2 位小数", "value");
-            }
-            return text;
-        }
-
-        static bool IsZero(string text)
-        {
-            decimal n;
-            return !decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out n) || n <= 0m;
         }
 
         // 汇率：给了币种才有意义；没给币种时不能单给汇率。
@@ -150,7 +133,7 @@ namespace U8Co
         }
 
         // 字符串字段：去首尾空白，不含控制字符；required 为 false 时没给返回空串。
-        static string Text(object value, string at, int max, bool required)
+        internal static string Text(object value, string at, int max, bool required)
         {
             if (value == null)
             {
@@ -250,7 +233,7 @@ namespace U8Co
             return value.ToString(CultureInfo.InvariantCulture);
         }
 
-        static BridgeException Bad(string message, string field)
+        internal static BridgeException Bad(string message, string field)
         {
             return new BridgeException(400, "bad_request", message, field);
         }

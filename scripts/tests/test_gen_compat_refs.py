@@ -1,8 +1,9 @@
-"""scripts/gen-compat-refs.py：仓库里的引用清单必须与重新生成的逐字节相同，抽取规则的正反例。"""
+"""scripts/gen-compat-refs.py：仓库里的引用清单必须与重新生成的逐字节相同，对象位置抽取规则的正反例。"""
 
 from __future__ import annotations
 
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,25 +31,214 @@ class RepoFileTest(unittest.TestCase):
         self.assertEqual(names, sorted(names, key=str.lower))
         self.assertEqual(len({n.lower() for n in names}), len(names))
         self.assertIn("UA_Account", names)
+        for wanted in ("GL_accvouch", "Ar_Detail", "rdrecords01", "dispatchlists", "UA_Account_Sub", "IA_sp_MonthAcc"):
+            self.assertIn(wanted.lower(), {n.lower() for n in names})
+        for column in ("ccode", "iperiod", "ino_id", "cInvCode", "dDate"):
+            self.assertNotIn(column.lower(), {n.lower() for n in names})
 
 
-class ExtractTest(unittest.TestCase):
-    def test_cs_literals_skip_comments_and_chars(self) -> None:
-        text = 'x = "SELECT a FROM dbo.Tbl_One"; // "Tbl_Comment"\n/* "Tbl_Block" */ c = \'"\'; v = @"[Tbl_Two]"""'
-        chunks = gen.cs_literals(text)
-        names = gen.identifiers(chunks)
-        self.assertIn("Tbl_One", names)
-        self.assertIn("Tbl_Two", names)
-        self.assertNotIn("Tbl_Comment", names)
-        self.assertNotIn("Tbl_Block", names)
-        self.assertNotIn("SELECT", names)
+# 已知的表名不在字符串常量里的拼接处（文件名: 个数）：「SQL 对象关键字结尾的常量」接 + 非常量或 .Append(非常量)，以及对象位置上的
+# {0} 格式串占位符。表名在变量里（kind.HeadTable、spec.Detail 等），变量的值要么在别处的 SQL 里出现过，要么是裸常量或拼出来的名字
+# 并已列进 EXTRA_OBJECTS。某个文件的个数超过这里的值时 ConcatSitesTest 失败：评审新的拼接处，确认它的表名来源已被覆盖，
+# 再更新这张表。个数减少只打印提示，不失败。
+KNOWN_CONCAT_SITES = {
+    "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 8,
+    "ArapEdit.cs": 2, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 3,
+    "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,
+    "ArapVoucherBack.cs": 7, "ArapVoucherDoc.cs": 1, "ArapVoucherDrop.cs": 2, "ArapVoucherNo.cs": 1,
+    "ArapWriteoffSql.cs": 6, "ArcCusAddrRefs.cs": 1, "ArcCusRefs.cs": 1, "ArcExch.cs": 1, "ArcFa.cs": 1,
+    "ArcGlRefs.cs": 1, "ArcPairEdit.cs": 3, "ArcPartnerBank.cs": 1, "ArcPartnerBankSql.cs": 6, "ArcPartnerRun.cs": 1,
+    "ArcProject.cs": 2, "ArcProjectDel.cs": 1, "ArcProjectSql.cs": 5, "ArcProjectWrite.cs": 1, "ArcRead.cs": 5,
+    "ArcReadRo.cs": 2, "ArcReadRoPair.cs": 2, "ArcRefs.cs": 2, "ArcResolveSql.cs": 1, "CoRows.cs": 1, "DocMark.cs": 1,
+    "DryRunPreview.cs": 2, "EditMsg.cs": 1, "FaCardEdit.cs": 1, "FaCardSql.cs": 1, "GlUnpostCheck.cs": 1,
+    "GlUnpostSql.cs": 5, "ListSql.cs": 3, "ListStock.cs": 1, "MfgGen.cs": 2, "MfgGenDel.cs": 1, "MoUpdateRefs.cs": 2,
+    "NotesRead.cs": 1, "NotesUndoSql.cs": 1, "OpeningsArap.cs": 2, "PeriodCloseChecks.cs": 8, "PeriodStockSql.cs": 2,
+    "PermHook.cs": 1, "PermSql.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 2, "PurchaseEditSave.cs": 3,
+    "QmDom.cs": 2, "QmEditLoad.cs": 2, "QmEditSaved.cs": 2, "QmOthDel.cs": 2, "QmRead.cs": 2, "QmRejOps.cs": 1,
+    "QmRejSrc.cs": 2, "QmSql.cs": 1, "QmWfEdit.cs": 1, "RejSrc.cs": 2, "ReportsAcctCheckSql.cs": 4,
+    "ReportsAcctIaSql.cs": 2, "ReportsArapWriteoffPageSql.cs": 2, "ReportsArapWriteoffSql.cs": 2, "ReportsAux.cs": 1,
+    "ReportsCaInputsSql.cs": 1, "ReportsCashFlowSql.cs": 3, "ReportsCashierSql.cs": 1, "ReportsFinCashSql.cs": 1,
+    "ReportsOpeningGl.cs": 1, "ReportsReadinessSql.cs": 1, "ReportsStockSql.cs": 2, "Rows.cs": 1,
+    "SaleExtraDrop.cs": 3, "SaleExtraRead.cs": 4, "SaleInvoice.cs": 3, "SalePinsSave.cs": 4, "SqlRead.cs": 3,
+    "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 3, "StockCoDown.cs": 3, "StockDom.cs": 1,
+    "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcSale.cs": 2, "StockGen.cs": 3, "StockGenSale.cs": 2,
+    "StockMisc.cs": 2, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "UapRun.cs": 1, "UapTable.cs": 12,
+    "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 1, "VoucherSearchSql.cs": 2,
+    "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "WfSql.cs": 1,
+}
 
-    def test_identifier_rules(self) -> None:
-        names = gen.identifiers(["UFSystem..UA_User u JOIN [Tbl_X] ON ab = 9xyz WHERE ISNULL(c_1, 0)=0"])
-        self.assertEqual(names, {"UFSystem", "UA_User", "Tbl_X", "c_1"})
+# EXTRA_OBJECTS 里允许不以整串常量出现的名字：代码按 <表头表>_extradefine 拼出来（QmEditLoad.Extra），要求表头表名常量仍在源码里。
+BUILT_EXTRADEFINE = ("QMCHECKVOUCHER_extradefine", "QMINSPECTVOUCHER_extradefine")
+
+
+class ExtraObjectsTest(unittest.TestCase):
+    def test_extras_are_real_literals(self) -> None:
+        """EXTRA_OBJECTS 里每一项都还以整串字符串常量出现在桥的源码或 SQL 里；找不到就是过期了，删掉它。
+        BUILT_EXTRADEFINE 里的拼接名改查它的表头表名常量。"""
+        literals = set()
+        for path in sorted((gen.BRIDGE / "src").glob("*.cs")):
+            if "SelfTest" not in path.name:
+                literals.update(lit.lower() for lit in gen.cs_literals(path.read_text(encoding="utf-8-sig")))
+        for path in sorted((gen.BRIDGE / "sql").rglob("*.sql")):
+            literals.update(token.lower() for token in gen._TOKEN.findall(gen.sql_text(path.read_text(encoding="utf-8-sig"))))
+        stale = [name for name in gen.EXTRA_OBJECTS if name not in BUILT_EXTRADEFINE and name.lower() not in literals]
+        self.assertEqual(stale, [], "EXTRA_OBJECTS 里的名字在桥的源码和 SQL 里已找不到，删掉：" + ", ".join(stale))
+        for name in BUILT_EXTRADEFINE:
+            self.assertIn(name, gen.EXTRA_OBJECTS)
+            self.assertTrue(name.endswith("_extradefine"), name)
+            self.assertIn(name[: -len("_extradefine")].lower(), literals, name + " 的表头表名常量已找不到")
+
+    def test_extras_are_listed_once_and_not_redundant(self) -> None:
+        lowered = [name.lower() for name in gen.EXTRA_OBJECTS]
+        self.assertEqual(len(lowered), len(set(lowered)), "EXTRA_OBJECTS 有重复项")
+        for name in gen.EXTRA_OBJECTS:
+            self.assertTrue(gen._IDENT.match(name), name)
+
+    def test_collect_adds_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "src").mkdir()
+            (Path(tmp) / "sql").mkdir()
+            (Path(tmp) / "src" / "A.cs").write_text('s = "SELECT 1 FROM Tbl_A";', encoding="utf-8")
+            self.assertEqual(gen.collect(Path(tmp), ["Tbl_Extra", "tbl_a"]), ["Tbl_A", "Tbl_Extra"])
+
+    def test_extras_reach_the_file(self) -> None:
+        names = {n.lower() for n in gen.OUT.read_text(encoding="ascii").split("\n")}
+        for name in gen.EXTRA_OBJECTS:
+            self.assertIn(name.lower(), names)
+
+
+class ConcatSitesTest(unittest.TestCase):
+    def test_detects_non_literal_operands(self) -> None:
+        text = 's = "SELECT 1 FROM " + kind.HeadTable + " WHERE 1=1"; t = "SELECT 1 FROM " + "Tbl_A"; u = "a" + b; v = "JOIN " + Q(x);'
+        self.assertEqual([snip.split()[0] for _, snip in gen.concat_sites(text)], ["kind.HeadTable", "Q(x);"])
+
+    def test_detects_builder_chains(self) -> None:
+        text = (
+            'sb.Append(" FROM ").Append(k.Table).Append(" h");\n'
+            'new StringBuilder("SELECT 1 JOIN ") // c\n  .Append(Q(x));\n'
+            'sb.Append(" FROM ").Append("Tbl_A"); sb.Append(" WHERE ").Append(col);'
+        )
+        self.assertEqual([(line, snip.split(")")[0]) for line, snip in gen.concat_sites(text)], [(1, "k.Table"), (3, "Q(x")])
+
+    def test_detects_format_placeholders(self) -> None:
+        text = (
+            's = string.Format("select * from {0} where ID=?", t);\n'
+            'const string E = "select * from {0}_extradefine where ID=?";\n'
+            'const string J = "SELECT 1 FROM [{1}] h " + "JOIN dbo.{2} r ON 1=1";'
+        )
+        self.assertEqual([line for line, _ in gen.concat_sites(text)], [1, 2, 3, 3])
+
+    def test_database_prefix_placeholder_is_not_a_site(self) -> None:
+        text = 's = " FROM {0}UAP_Report r JOIN {0}sys.columns c ON 1=1 JOIN {0}..Tbl_A a ON a.x={1} WHERE y={2}";'
+        self.assertEqual(gen.concat_sites(text), [])
+
+    def test_no_new_concatenation_sites(self) -> None:
+        """某个文件的变量拼接处（表名不在字符串常量里）比 KNOWN_CONCAT_SITES 多时失败：核对表名来源，再更新那张表。"""
+        found, report = {}, []
+        for path in sorted((gen.BRIDGE / "src").glob("*.cs")):
+            if "SelfTest" in path.name:
+                continue
+            sites = gen.concat_sites(path.read_text(encoding="utf-8-sig"))
+            found[path.name] = len(sites)
+            if len(sites) > KNOWN_CONCAT_SITES.get(path.name, 0):
+                report.extend(path.name + ":" + str(line) + " " + snippet for line, snippet in sites)
+        for name, known in KNOWN_CONCAT_SITES.items():
+            if found.get(name, 0) < known:
+                print("info: " + name + " 的拼接处从 " + str(known) + " 减到 " + str(found.get(name, 0)), file=sys.stderr)
+        increased = {name: count for name, count in found.items() if count > KNOWN_CONCAT_SITES.get(name, 0)}
+        self.assertEqual(increased, {}, "出现新的拼接处，请评审：\n" + "\n".join(report))
+
+
+def objs(*chunks: str) -> set[str]:
+    return gen.identifiers(list(chunks))
+
+
+class ObjectPositionTest(unittest.TestCase):
+    """对象位置里的名字收，列名、别名、CTE、临时表不收。"""
+
+    def test_positions(self) -> None:
+        sql = (
+            "SELECT a.ccode, b.cInvCode AS ci, c.dDate FROM dbo.Tbl_A a WITH (NOLOCK) "
+            "INNER JOIN [Tbl_B] b ON a.id = b.id LEFT OUTER JOIN UFSystem..Tbl_C c ON c.x = 1 "
+            "CROSS APPLY dbo.fn_Apply(a.id) f WHERE a.ccode = ISNULL(b.iperiod, 0)"
+        )
+        self.assertEqual(objs(sql), {"Tbl_A", "Tbl_B", "Tbl_C", "fn_Apply"})
+
+    def test_dml_and_exec(self) -> None:
+        self.assertEqual(objs("INSERT INTO dbo.Tbl_I (ccode, dDate) VALUES (1, 2)"), {"Tbl_I"})
+        self.assertEqual(objs("UPDATE dbo.Tbl_U SET ccode = 1 WHERE ino_id = 2"), {"Tbl_U"})
+        self.assertEqual(objs("DELETE FROM Tbl_D WHERE ccode = 1"), {"Tbl_D"})
+        self.assertEqual(objs("DELETE Tbl_E WHERE ccode = 1"), {"Tbl_E"})
+        self.assertEqual(objs("MERGE INTO Tbl_M t USING Tbl_S s ON t.id = s.id"), {"Tbl_M", "Tbl_S"})
+        self.assertEqual(objs("EXEC dbo.Proc_One @a = 1; EXECUTE Proc_Two; EXEC @r = [Proc_Three]"), {"Proc_One", "Proc_Two", "Proc_Three"})
+        self.assertEqual(objs("TRUNCATE TABLE Tbl_T; DROP TABLE Tbl_Dr"), {"Tbl_T", "Tbl_Dr"})
+
+    def test_bracketed_dml_targets(self) -> None:
+        self.assertEqual(objs("UPDATE [Tbl_U] SET a = 1"), {"Tbl_U"})
+        self.assertEqual(objs("UPDATE [dbo].[Tbl_U] SET a = 1 WHERE b = 2"), {"Tbl_U"})
+        self.assertEqual(objs("DELETE [Tbl_E] WHERE a = 1"), {"Tbl_E"})
+        self.assertEqual(objs("DELETE [dbo].[Tbl_E] WHERE a = 1"), {"Tbl_E"})
+        self.assertEqual(objs("MERGE [Tbl_M] USING Tbl_S s ON s.id = 1"), {"Tbl_M", "Tbl_S"})
+        self.assertEqual(objs("MERGE dbo.Tbl_M AS t USING Tbl_S s ON s.id = t.id"), {"Tbl_M", "Tbl_S"})
+        self.assertEqual(objs("DELETE FROM [Tbl_D] WHERE a = 1; MERGE INTO [Tbl_I] USING [Tbl_J] j ON 1=1"),
+                         {"Tbl_D", "Tbl_I", "Tbl_J"})
+        self.assertEqual(objs("UPDATE [trg] SET a = 1 FROM Tbl_Real trg"), {"Tbl_Real"})
+        self.assertEqual(objs("UPDATE #tmp SET a = 1; UPDATE @tv SET a = 1"), set())
+
+    def test_object_id_and_function_calls(self) -> None:
+        self.assertEqual(objs("IF OBJECT_ID(N'dbo.Tbl_O') IS NULL SELECT dbo.fn_Scalar(1), [dbo].[fn_Br](2)"), {"Tbl_O", "fn_Scalar", "fn_Br"})
+        self.assertEqual(objs("IF OBJECT_ID('tempdb..#x') IS NOT NULL DROP TABLE #x"), set())
+
+    def test_comma_list(self) -> None:
+        self.assertEqual(objs("SELECT 1 FROM Tbl_A x, Tbl_B AS y WITH (NOLOCK), (SELECT 1 c FROM Tbl_C) d, Tbl_E WHERE 1=1"),
+                         {"Tbl_A", "Tbl_B", "Tbl_C", "Tbl_E"})
+
+    def test_not_objects(self) -> None:
+        sql = (
+            "WITH cte_One AS (SELECT 1 n), cte_Two (a) AS (SELECT 2) SELECT * FROM cte_One JOIN cte_Two ON 1=1 "
+            "JOIN #tmp_x t ON 1=1 JOIN @tvar v ON 1=1 JOIN sys.objects o ON 1=1 "
+            "JOIN INFORMATION_SCHEMA.COLUMNS c ON 1=1 JOIN (SELECT 1 q) AS derived_d ON 1=1 "
+            "CROSS JOIN STRING_SPLIT(@s, ',') sp EXEC sp_executesql @s"
+        )
+        self.assertEqual(objs(sql), set())
+
+    def test_cte_defined_in_another_chunk(self) -> None:
+        self.assertEqual(objs(";WITH opt AS (SELECT 1 sv)", "SELECT 1 FROM Tbl_R a CROSS JOIN opt o"), {"Tbl_R"})
+
+    def test_update_alias_is_not_an_object(self) -> None:
+        self.assertEqual(objs("UPDATE trg SET a = 1 FROM Tbl_Real trg JOIN Tbl_Other o ON o.id = trg.id"), {"Tbl_Real", "Tbl_Other"})
+
+    def test_plain_words_are_not_sql(self) -> None:
+        self.assertEqual(objs("sale_order create update delete verify close", "purchase_settle create delete generate"), set())
+        self.assertEqual(objs("Tbl_Bare", "ccode"), set())
+
+    def test_placeholder_prefix(self) -> None:
+        self.assertEqual(objs("select * from {0}UAP_Report where id=? and x in (select 1 from {0}_extradefine)"), {"UAP_Report"})
 
     def test_sql_comments_dropped(self) -> None:
-        self.assertEqual(gen.identifiers([gen.sql_text("-- Tbl_A\n/* Tbl_B */ SELECT * FROM Tbl_C")]), {"Tbl_C"})
+        self.assertEqual(objs(gen.sql_text("-- FROM Tbl_A\n/* JOIN Tbl_B */ SELECT * FROM Tbl_C")), {"Tbl_C"})
+
+    def test_sql_messages_removed(self) -> None:
+        self.assertEqual(objs(gen.sql_text("SET @m = N'no rows from word_inside'; SELECT 1 FROM Tbl_K")), {"Tbl_K"})
+
+
+class CsLiteralTest(unittest.TestCase):
+    def test_skip_comments_and_chars(self) -> None:
+        text = 'x = "SELECT a FROM dbo.Tbl_One"; // "FROM Tbl_Comment"\n/* "FROM Tbl_Block" */ c = \'"\'; v = @"FROM [Tbl_Two]"""'
+        self.assertEqual(objs(*gen.cs_literals(text)), {"Tbl_One", "Tbl_Two"})
+
+    def test_adjacent_literals_are_joined(self) -> None:
+        text = 's = "SELECT a FROM " // c\n + "GL_accvouch v " + @"JOIN " + "Ar_Detail d ON 1=1";'
+        self.assertEqual(gen.cs_literals(text), ["SELECT a FROM GL_accvouch v JOIN Ar_Detail d ON 1=1"])
+        self.assertEqual(objs(*gen.cs_literals(text)), {"GL_accvouch", "Ar_Detail"})
+
+    def test_ternary_table_name(self) -> None:
+        text = 's = " INNER JOIN " + (many ? "Tbl_Many" : "Tbl_One") + " s ON 1=1";'
+        self.assertEqual(objs(*gen.cs_literals(text)), {"Tbl_Many", "Tbl_One"})
+
+    def test_lone_constants_are_not_objects(self) -> None:
+        text = 'AuditEvent.Write("log_pruned_evt", f); head["out_key"] = 1; x = "Aa.Bb.Cc_Prog"; y = "feat-name-key";'
+        self.assertEqual(objs(*gen.cs_literals(text)), set())
 
     def test_collect_dedupes_case(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,46 +247,29 @@ class ExtractTest(unittest.TestCase):
             (bridge / "sql" / "m").mkdir(parents=True)
             (bridge / "src" / "A.cs").write_text('s = "FROM tbl_b JOIN Tbl_B JOIN Tbl_a";', encoding="utf-8")
             (bridge / "sql" / "m" / "x.sql").write_text("EXEC Proc_Z", encoding="utf-8")
-            self.assertEqual(gen.collect(bridge), ["Proc_Z", "Tbl_a", "Tbl_B"])
+            self.assertEqual(gen.collect(bridge, ()), ["Proc_Z", "Tbl_a", "Tbl_B"])
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-class NotObjectTest(unittest.TestCase):
-    """不可能是库对象的常量与别名不收。"""
-
-    def test_skips_event_names_keys_dotted_and_kebab(self) -> None:
-        text = (
-            'AuditEvent.Write("log_pruned_evt", f); head["out_key"] = 1; x = "Aa.Bb.Cc_Prog";'
-            ' y = "feat-name-key"; t = "Tbl_Kept";'
-        )
-        names = gen.identifiers(gen.cs_literals(text))
-        self.assertEqual(names, {"Tbl_Kept"})
-
-    def test_aliases_only_dropped(self) -> None:
-        chunks = ["SELECT a.cCode AS out_alias, CONVERT(varchar(10), d, 23) impl_alias FROM Tbl_Main a", "impl_alias"]
-        names = gen.identifiers(chunks)
-        self.assertIn("Tbl_Main", names)
-        self.assertNotIn("out_alias", names)
-        self.assertNotIn("impl_alias", names)
-
-    def test_alias_also_used_in_sql_is_kept(self) -> None:
-        names = gen.identifiers(["SELECT x AS Tbl_Both FROM Tbl_Both"])
-        self.assertIn("Tbl_Both", names)
-
-    def test_sql_messages_removed_but_quoted_names_kept(self) -> None:
-        text = gen.sql_text("SET @m = N'no such row word_inside'; IF OBJECT_ID('Tbl_Quoted') IS NULL RETURN;")
-        names = gen.identifiers([text])
-        self.assertIn("Tbl_Quoted", names)
-        self.assertNotIn("word_inside", names)
+    def test_cte_exclusion_is_per_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp)
+            (bridge / "src").mkdir()
+            (bridge / "sql").mkdir()
+            (bridge / "src" / "A.cs").write_text('a = ";WITH Tbl_Same AS (SELECT 1 n)"; b = "SELECT 1 FROM Tbl_Same";', encoding="utf-8")
+            (bridge / "src" / "B.cs").write_text('q = "SELECT 1 FROM Tbl_Other";', encoding="utf-8")
+            (bridge / "sql" / "x.sql").write_text("WITH Tbl_Other AS (SELECT 1 n) SELECT * FROM Tbl_Other", encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Other"])
+            (bridge / "src" / "C.cs").write_text('q = "SELECT 1 FROM Tbl_Same";', encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Other", "Tbl_Same"])
 
     def test_selftest_sources_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "src"
             src.mkdir()
             (Path(tmp) / "sql").mkdir()
-            (src / "ThingSelfTest.cs").write_text('Expect("label_in_test");', encoding="utf-8")
-            (src / "Thing.cs").write_text('q = "Tbl_Real";', encoding="utf-8")
-            self.assertEqual(gen.collect(Path(tmp)), ["Tbl_Real"])
+            (src / "ThingSelfTest.cs").write_text('Expect("FROM label_in_test");', encoding="utf-8")
+            (src / "Thing.cs").write_text('q = "SELECT 1 FROM Tbl_Real";', encoding="utf-8")
+            self.assertEqual(gen.collect(Path(tmp), ()), ["Tbl_Real"])
+
+
+if __name__ == "__main__":
+    unittest.main()

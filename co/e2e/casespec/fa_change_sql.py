@@ -22,12 +22,13 @@ def _txt(expr: str, width: int = 80) -> str:
 
 
 def _period_start() -> str:
-    """固定资产当前期间的第一天（AccInformation FA dWritableDate）。"""
+    """固定资产当前期间的第一天：AccInformation FA dWritableDate 所在月的 1 日（每张变动单成功后可写日期会在期间内前移）。"""
     value = (
         "(SELECT MAX(LTRIM(RTRIM(CONVERT(nvarchar(40), a.cValue)))) FROM dbo.AccInformation AS a"
         " WHERE a.cSysID = N'FA' AND a.cName = N'dWritableDate')"
     )
-    return f"(SELECT CONVERT(date, TRY_CONVERT(datetime, {value})) AS d) AS x"
+    day = f"TRY_CONVERT(datetime, {value})"
+    return f"(SELECT CONVERT(date, DATEADD(month, DATEDIFF(month, 0, {day}), 0)) AS d) AS x"
 
 
 def fa_change_ref_sql() -> str:

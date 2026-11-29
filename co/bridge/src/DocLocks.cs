@@ -207,10 +207,10 @@ namespace U8Co
             {
                 return OpeningsArapReq.LockKeys(item.Body);
             }
-            // 月末结账 / 取消结账："period:<模块>"，through 锁全部模块（PeriodCloseReq.LockKeys）。
+            // 月末结账 / 取消结账："period:<模块>"，through 锁全部模块；涉及总账经 U8 应用服务时另锁 "gl:post"（PeriodCloseReq.LockKeys）。
             if (path == PeriodCloseReq.Path)
             {
-                return PeriodCloseReq.LockKeys(item.Body);
+                return PeriodCloseReq.LockKeys(item.Body, item.DryRun);
             }
             return IaKeys(item, path) ?? MoreArapKeys(item, path);
         }
@@ -315,16 +315,26 @@ namespace U8Co
             {
                 return GlCompactReq.LockKeys(body, GlYear(item));
             }
+            return OneVoucherKeys(item, path, body);
+        }
+
+        // 单张凭证："gl:<年度>:<期间>:<类别>:<号>"。作废、取消作废、审核、取消审核、签字、取消签字、删除经 U8 应用服务时
+        // （GlOpsSvc）检查后先放了 SQL 锁，另锁结账 "period:gl"、记账 / 取消记账 "gl:post"、本期整理 "gl:compact:<年度>-<期间>"；
+        // 预演走 SQL 路径（GlOps.Run），只锁这张凭证，与迁移前一致。
+        static string[] OneVoucherKeys(WorkItem item, string path, Dictionary<string, object> body)
+        {
             if (body == null || !body.ContainsKey("no"))
             {
                 return None;
             }
-            return new string[]
+            string period = Requests.KeyPart(Requests.Field(body, "period"));
+            string one = "gl:" + GlYear(item) + ":" + period + ":" + Requests.KeyPart(Requests.Field(body, "sign"))
+                + ":" + Requests.KeyPart(Requests.Field(body, "no"));
+            if (!GlOps.Known(path.Substring(Requests.GlRoot.Length)) || !GlStateConfig.ViaService || item.DryRun)
             {
-                "gl:" + GlYear(item) + ":" + Requests.KeyPart(Requests.Field(body, "period"))
-                    + ":" + Requests.KeyPart(Requests.Field(body, "sign"))
-                    + ":" + Requests.KeyPart(Requests.Field(body, "no"))
-            };
+                return new string[] { one };
+            }
+            return new string[] { one, "period:gl", "gl:post", "gl:compact:" + GlYear(item) + "-" + period };
         }
 
         // 会计年度取登录日期的年份，与总账处理一致（请求里的 year 是账套库年度）。

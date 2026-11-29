@@ -91,6 +91,7 @@ from co.e2e.casespec.arap_refund import ARAP_REFUND_OPS
 from co.e2e.casespec.exgain_replay import EXGAIN_REPLAY_OPS
 from co.e2e.casespec.refund_voucher import REFUND_VOUCHER_OPS
 from co.e2e.casespec.fa_change import FA_CHANGE_OPS
+from co.e2e.casespec.fa_change_types import FA_CHANGE_TYPE_OPS
 from co.e2e.casespec.ia_estimate import IA_ESTIMATE_OPS
 from co.e2e.casespec.fa_card_edit import FA_CARD_EDIT_OPS
 from co.e2e.casespec.fa_eq import FA_EQ_OPS
@@ -355,6 +356,8 @@ _OPS.update(REFUND_VOUCHER_OPS)
 _OPS.update(FA_EQ_OPS)
 # 固定资产变动单新增（fa_change）。
 _OPS.update(FA_CHANGE_OPS)
+# 固定资产变动单各类型（fa_change_types）。
+_OPS.update(FA_CHANGE_TYPE_OPS)
 # 存货核算暂估成本录入（ia_estimate）。
 _OPS.update(IA_ESTIMATE_OPS)
 # 固定资产卡片修改（fa_card_edit）。

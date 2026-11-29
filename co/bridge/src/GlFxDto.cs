@@ -29,6 +29,19 @@ namespace U8Co
             throw net.Unavailable(target.GetType().Name + " 没有属性 " + name);
         }
 
+        // 有没有这个公共实例属性（不抛异常）。
+        public static bool Has(object target, string name)
+        {
+            for (Type t = target.GetType(); t != null; t = t.BaseType)
+            {
+                if (t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly) != null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public static object Get(GlNet net, object target, string name)
         {
             return Prop(net, target, name).GetValue(target, null);
@@ -61,16 +74,16 @@ namespace U8Co
         }
 
         // 照 U8 客户端保存新凭证：抄默认值、id 置空、_status=Insert；分录 inid 重排为 1..n、_status=Insert。
-        // 手工编号时 ino_id 用桥给的号。
-        public static void Fill(GlNet net, object dto, object defaults, GlFxPlan plan)
+        // 手工编号（manual）时 ino_id 用桥给的号 no。汇兑损益、期间损益结转共用。
+        public static void Fill(GlNet net, object dto, object defaults, bool manual, int no)
         {
             foreach (string name in HeadCopy)
             {
                 Set(net, dto, name, Get(net, defaults, name));
             }
-            if (plan.Manual)
+            if (manual)
             {
-                Set(net, dto, "ino_id", plan.No);
+                Set(net, dto, "ino_id", no);
             }
             Set(net, dto, "id", null);
             Set(net, dto, "_status", "Insert");

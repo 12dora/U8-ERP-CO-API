@@ -257,7 +257,7 @@ namespace U8Co
 
         static bool IsNumber(object value)
         {
-            return value is short || value is int || value is long || value is float
+            return value is byte || value is short || value is int || value is long || value is float
                 || value is double || value is decimal;
         }
 

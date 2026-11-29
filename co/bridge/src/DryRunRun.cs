@@ -51,11 +51,13 @@ namespace U8Co
             }
         }
 
-        static ApiResult Outcome(WorkItem item, DryRunState s)
+        // 预演的结果。item.DryRunMode 改成实际停下的模式（审计按它记）：登记为 rollback 的路由也可能停在自行提交的服务之前。
+        internal static ApiResult Outcome(WorkItem item, DryRunState s)
         {
             DryRunDone done = s.Final as DryRunDone;
             if (done != null)
             {
+                item.DryRunMode = done.Mode;
                 ApiResult result = ApiResult.Ok(done.Body);
                 result.Code = "dry_run";
                 return result;

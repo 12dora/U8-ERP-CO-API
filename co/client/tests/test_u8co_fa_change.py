@@ -51,6 +51,25 @@ class FaChangeClientTests(unittest.TestCase):
         sent, _captured = self._send(lambda client: client.fa_change_create(make_call(), other))
         self.assertEqual(list(sent), _AUTH + ["card", "change_type", "reason"])
 
+    def test_value_by_type(self) -> None:
+        good = ((4, "1002"), (5, "0"), (6, "61"), (7, "1"), (9, "500.01"), (10, "10"))
+        for kind, value in good:
+            ask = FaChangeAsk(change_type=kind, reason="示例", card="00001", value=value)
+            sent, _captured = self._send(lambda client, ask=ask: client.fa_change_create(make_call(), ask))
+            self.assertEqual((sent["change_type"], sent["value"]), (kind, value))
+
+    def test_rejects_bad_values_by_type(self) -> None:
+        client = U8CoClient("http://127.0.0.1/u8co", SECRET, timeout=5)
+        bad = (
+            (4, "", "value"), (4, "1<2", "编码"), (7, "1" * 21, "编码"), (10, "类别", "编码"), (5, "-1", "不小于 0"),
+            (9, "0.001", "2 位小数"), (6, "0", "1 到 999"), (6, "1000", "1 到 999"), (6, "1.5", "1 到 999"),
+        )
+        for kind, value, word in bad:
+            ask = FaChangeAsk(change_type=kind, reason="r", card="1", value=value)
+            with self.subTest(kind=kind, value=value), self.assertRaises(ValueError) as caught:
+                client.fa_change_create(make_call(), ask)
+            self.assertIn(word, str(caught.exception))
+
     def test_rejects_bad_requests(self) -> None:
         client = U8CoClient("http://127.0.0.1/u8co", SECRET, timeout=5)
         bad = (

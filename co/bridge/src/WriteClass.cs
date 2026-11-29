@@ -97,7 +97,7 @@ namespace U8Co
             Add(map, GlCopyReq.Path, "gl", GlCopyReq.Op);
             // 现金流量录入（GlCashFlow）：op 单列 cash_flow，放行 create、update 不连带放行。
             Add(map, GlCashFlowReq.Path, "gl", GlCashFlowReq.Op);
-            // 期间损益结转、自定义转账（GlTransfer，测试账套）：按定义生成结转凭证，记 voucher（同制单），
+            // 期间损益结转（GlPnl）、自定义转账（GlTransfer），测试账套：按定义生成结转凭证，记 voucher（同制单），
             // 放行手工填制（create）不连带放行自动转账。
             Add(map, GlTransferReq.PnlPath, "gl", "voucher");
             Add(map, GlTransferReq.CustomPath, "gl", "voucher");

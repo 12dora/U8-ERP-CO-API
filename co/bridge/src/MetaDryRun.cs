@@ -18,7 +18,7 @@ namespace U8Co
             "gl/vouchers/cash_flow",
             // 取消记账（GlUnpost，测试账套）。
             "gl/vouchers/unpost",
-            // 期间损益结转、自定义转账（GlTransfer，测试账套）。
+            // 期间损益结转（GlPnl）、自定义转账（GlTransfer），测试账套。
             "gl/transfer/pnl", "gl/transfer/custom",
             // 汇兑损益结转（GlFx，测试账套）。
             "gl/transfer/fx",

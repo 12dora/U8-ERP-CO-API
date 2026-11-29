@@ -125,6 +125,15 @@ class ScriptTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_script({"steps": [{"op": "call", "target": "$co", "method": "X", "args": [{"date": bad}]}]})
 
+    def test_byte_arg_range(self) -> None:
+        call = {"op": "call", "target": "$co", "method": "X"}
+        for good in (0, 1, 255):
+            with self.subTest(good=good):
+                validate_script({"steps": [dict(call, args=[{"byte": good}], byref=[0])]})
+        for bad in (-1, 256, True, "1", 1.0, None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_script({"steps": [dict(call, args=[{"byte": bad}])]})
+
     def test_iface_and_typelib_keys(self) -> None:
         call = {"op": "call", "target": "$cfp", "method": "GetCashFlowColFromDB", "iface": "_IGlVoucherProvider",
                 "args": ["$conn", "GL_accvouch", {"int": 9}, {"short": 2}, {"int": 105}, {"date": "2026-09-23"}],
