@@ -11,7 +11,15 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, m
 from u8co_api.co_doctext import field_doc
 from u8co_api.co_fa_write import refuse_archive_op
 from u8co_api.co_models import CoAuth
-from u8co_api.co_models_arc_fa import FA_CARD, FA_CODE_MAX, FA_RO, FaListFilters, check_fa_filters
+from u8co_api.co_models_arc_fa import (
+    FA_CARD,
+    FA_CODE_MAX,
+    FA_RO,
+    FaListFilters,
+    FaUpdateExpect,
+    check_fa_expect,
+    check_fa_filters,
+)
 from u8co_api.co_models_arc_names import (
     ARCHIVE_DESC,
     ARCHIVE_RO_DESC,
@@ -261,7 +269,7 @@ class ArcCreateIn(ArcKeyIn):
         return self
 
 
-class ArcUpdateIn(ArcKeyIn):
+class ArcUpdateIn(ArcKeyIn, FaUpdateExpect):
     archive: UpdateArchiveName = Field(..., description=ARCHIVE_DESC + ARCHIVE_UPDATE_DESC)
     code: ReadCode
     fields: dict[str, FieldValue] = Field(
@@ -281,6 +289,7 @@ class ArcUpdateIn(ArcKeyIn):
     @model_validator(mode="after")
     def _write(self) -> ArcUpdateIn:
         check_update_fields(self.archive, self.code, self.fields)
+        check_fa_expect(self.archive, self.fields, self.expect)
         return self
 
 
@@ -435,3 +444,7 @@ class ArcWriteOut(BaseModel):
     deleted: bool | None = Field(None, description="删除成功时为 true")
     asset_num: Scalar = Field(None, description="fa_card 新增：资产编号（即请求的 code；响应的 code 是卡片编号）")
     card_id: int | None = Field(None, description="fa_card 新增：U8 卡片内部编号 sCardID")
+    fields: dict[str, str] | None = Field(None, description="fa_card 修改：写入后各字段的值（空值是空串）")
+    previous: dict[str, str] | None = Field(
+        None, description="fa_card 修改：修改前的值（空值是空串）。原样作为下一次 update 的 fields 即可撤销"
+    )

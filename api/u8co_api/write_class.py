@@ -56,6 +56,10 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     # 期间损益结转、自定义转账：按定义生成结转凭证，记 voucher（同制单）；放行手工填制不连带放行自动转账。
     "gl/transfer/pnl": ("gl", "voucher"),
     "gl/transfer/custom": ("gl", "voucher"),
+    "gl/transfer/fx": ("gl", "voucher"),  # 汇兑损益结转（测试账套），同上
+    # 凭证整理：op 单列 compact，放行 delete（U8 同一功能号 GL0202）不连带放行。总账选项修改：op 单列 options。
+    "gl/vouchers/compact": ("gl", "compact"),
+    "gl/options": ("gl", "options"),
     # 档案：新增、修改、删除；客户专管业务员、客户字段、收货地址（改、增、删）是独立 op，放行 update 不连带放行。
     "archives/create": ("archives", "create"),
     "archives/update": ("archives", "update"),
@@ -70,6 +74,8 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     "archives/customer_invoice_company": ("archives", "customer_invoice_company"),
     # 人员设置 / 取消业务员：独立 op，放行 update 不连带放行。
     "archives/person_salesperson": ("archives", "person_salesperson"),
+    # 人员对应操作员：独立 op，放行 update、person_salesperson 不连带放行。
+    "archives/person_operator": ("archives", "person_operator"),
     # 应收 / 应付：核销、自动核销 writeoff；制单、处理制单 voucher；
     # 并账、转账、红票对冲、汇兑损益、坏账 process；取消类 other。
     "arap/writeoff": ("arap", "writeoff"),
@@ -100,10 +106,18 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     "ia/period_end": ("ia", {"run": "close", "cancel": "open"}),
     "ia/voucher": ("ia", "voucher"),
     "ia/voucher/delete": ("ia", "other"),
+    # 暂估成本录入：op 单列 estimate_cost，放行 ia 的 post、close 等不连带放行。
+    "ia/estimate_cost": ("ia", "estimate_cost"),
+    # 固定资产变动单新增：type 与卡片新增、撤销同为 fa_card，op 单列 fa_change，放行卡片新增、撤销不连带放行。
+    "fa/changes/create": ("fa_card", "fa_change"),
 }
 
-# 固定资产卡片的新增、撤销按类型 fa_card 分类（不归入 archives，与桥 WriteClass.cs 相同）。
-_OWN_ARCHIVES = {("archives", "create"): frozenset(("fa_card",)), ("archives", "delete"): frozenset(("fa_card",))}
+# 固定资产卡片的新增、撤销、修改按类型 fa_card 分类（不归入 archives，与桥 WriteClass.cs 相同）。
+_OWN_ARCHIVES = {
+    ("archives", "create"): frozenset(("fa_card",)),
+    ("archives", "update"): frozenset(("fa_card",)),
+    ("archives", "delete"): frozenset(("fa_card",)),
+}
 
 # 金额上限只对这些收付款类单据生效（与桥 WritePolicyEval.AmountTypes 相同）。
 AMOUNT_TYPES = frozenset(("ar_receipt", "ap_payment", "ar_refund", "ap_refund"))

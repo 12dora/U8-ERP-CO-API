@@ -159,7 +159,7 @@ REPORT_DOMAIN = {
     "report_arap_pending_vouchers": ("arap",),
     "report_options": ("gl",),
     "report_price_list": ("price",),
-    # 固定资产变动单、折旧（ia_sa_fa）：没有写固定资产的用例。
+    # 固定资产变动单、折旧（ia_sa_fa）：读；变动单新增（fa_change）写 fa:change。
     "fa_changes_read": ("fa",),
     "fa_depr_read": ("fa",),
     # 经营管理报表（总账口径，mgmt_gl）：损益、水位读总账；资金存货另读存货、采购、票据。
@@ -181,7 +181,8 @@ RPT_HITS = {
     # 订单执行、单据追溯、客户信用顺着单据链读，任何单据写都可能挪动数字。
     "rpt:trace": ("w:", "new:"),
     "rpt:price": (),
-    "rpt:fa": (),
+    # 固定资产变动单新增（fa_change）写 fa:change，变动单报表 report-fa-changes 避开它。
+    "rpt:fa": ("fa:change",),
 }
 # 单据链：同一条链上的单据生单、改单、审核会回写上游订单行（发票回写订单行开票数、采购发票回写订单、
 # 退货回写原发货 / 到货、质量单据回写到货 / 生产订单）。挑单只给直接来源，拿不到上游订单 id，

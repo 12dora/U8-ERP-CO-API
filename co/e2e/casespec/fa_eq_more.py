@@ -1,7 +1,7 @@
 """固定资产的拒绝路径与设备台账（EQ_EQData）用例；固定资产卡片的写入在 fa_eq。
 
-fa-dispose-refused（任何通道）：变动单、资产减少不在 API 里（在 U8 客户端做）。单据类型 fa_change、fa_dispose 的新增和
-  vouchers/load fa_change（未知单据类型）、archives/update fa_card（卡片不能直接修改）都 400（不限错误码）。全部带 dry_run，
+fa-dispose-refused（任何通道）：变动单不是单据类型（新增走 fa/changes/create，见 fa_change）、资产减少不在 API 里（在 U8 客户端做）。单据类型 fa_change、fa_dispose 的新增和
+  vouchers/load fa_change（未知单据类型）、archives/update fa_card 的价值字段（变动单说明；名称等四项可改，见 fa_card_edit）都 400（不限错误码）。全部带 dry_run，
   卡片编号用不存在的 00000，万一桥放行也不会写账套。
 archive-read-equipment：设备台账列表 → 读取首行（编码一致、fields 非空）→ keys_only 编码同完整列表 → code_prefix 找回首行。
   没有设备记 N/A（不少账套没有设备数据）。
@@ -31,7 +31,7 @@ _REFUSALS = (
     ("单据类型 fa_change", _VCREATE,
      {"type": "fa_change", "head": {"card_code": _NO_CARD, "change_type": 1, "value": "1", "reason": "R21e2e"}}),
     ("单据类型 fa_dispose", _VCREATE, {"type": "fa_dispose", "head": {"card_code": _NO_CARD}}),
-    ("修改卡片", _ARC + "update", {"archive": "fa_card", "code": _NO_CARD, "fields": {"name": "R21e2e"}}),
+    ("修改卡片的价值字段", _ARC + "update", {"archive": "fa_card", "code": _NO_CARD, "fields": {"original_value": 1}}),
     ("读取变动单", _VLOAD, {"type": "fa_change", "id": 1}),
 )
 
@@ -44,7 +44,7 @@ def _refused(run: _Run) -> tuple[str, str]:
             bad.append(f"{what} {status} {payload.get('code')}")
     if bad:
         raise _Fail("应 400：" + "；".join(bad))
-    return "PASS", f"{len(_REFUSALS)} 个固定资产拒绝路径都 400（变动单、资产减少、改卡片、读变动单）"
+    return "PASS", f"{len(_REFUSALS)} 个固定资产拒绝路径都 400（变动单、资产减少、改卡片价值字段、读变动单）"
 
 
 def _codes(payload: dict) -> list[str]:

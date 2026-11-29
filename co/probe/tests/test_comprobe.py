@@ -211,8 +211,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(doc["write_budget_s"], 120)
         self.assertNotIn("write_budget_s", prepare_script({"steps": []}, "2024", "op001"))
         main = (_HERE / "comprobe" / "ProbeMain.cs").read_text(encoding="utf-8-sig")
-        self.assertLess(main.index("CheckBudget(steps[i]"), main.index("Dispatch(run, steps[i])"))
-        for op in ("call", "trans.begin", "trans.commit", "dom.set"):
+        self.assertLess(main.index("CheckBudget(steps[i]"), main.index("Timed(run, steps[i])"))
+        for op in ("call", "trans.begin", "trans.commit", "dom.set", "net.new", "net.call", "net.set"):
             self.assertIn('"' + op + '"', main[main.index("WriteOps"):])
         self.assertIn('"write_budget_s"', (_HERE / "comprobe" / "ProbeParse.cs").read_text(encoding="utf-8-sig"))
 

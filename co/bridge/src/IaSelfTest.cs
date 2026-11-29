@@ -99,7 +99,7 @@ namespace U8Co
         {
             int[] numbers = new int[]
             {
-                50002, 50003, 50010, 50011, 50012, 50020, 50021, 50023, 50030, 50040, 50041, 50043, 50044, 50045, 50046, 50047,
+                50002, 50003, 50010, 50011, 50012, 50020, 50021, 50023, 50030, 50040, 50041, 50043, 50044, 50045, 50046, 50047, 50048,
                 50050, 50051, 50052, 50060, 50061
             };
             foreach (int n in numbers)
@@ -113,6 +113,8 @@ namespace U8Co
             Expect("ia refusal unaudited", Has(IaRun.Refusal(50044, "bcheckedpribooking: unaudited costing lines in month: 3", null).Message, " 3 行"));
             Expect("ia refusal adjust", Has(IaRun.Refusal(50023, "unposted adjustment lines: 2", null).Message, " 2 行")
                 && Has(IaRun.Refusal(50047, "unposted adjustment lines: 4", null).Message, "出入库调整单"));
+            Expect("ia refusal unsettled", Has(IaRun.Refusal(50048, "unsettled posted inbound lines: 7", null).Message, " 7 行")
+                && Has(IaRun.Refusal(50048, "unsettled posted inbound lines: 7", null).Message, "结算成本处理"));
             Expect("ia refusal vouchered", Has(IaRun.Refusal(50012, "x", null).Message, "ia/voucher/delete"));
             Expect("ia refusal tail bad", Has(IaRun.Refusal(50043, "no number", null).Message, "若干"));
             Expect("ia refusal unknown", Has(IaRun.Refusal(50099, "x", null).Message, "编号 50099"));

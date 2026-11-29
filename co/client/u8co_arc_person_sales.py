@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from co.client.u8co_arc_person_operator import U8CoArcPersonOperatorMixin  # 人员对应操作员：随本混入类并入 U8CoClient
 from co.client.u8co_gl_arc import _common, _text, _ymd
 from co.client.u8co_idem import with_key
 
@@ -31,7 +32,7 @@ class PersonSalesperson:
     expect: bool | None = None
 
 
-class U8CoArcPersonSalesMixin:
+class U8CoArcPersonSalesMixin(U8CoArcPersonOperatorMixin):
     def call(self, route: str, fields: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 

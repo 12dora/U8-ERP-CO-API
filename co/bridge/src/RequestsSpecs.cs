@@ -42,9 +42,15 @@ namespace U8Co
             new string[] { GlCopyReq.Path, "period", "sign", "no", "voucher_date", "sign_to", "copies" },
             // 现金流量录入（GlCashFlow）：凭证 period、sign、no；lines 是整张凭证的现金流量（entry、cash_flow），空数组清空。
             new string[] { GlCashFlowReq.Path, "period", "sign", "no", "lines" },
+            // 凭证整理（GlCompact，测试账套）：period，fiscal_year 省略取登录年度，order 是 number / date / audit。
+            new string[] { GlCompactReq.Path, "fiscal_year", "period", "order" },
             // 期间损益结转、自定义转账（GlTransferReq，处理在 GlTransfer，测试账套）：dry_run、幂等键在字段校验前已取走。
             GlTransferReq.PnlSpec,
             GlTransferReq.CustomSpec,
+            // 汇兑损益结转（GlFxReq，处理在 GlFx，测试账套）：accounts 是科目编码数组。
+            GlFxReq.Spec,
+            // 总账选项修改（GlOptionsReq，处理在 GlOptions，测试账套）：items 是 {选项名: 值}。
+            GlOptionsReq.Spec,
             // 凭证附件列表（GlAttach，只读）。
             new string[] { GlAttach.Path, "period", "sign", "no" },
             new string[] { ArcRoot + "get", "archive", "code" },
@@ -57,7 +63,8 @@ namespace U8Co
                 "currency", "fiscal_year", "type_code", "dept_code", "include_disposed", "keys_only"
             },
             new string[] { ArcRoot + "create", "archive", "code", "fields", "template" },
-            new string[] { ArcRoot + "update", "archive", "code", "fields" },
+            // expect 只给 fa_card 的修改（FaCardEditReq）：要改的字段修改前的值。
+            new string[] { ArcRoot + "update", "archive", "code", "fields", "expect" },
             new string[] { ArcRoot + "delete", "archive", "code" },
             new string[] { ArcPerson.Path, "code", "person", "expect" },
             // 销售订单表头自定义项写入（VoucherSoDefines；单据路由，type / id 照单据路由校验）。
@@ -74,6 +81,8 @@ namespace U8Co
             new string[] { ArcCusInvoice.DefaultPath, "code", "expect" },
             // 人员设置 / 取消业务员（ArcSalesperson）。
             new string[] { ArcSalesperson.Path, "code", "salesperson", "dept", "valid_date", "expect" },
+            // 人员对应操作员（ArcPersonOperator）。
+            new string[] { ArcPersonOperator.Path, "person", "user", "action" },
             new string[] { ListPath, "type", "filter", "keys_only", "changed_since", "after", "limit" },
             // 单据搜索（VoucherSearchArgs）、单据批量读取（LoadManyReq）、档案批量读取（ArcGetMany）。
             new string[]
@@ -98,6 +107,10 @@ namespace U8Co
             // 存货核算制单、取消制单（IaVoucherReq）：dry_run、幂等键同上。
             IaVoucherReq.Spec,
             IaVoucherReq.DropSpec,
+            // 存货核算暂估成本录入（IaEstimateReq，处理在 IaEstimate）：dry_run、幂等键同上。
+            IaEstimateReq.Spec,
+            // 固定资产变动单新增（FaChangeReq，处理在 FaChange）：dry_run、幂等键同上。
+            FaChangeReq.Spec,
             // 并账（ArapMergeReq，处理在 ArapMerge）：dry_run、幂等键同上。
             ArapMergeReq.Spec,
             // 处理制单（ArapProcVoucherReq，处理在 ArapProcVoucher）：dry_run、幂等键同上。
@@ -276,11 +289,8 @@ namespace U8Co
             if (IsGl(path))
             {
                 GlRoutes.Check(op, body);
-                // 取消记账是第二级写入：登录前查测试账套名单（GlUnpost 入队后再查一次）。
-                if (path == GlUnpostReq.Path)
-                {
-                    TestAccountGate.Require(item, GlUnpostReq.TestOnly);
-                }
+                // 取消记账、凭证整理是第二级写入：登录前查测试账套名单（入队后各自再查一次，GlTestGate）。
+                GlTestGate(item, path);
                 item.SubId = "GL";
                 NoteGl(item, body);
                 return;
@@ -337,6 +347,11 @@ namespace U8Co
             }
             // 存货核算记账、期末处理：登录前校验、测试账套名单，登录子系统 IA（ApplyIa，RequestsIa.cs）。
             if (ApplyIa(body, item, path))
+            {
+                return;
+            }
+            // 固定资产变动单新增：登录前校验，登录子系统同卡片写入（ApplyFaChange，RequestsFaChange.cs）。
+            if (ApplyFaChange(body, item, path))
             {
                 return;
             }

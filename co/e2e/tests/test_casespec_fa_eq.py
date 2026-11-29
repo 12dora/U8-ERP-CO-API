@@ -154,7 +154,7 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(clash("archive-read-fa-card", "fa-card-cycle"))
         self.assertTrue(clash("archive-read-equipment", "equipment-create"))
         self.assertFalse(clash("fa-dispose-refused", "fa-card-cycle"))
-        self.assertNotIn("fa-change-cycle", cases)
+        self.assertIn("fa-change-cycle", cases)  # 变动单新增在 fa_change（test_casespec_fa_change）
 
     def test_samples_pass_the_guard(self) -> None:
         rows = sample_sql()
@@ -254,7 +254,7 @@ class MoreTests(unittest.TestCase):
         client = _Replay({"/v1/vouchers/create": bad, "/v1/archives/update": [{"ok": True}], "/v1/vouchers/load": bad[:1]})
         status, detail = _run("fa_refused", client, _Sql([]))
         self.assertEqual(status, "FAIL")
-        self.assertIn("修改卡片 200", detail)
+        self.assertIn("修改卡片的价值字段 200", detail)
 
     def test_equipment_read(self) -> None:
         items = {"ok": True, "items": [{"code": "E001"}, {"code": "E002"}]}

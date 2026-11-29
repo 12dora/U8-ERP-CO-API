@@ -18,6 +18,7 @@ _TYPED = {
     "/v1/co/arap/writeoff",
     "/v1/co/arap/writeoff/cancel",
     "/v1/co/arap/voucher",
+    "/v1/co/ia/estimate_cost",
 }
 
 

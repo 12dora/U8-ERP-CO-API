@@ -81,6 +81,12 @@ namespace U8Co
                 GlCashFlowReq.Parse(body, 0);
                 return true;
             }
+            // 凭证整理：period、可选 fiscal_year、order（GlCompactReq）。
+            if (op == GlCompactReq.Op)
+            {
+                GlCompactReq.Parse(body, 0);
+                return true;
+            }
             return false;
         }
 
@@ -126,7 +132,7 @@ namespace U8Co
             return GlOps.Run(ctx, key, op);
         }
 
-        // 红字冲销、复制凭证、现金流量录入（Handle 拆出）；不是这几个 op 时返回 null。
+        // 红字冲销、复制凭证、现金流量录入、凭证整理（Handle 拆出）；不是这几个 op 时返回 null。
         static ApiResult Derived(WorkContext ctx, string op)
         {
             if (op == GlReverseReq.Op)
@@ -140,6 +146,11 @@ namespace U8Co
             if (op == GlCashFlowReq.Op)
             {
                 return GlCashFlow.Run(ctx);
+            }
+            // 凭证整理（测试账套，GlCompact）。
+            if (op == GlCompactReq.Op)
+            {
+                return GlCompact.Run(ctx);
             }
             return null;
         }

@@ -7,12 +7,13 @@ namespace U8Co
     // 审计 action：gl_transfer_pnl / gl_transfer_custom（RequestsIa.IaAction 一档）。处理在 GlTransfer。
     internal static partial class Requests
     {
-        // 不是结转路由返回 false，不动任务。
+        // 不是结转路由时交给汇兑损益结转（ApplyGlFx，RequestsGlFx.cs）、总账选项修改（ApplyGlOptions，RequestsGlNet.cs），
+        // 都不是则返回 false，不动任务。
         static bool ApplyGlTransfer(Dictionary<string, object> body, WorkItem item, string path)
         {
             if (!GlTransferReq.IsPath(path))
             {
-                return false;
+                return ApplyGlFx(body, item, path) || ApplyGlOptions(body, item, path);
             }
             GlTransferAsk ask = GlTransferReq.Parse(path, body, item.DryRun, 0);
             TestAccountGate.Require(item, GlTransferReq.TestOnlyOf(path));

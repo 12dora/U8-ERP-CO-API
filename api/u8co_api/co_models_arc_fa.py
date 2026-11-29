@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, StrictStr
 
 FA_CARD = "fa_card"
 # 卡片编号 fa_Cards.sCardNum 最长 20；类别编码按 20、部门编码按 12 个字符（桥 ArcFa.TypeMax / DeptMax）。
@@ -39,3 +39,25 @@ def check_fa_filters(archive: str, values: tuple[object, ...]) -> None:
     """type_code、dept_code、include_disposed 只给 fa_card。"""
     if archive != FA_CARD and any(value is not None for value in values):
         raise ValueError("只有 fa_card 支持 type_code、dept_code、include_disposed")
+
+
+class FaUpdateExpect(BaseModel):
+    """混入 ArcUpdateIn 的 expect；省略时不发给桥。"""
+
+    expect: dict[str, StrictStr] | None = Field(
+        None,
+        description="只给 fa_card：要改的字段修改前的值（name、spec、location、keeper；当前为空写空串），"
+        "必须是 fields 里的字段。与库里当前值不符 409 state_mismatch，error.detail.current 给当前值。"
+        "卡片表没有行版本，这是并发修改的核对依据，建议带上",
+    )
+
+
+def check_fa_expect(archive: str, fields: dict[str, object], expect: dict[str, str] | None) -> None:
+    """expect 只给 fa_card 的修改，键必须在 fields 里。"""
+    if expect is None:
+        return
+    if archive != FA_CARD:
+        raise ValueError("只有 fa_card 的修改支持 expect")
+    extra = sorted(set(expect) - set(fields))
+    if extra:
+        raise ValueError("expect 的 " + "、".join(extra) + " 不在 fields 里")

@@ -165,7 +165,14 @@ WriteArchiveName = Literal[
     "equipment",
 ]
 # 修改：自定义项档案、客户存货对照的 EAI 不提供修改，桥走受控 SQL 改非主键列。
-ARCHIVE_UPDATE_DESC = ARCHIVE_WRITE_DESC + "\n\n" + section("不能修改", ("`fa_card`、`equipment`",))
+ARCHIVE_UPDATE_DESC = (
+    ARCHIVE_WRITE_DESC
+    + "\n\n"
+    + section(
+        "修改的限制",
+        ("`fa_card` 只能改 name、spec、location、keeper（原值、状况等做变动单）", "`equipment` 不能修改"),
+    )
+)
 UpdateArchiveName = Literal[
     "customer",
     "vendor",
@@ -198,6 +205,7 @@ UpdateArchiveName = Literal[
     "exchange_rate",
     "vendor_contact",
     "reason",
+    "fa_card",
 ]
 DeleteArchiveName = Literal[
     "customer",

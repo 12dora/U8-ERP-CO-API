@@ -21,6 +21,8 @@ namespace U8Co
             GlCashFlowReq.Op,
             // 取消记账（GlUnpost，测试账套）。
             "unpost",
+            // 凭证整理（GlCompact，测试账套）。
+            GlCompactReq.Op,
             // 凭证摘要（GlDigest，事件源）。
             GlDigest.Op
         };

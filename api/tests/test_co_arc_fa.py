@@ -1,5 +1,5 @@
 """Archive fa_card (固定资产卡片): code length, fa-only list filters, forwarding and response fields.
-可新增、撤销本期新增（写入见 test_co_fa_write），不能修改。"""
+可新增、撤销本期新增、修改非价值字段（写入见 test_co_fa_write）。"""
 
 from __future__ import annotations
 
@@ -118,10 +118,10 @@ def test_fa_card_list_keeps_card_fields() -> None:
     assert got.json()["fields"]["depts"] == [{"code": "D901", "name": "示例车间", "ratio": 1}]
 
 
-def test_openapi_lists_fa_card_for_reads_create_and_delete() -> None:
+def test_openapi_lists_fa_card_for_reads_create_update_and_delete() -> None:
     spec = _spec()
     assert _FA in _enum(spec, "ArcGetIn", "archive")
     assert _FA in _enum(spec, "ArcListIn", "archive")
     assert _FA in _enum(spec, "ArcKeyIn", "archive")  # 撤销本期新增
     assert _FA in _enum(spec, "ArcCreateIn", "archive")
-    assert _FA not in _enum(spec, "ArcUpdateIn", "archive")
+    assert _FA in _enum(spec, "ArcUpdateIn", "archive")  # 只改 name、spec、location、keeper

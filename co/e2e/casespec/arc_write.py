@@ -16,6 +16,7 @@ from co.e2e.casespec.arc_cus_fields import CUSFIELDS_HANDLERS, cusfields_cases
 from co.e2e.casespec.arc_cus_invoice import CUSINV_HANDLERS, cusinv_cases
 from co.e2e.casespec.arc_cus_addr_rows import CUSROWS_HANDLERS, cusrows_cases
 from co.e2e.casespec.arc_cus_person import PPERSON_HANDLERS, pperson_cases
+from co.e2e.casespec.arc_person_operator import PERSONOPERATOR_HANDLERS, personoperator_cases
 from co.e2e.casespec.arc_person_sales import PERSONSALES_HANDLERS, personsales_cases
 from co.e2e.casespec.gl_voucher import FIN_HANDLERS, call_core
 from co.e2e.casespec.head_fix import HEADFIX_HANDLERS, headfix_cases
@@ -113,6 +114,7 @@ CORE_HANDLERS = dict(FIN_HANDLERS)
 CORE_HANDLERS.update({"core_arc": step_arc, "core_arcsql": step_arc_sql, "core_arcpick": step_arc_pick})
 CORE_HANDLERS.update(PPERSON_HANDLERS)
 CORE_HANDLERS.update(PERSONSALES_HANDLERS)
+CORE_HANDLERS.update(PERSONOPERATOR_HANDLERS)
 CORE_HANDLERS.update(CUSFIELDS_HANDLERS)
 CORE_HANDLERS.update(CUSCREATE_HANDLERS)
 CORE_HANDLERS.update(CUSADDR_HANDLERS)
@@ -173,4 +175,4 @@ def _listed() -> CaseSpec:
 def cases() -> list[CaseSpec]:
     head = [_cycle(archive, label) for archive, label in _ORDER] + [_used(), _listed()]
     tail = pperson_cases() + cusfields_cases() + cuscreate_cases() + cusaddr_cases() + cusrows_cases() + cusinv_cases()
-    return head + tail + personsales_cases() + headfix_cases() + sodefines_cases()
+    return head + tail + personsales_cases() + personoperator_cases() + headfix_cases() + sodefines_cases()

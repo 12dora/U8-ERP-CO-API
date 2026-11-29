@@ -42,13 +42,17 @@ namespace U8Co
                 // 红字冲销（GlReverse）、复制凭证（GlCopy）。
                 "reverse", "copy",
                 // 现金流量录入（GlCashFlow）。
-                "cash_flow"
+                "cash_flow",
+                // 凭证整理（GlCompact，测试账套）：U8 总账 .NET 组件 VoucherRule.FilingVoucher。
+                GlCompactReq.Op
             });
             // 档案：get / list 是读。
             AddOps(set, Requests.ArcRoot, new string[] { "create", "update", "delete" });
             AddOps(set, Requests.ArcRoot, ArcCustomerOps.Ops);
             // 人员设置 / 取消业务员（ArcSalesperson）。
             set.Add(ArcSalesperson.Path);
+            // 人员对应操作员（ArcPersonOperator）。
+            set.Add(ArcPersonOperator.Path);
             // 旧版审核路由。
             set.Add("/u8co/v1/sale-orders/verify");
             set.Add("/u8co/v1/dispatches/verify");
@@ -93,9 +97,17 @@ namespace U8Co
             // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop）：凭证导入 U8PzInsert.Transact 加回写 SQL。
             set.Add(IaVoucherReq.Path);
             set.Add(IaVoucherReq.DropPath);
+            // 存货核算暂估成本录入（IaEstimate）：按 U8 暂估成本录入窗体执行的写 SQL 和存储过程。
+            set.Add(IaEstimateReq.Path);
+            // 固定资产变动单新增（FaChange）：EAI 组件 EAIFaCards.clsFaVouchers.Transact，自行提交。
+            set.Add(FaChangeReq.Path);
             // 期间损益结转、自定义转账（GlTransfer）：凭证导入 U8PzInsert.Transact 加补标记 SQL。
             set.Add(GlTransferReq.PnlPath);
             set.Add(GlTransferReq.CustomPath);
+            // 汇兑损益结转（GlFx，测试账套）：U8 总账 .NET 组件计算，经本机 U8 应用服务 voucher/SaveVoucher 保存。
+            set.Add(GlFxReq.Path);
+            // 总账选项修改（GlOptions，测试账套）：U8 总账 .NET 组件 AccInformationDao.SaveOptions。
+            set.Add(GlOptionsReq.Path);
             return set;
         }
 

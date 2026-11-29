@@ -23,16 +23,16 @@ namespace U8Co
         {
             RefuseOther(step);
             RequireAllowed();
-            object login = Open(
-                run,
-                NeedToken(step, "sub", "需要子系统"),
-                YearOf(step),
-                NeedToken(step, "operator", "需要操作员"),
-                DateOf(step),
-                ServerOf(step));
+            string sub = NeedToken(step, "sub", "需要子系统");
+            string user = NeedToken(step, "operator", "需要操作员");
+            string date = DateOf(step);
+            object login = Open(run, sub, YearOf(step), user, date, ServerOf(step));
             try
             {
                 Attach(run, step, login);
+                run.LoginSub = sub;
+                run.LoginUser = user;
+                run.LoginDate = date;
             }
             catch
             {
@@ -54,7 +54,10 @@ namespace U8Co
             run.Conn = conn;
             run.Put("login", login);
             run.Put("conn", conn);
+            run.SysConn = ProbeSysConn.Open(run.ConnText);
+            run.Put("sysconn", run.SysConn);
             Line line = ProbeOut.Begin(run, step, true);
+            line.Bool("sysconn", run.SysConn != null);
             ProbeOut.Keep(run, step, login, line);
             line.Str("operator", Values.Text(ComUtil.Get(login, "cUserName")));
             line.Str("sub", NeedToken(step, "sub", "需要子系统"));
@@ -103,6 +106,7 @@ namespace U8Co
             }
             // 连接串含口令，只留在进程里，结果里不出现。第二条连接用来读 most_recent_sql_handle。
             run.ConnText = raw;
+            ProbeSecret.HideConn(raw);
             return ProbeAdo.Open(raw);
         }
 

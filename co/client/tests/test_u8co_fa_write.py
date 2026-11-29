@@ -24,7 +24,8 @@ class FaKindTests(unittest.TestCase):
         self.assertIn(EQ_ARCHIVE, READ_ARCHIVES)
         for archive in (FA_ARCHIVE, EQ_ARCHIVE):
             self.assertIn(archive, WRITE_ARCHIVES)
-            self.assertNotIn(archive, UPDATE_ARCHIVES)
+        self.assertIn(FA_ARCHIVE, UPDATE_ARCHIVES)  # 只改 name、spec、location、keeper
+        self.assertNotIn(EQ_ARCHIVE, UPDATE_ARCHIVES)
         self.assertIn(FA_ARCHIVE, DELETE_ARCHIVES)
         self.assertNotIn(EQ_ARCHIVE, DELETE_ARCHIVES)
         for group in (READ_ARCHIVES, WRITE_ARCHIVES, DELETE_ARCHIVES):
@@ -56,8 +57,9 @@ class FaValidationTests(unittest.TestCase):
 
     def test_archive_refusals(self) -> None:
         for archive in (FA_ARCHIVE, EQ_ARCHIVE):
-            record = ArcRecord(archive, "X1", {"name": "x"})
-            self._refused(lambda c, record=record: c.arc_update(gl_arc._call(), record), NO_UPDATE_TEXT[archive])
+            if archive == EQ_ARCHIVE:
+                record = ArcRecord(archive, "X1", {"name": "x"})
+                self._refused(lambda c, record=record: c.arc_update(gl_arc._call(), record), NO_UPDATE_TEXT[archive])
             with_template = ArcRecord(archive, "X1", {"name": "x"}, template="X0")
             self._refused(lambda c, record=with_template: c.arc_create(gl_arc._call(), record), "template")
         self._refused(lambda c: c.arc_delete(gl_arc._call(), EQ_ARCHIVE, "EQ-0001"), "删除")

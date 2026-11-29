@@ -36,6 +36,7 @@ _STATUS_BY_CODE = {
     "internal": 502,
     "bad_response": 502,
     "u8_fields_ignored": 502,  # 档案已保存，但 U8 没有写入调用方给的某些列（detail.fields）
+    "u8_service_error": 502,  # 汇兑损益结转：本机 U8 应用服务（U8FAGHttpPool）连不上或出错，未保存
     "busy_timeout": 503,
     "stopping": 503,
     "com_unavailable": 503,

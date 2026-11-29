@@ -22,9 +22,17 @@ namespace U8Co
             // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop，只对测试账套开放）。
             map.Add(IaVoucherReq.Path, IaVoucher.Run);
             map.Add(IaVoucherReq.DropPath, IaVoucherDrop.Run);
+            // 存货核算暂估成本录入（IaEstimate）。
+            map.Add(IaEstimateReq.Path, IaEstimate.Run);
+            // 固定资产变动单新增（FaChange）。
+            map.Add(FaChangeReq.Path, FaChange.Run);
             // 期间损益结转、自定义转账（GlTransfer，只对测试账套开放）。
             map.Add(GlTransferReq.PnlPath, GlTransfer.Run);
             map.Add(GlTransferReq.CustomPath, GlTransfer.Run);
+            // 汇兑损益结转（GlFx，只对测试账套开放）。
+            map.Add(GlFxReq.Path, GlFx.Run);
+            // 总账选项修改（GlOptions，只对测试账套开放）。
+            map.Add(GlOptionsReq.Path, GlOptions.Run);
             // 兼容性自检 compat/check（CompatRoute，读路由，限账套主管）。
             map.Add(CompatRoute.CheckPath, CompatRoute.Check);
         }

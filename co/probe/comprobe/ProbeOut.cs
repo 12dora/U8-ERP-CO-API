@@ -132,7 +132,14 @@ namespace U8Co
 
         public static void Emit(Line line)
         {
-            Console.WriteLine(line.End());
+            Write(line.End());
+        }
+
+        // 所有结果行都从这里出：先向看门狗认领本步（ProbeWatch.Claim），看门狗已判超时就不再输出，由它写唯一的最后一行。
+        static void Write(string text)
+        {
+            ProbeWatch.Claim();
+            Console.WriteLine(text);
         }
 
         public static void Keep(ProbeRun run, Dictionary<string, object> step, object value, Line line)
@@ -160,7 +167,7 @@ namespace U8Co
             }
             if (value is string)
             {
-                line.Str("value", Cut((string)value, 4000));
+                line.Str("value", ProbeSecret.IsSecret((string)value) ? "***" : Cut((string)value, 4000));
                 return;
             }
             if (IsNumber(value))
@@ -186,7 +193,7 @@ namespace U8Co
             }
             Stamp(line, cur);
             line.Str("message", Clean(run, Message(cur)));
-            Console.WriteLine(line.End());
+            Write(line.End());
         }
 
         static void Stamp(Line line, Exception cur)
@@ -202,6 +209,11 @@ namespace U8Co
             {
                 line.Num("hresult", com.ErrorCode);
             }
+            if (be == null && com == null)
+            {
+                // .NET 组件（net.*）抛的异常：给出类型名，message 是内层异常的原文。
+                line.Str("type", cur.GetType().FullName);
+            }
         }
 
         static string Message(Exception cur)
@@ -215,7 +227,8 @@ namespace U8Co
 
         public static string Clean(ProbeRun run, string text)
         {
-            string raw = ProbeHost.Scrub(text ?? "");
+            string raw = ProbeSecret.Replace(text ?? "");
+            raw = ProbeHost.Scrub(raw);
             if (run != null && run.Secret != null && run.Secret.Length > 0)
             {
                 raw = raw.Replace(run.Secret, "***");
@@ -284,7 +297,8 @@ namespace U8Co
             {
                 return "null";
             }
-            return Line.Quote(Cut(Convert.ToString(value), 8000));
+            string text = Convert.ToString(value);
+            return Line.Quote(ProbeSecret.IsSecret(text) ? "***" : Cut(text, 8000));
         }
 
         static Exception Unwrap(Exception ex)

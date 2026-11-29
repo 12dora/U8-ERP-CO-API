@@ -5,8 +5,9 @@ namespace U8Co
     // 固定资产的 U8 官方 EAI 报文（经 EaiDistribute，即 U8Distribute.iDistribute.ProcessEx）。纯函数，--selftest 覆盖。
     // 卡片 roottag capitalasserts（EAIFaCards.clsFaCards，ImOperation 列出 add / edit / delete / empty）：新增发表头和一个部门 entry；
     // 删除只发表头的 assetno（模板说明），U8 只删本期录入、没有后续版本的卡片，这里用作「撤销新增」，不是资产减少。
-    // 变动单（roottag capitalvouchers）不用：本机 U8 的 EAI 没有它的导入样式表，导入回「未设置对象变量」（AS、FA 登录都一样）；
-    // 资产减少没有 roottag。两者都在 U8 客户端处理。标签次序照 Template\CapitalAsserts.xml。assetno 对应 fa_Cards.sAssetNum，不是卡片编号 sCardNum。
+    // 变动单（roottag capitalvouchers）不经分发器：ImOperation 里没有它的导入样式表，ProcessEx 回「未设置对象变量」；
+    // 改由 FaChange 直接调 EAIFaCards.clsFaVouchers.Transact（FaChangeXml）。资产减少没有 roottag，在 U8 客户端处理。
+    // 标签次序照 Template\CapitalAsserts.xml。assetno 对应 fa_Cards.sAssetNum，不是卡片编号 sCardNum。
     internal static class FaCardEai
     {
         internal const string CardRoot = "capitalasserts";

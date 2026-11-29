@@ -170,6 +170,10 @@ namespace U8Co
             IaSelfTest.Run();
             // 存货核算制单、取消制单 ia/voucher、ia/voucher/delete（IaVoucherSelfTest）。
             IaVoucherSelfTest.Run();
+            // 存货核算暂估成本录入 ia/estimate_cost（IaEstimateSelfTest）。
+            IaEstimateSelfTest.Run();
+            // 固定资产变动单新增 fa/changes/create（FaChangeSelfTest）。
+            FaChangeSelfTest.Run();
             // 账套体检 reports/account_readiness（ReportsReadinessSelfTest）。
             ReportsReadinessSelfTest.Run();
             // 登录复用与操作员固定写线程（RunLogins）。
@@ -202,6 +206,8 @@ namespace U8Co
             ArcPersonSelfTest.Run();
             // 人员设置 / 取消业务员 archives/person_salesperson（ArcSalespersonSelfTest）。
             ArcSalespersonSelfTest.Run();
+            // 人员对应操作员 archives/person_operator（ArcPersonOperatorSelfTest）。
+            ArcPersonOperatorSelfTest.Run();
             // 客户字段修改 archives/customer_fields（ArcCusFieldsSelfTest）、客户收货地址 archives/customer_address（ArcCusAddrSelfTest）。
             ArcCusFieldsSelfTest.Run();
             ArcCusAddrSelfTest.Run();

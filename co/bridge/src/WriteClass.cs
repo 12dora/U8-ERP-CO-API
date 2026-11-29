@@ -69,6 +69,10 @@ namespace U8Co
             }
             // 人员设置 / 取消业务员（ArcSalesperson）：op 单列 person_salesperson，放行 update 不连带放行。
             Add(map, ArcSalesperson.Path, "archives", ArcSalesperson.Op);
+            // 人员对应操作员（ArcPersonOperator）：op 单列 person_operator，放行 update、person_salesperson 不连带放行。
+            Add(map, ArcPersonOperator.Path, "archives", ArcPersonOperator.Op);
+            // 固定资产变动单新增（FaChange）：type fa_card，op 单列 fa_change，放行 archives/create fa_card 不连带放行。
+            Add(map, FaChangeReq.Path, "fa_card", FaChangeReq.Op);
             AddArap(map);
             AddLedger(map);
             return map;
@@ -97,6 +101,12 @@ namespace U8Co
             // 放行手工填制（create）不连带放行自动转账。
             Add(map, GlTransferReq.PnlPath, "gl", "voucher");
             Add(map, GlTransferReq.CustomPath, "gl", "voucher");
+            // 汇兑损益结转（GlFx，测试账套）：同上记 voucher。
+            Add(map, GlFxReq.Path, "gl", "voucher");
+            // 凭证整理（GlCompact，测试账套）：op 单列 compact，放行 delete（U8 同一功能号 GL0202）不连带放行。
+            Add(map, GlCompactReq.Path, "gl", GlCompactReq.Op);
+            // 总账选项修改（GlOptions，测试账套）：op 单列 options。
+            Add(map, GlOptionsReq.Path, "gl", "options");
         }
 
         // 应收 / 应付（type arap）与票据（type notes）。
@@ -135,6 +145,8 @@ namespace U8Co
             // 存货核算制单记 voucher；取消制单 other。
             Add(map, IaVoucherReq.Path, "ia", "voucher");
             Add(map, IaVoucherReq.DropPath, "ia", "other");
+            // 存货核算暂估成本录入：op 单列 estimate_cost，放行 ia 的 post、close 等不连带放行。
+            Add(map, IaEstimateReq.Path, "ia", IaEstimateReq.Op);
         }
 
         static void Add(Dictionary<string, Rule> map, string path, string type, string op)

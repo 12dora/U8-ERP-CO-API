@@ -7,12 +7,18 @@ namespace U8Co
     // 只收单个使用部门、本位币；响应的 code 是 U8 编的卡片编号，另给 asset_num、card_id。
     // 删除：code 是卡片编号，只撤销本期新增录入、没有变动单、减少和制单、本期未计提折旧且资产编号唯一的卡片（FaCardSql.CheckUndo），
     // 按资产编号发 proc=delete。
-    // 资产减少不在这里：EAI 没有对应的根标签，请在 U8 客户端处理。修改 400（ArcReq.KindOf，FaCardReq.UpdateText）。
+    // 资产减少不在这里：EAI 没有对应的根标签，请在 U8 客户端处理。修改只限名称、规格型号、存放地点、保管人（FaCardEdit，受控 SQL），
+    // 原值等其他变化 400（FaCardReq.UpdateText），做变动单（fa/changes/create，FaChange）。
     internal static class ArcFaWrite
     {
         public static ApiResult Write(WorkContext ctx, ArcReq req)
         {
             ArcGuard.Permit(ctx, req);
+            if (req.Op == "update")
+            {
+                // 修改走受控 SQL（FaCardEdit），按固定资产当前期间的结账标志拦，不要求登录日期在当前期间。
+                return FaCardEdit.Update(ctx, req);
+            }
             FaPeriod period = FaPeriod.Require(ctx);
             if (req.Op == "create")
             {

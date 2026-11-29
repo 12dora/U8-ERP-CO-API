@@ -26,6 +26,13 @@ namespace U8Co
         const string CarrySql = "SELECT TOP 1 'x' FROM " + PeriodCloseSql.CarryFrom;
         // 应收、应付：本月审核登记的原始往来明细（cProcStyle=cVouchType）还没制单。
         const string UnvouchedSql = "SELECT TOP 1 'x' FROM {0} WHERE " + PeriodCloseSql.UnvouchedWhere;
+        // 存货核算月末结账前检查（U8 Close12_JSNoDeal）：没有存货核算数据的月份不走 sql/ia/close.sql，这里同样查（与脚本同一条件）。参数：月末次日。
+        const string NoDealSql = "SELECT TOP 1 'x' FROM rdrecord01 a INNER JOIN rdrecords01 b ON b.id=a.id INNER JOIN ("
+            + "SELECT s.iRdsID irdsid, MIN(CONVERT(int, s.bAccount)) bacc, SUM(ISNULL(s.iSVQuantity,0)) qty, SUM(ISNULL(s.iSVPrice,0)) price"
+            + " FROM PurSettleVouchs s INNER JOIN PurSettleVouch h ON h.PSVID=s.PSVID"
+            + " WHERE s.cUpSoType=N'01' AND h.dSVDate<? AND (ISNULL(s.iSVQuantity,0)<>0 OR ISNULL(s.iSVPrice,0)<>0)"
+            + " GROUP BY s.iRdsID) psv ON psv.irdsid=b.autoid"
+            + " WHERE ISNULL(b.cbaccounter,N'')<>N'' AND psv.bacc=0 AND ISNULL(b.iQuantity,0)=psv.qty AND (psv.qty<>0 OR psv.price<>0)";
         const string OptionSql = "SELECT TOP 1 cValue FROM AccInformation WHERE cSysID=? AND cName=?";
 
         public static string Close(object conn, int mod, int year, int period)
@@ -41,7 +48,7 @@ namespace U8Co
                 case 2:
                     return Stock(conn, year, period);
                 case 3:
-                    return Busy(conn, mod, year, period);
+                    return Busy(conn, mod, year, period) ?? NoDeal(conn, to);
                 case 4:
                 case 5:
                     return Arap(conn, mod, year, period);
@@ -159,6 +166,11 @@ namespace U8Co
                 return busy;
             }
             return null;
+        }
+
+        static string NoDeal(object conn, string to)
+        {
+            return Has(conn, NoDealSql, to) ? "本月有已结算未做结算成本处理的入库单，请先在 U8 存货核算做结算成本处理" : null;
         }
 
         // 应收 / 应付：{ cFlag, 简称, 往来单据的叫法, 未审核发票的查询（含日期列）, 发票的日期列, 发票的叫法, 往来明细表 }。

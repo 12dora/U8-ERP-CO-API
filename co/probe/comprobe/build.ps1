@@ -75,6 +75,8 @@ $cscArgs = @(
     "/out:$out",
     '/reference:System.dll',
     '/reference:System.Core.dll',
+    '/reference:System.Data.dll',
+    '/reference:System.Xml.dll',
     '/reference:System.Web.Extensions.dll'
 )
 foreach ($file in (Get-Sources $src)) {

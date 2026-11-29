@@ -223,8 +223,19 @@ namespace U8Co
             {
                 return IaReq.LockKeys(path, item.Body);
             }
+            // 暂估成本录入："period:ia" 和每行 "ia:estimate:<AutoID>"（IaEstimateReq.LockKeys）。
+            if (IaEstimateReq.IsPath(path))
+            {
+                return IaEstimateReq.LockKeys(item.Body);
+            }
             // 制单、取消制单："period:ia"、"ia:voucher"，制单另锁新凭证编号（IaVoucherReq.LockKeys）。
-            return IaVoucherReq.IsPath(path) ? IaVoucherReq.LockKeys(path, item.Body) : null;
+            return IaVoucherReq.IsPath(path) ? IaVoucherReq.LockKeys(path, item.Body) : FaKeys(item, path);
+        }
+
+        // 固定资产变动单新增："arc:fa_card:<卡片编号或资产编号>"、"arc:write"（FaChangeReq.LockKeys）；不是这条路由返回 null。
+        static string[] FaKeys(WorkItem item, string path)
+        {
+            return path == FaChangeReq.Path ? FaChangeReq.LockKeys(item.Body) : null;
         }
 
         // ArapKeys 的下一档：汇兑损益、并账；返回 null 表示不是这类路由。
@@ -245,6 +256,16 @@ namespace U8Co
             if (GlTransferReq.IsPath(path))
             {
                 return GlTransferReq.LockKeys(item.Body);
+            }
+            // 汇兑损益结转：同期间损益结转，另锁给定的非常见类别（GlFxReq.LockKeys）。
+            if (GlFxReq.IsPath(path))
+            {
+                return GlFxReq.LockKeys(item.Body);
+            }
+            // 总账选项修改："gl:options"（GlOptionsReq.LockKeys）。
+            if (GlOptionsReq.IsPath(path))
+            {
+                return GlOptionsReq.LockKeys();
             }
             // 红票对冲："arap:writeoff:<AR|AP>"（ArapRedReq.LockKeysOf）。
             if (ArapRedReq.IsPath(path))
@@ -289,6 +310,11 @@ namespace U8Co
             {
                 return GlCopyReq.LockKeys(body, GlYear(item));
             }
+            // 凭证整理："gl:compact:<年度>-<期间>"、"gl:post"、"period:gl"、"gl:transfer:<年度>-<期间>"、"new:gl:<类别>"（GlCompactReq.LockKeys）。
+            if (path == GlCompactReq.Path)
+            {
+                return GlCompactReq.LockKeys(body, GlYear(item));
+            }
             if (body == null || !body.ContainsKey("no"))
             {
                 return None;
@@ -308,10 +334,26 @@ namespace U8Co
             return date.Length >= 4 ? date.Substring(0, 4) : date;
         }
 
+        // 人员对应操作员（ArcPersonOperator）：锁人员，请求体里是 person 不是 code；不是这条路由返回 null。
+        static string[] PersonOperatorKeys(WorkItem item)
+        {
+            if (item.Path != ArcPersonOperator.Path || item.Body == null || !item.Body.ContainsKey("person"))
+            {
+                return null;
+            }
+            string person = Requests.KeyPart(Requests.Field(item.Body, "person")).ToUpperInvariant();
+            return WithArcGate(new string[] { "arc:person:" + person });
+        }
+
         // 档案编码在 U8 里不分大小写，键统一成大写。
         static string[] ArcKeys(WorkItem item)
         {
             Dictionary<string, object> body = item.Body;
+            string[] pairing = PersonOperatorKeys(item);
+            if (pairing != null)
+            {
+                return pairing;
+            }
             if (body == null || !body.ContainsKey("code"))
             {
                 return None;

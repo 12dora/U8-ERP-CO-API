@@ -29,6 +29,7 @@ WRITE_COMMANDS = (
     "arc-customer-fields", "arc-customer-address", "arc-customer-address-add", "arc-customer-address-delete",
     "arc-customer-invoice-company-add", "arc-customer-invoice-company-delete", "arc-customer-invoice-company",
     "arc-person-salesperson",  # 人员设置 / 取消业务员
+    "arc-person-operator",  # 人员对应操作员
     "voucher-head-fix",  # 历史发货单表头修正
     "voucher-so-defines",  # 销售订单表头自定义项写入
     "voucher-change",  # 已审核单据变更
@@ -39,7 +40,11 @@ WRITE_COMMANDS = (
     "gl-copy",  # 复制凭证
     "gl-cash-flow",  # 现金流量录入
     "gl-transfer-pnl", "gl-transfer-custom",  # 期间损益结转、自定义转账（测试账套）
+    "gl-transfer-fx",  # 汇兑损益结转（测试账套）
     "ia-voucher", "ia-voucher-delete",  # 存货核算制单、取消制单（测试账套）
+    "ia-estimate-cost",  # 存货核算暂估成本录入（测试账套）
+    "fa-change",  # 固定资产变动单新增
+    "gl-compact", "gl-options",  # 凭证整理、总账选项修改（测试账套）
 ) + tuple(f"gl-{op}" for op in GL_OPS)
 _DRY_HELP = "预演：桥照常校验（能回滚的操作真跑一遍再回滚），不写入；响应带 mode、docs、warnings"
 _ITEM_HELP = "档案=名称或编码，例如 customer=张三贸易；可重复，最多 20 项"

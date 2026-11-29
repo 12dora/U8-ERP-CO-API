@@ -90,6 +90,9 @@ from co.e2e.casespec.sale_out_trim import SALE_OUT_TRIM_OPS
 from co.e2e.casespec.arap_refund import ARAP_REFUND_OPS
 from co.e2e.casespec.exgain_replay import EXGAIN_REPLAY_OPS
 from co.e2e.casespec.refund_voucher import REFUND_VOUCHER_OPS
+from co.e2e.casespec.fa_change import FA_CHANGE_OPS
+from co.e2e.casespec.ia_estimate import IA_ESTIMATE_OPS
+from co.e2e.casespec.fa_card_edit import FA_CARD_EDIT_OPS
 from co.e2e.casespec.fa_eq import FA_EQ_OPS
 from co.e2e.casespec.settle_replay import SETTLE_REPLAY_OPS
 from co.e2e.casespec.return_apply import RETURN_APPLY_OPS
@@ -107,6 +110,8 @@ from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
 from co.e2e.casespec.gl_copy import GL_COPY_OPS
 from co.e2e.casespec.gl_cash_flow import GL_CASH_FLOW_OPS
+from co.e2e.casespec.gl_net import GL_NET_OPS
+from co.e2e.casespec.gl_fx import GL_FX_OPS
 from co.e2e.casespec.gl_transfer import GL_TRANSFER_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
@@ -348,6 +353,12 @@ _OPS.update(ARAP_REFUND_OPS)
 _OPS.update(REFUND_VOUCHER_OPS)
 # 固定资产卡片与设备台账（fa_eq、fa_eq_more）。
 _OPS.update(FA_EQ_OPS)
+# 固定资产变动单新增（fa_change）。
+_OPS.update(FA_CHANGE_OPS)
+# 存货核算暂估成本录入（ia_estimate）。
+_OPS.update(IA_ESTIMATE_OPS)
+# 固定资产卡片修改（fa_card_edit）。
+_OPS.update(FA_CARD_EDIT_OPS)
 # 汇兑损益、采购手工结算的重做比对（exgain_replay、settle_replay）。
 _OPS.update(EXGAIN_REPLAY_OPS)
 _OPS.update(SETTLE_REPLAY_OPS)
@@ -357,6 +368,10 @@ _OPS.update(GL_REVERSE_OPS)
 _OPS.update(GL_COPY_OPS)
 # 总账现金流量录入（gl_cash_flow）。
 _OPS.update(GL_CASH_FLOW_OPS)
+# 凭证整理、总账选项修改（gl_net，测试账套）。
+_OPS.update(GL_NET_OPS)
+# 汇兑损益结转（gl_fx，测试账套）。
+_OPS.update(GL_FX_OPS)
 # 期间损益结转、自定义转账的核对（gl_transfer）。
 _OPS.update(GL_TRANSFER_OPS)
 # 应收 / 应付单据用例的前置：账套没有受控科目时 N/A（arap_ctl）；质量单据模板必输的自定义项（qm_tpl）。

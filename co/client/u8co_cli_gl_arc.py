@@ -12,6 +12,8 @@ from co.client.u8co_cli_invoice import HANDLERS as INVOICE_HANDLERS  # 客户开
 from co.client.u8co_cli_invoice import add_commands as add_invoice_commands
 from co.client.u8co_cli_person_sales import HANDLERS as PERSON_SALES_HANDLERS  # 人员设置 / 取消业务员
 from co.client.u8co_cli_person_sales import add_commands as add_person_sales_commands
+from co.client.u8co_cli_person_operator import HANDLERS as PERSON_OPERATOR_HANDLERS  # 人员对应操作员
+from co.client.u8co_cli_person_operator import add_commands as add_person_operator_commands
 from co.client.u8co_cli_head_fix import HANDLERS as HEAD_FIX_HANDLERS  # 历史发货单表头修正
 from co.client.u8co_cli_head_fix import add_commands as add_head_fix_commands
 from co.client.u8co_cli_position_clear import HANDLERS as POSITION_CLEAR_HANDLERS  # 取消货位
@@ -28,6 +30,10 @@ from co.client.u8co_cli_periods import HANDLERS as PERIODS_HANDLERS  # 月末结
 from co.client.u8co_cli_periods import add_commands as add_periods_commands
 from co.client.u8co_cli_ia import HANDLERS as IA_HANDLERS  # 存货核算记账、期末处理
 from co.client.u8co_cli_ia import add_commands as add_ia_commands
+from co.client.u8co_cli_fa_change import HANDLERS as FA_CHANGE_HANDLERS  # 固定资产变动单新增
+from co.client.u8co_cli_fa_change import add_commands as add_fa_change_commands
+from co.client.u8co_cli_ia_estimate import HANDLERS as IA_ESTIMATE_HANDLERS  # 存货核算暂估成本录入
+from co.client.u8co_cli_ia_estimate import add_commands as add_ia_estimate_commands
 from co.client.u8co_cli_ia_voucher import HANDLERS as IA_VOUCHER_HANDLERS  # 存货核算制单、取消制单
 from co.client.u8co_cli_ia_voucher import add_commands as add_ia_voucher_commands
 from co.client.u8co_cli_gl_reverse import HANDLERS as GL_REVERSE_HANDLERS  # 红字冲销
@@ -38,6 +44,8 @@ from co.client.u8co_cli_gl_cash_flow import HANDLERS as GL_CASH_FLOW_HANDLERS  #
 from co.client.u8co_cli_gl_cash_flow import add_commands as add_gl_cash_flow_commands
 from co.client.u8co_cli_gl_transfer import HANDLERS as GL_TRANSFER_HANDLERS  # 期间损益结转、自定义转账
 from co.client.u8co_cli_gl_transfer import add_commands as add_gl_transfer_commands
+from co.client.u8co_cli_gl_net import HANDLERS as GL_NET_HANDLERS  # 凭证整理、总账选项修改
+from co.client.u8co_cli_gl_net import add_commands as add_gl_net_commands
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_arc_cus import CustomerAddressAdd, CustomerAddressDelete, CustomerAddressEdit  # 客户主数据专用写入
 from co.client.u8co_gl_arc import (
@@ -69,6 +77,7 @@ def add_commands(sub: Any) -> None:
     add_lock_commands(sub)
     add_invoice_commands(sub)
     add_person_sales_commands(sub)
+    add_person_operator_commands(sub)
     add_head_fix_commands(sub)
     add_position_clear_commands(sub)
     add_so_defines_commands(sub)
@@ -77,10 +86,13 @@ def add_commands(sub: Any) -> None:
     add_periods_commands(sub)
     add_ia_commands(sub)
     add_ia_voucher_commands(sub)
+    add_ia_estimate_commands(sub)
+    add_fa_change_commands(sub)
     add_gl_reverse_commands(sub)
     add_gl_copy_commands(sub)
     add_gl_cash_flow_commands(sub)
     add_gl_transfer_commands(sub)
+    add_gl_net_commands(sub)
 
 
 def _gl_key_args(cmd: argparse.ArgumentParser) -> None:
@@ -191,14 +203,14 @@ def gl_draft(path: str) -> GlDraft:
 
 def arc_record(parsed: argparse.Namespace, creating: bool) -> ArcRecord:
     data = _json_object(parsed.file)
-    allowed = {"fields", "template"} if creating else {"fields"}
+    allowed = {"fields", "template"} if creating else {"fields", "expect"}
     if "fields" not in data or not set(data) <= allowed:
-        hint = "fields，可选 template" if creating else "fields"
+        hint = "fields，可选 template" if creating else "fields，可选 expect（只给 fa_card）"
         raise SystemExit(f"档案文件只能包含 {hint}")
     template = data.get("template", "")
     if not isinstance(template, str):
         raise SystemExit("template 必须是档案编码字符串")
-    return ArcRecord(parsed.archive, parsed.code, data["fields"], template)
+    return ArcRecord(parsed.archive, parsed.code, data["fields"], template, data.get("expect"))
 
 
 def parse_filters(items: list[str]) -> dict[str, Any] | None:
@@ -356,6 +368,7 @@ HANDLERS.update({f"gl-{op}": _cmd_gl_key for op in GL_OPS})
 HANDLERS.update(LOCK_HANDLERS)
 HANDLERS.update(INVOICE_HANDLERS)
 HANDLERS.update(PERSON_SALES_HANDLERS)
+HANDLERS.update(PERSON_OPERATOR_HANDLERS)
 HANDLERS.update(HEAD_FIX_HANDLERS)
 HANDLERS.update(POSITION_CLEAR_HANDLERS)
 HANDLERS.update(SO_DEFINES_HANDLERS)
@@ -364,7 +377,10 @@ HANDLERS.update(OPENINGS_HANDLERS)
 HANDLERS.update(PERIODS_HANDLERS)
 HANDLERS.update(IA_HANDLERS)
 HANDLERS.update(IA_VOUCHER_HANDLERS)
+HANDLERS.update(IA_ESTIMATE_HANDLERS)
+HANDLERS.update(FA_CHANGE_HANDLERS)
 HANDLERS.update(GL_REVERSE_HANDLERS)
 HANDLERS.update(GL_COPY_HANDLERS)
 HANDLERS.update(GL_CASH_FLOW_HANDLERS)
 HANDLERS.update(GL_TRANSFER_HANDLERS)
+HANDLERS.update(GL_NET_HANDLERS)

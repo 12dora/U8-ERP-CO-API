@@ -11,10 +11,18 @@ namespace U8Co
         public object Login;
         public object Conn;
         public string ConnText;
+        // 当前登录的子系统、操作员编码和登录日期（net.context 照这些填 U8 的 UserData）。
+        public string LoginSub;
+        public string LoginUser;
+        public string LoginDate;
+
+        // UFSystem 库上的第二条 ADO 连接（$sysconn），打不开时为 null。
+        public object SysConn;
 
         public ProbeRun(string secret)
         {
             Secret = secret;
+            ProbeSecret.Hide(secret);
         }
 
         public void Put(string name, object value)
@@ -22,6 +30,12 @@ namespace U8Co
             if (!Ident(name))
             {
                 throw new BridgeException(400, "bad_request", "变量名无效");
+            }
+            // 口令、连接串不进变量表：否则后面的步骤能把它拆成字符数组等形式绕过擦除打出来。
+            string text = value as string;
+            if (text != null && ProbeSecret.IsSecret(text))
+            {
+                throw new BridgeException(403, "secret_refused", "值含口令或连接串，不能存进变量 " + name);
             }
             _vars[name] = value;
         }
@@ -92,6 +106,8 @@ namespace U8Co
             object login = run.Login;
             run.Conn = null;
             run.Login = null;
+            ProbeAdo.Close(run.SysConn);
+            run.SysConn = null;
             ProbeAdo.Close(conn);
             Shut(login);
             ComUtil.Final(login);
@@ -104,6 +120,8 @@ namespace U8Co
             Conn = null;
             Login = null;
             ConnText = null;
+            ProbeAdo.Close(SysConn);
+            SysConn = null;
             ProbeAdo.Close(conn);
             Shut(login);
             ComUtil.Final(login);

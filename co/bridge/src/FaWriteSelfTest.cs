@@ -15,12 +15,13 @@ namespace U8Co
             CheckEnvelopes();
             CheckGates();
             CheckWiring();
+            FaCardEditSelfTest.Run();
         }
 
         static void CheckKinds()
         {
             ArcKind fa = ArcKind.Find(ArcFa.Name);
-            Expect("fa kind", !fa.ReadOnly && fa.RoRead && fa.NoUpdate && !fa.NoDelete);
+            Expect("fa kind", !fa.ReadOnly && fa.RoRead && !fa.NoUpdate && !fa.NoDelete);
             Expect("fa map", !Paths.U8HomePresent
                 || (ArcMap.Of(fa).Canon("original_value") != null && ArcMap.Of(fa).Canon("asset_num") == null));
         }
@@ -39,7 +40,7 @@ namespace U8Co
             FaCardPlan plan = FaCardReq.Plan(req);
             Expect("fa plan", plan.AssetNum == "900001" && plan.Dept == "0101" && plan.Value == 1200m && !plan.Tags.ContainsKey("deptno")
                 && plan.Tags["life"] == "60" && plan.Tags["originalvalue"] == "1200" && plan.Currency == null);
-            Rejected("fa update", ArcFa.Name, "update", "00001", Fields("name", "x"), "变动单");
+            Rejected("fa update value", ArcFa.Name, "update", "00001", Fields("original_value", 1), "变动单");
             Rejected("fa no type", ArcFa.Name, "create", "900001", Without(Card(), "type_code"), "type_code");
             Rejected("fa bad date", ArcFa.Name, "create", "900001", With(Card(), "start_date", "2026/08/01"), "yyyy-mm-dd");
             Rejected("fa depr cap", ArcFa.Name, "create", "900001", With(Card(), "accumulated_depreciation", 1300), "原值");
@@ -157,7 +158,7 @@ namespace U8Co
             Expect("class fa", WriteClass.Of(Requests.ArcRoot + "create", Body(ArcFa.Name, "1", null)).Type == ArcFa.Name
                 && WriteClass.Of(Requests.ArcRoot + "delete", Body(ArcFa.Name, "1", null)).Type == ArcFa.Name
                 && WriteClass.Of(Requests.ArcRoot + "create", Body(ArcEq.Name, "1", null)).Type == "archives");
-            // 变动单不开放（本机 U8 的 EAI 没有 capitalvouchers 的导入样式表）。
+            // 变动单不是单据类型（新增走 fa/changes/create，FaChangeSelfTest）。
             Expect("no change kind", Kinds.Find("fa_change") == null);
             string[] keys = new string[]
             {

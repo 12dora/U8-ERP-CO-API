@@ -68,6 +68,8 @@ ACCESS = {
     "co:ia/period_end": WRITE,
     "co:ia/voucher": WRITE,  # 存货核算制单（测试账套）
     "co:ia/voucher/delete": WRITE,  # 存货核算取消制单（测试账套）
+    "co:ia/estimate_cost": WRITE,  # 存货核算暂估成本录入（测试账套）
+    "co:fa/changes/create": WRITE,  # 固定资产变动单新增
     "co:stock/current": READ,
     "co:workflow/state": READ,
     "co:workflow/history": READ,
@@ -98,6 +100,9 @@ ACCESS = {
     "co:gl/vouchers/cash_flow": WRITE,  # 现金流量录入
     "co:gl/transfer/pnl": WRITE,  # 期间损益结转（测试账套）
     "co:gl/transfer/custom": WRITE,  # 自定义转账（测试账套）
+    "co:gl/transfer/fx": WRITE,  # 汇兑损益结转（测试账套）
+    "co:gl/vouchers/compact": WRITE,  # 凭证整理（测试账套）
+    "co:gl/options": WRITE,  # 总账选项修改（测试账套）
     "co:archives/get": READ,
     "co:archives/list": READ,
     "co:archives/create": WRITE,
@@ -112,6 +117,7 @@ ACCESS = {
     "co:archives/customer_invoice_company_delete": WRITE,
     "co:archives/customer_invoice_company": WRITE,
     "co:archives/person_salesperson": WRITE,
+    "co:archives/person_operator": WRITE,
     # 只读报表。
     "co:reports/close_status": READ,
     "co:reports/gl_balance": READ,

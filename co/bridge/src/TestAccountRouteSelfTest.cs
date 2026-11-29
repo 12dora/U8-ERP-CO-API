@@ -30,6 +30,7 @@ namespace U8Co
             new string[] { IaReq.PeriodEndPath, IaReq.TestOnly, "\"fiscal_year\":2026,\"period\":1,\"action\":\"run\"" },
             new string[] { IaVoucherReq.Path, IaVoucherReq.TestOnly, "\"month\":1" },
             new string[] { IaVoucherReq.DropPath, IaVoucherReq.DropTestOnly, "\"pz_id\":\"2026IA0000000000001\"" },
+            new string[] { IaEstimateReq.Path, IaEstimateReq.TestOnly, "\"lines\":[{\"inbound_line\":1,\"unit_cost\":1}]" },
             new string[] { "/u8co/v1/vouchers/create", StockOpening.TestOnlyText, "\"type\":\"stock_opening\"" },
             new string[] { "/u8co/v1/vouchers/delete", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1" },
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1,\"action\":\"verify\"" },
@@ -72,7 +73,10 @@ namespace U8Co
             new string[] { NotesProcReq.Path, NotesProcReq.ApTestOnly, "\"flag\":\"AP\",\"op\":\"return\",\"note\":\"N0001\"" },
             new string[] { GlUnpostReq.Path, GlUnpostReq.TestOnly, "" },
             new string[] { GlTransferReq.PnlPath, GlTransferReq.PnlTestOnly, "\"fiscal_year\":2026,\"period\":1" },
-            new string[] { GlTransferReq.CustomPath, GlTransferReq.CustomTestOnly, "\"fiscal_year\":2026,\"period\":1,\"tran_id\":\"T001\"" }
+            new string[] { GlTransferReq.CustomPath, GlTransferReq.CustomTestOnly, "\"fiscal_year\":2026,\"period\":1,\"tran_id\":\"T001\"" },
+            new string[] { GlCompactReq.Path, GlCompactReq.TestOnly, "\"period\":1" },
+            new string[] { GlFxReq.Path, GlFxReq.TestOnly, "\"fiscal_year\":2026,\"period\":1" },
+            new string[] { GlOptionsReq.Path, GlOptionsReq.TestOnly, "\"items\":{\"bAllowUnCheckOther\":true}" }
         };
 
         public static void Run()

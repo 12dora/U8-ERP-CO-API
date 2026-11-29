@@ -26,6 +26,10 @@ namespace U8Co
             GlCashFlowSelfTest.Run();
             // 期间损益结转、自定义转账（GlTransferSelfTest）同上。
             GlTransferSelfTest.Run();
+            // 凭证整理、总账选项修改（GlNetSelfTest）同上。
+            GlNetSelfTest.Run();
+            // 汇兑损益结转（GlFxSelfTest）。
+            GlFxSelfTest.Run();
         }
 
         static Dictionary<string, object> Body(object vouchers)

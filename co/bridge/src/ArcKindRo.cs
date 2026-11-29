@@ -55,7 +55,7 @@ namespace U8Co
                 // 可写：新增走 EAI 分发器，修改、删除走受控 SQL（ArcExchWrite、ArcExchSql）。
                 ArcExchWrite.Kind(Ro(ArcExch.Name, "exch", "cexch_name", "cexch_name", "pubufts", ArcExch.CodeMax)),
                 // 固定资产卡片（fa_card）：编码是卡片编号，没有 rowversion；按登录月末取卡片版本和累计折旧，读取都在 ArcFa。
-                // 可新增（code 是资产编号）、撤销本期新增，走 EAI capitalasserts（ArcFaWrite、FaCardReq）；不能修改。
+                // 可新增（code 是资产编号）、撤销本期新增，走 EAI capitalasserts（ArcFaWrite、FaCardReq）；修改只限名称等四项，受控 SQL（FaCardEdit）。
                 FaCardReq.Kind(Ro(ArcFa.Name, "fa_Cards", "sCardNum", "sAssetName", null, ArcFa.CodeMax)),
                 // 设备台账（equipment，EQ_EQData）：按表列名读取；只能新增，走 EAI eqdata（ArcEq）。
                 ArcEq.Kind(Ro(ArcEq.Name, "EQ_EQData", "cEQCode", "cEQName", "ufts", ArcEq.CodeMax)),

@@ -248,6 +248,8 @@ namespace U8Co
                 // 固定资产卡片新增与撤销（capitalasserts，ArcFaWrite）、设备台账新增（eqdata，ArcEq）也走它。
                 Need("arc-eai-dist", "/u8co/v1/archives/create,/u8co/v1/archives/delete", EaiDistribute.ProgId, EaiDistribute.Method,
                     "callref 2 ref=1 measured"),
+                // 固定资产变动单新增（FaChange）：EAI 组件直接调用 Transact(xml, login)，login 按引用 {1}（探查实测）。
+                Need("fa-change", FaChangeReq.Path, FaChangeReq.ProgId, FaChangeReq.Method, "callref 2 ref=1 measured"),
             };
         }
 

@@ -124,7 +124,9 @@ namespace U8Co
             // 兼容性自检
             "compatIntervalMinutes", "compatDailyDb", "compatPatchVendors",
             // 通用报表（UAP，UapConfig）
-            "uapReports"
+            "uapReports",
+            // 本机 U8 应用服务（汇兑损益结转保存凭证，GlFxConfig）
+            "u8AppServiceUrl", "u8AppServiceSeconds"
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -148,6 +150,7 @@ namespace U8Co
             cfg.LoginReuseOffHours = ReuseWindow.FromConfig(map);
             WedgedRules.Load(cfg, map);
             UapConfig.Load(map);
+            GlFxConfig.Load(map);
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
             CompatRules.Load(cfg, map);

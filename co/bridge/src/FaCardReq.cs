@@ -49,14 +49,12 @@ namespace U8Co
             new string[] { "currency", "currency", "sCurrency", "t", "8", "" }
         };
 
-        internal const string UpdateText = "固定资产卡片不能直接修改：原值、使用状况等的变化请在 U8 客户端录入变动单（U8 的 EAI 没有变动单导入样式表）";
+        internal const string UpdateText = "固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（fa/changes/create）";
 
-        // 档案登记（ArcKindRo）：可新增、可撤销新增（删除），不能修改；读取照旧走 ArcFa。
+        // 档案登记（ArcKindRo）：可新增、可撤销新增（删除），修改只限 name、spec、location、keeper（FaCardEdit，受控 SQL）；读取照旧走 ArcFa。
         internal static ArcKind Kind(ArcKind k)
         {
             k.ReadOnly = false;
-            k.NoUpdate = true;
-            k.NoUpdateText = UpdateText;
             string[] pairs = new string[Spec.Length * 2];
             for (int i = 0; i < Spec.Length; i++)
             {
@@ -67,9 +65,14 @@ namespace U8Co
             return k;
         }
 
-        // 登录前：新增的字段逐个校验；删除只有编码（卡片编号）。
+        // 登录前：新增的字段逐个校验；修改见 FaCardEditReq；删除只有编码（卡片编号）。
         internal static void Check(ArcReq req)
         {
+            if (req.Op == "update")
+            {
+                FaCardEditReq.Check(req);
+                return;
+            }
             if (req.Op != "create")
             {
                 return;

@@ -23,9 +23,12 @@ from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应�
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
 from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
+from u8co_api.co_routes_fa_change import FA_CHANGE_ROUTES  # 固定资产变动单新增
 from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 复制凭证
 from u8co_api.co_routes_gl_cash_flow import GL_CASH_FLOW_ROUTES  # 现金流量录入
+from u8co_api.co_routes_gl_net import GL_NET_ROUTES  # 凭证整理、总账选项修改（测试账套）
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账（测试账套）
+from u8co_api.co_routes_ia_estimate import IA_ESTIMATE_ROUTES  # 存货核算暂估成本录入（测试账套）
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单（测试账套）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
 from u8co_api.co_routes_mgmt import MGMT_ROUTES  # 经营管理查询（多账套，经营管理权限）
@@ -66,10 +69,13 @@ POST_ROUTES = (
     + PERIOD_ROUTES
     + IA_ROUTES
     + IA_VOUCHER_ROUTES
+    + IA_ESTIMATE_ROUTES
+    + FA_CHANGE_ROUTES
     + GL_COPY_ROUTES
     + GL_CASH_FLOW_ROUTES
     + ARC_PERSON_ROUTES
     + GL_TRANSFER_ROUTES
+    + GL_NET_ROUTES
     + AI_ROUTES
     + LOOKUP_ROUTES
     + COMPAT_ROUTES

@@ -76,6 +76,7 @@ namespace U8Co
                     throw new BridgeException(400, "bad_request", "不认识操作 " + StepIo.Op(step));
                 }
                 CheckIface(step);
+                ProbeWatch.Seconds(step);
                 steps.Add(step);
             }
             return steps;
@@ -98,7 +99,7 @@ namespace U8Co
 
         static bool Known(string op)
         {
-            if (KnownCom(op) || KnownDom(op))
+            if (KnownCom(op) || KnownDom(op) || KnownNet(op) || KnownDict(op) || op == "http.post")
             {
                 return true;
             }
@@ -114,6 +115,17 @@ namespace U8Co
         {
             return op == "dom.new" || op == "dom.blank" || op == "dom.load" || op == "dom.addrow"
                 || op == "dom.rows" || op == "dom.set" || op == "dom.single" || op == "dom.xml";
+        }
+
+        static bool KnownNet(string op)
+        {
+            return op == "net.context" || op == "net.load" || op == "net.new" || op == "net.call"
+                || op == "net.get" || op == "net.set" || op == "net.methods";
+        }
+
+        static bool KnownDict(string op)
+        {
+            return op == "dict.new" || op == "dict.set" || op == "dict.get" || op == "dict.rows";
         }
 
         static bool KnownSql(string op)

@@ -18,8 +18,11 @@ OP_NAMES = (
     "workflow", "writeoff", "voucher", "post", "process", "other", "customer_person",
     "customer_fields", "customer_address", "customer_address_add", "customer_address_delete", "head_fix",
     "so_defines", "customer_invoice_company_add", "customer_invoice_company_delete", "customer_invoice_company",
-    "copy", "person_salesperson", "position_clear", "change",
+    "copy", "person_salesperson", "person_operator", "position_clear", "change",
     "cash_flow",  # 现金流量录入
+    "fa_change",  # 固定资产变动单新增（type fa_card）
+    "compact", "options",  # 凭证整理、总账选项修改（type gl）
+    "estimate_cost",  # 存货核算暂估成本录入（type ia）
 )  # fmt: skip
 
 _TOP_KEYS = frozenset(

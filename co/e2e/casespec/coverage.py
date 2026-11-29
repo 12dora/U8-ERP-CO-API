@@ -273,6 +273,8 @@ _API = (
     ("api/u8co_api/co_routes_reports.py", REPORT),
     ("api/u8co_api/co_models_arc*.py", ARC),
     ("api/u8co_api/co_models_head_fix.py", HEAD_FIX),  # 发货单表头修正
+    ("api/u8co_api/co_models_fa_change.py", FA),  # 固定资产变动单新增
+    ("api/u8co_api/co_routes_fa_change.py", FA),
     ("api/u8co_api/co_models_so_defines.py", SO_DEFINES),  # 销售订单表头自定义项写入
     ("api/u8co_api/co_models_change.py", CHANGE),  # 已审核单据变更
     ("api/u8co_api/co_models_bom.py", BOM),
@@ -294,6 +296,9 @@ _API = (
     ("api/u8co_api/co_routes_gl_cash_flow.py", GL),
     ("api/u8co_api/co_models_gl_transfer.py", GL),  # 期间损益结转、自定义转账
     ("api/u8co_api/co_routes_gl_transfer.py", GL),
+    ("api/u8co_api/co_models_gl_net.py", GL),  # 凭证整理、总账选项修改
+    ("api/u8co_api/co_routes_gl_net.py", GL),
+    ("api/u8co_api/co_models_gl_fx.py", GL),  # 汇兑损益结转
     ("api/u8co_api/co_routes_gl_arc.py", GL + ARC + LIST),
     ("api/u8co_api/co_routes_arc_person.py", ARC),
     ("api/u8co_api/co_gen_sale_return.py", ("sale-return-",)),
@@ -310,6 +315,8 @@ _API = (
     ("api/u8co_api/co_models_periods.py", PERIODS),  # 月末结账
     ("api/u8co_api/co_routes_periods.py", PERIODS + IA),  # 存货核算路由也在这里
     ("api/u8co_api/co_models_ia.py", IA),  # 存货核算
+    ("api/u8co_api/co_models_ia_estimate.py", IA),  # 存货核算暂估成本录入
+    ("api/u8co_api/co_routes_ia_estimate.py", IA),
     ("api/u8co_api/co_*_stock*.py", STOCK),  # 期初结存单（不能修改、新增响应 docs）、取消货位的模型与路由
     ("api/u8co_api/co_models_notes_*.py", NOTES),  # 票据登记、读取、处理
     ("api/u8co_api/co_routes_notes_*.py", NOTES),

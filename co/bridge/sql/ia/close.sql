@@ -113,6 +113,26 @@ BEGIN
   THROW 50047, @msg, 1;
 END
 
+-- 已记账的采购入库单行，其采购结算（按入库行汇总，结算日期不晚于本月末、数量或金额不为 0）还有行没做结算成本处理
+-- （bAccount=0）且结算数量等于入库数量：U8 月末结账前检查（Close12_JSNoDeal）。结算成本处理只能在 U8 客户端做。
+SELECT @n = COUNT(*)
+FROM rdrecord01 a
+INNER JOIN rdrecords01 b ON b.id=a.id
+INNER JOIN (
+  SELECT s.iRdsID irdsid, MIN(CONVERT(int, s.bAccount)) bacc,
+         SUM(ISNULL(s.iSVQuantity,0)) qty, SUM(ISNULL(s.iSVPrice,0)) price
+  FROM PurSettleVouchs s INNER JOIN PurSettleVouch h ON h.PSVID=s.PSVID
+  WHERE s.cUpSoType=N'01' AND h.dSVDate<@dNext
+    AND (ISNULL(s.iSVQuantity,0)<>0 OR ISNULL(s.iSVPrice,0)<>0)
+  GROUP BY s.iRdsID) psv ON psv.irdsid=b.autoid
+WHERE ISNULL(b.cbaccounter,N'')<>N'' AND psv.bacc=0
+  AND ISNULL(b.iQuantity,0)=psv.qty AND (psv.qty<>0 OR psv.price<>0);
+IF @n > 0
+BEGIN
+  SET @msg = N'unsettled posted inbound lines: ' + CONVERT(nvarchar(20),@n);
+  THROW 50048, @msg, 1;
+END
+
 IF @bChk IN (N'True',N'TRUE',N'true',N'1')
 BEGIN
   SELECT @n = COUNT(*) FROM #unposted WHERE ISNULL(handler,N'')=N'';

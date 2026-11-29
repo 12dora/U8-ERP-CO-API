@@ -113,8 +113,10 @@ def test_op_vocabulary_is_the_closed_bridge_set() -> None:
         "workflow", "writeoff", "voucher", "post", "process", "other", "customer_person",
         "customer_fields", "customer_address", "customer_address_add", "customer_address_delete", "head_fix",
         "so_defines", "customer_invoice_company_add", "customer_invoice_company_delete", "customer_invoice_company",
-        "copy", "person_salesperson", "position_clear", "change",
+        "copy", "person_salesperson", "person_operator", "position_clear", "change",
         "cash_flow",
+        "fa_change",
+        "compact", "options", "estimate_cost",
     )  # fmt: skip
 
 

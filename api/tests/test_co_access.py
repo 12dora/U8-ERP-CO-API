@@ -18,7 +18,10 @@ from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
 from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 凭证复制
 from u8co_api.co_routes_gl_cash_flow import GL_CASH_FLOW_ROUTES  # 现金流量录入
+from u8co_api.co_routes_gl_net import GL_NET_ROUTES  # 凭证整理、总账选项修改
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账
+from u8co_api.co_routes_fa_change import FA_CHANGE_ROUTES  # 固定资产变动单新增
+from u8co_api.co_routes_ia_estimate import IA_ESTIMATE_ROUTES  # 存货核算暂估成本录入
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单
 from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
 from u8co_api.co_routes_notes_read import NOTES_READ_ROUTES  # 票据读取
@@ -184,6 +187,8 @@ _WRITES = (
     ("/v1/co/ia/period_end", _auth(fiscal_year=2026, period=9, action="run")),  # 存货核算期末处理
     ("/v1/co/ia/voucher", _auth(month=9)),  # 存货核算制单（测试账套）
     ("/v1/co/ia/voucher/delete", _auth(pz_id="2026IA0000000000001")),  # 存货核算取消制单（测试账套）
+    ("/v1/co/ia/estimate_cost", _auth(lines=[{"inbound_line": 1, "unit_cost": 1}])),  # 存货核算暂估成本录入（测试账套）
+    ("/v1/co/fa/changes/create", _auth(card="00001", change_type=1, value="0.01", reason="测试")),  # 固定资产变动单新增
     ("/v1/co/workflow/submit", _auth(**_QM)),
     ("/v1/co/workflow/withdraw", _auth(**_QM)),
     ("/v1/co/workflow/approve", _auth(**_QM)),
@@ -202,6 +207,9 @@ _WRITES = (
     ("/v1/co/gl/vouchers/cash_flow", _auth(lines=[], **_KEY)),  # 现金流量录入
     ("/v1/co/gl/transfer/pnl", _auth(fiscal_year=2026, period=9)),  # 期间损益结转（测试账套）
     ("/v1/co/gl/transfer/custom", _auth(fiscal_year=2026, period=9, tran_id="0001")),  # 自定义转账（测试账套）
+    ("/v1/co/gl/transfer/fx", _auth(fiscal_year=2026, period=9)),  # 汇兑损益结转（测试账套）
+    ("/v1/co/gl/vouchers/compact", _auth(period=9)),  # 凭证整理（测试账套）
+    ("/v1/co/gl/options", _auth(items={"bCashCode": True})),  # 总账选项修改（测试账套）
     ("/v1/co/archives/create", _auth(fields={"name": "客户甲"}, **_ARC)),
     ("/v1/co/archives/update", _auth(fields={"name": "客户乙"}, **_ARC)),
     ("/v1/co/archives/delete", _auth(**_ARC)),
@@ -223,6 +231,7 @@ _WRITES = (
     ),
     ("/v1/co/archives/customer_invoice_company", _auth(code="C900001:C900002", expect={"bdefault": False})),
     ("/v1/co/archives/person_salesperson", _auth(code="P900011", salesperson=True)),
+    ("/v1/co/archives/person_operator", _auth(person="P900011", user="op002", action="link")),
     ("/v1/co/vouchers/position_clear", _auth(type="other_out", id=7)),  # 取消货位
 )
 
@@ -247,7 +256,10 @@ _ALL.update({route.path: route for route in GL_TRANSFER_ROUTES})
 _ALL.update({route.path: route for route in ARC_PERSON_ROUTES})
 _ALL.update({route.path: route for route in GL_COPY_ROUTES})
 _ALL.update({route.path: route for route in GL_CASH_FLOW_ROUTES})
+_ALL.update({route.path: route for route in GL_NET_ROUTES})
 _ALL.update({route.path: route for route in IA_VOUCHER_ROUTES})
+_ALL.update({route.path: route for route in IA_ESTIMATE_ROUTES})
+_ALL.update({route.path: route for route in FA_CHANGE_ROUTES})
 _ALL.update({route.path: route for route in COMPAT_ROUTES})
 _ALL.update({route.path: route for route in STOCK_ROUTES})
 

@@ -198,10 +198,10 @@ namespace U8Co
     // arap/process/list 接到请求分派（Requests）上的部分。
     internal static partial class Requests
     {
-        // 不带 type、id 的路由（Typeless）：账务处理路由（IsLedgerRoute）和 arap/process/list。
+        // 不带 type、id 的路由（Typeless）：账务处理路由（IsLedgerRoute）、arap/process/list 和总账选项修改（GlOptionsReq）。
         static bool IsLedgerOrProcList(string path)
         {
-            return IsLedgerRoute(path) || ArapProcListReq.IsPath(path);
+            return IsLedgerRoute(path) || ArapProcListReq.IsPath(path) || GlOptionsReq.IsPath(path);
         }
 
         // 审计 action（BatchAction 的下一档）：arap_process_list，其余交给 ArapProcAction。

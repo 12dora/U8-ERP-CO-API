@@ -20,6 +20,10 @@ namespace U8Co
             "gl/vouchers/unpost",
             // 期间损益结转、自定义转账（GlTransfer，测试账套）。
             "gl/transfer/pnl", "gl/transfer/custom",
+            // 汇兑损益结转（GlFx，测试账套）。
+            "gl/transfer/fx",
+            // 凭证整理、总账选项修改（GlCompact、GlOptions，测试账套）。
+            "gl/vouchers/compact", "gl/options",
             "archives/create", "archives/update", "archives/delete",
             "archives/customer_person", "archives/customer_fields", "archives/customer_address",
             "archives/customer_address_add", "archives/customer_address_delete",
@@ -27,6 +31,8 @@ namespace U8Co
             "archives/customer_invoice_company",
             // 人员设置 / 取消业务员（ArcSalesperson）。
             "archives/person_salesperson",
+            // 人员对应操作员（ArcPersonOperator）。
+            "archives/person_operator",
             // 历史发货单表头修正（VoucherHeadFix）。
             "vouchers/head_fix",
             // 销售订单表头自定义项写入（VoucherSoDefines）。
@@ -39,6 +45,10 @@ namespace U8Co
             "openings/post", "openings/arap", "periods/close", "ia/post", "ia/period_end",
             // 存货核算制单、取消制单（IaVoucher、IaVoucherDrop，测试账套）。
             "ia/voucher", "ia/voucher/delete",
+            // 存货核算暂估成本录入（IaEstimate）。
+            "ia/estimate_cost",
+            // 固定资产变动单新增（FaChange）。
+            "fa/changes/create",
             // 取消应收冲应付 / 应付冲应收 / 并账（ArapProcCancel）。
             "arap/process/cancel",
             // 应收冲应付 / 应付冲应收（ArapTransfer）。

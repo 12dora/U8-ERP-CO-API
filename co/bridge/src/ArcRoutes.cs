@@ -38,6 +38,12 @@ namespace U8Co
                 ArcSalesperson.Parse(body);
                 return;
             }
+            // 人员对应操作员（ArcPersonOperator）：请求体是 person + user + action（operator 是登录用的操作员），不走 ArcReq。
+            if (op == ArcPersonOperator.Op)
+            {
+                ArcPersonOperator.Parse(body);
+                return;
+            }
             ArcReq.Parse(op, body);
         }
 
@@ -54,6 +60,10 @@ namespace U8Co
             if (op == ArcSalesperson.Op)
             {
                 return ArcSalesperson.Run(ctx, op);
+            }
+            if (op == ArcPersonOperator.Op)
+            {
+                return ArcPersonOperator.Run(ctx, op);
             }
             ArcReq req = ArcReq.Parse(op, ctx.Item.Body);
             switch (req.Op)

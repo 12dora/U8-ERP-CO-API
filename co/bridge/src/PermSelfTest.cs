@@ -118,6 +118,21 @@ namespace U8Co
             Expect("gl copy rule", copy != null && copy.Auths.Length == 1 && copy.Auths[0] == "GL0213"
                 && copy.Objs.Length == 1 && copy.Objs[0].Mode == PermObj.GlLines && copy.Objs[0].Obj == PermObj.Account);
             CheckGlCashFlowRule();
+            CheckGlNetRules();
+        }
+
+        // 凭证整理 GL0202（单独的规则键，不是删除；没有数据权限）、总账选项修改 GL010802（放行查询 GL010801 不连带）。
+        static void CheckGlNetRules()
+        {
+            PermRule compact = PermRegistry.ForKey(GlCompactReq.Rule);
+            PermRule options = PermRegistry.ForKey(GlOptionsReq.Rule);
+            Expect("gl compact rule", compact != null && compact.Auths.Length == 1 && compact.Objs.Length == 0
+                && GlCompactReq.Rule != "write:gl:delete");
+            Expect("gl options rule", options != null && options.Auths.Length == 1 && options.Objs.Length == 0);
+            Pins("gl compact", GlCompactReq.Rule, "GL0202", "GL0201");
+            Pins("gl options", GlOptionsReq.Rule, "GL010802", "GL010801");
+            // 汇兑损益结转（PermSelfTestGlFx）。
+            PermSelfTestGlFx.Run();
         }
 
         // 现金流量录入：GL0077，数据权限同凭证查询；放行填制 GL0201 不连带 GL0077。
@@ -215,6 +230,9 @@ namespace U8Co
             Pins("customer invoice company", "archive:customer_invoice_company", "AS011Q", "AS60202");
             // 设置业务员：AS020T；放行人员档案编辑 AS020 / 查询 AS020Q 不连带。
             Pins("person salesperson", ArcSalesperson.RuleKey, "AS020T", "AS020");
+            // 对应操作员：AS020R；编辑 AS020、设置业务员 AS020T 不连带。
+            Pins("person operator", ArcPersonOperator.RuleKey, "AS020R", "AS020");
+            Pins("person operator vs salesperson", ArcPersonOperator.RuleKey, "AS020R", "AS020T");
             CheckAuthCatalogIds();
             CheckFamilyIds();
             CheckBinAndInspectIds();
@@ -255,6 +273,13 @@ namespace U8Co
             Pins("process list pick", ArapProcListReq.KeyOf("AR"), "AR0503", "AR0601");
             Pins("qm other list", "voucher:qm_other_inspect", "QM030601", "QM02010101");
             Pins("qm other check list", "voucher:qm_other_check", "QM030603", "QM02010201");
+            // 存货核算暂估成本录入 IA0020，放行记账 IA2004 不连带。
+            Pins("ia estimate cost", IaEstimateReq.RuleKey, "IA0020", "IA2004");
+            // 固定资产变动单新增 FA1602，放行卡片新增 FA1502 不连带。
+            Pins("fa change", FaChangeReq.RuleKey, "FA1602", "FA1502");
+            // 固定资产卡片修改 FA1505（K122），放行卡片新增 FA1502、删除 FA1506 不连带。
+            Pins("fa card update", ArcGuard.RuleKey(ArcFa.Name, "update"), "FA1505", "FA1502");
+            Pins("fa card create not update", ArcGuard.RuleKey(ArcFa.Name, "create"), "FA1502", "FA1505");
         }
 
         // 按角色分族的报表：每条键固定一个真实功能 id（持有放行），另取一个别的报表的 id 当错的（持有拒绝）；存货金额遮蔽 id。

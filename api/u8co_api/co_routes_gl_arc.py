@@ -286,6 +286,10 @@ _ARC_ROUTES = (
                     "pay_agreement 走受控 SQL，fields 的标签是表列名；dEDate 空串清除停用日期",
                     "user_define 的 alias、barcode 在同一自定义项下不能与别的档案值重复",
                     "currency 不能改名称和币种符号",
+                    "fa_card 只能改 name、spec、location、keeper（U8 的 EAI 不提供卡片修改，桥走受控 SQL，写卡片的全部版本，"
+                    "不产生变动单）；原值、类别、状况、折旧方法、部门等做变动单（fa/changes/create）",
+                    "fa_card 修改可带 expect（要改的字段修改前的值），不符 409；响应的 previous 是修改前的值，可原样作为 fields 撤销",
+                    "fa_card 修改要求卡片未减少、固定资产当前期间未结账，U8 里没人正在编辑该卡片；功能权限 FA1505 和卡片使用部门的数据权限",
                     "U8 自己提交",
                 ),
             ),
@@ -293,6 +297,8 @@ _ARC_ROUTES = (
                 "错误",
                 (
                     "409 state_mismatch：user_define 的代码、条码已被同一自定义项的别的档案值使用",
+                    "409 state_mismatch：fa_card 已减少、各版本的字段值不一致、正被他人编辑，或 expect 与当前值不符；"
+                    "409 period_closed：固定资产当前期间已结账",
                     "502 u8_fields_ignored：存货已保存，但 U8 没写入调用方给的某些 Inventory_Sub 列（error.detail.fields）",
                     _ARC_UNKNOWN,
                 ),

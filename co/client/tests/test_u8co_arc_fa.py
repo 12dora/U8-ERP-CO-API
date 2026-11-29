@@ -1,10 +1,8 @@
 """档案 fa_card（固定资产卡片）：编码长度、type_code / dept_code / include_disposed 过滤、CLI 选项。
-可新增、撤销本期新增（见 test_u8co_fa_write），不能修改。"""
+可新增、撤销本期新增（见 test_u8co_fa_write），修改只限 name、spec、location、keeper（受控 SQL，可带 expect）。"""
 
 from __future__ import annotations
 
-import contextlib
-import io
 import unittest
 
 from co.client.tests.test_u8co_update_close_gen import _AUTH, _argv
@@ -36,12 +34,24 @@ class FaWireTests(unittest.TestCase):
         _path, sent = self._send(lambda client: client.arc_list(gl_arc._call(), ArcQuery(FA_ARCHIVE)))
         self.assertEqual(list(sent), _AUTH + ["archive"])
 
+    def test_update_sends_fields_and_expect(self) -> None:
+        record = ArcRecord(FA_ARCHIVE, "FA-9001", {"name": "新名称", "location": ""}, expect={"name": "旧名称", "location": ""})
+        path, sent = self._send(lambda client: client.arc_update(gl_arc._call(), record))
+        self.assertEqual(path, "/u8co/v1/archives/update")
+        self.assertEqual(sent["fields"], {"name": "新名称", "location": ""})
+        self.assertEqual(sent["expect"], {"name": "旧名称", "location": ""})
+
 
 class FaValidationTests(unittest.TestCase):
     _refused = gl_arc.ValidationTests._refused
 
-    def test_update_is_refused(self) -> None:
-        self._refused(lambda c: c.arc_update(gl_arc._call(), ArcRecord(FA_ARCHIVE, "FA-9001", {"name": "x"})), "变动单")
+    def test_expect_only_for_fa_card_and_strings(self) -> None:
+        self._refused(
+            lambda c: c.arc_update(gl_arc._call(), ArcRecord("bank", "99", {"flag": True}, expect={"flag": "1"})), "fa_card"
+        )
+        self._refused(
+            lambda c: c.arc_update(gl_arc._call(), ArcRecord(FA_ARCHIVE, "FA-9001", {"name": "x"}, expect={"name": None})), "expect"
+        )
 
     def test_code_and_filter_lengths(self) -> None:
         self._refused(lambda c: c.arc_get(gl_arc._call(), FA_ARCHIVE, "C" * 21), "code")
@@ -65,9 +75,8 @@ class FaCliTests(unittest.TestCase):
         self.assertEqual((listing.type_code, listing.dept_code, listing.include_disposed), ("20", "D901", True))
         plain = _parser().parse_args(_argv("arc-list", "--archive", FA_ARCHIVE))
         self.assertFalse(plain.include_disposed)
-        with contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                _parser().parse_args(_argv("arc-update", "--archive", FA_ARCHIVE, "--code", "FA-9001", "--file", "x.json"))
+        update = _parser().parse_args(_argv("arc-update", "--archive", FA_ARCHIVE, "--code", "FA-9001", "--file", "x.json"))
+        self.assertEqual((update.archive, update.code), (FA_ARCHIVE, "FA-9001"))
 
 
 if __name__ == "__main__":

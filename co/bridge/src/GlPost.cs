@@ -24,14 +24,14 @@ namespace U8Co
             GlPostCheck.Run(ctx.Conn, req);
             GlDryRun.Post(ctx, req);
             string conn = GlPostSql.Text(AdoXml.ConnectionString(ctx.Session.Login, ctx.Config));
-            GlPostNet.Enter();
+            GlNet.Enter();
             try
             {
                 Post(ctx, req, conn);
             }
             finally
             {
-                GlPostNet.Leave();
+                GlNet.Leave();
             }
             return Readback(ctx, req);
         }

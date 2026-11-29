@@ -201,6 +201,8 @@ namespace U8Co
             AddAll(map, HeadFixRules());
             // 人员设置 / 取消业务员（PermRegistrySalesperson.cs）。
             AddAll(map, SalespersonRules());
+            // 人员对应操作员（PermRegistryPersonOperator.cs）。
+            AddAll(map, PersonOperatorRules());
             // 销售订单表头自定义项写入（PermRegistrySoDefines.cs）。
             AddAll(map, SoDefinesRules());
             // 已审核发货单、销售订单、采购订单变更（PermRegistryChange.cs）。
@@ -235,6 +237,8 @@ namespace U8Co
             AddAll(map, GlCopyRules());
             // 现金流量录入（PermRegistryGlCashFlow.cs）。
             AddAll(map, GlCashFlowRules());
+            // 凭证整理、总账选项修改（PermRegistryGlNet.cs）。
+            AddAll(map, GlNetRules());
             // 应收 / 应付制单、取消制单（PermRegistryArapVoucher.cs）。
             AddAll(map, ArapVoucherRules());
             // 期初记账 / 取消记账（PermRegistryOpening.cs）。

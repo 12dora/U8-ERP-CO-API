@@ -25,11 +25,7 @@ namespace U8Co
         internal static FaPeriod Require(WorkContext ctx)
         {
             DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            Dictionary<string, string> opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Dictionary<string, object> row in Rows.Query(ctx.Conn, OptSql, new object[0], 10))
-            {
-                opts[ArcRead.Cell(row, "n") ?? ""] = ArcRead.Cell(row, "v");
-            }
+            Dictionary<string, string> opts = Options(ctx);
             string closed = Rows.Scalar(ctx.Conn, MendSql, new object[] { login.Year, login.Month });
             string refusal = Judge(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"), closed);
             if (refusal != null)
@@ -37,6 +33,61 @@ namespace U8Co
                 throw ArcGuard.State(refusal);
             }
             return Of(login);
+        }
+
+        static Dictionary<string, string> Options(WorkContext ctx)
+        {
+            Dictionary<string, string> opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Dictionary<string, object> row in Rows.Query(ctx.Conn, OptSql, new object[0], 10))
+            {
+                opts[ArcRead.Cell(row, "n") ?? ""] = ArcRead.Cell(row, "v");
+            }
+            return opts;
+        }
+
+        // 固定资产当前期间本身，不要求登录日期落在期间内（变动单的日期按期间取，FaChange）：year 取可写日期的年份，
+        // closed 是该期间的结账标志。读不到当前期间 409 state_mismatch。
+        internal static FaPeriod Current(WorkContext ctx, out bool closed)
+        {
+            DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Dictionary<string, string> opts = Options(ctx);
+            FaPeriod p = Resolve(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"));
+            if (p == null)
+            {
+                throw ArcGuard.State("账套没有启用固定资产，或读不到固定资产的当前期间");
+            }
+            string flag = Rows.Scalar(ctx.Conn, MendSql, new object[] { p.Year, p.Period });
+            closed = flag != null && flag.Trim() == "1";
+            return p;
+        }
+
+        // 纯判断（自检覆盖）：当前期间；年度取可写日期的年份（月份与 iLastPeriod 一致时），否则取登录年度；读不到期间返回 null。
+        internal static FaPeriod Resolve(DateTime login, string lastPeriod, string writable)
+        {
+            int period;
+            if (lastPeriod == null || !int.TryParse(lastPeriod.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out period)
+                || period < 1 || period > 12)
+            {
+                return null;
+            }
+            int year = login.Year;
+            DateTime open;
+            if (writable != null && DateTime.TryParse(writable.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out open)
+                && open.Month == period)
+            {
+                year = open.Year;
+            }
+            return Of(new DateTime(year, period, 1));
+        }
+
+        // 把日期夹进当前期间（yyyy-MM-dd 文本比较）。
+        internal string Clamp(string day)
+        {
+            if (string.CompareOrdinal(day, First) < 0)
+            {
+                return First;
+            }
+            return string.CompareOrdinal(day, Last) > 0 ? Last : day;
         }
 
         static string Opt(Dictionary<string, string> opts, string name)

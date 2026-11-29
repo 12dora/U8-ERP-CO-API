@@ -52,7 +52,8 @@ namespace U8Co
             }
         }
 
-        // 退出码：0 全部成功；1 某一步失败并停下；2 跑完了，但有带 tolerate 的步骤失败过。
+        // 退出码：0 全部成功；1 某一步失败并停下；2 跑完了，但有带 tolerate 的步骤失败过；
+        // 3 某一步超过 timeout_s 没有返回，看门狗终止了进程（ProbeWatch）。
         const int ExitTolerated = 2;
 
         static int Each(ProbeRun run, List<Dictionary<string, object>> steps, int budget)
@@ -65,7 +66,7 @@ namespace U8Co
                 try
                 {
                     CheckBudget(steps[i], budget, started);
-                    Dispatch(run, steps[i]);
+                    Timed(run, steps[i]);
                 }
                 catch (Exception ex)
                 {
@@ -80,11 +81,27 @@ namespace U8Co
             return tolerated ? ExitTolerated : 0;
         }
 
-        // 步骤带 "tolerate": true 且是 call 时失败后继续，后面的 lastsql、回滚照常执行；退出码仍非 0。
+        // call 和 net.* 步骤到点不返回时由看门狗终止进程（timeout_s，缺省 300 秒）。
+        static void Timed(ProbeRun run, Dictionary<string, object> step)
+        {
+            ProbeWatch.Arm(run.Index, StepIo.Op(step), ProbeWatch.Seconds(step));
+            try
+            {
+                Dispatch(run, step);
+            }
+            finally
+            {
+                ProbeWatch.Disarm();
+            }
+        }
+
+        // 步骤带 "tolerate": true 且是 call / net.call / http.post 时失败后继续，后面的 lastsql、回滚照常执行；退出码仍非 0。
         static bool Tolerated(Dictionary<string, object> step)
         {
             object value;
-            return StepIo.Op(step) == "call" && step.TryGetValue("tolerate", out value) && value is bool && (bool)value;
+            string op = StepIo.Op(step);
+            bool callable = op == "call" || op == "net.call" || op == "http.post";
+            return callable && step.TryGetValue("tolerate", out value) && value is bool && (bool)value;
         }
 
         // 写步骤的时间预算用完（看门狗将到点）从不容忍：立即停下。
@@ -95,7 +112,10 @@ namespace U8Co
         }
 
         // 与 comprobe.py 的 _WRITE 对应（trans.rollback 只会撤销，不拦）。
-        static readonly string[] WriteOps = new string[] { "call", "trans.begin", "trans.commit", "dom.set" };
+        static readonly string[] WriteOps = new string[]
+        {
+            "call", "trans.begin", "trans.commit", "dom.set", "net.new", "net.call", "net.set", "http.post"
+        };
 
         // 看门狗快到点或会话窗口将关时，不再开始新的写步骤：写到一半被还原，写入会留在测试账套里。
         static void CheckBudget(Dictionary<string, object> step, int budget, int started)
@@ -139,9 +159,29 @@ namespace U8Co
                 ProbeSql.Trans(run, step);
                 return;
             }
+            DispatchGroup(run, step, op);
+        }
+
+        static void DispatchGroup(ProbeRun run, Dictionary<string, object> step, string op)
+        {
+            if (op == "http.post")
+            {
+                ProbeHttp.Exec(run, step);
+                return;
+            }
             if (op.StartsWith("dom.", StringComparison.Ordinal))
             {
                 ProbeDom.Exec(run, step);
+                return;
+            }
+            if (op.StartsWith("dict.", StringComparison.Ordinal))
+            {
+                ProbeDict.Exec(run, step);
+                return;
+            }
+            if (op.StartsWith("net.", StringComparison.Ordinal))
+            {
+                ProbeNet.Exec(run, step);
                 return;
             }
             ProbeCall.Exec(run, step);

@@ -38,6 +38,15 @@ def _arc_customer_invoice_company(payload: dict) -> dict:
     return {"ok": True, "code": payload["code"], "changed": True, "before": [], "after": []}
 
 
+def _arc_person_operator(payload: dict) -> dict:
+    return {
+        "ok": True,
+        "person": payload["person"],
+        "user": payload["user"],
+        "linked": payload["action"] == "link",
+    }
+
+
 def _arc_person_salesperson(payload: dict) -> dict:
     return {
         "ok": True,
@@ -94,6 +103,7 @@ CUSTOMER_BUILDERS = {
     "/v1/archives/customer_invoice_company_delete": _arc_customer_invoice_company,
     "/v1/archives/customer_invoice_company": _arc_customer_invoice_company,
     "/v1/archives/person_salesperson": _arc_person_salesperson,
+    "/v1/archives/person_operator": _arc_person_operator,
     "/v1/vouchers/head_fix": _voucher_head_fix,
     "/v1/vouchers/so_defines": _voucher_so_defines,
     "/v1/vouchers/change": _voucher_change,

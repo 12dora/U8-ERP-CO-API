@@ -70,6 +70,8 @@
 | `authCacheSeconds` | 否 | 600 | 登录缓存有效秒数，0 到 3600，0 关闭 |
 | `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后需重启桥。0 不缓存：每个读请求都重新读取操作员权限，用于测试中改了 U8 权限、须立即生效的场合。当前值见健康检查 `perm_cache_s` 和 `--check-config` |
 | `iaCommandSeconds` | 否 | 900 | 长时操作的请求级时间预算（秒），300 到 7200，从任务开始执行时起算。适用于 `ia/post`、`ia/period_end`，以及 `periods/close` 中有数据月份的存货核算结账、取消结账。说明见下文「长时操作」 |
+| `u8AppServiceUrl` | 否 | `http://localhost:11525/u8api/fag/` | 本机 U8 应用服务（Windows 服务 U8FAGHttpPool，U8 新界面总账的 Web API）的地址，汇兑损益结转（`gl/transfer/fx`）经它的 `voucher/SaveVoucher` 保存凭证。只许 `http://localhost` 或 `http://127.0.0.1`（含端口和路径，末尾的 `/` 可省），其他地址服务不启动。端口是 U8FAGHttpPool 配置里的 `HttpListenPort` |
+| `u8AppServiceSeconds` | 否 | 60 | 调用本机 U8 应用服务的超时（秒），10 到 60，连接、发送、接收共用这一个时限；实际还按本请求剩余的 HTTP 等待（75 秒）减去 10 秒回读预留收紧，至少 5 秒。超时后桥按外部业务号回读，查不到返回 504 `outcome_unknown` |
 | `serializeWrites` | 否 | `true` | 写闸门。经 U8 组件的写入（单据新增、修改、删除、审核、关闭、生单、锁定，审批流操作，总账凭证写入，档案写入）在单据锁之外再持闸门键：`true` 为全局键 `u8:write`，同一时刻只执行一笔写入；`"account"` 为按账套的键 `u8:write:<账套>`，同一账套一次一笔、不同账套并行（限制见第 3 节「按账套串行写入」）；`false` 只按单据锁排程。读路由不受影响。开启后写入在桥上排队，超过 75 秒排队期限按原样返回。只能写 `true`、`false` 或 `"account"`；`--check-config` 打印该值。见 [架构](architecture.md)「写闸门」 |
 | `templateCache` | 否 | `true` | 空白模板缓存开关，只能写 `true` / `false`。见下文「空白模板缓存」 |
 | `mobilePush` | 否 | `false` | 经本服务审批时是否推送 U8 移动审批（友空间），只能写 `true` / `false`。见下文「移动审批推送」 |
@@ -729,7 +731,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 
 测试环境放行全部写入的写法：`{"version": 1, "unlisted": "allow"}`。
 
-**操作词与分类。** 每个写请求先归为（`type`，`op`）再按规则匹配。`op` 只有：`create`、`update`、`delete`、`verify`、`unverify`、`close`、`open`、`generate`、`lock`、`unlock`、`workflow`、`writeoff`、`voucher`、`post`、`process`、`other`、`copy`、`position_clear`、`change`、`cash_flow`。
+**操作词与分类。** 每个写请求先归为（`type`，`op`）再按规则匹配。`op` 只有：`create`、`update`、`delete`、`verify`、`unverify`、`close`、`open`、`generate`、`lock`、`unlock`、`workflow`、`writeoff`、`voucher`、`post`、`process`、`other`、`copy`、`person_operator`、`position_clear`、`change`、`cash_flow`、`compact`、`options`、`estimate_cost`。
 
 | 路由 | `type` | `op` |
 | --- | --- | --- |
@@ -745,9 +747,12 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 | `gl/vouchers/reverse` | `gl` | `create` |
 | `gl/vouchers/copy` | `gl` | `copy`（单列：放行 `create` 不连带放行复制） |
 | `gl/vouchers/cash_flow` | `gl` | `cash_flow`（单列：放行 `create`、`update` 不连带放行现金流量录入） |
-| `gl/transfer/pnl`、`gl/transfer/custom` | `gl` | `voucher` |
+| `gl/transfer/pnl`、`gl/transfer/custom`、`gl/transfer/fx` | `gl` | `voucher` |
+| `gl/vouchers/compact` | `gl` | `compact`（单列：放行 `delete` 不连带放行凭证整理，虽然 U8 两者同一功能号 `GL0202`） |
+| `gl/options` | `gl` | `options` |
 | `gl/vouchers/void`、`unvoid`、`sign`、`unsign`、`unpost` | `gl` | `other` |
-| `archives/create`、`update`、`delete` | `archives` | 同路由名 |
+| `archives/person_operator` | `archives` | `person_operator`（单列：放行 `update` 不连带放行人员对应操作员） |
+| `archives/create`、`update`、`delete` | `archives` | 同路由名；请求体 `archive` 是 `fa_card` 时类型为 `fa_card`（放行 `archives` 不连带放行卡片的新增、修改、撤销） |
 | `arap/writeoff`、`arap/writeoff/auto` | `arap` | `writeoff` |
 | `arap/voucher`、`arap/process/voucher` | `arap` | `voucher` |
 | `arap/merge`、`transfer`、`red_offset`、`exchange_gain`、`bad_debt` | `arap` | `process` |
@@ -760,6 +765,8 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 | `ia/period_end` | `ia` | `run` → `close`；`cancel` → `open` |
 | `ia/voucher` | `ia` | `voucher` |
 | `ia/voucher/delete` | `ia` | `other` |
+| `ia/estimate_cost` | `ia` | `estimate_cost` |
+| `fa/changes/create` | `fa_card` | `fa_change` |
 | `intercompany/generate_buyer`（只在 API） | 买方单据类型 | `generate`（按买方账套的 `vouchers/generate` 判定） |
 
 - 各种取消（取消核销、取消制单、取消处理、取消记账等）一律为 `other`：放行 `writeoff`、`voucher`、`process`、`post` 不连带放行对应的取消。

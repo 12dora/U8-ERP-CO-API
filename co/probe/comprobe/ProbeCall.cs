@@ -18,6 +18,19 @@ namespace U8Co
         // sql 参数、set / dom.set 的值一律拒绝（否则 select ? 或先 set 再 get 就能把口令打出来）。
         const string SecretRef = "$__secret";
 
+        // 登录连接串占位符：只能当 call / net.call 的参数，换成 $conn 所用的 OLE DB 连接串（含口令）；
+        // 不进变量表、不回写，输出里含它的字符串整个换成 ***（ProbeSecret）。
+        public const string ConnRef = "$__connstr";
+
+        public static string ConnText(ProbeRun run)
+        {
+            if (run.ConnText == null || run.ConnText.Length == 0)
+            {
+                throw new BridgeException(400, "bad_request", "尚未登录");
+            }
+            return run.ConnText;
+        }
+
         public static void Exec(ProbeRun run, Dictionary<string, object> step)
         {
             string op = StepIo.Op(step);
@@ -186,6 +199,10 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "$__secret 只能当 call 的参数");
             }
+            if (text == ConnRef)
+            {
+                throw new BridgeException(400, "bad_request", "$__connstr 只能当 call、net.call 的参数");
+            }
             if (text.Length > 0 && text[0] == '$')
             {
                 return run.NeedRef(text);
@@ -256,6 +273,11 @@ namespace U8Co
             {
                 // 不记名字：按引用传也不写回变量表。
                 bound.Args[index] = run.Secret;
+                return;
+            }
+            if (text == ConnRef)
+            {
+                bound.Args[index] = ConnText(run);
                 return;
             }
             if (text != null && text.Length > 1 && text[0] == '$')

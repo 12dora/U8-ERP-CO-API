@@ -17,10 +17,16 @@ namespace U8Co
                 || ArapExGainReq.IsPath(path)
                 // 坏账处理（ArapBadReq）同样不带 type、id。
                 || ArapBadReq.IsPath(path)
-                // 期间损益结转、自定义转账（GlTransferReq）同样不带 type、id。
-                || GlTransferReq.IsPath(path)
+                // 期间损益结转、自定义转账、汇兑损益结转同样不带 type、id。
+                || IsGlTransferRoute(path)
                 // 单张票据读取（NotesReadReq）：type 是票据类型（不是 VoucherKind），id 由 NotesReadReq 自己解析。
                 || NotesReadReq.IsPath(path);
+        }
+
+        // 总账转账类路由：期间损益结转、自定义转账（GlTransferReq）与汇兑损益结转（GlFxReq）。
+        static bool IsGlTransferRoute(string path)
+        {
+            return GlTransferReq.IsPath(path) || GlFxReq.IsPath(path);
         }
 
         // 审计 action（PeriodAction 的下一档）：存货核算，其余交给 BatchAction。
@@ -42,6 +48,26 @@ namespace U8Co
             {
                 return GlTransferReq.ActionOf(path);
             }
+            // 汇兑损益结转：gl_transfer_fx。
+            if (GlFxReq.IsPath(path))
+            {
+                return GlFxReq.Action;
+            }
+            // 总账选项修改：gl_options。
+            if (GlOptionsReq.IsPath(path))
+            {
+                return GlOptionsReq.Action;
+            }
+            // 固定资产变动单新增：fa_change_create。
+            if (FaChangeReq.IsPath(path))
+            {
+                return FaChangeReq.Action;
+            }
+            // 存货核算暂估成本录入：ia_estimate_cost。
+            if (IaEstimateReq.IsPath(path))
+            {
+                return IaEstimateReq.Action;
+            }
             // 存货核算制单、取消制单：ia_voucher / ia_voucher_delete（IaVoucherReq.ActionOf）。
             if (IaVoucherReq.IsPath(path))
             {
@@ -54,7 +80,7 @@ namespace U8Co
         static bool ApplyIa(Dictionary<string, object> body, WorkItem item, string path)
         {
             // 存货核算制单、取消制单（ApplyIaVoucher，RequestsIaVoucher.cs）。
-            if (ApplyIaVoucher(body, item, path))
+            if (ApplyIaVoucher(body, item, path) || ApplyIaEstimate(body, item, path))
             {
                 return true;
             }

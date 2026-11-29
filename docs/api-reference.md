@@ -132,6 +132,8 @@
 | POST | `ia/period_end` | 写（第二级） | 存货核算期末处理、取消期末处理（§32） |
 | POST | `ia/voucher` | 写（第二级） | 存货核算制单：已记账的出入库单据生成总账凭证，逐张或合并（§32） |
 | POST | `ia/voucher/delete` | 写（第二级） | 存货核算取消制单：按外部业务号删凭证、清存货明细账上的凭证号（§32） |
+| POST | `ia/estimate_cost` | 写（第二级） | 存货核算暂估成本录入：给未记账、未结算的普通采购入库单行录入不含税单价和金额（§32） |
+| POST | `fa/changes/create` | 写 | 固定资产变动单新增：原值增加 / 减少、计提减值准备，经 U8 EAI（§15「固定资产变动单 `fa/changes/create`」） |
 | POST | `stock/current` | 读 | 现存量 |
 | POST | `workflow/state`、`workflow/history`、`workflow/tasks` | 读 | 审批状态、审批历史、待办 |
 | POST | `workflow/submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` | 写 | 审批动作 |
@@ -145,6 +147,9 @@
 | POST | `gl/vouchers/cash_flow` | 写 | 现金流量录入：整张替换一张已有凭证的现金流量，已审核、已记账的凭证也可以（§14） |
 | POST | `gl/vouchers/unpost` | 写（第二级） | 取消记账，恢复到最近一次记账之前（§14） |
 | POST | `gl/transfer/pnl`、`gl/transfer/custom` | 写（第二级） | 期间损益结转、自定义转账：按 U8 的转账定义生成结转凭证（§14） |
+| POST | `gl/transfer/fx` | 写（第二级） | 汇兑损益结转：U8 组件按本期调整汇率生成汇兑损益凭证（§14） |
+| POST | `gl/vouchers/compact` | 写（第二级） | 凭证整理：把一个期间未记账凭证的断号重新连续编号（§14） |
+| POST | `gl/options` | 写（第二级） | 总账选项修改：经 U8 总账组件保存选项（§14） |
 | POST | `archives/get`、`archives/list` | 读 | 基础档案读取、列表 |
 | POST | `archives/create`、`update`、`delete` | 写 | 基础档案写操作 |
 | POST | `archives/customer_person` | 写 | 修改客户专管业务员（只改 `cCusPPerson`，条件满足时一并改分管部门和 `Customer_Auth`；§15） |
@@ -156,6 +161,7 @@
 | POST | `archives/customer_invoice_company_delete` | 写 | 删除客户的一个开票单位，默认行不能删，`expect` 为并发核对；用于回滚新增（§15） |
 | POST | `archives/customer_invoice_company` | 写 | 设置客户的默认开票单位，同事务更新客户的 `cInvoiceCompany`（§15） |
 | POST | `archives/person_salesperson` | 写 | 设置或取消人员的业务员身份（U8「设置业务员」，走人员档案 EAI 修改；§15） |
+| POST | `archives/person_operator` | 写 | 建立或解除人员与 U8 操作员的对应（U8 人员档案「对应操作员」，受控 SQL 只写 `UserHrPersonContro`；§15） |
 | POST | `archives/get_many` | 读 | 一次按编码读同一档案的 1 到 20 条（§28） |
 | POST | `archives/resolve` | 读 | 按名称、简称、助记码查编码，一次最多 20 项（§24） |
 | POST | `idempotency/get` | 读 | 按幂等键查第一次请求的结果（§20） |
@@ -403,7 +409,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 自有字段：`production_order`（1 到 50 行）、`bom`；
 - 见 §35：`sale_out`（无来源）、`sale_return_apply`、`purchase_settle`（手工结算）。
 
-其他类型 400「该单据类型不支持新增」。固定资产变动单不在 API 里（§15「固定资产卡片与设备台账的写入」）。
+其他类型 400「该单据类型不支持新增」。固定资产变动单用 `fa/changes/create`（§15「固定资产变动单 `fa/changes/create`」）。
 
 成功：`{"ok":true,"type","id","code","state"}`。采购订单、请购单、生产订单和应收应付四种另有 `lines`（保存后的表体行数）；生产订单另有 `allocates`、`details`、`warnings`，物料清单另有 `version`、`components`。收付款单和应收应付单可能不带 `state`。新单据保持未审核（其他报检单例外，见下）。
 
@@ -1724,8 +1730,11 @@ U8 应收（应付）款管理的汇兑损益（处理方式 9M）：按外币�
 | 审核、取消审核 | `GL0204` |
 | 记账、取消记账 | `GL0208` |
 | 现金流量录入 | `GL0077` |
+| 凭证整理（`compact`，与删除分开登记） | `GL0202` |
+| 总账选项修改（`gl/options`；读选项 `reports/options` 是 `GL010801`） | `GL010802` |
+| 汇兑损益结转（`gl/transfer/fx`） | `GL1508`（转账生成 - 汇兑损益）和 `GL0201`，两个都要 |
 
-第二级写入（取消记账、期间损益结转、自定义转账）复现 U8 界面执行的 SQL：桥的 `enableReplicatedWrites` 缺省关闭，关闭时 403 `feature_disabled`；打开后只对 `testAccounts` 里的账套开放（含预演），其他账套登录前 403 `test_account_only`。正式账套请在 U8 客户端操作。开关说明见 configuration.md，风险见 limitations.md。
+第二级写入（取消记账、期间损益结转、自定义转账复现 U8 界面执行的 SQL；凭证整理、总账选项修改、汇兑损益结转经 U8 总账组件，正式开放前同样按第二级）：桥的 `enableReplicatedWrites` 缺省关闭，关闭时 403 `feature_disabled`；打开后只对 `testAccounts` 里的账套开放（含预演），其他账套登录前 403 `test_account_only`。正式账套请在 U8 客户端操作。开关说明见 configuration.md，风险见 limitations.md。
 
 ### create / update
 
@@ -1894,7 +1903,64 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 - 预演是 `validate` 模式：停在凭证导入之前，`detail.transfer` 给出 `vouchers`（每张的类别、摘要、借贷合计、`lines`）和 `skipped`。`exclude_existing: true`（核对模式）：余额里去掉本期已生成的同类结转凭证及同类别、凭证号在它之后的结转凭证，不查结账、未记账、重复三道门槛，用来与 U8 已生成的凭证逐行核对，去掉的凭证在 `detail.transfer.excluded`。`exclude_existing` 只能预演：登录前按 `dry_run` 查，入队后按实际的预演状态再查，保存前再查一次。
 - 数据权限：口径同总账查询。科目（总账选项「明细账查询权限控制到科目」打开时）、部门、人员、客户、供应商、项目的数据权限开着时，定义里取数和入账的每个科目、`QM` 的辅助项参数、每条取数余额和每行分录都要有查询权限，否则 403 `no_permission`（消息不带金额）。定义里的科目在取数之前查，其余在算出之后查，预演和核对模式相同。账套主管、该对象的数据权限管理员不受限。
 - 锁：同年同期的两种结转互斥（`gl:transfer:<年>-<期>`），与记账和取消记账（`gl:post`）、总账结账（`period:gl`）、常见类别的新凭证编号（`new:gl:转` 等）互斥。写入策略里归 (`gl`, `voucher`)：放行 `create` 不连带放行自动转账。
-- 不支持：对应结转、销售成本结转、汇兑损益结转、修改转账定义、自动审核记账。
+- 不支持：对应结转、销售成本结转、修改转账定义、自动审核记账。汇兑损益结转见下一节 `gl/transfer/fx`。
+
+### 汇兑损益结转（`gl/transfer/fx`，第二级写入）
+
+相当于 U8 总账「期末 → 转账生成 → 汇兑损益」。计算用 U8 总账的 .NET 组件（与 U8 新界面相同的 `BalanceRule`、`VoucherRule`），保存照 U8 客户端经本机 U8 应用服务（Windows 服务 U8FAGHttpPool）的 `voucher/SaveVoucher`，桥不自己拼分录、不写凭证表。
+
+请求：`fiscal_year`（必填，必须是登录日期 `date` 的年份）、`period`（1 到 12）；可选 `accounts`（要结转的外币末级科目编码，1 到 200 个；缺省为全部有外币核算、未封存的末级科目，应收、应付受控科目除外）、`by_person`（按人员辅助核算分别结转，U8 的「按人员」）、`sign`（凭证类别；缺省取 U8 汇兑损益结转定义上的类别，没设时 409 要求传入）、`no`（凭证号，只在手工编号的账套上可给，缺省取本期该类别已用和正在填制的最大号 + 1；自动编号的账套给了 400）、`confirm_unposted`（之前月份有未记账凭证时照样结转）。**登录日期 `date` 必须在该期间内**：U8 以登录日期作为汇兑损益凭证的日期（不是月末），不在期间内时 400，消息带期间的起止日期。例：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "date": "2026-09-30", "fiscal_year": 2026, "period": 9}
+```
+
+成功 `{"ok":true,"kind":"fx","fiscal_year","period","sign","no","voucher_date","lines":[{"entry","account","debit","credit","currency","fc_amount","rate"}],"count"}`；`lines` 是保存后回读的分录（本位币金额；汇兑损益凭证的外币金额为 0）。U8 保存后给了提示（如赤字提醒）时另有 `message`。
+
+- 计算（U8 组件）：外币科目的期末余额按本期调整汇率（汇率档案 `adjust_rate`，`exch.itype=3`）重估，与本位币余额的差额逐科目入账，对方是汇兑损益科目（科目档案里「汇兑损益」类的那一个）。摘要、外部业务类型 `coutsign`「汇兑损益」、外部业务号 `coutno_id`、附单据数 `-1` 都是 U8 组件给的。
+- 门槛：登录日期在期间内（400）；该期间总账已结账 409 `period_closed`；之前月份有未记账凭证时 409 `state_mismatch`，消息是 U8 的原话（「9月之前有未记账凭证,是否继续结转?」），确认后带 `confirm_unposted: true` 重试；本期已有未作废的汇兑损益凭证 409（要重做先作废、删除）；没有汇兑损益科目、它不是末级或带外币 / 数量核算 409；所选科目的币种本期没有调整汇率 409「本期没有调整汇率（…）」；所选科目余额为零 409「所选科目余额为零，没有生成转账凭证」（U8 的原话）；指定的科目不存在、不是末级、已封存、没有外币核算或是应收 / 应付受控科目 400。
+- 保存：经本机 U8 应用服务保存（U8 自己提交，并生成凭证线索号 `cpzchcode`），之后在新连接上按外部业务号回读：有分录、都有凭证线索号、外部业务类型是汇兑损益才算成功。U8 拒绝（如凭证号已存在、受控科目）409 `u8_rejected`，消息是 U8 的原话；连不上服务（拒绝连接、主机名解析失败，请求没有送出）502 `u8_service_error`（未保存）；送出后的任何失败都先回读：服务回 404 或其他 HTTP 错误且回读没有凭证时 502 `u8_service_error`，超时、断开、回读查不到或不完整 504 `outcome_unknown`，先用 `gl/vouchers/list` 核对。服务地址和超时见 configuration.md 的 `u8AppServiceUrl`、`u8AppServiceSeconds`。
+- 预演是 `validate` 模式：U8 组件算完、分录核对完停在保存之前，`detail.transfer` 给出 `kind`、`sign`、`no`（手工编号时是将用的号，自动编号时为 `null`）、`voucher_date`、`lines`、`count`。预演同样调用 U8 组件，会消耗一个外部业务号（不影响凭证）。
+- 权限：功能权限要 U8「汇兑损益」转账生成 `GL1508` 和填制凭证 `GL0201`（只有其中一个时 403 `no_permission`）。数据权限口径同总账查询：结转的每个科目和汇兑损益科目在计算之前查，算出的每行分录（科目和辅助项）在保存之前查，预演相同。
+- 锁：与期间损益结转、自定义转账同一组锁（`gl:transfer:<年>-<期>`、`gl:post`、`period:gl`、常见类别的 `new:gl:<类别>`，给了不常见的类别另锁它）。写入策略里归 (`gl`, `voucher`)。
+- 凭证未审核、未记账；之后照常审核、记账，要重做时作废、删除后再结转。
+
+### compact（凭证整理，第二级写入）
+
+相当于 U8「凭证整理」：把一个期间未记账凭证的断号重新连续编号。写入调用 U8 总账 .NET 组件 `UFIDA.U8.GL.Rules.VoucherRule.FilingVoucher(年度, 期间, 排序)`，它在自己的事务里改号并自己提交。
+
+请求：`period`（1 到 12）；可选 `fiscal_year`（缺省登录日期的年份，给了必须是它）、`order`：`number`（按原凭证号，缺省）、`date`（按制单日期）、`audit`（按审核日期，未审核取制单日期）。例：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "date": "2026-09-30", "period": 9, "order": "number"}
+```
+
+成功 `{"ok":true,"fiscal_year","period","order","signs":[{"sign","renumbered","last_no"}]}`：每个有未记账凭证的类别，`renumbered` 是改了号的张数，`last_no` 是整理后的最大号。没有要改的号时不调用 U8，`renumbered` 都是 0。
+
+- 规则（同 U8）：每个凭证类别从本期已记账的最大号加 1 起，把号码不小于它的未记账凭证按 `order` 连续编号；已记账凭证、号码在已记账最大号之前的未记账凭证不动；已记账最大号到 32767 的类别跳过。现金流量、附件、批量凭证等总账数据随之改号，U8 的存储过程同步应收应付、费用等模块记录的凭证号；外部业务号 `coutno_id` 不变。存货核算的凭证号副本（`IA_PZNo`）不更新，与 U8 客户端相同。
+- 门槛：桥 `serializeWrites` 关着时 409「凭证整理需要开启写入串行（serializeWrites）」（单张凭证的写入按凭证锁，只有写入串行能把它们与整理排开）；该期间总账已结账 409 `period_closed`；已启用凭证内控 409 `state_mismatch`「已启用凭证内控，不能整理凭证号」；有人在 U8 里填制本期凭证（`GL_mvcontrol` 有本期的行）409 `busy`「有用户正在填制凭证，请稍后重试」（API 层是 429 `busy`，带 Retry-After）；本期有重号凭证 409 `state_mismatch`，`detail.duplicates` 列出最多 20 个「类别-号码」；一次改号超过 2000 张 409，请在 U8 客户端整理。
+- 执行：U8 返回 false 或抛错时按同一口径重算，与调用前相同则 409 `u8_rejected`（U8 的原文，没有改动），否则 504 `outcome_unknown`。成功后在新连接上重算：每个类别从已记账最大号加 1 连续、张数不变，不符或回读失败 504 `outcome_unknown`，先 `list` 核对。没有反向操作。
+- 预演是 `validate` 模式：做完门槛和计划停在组件之前，`detail.compact.signs` 是每个类别的 `count`、`renumbered`、`first_no`、`last_no`、`before_max`。
+- 锁：同年同期互斥（`gl:compact:<年>-<期>`），与记账和取消记账、红字冲销（`gl:post`）、总账结账（`period:gl`）、同期结转（`gl:transfer:<年>-<期>`）、常见类别的新凭证编号（`new:gl:转` 等）互斥；冲突的请求在队列里等，等不到 503 `busy_timeout`（没有执行，可重试）。功能权限 `GL0202`，没有数据权限；写入策略里归 (`gl`, `compact`)：放行 `delete` 不连带放行整理。
+
+### 总账选项修改（`gl/options`，第二级写入）
+
+相当于 U8「总账 → 设置 → 选项」的保存。写入照 U8 界面：总账 .NET 组件 `UFIDA.U8.GL.Dal.AccInformationDao` 取当前的整份选项字典（`GetVoucherControlsParameters`），改请求里的项，整份交给 `SaveOptions`（它自己提交）。
+
+请求：`items`，1 到 30 项 `{选项名: 值}`，选项名是 `AccInformation.cName`（同 `reports/options` `sys_id=GL` 的 `name`）。例：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "date": "2026-09-30", "items": {"bAllowUnCheckOther": false}}
+```
+
+成功 `{"ok":true,"saved","items":{名字: 值}}`，`items` 是回读的值：布尔型 bool，整数型 int，其余字符串。
+
+- 名字（U8 的组件把值拼进 SQL、也不看 `bEnable`，桥在调用前查）：必须是 `AccInformation`（`cSysID=GL`）里 `bEnable=1` 的行，且在 U8 的选项字典里，否则 409「选项不存在或不允许修改：X」；多币种核算 `IsUseMultiCurrency` 一律 409「多币种核算不能经接口修改」（关掉会改写科目、凭证和总账的币种列）；口令、密钥类的项（名字含 pwd、password、passwd、psw、secret、key）按不允许修改处理；`bcdefineass*` 存在 `AccInformation_Year`，登录年度必须有这一行；总账启用日期 / 期间（`dGLStartDatePeriod` 等，名字含 StartDate、StartPeriod、FirstDate）和编码结构、级次类的项（名字含 grade、codelen、struct，或标题含启用日期、启用期间、编码方案、级次、结构）409「该选项不能经接口修改：X」。
+- 值按选项类型（`cType`）：Boolean 只收 `true` / `false`（或字符串 `"True"` / `"False"`），交给 U8 时写 `True` / `False`；Long、Integer、byte 只收 int32 范围的整数；其余是 0 到 50 个字母、数字、汉字、空格、点、连字符或下划线。不合类型 400 `bad_request`，`field` 是 `items.<选项名>`。
+- U8 每次整份保存，库里存成 `1` / `0` 的布尔选项会规整成 `True` / `False`（同 U8 界面）。账套打开「打印设置按客户端保存」（`bPrnSaveInClient`）时，U8 按工作站另存打印设置；桥以本机名作工作站，效果同在桥所在机器上运行的 U8 客户端保存。
+- 执行：U8 抛错时回读请求的各项，都还是原值则 409 `u8_rejected`，否则 504 `outcome_unknown`；成功后在新连接上回读请求的各项（年度项读登录年度），与请求不符 504，先用 `reports/options` 核对。
+- 预演是 `validate` 模式：取到 U8 的选项字典、改好后停在保存之前，`detail.options.items` 是每项的 `type`、`before`（U8 字典里的原值）和 `after`。
+- 锁 `gl:options`（两次修改串行）。功能权限 `GL010802`，读选项仍是 `reports/options`（`GL010801`）；写入策略里归 (`gl`, `options`)。
 
 ### load / list
 
@@ -1939,6 +2005,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 | `archives/customer_invoice_company_add` | `code`、可选 `default`、`expect` | `{"ok":true,"code","changed","before","after"}` |
 | `archives/customer_invoice_company_delete`、`archives/customer_invoice_company` | `code`、`expect` | 同上 |
 | `archives/person_salesperson` | `code`、`salesperson`，可选 `dept`、`valid_date`、`expect` | `{"ok":true,"archive":"person","code","salesperson","changed"}` |
+| `archives/person_operator` | `person`、`user`、`action`（`link` / `unlink`） | `{"ok":true,"person","user","linked"}` |
 
 九类可写档案的 `fields` 键是 U8 EAI 的标签名（不分大小写，发送时换成 U8 对照表的写法），值是字符串、数字或布尔，`null` 表示不发送。未知标签 400「未知字段 x」；`code`、建档/变更人和日期、统计类标签（例如客户的应收余额、最后交易日）400「不能设置字段 x」。
 
@@ -2178,7 +2245,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 | `exchange_rate` | 是 | 是 | 是 | 汇率的写入 |
 | `reason` | 是 | 是 | 是 | 原因码的写入 |
 | `customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact` | 是 | 是 | 是 | 客户、供应商的银行账户和联系人 |
-| `fa_card` | 是 | 否 | 撤销本期新增 | 固定资产卡片与设备台账的写入 |
+| `fa_card` | 是 | 部分支持（只改 `name`、`spec`、`location`、`keeper`） | 撤销本期新增 | 固定资产卡片与设备台账的写入 |
 | `equipment` | 是 | 否 | 否 | 同上 |
 | `account`、`trade_class`、`customer_address`、`customer_invoice_company`、`operator`、`role` | 否 | 否 | 否 | 只读，写路由 400「该档案只读」（API 在转发前拒绝） |
 
@@ -2388,6 +2455,33 @@ U8「设置业务员」（人员档案菜单上的按钮，`AS020T`）：把人�
 
 错误：404 `not_found` 人员不存在；400 `salesperson`、`expect` 不是布尔值，`dept`、`valid_date` 写法不对，或 `salesperson` 为 `false` 时给了 `dept`、`valid_date`；409 `state_mismatch`（`expect` 与当前不符，`error.detail.current.salesperson` 是当前值）；409 `dept_required`；409 `dept_invalid`；409 `u8_rejected`；504 `outcome_unknown`。
 
+### 人员对应操作员 `archives/person_operator`
+
+U8 人员档案的「对应操作员」（`AS020R`）：把人员与一个 U8 操作员建立对应，或解除。受控 SQL 在一个事务里只写账套库 `UserHrPersonContro`（`cPsn_Num` ↔ `cUser_Id`）的一行，系统库 `UFSYSTEM` 只读。不走人员档案组件：人员档案修改会整卡重写，勾「是操作员」还可能新增系统库里的操作员。请求里的 `operator` 是登录用的操作员，所以被对应的操作员键名叫 `user`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `person` | 人员编码（`hr_hi_person.cPsn_Num`），校验同 `archives/update` 的 `code` |
+| `user` | 被对应的操作员编码（`UA_User.cUser_Id`），最长 20 |
+| `action` | `link` 建立对应，`unlink` 解除 |
+
+规则（U8 人员档案保存时的检查，加上本接口更严的几条）：
+
+- 一个人员只对应一个操作员，一个操作员只对应一个人员。已有对应的人员或操作员再 `link` 一律 409 `state_mismatch`，不自动替换，先 `unlink` 再 `link`；`error.detail.current` 给现有的对应（`user` 或 `person`，空串表示没有）。
+- `link`：人员在人员档案里（404）；操作员在 `UFSYSTEM..UA_User` 里、不是系统管理员 `admin`（404）、未停用（`nState` 为 0，否则 409）。账套的人事参数 `HM_IsLogoutCpsnNum` 打开时 U8 会停用离职人员的操作员（要写系统库），桥不写，所以这种账套上不在职的人员 409，不对应。
+- `unlink`：这一对正是现有的对应，否则 409（人员没有对应，或对应的是别的操作员）；操作员已从系统库删除时也能解除。
+- 一个事务内用 `UPDLOCK, HOLDLOCK` 锁人员行和两个方向的对应记录（系统库的操作员行普通读取，不加锁：这些行管着 U8 登录），写一行（`INSERT` 只带 `cPsn_Num`、`cUser_Id`，`cGUID` 取列缺省值）或删一行，同一事务内回读；提交后在新连接上再核对，与请求不符 504 `outcome_unknown`（事务已提交，先查人员或操作员档案核对再决定是否重试）。该表没有行版本列，并发检查靠锁和事务内重读。
+- 撤销就是反向的 `action`（`unlink` 的撤销是 `link`）。
+- 功能权限「对应操作员」`AS020R`（放行人员档案编辑 `AS020`、设置业务员 `AS020T` 不连带）；数据权限同设置业务员：人员，所在部门另按部门数据权限判断。预演是 `rollback`：真实写入并回读，提交前回滚，库不变。响应 `{"ok":true,"person","user","linked"}`，`person`、`user` 是库里存的写法，`linked` 为处理后的状态。
+
+```json
+{"acc":"801","operator":"op001","person":"P901","user":"op002","action":"link"}
+```
+
+写入分类 `(archives, person_operator)`，规则键 `write:archive:person:person_operator`；写入策略放行 `archives/update` 不连带放行本路由（策略 `allow` 要单独加 `{"type":"archives","ops":["person_operator"]}`）。只读账套上一律 403 `account_read_only`，本路由不接受只读例外。锁键 `arc:person:<人员编码>`、`arc:write`。客户端 `arc_person_operator(call, PersonOperator(person, user, link=True), idempotency_key=None)`；命令行 `arc-person-operator --person P901 --user op002 --action link|unlink`，可选 `--dry-run`、`--idempotency-key`。在 `archives/list` 的 `operator` 里能看到对应的人员（`person_code`）。
+
+错误：404 `not_found` 人员不存在，或 `link` 时操作员不存在；400 `action` 不是 `link` / `unlink`，或 `person`、`user` 写法不对；409 `state_mismatch`；504 `outcome_unknown`。
+
 ### 客户、供应商的银行账户和联系人
 
 客户银行账户、供应商银行账户、客户联系人、供应商联系人可以 `get`、`list`、`create`、`update`、`delete`，一次只动一行，同一客户（供应商）的其他行不动。编码是两段（规则同 `customer_address`），`get` 的 `fields` 是表列名；写入的 `fields` 是下表的固定标签（不分大小写），其他标签 400「未知字段 x」，不收 `template`。
@@ -2416,7 +2510,7 @@ U8「设置业务员」（人员档案菜单上的按钮，`AS020T`）：把人�
 
 ### 固定资产卡片与设备台账的写入
 
-固定资产卡片（`fa_card`）可以新增、撤销本期新增，设备台账（`equipment`）可以新增，都经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`；卡片根标签 `capitalasserts`，设备 `eqdata`），由 U8 自己提交。U8 拒绝时 409 `u8_rejected`；回读对不上或应答无法识别 504 `outcome_unknown`。
+固定资产卡片（`fa_card`）可以新增、撤销本期新增、修改名称等四项非价值字段，设备台账（`equipment`）可以新增。卡片新增、设备新增经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`；卡片根标签 `capitalasserts`，设备 `eqdata`），由 U8 自己提交；卡片修改是桥的受控 SQL（见下）。U8 拒绝时 409 `u8_rejected`；回读对不上或应答无法识别 504 `outcome_unknown`。
 
 固定资产卡片 `fa_card`：
 
@@ -2424,14 +2518,40 @@ U8「设置业务员」（人员档案菜单上的按钮，`AS020T`）：把人�
 - `fields`（数字可以是 JSON 数字或数字字符串）：必填 `name`（最长 50）、`type_code`（资产类别，末级）、`original_value`（原值，大于 0，不超过 1e12）、`start_date`（开始使用日期 yyyy-mm-dd，必须早于固定资产当前期间的第一天：EAI 导入的是原始卡片）、`origin_code`（增加方式）、`status_code`（使用状况）、`depreciation_method_code`（折旧方法）、`dept_code`（使用部门，末级；只支持单部门，比例 1）。可选 `useful_life_months`（0 到 11988 的整数）、`used_months`（不小于 0 的整数）、`accumulated_depreciation`、`net_salvage`（不小于 0、不超过原值）、`net_salvage_rate`（0 ≤ x < 1）、`spec`、`location`（各最长 50）、`keeper`（最长 20）、`impairment`（不小于 0）、`currency`（只收本位币名称，缺省本位币）。不收 `template`（400）。编码不存在或不是末级 400，非本位币 400。
 - 期间检查（新增、撤销相同，在调用 EAI 之前）：账套启用了固定资产，登录日期在固定资产当前期间，且该期间固定资产未结账，否则 409 `state_mismatch`。桥不做固定资产结账和计提折旧（在 U8 客户端做）。
 - `archives/delete`（撤销本期新增，EAI `proc=delete`）：`code` 是卡片编号。只能撤销当前期间录入、只有一个版本（没有变动单、没有减少、没有制单）的卡片，否则 409 `state_mismatch`；不存在 404。响应另带 `deleted: true`。这不是资产减少。
-- `archives/update` 400：卡片不能直接修改，变化要做变动单。变动单和资产减少都不在 API 里（U8 EAI 不提供），在 U8 客户端做。
-- 功能权限：新增 `FA1502`、撤销 `FA1506`，另按使用部门查数据权限（403）。预演是 `validate` 模式。写入策略里归 (`fa_card`, `create` / `delete`)，不归 `archives`。
+- `archives/update`（卡片修改）：`code` 是卡片编号，`fields` 只收 `name`（必填值，最长 255）、`spec`（最长 255）、`location`（最长 50）、`keeper`（最长 20）；`spec`、`location`、`keeper` 写空串表示清空，`name` 不能为空，值去首尾空白、不含换行和制表符。其他字段（`original_value`、`status_code`、`depreciation_method_code`、`dept_code` 等）400「固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（`fa/changes/create`）」，字段路径是 `fields.<名>`。U8 的 EAI 不提供卡片修改（`proc=edit` 回 710），所以桥用受控 SQL：一个事务里 `UPDLOCK, HOLDLOCK` 锁住该卡片的全部版本行，只写这四列，写后事务内回读并核对其余列没变，预演回滚，提交后在新连接上再回读（不符 504 `outcome_unknown`）。不新增版本、不产生变动单，卡片的全部版本行一起改（U8 自己的批量修改也按卡片编号写全部版本；变动单、盘点单、年终备份里的历史快照不改）。
+  - `expect`（可选，建议带）：`{"name":"旧名称"}`，键必须是 `fields` 里的字段，值是修改前的值（当前为空写空串）。卡片表没有行版本，这是并发修改的核对依据；与当前值不符 409 `state_mismatch`，`error.detail.current` 给当前值。
+  - 响应 `{"ok":true,"archive":"fa_card","code","fields","previous"}`：`fields` 是写入后的值，`previous` 是修改前的值（空值是空串），把 `previous` 原样作为下一次 `update` 的 `fields` 即可撤销。值没有变化时不写库，照常 200。
+  - 拒绝：404 卡片不存在；403 没有 `FA1505` 或没有卡片使用部门的数据权限；409 `state_mismatch` 卡片已减少、各版本的这几个字段不一致、U8 里有人正在编辑该卡片、`expect` 不符；409 `period_closed` 固定资产当前期间已结账；400 保管人不为空时必须是人员档案里的人员编码或姓名。登录日期不必在固定资产当前期间内。
+- 变动单删除和资产减少不在 API 里（U8 EAI 不提供），在 U8 客户端做。
+- 功能权限：新增 `FA1502`、撤销 `FA1506`、修改 `FA1505`（互不连带），另按使用部门查数据权限（403）。预演：新增、撤销是 `validate` 模式，修改是 `rollback` 模式。写入策略里归 (`fa_card`, `create` / `update` / `delete`)，不归 `archives`。
 
 设备台账 `equipment`：
 
 - `get`、`list` 按表列名返回，`list` 的 `name` 是 `cEQName`，支持 `code_prefix`、`name_like`、`after`、`changed_since`、`keys_only`。读取权限 `archive:equipment`。
 - `archives/create`：`fields` 必填 `name`，另收 EAI 模板的标签：`ceqtypecode`、`cabccode`、`csupeqcode`、`cstacode`、`cpcode`、`cdepcode`、`cseq`、`cpiccode`、`cvencode`、`dtccdate`、`dtgmdate`、`dtazdate`、`dtsydate`、`intsynx`、`dtbxdate`、`dbldjgl`、`intdjnum`、`cdjdw`、`dblzdsj`、`cassetnum`、`cmemo`、`cdefine1` 到 `cdefine16`。制单人（登录操作员姓名）和日期（登录日期）由桥填。编码已存在 409。响应 `{"ok":true,"archive":"equipment","code"}`。写入策略里归 `archives`。
 - 修改 400「设备台账的 U8 官方导入（EAI eqdata）只支持新增，修改请在 U8 客户端处理」；删除 400「档案 equipment 不支持删除，请在 U8 客户端处理」。
+
+### 固定资产变动单 `fa/changes/create`
+
+为一张在用的固定资产卡片新增变动单（U8「固定资产 → 变动单」）：U8 在卡片上生成新版本，记录变动前后的值。经 U8 官方 EAI 组件 `EAIFaCards.clsFaVouchers.Transact` 直接调用（分发器 `ProcessEx` 对变动单不可用），由 U8 自己提交。
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `card` / `asset_no` | 二选一 | 卡片编号 / 资产编号，按卡片当前版本变动。U8 只按资产编号定位变动单：卡片的资产编号为空或同时被其他卡片使用时 409，请在 U8 客户端处理（给 `card` 同样要查） |
+| `change_type` | 是 | U8 的变动类型 1 到 13；**目前只办理 1 原值增加、2 原值减少、11 计提减值准备**（现场实测通过），其余类型 409，见下 |
+| `value` | 是 | 变动金额（文本）：大于 0，最多 2 位小数；11 的金额记在减值准备上，不改原值 |
+| `reason` | 是 | 变动原因，最多 200 个字符 |
+| `site_after`、`handler`、`currency`、`exchange_rate` | 否 | 变动后存放地点（50）、经手人（20，缺省登录操作员）、币种名称（8，缺省本位币）、汇率（缺省 1，要同时给 `currency`） |
+
+- 使用部门和资金来源比例沿用卡片当前版本。
+- 变动日期和期间取固定资产当前期间：请求的 `date` 在该期间内用 `date`，落在期间之外取期间的第一天或最后一天，不由调用方另选。
+- 同一张卡片同一期间可以连续做多张变动单（含同类型）；原值减少可以冲回原值增加。
+- **其他变动类型一律 409 `state_mismatch`「该变动类型暂不支持经接口办理，请在 U8 客户端操作」**（先于登录和其他字段校验）：部门转移（3）实测被 U8 组件回「BOF 或 EOF 中有一个是“真”…」，转回减值准备（12）回「未设置对象变量或 With block 变量」，使用状况（4）等其余类型未在现场验证。某个类型验证通过后才会开放。
+- 响应 `{ok, card, asset_no, change_no, change_type, period, version}`：`change_no` 是新变动单号（`fa_Vouchers.sNum`），`version` 是卡片新版本号（`fa_Cards.lOptID`）。调用后在新连接上回读新变动单和新版本，回读不到 504 `outcome_unknown`（先用 `reports/fa_changes` 核对，不要直接重发）。
+- 拒绝：404 `not_found` 卡片不存在；409 `period_closed` 固定资产当前期间已结账；409 `state_mismatch` 变动类型暂不支持、卡片已减少、卡片是固定资产当前期间新增的（「本期新增的资产请直接修改卡片」，U8 不允许对当月原始录入或新增的资产做变动业务）、卡片的资产编号为空或同时被其他卡片使用、读不到固定资产当前期间；409 `u8_rejected` U8 在组件里拒绝（原文带回）。
+- 没有撤销：U8 的 EAI 不提供变动单删除（`proc=delete` 回 710「固定资产模块暂不提供delete功能」）。**删除变动单（`FA1606`）在 U8 客户端做**，计提减值准备（11）没有可用的转回（12 暂不支持），要撤销同样在客户端删除这张变动单；资产减少同样在客户端。
+- 功能权限 `FA1602`（变动单增加，与卡片新增 `FA1502` 独立）；数据权限：卡片全部版本的全部使用部门都在授权内（403）。
+- 写入策略归 (`fa_card`, `fa_change`)：放行卡片新增、撤销（`fa_card` 的 `create`、`delete`）不连带放行本路由；只读账套 403 `account_read_only`，没有只读例外。支持预演（`validate`：核对卡片、期间后停在 U8 组件之前，`detail.fa_change`）和幂等键，锁键是卡片（`arc:fa_card:<编码>`）。
 
 ## 16. 列表和现存量
 
@@ -2707,7 +2827,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 403 | `account_not_allowed` | 账套不在 `allowedAccounts` |
 | 403 | `account_read_only` | 账套在 `readOnlyAccounts` 里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中 `readOnlyExceptions`（档案 op，或单据 op + `voucher`）的除外 |
 | 403 | `feature_disabled` | 第二级写入（复现 U8 界面 SQL 的写入）而桥的 `enableReplicatedWrites` 未打开（缺省），账套在 `testAccounts` 里也一样；登录 U8 之前拒绝 |
-| 403 | `test_account_only` | 第二级写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝。第二级写入包括：月末结账（`periods/close`，§31）、存货核算记账、期末处理和制单（`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`，§32）、期初记账和期初单据（`openings/post`、`openings/arap`，§29）、库存期初结存单、坏账、汇兑损益、应付票据、总账取消记账和自动转账（§14）。完整清单见 limitations.md；采购手工结算是第一级写入 |
+| 403 | `test_account_only` | 第二级写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝。第二级写入包括：月末结账（`periods/close`，§31）、存货核算记账、期末处理、制单和暂估成本录入（`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`，§32）、期初记账和期初单据（`openings/post`、`openings/arap`，§29）、库存期初结存单、坏账、汇兑损益、应付票据、总账取消记账和自动转账（§14）。完整清单见 limitations.md；采购手工结算是第一级写入 |
 | 403 | `write_not_allowed` | 写入策略没有放行这个账套的这类写入，`detail` 带 `type`、`op`；登录 U8 之前拒绝（见 configuration.md） |
 | 403 | `operator_not_allowed` | 写入策略不允许这个操作员在此账套写入 |
 | 403 | `no_permission` | 写操作：操作员没有对应的 U8 功能权限（总账、档案写入、生产订单关闭和打开等），或记录不在数据权限内。读路由：没有该功能权限，或单张单据、档案不在数据权限内（§22） |
@@ -4255,12 +4375,14 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `vouchers/create`、`update`、`delete`、`verify`、`close`、`lock`、`generate` | 除右列以外的全部单据类型和操作，包括：生产订单的关闭、打开；报检单（`qm_*_inspect`）的生单；期初结存单（`stock_opening`）的删除、审核、弃审；供应商退款、客户退款、无来源销售出库、采购手工结算、红冲蓝字发票、参照退货申请单生成退货单 | 期初结存单的新增（EAI 导入）；生产订单的新增、修改、删除、审核、弃审、参照销售订单生单；物料清单的全部写操作；检验单（`qm_*_check`）的生单、删除；不良品处理单（`qm_*_reject`）的生单、审核、弃审、删除；报检单的删除（含删除前的弃审）；报检单（`qm_*_inspect`）的弃审；其他报检单（`qm_other_inspect`）的新增、审核、弃审、删除；其他检验单（`qm_other_check`）的生单、审核、弃审、删除；退货申请单（`sale_return_apply`）的新增、修改、删除、审核、弃审 |
 | `gl/vouchers/*` | `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete`、`unpost` | `create`、`update`、`post`、`reverse`、`copy` |
 | `gl/transfer/pnl`、`gl/transfer/custom` | — | 全部：停在凭证导入之前，分录在 `detail.transfer` |
+| `gl/transfer/fx` | — | 全部：U8 组件算完停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）的新增、修改、删除；币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）的修改、删除 | 其余走 EAI 的档案（含原因码 `reason`）；币种、凭证类别、汇率、供应商联系人的新增；客户联系人（`customer_contact`） |
 | `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company` | — | 全部（SQL，不走 EAI） |
 | `vouchers/head_fix`、`vouchers/so_defines` | — | 全部（SQL，不走单据修改） |
 | `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
 | `vouchers/change` | 全部（发货单、销售订单、采购订单） | — |
 | `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
+| `archives/person_operator` | 全部：真实写入并回读，提交前回滚 | — |
 | `workflow/*` 写操作 | — | `submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` |
 | `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete` | `voucher`：桥算完分录、停在凭证导入之前，计划的凭证在 `detail` 里 |
 | `openings/post` | `post`、`unpost` | — |
@@ -4268,6 +4390,8 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `periods/close` | `close`、`reopen`（含 `through`） | — |
 | `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel` | — |
 | `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers` |
+| `ia/estimate_cost` | 全部：事务里真写、回读，提交前回滚 | — |
+| `fa/changes/create` | — | 全部：核对卡片、期间后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本 |
 | `arap/writeoff/auto` | — | —（`plan`，见上） |
 
 `intercompany/generate_buyer`（仅 API）缺省就是预演，模式同买方的 `vouchers/generate`。
@@ -4970,6 +5094,27 @@ U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：<U8 原文>」
 响应：`{"ok": true, "acc": "801", "pz_id": "2026IA0000000000001", "deleted": true, "voucher": {"year": 2026, "period": 9, "sign": "转", "no": 31}}`。
 
 客户端命令：`ia-voucher --id 09:1001 --id 3201:1002 --merge all` 或 `ia-voucher --month 9 --types 09,11`（`--sign`、`--digest`、`--voucher-date`）、`ia-voucher-delete --pz-id 2026IA0000000000001`；`--dry-run`、`--idempotency-key` 同其他写命令。
+
+### 存货核算暂估成本录入 `ia/estimate_cost`
+
+写路由，第二级写入。给未记账、未结算的普通采购入库单行录入暂估的不含税单价和金额，在正常单据记账之前做（U8「存货核算 → 暂估成本录入」，窗体 `frmBatchInputPUCost`，授权 `IA0020`）。U8 没有对应的组件，窗体自己执行一组 UPDATE 加存储过程 `Pu_WBRkdCostPrice`，桥照它的语句在请求连接的一个事务里执行（依据见 u8-notes.md）。
+
+请求 `{"lines": [{"inbound_line": 9, "unit_cost": "7.89825", "amount": 631.86}], "expect": [{"inbound_line": 9, "unit_cost": "7.5", "amount": "600"}]}`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `lines` | 必填，1 到 200 行，入库单行不能重复。`inbound_line` 是采购入库单行 ID（`RdRecords01.AutoID`，正整数）；`unit_cost` 是不含税单价，大于等于 0 的数字或数字文本，最多 12 位整数、最多 10 位小数，原样写入（请按账套的存货单价小数位给，接口不取整、不比较）；`amount` 是不含税金额，最多 4 位小数，省略按单价 × 数量四舍五入到分，给了就原样写入，不与单价 × 数量比较 |
+| `expect` | 可选。改前的 `{inbound_line, unit_cost?, amount?}`，只检查列出的行（必须在 `lines` 里）；`unit_cost`、`amount` 不写或写 `null` 表示当前为空；与当前值不符 409 `state_mismatch`，`error.detail.current` 给当前的 `inbound_line`、`unit_cost`、`amount` |
+
+语句和顺序同 U8 窗体：入库单表头 `cMemo` 自赋值（只为推进表头 `ufts`）；行上写 `iUnitCost`、`faCost`（暂估单价）、`iPrice`（不含税金额）和 `iAPrice`（暂估金额，与 `iPrice` 一致：窗体列表里的暂估行两者恒等）；`Pu_WBRkdCostPrice` 按单价和金额重算该行的 `iTaxPrice`、`iSum`、`iOriMoney`、`iOriSum`、`iOriTaxPrice`、`iOriCost`、`iOriTaxCost`（和跟踪入库的 `mainbatch.iunitcost`）。只写这些列。一个事务里：先按表头 `ID` 升序对表头 `UPDLOCK`，再按 `AutoID` 升序对行 `UPDLOCK`（同 U8 和其他路由的先表头后表体）→ 数据权限（仓库、存货，403）→ 闸门（含汇率必须为正、扣税类别不为 0 时税率不能是 100，免得存储过程除零）→ 存货核算月份 → `expect` → 证明可恢复 → 写 → 回读核对 → 提交；提交后新连接再回读。写前先把当前有值的行按同一套语句写回一遍，相关列必须与原样完全相同（保证用 `previous` 能恢复），否则 409（该行的税额等列不是按 U8 同一规则算出的，请在 U8 客户端改）。预演 `rollback`（事务里真跑、回读，提交前回滚）。
+
+拒绝：404 `not_found` 入库单行不存在；409 `state_mismatch` 已记账（行上有记账人）、已有采购结算（`iSQuantity` 不为 0 或有结算行 `PurSettleVouchs`）、「该入库单不支持接口录入暂估成本」（不是采购入库单、业务类型不是普通采购、赠品、副产品或委外加工、不核算存货的仓库或行、币种没有币种档案、有 `ST_RdRecords_bak` 备份行、数量不为正；受托代销虚拟入库 VMI 和委外加工的语句 U8 字符串里无法确定，不支持）、`expect` 不符、当前值无法保证恢复；409 `period_closed` 单据日期所在的存货核算月份已结账；409 `u8_rejected` 存储过程没有返回成功（`@iError` 不是 1）或写后核对不一致（已回滚）；400 金额或单价 × 数量超出范围；403 `no_permission`。提交后回读不一致 504 `outcome_unknown`（先按入库单行核对再决定是否重发）。
+
+响应 `{"ok": true, "lines": [{"inbound_line": 9, "code": "0000000001", "unit_cost": 7.89825, "amount": 631.86, "previous": {"unit_cost": null, "amount": null}}]}`，顺序同请求；`code` 是入库单号，`previous` 是改前的单价和金额（从未录入为 `null`，响应里的 `null` 保留）。恢复：把 `previous` 作为 `unit_cost`、`amount` 再调一次（可带 `expect` 为刚写入的值），各列回到原样；改前没有值（`previous` 为 `null`）的行要清空只能在 U8 客户端做。
+
+功能权限「暂估成本录入」`IA0020`（不连带单据记账 `IA2004` 等）；数据权限按入库单仓库和行存货。写入分类 `(ia, estimate_cost)`，放行 `ia` 的 `post`、`close` 等不连带放行本路由；只读账套 403 `account_read_only`，没有只读例外。另收幂等键（§20）。锁键 `period:ia`（与存货核算记账、期末处理、月末结账串行）和每行 `ia:estimate:<AutoID>`，另持全局写闸门。审计动作 `ia_estimate_cost`。
+
+客户端命令：`ia-estimate-cost --line 9=7.89825 --line 3=2:10.5 --expect 3=`（`LINE=COST[:AMOUNT]`，`--expect` 的 `LINE=` 表示当前为空）；`--dry-run`、`--idempotency-key` 同其他写命令。
 
 ## 33. 公司间接口（仅 API）
 

@@ -11,6 +11,7 @@ from co.client.u8co_fa_write import (  # 固定资产卡片、设备台账
     EQ_ARCHIVE,
     EQ_CODE_LIMIT,
     FA_DELETE_ARCHIVES,
+    FA_UPDATE_ARCHIVES,
     FA_WRITE_ARCHIVES,
     NO_TEMPLATE_ARCHIVES,
     NO_UPDATE_TEXT,
@@ -75,7 +76,9 @@ GL_ARCHIVES = ("currency", "voucher_sign")
 _SQL_RW = (*GL_ARCHIVES, *PARTNER_WRITE_ARCHIVES, EXCH_ARCHIVE)
 _SQL_ARCHIVES = (*_SQL_RW, *SA_WRITE_ARCHIVES)
 WRITE_ARCHIVES = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_WRITE_ARCHIVES)
-UPDATE_ARCHIVES = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE)
+UPDATE_ARCHIVES = (
+    *ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_UPDATE_ARCHIVES
+)
 DELETE_ARCHIVES = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_DELETE_ARCHIVES)
 _PROJECT_CLASS = re.compile(r"^[0-9A-Za-z]{1,2}\Z")
 # 单据列表里取布尔值的过滤键，其余都是字符串。
@@ -125,6 +128,8 @@ class ArcRecord:
     code: str
     fields: Any = field(default_factory=dict)
     template: str = ""
+    # 只给 fa_card 的修改：要改的字段修改前的值（字段名 → 值），与当前值不符 409。
+    expect: Any = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +221,10 @@ class U8CoGlArcMixin:
             raise ValueError(NO_UPDATE_TEXT.get(record.archive, "该档案不支持修改，请删除后重新新增"))
         fields = _arc_keyed(call, record.archive, record.code, UPDATE_ARCHIVES)
         fields["fields"] = _arc_fields(record.fields, True)
+        if record.expect is not None:
+            if record.archive not in FA_UPDATE_ARCHIVES:
+                raise ValueError("只有 fa_card 的修改支持 expect")
+            fields["expect"] = _arc_expect(record.expect)
         return self.call("/v1/archives/update", with_key(fields, idempotency_key))
 
     def arc_delete(self, call: U8Call, archive: str, code: str) -> dict[str, Any]:
@@ -398,6 +407,16 @@ def _arc_fields(values: object, updating: bool) -> dict[str, Any]:
         raise ValueError("不能修改档案编码")
     if updating and not values:
         raise ValueError("没有要修改的内容")
+    return dict(values)
+
+
+def _arc_expect(values: object) -> dict[str, str]:
+    """fa_card 修改的 expect：字段名 → 修改前的值（字符串，空值写空串）。"""
+    if not isinstance(values, dict) or not values:
+        raise ValueError("expect 必须是非空对象")
+    for key, value in values.items():
+        if type(key) is not str or key == "" or type(value) is not str:
+            raise ValueError("expect 的键必须是字段名、值必须是字符串（当前为空写空串）")
     return dict(values)
 
 

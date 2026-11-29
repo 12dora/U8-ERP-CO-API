@@ -308,12 +308,13 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `gl-update` | `--period` `--sign` `--no` `--file`，整张替换 |
 | `gl-list` | `--period-from` `--period-to`，可选 `--sign` `--date-from` `--date-to` `--maker` `--state all\|unaudited\|audited\|posted\|void` `--after` `--limit`（最多 200） |
 | `arc-get` / `arc-delete` | `--archive` `--code`。档案种类、可写性和复合编码的写法见下文 |
-| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。`user_define`、`customer_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），`pay_agreement` 的 `fields` 键是表列名（`cName` 等） |
+| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。`user_define`、`customer_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），`pay_agreement` 的 `fields` 键是表列名（`cName` 等）。`fa_card` 的修改只收 `name`、`spec`、`location`、`keeper`，文件可再带 `expect`（要改的字段修改前的值）：`{"fields":{"name":"新名称"},"expect":{"name":"旧名称"}}` |
 | `arc-customer-person` | `--code` `--person`，可选 `--expect`。只改客户专管业务员；条件满足时一并改分管部门并同步 `Customer_Auth`。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-fields` | `--code` `--file`，文件 `{"fields":{"abbrname":"…","contact":"…"},"expect":{...}}`（键为 `customer_fields` 白名单，见 API 参考；`expect` 可选，建议带上）。只改请求里列出的客户列。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address` | `--code` `--address` `--file`，文件 `{"fields":{"code","name","unit","default"},"expect":{...}}`（改 `name` / `unit` / `default` 时 `expect` 必填）。只改客户已有收货地址。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-add` | `--code` `--address` `--file`，文件 `{"fields":{"name","unit","default"}}`（`name` 必填）。给客户新增一个收货地址；同编码内容一致的重放不写库。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-delete` | `--code` `--address` `--file`，文件 `{"expect":{"name","unit","default"}}`（三项必填）。删除客户的一个收货地址（用于回滚新增）；被单据引用、或是默认地址且还有其它地址时被拒。写命令，可加 `--dry-run`、`--idempotency-key` |
+| `arc-person-operator` | `--person` `--user`（被对应的操作员，不是登录用的 `--operator`）`--action link\|unlink`。建立或解除人员与操作员的对应（只写账套库的对应表；已有对应要先解除）。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-person-salesperson` | `--code` `--salesperson true\|false`，可选 `--dept` `--valid-date` `--expect true\|false`（`--dept`、`--valid-date` 只在设为业务员时给）。设置或取消人员的业务员身份（取消时 U8 删除业务员档案，已在总账辅助核算中使用的人员被拒）。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-list` | `--archive`，可选 `--code-prefix` `--name-like` `--changed-since` `--after` `--limit`（最多 500）；`project` 另可 `--project-class`；`exchange_rate` 另可 `--currency`（币种名称）、`--fiscal-year`（省略时取登录日期的年份）；`fa_card` 另可 `--type-code` `--dept-code` `--include-disposed` |
 | `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
@@ -383,6 +384,8 @@ doc = client.load_voucher(call, "sale_order")
 | `close_period(call, PeriodClose(module, fiscal_year, period, action="close", through=False))` | 月末结账（`action="reopen"` 取消；`through=True` 时 `module` 写空串）。`PeriodClose` 在 `co.client.u8co_periods` |
 | `ia_post(call, IaMonth(fiscal_year, period, action, on_uncosted=""))`、`ia_period_end(call, IaMonth(fiscal_year, period, action))` | 存货核算记账（`post` / `unpost`，`on_uncosted` 为 `refuse` / `skip` 或空串）、期末处理（`run` / `cancel`）。`IaMonth` 在 `co.client.u8co_ia` |
 | `ia_voucher(call, IaVoucherAsk(ids=((type, id), …) 或 month=M, types=(), merge="", sign="", digest="", voucher_date=""))`、`ia_voucher_delete(call, pz_id)` | 存货核算制单（`merge` 为 `per_bill` / `all` 或空串）、取消制单。`IaVoucherAsk` 在 `co.client.u8co_ia_voucher` |
+| `ia_estimate_cost(call, lines, expect=())` | 存货核算暂估成本录入（第二级写入）：`lines` 是 `IaEstimateLine(inbound_line, unit_cost, amount=None)` 的列表（`co.client.u8co_ia_estimate`），`expect` 是改前的值；命令行 `ia-estimate-cost --line LINE=COST[:AMOUNT] --expect LINE=COST:AMOUNT` |
+| `fa_change_create(call, FaChangeAsk(change_type, reason, card="" 或 asset_no="", value="", site_after="", handler="", currency="", exchange_rate=None))` | 固定资产变动单新增（目前只办理 `change_type` 1 原值增加、2 原值减少、11 计提减值准备，`value` 是金额；其余类型桥回 409）。`FaChangeAsk` 在 `co.client.u8co_fa_change`；命令行 `fa-change` |
 | `workflow_state`、`workflow_history`、`workflow_tasks`、`workflow_submit`、`workflow_withdraw`、`workflow_approve`、`workflow_disagree`、`workflow_return`、`workflow_abandon`、`workflow_resubmit` | 审批流 |
 | `gl_load`、`gl_list(GlQuery)`、`gl_create(GlDraft)`、`gl_update(GlKey, GlDraft)`、`gl_op` | 总账凭证。`gl_op` 的动作为 `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete` |
 | `gl_digest(GlDigestQuery)` | 总账凭证摘要：按期间返回每张凭证的指纹 |

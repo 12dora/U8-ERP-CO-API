@@ -17,6 +17,7 @@ from pathlib import Path
 from u8co_api import co_routes
 from u8co_api.co_routes import co_document, describe
 from u8co_api.co_routes_arap_proc import TAG_ARAP_PROC
+from u8co_api.co_routes_fa_change import TAG_FA
 from u8co_api.co_routes_mgmt import TAG_MGMT  # 经营管理查询
 from u8co_api.co_routes_openings import TAG_OPENING
 from u8co_api.co_routes_gl_arc import TAG_ARC, TAG_GL, TAG_STOCK
@@ -46,6 +47,7 @@ TAG_NOTES = (
     (TAG_OPENING, "采购、存货核算期初记账和取消期初记账；应收、应付期初单据。" + _TIER2),
     (TAG_PERIOD, "各模块的月末结账、取消结账和逐月结账。" + _TIER2),
     (TAG_IA, "存货核算的正常单据记账、恢复记账、期末处理和取消期末处理。" + _TIER2),
+    (TAG_FA, "固定资产变动单新增：原值增减、部门转移、使用状况等 13 种变动；变动单删除在 U8 客户端。"),
     (TAG_ARAP_PROC, "应收冲应付、应付冲应收、并账、红票对冲、汇兑损益，及其取消和制单。" + _TIER2),
     (TAG_MGMT, "多账套的月结状态、利润表、销售毛利、往来账期、资金存货和概览，可合并抵销。\n\n另需经营管理权限。"),
     (TAG_STATS, "接口调用的次数、错误和耗时统计，以及通用报表转专用接口的候选。只读。\n\n另需调用统计权限。"),

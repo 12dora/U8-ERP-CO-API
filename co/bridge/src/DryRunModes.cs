@@ -91,6 +91,10 @@ namespace U8Co
             // 取消制单整笔在事务里，回滚。
             Add(list, "ia/voucher", Any, Any, Any, Validate);
             Add(list, "ia/voucher/delete", Any, Any, Any, Rollback);
+            // 存货核算暂估成本录入：请求连接上的 SQL 和存储过程，没有自行提交，提交钩子回滚。
+            Add(list, "ia/estimate_cost", Any, Any, Any, Rollback);
+            // 固定资产变动单新增：EAI 组件 Transact 自行提交，检查做完停在调用之前（validate）。
+            Add(list, "fa/changes/create", Any, Any, Any, Validate);
             return list;
         }
 
@@ -207,6 +211,11 @@ namespace U8Co
             // 期间损益结转、自定义转账：算完、校验完停在凭证导入之前（GlTransfer.Preview）。
             Add(list, "gl/transfer/pnl", Any, Any, Any, Validate);
             Add(list, "gl/transfer/custom", Any, Any, Any, Validate);
+            // 汇兑损益结转：组件算完、分录核对完停在 U8 应用服务保存之前（GlFx.Preview）。
+            Add(list, "gl/transfer/fx", Any, Any, Any, Validate);
+            // 凭证整理、总账选项修改：U8 总账 .NET 组件自己提交，闸门和计划做完停在组件之前（GlCompact、GlOptions.Preview）。
+            Add(list, "gl/vouchers/compact", Any, Any, Any, Validate);
+            Add(list, "gl/options", Any, Any, Any, Validate);
         }
 
         // 档案的「类型」列是 archive。项目、客户 / 供应商银行是桥自己的 SQL；币种、凭证类别的修改删除是 SQL，新增走 EAI 式组件；
@@ -219,6 +228,8 @@ namespace U8Co
             }
             // 人员设置 / 取消业务员（ArcSalesperson）：校验完停在 EAI 之前。
             Add(list, "archives/" + ArcSalesperson.Op, Any, Any, Any, Validate);
+            // 人员对应操作员（ArcPersonOperator）：受控 SQL 照常写、回读，提交钩子回滚（rollback）。
+            Add(list, "archives/" + ArcPersonOperator.Op, Any, Any, Any, Rollback);
             string[] ops = new string[] { "archives/create", "archives/update", "archives/delete" };
             AddMany(list, ops, "project", Any, Rollback);
             AddMany(list, ops, "customer_bank", Any, Rollback);
@@ -233,6 +244,8 @@ namespace U8Co
             AddMany(list, ops, "pay_agreement", Any, Rollback);
             AddMany(list, new string[] { "archives/update" }, "user_define", Any, Rollback);
             AddMany(list, new string[] { "archives/update" }, "customer_inventory", Any, Rollback);
+            // 固定资产卡片修改（FaCardEdit）：受控 SQL 照常写、回读，提交钩子回滚；新增、撤销新增走 EAI（下面的 validate）。
+            AddMany(list, new string[] { "archives/update" }, "fa_card", Any, Rollback);
             AddMany(list, ops, Any, Any, Validate);
         }
 

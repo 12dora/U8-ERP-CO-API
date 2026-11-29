@@ -45,8 +45,8 @@ def test_names_open_only_the_new_operations() -> None:
     assert "fa_card" in get_args(WriteArchiveName) and "fa_card" in get_args(DeleteArchiveName)
     assert "equipment" in get_args(WriteArchiveName) and "equipment" in get_args(ReadArchiveName)
     assert "equipment" not in get_args(DeleteArchiveName)
-    for archive in ("fa_card", "equipment"):
-        assert archive not in get_args(UpdateArchiveName)
+    assert "fa_card" in get_args(UpdateArchiveName)  # 只改 name、spec、location、keeper
+    assert "equipment" not in get_args(UpdateArchiveName)
     assert "fa_change" not in get_args(CreateType)  # 变动单在 U8 客户端录入
     spec = _spec()
     assert "equipment" in _enum(spec, "ArcListIn", "archive")
@@ -115,7 +115,6 @@ def test_archive_create_rejects_before_the_bridge(body: dict) -> None:
 
 
 _REFUSALS = (
-    ("update", _auth(archive="fa_card", code="FA-9002", fields={"name": "x"}), FA_CARD_NO_UPDATE),
     ("update", _auth(archive="equipment", code="EQ-0001", fields={"name": "x"}), EQ_NO_UPDATE),
     ("delete", _auth(archive="equipment", code="EQ-0001"), EQ_NO_DELETE),
 )
@@ -131,8 +130,48 @@ def test_unsupported_archive_ops_use_the_bridge_text(op: str, body: dict, text: 
     assert fake.calls == []
 
 
+def test_card_update_forwards_fields_and_expect() -> None:
+    fake = _FaBridge()
+    body = _auth(archive="fa_card", code="FA-9002", fields={"name": "新名称", "location": ""}, expect={"name": "旧名称", "location": ""})
+    done = _client(fake).post(_ARC + "update", json=body)
+    assert done.status_code == 200, done.text
+    path, sent = fake.calls[-1]
+    assert path == "/v1/archives/update"
+    assert (sent["fields"], sent["expect"]) == ({"name": "新名称", "location": ""}, {"name": "旧名称", "location": ""})
+
+
+_UPDATE_REJECTS = (
+    _auth(archive="fa_card", code="FA-9002", fields={"original_value": 1}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": "x", "dept_code": "D901"}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": ""}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": "名" * 256}),
+    _auth(archive="fa_card", code="FA-9002", fields={"location": "址" * 51}),
+    _auth(archive="fa_card", code="FA-9002", fields={"keeper": "人" * 21}),
+    _auth(archive="fa_card", code="FA-9002", fields={"spec": "a\nb"}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": 5}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": "x"}, expect={"spec": "y"}),
+    _auth(archive="fa_card", code="FA-9002", fields={"name": "x"}, expect={"name": None}),
+    _auth(archive="department", code="D901", fields={"cDepName": "x"}, expect={"cDepName": "y"}),
+)
+
+
+@pytest.mark.parametrize("body", _UPDATE_REJECTS)
+def test_card_update_rejects_before_the_bridge(body: dict) -> None:
+    fake = _FaBridge()
+    denied = _client(fake).post(_ARC + "update", json=body)
+    assert denied.status_code in (400, 422), denied.text
+    assert fake.calls == []
+
+
+def test_card_update_value_fields_use_the_change_voucher_text() -> None:
+    denied = _client(_FaBridge()).post(_ARC + "update", json=_auth(archive="fa_card", code="FA-9002", fields={"original_value": 1}))
+    error = denied.json()["error"]
+    assert error["message"].startswith(FA_CARD_NO_UPDATE) and error["field"] == "fields.original_value"
+
+
 def test_write_policy_classifies_fa_card_by_its_own_type() -> None:
     body = {"acc": "803", "operator": "op001", "archive": "fa_card"}
-    assert (classify("co:archives/create", body).type, classify("co:archives/delete", body).type) == ("fa_card", "fa_card")
+    for op in ("create", "update", "delete"):
+        assert classify("co:archives/" + op, body).type == "fa_card"
     other = classify("co:archives/create", dict(body, archive="equipment"))
     assert (other.type, other.op) == ("archives", "create")

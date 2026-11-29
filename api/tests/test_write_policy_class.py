@@ -11,7 +11,8 @@ from u8co_api.write_policy_parse import OP_NAMES
 
 _WRITE_ROUTES = sorted(action.removeprefix("co:") for action, level in ACCESS.items() if level == WRITE)
 _READ_ROUTES = sorted(action.removeprefix("co:") for action, level in ACCESS.items() if level == READ)
-_FAMILIES = {"gl", "archives", "arap", "notes", "openings", "periods", "ia", "sale_order", "dispatch", None}
+# fa_card：固定资产卡片的写入类型（卡片新增、撤销另按它分类），变动单新增 fa/changes/create 同属这一类。
+_FAMILIES = {"gl", "archives", "arap", "notes", "openings", "periods", "ia", "sale_order", "dispatch", "fa_card", None}
 
 
 def test_every_write_route_classifies() -> None:
@@ -88,6 +89,31 @@ def test_type_and_op(route: str, payload: dict, expected: tuple[str, str]) -> No
     assert info is not None
     assert (info.type, info.op) == expected
     assert (info.acc, info.operator) == ("801", "op001")
+
+
+# 第三波新写入各有自己的 op：放行 update 等不连带放行。
+@pytest.mark.parametrize(
+    ("route", "payload", "expected"),
+    [
+        ("ia/estimate_cost", {"lines": [{"inbound_line": 1, "unit_cost": 1}]}, ("ia", "estimate_cost")),
+        ("gl/vouchers/compact", {"period": 9}, ("gl", "compact")),
+        ("gl/options", {"items": {"bCashCode": True}}, ("gl", "options")),
+    ],
+)
+def test_wave3_ops(route: str, payload: dict, expected: tuple[str, str]) -> None:
+    test_type_and_op(route, payload, expected)
+
+
+def test_fa_card_update_is_classified_under_fa_card() -> None:
+    info = classify("co:archives/update", {"acc": "801", "operator": "op001", "archive": "fa_card"})
+    assert info is not None
+    assert (info.type, info.op) == ("fa_card", "update")
+
+
+def test_person_operator_has_its_own_op() -> None:
+    info = classify("co:archives/person_operator", {"acc": "801", "operator": "op001", "person": "P900011", "user": "op002"})
+    assert info is not None
+    assert (info.type, info.op) == ("archives", "person_operator")
 
 
 # 单列 op 的单据路由：放行 update 不连带放行（表头修正、表头自定义项、已审核单据变更）。
@@ -194,3 +220,10 @@ def test_update_with_foreign_only_line_is_flagged() -> None:
     assert (info.amount, info.amount_bad) == (Decimal("110.50"), False)
     info = classify("co:vouchers/update", {"type": "ap_payment", "lines": [{"iAmt": "100.50", "iAmt_f": "14"}]})
     assert (info.amount, info.amount_bad) == (Decimal("100.50"), False)
+
+
+# 固定资产变动单新增：与卡片新增、撤销同属 fa_card，op 单列 fa_change，放行卡片的 create、delete 不连带放行。
+def test_fa_change_is_its_own_op_under_fa_card() -> None:
+    info = classify("co:fa/changes/create", {"acc": "801", "operator": "op001", "card": "00001", "change_type": 1})
+    assert info is not None
+    assert (info.type, info.op) == ("fa_card", "fa_change")

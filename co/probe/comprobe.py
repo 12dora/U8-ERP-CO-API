@@ -11,12 +11,15 @@ from pathlib import Path
 from co.e2e.cases import load_operator
 from co.e2e.lanelock import session_lock
 from co.e2e.settings import conf
+from co.probe.comprobe_http import HTTP_KEYS, HTTP_NEED, HTTP_WRITE, check_http
+from co.probe.comprobe_net import CONNSTR, NET_KEYS, NET_NEED, NET_WRITE, check_net, check_sql_vars, check_timeout
 from co.probe.comprobe_remote import build_body, ensure_body, launch_body, probe_config, remote_ssh, upload_sources
 
 __all__ = ["build_body", "ensure_body", "launch_body", "probe_config"]
 
 _ROOT = Path(__file__).resolve().parents[2]
-_WRITE = frozenset({"call", "trans.begin", "trans.commit", "trans.rollback", "dom.set"})
+# net.new / net.call / net.set 跑 U8 的 .NET 代码，可能写库：与 call 同等对待；http.post 调 U8 自己的本机 HTTP 服务，同理。
+_WRITE = frozenset({"call", "trans.begin", "trans.commit", "trans.rollback", "dom.set"}) | NET_WRITE | HTTP_WRITE
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 _REF = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*\Z")
 # 口令占位符：只能当 call 的参数（comprobe.exe 同样只在 call 里认它），别处一律拒绝，免得 sql、set 把口令回显出来。
@@ -35,7 +38,8 @@ _KEYS = {
     # tolerate：这一步失败时照常输出错误行，然后继续后面的步骤（便于失败后再查 lastsql、回滚）；
     # 跑完后退出码为 2（不是 0）。写步骤时间预算用完的拒绝从不容忍，立即停下（退出码 1）。
     # iface：经具名（非缺省）接口调用，如 VB6 的 Implements 接口；typelib：对象给不出类型库时的类型库路径。
-    "call": {"op", "target", "method", "args", "byref", "dispatch_null", "var", "tolerate", "iface", "typelib"},
+    # timeout_s：单步超时（1–900 秒，缺省 300），到点不返回 comprobe.exe 输出错误行并以退出码 3 结束。
+    "call": {"op", "target", "method", "args", "byref", "dispatch_null", "var", "tolerate", "iface", "typelib", "timeout_s"},
     "get": {"op", "target", "prop", "var", "iface", "typelib"},
     "set": {"op", "target", "prop", "value", "iface", "typelib"},
     "dom.new": {"op", "var"},
@@ -46,11 +50,15 @@ _KEYS = {
     "dom.set": {"op", "dom", "row", "attr", "value"},
     "dom.single": {"op", "dom", "row", "var"},
     "dom.xml": {"op", "dom", "max"},
-    "sql": {"op", "query", "params", "max", "timeout_s"},
+    # var：第一行存成字典；vars {"变量":"列名"}：第一行的单个值存进变量（没有行时报错）。
+    "sql": {"op", "query", "params", "max", "timeout_s", "var", "vars"},
     "trans.begin": {"op"},
     "trans.commit": {"op"},
     "trans.rollback": {"op"},
     "lastsql": {"op"},
+    **NET_KEYS,
+    # http.post：url 只能是 http://localhost:端口/… 或 127.0.0.1；headers 的值可写 $变量；timeout_s 1–300（缺省 60）。
+    **HTTP_KEYS,
 }
 _NEED = {
     "login": ("sub",),
@@ -68,6 +76,8 @@ _NEED = {
     "dom.single": ("dom", "row", "var"),
     "dom.xml": ("dom",),
     "sql": ("query",),
+    **NET_NEED,
+    **HTTP_NEED,
 }
 
 
@@ -186,6 +196,20 @@ def _step(index: int, step: object) -> None:
         if op == "hold" and (not _is_int(step["count"]) or not 1 <= step["count"] <= 20):
             raise ValueError("count 应为 1 到 20")
         return
+    _checks(step, op)
+
+
+def _checks(step: dict, op: str) -> None:
+    if op.startswith(("net.", "dict.")):
+        check_net(step)
+        return
+    if op == "http.post":
+        check_http(step)
+        return
+    if op == "sql":
+        check_sql_vars(step)
+    if op == "call":
+        check_timeout(step)
     _forms(step, op)
 
 
@@ -270,9 +294,9 @@ def _args(value: object, secret_ok: bool) -> None:
 
 def _arg(value: object, secret_ok: bool) -> None:
     if value is None or isinstance(value, bool) or isinstance(value, (int, float, str)):
-        if value == _SECRET:
+        if value in (_SECRET, CONNSTR):
             if not secret_ok:
-                raise ValueError("$__secret 只能当 call 的参数")
+                raise ValueError("$__secret、$__connstr 只能当 call 的参数")
             return
         if isinstance(value, str) and value.startswith("$"):
             _ref(value)
@@ -364,8 +388,8 @@ def _ident(text: object) -> None:
 
 
 def _ref(text: object) -> None:
-    if text == _SECRET:
-        raise ValueError("$__secret 只能当 call 的参数")
+    if text in (_SECRET, CONNSTR):
+        raise ValueError("$__secret、$__connstr 只能当 call 的参数")
     _match(text, _REF, "需要变量引用")
 
 

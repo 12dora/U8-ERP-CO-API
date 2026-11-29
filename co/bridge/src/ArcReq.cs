@@ -32,6 +32,8 @@ namespace U8Co
         public bool IncludeDisposed;
         // 列表只返回 code、ufts（ArcListExtra，删除扫描用）。
         public bool KeysOnly;
+        // 固定资产卡片修改的当前值核对（FaCardEditReq.Parse）：字段名 → 修改前的值，没给为 null。
+        public Dictionary<string, string> Expect;
 
         public static ArcReq Parse(string op, Dictionary<string, object> body)
         {
@@ -49,6 +51,7 @@ namespace U8Co
             {
                 req.ParseFields(Field(body, "fields"));
             }
+            req.Expect = FaCardEditReq.Parse(req, Field(body, "expect"));
             if (req.Op == "create")
             {
                 req.ParseCreate(body);

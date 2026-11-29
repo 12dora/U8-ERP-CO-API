@@ -27,9 +27,11 @@ WRITE_ROUTES = frozenset(
     | {"/v1/gl/vouchers/cash_flow"}  # 现金流量录入
     | {"/v1/gl/vouchers/unpost"}  # 取消记账（测试账套）
     | {"/v1/gl/transfer/pnl", "/v1/gl/transfer/custom"}  # 期间损益结转、自定义转账（测试账套）
+    | {"/v1/gl/transfer/fx"}  # 汇兑损益结转（测试账套）
+    | {"/v1/gl/vouchers/compact", "/v1/gl/options"}  # 凭证整理、总账选项修改（测试账套）
     | _ops("/v1/archives/", "create update delete customer_person customer_fields customer_address "
         "customer_address_add customer_address_delete customer_invoice_company_add "
-        "customer_invoice_company_delete customer_invoice_company person_salesperson")
+        "customer_invoice_company_delete customer_invoice_company person_salesperson person_operator")
     | _ops("/v1/arap/", "writeoff writeoff/cancel writeoff/auto voucher voucher/delete")
     # 应收应付处理：转账、并账、红票对冲、取消处理、处理制单、汇兑损益及取消。
     | _ops("/v1/arap/", "transfer merge red_offset process/cancel process/voucher exchange_gain exchange_gain/cancel")
@@ -41,6 +43,8 @@ WRITE_ROUTES = frozenset(
     | {"/v1/periods/close"}  # 月末结账
     | {"/v1/ia/post", "/v1/ia/period_end"}  # 存货核算记账、期末处理
     | {"/v1/ia/voucher", "/v1/ia/voucher/delete"}  # 存货核算制单、取消制单（测试账套）
+    | {"/v1/ia/estimate_cost"}  # 存货核算暂估成本录入（测试账套）
+    | {"/v1/fa/changes/create"}  # 固定资产变动单新增
     | LEGACY_ROUTES
 )
 # 支持幂等键的路由就是全部写路由（桥 IdemReq.Supports = WriteGate.IsWrite），不另列清单。

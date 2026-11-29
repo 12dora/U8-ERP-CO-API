@@ -1,5 +1,5 @@
 """固定资产卡片新增、撤销本期新增（U8 官方 EAI capitalasserts），另有设备台账与拒绝路径（fa_eq_more）。
-变动单不在 API 里：已装的 U8 EAI 没有 capitalvouchers 的导入样式表，变动单、资产减少在 U8 客户端做。
+变动单新增见 fa_change（fa/changes/create，直接调 EAI 组件）；资产减少不在 API 里，在 U8 客户端做。
 
 全部在快照内，只动本用例自建的卡片，从不碰账套原有的卡片和设备。账套没启用固定资产、当前期间已结账、挑不到参照卡片时 N/A。
 登录日期一律取固定资产当前期间的可写日期（AccInformation FA dWritableDate，桥要求登录日期在固定资产当前未结账期间）；

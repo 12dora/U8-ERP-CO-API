@@ -21,11 +21,13 @@ namespace U8Co
         const string RsDir = @"EAI\XML\RsXml";
         internal static readonly CompatAsm[] Declared = new CompatAsm[]
         {
-            // 总账记账（GlPostNet.Build）：每个程序集只在一个子目录里找。
+            // 总账 .NET 组件（GlNet：记账 GlPostNet、凭证整理 GlCompact、总账选项 GlOptions）：每个程序集只在一个子目录里找。
             Asm("UFIDA.U8.GL.Dal", "LZW"),
             Asm("UFIDA.U8.GL.Rules", "LZW"),
             Asm("UFIDA.U8.U8HttpPoolContext", "LServer"),
             Asm("UFSoft.U8.Framework.LoginContext", "Framework"),
+            // 汇兑损益结转（GlFxDto.Serialize）：凭证 JSON 用 U8 自己的 Newtonsoft.Json。
+            Asm("Newtonsoft.Json", "Framework"),
             // 读许可总数（LicenseTotalsCall，在 LicenseDomain 的专用 AppDomain 里）：u8Home\Framework。
             Asm("UFSoft.U8.Framework.Login.BO", "Framework"),
             // 生产订单生单（MoGenU8 经 U8Resolve.FromU8）：按 U8Resolve.SubDirs 的顺序。

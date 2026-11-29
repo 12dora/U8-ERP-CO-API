@@ -1,12 +1,16 @@
-"""单据变更、取消货位、凭证复制与现金流量录入的客户端方法（合成一个 mixin，供 U8CoClient 继承）。"""
+"""单据变更、取消货位、凭证复制、现金流量录入、凭证整理与总账选项修改的客户端方法。
+
+合成一个 mixin，供 U8CoClient 继承。
+"""
 
 from __future__ import annotations
 
 from co.client.u8co_change import U8CoChangeMixin
 from co.client.u8co_gl_cash_flow import U8CoGlCashFlowMixin
 from co.client.u8co_gl_copy import U8CoGlCopyMixin
+from co.client.u8co_gl_net import U8CoGlNetMixin
 from co.client.u8co_position_clear import U8CoPositionClearMixin
 
 
-class U8CoDocOpsMixin(U8CoChangeMixin, U8CoPositionClearMixin, U8CoGlCopyMixin, U8CoGlCashFlowMixin):
-    """已审核单据变更、取消货位（vouchers/*），凭证复制、现金流量录入（gl/vouchers/*）。"""
+class U8CoDocOpsMixin(U8CoChangeMixin, U8CoPositionClearMixin, U8CoGlCopyMixin, U8CoGlCashFlowMixin, U8CoGlNetMixin):
+    """单据变更、取消货位（vouchers/*），凭证复制、现金流量、凭证整理（gl/vouchers/*），总账选项（gl/options）。"""

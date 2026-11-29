@@ -7,9 +7,10 @@ namespace U8Co
     internal static partial class Requests
     {
         // 存货核算的路由：记账、期末处理（IaReq），制单、取消制单（IaVoucherReq，ids 里各项自带存货核算单据类型）。都不带 type、id。
+        // 另含固定资产变动单新增（FaChangeReq，同样不带 type、id；放在这里是 IsLedgerRoute 的圈复杂度已到上限）。
         static bool IsIaRoute(string path)
         {
-            return IaReq.IsPath(path) || IaVoucherReq.IsPath(path);
+            return IaReq.IsPath(path) || IaVoucherReq.IsPath(path) || FaChangeReq.IsPath(path) || IaEstimateReq.IsPath(path);
         }
 
         // 不是这两条路由返回 false，不动任务。

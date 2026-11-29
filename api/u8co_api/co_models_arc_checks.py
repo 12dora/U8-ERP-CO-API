@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from u8co_api.co_fa_card_write import check_fa_write
+from u8co_api.co_fa_card_write import check_fa_update, check_fa_write
 from u8co_api.co_models_arc_partner import check_partner_write
 from u8co_api.co_models_arc_rw import check_code_tag, check_exch_write, check_gl_write, is_gl_archive
 from u8co_api.co_models_arc_sa import check_sa_write
@@ -49,3 +49,4 @@ def check_update_fields(archive: str, code: str, fields: dict[str, Any]) -> None
     check_sa_write(archive, fields, None, False)
     check_partner_write(archive, code, fields, False)
     check_exch_write(archive, code, fields, False)
+    check_fa_update(archive, fields)  # 固定资产卡片只改 name、spec、location、keeper

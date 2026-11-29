@@ -23,6 +23,8 @@ namespace U8Co
             all.AddRange(Ops);
             // 人员设置 / 取消业务员（ArcSalesperson）不是客户路由，不进 Ops（不带客户锁、客户权限和只读例外）。
             all.Add(ArcSalesperson.Op);
+            // 人员对应操作员（ArcPersonOperator）同理。
+            all.Add(ArcPersonOperator.Op);
             return all.ToArray();
         }
 

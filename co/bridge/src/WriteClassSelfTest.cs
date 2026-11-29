@@ -22,6 +22,7 @@ namespace U8Co
             new string[] { IaReq.PeriodEndPath, "ia", IaReq.TestOnly },
             new string[] { IaVoucherReq.Path, "ia", IaVoucherReq.TestOnly },
             new string[] { IaVoucherReq.DropPath, "ia", IaVoucherReq.DropTestOnly },
+            new string[] { IaEstimateReq.Path, "ia", IaEstimateReq.TestOnly },
             new string[] { "/u8co/v1/vouchers/create", StockOpening.KindName, StockOpening.TestOnlyText },
             new string[] { "/u8co/v1/vouchers/delete", StockOpening.KindName, StockOpening.TestOnlyText },
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.KindName, StockOpening.TestOnlyText },
@@ -48,7 +49,11 @@ namespace U8Co
             new string[] { GlUnpostReq.Path, "gl", GlUnpostReq.TestOnly },
             // 期间损益结转、自定义转账（登录前 RequestsGlTransfer、入队后 GlTransfer）。
             new string[] { GlTransferReq.PnlPath, "gl", GlTransferReq.PnlTestOnly },
-            new string[] { GlTransferReq.CustomPath, "gl", GlTransferReq.CustomTestOnly }
+            new string[] { GlTransferReq.CustomPath, "gl", GlTransferReq.CustomTestOnly },
+            // 凭证整理（登录前 RequestsGlNet.GlTestGate、入队后 GlCompact）、总账选项修改（登录前 ApplyGlOptions、入队后 GlOptions）。
+            new string[] { GlCompactReq.Path, "gl", GlCompactReq.TestOnly },
+            new string[] { GlFxReq.Path, "gl", GlFxReq.TestOnly },
+            new string[] { GlOptionsReq.Path, "gl", GlOptionsReq.TestOnly }
         };
 
         public static void Run()

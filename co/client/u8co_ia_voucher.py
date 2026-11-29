@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _int, _ymd
+from co.client.u8co_fa_change import U8CoFaChangeMixin  # 固定资产变动单新增（经本混入并入 U8CoClient，u8co_client.py 有行数上限）
+from co.client.u8co_ia_estimate import U8CoIaEstimateMixin  # 存货核算暂估成本录入（同上，经本混入并入 U8CoClient）
 from co.client.u8co_idem import with_key
 
 if TYPE_CHECKING:
@@ -43,7 +45,7 @@ class IaVoucherAsk:
     voucher_date: str = ""
 
 
-class U8CoIaVoucherMixin:
+class U8CoIaVoucherMixin(U8CoFaChangeMixin, U8CoIaEstimateMixin):
     def call(self, route: str, fields: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 

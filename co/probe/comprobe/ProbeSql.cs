@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace U8Co
 {
@@ -21,7 +23,55 @@ namespace U8Co
             object[] args = ProbeCall.Scalars(run, StepIo.List(step, "params"));
             ProbeAdo.CommandSeconds = StepIo.Has(step, "timeout_s") ? Math.Max(1, Math.Min(3600, Nums.AsInt(step["timeout_s"]))) : 45;
             List<Dictionary<string, object>> rows = ProbeAdo.Query(run.NeedConn(), sql, args, Max(step, 50));
-            EmitRows(run, step, rows);
+            List<string> written = Capture(run, step, rows);
+            EmitRows(run, step, rows, written);
+        }
+
+        // var：第一行存成 Hashtable（列名 → 值，没有行就是 null）；vars {"变量":"列名"}：第一行的单个值存进变量，
+        // 后面的步骤用 $变量 当参数（运行时挑单据号等）。vars 遇到没有行就报错。
+        static List<string> Capture(ProbeRun run, Dictionary<string, object> step, List<Dictionary<string, object>> rows)
+        {
+            List<string> written = new List<string>();
+            Dictionary<string, object> first = rows.Count > 0 ? rows[0] : null;
+            string name = StepIo.Opt(step, "var");
+            if (name != null && name.Length > 0)
+            {
+                run.Put(name, first == null ? null : new Hashtable(first));
+                written.Add(name);
+            }
+            object raw = StepIo.Raw(step, "vars");
+            if (raw == null)
+            {
+                return written;
+            }
+            Dictionary<string, object> map = raw as Dictionary<string, object>;
+            if (map == null)
+            {
+                throw new BridgeException(400, "bad_request", "vars 必须是对象");
+            }
+            if (first == null)
+            {
+                throw new BridgeException(404, "not_found", "查询没有返回行");
+            }
+            foreach (KeyValuePair<string, object> kv in map)
+            {
+                object value = Column(first, Convert.ToString(kv.Value));
+                run.Put(kv.Key, value is DBNull ? null : value);
+                written.Add(kv.Key);
+            }
+            return written;
+        }
+
+        static object Column(Dictionary<string, object> row, string column)
+        {
+            foreach (KeyValuePair<string, object> kv in row)
+            {
+                if (string.Equals(kv.Key, column, StringComparison.OrdinalIgnoreCase))
+                {
+                    return kv.Value;
+                }
+            }
+            throw new BridgeException(400, "bad_request", "查询结果没有列 " + column);
         }
 
         public static void Last(ProbeRun run, Dictionary<string, object> step)
@@ -37,7 +87,7 @@ namespace U8Co
                 conn = ProbeAdo.Open(run.ConnText);
                 object[] args = new object[] { Process.GetCurrentProcess().Id };
                 List<Dictionary<string, object>> rows = ProbeAdo.Query(conn, LastText, args, 30);
-                EmitRows(run, step, rows);
+                EmitRows(run, step, rows, null);
             }
             finally
             {
@@ -70,11 +120,20 @@ namespace U8Co
             ProbeOut.Emit(line);
         }
 
-        static void EmitRows(ProbeRun run, Dictionary<string, object> step, List<Dictionary<string, object>> rows)
+        static void EmitRows(ProbeRun run, Dictionary<string, object> step, List<Dictionary<string, object>> rows, List<string> written)
         {
             Line line = ProbeOut.Begin(run, step, true);
             line.Num("count", rows.Count);
             line.Raw("rows", ProbeOut.Rows(rows));
+            if (written != null && written.Count > 0)
+            {
+                StringBuilder buf = new StringBuilder("[");
+                for (int i = 0; i < written.Count; i++)
+                {
+                    buf.Append(i > 0 ? "," : "").Append(Line.Quote(written[i]));
+                }
+                line.Raw("written", buf.Append(']').ToString());
+            }
             ProbeOut.Emit(line);
         }
 

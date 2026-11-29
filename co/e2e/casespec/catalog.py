@@ -50,6 +50,7 @@ from co.e2e.casespec.ia_post import ia_cases
 from co.e2e.casespec.ia_opening import ia_opening_cases
 from co.e2e.casespec.live_close import live_close_cases
 from co.e2e.casespec.ia_voucher import ia_voucher_cases
+from co.e2e.casespec.ia_estimate import ia_estimate_cases
 from co.e2e.casespec.openings_arap import openings_arap_cases
 from co.e2e.casespec.openings_live import openings_live_cases
 from co.e2e.casespec.qm_reject import qm_reject_cases
@@ -89,6 +90,8 @@ from co.e2e.casespec.sale_out_trim import sale_out_trim_cases
 from co.e2e.casespec.arap_refund import arap_refund_cases
 from co.e2e.casespec.exgain_replay import exgain_replay_cases
 from co.e2e.casespec.refund_voucher import refund_voucher_cases
+from co.e2e.casespec.fa_card_edit import fa_card_edit_cases
+from co.e2e.casespec.fa_change import fa_change_cases
 from co.e2e.casespec.fa_eq import fa_eq_cases
 from co.e2e.casespec.settle_replay import settle_replay_cases
 from co.e2e.casespec.return_apply import return_apply_cases
@@ -104,6 +107,8 @@ from co.e2e.casespec.write_policy import write_policy_cases
 from co.e2e.casespec.gl_reverse import gl_reverse_cases
 from co.e2e.casespec.gl_copy import gl_copy_cases
 from co.e2e.casespec.gl_cash_flow import gl_cash_flow_cases
+from co.e2e.casespec.gl_net import gl_net_cases
+from co.e2e.casespec.gl_fx import gl_fx_cases
 from co.e2e.casespec.gl_transfer import gl_transfer_cases
 from co.e2e.casespec.mgmt_gl import mgmt_gl_cases
 from co.e2e.casespec.mgmt_sa import mgmt_sa_cases
@@ -173,8 +178,10 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += hx_cases()  # 应收 / 应付核销（取消核销自己清理，失败时 HX_CLEANUP 补偿）
     # 总账记账（不清理，快照还原）；记账、取消记账、删除（测试账套）；红字冲销（红字凭证自己删除，原凭证快照还原）。
     # 期间损益结转、自定义转账在带历史数据的账套上的核对（预演比对；重新生成的留给快照还原）。
-    # 现金流量录入（自建银行凭证，作废并删除；已结账月份只发预演）与它们合一条语句（PLR0915）。
-    later += glpost_cases() + gl_unpost_cases() + gl_reverse_cases() + gl_copy_cases() + gl_transfer_cases() + gl_cash_flow_cases()
+    # 现金流量录入（自建银行凭证，作废并删除；已结账月份只发预演）、凭证整理与总账选项修改（测试账套，自建凭证删除、选项翻回）
+    # 与它们合一条语句（PLR0915）。
+    later += (glpost_cases() + gl_unpost_cases() + gl_reverse_cases() + gl_copy_cases() + gl_transfer_cases()
+              + gl_cash_flow_cases() + gl_net_cases() + gl_fx_cases())
     later += hxa_cases()  # 应收自动核销（取消核销自己清理，失败时 HXA_CLEANUP 补偿）
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
     later += voucher_merge_cases()  # 应收合并制单（自建两张收款单，取消制单、弃审、删除自己清理）
@@ -215,7 +222,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += sale_out_trim_cases() + gl_controlled_cases() + sale_out_nosrc_update_cases() + sale_out_nosrc_cases()
     # 固定资产卡片新增 / 撤销本期新增（自建自删）、设备台账读取与新增（新设备留给快照还原）、拒绝路径（fa_eq）。
     # 与生产订单新增探查合一条语句（PLR0915）。
-    later += fa_eq_cases() + mo_probe_cases()  # 生产订单新增探查：非自制件、没有物料清单的自制件（新建的订单本步删除）
+    later += fa_eq_cases() + fa_card_edit_cases() + fa_change_cases() + ia_estimate_cases() + mo_probe_cases()  # 生产订单新增探查：非自制件、没有物料清单的自制件（新建的订单本步删除）
     # 物料清单用量精度、只送行时表头保持、改生效日期（自建版本，本步删除）；供应商退款、客户退款：新建到删除的
     # 一整轮（自建自删）、列表与读取（没有数据 N/A）；采购手工结算（配对部分数量、红蓝入库对冲、红蓝发票对冲，
     # 自建自删，只限测试账套）；采购入库参照到货单（自建订单、到货单，本步删除）。并在同一句里，build_cases 语句数有上限。

@@ -42,6 +42,7 @@ namespace U8Co
         }
 
         // U8 的 .NET API 框架依赖装在 U8 安装目录的这些子目录里；U8 自己的 exe 靠 probing 配置找到它们。这里只按短名在固定目录里找。
+        // 跑过 net.context / net.load 之后先按 ProbeNetHost 的目录（LZW、LServer 等，与桥 GlPostNet 相同）找。
         static readonly string[] U8Dirs = new string[]
         {
             @"Interop", @"UFMOM\U8APIFramework", @"EAI", @"EAI\U8M",
@@ -51,6 +52,12 @@ namespace U8Co
         static Assembly FromU8(ResolveEventArgs args)
         {
             string name = ShortName(args == null ? null : args.Name);
+            bool skip;
+            Assembly net = ProbeNetHost.Resolve(name, out skip);
+            if (net != null || skip)
+            {
+                return net;
+            }
             if (name.Length == 0 || name.StartsWith("YonYou.U8.MA.", StringComparison.Ordinal) || name.EndsWith(".resources", StringComparison.Ordinal))
             {
                 return null;
@@ -119,7 +126,8 @@ namespace U8Co
             {
                 return "";
             }
-            return Regex.Replace(message, "(?i)(Password|Pwd)\\s*=\\s*[^;\\s]*", "$1=***");
+            // 值可能带引号且含空格（Password="ab cd"）：引号里的整段一起擦掉。
+            return Regex.Replace(message, "(?i)(Password|Pwd)\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^;\\s]*)", "$1=***");
         }
 
         static void AppendLog(string text)
