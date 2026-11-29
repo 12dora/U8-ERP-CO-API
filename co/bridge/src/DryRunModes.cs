@@ -198,7 +198,8 @@ namespace U8Co
             {
                 Add(list, "gl/vouchers/" + state[i], Any, Any, Any, Rollback);
             }
-            // 新增 / 修改走 U8PzInsert.Transact，记账走 TransactionScope + VouchPostAll：都停在组件之前。
+            // 新增 / 修改经 U8 应用服务保存（glSaveViaService=false 时 U8PzInsert.Transact），记账走 TransactionScope + VouchPostAll：
+            // 都停在组件之前。
             Add(list, "gl/vouchers/create", Any, Any, Any, Validate);
             Add(list, "gl/vouchers/update", Any, Any, Any, Validate);
             Add(list, "gl/vouchers/post", Any, Any, Any, Validate);
@@ -206,7 +207,7 @@ namespace U8Co
             Add(list, "gl/vouchers/unpost", Any, Any, Any, Rollback);
             // 红字冲销：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，凭证导入不调用（同 arap/voucher）。
             Add(list, "gl/vouchers/reverse", Any, Any, Any, Validate);
-            // 复制凭证：同 create，停在 U8PzInsert.Transact 之前。
+            // 复制凭证：同 create，停在保存之前。
             Add(list, "gl/vouchers/copy", Any, Any, Any, Validate);
             // 现金流量录入：请求连接上的一个事务（GlCashFlow），组件保存、回读后走到提交点由钩子回滚。
             Add(list, "gl/vouchers/cash_flow", Any, Any, Any, Rollback);

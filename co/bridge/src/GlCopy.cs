@@ -6,10 +6,11 @@ namespace U8Co
 {
     // 复制凭证 gl/vouchers/copy：把一张凭证的分录原样复制成新的总账手工凭证（可复制多份）。
     // U8 客户端的复制是填制凭证界面里的模态窗体（ZzPz.clsPZ），没有无界面的复制组件；这里读源凭证、拼草稿，
-    // 保存走与 gl/vouchers/create 完全相同的路径（GlSave.Create → U8PzInsert.Transact，自己提交），
-    // 所以新凭证是 GL 来源、未审核、未出纳签字、未记账，凭证号由 U8 按期间和类别取。
+    // 保存走与 gl/vouchers/create 完全相同的路径（GlSave.Create → U8 应用服务 voucher/SaveVoucher，自己提交），
+    // 所以新凭证是 GL 来源、未审核、未出纳签字、未记账，凭证号同新增（自动编号 U8 取，手工编号桥取本期该类别最大号 + 1）。
+    // 每份发送前查本请求剩余时间（GlSaveSvc.SaveSeconds），不够时这一份不发送，按 Partial 报已生成的。
     // 源凭证可以是已审核、已记账、已签字或其它模块生成的（只读不改）；已作废的 409。
-    // 一份一次 Transact，顺序保存；第 2 份起失败时前面的凭证已提交，错误里列出（见 Partial）。
+    // 一份保存一次，顺序保存；第 2 份起失败时前面的凭证已提交，错误里列出（见 Partial）。
     // 新增的全部检查都照 create（期间未结账、科目末级未封存、辅助核算、现金流量平衡、制单序时、操作员权限）。
     internal static class GlCopy
     {
@@ -36,7 +37,7 @@ namespace U8Co
             return ApiResult.Ok(Body(source, target, made));
         }
 
-        // 一份一次 Transact，顺序保存。第 2 份起出错时前面的凭证已提交，错误里带上已生成的凭证号（Partial）。
+        // 一份保存一次，顺序保存。第 2 份起出错时前面的凭证已提交，错误里带上已生成的凭证号（Partial）。
         static GlKey SaveAll(WorkContext ctx, GlDraft draft, int copies, int loginYear, List<int> made)
         {
             GlKey target = null;

@@ -4,8 +4,9 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 新增与修改走 U8 的凭证导入 U8PzInsert.clsPZInsert.Transact。它自己提交，不能包在 CoTrans 里：
-    // 先把能查的都查完，调用之后补 GL_CashTable.csign，再在新连接上回读。
+    // 新增与修改：先把能查的都查完，再保存，保存的组件都自己提交，不能包在 CoTrans 里。缺省（glSaveViaService=true）经本机
+    // U8 应用服务保存（GlSaveSvc）；false 时走 U8 的凭证导入 U8PzInsert.clsPZInsert.Transact，调用之后补 GL_CashTable.csign，
+    // 再在新连接上回读。Transact 另给红字冲销、自定义转账、应收应付和存货核算制单用，不受开关影响。
     internal static class GlSave
     {
         const string PatchCash = "UPDATE GL_CashTable SET csign=? WHERE iyear=? AND iPeriod=? AND iSignSeq=? AND iNo_id=?"
@@ -25,8 +26,12 @@ namespace U8Co
             GlCheck.Order(conn, key, date, false);
             string maker = GlState.Operator(ctx);
             GlState.Permit(ctx, "create");
-            string xml = GlXml.Envelope(true, key, draft, date, maker, null);
             GlDryRun.Voucher(ctx, key, draft, date, maker, "create");
+            if (GlSaveConfig.ViaService)
+            {
+                return GlSaveSvc.Create(ctx, GlSaveAsk.Of(key, seq, draft, new string[] { date, maker }, null));
+            }
+            string xml = GlXml.Envelope(true, key, draft, date, maker, null);
             GlReply reply = Transact(ctx, xml, key);
             if (reply.No <= 0 || (reply.Period > 0 && reply.Period != key.Period) || (reply.Year > 0 && reply.Year != key.Year))
             {
@@ -61,8 +66,14 @@ namespace U8Co
             GlCheck.Order(conn, key, date, true);
             // 修改是整张替换；制单人沿用原凭证的（U8 修改凭证也不改 cbill）。
             string maker = head.Maker.Length > 0 ? head.Maker : GlState.Operator(ctx);
-            string xml = GlXml.Envelope(false, key, draft, date, maker, carry);
             GlDryRun.Voucher(ctx, key, draft, date, maker, "update");
+            if (GlSaveConfig.ViaService)
+            {
+                GlSaveAsk ask = GlSaveAsk.Of(key, seq, draft, new string[] { date, maker }, carry);
+                ask.OutNo = head.OutNo;
+                return GlSaveSvc.Update(ctx, ask);
+            }
+            string xml = GlXml.Envelope(false, key, draft, date, maker, carry);
             GlReply reply = Transact(ctx, xml, key);
             SameKey(ctx, key, reply);
             return Finish(ctx, key, seq, draft.Lines.Count);
@@ -218,15 +229,15 @@ namespace U8Co
             }
         }
 
-        static string Unknown(GlKey key, string why)
+        internal static string Unknown(GlKey key, string why)
         {
             string at = Int(key.Year) + "年" + Int(key.Period) + "期 " + key.Sign
                 + (key.No > 0 ? "-" + Int(key.No) : " 字");
             return "凭证可能已保存（" + at + "），" + why + "；请先查询再决定是否重试";
         }
 
-        // U8 已回 succeed=0：凭证已保存，凭证号已知。
-        static string Saved(GlKey key, string why)
+        // U8 已回应保存成功：凭证已保存，凭证号已知。
+        internal static string Saved(GlKey key, string why)
         {
             return "凭证已保存（" + key.Text() + "），" + why + "；请先查询，不要重复提交";
         }

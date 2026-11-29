@@ -130,7 +130,9 @@ namespace U8Co
             // 总账凭证状态操作经 U8 应用服务（GlStateConfig）
             "glStateViaService",
             // 总账月末结账经 U8 应用服务（GlCloseConfig）
-            "glCloseViaService"
+            "glCloseViaService",
+            // 总账凭证新增、修改、复制经 U8 应用服务保存（GlSaveConfig）
+            "glSaveViaService"
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -157,6 +159,7 @@ namespace U8Co
             GlFxConfig.Load(map);
             GlStateConfig.Load(map);
             GlCloseConfig.Load(map);
+            GlSaveConfig.Load(map);
             AuditLogRetention.Load(cfg, map);
             AuditLogCompression.Load(cfg, map);
             CompatRules.Load(cfg, map);

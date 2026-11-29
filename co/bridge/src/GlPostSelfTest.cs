@@ -32,6 +32,8 @@ namespace U8Co
             GlFxSelfTest.Run();
             // 总账凭证状态操作经 U8 应用服务（GlOpsSvcSelfTest）。
             GlOpsSvcSelfTest.Run();
+            // 总账凭证新增、修改经 U8 应用服务保存（GlSaveSvcSelfTest）。
+            GlSaveSvcSelfTest.Run();
         }
 
         static Dictionary<string, object> Body(object vouchers)

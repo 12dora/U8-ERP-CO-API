@@ -736,10 +736,14 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 ## 10. 总账
 
 - 表一律用 `GL_accvouch` 并显式带 `iyear`，不要用视图 `gl_v_accvouch`。会计年度取登录日期的年份。
-- 新增和修改走 EAI 凭证导入 `U8PzInsert.clsPZInsert`：`ToEAICon` 设为请求连接，`Transact(xml, login)`（by-ref `{1}`）返回应答 XML。`enter` 写操作员姓名，出纳、签字、审核、记账、冲销标志留空。
-- 新增 `proc="add"`，`renewproofno="y"`（不是 `"true"`），凭证号留空，U8 按（年、期间、凭证类别）编号。应答 `succeed="0"` 为成功，否则 `dsc` 是原文。
-- 修改 `proc="edit"`，`renewproofno="false"`，带原凭证号。这是整张替换：U8 删了再插，内部主键和时间戳会变。报文里调用方不能填的列（备注、外部单据类型和号、业务员等）要从原凭证照抄。
-- 导入器留下 `GL_CashTable.csign` 为 NULL（U8 界面会填），导入后在事务里补：`UPDATE GL_CashTable SET csign=? WHERE … AND csign IS NULL`。
+- 新增、修改（复制随新增）缺省经本机 U8 应用服务（U8FAGHttpPool，同 U8 新界面填制凭证）：`POST voucher/SaveVoucher`，头同汇兑损益结转（`userToken`、`isDebug=True`），正文是凭证 JSON（表头 + `details` 分录 + `cashflows` 现金流量），日期写 `yyyy-MM-ddT00:00:00`。新增 `_status="Insert"`；修改表头和每条分录 `_status="Update"`，另带 `id`（`<iYPeriod>-<isignseq>-<ino_id>`）。成功回应 `{"id":"<iYPeriod>-<isignseq>-<ino_id>"}`，业务错误的回应正文是 `WebApiException:<消息>`。服务在自己的事务里写并提交（不在桥的连接上），自己补 `GL_CashTable.csign`、生成凭证线索号 `cpzchcode`，新增时给 `coutno_id`（`GL` 加 13 位），保存后 `Gl_mvcontrol` 无残留。桥做完全部检查才调用（本请求剩余时间不足 20 秒时不发送，409），发送前取数据库时间和 `GL_accvouch` 当时最大的 `i_id`（自增，本次写的行都更大），U8 保存时写 `tvouchtime`；登录失效、404 不回读，直接 502（未保存）；其余在一条新连接上回读：回应有凭证号时读那张，修改和手工编号按键读，自动编号又没有回应凭证号时在本期本类别里按制单人、`i_id` 和 `tvouchtime` 找（号倒序，最多 20 张）。每行 `i_id` 大于发送前的最大值，行数、分录号、科目、借贷金额、摘要、制单人都与请求相同、`tvouchtime` 不早于发送前减 60 秒（两台机器的时钟差；修改时第 1 行的 `i_id` / `RowGuid` 已换新）才认作本次写的；是本次写的、每行都有 `cpzchcode` 且 U8 没有报错才算成功（U8 报了错却找到本次的凭证 504）。没找到本次写的凭证时：U8 明确拒绝（`WebApiException`，提交后才出的「生成凭证线索号失败」除外）409，修改时原凭证原样还在而服务回其他 HTTP 错误 502，其余（超时、回应成功却没有凭证号、凭证已被别人改过、找到多张）504。
+- 编号：手工编号（选项 `bProofSndSprt`）时桥给凭证号（本期该类别已用和正在填制的最大号 + 1），自动编号时不送，U8 保存时取号。修改是整张替换：U8 删了再插，凭证号不变，`i_id`、`RowGuid` 换新；保存失败时原凭证不动（桥按第 1 行的 `i_id` / `RowGuid` 是否换新判断）。
+- 字段对应同凭证导入的报文（摘要、科目、结算方式 → `csettle`、票号和日期 → `cn_id` / `dt_date`、币种汇率原币 → `cexch_name` / `nfrat` / `md_f` / `mc_f`、数量 → `nd_s` / `nc_s` 和单价 `iprice`、辅助项、附单据数 → `idoc`；修改时备注 → `ctext1` / `ctext2`、外部业务类型 → `coutsign`、原始单据类型和号 → `coutbillsign` / `coutid`、业务员 → `cname` 从原凭证照抄）。与凭证导入逐列核对后桥另送：`ioutperiod` = 期间、`bvouchAddordele` 和 `bvouchmoneyhold` 为 1；修改时送原凭证的 `coutno_id`，保留原号（不送 U8 写 NULL；凭证导入修改时每次换新号）。仍有的差异（实测）：空备注 `ctext1` / `ctext2` 存 NULL（同 U8 客户端填制的凭证，导入存空串；桥读这两列都按空串处理），`GL_CashTable` 的 `md_f` / `mc_f` / `nd_s` / `nc_s` 存 0（导入为 NULL），`cpzchcode` 只有 U8 应用服务写。
+- U8 应用服务另外拒绝晚于服务器当天的凭证日期（「日期不能滞后系统日期」，凭证导入不拒绝），桥不预查，按 409 `u8_rejected` 返回 U8 原话。
+- 配置 `glSaveViaService=false` 时退回 EAI 凭证导入 `U8PzInsert.clsPZInsert`：`ToEAICon` 设为请求连接，`Transact(xml, login)`（by-ref `{1}`）返回应答 XML。`enter` 写操作员姓名，出纳、签字、审核、记账、冲销标志留空。红字冲销、自定义转账、应收应付和存货核算制单不论开关都走它。
+- 导入新增 `proc="add"`，`renewproofno="y"`（不是 `"true"`），凭证号留空，U8 按（年、期间、凭证类别）编号。应答 `succeed="0"` 为成功，否则 `dsc` 是原文。
+- 导入修改 `proc="edit"`，`renewproofno="false"`，带原凭证号。这是整张替换：U8 删了再插，内部主键和时间戳会变。报文里调用方不能填的列（备注、外部单据类型和号、业务员等）要从原凭证照抄。
+- 导入器留下 `GL_CashTable.csign` 为 NULL（U8 界面会填），导入后在事务里补：`UPDATE GL_CashTable SET csign=? WHERE … AND csign IS NULL`（只在凭证导入这条路上；U8 应用服务自己填）。
 - 导入器自己提交，外层事务管不到；它还会改 `UFSystem` 里的一行开放接口令牌记录，这一行不在账套库里。
 - 作废、取消作废、审核、取消审核、出纳签字、取消签字、删除经本机 U8 应用服务（U8FAGHttpPool，同 U8 新界面）：`POST voucher/CancelVoucher`、`RestoreVoucher`、`VoucherAudit`（`{id, batch:false}`，回应总是 `{code, id, message}`，`code` 200 才是审核了，400 / 500 时 `message` 是原因）、`CancelVoucherAudit`、`CashierSign`、`CancelCashierSign`（以上正文 `{id}`）、`DeleteVoucher`（正文是 id 数组，桥一次一张），头同汇兑损益结转（`userToken`、`isDebug=True`）。id 是 `<iYPeriod>-<isignseq>-<ino_id>`（如 `202611-1-5`），桥从凭证行上读，不按请求拼。签字、审核、作废写的是登录数据的操作员姓名（`UserName`），审核日期是登录日期（`operDate`）。服务在自己的 `TransactionScope` 里写并提交（不在桥的连接上），作废、审核、出纳签字时自己在 `Gl_mvcontrol` 里加锁再放掉，所以桥做完检查先回滚、放掉行锁再调用。业务错误的回应正文是 `WebApiException:<消息>`。
 - 与桥原来的 SQL（配置 `glStateViaService=false` 时、以及不论开关的预演 `dry_run` 仍用）的差异：作废时 U8 把 `cbill` 改成作废的操作员，清空 `ccheck`、`ccashier` 和预算相关列（`iBG_*`、`cBudgetBuffer`），把 `GL_tranReport.iflag` 置 1，不清 `CErrReason`；取消作废同样改 `cbill`、清 `cBudgetBuffer`、`GL_tranReport.iflag` 置空。审核、出纳签字一律把 `iflag` 置空（桥只清「有错」2），但 U8 对有错的凭证拒绝签字、审核。取消出纳签字清全部行的 `ccashier`，不看 `ccheck`（桥仍要求先取消审核）。删除除 `GL_CashTable`、`GL_CodeRemark`、`GL_accvouch` 外还删 `GovAccRelate` / `GovAccDiff`、预算占用、`GL_ltdata1`（主管签字）、`AccAttachs`（附件）、`BatchPZ`、`GL_tranReport` 的行，并清掉 `gl_bautotran`（类型 80 / 81）的 `RefVouch*`；`DeleteVoucher` 自己不查作废（`iflag=1`，U8 界面只列已作废、在最后一张已记账凭证之后的凭证），但仍查未记账（`DeleteGL_accvouch` 带 `ibook=0`），不重排凭证号。U8 多查：主管签字（`GL_ltdata1`）的凭证不能作废、取消审核、取消出纳签字，实时销账标志、外部系统凭证（任一行 `coutsysname`）、已记账（作废、取消作废）；审核时再做 `SHVouch_Valid`（空凭证、借贷平衡、日期、凭证类别限制科目）。U8 少查（桥照旧先查）：期间已结账（`GL_mend`）、别人正在编辑（`Gl_mvcontrol`）、红字冲销、各行状态一致、出纳签字要有现金或银行科目行（API 不查，只是 U8 列表按科目过滤）、审核和签字前未记账、`bProofSign` 时先签字后审核、删除前须已作废。桥的门槛：未记账（`ibook=0`）、期间未结账（`GL_mend.bflag=0`）、`GL_mvcontrol` 里没有这张凭证的锁、只动总账自己的凭证时看 `coutsysname`。桥在检查后放掉行锁才调用服务，期间只与桥内的结账、记账 / 取消记账、本期凭证整理互斥（锁键），U8 客户端用户仍可能改动这张凭证；删除在调用前再读一次表头（仍须已作废、未记账），窗口缩小但没有消除。
@@ -780,9 +784,9 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 
 ### 复制凭证
 
-- U8 客户端的「复制凭证」（授权 `GL0213`，填制凭证 `GL0201` 界面里的按钮，选项 `iCopyVoucher`）是 `ZzPz.clsPZ` 里的模态窗体，`U8PzInsert`、`ZzPz.clsPZ` 都没有无界面的复制方法；API 读源凭证后经凭证导入（`U8PzInsert`，同 `gl/vouchers/create`）新增，新凭证是总账来源（`voucher_making_system` 为 `GL`，`reserve2` 为空）、未审核、未出纳签字、未记账，导入组件不会动源凭证的审核、记账状态。
-- 不带过去的列：`coutsysname`、`coutno_id`、`cblueoutno_id`、`coutbillsign`、`coutid`、`coutsign`（带了会抢占应收、应付、存货核算的关联）。凭证导入的报文不含自定义项，与新增一样不写。
-- 每份新凭证单独一次凭证导入（自己提交），号由 U8 取；导入不填 `GL_CashTable.csign`，桥照新增的做法补上。
+- U8 客户端的「复制凭证」（授权 `GL0213`，填制凭证 `GL0201` 界面里的按钮，选项 `iCopyVoucher`）是 `ZzPz.clsPZ` 里的模态窗体，`U8PzInsert`、`ZzPz.clsPZ` 都没有无界面的复制方法；API 读源凭证后按 `gl/vouchers/create` 的路径新增（缺省 U8 应用服务的 `voucher/SaveVoucher`，`glSaveViaService=false` 时凭证导入 `U8PzInsert`），新凭证是总账来源、未审核、未出纳签字、未记账，不会动源凭证的审核、记账状态。
+- 不带过去的列：`coutsysname`、`coutno_id`、`cblueoutno_id`、`coutbillsign`、`coutid`、`coutsign`（带了会抢占应收、应付、存货核算的关联）。与新增一样不写自定义项。
+- 每份新凭证单独保存一次（自己提交），号同新增（自动编号由 U8 取）；`GL_CashTable.csign` 同新增（U8 应用服务自己填，凭证导入时桥补）。
 
 ### 现金流量录入
 

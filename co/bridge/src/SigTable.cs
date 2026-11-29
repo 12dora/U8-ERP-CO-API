@@ -38,9 +38,15 @@ namespace U8Co
         const string SaleVerify = "/u8co/v1/sale-orders/verify,/u8co/v1/dispatches/verify," + V + "verify";
         const string SaleEdit = V + "create," + V + "update," + V + "generate," + V + "change";
         const string StNumber = V + "create," + V + "generate";
-        // 期间损益结转、自定义转账（GlTransfer）同样经 U8PzInsert.clsPZInsert 保存凭证。
-        const string GlWrite = "/u8co/v1/gl/vouchers/create,/u8co/v1/gl/vouchers/update,/u8co/v1/gl/transfer/pnl,"
-            + "/u8co/v1/gl/transfer/custom";
+        // 经 U8PzInsert.clsPZInsert 保存凭证的总账路由：红字冲销、自定义转账（GlTransfer）。新增、修改、复制缺省经 U8 应用服务
+        // （HTTP voucher/SaveVoucher，不是 COM，不在本表），glSaveViaService=false 时才走它；期间损益结转、汇兑损益结转一直经 U8 应用服务。
+        const string GlWriteEai = "/u8co/v1/gl/vouchers/reverse,/u8co/v1/gl/transfer/custom";
+        const string GlSaveEai = "/u8co/v1/gl/vouchers/create,/u8co/v1/gl/vouchers/update,/u8co/v1/gl/vouchers/copy,";
+
+        static string GlWrite()
+        {
+            return GlSaveConfig.ViaService ? GlWriteEai : GlSaveEai + GlWriteEai;
+        }
         const string ArcWrite = "/u8co/v1/archives/create,/u8co/v1/archives/update,/u8co/v1/archives/delete";
         const string WfAll = "/u8co/v1/workflow/submit,/u8co/v1/workflow/withdraw,/u8co/v1/workflow/approve,"
             + "/u8co/v1/workflow/disagree,/u8co/v1/workflow/return,/u8co/v1/workflow/abandon,/u8co/v1/workflow/resubmit";
@@ -233,8 +239,8 @@ namespace U8Co
         {
             return new SigNeed[]
             {
-                Need("gl-write", GlWrite, "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
-                Need("gl-write", GlWrite, "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
+                Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
+                Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
                 Need("arc-write", ArcWrite, "U8SrvTrans.IClsCommon", "Transact", "callref 2 ref=1 tail=0"),
                 // 币种、凭证类别的新增（ArcGl）：U8PZInsert.dll 里的 EAI 组件，不设 ToEAICon，只调 Transact。
                 Need("arc-gl-write", "/u8co/v1/archives/create", "U8PzInsert.ICurrency", "Transact", "callref 2 ref=1 measured"),

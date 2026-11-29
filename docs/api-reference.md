@@ -1754,11 +1754,11 @@ U8 应收（应付）款管理的汇兑损益（处理方式 9M）：按外币�
 | `qty` | 数量 |
 | `cash_flow` | 现金流量，最多 50 项 `{item, debit 或 credit}`。现金流量科目必须带 |
 
-借贷合计必须相等且大于 0。凭证号由 U8 编，新增成功 `{"ok":true,"period","sign","no"}`。
+借贷合计必须相等且大于 0。凭证号自动编号时由 U8 编，手工编号（总账选项）时桥取本期该类别最大号 + 1，新增成功 `{"ok":true,"period","sign","no"}`。
 
 `update` 整张替换，只改总账自己的、未审核、未签字、未作废、未被红字冲销、未做银行对账或往来两清的凭证；红字冲销凭证和带自定义项的凭证不能修改。调用方不能填的列由桥从原凭证带过来，带这些值的分录在新报文里同一分录号必须仍是同一科目（409「修改不能改动分录的科目顺序」）。
 
-新增和修改由 U8 的凭证导入组件自己提交，不在桥的事务里。调用抛错、应答无法解析、回读失败都是 504 `outcome_unknown`：先 `load` 或 `list` 核对，再决定是否重试。
+新增和修改由 U8 的应用服务（本机 U8FAGHttpPool 的 `voucher/SaveVoucher`，同 U8 客户端）保存：桥的检查都过了才调用，U8 自己写库、补现金流量的凭证类别、生成凭证线索号并提交，不在桥的事务里；之后桥在新连接上回读，每行都有凭证线索号、行数相符才算成功，响应字段不变。U8 另外拒绝的（如「日期不能滞后系统日期」：凭证日期晚于服务器当天）返回 409 `u8_rejected`，消息是 U8 的原话；连不上服务、登录失效、服务回 404 是 502 `u8_service_error`（未保存）。桥只把回读到的、能证明是本次写的凭证（行是发送之后新写的，分录、金额、摘要、制单人与请求相同）当作成功；登录失效、404 不看回读，一律 502。修改时原凭证未动而服务回其他 HTTP 错误也是 502。超时、断开、回应里没有凭证号或与请求不符、凭证已被别人改过、回读失败或不完整都是 504 `outcome_unknown`：先 `load` 或 `list` 核对，再决定是否重试。本请求剩余时间不足 20 秒时不发送（409 `state_mismatch`，未保存）。运维可用配置 `glSaveViaService=false` 退回 U8 的凭证导入组件 `U8PzInsert`（见 configuration.md），此时调用抛错、应答无法解析同样是 504。
 
 ### 其他操作
 
@@ -1846,10 +1846,10 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 - 不复制：来源与关联（来源系统、外部业务类型和业务号、红字冲销关联、原始单据类型和单号）、业务员、表头备注、自定义项。源凭证由应收、应付、存货核算等模块生成时，新凭证与来源模块没有任何关联，不会占用来源单据的凭证号。
 - 源凭证可以已审核、已记账、已出纳签字、由其他模块生成；已作废的 409 `state_mismatch`「作废凭证不能复制」。源凭证不存在 404，对源凭证的任一科目没有数据权限 403。
 - 日期：缺省取源凭证日期，其所在月份已结账时 400「源凭证所在月份已结账，请给出新凭证日期」（`field` 为 `voucher_date`）；给了日期而该期间已结账 409。
-- 检查同 `create`（409 `state_mismatch`）：期间未结账、科目末级未封存、辅助核算、现金流量平衡、「制单序时」。源凭证的分录不能原样复制时（科目已封存、辅助核算有变、应收应付受控科目总账不让用）409「源凭证的分录不能原样复制：…」；数量与金额方向不一致、有原币而汇率为 0 的源凭证 409，请在 U8 客户端复制。U8 导入拒绝时 409 `u8_rejected`，库里没有改动。
-- 多份：`copies` 大于 1 时一份一次凭证导入，顺序保存，每份由 U8 自己提交。第一份失败时库里没有改动；第 2 份起失败时返回原状态码（结果不明的仍是 504 `outcome_unknown`），消息写明第几份没有生成和已生成的凭证号，4xx 的 `detail` 带 `period`、`sign`、`created`（已生成的 `[{"no"}]`），不要整体重发，只补缺的份数。
-- 执行：读源凭证、检查、拼分录 → 与 `create` 相同的凭证导入保存（U8 自己提交）→ 补现金流量的类别 → 新连接上回读核对。保存之后失败都是 504 `outcome_unknown`（消息写明凭证已保存或可能已保存）：先 `load` 或 `list` 核对。
-- 预演是 `validate` 模式：停在凭证导入之前，`detail.voucher` 给出新凭证的分录，`detail.copy` 给出源凭证和份数。与同类别 `create` 互斥（`new:gl:<类别>`），与源凭证的修改、删除互斥。功能权限要同时有「凭证复制」`GL0213` 和「填制凭证」`GL0201`，数据权限同凭证查询。写入策略里归 (`gl`, `copy`)：放行 `create` 不连带放行复制。
+- 检查同 `create`（409 `state_mismatch`）：期间未结账、科目末级未封存、辅助核算、现金流量平衡、「制单序时」。源凭证的分录不能原样复制时（科目已封存、辅助核算有变、应收应付受控科目总账不让用）409「源凭证的分录不能原样复制：…」；数量与金额方向不一致、有原币而汇率为 0 的源凭证 409，请在 U8 客户端复制。U8 拒绝保存时 409 `u8_rejected`，连不上 U8 应用服务、登录失效时 502 `u8_service_error`，库里都没有改动（同 `create`）。本请求剩余时间不足时第 n 份不发送（409，错误里列出已生成的）。
+- 多份：`copies` 大于 1 时一份保存一次，顺序保存，每份由 U8 自己提交。第一份失败时库里没有改动；第 2 份起失败时返回原状态码（结果不明的仍是 504 `outcome_unknown`），消息写明第几份没有生成和已生成的凭证号，4xx 的 `detail` 带 `period`、`sign`、`created`（已生成的 `[{"no"}]`），不要整体重发，只补缺的份数。
+- 执行：读源凭证、检查、拼分录 → 与 `create` 相同的保存（U8 应用服务，U8 自己提交）→ 新连接上回读核对。保存之后失败都是 504 `outcome_unknown`（消息写明凭证已保存或可能已保存）：先 `load` 或 `list` 核对。
+- 预演是 `validate` 模式：停在保存之前，`detail.voucher` 给出新凭证的分录，`detail.copy` 给出源凭证和份数。与同类别 `create` 互斥（`new:gl:<类别>`），与源凭证的修改、删除互斥。功能权限要同时有「凭证复制」`GL0213` 和「填制凭证」`GL0201`，数据权限同凭证查询。写入策略里归 (`gl`, `copy`)：放行 `create` 不连带放行复制。
 
 ### cash_flow（现金流量录入）
 
@@ -1909,7 +1909,7 @@ U8 的已知缺陷：记账组件回写记账标志时按（期间、类别序�
 
 ### 自定义转账（`gl/transfer/custom`，第二级写入）
 
-相当于 U8 总账「期末 → 转账生成」的自定义转账。U8 没有可无界面调用的自定义转账生成组件：桥按 U8 的转账定义和已记账余额算出分录，经与 `create` 相同的凭证导入保存，再按 U8 生成的结转凭证补标记。
+相当于 U8 总账「期末 → 转账生成」的自定义转账。U8 没有可无界面调用的自定义转账生成组件：桥按 U8 的转账定义和已记账余额算出分录，经凭证导入 `U8PzInsert` 保存（`create` 改经 U8 应用服务后仍用它），再按 U8 生成的结转凭证补标记。
 
 请求：`fiscal_year`（必填，必须是登录日期 `date` 的年份）、`period`（1 到 12）；可选 `voucher_date`（缺省该期间最后一天，必须在该期间内）、`tran_id`（U8 的转账序号，如 `T001`，缺省生成全部定义）、`exclude_existing`（只能和 `dry_run` 一起用，见下）。
 
@@ -4480,9 +4480,9 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 
 | 键 | 出现在 | 含义 |
 | --- | --- | --- |
-| `stopped_before` | `validate` | 停在了哪个组件调用之前，如 `U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy` |
+| `stopped_before` | `validate` | 停在了哪个组件调用之前，如 `U8FAGHttpPool voucher/SaveVoucher`（总账凭证新增、修改、复制，`glSaveViaService=false` 时为 `U8PzInsert.Transact`）、`U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy` |
 | `gl` | 总账作废、审核、签字、删除等；`arap/voucher/delete` | 操作后（事务里）的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`、`lines`、`state` |
-| `voucher` | 总账 `create` / `update`；`arap/voucher` | 将要导入的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`（修改时）、`date`、`maker`、`attachments`、`lines`、`lines_total` |
+| `voucher` | 总账 `create` / `update` / `copy`；`arap/voucher` | 将要保存的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`（修改时）、`date`、`maker`、`attachments`、`lines`、`lines_total` |
 | `post` | 总账 `post` | `iyear`、`iperiod`、`poster`、`vouchers`（`[{csign, ino_id}]`）、`first_posting_checks: "not_run"`（年度首张凭证的期初对账只有真做才执行） |
 | `transfer` | `gl/transfer/*` | 将要生成的结转分录 |
 | `archive` | 档案写入 | `archive`、`code`、`op`；`rollback` 另有 `after`（事务里写后的记录）或删除时的 `deleted: true` |

@@ -2,7 +2,7 @@
 
 把一张凭证的分录复制成新的总账手工凭证（可一次复制 1 到 20 份）。源凭证用 period、sign、no 定位（登录年度）；
 voucher_date 是新凭证日期（缺省取源凭证日期，源凭证所在月份已结账时必须给），sign_to 是新凭证类别（缺省同源凭证）。
-预演用 client.dry()（桥 validate 模式，停在凭证导入之前），幂等键用 idempotency_key 或 client.keyed(key)。
+预演用 client.dry()（桥 validate 模式，停在保存之前），幂等键用 idempotency_key 或 client.keyed(key)。
 """
 
 from __future__ import annotations
