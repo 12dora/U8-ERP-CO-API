@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace U8Co
 {
@@ -32,12 +34,64 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "变量名无效");
             }
             // 口令、连接串不进变量表：否则后面的步骤能把它拆成字符数组等形式绕过擦除打出来。
-            string text = value as string;
-            if (text != null && ProbeSecret.IsSecret(text))
+            if (HoldsSecret(value))
             {
                 throw new BridgeException(403, "secret_refused", "值含口令或连接串，不能存进变量 " + name);
             }
             _vars[name] = value;
+        }
+
+        // 字符串本身，或字符数组，或数组 / 列表 / 字典里（可以多层嵌套，最多 4 层、共 10000 项）的字符串、字符数组。
+        // 带密的 .NET 对象可以存（不透明句柄）。超出上限的部分不再看（输出时字符串仍按 ProbeSecret 擦除）。
+        static bool HoldsSecret(object value)
+        {
+            int budget = 10000;
+            return SecretIn(value, 0, ref budget);
+        }
+
+        static bool SecretIn(object value, int depth, ref int budget)
+        {
+            if (value == null || --budget < 0 || Marshal.IsComObject(value))
+            {
+                return false;
+            }
+            string text = value as string;
+            if (text != null)
+            {
+                return ProbeSecret.IsSecret(text);
+            }
+            char[] chars = value as char[];
+            if (chars != null)
+            {
+                return ProbeSecret.IsSecret(new string(chars));
+            }
+            IEnumerable seq = value as IEnumerable;
+            if (seq == null || depth >= 4)
+            {
+                return false;
+            }
+            IDictionary map = value as IDictionary;
+            if (map != null)
+            {
+                return AnySecret(map.Keys, depth, ref budget) || AnySecret(map.Values, depth, ref budget);
+            }
+            return AnySecret(seq, depth, ref budget);
+        }
+
+        static bool AnySecret(IEnumerable seq, int depth, ref int budget)
+        {
+            foreach (object item in seq)
+            {
+                if (SecretIn(item, depth + 1, ref budget))
+                {
+                    return true;
+                }
+                if (budget < 0)
+                {
+                    return false;
+                }
+            }
+            return false;
         }
 
         public object NeedRef(string text)

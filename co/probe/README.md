@@ -86,7 +86,7 @@ U8 新界面背后的 .NET 组件（如总账 `LZW\UFIDA.U8.GL.Rules` 的 `Balan
 
 | `op` | 作用 |
 | --- | --- |
-| `net.context` | `login` 之后跑一次：按 U8 安装目录的 `LZW`、`LServer`、`Framework`、`U8Framework`、`Interop` 和安装目录本身解析依赖，建 U8 的 `UserData`（连接串 `ConnString4Dn`、`UserName`、`AccID`、`iYear`、`operDate`、`UserId`、`cSubID`），挂到当前线程的 `HttpLoginContext.UserData`。输出 `{"fields":[已设置的字段]}`；可选 `fields` 另设字符串字段（如 `{"cSubID":"GL"}`），连接串、口令类字段不能设。重新 `login` 后要再跑一次 |
+| `net.context` | `login` 之后跑一次：按 U8 安装目录的 `LZW`、`LServer`、`Framework`、`U8Framework`、`Interop` 和安装目录本身解析依赖，建 U8 的 `UserData`（连接串 `ConnString4Dn`、`UserName`、`AccID`、`iYear`、`operDate`、`UserId`、`cSubID`），挂到当前线程的 `HttpLoginContext.UserData`。输出 `{"fields":[已设置的字段]}`；可选 `fields` 另设字符串字段（如 `{"cSubID":"GL"}`），连接串、口令类字段不能设；可选 `var` 把这个 UserData 存成不透明句柄。重新 `login` 后要再跑一次 |
 | `net.load` | `dir`（上面五个子目录之一）、`assembly`（短名，不带 `.dll`）、`var`：加载 `<u8Home>\<dir>\<assembly>.dll`，输出程序集全名和文件版本 |
 | `net.new` | `assembly`（`net.load` 得到的变量）、`type`（类型全名）、`var`，可选 `args`：按参数个数和类型挑构造函数 |
 | `net.call` | 实例方法给 `target`，静态方法给 `assembly` + `type`；`method`，可选 `args`、`byref`（按引用参数的序号，写回 `$变量`，输出 `refs`）、`var`、`tolerate`、`max`。重载按参数个数和可转换的类型挑，输出 `signature` 写明选中的是哪个 |
@@ -139,6 +139,10 @@ U8 新界面背后的 .NET 组件（如总账 `LZW\UFIDA.U8.GL.Rules` 的 `Balan
 - **只用测试账套。** 账套固定为配置里的测试账套，且必须在已安装的桥的 `allowedAccounts` 里；脚本里的 `acc` / `account` 只能是它或省略。
 - **会改 U8 的步骤**（`call`、`trans.*`、`dom.set`、`net.new`、`net.call`、`net.set`、`http.post`）只有在调试会话开着、两个快照都在、看门狗至少还有 5 分钟时才执行；脚本含这类步骤时，`comprobe.exe` 还按看门狗剩余时间算一个写入预算（到点前 3 分钟为止，最多 900 秒），每个写步骤前核对，超出就停下。会话结束时测试账套照常还原，探针写进去的数据不会留下。
 - **口令只走 stdin。** 口令从测试操作员凭据文件（`account.operator_file`，权限必须是 `0600`）读出，放在 stdin 的第一行，后面才是脚本；没有命令行口令参数，脚本里不能写口令，输出里的口令换成 `***`。
-- **不输出连接串。** 脚本和输出里都不要打印登录所用的数据库连接串（含账号口令）。口令、登录连接串、`$sysconn` 的连接串、`ConnString4Dn` 和从连接串里拆出的数据库口令（都不分大小写），以及任何含 `Password=` / `Pwd=` / `User ID=` 的字符串，出现在结果（含字典的键）里都整串换成 `***`，出现在报错里就地换成 `***`；这类字符串也不能存进变量（报 `secret_refused`），`net.get` 不能读名字含 conn / pwd / password 的成员和 `HttpLoginContext.UserData`；`sql` 步骤只打印查询结果。`net.context` 只把连接串写进 U8 的 `UserData`，不进变量表、不输出；`net.*` 输出里像连接串的字符串换成 `***`。
+- **不输出连接串。** 脚本和输出里都不要打印登录所用的数据库连接串（含账号口令）。口令、登录连接串、`$sysconn` 的连接串、`ConnString4Dn` 和从连接串里拆出的数据库口令（都不分大小写），以及任何含 `Password=` / `Pwd=` / `User ID=` 的字符串，出现在结果（含字典的键）里都整串换成 `***`，出现在报错里就地换成 `***`；这类字符串（包括装在字符数组、数组、列表、字典里的）也不能存进变量（报 `secret_refused`）。
+- **带密句柄只能当参数。** 带密的 .NET 对象（U8 的 `UserData`；公共字段、属性的名字像连接串、口令的类型；公共字段或公共字符串属性的值是口令、连接串或别的带密对象的 U8 对象；拿带密句柄当参数的 .NET 调用返回的对象。私有成员和普通方法不算，`BalanceRule` 之类服务对象照常能调）可以存成**不透明句柄**，只能当参数传给 COM 组件或 U8 自己的 .NET 类型（如把 `net.context` 的 `var` 交给门户代理的 `LoginEx`），输出只给 `{"type":…,"opaque":true}`。它不能当 `call` / `get` / `set` / `net.call` / `net.get` / `net.set` / `dict.*` 的目标（`net.methods` 只列签名，可以），也不能传给框架方法（mscorlib、`System.*`、`Microsoft.*`、`Newtonsoft.*`）。
+- **反射、序列化类型不能用。** `System.Type`、`System.Reflection.*`、各种序列化器、`Marshal`、`Activator`、委托等不能当目标，也不能 `net.new`。
+- **口令类成员一律不碰。** 名字含 conn / pwd / password / ufdbname / secret / credential 的属性、字段在任何对象上都不能 `get` / `set` / `net.get` / `net.set`，它们的 `get_` / `set_` 访问器也不能 `call` / `net.call`（普通方法名不管），`dict.get` 也不能取这样的键，`dict.rows` 里这样的键的值输出 `***`（token 不算：门户模拟要传用户令牌）。
+- `sql` 步骤只打印查询结果。`net.context` 只把连接串写进 U8 的 `UserData`，不进变量表、不输出；`net.*` 输出里像连接串的字符串换成 `***`。
 - 探针不写 U8 安装目录，也不在远程工作目录之外删文件。
 - `build`、`session open`、`close` 等要独占通道锁，与 `run` 互斥；谁后到谁直接报错退出。

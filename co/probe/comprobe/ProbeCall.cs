@@ -123,13 +123,40 @@ namespace U8Co
             Bound bound = Bind(run, StepIo.List(step, "args"));
             ApplyNull(bound, StepIo.List(step, "dispatch_null"));
             int[] refs = Refs(StepIo.List(step, "byref"), bound.Args.Length);
+            Guard(target, method, true, bound.Args);
+            bool opaqueArgs = ProbeGuard.AnyOpaque(bound.Args);
             object ret = Invoke(target, IfaceSpec.From(step), method, bound.Args, refs);
+            if (opaqueArgs)
+            {
+                // .NET 返回值和按引用写回的参数按带密处理（COM 对象不受影响，见 ProbeGuard.Mark）。
+                ProbeGuard.MarkAll(ret, bound.Args, refs);
+            }
             WriteBack(run, bound, refs);
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, ret, line);
             ProbeOut.Scalar(line, ret);
             Written(line, bound, refs);
             ProbeOut.Emit(line);
+        }
+
+        // call / get / set 与 net.* 同一套规则（ProbeGuard）：连接串、口令类成员不许碰；目标若是 .NET 对象（InvokeMember
+        // 对它照样生效），带密句柄和反射、序列化类型不能当目标，带密句柄不能传给框架方法。COM 目标可以收带密句柄参数。
+        static void Guard(object target, string member, bool method, object[] args)
+        {
+            if (method)
+            {
+                ProbeGuard.Method(member);
+            }
+            else
+            {
+                ProbeGuard.Member(member);
+            }
+            if (target == null || Marshal.IsComObject(target))
+            {
+                return;
+            }
+            ProbeGuard.Target(target, target.GetType());
+            ProbeGuard.Args(target.GetType(), args);
         }
 
         // iface 给出时经该具名接口调用，否则走缺省 IDispatch。
@@ -151,6 +178,7 @@ namespace U8Co
             object target = run.NeedRef(StepIo.Req(step, "target"));
             IfaceSpec spec = IfaceSpec.From(step);
             string prop = StepIo.Req(step, "prop");
+            Guard(target, prop, false, null);
             object value = spec == null ? ComUtil.Get(target, prop) : ProbeIface.Get(target, spec, prop);
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, value, line);
@@ -168,6 +196,7 @@ namespace U8Co
             IfaceSpec spec = IfaceSpec.From(step);
             string prop = StepIo.Req(step, "prop");
             object value = Arg(run, step["value"]);
+            Guard(target, prop, false, new object[] { value });
             if (spec == null)
             {
                 ComUtil.Set(target, prop, value);
@@ -175,6 +204,10 @@ namespace U8Co
             else
             {
                 ProbeIface.Set(target, spec, prop, value);
+            }
+            if (ProbeGuard.AnyOpaque(new object[] { value }))
+            {
+                ProbeGuard.Mark(target);
             }
             ProbeOut.Emit(ProbeOut.Begin(run, step, true));
         }

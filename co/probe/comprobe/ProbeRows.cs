@@ -349,8 +349,13 @@ namespace U8Co
             {
                 return (string)value;
             }
-            if (Marshal.IsComObject(value))
+            if (ProbeGuard.IsOpaque(value))
             {
+                throw new BridgeException(403, "secret_refused", "带密句柄不能写进 DOM 属性");
+            }
+            if (Marshal.IsComObject(value) || !(value is IConvertible))
+            {
+                // 只收标量：别的 .NET 对象会被 ToString。
                 throw new BridgeException(400, "bad_request", "属性值不是标量");
             }
             return Nums.Invariant(value);

@@ -114,6 +114,10 @@ namespace U8Co
             {
                 return "{\"com\":true}";
             }
+            if (ProbeGuard.IsOpaque(value))
+            {
+                return "{\"type\":" + Line.Quote(ProbeNetList.Display(value.GetType())) + ",\"opaque\":true}";
+            }
             return null;
         }
 
@@ -124,6 +128,16 @@ namespace U8Co
                 return "\"***\"";
             }
             return Line.Quote(ProbeOut.Cut(text, MaxText));
+        }
+
+        // 字典的键：带密句柄不调 ToString，只给类型名；其余按字符串规则擦除。
+        string Key(object key)
+        {
+            if (ProbeGuard.IsOpaque(key))
+            {
+                return Line.Quote("<opaque:" + ProbeGuard.Display(key) + ">");
+            }
+            return Text(Convert.ToString(key, CultureInfo.InvariantCulture));
         }
 
         static bool IsNumber(object value)
@@ -231,8 +245,9 @@ namespace U8Co
                 {
                     break;
                 }
-                items.Append(count > 0 ? "," : "").Append(Text(Convert.ToString(entry.Key, CultureInfo.InvariantCulture)));
-                items.Append(':').Append(Item(entry.Value, 1));
+                items.Append(count > 0 ? "," : "").Append(Key(entry.Key));
+                bool hidden = entry.Key is string && ProbeGuard.Secretish((string)entry.Key);
+                items.Append(':').Append(hidden ? "\"***\"" : Item(entry.Value, 1));
                 count++;
             }
             return "{\"type\":" + Line.Quote(TypeName(map)) + ",\"count\":" + map.Count.ToString(CultureInfo.InvariantCulture)

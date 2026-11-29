@@ -175,6 +175,12 @@ namespace U8Co
                 line.Raw("value", Nums.Invariant(value));
                 return;
             }
+            if (ProbeGuard.IsOpaque(value))
+            {
+                // 带密的 .NET 对象：只给类型名，不展开成员。
+                line.Raw("value", "{\"type\":" + Line.Quote(value.GetType().FullName) + ",\"opaque\":true}");
+                return;
+            }
             line.Bool("com", true);
         }
 

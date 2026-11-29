@@ -147,9 +147,12 @@ namespace U8Co
             object dom = run.NeedRef(StepIo.Req(step, "dom"));
             int max = Limit(step, 4000, 20000);
             string xml = Values.Text(ComUtil.Get(dom, "xml"));
+            int len = xml.Length;
+            // 登记过的口令、连接串就地换成 ***；仍像连接串（Password= 等）就整段不给。
+            xml = ProbeSecret.Replace(xml);
             Line line = ProbeOut.Begin(run, step, true);
-            line.Num("len", xml.Length);
-            line.Str("xml", ProbeOut.Cut(xml, max));
+            line.Num("len", len);
+            line.Str("xml", ProbeSecret.IsSecret(xml) ? "***" : ProbeOut.Cut(xml, max));
             ProbeOut.Emit(line);
         }
 

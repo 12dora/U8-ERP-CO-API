@@ -28,6 +28,11 @@ namespace U8Co
             {
                 throw Bad("字典变量是 null");
             }
+            if (ProbeGuard.IsOpaque(dict))
+            {
+                // 带密句柄（如连接串生成器）不能按字典读、写或展开（ProbeGuard 规则 1）。
+                throw new BridgeException(403, "secret_refused", "带密句柄（" + ProbeGuard.Display(dict) + "）不能当字典用");
+            }
             if (op == "dict.set")
             {
                 Set(dict, Key(run, step), Value(run, step));
@@ -120,15 +125,29 @@ namespace U8Co
         static void Get(ProbeRun run, Dictionary<string, object> step, object dict)
         {
             object key = Key(run, step);
+            if (key is string)
+            {
+                ProbeGuard.Member((string)key);
+            }
             object value;
             if (!TryItem(dict, key, out value))
             {
-                throw new BridgeException(404, "not_found", "字典里没有键 " + Convert.ToString(key));
+                throw new BridgeException(404, "not_found", "字典里没有键 " + KeyText(key));
             }
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, value, line);
             line.Raw("value", new NetOut(20).Value(value));
             ProbeOut.Emit(line);
+        }
+
+        // 报错里的键：带密句柄不调 ToString，只给类型名。
+        static string KeyText(object key)
+        {
+            if (ProbeGuard.IsOpaque(key))
+            {
+                return "<opaque:" + ProbeGuard.Display(key) + ">";
+            }
+            return Convert.ToString(key);
         }
 
         static bool TryItem(object dict, object key, out object value)
@@ -168,8 +187,10 @@ namespace U8Co
             {
                 object value;
                 TryItem(dict, keys[i], out value);
+                // 键名像连接串、口令的项只给 ***（值未必认得出是口令）。
+                string shown = keys[i] is string && ProbeGuard.Secretish((string)keys[i]) ? "\"***\"" : render.Value(value);
                 buf.Append(i > 0 ? "," : "").Append("{\"key\":").Append(render.Value(keys[i]));
-                buf.Append(",\"value\":").Append(render.Value(value)).Append('}');
+                buf.Append(",\"value\":").Append(shown).Append('}');
             }
             buf.Append(']');
             Line line = ProbeOut.Begin(run, step, true);

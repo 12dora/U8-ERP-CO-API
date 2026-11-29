@@ -12,7 +12,16 @@ from co.e2e.cases import load_operator
 from co.e2e.lanelock import session_lock
 from co.e2e.settings import conf
 from co.probe.comprobe_http import HTTP_KEYS, HTTP_NEED, HTTP_WRITE, check_http
-from co.probe.comprobe_net import CONNSTR, NET_KEYS, NET_NEED, NET_WRITE, check_net, check_sql_vars, check_timeout
+from co.probe.comprobe_net import (
+    CONNSTR,
+    NET_KEYS,
+    NET_NEED,
+    NET_WRITE,
+    check_member,
+    check_net,
+    check_sql_vars,
+    check_timeout,
+)
 from co.probe.comprobe_remote import build_body, ensure_body, launch_body, probe_config, remote_ssh, upload_sources
 
 __all__ = ["build_body", "ensure_body", "launch_body", "probe_config"]
@@ -210,6 +219,8 @@ def _checks(step: dict, op: str) -> None:
         check_sql_vars(step)
     if op == "call":
         check_timeout(step)
+    if op in ("call", "get", "set"):
+        check_member(step)
     _forms(step, op)
 
 

@@ -163,6 +163,8 @@ namespace U8Co
             List<string> names = Fill(user, data, Defaults(run), extra);
             slot.SetValue(null, data);
             Line line = ProbeOut.Begin(run, step, true);
+            // var：把这个 UserData 存成不透明句柄（可当 call / net.call 的参数，输出不展开）。
+            ProbeOut.Keep(run, step, data, line);
             line.Raw("fields", Names(names));
             ProbeOut.Emit(line);
         }
@@ -260,8 +262,7 @@ namespace U8Co
 
         public static bool Secretish(string name)
         {
-            string lower = name.ToLowerInvariant();
-            return lower.Contains("conn") || lower.Contains("pwd") || lower.Contains("password");
+            return ProbeGuard.Secretish(name);
         }
 
         static string Names(List<string> names)

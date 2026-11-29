@@ -94,8 +94,11 @@ namespace U8Co
                 throw Bad("需要变量");
             }
             Type type = NeedType(run, step);
+            ProbeGuard.Target(null, type);
             string[] names;
             object[] raw = ProbeNetArgs.Read(run, StepIo.List(step, "args"), false, out names);
+            ProbeGuard.Args(type, raw);
+            bool opaqueArgs = ProbeGuard.AnyOpaque(raw);
             object obj;
             string signature;
             ConstructorInfo[] ctors = type.GetConstructors();
@@ -114,6 +117,11 @@ namespace U8Co
                 obj = ((ConstructorInfo)picked.Method).Invoke(picked.Args);
                 signature = ProbeNetList.Signature(picked.Method);
             }
+            if (opaqueArgs)
+            {
+                // 拿带密句柄构造出来的对象可能装着它（CR-F P1-3）。
+                ProbeGuard.Mark(obj);
+            }
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, obj, line);
             line.Str("type", type.FullName);
@@ -125,12 +133,19 @@ namespace U8Co
         {
             NetTarget target = Target(run, step);
             string method = StepIo.Req(step, "method");
+            ProbeGuard.Target(target.Obj, target.Type);
+            ProbeGuard.Method(method);
             string[] names;
             object[] raw = ProbeNetArgs.Read(run, StepIo.List(step, "args"), true, out names);
             int[] refs = ProbeNetArgs.Refs(StepIo.List(step, "byref"), raw.Length);
             Picked picked = ProbeNetArgs.Pick(Methods(target, method), raw, refs, target.Type.Name + "." + method);
+            ProbeGuard.Args(picked.Method.DeclaringType, picked.Args);
+            bool opaqueArgs = ProbeGuard.AnyOpaque(picked.Args);
             object ret = picked.Method.Invoke(target.Obj, picked.Args);
-            Guard(ret);
+            if (opaqueArgs)
+            {
+                ProbeGuard.MarkAll(ret, picked.Args, refs);
+            }
             WriteBack(run, names, picked.Args, refs);
             NetOut render = Render(run, step);
             Line line = ProbeOut.Begin(run, step, true);
@@ -149,6 +164,8 @@ namespace U8Co
         {
             NetTarget target = Target(run, step);
             string name = StepIo.Req(step, "prop");
+            ProbeGuard.Target(target.Obj, target.Type);
+            ProbeGuard.Member(name);
             MemberInfo member = Find(target, name);
             if (write)
             {
@@ -156,13 +173,18 @@ namespace U8Co
                 {
                     throw Bad("缺少 value");
                 }
-                ProbeNetMember.Write(target, member, ProbeNetArgs.Arg(run, step["value"]));
+                object value0 = ProbeNetArgs.Arg(run, step["value"]);
+                ProbeGuard.Args(target.Type, new object[] { value0 });
+                ProbeNetMember.Write(target, member, value0);
+                if (ProbeGuard.AnyOpaque(new object[] { value0 }))
+                {
+                    // 被写进带密句柄的对象从此也带密。
+                    ProbeGuard.Mark(target.Obj);
+                }
                 ProbeOut.Emit(ProbeOut.Begin(run, step, true));
                 return;
             }
-            GuardRead(target, name);
             object value = ProbeNetMember.Read(target, member);
-            Guard(value);
             Line line = ProbeOut.Begin(run, step, true);
             ProbeOut.Keep(run, step, value, line);
             line.Raw("value", Render(run, step).Value(value));
@@ -255,30 +277,6 @@ namespace U8Co
                 return field;
             }
             throw new BridgeException(404, "not_found", "找不到属性或字段 " + target.Type.FullName + "." + name);
-        }
-
-        // U8 的登录上下文（含连接串）不许读出来：既不输出，也不进变量表。
-        const string UserDataType = "UFSoft.U8.Framework.LoginContext.UserData";
-        const string PoolContextType = "UFIDA.U8.U8HttpPoolContext.HttpLoginContext";
-
-        static void GuardRead(NetTarget target, string name)
-        {
-            if (ProbeNetCtx.Secretish(name))
-            {
-                throw new BridgeException(403, "secret_refused", "不能读连接串或口令类成员 " + name);
-            }
-            if (target.Type.FullName == PoolContextType && name == "UserData")
-            {
-                throw new BridgeException(403, "secret_refused", "不能读 HttpLoginContext.UserData（含连接串）");
-            }
-        }
-
-        static void Guard(object value)
-        {
-            if (value != null && value.GetType().FullName == UserDataType)
-            {
-                throw new BridgeException(403, "secret_refused", "结果是 U8 的 UserData（含连接串），不输出也不存变量");
-            }
         }
 
         static void WriteBack(ProbeRun run, string[] names, object[] args, int[] refs)

@@ -22,7 +22,8 @@ _COLUMN = re.compile(r"^[^\x00-\x1f]{1,128}\Z")
 _MEMBER = ("target", "assembly", "type")
 
 NET_KEYS = {
-    "net.context": {"op", "fields", "timeout_s"},
+    # var：把建好的 UserData 存成不透明句柄（可当 call / net.call 的参数，输出不展开成员）。
+    "net.context": {"op", "fields", "var", "timeout_s"},
     "net.load": {"op", "dir", "assembly", "var", "timeout_s"},
     "net.new": {"op", "assembly", "type", "args", "var", "timeout_s"},
     "net.call": {"op", *_MEMBER, "method", "args", "byref", "var", "tolerate", "max", "timeout_s"},
@@ -100,6 +101,8 @@ def check_net(step: dict) -> None:
     check_timeout(step)
     if op == "net.context":
         _fields(step.get("fields"))
+        if step.get("var") is not None:
+            _match(step["var"], _IDENT, "名字无效")
         return
     if op == "net.load":
         if step["dir"] not in NET_DIRS:
@@ -112,8 +115,7 @@ def check_net(step: dict) -> None:
     _target(step, op)
     _names(step)
     _values(step)
-    if op == "net.get" and _secretish(step["prop"]):
-        raise ValueError("不能读连接串或口令类成员")
+    check_member(step)
 
 
 def _target(step: dict, op: str) -> None:
@@ -210,10 +212,46 @@ def _dict_value(value: object) -> bool:
     return isinstance(value, (str, bool, int, float))
 
 
+# 与 ProbeGuard.SecretWords / SecretWhole 相同（token 不算：门户模拟要把用户令牌当参数传）。
+# 按词判断：某个词以这些开头才算（cBankReconNo 的 Recon 里有 conn，不算）。
+_SECRET_WORDS = ("conn", "pwd", "passw", "secret", "credential")
+_SECRET_WHOLE = ("ufdbname", "connstr", "connectionstring", "password", "passwd")
+
+
+def _words(name: str) -> list[str]:
+    # 与 ProbeGuard.Words 相同：非字母处、小写后接大写处、大写缩写后接新词处（DBConn → db、conn）断开。
+    words: list[str] = []
+    cur = ""
+    for i, ch in enumerate(name):
+        prev = name[i - 1] if i > 0 else ""
+        nxt = name[i + 1] if i + 1 < len(name) else ""
+        acronym = prev.isupper() and nxt.islower()
+        cut = not ch.isalpha() or (ch.isupper() and i > 0 and (prev.islower() or acronym))
+        if cut and cur:
+            words.append(cur.lower())
+            cur = ""
+        if ch.isalpha():
+            cur += ch
+    if cur:
+        words.append(cur.lower())
+    return words
+
+
 def _secretish(name: str) -> bool:
-    # 与 ProbeNetCtx.Secretish 相同：名字含 conn / pwd / password（不分大小写）。
     lower = name.lower()
-    return "conn" in lower or "pwd" in lower or "password" in lower
+    if any(item in lower for item in _SECRET_WHOLE):
+        return True
+    return any(word.startswith(_SECRET_WORDS) for word in _words(name))
+
+
+def check_member(step: dict) -> None:
+    """与 ProbeGuard.Member / Method 相同：prop 名像连接串、口令就拒绝；method 只拦这类属性的 get_ / set_ 访问器。"""
+    prop = step.get("prop")
+    if isinstance(prop, str) and _secretish(prop):
+        raise ValueError("不能读写连接串、口令类成员")
+    method = step.get("method")
+    if isinstance(method, str) and method.lower().startswith(("get_", "set_")) and _secretish(method[4:]):
+        raise ValueError("不能调用连接串、口令类属性的访问器")
 
 
 def _fields(value: object) -> None:
