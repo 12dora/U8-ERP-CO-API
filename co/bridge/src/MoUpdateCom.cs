@@ -10,7 +10,8 @@ namespace U8Co
     // 2. 在加载出的实体上按 DSortSeq 改行字段，改了数量的行把每个子件的 DQty（和 DAuxQty）改成 MoUpdatePlan 算的值；
     //    Load 不带子件的 DRemark、DProductType，按快照补上（否则重写后变成缺省）；
     // 3. Load 的 broker 先 Disconnect，再用新建的 Env / Broker Connect("U8API/MOrder/MOrderUpdate")，SetExtBoEntity("extbo", 实体)，InvokeApi。
-    //    同一时刻只连着一个（U8MPool 会话、许可点数）；Disconnect 只释放参数集，实体本身不释放（ExtensionBusinessObject.Release 为空）。
+    //    本次调用内同一时刻只连着一个 broker；Disconnect 只释放参数集，实体本身不释放（ExtensionBusinessObject.Release 为空）。
+    //    Load + Update 是一次 U8 操作，整段只取一次全机串行锁（U8PoolGate；跨请求、跨桥进程的串行只靠它）；回读、重映射、恢复在锁外。
     // MOrderUpdate 先清掉每一行已有的子件再按送去的 Mom_MoAllocate 重插，所以子件必须全部重送（见 docs/u8-notes.md §9）。
     // 加载出的行数、子件数与快照对不上时在调用 Update 之前 409，不冒清空用料的险。
     // 未覆盖：Load 之后 GetExtBoEntity 拿到的是否就是加载结果（新增时同一实体上 Serialize 能读到 moid，按同理推断）、
@@ -29,6 +30,14 @@ namespace U8Co
             {
                 throw new BridgeException(500, "internal", "没有 U8 登录");
             }
+            using (U8PoolGate.Enter(ctx))
+            {
+                return Locked(ctx, code, plan);
+            }
+        }
+
+        static Exception Locked(WorkContext ctx, string code, MoPlan plan)
+        {
             MoUpdCom com = new MoUpdCom();
             try
             {
@@ -40,7 +49,7 @@ namespace U8Co
                 MoApi.Disconnect(com.Broker, com.Connected);
                 com.Connected = false;
                 // 实测：同一个 broker Disconnect 后再 Connect 报「ConnectionString 属性尚未初始化」。Load 的连接先断开，
-                // 再新建 Env / Broker 做 Update（旧的留到 Release，实体仍可用），同一时刻仍只连着一个。
+                // 再新建 Env / Broker 做 Update（旧的留到 Release，实体仍可用），本次调用内同一时刻仍只连着一个。
                 com.Retire();
                 com.Env = MoApi.Need(ComUtil.Create(MoApi.EnvProgId));
                 ComUtil.Set(com.Env, "U8Login", ctx.Session.Login);

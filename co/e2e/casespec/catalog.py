@@ -93,6 +93,7 @@ from co.e2e.casespec.refund_voucher import refund_voucher_cases
 from co.e2e.casespec.fa_card_edit import fa_card_edit_cases
 from co.e2e.casespec.fa_change import fa_change_cases
 from co.e2e.casespec.fa_change_types import fa_change_types_cases
+from co.e2e.casespec.fa_change_work import fa_change_work_cases
 from co.e2e.casespec.fa_eq import fa_eq_cases
 from co.e2e.casespec.settle_replay import settle_replay_cases
 from co.e2e.casespec.return_apply import return_apply_cases
@@ -223,7 +224,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += sale_out_trim_cases() + gl_controlled_cases() + sale_out_nosrc_update_cases() + sale_out_nosrc_cases()
     # 固定资产卡片新增 / 撤销本期新增（自建自删）、设备台账读取与新增（新设备留给快照还原）、拒绝路径（fa_eq）。
     # 与生产订单新增探查合一条语句（PLR0915）。
-    later += fa_eq_cases() + fa_card_edit_cases() + fa_change_cases() + fa_change_types_cases() + ia_estimate_cases() + mo_probe_cases()  # 生产订单新增探查：非自制件、没有物料清单的自制件（新建的订单本步删除）
+    later += fa_eq_cases() + fa_card_edit_cases() + fa_change_cases() + fa_change_types_cases() + fa_change_work_cases() + ia_estimate_cases() + mo_probe_cases()  # 生产订单新增探查：非自制件、没有物料清单的自制件（新建的订单本步删除）
     # 物料清单用量精度、只送行时表头保持、改生效日期（自建版本，本步删除）；供应商退款、客户退款：新建到删除的
     # 一整轮（自建自删）、列表与读取（没有数据 N/A）；采购手工结算（配对部分数量、红蓝入库对冲、红蓝发票对冲，
     # 自建自删，只限测试账套）；采购入库参照到货单（自建订单、到货单，本步删除）。并在同一句里，build_cases 语句数有上限。

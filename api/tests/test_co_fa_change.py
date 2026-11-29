@@ -114,6 +114,8 @@ _VALUES = (
     (6, "999"),
     (7, "A_1.b-2"),
     (9, "0.00"),
+    (8, "1001"),
+    (8, "1001.25"),
     (9, "500.01"),
     (10, "10"),
 )
@@ -134,6 +136,9 @@ _BAD_VALUES = (
     (1, "0"),
     (2, "x"),
     (11, "0.00"),
+    (8, "0"),
+    (8, "1.234"),
+    (8, "1" * 13),
 )
 
 
@@ -153,7 +158,7 @@ def test_bad_value_for_the_type_does_not_call(kind: int, value: str) -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("kind", (4, 5, 6, 7, 9, 10))
+@pytest.mark.parametrize("kind", (4, 5, 6, 7, 8, 9, 10))
 def test_supported_types_require_a_value(kind: int) -> None:
     fake = FakeBridge()
     body = {k: v for k, v in _BODY.items() if k != "value"}
@@ -162,7 +167,7 @@ def test_supported_types_require_a_value(kind: int) -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("kind", (3, 8, 12, 13))
+@pytest.mark.parametrize("kind", (3, 12, 13))
 def test_other_types_are_left_to_the_bridge(kind: int) -> None:
     """不支持的类型由桥回 409，API 不替它拒绝，也不要求 value。"""
     fake = _FaBridge()
@@ -172,6 +177,39 @@ def test_other_types_are_left_to_the_bridge(kind: int) -> None:
     assert denied.status_code == 409
     assert denied.json()["error"]["code"] == "state_mismatch"
     assert fake.calls[-1][1]["change_type"] == kind
+
+
+def test_work_fields_are_forwarded_for_method_change() -> None:
+    fake = _FaBridge()
+    ok = _post(fake, change_type=7, value="4", work_total=1000, work_unit="小时", work_done="10")
+    assert ok.status_code == 200, ok.text
+    sent = fake.calls[-1][1]
+    assert (sent["work_total"], sent["work_unit"], sent["work_done"]) == (1000, "小时", "10")
+    plain = _post(fake, change_type=7, value="1")
+    assert plain.status_code == 200, plain.text
+    assert not set(fake.calls[-1][1]) & {"work_total", "work_unit", "work_done"}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    (
+        {"change_type": 8, "value": "1001", "work_unit": "小时"},
+        {"change_type": 8, "value": "1001", "work_total": 1001},
+        {"change_type": 8, "value": "1001", "work_done": 0},
+        {"change_type": 1, "work_done": 1},
+        {"change_type": 7, "value": "4", "work_total": 0, "work_unit": "小时"},
+        {"change_type": 7, "value": "4", "work_total": "1.234", "work_unit": "小时"},
+        {"change_type": 7, "value": "4", "work_total": 1000, "work_unit": "小时", "work_done": -1},
+        {"change_type": 7, "value": "4", "work_total": 1000, "work_unit": "x" * 11},
+        {"change_type": 7, "value": "4", "work_total": 1000, "work_unit": " "},
+        {"change_type": 7, "value": "4", "work_total": True, "work_unit": "小时"},
+    ),
+)
+def test_bad_work_fields_do_not_call(extra: dict) -> None:
+    fake = FakeBridge()
+    denied = _post(fake, **extra)
+    assert denied.status_code == 400, denied.text
+    assert fake.calls == []
 
 
 def test_dry_run_returns_the_preview() -> None:

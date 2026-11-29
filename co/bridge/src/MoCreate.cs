@@ -81,12 +81,21 @@ namespace U8Co
         }
 
         // 调用前（建对象、Connect、填实体）出错照常报；InvokeApi 开始后的非桥异常和 IPC 错误交给 Recover 按库确认。
+        // 整段在全机串行锁里（U8PoolGate）；Recover / Reread 的 SQL 在锁外。
         static MoAdded Invoke(WorkContext ctx, MoCreateAsk ask)
         {
             if (ctx.Session == null)
             {
                 throw new BridgeException(500, "internal", "没有 U8 登录");
             }
+            using (U8PoolGate.Enter(ctx))
+            {
+                return Locked(ctx, ask);
+            }
+        }
+
+        static MoAdded Locked(WorkContext ctx, MoCreateAsk ask)
+        {
             MoAdded done = new MoAdded();
             MoCom com = new MoCom();
             try

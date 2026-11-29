@@ -28,14 +28,18 @@ namespace U8Co
         public string Handler = "";
         public string Currency = "";
         public string Rate = "";
+        // 工作量信息（报文表头 worktotal、workunit、accwork）：7 改为工作量法时请求给，8 由 FaChangeWork 按 value 和卡片现值填；其余为空。
+        public string WorkTotal = "";
+        public string WorkUnit = "";
+        public string WorkDone = "";
     }
 
     // 固定资产变动单新增 fa/changes/create 在登录前的校验（400、不支持的变动类型 409）、锁键和常量。处理在 FaChange，报文在 FaChangeXml。
     // 经 U8 官方 EAI 组件 EAIFaCards.clsFaVouchers.Transact 直接调用（ImOperation 没有 capitalvouchers，不能走 ProcessEx）；
     // 登录子系统与固定资产卡片写入一致取 AS（实测探查用 FA 也成功，要改只改 Sub）。
     // 只收现场实测通过的变动类型（Supported）：其余类型一律 409，请在 U8 客户端办理（3 部门转移被组件回 BOF/EOF，
-    // 12 转回减值准备回「未设置对象变量」，8、13 没有可实测的卡片）；某个类型实测通过后往 Supported 里加，
-    // value 的规则在 FaChangeValue。
+    // 12 转回减值准备回「未设置对象变量」，13 减值准备期初实测被 U8 记成计提减值准备）；某个类型实测通过后往 Supported 里加，
+    // value 的规则在 FaChangeValue，工作量信息（7、8）在 FaChangeWork。
     internal static class FaChangeReq
     {
         public const string Path = "/u8co/v1/fa/changes/create";
@@ -49,14 +53,15 @@ namespace U8Co
         public const int ReasonMax = 200;
         public const int Types = 13;
         // 现场实测通过的变动类型。
-        internal static readonly int[] Supported = new int[] { 1, 2, 4, 5, 6, 7, 9, 10, 11 };
+        internal static readonly int[] Supported = new int[] { 1, 2, 4, 5, 6, 7, 8, 9, 10, 11 };
         // 暂不支持的变动类型的 409 消息（同 12f4f11）。
         public const string Unsupported = "该变动类型暂不支持经接口办理，请在 U8 客户端操作";
 
         // 登录前的字段名单（RequestsSpecs 的 ExtraSpecs）：dry_run、幂等键在字段校验前已取走。
         internal static readonly string[] Spec = new string[]
         {
-            Path, "card", "asset_no", "change_type", "value", "reason", "site_after", "handler", "currency", "exchange_rate"
+            Path, "card", "asset_no", "change_type", "value", "reason", "site_after", "handler", "currency", "exchange_rate",
+            "work_total", "work_unit", "work_done"
         };
 
         public static bool IsPath(string path)
@@ -97,6 +102,7 @@ namespace U8Co
             ask.Currency = Text(Requests.Field(body, "currency"), "currency", 8, false);
             ask.Rate = Rate(Requests.Field(body, "exchange_rate"), ask.Currency);
             ask.Value = FaChangeValue.Parse(ask.Type, Requests.Field(body, "value"));
+            FaChangeWork.Parse(ask, body);
             return ask;
         }
 
@@ -165,7 +171,7 @@ namespace U8Co
         }
 
         // 数字：JSON 数字或数字文本。
-        static decimal Number(object value, string at)
+        internal static decimal Number(object value, string at)
         {
             decimal n;
             if (value is int)
@@ -182,7 +188,7 @@ namespace U8Co
             }
             if (value is double)
             {
-                return (decimal)(double)value;
+                return FromDouble((double)value, at);
             }
             string text = value as string;
             if (text != null && decimal.TryParse(text.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out n))
@@ -190,6 +196,23 @@ namespace U8Co
                 return n;
             }
             throw Bad(Last(at) + " 必须是数字", at);
+        }
+
+        // JSON 的浮点数：NaN、无穷、超出 decimal 范围 400。
+        static decimal FromDouble(double d, string at)
+        {
+            if (double.IsNaN(d) || double.IsInfinity(d))
+            {
+                throw Bad(Last(at) + " 必须是数字", at);
+            }
+            try
+            {
+                return (decimal)d;
+            }
+            catch (OverflowException)
+            {
+                throw Bad(Last(at) + " 必须是数字", at);
+            }
         }
 
         // 去尾零的十进制文本（1.0 → 1）。

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace U8Co
 {
@@ -17,6 +18,11 @@ namespace U8Co
         public string Method = "";
         public string TypeCode = "";
         public string Life = "";
+        // 工作量信息（只在工作总量调整时读，FaChangeSql.Work）：工作总量 dblCanWork、工作量单位 sWorkUnit、累计工作量
+        // fa_WorkLoad 当前年度行（iyear）的 dblWorkT<当前期间>（U8 卡片导出同取这一列），数值是去尾零的文本。
+        public string WorkTotal = "";
+        public string WorkUnit = "";
+        public string WorkDone = "";
         public List<FaDeptRow> Depts = new List<FaDeptRow>();
         public List<FaChangeXml.Source> Sources = new List<FaChangeXml.Source>();
     }
@@ -32,8 +38,16 @@ namespace U8Co
         const string NowSql = "SELECT TOP 1 sAssetNum AS asset, CONVERT(varchar(12), lOptID) AS opt, CONVERT(varchar(10), dInputDate, 23) AS input,"
             + " CONVERT(varchar(10), dDisposeDate, 23) AS disposed, sStatusID AS st, sDeprMethodID AS method, sTypeNum AS tn,"
             + " CONVERT(varchar(12), lLife) AS life FROM fa_Cards WHERE sCardNum=? ORDER BY sCardID DESC";
-        // 折旧方法调整的闸门：变动前后两个方法里用工作量信息的个数。
-        const string WorkMethodSql = "SELECT COUNT(*) FROM fa_Depreciations WHERE sID IN (?, ?) AND bNeedWorkInfo=1";
+        // 折旧方法是否用工作量信息（工作量法）。
+        const string NeedWorkSql = "SELECT COUNT(*) FROM fa_Depreciations WHERE sID=? AND bNeedWorkInfo=1";
+        // 当前版本的工作量单位、工作总量和卡片在固定资产当前期间的累计工作量：fa_WorkLoad 按卡片、年度一行，
+        // dblWorkT0（期初）到 dblWorkT12 是各期末的累计工作量，取当前期间那一列（没有工作量行为 0）。
+        // 实测（2026-11-29）：第 9 期改为工作量法给 accwork 10，U8 写 iyear=2026 一行，dblWorkT0 和 dblWorkT9..12 为 10。
+        // 参数：期间、年度、卡片编号、版本。
+        static readonly string WorkSql = "SELECT ISNULL(c.sWorkUnit, N'') AS u, CONVERT(varchar(40), CONVERT(decimal(28, 6), ISNULL(c.dblCanWork, 0))) AS t,"
+            + " CONVERT(varchar(40), CONVERT(decimal(28, 6), ISNULL((SELECT TOP 1 " + PeriodCase("w.dblWorkT")
+            + " FROM fa_WorkLoad w WHERE w.sCardNum=c.sCardNum AND w.iyear=?), 0))) AS d"
+            + " FROM fa_Cards c WHERE c.sCardNum=? AND c.lOptID=?";
         const string SplitSql = "SELECT sDeptNum AS d, CONVERT(varchar(30), dblScale) AS s, ISNULL(sDeprSubjectNum, N'') AS an,"
             + " ISNULL(sDeprSubjectName, N'') AS ann, ISNULL(sProjectNum, N'') AS pn, ISNULL(sProjectName, N'') AS pnn,"
             + " ISNULL(cItemclsId, N'') AS pc FROM fa_DeptScale WHERE sCardNum=? AND lOptID=? ORDER BY sID";
@@ -83,10 +97,36 @@ namespace U8Co
             now.Life = Text(row, "life");
         }
 
-        // 变动前后的折旧方法里有没有工作量法。
-        internal static bool UsesWork(object conn, string before, string after)
+        // 折旧方法用不用工作量信息。
+        internal static bool NeedsWork(object conn, string method)
         {
-            return Any(Rows.Scalar(conn, WorkMethodSql, new object[] { before, after }));
+            return Any(Rows.Scalar(conn, NeedWorkSql, new object[] { method }));
+        }
+
+        // CASE ? WHEN 1 THEN <列>1 … WHEN 12 THEN <列>12 ELSE <列>0 END（期间是 ? 参数，不拼动态 SQL）。
+        static string PeriodCase(string column)
+        {
+            StringBuilder sb = new StringBuilder("CASE ?");
+            for (int p = 1; p <= 12; p++)
+            {
+                string n = p.ToString(CultureInfo.InvariantCulture);
+                sb.Append(" WHEN ").Append(n).Append(" THEN ").Append(column).Append(n);
+            }
+            return sb.Append(" ELSE ").Append(column).Append("0 END").ToString();
+        }
+
+        // 读当前版本的工作量信息到 now（工作总量调整用）；period 是固定资产当前期间。
+        internal static void Work(object conn, FaCardNow now, FaPeriod period)
+        {
+            object[] args = new object[] { period.Period, period.Year, now.Card, now.Version };
+            Dictionary<string, object> row = Rows.One(conn, WorkSql, args);
+            if (row == null)
+            {
+                return;
+            }
+            now.WorkUnit = Text(row, "u");
+            now.WorkTotal = Scale(Text(row, "t"));
+            now.WorkDone = Scale(Text(row, "d"));
         }
 
         static bool Any(string count)

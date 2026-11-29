@@ -173,10 +173,15 @@ def pnl_oracle_sql(year: object, period: object) -> str:
     )
 
 
-def cycle_month_sql(year: object, upto: object) -> str:
+def _first_open(y: int) -> str:
+    return (f" AND m.iperiod = (SELECT MIN(f.iperiod) FROM dbo.GL_mend AS f WHERE f.iyear = {y}"
+            " AND f.iperiod BETWEEN 1 AND 12 AND ISNULL(f.bflag, 0) = 0)")
+
+
+def cycle_month_sql(year: object, upto: object, first_open: bool = False) -> str:
     """一行 <期间>|<已有期间损益凭证张数>：year 年 1 到 upto 期里总账未结账、除期间损益凭证外本期没有未作废的未记账凭证、
     已有的未作废期间损益凭证（如有）都未记账、未审核、未出纳签字的最近一个期间（桥生成要过的闸门；已有的先作废删除）。
-    没有时为空。"""
+    first_open 时只看本年第一个未结账期间（只有这一期能记账），它不满足条件就为空。没有时为空。"""
     y, p = _year(year), _period(upto)
     same = "v.iyear = m.iyear AND v.iperiod = m.iperiod"
     others = (
@@ -195,7 +200,7 @@ def cycle_month_sql(year: object, upto: object) -> str:
         "SET NOCOUNT ON;\n"
         f"SELECT TOP (1) N'ROW:' + CONVERT(varchar(2), m.iperiod) + N'|' + CONVERT(varchar(12), {count}) AS v"
         f" FROM dbo.GL_mend AS m WHERE m.iyear = {y} AND m.iperiod BETWEEN 1 AND {p} AND ISNULL(m.bflag, 0) = 0"
-        f" AND {others} AND {touched} ORDER BY m.iperiod DESC;\n"
+        f" AND {others} AND {touched}{_first_open(y) if first_open else ''} ORDER BY m.iperiod DESC;\n"
     )
 
 

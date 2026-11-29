@@ -133,7 +133,7 @@
 | POST | `ia/voucher` | 写（第二级） | 存货核算制单：已记账的出入库单据生成总账凭证，逐张或合并（§32） |
 | POST | `ia/voucher/delete` | 写（第二级） | 存货核算取消制单：按外部业务号删凭证、清存货明细账上的凭证号（§32） |
 | POST | `ia/estimate_cost` | 写（第二级） | 存货核算暂估成本录入：给未记账、未结算的普通采购入库单行录入不含税单价和金额（§32） |
-| POST | `fa/changes/create` | 写 | 固定资产变动单新增：原值增减、使用状况、累计折旧、使用年限、折旧方法、净残值、类别、计提减值准备，经 U8 EAI（§15「固定资产变动单 `fa/changes/create`」） |
+| POST | `fa/changes/create` | 写 | 固定资产变动单新增：原值增减、使用状况、累计折旧、使用年限、折旧方法、工作总量、净残值、类别、计提减值准备，经 U8 EAI（§15「固定资产变动单 `fa/changes/create`」） |
 | POST | `stock/current` | 读 | 现存量 |
 | POST | `workflow/state`、`workflow/history`、`workflow/tasks` | 读 | 审批状态、审批历史、待办 |
 | POST | `workflow/submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` | 写 | 审批动作 |
@@ -2565,6 +2565,7 @@ U8 人员档案的「对应操作员」（`AS020R`）：把人员与一个 U8 �
 | `value` | 是 | 变动内容（文本），含义和格式随 `change_type`，见下表；金额最多 2 位小数 |
 | `reason` | 是 | 变动原因，最多 200 个字符 |
 | `site_after`、`handler`、`currency`、`exchange_rate` | 否 | 变动后存放地点（50）、经手人（20，缺省登录操作员）、币种名称（8，缺省本位币）、汇率（缺省 1，要同时给 `currency`） |
+| `work_total`、`work_unit`、`work_done` | 见说明 | 只用于折旧方法调整（7）改为按工作量计提的方法（`fa_Depreciations.bNeedWorkInfo=1`，如工作量法）：`work_total` 工作总量（数字或数字文本，大于 0）、`work_unit` 工作量单位（最多 10 个字符）必填，`work_done` 累计工作量（不小于 0）缺省 0。数值整数最多 12 位、最多 2 位小数。其余情况给了 400 |
 
 | `change_type` | 名称 | `value` 的含义和格式 | 改变的值（`fa_card` 字段） |
 | --- | --- | --- | --- |
@@ -2573,21 +2574,24 @@ U8 人员档案的「对应操作员」（`AS020R`）：把人员与一个 U8 �
 | 4 | 使用状况调整 | 变动后的使用状况编码（`fa_Status.sID`，末级） | `status_code` |
 | 5 | 累计折旧调整 | 变动后的累计折旧（不是增减额），不小于 0；是否超过上限由 U8 判断，与现值相同 U8 也照样生成变动单 | `accumulated_depreciation` |
 | 6 | 使用年限调整 | 变动后的使用年限（月），1 到 999 的整数 | `useful_life_months` |
-| 7 | 折旧方法调整 | 变动后的折旧方法编码（`fa_Depreciations.sID`） | `depreciation_method_code` |
+| 7 | 折旧方法调整 | 变动后的折旧方法编码（`fa_Depreciations.sID`）；改为工作量法时另给 `work_total`、`work_unit`（`work_done`） | `depreciation_method_code` |
+| 8 | 工作总量调整 | 变动后的工作总量，大于 0；工作量单位、累计工作量沿用卡片现值 | 工作总量（`fa_Cards.dblCanWork`） |
 | 9 | 净残值调整 | 变动后的净残值金额（不是净残值率），不小于 0；U8 按它换算净残值率 | `net_salvage` |
 | 10 | 类别调整 | 变动后的资产类别编码（`fa_AssetTypes.sNum`，末级） | `type_code` |
 | 11 | 计提减值准备 | 计提的金额，大于 0；记在减值准备上，不改原值 | `impairment` |
 
 - 编码类（4、7、10）最多 20 个字符，只含数字、字母、下划线、点和连字符；不存在或不是末级 400 `bad_request`（`field` 为 `value`）。格式不符合类型的 `value` 在登录前 400。
-- 4、6、7、10 的 `value` 与卡片现值相同时 409 `state_mismatch`「变动后内容与变动前相同」。这项检查、编码核对和下一条的折旧方法限制在调用 U8 之前做，预演同样返回。
-- 折旧方法调整（7）：变动前或变动后是工作量法时 409 `state_mismatch`「工作量法的折旧方法调整请在 U8 客户端处理」；其余规则（如不计提折旧的资产）由 U8 判断，拒绝时 409 `u8_rejected`。
+- 4、6、7、8、10 的 `value` 与卡片现值相同时 409 `state_mismatch`「变动后内容与变动前相同」。这项检查、编码核对和下面两条的工作量检查在调用 U8 之前做，预演同样返回。
+- 折旧方法调整（7）：改为按工作量计提的方法时缺 `work_total` 或 `work_unit` 400（`field` 为缺的字段），改为其他方法时给了 `work_*` 400；卡片当前的方法按工作量计提时 409 `state_mismatch`「卡片当前的折旧方法按工作量计提，改为其他折旧方法请在 U8 客户端处理」（改出工作量法未实测）。其余规则（如不计提折旧的资产）由 U8 判断，拒绝时 409 `u8_rejected`。
+- 工作总量调整（8）：卡片当前的方法不按工作量计提时 409 `state_mismatch`「该资产的折旧方法不按工作量计提，不能调整工作总量」；不收 `work_*`（400）。报文的工作总量取 `value`，工作量单位取卡片的 `sWorkUnit`，累计工作量取卡片现有的累计工作量（`fa_WorkLoad` 当前年度 `iyear` 行的 `dblWorkT<固定资产当前期间>`，没有为 0），只改总量。整数位超出账套设置时 U8 拒绝（「变动后工作总量整数位超长」，409 `u8_rejected`）。
+- 预演 `detail.fa_change` 在带工作量信息时（7 改为工作量法、8）另有 `work_total`、`work_unit`、`work_done`（报文里要发的值）。
 - 累计折旧调整（5）、净残值调整（9）桥只校验 `value` 的格式，金额上限和「与变动前相同」由 U8 判断，拒绝时 409 `u8_rejected` 带 U8 原文（如「变动后内容不应和变动前内容相同!」；净残值按换算出的净残值率比较，率不变即视为相同）。累计折旧给与现值相同的值时 U8 不拒绝，照样生成一张变动单（实测）。这两项预演不返回 U8 的结论。
 - 使用部门和资金来源比例沿用卡片当前版本。
 - 变动日期和期间取固定资产当前期间：请求的 `date` 在该期间内用 `date`，落在期间之外取期间的第一天或最后一天，不由调用方另选。每张变动单成功后固定资产的可写日期前移到变动日期，之后的变动日期早于它时 U8 拒绝（「变动日期必须在本账套最新会计期间内！」），请把 `date` 取在可写日期当天或之后。
 - 同一张卡片同一期间可以连续做多张变动单（含同类型）；原值减少可以冲回原值增加。类别调整（10）U8 一次生成两个卡片版本。
-- **3 部门转移、8 工作总量调整、12 转回减值准备、13 减值准备期初一律 409 `state_mismatch`「该变动类型暂不支持经接口办理，请在 U8 客户端操作」**（先于登录和其他字段校验）；14 增值税调整及其他数字 400。原因见 [limitations.md](limitations.md)。
+- **3 部门转移、12 转回减值准备、13 减值准备期初一律 409 `state_mismatch`「该变动类型暂不支持经接口办理，请在 U8 客户端操作」**（先于登录和其他字段校验）；14 增值税调整及其他数字 400。原因见 [limitations.md](limitations.md)。
 - 响应 `{ok, card, asset_no, change_no, change_type, period, version}`：`change_no` 是新变动单号（`fa_Vouchers.sNum`），`version` 是卡片新版本号（`fa_Cards.lOptID`）。变动前后的值用 `reports/fa_changes` 查（`before_value`、`after_value`；净残值调整记的是净残值率）。调用后在新连接上回读新变动单和新版本，回读不到 504 `outcome_unknown`（先用 `reports/fa_changes` 核对，不要直接重发）。
-- 拒绝：404 `not_found` 卡片不存在；409 `period_closed` 固定资产当前期间已结账；409 `state_mismatch` 变动类型暂不支持、变动后内容与变动前相同（4、6、7、10）、工作量法的折旧方法调整、卡片已减少、卡片是固定资产当前期间新增的（「本期新增的资产请直接修改卡片」，U8 不允许对当月原始录入或新增的资产做变动业务）、卡片的资产编号为空或同时被其他卡片使用、读不到固定资产当前期间；409 `u8_rejected` U8 在组件里拒绝（原文带回）。
+- 拒绝：404 `not_found` 卡片不存在；409 `period_closed` 固定资产当前期间已结账；409 `state_mismatch` 变动类型暂不支持、变动后内容与变动前相同（4、6、7、8、10）、卡片当前按工作量计提时调整折旧方法、卡片不按工作量计提时调整工作总量、卡片已减少、卡片是固定资产当前期间新增的（「本期新增的资产请直接修改卡片」，U8 不允许对当月原始录入或新增的资产做变动业务）、卡片的资产编号为空或同时被其他卡片使用、读不到固定资产当前期间；409 `u8_rejected` U8 在组件里拒绝（原文带回）。
 - 没有撤销：U8 的 EAI 不提供变动单删除（`proc=delete` 回 710「固定资产模块暂不提供delete功能」）。**删除变动单（`FA1606`）在 U8 客户端做**，计提减值准备（11）没有可用的转回（12 暂不支持），要撤销同样在客户端删除这张变动单；资产减少同样在客户端。
 - 功能权限 `FA1602`（变动单增加，与卡片新增 `FA1502` 独立）；数据权限：卡片全部版本的全部使用部门都在授权内（403）。
 - 写入策略归 (`fa_card`, `fa_change`)：放行卡片新增、撤销（`fa_card` 的 `create`、`delete`）不连带放行本路由；只读账套 403 `account_read_only`，没有只读例外。支持预演（`validate`：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change`）和幂等键，锁键是卡片（`arc:fa_card:<编码>`）。
@@ -2888,7 +2892,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 502 | `u8_fields_ignored` | 档案已保存，但 U8 没有写入调用方给的某些列，`detail.fields` 列出这些列（§15） |
 | 503 | `com_unavailable` | COM 组件没有注册、创建失败，或所需程序集加载失败 |
 | 503 | `u8_unavailable` | U8 自己的服务或文件不可用（例如生产制造服务没在运行、EAI 对照文件读不到） |
-| 503 | `busy_timeout` | 排队超过 75 秒，任务已放弃，可以重试；写入（新增、修改、删除、审核、关闭、生单、锁定、审批流操作、总账和档案写入、应收应付的核销和取消核销）排队超过 45 秒、剩余时间不足 30 秒时也不再开始，同样返回它（没有执行）；开了 `cleanOrphanTasks` 时也可能是审批流操作等孤儿清理锁超时（没有调用 U8），同样可以重发 |
+| 503 | `busy_timeout` | 排队超过 75 秒，任务已放弃，可以重试；写入（新增、修改、删除、审核、关闭、生单、锁定、审批流操作、总账和档案写入、应收应付的核销和取消核销）排队超过 45 秒、剩余时间不足 30 秒时也不再开始，同样返回它（没有执行）；开了 `cleanOrphanTasks` 时也可能是审批流操作等孤儿清理锁超时（没有调用 U8），同样可以重发；生产订单（审核、弃审、新增、修改、删除）和物料清单写入等本机 U8 生产制造服务的全机锁超时时消息是「U8 生产制造服务正被其他请求占用，可以重试」（没有调用 U8，见 [已知限制](limitations.md)「生产制造」），同样可以重发 |
 | 503 | `u8_license_full` | U8 许可点数已满（「加密点数已饱和」），桥已自己有限重试过，`message` 写明子系统。请求没有执行；写入策略 `holdWritesWhen` 暂停写入时也是这个码（「…接口暂停写入，请稍后重试」） |
 | 503 | `ia_timeout` | 存货核算脚本超过 `iaCommandSeconds`（§32）：在提交之前超时，事务已回滚，没有写入；可以稍后重发，或调大 `iaCommandSeconds` |
 | 503 | `write_policy_unavailable`、`write_frozen`、`write_window` | 写入策略：没有可用的策略（失效即拒写）、写入已冻结（消息带原因）、不在可写时段。写入没有执行 |
@@ -4431,7 +4435,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel` | — |
 | `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers` |
 | `ia/estimate_cost` | 全部：事务里真写、回读，提交前回滚 | — |
-| `fa/changes/create` | — | 全部：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本 |
+| `fa/changes/create` | — | 全部：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本（有工作量信息时另带 `work_total`、`work_unit`、`work_done`） |
 | `arap/writeoff/auto` | — | —（`plan`，见上） |
 
 `intercompany/generate_buyer`（仅 API）缺省就是预演，模式同买方的 `vouchers/generate`。

@@ -51,6 +51,8 @@ namespace U8Co
             Eq("fa change currency", f.Currency, "USD");
             Eq("fa change rate", f.Rate, "6.5");
             Eq("fa change impairment 11", FaChangeReq.Parse(Body(11, "100")).Value, "100");
+            FaChangeAsk work = FaChangeReq.Parse(Body(8, "1001"));
+            Eq("fa change work total 8", work.Value + "|" + work.WorkTotal + "|" + work.WorkUnit + "|" + work.WorkDone, "1001|||");
         }
 
         static void CheckRejects()
@@ -74,8 +76,8 @@ namespace U8Co
         static void CheckUnsupported()
         {
             Eq("fa supported list", string.Join(",", Array.ConvertAll(FaChangeReq.Supported, delegate(int t) { return t.ToString(); })),
-                "1,2,4,5,6,7,9,10,11");
-            int[] other = new int[] { 3, 8, 12, 13 };
+                "1,2,4,5,6,7,8,9,10,11");
+            int[] other = new int[] { 3, 12, 13 };
             for (int type = 1; type <= FaChangeReq.Types; type++)
             {
                 Eq("fa supported " + type, FaChangeReq.IsSupported(type), Array.IndexOf(other, type) < 0);

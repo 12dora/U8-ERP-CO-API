@@ -19,7 +19,7 @@ from co.e2e.casespec.gl_voucher_sql import gl_key
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
-_NAMES = ("gl-transfer-pnl-parity", "gl-transfer-custom-parity", "gl-transfer-pnl-regen", "gl-transfer-test-only")
+_NAMES = ("gl-transfer-pnl-parity", "gl-transfer-custom-parity", "gl-transfer-pnl-regen", "gl-transfer-pnl-complement", "gl-transfer-test-only")
 _U8 = ["6001|||||P1|800.00|0.00", "4103||||||0.00|800.00"]
 
 
@@ -107,11 +107,14 @@ class _CycleRun(_FakeRun):
         made = {"ok": True, "count": len(packs), "vouchers": vouchers}
         again = (409, {"code": "state_mismatch", "message": "本期还有未记账的凭证（转-31 等），请先记账：结转只取已记账的余额"})
         self.replies = [preview, (200, made), again]
+        self.probe: tuple[int, dict] = (200, {"ok": True, "dry_run": True})
 
     def send(self, route: str, extra: dict) -> tuple[int, dict]:
         self.sent.append((route, dict(extra)))
         if route in (gt.VOID, gt.DELETE):
             return 200, {"ok": True}
+        if extra.get("exclude_existing"):  # 删除前探第二级写入
+            return self.probe
         return self.replies.pop(0)
 
     def ok(self, route: str, extra: dict, what: str) -> dict:
@@ -138,6 +141,54 @@ _GOOD = [
     {"account": "6001", "item": "P1", "debit": 800, "credit": 0},
     {"account": "4103", "debit": 0, "credit": 800.0},
 ]
+
+
+_ROWS = ["转|31|期间损益结转|2|1|1|张三", "转|33|期间损益结转|2|0|0|张三"]
+_SECOND = (
+    200,
+    {
+        "ok": True,
+        "count": 1,
+        "vouchers": [{"sign": "转", "period": 9, "no": 33, "lines": 2, "pack": "expense", "out_no": _out_no(33)}],
+        "existing": [{"sign": "转", "no": 31, "pack": "income"}],
+    },
+)
+
+
+class _ComplementRun(_CycleRun):
+    """补生成：预演、生成（收入 31、支出 32）、补生成（支出 33）按顺序回答；其他路由 200，可指定拒绝。"""
+
+    def __init__(
+        self, second: tuple[int, dict], refuse: dict | None = None, packs: tuple[str, ...] = ("income", "expense"), existing: str = "0"
+    ) -> None:
+        super().__init__(_dry(_GOOD, packs=packs), packs=packs, existing=existing)
+        self.replies = self.replies[:2] + [second]
+        self.refuse = refuse or {}
+        self.rows: list[str] = []
+
+    def send(self, route: str, extra: dict) -> tuple[int, dict]:
+        self.sent.append((route, dict(extra)))
+        if route == gt.UNPOST:
+            self.rows = []
+        if route != gt.PNL:
+            return self.refuse.get(route, (200, {"ok": True}))
+        if extra.get("exclude_existing"):
+            return self.probe
+        reply = self.replies.pop(0)
+        if not self.replies and reply[0] == 200:
+            self.rows = list(_ROWS)
+        return reply
+
+    def settle(self, count: int) -> None:
+        """同真 _Run.settle：立刻执行最近记下的 count 个清理动作。"""
+        for _ in range(count):
+            route, extra, what = self.undo.pop()
+            self.ok(route, extra, what)
+
+    def cells(self, query: str) -> list[str]:
+        if "GROUP BY v.csign, v.ino_id" in query:
+            return list(self.rows)
+        return super().cells(query)
 
 
 class RegistryTests(unittest.TestCase):
@@ -244,7 +295,8 @@ class ReplayTests(unittest.TestCase):
         run = _CycleRun(_dry(_GOOD), existing="1")
         status, detail = gt.regen_body(run)  # type: ignore[arg-type]
         self.assertEqual(status, "PASS", detail)
-        self.assertEqual([route for route, _ in run.sent[:2]], [gt.VOID, gt.DELETE])
+        self.assertEqual([route for route, _ in run.sent[:3]], [gt.PNL, gt.VOID, gt.DELETE])
+        self.assertEqual(run.sent[0][1], {"fiscal_year": 2026, "period": 9, "dry_run": True, "exclude_existing": True})
         self.assertIn("作废删除 U8", detail)
         self.assertIn("与原凭证一致", detail)
 
@@ -289,6 +341,98 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(run.undo), 2)
         with self.assertRaises(gt._Fail):
             gt.regen_body(_CycleRun(_dry([dict(_GOOD[0], item=""), _GOOD[1]])))  # type: ignore[arg-type]
+
+    def test_complement_passes_and_restores(self) -> None:
+        run = _ComplementRun(_SECOND)
+        status, detail = gt.complement_body(run)  # type: ignore[arg-type]
+        self.assertEqual(status, "PASS", detail)
+        routes = [route for route, _ in run.sent]
+        self.assertEqual(
+            routes,
+            [gt.PNL, gt.PNL, gt.VOID, gt.DELETE, gt.VERIFY, gt.POST, gt.PNL]
+            + [gt.VOID, gt.DELETE, gt.UNPOST, gt.UNVERIFY, gt.VOID, gt.DELETE],
+        )
+        self.assertEqual(run.sent[2][1], {"period": 9, "sign": "转", "no": 32})
+        self.assertEqual(run.sent[5][1], {"period": 9, "vouchers": [{"sign": "转", "no": 31}]})
+        self.assertNotIn("dry_run", run.sent[1][1])
+        self.assertEqual(run.sent[1], run.sent[6])
+        self.assertEqual(run.sent[7][1]["no"], 33)
+        self.assertEqual(run.undo, [])
+        self.assertIn("existing", detail)
+
+    def test_complement_verify_or_post_refused_is_not_applicable(self) -> None:
+        for route, left in ((gt.VERIFY, [gt.DELETE, gt.VOID]), (gt.POST, [gt.DELETE, gt.VOID, gt.UNVERIFY])):
+            run = _ComplementRun(_SECOND, refuse={route: (409, {"code": "state_mismatch", "message": "序时控制"})})
+            with self.assertRaises(gt._NotApplicable) as caught:
+                gt.complement_body(run)  # type: ignore[arg-type]
+            self.assertIn("序时控制", str(caught.exception))
+            self.assertEqual([item[0] for item in run.undo], left)
+        run = _ComplementRun(_SECOND, refuse={gt.VERIFY: (500, {"code": "internal"})})
+        with self.assertRaises(gt._Fail):
+            gt.complement_body(run)  # type: ignore[arg-type]
+
+    def test_complement_second_call_refused_fails_with_message(self) -> None:
+        again = (409, {"code": "state_mismatch", "message": "本期还有未记账的凭证"})
+        run = _ComplementRun(again)
+        with self.assertRaises(gt._Fail) as caught:
+            gt.complement_body(run)  # type: ignore[arg-type]
+        self.assertIn("409", str(caught.exception))
+        self.assertIn("本期还有未记账的凭证", str(caught.exception))
+        self.assertEqual([item[0] for item in run.undo], [gt.DELETE, gt.VOID, gt.UNVERIFY, gt.UNPOST])
+
+    def test_complement_checks_response_and_db(self) -> None:
+        wrong = dict(_SECOND[1], existing=[{"sign": "转", "no": 31, "pack": "expense"}])
+        two = dict(_SECOND[1], count=2)
+        for reply in ((200, wrong), (200, two)):
+            with self.assertRaises(gt._Fail):
+                gt.complement_body(_ComplementRun(reply))  # type: ignore[arg-type]
+        run = _ComplementRun(_SECOND)
+        base_cells = run.cells
+
+        def cells(query: str) -> list[str]:
+            return ["转|31|x|2|0|0|张三", _ROWS[1]] if "GROUP BY v.csign" in query else base_cells(query)
+
+        run.cells = cells  # type: ignore[method-assign]
+        with self.assertRaises(gt._Fail) as caught:
+            gt.complement_body(run)  # type: ignore[arg-type]
+        self.assertIn("两张期间损益凭证", str(caught.exception))
+
+    def test_tier2_refused_before_dropping_existing(self) -> None:
+        """已有期间损益凭证时先探第二级写入：403 记 N/A，不能先发过作废、删除。"""
+        refused = (403, {"code": gt.TEST_ONLY, "message": "只对测试账套开放"})
+        runs = (_ComplementRun(_SECOND, existing="1"), _CycleRun(_dry(_GOOD), existing="1"))
+        for run, body in zip(runs, (gt.complement_body, gt.regen_body), strict=True):
+            run.probe = refused
+            with self.assertRaises(gt._NotApplicable) as caught:
+                body(run)  # type: ignore[arg-type]
+            self.assertIn("403", str(caught.exception))
+            self.assertEqual([route for route, _ in run.sent], [gt.PNL])
+            self.assertEqual(run.undo, [])
+
+    def test_complement_not_applicable_cases(self) -> None:
+        with self.assertRaises(gt._NotApplicable) as caught:
+            gt.complement_body(_ComplementRun(_SECOND, packs=("income",)))  # type: ignore[arg-type]
+        self.assertIn("两张", str(caught.exception))
+        with self.assertRaises(gt._NotApplicable):
+            gt.complement_body(_CycleRun(_ZERO))  # type: ignore[arg-type]
+        refused = (403, {"code": gt.TEST_ONLY, "message": "只对测试账套开放"})
+        with self.assertRaises(gt._NotApplicable):
+            gt.complement_body(_CycleRun(refused))  # type: ignore[arg-type]
+
+    def test_complement_leftover_after_restore_fails(self) -> None:
+        run = _ComplementRun(_SECOND)
+        base_send = run.send
+
+        def send(route: str, extra: dict) -> tuple[int, dict]:
+            reply = base_send(route, extra)
+            if route == gt.DELETE:
+                run.rows = list(_ROWS)  # 删除之后仍查得到凭证
+            return reply
+
+        run.send = send  # type: ignore[method-assign]
+        with self.assertRaises(gt._Fail) as caught:
+            gt.complement_body(run)  # type: ignore[arg-type]
+        self.assertIn("还原后", str(caught.exception))
 
     def test_test_only_bridge_falls_back_to_sql(self) -> None:
         refused = (403, {"code": gt.TEST_ONLY, "message": "期间损益结转只对配置为测试账套的账套开放"})

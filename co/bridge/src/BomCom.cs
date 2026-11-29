@@ -50,6 +50,15 @@ namespace U8Co
             }
             // 预演（校验模式）：U8API 自己提交，调用方的闸门都已查完，这里停（在 try 之外，DryRunDone 不会被下面改写）。
             DryRun.Stop(ctx, "U8API " + url.Substring(url.LastIndexOf('/') + 1));
+            // 整段 Connect → 填实体 → InvokeApi → Disconnect / Final 在全机串行锁里（U8PoolGate）；调用方的确认 SQL 在锁外。
+            using (U8PoolGate.Enter(ctx))
+            {
+                return Locked(ctx, url, fill);
+            }
+        }
+
+        static Exception Locked(WorkContext ctx, string url, Filler fill)
+        {
             Com com = new Com();
             try
             {

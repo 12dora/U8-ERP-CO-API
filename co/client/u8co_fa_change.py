@@ -3,9 +3,10 @@
 为一张在用的固定资产卡片新增变动单（U8「固定资产 → 变动单」）：card（卡片编号）或 asset_no（资产编号）二选一，
 change_type 1 到 13（U8 的变动类型），value 是变动内容，reason 必填。办理现场实测通过的类型，value 按类型取值：
 1 原值增加、2 原值减少、11 计提减值准备：变动金额（大于 0、最多 2 位小数）；5 累计折旧调整：变动后的累计折旧（不小于 0）；
-6 使用年限调整：变动后的使用年限（月，1 到 999）；9 净残值调整：变动后的净残值金额（不是净残值率，不小于 0）；
-4 使用状况调整、7 折旧方法调整、10 类别调整：变动后的编码。
-3 部门转移、8 工作总量调整、12 转回减值准备、13 减值准备期初桥一律回 409 state_mismatch，请在 U8 客户端操作。
+6 使用年限调整：变动后的使用年限（月，1 到 999）；8 工作总量调整：变动后的工作总量（大于 0）；
+9 净残值调整：变动后的净残值金额（不是净残值率，不小于 0）；4 使用状况调整、7 折旧方法调整、10 类别调整：变动后的编码。
+7 改为按工作量计提的折旧方法时要给 work_total（工作总量）、work_unit（工作量单位），work_done（累计工作量）缺省 0；
+其余情况不给这三项。3 部门转移、12 转回减值准备、13 减值准备期初桥一律回 409 state_mismatch，请在 U8 客户端操作。
 变动日期和期间取固定资产当前期间，U8 在卡片上生成新版本。
 没有撤销：变动单删除请在 U8 客户端处理。预演用 client.dry()（validate，停在 U8 组件之前），幂等键用 idempotency_key 或 client.keyed(key)。
 """
@@ -24,10 +25,11 @@ if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 FA_CHANGE_ROUTE = "/v1/fa/changes/create"
-SUPPORTED_TYPES = (1, 2, 4, 5, 6, 7, 9, 10, 11)
+SUPPORTED_TYPES = (1, 2, 4, 5, 6, 7, 8, 9, 10, 11)
 _CODE_TYPES = (4, 7, 10)
 _LIFE_TYPE = 6
 _ZERO_OK_TYPES = (5, 9)
+_METHOD_TYPE = 7
 _AMOUNT = re.compile(r"[0-9]{1,12}(\.[0-9]{1,2})?")
 _CODE = re.compile(r"[0-9A-Za-z_.-]{1,20}")
 _MONTHS = re.compile(r"[1-9][0-9]{0,2}")
@@ -35,7 +37,8 @@ _MONTHS = re.compile(r"[1-9][0-9]{0,2}")
 
 @dataclass(frozen=True)
 class FaChangeAsk:
-    """card 与 asset_no 二选一；value 是变动内容（金额、月数或编码，随 change_type）。空串 / None 表示不传。"""
+    """card 与 asset_no 二选一；value 是变动内容（金额、月数、工作总量或编码，随 change_type）。空串 / None 表示不传。
+    work_total、work_unit、work_done 只在 7 改为按工作量计提的折旧方法时给。"""
 
     change_type: int
     reason: str
@@ -46,6 +49,9 @@ class FaChangeAsk:
     handler: str = ""
     currency: str = ""
     exchange_rate: str | int | float | None = None
+    work_total: str | int | float | None = None
+    work_unit: str = ""
+    work_done: str | int | float | None = None
 
 
 class U8CoFaChangeMixin:
@@ -89,7 +95,28 @@ def _check_value(kind: int, text: str) -> None:
             raise ValueError("value 必须是 1 到 999 的整数（变动后的使用年限，月）")
     elif _AMOUNT.fullmatch(text) is None or (kind not in _ZERO_OK_TYPES and Decimal(text) <= 0):
         floor = "不小于 0" if kind in _ZERO_OK_TYPES else "大于 0"
-        raise ValueError(f"value 必须是{floor} 的金额，最多 2 位小数")
+        raise ValueError(f"value 必须是{floor} 的金额（8 为工作总量），最多 2 位小数")
+
+
+def _work(kind: int, ask: FaChangeAsk, fields: dict[str, Any]) -> None:
+    """work_*：只有 7 收（目标方法要不要由桥查）；工作总量大于 0、累计工作量不小于 0，整数最多 12 位、最多 2 位小数。"""
+    given = [name for name in ("work_total", "work_unit", "work_done") if getattr(ask, name) not in (None, "")]
+    if given and kind != _METHOD_TYPE:
+        raise ValueError(f"{given[0]} 只用于折旧方法调整（7）改为按工作量计提的方法")
+    if ask.work_total is not None:
+        fields["work_total"] = _quantity(ask.work_total, "work_total", positive=True)
+    if ask.work_unit:
+        fields["work_unit"] = _text(ask.work_unit, "work_unit", 10)
+    if ask.work_done is not None:
+        fields["work_done"] = _quantity(ask.work_done, "work_done", positive=False)
+
+
+def _quantity(value: str | int | float, name: str, *, positive: bool) -> str | int | float:
+    number = _number(value, name)
+    text = value.strip() if isinstance(value, str) else format(number, "f")
+    if _AMOUNT.fullmatch(text) is None or (positive and number <= 0):
+        raise ValueError(f"{name} 必须是{'大于 0' if positive else '不小于 0'} 的数，整数最多 12 位、最多 2 位小数")
+    return value
 
 
 def fa_change_fields(call: U8Call, ask: FaChangeAsk) -> dict[str, Any]:
@@ -115,4 +142,5 @@ def fa_change_fields(call: U8Call, ask: FaChangeAsk) -> dict[str, Any]:
         if rate <= 0 or rate > 1000000 or not ask.currency:
             raise ValueError("exchange_rate 必须大于 0，且要同时给 currency")
         fields["exchange_rate"] = ask.exchange_rate
+    _work(kind, ask, fields)
     return fields

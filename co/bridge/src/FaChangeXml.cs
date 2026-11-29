@@ -10,6 +10,7 @@ namespace U8Co
     // 字段 assetno、deptno、deptscale、depreciationitemno、depreciationitemname、relativeprojectno、relativeprojectname、
     // relativecItemclsId），后面跟 <sourcescale>（资金来源，没有来源比例时一个空 sourcenum、比例 1）。
     // 不能用模板里的 <entry> 包一层：U8 回「传入的XML没有body节点:deptscale」；没有 sourcescale 回「未设置对象变量」。
+    // 工作量信息 worktotal、accwork、workunit 只在 7 改为工作量法、8 工作总量调整时有值（FaChangeWork），其余留空。
     internal static class FaChangeXml
     {
         internal const string Root = "capitalvouchers";
@@ -35,9 +36,9 @@ namespace U8Co
             ArcPartnerXml.Tag(sb, "exchangerate", ask.Rate.Length > 0 ? ask.Rate : "1");
             ArcPartnerXml.Tag(sb, "memreason", ask.Reason);
             ArcPartnerXml.Tag(sb, "siteafter", ask.SiteAfter);
-            ArcPartnerXml.Tag(sb, "worktotal", "");
-            ArcPartnerXml.Tag(sb, "accwork", "");
-            ArcPartnerXml.Tag(sb, "workunit", "");
+            ArcPartnerXml.Tag(sb, "worktotal", ask.WorkTotal);
+            ArcPartnerXml.Tag(sb, "accwork", ask.WorkDone);
+            ArcPartnerXml.Tag(sb, "workunit", ask.WorkUnit);
             ArcPartnerXml.Tag(sb, "transdate", date);
             ArcPartnerXml.Tag(sb, "transperiod", FaChangeReq.Int(period));
             ArcPartnerXml.Tag(sb, "operator", ask.Handler);
@@ -85,7 +86,8 @@ namespace U8Co
             }
         }
 
-        // 调用组件：登录 by-ref 交给自己提交的导入组件，本次登录不放回缓存（LoginCache）。组件没注册 503。
+        // 调用组件：每次调用新建一个 clsFaVouchers 对象，用完释放（实测同一对象成功 Transact 之后再调用回 3705
+        // 「对象打开时，不允许操作。」）。登录 by-ref 交给自己提交的导入组件，本次登录不放回缓存（LoginCache）。组件没注册 503。
         // 返回 U8 的应答原文；组件抛 COM 异常时：调用方式不符（成员缺失、参数个数或类型不对）503，其余把异常消息当应答，
         // 由回读判断（组件可能已提交）。
         internal static string Call(WorkContext ctx, string xml)

@@ -192,6 +192,8 @@ namespace U8Co
             OperatorPinSelfTest.Run();
             // 「登录状态不是 0」自愈（WedgedLoginSelfTest，不起线程、不建 COM；只在系统临时目录写一个文件，用完删掉）。
             WedgedLoginSelfTest.Run();
+            // U8MPool 全机串行锁（U8PoolGateSelfTest，进程内无名 Mutex 与假锁，不建 Global\ 互斥量、不建 COM）。
+            U8PoolGateSelfTest.Run();
         }
 
         // 写闸门与写入策略的自检（从 Run 拆出，控制函数长度）。

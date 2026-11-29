@@ -105,12 +105,21 @@ namespace U8Co
         }
 
         // 调用前（建对象、Connect、赋参）出错照常报（IPC 直接 503）；InvokeApi 开始后的非桥异常和 IPC 错误返回给调用方去回读确认。
+        // 整段 Connect → InvokeApi → Disconnect / Final 在全机串行锁里（U8PoolGate，U8MPool 不隔离并发调用方）；回读在锁外。
         internal static Exception Invoke(WorkContext ctx, string url, string moCode)
         {
             if (ctx.Session == null)
             {
                 throw new BridgeException(500, "internal", "没有 U8 登录");
             }
+            using (U8PoolGate.Enter(ctx))
+            {
+                return Locked(ctx, url, moCode);
+            }
+        }
+
+        static Exception Locked(WorkContext ctx, string url, string moCode)
+        {
             object env = null;
             object bk = null;
             bool connected = false;

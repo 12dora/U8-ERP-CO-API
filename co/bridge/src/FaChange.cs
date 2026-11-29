@@ -7,7 +7,8 @@ namespace U8Co
     // 组件自己提交（含写 UFSystem 的 UA_Account_Sub.iModiPeri，U8 自己的行为），不在请求连接的事务里：
     // 调用前查完（功能权限、固定资产当前期间未结账、卡片未减少且不是本期新增、部门数据权限），预演停在 Transact 之前（validate），
     // 调用后在新连接上回读新变动单和新版本（U8 拒绝 409 u8_rejected，回读不到 504 outcome_unknown）。
-    // 只收实测通过的变动类型（FaChangeReq.Supported：1、2、4、5、6、7、9、10、11），其余 409；变动内容的核对在 FaChangeValue。
+    // 只收实测通过的变动类型（FaChangeReq.Supported：1、2、4、5、6、7、8、9、10、11），其余 409；变动内容的核对在 FaChangeValue，
+    // 工作量信息（7 改为工作量法、8 工作总量调整）在 FaChangeWork。
     // 变动日期、期间取固定资产当前期间，不由调用方选；请求的 date 落在期间之外时夹进期间。
     // 没有撤销：U8 的 EAI 不提供 delete（710），要删除请在 U8 客户端（FA1606）。
     internal static class FaChange
@@ -29,7 +30,7 @@ namespace U8Co
             }
             FaCardNow now = FaChangeSql.Load(ctx.Conn, ask);
             Gate(ctx, now, period);
-            FaChangeValue.Check(ctx.Conn, ask, now);
+            FaChangeValue.Check(ctx.Conn, ask, now, period);
             string currency = ask.Currency.Length > 0 ? ask.Currency : FaChangeSql.LocalCurrency(ctx.Conn);
             string date = period.Clamp(ctx.Item.Date.Trim());
             string xml = FaChangeXml.Build(ask, now, currency, date, period.Period, now.Depts);
@@ -70,6 +71,7 @@ namespace U8Co
             d["date"] = date;
             d["version_before"] = now.Version;
             d["depts"] = now.Depts.Count;
+            FaChangeWork.Preview(ask, d);
             DryRun.Set("fa_change", d);
         }
 
@@ -90,7 +92,7 @@ namespace U8Co
                     + "请先用 reports/fa_changes 核对，不要直接重发");
             }
             CoRows.Note(ctx.Item, "fa_change " + FaChangeReq.Int(ask.Type) + " card=" + now.Card + " no=" + found[0]
-                + " field=" + FaChangeValue.Field(ask.Type) + " before=" + found[2] + " after=" + found[3]);
+                + " field=" + FaChangeValue.Field(ask.Type) + " before=" + found[2] + " after=" + found[3] + FaChangeWork.Note(ask));
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["card"] = now.Card;

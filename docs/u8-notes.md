@@ -618,6 +618,15 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 
 生产订单审核需要 U8 的生产制造服务（`U8MPool`）在运行，否则 U8 报「连接到 IPC 端口失败」。`U8MPool`、`U8SCMPool`、`U8TaskService` 在某些管理操作（例如重设数据库 `sa` 口令）之后可能停下，要检查。
 
+### U8MPool 是全机共用的一个进程
+
+- 生产订单（`U8API/MOrder/*`）和物料清单（`U8API/BOM/*`）的 U8 API 框架调用都不在桥进程里执行：`U8ApiComBroker.InvokeApi` 经 IPC / Remoting 把请求（含序列化的 `EnvContext`：`u8login`、`loginInfo` 的账套号、年度、操作员，`u8datadb`）交给本机**唯一**的 `U8MPool.exe`，在它的远程线程上跑 `MOrderAPI` / `BOMAPI`。本机所有桥进程（正式桥和每个测试账套的桥）、本机的 U8 客户端都进同一个 `U8MPool`。
+- 账套信息在请求里，但 `U8MPool` 选库用的是进程级静态状态，不按调用方区分：`UAPMetaDbAccessor` 的连接串（最后一次反序列化的上下文生效）、`ConnectionPool.GetConnection(token)`（不加锁地遍历所有线程的连接）、`Cryptography.LoginInfo`（U8 自己的注释：静态 `UserData` 在后台服务里有明显的多线程数据混乱）、`U8LoginInfoPool`、`MOMServiceRepository` 的 MOM 库连接等。`U8EnvContext` 没有站点、调用方之类可设的隔离键（系统键 `SetApiContext` 拒收）。
+- 实测（2026-11-29）：两个桥（不同账套）同时修改各自的生产订单，6 轮里 2 轮两边都报「指定的生产订单[单号:…]数据不存在」（单号是各自的）；全量并行回归里一边 `MOrderUpdate`、另一边 `MOrderDelete` 时 `InvokeApi` 永远不返回（U8 的远程调用没有超时）。依次调用从不出错。同一个桥里按操作员固定的不同写线程同样会并发进 `U8MPool`。
+- 桥的做法（`U8PoolGate`）：全机一把命名互斥量 `Global\u8co-u8mpool`（已认证用户、SYSTEM、管理员可同步和放锁，各桥服务账户不同也能打开；在 `Global\` 下建不了又打不开时报 500，不退回进程内的锁）。`MoApi`（审核、弃审、删除）、`MoCreate`、`MoUpdateCom`（Load + Update 取一次）、`BomCom`（全部物料清单 URL）把整段 Connect →（填参数 / 实体）→ InvokeApi → Disconnect / Final 放在锁里，在调用方的 STA 线程上取放；桥自己的 SQL（闸门、回读、子件重映射、恢复）在锁外。不按操作员或账套分锁：上面的静态状态都不按它们区分。
+- 等锁按请求剩余时间：最多等到截止时刻前 30 秒（写入开始执行至少要剩的时间，长任务相应加长），等不到在调 U8 之前回 503 `busy_timeout`「U8 生产制造服务正被其他请求占用，可以重试」；等了 100 毫秒以上在审计 `detail` 记「U8MPool 等锁 N ms」。持有者进程退出没放锁（`AbandonedMutexException`）按已取得继续，写审计事件 `u8pool_lock_abandoned`。
+- 不加锁的：质量管理（QM，不经 `U8ApiComBroker`）；生产订单参照销售订单生单、子件增删改（`MoGenU8`、`MoCompU8`）经 `MOMExecutor` 在 `ThreadContext.SetLoginInfo` 之后走 `IsRunAtServer` → `RealBFHelper`，在桥进程里执行，不进 `U8MPool`。
+
 ### 生产订单新增与删除
 
 U8 API 的行为：
@@ -965,18 +974,20 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
   - 变动期间必须等于固定资产当前期间，变动日期不早于当前期间的第一天；当月原始录入或新增的资产不允许做变动业务（桥在调用前拒绝，409）。
   - `proc=delete` 回 710「固定资产模块暂不提供delete功能」，没有撤销；删除变动单在 U8 客户端（`FA1606`）。
   - 每张变动单成功后固定资产的可写日期（`AccInformation` FA `dWritableDate`）前移到变动日期：之后的变动日期必须在最新会计期间内且不早于它，否则回「变动日期必须在本账套最新会计期间内！」。可写日期因此不一定是当前期间的第一天。
-  - 现场实测通过（测试账套，`succeed="0"`，各多一张变动单和卡片新版本）：1、2、11（金额；11 记在减值准备上），以及下表六类。表体同金额类：照抄当前版本的 `fa_DeptScale`，后跟 `<sourcescale>`。
+  - 每次 `Transact` 要用新建的 `clsFaVouchers` 对象：同一对象成功调用之后再调用回 3705「对象打开时，不允许操作。」（实测），新对象正常。桥每次调用新建、用完释放。
+  - 现场实测通过（测试账套，`succeed="0"`，各多一张变动单和卡片新版本）：1、2、11（金额；11 记在减值准备上），以及下表七类。表体同金额类：照抄当前版本的 `fa_DeptScale`，后跟 `<sourcescale>`。
 
 | 类型 | `voucherdata` | 卡片上变化的列 | 实测要点 |
 | --- | --- | --- | --- |
 | 4 使用状况调整 | `fa_Status.sID`（末级，不同于现值；`0` 不选） | `sStatusID` | |
 | 5 累计折旧调整 | 变动后的累计折旧金额（上限由 U8 判断，桥不核对；与现值相同 U8 不拒绝，照样生成变动单） | 不在 `fa_Cards` 上：实测做完 `dblDecDeprT` 仍是 0，前后值记在 `fa_Vouchers.sBeforeVoucher` / `sAfterVoucher` | `dblDecDeprT` 只在资产减少时记减少时的累计折旧，平时的累计折旧在 `fa_DeprTransactions` |
 | 6 使用年限调整 | 变动后的可使用月份（整数） | `lLife` | |
-| 7 折旧方法调整 | `fa_Depreciations.sID` | `sDeprMethodID` | 只实测过两端都不是工作量法；桥拒绝工作量法（`bNeedWorkInfo=1`）；不计提折旧资产由 U8 拒绝（资产类别的计提属性可能盖过使用状况，桥不判断） |
+| 7 折旧方法调整 | `fa_Depreciations.sID` | `sDeprMethodID`；改为工作量法时另有 `dblCanWork`、`dblCanWorkAct`、`sWorkUnit` | 改为工作量法（`bNeedWorkInfo=1`）要在表头给 `worktotal`、`workunit`（`accwork` 累计工作量）：实测平均年限法 → 工作量法给 1000 / 0 / 小时，新版本 `sDeprMethodID` 为工作量法、`dblCanWork`=`dblCanWorkAct`=1000、`sWorkUnit` 小时；`workunit` 为空回 101「<工作量单位>不能为空」。两端都不是工作量法时三项留空。从工作量法改出没有实测，桥拒绝。不计提折旧资产由 U8 拒绝（资产类别的计提属性可能盖过使用状况，桥不判断） |
+| 8 工作总量调整 | 变动后的工作总量；表头 `worktotal` 同值，`workunit`、`accwork` 带卡片现值 | `dblCanWork`、`dblCanWorkAct` | 卡片要在工作量法上。实测 1000 → 1001：`fa_Vouchers.iVoucherType`=8、`sBeforeVoucher` 1000、`sAfterVoucher` 1001，新版本 `dblCanWork` 1001。`fa_WorkLoad` 按卡片、年度（`iyear`）一行，`dblWork0..12` 是各期工作量，`dblWorkT0..12` 是期初和各期末的累计工作量（另有 `dblPerDepr0..12`、`dblThisMonthWork`、`dblThisMonthWorkT`、`dblDeprWorkThisYear`，没有 `dblWorkT` 列）；实测第 9 期改为工作量法给 accwork 10，U8 写 iyear=2026 一行，`dblWorkT0` 和 `dblWorkT9`..`dblWorkT12` 为 10、其余 0。桥的 `accwork` 取当前年度行的 `dblWorkT<当前期间>`（没有行为 0）；`dblCanWorkAct` 是「变动开始有效月初工作总量」，不是累计工作量。U8 另查「变动后工作总量整数位超长」 |
 | 9 净残值调整 | 变动后的净残值**金额**（不是净残值率） | `dblBV`（`dblBVRate` 随之换算） | 换算出的净残值率不变时回「变动后内容不应和变动前内容相同!」；变动单上记的前后值是净残值率 |
 | 10 类别调整 | 末级 `fa_AssetTypes.sNum` | `sTypeNum` | 一次生成两个卡片版本，变动单的 `lOptID` 是后一个 |
 
-  - 现场实测失败或未验证：3 部门转移组件内部出错，回「BOF 或 EOF 中有一个是“真”…」（给了对应折旧科目也一样）；12 转回减值准备在报文完整时仍回「未设置对象变量或 With block 变量」；8 工作总量调整、13 减值准备期初没有可实测的卡片。桥只收 1、2、4、5、6、7、9、10、11，其余 3、8、12、13 一律 409（`FaChangeReq.Supported`，验证通过一个加一个），各类型 `value` 的规则在 `FaChangeValue`。部门转移的请求体（`depts`）随之取消。
+  - 现场实测失败或未验证：3 部门转移组件内部出错，回「BOF 或 EOF 中有一个是“真”…」（给了对应折旧科目也一样）；12 转回减值准备在报文完整时仍回「未设置对象变量或 With block 变量」；13 减值准备期初对当月录入的原始卡片回 `succeed="0"`，但 U8 存的是一张「计提减值准备」变动单（`iVoucherType`=11、`sVoucherName` 计提减值准备，`dblDecPreValueT` 增加），不是期初，不能当期初用。桥只收 1、2、4、5、6、7、8、9、10、11，其余 3、12、13 一律 409（`FaChangeReq.Supported`，验证通过一个加一个），各类型 `value` 的规则在 `FaChangeValue`，工作量信息在 `FaChangeWork`。部门转移的请求体（`depts`）随之取消。
   - 变动单、减值准备变动单只能在 U8 客户端删除（`FA1606`）。
 - 设备台账 `EQ_EQData`（主键 `AutoID`，业务键 `cEQCode`，有 `ufts`）：EAI 只能新增；`cAssetNum` / `cCardNum` 可为空。
 - 未验证：卡片 `proc=delete` 的实际行为；设备管理的功能权限 id；`eqdata` 的必输标签。

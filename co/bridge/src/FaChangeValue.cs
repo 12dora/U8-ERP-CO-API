@@ -5,15 +5,14 @@ using System.Text.RegularExpressions;
 namespace U8Co
 {
     // 变动内容（请求的 value，报文的 voucherdata）按变动类型的规则：登录前的形状校验（400，field=value）、调用 U8 之前的
-    // 档案核对（400）、与卡片现值相同（4、6、7、10，409）、折旧方法调整的限制（409）。U8 自己的检查仍在组件里（拒绝 409 u8_rejected）。
+    // 档案核对（400）、与卡片现值相同（4、6、7、10，409）；工作量信息（7、8）交给 FaChangeWork。U8 自己的检查仍在组件里（拒绝 409 u8_rejected）。
     // 纯判断 --selftest 覆盖（FaChangeValueSelfTest）。
     //   1、2、11：变动金额，大于 0。5：变动后的累计折旧；9：变动后的净残值金额（不是净残值率）；两者不小于 0，只校验格式：
     //     累计折旧在 fa_DeprTransactions 和变动单里，桥读不准；净残值 U8 按换算出的净残值率比较。是否相同、是否超限都由 U8 判断。
-    //   6：变动后的使用年限（月）1 到 999。4、7、10：变动后的使用状况、折旧方法、资产类别编码。
+    //   6：变动后的使用年限（月）1 到 999。4、7、10：变动后的使用状况、折旧方法、资产类别编码。8：变动后的工作总量，大于 0。
     internal static class FaChangeValue
     {
         public const string Same = "变动后内容与变动前相同";
-        public const string WorkLoad = "工作量法的折旧方法调整请在 U8 客户端处理";
         public const int CodeMax = 20;
         const int TextMax = 50;
         static readonly Regex AmountRe = new Regex("^[0-9]{1,12}(\\.[0-9]{1,2})?\\z", RegexOptions.CultureInvariant);
@@ -55,6 +54,10 @@ namespace U8Co
             {
                 return Months(value);
             }
+            if (type == 8)
+            {
+                return FaChangeWork.Value(value);
+            }
             return Amount(value, type == 5 || type == 9);
         }
 
@@ -90,19 +93,16 @@ namespace U8Co
         }
 
         // 调用 U8 之前（预演停点之前）：编码类核对档案存在、末级（400，并把 value 换成库里的写法）；
-        // 与卡片现值相同、变动前后有工作量法的折旧方法调整 409（不计提折旧资产等其余规则由 U8 判断）。
-        internal static void Check(object conn, FaChangeAsk ask, FaCardNow now)
+        // 与卡片现值相同 409；再按 FaChangeWork 核对工作量信息（不计提折旧资产等其余规则由 U8 判断）。
+        internal static void Check(object conn, FaChangeAsk ask, FaCardNow now, FaPeriod period)
         {
             Lookup(conn, ask);
             string refusal = Judge(ask.Type, ask.Value, Current(ask.Type, now));
-            if (refusal == null && ask.Type == 7)
-            {
-                refusal = MethodRefusal(FaChangeSql.UsesWork(conn, now.Method, ask.Value));
-            }
             if (refusal != null)
             {
                 throw ArcGuard.State(refusal);
             }
+            FaChangeWork.Check(conn, ask, now, period);
         }
 
         static void Lookup(object conn, FaChangeAsk ask)
@@ -136,13 +136,6 @@ namespace U8Co
         internal static string Judge(int type, string value, string current)
         {
             return current != null && string.Equals(value, current.Trim(), StringComparison.OrdinalIgnoreCase) ? Same : null;
-        }
-
-        // 纯判断（折旧方法调整）：workLoad 是变动前后有工作量法（接口不传工作总量，没有实测过）。返回拒绝原因，null 放行。
-        // 不计提折旧资产的拒绝交给 U8：资产类别的计提属性可能盖过使用状况，桥判断会误拒。
-        internal static string MethodRefusal(bool workLoad)
-        {
-            return workLoad ? WorkLoad : null;
         }
 
         static bool Number(string text, out decimal n)
