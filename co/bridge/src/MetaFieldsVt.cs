@@ -8,8 +8,8 @@ namespace U8Co
     // - fixed：桥写死的 ivtid（到货单、采购退货单 8169 见 PuArrDom / PuRetSave；采购发票专用 8163 见 PuInvBody；
     //   无来源采购入库 27 见 StockDomPurIn；报检单、检验单 QmSpec.Vt）。该 VT 在本账套没有模板行时退到卡片缺省。
     // - com：桥写单据时经 COM 取缺省显示模板（销售类 getDefaltVTID 见 SoSave，采购订单、请购单 GetDefaultVTID 见
-    //   PurchaseEditSave / PuAppSave）。这里改查 SQL：先操作员自选模板 Voucher_UserDefaultTemplate（未覆盖：UserName
-    //   存的是操作员编码还是姓名，未经实测；对不上时自然落到下一步），再卡片缺省 vouchers.DEF_ID。
+    //   PurchaseEditSave / PuAppSave）。这里改查 SQL：先操作员自选模板 Voucher_UserDefaultTemplate（UserName 先按操作员
+    //   姓名、再按编码试，同 SoSave.Stamp 传给 getDefaltVTID 的取法；未经实测哪一种），再卡片缺省 vouchers.DEF_ID。
     // - card：其余类型桥不设 ivtid（U8 组件按卡片缺省处理），直接取 vouchers.DEF_ID。
     // 卡片号是 U8 的标准编号（vouchers.CardNumber），与账套无关。销售类用 Kinds 的 SaCard（销售发票按专用发票 07）。
     internal sealed class VtPick
@@ -99,7 +99,8 @@ namespace U8Co
         }
 
         // 按候选顺序取第一张有模板行的 VT；都没有行时 VtId 是第一个候选（可能为 0）、Rows 为空。
-        internal static VtPick Pick(object conn, VoucherKind kind, string user)
+        // users：操作员自选模板表 UserName 的候选，按顺序试（SoSave.Stamp 给 getDefaltVTID 的是操作员姓名，没有时用编码）。
+        internal static VtPick Pick(object conn, VoucherKind kind, string[] users)
         {
             VtPick pick = new VtPick();
             pick.Source = "none";
@@ -109,7 +110,7 @@ namespace U8Co
                 return pick;
             }
             pick.Card = plan[0];
-            List<KeyValuePair<int, string>> tries = Candidates(conn, plan, user);
+            List<KeyValuePair<int, string>> tries = Candidates(conn, plan, users);
             for (int i = 0; i < tries.Count; i++)
             {
                 List<TplRow> rows = MetaFieldsTpl.Load(conn, tries[i].Key);
@@ -127,7 +128,7 @@ namespace U8Co
             return pick;
         }
 
-        static List<KeyValuePair<int, string>> Candidates(object conn, string[] plan, string user)
+        static List<KeyValuePair<int, string>> Candidates(object conn, string[] plan, string[] users)
         {
             List<KeyValuePair<int, string>> list = new List<KeyValuePair<int, string>>();
             int fixedVt = ParseVt(plan[1]);
@@ -137,10 +138,24 @@ namespace U8Co
             }
             if (plan[2] == Com)
             {
-                Add(list, UserDefault(conn, plan[0], user), "user_default");
+                Add(list, UserDefaults(conn, plan[0], users), "user_default");
             }
             Add(list, ParseVt(Rows.Scalar(conn, DefSql, new object[] { plan[0] })), "card_default");
             return list;
+        }
+
+        // 先姓名后编码，取第一个查到的自选模板。
+        static int UserDefaults(object conn, string card, string[] users)
+        {
+            for (int i = 0; users != null && i < users.Length; i++)
+            {
+                int vt = UserDefault(conn, card, users[i]);
+                if (vt > 0)
+                {
+                    return vt;
+                }
+            }
+            return 0;
         }
 
         // 自选模板表各版本不一定有；查不到、查询出错都当没有。

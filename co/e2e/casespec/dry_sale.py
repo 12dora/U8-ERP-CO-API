@@ -4,7 +4,7 @@
 为了预演修改、审核、关闭、删除，用例先像原用例那样真建一张单据，最后真删掉并回读来源累计数回到原值；
 中途失败时 DRY_SUITE_CLEANUP（dry_cleanup）按记下的主键尽力弃审、删除。
 
-dry-sale-order：新建 → 真建 → 修改、审核、锁定 → 真锁定 → 解锁 → 真解锁 → 真审核 → 关闭、弃审 → 真弃审 → 删除 → 真删除。
+dry-sale-order：新建 → 带 cshipaddress 新建 400 → 真建 → 修改、审核、锁定 → 真锁定 → 解锁 → 真解锁 → 真审核 → 关闭、弃审 → 真弃审 → 删除 → 真删除。
 dry-dispatch-generate：销售订单生发货单（订单行累计发货不变）→ 真生单 → 审核 → 真审核 → 发货单生销售出库 → 真弃审 → 删除 → 真删除。
 dry-sale-invoice：发货单生销售发票（累计开票不变）→ 真生单 → 复核、删除 → 真删除。
 dry-sale-return：发货单生退货单，发货行、订单行回写都不变。
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from co.e2e.casespec.returns_misc_bodies import REQ_DATA, SR_QTY
 from co.e2e.casespec.model import CaseSpec, Step, apply_step, call_from, keep_step, pred_step, stash_step
-from co.e2e.casespec.dry_steps import CLOSE, CREATE, DELETE, GEN, LOAD, LOCK, UPDATE, VERIFY, dry_doc, dry_new, ref
+from co.e2e.casespec.dry_steps import CLOSE, CREATE, DELETE, GEN, LOAD, LOCK, UPDATE, VERIFY, dry_doc, dry_new, ref, refuse
 
 _GONE = (("deleted", "true"),)
 
@@ -43,8 +43,12 @@ def _made(kind: str) -> tuple:
 def _sale_order() -> CaseSpec:
     kind, key = "sale_order", "dry_so"
     src = "bag:" + key
+    # 销售订单不收 cshipaddress（SO_SOMain 没有这一列）：带它预演新建 400，且是白名单拒绝，不是「未知字段」。
+    ship = refuse(CREATE, (), builder="dry_so_ship_address", text="不能设置字段 cshipaddress", field="head.cshipaddress",
+                  dry="1")
     steps = (
         dry_new(CREATE, kind, "sale_order"),
+        ship,
         Step("create", sql_name="sale_order", checks=_made(kind)),
         keep_step(key),
         stash_step("so_line", "so_line", src),
@@ -61,7 +65,7 @@ def _sale_order() -> CaseSpec:
         _real_verify(kind, key, "unverify"),
         dry_doc(DELETE, kind, src),
     ) + _real_drop(kind, key)
-    title = "预演：销售订单新建、修改、审核、锁定、解锁、关闭、弃审、删除，都回滚、单据不变"
+    title = "预演：销售订单新建（带 cshipaddress 400）、修改、审核、锁定、解锁、关闭、弃审、删除，都回滚、单据不变"
     return CaseSpec("dry-sale-order", title, ("sale_master",), steps, True, tags=frozenset(("w:sale_order",)))
 
 

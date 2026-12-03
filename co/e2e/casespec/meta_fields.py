@@ -1,7 +1,8 @@
 """字段标签（meta/fields）用例。只读，不改账套。标签文字来自账套模板，只核对结构，不写死任何文字。
 
-meta-fields-voucher：销售订单新建的字段 = meta kinds[].writable.create 展开后的 head / lines（含 cdefine、cfree 区间），
-  不多不少；每行结构对（name、label、type、required、enum）、至少一个字段有标签、meta 的必填都标 required；
+meta-fields-voucher：销售订单新建的字段是 meta kinds[].writable.create 展开后的 head / lines（含 cdefine、cfree 区间）的
+  子集（本账套模板里没有、桥也不在模板外补写的字段不列），表头不含 cshipaddress（SO_SOMain 没有这一列）；
+  每行结构对（name、label、type、required、enum）、至少一个字段有标签、meta 的必填都标 required；
   有 enum 类型的字段时取值非空。未知类型 400 field=type；meta 里不支持修改的类型带 op=update 400 field=op。
 meta-fields-archive：客户档案的字段 = meta archives[].writable，至少一个有标签；未知档案 400 field=archive。
 meta-fields-gl：总账凭证的字段 = meta gl 的 head、line、cash_flow，全部有标签（固定标签表），meta 的必填都标 required。
@@ -29,6 +30,8 @@ from co.e2e.casespec.meta_batch_judge import (
 ROUTE = "/v1/meta/fields"
 _META = "/v1/meta"
 _KIND = "sale_order"
+# 销售订单表没有送货地址文本列，meta/fields 不能把它列成可写（12-01 调用方照列表送了它，400「未知字段」）。
+_NOT_ON_SO = "cshipaddress"
 _ARCHIVE = "customer"
 
 
@@ -59,7 +62,11 @@ def _refused(env: Env, body: dict, field: str) -> str:
 
 def _side_problem(payload: dict, spec: dict, side: str) -> str:
     required = {str(name).lower() for name in (spec.get("required") or {}).get(side) or []}
-    return fields_problem(payload, expand_side(spec.get(side)), required, (side,))
+    return fields_problem(payload, expand_side(spec.get(side)), required, (side,), subset=True)
+
+
+def _listed(payload: dict, name: str) -> bool:
+    return any(isinstance(row, dict) and str(row.get("name")).lower() == name for row in rows_of(payload, ("head", "lines")))
 
 
 def voucher(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
@@ -73,6 +80,8 @@ def voucher(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
     if vt_id is not None and (not isinstance(vt_id, int) or isinstance(vt_id, bool) or vt_id <= 0):
         return "FAIL", f"vt_id={vt_id!r} 不是正整数"
     problem = _side_problem(payload, spec, "head") or _side_problem(payload, spec, "lines")
+    if not problem and _listed(payload, _NOT_ON_SO):
+        problem = f"销售订单新建的字段里有 {_NOT_ON_SO}"
     if problem:
         return "FAIL", problem[:240]
     rows = rows_of(payload, ("head", "lines"))
@@ -135,7 +144,7 @@ def _case(name: str, title: str, ops: tuple[str, ...], tag: str) -> CaseSpec:
 
 def meta_fields_cases() -> list[CaseSpec]:
     return [
-        _case("meta-fields-voucher", "字段标签：销售订单新建的字段与 meta 可写字段一致，结构、必填、枚举对，未知类型和不支持的操作 400",
+        _case("meta-fields-voucher", "字段标签：销售订单新建的字段是 meta 可写字段的子集且不含 cshipaddress，结构、必填、枚举对，未知类型和不支持的操作 400",
               ("mb_mf_voucher", "mb_mf_refused"), "opt:voucher_template"),
         _case("meta-fields-archive", "字段标签：客户档案的字段与 meta 可写标签一致，有标签，未知档案 400", ("mb_mf_archive",),
               "arc-read:" + _ARCHIVE),

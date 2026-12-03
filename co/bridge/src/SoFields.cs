@@ -8,7 +8,7 @@ namespace U8Co
     {
         // 核对字段（SalePins：表头 cgatheringplan、caddcode、cdefine1–16，表体 cunitid、inum、cwhcode、cbdefineN）保存后回读。
         internal const string HeadExact = "ccuscode,cstcode,cdepcode,cpersoncode,cbustype,cexch_name,iexchrate,itaxrate,"
-            + "ddate,cmemo,ccusoaddress,cshipaddress,cscode,cpaycode,dpredatebt,dpremodatebt,cgatheringplan,caddcode";
+            + "ddate,cmemo,ccusoaddress,csccode,cpaycode,dpredatebt,dpremodatebt,cgatheringplan,caddcode";
         internal const string LineExact = "cinvcode,iquantity,inum,cunitid,cgroupcode,igrouptype,ccomunitcode,iinvexchrate,"
             + "iquotedprice,iunitprice,itaxunitprice,imoney,itax,isum,inatunitprice,inatmoney,inattax,inatsum,"
             + "inatdiscount,idiscount,kl,kl2,itaxrate,dpredate,dpremodate,cmemo,cwhcode";

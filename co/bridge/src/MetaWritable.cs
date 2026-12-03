@@ -5,7 +5,8 @@ namespace U8Co
 {
     // 单据各操作的可写字段。head / lines 为 null 表示该操作不收表头 / 表体。
     // 可写判断直接调用各领域类的白名单函数；required 与行数上下限照登录前校验（见各类注释）手写，改校验时同步这里。
-    // 表头字段在发货单、销售发票生单时还须出现在 U8 模板的行集里，这一点只在运行时才知道。
+    // 这里是与账套无关的静态名单。本账套的 U8 单据模板里没有、桥也不在 DOM 外补写的字段（销售订单新增 / 修改、销售类无来源新增
+    // 和生单表头）写入时 400，静态名单给不出；meta/fields 按本账套模板和列目录把它们去掉（MetaFieldsKeep）。
     internal static class MetaWritable
     {
         static readonly string[] UpdateControl = new string[] { "op", "line_id" };

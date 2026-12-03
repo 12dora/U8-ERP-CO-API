@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.casespec.bodies import sale_body
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.writeoff_auto import ask_body
 
@@ -87,6 +88,13 @@ def probe_no_lines(_env: Env) -> dict:
     return {"type": "other_in", "head": {"cMemo": "CO预演"}}
 
 
+def so_ship_address(env: Env) -> dict:
+    # 销售订单表（SO_SOMain）没有送货地址文本列：正文照常，表头多一个 cshipaddress，桥 400「不能设置字段 cshipaddress」。
+    body = sale_body(env)
+    body["head"]["cshipaddress"] = "CO预演"
+    return body
+
+
 def hx_cancel(env: Env) -> dict:
     # dry-ar-writeoff 自己的核销号（ap_writeoff_voucher_run.wo_exec 记进 dry_hx_cno，不和 ar-writeoff 的 hx_cno 混用）。
     return {"flag": "AR", "cancel_no": "HXAR" + _digits(env, "dry_hx_cno")}
@@ -95,6 +103,7 @@ def hx_cancel(env: Env) -> dict:
 DRY_SUITE_BUILDERS = {
     "dry_probe_other_in": probe_other_in,
     "dry_probe_no_lines": probe_no_lines,
+    "dry_so_ship_address": so_ship_address,
     "dry_hx_cancel": hx_cancel,
     "dry_arb_voucher": arb_voucher,
     "dry_apb_voucher": apb_voucher,

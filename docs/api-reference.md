@@ -422,9 +422,9 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 
 | 类型 | 表头 | 表体 |
 | --- | --- | --- |
-| `sale_order` | `ccuscode`、`cstcode`、`cdepcode`、`cpersoncode`、`cbustype`、`cexch_name`、`iexchrate`、`itaxrate`、`ddate`、`cmemo`、`ccusoaddress`、`cshipaddress`、`cscode`、`cpaycode`、`dpredatebt`、`dpremodatebt`、`cgatheringplan`（收付款协议）、`caddcode`（收货地址编码） | `cinvcode`、`iquantity`、`inum`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode`、`iinvexchrate`、`iquotedprice`、`iunitprice`、`itaxunitprice`、`imoney`、`itax`、`isum`、`inatunitprice`、`inatmoney`、`inattax`、`inatsum`、`inatdiscount`、`idiscount`、`kl`、`kl2`、`itaxrate`、`dpredate`、`dpremodate`、`cmemo`、`cwhcode`（预发货仓库）、`cbdefine1`–`cbdefine99`（表体扩展自定义项，列须在账套里存在，在 `SO_SODetails_extradefine`） |
+| `sale_order` | `ccuscode`、`cstcode`、`cdepcode`、`cpersoncode`、`cbustype`、`cexch_name`、`iexchrate`、`itaxrate`、`ddate`、`cmemo`、`ccusoaddress`、`csccode`（发运方式）、`cpaycode`、`dpredatebt`、`dpremodatebt`、`cgatheringplan`（收付款协议）、`caddcode`（收货地址编码） | `cinvcode`、`iquantity`、`inum`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode`、`iinvexchrate`、`iquotedprice`、`iunitprice`、`itaxunitprice`、`imoney`、`itax`、`isum`、`inatunitprice`、`inatmoney`、`inattax`、`inatsum`、`inatdiscount`、`idiscount`、`kl`、`kl2`、`itaxrate`、`dpredate`、`dpremodate`、`cmemo`、`cwhcode`（预发货仓库）、`cbdefine1`–`cbdefine99`（表体扩展自定义项，列须在账套里存在，在 `SO_SODetails_extradefine`） |
 | `purchase_order` | `cvencode`、`cdepcode`、`cpersoncode`、`cptcode`、`cbustype`、`cexch_name`、`nflat`、`itaxrate`、`dpodate`、`cmemo`、`darrivedate`（只作行计划到货日的缺省） | `cinvcode`、`iquantity`、`iunitprice`、`itaxprice`、`ipertaxrate`、`darrivedate`、`cbmemo`、`cunitid`、`inum` |
-| `other_in` / `other_out` | `cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`、`cmemo`、`cvencode`、`ccuscode`、`citemcode` | `cinvcode`、`iquantity`、`inum`、`iunitcost`、`iprice`、`cbatch`、`cposition`、`cbmemo`、`dmadedate`、`dvdate`、`imassdate`、`cmassunit`、`cassunit`、`iinvexchrate` |
+| `other_in` / `other_out` | `cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`、`cmemo`、`cvencode`、`ccuscode` | `cinvcode`、`iquantity`、`inum`、`iunitcost`、`iprice`、`cbatch`、`cposition`、`cbmemo`、`dmadedate`、`dvdate`、`imassdate`、`cmassunit`、`cassunit`、`iinvexchrate` |
 | `stock_opening`（不能修改） | `cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`（不用）、`cmemo`、`cvencode` | `cwhcode`（覆盖表头）、`cinvcode`、`iquantity`、`inum`、`iunitcost`、`iprice`、`cbatch`、`cposition`、`dmadedate`、`dvdate`、`imassdate`、`cmassunit`、`cassunit`、`iinvexchrate`、`citem_class`、`citemcode` |
 | `transfer` | `cowhcode`、`ciwhcode`、`cordcode`、`cirdcode`、`codepcode`、`cidepcode`、`dtvdate`、`cmemo`、`cpersoncode` | `cinvcode`、`itvquantity`、`cassunit`、`cbatch`、`cbmemo` |
 | `shape_change` | `davdate`、`cdepcode`、`cpersoncode`、`cirdcode`、`cordcode`、`cavmemo` | `cinvcode`、`cwhcode`、`bavtype`、`igroupno`、`iavquantity`、`cassunit`、`cavbatch`、`cbmemo` |
@@ -458,7 +458,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 参与 U8 计算的 `cunitid`、`inum`（数量、换算率、金额）和 `cgatheringplan`（收付款计划、到期日）只交给 U8 组件：本账套模板里没有时保存前 400「本账套的单据模板没有 inum：它参与 U8 的计算，只能由 U8 组件保存，不能设置」，桥不补写。
 - 计量组（数量 `iquantity`、件数 `inum`、换算率 `iinvexchrate`、计量单位 `cunitid`）：新增订单的每一行、修改的 `op=add` 行，以及 `op=update` 行带了 `iquantity`、`inum`、`iinvexchrate`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode` 或 `cinvcode` 之一的，都先走 U8 组件的单行 `BodyCheck` 重算再保存（只改换算率或单位也重算；换单位而没给换算率时按单位档案重填换算率、按数量重算件数）。给了数量就按数量算，只给件数才按件数算。同时给了数量、件数、换算率而 |数量 − 件数 × 换算率| 大于数量小数位半个单位时保存前 400「数量 100 不等于件数 7 × 换算率 10」（`field` 为 `lines.N`）。保存后、提交前逐行核对，不符回滚 409 `u8_rejected`「U8 保存后 lines.0 的计量不一致：…」：请求给了的数量、件数、换算率必须原样落库（例如固定换算率 10 时同时送 `iquantity:100`、`inum:7`，U8 按数量算出件数 10，409「件数请求 7，保存 10」，不会悄悄改掉）；有换算的存货单位须属于存货的计量单位组、换算率大于 0，固定换算（`iGroupType=1`）时等于单位档案的换算率；固定和浮动换算（2）都要 数量 = 件数 × 换算率：请求明确给了其中两个或三个时，容差只取数量小数位（`AccInformation` 的 `iStrsQuanDecDgt`）的半个单位（`|数量 − 件数 × 换算率| ≤ 0.5 × 10^(−数量小数位)`，decimal，无额外容差）；只给了其中一个、由组件算出另一个时，把算出值按被算字段自己的小数位（件数 `iNumDecDgt` 或数量）用 `AwayFromZero` 舍入后须与落库值相等（不容差）。
 - 表头、表体扩展自定义项不进 DOM；模板里没有的纯标注主表列（`caddcode`、`cdefine1`–`cdefine16`、`cwhcode`）同样不进 DOM（不报「未知字段」）。这些由桥在 `Save` 之后、提交之前在同一事务里写入（日期列按列的实际类型显式转换：`date` 列 `CONVERT(date, ?, 23)`，`datetime` / `smalldatetime` 列 `CONVERT(datetime, CONVERT(date, ?, 23))`，`datetime2` 列 `CAST(CONVERT(date, ?, 23) AS datetime2)`；只收 `yyyy-MM-dd`，超出列类型日期范围（`datetime` 早于 1753-01-01，`smalldatetime` 1900-01-01 至 2079-06-06 之外）保存前 400）；之后逐项回读，与请求不同（数值按数值、日期按日期、文本去首尾空白后不分大小写）回滚 409 `u8_rejected`「U8 保存后 lines.0.cbdefine5 与请求不一致：请求 X，保存 Y」，`field` 为字段路径。U8 组件已自行提交时 504 `outcome_unknown`。见 `u8-notes.md`「扩展自定义项表与「落库字段」核对」。
-- `caddcode` 不带出地址文本 `cshipaddress`，需要时一并送。
+- `caddcode` 不带出地址文本。销售订单表 `SO_SOMain` 没有送货地址文本列 `cShipAddress`，订单不收 `cshipaddress`（400「不能设置字段 cshipaddress」）；送货地址文本写在发货单、销售发票上（发货单生单表头、发货单修改，以及发货单 / 退货单 / 销售发票的无来源新增都收 `cshipaddress`；销售发票生单不收）。
 - 预演（`dry_run`）的 `docs` 和 `vouchers/load` 的表头、表体另带扩展自定义项列（小写，如 `cbdefine5`、`chdefine3`），见 §「读取」。
 
 必填项与缺省：
@@ -550,7 +550,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 
 | `type` | 表头 | 表体 | 必填 |
 | --- | --- | --- | --- |
-| `dispatch` / `sale_return` / `sale_invoice` | `ccuscode`、`cstcode`、`cdepcode`、`cpersoncode`、`cexch_name`、`iexchrate`、`itaxrate`、`ddate`、`cmemo`、`cshipaddress`、`cscode`、`cpaycode`；发票另有 `cvouchtype`（26 / 27） | `cwhcode`、`cinvcode`、`iquantity`、`inum`、`cunitid`、`iquotedprice`、`iunitprice`、`itaxunitprice`、`itaxrate`、`kl`、`kl2`、`cbatch`、`cmemo` | 表头 `ccuscode`、`cstcode`；行 `cwhcode`、`cinvcode`、`iquantity` |
+| `dispatch` / `sale_return` / `sale_invoice` | `ccuscode`、`cstcode`、`cdepcode`、`cpersoncode`、`cexch_name`、`iexchrate`、`itaxrate`、`ddate`、`cmemo`、`cshipaddress`（送货地址文本）、`csccode`（发运方式）、`cpaycode`；发票另有 `cvouchtype`（26 / 27） | `cwhcode`、`cinvcode`、`iquantity`、`inum`、`cunitid`、`iquotedprice`、`iunitprice`、`itaxunitprice`、`itaxrate`、`kl`、`kl2`、`cbatch`、`cmemo` | 表头 `ccuscode`、`cstcode`；行 `cwhcode`、`cinvcode`、`iquantity` |
 | `arrival` / `purchase_return` | `cvencode`、`cdepcode`、`cpersoncode`、`cptcode`、`ddate`、`cmemo` | `cwhcode`、`cinvcode`、`iquantity`、`ioricost`（无税单价）、`ioritaxcost`（含税单价）、`itaxrate` | 表头 `cvencode`；行 `cinvcode`、`iquantity` |
 | `material_out` | `cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`、`cmemo` | `cinvcode`、`iquantity`、`cbatch`、`cposition`、`cbmemo` | 表头 `cwhcode`、`crdcode`（出库类末级收发类别，桥不补缺省；缺了 400「必须指定收发类别」，`field` 为 `head.crdcode`）；行 `cinvcode`、`iquantity` |
 
@@ -1159,7 +1159,7 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 ### 销售
 
 - 发货单：仓库必填（行上的 `cwhcode`，否则表头，否则来源行），都没有 400「必须指定仓库」。
-- 发货单（参照销售订单）的落库核对字段：表头 `caddcode`、`cdefine1`–`cdefine16`、`chdefine1`–`chdefine99`，只处理请求里给了的，列须在账套里存在。`caddcode` 缺省照抄订单；给了就覆盖，须是订单客户在 `CusDeliverAdd` 里的编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`；地址文本 `cshipaddress` 不随之改变，需要时一并送）。类型、长度、存在性校验，扩展自定义项由桥在保存后写入 `DispatchList_extradefine`，以及保存后的回读核对，规则同 §7「落库核对字段」。
+- 发货单（参照销售订单）的落库核对字段：表头 `caddcode`、`cdefine1`–`cdefine16`、`chdefine1`–`chdefine99`，只处理请求里给了的，列须在账套里存在。`caddcode` 缺省照抄订单；给了就覆盖，须是订单客户在 `CusDeliverAdd` 里的编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`；发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送）。类型、长度、存在性校验，扩展自定义项由桥在保存后写入 `DispatchList_extradefine`，以及保存后的回读核对，规则同 §7「落库核对字段」。
 - 发货单（参照销售订单）的表体扩展自定义项 `cbdefine1`–`cbdefine99`：与蓝字发票表体同一套规则。字符串或数字，空串等于没给，JSON `null` 不接受（400，行的值只能是字符串、数字或布尔）；形状不对（编号 0、前导零、超过 99，文本超过 120 个字符，数值超过 1e12）400，`field` 为 `lines.<i>.cbdefineN`。按 `INFORMATION_SCHEMA` 核对 `DispatchLists_extradefine` 有该列、类型和长度，数值列按列类型核对范围、精度和小数位（如 `tinyint` 列给 256、`decimal(5,2)` 列给 1.234，400「cbdefine6 超出 tinyint 列的范围 0 到 255」，在保存之前），没有该列 400「账套没有扩展自定义项 cbdefine5（表 DispatchLists_extradefine）」（`field` 为 `lines.<i>.cbdefine5`）。它们不进 U8 组件的 DOM：Save 之后、提交之前桥按来源订单行 `iSOsID` 找到本次保存的发货单行，核对行数等于请求行数、每个请求行恰有一条发货单行且数量相同（否则回滚 409 `u8_rejected`「U8 保存的明细与请求不一致」），再写进 `DispatchLists_extradefine`（按 `iDLsID`，有行改、没有行插入）并逐项回读，不符回滚 409 `u8_rejected`。请求没有任何表体扩展自定义项时不做这项行核对。预演（`dry_run`）同样在事务里写入、回读，`docs` 的表体带这些列后回滚。`vouchers/load` 的发货单表体并入 `DispatchLists_extradefine` 的列。U8 生单是否自己把订单行的 `cbdefineN` 抄到发货单行的扩展表未经验证（见 `u8-notes.md`），需要时由调用方在请求里明确给出。
 - 销售发票：同一张发票的行须来自同一客户；来源发货单已关闭或是期初时拒绝。
 - 销售发票参照多张发货单（`sources`）：`sources` 是 `[{"id": 发货单 DLID, "lines": [...]}, ...]`，行形状同 `lines`；1 到 200 张、`id` 不重复（400「来源发货单重复」），各张 `lines` 合计 1 到 200 行；不能与 `id`、`lines` 同时给（400），只用于 `type: sale_invoice` 且 `source_type` 省略或为 `dispatch`（参照退货单、红冲 400）。只有一项的 `sources` 与 `id` + `lines` 走同一条路径。每张都须是蓝字（400「仅支持蓝字发货单」）、非期初、已审核、未关闭；第 2 张起须与第 1 张同客户 `cCusCode`、同业务类型 `cBusType`、同币种 `cexch_name`、同汇率 `iExchRate`、同表头税率 `iTaxRate`，否则 400「参照的发货单必须是同一…」（`field` 为 `sources.<i>.id`）。行须属于所在的那张发货单（列在别的发货单下 400「明细行不存在」）、未关闭，数量不超过该行剩余可开票数量（409「超过可生单数量」，可以只开一部分）。表头照第 1 张发货单的参照视图抄（`cdlcode`、`csocode` 取第 1 张），表体每行照自己的发货行抄，`cdlcode` / `cbdlcode` 写该行所属发货单的单号。每张来源都加单据锁。多张发货单拼一张发票时 U8 界面另有哪些分组条件未在测试账套上实测，见 [limitations.md](limitations.md)。
@@ -4290,7 +4290,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 - 每个操作 `{"head","lines","required","lines_min","lines_max","line_control"}`。`head` / `lines` 为 null 表示该操作不收表头 / 表体（如 `sale_out` 生单）；否则是 `{"exact":[…],"spans":[{"prefix","from","to"}]}`：`exact` 逐个列出的字段（小写），`spans` 是 `cdefine`、`cfree` 的编号区间，例如 `{"prefix":"cdefine","from":22,"to":37}`。字段名不分大小写。
 - `required`：`{"head":[…],"lines":[…]}`，登录前检查的必填字段。U8 自己要求的字段（例如销售订单的客户）不在这里，缺了由 U8 拒绝。
 - `line_control`：表体控制字段。修改是 `op`、`line_id`（物料清单是 `op`、`sort_seq`，`sort_seq` 也是新增行可写的字段）；生单是 `source_line_id`、`quantity`（必带）。
-- 发货单、销售发票生单的表头字段还须出现在 U8 单据模板的行集里，meta 给不出，运行时不在就 400。
+- `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在 DOM 外补写），否则 400；按本账套筛过的名单用 `meta/fields`（§26）。
 - `dry_run`：该类型各写操作的预演模式，如 `{"create": "rollback", "verify": "rollback", "generate": {"sale_order": "rollback"}}`（`generate` 按来源类型分）；不支持预演的组合不出现（§23）。
 
 缓存：桥在所有档案标签都读到后把结果缓存到进程结束（RsXml 按文件缓存，U8 安装变更后要重启桥）；API 在进程内缓存成功结果 60 秒，失败不缓存；缓存过期时同时到达的请求只调一次桥，其余等待（最多 100 秒，超时 503 `unavailable`）。桥返回 504 `outcome_unknown` 时 API 改报 503 `unavailable`（meta 只读，可直接重试）。
@@ -4623,9 +4623,9 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 
 （标签、模板号为示意，实际取自账套。）
 
-- **字段名**恰好是桥对该类型、该操作接受的可写字段，与 `meta` 的 `kinds[].writable` 同源（自定义项、自由项区间已展开成 `cdefine1`…`cdefine16` 等）。
-- **模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：`fixed`（桥固定的模板号，如到货单、采购退货单、专用采购发票、无来源采购入库、质量单据）→ `user_default`（经 U8 组件取缺省显示模板的类型：销售类、采购订单、请购单，先看操作员自选的模板 `Voucher_UserDefaultTemplate`）→ `card_default`（该卡片号的缺省模板 `vouchers.DEF_ID`）。`vt_source` 说明用的是哪种；没有卡片号或都取不到时为 `none`，此时 `vt_id` 为 null、标签全为 null。`card` 是 U8 的卡片号。
-- **标签**来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）；模板里没有的字段 `label`、`type` 为 null，字段照样列出。
+- **字段名**是桥对该类型、该操作接受的可写字段，与 `meta` 的 `kinds[].writable` 同源（自定义项、自由项区间已展开成 `cdefine1`…`cdefine16` 等）。以下操作只列本账套写得成的字段，所以是 `writable` 的子集：（1）写入时把字段放进 U8 单据模板、模板里没有就 400 的——销售订单新增和修改、销售类（发货单、退货单、销售发票）无来源新增的表头和表体、销售类生单的表头——本账套模板（下面选的 VT）里没有、桥也不在模板外补写的字段不列出；（2）落库核对字段（桥按列目录校验、在模板外补写：如销售订单表头 `caddcode`、`cdefine1`–`16`，表体 `cwhcode`、`cbdefineN`；发货单参照订单生单表头 `caddcode`、`cdefine1`–`16`、`chdefineN`，表体 `cbdefineN`；蓝字销售发票参照发货单生单表体 `cbdefineN`）列须在本账套存在才列出，生单表体也按此筛（与模板无关，取不到模板行时同样筛），参与计算的 `cgatheringplan`、`cunitid`、`inum` 还须在模板里。桥自己处理、不进模板的请求键（无来源销售发票的 `cvouchtype`，生单表头的 `cwhcode`、`invoiced`）照常列出；生单的 `cvouchtype` 会写进表头，须在模板里。其余操作照 `writable` 全列；取不到模板行（`vt_source` 为 `none`）时不做（1）。模板取自 `voucheritems`，个别 U8 组件行集里有、模板里没有的字段（如销售订单表体 `ccomunitcode`）此时不列出，仍可照 `writable` 送。
+- **模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：`fixed`（桥固定的模板号，如到货单、采购退货单、专用采购发票、无来源采购入库、质量单据）→ `user_default`（经 U8 组件取缺省显示模板的类型：销售类、采购订单、请购单，先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找）→ `card_default`（该卡片号的缺省模板 `vouchers.DEF_ID`）。`vt_source` 说明用的是哪种；没有卡片号或都取不到时为 `none`，此时 `vt_id` 为 null、标签全为 null。`card` 是 U8 的卡片号。
+- **标签**来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）；模板里没有、仍照样列出的字段（不筛的操作，以及桥在模板外补写的字段、桥自己处理的请求键）`label`、`type` 为 null。
 - **类型**：`bool`、`string`、`int`、`decimal`、`date`；模板标为枚举的字符串字段是 `enum`。模板标为枚举、`AA_Enum` 里有取值的字段都带 `enum`（`code`、`name`，按顺序），非字符串的枚举字段 `type` 保留原类型。不认识的类型按 `string`。`max_length` 有才给。
 - **必填** `required`：模板设为必输，或桥自己要求（meta 的 `required`）。
 - `line_control`：修改、生单时表体的控制字段（`op`、`line_id`、`sort_seq`、`source_line_id`、`quantity`），与 `lines` 分开列出，结构相同、标签固定；新增时为空数组。

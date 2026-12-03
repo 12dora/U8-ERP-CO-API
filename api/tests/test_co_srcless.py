@@ -44,6 +44,17 @@ def test_srcless_create_forwards_head_and_lines(kind: str) -> None:
     assert sent["lines"] == [line]
 
 
+def test_srcless_create_forwards_ship_fields() -> None:
+    # 发运方式的列名是 cSCCode；送货地址文本 cShipAddress 在发货单表上。旧名 cSCode 在登录前就 400（上面的拒绝用例）。
+    fake = FakeBridge()
+    head = dict(_SA_HEAD, cSCCode="01", cShipAddress="示例地址")
+    made = _client(fake).post(_CREATE, json=_auth(type="dispatch", head=head, lines=[_SA_LINE]))
+    assert made.status_code == 200, made.text
+    path, sent = fake.calls[-1]
+    assert path == "/v1/vouchers/create"
+    assert sent["head"] == head
+
+
 def test_invoice_create_returns_generated_dispatch() -> None:
     head, line = _BODIES["sale_invoice"]
     made = _client(_MadeDispatch()).post(_CREATE, json=_auth(type="sale_invoice", head=head, lines=[line]))
@@ -58,6 +69,7 @@ def test_invoice_create_returns_generated_dispatch() -> None:
         ("dispatch", _SA_HEAD, {"cInvCode": "A001", "iQuantity": 1}),
         ("dispatch", dict(_SA_HEAD, iSOsID=1), _SA_LINE),
         ("dispatch", _SA_HEAD, dict(_SA_LINE, iQuantity=0)),
+        ("dispatch", dict(_SA_HEAD, cSCode="01"), _SA_LINE),
         ("sale_return", _SA_HEAD, dict(_SA_LINE, iSOsID=3)),
         ("sale_return", _SA_HEAD, dict(_SA_LINE, iCorID=3)),
         ("sale_return", dict(_SA_HEAD, bReturnFlag=1), _SA_LINE),

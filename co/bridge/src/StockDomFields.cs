@@ -51,7 +51,7 @@ namespace U8Co
         static readonly HashSet<string> HeadNames = new HashSet<string>(StringComparer.Ordinal)
         {
             "cwhcode", "crdcode", "cdepcode", "cpersoncode", "ddate", "cmemo",
-            "cvencode", "ccuscode", "citemcode"
+            "cvencode", "ccuscode"
         };
 
         // 无来源销售出库单（StockSaleOut）：表头必须有客户、部门；没有供应商、项目。表体同其他出库。

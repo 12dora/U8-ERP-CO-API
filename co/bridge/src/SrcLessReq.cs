@@ -9,9 +9,10 @@ namespace U8Co
     internal static class SrcLessReq
     {
         const decimal QtyMax = 1000000000000m;
-        // 销售：表头同销售订单的常用列（不含预发货日期），另收 cvouchtype（仅发票，26 专票 / 27 普票）。
+        // 销售：表头同销售订单的常用列（不含预发货日期），另收送货地址文本 cshipaddress（发货单、发票表有此列，销售订单没有）
+        // 和 cvouchtype（仅发票，26 专票 / 27 普票）。
         const string SaHead = "ccuscode,cstcode,cdepcode,cpersoncode,cexch_name,iexchrate,itaxrate,ddate,cmemo,"
-            + "cshipaddress,cscode,cpaycode";
+            + "cshipaddress,csccode,cpaycode";
         const string SaLine = "cwhcode,cinvcode,iquantity,inum,cunitid,iquotedprice,iunitprice,itaxunitprice,itaxrate,"
             + "kl,kl2,cbatch,cmemo";
         const string PuHead = "cvencode,cdepcode,cpersoncode,cptcode,ddate,cmemo";

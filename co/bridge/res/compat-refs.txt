@@ -166,10 +166,8 @@ IA_HisWarehouse
 IA_JustInVouchs_Item
 IA_OppHead
 IA_Perdeal_IssueJustInfo
-IA_PerdealInventory
 Ia_PerdealJustInfo
 Ia_PerdealRedCostJustInfo
-Ia_PerDealWhDep
 IA_RestoreAccount
 IA_SA_UnAccountVouch
 IA_sp_CalcAverPrice
@@ -216,10 +214,6 @@ IA_Subsidiary_QC_Item
 IA_Subsidiary_STSub
 IA_Summary
 IA_Summary_Item
-IA_TMP_Sum
-IA_TMP_Sum1
-IA_TMP_Sum33
-IA_TMPQC_DataSource
 IA_UnAccPerDeal
 IA_UnClose
 IA_ValuationAss

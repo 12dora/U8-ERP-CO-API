@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from co.e2e.casespec.env import Env
-from co.e2e.casespec.sale_edit_sql import MEMO
+from co.e2e.casespec.sale_edit_sql import MEMO, SHIP
 
 GEN_QTY = 2
 UPD_QTY = 1
@@ -54,10 +54,10 @@ def _upd(env: Env, kind: str, nline_key: str, qty: int, line_memo: bool = True) 
 
 
 def disp_gen(env: Env) -> dict:
-    # 参照销售订单行发货 2 个。
+    # 参照销售订单行发货 2 个；表头另给送货地址文本（发货单表有 cShipAddress，销售订单没有），回读 disp_mod_ship 核对。
     wh = _token(env.bag.get("disp_mod_wh", ""))
     line = dict(_src(env, "disp_mod_line"), cWhCode=wh)
-    return _gen(env, "dispatch", line, {"dDate": env.today})
+    return _gen(env, "dispatch", line, {"dDate": env.today, "cShipAddress": SHIP})
 
 
 def disp_upd(env: Env) -> dict:

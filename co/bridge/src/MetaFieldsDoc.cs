@@ -6,6 +6,7 @@ namespace U8Co
 {
     // meta/fields 的单据部分：字段名 = meta kinds[].writable 同一来源（MetaWritable / MetaGenerate，含展开的
     // cdefine / cfree 区间；line_control 列另放 line_control），标题、类型、必输、枚举取本账套的单据模板（MetaFieldsVt 选 VT）。
+    // 销售类按模板 DOM 收字段的操作再去掉本账套写不成的字段（MetaFieldsKeep），所以是 writable 的子集。
     internal static class MetaFieldsDoc
     {
         // line_control 列（桥自己的定位 / 生单字段，不在 U8 模板里）：固定标题和类型。
@@ -31,11 +32,16 @@ namespace U8Co
         {
             VoucherKind kind = ask.Kind;
             Dictionary<string, object> spec = SpecOf(ask);
-            VtPick pick = MetaFieldsVt.Pick(ctx.Conn, kind, ctx.Item.Operator);
+            // 自选模板按操作员姓名、再按编码找，同 SoSave.Stamp。
+            VtPick pick = MetaFieldsVt.Pick(ctx.Conn, kind, new string[] { ctx.OperatorName, ctx.Item.Operator });
             Dictionary<string, TplRow> head = MetaFieldsTpl.Index(pick.Rows, false);
             Dictionary<string, TplRow> body = MetaFieldsTpl.Index(pick.Rows, true);
-            string[] headNames = Names(Requests.Field(spec, "head"), null);
-            string[] lineNames = Names(Requests.Field(spec, "lines"), null);
+            // 写入时按模板 DOM 收字段的操作，只列本账套写得成的字段（MetaFieldsKeep）。
+            KeepScope keep = MetaFieldsKeep.Of(ask);
+            string[] headNames = MetaFieldsKeep.Filter(ctx.Conn, keep, kind,
+                Names(Requests.Field(spec, "head"), null), head, false);
+            string[] lineNames = MetaFieldsKeep.Filter(ctx.Conn, keep, kind,
+                Names(Requests.Field(spec, "lines"), null), body, true);
             string[] control = Requests.Field(spec, "lines") == null ? new string[0]
                 : (Requests.Field(spec, "line_control") as string[] ?? new string[0]);
             Dictionary<string, List<object>> enums = MetaFieldsTpl.Enums(ctx.Conn, Used(kind, headNames, head, lineNames, body));

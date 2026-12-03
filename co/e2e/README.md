@@ -150,7 +150,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 
 | 名字 | 做什么 |
 | --- | --- |
-| `dispatch-update` | 发货单修改：数量 2 改 1（改大 400），订单行累计发货随之回退，金额重算，删除后还原 |
+| `dispatch-update` | 发货单修改：生单带送货地址文本，数量 2 改 1（改大 400），订单行累计发货随之回退，金额重算，删除后还原 |
 | `sale-return-update` | 退货单（红字发货单）修改：退货数量 2 改 1，原发货行和订单行回写随之回退，删除后还原 |
 | `sale-invoice-update` | 销售发票修改：数量 2 改 1，发货行累计开票随之回退，金额重算，删除后还原 |
 | `arrival-update` | 到货单修改：数量 2 改 1，订单行累计到货随之回退，金额重算，删除后还原 |
@@ -310,7 +310,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 
 | 名字 | 做什么 |
 | --- | --- |
-| `dry-sale-order` / `dry-po-cycle` / `dry-purchase-requisition` | 新建、修改、审核、（销售订单）锁定与解锁、关闭、弃审、删除逐一预演，中间夹着真建、真锁定 / 解锁、真审核、真弃审、真删除 |
+| `dry-sale-order` / `dry-po-cycle` / `dry-purchase-requisition` | 新建、修改、审核、（销售订单）锁定与解锁、关闭、弃审、删除逐一预演，中间夹着真建、真锁定 / 解锁、真审核、真弃审、真删除；销售订单另预演带 `cshipaddress` 新建，400「不能设置字段 cshipaddress」 |
 | `dry-dispatch-generate` / `dry-sale-invoice` / `dry-sale-return` | 销售订单生发货单、发货单审核与生销售出库、生销售发票（复核、删除）、生退货单的预演，来源累计数不变 |
 | `dry-arrival` / `dry-purchase-return` / `dry-purchase-in` / `dry-purchase-invoice` | 采购链路生单及审核、弃审、复核、删除的预演 |
 | `dry-other-in` / `dry-other-out` / `dry-transfer` / `dry-shape-change` / `dry-transfer-request` / `dry-stock-check` | 库存单据新建、修改、审核、弃审、删除的预演（后三条可选） |
@@ -326,7 +326,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `errors-structured` | 新建单据带未知字段、缺 `lines` 的 400 带 `field` |
 | `resolve-archives` | 名称解析：编码 exact、查不到 none（同一请求两项按顺序）、名称和包含、歧义（测试数据 `resolve.ambiguous_q`，没配时从客户列表里找共有片段）、停用客户（`include_disabled`）、不支持的档案 400 `field=items.0.archive` |
 | `idempotency-get` | 总账凭证带幂等键新建后按键查到同一张（`state=ok`），未用过的键 `found=false`，不支持幂等的路由 400 `field=route`；再作废删除 |
-| `meta-fields-voucher` / `meta-fields-archive` / `meta-fields-gl` | 字段标签：销售订单新建、客户档案、总账凭证的字段名与 meta 可写字段一致（不多不少），每行结构、必填、枚举对，至少有标签（总账凭证全部有）；只核对结构，不写死标签文字；未知类型、档案和不支持的 `op` 400 带 `field` |
+| `meta-fields-voucher` / `meta-fields-archive` / `meta-fields-gl` | 字段标签：销售订单新建的字段名是 meta 可写字段的子集（本账套模板没有、桥也不补写的不列），且不含 `cshipaddress`；客户档案、总账凭证的字段名与 meta 可写字段一致（不多不少）；每行结构、必填、枚举对，至少有标签（总账凭证全部有）；只核对结构，不写死标签文字；未知类型、档案和不支持的 `op` 400 带 `field` |
 | `vouchers-search` | 单据搜索（销售订单）：客户、日期、审核条件与 `vouchers/list` 同条件第一页相同，单号包含、存货（对照 SQL）各自收窄正确，`limit 1` + `after` 翻页，没有该列的条件 400 `field=partner` / `warehouse` |
 | `batch-load-sql` / `batch-load-com` / `archive-get-many` | 批量读取：逐项与单张读取相同，不存在的 id / 编码单项 `error.code=not_found`，超过上限 400（SQL 类型 21 张、COM 类型 6 张、档案 21 个） |
 | `idempotency-sale-order` / `idempotency-gl-void` / `idempotency-wf-submit` / `idempotency-auto-plan` | 全部写路由的幂等键：销售订单修改、审核、删除，总账凭证作废，产品检验单提交审批（可选；账套没有这类单据或没启用审批流记 N/A）带键重放拿到第一次的结果，换内容 409 `idempotency_mismatch`，不带键重复 409；按审核、作废的键 `idempotency/get` 查到；删除重放仍 200；自动核销试算带键 400 `field=idempotency_key` |

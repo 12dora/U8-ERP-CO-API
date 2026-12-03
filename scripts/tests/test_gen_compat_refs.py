@@ -31,6 +31,10 @@ class RepoFileTest(unittest.TestCase):
         self.assertEqual(names, sorted(names, key=str.lower))
         self.assertEqual(len({n.lower() for n in names}), len(names))
         self.assertIn("UA_Account", names)
+        lowered = {n.lower() for n in names}
+        for dropped in ("IA_PerdealInventory", "Ia_PerDealWhDep"):  # 桥自己 DROP 的工作表不收
+            self.assertNotIn(dropped.lower(), lowered)
+        self.assertIn("ia_restoreaccount", lowered)  # 只建不删的持久表要留
         for wanted in ("GL_accvouch", "Ar_Detail", "rdrecords01", "dispatchlists", "UA_Account_Sub", "IA_sp_MonthAcc"):
             self.assertIn(wanted.lower(), {n.lower() for n in names})
         for column in ("ccode", "iperiod", "ino_id", "cInvCode", "dDate"):
@@ -220,6 +224,84 @@ class ObjectPositionTest(unittest.TestCase):
 
     def test_sql_messages_removed(self) -> None:
         self.assertEqual(objs(gen.sql_text("SET @m = N'no rows from word_inside'; SELECT 1 FROM Tbl_K")), {"Tbl_K"})
+
+
+def kept(*chunks: str) -> set[str]:
+    """一个文件的 chunks 里去掉桥自己 DROP 的表之后剩下的对象名（不区分大小写的比较在 collect 里，这里按小写比）。"""
+    drops = gen.dropped(list(chunks))
+    return {name for name in objs(*chunks) if name.lower() not in drops}
+
+
+class DroppedTableTest(unittest.TestCase):
+    """桥自己 DROP TABLE 的表（U8 用自己的表结构重建）不收；只建不删的、临时表的 DROP 不影响。"""
+
+    def test_drop_then_create_is_excluded(self) -> None:
+        self.assertEqual(kept("DROP TABLE Tbl_W; CREATE TABLE Tbl_W (a int); INSERT INTO Tbl_W (a) VALUES (1)"), set())
+
+    def test_drop_then_select_into_is_excluded(self) -> None:
+        self.assertEqual(kept("DROP TABLE Tbl_W; SELECT cinvcode INTO Tbl_W FROM Tbl_Real"), {"Tbl_Real"})
+
+    def test_drop_if_exists(self) -> None:
+        self.assertEqual(kept("DROP TABLE IF EXISTS Tbl_W; SELECT 1 FROM Tbl_W"), set())
+
+    def test_drop_comma_list(self) -> None:
+        self.assertEqual(kept("DROP TABLE Tbl_A, Tbl_B ; SELECT 1 FROM Tbl_A a JOIN Tbl_B b ON 1=1 JOIN Tbl_C c ON 1=1"), {"Tbl_C"})
+        self.assertEqual(kept("DROP TABLE IF EXISTS [Tbl_A],dbo.Tbl_B\nSELECT 1 FROM Tbl_A, Tbl_B, Tbl_C"), {"Tbl_C"})
+
+    def test_drop_bracketed_and_qualified(self) -> None:
+        self.assertEqual(kept("DROP TABLE [dbo].[Tbl_W]; SELECT 1 FROM Tbl_W"), set())
+        self.assertEqual(kept("DROP TABLE dbo.Tbl_W; SELECT 1 FROM Tbl_W"), set())
+        self.assertEqual(kept("IF OBJECT_ID(N'Tbl_W', N'U') IS NOT NULL DROP TABLE Tbl_W;"), set())
+
+    def test_drop_temp_table_does_not_exclude_real_table(self) -> None:
+        self.assertEqual(kept("DROP TABLE #t; SELECT 1 FROM t_Real JOIN Tbl_T ON 1=1"), {"t_Real", "Tbl_T"})
+        self.assertEqual(gen.dropped(["DROP TABLE #tbl_t; DROP TABLE @tv"]), set())
+        self.assertEqual(gen.dropped(["IF OBJECT_ID('tempdb..#x') IS NOT NULL DROP TABLE #x"]), set())
+
+    def test_drop_by_concatenation_is_ignored(self) -> None:
+        text = 'a = "DROP TABLE " + name; b = "SELECT 1 FROM Tbl_Real";'
+        self.assertEqual(gen.dropped(gen.cs_literals(text)), set())
+        self.assertEqual(kept(*gen.cs_literals(text)), {"Tbl_Real"})
+
+    def test_create_only_table_stays(self) -> None:
+        self.assertEqual(kept("IF OBJECT_ID(N'Tbl_Keep') IS NULL CREATE TABLE Tbl_Keep (a int); SELECT 1 FROM Tbl_Keep"), {"Tbl_Keep"})
+
+    def test_drop_in_one_file_excludes_everywhere(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp)
+            (bridge / "src").mkdir()
+            (bridge / "sql").mkdir()
+            (bridge / "src" / "A.cs").write_text('q = "SELECT 1 FROM Tbl_W JOIN Tbl_Keep ON 1=1";', encoding="utf-8")
+            (bridge / "sql" / "x.sql").write_text("DROP TABLE Tbl_W;\nCREATE TABLE Tbl_W (a int);", encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Keep"])
+
+    def test_drop_in_cs_literal_excludes_sql_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp)
+            (bridge / "src").mkdir()
+            (bridge / "sql").mkdir()
+            (bridge / "src" / "A.cs").write_text('q = "DROP TABLE Tbl_W";', encoding="utf-8")
+            (bridge / "sql" / "x.sql").write_text("SELECT 1 FROM Tbl_W JOIN Tbl_Keep ON 1=1", encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Keep"])
+
+    def test_drop_is_case_insensitive_and_applies_to_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp)
+            (bridge / "src").mkdir()
+            (bridge / "sql").mkdir()
+            (bridge / "sql" / "a.sql").write_text("drop table ia_tmp_x;", encoding="utf-8")
+            (bridge / "sql" / "b.sql").write_text("SELECT 1 FROM IA_TMP_X JOIN Tbl_Keep ON 1=1", encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Keep"])
+            self.assertEqual(gen.collect(bridge, ["IA_Tmp_X", "Tbl_Extra"]), ["Tbl_Extra", "Tbl_Keep"])
+
+    def test_selftest_drops_are_not_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = Path(tmp)
+            (bridge / "src").mkdir()
+            (bridge / "sql").mkdir()
+            (bridge / "src" / "ThingSelfTest.cs").write_text('Expect("DROP TABLE Tbl_Real");', encoding="utf-8")
+            (bridge / "src" / "Thing.cs").write_text('q = "SELECT 1 FROM Tbl_Real";', encoding="utf-8")
+            self.assertEqual(gen.collect(bridge, ()), ["Tbl_Real"])
 
 
 class CsLiteralTest(unittest.TestCase):

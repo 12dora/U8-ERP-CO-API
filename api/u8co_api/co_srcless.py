@@ -30,7 +30,7 @@ SRCLESS_HELP = (
     ),
 )
 _SA_HEAD = frozenset(
-    "ccuscode cstcode cdepcode cpersoncode cexch_name iexchrate itaxrate ddate cmemo cshipaddress cscode cpaycode".split()
+    "ccuscode cstcode cdepcode cpersoncode cexch_name iexchrate itaxrate ddate cmemo cshipaddress csccode cpaycode".split()
 )
 _SA_LINE = frozenset(
     "cwhcode cinvcode iquantity inum cunitid iquotedprice iunitprice itaxunitprice itaxrate kl kl2 cbatch cmemo".split()

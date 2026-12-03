@@ -8,7 +8,7 @@
 
 给 AI 代理的要点：
 
-- 写入前：名称用 `archives/resolve` 换成编码；可写字段看 `meta`（`kinds[].writable`、`field_refs`），中文名、必填、枚举看 `meta/fields`（按本账套模板）；先带 `dry_run: true` 预演，交给用户确认，再正式执行。
+- 写入前：名称用 `archives/resolve` 换成编码；可写字段看 `meta`（`kinds[].writable`、`field_refs`），中文名、必填、枚举看 `meta/fields`（按本账套模板；销售订单、销售类无来源新增和生单表头只列本账套写得成的字段，以它为准）；先带 `dry_run: true` 预演，交给用户确认，再正式执行。
 - 每个写路由都接受 `Idempotency-Key`：每次写入一个新键，重试沿用同一个键。
 - 错误体 `{"error":{"code","message","retryable","field","hint"}}`：`retryable` 为 true 才按 `Retry-After` 重试；504 `outcome_unknown` 不要重发，先 `idempotency/get` 或读路由核对；400 按 `field` 修正。
 - 403 `account_read_only`：账套只开放读取。403 `feature_disabled` / `test_account_only`：第二级（复现）写入缺省关闭、只对测试账套开放，正式账套上应在 U8 客户端中操作。

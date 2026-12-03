@@ -58,9 +58,12 @@ def _after(head: str, shifts: tuple[tuple[str, int], ...]) -> tuple[Step, ...]:
 def _dispatch() -> CaseSpec:
     # 销售订单生成发货单 2 个 → 先试改成 3 个（400）→ 改成 1 个：订单行 iFHQuantity 先 +2、改后 +1；删除后还原。
     shifts = (("disp_mod_fh", 1),)
+    # 生单表头带的送货地址文本 cShipAddress 落在发货单上（disp_mod_ship，删除之后再判）。
     up = apply_step(_UPD, "sa_mod_disp_up", "made", (), (400, "bad_request"))
-    steps = _cycle("dispatch", "sa_mod_disp", "disp_mod", ("disp_mod_fh",), (up,)) + _drop("dispatch") + _after("disp_mod", shifts)
-    title = "发货单修改：数量 2 改 1（改大 400），订单行累计发货随之回退，金额重算，删除后还原"
+    extra = (stash_step("disp_mod_ship", "disp_mod_ship"), up)
+    steps = _cycle("dispatch", "sa_mod_disp", "disp_mod", ("disp_mod_fh",), extra) + _drop("dispatch") + _after("disp_mod", shifts)
+    steps += (_cmp("disp_mod_ship", "eq:1"),)
+    title = "发货单修改：生单带送货地址文本，数量 2 改 1（改大 400），订单行累计发货随之回退，金额重算，删除后还原"
     return CaseSpec("dispatch-update", title, ("disp_mod_src", "disp_mod_line", "disp_mod_wh"), steps, True)
 
 

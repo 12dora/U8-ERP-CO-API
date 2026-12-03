@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // --selftest 的 meta/fields 部分：请求校验、模板类型映射、区间展开、模板字段名换算、VT 取法登记、
-    // 总账固定标题、SQL 占位符个数、路由登记。不连库、不建 COM。
+    // 总账固定标题、SQL 占位符个数、路由登记、白名单与库列名一致、按本账套模板筛字段。不连库、不建 COM。
     internal static class MetaFieldsSelfTest
     {
         public static void Run()
@@ -15,6 +15,8 @@ namespace U8Co
             CheckPlan();
             CheckArc();
             CheckGl();
+            CheckLists();
+            CheckKeep();
             Expect("fields not perm read", !PermRegistry.IsRead(MetaFieldsReq.Path) && !PermRegistry.PerItem(MetaFieldsReq.Path));
             WorkItem item = new WorkItem();
             item.Path = MetaFieldsReq.Path;
@@ -214,6 +216,92 @@ namespace U8Co
             Expect("gl required", (string)account["name"] == "account" && (bool)account["required"]);
             string rev = (string)gl["fields_revision"];
             Expect("gl revision", rev.Length == 64 && rev == (string)MetaFieldsRoute.Gl()["fields_revision"]);
+        }
+
+        // 白名单只收单据自己表上的列名：销售订单没有 cShipAddress、发运方式列是 cSCCode；其他出入库单没有 cItemCode。
+        static void CheckLists()
+        {
+            Expect("so no shipaddress", !SoFields.Allowed("cshipaddress", true) && !SoFields.Allowed("cscode", true));
+            Expect("so csccode", SoFields.Allowed("csccode", true) && SoFields.Allowed("caddcode", true));
+            Expect("so line wh kept", SoFields.Allowed("cwhcode", false) && SoFields.Allowed("ccomunitcode", false));
+            VoucherKind dispatch = Kinds.Find("dispatch");
+            Expect("srcless csccode", SrcLessReq.HeadAllowed(dispatch, "csccode") && !SrcLessReq.HeadAllowed(dispatch, "cscode"));
+            Expect("srcless shipaddress", SrcLessReq.HeadAllowed(dispatch, "cshipaddress"));
+            string[] stock = new string[] { "other_in", "other_out" };
+            for (int i = 0; i < stock.Length; i++)
+            {
+                VoucherKind k = Kinds.Find(stock[i]);
+                Expect("no citemcode " + stock[i], !StockDom.MetaAllowed(k, true, "citemcode")
+                    && StockDom.MetaAllowed(k, true, "ccuscode"));
+            }
+        }
+
+        // MetaFieldsKeep：哪些操作筛、哪一侧做模板筛、哪一侧按核对字段的列目录筛。
+        static void CheckKeep()
+        {
+            KeepScope so = MetaFieldsKeep.Of(Ask("sale_order", "create", null));
+            Expect("keep so tpl", so.HeadTpl && so.LinesTpl);
+            Expect("keep so pins", so.HeadPin == SalePins.Order && so.LinePin == SalePins.Order);
+            Expect("keep so update", MetaFieldsKeep.Of(Ask("sale_order", "update", null)) != null);
+            KeepScope free = MetaFieldsKeep.Of(Ask("dispatch", "create", null));
+            Expect("keep free", free.LinesTpl && free.HeadPin == null && free.LinePin == null);
+            KeepScope gen = MetaFieldsKeep.Of(Ask("dispatch", "generate", "sale_order"));
+            Expect("keep gen tpl head only", gen.HeadTpl && !gen.LinesTpl);
+            Expect("keep gen pins both", gen.HeadPin == SalePins.Dispatch && gen.LinePin == SalePins.Dispatch);
+            KeepScope inv = MetaFieldsKeep.Of(Ask("sale_invoice", "generate", "dispatch"));
+            Expect("keep inv line pins", inv.HeadTpl && !inv.LinesTpl && inv.HeadPin == null);
+            Expect("keep inv line pin kind", inv.LinePin == SalePins.Invoice);
+            KeepScope ret = MetaFieldsKeep.Of(Ask("sale_return", "generate", "sale_order"));
+            Expect("keep ret no pins", ret.HeadPin == null && ret.LinePin == null);
+            Expect("keep edit more off", MetaFieldsKeep.Of(Ask("dispatch", "update", null)) == null);
+            Expect("keep po off", MetaFieldsKeep.Of(Ask("purchase_order", "create", null)) == null);
+            Expect("keep stock off", MetaFieldsKeep.Of(Ask("other_in", "create", null)) == null);
+            CheckKeepRule(so.ApiKeys, free.ApiKeys, gen.ApiKeys);
+            CheckKeepGenLines();
+        }
+
+        // 核对字段按列目录（C 字段还要模板），其余字段按模板，桥自己处理的请求键保留。
+        static void CheckKeepRule(string[] so, string[] free, string[] gen)
+        {
+            string o = SalePins.Order;
+            HashSet<string> cols = new HashSet<string>(new string[] {
+                "so_somain.caddcode", "so_somain.cgatheringplan", "so_sodetails_extradefine.cbdefine5" });
+            Expect("keep plain in tpl", MetaFieldsKeep.Keep(o, so, "cSCCode", false, true, cols));
+            Expect("drop plain not in tpl", !MetaFieldsKeep.Keep(o, so, "cshipaddress", false, false, cols));
+            Expect("keep pin off dom", MetaFieldsKeep.Keep(o, so, "caddcode", false, false, cols));
+            Expect("drop pin no column", !MetaFieldsKeep.Keep(o, so, "cwhcode", true, false, cols));
+            Expect("drop define no column", !MetaFieldsKeep.Keep(o, so, "cdefine3", false, true, cols));
+            Expect("drop calc not in tpl", !MetaFieldsKeep.Keep(o, so, "cgatheringplan", false, false, cols));
+            Expect("keep calc in tpl", MetaFieldsKeep.Keep(o, so, "cgatheringplan", false, true, cols));
+            Expect("keep extra by column", MetaFieldsKeep.Keep(o, so, "cbdefine5", true, false, cols));
+            Expect("drop extra no column", !MetaFieldsKeep.Keep(o, so, "cbdefine6", true, true, cols));
+            Expect("keep gen wh", MetaFieldsKeep.Keep(SalePins.Dispatch, gen, "cwhcode", false, false, cols));
+            Expect("gen vouchtype needs tpl", !MetaFieldsKeep.Keep(null, gen, "cvouchtype", false, false, cols));
+            Expect("keep free vouchtype", MetaFieldsKeep.Keep(null, free, "cvouchtype", false, false, cols));
+            Expect("drop free not in tpl", !MetaFieldsKeep.Keep(null, free, "cmemo", false, false, cols));
+        }
+
+        // 生单表体不做模板筛（inTpl 当 true），只按扩展自定义项表的列筛 cbdefineN；非核对字段照留。
+        static void CheckKeepGenLines()
+        {
+            string[] none = new string[0];
+            HashSet<string> cols = new HashSet<string>(new string[] {
+                "dispatchlists_extradefine.cbdefine5", "salebillvouchs_extradefine.cbdefine1" });
+            Expect("disp line extra kept", MetaFieldsKeep.Keep(SalePins.Dispatch, none, "cbdefine5", true, true, cols));
+            Expect("disp line extra dropped", !MetaFieldsKeep.Keep(SalePins.Dispatch, none, "cbdefine1", true, true, cols));
+            Expect("disp line plain kept", MetaFieldsKeep.Keep(SalePins.Dispatch, none, "cbatch", true, true, cols));
+            Expect("inv line extra kept", MetaFieldsKeep.Keep(SalePins.Invoice, none, "cbdefine1", true, true, cols));
+            Expect("inv line extra dropped", !MetaFieldsKeep.Keep(SalePins.Invoice, none, "cbdefine4", true, true, cols));
+            Expect("inv line memo kept", MetaFieldsKeep.Keep(SalePins.Invoice, none, "cmemo", true, true, cols));
+        }
+
+        static MetaFieldsAsk Ask(string kind, string op, string source)
+        {
+            MetaFieldsAsk ask = new MetaFieldsAsk();
+            ask.Kind = Kinds.Find(kind);
+            ask.Op = op;
+            ask.Source = source == null ? null : Kinds.Find(source);
+            return ask;
         }
 
         static Dictionary<string, object> Body(string key, object value)

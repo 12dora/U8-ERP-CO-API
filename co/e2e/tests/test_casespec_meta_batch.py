@@ -150,6 +150,10 @@ class JudgeTests(unittest.TestCase):
         self.assertIn("多", fields_problem(payload, {"ccuscode"}, set(), ("head",)))
         self.assertIn("required", fields_problem(payload, {"ccuscode", "cdefine1"}, {"ccuscode"}, ("head",)))
         self.assertIn("fields_revision", fields_problem(dict(payload, fields_revision="x"), set(), set()))
+        # 子集模式：本账套写不成的字段可以不列，但不能多出 meta 没有的名字。
+        self.assertEqual(fields_problem(payload, {"ccuscode", "cdefine1", "cdefine2"}, set(), ("head",), subset=True), "")
+        self.assertIn("不在", fields_problem(payload, {"ccuscode"}, set(), ("head",), subset=True))
+        self.assertIn("少", fields_problem(payload, {"ccuscode", "cdefine1", "cdefine2"}, set(), ("head",)))
 
     def test_pages_and_items(self) -> None:
         listed = {"items": [{"id": 1, "cus_code": "C1"}, {"id": 2, "cus_code": "C1"}], "next": 2}
@@ -255,6 +259,24 @@ class ReadStepTests(_Fake):
         self.assertIn("1 个枚举", verdict[1])
         lines[0] = _row("cinvcode")
         self.assertIn("required", meta_fields.voucher(_env(), None, None)[1])
+
+    def test_meta_voucher_fields_subset_without_shipaddress(self) -> None:
+        # meta/fields 少列 meta 里的字段（本账套模板没有）照样通过；列出 cshipaddress 失败。
+        head = [_row("ccuscode"), _row("cdefine1", None, None)]
+        lines = [_row("cinvcode", required=True)]
+        reply = {"ok": True, "type": "sale_order", "op": "create", "vt_id": 17, "fields_revision": _REV,
+                 "head": head, "lines": lines}
+        self.replies["/v1/meta/fields"] = [(200, reply)]
+        self.assertEqual(meta_fields.voucher(_env(), None, None)[0], "PASS")
+        meta = {"ok": True, "kinds": [{"name": "sale_order", "writable": {"create": {
+            "head": {"exact": ["ccuscode", "cshipaddress"], "spans": [{"prefix": "cdefine", "from": 1, "to": 1}]},
+            "lines": {"exact": ["cinvcode"], "spans": []}, "required": {"head": [], "lines": []}}}}]}
+        env = _env()
+        env.client = SimpleNamespace(meta=lambda: meta)
+        head.append(_row("cshipaddress", None, None))
+        verdict = meta_fields.voucher(env, None, None)
+        self.assertEqual(verdict[0], "FAIL")
+        self.assertIn("cshipaddress", verdict[1])
 
     def test_meta_refused_uses_unsupported_op(self) -> None:
         self.replies["/v1/meta/fields"] = [(400, {"ok": False, "code": "bad_request", "field": "type"}),

@@ -106,8 +106,11 @@ def row_problem(row: object) -> str:
     return _enum_problem(row)
 
 
-def fields_problem(payload: dict, want: set[str], required: set[str], keys: tuple[str, ...] = ROW_KEYS) -> str:
-    """meta/fields 的响应：ok、fields_revision、每行结构、名字集合恰好是 want、required 里的都标 required。"""
+def fields_problem(
+    payload: dict, want: set[str], required: set[str], keys: tuple[str, ...] = ROW_KEYS, subset: bool = False
+) -> str:
+    """meta/fields 的响应：ok、fields_revision、每行结构、名字集合恰好是 want（subset 时只须是 want 的子集）、
+    required 里的都标 required。"""
     if payload.get("ok") is not True:
         return "ok 不是 true"
     if _REVISION.fullmatch(str(payload.get("fields_revision") or "")) is None:
@@ -117,12 +120,20 @@ def fields_problem(payload: dict, want: set[str], required: set[str], keys: tupl
         problem = row_problem(row)
         if problem:
             return problem
-    got = names_of(rows)
+    problem = _names_problem(names_of(rows), want, subset)
+    if problem:
+        return problem
+    loose = sorted(name for name in required if not _row_required(rows, name))[:5]
+    return f"meta 必填的字段没有标 required：{loose}" if loose else ""
+
+
+def _names_problem(got: set[str], want: set[str], subset: bool) -> str:
+    if subset:
+        return "" if got <= want else f"字段名不在 meta 可写字段里：{sorted(got - want)[:5]}"
     if got != want:
         extra, lost = sorted(got - want)[:5], sorted(want - got)[:5]
         return f"字段名与 meta 可写字段不同：多 {extra} 少 {lost}"
-    loose = sorted(name for name in required if not _row_required(rows, name))[:5]
-    return f"meta 必填的字段没有标 required：{loose}" if loose else ""
+    return ""
 
 
 def _row_required(rows: list, name: str) -> bool:

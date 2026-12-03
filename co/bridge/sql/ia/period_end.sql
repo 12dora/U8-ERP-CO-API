@@ -28,6 +28,8 @@ IF NOT EXISTS (SELECT 1 FROM IA_Subsidiary WHERE iYear=@y AND iMonth=@m)
    AND NOT EXISTS (SELECT 1 FROM IA_Summary WHERE iYear=@y AND iMonth=@m AND ISNULL(iDirect,0)=0)
   THROW 50021, N'no IA data for this month — run ia/post first', 1;
 
+-- 两张处理范围工作表的建法和索引名与 U8 存货核算「期末处理」窗口一致。U8 的存储过程 IA_AddOneLevelData、PE_IA_PreAccData
+-- 另用 SELECT … INTO 建（列不可空、长度和索引名不同），两种结构都能用；兼容性自检不监控这两张表。
 IF EXISTS (SELECT 1 FROM sysobjects WHERE name=N'Ia_PerDealWhDep' AND xtype=N'U') DROP TABLE Ia_PerDealWhDep;
 CREATE TABLE Ia_PerDealWhDep(cWhDepCode nvarchar(30));
 CREATE INDEX ix_Ia_PerDealWhDep_cWhDepCode ON Ia_PerDealWhDep(cWhDepCode);

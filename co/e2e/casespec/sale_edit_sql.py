@@ -13,6 +13,8 @@ from co.e2e.casespec.flow_pick_sql import invoice_src_body, no_gathering_plan, s
 
 # 修改时写入的表头备注；回读按这个文本比对（与 sale_edit_bodies.MEMO 相同）。
 MEMO = "CO桥修改"
+# 发货单生单时写入的表头送货地址文本（DispatchList.cShipAddress）；回读按这个文本比对。
+SHIP = "CO桥送货地址"
 _ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 _INT_MAX = 2147483647
 # 改后的行：数量 × 含税单价与价税合计、数量 × 无税单价与金额对得上（桥重算过金额）为 1，否则 0。红字按带符号的值比。
@@ -146,6 +148,12 @@ def _head_ok(table: str, key: str, doc: str) -> str:
     return _one(expr, f"FROM dbo.{table} AS h WHERE h.{key} = {_doc(doc)}")
 
 
+def _d_ship(doc: str, _bag: dict[str, str]) -> str:
+    # 生单表头给的 cShipAddress 落在发货单上：是 1，否 0。
+    expr = f"CASE WHEN h.cShipAddress = N'{SHIP}' THEN N'1' ELSE N'0' END"
+    return _one(expr, f"FROM dbo.DispatchList AS h WHERE h.DLID = {_doc(doc)}")
+
+
 def _v_disp(doc: str, _bag: dict[str, str]) -> str:
     # 修改后发票表头 iDisp 为 1（参照发货单开票），sale-invoice-update 断言 eq:1，已实测。
     return _one("CONVERT(varchar(5), ISNULL(h.iDisp, 0))", f"FROM dbo.SaleBillVouch AS h WHERE h.SBVID = {_doc(doc)}")
@@ -157,6 +165,7 @@ SA_MOD_READBACK = {
     "disp_mod_nqty": lambda doc, bag: _one(_qty("s.iQuantity"), _d_new(doc, bag)),
     "disp_mod_namt": lambda doc, bag: _one(_AMT_OK, _d_new(doc, bag)),
     "disp_mod_head": lambda doc, _bag: _head_ok("DispatchList", "DLID", doc),
+    "disp_mod_ship": _d_ship,
     "sret_mod_ret": lambda doc, bag: _one(_qty("d.iRetQuantity"), _r_from(doc, bag)),
     "sret_mod_wkp": lambda doc, bag: _one(_qty("d.fretqtywkp"), _r_from(doc, bag)),
     "sret_mod_soret": lambda doc, bag: _one(_qty("o.fretquantity"), _r_from(doc, bag)),
