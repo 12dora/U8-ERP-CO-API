@@ -7,14 +7,13 @@
 
 **[📖 交互式接口文档 / Interactive API docs](https://12dora.github.io/U8-ERP-CO-API/)** · [快速开始](docs/getting-started.md) · [接口参考](docs/api-reference.md) · [English](#english)
 
-> [!IMPORTANT]
-> **版本适用范围：** 本项目仅在用友 U8+ V18.0 上开发和验证。其他版本（如 V13、V16）没有测试环境，未经验证，业务组件接口和数据库结构可能不同。在其他版本上使用前，请先完成兼容性验证：
+> **重要提示：版本适用范围**
+>
+> 本项目仅在用友 U8+ V18.0 上开发和验证。其他版本（如 V13、V16）没有测试环境，未经验证，业务组件接口和数据库结构可能不同。在其他版本上使用前，请先完成兼容性验证：
 >
 > 1. 在 U8 应用服务器上运行 `u8co-bridge.exe --check-signatures --strict`，核对业务组件签名（[签名自检](docs/getting-started.md#25-签名自检)）。
 > 2. 在测试账套上运行自动回归（[测试](docs/testing.md#3-在你自己的-u8-测试账套上验证)）。
 > 3. 验证通过后接受兼容性基线；此后 U8 升级或打补丁，由兼容性自检提示差异（[接口参考 §36](docs/api-reference.md#36-u8-兼容性自检-compatstatuscompatcheck)）。
->
-> *Developed and tested on Yonyou U8+ V18.0 only. Other versions are untested; run the signature check, the regression suite on a test account set and the compatibility self-check before use.*
 
 ## 它做什么
 
