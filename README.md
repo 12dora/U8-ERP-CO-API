@@ -11,7 +11,7 @@
 >
 > 本项目仅在用友 U8+ V18.0 上开发和验证。其他版本（如 V13、V16）没有测试环境，未经验证，业务组件接口和数据库结构可能不同。在其他版本上使用前，请先完成兼容性验证：
 >
-> 1. 在 U8 应用服务器上运行 `u8co-bridge.exe --check-signatures --strict`，核对业务组件签名（[签名自检](docs/getting-started.md#25-签名自检)）。
+> 1. 运行 `u8co-bridge.exe --check-signatures --strict` 核对组件签名（[签名自检](docs/getting-started.md#25-签名自检)）。
 > 2. 在测试账套上运行自动回归（[测试](docs/testing.md#3-在你自己的-u8-测试账套上验证)）。
 > 3. 验证通过后接受兼容性基线；此后 U8 升级或打补丁，由兼容性自检提示差异（[接口参考 §36](docs/api-reference.md#36-u8-兼容性自检-compatstatuscompatcheck)）。
 
