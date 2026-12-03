@@ -36,6 +36,10 @@ namespace U8Co
         // 受控对象 → 编码实际取自 AA_HoldAuth 的哪个 cBusObId（人员可能落在 hr_hi_person 上）。
         internal readonly Dictionary<string, string> SourceOf =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // 受控且按分类授权的对象（AA_AuthClassSet：存货、客户、供应商）→ 档案表的分类列对照（PermClass）。
+        // 这些对象的 Codes 已是展开后的档案编码；超过 PermSql.MaxInline 个时实时条件按档案表关联分类列。
+        internal readonly Dictionary<string, PermClassMap> ClassOf =
+            new Dictionary<string, PermClassMap>(StringComparer.OrdinalIgnoreCase);
 
         // 字段权限（AA_ColumnAuth，iAuthType=1 且开关打开的对象）：对象 id（cKey，去空格）→ 拒绝查看的字段（cFld，原样去空格）。
         // 只存拒绝（U8 是拒绝清单，没有行 = 可见）；用户与角色已按 U8 规则合并（PermLoad.MergeColumns）。主管为空。

@@ -7,6 +7,7 @@ namespace U8Co
     // 列名只来自 PermRegistry / 调用方的常量；编码和操作员只进 ? 参数，参数按出现顺序追加到 ps。
     // 调用方要在 WHERE 的最后、ORDER BY / GROUP BY 之前调用，保证 ? 的顺序与 ps 一致。
     // 可查询编码不超过 MaxInline 个时直接写成 IN (?, …)；更多时改用 AA_HoldAuth 的 EXISTS（条件同 PermLoad.CodeSql）。
+    // 按分类授权的对象（PermClass：存货、客户、供应商）编码已展开成档案编码，IN 照旧；实时条件经档案表关联分类列。
     internal static class PermSql
     {
         public const int MaxInline = 100;
@@ -138,6 +139,11 @@ namespace U8Co
             }
             if (codes.Count > MaxInline)
             {
+                PermClassMap map = PermClass.Of(p, obj);
+                if (map != null)
+                {
+                    return map.Usable ? PermClass.Live(map, Hold(ps, p, obj), expr) : "1=0";
+                }
                 return Hold(ps, p, obj) + " AND pa.cACCode=" + expr + ")";
             }
             StringBuilder sb = new StringBuilder(expr).Append(" IN (");
@@ -197,8 +203,19 @@ namespace U8Co
 
         // 单个编码的实时判断（授权超过 MaxInline 个时用，和列表同一套条件，避免列表与读取在缓存期内不一致）。
         // 返回 SELECT 语句；参数按顺序追加到 ps。
+        // 按分类授权的对象（PermClass）：编码的 ? 在 AA_HoldAuth 条件之前，先追加。
         internal static string LiveCodeSql(List<object> ps, PermContext p, string obj, string code)
         {
+            PermClassMap map = PermClass.Of(p, obj);
+            if (map != null)
+            {
+                if (!map.Usable)
+                {
+                    return "SELECT 1 AS x WHERE 1=0";
+                }
+                ps.Add(code ?? "");
+                return "SELECT 1 AS x WHERE " + PermClass.Live(map, Hold(ps, p, obj), "?");
+            }
             string pred = Hold(ps, p, obj) + " AND pa.cACCode=?)";
             ps.Add(code ?? "");
             return "SELECT 1 AS x WHERE " + pred;

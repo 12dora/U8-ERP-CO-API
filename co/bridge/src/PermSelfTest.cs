@@ -26,12 +26,14 @@ namespace U8Co
             // 字段权限（PermColumnSelfTest）。
             PermColumnSelfTest.Run();
             PermReadSelfTest.Run();
+            // 按分类授权的对象（存货、客户、供应商）：展开与实时条件（PermClassSelfTest）。
+            PermClassSelfTest.Run();
             // 读权限收紧：凭证按科目整张过滤、水位不给金额、按部门过滤、幂等查询按操作员（ReadLeakSelfTest）。
             ReadLeakSelfTest.Run();
-        }
-
             // 年度窗口：账套主管、功能权限、档案范围按年度库启用年度与请求年度（PermYearSelfTest）。
             PermYearSelfTest.Run();
+        }
+
         // 两列主键档案的编码拆分：按第一个冒号拆成两段，缺段或超长 400。
         static void CheckPair()
         {

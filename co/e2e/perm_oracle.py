@@ -6,6 +6,8 @@
   不是该对象的数据权限管理员（AA_holdBusobject iAdmin=1），科目（code）另要总账选项 bQryCtlSubj 打开。
 - 受控对象的可查询编码：AA_HoldAuth 里 cFuncId 含 R、编码非空、属于本人或所属角色的行；人员（person）下没有行时取
   hr_hi_person。项目（fitem）按「大类 + 编码」成对。受控而没有编码 = 一行都看不到（不是全部）。
+- 按分类授权的对象（AA_AuthClassSet 里登记的存货、客户、供应商）：授权码是分类编码，展开成档案表上分类列与授权码
+  精确相等的档案编码（不按前缀）；同一对象有多个维度或分类列名不合规时一行都不给。
 - 不受控：{"all": true}。
 - 字段权限（columns）：AA_ColumnAuth 里字段权限开关打开（iAuthType=1、bAuthControl=1）的对象，本人 ∪ 所属角色的
   cFuncID 含 N 的行是不可见字段；本人对同一字段有非 N 的行时角色的 N 不算；账套主管为 {}。字段名不是敏感数据，
@@ -19,8 +21,9 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # 读取会用到的数据权限对象（与桥 PermObj.Used 同一份名单）。
 USED = (
@@ -60,6 +63,15 @@ ARCHIVE_OF = {
     "rd_style": "rd_style",
     "dsign": "voucher_sign",
 }
+# 按分类授权的对象（U8 AA_AuthClassSet 里登记，AA_HoldAuth.cACCode 是分类编码）→（档案表, 档案编码列）；与桥 PermClass 同一份名单。
+# 档案表上存分类的列取自 AA_AuthClassDic_Base.cBusObCCode（账套级 SQL 的 K 行）。
+CLASS_ARCHIVES = {
+    "inventory": ("Inventory", "cInvCode"),
+    "customer": ("Customer", "cCusCode"),
+    "vendor": ("Vendor", "cVenCode"),
+}
+CLASS_TAG = "K"
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _SHOWN = 3
 
 
@@ -78,10 +90,12 @@ MISSING = "missing"
 
 @dataclass(frozen=True)
 class LaneFacts:
-    """账套级事实：打开数据权限的对象（小写）、总账 bQryCtlSubj。"""
+    """账套级事实：打开数据权限的对象（小写）、总账 bQryCtlSubj、按分类授权的对象 → 档案表上的分类列
+    （空串 = 按分类授权但分类列用不了：多个维度或列名不合规，一行都不给）。"""
 
     on: frozenset[str]
     gl_ctl: bool
+    classes: dict[str, str] = field(default_factory=dict, hash=False)
 
 
 @dataclass(frozen=True)
@@ -118,11 +132,32 @@ def flag(text: object) -> bool:
     return str(text or "").strip().lower() in ("1", "true")
 
 
+def is_ident(name: str) -> bool:
+    """分类列会拼进 SQL：只收普通标识符（同桥 PermClass.IsIdent）。"""
+    return bool(_IDENT.fullmatch(name or ""))
+
+
+def class_map(cells: list[list[str]]) -> dict[str, str]:
+    """K|<对象>|<分类列> 行 → 对象 → 分类列。只认 CLASS_ARCHIVES 里的对象；同一列不分大小写算一个；
+    同一对象有多个不同的列（多个维度）或列名不合规时记成空串（不放行）。"""
+    cols: dict[str, dict[str, str]] = {}
+    for row in cells:
+        obj = norm_obj(row[1]) if len(row) >= 3 and row[0] == CLASS_TAG else ""
+        if obj in CLASS_ARCHIVES:
+            col = row[2].strip()
+            cols.setdefault(obj, {}).setdefault(col.lower(), col)
+    found: dict[str, str] = {}
+    for obj, names in cols.items():
+        only = next(iter(names.values())) if len(names) == 1 else ""
+        found[obj] = only if is_ident(only) else ""
+    return found
+
+
 def parse_lane(cells: list[list[str]]) -> LaneFacts:
-    """账套级 SQL 的行：S|<对象>（打开数据权限的对象）、G|<bQryCtlSubj 原值>。"""
+    """账套级 SQL 的行：S|<对象>（打开数据权限的对象）、G|<bQryCtlSubj 原值>、K|<对象>|<分类列>（按分类授权）。"""
     on = frozenset(norm_obj(row[1]) for row in cells if len(row) >= 2 and row[0] == "S" and norm_obj(row[1]))
     gl = [row[1] for row in cells if len(row) >= 2 and row[0] == "G"]
-    return LaneFacts(on, flag(gl[0]) if gl else False)
+    return LaneFacts(on, flag(gl[0]) if gl else False, class_map(cells))
 
 
 def parse_op(cells: list[list[str]]) -> OpFacts:
@@ -148,6 +183,9 @@ def expected(lane: LaneFacts, facts: OpFacts, supervisor: bool) -> dict[str, obj
     for obj in USED:
         if obj not in ctl:
             found[obj] = ALL
+            continue
+        if lane.classes.get(obj) == "":
+            found[obj] = EMPTY  # 按分类授权但分类列用不了：一行都不给（同桥）
             continue
         got = facts.sums.get(obj, EMPTY)
         if obj == PERSON and got.count == 0:

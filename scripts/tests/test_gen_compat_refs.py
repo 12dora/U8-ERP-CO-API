@@ -57,7 +57,7 @@ KNOWN_CONCAT_SITES = {
     "DryRunPreview.cs": 2, "EditMsg.cs": 1, "FaCardEdit.cs": 1, "FaCardSql.cs": 1, "GlUnpostCheck.cs": 1,
     "GlUnpostSql.cs": 5, "ListSql.cs": 3, "ListStock.cs": 1, "MfgGen.cs": 2, "MfgGenDel.cs": 1, "MoUpdateRefs.cs": 2,
     "NotesRead.cs": 1, "NotesUndoSql.cs": 1, "OpeningsArap.cs": 2, "PeriodCloseChecks.cs": 8, "PeriodStockSql.cs": 2,
-    "PermHook.cs": 1, "PermSql.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 2, "PurchaseEditSave.cs": 3,
+    "PermClass.cs": 2, "PermHook.cs": 1, "PermSql.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 2, "PurchaseEditSave.cs": 3,
     "QmDom.cs": 2, "QmEditLoad.cs": 2, "QmEditSaved.cs": 2, "QmOthDel.cs": 2, "QmRead.cs": 2, "QmRejOps.cs": 1,
     "QmRejSrc.cs": 2, "QmSql.cs": 1, "QmWfEdit.cs": 1, "RejSrc.cs": 2, "ReportsAcctCheckSql.cs": 4,
     "ReportsAcctIaSql.cs": 2, "ReportsArapWriteoffPageSql.cs": 2, "ReportsArapWriteoffSql.cs": 2, "ReportsAux.cs": 1,

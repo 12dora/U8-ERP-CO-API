@@ -112,10 +112,10 @@ def lane_facts(env: Env, spec: CaseSpec) -> LaneFacts:
 
 
 def op_facts(env: Env, spec: CaseSpec, lane: LaneFacts, op: str, roles: list[str]) -> OpFacts:
-    """数据权限开关全关时桥不读管理员和编码，这里也不查。"""
+    """数据权限开关全关时桥不读管理员和编码，这里也不查。按分类授权的对象按账套级的分类对照展开（同桥）。"""
     if not lane.on:
         return OpFacts(frozenset(), {})
-    return parse_op(rows(env, spec, op_sql(op, roles)))
+    return parse_op(rows(env, spec, op_sql(op, roles, lane.classes)))
 
 
 def col_rows(env: Env, spec: CaseSpec, op: str, roles: list[str]) -> list[list[str]]:

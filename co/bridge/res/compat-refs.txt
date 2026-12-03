@@ -1,4 +1,6 @@
 AA_Agreement
+AA_AuthClassDic_Base
+AA_AuthClassSet
 AA_Bank
 AA_BatchProperty
 AA_BusObject_base

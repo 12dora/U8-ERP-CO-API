@@ -169,6 +169,7 @@ namespace U8Co
             {
                 p.DataAdmin.Add(PermObj.Normalize(Values.Text(First(rows[i]))));
             }
+            PermClass.Load(conn, p);
             foreach (string obj in p.On)
             {
                 if (p.DataAdmin.Contains(obj) || PermObj.NotForRead(obj) || !p.Controls(obj))
@@ -180,8 +181,16 @@ namespace U8Co
         }
 
         // 人员的开关是 person，授权行常挂在 hr_hi_person 上：person 下没有行时改取 hr_hi_person。
+        // 按分类授权的对象（PermClass）：授权的分类编码展开成档案编码。
         static void LoadCodes(object conn, PermContext p, string obj)
         {
+            PermClassMap map = PermClass.Of(p, obj);
+            if (map != null)
+            {
+                p.Codes[obj] = PermClass.Expand(conn, p, map, RoleSql, MaxCodes);
+                p.SourceOf[obj] = obj;
+                return;
+            }
             HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string source = obj;
             ReadCodes(conn, p, obj, obj, set);

@@ -679,7 +679,7 @@ U8CO_E2E_CONFIG=~/.config/u8co/lanes/802.json python -m co.e2e.session status
 
 **配置。** 在通道配置的 `account` 里写 `"perm_evaluator_file": "~/.config/u8co/lanes/802/perm-evaluator.json"`（格式和 `0600` 权限同 `operator_file`），并把这个操作员写进本通道桥 `config.json` 的 `permEvaluateOperators`。没写这个键时，需要评估操作员的用例记 N/A（`perm-snapshot-self`、`perm-read-subset` 仍只用测试操作员跑）。评估操作员最好不是测试操作员，`perm-eval-denied` 才有名单外的调用方。正式桥的 `permEvaluateOperators` 留空。
 
-**口径与局限。** 数据权限按 U8 的规则独立再算：`AA_BusObject_base` 打开（`bAuthControl=1`、`iAuthType=0`）、读取会用到、不是账套主管、不是该对象的数据权限管理员（`AA_holdBusobject iAdmin=1`）的对象受控，科目另要总账 `bQryCtlSubj` 打开；编码取 `AA_HoldAuth` 里 `cFuncId` 含 R 的本人和所属角色的行，人员没有行时取 `hr_hi_person`，项目按「大类 + 编码」。所属角色取响应的 `roles`，没有时取操作员档案的角色（只含本账套有授权的角色），两者都有时核对档案里的角色都在响应里。功能权限（`UA_HoldAuth`）和账套主管在 `UFSystem`，回归账户按设计读不到（SQL 守卫拒绝、预检要求没有访问权），所以只核不变式：有授权的操作员 `functions` 非空、主管各对象全部、`snapshot` 与 `evaluate` 相同。
+**口径与局限。** 数据权限按 U8 的规则独立再算：`AA_BusObject_base` 打开（`bAuthControl=1`、`iAuthType=0`）、读取会用到、不是账套主管、不是该对象的数据权限管理员（`AA_holdBusobject iAdmin=1`）的对象受控，科目另要总账 `bQryCtlSubj` 打开；编码取 `AA_HoldAuth` 里 `cFuncId` 含 R 的本人和所属角色的行，人员没有行时取 `hr_hi_person`，项目按「大类 + 编码」；存货、客户、供应商在 `AA_AuthClassSet` 里登记按分类授权时，授权码是分类编码，按档案表上的分类列（`AA_AuthClassDic_Base.cBusObCCode`）精确匹配展开成档案编码，同一对象登记多个维度或查不到分类列时按没有授权算。所属角色取响应的 `roles`，没有时取操作员档案的角色（只含本账套有授权的角色），两者都有时核对档案里的角色都在响应里。功能权限（`UA_HoldAuth`）和账套主管在 `UFSystem`，回归账户按设计读不到（SQL 守卫拒绝、预检要求没有访问权），所以只核不变式：有授权的操作员 `functions` 非空、主管各对象全部、`snapshot` 与 `evaluate` 相同。
 
 **不落编码。** 对照 SQL 不输出编码：受控对象只输出「去空格、转大写、去重」后的个数和每个编码 SHA-256 前 7 字节之和，Python 端对响应按同一规则算，两边比个数和摘要和。报告里只有操作员编码、对象名和个数，SQL 输出文件里也没有编码清单。
 

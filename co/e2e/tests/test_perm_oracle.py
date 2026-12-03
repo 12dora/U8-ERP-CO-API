@@ -16,7 +16,7 @@ from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.perm_check_io import NO_EVALUATOR, enabled
 from co.e2e.casespec.perm_check_read import allowed, row_key
-from co.e2e.casespec.perm_check_sql import columns_sql, nlit, op_sql, perm_samples, stray_users_sql
+from co.e2e.casespec.perm_check_sql import columns_sql, lane_sql, nlit, op_sql, perm_samples, stray_users_sql
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.casespec.tags import auto_tags
 from co.e2e.sqlguard import sql_block_reason
@@ -270,6 +270,68 @@ class SqlTests(unittest.TestCase):
         self.assertNotIn("isUserGroup = 1", op_sql("op-001", []))
         self.assertIn("LIKE N'%R%'", with_roles)
         self.assertIn("N'hr_hi_person'", with_roles)
+
+
+class ClassTests(unittest.TestCase):
+    """按分类授权的对象（AA_AuthClassSet：存货、客户、供应商）：对照解析、多维度不放行、展开 SQL。"""
+
+    def test_class_map(self) -> None:
+        cells = [
+            ["S", "inventory"],
+            ["K", "Inventory", "cInvCCode"],
+            ["K", "INVENTORY ", "cinvccode"],
+            ["K", "Customer", "cCCCode"],
+            ["K", "Customer", "cDCCode"],
+            ["K", "Vendor", "cVCCode;--"],
+            ["K", "Warehouse", "cWhCode"],
+            ["K", "vendor"],
+        ]
+        lane = po.parse_lane(cells)
+        self.assertEqual(lane.classes, {"inventory": "cInvCCode", "customer": "", "vendor": ""})
+        self.assertEqual(lane.on, frozenset({"inventory"}))
+        self.assertEqual(po.parse_lane([["S", "inventory"]]).classes, {})
+        unmapped = [["K", "Inventory", ""], ["K", "Customer", "cCCCode"], ["K", "Customer", ""]]
+        self.assertEqual(po.parse_lane(unmapped).classes, {"inventory": "", "customer": ""})
+        self.assertTrue(po.is_ident("cInvCCode") and po.is_ident("_x" + "c" * 62))
+        for bad in ("", "1c", "c x", "x.c", "c\n", "c" * 65):
+            self.assertFalse(po.is_ident(bad), bad)
+
+    def test_expected_expanded_and_ambiguous(self) -> None:
+        lane = po.LaneFacts(frozenset({"inventory", "customer", "vendor"}), False, {"inventory": "cInvCCode", "customer": ""})
+        facts = _facts(inventory=["I01", "I02"], customer=["C1"], vendor=["V1"])
+        want = po.expected(lane, facts, False)
+        self.assertEqual(want["inventory"], facts.sums["inventory"])  # 展开后的档案编码
+        self.assertEqual(want["customer"], po.EMPTY)  # 多个维度：一行都不给
+        self.assertEqual(want["vendor"], facts.sums["vendor"])  # 没有分类对照：照旧
+        payload = _payload(inventory={"codes": ["i02", "I01"]}, customer={"codes": []}, vendor={"codes": ["V1"]})
+        self.assertEqual(po.compare_data(want, po.actual(payload)), [])
+
+    def test_op_sql_expands_by_class_column(self) -> None:
+        sql = op_sql("op-001", ["R1"], {"inventory": "cInvCCode", "customer": ""})
+        raw = sql.split("a.cBusObId IN (", 1)[1].split(")", 1)[0]
+        self.assertNotIn("N'inventory'", raw)
+        self.assertNotIn("N'customer'", raw)
+        self.assertIn("N'vendor'", raw)
+        self.assertIn("SELECT N'ROW:C|inventory|'", sql)
+        self.assertIn("UPPER(LTRIM(RTRIM(y.cInvCode)))) AS k FROM Inventory y", sql)
+        self.assertIn("LTRIM(RTRIM(a.cACCode)) = LTRIM(RTRIM(y.cInvCCode))", sql)
+        self.assertIn("a.cBusObId = N'inventory'", sql)
+        self.assertIn("HAVING COUNT_BIG(*) > 0", sql)
+        self.assertNotIn("FROM Customer", sql)
+        self.assertNotIn("LIKE y.", sql)
+        self.assertEqual(sql.count("a.cUserId IN (N'R1')"), 2)
+        self.assertEqual(sql_block_reason(sql), "")
+        self.assertEqual(op_sql("op-001", ["R1"], {}), op_sql("op-001", ["R1"]))
+        for bad in ({"inventory": "c x"}, {"warehouse": "cWhCode"}):
+            with self.assertRaises(ValueError):
+                op_sql("op-001", [], bad)
+
+    def test_lane_sql_reads_class_map(self) -> None:
+        sql = lane_sql()
+        self.assertIn("IF OBJECT_ID(N'AA_AuthClassSet') IS NOT NULL AND OBJECT_ID(N'AA_AuthClassDic_Base') IS NOT NULL", sql)
+        self.assertIn("N'ROW:K|'", sql)
+        self.assertIn("LEFT JOIN AA_AuthClassDic_Base d ON d.cBusObId = s.cBusObId AND d.cClassEn = s.cClassEn", sql)
+        self.assertEqual(sql_block_reason(sql), "")
 
 
 class RegistryTests(unittest.TestCase):

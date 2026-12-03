@@ -4310,6 +4310,8 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 
 **数据权限（记录级）。** 只对账套里打开了「数据权限控制」的业务对象生效（`AA_BusObject_base.bAuthControl=1`）。开关打开时，账套主管和该对象的数据权限管理员（`AA_holdBusobject.iAdmin=1`）不受限；其他人只能看到 `AA_HoldAuth` 里授了查询（`cFuncId` 含 `R`）的编码，一个都没授就什么都看不到。受控对象：客户、供应商、部门、人员（授权行在 `person` 或 `hr_hi_person`）、仓库、存货、会计科目、项目（大类 + 编码）、销售类型、采购类型、收发类别、凭证类别。`user` 对象（制单人）在 U8 里管删改他人单据，读取不按它过滤。
 
+按分类授权的对象（账套 `AA_AuthClassSet` 里登记的对象，如存货分类、客户分类、供应商分类）：`AA_HoldAuth` 里授的是分类编码，不是档案编码。桥按档案表上的分类列（`AA_AuthClassDic_Base.cBusObCCode`，如存货 `cInvCCode`、客户 `cCCCode`、供应商 `cVCCode`）判断：档案的分类与某个已授分类完全相同才可见，不按前缀匹配（U8 授整个分类子树时上级和每个下级分类都各写一行，档案只挂在末级分类上）。快照 `data` 里这几个对象的 `codes` 是展开后的档案编码（如授了分类 `01`，列出分类为 `01` 的全部存货编码），超过 100 个同样标 `live`，单张读取实时按分类判断。同一对象登记了多个授权维度（如客户同时按分类和地区）时分不清授权码属于哪个维度，按没有授权处理（一行都看不到）；账套里没有这两张表时照旧按档案编码比。
+
 会计科目（`code`）只在总账选项「明细账查询权限控制到科目」（`bQryCtlSubj`）打开时生效，管科目余额表、辅助余额表、明细账、经营管理损益，以及总账凭证的 `gl/vouchers/load`、`list`、`digest`、`attachments/list`：整张凭证的全部分录科目都在授权内才可见（U8 客户端是否逐张按科目控制未核对，取较严口径）。总账凭证不按「查询他人凭证控制到操作员」（`bFindVouchCtrl`）过滤；科目档案、应收应付单上的科目不按科目权限过滤。
 
 | 情形 | 列表（`vouchers/list`、`archives/list`、`stock/current`、`gl/vouchers/list`、报表） | 读取单张（`vouchers/load`、`archives/get`、`gl/vouchers/load`、`workflow/state`、`history`） |
