@@ -393,6 +393,7 @@ TransVouchs
 TransVouchsHistory
 UA_Account
 UA_Account_sub
+UA_AccountDatabase
 UA_Group
 UA_HoldAuth
 UA_PatchList

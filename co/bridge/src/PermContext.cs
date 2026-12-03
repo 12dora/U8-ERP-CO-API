@@ -10,10 +10,13 @@ namespace U8Co
     {
         public string Acc;
         public string Operator;
-        // 请求的 year（账套库年度）、登录日期的年份（只进缓存键，不参与年度窗口）、账套的建账年度（UFSYSTEM..UA_Account.iYear）。
+        // 请求的 year（账套库年度）、登录日期的年份（只进缓存键，不参与年度窗口）、账套的建账年度（UFSYSTEM..UA_Account.iYear，只进快照 acct_year，不参与权限判断）。
+        // DbYear：请求年度所在年度库的启用年度（UFSYSTEM..UA_AccountDatabase.iBeginYear 中不晚于请求年度的最大值，读不到取请求年度），
+        // 功能权限与账套主管的年度窗口都是 (Year, DbYear)。
         public int Year;
         public int DateYear;
         public int AcctYear;
+        public int DbYear;
         // 持有 admin / Admin（账套主管）：功能与数据权限都不受限。
         public bool Supervisor;
         // 总账选项「明细账查询权限控制到科目」（AccInformation GL bQryCtlSubj）。关着时科目（code）不过滤。
@@ -53,8 +56,7 @@ namespace U8Co
         }
 
         // 功能权限：精确持有该 cAuth_Id。以 % 结尾的写法表示前缀（如 "GL%" = 任一总账功能）。
-        // admin / Admin 只认 Supervisor（按最近一个有 admin 行的年度判定），不看 Funcs：Funcs 按请求年度和建账年度两年取，
-        // 某年收回的主管仍会命中。
+        // admin / Admin 只认 Supervisor（请求年度或年度库启用年度持有 admin / Admin，由 SupervisorSql 单独判断），不看 Funcs。
         public bool Has(string auth)
         {
             if (Supervisor)

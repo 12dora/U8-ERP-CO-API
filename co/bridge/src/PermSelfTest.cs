@@ -30,6 +30,8 @@ namespace U8Co
             ReadLeakSelfTest.Run();
         }
 
+            // 年度窗口：账套主管、功能权限、档案范围按年度库启用年度与请求年度（PermYearSelfTest）。
+            PermYearSelfTest.Run();
         // 两列主键档案的编码拆分：按第一个冒号拆成两段，缺段或超长 400。
         static void CheckPair()
         {

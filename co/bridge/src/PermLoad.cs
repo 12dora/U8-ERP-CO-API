@@ -14,17 +14,22 @@ namespace U8Co
         const string AcctYearSql = "SELECT TOP 1 CONVERT(varchar(10), a.iYear) AS y FROM UFSYSTEM..UA_Account a"
             + " WHERE a.cAcc_Id=?";
 
-        // 功能 id：业务授权挂在建账年度（UA_Account.iYear）下，请求年度（账套库年度）的授权也认。
-        // 登录日期由调用方给，不参与年度窗口。请求年度这一项让结果是旧 GlState.Permit 的超集。
-        const string FuncSql = "SELECT DISTINCT h.cAuth_Id FROM UFSYSTEM..UA_HoldAuth h WHERE h.cAcc_Id=?"
+        // 请求年度所在年度库的启用年度：UA_AccountDatabase 每个年度库一行，iEndYear 为空的库管之后所有年度。
+        // 参数：账套号、请求年度。读不到时退回请求年度（PermLoad.DbYear）。
+        internal const string DbYearSql = "SELECT CONVERT(varchar(10), MAX(d.iBeginYear)) AS y FROM UFSYSTEM..UA_AccountDatabase d"
+            + " WHERE d.cAcc_Id=? AND d.iBeginYear<=?";
+
+        // 功能 id：业务授权挂在年度库的启用年度（PermContext.DbYear）下，请求年度（账套库年度）的授权也认。
+        // 登录日期由调用方给，不参与年度窗口。参数：账套号、请求年度、年度库启用年度、操作员 ×2。
+        internal const string FuncSql = "SELECT DISTINCT h.cAuth_Id FROM UFSYSTEM..UA_HoldAuth h WHERE h.cAcc_Id=?"
             + " AND h.iYear IN (?, ?)"
             + " AND ((h.iIsUser=1 AND h.cUser_Id=?) OR (h.iIsUser=0 AND h.cUser_Id IN (" + RoleSql + ")))";
 
-        // 账套主管：只看本账套不晚于请求年度、最近一个有 admin 行的年度（请求年度有 admin 行就只看请求年度），
-        // 在那一年持有 admin / Admin 才算。某年收回的账套主管不会因为早年的行仍算主管。
-        const string SupervisorSql = "SELECT CASE WHEN EXISTS (SELECT 1 FROM UFSYSTEM..UA_HoldAuth h WHERE h.cAcc_Id=?"
-            + " AND h.cAuth_Id IN (N'admin', N'Admin') AND h.iYear=(SELECT MAX(m.iYear) FROM UFSYSTEM..UA_HoldAuth m"
-            + " WHERE m.cAcc_Id=? AND m.cAuth_Id IN (N'admin', N'Admin') AND m.iYear<=?)"
+        // 账套主管：本人或所属角色在年度库的启用年度或请求年度持有 admin / Admin。个人授权挂在年度库的启用年度下，
+        // U8 另按之后每个日历年度写一行账套主管角色行（该年没有年度库也写），所以请求年度这一项仍要认。
+        // 某个年度库收回的账套主管不会因为更早年度库的行而复活。参数：账套号、年度库启用年度、请求年度、操作员 ×2。
+        internal const string SupervisorSql = "SELECT CASE WHEN EXISTS (SELECT 1 FROM UFSYSTEM..UA_HoldAuth h WHERE h.cAcc_Id=?"
+            + " AND h.cAuth_Id IN (N'admin', N'Admin') AND h.iYear IN (?, ?)"
             + " AND ((h.iIsUser=1 AND h.cUser_Id=?) OR (h.iIsUser=0 AND h.cUser_Id IN (" + RoleSql + "))))"
             + " THEN N'1' ELSE N'0' END AS s";
 
@@ -68,9 +73,9 @@ namespace U8Co
             p.Year = year;
             p.DateYear = dateYear;
             p.AcctYear = AcctYear(conn, p.Acc, year);
+            p.DbYear = DbYear(conn, p.Acc, year);
             LoadFuncs(conn, p);
-            object[] sup = new object[] { p.Acc, p.Acc, p.Year, p.Operator, p.Operator };
-            p.Supervisor = Rows.Scalar(conn, SupervisorSql, sup) == "1";
+            p.Supervisor = Rows.Scalar(conn, SupervisorSql, SupervisorArgs(p)) == "1";
             if (!p.Supervisor)
             {
                 LoadRoles(conn, p);
@@ -94,10 +99,32 @@ namespace U8Co
             return fallback;
         }
 
+        // 请求年度所在年度库的启用年度；没有年度库行、空值、读不出数字时退回请求年度。
+        static int DbYear(object conn, string acc, int year)
+        {
+            Dictionary<string, object> row = Rows.One(conn, DbYearSql, new object[] { acc, year });
+            int y;
+            if (row != null && int.TryParse(Values.Text(First(row)).Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out y) && y > 1900)
+            {
+                return y;
+            }
+            return year;
+        }
+
+        internal static object[] SupervisorArgs(PermContext p)
+        {
+            return new object[] { p.Acc, p.DbYear, p.Year, p.Operator, p.Operator };
+        }
+
+        internal static object[] FuncArgs(PermContext p)
+        {
+            return new object[] { p.Acc, p.Year, p.DbYear, p.Operator, p.Operator };
+        }
+
         static void LoadFuncs(object conn, PermContext p)
         {
-            object[] args = new object[] { p.Acc, p.Year, p.AcctYear, p.Operator, p.Operator };
-            List<Dictionary<string, object>> rows = Rows.Query(conn, FuncSql, args, MaxCodes);
+            List<Dictionary<string, object>> rows = Rows.Query(conn, FuncSql, FuncArgs(p), MaxCodes);
             for (int i = 0; i < rows.Count; i++)
             {
                 string code = Values.Text(First(rows[i])).Trim();

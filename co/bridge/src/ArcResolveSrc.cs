@@ -168,16 +168,14 @@ namespace U8Co
         }
 
         // 操作员、角色（系统库）：范围同 ArcUa（本账套有授权、不含系统管理员）；操作员 nState 非 0 视为停用。
-        static ResolveSrc Ua(ArcKind kind, PermContext p)
+        internal static ResolveSrc Ua(ArcKind kind, PermContext p)
         {
             ResolveSrc s = new ResolveSrc();
             bool op = kind.Name == ArcUa.Operator;
             s.Alias = op ? "u" : "g";
             s.From = op ? "UFSYSTEM..UA_User u" : "UFSYSTEM..UA_Group g";
             s.Where = op ? " AND ISNULL(u.iAdmin, 0)=0" + ArcUa.UserAuthed : ArcUa.RoleAuthed;
-            s.WhereArgs.Add(p.Acc);
-            s.WhereArgs.Add(p.Year);
-            s.WhereArgs.Add(p.AcctYear);
+            s.WhereArgs.AddRange(ArcUa.WindowArgs(p));
             s.Code = op ? "RTRIM(u.cUser_Id)" : "RTRIM(g.cGroup_Id)";
             s.Name = op ? "u.cUser_Name" : "g.cGroup_Name";
             s.Closed = op ? "ISNULL(u.nState, 0)<>0" : null;

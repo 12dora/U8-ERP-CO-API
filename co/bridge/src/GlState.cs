@@ -160,7 +160,7 @@ namespace U8Co
         }
 
         // U8 功能权限（只读 UFSYSTEM）：本人直接持有，或所属角色持有该功能或 admin。
-        // 与读路由共用 PermLoad 的判断（请求年度或建账年度；账套主管按不晚于请求年度的最近 admin 年度），
+        // 与读路由共用 PermLoad 的判断（请求年度或年度库启用年度），
         // 旧写法只认请求年度，这里是它的超集。凭证所在的会计年度不参与。写路由每次现读，不走权限缓存。
         public static void Permit(WorkContext ctx, string op)
         {

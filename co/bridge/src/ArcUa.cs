@@ -8,15 +8,15 @@ namespace U8Co
     // 只读档案 operator（U8 操作员）、role（角色）：纯 SQL，只用 ctx.Conn。表名列名都是常量，调用方的文本只进 ? 参数。
     // 数据在系统库，账套库连接上用三段名 UFSYSTEM..UA_*（同 PermLoad）：UA_User 操作员、UA_Group 角色、UA_Role 角色成员、
     // UA_HoldAuth 功能授权。口令、口令日期、邮箱手机、系统用户名等列一律不读。
-    // 范围：只列本账套有授权的操作员（本人或所属角色在 UA_HoldAuth 里有本账套、请求年度或建账年度的任一行，年度窗口同 PermLoad），
+    // 范围：只列本账套有授权的操作员（本人或所属角色在 UA_HoldAuth 里有本账套、请求年度或年度库启用年度的任一行，年度窗口同 PermLoad.FuncSql），
     // 以及本账套有授权的角色；系统管理员（UA_User.iAdmin=1，即 admin）不列。不在范围内的编码 get 回 404。
     // 操作员关联的人员在账套库 UserHrPersonContro（cUser_Id → cPsn_Num，U8 视图 V_AA_UserHRPersonContro 同此关联），
     // 与登录对象 userToken 里的 cEmployeeId 是同一个人员编码。
     // 未覆盖：UA_User.nState 非 0 的取值含义（U8 自己的过程按 ISNULL(nState,0)=0 取正常操作员，这里非 0 一律当停用）；
     // UA_Group.cGroup_Id 的长度（UA_Role.cGroup_Id 是 nvarchar(20)）；iUserType 非 0 的操作员（U8 视图 v_UserRole 不列）照常列出。
     // 两张表都没有 rowversion：列表不支持 changed_since，watermark 为 null。数据权限：只按功能权限，不按记录过滤。
-    // 权限：只认请求年度的账套主管（PermContext.Supervisor，按不晚于请求年度、最近一个有 admin 行的年度判断），
-    // 在 Get / List 里显式查，不靠 PermRegistry 的 A("admin")：功能 id 按请求年度和建账年度两年取，某年收回的主管仍会命中。
+    // 权限：只认请求年度的账套主管（PermContext.Supervisor，请求年度或年度库启用年度持有 admin / Admin），
+    // 在 Get / List 里显式查，不靠 PermRegistry 的 A("admin")：账套主管只认 SupervisorSql 的判断。
     // PermRegistry 仍登记 admin 规则，供 PermGate 和 PermSelfTest。
     internal static class ArcUa
     {
@@ -25,7 +25,7 @@ namespace U8Co
         // UA_User.cUser_Id nvarchar(20)。
         internal const int CodeMax = 20;
 
-        // ? 的顺序：账套号、请求年度、建账年度。
+        // ? 的顺序：账套号、请求年度、年度库启用年度。
         const string Window = "a.cAcc_Id=? AND a.iYear IN (?, ?)";
         internal const string UserAuthed = " AND EXISTS (SELECT 1 FROM UFSYSTEM..UA_HoldAuth a WHERE " + Window
             + " AND ((a.iIsUser=1 AND a.cUser_Id=u.cUser_Id) OR (a.iIsUser=0 AND a.cUser_Id IN"
@@ -114,9 +114,12 @@ namespace U8Co
         static void AddWindow(WorkContext ctx, List<object> args)
         {
             PermContext p = PermCheck.Of(ctx);
-            args.Add(p.Acc);
-            args.Add(p.Year);
-            args.Add(p.AcctYear);
+            args.AddRange(WindowArgs(p));
+        }
+
+        internal static object[] WindowArgs(PermContext p)
+        {
+            return new object[] { p.Acc, p.Year, p.DbYear };
         }
 
         static List<object> Items(WorkContext ctx, UaSpec spec, List<Dictionary<string, object>> rows, int limit)

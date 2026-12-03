@@ -87,7 +87,7 @@
 - 发货单删除拒绝非蓝字（`cVouchType` 不是 `05` 或 `bReturnFlag=1`）和期初 `bFirst=1`，用语与审核相同。销售发票删除前把每一行 `editprop` 标成 `D`，否则 `iSettleQuantity` 不回退。（`docs/u8-notes.md` §6）
 - 销售发票参照发货单生成时，保存前表头写 `idisp=1`、每行写 `cbdlcode` = 发货单号。实测：界面参照发货单开的发票 `iDisp=1`，不写就是缺省 0，U8 当成先开票，之后修改报「先开票不可以参照发货单」。（`docs/u8-notes.md` §6；`SaleGenInv.PinInvHead`）
 - 到货单参照采购订单：`VoucherCO_PU.Init` 的第 6 个参数 `sBillType` 必须是 `"0"`。传空串时保存也成功，但 U8 不往临时明细表写行，`iArrQTY` / `fPoArrQuantity` 不回写，之后按 U8 自己的规则删不掉。保存后在同一事务里核对 `iArrQTY` 加了本次数量。（`docs/u8-notes.md` §7）
-- 总账写操作先查 `UFSYSTEM..UA_HoldAuth`（本人或角色，或 `admin`）：`GL0201` 填制、`GL0202` 整理/删除、`GL0203` 出纳、`GL0204` 审核。没有是 403 `no_permission`。走 `PermCheck.Require`（与读路由共用 `PermLoad` 的年度窗口：请求年度、建账年度 `UA_Account.iYear`；写路由不走权限缓存），不要另写 `UA_HoldAuth` 查询；凭证用登录日期的年份，两者不要混用。（`docs/u8-notes.md` §10）
+- 总账写操作先查 `UFSYSTEM..UA_HoldAuth`（本人或角色，或 `admin`）：`GL0201` 填制、`GL0202` 整理/删除、`GL0203` 出纳、`GL0204` 审核。没有是 403 `no_permission`。走 `PermCheck.Require`（与读路由共用 `PermLoad` 的年度窗口：请求年度、年度库启用年度 `UA_AccountDatabase.iBeginYear`；写路由不走权限缓存），不要另写 `UA_HoldAuth` 查询；凭证用登录日期的年份，两者不要混用。（`docs/u8-notes.md` §10）
 - 新的读路由（或读路由新增的单据类型、档案、报表）必须在 `PermRegistry` 登记功能 id 和受控对象，否则 `PermGate` 一律 403。列表的记录级过滤用 `PermSql` 追加参数化条件（放在 WHERE 最后，保证 `?` 顺序），单张读取用 `PermCheck.CheckVoucher` / `CheckRow`；不存在仍回 404。（`docs/api-reference.md` §22）
 - 总账修改是删了重插：报文里调用方不能填的列（`memo1` / `memo2`、`reserve1`、按分录号的 `bill_type` / `bill_id` 和业务员）从原凭证原样带过去；抄不回去的要拒绝：红字冲销凭证、带 `cDefine*` 的凭证、已做银行对账或往来两清的凭证、带这些值的分录换了科目顺序。取消出纳签字只能取消本人的。（`docs/api-reference.md` §14；`GlCarry.cs`）
 - 应收应付新增：外币必须给 `iExchRate`；单据月份应收/应付已结账（`GL_mend.bflag_AR` / `bflag_AP`）时拒绝。（`docs/api-reference.md` §12；`ArapCoArch.cs`）
