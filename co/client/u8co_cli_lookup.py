@@ -1,4 +1,5 @@
-"""命令行：字段标签 meta-fields、单据搜索 search、批量读取 load-many / arc-get-many。由 u8co_cli_assist 并入。
+"""命令行：字段标签 meta-fields、单据搜索 search、批量读取 load-many / arc-get-many、按显示模板读取 voucher-view、
+显示模板结构 meta-view。由 u8co_cli_assist 并入。
 
 meta-fields (--type sale_order [--op create|update|generate] [--source <来源类型>] | --archive customer | --gl)
 search --type sale_order [--code-like X] [--partner C900001] [--date-from 2026-09-01] [--verified true] [--settled true] [--after N] [--limit 50]
@@ -6,6 +7,8 @@ search --type sale_order [--code-like X] [--partner C900001] [--date-from 2026-0
        （表头文本自定义项，可重复，最多 4 个键）
 load-many --type sale_order --ids 101,102
 arc-get-many --archive customer --codes C900001,C900002
+voucher-view --type qm_product_check --id 101
+meta-view --type qm_product_check
 """
 
 from __future__ import annotations
@@ -39,6 +42,13 @@ def add_commands(sub: Any) -> None:
     _add_auth(codes)
     codes.add_argument("--archive", required=True, choices=READ_ARCHIVES)
     codes.add_argument("--codes", required=True, help="逗号分隔的档案编码，1 到 20 个")
+    view = sub.add_parser("voucher-view")
+    _add_auth(view)
+    view.add_argument("--type", required=True, choices=KIND_NAMES)
+    view.add_argument("--id", required=True, type=int)
+    meta_view = sub.add_parser("meta-view")
+    _add_auth(meta_view)
+    meta_view.add_argument("--type", required=True, choices=KIND_NAMES)
 
 
 def _search_command(sub: Any) -> None:
@@ -116,9 +126,19 @@ def _cmd_get_many(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) 
     return client.get_many(call, parsed.archive, parse_codes(parsed.codes))
 
 
+def _cmd_view(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
+    return client.voucher_view(call, parsed.type)
+
+
+def _cmd_meta_view(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
+    return client.meta_view(call, parsed.type)
+
+
 HANDLERS = {
     "meta-fields": _cmd_fields,
     "search": _cmd_search,
     "load-many": _cmd_load_many,
     "arc-get-many": _cmd_get_many,
+    "voucher-view": _cmd_view,
+    "meta-view": _cmd_meta_view,
 }

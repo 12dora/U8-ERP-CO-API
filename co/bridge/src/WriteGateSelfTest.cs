@@ -91,6 +91,8 @@ namespace U8Co
                 "/u8co/v1/vouchers/load", "/u8co/v1/workflow/state", "/u8co/v1/workflow/history", "/u8co/v1/workflow/tasks",
                 Requests.GlRoot + "load", Requests.GlRoot + "list", Requests.ArcRoot + "get", Requests.ArcRoot + "list",
                 Requests.ListPath, Requests.StockPath, GlAttach.Path, VoucherAttach.Path,
+                // 按显示模板读取单据、显示模板结构：只读，不持写闸门。
+                VoucherView.Path, MetaView.Path,
                 // 核销记录查询：只读报表，不持写闸门。
                 Requests.ReportRoot + ReportsArapWriteoffReq.Name,
                 // 名称解析、幂等结果查询：只读，不持写闸门。

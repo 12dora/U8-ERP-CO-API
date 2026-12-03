@@ -6,7 +6,7 @@ using System.Globalization;
 namespace U8Co
 {
     // config.json 的 readOnlyExceptions：只读账套上允许穿过闸门的精确写入。账套必须同时在
-    // readOnlyAccounts 里；type 是 archives 或 vouchers。archives 的 op 是客户专用路由（ArcCustomerOps.Ops：customer_person、
+    // readOnlyAccounts 里；type 是 archives、vouchers 或 workflow。archives 的 op 是客户专用路由（ArcCustomerOps.Ops：customer_person、
     // customer_fields、customer_address、customer_address_add、customer_address_delete、customer_invoice_company_add、
     // customer_invoice_company_delete、customer_invoice_company）或 create、delete。
     // op=create / delete 必须另写 archives（非空列表，每项须在该 op 的可开放集合里：create 是 EligibleArchives
@@ -17,12 +17,15 @@ namespace U8Co
     // create、update、close、verify、generate、delete 必须写 voucher；delete 只有销售订单、发货单），vouchers/lock 等其它单据路由不能开放；
     // archives 不能写 voucher。operators 比较只忽略 ASCII 大小写（AsciiIgnoreCase，非 ASCII 逐字比较），且不能含双引号、反斜杠或控制字符（健康检查 JSON 仍会转义）。
     // operators 与 callers 恰好写一个且非空（两个都写或都不写启动失败）。callers 是 API 信任项的 name（调用系统）：只能用于
-    // type=vouchers 且 op 在 CallerOps（登记表里单据类型不固定的行：create、update、close、verify、generate、delete、change）；archives、head_fix、
-    // so_defines 只能写 operators。命中时任何操作员都放行，按请求体 caller（API 经 HMAC 签名通道发来的「信任项:客户端」）第一个冒号前的部分逐字比较。
+    // type=vouchers 且 op 在 CallerOps（登记表里单据类型不固定的行：create、update、close、verify、generate、delete、change）或 type=workflow；archives、head_fix、
+    // so_defines 只能写 operators。命中时任何操作员都放行，按请求体 caller_trust（API 经 HMAC 签名通道发来的已验签信任项 name）逐字比较。
+    // type=workflow：op 只能是 ReadOnlyWorkflowOps.Ops（approve、disagree），voucher 必须写且是 ReadOnlyWorkflowOps.Kinds
+    // （四张质量单据）之一，不能写 archives；operators 与 callers 都可以写（CallerAllowed）。submit 等其它审批流操作不能开放。
     internal static class ConfigRulesReadOnly
     {
         internal const string TypeArchives = "archives";
         internal const string TypeVouchers = "vouchers";
+        internal const string TypeWorkflow = "workflow";
         // type=vouchers 允许的 op：登记表 ReadOnlyVoucherOps.Rows（每个 op 只放行它自己的路径和列出的单据类型）。
         internal static readonly string[] VoucherOps = ReadOnlyVoucherOps.Ops();
         // 带 archives 的 op：请求体 archive 必须在规则的 archives 里。
@@ -92,20 +95,21 @@ namespace U8Co
             rule.Operators = byCaller ? null : ExceptionOperators(obj, at);
             rule.Type = TypeOf(obj, at);
             rule.Op = OpOf(obj, at, rule.Type);
-            rule.Archives = rule.Type == TypeVouchers ? NoArchives(obj, at) : ArchivesOf(obj, at, rule.Op);
+            rule.Archives = rule.Type == TypeArchives ? ArchivesOf(obj, at, rule.Op) : NoArchives(obj, at);
             rule.Voucher = VoucherOf(obj, at, rule.Type, rule.Op);
             rule.Callers = byCaller ? CallersOf(obj, at, rule.Type, rule.Op) : null;
             return rule;
         }
 
-        // callers：只用于 type=vouchers 的 CallerOps；每项是信任项 name（字母开头，字母、数字、_、-，1 到 63 个字符，
+        // callers：只用于 CallerAllowed 的 (type, op)；每项是信任项 name（字母开头，字母、数字、_、-，1 到 63 个字符，
         // 同 API trust._NAME），逐字比较、不能重复、不能是 sha256。
         static string[] CallersOf(Dictionary<string, object> obj, string at, string type, string op)
         {
-            if (type != TypeVouchers || Array.IndexOf(CallerOps, op) < 0)
+            if (!CallerAllowed(type, op))
             {
                 throw new InvalidOperationException(at + ".callers 只能用于 type=vouchers 的 op="
-                    + string.Join(" / ", CallerOps) + "；其它项写 operators");
+                    + string.Join(" / ", CallerOps) + "，或 type=workflow 的 op="
+                    + string.Join(" / ", ReadOnlyWorkflowOps.Ops) + "；其它项写 operators");
             }
             string[] list = NeedStrings(obj, "callers", at, StringComparer.Ordinal);
             for (int i = 0; i < list.Length; i++)
@@ -117,6 +121,17 @@ namespace U8Co
                 }
             }
             return list;
+        }
+
+        // 该 (type, op) 能否写 callers：type=vouchers 的 CallerOps，或 type=workflow 的 approve / disagree
+        // （与 API readonly_exceptions.caller_allowed 一致）。
+        internal static bool CallerAllowed(string type, string op)
+        {
+            if (type == TypeVouchers)
+            {
+                return Array.IndexOf(CallerOps, op) >= 0;
+            }
+            return type == TypeWorkflow && ReadOnlyWorkflowOps.IsOp(op);
         }
 
         // 写法同 IdemReq.IsTrustName（同 API trust._NAME），另外不能是 sha256。
@@ -184,21 +199,32 @@ namespace U8Co
             return list;
         }
 
-        // type：archives 或 vouchers。
+        // type：archives、vouchers 或 workflow。
         static string TypeOf(Dictionary<string, object> obj, string at)
         {
             string text = NeedText(obj, "type", at);
-            if (text != TypeArchives && text != TypeVouchers)
+            if (text != TypeArchives && text != TypeVouchers && text != TypeWorkflow)
             {
-                throw new InvalidOperationException(at + ".type 目前只允许 " + TypeArchives + ", " + TypeVouchers + "：" + text);
+                throw new InvalidOperationException(at + ".type 目前只允许 " + TypeArchives + ", " + TypeVouchers + ", "
+                    + TypeWorkflow + "：" + text);
             }
             return text;
         }
 
-        // op：archives 是客户专用路由或 create / delete；vouchers 是 VoucherOps（登记表 ReadOnlyVoucherOps.Rows）。
+        // op：archives 是客户专用路由或 create / delete；vouchers 是 VoucherOps（登记表 ReadOnlyVoucherOps.Rows）；
+        // workflow 是 ReadOnlyWorkflowOps.Ops。
         static string OpOf(Dictionary<string, object> obj, string at, string type)
         {
             string text = NeedText(obj, "op", at);
+            if (type == TypeWorkflow)
+            {
+                if (!ReadOnlyWorkflowOps.IsOp(text))
+                {
+                    throw new InvalidOperationException(at + ".op 在 type=workflow 下目前只允许 "
+                        + string.Join(", ", ReadOnlyWorkflowOps.Ops) + "：" + text);
+                }
+                return text;
+            }
             if (type == TypeVouchers)
             {
                 if (Array.IndexOf(VoucherOps, text) < 0)
@@ -242,7 +268,7 @@ namespace U8Co
             return list;
         }
 
-        // type=vouchers 不能写 archives（op 名和 archives 的 create / delete 重名也不行）。
+        // type=vouchers、workflow 不能写 archives（op 名和 archives 的 create / delete 重名也不行）。
         static string[] NoArchives(Dictionary<string, object> obj, string at)
         {
             if (obj.ContainsKey("archives"))
@@ -252,14 +278,19 @@ namespace U8Co
             return null;
         }
 
-        // voucher：type=vouchers 时须在登记表该 op 的那一行里，单据类型固定的 op 可省；其它 type 不能写。
+        // voucher：type=vouchers 时须在登记表该 op 的那一行里，单据类型固定的 op 可省；type=workflow 必须写（WorkflowVoucherOf）；
+        // type=archives 不能写。
         static string VoucherOf(Dictionary<string, object> obj, string at, string type, string op)
         {
+            if (type == TypeWorkflow)
+            {
+                return WorkflowVoucherOf(obj, at, op);
+            }
             if (type != TypeVouchers)
             {
                 if (obj.ContainsKey("voucher"))
                 {
-                    throw new InvalidOperationException(at + ".voucher 只能用于 type=" + TypeVouchers);
+                    throw new InvalidOperationException(at + ".voucher 只能用于 type=" + TypeVouchers + " 或 " + TypeWorkflow);
                 }
                 return null;
             }
@@ -277,6 +308,22 @@ namespace U8Co
             {
                 throw new InvalidOperationException(at + ".voucher 在 op=" + op + " 下目前只允许 "
                     + string.Join(", ", row.Kinds) + "：" + (text ?? ""));
+            }
+            return text;
+        }
+
+        // type=workflow 的 voucher：必须给出，且是 ReadOnlyWorkflowOps.Kinds 之一（区分大小写）。
+        static string WorkflowVoucherOf(Dictionary<string, object> obj, string at, string op)
+        {
+            if (!obj.ContainsKey("voucher"))
+            {
+                throw new InvalidOperationException(at + ".voucher 在 type=workflow 时必须给出");
+            }
+            string text = obj["voucher"] as string;
+            if (!ReadOnlyWorkflowOps.IsKind(text))
+            {
+                throw new InvalidOperationException(at + ".voucher 在 type=workflow 的 op=" + op + " 下目前只允许 "
+                    + string.Join(", ", ReadOnlyWorkflowOps.Kinds) + "：" + (text ?? ""));
             }
             return text;
         }
@@ -399,7 +446,7 @@ namespace U8Co
         public string Op;
         // 仅 type=archives 的 op=create / delete：放行的档案类型；其它为 null。
         public string[] Archives;
-        // 仅 type=vouchers：配置的单据类型；head_fix、so_defines 省略时为 null（取固定的那一种）。
+        // 仅 type=vouchers、workflow：配置的单据类型；head_fix、so_defines 省略时为 null（取固定的那一种）。
         public string Voucher;
         // 按调用系统放行（API 信任项 name）；按操作员放行的行为 null。与 Operators 恰好一个非 null。
         public string[] Callers;

@@ -66,6 +66,24 @@ def task_hit(payload: dict, doc_id: str, task_type: str) -> bool:
     return False
 
 
+def node_fields(payload: dict, path: str) -> str:
+    """path 处的待办列表每项都有 node_name（字符串或 null）和 mobile（布尔）时返回 ok，否则返回第一条不合格的。
+
+    不比具体值：节点名和移动审批标记取决于账套的审批流定义。列表为空也算 ok。
+    """
+    rows = dig(payload, path)
+    if not isinstance(rows, list):
+        return "not_list"
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or "node_name" not in row:
+            return f"{index}:node_name"
+        if row["node_name"] is not None and not isinstance(row["node_name"], str):
+            return f"{index}:node_name"
+        if not isinstance(row.get("mobile"), bool):
+            return f"{index}:mobile"
+    return "ok"
+
+
 def instance_off(payload: dict) -> bool:
     wf = payload.get("wf")
     if not isinstance(wf, dict):

@@ -68,8 +68,8 @@ def allow_acc(settings, caller: Caller, acc: str) -> None:
 
 def refuse_read_only(request, action: str, payload: dict) -> None:
     """只读账套（U8CO_READONLY_ACCOUNTS）的写路由 403 account_read_only：在访问桥和写入策略之前判定。
-    命中 U8CO_READONLY_EXCEPTIONS（路由 archives/<op> 或 vouchers/<op>、操作员、账套；archives 的 create、delete
-    另看请求体 archive，vouchers 另看请求体 type、action、生单来源）时放行，
+    命中 U8CO_READONLY_EXCEPTIONS（路由 archives/<op>、vouchers/<op> 或 workflow/<op>、操作员、账套；archives 的 create、delete
+    另看请求体 archive，vouchers 另看请求体 type、action、生单来源，workflow 另看请求体 type）时放行，
     审计 read_only_exception 为 true，成功时 outcome 也记该值；预演也必须是同一形状。callers 行按已验签令牌的
     信任项 name（request.state.trust_name，不取自请求体；co_idem.caller_trust，与转给桥的 caller_trust 同一个值）比较；
     审计 read_only_match 记命中的是 operator 还是 caller。

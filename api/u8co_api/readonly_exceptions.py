@@ -3,10 +3,11 @@
 JSON 数组，每项 accounts / operators（或 callers）/ type / op，archives 的 create、delete 另有 archives。
 operators 与 callers 恰好写一个且非空，两个都写或都不写让进程起不来。callers 是 API 信任项的 name（调用系统）：
 只能用于 type=vouchers 且 op 是登记表里单据类型不固定的行（create、update、close、verify、
-generate、delete），archives、head_fix、so_defines 只能写 operators。callers 行命中 = 账套在 accounts、请求的已验签信任项
+generate、delete、change）或 type=workflow（approve、disagree），archives、head_fix、so_defines 只能写 operators。
+callers 行命中 = 账套在 accounts、请求的已验签信任项
 name 在 callers 里、路由 / 单据类型 / 来源规则与 operators 行完全相同；这时任何操作员都放行（操作员仍以自己的口令
 登录 U8，受 U8 自身权限和信任项 operators.allow / deny 约束）。审计 read_only_match 记 operator 或 caller。
-type 只能是 archives 或 vouchers。
+type 只能是 archives、vouchers 或 workflow。
 type=archives：op 只能是 customer_person、customer_fields、customer_address、customer_address_add、
 customer_address_delete、customer_invoice_company_add、customer_invoice_company_delete、
 customer_invoice_company（客户主数据的受控 SQL 写入）、create 或 delete；请求路径必须恰好是 archives/<op>。
@@ -24,6 +25,10 @@ voucher 可省（写了须一致）。
 请求路径必须恰好是 vouchers/<op>，请求体 type 必须等于 voucher（区分大小写），按 action 映射的写入分类 op 须在该行里
 （verify 含审核、弃审，action 只能是 verify / unverify；close 只有关闭），generate 的 source_type 须是该单据类型的来源
 （发货单 sale_order、销售发票 dispatch，可省）；也不能写 archives。
+type=workflow：op 只能是 approve 或 disagree（submit、withdraw、return、abandon、resubmit 不能开放），voucher 必须写，
+只能是 readonly_workflow_ops.WORKFLOW_VOUCHERS 里的四张质量单据之一（qm_incoming_check、qm_product_check、
+qm_incoming_reject、qm_product_reject），一项一对；请求路径必须恰好是 workflow/<op>，请求体 type 必须等于 voucher
+（区分大小写）；不能写 archives。只有当前审批人能操作由 U8 自己保证。
 type=archives 不能写 voucher。
 账套必须是 U8CO_READONLY_ACCOUNTS 的子集。未知键、其它 type/op、不合规的操作员编码一律让进程起不来。
 操作员比较只忽略 ASCII 字母大小写（非 ASCII 字符逐字比较，与桥一致），不去首尾空白。archives/update（含客户）、其它档案的 create / delete、客户的 delete、
@@ -38,6 +43,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from u8co_api.readonly_voucher_ops import VOUCHER_OPS, voucher_covers, voucher_of
+from u8co_api.readonly_workflow_ops import WORKFLOW_OPS, workflow_covers, workflow_voucher
 
 ENV = "U8CO_READONLY_EXCEPTIONS"
 _KEYS = frozenset(("accounts", "operators", "callers", "type", "op", "archives", "voucher"))
@@ -48,6 +54,7 @@ OPERATOR = "operator"
 CALLER = "caller"
 _ARCHIVES = "archives"
 _VOUCHERS = "vouchers"
+_WORKFLOW = "workflow"
 _CREATE = "create"
 _DELETE = "delete"
 # 必须带 archives 的 op：新增与删除成对开放。
@@ -65,9 +72,10 @@ _OPS = {
         *_ARCHIVE_OPS,
     ),
     _VOUCHERS: tuple(VOUCHER_OPS),
+    _WORKFLOW: WORKFLOW_OPS,
 }
 # type → 请求动作前缀：路径必须恰好是 <前缀><op>。
-_PREFIX = {_ARCHIVES: "co:archives/", _VOUCHERS: "co:vouchers/"}
+_PREFIX = {_ARCHIVES: "co:archives/", _VOUCHERS: "co:vouchers/", _WORKFLOW: "co:workflow/"}
 # op 为 create、delete 时 archives 可以列出的档案种类（代码里的封闭集合，配置只能从中选）。与桥
 # ConfigRulesReadOnly.EligibleArchives / EligibleDelete 一致。客户不能删、update 不能开放。
 CREATE_ARCHIVES = frozenset(("district_class", "customer"))
@@ -76,6 +84,7 @@ _ELIGIBLE = {_CREATE: CREATE_ARCHIVES, _DELETE: DELETE_ARCHIVES}
 # callers 只能用于这些 op（登记表里单据类型不固定的行：create、update、close、verify、generate、delete、change），与桥
 # ConfigRulesReadOnly.CallerOps 一致。head_fix、so_defines、archives 只能按操作员开放。
 CALLER_OPS = frozenset(op for op, row in VOUCHER_OPS.items() if not row.fixed)
+# type=workflow 的可开放 op（approve、disagree）都能写 callers（caller_allowed），与桥 ConfigRulesReadOnly.CallerAllowed 一致。
 # 信任项 name 的写法（同 trust._NAME）。桥按 API 单独发来的 caller_trust 比较（co_idem.TRUST_FIELD）；
 # sha256 不能写（与 caller 摘要的前缀 sha256: 区分），API 与桥的配置校验一致。
 _TRUST_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,62}\Z")
@@ -96,9 +105,9 @@ class ReadOnlyException:
     op: str
     # 只有 op 为 create、delete 时有：允许写入的档案种类。
     archives: tuple[str, ...] | None = None
-    # 只有 type=vouchers 有：配置的单据类型；head_fix、so_defines 省略时为 None（取固定的那一种）。
+    # type=vouchers、workflow 有：配置的单据类型；head_fix、so_defines 省略时为 None（取固定的那一种）。
     voucher: str | None = None
-    # 按调用系统放行：已验签的信任项 name（逐字比较）。只用于 type=vouchers 的 CALLER_OPS。
+    # 按调用系统放行：已验签的信任项 name（逐字比较）。只用于 caller_allowed 的 (type, op)。
     callers: tuple[str, ...] = ()
 
     def matches(self, acc: str, operator: str) -> bool:
@@ -110,10 +119,10 @@ class ReadOnlyException:
 
     def matches_caller(self, acc: str, trust: str | None) -> bool:
         """按调用系统命中（callers 行）：信任项 name 逐字比较；没有已验签的信任项一律不命中。
-        直接构造的对象若同时带 operators、或用于 CALLER_OPS 之外，也不命中。"""
+        直接构造的对象若同时带 operators、或用于 caller_allowed 之外，也不命中。"""
         if not trust or not self.callers or self.operators or acc not in self.accounts:
             return False
-        if self.type != _VOUCHERS or self.op not in CALLER_OPS:
+        if not caller_allowed(self.type, self.op):
             return False
         return trust in self.callers
 
@@ -127,9 +136,13 @@ class ReadOnlyException:
 
     def covers(self, payload: dict, action: str | None = None) -> bool:
         """op 须是该 type 可开放的 op（直接构造的 op=delete 等一律不放行）；type=vouchers 按登记表看路径、请求体 type、
-        写入分类 op 和生单来源（action 省略时按 vouchers/<op>）；archives 的 create、delete 另看请求体 archive。"""
+        写入分类 op 和生单来源（action 省略时按 vouchers/<op>）；type=workflow 看路径与请求体 type；
+        archives 的 create、delete 另看请求体 archive。"""
         if self.op not in _OPS.get(self.type, ()):
             return False
+        if self.type == _WORKFLOW:
+            path = action or _PREFIX[_WORKFLOW] + self.op
+            return self.archives is None and workflow_covers(self.op, self.voucher, path, payload)
         if self.type == _VOUCHERS:
             path = action or _PREFIX[_VOUCHERS] + self.op
             return self.archives is None and voucher_covers(self.op, self.voucher, path, payload)
@@ -154,6 +167,13 @@ class ReadOnlyException:
         return found
 
 
+def caller_allowed(type_: str, op: str) -> bool:
+    """该 (type, op) 能否写 callers：type=vouchers 的 CALLER_OPS，或 type=workflow 的 approve、disagree。"""
+    if type_ == _VOUCHERS:
+        return op in CALLER_OPS
+    return type_ == _WORKFLOW and op in WORKFLOW_OPS
+
+
 def parse_exceptions(raw: str, read_only: tuple[str, ...]) -> tuple[ReadOnlyException, ...]:
     """解析环境变量。空串为未配置；无效内容让进程起不来。"""
     if not raw:
@@ -165,8 +185,9 @@ def parse_exceptions(raw: str, read_only: tuple[str, ...]) -> tuple[ReadOnlyExce
 
 
 def allows(exceptions: tuple[ReadOnlyException, ...], action: str, payload: dict, trust: str | None = None) -> bool:
-    """路由必须恰好是 archives/<op> 或 vouchers/<op>，且任一同 type、op 例外的账套与操作员（或调用系统）命中才放行。
-    archives 的 create、delete 另看请求体 archive；vouchers 另看请求体 type、action 与生单来源（readonly_voucher_ops）。
+    """路由必须恰好是 archives/<op>、vouchers/<op> 或 workflow/<op>，且任一同 type、op 例外的账套与操作员（或调用系统）
+    命中才放行。archives 的 create、delete 另看请求体 archive；vouchers 另看请求体 type、action 与生单来源
+    （readonly_voucher_ops）；workflow 另看请求体 type（readonly_workflow_ops）。
     trust 是已验签令牌的信任项 name（request.state.trust_name），不取自请求体。"""
     return match_of(exceptions, action, payload, trust) is not None
 
@@ -234,10 +255,13 @@ def _one(where: str, raw: object, read_only: tuple[str, ...]) -> ReadOnlyExcepti
 
 
 def _callers(where: str, type_: str, op: str, raw: object) -> tuple[str, ...]:
-    # 只有 type=vouchers 的 CALLER_OPS 能按调用系统开放；值是信任项 name，逐字比较、不能重复、不能是 sha256。
-    if type_ != _VOUCHERS or op not in CALLER_OPS:
+    # 只有 caller_allowed 的 (type, op) 能按调用系统开放；值是信任项 name，逐字比较、不能重复、不能是 sha256。
+    if not caller_allowed(type_, op):
         allowed = "、".join(op_ for op_ in VOUCHER_OPS if op_ in CALLER_OPS)
-        raise SystemExit(f"{where}.callers 只能用于 type=vouchers 的 op={allowed}；其它项写 operators")
+        flows = "、".join(WORKFLOW_OPS)
+        raise SystemExit(
+            f"{where}.callers 只能用于 type=vouchers 的 op={allowed}，或 type=workflow 的 op={flows}；其它项写 operators"
+        )
     found = _strings(where, raw, "callers", False)
     for name in found:
         if _TRUST_NAME.fullmatch(name) is None or name == _DIGEST_TAG:
@@ -274,10 +298,13 @@ def _archives(where: str, type_: str, op: str, item: dict) -> tuple[str, ...] | 
 
 
 def _voucher(where: str, type_: str, op: str, item: dict) -> str | None:
-    # type=vouchers：单据类型须在登记表该 op 的那一行里；单据类型固定的 op 可省。其它 type 不能写这个键（null 也不行）。
+    # type=vouchers：单据类型须在登记表该 op 的那一行里；单据类型固定的 op 可省。type=workflow：必须写，四张质量单据之一。
+    # type=archives 不能写这个键（null 也不行）。
+    if type_ == _WORKFLOW:
+        return workflow_voucher(where, op, item)
     if type_ != _VOUCHERS:
         if "voucher" in item:
-            raise SystemExit(f"{where}.voucher 只能用于 type=vouchers")
+            raise SystemExit(f"{where}.voucher 只能用于 type=vouchers 或 workflow")
         return None
     row = VOUCHER_OPS[op]
     if "voucher" not in item:

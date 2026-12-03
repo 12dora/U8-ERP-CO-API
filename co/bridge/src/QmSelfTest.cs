@@ -25,6 +25,8 @@ namespace U8Co
             QmInsUnverifySelfTest.Run();
             // 产品检验单合并检验。
             QmMergeSelfTest.Run();
+            // 审批待办的节点名和移动审批标记（流程定义 XML）。
+            WfNodesSelfTest.Run();
         }
 
         static void CheckBag()

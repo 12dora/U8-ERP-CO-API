@@ -14,6 +14,7 @@ from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
+from u8co_api.co_routes_view import VIEW_ROUTES  # 按显示模板读取单据
 from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
 from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 凭证复制
@@ -114,6 +115,8 @@ _READS = (
     ("/v1/co/reports/funds_daily", _auth()),  # 资金日报（报表日期即 date）
     ("/v1/co/gl/vouchers/attachments/list", _auth(**_KEY)),
     ("/v1/co/vouchers/attachments/list", _auth(type="sale_order", id=1)),
+    ("/v1/co/vouchers/view", _auth(type="qm_product_check", id=1)),  # 按显示模板读取单据
+    ("/v1/co/meta/view", _auth(type="qm_product_check")),  # 显示模板结构
     # 档案名称解析、幂等结果查询。
     ("/v1/co/archives/resolve", _auth(items=[{"archive": "customer", "q": "客户甲"}])),
     ("/v1/co/idempotency/get", _auth(path="/v1/co/vouchers/create", key="order-1")),
@@ -240,6 +243,7 @@ _GET_ACTIONS = {"co:health", "co:meta", "co:compat/status"}
 _ALL = {route.path: route for route in ROUTES + GL_ARC_ROUTES}
 _ALL.update({route.path: route for route in REPORT_ROUTES})
 _ALL.update({route.path: route for route in ATTACH_ROUTES})
+_ALL.update({route.path: route for route in VIEW_ROUTES})
 _ALL.update({route.path: route for route in NOTES_READ_ROUTES})
 _ALL.update({route.path: route for route in NOTES_REG_ROUTES + NOTES_PROC_ROUTES})
 _ALL.update({route.path: route for route in ARAP_VOUCHER_ROUTES})

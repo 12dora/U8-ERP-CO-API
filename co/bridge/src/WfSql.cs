@@ -25,9 +25,11 @@ namespace U8Co
         {
             return "SELECT CONVERT(varchar(40), t.cTK_ID) AS task_id, "
                 + "CONVERT(varchar(40), t.cActivityInstID) AS activity_id, "
-                + "t.cUserID AS person, u.cUser_Id AS operator, t.cTaskType AS task_type "
+                + "t.cUserID AS person, u.cUser_Id AS operator, t.cTaskType AS task_type, "
+                + "CONVERT(varchar(40), f.PDID) AS pdid, f.Version AS wf_version "
                 + "FROM Table_Task t OUTER APPLY (SELECT TOP 1 cUser_Id FROM UserHrPersonContro "
                 + "WHERE RTRIM(cPsn_Num)=RTRIM(t.cUserID) ORDER BY cUser_Id) u "
+                + "OUTER APPLY (SELECT TOP 1 PDID, Version FROM WF_ActiveFlow WHERE PIID=t.cProcInstID ORDER BY ID DESC) f "
                 + "WHERE RTRIM(t.cVoucherID)=CONVERT(varchar(20), ?) AND RTRIM(t.cVoucherType)=? AND t.cTK_State=0";
         }
 
@@ -67,8 +69,10 @@ namespace U8Co
                 + "CONVERT(varchar(40), t.cActivityInstID) AS activity_id, "
                 + "t.cFromUserID AS from_name, CONVERT(varchar(19), t.cCreateTime, 120) AS created_at, "
                 + "t.cTK_Name AS title, CONVERT(varchar(40), t.cProcInstID) AS piid, "
-                + "t.ExtendField3 AS extend_code, c.CCHECKCODE AS check_code, r.CREJECTCODE AS reject_code "
+                + "t.ExtendField3 AS extend_code, c.CCHECKCODE AS check_code, r.CREJECTCODE AS reject_code, "
+                + "CONVERT(varchar(40), f.PDID) AS pdid, f.Version AS wf_version "
                 + "FROM Table_Task t "
+                + "OUTER APPLY (SELECT TOP 1 PDID, Version FROM WF_ActiveFlow WHERE PIID=t.cProcInstID ORDER BY ID DESC) f "
                 + "LEFT JOIN QMCHECKVOUCHER c ON RTRIM(t.cVoucherID)=CONVERT(varchar(20), c.ID) "
                 + "AND c.CVOUCHTYPE=RTRIM(t.cVoucherType) "
                 + "LEFT JOIN QMREJECTVOUCHER r ON RTRIM(t.cVoucherID)=CONVERT(varchar(20), r.ID) "

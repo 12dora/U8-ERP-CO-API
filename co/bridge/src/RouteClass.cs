@@ -135,6 +135,10 @@ namespace U8Co
             new string[] { ReportsReadinessReq.Path, Any },
             new string[] { GlAttach.Path, Any },
             new string[] { VoucherAttach.Path, Any },
+            // 按显示模板读取单据（VoucherView*.cs）：只用 ctx.Conn 和权限快照，不碰 ctx.Session。
+            new string[] { VoucherView.Path, Any },
+            // 显示模板结构（MetaView）：同上。
+            new string[] { MetaView.Path, Any },
             // 名称解析（ArcResolve*.cs）：只用 ctx.Conn、登录日期和权限快照。
             new string[] { ArcResolve.Path, Any },
             // 幂等结果查询（IdemGet）：只读幂等记录，不碰 ctx.Session，也不查库。

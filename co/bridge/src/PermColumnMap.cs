@@ -262,13 +262,13 @@ namespace U8Co
                 || name.EndsWith("_amt", StringComparison.OrdinalIgnoreCase);
         }
 
-        // 一个请求要遮的范围；空表示不遮（总账、档案、没有金额列的报表等）。
+        // 一个请求要遮的范围；空表示不遮（总账、档案、没有金额列的报表等）。vouchers/view 自己按 vouchers/load 的范围
+        // 去掉被拒绝的字段（VoucherView.Mask），出口不再遮：响应的结构键（name、label、value 等）不能被当成列名置空。
         internal static List<ColScope> Plan(WorkItem item)
         {
             List<ColScope> plan = new List<ColScope>();
             string path = item == null || item.Path == null ? "" : item.Path;
-            if (path.Length == 0 || PermSnapshot.Owns(path) || path.StartsWith(Requests.GlRoot, StringComparison.Ordinal)
-                || path.StartsWith(Requests.ArcRoot, StringComparison.Ordinal))
+            if (Unmasked(path))
             {
                 return plan;
             }
@@ -283,6 +283,14 @@ namespace U8Co
                 plan.Add(ScopeOfType(item, type));
             }
             return plan;
+        }
+
+        // 出口不遮的路由：perm/snapshot 等、总账、档案、vouchers/view 与 meta/view（自己遮）。
+        static bool Unmasked(string path)
+        {
+            return path.Length == 0 || path == VoucherView.Path || path == MetaView.Path || PermSnapshot.Owns(path)
+                || path.StartsWith(Requests.GlRoot, StringComparison.Ordinal)
+                || path.StartsWith(Requests.ArcRoot, StringComparison.Ordinal);
         }
 
         // 报表：分族报表见 PermColumnReports；订单执行按订单类型；销售分析的成本按销售出库；资金存货只遮采购段与存货段；期初只遮库存期初。

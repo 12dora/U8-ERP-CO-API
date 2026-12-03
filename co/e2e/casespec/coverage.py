@@ -114,6 +114,8 @@ HEAD_FIX = ("voucher-head-fix",)
 SO_DEFINES = ("voucher-so-defines",)
 # 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）。
 CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-")
+# 按显示模板读取单据（vouchers/view）、显示模板结构（meta/view）。
+VIEW = ("voucher-view", "meta-view")
 
 _SRC = "co/bridge/src/"
 
@@ -157,6 +159,7 @@ _BRIDGE = (
     ("ArcResolve*.cs", RESOLVE),  # 名称解析（在 Arc*.cs 之前）
     ("IdemGet*.cs", IDEM),  # 幂等结果查询 idempotency-get
     ("MetaFields*.cs", META),  # 可写字段探测、字段标签 meta/fields（在 Meta*.cs 之前，单独标出）
+    ("MetaView*.cs", VIEW),  # 显示模板结构 meta/view（在 Meta*.cs 之前；取数复用 VoucherView*.cs）
     ("VoucherSearch*.cs", SEARCH),  # 单据搜索（列表的 ListKind / ListSql 改了也跑它，见 List*.cs）
     ("TaxInvoiceNo*.cs", SEARCH),  # 数电号匹配与核销字段（按账套配置的发票号列）
     ("DescPaging*.cs", SEARCH + ("report-order-execution",)),  # 单据搜索、订单执行的 desc 键集翻页
@@ -167,6 +170,7 @@ _BRIDGE = (
     ("VoucherHeadFix*.cs", HEAD_FIX),  # 发货单表头修正
     ("VoucherSoDefines*.cs", SO_DEFINES),  # 销售订单表头自定义项写入
     ("VoucherChange*.cs", CHANGE + SALE + PU),  # 已审核单据变更（闸门、数量规则也经修改管线）
+    ("VoucherView*.cs", VIEW),  # 按显示模板读取单据
     ("PurchaseChange*.cs", CHANGE + PU),  # 采购订单变更的数量下限（在 Pu*.cs 之前）
     ("SaleChange*.cs", CHANGE + SALE),  # 销售变更闸门（在 Sale*.cs 之前）
     # 无来源发货单、先开票发票、到货单、材料出库单；名单也给 meta。无来源销售出库单也从 SrcLess.TryCreate 进。

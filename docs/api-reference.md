@@ -41,6 +41,8 @@
 - [35. 其他单据和写入](#35-其他单据和写入)
 - [36. U8 兼容性自检 `compat/status`、`compat/check`](#36-u8-兼容性自检-compatstatuscompatcheck)
 - [37. 调用统计 `stats/*`（仅 API）](#37-调用统计-stats仅-api)
+- [38. 按显示模板读取单据 `vouchers/view`](#38-按显示模板读取单据-vouchersview)
+- [39. 显示模板结构 `meta/view`](#39-显示模板结构-metaview)
 
 ## 1. 两层接口
 
@@ -67,7 +69,7 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `acc` | 三位账套号。必须在 API 的账套白名单（`U8CO_ACCOUNTS`）和桥的 `allowedAccounts` 里，否则 403 `account_not_allowed`，不登录 U8。只读账套（API `U8CO_READONLY_ACCOUNTS`、桥 `readOnlyAccounts`）的写路由 403 `account_read_only`；只读例外（`U8CO_READONLY_EXCEPTIONS` / `readOnlyExceptions`）按账套、操作员（单据 `create` / `update` / `close` / `verify` / `generate` / `delete` 也可按调用系统：已验签令牌的信任项 `name` 在该项 `callers` 里，任何操作员）精确放行档案 `archives/<op>` 与单据 `vouchers/<op>`，单据项另须请求体 `type` 等于该项的 `voucher`（登记表：`head_fix` 发货单，`so_defines`、`create`、`update`、`close` 销售订单，`verify` 销售订单、发货单或销售发票（发票只是复核，不含应收审核），`generate` 发货单参照销售订单或销售发票参照发货单，`delete` 销售订单或发货单（只删未审核的，含预演）），读路由不受限（[configuration.md](configuration.md) 第 3 节「只读例外」） |
+| `acc` | 三位账套号。必须在 API 的账套白名单（`U8CO_ACCOUNTS`）和桥的 `allowedAccounts` 里，否则 403 `account_not_allowed`，不登录 U8。只读账套（API `U8CO_READONLY_ACCOUNTS`、桥 `readOnlyAccounts`）的写路由 403 `account_read_only`；只读例外（`U8CO_READONLY_EXCEPTIONS` / `readOnlyExceptions`）按账套、操作员（单据 `create` / `update` / `close` / `verify` / `generate` / `delete` / `change` 与审批 `approve` / `disagree` 也可按调用系统：已验签令牌的信任项 `name` 在该项 `callers` 里，任何操作员）精确放行档案 `archives/<op>`、单据 `vouchers/<op>` 与审批 `workflow/approve`、`workflow/disagree`（`type=workflow`，只限四张质量单据），单据项、审批项另须请求体 `type` 等于该项的 `voucher`（登记表：`head_fix` 发货单，`so_defines`、`create`、`update`、`close` 销售订单，`verify` 销售订单、发货单或销售发票（发票只是复核，不含应收审核），`generate` 发货单参照销售订单或销售发票参照发货单，`delete` 销售订单或发货单（只删未审核的，含预演）），读路由不受限（[configuration.md](configuration.md) 第 3 节「只读例外」） |
 | `year` | 四位年度，即账套库年度（数据库名 `UFDATA_<账套>_<年度>` 里的年度），不一定等于当前会计年度。API 缺省取 `date` 的年份；账套库年度不同时要显式传 |
 | `operator` | U8 操作员编码，1 到 20 个字符，不含空白、引号或分号 |
 | `password` | 仅 API。U8 操作员口令，1 到 128 个字符，只在本次请求里使用，不保存、不写审计 |
@@ -88,6 +90,7 @@
 | GET（桥上 POST） | `meta` | 读 | 字段元数据：单据类型、可写字段、档案标签、路由（§21） |
 | POST | `login-check` | 读 | 校验操作员能否登录 |
 | POST | `meta/fields` | 读 | 字段标签：本账套单据模板里的中文名、类型、必填、枚举（§26） |
+| POST | `meta/view` | 读 | 显示模板结构：一个单据类型的全部显示模板和模板上看得见的表头字段、表体列，不读单据（§39） |
 | POST | `compat/status` | 读 | U8 兼容性自检的最近结果：不带账套和口令，不登录 U8（§36） |
 | POST | `compat/check` | 读 | U8 兼容性自检，立即检查并带出本账套库的结构探测：登录一次，须账套主管（§36） |
 | GET | `stats/usage` | 调用统计 | 调用次数、错误、耗时分布，按接口、报表、调用系统或账套合并（仅 API，§37） |
@@ -99,6 +102,7 @@
 | POST | `vouchers/search` | 读 | 按编号、往来单位、部门、存货、日期等条件查单据（§27） |
 | POST | `vouchers/load_many` | 读 | 一次读同一类型的 1 到 20 张单据（§28） |
 | POST | `vouchers/attachments/list` | 读 | 单据附件列表（§5） |
+| POST | `vouchers/view` | 读 | 按 U8 显示模板读取单据：模板上看得见的表头字段和表体列，标签、顺序取自模板（§38） |
 | POST | `vouchers/verify` | 写 | 按类型审核、弃审 |
 | POST | `vouchers/create` | 写 | 新增 |
 | POST | `vouchers/update` | 写 | 修改 |
@@ -1701,11 +1705,12 @@ U8 应收（应付）款管理的汇兑损益（处理方式 9M）：按外币�
 | `return_count` | 退回次数 |
 | `current_auditor`、`verifier`、`verified_at` | 当前审核人姓名、终审人、终审日期 |
 | `instance` | 流程实例 `{piid, running, started_by, started_at}`，未提交或已撤销时为空 |
-| `pending` | 待办 `[{task_id, activity_id, person, operator, task_type}]`，`task_type` 1 审批、4 弃审后重审、5 退回后重提 |
+| `pending` | 待办 `[{task_id, activity_id, person, operator, task_type, node_name, mobile}]`，`task_type` 1 审批、4 弃审后重审、5 退回后重提 |
+| `pending[].node_name`、`mobile` | 节点显示名和该节点是否推送 U8 移动审批（流程定义里该活动带「移动审批」延时任务），取自实例所跑版本的已发布定义，该版本的定义读不到时按当前发布的定义；定义里找不到该节点时 `node_name` 省略（API 响应不带 null 字段）、`mobile` 为 false |
 
 `history` 响应：`{"ok":true,"type","id","code","history":[…]}`，每项 `action`（U8 动作编号）、`action_name`（`submit`、`agree`、`disagree`、`reject`、`withdraw`、`return`、`abandon`、`resubmit`，其他为 `other`）、`task`、`opinion`、`person`、`operator`、`name`、`at`。
 
-`tasks` 响应：`{"ok":true,"operator","person","tasks":[…],"other_count"}`，每项 `task_id`、`type`、`biz`（U8 业务对象，如 `QM04`）、`id`、`code`、`task_type`、`activity_id`、`from`（上一处理人）、`created_at`（待办到达时间）、`title`（待办标题，即 U8 消息中心显示的那一句）、`piid`（同 `wf.instance.piid`）。`other_count` 是业务对象无法映射到已知类型的待办条数。操作员没有关联人员时返回空列表。节点名称只存在 U8 的流程定义里，这里不返回；同一节点用 `activity_id` 区分。
+`tasks` 响应：`{"ok":true,"operator","person","tasks":[…],"other_count"}`，每项 `task_id`、`type`、`biz`（U8 业务对象，如 `QM04`）、`id`、`code`、`task_type`、`activity_id`、`from`（上一处理人）、`created_at`（待办到达时间）、`title`（待办标题，即 U8 消息中心显示的那一句）、`piid`（同 `wf.instance.piid`）、`node_name`、`mobile`（同 `wf.pending` 的这两个字段：定义里找不到该节点时 `node_name` 省略（API 响应不带 null 字段）、`mobile` 为 false）。`other_count` 是业务对象无法映射到已知类型的待办条数。操作员没有关联人员时返回空列表。
 
 给即时通讯或待办系统建待办：订阅事件服务的 `workflow` 事件（`docs/events.md`）得知哪张单据的审批状态或当前审核人变了，再用 `workflow/state` 的 `pending`（每个待办人的 `person`、`operator`、`task_id`）决定给谁建、撤哪条；某个操作员自己的待办清单用 `workflow/tasks`。
 
@@ -1713,7 +1718,7 @@ U8 应收（应付）款管理的汇兑损益（处理方式 9M）：按外币�
 
 审批相关的错误码（都是 409）：`workflow_disabled` 单据未启用审批流，`already_submitted` 已经提交，`not_submitted` 未提交或没有在途实例，`not_current_approver` 当前操作员不是待办人（操作员未关联人员时 `message` 为「操作员未关联人员」）。U8 的审批服务自行提交：返回成功（或调用异常）后在新连接上回读审批状态，既不是目标状态也不是原状态时 504 `outcome_unknown`（先用 `workflow/state` 核对，不要直接重试）；回读仍是原状态且调用异常时按 U8 拒绝 409。
 
-审批引擎会尝试向 U8 移动端推送消息：缺省拦下；桥 `config.json` 设 `"mobilePush": true` 后照常推送（见 `docs/configuration.md`）。
+审批引擎会尝试向 U8 移动端推送消息：缺省拦下；桥 `config.json` 设 `"mobilePush": true` 后照常推送（见 `docs/configuration.md`）。这个开关只管经本桥审批时是否推送，与待办上的 `mobile`（节点在 U8 里是否配了移动审批）无关。
 
 ## 14. 总账凭证 `gl/vouchers/*`
 
@@ -2868,7 +2873,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 400 | `write_limit` | 写入策略的行数（`field=lines`）或金额上限，`detail` 带 `max`、`actual` |
 | 401 | `unauthorized` | 签名、时间、随机数或来源 IP 不对，不说明是哪一项 |
 | 403 | `account_not_allowed` | 账套不在 `allowedAccounts` |
-| 403 | `account_read_only` | 账套在 `readOnlyAccounts` 里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中 `readOnlyExceptions`（档案 op，或单据 op + `voucher`）的除外 |
+| 403 | `account_read_only` | 账套在 `readOnlyAccounts` 里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中 `readOnlyExceptions`（档案 op，单据 op + `voucher`，或审批 `approve` / `disagree` + `voucher`）的除外 |
 | 403 | `feature_disabled` | 第二级写入（复现 U8 界面 SQL 的写入）而桥的 `enableReplicatedWrites` 未打开（缺省），账套在 `testAccounts` 里也一样；登录 U8 之前拒绝 |
 | 403 | `test_account_only` | 第二级写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝。第二级写入包括：月末结账（`periods/close`，§31）、存货核算记账、期末处理、制单和暂估成本录入（`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`，§32）、期初记账和期初单据（`openings/post`、`openings/arap`，§29）、库存期初结存单、坏账、汇兑损益、应付票据、总账取消记账和自动转账（§14）。完整清单见 limitations.md；采购手工结算是第一级写入 |
 | 403 | `write_not_allowed` | 写入策略没有放行这个账套的这类写入，`detail` 带 `type`、`op`；登录 U8 之前拒绝（见 configuration.md） |
@@ -2914,7 +2919,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | 401 | `unauthorized` | 缺少或无效的访问令牌，带 `WWW-Authenticate: Bearer` |
 | 403 | `forbidden` | 令牌没有所需权限 |
 | 403 | `account_not_allowed` | 账套不在 API 的白名单，不访问桥 |
-| 403 | `account_read_only` | 账套在 `U8CO_READONLY_ACCOUNTS` 里，写路由不访问桥；命中 `U8CO_READONLY_EXCEPTIONS`（档案 op，或单据 op + `voucher`）的除外 |
+| 403 | `account_read_only` | 账套在 `U8CO_READONLY_ACCOUNTS` 里，写路由不访问桥；命中 `U8CO_READONLY_EXCEPTIONS`（档案 op，单据 op + `voucher`，或审批 `approve` / `disagree` + `voucher`）的除外 |
 | 403 | `operator_forbidden` | 登录操作员不在信任项 `operators` 允许的范围内（`allow` 未列出或在 `deny` 里），不访问桥；错误体带 `field: "operator"` |
 | 403 | `mgmt_forbidden` | 令牌没有经营管理权限（§17） |
 | 403、503、400 | 写入策略各码 | 配置了 `U8CO_WRITE_POLICY_FILE` 时 API 在调桥之前按同样的规则拒绝，码和消息与桥相同（不含 `write_quota`、`u8_license_hold`，那两项只在桥上） |
@@ -5512,3 +5517,68 @@ API 服务把每个 `/v1/co/*` 请求按小时汇总进本地 SQLite 库（`U8CO
 响应：`ok`、`from`、`to`、`days`、`min_daily_calls`、`min_p95_ms`、`items`、`writer`。`items` 每项为 `report`、`daily_calls`、`reasons`（`daily_calls`、`p95`）以及 `stats/usage` 各项的计数和耗时字段。
 
 **命令行。** `stats usage [--from …] [--to …] [--group-by …] [--endpoint …] [--report …]`、`stats candidates [--days …] [--min-daily-calls …] [--min-p95-ms …]`。地址和令牌见 [configuration.md](configuration.md) 第 4 节。
+
+## 38. 按显示模板读取单据 `vouchers/view`
+
+读路由。按 U8 客户端打开这张单据时用的显示模板，给出模板上看得见的表头字段和表体列：标签、顺序取自账套的模板，值取自该卡片的显示查询视图（带存货名称、部门名称等名称列，不必再查档案）。本路由不认识任何字段的业务含义，账套改了模板（加字段、改标题、调位置），响应跟着变。只查数据库，不调用 U8 组件。
+
+请求（公共字段之外）：`type`（单据类型，同 `vouchers/load`）、`id`（单据主键）。权限同 `vouchers/load`：功能权限按该类型的读取，记录级数据权限越权 403 `no_permission`；字段权限拒绝的字段不出现在 `head`、`columns`、`lines` 里，名字列在 `masked_fields`（§22）。
+
+响应：
+
+```json
+{"ok": true, "type": "qm_product_check", "id": 101, "code": "DEMO-001", "vt_id": 354, "vt_name": "示例模板",
+ "head": [{"name": "ccheckcode", "label": "示例标题", "value": "DEMO-001"},
+          {"name": "ibatchchkresult", "label": "示例标题", "value": 0, "display": "文本A"},
+          {"name": "fquantity", "label": "示例标题", "value": 1.5}],
+ "columns": [{"name": "cchkguidename", "label": "示例标题"}],
+ "lines": [{"cchkguidename": "文本B"}],
+ "skipped": 0, "truncated": false}
+```
+
+（标签、模板号、取值为示意，实际取自账套。）
+
+- **模板**：卡片号与 `meta/fields` 同一张登记表（质量单据是 `QM03`、`QM04`、`QM05`、`QM06` 等）。表头显示视图有模板号列（`IVTID`，质量、销售、采购单据；`VT_ID`，库存、应收应付单据）、值大于 0、且在 `vouchertemplates_lang` 里属于本卡片时用单据自己的模板；否则用卡片的缺省显示模板 `vouchers.DEF_ID`。自己的模板没有可见项时退到缺省模板。`vt_name` 是 `vouchertemplates_lang`（简体中文）的模板名，没有时为 null。
+- **字段**：模板行 `voucheritems` 里 `ShowIt=1` 的项，表头 `CardSection='T'`，表体 `'B'`。标签依次取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，都没有为 null。`name` 一律小写，与视图列名不分大小写匹配。显示视图里没有的模板项（例如存在扩展自定义项表里的 `chdefine*`）跳过，个数在 `skipped`；口令类列名同样跳过。
+- **顺序**：表头按版面——先按纵坐标 `COY` 分行（与该行第一项相差不超过 150 缇算同一行，模板设计器里同一行的控件常有一两百缇的错位），行内按横坐标 `COX`，再按 `TabIndex`。`TabIndex` 只是焦点顺序，与版面不一致（产品检验单默认模板的 `CCHKCONCLUSION` 的 `TabIndex` 为 0，却在第五行右侧），所以不用它排行。表体按网格列序：表体项的 `COY` 是列号（销售订单默认模板：`cinvcode` 2、`cinvname` 3、`cinvstd` 5、`iquantity` 9、`itaxunitprice` 13……），相同时按 `TabIndex`、`COX`。
+- **值**：表头取自 `vouchers.BTQName`、表体取自 `vouchers.BWQName`（如产品检验单 `QM_QProCheckB` / `QM_QProCheckT`），按卡片主键 `vouchers.VchTblPrimarykeyNames`（质量单据是 `id`）过滤；表体与表头相连的列取 `vouchers.BodyFKName`，没有时用同一主键列。表头另加 `vouchers.cDefWhere`（如 `cvouchtype='QM04'`）：只含该视图的列名、少数关键字（`and`、`or`、`not`、`null`、`is`、`in`、`like`、`between`）、单引号常量、数字和比较符，括号配对、列名后面不紧跟括号时才加，否则不加（主键已经定位到一张单据）。同一张表头表分几个类型的单据（收付款单、应收应付单、质量单据、形态转换等），先在表头表上按本类型的列表条件（与 `vouchers/list` 同一口径）核对这张单据，不属于本类型时 404，不靠视图或 `cDefWhere` 区分类型。表体行按该类型的表体行主键升序（在表体视图里时），否则按表体表的标识列，再否则按 `autoid`，最多 500 行，超过时 `truncated` 为 true。视图名、列名只来自 U8 元数据，只收字母、数字和下划线，加方括号拼进 SQL；值都走参数。
+- **格式**：`bit` 为 `true` / `false`；整数为整数；小数为 JSON 数字，不补尾部的 0；日期为 `yyyy-MM-dd`，带非零点时间的 `datetime` 为 `yyyy-MM-dd HH:mm:ss`；定长字符去掉尾部空格；null 和空白串为 null。
+- **枚举**：模板标为枚举（`IsEnum`、`EnumType`）且 `AA_Enum`（zh-CN）有取值的字段：表头项另带 `display`（按 `EnumCode` 找到的 `EnumName`，`bit` 列的编码可以是 `1` / `0` 或 `True` / `False`，找不到为 null），`value` 仍是原值；表体行直接给枚举名，找不到时给原值。
+- `code` 是卡片的单号列（`vouchers.ReceiptNOFieldName` 的表头部分），视图里没有时为该类型的单号列，再没有为 null。
+- **缓存**：卡片元数据（`vouchers` 一行、视图的列）、模板项和枚举取值按账套和年度缓存 10 分钟，改了显示模板最迟 10 分钟后生效；单据的值每次现读。
+
+错误：没有登记卡片、卡片没有表头显示视图或缺省模板时 400 `bad_request`「该单据类型没有显示模板」（`field` 为 `type`，没有卡片的类型在登录前就拒绝）；单据不存在或不属于本类型 404 `not_found`；发货单 / 退货单、到货单 / 采购退货单这两对同表类型，另一类型的单据 400（同 `vouchers/load`，§5）。
+
+已用产品检验单、来料检验单、来料 / 产品不良品处理单核对模板项、顺序和取值；其他有显示视图的类型按同一规则处理，未逐一核对。
+
+客户端命令 `voucher-view --type <类型> --id <主键>`；MCP 路由目录登记为只读。
+
+## 39. 显示模板结构 `meta/view`
+
+读路由。不读单据，给出一个单据类型（U8 卡片）的全部显示模板，以及每张模板上看得见的表头字段和表体列，取法、顺序和标签与 `vouchers/view`（§38）相同。调用方可以事先知道 `vouchers/view` 在各张模板下会给哪些字段，或按模板做界面。只查数据库，不调用 U8 组件。
+
+请求（公共字段之外）：`type`（单据类型，同 `vouchers/view`），不带 `id`。登录即可，与 `meta/fields` 一样不要求该类型的读取权限（不含单据数据）；字段权限拒绝的字段不出现，名字列在 `masked_fields`（遮蔽范围同 `vouchers/load`，§22）。
+
+响应：
+
+```json
+{"ok": true, "type": "qm_product_check", "card": "QM04", "default_vt": 354,
+ "templates": [{"vt_id": 354, "vt_name": "示例模板",
+                "head": [{"name": "ccheckcode", "label": "示例标题", "enum": false},
+                         {"name": "ibatchchkresult", "label": "示例标题", "enum": true}],
+                "columns": [{"name": "cchkguidename", "label": "示例标题", "enum": false}],
+                "skipped": 5},
+               {"vt_id": 30103, "vt_name": "示例模板", "head": [], "columns": [], "skipped": 0}]}
+```
+
+（标签、模板号为示意，实际取自账套。）
+
+- **模板**：`vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（`default_vt`；即使它的模式不是 0，`vouchers/view` 也用它兜底），其余按模板号升序。`vt_name` 是 `vouchertemplates_lang`（简体中文）的模板名，没有时为 null。产品检验单（`QM04`）在示例账套上是 354、30103、131162 三张，打印模板 554、20115、30105、131748 不出现。
+- **字段**：每张模板同 `vouchers/view`：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`，卡片显示视图里没有的项和口令类列名跳过（个数在该模板的 `skipped`），表头按版面行列、表体按网格列序，标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，`name` 一律小写。
+- **enum**：为 true 时 `vouchers/view` 会给该字段枚举名（表头项的 `display`，表体行直接给名）：模板标为枚举且 `AA_Enum`（zh-CN）有取值。
+- **字段权限**：全部模板的字段并在一起，按 `vouchers/load` 的同一遮蔽范围判断一次，被拒绝的字段从每张模板里去掉。
+- **缓存**：卡片元数据、模板清单、模板项和枚举取值按账套和年度缓存 10 分钟（与 `vouchers/view` 共用），改了显示模板最迟 10 分钟后生效。
+
+错误：没有登记卡片的类型在登录前 400 `bad_request`「该单据类型没有显示模板」（`field` 为 `type`，同 `vouchers/view`）；卡片没有表头显示视图或一张显示模板都没有时同样 400。
+
+客户端命令 `meta-view --type <类型>`；MCP 路由目录登记为只读。

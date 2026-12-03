@@ -245,6 +245,7 @@ namespace U8Co
             ReadOnlyExceptionSelfTest.Run();
             ReadOnlyVoucherOpsSelfTest.Run();
             ReadOnlyExceptionCallerSelfTest.Run();
+            ReadOnlyExceptionWorkflowSelfTest.Run();
         }
 
         static void CheckExceptionHealth()

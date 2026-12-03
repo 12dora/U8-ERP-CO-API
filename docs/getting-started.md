@@ -323,6 +323,8 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` `--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
 | `arc-get-many` | `--archive` `--codes C900001,C900002`（1 到 20 个） |
+| `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（`api-reference.md` §38） |
+| `meta-view` | `--type`。不读单据，列出该类型的全部显示模板和每张模板上看得见的表头字段、表体列（`api-reference.md` §39） |
 | `resolve` | `--item ARCHIVE=Q`（可重复，1 到 20 项，如 `--item customer=甲公司 --item inventory=示例存货X1`），可选 `--limit`（1 到 20）`--include-disabled` |
 | `idem-get` | `--route`（任一写路由的桥路径，如 `/v1/vouchers/create`）`--key`，可选 `--caller`（缺省按 `direct` 查询） |
 | `report-account-readiness` | 可选 `--as-of yyyy-MM-dd`。账套体检（第 7 节） |

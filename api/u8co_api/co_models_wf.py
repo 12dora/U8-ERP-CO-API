@@ -25,6 +25,9 @@ _QM_ONLY = ("限制", ("只接受四张质量单据（见 type）",))
 _NO_OPINION = ("限制", ("不能带 opinion",))
 _OPINION = ("用法", ("opinion 可省略，最长 500 字",))
 _OPINION_MUST = ("用法", ("opinion 必填，最长 500 字",))
+# 待办所在节点：取自实例所跑版本的 U8 流程定义。旧版桥不返回这两个字段时省略。
+_NODE_NAME = "节点显示名（U8 流程定义里的活动名称）；定义里找不到该节点时省略（API 响应不带 null 字段）"
+_MOBILE = "该节点是否在 U8 流程定义里带「移动审批」（推送到 U8 移动端）；定义里找不到该节点时为 false"
 # 审批流各路由的接口说明（co_table 登记）。
 WF_HELP = {
     "state": op_doc("查询审批状态：是否受控、当前节点和待办。", _QM_ONLY),
@@ -78,6 +81,8 @@ class CoPending(BaseModel):
     person: str = Field(description="人员编码")
     operator: str = Field(description="操作员编码")
     task_type: int = Field(description="任务类型。1 审批，4 弃审后重审，5 退回后重提")
+    node_name: str | None = Field(None, description=_NODE_NAME)
+    mobile: bool | None = Field(None, description=_MOBILE)
 
 
 class CoWf(BaseModel):
@@ -124,6 +129,8 @@ class CoTaskItem(BaseModel):
     created_at: str = Field(description="创建时间（待办到达时间）")
     title: str = Field("", description="待办标题，即 U8 消息中心显示的那一句")
     piid: str = Field("", description="流程实例标识，同 wf.instance.piid")
+    node_name: str | None = Field(None, description=_NODE_NAME)
+    mobile: bool | None = Field(None, description=_MOBILE)
 
 
 class CoLoadState(CoDocState):

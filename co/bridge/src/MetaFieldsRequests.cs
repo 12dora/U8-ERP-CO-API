@@ -2,7 +2,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 不带单据类型的两条读路由在 Requests.ApplyExtra 里的登录前校验：幂等结果查询（IdemGet）、字段说明（MetaFieldsReq）。
+    // 不带单据类型的两条读路由在 Requests.ApplyExtra 里的登录前校验：幂等结果查询（IdemGet）、字段说明（MetaFieldsReq）；
+    // 另定显示模板结构（MetaView）、兼容性自检的登录子系统。
     // 字段表在 RequestsSpecs 的 ExtraSpecs。
     internal static partial class Requests
     {
@@ -19,6 +20,12 @@ namespace U8Co
             if (path == MetaFieldsReq.Path)
             {
                 MetaFieldsReq.Parse(body);
+                item.SubId = MetaFieldsReq.Sub;
+                return true;
+            }
+            // 显示模板结构（MetaView）：type 已按单据类型校验，登录子系统同字段说明 AS。
+            if (path == MetaView.Path)
+            {
                 item.SubId = MetaFieldsReq.Sub;
                 return true;
             }

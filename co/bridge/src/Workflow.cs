@@ -100,7 +100,7 @@ namespace U8Co
             }
             string filter = TaskFilter(ctx);
             int other;
-            List<Dictionary<string, object>> tasks = WfState.Tasks(ctx.Conn, Person(ctx), filter, out other);
+            List<Dictionary<string, object>> tasks = WfState.Tasks(ctx.Conn, WfNodes.AccKey(ctx), Person(ctx), filter, out other);
             PermHook.Tasks(ctx, tasks);
             return TaskBody(ctx, tasks, other);
         }

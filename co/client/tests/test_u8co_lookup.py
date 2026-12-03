@@ -160,6 +160,35 @@ class BatchTests(unittest.TestCase):
             get_many_body(make_call(), "no_such_archive", ["A"])
 
 
+class ViewTests(unittest.TestCase):
+    def test_wire_body(self) -> None:
+        with _Running() as bridge:
+            U8CoClient(bridge.base_url, SECRET, timeout=5).voucher_view(make_call(7), "qm_product_check")
+            _assert_signed(self, bridge.capture)
+            self.assertEqual(bridge.capture["path"], "/u8co/v1/vouchers/view")
+            self.assertEqual(list(_sent(bridge)), _AUTH + ["type", "id"])
+            self.assertEqual((_sent(bridge)["type"], _sent(bridge)["id"]), ("qm_product_check", 7))
+
+    def test_rejects_without_calling(self) -> None:
+        client = U8CoClient("http://127.0.0.1:9/u8co", SECRET, timeout=1)
+        for call, kind in ((make_call(), "qm_product_check"), (make_call(7), "no_such_kind")):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                client.voucher_view(call, kind)
+
+    def test_meta_view_wire_body(self) -> None:
+        with _Running() as bridge:
+            U8CoClient(bridge.base_url, SECRET, timeout=5).meta_view(make_call(), "qm_product_check")
+            _assert_signed(self, bridge.capture)
+            self.assertEqual(bridge.capture["path"], "/u8co/v1/meta/view")
+            self.assertEqual(list(_sent(bridge)), _AUTH + ["type"])
+            self.assertEqual(_sent(bridge)["type"], "qm_product_check")
+
+    def test_meta_view_rejects_unknown_kind(self) -> None:
+        client = U8CoClient("http://127.0.0.1:9/u8co", SECRET, timeout=1)
+        with self.assertRaises(ValueError):
+            client.meta_view(make_call(), "no_such_kind")
+
+
 class CliTests(unittest.TestCase):
     def test_parse_helpers(self) -> None:
         self.assertEqual(parse_ids("3, 1"), [3, 1])
@@ -206,6 +235,34 @@ class CliTests(unittest.TestCase):
         argv = _argv("arc-get-many", "--archive", "customer", "--codes", "C1,C2")
         self.assertEqual(_run_main(argv, "get_many", _codes), 0)
         self.assertEqual(seen["codes"], ("customer", ["C1", "C2"]))
+
+    def test_main_wires_voucher_view(self) -> None:
+        seen: dict[str, Any] = {}
+
+        def _view(self: U8CoClient, call: U8Call, kind: str) -> dict[str, Any]:
+            seen["view"] = (kind, call.doc_id)
+            return {"ok": True, "head": [], "columns": [], "lines": []}
+
+        argv = _argv("voucher-view", "--type", "qm_incoming_check", "--id", "9")
+        self.assertEqual(_run_main(argv, "voucher_view", _view), 0)
+        self.assertEqual(seen["view"], ("qm_incoming_check", 9))
+        for extra in (("--type", "qm_incoming_check"), ("--id", "9")):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                _parser().parse_args(_argv("voucher-view", *extra))
+
+    def test_main_wires_meta_view(self) -> None:
+        seen: dict[str, Any] = {}
+
+        def _meta(self: U8CoClient, call: U8Call, kind: str) -> dict[str, Any]:
+            seen["meta"] = (kind, call.doc_id)
+            return {"ok": True, "templates": []}
+
+        argv = _argv("meta-view", "--type", "qm_product_check")
+        self.assertEqual(_run_main(argv, "meta_view", _meta), 0)
+        self.assertEqual(seen["meta"], ("qm_product_check", None))
+        for extra in ((), ("--type", "qm_product_check", "--id", "9")):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                _parser().parse_args(_argv("meta-view", *extra))
 
 
 if __name__ == "__main__":

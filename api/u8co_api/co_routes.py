@@ -21,6 +21,7 @@ from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单、取消制单
 from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
+from u8co_api.co_routes_view import VIEW_ROUTES  # 按显示模板读取单据
 from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
 from u8co_api.co_routes_fa_change import FA_CHANGE_ROUTES  # 固定资产变动单新增
@@ -59,6 +60,7 @@ POST_ROUTES = (
     + GL_ARC_ROUTES
     + REPORT_ROUTES
     + ATTACH_ROUTES
+    + VIEW_ROUTES
     + NOTES_READ_ROUTES
     + NOTES_REG_ROUTES
     + NOTES_PROC_ROUTES

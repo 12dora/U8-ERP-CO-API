@@ -9,6 +9,7 @@ from co.e2e.casespec.assertutil import (
     dig,
     history_actions,
     instance_off,
+    node_fields,
     status_known,
     task_hit,
 )
@@ -53,6 +54,14 @@ def _off(payload: dict, _view: View) -> str:
     return ""
 
 
+def _pending_nodes(payload: dict, _view: View) -> str:
+    return node_fields(payload, "wf.pending")
+
+
+def _task_nodes(payload: dict, _view: View) -> str:
+    return node_fields(payload, "tasks")
+
+
 def _head(payload: dict, _view: View) -> str:
     head = payload.get("head")
     if isinstance(head, dict) and head:
@@ -83,6 +92,8 @@ _SPECIAL = {
     "history#actions": _actions,
     "tasks#type5": _type5,
     "instance#off": _off,
+    "wf.pending#nodes": _pending_nodes,
+    "tasks#nodes": _task_nodes,
     "head#nonempty": _head,
     "code#prefix": _prefix,
     "generated#types": _generated,

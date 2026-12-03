@@ -116,12 +116,16 @@ namespace U8Co
             }
         }
 
-        // 审计 action（ActionExtra 调用）：字段说明 meta_fields、权限快照 perm_snapshot、权限评估 perm_evaluate、兼容性自检 compat_check；其他路由返回 null。
+        // 审计 action（ActionExtra 调用）：字段说明 meta_fields、显示模板结构 meta_view、权限快照 perm_snapshot、权限评估 perm_evaluate、兼容性自检 compat_check；其他路由返回 null。
         static string MetaReadAction(string path)
         {
             if (path == MetaFieldsReq.Path)
             {
                 return MetaFieldsReq.Action;
+            }
+            if (path == MetaView.Path)
+            {
+                return MetaView.Action;
             }
             if (path == PermSnapshot.Path)
             {

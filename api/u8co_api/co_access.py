@@ -187,6 +187,9 @@ ACCESS = {
     "co:reports/uap/run": READ,
     "co:gl/vouchers/attachments/list": READ,
     "co:vouchers/attachments/list": READ,
+    # 按显示模板读取单据、显示模板结构。
+    "co:vouchers/view": READ,
+    "co:meta/view": READ,
     # 字段元数据。
     "co:meta": READ,
     # U8 兼容性自检：状态（不登录）、立即检查（登录一次）。

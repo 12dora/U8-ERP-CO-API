@@ -16,6 +16,7 @@ from co.e2e.casespec.assertutil import (
     judge_verifier,
     long_opinion,
     multiple_qty,
+    node_fields,
     sql_cells,
     task_hit,
 )
@@ -165,6 +166,18 @@ class AssertTests(unittest.TestCase):
             view,
         )
         self.assertEqual(status, "FAIL", detail)
+
+    def test_pending_node_fields(self) -> None:
+        view = View("6117", "P:QZ", "2026-09-27", "操作员甲")
+        good = {"wf": {"pending": [{"node_name": "示例审批", "mobile": True}, {"node_name": None, "mobile": False}]}}
+        self.assertEqual(node_fields(good, "wf.pending"), "ok")
+        self.assertEqual(match_checks(good, (("wf.pending#nodes", "ok"),), view)[0], "PASS")
+        self.assertEqual(node_fields({"wf": {"pending": []}}, "wf.pending"), "ok")
+        self.assertEqual(node_fields({"wf": {"pending": [{"mobile": False}]}}, "wf.pending"), "0:node_name")
+        self.assertEqual(node_fields({"tasks": [{"node_name": "x", "mobile": "1"}]}, "tasks"), "0:mobile")
+        self.assertEqual(node_fields({"tasks": [{"node_name": 1, "mobile": True}]}, "tasks"), "0:node_name")
+        status, _detail = match_checks({"tasks": None}, (("tasks#nodes", "ok"),), view)
+        self.assertEqual(status, "FAIL")
 
 
 class CaseShapeTests(unittest.TestCase):

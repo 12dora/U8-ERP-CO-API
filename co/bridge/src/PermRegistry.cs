@@ -22,6 +22,10 @@ namespace U8Co
             Requests.GlRoot + "load", Requests.GlRoot + "list", Requests.ArcRoot + "get", Requests.ArcRoot + "list",
             // 凭证附件（权限同凭证读取 "gl"）、单据附件（同该类型的读取 voucher:<type>）。
             GlAttach.Path, VoucherAttach.Path,
+            // 按显示模板读取单据（VoucherView）：同该类型的读取 voucher:<type>。
+            VoucherView.Path,
+            // 显示模板结构（MetaView，PermRegistryPerm.cs）：登录即可；字段权限在处理函数里按 vouchers/load 的范围遮。
+            MetaView.Path,
             // 名称解析：按每项的档案逐项查权限（PermRegistryResolve，PermGate 整体放过）。
             ArcResolve.Path,
             // 单据搜索、单据批量读取（同该类型的 voucher:<type>）、档案批量读取（同 archives/get 的 archive:<档案>）。
@@ -78,6 +82,8 @@ namespace U8Co
         static readonly HashSet<string> TypedPaths = new HashSet<string>(StringComparer.Ordinal)
         {
             Load, Requests.ListPath, WfRoot + "state", WfRoot + "history", VoucherAttach.Path,
+            // 按显示模板读取单据。
+            VoucherView.Path,
             // 单据搜索、单据批量读取。
             VoucherSearch.Path, LoadMany.Path
         };

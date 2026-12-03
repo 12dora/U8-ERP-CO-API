@@ -134,6 +134,8 @@ namespace U8Co
             LoadManySelfTest.Run();
             // 字段说明（MetaFieldsSelfTest）。
             MetaFieldsSelfTest.Run();
+            // 按显示模板读取单据 vouchers/view（VoucherViewSelfTest）。
+            VoucherViewSelfTest.Run();
             GlPostSelfTest.Run();
             // 期初记账 openings/post（OpeningPostSelfTest）。
             OpeningPostSelfTest.Run();

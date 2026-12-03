@@ -22,6 +22,10 @@ namespace U8Co
             map.Add(VoucherSoDefines.Path, VoucherSoDefines.GuardKind);
             map.Add(VoucherChange.Path, VoucherChange.GuardKind);
             map.Add(StockPosClear.Path, StockPosClear.GuardKind);
+            // 按显示模板读取：没有卡片（显示模板）的类型 400。
+            map.Add(VoucherView.Path, VoucherView.GuardKind);
+            // 显示模板结构：同上。
+            map.Add(MetaView.Path, VoucherView.GuardKind);
             return map;
         }
 

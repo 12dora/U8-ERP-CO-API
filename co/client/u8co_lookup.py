@@ -1,4 +1,5 @@
-"""字段标签（meta/fields）、单据搜索（vouchers/search）、批量读取（vouchers/load_many、archives/get_many）。混入 U8CoClient。
+"""字段标签（meta/fields）、单据搜索（vouchers/search）、批量读取（vouchers/load_many、archives/get_many）、
+按显示模板读取（vouchers/view）、显示模板结构（meta/view）。混入 U8CoClient。
 
 都是读路由，要登录（账套、口令）。字段标签按账套的单据模板取，客户改过的自定义项名称、必填也会反映出来。
 load_many 一次 1 到 20 张；逐张用 COM 读取的类型桥只收 5 张（400 field=ids），这一点由桥判断，客户端不另列清单。
@@ -199,3 +200,20 @@ class U8CoLookupMixin:
     def get_many(self, call: U8Call, archive: str, codes: object) -> dict[str, Any]:
         """一次读几条档案。items 按请求顺序：archives/get 的正文，或 {code, error}。"""
         return self.call("/v1/archives/get_many", get_many_body(call, archive, codes))
+
+    def voucher_view(self, call: U8Call, kind: str) -> dict[str, Any]:
+        """按 U8 显示模板读一张单据（call.doc_id）：vt_id、vt_name，head 每项 name、label、value（枚举另有 display），
+        columns 与 lines 是表体列和行；视图里没有的模板项记在 skipped。"""
+        from co.client.u8co_client import _typed  # 延迟导入：u8co_client 混入本类
+
+        return self.call("/v1/vouchers/view", _typed(call, kind, _ALL_KINDS))
+
+    def meta_view(self, call: U8Call, kind: str) -> dict[str, Any]:
+        """显示模板结构（不读单据，不用 call.doc_id）：card、default_vt，templates 缺省在前，每张 vt_id、vt_name、
+        head / columns（每项 name、label、enum，同 vouchers/view 的顺序和标签）、skipped。"""
+        from co.client.u8co_client import _kind  # 延迟导入：u8co_client 混入本类
+
+        _kind(kind, _ALL_KINDS)
+        fields = _common(call)
+        fields["type"] = kind
+        return self.call("/v1/meta/view", fields)

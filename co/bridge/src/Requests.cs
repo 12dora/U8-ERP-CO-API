@@ -44,6 +44,10 @@ namespace U8Co
             new string[] { "/u8co/v1/workflow/resubmit", "type", "id" },
             // 单据附件列表（VoucherAttach，只读）。
             new string[] { VoucherAttach.Path, "type", "id" },
+            // 按显示模板读取单据（VoucherView，只读）。
+            new string[] { VoucherView.Path, "type", "id" },
+            // 显示模板结构（MetaView，只读，不带 id）。
+            new string[] { MetaView.Path, "type" },
             // 销售订单 / 采购订单锁定、解锁（RequestsLock、VoucherLock）。
             new string[] { LockPath, "type", "id", "action" },
             // 应收 / 应付核销（RequestsWriteoff、ArapWriteoff）。

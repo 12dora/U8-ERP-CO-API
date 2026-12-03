@@ -172,7 +172,7 @@ namespace U8Co
 
         static bool NoIdExtra(string path)
         {
-            return Typeless(path) || path == ListPath || path == VoucherSearch.Path || path == LoadMany.Path;
+            return Typeless(path) || path == ListPath || path == VoucherSearch.Path || path == LoadMany.Path || path == MetaView.Path;
         }
 
         static bool IsGl(string path)

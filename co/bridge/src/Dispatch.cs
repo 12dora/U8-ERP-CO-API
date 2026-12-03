@@ -79,6 +79,19 @@ namespace U8Co
             return handler(ctx);
         }
 
+        // 审批流：状态、历史、待办（读），提交 / 撤回 / 同意 / 不同意 / 退回 / 弃审 / 重提（写）。
+        static void AddWorkflow(Dictionary<string, Handler> map)
+        {
+            map.Add("/u8co/v1/workflow/state", Workflow.State);
+            map.Add("/u8co/v1/workflow/history", Workflow.History);
+            map.Add("/u8co/v1/workflow/tasks", Workflow.Tasks);
+            foreach (string action in new string[] { "submit", "withdraw", "approve", "disagree", "return", "abandon", "resubmit" })
+            {
+                string op = action;
+                map.Add("/u8co/v1/workflow/" + op, delegate(WorkContext ctx) { return Workflow.Run(ctx, op); });
+            }
+        }
+
         static Dictionary<string, Handler> BuildMap()
         {
             Dictionary<string, Handler> map = new Dictionary<string, Handler>();
@@ -94,16 +107,7 @@ namespace U8Co
             // 受控 SQL 的单据表头修正、取消货位（DispatchFixes.cs）；销售订单 / 采购订单锁定、解锁（VoucherLock）。
             AddFixes(map);
             map.Add(Requests.LockPath, VoucherLock.Run);
-            map.Add("/u8co/v1/workflow/state", Workflow.State);
-            map.Add("/u8co/v1/workflow/history", Workflow.History);
-            map.Add("/u8co/v1/workflow/tasks", Workflow.Tasks);
-            map.Add("/u8co/v1/workflow/submit", delegate(WorkContext ctx) { return Workflow.Run(ctx, "submit"); });
-            map.Add("/u8co/v1/workflow/withdraw", delegate(WorkContext ctx) { return Workflow.Run(ctx, "withdraw"); });
-            map.Add("/u8co/v1/workflow/approve", delegate(WorkContext ctx) { return Workflow.Run(ctx, "approve"); });
-            map.Add("/u8co/v1/workflow/disagree", delegate(WorkContext ctx) { return Workflow.Run(ctx, "disagree"); });
-            map.Add("/u8co/v1/workflow/return", delegate(WorkContext ctx) { return Workflow.Run(ctx, "return"); });
-            map.Add("/u8co/v1/workflow/abandon", delegate(WorkContext ctx) { return Workflow.Run(ctx, "abandon"); });
-            map.Add("/u8co/v1/workflow/resubmit", delegate(WorkContext ctx) { return Workflow.Run(ctx, "resubmit"); });
+            AddWorkflow(map);
             AddOps(map, Requests.GlRoot, GlOps, GlRoutes.Handle);
             AddOps(map, Requests.ArcRoot, ArcOps, ArcRoutes.Handle);
             // 名称解析（ArcResolve）、幂等结果查询（IdemGet），都是读路由。
@@ -129,6 +133,8 @@ namespace U8Co
             // 凭证附件、单据附件列表（只读，GlAttach、VoucherAttach）。
             map.Add(GlAttach.Path, GlAttach.Handle);
             map.Add(VoucherAttach.Path, VoucherAttach.Handle);
+            // 按显示模板读取单据、显示模板结构（只读，DispatchViews.cs）。
+            AddViews(map);
             // 应收 / 应付核销（ArapWriteoff）。
             map.Add(Requests.WriteoffPath, ArapWriteoff.Run);
             // 取消核销（ArapUnwriteoff）。

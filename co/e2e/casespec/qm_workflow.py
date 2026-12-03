@@ -18,13 +18,15 @@ from co.e2e.casespec.steps_sql import step_sql
 _QM = (("type", "qm_product_check"), ("id", "$id"))
 _OPINION = _QM + (("opinion", "回归"),)
 REST_OP = "wf_qm04_rest"
+# 待办上的节点名和移动审批标记：只核对类型（node_name 字符串或 null，mobile 布尔），值取决于账套的审批流定义。
+_NODES = ("wf.pending#nodes", "ok")
 
 
 def _open() -> tuple[Step, ...]:
     return (
         call("/v1/workflow/state", _QM, (("wf.status", "not_submitted"),)),
         # 首环节待审人数取决于账套的审批流定义，只要求至少一人。
-        call("/v1/workflow/submit", _QM, (("wf.status", "in_approval"), ("wf.pending#len", "$gt0"))),
+        call("/v1/workflow/submit", _QM, (("wf.status", "in_approval"), ("wf.pending#len", "$gt0"), _NODES)),
         call("/v1/workflow/submit", _QM, (), 409, "already_submitted"),
         call("/v1/workflow/approve", _QM, (), 409, "not_current_approver"),
         sql_step("shape", "1"),
@@ -39,7 +41,7 @@ def _middle() -> tuple[Step, ...]:
         call("/v1/workflow/abandon", _QM),
         sql_step("shape", "1"),
         call("/v1/workflow/return", _OPINION, (returned,)),
-        call("/v1/workflow/tasks", (("type", "qm_product_check"),), (("tasks#type5", "5"),)),
+        call("/v1/workflow/tasks", (("type", "qm_product_check"),), (("tasks#type5", "5"), ("tasks#nodes", "ok"))),
         call("/v1/workflow/resubmit", _QM),
         sql_step("shape", "1"),
         call("/v1/workflow/approve", _QM),
@@ -111,7 +113,7 @@ def _withdraw() -> CaseSpec:
 
 def _readonly(name: str, title: str, need: str, kind: str, optional: bool = False) -> CaseSpec:
     fields = (("type", kind), ("id", "$id"))
-    step = call("/v1/workflow/state", fields, (("wf.status", "$status"),))
+    step = call("/v1/workflow/state", fields, (("wf.status", "$status"), _NODES))
     return CaseSpec(name, title, (need,), (step,), True, optional)
 
 

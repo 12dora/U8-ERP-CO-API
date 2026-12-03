@@ -68,7 +68,7 @@ KNOWN_CONCAT_SITES = {
     "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcSale.cs": 2, "StockGen.cs": 3, "StockGenSale.cs": 2,
     "StockMisc.cs": 2, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "UapRun.cs": 1, "UapTable.cs": 12,
     "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 1, "VoucherSearchSql.cs": 2,
-    "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "WfSql.cs": 1,
+    "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "VoucherViewSql.cs": 2, "WfSql.cs": 1,
 }
 
 # EXTRA_OBJECTS 里允许不以整串常量出现的名字：代码按 <表头表>_extradefine 拼出来（QmEditLoad.Extra），要求表头表名常量仍在源码里。

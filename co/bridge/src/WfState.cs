@@ -39,7 +39,7 @@ namespace U8Co
             snap.VerifyState = WfText.Num(head, "verify_state");
             snap.VerifyNew = WfText.Num(head, "verify_state_new");
             snap.ReturnCount = WfText.Num(head, "return_count");
-            snap.Pending = Pending(conn, kind, id);
+            snap.Pending = Pending(conn, kind, id, new WfNodeLookup(conn, WfNodes.AccKey(ctx)));
             Dictionary<string, object> instance = Instance(conn, kind, id, out snap.Running);
             snap.AbandonCount = AbandonCount(conn, kind.BizObjectId, id, Person(ctx));
             snap.Wf = Shape(snap, head, instance);
@@ -81,7 +81,7 @@ namespace U8Co
             return list;
         }
 
-        internal static List<Dictionary<string, object>> Tasks(object conn, string person, string bizFilter, out int other)
+        internal static List<Dictionary<string, object>> Tasks(object conn, string acc, string person, string bizFilter, out int other)
         {
             if (person == null || person.Trim().Length == 0)
             {
@@ -89,7 +89,7 @@ namespace U8Co
                 return new List<Dictionary<string, object>>();
             }
             List<Dictionary<string, object>> rows = Rows.Query(conn, WfSql.TaskSql(), new object[] { person }, 2000);
-            return MapTasks(rows, bizFilter, out other);
+            return MapTasks(rows, bizFilter, new WfNodeLookup(conn, acc), out other);
         }
 
         static Dictionary<string, object> Shape(WfSnap snap, Dictionary<string, object> head, Dictionary<string, object> instance)
@@ -143,14 +143,17 @@ namespace U8Co
             return inst;
         }
 
-        static List<Dictionary<string, object>> Pending(object conn, VoucherKind kind, int id)
+        static List<Dictionary<string, object>> Pending(object conn, VoucherKind kind, int id, WfNodeLookup nodes)
         {
             List<Dictionary<string, object>> rows = Rows.Query(conn, WfSql.PendingSql(), new object[] { id, kind.BizObjectId }, 200);
             List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
             if (rows == null) return list;
             for (int i = 0; i < rows.Count; i++)
             {
-                list.Add(PendingRow(rows[i]));
+                Dictionary<string, object> item = PendingRow(rows[i]);
+                // 节点显示名和是否推送 U8 移动审批，取自实例所跑版本的流程定义（WfNodes）。
+                nodes.Apply(item, rows[i]);
+                list.Add(item);
             }
             return list;
         }
@@ -204,7 +207,7 @@ namespace U8Co
             }
         }
 
-        static List<Dictionary<string, object>> MapTasks(List<Dictionary<string, object>> rows, string bizFilter, out int other)
+        static List<Dictionary<string, object>> MapTasks(List<Dictionary<string, object>> rows, string bizFilter, WfNodeLookup nodes, out int other)
         {
             other = 0;
             List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
@@ -213,7 +216,9 @@ namespace U8Co
             for (int i = 0; i < rows.Count; i++)
             {
                 Dictionary<string, object> mapped = MapTask(rows[i], names, bizFilter, ref other);
-                if (mapped != null) list.Add(mapped);
+                if (mapped == null) continue;
+                nodes.Apply(mapped, rows[i]);
+                list.Add(mapped);
             }
             return list;
         }

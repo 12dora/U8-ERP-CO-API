@@ -19,6 +19,7 @@ INFRA = (
     "DispatchRoutes.cs",  # 写闸门自检用的路由表访问器
     "DispatchMore.cs",  # Dispatch.Handle 的后段分派：每个请求都先经它（库存期初、退货申请单），返回 null 再走路由表
     "DispatchFixes.cs",  # Dispatch.Handle 路由表的受控 SQL 单据表头修正段（head_fix、so_defines 的登记）
+    "DispatchViews.cs",  # Dispatch 路由表的显示模板段（vouchers/view、meta/view 的登记）
     "DispatchLedger.cs",  # Dispatch 路由表的账务处理段（坏账、期初、月末结账、存货核算、自动转账的登记）
     "DocLocks.cs",
     "DomRows*.cs",
@@ -49,6 +50,7 @@ INFRA = (
     "ReadOnlyGate*.cs",  # 只读账套：所有写路由登录前、出队后都经过它
     "ReadOnlyException*.cs",  # 只读例外的用例(从 ReadOnlyGateSelfTest 拆出)
     "ReadOnlyVoucherOps*.cs",  # 只读例外 type=vouchers 的 (op, voucher) 登记表：只读账套上的单据写都经过它
+    "ReadOnlyWorkflowOps.cs",  # 只读例外 type=workflow 的 (op, voucher)：只读账套上的审批同意 / 不同意经过它
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
     "SqlRead.cs",
