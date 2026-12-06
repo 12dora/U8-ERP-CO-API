@@ -153,6 +153,8 @@ class RegistryTests(unittest.TestCase):
             self.assertIn("voucher-tax-fix", select_changed([path], names), path)
 
     def test_pinned_on_ref_and_every_prod_lane(self) -> None:
+        if not _SHARDS.is_file():
+            self.skipTest("没有私有 shards.json")
         shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
         self.assertIn("voucher-tax-fix", shards["lanes"]["ref"])
         self.assertIn("voucher-tax-fix", shards["lane_classes"]["prod"]["everywhere"])
