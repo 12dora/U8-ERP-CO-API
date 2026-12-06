@@ -12,7 +12,15 @@ from typing import Any, Literal
 from pydantic import Field, StrictBool, StrictInt, field_validator
 
 from u8co_api.co_clock import login_defaults
-from u8co_api.co_models_mgmt import META_OPTIONAL, META_REQUIRED, META_SKIP, MgmtIn, mgmt_doc
+from u8co_api.co_models_mgmt import (
+    COMPARE_RULES,
+    META_OPTIONAL,
+    META_REQUIRED,
+    META_SKIP,
+    MgmtCompareIn,
+    MgmtIn,
+    mgmt_doc,
+)
 from u8co_api.co_models_gl import DATE
 from u8co_api.co_models_reports import Word
 
@@ -46,7 +54,7 @@ CLASS_GRADE_DOC = (
 INV_CLASS_DOC = "存货分类编码前缀（含下级）：只统计存货分类编码以它开头的存货"
 
 
-class MgmtSalesIn(MgmtIn):
+class MgmtSalesIn(MgmtCompareIn):
     group_by: list[SalesDim] = Field(
         default_factory=lambda: ["customer"],
         max_length=6,
@@ -197,6 +205,12 @@ SALES_HELP = mgmt_doc(
         "合并且按存货分组时，只按对照里的存货相加（编码相同不等于同一存货），没有对照的列在 unmapped",
         "合并但不按存货分组时，rows 是各账套去掉内部客户后的行（带 acc）",
         "客户、业务员、部门编码不跨账套合并",
+        "concentration（各账套和合并数）：按收入的 top5_pct、top10_pct、hhi（份额平方和，0 到 10000）、groups（组数）；"
+        "只在 group_by 恰为一个非期间维度时给，否则 null；合并数只在按客户分组时给",
+        "集中度覆盖全部组：top 之外的组只知道 others 的合计和组数，按均分估算（hhi 为下限），此时 exact 为 false",
+        "compare 给出对比期间：各账套和合并数另有 compare（totals 的 qty、revenue、cogs、gross 与按分组键对上的 rows，"
+        "每项 current、previous、delta、delta_pct）；rows 按各自返回的组对齐，只在一侧列出的组另一侧记 0",
+        *COMPARE_RULES,
     ),
 )
 ARAP_SUMMARY = "经营管理：应收应付与账期"

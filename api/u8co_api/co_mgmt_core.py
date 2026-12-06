@@ -47,6 +47,7 @@ __all__ = [
     "account_error",
     "begin_mgmt",
     "cache_of",
+    "cache_parts",
     "cached",
     "dec",
     "envelope",
@@ -228,22 +229,27 @@ def ratio(numerator: Decimal, denominator: Decimal, scale: Decimal = _HUNDRED) -
     return float((numerator * scale / denominator).quantize(_PCT))
 
 
-def serve(request, caller: Caller, action: str, body: MgmtYearIn, compute: Callable[[MgmtRun], dict]) -> dict:
-    """完整的一次经营管理请求：begin_mgmt → 缓存 → compute → 响应信封。"""
-    run = begin_mgmt(request, caller, action, body)
-    warnings = meta_warnings(run)
-    accounts_meta = {acc: (result.body or {}) if result.ok else None for acc, result in run.meta.items()}
-    key_parts = {
+def cache_parts(request, caller: Caller, action: str, body: MgmtYearIn) -> dict[str, Any]:
+    """缓存键里除水位以外的部分：路由、账套、参数、期间，以及调用方和各账套登录（含口令）的 HMAC——
+    换人、换口令都换键，口令不对读不到别人的缓存。"""
+    return {
         "action": action,
         "logins": sorted(f"{login.acc}={login.operator}" for login in body.logins),
         "params": body.cache_params(),
         "periods": list(body.period_range() or ()) or None,
-        # 调用方和各账套登录（含口令）的 HMAC：换人、换口令都换键，口令不对读不到别人的缓存。
         "who": _who(request, caller),
         "creds": sorted(
             credential_mark(login.acc, login.operator, login.password, login.year, login.date) for login in body.logins
         ),
     }
+
+
+def serve(request, caller: Caller, action: str, body: MgmtYearIn, compute: Callable[[MgmtRun], dict]) -> dict:
+    """完整的一次经营管理请求：begin_mgmt → 缓存 → compute → 响应信封。"""
+    run = begin_mgmt(request, caller, action, body)
+    warnings = meta_warnings(run)
+    accounts_meta = {acc: (result.body or {}) if result.ok else None for acc, result in run.meta.items()}
+    key_parts = cache_parts(request, caller, action, body)
     value, info = cached(key_parts, accounts_meta, lambda: finish(run, compute(run)), cache_of(request.app))
     request.state.mgmt_audit["cache_hit"] = info["hit"]
     return envelope(run, value, warnings, info)

@@ -14,6 +14,8 @@ from typing import Any
 
 from u8co_api.co_ic_aggregate import plain, unmapped_entry
 from u8co_api.co_ic_core import FanResult, IcGroup
+from u8co_api.co_mgmt_compare import sales_diff, with_compare
+from u8co_api.co_mgmt_concentration import account_concentration, group_count, merged_concentration
 from u8co_api.co_mgmt_core import (
     MASKED,
     MGMT_BRIDGE,
@@ -44,7 +46,12 @@ Sums = dict[str, Decimal | None]
 
 
 def run_sales(request, caller, action: str, _bridge_path: str, body: MgmtSalesIn) -> dict[str, Any]:
-    return serve(request, caller, action, body, lambda run: compute_sales(run, body))
+    return serve(request, caller, action, body, lambda run: with_compare(run, body, compute_sales, sales_diff, _prior))
+
+
+def _prior(run: MgmtRun, body: MgmtSalesIn) -> dict[str, Any]:
+    # 对比期间用不上 ic_totals：不送 ic_customers，桥不必多扫一遍。
+    return compute_sales(run, body, ic=False)
 
 
 def sales_params(body: MgmtSalesIn, group_by: list[str] | None = None, top: int | None = None) -> dict[str, Any]:
@@ -81,8 +88,9 @@ def fetch_sales(run: MgmtRun, body: MgmtSalesIn, partners: dict[str, dict[str, s
     return results, [f"账套 {acc} 的桥不认识 ic_customers（请先升级桥），ic_totals 不可用" for acc in old]
 
 
-def compute_sales(run: MgmtRun, body: MgmtSalesIn) -> dict[str, Any]:
-    partners, warnings = plan_partners(run, run.ok_accs)
+def compute_sales(run: MgmtRun, body: MgmtSalesIn, ic: bool = True) -> dict[str, Any]:
+    """ic 为 False 时不标关联方、不取 ic_totals（对比期间用）。"""
+    partners, warnings = plan_partners(run, run.ok_accs) if ic else ({acc: {} for acc in run.ok_accs}, [])
     results, old_bridge = fetch_sales(run, body, partners)
     warnings += old_bridge + report_failures(results)
     by_account: dict[str, dict] = {}
@@ -96,6 +104,7 @@ def compute_sales(run: MgmtRun, body: MgmtSalesIn) -> dict[str, Any]:
         mark_rows(rows_of(found), partners[acc])
         by_account[acc] = {"ok": True, **{key: value for key, value in found.items() if key != "ok"}}
         by_account[acc]["ic_totals"] = ic_totals_of(found)
+        by_account[acc]["concentration"] = account_concentration(body.group_by, found, rows_of(found))
         if found.get("sa_enabled") is False:
             warnings.append(f"账套 {acc} 没有启用销售管理，销售统计为空")
     out: dict[str, Any] = {"by_account": by_account, "warnings": warnings, "complete": len(bodies) == len(results)}
@@ -186,9 +195,13 @@ def consolidate_sales(run: MgmtRun, body: MgmtSalesIn, bodies: dict[str, dict]) 
         if "customer" not in body.group_by:
             notes.append(NOTE_ITEM_IC)
     else:
-        rows, unmapped = _plain_rows(group, body, bodies), []
+        rows, unmapped = _plain_rows(group, bodies), []
     merged = measures(totals)
-    consolidated = {"totals": plain(merged), "rows": plain(rows), "unmapped": unmapped}
+    consolidated = {"totals": plain(merged), "rows": plain(rows[: body.top]), "unmapped": unmapped}
+    groups = sum(group_count(found, rows_of(found)) for found in bodies.values()) - len(eliminations)
+    # 集中度按客户时用按客户读到的行（有 others 时是 500 组的补读），比 top 截断的主查询多。
+    wide = _plain_rows(group, {acc: {"rows": found[0]} for acc, found in ic_rows.items()})
+    consolidated["concentration"] = merged_concentration(body.group_by, merged["revenue"], wide, groups)
     masked = masked_union(bodies.values(), *_masked_names(merged))
     if masked:
         consolidated[MASKED] = masked
@@ -308,7 +321,8 @@ def _finish(slot: dict) -> dict:
     return out
 
 
-def _plain_rows(group: IcGroup, body: MgmtSalesIn, bodies: dict[str, dict]) -> list[dict]:
+def _plain_rows(group: IcGroup, bodies: dict[str, dict]) -> list[dict]:
+    """各账套去掉内部客户后的行（带 acc），按收入降序，不截断（调用方取前 top 个，集中度用全部）。"""
     accs = list(bodies)
     rows = [
         {"acc": acc, **row}
@@ -317,4 +331,4 @@ def _plain_rows(group: IcGroup, body: MgmtSalesIn, bodies: dict[str, dict]) -> l
         if not _is_ic(group, acc, row, accs)
     ]
     rows.sort(key=lambda row: -dec(row.get("revenue")))
-    return rows[: body.top]
+    return rows

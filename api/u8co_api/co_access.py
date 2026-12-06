@@ -221,6 +221,9 @@ ACCESS = {
     "co:mgmt/arap": MGMT,
     "co:mgmt/cash_stock": MGMT,
     "co:mgmt/overview": MGMT,
+    "co:mgmt/bs": MGMT,
+    "co:mgmt/ratios": MGMT,
+    "co:mgmt/ops": MGMT,
     # 当前操作员自己的有效权限（与桥过滤数据用的是同一份）；查别的操作员的权限另有一级。
     "co:perm/snapshot": READ,
     "co:perm/evaluate": PERM_EVALUATE,

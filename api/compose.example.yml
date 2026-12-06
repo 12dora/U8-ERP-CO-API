@@ -21,6 +21,8 @@ services:
       # U8CO_IC_MAP_FILE: /config/u8co-ic-map.json
       # 可选：经营管理利润表行定义，没设时用内置的通用一级科目定义。
       # U8CO_MGMT_LINES_FILE: /config/u8co-mgmt-lines.json
+      # 可选：经营管理资产负债表行定义，没设时用内置的通用一级科目定义。
+      # U8CO_MGMT_BS_LINES_FILE: /config/u8co-mgmt-bs-lines.json
       # 可选：调用统计的库文件，配合下面的 ./data 卷（先 mkdir -p data && chown 10001 data），没设时不统计。
       # U8CO_STATS_DB: /data/stats.db
     secrets:
@@ -32,6 +34,7 @@ services:
       # - ./config/u8co-write-policy.json:/config/u8co-write-policy.json:ro
       # - ./config/u8co-ic-map.json:/config/u8co-ic-map.json:ro
       # - ./config/u8co-mgmt-lines.json:/config/u8co-mgmt-lines.json:ro
+      # - ./config/u8co-mgmt-bs-lines.json:/config/u8co-mgmt-bs-lines.json:ro
       # - ./data:/data
     ports:
       # 只绑本机；对外请放在反向代理（TLS）后面。

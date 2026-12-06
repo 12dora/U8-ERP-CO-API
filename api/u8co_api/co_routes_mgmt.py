@@ -9,11 +9,14 @@ from __future__ import annotations
 from typing import Any
 
 from u8co_api.co_mgmt_arap import ARAP_PATH, run_arap
+from u8co_api.co_mgmt_bs import run_bs
 from u8co_api.co_mgmt_cash import CASH_PATH, run_cash_stock
 from u8co_api.co_mgmt_core import META_PATH, MGMT_BRIDGE, begin_mgmt, envelope, finish, report_failures
 from u8co_api.co_mgmt_cache import public_meta
+from u8co_api.co_mgmt_ops import OPS_PATH, run_ops
 from u8co_api.co_mgmt_overview import run_overview
 from u8co_api.co_mgmt_pnl import PNL_PATH, run_pnl
+from u8co_api.co_mgmt_ratios import run_ratios
 from u8co_api.co_mgmt_sales import SALES_PATH, run_sales
 from u8co_api.co_models_mgmt import (
     META_HELP,
@@ -38,6 +41,8 @@ from u8co_api.co_models_mgmt_reports import (
     MgmtOverviewIn,
     MgmtSalesIn,
 )
+from u8co_api.co_models_mgmt_fin import BS_HELP, BS_SUMMARY, RATIOS_HELP, RATIOS_SUMMARY, MgmtBsIn, MgmtRatiosIn
+from u8co_api.co_models_mgmt_ops import OPS_HELP, OPS_SUMMARY, MgmtOpsIn
 from u8co_api.co_table import CoRoute
 
 TAG_MGMT = "经营管理"
@@ -81,4 +86,9 @@ MGMT_ROUTES = (
     mgmt_route(
         "overview", (MgmtOverviewIn, MgmtOut), (OVERVIEW_SUMMARY, OVERVIEW_HELP), run_overview, MGMT_BRIDGE + "overview"
     ),
+    # 运营指标由各业务报表组合（库龄、生产、检验、交付、在手订单），bridge_path 只是分类。
+    mgmt_route("ops", (MgmtOpsIn, MgmtOut), (OPS_SUMMARY, OPS_HELP), run_ops, OPS_PATH),
+    # 资产负债表读科目余额表（翻页），财务比率由资产负债表和利润表组合，bridge_path 只是分类。
+    mgmt_route("bs", (MgmtBsIn, MgmtOut), (BS_SUMMARY, BS_HELP), run_bs, MGMT_BRIDGE + "bs"),
+    mgmt_route("ratios", (MgmtRatiosIn, MgmtOut), (RATIOS_SUMMARY, RATIOS_HELP), run_ratios, MGMT_BRIDGE + "ratios"),
 )

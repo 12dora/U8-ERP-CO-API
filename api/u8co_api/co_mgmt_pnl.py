@@ -11,6 +11,7 @@ from typing import Any
 
 from u8co_api.co_ic_core import FanResult
 from u8co_api.co_ic_map import IcElim, IcGroup
+from u8co_api.co_mgmt_compare import pnl_diff, with_compare
 from u8co_api.co_mgmt_core import (
     MGMT_BRIDGE,
     ZERO,
@@ -37,7 +38,7 @@ Amounts = dict[str, dict[int, Decimal]]
 
 
 def run_pnl(request, caller, action: str, _bridge_path: str, body: MgmtPnlIn) -> dict[str, Any]:
-    return serve(request, caller, action, body, lambda run: compute_pnl(run, body))
+    return serve(request, caller, action, body, lambda run: with_compare(run, body, compute_pnl, pnl_diff))
 
 
 def pnl_params(body: MgmtPnlIn, lines: MgmtLines, acc: str) -> dict[str, Any]:
@@ -71,7 +72,7 @@ def compute_pnl(run: MgmtRun, body: MgmtPnlIn) -> dict[str, Any]:
         if body.dims:
             by_account[acc]["by_dim"] = dim_totals(lines, acc, rows, body.dims[0])
         warnings += _account_warnings(run, acc, body, unmapped)
-    out: dict[str, Any] = {"by_account": by_account, "warnings": warnings, "complete": len(amounts) == len(results)}
+    out: dict[str, Any] = {"by_account": by_account, "warnings": warnings, "complete": len(amounts) == len(run.accs)}
     if run.consolidating and out["complete"] and run.group is not None:
         merged = consolidate_pnl(run, run.group, body, lines, amounts)
         out.update(merged)

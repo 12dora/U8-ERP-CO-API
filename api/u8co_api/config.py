@@ -26,6 +26,7 @@ from datetime import timedelta, timezone
 from urllib.parse import urlsplit
 
 from u8co_api.co_ic_map import IcMap, load_ic_map  # 公司间对照
+from u8co_api.co_mgmt_bs_lines import DEFAULT_BS_LINES, BsLines, load_bs_lines  # 经营管理资产负债表行定义
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
 from u8co_api.co_stats_config import StatsConfig, load_stats_config  # 调用统计
 from u8co_api.readonly_exceptions import ReadOnlyException, parse_exceptions
@@ -315,6 +316,8 @@ class Settings:
     ic_map: IcMap | None = None
     # 经营管理利润表行定义（U8CO_MGMT_LINES_FILE）。没设时用内置的通用一级科目定义。
     mgmt_lines: MgmtLines = DEFAULT_LINES
+    # 经营管理资产负债表行定义（U8CO_MGMT_BS_LINES_FILE）。没设时用内置的通用一级科目定义。
+    mgmt_bs_lines: BsLines = DEFAULT_BS_LINES
     # 调用统计（U8CO_STATS_*）。从环境变量加载时总有值（库路径为空即停用）；直接构造 Settings 不给时，健康检查不带 stats。
     stats: StatsConfig | None = None
 
@@ -374,6 +377,7 @@ def load_settings() -> Settings:
         write_policy_file=_env_str("U8CO_WRITE_POLICY_FILE"),
         ic_map=_ic_map(_env_str("U8CO_IC_MAP_FILE")),
         mgmt_lines=load_mgmt_lines(_env_str("U8CO_MGMT_LINES_FILE")),
+        mgmt_bs_lines=load_bs_lines(_env_str("U8CO_MGMT_BS_LINES_FILE")),
         stats=load_stats_config(os.environ),
     )
 

@@ -12,10 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models_ic import MAX_ACCOUNTS, IcLogin
 from u8co_api.co_models_gl import PASS, Scalar
+from u8co_api.errors import FieldValueError
 
 _FORBID = ConfigDict(extra="forbid")
 PnlDim = Literal["dept", "item"]
 PnlDetail = Literal["prefix4", "leaf"]
+CompareBasis = Literal["prior_period", "prior_year"]
+MIN_YEAR = 2000
 
 # 各经营管理报表共用的用法、规则和错误（mgmt/meta 不合并、不缓存，另写）。
 MGMT_USAGE = (f"logins 给 1 到 {MAX_ACCOUNTS} 个账套的登录", "多个账套缺省合并；不要合并时写 consolidate=false")
@@ -42,6 +45,20 @@ def mgmt_doc(lead: str, rules: tuple[str, ...], usage: tuple[str, ...] = ()) -> 
         ("规则", (*rules, *MGMT_RULES)),
         ("错误", MGMT_ERRORS),
     )
+
+
+COMPARE_DOC = (
+    "对比期间：prior_year 上年同期；prior_period 紧邻的上一段等长期间（须整段落在本年度或上一年度）；"
+    "对比年度不能早于 2000。缺省不对比"
+)
+COMPARE_RULES = (
+    "对比期间用同一组登录读取本期成功的账套，年度改为对比年度，登录日期改为对比期间最后一个自然月的月末；"
+    "不读对比期间的结账状态",
+    "合并数的对比是对比期间同样合并、抵销后的数；delta = current − previous，"
+    "delta_pct = delta ÷ |previous| × 100（两位小数，previous 为 0 或任一侧为 null 时 null）",
+    "对比期间读不到的账套（如没有该年度）compare 为 null 并写进 warnings，本期结果照常；这样的结果不缓存",
+    "对比期间在上一年度时结果最多缓存 60 秒",
+)
 
 
 META_SUMMARY = "经营管理：月结状态与数据水位"
@@ -74,6 +91,8 @@ PNL_HELP = mgmt_doc(
         "ratios：gross_margin_pct、net_margin_pct（百分比）",
         "合并时各行按账套相加，再按公司间对照的 rev_cogs 抵销内部收入和成本",
         "合并时毛利率、净利率按合并数重算；期末存货中未实现的内部利润不抵销（见 notes）",
+        "compare 给出对比期间：各账套和合并数另有 compare（lines、ratios 每项 current、previous、delta、delta_pct）",
+        *COMPARE_RULES,
     ),
 )
 
@@ -96,7 +115,7 @@ class MgmtYearIn(BaseModel):
     logins: list[IcLogin] = Field(
         ..., min_length=1, max_length=MAX_ACCOUNTS, description=f"1 到 {MAX_ACCOUNTS} 个账套的登录，账套不能重复"
     )
-    fiscal_year: StrictInt = Field(..., ge=2000, le=2099, description="会计年度，2000 到 2099")
+    fiscal_year: StrictInt = Field(..., ge=MIN_YEAR, le=2099, description="会计年度，2000 到 2099")
 
     @model_validator(mode="after")
     def _logins(self) -> MgmtYearIn:
@@ -154,7 +173,40 @@ class MgmtMetaIn(MgmtYearIn):
     pass
 
 
-class MgmtPnlIn(MgmtIn):
+class MgmtCompareIn(MgmtIn):
+    """可带对比期间的经营管理请求（mgmt/pnl、mgmt/sales）。"""
+
+    compare: CompareBasis | None = Field(None, description=COMPARE_DOC)
+
+    @model_validator(mode="after")
+    def _compare(self) -> MgmtCompareIn:
+        self.compare_window()
+        return self
+
+    def compare_window(self) -> tuple[int, int, int] | None:
+        """对比期间（会计年度, 起始期间, 截止期间）；不对比时为 None。
+        上一段期间跨年度、或对比年度早于 2000 时 400（field 为 compare）。"""
+        if self.compare is None:
+            return None
+        window = self._prior_window()
+        if window[0] < MIN_YEAR:
+            raise FieldValueError("compare", f"对比期间在 {window[0]} 年，早于 {MIN_YEAR} 年")
+        return window
+
+    def _prior_window(self) -> tuple[int, int, int]:
+        if self.compare == "prior_year":
+            return self.fiscal_year - 1, self.period_from, self.period_to
+        span = self.period_to - self.period_from + 1
+        if self.period_from > span:
+            return self.fiscal_year, self.period_from - span, self.period_from - 1
+        if self.period_from == 1:
+            return self.fiscal_year - 1, 13 - span, 12
+        raise FieldValueError(
+            "compare", f"prior_period 的对比期间跨年度：period_from 须为 1 或大于期间数 {span}，或改用 prior_year"
+        )
+
+
+class MgmtPnlIn(MgmtCompareIn):
     include_unposted: StrictBool = Field(False, description="为 true 时含未记账凭证（不含作废）")
     dims: list[PnlDim] = Field(
         default_factory=list,
@@ -168,7 +220,7 @@ class MgmtOut(BaseModel):
 
     model_config = PASS
     ok: bool = Field(description="至少一个账套读到")
-    report: Scalar = Field(None, description="报表：meta、pnl、sales、arap、cash_stock、overview")
+    report: Scalar = Field(None, description="报表：meta、pnl、sales、arap、cash_stock、overview、ops、bs、ratios")
     fiscal_year: Scalar = Field(None, description="会计年度")
     period_from: Scalar = Field(None, description="起始期间")
     period_to: Scalar = Field(None, description="截止期间")

@@ -354,6 +354,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `U8CO_TIMEZONE` | `+08:00` | 固定时区偏移（U8 服务器所在时区），格式 `+HH:MM` / `-HH:MM`。用于计算缺省登录日期 `date`；API 侧写入策略的时段和禁写日期也按它判断，不看容器的 `TZ` |
 | `U8CO_IC_MAP_FILE` | 无 | 可选，公司间对照文件，见下文「公司间对照」。不设置时公司间接口和多账套合并返回 404 `ic_not_configured`；文件有任何问题时进程启动失败 |
 | `U8CO_MGMT_LINES_FILE` | 无 | 可选，经营管理利润表的行定义，见下文「利润表行定义」。不设置时使用内置的通用定义；文件有任何问题时进程启动失败 |
+| `U8CO_MGMT_BS_LINES_FILE` | 无 | 可选，经营管理资产负债表的行定义，见下文「资产负债表行定义」。不设置时使用内置的通用定义；文件有任何问题时进程启动失败 |
 | `U8CO_API_HOST`、`U8CO_API_PORT` | `0.0.0.0`、`8080` | `u8co-api` 启动命令的监听地址 |
 
 以下属于桥协议，不是配置：桥的路径 `/u8co`，密钥派生标签 `u8co/v1/mac`、`u8co/v1/enc`，请求头 `X-U8co-Ts`、`X-U8co-Nonce`、`X-U8co-Sig`（见 [架构](architecture.md)）。
@@ -487,6 +488,41 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 - 科目按前缀匹配（`6001` 匹配 `600101`）。一个科目可以命中多行，每行都计入，因此一行可以是另一行的「其中」项。未命中任何行的损益科目列在响应的 `unmapped` 中并给出提醒。
 - `derived`：0 到 60 项，`{id, name, plus, minus}`，`plus` 非空，只能引用前面已定义的行或派生行，按顺序计算。毛利率、净利率依赖 `gross_profit`、`net_profit` 这两个 `id`，缺少时这两个比率为 null。
 - 桥按定义中最长的科目前缀决定取数粒度：都是 4 位时按一级科目（`prefix4`）取数，有更长前缀时按末级科目（`leaf`）取数。`prefix4` 假定一级科目为 4 位编码。
+- 修改后须重启 API。
+
+### 资产负债表行定义
+
+经营管理资产负债表（`/v1/co/mgmt/bs`，财务比率 `mgmt/ratios` 也用它）把科目余额归入资产负债表各行。不设置 `U8CO_MGMT_BS_LINES_FILE` 时使用内置的通用定义，按 2007 年企业会计准则的一级科目前缀（资产类借减贷，负债和所有者权益类贷减借）：
+
+| 类（`group`） | `id`：科目前缀 |
+| --- | --- |
+| 流动资产 `current_asset` | `cash` 货币资金：1001、1002、1012；`trading_assets` 交易性金融资产：1101；`notes_receivable` 应收票据：1121；`accounts_receivable` 应收账款：1122、1231；`prepayments` 预付款项：1123；`other_receivables` 其他应收款：1221、1131、1132；`inventory` 存货：1401–1408、1411、1421、1471、5001、5101、5201、5401、5402、5403；`other_current_assets` 其他流动资产：1901 |
+| 非流动资产 `noncurrent_asset` | `held_to_maturity` 持有至到期投资：1501、1502；`available_for_sale` 可供出售金融资产：1503；`long_term_receivables` 长期应收款：1531、1532；`long_term_equity_investment` 长期股权投资：1511、1512；`investment_property` 投资性房地产：1521；`fixed_assets` 固定资产：1601、1602、1603、1606；`construction_in_progress` 在建工程：1604、1605；`biological_assets` 生产性生物资产：1621、1622；`intangible_assets` 无形资产：1701、1702、1703；`development` 开发支出：5301；`goodwill` 商誉：1711；`long_term_prepaid` 长期待摊费用：1801；`deferred_tax_assets` 递延所得税资产：1811 |
+| 流动负债 `current_liability` | `short_term_loans` 短期借款：2001；`trading_liabilities` 交易性金融负债：2101；`notes_payable` 应付票据：2201；`accounts_payable` 应付账款：2202；`advances_from_customers` 预收款项：2203；`payroll_payable` 应付职工薪酬：2211；`taxes_payable` 应交税费：2221；`other_payables` 其他应付款：2241、2231、2232 |
+| 非流动负债 `noncurrent_liability` | `long_term_loans` 长期借款：2501；`bonds_payable` 应付债券：2502；`long_term_payables` 长期应付款：2701、2702、2711；`provisions` 预计负债：2801；`deferred_income` 递延收益：2401；`deferred_tax_liabilities` 递延所得税负债：2901 |
+| 所有者权益 `equity` | `paid_in_capital` 实收资本（或股本）：4001；`capital_reserve` 资本公积：4002；`treasury_stock` 库存股：4201（贷减借，通常为负数）；`surplus_reserve` 盈余公积：4101、4102；`retained` 未分配利润：4103、4104、6 |
+
+备抵科目（坏账准备、累计折旧、减值准备、累计摊销）在所抵减的资产行里。`retained` 含全部损益科目（前缀 `6`），期末没有结转的本年损益也计入，结转前报表照样平衡。没有命中任何行、有余额的科目列在响应的 `unmapped`，并在 `warnings` 里列出。未归类科目按科目编码首位归入未归类行，报表照样平衡：1、5 归「其他资产（未归类）」`unclassified_assets`（非流动资产），2 归「其他负债（未归类）」`unclassified_liabilities`（流动负债），4 归「其他权益（未归类）」`unclassified_equity`，3（共同类）按自己的期末余额方向归资产或负债；其他首位的科目不计入各行，差额见 `difference`。可在行定义文件里明确归类。
+
+科目表与此不同的账套须在站点文件中写自己的定义。文件整体替换内置定义，所以要写全所有行；下例只示意格式，账套 801 的货币资金只取 100201 一个明细科目：
+
+```json
+{
+  "version": 1,
+  "lines": [
+    { "id": "cash", "name": "货币资金", "group": "current_asset", "codes": { "*": ["1001", "1002", "1012"], "801": ["100201"] }, "sign": "debit" },
+    { "id": "accounts_receivable", "name": "应收账款", "group": "current_asset", "codes": { "*": ["1122", "1231"] }, "sign": "debit" },
+    { "id": "accounts_payable", "name": "应付账款", "group": "current_liability", "codes": { "*": ["2202"] }, "sign": "credit" },
+    { "id": "retained", "name": "未分配利润", "group": "equity", "codes": { "*": ["4103", "4104", "6"] }, "sign": "credit" }
+  ]
+}
+```
+
+- 顶层恰好是 `version`（`1`）、`lines` 两个键，都必填。文件不超过 64 KiB，UTF-8；有任何问题时进程启动失败（`U8CO_MGMT_BS_LINES_FILE: <原因>`）。
+- `lines`：1 到 80 项，每项恰好 `{id, name, group, codes, sign}`。`id` 为 `[a-z][a-z0-9_]`（不超过 40 个字符）、不重复，不能用合计行的 `id`（`current_assets`、`noncurrent_assets`、`total_assets`、`current_liabilities`、`noncurrent_liabilities`、`total_liabilities`、`total_equity`、`total_liabilities_equity`）和未归类行的 `id`（`unclassified_assets`、`unclassified_liabilities`、`unclassified_equity`）；`group` 不是字符串或不是上表五类之一即无效；`sign` 资产类为 `debit`，负债和所有者权益类为 `credit`，与 `group` 不符即无效；`codes` 规则同利润表行定义。
+- 必须有以下行且类别正确（比率按它们取数）：流动资产 `cash`、`notes_receivable`、`accounts_receivable`、`prepayments`、`other_receivables`、`inventory`，流动负债 `notes_payable`、`accounts_payable`、`advances_from_customers`，所有者权益 `retained`。
+- 科目按前缀匹配。同一账套（含 `"*"`）里不同行的前缀不能互为前缀，一个科目只落在一行。合计行按 `group` 相加，不在文件里。
+- 取数粒度：某账套的前缀都不超过 4 位时只读一级科目，有更长前缀时只读末级科目。
 - 修改后须重启 API。
 
 ### 调用统计

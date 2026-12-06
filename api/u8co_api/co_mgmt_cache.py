@@ -29,6 +29,9 @@ from typing import Any
 MAX_ENTRIES = 256
 TTL_CLOSED = 6 * 3600
 TTL_OPEN = 60
+# 计算结果里的提示键（响应信封不带它们）：NO_CACHE 为真时不存；MAX_TTL 是秒数上限（如对比上一年度的结果只缓存 TTL_OPEN）。
+NO_CACHE = "no_cache"
+MAX_TTL = "max_ttl"
 # meta 里不进水位的字段：与数据无关、每次都可能不同。
 _VOLATILE = frozenset(("ok", "took_ms", "elapsed_ms", "generated_at", "now"))
 # 能反映金额变化的水位：新版桥的内容校验和（及同类不含金额的新键），或旧桥的借贷方合计。
@@ -182,7 +185,8 @@ def cached(
     key_parts 是可 JSON 化的字典，必须含 periods（[起始, 截止] 或 None，决定时效），其余键（路由、账套=操作员、
     参数）原样进键；路由还放进 who（调用方）和 creds（各账套登录的 credential_mark），两者缺一不读也不存。
     accounts_meta 是每个请求账套 → meta 响应体（读取失败为 None，此时不读也不存缓存）。
-    compute_fn 的结果里 complete 不为 true 时不存（部分失败的结果不缓存）。cache 缺省为模块级的 CACHE。"""
+    compute_fn 的结果里 complete 不为 true 或带 no_cache（如对比期间有账套读不到）时不存（部分失败的结果不缓存）；
+    带 max_ttl 时时效不超过它。cache 缺省为模块级的 CACHE。"""
     store = cache if cache is not None else CACHE
     key = cache_key(key_parts, accounts_meta) if _isolated(key_parts) else None
     if key is not None:
@@ -190,12 +194,16 @@ def cached(
         if hit is not None:
             return hit[0], {"hit": True, "age_s": hit[1]}
     value = compute_fn()
-    if key is not None and value.get("complete") is True:
+    if key is not None and value.get("complete") is True and not value.get(NO_CACHE):
         periods = key_parts.get("periods")
         span = (periods[0], periods[1]) if isinstance(periods, (list, tuple)) else None
         metas = [meta for meta in accounts_meta.values() if meta is not None]
-        store.put(key, value, ttl_for(span, metas))
+        store.put(key, value, _capped(ttl_for(span, metas), value.get(MAX_TTL)))
     return value, {"hit": False, "age_s": 0}
+
+
+def _capped(ttl: int, cap: object) -> int:
+    return min(ttl, cap) if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else ttl
 
 
 def _isolated(key_parts: dict[str, Any]) -> bool:
