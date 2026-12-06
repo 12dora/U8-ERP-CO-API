@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 
-from u8co_mcp import __version__
+from u8co_mcp import __version__, prompts
 from u8co_mcp.app import App, UnknownTool
-from u8co_mcp.tools import load_guide
+from u8co_mcp.tools import load_guide, route_names
 
 log = logging.getLogger("u8co_mcp")
 
-PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_NAME = "u8co-mcp"
 GUIDE_URI = "u8co://guide"
 
@@ -27,7 +27,10 @@ _INSTRUCTIONS = (
     "用 u8_describe 查字段，用 u8_write 的 dry_run=true 预演。"
 )
 # 托管（incoming）方式只提供指南和经营管理工具。
-_INSTRUCTIONS_MGMT = "用友 U8+ 经营管理查询。先调 u8_guide；u8_mgmt_overview 看关键指标，其余 u8_mgmt_* 看利润、销售、往来和资金存货。"
+_INSTRUCTIONS_MGMT = (
+    "用友 U8+ 经营管理查询。先调 u8_guide；u8_mgmt_overview 看关键指标，其余 u8_mgmt_* 看利润、销售、往来、资金存货、"
+    "资产负债、财务比率和运营指标；提示模板 business_analysis、financial_analysis、operations_analysis 给出分析步骤。"
+)
 
 
 class RpcError(Exception):
@@ -47,7 +50,8 @@ class Protocol:
             "tools/call": self._tools_call,
             "resources/list": self._resources_list,
             "resources/read": self._resources_read,
-            "prompts/list": lambda params: {"prompts": []},
+            "prompts/list": lambda params: {"prompts": prompts.list_prompts()},
+            "prompts/get": self._prompts_get,
         }
 
     def handle_line(self, line: str) -> str | None:
@@ -123,6 +127,19 @@ class Protocol:
             return self.app.call(name, args)
         except UnknownTool:
             raise RpcError(INVALID_PARAMS, f"没有工具 {name}") from None
+
+    def _prompts_get(self, params: dict) -> dict:
+        name = params.get("name")
+        args = params.get("arguments")
+        if not isinstance(name, str):
+            raise RpcError(INVALID_PARAMS, "缺少提示名 name")
+        if args is not None and not isinstance(args, dict):
+            raise RpcError(INVALID_PARAMS, "arguments 必须是对象")
+        tools = {tool["name"] for tool in self.app.list_tools()}
+        try:
+            return prompts.get_prompt(name, args, tools, route_names("read"))
+        except prompts.PromptError as exc:
+            raise RpcError(INVALID_PARAMS, str(exc)) from None
 
     def _resources_list(self, params: dict) -> dict:
         return {

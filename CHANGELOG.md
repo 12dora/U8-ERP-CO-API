@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 新增
+
 - **销售订单准时交付 `reports/sales_otif`（读）**：已审核销售订单行按预发货日期（`dPreDate`）落在 `date_from`–`date_to` 的窗口，对照首次发货日统计 `lines`、`shipped_lines`、`on_time`、`late`、`in_full_on_time`（预发货日期前累计发货不少于订单数量）、`open_overdue`、`not_due`，按客户、物料分组或只出合计，并列出逾期未发货的订单行（`overdue_limit`，缺省 50）。`basis=ship`（缺省）取已审核、非退货的发货单行，`basis=out` 取已审核的销售出库单行；预发货日期为空的行计入 `totals.no_due_date`；已关闭且从未发货的行不统计。功能权限 `SA030105_01`，数据权限同销售订单（客户、部门、业务员、销售类型、存货，按行过滤）。桥、API、桥自检、e2e 用例、文档同步。
 
 - **经营管理资产负债表与财务比率 `mgmt/bs`、`mgmt/ratios`**：`mgmt/bs` 按总账科目余额表（`period_from` 到 `period_to` 一次读完，翻页）给出各行期初、期末，按行定义归行：内置 2007 年企业会计准则一级科目，备抵科目在所抵减的资产行，生产成本等归存货，未分配利润含尚未结转的损益科目；可用 `U8CO_MGMT_BS_LINES_FILE` 按账套覆盖（严格校验，有问题进程起不来）。另给合计、`balanced` / `difference`、期末偿债比率；行定义之外的科目列在 `unmapped` 和 `warnings`，并按科目编码首位归入未归类的其他资产、其他负债、其他权益行（共同类按余额方向），报表照样平衡；某一列有遮蔽时该列整列为 null。合并时各行相加，按公司间对照的往来单位抵销内部应收应付（`ic_arap`，期初、期末各一次），不抵销长期股权投资与子公司权益、存货中未实现利润。`mgmt/ratios` 由同一期间的资产负债表和利润表算偿债、杠杆、盈利（按 365 ÷ 天数年化，平均数取期初期末平均）和营运比率（存货、应收、应付天数、现金周期、总资产周转率），给出 `inputs`，取不到的比率在 `missing` 给原因码；整份结果单独缓存。见 `api-reference.md` §34、`configuration.md`「资产负债表行定义」。
@@ -13,6 +14,7 @@
 
 - **经营管理利润表、销售的对比期间与销售集中度**：`mgmt/pnl`、`mgmt/sales` 新增 `compare`（`prior_year` 上年同期、`prior_period` 紧邻的上一段等长期间，跨年度 400 `field=compare`），同一组登录按对比年度和对比期间月末再读一次，各账套和合并数另给 `compare`（利润表各行合计与比率、销售合计与按分组键对齐的行，每项 `current`、`previous`、`delta`、`delta_pct`）；对比期间读不到的账套 `compare` 为 `null` 并提醒，本期结果不变、不缓存；`compare` 进缓存键，对比上一年度的结果最多缓存 60 秒。`mgmt/sales` 各账套和合并数（按客户分组时）另给 `concentration`（`top5_pct`、`top10_pct`、`hhi`、`groups`、`exact`），按全部组计算，`top` 之外的组按 `others` 均分估算。见 `api-reference.md` §34。
 
+- **MCP：资产负债表、财务比率、运营指标工具和分析提示模板**：新增 `u8_mgmt_bs`、`u8_mgmt_ratios`、`u8_mgmt_ops`（调 `mgmt/bs`、`mgmt/ratios`、`mgmt/ops`，与其余 `u8_mgmt_*` 同样的门控、stdio 登录注入和托管方式的身份绑定路由 `reports/mgmt/{bs,ratios,ops}`；`u8_mgmt_bs`、`u8_mgmt_ratios` 的 `period_from` 缺省为 1，`u8_mgmt_ops` 带 `sections`、`idle_days`）；`u8_mgmt_pnl`、`u8_mgmt_sales` 新增 `compare`（`prior_period`、`prior_year`），`u8_mgmt_sales.group_by` 新增 `period`。新增 `prompts/list`、`prompts/get`：`business_analysis`（经营分析）、`financial_analysis`（财务分析）、`operations_analysis`（运营分析），参数 `fiscal_year`、`period_to`、`period_from?`、`accounts?`，消息只引用当前会话列出的工具，没有经营管理工具时退回 `u8_read` 的报表；提示名或参数不对回 `-32602`。`initialize` 接受协议版本 `2025-11-25`（客户端给的版本不支持时回 `2025-11-25`）；MCP 服务版本 0.2.0。见 `mcp.md` §4。
 
 - **销售发票行税额拆分修正 `vouchers/tax_fix`（写）**：按调用方给的无税金额改蓝字销售发票行的无税金额，税额 = 价税合计 − 无税金额，本币无税金额 = 无税金额 × 表头汇率（两位），本币税额 = 本币价税合计 − 本币无税金额；数量、价税合计、各单价、折扣、扣率、累计收款和表头不动。`lines` 1 到 200 行 `{id, imoney, expect: {imoney}}`；发票须为蓝字、未作废、未应收审核、没有应收明细、表体没有凭证线索号 / 凭证号（复核与否都可以），否则 409 `state_mismatch`；有行要写时各行 `expect` 不符 409 `expect_mismatch`；本币无税金额越出本币价税合计 400；已是目标值的行不写，全部如此时 `changed:false`。受控 SQL，表头与行加锁，表头 `cMemo` 自赋值推进 `ufts`，写后回读不符 504。功能权限为发票类型的「修改」（专用 `SA03030202`、普通 `SA03030302`），写入分类 `(sale_invoice, tax_fix)`；预演 `validate`；只读例外新增固定类型的 `op=tax_fix`（只能写 `operators`）。API、桥自检、客户端 `voucher_tax_fix` 与命令 `voucher-tax-fix`、MCP 路由目录、e2e 用例 `voucher-tax-fix`、文档同步。见 `api-reference.md` §8。
 

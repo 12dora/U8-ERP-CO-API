@@ -118,7 +118,7 @@ Content-Type: application/json; charset=utf-8
 {"accs": ["801", "802"], "route": "reports/mgmt/pnl", "body": {"fiscal_year": 2026, "period_from": 1, "period_to": 3}}
 ```
 
-- `route` 取 `reports/mgmt/overview`、`reports/mgmt/pnl`、`reports/mgmt/sales`、`reports/mgmt/arap_terms`、`reports/mgmt/cash_stock`，依次对应 API 的 `mgmt/overview`、`mgmt/pnl`、`mgmt/sales`、`mgmt/arap`、`mgmt/cash_stock`。`body` 是工具参数去掉 `accounts` 后的 API 请求体（`consolidate` 有就照传），从不含 `logins`、`acc`、`accs`、`operator`、`password`（服务端见到这些键应回 400 `forbidden_field`）。
+- `route` 取 `reports/mgmt/overview`、`reports/mgmt/pnl`、`reports/mgmt/sales`、`reports/mgmt/arap_terms`、`reports/mgmt/cash_stock`、`reports/mgmt/bs`、`reports/mgmt/ratios`、`reports/mgmt/ops`，依次对应 API 的 `mgmt/overview`、`mgmt/pnl`、`mgmt/sales`、`mgmt/arap`、`mgmt/cash_stock`、`mgmt/bs`、`mgmt/ratios`、`mgmt/ops`。`body` 是工具参数去掉 `accounts` 后的 API 请求体（`consolidate` 有就照传），从不含 `logins`、`acc`、`accs`、`operator`、`password`（服务端见到这些键应回 400 `forbidden_field`）。
 - 服务端应当：用服务令牌认证本服务（常量时间比较）；验证调用者令牌的签名、签发方、受众和有效期，并检查经营管理声明和账套声明含每个账套；按令牌 `sub` 找到调用者在每个账套的 U8 操作员绑定，缺任何一个就整体拒绝；只放行上面这几个路由；以调用者令牌为 Bearer、把各账套本人的登录（`year` 取 `fiscal_year`，`date` 本年取今天、往年取 `period_to` 的月末）作为 `logins` 一次调 API；不记录口令和报表数字。
 - 响应：`200 {"ok": true, "data": <API 的 JSON>}`；没有绑定 `409 {"error": {"code": "binding_missing", "accs_missing": ["802"]}}`（`accs_missing` 可省略，只列账套号）；无权 `403 {"error": {"code": "mgmt_forbidden"}}`（经营管理声明或账套不符）或 `403 {"error": {"code": "no_permission"}}`（操作员缺功能权限）；API 失败时 502 / 504。本服务不回显服务端的错误消息，只按错误码给出固定的说明。
 
@@ -135,7 +135,7 @@ Content-Type: application/json; charset=utf-8
 | `u8_resolve` | `items`（`[{archive, q}]`）、`limit?`、`include_disabled?` | 名称 → 编码，调 `archives/resolve`（`api-reference.md`） |
 | `u8_idempotency_get` | `route`（任一写路由）、`key` | 按幂等键查第一次请求的结果，调 `idempotency/get`（`architecture.md`「幂等键」） |
 | `u8_report_uap` | `action`（`catalog`、`describe`、`run`）、`report?`、`view?`、`filters?`、`sub?`、`q?`、`after?`、`limit?`（`run` 缺省 50）、`year?`、`date?` | 通用报表：用 U8 自己的报表组件查目录、过滤项并运行任意报表，调 `reports/uap/*`（`api-reference.md` §19）。低频使用，常用报表用 `u8_read` 调专用的 `reports/*`。登录照常注入；`run` 的读超时不低于 180 秒 |
-| `u8_mgmt_overview`、`u8_mgmt_pnl`、`u8_mgmt_sales`、`u8_mgmt_arap`、`u8_mgmt_cash_stock` | `fiscal_year`、`period_to`、`period_from?`（缺省等于 `period_to`）、`accounts?`（配置里的账套，1 到 8 个；缺省取配置的全部账套，令牌带账套声明 `mgmt.accounts_claim` 时只取其中有的，超过 8 个时必须给）、`consolidate?`（只有 2 个及以上账套时才合并，缺省合并），以及各报表的参数：利润表 `include_unposted?`、`dims?`；销售 `group_by?`（不含 `period`）、`top?`；往来 `side?`（`ar` / `ap`，没有 `both`）、`as_of?`、`buckets?`、`default_credit_days?`。概览、资金存货没有额外参数（用 API 的缺省） | 经营管理查询，分别调 `mgmt/overview`、`mgmt/pnl`、`mgmt/sales`、`mgmt/arap`、`mgmt/cash_stock`（`api-reference.md`；没有 `mgmt/meta` 的工具）。只在配置了 `mgmt`、`enabled` 不为 `false`，且令牌带经营管理声明（`claim` 为 `true`，或令牌的 `scope` / `scp` 含配置的 `scope`）时出现（配置参考）。stdio 方式下 `logins` 由配置的各账套登录注入（`year` 取 `fiscal_year`，`date` 本年取今天、往年取 `period_to` 的月末）；托管方式下不注入任何登录，经身份绑定服务以调用者本人的 U8 操作员一次执行，多账套全有或全无（上文「身份绑定服务」）；没有权限时调用返回 `mgmt_forbidden` |
+| `u8_mgmt_overview`、`u8_mgmt_pnl`、`u8_mgmt_sales`、`u8_mgmt_arap`、`u8_mgmt_cash_stock`、`u8_mgmt_bs`、`u8_mgmt_ratios`、`u8_mgmt_ops` | `fiscal_year`、`period_to`、`period_from?`（缺省等于 `period_to`；`u8_mgmt_bs`、`u8_mgmt_ratios` 缺省 `1`，即年初）、`accounts?`（配置里的账套，1 到 8 个；缺省取配置的全部账套，令牌带账套声明 `mgmt.accounts_claim` 时只取其中有的，超过 8 个时必须给）、`consolidate?`（只有 2 个及以上账套时才合并，缺省合并），以及各报表的参数：利润表 `include_unposted?`、`dims?`、`compare?`（`prior_year` 去年同期，`prior_period` 前一个等长期间）；销售 `group_by?`（`customer`、`inventory`、`person`、`department`、`period`）、`top?`、`compare?`；往来 `side?`（`ar` / `ap`，没有 `both`）、`as_of?`、`buckets?`、`default_credit_days?`；资产负债表、财务比率 `include_unposted?`；运营指标 `sections?`（`inventory`、`production`、`quality`、`purchase_delivery`、`sales_delivery`、`backlog` 的子集，缺省全部）、`idle_days?`（30 到 1095，缺省 180）。概览、资金存货没有额外参数（用 API 的缺省） | 经营管理查询，分别调 `mgmt/overview`、`mgmt/pnl`、`mgmt/sales`、`mgmt/arap`、`mgmt/cash_stock`、`mgmt/bs`（资产负债表）、`mgmt/ratios`（财务比率）、`mgmt/ops`（运营指标）（`api-reference.md`；没有 `mgmt/meta` 的工具）。只在配置了 `mgmt`、`enabled` 不为 `false`，且令牌带经营管理声明（`claim` 为 `true`，或令牌的 `scope` / `scp` 含配置的 `scope`）时出现（配置参考）。stdio 方式下 `logins` 由配置的各账套登录注入（`year` 取 `fiscal_year`，`date` 本年取今天、往年取 `period_to` 的月末）；托管方式下不注入任何登录，经身份绑定服务以调用者本人的 U8 操作员一次执行，多账套全有或全无（上文「身份绑定服务」）；没有权限时调用返回 `mgmt_forbidden` |
 
 `body` 就是 API 的请求体去掉公共字段：`acc`、`operator`、`password` 由服务注入，`body` 里出现 `acc`、`operator`、`password`、`password_enc` 时工具报错；`year`、`date` 可以在 `body` 里覆盖（`date` 缺省本机今天）。
 
@@ -170,7 +170,21 @@ Content-Type: application/json; charset=utf-8
 
 读请求在网关上得到非 API 格式的错误时是 `bad_response`（429、502、503 为 `retryable: true`）。
 
-另外提供一个资源 `u8co://guide`（`resources/list`、`resources/read`）：同 `u8_guide` 的指南。没有提示模板（`prompts/list` 为空）。
+另外提供一个资源 `u8co://guide`（`resources/list`、`resources/read`）：同 `u8_guide` 的指南。
+
+### 提示模板
+
+`prompts/list` 列出三个分析模板，`prompts/get` 返回一条用户消息，写明按什么顺序调哪些工具、结论写什么（结构、同比环比、风险）。`prompts` 能力的 `listChanged` 为 `false`。
+
+| 名称 | 作用 | 用到的工具 |
+| --- | --- | --- |
+| `business_analysis` | 经营分析：收入、毛利、客户和产品结构、同比环比、应收风险 | `u8_mgmt_overview`、`u8_mgmt_pnl`、`u8_mgmt_sales`、`u8_mgmt_arap` |
+| `financial_analysis` | 财务分析：资产负债结构、偿债、盈利、营运比率和利润变化 | `u8_mgmt_bs`、`u8_mgmt_ratios`、`u8_mgmt_pnl`、`u8_mgmt_arap`、`u8_mgmt_cash_stock` |
+| `operations_analysis` | 运营分析：库存呆滞、生产完工、质检合格率、交付准时率、订单积压 | `u8_mgmt_ops`、`u8_mgmt_cash_stock` |
+
+参数（字符串）：`fiscal_year`（必填）、`period_to`（必填）、`period_from`（缺省 `1`，即年初累计）、`accounts`（逗号分隔的账套号，缺省为工具的缺省账套）。消息只引用当前会话列出的工具：没有经营管理工具时改用 `u8_read` 调 `reports/*` 报表（经营分析：`customer_churn`、`sales_price_history`、`open_orders`；财务分析：`gl_balance`、`arap_aging`、`cash_flow`；运营分析：`stock_age`、`production_daily`、`mo_progress`、`qm_pass_rate`、`arrival_otif`、`sales_otif`），两者都没有时只说明缺少分析工具；托管方式只列经营管理工具。提示名不存在、缺必填参数或参数值不对时回 JSON-RPC `-32602`。
+
+协议版本：`initialize` 接受 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`，客户端给的版本在其中时原样回应，否则回 `2025-11-25`。
 
 ## 5. 推荐的调用顺序
 

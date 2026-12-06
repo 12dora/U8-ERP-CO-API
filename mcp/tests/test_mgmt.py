@@ -15,7 +15,16 @@ from u8co_mcp.config import ConfigError, parse_config
 
 from tests.support import BASE, TOKEN_ENV, config_dict, make_app
 
-MGMT_TOOLS = {"u8_mgmt_overview", "u8_mgmt_pnl", "u8_mgmt_sales", "u8_mgmt_arap", "u8_mgmt_cash_stock"}
+MGMT_TOOLS = {
+    "u8_mgmt_overview",
+    "u8_mgmt_pnl",
+    "u8_mgmt_sales",
+    "u8_mgmt_arap",
+    "u8_mgmt_cash_stock",
+    "u8_mgmt_bs",
+    "u8_mgmt_ratios",
+    "u8_mgmt_ops",
+}
 
 
 def jwt(payload: dict) -> str:
@@ -325,6 +334,112 @@ class CallTests(MgmtCase):
         result = self.call(app, "u8_mgmt_cash_stock", {"fiscal_year": 2026, "period_to": 1})
         self.assertEqual(result["structuredContent"]["error"]["code"], "config_error")
         self.assertEqual(send.calls, [])
+
+
+class AnalysisToolTests(MgmtCase):
+    def tool(self, app, name: str) -> dict:
+        return next(t for t in app.list_tools() if t["name"] == name)
+
+    def props(self, app, name: str) -> dict:
+        return self.tool(app, name)["inputSchema"]["properties"]
+
+    def test_new_tools_schema(self):
+        app, _send = self.app()
+        for name in ("u8_mgmt_bs", "u8_mgmt_ratios"):
+            props = self.props(app, name)
+            self.assertIn("缺省 1", props["period_from"]["description"])
+            self.assertIn("include_unposted", props)
+            self.assertNotIn("dims", props)
+        ops = self.props(app, "u8_mgmt_ops")
+        self.assertEqual(
+            ops["sections"]["items"]["enum"],
+            ["inventory", "production", "quality", "purchase_delivery", "sales_delivery", "backlog"],
+        )
+        self.assertEqual((ops["idle_days"]["minimum"], ops["idle_days"]["maximum"]), (30, 1095))
+        self.assertIn("不抵销", ops["consolidate"]["description"])
+        for name in ("u8_mgmt_bs", "u8_mgmt_ratios", "u8_mgmt_ops"):
+            tool = self.tool(app, name)
+            self.assertEqual(tool["inputSchema"]["required"], ["fiscal_year", "period_to"])
+            self.assertTrue(tool["annotations"]["readOnlyHint"])
+            self.assertTrue(tool["description"].startswith("经营管理"))
+
+    def test_compare_and_period_group(self):
+        app, _send = self.app()
+        for name in ("u8_mgmt_pnl", "u8_mgmt_sales"):
+            self.assertEqual(self.props(app, name)["compare"]["enum"], ["prior_period", "prior_year"])
+        for name in ("u8_mgmt_overview", "u8_mgmt_arap", "u8_mgmt_bs", "u8_mgmt_ops"):
+            self.assertNotIn("compare", self.props(app, name))
+        self.assertIn("period", self.props(app, "u8_mgmt_sales")["group_by"]["items"]["enum"])
+
+    def test_bs_and_ratios_default_period_from_is_one(self):
+        app, send = self.app()
+        for name, route in (("u8_mgmt_bs", "mgmt/bs"), ("u8_mgmt_ratios", "mgmt/ratios")):
+            send.add("POST", "/v1/co/" + route)
+            result = app.call(name, {"fiscal_year": 2026, "period_to": 5, "include_unposted": True})
+            self.assertFalse(result["isError"], result)
+            body = send.calls[-1].body()
+            self.assertEqual((body["period_from"], body["period_to"], body["include_unposted"]), (1, 5, True))
+            self.assertEqual([login["acc"] for login in body["logins"]], ["801", "802"])
+            send.add("POST", "/v1/co/" + route)
+            app.call(name, {"fiscal_year": 2026, "period_from": 4, "period_to": 5})
+            self.assertEqual(send.calls[-1].body()["period_from"], 4)
+        # 其他工具缺省仍等于 period_to。
+        send.add("POST", "/v1/co/mgmt/pnl")
+        app.call("u8_mgmt_pnl", {"fiscal_year": 2026, "period_to": 5})
+        self.assertEqual(send.calls[-1].body()["period_from"], 5)
+
+    def test_ops_body(self):
+        app, send = self.app()
+        send.add("POST", "/v1/co/mgmt/ops")
+        args = {"fiscal_year": 2026, "period_to": 6, "sections": ["inventory", "backlog"], "idle_days": 90}
+        self.assertFalse(app.call("u8_mgmt_ops", dict(args, consolidate=False))["isError"])
+        body = send.calls[-1].body()
+        self.assertEqual((body["sections"], body["idle_days"], body["consolidate"]), (args["sections"], 90, False))
+        self.assertEqual(body["period_from"], 6)
+
+    def test_compare_and_period_group_pass_through(self):
+        app, send = self.app()
+        send.add("POST", "/v1/co/mgmt/sales")
+        args = {"fiscal_year": 2026, "period_to": 6, "group_by": ["period"], "compare": "prior_year"}
+        self.assertFalse(app.call("u8_mgmt_sales", args)["isError"])
+        body = send.calls[-1].body()
+        self.assertEqual((body["group_by"], body["compare"]), (["period"], "prior_year"))
+        send.add("POST", "/v1/co/mgmt/pnl")
+        args = {"fiscal_year": 2026, "period_to": 6, "compare": "prior_period"}
+        self.assertFalse(app.call("u8_mgmt_pnl", args)["isError"])
+        self.assertEqual(send.calls[-1].body()["compare"], "prior_period")
+
+    def test_invalid_values_rejected_locally(self):
+        app, send = self.app()
+        cases = [
+            ("u8_mgmt_ops", {"idle_days": 29}),
+            ("u8_mgmt_ops", {"idle_days": 1096}),
+            ("u8_mgmt_ops", {"sections": []}),
+            ("u8_mgmt_ops", {"sections": ["unknown"]}),
+            ("u8_mgmt_pnl", {"compare": "prior_month"}),
+            ("u8_mgmt_sales", {"compare": "none"}),
+            ("u8_mgmt_sales", {"group_by": ["month"]}),
+            ("u8_mgmt_bs", {"dims": ["dept"]}),
+            ("u8_mgmt_ratios", {"idle_days": 90}),
+        ]
+        for name, extra in cases:
+            with self.subTest(name=name, extra=extra):
+                result = app.call(name, dict({"fiscal_year": 2026, "period_to": 6}, **extra))
+                self.assertEqual(result["structuredContent"]["error"]["code"], "bad_arguments")
+        self.assertEqual(send.calls, [])
+        result = app.call("u8_mgmt_bs", {"fiscal_year": 2026, "period_from": 7, "period_to": 6})
+        self.assertEqual(result["structuredContent"]["error"]["field"], "period_from")
+
+    def test_person_request_routes_and_defaults(self):
+        cfg = parse_config(config_dict(mgmt=self.section())).mgmt
+        args = {"accounts": ["801"], "fiscal_year": 2026, "period_to": 6}
+        self.assertEqual(
+            mgmt.person_request(cfg, "u8_mgmt_bs", args),
+            ("reports/mgmt/bs", ["801"], {"fiscal_year": 2026, "period_from": 1, "period_to": 6}),
+        )
+        route, _accs, body = mgmt.person_request(cfg, "u8_mgmt_ops", dict(args, idle_days=60))
+        self.assertEqual((route, body["idle_days"], body["period_from"]), ("reports/mgmt/ops", 60, 6))
+        self.assertEqual(mgmt.PROXY_ROUTES["u8_mgmt_ratios"], "reports/mgmt/ratios")
 
 
 if __name__ == "__main__":

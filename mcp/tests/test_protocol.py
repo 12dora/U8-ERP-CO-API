@@ -47,7 +47,13 @@ class HandshakeTests(ProtocolCase):
 
     def test_initialize_unknown_version_gets_newest(self):
         result = self.ask("initialize", {"protocolVersion": "1999-01-01"})["result"]
-        self.assertEqual(result["protocolVersion"], "2025-06-18")
+        self.assertEqual(result["protocolVersion"], "2025-11-25")
+
+    def test_initialize_echoes_each_supported_version(self):
+        for version in ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"):
+            result = self.ask("initialize", {"protocolVersion": version})["result"]
+            self.assertEqual(result["protocolVersion"], version)
+        self.assertEqual(result["capabilities"]["prompts"], {"listChanged": False})
 
     def test_notification_has_no_reply(self):
         line = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -145,7 +151,6 @@ class ResourceTests(ProtocolCase):
         contents = self.ask("resources/read", {"uri": GUIDE_URI})["result"]["contents"]
         self.assertEqual(contents[0]["text"], load_guide())
         self.assertEqual(self.ask("resources/read", {"uri": "u8co://nope"})["error"]["code"], -32002)
-        self.assertEqual(self.ask("prompts/list")["result"], {"prompts": []})
 
 
 class ServeTests(ProtocolCase):

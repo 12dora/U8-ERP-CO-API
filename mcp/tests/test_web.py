@@ -25,7 +25,16 @@ from u8co_mcp.web import make_server
 from tests.support import config_dict, make_app
 
 USER = "3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f"
-MGMT_TOOLS = {"u8_mgmt_overview", "u8_mgmt_pnl", "u8_mgmt_sales", "u8_mgmt_arap", "u8_mgmt_cash_stock"}
+MGMT_TOOLS = {
+    "u8_mgmt_overview",
+    "u8_mgmt_pnl",
+    "u8_mgmt_sales",
+    "u8_mgmt_arap",
+    "u8_mgmt_cash_stock",
+    "u8_mgmt_bs",
+    "u8_mgmt_ratios",
+    "u8_mgmt_ops",
+}
 INCOMING_TOOLS = {"u8_guide"}
 
 
@@ -152,6 +161,28 @@ class ProtocolTests(WebCase):
         self.assertEqual(self.tool_names(MGMT_TOKEN), INCOMING_TOOLS | MGMT_TOOLS)
         self.assertEqual(self.tool_names(PLAIN_TOKEN), INCOMING_TOOLS)
         self.assertEqual(self.tool_names(MGMT_TOKEN), INCOMING_TOOLS | MGMT_TOOLS)
+
+    def test_prompts_only_name_listed_tools(self):
+        # 托管方式没有 u8_read：提示只引用该令牌列出的 u8_mgmt_*，没有经营管理声明时只说明缺少工具。
+        self.serve()
+        params = {"name": "financial_analysis", "arguments": {"fiscal_year": "2026", "period_to": "3"}}
+        for token in (MGMT_TOKEN, PLAIN_TOKEN):
+            names = [p["name"] for p in self.rpc("prompts/list", token=token)["result"]["prompts"]]
+            self.assertEqual(names, ["business_analysis", "financial_analysis", "operations_analysis"])
+        text = self.rpc("prompts/get", params, MGMT_TOKEN)["result"]["messages"][0]["content"]["text"]
+        self.assertIn("u8_mgmt_bs", text)
+        self.assertNotIn("u8_read", text)
+        text = self.rpc("prompts/get", params, PLAIN_TOKEN)["result"]["messages"][0]["content"]["text"]
+        self.assertIn("没有可用的分析工具", text)
+        self.assertNotIn("u8_", text)
+        bad = self.rpc("prompts/get", {"name": "financial_analysis", "arguments": {}}, MGMT_TOKEN)
+        self.assertEqual(bad["error"]["code"], -32602)
+
+    def test_initialize_accepts_newest_version(self):
+        self.serve()
+        result = self.rpc("initialize", {"protocolVersion": "2025-11-25"})["result"]
+        self.assertEqual(result["protocolVersion"], "2025-11-25")
+        self.assertEqual(result["capabilities"]["prompts"], {"listChanged": False})
 
     def test_mgmt_call_refused_without_claim(self):
         send = self.serve()
