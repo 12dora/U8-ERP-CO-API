@@ -238,7 +238,7 @@ namespace U8Co
             Expect("ia est", unbilled["est_amount"] == null && unbilled["count"] != null && Kept(unbilled, "items", "qty")
                 && ((Dictionary<string, object>)((List<object>)unbilled["items"])[0])["est_amount"] == null);
             Dictionary<string, object> none = AmountBody("items", "amount", "qty");
-            string[] plain = new string[] { "qm_indicators", "mo_progress", "arrival_otif", "notes_due", "cash_flow", "cost_unit", "close_check" };
+            string[] plain = new string[] { "qm_indicators", "mo_progress", "arrival_otif", "sales_otif", "notes_due", "cash_flow", "cost_unit", "close_check" };
             for (int i = 0; i < plain.Length; i++)
             {
                 Expect("no plan " + plain[i], PermColumnMap.Plan(Item(Requests.ReportRoot + plain[i], null)).Count == 0);

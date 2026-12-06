@@ -107,6 +107,7 @@ namespace U8Co
             Pins("price history", "report:sales_price_history", "SA031209", "SA030105_01");
             Pins("customer churn", "report:customer_churn", "SA040401_01", "SA031209");
             Pins("dispatch match", "report:dispatch_match", "SA040405_01", "SA030105_01");
+            Pins("sales otif", "report:sales_otif", "SA030105_01", "SA03010104");
             Pins("cash flow", "report:cash_flow", "GL1302", "GL1512");
             Pins("cash flow detail", "report:cash_flow_detail", "GL1301", "GL1302");
             Pins("cash flow vouchers", "report:cash_flow_vouchers", "GL0214", "GL1301");

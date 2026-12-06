@@ -134,6 +134,7 @@ from co.e2e.casespec.rpt_mfg import rpt_mfg_cases
 from co.e2e.casespec.rpt_pu import rpt_pu_cases
 from co.e2e.casespec.rpt_qm import rpt_qm_cases
 from co.e2e.casespec.rpt_sa import rpt_sa_cases
+from co.e2e.casespec.rpt_sa_otif import rpt_sa_otif_cases
 from co.e2e.casespec.rpt_stock_age import rpt_stock_age_cases
 from co.e2e.casespec.rpt_work import rpt_work_cases
 
@@ -146,6 +147,7 @@ def role_report_cases() -> list[CaseSpec]:
         + rpt_stock_age_cases()
         + rpt_pu_cases()
         + rpt_sa_cases()
+        + rpt_sa_otif_cases()
         + rpt_dispatch_mo_cases()
         + rpt_uap_cases()
         + rpt_fin_cases()

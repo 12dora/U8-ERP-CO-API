@@ -146,6 +146,7 @@ NO_COUNTERPART: tuple[NoCounterpart, ...] = (
     NoCounterpart("fa_depreciation", _NONE),
     NoCounterpart("account_readiness", _NONE),
     NoCounterpart("arap_writeoffs", _NONE),
+    NoCounterpart("sales_otif", _NONE),
     NoCounterpart("mgmt/pnl", "经营管理汇总"),
     NoCounterpart("mgmt/meta", "经营管理汇总"),
     NoCounterpart("mgmt/cash_stock", "经营管理汇总"),

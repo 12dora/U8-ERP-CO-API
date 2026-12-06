@@ -11,7 +11,7 @@ namespace U8Co
         {
             "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "stock_age",
             "mo_lines", "dispatch_match",
-            "purchase_analysis", "arrival_otif", "open_orders", "sales_price_history", "customer_churn",
+            "purchase_analysis", "arrival_otif", "open_orders", "sales_price_history", "customer_churn", "sales_otif",
             "receipts_payments", "notes_due", "cash_flow", "close_check", "ia_anomalies", "cost_unit", "ca_inputs",
             "arap_pending_vouchers", "options",
             "cost_finished", "cost_wip",
@@ -72,7 +72,7 @@ namespace U8Co
                 new string[] { "production_daily", "ST" }, new string[] { "stock_age", "ST" },
                 new string[] { "purchase_analysis", "PU" }, new string[] { "arrival_otif", "PU" },
                 new string[] { "open_orders", "SA" }, new string[] { "sales_price_history", "SA" },
-                new string[] { "customer_churn", "SA" }, new string[] { "dispatch_match", "SA" },
+                new string[] { "customer_churn", "SA" }, new string[] { "dispatch_match", "SA" }, new string[] { "sales_otif", "SA" },
                 new string[] { "mo_lines", "MO" }, new string[] { "cash_flow", "GL" },
                 new string[] { "close_check", "GL" }, new string[] { "ia_anomalies", "IA" }, new string[] { "cost_unit", "GL" },
                 new string[] { "cost_finished", "GL" }, new string[] { "cost_wip", "GL" },
@@ -162,7 +162,7 @@ namespace U8Co
             string[] plain = new string[]
             {
                 "mo_lines", "dispatch_match",
-                "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "notes_due",
+                "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "sales_otif", "notes_due",
                 "cash_flow", "cash_flow_detail", "cash_flow_vouchers", "close_check", "cost_unit", "ca_inputs", "cost_finished", "cost_wip",
                 "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options"
             };

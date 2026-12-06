@@ -98,6 +98,8 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/customer_churn", Any },
             // 发货单开票收款勾对（ReportsSaDispatch*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/dispatch_match", Any },
+            // 销售订单准时交付（ReportsSaOtif*.cs）：同上。
+            new string[] { "/u8co/v1/reports/sales_otif", Any },
             // 收付款汇总、到期票据、现金流量统计（ReportsFin*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/receipts_payments", Any },
             new string[] { "/u8co/v1/reports/notes_due", Any },

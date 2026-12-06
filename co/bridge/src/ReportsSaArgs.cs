@@ -107,7 +107,7 @@ namespace U8Co
             }
         }
 
-        static string NeedDate(Dictionary<string, object> body, string key)
+        internal static string NeedDate(Dictionary<string, object> body, string key)
         {
             string date = GlReq.OptDate(GlReq.Field(body, key), key);
             if (date.Length == 0)
@@ -117,7 +117,7 @@ namespace U8Co
             return date;
         }
 
-        static string Pick(Dictionary<string, object> body, string key, string fallback, string[] allowed)
+        internal static string Pick(Dictionary<string, object> body, string key, string fallback, string[] allowed)
         {
             object raw = GlReq.Field(body, key);
             if (raw == null)
@@ -132,7 +132,7 @@ namespace U8Co
             return text;
         }
 
-        static int Int(Dictionary<string, object> body, string key, int fallback, int min, int max)
+        internal static int Int(Dictionary<string, object> body, string key, int fallback, int min, int max)
         {
             object raw = GlReq.Field(body, key);
             return raw == null ? fallback : GlReq.IntIn(raw, key, min, max);
@@ -153,7 +153,7 @@ namespace U8Co
         }
 
         // 编码数组：缺省空；给了就是 1 到 20 个，每个去掉首尾空白后 1 到 60 个字符、不含控制字符；重复的只留一个。
-        static string[] Codes(Dictionary<string, object> body, string key)
+        internal static string[] Codes(Dictionary<string, object> body, string key)
         {
             object raw = GlReq.Field(body, key);
             if (raw == null)

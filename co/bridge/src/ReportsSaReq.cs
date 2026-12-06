@@ -4,16 +4,17 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 销售类只读报表（open_orders 在手订单、sales_price_history 销售价格历史、customer_churn 客户变动、
-    // dispatch_match 发货单开票收款勾对）的名单、字段表、登录前校验和运行表。取值校验在 SaArgs（勾对在 ReportsSaDispatch）；
-    // 都按销售管理（SA）登录。
+    // dispatch_match 发货单开票收款勾对、sales_otif 销售订单准时交付）的名单、字段表、登录前校验和运行表。
+    // 取值校验在 SaArgs（勾对在 ReportsSaDispatch，准时交付在 ReportsSaOtif）；都按销售管理（SA）登录。
     internal static class ReportsSaReq
     {
         internal const string OpenOrders = "open_orders";
         internal const string PriceHistory = "sales_price_history";
         internal const string Churn = "customer_churn";
         internal const string DispatchMatch = "dispatch_match";
+        internal const string SalesOtif = "sales_otif";
 
-        internal static readonly string[] Names = new string[] { OpenOrders, PriceHistory, Churn, DispatchMatch };
+        internal static readonly string[] Names = new string[] { OpenOrders, PriceHistory, Churn, DispatchMatch, SalesOtif };
         internal static readonly string[][] Specs = new string[][]
         {
             new string[]
@@ -33,6 +34,10 @@ namespace U8Co
             {
                 Requests.ReportRoot + DispatchMatch, "date_from", "date_to", "partner", "inv", "include_unverified",
                 "include_closed", "open_only", "invoice_date_from", "invoice_date_to", "after", "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + SalesOtif, "date_from", "date_to", "customer", "inv", "group_by", "basis", "overdue_limit"
             }
         };
 
@@ -60,6 +65,10 @@ namespace U8Co
             {
                 ReportsSaDispatch.Parse(body);
             }
+            else if (name == SalesOtif)
+            {
+                ReportsSaOtif.Parse(body);
+            }
         }
 
         // 都按销售管理登录。不是这一组的报表返回 null。
@@ -74,6 +83,7 @@ namespace U8Co
             map.Add(PriceHistory, ReportsSaPrice.Run);
             map.Add(Churn, ReportsSaChurn.Run);
             map.Add(DispatchMatch, ReportsSaDispatch.Run);
+            map.Add(SalesOtif, ReportsSaOtif.Run);
         }
     }
 }

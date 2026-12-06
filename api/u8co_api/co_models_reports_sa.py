@@ -1,9 +1,9 @@
-"""销售类报表 /v1/co/reports/open_orders、sales_price_history、customer_churn、dispatch_match 的请求和响应。
-字段名与桥一致，响应放行桥多给的字段。
+"""销售类报表 /v1/co/reports/open_orders、sales_price_history、customer_churn、dispatch_match、sales_otif
+的请求和响应。字段名与桥一致，响应放行桥多给的字段。
 
 金额是数字（两位小数），数量是数字（六位小数），单价是数字（六位小数）。前三张报表不翻页：
 open_orders 和 sales_price_history 用 limit 截断，customer_churn 每张名单各取前 limit 个，counts 是全部个数；
-dispatch_match 按发货行翻页（after / next）。
+dispatch_match 按发货行翻页（after / next）；sales_otif 的分组和逾期明细各有上限。
 """
 
 from __future__ import annotations
@@ -286,3 +286,83 @@ DISPATCH_MATCH_DOC = op_doc(
     ),
     ("权限", ("数据权限同发货单查询：客户、部门、业务员、销售类型、存货、仓库，逐行过滤",)),
 )
+
+SALES_OTIF_SUMMARY = "销售订单准时交付"
+SALES_OTIF_DOC = op_doc(
+    "已审核销售订单行按预发货日期统计准时、延迟、足量准时和逾期未发，并列出逾期未发货的订单行。",
+    (
+        "用法",
+        (
+            "date_from、date_to 是预发货日期（订单行）的窗口，date_to 缺省不设上限",
+            "basis 选发货口径：ship 已审核发货单（缺省）、out 已审核销售出库单",
+            "group_by 取 customer（缺省）、material 或 none；none 时 groups 为空，只有 totals",
+            "按登录日期（date）判断逾期，响应的 as_of 就是它",
+        ),
+    ),
+    (
+        "规则",
+        (
+            "首次发货取挂在订单行上的已审核、数量大于 0 的发货单行（不含退货单）或销售出库单行里最早的日期，"
+            "只比日期：不晚于预发货日期为 on_time，晚于为 late",
+            "in_full_on_time：预发货日期（含）之前上述单据的累计数量不少于订单行数量（主计量单位）",
+            "每个订单行恰好落在三类之一：shipped_lines（有首次发货，部分发货也算）、"
+            "open_overdue（没有首次发货，预发货日期早于 as_of）、not_due（没有首次发货，预发货日期不早于 as_of）；"
+            "lines = shipped_lines + open_overdue + not_due",
+            "预发货日期为空的行不进统计，订单日期在窗口内的计入 totals.no_due_date",
+            "已关闭且从未发货的订单行视为作废，不进统计；overdue 明细的 shipped_qty 是订单行上的累计数量，含未审核单据",
+            "groups 按订单行数从多到少，最多 1000 组，超出时 truncated 为 true",
+            "overdue 按预发货日期从早到晚，最多 overdue_limit 行；overdue_total 是逾期未发货行的总数",
+            _DB,
+        ),
+    ),
+    ("权限", ("数据权限同销售订单查询：客户、部门、业务员、销售类型、存货，逐行过滤",)),
+)
+
+
+class SalesOtifIn(CoAuth):
+    date_from: str = Field(..., pattern=DATE, description="预发货日期起 yyyy-MM-dd（含）")
+    date_to: str | None = Field(None, pattern=DATE, description="预发货日期止 yyyy-MM-dd（含），缺省不设上限")
+    customer: list[Word] | None = Field(None, min_length=1, max_length=20, description=_CUSTOMER)
+    inv: list[Word] | None = Field(None, min_length=1, max_length=20, description=_INV)
+    group_by: Literal["customer", "material", "none"] | None = Field(
+        None, description="分组：customer 客户（缺省）、material 物料、none 不分组（只有合计）"
+    )
+    basis: Literal["ship", "out"] | None = Field(
+        None, description="发货口径：ship 已审核发货单（缺省）、out 已审核销售出库单"
+    )
+    overdue_limit: StrictInt | None = Field(None, ge=1, le=200, description="逾期明细最多行数，1 到 200，缺省 50")
+
+    @field_validator("date_from", "date_to")
+    @classmethod
+    def _real(cls, value: str | None) -> str | None:
+        return _real_date(value)
+
+    @model_validator(mode="after")
+    def _range(self) -> SalesOtifIn:
+        _order(self.date_from, self.date_to)
+        return self
+
+
+_OTIF_COUNTS = "lines、shipped_lines、on_time、late、in_full_on_time、open_overdue、not_due"
+
+
+class SalesOtifOut(_Page):
+    as_of: Scalar = Field(None, description="判断逾期的日期（登录日期）")
+    date_from: Scalar = Field(None, description="预发货日期起")
+    date_to: Scalar = Field(None, description="预发货日期止；请求没给时为 null")
+    basis: Scalar = Field(None, description="实际使用的发货口径")
+    group_by: Scalar = Field(None, description="实际使用的分组")
+    truncated: Scalar = Field(None, description="分组是否超过 1000 组而没有全部返回")
+    groups: list[dict[str, Any]] | None = Field(
+        None,
+        description="按订单行数从多到少：分组键（customer_code、customer_name；inv_code、inv_name、unit）、"
+        + _OTIF_COUNTS
+        + "。group_by=none 时为空数组",
+    )
+    totals: dict[str, Any] | None = Field(None, description="全部订单行的计数：" + _OTIF_COUNTS + "，另有 no_due_date")
+    overdue: list[dict[str, Any]] | None = Field(
+        None,
+        description="逾期未发货的订单行，预发货日期从早到晚：so_code、so_date、customer_name、inv_code、inv_name、unit、"
+        "qty、shipped_qty、due_date、days_overdue。数量为数字（六位小数）",
+    )
+    overdue_total: Scalar = Field(None, description="逾期未发货的订单行总数（可能大于 overdue 的行数）")

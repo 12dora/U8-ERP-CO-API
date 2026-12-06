@@ -145,7 +145,7 @@ namespace U8Co
             };
         }
 
-        // 采购两张和销售三张。
+        // 采购两张和销售五张。
         static PermRule[] PuSaReportRules()
         {
             return new PermRule[]
@@ -159,7 +159,12 @@ namespace U8Co
                 R("report:sales_price_history", "单据历史价格查询", A("SA031209", "SA040401_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 R("report:customer_churn", "销售统计表", A("SA040401_01"),
-                    PermObj.H(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Person, "cPersonCode"))
+                    PermObj.H(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Person, "cPersonCode")),
+                // 准时交付按订单行统计，对象同销售订单，都加在明细行（CTE l 的同名列）上。
+                R("report:sales_otif", "销售订单执行统计表", A("SA030105_01"),
+                    PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
+                    PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
+                    PermObj.H(PermObj.Inventory, "cInvCode"))
             };
         }
 

@@ -32,6 +32,7 @@ from co.e2e.casespec.rpt_cashier import RPT_CASHIER_OPS
 from co.e2e.casespec.rpt_fin import RPT_FIN_OPS
 from co.e2e.casespec.rpt_ia import RPT_IA_OPS
 from co.e2e.casespec.rpt_sa import RPT_SA_OPS
+from co.e2e.casespec.rpt_sa_otif import RPT_SA_OTIF_OPS
 from co.e2e.casespec.rpt_work import RPT_WORK_OPS
 from co.e2e.casespec.rpt_acct import RPT_ACCT_OPS
 from co.e2e.casespec.writeoff_auto_ops import HXA_OPS
@@ -404,6 +405,7 @@ _OPS.update(RPT_FIN_OPS)
 _OPS.update(RPT_CASH_FLOW_OPS)
 _OPS.update(RPT_CASHIER_OPS)
 _OPS.update(RPT_SA_OPS)
+_OPS.update(RPT_SA_OTIF_OPS)
 _OPS.update(RPT_WORK_OPS)
 _OPS.update(RPT_DM_OPS)
 _OPS.update(RPT_UAP_OPS)

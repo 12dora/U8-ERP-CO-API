@@ -151,6 +151,7 @@ ACCESS = {
     "co:reports/sales_price_history": READ,
     "co:reports/customer_churn": READ,
     "co:reports/dispatch_match": READ,
+    "co:reports/sales_otif": READ,
     "co:reports/receipts_payments": READ,
     "co:reports/notes_due": READ,
     "co:reports/cash_flow": READ,

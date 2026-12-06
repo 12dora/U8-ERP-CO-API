@@ -281,6 +281,7 @@ namespace U8Co
             PuSelfTest.Run();
             SaSelfTest.Run();
             ReportsSaDispatchSelfTest.Run();
+            ReportsSaOtifSelfTest.Run();
             FinSelfTest.Run();
             CashFlowSelfTest.Run();
             ReportsCashierSelfTest.Run();

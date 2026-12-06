@@ -97,6 +97,7 @@ _READS = (
     ("/v1/co/reports/sales_price_history", _auth(customer=["C900001"], date_from="2026-08-01")),
     ("/v1/co/reports/customer_churn", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/dispatch_match", _auth(date_from="2026-08-01")),
+    ("/v1/co/reports/sales_otif", _auth(date_from="2026-08-01")),
     ("/v1/co/reports/receipts_payments", _auth(side="ar", date_from="2026-08-01")),
     ("/v1/co/reports/notes_due", _auth(side="ap")),
     ("/v1/co/reports/cash_flow", _auth()),

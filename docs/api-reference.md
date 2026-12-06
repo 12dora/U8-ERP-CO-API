@@ -181,6 +181,7 @@
 | POST | `reports/purchase_analysis`、`arrival_otif` | 读 | 只读报表：采购综合统计、采购到货时效（§19） |
 | POST | `reports/open_orders`、`sales_price_history`、`customer_churn` | 读 | 只读报表：销售订单执行、单据历史价格、客户新增 / 流失 / 下滑（§19） |
 | POST | `reports/dispatch_match` | 读 | 只读报表：发货单开票收款勾对（发货行粒度，可翻页，§19） |
+| POST | `reports/sales_otif` | 读 | 只读报表：销售订单准时交付（§19） |
 | POST | `reports/receipts_payments`、`notes_due`、`cash_flow` | 读 | 只读报表：收付款汇总、票据到期分析、现金流量统计（§19） |
 | POST | `reports/cash_flow_detail`、`cash_flow_vouchers` | 读 | 只读报表：现金流量明细表、现金流量凭证查询（§19） |
 | POST | `reports/bank_diary`、`cash_diary`、`funds_daily` | 读 | 只读报表：银行日记账、现金日记账、资金日报（§19） |
@@ -3035,6 +3036,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `purchase_analysis`、`arrival_otif` | PU |
 | `open_orders`、`sales_price_history`、`customer_churn` | SA |
 | `dispatch_match` | SA |
+| `sales_otif` | SA |
 | `mo_lines` | MO |
 | `receipts_payments`、`notes_due` | 按 `side`：AR 或 AP |
 | `cash_flow`、`close_check`、`cost_unit`、`ca_inputs` | GL |
@@ -3094,6 +3096,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | `sales_price_history` | `SA031209`、`SA040401_01` |
 | `customer_churn` | `SA040401_01` |
 | `dispatch_match` | `SA040405_01` |
+| `sales_otif` | `SA030105_01` |
 | `receipts_payments` | 收款单查询 `AR0601031`（`side=ap` 为付款单查询 `AP0601031`） |
 | `notes_due` | 应收 `AR212013`、`AR2231`（`side=ap` 为 `AP212013`、`AP2231`） |
 | `cash_flow` | `GL1302`、`GL1301` |
@@ -3812,13 +3815,14 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 
 ### 销售类报表
 
-`open_orders`（在手订单）、`sales_price_history`（销售价格历史）、`customer_churn`（客户变动）。单账套，登录子系统 SA。金额是本币两位小数，数量六位小数（存货主计量单位），单价六位小数。三张都不翻页：`open_orders`、`sales_price_history` 用 `limit` 截断（`count` 是返回行数，`truncated` 为 true 表示还有没返回的行），`customer_churn` 每张名单各取前 `limit` 个，`counts` 是全部个数。
+`open_orders`（在手订单）、`sales_price_history`（销售价格历史）、`customer_churn`（客户变动）、`sales_otif`（销售订单准时交付）。单账套，登录子系统 SA。金额是本币两位小数，数量六位小数（存货主计量单位），单价六位小数。前三张都不翻页：`open_orders`、`sales_price_history` 用 `limit` 截断（`count` 是返回行数，`truncated` 为 true 表示还有没返回的行），`customer_churn` 每张名单各取前 `limit` 个，`counts` 是全部个数。`sales_otif` 也不翻页，分组和逾期明细各有上限。
 
 | 报表 | 功能权限（任一） | 数据权限 |
 | --- | --- | --- |
 | `open_orders` | `SA030105_01` | 订单表头：客户 `cCusCode`、部门 `cDepCode`、业务员 `cPersonCode`、销售类型 `cSTCode`；表体：存货 `cInvCode`（按行过滤，无存货权限的行不进汇总） |
 | `sales_price_history` | `SA031209`、`SA040401_01` | 客户 `cCusCode`、存货 `cInvCode`，都必需 |
 | `customer_churn` | `SA040401_01` | 客户 `cCusCode` 必需，业务员 `cPersonCode` 可空 |
+| `sales_otif` | `SA030105_01` | 同 `open_orders` 的对象：客户、部门、业务员、销售类型、存货，都加在订单行上（按行过滤） |
 
 字段权限见 §22。
 
@@ -3873,6 +3877,38 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 - `lost`：基线窗口收入为正，当前窗口没有任何发票。按 `revenue_baseline` 从大到小。
 - `declining`：两个窗口都有发票，基线收入为正，且当前月均收入 < 基线月均收入 × (100 − `decline_pct`) ÷ 100。月均 = 窗口收入 ÷ 窗口月数；窗口恰好是整月时月数取整数，否则按天数 ÷ 30.4375。按月均收入下降额从大到小。
 - 窗口内有发票的客户超过 20000 个时 400，请缩短日期范围或回看月数。
+### `sales_otif` 销售订单准时交付
+
+已审核销售订单行按**预发货日期**（`SO_SODetails.dPreDate`）落在窗口内，对照首次发货日统计准时、延迟、足量准时、逾期未发，并列出逾期未发货的订单行。
+
+| 字段 | 说明 |
+| --- | --- |
+| `date_from` | 必填，预发货日期起始（含） |
+| `date_to` | 预发货日期截止（含），缺省不设上限（预发货日期在未来的行计入 `not_due`）；不能早于 `date_from` |
+| `customer`、`inv` | 客户、存货编码，各 1 到 20 个，每个 1 到 60 个字符 |
+| `group_by` | `customer`（缺省）、`material`、`none`（`groups` 为空，只有 `totals`） |
+| `basis` | 发货口径：`ship`（缺省）已审核发货单，`out` 已审核销售出库单 |
+| `overdue_limit` | 逾期明细最多行数，1 到 200，缺省 50 |
+
+响应 `{"ok":true,"as_of","date_from","date_to","basis","group_by","groups","truncated","totals","overdue","overdue_total"}`。`as_of` 是登录日期（判断逾期的日期）；`date_to` 请求没给时为 null。`groups` 按订单行数从多到少，最多 1000 组（超出时 `truncated` 为 true），每组先是分组键（`customer_code`、`customer_name`；或 `inv_code`、`inv_name`、`unit`），再是七个计数；`totals` 是全部订单行的七个计数加 `no_due_date`，不受分组上限影响：
+
+| 计数 | 内容 |
+| --- | --- |
+| `lines` | 订单行数 = `shipped_lines` + `open_overdue` + `not_due` |
+| `shipped_lines` | 有首次发货的行（部分发货也算） |
+| `on_time`、`late` | 首次发货日不晚于、晚于预发货日期；两者之和 = `shipped_lines` |
+| `in_full_on_time` | 预发货日期（含）之前的累计发货数量不少于订单行数量（足量准时，OTIF 的分子） |
+| `open_overdue` | 没有首次发货，预发货日期早于 `as_of` |
+| `not_due` | 没有首次发货，预发货日期不早于 `as_of` |
+| `no_due_date` | 只在 `totals`：预发货日期为空、订单日期在窗口内的行数，不进以上计数 |
+
+`overdue` 是逾期未发货的订单行，预发货日期从早到晚，最多 `overdue_limit` 行：`so_code`、`so_date`、`customer_name`、`inv_code`、`inv_name`、`unit`、`qty`、`shipped_qty`、`due_date`、`days_overdue`（`as_of` − 预发货日期）。`overdue_total` 是总行数（等于 `totals.open_overdue`）。
+
+- 订单范围：已审核（`SO_SOMain.cVerifier` 非空）订单里数量大于 0 的行。表头 `cCloser` 或订单行 `cSCloser` 非空（已关闭）且从未发货的行视为作废，不统计；关闭但发过货的行照常统计。
+- 首次发货：`basis=ship` 取挂在订单行上（`DispatchLists.iSOsID`）的已审核（`cVerifier` 非空）、非退货（`bReturnFlag`）、非期初（`bFirst`）、数量大于 0 的发货单行；`basis=out` 取已审核（`cHandler` 非空）、数量大于 0、来源发货单不是退货单的销售出库单行，经出库行的发货单行（`rdrecords32.iDLsID`）挂到订单行。红字、退货行不算发货。首次发货日是这些单据里最早的日期，只比日期。
+- 数量都是存货主计量单位。`overdue` 里的 `shipped_qty` 是订单行上的累计数量（`ship` 为 `iFHQuantity`，`out` 为 `foutquantity`），含未审核单据，仅供参考：大于 0 说明有单据还没审核。
+- 建议比率（调用方算）：准时率 = `on_time ÷ shipped_lines`；OTIF 有两种常见口径：`in_full_on_time ÷ (lines − not_due)` 把逾期未发的行也算进分母（全部已到期的行），`in_full_on_time ÷ shipped_lines` 只看已发货的行（`mgmt/ops` 的 `otif_pct` 用这一种）。
+- 没有字段遮蔽（只有数量）。
 
 ### `dispatch_match` 发货单开票收款勾对
 
@@ -4406,7 +4442,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `reports/ia_anomalies` | 只遮 `unbilled` 段（`est_amount`），对象 `24` |
 | `reports/ia_journal`、`ia_ledger`、`ia_en_summary` | 各自的报表视图对象（流水账 `IA[__]流水账`；明细账 `5a981275-…`、`e41f8866-…`；发出商品汇总表 `463aeba9-…`）加出入库单列表的并集（遮 `*_amt`、`amt`、`unit_cost`）；报表对象上的任何拒绝都按金额组处理 |
 | `reports/stock_summary`（`include_amount`）、`reports/stock_age` | 各自的报表对象加出入库单列表的并集（遮 `*_amt`、`unit_cost`、`amount`）；另外没有 `IA3011_01` 时按功能权限遮（`masked_fields: ["amount"]`），两者并集 |
-| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
+| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`sales_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
 | 其余应收应付、票据、总账、档案、`perm/*`、写路由 | 不遮（U8 没有对应的字段权限对象） |
 | `sale_order` | `17`、`VCH_17`、`solist` |
 | `sale_invoice` | `07`、`VCH_07`、`VCH_13`、`invoicepriceref` |

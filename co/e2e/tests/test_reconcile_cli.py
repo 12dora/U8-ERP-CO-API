@@ -39,7 +39,7 @@ _CALL = U8Call("802", "2026", "op001", "pw-placeholder-123", "2026-09-30")
 NEW_ROUTES = (
     "dispatch_match", "ia_journal", "ia_ledger", "ia_en_summary", "mo_lines", "cost_finished", "cost_wip",
     "bank_diary", "cash_diary", "funds_daily", "cash_flow_detail", "cash_flow_vouchers", "cash_flow",
-    "arap_pending_vouchers", "options",
+    "arap_pending_vouchers", "options", "sales_otif",
 )
 _SAMPLES = {"inv": "示例存货A", "bank_code": "示例科目B", "cash_code": "示例科目C"}
 

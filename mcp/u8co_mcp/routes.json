@@ -125,6 +125,7 @@
 {"route": "reports/qm_indicators", "access": "read", "summary": "检验指标统计"},
 {"route": "reports/qm_pass_rate", "access": "read", "summary": "检验合格率统计"},
 {"route": "reports/receipts_payments", "access": "read", "summary": "收付款汇总"},
+{"route": "reports/sales_otif", "access": "read", "summary": "销售订单准时交付"},
 {"route": "reports/sales_price_history", "access": "read", "summary": "销售价格历史"},
 {"route": "reports/stock_age", "access": "read", "summary": "库龄分析"},
 {"route": "reports/stock_ledger", "access": "read", "summary": "库存台账"},

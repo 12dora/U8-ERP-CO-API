@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 新增
+- **销售订单准时交付 `reports/sales_otif`（读）**：已审核销售订单行按预发货日期（`dPreDate`）落在 `date_from`–`date_to` 的窗口，对照首次发货日统计 `lines`、`shipped_lines`、`on_time`、`late`、`in_full_on_time`（预发货日期前累计发货不少于订单数量）、`open_overdue`、`not_due`，按客户、物料分组或只出合计，并列出逾期未发货的订单行（`overdue_limit`，缺省 50）。`basis=ship`（缺省）取已审核、非退货的发货单行，`basis=out` 取已审核的销售出库单行；预发货日期为空的行计入 `totals.no_due_date`；已关闭且从未发货的行不统计。功能权限 `SA030105_01`，数据权限同销售订单（客户、部门、业务员、销售类型、存货，按行过滤）。桥、API、桥自检、e2e 用例、文档同步。
+
 
 - **销售发票行税额拆分修正 `vouchers/tax_fix`（写）**：按调用方给的无税金额改蓝字销售发票行的无税金额，税额 = 价税合计 − 无税金额，本币无税金额 = 无税金额 × 表头汇率（两位），本币税额 = 本币价税合计 − 本币无税金额；数量、价税合计、各单价、折扣、扣率、累计收款和表头不动。`lines` 1 到 200 行 `{id, imoney, expect: {imoney}}`；发票须为蓝字、未作废、未应收审核、没有应收明细、表体没有凭证线索号 / 凭证号（复核与否都可以），否则 409 `state_mismatch`；有行要写时各行 `expect` 不符 409 `expect_mismatch`；本币无税金额越出本币价税合计 400；已是目标值的行不写，全部如此时 `changed:false`。受控 SQL，表头与行加锁，表头 `cMemo` 自赋值推进 `ufts`，写后回读不符 504。功能权限为发票类型的「修改」（专用 `SA03030202`、普通 `SA03030302`），写入分类 `(sale_invoice, tax_fix)`；预演 `validate`；只读例外新增固定类型的 `op=tax_fix`（只能写 `operators`）。API、桥自检、客户端 `voucher_tax_fix` 与命令 `voucher-tax-fix`、MCP 路由目录、e2e 用例 `voucher-tax-fix`、文档同步。见 `api-reference.md` §8。
 

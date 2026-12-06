@@ -64,8 +64,12 @@ from u8co_api.co_models_reports_sa import (
     OPEN_ORDERS_SUMMARY,
     OpenOrdersIn,
     OpenOrdersOut,
+    SALES_OTIF_DOC,
+    SALES_OTIF_SUMMARY,
     SALES_PRICE_HISTORY_DOC,
     SALES_PRICE_HISTORY_SUMMARY,
+    SalesOtifIn,
+    SalesOtifOut,
     SalesPriceHistoryIn,
     SalesPriceHistoryOut,
 )
@@ -196,6 +200,7 @@ ROLE_REPORT_ROUTES = (
         DISPATCH_MATCH_SUMMARY,
         DISPATCH_MATCH_DOC,
     ),
+    report("sales_otif", (SalesOtifIn, SalesOtifOut), SALES_OTIF_SUMMARY, SALES_OTIF_DOC),
     report(
         "receipts_payments",
         (ReceiptsPaymentsIn, ReceiptsPaymentsOut),
