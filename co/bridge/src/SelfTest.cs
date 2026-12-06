@@ -100,6 +100,8 @@ namespace U8Co
             NotesReadSelfTest.Run();
             // 同表分两个类型的单据（发货单 / 退货单，到货单 / 采购退货单）的读取核对（VoucherScopeSelfTest）。
             VoucherScopeSelfTest.Run();
+            // 新增、生单保存之后认新单：按 Save 给的主键读回单号、本类型，不按保存前的单号回查（SavedVoucherSelfTest）。
+            SavedVoucherSelfTest.Run();
         }
 
         // 单据、报表、无来源单据、生单核对字段与写闸门 / 写入策略。
@@ -112,8 +114,11 @@ namespace U8Co
             SalePinsSelfTest.Run();
             // 销售发票参照多张发货单（sources）与蓝字发票表体扩展自定义项 cbdefineN（SaleInvSourcesSelfTest）。
             SaleInvSourcesSelfTest.Run();
+            // 蓝字发票表体价税合计 isum 与表头扩展自定义项 chdefineN（SaleInvSumSelfTest）。
+            SaleInvSumSelfTest.Run();
             // 发货单参照订单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine，SaleDispPinsSelfTest）。
             SaleDispPinsSelfTest.Run();
+            SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();
             // 写闸门与写入策略（RunWritePolicy）。
@@ -223,6 +228,8 @@ namespace U8Co
             VoucherHeadFixSelfTest.Run();
             // 销售订单表头自定义项写入 vouchers/so_defines（VoucherSoDefinesSelfTest）。
             VoucherSoDefinesSelfTest.Run();
+            // 销售发票行税额拆分修正 vouchers/tax_fix（VoucherTaxFixSelfTest）。
+            VoucherTaxFixSelfTest.Run();
             // 已审核单据变更 vouchers/change（VoucherChangeSelfTest）。
             VoucherChangeSelfTest.Run();
             // 取消货位 vouchers/position_clear（StockPosClearSelfTest）。

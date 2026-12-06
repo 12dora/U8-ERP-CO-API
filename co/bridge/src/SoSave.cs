@@ -15,6 +15,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
+                int max = SavedVoucher.MaxBefore(conn, "sale_order");
                 Allocate(co, doms, item);
                 string code = SoDom.Attr(doms[0], "cSOCode");
                 savedCode = code;
@@ -31,11 +32,11 @@ namespace U8Co
                     open = false;
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                int id = CoRows.AsId(args[3]);
-                if (id <= 0)
-                {
-                    id = CoRows.AsId(SoDom.Attr(doms[0], "ID"));
-                }
+                // 新单只认 Save 给的主键，单号按主键读回（SavedVoucher）。
+                SavedAsk ask = SavedVoucher.Ask("sale_order", args[3], doms[0], "ID", max);
+                int id = SavedVoucher.Settle(conn, item, ask);
+                code = ask.SavedCode;
+                savedCode = code;
                 SalePins.Settle(conn, item, pins, id, code);
                 DocMark.Created(conn, "sale_order", id, code);
                 CoTrans.CommitSeen(conn);
@@ -275,7 +276,7 @@ namespace U8Co
         // 参照发货单的蓝字发票：保存后同一事务核对发票行并补写表体扩展自定义项（SalePins.ForInvoice）。
         public static int SaveInvoice(object conn, object co, object[] doms, WorkItem item, SalePins pins, out string savedCode)
         {
-            FreshSpec spec = Fresh("cSBVCode", "", "没有生成发票号", true, "sale_invoice");
+            FreshSpec spec = Fresh("cSBVCode", "sbvid", "没有生成发票号", true, "sale_invoice");
             spec.Pins = pins;
             return SaveFresh(conn, co, doms, item, spec, out savedCode);
         }
@@ -300,6 +301,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
+                int max = SavedVoucher.MaxBefore(conn, spec.KindName);
                 string no = VoucherNo(co, doms, item, spec.CodeAttr);
                 if (no.Length == 0)
                 {
@@ -322,14 +324,13 @@ namespace U8Co
                     open = false;
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                AfterSave(conn, item, spec, no);
-                int id = CoRows.AsId(args[3]);
-                if (id <= 0 && spec.IdAttr.Length > 0)
-                {
-                    id = CoRows.AsId(SoDom.Attr(doms[0], spec.IdAttr));
-                }
-                SalePins.Settle(conn, item, spec.Pins, id, no);
-                DocMark.Created(conn, spec.KindName, id, no);
+                // 新单只认 Save 给的主键，单号按主键读回（U8 号被占用时会换号，SavedVoucher）。
+                SavedAsk ask = SavedVoucher.Ask(spec.KindName, args[3], doms[0], spec.IdAttr, max);
+                int id = SavedVoucher.Settle(conn, item, ask);
+                savedCode = ask.SavedCode;
+                AfterSave(conn, item, spec, ask.SavedCode);
+                SalePins.Settle(conn, item, spec.Pins, id, ask.SavedCode);
+                DocMark.Created(conn, spec.KindName, id, ask.SavedCode);
                 CoTrans.CommitSeen(conn);
                 open = false;
                 return id;
@@ -342,6 +343,7 @@ namespace U8Co
         }
 
         // 提交前的保存核对（同 StockCall.AfterCheck：事务还在时抛出即回滚，U8 已自行提交时 504）。
+        // no 是库里新单的单号（SavedVoucher 按 Save 给的主键读回），不是保存前 GetVoucherNO 给的建议号。
         static void AfterSave(object conn, WorkItem item, FreshSpec spec, string no)
         {
             FreshCheck after = spec.After;
@@ -458,12 +460,12 @@ namespace U8Co
             internal bool PinSbvid;
             internal string KindName;
             internal SalePins Pins;
-            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按新单号）；不符时抛出，事务回滚。
+            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按库里新单的单号）；不符时抛出，事务回滚。
             internal FreshCheck After;
         }
     }
 
-    // SoSave 提交前的保存核对：conn 是保存所在的连接（事务未提交），code 是新单号。
+    // SoSave 提交前的保存核对：conn 是保存所在的连接（事务未提交），code 是库里新单的单号（SavedVoucher 按主键读回）。
     internal delegate void FreshCheck(object conn, string code);
 
     internal sealed class SoDeleteOpt

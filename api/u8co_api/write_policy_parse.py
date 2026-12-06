@@ -23,6 +23,7 @@ OP_NAMES = (
     "fa_change",  # 固定资产变动单新增（type fa_card）
     "compact", "options",  # 凭证整理、总账选项修改（type gl）
     "estimate_cost",  # 存货核算暂估成本录入（type ia）
+    "tax_fix",  # 销售发票行税额拆分修正（type sale_invoice）
 )  # fmt: skip
 
 _TOP_KEYS = frozenset(

@@ -20,6 +20,8 @@ from co.client.u8co_cli_position_clear import HANDLERS as POSITION_CLEAR_HANDLER
 from co.client.u8co_cli_position_clear import add_commands as add_position_clear_commands
 from co.client.u8co_cli_so_defines import HANDLERS as SO_DEFINES_HANDLERS  # 销售订单表头自定义项写入
 from co.client.u8co_cli_so_defines import add_commands as add_so_defines_commands
+from co.client.u8co_cli_tax_fix import HANDLERS as TAX_FIX_HANDLERS  # 销售发票行税额拆分修正
+from co.client.u8co_cli_tax_fix import add_commands as add_tax_fix_commands
 from co.client.u8co_cli_change import HANDLERS as CHANGE_HANDLERS  # 已审核单据变更
 from co.client.u8co_cli_change import add_commands as add_change_commands
 from co.client.u8co_cli_lock import HANDLERS as LOCK_HANDLERS  # 锁定、解锁
@@ -81,6 +83,7 @@ def add_commands(sub: Any) -> None:
     add_head_fix_commands(sub)
     add_position_clear_commands(sub)
     add_so_defines_commands(sub)
+    add_tax_fix_commands(sub)
     add_change_commands(sub)
     add_openings_commands(sub)
     add_periods_commands(sub)
@@ -372,6 +375,7 @@ HANDLERS.update(PERSON_OPERATOR_HANDLERS)
 HANDLERS.update(HEAD_FIX_HANDLERS)
 HANDLERS.update(POSITION_CLEAR_HANDLERS)
 HANDLERS.update(SO_DEFINES_HANDLERS)
+HANDLERS.update(TAX_FIX_HANDLERS)
 HANDLERS.update(CHANGE_HANDLERS)
 HANDLERS.update(OPENINGS_HANDLERS)
 HANDLERS.update(PERIODS_HANDLERS)

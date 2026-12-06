@@ -249,7 +249,7 @@ namespace U8Co
             Expect("keep gen tpl head only", gen.HeadTpl && !gen.LinesTpl);
             Expect("keep gen pins both", gen.HeadPin == SalePins.Dispatch && gen.LinePin == SalePins.Dispatch);
             KeepScope inv = MetaFieldsKeep.Of(Ask("sale_invoice", "generate", "dispatch"));
-            Expect("keep inv line pins", inv.HeadTpl && !inv.LinesTpl && inv.HeadPin == null);
+            Expect("keep inv pins", inv.HeadTpl && !inv.LinesTpl && inv.HeadPin == SalePins.Invoice);
             Expect("keep inv line pin kind", inv.LinePin == SalePins.Invoice);
             KeepScope ret = MetaFieldsKeep.Of(Ask("sale_return", "generate", "sale_order"));
             Expect("keep ret no pins", ret.HeadPin == null && ret.LinePin == null);
@@ -293,6 +293,9 @@ namespace U8Co
             Expect("inv line extra kept", MetaFieldsKeep.Keep(SalePins.Invoice, none, "cbdefine1", true, true, cols));
             Expect("inv line extra dropped", !MetaFieldsKeep.Keep(SalePins.Invoice, none, "cbdefine4", true, true, cols));
             Expect("inv line memo kept", MetaFieldsKeep.Keep(SalePins.Invoice, none, "cmemo", true, true, cols));
+            HashSet<string> head = new HashSet<string>(new string[] { "salebillvouch_extradefine.chdefine1" });
+            Expect("inv head extra kept", MetaFieldsKeep.Keep(SalePins.Invoice, none, "chdefine1", false, false, head));
+            Expect("inv head extra dropped", !MetaFieldsKeep.Keep(SalePins.Invoice, none, "chdefine2", false, true, head));
         }
 
         static MetaFieldsAsk Ask(string kind, string op, string source)

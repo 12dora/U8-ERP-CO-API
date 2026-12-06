@@ -45,6 +45,8 @@ namespace U8Co
             Add(map, VoucherHeadFix.Path, "", VoucherHeadFix.Op);
             // 销售订单表头自定义项写入（VoucherSoDefines）：同上，op 单列 so_defines，放行 update 不连带放行。
             Add(map, VoucherSoDefines.Path, "", VoucherSoDefines.Op);
+            // 销售发票行税额拆分修正（VoucherTaxFix）：同上，op 单列 tax_fix，放行 update 不连带放行。
+            Add(map, VoucherTaxFix.Path, "", VoucherTaxFix.Op);
             // 已审核单据变更（VoucherChange）：type 取请求体，op 单列 change，放行 update 不连带放行。
             Add(map, VoucherChange.Path, "", VoucherChange.Op);
             // 取消货位（StockPosClear）：type 取请求体的单据类型，op 单列 position_clear，放行 update、delete 不连带放行。

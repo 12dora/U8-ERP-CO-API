@@ -42,6 +42,13 @@ namespace U8Co
             FillLine(ctx, doms, fill, line, rowNo - 1);
         }
 
+        // 新单的主键已由保存时认定（SoSave.SaveDispatch / SaveInvoice → SavedVoucher），AfterSave 不再按单号回查。
+        static SaveEcho Echo(string sourceName, int sourceId)
+        {
+            return Echo(null, null, sourceName, sourceId);
+        }
+
+        // idSql 非空时 AfterSave 按单号回查主键（退货单、红字发票等本轮未改的保存路径沿用）。
         static SaveEcho Echo(string idSql, string idColumn, string sourceName, int sourceId)
         {
             SaveEcho echo = new SaveEcho();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from u8co_api.co_doctext import field_doc
 from u8co_api.co_edit_dispatch_add import DISPATCH_ADD_HELP
+from u8co_api.co_edit_pins import DISPATCH_EDIT_PINS_HELP
 from u8co_api.co_edit_qm import QM_REJECT_LINES_HELP, QM_UPDATE_HELP
 from u8co_api.co_gen_mo import MO_GEN_HELP
 from u8co_api.co_gen_pu_settle import SETTLE_GEN_HELP
@@ -48,6 +49,7 @@ UPDATE_HEAD_HELP = "\n\n".join(
         ),
         QM_UPDATE_HELP,
         SALE_PINS_HELP,
+        DISPATCH_EDIT_PINS_HELP,
     )
 )
 UPDATE_LINES_HELP = "\n\n".join(

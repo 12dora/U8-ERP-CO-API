@@ -11,8 +11,6 @@ namespace U8Co
     {
         const string OrderLinesSql = "SELECT iSOsID, LTRIM(RTRIM(ISNULL(cInvCode,''))) AS inv FROM SO_SODetails"
             + " WHERE ID=? ORDER BY iRowNo, iSOsID";
-        const string OrderIdSql = "SELECT ID FROM SO_SOMain WHERE cSOCode=?";
-        const string DispatchIdSql = "SELECT TOP 1 DLID FROM DispatchList WHERE cDLCode=? ORDER BY DLID DESC";
 
         internal static void Settle(object conn, WorkItem item, SalePins pins, int id, string code)
         {
@@ -25,7 +23,7 @@ namespace U8Co
                 CoRows.Note(item, "核对字段：U8 已自行提交，未补写");
                 throw new BridgeException(504, "outcome_unknown", "U8 已自行提交，请求字段未能核对，需要人工核对");
             }
-            pins.HeadId = HeadOf(conn, pins, id, code);
+            pins.HeadId = HeadOf(pins, id, code ?? "");
             pins.AssignKeys(conn, item);
             WritePins(conn, item, pins);
             // 计量组可能变的行：请求给的数量、件数、换算率原样落库，且与单位成一套（SalePinsGroup）。
@@ -37,16 +35,14 @@ namespace U8Co
             return pins != null && (pins.Items.Count > 0 || pins.Groups.Count > 0 || pins.InvLines.Count > 0);
         }
 
-        static int HeadOf(object conn, SalePins pins, int id, string code)
+        // 表头主键：修改时是原单（SalePinsCheck），新增 / 生单时是保存时认定的新单（SavedVoucher）。不按单号回查。
+        static int HeadOf(SalePins pins, int id, string code)
         {
             int head = pins.HeadId > 0 ? pins.HeadId : id;
             if (head <= 0)
             {
-                head = IdByCode(conn, pins.Kind, code);
-            }
-            if (head <= 0)
-            {
-                throw new BridgeException(409, "u8_rejected", "U8 保存后未能确定单据标识");
+                string no = code.Length > 0 ? "，单号 " + code : "";
+                throw new BridgeException(409, "u8_rejected", "U8 保存后未能确定单据标识" + no);
             }
             return head;
         }
@@ -78,22 +74,6 @@ namespace U8Co
             }
         }
 
-        static int IdByCode(object conn, string kind, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            if (kind == Invoice)
-            {
-                return InvoiceIdByCode(conn, no);
-            }
-            string sql = kind == Dispatch ? DispatchIdSql : OrderIdSql;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { no }, 2);
-            return rows.Count == 1 ? CoRows.AsId(CoRows.Col(rows[0], kind == Dispatch ? "DLID" : "ID")) : 0;
-        }
-
         // 表头主键 = 单据主键；本次新增的表体行 = 保存后不在 OldLines 里的行，按 iRowNo, iSOsID 与请求顺序对应。
         void AssignKeys(object conn, WorkItem item)
         {
@@ -102,13 +82,10 @@ namespace U8Co
             {
                 AssignBySource(conn, item);
             }
-            if (Kind != Invoice)
-            {
-                AssignOwnKeys(conn, item);
-            }
+            AssignOwnKeys(conn, item);
         }
 
-        // 销售订单、发货单：表头核对字段 = 单据主键，新增行按 FreshLines 对应（发货单的表体扩展项已由 AssignBySource 定好）。
+        // 表头核对字段 = 单据主键；销售订单新增行按 FreshLines 对应（发货单、发票的表体行已由 AssignBySource 定好，Adds 为 0）。
         void AssignOwnKeys(object conn, WorkItem item)
         {
             bool adds = Items.Exists(delegate(SalePin p) { return p.Line >= 0; })

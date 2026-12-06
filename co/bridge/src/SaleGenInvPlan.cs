@@ -132,6 +132,7 @@ namespace U8Co
             ShipLine line = new ShipLine();
             line.LineId = lineId;
             line.Qty = qty;
+            line.Sum = LineSumOf(map);
             line.Fields = map;
             return line;
         }
@@ -145,6 +146,7 @@ namespace U8Co
                 InvPinLine one = new InvPinLine();
                 one.SrcLine = plan[i].LineId;
                 one.Qty = plan[i].Qty;
+                one.Sum = plan[i].Sum;
                 one.Fields = plan[i].Fields;
                 lines.Add(one);
             }

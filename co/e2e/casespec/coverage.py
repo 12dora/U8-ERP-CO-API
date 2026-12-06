@@ -112,6 +112,8 @@ EQ = ("equipment-", "archive-read-equipment")
 HEAD_FIX = ("voucher-head-fix",)
 # 销售订单表头自定义项写入（vouchers/so_defines）：订单表头 cdefineN，订单行与下游发货单、出库单、发票的整行快照。
 SO_DEFINES = ("voucher-so-defines",)
+# 销售发票行税额拆分修正（vouchers/tax_fix）：自建订单、发货单、发票，改末行无税金额与税额，应收审核后拒绝。
+TAX_FIX = ("voucher-tax-fix",)
 # 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）。
 CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-")
 # 按显示模板读取单据（vouchers/view）、显示模板结构（meta/view）。
@@ -160,15 +162,18 @@ _BRIDGE = (
     ("IdemGet*.cs", IDEM),  # 幂等结果查询 idempotency-get
     ("MetaFields*.cs", META),  # 可写字段探测、字段标签 meta/fields（在 Meta*.cs 之前，单独标出）
     ("MetaView*.cs", VIEW),  # 显示模板结构 meta/view（在 Meta*.cs 之前；取数复用 VoucherView*.cs）
+    ("ViewUserDef*.cs", VIEW),  # 单据视图标题套用账套的自定义项名称（vouchers/view、meta/view 共用）
     ("VoucherSearch*.cs", SEARCH),  # 单据搜索（列表的 ListKind / ListSql 改了也跑它，见 List*.cs）
     ("TaxInvoiceNo*.cs", SEARCH),  # 数电号匹配与核销字段（按账套配置的发票号列）
     ("DescPaging*.cs", SEARCH + ("report-order-execution",)),  # 单据搜索、订单执行的 desc 键集翻页
     ("LoadMany*.cs", BATCH),  # 批量读单
+    ("SavedVoucher*.cs", ALL),  # 新增 / 生单保存后认新单（销售订单新增、发货单 / 蓝字发票生单、销售无来源单据共用）
     ("VoucherScope*.cs", LIST + BATCH),  # 同表分两个类型的单据（发货单 / 退货单，到货单 / 采购退货单）的读取核对：list-* 用例按类型条件，批量读单同走 LoadOne
     ("ArcGetMany*.cs", BATCH),  # 批量读档案（在 Arc*.cs 之前）
     ("VoucherLock*.cs", LOCK + SALE + PU),
     ("VoucherHeadFix*.cs", HEAD_FIX),  # 发货单表头修正
     ("VoucherSoDefines*.cs", SO_DEFINES),  # 销售订单表头自定义项写入
+    ("VoucherTaxFix*.cs", TAX_FIX),  # 销售发票行税额拆分修正
     ("VoucherChange*.cs", CHANGE + SALE + PU),  # 已审核单据变更（闸门、数量规则也经修改管线）
     ("VoucherView*.cs", VIEW),  # 按显示模板读取单据
     ("PurchaseChange*.cs", CHANGE + PU),  # 采购订单变更的数量下限（在 Pu*.cs 之前）
@@ -267,6 +272,7 @@ _CLIENT = (
     ("co/client/u8co_periods.py", PERIODS),  # 月末结账
     ("co/client/u8co_ia.py", IA + PERIODS),  # 存货核算；长时操作的读超时也管 periods/close
     ("co/client/u8co_so_defines.py", SO_DEFINES),  # 销售订单表头自定义项写入（e2e 直接拼正文）
+    ("co/client/u8co_tax_fix.py", TAX_FIX),  # 销售发票行税额拆分修正（e2e 直接拼正文）
     ("co/client/u8co_change.py", CHANGE),  # 已审核单据变更（e2e 直接拼正文）
     ("co/client/u8co_idem.py", DRY + IDEM),  # 写路由表 WRITE_ROUTES：client.call 的预演、client.keyed 都按它
 )
@@ -280,6 +286,8 @@ _API = (
     ("api/u8co_api/co_models_fa_change.py", FA),  # 固定资产变动单新增
     ("api/u8co_api/co_routes_fa_change.py", FA),
     ("api/u8co_api/co_models_so_defines.py", SO_DEFINES),  # 销售订单表头自定义项写入
+    ("api/u8co_api/co_models_tax_fix.py", TAX_FIX),  # 销售发票行税额拆分修正
+    ("api/u8co_api/co_routes_tax_fix.py", TAX_FIX),
     ("api/u8co_api/co_models_change.py", CHANGE),  # 已审核单据变更
     ("api/u8co_api/co_models_bom.py", BOM),
     ("api/u8co_api/co_models_mo.py", MO),

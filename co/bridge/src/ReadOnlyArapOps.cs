@@ -1,0 +1,101 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+
+namespace U8Co
+{
+    // 只读例外 type=arap 的可开放 (op, 单据类型)，与 API readonly_arap_ops 同一份内容。
+    // 应收应付开放两个 op：手工核销 writeoff（路径 /u8co/v1/arap/writeoff）与制单 voucher（路径 /u8co/v1/arap/voucher）；
+    // 自动核销 arap/writeoff/auto、取消核销 arap/writeoff/cancel、取消制单 arap/voucher/delete、处理制单等其它 arap 路由
+    // 不能开放（配置加载即报错）。voucher 必须写，一项一对：writeoff 只能是收款单 ar_receipt 或付款单 ap_payment（WriteoffKinds），
+    // 按请求体 receipt.type 比较；voucher 只能是 VoucherKinds 里的一种，按请求体顶层 type 比较，合并制单的 ids 里每一项的
+    // type 也必须是它。放行还要求路径恰为 arap/<op>、写入分类是 (arap, op)（WriteClass），比较区分大小写。
+    // callers 规则与 operators 规则都可以用（ConfigRulesReadOnly.CallerAllowed）。
+    internal static class ReadOnlyArapOps
+    {
+        internal const string Root = "/u8co/v1/arap/";
+        internal const string ClassType = "arap";
+        internal const string ReceiptField = "receipt";
+        internal const string Writeoff = "writeoff";
+        internal const string Voucher = "voucher";
+        internal static readonly string[] Ops = new string[] { Writeoff, Voucher };
+        internal static readonly string[] WriteoffKinds = new string[] { "ar_receipt", "ap_payment" };
+        internal static readonly string[] VoucherKinds = new string[] { "sale_invoice", "ar_receipt", "purchase_invoice", "ap_payment" };
+
+        internal static bool IsOp(string op)
+        {
+            return op != null && Array.IndexOf(Ops, op) >= 0;
+        }
+
+        // 该 op 可开放的单据类型；不是可开放的 op 时为空。
+        internal static string[] KindsOf(string op)
+        {
+            if (op == Writeoff)
+            {
+                return WriteoffKinds;
+            }
+            return op == Voucher ? VoucherKinds : new string[0];
+        }
+
+        internal static bool IsKind(string op, string kind)
+        {
+            return kind != null && Array.IndexOf(KindsOf(op), kind) >= 0;
+        }
+
+        // 路径恰为 arap/<op>、op 与单据类型都可开放、写入分类是 (arap, op)、请求体单据类型等于规则的单据类型才放行。
+        internal static bool Covers(ReadOnlyExceptionRule rule, string path, string classType, string classOp,
+            Dictionary<string, object> body)
+        {
+            if (rule == null || rule.Archives != null || !IsOp(rule.Op) || !IsKind(rule.Op, rule.Voucher))
+            {
+                return false;
+            }
+            if (!string.Equals(path, Root + rule.Op, StringComparison.Ordinal)
+                || !string.Equals(classType, ClassType, StringComparison.Ordinal)
+                || !string.Equals(classOp, rule.Op, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            if (rule.Op == Voucher)
+            {
+                return VoucherKindOk(body, rule.Voucher);
+            }
+            return string.Equals(ReceiptKind(body), rule.Voucher, StringComparison.Ordinal);
+        }
+
+        // 请求体 receipt.type；receipt 不是对象或 type 不是字符串时为 null（不命中）。
+        static string ReceiptKind(Dictionary<string, object> body)
+        {
+            Dictionary<string, object> receipt = Requests.Field(body, ReceiptField) as Dictionary<string, object>;
+            return Requests.Field(receipt, "type") as string;
+        }
+
+        // 制单：顶层 type 等于规则的单据类型；带 ids（合并制单）时必须是数组，每一项都是对象且 type 也等于它。
+        static bool VoucherKindOk(Dictionary<string, object> body, string kind)
+        {
+            if (!string.Equals(Requests.Field(body, "type") as string, kind, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            object ids = Requests.Field(body, "ids");
+            if (ids == null)
+            {
+                return true;
+            }
+            IList list = ids as IList;
+            if (list == null)
+            {
+                return false;
+            }
+            for (int i = 0; i < list.Count; i++)
+            {
+                Dictionary<string, object> one = list[i] as Dictionary<string, object>;
+                if (one == null || !string.Equals(Requests.Field(one, "type") as string, kind, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+}

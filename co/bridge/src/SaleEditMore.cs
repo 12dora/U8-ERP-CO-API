@@ -71,7 +71,8 @@ namespace U8Co
             return AfterSave(ctx, kind, id, plan.Code);
         }
 
-        // lowerField 小写。表头另收 cdefine1–16，表体另收 cdefine22–37，发货单表体还收 cfree1–10（存货要启用该自由项）。
+        // lowerField 小写。表头另收 cdefine1–16，表体另收 cdefine22–37，发货单表体还收 cfree1–10（存货要启用该自由项）；
+        // 发货单表头另收扩展自定义项 chdefine1–99（DispatchList_extradefine，列须在账套里存在，SalePins 写入并回读）。
         internal static bool MetaAllowed(VoucherKind kind, bool head, string lowerField)
         {
             string low = lowerField == null ? "" : lowerField.ToLowerInvariant();
@@ -86,7 +87,7 @@ namespace U8Co
             }
             if (head)
             {
-                return ArapReq.Span(low, "cdefine", 1, 16);
+                return ArapReq.Span(low, "cdefine", 1, 16) || HeadExtra(kind, low);
             }
             if (kind.Name == "dispatch" && ArapReq.Span(low, "cfree", 1, 10))
             {
@@ -124,9 +125,12 @@ namespace U8Co
             plan.Kind = kind;
             plan.Id = id;
             plan.Change = change;
-            plan.Head = Texts(Clean(kind, true, head));
+            Dictionary<string, object> clean = Clean(kind, true, head);
+            Dictionary<string, object> extra = SplitExtra(kind, clean, change);
+            plan.Head = Texts(clean);
             Dictionary<string, object> snap = Gate(conn, plan);
             plan.Code = CoRows.Col(snap, "code");
+            plan.Pins = PinsOf(conn, plan, extra, lines.Length);
             plan.Rows = ReadRows(conn, plan);
             if (plan.Invoice)
             {
@@ -143,6 +147,51 @@ namespace U8Co
                 CheckFree(conn, plan);
             }
             return plan;
+        }
+
+        // 发货单表头扩展自定义项：按 SalePins 的编号族认（DispatchList_extradefine）。
+        static bool HeadExtra(VoucherKind kind, string low)
+        {
+            if (kind == null || kind.Name != SalePins.Dispatch)
+            {
+                return false;
+            }
+            string[] row = SalePins.Find(SalePins.Dispatch, true, low);
+            return row != null && SalePins.ExtraTable(row[3]);
+        }
+
+        // 表头扩展自定义项从 clean 里拿出来：不进 DOM，Save 之后由 SalePins 在同一事务里写。变更（已审核发货单）不收。
+        internal static Dictionary<string, object> SplitExtra(VoucherKind kind, Dictionary<string, object> clean, ChangeAsk change)
+        {
+            Dictionary<string, object> extra = new Dictionary<string, object>();
+            foreach (string key in new List<string>(clean.Keys))
+            {
+                if (!HeadExtra(kind, key))
+                {
+                    continue;
+                }
+                if (change != null)
+                {
+                    throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), key), "不能修改字段 " + key)
+                        .WithHint(FieldPath.WritableHint);
+                }
+                extra[key] = clean[key];
+                clean.Remove(key);
+            }
+            return extra;
+        }
+
+        // 扩展自定义项的列与值按账套列目录校验（SalePins.ForDispatchEdit）。空串、null 同生单：等于没给，不写也不清空；
+        // 请求里除此之外没有别的修改时 400「没有要修改的内容」。
+        internal static SalePins PinsOf(object conn, SaleEditPlan plan, Dictionary<string, object> extra, int lines)
+        {
+            SalePins pins = extra.Count == 0 ? null : SalePins.ForDispatchEdit(conn, plan.Id, extra);
+            bool none = pins == null || pins.Items.Count == 0;
+            if (none && plan.Head.Count == 0 && lines == 0)
+            {
+                throw new BridgeException(400, "bad_request", "没有要修改的内容");
+            }
+            return none ? null : pins;
         }
 
         static Dictionary<string, object> Gate(object conn, SaleEditPlan plan)
@@ -376,6 +425,8 @@ namespace U8Co
         internal List<SaleEditRow> Rows;
         // 变更模式（vouchers/change）；null 为普通修改。
         internal ChangeAsk Change;
+        // 发货单表头扩展自定义项（SalePins）；没有时 null。
+        internal SalePins Pins;
 
         internal bool Invoice
         {

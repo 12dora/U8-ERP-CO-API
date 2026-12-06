@@ -34,6 +34,8 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
+                // 发货单表头扩展自定义项：Save 之后、提交之前同一事务里写入并回读，不符 409 回滚（预演随事务回滚）。
+                SalePins.Settle(ctx.Conn, ctx.Item, plan.Pins, plan.Id, plan.Code);
                 WorkItem item = ctx.Item;
                 StockCall.AfterCheck(ctx, delegate(object conn)
                 {

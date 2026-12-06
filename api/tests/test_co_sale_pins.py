@@ -1,4 +1,4 @@
-"""销售订单新增 / 修改、发货单参照订单生单的落库核对字段（co_sale_pins）。
+"""销售订单新增 / 修改、发货单参照订单生单、蓝字发票参照发货单的落库核对字段（co_sale_pins）。
 
 合法请求原样转给桥，形状不对的 400 且不调桥。
 """
@@ -8,8 +8,14 @@ from __future__ import annotations
 import pytest
 from tests.test_co_core_routes import _auth
 from tests.test_co_gate import FakeBridge, _client
+from u8co_api.co_gen_red_sale import check_red_sale_invoice
 from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
-from u8co_api.co_sale_pins import check_dispatch_gen_pins, check_invoice_line_pins, check_sale_order_pins
+from u8co_api.co_sale_pins import (
+    check_dispatch_gen_pins,
+    check_invoice_head_pins,
+    check_invoice_line_pins,
+    check_sale_order_pins,
+)
 
 _SO_HEAD = {
     "ccuscode": "C900001",
@@ -283,3 +289,127 @@ def test_blue_invoice_sources_reject_invalid_line_pins(key: str) -> None:
     parsed = [CoInvSource.model_validate(one) for one in sources]
     with pytest.raises(ValueError, match=field.replace(".", r"\.") + " 不是有效的自定义项"):
         check_invoice_sources("sale_invoice", "dispatch", (None, None), parsed, _no_row)
+
+
+# 蓝字发票：表体价税合计 isum、表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）。
+_INV_HEAD = {"chdefine1": "文本A", "CHDEFINE12": 1.5, "cdefine1": "文本B", "cmemo": "DEMO-001"}
+
+
+@pytest.mark.parametrize("value", [1.5, 2, 12.34, 1.1, 10**12, 0.01])
+def test_blue_invoice_isum_passes_through(value: object) -> None:
+    fake = FakeBridge()
+    lines = _inv_line(isum=value, cbdefine1=1.5, cbdefine2=2)
+    body = _auth(type="sale_invoice", id=9, head=_INV_HEAD, lines=lines)
+    sent = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert sent.status_code == 200, sent.text
+    _path, payload = fake.calls[0]
+    assert payload["lines"] == lines
+    assert payload["head"] == _INV_HEAD
+
+
+def test_blue_invoice_sources_pass_isum_and_head_defines() -> None:
+    fake = FakeBridge()
+    second = [{"source_line_id": 2, "quantity": 1, "ISum": 2}]
+    sources = [{"id": 1, "lines": _inv_line(isum=1.5)}, {"id": 2, "lines": second}]
+    body = _auth(type="sale_invoice", head={"chdefine1": "文本A"}, sources=sources)
+    sent = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert sent.status_code == 200, sent.text
+    assert fake.calls[0][1]["sources"] == sources
+    assert fake.calls[0][1]["head"] == {"chdefine1": "文本A"}
+
+
+_BAD_SUMS = (
+    ("1.5", "必须是大于 0"),
+    (True, "必须是大于 0"),
+    (0, "必须是大于 0"),
+    (-1.5, "必须是大于 0"),
+    (10**12 + 1, "必须是大于 0"),
+    (1.005, "最多 2 位小数"),
+    (12.345, "最多 2 位小数"),
+    (1e-05, "最多 2 位小数"),
+)
+
+
+@pytest.mark.parametrize(("value", "message"), _BAD_SUMS)
+def test_blue_invoice_rejects_bad_isum(value: object, message: str) -> None:
+    fake = FakeBridge()
+    body = _auth(type="sale_invoice", id=9, lines=_inv_line(isum=value))
+    denied = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["field"] == "lines.0.isum"
+    assert fake.calls == []
+    with pytest.raises(ValueError, match=r"lines\.0\.isum " + message):
+        check_invoice_lines("sale_invoice", "dispatch", body["lines"])
+
+
+def test_blue_invoice_sources_reject_bad_isum() -> None:
+    fake = FakeBridge()
+    second = [{"source_line_id": 2, "quantity": 1, "isum": 2.001}]
+    sources = [{"id": 1, "lines": _inv_line(isum=1.5)}, {"id": 2, "lines": second}]
+    denied = _client(fake).post("/v1/co/vouchers/generate", json=_auth(type="sale_invoice", sources=sources))
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["field"] == "sources.1.lines.0.isum"
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("source", ["sale_return", "sale_invoice"])
+def test_red_invoice_rejects_isum_and_head_define(source: str) -> None:
+    fake = FakeBridge()
+    client = _client(fake)
+    base = {"type": "sale_invoice", "id": 9, "source_type": source}
+    # 红字校验抛普通 ValueError，响应只有笼统的「请求参数无效」；具体说明按校验函数核对。
+    denied = client.post("/v1/co/vouchers/generate", json=_auth(**base, lines=_inv_line(isum=1.5)))
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["code"] == "bad_request"
+    denied = client.post("/v1/co/vouchers/generate", json=_auth(**base, head={"chdefine1": "文本A"}))
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["code"] == "bad_request"
+    assert fake.calls == []
+    with pytest.raises(ValueError, match="不能设置字段 isum"):
+        check_red_sale_invoice(None, _inv_line(isum=1.5))
+    with pytest.raises(ValueError, match="不能设置字段 chdefine1"):
+        check_red_sale_invoice({"chdefine1": "文本A"}, None)
+
+
+_BAD_HEADS = (
+    ({"chdefine0": "文本A"}, "head.chdefine0", "不是有效的自定义项"),
+    ({"chdefine07": "文本A"}, "head.chdefine07", "不是有效的自定义项"),
+    ({"chdefine100": 1.5}, "head.chdefine100", "不是有效的自定义项"),
+    ({"chdefine2": True}, "head.chdefine2", "必须是字符串或数值"),
+    ({"chdefine3": "长" * 121}, "head.chdefine3", "最多 120"),
+)
+
+
+@pytest.mark.parametrize(("head", "field", "message"), _BAD_HEADS)
+def test_blue_invoice_rejects_bad_head_defines(head: dict, field: str, message: str) -> None:
+    fake = FakeBridge()
+    body = _auth(type="sale_invoice", id=9, head=head, lines=_inv_line())
+    denied = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["field"] == field
+    assert fake.calls == []
+    with pytest.raises(ValueError, match=message):
+        check_invoice_head_pins(head)
+    sources = [CoInvSource.model_validate({"id": 1, "lines": _inv_line()})]
+    with pytest.raises(ValueError, match=field.replace(".", r"\.")):
+        check_invoice_sources("sale_invoice", "dispatch", (None, None, head), sources, _no_row)
+
+
+def test_blue_invoice_rejects_duplicate_isum_keys() -> None:
+    fake = FakeBridge()
+    body = _auth(type="sale_invoice", id=9, lines=_inv_line(isum=100, ISum=200))
+    denied = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["field"] == "lines.0.isum"
+    assert fake.calls == []
+    with pytest.raises(ValueError, match=r"lines\.0\.isum 字段重复"):
+        check_invoice_line_pins({"isum": 100, "ISum": 200}, "lines.0")
+
+
+def test_invoice_head_pins_accept_valid_and_null() -> None:
+    check_invoice_head_pins(None)
+    check_invoice_head_pins(_INV_HEAD)
+    check_invoice_head_pins({"chdefine99": None, "chdefine5": ""})
+    check_invoice_line_pins({"isum": None}, "lines.0")
+    # 红字、红冲由 co_gen_red_sale 拒绝，这里不查。
+    check_invoice_lines("sale_invoice", "sale_return", _inv_line(isum="x"), {"chdefine0": 1})

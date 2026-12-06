@@ -21,6 +21,8 @@ _CODE = {
     "rd09": ("dbo.RdRecord09", "ID", "cCode"),
     "sale": ("dbo.SO_SOMain", "ID", "cSOCode"),
     "po": ("dbo.PO_Pomain", "POID", "cPOID"),
+    "dispatch": ("dbo.DispatchList", "DLID", "cDLCode"),
+    "sale_invoice": ("dbo.SaleBillVouch", "SBVID", "cSBVCode"),
 }
 
 

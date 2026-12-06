@@ -189,7 +189,8 @@ namespace U8Co
                 + " WHERE " + VoucherViewShape.Quote(keyCol) + "=?" + (tail ?? "");
         }
 
-        // 模板的可见项（ShowIt=1）的副本，按账套/年度|模板号缓存（acc 为空时不缓存）。
+        // 模板的可见项（ShowIt=1）的副本，按账套/年度|模板号缓存（acc 为空时不缓存）。缓存的是模板原标题，
+        // 自定义项名称在副本上套用（ViewUserDef），两者各自 10 分钟内生效，不叠加。
         internal static List<ViewItem> Items(object conn, string acc, int vt)
         {
             string key = ViewMetaCache<List<ViewItem>>.Key(acc, vt.ToString(CultureInfo.InvariantCulture));
@@ -199,7 +200,12 @@ namespace U8Co
                 items = LoadItems(conn, vt);
                 VoucherViewCache.Items.Put(key, items);
             }
-            return VoucherViewCache.Copy(items);
+            List<ViewItem> copy = VoucherViewCache.Copy(items);
+            if (copy.Count > 0)
+            {
+                ViewUserDef.Apply(copy, ViewUserDef.Names(conn, acc));
+            }
+            return copy;
         }
 
         // 表头 T、表体 B；同一段里同名的只留第一项。标题：voucheritems_lang（zh-cn）→ voucheritems → null。

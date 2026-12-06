@@ -1,6 +1,8 @@
 """只读例外 type=vouchers 的登记表（readonly_voucher_ops）：create / update / close / verify / generate / delete
 按 (op, voucher) 一对一放行。delete 只有销售订单、发货单（含预演），销售发票等其它单据的删除仍拒绝。
+update 有销售订单、发货单（含预演），互不连带。
 销售发票：verify 只是复核（不含应收审核 arap_*），generate 只认参照发货单（含多来源 sources），不连带放行发货单那一对。
+销售出库单：generate 只认参照发货单，参照退货单的红字出库不放行。
 解析（缺 voucher、未知的对、键用错都让进程起不来）、allows 的判定（路径、请求体 type、action、生单来源、操作员、账套）、
 走真实路由的闸门与预演。假桥，不访问网络。
 """
@@ -38,6 +40,11 @@ _PAIRS = (
     ("delete", "sale_order", {"dry_run": True}),
     ("delete", "dispatch", {}),
     ("delete", "dispatch", {"dry_run": True}),
+    ("update", "dispatch", {}),
+    ("update", "dispatch", {"dry_run": True}),
+    ("generate", "sale_out", {}),
+    ("generate", "sale_out", {"source_type": "dispatch"}),
+    ("generate", "sale_out", {"dry_run": True}),
 )
 
 
@@ -55,22 +62,26 @@ def _ask(voucher: str, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_registry_holds_the_open_pairs_and_the_two_fixed_ops() -> None:
+def test_registry_holds_the_open_pairs_and_the_fixed_ops() -> None:
     pairs = {op: (row.kinds, row.fixed) for op, row in VOUCHER_OPS.items()}
     assert pairs == {
         "head_fix": (("dispatch",), True),
         "so_defines": (("sale_order",), True),
+        "tax_fix": (("sale_invoice",), True),
         "create": (("sale_order",), False),
-        "update": (("sale_order",), False),
+        "update": (("sale_order", "dispatch"), False),
         "close": (("sale_order",), False),
         "verify": (("sale_order", "dispatch", "sale_invoice"), False),
-        "generate": (("dispatch", "sale_invoice"), False),
+        "arap_verify": (("sale_invoice",), False),
+        "generate": (("dispatch", "sale_invoice", "sale_out"), False),
         "delete": (("sale_order", "dispatch"), False),
         "change": (("sale_order", "dispatch", "purchase_order"), False),
     }
     assert VOUCHER_OPS["generate"].source_of("dispatch") == "sale_order"
     assert VOUCHER_OPS["generate"].source_of("sale_invoice") == "dispatch"
+    assert VOUCHER_OPS["generate"].source_of("sale_out") == "dispatch"
     assert VOUCHER_OPS["generate"].source_of("sale_order") is None
+    assert VOUCHER_OPS["update"].source_of("dispatch") is None
     assert VOUCHER_OPS["verify"].source_of("sale_order") is None
     assert VOUCHER_OPS["verify"].ops == ("verify", "unverify")
     assert VOUCHER_OPS["verify"].actions == ("verify", "unverify")
@@ -98,10 +109,11 @@ def test_missing_voucher_stops_the_process(op: str) -> None:
     (
         ("create", "dispatch"),
         ("create", "Sale_Order"),
-        ("update", "dispatch"),
+        ("update", "sale_invoice"),
+        ("update", "sale_out"),
         ("close", "purchase_order"),
         ("verify", "purchase_invoice"),
-        ("generate", "sale_out"),
+        ("generate", "sale_return"),
         ("create", "sale_invoice"),
         ("close", "sale_invoice"),
         ("generate", "sale_order"),
@@ -418,6 +430,26 @@ def test_sale_invoice_rules_over_http() -> None:
     assert len(fake.calls) == 6
     assert fake.calls[2][1]["sources"][1]["lines"][0]["cbdefine1"] == "1.05"
     assert "id" not in fake.calls[2][1] and "lines" not in fake.calls[2][1]
+
+
+def test_dispatch_update_and_sale_out_generate_rules_over_http() -> None:
+    fake = DryBridge()
+    rules = _rule("update", "dispatch") + _rule("generate", "sale_out")
+    client = _gated(fake, read_only_exceptions=rules)
+    update = _login(operator="op009", type="dispatch", id=1, head={"chdefine1": "DEMO-001", "chdefine4": 1.5})
+    out = _login(operator="op009", type="sale_out", id=1)
+    for path, body in (("update", update), ("generate", out), ("generate", {**out, "source_type": "dispatch"})):
+        for dry in (False, True):
+            ok = client.post("/v1/co/vouchers/" + path, json={**body, "dry_run": dry})
+            assert ok.status_code == 200, ok.text
+    red = {**out, "source_type": "sale_return", "lines": [{"source_line_id": 1, "quantity": 1}]}
+    _refused(client.post("/v1/co/vouchers/generate", json=red))
+    _refused(client.post("/v1/co/vouchers/update", json={**update, "type": "sale_order"}))
+    _refused(client.post("/v1/co/vouchers/generate", json=_GEN))
+    verify = _login(operator="op009", type="dispatch", id=1, action="verify")
+    _refused(client.post("/v1/co/vouchers/verify", json=verify))
+    assert [call[0] for call in fake.calls] == ["/v1/vouchers/update"] * 2 + ["/v1/vouchers/generate"] * 4
+    assert fake.calls[0][1]["head"] == {"chdefine1": "DEMO-001", "chdefine4": 1.5}
 
 
 def test_null_source_is_refused_on_writable_accounts_too() -> None:

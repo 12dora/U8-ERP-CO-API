@@ -41,6 +41,8 @@ namespace U8Co
             Add(list, "vouchers/head_fix", "dispatch", Any, Any, Validate);
             // 销售订单表头自定义项写入：受控 SQL，检查都在事务里做完，写入之前停下并回滚（validate）；只认 sale_order。
             Add(list, "vouchers/so_defines", "sale_order", Any, Any, Validate);
+            // 销售发票行税额拆分修正：受控 SQL，检查与逐行计划都在事务里做完，写入之前停下并回滚（validate）；只认 sale_invoice。
+            Add(list, "vouchers/tax_fix", "sale_invoice", Any, Any, Validate);
             // 已审核单据变更：同修改，销售 bManualTrans、采购 bOutTrans 都留在桥的事务里，提交钩子回滚。
             Add(list, "vouchers/change", "dispatch", Any, Any, Rollback);
             Add(list, "vouchers/change", "sale_order", Any, Any, Rollback);

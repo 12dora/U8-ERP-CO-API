@@ -211,6 +211,8 @@ namespace U8Co
             AddAll(map, PersonOperatorRules());
             // 销售订单表头自定义项写入（PermRegistrySoDefines.cs）。
             AddAll(map, SoDefinesRules());
+            // 销售发票行税额拆分修正（PermRegistryTaxFix.cs）。
+            AddAll(map, TaxFixRules());
             // 已审核发货单、销售订单、采购订单变更（PermRegistryChange.cs）。
             AddAll(map, ChangeRules());
             // 取消货位（PermRegistryPosClear.cs）。

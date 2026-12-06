@@ -103,10 +103,13 @@ from co.e2e.casespec.mgmt_sa import MGMT_SA_OPS
 from co.e2e.casespec.sale_out_nosrc import SALE_OUT_NOSRC_OPS
 from co.e2e.casespec.sale_out_nosrc_update import SALE_OUT_NOSRC_UPDATE_OPS
 from co.e2e.casespec.sale_blue_red import BLUE_RED_OPS
+from co.e2e.casespec.tax_fix import TAX_FIX_OPS
 from co.e2e.casespec.invoice_multi import INVOICE_MULTI_OPS
+from co.e2e.casespec.invoice_sum import INVOICE_SUM_OPS
 from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
 from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
+from co.e2e.casespec.dispatch_hdefine_update import DISPATCH_HDEFINE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
@@ -341,10 +344,16 @@ _OPS.update(DISPATCH_ADD_OPS)
 _OPS.update(VOUCHER_CHANGE_OPS)
 # 红冲蓝字销售发票（sale_blue_red）。
 _OPS.update(BLUE_RED_OPS)
+# 销售发票行税额拆分修正（tax_fix）。
+_OPS.update(TAX_FIX_OPS)
 # 一张销售发票参照多张发货单（invoice_multi）。
 _OPS.update(INVOICE_MULTI_OPS)
+# 蓝字销售发票指定价税合计 isum、表头 chdefine1（invoice_sum）。
+_OPS.update(INVOICE_SUM_OPS)
 # 发货单生单表体扩展自定义项 cbdefineN（dispatch_line_bdefine）。
 _OPS.update(DISPATCH_BDEFINE_OPS)
+# 发货单修改表头扩展自定义项 chdefineN 再审核（dispatch_hdefine_update）。
+_OPS.update(DISPATCH_HDEFINE_OPS)
 # 写入策略：临时换本账套桥的策略文件，核对冻结、时段、白名单、操作员、行数、限额（write_policy）。
 _OPS.update(WRITE_POLICY_OPS)
 # 临时改选项或造数据、跑完原样恢复的一组（flip）。

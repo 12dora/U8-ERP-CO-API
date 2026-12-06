@@ -148,6 +148,7 @@
 {"route": "vouchers/position_clear", "access": "write", "summary": "取消单据货位"},
 {"route": "vouchers/search", "access": "read", "summary": "单据查询"},
 {"route": "vouchers/so_defines", "access": "write", "summary": "写销售订单表头自定义项"},
+{"route": "vouchers/tax_fix", "access": "write", "summary": "修正销售发票行税额拆分"},
 {"route": "vouchers/update", "access": "write", "summary": "修改单据"},
 {"route": "vouchers/verify", "access": "write", "summary": "审核或弃审"},
 {"route": "vouchers/view", "access": "read", "summary": "按显示模板读取单据"},

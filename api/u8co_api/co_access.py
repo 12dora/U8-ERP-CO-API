@@ -30,6 +30,7 @@ ACCESS = {
     "co:vouchers/change": WRITE,  # 已审核单据变更
     "co:vouchers/head_fix": WRITE,
     "co:vouchers/so_defines": WRITE,
+    "co:vouchers/tax_fix": WRITE,
     "co:vouchers/position_clear": WRITE,  # 取消货位
     "co:vouchers/close": WRITE,
     "co:vouchers/generate": WRITE,

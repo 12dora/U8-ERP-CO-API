@@ -379,6 +379,7 @@ doc = client.load_voucher(call, "sale_order")
 | `lock_voucher(call, kind, action)` | 销售订单锁定、解锁 |
 | `position_clear(call, kind, line_id=None)` | 取消库存单据整张或一行已指定的货位（`call.doc_id` 是单据 id，`line_id` 是表体行主键）。命令行 `position-clear --type other_out --id N [--line-id M]` |
 | `voucher_head_fix(call, HeadFix(kind, fields, expect))` | 已审核发货单表头修正（`call.doc_id` 是发货单 id；`fields` 键 `addr_code`、`person_code`，`expect` 给当前值；回滚时带正向响应的 `undo`） |
+| `voucher_tax_fix(call, TaxFix(kind, lines))` | 销售发票行税额拆分修正（`call.doc_id` 是发票 id；`kind` 为 `sale_invoice`，`lines` 是 `TaxFixLine(id, imoney, expect)` 的元组：发票行主键、新无税金额、当前无税金额） |
 | `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False))` | 销售订单表头自定义项写入（`call.doc_id` 是订单主键；`fields` 为 `cdefine1`–`cdefine16` 的键值，`expect` 的键须与 `fields` 完全一致，`None` 或空串表示当前为空，`empty_values` 给出额外按「空」处理的标记，`cascade=True` 同时写下游单据表头；409 `state_mismatch` 时 `U8CoStateMismatch.current` 是当前原值）。命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=文本A --expect cdefine1=` |
 | `generate_voucher(call, VoucherGen)` | 参照生单 |
 | `post_openings(call, module="pu", action="post")` | 期初记账（`action="unpost"` 取消） |

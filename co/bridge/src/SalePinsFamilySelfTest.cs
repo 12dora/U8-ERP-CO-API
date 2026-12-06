@@ -55,8 +55,17 @@ namespace U8Co
             Expect("disp line bdefine", SaleGen.MetaDispatch("cbdefine1", false) && SaleGen.MetaDispatch("cbdefine99", false));
             Expect("disp line bdefine bad no", !SaleGen.MetaDispatch("cbdefine0", false) && !SaleGen.MetaDispatch("cbdefine07", false)
                 && !SaleGen.MetaDispatch("cbdefine100", false) && !SaleGen.MetaDispatch("cbdefinen", false));
-            Expect("invoice head hdefine refused", !SaleGen.MetaInvoice("chdefine1", true));
+            CheckInvoiceWhitelist();
+        }
+
+        // 蓝字发票表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）；红字发票表头不收。
+        static void CheckInvoiceWhitelist()
+        {
+            Expect("invoice head hdefine", SaleGen.MetaInvoice("chdefine1", true) && SaleGen.MetaInvoice("chdefine99", true));
+            Expect("invoice head hdefine bad no", !SaleGen.MetaInvoice("chdefine0", true) && !SaleGen.MetaInvoice("chdefine07", true)
+                && !SaleGen.MetaInvoice("chdefine100", true) && !SaleGen.MetaInvoice("chdefinen", true));
             Expect("invoice head addcode refused", !SaleGen.MetaInvoice("caddcode", true));
+            Expect("red head hdefine refused", !SaleGen.RedInvoiceHead("chdefine1") && SaleGen.RedInvoiceHead("cdefine1"));
         }
 
         // 编号 1 起、不带前导零，cdefine 到 16，扩展自定义项到 99。
@@ -82,6 +91,9 @@ namespace U8Co
             Row("find disp define", SalePins.Find(SalePins.Dispatch, true, "cdefine16"), "DispatchList", "cDefine16");
             Row("find disp line extra", SalePins.Find(SalePins.Dispatch, false, "cbdefine5"), "DispatchLists_extradefine", "cbdefine5");
             Row("find inv extra", SalePins.Find(SalePins.Invoice, false, "cbdefine4"), "SaleBillVouchs_extradefine", "cbdefine4");
+            Row("find inv head extra", SalePins.Find(SalePins.Invoice, true, "chdefine12"), "SaleBillVouch_extradefine", "chdefine12");
+            Eq("inv head key", SalePins.KeyOf("SaleBillVouch_extradefine"), "SBVID");
+            Eq("inv line key", SalePins.KeyOf("SaleBillVouchs_extradefine"), "AutoID");
         }
 
         static void CheckFindRefused()
@@ -92,7 +104,9 @@ namespace U8Co
             Expect("find so head hdefine", SalePins.Find(SalePins.Order, true, "chdefine1") == null);
             Expect("find disp line bdefine07", SalePins.Find(SalePins.Dispatch, false, "cbdefine07") == null);
             Expect("find disp line hdefine", SalePins.Find(SalePins.Dispatch, false, "chdefine1") == null);
-            Expect("find inv head hdefine", SalePins.Find(SalePins.Invoice, true, "chdefine1") == null);
+            Expect("find inv head hdefine07", SalePins.Find(SalePins.Invoice, true, "chdefine07") == null);
+            Expect("find inv head define", SalePins.Find(SalePins.Invoice, true, "cdefine1") == null);
+            Expect("find inv line hdefine", SalePins.Find(SalePins.Invoice, false, "chdefine1") == null);
         }
 
         static void Row(string name, string[] row, string table, string column)
@@ -121,6 +135,8 @@ namespace U8Co
             Dictionary<string, object> blue = MetaFields.Side(delegate(string low) { return SaleGen.MetaInvoice(low, false); });
             Eq("meta blue line bdefine", SpanOf(blue, "cbdefine"), "1-99");
             Expect("meta blue exact no marker", Array.IndexOf((string[])blue["exact"], "cbdefinen") < 0);
+            Dictionary<string, object> blueHead = MetaFields.Side(delegate(string low) { return SaleGen.MetaInvoice(low, true); });
+            Eq("meta blue head hdefine", SpanOf(blueHead, "chdefine"), "1-99");
         }
 
         // 红字发票表体不列扩展自定义项。
@@ -132,6 +148,8 @@ namespace U8Co
             Dictionary<string, object> red = SaleGen.MetaRedInvoice()["lines"] as Dictionary<string, object>;
             Eq("meta red line bdefine", SpanOf(red, "cbdefine"), "");
             Eq("meta red line define", SpanOf(red, "cdefine"), "22-37");
+            Dictionary<string, object> redHead = SaleGen.MetaRedInvoice()["head"] as Dictionary<string, object>;
+            Eq("meta red head hdefine", SpanOf(redHead, "chdefine"), "");
             Expect("meta red exact", Array.IndexOf((string[])red["exact"], "cmemo") >= 0);
         }
 

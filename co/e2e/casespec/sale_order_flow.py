@@ -62,6 +62,10 @@ def _invoice_generate() -> CaseSpec:
         stash_step("inv_qty", "inv_qty", "need"),
         apply_step("/v1/vouchers/generate", "invoice_gen", "need", made),
         keep_step("inv_id"),
+        # 返回的 id 是蓝字发票，code 是库里该单的单号，按该 id 读得到（不能是按保存前单号认到的别的单据）。
+        Step("readcode", sql_name="sale_invoice", id_from="bag:inv_id"),
+        pred_step("inv_blue", "eq:1", "bag:inv_id"),
+        call_from("/v1/vouchers/load", kind, "bag:inv_id"),
         pred_step("inv_settle", "added:inv_settle+inv_qty", "need"),
         call_from("/v1/vouchers/delete", kind, "bag:inv_id", (("deleted", "true"),)),
         pred_step("inv_settle", "same:inv_settle", "need"),
@@ -98,6 +102,10 @@ def _dispatch() -> CaseSpec:
         stash_step("so_fh", "so_fh", "need"),
         apply_step("/v1/vouchers/generate", "dispatch_gen", "need", (("type", "dispatch"), ("code", "$nonempty"))),
         keep_step("disp_id"),
+        # 返回的 id 是蓝字发货单，code 是库里该单的单号，按 type=dispatch 读得到（同表同编号的退货单不能认成新单）。
+        Step("readcode", sql_name="dispatch", id_from="bag:disp_id"),
+        pred_step("disp_blue", "eq:1", "bag:disp_id"),
+        call_from("/v1/vouchers/load", (("type", "dispatch"), ("id", "$id")), "bag:disp_id"),
         pred_step("so_fh", "plus1:so_fh", "need"),
         call_from("/v1/vouchers/verify", verify, "bag:disp_id"),
         apply_step("/v1/vouchers/generate", "sale_out_gen", "bag:disp_id", (("type", "sale_out"),)),

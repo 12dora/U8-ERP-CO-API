@@ -21,6 +21,7 @@ namespace U8Co
                 {
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
+                RequireScope(conn, kind, id);
                 int lines = CountLines(conn, kind, id);
                 return ApiResult.Ok(Body(kind, id, row, lines, source, sourceId));
             }
@@ -28,6 +29,28 @@ namespace U8Co
             {
                 AdoXml.Close(conn);
             }
+        }
+
+        // 回读的单据必须属于本类型（同 vouchers/load 的 VoucherScope）：同表的另一个类型（发货单 / 退货单，到货单 / 采购退货单）
+        // 不能当成本类型的成功结果返回。写入已经提交，所以是 504 outcome_unknown（不让调用方重投），detail 带 type_mismatch。
+        static void RequireScope(object conn, VoucherKind kind, int id)
+        {
+            BridgeException wrong = VoucherScope.Check(conn, kind, id);
+            if (wrong != null)
+            {
+                throw Mismatch(wrong, id);
+            }
+        }
+
+        // 类型不符的 504：detail.reason=type_mismatch、detail.id。调用方必须原样抛出（不改写成别的 504）。
+        internal static BridgeException Mismatch(BridgeException wrong, int id)
+        {
+            Dictionary<string, object> detail = new Dictionary<string, object>();
+            detail["reason"] = VoucherScope.Reason;
+            detail["id"] = id;
+            string why = wrong == null ? "" : wrong.Message;
+            return new BridgeException(504, "outcome_unknown", "已保存，但回读到的单据类型不符（" + why
+                + "），需要人工核对").WithDetail(detail);
         }
 
         static int CountLines(object conn, VoucherKind kind, int id)

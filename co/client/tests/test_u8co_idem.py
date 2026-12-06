@@ -41,7 +41,7 @@ class KeyTests(unittest.TestCase):
         self.assertIs(ASSIST_WRITE_ROUTES, WRITE_ROUTES)
         # 含 openings/post、periods/close、ia/post、ia/period_end、openings/arap、应收应付处理 7 个、票据登记 / 删除 / 处理 3 个、
         # arap/bad_debt、gl/vouchers/unpost、gl/vouchers/reverse、gl/transfer/pnl、gl/transfer/custom、ia/voucher、ia/voucher/delete。
-        self.assertEqual(len(WRITE_ROUTES), 77)
+        self.assertEqual(len(WRITE_ROUTES), 78)
         self.assertIn("/v1/fa/changes/create", WRITE_ROUTES)  # 固定资产变动单新增
         for route in ("customer_person", "customer_fields", "customer_address"):
             self.assertIn("/v1/archives/" + route, WRITE_ROUTES)
@@ -53,6 +53,7 @@ class KeyTests(unittest.TestCase):
         self.assertIn("/v1/archives/person_operator", WRITE_ROUTES)
         self.assertIn("/v1/vouchers/head_fix", WRITE_ROUTES)
         self.assertIn("/v1/vouchers/so_defines", WRITE_ROUTES)
+        self.assertIn("/v1/vouchers/tax_fix", WRITE_ROUTES)
         self.assertIn("/v1/vouchers/change", WRITE_ROUTES)
         self.assertIn("/v1/vouchers/position_clear", WRITE_ROUTES)
         self.assertIn("/v1/arap/bad_debt", WRITE_ROUTES)

@@ -28,6 +28,8 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     "vouchers/head_fix": (None, "head_fix"),
     # 销售订单表头自定义项写入：独立 op，放行 update 不连带放行；type 取请求体（目前只有 sale_order）。
     "vouchers/so_defines": (None, "so_defines"),
+    # 销售发票行税额拆分修正：独立 op，放行 update 不连带放行；type 取请求体（目前只有 sale_invoice）。
+    "vouchers/tax_fix": (None, "tax_fix"),
     # 已审核单据变更：独立 op，放行 update 不连带放行；type 取请求体（dispatch、sale_order、purchase_order）。
     "vouchers/change": (None, "change"),
     "vouchers/delete": (None, "delete"),

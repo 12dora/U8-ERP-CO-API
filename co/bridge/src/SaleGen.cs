@@ -27,8 +27,8 @@ namespace U8Co
         const string LineKeys = "cwhcode,cbatch,cmemo," + LineExtra;
         const string InvHeadKeys = "cvouchtype,ddate,cmemo";
         const string InvLineKeys = "cmemo";
-        // 蓝字发票参照发货单另收表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine，SalePins 保存后补写并回读）；红字发票不收。
-        const string InvBlueLineKeys = "cmemo," + LineExtra;
+        // 蓝字发票参照发货单另收价税合计 isum（SaleGenInvBlue）和表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）；红字发票不收。
+        const string InvBlueLineKeys = "cmemo,isum," + LineExtra;
         const string DispHeadSql = "select cDLCode, cSOCode, cVerifier, cVouchType, bReturnFlag, cCloser, bFirst "
             + "from DispatchList where DLID=?";
         // 可开票 = iQuantity - fretqtywkp（未开票退货）- iSettleQuantity，同 U8 视图 sale_DispToSaleVouchJS_B 的 iwkpquantity。
@@ -82,7 +82,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
             }
-            CheckKeys(head, true, InvHeadKeys, false);
+            CheckKeys(head, true, InvBlueHeadKeys, false);
             InvHead want = Want(head);
             ShipLine[] plan = PlanInvoices(ctx.Conn, sources, want);
             return BuildInvoice(ctx, kind, sources, head, want, plan);
@@ -112,7 +112,9 @@ namespace U8Co
                 string code;
                 int id = red != null ? SaveReturn(red, co, doms, out code)
                     : SoSave.SaveDispatch(ctx.Conn, co, doms, ctx.Item, fill.Pins, out code);
-                return AfterSave(ctx, kind, id, code, Echo(IdSql, "DLID", "sale_order", sourceId));
+                // 发货单：主键、单号已由 SoSave.SaveDispatch（SavedVoucher）按 Save 给的主键认定，不按单号回查；退货单沿用原来的回查。
+                SaveEcho echo = red != null ? Echo(IdSql, "DLID", "sale_order", sourceId) : Echo("sale_order", sourceId);
+                return AfterSave(ctx, kind, id, code, echo);
             }
             finally
             {
@@ -418,7 +420,7 @@ namespace U8Co
 
         static bool OffPin(SalePins pins, string key, bool head, bool inSchema)
         {
-            return head && pins != null && SalePins.OffDom(SalePins.Dispatch, key.ToLowerInvariant(), true, inSchema);
+            return head && pins != null && SalePins.OffDom(pins.Kind, key.ToLowerInvariant(), true, inSchema);
         }
 
         static bool SkipField(string key, bool head, bool skipWh)

@@ -32,6 +32,7 @@ WRITE_COMMANDS = (
     "arc-person-operator",  # 人员对应操作员
     "voucher-head-fix",  # 历史发货单表头修正
     "voucher-so-defines",  # 销售订单表头自定义项写入
+    "voucher-tax-fix",  # 销售发票行税额拆分修正
     "voucher-change",  # 已审核单据变更
     "position-clear",  # 取消货位
     "openings-post", "periods-close",

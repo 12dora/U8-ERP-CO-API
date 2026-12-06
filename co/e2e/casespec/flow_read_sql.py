@@ -156,6 +156,22 @@ def _out_rows(doc: str, _bag: dict[str, str]) -> str:
     return _one(expr, f"FROM dbo.rdrecord32 AS r WHERE r.cDLCode = {safe}")
 
 
+def _disp_blue(doc: str, _bag: dict[str, str]) -> str:
+    """生单返回的 id 须是蓝字发货单（同表的退货单共用编号，不能认成它）。"""
+    safe = _doc(doc)
+    expr = "CONVERT(varchar(12), COUNT(h.DLID))"
+    where = f"WHERE h.DLID = {safe} AND h.cVouchType = N'05' AND ISNULL(h.bReturnFlag, 0) = 0"
+    return _one(expr, "FROM dbo.DispatchList AS h " + where)
+
+
+def _inv_blue(doc: str, _bag: dict[str, str]) -> str:
+    """生单返回的 id 须是蓝字销售发票（专用 26 / 普通 27，非红字）。"""
+    safe = _doc(doc)
+    expr = "CONVERT(varchar(12), COUNT(h.SBVID))"
+    where = f"WHERE h.SBVID = {safe} AND h.cVouchType IN (N'26', N'27') AND ISNULL(h.bReturnFlag, 0) = 0"
+    return _one(expr, "FROM dbo.SaleBillVouch AS h " + where)
+
+
 def _so_line_state(doc: str, bag: dict[str, str]) -> str:
     safe = _doc(doc)
     line = _line(bag, "sale_line")
@@ -252,6 +268,8 @@ _READBACK = {
     "tv_rows": _tv_rows,
     "tv_kids": _tv_kids,
     "out_rows": _out_rows,
+    "disp_blue": _disp_blue,
+    "inv_blue": _inv_blue,
     "inv_settle": _inv_settle,
     "inv_qty": _inv_qty,
     "inv_checker": _inv_checker,

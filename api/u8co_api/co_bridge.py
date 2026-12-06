@@ -103,7 +103,9 @@ _FIELD = re.compile(r"[A-Za-z0-9_.\-]{1,200}")
 _HINT_MAX = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # 桥体里的 detail（对象）只给 4xx（401 除外）透传，序列化成 UTF-8 后超过这个字节数（32 KiB）就丢掉。
+# 例外：outcome_unknown（504，写入已提交、结果要人工核对）透传 detail 的标量（如 reason=type_mismatch、id）。
 _DETAIL_MAX = 32768
+_OUTCOME_UNKNOWN = "outcome_unknown"
 # 桥的 message 透传前去掉控制字符、截到 300 字符；拒绝类（403）和冲突类（409）还把一串编码
 # （5 个及以上用逗号、顿号、分号隔开的编码）折成「首项 等 N 项」：不把操作员看不到的客户、科目、单号清单原样回给调用方。
 _MESSAGE_MAX = 300
@@ -136,6 +138,8 @@ def to_api_error(status: int, body: dict | None, retry_header: str | None = None
         error.hint = BRIDGE_NOT_FOUND_HINT
     if (400 <= error.status < 500 and error.status != 401) or code == _FIELDS_IGNORED:
         error.detail = _detail(body, error.status)
+    elif code == _OUTCOME_UNKNOWN:
+        error.detail = _detail(body, error.status, scalars=True)
     return error
 
 
@@ -198,12 +202,13 @@ def _hint(body: dict) -> str | None:
     return hint
 
 
-def _detail(body: dict, status: int = 400) -> dict | None:
+def _detail(body: dict, status: int = 400, scalars: bool = False) -> dict | None:
     detail = body.get("detail")
     if not isinstance(detail, dict) or not detail:
         return None
-    if status == 403:
-        # 拒绝类（403）只透传标量（如写入策略的 type、op），不透传列表、对象，免得带出编码清单。
+    if status == 403 or scalars:
+        # 拒绝类（403）、结果未知（outcome_unknown）只透传标量（如写入策略的 type、op，类型不符的 reason、id），
+        # 不透传列表、对象，免得带出编码清单。
         detail = {key: _safe(value) for key, value in detail.items() if _scalar(value)}
         if not detail:
             return None

@@ -154,7 +154,16 @@ namespace U8Co
             Expect("inv line bdefine refused", !SaleGen.MetaInvoice("cbdefine0", false) && !SaleGen.MetaInvoice("cbdefine07", false)
                 && !SaleGen.MetaInvoice("cbdefine100", false) && !SaleGen.MetaInvoice("cbdefinen", false));
             Expect("inv line hdefine refused", !SaleGen.MetaInvoice("chdefine1", false));
-            Expect("inv head bdefine refused", !SaleGen.MetaInvoice("cbdefine1", true) && !SaleGen.MetaInvoice("chdefine1", true));
+            CheckWhitelistMore();
+        }
+
+        // 表头 chdefineN、表体 isum 只给蓝字；单价、金额列不能写；红字表体不收扩展自定义项。
+        static void CheckWhitelistMore()
+        {
+            Expect("inv head bdefine refused", !SaleGen.MetaInvoice("cbdefine1", true) && SaleGen.MetaInvoice("chdefine1", true));
+            Expect("inv line isum", SaleGen.MetaInvoice("isum", false) && !SaleGen.MetaInvoice("isum", true));
+            Expect("red line isum refused", !SaleGen.RedInvoiceLine("isum") && !SaleGen.RedInvoiceHead("isum"));
+            Expect("inv line price refused", !SaleGen.MetaInvoice("itaxunitprice", false) && !SaleGen.MetaInvoice("imoney", false));
             Expect("red line bdefine refused", !SaleGen.RedInvoiceLine("cbdefine1") && !SaleGen.RedInvoiceLine("cbdefine4"));
             Expect("red line memo", SaleGen.RedInvoiceLine("cmemo") && SaleGen.RedInvoiceLine("cdefine22"));
             Expect("inv line memo", SaleGen.MetaInvoice("cmemo", false) && SaleGen.MetaInvoice("cdefine22", false));

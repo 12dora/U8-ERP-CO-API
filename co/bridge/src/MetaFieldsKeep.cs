@@ -66,7 +66,7 @@ namespace U8Co
             return null;
         }
 
-        // 生单：表头做模板筛；核对字段只有发货单参照订单（表头、表体）和蓝字发票参照发货单（表体）带（SaleGen.Build、SalePinsInv）。
+        // 生单：表头做模板筛；核对字段只有发货单参照订单和蓝字发票参照发货单带（表头、表体，SaleGen.Build、SalePinsInv）。
         static KeepScope Generate(MetaFieldsAsk ask)
         {
             if (Array.IndexOf(GenTargets, ask.Kind.Name) < 0)
@@ -84,6 +84,7 @@ namespace U8Co
             }
             if (ask.Kind.Name == SalePins.Invoice && source == SalePins.Dispatch)
             {
+                s.HeadPin = SalePins.Invoice;
                 s.LinePin = SalePins.Invoice;
             }
             return s;

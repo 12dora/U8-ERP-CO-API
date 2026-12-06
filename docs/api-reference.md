@@ -69,7 +69,7 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `acc` | 三位账套号。必须在 API 的账套白名单（`U8CO_ACCOUNTS`）和桥的 `allowedAccounts` 里，否则 403 `account_not_allowed`，不登录 U8。只读账套（API `U8CO_READONLY_ACCOUNTS`、桥 `readOnlyAccounts`）的写路由 403 `account_read_only`；只读例外（`U8CO_READONLY_EXCEPTIONS` / `readOnlyExceptions`）按账套、操作员（单据 `create` / `update` / `close` / `verify` / `generate` / `delete` / `change` 与审批 `approve` / `disagree` 也可按调用系统：已验签令牌的信任项 `name` 在该项 `callers` 里，任何操作员）精确放行档案 `archives/<op>`、单据 `vouchers/<op>` 与审批 `workflow/approve`、`workflow/disagree`（`type=workflow`，只限四张质量单据），单据项、审批项另须请求体 `type` 等于该项的 `voucher`（登记表：`head_fix` 发货单，`so_defines`、`create`、`update`、`close` 销售订单，`verify` 销售订单、发货单或销售发票（发票只是复核，不含应收审核），`generate` 发货单参照销售订单或销售发票参照发货单，`delete` 销售订单或发货单（只删未审核的，含预演）），读路由不受限（[configuration.md](configuration.md) 第 3 节「只读例外」） |
+| `acc` | 三位账套号。必须在 API 的账套白名单（`U8CO_ACCOUNTS`）和桥的 `allowedAccounts` 里，否则 403 `account_not_allowed`，不登录 U8。只读账套（API `U8CO_READONLY_ACCOUNTS`、桥 `readOnlyAccounts`）的写路由 403 `account_read_only`；只读例外（`U8CO_READONLY_EXCEPTIONS` / `readOnlyExceptions`）按账套、操作员（单据 `create` / `update` / `close` / `verify` / `arap_verify` / `generate` / `delete` / `change`、审批 `approve` / `disagree`、手工核销 `writeoff` 与制单 `voucher` 也可按调用系统：已验签令牌的信任项 `name` 在该项 `callers` 里，任何操作员）精确放行档案 `archives/<op>`、单据 `vouchers/<op>`、审批 `workflow/approve`、`workflow/disagree`（`type=workflow`，只限四张质量单据）、手工核销 `arap/writeoff`（`type=arap`，请求体 `receipt.type` 须等于该项的 `voucher`：`ar_receipt` 或 `ap_payment`）与制单 `arap/voucher`（`type=arap`，请求体 `type` 及合并制单 `ids` 各项的 `type` 须等于该项的 `voucher`），单据项、审批项另须请求体 `type` 等于该项的 `voucher`（登记表：`head_fix` 发货单，`so_defines`、`create`、`close` 销售订单，`tax_fix` 销售发票，`update` 销售订单或发货单（只改未审核的，含预演；发货单含表头扩展自定义项和新增行），`verify` 销售订单、发货单或销售发票（发票只是复核，不含应收审核），`arap_verify` 销售发票的应收审核（路径 `vouchers/verify`，只认 `action=arap_verify`），`generate` 发货单参照销售订单、销售发票参照发货单或销售出库单参照发货单（`source_type` 省略或 `dispatch`，参照退货单的红字出库不在内），`delete` 销售订单或发货单（只删未审核的，含预演）），读路由不受限（[configuration.md](configuration.md) 第 3 节「只读例外」） |
 | `year` | 四位年度，即账套库年度（数据库名 `UFDATA_<账套>_<年度>` 里的年度），不一定等于当前会计年度。API 缺省取 `date` 的年份；账套库年度不同时要显式传 |
 | `operator` | U8 操作员编码，1 到 20 个字符，不含空白、引号或分号 |
 | `password` | 仅 API。U8 操作员口令，1 到 128 个字符，只在本次请求里使用，不保存、不写审计 |
@@ -112,6 +112,7 @@
 | POST | `vouchers/lock` | 写 | 销售订单锁定、解锁（§10；采购订单不支持） |
 | POST | `vouchers/head_fix` | 写 | 历史发货单表头修正：只改已审核发货单的收货地址编码、业务员，按规则同步下游销售出库单、销售发票和应收明细的业务员（§8；只读账套上须有只读例外） |
 | POST | `vouchers/so_defines` | 写 | 销售订单表头自定义项回写：按调用方给的列、值只改销售订单表头的文本自定义项（`cdefine1`–`cdefine16`），可选连带下游单据表头；已审核的订单也能写（§8；只读账套上须有只读例外） |
+| POST | `vouchers/tax_fix` | 写 | 销售发票行税额拆分修正：按调用方给的无税金额改蓝字发票行的无税金额与税额，价税合计、数量、单价不变；复核与否都可以，未应收审核（§8；只读账套上须有只读例外） |
 | POST | `vouchers/position_clear` | 写 | 取消库存单据整张或一行已指定的货位，单据本身保留（§8） |
 | POST | `vouchers/generate` | 写 | 参照生单 |
 | POST | `notes/get` | 读 | 读一张应收 / 应付票据及其处理记录（§16） |
@@ -362,6 +363,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 - 桥在提交前核对审核人与登记行，提交后在新连接上回读：不符或回读失败都是 504 `outcome_unknown`（已提交，先核对，不要直接重投）。
 - 响应的 `verified_by`、`verified_at` 是应付（应收）审核人和日期，`state` 为 `arap_verified`、`arap_verifier`、`arap_verified_at`、`gl_voucher`（任一明细行已有凭证号）。
 - 功能权限：采购发票 `AP050104` 审核、`AP050105` 弃审，销售发票 `AR050104`、`AR050105`；数据权限按表头供应商（客户）和部门。
+- 只读账套：只读例外 `{"type":"vouchers","op":"verify","voucher":"sale_invoice"}` 只开放复核（`verify` / `unverify`），不开放应收审核。销售发票的应收审核另配 `{"type":"vouchers","op":"arap_verify","voucher":"sale_invoice"}`（`operators` 或 `callers`）：路径仍是 `vouchers/verify`，只放行 `action=arap_verify`，应收弃审 `arap_unverify` 和采购发票的应付审核不在内（[configuration.md](configuration.md) 第 3 节「只读例外」）。
 
 ### 采购
 
@@ -454,6 +456,7 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 | 发货单（参照销售订单生成） | 表头 | `caddcode`、表头自定义项 `cdefine1`–`cdefine16` | `DispatchList` | 纯标注 |
 | 发货单（参照销售订单生成） | 表头 | 表头扩展自定义项 `chdefineN`（N 为 1–99） | `DispatchList_extradefine` | 桥在保存后写入，不进 DOM |
 | 发货单（参照销售订单生成） | 表体 | 表体扩展自定义项 `cbdefineN`（N 为 1–99） | `DispatchLists_extradefine` | 桥在保存后写入（按发货单行 `iDLsID`），不进 DOM |
+| 发货单（修改，未审核） | 表头 | 表头扩展自定义项 `chdefineN`（N 为 1–99） | `DispatchList_extradefine` | 桥在保存后写入，不进 DOM；空串等于没给（同生单，不清空） |
 | 蓝字销售发票（参照发货单生成） | 表体 | 表体扩展自定义项 `cbdefineN`（N 为 1–99） | `SaleBillVouchs_extradefine` | 桥在保存后写入，不进 DOM |
 
 `cdefineN` 只收 1–16，`chdefineN` / `cbdefineN` 的 N 是 1–99，不接受前导零。红字销售发票不收表体字段。每个自定义项的值是字符串（去首尾空白后最长 120 个字符）或有限数字（绝对值不超过 1e12）；编码类字段（`cgatheringplan`、`caddcode`、`cunitid`、`cwhcode`）是非空字符串（最长 60 个字符）；`inum` 是大于 0 的有限数字或数字字符串。以下规则对这些字段通用：
@@ -683,14 +686,15 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 
 - 不能新增行，400「该单据类型修改不能新增行」（API 层即拒绝）；发货单可新增参照来源销售订单的行（§35「发货单修改新增行」）。可以删行，至少留一行。
 - 数量只能减少：大于原数量 400「修改只能减少数量」，不大于 0 400「数量必须大于 0」。红字单据（退货单、采购退货单、红字采购发票）按绝对值比较，请求写正数，桥写负数，同生单。
-- 可写字段只有下表所列，加表头 `cdefine1`–`cdefine16`、表体 `cdefine22`–`cdefine37`；名单外 400「不能修改字段 x」，在名单里但不在 U8 行集 schema 里 400「未知字段 x」。存货、来源行关联、仓库（发货单、退货单除外）、单价、退货单的 `bneedbill` / `invoiced` 不能改。
+- 可写字段只有下表所列，加表头 `cdefine1`–`cdefine16`、表体 `cdefine22`–`cdefine37`；名单外 400「不能修改字段 x」，在名单里但不在 U8 行集 schema 里 400「未知字段 x」。
+- 发货单表头另收扩展自定义项 `chdefine1`–`chdefine99`（`DispatchList_extradefine`，编号不带前导零）：列须在账套里存在（没有 400「账套没有扩展自定义项 chdefineN（表 DispatchList_extradefine）」，`field` 为 `head.chdefineN`），值是字符串（最长 120 个字符且不超过列宽）或有限数字，数值列、日期列（`yyyy-MM-dd`）的校验同「落库核对字段」。它们不进 U8 组件的 DOM：`Save` 之后、提交之前由桥在同一事务里写进 `DispatchList_extradefine`（按 `DLID`，有行改、没有行插入）并回读，不符回滚 409 `u8_rejected`；预演同样写入、回读后回滚，`docs` 的表头带这些列。空串与生单一样等于没给（不写、不清空），JSON `null` 同其它字段不接受；请求里除此之外没有别的修改时 400「没有要修改的内容」。已审核发货单的变更（`vouchers/change`）不收，400「不能修改字段 chdefineN」。存货、来源行关联、仓库（发货单、退货单除外）、单价、退货单的 `bneedbill` / `invoiced` 不能改。
 - 文本字段送空串 `""` 为清空；任何字段送 JSON `null` 被拒绝（API 层 422，直接调桥 400）。
 - 改了数量的行由桥按该类型生单时的算法重算金额（销售按比例缩放后单行 `BodyCheck`，采购按 `btaxcost`，库存按单价 × 数量），单价不变。
 - 桥在事务里先锁来源行读累计数，保存后按每行数量差核对来源累计数（未改的行应变 0），并核对本单行数和数量；不符回滚并 409 `u8_rejected`，审计 `detail` 记基准值和实际值。U8 在保存中已自行提交时核对失败为 504 `outcome_unknown`，需人工核对。
 
 | `type` | 表头 | 表体 | 回写核对 |
 | --- | --- | --- | --- |
-| `dispatch` | `cmemo`、`ddate`、`cdepcode`、`cpersoncode`、`cshipaddress` | `iquantity`、`cwhcode`、`cbatch`、`cmemo`、`cfree1`–`cfree10`（存货须启用该自由项，否则 400） | 订单行 `iFHQuantity` |
+| `dispatch` | `cmemo`、`ddate`、`cdepcode`、`cpersoncode`、`cshipaddress`、`chdefine1`–`chdefine99`（表头扩展自定义项） | `iquantity`、`cwhcode`、`cbatch`、`cmemo`、`cfree1`–`cfree10`（存货须启用该自由项，否则 400） | 订单行 `iFHQuantity`；扩展自定义项回读 |
 | `sale_return` | `cmemo`、`ddate`、`cdepcode`、`cpersoncode` | `iquantity`（正数）、`cwhcode`、`cmemo` | 原发货行 `iRetQuantity` 与 `fretqtywkp` / `fretqtyykp`（按表头 `bneedbill`），订单行 `fretquantity`、`iFHQuantity` |
 | `sale_invoice` | `cmemo`、`ddate` | `iquantity`、`cmemo` | 发货行 `iSettleQuantity`；订单行 `iKPQuantity` 只记审计 |
 | `sale_out` | `cmemo` | `iquantity`、`cbmemo` | 发货行 `fOutQuantity`、`fOutNum`（来源值为空时只记审计） |
@@ -842,11 +846,11 @@ U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`�
 
 与 U8 客户端卡片上的「变更」相同：改已审核的发货单（`dispatch`）、销售订单（`sale_order`）、采购订单（`purchase_order`），保存后单据仍为已审核，表头写变更人（`cChanger`）。其他类型 400。
 
-请求同 `vouchers/update`：`type`、`id`，`head`、`lines` 至少一项非空，行 `op` 为 `add`、`update`、`delete`，可写字段、新增行规则与该类型的修改相同。另收可选 `reason`（1 到 120 字，去首尾空白，不含控制字符）：只有发货单可填，写入变更原因（`cChangeMemo`）；销售订单、采购订单填写 400。
+请求同 `vouchers/update`：`type`、`id`，`head`、`lines` 至少一项非空，行 `op` 为 `add`、`update`、`delete`，可写字段、新增行规则与该类型的修改相同（发货单表头扩展自定义项 `chdefineN` 除外）。另收可选 `reason`（1 到 120 字，去首尾空白，不含控制字符）：只有发货单可填，写入变更原因（`cChangeMemo`）；销售订单、采购订单填写 400。
 
 | 类型 | 与修改的不同 |
 | --- | --- |
-| 发货单 | 数量可以增加；低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 的原文）。不查下游单据 |
+| 发货单 | 数量可以增加；低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 的原文）。不查下游单据。表头扩展自定义项 `chdefineN` 不收（含空串），400「不能修改字段 chdefineN」，`field` 为 `head.chdefineN`（API 与桥一致） |
 | 销售订单 | 低于已发货数量由 U8 拒绝（409 `u8_rejected`，U8 的原文）。不查下游单据 |
 | 采购订单 | U8 不核对下游，由桥核对：改了数量的行不能小于该行已到货、已入库、已开票数量中的最大值，有这些数量的行不能删，409 `state_mismatch`「第 n 行数量不能小于已到货/已入库/已开票数量」，数据不动；保存后、提交前按实际保存的数量再核对一次 |
 
@@ -983,6 +987,50 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 
 客户端 `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False), idempotency_key=None)`（`call.doc_id` 是订单主键）；命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=X [--set cdefine3=Y …] --expect cdefine1=A [--expect cdefine3= …] [--empty-value TOKEN …] [--cascade]`，每个 `--set` 键都要有对应的 `--expect`（`--expect key=` 空值表示当前为空），可加 `--dry-run`、`--idempotency-key`。
 
+### 销售发票行税额拆分修正 `vouchers/tax_fix`
+
+在发票卡片上改无税金额时，U8 按新的无税金额重算行（`BodyCheck("imoney")`，见 `u8-notes.md`），单价随之改变；而复核后的发票 `vouchers/update` 不能再改。本路由只做一件事：按调用方给的无税金额改发票行的无税金额，税额 = 价税合计 − 无税金额，**数量、价税合计、各单价不变**。受控 SQL，不走单据修改。金额由调用方决定，U8 CO 只核对状态、`expect` 与取值范围后写入。
+
+| 字段 | 说明 |
+| --- | --- |
+| `type` | 只收 `sale_invoice`，其它值 400 |
+| `id` | 销售发票主键（`SaleBillVouch.SBVID`） |
+| `lines` | 1 到 200 行，每行 `{id, imoney, expect: {imoney}}`：`id` 是发票行主键（`SaleBillVouchs.AutoID`），不能重复，必须属于这张发票（否则 400，`field` 为 `lines.N.id`）；`imoney` 是新的无税金额；`expect.imoney` 是调用方读到的当前无税金额。金额是有限数，绝对值不超过 1000000000000，最多两位小数；行里、`expect` 里多出的键 400 |
+| `dry_run` | `true` 时在事务里跑完全部检查，`detail.lines` 给出逐行计划（`before` / `after`），不写库（`validate`） |
+
+状态（不符 409 `state_mismatch`，消息写明当前状态）：只修蓝字发票（`bReturnFlag` 为 0）；未作废（`cInvalider` 为空）；未应收审核（`cVerifier` 为空）；这张发票没有任何应收明细（`Ar_Detail` 里 `cVouchType`、`cVouchID` 是本发票的行，即未应收审核、未制单）；表体各行没有凭证线索号 `cClue`、凭证号 `cPZNum`（未经其它途径制单）；表头汇率大于 0。复核（`cChecker`）与否都可以。发票不存在 404 `not_found`。
+
+逐行：价税合计为正时 0 ≤ `imoney` ≤ 价税合计，为负时对称，为 0 时只能是 0；按汇率算出的本币无税金额也须在 0 与本币价税合计之间（外币取整后可能越界）；否则 400，`field` 为 `lines.N.imoney`。四个金额列都已是目标值的行不写；只要有一行要写，请求里**每一行**的 `expect.imoney` 都必须等于当前无税金额（两位小数，含已是目标值的行），否则 409 `expect_mismatch`，消息列出各行的期望值与实际值，整笔不写。全部行都已是目标值时不核对 `expect`，成功返回 `changed:false`，所以同一请求重发（包括首次 504 之后的重试）不会再写。
+
+同一事务内：`SaleBillVouch` 表头行 `UPDLOCK, ROWLOCK`，请求的行 `UPDLOCK, ROWLOCK`；每行写
+
+- `iMoney` = `imoney`，`iTax` = `iSum` − `imoney`；
+- `iNatMoney` = round(`imoney` × 表头汇率 `iExchRate`, 2)（汇率为 1 时等于 `imoney`），`iNatTax` = `iNatSum` − `iNatMoney`。
+
+不动：`iQuantity`、`iSum`、`iNatSum`、`iUnitPrice`、`iTaxUnitPrice`、`iNatUnitPrice`、`iQuotedPrice`、折扣（`iDisCount`、`iNatDisCount`）、扣率（`KL`、`KL2`）、累计收款（`iExchSum`、`iMoneySum`）和表头各列（含修改人、复核人、审核人）；表头只做一次备注 `cMemo` 自赋值以推进行版本 `ufts`（条件为读到的 `ufts`，未命中 409 `state_mismatch`），之后 U8 客户端里打开着的旧发票界面保存时会报单据已被修改，不会用旧值覆盖。写后在同一事务里回读被写的行，与计划不符（含价税合计变了）回滚，504 `outcome_unknown`，先 `vouchers/load` 核对再决定是否重试。单据锁与 `vouchers/update` 修改销售发票相同（`sale_invoice:<id>`）。
+
+请求：
+
+```json
+{"acc":"801","operator":"op001","type":"sale_invoice","id":1000000001,
+ "lines":[{"id":900000011,"imoney":1000.01,"expect":{"imoney":1000.00}}]}
+```
+
+响应：
+
+```json
+{"ok":true,"type":"sale_invoice","id":1000000001,"code":"…","changed":true,
+ "lines":[{"id":900000011,"changed":true,
+           "before":{"imoney":1000.00,"itax":130.00,"inatmoney":1000.00,"inattax":130.00},
+           "after":{"imoney":1000.01,"itax":129.99,"inatmoney":1000.01,"inattax":129.99}}]}
+```
+
+`changed` 表示写了（预演时表示会写）；`lines` 按请求顺序逐行给出 `id`、`changed`、`before`、`after`（不写的行 `after` 等于 `before`）。
+
+建议在应收审核之前修正：应收审核按发票行登记往来明细，制单按发票行的本币无税金额、本币税额取收入和税额。已应收审核的发票先在应收系统弃审（`vouchers/verify` `action=arap_unverify`），已制单的先取消制单。
+
+写入分类 `(sale_invoice, tax_fix)`，规则键 `write:voucher:sale_invoice:tax_fix:26`（专用发票）、`…:27`（普通发票），功能权限分别是专用发票「修改」`SA03030202`、普通发票「修改」`SA03030302`（与在 U8 客户端改发票所需的权限相同）；数据权限按发票表头的客户、部门、业务员、销售类型（`cSTCode`）。写入策略放行 `vouchers/update` 不连带放行本路由，策略 `allow` 要单独加 `{"type":"sale_invoice","ops":["tax_fix"]}`。只读账套上须配只读例外 `{"type":"vouchers","op":"tax_fix"}`（路径必须恰好是 `vouchers/tax_fix`，请求体 `type` 为 `sale_invoice`；只能按 `operators`，不接受 `callers`），该例外不放行 `vouchers/update`、`verify` 等其它单据写入。写入建议带 `Idempotency-Key`（`dry_run` 不能带）。客户端 `voucher_tax_fix(call, TaxFix(kind, lines), idempotency_key=None)`（`lines` 是 `TaxFixLine(id, imoney, expect)` 的元组，`call.doc_id` 是发票 id）；命令行 `voucher-tax-fix --type sale_invoice --id N --file lines.json`（文件是 `lines` 数组），可加 `--dry-run`、`--idempotency-key`。
+
 ### 取消货位 `vouchers/position_clear`
 
 撤销库存单据已指定的货位：整张单据，或只取消一行。单据本身、数量、现存量和审核状态不变。
@@ -1113,8 +1161,8 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 | 目标 | 来源 | `lines` | 剩余数量 | 表头可写 | 行可写 |
 | --- | --- | --- | --- | --- | --- |
 | `dispatch` | 销售订单 | 1 到 200 行，必填 | `iQuantity - isnull(iFHQuantity,0)` | `ddate`、`cmemo`、`cwhcode`、`cdepcode`、`cpersoncode`、`cshipaddress`、`caddcode`（覆盖订单的收货地址编码）、`cdefine1`…`16`、`chdefine1`…`99`（表头扩展自定义项，在 `DispatchList_extradefine`，列须在账套里存在） | `cwhcode`、`cbatch`、`cmemo`、`cdefine22`…`37`、`cfree1`…`10`、`cbdefine1`…`99`（表体扩展自定义项，在 `DispatchLists_extradefine`，列须在账套里存在） |
-| `sale_invoice` | 发货单（一张用 `id` + `lines`，多张用 `sources`） | 同上，`source_line_id` 是 `iDLsID`；`sources` 时各张合计 1 到 200 行 | `iQuantity - isnull(iSettleQuantity,0) - isnull(fretqtywkp,0)`（扣除未开票退货，同 U8 视图 `sale_DispToSaleVouchJS_B`） | `cvouchtype`（`26` 专用或 `27` 普通，缺省 26，其他值 400「该发票类型不支持」）、`ddate`、`cmemo`、`cdefine1`…`16` | `cmemo`、`cdefine22`…`37`；蓝字发票另可写 `cbdefine1`…`99`（表体扩展自定义项，在 `SaleBillVouchs_extradefine`，列须在账套里存在） |
-| `sale_invoice`（`source_type: "sale_return"`） | 退货单（红字发货单，`id` 是 `DLID`），生成红字发票 | 可省略（全部有剩余的退货行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数 | `abs(iQuantity) - abs(isnull(iSettleQuantity,0))` | 同蓝字发票；`cvouchtype` 省略时取原蓝字发票（退货行 `iCorID` 上的发票）的类型，没有则 26 | `cmemo`、`cdefine22`…`37` |
+| `sale_invoice` | 发货单（一张用 `id` + `lines`，多张用 `sources`） | 同上，`source_line_id` 是 `iDLsID`；`sources` 时各张合计 1 到 200 行 | `iQuantity - isnull(iSettleQuantity,0) - isnull(fretqtywkp,0)`（扣除未开票退货，同 U8 视图 `sale_DispToSaleVouchJS_B`） | `cvouchtype`（`26` 专用或 `27` 普通，缺省 26，其他值 400「该发票类型不支持」）、`ddate`、`cmemo`、`cdefine1`…`16`、`chdefine1`…`99`（表头扩展自定义项，在 `SaleBillVouch_extradefine`，列须在账套里存在） | `cmemo`、`cdefine22`…`37`；蓝字发票另可写 `isum`（价税合计，原币含税，见下文「销售」）、`cbdefine1`…`99`（表体扩展自定义项，在 `SaleBillVouchs_extradefine`，列须在账套里存在） |
+| `sale_invoice`（`source_type: "sale_return"`） | 退货单（红字发货单，`id` 是 `DLID`），生成红字发票 | 可省略（全部有剩余的退货行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数 | `abs(iQuantity) - abs(isnull(iSettleQuantity,0))` | `cvouchtype`（省略时取原蓝字发票（退货行 `iCorID` 上的发票）的类型，没有则 26）、`ddate`、`cmemo`、`cdefine1`…`16`（不收 `chdefineN`） | `cmemo`、`cdefine22`…`37` |
 | `sale_invoice`（`source_type: "sale_invoice"`） | 已复核的蓝字销售发票（`id` 是 `SBVID`），红冲 | 可省略（全部有剩余的蓝字行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是蓝字发票行 `AutoID`，`quantity` 填正数 | 蓝字行数量 − 已红冲数量（指向该行的红字行合计） | `cvouchtype`（只能同蓝字）、`ddate`（不早于蓝字发票）、`cmemo`、`cdefine1`…`16` | `cmemo`、`cdefine22`…`37`。见 §35「红冲蓝字销售发票」 |
 | `sale_out` | 发货单 | 可省略（整张剩余）；带了是 1 到 200 行，`source_line_id` 是 `iDLsID`，只收 `source_line_id`、`quantity`、`cbatch`、`cposition`（同一发货行可按批号 / 货位拆行） | 整张：`sum(iQuantity - isnull(fOutQuantity,0)) > 0`；按行：`iQuantity - isnull(fOutQuantity,0)` | 不能带表头字段 | 两步、非原子，见下文 |
 | `sale_out`（`source_type: "sale_return"`） | 已审核的退货单（红字发货单，`id` 是 `DLID`），生成红字销售出库 | 同上，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数 | 整张：`sum(abs(iQuantity) - abs(isnull(fOutQuantity,0))) > 0`；按行：`abs(iQuantity) - abs(isnull(fOutQuantity,0))` | 不能带表头字段 | 同蓝字，见 §35「红字销售出库」 |
@@ -1152,7 +1200,9 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 
 成功：`{"ok":true,"type","id","code","source_type","source_id","state","lines"}`，`source_type` 是实际来源，`lines` 是新单据的表体行数。请求用 `sources` 时 `source_id` 是第一张来源，另有 `source_ids`（全部来源发货单 `DLID`，按请求顺序）。合并检验时 `lines` 是合并来源条数，`source_id` 是表头取用的那条来源的报检单 `ID`，另有 `source_ids`（请求的来源报检单行）。检验单、不良品处理单另有 `wf`（其他检验单没有审批流，不带）。生产订单另有 `allocates`、`details`（每行 `line_id`、`sort_seq`、`inv_code`、`qty`、`status`、`allocates`、`source_line_id`、`cust_bom`）、`warnings`，同 `vouchers/create`。
 
-采购发票和到货单保存后，桥在同一事务里核对 U8 已把本次数量加到来源累计数上，否则回滚并 409 `u8_rejected`。若 U8 在保存中已自行提交（本连接 `@@TRANCOUNT` 为 0），核对不过时无法回滚，返回 500 `internal`「U8 已自行提交，无法核对回写」，单据已落库，需人工核对。
+发货单（`type=dispatch`，参照销售订单）和蓝字销售发票（`type=sale_invoice`，参照发货单）生单：`id` 是 U8 `Save` 给出的新单主键，`code` 是库里该单的单号。U8 在取到的单号已被占用时会自行改用下一个空号保存（发货单与退货单同表同编号），所以 `code` 可能不是取号时的号；桥不按单号回查新单。保存后认不出新单、或认出的单据不属于目标类型（例如生成发货单却是退货单、生成蓝字发票却是红字）时，提交前回滚 409 `u8_rejected`；U8 已自行提交时 504 `outcome_unknown`。提交后的回读发现类型不符同样 504 `outcome_unknown`，`detail.reason` 为 `type_mismatch`、`detail.id` 为回读的主键：已保存，先在 U8 中核对，不要重投（同一个 `Idempotency-Key` 72 小时内重发得到同一个 504）。`vouchers/create type=sale_order` 同样按 `Save` 给的主键认新单。
+
+采购发票和到货单保存后，桥在同一事务里核对 U8 已把本次数量加到来源累计数上，否则回滚并 409 `u8_rejected`。若 U8 在保存中已自行提交（本连接 `@@TRANCOUNT` 为 0），核对不过时无法回滚，返回 504 `outcome_unknown`「U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对」，单据已落库，需人工核对。
 
 ### 通用：收发类别、采购类型、货位
 
@@ -1169,6 +1219,8 @@ U8 不让改已审核、已有下游单据的销售订单（`vouchers/update` �
 - 销售发票参照多张发货单（`sources`）：`sources` 是 `[{"id": 发货单 DLID, "lines": [...]}, ...]`，行形状同 `lines`；1 到 200 张、`id` 不重复（400「来源发货单重复」），各张 `lines` 合计 1 到 200 行；不能与 `id`、`lines` 同时给（400），只用于 `type: sale_invoice` 且 `source_type` 省略或为 `dispatch`（参照退货单、红冲 400）。只有一项的 `sources` 与 `id` + `lines` 走同一条路径。每张都须是蓝字（400「仅支持蓝字发货单」）、非期初、已审核、未关闭；第 2 张起须与第 1 张同客户 `cCusCode`、同业务类型 `cBusType`、同币种 `cexch_name`、同汇率 `iExchRate`、同表头税率 `iTaxRate`，否则 400「参照的发货单必须是同一…」（`field` 为 `sources.<i>.id`）。行须属于所在的那张发货单（列在别的发货单下 400「明细行不存在」）、未关闭，数量不超过该行剩余可开票数量（409「超过可生单数量」，可以只开一部分）。表头照第 1 张发货单的参照视图抄（`cdlcode`、`csocode` 取第 1 张），表体每行照自己的发货行抄，`cdlcode` / `cbdlcode` 写该行所属发货单的单号。每张来源都加单据锁。多张发货单拼一张发票时 U8 界面另有哪些分组条件未在测试账套上实测，见 [limitations.md](limitations.md)。
 - 销售发票（参照发货单，蓝字）保存后在同一事务里核对：发票行数等于请求行数，每个请求行恰有一条发票行（按 `iDLsID`）且数量相同，否则回滚并 409 `u8_rejected`「U8 保存的明细与请求不一致」。
 - 表体扩展自定义项 `cbdefine1`–`cbdefine99`，只用于参照发货单的蓝字发票：字符串或数字，空串等于没给，JSON `null` 不接受（400）；数值列按列类型核对范围、精度和小数位（同发货单）；按 `INFORMATION_SCHEMA` 核对 `SaleBillVouchs_extradefine` 有该列、类型和长度，没有该列 400「账套没有扩展自定义项 …」。它们不进 U8 组件的 DOM：Save 之后、提交之前由桥写进 `SaleBillVouchs_extradefine`（按发票行 `AutoID`，有行改、没有行插入）并回读，不符回滚并 409 `u8_rejected`。`vouchers/load` 的销售发票表体并入 `SaleBillVouchs_extradefine` 的列（表头并入 `SaleBillVouch_extradefine`）。
+- 表头扩展自定义项 `chdefine1`–`chdefine99`，只用于参照发货单的蓝字发票：形状、类型长度与存在性校验同表体（API 层编号 0、前导零、超过 99 或文本超过 120 个字符、数值超过 1e12 时 400，`field` 为 `head.chdefineN`；账套没有该列 400「账套没有扩展自定义项 chdefineN（表 SaleBillVouch_extradefine）」）。不进 U8 组件的 DOM：Save 之后、提交之前由桥写进 `SaleBillVouch_extradefine`（按 `SBVID`，有行改、没有行插入）并回读，不符回滚并 409 `u8_rejected`。红字发票、红冲的表头不收（400「不能设置字段 chdefineN」）。
+- 价税合计 `isum`（行上，原币含税），只用于参照发货单的蓝字发票：JSON 数值，大于 0、不超过 1e12、最多 2 位小数，否则 400（`field` 为 `lines.<i>.isum` 或 `sources.<s>.lines.<i>.isum`）；红字发票、红冲 400「不能设置字段 isum」。发票数量仍是该行的 `quantity`。桥按发货行抄好行、按比例缩放金额后先以数量调 U8 的 `BodyCheck`（键 `iquantity`），给了 `isum` 时再把该行价税合计写成请求值、以键 `isum` 调 `BodyCheck`，由 U8 反算含税单价、无税单价、无税金额、税额和本币各列（与在发票卡片上改价税合计相同；外币发票同一路径），桥不自己写这些列；U8 拒绝时 409 `u8_rejected`（U8 原文）。之后该行价税合计（2 位小数）须等于请求、数量未变，否则 409 `u8_rejected`「价税合计改写后与请求不一致」，不保存。保存后在同一事务里随行核对一并回读各行 `iSum`，与请求相差超过 0.005 回滚并 409 `u8_rejected`「保存后价税合计与请求不一致」。预演（`dry_run`）同其他字段。
 - 红字销售发票（`source_type: "sale_return"`）：退货单须是红字发货单（否则 400「该单据不是退货单（红字发货单）」）、非期初（400「不支持期初退货单」）、已审核、未关闭，且是已开票退货（`bneedbill=1`，否则 409「退货单是未开票退货（bneedbill=0），不开红字发票」：未开票退货冲减的是原发货行的未开票数量，不需要红票）；行未关闭，没有可开票数量 409「退货单没有可开票数量」。销售组件用红字 VT 1（26）/ 3（27），卡片同蓝字（07 / 13）。桥先试 `GetNegaVouchData`，U8 生成的表体不含全部请求行时改按参照视图（`Sales_FHD_T` / `Sales_FHD_W`）组装；表头 `bReturnFlag=1`、`iDisp=1`、`sbvid=""`，行 `iDLsID` 是退货行、`cbdlcode` 是退货单号，数量写负的本次数量，金额按比例后由 U8 按数量重算。可开票数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读；保存后在同一事务里核对：新发票行数、全为负数量且合计等于请求，退货行 `iSettleQuantity` 减了本次数量（更负），挂订单的订单行 `iKPQuantity` 净减本次数量；不符回滚并 409 `u8_rejected`。红字发票不能修改，可复核、弃复、删除（§6、§9）。
 - 退货单（红字发货单）：来源须是蓝字发货单（`bReturnFlag=0`、`cVouchType=05`，否则 400「仅支持参照蓝字发货单」）、非期初（400「不支持期初发货单」）、已审核、未关闭，行未关闭。`quantity` 填正数。一张退货单要么是未开票退货（表头 `bneedbill=0`），要么是已开票退货（`bneedbill=1`）：`head.invoiced` 为 false 时每行不超过未开票可退、为 true 时不超过已开票可退（否则 409「超过未开票可退数量」/「超过已开票可退数量」）；省略时全部行都在未开票可退内则按未开票，否则全部在已开票可退内则按已开票，都不行 409 `state_mismatch`，请按 `invoiced` 拆成两张。桥让 U8 按原发货单生成整张红字单（`GetNegaVouchData`），只留请求的行，改为新增，数量改为负的本次退货数，金额按比例缩放后由 U8 按数量和单价重算；`iCorID` / `cCorCode` 指回原发货行和原单号，原行有订单关联时挂上 `iSOsID`、`csocode`、`cordercode`、`iorderrowno`。保存后在同一事务里核对：新单行数、每行负数量与合计；原发货行 `iRetQuantity` 与 `fretqtywkp`（未开票）或 `fretqtyykp`（已开票）加了本次数量；挂订单的销售订单行 `fretquantity` 加、`iFHQuantity` 减了本次数量（同一订单行按合计）。不符回滚并 409 `u8_rejected`，审计 `detail` 记基准值和实际值。
 - 退货单参照销售订单（`source_type: "sale_order"`）：订单已审核、未关闭，行未关闭。`GetNegaVouchData` 只能从已有发货单做，这里改用发货单参照订单的构造：VT 10、卡片 03 的模板，表头抄订单参照视图（`sale_RefSOVouch_T`），表头 `breturnflag=1`、`cvouchtype=05`、`bneedbill` 按 `invoiced`（省略为 0）；表体抄 `sale_RefSOVouch_B`，价格、税率取订单行，数量写负的本次数量、金额按比例，挂 `iSOsID`、`csocode`、`cordercode`、`iorderrowno`，不挂 `iCorID` / `cCorCode`。可退数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读；保存后在同一事务里核对新单行数与负数量合计、订单行 `fretquantity` 加了本次数量、`iFHQuantity` 减了本次数量，不符回滚并 409 `u8_rejected`。删除、修改红字数量时反向核对。
@@ -1356,6 +1408,7 @@ U8 写入 `Ar_Detail` / `Ap_Detail` 的 `9P` 行（同一个新核销号 `cCance
 - 功能权限：应收「手工核销」`AR050201` 或「选择收款」`AR0503`，应付 `AP050201` 或「选择付款」`AP0503`（U8 的选择收付款在一个界面里同时收付款并核销，所以也放行）。数据权限按收付款单和每张单据表头的往来单位（必控）、部门、业务员，任一张不在权限内 403。
 - 可以带 `Idempotency-Key`（§20）：收到 504 先用 `idempotency/get` 查；没带键时先核对再决定是否重试。
 - 撤销用 `arap/writeoff/cancel`。
+- 只读账套上 403 `account_read_only`，可配只读例外 `{"type":"arap","op":"writeoff","voucher":"ar_receipt"}`（或 `ap_payment`；按 `operators` 或 `callers`）开放：路径必须恰好是 `arap/writeoff`，请求体 `receipt.type` 须等于 `voucher`（区分大小写），收款单与付款单各写一项、互不连带；预演和带键重发同样判定。自动核销 `arap/writeoff/auto`、取消核销 `arap/writeoff/cancel` 不能开放（[configuration.md](configuration.md) 第 3 节「只读例外」）。写入策略另需放行 `{"type":"arap","ops":["writeoff"]}`。
 
 ### 取消核销 `arap/writeoff/cancel`
 
@@ -1540,6 +1593,7 @@ U8 写入 `Ar_Detail` / `Ap_Detail` 的 `9P` 行（同一个新核销号 `cCance
 - 锁键：单据键（`sale_invoice:<id>` 等）、`new:gl:<类别>`（与总账新增共用，没给 `sign` 时收、付、转都锁）、`arap:voucher:AR|AP`，受全局写闸门约束。
 - 可以带 `Idempotency-Key`（§20），收到 504 先用 `idempotency/get` 查。没带键时注意：504 时往来明细的 `cPZid` 往往还是空的（凭证已导入、回写没做），不能只看它；先在总账按单据号（`coutid` = 单号、`coutbillsign` = 单据类型）或消息里的外部业务号（`coutno_id`）核对（`gl/vouchers/list` 看当期新凭证）。直接重投时若总账已有本单没有回写的凭证，本路由 409 并点名那张凭证，不会生成第二张。
 - 凭证之后可在总账审核、记账；要改先取消制单再重做（总账的修改、作废、删除只收总账自己做的凭证）。
+- 只读账套上 403 `account_read_only`，可配只读例外 `{"type":"arap","op":"voucher","voucher":"sale_invoice"}`（`voucher` 另可为 `ar_receipt`、`purchase_invoice`、`ap_payment`；按 `operators` 或 `callers`）开放：路径必须恰好是 `arap/voucher`，请求体 `type` 须等于 `voucher`，合并制单 `ids` 每一项的 `type` 也须等于它（区分大小写）；预演和带键重发同样判定。取消制单 `arap/voucher/delete`、处理制单不能开放；核销的例外不连带开放制单。写入策略另需放行 `{"type":"arap","ops":["voucher"]}`。
 
 ### 取消制单 `arap/voucher/delete`
 
@@ -2832,7 +2886,7 @@ API 的 `/v1/co/health` 返回 `ok`、`version`，以及桥报了的 `license`�
 | `retryable` | 仅 API，总是有 | 布尔。`busy`、`busy_timeout`、`stopping`、`u8_license_full`、`ia_timeout`、`rate_limited`、`unavailable`、`store_unavailable`、`write_policy_unavailable`、`write_frozen`、`write_window`、`write_quota`、`u8_license_hold` 为 `true`（请求没有执行，按 `Retry-After` 稍后重发）；其余一律 `false`，`outcome_unknown` 也是 `false`（见下文「重试」） |
 | `field` | 知道是哪个字段时。桥在 401 以外的 4xx 上都可能带；API 在 400 和 409 上转出（409 如 `abbrname_taken` 的 `fields.abbrname`） | 出错字段在请求体里的路径：点号分隔，键名写法同调用方发来的（桥自己生成的路径用小写），数组下标从 0 开始，例如 `lines`、`head.ccuscode`、`lines.2.iquantity`（不知道下标时 `lines.iquantity`）、`fields.ccusname`（档案）、`items.0.archive`。只含字母、数字、`_`、`.`、`-`，最长 200 |
 | `hint` | 桥和 API，可能没有 | 简短的中文处理建议。桥给了就用桥的（最长 300），否则 API 按码补缺省的，见下表。401 和 500 不带 |
-| `detail` | 桥和 API，只在 4xx（401 除外）和 502 `u8_fields_ignored`，可能没有 | 结构化补充（JSON 对象），各路由自己定义键，例如存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`（§32）。API 转出桥给的对象（403 只保留标量值，字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉 |
+| `detail` | 桥和 API，只在 4xx（401 除外）、502 `u8_fields_ignored` 和 504 `outcome_unknown`，可能没有 | 结构化补充（JSON 对象），各路由自己定义键，例如存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`（§32），新增 / 生单回读类型不符的 504 `outcome_unknown` 的 `reason=type_mismatch`、`id`（§11）。API 转出桥给的对象（403 和 504 `outcome_unknown` 只保留标量值，字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉 |
 
 API 自己的请求校验失败时，`field` 取校验器报的第一个错误位置（去掉开头的 `body`；查询参数 `fields`、`compact` 出错时就是 `fields` / `compact`），`message` 为「请求参数无效：<field>」；取不到位置时为「请求参数无效」。仍是 400 `bad_request`。
 
@@ -2873,7 +2927,7 @@ API 的缺省 `hint`（表在 `api/u8co_api/errors.py`；表里没有的码没�
 | 400 | `write_limit` | 写入策略的行数（`field=lines`）或金额上限，`detail` 带 `max`、`actual` |
 | 401 | `unauthorized` | 签名、时间、随机数或来源 IP 不对，不说明是哪一项 |
 | 403 | `account_not_allowed` | 账套不在 `allowedAccounts` |
-| 403 | `account_read_only` | 账套在 `readOnlyAccounts` 里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中 `readOnlyExceptions`（档案 op，单据 op + `voucher`，或审批 `approve` / `disagree` + `voucher`）的除外 |
+| 403 | `account_read_only` | 账套在 `readOnlyAccounts` 里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中 `readOnlyExceptions`（档案 op，单据 op + `voucher`，审批 `approve` / `disagree` + `voucher`，或手工核销 `writeoff` + `voucher`）的除外 |
 | 403 | `feature_disabled` | 第二级写入（复现 U8 界面 SQL 的写入）而桥的 `enableReplicatedWrites` 未打开（缺省），账套在 `testAccounts` 里也一样；登录 U8 之前拒绝 |
 | 403 | `test_account_only` | 第二级写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝。第二级写入包括：月末结账（`periods/close`，§31）、存货核算记账、期末处理、制单和暂估成本录入（`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`，§32）、期初记账和期初单据（`openings/post`、`openings/arap`，§29）、库存期初结存单、坏账、汇兑损益、应付票据、总账取消记账和自动转账（§14）。完整清单见 limitations.md；采购手工结算是第一级写入 |
 | 403 | `write_not_allowed` | 写入策略没有放行这个账套的这类写入，`detail` 带 `type`、`op`；登录 U8 之前拒绝（见 configuration.md） |
@@ -2919,7 +2973,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | 401 | `unauthorized` | 缺少或无效的访问令牌，带 `WWW-Authenticate: Bearer` |
 | 403 | `forbidden` | 令牌没有所需权限 |
 | 403 | `account_not_allowed` | 账套不在 API 的白名单，不访问桥 |
-| 403 | `account_read_only` | 账套在 `U8CO_READONLY_ACCOUNTS` 里，写路由不访问桥；命中 `U8CO_READONLY_EXCEPTIONS`（档案 op，单据 op + `voucher`，或审批 `approve` / `disagree` + `voucher`）的除外 |
+| 403 | `account_read_only` | 账套在 `U8CO_READONLY_ACCOUNTS` 里，写路由不访问桥；命中 `U8CO_READONLY_EXCEPTIONS`（档案 op，单据 op + `voucher`，审批 `approve` / `disagree` + `voucher`，或手工核销 `writeoff` + `voucher`）的除外 |
 | 403 | `operator_forbidden` | 登录操作员不在信任项 `operators` 允许的范围内（`allow` 未列出或在 `deny` 里），不访问桥；错误体带 `field: "operator"` |
 | 403 | `mgmt_forbidden` | 令牌没有经营管理权限（§17） |
 | 403、503、400 | 写入策略各码 | 配置了 `U8CO_WRITE_POLICY_FILE` 时 API 在调桥之前按同样的规则拒绝，码和消息与桥相同（不含 `write_quota`、`u8_license_hold`，那两项只在桥上） |
@@ -2952,7 +3006,7 @@ API 把桥的错误码原样带上，HTTP 状态按下表：
 | 503 `ia_timeout` | 可以，按 `Retry-After` 稍后再试（同样的数据多半还会超时，先调大桥的 `iaCommandSeconds`）。事务已回滚，带幂等键的可以用同一个键重发 |
 | 504 `outcome_unknown` | 不要盲目重试。写操作可能已经生效：带了幂等键的先用 `idempotency/get`（§20）查第一次的结果，再用 `load`、`list`、`gl/vouchers/load`、`archives/get` 核对，再决定 |
 | 409 `state_mismatch`（审核回读对不上） | 不要重发，事务已经提交 |
-| 502 `internal`（桥 500） | 不要重发，写入可能已落库（例如 U8 自行提交后回写核对不过），要人工核对 |
+| 502 `internal`（桥 500） | 不要重发，写入可能已落库，要人工核对 |
 | 带幂等键的写请求（§20，全部写路由） | 可以用同一个键重发：成功的原样重放，不会重复执行；结果未知的原样重放 504，仍要先核对；4xx 不占用键，修正后可用同一个键 |
 
 桥在 75 秒时给出结果。API 读桥的超时要大于这个值（缺省 90 秒），这样调用方先看到桥的结果，而不是自己先断开。
@@ -4429,7 +4483,7 @@ API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMA
 | `gl/transfer/fx` | — | 全部：U8 组件算完停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）的新增、修改、删除；币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）的修改、删除 | 其余走 EAI 的档案（含原因码 `reason`）；币种、凭证类别、汇率、供应商联系人的新增；客户联系人（`customer_contact`） |
 | `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company` | — | 全部（SQL，不走 EAI） |
-| `vouchers/head_fix`、`vouchers/so_defines` | — | 全部（SQL，不走单据修改） |
+| `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix` | — | 全部（SQL，不走单据修改） |
 | `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
 | `vouchers/change` | 全部（发货单、销售订单、采购订单） | — |
 | `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
@@ -5541,7 +5595,7 @@ API 服务把每个 `/v1/co/*` 请求按小时汇总进本地 SQLite 库（`U8CO
 （标签、模板号、取值为示意，实际取自账套。）
 
 - **模板**：卡片号与 `meta/fields` 同一张登记表（质量单据是 `QM03`、`QM04`、`QM05`、`QM06` 等）。表头显示视图有模板号列（`IVTID`，质量、销售、采购单据；`VT_ID`，库存、应收应付单据）、值大于 0、且在 `vouchertemplates_lang` 里属于本卡片时用单据自己的模板；否则用卡片的缺省显示模板 `vouchers.DEF_ID`。自己的模板没有可见项时退到缺省模板。`vt_name` 是 `vouchertemplates_lang`（简体中文）的模板名，没有时为 null。
-- **字段**：模板行 `voucheritems` 里 `ShowIt=1` 的项，表头 `CardSection='T'`，表体 `'B'`。标签依次取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，都没有为 null。`name` 一律小写，与视图列名不分大小写匹配。显示视图里没有的模板项（例如存在扩展自定义项表里的 `chdefine*`）跳过，个数在 `skipped`；口令类列名同样跳过。
+- **字段**：模板行 `voucheritems` 里 `ShowIt=1` 的项，表头 `CardSection='T'`，表体 `'B'`。标签依次取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，都没有为 null。自定义项（表头项按「单据头」、表体项按「单据体」、批次属性按「批次属性」，字段名对 `UserDef_Base.cDicDbName`）的模板标题还是 U8 默认标题（如「表头自定义项N」「表体扩展自定义项N」「批次属性N」）、账套在自定义项设置里给了名称（`UserDef_Lang`，zh-CN）时，标签用设置的名称，模板标题改过的照用模板标题（同 U8 客户端，设置按账套和年度缓存 10 分钟）。`name` 一律小写，与视图列名不分大小写匹配。显示视图里没有的模板项（例如存在扩展自定义项表里的 `chdefine*`）跳过，个数在 `skipped`；口令类列名同样跳过。
 - **顺序**：表头按版面——先按纵坐标 `COY` 分行（与该行第一项相差不超过 150 缇算同一行，模板设计器里同一行的控件常有一两百缇的错位），行内按横坐标 `COX`，再按 `TabIndex`。`TabIndex` 只是焦点顺序，与版面不一致（产品检验单默认模板的 `CCHKCONCLUSION` 的 `TabIndex` 为 0，却在第五行右侧），所以不用它排行。表体按网格列序：表体项的 `COY` 是列号（销售订单默认模板：`cinvcode` 2、`cinvname` 3、`cinvstd` 5、`iquantity` 9、`itaxunitprice` 13……），相同时按 `TabIndex`、`COX`。
 - **值**：表头取自 `vouchers.BTQName`、表体取自 `vouchers.BWQName`（如产品检验单 `QM_QProCheckB` / `QM_QProCheckT`），按卡片主键 `vouchers.VchTblPrimarykeyNames`（质量单据是 `id`）过滤；表体与表头相连的列取 `vouchers.BodyFKName`，没有时用同一主键列。表头另加 `vouchers.cDefWhere`（如 `cvouchtype='QM04'`）：只含该视图的列名、少数关键字（`and`、`or`、`not`、`null`、`is`、`in`、`like`、`between`）、单引号常量、数字和比较符，括号配对、列名后面不紧跟括号时才加，否则不加（主键已经定位到一张单据）。同一张表头表分几个类型的单据（收付款单、应收应付单、质量单据、形态转换等），先在表头表上按本类型的列表条件（与 `vouchers/list` 同一口径）核对这张单据，不属于本类型时 404，不靠视图或 `cDefWhere` 区分类型。表体行按该类型的表体行主键升序（在表体视图里时），否则按表体表的标识列，再否则按 `autoid`，最多 500 行，超过时 `truncated` 为 true。视图名、列名只来自 U8 元数据，只收字母、数字和下划线，加方括号拼进 SQL；值都走参数。
 - **格式**：`bit` 为 `true` / `false`；整数为整数；小数为 JSON 数字，不补尾部的 0；日期为 `yyyy-MM-dd`，带非零点时间的 `datetime` 为 `yyyy-MM-dd HH:mm:ss`；定长字符去掉尾部空格；null 和空白串为 null。
@@ -5576,7 +5630,7 @@ API 服务把每个 `/v1/co/*` 请求按小时汇总进本地 SQLite 库（`U8CO
 （标签、模板号为示意，实际取自账套。）
 
 - **模板**：`vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（`default_vt`；即使它的模式不是 0，`vouchers/view` 也用它兜底），其余按模板号升序。`vt_name` 是 `vouchertemplates_lang`（简体中文）的模板名，没有时为 null。产品检验单（`QM04`）在示例账套上是 354、30103、131162 三张，打印模板 554、20115、30105、131748 不出现。
-- **字段**：每张模板同 `vouchers/view`：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`，卡片显示视图里没有的项和口令类列名跳过（个数在该模板的 `skipped`），表头按版面行列、表体按网格列序，标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，`name` 一律小写。
+- **字段**：每张模板同 `vouchers/view`：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`，卡片显示视图里没有的项和口令类列名跳过（个数在该模板的 `skipped`），表头按版面行列、表体按网格列序，标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`，自定义项的默认标题同 `vouchers/view` 换成账套自定义项设置的名称（改过的模板标题优先），`name` 一律小写。
 - **enum**：为 true 时 `vouchers/view` 会给该字段枚举名（表头项的 `display`，表体行直接给名）：模板标为枚举且 `AA_Enum`（zh-CN）有取值。
 - **字段权限**：全部模板的字段并在一起，按 `vouchers/load` 的同一遮蔽范围判断一次，被拒绝的字段从每张模板里去掉。
 - **缓存**：卡片元数据、模板清单、模板项和枚举取值按账套和年度缓存 10 分钟（与 `vouchers/view` 共用），改了显示模板最迟 10 分钟后生效。

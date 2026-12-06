@@ -6,9 +6,10 @@ U8CO_READONLY_ACCOUNTS 列出只开放读取的账套（必须都在 U8CO_ACCOUN
 U8CO_READONLY_EXCEPTIONS 是 JSON 数组，按账套、操作员精确放行只读账套上的 archives/customer_person、customer_fields、
 customer_address、customer_address_add、customer_address_delete、customer_invoice_company_add、
 customer_invoice_company_delete、customer_invoice_company，archives/create、archives/delete 的 district_class，
-以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines，销售订单的 create、update、close、verify，
-发货单的 verify 与参照销售订单 generate，三类单据的 change，以及四张质量单据的 workflow/approve、disagree
-（见 readonly_exceptions、readonly_voucher_ops、readonly_workflow_ops）。
+以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines、tax_fix，销售订单的 create、update、close、verify，
+发货单的 verify 与参照销售订单 generate，销售发票的复核 verify 与应收审核 arap_verify，三类单据的 change，
+四张质量单据的 workflow/approve、disagree，收款单或付款单的手工核销 arap/writeoff，以及应收应付制单 arap/voucher
+（见 readonly_exceptions、readonly_voucher_ops、readonly_workflow_ops、readonly_arap_ops）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
 调用统计的 U8CO_STATS_* 见 co_stats_config。
 """
@@ -299,7 +300,8 @@ class Settings:
     # 只开放读取的账套（U8CO_READONLY_ACCOUNTS，U8CO_ACCOUNTS 的子集）。写路由在访问桥和写入策略之前 403。
     read_only_accounts: tuple[str, ...] = ()
     # 只读例外（U8CO_READONLY_EXCEPTIONS）：命中的客户主数据写入、district_class 新增 / 删除、登记表里的 (单据 op, 单据类型)（readonly_voucher_ops）、
-    # 质量单据审批的 approve / disagree（readonly_workflow_ops）穿过只读闸门，其余仍 403。
+    # 质量单据审批的 approve / disagree（readonly_workflow_ops）、
+    # 收付款单的手工核销 arap/writeoff（readonly_arap_ops）穿过只读闸门，其余仍 403。
     read_only_exceptions: tuple[ReadOnlyException, ...] = ()
     timezone: str = DEFAULT_TIMEZONE
     user_header: str = DEFAULT_USER_HEADER

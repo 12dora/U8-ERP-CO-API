@@ -29,6 +29,8 @@ namespace U8Co
             set.Add(VoucherHeadFix.Path);
             // 销售订单表头自定义项写入（VoucherSoDefines）：单据锁同修改销售订单（"sale_order:<id>"）。
             set.Add(VoucherSoDefines.Path);
+            // 销售发票行税额拆分修正（VoucherTaxFix）：单据锁同修改销售发票（"sale_invoice:<id>"）。
+            set.Add(VoucherTaxFix.Path);
             // 已审核单据变更（VoucherChange）：单据锁同修改（"<type>:<id>"）。
             set.Add(VoucherChange.Path);
             // 取消货位（StockPosClear）：单据锁同修改该库存单据（"<类型>:<id>"）。

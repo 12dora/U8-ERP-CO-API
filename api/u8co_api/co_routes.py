@@ -44,6 +44,7 @@ from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查�
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_routes_stats import register_stats  # 调用统计（GET，调用统计权限）
 from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
+from u8co_api.co_routes_tax_fix import TAX_FIX_ROUTES  # 销售发票行税额拆分修正
 from u8co_api.co_service import ensure_co, run_health
 from u8co_api.co_table import ROUTES, TAG_CO
 from u8co_api.deps import current_caller as _caller
@@ -85,6 +86,7 @@ POST_ROUTES = (
     + MGMT_ROUTES
     + PERM_ROUTES
     + STOCK_ROUTES
+    + TAX_FIX_ROUTES
 )
 _DESCRIPTION = """\
 通过 HTTP 调用用友 U8 的业务组件（/v1/co）：单据、凭证、档案和报表的读写与审核。
@@ -126,7 +128,7 @@ _DESCRIPTION = """\
 | retryable | 总是有；为 true 时可以原样稍后重试 |
 | field | 出错的请求字段路径，只用于 400 和 409（桥给了时），如 `lines.0.cinvcode` |
 | hint | 简短的修正提示 |
-| detail | 桥给的结构化补充，只用于 4xx，如存货核算记账 409 时的 `uncosted`、`uncosted_total` |
+| detail | 桥给的结构化补充，只用于 4xx 和 504 `outcome_unknown`（只有标量），如存货核算记账 409 时的 `uncosted`、`uncosted_total`，生单回读类型不符时的 `reason=type_mismatch`、`id` |
 
 ### 常见错误码
 

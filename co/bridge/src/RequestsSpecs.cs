@@ -246,7 +246,7 @@ namespace U8Co
             return IsWriteoff(path) ? WriteoffAction(path) : OpeningAction(path);
         }
 
-        // 单据列表 list、现存量 stock_current、历史发货单表头修正 head_fix、销售订单表头自定义项写入 so_defines 的审计 action；其他路由返回 null。
+        // 单据列表 list、现存量 stock_current、历史发货单表头修正 head_fix、销售订单表头自定义项写入 so_defines、税额拆分修正 tax_fix 的审计 action；其他路由返回 null。
         static string ListOrFixAction(string path)
         {
             if (path == ListPath)
@@ -260,6 +260,11 @@ namespace U8Co
             if (path == VoucherSoDefines.Path)
             {
                 return VoucherSoDefines.Op;
+            }
+            // 销售发票行税额拆分修正（VoucherTaxFix）。
+            if (path == VoucherTaxFix.Path)
+            {
+                return VoucherTaxFix.Op;
             }
             // 已审核单据变更（VoucherChange）。
             if (path == VoucherChange.Path)
@@ -386,6 +391,12 @@ namespace U8Co
             if (path == VoucherSoDefines.Path)
             {
                 VoucherSoDefines.Parse(body);
+                return;
+            }
+            // 销售发票行税额拆分修正：lines 在登录前校验（VoucherTaxFix.Parse），登录子系统取销售发票的 SA。
+            if (path == VoucherTaxFix.Path)
+            {
+                VoucherTaxFix.Parse(body);
                 return;
             }
             // 取消货位：line_id 在登录前校验（StockPosClear.LineOf），其余同按单据类型的路由（登录子系统 ST）。

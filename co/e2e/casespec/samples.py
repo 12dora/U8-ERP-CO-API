@@ -55,9 +55,12 @@ from co.e2e.casespec.qm_merge_sql import qm_merge_samples
 from co.e2e.casespec.qm_other_write_sql import qm_other_write_samples
 from co.e2e.casespec.sale_out_trim_sql import sale_out_trim_samples
 from co.e2e.casespec.sale_blue_red_sql import blue_red_samples
+from co.e2e.casespec.tax_fix_sql import tax_fix_samples
 from co.e2e.casespec.dispatch_add_sql import dispatch_add_samples
+from co.e2e.casespec.dispatch_hdefine_update_sql import dispatch_hdefine_samples
 from co.e2e.casespec.voucher_change_sql import voucher_change_samples
 from co.e2e.casespec.invoice_multi_sql import invoice_multi_samples
+from co.e2e.casespec.invoice_sum_sql import invoice_sum_samples
 from co.e2e.casespec.dispatch_line_bdefine_sql import dispatch_bdefine_samples
 from co.e2e.casespec.return_apply_cycle_sql import return_apply_cycle_samples
 from co.e2e.casespec.arap_refund_sql import arap_refund_samples
@@ -118,6 +121,8 @@ def sample_sql() -> list[tuple[str, str]]:
         ("read-sale", read_sql("sale", "100")),
         ("code-rd08", code_sql("rd08", "100")),
         ("code-po", code_sql("po", "100")),
+        ("code-dispatch", code_sql("dispatch", "100")),
+        ("code-sale-invoice", code_sql("sale_invoice", "100")),
     ]
     for key, table, col, where in LOAD_SOURCES:
         rows.append((key, newest_sql(table, col, where)))
@@ -185,9 +190,10 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(arrival_close_samples())  # arrival_close
     rows.extend(made_samples())  # made_inv / mo_alloc
     rows.extend(sale_out_trim_samples())  # sale_out_trim
-    rows.extend(dispatch_add_samples() + voucher_change_samples() + blue_red_samples() + invoice_multi_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi；dispatch_line_bdefine
+    rows.extend(dispatch_add_samples() + voucher_change_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_sum_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi / invoice_sum；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
+    rows.extend(dispatch_hdefine_samples())  # dispatch_hdefine_update
     rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + fa_change_types_samples() + fa_change_work_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate
     rows.extend(return_apply_cycle_samples())  # return_apply_cycle
     rows.extend(mgmt_gl_samples())  # mgmt_gl

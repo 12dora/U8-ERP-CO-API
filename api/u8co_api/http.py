@@ -59,9 +59,9 @@ def error_detail(status: int, code: str, message: str, field: str | None = None,
 
 
 def api_error_detail(exc: ApiError) -> dict:
-    """ApiError 对应的 error 内容，含桥给的结构化 detail（只用于 4xx，401 除外）。"""
+    """ApiError 对应的 error 内容，含桥给的结构化 detail（只用于 4xx（401 除外）和 outcome_unknown）。"""
     detail = _detail(exc.status, exc.code, exc.message, exc.field, exc.hint)
-    if exc.detail and 400 <= exc.status < 500 and exc.status != 401:
+    if exc.detail and ((400 <= exc.status < 500 and exc.status != 401) or exc.code == "outcome_unknown"):
         detail["detail"] = exc.detail
     return detail
 

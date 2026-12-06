@@ -213,10 +213,7 @@ namespace U8Co
             try
             {
                 conn = ctx.OpenFresh();
-                if (id <= 0)
-                {
-                    id = IdByCode(conn, code);
-                }
+                // id 是保存时认定的新单（SoSave.SaveNew → SavedVoucher），不按单号回查。
                 if (id <= 0)
                 {
                     throw new BridgeException(504, "outcome_unknown", Unknown(code));
@@ -254,22 +251,6 @@ namespace U8Co
         {
             string date = ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
             return date.Length > 0 ? date : DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        }
-
-        static int IdByCode(object conn, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            List<Dictionary<string, object>> rows = Rows.Query(
-                conn, "select ID from SO_SOMain where cSOCode=?", new object[] { no }, 2);
-            if (rows == null || rows.Count != 1)
-            {
-                return 0;
-            }
-            return CoRows.AsId(CoRows.Col(rows[0], "ID"));
         }
 
         static string Unknown(string code)

@@ -116,8 +116,8 @@ namespace U8Co
             return new BridgeException(409, "state_mismatch", "入库单行 " + IaEstimateReq.Int(row.Line) + " 已被他人修改（已记账、已结算或表头已变）");
         }
 
-        // 执行一条写语句并返回命中行数。
-        static int Affected(object conn, string sql, object[] args)
+        // 执行一条写语句并返回命中行数（销售发票税额修正推进表头 ufts 也用）。
+        internal static int Affected(object conn, string sql, object[] args)
         {
             string n = Rows.Scalar(conn, "SET NOCOUNT ON; " + sql + "; SELECT CONVERT(varchar(10), @@ROWCOUNT) AS n", args);
             return CoRows.AsId(n);

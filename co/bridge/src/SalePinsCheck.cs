@@ -74,6 +74,16 @@ namespace U8Co
             return pins;
         }
 
+        // 发货单修改（vouchers/update，未审核）：表头扩展自定义项 chdefineN（DispatchList_extradefine）。head 只含这些键；
+        // 空值同生单，等于没给（不写、不清空）。主键是原单。
+        internal static SalePins ForDispatchEdit(object conn, int id, Dictionary<string, object> head)
+        {
+            SalePins pins = Collect(Dispatch, head, null, false);
+            pins.HeadId = id;
+            pins.Check(conn);
+            return pins;
+        }
+
         void Check(object conn)
         {
             CheckSupplied(conn);

@@ -43,9 +43,11 @@
 ## 事务
 
 - 请求连接上的每一次 U8 写都放进 `CoTrans.Begin`。成功走 `CommitSeen`，提交前的异常走 `Rollback`。没有活动事务只认 HRESULT `0x8004D00E`。（`docs/architecture.md` §5）
-- `CommitSeen` 之后的回读（`EditMsg.Saved`、按单号找主键、关闭状态）失败时，一律 504 `outcome_unknown`。消息写明已经保存，并带上已知的新主键或单号。不要改成 500，也不要让调用方把同一笔写再投一次。（`docs/architecture.md` §5；`EditMsg.cs`）
+- `CommitSeen` 之后的回读（`EditMsg.Saved`、关闭状态）失败时，一律 504 `outcome_unknown`。消息写明已经保存，并带上已知的新主键或单号。不要改成 500，也不要让调用方把同一笔写再投一次。（`docs/architecture.md` §5；`EditMsg.cs`）
+- 新增、生单保存之后，新单主键只认 U8 保存调用给的，在提交前用 `SavedVoucher.Settle` 按主键读回单号并核对本类型；不要按 `GetVoucherNO` 取到的号回查主键（号被占用时 U8 会换号，蓝字 / 红字同表同编号）。新写的保存路径照此做；仍按单号回查的旧路径见 `docs/u8-notes.md` §6「取号与新单主键」。（`docs/architecture.md` §5；`SavedVoucher.cs`）
+- `EditMsg.Saved` 的类型不符是 504 `outcome_unknown`（`detail.reason=type_mismatch`）：调用方的 catch 要原样抛出 `outcome_unknown`，不要改写成另一个 504 丢掉 `detail`。（`EditMsg.cs`）
 - 审核提交后还要确认本连接 `@@TRANCOUNT` 为 0，并在新连接上读到目标状态。这道回读不要加 `NOLOCK`。（`docs/architecture.md` §5）
-- 提交前的回写核对（累计开票、累计到货等）一律包在 `StockCall.AfterCheck` 里。U8 在保存里已自行提交（`@@TRANCOUNT` 为 0）时核对失败回滚不了，要返回 500「U8 已自行提交，无法核对回写」并在审计 `detail` 记细节，不能报 409 让调用方以为没写进去。（`docs/u8-notes.md` §7；`StockCall.cs`）
+- 提交前的回写核对（累计开票、累计到货等）一律包在 `StockCall.AfterCheck` 里。U8 在保存里已自行提交（`@@TRANCOUNT` 为 0）时核对失败回滚不了，要返回 504 `outcome_unknown`「U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对」并在审计 `detail` 记细节，不能报 409 让调用方以为没写进去。（`docs/u8-notes.md` §7；`StockCall.cs`）
 - 自己提交的组件不要包进 `CoTrans`：凭证导入 `U8PzInsert.Transact`、档案 `U8SrvTrans.IClsCommon.Transact`、生产订单的 U8 API。调用前把能查的都查完，调用后在 `ctx.OpenFresh()` 上回读；调用抛错或回读失败一律 504 `outcome_unknown`。（`docs/u8-notes.md` §14）
 - 按 U8 界面实际执行的 SQL 写的总账操作：同一事务里 `UPDLOCK, HOLDLOCK` 读状态、过闸门、写、再读一遍，状态没到就回滚。只动手工凭证的地方要查 `coutsysname`。（`docs/u8-notes.md` §10）
 - 记账（`GlPost`）走 U8 的总账 .NET 组件：`HttpLoginContext.UserData` 只在写线程上设、`finally` 里清；外层 ReadCommitted `TransactionScope`（超时 5 分钟），事务第一条语句 `UPDLOCK, HOLDLOCK, TABLOCK` 锁 `GL_mpostcond1` 并重查，Complete 前核对未升级 MSDTC；桥自己的 SqlClient 读写用交给 U8 的同一个串、同一时刻只开一条（否则升级 MSDTC）；`VouchPostAll` 前快照、后按 `i_id` 改回它不带年度误写的记账标志并核对；`ctx.Conn`（ADO）不在事务里，事务期间不要用它读写 `GL_accvouch`（会等自己的锁）。（`docs/u8-notes.md` §10「记账」）
@@ -73,7 +75,7 @@
 
 ## 校验与闸门
 
-- 只读例外的 `callers` 项（按调用系统放行）只用于 `type=vouchers` 的 `ConfigRulesReadOnly.CallerOps`（登记表里 `Fixed` 为 false 的行）或 `type=workflow` 的 `approve` / `disagree`（`ConfigRulesReadOnly.CallerAllowed`，`ReadOnlyWorkflowOps`），与 `operators` 恰好一个；匹配只认 `AuditDraft.Trust` / `WorkItem.Trust`（API 经签名请求体单独发来的 `caller_trust`，`IdemReq.TrustField`，与 `IdemReq.Take` 里的 `caller` 一起取走、按信任项 name 写法校验），不从 `caller` 里拆（它过长时是摘要），不带 `caller_trust` 一律不命中；`caller_trust` 不进 `BodySha` / `StoreId`；命中种类写进审计 `read_only_match`。新增可开放的单据 op 时同时确认它该不该允许 `callers`，并与 API `readonly_exceptions.CALLER_OPS` 一致。（`docs/configuration.md` §3「只读例外」；`ReadOnlyGate.cs`）
+- 只读例外的 `callers` 项（按调用系统放行）只用于 `type=vouchers` 的 `ConfigRulesReadOnly.CallerOps`（登记表里 `Fixed` 为 false 的行）、`type=workflow` 的 `approve` / `disagree`（`ReadOnlyWorkflowOps`）或 `type=arap` 的 `writeoff`（`ReadOnlyArapOps`，另看请求体 `receipt.type`）（`ConfigRulesReadOnly.CallerAllowed`），与 `operators` 恰好一个；匹配只认 `AuditDraft.Trust` / `WorkItem.Trust`（API 经签名请求体单独发来的 `caller_trust`，`IdemReq.TrustField`，与 `IdemReq.Take` 里的 `caller` 一起取走、按信任项 name 写法校验），不从 `caller` 里拆（它过长时是摘要），不带 `caller_trust` 一律不命中；`caller_trust` 不进 `BodySha` / `StoreId`；命中种类写进审计 `read_only_match`。新增可开放的单据 op 时同时确认它该不该允许 `callers`，并与 API `readonly_exceptions.CALLER_OPS` 一致。（`docs/configuration.md` §3「只读例外」；`ReadOnlyGate.cs`）
 - 修改和删除只接受未审核、未关闭、没有下游的单据。关闭要求已审核：U8 的 `OrderClose` 会关掉未审核的销售订单，调用前拒绝，409 `state_mismatch`「单据未审核」。（`docs/api-reference.md` §8、§9、§10）
 - 已关闭不能再关，未关闭不能打开；按行同样。生单的来源必须已审核且未关闭。销售发票还要拒绝已关闭的发货单和期初（`bFirst`）。（`docs/api-reference.md` §10、§11）
 - 审批流已启用或单据在途：409 `workflow_enabled`。到货单的审核和删除都要查。销售发票的复核、弃复、删除拒绝 `iswfcontrolled=1`。生产订单审核拒绝 `IsWFControlled=1` 的行。采购发票的审核是采购复核（`ConfirmBill` / `CancelconfirmBill`），拒绝 `IsWfControlled=1`；取消复核先查应付审核、结算、现付、应付明细。（`docs/api-reference.md` §6）

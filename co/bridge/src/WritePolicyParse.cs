@@ -27,7 +27,9 @@ namespace U8Co
             // 凭证整理（GlCompact）、总账选项修改（GlOptions）。
             "compact", "options",
             // 存货核算暂估成本录入（IaEstimate，type ia）。
-            "estimate_cost"
+            "estimate_cost",
+            // 销售发票行税额拆分修正（VoucherTaxFix）。
+            "tax_fix"
         };
 
         static readonly string[] TopKeys = new string[]

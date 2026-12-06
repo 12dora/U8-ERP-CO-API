@@ -10,13 +10,16 @@ namespace U8Co
     // readOnlyExceptions 匹配的写入放行，审计 policy 记 read_only_exception；不匹配的仍拒绝。匹配 = 账套、操作员
     // （只忽略 ASCII 大小写，AsciiIgnoreCase）、写入分类 (archives, op) 都对上，路径恰为 archives/<op>；op=create / delete 另要求请求体
     // archive 在规则的 archives 里（create 可列 district_class、customer，delete 只有 district_class；ConfigRulesReadOnly.Eligible）。type=vouchers 的规则按登记表 ReadOnlyVoucherOps.Rows：
-    // 路径恰为 vouchers/<op>、请求体 type 等于规则的 voucher（head_fix、so_defines 省略时取固定类型）、按 action 映射的写入分类 op
-    // 在该行里（verify 含弃审，close 不含打开）、generate 的 source_type 须是 sale_order（可省）；其它单据类型和单据路由仍拒绝。
+    // 路径恰为 vouchers/<op>（arap_verify 是 vouchers/verify）、请求体 type 等于规则的 voucher（head_fix、so_defines、tax_fix
+    // 省略时取固定类型）、按 action 映射的写入分类 op 在该行里（verify 含弃审、不含应收审核，arap_verify 只认 action=arap_verify，
+    // close 不含打开）、generate 的 source_type 须是该类型的来源（可省）；其它单据类型和单据路由仍拒绝。
     // type=workflow 的规则按 ReadOnlyWorkflowOps：路径恰为 workflow/approve 或 workflow/disagree、请求体 type 等于规则的 voucher
     // （四张质量单据之一）、写入分类 op 是 workflow；submit、withdraw、return、abandon、resubmit 仍拒绝。
+    // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff 或 arap/voucher、写入分类是 (arap, op)、核销看请求体 receipt.type，
+    // 制单看请求体 type（合并制单 ids 每一项的 type）等于规则的 voucher；自动核销、取消核销、取消制单和其它 arap 路由仍拒绝。
     // 登录前在 WriteClassGate.Pre（账套名单之后、解密之前，先于写入策略）
     // 查，入队后在 WriteClassGate.Post（登录 U8 之前）再查一次。
-    // callers 规则（按调用系统放行，type=vouchers 的 CallerOps 或 type=workflow，ConfigRulesReadOnly.CallerAllowed）：账套对上、请求体 caller_trust（API 发来的已验签信任项 name，IdemReq.TrustField，已在
+    // callers 规则（按调用系统放行，type=vouchers 的 CallerOps、type=workflow 或 type=arap，ConfigRulesReadOnly.CallerAllowed）：账套对上、请求体 caller_trust（API 发来的已验签信任项 name，IdemReq.TrustField，已在
     // Requests 里取进 AuditDraft.Trust / WorkItem.Trust）逐字在 callers 里、路由部分同上，任何操作员都放行；不带 caller_trust
     // （直连、旧版 API）一律不命中。不从 caller（幂等与审计用的完整标识，过长时 API 换成摘要）里拆信任项。caller_trust 在请求体里，
     // 受 HMAC 签名（X-U8co-Sig 覆盖整个请求体的 SHA-256）保护，只有持共享密钥的一方能写；API 用验过签的令牌生成它，不收调用方
@@ -167,10 +170,14 @@ namespace U8Co
         }
 
         // 路由部分：type=vouchers 的规则按登记表 ReadOnlyVoucherOps 看路径、单据类型、写入分类 op 和生单来源；
-        // type=workflow 的规则按 ReadOnlyWorkflowOps 看路径与单据类型；type=archives 的规则认路径 archives/<op>，
-        // op=create / delete 另看 archives。
+        // type=workflow 的规则按 ReadOnlyWorkflowOps 看路径与单据类型；type=arap 的规则按 ReadOnlyArapOps 看路径、写入分类与
+        // 请求体 receipt.type；type=archives 的规则认路径 archives/<op>，op=create / delete 另看 archives。
         static bool RouteMatch(ReadOnlyExceptionRule rule, Ask ask)
         {
+            if (string.Equals(rule.Type, ConfigRulesReadOnly.TypeArap, StringComparison.Ordinal))
+            {
+                return ReadOnlyArapOps.Covers(rule, ask.Path, ask.Type, ask.Op, ask.Body);
+            }
             if (string.Equals(rule.Type, ConfigRulesReadOnly.TypeWorkflow, StringComparison.Ordinal))
             {
                 return ReadOnlyWorkflowOps.Covers(rule, ask.Path, ask.Type, ask.Op);

@@ -37,6 +37,8 @@ namespace U8Co
             "vouchers/head_fix",
             // 销售订单表头自定义项写入（VoucherSoDefines）。
             "vouchers/so_defines",
+            // 销售发票行税额拆分修正（VoucherTaxFix）。
+            "vouchers/tax_fix",
             // 已审核单据变更（VoucherChange）。
             "vouchers/change",
             // 取消货位（StockPosClear）。

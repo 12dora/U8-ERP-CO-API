@@ -122,6 +122,7 @@ def test_person_operator_has_its_own_op() -> None:
     [
         ("vouchers/head_fix", {"type": "dispatch", "id": 1}, ("dispatch", "head_fix")),
         ("vouchers/so_defines", {"type": "sale_order", "id": 1}, ("sale_order", "so_defines")),
+        ("vouchers/tax_fix", {"type": "sale_invoice", "id": 1}, ("sale_invoice", "tax_fix")),
         ("vouchers/change", {"type": "purchase_order", "id": 1}, ("purchase_order", "change")),
     ],
 )

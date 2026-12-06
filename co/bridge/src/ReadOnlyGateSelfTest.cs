@@ -246,6 +246,10 @@ namespace U8Co
             ReadOnlyVoucherOpsSelfTest.Run();
             ReadOnlyExceptionCallerSelfTest.Run();
             ReadOnlyExceptionWorkflowSelfTest.Run();
+            ReadOnlyExceptionArapSelfTest.Run();
+            // 只读例外 type=arap 的制单 voucher（ReadOnlyArapVoucherSelfTest）；type=vouchers 的 tax_fix、arap_verify（ReadOnlyTaxFixOpsSelfTest）。
+            ReadOnlyArapVoucherSelfTest.Run();
+            ReadOnlyTaxFixOpsSelfTest.Run();
         }
 
         static void CheckExceptionHealth()

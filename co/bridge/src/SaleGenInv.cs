@@ -233,11 +233,12 @@ namespace U8Co
         }
 
         // CommitSeen 之后回读失败不能再报成普通错误，调用方会重试而生成第二张单。
+        // echo.IdSql 为空时 id、code 是保存时认定的新单（SavedVoucher：Save 给的主键、本类型、库里的单号），不按单号回查。
         static ApiResult AfterSave(WorkContext ctx, VoucherKind kind, int id, string code, SaveEcho echo)
         {
             try
             {
-                int found = FindId(ctx, echo.IdSql, echo.IdColumn, code);
+                int found = string.IsNullOrEmpty(echo.IdSql) ? 0 : FindId(ctx, echo.IdSql, echo.IdColumn, code);
                 if (found > 0)
                 {
                     id = found;
@@ -272,8 +273,9 @@ namespace U8Co
             int sourceId = sources[0].Id;
             try
             {
-                // 表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）：保存前按列目录校验，保存后同一事务补写并回读（SalePins）。
-                SalePins pins = SalePins.ForInvoice(ctx.Conn, LoginDate(ctx), PinLines(plan));
+                // 表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN：保存前按列目录校验，保存后同一事务补写并回读（SalePins）。
+                SalePins pins = SalePins.ForInvoice(ctx.Conn, LoginDate(ctx), head, PinLines(plan));
+                want.Pins = pins;
                 srcHead = LoadRef(ctx.Conn, InvRefHead, sourceId, "参照视图没有该发货单");
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, want.Vt, out sys, out co);
                 SoDom.Templates(co, ctx.Conn, want.Card, ctx.Item, doms);
@@ -281,7 +283,7 @@ namespace U8Co
                 FillInvLines(ctx, co, doms, want, plan);
                 string code;
                 int id = SoSave.SaveInvoice(ctx.Conn, co, doms, ctx.Item, pins, out code);
-                ApiResult result = AfterSave(ctx, kind, id, code, Echo(InvIdSql, "SBVID", "dispatch", sourceId));
+                ApiResult result = AfterSave(ctx, kind, id, code, Echo("dispatch", sourceId));
                 return WithSources(ctx.Item, result, sources);
             }
             finally
@@ -311,7 +313,7 @@ namespace U8Co
                 dlCode = DomRows.Get(srcRows[0], "cdlcode").Trim();
             }
             DomRows.CopyInto(doms[0], row, srcRows[0], InvHeadSkip);
-            ApplyFields(doms[0], row, head, true);
+            ApplyFields(doms[0], row, head, true, false, want.Pins);
             if (TextOf(head, "ddate").Length == 0)
             {
                 DomRows.Set(doms[0], row, "ddate", LoginDate(ctx));
@@ -374,9 +376,10 @@ namespace U8Co
                 {
                     CoRows.Note(ctx.Item, "BodyCheck " + msg);
                 }
+                ApplySum(ctx, co, doms, dst, line);
                 object row = At(doms[1], at);
-                // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）。
-                ApplyFields(doms[1], row, SalePins.DomOnly(SalePins.Invoice, line.Fields), false);
+                // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）；isum 已由 ApplySum 交 U8 计算，不再覆盖。
+                ApplyFields(doms[1], row, InvLineDom(line.Fields), false);
                 DomRows.Set(doms[1], row, "idlsid", line.LineId.ToString(CultureInfo.InvariantCulture));
                 string dlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : want.DlCode;
                 if (dlCode.Length > 0)
@@ -429,6 +432,8 @@ namespace U8Co
             public string Vouch;
             public string DlCode;
             public string SoCode;
+            // 蓝字发票的核对字段（表头 chdefineN、表体 cbdefineN 与价税合计）。
+            public SalePins Pins;
         }
 
         sealed class ShipLine
@@ -440,6 +445,8 @@ namespace U8Co
             // 销售发票：该行所属的来源发货单（SaleGenInvPlan）。
             public int DlId;
             public string DlCode;
+            // 蓝字发票：请求的价税合计 isum（原币含税，2 位小数）；0 为没给（SaleGenInvBlue）。
+            public decimal Sum;
         }
 
     }

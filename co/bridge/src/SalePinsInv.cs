@@ -9,6 +9,8 @@ namespace U8Co
     {
         internal int SrcLine;
         internal decimal Qty;
+        // 蓝字发票请求的价税合计 isum；0 为没给（保存后核对 iSum，SumProblem）。
+        internal decimal Sum;
         internal Dictionary<string, object> Fields;
     }
 
@@ -16,17 +18,19 @@ namespace U8Co
     // 保存前（事务之外）收集请求给了的 cbdefineN，按列目录校验列存在、类型、长度（SalePinsCheck.Check）；
     // Save 之后、提交之前在同一事务里（SalePinsSave.Settle）：按 iDLsID 找本次保存的发票行——行数等于请求行数、
     // 每个请求行恰有一条发票行且数量相同（6 位小数，同 QtyText），否则 409 u8_rejected 回滚；
+    // 请求行给了价税合计 isum 时，同一次查询里的 iSum 与请求相差超过 0.005 也 409 u8_rejected 回滚；
     // 再把这些列写进 SaleBillVouchs_extradefine（有行 UPDATE、没有行 INSERT）并逐项回读。
+    // 表头扩展自定义项 chdefineN 写进 SaleBillVouch_extradefine（按 SBVID），同样回读。
     // 扩展自定义项从不进 DOM（DomOnly 在 FillInvLine 之前去掉）。
     // 发货单参照销售订单生单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine）同一套：按 iSOsID 找本次保存的发货单行
     // iDLsID（行数、数量同样核对），只在请求给了表体扩展自定义项时才核对和补写（ForDispatch）；DomOnly 在 FillLine 之前去掉。
     internal sealed partial class SalePins
     {
-        const string InvoiceIdSql = "SELECT TOP 1 SBVID FROM SaleBillVouch WHERE cSBVCode=? ORDER BY SBVID DESC";
         // 数量先转 decimal(38,6) 再转文本：float / real 列直接转 varchar 只保留 6 位有效数字（12.345678 成了 12.3457），
         // 会把正确保存的行误判为不一致。请求一侧同样按 6 位小数（AwayFromZero）规整后比较（Match）。
         const string QtySel = "CONVERT(varchar(40), CONVERT(decimal(38,6), iQuantity)) AS q";
-        const string InvoiceLinesSql = "SELECT AutoID, iDLsID, " + QtySel + " FROM SaleBillVouchs WHERE SBVID=?";
+        const string InvoiceLinesSql = "SELECT AutoID, iDLsID, " + QtySel
+            + ", CONVERT(varchar(40), CONVERT(decimal(38,6), iSum)) AS s FROM SaleBillVouchs WHERE SBVID=?";
         const string DispatchLinesSql = "SELECT iDLsID, iSOsID, " + QtySel + " FROM DispatchLists WHERE DLID=?";
         // {保存后的行 SQL, 行主键, 来源行列, 行说明, 来源行说明}
         static readonly string[] InvoiceMatch = new string[] { InvoiceLinesSql, "AutoID", "iDLsID", "发票行", "来源发货行" };
@@ -34,9 +38,10 @@ namespace U8Co
 
         internal List<InvPinLine> InvLines = new List<InvPinLine>();
 
-        internal static SalePins ForInvoice(object conn, string date, List<InvPinLine> lines)
+        internal static SalePins ForInvoice(object conn, string date, Dictionary<string, object> head, List<InvPinLine> lines)
         {
-            SalePins pins = Collect(Invoice, lines);
+            SalePins pins = Collect(Invoice, head, null, false);
+            TakeSrcLines(pins, lines);
             pins.Date = date;
             pins.Check(conn);
             return pins;
@@ -96,12 +101,6 @@ namespace U8Co
             return kept;
         }
 
-        static int InvoiceIdByCode(object conn, string no)
-        {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, InvoiceIdSql, new object[] { no }, 2);
-            return rows.Count == 1 ? CoRows.AsId(CoRows.Col(rows[0], "SBVID")) : 0;
-        }
-
         // 保存后的行按来源行编索引；来源缺失、重复或数量不是数时返回说明。m 是 InvoiceMatch / DispatchMatch。
         static string IndexLines(List<Dictionary<string, object>> rows, string[] m, Dictionary<int, int> autoBySrc,
             Dictionary<int, decimal> qtyBySrc)
@@ -132,6 +131,12 @@ namespace U8Co
                 CoRows.Note(item, m[3] + "核对：" + problem);
                 throw new BridgeException(409, "u8_rejected", "U8 保存的明细与请求不一致");
             }
+            string sums = Kind == Invoice ? SumProblem(rows, InvLines) : "";
+            if (sums.Length > 0)
+            {
+                CoRows.Note(item, "价税合计核对：" + sums);
+                throw new BridgeException(409, "u8_rejected", "保存后价税合计与请求不一致");
+            }
             for (int i = 0; i < Items.Count; i++)
             {
                 if (Items[i].SrcLine > 0)
@@ -151,6 +156,33 @@ namespace U8Co
         internal static string MatchDispatch(List<Dictionary<string, object>> rows, List<InvPinLine> want, Dictionary<int, int> dlsBySrc)
         {
             return Match(rows, DispatchMatch, want, dlsBySrc);
+        }
+
+        // 纯核对（--selftest 用）：rows 是保存后的发票行（iDLsID、s = iSum），请求给了 isum 的行与 iSum 相差超过 0.005 时返回说明。
+        internal static string SumProblem(List<Dictionary<string, object>> rows, List<InvPinLine> want)
+        {
+            for (int i = 0; i < want.Count; i++)
+            {
+                if (want[i].Sum <= 0m)
+                {
+                    continue;
+                }
+                string got = "";
+                for (int k = 0; k < rows.Count; k++)
+                {
+                    if (CoRows.AsId(CoRows.Col(rows[k], "iDLsID")) == want[i].SrcLine)
+                    {
+                        got = CoRows.Col(rows[k], "s");
+                    }
+                }
+                decimal sum;
+                if (!SoUnits.Dec(got, out sum) || Math.Abs(sum - want[i].Sum) > 0.005m)
+                {
+                    return "来源发货行 " + want[i].SrcLine.ToString(CultureInfo.InvariantCulture) + " 的价税合计 "
+                        + (got.Length == 0 ? "缺失" : got) + "，请求 " + want[i].Sum.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            return "";
         }
 
         static string Match(List<Dictionary<string, object>> rows, string[] m, List<InvPinLine> want, Dictionary<int, int> autoBySrc)

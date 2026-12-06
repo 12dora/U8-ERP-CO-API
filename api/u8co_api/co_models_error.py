@@ -25,9 +25,10 @@ class ErrorDetail(BaseModel):
     hint: str | None = Field(None, description="简短的中文修正提示。401、500 和没有提示时省略")
     detail: dict[str, Any] | None = Field(
         None,
-        description="桥给的结构化补充，只用于 4xx（401 除外），没有时省略。例如存货核算记账 409 时的 "
-        "uncosted（[{wh, inv, batch}]，最多 20 项）和 uncosted_total；写入策略 403 write_not_allowed 的 type、op，"
-        "400 write_limit 的 max、actual",
+        description="桥给的结构化补充，只用于 4xx（401 除外）和 504 outcome_unknown（只有标量），没有时省略。"
+        "例如存货核算记账 409 时的 uncosted（[{wh, inv, batch}]，最多 20 项）和 uncosted_total；"
+        "写入策略 403 write_not_allowed 的 type、op，400 write_limit 的 max、actual；"
+        "新增 / 生单回读类型不符的 504 outcome_unknown 的 reason=type_mismatch、id",
     )
 
 

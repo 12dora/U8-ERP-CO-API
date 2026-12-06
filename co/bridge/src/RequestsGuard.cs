@@ -20,6 +20,7 @@ namespace U8Co
             map.Add(LockPath, GuardLock);
             map.Add(VoucherHeadFix.Path, VoucherHeadFix.GuardKind);
             map.Add(VoucherSoDefines.Path, VoucherSoDefines.GuardKind);
+            map.Add(VoucherTaxFix.Path, VoucherTaxFix.GuardKind);
             map.Add(VoucherChange.Path, VoucherChange.GuardKind);
             map.Add(StockPosClear.Path, StockPosClear.GuardKind);
             // 按显示模板读取：没有卡片（显示模板）的类型 400。

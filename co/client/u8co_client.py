@@ -74,7 +74,7 @@ from co.client.u8co_arc_cus import U8CoArcCusMixin  # 客户主数据专用写�
 from co.client.u8co_arc_invoice import U8CoArcInvoiceMixin  # 客户开票单位新增、删除、设默认
 from co.client.u8co_arc_person_sales import U8CoArcPersonSalesMixin  # 人员设置 / 取消业务员
 from co.client.u8co_head_fix import U8CoHeadFixMixin  # 历史发货单表头修正
-from co.client.u8co_doc_ops import U8CoDocOpsMixin  # 已审核单据变更、取消货位、凭证复制、现金流量录入
+from co.client.u8co_doc_ops import U8CoDocOpsMixin  # 已审核单据变更、取消货位、税额拆分修正、凭证复制、现金流量录入
 from co.client.u8co_so_defines import U8CoSoDefinesMixin  # 销售订单表头自定义项写入
 from co.client.u8co_invoice import U8CoInvoiceMixin  # 销售发票参照多张发货单（sources）
 from co.client.u8co_qm_merge import U8CoQmMergeMixin  # 产品检验单合并检验（source_ids）

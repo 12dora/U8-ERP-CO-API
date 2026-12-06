@@ -9,7 +9,8 @@ namespace U8Co
     // type=vouchers 的 create / update / close / verify / generate / delete 一项一对 (op, voucher)。配置：缺 voucher、未登记的对、
     // 未登记的 op、archives 用在单据规则上、voucher 用在 archives 规则上都在加载时报错；head_fix、so_defines 可省 voucher。
     // 闸门：每一对只放行列出的操作员、账套、单据类型和自己的路径（含预演），verify 含弃审、不含应收审核，close 不含打开，
-    // generate 发货单只认参照销售订单、销售发票只认参照发货单（含多来源 sources），delete 只有销售订单、发货单（含预演）；
+    // update 有销售订单、发货单，generate 发货单只认参照销售订单、销售发票只认参照发货单（含多来源 sources）、销售出库单只认
+    // 参照发货单，delete 只有销售订单、发货单（含预演）；
     // 其它单据类型（含销售发票的 vouchers/delete）、vouchers/lock、旧版审核路由仍 403。入队后同样判断。
     // 与 API tests/test_readonly_exceptions_voucher_ops.py 同一组用例。不连库、不建 COM、不登录。
     internal static class ReadOnlyVoucherOpsSelfTest
@@ -19,6 +20,7 @@ namespace U8Co
         const string So = "sale_order";
         const string Dl = "dispatch";
         const string Inv = "sale_invoice";
+        const string Out = "sale_out";
 
         public static void Run()
         {
@@ -27,6 +29,7 @@ namespace U8Co
             CheckPairs();
             CheckNarrow();
             CheckGenerate();
+            CheckGenerateOut();
             CheckForged();
             CheckPost();
             CheckHealth();
@@ -62,10 +65,11 @@ namespace U8Co
 
         static void CheckRegistry()
         {
-            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 9
+            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 11
                 && ReadOnlyVoucherOps.VoucherOf("verify", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("create", Dl) == null
                 && ReadOnlyVoucherOps.VoucherOf(VoucherHeadFix.Op, null) == VoucherHeadFix.Kind
-                && ReadOnlyVoucherOps.VoucherOf("create", null) == null && ReadOnlyVoucherOps.Find("lock") == null);
+                && ReadOnlyVoucherOps.VoucherOf("create", null) == null && ReadOnlyVoucherOps.Find("lock") == null
+                && ReadOnlyVoucherOps.VoucherOf("update", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("update", Inv) == null);
             CheckRegistryDelete();
             CheckRegistrySources();
             CheckRegistryChange();
@@ -95,7 +99,8 @@ namespace U8Co
         {
             ReadOnlyVoucherOps.Row gen = ReadOnlyVoucherOps.Find("generate");
             Expect("rov generate source", ReadOnlyVoucherOps.SourceOf(gen, Dl) == So && ReadOnlyVoucherOps.SourceOf(gen, Inv) == Dl
-                && ReadOnlyVoucherOps.SourceOf(gen, So) == null && ReadOnlyVoucherOps.SourceOf(ReadOnlyVoucherOps.Find("verify"), So) == null);
+                && ReadOnlyVoucherOps.SourceOf(gen, So) == null && ReadOnlyVoucherOps.SourceOf(ReadOnlyVoucherOps.Find("verify"), So) == null
+                && ReadOnlyVoucherOps.SourceOf(gen, Out) == Dl && ReadOnlyVoucherOps.VoucherOf("generate", Out) == Out);
             Expect("rov verify actions", ReadOnlyVoucherOps.Find("verify").Actions.Length == 2
                 && ReadOnlyVoucherOps.VoucherOf("verify", Inv) == Inv && ReadOnlyVoucherOps.Find("create").Actions == null);
         }
@@ -108,7 +113,8 @@ namespace U8Co
                 new string[] { "create", So }, new string[] { "update", So }, new string[] { "close", So },
                 new string[] { "verify", So }, new string[] { "verify", Dl }, new string[] { "generate", Dl },
                 new string[] { "verify", Inv }, new string[] { "generate", Inv },
-                new string[] { "delete", So }, new string[] { "delete", Dl }
+                new string[] { "delete", So }, new string[] { "delete", Dl },
+                new string[] { "update", Dl }, new string[] { "generate", Out }
             };
             for (int i = 0; i < pairs.Length; i++)
             {
@@ -121,6 +127,8 @@ namespace U8Co
             ExpectError("rov generate sale_order", Rule("generate", So), "目前只允许");
             ExpectError("rov create sale_invoice", Rule("create", Inv), "目前只允许");
             ExpectError("rov close sale_invoice", Rule("close", Inv), "目前只允许");
+            ExpectError("rov update sale_invoice", Rule("update", Inv), "目前只允许");
+            ExpectError("rov update sale_out", Rule("update", Out), "目前只允许");
             ExpectError("rov case", Rule("create", "Sale_Order"), "目前只允许");
             ExpectError("rov empty", Rule("create", ""), "目前只允许");
             Dictionary<string, object> number = Rule("create", null);
@@ -157,6 +165,8 @@ namespace U8Co
             CheckPair("generate", Inv, null);
             CheckPair("delete", So, null);
             CheckPair("delete", Dl, null);
+            CheckPair("update", Dl, null);
+            CheckPair("generate", Out, null);
         }
 
         static void CheckPair(string op, string kind, string action)
@@ -245,6 +255,28 @@ namespace U8Co
             ExpectRefused("rov gen dl not inv sources", cfg, path, GenBody(Inv, Dl, true));
         }
 
+        // 销售出库单：source_type 省略或 dispatch 放行，参照退货单（红字出库）与其它来源拒绝；与发货单、发票的生单互不连带。
+        static void CheckGenerateOut()
+        {
+            BridgeConfig cfg = Cfg("generate", Out);
+            string path = Root + "generate";
+            ExpectAdmit("rov gen out omit", cfg, path, GenBody(Out, null, false));
+            ExpectAdmit("rov gen out dispatch", cfg, path, GenBody(Out, Dl, false));
+            string[] bad = new string[] { "sale_return", "sale_order", "Dispatch", "" };
+            for (int i = 0; i < bad.Length; i++)
+            {
+                ExpectRefused("rov gen out source " + bad[i], cfg, path, GenBody(Out, bad[i], false));
+            }
+            ExpectRefused("rov gen out source null", cfg, path, NullSource(Out));
+            ExpectRefused("rov gen out not dl", cfg, path, GenBody(Dl, null, false));
+            ExpectRefused("rov gen out not inv", cfg, path, GenBody(Inv, null, false));
+            ExpectRefused("rov gen dl not out", Cfg("generate", Dl), path, GenBody(Out, null, false));
+            ExpectRefused("rov gen inv not out", Cfg("generate", Inv), path, GenBody(Out, Dl, false));
+            string update = Root + "update";
+            ExpectRefused("rov update dl not so", Cfg("update", Dl), update, Body(update, Listed, "op009", So, null, false));
+            ExpectRefused("rov update so not dl", Cfg("update", So), update, Body(update, Listed, "op009", Dl, null, false));
+        }
+
         // 直接构造的规则：未登记的 op、缺 voucher、voucher 不在该行里、带 archives 一律不放行。
         static void CheckForged()
         {
@@ -278,6 +310,9 @@ namespace U8Co
             ExpectPost("rov post delete dl", Cfg("delete", Dl), Ask("delete", Dl, null, null), true);
             ExpectPost("rov post delete so no dl", Cfg("delete", So), Ask("delete", Dl, null, null), false);
             ExpectPost("rov post delete inv", Cfg("delete", So), Ask("delete", Inv, null, null), false);
+            ExpectPost("rov post update dl", Cfg("update", Dl), Ask("update", Dl, null, null), true);
+            ExpectPost("rov post gen out", Cfg("generate", Out), Ask("generate", Out, null, Dl), true);
+            ExpectPost("rov post gen out red", Cfg("generate", Out), Ask("generate", Out, null, "sale_return"), false);
         }
 
         // 入队后自检的一次请求：路由的 op、请求体 type、action、source_type（后两者 null 表示不带）。
@@ -450,6 +485,16 @@ namespace U8Co
             {
                 body["source_type"] = source;
             }
+            return Encode(body);
+        }
+
+        // 显式 "source_type": null（不等于省略）。
+        static byte[] NullSource(string kind)
+        {
+            Dictionary<string, object> body = Login(Listed, "op009");
+            body["type"] = kind;
+            body["id"] = 7;
+            body["source_type"] = null;
             return Encode(body);
         }
 

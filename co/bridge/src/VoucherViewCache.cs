@@ -105,7 +105,7 @@ namespace U8Co
         }
     }
 
-    // vouchers/view 用到的三份缓存，另加 meta/view 的模板清单。
+    // vouchers/view 用到的四份缓存（卡片、模板项、枚举取值、自定义项名称），另加 meta/view 的模板清单。
     internal static class VoucherViewCache
     {
         // 账套/年度|卡片号 → 卡片元数据（vouchers 一行、两个视图的列、表体表的标识列）。
@@ -117,6 +117,10 @@ namespace U8Co
         internal static readonly ViewMetaCache<Dictionary<string, Dictionary<string, string>>> Enums =
             new ViewMetaCache<Dictionary<string, Dictionary<string, string>>>(
                 ViewMetaCache<Dictionary<string, Dictionary<string, string>>>.DefaultTtl);
+
+        // 账套/年度|userdef → 自定义项设置的名称（类别|字段名 → 项名、名称；ViewUserDef.Names）。
+        internal static readonly ViewMetaCache<Dictionary<string, ViewUdName>> UserDefs =
+            new ViewMetaCache<Dictionary<string, ViewUdName>>(ViewMetaCache<Dictionary<string, ViewUdName>>.DefaultTtl);
 
         // 账套/年度|卡片号 → 卡片的显示模板（缺省在前，meta/view 用，MetaView.Templates）。
         internal static readonly ViewMetaCache<List<ViewTpl>> Templates =

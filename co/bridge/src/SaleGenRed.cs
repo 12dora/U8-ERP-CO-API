@@ -219,7 +219,7 @@ namespace U8Co
         internal static Dictionary<string, object> MetaRedInvoice()
         {
             Dictionary<string, object> spec = MetaWritable.Spec(
-                delegate(string low) { return MetaInvoice(low, true); },
+                delegate(string low) { return RedInvoiceHead(low); },
                 delegate(string low) { return RedInvoiceLine(low); }, 0, 200, MetaWritable.Control());
             spec["required"] = MetaWritable.Required(new string[0], MetaWritable.Control());
             return spec;

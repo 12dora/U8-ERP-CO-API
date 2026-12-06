@@ -4,12 +4,13 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 只读例外 type=vouchers 的可开放 (op, 单据类型) 登记表，与 API readonly_voucher_ops.VOUCHER_OPS 同一份内容。
-    // 一行一个 op：路径恰为 /u8co/v1/vouchers/<op>；Kinds 是配置项 voucher 可列的单据类型（请求体 type 须等于规则的
+    // 一行一个 op：路径恰为 /u8co/v1/vouchers/<Route>（Route 省略即 op）；Kinds 是配置项 voucher 可列的单据类型（请求体 type 须等于规则的
     // voucher，区分大小写）；ClassOps 是该路径按 action 映射后的写入分类 op（WriteClass），不在里面的 action 不放行
     // （verify 覆盖审核与弃审，close 只覆盖关闭、不连带放行打开）；Fixed 为 true 时只有一种单据类型，配置可省 voucher；
     // Sources 与 Kinds 一一对应：不为 null 时该单据类型的生单来源 source_type 须是它（省略 source_type 即缺省来源，
     // 见 Kinds.GenerateFrom）；Actions 不为 null 时请求体 action 须在里面（verify 只认 verify / unverify，
-    // 销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify 也不放行）。
+    // 销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify 也不放行；应收审核另由 op=arap_verify 开放，
+    // 路径同为 vouchers/verify，只认 action=arap_verify，不含 arap_unverify）。
     // 新增一行就是开放一种 (op, 单据类型)；登记表之外的 op 配置加载即报错。
     internal static class ReadOnlyVoucherOps
     {
@@ -17,9 +18,11 @@ namespace U8Co
         const string SaleOrder = "sale_order";
         const string Dispatch = "dispatch";
         const string SaleInvoice = "sale_invoice";
+        const string SaleOut = "sale_out";
         const string PurchaseOrder = "purchase_order";
         const string SourceField = "source_type";
         const string ActionField = "action";
+        internal const string ArapVerify = "arap_verify";
 
         internal sealed class Row
         {
@@ -29,6 +32,8 @@ namespace U8Co
             public bool Fixed;
             public string[] Sources;
             public string[] Actions;
+            // 路径的最后一段；为 null 时就是 Op。
+            public string Route;
         }
 
         internal static readonly Row[] Rows = new Row[]
@@ -36,15 +41,22 @@ namespace U8Co
             // 历史发货单表头修正、销售订单表头自定义项写入：单据类型固定，voucher 可省。
             Make(VoucherHeadFix.Op, new string[] { VoucherHeadFix.Kind }, new string[] { VoucherHeadFix.Op }, true, null),
             Make(VoucherSoDefines.Op, new string[] { VoucherSoDefines.Kind }, new string[] { VoucherSoDefines.Op }, true, null),
+            // 销售发票行税额拆分修正：单据类型固定（sale_invoice），voucher 可省。
+            Make(VoucherTaxFix.Op, new string[] { VoucherTaxFix.Kind }, new string[] { VoucherTaxFix.Op }, true, null),
             Make("create", new string[] { SaleOrder }, new string[] { "create" }, false, null),
-            Make("update", new string[] { SaleOrder }, new string[] { "update" }, false, null),
+            // 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）。
+            Make("update", new string[] { SaleOrder, Dispatch }, new string[] { "update" }, false, null),
             Make("close", new string[] { SaleOrder }, new string[] { "close" }, false, null),
             // 销售发票的 verify 是复核（cChecker），不含应收审核。
             Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice }, new string[] { "verify", "unverify" }, false, null),
                 new string[] { "verify", "unverify" }),
-            // 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票。
-            Make("generate", new string[] { Dispatch, SaleInvoice }, new string[] { "generate" }, false,
-                new string[] { SaleOrder, Dispatch }),
+            // 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
+            Routed(Actions(Make(ArapVerify, new string[] { SaleInvoice }, new string[] { "verify" }, false, null),
+                new string[] { ArapVerify }), "verify"),
+            // 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；
+            // 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库。
+            Make("generate", new string[] { Dispatch, SaleInvoice, SaleOut }, new string[] { "generate" }, false,
+                new string[] { SaleOrder, Dispatch, Dispatch }),
             // 删除未审核的销售订单、发货单（SaleOrderCo / SaleEdit 另查未审核、无下游、不在审批流；预演同一路由、随事务回滚）。
             // 不含销售发票等其它单据。
             Make("delete", new string[] { SaleOrder, Dispatch }, new string[] { "delete" }, false, null),
@@ -67,6 +79,18 @@ namespace U8Co
         {
             row.Actions = actions;
             return row;
+        }
+
+        static Row Routed(Row row, string route)
+        {
+            row.Route = route;
+            return row;
+        }
+
+        // 该行放行的路径最后一段：Route，没有时是 Op。
+        internal static string RouteOf(Row row)
+        {
+            return row.Route ?? row.Op;
         }
 
         // 该行里某单据类型规定的生单来源；没有规定时 null。
@@ -114,13 +138,13 @@ namespace U8Co
             return row.Fixed ? row.Kinds[0] : null;
         }
 
-        // 路径恰为 vouchers/<op>、请求体 type 等于规则的单据类型、写入分类 op 在该行里、生单来源对得上才放行。
+        // 路径恰为 vouchers/<Route>、请求体 type 等于规则的单据类型、写入分类 op 在该行里、生单来源与 action 对得上才放行。
         internal static bool Covers(ReadOnlyExceptionRule rule, string path, string type, string classOp,
             Dictionary<string, object> body)
         {
             Row row = rule == null ? null : Find(rule.Op);
             string kind = row == null ? null : VoucherOf(rule.Op, rule.Voucher);
-            if (kind == null || rule.Archives != null || !string.Equals(path, Root + row.Op, StringComparison.Ordinal))
+            if (kind == null || rule.Archives != null || !string.Equals(path, Root + RouteOf(row), StringComparison.Ordinal))
             {
                 return false;
             }

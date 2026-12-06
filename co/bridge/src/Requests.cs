@@ -28,6 +28,8 @@ namespace U8Co
                 QmMergeReq.Field, QmMergeRules.Field },
             // 历史发货单表头修正（VoucherHeadFix）。
             VoucherHeadFix.Spec,
+            // 销售发票行税额拆分修正（VoucherTaxFix）。
+            VoucherTaxFix.Spec,
             // 已审核单据变更（VoucherChange）。
             VoucherChange.Spec,
             // 取消货位（StockPosClear）。

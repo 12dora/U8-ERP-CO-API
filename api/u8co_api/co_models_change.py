@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from u8co_api.co_doctext import op_doc
+from u8co_api.co_edit_pins import refuse_change_pins
 from u8co_api.co_models_edit import CoUpdateIn
 
 CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order")
@@ -20,7 +21,8 @@ CHANGE_HELP = op_doc(
     (
         "用法",
         (
-            "请求体同 vouchers/update：head、lines 至少一个非空，行 op 为 add、update、delete，可改字段与修改相同",
+            "请求体同 vouchers/update：head、lines 至少一个非空，行 op 为 add、update、delete，可改字段与修改相同，"
+            "但发货单表头扩展自定义项 chdefineN 不收（400 不能修改字段）",
             "发货单可以增加数量；新增行的规则同修改",
             "reason 只有发货单可填（1 到 120 字），写入变更原因；销售订单、采购订单填写返回 400",
             "未审核的单据用 vouchers/update 修改",
@@ -57,6 +59,11 @@ class CoChangeIn(CoUpdateIn):
         None,
         description="变更原因，只有发货单可填，去首尾空白后 1 到 120 字，不含控制字符",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_head_extra(cls, data: object) -> object:
+        return refuse_change_pins(data)  # 发货单表头扩展自定义项只在修改时收（co_edit_pins）
 
     @model_validator(mode="after")
     def _reason(self) -> CoChangeIn:

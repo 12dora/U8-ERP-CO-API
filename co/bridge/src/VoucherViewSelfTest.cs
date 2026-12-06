@@ -21,6 +21,8 @@ namespace U8Co
             CheckBodyKey();
             CheckRoute();
             VoucherViewSelfTestMore.Run();
+            // 自定义项默认标题按账套设置改名（ViewUserDefSelfTest）。
+            ViewUserDefSelfTest.Run();
             // 显示模板结构 meta/view（MetaViewSelfTest）。
             MetaViewSelfTest.Run();
         }

@@ -122,6 +122,17 @@ class FlowNameTests(unittest.TestCase):
         made = _by_name("dispatch-generate")
         deleted = [dict(step.fields).get("type") for step in made.steps if step.route.endswith("/delete")]
         self.assertEqual(deleted, ["sale_out", "dispatch"])
+        # 生单返回的 id 须是蓝字发货单（不能是同表同编号的退货单），code 是库里该 id 的单号，按 type=dispatch 读得到。
+        kept = [step.kind for step in made.steps].index("keep")
+        code, blue, load = made.steps[kept + 1 : kept + 4]
+        self.assertEqual((code.kind, code.sql_name, code.id_from), ("readcode", "dispatch", "bag:disp_id"))
+        self.assertEqual(
+            (blue.kind, blue.sql_name, blue.code, blue.id_from), ("pred", "disp_blue", "eq:1", "bag:disp_id")
+        )
+        self.assertEqual(
+            (load.route, dict(load.fields)["type"], load.id_from, load.status),
+            ("/v1/vouchers/load", "dispatch", "bag:disp_id", 200),
+        )
         self.assertEqual(_by_name("update-verified").steps[0].status, 409)
         self.assertEqual(_by_name("update-verified").steps[0].code, "state_mismatch")
         self.assertEqual(_by_name("close-other-in").steps[0].code, "bad_request")
@@ -136,10 +147,18 @@ class FlowNameTests(unittest.TestCase):
         kinds = [step.kind for step in spec.steps]
         self.assertEqual(
             kinds,
-            ["stash", "stash", "apply", "keep", "pred", "call", "pred", "pred",
+            ["stash", "stash", "apply", "keep", "readcode", "pred", "call", "pred", "call", "pred", "pred",
              "apply", "keep", "call", "pred", "call", "pred", "call"],
         )
-        gen, grown, deleted, back, gone = (spec.steps[i] for i in (2, 4, 5, 6, 7))
+        # 生单返回的 id 是蓝字发票、code 是库里该 id 的单号、按该 id 读得到。
+        code, blue, load = (spec.steps[i] for i in (4, 5, 6))
+        self.assertEqual((code.sql_name, code.id_from), ("sale_invoice", "bag:inv_id"))
+        self.assertEqual((blue.sql_name, blue.code, blue.id_from), ("inv_blue", "eq:1", "bag:inv_id"))
+        self.assertEqual(
+            (load.route, dict(load.fields)["type"], load.id_from), ("/v1/vouchers/load", "sale_invoice", "bag:inv_id")
+        )
+        self.assertEqual(load.status, 200)
+        gen, grown, deleted, back, gone = (spec.steps[i] for i in (2, 7, 8, 9, 10))
         self.assertEqual(gen.route, "/v1/vouchers/generate")
         self.assertEqual(gen.sql_name, "invoice_gen")
         self.assertEqual(gen.id_from, "need")
@@ -150,7 +169,7 @@ class FlowNameTests(unittest.TestCase):
         self.assertEqual(back.code, "same:inv_settle")
         self.assertEqual(gone.code, "eq:0")
         self.assertEqual(gone.id_from, "bag:inv_id")
-        verify, verified, unverify, cleared, refused = (spec.steps[i] for i in (10, 11, 12, 13, 14))
+        verify, verified, unverify, cleared, refused = (spec.steps[i] for i in (13, 14, 15, 16, 17))
         self.assertEqual(dict(verify.fields)["action"], "verify")
         self.assertEqual(verify.id_from, "bag:inv_id")
         self.assertEqual(verified.code, "opname")
@@ -235,6 +254,13 @@ class FlowSqlTests(unittest.TestCase):
         self.assertIn("ROUND(ISNULL(d.iQuantity, 0) - ISNULL(d.iSettleQuantity, 0), 4, 1)", text["flow-inv-qty"])
         self.assertIn("cChecker", text["flow-inv-checker"])
         self.assertIn("COUNT(SBVID)", text["flow-inv-gone"])
+        self.assertIn("h.DLID = 100 AND h.cVouchType = N'05' AND ISNULL(h.bReturnFlag, 0) = 0", text["flow-disp-blue"])
+        inv_blue = "h.SBVID = 100 AND h.cVouchType IN (N'26', N'27') AND ISNULL(h.bReturnFlag, 0) = 0"
+        self.assertIn(inv_blue, text["flow-inv-blue"])
+        self.assertIn("cDLCode", text["code-dispatch"])
+        self.assertIn("DLID = 100", text["code-dispatch"])
+        self.assertIn("cSBVCode", text["code-sale-invoice"])
+        self.assertIn("SBVID = 100", text["code-sale-invoice"])
         self.assertIn("SBVID = 100", text["flow-inv-gone"])
         self.assertIn("cPOID", text["code-po"])
         self.assertIn("iSOsID = 100", text["flow-so-back"])

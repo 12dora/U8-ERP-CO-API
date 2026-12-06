@@ -35,6 +35,7 @@ from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账�
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
+from u8co_api.co_routes_tax_fix import TAX_FIX_ROUTES  # 销售发票行税额拆分修正
 from u8co_api.co_table import ROUTES
 from u8co_api.co_ic_core import FANOUT_ACTIONS  # 公司间路由（多账套，单独测试）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
@@ -170,6 +171,10 @@ _WRITES = (
         "/v1/co/vouchers/so_defines",
         _auth(type="sale_order", id=1, fields={"cdefine1": "DEMO-001"}, expect={"cdefine1": None}),
     ),
+    (
+        "/v1/co/vouchers/tax_fix",
+        _auth(type="sale_invoice", id=1, lines=[{"id": 2, "imoney": 1.01, "expect": {"imoney": 1}}]),
+    ),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close")),
     ("/v1/co/vouchers/generate", _auth(type="sale_out", id=1)),
     ("/v1/co/vouchers/lock", _auth(type="sale_order", id=1, action="lock")),
@@ -266,6 +271,7 @@ _ALL.update({route.path: route for route in IA_ESTIMATE_ROUTES})
 _ALL.update({route.path: route for route in FA_CHANGE_ROUTES})
 _ALL.update({route.path: route for route in COMPAT_ROUTES})
 _ALL.update({route.path: route for route in STOCK_ROUTES})
+_ALL.update({route.path: route for route in TAX_FIX_ROUTES})
 
 
 def _reader(fake: FakeBridge, **extra):

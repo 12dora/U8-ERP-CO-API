@@ -46,7 +46,8 @@ from u8co_api.co_models_edit_help import (
 from u8co_api.co_models_mo_update import check_mo_update
 from u8co_api.co_models_wf import CoLoadState
 from u8co_api.co_models_stock_opening import refuse_no_update
-from u8co_api.co_sale_pins import check_dispatch_gen_pins, check_sale_order_pins
+from u8co_api.co_sale_pins import check_dispatch_gen_pins
+from u8co_api.co_edit_pins import check_update_pins
 from u8co_api.co_stmisc import check_stmisc_lines
 
 _OUT = ConfigDict(extra="ignore")
@@ -282,8 +283,7 @@ class CoUpdateIn(CoAuth):
             return self
         if self.head:
             _blocked(list(self.head), self.type)
-        if self.type == "sale_order":
-            check_sale_order_pins(self.head, self.lines, edit=True)  # 落库核对字段的形状（co_sale_pins）
+        check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单、发货单表头 chdefineN（co_edit_pins）
         if self.lines:
             _check_rows(self.lines, self.type)
             check_dispatch_adds(self.type, self.lines)  # 发货单新增行
@@ -401,7 +401,7 @@ class CoGenerateIn(CoAuth):
             check_dispatch_gen_pins(self.head, self.lines)  # 落库核对字段的形状，含表体 cbdefineN（co_sale_pins）
         if self.lines is not None or not lines_optional(self.type, source):  # 参照到货单的采购入库 lines 可省
             _need_lines(self.lines, self.type)
-        check_invoice_lines(self.type, source, self.lines)  # 表体扩展自定义项 cbdefineN（co_gen_sale_invoice）
+        check_invoice_lines(self.type, source, self.lines, self.head)  # 扩展自定义项、isum（co_gen_sale_invoice）
         _check_special(self.type, source, self.head, self.lines or [])
         return self
 
@@ -414,7 +414,7 @@ class CoGenerateIn(CoAuth):
             body = (self.head, self.lines, self.merge_rules)
             return check_qm_merge(self.type, source, (self.id, self.sources), self.source_ids, body)
         if self.sources is not None:
-            check_invoice_sources(self.type, source, (self.id, self.lines), self.sources, self._source_row)
+            check_invoice_sources(self.type, source, (self.id, self.lines, self.head), self.sources, self._source_row)
             if self.head:
                 _blocked(list(self.head), self.type)
             return True

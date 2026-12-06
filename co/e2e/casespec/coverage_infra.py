@@ -51,6 +51,9 @@ INFRA = (
     "ReadOnlyException*.cs",  # 只读例外的用例(从 ReadOnlyGateSelfTest 拆出)
     "ReadOnlyVoucherOps*.cs",  # 只读例外 type=vouchers 的 (op, voucher) 登记表：只读账套上的单据写都经过它
     "ReadOnlyWorkflowOps.cs",  # 只读例外 type=workflow 的 (op, voucher)：只读账套上的审批同意 / 不同意经过它
+    "ReadOnlyArapOps.cs",  # 只读例外 type=arap 的 (op, voucher)：只读账套上的手工核销经过它
+    "ReadOnlyArapVoucherSelfTest.cs",  # 只读例外 type=arap op=voucher 的自检，只在 --selftest 跑
+    "ReadOnlyTaxFixOpsSelfTest.cs",  # 只读例外 op=tax_fix / arap_verify 的自检，只在 --selftest 跑
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
     "SqlRead.cs",
