@@ -6,6 +6,8 @@
 
 ### 新增
 
+- **API 审计按日文件**：新增 `U8CO_AUDIT_DIR`（绝对路径，缺省不写），每条审计行另追加到 `audit-YYYY-MM-DD.jsonl`（日期取 `U8CO_TIMEZONE` 的本地日），与 `U8CO_AUDIT_LOG` 互不影响；换日和启动时把更早的文件压成 `.jsonl.gz`，并按文件名日期删除超过 `U8CO_AUDIT_RETENTION_DAYS`（缺省 400，1–3660）天的压缩文件，其它文件不动。写入失败不影响请求，向标准错误报告（每分钟最多一条）。见 `configuration.md`、`architecture.md` §6。
+
 - **销售订单准时交付 `reports/sales_otif`（读）**：已审核销售订单行按预发货日期（`dPreDate`）落在 `date_from`–`date_to` 的窗口，对照首次发货日统计 `lines`、`shipped_lines`、`on_time`、`late`、`in_full_on_time`（预发货日期前累计发货不少于订单数量）、`open_overdue`、`not_due`，按客户、物料分组或只出合计，并列出逾期未发货的订单行（`overdue_limit`，缺省 50）。`basis=ship`（缺省）取已审核、非退货的发货单行，`basis=out` 取已审核的销售出库单行；预发货日期为空的行计入 `totals.no_due_date`；已关闭且从未发货的行不统计。功能权限 `SA030105_01`，数据权限同销售订单（客户、部门、业务员、销售类型、存货，按行过滤）。桥、API、桥自检、e2e 用例、文档同步。
 
 - **经营管理资产负债表与财务比率 `mgmt/bs`、`mgmt/ratios`**：`mgmt/bs` 按总账科目余额表（`period_from` 到 `period_to` 一次读完，翻页）给出各行期初、期末，按行定义归行：内置 2007 年企业会计准则一级科目，备抵科目在所抵减的资产行，生产成本等归存货，未分配利润含尚未结转的损益科目；可用 `U8CO_MGMT_BS_LINES_FILE` 按账套覆盖（严格校验，有问题进程起不来）。另给合计、`balanced` / `difference`、期末偿债比率；行定义之外的科目列在 `unmapped` 和 `warnings`，并按科目编码首位归入未归类的其他资产、其他负债、其他权益行（共同类按余额方向），报表照样平衡；某一列有遮蔽时该列整列为 null。合并时各行相加，按公司间对照的往来单位抵销内部应收应付（`ic_arap`，期初、期末各一次），不抵销长期股权投资与子公司权益、存货中未实现利润。`mgmt/ratios` 由同一期间的资产负债表和利润表算偿债、杠杆、盈利（按 365 ÷ 天数年化，平均数取期初期末平均）和营运比率（存货、应收、应付天数、现金周期、总资产周转率），给出 `inputs`，取不到的比率在 `missing` 给原因码；整份结果单独缓存。见 `api-reference.md` §34、`configuration.md`「资产负债表行定义」。

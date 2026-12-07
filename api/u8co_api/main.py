@@ -39,8 +39,9 @@ class AppDeps:
 def create_app(deps: AppDeps | None = None) -> FastAPI:
     chosen = deps or AppDeps()
     settings = chosen.settings or load_settings()
-    configure_audit(settings.audit_log)
-    set_zone(parse_zone(settings.timezone))
+    zone = parse_zone(settings.timezone)
+    configure_audit(settings.audit_log, settings.audit_dir, settings.audit_retention_days, zone)
+    set_zone(zone)
     # 公开的 /docs、/redoc、/openapi.json 关闭；文档在 /v1/openapi.json，需要令牌。
     app = FastAPI(
         title="u8co-api",

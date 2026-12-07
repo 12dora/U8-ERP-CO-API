@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from urllib.parse import urlsplit
 
+from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, parse_audit_dir, parse_retention
 from u8co_api.co_ic_map import IcMap, load_ic_map  # 公司间对照
 from u8co_api.co_mgmt_bs_lines import DEFAULT_BS_LINES, BsLines, load_bs_lines  # 经营管理资产负债表行定义
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
@@ -307,6 +308,9 @@ class Settings:
     timezone: str = DEFAULT_TIMEZONE
     user_header: str = DEFAULT_USER_HEADER
     audit_log: str = "stdout"
+    # 审计按日文件（U8CO_AUDIT_DIR，空为不写）和 .jsonl.gz 的保留天数（U8CO_AUDIT_RETENTION_DAYS）。
+    audit_dir: str = ""
+    audit_retention_days: int = DEFAULT_RETENTION_DAYS
     jwt_leeway: int = 60
     # 按账套分流的桥（U8CO_BRIDGE_ROUTES_FILE）。为空时所有账套走缺省桥。
     bridge_routes: tuple[BridgeRoute, ...] = ()
@@ -372,6 +376,8 @@ def load_settings() -> Settings:
         timezone=zone,
         user_header=_user_header(_env_str("U8CO_USER_HEADER", DEFAULT_USER_HEADER)),
         audit_log=_audit_target(_env_str("U8CO_AUDIT_LOG", "stdout")),
+        audit_dir=parse_audit_dir(_env_str("U8CO_AUDIT_DIR")),
+        audit_retention_days=parse_retention(_env_str("U8CO_AUDIT_RETENTION_DAYS")),
         jwt_leeway=_leeway(_env_str("U8CO_JWT_LEEWAY", "60")),
         bridge_routes=load_bridge_routes(_env_str("U8CO_BRIDGE_ROUTES_FILE"), accounts),
         write_policy_file=_env_str("U8CO_WRITE_POLICY_FILE"),

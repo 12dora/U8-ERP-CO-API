@@ -384,6 +384,8 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 
 每个请求一行 JSON，缺省写到标准输出（`U8CO_AUDIT_LOG` 可改为标准错误、文件或关闭）。uvicorn 的访问日志也在标准输出，审计行以 `{` 开头，可据此区分。
 
+设置 `U8CO_AUDIT_DIR` 后，同一行另追加到该目录的按日文件 `audit-YYYY-MM-DD.jsonl`，日期取 `U8CO_TIMEZONE` 的本地日，与 `U8CO_AUDIT_LOG` 互不影响。每天第一次写入和启动时，把更早的 `.jsonl` 压成 `.jsonl.gz`（先写临时文件再改名，成功后才删原文件），并删除文件名日期早于 `U8CO_AUDIT_RETENTION_DAYS`（缺省 400）天的 `audit-*.jsonl.gz`，目录里的其它文件不动。单进程内加锁串行写入；写入或整理失败不影响请求，向标准错误报告，每分钟最多一条。
+
 | 字段 | 内容 |
 | --- | --- |
 | `ts` | UTC 时间 |
@@ -392,11 +394,17 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 | `endpoint` | 请求路径 |
 | `action` | 路由和动作，附单据主键（`#id`）、凭证键（期间-类别-凭证号）或档案编码 |
 | `accs` | 账套 |
+| `took_ms`、`status` | 耗时、HTTP 状态 |
+| `user` | 终端用户标识：信任项开启 `on_behalf_header` 时为 `X-U8co-User` 头中的 UUID（头名可配置），否则为令牌的 `sub`；都没有则为空 |
+| `sub` | 令牌的 `sub` |
 | `operators` | `账套=操作员编码` |
-| `user` | 终端用户标识（`X-U8co-User` 头中的 UUID，头名可配置），没有则为空 |
-| `status`、`took_ms` | HTTP 状态、耗时 |
 | `dry_run` | 布尔：写预演（包括失败的预演）为 `true`，其余为 `false` |
 | `bridge` | 服务本次调用的桥：`default`（`U8CO_BRIDGE_URL`）或 `routes[序号]`（`U8CO_BRIDGE_ROUTES_FILE` 中的分流桥）；未访问桥的请求为 `null` |
+| `type`、`op` | 写入分类：单据类型或路由族与操作；读路由为 `null` |
+| `outcome` | 调桥的结果：`ok` 或错误码（含按写入策略拒绝的码）；没走到桥也没被策略拒绝时为 `null` |
+| `read_only_exception` | 布尔：写入是否经只读例外放行，与 `outcome` 独立 |
+| `read_only_match` | 命中的只读例外种类：`operator` 或 `caller`；没有命中为 `null` |
+| `mgmt` | 经营管理查询的 `report`、`fiscal_year`、`periods`、`consolidate`、`cache_hit`；其它路由为 `null` |
 | `report`、`rows`、`cache_hit` | 只在有值时出现：通用报表的报表 id、报表路由返回的行数、是否命中结果缓存 |
 
 不记录令牌、口令、正文、审批意见和档案字段。

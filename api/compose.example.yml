@@ -25,6 +25,8 @@ services:
       # U8CO_MGMT_BS_LINES_FILE: /config/u8co-mgmt-bs-lines.json
       # 可选：调用统计的库文件，配合下面的 ./data 卷（先 mkdir -p data && chown 10001 data），没设时不统计。
       # U8CO_STATS_DB: /data/stats.db
+      # 可选：审计按日文件（audit-YYYY-MM-DD.jsonl，换日后压缩，超过 U8CO_AUDIT_RETENTION_DAYS（缺省 400）天的删除），同样需要 ./data 卷可写。
+      # U8CO_AUDIT_DIR: /data/auditlog
     secrets:
       - u8co_bridge_secret
       # - u8co_bridge_secret_998

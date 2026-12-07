@@ -338,6 +338,8 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `U8CO_JWT_LEEWAY` | 60 | 校验 `exp` / `nbf` 的时钟偏差（秒），0 到 300 |
 | `U8CO_USER_HEADER` | `X-U8co-User` | 可选的终端用户标识头（UUID），只记审计，不参与授权。只对信任项设置了 `on_behalf_header: true` 的调用方生效；其余令牌有 `sub` 时审计的终端用户就是 `sub`，该头被忽略 |
 | `U8CO_AUDIT_LOG` | `stdout` | 审计输出：`stdout`、`stderr`、`off`，或一个绝对路径 |
+| `U8CO_AUDIT_DIR` | 空（不写） | 审计按日文件的目录（绝对路径）。设置后每条审计行另追加到 `audit-YYYY-MM-DD.jsonl`（日期取 `U8CO_TIMEZONE` 的本地日），与 `U8CO_AUDIT_LOG` 互不影响；目录不存在时创建（0750，文件 0640）。换日和启动时把更早的 `.jsonl` 压成 `.jsonl.gz`，并删除文件名日期早于保留天数的 `audit-*.jsonl.gz`，其它文件不动。写入失败不影响请求，向标准错误报告（每分钟最多一条）；容器内的目录须挂卷并让 uid 10001 可写 |
+| `U8CO_AUDIT_RETENTION_DAYS` | 400 | `U8CO_AUDIT_DIR` 下压缩文件的保留天数，1 到 3660；不是整数或越界时启动失败 |
 
 **调用统计**
 

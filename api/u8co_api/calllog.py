@@ -1,6 +1,7 @@
 """每个请求一行 JSON 审计。不写令牌、口令和审批意见。
 
 去向由 U8CO_AUDIT_LOG 决定：stdout（缺省）、stderr、off，或一个绝对路径（追加写）。
+设了 U8CO_AUDIT_DIR 时，同一行另写入该目录的按日文件（calllog_files），与 U8CO_AUDIT_LOG 互不影响。
 """
 
 from __future__ import annotations
@@ -9,10 +10,11 @@ import json
 import logging
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 
 from fastapi import FastAPI, Request
 
+from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, DailyFileHandler
 from u8co_api.co_stats_capture import audit_fields, record_usage
 
 _LOGGER = "u8co.audit"
@@ -33,16 +35,24 @@ class _StreamHandler(logging.Handler):
             self.handleError(record)
 
 
-def configure_audit(target: str = "stdout") -> None:
+def configure_audit(
+    target: str = "stdout",
+    audit_dir: str = "",
+    retention_days: int = DEFAULT_RETENTION_DAYS,
+    zone: tzinfo = timezone.utc,
+) -> None:
     logger = logging.getLogger(_LOGGER)
     logger.setLevel(logging.INFO)
     logger.propagate = False
     for old in list(logger.handlers):
         logger.removeHandler(old)
         old.close()
-    handler = _handler(target)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(handler)
+    handlers = [_handler(target)]
+    if audit_dir:
+        handlers.append(DailyFileHandler(audit_dir, retention_days, zone))
+    for handler in handlers:
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
 
 
 def _handler(target: str) -> logging.Handler:
