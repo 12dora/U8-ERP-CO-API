@@ -50,8 +50,7 @@ class ReportArapDetailIn(CoAuth):
     person: Code20 | None = Field(None, description="业务员编码等于（明细行上的业务员）。期初也只算这个业务员的行")
     include_writeoff: StrictBool | None = Field(
         None,
-        description="为 true 时在 items 里列出核销行（cProcStyle=9P），缺省 false。只影响输出哪些行："
-        "期初、区间借贷、期末和滚动余额一律含核销行，开关前后相同",
+        description="为 true 时在 items 里列出核销行，缺省 false。只影响列出的行，期初、合计、期末和余额一律含核销",
     )
     after: After | None = Field(None, description=_AFTER)
     limit: StrictInt | None = Field(None, ge=1, le=1000, description=_LIMIT)
@@ -155,15 +154,13 @@ class ReportArapDetailOut(BaseModel):
     date_to: Scalar = Field(None, description="截止日期")
     partners: list[dict[str, Any]] | None = Field(
         None,
-        description="按编码排序的往来单位汇总：partner、name、opening（date_from 之前的余额）、debit、credit"
-        "（区间合计）、closing。没有任何记录的单位不列。每页都给全部单位。" + _MONEY,
+        description="往来单位汇总：partner、name、opening（期初）、debit、credit（区间合计）、closing。"
+        "每页都给全部单位。" + _MONEY,
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按往来单位、日期、登记顺序排序，一行是同一天同一单据（同一处理方式、对方单据）的合计："
-        "partner、date（口径日期）、reg_date、doc_date、doc_type、doc_type_name、doc_code、proc_style、"
-        "co_doc_type、co_doc_code、digest、account（多个科目时为 null）、dept、person、debit、credit、"
-        "balance（本单位的滚动余额，应收借减贷，应付贷减借）。" + _MONEY,
+        description="明细行（同日同单据合计）：partner、date、doc_type、doc_code、digest、account、dept、person、"
+        "debit、credit、balance（本单位滚动余额）等。" + _MONEY,
     )
     next: Scalar = Field(None, description=_NEXT)
 
@@ -183,9 +180,8 @@ class ReportGlDetailOut(BaseModel):
     date_to: Scalar = Field(None, description="截止日期，按期间查询时为 null")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按期间、日期、凭证类别、凭证号、分录号排序：period、date、sign、no、entry、digest、account、"
-        "account_name、debit、credit、posted、dept、person、customer、supplier、item_class、item，以及滚动余额"
-        " dir（借、贷、平）和 balance（绝对值）。" + _MONEY,
+        description="分录行：period、date、sign、no、entry、digest、account、debit、credit、posted、辅助项，"
+        "以及滚动余额 dir（借、贷、平）和 balance（绝对值）。" + _MONEY,
     )
     open_dir: Scalar = Field(None, description="期初方向：借、贷、平。期初、合计、期末是整个区间的，每页相同")
     open_debit: Scalar = Field(None, description="期初借方余额")

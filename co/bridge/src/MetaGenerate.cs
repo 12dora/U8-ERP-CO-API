@@ -24,10 +24,9 @@ namespace U8Co
             {
                 spec = Quality(target);
             }
-            // 调拨单参照调拨申请单（StockGenTr）：表头不收仓库，表体只收 source_line_id、quantity、cbmemo。
-            if (spec == null && target == "transfer")
+            if (spec == null)
             {
-                spec = Make(StockGen.TrHeadKey, StockGen.TrLineKey, 200, None());
+                spec = Stock(target);
             }
             if (spec == null)
             {
@@ -35,6 +34,22 @@ namespace U8Co
                 spec["required"] = MetaWritable.Required(new string[0], new string[0]);
             }
             return spec;
+        }
+
+        // 调拨单参照调拨申请单（StockGenTr）：表头不收仓库，表体只收 source_line_id、quantity、cbmemo。
+        // 领料申请单参照生产订单（MfgGen.CheckAppRequest）：表头字段同材料出库但都可省，表体不收货位。
+        static Dictionary<string, object> Stock(string target)
+        {
+            if (target == "transfer")
+            {
+                return Make(StockGen.TrHeadKey, StockGen.TrLineKey, 200, None());
+            }
+            if (target == MaterialApp.KindName)
+            {
+                return Make(MfgReq.HeadKey,
+                    MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, false); }), 200, None());
+            }
+            return null;
         }
 
         // SaleGen：发货单表体带自由项，销售发票不带；销售出库表头不收，表体可选按行部分生成（StockGen.SaleOutLines）。
@@ -58,6 +73,15 @@ namespace U8Co
                 return Make(
                     delegate(string low) { return SaleGen.MetaReturn(low, true); },
                     delegate(string low) { return SaleGen.MetaReturn(low, false); }, 200, None());
+            }
+            // 销售订单参照报价单（SaleGenQuote）：lines 可选（0..200 行），不带 lines 按各行可订货数量整单生成。
+            if (target == "sale_order")
+            {
+                Dictionary<string, object> quote = MetaWritable.Spec(
+                    delegate(string low) { return SaleGen.MetaQuote(low, true); },
+                    delegate(string low) { return SaleGen.MetaQuote(low, false); }, 0, 200, MetaWritable.Control());
+                quote["required"] = MetaWritable.Required(new string[0], new string[0]);
+                return quote;
             }
             // 销售出库（StockGen.SaleOutLines）：表头不收；lines 可选（0..200 行，收 source_line_id、quantity，
             // 另收 cbatch、cposition，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
@@ -95,7 +119,7 @@ namespace U8Co
                 return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, 200, None());
             }
             // 采购退货单（PuRet）：两种来源的表头表体规则都同到货单。
-            if (target == "purchase_return")
+            if (target == "purchase_return" || target == PuRet.RejectKind)
             {
                 return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, 200, None());
             }

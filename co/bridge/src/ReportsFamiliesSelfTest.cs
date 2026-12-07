@@ -17,7 +17,8 @@ namespace U8Co
             "cost_finished", "cost_wip",
             "cash_flow_detail", "cash_flow_vouchers",
             "bank_diary", "cash_diary", "funds_daily",
-            "ia_journal", "ia_ledger", "ia_en_summary"
+            "ia_journal", "ia_ledger", "ia_en_summary",
+            "stock_forecast", "sales_margin"
         };
 
         public static void Run()
@@ -77,7 +78,8 @@ namespace U8Co
                 new string[] { "close_check", "GL" }, new string[] { "ia_anomalies", "IA" }, new string[] { "cost_unit", "GL" },
                 new string[] { "cost_finished", "GL" }, new string[] { "cost_wip", "GL" },
                 new string[] { "ca_inputs", "GL" }, new string[] { "ia_journal", "IA" },
-                new string[] { "ia_ledger", "IA" }, new string[] { "ia_en_summary", "IA" }
+                new string[] { "ia_ledger", "IA" }, new string[] { "ia_en_summary", "IA" },
+                new string[] { "stock_forecast", "ST" }, new string[] { "sales_margin", "SA" }
             };
             for (int i = 0; i < fixedSubs.Length; i++)
             {
@@ -159,12 +161,14 @@ namespace U8Co
             ExpectPlan("ia_anomalies", Body(null, null), "unbilled", "24");
             ExpectPlan("stock_summary", Body(null, null), "", "0303");
             ExpectPlan("stock_age", Body(null, null), "", "0303");
+            ExpectPlan("sales_margin", Body(null, null), "", "0303");
+            ExpectPlan("sales_margin", Body(null, null), "", "07");
             string[] plain = new string[]
             {
                 "mo_lines", "dispatch_match",
                 "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "sales_otif", "notes_due",
                 "cash_flow", "cash_flow_detail", "cash_flow_vouchers", "close_check", "cost_unit", "ca_inputs", "cost_finished", "cost_wip",
-                "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options"
+                "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options", "stock_forecast"
             };
             for (int i = 0; i < plain.Length; i++)
             {

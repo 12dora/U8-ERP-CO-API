@@ -159,6 +159,6 @@ def test_cashier_openapi_and_docs() -> None:
         assert operation["tags"] == ["报表"]
         assert "权限：只读" in operation["description"]
     assert "date" in spec["components"]["schemas"]["FundsDailyIn"]["required"]
-    assert "GL040301" in BANK_DIARY_DOC
+    assert "GL040301" in BANK_DIARY_DOC  # 功能权限留在说明里
     assert "GL040101" in CASH_DIARY_DOC
     assert "GL040501" in FUNDS_DAILY_DOC

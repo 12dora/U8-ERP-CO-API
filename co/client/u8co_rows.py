@@ -49,9 +49,36 @@ def _rows(lines: object, most: int = 200, kind: str = "") -> list[dict[str, Any]
     return [_row(item, nested) for item in lines]
 
 
+# 新增时明细行可带 serials（序列号字符串数组）的库存单据（与 API co_models_serials、桥 StockSnReq 一致；个数等细查在服务端）。
+SERIAL_CREATE_TYPES = ("purchase_in", "other_in", "other_out", "sale_out", "transfer", "material_out")
+
+
+def _serials(kind: str, row: object) -> tuple[object, list[str] | None]:
+    """取出行上的 serials：返回（其余字段的行，序列号列表）；没有 serials 时原样返回、列表为 None。"""
+    if not isinstance(row, dict) or kind not in SERIAL_CREATE_TYPES:
+        return row, None
+    keys = [k for k in row if isinstance(k, str) and k.lower() == "serials"]
+    if len(keys) > 1:
+        raise ValueError("serials 只能写一次（不分大小写）")
+    if not keys:
+        return row, None
+    key = keys[0]
+    value = row[key]
+    if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, str) for v in value):
+        raise ValueError("serials 必须是非空的字符串数组")
+    return {k: v for k, v in row.items() if k != key}, list(value)
+
+
 def _create_rows(kind: str, lines: object) -> list[dict[str, Any]]:
-    """新建的表体：采购手工结算（purchase_settle）1 到 400 行，其余 1 到 200 行。"""
-    return _rows(lines, 400 if kind == "purchase_settle" else 200, kind)
+    """新建的表体：采购手工结算（purchase_settle）1 到 400 行，其余 1 到 200 行。库存单据行的 serials 原样带上。"""
+    if not isinstance(lines, (list, tuple)):
+        return _rows(lines, 400 if kind == "purchase_settle" else 200, kind)
+    split = [_serials(kind, row) for row in lines]
+    rows = _rows([row for row, _ in split], 400 if kind == "purchase_settle" else 200, kind)
+    for row, (_, serials) in zip(rows, split, strict=True):
+        if serials is not None:
+            row["serials"] = serials
+    return rows
 
 
 def _present_row(row: object) -> dict[str, Any] | None:

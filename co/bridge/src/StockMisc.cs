@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、调拨申请单（62）、盘点单（18）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
-    // 返回 null 再走原来的路由表。读取仍走 VoucherRead → StockCo.Load，这里只在读取前挡住 AssemVouch 里的组装、拆卸单。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
+    // 返回 null 再走原来的路由表。读取仍走 VoucherRead → StockCo.Load，这里只在读取前挡住 AssemVouch 里别的单据类型。
     // 登录前的闸门（Creatable / Deletable / Updatable、字段拦截）照常在 Requests 里做。
     internal static class StockMisc
     {
@@ -21,7 +21,19 @@ namespace U8Co
                 return false;
             }
             string st = kind.StType;
-            return st == "15" || st == "62" || st == "18";
+            return Assem(st) || st == "62" || st == "18" || st == MaterialApp.StType;
+        }
+
+        // AssemVouch 里的三种单据：形态转换 15、组装 13、拆卸 14（按 cVouchType 区分）。
+        internal static bool Assem(string st)
+        {
+            return st == "15" || st == "13" || st == "14";
+        }
+
+        // 组装单、拆卸单：行类型是套件 / 散件（形态转换是转换前 / 转换后）。
+        internal static bool Kit(string st)
+        {
+            return st == "13" || st == "14";
         }
 
         public static ApiResult Try(WorkContext ctx, string path)
@@ -38,8 +50,12 @@ namespace U8Co
             {
                 return null;
             }
+            return Route(ctx, ctx.Item.Type, path);
+        }
+
+        static ApiResult Route(WorkContext ctx, VoucherKind kind, string path)
+        {
             WorkItem item = ctx.Item;
-            VoucherKind kind = item.Type;
             switch (path)
             {
                 case V + "load":
@@ -53,8 +69,21 @@ namespace U8Co
                     return StockEdit.MiscUpdate(ctx, kind, item.Id, item.Head, item.Lines);
                 case V + "delete":
                     return StockCo.MiscDelete(ctx, kind, item.Id);
+                case V + "generate":
+                    return Generate(ctx, kind);
             }
             return null;
+        }
+
+        // 领料申请单参照生产订单（MfgGen.AppFromMo）；其余三类不支持生单，交回 Dispatch 报 400。
+        static ApiResult Generate(WorkContext ctx, VoucherKind kind)
+        {
+            if (!MaterialApp.Handles(kind))
+            {
+                return null;
+            }
+            WorkItem item = ctx.Item;
+            return PuAppRoutes.StampNewId(ctx, MfgGen.AppFromMo(ctx, item.Id, item.Head, item.Lines));
         }
 
         // 调拨单：参照调拨申请单生单（StockGenTr）；参照生成的调拨单不能修改（改数量会与申请单的累计调拨数量对不上）。
@@ -80,11 +109,12 @@ namespace U8Co
             return CoRows.AsId(n) > 0;
         }
 
-        // 预检表头（货位调整单的修改也用：只要单号、审核人、审批流标志）。形态转换单只认 cVouchType='15'，其余（组装 13、拆卸 14）当作不存在。
+        // 预检表头（货位调整单的修改也用：只要单号、审核人、审批流标志）。AssemVouch 的三种单据只认本类型的 cVouchType，
+        // 别的类型当作不存在。
         internal static Dictionary<string, object> Head(object conn, VoucherKind kind, int id)
         {
             Dictionary<string, object> row = Rows.One(conn, HeadSql(kind), new object[] { id });
-            if (row != null && kind.StType == "15" && StockMsg.Col(row, "cVouchType") != "15")
+            if (row != null && Assem(kind.StType) && StockMsg.Col(row, "cVouchType") != kind.StType)
             {
                 return null;
             }
@@ -95,7 +125,7 @@ namespace U8Co
         {
             string sql = "select " + kind.CodeColumn + ", " + kind.VerifierColumn + ", " + kind.VerifyDateColumn
                 + ", iswfcontrolled, csource";
-            if (kind.StType == "15")
+            if (Assem(kind.StType))
             {
                 sql = sql + ", cVouchType";
             }
@@ -106,6 +136,10 @@ namespace U8Co
             else if (kind.StType == "62")
             {
                 sql = sql + ", cCloser" + RequestCols();
+            }
+            else if (MaterialApp.Handles(kind))
+            {
+                sql = sql + MaterialApp.HeadCols();
             }
             return sql + " from " + kind.HeadTable + " h where h." + kind.IdColumn + "=?";
         }
@@ -120,10 +154,11 @@ namespace U8Co
                 + " where b.ID=h.ID) as down";
         }
 
-        // 修改、删除、弃审共用：调拨申请单已关闭或已生成调拨单时拒绝。其他两类没有下游闸门（生成的 08/09 另查）。
+        // 修改、删除、弃审共用：调拨申请单已关闭或已生成调拨单、领料申请单已关闭或已出库时拒绝。
+        // 其他两类没有下游闸门（生成的 08/09 另查）。
         internal static void RefuseEdit(VoucherKind kind, Dictionary<string, object> head)
         {
-            if (kind.StType != "62")
+            if (kind.StType != "62" && !MaterialApp.Handles(kind))
             {
                 return;
             }
@@ -137,17 +172,17 @@ namespace U8Co
             }
         }
 
-        // 弃审前：形态转换单、盘点单审核生成的其他出入库单若已审核，U8 弃审会失败，先说清楚（08/09 本身也不能单独弃审）。
-        // 生成的单据按表头 cBusCode = 来源单号、cSource / cBusType 认；盘点路径以客户端审核为准。
+        // 弃审前：形态转换单、组装单、拆卸单、盘点单审核生成的其他出入库单若已审核，U8 弃审会失败，先说清楚
+        // （08/09 本身也不能单独弃审）。生成的单据按表头 cBusCode = 来源单号、cSource / cBusType 认；盘点路径以客户端审核为准。
         internal static void RefuseUndo(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
             RefuseEdit(kind, head);
-            if (kind.StType == "62")
+            if (kind.StType == "62" || MaterialApp.Handles(kind))
             {
                 return;
             }
             string code = StockMsg.Col(head, kind.CodeColumn);
-            string filter = kind.StType == "15" ? "r.cSource=N'形态转换'" : "r.cSource like N'%盘点%'";
+            string filter = MadeFilter(kind.StType);
             string one = " r.ID from {0} r where " + filter
                 + " and r.cBusCode=? and nullif(ltrim(rtrim(r.cHandler)), N'') is not null";
             string sql = "select top 1" + string.Format(one, "RdRecord08")
@@ -158,22 +193,38 @@ namespace U8Co
             }
         }
 
-        // 读取前：形态转换单的 id 若是组装单、拆卸单，按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
+        // 生成的 08/09 的来源条件（别名 r）：形态转换 cSource=形态转换；组装、拆卸按 cSource 或 cBusType 的「组装」「拆卸」前缀。
+        static string MadeFilter(string st)
+        {
+            switch (st)
+            {
+                case "15":
+                    return "r.cSource=N'形态转换'";
+                case "13":
+                    return "(r.cSource like N'组装%' or r.cBusType like N'组装%')";
+                case "14":
+                    return "(r.cSource like N'拆卸%' or r.cBusType like N'拆卸%')";
+            }
+            return "r.cSource like N'%盘点%'";
+        }
+
+        // 读取前：AssemVouch 里的 id 若不是本类型（形态转换、组装、拆卸互相），按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
         internal static void RefuseOtherAssem(object conn, VoucherKind kind, int id)
         {
-            if (kind.StType != "15")
+            if (!Assem(kind.StType))
             {
                 return;
             }
             string type = Rows.Scalar(conn, "select cVouchType from AssemVouch where ID=?", new object[] { id });
-            if (type != null && type.Trim() != "15")
+            if (type != null && type.Trim() != kind.StType)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
         }
 
         // 08/09 由哪种单据审核生成：调拨单（StockCo.FromTransfer）、形态转换单（cSource=形态转换，cBusType 转换入库 /
-        // 转换出库）、盘点单（cSource 含「盘点」或 cBusType 盘盈 / 盘亏，未经实测）。其他单据返回空串。
+        // 转换出库）、组装单 / 拆卸单（cSource 或 cBusType 以「组装」「拆卸」开头）、盘点单（cSource 含「盘点」或 cBusType 盘盈 / 盘亏，
+        // 未经实测）。其他单据返回空串。
         internal static string MadeBy(VoucherKind kind, Dictionary<string, object> head)
         {
             if (kind == null || (kind.StType != "08" && kind.StType != "09"))
@@ -193,6 +244,14 @@ namespace U8Co
             {
                 return "形态转换单";
             }
+            if (Starts(source, "组装") || Starts(bus, "组装"))
+            {
+                return "组装单";
+            }
+            if (Starts(source, "拆卸") || Starts(bus, "拆卸"))
+            {
+                return "拆卸单";
+            }
             if (Has(source, "盘点") || Has(bus, "盘盈") || Has(bus, "盘亏"))
             {
                 return "盘点单";
@@ -203,6 +262,11 @@ namespace U8Co
         static bool Has(string text, string part)
         {
             return text != null && text.IndexOf(part, StringComparison.Ordinal) >= 0;
+        }
+
+        static bool Starts(string text, string part)
+        {
+            return text != null && text.StartsWith(part, StringComparison.Ordinal);
         }
 
         static int Count(Dictionary<string, object> row, string name)
@@ -217,18 +281,26 @@ namespace U8Co
             {
                 return new string[] { "cowhcode", "ciwhcode" };
             }
+            if (MaterialApp.Handles(kind))
+            {
+                return (string[])MaterialApp.RequiredHead.Clone();
+            }
             return kind.StType == "18" ? new string[] { "cwhcode" } : new string[0];
         }
 
         internal static string[] RequiredLine(VoucherKind kind)
         {
-            if (kind.StType == "15")
+            if (Assem(kind.StType))
             {
                 return new string[] { "cinvcode", "cwhcode", "bavtype", "iavquantity" };
             }
             if (kind.StType == "62")
             {
                 return new string[] { "cinvcode", "itvquantity" };
+            }
+            if (MaterialApp.Handles(kind))
+            {
+                return (string[])MaterialApp.RequiredLine.Clone();
             }
             return new string[] { "cinvcode", "icvcquantity" };
         }

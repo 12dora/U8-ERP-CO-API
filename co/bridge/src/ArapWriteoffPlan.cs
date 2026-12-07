@@ -4,18 +4,22 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 一张被核销单据（的一行）：过了闸门之后的实际行、单号、日期和核销前余额。
+    // 一张被核销单据（整张，见 ArapWriteoffMerge）：过了闸门之后的单号、日期、核销前余额和各行余额。
     internal sealed class WriteoffTarget
     {
         public WriteoffKind Kind;
         public int Id;
-        // 发票是表体行主键（= 往来明细 iBVid）；应收单、应付单为 0（整单）。
+        // 报文 vouch 的 iinvid：发票是第一行有余额的表体行（= 往来明细 iBVid，U8 实际按行先后分摊）；应收单、应付单为 0（整单）。
         public int Line;
         public string Code;
         public string VType;
         public string Date;
         public decimal Amount;
+        // 整张单据的未核销余额（各行之和）。
         public decimal Before;
+        // 核销前各行余额（iBVid → 余额，含为 0 的行）；Applied 是 Save 之后在事务里算出的每行核销额。
+        public SortedDictionary<int, decimal> LineBefore;
+        public SortedDictionary<int, decimal> Applied;
         // 表头（数据权限按它的往来单位、部门、业务员）。
         public Dictionary<string, object> Head;
     }
@@ -60,15 +64,10 @@ namespace U8Co
         {
             string local = WriteoffSql.LocalCurrency(conn);
             WriteoffPlan plan = Receipt(conn, ask, day, local);
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (WriteoffAskItem item in ask.Items)
+            // 同一张单据的各项合并成一个目标（一个 vouch），见 ArapWriteoffMerge。
+            foreach (WriteoffDocAsk doc in ArapWriteoffMerge.Merge(ask.Items))
             {
-                WriteoffTarget t = Target(conn, plan, item, day, local);
-                if (!seen.Add(t.Kind.Name + ":" + t.Id.ToString(CultureInfo.InvariantCulture) + ":"
-                    + t.Line.ToString(CultureInfo.InvariantCulture)))
-                {
-                    throw new BridgeException(400, "bad_request", "items 里有重复的单据行");
-                }
+                WriteoffTarget t = Target(conn, plan, doc, day, local);
                 plan.Targets.Add(t);
                 plan.Sum += t.Amount;
             }
@@ -174,7 +173,7 @@ namespace U8Co
             plan.RemainBefore = remain;
         }
 
-        static WriteoffTarget Target(object conn, WriteoffPlan plan, WriteoffAskItem item, DateTime day, string local)
+        static WriteoffTarget Target(object conn, WriteoffPlan plan, WriteoffDocAsk item, DateTime day, string local)
         {
             WriteoffKind kind = WriteoffKind.Of(item.Kind);
             Dictionary<string, object> head = WriteoffSql.Head(conn, kind, item.Id);
@@ -205,8 +204,7 @@ namespace U8Co
             Usable(head, kind.Title + " " + t.Code);
             Same(plan, head, kind.Title + " " + t.Code, local);
             NotBefore(t.Date, day, kind.Title + " " + t.Code);
-            t.Line = TargetLine(conn, plan, t, item.Line);
-            t.Before = WriteoffSql.Balance(conn, plan.Flag, t.VType, t.Code, plan.Dw, t.Line);
+            Balances(conn, plan, t, item.Lines);
             if (t.Amount > t.Before)
             {
                 throw State(kind.Title + " " + t.Code + " 的核销金额超过未核销余额 " + Money(t.Before));
@@ -214,31 +212,29 @@ namespace U8Co
             return t;
         }
 
-        // 应收单、应付单整单（0）；发票给了 line_id 要属于本单，没给时取唯一有余额的行。
-        static int TargetLine(object conn, WriteoffPlan plan, WriteoffTarget t, int want)
+        // 余额按整张单据：各行余额之和（应收单、应付单只有整单 0 一行）。发票给了 line_id 要属于本单（只校验，
+        // 金额由 U8 按行先后分摊）；iinvid 取第一行有余额的行，没有余额的发票 409。
+        static void Balances(object conn, WriteoffPlan plan, WriteoffTarget t, List<int> lines)
         {
-            if (t.Kind.LineSql == null)
-            {
-                return 0;
-            }
-            if (want > 0)
+            foreach (int want in lines)
             {
                 if (!WriteoffSql.LineOf(conn, t.Kind, want, t.Id))
                 {
                     throw new BridgeException(400, "bad_request", "明细行不存在");
                 }
-                return want;
             }
-            Dictionary<int, decimal> open = WriteoffSql.OpenLines(conn, plan.Flag, t.VType, t.Code, plan.Dw);
-            if (open.Count > 1)
+            t.LineBefore = WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw);
+            t.Before = ArapWriteoffMerge.Total(t.LineBefore);
+            if (t.Kind.LineSql == null)
             {
-                throw new BridgeException(400, "bad_request", t.Kind.Title + " " + t.Code + " 有多行未核销余额，请指定 line_id");
+                t.Line = 0;
+                return;
             }
-            foreach (int line in open.Keys)
+            t.Line = ArapWriteoffMerge.FirstOpen(t.LineBefore);
+            if (t.Line == 0)
             {
-                return line;
+                throw State(t.Kind.Title + " " + t.Code + " 没有未核销余额");
             }
-            throw State(t.Kind.Title + " " + t.Code + " 没有未核销余额");
         }
 
         // 币种：表头为空按本位币。

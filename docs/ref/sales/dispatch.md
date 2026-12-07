@@ -1,0 +1,366 @@
+---
+title: 发货单
+summary: 按销售订单发货，是销售出库单和销售发票的来源。
+types: dispatch
+---
+
+发货单（`dispatch`，蓝字）通常参照[销售订单](sale-order.md)生成，也可在账套允许时无来源新增。它是[销售发票](sale-invoice.md)和销售出库单的来源。红字发货单是[退货单](sale-return.md)，与发货单同表，两个类型互不通用。
+
+行主键 `line_id` 和生单时的 `source_line_id` 是 `DispatchLists.iDLsID`，发货单主键是 `DispatchList.DLID`。读取按操作员的数据权限过滤。通用规则见[单据通用规则](../../guide/vouchers.md)。
+
+## 读取 {#load}
+
+按主键读取发货单的表头、表体和审核状态。
+
+```op
+POST vouchers/load
+type: dispatch
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321",
+ "head": {"ccuscode": "C900001", "cdepcode": "D901", "ddate": "2026-01-16", "chdefine3": "示例"},
+ "lines": [{"idlsid": "1000654", "cinvcode": "I0001", "cwhcode": "W01", "iquantity": "5", "cbdefine5": "示例"}],
+ "state": {"verified": false, "verifier": "", "verified_at": ""}}
+```
+
+- 读到红字发货单（退货单）400 `bad_request`，`detail.reason` 为 `type_mismatch`、`detail.type` 为 `sale_return`，请改用[退货单](sale-return.md)。
+- 表头、表体另带扩展自定义项列（小写，表头 `chdefineN`、表体 `cbdefineN`）；账套没有扩展表时不加。预演的 `docs` 同。
+- 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
+
+## 列表 {#list}
+
+按条件分页列出蓝字发货单表头。
+
+```op
+POST vouchers/list
+type: dispatch
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch",
+ "filter": {"cus_code": "C900001", "verified": true}, "limit": 100}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch",
+ "items": [{"id": 1000321, "code": "0000000321", "doc_date": "2026-01-16", "cus_code": "C900001",
+            "dep_code": "D901", "verified": true, "closed": false, "red": false}],
+ "next": null, "watermark": "1234567"}
+```
+
+- 只列蓝字发货单（`cVouchType=05` 且 `bReturnFlag` 为 0 或空）；红字发货单用 `sale_return` 列。`vouchers/search`、`vouchers/load` 同此。
+- 过滤、增量和续读见[列表](../../guide/vouchers.md#list)。
+
+## 新增 {#create}
+
+无来源新增一张未审核的蓝字发货单。参照销售订单生成见[参照生单](#generate)。
+
+```op
+POST vouchers/create
+type: dispatch
+```
+
+<!-- fields create -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch",
+ "head": {"ccuscode": "C900001", "cstcode": "01", "cdepcode": "D901"},
+ "lines": [{"cwhcode": "W01", "cinvcode": "I0001", "iquantity": 5, "itaxunitprice": 113}]}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321",
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- 账套选项「普通销售必有订单」（`SA.bMustSO_ptxs`）为真时 409 `state_mismatch`「账套设置了普通销售必有订单（SA.bMustSO_ptxs），不能无来源录入发货单」。
+- 业务类型固定「普通销售」，蓝字，制单人是登录操作员姓名。价税按单行重算（同销售订单），见[金额与计量](../../guide/vouchers.md#amounts)。
+- 币种：`cexch_name` 不填或填本位币时写本位币、汇率 1，另给的 `iexchrate` 必须是 1，否则 400；填外币时必须给大于 0 的 `iexchrate`（400「外币 x 必须填写汇率 iexchrate」）。
+- 部门：不填 `cdepcode` 时取客户档案的分管部门；都没有时调用 U8 之前 400「无来源发货单需要部门 cDepCode」（`field` 为 `head.cdepcode`）。
+- 字段不在名单里 400「不能设置字段 x」，不在 U8 模板里 400「未知字段 x」；缺必填 400「必须填写 x」；数量要大于 0。表头加 `cdefine1`–`cdefine16`，表体加 `cfree1`–`cfree10`、`cdefine22`–`cdefine37`。
+
+## 修改 {#update}
+
+修改未审核发货单：改表头、缩减表体数量，或新增参照来源订单的行。
+
+```op
+POST vouchers/update
+type: dispatch
+```
+
+<!-- fields update -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321,
+ "head": {"cshipaddress": "示例地址", "chdefine3": "示例"},
+ "lines": [{"op": "update", "line_id": 1000654, "iquantity": 4}]}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321",
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- 生单来的单据只做缩减：数量只能减少，存货、来源行关联、单价不能改，通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
+### 拒绝条件与扩展自定义项 {#update-rules}
+
+- 拒绝：非蓝字 400「仅支持蓝字发货单」，`cVouchType` 不是 05 400「仅支持发货单类型 05」，期初 400「不支持期初发货单」；已关闭 409；已被销售出库或销售发票引用 409「单据已有下游单据」。
+- 表头扩展自定义项 `chdefine1`–`chdefine99`：列须在账套里存在（没有 400「账套没有扩展自定义项 chdefineN」，`field` 为 `head.chdefineN`）。值是字符串（最长 120 个字符且不超过列宽）或有限数字；空串等于没给（不写、不清空），JSON `null` 不接受；请求里除此之外没有别的修改时 400「没有要修改的内容」。规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)。
+- 回写核对：订单行 `iFHQuantity`；扩展自定义项保存后回读，不符回滚 409 `u8_rejected`。
+
+### 新增行 {#update-add}
+
+发货单可带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票不能新增行，400「该单据类型修改不能新增行」）。
+
+- 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cmemo`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
+- 订单行必须属于本发货单已有行的来源订单（400「只能新增本发货单来源销售订单的行」），客户相同；订单已审核、订单和行未关闭（409）。
+- 本次修改后该订单行的数量差不能超过 `iQuantity − iFHQuantity`（409「超过可生单数量」，没有超发容差），事务里加锁再核一次。发货单仍要求未审核、没有下游；已有行仍只能改小数量。
+- 保存后按订单行和数量匹配新行、核对订单行累计发货数，不符 409 并回滚。预演是 `rollback` 模式。新增行的保存尚未在测试账套实测。
+
+## 删除 {#delete}
+
+删除一张未审核的蓝字发货单。
+
+```op
+POST vouchers/delete
+type: dispatch
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "deleted": true}
+```
+
+- 已被销售出库或销售发票引用的不删；非蓝字、期初同审核一样拒绝。其余条件 409 `state_mismatch`。
+- 同一删除事务里一并删掉它的扩展自定义项行，见[删除](../../guide/vouchers.md#delete)。
+
+## 审核与弃审 {#verify}
+
+审核或弃审发货单。
+
+```op
+POST vouchers/verify
+type: dispatch
+action: verify, unverify
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321, "action": "verify"}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "action": "verify", "verified_by": "op001", "verified_at": "2026-01-16"}
+```
+
+- 只接受蓝字发货单：红字（`bReturnFlag`）、`cVouchType` 不是 `05`、期初（`bFirst = 1`）都直接拒绝。
+- 已有退货单行（`iCorID`）指向其明细的发货单不能弃审，409「发货单已有退货单，请先删除退货单」。
+- 成功判定和回读见[审核](../../guide/vouchers.md#verify)。
+
+## 专用审核路由 {#verify-route}
+
+按发货单主键审核或弃审，先检查 U8 审批流。
+
+```op
+POST dispatches/verify
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "id": 1000321, "action": "verify"}
+```
+
+```json 响应
+{"ok": true, "acc": "801", "id": 1000321, "action": "verify", "verified_by": "op001", "verified_at": "2026-01-16"}
+```
+
+- `id` 是 `DispatchList.DLID`；不支持预演，需要预演请用 `vouchers/verify`。限制同 `vouchers/verify` 的发货单：只收蓝字，已有退货单行指向的发货单不能弃审。
+- `verified_by` 取审核人 `cVerifier`，`verified_at` 优先取审核系统时间 `dverifysystime`，否则取审核日期 `dverifydate`。
+- 审批流：U8 审批流表里没有该单据，或审批流表不可用，409 `workflow_unknown`（查不到不当成「没有启用」）；单据已发布审批流或自己的 `iswfcontrolled` 为真，409 `workflow_enabled`。
+
+## 参照生单 {#generate}
+
+参照已审核、未关闭的销售订单行生成发货单。
+
+```op
+POST vouchers/generate
+type: dispatch
+```
+
+<!-- fields generate sale_order -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000123,
+ "head": {"ddate": "2026-01-16", "caddcode": "01"},
+ "lines": [{"source_line_id": 1000456, "quantity": 5, "cwhcode": "W01", "cbdefine5": "示例"}]}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321", "source_type": "sale_order", "source_id": 1000123,
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- `lines` 必填，1 到 200 行；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。
+- 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
+- 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
+- 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于没给，`null` 不接受，形状不对 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
+- 表体扩展自定义项由接口按来源订单行 `iSOsID` 找到本次保存的发货单行，核对行数等于请求行数、每个请求行恰有一条发货单行且数量相同（否则回滚 409 `u8_rejected`「U8 保存的明细与请求不一致」），再写入并逐项回读。U8 生单是否自己把订单行的 `cbdefineN` 抄到发货单行的扩展表未经验证（见 [U8 行为说明](../../u8-notes.md)），需要时在请求里明确给出。
+- 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
+
+## 变更已审核发货单 {#change}
+
+变更已审核的发货单，保存后仍为已审核，表头写变更人，可写变更原因。
+
+```op
+POST vouchers/change
+type: dispatch
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321,
+ "lines": [{"op": "update", "line_id": 1000654, "iquantity": 6}], "reason": "客户追加"}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321",
+ "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-16"}, "lines": 1}
+```
+
+- 与修改的不同：数量可以增加，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；不查下游单据。
+- `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。
+- 表头扩展自定义项 `chdefineN` 不收（含空串），400「不能修改字段 chdefineN」，`field` 为 `head.chdefineN`。
+- 功能权限：发货单变更 `SA03020113`；写入策略的操作名 `change`，规则键 `write:voucher:dispatch:change`，要单独放行。拒绝条件和通用规则见[变更](../../guide/vouchers.md#change)。
+- 命令行 `voucher-change --type dispatch --id N --file change.json [--reason 文本]`，Python 客户端 `voucher_change(call, VoucherChange(kind, head, lines, reason=None), idempotency_key=None)`。
+
+## 修正历史发货单表头 {#head-fix}
+
+修正已审核、且已有销售出库单或销售发票的发货单的收货地址编码和业务员，并按规则同步下游。
+
+```op
+POST vouchers/head_fix
+type: dispatch
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321,
+ "fields": {"addr_code": "02", "person_code": "P900002"},
+ "expect": {"addr_code": "01", "person_code": "P900001"}}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321", "changed": true,
+ "before": {"addr_code": "01", "person_code": "P900001"},
+ "after": {"addr_code": "02", "person_code": "P900002"},
+ "downstream": [
+  {"table": "rdrecord32", "id": 900000002, "code": "0000000412", "action": "updated", "fields": ["addr_code", "person_code"]},
+  {"table": "SaleBillVouch", "id": 900000003, "code": "0000000421", "action": "skipped", "reason": "shared", "value": {"addr_code": "01"}},
+  {"table": "Ar_Detail", "invoice": "0000000421", "rows": 4, "action": "updated"}],
+ "undo": {"addr_code": {"rdrecord32": [900000002]},
+          "person_code": {"rdrecord32": [900000002], "Ar_Detail": [501, 502, 503, 504]}}}
+```
+
+U8 客户端不让改这类发货单的收货地址和业务员（`vouchers/update` 同样被拒）。本路由专门修正历史数据里的这两个描述列：只改描述列，不改金额、数量、日期、部门、单据状态、审核人，不动总账。
+
+参数规则：
+
+| 参数 | 说明 |
+| --- | --- |
+| `type` | 目前只收 `dispatch`（蓝字、红字发货单都可），其他值 400 |
+| `id` | 发货单主键 `DispatchList.DLID` |
+| `fields` | 至少一项，键只收 `addr_code`（收货地址编码，0 到 30 个字符）、`person_code`（业务员编码，1 到 20 个字符），其他键 400。值首尾不能有空白，不含控制字符。`addr_code` 写空串表示清空，用来回滚「原来为空、后来补填」的编码；`person_code` 不能为空 |
+| `expect` | 必填，`fields` 里每一项都要给出表头当前值，空串表示当前为空；多出的键 400。不符 409 `state_mismatch`，消息列出字段、期望值、实际值 |
+| `undo` | 可选，回滚用：必须是正向响应里的 `undo` 原样。带了就是回滚模式，下游只恢复它列出的行。键须在 `fields` 里，表只收 `rdrecord32`、`SaleBillVouch`（`person_code` 另收 `Ar_Detail`），每个列表最多 500 个主键 |
+| `dry_run` | `true` 为 `validate` 模式：在事务里跑完全部检查与下游计划后不写库，返回与正式响应同形的结果，另带 `dry_run: true`、`mode: "validate"`；请求值全都已是当前值时同样返回（`changed: false`）；不能同时带 `Idempotency-Key` |
+
+校验顺序（先 400，再按下面顺序）：
+
+| 顺序 | 拒绝 |
+| --- | --- |
+| 1 | 发货单不存在 404 `not_found` |
+| 2 | 发货单未审核 409 `not_audited`（预演也一样；未审核的发货单用修改） |
+| 3 | `expect` 与当前值不符 409 `state_mismatch` |
+| 4 | 要改业务员而表头当前业务员为空 409 `person_empty`（改了之后无法回滚） |
+| 5 | `addr_code` 非空时不在该发货单客户的收货地址里 409 `address_not_found`（清空不检查） |
+| 6 | `person_code` 不在人员档案，或在发货单日期已失效 409 `person_invalid`；所属部门不等于发货单部门 409 `person_department_mismatch` |
+| 7 | 要改的那一项原值本身写不回去 409 `not_reversible`（原收货地址非空却不在该客户的收货地址档案里；原业务员不存在、在发货日期无效、部门不是发货单部门，或不在操作员的数据权限内） |
+
+请求值全部已等于表头当前值时成功返回 `changed: false`，不写库。本路由从不改部门。
+
+同一事务里的写入：
+
+1. 发货单表头按 `DLID` 更新 `caddcode` / `cPersonCode`。送货地址文本、修改人、日期、审核人一概不动。
+2. 下游销售出库单：从这张发货单的行找到的每张出库单表头。出库单里有任一行不是这张发货单供货的，跳过（`reason=shared`）；当前值已经等于新值，跳过（`already_new`，不是错误）；当前值不等于发货单旧值，跳过（`differs`，响应带它的当前值）；否则更新。按字段分开判断，响应的 `fields` 列出实际更新的字段，`skipped_fields` 给出跳过的字段和原因。
+3. 下游销售发票：同样逐张判断，取它全部来源发货单。同时满足才更新：没有外来行（行上 `iDLsID` 为空）；发票当前值等于发货单旧值；发票的其他来源发货单都已经是新值。
+   - 发票本身已是新值记 `already_new`，其余记 `shared` 或 `differs`；来源发货单多到查询放不下时报 `too_many`，不会静默截断。
+   - 改业务员时再更新这张发票自己的往来明细行；收款单、核销行是别的单据，永远不碰。
+4. 永远不碰：销售订单、各变更历史表、总账凭证、应收汇总、应收应付结算单据、调用方系统里的数据。
+
+- 比较时去首尾空白、不分大小写，NULL 与空串视为相同；写入的是档案里的规范写法，所以库里原来带多余空白或大小写不同的值，经正向加反向调用后会变成规范写法。
+- 响应 `changed` 为 true 表示发货单表头改了；`before`、`after` 只含请求里带的键；`downstream` 逐条记录处理结果；`undo` 记录实际写了哪些行（字段 → 表 → 主键，出库单、发票是表头主键，`Ar_Detail` 是 `Auto_ID`），没有下游被改时为 `{}`。调用方必须存档 `undo` 作回滚依据。正向时某个 `undo` 列表会超过 500 个主键 409 `too_many`，不会只处理一部分。
+- 写后在同一事务内回读，与请求不符 504 `outcome_unknown`（已回滚，先[读取](#load)核对再决定是否重试）。
+
+### 回滚 {#head-fix-undo}
+
+把 `fields` 与 `expect` 对调，并把正向响应的 `undo` 原样放进请求的 `undo`，再调一次。
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321,
+ "fields": {"addr_code": "01", "person_code": "P900001"},
+ "expect": {"addr_code": "02", "person_code": "P900002"},
+ "undo": {"addr_code": {"rdrecord32": [900000002]},
+          "person_code": {"rdrecord32": [900000002], "Ar_Detail": [501, 502, 503, 504]}}}
+```
+
+- 带 `undo` 时发货单表头照常（核对 `expect`、写、回读），下游只恢复 `undo` 列出的行和字段，不再做 shared / differs / already_new 判断，也不碰别的行。`undo` 里每一行当前必须等于本次 `expect` 里该字段的值，否则 409 `state_mismatch`，消息写表名和主键，整笔回滚；列出的行必须属于这张发货单，否则 409 `undo_foreign`。
+- 不带 `undo` 的反向调用只是再做一次发现，不保证恰好改回：例如合并发票的另一张发货单已经是新值时，正向更新了发票，不带 `undo` 的反向调用会因为「其他来源发货单还不是旧值」而跳过它；出库单本来就是新值（`already_new`）时，也可能被当作可改的行改走。只有带 `undo` 才保证每一行恰好回到原值。
+- 回滚调用在审计日志里有标记。响应的 `downstream` 列出实际恢复了什么，响应的 `undo` 是再次回滚用的。
+
+### 权限与策略 {#head-fix-policy}
+
+- 功能权限「发货单变更」`SA03020113`；数据权限按发货单表头的客户、部门、原业务员、销售类型，新业务员另按人员权限。
+- 写入策略的操作名 `head_fix`，放行 `vouchers/update` 不连带放行本路由。只读账套上须配只读例外 `{"type":"vouchers","op":"head_fix"}`（路径必须恰好是 `vouchers/head_fix`），该例外只放行本路由，见[只读账套](../../guide/writes.md#read-only)。同一单据锁与修改发货单相同（红字发货单另加退货单锁）。
+- 命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（给了哪个字段就要同时给它的 `--expect-…`，空串表示当前为空），可加 `--dry-run`、`--idempotency-key`；Python 客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`。
+
+<details markdown="1"><summary>U8 实现</summary>
+
+**读取**
+
+读取另查扩展表 `DispatchList_extradefine`（表头）、`DispatchLists_extradefine`（表体，按 `iDLsID`），把其中的列（小写）并进 `head` 和对应的 `lines` 行；U8 已返回非空同名值的不覆盖。「落库核对字段」里的主表列（表头 `caddcode`、`cdefine1`–`cdefine16`）按库里实有的列另查，补进组件没带或为空的键。
+
+**新增**
+
+`VoucherCO_Sa` VT 9、卡片 01 的 `GetDefaultVoucherDom` 模板，表体不写 `isosid`，`Save(…, 0)`。新增另锁 `new:dispatch`（与退货单、先开票发票共用编号）。
+
+**权限与策略**
+
+受控 SQL，不走单据修改，不走 `EditMore` / `SaleEditMore`。写入顺序：`DispatchList` 按 `DLID` 更新（行上 `UPDLOCK, ROWLOCK`）；下游 `rdrecord32`（销售出库单）、`SaleBillVouch`（销售发票）；改业务员时更新发票自己的 `Ar_Detail` 行：`cVouchType` 等于发票的 `cVouchType`、`cVouchID` 等于发票号（`cSBVCode`）、`cPerson` 等于旧值的行（覆盖发票行本身和 `9M`、`9N`、`BZ`、`9J` 等调整行）。`DispatchList` 与 `SaleBillVouch` 上的触发器只对审核、复核列起反应。收货地址是否存在的检查带 `UPDLOCK, HOLDLOCK`，校验到写入之间地址不会被删。永远不碰 `cShipAddress`、`SO_SOMain`、各 `…History` 表、`GL_accvouch`、`Ar_Sum`、`Ap_CloseBill*`。
+
+业务员有效期按发货单日期判断：`dPInValidDate` 为空或不早于单据日期；不看 `dPValidDate`（U8 不按它限制单据，历史单据常早于后补的有效期起），两列为空按有效。
+
+回滚覆盖的五类情形：只有一张出库单和一张发票、都只由它供货；发票合并多张发货单（发票被跳过，回滚时把被跳过的发票列进 `undo` 得 409）；合并发票的另一张发货单已是新值（发票被更新，带 `undo` 的反向调用恢复）；出库单已是新值（记 `already_new`，反向调用不碰它）；地址原本是 NULL（补填后用 `addr_code` 空串清回，NULL 严格还原）。反向调用之后发货单、出库单、发票、往来明细每一列（行版本列除外）与正向调用前一致。见 [U8 行为说明](../../u8-notes.md)「已审核发货单的表头修正」。
+
+**修改（补充）**
+
+表头扩展自定义项写入 `DispatchList_extradefine`（按 `DLID`，有行改、没有行插入）并回读。
+
+</details>

@@ -55,10 +55,7 @@ def license_detail(value: object) -> dict[str, dict[str, int]] | None:
 
 
 _COMPAT_STATES = frozenset(("pending", "ok", "drift", "no_baseline", "unknown"))
-COMPAT_HELP = (
-    "缺省桥的 U8 兼容性自检摘要（桥只告警，不拦读写）：pending（服务器侧探测还没跑完）、ok、drift（与已接受的基线不同）、"
-    "no_baseline（还没有基线）、unknown（探测失败）。细节用 compat/status。旧版桥不报或值不认识则省略"
-)
+COMPAT_HELP = "缺省桥的兼容性自检摘要：pending、ok、drift、no_baseline 或 unknown，细节用 compat/status。旧版桥不报则省略"
 COMPAT_CHANGES_HELP = "缺省桥自检发现的差异条数（与基线不同的条目总数）。旧版桥不报则省略"
 COMPAT_AT_HELP = "缺省桥最近一次服务器侧探测完成的时间（UTC，ISO 8601）。还没有或旧版桥不报则省略"
 _POLICY_STATES = frozenset(("off", "ok", "invalid", "missing", "unknown"))
@@ -70,30 +67,11 @@ API_POLICY_HELP = "本服务自己的写入策略（U8CO_WRITE_POLICY_FILE），
 
 
 READ_ONLY_HELP = "缺省桥的只读账套（桥 config.json 的 readOnlyAccounts），这些账套的写路由一律 403。没配或旧版桥不报则省略"
-READ_ONLY_EXC_HELP = (
-    "缺省桥的只读例外（桥 config.json 的 readOnlyExceptions）非机密摘要：账套、操作员（operators）或调用系统（callers）、"
-    "type（archives、vouchers、workflow、arap）、op，"
-    "archives 的 create、delete 另有 archives，vouchers 配了单据类型时、workflow（approve、disagree）、"
-    "arap（writeoff，voucher 为 ar_receipt 或 ap_payment）另有 voucher。"
-    "没配或旧版桥不报则省略"
-)
-REPLICATED_HELP = (
-    "桥的第二级写入总开关（桥 config.json 的 enableReplicatedWrites，缺省 false）：false 时结账、核算、期初等"
-    "第二级写入一律 403 feature_disabled；true 时仍只对 testAccounts 开放。旧版桥不报则省略"
-)
-WEDGED_HELP = (
-    "缺省桥的「登录状态不是 0」自愈（不含操作员）：active 有操作员此刻判为卡住，count_24h 近 24 小时次数，"
-    "last_at 最近一次（UTC），recycles_24h 换写线程次数，restarts_24h 因此请求重启进程的次数。"
-    "旧版桥不报或形状不对则省略"
-)
+READ_ONLY_EXC_HELP = "缺省桥的只读例外（readOnlyExceptions）的非机密摘要：账套、操作员或调用系统、type、op。没配或旧版桥不报则省略"
+REPLICATED_HELP = "桥的第二级写入总开关（enableReplicatedWrites，缺省 false）；关闭时结账、核算、期初等写入 403。旧版桥不报则省略"
+WEDGED_HELP = "缺省桥「登录状态不是 0」的自愈情况：active、count_24h、last_at、recycles_24h、restarts_24h。旧版桥不报则省略"
 API_READ_ONLY_HELP = "本服务的只读账套（U8CO_READONLY_ACCOUNTS），这些账套的写路由在访问桥之前 403 account_read_only。没配时省略"
-API_READ_ONLY_EXC_HELP = (
-    "本服务的只读例外（U8CO_READONLY_EXCEPTIONS）非机密摘要：账套、操作员（operators）或调用系统（callers，信任项 name）、"
-    "type（archives、vouchers、workflow、arap）、op，"
-    "archives 的 create、delete 另有 archives，vouchers 配了单据类型时、workflow（approve、disagree）、"
-    "arap（writeoff，voucher 为 ar_receipt 或 ap_payment）另有 voucher。"
-    "命中的写入穿过只读闸门，审计字段 read_only_exception 为 true，read_only_match 记 operator 或 caller。没配时省略"
-)
+API_READ_ONLY_EXC_HELP = "本服务的只读例外（U8CO_READONLY_EXCEPTIONS）的非机密摘要，字段同 read_only_exceptions。没配时省略"
 _ACC = re.compile(r"^[0-9]{3}\Z")
 
 

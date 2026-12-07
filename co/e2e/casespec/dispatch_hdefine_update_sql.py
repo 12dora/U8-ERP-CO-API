@@ -23,33 +23,38 @@ def head_col(name: str) -> str:
     return text if _HEAD.fullmatch(text) else ""
 
 
-def cols_sql() -> str:
-    """DispatchList_extradefine 里 WANTED 中账套有的列：列名（小写）|类型|字符长度（-1 不限，非文本 0）|小数位，按列名。"""
+def cols_sql(table: str = TABLE, wanted: tuple[str, ...] = WANTED) -> str:
+    """扩展表（缺省 DispatchList_extradefine）里 wanted 中账套有的列：列名（小写）|类型|字符长度（-1 不限，非文本 0）|小数位，按列名。
+    table 只能是常量，wanted 须是合规的 chdefineN。"""
+    if any(head_col(name) != name for name in wanted):
+        raise ValueError("扩展自定义项列名不合法")
     chars = (
         "CASE WHEN c.max_length < 0 THEN -1 WHEN TYPE_NAME(c.system_type_id) IN (N'nchar', N'nvarchar') THEN c.max_length / 2"
         " WHEN TYPE_NAME(c.system_type_id) IN (N'char', N'varchar') THEN c.max_length ELSE 0 END"
     )
-    names = ", ".join(f"N'{name}'" for name in WANTED)
+    names = ", ".join(f"N'{name}'" for name in wanted)
     return (
         "SET NOCOUNT ON;\nSELECT N'ROW:' + LOWER(c.name) + N'|' + TYPE_NAME(c.system_type_id) + N'|' + "
         f"CONVERT(varchar(20), {chars}) + N'|' + CONVERT(varchar(5), c.scale) AS v\nFROM sys.columns AS c\n"
-        f"WHERE c.object_id = OBJECT_ID(N'dbo.{TABLE}', N'U') AND LOWER(c.name) IN ({names})\n"
+        f"WHERE c.object_id = OBJECT_ID(N'dbo.{table}', N'U') AND LOWER(c.name) IN ({names})\n"
         "ORDER BY c.name;\n"
     )
 
 
-def absent_col_sql() -> str:
-    """表存在时 chdefine1–99 里账套没有的一列（编号最大的），给拒绝用例；全都有或没有这张表时没有行。"""
+def absent_col_sql(table: str = TABLE) -> str:
+    """表（常量，缺省 DispatchList_extradefine）存在时 chdefine1–99 里账套没有的一列（编号最大的），给拒绝用例；
+    全都有或没有这张表时没有行。"""
     values = ", ".join(f"(N'chdefine{n}')" for n in range(1, 100))
     return (
         "SET NOCOUNT ON;\nSELECT TOP (1) N'ROW:' + n.c AS v\n"
         f"FROM (VALUES {values}) AS n(c)\n"
-        f"WHERE OBJECT_ID(N'dbo.{TABLE}', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.{TABLE}', n.c) IS NULL\n"
+        f"WHERE OBJECT_ID(N'dbo.{table}', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.{table}', n.c) IS NULL\n"
         "ORDER BY LEN(n.c) DESC, n.c DESC;\n"
     )
 
 
-def _expr(col: str, kind: str) -> str:
+def col_expr(col: str, kind: str) -> str:
+    """扩展表别名 x 上一列的输出表达式（日期 yyyy-MM-dd，其余去空白的文本，空为空串）。"""
     if head_col(col) != col or not kind:
         raise ValueError("扩展自定义项列名或类型不合法")
     if kind == "date":
@@ -63,7 +68,7 @@ def head_sql(dl: str, cols: list[tuple[str, str]]) -> str:
         raise ValueError("至少一列")
     expr = "ISNULL(LTRIM(RTRIM(h.cVerifier)), N'')"
     for col, kind in cols:
-        expr += " + N'|' + " + _expr(col, kind)
+        expr += " + N'|' + " + col_expr(col, kind)
     frm = f"FROM dbo.DispatchList AS h LEFT JOIN dbo.{TABLE} AS x ON x.DLID = h.DLID WHERE h.DLID = {safe_id(dl)}"
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + expr + " AS v\n" + frm + ";\n"
 

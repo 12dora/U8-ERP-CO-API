@@ -158,7 +158,7 @@ def _arc_commands(sub: Any) -> None:
     person.add_argument("--code", required=True)
     person.add_argument("--person", required=True)
     person.add_argument("--expect", default=None)
-    # 客户字段（archives/customer_fields 的键表，见 docs/api-reference.md）、收货地址（改）：--file 是 {"fields": {...}, "expect": {...}}，expect 可选（改地址的 name / unit / default 时必填）。
+    # 客户字段（archives/customer_fields 的键表，见 docs/ref/archives/partners.md#customer-fields）、收货地址（改）：--file 是 {"fields": {...}, "expect": {...}}，expect 可选（改地址的 name / unit / default 时必填）。
     cus_fields = sub.add_parser("arc-customer-fields")
     _add_auth(cus_fields)
     cus_fields.add_argument("--code", required=True)

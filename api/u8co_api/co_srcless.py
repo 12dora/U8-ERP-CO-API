@@ -16,19 +16,6 @@ from decimal import Decimal
 SRCLESS_CREATE = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out")
 # 销售名单：发货单、退货单（红字发货单，数量传正数，桥写成负数）、先开票销售发票。
 _SA_KINDS = ("dispatch", "sale_return", "sale_invoice")
-# 新增单据类型说明（co_models_types.CREATE_TYPE_HELP）里的「无来源新增」小节。
-SRCLESS_HELP = (
-    "无来源新增",
-    (
-        "发货单（不挂销售订单）、到货单（不挂采购订单）、材料出库单（来源库存）",
-        "退货单（sale_return，红字发货单，不挂订单和发货单）：数量传正数，同发货单名单",
-        "采购退货单（purchase_return，红字到货单，不挂到货单和订单）：数量传正数，名单同到货单，不受「普通业务必有订单」限制",
-        "销售发票（先开票）：U8 另生成发货单，响应另给 dispatch_id",
-        "账套打开对应的「必有订单」选项时 409（红字的退货单、采购退货单除外）",
-        "销售出库单（sale_out，来源库存）：表头必填 cwhcode、ccuscode、cdepcode",
-        "无来源销售出库单：账套已启用销售管理或库存选项设为由销售系统生成时 409，须参照发货单生成",
-    ),
-)
 _SA_HEAD = frozenset(
     "ccuscode cstcode cdepcode cpersoncode cexch_name iexchrate itaxrate ddate cmemo cshipaddress csccode cpaycode".split()
 )

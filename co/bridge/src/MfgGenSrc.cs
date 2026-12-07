@@ -68,7 +68,7 @@ namespace U8Co
             RequireReleased(CoRows.Col(src, "Status"));
             if (CoRows.Col(src, "WIPType") != "3" || CoRows.Col(src, "Byproduct") == "1")
             {
-                throw new BridgeException(409, "state_mismatch", "该子件不是领料方式，不能生成材料出库");
+                throw new BridgeException(409, "state_mismatch", "该子件不是领料方式，不能参照生成");
             }
             return NewLine(line, id, qty, src);
         }

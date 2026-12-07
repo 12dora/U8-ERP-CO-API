@@ -204,12 +204,12 @@ class PackageDataTests(unittest.TestCase):
     def test_routes_contain_openings_post_as_write(self):
         routes = {r["route"]: r for r in load_routes()}
         self.assertEqual(routes["openings/post"]["access"], "write")
-        self.assertEqual(routes["openings/post"]["summary"], "采购 / 存货核算期初记账")
+        self.assertEqual(routes["openings/post"]["summary"], "期初记账、取消记账")
 
     def test_routes_contain_openings_arap_as_write(self):
         routes = {r["route"]: r for r in load_routes()}
         self.assertEqual(routes["openings/arap"]["access"], "write")
-        self.assertEqual(routes["openings/arap"]["summary"], "应收应付期初单据")
+        self.assertEqual(routes["openings/arap"]["summary"], "维护应收应付期初单据")
 
     def test_routes_contain_periods_close_as_write(self):
         routes = {r["route"]: r for r in load_routes()}
@@ -225,7 +225,7 @@ class PackageDataTests(unittest.TestCase):
     def test_routes_contain_archives_customer_fields_and_address_as_write(self):
         routes = {r["route"]: r for r in load_routes()}
         self.assertEqual(routes["archives/customer_fields"]["access"], "write")
-        self.assertEqual(routes["archives/customer_fields"]["summary"], "按白名单修改客户档案列（名称、简称、联系方式、银行、结算、协议、分类、自定义项、比率等）")
+        self.assertEqual(routes["archives/customer_fields"]["summary"], "修改客户档案白名单列")
         self.assertEqual(routes["archives/customer_address"]["access"], "write")
         self.assertEqual(routes["archives/customer_address"]["summary"], "修改客户收货地址")
         for route in ("archives/customer_fields", "archives/customer_address"):
@@ -266,9 +266,9 @@ class PackageDataTests(unittest.TestCase):
     def test_routes_contain_ia_post_and_period_end_as_write(self):
         routes = {r["route"]: r for r in load_routes()}
         self.assertEqual(routes["ia/post"]["access"], "write")
-        self.assertEqual(routes["ia/post"]["summary"], "存货核算记账")
+        self.assertEqual(routes["ia/post"]["summary"], "执行存货记账")
         self.assertEqual(routes["ia/period_end"]["access"], "write")
-        self.assertEqual(routes["ia/period_end"]["summary"], "存货核算期末处理")
+        self.assertEqual(routes["ia/period_end"]["summary"], "执行期末处理")
 
     def test_routes_contain_arap_processing_as_write(self):
         routes = {r["route"]: r for r in load_routes()}

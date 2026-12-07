@@ -117,12 +117,10 @@ def test_out_models_keep_bridge_fields(model: type) -> None:
 def test_summaries_and_docs_are_filled() -> None:
     assert (COST_FINISHED_SUMMARY, COST_WIP_SUMMARY) == ("完工产品成本明细", "在产品成本明细")
     for doc in (COST_FINISHED_DOC, COST_WIP_DOC):
-        assert "合计只在第一页返回" in doc
-        assert "每个期间、成本核算对象、批号计一次" in doc
-    for word in ("fin_qty", "fin_amt", "unit_amt", "include_zero", "只查数据库"):
-        assert word in COST_FINISHED_DOC
-    for word in ("wip_amt", "wip_qty", "wip_hours", "include_zero", "只查数据库"):
-        assert word in COST_WIP_DOC
+        assert "一次最多 3 个期间" in doc
+        assert "next" in doc
+    assert "完工" in COST_FINISHED_DOC
+    assert "在产" in COST_WIP_DOC
 
 
 @pytest.mark.parametrize("name", _NAMES)

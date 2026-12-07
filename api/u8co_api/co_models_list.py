@@ -74,20 +74,8 @@ class CoVoucherListOut(BaseModel):
     type: Scalar = Field(None, description="单据类型")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按主键排序的单据表头：id、code、doc_date、往来单位、部门、业务员、maker、verifier、verified_at、"
-        "verified、closed、red、ufts 等。检验单和不良品处理单另有 wf、wf_state（iVerifyStateNew：0 未提交，1 审批中，"
-        "2 通过，-1 不通过）和 current_auditor（当前审核人姓名）；报检单没有这三列，另有 source、source_code、"
-        "source_id、inspect_dep_code 等。票据（ar_note / ap_note）另有 settle_code、amount、remainder、close_id、opening、"
-        "expire_date、dw_name、currency，closed 表示余额为 0。采购结算单（purchase_settle）verified 恒为 false，另有 "
-        "settle_type、bus_type、pt_code、opening、memo、line_count、accounted_lines、invoice_lines、receipt_count、"
-        "first_invoice_code、first_in_code、quantity、amount。出入库调整单（ia_adjust）verified 表示表体每行都已记账，"
-        "另有 vouch_type（20 入库调整、21 出库调整等）、rd_flag、rd_code、auto、bus_type、unit_code、vendor_code、handler、"
-        "memo、line_count、posted_lines、amount、created_at、modified_at；存货调价单（inventory_price_adjust）另有 memo。"
-        "退货申请单（sale_return_apply）另有 sale_type、bus_type、wf、verify_state、currency、memo、line_count、quantity、"
-        "amount、created_at、modified_at（数量、金额为负数）。"
-        "销售发票另有 tax_invoice_no、amount、open_amount、settled（amount、open_amount、settled 只含操作员可见的明细行；"
-        "无权看任何明细行或金额字段时为 null）。应收应付单另有 open_amount、settled（只受记录权限约束，金额不会因字段权限遮蔽）。"
-        "keys_only 时只有 id、code、ufts。ufts 和金额是字符串",
+        description="按主键排序的单据表头：id、code、doc_date、maker、verified、closed、red、ufts 等，各类型另有附加列，见接口页。"
+        "keys_only 时只有 id、code、ufts；ufts 和金额是字符串",
     )
     next: Scalar = Field(None, description="下一页的 after。最后一页省略")
     watermark: Scalar = Field(None, description=_WATERMARK)
@@ -98,11 +86,8 @@ class CoStockOut(BaseModel):
     ok: bool = Field(description="是否读到现存量")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按 CurrentStock.AutoID 排序：id、wh_code、wh_name、inv_code、inv_name、inv_unit（存货主计量单位名）、batch、qty、"
-        "qty_frozen、qty_pending_in、qty_pending_out、qty_trans_in、qty_trans_out、qty_available、ufts 等。"
-        "qty_available = 现存量 − 冻结量 − 待出库量 − 调拨待出量 + 待入库量 + 调拨待入量"
-        "（iQuantity − fStopQuantity − fOutQuantity − fTransOutQuantity + fInQuantity + fTransInQuantity），"
-        "未按 U8 的可用量控制选项调整",
+        description="按 CurrentStock.AutoID 排序：id、wh_code、inv_code、inv_unit、batch、qty 等；"
+        "qty_available 按 U8 可用量公式，待入出只在库存选项打开时计入",
     )
     next: Scalar = Field(None, description="下一页的 after。最后一页省略")
     watermark: Scalar = Field(None, description=_WATERMARK)

@@ -13,10 +13,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, TypeAdapter, BaseModel, Field, StrictBool, ValidationInfo, field_validator, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_gen_source import SourceType
 from u8co_api.co_models import CoAuth, VoucherType
-from u8co_api.co_models_arc_names import ARCHIVE_DESC, ARCHIVE_RO_DESC, ReadArchiveName
+from u8co_api.co_models_arc_names import ReadArchiveName
 from u8co_api.co_models_arc import ReadCode, check_exch_code, check_read_code
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 
@@ -81,101 +80,26 @@ def _define_spec(value: str | dict[str, Any]) -> str | dict[str, Any]:
 # 对象的值写成 Any：值不是字符串时也由 _define_spec 报错，field 停在 defines.<键>（不带联合类型的成员标签）。
 DefineSpec = Annotated[str | dict[str, Any], AfterValidator(_define_spec)]
 
-FIELDS_SUMMARY = "字段标签"
+FIELDS_SUMMARY = "查询字段标签"
 FIELDS_HELP = (
-    "返回单据、档案或总账凭证的可写字段及其标签，要登录（每个账套的单据模板不同）。\n\n"
-    "**用法**\n"
-    "- type（单据类型）、archive（档案）、gl（总账凭证，true）三选一。\n"
-    "- fields_revision 是返回的字段列表的 SHA-256，可用来判断模板有没有变。\n\n"
-    "| 对象 | 字段位置 | 说明 |\n"
-    "|---|---|---|\n"
-    "| 单据 | head、lines | 字段名是桥对该类型、该操作接受的可写字段，与 /v1/co/meta 的 kinds[].writable 同源，自定义项、自由项已展开；"
-    "销售订单新增和修改、销售类无来源新增、销售类生单的表头只列本账套写得成的字段（见规则） |\n"
-    "| 档案 | fields | 字段名是 meta archives[].writable 的标签；label 取自 U8 的列字典，取不到为 null；type 为 null，没有 enum |\n"
-    "| 总账凭证 | head、lines、cash_flow | 标签是固定的 |\n\n"
-    "**规则**\n"
-    "- 单据的 op 为 create（缺省）、update 或 generate；generate 必须给 source（来源单据类型）。\n"
-    "- 单据的 label、type、required、max_length、enum 取自本账套该类型的单据模板。\n"
-    "- vt_source：fixed 桥写死的模板，user_default 操作员的缺省模板，card_default 系统缺省模板，none 没有模板。\n"
-    "- 销售订单新增和修改、销售类无来源新增、销售类生单的表头：本账套模板里没有、桥也不在模板外补写的字段不列出。\n"
-    "- 落库核对字段（如 caddcode、cdefineN、chdefineN、cbdefineN，含发货单、蓝字销售发票生单表体的 cbdefineN）"
-    "只在本账套有该列时列出。这些操作的字段是 kinds[].writable 的子集。\n"
-    "- 照样列出而模板里没有的字段 label、type 为 null。\n"
-    "- type 为 bool、string、int、decimal、date 或 enum（enum 另有 code、name 列表）。\n"
-    "- required 为模板设为必输或桥自己要求。\n\n"
-    "**错误**\n"
-    "- 类型或档案不认识：400（field 为 type / archive）。\n"
-    "- 该类型不支持这个操作：400（field 为 op）。"
+    "返回单据、档案或总账凭证的可写字段及标签，要登录（各账套的单据模板不同）。"
+    "type、archive、gl 三选一；单据的 op 为 create（缺省）、update 或 generate，generate 要给 source。"
 )
 
-SEARCH_SUMMARY = "单据查询"
+SEARCH_SUMMARY = "查询单据"
 SEARCH_HELP = (
-    "按条件查某类单据的表头。\n\n"
-    "**用法**\n"
-    "- 与 vouchers/list 同一套取数：相同的条目、记录级数据权限、按主键续读。\n"
-    "- code_like：U8 单据编号包含；销售发票同时匹配账套配置的数电/金税发票号列（无权看该列时只匹配 U8 单号）。\n"
-    "- partner：客户或供应商（收付款单、应收应付单是往来单位 cDwCode）；有往来单位列的类型每条另有 partner_name。\n"
-    "- warehouse：表头仓库。\n"
-    "- inventory：明细含该存货（表头有存货列的类型按表头）。\n"
-    "- settled：true 只要已核销，false 只要未核销（仅销售发票、应收单、应付单）。\n"
-    "- 销售发票每条另有 amount、open_amount、settled（只含操作员可见的明细行；无权看任何明细行或金额字段时为 null）。\n"
-    "- defines：按表头自定义项找单据，例如某个文本自定义项。\n"
-    "- next 原样放进 after 读下一页。\n"
-    "- order 为 desc 时先给最新的单据：按单据日期降序、同日按主键降序，next 是游标文本，原样放进 after。\n\n"
-    "**规则**\n"
-    "- defines 的键是 define1–3、define8–14（表头的文本自定义项），最多 4 个键，条件之间是 AND。\n"
-    "- defines 的值是字符串（规整后相等）或 `{eq | like | prefix: 字符串}`（相等、包含、开头是）。\n"
-    "- 规整：全角空格、不换行空格当半角空格，去两端空格。\n"
-    "- 给了 defines 时每条另有 defines：请求里各键的表头值（规整后，空为 null）。\n"
-    "- 给了 order 时响应带 order_applied：true 表示按请求的顺序排；false 表示桥还没升级，列表仍是最旧在前，next 是主键，继续读时去掉 order。\n"
-    "- 游标不能跨 order 使用，换了 order 要从头读。\n\n"
-    "**错误**\n"
-    "- 该类型没有往来单位列、仓库列、存货列或关闭状态时，对应的 partner、warehouse、inventory、closed 返回 400。\n"
-    "- 该类型不支持按 settled 搜索时 400（仅 sale_invoice、ar_bill、ap_bill）。\n"
-    "- 销售发票无权按核销状态筛选（缺少金额字段权限）时 403；应收应付单只受记录权限约束，不会因此 403。\n"
-    "- 无权按表头自定义项 defineN 搜索（该列被字段权限拒绝）时 403。\n"
-    "- defines 的其他键 400（field 为 `defines.<键>`）；日期、数字自定义项 define4–7、define15–16 也不收。\n"
-    "- 生产订单、物料清单没有表头自定义项：400（field 为 defines）。\n"
-    "- order 为 desc 时 after 不是桥给的游标：400（field 为 after）。"
+    "按条件查某类单据的表头，取数、数据权限和按主键续读与 vouchers/list 相同。"
+    "可按单据编号、往来单位、仓库、存货、核销状态、表头自定义项筛选，order 为 desc 时最新的在前。"
 )
 
 LOAD_MANY_SUMMARY = "批量读取单据"
 LOAD_MANY_HELP = (
-    "一次读同一类型的 1 到 20 张单据，整个请求只登录一次。\n\n"
-    "**用法**\n"
-    "- 主键不能重复。\n"
-    "- items 按请求顺序：成功的项与 vouchers/load 的响应体相同。\n"
-    "- 失败的项是 `{id, error: {code, message}}`（not_found、no_permission 等），单张失败不影响其它。\n"
-    "- fields / compact 只裁剪 items 每一项的顶层键（id、code、ok、error、masked_fields 总是保留）。\n"
-    "- fields / compact 不裁剪 items[].head、items[].lines。\n"
-    "- 字段权限：无权查看的字段值为 null，该项另带 masked_fields，信封上是各项的并集。\n\n"
-    "**限制**\n"
-    "- U8 组件读取的类型（销售、采购、库存、应收应付的单据）一次最多 5 张。\n"
-    "- 按 SQL 读取的类型（采购发票、生产订单、物料清单、报检单、检验单、不良品处理单）最多 20 张。\n\n"
-    "**错误**\n"
-    "- U8 组件读取的类型超过 5 张：400（field 为 ids）。\n"
-    "- 登录失败、许可满、繁忙等请求级错误照常返回错误。"
+    "一次读同一类型的 1 到 20 张单据，只登录一次；单张失败不影响其它。"
+    "U8 组件读取的类型一次最多 5 张，超过返回 400。"
 )
 
 GET_MANY_SUMMARY = "批量读取档案"
-GET_MANY_HELP = op_doc(
-    "按编码批量读取同一档案的 1 到 20 条。",
-    (
-        "用法",
-        (
-            "编码写法与 archives/get 相同；不区分大小写，不能重复",
-            "fields / compact 只裁剪 items 每一项的顶层键（id、code、ok、error 总是保留），不裁剪 items[].fields",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "items 按请求顺序；成功的项与 archives/get 的响应体相同",
-            "失败的项是 {code, error: {code, message}}（not_found、no_permission 等）",
-            "单条失败不影响其它",
-        ),
-    ),
-)
+GET_MANY_HELP = "按编码批量读取同一档案的 1 到 20 条，单条失败不影响其它；编码写法同 archives/get，不能重复。"
 
 FieldsOp = Literal["create", "update", "generate"]
 
@@ -265,9 +189,7 @@ class VoucherSearchIn(CoAuth):
     closed: StrictBool | None = Field(None, description="true 只要已关闭，false 只要未关闭")
     settled: StrictBool | None = Field(
         None,
-        description="true 只要已核销，false 只要未核销。仅销售发票、应收单、应付单；其他类型桥 400。"
-        "销售发票无权看金额字段时 403；无权看任何明细行时 settled 为 null，true/false 都筛不到。"
-        "应收应付单只受记录权限约束，按 settled 筛选不会 403",
+        description="true 只要已核销，false 只要未核销。仅销售发票、应收单、应付单，其他类型 400；销售发票无权看金额字段时 403",
     )
     order: Literal["asc", "desc"] | None = Field(None, description=ORDER_DESC)
     after: SearchAfter | None = Field(None, description=AFTER_DESC)
@@ -276,11 +198,7 @@ class VoucherSearchIn(CoAuth):
         None,
         min_length=1,
         max_length=4,
-        description="表头自定义项条件，1 到 4 个键。\n\n"
-        "- 键：" + "、".join(DEFINE_KEYS) + "\n"
-        "- 值：字符串（规整后相等）或 {eq | like | prefix: 字符串}，1 到 120 个字符\n"
-        "- 键由桥核对，不认识的键 400（field 为 defines.<键>）\n"
-        "- 无权按该列搜索时 403「无权按表头自定义项 defineN 搜索」",
+        description="表头文本自定义项条件，1 到 4 个键（define1–3、define8–14），之间为 AND；值是字符串或 {eq | like | prefix: 字符串}",
         examples=[{"define1": "DEMO-001"}, {"define1": {"prefix": "DEMO-"}, "define10": {"like": "示例"}}],
     )
 
@@ -305,17 +223,13 @@ class VoucherSearchOut(BaseModel):
     type: Scalar = Field(None, description="单据类型")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="默认按主键排序、order 为 desc 时按单据日期降序再主键降序的单据表头，与 vouchers/list 的条目相同；有往来单位列的类型另有 partner_name；"
-        "销售发票另有 tax_invoice_no、amount、open_amount、settled（amount、open_amount、settled 只含操作员可见的明细行；"
-        "无权看任何明细行或金额字段时为 null），应收应付单另有 open_amount、settled（只受记录权限约束）；"
-        "请求给了 defines 时另有 defines（请求里各键的表头值，规整后，空为 null）",
+        description="单据表头，条目同 vouchers/list；有往来单位列的类型另有 partner_name，请求带 defines 时另有 defines（各键的表头值）",
     )
     next: Scalar = Field(None, description="下一页的 after。最后一页省略")
     order: Scalar = Field(None, description="桥按 desc 排序时为 desc；升序时省略")
     order_applied: bool | None = Field(
         None,
-        description="请求给了 order 时才有。true 表示列表按请求的顺序排；false 表示桥还没升级、不认识 order，"
-        "列表仍是最旧在前，next 是主键，继续读时不要带 order",
+        description="请求给了 order 时才有。true 按请求的顺序排；false 表示桥不认识 order，列表仍最旧在前，继续读时不要带 order",
     )
 
 
@@ -352,7 +266,7 @@ class LoadManyOut(BaseModel):
 
 
 class GetManyIn(CoAuth):
-    archive: ReadArchiveName = Field(..., description=ARCHIVE_DESC + ARCHIVE_RO_DESC)
+    archive: ReadArchiveName = Field(..., description="档案类型，取值见枚举；各类型的编码写法和字段见档案接口页")
     codes: list[ReadCode] = Field(
         ...,
         min_length=1,

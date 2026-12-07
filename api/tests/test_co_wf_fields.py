@@ -78,8 +78,6 @@ def test_qm_list_rows_keep_workflow_fields() -> None:
     assert fake.calls[-1][0] == "/v1/vouchers/list"
 
 
-def test_list_item_description_mentions_workflow_fields() -> None:
+def test_list_item_description_points_to_the_interface_pages() -> None:
     text = CoVoucherListOut.model_fields["items"].description or ""
-    assert "wf_state" in text
-    assert "current_auditor" in text
-    assert "tax_invoice_no" in text and "amount" in text and "open_amount" in text and "settled" in text
+    assert "接口页" in text and len(text) <= 120

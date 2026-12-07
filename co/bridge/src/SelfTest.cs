@@ -119,6 +119,7 @@ namespace U8Co
             // 发货单参照订单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine，SaleDispPinsSelfTest）。
             SaleDispPinsSelfTest.Run();
             SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
+            SaleOutEditPinsSelfTest.Run();  // 销售出库单修改的表头扩展自定义项 chdefineN（rdrecord32_extradefine）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();
             // 写闸门与写入策略（RunWritePolicy）。
@@ -139,6 +140,8 @@ namespace U8Co
             LoadManySelfTest.Run();
             // 字段说明（MetaFieldsSelfTest）。
             MetaFieldsSelfTest.Run();
+            // --dump-meta 的静态 meta 快照（MetaDumpSelfTest）。
+            MetaDumpSelfTest.Run();
             // 按显示模板读取单据 vouchers/view（VoucherViewSelfTest）。
             VoucherViewSelfTest.Run();
             GlPostSelfTest.Run();
@@ -151,6 +154,8 @@ namespace U8Co
         {
             // 外币核销（同币种同汇率）、自动核销按币种配对、预收行（ArapWriteoffSelfTest）。
             ArapWriteoffSelfTest.Run();
+            // 核销按整张单据：同一张发票合并成一个 vouch、整张核对加逐行不为负（ArapWriteoffMergeSelfTest）。
+            ArapWriteoffMergeSelfTest.Run();
             // 应收应付其他处理与票据处理（RunArapProc）。
             RunArapProc();
             // 汇兑损益 arap/exchange_gain、取消（ArapExGainSelfTest）。
@@ -165,6 +170,8 @@ namespace U8Co
             OpeningsArapSelfTest.Run();
             // 应收 / 应付合并制单 arap/voucher ids（ArapVoucherSelfTest）。
             ArapVoucherSelfTest.Run();
+            // 销售发票收入科目改写 income_accounts、预演模拟审核 with_arap_verify（ArapVoucherIncomeSelfTest）。
+            ArapVoucherIncomeSelfTest.Run();
             // 处理制单 arap/process/voucher（ArapProcVoucherSelfTest）。
             ArapProcVoucherSelfTest.Run();
             // 外币应收 / 应付单的行币种按科目定（ArapLineFxSelfTest）。
@@ -251,6 +258,8 @@ namespace U8Co
             IaSaFaSelfTest.Run();
             // 退货申请单只读（ReturnsApplySelfTest）。
             ReturnsApplySelfTest.Run();
+            // 销售报价单（SaleQuoteSelfTest）。
+            SaleQuoteSelfTest.Run();
             // 红冲蓝字销售发票（SaleBlueRedSelfTest）。
             SaleBlueRedSelfTest.Run();
             // 销售类单据系统戳记的共用定义与各构造路径的复制 / 清除列表（SaStampSelfTest）。
@@ -278,6 +287,8 @@ namespace U8Co
             MfgSelfTest.Run();
             ReportsMoLinesSelfTest.Run();
             StockAgeSelfTest.Run();
+            ReportsStockForecastSelfTest.Run();
+            ReportsSalesMarginSelfTest.Run();
             PuSelfTest.Run();
             SaSelfTest.Run();
             ReportsSaDispatchSelfTest.Run();

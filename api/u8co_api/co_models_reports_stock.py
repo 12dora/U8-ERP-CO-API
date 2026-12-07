@@ -18,10 +18,7 @@ _LIMIT = "每页条数，1 到 1000，缺省 200"
 _QTY = "数量为数字（六位小数）"
 _UNVERIFIED = "为 true 时连未审核的收发记录一起算（期初也含）。缺省只含已审核，与现存量一致"
 _NONZERO = "缺省 true：去掉数量为 0 的行"
-_AMOUNT = (
-    "缺省 false。为 true 且区间正好是已记账的整月（date_from 为月初、date_to 为月末，且不按仓库分行时存货核算须按存货记账）时，"
-    "每行另给 opening_amt、in_amt、out_amt、closing_amt（存货核算金额，本币）；否则不给，原因见 amount_basis"
-)
+_AMOUNT = "缺省 false。为 true 且区间是已记账的整月时，每行另给 opening_amt、in_amt、out_amt、closing_amt（本币）；否则不给，原因见 amount_basis"
 
 
 def _order(low: str | None, high: str | None) -> None:
@@ -155,9 +152,8 @@ class ReportStockLedgerOut(_Page):
     closing: Scalar = Field(None, description="date_to 的结存；只在最后一页给出，其余页为 null")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按日期、表体行号排序：date、type（purchase_in、other_in、other_out、product_in、material_out、"
-        "sale_out、stock_opening）、id、line_id、code、wh_code、wh_name、batch、rd_code、source、verified、in_qty、"
-        "out_qty、balance（本行之后的结存）。" + _QTY,
+        description="按日期、表体行号排序：date、type（收发类型）、code、wh_code、batch、verified、in_qty、out_qty、"
+        "balance（本行之后的结存）等。" + _QTY,
     )
 
 
@@ -182,17 +178,16 @@ class ReportStockSummaryOut(_Page):
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按存货、仓库编码排序：inv_code、inv_name、inv_std、inv_class、unit（计量单位名）、wh_code、wh_name"
-        "（by_wh=false 时为 null）、opening、in_qty、out_qty、closing；include_amount 且 amount_basis=month 时另有 "
-        "opening_amt、in_amt、out_amt、closing_amt。" + _QTY + "，金额为数字（本币，两位小数）",
+        description="按存货、仓库编码排序：存货、wh_code（by_wh=false 时为 null）、opening、in_qty、out_qty、closing；"
+        "amount_basis=month 时另有 *_amt（本币）。" + _QTY,
     )
 
 
 class ReportPositionStockOut(_Page):
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按货位存量主键排序：id、wh_code、wh_name、position、position_name、inv_code、inv_name、inv_std、"
-        "batch、free1 到 free10、qty、qty_aux、made_date、valid_until、expires。只含已指定货位的数量。" + _QTY,
+        description="按货位存量主键排序：仓库、货位、存货、batch、free1 到 free10、qty、qty_aux、made_date、valid_until、"
+        "expires。只含已指定货位的数量。" + _QTY,
     )
 
 
@@ -200,8 +195,8 @@ class ReportBatchStockOut(_Page):
     expiring_before: Scalar = Field(None, description="失效日期上限，没给时为 null")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按仓库、存货、批号排序：wh_code、wh_name、inv_code、inv_name、inv_std、batch、qty、qty_aux、qty_frozen、"
-        "made_date、valid_until、expires（多行时取最早）、rows（合并的现存量行数）。" + _QTY,
+        description="按仓库、存货、批号排序：仓库、存货、batch、qty、qty_aux、qty_frozen、made_date、valid_until、"
+        "expires（多行取最早）、rows（合并的现存量行数）。" + _QTY,
     )
 
 
@@ -214,9 +209,8 @@ class ReportCustomerCreditOut(_Page):
     unsupported: list[Any] | None = Field(None, description="公式里打开了、本报表不计算的项（合同结算单、出口单据）")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按客户编码排序：code、name、controlled、credit_line、credit_days、credit_days_controlled、credit_grade、"
-        "credit_company、order、dispatch、invoice、ar、expense、used、available（受控客户 = credit_line − used，否则 null）。"
-        "金额为数字（本币，两位小数）",
+        description="按客户编码排序：code、name、controlled、credit_line、各项占用额、used、"
+        "available（受控客户 = credit_line − used，否则 null）。金额本币两位小数",
     )
 
 
@@ -225,8 +219,6 @@ class ReportPriceListOut(_Page):
     as_of: Scalar = Field(None, description="生效日期；all_dates 时为 null")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按价格表主键排序：id、inv_code、inv_name、inv_std、currency、start_date、end_date、min_qty、"
-        "tax_included、promotion、memo；customer 另有 customer、customer_class、invalid、quote、discount_rate、price、"
-        "min_price；inventory 另有 invalid、levels（level、price、tax_price）；vendor 另有 vendor、max_qty、price、"
-        "tax_price、tax_rate、supply_type",
+        description="按价格表主键排序：存货、currency、start_date、end_date、min_qty、tax_included 等；"
+        "另有按 kind 不同的客户、分级或供应商价格列",
     )

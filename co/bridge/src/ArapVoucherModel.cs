@@ -41,6 +41,12 @@ namespace U8Co
         public string Kind = "";
         // 往来行、结算行来自哪一行往来明细（Auto_ID）；对方行为空。
         public string Aid = "";
+        // 销售发票的收入行：来自哪一行发票表体（SaleBillVouchs.AutoID）；其余为空（ArapVoucherIncome）。
+        public string BillLine = "";
+        // 收入行的默认科目（对方科目设置 / 基本科目设置）；改写时取不到为空。
+        public string Default = "";
+        // 收入行的科目是调用方 income_accounts 给的。
+        public bool Overridden;
     }
 
     // 一张单据：表头（带锁读出）、原始往来明细（cProcStyle = cVouchType）、制单参数。
@@ -56,6 +62,8 @@ namespace U8Co
         public string VType = "";
         public string VDate = "";
         public string NoteNo = "";
+        // 销售发票有收入分录（本币无税金额不为 0）的表体行 AutoID（拼分录时记下，核对 income_accounts 的行属于本单）。
+        public List<string> BodyLines = new List<string>();
 
         public string Dw
         {
@@ -96,6 +104,10 @@ namespace U8Co
         // 受控科目（code.cother 非空）的分录号：U8 制单的这些行 bvalueedit=0。
         public List<int> Controlled = new List<int>();
         public string MakingSystem = "";
+        // 销售发票的收入分录与表体行的对应（ArapVoucherIncome.Remember），预演和响应的 income_lines。
+        public List<IncomeLine> Income = new List<IncomeLine>();
+        // 分录号 - 1 → 科目名称（code.ccode_name），只给预演的分录行用。
+        public List<string> Names = new List<string>();
         // 调用导入前本期同类别的最大凭证号（导入被拒时确认没写进去）。
         public int MaxBefore;
         // 回写核对发现外部业务号撞号（别的凭证或别的单据也用了它）：补偿时只删本凭证，不按外部业务号清回写。

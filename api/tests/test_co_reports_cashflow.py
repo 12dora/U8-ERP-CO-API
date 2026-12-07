@@ -129,6 +129,6 @@ def test_cash_line_reports_openapi_paths_summaries_and_tags() -> None:
 
 
 def test_cash_flow_unassigned_follows_account_flags() -> None:
-    assert "现金科目" in CASH_FLOW_DOC and "银行科目" in CASH_FLOW_DOC
+    assert "unassigned" in CASH_FLOW_DOC
     for code in ("1001", "1002", "1012"):
         assert code not in CASH_FLOW_DOC

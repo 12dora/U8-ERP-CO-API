@@ -38,6 +38,8 @@ namespace U8Co
             clear.InnerAfter = at.After;
             at.Before = clear.Before;
             at.After = clear.After;
+            // 有序列号明细的先经 U8 序列号组件删掉（StockSnDel），否则 Delete 会卡在模态界面。
+            StockSnDel.Wrap(ctx, at, kind, id);
         }
 
         // USERPCO ClearPosition("<RdID>", err, "<类型短码>", conn)，by-ref {1,2,3}。返回 false 或 err 非空即 409。

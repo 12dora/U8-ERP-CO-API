@@ -20,7 +20,8 @@ namespace U8Co
 
         static string Extra(VoucherKind kind)
         {
-            if (kind.Name == "sale_order")
+            // 销售报价单（SA_QuoMain）与销售订单表头同名列。
+            if (kind.Name == "sale_order" || SaleQuoteRead.Is(kind))
             {
                 return "dverifysystime as verify_sys, cCloser as closer, iswfcontrolled as wf, iverifystate as vstate";
             }
@@ -79,7 +80,7 @@ namespace U8Co
 
         static bool ArrivalTable(string name)
         {
-            return name == "arrival" || name == "purchase_return";
+            return name == "arrival" || name == "purchase_return" || name == PuRet.RejectKind;
         }
 
         static bool StockSource(string name)

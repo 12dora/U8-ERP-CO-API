@@ -22,53 +22,14 @@ _UNVERIFIED = "为 true 时连未审核的检验单一起算。缺省只含已�
 _LIMIT = "最多返回的行数，1 到 1000，缺省 200"
 _QTY = "数量为数字（六位小数）"
 
-QM_INDICATORS_SUMMARY = "检验指标统计"
+QM_INDICATORS_SUMMARY = "统计检验指标"
 QM_INDICATORS_DOC = op_doc(
-    "按存货和检验指标统计来料或产品检验单：检验行数、数值型检验值的均值、最小、最大、样本标准差、不良行数、逐月走势和最近的不良批次。",
-    (
-        "用法",
-        (
-            "kind 必填；date_from 必填，date_to 缺省为登录日期（date）",
-            "inv、inv_class、vendor（只限 incoming）、guide 缩小范围；guide 是检验指标编码",
-            "每个（存货、指标）一行，按存货编码、指标编码排序；超过 limit 时 truncated 为 true",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "缺省只含已审核的检验单；include_unverified 为 true 时连未审核的一起算",
-            "只有能解析成小数的检验值进入均值、最小、最大和标准差（numeric_n 是个数），外观等文字结果只计行数",
-            "stdev 是样本标准差，数值少于 2 个时为 null；没有数值时均值、最小、最大也为 null",
-            "单项判定含「不良」或「不合格」计入 bad_n；bad_batches 取最新的 10 条",
-            "standard 取出现次数最多的标准值；guide_unit 是检验行上的计量单位",
-            "区间内明细行超过 100000 时 400，请缩小日期范围或指定存货",
-            "只查数据库，不调用 U8 组件；按检验统计表的功能权限，存货（来料另有供应商）的数据权限过滤",
-        ),
-    ),
+    "按存货和检验指标统计来料或产品检验单的检验行数、数值分布、不良行数和逐月走势。kind、date_from 必填，只含已审核的检验单。"
 )
 
-QM_PASS_RATE_SUMMARY = "检验合格率统计"
+QM_PASS_RATE_SUMMARY = "统计检验合格率"
 QM_PASS_RATE_DOC = op_doc(
-    "按月份、供应商（仅来料）或存货统计来料或产品检验单的检验单数和各类数量，不含比率。",
-    (
-        "用法",
-        (
-            "kind 必填；date_from 必填，date_to 缺省为登录日期（date）",
-            "group_by 缺省 month；vendor 只限 kind=incoming",
-            "超过 limit 时 truncated 为 true，totals 仍合计全部分组",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "一张检验单表头算一单；结论含「不合格」或「不接受」，或结论为空且不合格数量大于 0，算不合格单（fail_docs）",
-            "结论为空且没有不合格数量的算未判定单（undecided_docs），不算合格也不算不合格；其余算合格单",
-            "pass_docs = docs − fail_docs − undecided_docs；结论含「让步」且不是不合格单的计入 concession_docs，并按合格计",
-            "qty 报检数量、reg_qty 合格数量、con_qty 让步数量、dis_qty 不合格数量，各自按表头合计",
-            "缺省只含已审核的检验单；不含其他检验单（QM15）",
-            "只查数据库，不调用 U8 组件；按检验统计表的功能权限，存货（来料另有供应商）的数据权限过滤",
-        ),
-    ),
+    "按月份、供应商（仅来料）或存货统计来料或产品检验单的单数和各类数量，不含比率。kind、date_from 必填，只含已审核的检验单。"
 )
 
 
@@ -135,9 +96,7 @@ class _Out(BaseModel):
 class QmIndicatorsOut(_Out):
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="每个（存货、指标）一行：inv_code、inv_name、guide_code、guide_name、guide_unit、standard、n（检验行数）、"
-        "numeric_n（数值行数）、mean、min、max、stdev（样本标准差）、bad_n（不良行数）、months（month、n、mean、bad_n）、"
-        "bad_batches（最新 10 条：date、check_code、batch、value）。" + _QTY,
+        description="每个（存货、指标）一行：inv_code、guide_code、n、numeric_n、mean、min、max、stdev、bad_n、months、bad_batches 等。" + _QTY,
     )
 
 
@@ -145,10 +104,10 @@ class QmPassRateOut(_Out):
     group_by: Scalar = Field(None, description="分组方式")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="分组键（month，或 vendor_code、vendor_name，或 inv_code、inv_name、unit）加 docs、pass_docs、"
-        "fail_docs、undecided_docs、concession_docs、qty、reg_qty、con_qty、dis_qty。" + _QTY,
+        description="分组键（month、vendor_code 或 inv_code）加 docs、pass_docs、fail_docs、undecided_docs、concession_docs 和各类数量。"
+        + _QTY,
     )
     totals: dict[str, Any] | None = Field(
         None,
-        description="全部分组的合计：docs、pass_docs、fail_docs、undecided_docs、concession_docs、qty、reg_qty、con_qty、dis_qty",
+        description="全部分组的合计，度量同 items，不受 limit 影响",
     )

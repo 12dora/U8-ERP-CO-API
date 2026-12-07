@@ -142,7 +142,7 @@ def test_openapi_lists_stmisc() -> None:
     assert "shape_change" in verify and "transfer_request" in verify and "stock_check" not in verify
     update = schemas["CoUpdateIn"]["properties"]["type"]["enum"]
     assert "shape_change" in update and "transfer_request" in update and "stock_check" not in update
-    assert "形态转换单" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_shape_change" in schemas  # 文档里的按类型请求体分支
 
 
 _QTY_REJECTS = (

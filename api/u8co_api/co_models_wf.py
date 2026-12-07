@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth, CoDocState
 from u8co_api.co_models_dry import DryRunFlag
 
@@ -21,25 +20,21 @@ WfType = Literal[
 ]
 
 
-_QM_ONLY = ("限制", ("只接受四张质量单据（见 type）",))
-_NO_OPINION = ("限制", ("不能带 opinion",))
-_OPINION = ("用法", ("opinion 可省略，最长 500 字",))
-_OPINION_MUST = ("用法", ("opinion 必填，最长 500 字",))
 # 待办所在节点：取自实例所跑版本的 U8 流程定义。旧版桥不返回这两个字段时省略。
 _NODE_NAME = "节点显示名（U8 流程定义里的活动名称）；定义里找不到该节点时省略（API 响应不带 null 字段）"
 _MOBILE = "该节点是否在 U8 流程定义里带「移动审批」（推送到 U8 移动端）；定义里找不到该节点时为 false"
 # 审批流各路由的接口说明（co_table 登记）。
 WF_HELP = {
-    "state": op_doc("查询审批状态：是否受控、当前节点和待办。", _QM_ONLY),
-    "history": op_doc("按时间返回审批记录。", _QM_ONLY),
-    "tasks": op_doc("返回当前操作员的待办。", ("用法", ("type 可省略；给出时只接受四张质量单据",))),
-    "submit": op_doc("把质量单据提交到审批流。", _NO_OPINION),
-    "withdraw": op_doc("撤回尚未审完的提交。", _NO_OPINION),
-    "approve": op_doc("审批同意。", _OPINION),
-    "disagree": op_doc("不同意，并继续往后流转。", _OPINION_MUST),
-    "return": op_doc("把单据退回提交人。", _OPINION_MUST),
-    "abandon": op_doc("撤销本人最近一次同意。", _OPINION),
-    "resubmit": op_doc("退回提交人之后重新提交。", _NO_OPINION),
+    "state": "查询质量单据的审批状态：是否受审批流控制、当前节点和待办。",
+    "history": "按时间返回质量单据的审批记录。",
+    "tasks": "返回当前操作员的待办；type 可省略，给出时只接受四张质量单据。",
+    "submit": "把质量单据提交到审批流，不能带 opinion。",
+    "withdraw": "撤回尚未审完的提交，不能带 opinion。",
+    "approve": "审批同意，opinion 可省略，最长 500 字。",
+    "disagree": "不同意并继续往后流转，opinion 必填，最长 500 字。",
+    "return": "把单据退回提交人，opinion 必填，最长 500 字。",
+    "abandon": "撤销本人最近一次同意，opinion 可省略，最长 500 字。",
+    "resubmit": "退回提交人之后重新提交，不能带 opinion。",
 }
 
 
@@ -49,7 +44,7 @@ class CoWfIn(CoAuth):
 
 
 class CoWfActIn(CoWfIn):
-    """提交、撤销、重新提交等写操作：多一个 dry_run（读状态、历史用 CoWfIn，不收）。"""
+    """审批动作的请求，可带 dry_run。"""
 
     dry_run: DryRunFlag = False
 
@@ -154,7 +149,7 @@ class CoLoadSource(BaseModel):
 
 class CoMergeSource(BaseModel):
     model_config = _OUT
-    source_line_id: int = Field(description="合并来源主键 QMMergeCheckDetail.AUTOID，即参照生单时的 source_line_id")
+    source_line_id: int = Field(description="合并来源行主键，即参照生单时的 source_line_id")
     mo_code: str = Field(description="来源生产订单号")
     mo_seq: int = Field(description="来源生产订单行号（SortSeq）")
     mo_detail_id: int = Field(description="来源生产订单行主键 MoDId")
@@ -163,7 +158,7 @@ class CoMergeSource(BaseModel):
     concession: float = Field(description="该来源的让步接收数量")
     stocked: float = Field(description="该来源的累计入库数量")
     remaining: float = Field(description="剩余可入库数量：合格 + 让步接收 − 累计入库，不小于 0")
-    done: bool = Field(description="U8 是否已把该来源标为入库完毕（BPROINFLAG=1），为 true 时不能再生单")
+    done: bool = Field(description="U8 是否已把该来源标为入库完毕，为 true 时不能再生单")
 
 
 class CoLoadOut(BaseModel):
@@ -178,7 +173,8 @@ class CoLoadOut(BaseModel):
     )
     lines: list[dict[str, Any]] = Field(
         description="明细行。值是字符串，无权查看的字段为 null；物料清单每行另带 substitutes（替代料，形状同生产订单子件的 "
-        "substitutes）和 locators（定位符：sort_seq、loc）两个数组"
+        "substitutes）和 locators（定位符：sort_seq、loc）两个数组；入出库单、调拨单每行另带 serials（序列号数组，"
+        "每项 sn 及非空的 batch、position、in_position、memo）"
     )
     state: CoLoadState = Field(description="审核状态")
     wf: CoWf | None = Field(None, description="检验单和不良品处理单的审批状态。报检单和其它类型不返回")
@@ -195,7 +191,7 @@ class CoLoadOut(BaseModel):
     )
     positions: list[dict[str, str | None]] | None = Field(
         None,
-        description="货位调整单的货位台账（InvPosition，审核后每行一出 inbound=0、一入 inbound=1；未审核为空）。其它类型不返回",
+        description="货位调整单的货位台账：审核后每行一出（inbound=0）、一入（inbound=1），未审核为空。其它类型不返回",
     )
     positions_truncated: bool | None = Field(None, description="为 true 时货位台账超过 1000 行，只返回前 1000 行")
     allocations_truncated: bool | None = Field(

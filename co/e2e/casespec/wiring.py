@@ -37,9 +37,13 @@ from co.e2e.casespec.so_lock_sql import LOCK_PACKS, has_lock, lock_samples, lock
 from co.e2e.casespec.pu_red_chain import REDPUR_BUILDERS
 from co.e2e.casespec.pu_red_chain_sql import REDPUR_PACKS, has_redpur, redpur_samples, redpur_sql
 from co.e2e.casespec.stock_other_docs import SM_BUILDERS
+from co.e2e.casespec.assem_reject import AR_BUILDERS
+from co.e2e.casespec.assem_reject_sql import AR_PACKS, ar_samples, ar_sql, has_ar
 from co.e2e.casespec.stock_other_docs_sql import SM_PACKS, has_sm, sm_samples, sm_sql
 from co.e2e.casespec.transfer_gen import TG_BUILDERS
 from co.e2e.casespec.transfer_gen_sql import TG_PACKS, has_tg, tg_samples, tg_sql
+from co.e2e.casespec.material_app import MA_BUILDERS
+from co.e2e.casespec.material_app_sql import MA_PACKS, has_ma, ma_samples, ma_sql
 from co.e2e.casespec.mo_update_subs_sql import MOS_PACKS
 from co.e2e.casespec.mo_update import MOU_BUILDERS
 from co.e2e.casespec.mo_update_sql import has_mou, mou_samples, mou_sql
@@ -75,8 +79,12 @@ EDIT_PACKS += RS_PACKS
 EDIT_PACKS += RO_PACKS
 # 形态转换单、调拨申请单、盘点单（stock_other_docs）同样汇到这里；用例在 catalog 里另列（stock_other_docs.sm_cases）。
 EDIT_PACKS += SM_PACKS
+# 组装单、拆卸单、到货拒收单（assem_reject）；用例在 catalog 里另列（assem_reject.ar_cases）。
+EDIT_PACKS += AR_PACKS
 # 调拨单参照调拨申请单（transfer_gen）；用例在 catalog 里另列（transfer_gen.tg_cases）。
 EDIT_PACKS += TG_PACKS
+# 领料申请单（material_app）；用例在 catalog 里另列（material_app.ma_cases）。
+EDIT_PACKS += MA_PACKS
 # 应付审核 / 应收审核（arap_verify）；用例在 catalog 里另列（arap_verify.arv_cases）。
 EDIT_PACKS += ARV_PACKS
 # 应收 / 应付核销（writeoff）；用例在 catalog 里另列（writeoff.hx_cases）。
@@ -95,7 +103,9 @@ _BUILDER_SETS += (REDPUR_BUILDERS,)
 _BUILDER_SETS += (RS_BUILDERS,)
 _BUILDER_SETS += (RO_BUILDERS,)
 _BUILDER_SETS += (SM_BUILDERS,)
+_BUILDER_SETS += (AR_BUILDERS,)
 _BUILDER_SETS += (TG_BUILDERS,)
+_BUILDER_SETS += (MA_BUILDERS,)
 # 生产订单修改（mo_update）：挑单沿用 MOC_PACKS；用例在 catalog 里另列（mo_update.mou_cases）。
 _BUILDER_SETS += (MOU_BUILDERS,)
 _BUILDER_SETS += (ARV_BUILDERS,)
@@ -123,7 +133,9 @@ _READERS = (
     (has_rs, rs_sql),
     (has_ro, ro_sql),
     (has_sm, sm_sql),
+    (has_ar, ar_sql),
     (has_tg, tg_sql),
+    (has_ma, ma_sql),
     (has_mou, mou_sql),
     (has_arv, arv_sql),
     (has_hx, hx_sql),
@@ -161,7 +173,9 @@ def edit_samples() -> list[tuple[str, str]]:
     rows += edit_arap_samples() + misc_samples() + mo_samples() + moc_samples() + bomw_samples()
     rows += lock_samples()
     rows += sm_samples()
+    rows += ar_samples()
     rows += tg_samples()
+    rows += ma_samples()
     rows += mou_samples()
     rows += arv_samples()
     rows += hx_samples()

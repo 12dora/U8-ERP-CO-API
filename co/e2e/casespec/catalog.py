@@ -27,7 +27,9 @@ from co.e2e.casespec.sale_red_out import ro_cases
 from co.e2e.casespec.so_lock import lock_cases
 from co.e2e.casespec.pu_red_chain import redpur_cases
 from co.e2e.casespec.stock_other_docs import sm_cases
+from co.e2e.casespec.assem_reject import ar_cases
 from co.e2e.casespec.transfer_gen import tg_cases
+from co.e2e.casespec.material_app import ma_cases
 from co.e2e.casespec.srcless import srcless_cases
 from co.e2e.casespec.sale_return_so import sale_return_so_cases
 from co.e2e.casespec.report_openings import open_rpt_cases
@@ -42,7 +44,10 @@ from co.e2e.casespec.arap_voucher import av_cases
 from co.e2e.casespec.openings_pu import openings_cases
 from co.e2e.casespec.periods_close import periods_cases
 from co.e2e.casespec.writeoff_prepay_fx import arap_more_cases
+from co.e2e.casespec.writeoff_multi import writeoff_multi_cases
+from co.e2e.casespec.red_offset_multi import red_multi_cases
 from co.e2e.casespec.arap_voucher_merge import voucher_merge_cases
+from co.e2e.casespec.arap_voucher_income import voucher_income_cases
 from co.e2e.casespec.arc_exch import exch_cases
 from co.e2e.casespec.arc_reason import reason_cases
 from co.e2e.casespec.binned_sale_out import binned_sale_out_cases
@@ -74,6 +79,7 @@ from co.e2e.casespec.stock_more import stock_more_cases
 from co.e2e.casespec.gl_controlled import gl_controlled_cases
 from co.e2e.casespec.ia_sa_fa import ia_sa_fa_cases
 from co.e2e.casespec.made_inv import made_cases
+from co.e2e.casespec.stock_serials import serials_cases
 from co.e2e.casespec.mo_alloc import mo_alloc_cases
 from co.e2e.casespec.position_adjust import position_adjust_cases
 from co.e2e.casespec.pu_settle_read import pu_settle_cases
@@ -97,12 +103,14 @@ from co.e2e.casespec.fa_change_work import fa_change_work_cases
 from co.e2e.casespec.fa_eq import fa_eq_cases
 from co.e2e.casespec.settle_replay import settle_replay_cases
 from co.e2e.casespec.return_apply import return_apply_cases
+from co.e2e.casespec.sale_quote_cycle import sale_quote_cases
 from co.e2e.casespec.sale_out_nosrc import sale_out_nosrc_cases
 from co.e2e.casespec.sale_out_nosrc_update import sale_out_nosrc_update_cases
 from co.e2e.casespec.sale_blue_red import blue_red_cases
 from co.e2e.casespec.tax_fix import tax_fix_cases  # 销售发票行税额拆分修正
 from co.e2e.casespec.dispatch_add import dispatch_add_cases
 from co.e2e.casespec.dispatch_hdefine_update import dispatch_hdefine_cases
+from co.e2e.casespec.sale_out_hdefine_update import sale_out_hdefine_cases
 from co.e2e.casespec.voucher_change import voucher_change_cases  # 已审核单据变更
 from co.e2e.casespec.invoice_multi import invoice_multi_cases
 from co.e2e.casespec.invoice_sum import invoice_sum_cases
@@ -133,6 +141,7 @@ from co.e2e.casespec.rpt_ia import rpt_ia_cases
 from co.e2e.casespec.rpt_mfg import rpt_mfg_cases
 from co.e2e.casespec.rpt_pu import rpt_pu_cases
 from co.e2e.casespec.rpt_qm import rpt_qm_cases
+from co.e2e.casespec.rpt_forecast_margin import rpt_forecast_margin_cases
 from co.e2e.casespec.rpt_sa import rpt_sa_cases
 from co.e2e.casespec.rpt_sa_otif import rpt_sa_otif_cases
 from co.e2e.casespec.rpt_stock_age import rpt_stock_age_cases
@@ -148,6 +157,7 @@ def role_report_cases() -> list[CaseSpec]:
         + rpt_pu_cases()
         + rpt_sa_cases()
         + rpt_sa_otif_cases()
+        + rpt_forecast_margin_cases()
         + rpt_dispatch_mo_cases()
         + rpt_uap_cases()
         + rpt_fin_cases()
@@ -172,8 +182,8 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += mo_comps_cases() + rs_cases() + ro_cases()  # 生产订单子件增删改；红字销售发票、红字销售出库参照退货单
     later += redpur_cases()  # 红字采购链路
     later += lock_cases()  # 销售订单 / 采购订单锁定、解锁
-    later += sm_cases()  # 形态转换单、调拨申请单、盘点单
-    later += tg_cases()  # 调拨单参照调拨申请单
+    later += sm_cases() + ar_cases()  # 形态转换单、调拨申请单、盘点单；组装单、拆卸单、到货拒收单
+    later += tg_cases() + ma_cases()  # 调拨单参照调拨申请单；领料申请单（含参照生产订单、材料出库参照申请单）
     later += srcless_cases() + sale_return_so_cases()  # 无来源新增、产成品入库参照生产订单；退货单参照销售订单
     later += open_rpt_cases()  # 期初余额报表、凭证与单据附件列表
     later += partner_cases()  # 客户、供应商的银行账户和联系人
@@ -191,7 +201,8 @@ def build_cases(bag: dict) -> list[CaseSpec]:
               + gl_cash_flow_cases() + gl_net_cases() + gl_fx_cases())
     later += hxa_cases()  # 应收自动核销（取消核销自己清理，失败时 HXA_CLEANUP 补偿）
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
-    later += voucher_merge_cases()  # 应收合并制单（自建两张收款单，取消制单、弃审、删除自己清理）
+    # 应收合并制单（自建两张收款单）；销售发票制单改写收入科目（自建订单、两张发货单、发票）：都自己取消制单、弃审、删除清理。
+    later += voucher_merge_cases() + voucher_income_cases()
     later += openings_cases()  # 采购期初记账（预演、已记账时 409、坏 module）
     later += periods_cases()  # 月末结账（预演逐月结账、顺序拒绝、坏 module；非测试账套 N/A）
     later += ia_cases()  # 存货核算（预演记账、预演期末处理、坏 action；非测试账套 N/A）
@@ -200,7 +211,9 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += openings_live_cases()  # 已结账月份临时打开后期初单据、期初结存单的一整轮（独占，结账标志原样恢复）
     later += ia_opening_cases()  # 存货核算期初记账（独占；取消必成功的账套才真记账，其余只预演）
     later += binned_sale_out_cases()  # 有货位记录的销售出库删除
-    later += arap_more_cases()  # 预收 / 预付行核销、外币核销（取消核销自己清理，失败时按核销号补偿）
+    # 预收 / 预付行核销、外币核销；多行发票按整张核销、多行蓝字发票红票对冲（取消核销 / 取消处理自己清理，失败时按号补偿）。
+    # 合一条语句（PLR0915）。
+    later += arap_more_cases() + writeoff_multi_cases() + red_multi_cases()
     later += arap_extra_cases()  # 自动核销 include_prepay（取消核销自己清理，失败时按核销号补偿）
     later += arap_proc_cases()  # 应收冲应付、并账、红票对冲、汇兑损益的一整轮（取消到处理之前，失败时倒序补偿）
     later += notes_cases()  # 应收票据登记、结算、贴现、背书、分包结算的一整轮（取消、删票据复原，失败时倒序补偿）
@@ -216,10 +229,11 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 采购结算单只读（读取对照、列表、增量、查找，没有数据 N/A）；出入库调整单、存货调价单、固定资产变动单与折旧报表只读核对。
     # 其他报检单新增、其他检验单生单 / 审核 / 删除的一整轮（qm_other_write_cases，自己删除，失败时尽力补偿）。
     # 退货申请单只读核对与写路由拒绝（return_apply_cases，没有数据 N/A）；经营管理报表（总账口径）只读核对（mgmt_gl_cases）；
-    # 经营管理销售分析、往来账期只读核对（mgmt_sa_cases）。
+    # 经营管理销售分析、往来账期只读核对（mgmt_sa_cases）；销售报价单新增到删除、参照生成销售订单的一整轮（sale_quote_cases）。
     # 并在同一句里，build_cases 语句数有上限。
-    later += qm_merged_cases() + qm_merge_cases() + qm_other_cases() + qm_other_write_cases() + pu_settle_cases() + pu_settle_write_cases() + ia_sa_fa_cases() + return_apply_cases() + mgmt_gl_cases() + mgmt_sa_cases()
-    later += made_cases()  # 自建保质期存货的无来源采购入库（自建存货，本步删单删存货）
+    later += qm_merged_cases() + qm_merge_cases() + qm_other_cases() + qm_other_write_cases() + pu_settle_cases() + pu_settle_write_cases() + ia_sa_fa_cases() + return_apply_cases() + mgmt_gl_cases() + mgmt_sa_cases() + sale_quote_cases()
+    # 自建保质期存货的无来源采购入库（自建存货，本步删单删存货）；序列号入出库（账套没准备时 N/A，自建自删）。
+    later += made_cases() + serials_cases()
     # 生产订单子件固定用量、损耗率、辅计量（自建母件、物料清单和单位，本步删除）；ATO 生产订单参照销售订单生成
     # （带 ato 固定数据的账套，生成后删除；拒绝路径），并在同一句里，build_cases 语句数有上限。
     later += mo_alloc_cases() + mo_gen_cases()
@@ -237,7 +251,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 汇兑损益、采购手工结算在带历史数据的账套上按历史单据重做比对（不补偿，留给快照还原）。
     later += bom_more_cases() + arap_refund_cases() + refund_voucher_cases() + pu_settle_man_cases() + pu_arr_in_cases() \
         + arrival_close_cases() + exgain_replay_cases() + settle_replay_cases() \
-        + dispatch_hdefine_cases()  # 发货单修改表头扩展自定义项再审核（自建订单、发货单，本步弃审删除；并入此句，PLR0915）
+        + dispatch_hdefine_cases() + sale_out_hdefine_cases()  # 发货单、销售出库单修改表头扩展自定义项再审核（自建订单到出库单，本步弃审删除；并入此句，PLR0915）
     later += flip_cases()  # 临时改选项或造数据、跑完原样恢复（采购取消记账、浮动汇率、信用余额表选项、价格表、别人锁定）
     # 发货单修改新增参照来源订单的行（自建订单、发货单，本步删除）、红冲蓝字销售发票与销售发票税额拆分修正（自建订单到
     # 蓝字发票，发票删不掉时留给快照还原），与写预演等合一条语句（PLR0915）。

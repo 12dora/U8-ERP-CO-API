@@ -192,5 +192,5 @@ def test_openapi_lists_production_order_create_and_delete() -> None:
     schemas = make_client().get("/v1/openapi.json").json()["components"]["schemas"]
     assert _KIND in schemas["CoCreateIn"]["properties"]["type"]["enum"]
     assert _KIND in schemas["CoDeleteIn"]["properties"]["type"]["enum"]
-    assert "生产订单" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_production_order" in schemas  # 文档里的按类型请求体分支
     assert {"allocates", "details", "warnings"} <= set(schemas["CoCreateOut"]["properties"])

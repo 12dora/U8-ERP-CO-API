@@ -185,6 +185,5 @@ def test_openapi_lists_the_write() -> None:
     assert operation["operationId"] == "coVoucherTaxFix"
     description = operation["description"]
     assert "权限：写" in description
-    for word in ("imoney", "expect", "iNatMoney", "state_mismatch", "expect_mismatch", "outcome_unknown", "SA03030202",
-                 "SA03030302", "changed=false", "Ar_Detail"):
+    for word in ("expect", "应收审核"):
         assert word in description

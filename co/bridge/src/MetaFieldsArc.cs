@@ -34,6 +34,7 @@ namespace U8Co
             new string[] { "sale_type", "SaleType", "SaleTypeRef" },
             new string[] { "district_class", "DistrictClass", "DistrictClassRef" },
             new string[] { "trade_class", "TradeClassRef" },
+            new string[] { "expense_item", "ExpenseItem", "ExpenseItemRef" },
             new string[] { "aa_bank", "AA_Bank", "AA_BankRef" },
             new string[] { "customer_address", "CusDeliverAddRef" },
             new string[] { "user_define", "Userdefine", "UserdefineRef" },

@@ -103,6 +103,8 @@ namespace U8Co
             sale.Updatable = true;
             sale.Closable = true;
             sale.LineIdColumn = "iSOsID";
+            // 参照已审核的销售报价单生成（SaleGenQuote，source_line_id 是报价单行 AutoID）。
+            Source(sale, SaleQuoteRead.KindName);
             VoucherKind dispatch = Blank("dispatch", "发货单(蓝字)", "sa", "SA");
             Fill(dispatch, "DispatchList", "DLID", "cDLCode", "DispatchLists", "DLID");
             Mark(dispatch, "cVerifier", "dverifydate");
@@ -116,8 +118,9 @@ namespace U8Co
             // 无来源新增（SrcLess；SA.bMustSO_ptxs 打开时 409）。
             dispatch.Creatable = true;
             // 存货调价单（InvPriceAdjustRead）只读；退货申请单（ReturnsApplyRead，K12 起可写，ReturnsApply）。
+            // 销售报价单（SaleQuoteRead，可写，SaleQuote）。
             return new VoucherKind[] { sale, dispatch, SaleInvoice(), SaleReturnKind(), InvPriceAdjustRead.Kind(),
-                ReturnsApplyRead.Kind() };
+                ReturnsApplyRead.Kind(), SaleQuoteRead.Kind() };
         }
 
         // 退货单（红字发货单）：同发货单表，bReturnFlag=1；VT 10、卡片 03。参照蓝字发货单或销售订单生成（SaleGen.Return），
@@ -181,7 +184,7 @@ namespace U8Co
             // 采购结算单（PuSettleRead）：读取，参照采购发票自动结算（PuSettleGen），删除（PuSettleDel）；手工结算（PuSettleMan）。
             return new VoucherKind[]
             {
-                order, arrival, PurchaseInvoice(), PurchaseReturn(), PurchaseRequisition(), PuSettleRead.Kind()
+                order, arrival, PurchaseInvoice(), PurchaseReturn(), ArrivalReject(), PurchaseRequisition(), PuSettleRead.Kind()
             };
         }
 
@@ -211,6 +214,20 @@ namespace U8Co
             Source(kind, "arrival", "purchase_order");
             // 无来源新增（SrcLess，红字 Init；不受 PU.bPTHavePO 限制，同红字采购入库）。
             kind.Creatable = true;
+            return kind;
+        }
+
+        // 到货拒收单（红字到货单的一种）：同到货单的表，iBillType=2。只参照蓝字到货单行生成（PuRet，Init sBillType="2"），
+        // 不能无来源新增、不能关闭；读取、修改、删除、审核同采购退货单。
+        static VoucherKind ArrivalReject()
+        {
+            VoucherKind kind = Blank(PuRet.RejectKind, "到货拒收单", "pu", "PU");
+            Fill(kind, "PU_ArrivalVouch", "ID", "cCode", "PU_ArrivalVouchs", "ID");
+            Mark(kind, "cverifier", "cAuditDate");
+            kind.Deletable = true;
+            kind.Updatable = true;
+            kind.LineIdColumn = "Autoid";
+            Source(kind, "arrival");
             return kind;
         }
 
@@ -245,8 +262,13 @@ namespace U8Co
                 TransferKind(),
                 // 形态转换单、调拨申请单、盘点单（StockMisc*.cs、StockCheck*.cs）。
                 StockMiscKind("shape_change", "形态转换单", "15"),
+                // 组装单（13）、拆卸单（14）：同形态转换单的表和组件，行是套件 / 散件。
+                StockMiscKind("assembly", "组装单", "13"),
+                StockMiscKind("disassembly", "拆卸单", "14"),
                 StockMiscKind("transfer_request", "调拨申请单", "62"),
                 StockMiscKind("stock_check", "盘点单", "18"),
+                // 领料申请单（MaterialApp*.cs）：同走 USERPCO.VoucherCO，单据类型短码 64（卡片 0413）。
+                MaterialApp.Kind(),
                 // 货位调整单（PositionAdjust*.cs、StockDomAdjust.cs）。
                 PositionAdjustKind()
             };
@@ -267,12 +289,12 @@ namespace U8Co
             return kind;
         }
 
-        // 同调拨单走 USERPCO.VoucherCO。形态转换单与组装、拆卸同表（AssemVouch.cVouchType='15'）；
+        // 同调拨单走 USERPCO.VoucherCO。形态转换单、组装单、拆卸单同表（AssemVouch.cVouchType = 15 / 13 / 14）；
         // 盘点单的审核人是 cAccounter / dveridate，不开修改。
         static VoucherKind StockMiscKind(string name, string title, string stType)
         {
             VoucherKind kind = Blank(name, title, "st", "ST");
-            if (stType == "15")
+            if (StockMisc.Assem(stType))
             {
                 Fill(kind, "AssemVouch", "ID", "cAVCode", "AssemVouchs", "ID");
             }
@@ -461,7 +483,8 @@ namespace U8Co
                 kind.Updatable = true;
                 // 无来源新增（SrcLess，csource=库存；ST.ballowAddnewVouch「领料必有订单」为 true 时 409）。
                 kind.Creatable = true;
-                Source(kind, "production_order");
+                // 另可参照领料申请单（MaterialAppOut，id 是申请单 ID，source_line_id 是申请单行 AutoID）。
+                Source(kind, "production_order", MaterialApp.KindName);
             }
             else if (kind.Name == "product_in")
             {

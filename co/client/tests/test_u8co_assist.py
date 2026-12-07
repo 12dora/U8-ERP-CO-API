@@ -204,6 +204,26 @@ class IdemGetTests(unittest.TestCase):
         self.assertEqual(_run_main(argv, "idempotency_get", _get), 0)
         self.assertEqual(seen["args"], ("/v1/vouchers/generate", "k-9", None))
 
+    def test_idem_get_route_accepts_bridge_paths_only(self) -> None:
+        seen: dict[str, Any] = {}
+
+        def _get(self: U8CoClient, call: U8Call, route: str, key: str, caller: object) -> dict[str, Any]:
+            seen["route"] = route
+            return {"ok": True, "found": False}
+
+        argv = _argv("idem-get", "--route", "/u8co/v1/vouchers/generate", "--key", "k-9")
+        self.assertEqual(_run_main(argv, "idempotency_get", _get), 0)
+        self.assertEqual(seen["route"], "/u8co/v1/vouchers/generate")
+        for route in ("/v1/co/vouchers/create", "/v1/vouchers/load"):  # API 路径、读路由
+            with self.subTest(route=route), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                _run_main(_argv("idem-get", "--route", route, "--key", "k"), "idempotency_get", _get)
+
+    def test_idem_get_help_names_the_route_format(self) -> None:
+        from co.client.u8co_cli_assist import _ROUTE_HELP
+
+        self.assertIn("/u8co/v1/", _ROUTE_HELP)
+        self.assertNotIn("/v1/arap", _ROUTE_HELP)
+
 
 class ErrorFieldTests(unittest.TestCase):
     def test_field_and_hint_kept(self) -> None:

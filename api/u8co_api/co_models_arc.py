@@ -8,13 +8,11 @@ from typing import Annotated, Any, ClassVar
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from u8co_api.co_doctext import field_doc
 from u8co_api.co_fa_write import refuse_archive_op
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_arc_fa import (
     FA_CARD,
     FA_CODE_MAX,
-    FA_RO,
     FaListFilters,
     FaUpdateExpect,
     check_fa_expect,
@@ -43,7 +41,7 @@ _NO_UFTS = frozenset({"voucher_sign", "project", "customer_address", FA_CARD, "o
 _PROJECT = "project"
 # 以桥为准（ArcRoutes.CheckCode / ArcKindRo / ArcProject）：编码不含控制字符（\x00–\x1f、\x7f、\uFFFE、\uFFFF），
 # 首尾不能有空白，中间可以有空格。可写档案最长 30；只读档案 account 40、unit / unit_group 35、project 63，
-# 按表列长度（position 20、rd_style 5、purchase_type / sale_type 2、district_class / trade_class 12、aa_bank 5），
+# 按表列长度（position 20、rd_style 5、purchase_type / sale_type 2、district_class / trade_class 12、aa_bank 5、expense_item 50），
 # 结算方式 3、币种（名称）8 也按表列长度，其余 30。
 _CTRL = "\\x00-\\x1f\\x7f\\uFFFE\\uFFFF"
 # 首尾不是空白（pydantic 的 Rust 正则不支持环视，长度另用 max_length 限制）。
@@ -63,6 +61,7 @@ _CODE_MAX = {
     "sale_type": 2,
     "district_class": 12,
     "trade_class": 12,
+    "expense_item": 50,
     "aa_bank": 5,
     "customer_address": 51,
     "user_define": 411,
@@ -126,29 +125,7 @@ ReadCode = Annotated[
     Field(
         pattern=rf"^{_TRIMMED}$",
         max_length=_READ_CODE_MAX,
-        description=field_doc(
-            "档案编码，首尾不能有空白，不含控制字符。",
-            (
-                "用法",
-                (
-                    "project：`<项目大类>:<项目编码>`，大类 1 到 2 位字母数字，项目编码 1 到 60 个字符",
-                    "customer_address：`<客户编码>:<地址编码>`，两段最长 20、30",
-                    "user_define：`<自定义项号>:<档案值>`，两段最长 10、400",
-                    "customer_inventory：`<客户编码>:<存货编码>`，两段最长 20、60",
-                    "customer_invoice_company：`<客户编码>:<开票单位编码>`，两段最长 20、20",
-                    "exchange_rate：`<币种>:<年度>:<期间>[:<日>]`；get 也可以写 `<币种>:<yyyy-mm-dd>`",
-                ),
-            ),
-            (
-                "限制",
-                (
-                    "一般最长 30 个字符",
-                    "account 40；unit、unit_group 35；position、operator、role 20；pay_agreement 10",
-                    "rd_style、aa_bank 5；purchase_type、sale_type 2；district_class、trade_class 12",
-                    "settle_style 3，currency 8，reason 10",
-                ),
-            ),
-        ),
+        description="档案编码，首尾不能有空白，不含控制字符。两段编码写成 `<第一段>:<第二段>`；各档案的写法和最大长度见档案文档页",
     ),
 ]
 
@@ -250,11 +227,11 @@ class ArcCreateIn(ArcKeyIn):
     code: ReadCode
     fields: dict[str, FieldValue] = Field(
         ...,
-        description="EAI 标签名 → 值（字符串、数字或布尔）。null 表示不发送。标签名以桥的 RsXml 为准，未知标签返回 400",
+        description="EAI 标签名 → 值（字符串、数字或布尔）。null 表示不发送；未知标签 400",
     )
     template: Code | None = Field(
         None,
-        description="模板档案编码。存货必填：桥先按模板读出全部表头，再用 code、name、start_date 和 fields 覆盖",
+        description="模板档案编码。存货必填：以模板的表头为底，再用 code、name、start_date 和 fields 覆盖",
     )
     _op: ClassVar[str] = "create"
 
@@ -274,7 +251,7 @@ class ArcUpdateIn(ArcKeyIn, FaUpdateExpect):
     code: ReadCode
     fields: dict[str, FieldValue] = Field(
         ...,
-        description="只改列出的标签，至少一个非 null。桥会补发该档案必需的当前值（例如部门的 name）。不能改 code",
+        description="只改列出的标签，至少一个非 null，不能改 code。该档案必需的当前值由桥补发",
     )
     _op: ClassVar[str] = "update"
 
@@ -298,15 +275,14 @@ class ArcListIn(CoAuth, FaListFilters):
     code_prefix: str | None = Field(
         None,
         pattern=rf"^[^{_CTRL}]{{1,{_READ_CODE_MAX}}}$",
-        description="编码前缀，不含控制字符，最长与该档案的编码相同（一般 30，project 63）。"
-        "project 和两列主键的档案按整串 <第一段>:<第二段> 匹配，例如 C001:",
+        description="编码前缀，不含控制字符，最长同该档案的编码。project 和两段编码的档案按整串匹配，如 `C001:`",
     )
     name_like: str | None = Field(
         None,
         pattern=rf"^[^{_CTRL}]{{1,60}}$",
         description="名称包含的文字，1 到 60 个字符，不含控制字符",
     )
-    changed_since: Ufts | None = Field(None, description="只返回 ufts 大于该值的档案。用上一轮第一页的 watermark")
+    changed_since: Ufts | None = Field(None, description="只返回 ufts 大于该值的档案；取上一轮第一页的 watermark")
     after: ReadCode | None = Field(None, description="上一页响应的 next（最后一个编码），按编码续读")
     limit: StrictInt | None = Field(None, ge=1, le=500, description="每页条数，1 到 500，缺省 100")
     keys_only: StrictBool | None = Field(None, description="为 true 时每项只返回 code 和 ufts，便于比对删除")
@@ -346,10 +322,7 @@ class ArcGetOut(BaseModel):
     code: Scalar = Field(None, description="档案编码")
     fields: dict[str, Any] | None = Field(
         None,
-        description="EAI 标签名 → 当前值。返回全部有值的标签（含银行账号、联系方式），只去掉口令类列。"
-        "只读档案按表列名返回全部非空列；exchange_rate 返回 code、currency、year、period、day、rate、adjust_rate、mode；"
-        "fa_card 返回与列表项相同的卡片（原值、累计折旧、净值、使用部门 depts 等）；"
-        "operator、role 返回与列表项相同的对象",
+        description="EAI 标签名 → 当前值，去掉口令类列。只读档案按表列名返回全部非空列，特例见档案文档页",
     )
     ufts: Scalar = Field(None, description="只读档案：rowversion 的十进制字符串。没有 rowversion 的档案省略")
     fiscal_year: int | None = Field(None, description="account：读的是这一会计年度（登录日期的年份）的科目")
@@ -365,8 +338,7 @@ class ArcListItem(BaseModel):
     name: Scalar = Field(None, description="名称")
     class_code: Scalar = Field(
         None,
-        description="分类编码（unit 是计量单位组，project 是项目分类，position 是仓库，"
-        "customer_address、customer_inventory、customer_invoice_company 是客户编码，user_define 是自定义项号）。没有分类的档案省略",
+        description="分类编码或所属上级（如 unit 的计量单位组、position 的仓库、两段编码档案的第一段）；没有分类的档案省略",
     )
     ufts: Scalar = Field(
         None, description="rowversion 的十进制字符串。voucher_sign、project、customer_address、customer_invoice_company 为 null"
@@ -424,9 +396,7 @@ class ArcListOut(BaseModel):
     next: Scalar = Field(None, description="下一页的 after。最后一页省略")
     watermark: Scalar = Field(
         None,
-        description="读这一页之前的 MIN_ACTIVE_ROWVERSION()-1。"
-        "整轮读完后，把第一页的 watermark 作为下一轮的 changed_since。"
-        "voucher_sign、project、customer_address、customer_invoice_company、fa_card、operator、role 为 null",
+        description="增量水位：整轮读完后，把第一页的 watermark 作为下一轮的 changed_since。没有 rowversion 的档案为 null",
     )
     fiscal_year: int | None = Field(
         None,

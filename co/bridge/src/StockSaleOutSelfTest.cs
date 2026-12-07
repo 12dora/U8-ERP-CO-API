@@ -16,6 +16,8 @@ namespace U8Co
             Expect("head 08 kept", StockDom.BusType("08") == "其他入库" && StockDom.TemplateId("08") == "67");
             CheckFields(kind);
             CheckRequests(kind);
+            // 库存单据的序列号（StockSn*）。
+            StockSnSelfTest.Run();
         }
 
         static void CheckFields(VoucherKind kind)

@@ -1,0 +1,26 @@
+{
+ "kinds": [
+  {"name": "sale_order", "title": "销售订单", "family": "sa",
+   "ops": {"create": true, "update": true, "delete": true, "verify": true, "close": true, "generate": false},
+   "sources": [],
+   "writable": {
+    "create": {"head": {"exact": ["ccuscode", "cbustype", "cdepcode"], "spans": [{"prefix": "cdefine", "from": 1, "to": 16}]},
+               "lines": {"exact": ["cinvcode", "iquantity"], "spans": []},
+               "required": {"head": ["ccuscode"], "lines": ["cinvcode"]},
+               "lines_min": 1, "lines_max": 200, "line_control": []},
+    "update": null,
+    "generate": {}}},
+  {"name": "dispatch", "title": "发货单", "family": "sa",
+   "ops": {"create": true, "generate": true}, "sources": ["sale_order"],
+   "writable": {"create": null, "update": null,
+    "generate": {"sale_order": {"head": {"exact": ["cmemo"], "spans": []}, "lines": {"exact": ["cwhcode"], "spans": []},
+                 "required": {"head": [], "lines": []}, "lines_min": 0, "lines_max": 200,
+                 "line_control": ["source_line_id", "quantity"]}}}},
+  {"name": "stock_opening", "title": "期初结存", "family": "st", "ops": {"create": true}, "writable": {}}
+ ],
+ "archives": [
+  {"name": "customer", "writable": ["name", "abbrname"], "read_only": false, "updatable": true, "deletable": false}
+ ],
+ "list_kinds": ["sale_order", "dispatch"],
+ "test_only_sites": [{"route": "vouchers/create", "kind": "stock_opening", "text": "测试账套专用"}]
+}

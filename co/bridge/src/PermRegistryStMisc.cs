@@ -1,10 +1,19 @@
 namespace U8Co
 {
-    // PermRegistry 的形态转换单、调拨申请单、盘点单。
-    // 查询 id 取各单据列表（ST_List_0305 / 0324 / 0307）tlbLink 按钮的 ST010501 / ST01130101 / ST010201
+    // PermRegistry 的形态转换单、组装单、拆卸单、调拨申请单、盘点单。
+    // 查询 id 取各单据列表（ST_List_0305 / 0308 / 0309 / 0324 / 0307）tlbLink 按钮的 ST010501 / ST010301 / ST010401 / ST01130101 / ST010201
     // （UFMeta AA_FormButtonAuths，与调拨单的 ST010101 同一取法）。写路由不在这里（同调拨单，只查读取）。
     internal static partial class PermRegistry
     {
+        // 组装单、拆卸单：同形态转换单，仓库、存货都在行上。
+        static PermRule AssemRule(string kind, string title, string auth)
+        {
+            return V(kind, title, A(auth),
+                PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
+                PermObj.B(PermObj.Inventory, "AssemVouchs", "ID", "ID", "cInvCode"),
+                PermObj.B(PermObj.Warehouse, "AssemVouchs", "ID", "ID", "cWhCode"));
+        }
+
         static PermRule[] StMiscRules()
         {
             return new PermRule[]
@@ -14,6 +23,8 @@ namespace U8Co
                     PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "AssemVouchs", "ID", "ID", "cInvCode"),
                     PermObj.B(PermObj.Warehouse, "AssemVouchs", "ID", "ID", "cWhCode")),
+                AssemRule("assembly", "组装单", "ST010301"),
+                AssemRule("disassembly", "拆卸单", "ST010401"),
                 // 调拨申请单：同调拨单，调出、调入两个仓库都要有权限；部门在 U8 里常为空，按可空列处理。
                 V("transfer_request", "调拨申请单", A("ST01130101"),
                     PermObj.H(PermObj.Warehouse, "cOWhCode"), PermObj.H(PermObj.Warehouse, "cIWhCode"),
@@ -28,7 +39,14 @@ namespace U8Co
                 V("position_adjust", "货位调整单", A("ST010807"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),
-                    PermObj.B(PermObj.Inventory, "AdjustPVouchs", "ID", "ID", "cInvCode"))
+                    PermObj.B(PermObj.Inventory, "AdjustPVouchs", "ID", "ID", "cInvCode")),
+                // 领料申请单：查询 ST011901（ST_List_0413 的 tlbLink）；表头没有仓库，存货在行上；
+                // 行上仓库、表头部门、业务员、收发类别都可空。
+                V(MaterialApp.KindName, "领料申请单", A("ST011901"),
+                    PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
+                    PermObj.Opt(PermObj.RdStyle, "cRdCode"),
+                    PermObj.B(PermObj.Inventory, "MaterialAppVouchs", "ID", "ID", "cInvCode"),
+                    PermObj.BOpt(PermObj.Warehouse, "MaterialAppVouchs", "ID", "ID", "cWhCode"))
             };
         }
     }

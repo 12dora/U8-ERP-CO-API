@@ -97,7 +97,6 @@ def test_openapi_documents_cash_items() -> None:
     spec = _spec()
     for path in (_VOUCHER, _PROC):
         op = spec["paths"][path]["post"]
-        assert "cash_items" in op["description"], path
         ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
         prop = spec["components"]["schemas"][ref]["properties"]["cash_items"]
         assert "现金流量项目数据来源" in prop["description"], path

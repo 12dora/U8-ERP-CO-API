@@ -42,6 +42,9 @@ namespace U8Co
                     return new ColScope("", SaleInvoice);
                 case "customer_churn":
                     return new ColScope("", Join(SaleInvoice, SaleStat), SaleStat);
+                case "sales_margin":
+                    // 收入来自销售发票，成本来自销售出库单：两边的字段权限对象并用。
+                    return new ColScope("", Join(SaleInvoice, PermColumnMap.SaleOut));
                 case "receipts_payments":
                     return new ColScope("", PermColumnMap.BodyText(item, "side") == "ap" ? Payments : Receipts);
                 default:

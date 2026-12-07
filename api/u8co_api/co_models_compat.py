@@ -9,64 +9,24 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 
 _FORBID = ConfigDict(extra="forbid")
 _OUT = ConfigDict(extra="allow")
 
-STATUS_SUMMARY = "U8 兼容性自检状态"
-CHECK_SUMMARY = "U8 兼容性自检（立即检查）"
+STATUS_SUMMARY = "查看兼容性自检状态"
+CHECK_SUMMARY = "立即做兼容性自检"
 
-_SUMMARY_HELP = (
-    "整体状态：pending（服务器侧探测还没跑完）、unknown（探测失败）、drift（任一处与已接受的基线不同）、"
-    "no_baseline（还没有基线）、ok"
+_SUMMARY_HELP = "整体状态：pending、unknown、drift、no_baseline 或 ok；drift 表示与已接受的基线不同"
+
+STATUS_HELP = (
+    "读取桥最近一次兼容性自检的结果，不登录 U8、不占许可点数，只告警不拦读写。"
+    "请求体只有可选的 detail；databases 与差异只含调用方被授权的账套的库。"
 )
 
-_READ_FORM = (
-    "桥把当前环境的 COM 签名、组件与程序集文件、EAI 报文文件、已装补丁和账套库结构，与上次接受的基线比较，"
-    "给出每一项的差异；只告警，不拦任何读写"
-)
-
-STATUS_HELP = op_doc(
-    "读取桥最近一次兼容性自检的结果，不登录 U8。",
-    ("用法", (_READ_FORM, "请求体只有可选的 detail；为 true 时另给 inventory（各范围当前的清单；响应过大时桥省略账套库的清单并带 inventory_truncated）")),
-    (
-        "规则",
-        (
-            "不需要账套和口令，桥不登录 U8，不占许可点数",
-            "服务器侧探测在桥启动时和每隔 compatIntervalMinutes 分钟各跑一次；账套库结构在每个账套库当天第一次业务登录时顺带探测",
-            "changes 最多 200 条，超出时 changes_truncated 为 true（服务器范围的标志，与本调用方看得到几条无关）",
-            "基线由运维在桥上用命令 --compat-accept 接受，不会自动更新",
-            "配了按账套分流的桥（U8CO_BRIDGE_ROUTES_FILE）时只查缺省桥",
-        ),
-    ),
-    (
-        "权限",
-        (
-            "任何有读权限的调用方；服务器范围的各段和 summary 都能看",
-            "databases、账套库范围的 changes 和 inventory 里的账套库清单只含调用方被授权的账套的库：除 UFSystem 外，"
-            "每个库都要有明确的 acc 且在调用方被授权的账套里，没有 acc 的库不给",
-            "UFSystem 是服务器范围的系统库，按库名（不分大小写）认，不看桥附带的 acc；调用方至少被授权一个账套即可见，"
-            "响应里它的 acc、year 一律为 null",
-        ),
-    ),
-    ("错误", ("桥不可达：503 unavailable",)),
-)
-
-CHECK_HELP = op_doc(
-    "立即做一次兼容性自检，含本账套库的结构探测。",
-    ("用法", (_READ_FORM, "请求体同其他读路由：账套、操作员、口令，可选 year、date")),
-    (
-        "规则",
-        (
-            "与普通读请求一样登录一次 U8，占一个许可点数",
-            "结果同 compat/status，但账套库（databases、账套库范围的 changes）只含这次登录的账套的库和服务器范围的库",
-            "只读账套也可调用，不要求写入策略放行，不带幂等键",
-        ),
-    ),
-    ("权限", ("操作员须是该账套的账套主管，否则 403",)),
-    ("错误", ("探测超过预算：503 busy_timeout，可以稍后重试",)),
+CHECK_HELP = (
+    "立即做一次兼容性自检，含本账套库的结构探测，登录一次 U8。"
+    "操作员须是该账套的账套主管，否则 403；探测超时返回 503 busy_timeout。"
 )
 
 

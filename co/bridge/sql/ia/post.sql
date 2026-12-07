@@ -1,6 +1,6 @@
 -- U8 存货核算 正常单据记账。由桥在请求连接、请求事务里整批执行（不分 GO）；参数取自调用方先建好的 #ia_args
 -- （y、m、keep_date、accounter、on_uncosted）。拒绝时 THROW 50000–50099，桥按编号转成 409。
--- 依据：测试账套实测（回滚事务），见 docs/api-reference.md「存货核算记账与期末处理」。
+-- 依据：测试账套实测（回滚事务），见 docs/ref/period/ia.md。
 -- 单据记账（按 U8 界面执行的 SQL 重建）. ONE batch. No GO.
 -- Caller wraps BEGIN TRAN on one connection.
 SET NOCOUNT ON;

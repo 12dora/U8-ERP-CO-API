@@ -13,16 +13,8 @@ DIGEST_MAX = 500
 Period = Annotated[StrictInt, Field(ge=1, le=12)]
 
 GL_DIGEST_HELP = (
-    "按会计期间列出每张凭证的指纹，供事件服务发现凭证变化。\n\n"
-    "**用法**\n"
-    "- 可发现新增、删除、审核、出纳签字、记账、作废和修改（GL_accvouch 没有 rowversion）\n"
-    "- 翻页：next 放进 after，响应的 periods 原样放进请求\n\n"
-    "**规则**\n"
-    "- periods 省略时取该年度全部未结账期间（GL_mend.bflag=0，1 到 12 期）\n"
-    "- 另加最近 closed_periods 个已结账期间（缺省 1）\n"
-    "- 只在一个年度里取：上年仍未结账的期间、跨年的上年 12 月要显式给 fiscal_year 和 periods\n"
-    "- fingerprint 是 SHA-256，取 SUM(md)、SUM(mc)、行数、MAX(i_id)、制单人、审核人、出纳、"
-    "记账人、记账标志、作废标志"
+    "按会计期间列出每张凭证的指纹，供事件服务发现凭证新增、删除、审核、记账、作废和修改。periods "
+    "省略时取该年度全部未结账期间；翻页时把 next 放进 after。"
 )
 
 

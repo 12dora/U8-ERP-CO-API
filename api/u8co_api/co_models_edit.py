@@ -8,156 +8,88 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from u8co_api.co_edit_dispatch_add import check_dispatch_adds
 from u8co_api.co_edit_qm import check_qm_update
-from u8co_api.co_gen_source import (
-    QM_IN_LINES,
-    SourceType,
-    check_arrival,
-    check_arrival_in,
-    check_invoice,
-    check_product_in,
-    check_qm_in,
-    lines_optional,
-    source_of,
-)
+from u8co_api.co_gen_source import SourceType, lines_optional, source_of
+from u8co_api.co_gen_special import check_special
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
 from u8co_api.co_models_gen_row import check_gen_row
 from u8co_api.co_gen_qm import QM_GEN_KINDS, check_qm_gen
-from u8co_api.co_gen_qm_merge import MERGE_RULES_HELP, SOURCE_IDS_HELP, SOURCE_IDS_OUT_HELP, check_qm_merge
+from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
-from u8co_api.co_gen_sale_invoice import SOURCES_HELP, CoInvSource, check_invoice_lines, check_invoice_sources
+from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
 from u8co_api.co_gen_sale_out import check_sale_out
-from u8co_api.co_gen_sale_return import check_apply_update, check_sale_return
+from u8co_api.co_gen_sale_return import check_apply_update
 from u8co_api.co_gen_mo import check_mo_gen
 from u8co_api.co_gen_transfer import check_transfer_gen
 from u8co_api.co_models_mo import CoMoCreatedLine
 from u8co_api.co_models_bom import CoBomComponent, check_bom_update
 from u8co_api.co_models import Cell, CoAuth, CoDocState, LineCell, nested_cells, nested_head
+from u8co_api.co_models_banned import BANNED as _BANNED
 from u8co_api.co_models_dry import DryRunFlag
-from u8co_api.co_models_edit_help import (
-    GENERATE_HEAD_HELP,
-    GENERATE_ID_HELP,
-    GENERATE_LINES_HELP,
-    GENERATE_SOURCE_HELP,
-    GENERATE_TYPE_HELP,
-    UPDATE_HEAD_HELP,
-    UPDATE_LINES_HELP,
-    UPDATE_TYPE_HELP,
-)
+from u8co_api import co_models_edit_help as text
 from u8co_api.co_models_mo_update import check_mo_update
 from u8co_api.co_models_wf import CoLoadState
 from u8co_api.co_models_stock_opening import refuse_no_update
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
+from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_edit_pins import check_update_pins
 from u8co_api.co_stmisc import check_stmisc_lines
 
 _OUT = ConfigDict(extra="ignore")
 _ID_MAX = 2147483647
-_CLOSE_TYPE = "可关闭或打开的单据类型：销售订单、采购订单"
-# 请购单只能整单关闭或打开。
-_CLOSE_TYPE += "、请购单（只能整单，不带 line_ids）"
 # 期初结存单（stock_opening）不能修改（U8 的期初单一张一行），API 层直接 400，与桥同文（refuse_no_update）。
-# 生单来的单据（不能新增行，数量只能减少）和应收应付（手工单，可增删行）。只改未审核的单据，见 docs/api-reference.md §8。
+# 生单来的单据（不能新增行，数量只能减少）和应收应付（手工单，可增删行）。只改未审核的单据，见 docs/guide/vouchers.md#update。
 # 销售出库单不在这里拒绝新增行——来源库存的（未启用销售管理的账套）可增删行，来源发货单的由桥拒绝。
 # 发货单可以新增参照来源销售订单的行（co_edit_dispatch_add.check_dispatch_adds），不在这里。
 _NO_ADD = tuple("sale_return sale_invoice product_in material_out arrival purchase_return purchase_invoice".split())
-# 生产订单按行关闭或打开（id 是 MoId，line_ids 是 MoDId）。
-_CLOSE_TYPE += "、生产订单（id 为 MoId，line_ids 为 MoDId）"
-# 到货单整单或按行关闭、打开（只限已审核的蓝字到货单，line_ids 为 Autoid）。
-_CLOSE_TYPE += "、到货单（line_ids 为 Autoid）"
+_NO_ADD += ("arrival_reject",)
 _SKIP_ADD = frozenset({"op"})
 _SKIP_UPDATE = frozenset({"op", "line_id"})
 _DELETE_KEYS = frozenset({"op", "line_id"})
 _SKIP_GEN = frozenset({"source_line_id", "quantity"})
-# 与桥 Json.Blocked 一致：公共保留名，再加该单据的主键、单号、审核人和审核日期。
-_LISTED = frozenset(
-    {
-        "id", "autoid", "poid", "dlid", "isosid", "idlsid", "iposid", "cbsysbarcode", "code", "editprop", "ufts",
-        "maker", "cmaker", "verifier", "cverifier", "chandler", "cscloser", "ifhquantity", "ikpquantity",
-        "foutquantity"
-    }
-)
 UpdateType = Literal[
     "sale_order", "purchase_order", "other_in", "other_out", "transfer", "purchase_in", "purchase_requisition",
     "dispatch", "sale_return", "sale_invoice", "sale_out", "product_in", "material_out", "arrival",
-    "purchase_return", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill",
-    # 供应商退款、客户退款（同收付款单，ArapEdit）
-    "ap_refund", "ar_refund",
-    "bom",
+    # 到货拒收单（arrival_reject）同采购退货单：数量只能减少
+    "purchase_return", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "arrival_reject",
+    # 供应商退款、客户退款（同收付款单，ArapEdit）；物料清单
+    "ap_refund", "ar_refund", "bom",
     # 生产订单（U8API MOrderUpdate）
     "production_order",
-    # 形态转换单、调拨申请单（盘点单不开修改）；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）
-    "shape_change", "transfer_request", "position_adjust", "sale_return_apply",
+    # 形态转换单、调拨申请单（盘点单不开修改）；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）；
+    # 组装单、拆卸单（同形态转换单，改完按整单复核套件 / 散件）
+    "shape_change", "transfer_request", "position_adjust", "sale_return_apply", "assembly", "disassembly",
+    # 领料申请单（未审核、未关闭、没有材料出库）；销售报价单（未审核，行可增删改）
+    "material_app", "sale_quote",
     # 检验单、其他报检单（QmEdit，只收 head）
     "qm_incoming_check", "qm_product_check", "qm_other_check", "qm_other_inspect",
     # 不良品处理单（QmRejEdit：表头日期与自定义项，处理行可增删改）
     "qm_incoming_reject", "qm_product_reject",
 ]
 CloseType = Literal[
-    "sale_order", "purchase_order", "purchase_requisition", "production_order",
-    # 到货单（PuArrClose）
-    "arrival",
+    # 到货单走 PuArrClose
+    "sale_order", "purchase_order", "purchase_requisition", "production_order", "arrival",
 ]
 GenerateType = Literal[
     "dispatch", "sale_out", "purchase_in", "sale_invoice",
     "material_out", "product_in", "purchase_invoice", "arrival",
-    # 采购退货单（红字到货单）
-    "purchase_return",
+    # 采购退货单（红字到货单）、到货拒收单（参照蓝字到货单）
+    "purchase_return", "arrival_reject",
     # 退货单（红字发货单）
     "sale_return",
     # 报检单（QM01 ← 到货单，QM02 ← 生产订单）、检验单（QM03 ← QM01，QM04 ← QM02）
-    "qm_incoming_inspect", "qm_product_inspect",
-    "qm_incoming_check", "qm_product_check",
+    "qm_incoming_inspect", "qm_product_inspect", "qm_incoming_check", "qm_product_check",
     # 不良品处理单（QM05 ← QM03，QM06 ← QM04）；其他检验单（QM15 ← QM11）
     "qm_incoming_reject", "qm_product_reject", "qm_other_check",
     # 调拨单参照调拨申请单；采购结算单参照采购发票（整张发票自动结算）
     "transfer", "purchase_settle",
-    # 生产订单参照销售订单（ATO 模型存货）
-    "production_order",
+    # 生产订单参照销售订单（ATO 模型存货）；销售订单参照销售报价单
+    "production_order", "sale_order",
+    # 领料申请单参照生产订单（子件 AllocateId）
+    "material_app",
 ]
 # 检验单表头可带 items（检验项目列表），其余值不能嵌套（nested_head 把关）。
 GenHead = dict[str, Cell | list[dict[str, Cell]]]
 LineId = Annotated[int, Field(strict=True, gt=0, le=_ID_MAX)]
-
-
-def _ban(*extra: str) -> frozenset[str]:
-    return _LISTED | {item.lower() for item in extra}
-
-
-_BANNED = {
-    "sale_order": _ban("ID", "cSOCode", "cVerifier", "dverifydate"),
-    "purchase_order": _ban("POID", "cPOID", "cVerifier", "cAuditDate"),
-    "other_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    "other_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    "transfer": _ban("ID", "cTVCode", "cVerifyPerson", "dVerifyDate"),
-    # 形态转换单、调拨申请单。
-    "shape_change": _ban("ID", "cAVCode", "cVerifyPerson", "dVerifyDate"),
-    "transfer_request": _ban("ID", "cTVCode", "cVerifyPerson", "dVerifyDate"),
-    # 货位调整单（主键、单号、审核人、审核日期）。
-    "position_adjust": _ban("Id", "cVouchCode", "chandler", "dVeriDate"),
-    "dispatch": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),
-    "sale_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    "purchase_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    "sale_invoice": _ban("SBVID", "cSBVCode", "cChecker", "dverifydate"),
-    "material_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    "product_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    # 采购发票的表头走 co_gen_source 的白名单，这里只管明细；cPBVCode 不能进禁用名单。
-    "purchase_invoice": _ban("PBVID", "cVerifier", "cAuditDate"),
-    "arrival": _ban("ID", "cCode", "cverifier", "cAuditDate"),
-    # 采购退货单，表头另走到货单白名单（check_arrival）。
-    "purchase_return": _ban("ID", "cCode", "cverifier", "cAuditDate"),
-    # 退货单，表头表体另走 check_sale_return 白名单。
-    "sale_return": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),
-    # 请购单。
-    "purchase_requisition": _ban("ID", "cCode", "cVerifier", "cAuditDate"),
-    # 应收应付修改。与桥 Json.Blocked 一致（Kinds 的主键、单号、审核人、审核日期）。
-    "ar_receipt": _ban("iID", "cVouchID", "cCheckMan", "dverifydate"),
-    "ap_payment": _ban("iID", "cVouchID", "cCheckMan", "dverifydate"),
-    "ar_bill": _ban("Auto_ID", "cVouchID", "cCheckMan", "dverifydate"),
-    "ap_bill": _ban("Auto_ID", "cVouchID", "cCheckMan", "dverifydate"),
-    # 供应商退款、客户退款（Ap_CloseBill，同收付款单）。
-    "ap_refund": _ban("iID", "cVouchID", "cCheckMan", "dverifydate"),
-    "ar_refund": _ban("iID", "cVouchID", "cCheckMan", "dverifydate"),
-}
 
 
 def _reserved(key: str, banned: frozenset[str]) -> bool:
@@ -250,16 +182,16 @@ def _refuse_out_head(head: dict[str, Cell] | None) -> None:
 
 
 class CoUpdateIn(CoAuth):
-    type: UpdateType = Field(..., description=UPDATE_TYPE_HELP)
+    type: UpdateType = Field(..., description=text.UPDATE_TYPE_HELP)
     id: int = Field(..., gt=0, le=_ID_MAX, description="单据主键，1 到 2147483647")
     head: GenHead | None = Field(
         None,
-        description=UPDATE_HEAD_HELP,
+        description=text.UPDATE_HEAD_HELP,
     )
     lines: list[dict[str, LineCell]] | None = Field(
         None,
         max_length=200,
-        description=UPDATE_LINES_HELP,
+        description=text.UPDATE_LINES_HELP,
     )
     dry_run: DryRunFlag = False
 
@@ -283,7 +215,8 @@ class CoUpdateIn(CoAuth):
             return self
         if self.head:
             _blocked(list(self.head), self.type)
-        check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单、发货单表头 chdefineN（co_edit_pins）
+        check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单，发货单、销售出库单表头 chdefineN（co_edit_pins）
+        check_quote_update(self.type, self.head, self.lines)  # 销售报价单的字段名单、日期、数量（co_sale_quote）
         if self.lines:
             _check_rows(self.lines, self.type)
             check_dispatch_adds(self.type, self.lines)  # 发货单新增行
@@ -292,7 +225,7 @@ class CoUpdateIn(CoAuth):
 
 
 class CoCloseIn(CoAuth):
-    type: CloseType = Field(..., description=_CLOSE_TYPE)
+    type: CloseType = Field(..., description=text.CLOSE_TYPE_HELP)
     id: int = Field(..., gt=0, le=_ID_MAX, description="单据主键，1 到 2147483647")
     action: Literal["close", "open"] = Field(..., description="close 关闭，open 打开")
     line_ids: list[LineId] | None = Field(
@@ -327,6 +260,7 @@ class CoCloseIn(CoAuth):
         return self
 
 
+
 # 只收 head、lines 的生单目标（调拨单、生产订单），按类型分发，避免 _checked 再加分支。
 _HEAD_LINE_GEN = {
     "transfer": check_transfer_gen,  # 调拨单参照调拨申请单（co_gen_transfer）
@@ -335,26 +269,30 @@ _HEAD_LINE_GEN = {
 
 
 class CoGenerateIn(CoAuth):
-    type: GenerateType = Field(..., description=GENERATE_TYPE_HELP)
+    type: GenerateType = Field(..., description=text.GENERATE_TYPE_HELP)
     # 销售发票参照多张发货单时用 sources 代替 id + lines（co_gen_sale_invoice），
     # 产品检验单合并检验用 source_ids 代替 id（co_gen_qm_merge）；其余一律必填。
-    id: int | None = Field(None, gt=0, le=_ID_MAX, description=GENERATE_ID_HELP)
+    id: int | None = Field(None, gt=0, le=_ID_MAX, description=text.GENERATE_ID_HELP)
     source_type: SourceType | None = Field(
         None,
-        description=GENERATE_SOURCE_HELP,
+        description=text.GENERATE_SOURCE_HELP,
     )
     head: GenHead | None = Field(
         None,
-        description=GENERATE_HEAD_HELP,
+        description=text.GENERATE_HEAD_HELP,
     )
     lines: list[dict[str, Cell]] | None = Field(
         None,
         max_length=200,
-        description=GENERATE_LINES_HELP,
+        description=text.GENERATE_LINES_HELP,
     )
-    sources: list[CoInvSource] | None = Field(None, min_length=1, max_length=200, description=SOURCES_HELP)
-    source_ids: list[int] | None = Field(None, min_length=2, max_length=20, description=SOURCE_IDS_HELP)
-    merge_rules: list[str | int] | None = Field(None, min_length=1, max_length=1, description=MERGE_RULES_HELP)
+    sources: list[CoInvSource] | None = Field(
+        None, min_length=1, max_length=200, description=text.GENERATE_SOURCES_HELP
+    )
+    source_ids: list[int] | None = Field(None, min_length=2, max_length=20, description=text.GENERATE_SOURCE_IDS_HELP)
+    merge_rules: list[str | int] | None = Field(
+        None, min_length=1, max_length=1, description=text.GENERATE_MERGE_RULES_HELP
+    )
     dry_run: DryRunFlag = False
 
     @field_validator("sources", mode="before")
@@ -402,7 +340,7 @@ class CoGenerateIn(CoAuth):
         if self.lines is not None or not lines_optional(self.type, source):  # 参照到货单的采购入库 lines 可省
             _need_lines(self.lines, self.type)
         check_invoice_lines(self.type, source, self.lines, self.head)  # 扩展自定义项、isum（co_gen_sale_invoice）
-        _check_special(self.type, source, self.head, self.lines or [])
+        check_special(self.type, source, self.head, self.lines or [])  # 按目标、来源的专用名单（co_gen_special）
         return self
 
     def _source_row(self, row: dict[str, Cell], seen: set[int]) -> None:
@@ -425,21 +363,6 @@ class CoGenerateIn(CoAuth):
             check_red_sale_invoice(self.head, self.lines)
             return True
         return False
-
-
-def _check_special(kind: str, source: str, head: dict[str, Cell] | None, lines: list[dict[str, Cell]]) -> None:
-    if kind == "purchase_invoice":
-        check_invoice(head, lines)
-    if kind in ("arrival", "purchase_return"):
-        check_arrival(head, lines)
-    if source in QM_IN_LINES:
-        check_qm_in(head, lines, source)
-    if lines_optional(kind, source):
-        check_arrival_in(head, lines)
-    if kind == "sale_return":
-        check_sale_return(head, lines)
-    if kind == "product_in":
-        check_product_in(source, lines)
 
 
 class CoEditOut(BaseModel):
@@ -466,7 +389,7 @@ class CoGenerateOut(CoEditOut):
     source_type: str = Field(description="来源单据类型")
     source_id: int = Field(description="来源单据主键")
     ids: list[int] | None = Field(None, description="销售出库按仓库拆成多张时，全部新单据主键")
-    source_ids: list[int] | None = Field(None, description=SOURCE_IDS_OUT_HELP)
+    source_ids: list[int] | None = Field(None, description="多来源生单时的全部来源主键，按请求顺序；source_id 是第一个")
     wf: CoGenWf | None = Field(None, description="检验单、不良品处理单：新单据的审批流状态（未提交）。其它类型省略")
     items: int | None = Field(None, description="检验单：保存后的检验项目行数。其它类型省略")
     settle_date: str | None = Field(None, description="采购结算单：结算日期（即本次的 U8 登录日期）。其它类型省略")

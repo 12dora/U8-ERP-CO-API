@@ -8,10 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, StrictInt, StrictStr, field_validator, model_validator
 
-from u8co_api.co_doctext import TEST_ONLY_GATE
 from u8co_api.co_models import _ID_MAX, CoAuth
 from u8co_api.co_models_arap_proc import (
-    DRY_ROLLBACK_NOTE,
     ProcLineIn,
     _cents,
     _check_lines,
@@ -37,60 +35,10 @@ _OP_FIELDS = (
 _AP_OPS = ("settle", "return")
 AP_OPS_REFUSED = "应付票据只支持结算（settle）、退回（return），贴现、背书请在 U8 客户端处理"
 
-PROC_SUMMARY = "票据处理"
+PROC_SUMMARY = "处理票据"
 PROC_HELP = (
-    "应收（应付）票据的结算、贴现、背书、退回，对应 U8 应收（应付）款管理「票据管理」里的票据处理。\n\n"
-    "**用法**\n\n"
-    "| op | 处理 | 处理方式 | 应收票据处理号 | 应付票据处理号 |\n"
-    "| --- | --- | --- | --- | --- |\n"
-    "| settle | 托收 / 结算 | 9A | PJJAR… | PJJAP… |\n"
-    "| discount | 贴现 | 9D | PJTAR… | 不支持（400） |\n"
-    "| endorse | 背书冲应付 | 9E | PJBAR… | 不支持（400） |\n"
-    "| return | 退回 | 9C | CLAR… | CLAP… |\n\n"
-    "- amount 可小于余额（部分处理）；分包票据省略时取第一段可用区间\n"
-    "- sub_start / sub_end 每个号 0.01 元，同时给 amount 时须一致\n"
-    "- 各 op 只收自己的字段：退回不收 bank_*、贴现、背书的字段\n"
-    "- 贴现净额 = 金额 + interest - expense，须大于 0\n"
-    + DRY_ROLLBACK_NOTE
-    + "- 预演退回时 U8 取过的应收单号不退，真做时会跳号\n\n"
-    "**规则**\n"
-    "- 处理日期就是登录日期 date：须在应收（背书另查应付）未结账的期间内，不早于签发、收票日期\n"
-    "- U8 的处理窗体没有可调用的组件，桥按该窗体执行的 SQL 写（实测核对）\n"
-    "- 一个事务里写票据处理行 AP_Note_Sub、票据余额、往来明细、分包票据的可用子票区间，提交前后核对\n"
-    "- 背书：同时冲被背书供应商的应付单据\n"
-    "- 退回（return）：\n"
-    "  - 把票据或分包票据的全部可用子票区间退还客户\n"
-    "  - 经 U8 应收单组件另生成一张应收单 R0 重新挂应收，主键、单号由 U8 分配（响应 r0_id、r0_code）\n"
-    "  - 应收单的往来单位是票据的客户，科目是登记收款单的应收控制科目\n"
-    "  - 保存后补写处理标记、余额 0 和审核人；没有审核行，不能经 vouchers/verify 审核、弃审\n"
-    "  - 缺省摘要「退回{客户名称}电子承兑」；登记时的收款单不动\n"
-    "- 应付票据结算（PJJAP…）：往来明细记借方，银行在贷方\n"
-    "- 应付票据退回（CLAP…）：退还供应商，另生成应付单 P0（响应 p0_id、p0_code），科目是登记付款单的应付控制科目\n\n"
-    "**限制**\n"
-    "- 应付票据只收 settle、return；discount、endorse 400\n"
-    "- 应付票据写入是第二级写入，只在测试账套上验证过\n" + TEST_ONLY_GATE + "\n"
-    "**权限**\n\n"
-    "| 操作 | 应收票据 | 应付票据 |\n"
-    "| --- | --- | --- |\n"
-    "| 结算 | AR240203 / AR240201 | AP240203 / AP240201 |\n"
-    "| 贴现 | AR240205 | — |\n"
-    "| 背书 | AR240206 | — |\n"
-    "| 退回 | 「票据退票」AR240207 或「票据转出」AR240202 | 「票据转出」AP240202 |\n\n"
-    "- 都另收票据录入 AR0504（应付票据 AP0504）\n"
-    "- 数据权限：应收票据按票据的客户、部门、业务员，背书另按每张应付单据；应付票据按供应商\n\n"
-    "**错误**\n"
-    "- 404 not_found：票据、科目或供应商不存在\n"
-    "- 409 state_mismatch：外币票据、已换票、已退回、余额为 0 或不足\n"
-    "- 409 state_mismatch：不是分包票据却给了子票区间、区间不可用\n"
-    "- 409 state_mismatch：登记生成的收款单未审核（先 vouchers/verify）\n"
-    "- 409 state_mismatch：退回日期早于票据已有的处理、分包票据没有退回全部可用区间\n"
-    "- 409 state_mismatch：取不到应收控制科目或应收单模板、科目不是末级银行科目\n"
-    "- 409 state_mismatch：期间已结账、票据在 U8 客户端被占用等\n"
-    "- 409 u8_rejected：核对不符，已回滚\n"
-    "- 504 outcome_unknown：提交后回读不符；先按处理号核对，不要直接重试\n\n"
-    "**相关**\n"
-    "- 撤销：arap/process/cancel（按处理号；退回的应收单已被核销等引用时 409）\n"
-    "- 制单：arap/process/voucher（贴现可给 expense_code）"
+    "应收（应付）票据的结算、贴现、背书、退回，返回处理号供取消、制单使用。"
+    "应付票据只收 settle、return，默认关闭且只对测试账套开放。"
 )
 
 

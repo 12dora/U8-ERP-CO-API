@@ -27,7 +27,11 @@ namespace U8Co
                 {
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
-                return StockMsg.Loaded(kind, id, heads[0], Rows.FromDom(loaded.Body, 501));
+                ApiResult result = StockMsg.Loaded(kind, id, heads[0], Rows.FromDom(loaded.Body, 501));
+                // 销售出库单：并入扩展自定义项（rdrecord32_extradefine 表头 chdefine*、rdrecords32_extradefine 表体 cbdefine*）。
+                result = SaleExtraRead.Find(kind) == null ? result : SaleExtraRead.MergeLoad(ctx.Conn, kind, id, result);
+                // 七类入出库、调拨单：每行并入序列号 serials（StockSnRead）。
+                return StockSnRead.MergeLoad(ctx.Conn, kind, id, result);
             }
             finally
             {
@@ -107,6 +111,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持新增");
             }
+            StockSnSave.Precheck(ctx, kind, lines);  // 序列号预检在取单号之前
             object co = null;
             object domH = null;
             object domB = null;
@@ -126,7 +131,8 @@ namespace U8Co
                 StockDom.SetHeadValue(domH, codeAttr, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                StockCall.RunCo(ctx, co, "Insert", args, refs, null);
+                // 明细行带 serials 时同一事务里经 U8 序列号组件保存（StockSnSave）。
+                StockCall.RunAt(ctx, co, StockSnSave.Wrap(ctx, kind, lines, StockCall.AtFor("Insert", args, refs, null)));
                 return Inserted(ctx, kind, code, args[6]);
             }
             finally
@@ -324,9 +330,9 @@ namespace U8Co
             try
             {
                 conn = ctx.OpenFresh();
-                // 形态转换单与组装、拆卸同表，按单号找时只认 cVouchType='15'。
-                string sql = "select " + kind.IdColumn + " from " + kind.HeadTable
-                    + " where " + kind.CodeColumn + "=?" + (kind.StType == "15" ? " and cVouchType=N'15'" : "");
+                // 形态转换、组装、拆卸同表，按单号找时只认本类型的 cVouchType（单据类型是常量短码）。
+                string sql = "select " + kind.IdColumn + " from " + kind.HeadTable + " where " + kind.CodeColumn + "=?"
+                    + (StockMisc.Assem(kind.StType) ? " and cVouchType=N'" + kind.StType + "'" : "");
                 List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { no }, 2);
                 if (rows == null || rows.Count != 1)
                 {

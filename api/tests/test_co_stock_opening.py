@@ -118,5 +118,5 @@ def test_openapi_lists_stock_opening() -> None:
     for model in ("CoLoadIn", "CoCreateIn", "CoDeleteIn", "CoVoucherVerifyIn", "CoVoucherListIn"):
         assert _KIND in schemas[model]["properties"]["type"]["enum"], model
     assert _KIND not in schemas["CoUpdateIn"]["properties"]["type"]["enum"]
-    assert "期初结存单" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_stock_opening" in schemas  # 文档里的按类型请求体分支
     assert {"docs", "count", "date"} <= set(schemas["CoCreateOut"]["properties"])

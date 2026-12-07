@@ -7,7 +7,7 @@ namespace U8Co
     //   9I / 9J：收付款单行 iRAmt* 加回（同 U8 取消核销的加回）、应收应付单 iRAmount* 加回 借+贷、发票累计核销
     //   （ArapUnwriteoffBill，同 9P 那段）、再按处理方式和处理号删两边（不带 cflag）；
     //   BZ：成对 ± 行各单据净额为 0，余额不动，删本侧（带 cflag 或代理进口，同 9P 的删除原句）；
-    //   9N（红票对冲）：应收应付单 iRAmount* 加回 -(借+贷)（BillRedSql）、发票累计按处理行原样加回（ArapRedSql）、删本侧同 BZ。
+    //   9N（红票对冲）：应收应付单 iRAmount* 按表头金额 iAmount_f 的符号加回 |借+贷|（BillRedSql）、发票累计按处理行原样加回（ArapRedSql）、删本侧同 BZ。
     // 按处理号读都带 cProcStyle（索引 HXZD 是 cProcStyle, cCancelNo, cFlag 的前缀，能定位）。
     internal static class ProcCancelSql
     {
@@ -36,13 +36,55 @@ namespace U8Co
             + "from {D} d where d.cProcStyle=? and d.cCancelNo=? and d.cCoVouchType in (N'R0',N'P0') "
             + "group by d.cCoVouchType, d.cCoVouchID) x on v.cVouchType=x.t and v.cVouchID=x.c and v.cFlag=?";
 
-        // 红票对冲（9N）的应收单 / 应付单加回 -(借+贷)；其余同 BillSql。
-        const string BillRedSql = "update v set iRAmount_f=v.iRAmount_f-x.f, iRAmount=v.iRAmount-x.n, "
-            + "iRAmount_s=case when v.iAmount_f<>0 then v.iAmount_s*(v.iRAmount_f-x.f)/v.iAmount_f else v.iRAmount_f-x.f end "
+        // 红票对冲（9N）的应收单 / 应付单：对冲让表头余额的绝对值减少了本次金额（ArapRed 的核对），取消时按表头金额 iAmount_f
+        // 的符号加回 |借+贷|。蓝字一侧的处理行为负、红字一侧为正，原来一律加回 -(借+贷) 对红字应收单（表头金额为正）方向反了
+        // （测试账套实测：红字应收单对冲后取消，表头余额又减了一次）。其余同 BillSql。表头金额为 0 或空时闸门已拒绝
+        // （ArapProcCancelGate.HeadBefore），这里的 isnull 只是兜底：不会把 NULL 写进余额。
+        const string BillRedSql = "update v set iRAmount_f=v.iRAmount_f+sign(isnull(v.iAmount_f,0))*abs(x.f), "
+            + "iRAmount=v.iRAmount+sign(isnull(v.iAmount_f,0))*abs(x.n), "
+            + "iRAmount_s=case when v.iAmount_f<>0 then v.iAmount_s*(v.iRAmount_f+sign(isnull(v.iAmount_f,0))*abs(x.f))/v.iAmount_f "
+            + "else v.iRAmount_f end "
             + "from Ap_Vouch v inner join (select d.cCoVouchType as t, d.cCoVouchID as c, "
             + "sum(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0)) as f, sum(isnull(d.iDAmount,0)+isnull(d.iCAmount,0)) as n "
             + "from {D} d where d.cProcStyle=? and d.cCancelNo=? and d.cCoVouchType in (N'R0',N'P0') "
             + "group by d.cCoVouchType, d.cCoVouchID) x on v.cVouchType=x.t and v.cVouchID=x.c and v.cFlag=?";
+
+        // 应收单 / 应付单表头（带锁）：余额 iRAmount_f 和金额 iAmount_f 一起读（空按 0）。参数 (类型, 单号, 账)。
+        const string BillHeadSql = "select {rem} as rem, {amt} as amt from Ap_Vouch v with (UPDLOCK, HOLDLOCK) "
+            + "where v.cVouchType=? and v.cVouchID=? and v.cFlag=?";
+
+        // 应收单 / 应付单在往来明细上的余额（原币，与表头 iRAmount_f 独立的另一处记账）：对方单据即该单据、iFlag<3，
+        // 跨全部往来单位合计（并账 BZ 的成对 ± 行相互抵消）；应收 借-贷、应付 贷-借。参数 (账, 类型, 单号)。
+        const string BillOpenSql = "select {f} from {D} d where d.cFlag=? and d.cCoVouchType=? and d.cCoVouchID=? and d.iFlag<3";
+
+        // [余额, 金额]；单据不存在返回 null。
+        public static decimal[] BillHead(object conn, string flag, string type, string code)
+        {
+            string sql = BillHeadSql.Replace("{rem}", WriteoffSql.Dec("v.iRAmount_f", 2)).Replace("{amt}", WriteoffSql.Dec("v.iAmount_f", 2));
+            return HeadOf(Rows.One(conn, sql, new object[] { type, code, flag }));
+        }
+
+        internal static decimal[] HeadOf(Dictionary<string, object> row)
+        {
+            if (row == null)
+            {
+                return null;
+            }
+            return new decimal[] { WriteoffSql.Num(CoRows.Col(row, "rem")), WriteoffSql.Num(CoRows.Col(row, "amt")) };
+        }
+
+        internal static string BillOpenText(string flag)
+        {
+            string d = "isnull(d.iDAmount_f,0)";
+            string c = "isnull(d.iCAmount_f,0)";
+            string open = flag == "AP" ? c + "-" + d : d + "-" + c;
+            return Of(BillOpenSql, flag).Replace("{f}", WriteoffSql.Dec("sum(" + open + ")", 2));
+        }
+
+        public static decimal BillOpen(object conn, string flag, string type, string code)
+        {
+            return WriteoffSql.Num(Rows.Scalar(conn, BillOpenText(flag), new object[] { flag, type, code }));
+        }
 
         // 9I / 9J 的删除（U8 原句，不带 cflag）；并账、红票对冲同 9P 的删除原句。
         const string DeleteSql = "DELETE FROM {D} WHERE cProcStyle=? AND cCancelNo=?";

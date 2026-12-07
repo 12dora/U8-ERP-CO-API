@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
+from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
 from u8co_api.co_gen_qm import QM_SOURCES, check_qm_gen
 
@@ -176,4 +176,8 @@ def test_qm_reject_kinds_are_in_the_openapi_enums() -> None:
         for kind in _KINDS:
             assert kind in _enum(spec, schema, "type"), (schema, kind)
     head = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["head"]["description"]
-    assert "cScrapDisCode" in head
+    assert "items" in head
+    # 按类型请求体：不良品处理单生单的处理行列出报废处理方式等字段。
+    for kind in ("qm_product_reject", "qm_incoming_reject"):
+        row = spec["components"]["schemas"]["Generate_" + kind]["properties"]["lines"]["items"]["properties"]
+        assert {"cscrapdiscode", "creasoncode", "source_line_id"} <= set(row), kind

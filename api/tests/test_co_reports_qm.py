@@ -141,7 +141,7 @@ def test_models_out_keep_extra_bridge_fields() -> None:
 def test_models_texts_are_filled() -> None:
     for text in (QM_INDICATORS_SUMMARY, QM_INDICATORS_DOC, QM_PASS_RATE_SUMMARY, QM_PASS_RATE_DOC):
         assert text.strip()
-    assert "**规则**" in QM_INDICATORS_DOC and "**规则**" in QM_PASS_RATE_DOC
+    assert len(QM_INDICATORS_DOC) <= 200 and len(QM_PASS_RATE_DOC) <= 200
 
 
 # ---------- 路由 ----------
@@ -210,8 +210,8 @@ _REJECTS = (
 )
 
 _OPENAPI = {
-    "qm_indicators": ("检验指标统计", "coReportQmIndicators"),
-    "qm_pass_rate": ("检验合格率统计", "coReportQmPassRate"),
+    "qm_indicators": ("统计检验指标", "coReportQmIndicators"),
+    "qm_pass_rate": ("统计检验合格率", "coReportQmPassRate"),
 }
 
 _MINIMAL = {name: _auth(**_BASE) for name in _NAMES}

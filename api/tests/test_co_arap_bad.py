@@ -248,11 +248,11 @@ def test_audit_names_the_action_and_customer(capsys: pytest.CaptureFixture[str])
 def test_route_is_in_openapi_as_a_write() -> None:
     operation = _spec()["paths"][_BAD]["post"]
     assert operation["operationId"] == "coArapBadDebt"
-    assert operation["tags"] == ["应收应付处理"]
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
-    words = ("9G", "9H", "9F", "HZAR", "testAccounts", "test_account_only", "本次计提金额为 0", "AR050602", "取数窗口以界面为准")
+    words = ("occur", "recover", "provision", "test_account_only")
     for word in words:
         assert word in operation["description"], word
     for path in (_CANCEL, _VOUCHER):
-        assert "HZAR" in _spec()["paths"][path]["post"]["description"], path
+        assert "坏账" in _spec()["paths"][path]["post"]["description"], path

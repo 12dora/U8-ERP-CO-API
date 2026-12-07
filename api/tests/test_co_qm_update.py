@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 from tests.support import make_client
-from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
+from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
 from u8co_api.co_edit_qm import check_qm_update
 
@@ -99,8 +99,11 @@ def test_openapi_lists_qm_update_types() -> None:
     props = spec["components"]["schemas"]["CoUpdateIn"]["properties"]
     for kind in _CHECKS + ("qm_other_inspect",):
         assert kind in props["type"]["enum"]
-    assert "其他报检单" in props["type"]["description"]
-    assert "cReasonCode" in str(props["head"])
+    assert "items" in str(props["head"])
+    schemas = spec["components"]["schemas"]
+    check = schemas["Update_qm_incoming_check"]["properties"]["head"]["properties"]
+    assert {"creasoncode", "items", "ccheckpersoncode"} <= set(check)
+    assert "cinspectdepcode" in schemas["Update_qm_other_inspect"]["properties"]["head"]["properties"]
 
 
 def test_bad_yield_date_names_its_own_field() -> None:

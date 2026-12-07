@@ -97,6 +97,7 @@ from co.client.u8co_gl_transfer import U8CoGlTransferMixin  # 期间损益结转
 from co.client.u8co_ia_voucher import U8CoIaVoucherMixin  # 存货核算制单、取消制单（测试账套）
 from co.client.u8co_reports_mgmt_gl import U8CoMgmtGlMixin  # 经营管理报表（总账口径）
 from co.client.u8co_reports_mgmt_sa import U8CoMgmtSaMixin  # 经营管理报表（销售分析、往来账期）
+from co.client.u8co_reports_forecast import U8CoForecastMixin  # 库存展望、销售毛利分析
 from co.client.u8co_notes_read import U8CoNotesReadMixin  # 票据读取
 from co.client.u8co_notes_reg import U8CoNotesRegMixin  # 应收票据登记、删除
 from co.client.u8co_notes_proc import U8CoNotesProcMixin  # 票据处理
@@ -242,7 +243,7 @@ class U8CoClient(
     U8CoGlArcMixin, U8CoReportsMixin, U8CoMetaMixin, U8CoLockMixin, U8CoOpeningsMixin, U8CoPeriodsMixin, U8CoIaMixin,
     U8CoAssistMixin, U8CoLookupMixin, U8CoArapProcMixin, U8CoGlDigestMixin, U8CoNotesReadMixin, U8CoArapProcListMixin,
     U8CoNotesRegMixin, U8CoNotesProcMixin, U8CoArapBadMixin, U8CoGlUnpostMixin, U8CoGlReverseMixin, U8CoMgmtGlMixin,
-    U8CoMgmtSaMixin, U8CoGlTransferMixin, U8CoArcCusMixin, U8CoArcInvoiceMixin, U8CoArcPersonSalesMixin,
+    U8CoMgmtSaMixin, U8CoForecastMixin, U8CoGlTransferMixin, U8CoArcCusMixin, U8CoArcInvoiceMixin, U8CoArcPersonSalesMixin,
     U8CoCompatMixin, U8CoUapReportMixin, U8CoHeadFixMixin, U8CoSoDefinesMixin,
     U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin, U8CoDocOpsMixin,
 ):

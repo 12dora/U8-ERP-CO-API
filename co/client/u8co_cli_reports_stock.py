@@ -1,5 +1,5 @@
 """库存与销售支持报表命令：report-stock-ledger、report-stock-summary、report-position-stock、report-batch-stock、
-report-customer-credit、report-price-list。由 u8co_cli_reports 并入。"""
+report-customer-credit、report-price-list、report-stock-forecast、report-sales-margin。由 u8co_cli_reports 并入。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
+from co.client.u8co_reports_forecast import MARGIN_DIMS, SalesMarginQuery, StockForecastQuery
 from co.client.u8co_reports_stock import (
     PRICE_KINDS,
     CustomerCreditQuery,
@@ -43,6 +44,7 @@ def add_commands(sub: Any) -> None:
         _page(cmd)
     _place_commands(sub)
     _sales_commands(sub)
+    _forecast_commands(sub)
 
 
 def _place_commands(sub: Any) -> None:
@@ -75,6 +77,36 @@ def _sales_commands(sub: Any) -> None:
     price.add_argument("--as-of", default="")
     price.add_argument("--all-dates", action="store_true", help="不按日期过滤")
     _page(price)
+
+
+def _forecast_commands(sub: Any) -> None:
+    forecast = sub.add_parser("report-stock-forecast")
+    _add_auth(forecast)
+    forecast.add_argument("--inv", action="append", metavar="CODE", help="存货编码，可重复")
+    forecast.add_argument("--wh", action="append", metavar="CODE", help="仓库编码，可重复")
+    forecast.add_argument("--inv-class", default="", metavar="PREFIX", help="存货分类编码前缀")
+    forecast.add_argument("--date-to", default="", help="截止日期 yyyy-MM-dd，缺省为登录日期")
+    forecast.add_argument("--no-wh", action="store_true", help="每个存货一行，不按仓库分")
+    forecast.add_argument("--include-zero", action="store_true", help="保留现存量、预计入库、预计出库都为 0 的行")
+    forecast.add_argument("--include-frozen", action="store_true", help="现存量不扣冻结")
+    forecast.add_argument("--timeline", action="store_true", help="每行另带按日期排列的预计收发")
+    _page(forecast)
+    margin = sub.add_parser("report-sales-margin")
+    _add_auth(margin)
+    margin.add_argument("--date-from", required=True)
+    margin.add_argument("--date-to", default="", help="缺省为登录日期")
+    margin.add_argument("--group-by", action="append", choices=MARGIN_DIMS, help="分组维度，可重复，缺省按客户")
+    margin.add_argument("--customer", action="append", metavar="CODE", help="客户编码，可重复")
+    margin.add_argument("--inv", action="append", metavar="CODE", help="存货编码，可重复")
+    margin.add_argument("--inv-class", default="", metavar="PREFIX", help="存货分类编码前缀")
+    margin.add_argument("--department", action="append", metavar="CODE", help="部门编码，可重复")
+    margin.add_argument("--person", action="append", metavar="CODE", help="业务员编码，可重复")
+    margin.add_argument("--include-unverified", action="store_true", help="连销售未复核的发票一起算")
+    margin.add_argument("--limit", type=int)
+
+
+def _tuple(values: list[str] | None) -> tuple[str, ...] | None:
+    return None if values is None else tuple(values)
 
 
 def _true(value: bool) -> bool | None:
@@ -127,6 +159,44 @@ def stock_place_query(parsed: argparse.Namespace) -> StockPlaceQuery:
     )
 
 
+def stock_forecast_query(parsed: argparse.Namespace) -> StockForecastQuery:
+    return StockForecastQuery(
+        inv=_tuple(parsed.inv),
+        wh=_tuple(parsed.wh),
+        inv_class=parsed.inv_class,
+        date_to=parsed.date_to,
+        by_wh=_false(parsed.no_wh),
+        nonzero=_false(parsed.include_zero),
+        include_frozen=_true(parsed.include_frozen),
+        timeline=_true(parsed.timeline),
+        after=parsed.after,
+        limit=parsed.limit,
+    )
+
+
+def sales_margin_query(parsed: argparse.Namespace) -> SalesMarginQuery:
+    return SalesMarginQuery(
+        parsed.date_from,
+        date_to=parsed.date_to,
+        group_by=_tuple(parsed.group_by),
+        customer=_tuple(parsed.customer),
+        inv=_tuple(parsed.inv),
+        inv_class=parsed.inv_class,
+        department=_tuple(parsed.department),
+        person=_tuple(parsed.person),
+        include_unverified=_true(parsed.include_unverified),
+        limit=parsed.limit,
+    )
+
+
+def _cmd_forecast(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
+    return client.report_stock_forecast(call, stock_forecast_query(parsed))
+
+
+def _cmd_margin(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
+    return client.report_sales_margin(call, sales_margin_query(parsed))
+
+
 def _cmd_ledger(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
     return client.report_stock_ledger(call, stock_ledger_query(parsed))
 
@@ -168,4 +238,6 @@ HANDLERS = {
     "report-batch-stock": _cmd_place,
     "report-customer-credit": _cmd_credit,
     "report-price-list": _cmd_price,
+    "report-stock-forecast": _cmd_forecast,
+    "report-sales-margin": _cmd_margin,
 }

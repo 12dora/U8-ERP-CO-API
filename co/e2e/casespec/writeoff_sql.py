@@ -62,6 +62,8 @@ INNER JOIN dbo.{body} AS sb ON sb.{bid} = o.line AND sb.{hid} = s.{hid}
 INNER JOIN dbo.Ap_CloseBill AS h ON h.cDwCode = o.dw AND h.cFlag = N'{flag}' AND h.cVouchType = N'{rtype}'
 INNER JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID
 WHERE b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0
+  AND NOT EXISTS (SELECT 1 FROM dbo.{detail} AS d WHERE d.cFlag = N'{flag}' AND d.cCoVouchType = o.t AND d.cCoVouchID = o.c
+    AND d.cDwCode = o.dw AND d.iFlag < 3 AND ISNULL(d.iBVid, 0) <> o.line GROUP BY ISNULL(d.iBVid, 0) HAVING SUM({open}) <> 0)
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.{auditor}, N''))) <> N''
   AND h.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
   AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.{rate}, 0) = 1
@@ -73,7 +75,9 @@ ORDER BY h.iID DESC, b.ID;
 
 
 def hx_ar_sql() -> str:
-    # 已审核、本币、有未核销余额（≥ 2）的收款单行，和同一客户下已应收审核、本币、该行余额 ≥ 2 的销售发票行；
+    # 已审核、本币、有未核销余额（≥ 2）的收款单行，和同一客户下已应收审核、本币、该行余额 ≥ 2 的销售发票行，且发票只有这一行
+    # 余额不为 0（桥按整张核销、U8 按行先后分摊；只有一行时行余额就是整张余额，超额一步按行余额 + 1 必然 409。多行发票由
+    # ar-writeoff-multi 覆盖）；
     # 两张单据的日期不晚于今天，本月应收未结账。都 ≥ 2：核销 1 之后两边都还有余额，超额那一步只会因发票余额不足被拒。
     return _PICK.format(**_AR)
 

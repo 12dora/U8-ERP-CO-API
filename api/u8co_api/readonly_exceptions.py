@@ -19,8 +19,8 @@ op=create、delete 必须写 archives：非空的档案种类列表，每项都�
 customer_address_delete 与 customer_address_add 同理成对，customer_invoice_company_delete 与
 customer_invoice_company_add 也成对（回滚新增），设默认 customer_invoice_company 单独开放。
 type=vouchers：op 与单据类型 voucher 只能是登记表 readonly_voucher_ops.VOUCHER_OPS 里的一对（head_fix 发货单、
-so_defines / create / close 销售订单、tax_fix 销售发票、update 销售订单 / 发货单、verify 销售订单 / 发货单 / 销售发票
-（发票只是复核，不含应收审核）、arap_verify 销售发票（应收审核）、generate 发货单参照销售订单或销售发票 / 销售出库单
+so_defines / create / close 销售订单、tax_fix 销售发票、update 销售订单 / 发货单 / 销售出库单、verify 销售订单 / 发货单 / 销售发票 /
+销售出库单（发票只是复核，不含应收审核）、arap_verify 销售发票（应收审核）、generate 发货单参照销售订单或销售发票 / 销售出库单
 参照发货单、delete 销售订单 / 发货单），一项一对；create、update、close、verify、arap_verify、generate、delete 必须写
 voucher；head_fix、so_defines、tax_fix 的单据类型固定，voucher 可省（写了须一致）。
 请求路径必须恰好是 vouchers/<op>（arap_verify 是 vouchers/verify），请求体 type 必须等于 voucher（区分大小写），
@@ -35,7 +35,9 @@ type=arap：op 只能是 writeoff（手工核销）或 voucher（制单）；自
 取消制单 voucher/delete 和其它 arap 路由不能开放。voucher 必须写，一项一对：writeoff 只能是 ar_receipt 或 ap_payment，
 请求体 receipt.type 必须等于它；voucher 只能是 readonly_arap_ops.VOUCHER_KINDS 之一，请求体 type 必须等于它，
 合并制单的 ids 每一项的 type 也必须等于它（区分大小写）。请求路径必须恰好是 arap/<op>，写入分类是 (arap, op)；
-不能写 archives。
+不能写 archives。制单带 with_arap_verify: true（发票预演里先应收审核）时，还必须是预演（dry_run: true），且同一个请求
+（账套、操作员、已验签信任项）对该单据类型单独发 vouchers/verify action=arap_verify 也会被某条 type=vouchers、op=arap_verify
+例外放行（两条的 operators 行、callers 行可以不同），两条都命中才放行；不用新的配置写法。with_arap_verify 不是布尔时不放行。
 type=archives 不能写 voucher。
 账套必须是 U8CO_READONLY_ACCOUNTS 的子集。未知键、其它 type/op、不合规的操作员编码一律让进程起不来。
 操作员比较只忽略 ASCII 字母大小写（非 ASCII 字符逐字比较，与桥一致），不去首尾空白。archives/update（含客户）、其它档案的 create / delete、客户的 delete、
@@ -49,7 +51,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from u8co_api.readonly_arap_ops import ARAP_OPS, arap_covers, arap_voucher
+from u8co_api.readonly_arap_ops import ARAP_OPS, arap_covers, arap_voucher, pre_audit_ask
 from u8co_api.readonly_voucher_ops import VOUCHER_OPS, voucher_covers, voucher_of, voucher_route
 from u8co_api.readonly_workflow_ops import WORKFLOW_OPS, workflow_covers, workflow_voucher
 
@@ -64,6 +66,7 @@ _ARCHIVES = "archives"
 _VOUCHERS = "vouchers"
 _WORKFLOW = "workflow"
 _ARAP = "arap"
+_DRY_RUN = "dry_run"
 _CREATE = "create"
 _DELETE = "delete"
 # 必须带 archives 的 op：新增与删除成对开放。
@@ -213,7 +216,22 @@ def allows(exceptions: tuple[ReadOnlyException, ...], action: str, payload: dict
 def match_of(
     exceptions: tuple[ReadOnlyException, ...], action: str, payload: dict, trust: str | None = None
 ) -> str | None:
-    """命中的种类：operator（按操作员的行）优先于 caller（按调用系统的行）；都不命中为 None。与桥 ReadOnlyGate 一致。"""
+    """命中的种类：operator（按操作员的行）优先于 caller（按调用系统的行）；都不命中为 None。与桥 ReadOnlyGate.Matches 一致。
+    arap/voucher 带 with_arap_verify: true 时还必须是预演（dry_run: true），且它先做的应收审核（pre_audit_ask）单独发
+    也会放行（两条的 operators 行、callers 行可以不同：同一个请求单独发两条都会放行），否则为 None。"""
+    found = _best(exceptions, action, payload, trust)
+    pre = pre_audit_ask(action, payload) if found is not None else None
+    if pre is not None and (payload.get(_DRY_RUN) is not True or _best(exceptions, pre[0], pre[1], trust) is None):
+        return None
+    # 审计 read_only_match 记制单（arap/voucher）那条的种类：放行的写入是制单，审核那条只是它预演的前置条件，
+    # 不另记（两条种类可能不同，取制单的与桥一致）。
+    return found
+
+
+def _best(
+    exceptions: tuple[ReadOnlyException, ...], action: str, payload: dict, trust: str | None
+) -> str | None:
+    """逐条看路由、账套与身份、请求体：operator 优先于 caller；都不命中为 None。"""
     if not exceptions:
         return None
     acc = _text(payload.get("acc"))

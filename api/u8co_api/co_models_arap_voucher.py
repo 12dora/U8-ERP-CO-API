@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictStr, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator
 
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_dry import DryRunFlag
+from u8co_api.errors import FieldValueError
 
 # 响应模型保留桥多给的字段（co/bridge/CHECKLIST.md「响应与错误码」）。
 _OUT = ConfigDict(extra="allow")
@@ -16,6 +18,8 @@ _MERGE_MAX = 20
 CASH_ITEMS_MAX = 20
 _ACCOUNT_MAX = 40
 _ITEM_MAX = 20
+INCOME_ACCOUNTS_MAX = 200
+_LINE_ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 
 VoucherDocType = Literal[
     "sale_invoice", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ar_refund", "ap_refund"
@@ -31,64 +35,21 @@ _FLAG = {
     "ap_refund": "AP",
 }
 
-VOUCHER_SUMMARY = "应收 / 应付制单"
+VOUCHER_SUMMARY = "生成往来凭证"
 VOUCHER_HELP = (
-    "一张已审核的单据（id）生成一张总账凭证；也可用 ids 把同类型的 2 到 20 张单据合并成一张凭证（U8 的合并制单，"
-    "每张单据各拼各的分录、只在本单内合并，凭证行的 coutid 是该行来源单据的单号，附单据数 = 张数，省略 voucher_date 时"
-    "取最晚的单据日期；任一张不合格整笔 409，消息带「ids 第 i 张」）。支持：销售发票（26 / 27，须已应收审核）、采购发票（01 / 02，"
-    "须已应付审核）、"
-    "收款单 48、付款单 49、应收单 R0、应付单 P0（须已审核），另有客户退款 ar_refund（AR49）、供应商退款 ap_refund（AP48）："
-    "U8 审核时把退款登记成负数，凭证是同一方的红字往来行加正数结算行（供应商退款借 应付 负数、借 银行；客户退款贷 应收 负数、"
-    "贷 银行），缺省摘要「收<供应商>退款」/「付<客户>退款」。flag 是 AR 或 AP（也是登录子系统），type 须与 flag 同"
-    "侧，id 是单据主键。"
-    "U8 没有无界面的制单组件，桥照 U8 的规则拼分录：往来科目取审核时登记在往来明细上的科目；销售发票的收入、销项税"
-    "科目，"
-    "采购发票的采购、进项税科目，应收应付单的税金科目按对方科目设置（AP_OppCodeSet）找最具体的一行，没有再用基本科"
-    "目设置；"
-    "收付款单的结算科目取往来明细的结算行；应收应付单的对方科目取表体科目。同科目同辅助项合并（应收应付选项 bYPzKMH"
-    "B / bSPzKMHB），"
-    "借方在前；辅助核算只按科目要求填，值取自单据，缺了 409；现金流量按总账的现金流量项目数据来源取。"
-    "凭证经 U8 的凭证导入 U8PzInsert 保存（它自己提交），带外部来源（制单系统 AR / AP、外部业务号 pz_id、原始单据类"
-    "型和单号），"
-    "外部业务号照 U8 从 Ap_CancelNo 取；之后桥按 U8 界面的回写（实测核对）写：往来明细 cPZid / dPZDate / cGLSign / iGLno_id，发票表"
-    "体线索号、"
-    "凭证号，收付款单、应收应付单表头凭证号。回写失败时桥删掉刚生成的凭证并返回 409；删不掉返回 504，消息里有凭证号"
-    "和外部业务号。"
-    "sign 是凭证类别，省略时有现金、银行科目的借方「收」、贷方「付」，其余「转」；voucher_date 是制单日期（yyyy-MM-"
-    "dd），"
-    "省略取单据日期，不能早于单据日期、必须在登录年度内（请求里的 date 是登录日期）、总账和应收应付该月未结账，并受"
-    "制单序时控制；"
-    "digest 是摘要，省略取往来明细上的摘要。cash_items 指定现金流量项目，见该字段说明。只做本币、蓝字单据（退款单除外）。"
-    "409 state_mismatch：未审核、已制单（「凭证已生成，不能重复制单。」）、外币或红字、期间已结账、科目未设置或不是"
-    "末级、"
-    "辅助项缺值、现金流量项目无法按数据来源确定（用 cash_items 指定）、凭证类别不存在、收款单已用于坏账收回（"
-    "请对坏账收回制单）；409 u8_rejected：U8 拒绝保存凭证（原文带回）。"
-    "合并制单的凭证用 arap/voucher/delete 一次取消，全部单据一起清掉凭证号。"
-    "收到 504 outcome_unknown 时先按单据编号（凭证的 coutid）或外部业务号在总账里核对，不要直接重试：总账里已有这张单据未被引用的凭证时重试 409。现结发票、科目或辅助项档案不合格（部门、人员、客户、供应商、结算方式、现金流量项目）也是 409。取消制单用 arap/voucher/de"
-    "lete。"
+    "为已审核的单据（id）生成一张总账凭证，ids 可把同类型 2 到 20 张合并成一张。"
+    "支持发票、收付款单、退款单、应收应付单，只做本币；收到 504 outcome_unknown "
+    "时先在总账核对，不要直接重试。"
 )
 DELETE_SUMMARY = "取消应收 / 应付制单"
 DELETE_HELP = (
-    "按外部业务号 pz_id（单据往来明细的 cPZid = 凭证的 coutno_id，AR… / AP…，前缀须与 flag 一致）删除应收（应付）生"
-    "成的凭证，"
-    "并按 U8 界面执行的清除 SQL（实测核对）清掉单据上的凭证号。只收销售发票、采购发票、收付款单（含退款单）、应收应付单原始行生成的凭证，"
-    "以及 arap/process/voucher 生成的处理凭证（应收冲应付、应付冲应收、并账、汇兑损益整批；汇兑损益凭证属第二级"
-    "写入（默认关闭，打开后只对测试账套开放）；坏账发生、收回、计提的凭证同样，计提凭证清坏账准备参数行上的凭证号）；"
-    "核销等其他处理生成的凭证 409。"
-    "404 not_found：没有这张凭证。409 state_mismatch：此凭证已记账 / 已审核 / 已经出纳签字，不能删除；此凭证所在期"
-    "间已结账；"
-    "已做银行对账或往来两清；被红字冲销；正被别人编辑；不是本系统生成的；应收（应付）已结账。在一个事务里完成，提交"
-    "后回读确认。"
+    "按外部业务号 pz_id 删除应收（应付）制单生成的凭证，并清掉单据上的凭证号；核销等其他处理的凭证不可删。"
+    "凭证已记账、已审核、已出纳签字或期间已结账时 409。"
 )
 
 CASH_ITEMS_HELP = (
-    "指定现金流量项目：{科目编码: 现金流量项目编码}，最多 20 个科目。\n\n"
-    "- 何时要挂：凭证里既有现金流量科目又有别的科目、总账开了现金流量（bXJLL），别的科目每行挂一个项目\n"
-    "- 不给：桥按「现金流量项目数据来源」推（U8 客户端由用户手选）\n"
-    "- 推不出：409「…请用 cash_items 指定，或在 U8 客户端制单」\n"
-    "- 给了的科目直接用给的项目，不再推\n"
-    "- 400：项目不存在或已关闭\n"
-    "- 400「科目 X 在本次凭证里没有现金流量行」：科目没有要挂项目的行，或这张凭证不挂项目"
+    "指定现金流量项目：{科目编码: 项目编码}，最多 20 个科目；省略时按「现金流量项目数据来源」推，"
+    "推不出则 409。"
 )
 
 
@@ -122,6 +83,38 @@ def check_cash_items(value: dict[str, str] | None) -> dict[str, str] | None:
     return out
 
 
+INCOME_ACCOUNTS_HELP = (
+    "仅 sale_invoice：按表体行改写收入科目 {SaleBillVouchs.AutoID: "
+    "科目编码}，最多 200 行；科目须为末级、未封存。"
+)
+VERIFY_FIRST_HELP = "仅发票，且须与 dry_run 一起用：预览尚未应收（应付）审核的发票会生成的凭证，审核随预演一并回滚。"
+
+
+def check_income_accounts(value: dict[str, str] | None) -> dict[str, str] | None:
+    """income_accounts 的形状（同桥 ArapVoucherIncome.Parse）：键是表体 AutoID（正整数，不带前导 0），值是不含空白、
+    不超过 40 位的科目编码（去掉首尾空格）。"""
+    if value is None:
+        return None
+    if len(value) > INCOME_ACCOUNTS_MAX:
+        raise FieldValueError("income_accounts", f"income_accounts 最多 {INCOME_ACCOUNTS_MAX} 行")
+    out: dict[str, str] = {}
+    for key, account in value.items():
+        if _LINE_ID.fullmatch(key) is None or int(key) > _ID_MAX:
+            raise FieldValueError(f"income_accounts.{key}", "income_accounts 的键必须是发票表体行的 AutoID（正整数）")
+        code = _code(account, _ACCOUNT_MAX)
+        if code is None:
+            raise FieldValueError(f"income_accounts.{key}", "income_accounts 的值必须是不超过 40 位、不含空白的科目编码")
+        out[key] = code
+    return out
+
+
+IncomeAccounts = Annotated[
+    dict[StrictStr, StrictStr] | None,
+    AfterValidator(check_income_accounts),
+    Field(description=INCOME_ACCOUNTS_HELP, examples=[{"1000101": "600104"}]),
+]
+
+
 CashItems = Annotated[
     dict[StrictStr, StrictStr] | None,
     AfterValidator(check_cash_items),
@@ -153,6 +146,8 @@ class CoArapVoucherIn(CoAuth):
     )
     digest: str | None = Field(None, max_length=120, description="摘要；省略取往来明细上的摘要")
     cash_items: CashItems = None
+    income_accounts: IncomeAccounts = None
+    with_arap_verify: StrictBool | None = Field(None, description=VERIFY_FIRST_HELP)
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
@@ -168,7 +163,17 @@ class CoArapVoucherIn(CoAuth):
                 "type 与 flag 不一致（应收 AR：sale_invoice、ar_receipt、ar_bill、ar_refund；"
                 "应付 AP：purchase_invoice、ap_payment、ap_bill、ap_refund）"
             )
+        self._invoice_only()
         return self
+
+    def _invoice_only(self) -> None:
+        if self.income_accounts is not None and self.type != "sale_invoice":
+            raise FieldValueError("income_accounts", "income_accounts 只用于销售发票（type 为 sale_invoice）")
+        if self.with_arap_verify:
+            if self.type not in ("sale_invoice", "purchase_invoice"):
+                raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
+            if not self.dry_run:
+                raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
 
     def _merge_refs(self, refs: list[ArapVoucherRef]) -> None:
         kind = self.type or refs[0].type
@@ -210,6 +215,18 @@ class ArapVoucherLineOut(BaseModel):
     bill_code: str | None = Field(None, description="该行的来源单据号（凭证行 coutid；合并制单时各行是各自单据的单号）")
 
 
+class ArapVoucherIncomeOut(BaseModel):
+    model_config = _OUT
+    bill_code: str | None = Field(None, description="发票号")
+    line_id: int = Field(description="发票表体 SaleBillVouchs.AutoID")
+    inventory: str | None = Field(None, description="存货编码")
+    amount: float = Field(description="收入金额（本币无税金额 iNatMoney）")
+    default_account: str | None = Field(None, description="按对方科目设置 / 基本科目设置的默认收入科目；改写且取不到时为空")
+    account: str = Field(description="实际用的收入科目")
+    overridden: bool = Field(description="科目是 income_accounts 给的")
+    entry: int = Field(description="该收入所在的分录号（合并后）")
+
+
 class ArapVoucherBillOut(BaseModel):
     model_config = _OUT
     type: str = Field(description="单据类型")
@@ -235,6 +252,9 @@ class CoArapVoucherOut(BaseModel):
     )
     voucher: ArapVoucherKeyOut
     lines: list[ArapVoucherLineOut] = Field(description="凭证分录（回读）")
+    income_lines: list[ArapVoucherIncomeOut] | None = Field(
+        None, description="销售发票：每行表体的收入分录（默认科目、实际科目、分录号）"
+    )
 
 
 class CoArapVoucherDeleteIn(CoAuth):

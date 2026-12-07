@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from u8co_api.co_doctext import section
 from u8co_api.co_models_bom_subs import check_int as _int
 from u8co_api.co_models_bom_subs import check_nested
 from u8co_api.co_models_bom_subs import check_qty as _qty
@@ -47,35 +46,6 @@ _EDIT_KEYS = (
     "mutex_rule",
     "substitutes",
     "locators",
-)
-BOM_CREATE_HELP = section(
-    "物料清单（bom）",
-    (
-        "只建标准 BOM（主 BOM）的新版本；新版本按账套设置多为未审核",
-        "表头必填 inv_code（母件，允许做 BOM 母件）",
-        "表头可省 version（整数，省略时取该母件最大版本加版本增量）、version_desc（最长 255）",
-        "表头可省 eff_date（yyyy-MM-dd，缺省登录日期，不能与该母件其他版本相同）",
-        "表头可省 parent_scrap（母件损耗率 0 到小于 100）",
-        "明细 1 到 200 行，必填 inv_code（子件）、base_qty_n（基本用量分子，大于 0，最多 6 位小数）",
-        "明细可省 base_qty_d（分母，缺省 1）、comp_scrap（子件损耗率）、wip_type（1 到 5，缺省 3 领用）",
-        "明细可省 wh_code、remark、op_seq（缺省 0000）、sort_seq（缺省按 10、20… 往后排）",
-        "明细可省 optional（布尔，选配；母件须是模型或选项类）、mutex_rule（1 单选 2 全选 3 任选 4 至少选一；仅 optional 为 true，缺省 2）",
-        "明细可省 substitutes（替代料数组，每项 inv_code 必填，sequence 1 到 10000 缺省 1、factor 大于 0 缺省 1、"
-        "replace_flag 布尔、eff_begin / eff_end 缺省取子件行日期；同一行存货不重复，不能是子件本身）",
-        "明细可省 locators（定位符数组，每项 loc 必填、最长 255、同一行不重复）；两者各最多 50 项",
-    ),
-)
-BOM_UPDATE_HELP = section(
-    "物料清单（bom）",
-    (
-        "只改未审核的标准 BOM；表头只收 version_desc、eff_date、parent_scrap",
-        "明细按 sort_seq 定位（不用 line_id）",
-        "update 改 base_qty_n、base_qty_d、comp_scrap、wip_type、wh_code、remark、op_seq、optional、mutex_rule，不能改 inv_code",
-        "未送的 optional、mutex_rule 保持现值；已是选配的行可只改 mutex_rule；optional 为 false 时不能带 mutex_rule",
-        "delete 只带 op 和 sort_seq；add 同新增的行",
-        "update 可带 substitutes、locators（形状同新增）：整组替换该行现有的，空数组清空；不带时保留现有的",
-        "行上带分段损耗或自由项（读取里 client_only 为 \"1\"）的清单不能修改（409）",
-    ),
 )
 
 

@@ -29,11 +29,11 @@ ARCHIVES = (
     "customer", "vendor", "inventory", "department", "person", "warehouse",
     "customer_class", "vendor_class", "inventory_class",
 )
-# 读取列表（READ_ARCHIVES 的一部分）：只有 trade_class、customer_address、customer_invoice_company 只能 arc-get、arc-list；
+# 读取列表（READ_ARCHIVES 的一部分）：只有 trade_class、expense_item、customer_address、customer_invoice_company 只能 arc-get、arc-list；
 # 其余（货位、收发类别、采购 / 销售类型、地区分类、银行档案、自定义项、客户存货对照、收付款协议）也可写，见 WRITE_ARCHIVES。
 # 两列主键的（PAIR_ARCHIVES）编码写成 <第一段>:<第二段>；project 的编码写成 <项目大类>:<项目编码>。
 RO6_ARCHIVES = (
-    "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank",
+    "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank",
     "customer_address", "user_define", "customer_inventory", "pay_agreement", "customer_invoice_company",
 )
 PAIR_ARCHIVES = ("customer_address", "user_define", "customer_inventory", "customer_invoice_company", *PARTNER_ARCHIVES)

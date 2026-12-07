@@ -158,10 +158,9 @@ def test_options_response_keeps_redaction() -> None:
 
 
 def test_docs_state_the_rules() -> None:
-    for word in ("AR0402", "voucherable", "cancel_no", "counts", "366"):
-        assert word in PENDING_DOC
-    for word in ("GL010801", "redacted", "不分页", "不做类型转换"):
-        assert word in OPTIONS_DOC
+    assert "核销批次" in PENDING_DOC and len(PENDING_DOC) <= 200
+    assert "口令" in OPTIONS_DOC and len(OPTIONS_DOC) <= 200
+    assert "366" in ArapPendingVouchersIn.model_fields["date_from"].description
 
 
 @pytest.mark.parametrize(
@@ -186,12 +185,12 @@ def test_work_reports_are_read_only_and_gated(path: str, body: dict) -> None:
     (
         (
             _PENDING,
-            "待制单清单",
+            "列出待制单清单",
             "coReportArapPendingVouchers",
             "ArapPendingVouchersIn",
             {"flag", "date_from", "date_to", "kind", "partner", "after", "limit"},
         ),
-        (_OPTIONS, "系统选项", "coReportOptions", "OptionsIn", {"sys_id", "names", "fiscal_year"}),
+        (_OPTIONS, "读取系统选项", "coReportOptions", "OptionsIn", {"sys_id", "names", "fiscal_year"}),
     ),
 )
 def test_work_reports_openapi(path: str, summary: str, operation_id: str, model: str, fields: set[str]) -> None:

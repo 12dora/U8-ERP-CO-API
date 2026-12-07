@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 
-from u8co_api.co_doctext import PAGE, op_doc
+from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import PASS, Scalar
 from u8co_api.co_models_reports import After, Word
@@ -31,68 +31,18 @@ Sub = Annotated[str, Field(pattern=r"^[0-9A-Za-z_]{1,50}$")]
 FilterScalar = StrictStr | StrictBool | StrictInt | StrictFloat
 FilterValue = FilterScalar | list[FilterScalar]
 
-_LOW_FREQUENCY = "低频接口，供临时查询长尾报表；常用报表请用专用的 reports/* 接口"
 _VALUE_RULE = "值可以是字符串、数字、布尔值、字符串数组（多选）或区间 [起, 止]"
 _NEXT = "下一页的 after。最后一页为 null"
 
-CATALOG_SUMMARY = "通用报表目录"
+CATALOG_SUMMARY = "列出通用报表"
 CATALOG_HELP = op_doc(
-    "列出当前账套里的 U8 报表。",
-    ("用法", (PAGE, "可按子系统（sub）过滤，按名称、菜单编码或标识查找（q）")),
-    (
-        "规则",
-        (
-            _LOW_FREQUENCY,
-            "runnable 为 true 的报表可以运行",
-            "function_id 是运行该报表需要的 U8 查询功能权限号，不能确定时为 null",
-            "readonly_verified 为 true 的报表可以在只读账套上运行",
-        ),
-    ),
+    "列出当前账套里的 U8 报表，可按子系统、名称或菜单编码过滤，按 next 翻页。低频接口，常用报表请用专用的 reports/* 接口。"
 )
-DESCRIBE_SUMMARY = "通用报表说明"
-DESCRIBE_HELP = op_doc(
-    "给出一张报表的过滤项、视图和列。",
-    ("用法", ("report 写报表标识或菜单编码", "view 缺省为报表的默认视图，只影响 columns")),
-    (
-        "规则",
-        (
-            _LOW_FREQUENCY,
-            "filters 里 required 为 true 的项运行时必须给出",
-            "range 为 true 的项传 [起, 止]，multi 为 true 的项可以传数组",
-        ),
-    ),
-    ("错误", ("404 report_not_found：没有这张报表", "403 no_permission：缺少报表的查询功能权限")),
-)
+DESCRIBE_SUMMARY = "查看通用报表说明"
+DESCRIBE_HELP = op_doc("给出一张 U8 报表的过滤项、视图和列。运行前先用它查必填过滤项，report 写报表标识或菜单编码。")
 RUN_SUMMARY = "运行通用报表"
 RUN_HELP = op_doc(
-    "用 U8 自己的报表组件运行一张报表，分页返回结果。",
-    (
-        "用法",
-        (
-            "先用 reports/uap/describe 查过滤项",
-            "filters 是 {过滤项名: 值}，" + _VALUE_RULE,
-            PAGE + "；翻页时 report、view、filters 须与第一页一致",
-        ),
-    ),
-    (
-        "规则",
-        (
-            _LOW_FREQUENCY,
-            "columns 的 name 是 U8 结果表的列名，rows 的每一行按 columns 的顺序排列",
-            "相同条件在短时间内重复运行时复用同一份结果（cache_hit 为 true），expires_at 之后失效",
-            "同一调用方在同一账套上一次只能运行一张报表，并有每分钟次数上限",
-        ),
-    ),
-    (
-        "错误",
-        (
-            "400 missing_filter（缺必填过滤项）、bad_filter（过滤项或取值无效）、cursor_mismatch（翻页条件改变）",
-            "403 no_permission（缺功能权限）、report_not_verified（只读账套不开放该报表）",
-            "404 report_not_found；409 或 422 report_not_runnable（该报表不能通过接口运行）",
-            "429 rate_limited、503 u8_license_full：按 Retry-After 重试",
-            "504 report_timeout：缩小过滤范围后重试；502 report_failed：U8 报表组件报错",
-        ),
-    ),
+    "用 U8 自己的报表组件运行一张报表，分页返回结果。先用 reports/uap/describe 查过滤项，翻页时 report、view、filters 须与第一页一致。"
 )
 
 

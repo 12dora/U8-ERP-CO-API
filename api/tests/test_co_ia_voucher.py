@@ -176,13 +176,13 @@ def test_write_class_and_access() -> None:
 
 @pytest.mark.parametrize(
     ("path", "summary", "operation"),
-    ((_PATH, "存货核算制单", "coIaVoucher"), (_DROP, "取消存货核算制单", "coIaVoucherDelete")),
+    ((_PATH, "生成存货凭证", "coIaVoucher"), (_DROP, "取消存货核算制单", "coIaVoucherDelete")),
 )
 def test_in_openapi_as_write(path: str, summary: str, operation: str) -> None:
     op = _spec()["paths"][path]["post"]
     assert op["summary"] == summary
     assert op["operationId"] == operation
-    assert op["tags"] == ["存货核算"]
+    assert op["tags"] == ["存货核算与期末"]
     assert "权限：写" in op["description"]
-    assert "test_account_only" in op["description"]
-    assert "feature_disabled" in op["description"]
+    assert "测试账套" in op["description"]
+    assert "默认关闭" in op["description"]

@@ -106,8 +106,8 @@ _REJECTS = (
 )
 
 _OPENAPI = {
-    "purchase_analysis": ("采购综合统计", "coReportPurchaseAnalysis"),
-    "arrival_otif": ("采购到货及时率", "coReportArrivalOtif"),
+    "purchase_analysis": ("统计采购金额", "coReportPurchaseAnalysis"),
+    "arrival_otif": ("统计到货及时率", "coReportArrivalOtif"),
 }
 
 _MINIMAL = {"purchase_analysis": _auth(**_PURCHASE), "arrival_otif": _auth(**_ARRIVAL)}
@@ -216,12 +216,11 @@ def test_out_models_keep_bridge_fields() -> None:
 
 
 def test_summaries_and_docs_are_filled() -> None:
-    assert PURCHASE_ANALYSIS_SUMMARY == "采购综合统计"
-    assert ARRIVAL_OTIF_SUMMARY == "采购到货及时率"
-    assert "group_by" in PURCHASE_ANALYSIS_DOC
+    assert PURCHASE_ANALYSIS_SUMMARY == "统计采购金额"
+    assert ARRIVAL_OTIF_SUMMARY == "统计到货及时率"
+    assert "采购" in PURCHASE_ANALYSIS_DOC
     assert "overdue_total" in ARRIVAL_OTIF_DOC
-    assert "只查数据库" in PURCHASE_ANALYSIS_DOC
-    assert "只查数据库" in ARRIVAL_OTIF_DOC
+    assert len(PURCHASE_ANALYSIS_DOC) <= 200 and len(ARRIVAL_OTIF_DOC) <= 200
 
 
 @pytest.mark.parametrize(("path", "bridge", "body", "keys"), _FORWARD)

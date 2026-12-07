@@ -204,9 +204,8 @@ def test_summaries_and_docs_are_filled() -> None:
     assert CLOSE_CHECK_SUMMARY == "月末结账检查"
     assert IA_ANOMALIES_SUMMARY == "存货核算检查"
     assert COST_UNIT_SUMMARY == "完工产品单位成本"
-    for doc, word in ((CLOSE_CHECK_DOC, "unposted_vouchers"), (IA_ANOMALIES_DOC, "billing_as_of"), (COST_UNIT_DOC, "unit_total")):
+    for doc, word in ((CLOSE_CHECK_DOC, "示例单号"), (IA_ANOMALIES_DOC, "billed_qty"), (COST_UNIT_DOC, "成本要素")):
         assert word in doc
-        assert "只查数据库" in doc
 
 
 @pytest.mark.parametrize(("path", "bridge", "body", "keys"), _FORWARD)

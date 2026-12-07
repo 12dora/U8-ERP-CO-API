@@ -263,17 +263,8 @@ def test_openapi_lists_the_write() -> None:
         "addr_code",
         "person_code",
         "expect",
-        "downstream",
-        "address_not_found",
-        "person_invalid",
-        "person_department_mismatch",
-        "state_mismatch",
-        "shared",
-        "differs",
-        "already_new",
         "undo",
-        "person_empty",
-        "too_many",
-        "Ar_Detail",
     ):
         assert word in description
+    body = _spec()["components"]["schemas"]["VoucherHeadFixIn"]
+    assert {"type", "id", "fields", "expect", "undo", "dry_run"} <= set(body["properties"])

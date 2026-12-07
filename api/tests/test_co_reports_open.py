@@ -141,7 +141,7 @@ def test_opening_and_attachments_openapi() -> None:
     spec = _spec()
     expected = {
         _OPEN: ("期初余额", "coReportOpeningBalance", "报表"),
-        _GL_ATT: ("总账凭证附件列表", "coGlVoucherAttachmentsList", "总账凭证"),
+        _GL_ATT: ("总账凭证附件列表", "coGlVoucherAttachmentsList", "总账"),
         _ATT: ("单据附件列表", "coVoucherAttachmentsList", None),
     }
     for path, (summary, operation_id, tag) in expected.items():

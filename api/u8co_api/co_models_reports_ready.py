@@ -54,7 +54,5 @@ class ReportReadinessOut(BaseModel):
     acc: Scalar = Field(None, description="账套号")
     checks: list[dict[str, Any]] | None = Field(
         None,
-        description="检查项：id、title、status（ok、warn、fail、unknown）、detail（计数、日期、缺的编码）、"
-        "fix_hint（怎么修）、docs_anchor（getting-started.md 里的小节）、safe（检查本身只读，总为 true）。"
-        "id 有 " + "、".join(READINESS_CHECKS),
+        description="十项检查，每项 id、title、status（ok、warn、fail、unknown）、detail、fix_hint；id 见文档",
     )

@@ -8,8 +8,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, field_validator
 
-from u8co_api.co_doctext import op_doc
-from u8co_api.co_models_mgmt import META_SKIP, MGMT_ERRORS, MGMT_USAGE, MgmtIn
+from u8co_api.co_models_mgmt import META_SKIP, MgmtIn
 
 OpsSection = Literal["inventory", "production", "quality", "purchase_delivery", "sales_delivery", "backlog"]
 OPS_SECTIONS: tuple[str, ...] = (
@@ -61,27 +60,9 @@ class MgmtOpsIn(MgmtIn):
         return f"{self.fiscal_year}-{self.period_from}-{self.period_to}-{','.join(self.wanted())}"
 
 
-OPS_SUMMARY = "经营管理：运营指标"
-OPS_HELP = op_doc(
-    "一次给出所选期间的库存呆滞、生产、质量、采购与销售交付、在手订单（只读）。",
-    ("用法", (*MGMT_USAGE, "sections 只出指定的段；idle_days 定义呆滞天数")),
-    (
-        "规则",
-        (
-            "期间窗口 = period_from 的月初到 period_to 的月末（自然月）；各段由对应的桥报表算出，逐账套读取，每个账套按段依次调用",
-            "inventory：现存量的库存金额、呆滞金额与占比、库龄分段、呆滞金额最大的 10 个存货（库龄按登录日期算，不受窗口影响）",
-            "production：产成品入库按月的数量和入库单张数（跨存货的数量直接相加，单位不同也相加，只作参考）；"
-            "窗口内未关闭的生产订单行数、已入库达到订单数量的行数、完成率（合格入库合计 ÷ 订单数量合计）",
-            "quality：来料检验、产品检验的检验单数、数量、合格率（合格单 ÷ 已判定单，让步按合格；未判定单不进分母）",
-            "purchase_delivery：计划到货日在窗口内的采购订单行的准时到货率（准时 ÷ 已到货行）",
-            "sales_delivery：预发货日在窗口内的销售订单行的准时发货率（准时 ÷ 已发货行）和准时足量率（足量且准时 ÷ 已发货行）",
-            "backlog：未发货的在手销售订单金额合计与金额最大的 10 个客户（截至登录日期，不限窗口）",
-            "百分比为百分数（保留两位小数），分母为 0 或金额被字段权限置空时为 null",
-            "某一段读取失败时该账套的这一段为 null 并列入 warnings；生产、质量由两次读取组成，其中一次失败只缺那一部分；"
-            "账套至少有一段成功才算成功，全部失败时同其他经营管理报表",
-            "合并时各段的数量和金额按账套相加，百分比按合计重算，不做公司间抵销（见 notes）；有账套缺某一段时合并数不含该段",
-            "不读总账数据水位；结果按请求缓存 60 秒（不完整的不缓存）；每个账套最多 8 次读取，账套多或超时时间短时用 sections 只要需要的段",
-        ),
-    ),
-    ("错误", MGMT_ERRORS),
+OPS_SUMMARY = "查询运营指标"
+OPS_HELP = (
+    "一次给出所选期间的库存呆滞、生产、质量、采购与销售交付、在手订单（只读）。sections "
+    "可只要指定的段；多个账套缺省合并且不做公司间抵销，某段读取失败时该段为 null 并写进 "
+    "warnings。"
 )

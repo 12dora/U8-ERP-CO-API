@@ -107,7 +107,7 @@ def test_openapi_says_stock_sale_out_can_add_lines() -> None:
     spec = make_client().get("/v1/openapi.json").json()
     prop = spec["components"]["schemas"]["CoUpdateIn"]["properties"]
     assert "来源为库存的销售出库单除外" in prop["type"]["description"]
-    assert "来源为库存的销售出库单除外" in prop["lines"]["description"]
+    assert "sale_out" in prop["type"]["enum"]
 
 
 _REJECTS = tuple(_update(kind, head={name: "x"}) for kind, names in _BANNED.items() for name in names) + (

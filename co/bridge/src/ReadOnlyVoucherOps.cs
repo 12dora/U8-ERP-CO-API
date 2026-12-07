@@ -44,12 +44,13 @@ namespace U8Co
             // 销售发票行税额拆分修正：单据类型固定（sale_invoice），voucher 可省。
             Make(VoucherTaxFix.Op, new string[] { VoucherTaxFix.Kind }, new string[] { VoucherTaxFix.Op }, true, null),
             Make("create", new string[] { SaleOrder }, new string[] { "create" }, false, null),
-            // 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）。
-            Make("update", new string[] { SaleOrder, Dispatch }, new string[] { "update" }, false, null),
+            // 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）；
+            // 销售出库单（来源发货单的另收表头扩展自定义项 chdefineN；StockEditSrc 另查未审核、未记账、没有开票）。
+            Make("update", new string[] { SaleOrder, Dispatch, SaleOut }, new string[] { "update" }, false, null),
             Make("close", new string[] { SaleOrder }, new string[] { "close" }, false, null),
-            // 销售发票的 verify 是复核（cChecker），不含应收审核。
-            Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice }, new string[] { "verify", "unverify" }, false, null),
-                new string[] { "verify", "unverify" }),
+            // 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单的是库存审核（cHandler，StockCo.Verify）。
+            Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice, SaleOut }, new string[] { "verify", "unverify" },
+                false, null), new string[] { "verify", "unverify" }),
             // 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
             Routed(Actions(Make(ArapVerify, new string[] { SaleInvoice }, new string[] { "verify" }, false, null),
                 new string[] { ArapVerify }), "verify"),

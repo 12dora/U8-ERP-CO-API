@@ -11,7 +11,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 
@@ -24,59 +23,9 @@ _NUMBER = re.compile(r"^[0-9]{1,12}(\.[0-9]{1,10})?\Z")
 _Num = StrictInt | StrictFloat | StrictStr
 
 ESTIMATE_SUMMARY = "录入暂估成本"
-ESTIMATE_HELP = op_doc(
-    "给未记账、未结算的普通采购入库单行录入暂估的不含税单价和金额（U8「存货核算 → 暂估成本录入」，在正常单据记账之前做）。",
-    (
-        "用法",
-        (
-            "lines：1 到 200 行 {inbound_line, unit_cost, amount?}；inbound_line 是采购入库单行 ID（RdRecords01.AutoID），"
-            "unit_cost 是不含税单价（≥ 0，最多 10 位小数，原样写入，请按账套的存货单价小数位给）",
-            "amount 是不含税金额（最多 4 位小数）：省略按单价 × 数量四舍五入到分；给了就原样写入，不与单价 × 数量比较",
-            "同一调用的各行一起成功或一起失败；响应 lines[].previous 是改前的单价和金额（从未录入为 null）",
-            "expect：[{inbound_line, unit_cost?, amount?}]，改前的单价、金额；与当前不符 409 state_mismatch，"
-            "不写或写 null 表示当前为空；只检查列出的行",
-            "恢复：把 previous 作为 unit_cost / amount 再调一次，各列回到原样；改前没有值（previous 为 null）的行，"
-            "要清空只能在 U8 客户端做",
-            "dry_run：事务里执行后回滚（rollback 模式）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "与 U8 窗体同一组语句：入库单表头备注自赋值（推进表头时间戳）、行上写不含税单价 iUnitCost、暂估单价 faCost、"
-            "不含税金额 iPrice 和暂估金额 iAPrice，再调存储过程 Pu_WBRkdCostPrice 按单价和金额重算该行的税额、价税合计和原币各列",
-            "一个事务里先加锁读行和表头，写之后回读核对（单价、金额、税额与价税合计），不一致整笔回滚",
-            "写之前先在事务里把当前值按同一套语句写回一遍，相关列必须与原样完全相同（保证 previous 可恢复），否则 409",
-        ),
-    ),
-    (
-        "限制",
-        (
-            "第二级写入，默认关闭：桥未开 enableReplicatedWrites 时 403 feature_disabled；"
-            "打开后只对桥配置的测试账套（testAccounts）开放，其他账套 403 test_account_only，不登录 U8",
-            "只支持普通采购的采购入库单行（赠品、副产品、委外加工、受托代销虚拟入库、外币而没有币种档案的、数量不为正的行不支持），"
-            "这些行 409「该入库单不支持接口录入暂估成本」",
-            "仓库必须参与存货核算；行必须未记账、没有采购结算",
-        ),
-    ),
-    (
-        "权限",
-        (
-            "功能权限：暂估成本录入 IA0020（不连带单据记账 IA2004 等）",
-            "数据权限：入库单的仓库和行的存货（403）",
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：入库单行不存在",
-            "409 state_mismatch：已记账、已结算、不支持的单据、expect 不符（detail.current 给当前值）、当前值无法保证恢复",
-            "409 period_closed：单据日期所在的存货核算月份已结账",
-            "409 u8_rejected：重算税额失败或写后核对不一致（已回滚）",
-            "504 outcome_unknown：已提交但回读不一致，先核对再决定是否重发",
-        ),
-    ),
-    ("相关", ("正常单据记账：ia/post", "入库单读取：vouchers/load 的 purchase_in")),
+ESTIMATE_HELP = (
+    "给未记账、未结算的普通采购入库单行录入暂估的不含税单价和金额（U8「暂估成本录入」），响应带改前的值，"
+    "可据此恢复。默认关闭，仅对测试账套开放；已记账、已结算或不支持的入库单行 409。"
 )
 
 

@@ -56,7 +56,7 @@ class HxaTests(unittest.TestCase):
             "FROM dbo.Ar_Detail AS d",
             "d.cCoVouchType IN (N'26', N'27')",
             "o.v >= 2 AND b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0",
-            "p.line < o.line",
+            "ISNULL(d.iBVid, 0) <> o.line GROUP BY ISNULL(d.iBVid, 0)",
             "h.cDwCode NOT LIKE N'%[^0-9A-Za-z._-]%'",
             "ISNULL(h.IsWfControlled, 0) = 0",
             "f.iotherused = -1",

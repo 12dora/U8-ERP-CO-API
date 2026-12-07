@@ -272,6 +272,5 @@ def test_openapi_lists_production_order_generate() -> None:
     schemas = spec["components"]["schemas"]
     assert _KIND in schemas["CoGenerateIn"]["properties"]["type"]["enum"]
     assert "sale_order" in _enum(spec, "CoGenerateIn", "source_type")
-    assert "生产订单" in schemas["CoGenerateIn"]["properties"]["type"]["description"]
     assert {"allocates", "details", "warnings"} <= set(schemas["CoGenerateOut"]["properties"])
     assert {"source_line_id", "cust_bom"} <= set(schemas["CoMoCreatedLine"]["properties"])

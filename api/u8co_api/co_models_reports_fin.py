@@ -15,7 +15,6 @@ from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import Side, Word, _real_date
 
-_DB = "只查数据库，不调用 U8 组件"
 _SIDE = "ar 应收（客户），ap 应付（供应商）"
 _PARTNER = "往来单位编码（客户或供应商），1 到 20 个，每个 1 到 60 个字符"
 _LIMIT = "返回的最多行数，1 到 1000，缺省 200"
@@ -24,79 +23,18 @@ _FISCAL = "会计年度，2000 到 2099。缺省为登录日期（date）的年�
 
 GroupDim = Literal["day", "month", "partner", "person", "department", "settle"]
 
-RECEIPTS_PAYMENTS_SUMMARY = "收付款汇总"
+RECEIPTS_PAYMENTS_SUMMARY = "汇总收付款"
 RECEIPTS_PAYMENTS_DOC = op_doc(
-    "按日、月、往来单位、业务员、部门、结算方式汇总收款单（应收）或付款单（应付）及其退款。",
-    (
-        "用法",
-        (
-            "side=ar 汇总收款单和客户退款，side=ap 汇总付款单和供应商退款",
-            "group_by 取 day、month、partner、person、department、settle 中的 0 到 2 个，缺省 [day]；"
-            "空数组时 items 为空，只有 totals",
-            "分组超过 limit 时保留 amount 最大的 limit 组（truncated 为 true）；group_by 含 day 或 month 时保留的行按日期排序，否则按 amount 从大到小",
-            "date_to 缺省为登录日期（date）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "收款单 = 应收 + 单据类型 48，客户退款 = 应收 + 49；付款单 = 应付 + 49，供应商退款 = 应付 + 48",
-            "日期是单据日期；金额取本币，amount 和 refund_amount 都是正数，net_amount = amount − refund_amount",
-            "缺省只含已审核单据；include_unverified 为 true 时连未审核的一起算。期初单据不算",
-            "docs 是该组的单据数（收付款单加退款单）。业务员、部门、结算方式没填的单据，编码和名称为 null",
-            "totals 是全部符合条件的单据的合计（不受 limit 影响）",
-            _DB,
-        ),
-    ),
+    "按日、月、往来单位、业务员、部门或结算方式汇总收款单（应收）或付款单（应付）及其退款。缺省只含已审核单据。"
 )
 
-NOTES_DUE_SUMMARY = "到期票据"
-NOTES_DUE_DOC = op_doc(
-    "列出到期日落在一段日期内的应收票据或应付票据，以及合计。",
-    (
-        "用法",
-        (
-            "expire_from 缺省为登录日期（date），expire_to 缺省为 expire_from 后 30 天，两端都含",
-            "open_only 缺省 true：只列余额不为 0 的票据；false 时连已结算、贴现、背书、退回的也列出",
-            "按到期日、票据号排序；超过 limit 的行不返回，truncated 为 true",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "status：余额不为 0 是 open；余额为 0 时按最近一次处理定：贴现 discounted、背书 endorsed、退回 returned，"
-            "其余 settled",
-            "days_to_due = 到期日 − 登录日期，已过期为负数",
-            "往来单位编码为空的票据（多数应收票据只有名称）partner_code 为 null，partner_name 取票据上的名称",
-            "amount、remainder 取本币列；totals 是全部符合条件的票据的合计（不受 limit 影响）",
-            _DB,
-        ),
-    ),
-)
+NOTES_DUE_SUMMARY = "列出到期票据"
+NOTES_DUE_DOC = op_doc("列出到期日落在一段日期内的应收票据或应付票据及合计，缺省只列余额不为 0 的票据。")
 
-CASH_FLOW_SUMMARY = "现金流量统计"
+CASH_FLOW_SUMMARY = "统计现金流量"
 CASH_FLOW_DOC = op_doc(
-    "按现金流量项目汇总凭证上指定的现金流量（直接法），分会计期间。",
-    (
-        "用法",
-        (
-            "fiscal_year 缺省为登录日期（date）的年份；period_from 缺省 1；"
-            "period_to 缺省：会计年度是登录年度时取登录月份，否则取 12",
-            "include_unposted 为 true 时连未记账凭证一起算（作废凭证始终不算）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "只列范围内有数据的项目；amount 是各期之和，periods 是每个期间的金额（没有数据的期间为 0）",
-            "流入类项目金额 = 贷方 − 借方，流出类项目金额 = 借方 − 贷方，正常的收入、支出都是正数，冲销和红字为负数",
-            "class_code、class_name 是项目的一级分类（经营活动、投资活动、筹资活动、汇率变动、现金及现金等价物）",
-            "unassigned：范围内现金和银行科目（科目档案勾选「现金科目」或「银行科目」的末级科目）有净流入或净流出、"
-            "却没有指定任何现金流量项目的凭证张数和金额",
-            "分录行和凭证明细见 cash_flow_detail、cash_flow_vouchers",
-            _DB,
-        ),
-    ),
+    "按现金流量项目汇总凭证上已指定的现金流量（直接法），分会计期间；"
+    "未指定项目的现金、银行科目凭证在 unassigned 中汇总。"
 )
 
 
@@ -194,10 +132,8 @@ class ReceiptsPaymentsOut(_Out):
     include_unverified: Scalar = Field(None, description="是否含未审核单据")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="含 day 或 month 维度时按日期排序（同日期按 amount 从大到小），否则按 amount 从大到小。分组键：date（yyyy-MM-dd）、month（yyyy-MM）、"
-        "partner_code 与 partner_name、person_code 与 person_name、dept_code 与 dept_name、"
-        "settle_code 与 settle_name（没填为 null）；度量：docs（单据数）、amount（收款或付款合计）、"
-        "refund_amount（退款合计）、net_amount（amount − refund_amount）。" + _MONEY,
+        description="分组行：分组键（date、month、partner_*、person_*、dept_*、settle_*）加 docs、amount、"
+        "refund_amount、net_amount。" + _MONEY,
     )
     count: Scalar = Field(None, description="items 的行数")
     truncated: Scalar = Field(None, description="为 true 时超过 limit 的行没有返回")
@@ -215,9 +151,8 @@ class NotesDueOut(_Out):
     as_of: Scalar = Field(None, description="计算 days_to_due 的登录日期")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按到期日、票据号排序：code、note_type（结算方式名称，期初票据为 null）、"
-        "partner_code（没填为 null）、partner_name、sign_date、expire_date、amount、remainder、"
-        "status（open、settled、discounted、endorsed、returned）、days_to_due（到期日 − 登录日期）。" + _MONEY,
+        description="票据：code、partner_*、expire_date、amount、remainder、"
+        "status（open、settled、discounted、endorsed、returned）、days_to_due。",
     )
     count: Scalar = Field(None, description="items 的行数")
     truncated: Scalar = Field(None, description="为 true 时超过 limit 的行没有返回")
@@ -234,8 +169,8 @@ class CashFlowOut(_Out):
     include_unposted: Scalar = Field(None, description="是否含未记账凭证")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按项目编码排序：code、name、class_code、class_name（一级分类）、direction（in 或 out，"
-        '项目不在档案里时为 null）、amount（各期之和）、periods（{"1": 金额, …}，范围内每个期间一项）。' + _MONEY,
+        description="项目行：code、name、class_code、class_name、direction（in 或 out）、amount（各期之和）、"
+        "periods（按期间的金额）。" + _MONEY,
     )
     unassigned: dict[str, Any] | None = Field(
         None,

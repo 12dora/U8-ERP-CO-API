@@ -115,10 +115,10 @@ _SOURCE_OF = {
     # 不良品处理单参照检验单。
     "qm_incoming_reject": "qm_incoming_check",
     "qm_product_reject": "qm_product_check",
-    # 调拨单参照调拨申请单。
-    "transfer": "transfer_request",
-    # 采购结算单参照采购发票；生产订单参照销售订单（ATO）。
-    "purchase_settle": "purchase_invoice", "production_order": "sale_order",
+    # 调拨单参照调拨申请单；销售订单参照销售报价单。
+    "transfer": "transfer_request", "sale_order": "sale_quote", "arrival_reject": "arrival", "qm_other_check": "qm_other_inspect",
+    # 采购结算单参照采购发票；生产订单参照销售订单（ATO）；领料申请单参照生产订单。
+    "purchase_settle": "purchase_invoice", "production_order": "sale_order", "material_app": "production_order",
 }
 
 

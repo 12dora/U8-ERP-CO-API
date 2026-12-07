@@ -4,13 +4,19 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 形态转换单（15）、调拨申请单（62）、盘点单（18）的字段白名单和新增模板。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的字段白名单和新增模板。
     // 空模板同调拨：表头、表体视图 where 1=2（AssemM/AssemD、transrequestm/transrequestd、checkm/checkd）。
     // 备注、批号用各表自己的列名（cavmemo / ctvmemo / ccvmemo，cavbatch / ctvbatch / ccvbatch），不做 cmemo 别名。
     internal static partial class StockDom
     {
         static readonly HashSet<string> AvHeadNames = Names("davdate", "cdepcode", "cpersoncode", "cirdcode", "cordcode", "cavmemo");
+        // 组装单、拆卸单另收配套件 caccpcode（套件的存货编码，不给时取套件行的存货）。
+        static readonly HashSet<string> KitHeadNames = Names("davdate", "cdepcode", "cpersoncode", "cirdcode", "cordcode", "cavmemo",
+            "caccpcode");
         static readonly HashSet<string> AvBodyNames = Names("cinvcode", "cwhcode", "bavtype", "igroupno", "iavquantity",
+            "cassunit", "cavbatch", "cbmemo");
+        // 组装单、拆卸单的行没有组号（U8 的视图 groupvouchd / sepvouchd 不带 igroupno，一张单据一个套件）。
+        static readonly HashSet<string> KitBodyNames = Names("cinvcode", "cwhcode", "bavtype", "iavquantity",
             "cassunit", "cavbatch", "cbmemo");
         static readonly HashSet<string> TrHeadNames = Names("dtvdate", "cowhcode", "ciwhcode", "codepcode", "cidepcode",
             "cordcode", "cirdcode", "cpersoncode", "ctvmemo");
@@ -23,6 +29,8 @@ namespace U8Co
 
         internal const string AvBefore = "转换前";
         internal const string AvAfter = "转换后";
+        internal const string AvKit = "套件";
+        internal const string AvPart = "散件";
 
         static HashSet<string> Names(params string[] names)
         {
@@ -55,6 +63,10 @@ namespace U8Co
 
         static bool MiscField(VoucherKind kind, bool head, string low)
         {
+            if (MaterialApp.Handles(kind))
+            {
+                return MaterialApp.Allowed(head, low);
+            }
             HashSet<string> set = MiscSet(kind.StType, head);
             if (set.Contains(low))
             {
@@ -73,6 +85,10 @@ namespace U8Co
             {
                 return head ? AvHeadNames : AvBodyNames;
             }
+            if (StockMisc.Kit(st))
+            {
+                return head ? KitHeadNames : KitBodyNames;
+            }
             if (st == "62")
             {
                 return head ? TrHeadNames : TrBodyNames;
@@ -83,12 +99,14 @@ namespace U8Co
         internal static IEnumerable<string> MiscMetaNames()
         {
             List<string> all = new List<string>();
-            all.AddRange(AvHeadNames);
+            all.AddRange(KitHeadNames);
             all.AddRange(AvBodyNames);
             all.AddRange(TrHeadNames);
             all.AddRange(TrBodyNames);
             all.AddRange(CvHeadNames);
             all.AddRange(CvBodyNames);
+            all.AddRange(MaterialApp.HeadNames);
+            all.AddRange(MaterialApp.BodyNames);
             return all;
         }
 
@@ -103,16 +121,19 @@ namespace U8Co
             return MiscCol(kind, "iAVNum", "iTVNum", "iNum", "iCVCNum");
         }
 
-        // 列名按单据类型 15、62、19、18 的顺序给。
+        // 列名按单据类型 15（组装 13、拆卸 14 同）、62、19、18 的顺序给；领料申请单（64）与货位调整单同名（iQuantity / iNum）。
         static string MiscCol(VoucherKind kind, string shape, string request, string adjust, string check)
         {
+            if (StockMisc.Assem(kind.StType))
+            {
+                return shape;
+            }
             switch (kind.StType)
             {
-                case "15":
-                    return shape;
                 case "62":
                     return request;
                 case PositionAdjust.StType:
+                case MaterialApp.StType:
                     return adjust;
             }
             return check;
@@ -147,19 +168,19 @@ namespace U8Co
             }
         }
 
-        // vt_id 取 voucheritems 的缺省模板：15 → 91、62 → 37、18 → 29。形态转换写 cVouchType=15，盘点写 CheckVouchType=0。
+        // vt_id 见 MiscVt。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0。
         static void FillMisc(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker)
         {
             Put(names, row, "editprop", "A");
-            Put(names, row, "vt_id", kind.StType == "15" ? "91" : (kind.StType == "62" ? "37" : "29"));
+            Put(names, row, "vt_id", MiscVt(kind.StType));
             Put(names, row, "iverifystate", "0");
             Put(names, row, "iswfcontrolled", "0");
             Put(names, row, "cmaker", maker ?? "");
             Put(names, row, "id", "");
             Put(names, row, kind.CodeColumn, "");
-            if (kind.StType == "15")
+            if (StockMisc.Assem(kind.StType))
             {
-                Put(names, row, "cvouchtype", "15");
+                Put(names, row, "cvouchtype", kind.StType);
             }
             else if (kind.StType == "18")
             {
@@ -167,20 +188,51 @@ namespace U8Co
             }
         }
 
+        // vt_id 取 voucheritems 的缺省模板：15 → 91、13 → 31、14 → 33、62 → 37、18 → 29、
+        // 64 → 30718（卡片 0413 的 vouchers.DEF_ID）。
+        static string MiscVt(string st)
+        {
+            switch (st)
+            {
+                case "15":
+                    return "91";
+                case "13":
+                    return "31";
+                case "14":
+                    return "33";
+                case "62":
+                    return "37";
+                case MaterialApp.StType:
+                    return MaterialApp.VtId;
+            }
+            return "29";
+        }
+
         // 日期缺省取登录日期；收发类别缺省按名称取末级类别（形态转换：转换出库 / 转换入库；盘点：盘盈入库 / 盘亏出库），
-        // 账套里没有这个名称就留空（调用方可自己给 cordcode / cirdcode）。
+        // 账套里没有这个名称就留空（调用方可自己给 cordcode / cirdcode）。组装、拆卸不取缺省收发类别。
         static void MiscDefaults(object conn, VoucherKind kind, List<string> names, Dictionary<string, string> row, string billDate)
         {
-            if (kind.StType == "15")
+            if (StockMisc.Assem(kind.StType))
             {
                 PutMissing(names, row, "dAVDate", billDate);
+            }
+            if (kind.StType == "15")
+            {
                 PutRd(conn, names, row, "cORdCode", "转换出库", false);
                 PutRd(conn, names, row, "cIRdCode", "转换入库", true);
+            }
+            if (StockMisc.Assem(kind.StType))
+            {
                 return;
             }
             if (kind.StType == "62")
             {
                 PutMissing(names, row, "dTVDate", billDate);
+                return;
+            }
+            if (MaterialApp.Handles(kind))
+            {
+                PutMissing(names, row, "dDate", billDate);
                 return;
             }
             PutMissing(names, row, "dCVDate", billDate);
@@ -207,8 +259,8 @@ namespace U8Co
 
         static void RequireMiscHead(VoucherKind kind, Dictionary<string, string> row)
         {
-            string date = kind.StType == "15" ? "dAVDate" : (kind.StType == "62" ? "dTVDate" : "dCVDate");
-            if (CellOf(row, date).Length == 0)
+            string date = MiscDate(kind.StType);
+            if (CellOf(row, date).Length == 0 || (MaterialApp.Handles(kind) && !MfgReq.IsDate(CellOf(row, date))))
             {
                 throw new BridgeException(400, "bad_request", "单据日期必须是 yyyy-MM-dd");
             }
@@ -224,6 +276,22 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "必须指定盘点仓库");
             }
+        }
+
+        static string MiscDate(string st)
+        {
+            if (StockMisc.Assem(st))
+            {
+                return "dAVDate";
+            }
+            switch (st)
+            {
+                case "62":
+                    return "dTVDate";
+                case MaterialApp.StType:
+                    return "dDate";
+            }
+            return "dCVDate";
         }
 
         internal static object MiscBody(object conn, VoucherKind kind, object[] lines, string wh)
@@ -265,9 +333,12 @@ namespace U8Co
             Dictionary<string, string> row = RowMap();
             Put(names, row, "editprop", "A");
             Put(names, row, "irowno", rowNo.ToString(CultureInfo.InvariantCulture));
-            if (kind.StType == "15")
+            if (StockMisc.Assem(kind.StType))
             {
                 Put(names, row, "bcosting", "1");
+            }
+            if (kind.StType == "15")
+            {
                 Put(names, row, "igroupno", "1");
             }
             Overlay(names, row, line, kind, "lines");
@@ -287,9 +358,9 @@ namespace U8Co
             MiscQtyOk(CellOf(row, MiscQty(kind)), kind.StType == "18");
             StockUnits.Apply(conn, names, row, MiscQty(kind), MiscNum(kind), true);
             MiscSecondQty(conn, names, row, kind);
-            if (kind.StType == "15" && CellOf(row, "cWhCode").Length == 0)
+            if (StockMisc.Assem(kind.StType) && CellOf(row, "cWhCode").Length == 0)
             {
-                throw new BridgeException(400, "bad_request", "形态转换单每行都要有仓库 cwhcode");
+                throw new BridgeException(400, "bad_request", kind.Title + "每行都要有仓库 cwhcode");
             }
             return row;
         }
@@ -352,18 +423,18 @@ namespace U8Co
             List<string[]> pairs = new List<string[]>();
             for (int i = 0; i < rows.Count; i++)
             {
-                if (kind.StType == "15")
+                if (StockMisc.Assem(kind.StType))
                 {
-                    pairs.Add(new string[] { CellOf(rows[i], "bAVType"), CellOf(rows[i], "iGroupNO") });
+                    pairs.Add(new string[] { CellOf(rows[i], "bAVType"), CellOf(rows[i], "iGroupNO"), CellOf(rows[i], "cInvCode") });
                 }
                 else if (kind.StType == "18")
                 {
                     pairs.Add(new string[] { CheckKey(rows[i]) });
                 }
             }
-            if (kind.StType == "15")
+            if (StockMisc.Assem(kind.StType))
             {
-                CheckGroups(pairs);
+                CheckAssem(kind.StType, pairs);
             }
             else if (kind.StType == "18")
             {

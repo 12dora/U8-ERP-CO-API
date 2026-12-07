@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
+from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
 
 _GEN = "/v1/co/vouchers/generate"

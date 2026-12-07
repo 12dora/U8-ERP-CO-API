@@ -3,9 +3,9 @@
 用友 U8+ ERP 的 REST API（OpenAPI 3.1），附 Python SDK / CLI、MCP 服务和单据事件流。
 *An unofficial REST API for Yonyou U8+ ERP, with a Python SDK/CLI, an MCP server for AI agents and a document event stream.*
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/api-reference.md) [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)](docs/getting-started.md)
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/guide/conventions.md#openapi) [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)](docs/getting-started.md)
 
-**[📖 交互式接口文档 / Interactive API docs](https://12dora.github.io/U8-ERP-CO-API/)** · [快速开始](docs/getting-started.md) · [接口参考](docs/api-reference.md) · [English](#english)
+**[📖 交互式接口文档 / Interactive API docs](https://12dora.github.io/U8-ERP-CO-API/)** · [快速开始](docs/getting-started.md) · [快速调用](docs/guide/quickstart.md) · [接口目录](docs/ref/) · [English](#english)
 
 > **重要提示：版本适用范围**
 >
@@ -13,7 +13,7 @@
 >
 > 1. 运行 `u8co-bridge.exe --check-signatures --strict` 核对组件签名（[签名自检](docs/getting-started.md#25-签名自检)）。
 > 2. 在测试账套上运行自动回归（[测试](docs/testing.md#3-在你自己的-u8-测试账套上验证)）。
-> 3. 验证通过后接受兼容性基线；此后 U8 升级或打补丁，由兼容性自检提示差异（[接口参考 §36](docs/api-reference.md#36-u8-兼容性自检-compatstatuscompatcheck)）。
+> 3. 验证通过后接受兼容性基线；此后 U8 升级或打补丁，由兼容性自检提示差异（[兼容性自检](docs/ref/system/compat.md)）。
 
 ## 它做什么
 
@@ -63,12 +63,23 @@
 | 文档 | 内容 |
 | --- | --- |
 | [快速开始](docs/getting-started.md) | 安装、客户端、端到端示例、升级 |
-| [接口参考](docs/api-reference.md) | 全部路由、字段、错误码 |
+| [快速调用](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [错误码](docs/guide/errors.md) | 第一次调用、公共参数、错误码 |
+| [接口目录](docs/ref/) | 按模块、单据组织的接口页，每个操作一张卡片：路由、参数、字段、示例 |
 | [配置参考](docs/configuration.md) | 各组件配置、只读账套、写入策略 |
 | [架构](docs/architecture.md) | 请求流程、事务、审计、桥协议 |
 | [已知限制](docs/limitations.md) | 功能范围、写入分级、覆盖对照 |
 | [U8 行为说明](docs/u8-notes.md) | 业务组件的调用方式与事务行为 |
 | [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) · [测试](docs/testing.md) · [常见问题](docs/faq.md) | |
+
+### 文档站点
+
+`docs/` 由 `docs/nav.json` 编排，可生成静态站点，分五个部分：
+
+- **入门**：快速开始、请求约定、认证、权限、写入（幂等、预演、开关）、错误码、单据通用规则、支持总览。
+- **接口目录**：按模块、单据组织，每个操作一张卡片（路由、参数与字段表、示例）。
+- **集成**：MCP 服务、单据事件、命令行。**部署运维**：安装、配置、架构、测试。**说明**：已知限制、U8 行为说明、常见问题。
+
+站点带全文搜索，每页另有 Markdown 原文，并生成 `llms.txt`、`catalog.json` 和 `openapi.json` 供程序读取。构建命令：`bash scripts/docs/build-api-site.sh`（输出到 `dist/api-site/`）。
 
 ## English
 

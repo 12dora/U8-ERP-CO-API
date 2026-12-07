@@ -2,9 +2,10 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、调拨申请单（62）、盘点单（18）的新增、审核、弃审、删除（StockMisc 分派）。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、领料申请单（64）的新增、审核、弃审、删除（StockMisc 分派）。
     // 同调拨单：USERPCO.VoucherCO 的 Insert 13 参、Delete / UnVerify 9 参，都在请求连接的 CoTrans 里（StockCall.RunAt）。
-    // 审核：15、18 生成其他出入库单，走调拨同款 12 参 Verify + Scripting.Dictionary（15 已在测试账套核对）；62 不生单，9 参。
+    // 审核：15、13、14、18 生成其他出入库单，走调拨同款 12 参 Verify + Scripting.Dictionary；
+    // 62 与领料申请单（64）不生单，9 参。
     internal static partial class StockCo
     {
         internal static ApiResult MiscCreate(WorkContext ctx, VoucherKind kind,
@@ -20,7 +21,7 @@ namespace U8Co
             {
                 string maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
-                domH = StockDom.MiscHead(ctx.Conn, kind, head, maker, billDate);
+                domH = StockDom.MiscHead(ctx.Conn, kind, StockDom.KitHead(kind, head, lines), maker, billDate);
                 Dictionary<string, object> seeds = HeadSeeds(domH);
                 string wh = StockMsg.Col(seeds, "cWhCode");
                 if (kind.StType == "18")
@@ -73,7 +74,7 @@ namespace U8Co
             }
             Gate(ctx.Conn, kind, before);
             string ufts = StockCall.Ufts(ctx.Conn, kind, id);
-            if (!undo && kind.StType != "62")
+            if (!undo && kind.StType != "62" && !MaterialApp.Handles(kind))
             {
                 return MiscMake(ctx, kind, id, ufts);
             }
@@ -158,6 +159,11 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
             StockMisc.RefuseEdit(kind, before);
+            // 领料申请单删除同修改、审核过审批流闸门（受审批流控制的单据不删）；其余三类保持原样（库存删除通常不查）。
+            if (MaterialApp.Handles(kind))
+            {
+                Gate(ctx.Conn, kind, before);
+            }
             string ufts = StockCall.Ufts(ctx.Conn, kind, id);
             object co = null;
             object msg = null;

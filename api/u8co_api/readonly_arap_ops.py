@@ -5,10 +5,15 @@
 voucher 必须写，一项一对：writeoff 只能是收款单 ar_receipt 或付款单 ap_payment，按请求体 receipt.type 比较；
 voucher 只能是 VOUCHER_KINDS 之一，按请求体顶层 type 比较，合并制单的 ids 里每一项的 type 也必须是它。
 放行还要求路径恰为 arap/<op>、写入分类是 (arap, op)，比较区分大小写。callers 行与 operators 行都可以用。
+制单带 with_arap_verify: true（只用于发票预演：同一回滚事务里先应收 / 应付审核再拼凭证）时，除了命中 arap/voucher 例外，
+必须是预演（dry_run: true），且它先做的审核（pre_audit_ask：同账套、同操作员、同信任项、该单据类型的
+vouchers/verify action=arap_verify）单独发也会被某条 vouchers/arap_verify 例外放行（两条的 operators 行、callers 行
+可以不同），由 readonly_exceptions.match_of 判定（同桥 ReadOnlyGate.Matches）。with_arap_verify 不是布尔时不放行。
 """
 
 from __future__ import annotations
 
+from u8co_api.readonly_voucher_ops import voucher_route
 from u8co_api.write_class import classify
 
 ARAP_OPS = ("writeoff", "voucher")
@@ -18,6 +23,9 @@ _KINDS = {"writeoff": ARAP_VOUCHERS, "voucher": VOUCHER_KINDS}
 _PREFIX = "co:arap/"
 _CLASS_TYPE = "arap"
 _RECEIPT = "receipt"
+# 制单预演先模拟审核（同桥 ArapVoucherPreAudit.Field）；它对应的单独请求是 vouchers/verify action=arap_verify。
+PRE_AUDIT = "with_arap_verify"
+_ARAP_VERIFY = "arap_verify"
 
 
 def arap_kinds(op: str) -> tuple[str, ...]:
@@ -50,7 +58,24 @@ def arap_covers(op: str, voucher: str | None, action: str, payload: dict) -> boo
     return isinstance(receipt, dict) and receipt.get("type") == voucher
 
 
+def pre_audit_ask(action: str, payload: dict) -> tuple[str, dict] | None:
+    """arap/voucher 带 with_arap_verify: true 时，它先做的审核写成单独请求：(vouchers/verify 的动作, 请求体)，
+    请求体只有同一个 acc、operator、顶层 type（合并制单的 ids 由 arap_covers 保证都是它）和 action=arap_verify。
+    别的请求为 None。只读例外要制单是预演（dry_run: true）、且这个请求也命中 vouchers/arap_verify 例外才放行制单
+    （同桥 ReadOnlyGate.PreAuditAsk）。"""
+    if action != _PREFIX + "voucher" or payload.get(PRE_AUDIT) is not True:
+        return None
+    ask = {key: payload.get(key) for key in ("acc", "operator", "type")}
+    ask["action"] = _ARAP_VERIFY
+    return voucher_route(_ARAP_VERIFY), ask
+
+
 def _voucher_kind_ok(payload: dict, voucher: str) -> bool:
+    # with_arap_verify 给了却不是布尔：不放行（同桥 VoucherKindOk）。为 true 时的 dry_run 与 vouchers/arap_verify 例外
+    # 由 readonly_exceptions.match_of 判定（pre_audit_ask），与桥 ReadOnlyGate.Matches 同一处。
+    flag = payload.get(PRE_AUDIT)
+    if flag is not None and not isinstance(flag, bool):
+        return False
     if payload.get("type") != voucher:
         return False
     ids = payload.get("ids")

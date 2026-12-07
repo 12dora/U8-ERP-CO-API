@@ -60,13 +60,16 @@ STOCK = (
     "report-batch-stock",
     "bridge-concurrency",  # 并发读单并新建、删除其他入库单
     "shape-change-",  # 形态转换单（调拨申请单 transfer-、盘点单 stock- 已在上面）
+    "assembly-",  # 组装单
+    "disassembly-",  # 拆卸单
+    "material-app-",  # 领料申请单（同走 StockMisc）
 )
 ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-")  # 含 list-ap-refund
 ARAP += ("refund-voucher-",)  # 供应商退款制单（客户退款 ar-refund-voucher- 已在 ar- 里）
 GL = ("gl-", "idempotency-gl-", "report-gl-", "report-close-status")
 ARC = ("archive-", "customer-invoice-company-")
 MO = ("mo-", "production-order-", "load-production-order", "qm02-")  # qm02 参照生产订单
-MFG = ("material-out-", "product-in-", "load-material_out", "load-product_in")
+MFG = ("material-out-", "product-in-", "load-material_out", "load-product_in", "material-app-")
 BOM = ("bom-", "report-bom")
 QM = ("qm0", "load-qm", "wf-qm", "purchase-in-from-qm", "purchase-in-qm-", "product-in-from-reject")
 QM += ("qm-incoming-reject-", "qm-product-reject-", "qm-reject-")  # 不良品处理单生单、审核、删除
@@ -204,6 +207,7 @@ _BRIDGE = (
     ("TestAccountGate*.cs", OPENINGS + IA + PERIODS),  # 测试账套名单：期初记账、期初单据、存货核算、月末结账都经它
     ("Period*.cs", PERIODS + GL),  # 月末结账（总账记账只能记第一个未结账期间）
     ("PositionAdjust*.cs", ("position-adjust-",)),  # 货位调整单（ST 19）
+    ("MaterialApp*.cs", ("material-app-",) + MFG),  # 领料申请单（ST 64）及材料出库参照领料申请单
     ("StockDomAdjust*.cs", STOCK + ("position-adjust-",)),  # 货位调整单的表体 DOM，在 Stock*.cs 之前
     ("InvPriceAdjust*.cs", ("list-inv-price-adjust",)),  # 存货调价单（只读）
     ("ReturnsApply*.cs", ("list-sale-return-apply", "load-sale-return-apply", "sale-return-apply-")),  # 退货申请单（可写）

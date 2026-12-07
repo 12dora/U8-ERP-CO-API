@@ -281,6 +281,13 @@ namespace U8Co
             return SaveFresh(conn, co, doms, item, spec, out savedCode);
         }
 
+        // 销售报价单（卡片 16）：GetVoucherNO → cCode，Save 第三参 (short)0；不给号时 Save 报对象变量未设置，所以没号就 409。
+        public static int SaveQuote(WorkContext ctx, object co, object[] doms, out string savedCode)
+        {
+            FreshSpec spec = Fresh("cCode", "ID", "没有生成报价单号", false, SaleQuoteRead.KindName);
+            return SaveFresh(ctx.Conn, co, doms, ctx.Item, spec, out savedCode);
+        }
+
         static FreshSpec Fresh(string codeAttr, string idAttr, string emptyMsg, bool pinSbvid, string kindName)
         {
             FreshSpec spec = new FreshSpec();

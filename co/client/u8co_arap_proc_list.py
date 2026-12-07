@@ -1,7 +1,7 @@
 """应收 / 应付处理记录（事件源，/v1/arap/process/list，只读）。混入 U8CoClient。
 
 明细：ProcListQuery(flag, changed_since=上一轮 watermark, after=本轮上一页 next)，按 Auto_ID 增量读处理行；
-往来明细没有 rowversion，下一轮要从 watermark 往回退 max(滞后量, ident - watermark) 重读（见 docs/api-reference.md）。
+往来明细没有 rowversion，下一轮要从 watermark 往回退 max(滞后量, ident - watermark) 重读（见 docs/ref/arap/process.md#process-list）。
 摘要：ProcDigestQuery(flag, fiscal_year, periods, after)，按（处理方式、处理号）汇总期间批次；periods 省略即未结账期间。
 这里只查请求的形状；取值范围由桥再查一遍。
 """

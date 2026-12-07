@@ -2,6 +2,7 @@
 
 请求体结构展开 $ref（限深、防环），去掉由本服务注入的 acc / operator / password / password_enc，
 输出按 UTF-8 字节数封顶（缺省 12 KiB），超了就逐级减少展开深度、再去掉说明。
+按类型拆开的请求体只展开原请求体，另给区分字段的取值（variants）；操作的文档地址放在 docs_url。
 """
 
 from __future__ import annotations
@@ -38,10 +39,14 @@ def describe_route(openapi: dict, entry: dict, idempotent: bool, cap: int = CAP_
         "idempotency_key": idempotent,
         "request_schema": None,
     }
+    url = ((operation or {}).get("externalDocs") or {}).get("url")
+    if url:
+        out["docs_url"] = url
     raw = _body_schema(operation)
     if raw is None:
         return out
     components = (openapi.get("components") or {}).get("schemas") or {}
+    raw = _split_variants(raw, components, out)
     for depth in _DEPTHS:
         out["request_schema"] = strip_auth(resolve(raw, components, depth))
         if size_of(out) <= cap:
@@ -54,6 +59,21 @@ def describe_route(openapi: dict, entry: dict, idempotent: bool, cap: int = CAP_
     props = top.get("properties") if isinstance(top, dict) else None
     out["request_schema"] = {"truncated": True, "properties": sorted(props) if isinstance(props, dict) else []}
     return out
+
+
+def _split_variants(raw: object, components: dict, out: dict) -> object:
+    """按类型拆开的请求体（oneOf + discriminator，分支 allOf[原请求体, …]）：只展开原请求体，
+    另列区分字段的取值；各类型的字段用 u8_describe 的 type / archive 查。"""
+    if not isinstance(raw, dict) or not isinstance(raw.get("discriminator"), dict) or not raw.get("oneOf"):
+        return raw
+    disc = raw["discriminator"]
+    first = raw["oneOf"][0]
+    name = str(first.get("$ref", "")).removeprefix(_REF_PREFIX) if isinstance(first, dict) else ""
+    base = ((components.get(name) or {}).get("allOf") or [None])[0]
+    if not isinstance(base, dict):
+        return raw
+    out["variants"] = {"property": disc.get("propertyName"), "values": sorted(disc.get("mapping") or {})}
+    return base
 
 
 def find_operation(openapi: dict, path: str) -> tuple[str, dict | None]:

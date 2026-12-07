@@ -2,9 +2,11 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、调拨申请单（62）的修改（StockMisc 分派；盘点单不开修改），货位调整单（19）同路径（PositionAdjust 分派）。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）的修改（StockMisc 分派；盘点单不开修改），
+    // 货位调整单（19）同路径（PositionAdjust 分派）。
     // 同调拨：Load 之后改 editprop，再调 12 参 Update。行操作解析、克隆新行、换算辅数量沿用 StockEdit 的函数；
-    // 新行的单号列（cAVCode / cTVCode / cVouchCode）取自表头，数量改了且行上有单价时重算金额，形态转换改完按整单复核成组；
+    // 新行的单号列（cAVCode / cTVCode / cVouchCode）取自表头，数量改了且行上有单价时重算金额，形态转换改完按整单复核成组，
+    // 组装、拆卸改完按整单复核套件 / 散件并把表头配套件对齐套件行；
     // 货位调整单在 Update 前后另有核对（PositionAdjustEdit）。
     internal static partial class StockEdit
     {
@@ -25,6 +27,7 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
             StockMisc.RefuseEdit(kind, before);
+            MaterialApp.RefuseMoUpdate(kind, before);
             StockCo.Gate(ctx.Conn, kind, before);
             return MiscSave(ctx, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0]);
         }
@@ -99,7 +102,26 @@ namespace U8Co
                 Release(heads);
                 Release(rows);
             }
-            MiscRecheck(job.Kind, job.DomB);
+            string kit = MiscRecheck(job.Kind, job.DomB);
+            if (StockMisc.Kit(job.Kind.StType))
+            {
+                KitSync(job, kit);
+            }
+        }
+
+        // 组装、拆卸：表头配套件跟着套件行走；请求里另给了 caccpcode 时要与套件行一致。
+        static void KitSync(EditJob job, string kit)
+        {
+            StockDom.KitMatch(Text(job.Head, "caccpcode"), kit);
+            List<object> heads = DomRows.RowsOf(job.DomH);
+            try
+            {
+                StockDom.SetCell(job.DomH, heads[0], "cAccPCode", kit, DomRows.Schema(job.DomH));
+            }
+            finally
+            {
+                Release(heads);
+            }
         }
 
         static void MiscOp(OpRun run, EditOp op)
@@ -141,9 +163,9 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "表体行缺少存货");
             }
             StockDom.MiscQtyOk(Text(op.Fields, StockDom.MiscQty(run.Kind).ToLowerInvariant()), false);
-            if (run.Kind.StType == "15" && Text(op.Fields, "cwhcode").Length == 0)
+            if (StockMisc.Assem(run.Kind.StType) && Text(op.Fields, "cwhcode").Length == 0)
             {
-                throw new BridgeException(400, "bad_request", "形态转换单每行都要有仓库 cwhcode");
+                throw new BridgeException(400, "bad_request", run.Kind.Title + "每行都要有仓库 cwhcode");
             }
             if (run.Seed == null)
             {
@@ -166,17 +188,22 @@ namespace U8Co
             }
         }
 
-        // 克隆行只留外键、行号、editprop（形态转换另留 bcosting），再补表头单号；形态转换缺省第 1 组。
+        // 克隆行只留外键、行号、editprop（AssemVouch 的三种另留 bcosting），再补表头单号；形态转换缺省第 1 组。
         static void MiscBlankNew(OpRun run, object row)
         {
-            KeepOnly(row, run.Kind.StType != "15");
-            if (run.TvCode != null && run.TvCode.Length > 0)
+            KeepOnly(row, !StockMisc.Assem(run.Kind.StType));
+            // 领料申请单表体没有单号列。
+            if (run.TvCode != null && run.TvCode.Length > 0 && !MaterialApp.Handles(run.Kind))
             {
                 StockDom.SetCell(run.Dom, row, run.Kind.CodeColumn, run.TvCode, run.Schema);
             }
-            if (run.Kind.StType == "15")
+            if (StockMisc.Assem(run.Kind.StType))
             {
                 StockDom.SetCell(run.Dom, row, "bcosting", "1", run.Schema);
+            }
+            // 只有形态转换的视图带组号列；组装、拆卸（groupvouchd / sepvouchd）不带，不能写。
+            if (run.Kind.StType == "15")
+            {
                 StockDom.SetCell(run.Dom, row, "iGroupNO", "1", run.Schema);
             }
             StockDom.SetCell(run.Dom, row, "irowno", run.Next.ToString(System.Globalization.CultureInfo.InvariantCulture), run.Schema);
@@ -203,7 +230,7 @@ namespace U8Co
             {
                 return;
             }
-            if (run.Kind.StType == "15")
+            if (StockMisc.Assem(run.Kind.StType))
             {
                 Amount(run, row, value, "iAVACost", "iAVAPrice");
                 Amount(run, row, value, "iAVPCost", "iAVPPrice");
@@ -236,13 +263,13 @@ namespace U8Co
             ApplyQty(run, row, "iTvChkQuantity", "iTVChkNum", true);
         }
 
-        // 形态转换改完之后，按没有标 D 的行复核成组（StockDom.CheckGroups）。
+        // 形态转换、组装、拆卸改完之后，按没有标 D 的行复核成组 / 套件散件（StockDom.CheckAssem），返回套件行的存货（其他类型空串）。
         // 调拨申请改完之后，每个没标 D 的行核准数量不能大于申请数量（只改了申请数量时也查）。
-        static void MiscRecheck(VoucherKind kind, object domB)
+        static string MiscRecheck(VoucherKind kind, object domB)
         {
-            if (kind.StType != "15" && kind.StType != "62")
+            if (!StockMisc.Assem(kind.StType) && kind.StType != "62")
             {
-                return;
+                return "";
             }
             List<object> rows = DomRows.RowsOf(domB);
             try
@@ -259,17 +286,31 @@ namespace U8Co
                         StockDom.ChkWithin(DomRows.Get(rows[i], "iTvChkQuantity"), DomRows.Get(rows[i], "iTVQuantity"));
                         continue;
                     }
-                    pairs.Add(new string[] { DomRows.Get(rows[i], "bAVType").Trim(), DomRows.Get(rows[i], "iGroupNO").Trim() });
+                    pairs.Add(new string[] { DomRows.Get(rows[i], "bAVType").Trim(), DomRows.Get(rows[i], "iGroupNO").Trim(),
+                        DomRows.Get(rows[i], "cInvCode").Trim() });
                 }
-                if (kind.StType == "15")
+                if (StockMisc.Assem(kind.StType))
                 {
-                    StockDom.CheckGroups(pairs);
+                    StockDom.CheckAssem(kind.StType, pairs);
                 }
+                return KitOf(pairs);
             }
             finally
             {
                 Release(rows);
             }
+        }
+
+        static string KitOf(List<string[]> pairs)
+        {
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                if (pairs[i][0] == StockDom.AvKit)
+                {
+                    return pairs[i][2];
+                }
+            }
+            return "";
         }
     }
 }

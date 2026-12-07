@@ -113,13 +113,14 @@ def test_writeoff_is_in_openapi_as_a_write_route() -> None:
     assert operation["summary"] == "应收 / 应付核销"
     assert operation["operationId"] == "coArapWriteoff"
     assert "权限：写" in operation["description"]
-    assert "汇兑差额留给期末汇兑损益" in operation["description"]
+    assert "cancel_no" in operation["description"]
 
 
-def test_writeoff_help_lists_the_bridge_400_cases() -> None:
+def test_writeoff_help_is_short() -> None:
     text = _spec()["paths"][_PATH]["post"]["description"]
-    for phrase in ("明细行不存在", "请指定 line_id", "币种与收付款单不一致", "workflow_enabled", "UA_Period", "arap/writeoff/cancel"):
-        assert phrase in text, phrase
+    assert "核销号" in text
+    assert "按整张单据" in text
+    assert len(text.split("\n\n")[0]) <= 200
 
 
 class _Chatty(FakeBridge):
@@ -136,7 +137,45 @@ def test_writeoff_keeps_extra_bridge_fields() -> None:
     assert ok.json()["note"] == "x"
 
 
-_CANCEL = "/v1/co/arap/writeoff/cancel"
+def test_writeoff_forwards_invoice_level_and_line_items_of_one_invoice() -> None:
+    # 整张（不带 line_id）和按行的项可以混用，合并由桥做；API 原样转发。
+    fake = FakeBridge()
+    items = [{"type": "sale_invoice", "id": 9, "amount": 5}, dict(_INV), dict(_INV, line_id=12, amount=2)]
+    ok = _client(fake).post(_PATH, json=_ask(items=items))
+    assert ok.status_code == 200, ok.text
+    _path, payload = fake.calls[-1]
+    assert payload["items"] == items
+
+
+def test_writeoff_rejects_the_same_invoice_twice_as_a_whole() -> None:
+    fake = FakeBridge()
+    whole = {"type": "sale_invoice", "id": 9, "amount": 5}
+    denied = _client(fake).post(_PATH, json=_ask(items=[whole, dict(whole, amount=1)]))
+    assert denied.status_code in (400, 422), denied.text
+    assert fake.calls == []
+
+
+class _Spread(FakeBridge):
+    # 桥按整张核销：一项，line_id 为 null，lines 给出各行分摊。
+    def call(self, path: str, payload: dict) -> dict:
+        self.calls.append((path, dict(payload)))
+        body = bridge_body(path, payload)
+        lines = [{"line_id": 11, "amount": 10.0, "remaining": 0.0}, {"line_id": 12, "amount": 5.0, "remaining": 15.0}]
+        body["items"] = [{"type": "sale_invoice", "id": 9, "line_id": None, "code": "SOZP0000000001", "amount": 15.0,
+                          "remaining": 15.0, "lines": lines}]
+        return body
+
+
+def test_writeoff_returns_the_line_split() -> None:
+    ok = _client(_Spread()).post(_PATH, json=_ask(items=[{"type": "sale_invoice", "id": 9, "amount": 15}]))
+    assert ok.status_code == 200, ok.text
+    (item,) = ok.json()["items"]
+    assert "line_id" not in item
+    assert item["remaining"] == 15.0
+    assert [(line["line_id"], line["amount"]) for line in item["lines"]] == [(11, 10.0), (12, 5.0)]
+
+
+_CANCEL ="/v1/co/arap/writeoff/cancel"
 _NO = "HXAR0000000000001"
 
 
@@ -204,4 +243,4 @@ def test_cancel_is_in_openapi_as_a_write_route() -> None:
     assert operation["summary"] == "取消应收 / 应付核销"
     assert operation["operationId"] == "coArapWriteoffCancel"
     assert "权限：写" in operation["description"]
-    assert "核销已制单" in operation["description"]
+    assert "已制单" in operation["description"]

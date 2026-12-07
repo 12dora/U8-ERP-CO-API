@@ -22,6 +22,7 @@ TRACE_KINDS = (
     "dispatch",
     "sale_return",
     "sale_return_apply",
+    "sale_quote",
     "sale_out",
     "sale_invoice",
     "ar_receipt",

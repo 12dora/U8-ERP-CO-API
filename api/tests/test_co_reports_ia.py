@@ -154,9 +154,9 @@ def test_ia_reports_are_read_only_and_gated(name: str) -> None:
 @pytest.mark.parametrize(
     ("name", "operation_id", "summary"),
     (
-        ("ia_journal", "coReportIaJournal", "存货流水账"),
-        ("ia_ledger", "coReportIaLedger", "存货明细账"),
-        ("ia_en_summary", "coReportIaEnSummary", "发出商品汇总表"),
+        ("ia_journal", "coReportIaJournal", "查询存货流水账"),
+        ("ia_ledger", "coReportIaLedger", "查询存货明细账"),
+        ("ia_en_summary", "coReportIaEnSummary", "汇总发出商品账"),
     ),
 )
 def test_ia_reports_openapi(name: str, operation_id: str, summary: str) -> None:

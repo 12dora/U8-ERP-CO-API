@@ -68,7 +68,7 @@ _REJECTS = (
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[-1])),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[2147483648])),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", extra=1)),
-    ("/v1/co/vouchers/generate", _auth(type="sale_order", id=1, lines=_LINE)),
+    ("/v1/co/vouchers/generate", _auth(type="sale_quote", id=1, lines=_LINE)),
     ("/v1/co/vouchers/generate", _auth(type="sale_out", id=1, lines=[])),
     ("/v1/co/vouchers/generate", _auth(type="dispatch", id=1)),
     ("/v1/co/vouchers/generate", _auth(type="dispatch", id=1, lines=[])),

@@ -34,6 +34,7 @@ namespace U8Co
             map.Add("sale_return", new string[] { ListKinds.RedDispatch, "03" });
             map.Add("arrival", new string[] { ListKinds.BlueArrival, "26" });
             map.Add("purchase_return", new string[] { ListKinds.RedArrival, "26" });
+            map.Add("arrival_reject", new string[] { ListKinds.RejArrival, "26" });
             map.Add("ar_receipt", new string[] { "h.cFlag=N'AR' AND h.cVouchType=N'48'", "AR48" });
             map.Add("ap_payment", new string[] { "h.cFlag=N'AP' AND h.cVouchType=N'49'", "AP49" });
             map.Add("ar_bill", new string[] { "h.cFlag=N'AR' AND h.cVouchType=N'R0'", "AR04" });
@@ -42,8 +43,10 @@ namespace U8Co
             map.Add("ap_refund", new string[] { "h.cFlag=N'AP' AND h.cVouchType=N'48'", "AP48" });
             map.Add("ar_refund", new string[] { "h.cFlag=N'AR' AND h.cVouchType=N'49'", "AR49" });
             map.Add("transfer", new string[] { null, "0304" });
-            // 形态转换单：AssemVouch 还放组装单、拆卸单（卡片 0308 / 0309），只认 cVouchType=15、卡片 0305。
+            // AssemVouch 放形态转换单、组装单、拆卸单：各按 cVouchType，附件挂在卡片 0305 / 0308 / 0309。
             map.Add("shape_change", new string[] { "h.cVouchType=N'15'", "0305" });
+            map.Add("assembly", new string[] { "h.cVouchType=N'13'", "0308" });
+            map.Add("disassembly", new string[] { "h.cVouchType=N'14'", "0309" });
             return map;
         }
 

@@ -1,0 +1,9 @@
+{
+ "vouchers": {
+  "sale_order": {"create": {"head": {"ccuscode": {"label": "客户编码"}, "cbustype": {"label": "业务类型", "enum": ["普通销售", "委托代销"]},
+                                     "cdepcode": {"label": "部门    编码"}},
+                            "lines": {"cinvcode": {"label": "存货编码"}}}},
+  "dispatch": {"create": {"head": {"cmemo": {"label": "备注"}}, "lines": {}}}
+ },
+ "archives": {"customer": {"Name": {"label": "客户名称"}}}
+}

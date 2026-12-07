@@ -11,7 +11,7 @@
 | 进程、线程池、锁、登录缓存、事务、审计；签名、口令加密和来源白名单 | [`docs/architecture.md`](../../docs/architecture.md) |
 | 前提、编译、安装、升级、卸载 | [`docs/getting-started.md`](../../docs/getting-started.md) |
 | `config.json`、`sql.json`、`secret.hex`、命令行、安装参数 | [`docs/configuration.md`](../../docs/configuration.md) |
-| 路由、字段、错误码 | [`docs/api-reference.md`](../../docs/api-reference.md) |
+| 路由、字段 / 错误码 | [`docs/ref/`](../../docs/ref/) / [`docs/guide/errors.md`](../../docs/guide/errors.md) |
 | 各业务组件的调用形状和 U8 行为 | [`docs/u8-notes.md`](../../docs/u8-notes.md) |
 | 自检和测试 | [`docs/testing.md`](../../docs/testing.md) |
 

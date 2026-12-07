@@ -1,4 +1,4 @@
-"""形态转换单、调拨申请单、盘点单（另有货位调整单）的数量校验，与桥 StockDom.MiscQtyOk 同一规则。
+"""形态转换单、组装单、拆卸单、调拨申请单、盘点单（另有货位调整单）的数量校验，与桥 StockDom.MiscQtyOk 同一规则。
 
 数量是有限数，大于 0（盘点单的实盘、账面数量和调拨申请单的核准数量可以是 0），不超过 1000000000000，最多 6 位小数。
 只查送来的数量字段（键不分大小写）；必填、成组等其余规则仍在桥里。
@@ -13,10 +13,14 @@ _QTY_MAX = Decimal(1000000000000)
 # 类型 → （数量字段小写，是否可以为 0，可以为 0 时的出错说明）。
 _QTY_KEYS = {
     "shape_change": (("iavquantity", False, ""),),
+    "assembly": (("iavquantity", False, ""),),
+    "disassembly": (("iavquantity", False, ""),),
     "transfer_request": (("itvquantity", False, ""), ("itvchkquantity", True, "核准数量必须大于或等于 0")),
     "stock_check": (("icvcquantity", True, "盘点数量必须大于或等于 0"), ("icvquantity", True, "盘点数量必须大于或等于 0")),
     # 货位调整单：每行数量（货位不同、结存够由桥核对）。
     "position_adjust": (("iquantity", False, ""),),
+    # 领料申请单：每行申请数量。
+    "material_app": (("iquantity", False, ""),),
 }
 
 

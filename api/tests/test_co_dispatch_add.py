@@ -104,6 +104,5 @@ def test_check_ignores_other_kinds_and_non_add_rows() -> None:
 def test_openapi_describes_dispatch_add() -> None:
     spec = make_client().get("/v1/openapi.json").json()
     props = spec["components"]["schemas"]["CoUpdateIn"]["properties"]
-    assert "发货单可以 add" in props["lines"]["description"]
-    assert "source_line_id" in props["lines"]["description"]
+    assert "add" in props["lines"]["description"]
     assert "除外" in props["type"]["description"]

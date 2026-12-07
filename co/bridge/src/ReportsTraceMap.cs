@@ -116,6 +116,8 @@ namespace U8Co
             // 退货申请单（只读）。
             all.Add(N("sale_return_apply", "SA_ReturnsApplyMain.ID", "h.cCode", "h.dDate",
                 State("h.cCloser", "h.cVerifier"), ""));
+            // 销售报价单。
+            all.Add(N(SaleQuoteRead.KindName, "SA_QuoMain.ID", "h.cCode", "h.dDate", State("h.cCloser", "h.cVerifier"), ""));
             all.Add(N("sale_out", "rdrecord32.ID", "h.cCode", "h.dDate", State(null, "h.cHandler"), ""));
             all.Add(N("sale_invoice", "SaleBillVouch.SBVID", "h.cSBVCode", "h.dDate", State(null, "h.cChecker"), ""));
             all.Add(N("ar_receipt", "Ap_CloseBill.iID", "h.cVouchID", "h.dVouchDate", State(null, "h.cCheckMan"),
@@ -195,11 +197,14 @@ namespace U8Co
                 "QMINSPECTVOUCHERS u JOIN QMCHECKVOUCHER d ON d.INSPECTAUTOID=u.AUTOID", " AND d.CVOUCHTYPE=N'QM15'"));
         }
 
-        // 销售：订单 → 发货 → 出库 / 发票 → 收款；退货单挂原发货行（iCorID），没有原发货行时挂订单行。
+        // 销售：报价 → 订单 → 发货 → 出库 / 发票 → 收款；退货单挂原发货行（iCorID），没有原发货行时挂订单行。
         // 订单 → 发票只收没有发货行的发票行（先开票）。收款按核销明细：收款单 48 核销专用 / 普通发票 26 / 27。
         static void AddSale(List<TraceEdge> all)
         {
             const string so = "SO_SODetails u JOIN DispatchLists d ON d.iSOsID=u.iSOsID JOIN DispatchList x ON x.DLID=d.DLID";
+            // 报价单 → 订单：订单行 iQuoID 指报价单行 AutoID。
+            all.Add(E(SaleQuoteRead.KindName, "sale_order", "u.ID", "d.ID",
+                "SA_QuoDetails u JOIN SO_SODetails d ON d.iQuoID=u.AutoID", ""));
             all.Add(E("sale_order", "dispatch", "u.ID", "d.DLID", so,
                 " AND x.cVouchType=N'05' AND ISNULL(x.bReturnFlag,0)=0"));
             all.Add(E("sale_order", "sale_return", "u.ID", "d.DLID", so,

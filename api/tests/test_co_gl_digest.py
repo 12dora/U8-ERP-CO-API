@@ -132,6 +132,6 @@ def test_digest_is_in_openapi_as_read() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "总账凭证摘要"
     assert operation["operationId"] == "coGlVoucherDigest"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：只读" in operation["description"]
-    assert "fingerprint" in operation["description"]
+    assert "指纹" in operation["description"]

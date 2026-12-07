@@ -6,7 +6,7 @@ namespace U8Co
     internal static class Program
     {
         const string Usage =
-            "用法: u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]";
+            "用法: u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]";
 
         static int Main(string[] args)
         {
@@ -23,14 +23,10 @@ namespace U8Co
             {
                 return 1;
             }
-            if (opts.Mode == "--selftest")
+            int offline = RunOffline(opts);
+            if (offline >= 0)
             {
-                Environment.Exit(SelfTest.Run());
-            }
-            // COM 签名自检：只读注册表和类型库，不需要运行目录和配置
-            if (opts.Mode == "--check-signatures")
-            {
-                return SigCheck.RunCli(opts.Strict);
+                return offline;
             }
             // --check-config 按这个名字查服务的失败动作（「登录状态不是 0」自愈第二步）。
             WedgedRestart.InstalledName = opts.ServiceName;
@@ -58,7 +54,27 @@ namespace U8Co
             return 0;
         }
 
-        // --u8-home 只给 --selftest、--check-signatures、--check-compat、--compat-accept 用（服务和 --check-config 用 config.json 的 u8Home）。
+        // 不需要运行目录和配置的模式；返回 -1 表示不归这里处理。
+        static int RunOffline(BridgeArgs opts)
+        {
+            if (opts.Mode == "--selftest")
+            {
+                Environment.Exit(SelfTest.Run());
+            }
+            // COM 签名自检：只读注册表和类型库
+            if (opts.Mode == "--check-signatures")
+            {
+                return SigCheck.RunCli(opts.Strict);
+            }
+            // 静态 meta 快照：不要 U8 登录；档案字段表读 --u8-home 下的 RsXml（读不到则该档案 tags 为空）。
+            if (opts.Mode == "--dump-meta")
+            {
+                return MetaDump.RunCli(opts.Out);
+            }
+            return -1;
+        }
+
+        // --u8-home 只给 --selftest、--check-signatures、--dump-meta、--check-compat、--compat-accept 用（服务和 --check-config 用 config.json 的 u8Home）。
         static bool ApplyU8Home(string dir)
         {
             try
@@ -104,6 +120,8 @@ namespace U8Co
         public bool Strict;
         // --compat-accept 的 --note：写进基线的备注（至多 200 字）
         public string Note;
+        // --dump-meta 的 --out：快照写到这个文件（缺省写标准输出）
+        public string Out;
 
         public static BridgeArgs Parse(string[] args)
         {
@@ -120,6 +138,11 @@ namespace U8Co
             }
             // --note 只跟 --compat-accept。
             if (opts.Note != null && opts.Mode != "--compat-accept")
+            {
+                return null;
+            }
+            // --out 只跟 --dump-meta。
+            if (opts.Out != null && opts.Mode != "--dump-meta")
             {
                 return null;
             }
@@ -158,8 +181,24 @@ namespace U8Co
 
         static readonly string[] Modes = new string[]
         {
-            "--console", "--selftest", "--check-config", "--check-signatures", "--check-compat", "--compat-accept"
+            "--console", "--selftest", "--check-config", "--check-signatures", "--check-compat", "--compat-accept", "--dump-meta"
         };
+
+        // 只跟某个模式的文本参数：--compat-accept 的 --note、--dump-meta 的 --out。
+        bool TakeText(string flag, string value)
+        {
+            if (flag == "--note" && Note == null)
+            {
+                Note = value;
+                return true;
+            }
+            if (flag == "--out" && Out == null)
+            {
+                Out = value;
+                return true;
+            }
+            return false;
+        }
 
         int TakeValue(string flag, string value)
         {
@@ -173,9 +212,8 @@ namespace U8Co
                 U8Home = value;
                 return 2;
             }
-            if (flag == "--note" && Note == null)
+            if (TakeText(flag, value))
             {
-                Note = value;
                 return 2;
             }
             if (flag == "--service-name" && ServiceNameOk(value))

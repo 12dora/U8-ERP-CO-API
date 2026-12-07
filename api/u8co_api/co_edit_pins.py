@@ -1,8 +1,10 @@
 """单据修改（vouchers/update）的落库核对字段在 API 层的形状检查。
 
 - 销售订单：表头、op 行的核对字段（co_sale_pins.check_sale_order_pins，修改时空串表示清空）。
-- 发货单：表头扩展自定义项 chdefineN（DispatchList_extradefine，N = 1–99，不带前导零），字符串（最长 120）或有限数值；
-  空串同生单，等于没给（不写、不清空）；JSON null 由请求模型拒绝（直接调桥时桥同样当作没给）。
+- 发货单、来源为发货单的销售出库单：表头扩展自定义项 chdefineN（DispatchList_extradefine / rdrecord32_extradefine，
+  N = 1–99，不带前导零），字符串（最长 120）或有限数值；
+  空串同生单，等于没给（不写、不清空）；JSON null 由请求模型拒绝（直接调桥时桥的 JSON 检查同样 400）；
+  布尔值 400（桥同样拒绝）。
   编号不合法（chdefine0、chdefine07、chdefine100）400。
   列是否存在、实际列宽与类型、保存后回读，由桥判断（SalePins，400 / 409）。
 键名不分大小写，与桥一致。
@@ -26,6 +28,15 @@ DISPATCH_EDIT_PINS_HELP = section(
         "空串等于没给：不写、不清空；JSON null 不接受",
         "与表头其它修改同一事务保存后写入并回读，与请求不同回滚 409；预演同样写入、回读后回滚",
         "已审核发货单的变更（vouchers/change）不收",
+    ),
+)
+SALE_OUT_EDIT_PINS_HELP = section(
+    "销售出库单修改的表头扩展自定义项",
+    (
+        "未审核、来源为发货单的销售出库单（vouchers/update type=sale_out）的表头另收扩展自定义项 chdefineN"
+        "（rdrecord32_extradefine，N 为 1–99）；可以只改这些",
+        "形状、空串、核对与回滚同发货单；来源为库存的销售出库单不收（400）",
+        "vouchers/load 和预演的 docs 表头带回这些列",
     ),
 )
 
@@ -52,7 +63,7 @@ def _value(path: str, value: object) -> None:
 
 
 def check_dispatch_head_pins(head: dict | None) -> None:
-    """发货单修改表头的扩展自定义项 chdefineN；其余表头字段由桥的修改名单判断。"""
+    """发货单、销售出库单修改表头的扩展自定义项 chdefineN；其余表头字段由桥的修改名单判断。"""
     for key, value in (head or {}).items():
         low = key.lower()
         if _LOOKS_EXTRA.fullmatch(low) is None:
@@ -76,8 +87,8 @@ def refuse_change_pins(data: object) -> object:
 
 
 def check_update_pins(kind: str, head: dict | None, lines: list[dict] | None) -> None:
-    """vouchers/update 的落库核对字段：销售订单表头与 op 行，发货单表头扩展自定义项。"""
+    """vouchers/update 的落库核对字段：销售订单表头与 op 行，发货单、销售出库单表头扩展自定义项。"""
     if kind == "sale_order":
         check_sale_order_pins(head, lines, edit=True)
-    elif kind == "dispatch":
+    elif kind in ("dispatch", "sale_out"):
         check_dispatch_head_pins(head)

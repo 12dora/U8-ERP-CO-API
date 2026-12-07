@@ -55,10 +55,8 @@ class _Page(BaseModel):
 class ReportFaChangesOut(_Page):
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按变动单号排序：code（变动单号）、card_code、asset_name（变动后版本的资产名称）、opt_id（变动后卡片版本）、"
-        "pre_opt_id（变动前版本）、change_type、change_name、before_value、after_value、reason、change_date、period、"
-        "operator、currency、exchange_rate、site_after、keeper_after、effective（当期生效）、gl_sign、gl_num，"
-        "depts（dept_code、dept_name、before_value、after_value）",
+        description="变动单行：code、card_code、asset_name、change_type、change_name、before_value、after_value、"
+        "change_date、depts（部门明细）等",
     )
 
 
@@ -66,7 +64,6 @@ class ReportFaDepreciationOut(_Page):
     posted_periods: list[Any] | None = Field(None, description="该年度已计提折旧的期间；没出现在这里的期间没有折旧行")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按卡片编号、期间排序，只含已计提期间：card_code、asset_num、asset_name、period、depr_date、"
-        "amount（当月折旧）、accumulated（当月末累计折旧）、rate（月折旧率）、month_value（月初原值）、depr_months、"
-        "used_months",
+        description="折旧行（只含已计提期间）：card_code、asset_name、period、amount（当月折旧）、"
+        "accumulated（累计折旧）、rate（月折旧率）、month_value（月初原值）等",
     )

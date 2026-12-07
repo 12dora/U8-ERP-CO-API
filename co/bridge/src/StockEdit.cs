@@ -36,6 +36,7 @@ namespace U8Co
             }
             PurCheck(ctx, kind, id, before, head, lines);
             StockCo.Gate(ctx.Conn, kind, before);
+            StockSnDel.RefuseEdit(ctx.Conn, kind, id);
             return Save(ctx, kind, id, head, lines, eight || pur);
         }
 

@@ -107,4 +107,4 @@ def test_openapi_lists_purchase_in_for_create_and_update() -> None:
     schemas = spec["components"]["schemas"]
     assert "purchase_in" in schemas["CoCreateIn"]["properties"]["type"]["enum"]
     assert "purchase_in" in schemas["CoUpdateIn"]["properties"]["type"]["enum"]
-    assert "采购入库单（无来源）" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_purchase_in" in schemas and "Update_purchase_in" in schemas  # 文档里的按类型请求体分支

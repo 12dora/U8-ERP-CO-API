@@ -28,6 +28,7 @@ namespace U8Co
             {
                 rows.AddRange(BillRows(conn, docs[bill], bill, merge, year));
             }
+            ArapVoucherIncome.CheckUsed(docs);
             rows = Order(rows);
             Balance(rows);
             plan.Key.Sign = Sign(conn, doc.Ask.Sign, rows);
@@ -94,6 +95,7 @@ namespace U8Co
                 first.Line.Credit += row.Line.Credit;
                 first.Marked = first.Marked || row.Marked;
                 first.Aids.AddRange(row.Aids);
+                first.Income.AddRange(row.Income);
             }
             return merged;
         }
@@ -189,7 +191,9 @@ namespace U8Co
                 VoucherRow row = rows[i];
                 plan.Draft.Lines.Add(row.Line);
                 plan.Bills.Add(row.Bill);
+                plan.Names.Add(row.AccountName);
                 int entry = i + 1;
+                ArapVoucherIncome.Remember(plan, row, entry);
                 if (row.Op.Length > 0)
                 {
                     plan.Operators[entry] = row.Op;

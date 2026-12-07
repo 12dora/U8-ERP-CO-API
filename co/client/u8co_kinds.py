@@ -220,6 +220,46 @@ SOURCE_TYPES += ("sale_return_apply",)
 GENERATE_SOURCES["sale_return"] += ("sale_order",)
 # 销售出库参照发货单（缺省）或退货单（sale_return，生成红字，lines 可省）。
 GENERATE_SOURCES["sale_out"] = ("dispatch", "sale_return")
+# 组装单、拆卸单（U8 单据类型 13 / 14，同形态转换单的表）：可读、新增、修改、删除、审核（生成其他出入库单）、弃审。
+ASSEM_KINDS = ("assembly", "disassembly")
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ASSEM_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += ASSEM_KINDS
+DELETABLE_KINDS += ASSEM_KINDS
+UPDATABLE_KINDS += ASSEM_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + ASSEM_KINDS)
+# 到货拒收单（到货单 iBillType=2）：参照已审核的蓝字到货单生单（source_line_id 是到货单行 Autoid，数量为正的拒收数量）；
+# 可读、修改（只减数量）、删除、审核、弃审。不能无来源新增、不能关闭。
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("arrival_reject",) + ARAP_KINDS  # 应收应付仍在最后
+DELETABLE_KINDS += ("arrival_reject",)
+UPDATABLE_KINDS += ("arrival_reject",)
+GENERATABLE_KINDS += ("arrival_reject",)
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + ("arrival_reject",))
+GENERATE_SOURCES["arrival_reject"] = ("arrival",)
+# 领料申请单（库存卡片 0413，MaterialAppVouch）可读、列表、新增、修改、删除、审核 / 弃审（审核不生单）；不能关闭。
+# 可参照已审核的生产订单生单（id 是 MoId，source_line_id 是子件 AllocateId）；材料出库单另可参照已审核的领料申请单
+# （id 是申请单 ID，source_line_id 是申请单行 AutoID）。
+MATERIAL_APP_KINDS = ("material_app",)
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + MATERIAL_APP_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += MATERIAL_APP_KINDS
+DELETABLE_KINDS += MATERIAL_APP_KINDS
+UPDATABLE_KINDS += MATERIAL_APP_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + MATERIAL_APP_KINDS)
+GENERATABLE_KINDS += MATERIAL_APP_KINDS
+GENERATE_SOURCES["material_app"] = ("production_order",)
+GENERATE_SOURCES["material_out"] = ("production_order", "material_app")
+SOURCE_TYPES += MATERIAL_APP_KINDS
+# 销售报价单（销售管理卡片 16，SA_QuoMain）：读取、列表、查找、新增、修改（行可增删改）、删除、审核 / 弃审；不能关闭。
+# 销售订单可参照已审核的报价单生单（source_line_id 是报价单行 AutoID），不带 lines 按各行可订货数量整单生成。
+QUOTE_KINDS = ("sale_quote",)
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + QUOTE_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += QUOTE_KINDS
+DELETABLE_KINDS += QUOTE_KINDS
+UPDATABLE_KINDS += QUOTE_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + QUOTE_KINDS)
+GENERATABLE_KINDS += ("sale_order",)
+GENERATE_SOURCES["sale_order"] = ("sale_quote",)
+SOURCE_TYPES += ("sale_quote",)
+WHOLE_GENERATE += (("sale_order", "sale_quote"),)
 
 _ALL_KINDS = frozenset(KIND_NAMES)
 # 应收 / 应付票据（AP_Note）只是列表类型：vouchers/list 收，vouchers/load 和写路由都不收（单张读取走 notes/get）。
@@ -238,8 +278,10 @@ _WORKFLOW = frozenset(WORKFLOW_KINDS)
 
 
 def whole_generate(kind: str, source_type: str = "") -> bool:
-    """不带 lines 时是否整单生成：销售出库、红字销售发票（参照退货单）、采购结算。"""
-    return (kind, "") in WHOLE_GENERATE or (kind, source_type) in WHOLE_GENERATE
+    """不带 lines 时是否整单生成：销售出库、红字销售发票（参照退货单）、采购结算、销售订单（参照报价单）等。
+    source_type 为空时按缺省来源（GENERATE_SOURCES 的第一个）判断，同 API 与桥。"""
+    resolved = source_type or (GENERATE_SOURCES.get(kind) or ("",))[0]
+    return (kind, "") in WHOLE_GENERATE or (kind, resolved) in WHOLE_GENERATE
 
 
 def check_source(kind: str, source_type: str) -> str:

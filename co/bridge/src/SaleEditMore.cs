@@ -149,18 +149,14 @@ namespace U8Co
             return plan;
         }
 
-        // 发货单表头扩展自定义项：按 SalePins 的编号族认（DispatchList_extradefine）。
+        // 修改时收的表头扩展自定义项：按 SalePins 的编号族认（发货单 DispatchList_extradefine、销售出库单 rdrecord32_extradefine）。
         static bool HeadExtra(VoucherKind kind, string low)
         {
-            if (kind == null || kind.Name != SalePins.Dispatch)
-            {
-                return false;
-            }
-            string[] row = SalePins.Find(SalePins.Dispatch, true, low);
-            return row != null && SalePins.ExtraTable(row[3]);
+            return kind != null && SalePins.HeadEditExtra(kind.Name, low);
         }
 
         // 表头扩展自定义项从 clean 里拿出来：不进 DOM，Save 之后由 SalePins 在同一事务里写。变更（已审核发货单）不收。
+        // 来源发货单的销售出库单修改也用它（StockEditSrc），键名不分大小写，extra 的键是小写。
         internal static Dictionary<string, object> SplitExtra(VoucherKind kind, Dictionary<string, object> clean, ChangeAsk change)
         {
             Dictionary<string, object> extra = new Dictionary<string, object>();
@@ -175,23 +171,33 @@ namespace U8Co
                     throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), key), "不能修改字段 " + key)
                         .WithHint(FieldPath.WritableHint);
                 }
-                extra[key] = clean[key];
+                TakeExtra(extra, key, clean[key]);
                 clean.Remove(key);
             }
             return extra;
         }
 
-        // 扩展自定义项的列与值按账套列目录校验（SalePins.ForDispatchEdit）。空串、null 同生单：等于没给，不写也不清空；
+        // 按小写键收进 extra：不分大小写重复的键（含空值的）400「字段重复」；布尔值 400（同 API co_edit_pins 和普通表头字段）。
+        static void TakeExtra(Dictionary<string, object> extra, string key, object value)
+        {
+            string low = key.ToLowerInvariant();
+            string path = FieldPath.Join(FieldPath.Side(true), low);
+            if (extra.ContainsKey(low))
+            {
+                throw BridgeException.BadField(path, "字段重复 " + key);
+            }
+            if (value is bool)
+            {
+                throw BridgeException.BadField(path, "字段 " + key + " 只能是字符串或数字");
+            }
+            extra[low] = value;
+        }
+
+        // 扩展自定义项的列与值按账套列目录校验（SalePins.ForHeadEdit）。空串、null 同生单：等于没给，不写也不清空；
         // 请求里除此之外没有别的修改时 400「没有要修改的内容」。
         internal static SalePins PinsOf(object conn, SaleEditPlan plan, Dictionary<string, object> extra, int lines)
         {
-            SalePins pins = extra.Count == 0 ? null : SalePins.ForDispatchEdit(conn, plan.Id, extra);
-            bool none = pins == null || pins.Items.Count == 0;
-            if (none && plan.Head.Count == 0 && lines == 0)
-            {
-                throw new BridgeException(400, "bad_request", "没有要修改的内容");
-            }
-            return none ? null : pins;
+            return SalePins.ForHeadEdit(conn, plan.Kind.Name, plan.Id, extra, plan.Head.Count > 0 || lines > 0);
         }
 
         static Dictionary<string, object> Gate(object conn, SaleEditPlan plan)

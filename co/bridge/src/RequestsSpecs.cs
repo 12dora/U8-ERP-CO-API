@@ -478,6 +478,8 @@ namespace U8Co
         // 生产订单新增 / 删除走 U8API，与审核一样用 MO 登录；新增的表头表体在登录前校验（MoCreateReq）。
         static void CheckMo(WorkItem item, VoucherKind kind, string path)
         {
+            // 领料申请单新增、修改：日期格式在登录前校验（MaterialApp.CheckRequest）。
+            MaterialApp.CheckRequest(item, path);
             // K12 退货申请单：新增、修改的表头表体在登录前校验（ReturnsApplyReq）。
             if (ReturnsApplyReq.Check(item, path))
             {
@@ -528,7 +530,7 @@ namespace U8Co
                 PuArr.CheckGenerate(item.Head, item.Lines);
             }
             // 采购退货单（PuRet）：同到货单的表头表体规则。
-            else if (kind.Name == "purchase_return")
+            else if (PuRet.Red(kind))
             {
                 PuRet.CheckGenerate(item.Head, item.Lines);
             }
@@ -542,7 +544,7 @@ namespace U8Co
         }
 
         // 退货单参照蓝字发货单：表头表体字段、日期、行数在登录前校验。
-        // 调拨单参照调拨申请单（StockGenTr）：表头表体字段、行数、数量也在登录前校验。
+        // 调拨单参照调拨申请单（StockGenTr）、领料申请单参照生产订单（MaterialAppGen）：表头表体字段、行数、数量也在登录前校验。
         static void CheckSaleReturn(WorkItem item, VoucherKind kind)
         {
             if (SaleReturn.Is(kind))
@@ -552,6 +554,10 @@ namespace U8Co
             else if (kind.Name == "transfer")
             {
                 StockGen.CheckTrGenerate(item.Head, item.Lines);
+            }
+            else if (MaterialApp.Handles(kind))
+            {
+                MfgGen.CheckAppRequest(item.Head, item.Lines);
             }
         }
 

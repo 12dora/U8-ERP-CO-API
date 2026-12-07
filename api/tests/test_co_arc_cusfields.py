@@ -12,8 +12,7 @@ from tests.test_co_core_routes import _auth, _sealed, _Up, _wired
 from tests.test_co_gate import _SECRET, FakeBridge, _client
 from tests.test_co_update_close_gen import _spec
 from u8co_api.co_bridge import to_api_error
-from u8co_api.co_models_arc_cusfields import CUSTOMER_FIELDS_HELP
-from u8co_api.co_models_arc_cusfields_keys import FIELD_KEYS, KEYS
+from u8co_api.co_models_arc_cusfields_keys import FIELD_KEYS
 from u8co_api.errors import ApiError
 
 _PATH = "/v1/co/archives/customer_fields"
@@ -265,20 +264,13 @@ def test_dry_run_is_forwarded_as_validate() -> None:
 
 def test_openapi_lists_the_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
-    assert operation["summary"].startswith("按白名单修改客户档案列")
+    assert operation["summary"] == "修改客户档案白名单列"
     assert operation["operationId"] == "coArchiveCustomerFields"
     assert operation["tags"] == ["基础档案"]
     description = operation["description"]
     assert "权限：写" in description
-    words = ("cCusAbbName", "cDCCode", "dEndDate", "cCusSAProtocol", "cCusName", "cCusRegCode", "AS011")
-    words += ("customer_fields",)
-    for word in (*words, "district_invalid", "sa_protocol_invalid", "abbrname_taken", "detail.current", "expect"):
+    for word in ("白名单", "expect"):
         assert word in description
-    for spec in KEYS.values():  # 每个键和它的列都出现在说明里（说明由键表生成；自定义项合写成一行）
-        if not spec.key.startswith("self_define"):
-            assert spec.key in description
-            assert spec.column in description
-    assert "self_define1…self_define16" in description
-    for word in ("name_taken", "crelvendor_taken", "head_corp_invoice_company", "整张白名单", "RptCusName"):
-        assert word in description
-    assert CUSTOMER_FIELDS_HELP.count("→") >= len(KEYS) - 15
+    body = _spec()["components"]["schemas"]["ArcCustomerFieldsIn"]
+    assert {"code", "fields", "expect", "dry_run"} <= set(body["properties"])
+    assert {"code", "fields"} <= set(body["required"])

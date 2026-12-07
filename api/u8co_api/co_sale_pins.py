@@ -16,19 +16,8 @@ import math
 import re
 from decimal import Decimal
 
-from u8co_api.co_doctext import section
 from u8co_api.errors import FieldValueError
 
-SALE_PINS_HELP = section(
-    "销售订单、发货单生单的落库核对字段",
-    (
-        "销售订单表头 cgatheringplan（收付款协议）、caddcode（收货地址，须属于表头客户）、表头自定义项 cdefine1–16",
-        "销售订单表体 cwhcode（预发货仓库）、表体扩展自定义项 cbdefineN、cunitid、inum",
-        "发货单参照订单生单表头 caddcode（须属于订单客户）、表头自定义项 cdefine1–16、表头扩展自定义项 chdefineN，"
-        "表体扩展自定义项 cbdefineN（DispatchLists_extradefine）",
-        "列须在账套里存在；只回读请求给出的字段，与请求不同回滚 409",
-    ),
-)
 _CODE_MAX = 60
 _TEXT_MAX = 120
 _NUM_MAX = 10**12

@@ -75,6 +75,7 @@ RV_ARCHIVES = (
     "account", "unit", "unit_group", "settle_style", "currency", "bank", "position", "rd_style",
     "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank", "user_define",
     "customer_inventory", "exchange_rate", "reason", "customer_contact", "vendor_contact", "equipment", "pay_agreement",
+    "expense_item",
 )
 # 没有时间戳的档案：按删除扫描的节奏整表比对。缺省不开，要在 archives 里写明。
 # fa_card、operator、role 数据量大或只有账套主管能读，尤其要先确认再开。

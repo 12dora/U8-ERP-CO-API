@@ -6,7 +6,6 @@ lines 可省略（每条来源检验整行剩余数量、全部合格）；给�
 
 from __future__ import annotations
 
-from u8co_api.co_doctext import section
 from u8co_api.co_gen_qm import check_head_only, check_parts, check_split
 
 MERGE_KIND = "qm_product_check"
@@ -24,24 +23,6 @@ MERGE_RULES = frozenset({"0", "1", "2", "4", "5", "6", "7", "8"})
 MERGE_RULES_HELP = (
     "合并检验的合并规则（一个 U8 合并规则编码，只与 source_ids 一起给）：各来源这一项必须相同。缺省 [\"0\"]。"
     "0 自由项、1 生产部门、2 仓库、4 合同号、5 生产订单号、6 客户、7 生产批号、8 项目大类+项目；3 需求跟踪不支持"
-)
-SOURCE_IDS_OUT_HELP = (
-    "销售发票参照多张发货单（请求用 sources）时，全部来源发货单 DLID（按请求顺序），source_id 是第一张；"
-    "产品检验单合并检验时是请求的来源报检单表体行，source_id 是表头取用的那条来源的报检单 ID"
-)
-QM_MERGE_HELP = section(
-    "产品检验单合并检验（qm_product_check + source_ids）",
-    (
-        "source_ids：2 到 20 个已审核产品报检单的表体行 id（AUTOID，不是报检单 ID），可来自不同报检单；不带 id",
-        "各来源的存货、辅计量单位与换算率、批号、检验方式和检验类型必须相同；未生成过检验单，不是分拣后的报检行",
-        "merge_rules：一个 U8 合并规则编码，缺省 [\"0\"]（自由项相同）；另可选 1 生产部门、2 仓库、4 合同号、"
-        "5 生产订单号、6 客户、7 生产批号、8 项目大类+项目，3 需求跟踪不支持",
-        "lines 可省略：每条来源检验整行数量、全部合格",
-        "lines 给出时与 source_ids 一一对应，每行可带 quantity、fRegQuantity、fConQuantiy、fDisQuantity，"
-        "可带 source_line_id（必须等于对应的 source_ids）",
-        "表头规则同单行产品检验单；表头数量是各来源之和，表头的来源信息取 AUTOID 最大的一条",
-        "响应 source_id 是该条来源的报检单 ID，source_ids 是请求的来源行；vouchers/load 的 merge_sources 列出合并明细",
-    ),
 )
 
 

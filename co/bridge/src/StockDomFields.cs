@@ -215,7 +215,11 @@ namespace U8Co
             { "32", "kcsaleouth" },
             { "12", "transm" },
             { "15", "AssemM" },
+            // 组装单、拆卸单的视图（同 AssemM 按 cVouchType 13 / 14 过滤）。
+            { "13", "groupvouchm" },
+            { "14", "sepvouchm" },
             { "62", "transrequestm" },
+            { MaterialApp.StType, "materialappm" },
             { "18", "checkm" },
             // 货位调整单（视图内连仓库、存货和两个货位档案）。
             { "19", "AdjustPM" },
@@ -232,7 +236,10 @@ namespace U8Co
             { "32", "kcsaleoutb" },
             { "12", "TransD" },
             { "15", "AssemD" },
+            { "13", "groupvouchd" },
+            { "14", "sepvouchd" },
             { "62", "transrequestd" },
+            { MaterialApp.StType, "materialappd" },
             { "18", "checkd" },
             { "19", "AdjustPD" },
             { "34", "KCQCBody" }

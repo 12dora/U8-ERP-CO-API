@@ -279,15 +279,15 @@ def test_read_only_caller_is_refused(path: str, body: dict) -> None:
 @pytest.mark.parametrize(
     ("path", "operation_id", "words"),
     [
-        (_TRANSFER, "coArapTransfer", ("9I", "9J", "YCFAP", "FCYAR", "AR050502", "arap/process/cancel")),
-        (_MERGE, "coArapMerge", ("BZ", "from", "AR050504", "arap/process/voucher")),
-        (_RED, "coArapRedOffset", ("9N", "HRAR", "AP_JZ_Red", "AR050503")),
+        (_TRANSFER, "coArapTransfer", ("应收冲应付", "应付冲应收", "date")),
+        (_MERGE, "coArapMerge", ("from", "to", "500")),
+        (_RED, "coArapRedOffset", ("红字", "蓝字", "date")),
     ],
 )
 def test_routes_are_in_openapi_as_writes(path: str, operation_id: str, words: tuple[str, ...]) -> None:
     operation = _spec()["paths"][path]["post"]
     assert operation["operationId"] == operation_id
-    assert operation["tags"] == ["应收应付处理"]
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
     assert "权限：写" in operation["description"]

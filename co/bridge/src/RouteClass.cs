@@ -89,6 +89,8 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/mo_lines", Any },
             // 库龄分析（ReportsStockAge*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/stock_age", Any },
+            // 库存展望（ReportsStockForecast*.cs）：同上。
+            new string[] { "/u8co/v1/reports/stock_forecast", Any },
             // 采购综合统计、采购时效（ReportsPu*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/purchase_analysis", Any },
             new string[] { "/u8co/v1/reports/arrival_otif", Any },
@@ -100,6 +102,8 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/dispatch_match", Any },
             // 销售订单准时交付（ReportsSaOtif*.cs）：同上。
             new string[] { "/u8co/v1/reports/sales_otif", Any },
+            // 销售毛利分析（ReportsSalesMargin*.cs）：同上。
+            new string[] { "/u8co/v1/reports/sales_margin", Any },
             // 收付款汇总、到期票据、现金流量统计（ReportsFin*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/receipts_payments", Any },
             new string[] { "/u8co/v1/reports/notes_due", Any },

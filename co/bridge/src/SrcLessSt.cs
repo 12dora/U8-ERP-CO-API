@@ -68,6 +68,7 @@ namespace U8Co
         {
             WorkContext ctx = job.Ctx;
             CheckPositions(ctx.Conn, job);
+            StockSnSave.Precheck(ctx, job.Kind, ctx.Item.Lines);  // 序列号预检在取单号之前
             object co = null;
             object domH = null;
             object domB = null;
@@ -86,7 +87,8 @@ namespace U8Co
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(job.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                StockCall.RunAt(ctx, co, StockCall.AtFor("Insert", args, refs, null));
+                StockAt at = StockCall.AtFor("Insert", args, refs, null);
+                StockCall.RunAt(ctx, co, StockSnSave.Wrap(ctx, job.Kind, ctx.Item.Lines, at));
                 int newId = Confirmed(ctx, job.Kind, code, args[6]);
                 return AfterSaved(job, newId, code);
             }

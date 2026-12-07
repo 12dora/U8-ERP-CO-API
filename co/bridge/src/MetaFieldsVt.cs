@@ -40,10 +40,13 @@ namespace U8Co
             new string[] { InvPriceAdjustRead.KindName, "SA18", "0", Card },
             // 退货申请单（卡片 SA31）只读，取卡片缺省。
             new string[] { ReturnsApplyRead.KindName, "SA31", "0", Card },
+            // 销售报价单（卡片 16）：同销售订单，取销售 CO 的 getDefaltVTID。
+            new string[] { SaleQuoteRead.KindName, "", "0", Com },
             new string[] { "purchase_order", "88", "0", Com },
             new string[] { "purchase_requisition", "27", "0", Com },
             new string[] { "arrival", "26", "8169", Fixed },
             new string[] { "purchase_return", "26", "8169", Fixed },
+            new string[] { "arrival_reject", "26", "8169", Fixed },
             new string[] { "purchase_invoice", "25", "8163", Fixed },
             // 采购结算单：卡片 99，本期只读，取卡片缺省。
             new string[] { PuSettleRead.KindName, "99", "0", Card },
@@ -53,8 +56,11 @@ namespace U8Co
             new string[] { "sale_out", "0303", "0", Card },
             new string[] { "transfer", "0304", "0", Card },
             new string[] { "shape_change", "0305", "0", Card },
+            new string[] { "assembly", "0308", "0", Card },
+            new string[] { "disassembly", "0309", "0", Card },
             new string[] { "stock_check", "0307", "0", Card },
             new string[] { "transfer_request", "0324", "0", Card },
+            new string[] { MaterialApp.KindName, MaterialApp.Card, "0", Card },
             // 货位调整单：卡片 0313（DEF_ID 113，与新增写的 VT_ID 一致）。
             new string[] { "position_adjust", "0313", "0", Card },
             new string[] { "stock_opening", "0319", "0", Card },

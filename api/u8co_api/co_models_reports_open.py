@@ -24,7 +24,7 @@ _OWN = {
 class ReportOpeningIn(CoAuth):
     module: Literal["stock", "arap", "gl"] = Field(
         ...,
-        description="stock 库存期初（按仓库、存货、批号），arap 应收或应付期初（按往来单位、科目），gl 总账期初余额（按科目或辅助项）",
+        description="stock 库存期初，arap 应收或应付期初（按往来单位、科目），gl 总账期初余额（按科目或辅助项）",
     )
     side: Side | None = Field(None, description="module=arap 时必填：ar 应收，ap 应付")
     fiscal_year: StrictInt | None = Field(
@@ -71,7 +71,7 @@ class ReportOpeningOut(BaseModel):
     opening_year: Scalar = Field(None, description="期初所在年度：库存、往来是启用年度，总账是 fiscal_year")
     posted: Scalar = Field(
         None,
-        description="期初是否已记账（GL_mend 第 0 期的该模块标志）。已记账的期初在 U8 里不能再改",
+        description="期初是否已记账。已记账的期初在 U8 里不能再改",
     )
     fiscal_year: Scalar = Field(None, description="module=gl：会计年度")
     period: Scalar = Field(None, description="module=gl：取期初的期间（启用年度为启用月份，其余为 1）")
@@ -83,9 +83,6 @@ class ReportOpeningOut(BaseModel):
     next: Scalar = Field(None, description=_NEXT)
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="stock：按仓库、存货、批号排序：wh_code、wh_name、inv_code、inv_name、inv_std、batch、qty、qty_aux、"
-        "amount、lines、unverified_lines。arap：按往来单位、科目排序：partner_code、partner_name、account、account_name、"
-        "debit、credit、balance_dir、balance_debit、balance_credit、docs、unverified_docs。gl 按科目：code、name、grade、"
-        "leaf、natural_dir、open_dir、open_debit、open_credit、pre_debit、pre_credit（启用前累计）；gl 按辅助项：code、name、"
-        "dim_code、dim_name、project_class、open_dir、open_debit、open_credit",
+        description="期初行，列随 module 而不同（stock 按仓库存货批号，arap 按往来单位科目，gl 按科目或辅助项），"
+        "见接口文档",
     )

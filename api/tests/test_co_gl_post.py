@@ -128,7 +128,7 @@ def test_post_is_in_openapi_as_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "记账"
     assert operation["operationId"] == "coGlVoucherPost"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
-    assert "取消记账" in operation["description"]
-    assert "503" in operation["description"]
+    assert "记账组件" in operation["description"]
+    assert "事务" in operation["description"]

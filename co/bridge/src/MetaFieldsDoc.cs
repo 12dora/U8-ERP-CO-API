@@ -180,7 +180,13 @@ namespace U8Co
                 {
                     enums.TryGetValue(row.EnumType, out values);
                 }
-                list.Add(MetaFieldsTpl.Entry(names[i], row, must, values));
+                Dictionary<string, object> entry = MetaFieldsTpl.Entry(names[i], row, must, values);
+                if (row == null && body && names[i] == StockSn.Key)
+                {
+                    entry["label"] = "序列号";  // 库存单据行的 serials（StockSnReq.Meta），不在 U8 模板里
+                    entry["type"] = "array";
+                }
+                list.Add(entry);
             }
             return list;
         }

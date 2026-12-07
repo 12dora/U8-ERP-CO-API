@@ -156,7 +156,7 @@ def test_in_openapi_as_write() -> None:
     op = _spec()["paths"][_PATH]["post"]
     assert op["summary"] == "录入暂估成本"
     assert op["operationId"] == "coIaEstimateCost"
-    assert op["tags"] == ["存货核算"]
+    assert op["tags"] == ["存货核算与期末"]
     assert "权限：写" in op["description"]
-    assert "IA0020" in op["description"]
-    assert "Pu_WBRkdCostPrice" in op["description"]
+    assert "暂估" in op["description"]
+    assert "测试账套" in op["description"]

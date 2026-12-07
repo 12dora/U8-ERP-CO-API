@@ -202,4 +202,6 @@ def test_openapi_documents_the_header_only_on_write_routes() -> None:
         params = spec["paths"][route.path]["post"].get("parameters", [])
         has = any(item.get("name") == "Idempotency-Key" and item.get("in") == "header" for item in params)
         assert has == (route.path in _WRITE_PATHS), route.path
-    assert "idempotency_mismatch" in spec["info"]["description"]
+        if has:
+            header = next(item for item in params if item.get("name") == "Idempotency-Key")
+            assert "idempotency_mismatch" in header["description"], route.path

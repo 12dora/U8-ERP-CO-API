@@ -95,6 +95,6 @@ def test_openapi_mentions_the_switch() -> None:
     spec = _spec()
     assert "feature_disabled" in spec["info"]["description"]
     for path, method in _TIER2_OPS:
-        assert "feature_disabled" in spec["paths"][path][method]["description"], path
+        assert "测试账套" in spec["paths"][path][method]["description"], path
     health = spec["components"]["schemas"]["CoHealthOut"]["properties"]
     assert "enableReplicatedWrites" in health["replicated_writes"]["description"]

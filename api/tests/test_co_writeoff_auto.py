@@ -118,5 +118,5 @@ def test_auto_is_in_openapi_as_a_write_route() -> None:
     assert operation["operationId"] == "coArapWriteoffAuto"
     text = operation["description"]
     assert "权限：写" in text
-    for phrase in ("partner", "先进先出", "dry_run", "include_prepay", "同币种", "20 行收付款单、200 行单据", "iHxRule", "AutoCancel", "arap/writeoff/cancel"):
+    for phrase in ("partner", "先进先出", "dry_run", "20 行收付款单、200 行单据"):
         assert phrase in text, phrase

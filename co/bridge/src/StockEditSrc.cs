@@ -18,10 +18,7 @@ namespace U8Co
             Dictionary<string, object> head, object[] lines)
         {
             Require(kind);
-            if (head == null)
-            {
-                head = new Dictionary<string, object>();
-            }
+            head = head == null ? new Dictionary<string, object>() : new Dictionary<string, object>(head);
             if (lines == null)
             {
                 lines = new object[0];
@@ -32,6 +29,9 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
             string source = StockMsg.Col(before, "cSource");
+            // 销售出库单表头扩展自定义项 chdefineN（rdrecord32_extradefine）：不进 DOM，Update 之后同一事务写入并回读。
+            Dictionary<string, object> extra = SaleEditMore.SplitExtra(kind, head, null);
+            RefuseStockExtra(source, extra);
             if (kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单")
             {
                 // 来源库存（以及其他来源的拒绝口径）保持原有的修改路径。
@@ -50,7 +50,18 @@ namespace U8Co
             req.Head = head;
             req.Lines = lines;
             req.QtyLocked = kind.Name == "product_in" && MfgGen.IsRejectSource(source);
+            req.Pins = PinsOf(ctx, req, extra);
             return Save(ctx, req);
+        }
+
+        // 表头扩展自定义项按账套列目录校验（SalePins.ForHeadEdit）；只有空值、又没有别的修改时 400。没有时 null。
+        static SalePins PinsOf(WorkContext ctx, EditReq req, Dictionary<string, object> extra)
+        {
+            if (extra.Count == 0)
+            {
+                return null;
+            }
+            return SalePins.ForHeadEdit(ctx.Conn, req.Kind.Name, req.Id, extra, req.Head.Count > 0 || req.Lines.Length > 0);
         }
 
         // true：该字段在修改时可写。采购入库按单据来源分两套：meta 给来源库存那一套（更宽），
@@ -74,6 +85,7 @@ namespace U8Co
         }
 
         // 表头：备注、自定义项 1–16；表体：数量（只减）、行备注、自定义项 22–37。仓库、存货、批次、货位都不改。
+        // 销售出库单表头另收扩展自定义项 chdefine1–99（SaleOutMeta；Update 前已从表头拆出，不经这里）。
         static bool SrcField(bool head, string name)
         {
             string low = name == null ? "" : name.Trim().ToLowerInvariant();
@@ -93,19 +105,24 @@ namespace U8Co
             }
         }
 
+        // 表头扩展自定义项只收来源为发货单的销售出库单（来源库存的走 StockEdit，不补写扩展表）。
+        internal static void RefuseStockExtra(string source, Dictionary<string, object> extra)
+        {
+            if (extra.Count > 0 && source != "发货单")
+            {
+                string key = new List<string>(extra.Keys)[0].ToLowerInvariant();
+                throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), key),
+                    "只有来源为发货单的销售出库单能修改表头扩展自定义项");
+            }
+        }
+
         // 闸门：未审核、非红字非期初、未记账，再按类型走删除的来源和下游闸门，最后查审批流。
         static void Gate(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before, string source)
         {
             object conn = ctx.Conn;
-            if (StockMsg.Col(before, kind.VerifierColumn).Length > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据已审核");
-            }
-            if (StockMsg.Col(before, "cbaccounter").Length > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据已记账，不能修改");
-            }
+            RefuseDone(kind, before);
             RefuseState(conn, kind, id);
+            StockSnDel.RefuseEdit(conn, kind, id);
             if (kind.Name == "product_in" || kind.Name == "material_out")
             {
                 MfgGen.RefuseEdit(conn, kind, id, source);
@@ -119,6 +136,19 @@ namespace U8Co
                 StockPurIn.RefuseSourcedEdit(ctx, id);
             }
             StockCo.Gate(conn, kind, before);
+        }
+
+        // 已审核（审核人列非空）、已记账的不能修改。
+        internal static void RefuseDone(VoucherKind kind, Dictionary<string, object> before)
+        {
+            if (StockMsg.Col(before, kind.VerifierColumn).Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已审核");
+            }
+            if (StockMsg.Col(before, "cbaccounter").Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已记账，不能修改");
+            }
         }
 
         static void RefuseState(object conn, VoucherKind kind, int id)
@@ -164,7 +194,7 @@ namespace U8Co
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
                 SrcGuard guard = GuardOf(ctx, req, plan);
                 at.Before = guard.Before;
-                at.After = guard.After;
+                at.After = AfterOf(ctx, req, guard);
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, req.Kind, req.Id);
             }
@@ -176,6 +206,22 @@ namespace U8Co
                 ComUtil.Final(loaded.Head);
                 ComUtil.Final(co);
             }
+        }
+
+        // 来源累计数核对之前，先补写并回读表头扩展自定义项（SalePins.Settle，同发货单修改；不符 409 回滚，预演随事务回滚）。
+        static StockCheck AfterOf(WorkContext ctx, EditReq req, SrcGuard guard)
+        {
+            StockCheck after = guard.After;
+            if (req.Pins == null)
+            {
+                return after;
+            }
+            WorkItem item = ctx.Item;
+            return delegate(object conn)
+            {
+                SalePins.Settle(conn, item, req.Pins, req.Id, null);
+                after(conn);
+            };
         }
 
         // 已提交。回读失败一律 504，不让调用方重投。
@@ -208,6 +254,8 @@ namespace U8Co
             // 产品不良品处理单来源的产成品入库：U8 只收一次入库全部处理后数量，数量不能改。
             public bool QtyLocked;
             public HashSet<int> Bins;
+            // 销售出库单表头扩展自定义项；没有时 null。
+            public SalePins Pins;
         }
     }
 }

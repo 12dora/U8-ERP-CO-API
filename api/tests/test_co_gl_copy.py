@@ -139,7 +139,7 @@ def test_copy_is_in_openapi_as_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "复制总账凭证"
     assert operation["operationId"] == "coGlVoucherCopy"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
     assert "voucher_date" in operation["description"]
     assert "copies" in operation["description"]

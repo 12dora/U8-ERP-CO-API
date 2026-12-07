@@ -109,7 +109,8 @@ namespace U8Co
     internal static partial class Requests
     {
         // 不带 lines 表示整单生成：销售出库按发货单、红字销售发票按退货单或蓝字发票（SaleGen.FromReturn / FromBlue 看 item.Source）、
-        // 采购结算按整张发票（带了 lines 由 PuSettleReq.Apply 拒绝）。从 Requests.cs 移来（文件行数上限）。
+        // 采购结算按整张发票（带了 lines 由 PuSettleReq.Apply 拒绝）、销售订单参照报价单按各行可订货数量（SaleGenQuote）。
+        // 从 Requests.cs 移来（文件行数上限）。
         static bool WholeGenerate(Dictionary<string, object> body, WorkItem item)
         {
             if (item.Type == null || (body != null && body.ContainsKey("lines")))
@@ -119,7 +120,7 @@ namespace U8Co
             // 采购入库参照到货单不带 lines 时按各行剩余整单生成（StockGenArr）。
             return item.Type.Name == "sale_out"
                 || (item.Type.Name == "sale_invoice" && (SaleGen.FromReturn(item) || SaleGen.FromBlue(item)))
-                || PuSettleReq.Handles(item.Type) || StockGen.FromArrival(item);
+                || PuSettleReq.Handles(item.Type) || StockGen.FromArrival(item) || SaleGen.FromQuote(item);
         }
     }
 }

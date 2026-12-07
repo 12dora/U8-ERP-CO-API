@@ -1,6 +1,6 @@
 -- U8 存货核算 取消月末结账。由桥在请求连接、请求事务里整批执行（不分 GO）；参数取自调用方先建好的 #ia_args
 -- （y、m、keep_date、accounter、on_uncosted）。拒绝时 THROW 50000–50099，桥按编号转成 409。
--- 依据：测试账套实测（回滚事务），见 docs/api-reference.md「存货核算记账与期末处理」。
+-- 依据：测试账套实测（回滚事务），见 docs/ref/period/ia.md。
 -- 反结账: IA_UnClose on M+1 (next-month shell) then unset bflag_IA for M.
 -- IA_UnClose DELETEs IA_Summary/IA_Subsidiary for (@iYear,@iMonth) — UnClose(M) would destroy 期末处理 rows.
 -- IA_Close writes shell as iMonth=@intMonth+1 same year (Dec → 13). INFERRED: UnClose(@y, @m+1).

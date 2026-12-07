@@ -21,17 +21,6 @@ _EDIT = ("qty", "wh_code", "comp_scrap", "wip_type", "base_qty_n", "base_qty_d",
 _UPDATE_KEYS = dict.fromkeys(("op", "allocate_id", "inv_code", *_EDIT, "start_dem_date", "end_dem_date"))
 _ADD_KEYS = dict.fromkeys(("op", "inv_code", "sort_seq", *_EDIT))
 _DELETE_KEYS = dict.fromkeys(("op", "allocate_id", "inv_code"))
-COMPS_HELP = (
-    "行上可带 components（子件增删改，走 U8 生产订单卡片同一套保存，没动的子件保留 AllocateId）："
-    "op=update 按 allocate_id 改 qty、wh_code、comp_scrap、wip_type、base_qty_n、base_qty_d、remark、start_dem_date、"
-    "end_dem_date（不给的保留，inv_code 可作核对值）；op=add 必填 inv_code、qty，可给 sort_seq（缺省最大行号 + 10）、"
-    "wh_code、comp_scrap、wip_type（1–4，缺省 3 领用）、base_qty_n 与 base_qty_d（缺省 子件数量 / 行数量）、remark；"
-    "op=delete 按 allocate_id 删除（已领料、有材料出库或领料申请、有质检标记的不能删，409）；"
-    "wip_type 只收 1–4，供应类型为 5 的子件不能改、删（409，U8 保存时会生成集合生产订单）",
-    "带 components 的行只能有 op、line_id、components，同一请求不能再改行字段、表头备注或替代料；"
-    "改动涉及的行须同为未审核或同为已审核（已审核另要「变更」权限）；修改后数量不能小于已领数量；"
-    "只对配置为测试账套的账套开放（403 test_account_only / feature_disabled）",
-)
 
 
 def has_components(lines: list[dict] | None) -> bool:

@@ -130,9 +130,7 @@ def test_out_models_keep_bridge_fields() -> None:
 def test_texts_are_chinese_and_name_the_source() -> None:
     for summary, doc in ((DISPATCH_MATCH_SUMMARY, DISPATCH_MATCH_DOC), (MO_LINES_SUMMARY, MO_LINES_DOC)):
         assert summary
-        assert "**用法**" in doc
-        assert "**规则**" in doc
-        assert "只查数据库，不调用 U8 组件" in doc
+        assert 0 < len(doc) <= 200
 
 
 @pytest.mark.parametrize("name", _NAMES)

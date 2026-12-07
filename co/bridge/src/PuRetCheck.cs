@@ -9,6 +9,7 @@ namespace U8Co
     {
         const string ArrRetSql = "select convert(varchar(40), isnull(fRetQuantity,0)) from PU_ArrivalVouchs where Autoid=?";
         const string PoRetSql = "select convert(varchar(40), isnull(fPoRetQuantity,0)) from PO_Podetails where ID=?";
+        const string ArrRefuseSql = "select convert(varchar(40), isnull(fRefuseQuantity,0)) from PU_ArrivalVouchs where Autoid=?";
         const string PoArrSql = "select convert(varchar(40), isnull(iArrQTY,0)) from PO_Podetails where ID=?";
 
         // ===== 回写核对表：参照到货单三项已实测（生单与删除），参照订单两项已实测（生单、审核、弃审与删除） =====
@@ -21,7 +22,11 @@ namespace U8Co
             Check("arrival", "po", "采购订单行累计到货数量 iArrQTY", PoArrSql, -1),
             // 参照采购订单：订单行 iArrQTY 减、fPoRetQuantity 加本次数量（已实测）。
             Check("purchase_order", "src", "采购订单行累计退货数量 fPoRetQuantity", PoRetSql, 1),
-            Check("purchase_order", "src", "采购订单行累计到货数量 iArrQTY", PoArrSql, -1)
+            Check("purchase_order", "src", "采购订单行累计到货数量 iArrQTY", PoArrSql, -1),
+            // 到货拒收单（来源类型记作 reject）：原到货单行拒收数量 fRefuseQuantity 加本次数量；订单行两项只记审计。
+            Check(RejectKind, "src", "原到货单行累计拒收数量 fRefuseQuantity", ArrRefuseSql, 1),
+            Check(RejectKind, "po", "采购订单行累计到货数量 iArrQTY", PoArrSql, 0),
+            Check(RejectKind, "po", "采购订单行累计退货数量 fPoRetQuantity", PoRetSql, 0)
         };
         // ===== 核对表结束 =====
 

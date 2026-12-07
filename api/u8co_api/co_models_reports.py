@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, ValidationInfo, field_validator, model_validator
 
-from u8co_api.co_doctext import field_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 
@@ -184,18 +183,7 @@ class ReportAgingIn(ReportArapIn):
         None,
         ge=0,
         le=3650,
-        description=field_doc(
-            "缺省信用天数，0 到 3650，只能和 basis=due 一起用。",
-            (
-                "",
-                (
-                    "单据没有收款日期、信用期为 0 或空时：到期日 = 信用起算日 + 本值",
-                    "信用期不为 0 的单据仍按信用期：到期日 = 信用起算日 + 信用期",
-                    "没有信用起算日时取单据日期",
-                    "省略或为 0 时不加天数",
-                ),
-            ),
-        ),
+        description="缺省信用天数，0 到 3650，只能和 basis=due 一起用。信用期为 0 或空、又没有收款日期的单据：到期日 = 信用起算日 + 本值",
         examples=[30],
     )
 
@@ -268,8 +256,7 @@ class ReportGlBalanceOut(BaseModel):
     include_unposted: Scalar = Field(None, description="是否含未记账凭证")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按科目编码排序：code、name、grade、leaf、class、natural_dir、open_dir、open_debit、open_credit、"
-        "period_debit、period_credit、ytd_debit、ytd_credit、close_dir、close_debit、close_credit。"
+        description="按科目编码排序：code、name、grade、leaf、class、natural_dir 及期初、本期、累计、期末的方向和借贷。"
         "上级科目已含下级，不要跨级相加。" + _MONEY,
     )
     next: Scalar = Field(None, description=_NEXT)
@@ -285,7 +272,7 @@ class ReportGlAuxOut(BaseModel):
     items: list[dict[str, Any]] | None = Field(
         None,
         description="按科目、项目大类、维度编码排序：code、name、dim_code、dim_name、project_class，"
-        "以及与 gl_balance 相同的期初、本期、累计、期末列。项目的 dim_name 为 null。" + _MONEY,
+        "加 gl_balance 相同的期初、本期、累计、期末列。" + _MONEY,
     )
     next: Scalar = Field(None, description=_NEXT)
 
@@ -317,14 +304,8 @@ class ReportAgingOut(BaseModel):
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按分组键排序（往来单位编码、业务员编码）。partner 分组：partner、name；person 分组："
-        "person_code、person_name、person_source（document 单据、customer / vendor 档案专管业务员、mixed 两者都有；"
-        "没有业务员时 person_code 等三项为 null）；partner_person 两组都有。之后是 balance、aging（与 buckets "
-        "一一对应）、prepaid（未核销的预收或预付，正数），basis=due 时另有 overdue（已逾期金额 = aging 除 not_due "
-        "外的合计）。另有 max_overdue_days（最长逾期天数，无逾期未核销项时为 null）、oldest_overdue_date"
-        "（最长逾期那笔的起算日 yyyy-MM-dd：basis=due 为到期日，basis=document 为单据日期；"
-        "只看核销后净余额大于 0 的单据；不给单据号）。others、totals 若有，取成员最大值及该成员的日期。"
-        "balance = aging 合计 − prepaid。" + _MONEY,
+        description="按分组键排序：分组键、balance、aging（与 buckets 对应）、prepaid、overdue（basis=due）、"
+        "max_overdue_days、oldest_overdue_date。" + _MONEY,
     )
     next: Scalar = Field(None, description=_NEXT)
 
@@ -335,7 +316,7 @@ class ReportBomOut(BaseModel):
     parent: Scalar = Field(None, description="母件存货编码")
     as_of: Scalar = Field(None, description="生效日期")
     levels: Scalar = Field(None, description="展开层数")
-    bom_id: Scalar = Field(None, description="物料清单主键（bom_bom.BomId）")
+    bom_id: Scalar = Field(None, description="物料清单主键")
     version: Scalar = Field(None, description="物料清单版本号")
     items: list[dict[str, Any]] | None = Field(
         None,

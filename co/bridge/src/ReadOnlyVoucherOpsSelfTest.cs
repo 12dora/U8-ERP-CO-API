@@ -114,7 +114,8 @@ namespace U8Co
                 new string[] { "verify", So }, new string[] { "verify", Dl }, new string[] { "generate", Dl },
                 new string[] { "verify", Inv }, new string[] { "generate", Inv },
                 new string[] { "delete", So }, new string[] { "delete", Dl },
-                new string[] { "update", Dl }, new string[] { "generate", Out }
+                new string[] { "update", Dl }, new string[] { "generate", Out },
+                new string[] { "update", Out }, new string[] { "verify", Out }
             };
             for (int i = 0; i < pairs.Length; i++)
             {
@@ -128,7 +129,7 @@ namespace U8Co
             ExpectError("rov create sale_invoice", Rule("create", Inv), "目前只允许");
             ExpectError("rov close sale_invoice", Rule("close", Inv), "目前只允许");
             ExpectError("rov update sale_invoice", Rule("update", Inv), "目前只允许");
-            ExpectError("rov update sale_out", Rule("update", Out), "目前只允许");
+            ExpectError("rov update sale_return", Rule("update", "sale_return"), "目前只允许");
             ExpectError("rov case", Rule("create", "Sale_Order"), "目前只允许");
             ExpectError("rov empty", Rule("create", ""), "目前只允许");
             Dictionary<string, object> number = Rule("create", null);
@@ -167,6 +168,9 @@ namespace U8Co
             CheckPair("delete", Dl, null);
             CheckPair("update", Dl, null);
             CheckPair("generate", Out, null);
+            CheckPair("update", Out, null);
+            CheckPair("verify", Out, "verify");
+            CheckPair("verify", Out, "unverify");
         }
 
         static void CheckPair(string op, string kind, string action)
@@ -215,6 +219,12 @@ namespace U8Co
             ExpectRefused("rov verify inv arap undo", inv, verify, Body(verify, Listed, "op009", Inv, "arap_unverify", false));
             ExpectRefused("rov verify inv no dl", inv, verify, Body(verify, Listed, "op009", Dl, "verify", false));
             ExpectRefused("rov verify dl no inv", Cfg("verify", Dl), verify, Body(verify, Listed, "op009", Inv, "verify", false));
+            // 销售出库单：审核与修改互不连带，发货单的审核不连带放行销售出库单。
+            ExpectRefused("rov verify out no update", Cfg("verify", Out), Root + "update",
+                Body(Root + "update", Listed, "op009", Out, null, false));
+            ExpectRefused("rov update out no verify", Cfg("update", Out), verify, Body(verify, Listed, "op009", Out, "verify", false));
+            ExpectRefused("rov verify dl no out", Cfg("verify", Dl), verify, Body(verify, Listed, "op009", Out, "verify", false));
+            ExpectRefused("rov verify out arap", Cfg("verify", Out), verify, Body(verify, Listed, "op009", Out, "arap_verify", false));
             // 删除：只开放列出的单据类型；销售发票不在登记表里，配了销售订单不连带放行发货单（含预演），反之亦然。
             string delete = Root + "delete";
             BridgeConfig delSo = Cfg("delete", So);

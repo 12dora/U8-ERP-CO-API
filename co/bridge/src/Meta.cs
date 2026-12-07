@@ -59,7 +59,8 @@ namespace U8Co
         }
 
         // 档案标签全部读到才缓存到进程结束；否则每次重建，U8 目录恢复后自动补全。
-        static SortedDictionary<string, object> Schema(out string revision)
+        // internal：--dump-meta（MetaDump）与 meta 路由取同一份静态部分，不另建表。
+        internal static SortedDictionary<string, object> Schema(out string revision)
         {
             lock (Gate)
             {

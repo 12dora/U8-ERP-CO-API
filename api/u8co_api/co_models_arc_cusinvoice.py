@@ -14,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_arc import check_read_code
-from u8co_api.co_models_arc_cus import PERMISSION_RULES, only_read_only_rule
 from u8co_api.co_models_arc_sa import INVOICE_COMPANY
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
@@ -39,117 +38,18 @@ _UFTS = Field(
     examples=["7891234"],
 )
 
-_UFTS_ERROR = (
-    "409 state_mismatch：expect.customer_ufts 与客户当前 ufts 不符"
-    "（detail.current.customer_ufts 给当前值），或并发修改"
-)
-_BDEFAULT_ERROR = (
-    "409 state_mismatch：expect.bdefault 与当前值不符（detail.current.bdefault 给当前值），"
-    "或 customer_ufts 不符、并发修改"
-)
-_COMMON_RULES = (
-    "开票单位必须是已有的客户档案（已停用的也可以）；两个编码都要有客户记录级权限",
-    "默认开票单位变化时同事务更新客户档案的 cInvoiceCompany、修改人、修改日期，按 pubufts 乐观锁；不改任何单据",
-    "写后同事务回读整个客户的开票单位行核对，响应 before、after 是该客户全部开票单位行（code、bdefault）",
-    "为什么走 SQL：U8 客户 EAI 的修改会按单据重写整张开票单位表，缺子表时只留一条自身默认行并删掉其余",
-    *PERMISSION_RULES,
-)
-
 CUSTOMER_INVOICE_COMPANY_ADD_HELP = op_doc(
-    "给客户新增一个开票单位（sa_invoicecustomers 一行），不走 EAI。",
-    (
-        "用法",
-        (
-            "code 写成 `<客户编码>:<开票单位编码>`；default 缺省 false",
-            "客户还没有默认开票单位（含第一行）或 default 为 true 时，新行成为唯一默认，其余行取消默认",
-            "expect 可选，只收 customer_ufts",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "同一对已存在时按重放处理：成功返回 changed=false，不写库；仅当要求 default=true 而该行不是默认时 409",
-            *_COMMON_RULES,
-            "回滚用 customer_invoice_company_delete（非默认行）",
-            only_read_only_rule("customer_invoice_company_add"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "409 invoice_company_invalid：开票单位不是已有的客户档案",
-            "409 invoice_company_taken：该对已存在但不是默认，而请求要求 default=true"
-            "（改默认用 customer_invoice_company）",
-            _UFTS_ERROR,
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "给客户新增一个开票单位，code 写成 `<客户编码>:<开票单位编码>`，开票单位须是已有客户。"
+    "客户尚无默认开票单位或 default 为 true 时，新行成为唯一默认。"
 )
 
 CUSTOMER_INVOICE_COMPANY_DELETE_HELP = op_doc(
-    "删除客户的一个开票单位（sa_invoicecustomers 一行），不走 EAI；"
-    "用于回滚 customer_invoice_company_add 或清理多余行。",
-    (
-        "用法",
-        (
-            "code 写成 `<客户编码>:<开票单位编码>`",
-            "expect.bdefault 必填，是这一行当前的默认标志（表没有行版本，expect 就是并发核对依据）；"
-            "expect.customer_ufts 可选",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "默认开票单位不能删除，要先用 customer_invoice_company 把默认设到别的行；"
-            "所以客户有了开票单位就至少留一行，且必有默认",
-            *_COMMON_RULES,
-            only_read_only_rule("customer_invoice_company_delete"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "404 invoice_company_not_found：该客户没有这个开票单位",
-            _BDEFAULT_ERROR,
-            "409 invoice_company_is_default：默认开票单位不能删除，请先设置其他默认",
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "删除客户的一个开票单位，用于回滚新增或清理多余行。expect.bdefault 必填；默认行不能删，须先把默认设到别的行。"
 )
 
 CUSTOMER_INVOICE_COMPANY_HELP = op_doc(
-    "把客户的某个开票单位设为默认（这一行 bdefault=1，同客户其余行 0），不走 EAI。",
-    (
-        "用法",
-        (
-            "code 写成 `<客户编码>:<开票单位编码>`，必须已在该客户的开票单位里",
-            "expect.bdefault 必填，是这一行当前的默认标志；expect.customer_ufts 可选",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "这一行已是唯一默认时成功返回 changed=false，不写库",
-            "改回原默认即可还原：对原默认行再调用本路由",
-            *_COMMON_RULES,
-            only_read_only_rule("customer_invoice_company"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "404 invoice_company_not_found：该客户没有这个开票单位",
-            "409 invoice_company_invalid：开票单位不是已有的客户档案",
-            _BDEFAULT_ERROR,
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "把客户的某个开票单位设为默认，同客户其余行取消默认。"
+    "expect.bdefault 必填；这一行已是唯一默认时返回 changed=false。"
 )
 
 

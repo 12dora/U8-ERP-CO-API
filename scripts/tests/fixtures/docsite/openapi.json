@@ -1,0 +1,31 @@
+{
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/co/vouchers/create": {"post": {
+   "summary": "新增单据", "x-u8co-access": "write", "x-u8co-dry-run": true,
+   "parameters": [{"in": "header", "name": "Idempotency-Key", "required": false, "schema": {"type": "string"}}],
+   "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateIn"}}}}}},
+  "/v1/co/vouchers/load": {"post": {
+   "summary": "读取单据", "x-u8co-access": "read",
+   "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/LoadIn"}}}}}},
+  "/v1/co/reports/stock_ledger": {"post": {
+   "summary": "库存台账", "x-u8co-access": "read",
+   "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/LedgerIn"}}}}}},
+  "/v1/co/health": {"get": {"summary": "健康检查", "x-u8co-access": "read"}}
+ },
+ "components": {"schemas": {
+  "CreateIn": {"type": "object", "required": ["acc", "type", "head", "lines"], "properties": {
+   "acc": {"type": "string", "description": "账套号"},
+   "operator": {"type": "string"},
+   "dry_run": {"type": "boolean"},
+   "type": {"type": "string", "enum": ["sale_order", "stock_opening"], "description": "单据类型"},
+   "head": {"type": "object", "description": "表头。\n\n值只能是字符串、数字或布尔。"},
+   "lines": {"type": "array", "items": {"type": "object"}, "description": "明细，1 到 200 行。"},
+   "remark": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "备注。只用于审计。"}}},
+  "LoadIn": {"type": "object", "required": ["type", "id"], "properties": {
+   "type": {"type": "string", "enum": ["sale_order", "stock_opening"]},
+   "id": {"type": "integer", "description": "单据主键"}}},
+  "LedgerIn": {"type": "object", "properties": {
+   "inv_code": {"type": "string", "description": "存货编码"}}}
+ }}
+}

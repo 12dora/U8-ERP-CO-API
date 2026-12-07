@@ -26,14 +26,14 @@ namespace U8Co
             try
             {
                 PuSession.UseStored(ctx, kind, id);
-                Open(ctx, false, false, out info, out co);
+                Open(ctx, kind.Name, false, false, out info, out co);
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, PuArr.EditShape(doms[0], -1));
-                PuEditMore.SaveTran(ctx, co, doms, id, EditCheck(ctx, id, drops));
+                PuEditMore.SaveTran(ctx, co, doms, id, EditCheck(ctx, kind, id, drops));
                 return PuEditMore.AfterSaved(ctx, kind, id);
             }
             finally
@@ -47,7 +47,7 @@ namespace U8Co
 
         // 核对键同删除（iCorId 有值按到货单来源，否则按订单来源），数量是本行退货数量的减少量（没动的行 0，也核对）。
         // 保存前先 UPDLOCK 锁住来源行再读基准，方向 −1 同删除。
-        static PuEditCheck EditCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops)
+        static PuEditCheck EditCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<int, decimal> drops)
         {
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
             List<RetKey> keys = new List<RetKey>();
@@ -56,15 +56,15 @@ namespace U8Co
                 RetKey key = new RetKey();
                 int cor = CoRows.AsId(CoRows.Col(rows[i], "CorId"));
                 key.Po = CoRows.AsId(CoRows.Col(rows[i], "PoLine"));
-                key.Source = cor > 0 ? "arrival" : "purchase_order";
-                key.Src = cor > 0 ? cor : key.Po;
+                key.Source = SourceOf(kind, cor);
+                key.Src = SrcOf(kind, cor, key.Po);
                 drops.TryGetValue(CoRows.AsId(CoRows.Col(rows[i], "Autoid")), out key.Qty);
                 keys.Add(key);
             }
             List<RetSnap> snaps = Plan(keys);
             WorkItem item = ctx.Item;
             PuEditCheck check = new PuEditCheck();
-            check.Label = "修改采购退货单 " + id.ToString(CultureInfo.InvariantCulture);
+            check.Label = "修改" + kind.Title + " " + id.ToString(CultureInfo.InvariantCulture);
             check.Before = delegate(object conn)
             {
                 LockSnaps(conn, snaps);
@@ -79,7 +79,8 @@ namespace U8Co
         {
             for (int i = 0; i < snaps.Count; i++)
             {
-                bool arrival = snaps[i].Check.Source == "arrival" && snaps[i].Check.Key == "src";
+                string source = snaps[i].Check.Source;
+                bool arrival = (source == "arrival" || source == RejectKind) && snaps[i].Check.Key == "src";
                 Rows.Scalar(conn, arrival ? ArrLeftSql : PoLeftSql, new object[] { snaps[i].Id });
             }
         }

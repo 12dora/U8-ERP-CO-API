@@ -9,6 +9,8 @@ namespace U8Co
     // 配置：voucher 必须写且是 VoucherKinds 之一（sale_invoice、ar_receipt、purchase_invoice、ap_payment，区分大小写），
     // callers 与 operators 都可以写。闸门：单张（id）与合并制单（ids 每一项 type 相同）都放行，预演同样；别的单据类型、
     // ids 里混入别的类型、取消制单 arap/voucher/delete、处理制单、核销规则下的制单与制单规则下的核销都 403。入队后同样判断。
+    // with_arap_verify: true 的制单预演还要是预演，且同一个请求单独发 vouchers/verify action=arap_verify 也会被规则放行
+    // （CheckPreAudit、CheckPreAuditRefused、CheckPreAuditShape）；审计 read_only_match 记制单那条的种类。
     // 与 API tests/test_readonly_exceptions_arap_voucher.py 同一组用例。不连库、不建 COM、不登录。
     internal static class ReadOnlyArapVoucherSelfTest
     {
@@ -25,6 +27,9 @@ namespace U8Co
             CheckRefused();
             CheckOtherRoutes();
             CheckPost();
+            CheckPreAudit();
+            CheckPreAuditRefused();
+            CheckPreAuditShape();
         }
 
         static void CheckParse()
@@ -57,13 +62,13 @@ namespace U8Co
         static void CheckAdmit()
         {
             BridgeConfig cfg = Cfg(MakeRule(Inv, true));
-            ExpectAdmit("roav admit single", cfg, Encode(Single("op001", Inv, App)));
-            ExpectAdmit("roav admit merge", cfg, Encode(Merge("op002", Inv, Inv)));
+            ExpectAdmit("roav admit single", cfg, Encode(Single("op001", Inv, App)), ReadOnlyGate.MatchCaller);
+            ExpectAdmit("roav admit merge", cfg, Encode(Merge("op002", Inv, Inv)), ReadOnlyGate.MatchCaller);
             Dictionary<string, object> dry = Single("op001", Inv, App);
             dry["dry_run"] = true;
-            ExpectAdmit("roav admit dry", cfg, Encode(dry));
+            ExpectAdmit("roav admit dry", cfg, Encode(dry), ReadOnlyGate.MatchCaller);
             BridgeConfig ops = Cfg(MakeRule(Inv, false));
-            ExpectAdmit("roav admit operator", ops, Encode(Single("OP009", Inv, null)));
+            ExpectAdmit("roav admit operator", ops, Encode(Single("OP009", Inv, null)), ReadOnlyGate.MatchOperator);
         }
 
         static void CheckRefused()
@@ -100,6 +105,17 @@ namespace U8Co
                 && !ReadOnlyArapOps.Covers(MakeRule(Inv, true), Path + "/", "arap", Op, body)
                 && !ReadOnlyArapOps.Covers(MakeRule(Inv, true), ArapProcVoucherReq.Path, "arap", Op, body)
                 && !ReadOnlyArapOps.Covers(MakeRule(Inv, true), Path, "arap", "other", body));
+            Dictionary<string, object> verifying = Single("op001", Inv, App);
+            verifying[ArapVoucherPreAudit.Field] = true;
+            // Covers 只看制单本身；with_arap_verify 另由 ReadOnlyGate 要 arap_verify 规则（PreAuditKind）。
+            Expect("roav with_arap_verify covers", ReadOnlyArapOps.Covers(MakeRule(Inv, true), Path, "arap", Op, verifying)
+                && ReadOnlyArapOps.PreAuditKind(Path, verifying) == Inv);
+            verifying[ArapVoucherPreAudit.Field] = false;
+            Expect("roav with_arap_verify false", ReadOnlyArapOps.Covers(MakeRule(Inv, true), Path, "arap", Op, verifying)
+                && ReadOnlyArapOps.PreAuditKind(Path, verifying) == null);
+            verifying[ArapVoucherPreAudit.Field] = true;
+            verifying.Remove("type");
+            Expect("roav pre audit no type", ReadOnlyArapOps.PreAuditKind(Path, verifying) == "");
             ReadOnlyExceptionRule forged = MakeRule("ar_bill", true);
             Expect("roav forged kind", !ReadOnlyArapOps.Covers(forged, Path, "arap", Op, Single("op001", "ar_bill", App)));
         }
@@ -107,18 +123,106 @@ namespace U8Co
         static void CheckPost()
         {
             BridgeConfig cfg = Cfg(MakeRule(Inv, true));
-            ExpectPost("roav post admit", cfg, Single("op001", Inv, App), true);
-            ExpectPost("roav post merge", cfg, Merge("op001", Inv, Inv), true);
-            ExpectPost("roav post other kind", cfg, Single("op001", "purchase_invoice", App), false);
-            ExpectPost("roav post mixed", cfg, Merge("op001", Inv, "ar_receipt"), false);
+            ExpectPost("roav post admit", cfg, Single("op001", Inv, App), ReadOnlyGate.MatchCaller);
+            ExpectPost("roav post merge", cfg, Merge("op001", Inv, Inv), ReadOnlyGate.MatchCaller);
+            ExpectPost("roav post other kind", cfg, Single("op001", "purchase_invoice", App), null);
+            ExpectPost("roav post mixed", cfg, Merge("op001", Inv, "ar_receipt"), null);
         }
 
-        static void ExpectPost(string name, BridgeConfig cfg, Dictionary<string, object> body, bool ok)
+        // with_arap_verify: true 的预演：制单规则在、且同一个请求单独发 arap_verify 也会放行时放行（callers 规则、
+        // operators 规则、两条一个按调用系统一个按操作员；合并制单）；审计记制单那条的种类；入队后同样。
+        static void CheckPreAudit()
+        {
+            BridgeConfig cfg = Cfg(MakeRule(Inv, true), VerifyRule(true, Listed, App));
+            ExpectAdmit("roav pre caller", cfg, Encode(VerifyFirst(Single("op001", Inv, App))), ReadOnlyGate.MatchCaller);
+            ExpectAdmit("roav pre merge", cfg, Encode(VerifyFirst(Merge("op001", Inv, Inv))), ReadOnlyGate.MatchCaller);
+            ExpectPost("roav post pre", cfg, VerifyFirst(Single("op001", Inv, App)), ReadOnlyGate.MatchCaller);
+            BridgeConfig ops = Cfg(MakeRule(Inv, false), VerifyRule(false, Listed, null));
+            ExpectAdmit("roav pre operator", ops, Encode(VerifyFirst(Single("OP009", Inv, null))), ReadOnlyGate.MatchOperator);
+            ExpectRefused("roav pre operator other", ops, Path, Encode(VerifyFirst(Single("op001", Inv, App))));
+            BridgeConfig mixed = Cfg(MakeRule(Inv, true), VerifyRule(false, Listed, null));
+            ExpectAdmit("roav pre mixed", mixed, Encode(VerifyFirst(Single("op009", Inv, App))), ReadOnlyGate.MatchCaller);
+            ExpectRefused("roav pre mixed other", mixed, Path, Encode(VerifyFirst(Single("op001", Inv, App))));
+            BridgeConfig reverse = Cfg(MakeRule(Inv, false), VerifyRule(true, Listed, App));
+            ExpectAdmit("roav pre reverse", reverse, Encode(VerifyFirst(Single("op009", Inv, App))), ReadOnlyGate.MatchOperator);
+            ExpectRefused("roav pre reverse other trust", reverse, Path,
+                Encode(VerifyFirst(Single("op009", Inv, "tool"))));
+            ExpectRefused("roav pre reverse no trust", reverse, Path, Encode(VerifyFirst(Single("op009", Inv, null))));
+        }
+
+        // 不是预演（不带或 false）、with_arap_verify 不是布尔、复核规则 verify 代替不了 arap_verify、两条的操作员不同都 403。
+        static void CheckPreAuditShape()
+        {
+            BridgeConfig both = Cfg(MakeRule(Inv, true), VerifyRule(true, Listed, App));
+            Dictionary<string, object> wet = VerifyFirst(Single("op001", Inv, App));
+            wet.Remove(DryRunReq.Field);
+            ExpectRefused("roav pre not dry", both, Path, Encode(wet));
+            ExpectPost("roav post pre not dry", both, wet, null);
+            wet[DryRunReq.Field] = false;
+            ExpectRefused("roav pre dry false", both, Path, Encode(wet));
+            Dictionary<string, object> text = VerifyFirst(Single("op001", Inv, App));
+            text[ArapVoucherPreAudit.Field] = "true";
+            ExpectRefused("roav pre flag text", both, Path, Encode(text));
+            text[ArapVoucherPreAudit.Field] = 1;
+            ExpectRefused("roav pre flag number", both, Path, Encode(text));
+            ReadOnlyExceptionRule plain = VerifyRule(true, Listed, App);
+            plain.Op = "verify";
+            ExpectRefused("roav pre plain verify", Cfg(MakeRule(Inv, true), plain), Path,
+                Encode(VerifyFirst(Single("op001", Inv, App))));
+            ReadOnlyExceptionRule other = VerifyRule(false, Listed, null);
+            other.Operators = new string[] { "op001" };
+            BridgeConfig split = Cfg(MakeRule(Inv, false), other);
+            ExpectRefused("roav pre split op009", split, Path, Encode(VerifyFirst(Single("op009", Inv, null))));
+            ExpectRefused("roav pre split op001", split, Path, Encode(VerifyFirst(Single("op001", Inv, null))));
+        }
+
+        // 缺 arap_verify 规则、arap_verify 规则是别的账套或别的调用系统、单据类型不同、合并制单混入别的类型都 403。
+        static void CheckPreAuditRefused()
+        {
+            byte[] body = Encode(VerifyFirst(Single("op001", Inv, App)));
+            ExpectRefused("roav pre missing", Cfg(MakeRule(Inv, true)), Path, body);
+            ExpectPost("roav post pre missing", Cfg(MakeRule(Inv, true)), VerifyFirst(Single("op001", Inv, App)), null);
+            ExpectRefused("roav pre verify only", Cfg(VerifyRule(true, Listed, App)), Path, body);
+            ExpectRefused("roav pre other acc", Cfg(MakeRule(Inv, true), VerifyRule(true, ReadOnlyGateSelfTest.ExtraAcc, App)),
+                Path, body);
+            ExpectRefused("roav pre other caller", Cfg(MakeRule(Inv, true), VerifyRule(true, Listed, "tool")), Path, body);
+            BridgeConfig purchase = Cfg(MakeRule("purchase_invoice", true), VerifyRule(true, Listed, App));
+            ExpectAdmit("roav pre purchase plain", purchase, Encode(Single("op001", "purchase_invoice", App)),
+                ReadOnlyGate.MatchCaller);
+            ExpectRefused("roav pre purchase", purchase, Path, Encode(VerifyFirst(Single("op001", "purchase_invoice", App))));
+            BridgeConfig both = Cfg(MakeRule(Inv, true), VerifyRule(true, Listed, App));
+            ExpectRefused("roav pre merge mixed", both, Path, Encode(VerifyFirst(Merge("op001", Inv, "purchase_invoice"))));
+        }
+
+        static Dictionary<string, object> VerifyFirst(Dictionary<string, object> body)
+        {
+            body[DryRunReq.Field] = true;
+            body[ArapVoucherPreAudit.Field] = true;
+            return body;
+        }
+
+        // vouchers/arap_verify 规则（销售发票）：按调用系统 caller 或按操作员 op009。
+        static ReadOnlyExceptionRule VerifyRule(bool byCaller, string acc, string caller)
+        {
+            ReadOnlyExceptionRule rule = new ReadOnlyExceptionRule();
+            rule.Accounts = new string[] { acc };
+            rule.Callers = byCaller ? new string[] { caller } : null;
+            rule.Operators = byCaller ? null : new string[] { "op009" };
+            rule.Type = ConfigRulesReadOnly.TypeVouchers;
+            rule.Op = ReadOnlyVoucherOps.ArapVerify;
+            rule.Voucher = Inv;
+            return rule;
+        }
+
+        // kind 为 null 时应被拒（ReadOnlyMatch 为空），否则放行且 ReadOnlyMatch 等于它。请求体 dry_run=true 时按预演入队。
+        static void ExpectPost(string name, BridgeConfig cfg, Dictionary<string, object> body, string kind)
         {
             WorkItem item = ReadOnlyExceptionSelfTest.Item(cfg, Path, null);
             item.Operator = "op001";
             item.Trust = App;
             item.Body = body;
+            object dry = Requests.Field(body, DryRunReq.Field);
+            item.DryRun = dry is bool && (bool)dry;
             string code = null;
             try
             {
@@ -128,22 +232,25 @@ namespace U8Co
             {
                 code = ex.Code;
             }
-            Expect(name, ok ? code == null && item.Policy == ReadOnlyGate.ExceptionCode
-                : code == ReadOnlyGate.Code && item.Policy == ReadOnlyGate.Code);
+            Expect(name, kind != null
+                ? code == null && item.Policy == ReadOnlyGate.ExceptionCode && item.ReadOnlyMatch == kind
+                : code == ReadOnlyGate.Code && item.Policy == ReadOnlyGate.Code && string.IsNullOrEmpty(item.ReadOnlyMatch));
         }
 
-        static void ExpectAdmit(string name, BridgeConfig cfg, byte[] body)
+        // 放行后在解密口令处 400，审计 policy 记 read_only_exception、read_only_match 记 kind。
+        static void ExpectAdmit(string name, BridgeConfig cfg, byte[] body, string kind)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, Path, body, draft);
-            Expect(name, code == "bad_request" && draft.Policy == ReadOnlyGate.ExceptionCode);
+            Expect(name, code == "bad_request" && draft.Policy == ReadOnlyGate.ExceptionCode && draft.ReadOnlyMatch == kind);
         }
 
         static void ExpectRefused(string name, BridgeConfig cfg, string path, byte[] body)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, path, body, draft);
-            Expect(name, code == ReadOnlyGate.Code && draft.Policy == ReadOnlyGate.Code);
+            Expect(name, code == ReadOnlyGate.Code && draft.Policy == ReadOnlyGate.Code
+                && string.IsNullOrEmpty(draft.ReadOnlyMatch));
         }
 
         static void ExpectError(string name, Dictionary<string, object> rule, string text)
@@ -174,10 +281,10 @@ namespace U8Co
             return rule;
         }
 
-        static BridgeConfig Cfg(ReadOnlyExceptionRule rule)
+        static BridgeConfig Cfg(params ReadOnlyExceptionRule[] rules)
         {
             BridgeConfig cfg = ReadOnlyGateSelfTest.CfgEx();
-            cfg.ReadOnlyExceptions = new ReadOnlyExceptionRule[] { rule };
+            cfg.ReadOnlyExceptions = rules;
             return cfg;
         }
 

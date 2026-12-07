@@ -5,7 +5,8 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 核销请求里的一张被核销单据（发票或应收应付单）。Line 为 0 表示没给 line_id（由桥按唯一有余额的行定）。
+    // 核销请求里的一项（发票或应收应付单）。Line 为 0 表示没给 line_id（发票按整张核销）。同一张单据的各项在闸门里合并
+    // （ArapWriteoffMerge），line_id 只校验属于本单，金额由 U8 按行先后分摊。
     internal sealed class WriteoffAskItem
     {
         public string Kind;

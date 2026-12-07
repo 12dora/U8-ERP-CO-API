@@ -66,6 +66,7 @@ namespace U8Co
             Pins("customer contact", ArcGuard.RuleKey("customer_contact", "create"), "CS020204", "AS011");
             Pins("close status", "report:close_status", "GL1512", "GL0202");
             Pins("trade class", "archive:trade_class", "AS050Q", "AS013Q");
+            Pins("expense item", "archive:expense_item", "AS024Q", "AS050Q");
             Pins("rd style", "archive:rd_style", "AS016Q", "AS006Q");
             Pins("rd style write", ArcGuard.RuleKey("rd_style", "delete"), "AS016", "AS006");
             Pins("ar aging", "report:arap_aging:ar", "AR060301", "AR060202_01");
@@ -97,6 +98,8 @@ namespace U8Co
             Pins("mo consumption", "report:mo_consumption", "MO03005Q", "ASM0301");
             Pins("mo lines", "report:mo_lines", "MO04002_01", "MO04005_01");
             Pins("stock age", "report:stock_age", "ST020205_01", "ST020301_01");
+            Pins("stock forecast", ReportsStockForecastReq.RuleKey, "ST020303_01", "ST020301_01");
+            Pins("sales margin", ReportsSalesMarginReq.RuleKey, "SA040504_01", "SA030105_01");
             Pins("purchase analysis", "report:purchase_analysis", "PU050307_01", "PU050314_01");
             Pins("arrival otif", "report:arrival_otif", "PU050314_01", "PU050307_01");
             Pins("receipts", "report:receipts_payments:ar", "AR0601031", "AP0601031");

@@ -1,6 +1,7 @@
 name: api-docs
 
-# 文档站点：离线接口参考页（Scalar）加 README 与 docs/*.md 渲染的静态页。不启动服务、不连 U8 和身份提供方。
+# 文档站点：按 docs/nav.json 生成的静态文档（模块 → 单据 → 操作卡片）、每页的 Markdown 原文、llms.txt、catalog.json，
+# 以及离线导出的 openapi.json。不启动服务、不连 U8 和身份提供方。
 # 本工作流构建静态站点并上传制品 api-reference；GitHub Pages 可选。
 # 站点地址和仓库地址都在构建时从 GitHub 上下文取得，仓库文件里不写固定地址。
 on:
@@ -8,6 +9,8 @@ on:
     branches: [main]
     paths:
       - "api/**"
+      # 命令行页从 co/client 的参数解析器生成。
+      - "co/client/**"
       - "docs/**"
       - "README.md"
       - "llms.txt"
@@ -21,7 +24,7 @@ permissions:
 # 并发组放在各 job 上：工作流级的 cancel-in-progress 会连带取消进行中的部署。
 jobs:
   build:
-    name: 构建接口参考页
+    name: 构建文档站点
     concurrency:
       group: api-docs-build-${{ github.ref }}
       cancel-in-progress: true
@@ -34,15 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
       # 仓库为 public 时读取 Pages 站点地址（base_url），用于 canonical、og:url 和 sitemap.xml。
       - name: 读取 Pages 站点地址
         id: pages
         if: ${{ github.event.repository.visibility == 'public' }}
         uses: actions/configure-pages@v5
-      # 导出 openapi.json；下载固定版本的 Scalar 浏览器包并校验 sha512；渲染文档页，生成 sitemap.xml 等。
+      # 导出 openapi.json；生成文档页（坏链接、未知路由、标记缺数据时失败），以及 sitemap.xml 等。
       # SITE_URL 为空（非 public）时省略绝对地址。
       - name: scripts/docs/build-api-site.sh
         env:

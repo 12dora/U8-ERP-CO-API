@@ -141,7 +141,7 @@ def test_reverse_is_in_openapi_as_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "红字冲销总账凭证"
     assert operation["operationId"] == "coGlVoucherReverse"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
     assert "已记账" in operation["description"]
     assert "voucher_date" in operation["description"]

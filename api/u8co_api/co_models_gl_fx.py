@@ -11,38 +11,10 @@ from u8co_api.co_models import CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
-FX_SUMMARY = "汇兑损益结转"
+FX_SUMMARY = "结转汇兑损益"
 FX_HELP = (
-    "按 U8 的汇兑损益结转（总账「转账生成 - 汇兑损益」）生成本期汇兑损益凭证：外币科目的期末余额按本期调整汇率重估，"
-    "差额转入汇兑损益科目。计算和保存都用 U8 自己的组件。\n\n"
-    "**用法**\n"
-    "- 登录日期 date 必须在该期间内：U8 以登录日期作为凭证日期（通常用期末那天登录）\n"
-    "- accounts 缺省为全部有外币核算的末级科目（应收、应付受控科目除外）\n"
-    "- sign 缺省取 U8 汇兑损益结转定义上的凭证类别\n"
-    "- no 只在手工编号的账套上可给；缺省取本期该类别最大号 + 1\n"
-    "- dry_run：U8 组件算完、分录核对完停在保存之前（validate 模式），分录在 detail.transfer.lines\n"
-    "- 生成的凭证未审核、未记账：之后用 gl/vouchers/verify、gl/vouchers/post 审核、记账\n"
-    "- 要重做时作废后删除：gl/vouchers/void、gl/vouchers/delete\n\n"
-    "**规则**\n"
-    "- 汇率取本期调整汇率；汇兑损益科目只能有一个，须为末级、无外币和数量核算\n"
-    "- 凭证照 U8 标记：外部业务类型（coutsign）汇兑损益、外部业务号（coutno_id）\n"
-    "- 保存经本机 U8 应用服务（U8FAGHttpPool），之后按外部业务号回读核对\n\n"
-    "**限制**\n"
-    "- 默认关闭：桥未开 enableReplicatedWrites 时 403 feature_disabled\n"
-    "- 打开后只对桥配置的测试账套（testAccounts）开放（含预演）；其他账套 403 test_account_only，不登录 U8\n"
-    "- 应收、应付受控科目不在总账结转：用 arap/exchange_gain\n"
-    "- 预演也会消耗 U8 的一个外部业务号（不影响凭证）\n\n"
-    "**权限**\n"
-    "- 功能权限：U8「汇兑损益」转账生成（GL1508）和填制凭证（GL0201）\n"
-    "- 数据权限同总账查询：结转的科目和每行分录的科目、辅助项，有一个没有查询权限就 403 no_permission（预演同样）\n\n"
-    "**错误**\n"
-    "- 400 bad_request：登录日期不在该期间内（消息带期间起止日期）、科目不可结转、自动编号的账套给了 no\n"
-    "- 409 period_closed：该期间总账已结账\n"
-    "- 409 state_mismatch：之前月份有未记账凭证（U8 的提示原话；确认后带 confirm_unposted=true 重试）\n"
-    "- 409 state_mismatch：本期没有调整汇率、没有汇兑损益科目、所选科目余额为零、本期已做过汇兑损益结转\n"
-    "- 409 u8_rejected：U8 拒绝保存（U8 的原话）\n"
-    "- 502 u8_service_error：本机 U8 应用服务连不上或出错，未保存\n"
-    "- 504 outcome_unknown：保存结果未知，先用 gl/vouchers/list 核对再决定是否重试"
+    "按本期调整汇率重估外币科目的期末余额，生成汇兑损益凭证（同 U8「转账生成 - 汇兑损益」）"
+    "。默认关闭，仅对测试账套开放；登录日期 date 须在该期间内，应收应付受控科目请用 arap/exchange_gain。"
 )
 
 

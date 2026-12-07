@@ -8,7 +8,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth, Cell
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 
@@ -24,59 +23,17 @@ GenBuyerType = Literal["purchase_in", "arrival", "other_in"]
 _ACC = r"^\d{3}$"
 _CODE = r"^[^\x00-\x1f\x7f]{1,60}$"
 
-MATCH_SUMMARY = "公司间对账"
-MATCH_HELP = op_doc(
-    "把卖方账套的销售单据和买方账套的采购单据逐行配对（只读）。",
-    (
-        "用法",
-        (
-            f"logins 给 2 到 {MAX_ACCOUNTS} 个账套的登录，必须含 seller.acc 和 buyer.acc",
-            "两边都是发票时缺省按月（invoice_mode=month）比较价税合计",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "按公司间对照（U8CO_IC_MAP_FILE）配对，各账套须在同一个公司组",
-            "卖方单据按「买方公司在卖方账套里的客户编码」查",
-            "买方单据按「卖方公司在买方账套里的供应商编码」查",
-            "存货按对照换成同一个存货 id；没有对照的不配对，列在未配对里（reason 为 unmapped）",
-            "match=code：先按日期、存货、数量完全相同配对，再在 window_days 天内配对",
-            "match=qty_date：只按数量和当天配对",
-            "销售出库、采购入库的明细取自库存台账，只比对对照里的存货",
-            "发货单、到货单和发票逐张读取",
-            "按月比较发票时，差额不超过 0.05 算配上",
-            "只比对到 clip_date（两边最后一笔日期中较早的那天），之后的明细计入 clipped",
-        ),
-    ),
-    ("限制", ("日期区间最多 93 天",)),
-    (
-        "错误",
-        (
-            "403 account_not_allowed：令牌不能用其中某个账套",
-            "404 ic_not_configured：没配置对照",
-            "400 ic_group_mismatch：账套不在同一组",
-            "409 ic_party_unmapped：对照里缺往来单位编码",
-        ),
-    ),
+MATCH_SUMMARY = "核对公司间往来"
+MATCH_HELP = (
+    "把卖方账套的销售单据与买方账套的采购单据按公司间对照逐行配对（只读），找出单边存在的记录。"
+    "logins 给 2 到 8 个账套，必须含 seller.acc 和 buyer.acc；"
+    "日期区间最多 93 天。"
 )
 GENERATE_SUMMARY = "按卖方单据生成买方单据"
 GENERATE_HELP = (
-    "把卖方（seller_acc）的一组出库明细换成买方账套的存货，在买方账套参照采购订单生成采购入库单或到货单。\n\n"
-    "**用法**\n"
-    "- 按公司间对照换存货，参照买方账套里卖方公司（供应商）未执行完的采购订单。\n"
-    "- 生单走 vouchers/generate，source_type=purchase_order。\n"
-    "- 给了 po_id 就用这张订单；否则取能覆盖全部存货和数量的、id 最小的未执行完订单。\n"
-    "- 同一存货的多行合并后按订单行顺序分配数量。\n"
-    "- dry_run 缺省为 true（预演，返回 DryRunOut，另有 plan）。\n"
-    "- 正式生成时 dry_run 必须写 false，并且必须带 Idempotency-Key（按买方账套记录）。\n\n"
-    "**规则**\n"
-    "- 正式生成同样经过买方账套的写入策略。\n\n"
-    "**限制**\n"
-    "- type 不能是 other_in（400）：公司间采购要走采购订单。\n\n"
-    "**错误**\n"
-    "- 没有可用的未执行完订单：409 ic_no_open_po。\n"
-    "- 存货没有对照：409 ic_inventory_unmapped（detail.codes 列出）。"
+    "按卖方账套的出库明细，在买方账套参照未执行完的公司间采购订单生成采购入库单或到货单。dry_run "
+    "缺省为 true；正式生成须写 false 并带 Idempotency-Key，type "
+    "不能是 other_in。"
 )
 
 
@@ -172,9 +129,7 @@ class IcMatchOut(BaseModel):
     window_days: Scalar = Field(None, description="第二轮配对的日期差")
     matched: list[dict[str, Any]] | None = Field(
         None,
-        description="配上的：逐行时 seller、buyer（acc、type、id、code、date、line_id、inv_code、qty、amount）、inv_id、"
-        "qty、pass（exact 或 window）、days（买方日期减卖方日期）；按月时 month、seller_amount、buyer_amount、diff、"
-        "seller_docs、buyer_docs",
+        description="配上的。逐行：seller、buyer、inv_id、qty、pass（exact 或 window）、days；按月：month、seller_amount、buyer_amount、diff",
     )
     unmatched_seller: list[dict[str, Any]] | None = Field(
         None, description="卖方没配上的明细（逐行，另有 inv_id、reason：unmapped 或 no_counterpart）或月份（按月）"

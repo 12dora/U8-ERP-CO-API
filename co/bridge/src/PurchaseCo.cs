@@ -78,7 +78,7 @@ namespace U8Co
             {
                 return 1;
             }
-            if (kind != null && (kind.Name == "arrival" || kind.Name == "purchase_return"))
+            if (kind != null && (kind.Name == "arrival" || PuRet.Red(kind)))
             {
                 return 2;
             }
@@ -117,7 +117,7 @@ namespace U8Co
 
         static void RefuseBill(VoucherKind kind, Dictionary<string, object> row)
         {
-            if (kind.Name == "purchase_return")
+            if (PuRet.Red(kind))
             {
                 PuRet.RequireRed(kind, row);
                 return;
@@ -167,7 +167,7 @@ namespace U8Co
 
         internal static void RefuseChild(object conn, VoucherKind kind, int id)
         {
-            if (kind.Name == "arrival" || kind.Name == "purchase_return")
+            if (kind.Name == "arrival" || PuRet.Red(kind))
             {
                 RefuseArrival(conn, id);
                 return;
@@ -187,7 +187,8 @@ namespace U8Co
         const string ArrivalBusySql = "select top 1 convert(varchar(20), s.Autoid) from PU_ArrivalVouchs s where s.ID=? and ("
             + "isnull(s.fInspectQuantity,0)<>0 or isnull(s.fValidInQuan,0)<>0 or isnull(s.fInValidInQuan,0)<>0 or "
             + "isnull(s.fKPQuantity,0)<>0 or isnull(s.fInspectNum,0)<>0 or isnull(s.fValidInNum,0)<>0 or "
-            + "isnull(s.fInvalidInNum,0)<>0 or isnull(s.fRetQuantity,0)<>0 or isnull(s.fDegradeInQuantity,0)<>0)";
+            + "isnull(s.fInvalidInNum,0)<>0 or isnull(s.fRetQuantity,0)<>0 or isnull(s.fDegradeInQuantity,0)<>0 or "
+            + "isnull(s.fRefuseQuantity,0)<>0)";
         const string ArrivalRdSql = "select top 1 convert(varchar(40), r.AutoID) from rdrecords01 r where r.iArrsId<>0 and r.iArrsId in (select s.Autoid from PU_ArrivalVouchs s where s.ID=?)";
 
         internal static void RefuseArrival(object conn, int id)
@@ -276,7 +277,7 @@ namespace U8Co
         static object Invoke(object co, VoucherKind kind, object[] doms, string action, out object msgDom)
         {
             msgDom = null;
-            if (kind.Name == "arrival" || kind.Name == "purchase_return")
+            if (kind.Name == "arrival" || PuRet.Red(kind))
             {
                 string name = action == "verify" ? "ConfirmArr" : "CancelconfirmArr";
                 return ComUtil.Call(co, name, new object[] { doms[0] });
@@ -366,12 +367,12 @@ namespace U8Co
             return sys.Length > 0 ? sys : CoRows.Col(row, "verify_date");
         }
 
-        // 采购退货单（红字到货单）用 PuRet 的红字 Init，其余沿用 PuSession。
+        // 采购退货单、到货拒收单（红字到货单）用 PuRet 的红字 Init，其余沿用 PuSession。
         static void OpenFor(WorkContext ctx, VoucherKind kind, int vt, bool verify, out object info, out object co)
         {
-            if (kind.Name == "purchase_return")
+            if (PuRet.Red(kind))
             {
-                PuRet.Open(ctx, false, verify, out info, out co);
+                PuRet.Open(ctx, kind.Name, false, verify, out info, out co);
                 return;
             }
             PuSession.Open(ctx, vt, verify, out info, out co);

@@ -151,6 +151,6 @@ def test_routes_are_in_openapi_as_test_only_writes(path: str, summary: str, oper
     operation = _spec()["paths"][path]["post"]
     assert operation["summary"] == summary
     assert operation["operationId"] == operation_id
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
     assert "测试账套" in operation["description"]

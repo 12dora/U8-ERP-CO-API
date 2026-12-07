@@ -245,6 +245,8 @@ namespace U8Co
                 PuSettleManReq.Fill(body, item);
                 return;
             }
+            // 库存单据行上的 serials 先取走（StockSnReq），其余字段照常校验。
+            item.Serials = StockSnReq.Strip(body, item.Type);
             item.Head = Json.RequireObject(body, "head", item.Type);
             item.Lines = Json.RequireLines(body, item.Type);
         }

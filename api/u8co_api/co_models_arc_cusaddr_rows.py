@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StrictBool, StrictStr, model_validator
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_arc import Code, check_read_code
-from u8co_api.co_models_arc_cus import PERMISSION_RULES, check_text, only_read_only_rule
+from u8co_api.co_models_arc_cus import check_text
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
@@ -42,72 +42,13 @@ OldAddress = Annotated[
 ]
 
 CUSTOMER_ADDRESS_ADD_HELP = op_doc(
-    "给客户新增一个收货地址行（CusDeliverAdd），不走 EAI；已有地址的改动用 customer_address。",
-    (
-        "用法",
-        (
-            "code 是客户编码，address 是新地址编码（1 到 30 个字符，首尾不能有空白）",
-            "fields.name 必填，是地址名称，1 到 255 个字符，不能全是空白；unit 是收货单位，可省略，空串按空，最长 255",
-            "default 缺省 false；为 true 时本行设为默认，同客户其余地址取消默认",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "同一请求重放（地址编码、名称、收货单位、默认标志都已一致）成功返回 changed=false，不写库",
-            "响应 before、after 是该客户全部地址行（code、name、unit、default），可当作新增前后的留底",
-            "新增的行只写 cAddCode、cDeliverAdd、cDeliverUnit、bDefault 并生成行 GUID，其余列为空",
-            "不改客户档案的修改人、修改日期",
-            "回滚用 customer_address_delete",
-            *PERMISSION_RULES,
-            only_read_only_rule("customer_address_add"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "409 address_code_taken：该客户已有这个地址编码，且名称、收货单位、默认标志与请求不同",
-            "409 address_name_taken：该客户的另一个地址已用同一名称",
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "给客户新增一个收货地址（编码、名称、收货单位、默认标志）。"
+    "fields.name 必填；同一请求重放返回 changed=false，回滚用 customer_address_delete。"
 )
 
 CUSTOMER_ADDRESS_DELETE_HELP = op_doc(
-    "删除客户的一个收货地址行（CusDeliverAdd），不走 EAI；用于回滚 customer_address_add 或清理多余地址。",
-    (
-        "用法",
-        (
-            "code 是客户编码，address 是要删除的地址编码",
-            "expect 必填：name、unit、default 三项都要给出当前值（地址表没有行版本，expect 就是并发核对依据）",
-            "name、unit 的当前值为空时写空串",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "任何带 cAddCode 列的表引用该客户的这个地址编码时拒绝删除（与 customer_address 改编码前的检查相同）",
-            "要删的是默认地址且客户还有其它地址时拒绝：先用 customer_address 把默认移到别的地址；只剩这一行时允许",
-            "响应 before、after 是该客户全部地址行（code、name、unit、default），可当作删除前后的留底",
-            "不改客户档案的修改人、修改日期",
-            *PERMISSION_RULES,
-            only_read_only_rule("customer_address_delete"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "404 address_not_found：该客户没有这个地址编码",
-            "409 state_mismatch：expect 与当前值不符（消息列出字段），或并发修改",
-            "409 address_in_use：地址编码已被单据或档案引用（消息列出表名）",
-            "409 address_is_default：这是默认地址且客户还有其它地址",
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "删除客户的一个收货地址，用于回滚新增或清理多余地址。"
+    "expect 必填（name、unit、default 的当前值）；被单据引用的地址、还有其他地址时的默认地址不能删。"
 )
 
 

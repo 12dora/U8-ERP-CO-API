@@ -146,6 +146,6 @@ def test_cash_flow_is_in_openapi_as_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "录入总账凭证的现金流量"
     assert operation["operationId"] == "coGlVoucherCashFlow"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
-    assert "period_closed" in operation["description"]
+    assert "已结账" in operation["description"]

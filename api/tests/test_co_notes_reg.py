@@ -165,8 +165,8 @@ def test_notes_reg_openapi() -> None:
     spec = _spec()
     create = spec["paths"][_CREATE]["post"]
     assert create["operationId"] == "coNoteCreate"
-    assert create["summary"] == "票据登记"
-    for word in ("vendor", "note_km", "test_account_only", "付款单"):
+    assert create["summary"] == "登记票据"
+    for word in ("付款单", "测试账套"):
         assert word in create["description"], word
     assert spec["paths"][_DELETE]["post"]["operationId"] == "coNoteDelete"
     assert "分包" in create["description"]

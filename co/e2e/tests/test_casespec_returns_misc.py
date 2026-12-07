@@ -62,6 +62,7 @@ _NAMES = (
     "archive-read-district-class",
     "archive-read-trade-class",
     "archive-read-aa-bank",
+    "archive-read-expense-item",
     "archive-read-customer-address",
     "archive-read-user-define",
     "archive-read-customer-inventory",

@@ -106,9 +106,9 @@ _REJECTS = (
 )
 
 _OPENAPI = {
-    "open_orders": ("在手订单", "coReportOpenOrders"),
-    "sales_price_history": ("销售价格历史", "coReportSalesPriceHistory"),
-    "customer_churn": ("客户变动", "coReportCustomerChurn"),
+    "open_orders": ("查询在手订单", "coReportOpenOrders"),
+    "sales_price_history": ("查询销售价格历史", "coReportSalesPriceHistory"),
+    "customer_churn": ("分析客户变动", "coReportCustomerChurn"),
 }
 
 _MINIMAL = {
@@ -249,14 +249,14 @@ def test_out_models_keep_bridge_fields() -> None:
 
 
 def test_summaries_and_docs_are_filled() -> None:
-    assert OPEN_ORDERS_SUMMARY == "在手订单"
-    assert SALES_PRICE_HISTORY_SUMMARY == "销售价格历史"
-    assert CUSTOMER_CHURN_SUMMARY == "客户变动"
+    assert OPEN_ORDERS_SUMMARY == "查询在手订单"
+    assert SALES_PRICE_HISTORY_SUMMARY == "查询销售价格历史"
+    assert CUSTOMER_CHURN_SUMMARY == "分析客户变动"
     assert "basis" in OPEN_ORDERS_DOC
-    assert "unit_price" in SALES_PRICE_HISTORY_DOC
+    assert "customer" in SALES_PRICE_HISTORY_DOC
     assert "decline_pct" in CUSTOMER_CHURN_DOC
     for text in (OPEN_ORDERS_DOC, SALES_PRICE_HISTORY_DOC, CUSTOMER_CHURN_DOC):
-        assert "只查数据库" in text
+        assert 0 < len(text) <= 200
 
 
 @pytest.mark.parametrize(("path", "bridge", "body", "keys"), _FORWARD)

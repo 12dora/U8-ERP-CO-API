@@ -112,9 +112,9 @@ def test_note_types_stay_out_of_writes() -> None:
 def test_note_get_openapi() -> None:
     spec = _spec()
     operation = spec["paths"][_PATH]["post"]
-    assert operation["summary"] == "票据读取"
+    assert operation["summary"] == "读取票据"
     assert operation["operationId"] == "coNoteGet"
-    assert operation["tags"] == ["单据读取"]
+    assert operation["tags"] == ["应收应付"]
     assert "权限：只读" in operation["description"]
     assert set(_enum(spec, "CoNoteGetIn", "type")) == {"ar_note", "ap_note"}
     assert {"ar_note", "ap_note"} <= set(_enum(spec, "CoVoucherListIn", "type"))

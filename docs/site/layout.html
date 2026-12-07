@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+{{meta}}
+<link rel="stylesheet" href="{{root}}assets/site.css">
+<script src="{{root}}assets/site.js"></script>
+</head>
+<body data-root="{{root}}" class="{{layout_class}}">
+<a class="skip" href="#content">跳到正文</a>
+<header class="topbar">
+  <button class="nav-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><span></span></button>
+  <a class="brand" href="{{root}}index.html">{{site_name}}</a>
+  <span class="tagline">{{tagline}}</span>
+  <div class="search" role="search">
+    <input id="search-input" type="search" role="combobox" aria-autocomplete="list" placeholder="搜索文档、路由、字段（按 / 聚焦）" autocomplete="off" spellcheck="false" aria-label="搜索" aria-controls="search-results" aria-expanded="false">
+    <ul id="search-results" class="search-results" role="listbox" aria-label="搜索结果" hidden></ul>
+    <p id="search-status" class="visually-hidden" role="status" aria-live="polite"></p>
+  </div>
+  <nav class="top-links" aria-label="站点">
+    <a class="top-link" href="{{root}}openapi.json">openapi.json</a>
+    {{repo_link}}
+    <button class="theme-toggle" type="button" aria-label="切换深浅色" title="切换深浅色"></button>
+  </nav>
+</header>
+<div class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="文档导航">{{nav}}</aside>
+  <div class="scrim" hidden></div>
+  <main id="content" class="content">
+{{content}}
+  </main>
+  <aside class="toc-wrap">{{toc}}</aside>
+</div>
+<footer class="footer">{{footer}}</footer>
+</body>
+</html>

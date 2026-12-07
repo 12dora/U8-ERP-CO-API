@@ -7,7 +7,8 @@ namespace U8Co
     // 保存后核对的销售字段（核对字段）：销售订单新增 / 修改的表头 cgatheringplan、caddcode、表头自定义项 cdefine1–16，
     // 表体 cunitid、inum、cwhcode 和表体扩展自定义项 cbdefineN（SO_SODetails_extradefine）；发货单参照订单生单的表头
     // caddcode、cdefine1–16 和表头扩展自定义项 chdefineN（DispatchList_extradefine）；蓝字销售发票参照发货单的表头扩展
-    // 自定义项 chdefineN（SaleBillVouch_extradefine）和表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）；发货单参照订单生单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine）。
+    // 自定义项 chdefineN（SaleBillVouch_extradefine）和表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）；发货单参照订单生单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine）；
+    // 未审核发货单、来源发货单的销售出库单修改的表头扩展自定义项 chdefineN（DispatchList_extradefine / rdrecord32_extradefine）。
     // N 为 1–99，列须在账套里存在。保存前按列目录和档案校验
     // （SalePinsCheck），保存后、提交前在同一事务里补写并回读（SalePinsSave），只核对请求给了的字段。
     // 扩展自定义项不放进 DOM；主表列模板里有才交给组件。
@@ -58,6 +59,7 @@ namespace U8Co
         internal const string Order = "sale_order";
         internal const string Dispatch = "dispatch";
         internal const string Invoice = "sale_invoice";
+        internal const string SaleOut = "sale_out";
         // 固定字段 {类型, H 表头 / B 表体, 请求字段（小写）, 表, 列, A 纯标注（模板没有时桥可补写）/ C 只走组件计算}
         // C：cunitid、inum 参与数量 / 换算率 / 金额计算；cgatheringplan 决定 U8 保存时生成的收付款计划和到期日。
         // 模板没有 C 字段时保存前 400，从不在 Save 之后用 SQL 补写。
@@ -71,7 +73,8 @@ namespace U8Co
         };
 
         // 编号族 {类型, H / B, 请求字段前缀（小写）, 表, 列名前缀, 最大编号}：请求字段 = 前缀 + 编号（1 起，不带前导零），
-        // 列 = 列名前缀 + 编号，都是 A。扩展自定义项：销售发票只有蓝字参照发货单收，发货单只有参照订单生单收（SalePinsInv）。
+        // 列 = 列名前缀 + 编号，都是 A。扩展自定义项：销售发票只有蓝字参照发货单收，发货单只有参照订单生单收（SalePinsInv）；
+        // 销售出库单（rdrecord32_extradefine，主键 ID）只在修改时收表头的（HeadEditKinds）。
         static readonly string[][] Families = new string[][] {
             new string[] { Order, "H", "cdefine", "SO_SOMain", "cDefine", "16" },
             new string[] { Order, "B", "cbdefine", "SO_SODetails_extradefine", "cbdefine", "99" },
@@ -79,8 +82,11 @@ namespace U8Co
             new string[] { Dispatch, "H", "chdefine", "DispatchList_extradefine", "chdefine", "99" },
             new string[] { Dispatch, "B", "cbdefine", "DispatchLists_extradefine", "cbdefine", "99" },
             new string[] { Invoice, "H", "chdefine", "SaleBillVouch_extradefine", "chdefine", "99" },
-            new string[] { Invoice, "B", "cbdefine", "SaleBillVouchs_extradefine", "cbdefine", "99" }
+            new string[] { Invoice, "B", "cbdefine", "SaleBillVouchs_extradefine", "cbdefine", "99" },
+            new string[] { SaleOut, "H", "chdefine", "rdrecord32_extradefine", "chdefine", "99" }
         };
+        // 修改（vouchers/update，未审核）时表头收扩展自定义项 chdefineN 的类型：发货单、来源发货单的销售出库单（StockEditSrc）。
+        static readonly string[] HeadEditKinds = new string[] { Dispatch, SaleOut };
 
         internal string Kind;
         // 修改：订单 ID；新增 / 生单：保存后由 Settle 填。
@@ -91,6 +97,17 @@ namespace U8Co
         // 本次新增的表体行数（新增订单 = 请求行数，修改 = op=add 行数）和保存前已有的 iSOsID。
         internal int Adds;
         internal HashSet<int> OldLines = new HashSet<int>();
+
+        // 修改时可收的表头扩展自定义项（kind 为类型名；low 不分大小写）。
+        internal static bool HeadEditExtra(string kind, string low)
+        {
+            if (Array.IndexOf(HeadEditKinds, kind) < 0 || low == null)
+            {
+                return false;
+            }
+            string[] row = Find(kind, true, low.ToLowerInvariant());
+            return row != null && ExtraTable(row[3]);
+        }
 
         internal static bool ExtraTable(string table)
         {
@@ -193,7 +210,8 @@ namespace U8Co
 
         internal static string KeyOf(string table)
         {
-            if (table.StartsWith("SO_SOMain", StringComparison.OrdinalIgnoreCase))
+            if (table.StartsWith("SO_SOMain", StringComparison.OrdinalIgnoreCase)
+                || table.StartsWith("rdrecord32", StringComparison.OrdinalIgnoreCase))
             {
                 return "ID";
             }

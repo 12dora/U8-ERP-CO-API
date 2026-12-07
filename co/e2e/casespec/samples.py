@@ -15,7 +15,10 @@ from co.e2e.casespec.perm_check_sql import perm_samples
 from co.e2e.casespec.openings_pu_sql import openings_samples
 from co.e2e.casespec.periods_close_sql import periods_samples
 from co.e2e.casespec.arap_voucher_merge_sql import voucher_merge_samples
+from co.e2e.casespec.arap_voucher_income_sql import voucher_income_samples
 from co.e2e.casespec.writeoff_prepay_fx_sql import arap_more_samples
+from co.e2e.casespec.writeoff_multi_sql import multi_samples
+from co.e2e.casespec.red_offset_multi_sql import red_multi_samples
 from co.e2e.casespec.binned_sale_out_sql import binned_sale_out_samples
 from co.e2e.casespec.ia_opening_sql import ia_opening_samples
 from co.e2e.casespec.ia_post_sql import ia_samples
@@ -43,6 +46,7 @@ from co.e2e.casespec.notes_split_sql import split_reg_samples
 from co.e2e.casespec.stock_more_sql import stock_more_samples
 from co.e2e.casespec.gl_controlled_sql import gl_controlled_samples
 from co.e2e.casespec.made_inv_sql import made_samples
+from co.e2e.casespec.stock_serials_sql import serials_samples
 from co.e2e.casespec.position_adjust_sql import position_adjust_samples
 from co.e2e.casespec.pu_settle_read_sql import pu_settle_samples
 from co.e2e.casespec.pu_settle_write_sql import pu_settle_write_samples
@@ -58,11 +62,13 @@ from co.e2e.casespec.sale_blue_red_sql import blue_red_samples
 from co.e2e.casespec.tax_fix_sql import tax_fix_samples
 from co.e2e.casespec.dispatch_add_sql import dispatch_add_samples
 from co.e2e.casespec.dispatch_hdefine_update_sql import dispatch_hdefine_samples
+from co.e2e.casespec.sale_out_hdefine_update_sql import sale_out_hdefine_samples
 from co.e2e.casespec.voucher_change_sql import voucher_change_samples
 from co.e2e.casespec.invoice_multi_sql import invoice_multi_samples
 from co.e2e.casespec.invoice_sum_sql import invoice_sum_samples
 from co.e2e.casespec.dispatch_line_bdefine_sql import dispatch_bdefine_samples
 from co.e2e.casespec.return_apply_cycle_sql import return_apply_cycle_samples
+from co.e2e.casespec.sale_quote_cycle_sql import sale_quote_cycle_samples
 from co.e2e.casespec.arap_refund_sql import arap_refund_samples
 from co.e2e.casespec.exgain_replay_sql import exgain_replay_samples
 from co.e2e.casespec.refund_voucher_sql import refund_voucher_samples
@@ -159,7 +165,9 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(ia_opening_samples())  # ia_opening
     rows.extend(binned_sale_out_samples())  # B4 binned_sale_out
     rows.extend(voucher_merge_samples())  # arap_voucher_merge
+    rows.extend(voucher_income_samples())  # arap_voucher_income
     rows.extend(arap_more_samples())  # writeoff_prepay_fx
+    rows.extend(multi_samples() + red_multi_samples())  # writeoff_multi、red_offset_multi
     # qm_reject、不良品处理单修改 qm_reject_update、生产订单修改替换替代料 mo_subs_replace
     rows.extend(qm_reject_samples() + qm_reject_update_samples() + mo_subs_replace_samples())
     rows.extend(arap_extra_samples())  # arap_extra
@@ -188,14 +196,14 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(pu_settle_man_samples() + settle_replay_samples() + exgain_replay_samples() + replay_prep_samples())  # pu_settle_manual；重做比对
     rows.extend(pu_arr_in_samples())  # pu_arrival_in
     rows.extend(arrival_close_samples())  # arrival_close
-    rows.extend(made_samples())  # made_inv / mo_alloc
+    rows.extend(made_samples() + serials_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
     rows.extend(dispatch_add_samples() + voucher_change_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_sum_samples() + dispatch_bdefine_samples())  # dispatch_add / sale_blue_red；invoice_multi / invoice_sum；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
-    rows.extend(dispatch_hdefine_samples())  # dispatch_hdefine_update
+    rows.extend(dispatch_hdefine_samples() + sale_out_hdefine_samples())  # dispatch_hdefine_update；sale_out_hdefine_update
     rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + fa_change_types_samples() + fa_change_work_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate
-    rows.extend(return_apply_cycle_samples())  # return_apply_cycle
+    rows.extend(return_apply_cycle_samples() + sale_quote_cycle_samples())  # return_apply_cycle、sale_quote_cycle
     rows.extend(mgmt_gl_samples())  # mgmt_gl
     rows.extend(mgmt_sa_samples() + perm_samples() + col_auth_samples())  # mgmt_sa；perm_check、col_auth（合一条语句，PLR0915）
     rows.extend(gl_controlled_samples())  # gl_controlled

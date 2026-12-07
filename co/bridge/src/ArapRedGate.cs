@@ -17,13 +17,14 @@ namespace U8Co
             object conn = ctx.Conn;
             RedPlan plan = Start(conn, ctx, ask);
             DateTime day = ArapWriteoff.Day(plan.Date);
-            foreach (TransferAskLine line in ask.Red)
+            // 同一张单据的各项合并成一个 vouch（ArapRedMerge）。
+            foreach (RedAskDoc one in ArapRedMerge.Merge(ask.Red))
             {
-                plan.Red.Add(Doc(conn, plan, line, true, day));
+                plan.Red.Add(Doc(conn, plan, one, true, day));
             }
-            foreach (TransferAskLine line in ask.Blue)
+            foreach (RedAskDoc one in ArapRedMerge.Merge(ask.Blue))
             {
-                plan.Blue.Add(Doc(conn, plan, line, false, day));
+                plan.Blue.Add(Doc(conn, plan, one, false, day));
             }
             plan.Rate = plan.Red[0].Core.Rate;
             NativeEqual(plan);
@@ -69,8 +70,9 @@ namespace U8Co
             }
         }
 
-        static RedDoc Doc(object conn, RedPlan plan, TransferAskLine line, bool red, DateTime day)
+        static RedDoc Doc(object conn, RedPlan plan, RedAskDoc one, bool red, DateTime day)
         {
+            TransferAskLine line = one.Ask;
             RedDoc d = new RedDoc();
             d.Red = red;
             TransferDoc core = new TransferDoc();
@@ -84,12 +86,14 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", core.Label + " 不存在");
             }
+            // 单号按库里的写法（请求里大小写可能不同），处理行的期望键与 U8 写入的行一致。
+            line.Code = CoRows.Col(core.Head, "code");
             d.Core = core;
             Audited(conn, plan, core);
             Usable(conn, core);
             Same(plan, core, day);
             core.Rate = Rate(plan, core);
-            List<RedSlot> slots = Slots(conn, plan, d);
+            List<RedSlot> slots = Slots(conn, plan, d, one.Named);
             List<RedPiece> pieces = ArapRedRule.Spread(red, slots, line.Amount, plan.Home, core.Rate);
             if (pieces == null)
             {
@@ -177,39 +181,37 @@ namespace U8Co
             return rate;
         }
 
-        // 可对冲的行：给了 line_id 只取那一行（不属于本单 400）；应收应付单只取整单（行 0）。这一侧一行都没有时说明是红蓝放反了。
-        static List<RedSlot> Slots(object conn, RedPlan plan, RedDoc d)
+        // 可对冲的行：整张单据的各行（U8 按行先后分摊）；调用方给的 line_id 只校验属于本单（不属于 400）；应收应付单只取整单
+        // （行 0）。这一侧一行都没有时说明是红蓝放反了。
+        static List<RedSlot> Slots(object conn, RedPlan plan, RedDoc d, List<int> named)
         {
             TransferDoc core = d.Core;
-            int want = core.Ask.Line;
-            if (want > 0 && !WriteoffSql.LineOf(conn, WriteoffKind.Of(core.Kind), want, core.Id))
+            foreach (int line in named)
             {
-                throw new BridgeException(400, "bad_request", "明细行不存在", "line_id");
+                if (!WriteoffSql.LineOf(conn, WriteoffKind.Of(core.Kind), line, core.Id))
+                {
+                    throw new BridgeException(400, "bad_request", "明细行不存在", "line_id");
+                }
             }
             bool bill = ArapMergeReq.IsBill(core.Ask.Type);
             List<RedSlot> slots = new List<RedSlot>();
             foreach (RedSlot s in ArapRedSql.Slots(conn, core, plan.Partner))
             {
-                if (Hit(bill, want, s.Line) && ArapRedRule.Open(d.Red, s.SignedF) > 0m)
+                if (Hit(bill, s.Line) && ArapRedRule.Open(d.Red, s.SignedF) > 0m)
                 {
                     slots.Add(s);
                 }
             }
             if (slots.Count == 0)
             {
-                throw State(d.Label + (want > 0 ? " 的行 " + want.ToString(CultureInfo.InvariantCulture) : string.Empty)
-                    + (d.Red ? " 没有红字（负数）余额，不能放在 red 一侧" : " 没有蓝字（正数）余额，不能放在 blue 一侧"));
+                throw State(d.Label + (d.Red ? " 没有红字（负数）余额，不能放在 red 一侧" : " 没有蓝字（正数）余额，不能放在 blue 一侧"));
             }
             return slots;
         }
 
-        static bool Hit(bool bill, int want, int line)
+        static bool Hit(bool bill, int line)
         {
-            if (bill)
-            {
-                return line == 0;
-            }
-            return line > 0 && (want == 0 || line == want);
+            return bill ? line == 0 : line > 0;
         }
 
         // 每一行都要有审核行（U8 从它复制处理行），符号与这一侧一致，没有关联合同；记下发票行累计核销、应收应付单表头余额，写后核对用。

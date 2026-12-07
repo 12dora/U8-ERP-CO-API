@@ -7,8 +7,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from u8co_api.co_models_arap import VERIFY_ACTION_HELP, VoucherVerifyAction, check_verify_action
-from u8co_api.co_models_bom import BOM_CREATE_HELP, CoBomComponent, check_bom_create
+from u8co_api.co_models_bom import CoBomComponent, check_bom_create
 from u8co_api.co_models_nested import LineCell, nested_lines
+from u8co_api.co_models_serials import without_serials
 from u8co_api.co_models_nested import nested_cells as nested_cells  # co_models_edit 经这里引用
 from u8co_api.co_models_nested import nested_head as nested_head
 from u8co_api.co_models_dry import DryRunFlag
@@ -16,8 +17,8 @@ from u8co_api.co_models_error import ErrorBody as ErrorBody  # 错误体模型�
 from u8co_api.co_models_error import ErrorDetail as ErrorDetail
 from u8co_api.co_models_health import CoHealthOut as CoHealthOut  # 健康检查出参移到 co_models_health，这里再导出
 from u8co_api.co_models_health import license_detail as license_detail
-from u8co_api.co_models_mo import MO_CREATE_HELP, CoMoCreatedLine, check_mo_create
-from u8co_api.co_gen_qm import QM_OTHER_CREATE_HELP, check_qm_other_create
+from u8co_api.co_models_mo import CoMoCreatedLine, check_mo_create
+from u8co_api.co_gen_qm import check_qm_other_create
 from u8co_api.co_edit_qm import check_qm_verify
 from u8co_api.co_models_stock_opening import CoOpeningDoc
 from u8co_api.co_models_types import CREATE_TYPE_HELP, DELETE_TYPE_HELP, VERIFY_TYPE_HELP, VOUCHER_TYPE_HELP
@@ -27,9 +28,9 @@ from u8co_api.co_models_types import DeleteType as DeleteType
 from u8co_api.co_models_types import VerifyType as VerifyType
 from u8co_api.co_models_types import VoucherType as VoucherType
 from u8co_api.co_pu_settle_man import LINES_MAX as SETTLE_LINES_MAX
-from u8co_api.co_pu_settle_man import SETTLE_CREATE_HELP, check_settle_create
-from u8co_api.co_return_apply import CREATE_HELP as RETURN_APPLY_CREATE_HELP
+from u8co_api.co_pu_settle_man import check_settle_create
 from u8co_api.co_return_apply import check_return_apply_create
+from u8co_api.co_sale_quote import check_quote_create
 from u8co_api.co_sale_pins import check_sale_order_pins
 from u8co_api.co_srcless import check_srcless_create
 from u8co_api.co_stmisc import check_stmisc_lines
@@ -71,7 +72,7 @@ class CoAuth(BaseModel):
     year: str | None = Field(
         None,
         pattern=r"^\d{4}$",
-        description="四位会计年度。缺省为登录日期的年份",
+        description="四位账套库年度（库名 UFDATA_<账套>_<年度> 里的年度），不一定等于会计年度。缺省为登录日期的年份",
     )
     date: str | None = Field(
         None,
@@ -124,17 +125,7 @@ class CoCreateIn(CoAuth):
         ...,
         min_length=1,
         max_length=SETTLE_LINES_MAX,
-        description="\n\n".join(
-            (
-                "明细，1 到 200 行（生产订单 1 到 50 行，采购手工结算 1 到 400 行）。"
-                "每行的值只能是字符串、数字或布尔，不能嵌套（物料清单行的 substitutes、locators 是对象数组）。",
-                MO_CREATE_HELP,
-                BOM_CREATE_HELP,
-                QM_OTHER_CREATE_HELP,
-                RETURN_APPLY_CREATE_HELP,
-                SETTLE_CREATE_HELP,
-            )
-        ),
+        description="明细，1 到 200 行（生产订单 1 到 50 行，采购手工结算 1 到 400 行）；行值为字符串、数字或布尔（serials 是字符串数组），各类型的行字段见接口页",
     )
     dry_run: DryRunFlag = False
 
@@ -142,14 +133,16 @@ class CoCreateIn(CoAuth):
     def _mo_checked(self) -> CoCreateIn:
         if self.type == "production_order":
             check_mo_create(self.head, self.lines)
-        nested_lines(self.type, self.lines)  # 只有物料清单行的 substitutes、locators 可以是数组
+        plain = without_serials(self.type, self.lines, self.head)  # 库存单据行的 serials（co_models_serials）查过后不参与下面的检查
+        nested_lines(self.type, plain)  # 只有物料清单行的 substitutes、locators 可以是数组
         if self.type == "bom":
             check_bom_create(self.head, self.lines)
         check_settle_create(self.type, self.head, self.lines)  # 采购手工结算（其余类型仍 1 到 200 行）
-        check_srcless_create(self.type, self.head, self.lines)
-        check_stmisc_lines(self.type, self.lines)
+        check_srcless_create(self.type, self.head, plain)
+        check_stmisc_lines(self.type, plain)
         check_qm_other_create(self.type, self.head, self.lines)
         check_return_apply_create(self.type, self.head, self.lines)  # 退货申请单参照蓝字发货单行
+        check_quote_create(self.type, self.head, self.lines)  # 销售报价单（co_sale_quote）
         if self.type == "sale_order":
             check_sale_order_pins(self.head, self.lines)  # 落库核对字段的形状（co_sale_pins）
         return self
@@ -209,10 +202,7 @@ class CoVoucherVerifyOut(CoVerifyOut):
     verified_at: str | None = Field(None, description="审核时间。没有则省略")
     state: CoVerifyState | None = Field(
         None,
-        description="审核后重新读到的状态。收付款单、应收应付单和生产订单返回；采购发票、销售发票的 arap_verify / "
-        "arap_unverify 返回 arap_verified、arap_verifier、arap_verified_at、gl_voucher；"
-        "不良品处理单（qm_incoming_reject、qm_product_reject）可能返回，审核人、审核时间另在顶层 verified_by、verified_at；"
-        "其它类型省略",
+        description="审核后重新读到的状态，随类型而异（如收付款单、应收应付单、生产订单、发票的应收应付审核）；其它类型省略",
     )
     generated: list[CoGenerated] | None = Field(
         None,

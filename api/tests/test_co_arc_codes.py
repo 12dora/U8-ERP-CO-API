@@ -11,7 +11,7 @@ from tests.test_co_core_routes import _auth, _sealed, _Up, _wired
 from tests.test_co_update_close_gen import _enum, _spec
 
 _ARC = "/v1/co/archives/"
-_SINGLE = ("position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank", "pay_agreement")
+_SINGLE = ("position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank", "pay_agreement")
 _PAIR = {
     "customer_address": "C001:01",
     "user_define": "1002:快递",
@@ -75,6 +75,7 @@ _REJECTS = (
     (_ARC + "get", _auth(archive="sale_type", code="123")),
     (_ARC + "get", _auth(archive="district_class", code="9" * 13)),
     (_ARC + "get", _auth(archive="trade_class", code="9" * 13)),
+    (_ARC + "get", _auth(archive="expense_item", code="9" * 51)),
     (_ARC + "get", _auth(archive="pay_agreement", code="9" * 11)),
     (_ARC + "get", _auth(archive="customer_invoice_company", code="C001")),
     (_ARC + "get", _auth(archive="customer_invoice_company", code="C001:")),

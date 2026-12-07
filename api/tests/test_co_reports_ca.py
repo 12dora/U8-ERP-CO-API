@@ -105,7 +105,7 @@ def test_out_model_keeps_bridge_fields() -> None:
 
 def test_summary_and_doc_are_filled() -> None:
     assert CA_INPUTS_SUMMARY == "成本核算期间数据"
-    for word in ("calculated_through", "wip_fixed", "cost_center", "只查数据库"):
+    for word in ("tables", "limit", "skipped"):
         assert word in CA_INPUTS_DOC
 
 

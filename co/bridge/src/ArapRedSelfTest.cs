@@ -20,6 +20,7 @@ namespace U8Co
             CheckRules();
             CheckSpread();
             CheckXml();
+            CheckMerged();
             CheckExpected();
             CheckSql();
         }
@@ -56,6 +57,9 @@ namespace U8Co
                 "red.0.amount");
             Bad("red dup", "{\"flag\":\"AR\",\"partner\":\"C1\"," + Red + ",\"blue\":[{\"type\":\"26\",\"id\":\"SI2\",\"amount\":10}]}",
                 "blue.0");
+            // 同一张发票不同行、单号大小写不同，一侧红字一侧蓝字：同 API 拒绝。
+            Bad("red cross side", "{\"flag\":\"AR\",\"partner\":\"C1\",\"red\":[{\"type\":\"26\",\"id\":\"SI2\",\"line_id\":11,\"amount\":10}],"
+                + "\"blue\":[{\"type\":\"26\",\"id\":\"si2\",\"line_id\":12,\"amount\":10}]}", "blue.0");
             Bad("red digest", "{\"flag\":\"AR\",\"partner\":\"C1\"," + Red + "," + Blue + ",\"digest\":5}", "digest");
         }
 
@@ -104,6 +108,43 @@ namespace U8Co
             Attrs("red xml red", (XmlElement)red[0], "redvouch", "cvouchtype=26", "cvouchcode=SI0002", "iinvid=31", "icancelamount_f=10.00",
                 "icancelamount=10.00", "dvouchdate=2026-09-30", "cdeptcode=D01", "cexchname=人民币", "cperson=", "cinvcode=");
             Attrs("red xml bill", (XmlElement)blue[1], "bluevouch", "cvouchtype=R0", "iinvid=0", "icancelamount_f=4.00");
+        }
+
+        // 同一张单据的几项（两行，单号大小写不同也算同一张）合并成一项，金额相加，给的行记下；一张单据分到两行时报文仍只有一个 vouch，
+        // 金额是两笔之和、iinvid 是第一笔的行，期望仍按行（两个键）。
+        static void CheckMerged()
+        {
+            List<TransferAskLine> lines = new List<TransferAskLine>();
+            lines.Add(AskLine("26", "SI0001", 22, 3m));
+            lines.Add(AskLine("R0", "YS0001", 0, 4m));
+            lines.Add(AskLine("26", "si0001", 21, 6m));
+            List<RedAskDoc> docs = ArapRedMerge.Merge(lines);
+            Expect("red merge", docs.Count == 2 && docs[0].Ask.Amount == 9m && docs[0].Ask.Line == 0 && docs[0].Named.Count == 2
+                && docs[0].Named[0] == 22 && docs[1].Named.Count == 0);
+            RedPlan plan = Sample();
+            RedPiece second = new RedPiece();
+            second.Line = 22;
+            second.F = 3m;
+            second.N = 3m;
+            plan.Blue[0].Pieces.Add(second);
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(ArapRedRule.Xml(plan));
+            XmlNodeList blue = doc.DocumentElement.SelectNodes("bluevouch");
+            Expect("red merged nodes", blue.Count == 2);
+            Attrs("red merged blue", (XmlElement)blue[0], "bluevouch", "cvouchcode=SI0001", "iinvid=21", "icancelamount_f=9.00",
+                "icancelamount=9.00", "cdeptcode=D01");
+            Dictionary<string, decimal[]> want = ArapRedRule.Expected(plan);
+            Expect("red merged want", want["26|SI0001|21"][0] == -6m && want["26|SI0001|22"][0] == -3m);
+        }
+
+        static TransferAskLine AskLine(string type, string code, int line, decimal amount)
+        {
+            TransferAskLine a = new TransferAskLine();
+            a.Type = type;
+            a.Code = code;
+            a.Line = line;
+            a.Amount = amount;
+            return a;
         }
 
         // 元素名对，且每个「名=值」属性都在、值相同（值为空也要有这个属性）。

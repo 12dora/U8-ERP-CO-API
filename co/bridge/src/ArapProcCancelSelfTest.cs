@@ -21,6 +21,8 @@ namespace U8Co
             CheckRefusals();
             CheckIncomplete();
             CheckRed();
+            CheckRedHead();
+            CheckBillProblem();
             CheckSql();
             // 取消票据处理（PJJ / PJT / PJB / CL，NotesUndo）。
             NotesUndoSelfTest.Run();
@@ -146,7 +148,8 @@ namespace U8Co
             }
         }
 
-        // 红票对冲（9N，实测形状）：应收蓝字发票行 iDAmount -10、红字发票行 +10；应收单蓝字 -5、红字 +5 时加回 +5 / -5。
+        // 红票对冲（9N，实测形状）：应收蓝字发票行 iDAmount -10、红字发票行 +10；应收单蓝字 -5、红字 +5 时都先记 |5|，
+        // 读取消前余额时再乘表头金额 iAmount_f 的符号（表头金额为正时加回 +5，测试账套实测红字应收单表头金额为正）。
         // 只写本侧、删除带 cflag；收付款单的 9N 拒绝。
         static void CheckRed()
         {
@@ -160,11 +163,68 @@ namespace U8Co
             rows.Add(Row("AR 9N R0 YS0005 C001", -5m, 0m, 0, 0, 0));
             rows.Add(Row("AR 9N R0 YS0006 C001", 5m, 0m, 0, 0, 0));
             ProcCancelPlan plan = ArapProcCancelGate.FromRows(ask, rows);
-            Expect("proc 9N bills", plan.Bills.Count == 2 && plan.Bills[0].Back == 5m && plan.Bills[1].Back == -5m && plan.Lines.Count == 0);
+            Expect("proc 9N bills", plan.Bills.Count == 2 && plan.Bills[0].Back == 5m && plan.Bills[1].Back == 5m && plan.Lines.Count == 0);
             Expect("proc 9N sale", plan.HasCo("AR", "2") && plan.Docs.Count == 4);
             Status("proc 9N receipt", 409, delegate { Plan("HRAR0000000000001", Row("AR 9N 48 SK0001 C001", 0m, 1m, 0, 7, 0)); });
             Expect("proc 9N keys", string.Join(",", ArapProcCancelReq.LockKeys(Body("AP", "HPAP0000000000001")))
                 == "arap:writeoff:AP,arap:proc:HPAP0000000000001");
+        }
+
+        // 9N 应收应付单取消前的表头：|借+贷| 乘表头金额的符号；表头金额为 0、空（读出为 0）、单据不存在都 409。
+        static void CheckRedHead()
+        {
+            ProcRemain pos = Bill(60m, 0m, 0m);
+            ArapProcCancelGate.HeadBefore(pos, true, new decimal[] { 40m, 100m }, -40m);
+            Expect("proc 9N head pos", pos.Back == 60m && pos.Before == 40m && pos.Amount == 100m && pos.Open == -40m);
+            ProcRemain neg = Bill(60m, 0m, 0m);
+            ArapProcCancelGate.HeadBefore(neg, true, new decimal[] { -40m, -100m }, -40m);
+            Expect("proc 9N head neg", neg.Back == -60m);
+            ProcRemain plain = Bill(60m, 0m, 0m);
+            ArapProcCancelGate.HeadBefore(plain, false, new decimal[] { 0m, 0m }, 0m);
+            Expect("proc 9I head zero", plain.Back == 60m);
+            Message("proc 9N head zero", "单据 YS0001 " + ArapProcCancelGate.NoDirection,
+                delegate { ArapProcCancelGate.HeadBefore(Bill(60m, 0m, 0m), true, new decimal[] { 40m, 0m }, 0m); });
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["rem"] = "40.00";
+            row["amt"] = null;
+            decimal[] head = ProcCancelSql.HeadOf(row);
+            Message("proc 9N head null", "单据 YS0001 " + ArapProcCancelGate.NoDirection,
+                delegate { ArapProcCancelGate.HeadBefore(Bill(60m, 0m, 0m), true, head, 0m); });
+            Status("proc 9N head missing", 409, delegate { ArapProcCancelGate.HeadBefore(Bill(60m, 0m, 0m), true, null, 0m); });
+            Expect("proc head of null", ProcCancelSql.HeadOf(null) == null);
+        }
+
+        // 删行后的独立核对：公式对上了也要同号、不超过金额、9N 绝对值增加、与往来明细余额的差额不变。
+        static void CheckBillProblem()
+        {
+            const decimal T = 0.005m;
+            Expect("proc bill ok", ArapProcCancelGate.BillProblem(Bill(60m, 40m, 100m, -40m), true, 100m, -100m, T) == null);
+            Expect("proc bill ok neg", ArapProcCancelGate.BillProblem(Bill(-60m, -40m, -100m, -40m), true, -100m, -100m, T) == null);
+            Expect("proc bill formula", ArapProcCancelGate.BillProblem(Bill(60m, 40m, 100m, -40m), true, 90m, -100m, T) != null);
+            // 加回的方向错了（旧规则 -(借+贷)），核对若沿用同一公式会放过：表头余额翻成负数，超出 0 到金额的范围。
+            string flip = ArapProcCancelGate.BillProblem(Bill(-60m, 40m, 100m, -40m), true, -20m, -100m, T);
+            Expect("proc bill flip", flip != null && flip.IndexOf("范围", StringComparison.Ordinal) > 0);
+            string over = ArapProcCancelGate.BillProblem(Bill(10m, 95m, 100m, -95m), true, 105m, -105m, T);
+            Expect("proc bill within", over != null && over.IndexOf("范围", StringComparison.Ordinal) > 0);
+            // 取消前表头已是反号（-5，金额 100）：公式、范围都对上（5），但绝对值没有增加 10。
+            string grew = ArapProcCancelGate.BillProblem(Bill(10m, -5m, 100m, -5m), true, 5m, -15m, T);
+            Expect("proc bill grew", grew != null && grew.IndexOf("绝对值", StringComparison.Ordinal) > 0);
+            string open = ArapProcCancelGate.BillProblem(Bill(60m, 40m, 100m, -40m), true, 100m, -40m, T);
+            Expect("proc bill open", open != null && open.IndexOf("往来明细", StringComparison.Ordinal) > 0);
+            Expect("proc bill gap kept", ArapProcCancelGate.BillProblem(Bill(60m, 40m, 100m, 50m), false, 100m, 110m, T) == null);
+        }
+
+        static ProcRemain Bill(decimal back, decimal before, decimal amount, decimal open = 0m)
+        {
+            ProcRemain bill = new ProcRemain();
+            bill.Ledger = "AR";
+            bill.VType = "R0";
+            bill.Code = "YS0001";
+            bill.Back = back;
+            bill.Before = before;
+            bill.Amount = amount;
+            bill.Open = open;
+            return bill;
         }
 
         // 写语句的占位符个数与传的参数一致；「之后的处理」查询 3 个固定参数加每张单据 4 个。
@@ -176,6 +236,7 @@ namespace U8Co
             {
                 Expect("proc sql marks " + i, ProcCancelSql.Marks(texts[i]) == counts[i] && texts[i].IndexOf("Ap_Detail", StringComparison.Ordinal) > 0);
             }
+            CheckBillSql(texts[4]);
             List<ProcRow> rows = new List<ProcRow>();
             rows.Add(Row("AR 9I R0 YS0001 C001", 0m, 1m, 0, 0, 0));
             rows.Add(Row("AR 9I 26 SI0001 C001", 0m, 1m, 11, 0, 0));
@@ -187,6 +248,18 @@ namespace U8Co
             Expect("proc later marks", args.Count == 11 && ProcCancelSql.Marks(sql) == args.Count
                 && (int)args[1] == rows[1].Auto && (string)args[2] == NoA);
             Expect("proc 9I sale", plan.HasCo("AR", "2") && plan.Docs[1].Name == "sale_invoice");
+        }
+
+        // 9N 加回的方向兜底 isnull；往来明细余额按账取表、应收 借-贷、应付 贷-借。
+        static void CheckBillSql(string red)
+        {
+            Expect("proc sql red isnull", red.IndexOf("sign(v.iAmount_f)", StringComparison.Ordinal) < 0
+                && red.IndexOf("sign(isnull(v.iAmount_f,0))", StringComparison.Ordinal) > 0);
+            string open = ProcCancelSql.BillOpenText("AP");
+            Expect("proc sql open", ProcCancelSql.Marks(open) == 3 && open.IndexOf("Ap_Detail", StringComparison.Ordinal) > 0
+                && open.IndexOf("isnull(d.iCAmount_f,0)-isnull(d.iDAmount_f,0)", StringComparison.Ordinal) > 0);
+            Expect("proc sql open ar", ProcCancelSql.BillOpenText("AR").IndexOf("isnull(d.iDAmount_f,0)-isnull(d.iCAmount_f,0)",
+                StringComparison.Ordinal) > 0);
         }
 
         static void Plan(string no, params ProcRow[] rows)

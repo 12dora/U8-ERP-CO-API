@@ -186,5 +186,5 @@ def test_openapi_lists_the_write() -> None:
     assert operation["tags"] == ["基础档案"]
     description = operation["description"]
     assert "权限：写" in description
-    for word in ("CusDeliverAdd", "AS011", "customer_address", "address_in_use", "address_code_taken", "expect"):
+    for word in ("收货地址", "expect"):
         assert word in description

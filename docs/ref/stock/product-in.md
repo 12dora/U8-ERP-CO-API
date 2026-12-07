@@ -1,0 +1,223 @@
+---
+title: 产成品入库单
+summary: 生产完工产品入库，参照生产订单、产品检验单或产品不良品处理单生成。
+types: product_in
+---
+
+产成品入库单记录生产完工产品入库，登录子系统为库存（`ST`）。只能[参照生单](#generate)新增，没有无来源新增。
+
+参照产品检验单、不良品处理单或生产订单的单据只能缩减数量或删除。已指定货位的单据可[取消货位](position-adjust.md#position-clear)。通用规则见[单据通用规则](../../guide/vouchers.md)。
+
+## 读取 {#load}
+
+读取一张产成品入库单的表头、表体和审核状态。
+
+```op
+POST vouchers/load
+type: product_in
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "id": 1000123}
+```
+
+```json 响应
+{"ok": true, "type": "product_in", "id": 1000123, "code": "0000000123",
+ "head": {"cwhcode": "W01", "crdcode": "101"},
+ "lines": [{"cinvcode": "I0001", "iquantity": "10"}],
+ "state": {"verified": false, "verifier": "", "verified_at": ""}}
+```
+
+- 响应结构见[读取](../../guide/vouchers.md#load)。该类型没有额外响应键。
+- 参照合并检验的产品检验单入库时，来源行 id 取自检验单读取响应的 `merge_sources`，见[检验单读取](../quality/check.md#load)。
+- 序列号管理的存货每行另带 `serials`，见[序列号](../../guide/vouchers.md#serials)。
+
+## 列表 {#list}
+
+按条件分页列出产成品入库单。
+
+```op
+POST vouchers/list
+type: product_in
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "limit": 20}
+```
+
+```json 响应
+{"ok": true, "items": [{"id": 1000123, "code": "0000000123"}], "next": null, "watermark": "…"}
+```
+
+- 过滤条件、分页和增量读取见[列表](../../guide/vouchers.md#list)。
+
+## 修改 {#update}
+
+修改未审核的产成品入库单，只能缩减。
+
+```op
+POST vouchers/update
+type: product_in
+```
+
+<!-- fields update -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "id": 1000123,
+ "head": {"cmemo": "补录"},
+ "lines": [{"op": "update", "line_id": 900000011, "iquantity": 8}]}
+```
+
+```json 响应
+{"ok": true, "type": "product_in", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+行操作、`line_id` 和通用拒绝条件见[修改](../../guide/vouchers.md#update)、[行操作](../../guide/vouchers.md#lines)。
+
+| 来源 | 能否修改 |
+| --- | --- |
+| 产品检验单（非合并检验） | 可改数量、删行（至少留一行） |
+| 产品不良品处理单 | 只能改备注和自定义项；改数量或删行 `400` 参照不良品处理单的入库单不能改数量 |
+| 生产订单 | 不能修改：`409` 只能修改来源为产品检验单的单据 |
+| 合并检验的产品检验单（任一行 `imergecheckautoid` 大于 0） | 不能修改：`409 state_mismatch` 参照合并检验单生成的产成品入库单不能修改，请删除后重新生成 |
+
+- 不能新增行。数量只能减少（`400` 修改只能减少数量），不大于 0 `400` 数量必须大于 0。存货、来源行关联、仓库、单价不能改。
+- 已记账、红字、期初 `409`。有货位记录的行只能改备注和自定义项。对应生产订单行须仍为审核状态。
+- 改了数量的行，金额按单价 × 数量重算。已录入序列号的单据不能修改（`409 state_mismatch`）。
+- 保存后接口核对生产订单行 `QualifiedInQty`、检验单累计入库数按每行数量差变化；不符回滚 `409 u8_rejected`。
+
+## 删除 {#delete}
+
+删除一张未审核的产成品入库单。
+
+```op
+POST vouchers/delete
+type: product_in
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "id": 1000123}
+```
+
+```json 响应
+{"ok": true, "type": "product_in", "id": 1000123, "deleted": true}
+```
+
+- 只删来源为生产订单、产品检验单或产品不良品处理单、且对应订单行仍为审核状态的单据。U8 回退合格入库量和检验单累计入库量。
+- 产成品入库使合格入库量达到订单数量时，U8 自动关闭订单行。此时删除 `409` 生产订单行已关闭（入库完成时 U8 自动关闭），请先在 U8 打开生产订单行再删除（打开见[生产订单](../production/production-order.md)）。
+- 来源为不良品处理单的，接口核对合格入库量和已入库标记已回退；参照合并检验的检验单生成的，核对合并来源累计入库数、检验单累计入库数、订单行合格入库量都减回本单数量；不符回滚 `409 u8_rejected`。
+- 有货位记录时，接口先让 U8 清除该单据的货位记录再删除；只清货位见[取消货位](position-adjust.md#position-clear)。通用规则见[删除](../../guide/vouchers.md#delete)。
+- 有序列号的单据，接口先让 U8 删除它的序列号，再删除单据。
+
+## 审核与弃审 {#verify}
+
+审核或弃审产成品入库单。
+
+```op
+POST vouchers/verify
+type: product_in
+action: verify, unverify
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "id": 1000123, "action": "verify"}
+```
+
+```json 响应
+{"ok": true, "type": "product_in", "id": 1000123, "action": "verify", "verified_by": "op001", "verified_at": "2026-01-15"}
+```
+
+- 状态判定和 `409 state_mismatch` 见[审核](../../guide/vouchers.md#verify)。已审核的单据不能修改，要改先弃审。
+
+## 参照生单 {#generate}
+
+参照产品检验单、产品不良品处理单或生产订单，生成未审核的产成品入库单。
+
+```op
+POST vouchers/generate
+type: product_in
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "product_in", "source_type": "qm_product_check", "id": 5,
+ "head": {"cwhcode": "W01", "crdcode": "101"},
+ "lines": [{"source_line_id": 5, "quantity": 10}]}
+```
+
+```json 响应
+{"ok": true, "type": "product_in", "id": 1000124, "code": "0000000124", "source_type": "qm_product_check", "source_id": 5, "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+来源须已审核、未关闭。`source_type` 省略取产品检验单。表头 `cwhcode`、`crdcode` 必填，`cdepcode` 缺省取订单部门；可写字段见各来源下的字段表。来源行重复 `400` 来源明细重复，数量超过剩余 `409` 超过可生单数量。
+
+| 来源 | `source_type` | `id` | `lines` | 剩余数量 |
+| --- | --- | --- | --- | --- |
+| 产品检验单（缺省） | `qm_product_check` | 检验单 `ID` | 非合并检验恰好 1 行，`source_line_id` 等于检验单 ID；合并检验 1 到 20 行，每个来源一行，`source_line_id` 是合并来源 `AUTOID` | 合格 + 让步接收 − 累计入库；合并检验按来源 |
+| 产品不良品处理单 | `qm_product_reject` | 处理单 `ID` | 恰好 1 行，`source_line_id` 是处理单表体 `AUTOID` | 处理后数量（`FDIMQUANTITY`，为空取不良品数量）− 已入库数；`quantity` 须等于剩余数 |
+| 生产订单 | `production_order` | `MoId` | 恰好 1 行，`source_line_id` 是 `MoDId` | `Qty − isnull(QualifiedInQty,0)`；库存选项 `ST.bOverMPIn`（允许超生产订单入库）为真时不按剩余拦，交给 U8 |
+
+### 参照产品检验单 {#generate-qm-product-check}
+
+<!-- fields generate qm_product_check -->
+
+- 检验单须已审核、来源是生产订单、未入库完毕（已入库完毕 `409` 检验单已入库完毕）。
+- 非合并检验只能 1 行（多行 `400` 非合并检验的检验单只能有 1 行）。
+- 合并检验每个来源一行，生成一张入库单。合并来源见[检验单读取](../quality/check.md#load)的 `merge_sources`。
+- `source_line_id` 不是该检验单的合并来源 `400` 明细行不存在（`field` 为 `lines.<i>.source_line_id`）；来源已入库完毕 `409` 该合并来源已入库完毕。
+- 来源的生产订单行须已审核未关闭、存货与检验单相同；数量不超过该来源的合格 + 让步 − 累计入库。
+
+### 参照产品不良品处理单 {#generate-qm-product-reject}
+
+<!-- fields generate qm_product_reject -->
+
+- 处理单须已审核（受审批流控制的须审批完成），来源是生产订单，订单行已审核未关闭。
+- 只接处理流程为「降级、让步接收、升级」的行，否则 `409` 该不良品处理方式不能入库；已入库完毕（`BFLAG=1`）`409` 不良品处理单已入库完毕。
+- `quantity` 须等于剩余数，否则 `409` 参照不良品处理单须一次入库全部处理后数量，本行应为 …。
+- 入库存货是处理后存货（`CDIMINVCODE`）。`cbatch` 缺省取处理后批号。
+
+### 参照生产订单 {#generate-production-order}
+
+<!-- fields generate production_order -->
+
+- 订单行须已审核未关闭。库存选项 `ST.bQuality` 为真且订单行 `QcFlag=1`（需要检验）时 `409` 生产订单行需要检验（QcFlag=1，库存选项 ST.bQuality），请参照产品检验单入库。
+- 入库单 `csource` 写「生产订单」，不写检验单。这种入库单不能修改。
+
+### 收发类别与货位
+
+- 收发类别：U8 没有缺省，须给入库类的末级收发类别；缺少 `400` 必须指定收发类别（`field` 为 `head.crdcode`），不存在、非末级或方向不对 `400` 收发类别无效。接口不写死任何收发类别编码。
+- 货位：仓库启用货位管理时每行须填该仓库的末级货位，否则 `400` 仓库有货位管理，必须指定货位 cposition；未启用的仓库填了 `400` 仓库未启用货位管理，不能填货位 cposition。`field` 为 `lines.<i>.cposition`。
+
+生单的行不收序列号，须在 U8 客户端补录后才能审核。通用规则见[参照生单](../../guide/vouchers.md#generate)；检验单见[检验单](../quality/check.md)，不良品处理单见[不良品处理单](../quality/reject.md)。
+
+<details markdown="1"><summary>U8 实现</summary>
+
+**参照产品检验单**
+
+- 合并检验：表体每行 `iMPoIds`、`cmocode`、`imoseq` 取该来源的订单行，`iNQuantity` 是该来源合格数，`imergecheckautoid` 是来源 `AUTOID`，`iCheckIdBaks` 仍是检验单 ID；表头不写 `cMPoCode`（同 U8 客户端）。
+- 提交前在同一事务里核对来源累计入库数、检验单累计入库数、各订单行合格入库量都加了本次数量，不符回滚 `409 u8_rejected`。
+
+**参照生产订单**
+
+- 表体 `iMPoIds` 是 `MoDId`。提交前在同一事务里核对 `QualifiedInQty` 加了本次数量，删除时核对减回；不符 `409 u8_rejected` 并回滚。
+
+**参照产品不良品处理单**
+
+- 保存后在同一事务里核对本行已入库数、生产订单行合格入库量 `QualifiedInQty` 都加了本次数量、入库满额时 `BFLAG` 为 1，不符回滚 `409 u8_rejected`。
+- 不良品处理单的已入库数按 `rdrecords10.iRejectIds` 汇总。
+
+**修改与删除的核对**
+
+- 修改：生产订单行 `QualifiedInQty`、检验单累计入库的回写核对；来源为不良品处理单的只能改备注和自定义项。
+- 删除：U8 回退合格入库量和检验单累计入库量；来源为不良品处理单的，接口核对合格入库量和已入库标记已回退。
+- 检验单入库完毕标记：表头 `BPROINFLAG`（合并来源同名列）。
+
+**序列号**
+
+- 读取：按单据主键查序列号明细表 `ST_SNDetail_PROIN`（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
+- 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
+
+</details>

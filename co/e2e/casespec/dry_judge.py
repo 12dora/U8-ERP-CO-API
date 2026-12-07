@@ -142,7 +142,7 @@ def preview_problem(payload: dict, want: Want) -> str:
         return problem
     if want.mode == "validate" and want.creating and new_ids(payload, want.kind, want.target):
         return "validate 模式不该有新单据"
-    # validate 模式的 docs 只是「可能带」当前已提交的单据（契约 §2），不查。
+    # validate 模式的 docs 只是「可能带」当前已提交的单据（见 docs/guide/writes.md#dry-run-response），不查。
     if want.expect == "any" or want.mode != "rollback":
         return ""
     return _docs_problem(payload, want)

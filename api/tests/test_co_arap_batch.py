@@ -265,16 +265,16 @@ def test_model_messages_match_the_bridge() -> None:
 @pytest.mark.parametrize(
     ("path", "operation_id", "words"),
     [
-        (_CANCEL, "coArapProcessCancel", ("YCFAP", "FCYAR", "BZAR", "HRAR", "已制单，请先取消制单", "AR0807")),
-        (_VOUCHER, "coArapProcessVoucher", ("U8PzInsert", "pl_code", "test_account_only", "AR0508", "validate")),
-        (_GAIN, "coArapExchangeGain", ("9M", "testAccounts", "test_account_only", "本期没有调整汇率", "AR0507")),
-        (_GAIN_CANCEL, "coArapExchangeGainCancel", ("testAccounts", "by_date", "AR0807")),
+        (_CANCEL, "coArapProcessCancel", ("cancel_no", "arap/voucher/delete", "测试账套")),
+        (_VOUCHER, "coArapProcessVoucher", ("pl_code", "测试账套", "1 到 50")),
+        (_GAIN, "coArapExchangeGain", ("测试账套", "date", "处理号")),
+        (_GAIN_CANCEL, "coArapExchangeGainCancel", ("测试账套", "cancel_nos")),
     ],
 )
 def test_routes_are_in_openapi_as_writes(path: str, operation_id: str, words: tuple[str, ...]) -> None:
     operation = _spec()["paths"][path]["post"]
     assert operation["operationId"] == operation_id
-    assert operation["tags"] == ["应收应付处理"]
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
     assert "权限：写" in operation["description"]

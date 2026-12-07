@@ -219,7 +219,7 @@ API 服务按信任配置离线校验 Bearer JWT：`iss`、`aud` 须恰好命中
 | 布尔声明（缺省） | `u8co_write: true` | `u8co_read: true` |
 | scope | `scope` / `scp` 含 `write_scope` | `scope` / `scp` 含 `read_scope` |
 
-声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。只读权限只能调用读路由。经营管理查询和公司间接口另需经营管理权限（`mgmt_claim` 或 `mgmt_scope`），`perm/evaluate` 另需信任项写明 `perm_evaluate: true`（[接口参考](api-reference.md)「API 的读写分级」）。
+声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。只读权限只能调用读路由。经营管理查询和公司间接口另需经营管理权限（`mgmt_claim` 或 `mgmt_scope`），`perm/evaluate` 另需信任项写明 `perm_evaluate: true`（[读写分级](guide/auth.md#access-levels)）。
 
 可选的 `accounts_claim` 和 `accounts` 限制令牌可用的账套，见 [配置参考](configuration.md)「OIDC 信任配置」。
 
@@ -286,14 +286,14 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `login-check` | 无 |
 | `sale-order` / `dispatch` | `--id` `--action verify\|unverify`（专用审核路由，保留；推荐用 `verify`） |
 | `load` | `--type` `--id` |
-| `verify` | `--type` `--id` `--action verify\|unverify`；采购发票、销售发票另可用 `--action arap_verify\|arap_unverify`（应收审核、应付审核，见 [接口参考](api-reference.md)「应收审核、应付审核（`arap_verify`、`arap_unverify`）」） |
-| `create` | `--type`，以及 `--head-json` 和 `--lines-json`，或 `--file`。可新增的类型见 [接口参考](api-reference.md)「单据类型」。`stock_opening`（期初结存单）每行建一张单据，响应 `docs` 逐张列出，属复现写入（第 6 节） |
-| `update` | `--type` `--id` `--file`。可修改的类型和限制见 [接口参考](api-reference.md)「修改 `vouchers/update`」 |
+| `verify` | `--type` `--id` `--action verify\|unverify`；采购发票、销售发票另可用 `--action arap_verify\|arap_unverify`（应收审核、应付审核，见 [销售发票](ref/sales/sale-invoice.md#verify)、[采购发票](ref/purchase/purchase-invoice.md#verify)） |
+| `create` | `--type`，以及 `--head-json` 和 `--lines-json`，或 `--file`。可新增的类型见 [支持总览](guide/matrix.md)。`stock_opening`（期初结存单）每行建一张单据，响应 `docs` 逐张列出，属复现写入（第 6 节） |
+| `update` | `--type` `--id` `--file`。可修改的类型和限制见 [修改](guide/vouchers.md#update) |
 | `delete` | `--type` `--id` |
 | `close` | `--type` `--id` `--action close\|open`，可选 `--line-ids`（逗号分隔的行主键）。类型为 `sale_order`、`purchase_order`、`purchase_requisition`（只能整单）、`production_order`、`arrival` |
 | `generate` | `--type` `--id` `--file`，可选 `--source-type`。`--type` 是目标单据，`--id` 是来源单据 |
 | `lock` | `--type` `--id` `--action lock\|unlock`。类型只能是 `sale_order` |
-| `voucher-head-fix` | `--type dispatch` `--id`，以及 `--addr-code` / `--person-code`（至少一个），给了哪个就要同时给对应的 `--expect-addr-code` / `--expect-person-code`（当前值，空串表示当前为空；`--addr-code ""` 清空地址）。修正已审核发货单的收货地址编码和业务员，并按规则同步下游出库单、发票和应收明细的业务员；回滚是字段与 expect 对调、并带上正向响应的 `undo`（见接口参考「历史发货单表头修正」）。写命令，可加 `--dry-run`、`--idempotency-key` |
+| `voucher-head-fix` | `--type dispatch` `--id`，以及 `--addr-code` / `--person-code`（至少一个），给了哪个就要同时给对应的 `--expect-addr-code` / `--expect-person-code`（当前值，空串表示当前为空；`--addr-code ""` 清空地址）。修正已审核发货单的收货地址编码和业务员，并按规则同步下游出库单、发票和应收明细的业务员；回滚是字段与 expect 对调、并带上正向响应的 `undo`（见 [发货单](ref/sales/dispatch.md#head-fix)）。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `openings-post` | `--module pu\|ia`，可选 `--unpost`。期初记账或取消（`openings/post`）；存货核算的登录日期须在其启用年度。复现写入 |
 | `openings-arap` | `--side ar\|ap --action create\|delete\|verify\|unverify`。`create` 加 `--partner`、`--amount`（负数为反方向余额）、`--account`，可选 `--department`、`--person`、`--digest`、`--currency`、`--exch-rate`；其余动作加 `--id`。应收应付期初单据（`openings/arap`）。复现写入 |
 | `periods-close` | `--fiscal-year Y --period P`，加 `--module pu\|sa\|st\|ia\|ar\|ap\|gl`（可选 `--reopen` 取消结账）或 `--through`（各已启用模块逐月结到该期）。月末结账（`periods/close`）。复现写入 |
@@ -323,13 +323,13 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` `--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
 | `arc-get-many` | `--archive` `--codes C900001,C900002`（1 到 20 个） |
-| `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（`api-reference.md` §38） |
-| `meta-view` | `--type`。不读单据，列出该类型的全部显示模板和每张模板上看得见的表头字段、表体列（`api-reference.md` §39） |
+| `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（[按显示模板读取](guide/vouchers.md#view)） |
+| `meta-view` | `--type`。不读单据，列出该类型的全部显示模板和每张模板上看得见的表头字段、表体列（[显示模板结构](ref/system/meta.md#view)） |
 | `resolve` | `--item ARCHIVE=Q`（可重复，1 到 20 项，如 `--item customer=甲公司 --item inventory=示例存货X1`），可选 `--limit`（1 到 20）`--include-disabled` |
 | `idem-get` | `--route`（任一写路由的桥路径，如 `/v1/vouchers/create`）`--key`，可选 `--caller`（缺省按 `direct` 查询） |
 | `report-account-readiness` | 可选 `--as-of yyyy-MM-dd`。账套体检（第 7 节） |
-| `compat status` | 可选 `--detail`。U8 兼容性自检的最近结果，不要账套和口令、不读口令（`api-reference.md` §36） |
-| `compat check` | 公共参数。立即自检并探测本账套库的结构，登录一次，须账套主管（`api-reference.md` §36） |
+| `compat status` | 可选 `--detail`。U8 兼容性自检的最近结果，不要账套和口令、不读口令（[兼容性自检](ref/system/compat.md#status)） |
+| `compat check` | 公共参数。立即自检并探测本账套库的结构，登录一次，须账套主管（[兼容性自检](ref/system/compat.md#check)） |
 
 其余命令（只读报表、附件列表等）以 `--help` 为准。
 
@@ -340,13 +340,13 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 - 其余档案（客户、供应商、存货、部门、人员、仓库及分类，`position`、`unit`、`unit_group`、`settle_style`、`rd_style`、`purchase_type`、`sale_type`、`district_class`、`aa_bank`、`project`、`user_define`、`customer_inventory`、`pay_agreement` 等）可新增、修改、删除；`project` 被单据、凭证引用时桥拒绝删除。
 - 复合编码：`project` 写 `<项目大类>:<项目编码>`；`customer_address`、`user_define`、`customer_inventory` 写 `<第一段>:<第二段>`；`exchange_rate` 写 `<币种>:<年度>:<期间>[:<日>]`（如 `美元:2026:1`），`arc-get` 另接受 `<币种>:<yyyy-mm-dd>`，返回该日单据会使用的汇率；银行账户、联系人写 `<客户或供应商编码>:<银行账号或联系人编码>`，新增联系人写 `<客户或供应商编码>:`，由 U8 自动编号。
 
-完整的档案清单和字段见 [接口参考](api-reference.md)「基础档案 `archives/*`」。
+完整的档案清单和字段见 [档案总表](ref/archives/overview.md#kinds) 和各档案页。
 
 `--file` 为 UTF-8 JSON：
 
 - 新增必须同时有 `head` 和 `lines`；修改至少有其中一项，`lines` 每行带 `op`。
 - 生单的 `lines` 是 `{source_line_id, quantity}`；销售出库的 `lines` 可省略（即整张发货单生成）；`head` 可省略（生产订单须带 head.mo_type）。
-- `--source-type`：`purchase_in` 可取 `purchase_order`（缺省）或 `qm_incoming_check` 等；`production_order` 只取 `sale_order`（ATO 模型行）。其他目标见 [接口参考](api-reference.md)「参照生单 `vouchers/generate`」。
+- `--source-type`：`purchase_in` 可取 `purchase_order`（缺省）或 `qm_incoming_check` 等；`production_order` 只取 `sale_order`（ATO 模型行）。其他目标见 [参照生单](guide/vouchers.md#generate) 和各单据页。
 
 写命令（`create`、`update`、`delete`、`verify`、`close`、`generate`、`lock`、审批动作、凭证写操作、档案写操作、`openings-*`、`periods-close`、`ia-*`）可加 `--dry-run` 做预演：能回滚的操作真实执行后回滚，不写入，响应带 `mode`、`docs`、`warnings`。专用审核命令 `sale-order`、`dispatch` 不支持预演，改用 `verify`。
 
@@ -561,7 +561,7 @@ POST /v1/co/vouchers/load?fields=lines.iSOsID,lines.cInvCode,lines.iQuantity&com
 | 409 | 业务状态不符（`state_mismatch`、`u8_rejected`、`workflow_enabled`、`stock_shortage` 等）。先读取现状，把 `message` 交给用户，不要原样重发 |
 | 同一个键、请求内容不同 | 409 `idempotency_mismatch`：恢复原内容，或确认首次未生效后换新键 |
 
-`idempotency/get` 须使用与首次请求相同的调用方和 U8 操作员。完整的错误码与重试规则见 [接口参考](api-reference.md)「错误码」「幂等键」。
+`idempotency/get` 须使用与首次请求相同的调用方和 U8 操作员。完整的错误码与重试规则见 [错误码](guide/errors.md#retry)、[幂等键](guide/writes.md#idempotency)。
 
 ### 5.7 接入 AI 代理
 
@@ -609,7 +609,7 @@ $CLI report-account-readiness --acc 801 --year 2026 --operator op001 --date 2026
              "detail": "…", "fix_hint": "…", "docs_anchor": "getting-started.md#calendar", "safe": true}]}
 ```
 
-`status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [接口参考](api-reference.md)「账套体检」。
+`status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [账套体检](ref/reports/system.md#account_readiness)。
 
 | 检查项（按响应 `checks` 的顺序） | 小节 |
 | --- | --- |
@@ -647,7 +647,7 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 
 建立新年度后，之前年度的总账月份如果没有结账，今年的凭证不能记账（`gl/vouchers/post` 拒绝）。只有启用年度且各月都未结时为 `ok`；有后续年度而之前年度仍有未结月份时为 `fail`。
 
-**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）把之前的月份逐月结账。测试账套在开启复现写入后也可以用 `periods/close`（`{"action":"close","through":true,"fiscal_year":<本年>,"period":<上月>}`）一次结到上月；条件和限制见 [接口参考](api-reference.md)「月末结账 `periods/close`」。
+**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）把之前的月份逐月结账。测试账套在开启复现写入后也可以用 `periods/close`（`{"action":"close","through":true,"fiscal_year":<本年>,"period":<上月>}`）一次结到上月；条件和限制见 [月末结账](ref/period/close.md#close)。
 
 <a id="calendar"></a>
 ### 工作日历（`calendar`）

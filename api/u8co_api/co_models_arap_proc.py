@@ -29,74 +29,21 @@ SIDE_TYPES = {"AR": ("26", "27", "R0"), "AP": ("01", "02", "P0")}
 _BILLS = frozenset({"R0", "P0"})
 _SIDE_NAMES = {"AR": "26、27、R0（销售发票、应收单）", "AP": "01、02、P0（采购发票、应付单）"}
 
-# 接口说明共用的 Markdown 条目：预演（只对测试账套开放的开关见 co_doctext.TEST_ONLY_GATE）。
-DRY_ROLLBACK_NOTE = "- dry_run 为 true：在事务里执行后回滚（rollback 模式），不写入，返回 DryRunOut\n"
-_RELATED = "**相关**\n- 撤销：arap/process/cancel\n- 制单：arap/process/voucher"
-_CHECK_REJECTED = "- 409 u8_rejected：核对不符，已回滚\n"
-_CONTROLLED = "- 409 workflow_enabled：单据受审批流控制\n"
 
-TRANSFER_SUMMARY = "应收冲应付 / 应付冲应收"
+TRANSFER_SUMMARY = "冲抵应收应付"
 TRANSFER_HELP = (
-    "用同一往来对象的应收余额抵应付余额，对应 U8「转账」里的应收冲应付、应付冲应收。\n\n"
-    "**用法**\n\n"
-    "| flag | 处理 | 处理方式 | 处理号 |\n"
-    "| --- | --- | --- | --- |\n"
-    "| AR | 应收冲应付 | 9I | YCFAP… |\n"
-    "| AP | 应付冲应收 | 9J | FCYAR… |\n\n"
-    "- ar_lines 收 26 / 27 销售发票、R0 应收单；ap_lines 收 01 / 02 采购发票、P0 应付单\n"
-    "- 收付款单不参与转账，请用核销\n" + DRY_ROLLBACK_NOTE + "\n"
-    "**规则**\n"
-    "- 各单据须同币种\n"
-    "- 同一单据行不能重复，同一单据不能既按行又按整单\n"
-    "- 处理日期就是登录日期 date（缺省今天），须在应收、应付都未结账的期间内\n"
-    "- 两边各写一组处理行（往来明细两张表），发票累计核销经 U8 的回写组件\n\n"
-    "**权限**\n"
-    "- 功能权限：AR050502 / AP050502（上级 AR0505 / AP0505）\n"
-    "- 数据权限：按两侧单据的往来单位、部门、业务员\n\n"
-    "**错误**\n"
-    "- 404 not_found：单据不存在\n" + _CONTROLLED + "- 409 state_mismatch：单据未审核、往来单位或币种不符、余额不足\n"
-    "- 409 state_mismatch：日期早于单据日期或系统启用日期、期间已结账\n"
-    "- 409 state_mismatch：外币两侧折合本币不等\n" + _CHECK_REJECTED + "\n" + _RELATED
+    "用同一往来单位的应收余额冲抵应付余额（flag AR 应收冲应付，AP 应付冲应收）。处理日期取登录日期 "
+    "date，须在应收、应付都未结账的期间内；收付款单不参与，请用核销。"
 )
-MERGE_SUMMARY = "应收 / 应付并账"
+MERGE_SUMMARY = "并账"
 MERGE_HELP = (
-    "把若干单据在往来单位 from 名下的余额并到 to 名下，对应 U8「转账」里的并账（处理方式 BZ，处理号 BZAR… / BZAP…）。\n\n"
-    "**用法**\n"
-    "- flag AR：lines 收 26 / 27 销售发票、R0 应收单\n"
-    "- flag AP：lines 收 01 / 02 采购发票、P0 应付单\n" + DRY_ROLLBACK_NOTE + "\n"
-    "**规则**\n"
-    "- 每张单据（行）写一对 ± 处理行，单据本身不改\n"
-    "- 并账日期就是登录日期 date，须在本系统未结账的期间内\n\n"
-    "**权限**\n"
-    "- 功能权限：AR050504 / AP050504（上级 AR0505 / AP0505）\n"
-    "- 数据权限：按各单据和 from、to 两个往来单位\n\n"
-    "**错误**\n"
-    "- 404 not_found：单据不存在\n" + _CONTROLLED + "- 409 state_mismatch：单据未审核、不属于 from、余额不足\n"
-    "- 409 state_mismatch：日期早于单据日期或系统启用日期、期间已结账、一次超过 500 行\n"
-    + _CHECK_REJECTED
-    + "\n"
-    + _RELATED
+    "把若干单据在往来单位 from 名下的余额并到 to 名下，每张单据写一对 ± 处理行，"
+    "单据本身不改。并账日期取登录日期 date，须在未结账期间内，一次最多 500 行。"
 )
-RED_OFFSET_SUMMARY = "应收 / 应付红票对冲"
+RED_OFFSET_SUMMARY = "红票对冲"
 RED_OFFSET_HELP = (
-    "用同一往来单位的红字单据冲抵蓝字单据，对应 U8「转账」里的红票对冲（处理方式 9N，处理号 HRAR… / HPAP…）。\n\n"
-    "**用法**\n"
-    "- flag AR：red、blue 收 26 / 27 销售发票、R0 应收单\n"
-    "- flag AP：red、blue 收 01 / 02 采购发票、P0 应付单\n" + DRY_ROLLBACK_NOTE + "\n"
-    "**规则**\n"
-    "- 同一单据不能同时出现在两侧；各单据须同币种\n"
-    "- 对冲日期就是登录日期 date，须在本系统未结账的期间内\n"
-    "- 在桥的事务里调用 U8 对冲组件 U8ApCancel.cLsCancel.AP_JZ_Red\n"
-    "- 发票累计核销由 U8 一并回写\n\n"
-    "**权限**\n"
-    "- 功能权限：AR050503 / AP050503（上级 AR0505 / AP0505）\n"
-    "- 数据权限：按往来单位、部门、业务员\n\n"
-    "**错误**\n"
-    "- 404 not_found：单据不存在\n"
-    + _CONTROLLED
-    + "- 409 state_mismatch：单据未审核、红蓝方向不对、往来单位或币种不符\n"
-    "- 409 state_mismatch：余额不足、期间已结账\n"
-    "- 409 u8_rejected：U8 拒绝（带回 U8 原文），或核对不符，均已回滚\n\n" + _RELATED
+    "用同一往来单位的红字单据冲抵蓝字单据，按单据整张对冲。对冲日期取登录日期 date，须在未结账期间内；"
+    "单据须已审核、同币种、不受审批流控制。"
 )
 
 
@@ -127,7 +74,8 @@ class ProcLineIn(BaseModel):
         None,
         gt=0,
         le=_ID_MAX,
-        description="发票表体行（= 往来明细 iBVid）；省略时按行主键从小到大依次分摊。应收单、应付单按整单，不能带",
+        description="发票表体行（= 往来明细 iBVid）；省略时按行主键从小到大依次分摊。红票对冲按整张单据，只校验属于该发票。"
+        "应收单、应付单按整单，不能带",
     )
     amount: float = Field(
         ..., gt=0, le=_AMOUNT_MAX, allow_inf_nan=False, strict=True, description="本次金额（原币），最多两位小数"

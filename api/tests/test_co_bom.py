@@ -256,6 +256,6 @@ def test_openapi_lists_bom() -> None:
     schemas = make_client().get("/v1/openapi.json").json()["components"]["schemas"]
     for name in ("CoCreateIn", "CoDeleteIn", "CoVoucherVerifyIn", "CoLoadIn", "CoUpdateIn"):
         assert _KIND in schemas[name]["properties"]["type"]["enum"], name
-    assert "物料清单" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_bom" in schemas  # 文档里按类型列出可写字段的请求体分支
     assert {"version", "components"} <= set(schemas["CoCreateOut"]["properties"])
     assert {"version", "components"} <= set(schemas["CoUpdateOut"]["properties"])  # F3 起修改响应是 CoUpdateOut

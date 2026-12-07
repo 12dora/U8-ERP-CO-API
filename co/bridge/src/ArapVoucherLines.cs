@@ -16,6 +16,10 @@ namespace U8Co
         public bool Controlled;
         public bool Cash;
         public bool CashItem;
+        // 本行汇总了哪些销售发票表体行的收入（合并时一起并过来，ArapVoucherIncome）。
+        public List<VoucherPart> Income = new List<VoucherPart>();
+        // 科目名称（code.ccode_name）。
+        public string AccountName = "";
     }
 
     // 科目校验和辅助核算：科目要存在、末级、未封存、不核算外币；只按科目要求（code 的 bcus / bsup / bdept / bperson /
@@ -28,7 +32,7 @@ namespace U8Co
             + "convert(int, isnull(bdept,0)) bdept, convert(int, isnull(bperson,0)) bperson, convert(int, isnull(bcus,0)) bcus, "
             + "convert(int, isnull(bsup,0)) bsup, convert(int, isnull(bitem,0)) bitem, isnull(cass_item,N'') cass_item, "
             + "convert(int, isnull(bcash,0)) bcash, convert(int, isnull(bbank,0)) bbank, convert(int, isnull(bCashItem,0)) bcashitem, "
-            + "isnull(cother,N'') cother, isnull(cexch_name,N'') cexch_name from code where iyear=? and ccode=?";
+            + "isnull(cother,N'') cother, isnull(cexch_name,N'') cexch_name, isnull(ccode_name,N'') ccode_name from code where iyear=? and ccode=?";
 
         public static List<VoucherRow> Build(object conn, VoucherDoc doc, List<VoucherPart> parts, int year)
         {
@@ -38,10 +42,14 @@ namespace U8Co
             List<VoucherRow> rows = new List<VoucherRow>();
             foreach (VoucherPart part in parts)
             {
-                Dictionary<string, object> acct = Account(conn, year, part.Account, cache);
                 VoucherRow row = new VoucherRow();
                 row.Line = NewLine(part);
-                Aux(conn, doc.Flag, acct, part.Ctx, row.Line);
+                Dictionary<string, object> acct = Checked(conn, doc.Flag, year, part, row.Line, cache);
+                row.AccountName = GlSql.Col(acct, "ccode_name");
+                if (part.BillLine.Length > 0)
+                {
+                    row.Income.Add(part);
+                }
                 bool cash = GlSql.Bit(acct, "bcash") || GlSql.Bit(acct, "bbank");
                 row.Cash = cash;
                 row.CashItem = GlSql.Bit(acct, "bcashitem");
@@ -58,6 +66,22 @@ namespace U8Co
                 rows.Add(row);
             }
             return rows;
+        }
+
+        // 科目校验和辅助核算；income_accounts 改写的科目不合格时 409 点名发票行（ArapVoucherIncome.Named）。
+        static Dictionary<string, object> Checked(object conn, string flag, int year, VoucherPart part, GlLine line,
+            Dictionary<string, Dictionary<string, object>> cache)
+        {
+            try
+            {
+                Dictionary<string, object> acct = Account(conn, year, part.Account, cache);
+                Aux(conn, flag, acct, part.Ctx, line);
+                return acct;
+            }
+            catch (BridgeException ex)
+            {
+                throw ArapVoucherIncome.Named(part, ex);
+            }
         }
 
         static GlLine NewLine(VoucherPart part)

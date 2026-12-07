@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 候选的一行被核销单据：Left 是本次分配过程中剩下的余额；Key 是币种，只与同币种的收付款单行配对。
+    // 候选的一张被核销单据（整张余额，含为负的行）：Left 是本次分配过程中剩下的余额；Key 是币种，只与同币种的收付款单行配对。
+    // Line 是第一行有余额的 iBVid（计划里的 line_id，U8 从这一行起分摊）。
     internal sealed class AutoCandidate
     {
         public string Key;
@@ -37,7 +38,8 @@ namespace U8Co
         public decimal Amount;
         public List<AutoPiece> Pieces = new List<AutoPiece>();
 
-        // 交给手工核销的闸门（ArapWriteoffGate.Plan）的请求：发票带行，应收单、应付单整单（行 0）。
+        // 交给手工核销的闸门（ArapWriteoffGate.Plan）的请求：一律整张（行 0），候选本来就是整张单据的余额，
+        // 由 U8 按行先后分摊（ArapWriteoffMerge）。
         public WriteoffAsk Ask(string flag)
         {
             WriteoffAsk ask = new WriteoffAsk();
@@ -51,7 +53,7 @@ namespace U8Co
                 WriteoffAskItem item = new WriteoffAskItem();
                 item.Kind = p.Target.Kind;
                 item.Id = p.Target.Id;
-                item.Line = ArapWriteoffReq.IsBill(p.Target.Kind) ? 0 : p.Target.Line;
+                item.Line = 0;
                 item.Amount = p.Amount;
                 ask.Items.Add(item);
             }
@@ -60,7 +62,7 @@ namespace U8Co
     }
 
     // 自动核销的配对（账套 iHxRule=0 时 U8 的规则）：同一往来单位，有余额的收付款单行按单据日期、主键、行先后排，
-    // 有余额的发票 / 应收应付单行按单据日期、单号、行先后排；依次拿收付款单行去冲单据行，每次取两边余额（和剩余上限）的较小者，
+    // 有余额的发票 / 应收应付单（整张）按单据日期、单号先后排；依次拿收付款单行去冲单据，每次取两边余额（和剩余上限）的较小者，
     // 一边用完换下一行，直到任一边用完或到 max_amount。每一行收付款单是一批（一次 Save）。
     // 外币只在同币种之间配对，单据汇率不比（核销按收付款单汇率，汇兑差额留给期末汇兑损益）；max_amount 按原币累计。
     // 上限：一次最多 20 行收付款单、200 行单据；配对是两边的前缀，只取 21 / 201 行候选就能判断是否超限。

@@ -53,7 +53,7 @@ namespace U8Co
             ask.Currency = cur == null ? "" : Code(cur, "currency", "币种", CurrencyMax);
             Digest(Requests.Field(body, "digest"));
             string[] types = ArapMergeReq.TypesOf(ask.Flag);
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ask.Red = Lines(Requests.Field(body, "red"), "red", types, seen);
             ask.Blue = Lines(Requests.Field(body, "blue"), "blue", types, seen);
             decimal red = Total(ask.Red);
@@ -105,7 +105,8 @@ namespace U8Co
             }
         }
 
-        // seen 跨 red、blue 共用：同一单据（行）不能出现两次，同一单据也不能既按行又按整单，也不能一侧红字一侧蓝字。
+        // seen 跨 red、blue 共用：同一单据（行）不能出现两次，同一单据也不能既按行又按整单，也不能一侧红字一侧蓝字
+        // （同 API：不论 line_id，同一单据（类型、单号，不分大小写）出现在两侧即拒绝）。
         static List<TransferAskLine> Lines(object raw, string name, string[] types, HashSet<string> seen)
         {
             IList list = raw as IList;
@@ -125,6 +126,10 @@ namespace U8Co
                 {
                     throw FieldPath.Under(ex, FieldPath.Item(name, i));
                 }
+                if (!OneSide(seen, line, name))
+                {
+                    throw Bad("同一单据不能同时出现在 red 和 blue", FieldPath.Item(name, i));
+                }
                 if (!Fresh(seen, line))
                 {
                     throw Bad("red / blue 里有重复的单据行（同一单据不能出现两次，也不能既按行又按整单）", FieldPath.Item(name, i));
@@ -132,6 +137,18 @@ namespace U8Co
                 lines.Add(line);
             }
             return lines;
+        }
+
+        // 单据（类型、单号）记下所在的一侧；另一侧已有同一单据（任何行）时返回 false。
+        internal static bool OneSide(HashSet<string> seen, TransferAskLine line, string side)
+        {
+            string doc = line.Type + "|" + line.Code + "|side|";
+            if (seen.Contains(doc + (side == "red" ? "blue" : "red")))
+            {
+                return false;
+            }
+            seen.Add(doc + side);
+            return true;
         }
 
         internal static bool Fresh(HashSet<string> seen, TransferAskLine line)

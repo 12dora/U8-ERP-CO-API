@@ -252,8 +252,7 @@ namespace U8Co
         {
             Dictionary<string, object> mo = MetaDryRun.Of(Kinds.Find("production_order"));
             Expect("meta mo", (string)mo["create"] == "validate" && (string)mo["close"] == "rollback");
-            Dictionary<string, object> so = MetaDryRun.Of(Kinds.Find("sale_order"));
-            Expect("meta so", (string)so["lock"] == "rollback" && so.ContainsKey("close") && !so.ContainsKey("generate"));
+            CheckMetaSale();
             Dictionary<string, object> routes = MetaDryRun.Routes();
             Dictionary<string, object> arc = routes["archives/create"] as Dictionary<string, object>;
             Expect("meta arc", arc != null && (string)arc["project"] == "rollback" && (string)arc["*"] == "validate");
@@ -265,6 +264,18 @@ namespace U8Co
             Expect("meta refs", (string)MetaRefs.FieldRefs()["cowhcode"] == "warehouse"
                 && (string)MetaRefs.FieldRefs()["inv_code"] == "inventory" && !MetaRefs.FieldRefs().ContainsKey("cdwcode")
                 && (string)MetaRefs.GlFieldRefs()["supplier"] == "vendor");
+        }
+
+        // 销售订单参照报价单生成在请求连接的事务里（rollback）；销售报价单写入都是 rollback，不开放关闭。
+        static void CheckMetaSale()
+        {
+            Dictionary<string, object> so = MetaDryRun.Of(Kinds.Find("sale_order"));
+            Dictionary<string, object> gen = so["generate"] as Dictionary<string, object>;
+            Expect("meta so", (string)so["lock"] == "rollback" && so.ContainsKey("close")
+                && gen != null && (string)gen[SaleQuoteRead.KindName] == "rollback");
+            Dictionary<string, object> quote = MetaDryRun.Of(Kinds.Find(SaleQuoteRead.KindName));
+            Expect("meta quote", (string)quote["create"] == "rollback" && (string)quote["verify"] == "rollback"
+                && !quote.ContainsKey("close"));
         }
 
         // 客户收货地址新增、删除，历史发货单表头修正（只认 dispatch）的 meta 预演模式。

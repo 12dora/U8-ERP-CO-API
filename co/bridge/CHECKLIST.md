@@ -68,7 +68,7 @@
 - 新增行可以 `cloneNode(true)` 一张已加载行来得到合法节点，但不要把种子行的数据整行留下。只保留外键、`irowno`、`editprop`、调用方这次送来的字段，以及桥算出的单位和金额。数量、单价、金额、辅计量、批次、货位、保质期、自由项、自定义项、备注、关闭人、累计、来源关联、条码、`ufts` 一律清掉。（`docs/u8-notes.md` §3）
 - 调拨新增行保留表头上的 `cTVCode`，新行都要带调拨单号。数量变化且行上已有 `iTVACost` / `iTVPCost` 时，重算对应金额。（`docs/u8-notes.md` §8；`StockDomXfer.cs`）
 - 每个 DOM 的 schema 只读一次，之后调用 `DomRows.Set(dom, row, name, value, schema)`。不要每缺一个属性就重读整份 schema。（`DomRows.cs`）
-- 白名单里的名字若不在该 DOM 的 schema 中，返回 400「未知字段 x」。表头覆盖若名字不在表头 schema 里，同样 400「不能设置字段 x」。发货单表头 `cwhcode` 只作为行仓库的缺省，不要写进表头 DOM。（`docs/api-reference.md` §7、§11）
+- 白名单里的名字若不在该 DOM 的 schema 中，返回 400「未知字段 x」。表头覆盖若名字不在表头 schema 里，同样 400「不能设置字段 x」。发货单表头 `cwhcode` 只作为行仓库的缺省，不要写进表头 DOM。（`docs/guide/vouchers.md`）
 - 修改人、修改日期这类戳记，schema 里没有该属性就不要设。（`docs/u8-notes.md` §3）
 - 空白 DOM 用 `select … where 1=2` 再 `Recordset.Save(dom, 1)`，然后自己补 `z:row`。空记录集不要走 `AdoXml.LoadDom`，那会 404。（`docs/u8-notes.md` §3）
 - 纯 schema 的 `where 1=2` 空白一律走 `DomRows.Blank`（经 `TplCache` 缓存，每次给新 DOM）。`GetDefaultVoucherDom`、`GetDefaultVTID`、`ArcTpl` 行、CO 组件返回的空白、填过表头的 DOM 不要放进缓存，也不要在缓存命中的 DOM 之外另存实例。（`docs/architecture.md`「空白模板缓存」；`TplCache.cs`）
@@ -76,24 +76,24 @@
 ## 校验与闸门
 
 - 只读例外的 `callers` 项（按调用系统放行）只用于 `type=vouchers` 的 `ConfigRulesReadOnly.CallerOps`（登记表里 `Fixed` 为 false 的行）、`type=workflow` 的 `approve` / `disagree`（`ReadOnlyWorkflowOps`）或 `type=arap` 的 `writeoff`（`ReadOnlyArapOps`，另看请求体 `receipt.type`）（`ConfigRulesReadOnly.CallerAllowed`），与 `operators` 恰好一个；匹配只认 `AuditDraft.Trust` / `WorkItem.Trust`（API 经签名请求体单独发来的 `caller_trust`，`IdemReq.TrustField`，与 `IdemReq.Take` 里的 `caller` 一起取走、按信任项 name 写法校验），不从 `caller` 里拆（它过长时是摘要），不带 `caller_trust` 一律不命中；`caller_trust` 不进 `BodySha` / `StoreId`；命中种类写进审计 `read_only_match`。新增可开放的单据 op 时同时确认它该不该允许 `callers`，并与 API `readonly_exceptions.CALLER_OPS` 一致。（`docs/configuration.md` §3「只读例外」；`ReadOnlyGate.cs`）
-- 修改和删除只接受未审核、未关闭、没有下游的单据。关闭要求已审核：U8 的 `OrderClose` 会关掉未审核的销售订单，调用前拒绝，409 `state_mismatch`「单据未审核」。（`docs/api-reference.md` §8、§9、§10）
-- 已关闭不能再关，未关闭不能打开；按行同样。生单的来源必须已审核且未关闭。销售发票还要拒绝已关闭的发货单和期初（`bFirst`）。（`docs/api-reference.md` §10、§11）
-- 审批流已启用或单据在途：409 `workflow_enabled`。到货单的审核和删除都要查。销售发票的复核、弃复、删除拒绝 `iswfcontrolled=1`。生产订单审核拒绝 `IsWFControlled=1` 的行。采购发票的审核是采购复核（`ConfirmBill` / `CancelconfirmBill`），拒绝 `IsWfControlled=1`；取消复核先查应付审核、结算、现付、应付明细。（`docs/api-reference.md` §6）
-- `line_id` 和 `source_line_id` 必须是本单的行主键。不属于本单则 400「明细行不存在」。同一请求里重复则 400。把现有行全部删掉又不新增则 400「不能删除全部明细」。（`docs/api-reference.md` §8）
-- 数量必须是有限数、大于 0、不超过 1000000000000。明细 1 到 200 行。`line_ids` 写成 JSON `null` 时返回 400，不要当成整单关闭；元素是严格整数（1 到 2147483647），不要把布尔、字符串、浮点收成整数。（`docs/api-reference.md` §10、§11）
+- 修改和删除只接受未审核、未关闭、没有下游的单据。关闭要求已审核：U8 的 `OrderClose` 会关掉未审核的销售订单，调用前拒绝，409 `state_mismatch`「单据未审核」。（`docs/guide/vouchers.md` 的「修改」「删除」「关闭与打开」）
+- 已关闭不能再关，未关闭不能打开；按行同样。生单的来源必须已审核且未关闭。销售发票还要拒绝已关闭的发货单和期初（`bFirst`）。（`docs/guide/vouchers.md` 的「关闭与打开」「参照生单」）
+- 审批流已启用或单据在途：409 `workflow_enabled`。到货单的审核和删除都要查。销售发票的复核、弃复、删除拒绝 `iswfcontrolled=1`。生产订单审核拒绝 `IsWFControlled=1` 的行。采购发票的审核是采购复核（`ConfirmBill` / `CancelconfirmBill`），拒绝 `IsWfControlled=1`；取消复核先查应付审核、结算、现付、应付明细。（`docs/guide/vouchers.md#verify`）
+- `line_id` 和 `source_line_id` 必须是本单的行主键。不属于本单则 400「明细行不存在」。同一请求里重复则 400。把现有行全部删掉又不新增则 400「不能删除全部明细」。（`docs/guide/vouchers.md#lines`）
+- 数量必须是有限数、大于 0、不超过 1000000000000。明细 1 到 200 行。`line_ids` 写成 JSON `null` 时返回 400，不要当成整单关闭；元素是严格整数（1 到 2147483647），不要把布尔、字符串、浮点收成整数。（`docs/guide/vouchers.md` 的「关闭与打开」「参照生单」）
 - 读 `cinvcode`、`cassunit` 时，null 或空白视为这次没传。只有送来的值与行上现有值不同（去空格、忽略大小写）才清掉旧的单位、换算率和辅数量再重填。库存 08/09/12 的修改若要换存货，400「不能修改存货编码，请删除该行后新增」。（`docs/u8-notes.md` §4；`StockUnits.cs`）
-- 可写字段只走该类型的白名单，并与 DOM schema 一致。名单外 400「不能设置字段 x」。自定义项和自由项拒绝前导零（`cdefine01`、`cfree07`）。禁写名单含该类型的主键、单号、审核人、审核日期；销售发票的主键列是 `SBVID`，与 `Json.Blocked` 一致。（`docs/api-reference.md` §7；`Json.cs`）
+- 可写字段只走该类型的白名单，并与 DOM schema 一致。名单外 400「不能设置字段 x」。自定义项和自由项拒绝前导零（`cdefine01`、`cfree07`）。禁写名单含该类型的主键、单号、审核人、审核日期；销售发票的主键列是 `SBVID`，与 `Json.Blocked` 一致。（`docs/guide/vouchers.md#create`；`Json.cs`）
 - 销售出库生单不接受任何表头字段；`lines` 可选（收 `source_line_id`、`quantity`，另收 `cbatch`、`cposition`、同一发货行可按批号 / 货位拆行，1 到 200 行，各行合计不超过行剩余可出数量；批号 / 货位在生成、改数量之后的第三步写，同样事务外 `Load`、失败即补偿，见 `StockGenSaleBatch*`），带了就按行部分生成（`StockGenSalePart`，`docs/u8-notes.md` §8），不带整单生成。生单分两步、不在一个事务里：先 `MakeOutVouch` 整单生成（在 `StockCall.RunAt` 的桥事务里调用，实测 `@@TRANCOUNT` 调用后仍为 1，不自行提交），由桥 `CommitSeen` 提交，生成量多于要的（部分生单，或以前部分生单后 U8 按原剩余重生）再在新事务里修改或删除多出的出库单并核对 `fOutQuantity`，失败就删掉本次生成的全部出库单。`USERPCO.Load` 不能在桥的事务里调用（它走 U8 自己的连接，看不到未提交的单据或互相等锁）。发货单必须已审核且剩余数量大于 0。`MakeOutVouch` 前后读取该 `cDLCode`（发货单 `DLID` 的字符串）在 `rdrecord32` 上的 `max(ID)`；没有更大的新 id 则 409「U8 没有生成销售出库单」。按仓库拆成多张时，响应另加按 `ID` 升序的 `ids`。（`docs/u8-notes.md` §6）
-- 删除按类型挡住下游：发货单已被销售出库或销售发票引用、销售出库已有发票行指向、采购入库已被采购发票或采购结算引用、其他入出库的来源不是库存、到货单已报检或已入库。来源是调拨的其他入出库不能改。调拨单、形态转换单、盘点单审核生成的其他入出库单不能单独弃审、修改、删除（`StockMisc.MadeBy`，判断看 `cSource` / `cBusType`）；来源单弃审前生成单已审核时 409（`StockMisc.RefuseUndo`）。`Inventory.bPropertyCheck=1` 的存货不能直接采购入库。销售发票复核后又弃复、发货行已复核开票数量对不上时 409，请到 U8 客户端处理。（`docs/api-reference.md` §9；`docs/limitations.md`）
+- 删除按类型挡住下游：发货单已被销售出库或销售发票引用、销售出库已有发票行指向、采购入库已被采购发票或采购结算引用、其他入出库的来源不是库存、到货单已报检或已入库。来源是调拨的其他入出库不能改。调拨单、形态转换单、盘点单审核生成的其他入出库单不能单独弃审、修改、删除（`StockMisc.MadeBy`，判断看 `cSource` / `cBusType`）；来源单弃审前生成单已审核时 409（`StockMisc.RefuseUndo`）。`Inventory.bPropertyCheck=1` 的存货不能直接采购入库。销售发票复核后又弃复、发货行已复核开票数量对不上时 409，请到 U8 客户端处理。（`docs/guide/vouchers.md#delete`；`docs/limitations.md`）
 - 红字销售发票（`bReturnFlag=1`）的修改一律 400「仅支持蓝字销售发票」。删除、复核、弃复只放行参照退货单生成的红字发票（`iDisp=1`、没有发货单 `SBVID` 反指、每行都指向退货单行），VT 用红字的 1 / 3；其余红票（先开票等）400。都在任何 COM 调用之前按 `CoRows.HeadRow` 的 `red` 判断。红字发票删除同样每行 `editprop=D`，并在同一事务里核对退货行 `iSettleQuantity`、订单行 `iKPQuantity` 退回。（`SaleEditMoreGate.cs`；`SaleGenRedDel.cs`）
 - 发货单删除拒绝非蓝字（`cVouchType` 不是 `05` 或 `bReturnFlag=1`）和期初 `bFirst=1`，用语与审核相同。销售发票删除前把每一行 `editprop` 标成 `D`，否则 `iSettleQuantity` 不回退。（`docs/u8-notes.md` §6）
 - 销售发票参照发货单生成时，保存前表头写 `idisp=1`、每行写 `cbdlcode` = 发货单号。实测：界面参照发货单开的发票 `iDisp=1`，不写就是缺省 0，U8 当成先开票，之后修改报「先开票不可以参照发货单」。（`docs/u8-notes.md` §6；`SaleGenInv.PinInvHead`）
 - 到货单参照采购订单：`VoucherCO_PU.Init` 的第 6 个参数 `sBillType` 必须是 `"0"`。传空串时保存也成功，但 U8 不往临时明细表写行，`iArrQTY` / `fPoArrQuantity` 不回写，之后按 U8 自己的规则删不掉。保存后在同一事务里核对 `iArrQTY` 加了本次数量。（`docs/u8-notes.md` §7）
 - 总账写操作先查 `UFSYSTEM..UA_HoldAuth`（本人或角色，或 `admin`）：`GL0201` 填制、`GL0202` 整理/删除、`GL0203` 出纳、`GL0204` 审核。没有是 403 `no_permission`。走 `PermCheck.Require`（与读路由共用 `PermLoad` 的年度窗口：请求年度、年度库启用年度 `UA_AccountDatabase.iBeginYear`；写路由不走权限缓存），不要另写 `UA_HoldAuth` 查询；凭证用登录日期的年份，两者不要混用。（`docs/u8-notes.md` §10）
-- 新的读路由（或读路由新增的单据类型、档案、报表）必须在 `PermRegistry` 登记功能 id 和受控对象，否则 `PermGate` 一律 403。列表的记录级过滤用 `PermSql` 追加参数化条件（放在 WHERE 最后，保证 `?` 顺序），单张读取用 `PermCheck.CheckVoucher` / `CheckRow`；不存在仍回 404。（`docs/api-reference.md` §22）
-- 总账修改是删了重插：报文里调用方不能填的列（`memo1` / `memo2`、`reserve1`、按分录号的 `bill_type` / `bill_id` 和业务员）从原凭证原样带过去；抄不回去的要拒绝：红字冲销凭证、带 `cDefine*` 的凭证、已做银行对账或往来两清的凭证、带这些值的分录换了科目顺序。取消出纳签字只能取消本人的。（`docs/api-reference.md` §14；`GlCarry.cs`）
-- 应收应付新增：外币必须给 `iExchRate`；单据月份应收/应付已结账（`GL_mend.bflag_AR` / `bflag_AP`）时拒绝。（`docs/api-reference.md` §12；`ArapCoArch.cs`）
-- 生单的来源类型只认 `VoucherKind.Sources`，请求 `source_type` 省略取第一个。锁键用实际来源。（`docs/api-reference.md` §11；`Kinds.cs`）
+- 新的读路由（或读路由新增的单据类型、档案、报表）必须在 `PermRegistry` 登记功能 id 和受控对象，否则 `PermGate` 一律 403。列表的记录级过滤用 `PermSql` 追加参数化条件（放在 WHERE 最后，保证 `?` 顺序），单张读取用 `PermCheck.CheckVoucher` / `CheckRow`；不存在仍回 404。（`docs/guide/permissions.md`）
+- 总账修改是删了重插：报文里调用方不能填的列（`memo1` / `memo2`、`reserve1`、按分录号的 `bill_type` / `bill_id` 和业务员）从原凭证原样带过去；抄不回去的要拒绝：红字冲销凭证、带 `cDefine*` 的凭证、已做银行对账或往来两清的凭证、带这些值的分录换了科目顺序。取消出纳签字只能取消本人的。（`docs/ref/gl/vouchers.md#update`；`GlCarry.cs`）
+- 应收应付新增：外币必须给 `iExchRate`；单据月份应收/应付已结账（`GL_mend.bflag_AR` / `bflag_AP`）时拒绝。（`docs/ref/arap/receipts.md#entry-rules`、`docs/ref/arap/bills.md#foreign`；`ArapCoArch.cs`）
+- 生单的来源类型只认 `VoucherKind.Sources`，请求 `source_type` 省略取第一个。锁键用实际来源。（`docs/guide/vouchers.md#generate`；`Kinds.cs`）
 - 改了数量而调用方没送辅数量（调拨是 `itvnum`）时，用换算率重算辅数量。换存货或换辅计量单位时，先清掉已加载的单位、换算率和辅数量，再按新存货重填。（`docs/u8-notes.md` §4）
 
 ## 并发
@@ -114,10 +114,10 @@
 
 ## 响应与错误码
 
-- 错误体是 `{"ok":false,"code","message"}`。`message` 用中文。U8 拒绝时 409 `u8_rejected`，原文带回。500 对调用方只写「内部错误」。错误一律 `BridgeException(status, code, message)`。（`docs/api-reference.md` §18）
-- 成功字段与 API 服务的模型一致，桥多给的字段不要在 API 层丢掉：修改和生单的 `lines`（保存后的行数）、销售发票审核的 `ar_verifier`、调拨审核的 `generated`、一张发货单拆出多张销售出库时的 `ids`、生产订单的 `allocations` 与 `state.closed`。`sale_out` 生单带了非空 `head`，在 API 层就 400；`lines` 可选，原样转给桥。（`docs/api-reference.md` §5、§6、§11）
-- 可直接审核的类型是 `VoucherKind.Verifiable` 为真的类型：全部可读取类型去掉质量单据和盘点单（盘点单审核实测 U8 报「类型不匹配生单时出错」，登录前 400，`StockMisc.NoCheckVerify`）（检验单走 `workflow/*`，报检单只读；不良品处理单 QM05 / QM06 不在审批流控制下（`IsWfControlled=0`）时可经 `vouchers/verify` 直接审核、弃审（`QmRejOps`），受控时 409 `workflow_enabled`）。采购发票可以审核，审核即采购复核（`ConfirmBill` / `CancelconfirmBill`）；生产订单可以审核，登录子系统换成 `VerifySub` 的 `MO`。Python 客户端的 `verify --type` 用同一份名单，API 的 `VerifyType` 与之一致。（`docs/api-reference.md` §6；`Kinds.cs`）
-- 销售发票的审核人列是 `cChecker`、日期是 `dverifydate`，调拨单、形态转换单、调拨申请单是 `cVerifyPerson` / `dVerifyDate`，盘点单是 `cAccounter` / `dveridate`（不是 `cVerifyPerson`）。不要拿销售订单的 `cVerifier` 去对。（`docs/api-reference.md` §6）
+- 错误体是 `{"ok":false,"code","message"}`。`message` 用中文。U8 拒绝时 409 `u8_rejected`，原文带回。500 对调用方只写「内部错误」。错误一律 `BridgeException(status, code, message)`。（`docs/guide/errors.md#shape`）
+- 成功字段与 API 服务的模型一致，桥多给的字段不要在 API 层丢掉：修改和生单的 `lines`（保存后的行数）、销售发票审核的 `ar_verifier`、调拨审核的 `generated`、一张发货单拆出多张销售出库时的 `ids`、生产订单的 `allocations` 与 `state.closed`。`sale_out` 生单带了非空 `head`，在 API 层就 400；`lines` 可选，原样转给桥。（`docs/guide/vouchers.md`）
+- 可直接审核的类型是 `VoucherKind.Verifiable` 为真的类型：全部可读取类型去掉质量单据和盘点单（盘点单审核实测 U8 报「类型不匹配生单时出错」，登录前 400，`StockMisc.NoCheckVerify`）（检验单走 `workflow/*`，报检单只读；不良品处理单 QM05 / QM06 不在审批流控制下（`IsWfControlled=0`）时可经 `vouchers/verify` 直接审核、弃审（`QmRejOps`），受控时 409 `workflow_enabled`）。采购发票可以审核，审核即采购复核（`ConfirmBill` / `CancelconfirmBill`）；生产订单可以审核，登录子系统换成 `VerifySub` 的 `MO`。Python 客户端的 `verify --type` 用同一份名单，API 的 `VerifyType` 与之一致。（`docs/guide/vouchers.md#verify`；`Kinds.cs`）
+- 销售发票的审核人列是 `cChecker`、日期是 `dverifydate`，调拨单、形态转换单、调拨申请单是 `cVerifyPerson` / `dVerifyDate`，盘点单是 `cAccounter` / `dveridate`（不是 `cVerifyPerson`）。不要拿销售订单的 `cVerifier` 去对。（`docs/guide/vouchers.md#verify`）
 - 应收、应付审核（`arap_verify`）走 `UFAPBO.clsPub_AP.Sign_PurBill` / `Sign_SaleBill`，条件 XML 必须带 `PBVID` / `SBVID`（区分大小写），不能用列表里的 `cLink`：缺了 U8 把 Null 赋给字符串，报「使用 Null 无效」。`xmlMsg` 传空串，不要传 Null。（`docs/u8-notes.md` §5）
 
 ## 门禁

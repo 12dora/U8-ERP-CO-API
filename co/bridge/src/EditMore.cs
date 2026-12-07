@@ -9,7 +9,7 @@ namespace U8Co
     {
         static readonly HashSet<string> Sale = Names("dispatch", "sale_return", "sale_invoice");
         static readonly HashSet<string> Stock = Names("sale_out", "product_in", "material_out", "purchase_in");
-        static readonly HashSet<string> Pu = Names("arrival", "purchase_return", "purchase_invoice");
+        static readonly HashSet<string> Pu = Names("arrival", "purchase_return", "purchase_invoice", PuRet.RejectKind);
         static readonly HashSet<string> Arap = Names("ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund");
 
         internal static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)

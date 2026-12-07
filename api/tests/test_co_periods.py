@@ -193,11 +193,10 @@ def test_is_in_openapi_as_write_with_dry_run_and_idempotency() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "月末结账"
     assert operation["operationId"] == "coPeriodsClose"
-    assert operation["tags"] == ["月末结账"]
+    assert operation["tags"] == ["存货核算与期末"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
     assert "权限：写" in operation["description"]
-    for auth_id in ("GL1512", "GL1520", "PU0207", "testAccounts"):
-        assert auth_id in operation["description"]
+    assert "测试账套" in operation["description"]
     names = {item.get("name") for item in operation.get("parameters", [])}
     assert "Idempotency-Key" in names

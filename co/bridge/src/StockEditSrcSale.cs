@@ -43,7 +43,7 @@ namespace U8Co
             {
                 return false;
             }
-            return SrcField(head, low) || StockDom.MetaAllowed(kind, head, low);
+            return SrcField(head, low) || StockDom.MetaAllowed(kind, head, low) || (head && SalePins.HeadEditExtra(kind.Name, low));
         }
 
         static void RefuseSaleHead(string wh, Dictionary<string, object> head)

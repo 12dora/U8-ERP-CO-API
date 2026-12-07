@@ -84,7 +84,6 @@ def test_openapi_lists_transfer_generate() -> None:
     spec = make_client().get("/v1/openapi.json").json()
     schemas = spec["components"]["schemas"]
     assert "transfer" in schemas["CoGenerateIn"]["properties"]["type"]["enum"]
-    assert "调拨申请单" in schemas["CoGenerateIn"]["properties"]["type"]["description"]
 
 
 def test_generate_keys_are_case_insensitive() -> None:

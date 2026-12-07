@@ -233,8 +233,8 @@ def test_openapi_lists_both_writes() -> None:
     delete = paths[_DELETE]["post"]
     assert (delete["summary"], delete["operationId"]) == ("删除客户收货地址", "coArchiveCustomerAddressDelete")
     for op, words in (
-        (add, ("CusDeliverAdd", "AS011", "customer_address_add", "address_code_taken", "address_name_taken")),
-        (delete, ("customer_address_delete", "address_in_use", "address_is_default", "address_not_found", "expect")),
+        (add, ("收货地址", "fields.name", "customer_address_delete")),
+        (delete, ("收货地址", "expect", "默认地址")),
     ):
         assert "权限：写" in op["description"]
         for word in words:

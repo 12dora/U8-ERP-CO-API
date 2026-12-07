@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 from decimal import Decimal, InvalidOperation
 
-from u8co_api.co_doctext import section
 from u8co_api.co_models_mo import _text
 
 _HEAD_LEN = {"mo_type": 2, "mo_code": 30, "remark": 255}
@@ -19,17 +18,6 @@ _DEPT = 12
 _QTY_MAX = Decimal(10**12)
 _QTY_BAD = "quantity 必须是大于 0 且不超过 1000000000000 的数"
 LINES_MAX = 200
-MO_GEN_HELP = section(
-    "生产订单（type=production_order，source_type=sale_order，id 是销售订单 SO_SOMain.ID）",
-    (
-        "只收存货为 ATO 模型的销售订单行，全部行生成一张生产订单",
-        "表头 mo_type 必填（生产订单类别编码，最长 2）",
-        "可选 mo_code（最长 30，省略则 U8 编号）、remark（最长 255，省略时用销售订单行备注）",
-        "明细 1 到 200 行，只收 source_line_id（销售订单行 iSOsID）、quantity、dept_code",
-        "quantity 大于 0、最多 6 位小数、不超过 1000000000000",
-        "dept_code 可选（最长 12，缺省取 U8 的生产部门缺省值）",
-    ),
-)
 
 
 def check_mo_gen(head: dict | None, lines: list | None) -> None:

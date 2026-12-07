@@ -85,7 +85,7 @@ def test_lock_is_in_openapi_as_a_write_route() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "锁定或解锁单据"
     assert operation["operationId"] == "coVoucherLock"
-    assert operation["tags"] == ["单据新增删除"]
+    assert operation["tags"] == ["销售"]
     assert "权限：写" in operation["description"]
 
 

@@ -26,7 +26,7 @@ _PATHS = (
     "/v1/co/reports/account_readiness",
 )
 
-_TAGS = ("单据读取", "单据审核", "单据新增删除", "审批流", "U8 业务操作")
+_TAGS = ("单据通用", "质量", "系统", "报表", "销售")
 
 _SUMMARIES = {
     "/v1/co/vouchers/load": "读取单据",
@@ -39,15 +39,6 @@ _SUMMARIES = {
     "/v1/co/workflow/resubmit": "退回后重新提交",
     "/v1/co/reports/account_readiness": "账套体检",
 }
-
-_CODES = (
-    "not_submitted",
-    "already_submitted",
-    "not_current_approver",
-    "workflow_disabled",
-    "stock_shortage",
-    "bad_response",
-)
 
 
 def test_public_docs_stay_404_and_co_spec_needs_a_caller():
@@ -72,8 +63,7 @@ def test_public_docs_stay_404_and_co_spec_needs_a_caller():
     assert "U8CO_ACCOUNTS" in spec["info"]["description"]
     assert "为空" in spec["info"]["description"]
     assert "outcome_unknown" in spec["info"]["description"]
-    for code in _CODES:
-        assert code in spec["info"]["description"]
+    assert spec["externalDocs"]["url"]  # 通用约定（错误码、重试等）在文档站「入门」
     found_tags = _tags(spec)
     for name in _TAGS:
         assert name in found_tags

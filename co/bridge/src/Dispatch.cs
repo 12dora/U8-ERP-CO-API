@@ -362,7 +362,7 @@ namespace U8Co
                 return SaleEdit.Delete(ctx, kind, id);
             }
             // 采购退货单（红字到货单）：红字 Init + 回写核对（PuRet）。
-            if (name == "purchase_return")
+            if (PuRet.Red(kind))
             {
                 return PuRet.Delete(ctx, kind, id);
             }
@@ -541,8 +541,8 @@ namespace U8Co
             {
                 return PuArr.Generate(ctx, kind, sourceId, head, lines);
             }
-            // 采购退货单参照原蓝字到货单（缺省）或采购订单（PuRet）。
-            if (kind.Name == "purchase_return")
+            // 采购退货单参照原蓝字到货单（缺省）或采购订单，到货拒收单参照蓝字到货单（PuRet）。
+            if (PuRet.Red(kind))
             {
                 return PuRet.Generate(ctx, kind, sourceId, head, lines);
             }

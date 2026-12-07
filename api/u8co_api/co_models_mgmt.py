@@ -9,7 +9,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models_ic import MAX_ACCOUNTS, IcLogin
 from u8co_api.co_models_gl import PASS, Scalar
 from u8co_api.errors import FieldValueError
@@ -20,80 +19,19 @@ PnlDetail = Literal["prefix4", "leaf"]
 CompareBasis = Literal["prior_period", "prior_year"]
 MIN_YEAR = 2000
 
-# 各经营管理报表共用的用法、规则和错误（mgmt/meta 不合并、不缓存，另写）。
-MGMT_USAGE = (f"logins 给 1 到 {MAX_ACCOUNTS} 个账套的登录", "多个账套缺省合并；不要合并时写 consolidate=false")
-MGMT_RULES = (
-    "合并要求各账套在公司间对照（U8CO_IC_MAP_FILE）的同一组里",
-    "先读各账套的月结状态和数据水位（mgmt/meta），结果按水位缓存；销售、往来不依赖总账，meta 因权限不足读不到的账套照样出报表（不缓存）",
-    "所选期间各账套都已总账结账时缓存 6 小时，否则 60 秒；响应的 cache 给出 hit、age_s",
-    "部分账套失败仍返回 200：失败的账套写进 warnings，complete 为 false，consolidated 为 null",
-)
-MGMT_ERRORS = (
-    "403 account_not_allowed：令牌不能用其中某个账套",
-    "404 ic_not_configured：合并时没配置对照",
-    "400 ic_group_mismatch：合并时账套不在同一组",
-    "403 no_permission：全部账套都功能权限不足",
-    "503：全部账套失败（原因不都是权限不足）",
-)
-
-
-def mgmt_doc(lead: str, rules: tuple[str, ...], usage: tuple[str, ...] = ()) -> str:
-    """经营管理报表的接口说明：本报表的用法、规则在前，共用的在后。"""
-    return op_doc(
-        lead,
-        ("用法", (*usage, *MGMT_USAGE)),
-        ("规则", (*rules, *MGMT_RULES)),
-        ("错误", MGMT_ERRORS),
-    )
-
-
 COMPARE_DOC = (
-    "对比期间：prior_year 上年同期；prior_period 紧邻的上一段等长期间（须整段落在本年度或上一年度）；"
-    "对比年度不能早于 2000。缺省不对比"
+    "对比期间：prior_year 上年同期；prior_period 紧邻的上一段等长期间（须整段落在本年度或上一年度）"
+    "；对比年度不能早于 2000。缺省不对比"
 )
-COMPARE_RULES = (
-    "对比期间用同一组登录读取本期成功的账套，年度改为对比年度，登录日期改为对比期间最后一个自然月的月末；"
-    "不读对比期间的结账状态",
-    "合并数的对比是对比期间同样合并、抵销后的数；delta = current − previous，"
-    "delta_pct = delta ÷ |previous| × 100（两位小数，previous 为 0 或任一侧为 null 时 null）",
-    "对比期间读不到的账套（如没有该年度）compare 为 null 并写进 warnings，本期结果照常；这样的结果不缓存",
-    "对比期间在上一年度时结果最多缓存 60 秒",
+META_SUMMARY = "查询经营月结状态"
+META_HELP = (
+    "按账套列出会计年度各期间的结账状态和数据水位，用来判断数据是否已定稿（只读）。logins "
+    "给 1 到 8 个账套；部分账套失败仍返回 200，失败的账套写进 warnings。"
 )
-
-
-META_SUMMARY = "经营管理：月结状态与数据水位"
-META_HELP = op_doc(
-    "按账套列出会计年度各期间的结账状态和数据水位，用来判断数据是否已定稿（只读）。",
-    ("用法", (f"logins 给 1 到 {MAX_ACCOUNTS} 个账套的登录",)),
-    (
-        "规则",
-        (
-            "结账状态覆盖总账、销售、采购、库存、存货核算、应收、应付",
-            "另给未记账凭证数、各模块是否启用",
-            "数据水位：最近的凭证、单据",
-            "不缓存，不合并；各账套的结果列在 by_account",
-            "部分账套失败仍返回 200：失败的账套写进 warnings，complete 为 false",
-        ),
-    ),
-    ("错误", ("403 account_not_allowed：令牌不能用其中某个账套", "403 no_permission：全部账套都功能权限不足", "503：全部账套失败")),
-)
-PNL_SUMMARY = "经营管理：利润表"
-PNL_HELP = mgmt_doc(
-    "按账套和期间汇总损益科目，出具利润表（只读）。",
-    (
-        "缺省只含已记账凭证；不含作废凭证和期末结转本年利润的凭证",
-        "按利润表行定义取数：缺省为新会计准则一级科目，部署时可用 U8CO_MGMT_LINES_FILE 改",
-        "行：营业收入、营业成本、各项费用，派生毛利、营业利润、利润总额、净利润",
-        "收入类为贷减借，费用类为借减贷",
-        "行定义之外的损益科目列在各账套的 unmapped（code、name、net 贷减借）",
-        "lines 每行：id、name、kind（line 取数行、derived 派生行）、sign（income、expense，派生行没有）",
-        "lines 每行另有 total（期间合计）、periods（期间 → 金额）；拆维度时取数行另有 by_dim",
-        "ratios：gross_margin_pct、net_margin_pct（百分比）",
-        "合并时各行按账套相加，再按公司间对照的 rev_cogs 抵销内部收入和成本",
-        "合并时毛利率、净利率按合并数重算；期末存货中未实现的内部利润不抵销（见 notes）",
-        "compare 给出对比期间：各账套和合并数另有 compare（lines、ratios 每项 current、previous、delta、delta_pct）",
-        *COMPARE_RULES,
-    ),
+PNL_SUMMARY = "查询经营利润表"
+PNL_HELP = (
+    "按账套和期间汇总损益科目，出具利润表（只读），compare 可附对比期间。多个账套缺省合并并抵销公司间内部交易，"
+    "consolidate=false 不合并。"
 )
 
 

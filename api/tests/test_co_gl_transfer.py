@@ -135,24 +135,22 @@ def test_write_class_is_gl_voucher() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "summary", "operation"), ((_PNL, "期间损益结转", "coGlTransferPnl"), (_CUSTOM, "自定义转账", "coGlTransferCustom"))
+    ("path", "summary", "operation"), ((_PNL, "结转期间损益", "coGlTransferPnl"), (_CUSTOM, "执行自定义转账", "coGlTransferCustom"))
 )
 def test_in_openapi_as_write(path: str, summary: str, operation: str) -> None:
     op = _spec()["paths"][path]["post"]
     assert op["summary"] == summary
     assert op["operationId"] == operation
-    assert op["tags"] == ["总账凭证"]
+    assert op["tags"] == ["总账"]
     assert "权限：写" in op["description"]
-    assert "test_account_only" in op["description"]
-    assert "exclude_existing" in op["description"]
+    assert "测试账套" in op["description"]
 
 
 def test_describes_data_permission_and_completion() -> None:
     pnl = _spec()["paths"][_PNL]["post"]["description"]
     custom = _spec()["paths"][_CUSTOM]["post"]["description"]
-    assert "no_permission" in pnl and "no_permission" in custom
-    assert "existing" in pnl
-    assert "逐个生成" in custom
+    assert "本年利润" in pnl
+    assert "转账序号" in custom
 
 
 def test_existing_vouchers_pass_through() -> None:
@@ -186,4 +184,4 @@ def test_pnl_refuses_confirm_unposted_and_passes_u8_message() -> None:
     assert ok.status_code == 200, ok.text
     assert ok.json()["message"] == "9月之前有未记账凭证"
     pnl = _spec()["paths"][_PNL]["post"]["description"]
-    assert "GL1510" not in pnl and "confirm_unposted" not in pnl and "U8 组件" in pnl
+    assert "GL1510" not in pnl and "confirm_unposted" not in pnl and "期间损益结转定义" in pnl

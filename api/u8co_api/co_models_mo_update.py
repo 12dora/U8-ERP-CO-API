@@ -6,9 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from u8co_api.co_doctext import section
 from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _qty, _text
-from u8co_api.co_models_mo_comps import COMPS_HELP, check_line, check_mix, has_components
+from u8co_api.co_models_mo_comps import check_line, check_mix, has_components
 from u8co_api.co_models_mo_subs import check_allocations
 
 LINES_MAX = 50
@@ -22,28 +21,6 @@ _LINE_KEYS = {
     "op": 0, "line_id": 0, "qty": 0, "start_date": 0, "allocations": 0, "components": 0, **_LINE_TEXT, **_DEFINES
 }
 _NOT_EMPTY = ("remark", "inv_code", *_DEFINES)
-MO_UPDATE_HELP = section(
-    "生产订单（production_order，id 是 MoId）",
-    (
-        "只改全部行未关闭（未审核或已审核；已关闭的先打开）、未提交审批、未报检、没有产成品入库的订单",
-        "已审核的照 U8 客户端变更直接改，状态保持已审核",
-        "已领料的改后子件需求不能少于已领数量（409）；材料出库单行的子件关联由桥改到 U8 重插后的新子件",
-        "表头只收 remark（作为本次没单独给备注的各行备注）",
-        "明细 0 到 50 行，op 只能是 update，按 line_id（MoDId）定位",
-        "可改 qty、due_date、remark、define22–25、define28–33（文本）；inv_code 只能送当前值",
-        "remark 和自定义项不能清空",
-        "start_date 暂不支持修改（U8 重建子件时不重算需求日期）",
-        "有产出品子件的行不能改 due_date（桥 409）",
-        "子件被材料出库以外的单据或计划引用（领料申请、调拨等）、由替代料生成或用替代料出库的订单不能改",
-        "改了数量的行，桥按 U8 的算法重算每个子件（固定用量、损耗率、返工订单），其余子件原样重送",
-        "U8 重插子件后桥写回丢掉的关联列和替代料（没给 allocations 的子件原样保留）",
-        "行上可带 allocations（每项 sort_seq、inv_code 定位子件，substitutes 整组替换该子件的替代料，空数组清空；"
-        "替代料每项同物料清单，另收 defines）；只带 allocations 的行也算修改，只改替代料时不调用 U8；"
-        "带 allocations 的请求只对配置为测试账套的账套开放（403 test_account_only / feature_disabled）",
-        *COMPS_HELP,
-        "回读子件数、数量、关联列或替代料对不上时 504 outcome_unknown",
-    ),
-)
 
 
 def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> bool:
@@ -128,7 +105,7 @@ class CoMoSubsChanged(BaseModel):
 
 
 class CoMoUpdateOut(BaseModel):
-    """修改响应（co_models_update_out.CoUpdateOut）里生产订单专有的字段；其它类型省略。"""
+    """生产订单修改响应里的专有字段；其它类型省略。"""
 
     model_config = ConfigDict(extra="ignore")
     allocates: int | None = Field(None, description="生产订单修改：保存后全部行的子件总行数。其它类型省略")

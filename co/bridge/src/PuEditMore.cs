@@ -30,7 +30,7 @@ namespace U8Co
             {
                 return PuArr.EditUpdate(ctx, kind, id, req);
             }
-            if (name == "purchase_return")
+            if (PuRet.Red(kind))
             {
                 return PuRet.EditUpdate(ctx, kind, id, req);
             }
@@ -50,7 +50,7 @@ namespace U8Co
 
         static bool Handles(string name)
         {
-            return name == "arrival" || name == "purchase_return" || name == "purchase_invoice";
+            return name == "arrival" || name == "purchase_return" || name == "purchase_invoice" || name == PuRet.RejectKind;
         }
 
         static bool Allowed(string kind, bool head, string low)

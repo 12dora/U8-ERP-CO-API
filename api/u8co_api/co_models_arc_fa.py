@@ -9,10 +9,6 @@ FA_CARD = "fa_card"
 FA_CODE_MAX = 20
 _CTRL = "\\x00-\\x1f\\x7f\\uFFFE\\uFFFF"
 _TRIMMED = rf"^[^\s{_CTRL}](?:[^{_CTRL}]*[^\s{_CTRL}])?$"
-FA_RO = (
-    "`fa_card` 固定资产卡片：编码是卡片编号，按登录日期所在月的月末取卡片当时的版本和累计折旧",
-    "`fa_card` 列表缺省不含已减少的卡片，可按 type_code、dept_code 过滤",
-)
 
 
 class FaListFilters(BaseModel):
@@ -46,9 +42,7 @@ class FaUpdateExpect(BaseModel):
 
     expect: dict[str, StrictStr] | None = Field(
         None,
-        description="只给 fa_card：要改的字段修改前的值（name、spec、location、keeper；当前为空写空串），"
-        "必须是 fields 里的字段。与库里当前值不符 409 state_mismatch，error.detail.current 给当前值。"
-        "卡片表没有行版本，这是并发修改的核对依据，建议带上",
+        description="只给 fa_card：要改字段修改前的值（键须在 fields 里，当前为空写空串），并发核对用，建议带上；不符 409 state_mismatch",
     )
 
 

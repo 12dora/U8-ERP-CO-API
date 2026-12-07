@@ -74,14 +74,27 @@ namespace U8Co
             return pins;
         }
 
-        // 发货单修改（vouchers/update，未审核）：表头扩展自定义项 chdefineN（DispatchList_extradefine）。head 只含这些键；
-        // 空值同生单，等于没给（不写、不清空）。主键是原单。
-        internal static SalePins ForDispatchEdit(object conn, int id, Dictionary<string, object> head)
+        // 修改（vouchers/update，未审核）的表头扩展自定义项 chdefineN：发货单（DispatchList_extradefine）、来源发货单的
+        // 销售出库单（rdrecord32_extradefine）。head 只含这些键；空值同生单，等于没给（不写、不清空）。主键是原单。
+        internal static SalePins ForHeadEdit(object conn, string kind, int id, Dictionary<string, object> head)
         {
-            SalePins pins = Collect(Dispatch, head, null, false);
+            SalePins pins = Collect(kind, head, null, false);
             pins.HeadId = id;
             pins.Check(conn);
             return pins;
+        }
+
+        // 修改的表头扩展自定义项（ForHeadEdit）：全是空值、请求里又没有别的修改（other 为 false）时 400「没有要修改的内容」；
+        // 没有要写的项返回 null。
+        internal static SalePins ForHeadEdit(object conn, string kind, int id, Dictionary<string, object> extra, bool other)
+        {
+            SalePins pins = extra.Count == 0 ? null : ForHeadEdit(conn, kind, id, extra);
+            bool none = pins == null || pins.Items.Count == 0;
+            if (none && !other)
+            {
+                throw new BridgeException(400, "bad_request", "没有要修改的内容");
+            }
+            return none ? null : pins;
         }
 
         void Check(object conn)

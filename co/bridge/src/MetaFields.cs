@@ -139,6 +139,8 @@ namespace U8Co
             AddAll(all, SaleGen.MetaNames());
             AddAll(all, PuArr.MetaHeadKeys());
             AddAll(all, PuInvReq.HeadKeyList());
+            // 发票修改的表体数量列（到货单、退货单是 iquantity，已在别的名单里）
+            all.Add(PuEditMore.QtyName("purchase_invoice"));
             AddAll(all, Csv(ArapReq.CloseHead));
             AddAll(all, Csv(ArapReq.CloseLine));
             AddAll(all, Csv(ArapReq.VouchHead));

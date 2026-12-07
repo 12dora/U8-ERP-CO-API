@@ -116,8 +116,8 @@ def test_sales_otif_out_keeps_bridge_fields() -> None:
 
 
 def test_sales_otif_summary_and_doc() -> None:
-    assert SALES_OTIF_SUMMARY == "销售订单准时交付"
-    for word in ("basis", "in_full_on_time", "no_due_date", "overdue_total", "只查数据库"):
+    assert SALES_OTIF_SUMMARY == "统计订单准时交付"
+    for word in ("basis", "date_from"):
         assert word in SALES_OTIF_DOC
 
 
@@ -201,7 +201,7 @@ def test_sales_otif_is_read_only_and_gated() -> None:
 def test_sales_otif_openapi() -> None:
     spec = _spec()
     operation = spec["paths"][_PATH]["post"]
-    assert operation["summary"] == "销售订单准时交付"
+    assert operation["summary"] == "统计订单准时交付"
     assert operation["operationId"] == "coReportSalesOtif"
     assert operation["tags"] == ["报表"]
     assert "权限：只读" in operation["description"]

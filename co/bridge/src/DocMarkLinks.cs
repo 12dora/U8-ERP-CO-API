@@ -25,6 +25,9 @@ namespace U8Co
         // 先开票发票：U8 按发票生成的发货单指回发票（DispatchList.SBVID）。
         const string AdvanceDlOfInvoice = "select distinct top 10 convert(varchar(20), DLID) as id from DispatchList "
             + "where SBVID=?";
+        // 参照报价单生成的销售订单：订单行 iQuoID 指报价单行，U8 回写报价单累计订货数量。
+        const string QuoOfOrder = "select distinct top 10 convert(varchar(20), q.ID) as id from SA_QuoDetails q "
+            + "inner join SO_SODetails s on s.iQuoID=q.AutoID where s.ID=?";
         const string PoOfArrival = "select distinct top 10 convert(varchar(20), p.POID) as id from PO_Podetails p "
             + "inner join PU_ArrivalVouchs s on s.iPOsID=p.ID where s.ID=?";
         const string ArrOfReturn = "select distinct top 10 convert(varchar(20), a.ID) as id from PU_ArrivalVouchs a "
@@ -42,8 +45,10 @@ namespace U8Co
             map["sale_return"] = new string[] { "dispatch", DispatchOfReturn, "sale_order", SoOfDispatch };
             map["sale_invoice"] = new string[] { "dispatch", DlOfInvoice, "sale_return", RetOfInvoice,
                 "dispatch", AdvanceDlOfInvoice, "sale_order", SoOfInvoice };
+            map["sale_order"] = new string[] { SaleQuoteRead.KindName, QuoOfOrder };
             map["arrival"] = new string[] { "purchase_order", PoOfArrival };
             map["purchase_return"] = new string[] { "arrival", ArrOfReturn, "purchase_order", PoOfArrival };
+            map["arrival_reject"] = new string[] { "arrival", ArrOfReturn, "purchase_order", PoOfArrival };
             map["purchase_invoice"] = new string[] { "purchase_in", InOfPuInvoice };
             return map;
         }

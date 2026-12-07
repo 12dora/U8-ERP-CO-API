@@ -47,11 +47,14 @@ VOUCHER_OPS: dict[str, VoucherOp] = {
     # 销售发票行税额拆分修正：单据类型固定（sale_invoice），voucher 可省。
     "tax_fix": VoucherOp((SALE_INVOICE,), ("tax_fix",), fixed=True),
     "create": VoucherOp((SALE_ORDER,), ("create",)),
-    # 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）。
-    "update": VoucherOp((SALE_ORDER, DISPATCH), ("update",)),
+    # 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）；
+    # 销售出库单（来源发货单的另收表头扩展自定义项 chdefineN；桥另查未审核、未记账、没有开票）。
+    "update": VoucherOp((SALE_ORDER, DISPATCH, SALE_OUT), ("update",)),
     "close": VoucherOp((SALE_ORDER,), ("close",)),
-    # 销售发票的 verify 是复核（cChecker），不含应收审核。
-    "verify": VoucherOp((SALE_ORDER, DISPATCH, SALE_INVOICE), ("verify", "unverify"), actions=("verify", "unverify")),
+    # 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单的是库存审核（cHandler）。
+    "verify": VoucherOp(
+        (SALE_ORDER, DISPATCH, SALE_INVOICE, SALE_OUT), ("verify", "unverify"), actions=("verify", "unverify")
+    ),
     # 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
     "arap_verify": VoucherOp((SALE_INVOICE,), ("verify",), actions=("arap_verify",), route="verify"),
     # 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；

@@ -28,6 +28,7 @@ TraceKind = Literal[
     "dispatch",
     "sale_return",
     "sale_return_apply",
+    "sale_quote",
     "sale_out",
     "sale_invoice",
     "ar_receipt",
@@ -118,11 +119,8 @@ class ReportOrderExecOut(BaseModel):
     only_open: Scalar = Field(None, description="是否只列未执行完的行")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="默认按订单 id、行 id 排序（order 为 desc 时按订单日期、订单 id、行 id 降序），每行一项：id、code、date、partner、partner_name、currency、verified、closed、"
-        "open、line_id、row_no、inv_code、inv_name、inv_std、due_date、qty、amount、nat_amount、invoiced_qty、"
-        "invoiced_amount、returned_qty；销售另有 shipped_qty、shipped_amount、out_qty、received_amount、"
-        "received_nat_amount，采购另有 arrived_qty、arrived_amount、in_qty、paid_amount、paid_nat_amount。"
-        "执行数取 U8 订单行上的累计列",
+        description="每行一项：订单头（id、code、date、partner、closed 等）、订单行（line_id、inv_code、qty、amount 等）和累计执行数；"
+        "销售与采购的执行列不同。执行数取 U8 订单行上的累计列",
     )
     next: Scalar = Field(None, description=_NEXT)
     order: Scalar = Field(None, description="桥按 desc 排序时为 desc；升序时省略")

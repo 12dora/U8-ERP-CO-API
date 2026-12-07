@@ -13,17 +13,6 @@ _QTY_MAX = 10**12
 _TEXT_KEYS = {"cbatch": 60, "cposition": 20}
 _LINE_KEYS = frozenset({"source_line_id", "quantity", *_TEXT_KEYS})
 
-# 生单明细说明里「销售出库」小节的各条（co_models_edit_help）。
-SALE_OUT_LINES_HELP = (
-    "省略 lines 时按整张发货单生成",
-    "带 lines 时收 source_line_id（发货单行 iDLsID）、quantity",
-    "另可带字符串 cbatch（批号，最长 60）、cposition（货位，最长 20）",
-    "同一发货行可以列多次、批号或货位不同（拆行），各次数量之和不超过发货数量减累计出库数量",
-    "没列出的发货行不出库",
-    "source_type=sale_return 时参照退货单生成红字（id、source_line_id 是退货单的，quantity 仍填正数，"
-    "剩余按绝对值算；批次存货的退货行没有批号时须按行给出 cbatch；货位仓由 U8 带出货位，cposition 可选）",
-)
-
 
 def _keys(row: dict) -> dict[str, object]:
     found: dict[str, object] = {}

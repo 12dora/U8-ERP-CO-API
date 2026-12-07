@@ -43,7 +43,6 @@ class VoucherAttachOut(BaseModel):
     id: Scalar = Field(None, description="单据主键")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按文件名排序：card（U8 卡片号）、file_id、name、memo、size（存在库里时的字节数，否则 null）、"
-        "stored（database 内容存在 U8 库里，file_server 只登记了文件服务器上的文件标识）。没有附件时为空数组",
+        description="按文件名排序：card、file_id、name、memo、size（字节数，不在库里为 null）、stored（database 或 file_server）。没有附件时为空数组",
     )
     truncated: Scalar = Field(None, description="超过 500 个附件时为 true，只列前 500 个")

@@ -87,7 +87,7 @@ namespace U8Co
         }
 
         // MfgGen.Delete 的来源核对：本类来源（生产订单 / 产品检验单）照旧；另放行产品不良品处理单（回退核对 "reject"）、
-        // 参照生产订单的产成品入库（"mo"）、无来源（库存）的材料出库。返回 GuardDel 用的核对类别。
+        // 参照生产订单的产成品入库（"mo"）、无来源（库存）与参照领料申请单（"app"）的材料出库。返回 GuardDel 用的核对类别。
         static string DelSource(VoucherKind kind, string have, string source)
         {
             bool product = kind.Name == "product_in";
@@ -99,7 +99,13 @@ namespace U8Co
             {
                 return "mo";
             }
-            if (have == source || (kind.Name == "material_out" && have == FreeSourceTitle))
+            // 参照领料申请单的材料出库（MaterialAppOut）：U8 删除时回退申请单行的累计出库数量，事务里核对（"app"）。
+            bool outbound = kind.Name == "material_out";
+            if (outbound && have == AppSourceTitle)
+            {
+                return "app";
+            }
+            if (have == source || (outbound && have == FreeSourceTitle))
             {
                 return "";
             }
@@ -115,6 +121,10 @@ namespace U8Co
             else if (guard == "mo")
             {
                 GuardMoUndo(at, id);
+            }
+            else if (guard == "app")
+            {
+                GuardAppUndo(at, id);
             }
         }
 

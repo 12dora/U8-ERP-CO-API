@@ -50,6 +50,7 @@ namespace U8Co
             Dictionary<string, object> spec = Spec(rule[0], rule[1], 1, max, new string[0]);
             spec["required"] = Required(CreateHead(k), CreateLine(k));
             StockCo.RedMeta(k, spec);  // 无来源采购入库表头另收布尔 red（红字退库）
+            StockSnReq.Meta(k, spec);  // 六类库存单据明细行另收 serials（序列号数组）
             return spec;
         }
 
@@ -122,6 +123,13 @@ namespace U8Co
                 return Pair(
                     delegate(string low) { return SoFields.Allowed(low, true); },
                     delegate(string low) { return SoFields.Allowed(low, false); });
+            }
+            // 销售报价单：SaleQuoteFields.Allowed。
+            if (SaleQuoteRead.Is(k))
+            {
+                return Pair(
+                    delegate(string low) { return SaleQuoteFields.Allowed(low, true); },
+                    delegate(string low) { return SaleQuoteFields.Allowed(low, false); });
             }
             if (k.Name == "purchase_order")
             {
@@ -199,15 +207,7 @@ namespace U8Co
             {
                 return SrcLessReq.RequiredHead(k);
             }
-            if (k.Name == "purchase_order")
-            {
-                return new string[] { "cvencode", "cdepcode" };
-            }
-            if (k.Name == "transfer")
-            {
-                return new string[] { "cowhcode", "ciwhcode" };
-            }
-            string[] stock = StockHead(k);
+            string[] stock = OrderHead(k) ?? StockHead(k);
             if (stock != null)
             {
                 return stock;
@@ -235,6 +235,20 @@ namespace U8Co
             return new string[] { "cdwcode", "ccode" };
         }
 
+        // 采购订单 PuFields.RequireCreate、销售报价单 SaleQuoteFields.RequiredHead、调拨单 StockDomXfer；其余 null。
+        static string[] OrderHead(VoucherKind k)
+        {
+            if (k.Name == "purchase_order")
+            {
+                return new string[] { "cvencode", "cdepcode" };
+            }
+            if (SaleQuoteRead.Is(k))
+            {
+                return (string[])SaleQuoteFields.RequiredHead.Clone();
+            }
+            return k.Name == "transfer" ? new string[] { "cowhcode", "ciwhcode" } : null;
+        }
+
         // 无来源采购入库单：StockPurIn.CheckHead；无来源销售出库单：StockSaleOut.Check。
         static string[] StockHead(VoucherKind k)
         {
@@ -245,6 +259,20 @@ namespace U8Co
             return k.Name == "sale_out" ? StockSaleOut.RequiredHead() : null;
         }
 
+        // 采购订单 PuFields.RequireCreate；采购入库单 StockPurIn.CheckLine、销售出库单、销售报价单；其余 null。
+        static string[] PlainLine(VoucherKind k)
+        {
+            if (k.Name == "purchase_order")
+            {
+                return new string[] { "cinvcode" };
+            }
+            if (k.Name == "purchase_in" || k.Name == "sale_out" || SaleQuoteRead.Is(k))
+            {
+                return new string[] { "cinvcode", "iquantity" };
+            }
+            return null;
+        }
+
         // PuFields.RequireCreate；采购入库单 StockPurIn.CheckLine。
         static string[] CreateLine(VoucherKind k)
         {
@@ -252,13 +280,10 @@ namespace U8Co
             {
                 return SrcLessReq.RequiredLine(k);
             }
-            if (k.Name == "purchase_order")
+            string[] plain = PlainLine(k);
+            if (plain != null)
             {
-                return new string[] { "cinvcode" };
-            }
-            if (k.Name == "purchase_in" || k.Name == "sale_out")
-            {
-                return new string[] { "cinvcode", "iquantity" };
+                return plain;
             }
             if (k.Name == "production_order")
             {

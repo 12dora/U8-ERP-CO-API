@@ -239,14 +239,13 @@ def test_notes_proc_openapi() -> None:
     spec = _spec()
     operation = spec["paths"][_PROC]["post"]
     assert operation["operationId"] == "coNoteProcess"
-    assert operation["summary"] == "票据处理"
-    assert operation["tags"] == ["应收应付处理"]
+    assert operation["summary"] == "处理票据"
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "write"
-    for word in ("PJJAR", "PJTAR", "PJBAR", "CLAR", "r0_code", "AR0504", "rollback", "expense_code", "PJJAP", "p0_code"):
+    for word in ("settle", "return", "处理号", "测试账套"):
         assert word in operation["description"], word
     voucher = spec["paths"][_VOUCHER]["post"]
     assert "expense_code" in CoArapProcVoucherIn.model_json_schema()["properties"]
-    assert "PJTAR" in voucher["description"]
-    assert "PJJAR" in spec["paths"][_CANCEL]["post"]["description"]
-    assert "CLAP" in spec["paths"][_CANCEL]["post"]["description"]
-    assert "test_account_only" in voucher["description"]
+    assert voucher["x-u8co-access"] == "write"
+    assert "测试账套" in voucher["description"]
+    assert spec["paths"][_CANCEL]["post"]["x-u8co-access"] == "write"

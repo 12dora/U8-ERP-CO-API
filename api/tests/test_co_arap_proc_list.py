@@ -145,10 +145,10 @@ def test_proc_list_is_read_only_and_gated() -> None:
 def test_proc_list_openapi() -> None:
     spec = _spec()
     operation = spec["paths"][_PATH]["post"]
-    assert operation["summary"] == "应收应付处理记录"
+    assert operation["summary"] == "查询处理记录"
     assert operation["operationId"] == "coArapProcessList"
-    assert operation["tags"] == ["应收应付处理"]
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "read"
     assert "权限：只读" in operation["description"]
-    assert "IDENT_CURRENT" in operation["description"]
+    assert "事件源" in operation["description"]
     assert set(_enum(spec, "CoArapProcListIn", "flag")) == {"AR", "AP"}

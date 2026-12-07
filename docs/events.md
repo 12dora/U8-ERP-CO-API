@@ -64,7 +64,7 @@
 
 ### 审批流
 
-质量单据走 U8 审批流时，审批可能在 U8 客户端、U8 移动端，或经本项目的 `workflow/*` 接口完成。上层应用（例如消息平台的待办）订阅 `workflow` 事件，就能及时知道哪张单据进入审批、换了审核人、审批结束，再按 `type` + `id` 调 `workflow/state` 取待办人（`pending`）去建或撤自己的待办（见 `api-reference.md` 的审批流一节）。
+质量单据走 U8 审批流时，审批可能在 U8 客户端、U8 移动端，或经本项目的 `workflow/*` 接口完成。上层应用（例如消息平台的待办）订阅 `workflow` 事件，就能及时知道哪张单据进入审批、换了审核人、审批结束，再按 `type` + `id` 调 `workflow/state` 取待办人（`pending`）去建或撤自己的待办（见 [审批流](ref/quality/workflow.md#integration)）。
 
 | 字段 | 内容 |
 | --- | --- |
@@ -434,10 +434,11 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
   | `ia_adjust` | 入库调整单 `IA1001` / 列表 `IA02040201`，或出库调整单 `IA1004` / 列表 `IA02040301` |
   | `inventory_price_adjust` | `SA03120202` 或列表 `SA0312020301` |
   | `sale_return_apply` | `SA03250104` 或列表 `SA03250201` |
+  | `sale_quote` | `SA03000101` 或列表 `SA03000201` |
   | `archives` 中的货位、收发类别、本单位开户银行、行业分类 | `AS030Q`、`AS016Q`、`AS013Q`、`AS050Q` |
   | `arap_process`（`arap/process/list`） | `AR0807`、`AR060107`、`AR0503` 之一（应付同理）；读不到时看不到的批次可能被当作已取消 |
 
-- **部分类型的增量规则。** 来料、产品、其他报检单和其他检验单没有审批流，不发 `workflow`。采购结算单（`purchase_settle`）没有审核，只发新增、修改、删除；增量按表头 `psufts`、表体 `psdufts` 较大者，存货核算处理结算成本（表体 `bAccount` 回写）也算修改。货位调整单（`position_adjust`，表 `AdjustPVouch`）、出入库调整单（`ia_adjust`，表 `JustInVouch`）、存货调价单（`inventory_price_adjust`，表 `SA_InvPriceJustMain`）、退货申请单（`sale_return_apply`，表 `SA_ReturnsApplyMain`）只按表头 `ufts` 增量。出入库调整单的 `verified` 表示表体每行都已记账；记账只改表体、不改表头时不会触发 `verified`（期末处理自动生成的调整单是新增，照常发 `created`）。退款单（`ar_refund`、`ap_refund`）的事件同收付款单。
+- **部分类型的增量规则。** 来料、产品、其他报检单和其他检验单没有审批流，不发 `workflow`。采购结算单（`purchase_settle`）没有审核，只发新增、修改、删除；增量按表头 `psufts`、表体 `psdufts` 较大者，存货核算处理结算成本（表体 `bAccount` 回写）也算修改。货位调整单（`position_adjust`，表 `AdjustPVouch`）、出入库调整单（`ia_adjust`，表 `JustInVouch`）、存货调价单（`inventory_price_adjust`，表 `SA_InvPriceJustMain`）、退货申请单（`sale_return_apply`，表 `SA_ReturnsApplyMain`）、销售报价单（`sale_quote`，表 `SA_QuoMain`）只按表头 `ufts` 增量。出入库调整单的 `verified` 表示表体每行都已记账；记账只改表体、不改表头时不会触发 `verified`（期末处理自动生成的调整单是新增，照常发 `created`）。退款单（`ar_refund`、`ap_refund`）的事件同收付款单。
 - **版本搭配。** 先升级桥，再升级事件服务：版本较低的桥不认识的类型每轮报错，其他类型不受影响。状态库版本与程序不符时拒绝启动（报「状态库版本 N 与程序（M）不符」）；回退程序前先停服务、备份状态库。
 - **负载。** 空闲时每轮每种单据一次列表调用；删除扫描每种单据按 `page_limit` 翻页，读的都是桥的只读线程池。附加数据源每轮（`poll_interval_seconds`）还有：
   - 应收应付处理：每侧一次增量（取水位、`IDENT_CURRENT`、读 `GL_mend`、列明细），再每个摘要期间一次摘要（未结账期间数 + 1）。每次摘要按期间扫一遍往来明细（`Ar_Detail` / `Ap_Detail`，排除单据审核行的条件用不上索引）、再读一次往来单位和 `GL_mend`；4 个未结账期间时每轮约 20 次明细表扫描，表随年度增长。

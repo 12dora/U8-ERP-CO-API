@@ -1,0 +1,209 @@
+---
+title: 采购退货单
+summary: 向供应商退货的红字到货单，参照到货单或采购订单生成。
+types: purchase_return
+---
+
+采购退货单（`purchase_return`）是红字到货单，与[到货单](arrival.md)同表，类型分开。
+
+用 `purchase_return` 读到蓝字到货单 400 `bad_request`，`detail.reason` 为 `type_mismatch`，`detail.type` 是它实际所属的类型。列表、搜索、附件同此条件。
+
+请求里数量一律填正数，接口写成负数；修改用的行主键 `line_id` 是 `Autoid`。采购退货单没有关闭、打开。
+
+## 读取 {#load}
+
+按主键读取采购退货单的表头、表体和审核状态。
+
+```op
+POST vouchers/load
+type: purchase_return
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000125}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "code": "0000000125",
+ "head": {"cvencode": "V900001", "cdepcode": "D901", "ddate": "2026-01-17"},
+ "lines": [{"cinvcode": "I0001", "iquantity": "-2"}],
+ "state": {"verified": false, "verifier": "", "verified_at": ""}}
+```
+
+- 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
+
+## 列表 {#list}
+
+按条件分页列出采购退货单表头。
+
+```op
+POST vouchers/list
+type: purchase_return
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "filter": {"ven_code": "V900001"}, "limit": 100}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return",
+ "items": [{"id": 1000125, "code": "0000000125", "doc_date": "2026-01-17", "ven_code": "V900001",
+            "verified": false, "red": true}],
+ "next": null, "watermark": "0000000000a1b2c3"}
+```
+
+- 只列 `iBillType=1` 的到货单，`red` 取 `bNegative`，附加列同到货单。过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。
+
+## 新增（无来源） {#create}
+
+不挂到货单和订单，直接新增一张未审核的红字到货单。参照生成用[参照生单](#generate)。
+
+```op
+POST vouchers/create
+type: purchase_return
+```
+
+<!-- fields create -->
+
+| 项 | 规则 |
+| --- | --- |
+| 必填 | 表头 `cvencode`；行 `cinvcode`、大于 0 的 `iquantity`（填正数，接口写负数、件数和金额，单价为正） |
+| 名单 | 同[到货单](arrival.md#create)：部门、价税、币种和存货规则相同 |
+| 选项 | 不受「普通业务必有订单」（`PU.bPTHavePO`）限制，该选项打开时也可新增 |
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return",
+ "head": {"cvencode": "V900001", "cdepcode": "D901", "ddate": "2026-01-17"},
+ "lines": [{"cwhcode": "W01", "cinvcode": "I0001", "iquantity": 2, "ioritaxcost": 113}]}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "code": "0000000125",
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- 没有来源，不回写；表头 `bneedbill` 取 U8 模板缺省。已发布审批流时 409。
+- 保存后在同一事务里核对表头 `iBillType=1`、`bNegative=1`，行 `iCorId=0`、`iPOsID=0`、数量为负，不符回滚并 409 `u8_rejected`。
+- 通用规则见[新增](../../guide/vouchers.md#create)和[无来源新增](../../guide/vouchers.md#sourceless)。
+
+## 参照生单（来源：到货单、采购订单） {#generate}
+
+参照已审核的蓝字到货单（缺省）或采购订单，生成一张未审核的采购退货单。
+
+```op
+POST vouchers/generate
+type: purchase_return
+```
+
+<!-- params -->
+
+<!-- fields generate arrival -->
+
+<!-- fields generate purchase_order -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000124,
+ "lines": [{"source_line_id": 1000789, "quantity": 2}]}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "code": "0000000125", "source_type": "arrival", "source_id": 1000124,
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+| 来源 | `source_type` | `id` | `source_line_id` | 剩余可退数量 |
+| --- | --- | --- | --- | --- |
+| 蓝字到货单 | `arrival`（缺省） | 到货单 `ID` | 原到货行 `Autoid` | `iQuantity - isnull(fRetQuantity,0)` |
+| 采购订单 | `purchase_order` | 订单 `POID` | `PO_Podetails.ID` | `isnull(iArrQTY,0)`（U8 退货时已从累计到货中扣减） |
+
+- `lines` 1 到 200 行，只收 `source_line_id` 和 `quantity`（正数）；表头同到货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
+- 来源须已审核、未关闭、普通采购；参照到货单时须是蓝字，否则 409「来源须为蓝字到货单」。超过可退数量 409「超过可退货数量」。
+- 浮动换算率或带自由项的来源行 409。有订单行时，同一订单行上本单退货合计不能超过订单行 `iArrQTY`，否则 409「超过采购订单行可退货数量」；可退数量在事务里加锁重读。
+- 保存后核对来源的累计退货数和订单累计到货数已按本次数量回写，不符回滚并 409 `u8_rejected`；删除退货单时回退。
+- 采购类型、币种取自来源，来源上没有采购类型时取默认采购类型，没有币种时取本位币。通用规则见[参照生单](../../guide/vouchers.md#generate)。
+
+## 修改 {#update}
+
+修改未审核采购退货单，只能缩减：不能新增行，数量只能减少。
+
+```op
+POST vouchers/update
+type: purchase_return
+```
+
+<!-- fields update -->
+
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000125,
+ "lines": [{"op": "update", "line_id": 1000790, "iquantity": 1}]}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "code": "0000000125",
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- 数量按绝对值比较，请求写正数，接口写负数。已报检或已入库 409 `state_mismatch`。
+- 改数量后核对回写：原到货行 `fRetQuantity`，订单行 `fPoRetQuantity`、`iArrQTY`。生单来的单据共同的修改规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。
+
+## 删除 {#delete}
+
+删除一张未审核、尚未报检或入库的采购退货单。
+
+```op
+POST vouchers/delete
+type: purchase_return
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000125}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "deleted": true}
+```
+
+- U8 删除时回退来源行累计退货数和订单行累计退货、累计到货；接口在同一事务里核对，未回退则回滚并 409 `u8_rejected`。
+
+## 审核与弃审 {#verify}
+
+审核或弃审采购退货单。
+
+```op
+POST vouchers/verify
+type: purchase_return
+action: verify, unverify
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000125, "action": "verify"}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000125, "action": "verify",
+ "verified_by": "op001", "verified_at": "2026-01-17 09:00:00"}
+```
+
+- `id` 不是采购退货单（`iBillType` 不为 1）400「不是采购退货单」。
+- 弃审时已报检或已入库 409 `state_mismatch`。成功判定和回读见[审核](../../guide/vouchers.md#verify)。
+
+<details markdown="1"><summary>U8 实现</summary>
+
+- 表同到货单（`PU_ArrivalVouch` / `PU_ArrivalVouchs`），登录子系统 `PU`，组件 `VoucherCO_PU`。审核、弃审与到货单是同一组方法（`ConfirmArr` / `CancelconfirmArr`），`Init` 用红字参数。
+- 无来源新增：`Init` 用 `bPositive=false`、`sBillType="1"`（同参照到货单生成采购退货单），表头 `ibilltype=1`、`bnegative=1`、不写 `cpocode`，表体不写 `icorid` / `iposid` / `cordercode`。
+- 参照生单：表头 `iBillType=1`、`bNegative=1`、`iVTid=8169`；参照到货单时新行 `iCorId` 是原行 `Autoid`，有订单行时带 `iPOsID`、`cordercode`；参照订单时带 `iPOsID`、`cordercode`。单价取原到货行或订单行。
+- 可退数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读。
+- 生单回写核对：参照到货单时原到货行 `fRetQuantity` 加、订单行 `fPoRetQuantity` 加、`iArrQTY` 减本次数量；参照订单时订单行 `fPoRetQuantity` 加、`iArrQTY` 减。
+- 锁键：与到货单共用编号，两者的生单互相串行（`new:arrival`、`new:purchase_return`）。
+- 红字入库（`purchase_in` 参照采购退货单）见[采购入库单](../stock/purchase-in.md)。
+
+</details>

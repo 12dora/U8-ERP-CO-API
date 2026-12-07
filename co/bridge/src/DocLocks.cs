@@ -128,10 +128,11 @@ namespace U8Co
 
         // 质量单据、采购结算单的删除另锁 "new:<kind>"。销售出库单删除同样：删除会退回来源发货 / 退货行的累计出库数量，
         // 要与参照发货单 / 退货单生成销售出库（持 "new:sale_out"）串行，否则生单读到的基线会被并发删除改掉。
+        // 材料出库单删除同理：会退回领料申请单行的累计出库数量，与参照领料申请单生成材料出库（持 "new:material_out"）串行。
         static bool DeleteLocksNew(VoucherKind type)
         {
             return QmSpec.Handles(type) || QmRejSpec.Handles(type) || QmOthSpec.Handles(type) || PuSettleReq.Handles(type)
-                || (type != null && type.Name == "sale_out");
+                || (type != null && (type.Name == "sale_out" || type.Name == "material_out"));
         }
 
         // 不按单据类型分的路由；返回 null 表示不是这类路由。
@@ -420,7 +421,8 @@ namespace U8Co
             }
             // 采购退货单与到货单同表、共用卡片 26 的编号：两边生单互锁 "new:arrival" / "new:purchase_return"。
             // 所有采购退货生单都持 "new:purchase_return"，参照到货单与参照订单的退货因此串行；订单行、到货行另在事务里加行锁重读。
-            if (kind == "purchase_return" || kind == "arrival")
+            // 到货拒收单同表同编号，同样持这两把锁。
+            if (kind == "purchase_return" || kind == "arrival" || kind == PuRet.RejectKind)
             {
                 return new string[] { Key(SourceName(item), item.Id), "new:arrival", "new:purchase_return" };
             }

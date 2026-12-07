@@ -26,38 +26,8 @@ Dept = Annotated[
 ]
 
 PERSON_SALESPERSON_HELP = op_doc(
-    "设置或取消人员的业务员身份（U8「设置业务员」）。",
-    (
-        "用法",
-        (
-            "code 是人员编码，salesperson 为 true 设为业务员、false 取消",
-            "设为业务员须有业务部门：dept 缺省取人员档案的部门；valid_date 是业务员有效日期（yyyy-MM-dd），缺省取登录日期",
-            "expect 为调用方认为的当前是否业务员；省略则不校验",
-            "dry_run 为 true 时只校验，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "走人员档案的 EAI 修改，U8 自己提交；写后回读人员档案的业务员标志和业务员档案是否存在",
-            "取消业务员会删除业务员档案；已在总账辅助核算中使用的人员 U8 拒绝取消",
-            "当前已是请求的状态时成功返回 changed:false，不调用 U8",
-            "操作员须有设置业务员权限（AS020T）；人员须在数据权限内，设为业务员时业务部门也须在部门权限内",
-            "锁键 arc:person:<人员编码>、arc:write",
-            "写入分类 (archives, person_salesperson)：放行 archives/update 不连带放行本路由；只读账套上返回 403 account_read_only",
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：人员不存在",
-            "409 state_mismatch：expect 与当前不符（error.detail.current.salesperson 是当前值）",
-            "409 dept_required：设为业务员但没有可用的业务部门",
-            "409 dept_invalid：业务部门不存在或不是末级",
-            "409 u8_rejected：U8 拒绝，例如取消时人员已在总账辅助核算中使用",
-            "504 outcome_unknown：写后回读不一致，先 archives/get 核对再决定是否重试",
-        ),
-    ),
+    "设置或取消人员的业务员身份（U8「设置业务员」）。"
+    "设为业务员须有业务部门（dept 缺省取人员档案的部门）；已在总账辅助核算中使用的人员不能取消。"
 )
 
 

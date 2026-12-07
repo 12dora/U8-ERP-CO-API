@@ -186,7 +186,7 @@ def test_models_texts_are_filled() -> None:
     for text in texts:
         assert text.strip()
     for doc in (RECEIPTS_PAYMENTS_DOC, NOTES_DUE_DOC, CASH_FLOW_DOC):
-        assert "**用法**" in doc and "**规则**" in doc
+        assert len(doc) <= 200
 
 
 # ---------- 路由 ----------
@@ -269,9 +269,9 @@ _REJECTS = (
 )
 
 _OPENAPI = {
-    "receipts_payments": ("收付款汇总", "coReportReceiptsPayments"),
-    "notes_due": ("到期票据", "coReportNotesDue"),
-    "cash_flow": ("现金流量统计", "coReportCashFlow"),
+    "receipts_payments": ("汇总收付款", "coReportReceiptsPayments"),
+    "notes_due": ("列出到期票据", "coReportNotesDue"),
+    "cash_flow": ("统计现金流量", "coReportCashFlow"),
 }
 
 _MINIMAL = {

@@ -17,6 +17,9 @@ namespace U8Co
     // （四张质量单据之一）、写入分类 op 是 workflow；submit、withdraw、return、abandon、resubmit 仍拒绝。
     // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff 或 arap/voucher、写入分类是 (arap, op)、核销看请求体 receipt.type，
     // 制单看请求体 type（合并制单 ids 每一项的 type）等于规则的 voucher；自动核销、取消核销、取消制单和其它 arap 路由仍拒绝。
+    // 制单带 with_arap_verify: true 时还必须是预演（dry_run），且同一个请求（账套、操作员、caller_trust）对该单据类型单独发
+    // vouchers/verify action=arap_verify 也会被某条 vouchers/arap_verify 规则放行（两条的 operators、callers 规则可以不同），
+    // 两条都命中才放行（PreAuditAsk）。
     // 登录前在 WriteClassGate.Pre（账套名单之后、解密之前，先于写入策略）
     // 查，入队后在 WriteClassGate.Post（登录 U8 之前）再查一次。
     // callers 规则（按调用系统放行，type=vouchers 的 CallerOps、type=workflow 或 type=arap，ConfigRulesReadOnly.CallerAllowed）：账套对上、请求体 caller_trust（API 发来的已验签信任项 name，IdemReq.TrustField，已在
@@ -101,10 +104,20 @@ namespace U8Co
             throw Refused();
         }
 
-        // 命中种类：operator 优先于 caller（与 API match_of 一致）；都不命中为 null。
+        // 命中种类：operator 优先于 caller（与 API match_of 一致）；都不命中为 null。制单带 with_arap_verify: true 时，
+        // 还必须是预演，且它先做的应收审核（PreAuditAsk）单独发也会放行，否则为 null。审计 read_only_match 记制单那条的种类：放行的写入是制单，
+        // 审核那条只是它预演的前置条件，不另记（与 API 一致）。
         static string Matches(BridgeConfig cfg, Ask ask)
         {
             ReadOnlyExceptionRule[] rules = cfg == null ? null : cfg.ReadOnlyExceptions;
+            string found = Best(rules, ask);
+            Ask pre = found == null ? null : PreAuditAsk(ask);
+            return pre != null && (!ask.DryRun || Best(rules, pre) == null) ? null : found;
+        }
+
+        // 逐条规则看账套、身份和路由：operator 优先于 caller；都不命中为 null。
+        static string Best(ReadOnlyExceptionRule[] rules, Ask ask)
+        {
             if (rules == null || ask == null)
             {
                 return null;
@@ -122,6 +135,30 @@ namespace U8Co
             return found;
         }
 
+        // 制单带 with_arap_verify: true 时，它先做的审核写成单独的 vouchers/verify action=arap_verify 请求：
+        // 同账套、操作员、caller_trust，写入分类 (该单据类型, verify)，请求体只有 type 与 action。别的请求为 null。
+        static Ask PreAuditAsk(Ask ask)
+        {
+            string kind = ReadOnlyArapOps.PreAuditKind(ask.Path, ask.Body);
+            if (kind == null)
+            {
+                return null;
+            }
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["type"] = kind;
+            body["action"] = ReadOnlyVoucherOps.ArapVerify;
+            Ask pre = new Ask();
+            pre.Acc = ask.Acc;
+            pre.User = ask.User;
+            pre.Trust = ask.Trust;
+            pre.Type = kind;
+            pre.Op = "verify";
+            pre.Path = ReadOnlyVoucherOps.Root
+                + ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(ReadOnlyVoucherOps.ArapVerify));
+            pre.Body = body;
+            return pre;
+        }
+
         static Ask AskOf(string acc, string user, WriteRequestInfo info, Dictionary<string, object> body, string trust)
         {
             Ask ask = new Ask();
@@ -133,6 +170,7 @@ namespace U8Co
             ask.Path = info == null ? null : info.Path;
             ask.Archive = body == null ? null : Requests.Field(body, "archive") as string;
             ask.Body = body;
+            ask.DryRun = info != null && info.DryRun;
             return ask;
         }
 
@@ -380,6 +418,8 @@ namespace U8Co
             public string Path;
             public string Archive;
             public Dictionary<string, object> Body;
+            // 预演（WriteRequestInfo.DryRun：DryRunReq 已从请求体取走 dry_run）；制单带 with_arap_verify 时必须为 true。
+            public bool DryRun;
         }
     }
 }

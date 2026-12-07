@@ -17,7 +17,7 @@ namespace U8Co
         public string[] Ledgers;
         public bool Restore;
         public bool FlagDelete;
-        // 红票对冲（9N）：余额加回的符号与 9I / 9J 相反（处理行的借+贷取负，见 ArapRedRule），发票累计按处理行原样加回
+        // 红票对冲（9N）：应收应付单按表头金额 iAmount_f 的符号加回 |借+贷|（ProcCancelSql.BillRedSql），发票累计按处理行原样加回
         // （ArapUnwriteoffBill 按处理方式选 ArapRedSql 的取数）；收付款单（48 / 49）的 9N 不支持（规则未经实测）。
         public bool Negate;
         // 票据处理（9A 结算 / 9D 贴现 / 9E 背书 / 9C 退回，PJJ / PJT / PJB / CL）：另走 NotesUndo（票据处理行 AP_Note_Sub、

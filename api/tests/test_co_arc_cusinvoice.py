@@ -203,14 +203,9 @@ def test_dry_run_is_forwarded_as_validate(path: str, make) -> None:
 def test_openapi_lists_the_writes() -> None:
     paths = _spec()["paths"]
     words = {
-        _ADD: ("sa_invoicecustomers", "AS011", "customer_invoice_company_add", "invoice_company_taken", "pubufts"),
-        _DELETE: (
-            "customer_invoice_company_delete",
-            "invoice_company_is_default",
-            "invoice_company_not_found",
-            "bdefault",
-        ),
-        _DEFAULT: ("customer_invoice_company", "bdefault", "invoice_company_invalid", "customer_ufts"),
+        _ADD: ("开票单位", "default"),
+        _DELETE: ("开票单位", "bdefault"),
+        _DEFAULT: ("开票单位", "bdefault", "changed=false"),
     }
     for path, _make, _op, summary, operation_id in _WRITES:
         post = paths[path]["post"]

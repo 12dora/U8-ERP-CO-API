@@ -9,44 +9,15 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_edit_pins import refuse_change_pins
 from u8co_api.co_models_edit import CoUpdateIn
 
 CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order")
 REASON_MAX = 120
 
-CHANGE_HELP = op_doc(
-    "变更已审核的发货单、销售订单、采购订单，保存后单据仍为已审核。",
-    (
-        "用法",
-        (
-            "请求体同 vouchers/update：head、lines 至少一个非空，行 op 为 add、update、delete，可改字段与修改相同，"
-            "但发货单表头扩展自定义项 chdefineN 不收（400 不能修改字段）",
-            "发货单可以增加数量；新增行的规则同修改",
-            "reason 只有发货单可填（1 到 120 字），写入变更原因；销售订单、采购订单填写返回 400",
-            "未审核的单据用 vouchers/update 修改",
-            "单据锁、幂等键、预演（rollback）同 vouchers/update",
-        ),
-    ),
-    (
-        "限制",
-        (
-            "关闭、他人锁定、审批流控制的单据不能变更；要改或删的行已关闭时不能变更",
-            "采购订单：改后的数量不能小于该行已到货、已入库、已开票数量中的最大值，有这些数量的行不能删除",
-            "不写变更历史表（U8 的变更历史选项未开启时客户端也不写）",
-            "写入分类 (单据类型, change)：放行 update 不连带放行变更",
-        ),
-    ),
-    (
-        "错误",
-        (
-            "409 state_mismatch：单据未审核（请用修改）、已关闭、行已关闭，或采购订单数量低于已到货 / 已入库 / 已开票",
-            "409 u8_rejected：U8 拒绝保存，如发货单数量小于已出库、销售订单数量小于已发货；或保存后单据不再是已审核",
-            "409 workflow_enabled：单据在审批流中",
-            "504 outcome_unknown：U8 已保存但回读失败，先读取核对再决定是否重试",
-        ),
-    ),
+CHANGE_HELP = (
+    "变更已审核的发货单、销售订单、采购订单，保存后仍为已审核。"
+    "请求体同 vouchers/update（发货单表头 chdefineN 除外）；未审核单据用 update，已关闭、他人锁定或审批流中的单据返回 409。"
 )
 
 

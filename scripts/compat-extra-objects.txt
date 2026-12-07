@@ -26,3 +26,8 @@ AP_CtrlCodeSet Ap_SStyleCode
 CustomerClass DistrictClass TradeClass EX_Nation EX_Port ShippingChoice VendorClass CusInvContrapose Inventory_Sub
 v_aa_hr_hi_person v_BOM_BomParent CustomerBank VendorBank MaterialAppVouch SA_SettleVouchs
 GL_bfreq GL_VouchDraft dsigns Bank
+# 序列号明细表与序列号组件用的单据视图（StockSn 的登记，StockSnRead / StockSnSave / StockSnDel 拼进 SQL）
+ST_SNDetail_PUIN ST_SNDetail_OtherIN ST_SNDetail_OtherOut ST_SNDetail_PROIN ST_SNDetail_SaleOut ST_SNDetail_Tran
+V_ST_SNRdrecord01 V_ST_SNRdrecord08 V_ST_SNRdrecord09 V_ST_SNRdrecord10 V_ST_SNRdrecord11 V_ST_SNRdrecord32
+V_ST_SNRdrecords01 V_ST_SNRdrecords08 V_ST_SNRdrecords09 V_ST_SNRdrecords10 V_ST_SNRdrecords32 V_ST_SNRdreCords_MA
+V_ST_SNTransVouch V_ST_SNTransVouchs

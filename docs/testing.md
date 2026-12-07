@@ -274,3 +274,9 @@ $RUN co.e2e.session close --keep               # 核对无误后保留造数结�
 - 桥回 404（旧版桥没有这条路由）记 N/A；其余 HTTP 错误（含操作员不是账套主管的 403）记 FAIL。
 - 任何通道都能跑，用例本身不依赖测试数据。分片表顶层的 `everywhere` 列了它，每条通道都跑一遍，所以每条通道都校验桥的 COM 签名。显式选用例时（`--cases`）与所有要登录的用例一样须同时列 `health,login`（如 `--cases health,login,compat`），不会自动补；只列 `compat` 会因登录未成功而 SKIP。
 - 观察型用例：PASS 时报告里保留 `summary`、各范围状态和差异总数，不只是用例标题。`--changed-since` 在改了桥的 `Compat*.cs`、`Sig*.cs`，客户端、API 的兼容性自检文件时选中它。
+
+## 5. 文档站点构建 {#docs-site}
+
+文档站点由 `scripts/docs/build-api-site.sh [目录]` 生成，缺省 `dist/api-site/`：先离线导出 `openapi.json`，再由 `scripts/docs/build_site.py`（实现在 `scripts/docs/docsite/`）按 `docs/nav.json` 渲染页面；模板和样式在 `docs/site/`，全部本地，不用 Scalar 或其他前端框架。产物：每页的 `.html` 和 Markdown 原文、`llms.txt`、`catalog.json`、`search-index.json`、`404.html`、`robots.txt`。环境变量 `SITE_URL`（站点根地址）给出时另生成 `sitemap.xml` 并写入 canonical 等绝对地址，`REPO_URL`（仓库地址）给出时指向仓库文件的链接指向仓库；都不给时省略这些内容。页面不访问任何 CDN、字体或统计服务，CSP 只允许同源。页面里有坏链接、坏锚点、未知路由或生成器标记缺数据时构建失败。
+
+`.github/workflows/api-docs.yml` 在 main 分支上 `api/`、`docs/`、`README.md`、`llms.txt`、`scripts/docs/` 有改动时（或手动触发）构建，上传工作流制品 `api-reference`（保留 30 天）。GitHub Pages 可选：仓库可见性为公开、且设置里 Pages 的来源选 GitHub Actions 时另行部署。

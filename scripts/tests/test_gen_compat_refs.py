@@ -67,7 +67,8 @@ KNOWN_CONCAT_SITES = {
     "SqlRead.cs": 3,
     "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 3, "StockCoDown.cs": 3, "StockDom.cs": 1,
     "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcSale.cs": 2, "StockGen.cs": 3, "StockGenSale.cs": 2,
-    "StockMisc.cs": 2, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "UapRun.cs": 1, "UapTable.cs": 12,
+    "StockMisc.cs": 2, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "StockSnRead.cs": 2,
+    "StockSnSave.cs": 4, "UapRun.cs": 1, "UapTable.cs": 12,
     "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 1, "VoucherSearchSql.cs": 2,
     "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "VoucherViewSql.cs": 2, "WfSql.cs": 1,
 }

@@ -129,7 +129,7 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 5. **测试。**
    - API、客户端的离线测试：正文形状、字段校验、拒绝路径。
    - 在测试账套上按 `docs/testing.md` 验证：至少一条正向、一条拒绝；能预演的再验证预演前后单据和来源累计数都没有变化；删除新建的单据并确认来源累计数回到原值。
-6. **文档。** `docs/api-reference.md`（路由、字段、错误码）、`docs/u8-notes.md`（观察到的 U8 行为）、必要时 `docs/limitations.md`，以及 `CHANGELOG.md`：在最新版本之上的 `## [Unreleased]` 一节（没有时新建）里按「新增」「变更」「修复」分类记录。
+6. **文档。** `docs/ref/<模块>/<页面>.md` 里该单据（或档案、报表）页的操作卡片（`op` 块、字段标记、示例；格式见 `docs/ref/` 现有页面，覆盖测试 `api/tests/test_docs_coverage.py` 要求每个接口都有卡片）、新错误码写进 `docs/guide/errors.md`、`docs/u8-notes.md`（观察到的 U8 行为）、必要时 `docs/limitations.md`，以及 `CHANGELOG.md`：在最新版本之上的 `## [Unreleased]` 一节（没有时新建）里按「新增」「变更」「修复」分类记录。
 
 ## 7. 拉取请求
 

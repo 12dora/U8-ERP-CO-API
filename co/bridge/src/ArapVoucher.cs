@@ -24,14 +24,24 @@ namespace U8Co
             VoucherAsk ask = ArapVoucherReq.Parse(ctx.Item.Body);
             PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherKey(ask.Flag, false));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
-            VoucherPlan plan = Prepare(ctx, ask, rule, GlState.LoginYear(ctx));
+            PreAudit pre = ArapVoucherPreAudit.Open(ctx, ask);
+            VoucherPlan plan;
+            try
+            {
+                plan = Prepare(ctx, ask, rule, GlState.LoginYear(ctx), pre);
+            }
+            finally
+            {
+                ArapVoucherPreAudit.Close(pre);
+            }
             ArapVoucherSave.Save(ctx, plan);
             ArapVoucherSave.Identify(ctx, plan);
             Finish(ctx, plan);
             return Readback(ctx, plan);
         }
 
-        static VoucherPlan Prepare(WorkContext ctx, VoucherAsk ask, PermRule rule, int loginYear)
+        // pre 非空（只在预演）：读单据之前先在同一事务里对未审核的发票做审核登记（ArapVoucherPreAudit），随预演一起回滚。
+        static VoucherPlan Prepare(WorkContext ctx, VoucherAsk ask, PermRule rule, int loginYear, PreAudit pre)
         {
             object conn = ctx.Conn;
             bool open = false;
@@ -40,6 +50,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
+                ArapVoucherPreAudit.Sign(ctx, pre, ask);
                 List<VoucherDoc> docs = Docs(ctx, ask, rule);
                 string date = ask.Date.Length > 0 ? ask.Date : ArapVoucherDoc.LastDate(docs);
                 foreach (VoucherDoc doc in docs)
@@ -203,7 +214,8 @@ namespace U8Co
     }
 
     // 响应：{ok, acc, flag, type, id, code, bills:[{type, id, code, vouch_type}], pz_id, making_system,
-    // voucher:{year, period, sign, no, num, date}, lines:[...]}。type / id / code 是第一张单据（合并制单时全部单据见 bills）。
+    // voucher:{year, period, sign, no, num, date}, lines:[...]}，销售发票另有 income_lines（ArapVoucherIncome.View）。
+    // type / id / code 是第一张单据（合并制单时全部单据见 bills）。
     internal static class ArapVoucherView
     {
         internal const string LineSql = "select convert(varchar(6), inid) as inid, ccode, isnull(cdigest,N'') as cdigest, "
@@ -237,6 +249,10 @@ namespace U8Co
             body["making_system"] = plan.MakingSystem;
             body["voucher"] = voucher;
             body["lines"] = lines;
+            if (plan.Doc.Ask.Kind == "sale_invoice")
+            {
+                body["income_lines"] = ArapVoucherIncome.View(plan);
+            }
             return body;
         }
 

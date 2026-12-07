@@ -141,9 +141,9 @@ def test_writeoffs_are_read_only_and_gated() -> None:
 def test_writeoffs_openapi() -> None:
     spec = _spec()
     operation = spec["paths"][_PATH]["post"]
-    assert operation["summary"] == "核销记录"
+    assert operation["summary"] == "列出核销记录"
     assert operation["operationId"] == "coReportArapWriteoffs"
     assert operation["tags"] == ["报表"]
     assert "权限：只读" in operation["description"]
-    assert "cancellable" in operation["description"]
+    assert "cancellable" in spec["components"]["schemas"]["ReportWriteoffsOut"]["properties"]["items"]["description"]
     assert set(_enum(spec, "ReportWriteoffsIn", "flag")) == {"AR", "AP"}

@@ -1,0 +1,558 @@
+---
+title: 单据通用规则
+summary: 读取、列表、查询、新增、修改、删除、审核、关闭、生单、变更的通用规则，适用于所有单据类型。
+---
+
+`vouchers/*` 路由用请求体的 `type` 区分单据类型，同一路由对所有类型的请求和响应形状相同。各单据的字段、前置条件和特例见[接口目录](matrix.md)对应页；本页只写所有类型共有的规则。
+
+- 每个类型支持哪些操作见[支持总览](matrix.md)。`type` 不在路由的支持名单里是 400「单据类型无效」。
+- 写路由都支持[预演](writes.md#dry-run)和[幂等键](writes.md#idempotency)。接口的写入由 U8 业务组件完成，状态和权限按 U8 规则校验。
+- 写入结果不明时返回 504 `outcome_unknown`：操作可能已经生效，先读取核对，再决定是否重试，见[错误码](errors.md)。
+- 修改时的行主键是 `line_id`，生单时来源行的行主键是 `source_line_id`；两者是同一列，每个类型的行主键列写在它的接口页上。
+- 写入策略可能在登录 U8 之前拒绝任何写路由，见[写入策略](writes.md#policy)。
+
+## 读取 {#load}
+
+按类型和主键读取一张单据的表头、表体和审核状态。
+
+```op
+POST vouchers/load
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123",
+ "head": {"ccuscode": "C900001", "cdepcode": "D901", "ddate": "2026-01-15"},
+ "lines": [{"isosid": "1000456", "cinvcode": "I0001", "iquantity": "10"}],
+ "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-15"}}
+```
+
+响应键：
+
+| 键 | 说明 |
+| --- | --- |
+| `type`、`id`、`code` | 类型、主键、单据号 |
+| `head` | 表头。值是 U8 存成的字符串，空值省略；二进制列（含 `ufts`）用十六进制 |
+| `lines` | 表体，每行同样是字符串字典。超过 500 行时只返回前 500 行，并带 `lines_truncated: true` |
+| `state` | `verified`、`verifier`、`verified_at`；有关闭状态的类型另有 `closed`。各类型另带的状态键见各接口页 |
+
+- 个别类型另带键，如检验单和不良品处理单的审批状态 `wf`、报检单的来源 `source`、生产订单的子件 `allocations`，见各接口页。
+- 采购入库、其他入出库、产成品入库、材料出库、销售出库、调拨单的每行另带 `serials`（该行的序列号，没有为 `[]`），见[序列号](#serials)。
+- 有字段权限的字段无权查看时值为 null，列入 `masked_fields`，见 [U8 权限](permissions.md)。没有数据权限的操作员先得到 403。
+- 同表分类型的单据只认本类型：`dispatch` 与 `sale_return`（发货单、红字发货单），`arrival`、`purchase_return` 与 `arrival_reject`（到货单、采购退货单、到货拒收单）。读到另一类型的单据返回 400 `bad_request`，`detail.reason` 是 `type_mismatch`，`detail.type` 是它实际所属的类型（两个类型都不属于时省略）。批量读取、列表、查询、附件按同一条件。
+- 读取方式分经 U8 业务组件和直接查表（SQL）两种，后者在接口页上注明。
+
+## 批量读取 {#load-many}
+
+一次读同一类型的 1 到 20 张单据，整个请求只登录一次。
+
+```op
+POST vouchers/load_many
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "ids": [1000123, 1000124]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order",
+ "items": [{"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123", "head": {"ccuscode": "C900001"}, "lines": []},
+           {"id": 1000124, "error": {"code": "not_found", "message": "单据不存在"}}]}
+```
+
+- `items` 按请求顺序，成功项与[读取](#load)的响应体相同，失败项是 `{id, error}`。单项的 4xx（`not_found`、`no_permission`、U8 拒绝等）只记在该项的 `error` 里，整个响应仍是 200。
+- 经 U8 业务组件读取的类型（销售、采购、库存、应收应付的单据）逐张读、逐张持单据锁，一次最多 5 张，多了 400「该类型逐张用 COM 读取，一次最多 5 张」（`field` 为 `ids`）；按 SQL 读取的类型（采购发票、生产订单、物料清单、采购结算单、出入库调整单、存货调价单、退货申请单、货位调整单、报检单、检验单、不良品处理单）最多 20 张。
+- 请求级错误照常返回：请求体不合法（400，`field` 如 `ids`）、登录失败、许可满、繁忙等。任何一项遇到 5xx（服务不可用、结果未知、内部错误），整个请求按该错误失败，改用单张读取定位。
+- `fields`、`compact` 只作用在每一项的顶层键，`items[].head`、`items[].lines` 不裁剪；每项总会保留 `id`、`code`、`ok`、`error`、`masked_fields`，见[响应裁剪](conventions.md#fields-compact)。
+
+## 按显示模板读取 {#view}
+
+按 U8 客户端打开这张单据时用的显示模板，给出模板上看得见的表头字段和表体列：标签、顺序取自账套的模板，值取自该卡片的显示视图（带存货名称、部门名称等名称列，不必再查档案）。
+
+```op
+POST vouchers/view
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "qm_product_check", "id": 101}
+```
+
+```json 响应
+{"ok": true, "type": "qm_product_check", "id": 101, "code": "0000000101", "vt_id": 354, "vt_name": "示例模板",
+ "head": [{"name": "ccheckcode", "label": "示例标题", "value": "0000000101"},
+          {"name": "ibatchchkresult", "label": "示例标题", "value": 0, "display": "文本A"},
+          {"name": "fquantity", "label": "示例标题", "value": 1.5}],
+ "columns": [{"name": "cchkguidename", "label": "示例标题"}],
+ "lines": [{"cchkguidename": "文本B"}],
+ "skipped": 0, "truncated": false}
+```
+
+标签、模板号、取值是示意，实际取自账套；账套改了模板（加字段、改标题、调位置），响应跟着变。
+
+- 权限同[读取](#load)：功能权限按该类型的读取，越权 403 `no_permission`；字段权限拒绝的字段不出现在 `head`、`columns`、`lines` 里，名字列在 `masked_fields`。
+- 字段：模板里显示的项（表头、表体各一组）。标签取账套的显示名称；自定义项在账套里设置了名称而模板标题还是 U8 默认标题时，用设置的名称。`name` 一律小写。显示视图里没有的模板项（例如存在扩展自定义项表里的 `chdefine*`）跳过，个数在 `skipped`。
+- 顺序：表头按版面（先按行再按列），表体按网格列序。
+- 值：`bit` 为 `true` / `false`；整数为整数；小数为 JSON 数字，不补尾部的 0；日期为 `yyyy-MM-dd`，带非零点时间的 `datetime` 为 `yyyy-MM-dd HH:mm:ss`；定长字符去掉尾部空格；null 和空白串为 null。
+- 枚举：模板标为枚举且账套有取值的字段，表头项另带 `display`（枚举名），`value` 仍是原值；表体行直接给枚举名，找不到时给原值。
+- 表体最多 500 行，超过时 `truncated` 为 true。`code` 是卡片的单号列，没有时为 null。
+- 错误：该类型没有显示模板 400 `bad_request`「该单据类型没有显示模板」（`field` 为 `type`，登录前拒绝）；单据不存在或不属于本类型 404 `not_found`；同表两个类型的另一类型 400，同[读取](#load)。
+- 卡片元数据、模板项和枚举取值按账套和年度缓存 10 分钟，改了显示模板最迟 10 分钟后生效；单据的值每次现读。已用产品检验单、来料检验单、来料 / 产品不良品处理单核对过模板项、顺序和取值，其他有显示视图的类型按同一规则处理，未逐一核对。
+
+## 附件列表 {#attachments}
+
+列出单据卡片上的附件清单（U8 通用附件表），不提供下载。
+
+```op
+POST vouchers/attachments/list
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123,
+ "items": [{"card": "17", "file_id": "F0001", "name": "contract.pdf", "memo": "", "size": 20480, "stored": "database"}],
+ "truncated": false}
+```
+
+| 键 | 说明 |
+| --- | --- |
+| `card` | 卡片号 |
+| `file_id` | 文件标识 |
+| `name` | 原文件名 |
+| `memo` | 备注 |
+| `size` | 内容存在 U8 库里时的字节数，否则 null |
+| `stored` | `database`：内容在 `FileContent` 列；`file_server`：只登记了 U8 文件服务器上的文件标识 |
+
+- 权限同读取该单据（功能权限和记录级数据权限，越权 403）；单据不存在 404 `not_found`。
+- 按文件名排序，最多 500 个，超过时 `truncated` 为 true。只列清单，不提供下载，见[已知限制](../limitations.md)。
+- 同一张表头表的全部卡片（例如发货单和退货单共用 `DispatchList`）下挂在这张单据上的附件都会列出。
+- 各键按 U8 附件表结构写出，尚未用实际附件核对，使用前先核对 `card`、`file_id`、`stored`。
+
+## 列表 {#list}
+
+按主键列出某类单据的表头，可过滤、增量同步。
+
+```op
+POST vouchers/list
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order",
+ "filter": {"date_from": "2026-01-01", "verified": false}, "limit": 100}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order",
+ "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "cus_code": "C900001", "dep_code": "D901",
+            "verified": false, "closed": false, "red": false, "ufts": "0x00000000000A1B2C"}],
+ "next": null, "watermark": "1234567"}
+```
+
+`type` 收所有可读取的单据类型，另收只读的票据 `ar_note`、`ap_note`（见下文「票据」）。总账凭证用 [`gl/vouchers/list`](../ref/gl/vouchers.md)。
+
+`filter` 的键：
+
+| 键 | 说明 |
+| --- | --- |
+| `code`、`code_from`、`code_to` | 单据号，及其范围 |
+| `date_from`、`date_to` | 单据日期范围 |
+| `cus_code`、`ven_code`、`wh_code`、`dep_code`、`person_code` | 客户、供应商、仓库、部门、业务员编码 |
+| `maker` | 制单人（字符串，1 到 60 字） |
+| `verified`、`closed`、`red` | 布尔：已审核、已关闭、红字 |
+
+- 该类型没有对应列的键 400「该单据类型不支持筛选字段 x」，未知键 400「未知筛选字段 x」。
+- 完整行的键固定，没有值时为 null：`id`、`code`、`doc_date`、`cus_code`、`ven_code`、`wh_code`、`dep_code`、`person_code`、`maker`、`verifier`、`verified_at`、`closer`、`verified`、`closed`、`red`、`ufts`，再加各类型的附加列（见各接口页）。`keys_only` 为 true 时每项只有 `id`、`code`、`ufts`。
+- 部分类型的附加列：销售发票另有 `tax_invoice_no`、`amount`、`open_amount`、`settled`（只含操作员可见的明细行，无权查看时为 null）；应收单、应付单另有 `open_amount`、`settled`；检验单和不良品处理单另有 `wf`、`wf_state`（`0` 未提交、`1` 审批中、`2` 通过、`-1` 不通过）、`current_auditor`；报检单没有这三项，另有 `source`、`source_code`、`source_id`、`inspect_dep_code`。
+- 翻页（`after`、`next`）和增量（`changed_since`、`watermark`）见[翻页与增量](conventions.md#paging)；表体没有 rowversion 的类型，增量只按表头。
+- 同一张表分开列的类型：`arrival` 只列蓝字到货单（`iBillType` 为 0 或空），`purchase_return` 只列 `iBillType=1` 的到货单（`red` 取 `bNegative`）；`dispatch` 只列蓝字发货单，`sale_return` 只列红字发货单（`bReturnFlag=1`）。
+- 收付款单列表不含银行账号列。
+
+### 票据 {#notes-list}
+
+`ar_note`、`ap_note` 列应收、应付票据，只读，不是单据类型：`vouchers/load` 和写路由 400，单张用 `notes/get`。
+
+- `id` 是 `Auto_ID`，`code` 是票据号，`doc_date` 是签发日期，往来单位在 `cus_code`（应收）或 `ven_code`（应付），常为空，单位名称在附加列 `dw_name`；`maker` 取经办人，为空时取登记人。
+- 票据没有审核，`verified` 恒为 false；`closed` 表示余额为 0；没有 `red`、`wh_code`。附加列 `settle_code`、`amount`、`remainder`、`close_id`（登记时生成的收款单）、`opening`（期初票据）、`expire_date`、`dw_name`、`currency`。
+- 增量只按表头（结算、贴现、背书、退回回写余额时表头随之变化）。功能权限 `AR2231` / `AP2231`（票据列表查询），数据权限按往来单位、部门、业务员、项目。登录子系统 `AR` / `AP`。
+
+## 查询 {#search}
+
+按条件找某类单据，取数、权限和续读与[列表](#list)相同；增量同步用列表的 `changed_since`，本路由不给 `watermark`。
+
+```op
+POST vouchers/search
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "order": "desc", "limit": 20}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "order": "desc", "order_applied": true,
+ "items": [{"id": 1000124, "code": "0000000124", "doc_date": "2026-01-16", "cus_code": "C900001", "verified": false}],
+ "next": "2026-01-16 00:00:00.000|1000124"}
+```
+
+条件（都可省略，文字条件 1 到 60 个字符）：
+
+| 条件 | 说明 |
+| --- | --- |
+| `code_like` | U8 单据编号包含这段文字，1 到 40 个字符（`%`、`_` 按字面匹配）。销售发票同时匹配账套配置的数电 / 金税发票号列（同一号码可命中多张）；操作员无权看该列时只匹配 U8 单号 |
+| `partner` | 客户或供应商编码；收付款单、应收应付单是往来单位 |
+| `dept`、`person`、`maker`、`warehouse` | 部门、业务员、制单人、表头仓库 |
+| `inventory` | 存货编码：明细里有这个存货的单据（表头有存货列的类型按表头） |
+| `date_from`、`date_to` | 单据日期，`yyyy-MM-dd`，含两端 |
+| `verified`、`closed` | 已审核 / 未审核、已关闭 / 未关闭 |
+| `settled` | 已核销 / 未核销，仅销售发票、应收单、应付单；`false` 为未核销金额不为 0 |
+| `defines` | 表头自定义项条件，见下 |
+| `order`、`after`、`limit` | 排序、续读、每页条数（1 到 200，缺省 50） |
+
+- 该类型没有对应列时 400「该单据类型不支持按 <字段> 搜索」，`field` 为该字段；不支持的类型 400，`field` 为 `type`。
+- `settled` 用于其他类型 400（`field` 为 `settled`）。销售发票无权看金额字段时 403「无权按核销状态筛选：缺少金额字段权限」，不会静默忽略；无权看任何明细行时 `settled` 为 null，true / false 都筛不到。应收应付单只受记录权限约束，按 `settled` 筛选不会 403。
+- 响应每项同列表的完整条目；有往来单位列的类型另有 `partner_name`；销售发票另有 `tax_invoice_no`、`amount`、`open_amount`、`settled`；应收应付单另有 `open_amount`、`settled`；请求带了 `defines` 时每项另有 `defines`。
+
+### 表头自定义项 `defines` {#search-defines}
+
+按表头文本自定义项找单据，例如销售订单表头自定义项 1 里的单号。1 到 4 个键，键与键、与其他条件之间都是 AND。
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "defines": {"define1": "DEMO-001"}}
+```
+
+- 键是 `define1`–`define3`、`define8`–`define14`（文本）；`define4`、`define6` 是日期，`define5`、`define15` 是整数，`define7`、`define16` 是小数，不能按文本搜索。
+- 值：`"DEMO-001"` 或 `{"eq": "DEMO-001"}` 规整后相等；`{"like": "示例"}` 包含（`%`、`_`、`[` 按字面匹配）；`{"prefix": "DEMO-"}` 开头是。对象必须恰好一个 `eq`、`like` 或 `prefix`。
+- 规整：全角空格（U+3000）和不换行空格（U+00A0）换成半角空格，再去掉两端的半角空格，请求值和列值都这样处理；其他空白字符原样保留。规整后的值 1 到 120 个字符，不含控制字符。
+- 键不认识（须恰好是 `define` 加编号）或是日期、数字列：400「未知的表头自定义项 …」或「… 是日期或数字列，不能按文本搜索」，`field` 为 `defines.<键>`，`hint` 列出可用的键。值不合法 400，`field` 为 `defines.<键>`；`defines` 不是对象、是空对象或多于 4 个键 400，`field` 为 `defines`。
+- 操作员被字段权限拒绝查看 `cDefineN` 时，带该键的筛选 403 `no_permission`「无权按表头自定义项 defineN 搜索」，不会静默忽略；返回的 `defines.defineN` 置为 null 并列入 `masked_fields`。
+- 表头没有 `cDefine1`–`16` 的类型返回 400「该单据类型没有表头自定义项 <键>」（`field` 为 `defines`）。不支持的类型：`production_order`、`bom`、`purchase_settle`、`inventory_price_adjust`；其余单据类型均支持。
+
+### 最新在前 {#search-order}
+
+- `order` 缺省 `asc`：主键升序，`after` 是整数主键。`desc` 按单据日期降序，同日按主键降序，一次调用 `limit: 20` 就是最新的 20 张。
+- `desc` 的 `next` 是不透明的游标文本，原样放进下一次请求的 `after`，下一页严格接在本页最后一行之后；响应另有 `order: "desc"`。游标只对产生它的 `order` 有效，换了 `order` 要从头读：`desc` 的 `after` 给整数、`asc` 的 `after` 给游标文本，或游标格式不对，都是 400（`field` 为 `after`）；`asc` 的 `after` 写成数字字符串（`"123"`）时收成整数。
+- `order` 不是 `asc` / `desc` 400，`field` 为 `order`。该类型没有单据日期列时 `desc` 400（现有类型都有）。单据日期是 NULL 的单据排在最后。
+- API 比桥新、桥不认识 `order`（400，`field` 为 `order`）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`：列表是最旧在前、`next` 是整数主键，继续读时不要带 `order`。`order_applied: true` 表示按请求的顺序排；`asc` 不转给桥，总是 `true`；没给 `order` 时响应没有 `order_applied`。升级顺序：先桥，后 API。
+- 游标里的日期按 datetime 全精度比较，须在 1753-01-01 到 9999-12-31 23:59:59.997 内，否则 400。`desc` 用 keyset 分页，不用 OFFSET；没有日期索引时每页要扫一遍筛选后的集合，用 `date_from` 等条件缩小集合。
+
+## 新增 {#create}
+
+新增一张未审核的单据。
+
+```op
+POST vouchers/create
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order",
+ "head": {"ccuscode": "C900001", "cdepcode": "D901"},
+ "lines": [{"cinvcode": "I0001", "iquantity": 10, "itaxunitprice": 113}]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}}
+```
+
+- `head` 是一层对象，`lines` 是 1 到 200 行的一层对象数组；值只能是字符串、数字或布尔（物料清单行的替代料、定位符是例外）。个别类型的行数上限不同（生产订单 50，采购手工结算 400），见各接口页。
+- 能新增的类型和字段名单见各接口页（可写字段表由 meta 生成）；不能新增的类型 400「该单据类型不支持新增」。固定资产变动单用 [`fa/changes/create`](../ref/archives/assets.md)。
+- 新单据保持未审核（其他报检单例外：按质量选项自动审核）。成功响应的 `state` 和表体行数 `lines` 因类型而异（销售订单和库存类单据只返回 `state`），以各接口页的响应示例为准；生产订单、物料清单另有专有键。
+- 新增响应只返回单据 `id`，不返回行主键。要用这张单据的行生单（`source_line_id`），先用[读取](#load)或[列表](#list)取来源单据的行主键。
+- 「生单」类型（只能参照来源新增）用 `vouchers/create` 是 400，改用[参照生单](#generate)。`ia_adjust`、`inventory_price_adjust` 只读，写路由一律 400。
+
+### 字段规则 {#create-fields}
+
+- 字段值不能填：主键和来源行 id（`id`、`autoid`、`isosid`、`idlsid`、`iposid`、`poid`、`dlid`、`cbsysbarcode`）、单号、制单人、审核人、`ufts`、`editprop`，以及销售订单行的关闭人和累计数量（`cscloser`、`ifhquantity`、`ikpquantity`、`foutquantity`）。行号 `irowno` 可以填。
+- 不在该类型允许名单里的字段 400「不能设置字段 x」；在名单里但不在 U8 行集 schema 里的 400「未知字段 x」；自定义项和自由项不接受前导零（`cdefine01`、`cfree07`）。
+- 表头自定义项 `cdefine1`–`cdefine16`、表体自定义项 `cdefine22`–`cdefine37`、自由项 `cfree1`–`cfree10` 对多数类型可写，不逐页重复。
+- 金额、价税、辅数量由接口计算，见[金额与计量](#amounts)。必填项、缺省值和类型专有校验见各接口页。
+
+### 无来源新增 {#sourceless}
+
+发货单、退货单、先开票的销售发票、到货单、采购退货单、材料出库单等不挂来源单据的新增，账套选项不允许时一律 409 `state_mismatch`，消息带 U8 选项名（例如「账套设置了普通销售必有订单（SA.bMustSO_ptxs），不能无来源录入发货单」）。各类型对应的选项和字段见各接口页；退货单和采购退货单是红字单据，不受该选项限制。
+
+### 扩展自定义项与落库核对 {#extra-defines}
+
+销售订单、发货单、销售发票、销售出库单的新增、修改、生单，另有表头、表体扩展自定义项（`chdefine1`–`chdefine99`、`cbdefine1`–`cbdefine99`）和少数纯标注列。它们不进 U8 组件，由接口在保存后写入并回读核对。通用规则：
+
+- 编号：`cdefineN` 只收 1–16，`chdefineN`、`cbdefineN` 的 N 是 1–99，都不接受前导零。值是字符串（去首尾空白后最长 120 个字符）或有限数字（绝对值不超过 1e12）；编码类字段（`cgatheringplan`、`caddcode`、`cunitid`、`cwhcode`）是非空字符串（最长 60 个字符）；`inum` 是大于 0 的有限数字或数字字符串。JSON `null` 不接受。
+- 保存前校验，不符 400 `bad_request`（`field` 为请求字段路径，如 `lines.0.cbdefine5`）：列须在账套里存在（「账套没有扩展自定义项 cbdefine5（表 SO_SODetails_extradefine）」）；文本不超过列宽；数值列要能按数值解析（认指数写法如 `1E+01`；千分位、括号负数、货币符号 400），且列能表示该值（整型列须是整数，`decimal` 按精度和小数位，`money` 最多 4 位小数）；日期列须是 `yyyy-MM-dd`。
+- 回读核对：保存后、提交前逐项回读，与请求不同（数值按数值、日期按日期、文本去首尾空白后不分大小写）回滚 409 `u8_rejected`「U8 保存后 lines.0.cbdefine5 与请求不一致：请求 X，保存 Y」，`field` 为字段路径。U8 组件已自行提交时 504 `outcome_unknown`。
+- 修改时只核对请求里列出的字段，编码类字段的空串表示清空；没有请求的字段不回读、不比较。预演的 `docs` 和[读取](#load)的表头、表体另带这些扩展列（小写，如 `cbdefine5`、`chdefine3`）。
+- 参与 U8 计算的字段（`cunitid`、`inum`、`cgatheringplan`）只交给 U8 组件：本账套的单据模板没有该字段时，保存前 400「本账套的单据模板没有 inum：它参与 U8 的计算，只能由 U8 组件保存，不能设置」，接口不补写。
+- 哪些单据的哪些字段走这套规则，见[销售订单](../ref/sales/sale-order.md)、[发货单](../ref/sales/dispatch.md)、[销售发票](../ref/sales/sale-invoice.md)。
+
+### 序列号 {#serials}
+
+序列号管理的存货（存货档案「序列号管理」，账套已启用库存选项「启用序列号管理」）一件一个序列号。新增时行上可带 `serials`，由 U8 的序列号组件在同一事务里保存。
+
+```json 新增的行
+{"cinvcode": "I0001", "iquantity": 2, "iunitcost": 5, "serials": ["SN0001", "SN0002"]}
+```
+
+```json 读取的行
+{"AutoID": "1000456", "cinvcode": "I0001", "iquantity": "2",
+ "serials": [{"sn": "SN0001"}, {"sn": "SN0002", "position": "P01"}]}
+```
+
+- 只用于 `vouchers/create` 的采购入库（蓝字）、其他入库、其他出库、销售出库、调拨单、材料出库。`serials` 是字符串数组，每个 1 到 60 个字符、不含控制字符；个数必须等于该行数量（调拨单 `iTVQuantity`，其余 `iQuantity`，1 到 100000 的整数）；同一存货在整张请求里不能重复（不分大小写）。不符 400，`field` 为 `lines.N.serials`。
+- 账套未启用序列号管理 409 `state_mismatch`；存货不是序列号管理 400；这两项在取单号之前检查，被拒的请求不占单号。`meta/fields`（`op=create`）的表体字段列出 `serials`。入库的序列号已在库或已录入、出库的序列号不在该仓库在库，U8 拒绝，409 `u8_rejected` 带 U8 原文，整张单据不保存。
+- 不带 `serials` 时照旧保存（U8 允许），但审核时 U8 拒绝「序列号录入个数不等于数量」，须在 U8 客户端补录。修改、生单的行不收 `serials`（400）；已录入序列号的单据不能经接口修改（409）。
+- 读取时每行的 `serials` 项：`sn`，另有非空的 `batch`、`position`（调拨单为调出货位，另有调入货位 `in_position`）、`memo`。审核、弃审、删除时序列号状态由 U8 自己改；删除单据时一并删除它的序列号。
+
+## 修改 {#update}
+
+修改未审核、未关闭且没有下游的单据：改表头、改表体行，或增删表体行。
+
+```op
+POST vouchers/update
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123,
+ "head": {"cmemo": "示例备注"},
+ "lines": [{"op": "update", "line_id": 1000456, "iquantity": 20}, {"op": "delete", "line_id": 1000457}]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+`head` 与 `lines` 至少一项非空，两项都空 400「没有要修改的内容」；类型不在可修改名单里 400「该单据类型不支持修改」。按行为分四组：
+
+| 组 | 类型 | 行操作 |
+| --- | --- | --- |
+| 自由修改 | `sale_order`、`sale_quote`、`purchase_order`、`other_in`、`other_out`、`transfer`、`purchase_in`（来源为库存）、`sale_out`（来源为库存）、`purchase_requisition`、`shape_change`、`transfer_request`、`position_adjust` | `add`、`update`、`delete` |
+| 生单来的单据 | `dispatch`、`sale_return`、`sale_invoice`、`sale_out`（来源为发货单）、`product_in`、`material_out`、`purchase_in`（来源为采购订单或来料检验单）、`arrival`、`purchase_return`、`purchase_invoice` | `update`、`delete`；不能 `add`（发货单例外，见[发货单](../ref/sales/dispatch.md#update)） |
+| 应收应付手工单 | `ar_receipt`、`ap_payment`、`ar_bill`、`ap_bill`、`ar_refund`、`ap_refund` | `add`、`update`、`delete` |
+| 退货申请单 | `sale_return_apply` | 只有 `update` |
+| 质量单据 | `qm_incoming_check`、`qm_product_check`、`qm_other_check`、`qm_other_inspect` | 不收 `lines`，只改表头 |
+
+- 只改未审核、未关闭、没有下游的单据，否则 409 `state_mismatch`；在审批中 409 `workflow_enabled`。各类型的拒绝条件与其删除相同，见各接口页。
+- 销售订单、采购订单被其他操作员锁定时修改也是 409 `state_mismatch`「单据已被 X 锁定」，见[销售订单锁定](../ref/sales/sale-order.md#lock)。已审核的单据改用[变更](#change)。
+- 成功响应的 `lines` 是保存后的表体行数。U8 的销售、应收应付业务组件保存时不写修改人，接口补写修改人、修改日期和修改时间（行集里有这些列时）。
+- 提交后回读失败 504 `outcome_unknown`：修改已保存，不要重投。
+
+### 行操作 {#lines}
+
+`lines` 为 0 到 200 行，每行有 `op`：
+
+| `op` | 要求 |
+| --- | --- |
+| `add` | 不能带 `line_id`，其余键是字段值，名单同新增 |
+| `update` | `line_id` 为正整数，至少再改一个字段 |
+| `delete` | 只能有 `op` 和 `line_id` |
+
+- 其他 `op` 400「op 只能是 add、update 或 delete」；同一请求 `line_id` 重复 400「明细行重复」；`line_id` 不属于本单 400「明细行不存在」；删光现有行又不新增 400「不能删除全部明细」。
+- 库存单据（其他入库、其他出库、调拨、形态转换、调拨申请、货位调整）换存货 400「不能修改存货编码，请删除该行后新增」。
+- 物料清单按 `sort_seq` 定位行，生产订单只能 `update` 已有行，规则见[物料清单](../ref/production/bom.md)、[生产订单](../ref/production/production-order.md)。
+- 文本字段送空串 `""` 为清空；任何字段送 JSON `null` 都返回 400 `bad_request`。
+
+### 生单来的单据 {#update-sourced}
+
+这些单据挂着来源行，修改只做缩减：
+
+- 不能新增行，400「该单据类型修改不能新增行」（API 层即拒）；可以删行，至少留一行。
+- 数量只能减少：大于原数量 400「修改只能减少数量」，不大于 0 400「数量必须大于 0」。红字单据（退货单、采购退货单、红字采购发票）按绝对值比较，请求写正数，接口写负数，同生单。
+- 可写字段只有各接口页所列，加表头 `cdefine1`–`cdefine16`、表体 `cdefine22`–`cdefine37`；名单外 400「不能修改字段 x」，在名单里但不在 U8 行集 schema 里 400「未知字段 x」。存货、来源行关联、仓库（发货单、退货单除外）、单价、退货单的 `bneedbill` / `invoiced` 不能改。
+- 改了数量的行由接口按该类型生单时的算法重算金额，单价不变，见[金额与计量](#amounts)。
+- 接口在事务里先锁来源行读累计数，保存后按每行数量差核对来源累计数（未改的行应变 0），并核对本单行数和数量；不符回滚并 409 `u8_rejected`，审计 `detail` 记基准值和实际值。U8 在保存中已自行提交时核对失败为 504 `outcome_unknown`，需人工核对。
+
+## 删除 {#delete}
+
+删除一张未审核的单据，并挡住下游。
+
+```op
+POST vouchers/delete
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "deleted": true}
+```
+
+- 成功 `deleted` 为 true 表示表头已不在；报检单、检验单、物料清单另带 `code`（被删单号）。类型不在可删除名单里 400「该单据类型不支持删除」。
+- 只删未审核的单据，并挡住下游（409 `state_mismatch`）；各类型的下游条件见各接口页。销售订单、采购订单被其他操作员锁定时 409 `state_mismatch`。
+- 扩展自定义项：删除发货单、蓝字销售发票时，接口在同一删除事务里一并删掉它的扩展自定义项行；U8 已连带删除时无操作。预演随事务回滚。
+- 货位：库存单据有货位记录时，接口在删除事务里先让 U8 清掉该单据的货位记录并回退货位存量，再删除；U8 拒绝清货位 409 `u8_rejected`（原文带回）；删除后货位记录或表头仍在则回滚并 409 `u8_rejected`。采购入库、其他入库、其他出库、销售出库、材料出库、产成品入库均适用。
+- 由 U8 自行提交的删除（报检单、检验单、不良品处理单、退货申请单等）不在接口的事务里：条件在单据锁下查完，调用后在新连接上确认表头已不在；调用异常且回读不清 504 `outcome_unknown`，先[读取](#load)核对再决定是否重发。
+
+## 审核与弃审 {#verify}
+
+审核或弃审单据。
+
+```op
+POST vouchers/verify
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123, "action": "verify"}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "action": "verify", "verified_by": "op001", "verified_at": "2026-01-15"}
+```
+
+`action` 是 `verify`（审核）或 `unverify`（弃审）；采购发票、销售发票另有 `arap_verify`、`arap_unverify`（应付、应收审核），其他类型送这两个值 400。
+
+成功响应：`type`、`id`、`action`，以及（有则返回）`verified_by`、`verified_at`、`acc`（收付款单、应收应付单和生产订单可能不返回）、`state`、`generated`（审核时 U8 生成的下游单据）、`ar_verifier`（销售发票的应收审核人）。
+
+- 调用前单据已经处于目标状态：409 `state_mismatch`。
+- 成功的判定：U8 返回成功，接口提交后在一条新连接上读到目标状态：审核人和审核日期都非空、审核人等于登录操作员的姓名；弃审则两者都空。回读对不上是 409 `state_mismatch`，这时事务已经提交，不要再发同一次审核。
+- 销售订单被其他操作员锁定时审核、弃审也是 409 `state_mismatch`。
+- 检验单（QM03、QM04）不能直接审核，用 [`workflow/*`](../ref/quality/workflow.md)；盘点单不支持审核、弃审。各类型的前置条件、特例和另带的响应键见各接口页。
+- 销售订单、发货单另有专用审核路由，见[销售订单](../ref/sales/sale-order.md#verify-route)、[发货单](../ref/sales/dispatch.md#verify-route)。
+
+## 关闭与打开 {#close}
+
+关闭或打开单据，整单或按行。关闭只表示不再参照生单，不要求已全部处理。
+
+```op
+POST vouchers/close
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123, "action": "close", "line_ids": [1000456]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "action": "close", "closed": false, "closed_by": "", "closed_at": "",
+ "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 可关闭的类型：`sale_order`、`purchase_order`、`purchase_requisition`、`production_order`、`arrival`；其他类型 400「该单据类型不支持关闭」。`action` 只能是 `close` 或 `open`，否则 400「action 只能是 close 或 open」。
+- `line_ids` 省略表示整张单据；带上则为 1 到 200 个不重复的正整数（各类型的行主键）。写成 JSON `null` 是 400，不视为整单。
+- 关闭要求单据已审核，未审核 409「单据未审核」（U8 组件本身会关闭未审核的销售订单，接口在调用前拒绝）。整单已关闭再关 409「单据已关闭」，未关闭就打开 409「单据未关闭」，按行同理。
+- 成功响应：`ok`、`type`、`id`、`action`、`closed`、`closed_by`、`closed_at`，`lines` 是全部表体行 `{line_id, closed}`。该响应是固定结构，不支持 `fields`、`compact`（预演响应可以）。
+- 各类型的特例（请购单只整单、生产订单按行与权限、到货单只收蓝字）见各接口页。
+
+## 参照生单 {#generate}
+
+参照来源单据的行生成新单据，来源行的累计数量由 U8 回写。
+
+```op
+POST vouchers/generate
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000123,
+ "lines": [{"source_line_id": 1000456, "quantity": 5}]}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000321, "code": "0000000321", "source_type": "sale_order", "source_id": 1000123,
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- `type` 是要生成的单据，`id` 是来源单据主键，可选 `source_type`、`head`、`lines`。来源须已审核、未关闭；新单据为未审核（销售发票为未复核）。
+- `source_type` 省略取该目标的缺省来源；来源不在名单里 400「该单据类型不能参照此来源类型生单」；类型不能生单 400「该单据类型不支持生单」。各目标的来源、表头和行可写字段见目标单据的接口页。
+- 来源行主键 `source_line_id` 取自来源单据的[读取](#load)响应（新增来源单据的响应不返回行主键）。每行必填 `source_line_id`（正整数）和 `quantity`（大于 0，不超过 1000000000000）。来源行重复 400「来源明细重复」（销售出库同一发货行可按批号、货位拆行，是例外）；数量超过剩余 409「超过可生单数量」。「剩余数量」的口径因目标而异，写在各接口页上。
+- 成功响应：`ok`、`type`、`id`、`code`、`source_type`（实际来源）、`source_id`、`state`、`lines`（新单据的表体行数）。销售发票用 `sources` 参照多张发货单时另有 `source_ids`。检验单、不良品处理单另有 `wf`；生产订单另有 `allocates`、`details`、`warnings`。
+
+### 主键与回写核对 {#generate-check}
+
+- 发货单（参照销售订单）和蓝字销售发票（参照发货单）生单：`id` 是 U8 `Save` 给出的新单主键，`code` 以库里该单的单号为准。U8 在取到的单号已被占用时会自行顺延到下一个空号（发货单与退货单同表同编号），所以 `code` 可能不是取号时的号。
+- 保存后认不出新单、或认出的单据不属于目标类型（例如生成发货单却是退货单）：提交前回滚 409 `u8_rejected`；U8 已自行提交时 504 `outcome_unknown`。
+- 提交后的回读发现类型不符，同样 504 `outcome_unknown`，`detail.reason` 是 `type_mismatch`、`detail.id` 是回读的主键。单据已保存，先在 U8 中核对，不要重投（同一个 `Idempotency-Key` 72 小时内重发得到同一个 504）。
+- 采购发票和到货单保存后，接口在同一事务里核对 U8 已把本次数量加到来源累计数上，否则回滚并 409 `u8_rejected`。若 U8 在保存中已自行提交，核对不过时无法回滚，返回 504 `outcome_unknown`「U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对」，单据已落库。
+
+## 变更已审核单据 {#change}
+
+与 U8 客户端卡片上的「变更」相同：改已审核的发货单、销售订单、采购订单，保存后单据仍为已审核，表头写变更人（`cChanger`）。
+
+```op
+POST vouchers/change
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123,
+ "lines": [{"op": "update", "line_id": 1000456, "iquantity": 12}]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123", "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-15"}, "lines": 1}
+```
+
+- 请求同[修改](#update)：`type`、`id`，`head`、`lines` 至少一项非空，行 `op` 为 `add`、`update`、`delete`，可写字段、新增行规则与该类型的修改相同。只有 `dispatch`、`sale_order`、`purchase_order` 收，其他类型 400。未审核的单据用修改。
+- 另收可选 `reason`（1 到 120 字，去首尾空白，不含控制字符）：只有发货单可填，写入变更原因；销售订单、采购订单填写 400。
+- 拒绝：未审核 409 `state_mismatch`「单据未审核，请用修改」；整单关闭、要改或删的行已关闭、他人锁定（销售订单、采购订单）409 `state_mismatch`；表头改汇率而单据有已关闭明细 409 `state_mismatch`「单据存在已关闭明细，不能变更汇率」；审批流控制或审批中 409 `workflow_enabled`。各类型与修改的不同见各接口页。
+- 保存后、提交前回读仍为已审核，否则回滚 409 `u8_rejected`。U8 已保存但回读失败 504 `outcome_unknown`，先[读取](#load)核对再决定是否重试。不写变更历史表（U8 的变更历史选项关闭时客户端也不写）。
+### 策略与权限 {#change-policy}
+
+- 写入策略的操作名是 `change`，要单独放行，放行 `update` 不连带放行 `change`，例如 `{"type":"dispatch","ops":["change"]}`；规则键 `write:voucher:<type>:change`。只读账套上 403 `account_read_only`，可配只读例外 `{"type":"vouchers","op":"change","voucher":"<type>"}`，见[只读账套](writes.md#read-only)。
+- 单据锁、幂等键、预演（`rollback` 模式，销售、采购组件都留在接口的事务里，最后回滚）同修改。功能权限：发货单变更 `SA03020113`、销售订单变更 `SA03010105`、采购订单变更 `PU0306`（「录入」「修改」的功能 id 不放行变更）；数据权限对象同该类型的读取。
+
+## 金额与计量 {#amounts}
+
+- 金额、税额、价税合计和辅数量由接口按单价和数量算好再交给 U8，调用方不必传（U8 业务组件保存时本身不重算）：销售单据逐行调用 U8 的 `BodyCheck` 重算，采购、库存按各业务的公式补算（算法见 [U8 行为说明](../u8-notes.md)「金额」）。有计量单位组的存货还要辅计量，缺了 U8 会拒绝；多计量单位存货的计量单位组、单位、换算率和件数通常由接口按存货档案补。
+- 币种：本币单据（到货单、采购退货单、请购单等）固定本位币、汇率 1；销售单据可填外币，规则见各接口页。汇率为 1 时本币金额等于原币金额。
+- 红字单据（退货单、采购退货单、红字发票、红字入库）：请求的数量、金额填正数，接口写负数；修改时按绝对值比较。
+- 修改改了数量的行，接口按该类型生单时的算法重算金额（销售按比例缩放后单行重算，采购按含税标志，库存按单价 × 数量），单价不变；只改备注、自定义项的行不动金额。
+- 销售订单新增和修改的计量组校验（数量、件数、换算率、计量单位）见[销售订单](../ref/sales/sale-order.md#measure)。
+
+<details markdown="1"><summary>U8 实现</summary>
+
+**读取**
+
+- 销售订单和发货单的读取由 U8 按操作员的数据权限过滤。
+- 登录子系统：销售和质量单据 `SA`，库存 `ST`，采购 `PU`，收款单、客户退款和应收单 `AR`，付款单、供应商退款和应付单 `AP`；生产订单读取和关闭 `SA`，审核、新增、修改和删除 `MO`；物料清单读取和列表 `SA`，审核、新增、修改和删除 `BO`。不带类型的路由：总账 `GL`，档案 `AS`，列表、现存量、`login-check` 和不带 `type` 的待办 `SA`。个别写入另用 `QM`、`AR`、`AP`，在各接口页注明。
+- 读取直接查表的类型不调用业务组件；SQL 读取的类型批量读取上限更高，见下文批量读取。
+
+**按显示模板读取**
+
+- 模板、字段、顺序和取值规则见 [U8 行为说明](../u8-notes.md)「按显示模板读取」。只查数据库，不调用 U8 业务组件。
+
+**附件列表**
+
+U8 单据卡片上的「附件」登记在通用附件表 `VoucherAccessories`：`VoucherTypeID` 是卡片号（`vouchers.CardNumber`，如销售订单 `17`），`VoucherID` 是该卡片主键列（`vouchers.VchTblPrimarykeyNames`，应收应付单是 `cLink`）的值。只查数据库，不调用 U8 组件。
+
+**最新在前**
+
+`desc` 的续读条件 `(单据日期 <= D AND (单据日期 < D OR 主键 < ID)) OR 单据日期 IS NULL`，等价于 `单据日期 < D OR 单据日期 IS NULL OR (单据日期 = D AND 主键 < ID)`，排序 `ORDER BY 单据日期 DESC, 主键 DESC`；游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，来回不丢精度；游标日期为空表示停在这一段，只剩日期为 NULL 的行。`单据日期 <= D` 是可用日期索引的区间条件，是否 seek 由优化器决定。其他筛选和数据权限条件与升序时相同。
+
+
+**审核与生单的事务判定**
+
+U8 返回成功后，接口检查本连接提交后事务计数 `@@TRANCOUNT` 为 0（U8 已自行提交时核对不过无法回滚，返回 504 `outcome_unknown`），并在一条新连接上（不加 `NOLOCK`）读回目标状态。
+
+**删除时清货位**
+
+库存单据在 `InvPosition` 有该单据的行时，接口先调用 U8 的 `ClearPosition`，U8 回退货位结存 `InvPositionSum`。
+
+**金额重算**
+
+销售按比例缩放后单行 `BodyCheck`，采购按 `btaxcost`，库存按单价 × 数量。
+
+</details>

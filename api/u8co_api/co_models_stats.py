@@ -9,42 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 _P_HELP = "耗时百分位（毫秒）：样本所在直方图档的上界；超过最后一档（30000）时给最大耗时。没有调用为 null"
 _HOUR_HELP = "UTC，yyyy-MM-dd 或 yyyy-MM-ddTHH，含该日 / 该小时"
 
-STATS_HEALTH_HELP = "本服务的调用统计写入状态（U8CO_STATS_DB）。state 为 disabled 表示没有启用"
+STATS_HEALTH_HELP = "调用统计写入状态；state 为 disabled 表示没有启用统计"
 
-USAGE_SUMMARY = "调用统计"
-USAGE_HELP = """\
-按时间范围合并调用统计的小时桶。
-
-**用法**
-- `group_by`：endpoint（缺省）、report、caller、account。按 report 分组时只统计带报表 id 的调用。
-- `from`、`to` 为 UTC；缺省最近 7 天（含当天）。
-- `endpoint`、`report` 按原值过滤，例如 `co:vouchers/load`。
-- `items` 按调用次数从多到少。
-
-**规则**
-- 只有计数和耗时，不含过滤条件、请求体或业务数据。
-- 百分位是直方图档的上界。档位（毫秒）：10、25、50、100、250、500、1000、2000、5000、10000、30000、更大。
-
-**错误**
-- 没有启用统计：404 `stats_not_configured`。
-- 统计库读取失败：503 `unavailable`。
-
-"""
-CANDIDATES_SUMMARY = "通用报表转专用接口候选"
-CANDIDATES_HELP = """\
-列出最近一段时间里调用频繁或较慢的通用报表（`reports/uap/run`），供决定是否改做专用接口。只列出，不做任何改动。
-
-**用法**
-- `days` 时间窗，缺省 30 天。
-- `min_daily_calls`：日均调用超过它入选，缺省 20。日均按整个时间窗平均。
-- `min_p95_ms`：p95 超过它入选，缺省 2000。
-- `reasons` 为 daily_calls、p95。
-
-**错误**
-- 没有启用统计：404 `stats_not_configured`。
-- 统计库读取失败：503 `unavailable`。
-
-"""
+USAGE_SUMMARY = "汇总接口调用统计"
+USAGE_HELP = "按时间范围合并调用统计的小时桶，按接口、报表、调用方或账套分组，给出次数、错误数、耗时百分位等；只有计数和耗时。"
+CANDIDATES_SUMMARY = "列出专用接口候选报表"
+CANDIDATES_HELP = "列出时间窗内日均调用多或 p95 耗时高的通用报表（reports/uap/run），供决定是否改做专用接口；只列出，不改动。"
 
 
 class StatsUsageQuery(BaseModel):

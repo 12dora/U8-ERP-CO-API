@@ -11,6 +11,10 @@ namespace U8Co
     // 按请求体 receipt.type 比较；voucher 只能是 VoucherKinds 里的一种，按请求体顶层 type 比较，合并制单的 ids 里每一项的
     // type 也必须是它。放行还要求路径恰为 arap/<op>、写入分类是 (arap, op)（WriteClass），比较区分大小写。
     // callers 规则与 operators 规则都可以用（ConfigRulesReadOnly.CallerAllowed）。
+    // 制单带 with_arap_verify: true（只用于发票预演：同一回滚事务里先应收 / 应付审核再拼凭证）时，除了命中 arap/voucher 规则，
+    // 必须是预演（dry_run: true），且它先做的审核（同账套、同操作员、同 caller_trust、该单据类型的 vouchers/verify
+    // action=arap_verify）单独发也会被某条 vouchers/arap_verify 规则放行（两条的 operators、callers 规则可以不同），
+    // 由 ReadOnlyGate.Matches 判定（PreAuditKind；同 API readonly_exceptions.match_of）。with_arap_verify 不是布尔时不放行。
     internal static class ReadOnlyArapOps
     {
         internal const string Root = "/u8co/v1/arap/";
@@ -70,9 +74,29 @@ namespace U8Co
             return Requests.Field(receipt, "type") as string;
         }
 
+        // 制单带 with_arap_verify: true 时它先审核的单据类型（顶层 type；合并制单的 ids 由 VoucherKindOk 保证都是它），
+        // 只读闸门要这一类的 arap_verify 也命中才放行；别的路径、不带或为 false 时为 null（同 API pre_audit_ask）。
+        // 没有 type 时为空串（不是 null），仍按要审核处理、匹配不到任何规则（失败即拒绝）。
+        internal static string PreAuditKind(string path, Dictionary<string, object> body)
+        {
+            object on = Requests.Field(body, ArapVoucherPreAudit.Field);
+            if (!string.Equals(path, Root + Voucher, StringComparison.Ordinal) || !(on is bool) || !(bool)on)
+            {
+                return null;
+            }
+            return (Requests.Field(body, "type") as string) ?? "";
+        }
+
         // 制单：顶层 type 等于规则的单据类型；带 ids（合并制单）时必须是数组，每一项都是对象且 type 也等于它。
+        // with_arap_verify 给了却不是布尔：不放行（同 API _voucher_kind_ok）。为 true 时的预演与 vouchers/arap_verify 规则
+        // 由 ReadOnlyGate.Matches 判定（PreAuditKind）。
         static bool VoucherKindOk(Dictionary<string, object> body, string kind)
         {
+            object flag = Requests.Field(body, ArapVoucherPreAudit.Field);
+            if (flag != null && !(flag is bool))
+            {
+                return false;
+            }
             if (!string.Equals(Requests.Field(body, "type") as string, kind, StringComparison.Ordinal))
             {
                 return false;

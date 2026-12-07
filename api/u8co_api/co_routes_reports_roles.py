@@ -41,6 +41,18 @@ from u8co_api.co_models_reports_stock_age import (
     StockAgeIn,
     StockAgeOut,
 )
+from u8co_api.co_models_reports_stock_forecast import (
+    STOCK_FORECAST_DOC,
+    STOCK_FORECAST_SUMMARY,
+    StockForecastIn,
+    StockForecastOut,
+)
+from u8co_api.co_models_reports_sales_margin import (
+    SALES_MARGIN_DOC,
+    SALES_MARGIN_SUMMARY,
+    SalesMarginIn,
+    SalesMarginOut,
+)
 from u8co_api.co_models_reports_pu import (
     ARRIVAL_OTIF_DOC,
     ARRIVAL_OTIF_SUMMARY,
@@ -179,6 +191,7 @@ ROLE_REPORT_ROUTES = (
     report("mo_consumption", (MoConsumptionIn, MoConsumptionOut), MO_CONSUMPTION_SUMMARY, MO_CONSUMPTION_DOC),
     report("mo_lines", (MoLinesIn, MoLinesOut), MO_LINES_SUMMARY, MO_LINES_DOC),
     report("stock_age", (StockAgeIn, StockAgeOut), STOCK_AGE_SUMMARY, STOCK_AGE_DOC),
+    report("stock_forecast", (StockForecastIn, StockForecastOut), STOCK_FORECAST_SUMMARY, STOCK_FORECAST_DOC),
     report(
         "purchase_analysis",
         (PurchaseAnalysisIn, PurchaseAnalysisOut),
@@ -201,6 +214,7 @@ ROLE_REPORT_ROUTES = (
         DISPATCH_MATCH_DOC,
     ),
     report("sales_otif", (SalesOtifIn, SalesOtifOut), SALES_OTIF_SUMMARY, SALES_OTIF_DOC),
+    report("sales_margin", (SalesMarginIn, SalesMarginOut), SALES_MARGIN_SUMMARY, SALES_MARGIN_DOC),
     report(
         "receipts_payments",
         (ReceiptsPaymentsIn, ReceiptsPaymentsOut),

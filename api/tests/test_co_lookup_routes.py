@@ -188,13 +188,11 @@ def test_fields_projection_applies_to_the_field_lists() -> None:
 
 
 def test_search_help_mentions_tax_invoice_and_settled() -> None:
-    assert "数电" in SEARCH_HELP and "settled" in SEARCH_HELP
-    assert "amount" in SEARCH_HELP
-    assert "无权按表头自定义项" in SEARCH_HELP
+    assert "vouchers/list" in SEARCH_HELP and "核销状态" in SEARCH_HELP
     assert "数电" in (VoucherSearchIn.model_fields["code_like"].description or "")
     assert "settled" in VoucherSearchIn.model_fields
-    assert "无权按表头自定义项" in (VoucherSearchIn.model_fields["defines"].description or "")
-    assert "amount" in (VoucherSearchOut.model_fields["items"].description or "")
+    assert "AND" in (VoucherSearchIn.model_fields["defines"].description or "")
+    assert "partner_name" in (VoucherSearchOut.model_fields["items"].description or "")
 
 
 # ---- vouchers/search ----

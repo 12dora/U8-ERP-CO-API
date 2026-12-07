@@ -378,22 +378,7 @@ def test_openapi_lists_the_write() -> None:
     assert operation["operationId"] == "coVoucherSoDefines"
     description = operation["description"]
     assert "权限：写" in description
-    for word in (
-        "cdefine1",
-        "cdefine16",
-        "fields",
-        "expect",
-        "empty_values",
-        "cascade",
-        "mixed_sources",
-        "too_many_downstream",
-        "state_mismatch",
-        "bad_request",
-        "detail.reason",
-        "detail.current",
-        "outcome_unknown",
-        "ufts",
-        "Idempotency-Key",
-        "so_defines",
-    ):
+    for word in ("cdefine1", "expect"):
         assert word in description
+    body = _spec()["components"]["schemas"]["VoucherSoDefinesIn"]["properties"]
+    assert {"fields", "expect", "cascade"} <= set(body)

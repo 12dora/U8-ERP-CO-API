@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // arap/voucher（应收 / 应付制单）：带 type、id（与 vouchers/* 一样由公共校验解析，审计里有单据类型和 id），
-    // 另收 flag、sign、voucher_date、digest（ArapVoucherReq）。合并制单用 ids = [{type, id}, …] 代替 id：公共校验不要求 id，
+    // 另收 flag、sign、voucher_date、digest、cash_items、income_accounts、with_arap_verify（ArapVoucherReq）。合并制单用 ids = [{type, id}, …] 代替 id：公共校验不要求 id，
     // 顶层 type 照常必填（API 层省略时按 ids 补上）。arap/voucher/delete（取消制单）不带 type、id：flag、pz_id。
     // 两条路由的登录子系统都是 flag。处理在 ArapVoucher、ArapVoucherDrop。
     internal static partial class Requests
@@ -38,6 +38,11 @@ namespace U8Co
             }
             VoucherAsk ask = ArapVoucherReq.Parse(body);
             item.SubId = ask.Flag;
+            // 审核登记只在预演的回滚事务里模拟，正式制单不带。
+            if (ask.WithVerify && !item.DryRun)
+            {
+                throw BridgeException.BadField(ArapVoucherPreAudit.Field, "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）");
+            }
             if (ask.Merge)
             {
                 List<string> ids = new List<string>();

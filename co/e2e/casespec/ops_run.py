@@ -31,6 +31,7 @@ from co.e2e.casespec.rpt_uap import RPT_UAP_OPS
 from co.e2e.casespec.rpt_cashier import RPT_CASHIER_OPS
 from co.e2e.casespec.rpt_fin import RPT_FIN_OPS
 from co.e2e.casespec.rpt_ia import RPT_IA_OPS
+from co.e2e.casespec.rpt_forecast_margin import RPT_FM_OPS
 from co.e2e.casespec.rpt_sa import RPT_SA_OPS
 from co.e2e.casespec.rpt_sa_otif import RPT_SA_OTIF_OPS
 from co.e2e.casespec.rpt_work import RPT_WORK_OPS
@@ -41,7 +42,10 @@ from co.e2e.casespec.qm_tpl import QM_TPL_OPS
 from co.e2e.casespec.openings_pu import OPENINGS_OPS
 from co.e2e.casespec.periods_close import PERIODS_OPS
 from co.e2e.casespec.writeoff_prepay_fx import ARAP_MORE_OPS
+from co.e2e.casespec.writeoff_multi import WRITEOFF_MULTI_OPS
+from co.e2e.casespec.red_offset_multi import RED_MULTI_OPS
 from co.e2e.casespec.arap_voucher_merge import VOUCHER_MERGE_OPS
+from co.e2e.casespec.arap_voucher_income import VOUCHER_INCOME_OPS
 from co.e2e.casespec.arc_exch import EXCH_OPS
 from co.e2e.casespec.arc_reason import REASON_OPS
 from co.e2e.casespec.binned_sale_out import BINNED_SALE_OUT_OPS
@@ -74,6 +78,7 @@ from co.e2e.casespec.stock_more import STOCK_MORE_OPS
 from co.e2e.casespec.gl_controlled import GL_CONTROLLED_OPS
 from co.e2e.casespec.ia_sa_fa import IA_SA_FA_OPS
 from co.e2e.casespec.made_inv import MADE_OPS
+from co.e2e.casespec.stock_serials import SERIALS_OPS
 from co.e2e.casespec.mo_alloc import MO_ALLOC_OPS
 from co.e2e.casespec.position_adjust import POSITION_ADJUST_OPS
 from co.e2e.casespec.pu_settle_read import PU_SETTLE_OPS
@@ -99,6 +104,7 @@ from co.e2e.casespec.fa_card_edit import FA_CARD_EDIT_OPS
 from co.e2e.casespec.fa_eq import FA_EQ_OPS
 from co.e2e.casespec.settle_replay import SETTLE_REPLAY_OPS
 from co.e2e.casespec.return_apply import RETURN_APPLY_OPS
+from co.e2e.casespec.sale_quote_cycle import SALE_QUOTE_OPS
 from co.e2e.casespec.mgmt_gl import MGMT_GL_OPS
 from co.e2e.casespec.mgmt_sa import MGMT_SA_OPS
 from co.e2e.casespec.sale_out_nosrc import SALE_OUT_NOSRC_OPS
@@ -111,6 +117,7 @@ from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
 from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
 from co.e2e.casespec.dispatch_hdefine_update import DISPATCH_HDEFINE_OPS
+from co.e2e.casespec.sale_out_hdefine_update import SALE_OUT_HDEFINE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
@@ -264,8 +271,14 @@ _OPS.update(IA_OPENING_OPS)
 _OPS.update(BINNED_SALE_OUT_OPS)
 # 应收合并制单（arap_voucher_merge）。
 _OPS.update(VOUCHER_MERGE_OPS)
+# 销售发票制单改写收入科目、预览未审核发票（arap_voucher_income）。
+_OPS.update(VOUCHER_INCOME_OPS)
 # 预收 / 预付行核销、外币核销（writeoff_prepay_fx）。
 _OPS.update(ARAP_MORE_OPS)
+# 多行发票按整张核销（writeoff_multi）。
+_OPS.update(WRITEOFF_MULTI_OPS)
+# 多行蓝字发票红票对冲（red_offset_multi）。
+_OPS.update(RED_MULTI_OPS)
 # 不良品处理单参照检验单生单、审核、删除（qm_reject）。
 _OPS.update(QM_REJECT_OPS)
 _OPS.update(QM_REJECT_UPDATE_OPS)  # 不良品处理单修改（qm_reject_update）
@@ -323,12 +336,16 @@ _OPS.update(QMU_OTHER_OPS)
 _OPS.update(IA_SA_FA_OPS)
 # 退货申请单只读核对与写路由拒绝（return_apply）。
 _OPS.update(RETURN_APPLY_OPS)
+# 销售报价单写入循环与参照生成销售订单（sale_quote_cycle）。
+_OPS.update(SALE_QUOTE_OPS)
 # 经营管理报表（总账口径）只读核对（mgmt_gl）。
 _OPS.update(MGMT_GL_OPS)
 # 经营管理报表（销售分析、往来账期）只读核对（mgmt_sa）。
 _OPS.update(MGMT_SA_OPS)
 # 自建存货的保质期入库（made_inv）、生产订单子件固定用量 / 损耗 / 辅计量（mo_alloc）。
 _OPS.update(MADE_OPS)
+# 序列号入出库（stock_serials）。
+_OPS.update(SERIALS_OPS)
 _OPS.update(MO_ALLOC_OPS)
 # ATO 生产订单参照销售订单生成与拒绝路径（mo_gen_ato、mo_gen_bad）。
 _OPS.update(MO_GEN_OPS)
@@ -355,6 +372,8 @@ _OPS.update(INVOICE_SUM_OPS)
 _OPS.update(DISPATCH_BDEFINE_OPS)
 # 发货单修改表头扩展自定义项 chdefineN 再审核（dispatch_hdefine_update）。
 _OPS.update(DISPATCH_HDEFINE_OPS)
+# 销售出库单修改表头扩展自定义项 chdefine5–8 再审核、弃审（sale_out_hdefine_update）。
+_OPS.update(SALE_OUT_HDEFINE_OPS)
 # 写入策略：临时换本账套桥的策略文件，核对冻结、时段、白名单、操作员、行数、限额（write_policy）。
 _OPS.update(WRITE_POLICY_OPS)
 # 临时改选项或造数据、跑完原样恢复的一组（flip）。
@@ -405,6 +424,7 @@ _OPS.update(RPT_FIN_OPS)
 _OPS.update(RPT_CASH_FLOW_OPS)
 _OPS.update(RPT_CASHIER_OPS)
 _OPS.update(RPT_SA_OPS)
+_OPS.update(RPT_FM_OPS)
 _OPS.update(RPT_SA_OTIF_OPS)
 _OPS.update(RPT_WORK_OPS)
 _OPS.update(RPT_DM_OPS)

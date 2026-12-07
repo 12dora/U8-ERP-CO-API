@@ -96,11 +96,11 @@ def test_out_keeps_unknown_bridge_fields() -> None:
 
 def test_doc_says_masked_amounts_are_not_ranked() -> None:
     assert "库龄" in STOCK_AGE_DOC
-    assert "按库龄" in STOCK_AGE_DOC
+    assert "金额" in STOCK_AGE_DOC
 
 
 def test_doc_constants_are_chinese_text() -> None:
-    assert STOCK_AGE_SUMMARY == "库龄分析"
+    assert STOCK_AGE_SUMMARY == "分析库龄"
     assert "库龄" in STOCK_AGE_DOC
     assert "呆滞" in STOCK_AGE_DOC
 

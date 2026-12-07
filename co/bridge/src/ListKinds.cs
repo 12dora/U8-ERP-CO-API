@@ -157,6 +157,8 @@ namespace U8Co
             AddAll(map, IaSaRows());
             // 退货申请单（ListKindsReturnsApply.cs），只读。
             AddAll(map, ReturnsApplyRows());
+            // 销售报价单（ListKindsSaleQuote.cs）。
+            AddAll(map, SaleQuoteRows());
             return map;
         }
 
@@ -173,6 +175,7 @@ namespace U8Co
         internal const string RedDispatch = "h.bReturnFlag = 1";
         internal const string BlueArrival = "ISNULL(h.iBillType, 0) = 0";
         internal const string RedArrival = "h.iBillType = 1";
+        internal const string RejArrival = "h.iBillType = 2";
 
         const string SaExtra = "h.cSTCode AS sale_type, h.cBusType AS bus_type, h.iswfcontrolled AS wf, "
             + "h.dcreatesystime AS created_at, h.dmodifysystime AS modified_at, h.cLocker AS locker";
@@ -245,7 +248,12 @@ namespace U8Co
                 new string[] { "purchase_return", "PU_ArrivalVouch", "ID", "h.cCode", "h.dDate",
                     null, "h.cVenCode", null, "h.cDepCode", "h.cPersonCode", "h.cMaker",
                     "h.cverifier", "h.cAuditDate", "h.ccloser", null, null, "h.bNegative",
-                    "ufts", null, null, null, RedArrival, ArrExtra, null }
+                    "ufts", null, null, null, RedArrival, ArrExtra, null },
+                // 到货拒收单（PuRet）：同表 iBillType=2。
+                new string[] { "arrival_reject", "PU_ArrivalVouch", "ID", "h.cCode", "h.dDate",
+                    null, "h.cVenCode", null, "h.cDepCode", "h.cPersonCode", "h.cMaker",
+                    "h.cverifier", "h.cAuditDate", "h.ccloser", null, null, "h.bNegative",
+                    "ufts", null, null, null, RejArrival, ArrExtra, null }
             };
         }
     }

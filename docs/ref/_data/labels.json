@@ -1,0 +1,8936 @@
+{
+ "archives": {
+  "aa_bank": {
+   "bcomdfixlen": {
+    "label": "企业账号是否定长"
+   },
+   "bindfixlen": {
+    "label": "个人账号是否定长"
+   },
+   "cindunitcode": {
+    "label": "单位编码"
+   },
+   "icomaccnolen": {
+    "label": "企业账号长度"
+   },
+   "iindaccnolen": {
+    "label": "个人账号长度"
+   },
+   "iindautoinputlen": {
+    "label": "自动带出的个人账号长度"
+   },
+   "name": {
+    "label": "银行名称"
+   }
+  },
+  "account": {},
+  "bank": {
+   "account": {
+    "label": "银行账号"
+   },
+   "caccname": {
+    "label": "账户名称"
+   },
+   "cbankcode": {
+    "label": "所属银行编码"
+   },
+   "ccountyname": {
+    "label": "市/县"
+   },
+   "ccurrencyname": {
+    "label": "币种"
+   },
+   "ccustomerno": {
+    "label": "客户编号"
+   },
+   "copenaccaddr": {
+    "label": "开户银行地址"
+   },
+   "corgno": {
+    "label": "机构号"
+   },
+   "cprovincename": {
+    "label": "省/自治区"
+   },
+   "cunionbankno": {
+    "label": "联行号"
+   },
+   "dopenaccdate": {
+    "label": "开户日期"
+   },
+   "flag": {
+    "label": "是否暂封"
+   },
+   "isignflag": {
+    "label": "签约标志"
+   },
+   "name": {
+    "label": "开户银行"
+   }
+  },
+  "currency": {
+   "caltype": {
+    "label": "折算方式"
+   },
+   "code": {
+    "label": "币种编码"
+   },
+   "error": {
+    "label": "最大误差"
+   },
+   "precision": {
+    "label": "小数位数"
+   }
+  },
+  "customer": {
+   "BusinessADays": {
+    "label": "生产/经营许可证预警天数"
+   },
+   "BusinessDate": {
+    "label": "经营许可证是否期限管理"
+   },
+   "BusinessEDate": {
+    "label": "生产/经营许可证到期日期"
+   },
+   "BusinessSDate": {
+    "label": "生产/经营许可证生效日期"
+   },
+   "Credit": {
+    "label": "是否控制信用"
+   },
+   "CreditByHead": {
+    "label": "是否按总公司控制信用"
+   },
+   "CreditDate": {
+    "label": "是否控制信用期限"
+   },
+   "CustomerKCode": {
+    "label": "客户级别编码"
+   },
+   "InvoiceCompany": {
+    "label": "开票单位"
+   },
+   "LicenceADays": {
+    "label": "营业执照预警天数"
+   },
+   "LicenceDate": {
+    "label": "营业执照是否期限管理"
+   },
+   "LicenceEDate": {
+    "label": "营业执照到期日期"
+   },
+   "LicenceSDate": {
+    "label": "营业执照生效日期"
+   },
+   "Memo": {
+    "label": "备注"
+   },
+   "Proxy": {
+    "label": "法人委托书是否期限管理"
+   },
+   "ProxyADays": {
+    "label": "法人委托书预警天数"
+   },
+   "ProxyEDate": {
+    "label": "法人委托书到期日期"
+   },
+   "ProxySDate": {
+    "label": "法人委托书生效日期"
+   },
+   "abbrname": {
+    "label": "客户简称"
+   },
+   "address": {
+    "label": "地址"
+   },
+   "auth_class": {
+    "label": "所属权限组"
+   },
+   "bCusState": {
+    "label": "是否成交"
+   },
+   "bHomeBranch": {
+    "label": "是否有分支机构"
+   },
+   "bLimitSale": {
+    "label": "是否限销"
+   },
+   "bank_acc_number": {
+    "label": "银行账号"
+   },
+   "bank_open": {
+    "label": "开户银行"
+   },
+   "bp": {
+    "label": "呼机"
+   },
+   "bshop": {
+    "label": "是否门店"
+   },
+   "cBranchAddr": {
+    "label": "分支机构地址"
+   },
+   "cBranchPerson": {
+    "label": "分支机构联系人"
+   },
+   "cBranchPhone": {
+    "label": "分支机构电话"
+   },
+   "cCusCountryCode": {
+    "label": "国家编码"
+   },
+   "cCusEnAddr1": {
+    "label": "英文地址1"
+   },
+   "cCusEnAddr2": {
+    "label": "英文地址2"
+   },
+   "cCusEnAddr3": {
+    "label": "英文地址3"
+   },
+   "cCusEnAddr4": {
+    "label": "英文地址4"
+   },
+   "cCusEnName": {
+    "label": "英文名称"
+   },
+   "cCusPortCode": {
+    "label": "目的港编码"
+   },
+   "cCusTradeCCode": {
+    "label": "行业编码"
+   },
+   "cPrimaryVen": {
+    "label": "主要承运商编码"
+   },
+   "cRelVendor": {
+    "label": "对应供应商"
+   },
+   "ccusbankcode": {
+    "label": "所属银行编码"
+   },
+   "ccusexch_name": {
+    "label": "币种"
+   },
+   "contact": {
+    "label": "联系人"
+   },
+   "credit_amount": {
+    "label": "信用额度"
+   },
+   "credit_deadline": {
+    "label": "信用期限"
+   },
+   "credit_rank": {
+    "label": "信用等级"
+   },
+   "deli_warehouse": {
+    "label": "发货仓库"
+   },
+   "deliver_mode": {
+    "label": "发运方式"
+   },
+   "devliver_site": {
+    "label": "发货地址"
+   },
+   "discount_rate": {
+    "label": "扣率"
+   },
+   "domain_code": {
+    "label": "地区编码"
+   },
+   "email": {
+    "label": "Email地址"
+   },
+   "end_date": {
+    "label": "停用日期"
+   },
+   "fCommisionRate": {
+    "label": "佣金比率(%)"
+   },
+   "fInsueRate": {
+    "label": "保险费率(%)"
+   },
+   "fax": {
+    "label": "传真"
+   },
+   "head_corp_code": {
+    "label": "客户总公司编码"
+   },
+   "industry": {
+    "label": "所属行业"
+   },
+   "legal_man": {
+    "label": "法人"
+   },
+   "mobile": {
+    "label": "手机"
+   },
+   "name": {
+    "label": "客户名称"
+   },
+   "pay_condition": {
+    "label": "付款条件编码"
+   },
+   "phone": {
+    "label": "电话"
+   },
+   "postcode": {
+    "label": "邮政编码"
+   },
+   "pricegrade": {
+    "label": "价格级别"
+   },
+   "seed_date": {
+    "label": "发展日期"
+   },
+   "self_define1": {
+    "label": "客户自定义项1"
+   },
+   "self_define10": {
+    "label": "客户自定义项10"
+   },
+   "self_define11": {
+    "label": "客户自定义项11"
+   },
+   "self_define12": {
+    "label": "客户自定义项12"
+   },
+   "self_define13": {
+    "label": "客户自定义项13"
+   },
+   "self_define14": {
+    "label": "客户自定义项14"
+   },
+   "self_define15": {
+    "label": "客户自定义项15"
+   },
+   "self_define16": {
+    "label": "客户自定义项16"
+   },
+   "self_define2": {
+    "label": "客户自定义项2"
+   },
+   "self_define3": {
+    "label": "客户自定义项3"
+   },
+   "self_define4": {
+    "label": "客户自定义项4"
+   },
+   "self_define5": {
+    "label": "客户自定义项5"
+   },
+   "self_define6": {
+    "label": "客户自定义项6"
+   },
+   "self_define7": {
+    "label": "客户自定义项7"
+   },
+   "self_define8": {
+    "label": "客户自定义项8"
+   },
+   "self_define9": {
+    "label": "客户自定义项9"
+   },
+   "sort_code": {
+    "label": "客户分类编码"
+   },
+   "spec_operator": {
+    "label": "专营业务员"
+   },
+   "super_dept": {
+    "label": "分管部门"
+   },
+   "tax_reg_code": {
+    "label": "纳税人登记号"
+   }
+  },
+  "customer_address": {},
+  "customer_bank": {
+   "account_name": {
+    "label": "账户名称"
+   },
+   "bank_code": {
+    "label": "所属银行"
+   },
+   "branch": {
+    "label": "开户银行"
+   },
+   "default": {
+    "label": "默认值"
+   }
+  },
+  "customer_class": {
+   "end_rank_flag": {
+    "label": "是否末级"
+   },
+   "name": {
+    "label": "类别名称"
+   },
+   "rank": {
+    "label": "编码级次"
+   }
+  },
+  "customer_contact": {
+   "be_main_linker": {
+    "label": "是否主要联系人"
+   },
+   "birthday": {
+    "label": "生日"
+   },
+   "bp": {
+    "label": "QQ号"
+   },
+   "charge_person": {
+    "label": "负责人"
+   },
+   "direct_leader": {
+    "label": "直接上级"
+   },
+   "email": {
+    "label": "电子邮件"
+   },
+   "family_address": {
+    "label": "家庭住址"
+   },
+   "family_member": {
+    "label": "家庭成员"
+   },
+   "family_phone": {
+    "label": "家庭电话"
+   },
+   "favorite": {
+    "label": "爱好"
+   },
+   "marriage": {
+    "label": "婚姻状况"
+   },
+   "memo": {
+    "label": "备注"
+   },
+   "mobile": {
+    "label": "手机"
+   },
+   "name": {
+    "label": "联系人名称"
+   },
+   "native": {
+    "label": "籍贯"
+   },
+   "office_phone": {
+    "label": "办公电话"
+   },
+   "position": {
+    "label": "职务"
+   },
+   "postcode": {
+    "label": "邮政编码"
+   },
+   "self_define1": {
+    "label": "@联系人.自定义项1"
+   },
+   "self_define10": {
+    "label": "@联系人.自定义项10"
+   },
+   "self_define2": {
+    "label": "@联系人.自定义项2"
+   },
+   "self_define3": {
+    "label": "@联系人.自定义项3"
+   },
+   "self_define4": {
+    "label": "@联系人.自定义项4"
+   },
+   "self_define5": {
+    "label": "@联系人.自定义项5"
+   },
+   "self_define6": {
+    "label": "@联系人.自定义项6"
+   },
+   "self_define7": {
+    "label": "@联系人.自定义项7"
+   },
+   "self_define8": {
+    "label": "@联系人.自定义项8"
+   },
+   "self_define9": {
+    "label": "@联系人.自定义项9"
+   },
+   "sex": {
+    "label": "性别"
+   },
+   "title": {
+    "label": "称呼"
+   },
+   "web": {
+    "label": "个人主页"
+   },
+   "work_address": {
+    "label": "工作地址"
+   }
+  },
+  "customer_inventory": {
+   "boutinvdt": {
+    "label": "是否发货检验"
+   },
+   "ccusinvcode": {
+    "label": "客户存货编码"
+   },
+   "ccusinvname": {
+    "label": "客户存货名称"
+   },
+   "cdtaql": {
+    "label": "AQL"
+   },
+   "cdtunit": {
+    "label": "检验计量单位"
+   },
+   "crulecode": {
+    "label": "自定义抽检规则编码"
+   },
+   "fdtnum": {
+    "label": "抽检量"
+   },
+   "fdtrate": {
+    "label": "抽检率"
+   },
+   "idtlevel": {
+    "label": "检验水平"
+   },
+   "idtmethod": {
+    "label": "抽检规则"
+   },
+   "idtstyle": {
+    "label": "检验严格度"
+   },
+   "iteststyle": {
+    "label": "检验方式"
+   }
+  },
+  "customer_invoice_company": {},
+  "department": {
+   "address": {
+    "label": "地址"
+   },
+   "cdepemail": {
+    "label": "电子邮件"
+   },
+   "cdepfax": {
+    "label": "传真"
+   },
+   "cdeppostcode": {
+    "label": "邮政编码"
+   },
+   "cdeptype": {
+    "label": "部门类型"
+   },
+   "creditdate": {
+    "label": "信用天数"
+   },
+   "creditgrade": {
+    "label": "信用等级"
+   },
+   "creditline": {
+    "label": "信用额度"
+   },
+   "ddepbegindate": {
+    "label": "成立日期"
+   },
+   "ddependdate": {
+    "label": "撤销日期"
+   },
+   "endflag": {
+    "label": "是否末级"
+   },
+   "manager": {
+    "label": "负责人"
+   },
+   "name": {
+    "label": "部门名称"
+   },
+   "phone": {
+    "label": "电话"
+   },
+   "prop": {
+    "label": "部门属性"
+   },
+   "rank": {
+    "label": "编码级次"
+   },
+   "remark": {
+    "label": "备注"
+   },
+   "vauthorizedoc": {
+    "label": "批准文号"
+   },
+   "vauthorizeunit": {
+    "label": "批准单位"
+   }
+  },
+  "district_class": {
+   "name": {
+    "label": "地区名称"
+   }
+  },
+  "equipment": {},
+  "exchange_rate": {},
+  "expense_item": {},
+  "fa_card": {},
+  "inventory": {
+   "ABC_type": {
+    "label": "ABC分类"
+   },
+   "AssureProvideDays": {
+    "label": "保证供应天数"
+   },
+   "BatchRule": {
+    "label": "ROP批量规则"
+   },
+   "Commodity": {
+    "label": "注册商品批件"
+   },
+   "DTMethod": {
+    "label": "抽检方案"
+   },
+   "DTNum": {
+    "label": "抽检量"
+   },
+   "DTRate": {
+    "label": "抽检率%"
+   },
+   "DTStyle": {
+    "label": "检验严格度"
+   },
+   "DTUnit": {
+    "label": "检验计量单位"
+   },
+   "EnglishName": {
+    "label": "英文名"
+   },
+   "EnterNo": {
+    "label": "入关证号"
+   },
+   "InvAddCode": {
+    "label": "存货代码"
+   },
+   "NotPatentName": {
+    "label": "国际非专利名"
+   },
+   "PackingType": {
+    "label": "包装规格"
+   },
+   "PreparationType": {
+    "label": "剂型"
+   },
+   "ProduceAddress": {
+    "label": "生产地点"
+   },
+   "PropertyCheck": {
+    "label": "是否质检"
+   },
+   "QTMethod": {
+    "label": "质量检验方案自增量ID"
+   },
+   "ROPMethod": {
+    "label": "再订货点方法"
+   },
+   "RecipeBatch": {
+    "label": "是否处方药"
+   },
+   "RegisterNo": {
+    "label": "进口药品注册证号"
+   },
+   "SubscribePoint": {
+    "label": "再订货点"
+   },
+   "TestStyle": {
+    "label": "检验方式"
+   },
+   "VagQuantity": {
+    "label": "日均耗量"
+   },
+   "address": {
+    "label": "产地/厂牌"
+   },
+   "advanceDate": {
+    "label": "累计提前期"
+   },
+   "advance_period": {
+    "label": "固定提前期"
+   },
+   "auth_class": {
+    "label": "所属权限组"
+   },
+   "avgquantity": {
+    "label": "日均耗量"
+   },
+   "bATOModel": {
+    "label": "ATO"
+   },
+   "bBackInvDT": {
+    "label": "是否退货检验"
+   },
+   "bBillUnite": {
+    "label": "是否令单合并"
+   },
+   "bCheckItem": {
+    "label": "是否选项类"
+   },
+   "bConfigFree1": {
+    "label": "结构性自由项1"
+   },
+   "bConfigFree10": {
+    "label": "结构性自由项10"
+   },
+   "bConfigFree2": {
+    "label": "结构性自由项2"
+   },
+   "bConfigFree3": {
+    "label": "结构性自由项3"
+   },
+   "bConfigFree4": {
+    "label": "结构性自由项4"
+   },
+   "bConfigFree5": {
+    "label": "结构性自由项5"
+   },
+   "bConfigFree6": {
+    "label": "结构性自由项6"
+   },
+   "bConfigFree7": {
+    "label": "结构性自由项7"
+   },
+   "bConfigFree8": {
+    "label": "结构性自由项8"
+   },
+   "bConfigFree9": {
+    "label": "结构性自由项9"
+   },
+   "bCutMantissa": {
+    "label": "是否切除尾数"
+   },
+   "bDTWarnInv": {
+    "label": "保质期存货是否检验"
+   },
+   "bInTotalCost": {
+    "label": "成本累计否"
+   },
+   "bMPS": {
+    "label": "是否MPS件"
+   },
+   "bOutInvDT": {
+    "label": "是否发货检验"
+   },
+   "bPTOModel": {
+    "label": "PTO"
+   },
+   "bPeriodDT": {
+    "label": "是否周期检验"
+   },
+   "bPlanInv": {
+    "label": "是否计划品"
+   },
+   "bProxyForeign": {
+    "label": "是否委外"
+   },
+   "bROP": {
+    "label": "是否ROP件"
+   },
+   "bRePlan": {
+    "label": "是否重复计划"
+   },
+   "backlog": {
+    "label": "积压标准"
+   },
+   "backlog_flag": {
+    "label": "是否呆滞积压"
+   },
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "batch_flag": {
+    "label": "是否批次管理"
+   },
+   "bbarcode": {
+    "label": "条形码管理"
+   },
+   "bequipment": {
+    "label": "是否备件"
+   },
+   "bfirstbusimedicine": {
+    "label": "是否首营药品"
+   },
+   "bforeexpland": {
+    "label": "预测展开"
+   },
+   "bimportmedicine": {
+    "label": "是否进口药品"
+   },
+   "binvmodel": {
+    "label": "模型"
+   },
+   "bottom_sale_price": {
+    "label": "最低售价"
+   },
+   "bottom_stock": {
+    "label": "最低库存"
+   },
+   "brand": {
+    "label": "注册商标"
+   },
+   "btrack": {
+    "label": "出库跟踪入库"
+   },
+   "cCIQCode": {
+    "label": "海关代码"
+   },
+   "cDTAQL": {
+    "label": "AQL"
+   },
+   "cDTPeriod": {
+    "label": "检验周期"
+   },
+   "cEngineerFigNo": {
+    "label": "工程图号"
+   },
+   "cInvDepCode": {
+    "label": "生产部门"
+   },
+   "cInvPersonCode": {
+    "label": "计划员"
+   },
+   "cMassUnit": {
+    "label": "保质期单位"
+   },
+   "cPlanMethod": {
+    "label": "计划方法"
+   },
+   "cProductUnit": {
+    "label": "生产计量单位编码"
+   },
+   "cSRPolicy": {
+    "label": "供需政策"
+   },
+   "cVGroupCode": {
+    "label": "体积计量组"
+   },
+   "cVUnit": {
+    "label": "体积单位"
+   },
+   "cWGroupCode": {
+    "label": "重量计量组"
+   },
+   "cWUnit": {
+    "label": "重量单位"
+   },
+   "caunit_code": {
+    "label": "成本默认辅计量编码"
+   },
+   "check_day": {
+    "label": "盘点日"
+   },
+   "check_frequency": {
+    "label": "盘点周期单位"
+   },
+   "checkout_no": {
+    "label": "合格证号"
+   },
+   "cinvplancode": {
+    "label": "计划品"
+   },
+   "cpurpersoncode": {
+    "label": "采购员编码"
+   },
+   "cshopunit": {
+    "label": "零售计量单位"
+   },
+   "currencyName": {
+    "label": "通用名称"
+   },
+   "defwarehouse": {
+    "label": "默认仓库"
+   },
+   "discount_flag": {
+    "label": "是否折扣"
+   },
+   "dreplacedate": {
+    "label": "替换日期"
+   },
+   "ecnomic_batch": {
+    "label": "固定供应量"
+   },
+   "end_date": {
+    "label": "停用日期"
+   },
+   "enterprise": {
+    "label": "生产企业"
+   },
+   "entrust_flag": {
+    "label": "是否受托代销"
+   },
+   "expense_rate": {
+    "label": "费用率"
+   },
+   "fAlterBaseNum": {
+    "label": "变动基数"
+   },
+   "fBackTaxRate": {
+    "label": "退税率%"
+   },
+   "fGrossW": {
+    "label": "毛重"
+   },
+   "fHeight": {
+    "label": "高(cm)"
+   },
+   "fLength": {
+    "label": "长(cm)"
+   },
+   "fMinSupply": {
+    "label": "最低供应量"
+   },
+   "fOrderUpLimit": {
+    "label": "订货超额上限"
+   },
+   "fRetailPrice": {
+    "label": "零售价格"
+   },
+   "fSupplyMulti": {
+    "label": "供应倍数"
+   },
+   "fWidth": {
+    "label": "宽(cm)"
+   },
+   "fconvertrate": {
+    "label": "转换因子"
+   },
+   "file": {
+    "label": "批准文号"
+   },
+   "free_item1": {
+    "label": "存货是否有自由项1"
+   },
+   "free_item10": {
+    "label": "存货是否有自由项10"
+   },
+   "free_item2": {
+    "label": "存货是否有自由项2"
+   },
+   "free_item3": {
+    "label": "存货是否有自由项3"
+   },
+   "free_item4": {
+    "label": "存货是否有自由项4"
+   },
+   "free_item5": {
+    "label": "存货是否有自由项5"
+   },
+   "free_item6": {
+    "label": "存货是否有自由项6"
+   },
+   "free_item7": {
+    "label": "存货是否有自由项7"
+   },
+   "free_item8": {
+    "label": "存货是否有自由项8"
+   },
+   "free_item9": {
+    "label": "存货是否有自由项9"
+   },
+   "frequency": {
+    "label": "盘点周期"
+   },
+   "iAlterAdvance": {
+    "label": "变动提前期"
+   },
+   "iDTLevel": {
+    "label": "检验水平"
+   },
+   "iEndDTStyle": {
+    "label": "自制品检验严格度"
+   },
+   "iInvTfId": {
+    "label": "时栅自增量Id"
+   },
+   "iSupplyDay": {
+    "label": "供应期间"
+   },
+   "iSupplyType": {
+    "label": "供应类型"
+   },
+   "in_making_flag": {
+    "label": "是否在制"
+   },
+   "inline": {
+    "label": "入库超额上限"
+   },
+   "inv_position": {
+    "label": "货位编码"
+   },
+   "licence": {
+    "label": "许可证号"
+   },
+   "main_measure": {
+    "label": "主计量单位编码"
+   },
+   "main_supplier": {
+    "label": "主要供货单位"
+   },
+   "name": {
+    "label": "存货名称"
+   },
+   "new_cost": {
+    "label": "最新成本"
+   },
+   "outline": {
+    "label": "出库超额上限"
+   },
+   "overdate": {
+    "label": "保质期"
+   },
+   "pricetype": {
+    "label": "计价方式"
+   },
+   "pro_sale_price": {
+    "label": "计划价或售价"
+   },
+   "prod_consu_flag": {
+    "label": "是否生产耗用"
+   },
+   "produceNation": {
+    "label": "生产国别"
+   },
+   "purchase_flag": {
+    "label": "是否外购"
+   },
+   "puunit_code": {
+    "label": "采购默认计量单位编码"
+   },
+   "qlty_guarantee_flag": {
+    "label": "是否保质期管理"
+   },
+   "quality": {
+    "label": "质量要求"
+   },
+   "ref_cost": {
+    "label": "参考成本"
+   },
+   "ref_sale_price": {
+    "label": "参考售价"
+   },
+   "safe_stock": {
+    "label": "安全库存"
+   },
+   "sale_flag": {
+    "label": "是否销售"
+   },
+   "salerate": {
+    "label": "销售加成率%"
+   },
+   "saunit_code": {
+    "label": "销售默认计量单位编码"
+   },
+   "self_define1": {
+    "label": "存货自定义项1"
+   },
+   "self_define10": {
+    "label": "存货自定义项10"
+   },
+   "self_define11": {
+    "label": "存货自定义项11"
+   },
+   "self_define12": {
+    "label": "存货自定义项12"
+   },
+   "self_define13": {
+    "label": "存货自定义项13"
+   },
+   "self_define14": {
+    "label": "存货自定义项14"
+   },
+   "self_define15": {
+    "label": "存货自定义项15"
+   },
+   "self_define16": {
+    "label": "存货自定义项16"
+   },
+   "self_define2": {
+    "label": "存货自定义项2"
+   },
+   "self_define3": {
+    "label": "存货自定义项3"
+   },
+   "self_define4": {
+    "label": "存货自定义项4"
+   },
+   "self_define5": {
+    "label": "存货自定义项5"
+   },
+   "self_define6": {
+    "label": "存货自定义项6"
+   },
+   "self_define7": {
+    "label": "存货自定义项7"
+   },
+   "self_define8": {
+    "label": "存货自定义项8"
+   },
+   "self_define9": {
+    "label": "存货自定义项9"
+   },
+   "selfmake_flag": {
+    "label": "是否自制"
+   },
+   "solitude": {
+    "label": "是否单独存放"
+   },
+   "sort_code": {
+    "label": "存货大类编码"
+   },
+   "specialties": {
+    "label": "特殊药品标志"
+   },
+   "specs": {
+    "label": "规格型号"
+   },
+   "start_date": {
+    "label": "启用日期"
+   },
+   "stunit_code": {
+    "label": "库存默认计量单位编码"
+   },
+   "subscribe_point": {
+    "label": "再订货点"
+   },
+   "suit_flag": {
+    "label": "是否成套件"
+   },
+   "switch_item": {
+    "label": "替换件"
+   },
+   "tax_rate": {
+    "label": "税率"
+   },
+   "tax_serv_flag": {
+    "label": "是否应税劳务"
+   },
+   "top_source_price": {
+    "label": "最高进价"
+   },
+   "top_stock": {
+    "label": "最高库存"
+   },
+   "unit_volume": {
+    "label": "单位体积"
+   },
+   "unit_weight": {
+    "label": "净重"
+   },
+   "unitgroup_code": {
+    "label": "计量单位组编码"
+   },
+   "unitgroup_type": {
+    "label": "计量单位组类别"
+   },
+   "warndays": {
+    "label": "保质期预警天数"
+   },
+   "wastage": {
+    "label": "合理损耗率"
+   }
+  },
+  "inventory_class": {
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "end_rank_flag": {
+    "label": "是否末级"
+   },
+   "name": {
+    "label": "存货大类名称"
+   },
+   "rank": {
+    "label": "编码级次"
+   }
+  },
+  "operator": {},
+  "pay_agreement": {},
+  "person": {
+   "EmploymentForm": {
+    "label": "用工形式"
+   },
+   "JobNumber": {
+    "label": "工号"
+   },
+   "bProbation": {
+    "label": "是否是试用人员"
+   },
+   "cPsn_NameEN": {
+    "label": "英文名"
+   },
+   "ccregrade": {
+    "label": "信用等级"
+   },
+   "cdepcode": {
+    "label": "部门编码"
+   },
+   "cdept_num": {
+    "label": "部门"
+   },
+   "cdutyclass": {
+    "label": "班组"
+   },
+   "cjobcode": {
+    "label": "职位"
+   },
+   "cjobgradecode": {
+    "label": "职等"
+   },
+   "cjobrankcode": {
+    "label": "职级"
+   },
+   "cpsnaccount": {
+    "label": "账号"
+   },
+   "cpsnbankcode": {
+    "label": "银行"
+   },
+   "cpsnemail": {
+    "label": "Email"
+   },
+   "cpsnfaddr": {
+    "label": "家庭住址"
+   },
+   "cpsnfphone": {
+    "label": "家庭电话"
+   },
+   "cpsninphone": {
+    "label": "内线电话"
+   },
+   "cpsnmobilephone": {
+    "label": "手机"
+   },
+   "cpsnophone": {
+    "label": "办公电话"
+   },
+   "cpsnoseat": {
+    "label": "工位"
+   },
+   "cpsnpostaddr": {
+    "label": "通讯地址"
+   },
+   "cpsnpostcode": {
+    "label": "邮政编码"
+   },
+   "cpsnproperty": {
+    "label": "人员属性"
+   },
+   "cpsnqqcode": {
+    "label": "QQ"
+   },
+   "cpsnurl": {
+    "label": "个人网址"
+   },
+   "dEnterDate": {
+    "label": "进入本行业时间"
+   },
+   "dEnterUnitDate": {
+    "label": "到职日期"
+   },
+   "dJoinworkDate": {
+    "label": "参加工作时间"
+   },
+   "dRegularDate": {
+    "label": "转正时间"
+   },
+   "dbirthdate": {
+    "label": "出生日期"
+   },
+   "dpinvaliddate": {
+    "label": "失效日期"
+   },
+   "dpvaliddate": {
+    "label": "生效日期"
+   },
+   "fcreditquantity": {
+    "label": "信用额度"
+   },
+   "icredate": {
+    "label": "信用天数"
+   },
+   "name": {
+    "label": "姓名"
+   },
+   "rEmployState": {
+    "label": "雇佣状态"
+   },
+   "rIDType": {
+    "label": "证件类型"
+   },
+   "rMarriStatus": {
+    "label": "婚姻状况"
+   },
+   "rNational": {
+    "label": "民族"
+   },
+   "rNativePlace": {
+    "label": "籍贯"
+   },
+   "rPerResidence": {
+    "label": "户籍"
+   },
+   "rhealthStatus": {
+    "label": "健康状况"
+   },
+   "rpersontype": {
+    "label": "人员类别"
+   },
+   "rsex": {
+    "label": "性别"
+   },
+   "vAliaName": {
+    "label": "曾用名"
+   },
+   "vIDNo": {
+    "label": "证件号码"
+   },
+   "vSSNo": {
+    "label": "社会保障号"
+   }
+  },
+  "position": {
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "maxcubage": {
+    "label": "最大体积"
+   },
+   "maxweight": {
+    "label": "最大重量"
+   },
+   "name": {
+    "label": "货位名称"
+   },
+   "remark": {
+    "label": "备注"
+   },
+   "warehouse_code": {
+    "label": "仓库编码"
+   }
+  },
+  "project": {},
+  "purchase_type": {
+   "bdefau": {
+    "label": "是否默认值"
+   },
+   "bpfdefault": {
+    "label": "是否委外默认值"
+   },
+   "name": {
+    "label": "采购类型名称"
+   },
+   "rstype_code": {
+    "label": "入库类别编码"
+   }
+  },
+  "rd_style": {
+   "name": {
+    "label": "收发类别名称"
+   },
+   "oppsubject_code": {
+    "label": "对方科目编码"
+   },
+   "rsflag": {
+    "label": "收发标志"
+   }
+  },
+  "reason": {
+   "ReasonMemo": {
+    "label": "说明"
+   },
+   "Reasontype": {
+    "label": "所属类型"
+   },
+   "name": {
+    "label": "原因名称"
+   }
+  },
+  "role": {},
+  "sale_type": {
+   "bdefau": {
+    "label": "是否默认值"
+   },
+   "name": {
+    "label": "销售类型名称"
+   },
+   "rstype_code": {
+    "label": "出库类别编码"
+   }
+  },
+  "settle_style": {
+   "flag": {
+    "label": "是否票据管理"
+   },
+   "name": {
+    "label": "结算方式名称"
+   }
+  },
+  "trade_class": {},
+  "unit": {
+   "SerialNum": {
+    "label": "辅计量单位序号"
+   },
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "cenplural": {
+    "label": "英文名称复数"
+   },
+   "censingular": {
+    "label": "英文名称单数"
+   },
+   "changerate": {
+    "label": "换算率"
+   },
+   "group_code": {
+    "label": "计量单位组编码"
+   },
+   "main_flag": {
+    "label": "主计量单位标志"
+   },
+   "name": {
+    "label": "计量单位名称"
+   },
+   "portion": {
+    "label": "合理浮动比例"
+   }
+  },
+  "unit_group": {
+   "name": {
+    "label": "计量单位组名称"
+   },
+   "type": {
+    "label": "计量单位组类别"
+   }
+  },
+  "user_define": {
+   "alias": {
+    "label": "代码"
+   },
+   "barcode": {
+    "label": "对应条码"
+   }
+  },
+  "vendor": {
+   "BusinessADays": {
+    "label": "生产/经营许可证预警天数"
+   },
+   "BusinessEDate": {
+    "label": "生产/经营许可证到期日期"
+   },
+   "BusinessSDate": {
+    "label": "生产/经营许可证生效日期"
+   },
+   "EmployeeNum": {
+    "label": "员工人数"
+   },
+   "GradeABC": {
+    "label": "ABC等级"
+   },
+   "LicenceADays": {
+    "label": "营业执照预警天数"
+   },
+   "LicenceEDate": {
+    "label": "营业执照到期日期"
+   },
+   "LicenceSDate": {
+    "label": "营业执照生效日期"
+   },
+   "Memo": {
+    "label": "备注"
+   },
+   "ProxyADays": {
+    "label": "法人委托书预警天数"
+   },
+   "ProxyEDate": {
+    "label": "法人委托书到期日期"
+   },
+   "ProxySDate": {
+    "label": "法人委托书生效日期"
+   },
+   "RegistFund": {
+    "label": "注册资金"
+   },
+   "abbrname": {
+    "label": "供应商简称"
+   },
+   "address": {
+    "label": "地址"
+   },
+   "auth_class": {
+    "label": "所属权限组"
+   },
+   "bank_acc_number": {
+    "label": "银行账号"
+   },
+   "bank_open": {
+    "label": "开户银行"
+   },
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "bp": {
+    "label": "呼机"
+   },
+   "bproxyforeign": {
+    "label": "是否委外"
+   },
+   "bvencargo": {
+    "label": "是否货物"
+   },
+   "bvenservice": {
+    "label": "是否服务"
+   },
+   "cRelCustomer": {
+    "label": "对应客户"
+   },
+   "cVenTradeCCode": {
+    "label": "行业编码"
+   },
+   "contact": {
+    "label": "联系人"
+   },
+   "credit_amount": {
+    "label": "信用额度"
+   },
+   "credit_deadline": {
+    "label": "信用期限"
+   },
+   "credit_rank": {
+    "label": "信用等级"
+   },
+   "cvenbankcode": {
+    "label": "所属银行编码"
+   },
+   "cvenbusinessno": {
+    "label": "生产/经营许可证号"
+   },
+   "cvenexch_name": {
+    "label": "币种"
+   },
+   "cvengspauthno": {
+    "label": "GMP/GSP认证证书号"
+   },
+   "cvenlicenceno": {
+    "label": "营业执照注册号"
+   },
+   "discount_rate": {
+    "label": "扣率"
+   },
+   "domain_code": {
+    "label": "地区编码"
+   },
+   "email": {
+    "label": "Email地址"
+   },
+   "end_date": {
+    "label": "停用日期"
+   },
+   "fax": {
+    "label": "传真"
+   },
+   "head_corp_code": {
+    "label": "供应商总公司编码"
+   },
+   "industry": {
+    "label": "所属行业"
+   },
+   "ivengspauth": {
+    "label": "GMP/GSP认证情况"
+   },
+   "ivengsptype": {
+    "label": "企业类型"
+   },
+   "legal_man": {
+    "label": "法人"
+   },
+   "mobile": {
+    "label": "手机"
+   },
+   "name": {
+    "label": "供应商名称"
+   },
+   "pay_condition": {
+    "label": "付款条件编码"
+   },
+   "phone": {
+    "label": "电话"
+   },
+   "postcode": {
+    "label": "邮政编码"
+   },
+   "rec_warehouse": {
+    "label": "到货仓库"
+   },
+   "receive_mode": {
+    "label": "到货方式"
+   },
+   "receive_site": {
+    "label": "到货地址"
+   },
+   "seed_date": {
+    "label": "发展日期"
+   },
+   "self_define1": {
+    "label": "供应商自定义项1"
+   },
+   "self_define10": {
+    "label": "供应商自定义项10"
+   },
+   "self_define11": {
+    "label": "供应商自定义项11"
+   },
+   "self_define12": {
+    "label": "供应商自定义项12"
+   },
+   "self_define13": {
+    "label": "供应商自定义项13"
+   },
+   "self_define14": {
+    "label": "供应商自定义项14"
+   },
+   "self_define15": {
+    "label": "供应商自定义项15"
+   },
+   "self_define16": {
+    "label": "供应商自定义项16"
+   },
+   "self_define2": {
+    "label": "供应商自定义项2"
+   },
+   "self_define3": {
+    "label": "供应商自定义项3"
+   },
+   "self_define4": {
+    "label": "供应商自定义项4"
+   },
+   "self_define5": {
+    "label": "供应商自定义项5"
+   },
+   "self_define6": {
+    "label": "供应商自定义项6"
+   },
+   "self_define7": {
+    "label": "供应商自定义项7"
+   },
+   "self_define8": {
+    "label": "供应商自定义项8"
+   },
+   "self_define9": {
+    "label": "供应商自定义项9"
+   },
+   "sort_code": {
+    "label": "供应商分类编码"
+   },
+   "spec_operator": {
+    "label": "专营业务员"
+   },
+   "super_dept": {
+    "label": "分管部门"
+   },
+   "tax_in_price_flag": {
+    "label": "单价是否含税"
+   },
+   "tax_reg_code": {
+    "label": "纳税人登记号"
+   }
+  },
+  "vendor_bank": {
+   "account_name": {
+    "label": "账户名称"
+   },
+   "bank_code": {
+    "label": "所属银行"
+   },
+   "branch": {
+    "label": "开户银行"
+   },
+   "default": {
+    "label": "默认值"
+   }
+  },
+  "vendor_class": {
+   "end_rank_flag": {
+    "label": "是否末级"
+   },
+   "name": {
+    "label": "类别名称"
+   },
+   "rank": {
+    "label": "编码级次"
+   }
+  },
+  "vendor_contact": {
+   "be_main_linker": {
+    "label": "是否主要联系人"
+   },
+   "birthday": {
+    "label": "生日"
+   },
+   "bp": {
+    "label": "QQ号"
+   },
+   "charge_person": {
+    "label": "负责人"
+   },
+   "direct_leader": {
+    "label": "直接上级"
+   },
+   "email": {
+    "label": "电子邮件"
+   },
+   "family_address": {
+    "label": "家庭住址"
+   },
+   "family_member": {
+    "label": "家庭成员"
+   },
+   "family_phone": {
+    "label": "家庭电话"
+   },
+   "marriage": {
+    "label": "婚姻状况"
+   },
+   "memo": {
+    "label": "备注"
+   },
+   "mobile": {
+    "label": "手机"
+   },
+   "name": {
+    "label": "联系人名称"
+   },
+   "native": {
+    "label": "籍贯"
+   },
+   "office_phone": {
+    "label": "办公电话"
+   },
+   "postcode": {
+    "label": "邮政编码"
+   },
+   "self_define1": {
+    "label": "@联系人.自定义项1"
+   },
+   "self_define10": {
+    "label": "@联系人.自定义项10"
+   },
+   "self_define2": {
+    "label": "@联系人.自定义项2"
+   },
+   "self_define3": {
+    "label": "@联系人.自定义项3"
+   },
+   "self_define4": {
+    "label": "@联系人.自定义项4"
+   },
+   "self_define5": {
+    "label": "@联系人.自定义项5"
+   },
+   "self_define6": {
+    "label": "@联系人.自定义项6"
+   },
+   "self_define7": {
+    "label": "@联系人.自定义项7"
+   },
+   "self_define8": {
+    "label": "@联系人.自定义项8"
+   },
+   "self_define9": {
+    "label": "@联系人.自定义项9"
+   },
+   "sex": {
+    "label": "性别"
+   },
+   "title": {
+    "label": "称呼"
+   },
+   "web": {
+    "label": "个人主页"
+   },
+   "work_address": {
+    "label": "工作地址"
+   }
+  },
+  "voucher_sign": {
+   "order_code": {
+    "label": "凭证类别排序号"
+   },
+   "type_name": {
+    "label": "凭证类别名称"
+   }
+  },
+  "warehouse": {
+   "address": {
+    "label": "仓库地址"
+   },
+   "barcode": {
+    "label": "对应条形码"
+   },
+   "bcontrolserial": {
+    "label": "控制序列号"
+   },
+   "binavailcalcu": {
+    "label": "纳入可用量计算"
+   },
+   "bincost": {
+    "label": "记入成本"
+   },
+   "bmrp": {
+    "label": "是否参与MRP运算"
+   },
+   "bproxywh": {
+    "label": "代管仓"
+   },
+   "brop": {
+    "label": "是否参与ROP计算"
+   },
+   "depart_code": {
+    "label": "部门编码"
+   },
+   "iexconmode": {
+    "label": "出口可用量控制方式"
+   },
+   "isaconmode": {
+    "label": "销售可用量控制方式"
+   },
+   "istconmode": {
+    "label": "库存可用量控制方式"
+   },
+   "iwhproperty": {
+    "label": "仓库属性"
+   },
+   "memo": {
+    "label": "备注"
+   },
+   "name": {
+    "label": "仓库名称"
+   },
+   "person": {
+    "label": "负责人"
+   },
+   "phone": {
+    "label": "电话"
+   },
+   "ration": {
+    "label": "资金定额"
+   },
+   "valuestyle": {
+    "label": "计价方式"
+   },
+   "whmanage": {
+    "label": "是否货位管理"
+   }
+  }
+ },
+ "vouchers": {
+  "ap_bill": {
+   "create": {
+    "head": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "供应商编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编号",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "单据日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iamount": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamount_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率(%)",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编号",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "单据日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iamount": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamount_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率(%)",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "ap_payment": {
+   "create": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "供应商编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 60,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   }
+  },
+  "ap_refund": {
+   "create": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "供应商编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 60,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   }
+  },
+  "ar_bill": {
+   "create": {
+    "head": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "客户编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编号",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "单据日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iamount": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamount_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率(%)",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编号",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "单据日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "ccode": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iamount": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamount_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率(%)",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "ar_receipt": {
+   "create": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "客户编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 60,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   }
+  },
+  "ar_refund": {
+   "create": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdwcode": {
+      "label": "客户编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 60,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbank": {
+      "label": "对方银行",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbankaccount": {
+      "label": "银行账号",
+      "max_length": 50,
+      "type": "string"
+     },
+     "ccode": {
+      "label": "结算科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cdeptcode": {
+      "label": "部门编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cdigest": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "corderno": {
+      "label": "订单号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cperson": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csscode": {
+      "label": "结算方式编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "dvouchdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ckm": {
+      "label": "科目",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "摘要",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cxm": {
+      "label": "项目编号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cxmclass": {
+      "label": "项目大类编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "iamt": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iamt_f": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "itype": {
+      "label": "款项类型号",
+      "type": "int"
+     }
+    }
+   }
+  },
+  "arrival": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "职员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "ioricost": {
+      "label": "原币单价",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "主计量数量",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:purchase_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "主计量数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "arrival_reject": {
+   "generate:arrival": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "主计量数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "assembly": {
+   "create": {
+    "head": {
+     "caccpcode": {
+      "label": "配套件编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "套件",
+       "散件"
+      ],
+      "label": "类型",
+      "max_length": 1,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "caccpcode": {
+      "label": "配套件编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "套件",
+       "散件"
+      ],
+      "label": "类型",
+      "max_length": 1,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "bom": {
+   "create": {
+    "head": {
+     "eff_date": {
+      "label": "版本日期",
+      "type": "date"
+     },
+     "inv_code": {
+      "label": "母件编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "parent_scrap": {
+      "label": "母件损耗率(%)",
+      "type": "decimal"
+     },
+     "version": {
+      "label": "版本代号",
+      "type": "int"
+     },
+     "version_desc": {
+      "label": "版本说明",
+      "max_length": 255,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "base_qty_d": {
+      "label": "基础数量",
+      "type": "decimal"
+     },
+     "base_qty_n": {
+      "label": "基本用量",
+      "type": "decimal"
+     },
+     "comp_scrap": {
+      "label": "子件损耗率%",
+      "type": "decimal"
+     },
+     "inv_code": {
+      "label": "子件编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "mutex_rule": {
+      "enum": [
+       "1",
+       "2",
+       "3",
+       "4"
+      ],
+      "label": "选择规则",
+      "max_length": 40,
+      "type": "enum"
+     },
+     "op_seq": {
+      "label": "工序行号",
+      "max_length": 4,
+      "type": "string"
+     },
+     "remark": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "sort_seq": {
+      "label": "子件行号",
+      "type": "int"
+     },
+     "wh_code": {
+      "label": "仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "wip_type": {
+      "enum": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ],
+      "label": "供应类型",
+      "max_length": 40,
+      "type": "enum"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "eff_date": {
+      "label": "版本日期",
+      "type": "date"
+     },
+     "parent_scrap": {
+      "label": "母件损耗率(%)",
+      "type": "decimal"
+     },
+     "version_desc": {
+      "label": "版本说明",
+      "max_length": 255,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "base_qty_d": {
+      "label": "基础数量",
+      "type": "decimal"
+     },
+     "base_qty_n": {
+      "label": "基本用量",
+      "type": "decimal"
+     },
+     "comp_scrap": {
+      "label": "子件损耗率%",
+      "type": "decimal"
+     },
+     "inv_code": {
+      "label": "子件编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "mutex_rule": {
+      "enum": [
+       "1",
+       "2",
+       "3",
+       "4"
+      ],
+      "label": "选择规则",
+      "max_length": 40,
+      "type": "enum"
+     },
+     "op_seq": {
+      "label": "工序行号",
+      "max_length": 4,
+      "type": "string"
+     },
+     "remark": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "sort_seq": {
+      "label": "子件行号",
+      "type": "int"
+     },
+     "wh_code": {
+      "label": "仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "wip_type": {
+      "enum": [
+       "1",
+       "2",
+       "3",
+       "4",
+       "5"
+      ],
+      "label": "供应类型",
+      "max_length": 40,
+      "type": "enum"
+     }
+    }
+   }
+  },
+  "disassembly": {
+   "create": {
+    "head": {
+     "caccpcode": {
+      "label": "配套件编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "套件",
+       "散件"
+      ],
+      "label": "类型",
+      "max_length": 1,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "caccpcode": {
+      "label": "配套件编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "套件",
+       "散件"
+      ],
+      "label": "类型",
+      "max_length": 1,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "dispatch": {
+   "create": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cshipaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "发货日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:sale_order": {
+    "head": {
+     "caddcode": {
+      "label": "收货地址编码",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cshipaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "发货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cshipaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "发货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "material_app": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dduedate": {
+      "label": "需求日期",
+      "type": "date"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:production_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dduedate": {
+      "label": "需求日期",
+      "type": "date"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "material_out": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "材料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "generate:material_app": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:production_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "other_in": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供应商编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供应商编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "other_out": {
+   "create": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "position_adjust": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "caposcode": {
+      "label": "调整后货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cbposcode": {
+      "label": "调整前货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "caposcode": {
+      "label": "调整后货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cbposcode": {
+      "label": "调整前货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "product_in": {
+   "generate:production_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:qm_product_check": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:qm_product_reject": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "production_order": {
+   "create": {
+    "head": {
+     "mo_code": {
+      "label": "生产订单号",
+      "max_length": 30,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "dept_code": {
+      "label": "生产部门",
+      "max_length": 12,
+      "type": "string"
+     },
+     "due_date": {
+      "label": "完工日期",
+      "type": "date"
+     },
+     "inv_code": {
+      "label": "物料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "mo_type": {
+      "label": "订单类别",
+      "max_length": 2,
+      "type": "string"
+     },
+     "qty": {
+      "label": "生产数量",
+      "type": "decimal"
+     },
+     "remark": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "start_date": {
+      "label": "开工日期",
+      "type": "date"
+     },
+     "wh_code": {
+      "label": "预入仓库",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   },
+   "generate:sale_order": {
+    "head": {
+     "mo_code": {
+      "label": "生产订单号",
+      "max_length": 30,
+      "type": "string"
+     }
+    },
+    "lines": {
+     "dept_code": {
+      "label": "生产部门",
+      "max_length": 12,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {},
+    "lines": {
+     "due_date": {
+      "label": "完工日期",
+      "type": "date"
+     },
+     "inv_code": {
+      "label": "物料编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "qty": {
+      "label": "生产数量",
+      "type": "decimal"
+     },
+     "remark": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    }
+   }
+  },
+  "purchase_in": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "原币含税单价",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "本币单价",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "generate:arrival": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:purchase_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:purchase_return": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:qm_incoming_check": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:qm_incoming_reject": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "入库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "原币含税单价",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "本币单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "purchase_invoice": {
+   "generate:purchase_in": {
+    "head": {
+     "cpbvbilltype": {
+      "enum": [
+       "01",
+       "02",
+       "03",
+       "04",
+       "05",
+       "06"
+      ],
+      "label": "发票类型",
+      "max_length": 80,
+      "type": "enum"
+     },
+     "cpbvcode": {
+      "label": "发票号",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpbvmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "dpbvdate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "cpbvmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "dpbvdate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ipbvquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "purchase_order": {
+   "create": {
+    "head": {
+     "cbustype": {
+      "enum": [
+       "普通采购",
+       "直运采购",
+       "受托代销",
+       "委外加工",
+       "委外盘点补差",
+       "委外倒冲",
+       "委外发料",
+       "代管采购",
+       "10",
+       "20",
+       "固定资产"
+      ],
+      "label": "业务类型",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dpodate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "nflat": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "单位编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "darrivedate": {
+      "label": "计划到货日期",
+      "type": "date"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "ipertaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "itaxprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "原币单价",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbustype": {
+      "enum": [
+       "普通采购",
+       "直运采购",
+       "受托代销",
+       "委外加工",
+       "委外盘点补差",
+       "委外倒冲",
+       "委外发料",
+       "代管采购",
+       "10",
+       "20",
+       "固定资产"
+      ],
+      "label": "业务类型",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dpodate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "nflat": {
+      "label": "汇率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "单位编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "darrivedate": {
+      "label": "计划到货日期",
+      "type": "date"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "ipertaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "itaxprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "原币单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "purchase_requisition": {
+   "create": {
+    "head": {
+     "cbustype": {
+      "enum": [
+       "普通采购",
+       "直运采购",
+       "受托代销",
+       "委外加工",
+       "委外盘点补差",
+       "委外倒冲",
+       "委外发料",
+       "代管采购",
+       "10",
+       "20",
+       "固定资产"
+      ],
+      "label": "业务类型",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cdepcode": {
+      "label": "请购部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "请购员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供应商编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "darrivedate": {
+      "label": "建议订货日期",
+      "type": "date"
+     },
+     "drequirdate": {
+      "label": "需求日期",
+      "type": "date"
+     },
+     "fquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "ioricost": {
+      "label": "原币单价",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "ipertaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cbustype": {
+      "enum": [
+       "普通采购",
+       "直运采购",
+       "受托代销",
+       "委外加工",
+       "委外盘点补差",
+       "委外倒冲",
+       "委外发料",
+       "代管采购",
+       "10",
+       "20",
+       "固定资产"
+      ],
+      "label": "业务类型",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cdepcode": {
+      "label": "请购部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "请购员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供应商编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "darrivedate": {
+      "label": "建议订货日期",
+      "type": "date"
+     },
+     "drequirdate": {
+      "label": "需求日期",
+      "type": "date"
+     },
+     "fquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "ioricost": {
+      "label": "原币单价",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "ipertaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "purchase_return": {
+   "create": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "职员编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cptcode": {
+      "label": "采购类型编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cvencode": {
+      "label": "供货单位编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "ioricost": {
+      "label": "原币单价",
+      "type": "decimal"
+     },
+     "ioritaxcost": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "主计量数量",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:arrival": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   },
+   "generate:purchase_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "主计量数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "purchase_settle": {
+   "create": {
+    "head": {},
+    "lines": {}
+   },
+   "generate:purchase_invoice": {
+    "head": {},
+    "lines": {}
+   }
+  },
+  "qm_incoming_check": {
+   "generate:qm_incoming_inspect": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "检验部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fdtquantity": {
+      "label": "抽检量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "让步接收原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fconquantiy": {
+      "label": "让步接收数量",
+      "type": "decimal"
+     },
+     "fdisquantity": {
+      "label": "不良品数量",
+      "type": "decimal"
+     },
+     "fregquantity": {
+      "label": "合格接收数量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   }
+  },
+  "qm_incoming_inspect": {
+   "generate:arrival": {
+    "head": {
+     "cdepcode": {
+      "label": "采购/委外部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cinspectdepcode": {
+      "label": "报检部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "报检日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   }
+  },
+  "qm_incoming_reject": {
+   "generate:qm_incoming_check": {
+    "head": {
+     "ddate": {
+      "label": "不良品处理日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbwhcode": {
+      "label": "不良品仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdiminvcode": {
+      "label": "降级后存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "不良品原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cscrapdiscode": {
+      "label": "不良品处理方式编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ddate": {
+      "label": "不良品处理日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbwhcode": {
+      "label": "不良品仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdiminvcode": {
+      "label": "降级后存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "不良品原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cscrapdiscode": {
+      "label": "不良品处理方式编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "fdimquantity": {
+      "label": "降级后数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "qm_other_check": {
+   "generate:qm_other_inspect": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "检验部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fdtquantity": {
+      "label": "抽检量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "让步接收原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fconquantiy": {
+      "label": "让步接收数量",
+      "type": "decimal"
+     },
+     "fdisquantity": {
+      "label": "不良品数量",
+      "type": "decimal"
+     },
+     "fregquantity": {
+      "label": "合格接收数量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   }
+  },
+  "qm_other_inspect": {
+   "create": {
+    "head": {
+     "cinspectdepcode": {
+      "label": "报检部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "报检日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "iteststyle": {
+      "enum": [
+       "0",
+       "1",
+       "2",
+       "3"
+      ],
+      "label": "检验方式",
+      "max_length": 120,
+      "type": "enum"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cinspectdepcode": {
+      "label": "报检部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "报检日期",
+      "type": "date"
+     }
+    },
+    "lines": {}
+   }
+  },
+  "qm_product_check": {
+   "generate:qm_product_inspect": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "检验部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fdtquantity": {
+      "label": "抽检量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   },
+   "update": {
+    "head": {
+     "ccheckpersoncode": {
+      "label": "检验员编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "cchkconclusion": {
+      "label": "检验结论",
+      "max_length": 255,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "让步接收原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cyieldercode": {
+      "label": "让步接收核准人编码",
+      "max_length": 40,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "检验日期",
+      "type": "date"
+     },
+     "dyielddate": {
+      "label": "让步接收核准日期",
+      "type": "date"
+     },
+     "fconquantiy": {
+      "label": "让步接收数量",
+      "type": "decimal"
+     },
+     "fdisquantity": {
+      "label": "不良品数量",
+      "type": "decimal"
+     },
+     "fregquantity": {
+      "label": "合格接收数量",
+      "type": "decimal"
+     }
+    },
+    "lines": {}
+   }
+  },
+  "qm_product_inspect": {
+   "generate:production_order": {
+    "head": {
+     "cdepcode": {
+      "label": "生产部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cinspectdepcode": {
+      "label": "报检部门编码",
+      "max_length": 12,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "报检日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   }
+  },
+  "qm_product_reject": {
+   "generate:qm_product_check": {
+    "head": {
+     "ddate": {
+      "label": "不良品处理日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbwhcode": {
+      "label": "不良品仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdiminvcode": {
+      "label": "降级后存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "不良品原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cscrapdiscode": {
+      "label": "不良品处理方式编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ddate": {
+      "label": "不良品处理日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbwhcode": {
+      "label": "不良品仓库编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdiminvcode": {
+      "label": "降级后存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "creasoncode": {
+      "label": "不良品原因编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cscrapdiscode": {
+      "label": "不良品处理方式编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "fdimquantity": {
+      "label": "降级后数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "sale_invoice": {
+   "create": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式代码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cshipaddress": {
+      "label": "发货地址",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cvouchtype": {
+      "label": "发票类型",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "开票日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:dispatch": {
+    "head": {
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cvouchtype": {
+      "label": "发票类型",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "isum": {
+      "label": "价税合计",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:sale_invoice": {
+    "head": {
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cvouchtype": {
+      "label": "发票类型",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    }
+   },
+   "generate:sale_return": {
+    "head": {
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cvouchtype": {
+      "label": "发票类型",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "开票日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "sale_order": {
+   "create": {
+    "head": {
+     "caddcode": {
+      "label": "收货地址编码",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbustype": {
+      "enum": [
+       "普通销售",
+       "委托代销",
+       "分期收款",
+       "直运销售",
+       "委托",
+       "全部业务类型",
+       "直运采购"
+      ],
+      "label": "业务类型",
+      "max_length": 30,
+      "type": "enum"
+     },
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ccusoaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "cgatheringplan": {
+      "label": "收付款协议编码",
+      "max_length": 120,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "订单日期",
+      "type": "date"
+     },
+     "dpredatebt": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodatebt": {
+      "label": "预完工日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cgroupcode": {
+      "label": "计量单位组",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "dpredate": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodate": {
+      "label": "预完工日期",
+      "type": "date"
+     },
+     "idiscount": {
+      "label": "折扣额",
+      "type": "decimal"
+     },
+     "igrouptype": {
+      "label": "单位类型",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imoney": {
+      "label": "无税金额",
+      "type": "decimal"
+     },
+     "inatdiscount": {
+      "label": "本币折扣额",
+      "type": "decimal"
+     },
+     "inatmoney": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "inatsum": {
+      "label": "本币价税合计",
+      "type": "decimal"
+     },
+     "inattax": {
+      "label": "本币税额",
+      "type": "decimal"
+     },
+     "inatunitprice": {
+      "label": "本币单价",
+      "type": "decimal"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "isum": {
+      "label": "价税合计",
+      "type": "decimal"
+     },
+     "itax": {
+      "label": "税额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:sale_quote": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "订单日期",
+      "type": "date"
+     },
+     "dpredatebt": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodatebt": {
+      "label": "预完工日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "dpredate": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodate": {
+      "label": "预完工日期",
+      "type": "date"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "caddcode": {
+      "label": "收货地址编码",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbustype": {
+      "enum": [
+       "普通销售",
+       "委托代销",
+       "分期收款",
+       "直运销售",
+       "委托",
+       "全部业务类型",
+       "直运采购"
+      ],
+      "label": "业务类型",
+      "max_length": 30,
+      "type": "enum"
+     },
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ccusoaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "cgatheringplan": {
+      "label": "收付款协议编码",
+      "max_length": 120,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "订单日期",
+      "type": "date"
+     },
+     "dpredatebt": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodatebt": {
+      "label": "预完工日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cgroupcode": {
+      "label": "计量单位组",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "dpredate": {
+      "label": "预发货日期",
+      "type": "date"
+     },
+     "dpremodate": {
+      "label": "预完工日期",
+      "type": "date"
+     },
+     "idiscount": {
+      "label": "折扣额",
+      "type": "decimal"
+     },
+     "igrouptype": {
+      "label": "单位类型",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imoney": {
+      "label": "无税金额",
+      "type": "decimal"
+     },
+     "inatdiscount": {
+      "label": "本币折扣额",
+      "type": "decimal"
+     },
+     "inatmoney": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "inatsum": {
+      "label": "本币价税合计",
+      "type": "decimal"
+     },
+     "inattax": {
+      "label": "本币税额",
+      "type": "decimal"
+     },
+     "inatunitprice": {
+      "label": "本币单价",
+      "type": "decimal"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "isum": {
+      "label": "价税合计",
+      "type": "decimal"
+     },
+     "itax": {
+      "label": "税额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "sale_out": {
+   "create": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "generate:dispatch": {
+    "head": {},
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "generate:sale_return": {
+    "head": {},
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "crdcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "出库日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "sale_quote": {
+   "create": {
+    "head": {
+     "caddcode": {
+      "label": "收货地址编码",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbustype": {
+      "enum": [
+       "普通销售",
+       "委托代销",
+       "分期收款",
+       "直运销售",
+       "委托",
+       "全部业务类型",
+       "直运采购"
+      ],
+      "label": "业务类型",
+      "max_length": 30,
+      "type": "enum"
+     },
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ccusoaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "cgatheringplan": {
+      "label": "收付款协议编码",
+      "max_length": 120,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cgroupcode": {
+      "label": "计量单位组",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "idiscount": {
+      "label": "折扣额",
+      "type": "decimal"
+     },
+     "igrouptype": {
+      "label": "单位类型",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imoney": {
+      "label": "无税金额",
+      "type": "decimal"
+     },
+     "inatdiscount": {
+      "label": "本币折扣额",
+      "type": "decimal"
+     },
+     "inatmoney": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "inatsum": {
+      "label": "本币价税合计",
+      "type": "decimal"
+     },
+     "inattax": {
+      "label": "本币税额",
+      "type": "decimal"
+     },
+     "inatunitprice": {
+      "label": "本币单价",
+      "type": "decimal"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "isum": {
+      "label": "价税合计",
+      "type": "decimal"
+     },
+     "itax": {
+      "label": "税额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "caddcode": {
+      "label": "收货地址编码",
+      "max_length": 100,
+      "type": "string"
+     },
+     "cbustype": {
+      "enum": [
+       "普通销售",
+       "委托代销",
+       "分期收款",
+       "直运销售",
+       "委托",
+       "全部业务类型",
+       "直运采购"
+      ],
+      "label": "业务类型",
+      "max_length": 30,
+      "type": "enum"
+     },
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ccusoaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 8,
+      "type": "string"
+     },
+     "cgatheringplan": {
+      "label": "收付款协议编码",
+      "max_length": 120,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 3,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编号",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cgroupcode": {
+      "label": "计量单位组",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "idiscount": {
+      "label": "折扣额",
+      "type": "decimal"
+     },
+     "igrouptype": {
+      "label": "单位类型",
+      "max_length": 20,
+      "type": "string"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imoney": {
+      "label": "无税金额",
+      "type": "decimal"
+     },
+     "inatdiscount": {
+      "label": "本币折扣额",
+      "type": "decimal"
+     },
+     "inatmoney": {
+      "label": "本币金额",
+      "type": "decimal"
+     },
+     "inatsum": {
+      "label": "本币价税合计",
+      "type": "decimal"
+     },
+     "inattax": {
+      "label": "本币税额",
+      "type": "decimal"
+     },
+     "inatunitprice": {
+      "label": "本币单价",
+      "type": "decimal"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "isum": {
+      "label": "价税合计",
+      "type": "decimal"
+     },
+     "itax": {
+      "label": "税额",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "sale_return": {
+   "create": {
+    "head": {
+     "ccuscode": {
+      "label": "客户编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cexch_name": {
+      "label": "币种",
+      "max_length": 10,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpaycode": {
+      "label": "付款条件编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "csccode": {
+      "label": "发运方式编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "cshipaddress": {
+      "label": "发货地址",
+      "max_length": 200,
+      "type": "string"
+     },
+     "cstcode": {
+      "label": "销售类型编码",
+      "max_length": 2,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "退货日期",
+      "type": "date"
+     },
+     "iexchrate": {
+      "label": "汇率",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率",
+      "type": "decimal"
+     }
+    },
+    "lines": {
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cunitid": {
+      "label": "销售单位编码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iquotedprice": {
+      "label": "报价",
+      "type": "decimal"
+     },
+     "itaxrate": {
+      "label": "税率（%）",
+      "type": "decimal"
+     },
+     "itaxunitprice": {
+      "label": "含税单价",
+      "type": "decimal"
+     },
+     "iunitprice": {
+      "label": "无税单价",
+      "type": "decimal"
+     },
+     "kl": {
+      "label": "扣率（%）",
+      "type": "decimal"
+     },
+     "kl2": {
+      "label": "扣率2（%）",
+      "type": "decimal"
+     }
+    }
+   },
+   "generate:dispatch": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "退货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   },
+   "generate:sale_order": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "退货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   },
+   "generate:sale_return_apply": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "退货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cmemo": {
+      "label": "备    注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "业务员编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ddate": {
+      "label": "退货日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "shape_change": {
+   "create": {
+    "head": {
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "转换前",
+       "转换后"
+      ],
+      "label": "类型",
+      "max_length": 10,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "igroupno": {
+      "label": "组号",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cavmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "davdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "bavtype": {
+      "enum": [
+       "转换前",
+       "转换后"
+      ],
+      "label": "类型",
+      "max_length": 10,
+      "type": "enum"
+     },
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cavbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "iavquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "igroupno": {
+      "label": "组号",
+      "max_length": 30,
+      "type": "string"
+     }
+    }
+   }
+  },
+  "stock_check": {
+   "create": {
+    "head": {
+     "ccvmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cdepcode": {
+      "label": "部门编号",
+      "max_length": 12,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "盘点仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "dacdate": {
+      "label": "账面日期",
+      "type": "date"
+     },
+     "dcvdate": {
+      "label": "盘点日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "ccvbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ccvreason": {
+      "label": "原因",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "icvcquantity": {
+      "label": "盘点数量",
+      "type": "decimal"
+     },
+     "icvquantity": {
+      "label": "账面数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "stock_opening": {
+   "create": {
+    "head": {},
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "citem_class": {
+      "label": "项目大类编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "citemcode": {
+      "label": "项目编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "cmassunit": {
+      "enum": [
+       "年",
+       "月",
+       "日"
+      ],
+      "label": "保质期单位",
+      "max_length": 60,
+      "type": "enum"
+     },
+     "cposition": {
+      "label": "货位编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "cwhcode": {
+      "label": "仓库编码",
+      "max_length": 10,
+      "type": "string"
+     },
+     "dmadedate": {
+      "label": "生产日期",
+      "type": "date"
+     },
+     "dvdate": {
+      "label": "失效日期",
+      "type": "date"
+     },
+     "iinvexchrate": {
+      "label": "换算率",
+      "type": "decimal"
+     },
+     "imassdate": {
+      "label": "保质期",
+      "type": "int"
+     },
+     "inum": {
+      "label": "件数",
+      "type": "decimal"
+     },
+     "iprice": {
+      "label": "金额",
+      "type": "decimal"
+     },
+     "iquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "iunitcost": {
+      "label": "单价",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "transfer": {
+   "create": {
+    "head": {
+     "cidepcode": {
+      "label": "转入部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ciwhcode": {
+      "label": "转入仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "codepcode": {
+      "label": "转出部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cowhcode": {
+      "label": "转出仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dtvdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "itvquantity": {
+      "label": "数量",
+      "type": "decimal"
+     },
+     "serials": {
+      "label": "序列号",
+      "type": "array"
+     }
+    }
+   },
+   "generate:transfer_request": {
+    "head": {
+     "cidepcode": {
+      "label": "转入部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "codepcode": {
+      "label": "转出部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dtvdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cidepcode": {
+      "label": "转入部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ciwhcode": {
+      "label": "转入仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "codepcode": {
+      "label": "转出部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cowhcode": {
+      "label": "转出仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "经手人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "dtvdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "itvquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  },
+  "transfer_request": {
+   "create": {
+    "head": {
+     "cidepcode": {
+      "label": "转入部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ciwhcode": {
+      "label": "转入仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "codepcode": {
+      "label": "转出部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cowhcode": {
+      "label": "转出仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "申请人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ctvmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "dtvdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "ctvbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "itvchkquantity": {
+      "label": "批复数量",
+      "type": "decimal"
+     },
+     "itvquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   },
+   "update": {
+    "head": {
+     "cidepcode": {
+      "label": "转入部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cirdcode": {
+      "label": "入库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "ciwhcode": {
+      "label": "转入仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "codepcode": {
+      "label": "转出部门编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cordcode": {
+      "label": "出库类别编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cowhcode": {
+      "label": "转出仓库编码",
+      "max_length": 30,
+      "type": "string"
+     },
+     "cpersoncode": {
+      "label": "申请人编码",
+      "max_length": 20,
+      "type": "string"
+     },
+     "ctvmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "dtvdate": {
+      "label": "日期",
+      "type": "date"
+     }
+    },
+    "lines": {
+     "cassunit": {
+      "label": "库存单位码",
+      "max_length": 35,
+      "type": "string"
+     },
+     "cbmemo": {
+      "label": "备注",
+      "max_length": 255,
+      "type": "string"
+     },
+     "cinvcode": {
+      "label": "存货编码",
+      "max_length": 60,
+      "type": "string"
+     },
+     "ctvbatch": {
+      "label": "批号",
+      "max_length": 20,
+      "type": "string"
+     },
+     "itvchkquantity": {
+      "label": "批复数量",
+      "type": "decimal"
+     },
+     "itvquantity": {
+      "label": "数量",
+      "type": "decimal"
+     }
+    }
+   }
+  }
+ }
+}

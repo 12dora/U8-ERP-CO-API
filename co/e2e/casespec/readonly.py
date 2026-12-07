@@ -23,7 +23,7 @@ NEW_KINDS = ("sale_return", "purchase_return", "purchase_requisition", "dispatch
 _RED_LIST = {"dispatch": False, "arrival": False, "sale_return": True, "purchase_return": True}
 # 其余十类只读档案也在这里跑同一套「列 5 行再读一个」；两列主键的编码是 <第一段>:<第二段>。
 RO6_ARCHIVES = (
-    "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank",
+    "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank",
     "customer_address", "user_define", "customer_inventory", "pay_agreement", "customer_invoice_company",
 )
 PAIR_ARCHIVES = ("customer_address", "user_define", "customer_inventory", "customer_invoice_company")

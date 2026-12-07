@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
+from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
 from u8co_api.co_edit_qm import check_qm_update
 
@@ -96,4 +96,6 @@ def test_openapi_lists_qm_reject_update() -> None:
     for kind in _KINDS:
         assert kind in _enum(spec, "CoUpdateIn", "type")
     lines = spec["components"]["schemas"]["CoUpdateIn"]["properties"]["lines"]["description"]
-    assert "fDimQuantity" in lines
+    assert "line_id" in lines
+    row = spec["components"]["schemas"]["Update_qm_product_reject"]["properties"]["lines"]["items"]["properties"]
+    assert {"fdimquantity", "cscrapdiscode", "op", "line_id"} <= set(row)

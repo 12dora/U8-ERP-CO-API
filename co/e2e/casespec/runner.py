@@ -28,7 +28,9 @@ from co.e2e.casespec.pu_red_chain import REDPUR_CLEANUP
 from co.e2e.casespec.sale_red_invoice import RS_CLEANUP
 from co.e2e.casespec.sale_red_out import RO_CLEANUP
 from co.e2e.casespec.stock_other_docs import SM_CLEANUP
+from co.e2e.casespec.assem_reject import AR_CLEANUP
 from co.e2e.casespec.transfer_gen import TG_CLEANUP
+from co.e2e.casespec.material_app import MA_CLEANUP
 from co.e2e.casespec.mo_update import MOU_CLEANUP
 from co.e2e.casespec.arap_verify import ARV_CLEANUP
 from co.e2e.casespec.arap_voucher import AV_CLEANUP
@@ -60,7 +62,9 @@ SPARSE_NA = "本通道账套没有这类单据（sparse_samples）"
 # 用例中途失败时的补偿：用例名 → 补偿函数。
 _CLEANUP = {**MOC_CLEANUP, **BOMW_CLEANUP, **QMI_CLEANUP, **RS_CLEANUP, **RO_CLEANUP, **REDPUR_CLEANUP, **LOCK_CLEANUP}
 _CLEANUP.update(SM_CLEANUP)  # 形态转换单、调拨申请单、盘点单
+_CLEANUP.update(AR_CLEANUP)  # 组装单、拆卸单、到货拒收单
 _CLEANUP.update(TG_CLEANUP)  # 调拨单参照调拨申请单
+_CLEANUP.update(MA_CLEANUP)  # 领料申请单：先删材料出库单，再弃审并删除申请单
 _CLEANUP.update(MOU_CLEANUP)  # 生产订单修改
 _CLEANUP.update(ARV_CLEANUP)  # 应付审核 / 应收审核：失败时尽力弃审、弃复
 _CLEANUP.update(HX_CLEANUP)  # 核销：失败时补偿取消核销

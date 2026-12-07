@@ -1,0 +1,451 @@
+{
+ "site": "U8 CO API",
+ "sections": [
+  {
+   "title": "入门",
+   "pages": [
+    {
+     "path": "guide/quickstart.md",
+     "title": "快速开始"
+    },
+    {
+     "path": "guide/conventions.md",
+     "title": "请求约定"
+    },
+    {
+     "path": "guide/auth.md",
+     "title": "认证与令牌"
+    },
+    {
+     "path": "guide/permissions.md",
+     "title": "U8 权限"
+    },
+    {
+     "path": "guide/writes.md",
+     "title": "写入：幂等、预演与开关"
+    },
+    {
+     "path": "guide/errors.md",
+     "title": "错误码"
+    },
+    {
+     "path": "guide/vouchers.md",
+     "title": "单据通用规则"
+    },
+    {
+     "path": "guide/matrix.md",
+     "title": "支持总览",
+     "generated": "matrix"
+    }
+   ]
+  },
+  {
+   "title": "接口目录",
+   "groups": [
+    {
+     "title": "基础档案",
+     "pages": [
+      {
+       "path": "ref/archives/overview.md",
+       "title": "档案通用操作"
+      },
+      {
+       "path": "ref/archives/partners.md",
+       "title": "客户与供应商"
+      },
+      {
+       "path": "ref/archives/inventory.md",
+       "title": "存货与计量单位"
+      },
+      {
+       "path": "ref/archives/org.md",
+       "title": "部门、人员与操作员"
+      },
+      {
+       "path": "ref/archives/warehouse.md",
+       "title": "仓库、货位与收发类别"
+      },
+      {
+       "path": "ref/archives/finance.md",
+       "title": "财务档案"
+      },
+      {
+       "path": "ref/archives/other.md",
+       "title": "其他档案"
+      },
+      {
+       "path": "ref/archives/assets.md",
+       "title": "固定资产与设备"
+      }
+     ]
+    },
+    {
+     "title": "销售",
+     "pages": [
+      {
+       "path": "ref/sales/sale-quote.md",
+       "title": "销售报价单"
+      },
+      {
+       "path": "ref/sales/sale-order.md",
+       "title": "销售订单"
+      },
+      {
+       "path": "ref/sales/dispatch.md",
+       "title": "发货单"
+      },
+      {
+       "path": "ref/sales/sale-return.md",
+       "title": "退货单"
+      },
+      {
+       "path": "ref/sales/sale-return-apply.md",
+       "title": "退货申请单"
+      },
+      {
+       "path": "ref/sales/sale-invoice.md",
+       "title": "销售发票"
+      },
+      {
+       "path": "ref/sales/price-adjust.md",
+       "title": "存货调价单"
+      }
+     ]
+    },
+    {
+     "title": "采购",
+     "pages": [
+      {
+       "path": "ref/purchase/requisition.md",
+       "title": "请购单"
+      },
+      {
+       "path": "ref/purchase/purchase-order.md",
+       "title": "采购订单"
+      },
+      {
+       "path": "ref/purchase/arrival.md",
+       "title": "到货单"
+      },
+      {
+       "path": "ref/purchase/arrival-reject.md",
+       "title": "到货拒收单"
+      },
+      {
+       "path": "ref/purchase/purchase-return.md",
+       "title": "采购退货单"
+      },
+      {
+       "path": "ref/purchase/purchase-invoice.md",
+       "title": "采购发票"
+      },
+      {
+       "path": "ref/purchase/purchase-settle.md",
+       "title": "采购结算"
+      }
+     ]
+    },
+    {
+     "title": "库存",
+     "pages": [
+      {
+       "path": "ref/stock/purchase-in.md",
+       "title": "采购入库单"
+      },
+      {
+       "path": "ref/stock/sale-out.md",
+       "title": "销售出库单"
+      },
+      {
+       "path": "ref/stock/material-out.md",
+       "title": "材料出库单"
+      },
+      {
+       "path": "ref/stock/material-app.md",
+       "title": "领料申请单"
+      },
+      {
+       "path": "ref/stock/product-in.md",
+       "title": "产成品入库单"
+      },
+      {
+       "path": "ref/stock/other-in-out.md",
+       "title": "其他入库单与其他出库单"
+      },
+      {
+       "path": "ref/stock/transfer.md",
+       "title": "调拨单与调拨申请单"
+      },
+      {
+       "path": "ref/stock/assembly.md",
+       "title": "形态转换、组装与拆卸"
+      },
+      {
+       "path": "ref/stock/stock-check.md",
+       "title": "盘点单"
+      },
+      {
+       "path": "ref/stock/position-adjust.md",
+       "title": "货位调整"
+      },
+      {
+       "path": "ref/stock/stock-opening.md",
+       "title": "库存期初"
+      },
+      {
+       "path": "ref/stock/ia-adjust.md",
+       "title": "出入库调整单"
+      },
+      {
+       "path": "ref/stock/current.md",
+       "title": "现存量"
+      }
+     ]
+    },
+    {
+     "title": "生产",
+     "pages": [
+      {
+       "path": "ref/production/bom.md",
+       "title": "物料清单"
+      },
+      {
+       "path": "ref/production/production-order.md",
+       "title": "生产订单"
+      }
+     ]
+    },
+    {
+     "title": "质量",
+     "pages": [
+      {
+       "path": "ref/quality/inspect.md",
+       "title": "报检单"
+      },
+      {
+       "path": "ref/quality/check.md",
+       "title": "检验单"
+      },
+      {
+       "path": "ref/quality/reject.md",
+       "title": "不良品处理单"
+      },
+      {
+       "path": "ref/quality/workflow.md",
+       "title": "审批流"
+      }
+     ]
+    },
+    {
+     "title": "应收应付",
+     "pages": [
+      {
+       "path": "ref/arap/receipts.md",
+       "title": "收款单与付款单"
+      },
+      {
+       "path": "ref/arap/bills.md",
+       "title": "应收单与应付单"
+      },
+      {
+       "path": "ref/arap/notes.md",
+       "title": "票据"
+      },
+      {
+       "path": "ref/arap/writeoff.md",
+       "title": "核销"
+      },
+      {
+       "path": "ref/arap/voucher.md",
+       "title": "制单"
+      },
+      {
+       "path": "ref/arap/process.md",
+       "title": "转账、并账与红票对冲"
+      },
+      {
+       "path": "ref/arap/bad-debt-fx.md",
+       "title": "坏账与汇兑损益"
+      },
+      {
+       "path": "ref/arap/openings.md",
+       "title": "应收应付期初"
+      }
+     ]
+    },
+    {
+     "title": "总账",
+     "pages": [
+      {
+       "path": "ref/gl/vouchers.md",
+       "title": "凭证"
+      },
+      {
+       "path": "ref/gl/transfer.md",
+       "title": "期末转账"
+      },
+      {
+       "path": "ref/gl/options.md",
+       "title": "总账选项"
+      }
+     ]
+    },
+    {
+     "title": "存货核算与期末",
+     "pages": [
+      {
+       "path": "ref/period/ia.md",
+       "title": "存货核算"
+      },
+      {
+       "path": "ref/period/close.md",
+       "title": "月末结账"
+      },
+      {
+       "path": "ref/period/openings.md",
+       "title": "期初记账"
+      }
+     ]
+    },
+    {
+     "title": "报表",
+     "pages": [
+      {
+       "path": "ref/reports/overview.md",
+       "title": "报表通用参数"
+      },
+      {
+       "path": "ref/reports/gl.md",
+       "title": "总账与资金报表"
+      },
+      {
+       "path": "ref/reports/arap.md",
+       "title": "往来报表"
+      },
+      {
+       "path": "ref/reports/stock.md",
+       "title": "库存与存货核算报表"
+      },
+      {
+       "path": "ref/reports/sales.md",
+       "title": "销售报表"
+      },
+      {
+       "path": "ref/reports/purchase.md",
+       "title": "采购报表"
+      },
+      {
+       "path": "ref/reports/production.md",
+       "title": "生产、成本与质量报表"
+      },
+      {
+       "path": "ref/reports/fa.md",
+       "title": "固定资产报表"
+      },
+      {
+       "path": "ref/reports/system.md",
+       "title": "账套与结账检查"
+      },
+      {
+       "path": "ref/reports/uap.md",
+       "title": "U8 自带报表"
+      },
+      {
+       "path": "ref/reports/mgmt.md",
+       "title": "经营分析"
+      },
+      {
+       "path": "ref/reports/group.md",
+       "title": "多账套与公司间"
+      }
+     ]
+    },
+    {
+     "title": "系统",
+     "pages": [
+      {
+       "path": "ref/system/health.md",
+       "title": "健康检查与登录检查"
+      },
+      {
+       "path": "ref/system/meta.md",
+       "title": "元数据与字段标签"
+      },
+      {
+       "path": "ref/system/compat.md",
+       "title": "兼容性自检"
+      },
+      {
+       "path": "ref/system/stats.md",
+       "title": "调用统计"
+      },
+      {
+       "path": "ref/system/perm.md",
+       "title": "权限查询"
+      },
+      {
+       "path": "ref/system/idempotency.md",
+       "title": "幂等记录查询"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "集成",
+   "pages": [
+    {
+     "path": "mcp.md",
+     "title": "MCP 服务"
+    },
+    {
+     "path": "events.md",
+     "title": "单据事件"
+    },
+    {
+     "path": "guide/cli.md",
+     "title": "命令行",
+     "generated": "cli"
+    }
+   ]
+  },
+  {
+   "title": "部署运维",
+   "pages": [
+    {
+     "path": "getting-started.md",
+     "title": "部署"
+    },
+    {
+     "path": "configuration.md",
+     "title": "配置参考"
+    },
+    {
+     "path": "architecture.md",
+     "title": "架构"
+    },
+    {
+     "path": "testing.md",
+     "title": "测试"
+    }
+   ]
+  },
+  {
+   "title": "说明",
+   "pages": [
+    {
+     "path": "limitations.md",
+     "title": "已知限制"
+    },
+    {
+     "path": "u8-notes.md",
+     "title": "U8 行为说明"
+    },
+    {
+     "path": "faq.md",
+     "title": "常见问题"
+    }
+   ]
+  }
+ ]
+}

@@ -7,7 +7,9 @@ namespace U8Co
     // meta/fields 的单据字段按本账套筛：只列这次写得成的字段。两种筛法分开：
     // - 模板筛（HeadTpl / LinesTpl）：写入路径把请求字段放进 U8 单据模板 DOM、模板里没有就 400（「未知字段」/「不能设置字段」）
     //   的那一侧：销售订单新增 / 修改的表头和表体（SoFields.Put）、销售类无来源新增的表头和表体（SoDom.FreeMap）、
-    //   销售类生单的表头（SaleGen.ApplyFields head=true）。生单表体不查模板，不做模板筛。选不到模板行（Rows 为空）时不做模板筛。
+    //   销售类生单的表头（SaleGen.ApplyFields head=true）；销售报价单新增 / 修改的表头和表体（SaleQuoteFields.Put，卡片 16）、
+    //   销售订单参照报价单生单的表头和表体（SaleGen.ApplyFields、PinQuoLine，卡片 17）。其余生单表体不查模板，不做模板筛。
+    //   选不到模板行（Rows 为空）时不做模板筛。
     // - 核对字段筛（HeadPin / LinePin，SalePins 的单据类型）：核对字段的列须在账套里存在（SalePins.Check 保存前按
     //   INFORMATION_SCHEMA 查，没有就 400），按列目录筛，与模板无关（不看 Rows 是否为空）。发货单参照订单生单的表头和表体
     //   （DispatchList / DispatchLists_extradefine）、蓝字发票参照发货单生单的表体（SaleBillVouchs_extradefine）也在这里筛。
@@ -35,7 +37,7 @@ namespace U8Co
         // 须在模板里（标准模板都有），不算请求键。
         static readonly string[] FreeApiKeys = new string[] { "cvouchtype" };
         static readonly string[] GenApiKeys = new string[] { "cwhcode", "invoiced" };
-        static readonly string[] GenTargets = new string[] { "dispatch", "sale_return", "sale_invoice" };
+        static readonly string[] GenTargets = new string[] { "dispatch", "sale_return", "sale_invoice", "sale_order" };
 
         // 纯查表：该操作要不要筛、各侧怎么筛；null = 不筛。
         internal static KeepScope Of(MetaFieldsAsk ask)
@@ -52,6 +54,10 @@ namespace U8Co
             KeepScope s = new KeepScope();
             s.HeadTpl = true;
             s.LinesTpl = true;
+            if (SaleQuoteRead.Is(kind))
+            {
+                return s;
+            }
             if (kind.Name == SalePins.Order)
             {
                 s.HeadPin = SalePins.Order;
@@ -75,8 +81,14 @@ namespace U8Co
             }
             KeepScope s = new KeepScope();
             s.HeadTpl = true;
-            s.ApiKeys = GenApiKeys;
             string source = ask.Source == null ? "" : ask.Source.Name;
+            // 销售订单参照报价单：表头、表体都须在卡片 17 模板里，没有桥另外处理的请求键。
+            if (ask.Kind.Name == SalePins.Order)
+            {
+                s.LinesTpl = SaleQuoteRead.KindName == source;
+                return s;
+            }
+            s.ApiKeys = GenApiKeys;
             if (ask.Kind.Name == SalePins.Dispatch && source == SalePins.Order)
             {
                 s.HeadPin = SalePins.Dispatch;

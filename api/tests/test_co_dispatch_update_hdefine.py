@@ -102,7 +102,7 @@ def test_other_types_keep_their_own_rules() -> None:
 
 def test_help_lists_the_dispatch_head_defines() -> None:
     assert "chdefineN" in DISPATCH_EDIT_PINS_HELP
-    assert DISPATCH_EDIT_PINS_HELP in UPDATE_HEAD_HELP
+    assert "chdefineN" in UPDATE_HEAD_HELP
 
 
 @pytest.mark.parametrize(

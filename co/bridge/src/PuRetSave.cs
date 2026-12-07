@@ -9,6 +9,7 @@ namespace U8Co
     internal static partial class PuRet
     {
         const string IdByCodeSql = "select convert(varchar(20), ID) from PU_ArrivalVouch where cCode=? and iBillType=1";
+        const string RejIdByCodeSql = "select convert(varchar(20), ID) from PU_ArrivalVouch where cCode=? and iBillType=2";
 
         static readonly string[] HeadFixed = new string[]
         {
@@ -38,7 +39,7 @@ namespace U8Co
             try
             {
                 ctx.PuInitType = CoRows.Col(job.Src, "cPTCode");
-                Open(ctx, true, false, out info, out co);
+                Open(ctx, job.Kind.Name, true, false, out info, out co);
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
                 PuInv.ReadBlank(co, doms, ctx.Item);
@@ -66,6 +67,10 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
+                if (job.Reject)
+                {
+                    Put(dom, row, schema, "ibilltype", RejectBill);
+                }
                 Put(dom, row, schema, "ddate", job.Date);
                 Put(dom, row, schema, "cvencode", CoRows.Col(src, "cVenCode"));
                 Copy(dom, row, schema, "cdepcode", job.Dept);
@@ -168,9 +173,9 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 StockCall.AfterCheck(ctx, delegate(object conn) { RequireWritten(conn, ctx.Item, snaps, 1); },
-                    "采购退货单 " + job.Code);
+                    job.Kind.Title + " " + job.Code);
                 int id = CoRows.AsId(args[3]);
-                DocMark.Created(ctx.Conn, "purchase_return", id, IdByCodeSql, new object[] { job.Code });
+                DocMark.Created(ctx.Conn, job.Kind.Name, id, job.Reject ? RejIdByCodeSql : IdByCodeSql, new object[] { job.Code });
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
                 return id;
@@ -188,7 +193,7 @@ namespace U8Co
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 RetKey key = new RetKey();
-                key.Source = job.Source.Name;
+                key.Source = job.Reject ? RejectKind : job.Source.Name;
                 key.Src = job.Lines[i].SrcLine;
                 key.Po = job.Lines[i].PoLine;
                 key.Qty = job.Lines[i].Qty;
@@ -205,7 +210,7 @@ namespace U8Co
             {
                 if (id <= 0)
                 {
-                    id = IdByCode(ctx, job.Code);
+                    id = IdByCode(ctx, job.Reject ? RejIdByCodeSql : IdByCodeSql, job.Code);
                 }
                 if (id > 0)
                 {
@@ -224,13 +229,13 @@ namespace U8Co
             throw new BridgeException(504, "outcome_unknown", text);
         }
 
-        static int IdByCode(WorkContext ctx, string code)
+        static int IdByCode(WorkContext ctx, string sql, string code)
         {
             object conn = null;
             try
             {
                 conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, IdByCodeSql, new object[] { code }));
+                return CoRows.AsId(Rows.Scalar(conn, sql, new object[] { code }));
             }
             finally
             {

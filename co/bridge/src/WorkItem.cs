@@ -44,6 +44,8 @@ namespace U8Co
         public string Opinion;
         public Dictionary<string, object> Head;
         public object[] Lines;
+        // vouchers/create 明细行上的序列号（StockSnReq.Strip 从 Lines 里取走），没有为 null。
+        public StockSnPlan Serials;
         public string Detail;
         // null 表示整单关闭或打开；产品检验单合并检验生单时是来源报检单表体行（QmMergeReq）。生单成功前 Id 是来源单据，Source 是来源类型。
         public int[] LineIds;

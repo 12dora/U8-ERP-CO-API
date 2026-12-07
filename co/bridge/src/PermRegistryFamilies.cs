@@ -141,7 +141,11 @@ namespace U8Co
                 R("report:mo_consumption", "生产订单用料分析", A("MO04005_01", "MO03005Q"), ProductionOrderObjs()),
                 R("report:mo_lines", "生产订单明细表", A("MO04002_01"), ProductionOrderObjs()),
                 R("report:stock_age", "库龄分析", A("ST020205_01", "ST020204_01"),
-                    PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
+                    PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
+                // 库存展望：「库存展望查询」ST020303_01（U8 授权目录 UA_Auth）。
+                // 采购订单、销售订单行没有仓库，这部分预计收发的仓库为空，按可空处理。
+                R(ReportsStockForecastReq.RuleKey, "库存展望", A("ST020303_01"),
+                    PermObj.Opt(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
             };
         }
 
@@ -160,6 +164,13 @@ namespace U8Co
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 R("report:customer_churn", "销售统计表", A("SA040401_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Person, "cPersonCode")),
+                // 销售毛利分析：数据来自销售发票（收入）和销售出库单、存货核算（成本）。功能 id「查询销售毛利分析」SA040504_01（U8 授权目录 UA_Auth），
+                // 并收销售发票查询、列表 id（同经营管理销售分析）。
+                // 数据权限挂在发票行（CTE q）的同名列上：客户、存货必控，业务员、部门可空。
+                R(ReportsSalesMarginReq.RuleKey, "销售毛利分析",
+                    A("SA040504_01", "SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),
+                    PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode"),
+                    PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.Department, "cDepCode")),
                 // 准时交付按订单行统计，对象同销售订单，都加在明细行（CTE l 的同名列）上。
                 R("report:sales_otif", "销售订单执行统计表", A("SA030105_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_arc import Code, check_read_code
-from u8co_api.co_models_arc_cus import PERMISSION_RULES, TRIMMED, only_read_only_rule
+from u8co_api.co_models_arc_cus import TRIMMED
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
@@ -26,37 +26,8 @@ Person = Annotated[
 ]
 
 CUSTOMER_PERSON_HELP = op_doc(
-    "只改客户档案的专管业务员（Customer.cCusPPerson），不走 EAI。",
-    (
-        "用法",
-        (
-            "code 是客户编码，person 是目标业务员编码",
-            "expect 为调用方认为的当前业务员；空串表示当前为空；省略则不校验",
-            "dry_run 为 true 时只校验，不写库（validate）",
-            "客户分管部门为空、或与当前专管业务员所属部门相同时，把分管部门更新为目标业务员所属部门",
-            "目标部门须在 Department 中、末级且未停用，否则不改分管部门，响应 dept_note 说明原因",
-            "分管部门有改动时同步更新 Customer_Auth 中 Privilege_Type=0 的部门权限行",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "EAI 客户修改会改动银行账号、最后收款日等无关列；本路由只更新 cCusPPerson 和条件满足时的 cCusDepart",
-            *PERMISSION_RULES,
-            "当前值已是 person 时成功返回，不写库、不改审计列",
-            only_read_only_rule("customer_person"),
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：客户不存在",
-            "409 state_mismatch：expect 与当前值不符（error.detail.current.person 是当前专管业务员编码，空为空串），"
-            "或并发修改（没有 detail）",
-            "409 u8_rejected：业务员不存在",
-            "504 outcome_unknown：写后回读不一致，先 get 核对再决定是否重试",
-        ),
-    ),
+    "只改客户档案的专管业务员，不改银行账号等无关列。"
+    "分管部门为空或与原业务员的部门一致时，同步改为新业务员的部门；建议带 expect 核对当前值。"
 )
 
 

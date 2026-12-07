@@ -43,7 +43,8 @@ namespace U8Co
             return root.OuterXml;
         }
 
-        // cvouchtype / cvouchcode / dvouchdate 是被核销单据；iinvid 是往来明细的 iBVid（发票行主键，应收应付单为 0）。
+        // cvouchtype / cvouchcode / dvouchdate 是被核销单据（每张一个 vouch）；iinvid 是往来明细的 iBVid：发票取第一行有余额的行
+        // （U8 不按它落行，按行先后分摊，见 ArapWriteoffMerge），应收应付单为 0。
         static XmlElement Vouch(XmlDocument doc, WriteoffPlan plan, WriteoffTarget t, decimal home)
         {
             XmlElement v = doc.CreateElement("vouch");

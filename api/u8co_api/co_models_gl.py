@@ -57,8 +57,8 @@ class GlKeyActIn(GlKeyIn):
 class GlCashFlowIn(BaseModel):
     model_config = _FORBID
     item: str = Field(..., min_length=1, max_length=20, description="现金流量项目编码，例如 07")
-    debit: Amount | None = Field(None, description="流入金额。与 credit 二选一，不能为 0")
-    credit: Amount | None = Field(None, description="流出金额。与 debit 二选一，不能为 0")
+    debit: Amount | None = Field(None, description="流入金额，须大于 0。与 credit 二选一")
+    credit: Amount | None = Field(None, description="流出金额，须大于 0。与 debit 二选一")
 
     @model_validator(mode="after")
     def _checked(self) -> GlCashFlowIn:
@@ -70,8 +70,8 @@ class GlLineIn(BaseModel):
     model_config = _FORBID
     account: str = Field(..., min_length=1, max_length=40, description="科目编码，必须是末级科目")
     digest: str = Field(..., min_length=1, max_length=120, description="摘要，最长 120 字")
-    debit: Amount | None = Field(None, description="借方金额（本币）。与 credit 二选一，不能为 0；红字用负数")
-    credit: Amount | None = Field(None, description="贷方金额（本币）。与 debit 二选一，不能为 0；红字用负数")
+    debit: Amount | None = Field(None, description="借方金额（本币），须大于 0。与 credit 二选一")
+    credit: Amount | None = Field(None, description="贷方金额（本币），须大于 0。与 debit 二选一")
     dept: str | None = Field(None, min_length=1, max_length=12, description="部门编码（辅助核算）")
     person: str | None = Field(None, min_length=1, max_length=20, description="人员编码（辅助核算）")
     customer: str | None = Field(None, min_length=1, max_length=20, description="客户编码（辅助核算）")

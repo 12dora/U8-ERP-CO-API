@@ -15,7 +15,8 @@ NESTED_HEAD: dict[str, tuple[str, ...]] = {kind: ("items",) for kind in CHECK_KI
 NESTED_LINES: dict[str, tuple[str, ...]] = {"bom": ("substitutes", "locators"), "production_order": ("allocations", "components")}
 # 明细的值：标量，或（登记过的字段）对象数组；数组项里的值可以再是对象数组或对象（项的形状由各类型自己的校验细查）。
 ItemCell = Cell | list[dict[str, Any]] | dict[str, Any]
-LineCell = Cell | list[dict[str, ItemCell]]
+# 库存单据新增行的 serials 是字符串数组（co_models_serials 细查，其余类型和修改、生单的行仍按「不能嵌套」拒绝）。
+LineCell = Cell | list[dict[str, ItemCell]] | list[str]
 
 
 def _nested(kind: str, row: dict, table: dict[str, tuple[str, ...]], where: str) -> None:

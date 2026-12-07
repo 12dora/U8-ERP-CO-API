@@ -12,7 +12,6 @@ fRegQuantity、fConQuantiy、fDisQuantity、cDefine1–16、chDefine11–16 和 
 
 from __future__ import annotations
 
-from u8co_api.co_doctext import section
 from u8co_api.co_gen_qm import (
     REJECT_KINDS,
     YIELD_CODE,
@@ -35,51 +34,6 @@ QM_IN_INSPECT = "qm_incoming_inspect"
 # 来料报检单送 verify 时的原文（桥 QmVerify.NoInspectVerify）。
 QM_IN_VERIFY_REFUSED = "来料报检单不支持单独审核、弃审（保存时由 U8 自动审核；删除时桥会先弃审）"
 _INSPECT_REFUSED = {QM_PRO_INSPECT: QM_PRO_VERIFY_REFUSED, QM_IN_INSPECT: QM_IN_VERIFY_REFUSED}
-QM_UPDATE_HELP = "\n\n".join(
-    (
-        section(
-            "来料检验单、产品检验单、其他检验单（只收 head、不收 lines）",
-            (
-                "可改 dDate、cCheckPersonCode、cChkConclusion、cReasonCode、cDefine1–16、chDefine11–16",
-                "可改 fRegQuantity / fConQuantiy / fDisQuantity：三者之和必须等于单据上已有的检验数量",
-                "送了其中任一个时，没送的让步、不良按 0，合格按检验数量减二者",
-                "只送 fDisQuantity 会把让步数量清零；没送结论时按不良数量重写结论",
-                "cReasonCode 是让步接收原因：有让步数量时必填；其他检验单没有让步数量时不收",
-                "cYielderCode：让步接收核准人的人员编码，来料 / 产品检验单有让步数量时必填，单据上已有的算数",
-                "dYieldDate：核准日期，缺省 dDate 或登录日期",
-                "items：按 cChkItemCode + cChkGuideCode 覆盖已有检验项目的 cCheckValue、cTargetQJug，不增删行",
-                "检验数量、存货、仓库、检验方案不能改",
-            ),
-        ),
-        section("其他报检单", ("只改 dDate、cInspectDepCode、cDefine1–16、chDefine11–16",)),
-        section(
-            "来料不良品处理单、产品不良品处理单",
-            (
-                "head 可改 dDate、cDefine1–16、chDefine11–16；处理行见 lines",
-                "已审核的先弃审；受审批流控制且已提交的先在审批流中撤回",
-            ),
-        ),
-        section(
-            "质量单据通用",
-            (
-                "只改未提交审批、未审核、没有下游的单据（已审核的其他报检单、其他检验单先弃审）",
-                "保存由 U8 自行提交，dry_run 只做校验",
-            ),
-        ),
-    )
-)
-QM_REJECT_LINES_HELP = section(
-    "来料不良品处理单、产品不良品处理单的处理行",
-    (
-        "add：quantity、cScrapDisCode、cReasonCode 必填，可带 cDimInvCode、fDimQuantity、cbWhCode",
-        "update：line_id（表体 AUTOID）加上述字段至少一个；delete：只有 op 和 line_id",
-        "改完后各行 quantity 之和必须等于本处理单的待处理不良品数量（FSUMQUANTITY）",
-        "不良原因 + 处理方式不能重复，至少保留一行",
-        "降级类处理方式（处理流程 2）必须有 cDimInvCode；fDimQuantity 缺省同 quantity，必须大于 0",
-        "改成非降级类处理方式时，处理后存货与数量随之清除",
-        "不收检验单、存货、来源字段；行已入库、已返工或单据有下游时 409",
-    ),
-)
 _REJECT_FIELDS = frozenset({"quantity", "cscrapdiscode", "creasoncode", "cdiminvcode", "fdimquantity", "cbwhcode"})
 _REJECT_ADD_NEED = ("quantity", "cscrapdiscode", "creasoncode")
 _REJECT_OPS = ("add", "update", "delete")

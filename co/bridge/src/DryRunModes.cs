@@ -106,17 +106,21 @@ namespace U8Co
         // 调 VoucherOperate 自行提交。生产订单关闭 / 打开是请求连接上的存储过程，可回滚。
         static readonly string[] VoucherKinds = new string[]
         {
-            "sale_order create update delete verify close lock",
+            // 销售订单参照报价单（SaleGenQuote）同新增，在请求连接的事务里。
+            "sale_order create update delete verify close lock generate",
             "dispatch create update delete verify generate",
             "sale_invoice create update delete verify generate",
             "sale_return create update delete verify generate",
             // K12 退货申请单：销售 CO（VT 34）的保存、删除、审核转给 SaVoucherService 自行提交（ReturnsApplyTran），停在调用之前。
             "sale_return_apply | create update delete verify",
+            // 销售报价单：销售 CO（VT 21）的保存、删除、审核在请求连接的事务里（同销售订单），回滚。
+            "sale_quote create update delete verify",
             "purchase_order create update delete verify close",
             // 到货单关闭 / 打开（PuArrClose）在请求连接的事务里。
             "arrival create update delete verify generate close",
             "purchase_invoice update delete verify generate",
             "purchase_return create update delete verify generate",
+            "arrival_reject update delete verify generate",
             "purchase_requisition create update delete verify close",
             // 采购结算单：自动结算（bRdBVAutoSettle）、删除都在请求连接的事务里（测试账套实测可回滚）；
             // 手工结算（PuSettleMan）是请求连接上的 SQL，同样在事务里。
@@ -131,7 +135,11 @@ namespace U8Co
             "sale_out create update delete verify generate",
             "transfer create update delete verify generate",
             "shape_change create update delete verify",
+            "assembly create update delete verify",
+            "disassembly create update delete verify",
             "transfer_request create update delete verify",
+            // 领料申请单：USERPCO 在请求连接的事务里，同调拨申请单；参照生产订单生单同材料出库（MfgGen）。
+            "material_app create update delete verify generate",
             "stock_check create delete",
             // 货位调整单：USERPCO 在请求连接的事务里，同形态转换单。
             "position_adjust create update delete verify",

@@ -6,7 +6,8 @@ namespace U8Co
 {
     // 按 U8 制单的规则拼分录（已在测试账套逐项核对）。只拼「科目、方向、金额、来源」，辅助核算、合并、排序在 ArapVoucherLines。
     // 往来科目一律取审核时登记在往来明细上的 cCode（U8 按控制科目设置写好的），不另查。
-    // 销售发票：往来（借）= 明细 iDAmount；收入（贷）按表体 iNatMoney、销项税（贷）按 iNatTax，科目查对方科目设置 → 基本科目。
+    // 销售发票：往来（借）= 明细 iDAmount；收入（贷）按表体 iNatMoney、销项税（贷）按 iNatTax，科目查对方科目设置 → 基本科目；
+    // 收入科目可按表体行用 income_accounts 改写（ArapVoucherIncome）。
     // 采购发票：采购科目（借）按表体 iMoney、进项税（借）按 iTaxPrice，往来（贷）= 明细 iCAmount。
     // 收付款单：明细 iFlag=6 是结算行（现金、银行、票据科目），iFlag=0 是往来行，iFlag=3 是票据登记行（不出分录，只回写）。
     // 退款单同收付款单，往来行红字（负数）、结算行翻到对方记正数，往来行在前（同 U8）。
@@ -17,7 +18,8 @@ namespace U8Co
         public const string SettlePart = "settle";
         public const string OppPart = "opp";
 
-        const string SaleBody = "select b.cInvCode, isnull(i.cInvCCode,N'') as invc, {m} as m, {t} as t, {r} as r, "
+        const string SaleBody = "select convert(varchar(20), b.AutoID) as aid, b.cInvCode, isnull(i.cInvCCode,N'') as invc, "
+            + "{m} as m, {t} as t, {r} as r, "
             + "isnull(b.cItem_class,N'') as ic, isnull(b.cItemCode,N'') as ico from SaleBillVouchs b "
             + "left join Inventory i on i.cInvCode=b.cInvCode where b.SBVID=? order by b.AutoID";
         const string BuyBody = "select b.cInvCode, isnull(i.cInvCCode,N'') as invc, {m} as m, {t} as t, {r} as r, "
@@ -90,26 +92,41 @@ namespace U8Co
                 throw ArapVoucherDoc.Refuse("发票没有表体");
             }
             List<VoucherPart> taxes = new List<VoucherPart>();
-            string income = sale ? ArapVoucherAcct.SaleIncome : ArapVoucherAcct.BuyCost;
-            string tax = sale ? ArapVoucherAcct.SaleTax : ArapVoucherAcct.BuyTax;
             foreach (Dictionary<string, object> line in body)
             {
-                OppKeys keys = ArapVoucherAcct.Line(partner, CoRows.Col(line, "cInvCode"), CoRows.Col(line, "invc"),
-                    WriteoffSql.Num(CoRows.Col(line, "r")));
-                decimal money = Positive(line, "m");
-                decimal taxed = Positive(line, "t");
-                VoucherCtx ctx = doc.HeadCtx().With("", "", CoRows.Col(line, "ic"), CoRows.Col(line, "ico"), keys.Inv);
-                if (money != 0)
-                {
-                    Part(parts, ArapVoucherAcct.Need(conn, doc.Flag, year, income, keys), !sale, money, OppPart).Ctx = ctx;
-                }
-                if (taxed != 0)
-                {
-                    Part(taxes, ArapVoucherAcct.Need(conn, doc.Flag, year, tax, keys), !sale, taxed, OppPart).Ctx = ctx;
-                }
+                InvoiceLine(conn, doc, year, partner, line, new List<VoucherPart>[] { parts, taxes });
             }
             parts.AddRange(taxes);
             return parts;
+        }
+
+        // 发票的一行表体：收入 / 采购分录进 lists[0]（销售发票记下表体 AutoID，收入科目可改写），税金分录进 lists[1]。
+        static void InvoiceLine(object conn, VoucherDoc doc, int year, OppKeys partner, Dictionary<string, object> line,
+            List<VoucherPart>[] lists)
+        {
+            bool sale = doc.Ask.Kind == "sale_invoice";
+            OppKeys keys = ArapVoucherAcct.Line(partner, CoRows.Col(line, "cInvCode"), CoRows.Col(line, "invc"),
+                WriteoffSql.Num(CoRows.Col(line, "r")));
+            decimal money = Positive(line, "m");
+            decimal taxed = Positive(line, "t");
+            VoucherCtx ctx = doc.HeadCtx().With("", "", CoRows.Col(line, "ic"), CoRows.Col(line, "ico"), keys.Inv);
+            string lineId = sale ? CoRows.Col(line, "aid") : "";
+            if (lineId.Length > 0 && money != 0)
+            {
+                doc.BodyLines.Add(lineId);
+            }
+            if (money != 0)
+            {
+                VoucherPart part = Part(lists[0], "", !sale, money, OppPart);
+                part.Ctx = ctx;
+                part.BillLine = lineId;
+                ArapVoucherIncome.Assign(conn, doc, year, sale ? ArapVoucherAcct.SaleIncome : ArapVoucherAcct.BuyCost, keys, part);
+            }
+            if (taxed != 0)
+            {
+                string tax = sale ? ArapVoucherAcct.SaleTax : ArapVoucherAcct.BuyTax;
+                Part(lists[1], ArapVoucherAcct.Need(conn, doc.Flag, year, tax, keys), !sale, taxed, OppPart).Ctx = ctx;
+            }
         }
 
         static OppKeys Partner(object conn, VoucherDoc doc, string bizSql)

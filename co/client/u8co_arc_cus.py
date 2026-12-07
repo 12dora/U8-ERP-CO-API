@@ -2,7 +2,7 @@
 分类、自定义项、比率等，键表见 u8co_arc_cus_keys）、收货地址（改、增、删）。混入 U8CoClient。
 
 EAI 的客户修改会清空开户银行与银行账号、改写最后收款日期，U8 也没有收货地址组件，所以三个操作都只改
-请求里列出的列。fields 与 expect 的写法同 API（docs/api-reference.md「客户主数据专用写入」）；
+请求里列出的列。fields 与 expect 的写法同 API（docs/ref/archives/partners.md#customer-fields）；
 这里只做本地预检（键、类型、长度、区间、日期次序），引用档案是否存在 / 末级 / 未停用、简称与名称是否重复、
 地址编码引用等细的校验在桥。expect 不符时抛 U8CoStateMismatch，其 current 是桥给的当前值（customer_fields 为 fields 里
 各键，customer_person 为 {"person": ...}）。

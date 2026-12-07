@@ -84,6 +84,7 @@ namespace U8Co
                 Dictionary<string, object> one = new Dictionary<string, object>();
                 one["type"] = p.Target.Kind;
                 one["id"] = p.Target.Id;
+                // 按整张核销：line_id 是第一行有余额的行（U8 从这一行起按行先后分摊，执行结果见 items[].lines）。
                 one["line_id"] = ArapWriteoffReq.IsBill(p.Target.Kind) ? null : (object)p.Target.Line;
                 one["code"] = p.Target.Code;
                 one["date"] = p.Target.Date;

@@ -10,6 +10,11 @@ namespace U8Co
     {
         public static ApiResult MaterialOut(WorkContext ctx, int moId, Dictionary<string, object> head, object[] lines)
         {
+            // 参照领料申请单（MaterialAppOut，id 是申请单 ID）。
+            if (ctx.Item != null && ctx.Item.Source != null && ctx.Item.Source.Name == U8Co.MaterialApp.KindName)
+            {
+                return OutFromApp(ctx, moId, head, lines);
+            }
             VoucherKind kind = NeedKind("material_out");
             MfgReq.CheckGenerate(kind, head, lines);
             MfgJob job = NewJob(ctx, kind, head, "production_order", moId);
@@ -67,7 +72,11 @@ namespace U8Co
         static ApiResult Insert(MfgJob job)
         {
             WorkContext ctx = job.Ctx;
-            CheckPositions(ctx.Conn, job);
+            // 领料申请单没有货位。
+            if (!U8Co.MaterialApp.Handles(job.Kind))
+            {
+                CheckPositions(ctx.Conn, job);
+            }
             object co = null;
             object domH = null;
             object domB = null;
@@ -77,8 +86,7 @@ namespace U8Co
             {
                 domH = Blank(ctx.Conn, job.Kind, true);
                 domB = Blank(ctx.Conn, job.Kind, false);
-                StampHead(job, domH);
-                FillBody(job, domB);
+                StampAll(job, domH, domB);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -87,6 +95,8 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.InsertArgs(job.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
+                job.Args = args;
+                job.Code = code;
                 at.Before = job.Before;
                 at.After = job.After;
                 DryRun.Touched(job.Source, job.SourceId);
@@ -242,9 +252,14 @@ namespace U8Co
             public List<MfgLine> Lines;
             // 合并检验的产品检验单：表体逐行取来源自己的生产订单行，表头不写 cmpocode（MfgGenMerge）。
             public bool Merged;
+            // 参照领料申请单的材料出库（MaterialAppOut）：来源申请单的表头。
+            public Dictionary<string, object> App;
             // 事务里的回写核对（产品不良品处理单来源用），为空则不核对。
             public StockCheck Before;
             public StockCheck After;
+            // Insert 的参数与新单号，事务里的核对（AppGuard.After）用来找新单据。
+            public object[] Args;
+            public string Code;
         }
 
         sealed class MfgLine

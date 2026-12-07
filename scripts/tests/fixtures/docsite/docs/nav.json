@@ -1,0 +1,11 @@
+{
+ "site": "测试站点",
+ "sections": [
+  {"title": "入门", "pages": [
+   {"path": "guide/conventions.md", "title": "请求约定"},
+   {"path": "guide/writes.md", "title": "写入"},
+   {"path": "guide/matrix.md", "title": "支持总览", "generated": "matrix"}]},
+  {"title": "接口目录", "groups": [
+   {"title": "销售", "pages": [{"path": "ref/sales/sale-order.md", "title": "销售订单"}]}]}
+ ]
+}

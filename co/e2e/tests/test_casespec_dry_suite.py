@@ -281,8 +281,12 @@ class StepBuilderTests(unittest.TestCase):
                 ids_after_sql(*bad)
         pick = DRY_AP_PACKS[0][3]()
         self.assertEqual(sql_block_reason(pick), "")
-        for text in ("dbo.Ap_Detail AS d", "N'01', N'02'", "h.cVouchType = N'49'", "bflag_AP", "p.line < o.line"):
+        for text in ("dbo.Ap_Detail AS d", "N'01', N'02'", "h.cVouchType = N'49'", "bflag_AP",
+                     "ISNULL(d.iBVid, 0) <> o.line GROUP BY ISNULL(d.iBVid, 0)",
+                     "HAVING SUM(ISNULL(d.iCAmount_f, 0) - ISNULL(d.iDAmount_f, 0)) <> 0"):
             self.assertIn(text, pick)
+        # 只有这一行余额不为 0：带负数（折扣）行的发票整张净额与这一行不同，不挑（同应收的 writeoff_auto_sql）。
+        self.assertNotIn("p.line < o.line", pick)
 
     def test_bodies(self) -> None:
         env = SimpleNamespace(bag=dict(_BAG))

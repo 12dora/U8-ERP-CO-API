@@ -161,7 +161,7 @@ def test_state_mismatch_current_person_reaches_the_caller() -> None:
     assert (wire["code"], wire["message"]) == ("state_mismatch", "当前专管业务员是空")
     assert wire["detail"] == {"current": {"person": ""}}
     description = _spec()["paths"][_PATH]["post"]["description"]
-    assert "detail.current.person" in description
+    assert "expect" in description
 
 
 def test_not_found_passes_through() -> None:
@@ -199,8 +199,5 @@ def test_openapi_lists_the_write() -> None:
     assert operation["operationId"] == "coArchiveCustomerPerson"
     assert operation["tags"] == ["基础档案"]
     assert "权限：写" in operation["description"]
-    assert "cCusPPerson" in operation["description"]
-    assert "AS011" in operation["description"]
-    assert "customer_person" in operation["description"]
-    assert "Customer_Auth" in operation["description"]
-    assert "dept_note" in operation["description"]
+    assert "专管业务员" in operation["description"]
+    assert "分管部门" in operation["description"]

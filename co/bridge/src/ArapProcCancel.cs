@@ -9,7 +9,7 @@ namespace U8Co
     // 提交前核对处理行已删光、每处余额精确回到原值加本批金额，提交后在新连接上确认处理行已不在。
     // 不做「保留线索」的反向插入（bAR2Cancel / bAP2Cancel 为 0 的账套 U8 也不插）。已制单的先走 arap/voucher/delete。
     // 票据处理（9A / 9D / 9E / 9C，PJJ / PJT / PJB / CL）转给 NotesUndo。
-    // 红票对冲（9N，HRAR / HPAP）同一流程：应收应付单加回 -(借+贷)（ProcCancelSql.BillRedSql）、发票累计按处理行原样加回
+    // 红票对冲（9N，HRAR / HPAP）同一流程：应收应付单按表头金额 iAmount_f 的符号加回 |借+贷|（ProcCancelSql.BillRedSql）、发票累计按处理行原样加回
     // （ArapUnwriteoffBill 按处理方式选 ArapRedSql 的取数，核对 累计 = 原值 + 处理行借+贷），收付款单的 9N 拒绝。
     // 坏账处理（HZAR：计提 9F、发生 9G、收回 9H）转给 ArapProcCancelBad。
     internal static class ArapProcCancel
@@ -124,7 +124,7 @@ namespace U8Co
             }
         }
 
-        // 处理行删光；收付款单行余额 = 原值 + 加回，且在 0 和金额之间；应收应付单 iRAmount_f = 原值 + 加回。
+        // 处理行删光；收付款单行余额 = 原值 + 加回，且在 0 和金额之间；应收应付单另有独立核对（ArapProcCancelGate.BillProblem）。
         static string Mismatch(object conn, ProcCancelPlan plan)
         {
             foreach (string ledger in plan.Kind.Ledgers)
@@ -149,9 +149,11 @@ namespace U8Co
             foreach (ProcRemain bill in plan.Bills)
             {
                 decimal now = UnwriteoffSql.BillRemain(conn, bill.Ledger, bill.VType, bill.Code);
-                if (Math.Abs(now - (bill.Before + bill.Back)) > Tolerance)
+                decimal open = ProcCancelSql.BillOpen(conn, bill.Ledger, bill.VType, bill.Code);
+                string problem = ArapProcCancelGate.BillProblem(bill, plan.Kind.Negate, now, open, Tolerance);
+                if (problem != null)
                 {
-                    return "单据 " + bill.Code + " 余额 " + ArapWriteoffGate.Money(now);
+                    return problem;
                 }
             }
             return null;

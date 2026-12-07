@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
-from tests.test_co_update_close_gen import _enum, _spec
+from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
+from tests.test_co_update_close_gen import _enum, _spec
 
 _GEN = "/v1/co/vouchers/generate"
 _LINES = [{"source_line_id": 11, "quantity": 2}, {"source_line_id": 12, "quantity": 0.5}]
@@ -165,5 +165,6 @@ def test_purchase_return_is_in_the_openapi_enums() -> None:
     assert "purchase_return" in _enum(spec, "CoCreateIn", "type")
     assert "purchase_return" not in _enum(spec, "CoCloseIn", "type")
     assert "arrival" in _enum(spec, "CoGenerateIn", "source_type")
-    source = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["source_type"]["description"]
-    assert "采购退货单" in source
+    # 文档里的按类型请求体分支：采购退货单参照到货单生成。
+    branches = spec["components"]["schemas"]["Generate_purchase_return"]["oneOf"]
+    assert any(b.get("properties", {}).get("source_type") == {"const": "arrival"} for b in branches)

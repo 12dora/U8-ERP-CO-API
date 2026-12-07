@@ -142,5 +142,5 @@ def test_openapi_lists_the_write() -> None:
     assert operation["operationId"] == "coArchivePersonOperator"
     assert operation["tags"] == ["基础档案"]
     assert "权限：写" in operation["description"]
-    for word in ("AS020R", "person_operator", "state_mismatch", "outcome_unknown"):
+    for word in ("unlink", "link"):
         assert word in operation["description"]

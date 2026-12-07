@@ -10,7 +10,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, StrictInt, StrictStr, ValidationInfo, field_validator, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import _ID_MAX, CoAuth
 from u8co_api.co_models_arc_cus import check_text
 from u8co_api.co_models_dry import DryRunFlag
@@ -27,65 +26,9 @@ _UNDO_TABLES = {
 _UNDO_MAX = 500
 UndoRows = dict[str, dict[str, list[StrictInt]]]
 
-HEAD_FIX_HELP = op_doc(
-    "修正历史发货单表头的收货地址编码、业务员，并按规则同步下游销售出库单、销售发票（含应收明细的业务员）。",
-    (
-        "用法",
-        (
-            "type 目前只收 dispatch（发货单，红蓝字都可）；id 是发货单主键",
-            "fields 至少一项，键只收 addr_code、person_code；addr_code 最长 30，写空串表示清空（回滚已补填的编码）；"
-            "person_code 1 到 20 个字符，不能为空；值首尾不能有空白，不含控制字符",
-            "expect 必填：fields 里每一项都要给出表头当前值，空串表示当前为空",
-            "回滚：把 fields 与 expect 对调，并把正向响应里的 undo 原样（不能增删改）放进请求的 undo，再调一次；"
-            "只恢复 undo 列出的下游行，不再做 shared / differs 判断",
-            'undo 可选，形如 {"addr_code": {"rdrecord32": [主键], "SaleBillVouch": [主键]}, '
-            '"person_code": {…, "Ar_Detail": [Auto_ID]}}；键必须是 fields 的子集，Ar_Detail 只能在 person_code 下，'
-            "主键是 1 到 2147483647 的整数，每个列表最多 500 个且不重复，不认识的键 400",
-            "dry_run 为 true 时在事务里跑完全部检查后回滚，不写库（validate）",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "只写发货单表头的 caddcode、cPersonCode；不改送货地址文本、修改人、日期、审核人，也不改部门",
-            "下游销售出库单：只含这张发货单的行、且当前值等于发货单的旧值才更新；含其它来源的行跳过（reason=shared），"
-            "当前值不同跳过（reason=differs）",
-            "下游销售发票：没有其它来源的行、当前值等于旧值、且其它来源发货单都已是新值才更新，"
-            "否则跳过（shared / differs）；"
-            "改业务员时同步应收明细里该发票各行的业务员（旧值才改）；收款、核销行不动",
-            "空串与 NULL 在下游比较中视为相同；清空写 NULL；比较和写入前对值做首尾空白、大小写的规范化",
-            "下游行已是新值时不更新也不报错，记 skipped、reason=already_new",
-            "带 undo 时：每个列出的行当前必须等于本次请求 expect 里该字段的值（空串与 NULL 视为相同，不分大小写），"
-            "且属于这张发货单的下游（出库单、发票按发货单行关联，Ar_Detail 属于这张发货单关联的发票），否则整笔失败",
-            "响应 undo 记录实际写了哪些下游行（字段 → 表 → 主键），没有下游被改时为空；",
-            "回滚响应的 undo 是再次回滚用的反向记录",
-            "改业务员时，发货单表头当前业务员为空则拒绝（409 person_empty），因为之后无法回滚",
-            "不动销售订单、历史表、总账凭证、应收汇总、应收应付结算单据",
-            "全部请求值已等于当前值时成功返回 changed=false，不写库；changed 表示发货单表头是否改了",
-            "响应 downstream 逐条列出下游单据的处理结果（updated / skipped 及原因），可当作留底",
-            "单据锁与 vouchers/update 修改发货单相同；写后回读，不一致返回 504",
-            "功能权限「发货单变更」SA03020113；数据权限按发货单表头的客户、部门、原业务员、销售类型（cSTCode），新业务员另按人员权限",
-            "写入分类 (发货单 dispatch, head_fix)：放行 vouchers/update 不连带放行本路由；"
-            "只读账套上仅当只读例外 type=vouchers、op=head_fix 且账套、操作员命中才穿过闸门，vouchers/update 等仍 403",
-        ),
-    ),
-    (
-        "错误",
-        (
-            "404 not_found：发货单不存在",
-            "409 not_audited：发货单未审核（先于其它检查；本接口只修正已审核发货单，未审核的直接用 vouchers/update 改）",
-            "409 state_mismatch：expect 与表头当前值不符（消息列出字段、期望值、实际值），或并发修改；"
-            "带 undo 时，列出的下游行当前值与 expect 不符（消息写表名和主键）",
-            "409 person_empty：要改业务员，但发货单表头当前业务员为空",
-            "409 too_many：关联的下游单据过多，接口不会只处理一部分",
-            "409 undo_foreign：undo 里的某个 id 不存在或不属于这张发货单",
-            "409 not_reversible：原值通不过回滚时的校验（原地址已不存在，原业务员已失效、换了部门或无权限），改了就撤不回，拒绝",
-            "409 address_not_found：addr_code 不在发货单客户的收货地址里（清空不检查）",
-            "409 person_invalid：业务员不存在，或在发货单日期之前已失效（不看有效期起）",
-            "409 person_department_mismatch：业务员所属部门与发货单部门不同",
-            "504 outcome_unknown：写后回读不一致，先 load 核对再决定是否重试",
-        ),
-    ),
+HEAD_FIX_HELP = (
+    "修正已审核发货单的收货地址编码（addr_code）、业务员（person_code），并同步下游销售出库单和销售发票，不改金额、数量。"
+    "必须用 expect 给出表头当前值，回滚时把响应的 undo 原样放回请求。"
 )
 
 

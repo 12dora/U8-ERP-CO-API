@@ -177,11 +177,11 @@ def test_drop_is_audited_with_the_pz_id(capsys: pytest.CaptureFixture[str]) -> N
 def test_routes_are_in_openapi_as_write_routes() -> None:
     paths = _spec()["paths"]
     made = paths[_PATH]["post"]
-    assert made["summary"] == "应收 / 应付制单"
+    assert made["summary"] == "生成往来凭证"
     assert made["operationId"] == "coArapVoucher"
     assert "权限：写" in made["description"]
-    for phrase in ("合并制单", "ids", "U8PzInsert", "Ap_CancelNo", "voucher_date", "凭证已生成，不能重复制单。"):
+    for phrase in ("合并", "ids", "outcome_unknown"):
         assert phrase in made["description"], phrase
     dropped = paths[_DROP]["post"]
     assert dropped["operationId"] == "coArapVoucherDelete"
-    assert "此凭证已记账" in dropped["description"]
+    assert "已记账" in dropped["description"]

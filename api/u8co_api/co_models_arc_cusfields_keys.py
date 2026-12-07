@@ -263,39 +263,3 @@ def check_date_order(fields: dict[str, str]) -> None:
     end, seed = fields.get("end_date", ""), fields.get("seed_date", "")
     if end and seed and end < seed:
         raise ValueError("fields.end_date 不能早于 fields.seed_date")
-
-
-def _is_define(spec: FieldKey) -> bool:
-    return spec.key.startswith("self_define")
-
-
-def _describe(spec: FieldKey) -> str:
-    extra = f"，{spec.ref}" if spec.ref else ""
-    if spec.kind in ("text", "code"):
-        return f"{spec.key}→{spec.column}（最长 {spec.limit}{'，必填' if spec.required else ''}{extra}）"
-    required = "，必填" if spec.required else ""
-    return f"{spec.key}→{spec.column}（{spec.kind}{spec.span}{required}{extra}）"
-
-
-_GROUPS = (
-    ("文本（首尾空白去掉，写空串清空；必填的键不能为空）", ("text",)),
-    ("邮政编码（只含 0-9、小写 a-z、-，最长 20，写空串清空）", ("postcode",)),
-    ("档案编码（首尾不能有空白，不分大小写，写入库里存的编码；写空串清空，必填的键不能为空）", ("code",)),
-    ("日期 yyyy-MM-dd（年份不早于 1900，写空串清空）", ("date",)),
-    ("0 / 1（不能清空）", ("bit",)),
-    ("数值（小数最多 8 位，写空串清空）", ("num", "int")),
-)
-
-
-def key_help_lines() -> tuple[str, ...]:
-    """按类型分组列出全部键 → 列，用于帮助文字。"""
-    lines = []
-    for title, kinds in _GROUPS:
-        found = [_describe(spec) for spec in KEYS.values() if spec.kind in kinds and not _is_define(spec)]
-        lines.append(f"{title}：{'；'.join(found)}")
-    lines.append(
-        "自定义项 self_define1…self_define16→cCusDefine1…cCusDefine16：1-3 文本（最长 20），4-6 文本（最长 60），"
-        "7-10 文本（最长 120），"
-        "11-12 整数，13-14 小数，15-16 日期；另按账套的用户自定义设置校验（档案型自定义项的值须存在于该档案）"
-    )
-    return tuple(lines)

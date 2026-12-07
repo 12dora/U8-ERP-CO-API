@@ -96,7 +96,7 @@ def test_view_openapi() -> None:
     assert operation["summary"] == "按显示模板读取单据"
     assert operation["operationId"] == "coVoucherView"
     assert "权限：只读" in operation["description"]
-    assert operation["tags"] == ["单据读取"]
+    assert operation["tags"] == ["单据通用"]
 
 
 _META = "/v1/co/meta/view"
@@ -177,7 +177,7 @@ def test_meta_view_is_read_only_and_gated() -> None:
 
 def test_meta_view_openapi() -> None:
     operation = _spec()["paths"][_META]["post"]
-    assert operation["summary"] == "显示模板结构"
+    assert operation["summary"] == "读取显示模板结构"
     assert operation["operationId"] == "coMetaView"
     assert "权限：只读" in operation["description"]
-    assert operation["tags"] == ["单据读取"]
+    assert operation["tags"] == ["系统"]

@@ -3,7 +3,7 @@
 report-customer-credit-flip：先读一遍 reports/customer_credit（第一页，最多 200 个客户），核对 balance_table 与选项一致；
   用例里把选项翻过来（1↔0、True↔False，空按关闭改成 True），再读一遍：balance_table 跟着翻，check_point、formula、
   credit_control 不变，每个客户的 order、dispatch、invoice、ar、expense、used、available、credit_line、controlled 与翻转前
-  逐项相同——桥只实现余额表打开时的口径（api-reference「customer_credit」：关闭时 U8 另有一套算法），选项只回显。
+  逐项相同——桥只实现余额表打开时的口径（docs/ref/reports/arap.md#customer_credit：关闭时 U8 另有一套算法），选项只回显。
   U8 关闭余额表时自己的信用余额表另算，与这里的数差多少要在 U8 客户端对照，本用例不能代替。
 恢复：按原值改回选项并回读核对。选项行不是恰好一行、没有客户记 N/A。改的是销售选项（U8 保存订单、发货单时的信用检查
 也读它），独占。步骤 kind 为 "custom"，sql_name 是操作名（CREDIT_FLIP_OPS 经 flip 并入 ops_run）。

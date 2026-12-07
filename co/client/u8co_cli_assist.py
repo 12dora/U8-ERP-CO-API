@@ -3,7 +3,7 @@ meta-fields、search、load-many、arc-get-many、voucher-view 在 u8co_cli_look
 调用统计 stats（调 API 服务，不连桥）在 u8co_cli_stats，同样经这里登记。
 
 resolve --item customer=张三贸易 --item inventory=示例存货X1 [--limit 5] [--include-disabled]
-idem-get --route /v1/vouchers/verify --key <幂等键> [--caller <调用方>]
+idem-get --route /u8co/v1/vouchers/verify --key <幂等键> [--caller <调用方>]
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ from co.client.u8co_cli_compat import add_commands as add_compat_commands
 from co.client.u8co_cli_lookup import HANDLERS as LOOKUP_HANDLERS
 from co.client.u8co_cli_lookup import add_commands as add_lookup_commands
 from co.client.u8co_cli_stats import add_commands as add_stats_commands
-from co.client.u8co_idem import IDEMPOTENT_ROUTES, add_key_arg
+from co.client.u8co_assist import bridge_route
+from co.client.u8co_idem import add_key_arg
 from co.client.u8co_gl_arc import GL_OPS
 
 # 带 --dry-run 的写命令。旧路由 sale-order / dispatch 不支持预演（改用 verify）。
@@ -67,6 +68,18 @@ def add_dry_flags(sub: Any) -> None:
             add_key_arg(cmd)
 
 
+_ROUTE_HELP = "第一次请求的写路由，写成桥的路径 /u8co/v1/<路由>（/v1/<路由> 也认），如 /u8co/v1/vouchers/verify；读路由没有幂等键"
+
+
+def _route_arg(text: str) -> str:
+    """--route 的取值：桥的写路由，/u8co/v1/... 或 /v1/... 都认。"""
+    try:
+        bridge_route(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return text
+
+
 def add_commands(sub: Any) -> None:
     resolve = sub.add_parser("resolve")
     _add_auth(resolve)
@@ -75,7 +88,7 @@ def add_commands(sub: Any) -> None:
     resolve.add_argument("--include-disabled", action="store_true")
     idem = sub.add_parser("idem-get")
     _add_auth(idem)
-    idem.add_argument("--route", required=True, choices=sorted(IDEMPOTENT_ROUTES))
+    idem.add_argument("--route", required=True, type=_route_arg, metavar="ROUTE", help=_ROUTE_HELP)
     idem.add_argument("--key", required=True)
     idem.add_argument("--caller")
     add_lookup_commands(sub)

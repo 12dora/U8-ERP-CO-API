@@ -35,11 +35,13 @@ namespace U8Co
         static readonly HashSet<string> Kinds = new HashSet<string>(StringComparer.Ordinal)
         {
             "sale_order", "dispatch", "sale_return", "sale_invoice",
-            "purchase_order", "arrival", "purchase_return", "purchase_invoice", "purchase_requisition",
+            "purchase_order", "arrival", "purchase_return", "arrival_reject", "purchase_invoice", "purchase_requisition",
             "purchase_in", "other_in", "other_out", "product_in", "material_out", "sale_out", "stock_opening",
-            "transfer", "transfer_request", "shape_change", "stock_check",
+            "transfer", "transfer_request", "shape_change", "stock_check", "assembly", "disassembly",
             // 货位调整单：AdjustPVouch 有 cDefine1–16。
             "position_adjust",
+            // 领料申请单：MaterialAppVouch 有 cDefine1–16（sys.columns 核对）。
+            MaterialApp.KindName,
             "qm_incoming_inspect", "qm_product_inspect", "qm_incoming_check", "qm_product_check",
             "qm_incoming_reject", "qm_product_reject", "qm_other_inspect", "qm_other_check",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill",
@@ -48,7 +50,9 @@ namespace U8Co
             // 出入库调整单：JustInVouch 的 cDefine1–16 同上（数据字典核对）。
             IaAdjustRead.KindName,
             // 退货申请单：SA_ReturnsApplyMain 的 cDefine1–16 同上（sys.columns 核对）。
-            ReturnsApplyRead.KindName
+            ReturnsApplyRead.KindName,
+            // 销售报价单：SA_QuoMain 的 cDefine1–16 同上（sys.columns 核对）。
+            SaleQuoteRead.KindName
         };
 
         public static bool Supports(ListKind kind)

@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
-from u8co_api.co_doctext import PAGE, op_doc
+from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import PASS, Scalar
 from u8co_api.co_models_reports import After, Word
@@ -18,57 +18,15 @@ COST_FINISHED_SUMMARY = "完工产品成本明细"
 COST_WIP_SUMMARY = "在产品成本明细"
 
 _MAX_PERIODS = 3
-_DB = "只查数据库，不调用 U8 组件"
-_PERIODS = f"fiscal_year、period_from、period_to 必填，一次最多 {_MAX_PERIODS} 个会计期间"
-_FILTERS = "inv 是产品存货编码，mo_code 是生产订单号，cost_center 是成本中心编码，都按完全相等匹配"
-_BY = (
-    "by 缺省 item：每个期间、成本核算对象、批号、成本项目一行（材料要素的成本项目是子件物料，item_code 是子件存货编码）；"
-    "element 按成本要素汇总，不带 item_code、item_name"
-)
-_LIMIT = "limit 是每页行数（1 到 2000，缺省 500）；" + PAGE
-_ORDER = "按期间、成本核算对象号、批号、成本项目、成本要素排序"
-_PERM = "数据权限：存货（成本核算对象的产品）"
-_EMPTY = "还没做成本计算的期间没有行；成本计算的期初行不返回"
-_FIRST_PAGE = "合计只在第一页返回：带 after 的请求不返回 totals、element_names"
 
 COST_FINISHED_DOC = op_doc(
-    "查成本管理的完工产品成本明细：产品每个会计期间完工部分的成本构成。",
-    ("用法", (_PERIODS, _FILTERS, _BY, _LIMIT)),
-    (
-        "规则",
-        (
-            "fin_qty 是该成本核算对象本期完工数量（同一对象的各行相同）；fin_amt 是完工成本（总成本减在产成本）；"
-            "unit_amt 是单位完工成本（fin_amt / fin_qty，没有完工数量时为 null）；adj_amt 是调整金额",
-            "缺省不含既没有完工数量、完工成本又为 0 的行（同 U8「完工产品成本明细表」）；include_zero 为 true 时全部列出",
-            "totals 是全部符合条件的行（不只本页）：count、fin_qty（每个期间、成本核算对象、批号计一次）、fin_amt、adj_amt、"
-            "elements（成本要素编码 → 完工成本）",
-            _FIRST_PAGE,
-            _ORDER + "；" + _EMPTY,
-            _PERM,
-            _DB,
-        ),
-    ),
+    "查成本管理的完工产品成本明细：产品每个会计期间完工部分的成本构成。"
+    f"fiscal_year、period_from、period_to 必填，一次最多 {_MAX_PERIODS} 个期间，按 next 翻页。"
 )
 
 COST_WIP_DOC = op_doc(
-    "查成本管理的在产品成本明细：产品每个会计期间期末在产部分的成本构成，带在产数量和工时。",
-    ("用法", (_PERIODS, _FILTERS, _BY, _LIMIT)),
-    (
-        "规则",
-        (
-            "wip_amt 是在产成本；wip_qty 是该成本核算对象本期在产数量（online_qty 在线数量 + completed_qty 在产完工数量），"
-            "wip_hours 在产工时，labor_hours、machine_hours、mould_hours、other_hours 是人工、机器、模具、其他工时；"
-            "数量和工时按成本核算对象记录，同一对象的各行相同，没有记录时为 null",
-            "缺省不含在产成本和在产数量都为 0 的行（同 U8「在产品成本明细表」）；include_zero 为 true 时全部列出",
-            "不含在产品专用材料剩余盘点：U8 报表选择计入时，材料成本会比本接口多出这部分",
-            "totals 是全部符合条件的行（不只本页）：count、wip_qty（每个期间、成本核算对象、批号计一次）、wip_amt、"
-            "elements（成本要素编码 → 在产成本）；在产是期末余额，查多个期间时合计是各期末相加",
-            _FIRST_PAGE,
-            _ORDER + "；" + _EMPTY,
-            _PERM,
-            _DB,
-        ),
-    ),
+    "查成本管理的在产品成本明细：产品每个会计期间期末在产部分的成本构成，带在产数量和工时。"
+    f"fiscal_year、period_from、period_to 必填，一次最多 {_MAX_PERIODS} 个期间，按 next 翻页。"
 )
 
 CostCenter = Annotated[
@@ -124,32 +82,24 @@ class _CaDetailOut(BaseModel):
     )
 
 
-_ROW = (
-    "period（yyyy-MM）、object_id（成本核算对象号）、batch、cost_center、cost_center_name、inv_code、inv_name、unit、"
-    "mo_code、mo_line（生产订单行号）、element（成本要素编码）、item_code、item_name（by=element 时没有这两项）、"
-)
+_ROW = "period、object_id、batch、成本中心、产品存货、mo_code、element、item_code（by=item 时）、"
 
 
 class CostFinishedOut(_CaDetailOut):
     items: list[dict[str, Any]] | None = Field(
-        None, description="本页的行：" + _ROW + "fin_qty、fin_amt、unit_amt（没有完工数量时为 null）、adj_amt"
+        None, description="本页的行：" + _ROW + "fin_qty、fin_amt、unit_amt、adj_amt"
     )
     totals: dict[str, Any] | None = Field(
         None,
-        description="全部符合条件的行，只在第一页返回：count、fin_qty（每个期间、成本核算对象、批号计一次）、fin_amt、"
-        "adj_amt、elements（成本要素编码 → 完工成本）",
+        description="全部符合条件的行，只在第一页返回：count、fin_qty、fin_amt、adj_amt、elements（成本要素编码 → 完工成本）",
     )
 
 
 class CostWipOut(_CaDetailOut):
     items: list[dict[str, Any]] | None = Field(
-        None,
-        description="本页的行："
-        + _ROW
-        + "wip_amt、wip_qty、online_qty、completed_qty、wip_hours、labor_hours、machine_hours、mould_hours、other_hours",
+        None, description="本页的行：" + _ROW + "wip_amt、wip_qty、online_qty、completed_qty、各类工时"
     )
     totals: dict[str, Any] | None = Field(
         None,
-        description="全部符合条件的行，只在第一页返回：count、wip_qty（每个期间、成本核算对象、批号计一次）、wip_amt、"
-        "elements（成本要素编码 → 在产成本）",
+        description="全部符合条件的行，只在第一页返回：count、wip_qty、wip_amt、elements（成本要素编码 → 在产成本）",
     )

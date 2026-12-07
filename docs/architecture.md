@@ -1,6 +1,6 @@
 # 架构
 
-本文说明各组件的职责、一次请求的处理过程、桥协议（签名、口令加密、来源白名单）、桥的线程与事务模型，以及审计。配置键的完整说明见 `configuration.md`，路由与错误码见 `api-reference.md`，写入分级与风险见 `limitations.md`。
+本文说明各组件的职责、一次请求的处理过程、桥协议（签名、口令加密、来源白名单）、桥的线程与事务模型，以及审计。配置键的完整说明见 `configuration.md`，路由见 `docs/ref/` 下各接口页，错误码见 [错误码](guide/errors.md)，写入分级与风险见 `limitations.md`。
 
 ## 1. 组件
 
@@ -112,7 +112,7 @@ IV 为每次随机生成的 16 字节，置于密文之前。完整性由请求�
 
 响应不签名。调用方不能仅凭 JSON 证明其来自桥，须依靠来源白名单、防火墙和网络隔离（`SECURITY.md`）。
 
-`GET /u8co/v1/health` 不签名，桥也不检查来源 IP，只由防火墙规则限制来源。响应只含线程、队列和开关状态，不含业务数据；字段见 `api-reference.md`。
+`GET /u8co/v1/health` 不签名，桥也不检查来源 IP，只由防火墙规则限制来源。响应只含线程、队列和开关状态，不含业务数据；字段见 [健康检查](ref/system/health.md#health-fields)。
 
 ### 测试向量
 
@@ -249,7 +249,7 @@ U8 的登录组件（`U8Login.clsLogin`）是 VB6 的套间线程 DLL，模块�
 - 读路由成功后由 `PermMask` 统一做字段权限遮蔽：把操作员在 U8 中无权查看的字段置为 `null`，响应增加 `masked_fields`（被置空的字段名，排序去重）。只遮不删，行和单据照常返回。账套主管和没有字段权限设置的操作员不受影响；审计只记被遮字段的个数。
 - 快照在 `PermCache` 中按（账套、请求年度、登录年度、操作员）缓存 `permCacheSeconds` 秒（缺省 60，0 不缓存、每个读请求都重新读取，用于测试），最多 256 条；登录失败时清除该操作员的条目。生效值见健康检查 `perm_cache_s` 和 `perm/snapshot` 的 `ttl_s`。
 - 写路由不经过 `PermGate`，由 U8 组件按操作员权限判断；总账写入的 `GlState.Permit` 使用同一套判断，但每次现读、不缓存。
-- `perm/snapshot` 返回调用操作员自己的权限快照；`perm/evaluate` 查询其他操作员的权限，只对 `permEvaluateOperators` 中列出的调用操作员开放。语义见 `api-reference.md`。
+- `perm/snapshot` 返回调用操作员自己的权限快照；`perm/evaluate` 查询其他操作员的权限，只对 `permEvaluateOperators` 中列出的调用操作员开放。语义见 [权限快照与评估](ref/system/perm.md)。
 
 ### 空白模板缓存
 
@@ -409,7 +409,7 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 
 不记录令牌、口令、正文、审批意见和档案字段。
 
-另按小时把每个接口的次数和耗时汇总进本地 SQLite（`U8CO_STATS_DB`，缺省停用）：请求只写内存，后台线程落库，库出问题不影响请求。见 [接口参考](api-reference.md) §37。
+另按小时把每个接口的次数和耗时汇总进本地 SQLite（`U8CO_STATS_DB`，缺省停用）：请求只写内存，后台线程落库，库出问题不影响请求。见 [调用统计](ref/system/stats.md)。
 
 ## 7. API 服务的分层
 

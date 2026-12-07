@@ -41,6 +41,8 @@ namespace U8Co
                 ArcKindRwMore.DistrictKind(Ro("district_class", "DistrictClass", "cDCCode", "cDCName", "pubufts", 12)),
                 // 行业的 rowversion 列叫 ufts。
                 Ro("trade_class", "TradeClass", "cTradeCCode", "cTradeCName", "ufts", 12),
+                // 费用项目：只读，list 的 class_code 是费用项目分类（ExpItemClass.cExpCCode），编码最长 50。
+                Cls(Ro("expense_item", "ExpenseItem", "cExpCode", "cExpName", "pubufts", 50), "cExpCCode"),
                 ArcKindRwMore.AaBankKind(Ro("aa_bank", "AA_Bank", "cBankCode", "cBankName", "pubufts", 5)),
                 // 收付款协议：AA_Agreement 一张表（协议条款都在本表的列上，没有子表），编码最长 10，rowversion 列叫 ufts；
                 // 可写（受控 SQL，ArcAgreement）。

@@ -1,6 +1,6 @@
 -- U8 存货核算 取消期末处理。由桥在请求连接、请求事务里整批执行（不分 GO）；参数取自调用方先建好的 #ia_args
 -- （y、m、keep_date、accounter、on_uncosted）。拒绝时 THROW 50000–50099，桥按编号转成 409。
--- 依据：测试账套实测（回滚事务），见 docs/api-reference.md「存货核算记账与期末处理」。
+-- 依据：测试账套实测（回滚事务），见 docs/ref/period/ia.md。
 -- 取消期末处理. No dedicated proc. ONE batch. No GO.
 SET NOCOUNT ON;
 

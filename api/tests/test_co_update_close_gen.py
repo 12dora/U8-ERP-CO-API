@@ -119,9 +119,9 @@ _AUDIT = (
 )
 
 _OPENAPI = {
-    "/v1/co/vouchers/update": ("修改单据", "coVoucherUpdate", "单据新增删除"),
-    "/v1/co/vouchers/close": ("关闭或打开单据", "coVoucherClose", "单据新增删除"),
-    "/v1/co/vouchers/generate": ("参照生单", "coVoucherGenerate", "参照生单"),
+    "/v1/co/vouchers/update": ("修改单据", "coVoucherUpdate", "单据通用"),
+    "/v1/co/vouchers/close": ("关闭或打开单据", "coVoucherClose", "单据通用"),
+    "/v1/co/vouchers/generate": ("参照生单", "coVoucherGenerate", "单据通用"),
 }
 
 
@@ -361,17 +361,11 @@ def test_update_openapi_paths_summaries_and_tags() -> None:
         assert operation["summary"] == summary
         assert operation["operationId"] == operation_id
         assert operation["tags"] == [tag]
-    create = spec["paths"]["/v1/co/vouchers/create"]["post"]["description"]
-    delete = spec["paths"]["/v1/co/vouchers/delete"]["post"]["description"]
-    assert "采购订单" in create
-    assert "调拨单" in create
-    assert "发货单" in delete
-    assert "采购入库单" in delete
-    assert "销售发票" in delete
-    gen = spec["paths"]["/v1/co/vouchers/generate"]["post"]["description"]
-    assert "不能带表头" in gen
+    schemas = spec["components"]["schemas"]
+    assert {"Create_purchase_order", "Create_transfer"} <= set(schemas)  # 文档里的按类型请求体分支
+    assert {"dispatch", "purchase_in", "sale_invoice"} <= set(_enum(spec, "CoDeleteIn", "type"))
     gen_id = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["id"]["description"]
-    assert "销售发票来自发货单" in gen_id
+    assert "sources" in gen_id
     head = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["head"]["description"]
     assert "销售出库不能带表头" in head
     assert "lines" in spec["components"]["schemas"]["CoCreateOut"]["properties"]

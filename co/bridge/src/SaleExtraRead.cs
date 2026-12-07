@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 销售订单、发货单、销售发票的扩展自定义项（<表>_extradefine，表头 chdefine*、表体 cbdefine*）并进 vouchers/load 和预演 docs：
+    // 销售订单、发货单、销售发票、销售出库单的扩展自定义项（<表>_extradefine，表头 chdefine*、表体 cbdefine*）并进 vouchers/load 和预演 docs：
     // GetVoucherData / 主表 SELECT 不一定带这些列。列名转小写，已有同名键不覆盖；账套没有扩展表时什么也不加。
     // 表名、列名只来自下表并加方括号，id 走参数。
     internal static class SaleExtraRead
@@ -13,7 +13,8 @@ namespace U8Co
         static readonly string[][] Tables = new string[][] {
             new string[] { "sale_order", "SO_SOMain_extradefine", "ID", "SO_SODetails", "SO_SODetails_extradefine", "iSOsID", "ID" },
             new string[] { "dispatch", "DispatchList_extradefine", "DLID", "DispatchLists", "DispatchLists_extradefine", "iDLsID", "DLID" },
-            new string[] { "sale_invoice", "SaleBillVouch_extradefine", "SBVID", "SaleBillVouchs", "SaleBillVouchs_extradefine", "AutoID", "SBVID" }
+            new string[] { "sale_invoice", "SaleBillVouch_extradefine", "SBVID", "SaleBillVouchs", "SaleBillVouchs_extradefine", "AutoID", "SBVID" },
+            new string[] { "sale_out", "rdrecord32_extradefine", "ID", "rdrecords32", "rdrecords32_extradefine", "AutoID", "ID" }
         };
         const string ExistsSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.{0}', N'U') IS NULL THEN '0' ELSE '1' END AS ok";
         const string ColumnsSql = "SELECT LOWER(COLUMN_NAME) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=?";
@@ -25,7 +26,7 @@ namespace U8Co
             return kind == null ? null : FindName(kind.Name);
         }
 
-        // 按类型名（sale_order / dispatch / sale_invoice）；删除时清理扩展表也用（SaleExtraDrop）。
+        // 按类型名（sale_order / dispatch / sale_invoice / sale_out）；删除销售单据时清理扩展表也用（SaleExtraDrop，不含 sale_out）。
         internal static string[] FindName(string name)
         {
             for (int i = 0; i < Tables.Length; i++)
@@ -133,7 +134,7 @@ namespace U8Co
             MergeByLine(lines, rows, key, true);
         }
 
-        // vouchers/load 的销售订单、发货单、销售发票共用：组件读出、Pack 之后，并入扩展自定义项和核对字段的主表列。
+        // vouchers/load 的销售订单、发货单、销售发票、销售出库单（StockCo.Load）共用：组件读出、Pack 之后，并入扩展自定义项和核对字段的主表列。
         internal static ApiResult MergeLoad(object conn, VoucherKind kind, int id, ApiResult result)
         {
             Dictionary<string, object> head = result.Body["head"] as Dictionary<string, object>;

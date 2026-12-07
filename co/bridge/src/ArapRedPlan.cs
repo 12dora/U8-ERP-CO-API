@@ -160,7 +160,8 @@ namespace U8Co
         }
 
         // AP_JZ_Red 的报文（测试账套实测的形状）：根 canceldata 带往来单位、币种（cexch_name）、汇率、对冲日期；
-        // 每个红字行一个 redvouch、每个蓝字行一个 bluevouch，属性同 U8 对冲界面生成的报文：iinvid 是发票行（iBVid），应收应付单 0；
+        // 每张红字单据一个 redvouch、每张蓝字单据一个 bluevouch（U8 按行先后分摊），属性同 U8 对冲界面生成的报文：
+        // iinvid 是第一行有余额的发票行（iBVid），应收应付单 0；
         // 金额是不带符号的原币 icancelamount_f 和本币 icancelamount，两位小数。用 DOM 生成，属性值不做字符串拼接。
         public static string Xml(RedPlan plan)
         {
@@ -173,15 +174,16 @@ namespace U8Co
             Attr(root, "dhxdate", plan.Date);
             foreach (RedDoc d in plan.Docs)
             {
-                foreach (RedPiece p in d.Pieces)
+                if (d.Pieces.Count > 0)
                 {
-                    root.AppendChild(Vouch(doc, plan, d, p));
+                    root.AppendChild(Vouch(doc, plan, d, d.Pieces[0], ArapRedMerge.Sum(d.Pieces)));
                 }
             }
             return root.OuterXml;
         }
 
-        static XmlElement Vouch(XmlDocument doc, RedPlan plan, RedDoc d, RedPiece p)
+        // 每张单据一个 vouch（U8 按行先后分摊，见 ArapRedMerge）：金额是各笔之和，iinvid 和审核行属性取第一笔（第一行有余额的行）。
+        static XmlElement Vouch(XmlDocument doc, RedPlan plan, RedDoc d, RedPiece p, decimal[] sum)
         {
             XmlElement v = doc.CreateElement(d.Red ? "redvouch" : "bluevouch");
             Attr(v, "cdwcode", plan.Partner);
@@ -194,8 +196,8 @@ namespace U8Co
             Attr(v, "iinvid", p.Line.ToString(CultureInfo.InvariantCulture));
             Attr(v, "cexchname", plan.Currency);
             Attr(v, "iexchrate", WriteoffXml.Rate(d.Core.Rate));
-            Attr(v, "icancelamount_f", ArapTransferRule.Money(p.F));
-            Attr(v, "icancelamount", ArapTransferRule.Money(p.N));
+            Attr(v, "icancelamount_f", ArapTransferRule.Money(sum[0]));
+            Attr(v, "icancelamount", ArapTransferRule.Money(sum[1]));
             return v;
         }
 

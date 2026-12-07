@@ -29,6 +29,16 @@ from co.e2e.casespec.flow_pick_sql import no_gathering_plan
 # ---- 红票对冲（9N） ----
 
 
+def _blue_first(where: str, least: str) -> str:
+    # 同 _sale_open，另要求同一张发票没有更早的（iBVid 更小的）余额为正的行：红票对冲按整张单据从第一行有余额的行起分摊，
+    # 挑中的行是第一行有余额的行、余额又够，金额就全部落在这一行上。
+    return _sale_open(where, least) + (
+        " AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS e WHERE e.cFlag = N'AR' AND e.cCoVouchType = d.cCoVouchType"
+        " AND e.cCoVouchID = d.cCoVouchID AND e.cDwCode = d.cDwCode AND e.iFlag < 3 AND ISNULL(e.iBVid, 0) > 0"
+        " AND e.iBVid < d.iBVid GROUP BY e.iBVid HAVING SUM(ISNULL(e.iDAmount_f, 0) - ISNULL(e.iCAmount_f, 0)) > 0)"
+    )
+
+
 def red_src_sql(day: str) -> str:
     """一行：<发货单 DLID>|<发货行 iDLsID>|<客户>。
 
@@ -36,7 +46,7 @@ def red_src_sql(day: str) -> str:
     另要求本位币汇率 1，且该客户有一行已审核、本位币、余额不小于这一行单价（含税，向上取整）加 1 的蓝字销售发票。
     """
     text, _year, _month = _day(day)
-    blue = _sale_open(" AND d.cDwCode = h.cCusCode", "CEILING(ABS(ISNULL(x.iSum, 0)) / NULLIF(x.iQuantity, 0)) + 1")
+    blue = _blue_first(" AND d.cDwCode = h.cCusCode", "CEILING(ABS(ISNULL(x.iSum, 0)) / NULLIF(x.iQuantity, 0)) + 1")
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), h.DLID) + N'|' + CONVERT(varchar(20), x.iDLsID)
   + N'|' + LTRIM(RTRIM(h.cCusCode)) AS v
@@ -86,12 +96,13 @@ def red_line_sql(invoice: int) -> str:
 
 
 def blue_pick_sql(customer: str, amount: Decimal, day: str) -> str:
-    """一行：<蓝字发票类型>|<发票号>|<发票行 AutoID>。该客户已审核、本位币、余额不小于 amount 的蓝字销售发票行。"""
+    """一行：<蓝字发票类型>|<发票号>|<发票行 AutoID>。该客户已审核、本位币、余额不小于 amount 的蓝字销售发票行，且是该发票
+    第一行余额为正的行（红票对冲按行先后分摊）。"""
     text, _year, _month = _day(day)
     cus = safe_lot(customer)
     return f"""SET NOCOUNT ON;
 WITH s AS (
-  {_sale_open(f" AND d.cDwCode = N'{cus}'", _amount(amount))}
+  {_blue_first(f" AND d.cDwCode = N'{cus}'", _amount(amount))}
 )
 SELECT TOP (1) N'ROW:' + s.vt + N'|' + s.code + N'|' + CONVERT(varchar(20), s.line) AS v
 FROM s

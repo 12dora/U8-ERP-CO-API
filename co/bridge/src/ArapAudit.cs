@@ -37,24 +37,48 @@ namespace U8Co
             PermContext perm = PermCheck.Of(ctx);
             PermRule rule = PermRegistry.ForKey(undo ? spec.UnverifyRule : spec.VerifyRule);
             PermCheck.RequireRule(perm, rule);
-            object acc = null;
-            object pub = null;
+            object[] com = Components(ctx, spec);
             try
             {
-                ctx.DropLogin();
-                acc = Make(AccProg);
-                ComUtil.Call(acc, "Init", new object[] { ctx.Session.Login, spec.Sub });
-                pub = Make(PubProg);
-                ComUtil.CallRef(pub, "Init", new object[] { ctx.Session.Login, ctx.Conn, acc, spec.Sub },
-                    new int[] { 0, 1, 2, 3 });
-                Tran(ctx, spec, pub, id, undo, rule);
+                Tran(ctx, spec, com[1], id, undo, rule);
             }
             finally
             {
-                ComUtil.Final(pub);
-                ComUtil.Final(acc);
+                Release(com);
             }
             return Reread(ctx, kind, spec, id, action);
+        }
+
+        // 建好并初始化 UFAPBO 的 clsAccount_AP、clsPub_AP（{acc, pub}，pub 绑在请求连接上）；用完 Release。
+        // 制单预演的模拟审核（ArapVoucherPreAudit）用同一套。
+        internal static object[] Components(WorkContext ctx, ArapAuditSpec spec)
+        {
+            object[] com = new object[2];
+            try
+            {
+                ctx.DropLogin();
+                com[0] = Make(AccProg);
+                ComUtil.Call(com[0], "Init", new object[] { ctx.Session.Login, spec.Sub });
+                com[1] = Make(PubProg);
+                ComUtil.CallRef(com[1], "Init", new object[] { ctx.Session.Login, ctx.Conn, com[0], spec.Sub },
+                    new int[] { 0, 1, 2, 3 });
+                return com;
+            }
+            catch (Exception)
+            {
+                Release(com);
+                throw;
+            }
+        }
+
+        internal static void Release(object[] com)
+        {
+            if (com == null)
+            {
+                return;
+            }
+            ComUtil.Final(com[1]);
+            ComUtil.Final(com[0]);
         }
 
         static object Make(string progId)
@@ -76,32 +100,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                Dictionary<string, object> head = ArapAuditSql.Locked(conn, spec, id);
-                // 数据权限按表头（PermCheck.Of 已在 Run 里取过，这里取同一份快照）。
-                if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, head))
-                {
-                    throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
-                }
-                ArapAuditGate.Check(conn, spec, head, undo, ctx.Item.Date);
-                string type = CoRows.Col(head, "vtype");
-                string code = CoRows.Col(head, "code");
-                CanSign(ctx, spec, pub, type, code, undo);
-                string method = undo ? spec.CancelSign : spec.Sign;
-                string msg;
-                bool ok = Call(pub, method, Cond(spec, id, type, code), out msg);
-                ctx.Item.TranAfter = CoTrans.Count(conn);
-                CoRows.Note(ctx.Item, method + " " + (ok ? "true" : "false") + (msg.Length > 0 ? " " + msg : ""));
-                if (!ok)
-                {
-                    throw new BridgeException(409, "u8_rejected", ArapCo.Said(msg, "U8 拒绝了" + spec.Side + "审核"));
-                }
-                if (!undo)
-                {
-                    ArapAuditKm.Fill(ctx, spec, pub, type, code);
-                }
-                string name = OperatorOf(ctx);
-                StockCall.AfterCheck(ctx, delegate(object c) { InTran(c, spec, id, !undo, name); },
-                    spec.IdAttr + " " + id.ToString(CultureInfo.InvariantCulture));
+                SignInTran(ctx, spec, pub, id, undo, rule);
                 CoTrans.CommitSeen(conn);
                 open = false;
             }
@@ -110,6 +109,46 @@ namespace U8Co
                 CoRows.CatchTran(conn, ctx.Item, open);
                 throw;
             }
+        }
+
+        // 已开的事务里：带锁读表头、数据权限、闸门、U8 审核（弃审）、补往来科目、提交前核对。不提交。
+        // 制单预演的模拟审核（ArapVoucherPreAudit）在制单的事务里调用它。
+        internal static void SignInTran(WorkContext ctx, ArapAuditSpec spec, object pub, int id, bool undo, PermRule rule)
+        {
+            object conn = ctx.Conn;
+            Dictionary<string, object> head = ArapAuditSql.Locked(conn, spec, id);
+            // 数据权限按表头（PermCheck.Of 已在 Run 里取过，这里取同一份快照）。
+            if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, head))
+            {
+                throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
+            }
+            ArapAuditGate.Check(conn, spec, head, undo, ctx.Item.Date);
+            string type = CoRows.Col(head, "vtype");
+            string code = CoRows.Col(head, "code");
+            CanSign(ctx, spec, pub, type, code, undo);
+            string method = undo ? spec.CancelSign : spec.Sign;
+            string msg;
+            bool ok = Call(pub, method, Cond(spec, id, type, code), out msg);
+            ctx.Item.TranAfter = CoTrans.Count(conn);
+            CoRows.Note(ctx.Item, method + " " + (ok ? "true" : "false") + (msg.Length > 0 ? " " + msg : ""));
+            if (!ok)
+            {
+                throw new BridgeException(409, "u8_rejected", ArapCo.Said(msg, "U8 拒绝了" + spec.Side + "审核"));
+            }
+            // 预演（制单的 with_arap_verify）里 U8 组件审核成功却自行提交了，后面的补科目会在自动提交模式下写库，
+            // 之后的 400 / 409 回滚也盖不住：立刻 504，不再往下走。组件拒绝时自己回滚（计数也为 0），按上面的 409 报。
+            if (DryRun.Active && ctx.Item.TranAfter == "0")
+            {
+                CoRows.Note(ctx.Item, "dry_run_self_commit " + method);
+                throw new BridgeException(504, "outcome_unknown", "预演时 U8 审核组件已自行提交，审核可能已生效，请核对");
+            }
+            if (!undo)
+            {
+                ArapAuditKm.Fill(ctx, spec, pub, type, code);
+            }
+            string name = OperatorOf(ctx);
+            StockCall.AfterCheck(ctx, delegate(object c) { InTran(c, spec, id, !undo, name); },
+                spec.IdAttr + " " + id.ToString(CultureInfo.InvariantCulture));
         }
 
         // 取消时 bCancel=true（未经实测）。返回 false 时 msg 是 U8 的原因，409 原文带回。

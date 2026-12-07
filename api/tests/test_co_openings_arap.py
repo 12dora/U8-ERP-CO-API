@@ -249,13 +249,13 @@ def test_read_only_caller_is_refused() -> None:
 
 def test_is_in_openapi_as_write_with_dry_run_and_idempotency() -> None:
     operation = _spec()["paths"][_PATH]["post"]
-    assert operation["summary"] == "应收应付期初单据"
+    assert operation["summary"] == "维护应收应付期初单据"
     assert operation["operationId"] == "coOpeningsArap"
-    assert operation["tags"] == ["期初记账"]
+    assert operation["tags"] == ["应收应付"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
     assert "权限：写" in operation["description"]
-    for word in ("AR0306", "AP0306", "testAccounts", "test_account_only", "第一个月已经结账"):
+    for word in ("期初单据", "启用日期的前一天", "测试账套"):
         assert word in operation["description"]
     names = {item.get("name") for item in operation.get("parameters", [])}
     assert "Idempotency-Key" in names

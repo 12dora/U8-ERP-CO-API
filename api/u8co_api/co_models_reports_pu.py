@@ -15,61 +15,18 @@ from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import CodePrefix, Word, _real_date
 
-_DB = "只查数据库，不调用 U8 组件"
 _DATE_FROM = "起始日期 yyyy-MM-dd（含）"
 _VENDOR = "供应商编码，1 到 20 个，每个 1 到 60 个字符"
 _INV = "存货编码，1 到 20 个，每个 1 到 60 个字符"
 
-PURCHASE_ANALYSIS_SUMMARY = "采购综合统计"
+PURCHASE_ANALYSIS_SUMMARY = "统计采购金额"
 PURCHASE_ANALYSIS_DOC = op_doc(
-    "按物料、供应商、月份汇总采购数量和金额。",
-    (
-        "用法",
-        (
-            "group_by 取 material、vendor、month 中的 1 到 3 个，缺省按物料",
-            "source=invoice（缺省）统计采购发票，source=receipt 统计已审核的采购入库单",
-            "date_to 缺省为登录日期（date）；按金额从大到小排序，超过 limit 的行不返回，truncated 为 true",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "发票：不含期初发票，amount 无税、amount_tax 价税合计，均为本币（元）；红字发票为负数，照实相加",
-            "入库单：只含已审核、非期初的入库行，amount 取无税金额，amount_tax 为 null",
-            "数量是存货主计量单位的数量；group_by 里没有 material 时各行混有不同计量单位，qty 为 null",
-            "totals 是全部明细的合计（不受 limit 影响），docs 是去重后的单据张数",
-            "单价由调用方用 amount ÷ qty 自己算",
-            _DB,
-        ),
-    ),
+    "按物料、供应商、月份汇总采购数量和金额，来源为采购发票（缺省）或已审核入库单；不分页，超过 limit 时截断。"
 )
 
-ARRIVAL_OTIF_SUMMARY = "采购到货及时率"
+ARRIVAL_OTIF_SUMMARY = "统计到货及时率"
 ARRIVAL_OTIF_DOC = op_doc(
-    "已审核采购订单行按计划到货日统计准时、延迟、逾期未到，并列出逾期未到货的订单行。",
-    (
-        "用法",
-        (
-            "date_from、date_to 是计划到货日（订单行的到货日期）的窗口，date_to 缺省不设上限",
-            "group_by 取 vendor（缺省）、material 或 none；none 时 groups 为空，只有 totals",
-            "按登录日期（date）判断逾期，响应的 as_of 就是它",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "首次到货取已审核到货单和已审核采购入库单里最早的日期（多数订单行直接入库、不开到货单），"
-            "只比日期：不晚于计划日为 on_time，晚于为 late",
-            "只认已审核单据，每个订单行恰好落在三类之一：arrived_lines（有首次到货，部分到货也算）、"
-            "open_overdue（没有首次到货，计划日早于 as_of）、not_due（没有首次到货，计划日不早于 as_of）；"
-            "lines = arrived_lines + open_overdue + not_due",
-            "overdue 明细的 arrived_qty 是订单行上记录的到货累计，含未审核单据，仅供参考",
-            "已关闭且从未到货的订单行视为作废，不进统计",
-            "groups 按订单行数从多到少，最多 1000 组，超出时 truncated 为 true",
-            "overdue 按计划日从早到晚，最多 overdue_limit 行；overdue_total 是逾期未到货行的总数",
-            _DB,
-        ),
-    ),
+    "已审核采购订单行按计划到货日统计准时、延迟、逾期未到，并列出逾期未到货的订单行（overdue_total 为逾期总数）。"
 )
 
 
@@ -159,9 +116,8 @@ class PurchaseAnalysisOut(_Out):
     count: Scalar = Field(None, description="返回的行数")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按金额从大到小：分组键（inv_code、inv_name、unit；vendor_code、vendor_name；month）、"
-        "qty（分组里没有 material 时为 null）、amount、amount_tax（入库单为 null）、docs。"
-        "totals 为 amount、amount_tax、docs。金额为数字（本币，两位小数），数量为数字（六位小数）",
+        description="分组行：分组键（物料、供应商、month）、qty（无 material 分组时为 null）、amount、"
+        "amount_tax（入库单口径为 null）、docs。金额为本币两位小数，数量六位小数",
     )
 
 
@@ -170,12 +126,11 @@ class ArrivalOtifOut(_Out):
     arrival_basis: Scalar = Field(None, description="首次到货的取数口径：arrival_or_receipt（到货单与入库单取较早）")
     groups: list[dict[str, Any]] | None = Field(
         None,
-        description="按订单行数从多到少：分组键（vendor_code、vendor_name；inv_code、inv_name、unit）、lines、"
-        "arrived_lines、on_time、late、open_overdue、not_due。group_by=none 时为空数组",
+        description="分组行：分组键（供应商或物料）、lines、arrived_lines、on_time、late、open_overdue、not_due。"
+        "group_by=none 时为空",
     )
     overdue: list[dict[str, Any]] | None = Field(
         None,
-        description="逾期未到货的订单行，计划日从早到晚：po_code、po_date、vendor_name、inv_code、inv_name、unit、qty、"
-        "arrived_qty、planned_date、days_overdue。totals 为 lines、arrived_lines、on_time、late、open_overdue、not_due",
+        description="逾期未到货的订单行：po_code、vendor_name、inv_code、qty、arrived_qty、planned_date、days_overdue",
     )
     overdue_total: Scalar = Field(None, description="逾期未到货的订单行总数（可能大于 overdue 的行数）")

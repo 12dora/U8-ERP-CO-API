@@ -14,32 +14,10 @@ from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import PASS, Scalar
 from u8co_api.co_models_reports import CodePrefix, Word
 
-STOCK_AGE_SUMMARY = "库龄分析"
+STOCK_AGE_SUMMARY = "分析库龄"
 
 STOCK_AGE_DOC = op_doc(
-    "按存货（缺省再按仓库）列出现存量的库龄、呆滞和库存金额，并给出库龄分段合计、呆滞合计和总计。",
-    (
-        "用法",
-        (
-            "库龄自登录日期（date）算起；buckets 给分段上界（天，递增），n 个上界分成 n + 1 段，最后一段没有上界",
-            "items 按 sort 排序后取前 limit 行，truncated 为 true 表示还有更多；buckets、idle_total、total 覆盖全部行",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "现存量取现存量表（非零）；库龄 = 登录日期 − 最后一次已审核入库（采购入库、其他入库、产成品入库、库存期初）的日期，"
-            "没有入库记录时 age_days 为 null，分段归最后一段",
-            "呆滞：最后一次已审核出库（其他出库、材料出库、销售出库）至今不少于 idle_days 天；从没出过库的按最后入库算，"
-            "入库也没有记录的算呆滞",
-            "金额 = 现存量 × 成本月份（不晚于登录月份的最近一个已记账的存货核算月份）的结存单价；"
-            "仓库自己没有成本时用该存货各仓合计的单价，仍没有则 unit_cost、amount 为 null",
-            "没有存货核算金额权限（IA3011_01）的操作员金额为 null，items 一律按库龄排序（sort=amount 也一样），不泄露金额高低；"
-            "响应的 sort 是实际用的排序",
-            "不按仓库分行（by_wh=false）时数量、金额相加，库龄取各仓里最近一次入库",
-            "只查数据库，不调用 U8 组件",
-        ),
-    ),
+    "按存货（缺省再按仓库）列出现存量的库龄、呆滞和库存金额，并给出库龄分段合计。库龄自登录日期算起，不分页，items 按 limit 截取。"
 )
 
 _DAYS = "天数，1 到 3650"
@@ -86,8 +64,8 @@ class StockAgeOut(BaseModel):
     truncated: Scalar = Field(None, description="为 true 时全部行超过 limit，items 只是前 limit 行")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="inv_code、inv_name、inv_std、unit（计量单位名）、wh_code、wh_name（by_wh=false 时没有）、qty、"
-        "last_in、last_out（yyyy-MM-dd，没有为 null）、age_days、idle、unit_cost、amount（本币）",
+        description="存货、仓库（by_wh=false 时没有）、qty、last_in、last_out（yyyy-MM-dd，没有为 null）、age_days、idle、"
+        "unit_cost、amount（本币）",
     )
     buckets: list[dict[str, Any]] | None = Field(
         None,

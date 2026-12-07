@@ -248,13 +248,13 @@ namespace U8Co
             return n >= 1 && n <= 16 && tail == n.ToString(CultureInfo.InvariantCulture);
         }
 
-        static bool IsDate(string text)
+        internal static bool IsDate(string text)
         {
             DateTime date;
             return DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
         }
 
-        static bool Plain(object value)
+        internal static bool Plain(object value)
         {
             if (value is string || value is bool || value is int || value is long)
             {

@@ -1,9 +1,10 @@
-"""离线导出的 OpenAPI：确定性、路径齐全、每个操作有摘要/分组/Bearer，只有占位服务器地址。"""
+"""离线导出的 OpenAPI：确定性、路径齐全、每个操作有摘要/一个文档模块分组/Bearer，只有占位服务器地址。"""
 
 import json
 import re
 
 from tests.support import make_client
+from u8co_api.openapi_docs import DOCS_FILE, OTHER_MODULE, load
 from u8co_api.openapi_export import PLACEHOLDER_SERVER, build_document, dumps, main, operations
 
 _URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
@@ -38,10 +39,17 @@ def test_every_operation_has_summary_tag_and_bearer():
     declared = {tag["name"] for tag in document["tags"]}
     for operation in found:
         assert operation.get("summary", "").strip()
-        assert operation.get("tags")
+        assert len(operation.get("tags") or []) == 1  # 一个分组：文档模块（docs/nav.json）
         assert set(operation["tags"]) <= declared
         assert operation.get("security") == [{"bearerAuth": []}]
     assert all(tag["description"] for tag in document["tags"])
+    modules = [m["name"] for m in load(DOCS_FILE)["modules"]]
+    # 每个路由都有文档卡片，没有路由落进「其他」分组。
+    named = [tag["name"] for tag in document["tags"] if tag["name"] != OTHER_MODULE]
+    assert named == [name for name in modules if name in declared]
+    pending = {path for path, item in document["paths"].items()
+               for op in item.values() if isinstance(op, dict) and op.get("tags") == [OTHER_MODULE]}
+    assert not pending
 
 
 def test_only_the_placeholder_server_and_neutral_accounts():

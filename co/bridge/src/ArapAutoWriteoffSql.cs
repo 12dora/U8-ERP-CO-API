@@ -55,8 +55,9 @@ namespace U8Co
             return Rows.Query(conn, sql, args.ToArray(), top);
         }
 
-        // 被核销单据有余额的行：与 U8 Save 同一口径的往来明细余额（cCoVouchType / cCoVouchID / iBVid，iFlag<3，往来单位），
-        // 按单据日期、单号、行排序。targets 给了就只查这些单据。
+        // 被核销单据：与 U8 Save 同一口径的往来明细余额（cCoVouchType / cCoVouchID，iFlag<3，往来单位），按整张单据
+        // 各行（含为负的行，如折扣行）之和，合计大于 0 的才是候选；与闸门（ArapWriteoffGate）的整张余额相同。
+        // ln 是第一行有余额的 iBVid（U8 从这一行起分摊；应收应付单为 0），lmax 用于整单判断。按单据日期、单号排序。targets 给了就只查这些单据。
         public static List<Dictionary<string, object>> Targets(object conn, AutoWriteoffAsk ask, string local, int top)
         {
             List<object> args = new List<object>();
@@ -64,10 +65,13 @@ namespace U8Co
             string open = ask.Flag == "AP" ? "isnull(d.iCAmount_f,0)-isnull(d.iDAmount_f,0)"
                 : "isnull(d.iDAmount_f,0)-isnull(d.iCAmount_f,0)";
             StringBuilder sql = new StringBuilder();
-            sql.Append("with o as (select d.cCoVouchType as t, d.cCoVouchID as c, d.iBVid as l, sum(" + open + ") as v from ")
-                .Append(WriteoffSql.Detail(ask.Flag))
-                .Append(" d where d.cFlag=? and d.cDwCode=? and d.iFlag<3 and d.iBVid is not null and d.cCoVouchType in (")
-                .Append(types).Append(") group by d.cCoVouchType, d.cCoVouchID, d.iBVid having sum(").Append(open).Append(")>0) ")
+            // 行号口径同闸门（WriteoffSql.LineBalances：iBVid 为 NULL 算 0；FirstOpen：第一行有余额的行 iBVid > 0）。
+            sql.Append("with o1 as (select d.cCoVouchType as t, d.cCoVouchID as c, isnull(d.iBVid,0) as l, sum(").Append(open)
+                .Append(") as v from ").Append(WriteoffSql.Detail(ask.Flag))
+                .Append(" d where d.cFlag=? and d.cDwCode=? and d.iFlag<3 and d.cCoVouchType in (")
+                .Append(types).Append(") group by d.cCoVouchType, d.cCoVouchID, isnull(d.iBVid,0)), ")
+                .Append("o as (select t, c, isnull(min(case when l>0 and v>0 then l end),0) as l, max(l) as lmax, sum(v) as v from o1 ")
+                .Append("group by t, c having sum(v)>0 and max(v)>0) ")
                 .Append("select top (?) x.kind, x.id, x.code, x.vtype, convert(varchar(20), x.ln) as line, x.bal, ")
                 .Append("convert(varchar(10), x.dd, 23) as vdate, x.cur from (");
             args.Add(ask.Flag);
@@ -115,7 +119,7 @@ namespace U8Co
             return ids;
         }
 
-        // 一类单据：列 kind、id、code、vtype、ln（行，= iBVid）、bal（余额）、dd（单据日期）、cur（币种）。
+        // 一类单据：列 kind、id、code、vtype、ln（第一行有余额的 iBVid）、bal（整张余额）、dd（单据日期）、cur（币种）。
         // 参数：本位币 × 2、date_to、[id…]。
         static string Branch(string kind, string flag, List<int> ids)
         {
@@ -146,15 +150,15 @@ namespace U8Co
             {
                 case "sale_invoice":
                     return new string[] { "SBVID", "SaleBillVouch", "cSBVCode", "cVouchType", "dDate", "cVerifier", "iExchRate", "",
-                        "N'26',N'27'", "isnull(h.iswfcontrolled,0)=0" };
+                        "N'26',N'27'", "isnull(h.iswfcontrolled,0)=0 and o.l>0" };
                 case "purchase_invoice":
                     return new string[] { "PBVID", "PurBillVouch", "cPBVCode", "cPBVBillType", "dPBVDate", "cPBVVerifier",
-                        "cExchRate", "", "N'01',N'02'", "isnull(h.IsWfControlled,0)=0 and isnull(h.iNetLock,0)=0" };
+                        "cExchRate", "", "N'01',N'02'", "isnull(h.IsWfControlled,0)=0 and isnull(h.iNetLock,0)=0 and o.l>0" };
             }
             // 应收单、应付单（Ap_Vouch）按整单核销：往来明细 iBVid 为 0。
             return new string[] { "Auto_ID", "Ap_Vouch", "cVouchID", "cVouchType", "dVouchDate", "cCheckMan", "iExchRate",
                 " and h.cFlag=N'" + (flag == "AP" ? "AP" : "AR") + "'", flag == "AP" ? "N'P0'" : "N'R0'",
-                "isnull(h.IsWfControlled,0)=0 and o.l=0" };
+                "isnull(h.IsWfControlled,0)=0 and o.lmax=0" };
         }
 
         // 账套的核销规则选项：iHxRule（按订单 / 合同 / 存货等核销）不为 0，或 bAPAutoCancelWithHxRule 为真时，

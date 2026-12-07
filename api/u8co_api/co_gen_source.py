@@ -38,6 +38,10 @@ SourceType = Literal[
     "sale_invoice",
     # 退货单参照退货申请单。
     "sale_return_apply",
+    # 材料出库单参照领料申请单。
+    "material_app",
+    # 销售订单参照销售报价单。
+    "sale_quote",
 ]
 # 目标类型 → 允许的来源类型。第一个是 source_type 省略时的缺省值。
 SOURCES = {
@@ -49,12 +53,15 @@ SOURCES = {
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject", "purchase_return", "arrival"),
     # 红字销售发票参照退货单（sale_return）；红冲蓝字销售发票（sale_invoice）。
     "sale_invoice": ("dispatch", "sale_return", "sale_invoice"),
-    "material_out": ("production_order",),
+    # 材料出库另可参照领料申请单（id 是申请单 ID，source_line_id 是申请单行 AutoID）。
+    "material_out": ("production_order", "material_app"),
     # 产成品入库另可参照生产订单（id 是 MoId，source_line_id 是 MoDId）。
     "product_in": ("qm_product_check", "qm_product_reject", "production_order"),
     "purchase_invoice": ("purchase_in",),
     # 采购退货单参照原蓝字到货单（缺省）或采购订单。
     "purchase_return": ("arrival", "purchase_order"),
+    # 到货拒收单只参照已审核的蓝字到货单（数量为正的拒收数量）。
+    "arrival_reject": ("arrival",),
     # 退货单（红字发货单）参照原蓝字发货单；另可参照已审核的退货申请单，或只挂订单行参照销售订单（SO_SOMain.ID）。
     "sale_return": ("dispatch", "sale_return_apply", "sale_order"),
     # 调拨单参照调拨申请单。
@@ -63,6 +70,10 @@ SOURCES = {
     "purchase_settle": ("purchase_invoice",),
     # 生产订单参照销售订单（ATO 模型存货，id 是 SO_SOMain.ID）。
     "production_order": ("sale_order",),
+    # 领料申请单参照生产订单（id 是 MoId，source_line_id 是子件 AllocateId）。
+    "material_app": ("production_order",),
+    # 销售订单参照已审核的销售报价单（id 是 SA_QuoMain.ID，lines 可省，co_sale_quote）。
+    "sale_order": ("sale_quote",),
 }
 # 来料报检单参照到货单、产品报检单参照生产订单、检验单参照报检单。
 SOURCES.update(QM_SOURCES)
@@ -160,8 +171,8 @@ def check_qm_in(head: dict | None, lines: list[dict], source: str = "qm_incoming
 
 
 def lines_optional(kind: str, source: str) -> bool:
-    """不带 lines 时由桥整单生成的组合（这里只管采购入库参照到货单）。"""
-    return kind == "purchase_in" and source == "arrival"
+    """不带 lines 时由桥整单生成的组合（这里只管采购入库参照到货单、销售订单参照报价单）。"""
+    return (kind, source) in (("purchase_in", "arrival"), ("sale_order", "sale_quote"))
 
 
 def _wh(row: dict | None) -> str:

@@ -11,6 +11,12 @@ namespace U8Co
             {
                 return opening;
             }
+            // 销售报价单：vouchers/create|update|delete|verify，以及销售订单参照报价单生成（SaleQuote）。
+            ApiResult quote = SaleQuote.Try(ctx, path);
+            if (quote != null)
+            {
+                return quote;
+            }
             // K12 退货申请单：vouchers/create|update|delete|verify，以及退货单参照退货申请单生成（ReturnsApply）。
             return ReturnsApply.Try(ctx, path);
         }

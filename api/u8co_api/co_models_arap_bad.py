@@ -8,9 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from u8co_api.co_doctext import TEST_ONLY_GATE
 from u8co_api.co_models import CoAuth
-from u8co_api.co_models_arap_proc import DRY_ROLLBACK_NOTE, has_control
+from u8co_api.co_models_arap_proc import has_control
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
@@ -33,52 +32,10 @@ _FIELDS = {
 _REQUIRED = {"occur": ("customer", "lines"), "recover": ("customer", "receipt", "amount"), "provision": ()}
 _AMOUNT_RULE = "amount 必须大于 0、不超过 1000000000000、最多两位小数"
 
-BAD_DEBT_SUMMARY = "应收坏账发生 / 收回 / 计提"
+BAD_DEBT_SUMMARY = "处理应收坏账"
 BAD_DEBT_HELP = (
-    "U8 应收款管理「坏账处理」：坏账发生、坏账收回、计提坏账准备。\n\n"
-    "**用法**\n\n"
-    "| action | 处理 | 处理方式 | 功能权限 |\n"
-    "| --- | --- | --- | --- |\n"
-    "| occur | 坏账发生 | 9G | AR050602 |\n"
-    "| recover | 坏账收回 | 9H | AR050603 |\n"
-    "| provision | 计提坏账准备 | 9F | AR050601 |\n\n"
-    "- 处理号都是 HZAR + 13 位数字（U8 的 Ap_CancelNo 编号 HZ）\n"
-    "- 只做应收（登录子系统 AR）；provision 不带业务字段\n" + DRY_ROLLBACK_NOTE + "\n"
-    "**规则**\n"
-    "- 处理日期就是登录日期 date：须在 U8 会计期间里、不早于应收启用日期、应收该月未结账\n"
-    "- 须已设置该会计年度的坏账准备参数（应收款管理 › 设置 › 坏账准备）\n"
-    "- U8 按最后一行参数记坏账准备余额；该行年度与 date 不符时 409，不改别的年度\n"
-    "- 坏账发生（occur）：\n"
-    "  - 单据须已审核、属于该客户和币种；外币各单据汇率须相同\n"
-    "  - amount 不超过该单据（行）的正余额\n"
-    "  - 每张单据行写一行贷方往来明细，冲减单据余额；坏账准备余额减去本币合计\n"
-    "- 坏账收回（recover）：\n"
-    "  - 收款单须属于该客户、只有一行应收款；amount 须等于它的全部余额（U8 整张一起消耗）\n"
-    "  - 用 U8 的审核组件审核收款单（审核行贷方），再在收款单上记一行 9H 借方往来明细（科目同收款单行）\n"
-    "  - 两者相抵，客户应收余额不变；坏账准备余额加上本币金额\n"
-    "  - 9H 制单时一并回写收款单的审核行和表头凭证号\n"
-    "- 计提（provision）：\n"
-    "  - 按参数里的计提方法算应计坏账准备：1 应收余额百分比、2 账龄分析、3 销售收入百分比\n"
-    "  - 销售收入取 date 所在年度 1 月 1 日到 date 已审核、非期初、未作废销售发票的本币价税合计\n"
-    "  - U8 的取数窗口以界面为准\n"
-    "  - 本次计提 = 应计 − 当前余额\n"
-    "  - 只更新该年度的参数行（余额、累计计提、计提日期、处理号），不写往来明细\n"
-    "  - 同一年度多次计提时 U8 只记最后一个处理号，只有最后一次能单独取消\n\n"
-    "**限制**\n"
-    "- 外币坏账发生暂不能用 arap/process/voucher 制单\n" + TEST_ONLY_GATE + "\n"
-    "**权限**\n"
-    "- 功能权限：见上表\n"
-    "- 数据权限：按客户、部门、业务员\n\n"
-    "**错误**\n"
-    "- 404 not_found：客户、单据或收款单不存在\n"
-    "- 409 state_mismatch：应收该月已结账、未设置坏账准备参数、不支持的计提方法\n"
-    "- 409 state_mismatch：单据未审核或余额不足、币种或汇率不符\n"
-    "- 409 state_mismatch：收款单已审核、已核销或金额不等\n"
-    "- 409 state_mismatch：本次计提金额为 0\n"
-    "- 409 u8_rejected：核对不符，已回滚\n\n"
-    "**相关**\n"
-    "- 取消：arap/process/cancel\n"
-    "- 制单：arap/process/voucher"
+    "登记应收坏账：occur 坏账发生、recover 坏账收回、provision 计提坏账准备，"
+    "须已设置该年度坏账准备参数。默认关闭，仅对桥配置的测试账套开放，其他账套 403 test_account_only。"
 )
 
 

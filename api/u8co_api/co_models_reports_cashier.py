@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from u8co_api.co_doctext import PAGE, op_doc
+from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import _AFTER, _MONEY, _NEXT, After, CodePrefix, _real_date
@@ -19,35 +19,11 @@ BANK_DIARY_SUMMARY = "银行日记账"
 CASH_DIARY_SUMMARY = "现金日记账"
 FUNDS_DAILY_SUMMARY = "资金日报"
 
-_DATA_AUTH = "数据权限同科目明细账（gl_detail）：科目（总账选项控制到科目时）和分录上的辅助项"
-
 
 def _diary_doc(title: str, kind: str, auth: str) -> str:
     return op_doc(
-        f"查{title}：{kind}科目的分录、期初、区间借贷合计、期末和逐行余额。",
-        (
-            "用法",
-            (
-                f"code 是带{kind}属性的科目；include_sub 缺省 true，含它下面带{kind}属性的末级科目，false 时 code 须是末级科目",
-                "period_from / period_to 与 date_from / date_to 二选一，日期须在同一年度",
-                PAGE,
-            ),
-        ),
-        (
-            "规则",
-            (
-                "不含作废凭证；缺省只含已记账凭证，include_unposted 为 true 时含未记账凭证（起始期间之前的计入期初）",
-                "cashier_signed_only 为 true 时只列出纳已签字的分录，合计和余额按列出的分录累计，期初不受影响",
-                "期间大于 12 的记录缺省不列；include_adjust 为 true 时一并列出并计入合计和余额，期末余额会与总账余额不同",
-                "items 按科目、期间、日期、凭证类别、凭证号、分录号排序，balance 按科目分别滚动；"
-                "顶层的期初、合计、期末是全部科目之和，accounts 按科目列出",
-                "科目未设币种时 currency、debit_fc、credit_fc、rate 为 null",
-                "只返回分录，不返回日小计、月计、累计行",
-                f"功能权限：{title}查询（{auth}）；{_DATA_AUTH}",
-                "控制到科目时，对 code 没有科目权限、且（include_sub 为 true 时）对其下级的末级科目也都没有权限，返回 403",
-                "只查数据库，不调用 U8 组件",
-            ),
-        ),
+        f"查{title}：{kind}科目的分录、期初、区间借贷合计、期末和逐行余额。"
+        f"需要功能权限 {auth}，期间（period_from / period_to）与日期（date_from / date_to）二选一，按 next 翻页。"
     )
 
 
@@ -55,29 +31,8 @@ BANK_DIARY_DOC = _diary_doc("银行日记账", "银行", "GL040301")
 CASH_DIARY_DOC = _diary_doc("现金日记账", "现金", "GL040101")
 
 FUNDS_DAILY_DOC = op_doc(
-    "查资金日报：一个日期各现金、银行科目的昨日余额、当日借方、当日贷方、余额和借贷笔数。",
-    (
-        "用法",
-        (
-            "date 是报表日期（必填），同时作为登录日期",
-            "kind 取 bank（银行科目）、cash（现金科目）或 both（缺省）；grade_from / grade_to 限定输出的科目级次（缺省 1 到 9）",
-            "activity 取 moved（缺省，只列当日有发生的科目）、nonzero（本币或外币有余额，或当日有发生）、all（全部）",
-            "当日有发生指本币、外币发生额或笔数任一不为 0",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "金额借方为正、贷方为负：opening 是报表日期之前的余额，closing = opening + debit − credit",
-            "不含作废凭证；缺省只含已记账凭证，include_unposted 为 true 时含未记账凭证",
-            "标错凭证的分录计入金额、不计笔数（与 U8 资金日报一致）",
-            "上级科目由末级科目汇总；totals 只合计末级科目，不受级次和 activity 影响",
-            "设了币种的科目另有 opening_fc、debit_fc、credit_fc、closing_fc，其他科目为 null",
-            f"功能权限：资金日报查询（GL040501）；{_DATA_AUTH}",
-            "只查数据库，不调用 U8 组件",
-        ),
-    ),
-    ("限制", ("不分页，超过 2000 行返回 400，请缩小级次范围",)),
+    "查资金日报：一个日期各现金、银行科目的昨日余额、当日借方、当日贷方、余额和借贷笔数。"
+    "需要功能权限 GL040501，不分页，超过 2000 行返回 400，请缩小科目级次。"
 )
 
 
@@ -184,15 +139,12 @@ class _DiaryOut(BaseModel):
     line_count: Scalar = Field(None, description="区间分录行数")
     accounts: list[dict[str, Any]] | None = Field(
         None,
-        description="按科目编码列出本次查询的末级科目：code、name、currency、open_dir、open_debit、open_credit、"
-        "total_debit、total_credit、close_dir、close_debit、close_credit、line_count。每页都给全部科目。" + _MONEY,
+        description="本次查询的末级科目（按编码）：code、name、currency、期初、借贷合计、期末、line_count。每页都给全部。" + _MONEY,
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="分录：period、date、sign（凭证类别）、no、entry、account、account_name、digest、debit、credit、"
-        "dir 和 balance（本科目的滚动余额方向、绝对值）、posted、settle、settle_name（结算方式）、ticket_no、"
-        "ticket_date（票据号、票据日期）、contra（对方科目）、cashier（出纳签字人）、currency、debit_fc、credit_fc、"
-        "rate。" + _MONEY,
+        description="分录：period、date、sign、no、entry、account、digest、debit、credit、dir、balance（滚动余额）、"
+        "posted、票据列、contra、cashier、外币列。" + _MONEY,
     )
     next: Scalar = Field(None, description=_NEXT)
 
@@ -222,6 +174,6 @@ class FundsDailyOut(BaseModel):
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="按科目编码排序：code、name、grade、leaf、bank、cash、currency、opening、debit、credit、closing、"
-        "debit_count、credit_count、opening_fc、debit_fc、credit_fc、closing_fc。借方为正、贷方为负。" + _MONEY,
+        description="按科目编码排序：code、name、grade、leaf、currency、opening、debit、credit、closing、笔数及外币列。"
+        "借方为正、贷方为负。" + _MONEY,
     )

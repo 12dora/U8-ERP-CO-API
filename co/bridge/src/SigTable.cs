@@ -210,6 +210,11 @@ namespace U8Co
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "InitBill", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "GetNumber", "call 2"),
                 Need("st", V + "verify", "Scripting.Dictionary", "", "create 0"),
+                // 序列号（StockSnSave、StockSnDom、StockSnDel，测试账套实测）：新增时 Init / Load / Save，删除前 Save_Batch("del")。
+                Need("st", V + "create," + V + "delete", StockSnSave.ProgId, "Init", "callref 3 ref=0,1,2 tail=0 measured"),
+                Need("st", V + "create", StockSnSave.ProgId, "Load", "callref 8 ref=0,1,2,3,4,5,6,7 tail=1 measured"),
+                Need("st", V + "create", StockSnSave.ProgId, "Save", "callref 8 ref=0,1,2,3,4,5,6,7 tail=0 measured"),
+                Need("st", V + "delete", StockSnSave.ProgId, "Save_Batch", "callref 7 ref=0,1,2,3,4,5,6 tail=1 measured"),
             };
         }
 

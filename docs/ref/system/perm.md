@@ -1,0 +1,100 @@
+---
+title: 权限查询
+summary: 返回某个 U8 操作员的有效权限快照，供下游按人员过滤。
+---
+
+两条只读路由给出读路由过滤用的同一份权限快照（同一个 60 秒缓存），供下游按人员过滤，例如审批应用的档案选择。
+
+- 只跑 SQL，走读线程池。
+- 响应不含口令和档案名称。
+- 权限的含义和读路由的过滤规则见 [U8 权限](../../guide/permissions.md)。
+
+## 当前操作员 {#snapshot}
+
+返回登录操作员自己在该账套、年度的有效权限。登录成功即可。
+
+```op
+POST perm/snapshot
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…"}
+```
+
+```json 响应
+{
+  "ok": true, "acc": "801", "year": 2026, "acct_year": 2026, "operator": "op001",
+  "supervisor": false, "gl_subj_ctl": false,
+  "roles": ["R01"], "functions": ["AS011Q", "SA03010104"],
+  "objects_on": ["code", "customer", "user"], "data_admin": [],
+  "data": {
+    "customer": {"codes": ["C900001", "C900002"]},
+    "fitem": {"all": true},
+    "warehouse": {"all": true}
+  },
+  "columns": {"0303": ["iPrice", "iUnitCost"]},
+  "ttl_s": 60,
+  "fingerprint": "<64 位小写十六进制>"
+}
+```
+
+- 请求体只有公共字段（`acc`、`year`、`operator`、`password`、`date`）。桥上是 `POST /u8co/v1/perm/snapshot`。
+- API：读权限，使用调用方自己提交的操作员和口令，原样转给桥。
+- `perm/snapshot` 在 MCP 路由目录里。
+
+## 指定操作员 {#evaluate}
+
+用登录操作员的身份查询另一个操作员（`subject`）的有效权限，不需要 `subject` 的口令。响应形状同上，`operator` 是被查询的操作员，另带 `subject`。
+
+```op
+POST perm/evaluate
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "subject": "op002"}
+```
+
+- `subject`：被查询的操作员编码，1 到 20 个字符，不含空白、单引号、分号；不合法 400。
+- 只允许桥 `config.json` 的 `permEvaluateOperators` 里的调用操作员（不分大小写）。缺省为空，即一律 403 `no_permission`「该操作员不能查询其他操作员的权限」；账套主管不因主管身份放行。名单在登录前和处理时各查一次。正式账套建议名单留空。
+- `subject` 不存在或已停用时 404 `not_found`「操作员不存在或已停用」。
+- API 的访问级别是 `perm_evaluate`：只有信任项设了 `perm_evaluate: true`、令牌又有读或写权限的调用方能调，否则 403 `forbidden`「无权查询其他操作员的权限」，不访问桥，见 [认证与令牌](../../guide/auth.md#access-levels)。
+- 它不是写路由，不受写入策略和只读账套限制，不带 `caller`。`perm/evaluate` 不在 MCP 路由目录里。
+
+## 响应字段 {#response}
+
+| 字段 | 说明 |
+| --- | --- |
+| `supervisor` | 是否账套主管。为 `true` 时数据权限全部不受限 |
+| `gl_subj_ctl` | 总账选项「明细账查询权限控制到科目」是否打开 |
+| `acct_year` | 账套的建账年度，只供参考，不参与权限判断 |
+| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、数据权限开关已打开的对象（含读取不用的 `user`、`gzauth`）、数据权限管理员的对象，都按序数排序 |
+| `data` | 每个读取会用到的对象一项：客户、供应商、部门、人员、仓库、存货、会计科目 `code`、项目 `fitem`、销售类型、采购类型、收发类别、凭证类别 `dsign`（`user`、`gzauth`、货位不给） |
+| `columns` | 字段权限：`{对象 id: [拒绝查看的字段]}`，字段名照 U8 字段权限里的写法原样给出（去空格），只列至少有一个字段的对象，对象和字段都按序数排序；账套主管、没有字段权限时为 `{}` |
+| `ttl_s` | 缓存有效秒数 |
+| `fingerprint` | 权限指纹，见下 |
+
+`data` 的每一项：
+
+- 不受控（开关没开、账套主管、该对象的数据权限管理员；科目另要总账选项打开）：`{"all": true}`。
+- 受控：`{"codes": [...]}`；项目是 `{"pairs": [{"class": "00", "code": "P1"}]}`。受控而数组为空表示一条都不能看。
+- 编码超过 100 个时照样全部给出，另带 `"live": true`（读路由此时改用实时条件）。
+- 按分类授权的对象（存货分类、客户分类、供应商分类等）的 `codes` 是展开后的档案编码，如授了分类 `01`，列出分类为 `01` 的全部存货编码。
+
+指纹：
+
+- `fingerprint` 是 `{columns, data, functions, supervisor}` 规范 JSON（键按序数排序、数组已排序）的 SHA-256，不含账套、操作员、角色和口令；权限相同指纹相同。
+- 下游按（账套、操作员、指纹）缓存，`ttl_s` 秒内有效。
+
+<details markdown="1"><summary>U8 实现</summary>
+
+- `subject` 的存在与停用判断：`UFSYSTEM..UA_User` 里不存在，或 `nState` 不为 0。
+- 建账年度取自 `UFSYSTEM..UA_Account.iYear`；字段权限取自 `AA_ColumnAuth.cFld`。
+- 审计行 `detail` 只记 `subject`、功能 id 个数、受控对象个数、编码个数、字段权限的对象-字段对数（`columns=`）和指纹，不记编码和字段清单。
+- `perm/evaluate` 的 `subject` 不登录 U8，年度窗口同调用方，不进权限缓存。
+- `permEvaluateOperators` 在桥配置里，见 [配置参考](../../configuration.md)。
+
+</details>

@@ -13,8 +13,12 @@ namespace U8Co
             CheckGroups();
             CheckMadeBy();
             CheckTransferFromRequest();
+            // 组装单、拆卸单（同表 AssemVouch 的套件 / 散件）。
+            StockAssemSelfTest.Run();
             // 货位调整单（同族的 USERPCO 库存单据）。
             PositionAdjustSelfTest.Run();
+            // 领料申请单（同走 StockMisc）。
+            MaterialAppSelfTest.Run();
         }
 
         // 调拨单参照调拨申请单：来源登记、生单字段（仓库取自申请单，不收）、申请单行可写核准数量。

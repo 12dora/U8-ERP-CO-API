@@ -265,6 +265,8 @@ namespace U8Co
             AddAll(map, PuSettleWriteRules());
             // 退货申请单（PermRegistryReturnsApply.cs），只读。
             AddAll(map, ReturnsApplyRules());
+            // 销售报价单（PermRegistrySaleQuote.cs）。
+            AddAll(map, SaleQuoteRules());
             // 经营管理报表（总账口径）mgmt/pnl、mgmt/meta、mgmt/cash_stock（PermRegistryMgmtGl.cs），只读。
             AddAll(map, MgmtGlRules());
             // 经营管理销售分析、往来账期 mgmt/sales、mgmt/arap_terms（PermRegistryMgmtSalesArap.cs），只读。
@@ -365,6 +367,12 @@ namespace U8Co
                     PermObj.B(PermObj.Inventory, "PurBillVouchs", "PBVID", "PBVID", "cInvCode")),
                 // 采购退货单卡片（PU_FrmS_Voucher_26_1r）的 QueryConfirm 是「退货单查审」PU04200207；到货单列表也列退货单，按「到货单查审」PU04200107 认（核对）。
                 V("purchase_return", "采购退货单", A("PU04200207", "PU04200107"),
+                    PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
+                    PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
+                    PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),
+                    PermObj.BOpt(PermObj.Warehouse, "PU_ArrivalVouchs", "ID", "ID", "cWhCode")),
+                // 到货拒收单卡片（PU_FrmS_Voucher_26_2r）的 QueryConfirm 是 PU04200407；到货单列表也列拒收单，按 PU04200107 认（同退货单）。
+                V(PuRet.RejectKind, "到货拒收单", A("PU04200407", "PU04200107"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),

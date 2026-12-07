@@ -65,8 +65,8 @@ class PairTableTest(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_new_routes_named_in_docs_are_covered(self) -> None:
-        text = (_ROOT / "docs" / "api-reference.md").read_text(encoding="utf-8")
-        named = set(re.findall(r"^### `([a-z_/]+)`", text, re.M)) | set(re.findall(r"`reports/([a-z_/]+)`", text))
+        text = "\n".join(path.read_text(encoding="utf-8") for path in sorted((_ROOT / "docs" / "ref" / "reports").glob("*.md")))
+        named = set(re.findall(r"^(?:GET|POST) reports/([a-z_/]+)$", text, re.M)) | set(re.findall(r"`reports/([a-z_/]+)`", text))
         for name in NEW_ROUTES:
             if name in named:
                 self.assertIn(name, covered_routes(), name)

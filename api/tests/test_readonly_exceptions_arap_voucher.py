@@ -2,6 +2,7 @@
 
 voucher 必须写；单张（id）与合并制单（ids，各项 type 相同）都放行，按请求体 type 与 ids[].type 比较；
 取消制单 arap/voucher/delete、处理制单 arap/process/voucher 不开放；核销规则不开放制单，制单规则不开放核销。
+带 with_arap_verify: true 的制单预演还要求同一个请求单独发 vouchers/verify action=arap_verify 也会被规则放行。
 与桥 ReadOnlyArapVoucherSelfTest 同一组用例。假桥，不访问网络。
 """
 
@@ -12,7 +13,7 @@ import json
 import pytest
 from tests.support import audit_line, entry
 from tests.test_co_gate import FakeBridge, _login
-from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
+from tests.test_readonly_exceptions import _BOTH, _RO, _exits, _gated, _refused
 from u8co_api.readonly_arap_ops import VOUCHER_KINDS, arap_kinds
 from u8co_api.readonly_exceptions import ReadOnlyException, allows, match_of, parse_exceptions
 
@@ -82,6 +83,89 @@ def test_single_and_merge_are_admitted() -> None:
     assert match_of(rules, "co:arap/voucher", _single(), _APP) == "caller"
     assert match_of(rules, "co:arap/voucher", _merge(), _APP) == "caller"
     assert match_of(rules, "co:arap/voucher", _single(dry_run=True), _APP) == "caller"
+    assert match_of(rules, "co:arap/voucher", _single(dry_run=True, with_arap_verify=False), _APP) == "caller"
+
+
+_VERIFY_FIRST = {"dry_run": True, "with_arap_verify": True}
+
+
+def _rules(*items: dict, read_only: tuple = _RO) -> tuple:
+    return parse_exceptions(json.dumps(list(items)), read_only)
+
+
+def _voucher_row(who: dict | None = None, kind: str = _INV) -> dict:
+    return {**_BASE, **(who or {"callers": [_APP]}), "op": "voucher", "voucher": kind}
+
+
+def _verify_row(
+    who: dict | None = None, accounts: tuple = ("803",), kind: str = _INV, op: str = "arap_verify"
+) -> dict:
+    row = {"accounts": list(accounts), "type": "vouchers", "op": op, "voucher": kind}
+    return {**row, **(who or {"callers": [_APP]})}
+
+
+def test_with_arap_verify_needs_arap_verify_too() -> None:
+    assert allows(_rule(), "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) is False
+    rules = _rules(_voucher_row(), _verify_row())
+    assert match_of(rules, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) == "caller"
+    assert match_of(rules, "co:arap/voucher", {**_merge(), **_VERIFY_FIRST}, _APP) == "caller"
+    # arap_verify 例外单独也只开放审核，不开放制单。
+    assert allows(_rules(_verify_row()), "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) is False
+
+
+def test_with_arap_verify_by_operator_rows() -> None:
+    ops = {"operators": ["op001"]}
+    rules = _rules(_voucher_row(ops), _verify_row(ops))
+    assert match_of(rules, "co:arap/voucher", _single(**_VERIFY_FIRST), None) == "operator"
+    assert allows(rules, "co:arap/voucher", _single(operator="op002", **_VERIFY_FIRST), None) is False
+    # 两条的身份不一致：制单只开放 op001、审核只开放 op009，谁都不放行。
+    split = _rules(_voucher_row(ops), _verify_row({"operators": ["op009"]}))
+    for who in ("op001", "op009"):
+        assert allows(split, "co:arap/voucher", _single(operator=who, **_VERIFY_FIRST), None) is False, who
+
+
+def test_with_arap_verify_mixed_row_types() -> None:
+    """同一个请求单独发两条都会放行即可：一条按调用系统、一条按操作员也行；审计记制单那条的种类。"""
+    ops = {"operators": ["op001"]}
+    mixed = _rules(_voucher_row(), _verify_row(ops))
+    assert match_of(mixed, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) == "caller"
+    assert allows(mixed, "co:arap/voucher", _single(operator="op002", **_VERIFY_FIRST), _APP) is False
+    reverse = _rules(_voucher_row(ops), _verify_row())
+    assert match_of(reverse, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) == "operator"
+    assert allows(reverse, "co:arap/voucher", _single(**_VERIFY_FIRST), "tool") is False
+    assert allows(reverse, "co:arap/voucher", _single(**_VERIFY_FIRST), None) is False
+
+
+def test_with_arap_verify_needs_dry_run_and_bool() -> None:
+    rules = _rules(_voucher_row(), _verify_row())
+    for dry in ({}, {"dry_run": False}, {"dry_run": "true"}, {"dry_run": 1}):
+        assert allows(rules, "co:arap/voucher", _single(with_arap_verify=True, **dry), _APP) is False, dry
+    for flag in (1, "true", "yes", 0):
+        assert allows(rules, "co:arap/voucher", _single(dry_run=True, with_arap_verify=flag), _APP) is False, flag
+
+
+def test_plain_verify_does_not_stand_in_for_arap_verify() -> None:
+    # 复核 vouchers/verify（op=verify）不是应收审核：不能代替 arap_verify 例外。
+    rules = _rules(_voucher_row(), _verify_row(op="verify"))
+    assert allows(rules, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) is False
+    assert match_of(rules, "co:arap/voucher", _single(dry_run=True), _APP) == "caller"
+
+
+def test_with_arap_verify_refused_when_arap_verify_is_elsewhere() -> None:
+    other_acc = _rules(_voucher_row(), _verify_row(accounts=("801",)), read_only=_BOTH)
+    assert allows(other_acc, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) is False
+    other_app = _rules(_voucher_row(), _verify_row({"callers": ["tool"]}))
+    assert allows(other_app, "co:arap/voucher", _single(**_VERIFY_FIRST), _APP) is False
+    assert match_of(other_app, "co:arap/voucher", _single(), _APP) == "caller"
+
+
+def test_with_arap_verify_refused_for_other_kinds() -> None:
+    # arap_verify 只登记销售发票：采购发票的模拟审核没有可配的例外；混入别的类型的合并制单本身就不命中。
+    rules = _rules(_voucher_row(), _voucher_row(kind="purchase_invoice"), _verify_row())
+    assert match_of(rules, "co:arap/voucher", _single("purchase_invoice"), _APP) == "caller"
+    assert allows(rules, "co:arap/voucher", _single("purchase_invoice", **_VERIFY_FIRST), _APP) is False
+    mixed = {**_merge(_INV, "purchase_invoice"), **_VERIFY_FIRST}
+    assert allows(rules, "co:arap/voucher", mixed, _APP) is False
 
 
 def test_other_kinds_and_mixed_ids_are_refused() -> None:
@@ -151,4 +235,30 @@ def test_merge_voucher_over_http() -> None:
     assert client.post(_PATH, json=_login(flag="AR", ids=mixed)).status_code in (400, 403)
     other = [{"type": "ar_receipt", "id": 7}, {"type": "ar_receipt", "id": 8}]
     _refused(client.post(_PATH, json=_login(flag="AR", ids=other)))
+    assert len(fake.calls) == 1
+
+
+class _DryBridge(FakeBridge):
+    """制单预演：假桥回预演响应（DryRunOut），API 才回 200、记 status 200 的审计行。"""
+
+    def call(self, path: str, payload: dict) -> dict:
+        super().call(path, payload)
+        return {"ok": True, "dry_run": True, "mode": "rollback", "route": "arap/voucher", "type": _INV}
+
+
+def test_verify_first_dry_run_over_http(capsys) -> None:
+    """调用系统的制单预览与提交前检查：dry_run + with_arap_verify，制单与应收审核两条例外都在时放行。"""
+    body = _login(flag="AR", type=_INV, id=7, dry_run=True, with_arap_verify=True)
+    fake = _DryBridge()
+    client = _gated(fake, read_only_exceptions=_rules(_voucher_row(), _verify_row()), trust=(entry(name=_APP),))
+    ok = client.post(_PATH, json=body)
+    assert ok.status_code == 200, ok.text
+    line = audit_line(capsys.readouterr().out, _PATH)
+    assert line["read_only_exception"] is True
+    assert line["read_only_match"] == "caller"
+    assert len(fake.calls) == 1
+    assert fake.calls[0][1]["with_arap_verify"] is True
+    assert fake.calls[0][1]["dry_run"] is True
+    only_voucher = _gated(fake, read_only_exceptions=_rule(), trust=(entry(name=_APP),))
+    _refused(only_voucher.post(_PATH, json=body))
     assert len(fake.calls) == 1

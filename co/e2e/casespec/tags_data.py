@@ -98,6 +98,8 @@ CROSS_NEW = {
     "sale_return": ("dispatch",),
     "arrival": ("purchase_return",),
     "purchase_return": ("arrival",),
+    # 到货拒收单生单同样持 new:arrival 与 new:purchase_return（DocLocks.GenerateKeys）。
+    "arrival_reject": ("arrival", "purchase_return"),
 }
 # 构造器名就是单据类型的新建步骤（Step("create", sql_name=<类型>)）。
 KINDS = frozenset(
@@ -196,6 +198,7 @@ CHAIN_OF = {
     "purchase_order": "pu",
     "arrival": "pu",
     "purchase_return": "pu",
+    "arrival_reject": "pu",
     "purchase_in": "pu",
     "purchase_invoice": "pu",
     "qm_incoming_inspect": "pu",
@@ -203,6 +206,8 @@ CHAIN_OF = {
     "qm_incoming_reject": "pu",
     "production_order": "mfg",
     "material_out": "mfg",
+    # 领料申请单回写生产订单子件的已申请数量。
+    "material_app": "mfg",
     "product_in": "mfg",
     "qm_product_inspect": "mfg",
     "qm_product_check": "mfg",

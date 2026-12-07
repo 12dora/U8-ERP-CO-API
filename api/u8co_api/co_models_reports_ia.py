@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from u8co_api.co_doctext import PAGE, op_doc
+from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import After, Word, _periods, _real_date
@@ -24,85 +24,17 @@ VouType = Annotated[str, Field(max_length=4, pattern=_TEXT)]
 _NEXT = "下一页的 after。最后一页为 null"
 _AFTER = "上一页响应的 next，原样传回；翻页时其他条件保持不变"
 _LIMIT = "每页条数，1 到 1000，缺省 200"
-_DB = "只查数据库，不调用 U8 组件"
-_UNITS = "数量为数字（六位小数），金额为数字（本币，两位小数）"
-_MASK = "操作员的字段权限禁止查看金额时，金额和单价置空并列在 masked_fields，数量照给"
-_PERIODS = "fiscal_year、period_from、period_to 必填；期间是存货核算的记账期间，单据日期可能不在该月"
 
-IA_JOURNAL_SUMMARY = "存货流水账"
-IA_JOURNAL_DOC = op_doc(
-    "按记账期间列出存货核算已记账的收发明细。",
-    (
-        "用法",
-        (
-            _PERIODS,
-            "不指定 inv 时一次只能查一个期间（period_from 与 period_to 相同）；指定 inv 时可以跨期间",
-            "date_from、date_to 在所选期间内再按单据日期筛选",
-            "按期间、单据日期、记录号排序；" + PAGE,
-        ),
-    ),
-    (
-        "规则",
-        (
-            "只含已记账的记录；未记账单据见 ia_anomalies 的 unbooked",
-            "指定 inv 且没有带 vou_type、date_from、date_to 时，每行给出结存数量 balance 和结存金额 balance_amt"
-            "（从年初结存起累计）；其他情况不给结存",
-            "totals 是过滤范围内全部记录的行数和收发合计，与翻页无关",
-            "数据权限：存货、仓库；" + _MASK,
-            _UNITS,
-            _DB,
-        ),
-    ),
-)
+IA_JOURNAL_SUMMARY = "查询存货流水账"
+IA_JOURNAL_DOC = op_doc("按记账期间列出存货核算已记账的收发明细，可翻页；不指定 inv 时一次只能查一个期间。")
 
-IA_LEDGER_SUMMARY = "存货明细账"
-IA_LEDGER_DOC = op_doc(
-    "查一个存货若干记账期间的收发明细，带期初结存和逐行结存的数量、金额。",
-    (
-        "用法",
-        (
-            "inv 必填；" + _PERIODS,
-            "wh、batch 缩小范围，期初、合计和结存按同样的条件计算",
-            "按期间、单据日期、记录号排序；" + PAGE,
-        ),
-    ),
-    (
-        "规则",
-        (
-            "opening 是 period_from 之前的结存（含年初结存），carry 是本页第一行之前的结存，"
-            "closing 是期末结存（只在最后一页给出）；period_in_*、period_out_* 是所选期间全部记录的收发合计",
-            "只含已记账的记录",
-            "数据权限：没有该存货的权限时拒绝；没有权限的仓库不列示，也不计入期初、合计和结存。" + _MASK,
-            _UNITS,
-            _DB,
-        ),
-    ),
-)
+IA_LEDGER_SUMMARY = "查询存货明细账"
+IA_LEDGER_DOC = op_doc("查一个存货若干记账期间的已记账收发明细，带期初结存和逐行结存的数量、金额，可翻页。")
 
-IA_EN_SUMMARY_SUMMARY = "发出商品汇总表"
+IA_EN_SUMMARY_SUMMARY = "汇总发出商品账"
 IA_EN_SUMMARY_DOC = op_doc(
-    "按存货、仓库、客户汇总发出商品账若干记账期间的期初、借方、贷方、期末数量和金额。",
-    (
-        "用法",
-        (
-            _PERIODS,
-            "by_wh、by_customer 缺省 true，为 false 时不按仓库、客户分行（对应编码和名称为 null）",
-            "inv、wh、customer、bus_type（业务类型名称，如普通销售）缩小范围",
-            "nonzero 缺省 true：不列期初、借方、贷方全为 0 的行",
-            "按存货、仓库、客户编码排序；" + PAGE,
-        ),
-    ),
-    (
-        "规则",
-        (
-            "in 是本期借方（发出），out 是本期贷方（结转、冲回），closing = opening + in_qty − out_qty，金额同理",
-            "sale_costing 是账套的销售成本核算方式；按销售出库单核算的账套没有发出商品账，items 为空",
-            "totals 是过滤范围内全部分组行的合计，与翻页无关",
-            "数据权限：存货、仓库、客户；" + _MASK + "，此时 nonzero 只按数量判断",
-            _UNITS,
-            _DB,
-        ),
-    ),
+    "按存货、仓库、客户汇总发出商品账若干记账期间的期初、借方、贷方、期末数量和金额；"
+    "按销售出库单核算的账套没有发出商品账。"
 )
 
 
@@ -173,9 +105,8 @@ class IaJournalOut(_IaOut):
     totals: dict[str, Any] | None = Field(None, description="count（行数）、in_qty、out_qty、in_amt、out_amt")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="每行：date、period、vou_type、code（单据号）、inv_code、inv_name、wh_code、wh_name、batch、bus_type、"
-        "in_qty、out_qty、in_amt、out_amt、unit_cost、pz_id（凭证业务号）、line_id（记录号）；"
-        "给结存时另有 balance、balance_amt",
+        description="收发明细行：date、period、vou_type、code、inv_code、wh_code、in_qty、out_qty、in_amt、out_amt、"
+        "unit_cost 等；给结存时另有 balance、balance_amt",
     )
 
 
@@ -192,8 +123,8 @@ class IaLedgerOut(_IaOut):
     period_out_amt: float | None = Field(None, description="所选期间发出金额合计")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="每行：date、period、vou_type、code、wh_code、wh_name、batch、bus_type、in_qty、out_qty、in_amt、"
-        "out_amt、unit_cost、balance、balance_amt、pz_id、line_id",
+        description="收发明细行：date、period、vou_type、code、wh_code、batch、bus_type、in_qty、out_qty、in_amt、"
+        "out_amt、unit_cost、balance、balance_amt 等",
     )
 
 
@@ -205,6 +136,5 @@ class IaEnSummaryOut(_IaOut):
     )
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="每行：inv_code、inv_name、wh_code、wh_name、cus_code、cus_name、opening、in_qty、out_qty、closing、"
-        "opening_amt、in_amt、out_amt、closing_amt",
+        description="分组行：存货、仓库、客户的编码和名称，及 opening、in_qty、out_qty、closing 与对应 _amt 金额",
     )

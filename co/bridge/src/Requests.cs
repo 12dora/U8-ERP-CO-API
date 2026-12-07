@@ -59,7 +59,8 @@ namespace U8Co
             // 自动核销（RequestsWriteoff、ArapAutoWriteoff）。
             new string[] { WriteoffAutoPath, "flag", "partner", "date_to", "receipt", "targets", "max_amount", "dry_run", "include_prepay" },
             // 应收 / 应付制单、取消制单（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop）。
-            new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items" },
+            new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
+                ArapVoucherIncome.Field, ArapVoucherPreAudit.Field },
             new string[] { ArapVoucherDropPath, "flag", "pz_id" },
             // 名称解析（ArcResolveReq）、幂等结果查询（IdemGet）：只读。
             new string[] { ArcResolve.Path, "items", "limit", "include_disabled" },

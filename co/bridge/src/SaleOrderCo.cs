@@ -87,6 +87,8 @@ namespace U8Co
             }
             VoucherLockGate.Refuse(ctx.Conn, kind.Name, id, ctx.OperatorName);
             RefuseDelete(ctx.Conn, kind, id, snap);
+            // 预演：删除前登记上游销售报价单（参照报价单生成的订单删除后，报价单累计订货数量回退）。
+            DocMark.Upstream(ctx.Conn, kind, id);
             object sys = null;
             object co = null;
             object[] doms = new object[2];

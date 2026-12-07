@@ -24,6 +24,12 @@ namespace U8Co
         public string Digest;
         // 调用方指定的现金流量项目（科目编码 → 项目编码，ArapCashItems）；没给是空表。
         public CashItemMap CashItems = new CashItemMap();
+        // 销售发票收入科目改写（发票表体 AutoID → 科目编码，ArapVoucherIncome）；没给是空表。
+        public Dictionary<int, string> Income = new Dictionary<int, string>();
+        // 预演时先在同一事务里对未应收（应付）审核的发票做审核登记（ArapVoucherPreAudit），只能和 dry_run 一起用。
+        public bool WithVerify;
+        // 预演里实际模拟了审核的发票主键（原来已审核的不在内）。
+        public List<int> Simulated = new List<int>();
     }
 
     // arap/voucher/delete 的请求：按凭证的外部业务号（Ar_Detail / Ap_Detail.cPZid = GL_accvouch.coutno_id）取消制单。
@@ -36,7 +42,8 @@ namespace U8Co
     // arap/voucher（制单）、arap/voucher/delete（取消制单）在登录前的校验（400）。登录子系统就是 flag（AR / AP）。
     // 制单：flag、type（sale_invoice / purchase_invoice / ar_receipt / ap_payment / ar_bill / ap_bill，另有退款单
     // ar_refund / ap_refund，须与 flag 同侧）、
-    // id（单据主键），可选 sign、voucher_date、digest、cash_items（ArapCashItems）。请求里的 date 是登录日期（公共字段），制单日期另用 voucher_date。
+    // id（单据主键），可选 sign、voucher_date、digest、cash_items（ArapCashItems）、income_accounts（ArapVoucherIncome，只收销售发票）、
+    // with_arap_verify（ArapVoucherPreAudit，只收发票，只能和 dry_run 一起用）。请求里的 date 是登录日期（公共字段），制单日期另用 voucher_date。
     // 合并制单：ids = [{type, id}, …] 代替 id（两者只能给一个），2 到 20 张、type 都与顶层 type 相同、不重复。
     internal static class ArapVoucherReq
     {
@@ -44,7 +51,8 @@ namespace U8Co
         public const string DropAction = "arap_voucher_delete";
         public const int DigestMax = 120;
         public const int MergeMax = 20;
-        static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items" };
+        static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
+            ArapVoucherIncome.Field, ArapVoucherPreAudit.Field };
         static readonly string[] DropKeys = new string[] { "flag", "pz_id" };
         static readonly Regex PzId = new Regex("^(AR|AP)[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
 
@@ -108,6 +116,8 @@ namespace U8Co
             ask.Date = GlReq.OptDate(Requests.Field(body, "voucher_date"), "voucher_date");
             ask.Digest = Digest(Requests.Field(body, "digest"));
             ask.CashItems = ArapCashItems.Parse(Requests.Field(body, "cash_items"));
+            ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind);
+            ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind);
             return ask;
         }
 

@@ -127,4 +127,4 @@ def test_openapi_lists_requisition() -> None:
     schemas = spec["components"]["schemas"]
     for model in ("CoLoadIn", "CoVoucherVerifyIn", "CoCreateIn", "CoDeleteIn", "CoUpdateIn", "CoCloseIn"):
         assert _KIND in schemas[model]["properties"]["type"]["enum"], model
-    assert "请购单" in schemas["CoCreateIn"]["properties"]["type"]["description"]
+    assert "Create_purchase_requisition" in schemas  # 文档里的按类型请求体分支

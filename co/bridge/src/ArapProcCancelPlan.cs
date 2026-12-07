@@ -47,7 +47,8 @@ namespace U8Co
     }
 
     // 要加回余额的一处：收付款单行（Line = Ap_CloseBills.ID）或应收应付单整单（Line = 0）。Back 是要加回的原币，
-    // Before / Amount 是取消前的余额和收付款单行的金额（应收应付单不用 Amount）。
+    // Before / Amount 是取消前的余额和金额（收付款单行 iRAmt_f / iAmt_f，应收应付单表头 iRAmount_f / iAmount_f）；
+    // Open 只用于应收应付单：取消前往来明细上该单据的余额（ProcCancelSql.BillOpen），供提交前独立核对。
     internal sealed class ProcRemain
     {
         public string Ledger;
@@ -57,6 +58,7 @@ namespace U8Co
         public decimal Back;
         public decimal Before;
         public decimal Amount;
+        public decimal Open;
     }
 
     // 过了闸门的取消计划。
@@ -276,7 +278,8 @@ namespace U8Co
             }
         }
 
-        // 要加回余额的一处。9I / 9J 加回 借+贷；9N（Kind.Negate）加回 -(借+贷)。
+        // 要加回余额的一处。9I / 9J 加回 借+贷；9N（Kind.Negate）的应收应付单先记 |借+贷|，读取消前余额时乘表头金额的符号
+        // （Befores，同 ProcCancelSql.BillRedSql）。
         // 收付款单行缺 iCoClosesID（iFlag=6 的成对行除外）、发票行缺 iBVid 的处理行加回不了，拒绝（不能只删行）。
         static void Back(ProcCancelPlan plan, ProcRow row)
         {
@@ -289,7 +292,7 @@ namespace U8Co
             }
             else if (row.CoType == "R0" || row.CoType == "P0")
             {
-                RemainOf(plan.Bills, row, 0).Back += back;
+                RemainOf(plan.Bills, row, 0).Back += plan.Kind.Negate ? Math.Abs(row.DF + row.CF) : back;
             }
         }
 
@@ -387,8 +390,62 @@ namespace U8Co
             }
             foreach (ProcRemain bill in plan.Bills)
             {
-                bill.Before = UnwriteoffSql.BillRemain(conn, bill.Ledger, bill.VType, bill.Code);
+                decimal[] head = ProcCancelSql.BillHead(conn, bill.Ledger, bill.VType, bill.Code);
+                HeadBefore(bill, plan.Kind.Negate, head, ProcCancelSql.BillOpen(conn, bill.Ledger, bill.VType, bill.Code));
             }
+        }
+
+        internal const string NoDirection = "表头金额为 0 或空，无法确定取消红票对冲时余额加回的方向，请在 U8 客户端取消";
+
+        // 应收应付单取消前的表头 [余额, 金额] 和往来明细余额。9N 的 Back 此前记的是 |借+贷|，乘表头金额的符号
+        // （同 ProcCancelSql.BillRedSql）；表头金额为 0 或空（读出为 0）时方向不明，拒绝，不能按 0 加回。
+        internal static void HeadBefore(ProcRemain bill, bool negate, decimal[] head, decimal open)
+        {
+            if (head == null)
+            {
+                throw State("单据 " + bill.Code + " 不存在");
+            }
+            bill.Before = head[0];
+            bill.Amount = head[1];
+            bill.Open = open;
+            if (negate)
+            {
+                int sign = Math.Sign(bill.Amount);
+                if (sign == 0)
+                {
+                    throw State("单据 " + bill.Code + " " + NoDirection);
+                }
+                bill.Back *= sign;
+            }
+        }
+
+        // 应收应付单删处理行之后的核对（now 是表头 iRAmount_f，open 是往来明细余额），不只套写入的公式：
+        // 1. 表头余额 = 原值 + 加回；
+        // 2. 表头余额与表头金额同号、绝对值不超过金额（同收付款单行的 Within）；
+        // 3. 9N：表头余额的绝对值增加了 |加回|（不翻号；对冲让它减少了本次金额，取消要原样加回）；
+        // 4. 往来明细（U8 另一处记账，删行后由删除本身恢复）：|明细余额| − |表头余额| 与取消前相同。多数单据两者相等，
+        //    差额不为 0 的历史单据（如另有不进表头的处理）按差额不变核对，不因形状拒绝。
+        internal static string BillProblem(ProcRemain bill, bool negate, decimal now, decimal open, decimal tolerance)
+        {
+            string at = "单据 " + bill.Code + " 余额 " + ArapWriteoffGate.Money(now);
+            if (Math.Abs(now - (bill.Before + bill.Back)) > tolerance)
+            {
+                return at;
+            }
+            if (!Within(now, bill.Amount, tolerance))
+            {
+                return at + "，超出表头金额 " + ArapWriteoffGate.Money(bill.Amount) + " 的范围";
+            }
+            if (negate && Math.Abs(Math.Abs(now) - (Math.Abs(bill.Before) + Math.Abs(bill.Back))) > tolerance)
+            {
+                return at + "，绝对值没有按本批金额 " + ArapWriteoffGate.Money(Math.Abs(bill.Back)) + " 增加";
+            }
+            decimal gap = Math.Abs(open) - Math.Abs(now);
+            if (Math.Abs(gap - (Math.Abs(bill.Open) - Math.Abs(bill.Before))) > tolerance)
+            {
+                return at + "，与往来明细余额 " + ArapWriteoffGate.Money(open) + " 对不上";
+            }
+            return null;
         }
 
         // 处理行的期间在涉及的每个账上都未结账（U8：GL_mend bFlag_AR / bFlag_AP = 1 拒绝；9I / 9J 两个账都查，并账查本侧）。

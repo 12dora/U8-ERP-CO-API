@@ -54,7 +54,7 @@ namespace U8Co
         internal static readonly string[] PurchaseIn = new string[] { "24", "pu[__]入库明细表", "puordergeneralqueryrkd" };
         static readonly string[] Arrival = new string[] { "26" };
         static readonly string[] Order = new string[] { "88" };
-        static readonly string[] SaleOut = new string[] { "0303" };
+        internal static readonly string[] SaleOut = new string[] { "0303" };
         static readonly string[] DispatchKeys = new string[] { "01", "VCH_01", "dispatchpriceref", "SARefDispB" };
         // 期初结存、存货核算的金额没有自己的字段权限对象：从严取出入库单列表的并集。
         internal static readonly string[] RdUnion = new string[] { "24", "0301", "0302", "0303", "0411", "0412" };
@@ -79,7 +79,8 @@ namespace U8Co
         static readonly HashSet<string> Alias = Set(
             "amount", "amt", "nat_amount", "amount_tax_incl", "total_amount", "total_amount_tax_incl", "cogs", "gross",
             "gross_pct", "in_price", "price", "unit_price", "unit_cost", "cost", "amount_tax", "unit_price_tax", "est_amount",
-            "open_amount", "refund_amount", "net_amount", "revenue_current", "revenue_baseline", "settled");
+            "open_amount", "refund_amount", "net_amount", "revenue_current", "revenue_baseline", "settled", "costed_amount",
+            "uncosted_amount");
 
         // 报表对象的中文列名 → 物理列名（如 pu[__]入库明细表）。没有对上的中文名不起作用（响应里没有这个键）。
         static readonly Dictionary<string, string> Titles = BuildTitles();
@@ -90,6 +91,7 @@ namespace U8Co
             map["purchase_in"] = PurchaseIn;
             map["arrival"] = Arrival;
             map["purchase_return"] = Arrival;
+            map["arrival_reject"] = Arrival;
             map["purchase_order"] = Order;
             map["purchase_requisition"] = Order;
             map["other_in"] = new string[] { "0301" };
@@ -98,14 +100,19 @@ namespace U8Co
             map["transfer"] = new string[] { "0304" };
             map["transfer_request"] = new string[] { "0304" };
             map["shape_change"] = new string[] { "0305" };
+            map["assembly"] = new string[] { "0308" };
+            map["disassembly"] = new string[] { "0309" };
             map["product_in"] = new string[] { "0411" };
             map["material_out"] = new string[] { "0412" };
+            map[MaterialApp.KindName] = new string[] { MaterialApp.Card };
             map["sale_order"] = PermColumnReports.SaleOrder;
             map["sale_invoice"] = PermColumnReports.SaleInvoice;
             map["purchase_invoice"] = PermColumnReports.PuInvoice;
             map["dispatch"] = DispatchKeys;
             map["sale_return"] = DispatchKeys;
             map["sale_return_apply"] = DispatchKeys;
+            // 销售报价单：账套库 AA_BusObject_base（iAuthType=1）的「销售报价单」VCH_16、「销售报价单列表」16、「参照报价单」。
+            map[SaleQuoteRead.KindName] = new string[] { "16", "VCH_16", "quotepriceref" };
             map["purchase_settle"] = PurchaseIn;
             map["stock_opening"] = RdUnion;
             map["stock_check"] = RdUnion;

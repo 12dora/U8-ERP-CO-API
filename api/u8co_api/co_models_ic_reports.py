@@ -8,7 +8,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
-from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_ic import MAX_ACCOUNTS, IcLogin
 from u8co_api.co_models_list import CoStockIn
@@ -38,63 +37,15 @@ INNER = {
     "gl_balance": InnerReport("/v1/reports/gl_balance", ReportGlBalanceIn, 1000, 20),
 }
 
-AGGREGATE_SUMMARY = "多账套汇总"
-AGGREGATE_HELP = op_doc(
-    f"对 1 到 {MAX_ACCOUNTS} 个账套各调一次同一张报表，并按公司间对照合计（只读）。",
-    (
-        "用法",
-        (
-            "report：stock_current 现存量、arap_balance 往来余额、arap_aging 账龄分析、gl_balance 科目余额表",
-            "params 按该报表的入参校验，不含登录字段和 after、limit",
-            "本接口自动读完全部页",
-        ),
-    ),
-    (
-        "规则",
-        (
-            "各账套须在同一个公司组",
-            "by_account 按账套给出读到的 items，或该账套的 error",
-            "totals 只按公司间对照（U8CO_IC_MAP_FILE）合计",
-            "现存量按对照里的存货 id 合计",
-            "往来按往来单位所代表的公司（as_customer / as_vendor）合计",
-            "科目余额按对照里的逻辑科目合计",
-            "对照之外的存货、往来单位和末级科目不相加，计数列在 unmapped",
-            "部分账套失败仍返回 200：失败的账套不计入合计，写进 warnings",
-        ),
-    ),
-    ("限制", ("每个账套最多 2 万行",)),
-    (
-        "错误",
-        (
-            "422 ic_too_many_rows：某账套超过 2 万行，记在该账套",
-            "403 account_not_allowed：令牌不能用其中某个账套",
-            "404 ic_not_configured：没配置对照",
-            "400 ic_group_mismatch：账套不在同一组",
-            "403 no_permission：全部账套都功能权限不足",
-            "503：全部账套失败（原因不都是权限不足）",
-        ),
-    ),
+AGGREGATE_SUMMARY = "汇总多账套数据"
+AGGREGATE_HELP = (
+    "对 1 到 8 个账套各调一次同一张报表（现存量、往来余额、账龄、科目余额），按公司间对照合计（只读）"
+    "。每个账套最多 2 万行；部分账套失败仍返回 200，失败的账套写进 warnings。"
 )
-CONSOLIDATION_SUMMARY = "合并报表（往来抵销）"
-CONSOLIDATION_HELP = op_doc(
-    f"对 2 到 {MAX_ACCOUNTS} 个账套出映射试算，并按公司间对照做往来抵销（只读）。",
-    (
-        "规则",
-        (
-            "各账套须在同一个公司组",
-            "科目余额表只取已记账凭证、非零行",
-            "trial：按对照的逻辑科目（gl）列出各账套的映射试算",
-            "抵销对（elim，rule=ar_ap）读辅助核算余额表：应收方按客户，应付方按供应商",
-            "抵销对的科目取逻辑科目在该账套的编码",
-            "抵销额 = 应收、应付期末余额绝对值中较小的一个，差额另列",
-            "两边方向相反时不抵销，并提醒",
-            "consolidated：按逻辑科目给出各账套期末净额之和、抵销分录和抵销后的余额",
-            "对照之外的末级科目不相加，计数列在 unmapped",
-            "未实现内部利润、收入成本没有抵销（见 notes）",
-            "部分账套失败仍返回 200：complete 为 false，consolidated 为 null，涉及失败账套的抵销对跳过",
-        ),
-    ),
-    ("错误", ("403 no_permission：全部账套都功能权限不足", "503：全部账套失败（原因不都是权限不足）")),
+CONSOLIDATION_SUMMARY = "生成合并试算"
+CONSOLIDATION_HELP = (
+    "对 2 到 8 个账套按公司间对照出映射试算，并做应收应付往来抵销（只读）。未实现内部利润、"
+    "收入成本不抵销；部分账套失败仍返回 200，此时 consolidated 为 null。"
 )
 
 
@@ -157,12 +108,7 @@ class IcAggregateOut(BaseModel):
     )
     totals: list[dict[str, Any]] | None = Field(
         None,
-        description="按对照的合计。stock_current：inventory（对照 id）、codes、qty、qty_available、by_account；"
-        "arap_*：company（往来单位代表的账套）、name、side、debit、credit、balance"
-        "（账龄另有 aging、prepaid、overdue）、"
-        "by_account（partner 和该账套的金额）；gl_balance：logical、codes、open_dir、open_debit、open_credit、"
-        "period_debit、period_credit、ytd_debit、ytd_credit、close_dir、close_debit、close_credit、by_account。"
-        "期初、期末按借减贷的净额合计后再拆方向",
+        description="按公司间对照的合计，行的键随 report 而定（存货、往来单位、逻辑科目）；每行另有 by_account 分账套明细",
     )
     unmapped: list[dict[str, Any]] | None = Field(
         None,
@@ -205,18 +151,15 @@ class IcConsolidationOut(BaseModel):
     )
     trial: list[dict[str, Any]] | None = Field(
         None,
-        description="每个账套：acc、name、balanced（末级科目期末借贷是否相等）、close_debit、close_credit（末级合计）、"
-        "items（对照里的逻辑科目：logical、code、name、period_debit、period_credit、close_net 借减贷）",
+        description="每个账套：acc、name、balanced（期末借贷是否相等）、close_debit、close_credit、items（逻辑科目试算）",
     )
     eliminations: list[dict[str, Any]] | None = Field(
         None,
-        description="抵销：rule、ar（acc、logical、code、partner、balance 借减贷）、ap（同，balance 贷减借）、amount、"
-        "difference（应收减应付）、entries（logical、debit、credit），不能抵销时另有 skipped",
+        description="抵销对：rule、ar、ap（账套、科目、往来单位、余额）、amount、difference、entries；不能抵销时另有 skipped",
     )
     consolidated: list[dict[str, Any]] | None = Field(
         None,
-        description="按逻辑科目：logical、codes、by_account（账套 → 期末净额）、period_debit、period_credit、"
-        "close_net（各账套之和）、elim_debit、elim_credit、after_net、close_dir、close_debit、close_credit（抵销后）",
+        description="按逻辑科目：logical、by_account、close_net（各账套之和）、elim_debit、elim_credit、after_net（抵销后）",
     )
     unmapped: list[dict[str, Any]] | None = Field(None, description="没进对照的末级科目：acc、kind、count、codes")
     warnings: list[str] | None = Field(None, description="提醒，如失败的账套、方向相反没有抵销的往来")

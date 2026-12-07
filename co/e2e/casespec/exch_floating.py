@@ -5,7 +5,7 @@ archive-exchange-rate-floating：账套汇率方式是固定汇率时（AccInfor
   该币种还没有浮动汇率、总账未结账的期间，日取该期间的 5 号（5、05、yyyy-mm-dd 三种写法互不相同），依次：
   列表的 rate_mode 是 floating → 新增 <币种>:<年>:<期>:<yyyy-mm-dd>（EAI）→ SQL 回读恰好一行 itype=1、汇率一致，记下 cdate
   原文并判定写法 → 响应 code 的日段等于 cdate 原文（桥按实际 cdate 改写）→ 按日期读取 <币种>:<yyyy-mm-dd> 200、汇率一致、
-  mode floating、day 等于 cdate → 删除 → SQL 回读没有行。判定里写明 cdate 的写法，供 api-reference §15 收口。
+  mode floating、day 等于 cdate → 删除 → SQL 回读没有行。判定里写明 cdate 的写法，供 docs/ref/archives/finance.md#exchange-rate 收口。
 恢复：先尽力删掉本用例的汇率（404 视为已删），再改回选项并回读核对。
 挑不到外币、空期间（登录月份是 12 月等）、选项行不是恰好一行记 N/A。改的是账套级选项，独占。
 步骤 kind 为 "custom"，sql_name 是操作名（EXCH_FLOATING_OPS 经 flip 并入 ops_run）。

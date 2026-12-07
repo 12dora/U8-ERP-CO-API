@@ -73,6 +73,6 @@ def test_openapi_lists_the_route() -> None:
     operation = spec["paths"][_PATH]["post"]
     assert operation["x-u8co-access"] == "write"
     assert operation["x-u8co-dry-run"] is True
-    assert "ST010813" in operation["description"]
+    assert operation["summary"].strip()
     props = spec["components"]["schemas"]["VoucherPositionClearIn"]["properties"]
     assert set(props["type"]["enum"]) == set(_KINDS)

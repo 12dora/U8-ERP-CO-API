@@ -20,6 +20,7 @@ namespace U8Co
             new string[] { "purchase_order", "PO_Podetails d", "d.POID", "d.cInvCode" },
             new string[] { "arrival", "PU_ArrivalVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "purchase_return", "PU_ArrivalVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { "arrival_reject", "PU_ArrivalVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "purchase_invoice", "PurBillVouchs d", "d.PBVID", "d.cInvCode" },
             new string[] { "purchase_requisition", "PU_AppVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "purchase_in", "rdrecords01 d", "d.ID", "d.cInvCode" },
@@ -32,9 +33,12 @@ namespace U8Co
             new string[] { "transfer", "TransVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "transfer_request", "ST_AppTransVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "shape_change", "AssemVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { "assembly", "AssemVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { "disassembly", "AssemVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "stock_check", "CheckVouchs d", "d.ID", "d.cInvCode" },
             // 货位调整单：按调整行的存货。
             new string[] { "position_adjust", "AdjustPVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { MaterialApp.KindName, "MaterialAppVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "production_order", "mom_orderdetail d", "d.MoId", "d.InvCode" },
             new string[] { "qm_incoming_inspect", "QMINSPECTVOUCHERS d", "d.ID", "d.CINVCODE" },
             new string[] { "qm_product_inspect", "QMINSPECTVOUCHERS d", "d.ID", "d.CINVCODE" },
@@ -54,7 +58,9 @@ namespace U8Co
                 "d.cInvCode" },
             new string[] { InvPriceAdjustRead.KindName, "SA_InvPriceJustDetail d", "d.id", "d.cinvcode" },
             // 退货申请单：按表体存货。
-            new string[] { ReturnsApplyRead.KindName, "SA_ReturnsApplyDetail d", "d.ID", "d.cInvCode" }
+            new string[] { ReturnsApplyRead.KindName, "SA_ReturnsApplyDetail d", "d.ID", "d.cInvCode" },
+            // 销售报价单：按表体存货。
+            new string[] { SaleQuoteRead.KindName, "SA_QuoDetails d", "d.ID", "d.cInvCode" }
         };
 
         static readonly Dictionary<string, string[]> Inv = BuildInv();

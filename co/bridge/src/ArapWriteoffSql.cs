@@ -192,6 +192,19 @@ namespace U8Co
             return Num(Rows.Scalar(conn, sql, new object[] { flag, type, code, dw, line }));
         }
 
+        // 各行余额（iBVid → 余额，含为 0 和为负的行；应收单、应付单只有 0 一行），按 iBVid 升序。
+        public static SortedDictionary<int, decimal> LineBalances(object conn, string flag, string type, string code, string dw)
+        {
+            string sql = "select convert(varchar(20), isnull(d.iBVid,0)) as line, " + Dec("sum(" + Open(flag, "_f") + ")", 2)
+                + " as v" + BalanceFrom(flag) + " group by isnull(d.iBVid,0)";
+            SortedDictionary<int, decimal> map = new SortedDictionary<int, decimal>();
+            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { flag, type, code, dw }, 1001))
+            {
+                map[CoRows.AsId(CoRows.Col(row, "line"))] = Num(CoRows.Col(row, "v"));
+            }
+            return map;
+        }
+
         // 余额大于 0 的行（iBVid → 余额）。
         public static Dictionary<int, decimal> OpenLines(object conn, string flag, string type, string code, string dw)
         {

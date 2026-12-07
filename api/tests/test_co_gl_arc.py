@@ -138,13 +138,13 @@ _AUDIT = (
 )
 
 _OPENAPI = {
-    "/v1/co/gl/vouchers/load": ("读取总账凭证", "coGlVoucherLoad", "总账凭证"),
-    "/v1/co/gl/vouchers/create": ("新增总账凭证", "coGlVoucherCreate", "总账凭证"),
-    "/v1/co/gl/vouchers/unsign": ("取消出纳签字", "coGlVoucherUnsign", "总账凭证"),
+    "/v1/co/gl/vouchers/load": ("读取总账凭证", "coGlVoucherLoad", "总账"),
+    "/v1/co/gl/vouchers/create": ("新增总账凭证", "coGlVoucherCreate", "总账"),
+    "/v1/co/gl/vouchers/unsign": ("取消出纳签字", "coGlVoucherUnsign", "总账"),
     "/v1/co/archives/list": ("档案列表", "coArchiveList", "基础档案"),
     "/v1/co/archives/delete": ("删除档案", "coArchiveDelete", "基础档案"),
-    "/v1/co/vouchers/list": ("单据列表", "coVoucherList", "单据读取"),
-    "/v1/co/stock/current": ("现存量", "coStockCurrent", "现存量"),
+    "/v1/co/vouchers/list": ("单据列表", "coVoucherList", "单据通用"),
+    "/v1/co/stock/current": ("现存量", "coStockCurrent", "库存"),
 }
 
 
@@ -325,7 +325,5 @@ def test_gl_arc_openapi_paths_summaries_and_tags() -> None:
     assert "material_out" in _enum(spec, "CoGenerateIn", "type")
     assert "product_in" in _enum(spec, "CoDeleteIn", "type")
     assert "customer_class" in _enum(spec, "ArcKeyIn", "archive")
-    assert "u8_unavailable" in spec["info"]["description"]
-    assert "8MiB" in spec["info"]["description"]
     stock = spec["components"]["schemas"]["CoStockOut"]["properties"]["items"]["description"]
-    assert "fStopQuantity" in stock
+    assert "qty_available" in stock

@@ -149,10 +149,10 @@ def test_write_class_is_gl_voucher() -> None:
 
 def test_in_openapi_as_write() -> None:
     op = _spec()["paths"][_FX]["post"]
-    assert op["summary"] == "汇兑损益结转"
+    assert op["summary"] == "结转汇兑损益"
     assert op["operationId"] == "coGlTransferFx"
-    assert op["tags"] == ["总账凭证"]
+    assert op["tags"] == ["总账"]
     description = op["description"]
     assert "权限：写" in description
-    for word in ("test_account_only", "confirm_unposted", "u8_service_error", "no_permission", "arap/exchange_gain"):
+    for word in ("测试账套", "arap/exchange_gain"):
         assert word in description

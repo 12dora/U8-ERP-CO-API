@@ -12,6 +12,7 @@ customer_invoice_company_delete、customer_invoice_company，archives/create、a
 （见 readonly_exceptions、readonly_voucher_ops、readonly_workflow_ops、readonly_arap_ops）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
 调用统计的 U8CO_STATS_* 见 co_stats_config。
+可选的 U8CO_DOCS_URL 是文档站点根地址：设了时 /v1/openapi.json 的文档链接换成绝对地址（离线导出仍是相对地址）。
 """
 
 from __future__ import annotations
@@ -89,6 +90,28 @@ def _port_ok(parts) -> bool:
     if port is None:
         return True
     return 1 <= port <= 65535
+
+
+def parse_docs_url(raw: str) -> str:
+    """文档站点根地址（U8CO_DOCS_URL），规整为以 / 结尾；空为不设。不是 http(s) 地址时进程起不来。"""
+    value = raw.strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if not _docs_url_ok(value, parts):
+        raise SystemExit(f"U8CO_DOCS_URL 必须是不带账号口令、查询和锚点的 http(s) 地址: {raw!r}")
+    return value.rstrip("/") + "/"
+
+
+def _docs_url_ok(value: str, parts) -> bool:
+    # 地址会写进每个操作的说明（单行），不能带空白、控制字符或账号口令；端口要合法。
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return False
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.query or parts.fragment:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    return _port_ok(parts)
 
 
 def _limits_ok(timeout: int, concurrency: int, rpm: int, callers: int) -> bool:
@@ -324,6 +347,8 @@ class Settings:
     mgmt_bs_lines: BsLines = DEFAULT_BS_LINES
     # 调用统计（U8CO_STATS_*）。从环境变量加载时总有值（库路径为空即停用）；直接构造 Settings 不给时，健康检查不带 stats。
     stats: StatsConfig | None = None
+    # 文档站点根地址（U8CO_DOCS_URL，以 / 结尾）。为空时 OpenAPI 的文档链接是相对站点根的地址。
+    docs_url: str = ""
 
     @property
     def configured(self) -> bool:
@@ -385,6 +410,7 @@ def load_settings() -> Settings:
         mgmt_lines=load_mgmt_lines(_env_str("U8CO_MGMT_LINES_FILE")),
         mgmt_bs_lines=load_bs_lines(_env_str("U8CO_MGMT_BS_LINES_FILE")),
         stats=load_stats_config(os.environ),
+        docs_url=parse_docs_url(_env_str("U8CO_DOCS_URL")),
     )
 
 

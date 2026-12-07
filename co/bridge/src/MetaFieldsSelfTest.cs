@@ -62,7 +62,8 @@ namespace U8Co
             Dictionary<string, object> wrong = With(Body("type", "dispatch"), "op", "generate");
             wrong["source"] = "purchase_order";
             Field("fields generate wrong source", wrong, "source");
-            Field("fields generate no sources", With(Body("type", "sale_order"), "op", "generate"), "op");
+            // 销售订单可参照报价单生成，改用没有来源的其他入库单。
+            Field("fields generate no sources", With(Body("type", "other_in"), "op", "generate"), "op");
             Field("fields update unsupported", With(Body("type", "qm_incoming_inspect"), "op", "update"), "op");
             Field("fields create unsupported", Body("type", "qm_incoming_check"), "op");
         }
@@ -256,8 +257,22 @@ namespace U8Co
             Expect("keep edit more off", MetaFieldsKeep.Of(Ask("dispatch", "update", null)) == null);
             Expect("keep po off", MetaFieldsKeep.Of(Ask("purchase_order", "create", null)) == null);
             Expect("keep stock off", MetaFieldsKeep.Of(Ask("other_in", "create", null)) == null);
+            CheckKeepQuote();
             CheckKeepRule(so.ApiKeys, free.ApiKeys, gen.ApiKeys);
             CheckKeepGenLines();
+        }
+
+        // 销售报价单新增 / 修改、销售订单参照报价单生单：表头、表体都做模板筛，没有核对字段和请求键。
+        static void CheckKeepQuote()
+        {
+            string[] ops = new string[] { "create", "update" };
+            for (int i = 0; i < ops.Length; i++)
+            {
+                KeepScope q = MetaFieldsKeep.Of(Ask(SaleQuoteRead.KindName, ops[i], null));
+                Expect("keep quote " + ops[i], q != null && q.HeadTpl && q.LinesTpl && q.HeadPin == null && q.ApiKeys.Length == 0);
+            }
+            KeepScope gen = MetaFieldsKeep.Of(Ask("sale_order", "generate", SaleQuoteRead.KindName));
+            Expect("keep so from quote", gen != null && gen.HeadTpl && gen.LinesTpl && gen.LinePin == null && gen.ApiKeys.Length == 0);
         }
 
         // 核对字段按列目录（C 字段还要模板），其余字段按模板，桥自己处理的请求键保留。

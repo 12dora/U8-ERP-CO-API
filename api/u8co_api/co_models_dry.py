@@ -11,11 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-DRY_RUN_HELP = (
-    "true 时只预演，不写入（照常登录、加锁、校验）。\n\n"
-    "- 成功返回 DryRunOut（模式见其 mode），失败返回与正式写入相同的错误\n"
-    "- 不能同时带 Idempotency-Key"
-)
+DRY_RUN_HELP = "true 时只预演，不写入（照常登录、加锁、校验）；成功返回 DryRunOut，不能同时带 Idempotency-Key"
 
 DryRunFlag = Annotated[StrictBool, Field(description=DRY_RUN_HELP)]
 

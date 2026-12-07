@@ -94,7 +94,7 @@ ROUTES = (
         CoAuth,
         CoLoginOut,
         "校验 U8 操作员登录",
-        "校验操作员能否登录。口令随请求提交，服务不保存。",
+        "校验操作员能否登录；口令随请求提交，服务不保存。",
         "coLoginCheck",
         "co:login-check",
     ),
@@ -104,10 +104,7 @@ ROUTES = (
         CoVerifyIn,
         CoVerifyOut,
         "审核或弃审销售订单",
-        "审核或弃审销售订单。\n\n"
-        "**用法**\n"
-        "- id 是 SO_SOMain.ID。\n"
-        "- action 为 verify 或 unverify。",
+        "审核或弃审销售订单，id 是 SO_SOMain.ID，action 为 verify 或 unverify。",
         "coSaleOrdersVerify",
         "co:sale-orders/verify",
     ),
@@ -117,11 +114,7 @@ ROUTES = (
         CoVerifyIn,
         CoVerifyOut,
         "审核或弃审发货单",
-        "审核或弃审发货单。\n\n"
-        "**用法**\n"
-        "- id 是 DispatchList.DLID。\n\n"
-        "**限制**\n"
-        "- 只处理蓝字发货单。",
+        "审核或弃审蓝字发货单，id 是 DispatchList.DLID，action 为 verify 或 unverify。",
         "coDispatchesVerify",
         "co:dispatches/verify",
     ),

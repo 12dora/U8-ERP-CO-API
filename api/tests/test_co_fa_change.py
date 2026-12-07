@@ -259,7 +259,7 @@ def test_in_openapi_as_write() -> None:
     op = _spec()["paths"][_PATH]["post"]
     assert op["summary"] == "新增固定资产变动单"
     assert op["operationId"] == "coFaChangeCreate"
-    assert op["tags"] == ["固定资产"]
+    assert op["tags"] == ["基础档案"]
     assert "权限：写" in op["description"]
-    assert "FA1602" in op["description"]
-    assert "fa_change" in op["description"]
+    assert "change_type" in op["description"]
+    assert "变动单" in op["description"]

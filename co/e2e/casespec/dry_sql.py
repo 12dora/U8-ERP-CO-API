@@ -111,8 +111,9 @@ def digest_count_sql(year: str, digest: str) -> str:
     )
 
 
-# 应付自动核销：已审核、本币、有未核销余额（≥ 2）的付款单行，和同一供应商下已应付审核、本币的采购发票里行号最小的有余额行
-# （余额 ≥ 2）。同 writeoff_auto_sql 的应收挑单，只换成应付一侧的表和列。
+# 应付自动核销：已审核、本币、有未核销余额（≥ 2）的付款单行，和同一供应商下已应付审核、本币、只有这一行余额不为 0
+# （余额 ≥ 2）的采购发票：自动核销按整张单据的净额分配，带负数行（折扣）或另有余额行的发票净额与这一行不同。
+# 同 writeoff_auto_sql 的应收挑单，只换成应付一侧的表和列。
 _PICK_AP = """SET NOCOUNT ON;
 WITH o AS (
   SELECT d.cCoVouchType AS t, d.cCoVouchID AS c, d.cDwCode AS dw, d.iBVid AS line,
@@ -130,7 +131,9 @@ INNER JOIN dbo.PurBillVouchs AS sb ON sb.ID = o.line AND sb.PBVID = s.PBVID
 INNER JOIN dbo.Ap_CloseBill AS h ON h.cDwCode = o.dw AND h.cFlag = N'AP' AND h.cVouchType = N'49'
 INNER JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID
 WHERE o.v >= 2 AND b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM o AS p WHERE p.t = o.t AND p.c = o.c AND p.dw = o.dw AND p.line < o.line)
+  AND NOT EXISTS (SELECT 1 FROM dbo.Ap_Detail AS d WHERE d.cFlag = N'AP' AND d.cCoVouchType = o.t AND d.cCoVouchID = o.c
+    AND d.cDwCode = o.dw AND d.iFlag < 3 AND ISNULL(d.iBVid, 0) <> o.line GROUP BY ISNULL(d.iBVid, 0)
+    HAVING SUM(ISNULL(d.iCAmount_f, 0) - ISNULL(d.iDAmount_f, 0)) <> 0)
   AND LEN(h.cDwCode) <= 12 AND h.cDwCode NOT LIKE N'%[^0-9A-Za-z._-]%'
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.cPBVVerifier, N''))) <> N''
   AND ISNULL(h.IsWfControlled, 0) = 0 AND ISNULL(s.IsWfControlled, 0) = 0

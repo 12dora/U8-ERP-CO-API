@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace U8Co
 {
-    // 应收 / 应付核销（arap/writeoff）：收款单（付款单）的一行对销售发票、应收单（采购发票、应付单）核销。
+    // 应收 / 应付核销（arap/writeoff）：收款单（付款单）的一行对销售发票、应收单（采购发票、应付单）核销，按单据整张核销
+    // （同一张发票的各项合并成一个 vouch，U8 按行先后分摊，见 ArapWriteoffMerge）。
     // U8ApCancel.cLsCancel：Init(login, "AR"|"AP", 请求连接) 引用 {0,2}；Save(xml) 引用 {0}，返回 true 为成功。
     // 不设任何属性（dDate、cRPFlag 等由 Save 从报文读）。测试账套实测：Save 在请求连接的事务里（@@TRANCOUNT 1，回滚能撤销），
     // 写 Ar_Detail / Ap_Detail 的 9P 行（新核销号 HXAR… / HXAP…）、扣 Ap_CloseBills.iRAmt*、回写发票累计核销；照常包 CoTrans。
@@ -206,7 +207,8 @@ namespace U8Co
             }
         }
 
-        // 提交前：收付款单该行余额减了合计、每个目标余额减了各自金额、本收付款单上新写的 9P 行只有一个核销号（HX 开头）。
+        // 提交前：收付款单该行余额减了合计、每张单据合计余额减了各自金额且没有行变成负数、本收付款单上新写的 9P 行
+        // 只有一个核销号（HX 开头）。
         public static string InTran(object conn, WriteoffPlan plan, int after)
         {
             string problem = Mismatch(conn, plan);
@@ -240,16 +242,18 @@ namespace U8Co
             }
             foreach (WriteoffTarget t in plan.Targets)
             {
-                decimal now = WriteoffSql.Balance(conn, plan.Flag, t.VType, t.Code, plan.Dw, t.Line);
-                if (Math.Abs(now - (t.Before - t.Amount)) > Tolerance)
+                SortedDictionary<int, decimal> now = WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw);
+                string problem = ArapWriteoffMerge.Problem(t, now, Tolerance);
+                if (problem != null)
                 {
-                    return t.Kind.Title + " " + t.Code + " 余额 " + ArapWriteoffGate.Money(now);
+                    return problem;
                 }
+                t.Applied = ArapWriteoffMerge.Applied(t.LineBefore, now);
             }
             return null;
         }
 
-        // 提交后只核对本次写进去的东西：该核销号的核销行在、每个单据行上的金额和收付款单的冲减合计对得上。
+        // 提交后只核对本次写进去的东西：该核销号的核销行在、每张单据上的金额（合计和逐行）和收付款单的冲减合计对得上。
         // 余额不再逐项比（提交后 U8 客户端可能已经在同一张单据上又做了处理，那不是本次的问题）。
         public static string Written(object conn, WriteoffPlan plan)
         {
@@ -266,11 +270,10 @@ namespace U8Co
             }
             foreach (WriteoffTarget t in plan.Targets)
             {
-                decimal one;
-                got.TryGetValue(WriteoffSql.AmountKey(t.VType, t.Code, t.Line), out one);
-                if (Math.Abs(one - t.Amount) > Tolerance)
+                string problem = ArapWriteoffMerge.Written(t, got, Tolerance);
+                if (problem != null)
                 {
-                    return t.Kind.Title + " " + t.Code + " 核销金额 " + ArapWriteoffGate.Money(one);
+                    return problem;
                 }
             }
             return null;
@@ -332,14 +335,7 @@ namespace U8Co
             List<object> items = new List<object>();
             foreach (WriteoffTarget t in plan.Targets)
             {
-                Dictionary<string, object> one = new Dictionary<string, object>();
-                one["type"] = t.Kind.Name;
-                one["id"] = t.Id;
-                one["line_id"] = t.Line > 0 ? (object)t.Line : null;
-                one["code"] = t.Code;
-                one["amount"] = t.Amount;
-                one["remaining"] = t.Before - t.Amount;
-                items.Add(one);
+                items.Add(ArapWriteoffMerge.Out(t));
             }
             return items;
         }

@@ -115,6 +115,6 @@ def test_unpost_is_in_openapi_as_write() -> None:
     operation = _spec()["paths"][_PATH]["post"]
     assert operation["summary"] == "取消记账"
     assert operation["operationId"] == "coGlVoucherUnpost"
-    assert operation["tags"] == ["总账凭证"]
+    assert operation["tags"] == ["总账"]
     assert "权限：写" in operation["description"]
     assert "测试账套" in operation["description"]
