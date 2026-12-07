@@ -8,6 +8,7 @@ import logging
 from u8co_mcp import __version__, prompts
 from u8co_mcp.app import App
 from u8co_mcp.app_errors import UnknownTool
+from u8co_mcp.app_person import hosted_accounts
 from u8co_mcp.tools import load_guide, route_names
 
 log = logging.getLogger("u8co_mcp")
@@ -27,10 +28,16 @@ _INSTRUCTIONS = (
     "用友 U8+ 业务接口。先调 u8_guide 读工作流程；写入前用 u8_resolve 把名称解析成编码，"
     "用 u8_describe 查字段，用 u8_write 的 dry_run=true 预演。"
 )
-# 托管（incoming）方式只提供指南和经营管理工具。
+# 托管（incoming）方式：没配 person_proxy.accounts 时只有指南和经营管理工具。
 _INSTRUCTIONS_MGMT = (
     "用友 U8+ 经营管理查询。先调 u8_guide；u8_mgmt_overview 看关键指标，其余 u8_mgmt_* 看利润、销售、往来、资金存货、"
     "资产负债、财务比率和运营指标；提示模板 business_analysis、financial_analysis、operations_analysis 给出分析步骤。"
+)
+# 托管方式配了 person_proxy.accounts：另有通用读取工具，以调用者本人在该账套绑定的 U8 操作员执行，没有写入。
+_INSTRUCTIONS_HOSTED = (
+    "用友 U8+ 只读查询，以你本人在各账套绑定的 U8 操作员执行，不能写入。先调 u8_guide；用 acc 选账套，"
+    "u8_resolve 把名称解析成编码，u8_describe 查路由、单据和档案结构，u8_read 调只读路由，u8_report_uap 运行 U8 报表。"
+    "有 u8_mgmt_* 时用它们做经营分析，提示模板 business_analysis、financial_analysis、operations_analysis 给出分析步骤。"
 )
 
 
@@ -113,8 +120,13 @@ class Protocol:
                 "prompts": {"listChanged": False},
             },
             "serverInfo": {"name": SERVER_NAME, "title": "U8 CO", "version": __version__},
-            "instructions": _INSTRUCTIONS_MGMT if self.app.incoming else _INSTRUCTIONS,
+            "instructions": self._instructions(),
         }
+
+    def _instructions(self) -> str:
+        if not self.app.incoming:
+            return _INSTRUCTIONS
+        return _INSTRUCTIONS_HOSTED if hosted_accounts(self.app.config) else _INSTRUCTIONS_MGMT
 
     def _tools_call(self, params: dict) -> dict:
         name = params.get("name")

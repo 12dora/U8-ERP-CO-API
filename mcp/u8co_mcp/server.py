@@ -6,7 +6,7 @@ stdin 读到 EOF 就正常退出（退出码 0）。
   u8co-mcp --http [--host H] [--port P]
                       HTTP 方式（MCP Streamable HTTP，多人共用），令牌必须是 incoming、read_only 必须为 true，
                       见 web.py
-  u8co-mcp --check    读配置、取令牌、调一次 GET /v1/co/health，结果写 stderr
+  u8co-mcp --check    读配置、取令牌、调一次 GET /v1/co/health，并检查每个 U8 身份的口令能读到（不登录），结果写 stderr
   u8co-mcp --version
 """
 
@@ -20,6 +20,7 @@ import sys
 from u8co_mcp import __version__
 from u8co_mcp.app import App
 from u8co_mcp.config import ConfigError, HttpConfig, load_config
+from u8co_mcp.identity import check_report
 from u8co_mcp.protocol import INTERNAL_ERROR, PARSE_ERROR, Protocol
 from u8co_mcp.web import serve_http
 
@@ -99,7 +100,10 @@ def check(app: App) -> int:
     result = app.call("u8_read", {"route": "health"})
     text = result["content"][0]["text"]
     print(("失败：" if result["isError"] else "正常：") + text, file=sys.stderr)
-    return 1 if result["isError"] else 0
+    lines, passwords_ok = check_report(app.config)
+    for line in lines:
+        print(line, file=sys.stderr)
+    return 0 if passwords_ok and not result["isError"] else 1
 
 
 def run_http(app: App, host: str | None, port: int | None) -> int:

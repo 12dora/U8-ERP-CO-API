@@ -10,15 +10,16 @@
     "user_header": "X-U8co-User",
     "allowed_origins": []
   },
+  "person_proxy": {
+    "url": "https://binding.example.com/v1/bindings/as-person",
+    "token_file": "/run/secrets/person-proxy-token",
+    "timeout_s": 90,
+    "accounts": ["801", "802"]
+  },
   "mgmt": {
     "enabled": true,
     "claim": "u8co_mgmt",
     "accounts_claim": "u8co_accs",
-    "accounts": [{"acc": "801"}, {"acc": "802"}],
-    "person_proxy": {
-      "url": "https://binding.example.com/v1/bindings/as-person",
-      "token_file": "/run/secrets/person-proxy-token",
-      "timeout_s": 90
-    }
+    "accounts": [{"acc": "801"}, {"acc": "802"}]
   }
 }

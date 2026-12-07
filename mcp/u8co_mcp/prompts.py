@@ -145,7 +145,7 @@ def _fallback_text(
     items = [(route, what) for route, what in _FALLBACK[name] if route in routes]
     if not items:
         return head + _NO_TOOLS
-    intro = f"没有经营管理工具，改用 u8_read 查配置的单个账套，期间取 {year} 年 {start}–{end} 月的起止日期。依次调用："
+    intro = f"没有经营管理工具，改用 u8_read 逐个账套查询，期间取 {year} 年 {start}–{end} 月的起止日期。依次调用："
     lines = [head + intro]
     lines += [f"{i}. u8_read route={route}：{what}。" for i, (route, what) in enumerate(items, 1)]
     if "u8_describe" in tools:

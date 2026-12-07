@@ -42,19 +42,26 @@ class PersonCase(unittest.TestCase):
         os.chmod(pw, 0o600)
         self.pw_file = pw
 
-    def section(self, accs=("801", "802", "803"), **proxy_over) -> dict:
-        proxy = {"url": PROXY_URL, "token_file": str(self.token_file)}
-        proxy.update(proxy_over)
-        return {"accounts": [{"acc": a} for a in accs], "person_proxy": proxy}
+    def section(self, accs=("801", "802", "803")) -> dict:
+        return {"accounts": [{"acc": a} for a in accs]}
 
-    def config(self, section: dict | None = None, **over) -> dict:
+    def proxy(self, **over) -> dict:
+        proxy = {"url": PROXY_URL, "token_file": str(self.token_file)}
+        proxy.update(over)
+        return proxy
+
+    def config(self, section: dict | None = None, proxy: dict | None = None, **over) -> dict:
+        """proxy 缺省为 self.proxy()；over 里给 person_proxy=None 表示不配。"""
+        over.setdefault("person_proxy", proxy or self.proxy())
+        if over["person_proxy"] is None:
+            del over["person_proxy"]
         data = config_dict(token={"type": "incoming"}, read_only=True, mgmt=section or self.section(), **over)
         del data["u8"]
         return data
 
-    def app(self, section: dict | None = None) -> tuple[App, FakeSend]:
+    def app(self, section: dict | None = None, proxy: dict | None = None) -> tuple[App, FakeSend]:
         send = FakeSend()
-        app = App(parse_config(self.config(section)), send, today=lambda: dt.date(2026, 6, 1))
+        app = App(parse_config(self.config(section, proxy)), send, today=lambda: dt.date(2026, 6, 1))
         return app, send
 
     def call(self, app: App, args: dict, name: str = "u8_mgmt_pnl", token: str = CALLER) -> dict:
@@ -69,51 +76,76 @@ class ConfigTests(PersonCase):
         self.assertIn(fragment, str(ctx.exception))
 
     def test_proxy_section(self):
-        cfg = parse_config(self.config()).mgmt
-        self.assertEqual(cfg.person_proxy, PersonProxyConfig(url=PROXY_URL, token_file=self.token_file, timeout_s=90.0))
+        full = parse_config(self.config())
+        cfg = full.mgmt
+        expected = PersonProxyConfig(url=PROXY_URL, token_file=self.token_file, timeout_s=90.0)
+        self.assertEqual(full.person_proxy, expected)
+        self.assertIs(cfg.person_proxy, full.person_proxy)
+        self.assertEqual(full.person_proxy.accounts, ())
         self.assertEqual([(a.acc, a.operator, a.password_file) for a in cfg.accounts][0], ("801", "", None))
-        cfg = parse_config(self.config(self.section(timeout_s=30))).mgmt
+        cfg = parse_config(self.config(proxy=self.proxy(timeout_s=30))).mgmt
         self.assertEqual(cfg.person_proxy.timeout_s, 30.0)
         cfg = parse_config(self.config(timeout_s=45)).mgmt
         self.assertEqual(cfg.person_proxy.timeout_s, 45.0)
+
+    def test_proxy_without_mgmt(self):
+        data = self.config(proxy=self.proxy(accounts=["801"]))
+        del data["mgmt"]
+        cfg = parse_config(data)
+        self.assertIsNone(cfg.mgmt)
+        self.assertEqual(cfg.person_proxy.accounts, ("801",))
+
+    def test_old_mgmt_location_rejected(self):
+        # 不静默兼容旧位置：明确报错，免得经营管理查询悄悄失效。
+        section = dict(self.section(), person_proxy=self.proxy())
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config(self.config(section, person_proxy=None))
+        self.assertEqual(str(ctx.exception), "mgmt.person_proxy 已移到顶层 person_proxy")
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config(self.config(section))
+        self.assertEqual(str(ctx.exception), "mgmt.person_proxy 已移到顶层 person_proxy")
+
+    def test_proxy_accounts(self):
+        twelve = [f"{n:03d}" for n in range(801, 813)]
+        self.assertEqual(parse_config(self.config(proxy=self.proxy(accounts=twelve))).person_proxy.accounts, tuple(twelve))
+        for bad in ([], ["801", "801"], ["8010"], ["80a"], [801], "801", [*twelve, "813"]):
+            with self.subTest(accounts=bad):
+                self.assertBad(self.config(proxy=self.proxy(accounts=bad)), "person_proxy.accounts")
 
     def test_incoming_rejects_shared_logins(self):
         # 多人共用的服务不能持有共用的 U8 登录：配了口令文件或操作员就启动失败。
         for extra in ({"password_file": str(self.pw_file)}, {"operator": "op001"}):
             section = self.section()
             section["accounts"][0].update(extra)
-            self.assertBad(self.config(section), "person_proxy")
+            self.assertBad(self.config(section), "顶层 person_proxy")
         section = {"accounts": [{"acc": "801", "operator": "op001", "password_file": str(self.pw_file)}]}
         self.assertBad(self.config(section), "operator、password_file")
 
     def test_incoming_requires_proxy(self):
-        section = self.section()
-        del section["person_proxy"]
-        self.assertBad(self.config(section), "person_proxy")
+        self.assertBad(self.config(person_proxy=None), "顶层 person_proxy")
 
     def test_proxy_only_with_incoming(self):
-        section = {
-            "accounts": [{"acc": "801", "operator": "op001", "password_file": str(self.pw_file)}],
-            "person_proxy": {"url": PROXY_URL, "token_file": str(self.token_file)},
-        }
-        self.assertBad(config_dict(mgmt=section), "只能在 token.type 为 incoming")
+        section = {"accounts": [{"acc": "801", "operator": "op001", "password_file": str(self.pw_file)}]}
+        proxy = {"url": PROXY_URL, "token_file": str(self.token_file)}
+        self.assertBad(config_dict(mgmt=section, person_proxy=proxy), "person_proxy 只能在 token.type 为 incoming")
+        self.assertBad(config_dict(person_proxy=proxy), "person_proxy 只能在 token.type 为 incoming")
 
     def test_invalid_proxy(self):
         cases = [
-            (self.section(timeout_s=0), "timeout_s"),
-            (self.section(timeout_s=True), "timeout_s"),
-            (self.section(extra=1), "未知的键"),
-            (self.section(url="ftp://u8a.example.com/x"), "person_proxy.url"),
-            (self.section(url="http://binding.example.com:8000/v1/bindings/as-person"), "https"),
-            ({"accounts": [{"acc": "801"}], "person_proxy": {"url": PROXY_URL}}, "token_file"),
+            (self.proxy(timeout_s=0), "person_proxy.timeout_s"),
+            (self.proxy(timeout_s=True), "person_proxy.timeout_s"),
+            (self.proxy(extra=1), "未知的键"),
+            (self.proxy(url="ftp://u8a.example.com/x"), "person_proxy.url"),
+            (self.proxy(url="http://binding.example.com:8000/v1/bindings/as-person"), "https"),
+            ({"url": PROXY_URL}, "token_file"),
         ]
-        for section, fragment in cases:
-            with self.subTest(section=section):
-                self.assertBad(self.config(section), fragment)
+        for proxy, fragment in cases:
+            with self.subTest(proxy=proxy):
+                self.assertBad(self.config(proxy=proxy), fragment)
         # 与 API 同在一个容器网络时，allow_insecure_http 也放宽身份绑定服务的地址。
-        section = self.section(url="http://binding.example.com:8000/v1/bindings/as-person")
-        cfg = parse_config(self.config(section, allow_insecure_http=True))
-        self.assertEqual(cfg.mgmt.person_proxy.url, "http://binding.example.com:8000/v1/bindings/as-person")
+        proxy = self.proxy(url="http://binding.example.com:8000/v1/bindings/as-person")
+        cfg = parse_config(self.config(proxy=proxy, allow_insecure_http=True))
+        self.assertEqual(cfg.person_proxy.url, "http://binding.example.com:8000/v1/bindings/as-person")
 
     def test_http_mode_refuses_to_start_with_shared_password(self):
         section = {"accounts": [{"acc": "801", "operator": "op001", "password_file": str(self.pw_file)}]}

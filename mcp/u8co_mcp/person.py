@@ -1,15 +1,19 @@
-"""身份绑定服务（mgmt.person_proxy）客户端：incoming 方式下以调用者本人绑定的 U8 操作员执行经营管理查询。
+"""身份绑定服务（person_proxy）客户端：incoming 方式下以调用者本人绑定的 U8 操作员执行经营管理查询和通用读取。
 
-协议（每次工具调用一次请求；单账套写 acc，多账套写 accs，全有或全无）：
+协议（每次工具调用一次请求）：
     POST {url}
     Authorization: Bearer <person_proxy.token_file 里的服务令牌>
     X-U8co-Caller-Token: <调用者本次请求的 Bearer 令牌，原样>
+经营管理查询（单账套写 acc，多账套写 accs，全有或全无）：
     {"acc": "801" | "accs": ["801", "802"], "route": "reports/mgmt/pnl", "body": {...不含任何登录...}}
+通用读取（单账套；route 是 /v1/co/ 之后的路由名；query 没有时不写，值都是字符串）：
+    {"acc": "801", "route": "gl/vouchers/load", "body": {...不含任何登录...}, "query": {"fields": "...", "compact": "true"}}
 响应：
     200 {"ok": true, "data": <API 的 JSON>}
     409 {"error": {"code": "binding_missing", "accs_missing": ["802"]?}}   调用者在账套没有绑定 U8 操作员
-    403 {"error": {"code": "mgmt_forbidden" | "no_permission"}}
+    403 {"error": {"code": "mgmt_forbidden" | "read_forbidden" | "no_permission"}}
     400 {"error": {"code": "forbidden_field"}}                               body 里带了登录相关的键
+    API 报错时：API 的 HTTP 状态和 {"error": <API 的错误对象>}（通用读取按接口错误转述，只取规定的字段）
 
 本服务从不发送 U8 口令，也不在日志里写两个令牌；调用者令牌由身份绑定服务（或 API）验签。
 """
@@ -20,13 +24,16 @@ import json
 import re
 
 from u8co_mcp.config import PersonProxyConfig
-from u8co_mcp.http import USER_AGENT, Send, TransportError
+from u8co_mcp.http import UAP_RUN_PATH, UAP_RUN_TIMEOUT, USER_AGENT, Send, TransportError
 
 CALLER_HEADER = "X-U8co-Caller-Token"
 # 请求体里不允许出现的键（纵深防御：工具参数的 schema 已经不允许，这里再查一次）。
 _LOGIN_KEYS = frozenset({"logins", "login", "acc", "accs", "operator", "password", "password_enc"})
 _RETRYABLE = (429, 502, 503, 504)
 _ACC = re.compile(r"^\d{3}\Z")
+_CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}\Z")
+_MESSAGE_MAX = 500
+_FIELD_MAX = 128
 _MESSAGES = {
     "binding_missing": "你在账套 {acc} 没有绑定 U8 操作员，不能按你的 U8 权限查询经营数据",
     "mgmt_forbidden": "你没有账套 {acc} 的经营管理查询权限",
@@ -35,8 +42,16 @@ _MESSAGES = {
 _HINTS = {
     "binding_missing": "先在身份绑定服务里绑定本人在该账套的 U8 操作员，再查询",
     "mgmt_forbidden": "向管理员申请该账套的经营管理查询权限",
+    "read_forbidden": "向管理员申请该账套的读取权限",
     "no_permission": "请 U8 管理员给你的操作员分配对应的查询功能权限",
 }
+# 通用读取的已知拒绝：(HTTP 状态, 错误码) → 消息
+_READ_DENIED = {
+    (409, "binding_missing"): "你在账套 {acc} 没有绑定 U8 操作员，不能按你的 U8 权限查询",
+    (403, "read_forbidden"): "你没有账套 {acc} 的读取权限",
+    (403, "no_permission"): _MESSAGES["no_permission"],
+}
+_FORBIDDEN_FIELD = "请求体不能带账套、操作员、口令等登录字段：由身份绑定服务按你本人的绑定注入"
 
 
 class ProxyFailure(Exception):
@@ -47,13 +62,37 @@ class ProxyFailure(Exception):
         self.payload = payload
 
 
+def login_keys(body: dict) -> list[str]:
+    """body 顶层里登录相关的键（不区分大小写）；身份绑定服务的请求体不能有。"""
+    return sorted(str(k) for k in body if str(k).lower() in _LOGIN_KEYS)
+
+
 def call(cfg: PersonProxyConfig, send: Send, tokens: tuple[str, str], request: tuple[list[str], str, dict]) -> dict:
-    """tokens：(服务令牌, 调用者令牌)；request：(账套列表, 路由名, 请求体)。成功返回 data（JSON 对象）。"""
-    service_token, caller_token = tokens
+    """经营管理查询。tokens：(服务令牌, 调用者令牌)；request：(账套列表, 路由名, 请求体)。成功返回 data（JSON 对象）。"""
     accs, route, body = request
-    bad = sorted(k for k in body if str(k).lower() in _LOGIN_KEYS)
-    if bad:
-        raise AssertionError("经营管理请求体不能带登录信息")
+    target = {"acc": accs[0]} if len(accs) == 1 else {"accs": list(accs)}
+    status, payload = _post(cfg, send, tokens, dict(target, route=route, body=body))
+    if status == 200:
+        return _whole(_data(payload))
+    raise _error(status, payload, accs)
+
+
+def read(cfg: PersonProxyConfig, send: Send, tokens: tuple[str, str], request: tuple[str, str, dict, dict]) -> dict:
+    """通用读取。request：(账套, 路由名, 请求体, 查询参数)。成功返回 API 的 JSON 对象。"""
+    acc, route, body, query = request
+    target = {"acc": acc, "route": route, "body": body}
+    if query:
+        target["query"] = {str(k): str(v) for k, v in query.items()}
+    status, payload = _post(cfg, send, tokens, target)
+    if status == 200:
+        return _data(payload)
+    raise _read_error(status, payload, acc)
+
+
+def _post(cfg: PersonProxyConfig, send: Send, tokens: tuple[str, str], target: dict) -> tuple[int, object]:
+    service_token, caller_token = tokens
+    if login_keys(target["body"]):
+        raise AssertionError("身份绑定服务的请求体不能带登录信息")
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json; charset=utf-8",
@@ -61,18 +100,22 @@ def call(cfg: PersonProxyConfig, send: Send, tokens: tuple[str, str], request: t
         "Authorization": "Bearer " + service_token,
         CALLER_HEADER: caller_token,
     }
-    target = {"acc": accs[0]} if len(accs) == 1 else {"accs": list(accs)}
-    data = json.dumps(dict(target, route=route, body=body), ensure_ascii=False).encode("utf-8")
+    data = json.dumps(target, ensure_ascii=False).encode("utf-8")
+    timeout = cfg.timeout_s
+    if "/v1/co/" + target["route"] == UAP_RUN_PATH:
+        # 与直连 API 时一样：通用报表运行 API 要等桥较久，读超时不低于 UAP_RUN_TIMEOUT。
+        timeout = max(timeout, UAP_RUN_TIMEOUT)
     try:
-        resp = send("POST", cfg.url, headers, data, cfg.timeout_s)
+        resp = send("POST", cfg.url, headers, data, timeout)
     except TransportError as exc:
         raise _failure(0, "unavailable", f"连不上身份绑定服务（{exc}）", True) from None
-    payload = resp.json()
-    if resp.status == 200:
-        if isinstance(payload, dict) and payload.get("ok") is True and isinstance(payload.get("data"), dict):
-            return _whole(payload["data"])
-        raise _failure(200, "bad_response", "身份绑定服务返回了无法解析的响应", False)
-    raise _error(resp.status, payload, accs)
+    return resp.status, resp.json()
+
+
+def _data(payload: object) -> dict:
+    if isinstance(payload, dict) and payload.get("ok") is True and isinstance(payload.get("data"), dict):
+        return payload["data"]
+    raise _failure(200, "bad_response", "身份绑定服务返回了无法解析的响应", False)
 
 
 def _error(status: int, payload: object, accs: list[str]) -> ProxyFailure:
@@ -86,16 +129,47 @@ def _error(status: int, payload: object, accs: list[str]) -> ProxyFailure:
     if status in (403, 409) and code in _MESSAGES:
         return _denied(status, code, error, accs)
     if status == 401:
-        message = "身份绑定服务拒绝了本服务的令牌（检查 mgmt.person_proxy.token_file）"
-        return _failure(status, "proxy_unauthorized", message, False)
+        return _unauthorized()
     retryable = status in _RETRYABLE
     message = f"身份绑定服务返回 HTTP {status}（账套 {acc}）"
     return _failure(status, code if _plain_code(code) else "bad_response", message, retryable)
 
 
+def _read_error(status: int, payload: object, acc: str) -> ProxyFailure:
+    """通用读取的错误：已知拒绝码换成固定消息；其余按 API 的错误转述，只取 code、message、field、retryable。"""
+    error = payload.get("error") if isinstance(payload, dict) else None
+    error = error if isinstance(error, dict) else {}
+    code = error.get("code")
+    if status == 401:
+        return _unauthorized()
+    known = _READ_DENIED.get((status, code)) if isinstance(code, str) else None
+    if known is not None:
+        failure = _failure(status, code, known.format(acc=acc), False)
+        failure.payload["error"]["hint"] = _HINTS[code]
+        return failure
+    if status == 400 and code == "forbidden_field":
+        return _failure(status, code, _FORBIDDEN_FIELD, False)
+    message = error.get("message")
+    if not isinstance(message, str) or not message or len(message) > _MESSAGE_MAX:
+        message = f"身份绑定服务返回 HTTP {status}（账套 {acc}）"
+    retryable = error.get("retryable")
+    if not isinstance(retryable, bool):
+        retryable = status in _RETRYABLE
+    failure = _failure(status, code if _plain_code(code) else "bad_response", message, retryable)
+    field = error.get("field")
+    if isinstance(field, str) and 0 < len(field) <= _FIELD_MAX:
+        failure.payload["error"]["field"] = field
+    return failure
+
+
+def _unauthorized() -> ProxyFailure:
+    message = "身份绑定服务拒绝了本服务的令牌（检查 person_proxy.token_file）"
+    return _failure(401, "proxy_unauthorized", message, False)
+
+
 def _plain_code(code: object) -> bool:
     """只透传形如 snake_case 的短错误码，其余（可能夹带内容）一律换成 bad_response。"""
-    return isinstance(code, str) and len(code) <= 64 and code.isascii() and code.replace("_", "").isalnum()
+    return isinstance(code, str) and bool(_CODE.match(code))
 
 
 def _denied(status: int, code: str, error: dict, accs: list[str]) -> ProxyFailure:

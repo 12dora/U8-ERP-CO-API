@@ -1,4 +1,4 @@
-"""配置的 token、mgmt（含各账套登录和身份绑定服务 person_proxy）、http 三段的解析。"""
+"""配置的 token、mgmt（含各账套登录）、身份绑定服务 person_proxy、http 各段的解析。"""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ from u8co_mcp.config import (
 )
 from u8co_mcp.config_check import ACC_RE, check_keys, opt_path, text_value, url_value
 
-_MGMT_KEYS = {"enabled", "claim", "scope", "accounts", "accounts_claim", "person_proxy"}
+_MGMT_KEYS = {"enabled", "claim", "scope", "accounts", "accounts_claim"}
 _MGMT_ACC_KEYS = {"acc", "operator", "password_file"}
-_PROXY_KEYS = {"url", "token_file", "timeout_s"}
+_PROXY_KEYS = {"url", "token_file", "timeout_s", "accounts"}
 _HTTP_KEYS = {"enabled", "host", "port", "path", "user_header", "allowed_origins"}
 # 令牌类型 → (允许的键, 必填的键)
 _TOKEN_KEYS = {
@@ -34,6 +34,7 @@ _TOKEN_KEYS = {
     # incoming：只用于 HTTP 方式，令牌取自每个请求的 Authorization: Bearer，本服务不持有任何客户端密钥。
     "incoming": ({"type"}, set()),
 }
+PROXY_MAX_ACCOUNTS = 12
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 # 与 API 信任配置的声明名规则一致。
 _CLAIM = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:/-]{0,127}\Z")
@@ -70,8 +71,10 @@ def parse_token(obj: object) -> TokenConfig:
     )
 
 
-def parse_mgmt(obj: object, incoming: bool, proxy_opts: tuple[bool, float]) -> MgmtConfig:
-    """proxy_opts：(allow_insecure_http, 缺省超时秒数)。"""
+def parse_mgmt(obj: object, incoming: bool, proxy: PersonProxyConfig | None) -> MgmtConfig:
+    """proxy：已解析的顶层 person_proxy。incoming 方式必须有，经营管理查询经它执行。"""
+    if isinstance(obj, dict) and "person_proxy" in obj:
+        raise ConfigError("mgmt.person_proxy 已移到顶层 person_proxy")
     check_keys(obj, "mgmt", _MGMT_KEYS, {"accounts"})
     assert isinstance(obj, dict)
     enabled = obj.get("enabled", True)
@@ -93,7 +96,10 @@ def parse_mgmt(obj: object, incoming: bool, proxy_opts: tuple[bool, float]) -> M
     accs = [item.acc for item in accounts]
     if len(set(accs)) != len(accs):
         raise ConfigError("mgmt.accounts 里的账套不能重复")
-    proxy = _parse_person_proxy(obj.get("person_proxy"), incoming, proxy_opts)
+    if incoming and proxy is None:
+        raise ConfigError(
+            "token.type 为 incoming 时配置 mgmt 必须同时配置顶层 person_proxy（身份绑定服务），不能用共用的 U8 登录"
+        )
     return MgmtConfig(
         accounts=accounts,
         enabled=enabled,
@@ -110,7 +116,7 @@ def _parse_mgmt_account(obj: object, where: str, incoming: bool) -> MgmtAccount:
         if isinstance(obj, dict) and ("password_file" in obj or "operator" in obj):
             raise ConfigError(
                 f"{where} 不能配置 operator、password_file：incoming 方式按调用者本人绑定的 U8 操作员查询，"
-                "改配 mgmt.person_proxy"
+                "改配顶层 person_proxy"
             )
         check_keys(obj, where, {"acc"}, {"acc"})
     else:
@@ -125,24 +131,39 @@ def _parse_mgmt_account(obj: object, where: str, incoming: bool) -> MgmtAccount:
     return MgmtAccount(acc=acc, operator=text_value(obj["operator"], f"{where}.operator"), password_file=password_file)
 
 
-def _parse_person_proxy(obj: object, incoming: bool, proxy_opts: tuple[bool, float]) -> PersonProxyConfig | None:
-    if not incoming:
-        if obj is not None:
-            raise ConfigError("mgmt.person_proxy 只能在 token.type 为 incoming（HTTP 方式）时使用")
-        return None
+def parse_person_proxy(obj: object, incoming: bool, proxy_opts: tuple[bool, float]) -> PersonProxyConfig | None:
+    """顶层 person_proxy（身份绑定服务），只能和 incoming 一起用。proxy_opts：(allow_insecure_http, 缺省超时秒数)。"""
     if obj is None:
-        raise ConfigError("token.type 为 incoming 时 mgmt 必须配置 person_proxy（身份绑定服务），不能用共用的 U8 登录")
-    check_keys(obj, "mgmt.person_proxy", _PROXY_KEYS, {"url", "token_file"})
+        return None
+    if not incoming:
+        raise ConfigError("person_proxy 只能在 token.type 为 incoming（HTTP 方式）时使用")
+    check_keys(obj, "person_proxy", _PROXY_KEYS, {"url", "token_file"})
     assert isinstance(obj, dict)
     insecure, default_timeout = proxy_opts
     timeout = obj.get("timeout_s", default_timeout)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 600:
-        raise ConfigError("mgmt.person_proxy.timeout_s 必须是 1 到 600 之间的数字（秒）")
+        raise ConfigError("person_proxy.timeout_s 必须是 1 到 600 之间的数字（秒）")
     return PersonProxyConfig(
-        url=url_value(obj["url"], "mgmt.person_proxy.url", keep_slash=True, insecure=insecure),
-        token_file=Path(text_value(obj["token_file"], "mgmt.person_proxy.token_file")).expanduser(),
+        url=url_value(obj["url"], "person_proxy.url", keep_slash=True, insecure=insecure),
+        token_file=Path(text_value(obj["token_file"], "person_proxy.token_file")).expanduser(),
         timeout_s=float(timeout),
+        accounts=_proxy_accounts(obj.get("accounts")),
     )
+
+
+def _proxy_accounts(value: object) -> tuple[str, ...]:
+    """通用读取工具可以查的账套：1 到 PROXY_MAX_ACCOUNTS 个不重复的三位账套号；不写表示不提供通用读取工具。"""
+    if value is None:
+        return ()
+    if (
+        not isinstance(value, list)
+        or not 1 <= len(value) <= PROXY_MAX_ACCOUNTS
+        or not all(isinstance(acc, str) and ACC_RE.match(acc) for acc in value)
+    ):
+        raise ConfigError(f"person_proxy.accounts 必须是 1 到 {PROXY_MAX_ACCOUNTS} 个三位数字账套号的数组")
+    if len(set(value)) != len(value):
+        raise ConfigError("person_proxy.accounts 里的账套不能重复")
+    return tuple(value)
 
 
 def parse_http(obj: object) -> HttpConfig:

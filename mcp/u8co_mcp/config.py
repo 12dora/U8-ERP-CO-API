@@ -4,9 +4,10 @@
 密钥文件（客户端密钥、令牌文件、U8 口令文件）必须是普通文件，权限不能给同组和其他用户（chmod 600）。
 U8 口令也可以放在环境变量 U8CO_MCP_PASSWORD 里，优先于 u8.password_file。
 经营管理查询（mgmt，可选）：stdio 方式另配各账套的只读登录，每个账套的口令放在自己的口令文件里；
-incoming 方式不能配共用登录，改由 person_proxy（身份绑定服务）按调用者本人绑定的 U8 操作员查询。
+incoming 方式不能配共用登录，改由顶层 person_proxy（身份绑定服务）按调用者本人绑定的 U8 操作员查询。
 HTTP 方式（http，可选）：多人共用的托管服务，令牌只能是 incoming（取自每个 HTTP 请求的 Bearer）。
-incoming 方式只提供指南和经营管理工具，u8 段可以省略；allow_insecure_http 也只能和 incoming 一起用。
+incoming 方式提供指南、经营管理工具，以及 person_proxy.accounts 账套上的通用读取工具（经身份绑定服务以调用者
+本人执行），u8 段可以省略；allow_insecure_http 也只能和 incoming 一起用。
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ _TOP_KEYS = {
     "mgmt",
     "http",
     "allow_insecure_http",
+    "identities",
+    "person_proxy",
 }
 _TOP_REQUIRED = {"base_url", "token"}
 MGMT_CLAIM_DEFAULT = "u8co_mgmt"
@@ -61,6 +64,10 @@ class U8Config:
     operator: str
     year: str = ""
     password_file: Path | None = None
+    # 身份名称（调用参数 as 选它）、说明、是否只读（只读身份不能调用写路由）。u8 段是默认身份，缺省名称 default。
+    name: str = "default"
+    label: str = ""
+    read_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,11 +80,13 @@ class MgmtAccount:
 
 @dataclass(frozen=True)
 class PersonProxyConfig:
-    """身份绑定服务：按调用者令牌找到其本人绑定的 U8 操作员，以该操作员调 API 的经营管理路由。"""
+    """身份绑定服务：按调用者令牌找到其本人绑定的 U8 操作员，以该操作员调 API（经营管理查询和通用读取）。"""
 
     url: str
     token_file: Path
     timeout_s: float = 90.0
+    # 通用读取工具可以查的账套；为空时不提供通用读取工具。
+    accounts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,7 +100,7 @@ class MgmtConfig:
     scope: str = ""
     # 令牌的账套声明名（对应 API 信任项的 accounts_claim）：没给 accounts 时只取声明里的账套；空串表示不看。
     accounts_claim: str = MGMT_ACCOUNTS_CLAIM_DEFAULT
-    # incoming 方式必填、其余方式不能配：经营管理调用一律经它以调用者本人的 U8 操作员执行。
+    # incoming 方式下即顶层 person_proxy（必填），其余方式为 None：经营管理调用一律经它以调用者本人的 U8 操作员执行。
     person_proxy: PersonProxyConfig | None = None
 
     def account(self, acc: str) -> MgmtAccount | None:
@@ -125,6 +134,10 @@ class Config:
     ca_file: Path | None = None
     mgmt: MgmtConfig | None = None
     http: HttpConfig | None = None
+    # u8 之外的其余 U8 身份（仅 stdio 方式）；u8 仍是默认身份。
+    identities: tuple[U8Config, ...] = ()
+    # 身份绑定服务，只用于 incoming 方式。
+    person_proxy: PersonProxyConfig | None = None
 
 
 def config_path() -> Path:
@@ -149,8 +162,8 @@ def load_config(path: Path | None = None) -> Config:
 def parse_config(data: object) -> Config:
     # 各段解析模块从本模块取数据类和 ConfigError，所以在函数内导入，避免循环导入。
     from u8co_mcp.config_check import check_keys, opt_path, timeout_value, url_value
-    from u8co_mcp.config_sections import parse_http, parse_mgmt, parse_token
-    from u8co_mcp.config_u8 import parse_u8_section
+    from u8co_mcp.config_sections import parse_http, parse_mgmt, parse_person_proxy, parse_token
+    from u8co_mcp.config_u8 import parse_identities, parse_u8_section
 
     check_keys(data, "配置", _TOP_KEYS, _TOP_REQUIRED)
     assert isinstance(data, dict)
@@ -160,19 +173,24 @@ def parse_config(data: object) -> Config:
     timeout_s = timeout_value(data.get("timeout_s", 90))
     token = parse_token(data["token"])
     insecure = _insecure(data, token)
+    incoming = token.type == "incoming"
+    proxy = parse_person_proxy(data.get("person_proxy"), incoming, (insecure, timeout_s))
     mgmt = None
     if data.get("mgmt") is not None:
-        mgmt = parse_mgmt(data["mgmt"], token.type == "incoming", (insecure, timeout_s))
+        mgmt = parse_mgmt(data["mgmt"], incoming, proxy)
+    u8 = parse_u8_section(data, token)
     return Config(
         base_url=url_value(data["base_url"], "base_url", insecure=insecure),
         token=token,
-        u8=parse_u8_section(data, token),
+        u8=u8,
+        identities=parse_identities(data, token, u8),
         read_only=read_only,
         timeout_s=timeout_s,
         long_timeout_s=_long_timeout(data.get("long_timeout_s"), timeout_s),
         ca_file=opt_path(data.get("ca_file"), "ca_file"),
         mgmt=mgmt,
         http=parse_http(data["http"]) if data.get("http") is not None else None,
+        person_proxy=proxy,
     )
 
 
@@ -216,10 +234,13 @@ def read_secret_file(path: Path | None, what: str) -> str:
     return text
 
 
-def read_password(u8: U8Config) -> str:
-    value = os.environ.get(PASSWORD_ENV, "")
+def read_password(u8: U8Config, use_env: bool = True) -> str:
+    """环境变量 U8CO_MCP_PASSWORD 只给默认身份（u8 段）用；其余身份调用时传 use_env=False。"""
+    value = os.environ.get(PASSWORD_ENV, "") if use_env else ""
     if value:
         return value
+    if u8.password_file is None and not use_env:
+        raise ConfigError(f"身份 {u8.name} 没有配置 password_file")
     if u8.password_file is None:
         raise ConfigError(f"没有 U8 口令：设置环境变量 {PASSWORD_ENV} 或配置 u8.password_file")
     return read_secret_file(u8.password_file, " U8 口令")

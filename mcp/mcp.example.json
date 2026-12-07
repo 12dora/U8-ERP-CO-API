@@ -11,8 +11,28 @@
     "acc": "801",
     "year": "2026",
     "operator": "op001",
-    "password_file": "~/.config/u8co/mcp-u8-password"
+    "password_file": "~/.config/u8co/mcp-u8-password",
+    "name": "default",
+    "label": "主管核对"
   },
+  "identities": [
+    {
+      "name": "clerk",
+      "label": "业务员录入",
+      "acc": "801",
+      "operator": "op002",
+      "password_file": "~/.config/u8co/mcp-u8-op002"
+    },
+    {
+      "name": "audit",
+      "label": "审计追溯",
+      "acc": "802",
+      "year": "2026",
+      "operator": "op003",
+      "password_file": "~/.config/u8co/mcp-u8-op003",
+      "read_only": true
+    }
+  ],
   "read_only": false,
   "timeout_s": 90,
   "long_timeout_s": 1000,

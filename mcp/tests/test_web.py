@@ -63,12 +63,12 @@ class WebCase(unittest.TestCase):
         path.write_text(PROXY_TOKEN + "\n", encoding="utf-8")
         os.chmod(path, 0o600)
 
-    def mgmt_section(self) -> dict:
-        proxy = {"url": PROXY_URL, "token_file": str(self.dir / "proxy-token")}
-        return {"accounts": [{"acc": "801"}, {"acc": "802"}], "person_proxy": proxy}
+    def proxy_section(self) -> dict:
+        return {"url": PROXY_URL, "token_file": str(self.dir / "proxy-token")}
 
     def serve(self, http: dict | None = None, **over):
-        over.setdefault("mgmt", self.mgmt_section())
+        over.setdefault("mgmt", {"accounts": [{"acc": "801"}, {"acc": "802"}]})
+        over.setdefault("person_proxy", self.proxy_section())
         app, send = make_app(token={"type": "incoming"}, http=http or {}, **over)
         server = make_server(Protocol(app), app.config.http, "127.0.0.1", 0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -163,7 +163,7 @@ class ProtocolTests(WebCase):
         self.assertEqual(self.tool_names(MGMT_TOKEN), INCOMING_TOOLS | MGMT_TOOLS)
 
     def test_prompts_only_name_listed_tools(self):
-        # 托管方式没有 u8_read：提示只引用该令牌列出的 u8_mgmt_*，没有经营管理声明时只说明缺少工具。
+        # 没配 person_proxy.accounts 时托管方式没有 u8_read：提示只引用该令牌列出的 u8_mgmt_*，没有经营管理声明时只说明缺少工具。
         self.serve()
         params = {"name": "financial_analysis", "arguments": {"fiscal_year": "2026", "period_to": "3"}}
         for token in (MGMT_TOKEN, PLAIN_TOKEN):
@@ -193,7 +193,7 @@ class ProtocolTests(WebCase):
         self.assertEqual(send.calls, [])
 
     def test_incoming_lists_only_guide_and_mgmt(self):
-        # u8 段的登录是共用的：incoming 方式下不提供 u8_read 等通用工具，无论 read_only 怎么配。
+        # 没配 person_proxy.accounts：incoming 方式下不提供 u8_read 等通用工具（u8 段的登录是共用的），无论 read_only 怎么配。
         for read_only in (True, False):
             with self.subTest(read_only=read_only):
                 send = self.serve(read_only=read_only)
@@ -312,7 +312,8 @@ class ConfigTests(unittest.TestCase):
         cfg = parse_config(json.loads(example.read_text(encoding="utf-8")))
         self.assertEqual((cfg.token.type, cfg.read_only, cfg.u8), ("incoming", True, None))
         self.assertEqual(cfg.mgmt.accounts_claim, "u8co_accs")
-        self.assertIsNotNone(cfg.mgmt.person_proxy)
+        self.assertIsNotNone(cfg.person_proxy)
+        self.assertIs(cfg.mgmt.person_proxy, cfg.person_proxy)
         self.assertTrue(all(a.password_file is None and not a.operator for a in cfg.mgmt.accounts))
 
     def test_http_requires_incoming_token(self):
