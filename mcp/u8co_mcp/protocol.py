@@ -6,7 +6,8 @@ import json
 import logging
 
 from u8co_mcp import __version__, prompts
-from u8co_mcp.app import App, UnknownTool
+from u8co_mcp.app import App
+from u8co_mcp.app_errors import UnknownTool
 from u8co_mcp.tools import load_guide, route_names
 
 log = logging.getLogger("u8co_mcp")
