@@ -978,14 +978,19 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 | `token` | 必填。Bearer 令牌的来源，`type` 见下表 |
 | `u8.acc`、`u8.operator` | 必填（`token.type` 为 `incoming` 时整个 `u8` 段可以省略）。三位账套号和 U8 操作员编码，注入到每个请求体中 |
 | `u8.year` | 可选，四位账套库年度；省略时由 API 按登录日期取 |
-| `u8.password_file` | U8 操作员口令文件。也可改用环境变量 `U8CO_MCP_PASSWORD`（优先） |
+| `u8.password_file` | U8 操作员口令文件。也可改用环境变量 `U8CO_MCP_PASSWORD`（优先；只用于 `u8` 段，`identities` 各项必须写口令文件） |
+| `u8.name` | 可选，缺省身份的名称，缺省 `default`。规则见「`identities`」 |
+| `u8.label` | 可选，身份说明，不超过 32 个字符、不含控制字符，列在工具参数 `as` 的说明里 |
+| `u8.read_only` | 可选，缺省 `false`。`true` 时缺省身份不能调写路由（调用返回 `read_only`） |
+| `identities` | 可选，其余 U8 身份，1 到 15 项（连同 `u8` 最多 16 个），须同时有 `u8`（缺省身份），`token.type` 为 `incoming` 时不能配置。见下表 |
 | `read_only` | 缺省 `false`。`true` 时不提供写工具 `u8_write`，调用也被拒绝。只读场景建议同时使用只读令牌 |
 | `timeout_s` | 调用 API 的超时秒数，1 到 600，缺省 90（须大于桥的 75 秒）。`reports/uap/run` 不低于 180 秒 |
 | `long_timeout_s` | 长时操作调用 API 的超时秒数（`ia/post`、`ia/period_end`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）。不小于 `timeout_s`、不大于 7300；不写时取 1000 与 `timeout_s` 中的较大者。桥对这几条路由等 `iaCommandSeconds` + 60 秒（缺省 960，最多 7260），API 的 `U8CO_BRIDGE_LONG_TIMEOUT` 也须相应放长 |
 | `ca_file` | 可选，自签证书时的 CA 文件（PEM）。TLS 证书校验始终开启 |
 | `allow_insecure_http` | 缺省 `false`。`true` 时 `base_url` 可以使用非回环地址的 `http://`（例如 HTTP 方式与 API 同在一个容器网络：`http://u8co-api:8080`）。只能与 `token.type: incoming` 一起使用，其他令牌类型设置后启动失败；只放宽 `base_url`，`token_url` 仍须 `https://` |
 | `http` | 可选，HTTP 方式（见下文）。`enabled`（缺省 `false`，`true` 时不加 `--http` 也以 HTTP 方式运行）、`host`（缺省 `127.0.0.1`）、`port`（缺省 `8095`）、`path`（缺省 `/mcp`）、`user_header`（缺省 `X-U8co-User`，与 API 的 `U8CO_USER_HEADER` 一致）、`allowed_origins`（缺省空：带 `Origin` 头的请求一律 403；浏览器直连时列出允许的来源，如 `https://chat.example.com`）。命令行 `--host`、`--port` 覆盖这里的值 |
-| `mgmt` | 可选，经营管理查询（`u8_mgmt_*` 工具）。`accounts`（必填，1 到 12 项）：各账套的只读登录 `{acc, operator, password_file}`，账套不能重复，每个账套的口令放在各自的口令文件中；`claim`：令牌中表示经营管理权限的声明名，缺省 `u8co_mgmt`，须与 API 信任项的 `mgmt_claim` 一致（API 一侧没有缺省值，须显式配置同一名称）；`scope`：可选，表示经营管理权限的 scope 值，须与 API 信任项的 `mgmt_scope` 一致（字母或下划线开头，只含字母、数字和 `_.:/-`）；`accounts_claim`：令牌中列出可用账套的声明名，缺省 `u8co_accs`，须与 API 信任项的 `accounts_claim` 一致，工具未给 `accounts` 时只取配置中声明里有的账套（令牌没有该声明时取全部，交由 API 判断；都不在声明中时工具报 `bad_arguments`），写空串 `""` 表示不看；`enabled`：缺省 `true`。只有 `enabled` 为 `true`，且当前令牌（JWT）载荷中该声明为 `true` 或配置了 `scope` 而令牌的 `scope` / `scp` 含该值时，才列出这些工具；本服务只解码载荷、不验签，API 仍按信任配置校验。`person_proxy`：`token.type` 为 `incoming` 时必填、其余方式不能配置，见下文；`incoming` 方式下 `accounts` 各项只写 `{acc}`，写了 `operator` 或 `password_file` 即启动失败；`u8.password_file` 和环境变量 `U8CO_MCP_PASSWORD` 在 `incoming` 方式下同样不允许 |
+| `person_proxy` | 可选，仅 `token.type` 为 `incoming` 时可配（其余方式配置了启动失败）：身份绑定服务，见下文「HTTP 方式」；配置了 `mgmt` 时必填 |
+| `mgmt` | 可选，经营管理查询（`u8_mgmt_*` 工具）。`accounts`（必填，1 到 12 项）：各账套的只读登录 `{acc, operator, password_file}`，账套不能重复，每个账套的口令放在各自的口令文件中；`claim`：令牌中表示经营管理权限的声明名，缺省 `u8co_mgmt`，须与 API 信任项的 `mgmt_claim` 一致（API 一侧没有缺省值，须显式配置同一名称）；`scope`：可选，表示经营管理权限的 scope 值，须与 API 信任项的 `mgmt_scope` 一致（字母或下划线开头，只含字母、数字和 `_.:/-`）；`accounts_claim`：令牌中列出可用账套的声明名，缺省 `u8co_accs`，须与 API 信任项的 `accounts_claim` 一致，工具未给 `accounts` 时只取配置中声明里有的账套（令牌没有该声明时取全部，交由 API 判断；都不在声明中时工具报 `bad_arguments`），写空串 `""` 表示不看；`enabled`：缺省 `true`。只有 `enabled` 为 `true`，且当前令牌（JWT）载荷中该声明为 `true` 或配置了 `scope` 而令牌的 `scope` / `scp` 含该值时，才列出这些工具；本服务只解码载荷、不验签，API 仍按信任配置校验。`mgmt.person_proxy` 已移到顶层 `person_proxy`，仍写在 `mgmt` 里启动报错「mgmt.person_proxy 已移到顶层 person_proxy」；`incoming` 方式下 `accounts` 各项只写 `{acc}`，写了 `operator` 或 `password_file` 即启动失败；`u8.password_file` 和环境变量 `U8CO_MCP_PASSWORD` 在 `incoming` 方式下同样不允许 |
 
 | `token.type` | 键 | 行为 |
 | --- | --- | --- |
@@ -993,6 +998,17 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 | `file` | `path` | 每次调用重新读取该文件（由外部工具负责刷新令牌） |
 | `env` | `name` | 每次调用读取该环境变量 |
 | `incoming` | 无 | 只用于 HTTP 方式：每个 HTTP 请求的 `Authorization: Bearer` 令牌原样转给 API。本服务不持有客户端密钥，不缓存、不刷新令牌 |
+
+| `identities` 各项的键 | 说明 |
+| --- | --- |
+| `name` | 必填。身份名称，`^[a-z][a-z0-9_-]{0,31}$`，在 `u8` 和全部 `identities` 中不能重复；工具参数 `as` 取这个值 |
+| `label` | 可选，说明，规则同 `u8.label` |
+| `acc`、`operator` | 必填。三位账套号和 U8 操作员编码 |
+| `year` | 可选，四位账套库年度，规则同 `u8.year` |
+| `password_file` | 必填。该操作员的口令文件 |
+| `read_only` | 可选，缺省 `false`。`true` 时该身份不能调写路由 |
+
+不认识的键、名称重复、两个身份的账套、操作员、年度都相同，均启动失败（错误里只有键路径，没有密钥内容）。工具选身份的方式、只读和审计见 [MCP](mcp.md)「多个 U8 身份」；建议 API 信任项的 `operators.allow` 只写配置的这些操作员（第 2 节「OIDC 信任配置」）。
 
 - 密钥文件（客户端密钥、令牌文件、U8 口令文件）必须是普通文件，不给属组和其他用户任何权限（`chmod 600`），内容去掉首尾空白后不能为空，否则启动或调用时报错（错误中只有路径，没有内容）。路径中的 `~` 会展开。
 - 登录日期 `date` 缺省取本机今天。工具的 `body` 中不能出现 `acc`、`operator`、`password`、`password_enc`（工具报错），账套和操作员只能来自配置；`year`、`date` 可以覆盖。
@@ -1004,15 +1020,16 @@ API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSe
 
 - `token.type` 必须是 `incoming`，否则不启动（退出码 2），以免共享的机器令牌暴露在网络上；反过来 `incoming` 也只能用于 HTTP 方式。
 - 必须配置 `read_only: true`，否则不启动（退出码 2）。
-- 只提供 `u8_guide` 和 `u8_mgmt_*`，不提供 `u8_read`、`u8_write` 等通用工具，`u8` 段可以省略。
+- 工具：没有 `person_proxy.accounts` 时只提供 `u8_guide` 和 `u8_mgmt_*`；配置后另提供 `u8_describe`、`u8_read`、`u8_resolve`、`u8_report_uap`，各带 `acc` 参数。`u8_write`、`u8_idempotency_get` 不提供，不能配置 `identities`，`u8` 段可以省略。
 - 工具列表、经营管理门控（`mgmt.claim` / `mgmt.scope`）和缺省账套（`mgmt.accounts_claim`）按本次请求的令牌计算；令牌 `sub` 是 UUID 时调用 API 另带 `http.user_header` 头（只记审计）。
-- 经营管理查询不保存共用的 U8 登录，每次调用经 `mgmt.person_proxy`（部署方自行运行的身份绑定服务）以调用者本人绑定的 U8 操作员执行。
+- 经营管理查询和通用读取都不保存共用的 U8 登录，每次调用经顶层 `person_proxy`（部署方自行运行的身份绑定服务）以调用者本人绑定的 U8 操作员执行。
 - 协议、连接限制、令牌校验和身份绑定服务的接口见 [MCP](mcp.md)「托管（HTTP 方式，多人共用）」「身份绑定服务」。
 
-| `mgmt.person_proxy` 的键 | 说明 |
+| `person_proxy` 的键 | 说明 |
 | --- | --- |
 | `url` | 必填。身份绑定服务的地址，原样使用。规则同 `base_url`（`allow_insecure_http` 也放宽它，例如同一容器网络中的 `http://binding:8000/v1/bindings/as-person`） |
 | `token_file` | 必填。本服务调用身份绑定服务的服务令牌文件（权限要求同其他密钥文件），每次调用重新读取，可在线轮换 |
 | `timeout_s` | 可选，1 到 600 秒，缺省同顶层 `timeout_s` |
+| `accounts` | 可选，通用读取工具可查的账套，1 到 12 个不重复的三位账套号；不写则不提供通用读取工具。只有一个账套时工具的 `acc` 可省略，多个时必填（`u8_describe` 总可省略，只有查字段才要） |
 
 在 API 的信任配置中为这类用户令牌单独设一项（`mgmt_claim`、`accounts_claim`），不要给机器客户端加 `mgmt_claim`。
