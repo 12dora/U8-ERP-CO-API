@@ -20,7 +20,7 @@ namespace U8Co
 
     // 销售发票制单的收入科目改写（arap/voucher 的 income_accounts = {发票表体 SaleBillVouchs.AutoID: 科目编码}）：
     // 该表体行拼出的收入（贷方）分录用给的科目，不查对方科目设置；税金、往来分录不改。科目照常校验（存在、末级、未封存、
-    // 不核算外币，辅助项按科目要求从单据取，取不到 409 并点名该行）；合并（bYPzKMHB）按改写后的科目分组。
+    // 不核算外币，辅助项按科目要求从单据取，取不到 409 并点名该行）；本单内合并（ArapVoucherPlan.MergeOption，销售发票总合并）按改写后的科目分组。
     // 给的行不属于本次制单的发票 400（field income_accounts.<AutoID>）。不猜科目：没给的行照旧按 U8 规则取。
     internal static class ArapVoucherIncome
     {
@@ -72,7 +72,7 @@ namespace U8Co
             return map;
         }
 
-        static int LineId(string key)
+        internal static int LineId(string key)
         {
             int id;
             if (key == null || key.Length == 0 || key.Length > 10 || key[0] == '0')

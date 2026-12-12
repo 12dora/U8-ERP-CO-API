@@ -14,6 +14,7 @@ from u8co_api.co_idem import idempotency_openapi
 from u8co_api.co_meta import META_ACTION, register_meta  # 字段元数据
 from u8co_api.co_models import CoHealthOut, ErrorBody
 from u8co_api.co_routes_ai import AI_ROUTES  # 档案名称解析、幂等结果查询
+from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定（幂等台账）
 from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单、取消制单
@@ -77,6 +78,7 @@ POST_ROUTES = (
     + GL_TRANSFER_ROUTES
     + GL_NET_ROUTES
     + AI_ROUTES
+    + IDEM_STATUS_ROUTES
     + LOOKUP_ROUTES
     + COMPAT_ROUTES
     + IC_WRITE_ROUTES

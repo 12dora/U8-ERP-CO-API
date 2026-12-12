@@ -13,7 +13,7 @@ namespace U8Co
             return Saved(ctx, kind, id, what, null);
         }
 
-        // want 非空（新增）：另核对每行的替代料、定位符与请求相同，不同 409（版本已建成，带上 BomId）。
+        // want 非空（新增）：另核对每行的替代料、定位符与请求相同；版本已建成，不同按结果未知报 504（带上 BomId）。
         // 修改在 BomEdit.Confirm 里已整行核对过（含替代料、定位符），传 null。
         public static ApiResult Saved(WorkContext ctx, VoucherKind kind, int id, string what, BomAsk want)
         {
@@ -42,8 +42,7 @@ namespace U8Co
             }
             if (!same)
             {
-                throw new BridgeException(409, "state_mismatch",
-                    "已" + what + "物料清单（BomId " + BomReq.Num(id) + "），但回读的替代料或定位符与请求不符");
+                throw CommitReadback.Mismatch("物料清单（BomId " + BomReq.Num(id) + "）的替代料或定位符与请求不符");
             }
             return ApiResult.Ok(body);
         }
@@ -98,7 +97,7 @@ namespace U8Co
                 return new BridgeException(504, "outcome_unknown",
                     "U8 " + what + "调用异常，结果未知，BomId " + BomReq.Num(id) + (text.Length > 0 ? "：" + text : ""));
             }
-            return new BridgeException(409, "state_mismatch", "U8 返回成功但回读与" + what + "结果不符");
+            return CommitReadback.Mismatch("与" + what + "结果不符");
         }
     }
 }

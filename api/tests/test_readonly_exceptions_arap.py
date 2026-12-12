@@ -2,8 +2,8 @@
 
 op 是 writeoff 时 voucher 必须写且是 ar_receipt 或 ap_payment（制单 op=voucher 见 test_readonly_exceptions_arap_voucher）；
 operators 或 callers 恰好一个。路径须恰为
-arap/writeoff、写入分类是 (arap, writeoff)、请求体 receipt.type 须等于 voucher；自动核销 writeoff/auto、
-取消核销 writeoff/cancel 和其它 arap 路由不能开放。与桥 ReadOnlyExceptionArapSelfTest 同一组用例。假桥，不访问网络。
+arap/writeoff、写入分类是 (arap, writeoff)、请求体 receipt.type 须等于 voucher；自动核销 writeoff/auto 和其它 arap 路由不能开放；
+取消核销 op=writeoff_cancel 见 test_readonly_exceptions_arap_cancel，writeoff 规则不连带放行它。与桥 ReadOnlyExceptionArapSelfTest 同一组用例。假桥，不访问网络。
 """
 
 from __future__ import annotations
@@ -43,10 +43,12 @@ def _ask(voucher: str = _AR, **extra) -> dict:
 
 
 def test_arap_registry_is_closed() -> None:
-    assert ARAP_OPS == ("writeoff", "voucher")
+    assert ARAP_OPS == ("writeoff", "voucher", "writeoff_cancel", "voucher_redo")
     assert ARAP_VOUCHERS == (_AR, _AP)
     assert caller_allowed("arap", "writeoff")
     assert caller_allowed("arap", "voucher")
+    assert caller_allowed("arap", "writeoff_cancel")
+    assert caller_allowed("arap", "voucher_redo")
     assert not caller_allowed("arap", "voucher/delete")
 
 

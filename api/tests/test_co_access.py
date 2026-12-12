@@ -28,6 +28,7 @@ from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
 from u8co_api.co_routes_notes_read import NOTES_READ_ROUTES  # 票据读取
 from u8co_api.co_routes_notes_reg import NOTES_REG_ROUTES  # 应收票据登记、删除
 from u8co_api.co_routes_ai import AI_ROUTES  # 档案名称解析、幂等结果查询
+from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定
 from u8co_api.co_routes_openings import OPENING_ROUTES  # 采购期初记账
 from u8co_api.co_routes_gl_arc import GL_ARC_ROUTES
 from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限
@@ -124,6 +125,7 @@ _READS = (
     # 档案名称解析、幂等结果查询。
     ("/v1/co/archives/resolve", _auth(items=[{"archive": "customer", "q": "客户甲"}])),
     ("/v1/co/idempotency/get", _auth(path="/v1/co/vouchers/create", key="order-1")),
+    ("/v1/co/idempotency/status", _auth(key="order-1", route="/v1/co/vouchers/create")),
     # 字段标签、单据查询、批量读取单据和档案。
     ("/v1/co/meta/fields", _auth(type="sale_order")),
     ("/v1/co/vouchers/search", _auth(type="sale_order", code_like="SO")),
@@ -189,6 +191,7 @@ _WRITES = (
     ("/v1/co/arap/writeoff/auto", _auth(flag="AR", partner="C001")),
     ("/v1/co/arap/voucher", _auth(flag="AR", type="sale_invoice", id=1)),
     ("/v1/co/arap/voucher/delete", _auth(flag="AR", pz_id="AR0000000000001")),
+    ("/v1/co/arap/voucher/redo", _auth(flag="AR", type="sale_invoice", pz_id="AR0000000000001")),  # 应收凭证重做
     # 应收应付处理（汇兑损益只对测试账套开放，权限分级与其他写路由相同）。
     *((path, _auth(**body)) for path, body in ARAP_BATCH_WRITES),
     ("/v1/co/openings/post", _auth(module="pu", action="post")),  # 采购期初记账
@@ -261,6 +264,7 @@ _ALL.update({route.path: route for route in OPENING_ROUTES})
 _ALL.update({route.path: route for route in PERIOD_ROUTES})
 _ALL.update({route.path: route for route in IA_ROUTES})
 _ALL.update({route.path: route for route in AI_ROUTES})
+_ALL.update({route.path: route for route in IDEM_STATUS_ROUTES})
 _ALL.update({route.path: route for route in LOOKUP_ROUTES})
 _ALL.update({route.path: route for route in IC_WRITE_ROUTES})
 _ALL.update({route.path: route for route in PERM_ROUTES})

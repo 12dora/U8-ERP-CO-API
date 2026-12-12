@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 
 from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, DailyFileHandler
 from u8co_api.co_stats_capture import audit_fields, record_usage
+from u8co_api.http import UNEXPECTED_MESSAGE, note_reason
 
 _LOGGER = "u8co.audit"
 
@@ -73,6 +74,10 @@ def install_audit(app: FastAPI) -> None:
             response = await call_next(request)
             status = response.status_code
             return response
+        except Exception:
+            # 未处理的异常：500 响应由最外层的处理器生成，晚于这里写审计，先把同一条消息记下。
+            note_reason(request, UNEXPECTED_MESSAGE)
+            raise
         finally:
             took = int((time.perf_counter() - started) * 1000)
             write_audit(request, status, took)
@@ -103,6 +108,8 @@ def write_audit(request: Request, status: int, took_ms: int) -> None:
         "op": getattr(request.state, "write_op", None),
         # 调桥的结果：ok 或错误码（含本服务按写入策略拒绝的码）；没走到桥也没被策略拒绝时为 null。
         "outcome": getattr(request.state, "outcome", None),
+        # 非 2xx 时调用方收到的错误消息（与错误体的 message 相同，http.note_reason 统一记，最多 500 字符）；2xx 为 null。
+        "reason": getattr(request.state, "audit_reason", None) if status >= 300 else None,
         # 只读例外放行：与 outcome 独立。桥返回错误或策略拒绝时仍为 true。
         "read_only_exception": getattr(request.state, "read_only_exception", False) is True,
         # 命中的只读例外种类：operator（按操作员的行）或 caller（按调用系统的行）；没有命中为 null。

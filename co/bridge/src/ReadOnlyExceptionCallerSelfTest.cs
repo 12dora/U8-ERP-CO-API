@@ -7,7 +7,7 @@ namespace U8Co
 {
     // --selftest 的只读例外 callers 规则（按调用系统放行，由 ReadOnlyGateSelfTest 调用）：
     // 配置：operators 与 callers 恰好一个（两个都写、都不写报错），callers 只用于 type=vouchers 的 CallerOps（create、update、
-    // close、verify、arap_verify、generate、delete、change），archives、head_fix、so_defines、tax_fix 写 callers 报错，callers 须是信任项 name（不能是 sha256）。
+    // close、verify、arap_verify、generate、generate_return、delete、change），archives、head_fix、so_defines、tax_fix 写 callers 报错，callers 须是信任项 name（不能是 sha256）。
     // 闸门：请求体 caller_trust（API 已验签的信任项 name，IdemReq.TrustField）在 callers 里时任何操作员都放行该对，caller
     // （幂等与审计标识）换成 sha256 摘要也一样；信任项不对、大小写不同、不带 caller_trust（只有 caller「app-a:…」也不算，
     // 旧版 API 即如此）、档案路由、别的单据对、应收审核 arap_verify 都 403；caller_trust 不合写法 400。审计 read_only_match
@@ -45,7 +45,7 @@ namespace U8Co
         static void CheckParse()
         {
             string[] ro = new string[] { Listed };
-            Expect("roc caller ops", ConfigRulesReadOnly.CallerOps.Length == 8 && HasCallerOps());
+            Expect("roc caller ops", ConfigRulesReadOnly.CallerOps.Length == 9 && HasCallerOps());
             ReadOnlyExceptionRule[] rules = ReadOnlyExceptionSelfTest.Parse(Rule("create", So), ro);
             Expect("roc parse", rules.Length == 1 && rules[0].Operators == null && rules[0].Callers.Length == 1
                 && rules[0].Callers[0] == App && rules[0].Voucher == So);
@@ -53,7 +53,7 @@ namespace U8Co
 
         static bool HasCallerOps()
         {
-            string[] want = new string[] { "create", "update", "close", "verify", "arap_verify", "generate", "delete", "change" };
+            string[] want = new string[] { "create", "update", "close", "verify", "arap_verify", "generate", "generate_return", "delete", "change" };
             for (int i = 0; i < want.Length; i++)
             {
                 if (Array.IndexOf(ConfigRulesReadOnly.CallerOps, want[i]) < 0)

@@ -33,6 +33,8 @@ namespace U8Co
             map.Add(GlFxReq.Path, GlFx.Run);
             // 总账选项修改（GlOptions，只对测试账套开放）。
             map.Add(GlOptionsReq.Path, GlOptions.Run);
+            // 应收 / 应付凭证重做（ArapVoucherRedo，销售发票生成的凭证原号重拼）。
+            map.Add(Requests.ArapVoucherRedoPath, ArapVoucherRedo.Run);
             // 兼容性自检 compat/check（CompatRoute，读路由，限账套主管）。
             map.Add(CompatRoute.CheckPath, CompatRoute.Check);
         }

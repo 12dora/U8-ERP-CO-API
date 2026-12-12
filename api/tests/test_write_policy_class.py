@@ -47,6 +47,36 @@ def test_read_routes_do_not_classify(route: str) -> None:
         ("gl/vouchers/post", {}, ("gl", "post")),
         ("gl/vouchers/sign", {}, ("gl", "other")),
         ("archives/update", {"archive": "customer"}, ("archives", "update")),
+        ("vouchers/position_clear", {"type": "other_out", "id": 1}, ("other_out", "position_clear")),
+        ("arap/writeoff/auto", {}, ("arap", "writeoff")),
+        ("arap/writeoff/cancel", {}, ("arap", "writeoff_cancel")),
+        ("arap/voucher/delete", {}, ("arap", "other")),
+        ("arap/voucher/redo", {"flag": "AR", "type": "sale_invoice"}, ("arap", "voucher_redo")),
+        ("arap/process/cancel", {}, ("arap", "other")),
+        ("arap/process/voucher", {}, ("arap", "voucher")),
+        ("arap/bad_debt", {"action": "occur"}, ("arap", "process")),
+        ("notes/process", {}, ("notes", "process")),
+        ("openings/post", {"action": "unpost"}, ("openings", "other")),
+        ("openings/arap", {"action": "verify"}, ("openings", "verify")),
+        ("periods/close", {"action": "reopen"}, ("periods", "open")),
+        ("ia/post", {"action": "post"}, ("ia", "post")),
+        ("ia/period_end", {"action": "run"}, ("ia", "close")),
+        ("ia/period_end", {"action": "bogus"}, ("ia", "other")),
+        ("ia/voucher", {"month": 9}, ("ia", "voucher")),
+        ("ia/voucher/delete", {"pz_id": "2026IA0000000000001"}, ("ia", "other")),
+    ],
+)
+def test_type_and_op(route: str, payload: dict, expected: tuple[str, str]) -> None:
+    info = classify("co:" + route, {"acc": "801", "operator": "op001", **payload})
+    assert info is not None
+    assert (info.type, info.op) == expected
+    assert (info.acc, info.operator) == ("801", "op001")
+
+
+# 客户主数据专用写入（客户业务员、字段、地址、开票公司）各有自己的 op。
+@pytest.mark.parametrize(
+    ("route", "payload", "expected"),
+    [
         ("archives/customer_person", {"code": "C900001", "person": "P900011"}, ("archives", "customer_person")),
         ("archives/customer_fields", {"code": "C900001", "fields": {}}, ("archives", "customer_fields")),
         ("archives/customer_address", {"code": "C900001", "address": "1"}, ("archives", "customer_address")),
@@ -68,27 +98,10 @@ def test_read_routes_do_not_classify(route: str) -> None:
         ),
         ("archives/customer_invoice_company", {"code": "C900001:C900002"}, ("archives", "customer_invoice_company")),
         ("archives/person_salesperson", {"code": "P900011"}, ("archives", "person_salesperson")),
-        ("vouchers/position_clear", {"type": "other_out", "id": 1}, ("other_out", "position_clear")),
-        ("arap/writeoff/auto", {}, ("arap", "writeoff")),
-        ("arap/writeoff/cancel", {}, ("arap", "other")),
-        ("arap/process/voucher", {}, ("arap", "voucher")),
-        ("arap/bad_debt", {"action": "occur"}, ("arap", "process")),
-        ("notes/process", {}, ("notes", "process")),
-        ("openings/post", {"action": "unpost"}, ("openings", "other")),
-        ("openings/arap", {"action": "verify"}, ("openings", "verify")),
-        ("periods/close", {"action": "reopen"}, ("periods", "open")),
-        ("ia/post", {"action": "post"}, ("ia", "post")),
-        ("ia/period_end", {"action": "run"}, ("ia", "close")),
-        ("ia/period_end", {"action": "bogus"}, ("ia", "other")),
-        ("ia/voucher", {"month": 9}, ("ia", "voucher")),
-        ("ia/voucher/delete", {"pz_id": "2026IA0000000000001"}, ("ia", "other")),
     ],
 )
-def test_type_and_op(route: str, payload: dict, expected: tuple[str, str]) -> None:
-    info = classify("co:" + route, {"acc": "801", "operator": "op001", **payload})
-    assert info is not None
-    assert (info.type, info.op) == expected
-    assert (info.acc, info.operator) == ("801", "op001")
+def test_customer_archive_ops(route: str, payload: dict, expected: tuple[str, str]) -> None:
+    test_type_and_op(route, payload, expected)
 
 
 # 第三波新写入各有自己的 op：放行 update 等不连带放行。

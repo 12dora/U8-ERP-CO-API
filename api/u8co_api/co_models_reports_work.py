@@ -94,3 +94,8 @@ class OptionsOut(BaseModel):
         description="每个选项一项：name、id、caption、type、value、default（原始文本）、visible、enabled；"
         "口令、密钥类 value、default 为 null 并标 redacted",
     )
+    writeoff_by_line: bool | None = Field(
+        None,
+        description="仅 sys_id 为 AR、AP：核销方式为按行核销（应收 iGatherVertStyle、应付 iDealVertStyle 为 3），"
+        "arap/writeoff 的 line_id 按行落账；false 时只收与按行先后分摊相同的按行项。按当前选项，不看 fiscal_year、names",
+    )

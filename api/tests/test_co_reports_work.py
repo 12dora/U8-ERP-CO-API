@@ -157,6 +157,17 @@ def test_options_response_keeps_redaction() -> None:
     assert (items[1]["value"], items[1]["default"], items[1]["redacted"]) == (None, None, True)
 
 
+def test_options_response_passes_writeoff_by_line() -> None:
+    class _ByLine(_WorkBridge):
+        def call(self, path: str, payload: dict) -> dict:
+            got = super().call(path, payload)
+            return dict(got, sys_id="AR", writeoff_by_line=True)
+
+    body = _client(_ByLine()).post(_OPTIONS, json=_auth(sys_id="AR")).json()
+    assert body["writeoff_by_line"] is True
+    assert OptionsOut(ok=True, sys_id="GL").model_dump()["writeoff_by_line"] is None
+
+
 def test_docs_state_the_rules() -> None:
     assert "核销批次" in PENDING_DOC and len(PENDING_DOC) <= 200
     assert "口令" in OPTIONS_DOC and len(OPTIONS_DOC) <= 200

@@ -9,7 +9,8 @@ namespace U8Co
     // type：单据类路由（vouchers/*、workflow/*、旧版审核路由）取单据类型名；不带 type 的路由族用族名：
     // gl、archives、arap、notes、openings、periods、ia。
     // op：封闭词表 Ops。按 action 区分的路由逐值映射（"值=op"），未知或缺少的 action 记 other（之后的字段校验照旧 400）。
-    // 取消类操作（取消核销、取消制单、取消处理、取消汇兑损益、取消记账）一律记 other，放行 writeoff / voucher / process / post 不连带放行取消。
+    // 取消类操作（取消制单、取消处理、取消汇兑损益、取消记账）一律记 other，放行 writeoff / voucher / process / post 不连带放行取消；
+    // 取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，放行 writeoff、other 都不连带放行它。
     // WriteGate 的每条写路由都要在这里登记一行，--selftest（WriteClassSelfTest）逐条核对。
     internal static class WriteClass
     {
@@ -114,14 +115,15 @@ namespace U8Co
         // 应收 / 应付（type arap）与票据（type notes）。
         static void AddArap(Dictionary<string, Rule> map)
         {
-            // 核销、自动核销记 writeoff；取消核销 other。
+            // 核销、自动核销记 writeoff；取消核销记 writeoff_cancel（独立 op）。
             Add(map, Requests.WriteoffPath, "arap", "writeoff");
             Add(map, Requests.WriteoffAutoPath, "arap", "writeoff");
-            Add(map, Requests.WriteoffCancelPath, "arap", "other");
-            // 制单、处理制单记 voucher；取消制单 other。
+            Add(map, Requests.WriteoffCancelPath, "arap", "writeoff_cancel");
+            // 制单、处理制单记 voucher；取消制单 other；凭证重做记 voucher_redo（独立 op，放行 voucher 不连带放行）。
             Add(map, Requests.ArapVoucherPath, "arap", "voucher");
             Add(map, ArapProcVoucherReq.Path, "arap", "voucher");
             Add(map, Requests.ArapVoucherDropPath, "arap", "other");
+            Add(map, Requests.ArapVoucherRedoPath, "arap", "voucher_redo");
             // 并账、转账、红票对冲、汇兑损益、坏账处理记 process；取消处理、取消汇兑损益 other。
             Add(map, ArapMergeReq.Path, "arap", "process");
             Add(map, Requests.TransferPath, "arap", "process");

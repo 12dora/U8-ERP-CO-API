@@ -47,6 +47,12 @@ namespace U8Co
         public string Default = "";
         // 收入行的科目是调用方 income_accounts 给的。
         public bool Overridden;
+        // 销售发票：这一行来自哪一行发票表体（SaleBillVouchs.AutoID；往来行取往来明细的 iBVid，收入、税金行取表体行），
+        // 按行摘要 line_digests 用（ArapVoucherLineDigest）；其余单据、取不到时为空。
+        public string Src = "";
+        // 发票的收入 / 采购分录：该行表体的数量（销售 iQuantity、采购 iPBVQuantity）；税金、往来、结算、应收应付单的行为 0。
+        // 只在最终科目有计量单位时写进分录（ArapVoucherLines.Row）。
+        public decimal Qty;
     }
 
     // 一张单据：表头（带锁读出）、原始往来明细（cProcStyle = cVouchType）、制单参数。
@@ -103,6 +109,8 @@ namespace U8Co
         public Dictionary<string, int> ByAccount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         // 受控科目（code.cother 非空）的分录号：U8 制单的这些行 bvalueedit=0。
         public List<int> Controlled = new List<int>();
+        // 受控科目分录号 → 科目的 cother（回写 ccodecontrol，ArapVoucherParity.Role）。
+        public Dictionary<int, string> Controls = new Dictionary<int, string>();
         public string MakingSystem = "";
         // 销售发票的收入分录与表体行的对应（ArapVoucherIncome.Remember），预演和响应的 income_lines。
         public List<IncomeLine> Income = new List<IncomeLine>();

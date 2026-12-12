@@ -17,11 +17,12 @@ INFRA = (
     "Crypto.cs",
     "Dispatch.cs",
     "DispatchRoutes.cs",  # 写闸门自检用的路由表访问器
-    "DispatchMore.cs",  # Dispatch.Handle 的后段分派：每个请求都先经它（库存期初、退货申请单），返回 null 再走路由表
+    "DispatchMore.cs",  # Dispatch.Handle 的前段：每个请求都先经它（跨月检查闸门、按类型前段分派），返回 null 再走路由表
     "DispatchFixes.cs",  # Dispatch.Handle 路由表的受控 SQL 单据表头修正段（head_fix、so_defines 的登记）
     "DispatchViews.cs",  # Dispatch 路由表的显示模板段（vouchers/view、meta/view 的登记）
     "DispatchLedger.cs",  # Dispatch 路由表的账务处理段（坏账、期初、月末结账、存货核算、自动转账的登记）
     "DocLocks.cs",
+    "DocMonthGate.cs",  # 写入策略 sameMonth 闸门：每个写任务在处理函数之前都经过它
     "DomRows*.cs",
     # 预演：每个写任务都经 DryRunRun.Run、DryRunReq（ParseNew）、DryRun.End，不只是预演时。其余 DryRun* 只在预演时起作用。
     "DryRun.cs",

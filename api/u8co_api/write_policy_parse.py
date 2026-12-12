@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from u8co_api.write_policy_month import MODES, TYPES, MonthRule, SameMonth
+
 # 操作词表（封闭），与桥 WritePolicySnapshot.OpNames 相同。规则里另可写 "*"。
 OP_NAMES = (
     "create", "update", "delete", "verify", "unverify", "close", "open", "generate", "lock", "unlock",
@@ -24,12 +26,14 @@ OP_NAMES = (
     "compact", "options",  # 凭证整理、总账选项修改（type gl）
     "estimate_cost",  # 存货核算暂估成本录入（type ia）
     "tax_fix",  # 销售发票行税额拆分修正（type sale_invoice）
+    "writeoff_cancel",  # 取消核销（type arap，路由 arap/writeoff/cancel）
+    "voucher_redo",  # 应收凭证重做（type arap，路由 arap/voucher/redo）
 )  # fmt: skip
 
 _TOP_KEYS = frozenset(
     (
         "comment", "version", "reloadSeconds", "freeze", "windows",
-        "denyDates", "license", "defaults", "unlisted", "accounts",
+        "denyDates", "license", "defaults", "unlisted", "accounts", "sameMonth",
     )  # fmt: skip
 )
 _FREEZE_KEYS = frozenset(("comment", "global", "accounts", "reason"))
@@ -39,6 +43,8 @@ _QUOTA_KEYS = frozenset(("comment", "writesPerMinute", "writesPerDay", "maxLines
 _ACCOUNT_KEYS = frozenset(("comment", "operators", "quotas", "allow"))
 _OPERATOR_KEYS = frozenset(("comment", "allow", "deny"))
 _RULE_KEYS = frozenset(("comment", "type", "ops"))
+_MONTH_KEYS = frozenset(("comment", "rules"))
+_MONTH_ROW_KEYS = frozenset(("comment", "acc", "type", "op", "mode"))
 _LICENSE_STATES = frozenset(("near", "full", "unknown"))
 _DAYS = re.compile(r"^[1-7](?:-[1-7])?(?:,[1-7](?:-[1-7])?)*\Z")
 _CLOCK = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])\Z")
@@ -128,6 +134,8 @@ class Snapshot:
     defaults: Limits = Limits()
     unlisted_allow: bool = False
     accounts: dict[str, Account] = field(default_factory=dict)
+    # sameMonth 段；没写为 None（不判断）。
+    same_month: SameMonth | None = None
 
     def account(self, acc: str) -> Account | None:
         return self.accounts.get(acc)
@@ -169,6 +177,7 @@ def parse(text: str, loaded_at: datetime) -> Snapshot:
         defaults=defaults,
         unlisted_allow=_unlisted(data),
         accounts=_account_map(data, defaults),
+        same_month=_same_month(data),
     )
 
 
@@ -299,6 +308,43 @@ def _ops(rule: dict, at: str) -> frozenset[str]:
         if op != "*" and op not in OP_NAMES:
             raise PolicyError(f"{at} 含未知操作 '{op}'；可用：* 或 " + "、".join(OP_NAMES))
     return frozenset(ops)
+
+
+def _same_month(data: dict) -> SameMonth | None:
+    # sameMonth：{rules: [{acc, type, op, mode}]}；同一 (acc, type, op) 出现两次整份无效。
+    if "sameMonth" not in data:
+        return None
+    sec = _object(data["sameMonth"], "sameMonth")
+    _keys(sec, _MONTH_KEYS, "sameMonth")
+    if "rules" not in sec:
+        raise PolicyError("缺少 sameMonth.rules")
+    found: list[MonthRule] = []
+    seen: set[tuple[str, str, str]] = set()
+    for index, raw in enumerate(_list(sec["rules"], "sameMonth.rules")):
+        rule = _month_rule(raw, f"sameMonth.rules[{index}]")
+        if (rule.acc, rule.type, rule.op) in seen:
+            raise PolicyError(f"sameMonth.rules[{index}] 与前面的行重复（acc、type、op 相同）")
+        seen.add((rule.acc, rule.type, rule.op))
+        found.append(rule)
+    return SameMonth(tuple(found))
+
+
+def _month_rule(raw: object, at: str) -> MonthRule:
+    row = _object(raw, at)
+    _keys(row, _MONTH_ROW_KEYS, at)
+    acc = _need(row, "acc", at + ".acc")
+    if acc != "*" and not _ACC.fullmatch(acc):
+        raise PolicyError(f"{at}.acc 必须是 \"*\" 或 3 位数字的账套号：'{acc}'")
+    type_ = _need(row, "type", at + ".type")
+    if type_ not in TYPES:
+        raise PolicyError(f"{at}.type 必须是有单据日期的类型：'{type_}'；可用：" + "、".join(TYPES))
+    op = _need(row, "op", at + ".op")
+    if op != "*" and op not in OP_NAMES:
+        raise PolicyError(f"{at}.op 含未知操作 '{op}'；可用：* 或 " + "、".join(OP_NAMES))
+    mode = _need(row, "mode", at + ".mode")
+    if mode not in MODES:
+        raise PolicyError(f"{at}.mode 只能是 off、warn、block：'{mode}'")
+    return MonthRule(acc, type_, op, mode)
 
 
 def _clock(text: str, at: str) -> int:

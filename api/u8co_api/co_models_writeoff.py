@@ -32,7 +32,7 @@ _BILLS = frozenset({"ar_bill", "ap_bill"})
 WRITEOFF_SUMMARY = "应收 / 应付核销"
 WRITEOFF_HELP = (
     "用收（付）款单的一行对若干张销售发票、应收单（采购发票、应付单）核销，返回核销号 cancel_no。"
-    "收付款单须已审核且有未核销余额，核销按整张单据进行，核销日期取登录日期 date。"
+    "收付款单须已审核且有未核销余额；整张项由 U8 按行先后分摊，按行项（line_id）落在该行；核销日期取登录日期 date。"
 )
 
 CANCEL_SUMMARY = "取消应收 / 应付核销"
@@ -61,7 +61,9 @@ class WriteoffItemIn(BaseModel):
         None,
         gt=0,
         le=_ID_MAX,
-        description="发票表体行，只校验属于该发票；省略即按整张核销。同一张发票的各项合并成一项，U8 按行先后分摊。应收单、应付单不能带",
+        description="发票表体行（往来明细 iBVid），金额落在该行，不超过该行余额；省略即按整张核销（U8 按行先后分摊）。"
+        "账套核销方式不是按行核销（reports/options 的 writeoff_by_line 为 false）时只收与按行先后分摊相同的按行项，"
+        "否则 409。同一张发票不能既有整张项又有按行项。应收单、应付单不能带",
     )
     amount: float = Field(
         ..., gt=0, le=_AMOUNT_MAX, allow_inf_nan=False, strict=True, description="本次核销金额（原币，即收付款单的币种），最多两位小数"
@@ -84,7 +86,7 @@ class WriteoffItemIn(BaseModel):
 class CoWriteoffIn(CoAuth):
     receipt: WriteoffReceiptIn = Field(..., description="收付款单及其一行")
     items: list[WriteoffItemIn] = Field(
-        ..., min_length=1, max_length=_MAX_ITEMS, description="被核销的单据（或单据行），1 到 50 项；同一张单据合并成一项"
+        ..., min_length=1, max_length=_MAX_ITEMS, description="被核销的单据（或单据行），1 到 50 项；响应里同一张单据一项"
     )
     dry_run: DryRunFlag = False
 
@@ -100,6 +102,11 @@ class CoWriteoffIn(CoAuth):
             if key in seen:
                 raise ValueError("items 里有重复的单据行")
             seen.add(key)
+            whole = (item.type, item.id, None)
+            if (item.line_id is None and any(k[:2] == whole[:2] and k[2] is not None for k in seen)) or (
+                item.line_id is not None and whole in seen
+            ):
+                raise ValueError("同一张单据不能既按整张又按行核销")
         return self
 
     def audit_ref(self) -> str:
@@ -134,7 +141,7 @@ class WriteoffItemOut(BaseModel):
     code: str | None = Field(None, description="单据号")
     amount: float = Field(description="本次核销金额（同一张单据合并后的合计）")
     remaining: float = Field(description="核销时：整张单据核销后的未核销余额；取消时：该行取消后的未核销余额")
-    lines: list[WriteoffLineOut] | None = Field(None, description="核销时，发票各行实际核销的金额（U8 按行先后分摊）")
+    lines: list[WriteoffLineOut] | None = Field(None, description="核销时，发票各行实际核销的金额（按行项落在所给的行，整张项 U8 按行先后分摊）")
 
 
 class CoWriteoffOut(BaseModel):

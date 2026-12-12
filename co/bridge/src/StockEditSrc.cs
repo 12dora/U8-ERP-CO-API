@@ -32,7 +32,16 @@ namespace U8Co
             // 销售出库单表头扩展自定义项 chdefineN（rdrecord32_extradefine）：不进 DOM，Update 之后同一事务写入并回读。
             Dictionary<string, object> extra = SaleEditMore.SplitExtra(kind, head, null);
             RefuseStockExtra(source, extra);
-            if (kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单")
+            // 改单号（CodeKeep，只收来源为发货单的销售出库单）：从表头拆出，不进 SrcField 名单。
+            CodeKeepAsk keep = CodeKeep.Take(kind, id, head, out head);
+            RefuseStockCode(source, keep);
+            CodeKeep.Peek(ctx.Conn, keep);
+            if (CodeKeep.NoOp(keep, OtherChange(head, lines, extra)))
+            {
+                // 只给了与现在相同的单号：不调用 U8，直接回读（已审核的单据同样 200）。
+                return AfterSaved(ctx, kind, id);
+            }
+            if (PurchaseFromStock(kind, source))
             {
                 // 来源库存（以及其他来源的拒绝口径）保持原有的修改路径。
                 return StockEdit.Update(ctx, kind, id, head, lines);
@@ -43,6 +52,7 @@ namespace U8Co
                 return SaleOutStock(ctx, kind, id, before, head, lines);
             }
             Gate(ctx, kind, id, before, source);
+            CodeKeep.Gate(ctx.Conn, keep);
             EditReq req = new EditReq();
             req.Kind = kind;
             req.Id = id;
@@ -50,6 +60,7 @@ namespace U8Co
             req.Head = head;
             req.Lines = lines;
             req.QtyLocked = kind.Name == "product_in" && MfgGen.IsRejectSource(source);
+            req.Keep = keep;
             req.Pins = PinsOf(ctx, req, extra);
             return Save(ctx, req);
         }
@@ -61,7 +72,8 @@ namespace U8Co
             {
                 return null;
             }
-            return SalePins.ForHeadEdit(ctx.Conn, req.Kind.Name, req.Id, extra, req.Head.Count > 0 || req.Lines.Length > 0);
+            bool other = req.Head.Count > 0 || req.Lines.Length > 0 || CodeKeep.Active(req.Keep);
+            return SalePins.ForHeadEdit(ctx.Conn, req.Kind.Name, req.Id, extra, other);
         }
 
         // true：该字段在修改时可写。采购入库按单据来源分两套：meta 给来源库存那一套（更宽），
@@ -94,6 +106,27 @@ namespace U8Co
                 return low == "cmemo" || ArapReq.Span(low, "cdefine", 1, 16);
             }
             return low == "iquantity" || low == "cbmemo" || ArapReq.Span(low, "cdefine", 22, 37);
+        }
+
+        // 采购入库单来源不是采购订单、来料检验单（来源库存等）：走原有的 StockEdit 修改路径。
+        static bool PurchaseFromStock(VoucherKind kind, string source)
+        {
+            return kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单";
+        }
+
+        static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra)
+        {
+            return head.Count > 0 || lines.Length > 0 || extra.Count > 0;
+        }
+
+        // 改单号只收来源为发货单的销售出库单（来源库存的走 StockEdit，不经 CodeKeep）。
+        static void RefuseStockCode(string source, CodeKeepAsk keep)
+        {
+            if (keep != null && source != "发货单")
+            {
+                throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), keep.Spec[1]),
+                    "只有来源为发货单的销售出库单能改单号");
+            }
         }
 
         static void Require(VoucherKind kind)
@@ -188,13 +221,14 @@ namespace U8Co
                 msg = Rows.NewDom();
                 req.Bins = StockPosGuard.BinnedLines(ctx.Conn, req.Kind, req.Id);
                 Dictionary<string, decimal> plan = Apply(ctx.Conn, req, loaded);
+                CodeKeep.ApplyDom(req.Keep, loaded.Head, loaded.Body);
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(req.Kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
                 SrcGuard guard = GuardOf(ctx, req, plan);
-                at.Before = guard.Before;
-                at.After = AfterOf(ctx, req, guard);
+                at.Before = CodeKeep.Before(req.Keep, guard.Before);
+                at.After = CodeKeep.After(ctx.Item, req.Keep, AfterOf(ctx, req, guard));
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, req.Kind, req.Id);
             }
@@ -256,6 +290,8 @@ namespace U8Co
             public HashSet<int> Bins;
             // 销售出库单表头扩展自定义项；没有时 null。
             public SalePins Pins;
+            // 改单号（来源为发货单的销售出库单）；没有时 null。
+            public CodeKeepAsk Keep;
         }
     }
 }

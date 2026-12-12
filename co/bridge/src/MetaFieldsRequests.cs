@@ -16,6 +16,11 @@ namespace U8Co
                 item.SubId = IdemGet.SubOf(IdemGet.Parse(body).Route);
                 return true;
             }
+            // 幂等台账查询：校验键、caller、必填的 route，登录子系统 AS。
+            if (IdemStatus.Apply(body, item, path))
+            {
+                return true;
+            }
             // 字段说明：校验 type / archive / gl、op、source，登录子系统 AS。
             if (path == MetaFieldsReq.Path)
             {

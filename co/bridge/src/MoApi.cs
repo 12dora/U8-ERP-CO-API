@@ -81,7 +81,7 @@ namespace U8Co
                 throw new BridgeException(504, "outcome_unknown",
                     "U8 " + what + "调用异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
             }
-            throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+            throw CommitReadback.Mismatch("状态不符");
         }
 
         // 先按行状态挡住，免得 U8 报「没有资料需要处理」。审批流控制的订单 API 会改走提交，暂不支持。

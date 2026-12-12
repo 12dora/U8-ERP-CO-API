@@ -136,7 +136,7 @@ namespace U8Co
             }
         }
 
-        // 提交后在新连接上回读审核人；读不到按 RefuseAfter 报 409（同 StockCo.Verify）。
+        // 提交后在新连接上回读审核人；读不到或不符按 RefuseAfter 报 504（同 StockCo.Verify）。
         static ApiResult MiscDone(WorkContext ctx, VoucherKind kind, int id, string action,
             List<Dictionary<string, object>> generated)
         {
@@ -178,7 +178,7 @@ namespace U8Co
                 StockCall.RunAt(ctx, co, at);
                 if (Reread(ctx, kind, id) != null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("单据仍在");
                 }
                 return StockMsg.Gone(kind, id);
             }

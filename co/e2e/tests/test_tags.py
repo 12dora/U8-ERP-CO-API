@@ -202,6 +202,7 @@ class CatalogTagTest(unittest.TestCase):
                 "wp-operator-deny",
                 "wp-max-lines",
                 "wp-invalid-keeps-last",
+                "wp-same-month",
                 "wp-tier2-still-test-only",
                 "wp-quota-minute",
                 "ia-post-period-end-live",

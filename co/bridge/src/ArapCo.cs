@@ -237,7 +237,7 @@ namespace U8Co
             }
         }
 
-        // 提交之后的回读：409（状态不符）照抛，其余失败一律 504。
+        // 提交之后的回读：不符（CommitReadback 504）与以前留下的 409 照抛，其余失败一律 504。
         internal static ApiResult AfterCommit(WorkContext ctx, string message, Func<ApiResult> read)
         {
             try
@@ -294,14 +294,14 @@ namespace U8Co
             ArapDoc after = ArapSql.Fresh(ctx, kind, spec, id);
             if (after == null)
             {
-                throw new BridgeException(409, "state_mismatch", "审核状态与操作不一致");
+                throw CommitReadback.Mismatch("读不到单据");
             }
             string verifier = after.Col("verifier");
             if (action == "unverify")
             {
                 if (verifier.Length > 0 || after.Col("verify_date").Length > 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "弃审后审核人仍在");
+                    throw CommitReadback.Mismatch("弃审后审核人仍在");
                 }
             }
             else
@@ -324,7 +324,7 @@ namespace U8Co
                 conn = ctx.OpenFresh();
                 if (ArapSql.Left(conn, kind, spec, doc))
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但单据仍在");
+                    throw CommitReadback.Mismatch("单据仍在");
                 }
             }
             finally

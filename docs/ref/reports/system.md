@@ -29,6 +29,8 @@ POST reports/options
 | `visible`、`enabled` | 界面是否显示、是否可用 |
 | `redacted` | 口令、密钥类选项为 `true`，此时 `value`、`default` 为 `null` |
 
+`sys_id` 为 `AR`、`AP` 时另给 `writeoff_by_line`：核销方式（应收 `iGatherVertStyle`、应付 `iDealVertStyle`）为 3（按行核销）时为 `true`，[`arap/writeoff`](../arap/writeoff.md#writeoff) 的 `line_id` 按行落账；`false` 时只收与按行先后分摊相同的按行项。按当前选项，不受 `fiscal_year`、`names` 影响。
+
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "sys_id": "GL", "names": ["bExampleOption"]}
 ```

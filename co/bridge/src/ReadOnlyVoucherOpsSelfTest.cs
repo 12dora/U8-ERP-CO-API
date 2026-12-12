@@ -10,7 +10,7 @@ namespace U8Co
     // 未登记的 op、archives 用在单据规则上、voucher 用在 archives 规则上都在加载时报错；head_fix、so_defines 可省 voucher。
     // 闸门：每一对只放行列出的操作员、账套、单据类型和自己的路径（含预演），verify 含弃审、不含应收审核，close 不含打开，
     // update 有销售订单、发货单，generate 发货单只认参照销售订单、销售发票只认参照发货单（含多来源 sources）、销售出库单只认
-    // 参照发货单，delete 只有销售订单、发货单（含预演）；
+    // 参照发货单，delete 只有销售订单、发货单、销售出库单（含预演）；
     // 其它单据类型（含销售发票的 vouchers/delete）、vouchers/lock、旧版审核路由仍 403。入队后同样判断。
     // 与 API tests/test_readonly_exceptions_voucher_ops.py 同一组用例。不连库、不建 COM、不登录。
     internal static class ReadOnlyVoucherOpsSelfTest
@@ -34,6 +34,7 @@ namespace U8Co
             CheckPost();
             CheckHealth();
             CheckOperatorCase();
+            ReadOnlyVoucherOpsStockSelfTest.Run();
         }
 
         // 操作员只忽略 ASCII 大小写：opß 与 opss / OPSS、Kelvin 符号 K 与 k 都不相等（与 API ascii_fold 一致）。
@@ -65,12 +66,13 @@ namespace U8Co
 
         static void CheckRegistry()
         {
-            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 11
+            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 12
                 && ReadOnlyVoucherOps.VoucherOf("verify", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("create", Dl) == null
                 && ReadOnlyVoucherOps.VoucherOf(VoucherHeadFix.Op, null) == VoucherHeadFix.Kind
                 && ReadOnlyVoucherOps.VoucherOf("create", null) == null && ReadOnlyVoucherOps.Find("lock") == null
                 && ReadOnlyVoucherOps.VoucherOf("update", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("update", Inv) == null);
             CheckRegistryDelete();
+            CheckRegistryDeleteKinds();
             CheckRegistrySources();
             CheckRegistryChange();
         }
@@ -84,13 +86,19 @@ namespace U8Co
                 && ReadOnlyVoucherOps.VoucherOf(VoucherChange.Op, null) == null);
         }
 
-        // delete 一行：销售订单、发货单两种单据类型，不限生单来源与 action。
+        // delete 一行：销售订单、发货单、销售出库单三种单据类型，不限生单来源与 action。
         static void CheckRegistryDelete()
         {
             ReadOnlyVoucherOps.Row del = ReadOnlyVoucherOps.Find("delete");
-            Expect("rov delete row", del != null && !del.Fixed && del.Kinds.Length == 2 && del.ClassOps.Length == 1
+            Expect("rov delete row", del != null && !del.Fixed && del.Kinds.Length == 3 && del.ClassOps.Length == 1
                 && del.ClassOps[0] == "delete" && del.Actions == null && del.Sources == null);
+        }
+
+        // delete 的单据类型：销售订单、发货单、销售出库单可列，销售发票与省略不行。
+        static void CheckRegistryDeleteKinds()
+        {
             Expect("rov delete kinds", ReadOnlyVoucherOps.VoucherOf("delete", So) == So && ReadOnlyVoucherOps.VoucherOf("delete", Dl) == Dl
+                && ReadOnlyVoucherOps.VoucherOf("delete", Out) == Out
                 && ReadOnlyVoucherOps.VoucherOf("delete", Inv) == null && ReadOnlyVoucherOps.VoucherOf("delete", null) == null);
         }
 
@@ -115,7 +123,7 @@ namespace U8Co
                 new string[] { "verify", Inv }, new string[] { "generate", Inv },
                 new string[] { "delete", So }, new string[] { "delete", Dl },
                 new string[] { "update", Dl }, new string[] { "generate", Out },
-                new string[] { "update", Out }, new string[] { "verify", Out }
+                new string[] { "update", Out }, new string[] { "verify", Out }, new string[] { "delete", Out }
             };
             for (int i = 0; i < pairs.Length; i++)
             {
@@ -171,6 +179,7 @@ namespace U8Co
             CheckPair("update", Out, null);
             CheckPair("verify", Out, "verify");
             CheckPair("verify", Out, "unverify");
+            CheckPair("delete", Out, null);
         }
 
         static void CheckPair(string op, string kind, string action)
@@ -225,7 +234,8 @@ namespace U8Co
             ExpectRefused("rov update out no verify", Cfg("update", Out), verify, Body(verify, Listed, "op009", Out, "verify", false));
             ExpectRefused("rov verify dl no out", Cfg("verify", Dl), verify, Body(verify, Listed, "op009", Out, "verify", false));
             ExpectRefused("rov verify out arap", Cfg("verify", Out), verify, Body(verify, Listed, "op009", Out, "arap_verify", false));
-            // 删除：只开放列出的单据类型；销售发票不在登记表里，配了销售订单不连带放行发货单（含预演），反之亦然。
+            // 删除：只开放列出的单据类型；销售发票不在登记表里，配了销售订单不连带放行发货单（含预演），反之亦然；
+            // 销售出库单与发货单的删除互不连带。
             string delete = Root + "delete";
             BridgeConfig delSo = Cfg("delete", So);
             ExpectRefused("rov delete so no dl", delSo, delete, Body(delete, Listed, "op009", Dl, null, false));
@@ -234,6 +244,9 @@ namespace U8Co
             ExpectRefused("rov delete so no inv dry", delSo, delete, Body(delete, Listed, "op009", Inv, null, true));
             ExpectRefused("rov delete dl no so", Cfg("delete", Dl), delete, Body(delete, Listed, "op009", So, null, false));
             ExpectRefused("rov delete case", delSo, delete, Body(delete, Listed, "op009", "Sale_Order", null, false));
+            ExpectRefused("rov delete out no inv", Cfg("delete", Out), delete, Body(delete, Listed, "op009", Inv, null, false));
+            ExpectRefused("rov delete dl no out", Cfg("delete", Dl), delete, Body(delete, Listed, "op009", Out, null, false));
+            ExpectRefused("rov delete so no out", delSo, delete, Body(delete, Listed, "op009", Out, null, false));
         }
 
         // generate：source_type 省略或为 sale_order 放行，其它来源（含大小写不同、null）拒绝。
@@ -396,7 +409,7 @@ namespace U8Co
             return null;
         }
 
-        static Dictionary<string, object> Rule(string op, string voucher)
+        internal static Dictionary<string, object> Rule(string op, string voucher)
         {
             Dictionary<string, object> rule = ReadOnlyGateSelfTest.RuleDict();
             rule["type"] = "vouchers";
@@ -408,12 +421,12 @@ namespace U8Co
             return rule;
         }
 
-        static void ExpectError(string name, Dictionary<string, object> rule, string text)
+        internal static void ExpectError(string name, Dictionary<string, object> rule, string text)
         {
             ReadOnlyExceptionSelfTest.ExpectError(name, rule, new string[] { Listed }, text);
         }
 
-        static BridgeConfig Cfg(string op, string voucher)
+        internal static BridgeConfig Cfg(string op, string voucher)
         {
             BridgeConfig cfg = ReadOnlyGateSelfTest.CfgEx();
             ReadOnlyExceptionRule rule = new ReadOnlyExceptionRule();
@@ -426,14 +439,14 @@ namespace U8Co
             return cfg;
         }
 
-        static void ExpectAdmit(string name, BridgeConfig cfg, string path, byte[] body)
+        internal static void ExpectAdmit(string name, BridgeConfig cfg, string path, byte[] body)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, path, body, draft);
             Expect(name, code == "bad_request" && draft.Policy == ReadOnlyGate.ExceptionCode);
         }
 
-        static void ExpectRefused(string name, BridgeConfig cfg, string path, byte[] body)
+        internal static void ExpectRefused(string name, BridgeConfig cfg, string path, byte[] body)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, path, body, draft);
@@ -441,7 +454,7 @@ namespace U8Co
         }
 
         // 只带该路由允许的键（Requests.RouteSpecs）；口令故意解不开：放行时在解密处 400，拒绝发生在解密之前。
-        static byte[] Body(string path, string acc, string user, string type, string action, bool dry)
+        internal static byte[] Body(string path, string acc, string user, string type, string action, bool dry)
         {
             Dictionary<string, object> body = Login(acc, user);
             if (type != null)
@@ -473,7 +486,7 @@ namespace U8Co
         }
 
         // source 为 null 时不带 source_type；sources 为 true 时用多来源形状（不带 id）。
-        static byte[] GenBody(string kind, string source, bool sources)
+        internal static byte[] GenBody(string kind, string source, bool sources)
         {
             Dictionary<string, object> body = Login(Listed, "op009");
             body["type"] = kind;
@@ -499,7 +512,7 @@ namespace U8Co
         }
 
         // 显式 "source_type": null（不等于省略）。
-        static byte[] NullSource(string kind)
+        internal static byte[] NullSource(string kind)
         {
             Dictionary<string, object> body = Login(Listed, "op009");
             body["type"] = kind;

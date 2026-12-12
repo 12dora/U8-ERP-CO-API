@@ -51,6 +51,7 @@ _STATUS_BY_CODE = {
     "write_not_allowed": 403,
     "operator_not_allowed": 403,
     "write_limit": 400,
+    "cross_month": 409,  # sameMonth：登录日期与单据日期不在同一个月
     "write_quota": 429,
     "u8_license_hold": 503,
     # 通用报表（reports/uap/*）。report_not_runnable 沿用桥给的 409 或 422。

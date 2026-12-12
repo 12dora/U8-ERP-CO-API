@@ -11,7 +11,7 @@ summary: 收款单、付款单对发票和应收应付单手工核销、取消�
 | [`arap/writeoff/cancel`](#cancel) | 按核销号整批取消一次核销 |
 | [`arap/writeoff/auto`](#auto) | 对一个往来单位按规则配对，一次核掉多行 |
 
-核销按单据整张进行，同 U8 手工核销界面每张发票一行。U8 的核销把每张发票的金额按表体行先后（行主键升序）冲有余额的行，不按调用方给的行落账，所以同一张单据的各项合并成一项，金额相加。
+发票可以整张核销，也可以按行核销（`line_id`，一行即 U8 核销界面里的一个发货单行）。整张核销的金额由 U8 按表体行先后（行主键升序）冲有余额的行；按行核销的金额落在所给的行，只在应收（应付）选项「核销方式」为按行核销的账套上可用，可先用 [`reports/options`](../reports/system.md#options) 的 `writeoff_by_line` 查。
 
 核销得到的处理号（`cancel_no`）形如 `HXAR…` / `HXAP…`，可用 [`reports/arap_writeoffs`](../reports/arap.md) 查询，制单见 [制单](voucher.md)。
 
@@ -46,13 +46,20 @@ POST arap/writeoff
 | `receipt.type` | `ar_receipt` 或 `ap_payment` |
 | `receipt.id` | 收付款单主键（`iID`） |
 | `receipt.line_id` | 收付款单表体行主键（`ID`）。只有一行有未核销余额时可省略，否则 400「请指定 receipt.line_id」 |
-| `items` | 1 到 50 项。收款单只能核销 `sale_invoice`、`ar_bill`，付款单只能核销 `purchase_invoice`、`ap_bill`，否则 400；同一单据行（或同一张单据的整张项）不能重复 |
+| `items` | 1 到 50 项。收款单只能核销 `sale_invoice`、`ar_bill`，付款单只能核销 `purchase_invoice`、`ap_bill`，否则 400；同一单据行（或同一张单据的整张项）不能重复；同一张发票不能既有整张项又有按行项（400） |
 | `items[].id` | 销售发票 `SBVID`、采购发票 `PBVID`、应收单 / 应付单 `Auto_ID` |
-| `items[].line_id` | 可选。发票表体行主键（销售发票 `AutoID`、采购发票 `ID`，即往来明细的 `iBVid`），只校验属于该发票（否则 400「明细行不存在」），不决定金额落在哪一行。省略即按整张核销（推荐）。应收单、应付单按整单核销，带了 400 |
+| `items[].line_id` | 可选。发票表体行主键（销售发票 `AutoID`、采购发票 `ID`，即往来明细的 `iBVid`），须属于该发票（否则 400「明细行不存在」），金额落在该行、不超过该行未核销余额。同一张发票可以给多行，各一项。省略即按整张核销。应收单、应付单按整单核销，带了 400 |
 | `items[].amount` | 本次核销金额（原币），大于 0、不超过 1000000000000、最多两位小数 |
 | `date` | 公共字段，登录日期即核销日期（缺省今天） |
 
-同一张单据的各项（带不同 `line_id`，或整张项与按行项混用）合并成一项，金额相加。按行给 `line_id` 的调用照样可用：单行发票结果不变，多行发票各行合并成整张，U8 按行先后分摊。
+**按行核销**
+
+| 账套核销方式 | 按行项 |
+| --- | --- |
+| 按行核销（`writeoff_by_line` 为 true） | 每行的金额落在该行，行的先后不限。 |
+| 其他 | 只收与按行先后分摊相同的请求：按行主键先后，前面有余额的行都核满才能核后面的行，最后一行可以只核一部分；这时按整张写入。否则 409 `state_mismatch`「该账套核销方式不支持按行核销」。 |
+
+按行项在事务里逐行核对：每行正好减少所给的金额、其余行不动，否则回滚，409 `u8_rejected`「U8 核销后余额不符：…」。
 
 **响应字段**
 
@@ -60,9 +67,9 @@ POST arap/writeoff
 | --- | --- |
 | `cancel_no` | 本次核销号 |
 | `receipt` | `type`、`id`、`line_id`、`code`、`remaining`（该行核销后的余额） |
-| `items` | 每张单据一项（合并后的金额）：`type`、`id`、`code`、`amount`、`remaining`（整张单据核销后的未核销余额） |
+| `items` | 每张单据一项（各行合计）：`type`、`id`、`code`、`amount`、`remaining`（整张单据核销后的未核销余额） |
 | `items[].lines` | 仅发票：各行实际核销的金额和核销后余额，事务里按核销前后余额算出，提交后回读核对 |
-| `items[].line_id` | 金额只落在一行时的那一行（U8 实际落账的行，可能不是请求里给的行）；落在多行时为 `null`，经 HTTP API 时省略该键 |
+| `items[].line_id` | 金额只落在一行时的那一行（实际落账的行）；落在多行时为 `null`，经 HTTP API 时省略该键 |
 
 应收单、应付单没有 `line_id`、`lines`。
 
@@ -86,14 +93,15 @@ POST arap/writeoff
 | 每张单据已应收（应付）审核（有原始往来明细行）、往来单位与收付款单相同 | 409 `state_mismatch` |
 | 收付款单和每张单据不受审批流控制 | 409 `workflow_enabled` |
 | 采购发票没有网络锁 | 409 `state_mismatch` |
-| 每张单据未核销余额（各行之和）不小于合并后的 `amount` | 409「…的核销金额超过未核销余额」；发票没有一行有余额 409「…没有未核销余额」 |
+| 每张单据未核销余额（各行之和）不小于该单据各项金额之和 | 409「…的核销金额超过未核销余额」；发票没有一行有余额 409「…没有未核销余额」 |
+| 按行项：该行未核销余额不小于 `amount`；账套不是按行核销时须与按行先后分摊相同 | 409「…行 <行> 的核销金额超过该行未核销余额」；409「该账套核销方式不支持按行核销」 |
 | `amount` 合计不超过收付款单该行的未核销余额 | 409 `state_mismatch` |
 | 核销日期不早于收付款单和每张单据的日期，也不早于应收（应付）启用日期 | 409 `state_mismatch` |
 | 会计期间存在且该期应收（应付）未结账 | 409；已结账「应收已结账」/「应付已结账」 |
 
 | 项 | 说明 |
 | --- | --- |
-| 400 | 400 `bad_request`：字段、类型、数量、金额不合法；`line_id` 不属于该单据；没给 `receipt.line_id` 而收付款单有多行未核销余额。其余拒绝都是 409 `state_mismatch`。 |
+| 400 | 400 `bad_request`：字段、类型、数量、金额不合法；`line_id` 不属于该单据；同一张发票既有整张项又有按行项；没给 `receipt.line_id` 而收付款单有多行未核销余额。其余拒绝都是 409 `state_mismatch`。 |
 | U8 拒绝 | U8 的核销返回错误或 false 时 409 `u8_rejected`，`message` 为 U8 原文。核销后余额不符回滚，409 `u8_rejected`「U8 核销后余额不符：销售发票 <单号> [行 <行>] 余额 <余额>」。 |
 | 事务与回读 | 事务被数据库回滚（如死锁牺牲品）503 `u8_unavailable`（未写入，可以重试）。提交后回读不符或失败 504 `outcome_unknown`（已提交，先用 [`reports/arap_detail`](../reports/arap.md) 或 `vouchers/load` 核对，不要直接重投）。 |
 | 权限 | 应收「手工核销」`AR050201` 或「选择收款」`AR0503`，应付 `AP050201` 或「选择付款」`AP0503`。数据权限按收付款单和每张单据表头的往来单位（必控）、部门、业务员，任一张不在权限内 403。 |
@@ -130,6 +138,7 @@ flag: AR, AP
 | 外币 | 外币核销同样能取消：原币、本币分开按核销行加回，与单据自己的汇率无关。 |
 | 权限 | 「其他处理 → 取消操作」应收 `AR0807`、应付 `AP0807`；数据权限同核销。 |
 | 幂等 | 支持 [幂等键](../../guide/writes.md#idempotency)；收到 504 先用 `idempotency/get` 查，或用 `reports/arap_detail`（带 `include_writeoff`）查该核销号是否还在。 |
+| 只读账套 | 默认 403；配置只读例外 `op=writeoff_cancel`（`voucher` 为 `ar_receipt`）后可开放，只限应收侧（`flag` 为 `AR`），付款核销的取消不能开放，见 [只读例外](#read-only)。 |
 
 **取消条件**（接口在事务里带锁读出该核销号的往来明细后检查）：
 
@@ -223,22 +232,24 @@ flag: AR, AP
 
 ## 只读例外 {#read-only}
 
-只读账套上核销默认 403 `account_read_only`。配置只读例外后可开放，规则见 [只读账套](../../guide/writes.md#read-only) 和 [配置](../../configuration.md)。
+只读账套上核销和取消核销默认 403 `account_read_only`。配置只读例外后可开放，规则见 [只读账套](../../guide/writes.md#read-only) 和 [配置](../../configuration.md)。
 
 | 接口 | 例外 |
 | --- | --- |
 | `arap/writeoff` | `{"type":"arap","op":"writeoff","voucher":"ar_receipt"}`（或 `ap_payment`），按 `operators` 或 `callers` |
-| `arap/writeoff/auto`、`arap/writeoff/cancel` | 不能开放 |
+| `arap/writeoff/cancel` | `{"type":"arap","op":"writeoff_cancel","voucher":"ar_receipt"}`，只开放应收侧，按 `operators` 或 `callers` |
+| `arap/writeoff/auto` | 不能开放 |
 
 - 路径必须恰好是 `arap/writeoff`，请求体 `receipt.type` 须等于 `voucher`（区分大小写）。收款单与付款单各写一项、互不连带；预演和带键重发同样判定。
 - 写入策略另需放行 `{"type":"arap","ops":["writeoff"]}`。
+- 取消核销只开放应收侧：请求体 `flag` 必须是 `AR`，`AP`（付款核销的取消）或缺 `flag` 仍 403；`voucher` 只能写 `ar_receipt`，写 `ap_payment` 启动失败。`writeoff_cancel` 项不连带放行核销，`writeoff` 项也不连带放行取消核销；取消制单、取消处理等其它取消路由仍不能开放。预演和带键重发同样判定。写入策略另需放行 `{"type":"arap","ops":["writeoff_cancel"]}`（取消核销有自己的写入分类，不再归入 `other`）。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 **核销 `arap/writeoff`**
 
-- 调用 U8 核销组件 `U8ApCancel.cLsCancel`：`Init` 后 `Save` 核销报文。登录子系统随收付款单（收款单 `AR`、付款单 `AP`），在桥的事务里执行。U8 的 `Save` 不按调用方给的行落账，见 [U8 注意事项](../../u8-notes.md)「核销」；报文里每张单据一个 `vouch`。
-- 报文 `close` 和每个 `vouch` 都写收付款单的 `cexchname`、`iexchrate`。本币 = 原币 × 收付款单汇率四舍五入到分，`close` 按合计折算，各 `vouch` 逐个折算，尾差并到第一个 `vouch`。余额核对一律按原币。
+- 调用 U8 核销组件 `U8ApCancel.cLsCancel`：`Init` 后 `Save` 核销报文。登录子系统随收付款单（收款单 `AR`、付款单 `AP`），在桥的事务里执行。落行规则见 [U8 注意事项](../../u8-notes.md)「核销」；整张项一个 `vouch`（`iinvid` 0），按行项每行一个 `vouch`。
+- 报文 `close` 和每个 `vouch` 都写收付款单的 `cexchname`、`iexchrate`。本币 = 原币 × 收付款单汇率四舍五入到分，`close` 按合计折算，各 `vouch` 逐个折算，尾差按 0.01 从第一个 `vouch` 起摊（每个 `vouch` 最多差 0.01）。余额核对一律按原币。
 - 预收 / 预付行核销时报文带 `bprepay="1"`。U8 在这种行上核销时可能另插 `Ap_CloseBills` 行：接口核对余额时按行主键重读该行，再加上 `Save` 新插行（本收付款单上行主键大于调用前最大值的行）的余额。
 - 余额口径与 U8 相同：`Ar_Detail` / `Ap_Detail` 上 `cCoVouchType`、`cCoVouchID` 是该单据，`cDwCode` 是往来单位，`iBVid` 是行，`iFlag<3`（`NULL` 不算），应收取借方减贷方，应付取贷方减借方。
 - 往来单位取原始往来明细的 `cDwCode`；已应收审核指有原始往来明细行；已审核指收付款单 `cCheckMan`；该行未核销余额是 `iRAmt_f`。

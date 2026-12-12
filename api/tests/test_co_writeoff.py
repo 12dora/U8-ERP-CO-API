@@ -119,7 +119,7 @@ def test_writeoff_is_in_openapi_as_a_write_route() -> None:
 def test_writeoff_help_is_short() -> None:
     text = _spec()["paths"][_PATH]["post"]["description"]
     assert "核销号" in text
-    assert "按整张单据" in text
+    assert "按行项（line_id）落在该行" in text
     assert len(text.split("\n\n")[0]) <= 200
 
 
@@ -137,14 +137,23 @@ def test_writeoff_keeps_extra_bridge_fields() -> None:
     assert ok.json()["note"] == "x"
 
 
-def test_writeoff_forwards_invoice_level_and_line_items_of_one_invoice() -> None:
-    # 整张（不带 line_id）和按行的项可以混用，合并由桥做；API 原样转发。
+def test_writeoff_forwards_line_items_of_one_invoice() -> None:
+    # 同一张发票的几行各一项，API 原样转发，落行由桥做。
     fake = FakeBridge()
-    items = [{"type": "sale_invoice", "id": 9, "amount": 5}, dict(_INV), dict(_INV, line_id=12, amount=2)]
+    items = [dict(_INV, line_id=13, amount=3), dict(_INV), dict(_INV, line_id=12, amount=2)]
     ok = _client(fake).post(_PATH, json=_ask(items=items))
     assert ok.status_code == 200, ok.text
     _path, payload = fake.calls[-1]
     assert payload["items"] == items
+
+
+@pytest.mark.parametrize("order", ((0, 1), (1, 0)))
+def test_writeoff_rejects_invoice_level_and_line_items_of_one_invoice(order: tuple[int, int]) -> None:
+    fake = FakeBridge()
+    pair = [{"type": "sale_invoice", "id": 9, "amount": 5}, dict(_INV)]
+    denied = _client(fake).post(_PATH, json=_ask(items=[pair[i] for i in order]))
+    assert denied.status_code in (400, 422), denied.text
+    assert fake.calls == []
 
 
 def test_writeoff_rejects_the_same_invoice_twice_as_a_whole() -> None:

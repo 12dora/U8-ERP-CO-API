@@ -122,7 +122,8 @@ namespace U8Co
             Is("gl sign", Requests.GlRoot + "sign", Body(null, null), "gl", "other");
             Is("archive delete", Requests.ArcRoot + "delete", Body(null, null), "archives", "delete");
             Is("writeoff", Requests.WriteoffPath, Body(null, null), "arap", "writeoff");
-            Is("writeoff cancel", Requests.WriteoffCancelPath, Body(null, null), "arap", "other");
+            Is("writeoff cancel", Requests.WriteoffCancelPath, Body(null, null), "arap", "writeoff_cancel");
+            Is("arap voucher delete", Requests.ArapVoucherDropPath, Body(null, null), "arap", "other");
             Is("arap voucher", Requests.ArapVoucherPath, Body("sale_invoice", null), "arap", "voucher");
             Is("transfer", Requests.TransferPath, Body(null, null), "arap", "process");
             Is("notes process", NotesProcReq.Path, Body(null, null), "notes", "process");

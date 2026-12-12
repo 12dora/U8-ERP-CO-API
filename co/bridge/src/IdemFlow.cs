@@ -199,6 +199,7 @@ namespace U8Co
             bool late = false;
             try
             {
+                waitMs = Track(item, waitMs);
                 // 先等过同键的幂等请求时，剩余时间只有 waitMs：截止时间按它算，免得写入晚开工、提交时调用方已 504。
                 item.DeadlineUtcTicks = DateTime.UtcNow.Ticks + (long)waitMs * TimeSpan.TicksPerMillisecond;
                 int got = StaWorker.TryEnqueue(item);
@@ -232,7 +233,8 @@ namespace U8Co
             {
                 if (!queued)
                 {
-                    // 入队本身抛异常时兜底：没有入队，键不占用。
+                    // 入队本身抛异常时兜底：没有入队，键不占用；也不再算 idempotency/status 的 in_flight（IdemMark.Live）。
+                    Interlocked.Exchange(ref item.Phase, WorkItem.Abandoned);
                     Settle(id, own, ApiResult.From(new BridgeException(503, "busy", "服务忙，请稍后重试")));
                 }
                 if (!late)
@@ -240,6 +242,20 @@ namespace U8Co
                     CloseDone(item);
                 }
             }
+        }
+
+        // 登记为在跑（idempotency/status 的 in_flight），返回剩下的等待时间。同键正在核对时等它结束，至多等到本请求的截止时刻，
+        // 等不到就 503 busy_timeout；等过之后剩的时间不够同样不开始（都没有执行，Lead 的 finally 里放掉键）。
+        static int Track(WorkItem item, int waitMs)
+        {
+            long leadline = DateTime.UtcNow.Ticks + (long)waitMs * TimeSpan.TicksPerMillisecond;
+            IdemMark.Track(item, leadline);
+            int left = RemainingMs(leadline);
+            if (left < MinLeadMs)
+            {
+                throw new BridgeException(503, "busy_timeout", "排队超时，可以重试");
+            }
+            return left;
         }
 
         // 第一个请求超过 HTTP 等待时限仍在执行：已回 504，任务跑完后再把真实结果记下，之后同键重放真实结果。

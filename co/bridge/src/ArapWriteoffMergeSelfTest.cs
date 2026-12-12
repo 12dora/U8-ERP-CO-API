@@ -4,14 +4,22 @@ using System.Xml;
 
 namespace U8Co
 {
-    // --selftest 的核销按整张单据：同一张发票的几项合并成一个 vouch（两种顺序结果相同），事务里的核对按整张单据合计
-    // 余额加逐行不为负，回读按整张单据合计加逐行分摊，响应的 line_id / lines。只跑纯函数，不连库、不建 COM。
+    // --selftest 的核销落行：请求按单据归并（整张 / 按行不混用），Shape 定 vouch（整张一个 iinvid 0；按行核销的账套每行一个、
+    // hxstyle 3；其他账套只收等于按行先后分摊的按行项），事务里的核对（合计、逐行不为负、按行时逐行等于请求），回读按整张
+    // 单据合计加逐行分摊，响应的 line_id / lines。只跑纯函数，不连库、不建 COM。
     internal static class ArapWriteoffMergeSelfTest
     {
         public static void Run()
         {
             CheckMerge();
+            CheckMixed();
             CheckDuplicate();
+            CheckShape();
+            CheckShapeOrder();
+            CheckShapeWhole();
+            CheckLineXml();
+            CheckExpect();
+            CheckTail();
             CheckXml();
             CheckProblem();
             CheckPartial();
@@ -58,7 +66,8 @@ namespace U8Co
                 == "销售发票 SOZP0000000001 行 12 余额 25.00");
         }
 
-        // 两行发票（11、12）各点名一行，另一张应收单；两种顺序都合并成发票一项（30）+ 应收单一项，点名的行都记下。
+        // 两行发票（11、12）各点名一行，另一张应收单；两种顺序都归成发票一项（30，两行各自的金额）+ 应收单一项（整张）；
+        // 同一张发票整张项和按行项混用 400。
         static void CheckMerge()
         {
             foreach (int[] order in new int[][] { new int[] { 11, 12 }, new int[] { 12, 11 } })
@@ -70,13 +79,171 @@ namespace U8Co
                 List<WriteoffDocAsk> docs = ArapWriteoffMerge.Merge(items);
                 Expect("merge count", docs.Count == 2 && docs[0].Kind == "sale_invoice" && docs[1].Kind == "ar_bill");
                 Expect("merge amount", docs[0].Amount == 30m && docs[1].Amount == 3m);
-                Expect("merge lines", docs[0].Lines.Count == 2 && docs[0].Lines[0] == order[0] && docs[1].Lines.Count == 0);
+                Expect("merge lines", docs[0].Lines.Count == 2 && docs[0].Lines[11] == 10m && docs[0].Lines[12] == 20m);
+                Expect("merge whole", !docs[0].Whole && docs[1].Whole && docs[1].Lines.Count == 0);
             }
+        }
+
+        static void CheckMixed()
+        {
             List<WriteoffAskItem> mixed = new List<WriteoffAskItem>();
             mixed.Add(Item("sale_invoice", 7, 0, 5m));
             mixed.Add(Item("sale_invoice", 7, 12, 6m));
-            List<WriteoffDocAsk> one = ArapWriteoffMerge.Merge(mixed);
-            Expect("merge invoice-level + line", one.Count == 1 && one[0].Amount == 11m && one[0].Lines.Count == 1);
+            Expect("merge invoice-level + line", Status(delegate { ArapWriteoffMerge.Merge(mixed); }) == 400);
+            List<WriteoffAskItem> twice = new List<WriteoffAskItem>();
+            twice.Add(Item("sale_invoice", 7, 0, 5m));
+            twice.Add(Item("sale_invoice", 7, 0, 6m));
+            Expect("merge whole twice", Status(delegate { ArapWriteoffMerge.Merge(twice); }) == 400);
+        }
+
+        // 三行发票余额 10、20、30（行 11、12、13）。按行核销的账套：只给第三行 5 → 一个 vouch（13, 5）、hxstyle 3、逐行目标；
+        // 倒序给两行也按行。其他账套：等于按行先后分摊的（11 全额 + 12 部分）合并成整张一个 vouch（iinvid 0）、逐行目标照给；
+        // 跳过前面的行 409「该账套核销方式不支持按行核销」。超过该行余额 409；整张项一个 vouch（iinvid 0）、没有逐行目标；
+        // 应收单整单 0。
+        static void CheckShape()
+        {
+            WriteoffTarget t = Target(Three(), 5m);
+            ArapWriteoffMerge.Shape(t, Doc(13, 5m), true);
+            Expect("shape line mode", t.Vouchs.Count == 1 && t.Vouchs[0].Key == 13 && t.Vouchs[0].Value == 5m
+                && t.Style == "3" && t.Line == 13 && t.Expect.Count == 1 && t.Expect[13] == 5m);
+            WriteoffTarget two = Target(Three(), 25m);
+            ArapWriteoffMerge.Shape(two, Doc(13, 20m, 11, 5m), true);
+            Expect("shape line mode two", two.Vouchs.Count == 2 && two.Vouchs[0].Key == 11 && two.Vouchs[1].Key == 13
+                && two.Style == "3");
+            Expect("shape over line", Status(delegate { ArapWriteoffMerge.Shape(Target(Three(), 25m), Doc(11, 25m), true); }) == 409);
+        }
+
+        static void CheckShapeOrder()
+        {
+            WriteoffTarget prefix = Target(Three(), 15m);
+            ArapWriteoffMerge.Shape(prefix, Doc(12, 5m, 11, 10m), false);
+            Expect("shape prefix merged", prefix.Vouchs.Count == 1 && prefix.Vouchs[0].Key == 0 && prefix.Vouchs[0].Value == 15m
+                && prefix.Style == null && prefix.Expect.Count == 2 && prefix.Expect[12] == 5m);
+            string said = null;
+            try
+            {
+                ArapWriteoffMerge.Shape(Target(Three(), 5m), Doc(13, 5m), false);
+            }
+            catch (BridgeException ex)
+            {
+                said = ex.Status + " " + ex.Message;
+            }
+            Expect("shape no line mode", said == "409 " + ArapWriteoffMerge.NoLineMode);
+        }
+
+        static void CheckShapeWhole()
+        {
+            WriteoffTarget whole = Target(Three(), 40m);
+            ArapWriteoffMerge.Shape(whole, new WriteoffDocAsk(), true);
+            Expect("shape whole", whole.Vouchs.Count == 1 && whole.Vouchs[0].Key == 0 && whole.Vouchs[0].Value == 40m
+                && whole.Style == "3" && whole.Expect == null && whole.Line == 0);
+            WriteoffTarget plain = Target(Three(), 40m);
+            ArapWriteoffMerge.Shape(plain, new WriteoffDocAsk(), false);
+            Expect("shape whole order mode", plain.Vouchs[0].Key == 0 && plain.Style == null);
+            WriteoffTarget bill = Target(Three(), 3m);
+            bill.Kind = WriteoffKind.Of("ar_bill");
+            ArapWriteoffMerge.Shape(bill, new WriteoffDocAsk(), true);
+            Expect("shape bill", bill.Vouchs.Count == 1 && bill.Vouchs[0].Key == 0 && bill.Style == null);
+            SortedDictionary<int, decimal> fill = ArapWriteoffMerge.Fill(Lines(-5m, 20m), 12m);
+            Expect("fill skips negative", fill.Count == 1 && fill[12] == 12m);
+        }
+
+        // 按行核销：两张发票，第一张两行（各一个 vouch），第二张整张（iinvid 0），都带 hxstyle 3；外币时各 vouch 逐个折算、
+        // 尾差按 0.01 从第一个起摊。
+        static void CheckLineXml()
+        {
+            WriteoffTarget a = Target(Three(), 0.03m);
+            ArapWriteoffMerge.Shape(a, Doc(13, 0.01m, 12, 0.02m), true);
+            WriteoffTarget b = Target(Lines(10m, 20m), 0.01m);
+            ArapWriteoffMerge.Shape(b, new WriteoffDocAsk(), true);
+            WriteoffPlan plan = Plan(1.5m, a, b);
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(WriteoffXml.Build(plan, "2026-09-28"));
+            XmlNodeList vouch = doc.DocumentElement.SelectNodes("close/vouch");
+            Expect("line xml count", vouch.Count == 3);
+            XmlElement v0 = (XmlElement)vouch[0];
+            XmlElement v1 = (XmlElement)vouch[1];
+            XmlElement v2 = (XmlElement)vouch[2];
+            Expect("line xml lines", v0.GetAttribute("iinvid") == "12" && v1.GetAttribute("iinvid") == "13"
+                && v2.GetAttribute("iinvid") == "0" && v0.GetAttribute("hxstyle") == "3" && v1.GetAttribute("hxstyle") == "3"
+                && v2.GetAttribute("hxstyle") == "3");
+            // close 本币 round(0.04 × 1.5) = 0.06；逐个 0.03、0.02、0.02（合计 0.07），尾差 -0.01 并到第一个。
+            Expect("line xml home", v0.GetAttribute("icancelamount") == "0.02" && v1.GetAttribute("icancelamount") == "0.02"
+                && v2.GetAttribute("icancelamount") == "0.02"
+                && ((XmlElement)doc.DocumentElement.SelectSingleNode("close")).GetAttribute("ijsdhxamount") == "0.06");
+        }
+
+        // 本币尾差：四个 vouch 各 0.01、汇率 1.5，逐个 0.02（合计 0.08），close 0.06，尾差 -0.02 摊到前两个（各 0.01），
+        // close 等于 vouch 之和。
+        static void CheckTail()
+        {
+            WriteoffPlan plan = Plan(1.5m, Target(Three(), 0.01m), Target(Three(), 0.01m), Target(Three(), 0.01m), Target(Three(), 0.01m));
+            decimal[] home = WriteoffXml.Locals(plan);
+            Expect("tail spread", home.Length == 4 && home[0] == 0.01m && home[1] == 0.01m && home[2] == 0.02m && home[3] == 0.02m);
+        }
+
+        // 按行时逐行核对：落在请求的行上通过；落到别的行（合计仍对）报落错的那一行。
+        static void CheckExpect()
+        {
+            WriteoffTarget t = Target(Three(), 5m);
+            ArapWriteoffMerge.Shape(t, Doc(13, 5m), true);
+            Expect("expect ok", ArapWriteoffMerge.Problem(t, Three(10m, 20m, 25m), 0.005m) == null);
+            Expect("expect wrong line", ArapWriteoffMerge.Problem(t, Three(5m, 20m, 30m), 0.005m)
+                == "销售发票 SOZP0000000001 行 11 余额 5.00");
+        }
+
+        static int Status(Action act)
+        {
+            try
+            {
+                act();
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status;
+            }
+            return 0;
+        }
+
+        // 按行项：行、金额成对。
+        static WriteoffDocAsk Doc(params object[] pairs)
+        {
+            WriteoffDocAsk doc = new WriteoffDocAsk();
+            for (int i = 0; i + 1 < pairs.Length; i += 2)
+            {
+                doc.Lines[(int)pairs[i]] = (decimal)pairs[i + 1];
+                doc.Amount += (decimal)pairs[i + 1];
+            }
+            return doc;
+        }
+
+        static SortedDictionary<int, decimal> Three()
+        {
+            return Three(10m, 20m, 30m);
+        }
+
+        static SortedDictionary<int, decimal> Three(decimal a, decimal b, decimal c)
+        {
+            SortedDictionary<int, decimal> map = Lines(a, b);
+            map[13] = c;
+            return map;
+        }
+
+        static WriteoffPlan Plan(decimal rate, params WriteoffTarget[] targets)
+        {
+            WriteoffPlan plan = new WriteoffPlan();
+            plan.Flag = "AR";
+            plan.Dw = "C001";
+            plan.Currency = "美元";
+            plan.Rate = rate;
+            plan.Line = 21;
+            plan.Targets = new List<WriteoffTarget>();
+            foreach (WriteoffTarget t in targets)
+            {
+                plan.Targets.Add(t);
+                plan.Sum += t.Amount;
+            }
+            return plan;
         }
 
         static void CheckDuplicate()
@@ -96,11 +263,11 @@ namespace U8Co
             Expect("merge duplicate line", status == 400);
         }
 
-        // 合并后一个 vouch，金额是合计，iinvid 是第一行有余额的行。
+        // 整张一个 vouch，金额是合计，iinvid 为 0（U8 按行先后分摊），非按行核销账套不带 hxstyle。
         static void CheckXml()
         {
             WriteoffTarget t = Target(Lines(0m, 20m), 20m);
-            t.Line = ArapWriteoffMerge.FirstOpen(t.LineBefore);
+            ArapWriteoffMerge.Shape(t, new WriteoffDocAsk(), false);
             WriteoffPlan plan = new WriteoffPlan();
             plan.Flag = "AR";
             plan.Dw = "C001";
@@ -115,7 +282,8 @@ namespace U8Co
             XmlNodeList vouch = doc.DocumentElement.SelectNodes("close/vouch");
             Expect("merge xml one vouch", vouch.Count == 1);
             XmlElement v = (XmlElement)vouch[0];
-            Expect("merge xml vouch", v.GetAttribute("iinvid") == "12" && v.GetAttribute("icancelamount_f") == "20.00");
+            Expect("merge xml vouch", v.GetAttribute("iinvid") == "0" && v.GetAttribute("icancelamount_f") == "20.00"
+                && !v.HasAttribute("hxstyle"));
         }
 
         // 两行 10 + 20 全额核销 30。正确分摊：合计 0、无负行。拆成两个 vouch 时 U8 的结果（第一行 -10、第二行 10）

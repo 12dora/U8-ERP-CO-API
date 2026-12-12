@@ -239,9 +239,14 @@ namespace U8Co
             return path == FaChangeReq.Path ? FaChangeReq.LockKeys(item.Body) : null;
         }
 
-        // ArapKeys 的下一档：汇兑损益、并账；返回 null 表示不是这类路由。
+        // ArapKeys 的下一档：凭证重做、汇兑损益、并账；返回 null 表示不是这类路由。
         static string[] MoreArapKeys(WorkItem item, string path)
         {
+            // 凭证重做：同取消制单，只有 "arap:voucher:<AR|AP>"（ArapVoucherRedoReq.LockKeys）。
+            if (path == Requests.ArapVoucherRedoPath)
+            {
+                return ArapVoucherRedoReq.LockKeys(item.Body);
+            }
             // 汇兑损益、取消汇兑损益："arap:writeoff:<AR|AP>"、"arap:exgain:<AR|AP>"（ArapExGainReq.LockKeys）。
             if (ArapExGainReq.IsPath(path))
             {

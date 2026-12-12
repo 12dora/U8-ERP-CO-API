@@ -89,6 +89,8 @@ type: other_in, other_out
 - 表头、表体的写入规则见 [新增](../../guide/vouchers.md#create)。
 - 行可带序列号 `serials`（个数等于数量）：入库的序列号不能已在库，出库的序列号须在该仓库在库，否则 `409 u8_rejected`。见[序列号](../../guide/vouchers.md#serials)。
 
+- 只读账套：只读例外 `{"type": "vouchers", "op": "create", "voucher": "other_out"}`（`operators` 或 `callers`）开放其他出库单新增和预演，不连带开放审核、修改、删除，也不开放其他入库单。见[只读账套](../../guide/writes.md#read-only)。
+
 ## 修改 {#update}
 
 修改未审核的其他入库单或其他出库单，可增、改、删行。
@@ -175,6 +177,7 @@ action: verify, unverify
 - 已处于目标状态 `409 state_mismatch`。判定与回读规则见 [审核](../../guide/vouchers.md#verify)。
 - 调拨单、形态转换单、组装单、拆卸单、盘点单生成的单据不能单独弃审：`409`「该单据由形态转换单生成，不能弃审」，组装单、拆卸单、盘点单同样。
 - 仓库启用货位管理时，没有货位的单据 U8 拒绝审核，原文带回。
+- 只读账套：只读例外 `{"type": "vouchers", "op": "verify", "voucher": "other_out"}` 同时开放其他出库单的审核和弃审，不连带开放新增。见[只读账套](../../guide/writes.md#read-only)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

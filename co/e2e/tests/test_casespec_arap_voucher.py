@@ -46,7 +46,7 @@ class ArapVoucherCaseTests(unittest.TestCase):
     def test_builders_and_readback_are_wired(self) -> None:
         for name, builder in AV_BUILDERS.items():
             self.assertIs(EDIT_BUILDERS[name], builder)
-        for name in ("av_pz", "av_glbad", "av_marks", "av_left"):
+        for name in ("av_pz", "av_glbad", "av_qty", "av_parity", "av_marks", "av_left"):
             self.assertTrue(has_edit(name), name)
         for row in av_samples():
             self.assertIn(row, edit_samples())
@@ -59,11 +59,33 @@ class ArapVoucherCaseTests(unittest.TestCase):
         self.assertIn("b.SBVID = 42", glbad)
         # 子查询不能放进聚合函数（SQL Server 130）：往来科目用 CROSS JOIN 取。
         self.assertIn("g.ccode = a.k", glbad)
+        qty = edit_sql("av_qty", "42", _BAG)
+        self.assertIn("g.coutno_id = N'AR0000000004751'", qty)
+        self.assertIn("ISNULL(g.nc_s, 0)", qty)
+        self.assertIn("c.iyear = g.iyear AND c.ccode = g.ccode", qty)
+        self.assertIn("b.SBVID = 42 AND ISNULL(b.iNatMoney, 0) <> 0", qty)
+        # 子查询不在聚合函数里（SQL Server 130）。
+        self.assertNotIn("SUM((SELECT", qty)
+        with self.assertRaises(ValueError):
+            edit_sql("av_qty", "42", {})
+        parity = edit_sql("av_parity", "42", _BAG)
+        # 同 U8 制单：受控科目行 ccodecontrol = cother、其余 '! AR AP #'，bvouchmoneyhold / iprice 为 0，isignseq = 凭证期间。
+        self.assertIn("THEN N'! AR AP #' ELSE UPPER(", parity)
+        self.assertIn("ISNULL(g.bvouchmoneyhold, 1)) = 0 AND ISNULL(g.iprice, 0) = 0", parity)
+        self.assertIn("ISNULL(CONVERT(int, d.isignseq), -1)", parity)
+        self.assertIn("MAX(CONVERT(int, p.iperiod))", parity)
+        self.assertIn("g.coutno_id = N'AR0000000004751'", parity)
+        self.assertIn("h.SBVID = 42", parity)
+        self.assertNotIn("SUM((SELECT", parity)
+        with self.assertRaises(ValueError):
+            edit_sql("av_parity", "42", {})
         marks = edit_sql("av_marks", "42", _BAG)
         self.assertIn("d.cGLSign IS NULL", marks)
         self.assertIn("b.cClue", marks)
         left = edit_sql("av_left", "42", _BAG)
         self.assertIn("dbo.GL_accvouch AS g WHERE g.coutno_id = N'AR0000000004751'", left)
+        # 取消制单后发票原始往来明细的 isignseq 清空。
+        self.assertIn("d.isignseq IS NOT NULL", left)
         with self.assertRaises(ValueError):
             edit_sql("av_left", "1;--", _BAG)
         with self.assertRaises(ValueError):
@@ -98,6 +120,9 @@ class ArapVoucherCaseTests(unittest.TestCase):
         self.assertLess(actions.index("arap_unverify"), actions.index("unverify"))
         kinds = [step.kind + ":" + (step.sql_name or step.route) for step in case.steps]
         self.assertLess(kinds.index("stash:av_pz"), kinds.index("pred:av_left"))
+        self.assertLess(kinds.index("pred:av_glbad"), kinds.index("pred:av_qty"))
+        self.assertLess(kinds.index("pred:av_qty"), kinds.index("pred:av_left"))
+        self.assertLess(kinds.index("pred:av_parity"), kinds.index("apply:av_drop"))
         tags = auto_tags(case)
         for tag in ("gl", "new:gl:转", "w:sale_invoice", "new:sale_invoice"):
             self.assertIn(tag, tags)

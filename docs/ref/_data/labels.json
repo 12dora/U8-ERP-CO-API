@@ -3926,6 +3926,11 @@
       "max_length": 255,
       "type": "string"
      },
+     "cdlcode": {
+      "label": "发货单号",
+      "max_length": 30,
+      "type": "string"
+     },
      "cmemo": {
       "label": "备    注",
       "max_length": 255,
@@ -7537,6 +7542,11 @@
    },
    "update": {
     "head": {
+     "ccode": {
+      "label": "出库单号",
+      "max_length": 30,
+      "type": "string"
+     },
      "ccuscode": {
       "label": "客户编码",
       "max_length": 30,

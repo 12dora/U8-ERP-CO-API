@@ -25,6 +25,7 @@ _PREVIEW = (
     "wp-max-lines",
     "wp-invalid-keeps-last",
     "wp-tier2-still-test-only",
+    "wp-same-month",
 )
 _ALL = _PREVIEW + ("wp-quota-minute",)
 _SPEC = CaseSpec("wp-x", "t")
@@ -186,6 +187,36 @@ class PreviewCaseTests(unittest.TestCase):
         self.assertIs(bridge.calls[0][1]["dry_run"], True)
         self.assertEqual(_run("wp_tier2", FakeBridge([error(409, "state_mismatch")]))[0], "N/A")
         self.assertEqual(_run("wp_tier2", FakeBridge([error(403, "write_not_allowed")]))[0], "FAIL")
+
+
+class SameMonthCaseTests(unittest.TestCase):
+    _ROW = {"ok": True, "items": [{"id": 7, "doc_date": "2026-09-30 00:00:00"}]}
+    _HIT = {"type": "dispatch", "op": "unverify", "doc_date": "2026-09-30", "login_date": "2026-10-03"}
+
+    def test_block_then_same_month_then_warn(self) -> None:
+        answers = [self._ROW, error(409, "cross_month", detail=dict(self._HIT)), error(409, "state_mismatch"), {"ok": True}]
+        bridge = FakeBridge(answers)
+        status, detail = _run("wp_same_month", bridge)
+        self.assertEqual(status, "PASS", detail)
+        modes = [policy["sameMonth"]["rules"][0]["mode"] for policy in bridge.written()[:2]]
+        self.assertEqual(modes, ["block", "warn"])
+        self.assertEqual(_routes(bridge), ["/v1/vouchers/list"] + ["/v1/vouchers/verify"] * 3)
+        dates = [fields["date"] for route, fields in bridge.calls[1:]]
+        self.assertEqual(dates, ["2026-10-03", "2026-09-30", "2026-10-03"])
+        self.assertTrue(all(fields.get("dry_run") is True for _route, fields in bridge.calls[1:]))
+        self.assertEqual(bridge.content, PERMISSIVE_BYTES)
+
+    def test_wrong_detail_or_same_month_refusal_fails(self) -> None:
+        wrong = dict(self._HIT, doc_date="2026-09-01")
+        bridge = FakeBridge([self._ROW, error(409, "cross_month", detail=wrong)])
+        self.assertEqual(_run("wp_same_month", bridge)[0], "FAIL")
+        hit = error(409, "cross_month", detail=dict(self._HIT))
+        bridge = FakeBridge([self._ROW, hit, error(409, "cross_month", detail=dict(self._HIT))])
+        self.assertEqual(_run("wp_same_month", bridge)[0], "FAIL")
+
+    def test_no_document_is_na(self) -> None:
+        bridge = FakeBridge([{"ok": True, "items": []}, {"ok": True, "items": []}])
+        self.assertEqual(_run("wp_same_month", bridge)[0], "N/A")
 
 
 class QuotaCaseTests(unittest.TestCase):

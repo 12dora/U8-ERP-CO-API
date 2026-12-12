@@ -23,6 +23,8 @@ namespace U8Co
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 SaleEditBack back = SaleGen.EditBase(ctx.Conn, plan);
                 RecheckAdds(plan, back);
+                // 改单号：事务里锁住该单号再查一次占用（CodeKeep）。
+                CodeKeep.Lock(ctx.Conn, plan.Keep);
                 // 变更（已审核发货单）用 VoucherState 2，修改用 1（实测：已审核单据状态 1 被拒）。
                 short state = plan.Change != null ? (short)2 : (short)1;
                 object[] args = new object[] { doms[0], doms[1], state, "" };
@@ -39,13 +41,14 @@ namespace U8Co
                 WorkItem item = ctx.Item;
                 StockCall.AfterCheck(ctx, delegate(object conn)
                 {
+                    CodeKeep.Verify(conn, item, plan.Keep);
                     SaleGen.EditCheck(conn, item, back);
                     RequireLines(conn, item, plan);
                     if (plan.Change != null)
                     {
                         VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);
                     }
-                }, plan.Kind.Title + " " + plan.Code);
+                }, plan.Kind.Title + " " + (CodeKeep.Active(plan.Keep) ? plan.Keep.Code : plan.Code));
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
             }

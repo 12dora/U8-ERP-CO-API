@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace U8Co
 {
-    // 应收 / 应付核销（arap/writeoff）：收款单（付款单）的一行对销售发票、应收单（采购发票、应付单）核销，按单据整张核销
-    // （同一张发票的各项合并成一个 vouch，U8 按行先后分摊，见 ArapWriteoffMerge）。
+    // 应收 / 应付核销（arap/writeoff）：收款单（付款单）的一行对销售发票、应收单（采购发票、应付单）核销。整张项由 U8 按行先后
+    // 分摊；按行项（line_id）在核销方式为按行核销的账套上落在该行（见 ArapWriteoffMerge）。
     // U8ApCancel.cLsCancel：Init(login, "AR"|"AP", 请求连接) 引用 {0,2}；Save(xml) 引用 {0}，返回 true 为成功。
     // 不设任何属性（dDate、cRPFlag 等由 Save 从报文读）。测试账套实测：Save 在请求连接的事务里（@@TRANCOUNT 1，回滚能撤销），
     // 写 Ar_Detail / Ap_Detail 的 9P 行（新核销号 HXAR… / HXAP…）、扣 Ap_CloseBills.iRAmt*、回写发票累计核销；照常包 CoTrans。
@@ -97,6 +97,7 @@ namespace U8Co
                 {
                     ArapWriteoffDry.Writeoff(plan, ArapWriteoffCheck.Body(ctx, plan, ctx.Item.Date));
                 }
+                IdemMark.Result("arap_writeoff", null, plan.CancelNo);
                 CoTrans.CommitSeen(conn);
                 open = false;
                 CoRows.Note(ctx.Item, "核销号 " + plan.CancelNo);

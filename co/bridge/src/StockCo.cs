@@ -179,7 +179,7 @@ namespace U8Co
                 StockCall.RunAt(ctx, co, at);
                 if (Reread(ctx, kind, id) != null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("单据仍在");
                 }
                 return StockMsg.Gone(kind, id);
             }
@@ -243,11 +243,12 @@ namespace U8Co
             return bus.IndexOf("调拨", StringComparison.Ordinal) >= 0;
         }
 
+        // 提交后在新连接上回读（StockCo、StockMiscCo、PositionAdjustCo 的审核 / 弃审）：不符是 504（CommitReadback）。
         static void RefuseAfter(Dictionary<string, object> head, string action, string operatorName, VoucherKind kind)
         {
             if (head == null)
             {
-                throw new BridgeException(409, "state_mismatch", "审核状态与操作不一致");
+                throw CommitReadback.Mismatch("读不到单据");
             }
             string verifier = StockMsg.Col(head, kind.VerifierColumn);
             string date = StockMsg.Col(head, kind.VerifyDateColumn);
@@ -255,18 +256,18 @@ namespace U8Co
             {
                 if (verifier.Length > 0 || date.Length > 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "弃审后审核人仍在");
+                    throw CommitReadback.Mismatch("弃审后审核人仍在");
                 }
                 return;
             }
             if (verifier.Length == 0 || date.Length == 0)
             {
-                throw new BridgeException(409, "state_mismatch", "审核后审核人或审核日期为空");
+                throw CommitReadback.Mismatch("审核后审核人或审核日期为空");
             }
             string name = operatorName == null ? "" : operatorName.Trim();
             if (!string.Equals(verifier, name, StringComparison.Ordinal))
             {
-                throw new BridgeException(409, "state_mismatch", "审核人与登录操作员姓名不一致");
+                throw CommitReadback.Mismatch("审核人与登录操作员姓名不一致");
             }
         }
 

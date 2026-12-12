@@ -129,6 +129,7 @@ namespace U8Co
             dom = updated;
         }
 
+        // 提交后在新连接上回读：读不到或不符是 504（CommitReadback）。
         static ApiResult After(WorkContext ctx, VoucherKind kind, int id, string action)
         {
             object conn = null;
@@ -138,7 +139,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, StateSql(kind), new object[] { id });
                 if (row == null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "审核状态与操作不一致");
+                    throw CommitReadback.Mismatch("读不到单据");
                 }
                 string checker = CoRows.Col(row, "checker");
                 string date = CoRows.Col(row, "verified_at");
@@ -178,18 +179,18 @@ namespace U8Co
             {
                 if (checker.Length > 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "弃审后审核人仍在");
+                    throw CommitReadback.Mismatch("弃审后审核人仍在");
                 }
                 return;
             }
             if (checker.Length == 0 || date.Length == 0)
             {
-                throw new BridgeException(409, "state_mismatch", "审核后审核人或审核日期为空");
+                throw CommitReadback.Mismatch("审核后审核人或审核日期为空");
             }
             string name = operatorName == null ? "" : operatorName.Trim();
             if (!string.Equals(checker, name, StringComparison.Ordinal))
             {
-                throw new BridgeException(409, "state_mismatch", "审核人与登录操作员姓名不一致");
+                throw CommitReadback.Mismatch("审核人与登录操作员姓名不一致");
             }
         }
 

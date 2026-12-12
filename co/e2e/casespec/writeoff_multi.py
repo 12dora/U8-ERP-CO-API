@@ -1,7 +1,7 @@
-"""多行销售发票按整张核销（arap/writeoff 及其取消）。挑单和回读 SQL 在 writeoff_multi_sql。
+"""多行销售发票整张核销（arap/writeoff 及其取消）。挑单和回读 SQL 在 writeoff_multi_sql；按行核销见 writeoff_line。
 
 ar-writeoff-multi：挑一张余额不为 0 的行恰好两行（每行 ≥ 2）的本币销售发票，和同一客户下余额不小于整张发票余额的收款单行；
-  U8 的 Save 把每个 vouch 按发票行先后分摊（不看 iinvid），桥把同一张发票的各项合并成一个 vouch。
+  整张项由 U8 按发票行先后分摊；按行给的两项在按行核销的账套上各落在所给的行，其他账套等于按行先后分摊时合并成整张。
   1) 预演整张（按行给两项，倒序）：200 rollback，响应一项、余额 0、lines 两行，余额和核销行都不变；
   2) 整张部分核销（不带 line_id，金额 = 第一行余额 + 1）：第一行 0、第二行少 1、发票合计和收款单行各少该金额、多两条 9P 行，
      响应 lines 两行；取消后复原；
@@ -96,7 +96,7 @@ def _lines(item: dict) -> list[tuple[int, Decimal]]:
 def _one_item(payload: dict, what: str) -> dict:
     items = payload.get("items")
     if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
-        raise _Fail(f"{what}：响应 items 应为一项（同一张发票合并），实际 {items!r}"[:200])
+        raise _Fail(f"{what}：响应 items 应为一项（同一张发票一项），实际 {items!r}"[:200])
     return items[0]
 
 
@@ -197,7 +197,7 @@ def multi_run(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
         if c.open_no:
             _gone, note = cancel_one(env, "AR", c.open_no)
         return "FAIL", f"发票 {c.invoice}：{exc}{'；' + note if note else ''}"[:300]
-    return "PASS", f"发票 {c.invoice}（行 {c.first}、{c.second}）：预演、整张部分核销、按行全额核销合并为一项，取消后复原；超额 409"
+    return "PASS", f"发票 {c.invoice}（行 {c.first}、{c.second}）：预演、整张部分核销、按行全额核销各为一项，取消后复原；超额 409"
 
 
 WRITEOFF_MULTI_OPS = {"hxm_multi_ar": multi_run}
@@ -205,7 +205,7 @@ WRITEOFF_MULTI_OPS = {"hxm_multi_ar": multi_run}
 
 def writeoff_multi_cases() -> list[CaseSpec]:
     # 同一侧的核销、取消核销在桥里串行（arap:writeoff:AR）；标签与 ar-writeoff 相交，调度上也不同时跑。
-    title = "多行销售发票按整张核销：同一张发票的各项合并成一个 vouch，部分 / 全额、预演都按行先后分摊，取消后复原；超额 409"
+    title = "多行销售发票整张核销：部分 / 全额、预演都按行先后落账，按行给全额与整张结果相同，取消后复原；超额 409"
     return [
         CaseSpec(
             "ar-writeoff-multi",

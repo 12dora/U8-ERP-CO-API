@@ -384,7 +384,7 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 
 每个请求一行 JSON，缺省写到标准输出（`U8CO_AUDIT_LOG` 可改为标准错误、文件或关闭）。uvicorn 的访问日志也在标准输出，审计行以 `{` 开头，可据此区分。
 
-设置 `U8CO_AUDIT_DIR` 后，同一行另追加到该目录的按日文件 `audit-YYYY-MM-DD.jsonl`，日期取 `U8CO_TIMEZONE` 的本地日，与 `U8CO_AUDIT_LOG` 互不影响。每天第一次写入和启动时，把更早的 `.jsonl` 压成 `.jsonl.gz`（先写临时文件再改名，成功后才删原文件），并删除文件名日期早于 `U8CO_AUDIT_RETENTION_DAYS`（缺省 400）天的 `audit-*.jsonl.gz`，目录里的其它文件不动。单进程内加锁串行写入；写入或整理失败不影响请求，向标准错误报告，每分钟最多一条。
+设置 `U8CO_AUDIT_DIR` 后，同一行另追加到该目录的按日文件 `audit-YYYY-MM-DD.jsonl`，日期取 `U8CO_TIMEZONE` 的本地日，与 `U8CO_AUDIT_LOG` 互不影响。每天第一次写入和启动时，把更早的 `.jsonl` 压成 `.jsonl.gz`（先写临时文件再改名，成功后才删原文件），并删除文件名日期早于 `U8CO_AUDIT_RETENTION_DAYS`（缺省 180）天的 `audit-*.jsonl.gz`，目录里的其它文件不动。单进程内加锁串行写入；写入或整理失败不影响请求，向标准错误报告，每分钟最多一条。
 
 | 字段 | 内容 |
 | --- | --- |
@@ -402,6 +402,7 @@ SQL 只使用参数 `?`，调用方输入不拼入 SQL 文本；表名和列名�
 | `bridge` | 服务本次调用的桥：`default`（`U8CO_BRIDGE_URL`）或 `routes[序号]`（`U8CO_BRIDGE_ROUTES_FILE` 中的分流桥）；未访问桥的请求为 `null` |
 | `type`、`op` | 写入分类：单据类型或路由族与操作；读路由为 `null` |
 | `outcome` | 调桥的结果：`ok` 或错误码（含按写入策略拒绝的码）；没走到桥也没被策略拒绝时为 `null` |
+| `reason` | 非 2xx 时调用方收到的错误消息（与错误体的 `message` 相同：桥转来的 U8 拒绝原因、写入策略和只读账套的拒绝说明、参数校验摘要、认证失败说明），去换行、最多 500 字符；2xx 为 `null`。错误消息不含令牌和口令；桥的消息可能带单据号、编码等业务值，校验消息只有字段名和规则 |
 | `read_only_exception` | 布尔：写入是否经只读例外放行，与 `outcome` 独立 |
 | `read_only_match` | 命中的只读例外种类：`operator` 或 `caller`；没有命中为 `null` |
 | `mgmt` | 经营管理查询的 `report`、`fiscal_year`、`periods`、`consolidate`、`cache_hit`；其它路由为 `null` |

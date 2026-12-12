@@ -82,7 +82,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
 | `archives/person_operator` | 全部：真实写入并回读，提交前回滚 | — |
 | `workflow/*` 写操作 | — | `submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` |
-| `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete`、`transfer`、`merge`、`red_offset`、`process/cancel`、`bad_debt`、`exchange_gain`、`exchange_gain/cancel` | `voucher`、`process/voucher`：桥算完分录、停在凭证导入之前，计划的凭证在 `detail` 里 |
+| `arap/*` | `writeoff`、`writeoff/cancel`、`voucher/delete`、`transfer`、`merge`、`red_offset`、`process/cancel`、`bad_debt`、`exchange_gain`、`exchange_gain/cancel` | `voucher`、`process/voucher`：桥算完分录、停在凭证导入之前，计划的凭证在 `detail` 里；`voucher/redo`：检查、重拼、前后对比后停在凭证导入之前，响应同正式重做（见 [凭证重做](../ref/arap/voucher.md#voucher-redo)） |
 | `notes/create`、`notes/delete`、`notes/process` | 全部 | — |
 | `openings/post` | `post`、`unpost` | — |
 | `openings/arap` | `create`、`delete`、`verify`、`unverify` | — |
@@ -243,20 +243,26 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `workflow/approve`、`workflow/disagree` | `type=workflow`，请求体 `type` 须等于该项的 `voucher`，只限四张质量单据 |
 | `arap/writeoff`（手工核销） | `type=arap`，请求体 `receipt.type` 须等于该项的 `voucher`：`ar_receipt` 或 `ap_payment` |
 | `arap/voucher`（制单） | `type=arap`，请求体 `type` 及合并制单 `ids` 各项的 `type` 须等于该项的 `voucher` |
+| `arap/writeoff/cancel`（取消核销，`op=writeoff_cancel`） | `type=arap`，只开放应收侧：`voucher` 只能是 `ar_receipt`，请求体 `flag` 须是 `AR`（`AP` 或缺 `flag` 仍 403）；不连带放行核销 |
+| `arap/voucher/redo`（应收凭证重做，`op=voucher_redo`） | `type=arap`，`voucher` 只能是 `sale_invoice`，请求体 `flag` 须是 `AR`、`type` 须等于它；制单例外不连带放行重做 |
+
+登记表之外的组合写进配置，桥和 API 都起不来；改配置前先跑 `u8co-bridge.exe --check-config`（见[配置](../configuration.md)「只读例外」）。
 
 单据项登记的 (操作, 单据类型)：
 
 | 操作 | 可开放的单据类型 | 限制 |
 | --- | --- | --- |
 | `head_fix` | 发货单 | |
-| `so_defines`、`create` | 销售订单 | |
+| `so_defines` | 销售订单 | |
+| `create` | 销售订单、其他出库单 | 其他出库单只是无来源（来源库存）新增，新单未审核 |
 | `close` | 销售订单 | 只开放关闭，不含打开 |
 | `tax_fix` | 销售发票 | |
-| `update` | 销售订单、发货单、销售出库单 | 只改未审核的，含预演。发货单、来源发货单的销售出库单含表头扩展自定义项，发货单含新增行 |
-| `verify` | 销售订单、发货单、销售发票、销售出库单 | 发票只是复核，不含应收审核 |
+| `update` | 销售订单、发货单、销售出库单 | 只改未审核的，含预演。发货单、来源发货单的销售出库单含表头扩展自定义项和改单号，发货单含新增行。例外按单据类型开放整条修改，不分字段 |
+| `verify` | 销售订单、发货单、销售发票、销售出库单、其他出库单 | 发票只是复核，不含应收审核 |
 | `arap_verify` | 销售发票 | 应收审核。路径 `vouchers/verify`，只认 `action=arap_verify` |
 | `generate` | 发货单参照销售订单、销售发票参照发货单、销售出库单参照发货单 | `source_type` 省略或 `dispatch`；参照退货单的红字出库不在内 |
-| `delete` | 销售订单、发货单 | 只删未审核的，含预演 |
+| `generate_return` | 销售出库单参照退货单（红字出库） | 路径 `vouchers/generate`，`source_type` 必须是 `sale_return`；与 `generate` 互不连带 |
+| `delete` | 销售订单、发货单、销售出库单 | 只删未审核的，含预演。销售出库单另须来源为发货单或库存、没有开票 |
 | `change` | 销售订单、发货单、采购订单 | 已审核单据变更；与 `update` 互不连带 |
 
 - 不匹配的写入仍 403 `account_read_only`。
@@ -276,6 +282,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | 400 | `write_limit` | 行数（`field=lines`）或金额超过上限，`detail` 带 `max`、`actual` |
 | 429 | `write_quota` | 账套写入限额已满（仅桥），`detail.retry_after_seconds` 是建议等待秒数 |
 | 503 | `u8_license_hold` | 本进程的 U8 登录已达上限（仅桥） |
+| 409 | `cross_month` | 策略的跨月检查（`sameMonth`）：登录日期与单据日期不在同一个月，`detail` 带 `type`、`op`、`doc_date`、`login_date`。桥在登录之后、执行之前判定，API 只按请求体 `head` 的日期提前拒绝（不带幂等键时）；`head` 日期不是 `yyyy-MM-dd` 时 400 |
 
 这些写入都没有执行，重试规则见 [错误码](errors.md#retry)。[健康检查](../ref/system/health.md) 的 `write_policy` 显示策略状态。
 

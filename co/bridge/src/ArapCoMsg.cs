@@ -37,17 +37,18 @@ namespace U8Co
             return sys.Length > 0 ? sys : doc.Col("verify_date");
         }
 
+        // 只在提交后回读时用（ArapCo.Verified）：不符是 504。
         public static void RequireVerifier(ArapDoc doc, string operatorName)
         {
             string verifier = doc.Col("verifier");
             if (verifier.Length == 0 || doc.Col("verify_date").Length == 0)
             {
-                throw new BridgeException(409, "state_mismatch", "审核后审核人或审核日期为空");
+                throw CommitReadback.Mismatch("审核后审核人或审核日期为空");
             }
             string name = operatorName == null ? "" : operatorName.Trim();
             if (!string.Equals(verifier, name, StringComparison.Ordinal))
             {
-                throw new BridgeException(409, "state_mismatch", "审核人与登录操作员姓名不一致");
+                throw CommitReadback.Mismatch("审核人与登录操作员姓名不一致");
             }
         }
 

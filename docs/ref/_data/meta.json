@@ -3347,6 +3347,7 @@
      "head": {
       "exact": [
        "cdepcode",
+       "cdlcode",
        "cmemo",
        "cpersoncode",
        "cshipaddress",
@@ -7194,6 +7195,7 @@
     "update": {
      "head": {
       "exact": [
+       "ccode",
        "ccuscode",
        "cdepcode",
        "cmemo",
@@ -11634,6 +11636,7 @@
     "digest",
     "cash_items",
     "income_accounts",
+    "line_digests",
     "with_arap_verify"
    ],
    "optional": [

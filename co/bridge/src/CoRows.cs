@@ -375,6 +375,8 @@ namespace U8Co
             {
                 return;
             }
+            // 事务已被 U8 结束（提交还是回滚不知道）时幂等台账记 claimed（IdemMark.LostTran）。
+            IdemMark.LostTran(conn);
             try
             {
                 CoTrans.Rollback(conn);

@@ -118,6 +118,8 @@ def test_op_vocabulary_is_the_closed_bridge_set() -> None:
         "fa_change",
         "compact", "options", "estimate_cost",
         "tax_fix",
+        "writeoff_cancel",
+        "voucher_redo",
     )  # fmt: skip
 
 

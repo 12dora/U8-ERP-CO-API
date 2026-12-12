@@ -419,6 +419,44 @@
    "module": "应收应付",
    "page": "ref/arap/voucher.html"
   },
+  "arap/voucher/redo": {
+   "anchor": "op-arap-voucher-redo-sale_invoice",
+   "cards": [
+    {
+     "anchor": "op-arap-voucher-redo-sale_invoice",
+     "anchors": [
+      "op-arap-voucher-redo-sale_invoice",
+      "op-arap-voucher-redo-AR"
+     ],
+     "example": {
+      "acc": "801",
+      "digest": "销售客户甲",
+      "expect": {
+       "rows_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      "flag": "AR",
+      "income_accounts": {
+       "1000101": "600101"
+      },
+      "line_digests": {
+       "1000101": "销售客户甲存货甲"
+      },
+      "operator": "op001",
+      "password": "…",
+      "pz_id": "AR0000000000001",
+      "type": "sale_invoice"
+     },
+     "page": "ref/arap/voucher.html",
+     "purpose": "按发票重新拼一张销售发票生成的凭证，原号保存：凭证号、制单日期、凭证类别、附单据数和外部业务号（coutno_id）都不变，发票上的凭证号不用改。",
+     "values": [
+      "sale_invoice",
+      "AR"
+     ]
+    }
+   ],
+   "module": "应收应付",
+   "page": "ref/arap/voucher.html"
+  },
   "arap/writeoff": {
    "anchor": "op-arap-writeoff",
    "cards": [
@@ -3855,6 +3893,26 @@
      },
      "page": "ref/system/idempotency.html",
      "purpose": "按原请求的路径和 Idempotency-Key 查桥上的幂等记录。",
+     "values": []
+    }
+   ],
+   "module": "系统",
+   "page": "ref/system/idempotency.html"
+  },
+  "idempotency/status": {
+   "anchor": "op-idempotency-status",
+   "cards": [
+    {
+     "anchor": "op-idempotency-status",
+     "example": {
+      "acc": "801",
+      "key": "6f1c2a0e-3b7d-4c52-9a55-0d8f3e1b2a47",
+      "operator": "op001",
+      "password": "…",
+      "route": "/v1/co/vouchers/create"
+     },
+     "page": "ref/system/idempotency.html",
+     "purpose": "按幂等键判定原写请求是否已在 U8 执行，只答四种结果之一；答「未执行」时同时封存这个键。",
      "values": []
     }
    ],

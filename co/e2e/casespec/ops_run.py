@@ -42,10 +42,13 @@ from co.e2e.casespec.qm_tpl import QM_TPL_OPS
 from co.e2e.casespec.openings_pu import OPENINGS_OPS
 from co.e2e.casespec.periods_close import PERIODS_OPS
 from co.e2e.casespec.writeoff_prepay_fx import ARAP_MORE_OPS
+from co.e2e.casespec.writeoff_line import WRITEOFF_LINE_OPS
 from co.e2e.casespec.writeoff_multi import WRITEOFF_MULTI_OPS
 from co.e2e.casespec.red_offset_multi import RED_MULTI_OPS
 from co.e2e.casespec.arap_voucher_merge import VOUCHER_MERGE_OPS
 from co.e2e.casespec.arap_voucher_income import VOUCHER_INCOME_OPS
+from co.e2e.casespec.arap_voucher_digest import VOUCHER_DIGEST_OPS
+from co.e2e.casespec.arap_voucher_redo import VOUCHER_REDO_OPS
 from co.e2e.casespec.arc_exch import EXCH_OPS
 from co.e2e.casespec.arc_reason import REASON_OPS
 from co.e2e.casespec.binned_sale_out import BINNED_SALE_OUT_OPS
@@ -116,8 +119,10 @@ from co.e2e.casespec.invoice_sum import INVOICE_SUM_OPS
 from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
 from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
+from co.e2e.casespec.recode import RECODE_OPS
 from co.e2e.casespec.dispatch_hdefine_update import DISPATCH_HDEFINE_OPS
 from co.e2e.casespec.sale_out_hdefine_update import SALE_OUT_HDEFINE_OPS
+from co.e2e.casespec.keep_code import KEEP_CODE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
@@ -273,10 +278,16 @@ _OPS.update(BINNED_SALE_OUT_OPS)
 _OPS.update(VOUCHER_MERGE_OPS)
 # 销售发票制单改写收入科目、预览未审核发票（arap_voucher_income）。
 _OPS.update(VOUCHER_INCOME_OPS)
+# 应收凭证重做（arap_voucher_redo）。
+_OPS.update(VOUCHER_REDO_OPS)
+# 销售发票按行摘要（制单、重做，arap_voucher_digest）。
+_OPS.update(VOUCHER_DIGEST_OPS)
 # 预收 / 预付行核销、外币核销（writeoff_prepay_fx）。
 _OPS.update(ARAP_MORE_OPS)
 # 多行发票按整张核销（writeoff_multi）。
 _OPS.update(WRITEOFF_MULTI_OPS)
+# 多行发票按行核销（writeoff_line）。
+_OPS.update(WRITEOFF_LINE_OPS)
 # 多行蓝字发票红票对冲（red_offset_multi）。
 _OPS.update(RED_MULTI_OPS)
 # 不良品处理单参照检验单生单、审核、删除（qm_reject）。
@@ -358,8 +369,9 @@ _OPS.update(SALE_OUT_NOSRC_OPS)
 _OPS.update(GL_CONTROLLED_OPS)
 # 发货单修改新增行（dispatch_add）。
 _OPS.update(DISPATCH_ADD_OPS)
-# 已审核单据变更（voucher_change）。
+# 已审核单据变更（voucher_change）、月底改码链路（recode）。
 _OPS.update(VOUCHER_CHANGE_OPS)
+_OPS.update(RECODE_OPS)
 # 红冲蓝字销售发票（sale_blue_red）。
 _OPS.update(BLUE_RED_OPS)
 # 销售发票行税额拆分修正（tax_fix）。
@@ -374,6 +386,8 @@ _OPS.update(DISPATCH_BDEFINE_OPS)
 _OPS.update(DISPATCH_HDEFINE_OPS)
 # 销售出库单修改表头扩展自定义项 chdefine5–8 再审核、弃审（sale_out_hdefine_update）。
 _OPS.update(SALE_OUT_HDEFINE_OPS)
+# 修改时改单号：销售出库单 ccode、发货单 cdlcode（keep_code）。
+_OPS.update(KEEP_CODE_OPS)
 # 写入策略：临时换本账套桥的策略文件，核对冻结、时段、白名单、操作员、行数、限额（write_policy）。
 _OPS.update(WRITE_POLICY_OPS)
 # 临时改选项或造数据、跑完原样恢复的一组（flip）。

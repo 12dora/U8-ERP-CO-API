@@ -39,6 +39,8 @@ namespace U8Co
                 IaVoucherSave.Identify(ctx, job, plan);
                 Finish(ctx, job, plan);
                 job.Done++;
+                // 这张凭证已导入（自行提交）：之后的失败不能让幂等台账的 claimed 被放掉。
+                IdemMark.Touched();
             }
             return Readback(ctx, job);
         }

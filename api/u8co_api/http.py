@@ -18,6 +18,9 @@ _AUTH = {"WWW-Authenticate": "Bearer"}
 _SEGMENT = re.compile(r"[A-Za-z0-9_\-]+")
 _FIELD_MAX = 200
 _BARE_QUERY = frozenset({"fields", "compact"})
+_REASON_MAX = 500
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
+UNEXPECTED_MESSAGE = "服务器内部错误"
 _TYPE_TAGS = frozenset({"str", "int", "float", "bool", "none", "bytes", "decimal", "date", "datetime"})
 
 _HTTP = {
@@ -46,7 +49,14 @@ def install_errors(app: FastAPI) -> None:
     app.add_exception_handler(Exception, _unexpected)
 
 
-def _body(status: int, detail: dict, retry_after: int | None = None) -> UnicodeJSONResponse:
+def note_reason(request, message: str) -> None:
+    """审计行 reason：调用方收到的错误消息（去控制字符、最多 500 字符）。所有错误响应都经这里记，非 2xx 的审计只此一处来源。"""
+    text = _CONTROL.sub(" ", str(message)).strip()
+    request.state.audit_reason = text[: _REASON_MAX - 1] + "…" if len(text) > _REASON_MAX else text
+
+
+def _body(request, status: int, detail: dict, retry_after: int | None = None) -> UnicodeJSONResponse:
+    note_reason(request, detail["message"])
     headers = dict(_AUTH) if status == 401 else {}
     if retry_after is not None:
         headers["Retry-After"] = str(retry_after)
@@ -131,18 +141,18 @@ def _join(parts: list) -> str | None:
     return field
 
 
-async def _api_error(_request, exc: ApiError) -> UnicodeJSONResponse:
-    return _body(exc.status, api_error_detail(exc), exc.retry_after)
+async def _api_error(request, exc: ApiError) -> UnicodeJSONResponse:
+    return _body(request, exc.status, api_error_detail(exc), exc.retry_after)
 
 
-async def _validation(_request, exc: RequestValidationError) -> UnicodeJSONResponse:
+async def _validation(request, exc: RequestValidationError) -> UnicodeJSONResponse:
     errors = list(exc.errors())
     named = _field_error(errors)
     if named is not None:
-        return _body(400, _detail(400, "bad_request", f"请求参数无效：{named}", named.field))
+        return _body(request, 400, _detail(400, "bad_request", f"请求参数无效：{named}", named.field))
     field = validation_field(errors)
     message = f"请求参数无效：{field}" if field else "请求参数无效"
-    return _body(400, _detail(400, "bad_request", message, field))
+    return _body(request, 400, _detail(400, "bad_request", message, field))
 
 
 def _field_error(errors: list) -> FieldValueError | None:
@@ -155,11 +165,11 @@ def _field_error(errors: list) -> FieldValueError | None:
     return None
 
 
-async def _http_error(_request, exc: StarletteHTTPException) -> UnicodeJSONResponse:
+async def _http_error(request, exc: StarletteHTTPException) -> UnicodeJSONResponse:
     code, message = _HTTP.get(exc.status_code, ("error", "请求无法处理"))
-    return _body(exc.status_code, _detail(exc.status_code, code, message))
+    return _body(request, exc.status_code, _detail(exc.status_code, code, message))
 
 
-async def _unexpected(_request, _exc: Exception) -> UnicodeJSONResponse:
+async def _unexpected(request, _exc: Exception) -> UnicodeJSONResponse:
     logging.getLogger("u8co.api").exception("unhandled")
-    return _body(500, _detail(500, "error", "服务器内部错误"))
+    return _body(request, 500, _detail(500, "error", UNEXPECTED_MESSAGE))

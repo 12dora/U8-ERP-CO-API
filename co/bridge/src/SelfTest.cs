@@ -67,6 +67,8 @@ namespace U8Co
             CheckAuthorize();
             CheckRules();
             IdemSelfTest.Run();
+            // 幂等台账：提交钩子、封存、status 判定表（假台账，不连库）。
+            IdemMarkSelfTest.Run();
             PermSelfTest.Run();
             LicenseSelfTest.Run();
             AuditLogRetentionSelfTest.Run();
@@ -120,6 +122,7 @@ namespace U8Co
             SaleDispPinsSelfTest.Run();
             SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
             SaleOutEditPinsSelfTest.Run();  // 销售出库单修改的表头扩展自定义项 chdefineN（rdrecord32_extradefine）
+            CodeKeepSelfTest.Run();  // 修改时改单号：销售出库单 ccode、发货单 cdlcode（CodeKeep）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();
             // 写闸门与写入策略（RunWritePolicy）。
@@ -172,6 +175,20 @@ namespace U8Co
             ArapVoucherSelfTest.Run();
             // 销售发票收入科目改写 income_accounts、预演模拟审核 with_arap_verify（ArapVoucherIncomeSelfTest）。
             ArapVoucherIncomeSelfTest.Run();
+            // 销售发票按行摘要 line_digests（制单与凭证重做，ArapVoucherLineDigestSelfTest）。
+            ArapVoucherLineDigestSelfTest.Run();
+            // 凭证重做认现在的按行摘要、整张摘要，往来与销项税保留原摘要（ArapVoucherRedoDigestSelfTest）。
+            ArapVoucherRedoDigestSelfTest.Run();
+            // 发票制单的数量（计量单位科目、合并相加、回读 nd_s / nc_s）（ArapVoucherQtySelfTest）。
+            ArapVoucherQtySelfTest.Run();
+            // 销售发票本单内总合并（不看 bYPzKMHB）、改写科目分开、重做时与 U8 制的一行往来对得上（ArapVoucherMergeSelfTest）。
+            ArapVoucherMergeSelfTest.Run();
+            // 制单与 U8 制单逐列一致：ccodecontrol、bvouchmoneyhold、iprice、isignseq，防重复制单的 coutid（ArapVoucherParitySelfTest）。
+            ArapVoucherParitySelfTest.Run();
+            // 凭证重做 arap/voucher/redo：请求、登记、预演不导入、补回的分录归属与语句、不变量、改过的判断（ArapVoucherRedoSelfTest）。
+            ArapVoucherRedoSelfTest.Run();
+            // 凭证重做沿用现在的科目 / 摘要、中断状态的识别、往来分录核对、导入前能否补回（ArapVoucherRedoKeepSelfTest）。
+            ArapVoucherRedoKeepSelfTest.Run();
             // 处理制单 arap/process/voucher（ArapProcVoucherSelfTest）。
             ArapProcVoucherSelfTest.Run();
             // 外币应收 / 应付单的行币种按科目定（ArapLineFxSelfTest）。
@@ -245,6 +262,8 @@ namespace U8Co
             TestAccountRouteSelfTest.Run();
             // 写入策略（WritePolicySelfTest）。
             WritePolicySelfTest.Run();
+            // 写入策略 sameMonth 跨月检查（WritePolicyMonthSelfTest）。
+            WritePolicyMonthSelfTest.Run();
             // 写入限额与许可保护（WriteQuotaSelfTest）。
             WriteQuotaSelfTest.Run();
         }

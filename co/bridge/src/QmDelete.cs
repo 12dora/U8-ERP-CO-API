@@ -120,7 +120,7 @@ namespace U8Co
             {
                 throw new BridgeException(504, "outcome_unknown", "U8 删除调用异常，结果未知：" + QmGen.Text(outcome));
             }
-            throw new BridgeException(409, "state_mismatch", "U8 返回成功但单据仍在");
+            throw CommitReadback.Mismatch("单据仍在");
         }
 
         static QmOutcome Operate(WorkContext ctx, QmCo co, QmSpec spec, int id)

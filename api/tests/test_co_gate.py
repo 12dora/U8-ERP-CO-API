@@ -1,5 +1,6 @@
 """CO gates. The fake bridge is never a socket to the Windows host."""
 
+from tests.gate_arap_voucher import ARAP_VOUCHER_BUILDERS
 from tests.gate_customer import CUSTOMER_BUILDERS
 from tests.support import base_claims, entry, make_client
 from u8co_api.co_clock import login_defaults
@@ -323,25 +324,6 @@ def _auto_written(payload: dict) -> dict:
     return {**head, "batches": [batch]}
 
 
-def _vouchered(payload: dict) -> dict:
-    # 应收 / 应付制单（test_co_arap_voucher）：按请求回显，凭证是假的。
-    voucher = {"year": 2026, "period": 9, "sign": "转", "no": 172, "num": "转-0172", "date": "2026-09-24"}
-    lines = [
-        {"entry": 1, "account": "112201", "digest": "销售", "debit": 113, "credit": 0, "customer": "C001"},
-        {"entry": 2, "account": "6001", "digest": "销售", "debit": 0, "credit": 100, "item_class": "ch", "item": "A"},
-        {"entry": 3, "account": "222101", "digest": "销售", "debit": 0, "credit": 13, "memo": "x"},
-    ]
-    head = {"ok": True, "flag": payload["flag"], "type": payload["type"], "id": payload.get("id", 0), "code": "SO1"}
-    pz = payload["flag"] + "0000000000001"
-    return {**head, "pz_id": pz, "making_system": payload["flag"], "voucher": voucher, "lines": lines}
-
-
-def _unvouchered(payload: dict) -> dict:
-    # 取消制单（test_co_arap_voucher）：回显外部业务号。
-    voucher = {"year": 2026, "period": 9, "sign": "转", "no": 172}
-    return {"ok": True, "flag": payload["flag"], "pz_id": payload["pz_id"], "deleted": True, "voucher": voucher}
-
-
 def _resolved(payload: dict) -> dict:
     # 档案名称解析（test_co_resolve）：每项都没找到。
     results = [{"archive": item["archive"], "q": item["q"], "status": "none"} for item in payload["items"]]
@@ -378,9 +360,7 @@ _BUILDERS = {
     "/v1/arap/writeoff": _written_off,
     "/v1/arap/writeoff/cancel": _unwritten,
     "/v1/arap/writeoff/auto": _auto_written,
-    # 应收 / 应付制单、取消制单（test_co_arap_voucher）。
-    "/v1/arap/voucher": _vouchered,
-    "/v1/arap/voucher/delete": _unvouchered,
+    **ARAP_VOUCHER_BUILDERS,
     # 档案名称解析、幂等结果查询（test_co_resolve、test_co_idem_get）。
     "/v1/archives/resolve": _resolved,
     "/v1/idempotency/get": lambda _payload: {"ok": True, "found": False},

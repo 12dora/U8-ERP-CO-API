@@ -150,13 +150,16 @@ namespace U8Co
         // 拒绝并点名该凭证。
         public static void NoOrphan(object conn, IaBill bill)
         {
-            const string Sql = "select top 1 isnull(g.coutno_id,N'') pz, convert(varchar(6), g.iyear) y, convert(varchar(4), g.iperiod) p, "
+            // 单号按 GlOutId 比（U8 客户端改过的凭证是「单号 分录号」）。
+            string sql = "select top 1 isnull(g.coutno_id,N'') pz, convert(varchar(6), g.iyear) y, convert(varchar(4), g.iperiod) p, "
                 + "g.csign s, convert(varchar(12), g.ino_id) n from GL_accvouch g "
-                + "where (g.coutsysname=N'IA' or g.coutno_id like N'[0-9][0-9][0-9][0-9]IA%') and g.coutbillsign=? and g.coutid in (?,?) "
+                + "where (g.coutsysname=N'IA' or g.coutno_id like N'[0-9][0-9][0-9][0-9]IA%') and g.coutbillsign=? "
+                + "and (" + GlOutId.Cond("g") + " or " + GlOutId.Cond("g") + ") and isnull(g.coutno_id,N'')<>N'' "
                 + "and not exists (select 1 from IA_Subsidiary s where s.cPZID=g.coutno_id) "
                 + "and not exists (select 1 from IA_EnSubsidiary e where e.cPZID=g.coutno_id)";
             string outId = bill.Rows.Count > 0 ? IaVoucherPair.OutId(bill.Rows[0]) : bill.Code;
-            Dictionary<string, object> row = Rows.One(conn, Sql, new object[] { bill.Type.Code, outId, bill.Code });
+            object[] args = GlSql.With(GlSql.With(new object[] { bill.Type.Code }, GlOutId.Args(outId)), GlOutId.Args(bill.Code));
+            Dictionary<string, object> row = Rows.One(conn, sql, args);
             if (row == null)
             {
                 return;

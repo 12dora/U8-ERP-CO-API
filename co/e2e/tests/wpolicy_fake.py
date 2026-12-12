@@ -89,6 +89,8 @@ class FakeBridge:
             "freeze": {"global": bool(freeze.get("global")), "accounts": list(freeze.get("accounts") or [])},
             "window_open": not self.snap.get("denyDates"),
         }
+        if isinstance(self.snap.get("sameMonth"), dict):
+            payload["write_policy"]["same_month"] = {"hash": "0" * 64, "rules": self.snap["sameMonth"].get("rules")}
         return payload
 
     def call(self, route: str, fields: dict) -> dict:

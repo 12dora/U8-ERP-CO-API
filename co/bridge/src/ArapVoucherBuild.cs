@@ -12,19 +12,23 @@ namespace U8Co
     // 收付款单：明细 iFlag=6 是结算行（现金、银行、票据科目），iFlag=0 是往来行，iFlag=3 是票据登记行（不出分录，只回写）。
     // 退款单同收付款单，往来行红字（负数）、结算行翻到对方记正数，往来行在前（同 U8）。
     // 应收单 / 应付单：往来 = 明细；对方 = 表体 Ap_Vouchs.cCode（不含税 iNoTaxAmount），税额 iNatTax 走税金科目。
+    // 数量（同 U8）：发票的收入 / 采购分录带表体数量（销售 iQuantity、采购 iPBVQuantity，主计量单位原样），税金、往来分录不带；
+    // 写不写进凭证看最终科目有没有计量单位（ArapVoucherLines.Row），合并时数量随金额相加（ArapVoucherPlan.Merge）。
     internal static class ArapVoucherBuild
     {
         public const string DwPart = "dw";
         public const string SettlePart = "settle";
         public const string OppPart = "opp";
 
-        const string SaleBody = "select convert(varchar(20), b.AutoID) as aid, b.cInvCode, isnull(i.cInvCCode,N'') as invc, "
-            + "{m} as m, {t} as t, {r} as r, "
+        // 销售发票表体（iname 只给凭证重做的响应用，ArapVoucherRedoKeep）。
+        internal const string SaleBody = "select convert(varchar(20), b.AutoID) as aid, b.cInvCode, isnull(i.cInvCCode,N'') as invc, "
+            + "isnull(i.cInvName,N'') as iname, {m} as m, {t} as t, {r} as r, {q} as q, "
             + "isnull(b.cItem_class,N'') as ic, isnull(b.cItemCode,N'') as ico from SaleBillVouchs b "
             + "left join Inventory i on i.cInvCode=b.cInvCode where b.SBVID=? order by b.AutoID";
-        const string BuyBody = "select b.cInvCode, isnull(i.cInvCCode,N'') as invc, {m} as m, {t} as t, {r} as r, "
+        internal const string BuyBody = "select b.cInvCode, isnull(i.cInvCCode,N'') as invc, {m} as m, {t} as t, {r} as r, {q} as q, "
             + "isnull(b.cItem_class,N'') as ic, isnull(b.cItemCode,N'') as ico from PurBillVouchs b "
             + "left join Inventory i on i.cInvCode=b.cInvCode where b.PBVID=? order by b.ID";
+        internal const string SaleBizSql = "select isnull(cSTCode,N'') from SaleBillVouch where SBVID=?";
         const string BillBody = "select isnull(b.cCode,N'') as ccode, {a} as a, {t} as t, {n} as n, {r} as r, "
             + "isnull(b.cDeptCode,N'') as dept, isnull(b.cPerson,N'') as person, isnull(b.cItem_Class,N'') as ic, "
             + "isnull(b.cItemCode,N'') as ico from Ap_Vouchs b where b.cLink=(select h.cLink from Ap_Vouch h where h.Auto_ID=?) "
@@ -59,6 +63,9 @@ namespace U8Co
             part.Ctx = doc.HeadCtx().With(CoRows.Col(row, "cDeptCode"), CoRows.Col(row, "cPerson"),
                 CoRows.Col(row, "cItem_Class"), CoRows.Col(row, "cItemCode"), CoRows.Col(row, "cInvCode"));
             part.Ctx.Dw = CoRows.Col(row, "cDwCode").Length > 0 ? CoRows.Col(row, "cDwCode") : doc.Dw;
+            // 销售发票的往来明细 iBVid 即表体 AutoID（按行摘要用）；没有（0）时为空。
+            string bvid = CoRows.Col(row, "bvid");
+            part.Src = doc.Ask.Kind == "sale_invoice" && CoRows.AsId(bvid) > 0 ? bvid : "";
         }
 
         static VoucherPart Part(List<VoucherPart> parts, string account, bool debit, decimal amount, string kind)
@@ -82,11 +89,8 @@ namespace U8Co
             {
                 AddDw(parts, doc, row);
             }
-            OppKeys partner = Partner(conn, doc, sale ? "select isnull(cSTCode,N'') from SaleBillVouch where SBVID=?"
-                : "select isnull(cPTCode,N'') from PurBillVouch where PBVID=?");
-            string sql = (sale ? SaleBody : BuyBody).Replace("{m}", WriteoffSql.Dec(sale ? "b.iNatMoney" : "b.iMoney", 2))
-                .Replace("{t}", WriteoffSql.Dec(sale ? "b.iNatTax" : "b.iTaxPrice", 2)).Replace("{r}", WriteoffSql.Dec("b.iTaxRate", 4));
-            List<Dictionary<string, object>> body = Rows.Query(conn, sql, new object[] { doc.Id }, 1001);
+            OppKeys partner = Partner(conn, doc, sale ? SaleBizSql : "select isnull(cPTCode,N'') from PurBillVouch where PBVID=?");
+            List<Dictionary<string, object>> body = Rows.Query(conn, BodySql(sale), new object[] { doc.Id }, 1001);
             if (body.Count == 0)
             {
                 throw ArapVoucherDoc.Refuse("发票没有表体");
@@ -120,16 +124,35 @@ namespace U8Co
                 VoucherPart part = Part(lists[0], "", !sale, money, OppPart);
                 part.Ctx = ctx;
                 part.BillLine = lineId;
+                part.Src = lineId;
+                part.Qty = Qty(line);
                 ArapVoucherIncome.Assign(conn, doc, year, sale ? ArapVoucherAcct.SaleIncome : ArapVoucherAcct.BuyCost, keys, part);
             }
             if (taxed != 0)
             {
                 string tax = sale ? ArapVoucherAcct.SaleTax : ArapVoucherAcct.BuyTax;
-                Part(lists[1], ArapVoucherAcct.Need(conn, doc.Flag, year, tax, keys), !sale, taxed, OppPart).Ctx = ctx;
+                VoucherPart part = Part(lists[1], ArapVoucherAcct.Need(conn, doc.Flag, year, tax, keys), !sale, taxed, OppPart);
+                part.Ctx = ctx;
+                part.Src = lineId;
             }
         }
 
-        static OppKeys Partner(object conn, VoucherDoc doc, string bizSql)
+        // 发票表体的查询（金额、税额两位，税率四位，数量六位小数）。
+        internal static string BodySql(bool sale)
+        {
+            return (sale ? SaleBody : BuyBody).Replace("{m}", WriteoffSql.Dec(sale ? "b.iNatMoney" : "b.iMoney", 2))
+                .Replace("{t}", WriteoffSql.Dec(sale ? "b.iNatTax" : "b.iTaxPrice", 2)).Replace("{r}", WriteoffSql.Dec("b.iTaxRate", 4))
+                .Replace("{q}", WriteoffSql.Dec(sale ? "b.iQuantity" : "b.iPBVQuantity", 6));
+        }
+
+        // 表体数量（六位小数）：只取正数；红字发票已在金额上拒绝，数量缺失或不为正时不写数量（不猜）。
+        internal static decimal Qty(Dictionary<string, object> line)
+        {
+            decimal value = WriteoffSql.Num(CoRows.Col(line, "q"));
+            return value > 0 ? value : 0;
+        }
+
+        internal static OppKeys Partner(object conn, VoucherDoc doc, string bizSql)
         {
             OppKeys partner = ArapVoucherAcct.Partner(conn, doc.Flag, doc.Dw, CoRows.Col(doc.Head, "cur"));
             partner.BizType = bizSql == null ? "" : (Rows.Scalar(conn, bizSql, new object[] { doc.Id }) ?? "").Trim();
@@ -196,6 +219,7 @@ namespace U8Co
             return Part(settle, CoRows.Col(row, "cCode"), net > 0, Math.Abs(net), SettlePart);
         }
 
+        // 应收单 / 应付单的对方分录不带数量（Ap_Vouchs 没有可靠的数量来源），Qty 保持 0。
         static List<VoucherPart> Bill(object conn, VoucherDoc doc, int year)
         {
             List<VoucherPart> parts = new List<VoucherPart>();

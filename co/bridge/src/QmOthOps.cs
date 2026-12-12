@@ -213,7 +213,7 @@ namespace U8Co
             {
                 return new BridgeException(504, "outcome_unknown", "U8 " + what + "调用异常，结果未知：" + QmGen.Text(outcome));
             }
-            return new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+            return CommitReadback.Mismatch("状态不符");
         }
 
         static ApiResult Result(QmOthSpec spec, int id, string action, Dictionary<string, object> doc)

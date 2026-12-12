@@ -247,17 +247,30 @@ U8 的退回先 `Ap_Proc_CancelNo`（`CL` / `AR`，处理号 `CLAR` 补零到 17
          bprepay="0" iexchrate="1" id="<Ap_CloseBills.ID>" ijsdhxamount_f="6.00" ijsdhxamount="6.00">
     <vouch cvouchtype="26" cvouchcode="SOZP0000000001" dvouchdate="2026-01-07" cinvcode="" cdigest=""
            iinvid="<iBVid>" cexchname="人民币" iexchrate="1" icancelamount_f="6.00" icancelamount="6.00"
-           bcancelall="false"/>
+           bcancelall="false" hxstyle="3"/>
   </close>
 </canceldata>
 ```
 
-- `vouch` 必须是 `close` 的子节点，每张被核销单据一个。写成平级时 `Save` 找不到 `vouch`，会走「收付款单自己核销自己」的分支。
-- **按单据整张核销，不按 `iinvid` 落行。** `Save` 把每个 `vouch` 的 `icancelamount_f` 按该发票表体行先后（`iBVid` 升序）冲有余额的行，`iinvid` 不决定落在哪一行；同一次 `Save` 里的各 `vouch` 都用 `Save` 之前读的余额。测试账套实测（两行发票，余额依次 40.00、120.00 的同形数据）：两个 `vouch` 各给一行全额 → 第一行余额 −40.00（第二个 `vouch` 又从第一行冲起）；倒过来给 → 第二行仍剩 40.00；只给第二行 5.00 的一个 `vouch` → 落在第一行；整张一个 `vouch`（全额 160.00 或部分 50.00）→ 按行先后正确分摊（50.00 = 第一行 40.00 + 第二行 10.00）。U8 自己的手工核销界面每张发票一行，`iinvid` 取第一行有余额的行即可。所以桥把同一张单据的各项合并成一个 `vouch`，核对按整张单据的合计余额，另查没有一行变成负数。红票对冲 `AP_JZ_Red` 的 `redvouch` / `bluevouch` 同样如此（实测：两行蓝字发票拆成两个 `bluevouch` 时 9N 行与请求不符，只给第二行时落在第一行；整张一个 `bluevouch` 按行先后分摊），桥同样每张单据一个 vouch。应收冲应付、并账的处理行是桥自己写的，按给的行落账。多行红字发票（红字一侧两行以上）尚未在测试账套上实测，桥按同样规则处理，分摊不符时事务里核对回滚。取消 9N 时应收单 / 应付单表头余额 `iRAmount*` 按表头金额 `iAmount_f` 的符号加回 |借+贷|（实测：红字应收单表头金额为正，对冲时表头余额减少，处理行为正）。表头余额与往来明细上该单据的余额（`cCoVouchType` / `cCoVouchID` 即该单据、`iFlag<3`、跨往来单位合计）是两处独立的记账：测试账套全部已审应收单 / 应付单两者绝对值相等，红字单符号相反，桥取消处理时按两者绝对值的差额不变核对。
+- `vouch` 必须是 `close` 的子节点，每张被核销单据（按行核销时每行）一个。写成平级时 `Save` 找不到 `vouch`，会走「收付款单自己核销自己」的分支。
+- **落行看核销方式。** 应收（应付）选项「核销方式」`AccInformation` 的 `iGatherVertStyle`（应付 `iDealVertStyle`）为 3 时按行核销：`Save` 把每个 `vouch` 的金额落在它的 `iinvid` 那一行，超过该行余额时返回 false、什么都不写；`iinvid` 为 0 时按行先后（`iBVid` 升序）分摊。为其他值（如 2）时不看 `iinvid`：每个 `vouch` 都按行先后冲有余额的行，同一次 `Save` 里各 `vouch` 都用 `Save` 之前读的余额。测试账套实测（事务内回滚）：
+
+  | 账套核销方式 | 每行一个 `vouch`、乱序 | 只给后面一行 | 同一张发票两行各一个 `vouch` | 一个 `vouch` 超过所给行的余额 | `iinvid` 为 0 |
+  | --- | --- | --- | --- | --- | --- |
+  | 3 | 各落在所给的行 | 落在该行 | 各落在所给的行 | `Save` 返回 false | 按行先后分摊 |
+  | 2 | 都从第一行冲起，第一行变负 | 落在第一行 | 第一行变负 | 按行先后分摊 | 按行先后分摊 |
+
+  - `vouch` 带属性 `hxstyle="3"` 时这个 `vouch` 按行核销，不论选项和线程记住的方式：选项为 2 的账套上先做一次普通核销（记住 2）之后，`hxstyle="3"` 的 `vouch` 仍落在所给的行。它只管所在的 `vouch`：同一次 `Save` 里不带它的 `vouch` 照旧按行先后（整张 `iinvid` 0 的 `vouch` 与带 `hxstyle` 的行 `vouch` 混在一起，先后两种顺序都各按各的落），也不影响之后的 `Save`。`hxstyle="3"` 加在 `iinvid` 为 0 的整张 `vouch` 上仍按行先后分摊。写在 `close`、`canceldata` 上无效；`hxstyle` 为 1、2 不会把按行核销改回按行先后。
+  - 选项 U8 只读一次：同一进程（探针只有一条线程，未区分进程与线程）里第一次 `Save` 时读到的值一直沿用，之后在本连接的事务里改选项、重新登录（新的登录对象和连接）、换新的 `cLsCancel` 都不再重读；进程里第一次核销之前在事务里改，按改后的值；提交后新开的进程按新值。是否按账套分别记住未实测（探针只能登录一个账套）。桥按操作员固定写线程、不分账套，所以不能靠选项：整张核销写一个 `vouch`、`iinvid` 为 0，两种方式下都按行先后分摊；按行核销每行一个 `vouch`；选项为 3 的账套上发票的每个 `vouch`（含整张）都带 `hxstyle="3"`。
+  - 桥只在选项为 3 的账套上收按行核销（选项为 2 时 U8 客户端的核销界面也是一张发票一行），选项读库（`WriteoffSql.LineMode`）。选项为 2 的账套上，按行给的金额恰好等于按行先后分摊的结果时合并成整张核销，否则拒绝。
+  - 选项为 3 的账套上，U8 客户端的手工核销也会不按 `iBVid` 先后落行（例如按发货日期先后核销各行）。
+  - 改动之前桥在每张发票只写一个 `vouch`、`iinvid` 取第一行有余额的行：选项为 3 时金额超过第一行余额的整张核销被 U8 拒绝（`Save` 返回 false）。此前的实测（每张发票只能整张核销）是在选项为 2 的账套上做的。
+
+- 红票对冲 `AP_JZ_Red` 的 `redvouch` / `bluevouch` 同样看线程记住的核销方式（实测，红字应收单对多行蓝字发票）：为 2 时按行先后（两行蓝字发票拆成两个 `bluevouch` 时 9N 行与请求不符，只给后面一行时落在第一行；整张一个 `bluevouch` 按行先后分摊；`iinvid` 为 0 同样）；为 3 时按 `iinvid` 落行，`iinvid` 指向第一行而金额超过该行余额时**蓝字一侧一行都不写，红字一侧照写、照样返回处理号**（桥的逐行核对会拦下、回滚），`iinvid` 为 0 时按行先后分摊。`bluevouch` 带 `hxstyle="3"` 时落在所给的行，但红字一侧不写，不要用。所以桥每张单据一个 vouch、`iinvid` 一律 0。应收冲应付、并账的处理行是桥自己写的，按给的行落账。多行红字发票（红字一侧两行以上）尚未在测试账套上实测，桥按同样规则处理，分摊不符时事务里核对回滚。取消 9N 时应收单 / 应付单表头余额 `iRAmount*` 按表头金额 `iAmount_f` 的符号加回 |借+贷|（实测：红字应收单表头金额为正，对冲时表头余额减少，处理行为正）。表头余额与往来明细上该单据的余额（`cCoVouchType` / `cCoVouchID` 即该单据、`iFlag<3`、跨往来单位合计）是两处独立的记账：测试账套全部已审应收单 / 应付单两者绝对值相等，红字单符号相反，桥取消处理时按两者绝对值的差额不变核对。
 - `close` 的 `id` 是收付款单表体行 `Ap_CloseBills.ID`，不是表头 `iID`；`Save` 按它重读收付款单行，其余收付款单字段以库为准。`ijsdhxamount*` 是该行本次核销合计。
 - `bcancelall` 必须带（小写 `false`），缺失报 VB 错误 13。数值、日期、布尔属性缺失同样报 13（缺失属性被转成空串后再 `CDbl` / `CCur` / `CDate` / `CBool`）。`vouch` 上的 `iexchrate`、`cexchname` 都要写。不要写 `guid`（空串进 uuid 字段报错）。
 - 布尔：根上 `bsamehx="True"`，`bprepay` 写 `0` / `1`（收付款单行的 `bPrePay`），`bcancelall="false"`。金额不带千分位。日期 `yyyy-MM-dd`，不带时间。
-- 外币：`close` 和每个 `vouch` 的 `cexchname`、`iexchrate` 都写收付款单的；`*_f` 为原币，`ijsdhxamount` / `icancelamount` 为本币 = 原币 × 收付款单汇率四舍五入到分，`close` 按合计折算、各 `vouch` 逐个折算、尾差并到第一个 `vouch`。单据自身汇率与收付款单不同产生的差额由期末汇兑损益 `9M`（`SYRAR…`）另记，不在 `Save` 里。一个核销号内不混用汇率。
+- 外币：`close` 和每个 `vouch` 的 `cexchname`、`iexchrate` 都写收付款单的；`*_f` 为原币，`ijsdhxamount` / `icancelamount` 为本币 = 原币 × 收付款单汇率四舍五入到分，`close` 按合计折算、各 `vouch` 逐个折算、尾差按 0.01 从第一个 `vouch` 起摊（U8 自己的外币核销：收付款单冲减行始终等于各行本币之和；各行绝大多数等于自己的折算值，尾差落在某一行，八行的一批里有一行差 0.03）。单据自身汇率与收付款单不同产生的差额由期末汇兑损益 `9M`（`SYRAR…`）另记，不在 `Save` 里。一个核销号内不混用汇率。
 - 写入：`Ar_Detail` / `Ap_Detail` 插 `cProcStyle='9P'` 行，带同一新 `cCancelNo`（`HXAR` / `HXAP` 加 13 位数字）：每个分到金额的被核销单据行一条（`cVouchType` / `cVouchID` 为收付款单，`cCoVouchType` / `cCoVouchID` 为被核销单据，`iBVid` 为该行，应收记贷方、应付记借方），另有一条收付款单自身的冲减行（`iBVid=0`，金额为负）；`Ap_CloseBills.iRAmt_f` / `iRAmt` / `iRAmt_s` 减核销额；`Ap_CloseBill.cCancelMan` 为空时写入；回写销售发票 `SaleBillVouchs.iExchSum`（`iMoneySum`）、采购发票 `PurBillVouchs.iOriTotal`（`iTotal`）、应收应付单 `Ap_Vouch.iRAmount*`。不生成凭证。
 - 预收（`bPrePay=1`）行核销时 `Save` 可能另插 `Ap_CloseBills` 行（`iType=1`），余额核对需计入这些新行。
 - 事务里的核对抛错时先看 `@@TRANCOUNT`：已为 0 说明数据库已回滚（如死锁牺牲品），未写入任何数据，返回 503。
@@ -289,17 +302,17 @@ U8 的退回先 `Ap_Proc_CancelNo`（`CL` / `AR`，处理号 `CLAR` 补零到 17
 - 桥的做法：按 U8 规则拼分录，经总账新增所用的导入组件 `U8PzInsert.clsPZInsert.Transact` 保存（`ToEAICon` 设为请求连接，`Transact(xml, login)` by-ref `{1}`，自行提交，不能包 `CoTrans`），再在桥的事务里执行与 U8 相同的回写。一张单据一张凭证，或同类型多张单据合并为一张（见下文「合并制单」）。以下分录规则已与 U8 客户端生成的凭证逐张核对。
 - 往来科目取原始往来明细的 `cCode`（来自控制科目设置 `AP_CtrlCodeSet`，见「发票的应付审核、应收审核」）。销售发票收入 / 销项税、采购发票采购 / 进项税、应收应付单税金：先查对方科目设置 `AP_OppCodeSet`，无匹配行时用基本科目设置 `Ap_InputCode`（`cNote_f`：`xssrkm` 销售收入、`xssjkm` 应交增值税、`cgkm` 采购、`cgsjkm` 采购税金、`kzkm` 控制、`prekm` 预收付、`pjkm` 票据；`cFlag` R / P，`cArCode` / `cApCode`，`iyear`）。税额按基本科目，不按税率区分科目。存货分类按前缀匹配、组合键的优先级是桥定的规则，未与 U8 客户端逐项对照。
 - 金额：销售发票往来 = 明细 `iDAmount`（= 表体 `iNatSum`），收入 = 表体 `iNatMoney`，税 = `iNatTax`；采购发票 `iMoney` / `iTaxPrice` / 明细 `iCAmount`；收付款单全部取往来明细：`iFlag=6` 结算行（`cCode` 为现金、银行或票据科目，带 `cSSCode`），`iFlag=0` 往来行，`iFlag=3` 票据登记行（与结算行同科目同金额，不出分录，只回写 `cPZid`）；应收应付单对方 = 表体 `Ap_Vouchs.cCode`、`iNoTaxAmount`，税 = `iNatTax`。明细 `iBVid` 即发票表体主键。
-- 同科目同辅助项合并（`AccInformation` 应收 / 应付的 `bYPzKMHB`、`bSPzKMHB`）：多行应收明细合成一行借方；收入按科目 + 项目（存货）合并。借方在前。摘要为往来明细的 `cDigest`。凭证类别：银行收款「收」、付款「付」，票据收款和发票、应收应付单「转」（`dsign` 只有收付转，不用总账的 `cSignDefaultCw`）。`doutbilldate` 等于 `dbill_date`。
+- 同科目同辅助项合并，只在一张单据之内（往来行在合并凭证里也不跨单据合并，见下文「合并制单」）：多行应收明细合成一行借方；收入按科目 + 项目（存货）合并，税金按科目合并。选项 `AccInformation` 的 `cCaption`：`bYPzKMHB`「应收单(应付单)表体科目合并」、`bSPzKMHB`「收付款单制单表体科目合并」，缺省都是 True。**销售发票不看这两个选项，总是合并**：两个选项都是 False 的账套里，有 2 行以上往来明细、由 U8 制单的销售发票凭证 236 张全部是往来行数 = 不同（往来科目，客户）数（实际都是 1 行）、收入行数 = 不同（科目，存货）数、税金行数 = 不同税金科目数，另 1 张价税合计为 0 没有往来行，1 张逐行一条（制单人与日期看是桥此前在选项关时拼的，不算 U8 自己的制单）；选项为 True 的账套 746 张同样形状，例外只有 7 张外币发票（往来科目核算外币，往来按存货分行；桥不支持外币制单）和 1 张没有往来行的。例：6 行同一存货的发票，凭证 3 行（往来、收入带存货项目且数量为 6 行之和、销项税），6 行往来明细的 `ino_id` 都是 1。应收单、收付款单在选项为 False 的账套里没有多行（同科目）制单的数据，桥仍按选项（False 时每行一条分录）；采购发票所有账套应付选项都是 True，桥按 `bYPzKMHB`，选项为 False 的行为未观察到。借方在前。摘要为往来明细的 `cDigest`。凭证类别：银行收款「收」、付款「付」，票据收款和发票、应收应付单「转」（`dsign` 只有收付转，不用总账的 `cSignDefaultCw`）。`doutbilldate` 等于 `dbill_date`。
 - 辅助项只按科目要求填：`1122*` 客户、`2202*` 供应商、`6001*` 项目（大类 `ch` 存货核算，`fitem.ctable='inventory'`，项目编码即存货编码），`1401` / `2221*` 无；部门、个人不从发票抄到往来行。有客户 / 供应商的行 `cname` 为业务员姓名，无业务员时写 `-`。现金流量挂在对方行上，项目取自 `GL_CashItemDataSource`（`cDataSource` 科目前缀，`bDir` 1 借方、0 贷方，注意起止日期）：收款 `1122` 贷方 → `01`，付款 `2202` 借方 → `04`。
-- 来源列：`coutsysname` = AR / AP，`coutsign`（发票、应收单同 flag；付款单 `RP`；收款单桥写 AR；应付单写 `AR`），`coutno_id` = 外部业务号，`coutbillsign` = 单据类型，`coutid` = 单号，`coutaccset` = 账套号，`ioutyear` / `ioutperiod` = 制单日期的年月，`bvouchAddordele=1`，受控科目（`code.cother` 非空）行 `bvalueedit=0`、其余 1，`idoc` ≥ 1。EAI 报文对应：`voucher_making_system` → `coutsysname`（填 AR 可通过；被拒时改 GL 重导）、`reserve1` → `coutsign`、`reserve2` → `coutno_id`、`bill_type` / `bill_id` / `bill_date` → `coutbillsign` / `coutid` / `doutbilldate`、辅助项 `operator` → `cname`。桥在回写事务里再按上述值 `UPDATE` 一遍（只改未记账的这一张）。
+- 来源列：`coutsysname` = AR / AP，`coutsign`（发票、应收单同 flag；付款单 `RP`；收款单桥写 AR；应付单写 `AR`），`coutno_id` = 外部业务号，`coutbillsign` = 单据类型，`coutid` = 单号，`coutaccset` = 账套号，`ioutyear` / `ioutperiod` = 制单日期的年月，`bvouchAddordele=1`，受控科目（`code.cother` 非空，`AR` / `AP`）行 `bvalueedit`、`bPCSedit`、`bCusSupInput` 为 0、`ccodecontrol` = `cother`，其余行这三列为 1、`ccodecontrol='! AR AP #'`（应收、应付两侧，发票、收付款单、应收应付单相同；U8 客户端修改凭证时照抄不重算），`doutdate` = 该行来源单据的单据日期（`doutbilldate` 是制单日期），`ctext1` / `ctext2` 为 NULL，`GL_CodeRemark` 通常每个分录一行（少数 U8 凭证没有；桥一律写），`bvouchmoneyhold=0`，`iprice=0`（U8 制单带数量也不写单价；U8 客户端修改凭证保存后才按总账选项 `iPriceDecDgt` 写舍入后的单价），`idoc` ≥ 1。凭证导入器 `ccodecontrol` 写 NULL、`bvouchmoneyhold` 写 1、单价按报文写，`doutdate` 不写，`bPCSedit` / `bCusSupInput` 写 1，不写 `GL_CodeRemark`。EAI 报文对应：`voucher_making_system` → `coutsysname`（填 AR 可通过；被拒时改 GL 重导）、`reserve1` → `coutsign`、`reserve2` → `coutno_id`、`bill_type` / `bill_id` / `bill_date` → `coutbillsign` / `coutid` / `doutbilldate`、辅助项 `operator` → `cname`。桥在回写事务里再按上述值 `UPDATE` 一遍（只改未记账的这一张）。
 - 外部业务号不是 `GL_accvouch` 的最大号，而是 `Ap_CancelNo`（`cType='PZ'`，`cFlag` AR / AP / GL / IA 各一行）加一；格式为 AR / AP 加 13 位补零。U8 客户端取号是先读后 `update … where iCancelNo<n`，读时不等待其他会话的 `UPDLOCK`，两边可能取到同一个号；桥带锁取号（已占用则往后跳），提交前再核对，撞号则回滚、删除本凭证、409。
-- 防重复制单：`Transact` 自行提交，之后任何一步出错都返回 504，此时凭证可能已在总账而往来明细还没有 `cPZid`。因此制单前另查总账：已有 `coutbillsign` = 单据类型、`coutid` = 单号、`coutsysname` 为本系统或 `GL` 的凭证，且其 `coutno_id` 未被本单任何往来明细引用，即 409 并点名该凭证（存货核算的凭证可能也带发票的 `coutbillsign` / `coutid`，按制单系统排除）。
+- 防重复制单：`Transact` 自行提交，之后任何一步出错都返回 504，此时凭证可能已在总账而往来明细还没有 `cPZid`。因此制单前另查总账：已有 `coutbillsign` = 单据类型、`coutid` = 单号、`coutsysname` 为本系统或 `GL` 的凭证，且其 `coutno_id` 未被本单任何往来明细引用，即 409 并点名该凭证（存货核算的凭证可能也带发票的 `coutbillsign` / `coutid`，按制单系统排除）。`coutid` 不总是单号本身：U8 客户端修改凭证后各行改成「单号 分录号」（单号右补空格后接分录号，U8 制单有时也这样写），客户端插入的行为 NULL；按单据找凭证行一律认「等于单号，或以单号加空格开头」（`LIKE` 通配符转义），是否回写看往来明细的 `cPZid`。
 - 退款单（供应商退款 `AP`/`48`、客户退款 `AR`/`49`）：审核时写的往来明细为负数。U8 生成的退款凭证：供应商退款两行都在借方，往来科目（带供应商）借 −金额、银行科目借 +金额；客户退款两行都在贷方，往来科目（带客户）贷 −金额、银行科目贷 +金额；往来行在前，借贷合计可以为 0。桥照此生成红字分录；凭证类别供应商退款「收」、客户退款「付」；`coutsign` 为 `RP`；摘要缺省「收<供应商>退款」/「付<客户>退款」。现金流量挂在非现金行上，沿用该行的列和符号，项目方向按分录所在列取（含负数）。往来明细只认 `iFlag` 0 / 3 / 6，其他行或借贷不平 409。
 - 现结 / 现付发票（往来明细有 `cProcStyle='XJ'` 行）在 U8 中走「现结制单」，分录需带现结的结算科目；桥不实现，409「现结发票请在 U8 客户端制单」。
 - 分录上的档案值按总账新增的规则再查一遍（部门末级、人员、客户、供应商、结算方式存在，现金流量项目未关闭）：`GL_CashItemDataSource` 可能指向已关闭的项目，不拦截则导入器要么笼统拒绝、要么照写。
-- 回写：往来明细 `cPZid`、`dPZDate`、`cGLSign`、`iGLno_id`，`ino_id` 是该明细行所在分录的分录号（按行不按科目：辅助项不同或不合并时，同科目的几行明细各自是 1、2、3；合并成一行时都指向那一行），往来行、票据结算行有值，票据登记行（`iFlag=3`）跟同科目的结算行，银行 / 现金结算行为 NULL；`csign`、`isignseq` 是审核时写的，不动。发票表体 `cClue` = 外部业务号（覆盖应付审核时写的线索号）、`cPZNum` = 类别 + `-` + 四位补零凭证号、`dSignDate`，销售 `cIncomeSub` / 采购 `cDebitHead` = 往来科目；`Ap_CloseBill` / `Ap_Vouch` 表头 `cPZID`、`cPZNum`、`doutbilldate`。
+- 回写：往来明细 `cPZid`、`dPZDate`、`cGLSign`、`iGLno_id`，`ino_id` 是该明细行所在分录的分录号（按行不按科目：辅助项不同或不合并时，同科目的几行明细各自是 1、2、3；合并成一行时都指向那一行），往来行、票据结算行有值，票据登记行（`iFlag=3`）跟同科目的结算行，银行 / 现金结算行为 NULL；`isignseq` = 凭证的会计期间（制单时写，不是审核时：单据登记期间与制单日期所在期间不同时取凭证的期间；审核登记、未制单时为 NULL；桥取消制单时清空（按数据推断：没有凭证的行都是 NULL，U8 自己取消制单是否清空未直接观察到）；处理行制单时同样写凭证期间），本单全部原始行都写；`csign` 不动。发票表体 `cClue` = 外部业务号（覆盖应付审核时写的线索号）、`cPZNum` = 类别 + `-` + 四位补零凭证号、`dSignDate`，销售 `cIncomeSub` / 采购 `cDebitHead` = 往来科目；`Ap_CloseBill` / `Ap_Vouch` 表头 `cPZID`、`cPZNum`、`doutbilldate`。
 - 合并制单（`ids`）：没有单独的组件。U8 合并凭证有三种形态：（A）多张单据一个 `coutno_id`，每行 `coutid` 为该行来源单据的单号，往来行不跨单据合并，`idoc` = 单据张数，往来明细各自的 `ino_id` 指向自己那一行；（B）`coutid` 带「 序号」后缀；（C）多张发票一个 `cPZid`、`coutid` 只写其中一张。桥按（A）：每张单据各自拼分录、只在本单内合并，回写事务里按行写各自的 `coutbillsign` / `coutid`。合并选项 `bUniteDigest` / `bUniteSettle` / `bUniteNote` / `iUniteDefine` 不支持。核销制单（`9P`，`bHXNeedZd`）不支持。取消制单按外部业务号清，合并凭证一次清掉全部单据。
-- 取消制单（U8 删除凭证后的回写）：`SaleBillVouchs` / `PurBillVouchs` 按 `cClue` 清三列；`Ar_BadPara`、`AR_RZDetail`（连同 `cGLSign`、`iGLno_id`）、`Ap_Vouch`、`Ap_CloseBill`（连同 `cPreCode`）、`Ap_Note_Sub`、`CM_Balance` 按 `cPZID` 清；往来明细清 `cPZid`、`cGLSign`、`iGLno_id`。桥只取消单据原始行（`cProcStyle = cVouchType`、本方 `cFlag`）生成的凭证；`9E`、`9I`、`9J`、`9M`、`9N`、`9A` / `9C` / `9D`、`BZ`、`9P` 等处理生成的凭证也带原单的 `coutbillsign`，U8 删除时各有专门回写，桥不实现：两张往来明细中只要有一行引用该凭证却不是原始行即 409。凭证本身按总账删除的规则删 `GL_CashTable`、`GL_CodeRemark`、`GL_accvouch`。U8 删除凭证的拒绝原文：「此凭证已记账，不能删除」「此凭证已审核，不能删除」「此凭证已经出纳签字，不能删除」「此凭证所在期间已结账，不能删除」。弃审前需先取消制单（`CancelSign` 拒绝有 `cPZid` 的单据）。
+- 取消制单（U8 删除凭证后的回写）：`SaleBillVouchs` / `PurBillVouchs` 按 `cClue` 清三列；`Ar_BadPara`、`AR_RZDetail`（连同 `cGLSign`、`iGLno_id`）、`Ap_Vouch`、`Ap_CloseBill`（连同 `cPreCode`）、`Ap_Note_Sub`、`CM_Balance` 按 `cPZID` 清；往来明细清 `cPZid`、`cGLSign`、`iGLno_id`、`isignseq`。桥只取消单据原始行（`cProcStyle = cVouchType`、本方 `cFlag`）生成的凭证；`9E`、`9I`、`9J`、`9M`、`9N`、`9A` / `9C` / `9D`、`BZ`、`9P` 等处理生成的凭证也带原单的 `coutbillsign`，U8 删除时各有专门回写，桥不实现：两张往来明细中只要有一行引用该凭证却不是原始行即 409。凭证本身按总账删除的规则删 `GL_CashTable`、`GL_CodeRemark`、`GL_accvouch`。U8 删除凭证的拒绝原文：「此凭证已记账，不能删除」「此凭证已审核，不能删除」「此凭证已经出纳签字，不能删除」「此凭证所在期间已结账，不能删除」。弃审前需先取消制单（`CancelSign` 拒绝有 `cPZid` 的单据）。
 - 未验证：以 AP 子系统登录、`voucher_making_system` 填 AP；受控科目在导入时是否受总账选项 `bUseYSKM` / `bUseYFKM` 限制；收款单的 `coutsign` 应为 AR 还是 RP。
 - 功能权限：`AR0508` / `AP0508`（生成凭证）。
 
@@ -591,6 +604,21 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 ### 单号
 
 `GetNewVouchCode` 和 `PublicSub.SetBillSerial` 都不套用用户设置的编号规则。正确做法：`USCOMMON.PublicSub.GetBillRuleXml(login, 卡片号)` 取规则，按表头值填各前缀的种子（日期按年月日 / 年月 / 年），再 `UFBillComponent.clsBillComponent.InitBill(UfDbName, 卡片号)` + `GetNumber(规则, true)`。取号会改写传入的 DOM，需另建一份表头取号。取号推进 `VoucherHistory`，事务回滚后号不退回，只留断号。
+
+### 改单号
+
+修改未审核的销售出库单（`ccode`）、发货单（`cdlcode`）时可以改单号，用于删掉旧单据、重新生成后沿用旧单号（同 U8 客户端里重做单据时手工输入旧单号）。
+
+- 编号规则：`VoucherNumber`，销售出库单卡片 `0303`，发货单卡片 `01`。`bAllowHandWork=1` 完全手工编号，否则 `bRepeatReDo=1`「手工改动，重号时自动重取」，两者都为 0 是完全自动编号。前两种允许改单号，桥对完全自动编号的账套 409 `code_auto_only`（未实测完全自动时 U8 是否覆盖送来的单号）。
+- 唯一性：`rdrecord32.cCode` 上没有唯一索引（`ix_rdecord32_ccode` 不唯一）；`DispatchList` 有唯一索引 `IX_Code`（`cDLCode`, `cVouchType`）。桥都自己查：调用前预查一次，事务里调用 U8 之前带 `UPDLOCK, HOLDLOCK` 再查，提交前再查；同表别的单据（发货单查时含退货单）已用该单号 409 `code_taken`。
+- 残余竞态：U8 客户端里同时手工保存一张同号的销售出库单，不经过桥的锁；桥只能在提交前再查一次，之后的并发写入桥看不到（出库单没有唯一索引兜底）。发货单由 `IX_Code` 兜底。
+- 流水号：单号末尾 `GlideLen` 位数字是流水号；`VoucherHistory`（`CardNumber`、`cSeed`、`cNumber`）按种子记已取到的最大流水号，销售出库单只有种子为空的一行（全局流水），发货单按单据日期。改成的单号的流水号必须不大于对应种子的 `cNumber`，否则 409 `code_unissued`（以后自动取号可能重号）。末尾不是 `GlideLen` 位数字的单号（手工的别的格式）不查。
+- 系统条码嵌着单号：销售出库单表头 `csysbarcode` = `||st32|` + 单号，表体 `cbsysbarcode` = `||st32|` + 单号 + `|` + 行号；发货单 `||SA01|` + 单号，退货单 `||SA03|` + 单号（正式账套数据，不一致 0 条）。桥把条码里等于旧单号的那一段（按「|」分隔）换成新单号写进 DOM，只改条码的行标 `M`；条码为空或没有这一段的不改。
+- 写法：销售出库单 `USERPCO.VoucherCO` 的 `Load("32")` 之后改表头单号列，再调 12 个参数的 `Update`；发货单 `GetVoucherData` 之后改表头 `cDLCode`，`Save` 状态 1。都在桥的事务里。提交前回读：单号、各行（含新增行）条码里没有旧单号那一段、编号历史与调用前相同、只改条码的行数量金额成本批号货位与调用前相同，不符回滚 409 `u8_rejected`。
+- 请求的单号与现在相同、别的都不改时不调用 U8，直接回读。
+- **未实测**：`Update` / `Save` 是否照存改过的单号、是否自己重建条码、是否推进 `VoucherHistory`，以及 U8 客户端在「修改」时能否改单号。
+- 断号：重新生成时 U8 已取了一个流水号，改回旧单号后这个流水号空着。U8 客户端里新增时直接输入旧单号不取流水号，没有断号。
+
 ### 存货核算记账与出入库调整单（20 / 21）
 
 - 出入库调整单（`JustInVouch` / `JustInVouchs`，`cVouchType` 20 入库调整、21 出库调整）是存货核算的单据：记账把调整单行装进 `IA_Subsidiary`（`cVouType` 20 / 21，`ID` = `JustID` = 表体 `AutoID`，`iPZID` = 表头 `id`，金额取表体 `iJVPrice`，数量为空），并给表体 `cBAccounter` 盖记账人、`dKeepDate` 盖记账日期。记账装数据的存储过程 `IA_AccountLoad` 的第三个参数（调整单条件）为空时不装调整单，条件非空时从视图 `justinvouchsIA870`（只含未记账的 20 / 21，该视图的 `dtAudit` 恒为空，日期取调整单日期 `dJVDate`）装入，其余条件同出入库单。
@@ -770,7 +798,7 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - 表一律用 `GL_accvouch` 并显式带 `iyear`，不要用视图 `gl_v_accvouch`。会计年度取登录日期的年份。
 - 新增、修改（复制随新增）缺省经本机 U8 应用服务（U8FAGHttpPool，同 U8 新界面填制凭证）：`POST voucher/SaveVoucher`，头同汇兑损益结转（`userToken`、`isDebug=True`），正文是凭证 JSON（表头 + `details` 分录 + `cashflows` 现金流量），日期写 `yyyy-MM-ddT00:00:00`。新增 `_status="Insert"`；修改表头和每条分录 `_status="Update"`，另带 `id`（`<iYPeriod>-<isignseq>-<ino_id>`）。成功回应 `{"id":"<iYPeriod>-<isignseq>-<ino_id>"}`，业务错误的回应正文是 `WebApiException:<消息>`。服务在自己的事务里写并提交（不在桥的连接上），自己补 `GL_CashTable.csign`、生成凭证线索号 `cpzchcode`，新增时给 `coutno_id`（`GL` 加 13 位），保存后 `Gl_mvcontrol` 无残留。桥做完全部检查才调用（本请求剩余时间不足 20 秒时不发送，409），发送前取数据库时间和 `GL_accvouch` 当时最大的 `i_id`（自增，本次写的行都更大），U8 保存时写 `tvouchtime`；登录失效、404 不回读，直接 502（未保存）；其余在一条新连接上回读：回应有凭证号时读那张，修改和手工编号按键读，自动编号又没有回应凭证号时在本期本类别里按制单人、`i_id` 和 `tvouchtime` 找（号倒序，最多 20 张）。每行 `i_id` 大于发送前的最大值，行数、分录号、科目、借贷金额、摘要、制单人都与请求相同、`tvouchtime` 不早于发送前减 60 秒（两台机器的时钟差；修改时第 1 行的 `i_id` / `RowGuid` 已换新）才认作本次写的；是本次写的、每行都有 `cpzchcode` 且 U8 没有报错才算成功（U8 报了错却找到本次的凭证 504）。没找到本次写的凭证时：U8 明确拒绝（`WebApiException`，提交后才出的「生成凭证线索号失败」除外）409，修改时原凭证原样还在而服务回其他 HTTP 错误 502，其余（超时、回应成功却没有凭证号、凭证已被别人改过、找到多张）504。
 - 编号：手工编号（选项 `bProofSndSprt`）时桥给凭证号（本期该类别已用和正在填制的最大号 + 1），自动编号时不送，U8 保存时取号。修改是整张替换：U8 删了再插，凭证号不变，`i_id`、`RowGuid` 换新；保存失败时原凭证不动（桥按第 1 行的 `i_id` / `RowGuid` 是否换新判断）。
-- 字段对应同凭证导入的报文（摘要、科目、结算方式 → `csettle`、票号和日期 → `cn_id` / `dt_date`、币种汇率原币 → `cexch_name` / `nfrat` / `md_f` / `mc_f`、数量 → `nd_s` / `nc_s` 和单价 `iprice`、辅助项、附单据数 → `idoc`；修改时备注 → `ctext1` / `ctext2`、外部业务类型 → `coutsign`、原始单据类型和号 → `coutbillsign` / `coutid`、业务员 → `cname` 从原凭证照抄）。与凭证导入逐列核对后桥另送：`ioutperiod` = 期间、`bvouchAddordele` 和 `bvouchmoneyhold` 为 1；修改时送原凭证的 `coutno_id`，保留原号（不送 U8 写 NULL；凭证导入修改时每次换新号）。仍有的差异（实测）：空备注 `ctext1` / `ctext2` 存 NULL（同 U8 客户端填制的凭证，导入存空串；桥读这两列都按空串处理），`GL_CashTable` 的 `md_f` / `mc_f` / `nd_s` / `nc_s` 存 0（导入为 NULL），`cpzchcode` 只有 U8 应用服务写。
+- 字段对应同凭证导入的报文（摘要、科目、结算方式 → `csettle`、票号和日期 → `cn_id` / `dt_date`、币种汇率原币 → `cexch_name` / `nfrat` / `md_f` / `mc_f`、数量 → `nd_s` / `nc_s` 和单价 `iprice`、辅助项、附单据数 → `idoc`；修改时备注 → `ctext1` / `ctext2`、外部业务类型 → `coutsign`、原始单据类型和号 → `coutbillsign` / `coutid`、业务员 → `cname` 从原凭证照抄）。与凭证导入逐列核对后桥另送：`ioutperiod` = 期间、`bvouchAddordele` 和 `bvouchmoneyhold` 为 1；修改时送原凭证的 `coutno_id`，保留原号（不送 U8 写 NULL；凭证导入修改时每次换新号）。仍有的差异（实测）：空备注 `ctext1` / `ctext2` 存 NULL（同 U8 客户端填制的凭证，导入存空串；桥读这两列都按空串处理），`GL_CashTable` 的 `md_f` / `mc_f` / `nd_s` / `nc_s` 存 0（导入为 NULL）。`cpzchcode` 两条路都写：凭证导入新增、修改时也各生成一个新的线索号（实测，修改时换新号）。
 - U8 应用服务另外拒绝晚于服务器当天的凭证日期（「日期不能滞后系统日期」，凭证导入不拒绝），桥不预查，按 409 `u8_rejected` 返回 U8 原话。
 - 配置 `glSaveViaService=false` 时退回 EAI 凭证导入 `U8PzInsert.clsPZInsert`：`ToEAICon` 设为请求连接，`Transact(xml, login)`（by-ref `{1}`）返回应答 XML。`enter` 写操作员姓名，出纳、签字、审核、记账、冲销标志留空。红字冲销、自定义转账、应收应付和存货核算制单不论开关都走它。
 - 导入新增 `proc="add"`，`renewproofno="y"`（不是 `"true"`），凭证号留空，U8 按（年、期间、凭证类别）编号。应答 `succeed="0"` 为成功，否则 `dsc` 是原文。
@@ -830,10 +858,17 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - 组件认调用方的事务（调用前开事务，回滚后表里恢复原样）。最后一个参数为 `true` 时 U8 核对现金流量合计与凭证上现金科目的金额，不符时以 COM 错误抛出「你能录入的现金流量合计金额:流出 …」「实际金额：流出 …」（两行），没有改动。
 - 组件不查审核、出纳签字、记账和期间：已记账的凭证照样保存，凭证的审核、签字、记账标志不变。总账已结账月份由桥拒绝（月末结账后报表已定稿）。
 
-### 应收、应付生成的凭证的修改（桥不开放）
+### 应收、应付生成的凭证的修改（只开放应收销售发票的凭证重做）
 
-- 用 `U8PzInsert` 的 `proc=edit`、报文带应收的制单系统（`voucher_making_system=AR`）、外部业务号（`reserve2`）和单据字段修改应收生成的凭证：导入组件回 `succeed=0`，但凭证已被改写成总账凭证——`coutsysname` 为空，`coutno_id` 换成新号，`coutbillsign`、`coutid`、`coutsign`、`ccodecontrol`、`ioutyear` 清空，`bvalueedit` 由 0 变 1（金额锁定丢失），应收明细表 `Ar_Detail.cPZid` 仍指向旧号（成了孤儿）。
-- 客户端修改这类凭证走 `ZzPz.clsPZ.StartUpPz` 模态窗体，没有无界面的入口，所以不开放；`gl/vouchers/update` 对非总账来源的凭证继续 409。
+- 用 `U8PzInsert` 的 `proc=edit`（`renewproofno="false"`、原凭证号）、报文带应收的制单系统（`voucher_making_system=AR`）、外部业务号（`reserve2`）和单据字段修改应收生成的凭证（实测）：导入组件回 `succeed=0`、凭证号不变，但整张删了再插（`i_id`、`RowGuid` 换新，`tvouchtime` 写修改时间，`cpzchcode` 换新），并被改写成总账凭证：
+  - 清掉或改掉的：`coutsysname` 为 NULL，`coutsign` 为空串，`coutno_id` 换成新的 `GL` 外部业务号（`Ap_CancelNo` 的 `GL` 号每次加一；应收的号不动），`coutbillsign`、`coutid`、`coutaccset`、`ioutyear`、`doutdate`、`ccodecontrol` 为 NULL，受控科目行的 `bvalueedit`、`bPCSedit`、`bCusSupInput` 由 0 变 1，`bvouchmoneyhold` 变 1，`ctext1` / `ctext2` 变空串，`iprice` = 报文单价，`GL_CodeRemark` 被删；`voucher_making_system`、`reserve2` 在修改时不起作用。
+  - 保留的：`ioutperiod`、`doutbilldate`、`bvouchAddordele`、`dbill_date`、`idoc`、`cname`（报文的业务员）、`bvouchedit`、`bcodeedit`；`cbill` = 报文的 `enter`（不核对登录的操作员）。`Gl_mvcontrol` 无残留。
+  - 往来明细、发票表体都不动：`Ar_Detail` 的 `cPZid`（还是旧的外部业务号）、`iGLno_id`、`cGLSign`、`dPZDate`、`ino_id`、`isignseq`，`SaleBillVouchs` 的 `cClue`、`cPZNum`。
+- 不补回时这张凭证按外部业务号找不到（取消制单 404），凭证整理（`sp_UpdatePzNo_Ap`，按 `cPZid = coutno_id`、`inid=1`、`coutsysname` 为 `AR` 重连往来明细，按 `cClue = coutno_id` 重连发票）也不会再更新单据上的凭证号。用普通 `UPDATE` 把上述来源列按 U8 制单的值写回后，它又是一张应收凭证：取消制单、凭证整理照常。
+- `Ar_Detail.ino_id` 是往来行的分录号（`inid`），不是 `GL_accvouch.i_id`；往来行分录号不变时不用改。
+- U8 制单写 `GL_CodeRemark`：大多每个分录一行（凭证键 + `inid`，`iYPeriod` = 年 × 100 + 期间），少数 U8 凭证没有；客户端修改过的凭证只剩未改动的行。凭证导入新增不写、修改时删掉。桥制单和重做一律每个分录写一行（只有键列，读它的只有总账的科目使用检查和视图）。
+- 桥的做法（`arap/voucher/redo`，只收应收销售发票的凭证）：按发票重拼分录，`proc=edit` 原号保存，再在一个事务里按 U8 制单的值补回全部来源列（与制单同一段回写）。补回只用持久的数据（凭证当前的行、引用它的发票和往来明细、科目的受控系统），两步之间中断后，下一次重做（或 `repair: true`）按往来明细记的凭证键（`dPZDate`、`cGLSign`、`iGLno_id`）找到这张来源列被清掉的凭证先补回。总账凭证同样是 `coutsysname` 空、`GL` 外部业务号，所以另要导入器保留下来的制单标记：每行 `bvouchAddordele=1`、`ioutperiod` 有值、`doutbilldate` = 往来明细的 `dPZDate`（应收销售发票凭证每行都带）。这些标记只排除在总账客户端录入的凭证；经凭证导入进总账的凭证（外部导入、本桥的总账接口等）同样带着，账套里也有这样的凭证，标记分不开它们。所以认错靠的是标记之外的核对：补回前要按发票往来金额切得开（借方、贷方合计都等于往来金额）、往来分录的科目、金额、客户与往来明细相同，凭证未审核、未记账、没被打开（带行锁），否则 409 不动。
+- 客户端修改这类凭证走 `ZzPz.clsPZ.StartUpPz` 模态窗体，没有无界面的入口；`gl/vouchers/update` 对非总账来源的凭证继续 409。
 
 ### 期间损益结转、自定义转账（只限测试账套）
 

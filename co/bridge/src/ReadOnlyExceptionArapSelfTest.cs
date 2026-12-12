@@ -6,9 +6,11 @@ using System.Web.Script.Serialization;
 namespace U8Co
 {
     // --selftest 的只读例外 type=arap（由 ReadOnlyGateSelfTest 调用）：
-    // 配置：op 只能是 writeoff 或 voucher（writeoff/auto、writeoff/cancel、voucher/delete 等报错；voucher 制单见
+    // 配置：op 只能是 writeoff、voucher 或 writeoff_cancel（writeoff/auto、writeoff/cancel、voucher/delete 等报错；voucher 制单见
     // ReadOnlyArapVoucherSelfTest），writeoff 的 voucher 必须写且是 ar_receipt 或 ap_payment
     // （区分大小写），不能写 archives，operators 与 callers 都可以写（CallerAllowed）。
+    // 取消核销 op=writeoff_cancel（CheckCancel*）：voucher 只能是 ar_receipt，按请求体 flag 比较、只认 AR；AP、缺 flag、
+    // 别的路由（取消制单、取消处理、自动核销）与 writeoff 规则都不放行它，它也不放行核销。
     // 闸门：callers 规则任何操作员都放行该单据类型的手工核销、operators 规则只放行列出的操作员；预演同样放行；
     // 应收规则下的付款单核销、自动核销、取消核销、别的账套、别的信任项、不带 caller_trust、单据路由都 403。入队后同样判断。
     // 健康检查列出规则。与 API tests/test_readonly_exceptions_arap.py 同一组用例。不连库、不建 COM、不登录。
@@ -19,6 +21,7 @@ namespace U8Co
         const string Ar = "ar_receipt";
         const string Ap = "ap_payment";
         const string Op = "writeoff";
+        const string Cancel = ReadOnlyArapOps.WriteoffCancel;
         const string App = "app-a";
 
         public static void Run()
@@ -33,6 +36,9 @@ namespace U8Co
             CheckForged();
             CheckPost();
             CheckHealth();
+            CheckCancelConfig();
+            CheckCancelGate();
+            CheckCancelRefused();
         }
 
         static void CheckParse()
@@ -179,7 +185,7 @@ namespace U8Co
             Expect("roap exact path", ReadOnlyArapOps.Covers(MakeRule(Ar, true), Root + Op, "arap", Op, body));
         }
 
-        // 自动核销（请求体同样带 receipt.type）与取消核销：规则开了应收与应付也拒绝。
+        // 自动核销（请求体同样带 receipt.type）与取消核销：核销规则（op=writeoff）开了应收与应付也拒绝。
         static void CheckClosed()
         {
             BridgeConfig cfg = Cfg(Rules(MakeRule(Ar, true), MakeRule(Ap, true)));
@@ -233,6 +239,123 @@ namespace U8Co
             receipt["id"] = 5;
             body["receipt"] = receipt;
             return body;
+        }
+
+        // 取消核销的配置：voucher 只能是 ar_receipt，callers 与 operators 都可以写。
+        static void CheckCancelConfig()
+        {
+            string[] ro = new string[] { Listed };
+            ReadOnlyExceptionRule[] rules = ReadOnlyExceptionSelfTest.Parse(Rule(Cancel, Ar), ro);
+            Expect("roap cancel parse", rules.Length == 1 && rules[0].Op == Cancel && rules[0].Voucher == Ar
+                && rules[0].Callers[0] == App && rules[0].Archives == null);
+            Dictionary<string, object> byOperator = Rule(Cancel, Ar);
+            byOperator.Remove("callers");
+            byOperator["operators"] = new object[] { "op009" };
+            Expect("roap cancel parse operators", ReadOnlyExceptionSelfTest.Parse(byOperator, ro)[0].Operators[0] == "op009");
+            string[] bad = new string[] { Ap, "sale_invoice", "AR_RECEIPT", "" };
+            for (int i = 0; i < bad.Length; i++)
+            {
+                ExpectError("roap cancel voucher " + i.ToString(), Rule(Cancel, bad[i]), "voucher 在 type=arap 的 op=writeoff_cancel");
+            }
+            ExpectError("roap cancel voucher missing", Rule(Cancel, null), "voucher 在 type=arap 时必须给出");
+            Expect("roap cancel kinds", ReadOnlyArapOps.IsKind(Cancel, Ar) && !ReadOnlyArapOps.IsKind(Cancel, Ap)
+                && ConfigRulesReadOnly.CallerAllowed("arap", Cancel)
+                && ReadOnlyArapOps.PathOf(Cancel) == Requests.WriteoffCancelPath
+                && ReadOnlyArapOps.PathOf(Op) == Requests.WriteoffPath);
+        }
+
+        // 应收侧取消核销放行：callers 规则任何操作员，operators 规则只列出的操作员，预演与带幂等键的重发同样判定。
+        static void CheckCancelGate()
+        {
+            BridgeConfig cfg = Cfg(Rules(MakeCancelRule(true)));
+            ExpectCancelAdmit("roap cancel admit", cfg, CancelBody("op001", "AR", App), ReadOnlyGate.MatchCaller);
+            ExpectCancelAdmit("roap cancel admit op002", cfg, CancelBody("op002", "AR", App), ReadOnlyGate.MatchCaller);
+            Dictionary<string, object> dry = CancelMap("op001", "AR", App);
+            dry["dry_run"] = true;
+            ExpectCancelAdmit("roap cancel dry run", cfg, Encode(dry), ReadOnlyGate.MatchCaller);
+            Dictionary<string, object> idem = CancelMap("op001", "AR", App);
+            idem["idempotency_key"] = "replay-cancel-1";
+            ExpectCancelAdmit("roap cancel idem", cfg, Encode(idem), ReadOnlyGate.MatchCaller);
+            BridgeConfig ops = Cfg(Rules(MakeCancelRule(false)));
+            ExpectCancelAdmit("roap cancel operator", ops, CancelBody("OP009", "AR", null), ReadOnlyGate.MatchOperator);
+            ExpectRefused("roap cancel operator other", ops, Requests.WriteoffCancelPath, CancelBody("op001", "AR", App));
+            ExpectPostAt("roap cancel post admit", cfg, Requests.WriteoffCancelPath, App, CancelMap("op001", "AR", App), true);
+        }
+
+        // 取消核销拒绝：AP 侧、缺 flag 或 flag 写法不对、别的信任项或账套；同调用系统的取消制单、取消处理、自动核销与核销都拒绝。
+        static void CheckCancelRefused()
+        {
+            BridgeConfig cfg = Cfg(Rules(MakeCancelRule(true)));
+            string path = Requests.WriteoffCancelPath;
+            ExpectRefused("roap cancel ap", cfg, path, CancelBody("op001", "AP", App));
+            Dictionary<string, object> apDry = CancelMap("op001", "AP", App);
+            apDry["dry_run"] = true;
+            ExpectRefused("roap cancel ap dry run", cfg, path, Encode(apDry));
+            Dictionary<string, object> noFlag = CancelMap("op001", "AR", App);
+            noFlag.Remove("flag");
+            ExpectRefused("roap cancel flag missing", cfg, path, Encode(noFlag));
+            string[] flags = new string[] { "ar", "Ar", "", "AR " };
+            for (int i = 0; i < flags.Length; i++)
+            {
+                ExpectRefused("roap cancel flag " + i.ToString(), cfg, path, CancelBody("op001", flags[i], App));
+            }
+            Dictionary<string, object> numeric = CancelMap("op001", "AR", App);
+            numeric["flag"] = 1;
+            ExpectRefused("roap cancel flag number", cfg, path, Encode(numeric));
+            ExpectRefused("roap cancel other trust", cfg, path, CancelBody("op001", "AR", "tool"));
+            ExpectRefused("roap cancel no trust", cfg, path, CancelBody("op001", "AR", null));
+            Dictionary<string, object> other = CancelMap("op001", "AR", App);
+            other["acc"] = ReadOnlyGateSelfTest.ExtraAcc;
+            ExpectRefused("roap cancel other account", cfg, path, Encode(other));
+            ExpectPostAt("roap cancel post ap", cfg, path, App, CancelMap("op001", "AP", App), false);
+            ExpectPostAt("roap cancel post other trust", cfg, path, "tool", CancelMap("op001", "AR", "tool"), false);
+            Dictionary<string, object> drop = Common("op001", App);
+            drop["flag"] = "AR";
+            drop["pz_id"] = "AR0000000000001";
+            ExpectRefused("roap cancel voucher drop", cfg, Requests.ArapVoucherDropPath, Encode(drop));
+            ExpectPostAt("roap cancel process cancel", cfg, ArapProcCancelReq.Path, App, CancelMap("op001", "AR", App), false);
+            ExpectPostAt("roap cancel auto", cfg, Requests.WriteoffAutoPath, App, CancelMap("op001", "AR", App), false);
+            ExpectRefused("roap cancel as writeoff", cfg, Root + Op, Body("op001", Ar, App));
+            Expect("roap cancel trailing slash", !ReadOnlyArapOps.Covers(MakeCancelRule(true), path + "/", "arap", Cancel, CancelMap("op001", "AR", App))
+                && ReadOnlyArapOps.Covers(MakeCancelRule(true), path, "arap", Cancel, CancelMap("op001", "AR", App)));
+            Expect("roap cancel under writeoff rule", !ReadOnlyArapOps.Covers(MakeRule(Ar, true), path, "arap", Cancel, CancelMap("op001", "AR", App)));
+            ReadOnlyExceptionRule ap = MakeCancelRule(true);
+            ap.Voucher = Ap;
+            ExpectRefused("roap cancel forged ap kind", Cfg(Rules(ap)), path, CancelBody("op001", "AR", App));
+            ReadOnlyExceptionRule both = MakeCancelRule(true);
+            both.Operators = new string[] { "op001" };
+            ExpectRefused("roap cancel forged both", Cfg(Rules(both)), path, CancelBody("op001", "AR", App));
+            ReadOnlyExceptionRule arc = MakeCancelRule(true);
+            arc.Archives = new string[] { "customer" };
+            ExpectRefused("roap cancel forged archives", Cfg(Rules(arc)), path, CancelBody("op001", "AR", App));
+        }
+
+        static ReadOnlyExceptionRule MakeCancelRule(bool byCaller)
+        {
+            ReadOnlyExceptionRule rule = MakeRule(Ar, byCaller);
+            rule.Op = Cancel;
+            return rule;
+        }
+
+        // 取消核销的请求体：flag（AR / AP）与前缀一致的 cancel_no。
+        static Dictionary<string, object> CancelMap(string user, string flag, string trust)
+        {
+            Dictionary<string, object> body = Common(user, trust);
+            body["flag"] = flag;
+            body["cancel_no"] = flag == "AP" ? "HXAP0000000000001" : "HXAR0000000000001";
+            return body;
+        }
+
+        static byte[] CancelBody(string user, string flag, string trust)
+        {
+            return Encode(CancelMap(user, flag, trust));
+        }
+
+        static void ExpectCancelAdmit(string name, BridgeConfig cfg, byte[] body, string kind)
+        {
+            AuditDraft draft = new AuditDraft();
+            string code = ReadOnlyGateSelfTest.CodeWith(cfg, Requests.WriteoffCancelPath, body, draft);
+            Expect(name, code == "bad_request" && draft.Policy == ReadOnlyGate.ExceptionCode && draft.ReadOnlyMatch == kind);
         }
 
         static void CheckHealth()

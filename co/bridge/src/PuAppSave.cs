@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 请购单的事务与提交后回读。每次写都包在 CoTrans 里；提交后在新连接上回读，读不到目标状态 409，回读失败 504。
+    // 请购单的事务与提交后回读。每次写都包在 CoTrans 里；提交后在新连接上回读，读不到目标状态、回读失败都是 504。
     internal static partial class PuApp
     {
         internal const string Card = "27";
@@ -280,12 +280,12 @@ namespace U8Co
                 string name = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
                 if (!Verified(row) || !string.Equals(CoRows.Col(row, "verifier"), name, StringComparison.Ordinal))
                 {
-                    throw new BridgeException(409, "state_mismatch", "审核后审核人与登录操作员不一致");
+                    throw CommitReadback.Mismatch("审核后审核人与登录操作员不一致");
                 }
             }
             else if (Verified(row))
             {
-                throw new BridgeException(409, "state_mismatch", "弃审后审核人仍在");
+                throw CommitReadback.Mismatch("弃审后审核人仍在");
             }
             Dictionary<string, object> state = CoRows.StateOf(row);
             Dictionary<string, object> body = new Dictionary<string, object>();
@@ -306,7 +306,7 @@ namespace U8Co
             bool linesOpen = action != "open" || !FreshLineClosed(ctx, id);
             if ((action == "close") != (closer.Length > 0) || !linesOpen)
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("关闭状态不符");
             }
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
@@ -340,7 +340,7 @@ namespace U8Co
             }
             if (there)
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("单据仍在");
             }
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
@@ -370,7 +370,7 @@ namespace U8Co
             }
         }
 
-        // 提交后的回读：连不上或读失败是 504；单据不见了是 409。
+        // 提交后的回读：连不上、读失败、单据不见了都是 504。
         static Dictionary<string, object> FreshRow(WorkContext ctx, VoucherKind kind, int id)
         {
             object conn = null;
@@ -391,7 +391,7 @@ namespace U8Co
             }
             if (row == null)
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("读不到单据");
             }
             return row;
         }

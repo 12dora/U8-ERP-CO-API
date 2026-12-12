@@ -134,7 +134,7 @@ namespace U8Co
             ArapProcVoucherBad.Clear(conn, pzId);
             foreach (string table in Tables)
             {
-                GlSql.Exec(conn, "update " + table + " set cPZid=null, cGLSign=null, iGLno_id=null where cPZid=? "
+                GlSql.Exec(conn, "update " + table + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null where cPZid=? "
                     + "and cProcStyle in " + ProcStyles, new object[] { pzId });
             }
         }

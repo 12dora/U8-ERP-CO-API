@@ -235,7 +235,7 @@ namespace U8Co
                 conn = ctx.OpenFresh();
                 if (CoRows.HeadRow(conn, kind, id) != null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("单据仍在");
                 }
                 Dictionary<string, object> body = new Dictionary<string, object>();
                 body["ok"] = true;
@@ -261,7 +261,7 @@ namespace U8Co
                 Dictionary<string, object> head = Rows.One(conn, headSql, new object[] { id });
                 if (head == null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("读不到单据");
                 }
                 string lineSql = "select ID as line_id, cbCloser as closer from " + kind.BodyTable
                     + " where " + kind.BodyFk + "=? order by ID";

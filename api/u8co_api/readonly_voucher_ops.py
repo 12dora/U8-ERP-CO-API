@@ -14,12 +14,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from u8co_api.co_gen_source import SOURCES
 from u8co_api.write_class import classify
 
 SALE_ORDER = "sale_order"
 DISPATCH = "dispatch"
 SALE_INVOICE = "sale_invoice"
 SALE_OUT = "sale_out"
+OTHER_OUT = "other_out"
+SALE_RETURN = "sale_return"
 PURCHASE_ORDER = "purchase_order"
 
 
@@ -46,22 +49,26 @@ VOUCHER_OPS: dict[str, VoucherOp] = {
     "so_defines": VoucherOp((SALE_ORDER,), ("so_defines",), fixed=True),
     # 销售发票行税额拆分修正：单据类型固定（sale_invoice），voucher 可省。
     "tax_fix": VoucherOp((SALE_INVOICE,), ("tax_fix",), fixed=True),
-    "create": VoucherOp((SALE_ORDER,), ("create",)),
+    # 新增销售订单；其他出库单（无来源，来源库存；新单未审核）。
+    "create": VoucherOp((SALE_ORDER, OTHER_OUT), ("create",)),
     # 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）；
     # 销售出库单（来源发货单的另收表头扩展自定义项 chdefineN；桥另查未审核、未记账、没有开票）。
     "update": VoucherOp((SALE_ORDER, DISPATCH, SALE_OUT), ("update",)),
     "close": VoucherOp((SALE_ORDER,), ("close",)),
-    # 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单的是库存审核（cHandler）。
+    # 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单、其他出库单的是库存审核（cHandler）。
     "verify": VoucherOp(
-        (SALE_ORDER, DISPATCH, SALE_INVOICE, SALE_OUT), ("verify", "unverify"), actions=("verify", "unverify")
+        (SALE_ORDER, DISPATCH, SALE_INVOICE, SALE_OUT, OTHER_OUT), ("verify", "unverify"), actions=("verify", "unverify")
     ),
     # 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
     "arap_verify": VoucherOp((SALE_INVOICE,), ("verify",), actions=("arap_verify",), route="verify"),
     # 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；
-    # 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库。
+    # 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库（另见 generate_return）。
     "generate": VoucherOp((DISPATCH, SALE_INVOICE, SALE_OUT), ("generate",), sources=(SALE_ORDER, DISPATCH, DISPATCH)),
-    # 删除未审核的销售订单、发货单（桥另查未审核、无下游、不在审批流；预演同一路由、随事务回滚）。不含销售发票等其它单据。
-    "delete": VoucherOp((SALE_ORDER, DISPATCH), ("delete",)),
+    # 销售出库单参照退货单生单（红字出库，新单未审核）：source_type 必须写 sale_return；与 generate 项互不连带。
+    "generate_return": VoucherOp((SALE_OUT,), ("generate",), sources=(SALE_RETURN,), route="generate"),
+    # 删除未审核的销售订单、发货单（桥另查未审核、无下游、不在审批流）；销售出库单（StockCo 另查未审核、来源发货单或库存、
+    # 没有开票）。预演同一路由、随事务回滚。不含销售发票等其它单据。
+    "delete": VoucherOp((SALE_ORDER, DISPATCH, SALE_OUT), ("delete",)),
     # 已审核单据变更：只登记可开放的类型，是否开放看配置；放行 update 不连带放行。
     "change": VoucherOp((SALE_ORDER, DISPATCH, PURCHASE_ORDER), ("change",)),
 }
@@ -97,7 +104,8 @@ def voucher_covers(op: str, voucher: str | None, action: str, payload: dict) -> 
         return False
     if row.actions is not None and payload.get(_ACTION) not in row.actions:
         return False
+    # 省略 source_type 即该单据类型的缺省来源（co_gen_source.SOURCES 的第一个），所以 generate_return 不放行省略来源的请求。
     source = row.source_of(kind)
-    if source is None or _SOURCE not in payload:
+    if source is None:
         return True
-    return payload[_SOURCE] == source
+    return payload.get(_SOURCE, SOURCES[kind][0]) == source

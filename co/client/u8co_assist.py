@@ -11,6 +11,7 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_idem import IDEMPOTENT_ROUTES, LEGACY_ROUTES, WRITE_ROUTES, check_key
+from co.client.u8co_idem_status import U8CoIdemStatusMixin
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -92,7 +93,7 @@ def idem_fields(call: U8Call, route: str, key: str, caller: str | None) -> dict[
     return fields
 
 
-class U8CoAssistMixin:
+class U8CoAssistMixin(U8CoIdemStatusMixin):
     # client.dry() 的副本置为 True；U8CoClient.call 看它决定是否加 dry_run。
     _dry = False
     # client.keyed(key) 的副本置为该键；U8CoClient.call 看它给写调用加 idempotency_key。

@@ -37,6 +37,8 @@ namespace U8Co
             }
             Stamp(ctx, doms[0]);
             VoucherChange.StampHead(ctx, doms[0], plan.Change);
+            // 改单号：表头单号列和条码、表体条码（CodeKeep）。
+            CodeKeep.ApplyDom(plan.Keep, doms[0], doms[1]);
         }
 
         static void ApplyHead(object dom, Dictionary<string, string> head)

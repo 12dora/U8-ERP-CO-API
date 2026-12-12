@@ -70,6 +70,8 @@ namespace U8Co
                     throw Partial(unknown, made, i + 1, target);
                 }
                 made.Add(target.No);
+                // 这一份已在 U8 提交：之后哪一份失败（哪怕 4xx），幂等台账的 claimed 都不放掉。
+                IdemMark.Touched();
             }
             return target;
         }

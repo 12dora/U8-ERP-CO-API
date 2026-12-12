@@ -149,6 +149,8 @@ namespace U8Co
             new string[] { ArcResolve.Path, Any },
             // 幂等结果查询（IdemGet）：只读幂等记录，不碰 ctx.Session，也不查库。
             new string[] { IdemGet.Path, Any },
+            // 幂等台账查询（IdemStatus）：只用 ctx.Conn（台账库三段名），不碰 ctx.Session。
+            new string[] { IdemStatus.Path, Any },
             // 字段说明（MetaFields*.cs）：只用 ctx.Conn、操作员编码和 U8 目录下的 RsXml，不碰 ctx.Session。
             new string[] { MetaFieldsReq.Path, Any },
             // 单据搜索（VoucherSearch*.cs，同 vouchers/list）、档案批量读取（ArcGetMany，同 archives/get）：只用 ctx.Conn 和权限快照。

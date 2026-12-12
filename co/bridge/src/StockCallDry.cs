@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace U8Co
 {
@@ -9,6 +10,7 @@ namespace U8Co
     {
         static void DryAt(WorkContext ctx, StockAt at)
         {
+            IdemAt(at);
             if (!DryRun.Active)
             {
                 return;
@@ -27,6 +29,27 @@ namespace U8Co
             if (at.Method == "Verify" && at.Args.Length == 12)
             {
                 DryGenerated(ctx, at.Args[11]);
+            }
+        }
+
+        // 带键的写请求（IdemMark）：Insert 的新主键登记到幂等台账，随提交写入。只是附加信息，出错不影响写入。
+        static void IdemAt(StockAt at)
+        {
+            if (IdemMark.Current == null || at.Method != "Insert" || at.Args == null || at.Args.Length < 7)
+            {
+                return;
+            }
+            try
+            {
+                VoucherKind kind = KindOfSt(Values.Text(at.Args[0]).Trim());
+                int id;
+                if (kind != null && int.TryParse(Values.Text(at.Args[6]).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
+                {
+                    IdemMark.Result(kind.Name, id, "");
+                }
+            }
+            catch (Exception)
+            {
             }
         }
 

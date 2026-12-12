@@ -55,7 +55,12 @@ KNOWN_CONCAT_SITES = {
     "ArcProject.cs": 2, "ArcProjectDel.cs": 1, "ArcProjectSql.cs": 5, "ArcProjectWrite.cs": 1, "ArcRead.cs": 5,
     "ArcReadRo.cs": 2, "ArcReadRoPair.cs": 2, "ArcRefs.cs": 2, "ArcResolveSql.cs": 1, "CoRows.cs": 1, "DocMark.cs": 1,
     "DryRunPreview.cs": 2, "EditMsg.cs": 1, "FaCardEdit.cs": 1, "FaCardSql.cs": 1, "GlUnpostCheck.cs": 1,
-    "GlUnpostSql.cs": 5, "ListSql.cs": 3, "ListStock.cs": 1, "MfgGen.cs": 2, "MfgGenDel.cs": 1, "MoUpdateRefs.cs": 2,
+    "GlUnpostSql.cs": 5,
+    # 幂等台账查单据是否还在（IdemLedgerSql.DocExists）：表名、主键列来自 Kinds 登记表（kind.HeadTable / IdColumn），经 CoRows.Ident 校验。
+    "IdemLedgerSql.cs": 1,
+    # 跨月检查按主键读表头日期（DocMonthDates.ById）：表名、日期列、主键列来自 ListKinds 的常量行。
+    "DocMonthDates.cs": 1,
+    "ListSql.cs": 3, "ListStock.cs": 1, "MfgGen.cs": 2, "MfgGenDel.cs": 1, "MoUpdateRefs.cs": 2,
     "NotesRead.cs": 1, "NotesUndoSql.cs": 1, "OpeningsArap.cs": 2, "PeriodCloseChecks.cs": 8, "PeriodStockSql.cs": 2,
     "PermClass.cs": 2, "PermHook.cs": 1, "PermSql.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 2, "PurchaseEditSave.cs": 3,
     "QmDom.cs": 2, "QmEditLoad.cs": 2, "QmEditSaved.cs": 2, "QmOthDel.cs": 2, "QmRead.cs": 2, "QmRejOps.cs": 1,

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 namespace U8Co
 {
     // 事务策略只放在这里。测试账上看过审核前后的 @@TRANCOUNT 之后，改这一处即可。
+    // 带幂等键的请求在提交前把台账行写进同一事务（IdemMark.AtCommit）。
     internal static class CoTrans
     {
         const int NoTransaction = unchecked((int)0x8004D00E);
@@ -41,6 +42,7 @@ namespace U8Co
             {
                 throw DryRun.AtCommit(conn);
             }
+            IdemMark.AtCommit(conn);
             ComUtil.Call(conn, "CommitTrans", new object[0]);
             RequireClear(conn);
         }
@@ -52,6 +54,7 @@ namespace U8Co
             {
                 throw DryRun.AtCommit(conn);
             }
+            IdemMark.AtCommit(conn);
             try
             {
                 ComUtil.Call(conn, "CommitTrans", new object[0]);

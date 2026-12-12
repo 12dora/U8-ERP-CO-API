@@ -39,7 +39,7 @@ namespace U8Co
         public List<AutoPiece> Pieces = new List<AutoPiece>();
 
         // 交给手工核销的闸门（ArapWriteoffGate.Plan）的请求：一律整张（行 0），候选本来就是整张单据的余额，
-        // 由 U8 按行先后分摊（ArapWriteoffMerge）。
+        // 由 U8 按行先后分摊（iinvid 0，ArapWriteoffMerge）。
         public WriteoffAsk Ask(string flag)
         {
             WriteoffAsk ask = new WriteoffAsk();

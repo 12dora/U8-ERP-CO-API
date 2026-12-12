@@ -25,7 +25,9 @@ namespace U8Co
             "ia_timeout",
             // 写入策略：都在登录和执行之前拒绝，没有写入
             "write_policy_unavailable", "write_frozen", "write_window", "write_not_allowed", "operator_not_allowed",
-            "write_limit", "write_quota", "u8_license_hold"
+            "write_limit", "write_quota", "u8_license_hold",
+            // 幂等台账（IdemMark）：执行前不可用，或写台账失败已回滚，没有写入
+            "ledger_unavailable"
         };
 
         // 本进程里正在执行的键。用 Monitor 等待，不占系统句柄；重启后为空，磁盘上剩下的 in_flight 就是中断遗留。

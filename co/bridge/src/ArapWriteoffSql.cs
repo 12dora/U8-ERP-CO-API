@@ -246,6 +246,20 @@ namespace U8Co
             return Rows.Scalar(conn, sql, new object[] { year, period }) != null;
         }
 
+        // 账套的核销方式是否按行核销：AccInformation 应收 iGatherVertStyle、应付 iDealVertStyle 为 3（见 ArapWriteoffMerge）。
+        // 应付侧未在测试账套上实测，同样按 3 判断，落行不符时事务里核对回滚。
+        public static bool LineMode(object conn, string flag)
+        {
+            string sql = "select top 1 ltrim(rtrim(convert(nvarchar(20), cValue))) from AccInformation where cSysID=? and cName=?";
+            string text = Rows.Scalar(conn, sql, new object[] { flag, LineModeOption(flag) });
+            return text != null && text.Trim() == "3";
+        }
+
+        public static string LineModeOption(string flag)
+        {
+            return flag == "AP" ? "iDealVertStyle" : "iGatherVertStyle";
+        }
+
         // 应收 / 应付系统启用日期（AccInformation 的 dARStartDate / dAPStartDate，同 ReportsOpening）；读不到返回 false。
         public static bool StartDate(object conn, string flag, out DateTime start)
         {

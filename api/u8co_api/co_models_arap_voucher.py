@@ -19,6 +19,8 @@ CASH_ITEMS_MAX = 20
 _ACCOUNT_MAX = 40
 _ITEM_MAX = 20
 INCOME_ACCOUNTS_MAX = 200
+LINE_DIGESTS_MAX = 200
+DIGEST_MAX = 120
 _LINE_ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 
 VoucherDocType = Literal[
@@ -115,6 +117,45 @@ IncomeAccounts = Annotated[
 ]
 
 
+LINE_DIGESTS_HELP = (
+    "仅 sale_invoice：按表体行给摘要 {SaleBillVouchs.AutoID: 摘要}，最多 200 行，每条 1 到 120 字。"
+    "只来自一行的分录（收入行）用该行的；汇总几行的分录（往来、税金、合并行）这些行都给了且相同才用，否则用整张摘要；"
+    "摘要不同的收入行不合并。"
+)
+
+
+def _digest_text(value: str) -> str | None:
+    text = value.strip()
+    if not text or len(text) > DIGEST_MAX or any(ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in text):
+        return None
+    return text
+
+
+def check_line_digests(value: dict[str, str] | None) -> dict[str, str] | None:
+    """line_digests 的形状（同桥 ArapVoucherLineDigest.Parse）：键是表体 AutoID（正整数，不带前导 0），值是 1 到 120 字、
+    不含控制字符的摘要（去掉首尾空格）。"""
+    if value is None:
+        return None
+    if len(value) > LINE_DIGESTS_MAX:
+        raise FieldValueError("line_digests", f"line_digests 最多 {LINE_DIGESTS_MAX} 行")
+    out: dict[str, str] = {}
+    for key, digest in value.items():
+        if _LINE_ID.fullmatch(key) is None or int(key) > _ID_MAX:
+            raise FieldValueError(f"line_digests.{key}", "line_digests 的键必须是发票表体行的 AutoID（正整数）")
+        text = _digest_text(digest)
+        if text is None:
+            raise FieldValueError(f"line_digests.{key}", f"line_digests 的值必须是 1 到 {DIGEST_MAX} 字、不含控制字符的摘要")
+        out[key] = text
+    return out
+
+
+LineDigests = Annotated[
+    dict[StrictStr, StrictStr] | None,
+    AfterValidator(check_line_digests),
+    Field(description=LINE_DIGESTS_HELP, examples=[{"1000101": "销售示例客户甲存货B"}]),
+]
+
+
 CashItems = Annotated[
     dict[StrictStr, StrictStr] | None,
     AfterValidator(check_cash_items),
@@ -147,6 +188,7 @@ class CoArapVoucherIn(CoAuth):
     digest: str | None = Field(None, max_length=120, description="摘要；省略取往来明细上的摘要")
     cash_items: CashItems = None
     income_accounts: IncomeAccounts = None
+    line_digests: LineDigests = None
     with_arap_verify: StrictBool | None = Field(None, description=VERIFY_FIRST_HELP)
     dry_run: DryRunFlag = False
 
@@ -169,6 +211,8 @@ class CoArapVoucherIn(CoAuth):
     def _invoice_only(self) -> None:
         if self.income_accounts is not None and self.type != "sale_invoice":
             raise FieldValueError("income_accounts", "income_accounts 只用于销售发票（type 为 sale_invoice）")
+        if self.line_digests is not None and self.type != "sale_invoice":
+            raise FieldValueError("line_digests", "line_digests 只用于销售发票（type 为 sale_invoice）")
         if self.with_arap_verify:
             if self.type not in ("sale_invoice", "purchase_invoice"):
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")

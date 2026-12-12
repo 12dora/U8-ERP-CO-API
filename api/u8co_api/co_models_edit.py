@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from u8co_api.co_edit_code import keep_code_rest
 from u8co_api.co_edit_dispatch_add import check_dispatch_adds
 from u8co_api.co_edit_qm import check_qm_update
 from u8co_api.co_gen_source import SourceType, lines_optional, source_of
@@ -214,7 +215,7 @@ class CoUpdateIn(CoAuth):
         if check_mo_update(self.type, self.head, self.lines) or check_apply_update(self.type, self.head, self.lines):
             return self
         if self.head:
-            _blocked(list(self.head), self.type)
+            _blocked(keep_code_rest(self.type, self.head), self.type)  # 改单号：销售出库单 ccode、发货单 cdlcode（co_edit_code）
         check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单，发货单、销售出库单表头 chdefineN（co_edit_pins）
         check_quote_update(self.type, self.head, self.lines)  # 销售报价单的字段名单、日期、数量（co_sale_quote）
         if self.lines:

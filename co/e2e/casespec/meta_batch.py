@@ -14,17 +14,18 @@ from co.e2e.casespec.model import CaseSpec
 from co.e2e.casespec.dry_ops import send
 from co.e2e.casespec.batch_read import MB_BATCH_OPS, batch_cases
 from co.e2e.casespec.idem_routes import GL, MB_IDEM_OPS, SO_KEY, WF_FLAG, WITHDRAW, idem_cases
+from co.e2e.casespec.idem_status import IS_CLEANUP, IS_OPS, idem_status_cases  # 幂等台账 idempotency/status
 from co.e2e.casespec.meta_fields import MB_META_OPS, meta_fields_cases
 from co.e2e.casespec.doc_search import MB_SEARCH_OPS, search_case
 from co.e2e.casespec.gl_voucher_sql import parse_key
 
 __all__ = ["MB_CLEANUP", "MB_OPS", "mb_cases"]
 
-MB_OPS = {**MB_META_OPS, **MB_SEARCH_OPS, **MB_BATCH_OPS, **MB_IDEM_OPS}
+MB_OPS = {**MB_META_OPS, **MB_SEARCH_OPS, **MB_BATCH_OPS, **MB_IDEM_OPS, **IS_OPS}
 
 
 def mb_cases() -> list[CaseSpec]:
-    return meta_fields_cases() + [search_case()] + batch_cases() + idem_cases()
+    return meta_fields_cases() + [search_case()] + batch_cases() + idem_cases() + idem_status_cases()
 
 
 def _try(env: Env, route: str, body: dict) -> str:
@@ -55,4 +56,4 @@ def _wf(env: Env, _case: str) -> str:
     return "撤销提交 " + _try(env, WITHDRAW, {"type": "qm_product_check", "id": int(raw)})
 
 
-MB_CLEANUP = {"idempotency-sale-order": _so, "idempotency-gl-void": _gl, "idempotency-wf-submit": _wf}
+MB_CLEANUP = {"idempotency-sale-order": _so, "idempotency-gl-void": _gl, "idempotency-wf-submit": _wf, **IS_CLEANUP}

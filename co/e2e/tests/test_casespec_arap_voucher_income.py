@@ -62,8 +62,11 @@ def _split() -> dict:
     return _dry([_income(101, _X, 2, True), _income(102, "600101", 3, False)], _lines([(_X, 100.0), ("600101", 100.0)]))
 
 
-def _joined() -> dict:
-    return _dry([_income(101, _X, 2, True), _income(102, _X, 2, True)], _lines([(_X, 200.0)]))
+def _joined(qty: float | None = 2.0) -> dict:
+    lines = _lines([(_X, 200.0)])
+    if qty is not None:
+        lines[1]["qty"] = qty
+    return _dry([_income(101, _X, 2, True), _income(102, _X, 2, True)], lines)
 
 
 def _written(split: dict) -> dict:
@@ -101,19 +104,23 @@ def _env(client: object) -> SimpleNamespace:
     return SimpleNamespace(client=client, operator=operator, year="2026", today="2026-09-28", bag={})
 
 
-def _client(written: dict | None = None, deleted: list | None = None) -> _Replay:
+def _client(written: dict | None = None, deleted: list | None = None, joined: dict | None = None) -> _Replay:
     split = _split()
     return _Replay({
         "/v1/vouchers/create": [{"ok": True, "id": 11}],
         "/v1/vouchers/generate": [{"ok": True, "id": 21}, {"ok": True, "id": 22}, {"ok": True, "id": _INV}],
         "/v1/vouchers/verify": [{"ok": True}] * 12,
         "/v1/vouchers/delete": deleted or [{"ok": True, "deleted": True}] * 4,
-        "/v1/arap/voucher": [_base(), split, _joined(), written or _written(split)],
+        "/v1/arap/voucher": [_base(), split, joined or _joined(), written or _written(split)],
         "/v1/arap/voucher/delete": [{"ok": True, "deleted": True}],
     })
 
 
-def _sql(left: str = "0") -> _Sql:
+# 回读的凭证行：应收、X（改写，1 个）、600101（1 个）、销项税；第 2、3 行科目有计量单位。
+_QTY_ROWS = "ROW:1|0|0.000000|0.000000\nROW:2|1|0.000000|1.000000\nROW:3|1|0.000000|1.000000\nROW:4|0|0.000000|0.000000\n"
+
+
+def _sql(left: str = "0", qty_rows: str = _QTY_ROWS, measure: str = "1") -> _Sql:
     return _Sql([
         ("JOIN dbo.Warehouse AS w2", ["ROW:C900001|01|D901|P900001|INV001|01|02\n"]),
         ("SO_SODetails", ["ROW:1001\n", "ROW:1001\n"]),
@@ -121,8 +128,9 @@ def _sql(left: str = "0") -> _Sql:
         ("ORDER BY b.AutoID", ["ROW:101|01\nROW:102|02\n"]),
         ("ISNULL(h.cVerifier, N'')", ["ROW:0\n"] * 3),
         ("FROM dbo.code AS c", [f"ROW:{_X}\n"]),
-        ("bYPzKMHB", ["ROW:1\n"]),
         ("dbo.Ap_CancelNo", ["ROW:41\n"] * 6),
+        ("dbo.code AS m", [f"ROW:{measure}\n"]),
+        ("ORDER BY g.inid", [qty_rows]),
         ("d.cPZid = N'", [f"ROW:{left}\n"]),
     ])
 
@@ -191,6 +199,47 @@ class VoucherIncomeTests(unittest.TestCase):
         status, detail = _run(_client(), sql)
         self.assertEqual(status, "FAIL")
         self.assertIn("外部业务号计数从 41 变成 42", detail)
+
+    def test_written_qty_missing_fails_after_cancel(self) -> None:
+        rows = _QTY_ROWS.replace("ROW:2|1|0.000000|1.000000", "ROW:2|1|0.000000|0.000000")
+        client = _client()
+        status, detail = _run(client, _sql(qty_rows=rows))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("第 2 行分录数量回读", detail)
+        self.assertIn("/v1/arap/voucher/delete", [route for route, _fields in client.calls])
+
+    def test_unmerged_default_preview_fails(self) -> None:
+        base = _base()
+        voucher = base["detail"]["voucher"]
+        voucher["lines"].insert(1, {**voucher["lines"][0], "entry": 2})
+        client = _client()
+        client.answers["/v1/arap/voucher"][0] = base
+        status, detail = _run(client, _sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("往来分录应合成 1 条，实际 2 条", detail)
+        base = _base()
+        base["detail"]["voucher"]["income_lines"][1]["entry"] = 3
+        client = _client()
+        client.answers["/v1/arap/voucher"][0] = base
+        status, detail = _run(client, _sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("两行收入应合成一条分录", detail)
+
+    def test_joined_split_fails_even_without_option(self) -> None:
+        joined = _joined()
+        joined["detail"]["voucher"]["income_lines"][1]["entry"] = 3
+        status, detail = _run(_client(joined=joined), _sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("同一条分录", detail)
+
+    def test_merged_preview_qty(self) -> None:
+        status, detail = _run(_client(joined=_joined(1.0)), _sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("预演数量应为 2", detail)
+        plain = _QTY_ROWS.replace("|1|", "|0|").replace("1.000000", "0.000000")
+        status, detail = _run(_client(joined=_joined(None)), _sql(qty_rows=plain, measure="0"))
+        self.assertEqual(status, "PASS", detail)
+        self.assertIn("没有计量单位", detail)
 
     def test_written_differs_from_preview_fails_after_cancel(self) -> None:
         written = _written(_split())

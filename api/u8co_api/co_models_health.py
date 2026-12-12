@@ -107,6 +107,20 @@ class CoWritePolicyFreeze(BaseModel):
     accounts: list[str] = Field(default_factory=list, description="冻结的账套号")
 
 
+class CoSameMonthRule(BaseModel):
+    model_config = _OUT
+    acc: StrictStr = Field(description="\"*\" 或账套号")
+    type: StrictStr = Field(description="单据类型")
+    op: StrictStr = Field(description="\"*\" 或操作")
+    mode: StrictStr = Field(description="off、warn、block")
+
+
+class CoSameMonthHealth(BaseModel):
+    model_config = _OUT
+    hash: StrictStr = Field(description="sameMonth 段解析结果的规范 JSON（键排序、无空白）的 SHA-256 十六进制，桥与本服务相同")
+    rules: list[CoSameMonthRule] = Field(description="规则行，按文件里的顺序（不含 comment）")
+
+
 class CoWritePolicyHealth(BaseModel):
     model_config = _OUT
     state: str = Field(description="off、ok、invalid、missing；读不到时 unknown")
@@ -114,6 +128,16 @@ class CoWritePolicyHealth(BaseModel):
     loaded_at: str | None = Field(None, description="当前有效策略的加载时间（UTC，ISO 8601）")
     freeze: CoWritePolicyFreeze | None = Field(None, description="冻结情况")
     window_open: bool | None = Field(None, description="此刻是否在允许写入的时段内（含 denyDates）")
+    same_month: CoSameMonthHealth | None = Field(None, description="sameMonth 段（跨月检查）；策略里没有这一段时省略")
+
+    @field_validator("same_month", mode="before")
+    @classmethod
+    def _same_month(cls, value: object) -> CoSameMonthHealth | None:
+        # 形状不对只丢这一项，write_policy 其余字段照常给出。
+        try:
+            return None if value is None else CoSameMonthHealth.model_validate(value)
+        except ValidationError:
+            return None
 
     @field_validator("state")
     @classmethod

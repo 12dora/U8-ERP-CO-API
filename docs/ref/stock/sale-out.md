@@ -115,7 +115,7 @@ type: sale_out
 | 来源 | 行操作 | 可写字段 |
 | --- | --- | --- |
 | 库存 | `add`、`update`、`delete` | 上方字段表 |
-| 发货单 | `update`、`delete`；不能新增行；数量只能减少，至少留一行 | 表头 `cmemo`、`chdefine1`–`chdefine99`、`cdefine1`–`cdefine16`；表体 `iquantity`、`cbmemo`、`cdefine22`–`cdefine37` |
+| 发货单 | `update`、`delete`；不能新增行；数量只能减少，至少留一行 | 表头 `cmemo`、`ccode`（[改单号](#update-code)）、`chdefine1`–`chdefine99`、`cdefine1`–`cdefine16`；表体 `iquantity`、`cbmemo`、`cdefine22`–`cdefine37` |
 | 其他来源 | 不能修改 | `409` |
 
 - 不能换仓库（`409` 不能修改销售出库单的仓库），不能清空客户、部门。改了客户、部门、销售类型、收发类别时重新检查档案。
@@ -123,6 +123,26 @@ type: sale_out
 - 有货位记录的行只能改备注和自定义项；其余规则同其他库存单据。已录入序列号的单据不能修改（`409 state_mismatch`）。
 - 表头扩展自定义项 `chdefine1`–`chdefine99` 编号不带前导零，只收来源为发货单的单据；来源为库存的 `400` 只有来源为发货单的销售出库单能修改表头扩展自定义项（`field` 为 `head.chdefineN`）。可以只改这些。
 - 扩展自定义项的值是字符串（最长 120 个字符，不超过列宽）或有限数字。账套没有该列、类型或范围不符 `400`；空串等于没给（不写、不清空），JSON `null` 不接受；请求里除此之外没有别的修改时 `400` 没有要修改的内容。
+
+### 改单号 {#update-code}
+
+来源为发货单的未审核销售出库单，表头可带 `ccode`，把单号改成给定的值。用于删掉旧出库单、重新生成之后沿用旧单号。
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_out", "id": 1000124,
+ "head": {"ccode": "0000000123"}}
+```
+
+- 值是字符串，去首尾空白后 1 到 30 个字符，不含空白和「|」，否则 `400`（`field` 为 `head.ccode`）。可以只改单号，也可以与其他字段一起改。
+- 等于现在的单号时不改。只给了这个、没有别的修改时不调用 U8，直接返回单据（已审核的单据也是 `200`）。
+- 来源不是发货单（如来源为库存）的单据：`400` 只有来源为发货单的销售出库单能改单号。
+- 编号规则为完全自动编号：`409 code_auto_only`。完全手工编号和「手工改动，重号时自动重取」可以改。
+- 单号已被其他销售出库单使用：`409 code_taken`。保存前在事务里加锁再查一次。
+- 单号末尾的流水号（编号规则的流水号位数）大于编号历史里已取到的流水号，或找不到对应的编号历史：`409 code_unissued`，以免以后自动编号重号。末尾不是该位数数字的单号不按流水号检查。
+- 已审核：`409 state_mismatch` 单据已审核。其余拒绝条件同上。
+- 保存后在同一事务里回读，不符回滚 `409 u8_rejected`：单号等于请求；系统条码（表头 `csysbarcode`、表体 `cbsysbarcode`）里没有原单号那一段；单号只有本单一张；编号历史没有变；只改条码的行数量、金额、成本、批号、货位没有变。预演是 `rollback` 模式。
+- 重新生成时 U8 已取的流水号不退回，改回旧单号后留下一个断号。
+- 尚未在测试账套实测，见 [U8 行为说明](../../u8-notes.md)「改单号」。
 
 ## 删除 {#delete}
 
@@ -146,6 +166,7 @@ type: sale_out
 - 有货位记录时，接口先让 U8 清除该单据的货位记录再删除，U8 拒绝 `409 u8_rejected`；只清货位见[取消货位](position-adjust.md#position-clear)。
 - 有序列号的单据，接口先让 U8 删除它的序列号（退回在库），再删除单据。
 - 删除与销售出库生单共用 `new:sale_out` 锁，串行执行。通用规则见[删除](../../guide/vouchers.md#delete)。
+- 只读账套：只读例外 `{"type": "vouchers", "op": "delete", "voucher": "sale_out"}`（`operators` 或 `callers`）开放删除和预演（红字销售出库同样放行），不由审核、修改的例外连带开放；桥不查审批流状态，交给 U8。见[只读账套](../../guide/writes.md#read-only)。
 
 ## 审核与弃审 {#verify}
 
@@ -169,7 +190,7 @@ action: verify, unverify
 
 - 已审核的出库单不能再修改（`vouchers/update` 返回 `409` 单据已审核），要改先弃审。
 - 扩展自定义项不受审核、弃审影响。
-- 只读账套：只读例外 `{"type": "vouchers", "op": "verify", "voucher": "sale_out"}`（`operators` 或 `callers`）同时开放审核和弃审，不连带开放修改（修改另配 `"op": "update"`）。见[只读账套](../../guide/writes.md#read-only)。
+- 只读账套：只读例外 `{"type": "vouchers", "op": "verify", "voucher": "sale_out"}`（`operators` 或 `callers`）同时开放审核和弃审，不连带开放修改和删除（另配 `"op": "update"`、`"op": "delete"`）。见[只读账套](../../guide/writes.md#read-only)。
 - 状态判定和 `409 state_mismatch` 见[审核](../../guide/vouchers.md#verify)。
 
 ## 参照生单 {#generate}
@@ -242,6 +263,7 @@ type: sale_out
 - 红字另核对：U8 生成的每一行数量方向都与退货单一致，每个应出行都生成到应出数量（省略 `lines` 也一样），退货行累计出库数量正好比生成前多出本次生成的数量；不符的撤回并 `409`。
 - 生成已提交而新出库单无法定位时 `504 outcome_unknown`，先到 U8 核对来源退货单的累计出库数量，不要直接重发。
 - 删除红字出库用 `vouchers/delete`；预演是 `rollback` 模式，与蓝字相同只预演第一步。
+- 只读账套：参照退货单生成红字出库只由只读例外 `{"type": "vouchers", "op": "generate_return", "voucher": "sale_out"}` 开放（请求须写 `source_type: sale_return`）；`"op": "generate"` 的项只开放参照发货单。见[只读账套](../../guide/writes.md#read-only)。
 
 生单（含参照发货单、退货单）的行不收序列号，须在 U8 客户端补录后才能审核。通用规则见[参照生单](../../guide/vouchers.md#generate)；发货单见[发货单](../sales/dispatch.md)，退货单见[退货单](../sales/sale-return.md)。
 

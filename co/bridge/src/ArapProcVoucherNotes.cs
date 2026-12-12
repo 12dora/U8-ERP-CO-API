@@ -303,8 +303,10 @@ namespace U8Co
         // coutsign PJ、来源 50 + 这些票据号、外部业务号却没有任何往来明细和票据处理行引用的凭证——上次制单 504 留下的。
         static void NoOrphan(object conn, ProcVoucherAsk ask, List<ProcNoteSub> subs)
         {
-            const string Sql = "select top 1 isnull(g.coutno_id,N'') as pz from GL_accvouch g where g.coutsysname=? and g.coutsign=N'PJ' "
-                + "and g.coutbillsign=N'50' and g.coutid=? and not exists (select 1 from Ar_Detail d where d.cPZid=g.coutno_id) "
+            // 票据号按 GlOutId 比（U8 客户端改过的凭证、U8 自己的票据凭证是「票据号 序号」）。
+            string sql = "select top 1 isnull(g.coutno_id,N'') as pz from GL_accvouch g where g.coutsysname=? and g.coutsign=N'PJ' "
+                + "and g.coutbillsign=N'50' and " + GlOutId.Cond("g") + " and isnull(g.coutno_id,N'')<>N'' "
+                + "and not exists (select 1 from Ar_Detail d where d.cPZid=g.coutno_id) "
                 + "and not exists (select 1 from Ap_Detail d where d.cPZid=g.coutno_id) "
                 + "and not exists (select 1 from AP_Note_Sub s where s.cPzID=g.coutno_id)";
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
@@ -314,7 +316,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                string pz = Rows.Scalar(conn, Sql, new object[] { ask.Flag, sub.Note });
+                string pz = Rows.Scalar(conn, sql, GlSql.With(new object[] { ask.Flag }, GlOutId.Args(sub.Note)));
                 Need(pz == null, "票据 " + sub.Note + " 已有一张没有回写的票据处理凭证（外部业务号 " + pz + "），可能是上次制单结果不明时留下的；"
                     + "请先核对，确认后用 arap/voucher/delete 或在 U8 客户端删除该凭证再制单");
             }

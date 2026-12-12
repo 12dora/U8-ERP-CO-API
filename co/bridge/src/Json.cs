@@ -86,12 +86,18 @@ namespace U8Co
 
         public static Dictionary<string, object> RequireObject(Dictionary<string, object> body, string key, VoucherKind kind)
         {
+            return RequireObject(body, key, kind, false);
+        }
+
+        // keepCode：vouchers/update 的表头放行该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode），其余照禁写名单。
+        static Dictionary<string, object> RequireObject(Dictionary<string, object> body, string key, VoucherKind kind, bool keepCode)
+        {
             if (!body.ContainsKey(key) || !(body[key] is Dictionary<string, object>))
             {
                 throw BridgeException.BadField(key, key + " 必须是 JSON 对象");
             }
             Dictionary<string, object> map = (Dictionary<string, object>)body[key];
-            CheckMap(kind, map, key);
+            CheckMap(kind, map, key, keepCode);
             return map;
         }
 
@@ -131,6 +137,16 @@ namespace U8Co
                 return new Dictionary<string, object>();
             }
             return RequireObject(body, "head", kind);
+        }
+
+        // vouchers/update 的表头：同 OptionalHead，另放行该类型的单号字段（CodeKeep）。
+        public static Dictionary<string, object> UpdateHead(Dictionary<string, object> body, VoucherKind kind)
+        {
+            if (body == null || !body.ContainsKey("head"))
+            {
+                return new Dictionary<string, object>();
+            }
+            return RequireObject(body, "head", kind, true);
         }
 
         public static object[] UpdateLines(Dictionary<string, object> body, VoucherKind kind)
@@ -411,9 +427,14 @@ namespace U8Co
 
         static void CheckMap(VoucherKind kind, Dictionary<string, object> row, string at)
         {
+            CheckMap(kind, row, at, false);
+        }
+
+        static void CheckMap(VoucherKind kind, Dictionary<string, object> row, string at, bool keepCode)
+        {
             foreach (string key in row.Keys)
             {
-                if (Blocked(kind, key))
+                if (Blocked(kind, key) && !(keepCode && CodeKeep.Is(kind, key)))
                 {
                     throw BridgeException.BadField(FieldPath.Join(at, key), "不能填写字段 " + key);
                 }

@@ -2,7 +2,8 @@
 
 ar-voucher：自己挑的发货行（沿用 ar-invoice-audit 的挑单 arv_inv，同一个 src 标签，两条用例不同时跑）生成 1 个数量的销售发票
   → 复核 → 未应收审核就制单 409 → 应收审核 → 制单（pz_id 以 AR 开头、type / flag 回显）→ 凭证行对得上（至少 2 行、借贷平、
-  借方合计 = 发票价税合计、每行带应收来源、第 1 行是往来明细科目的借方）、回写齐全（往来明细 cPZid / cGLSign / iGLno_id、
+  借方合计 = 发票价税合计、每行带应收来源、第 1 行是往来明细科目的借方）、数量对得上（有计量单位的收入科目贷方数量 =
+  发票数量，其余行没有数量）、回写齐全（往来明细 cPZid / cGLSign / iGLno_id、
   发票表体线索号和凭证号）→ 再制单 409（凭证已生成）→ 取消制单 → 凭证行、往来明细、发票线索号都清干净 → 再取消 404
   → 弃审 → 弃复 → 删除（同 ar-invoice-audit，删除可能因已复核开票数量残留而 409，发票留给快照还原）。
   中途失败时 AV_CLEANUP 尽力取消制单、弃审、弃复。
@@ -74,6 +75,10 @@ def _made_steps() -> tuple:
         # 凭证来源列 coutsysname / coutsign 都是 AR（见 arap_extra.pz_src，经 ops_run 接线）。
         Step("custom", fields=(("side", "AR"), ("key", PZ_KEY), ("sign", "AR")), sql_name="pz_src", id_from="none"),
         pred_step("av_glbad", "eq:0", src),
+        # 收入行（有计量单位的科目）贷方数量 = 发票数量，往来、税金行不带数量（见 arap_voucher_sql._qty_bad）。
+        pred_step("av_qty", "eq:0", src),
+        # ccodecontrol / bvalueedit / bvouchmoneyhold / iprice 与往来明细 isignseq 同 U8 制单（见 arap_voucher_sql._parity_bad）。
+        pred_step("av_parity", "eq:0", src),
         pred_step("av_marks", "eq:0", src),
         apply_step(ROUTE, "av_make", "none", (), _CONFLICT),
         apply_step(DROP, "av_drop", "none", (("ok", "true"), ("deleted", "true"), ("pz_id", "$prefix:AR"))),
@@ -99,7 +104,8 @@ def _ar_case() -> CaseSpec:
         call_from(_DELETE, kind, src, (("deleted", "true"),), (EITHER, "200|409:state_mismatch")),
     )
     title = (
-        "应收制单：销售发票未应收审核 409；审核后制单，凭证借贷平、等于价税合计、带应收来源，回写齐全；重复制单 409；"
+        "应收制单：销售发票未应收审核 409；审核后制单，凭证借贷平、等于价税合计、带应收来源，收入行数量等于发票数量，"
+        "回写齐全；重复制单 409；"
         "取消制单后凭证和回写清干净，再取消 404；弃审、弃复、删除（有残留时删除 409）"
     )
     needs = ("arv_inv", "arv_inv_line")

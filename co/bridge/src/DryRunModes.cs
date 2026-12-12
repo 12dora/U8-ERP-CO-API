@@ -73,6 +73,8 @@ namespace U8Co
             // 制单：Prepare 算完、提交之前停（计划凭证在 detail）；凭证导入会自行提交。
             Add(list, "arap/voucher", Any, Any, Any, Validate);
             Add(list, "arap/voucher/delete", Any, Any, Any, Rollback);
+            // 凭证重做：闸门、重拼分录和前后对比在事务里做完、回滚后带对比结果停下（DryRun.StopWith），凭证导入会自行提交。
+            Add(list, "arap/voucher/redo", Any, Any, Any, Validate);
             // 处理制单：同制单，Prepare 算完、提交之前停（计划凭证在 detail）。
             Add(list, "arap/process/voucher", Any, Any, Any, Validate);
             // 汇兑损益、取消汇兑损益：请求连接上的脚本和发票回写组件（不自行提交），提交钩子回滚。

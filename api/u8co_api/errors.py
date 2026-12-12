@@ -20,6 +20,7 @@ RETRYABLE_CODES = frozenset(
         "write_window",
         "write_quota",
         "u8_license_hold",
+        "ledger_unavailable",  # 幂等台账不可用：执行之前拒绝，或写台账失败已回滚，没有写入
     }
 )
 
@@ -41,11 +42,14 @@ DEFAULT_HINTS = {
     "write_not_allowed": "写入策略没有放行这个账套的这类写入（见 detail 的 type、op），请管理员调整策略",
     "operator_not_allowed": "写入策略不允许这个操作员在此账套写入，换一个操作员或请管理员调整策略",
     "write_limit": "行数或金额超过写入策略的上限（见 detail 的 max、actual），拆成几笔再写",
+    "cross_month": "单据日期与登录日期不同月（见 detail）：用单据所在月份的日期登录",
     "rate_limited": "降低调用频率，按 Retry-After 重试",
     "unavailable": "稍后重试",
     "store_unavailable": "稍后重试",
     "outcome_unknown": "写入可能已生效：先用 load/list（或 idempotency/get）核对，不要直接重试",
     "idempotency_mismatch": "同一个 Idempotency-Key 只能用于同样的请求内容",
+    "key_fenced": "这个 Idempotency-Key 已核对为未执行并封存，换新键再写",
+    "ledger_unavailable": "幂等台账暂不可用，请求没有执行，稍后重试",
     "login_failed": "检查账套、年度、操作员和口令",
     "account_not_allowed": "这个账套不在允许范围内，换一个账套",
     "test_account_only": "结账、核算、期初、坏账、票据、汇兑等第二级写入只对 CO 桥 testAccounts 里的测试账套开放",

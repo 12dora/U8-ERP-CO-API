@@ -467,8 +467,8 @@ namespace U8Co
         }
 
         // 制单的凭证保存走 U8PzInsert.clsPZInsert（同 gl-write：ToEAICon 设连接，Transact(xml, login) 引用 {1}）。
-        // 存货核算制单（IaVoucher）同样经它保存。
-        const string VoucherRoutes = Requests.ArapVoucherPath + "," + IaVoucherReq.Path;
+        // 存货核算制单（IaVoucher）、凭证重做（ArapVoucherRedo，proc=edit）同样经它保存。
+        const string VoucherRoutes = Requests.ArapVoucherPath + "," + IaVoucherReq.Path + "," + Requests.ArapVoucherRedoPath;
 
         static SigNeed[] ArapVoucherSigs()
         {

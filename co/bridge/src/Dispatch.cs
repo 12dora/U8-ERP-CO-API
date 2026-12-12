@@ -45,36 +45,12 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "未知路径");
             }
-            // 请购单：vouchers/verify|create|update|delete|close 走 PuAppRoutes（读取在 VoucherRead）。
-            ApiResult requisition = PuAppRoutes.Try(ctx, path);
-            if (requisition != null)
+            // 登录后的共用闸门（跨月检查 DocMonthGate）和按类型的前段分派（请购单、物料清单、形态转换等、货位调整、
+            // 库存期初、报价单、退货申请单）都在 DispatchMore；返回 null 再走路由表。
+            ApiResult more = DispatchMore.Try(ctx, path);
+            if (more != null)
             {
-                return requisition;
-            }
-            // 物料清单（type=bom）：vouchers/verify|create|update|delete 走 BomRoutes（读取在 VoucherRead）。
-            ApiResult bom = BomRoutes.Try(ctx, path);
-            if (bom != null)
-            {
-                return bom;
-            }
-            // 形态转换单、调拨申请单、盘点单：vouchers/verify|create|update|delete 走 StockMisc（读取仍在 VoucherRead）。
-            ApiResult misc = StockMisc.Try(ctx, path);
-            if (misc != null)
-            {
-                return misc;
-            }
-            // 货位调整单：vouchers/verify|create|delete 走 PositionAdjust（读取在 VoucherRead）。
-            ApiResult adjust = PositionAdjust.Try(ctx, path);
-            if (adjust != null)
-            {
-                return adjust;
-            }
-            // 库存期初结存单：测试账套、存货核算闸门、固定单据日期、换登录日期之后，新增走 EAI 导入（StockOpeningAdd），
-            // 删除、审核、弃审交给 StockCo；修改 400（StockOpening）。K12 退货申请单的写入与退货单参照退货申请单生成同在 DispatchMore。
-            ApiResult opening = DispatchMore.Try(ctx, path);
-            if (opening != null)
-            {
-                return opening;
+                return more;
             }
             return handler(ctx);
         }
@@ -156,7 +132,7 @@ namespace U8Co
             // 票据登记、删除（NotesReg、NotesRegDel：票据行和收款单在同一个请求事务里）。
             map.Add(NotesRegReq.CreatePath, NotesReg.Create);
             map.Add(NotesRegReq.DeletePath, NotesRegDel.Delete);
-            // 应收 / 应付制单、取消制单（ArapVoucher、ArapVoucherDrop）。
+            // 应收 / 应付制单、取消制单（ArapVoucher、ArapVoucherDrop；凭证重做 ArapVoucherRedo 在 DispatchLedger.cs）。
             map.Add(Requests.ArapVoucherPath, ArapVoucher.Run);
             map.Add(Requests.ArapVoucherDropPath, ArapVoucherDrop.Run);
             // 处理制单（ArapProcVoucher：应收冲应付、应付冲应收、并账、汇兑损益）。

@@ -195,6 +195,11 @@ namespace U8Co
                 {
                     throw ArapVoucherSave.Saved(plan, "回读凭证行或往来明细不符");
                 }
+                string qty = ArapVoucherBack.QtyMismatch(plan, rows, IaEstimateLoad.Digits(fresh, "iStrsQuanDecDgt"));
+                if (qty != null)
+                {
+                    throw ArapVoucherSave.Saved(plan, qty);
+                }
                 return ApiResult.Ok(ArapVoucherView.Body(ctx, plan, rows));
             }
             catch (BridgeException)
@@ -220,7 +225,9 @@ namespace U8Co
     {
         internal const string LineSql = "select convert(varchar(6), inid) as inid, ccode, isnull(cdigest,N'') as cdigest, "
             + "convert(varchar(40), convert(decimal(28,2), isnull(md,0))) as md, convert(varchar(40), convert(decimal(28,2), isnull(mc,0))) as mc, "
-            + "cdept_id, cperson_id, ccus_id, csup_id, citem_class, citem_id, csettle, coutid from GL_accvouch where iyear=? and coutno_id=? "
+            + "cdept_id, cperson_id, ccus_id, csup_id, citem_class, citem_id, csettle, coutid, "
+            + "convert(varchar(40), convert(decimal(28,6), isnull(nd_s,0))) as nd_s, convert(varchar(40), convert(decimal(28,6), isnull(nc_s,0))) as nc_s "
+            + "from GL_accvouch where iyear=? and coutno_id=? "
             + "order by inid";
 
         public static Dictionary<string, object> Body(WorkContext ctx, VoucherPlan plan, List<Dictionary<string, object>> rows)

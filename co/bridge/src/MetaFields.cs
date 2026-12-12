@@ -168,6 +168,8 @@ namespace U8Co
             AddAll(all, PuSettleManReq.MetaLineNames());  // 采购手工结算（PuSettleManReq）
             // 无来源新增（SrcLessReq）。
             AddAll(all, SrcLessReq.MetaNames());
+            // 修改时改单号（CodeKeep：销售出库单 ccode、发货单 cdlcode）。
+            AddAll(all, CodeKeep.MetaNames());
             string[] list = new string[all.Count];
             all.CopyTo(list);
             return list;

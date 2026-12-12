@@ -13,31 +13,45 @@ namespace U8Co
         const string Own = " where cFlag=? and cVouchType=? and cVouchID=? and cProcStyle=cVouchType";
 
         // 按 U8 制单的样子补齐凭证的来源列（导入器写不写这些列、写成什么，以这里为准）：coutsysname、coutsign、coutno_id、
-        // coutbillsign、coutid、coutaccset、ioutyear、ioutperiod、doutbilldate；bvouchAddordele=1；受控科目行 bvalueedit=0、其余 1。
+        // coutbillsign、coutid、coutaccset、ioutyear、ioutperiod、doutbilldate（制单日期）、doutdate（单据日期）；bvouchAddordele=1；
+        // 按受控系统的 bvalueedit / ccodecontrol / bPCSedit / bCusSupInput 和整张的 bvouchmoneyhold、iprice、ctext 见 ArapVoucherParity。
+        // 只用凭证键、单据和科目设置（plan 的 Docs / Bills / Controls），不用导入前的凭证映像：凭证重做（ArapVoucherRedoNorm）
+        // 在导入器改写之后同用这一段，进程中断后重放也能补回。
+        internal const string PatchSql = "update GL_accvouch set coutsysname=?, coutsign=?, coutno_id=?, coutbillsign=?, coutid=?, "
+            + "coutaccset=?, ioutyear=?, ioutperiod=?, doutbilldate=" + Day + ", doutdate=" + Day + ", bvouchAddordele=1, "
+            + ArapVoucherParity.HeadSet + GlState.KeyWhere + " and isnull(ibook,0)=0";
+        // GL_CodeRemark：U8 制的凭证大多每个分录一行（凭证键 + 分录号，iYPeriod = 年 × 100 + 期间），少数没有；导入器不写。
+        // 桥一律每个分录写一行（只有键列，U8 删除凭证时一并删掉）；先删后插（重做时幂等）。
+        internal const string RemarkDropSql = "delete from GL_CodeRemark where iyear=? and iPeriod=? and csign=? and iNo_id=?";
+        internal const string RemarkSql = "insert into GL_CodeRemark (iPeriod, csign, iNo_id, inid, iyear, iYPeriod) "
+            + "select iperiod, csign, ino_id, inid, iyear, iyear*100+iperiod from GL_accvouch" + GlState.KeyWhere;
+        internal const string RoleSql = "update GL_accvouch set " + ArapVoucherParity.RoleSet + GlState.KeyWhere
+            + " and isnull(ibook,0)=0 and inid=?";
+
         public static void PatchGl(object conn, VoucherPlan plan, string acc)
         {
             GlKey key = plan.Key;
             DateTime day = DateTime.ParseExact(plan.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            string sql = "update GL_accvouch set coutsysname=?, coutsign=?, coutno_id=?, coutbillsign=?, coutid=?, coutaccset=?, "
-                + "ioutyear=?, ioutperiod=?, doutbilldate=" + Day + ", bvouchAddordele=1, bvalueedit=1" + GlState.KeyWhere
-                + " and isnull(ibook,0)=0";
             object[] head = new object[]
             {
-                plan.Doc.Flag, plan.OutSign, plan.PzId, plan.Doc.VType, plan.Doc.Code, acc ?? "", day.Year, day.Month, plan.Date
+                plan.Doc.Flag, plan.OutSign, plan.PzId, plan.Doc.VType, plan.Doc.Code, acc ?? "", day.Year, day.Month, plan.Date,
+                BillDate(plan, plan.Doc)
             };
-            GlSql.Exec(conn, sql, GlSql.With(head, GlSql.KeyArgs(key)));
+            GlSql.Exec(conn, PatchSql, GlSql.With(GlSql.With(head, ArapVoucherParity.Role("")), GlSql.KeyArgs(key)));
             Bills(conn, plan);
-            foreach (int entry in plan.Controlled)
+            foreach (KeyValuePair<int, string> pair in plan.Controls)
             {
-                GlSql.Exec(conn, "update GL_accvouch set bvalueedit=0" + GlState.KeyWhere + " and inid=?",
-                    GlSql.With(GlSql.KeyArgs(key), new object[] { entry }));
+                object[] role = GlSql.With(ArapVoucherParity.Role(pair.Value), GlSql.KeyArgs(key));
+                GlSql.Exec(conn, RoleSql, GlSql.With(role, new object[] { pair.Key }));
             }
+            GlSql.Exec(conn, RemarkDropSql, GlSql.KeyArgs(key));
+            GlSql.Exec(conn, RemarkSql, GlSql.KeyArgs(key));
             // 导入器不填 GL_CashTable.csign（同 GlSave）。
             GlSql.Exec(conn, "update GL_CashTable set csign=? where iyear=? and iPeriod=? and iSignSeq=? and iNo_id=? and csign is null",
                 new object[] { key.Sign, key.Year, key.Period, plan.Seq, key.No });
         }
 
-        // 合并制单：上面一条语句按第一张单据写了全部行，其余单据的分录行改成各自的 coutbillsign / coutid（同 U8 合并制单，
+        // 合并制单：上面一条语句按第一张单据写了全部行，其余单据的分录行改成各自的 coutbillsign / coutid / doutdate（同 U8 合并制单，
         // 多张收款单合并成一张凭证时，每行 coutid 是该行来源收款单的单号）。
         static void Bills(object conn, VoucherPlan plan)
         {
@@ -56,11 +70,18 @@ namespace U8Co
                     continue;
                 }
                 VoucherDoc doc = plan.Docs[bill];
-                string sql = "update GL_accvouch set coutbillsign=?, coutid=?" + GlState.KeyWhere + " and isnull(ibook,0)=0 and inid in (?"
-                    + new StringBuilder().Insert(0, ",?", entries.Count - 1).ToString() + ")";
-                object[] args = GlSql.With(GlSql.With(new object[] { doc.VType, doc.Code }, GlSql.KeyArgs(plan.Key)), entries.ToArray());
+                string sql = "update GL_accvouch set coutbillsign=?, coutid=?, doutdate=" + Day + GlState.KeyWhere
+                    + " and isnull(ibook,0)=0 and inid in (?" + new StringBuilder().Insert(0, ",?", entries.Count - 1).ToString() + ")";
+                object[] head = new object[] { doc.VType, doc.Code, BillDate(plan, doc) };
+                object[] args = GlSql.With(GlSql.With(head, GlSql.KeyArgs(plan.Key)), entries.ToArray());
                 GlSql.Exec(conn, sql, args);
             }
+        }
+
+        // doutdate：单据日期（VoucherDoc.VDate）；取不到时用制单日期。
+        static string BillDate(VoucherPlan plan, VoucherDoc doc)
+        {
+            return doc.VDate != null && doc.VDate.Length == 10 ? doc.VDate : plan.Date;
         }
 
         // 回写全部单据（合并制单逐张，同一个外部业务号和凭证号）。
@@ -77,10 +98,22 @@ namespace U8Co
             VoucherDoc doc = plan.Docs[bill];
             object[] own = new object[] { doc.Flag, doc.VType, doc.Code };
             string num = plan.PzNum();
-            GlSql.Exec(conn, "update " + doc.Detail + " set cPZid=?, dPZDate=" + Day + ", cGLSign=?, iGLno_id=?" + Own
-                + " and isnull(cPZid,N'')=N''", GlSql.With(new object[] { plan.PzId, plan.Date, plan.Key.Sign, plan.Key.No }, own));
+            object[] marks = new object[] { plan.PzId, plan.Date, plan.Key.Sign, plan.Key.No, plan.Key.Period };
+            GlSql.Exec(conn, MarkSql(doc.Detail), GlSql.With(marks, own));
             Entries(conn, plan, bill);
-            object[] marks = new object[] { plan.PzId, num, plan.Date };
+            Heads(conn, doc, new object[] { plan.PzId, num, plan.Date });
+        }
+
+        // 原始往来明细的回写：cPZid、dPZDate、cGLSign、iGLno_id，isignseq = 凭证的会计期间（同 U8 制单，ArapVoucherParity）。
+        // detail 是常量表名（Ar_Detail / Ap_Detail）。
+        internal static string MarkSql(string detail)
+        {
+            return "update " + detail + " set cPZid=?, dPZDate=" + Day + ", cGLSign=?, iGLno_id=?, isignseq=?" + Own + " and isnull(cPZid,N'')=N''";
+        }
+
+        // 发票表体 / 收付款单 / 应收应付单表头的凭证号（marks：外部业务号、凭证号、制单日期）。
+        static void Heads(object conn, VoucherDoc doc, object[] marks)
+        {
             switch (doc.Ask.Kind)
             {
                 case "sale_invoice":
@@ -219,6 +252,69 @@ namespace U8Co
             return Count(conn, sql, new object[] { doc.Id, plan.PzId }) == 0 ? null : "单据的凭证号没有写上";
         }
 
+        // 提交后核对数量（rows 是 ArapVoucherView.LineSql 按 inid 排序回读的凭证行，digits 是账套数量小数位 iStrsQuanDecDgt）：
+        // 行数与分录数相同、第 i 行 inid = i；每行的借方 / 贷方数量（nd_s / nc_s）与拼出的分录一致——数量在金额所在的方向，
+        // 另一方向为 0；没有数量的行两边都是 0。比较带容差（QtyTolerance），但该有数量的行读回 0 一律算不符。
+        // 不符返回原因（调用方 504，已提交，不要重投）。
+        public static string QtyMismatch(VoucherPlan plan, List<Dictionary<string, object>> rows, int digits)
+        {
+            List<GlLine> lines = plan.Draft.Lines;
+            if (rows.Count != lines.Count)
+            {
+                return "回读到 " + rows.Count.ToString(CultureInfo.InvariantCulture) + " 行分录，应为 "
+                    + lines.Count.ToString(CultureInfo.InvariantCulture) + " 行";
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int entry = CoRows.AsId(CoRows.Col(rows[i], "inid"));
+                string at = "第 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " 行分录";
+                if (entry != i + 1)
+                {
+                    return at + "的分录号回读为 " + entry.ToString(CultureInfo.InvariantCulture);
+                }
+                string problem = EntryQty(lines[i], rows[i], digits);
+                if (problem != null)
+                {
+                    return at + problem;
+                }
+            }
+            return null;
+        }
+
+        static string EntryQty(GlLine line, Dictionary<string, object> row, int digits)
+        {
+            bool debit = line.Debit != 0;
+            decimal want = line.Qty;
+            decimal nd = WriteoffSql.Num(CoRows.Col(row, "nd_s"));
+            decimal nc = WriteoffSql.Num(CoRows.Col(row, "nc_s"));
+            decimal got = debit ? nd : nc;
+            decimal other = debit ? nc : nd;
+            decimal tol = QtyTolerance(want, digits);
+            if (Math.Abs(got - want) <= tol && Math.Abs(other) <= tol && (want == 0 || got != 0))
+            {
+                return null;
+            }
+            string should = want == 0 ? "0" : (debit ? "借 " : "贷 ") + QtyText(want);
+            return "的数量回读为借 " + QtyText(nd) + "、贷 " + QtyText(nc) + "，应为 " + should;
+        }
+
+        // 数量比较的容差：U8 若按账套数量小数位舍入，差半个末位（0.5 × 10^-digits）；回读按六位小数转换，再加 0.000001；
+        // nd_s / nc_s 是 float（约 15 位有效数字），大数量另加数量的 1e-15 倍。
+        internal static decimal QtyTolerance(decimal want, int digits)
+        {
+            decimal half = 0.5m;
+            for (int i = 0; i < digits && i < 10; i++)
+            {
+                half /= 10m;
+            }
+            return half + 0.000001m + Math.Abs(want) * 0.000000000000001m;
+        }
+
+        static string QtyText(decimal value)
+        {
+            return value.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
         // 提交前核对外部业务号没有撞号（U8 客户端取号是先读后 update … where iCancelNo<n，读的时候不等桥的锁）：
         // 总账里只有本凭证的行用这个号，两张往来明细表里用这个号的正好是本次全部单据的原始行。不符返回原因（调用方回滚、删本凭证、409）。
         public static string Clash(object conn, VoucherPlan plan)
@@ -251,7 +347,13 @@ namespace U8Co
             GlSql.Exec(conn, "update Ap_CloseBill set cPzID=null, cPZNum=null, doutbilldate=null, cPreCode=null where cPzID=?", args);
             GlSql.Exec(conn, "update Ap_Note_Sub set cPzID=null where cPzID=?", args);
             GlSql.Exec(conn, "update CM_Balance set cPZID=null, cPZNum=null, doutbilldate=null where cPZID=?", args);
-            GlSql.Exec(conn, "update " + WriteoffSql.Detail(flag) + " set cPZid=null, cGLSign=null, iGLno_id=null where cPZid=?", args);
+            GlSql.Exec(conn, ClearSql(WriteoffSql.Detail(flag)), args);
+        }
+
+        // 往来明细的清除：cPZid、cGLSign、iGLno_id，连同制单时写的 isignseq（ArapVoucherParity）。
+        internal static string ClearSql(string detail)
+        {
+            return "update " + detail + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null where cPZid=?";
         }
 
         // 删凭证：同总账删除（GlOps）的三张表，只删未记账的。

@@ -142,7 +142,7 @@ namespace U8Co
             }
         }
 
-        // 已提交：新连接上回读，单据还在是 409；回读本身失败（连不上、查询出错）是 504，结果要调用方核对。
+        // 已提交：新连接上回读，单据还在是 504（CommitReadback）；回读本身失败（连不上、查询出错）是 504，结果要调用方核对。
         static ApiResult Gone(WorkContext ctx, VoucherKind kind, int id)
         {
             object conn = null;
@@ -162,7 +162,7 @@ namespace U8Co
                 }
                 if (row != null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("单据仍在");
                 }
                 Dictionary<string, object> body = new Dictionary<string, object>();
                 body["ok"] = true;

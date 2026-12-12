@@ -32,7 +32,7 @@ WRITE_ROUTES = frozenset(
     | _ops("/v1/archives/", "create update delete customer_person customer_fields customer_address "
         "customer_address_add customer_address_delete customer_invoice_company_add "
         "customer_invoice_company_delete customer_invoice_company person_salesperson person_operator")
-    | _ops("/v1/arap/", "writeoff writeoff/cancel writeoff/auto voucher voucher/delete")
+    | _ops("/v1/arap/", "writeoff writeoff/cancel writeoff/auto voucher voucher/delete voucher/redo")
     # 应收应付处理：转账、并账、红票对冲、取消处理、处理制单、汇兑损益及取消。
     | _ops("/v1/arap/", "transfer merge red_offset process/cancel process/voucher exchange_gain exchange_gain/cancel")
     | {"/v1/arap/bad_debt"}  # 坏账发生、收回、计提

@@ -51,6 +51,13 @@ namespace U8Co
 
         static GlReply Transact(WorkContext ctx, VoucherPlan plan, string system, string maker)
         {
+            return Transact(ctx, plan, system, maker, true);
+        }
+
+        // add=false：修改凭证（proc=edit、renewproofno=false、同一凭证号 plan.Key.No），凭证重做（ArapVoucherRedo）用。
+        // 导入器修改时把来源列改成总账自己的（新的 GL 外部业务号、清掉 coutsysname 等），之后由 ArapVoucherRedoNorm 补回。
+        internal static GlReply Transact(WorkContext ctx, VoucherPlan plan, string system, string maker, bool add)
+        {
             GlSource source = new GlSource();
             source.MakingSystem = system;
             source.OutSign = plan.OutSign;
@@ -59,9 +66,15 @@ namespace U8Co
             source.BillId = plan.Doc.Code;
             source.BillDate = plan.Date;
             source.Operators = plan.Operators;
-            string xml = GlXml.Envelope(true, plan.Key, plan.Draft, new string[] { plan.Date, maker }, null, source);
+            string xml = GlXml.Envelope(add, plan.Key, plan.Draft, new string[] { plan.Date, maker }, null, source);
             // 预演在 Prepare 的提交处已经结束；这里再挡一道，保证不调用自提交的导入。
             DryRun.Stop(ctx, "U8PzInsert.Transact");
+            // 导入器自己提交，不能套在桥的事务里（套进去它的提交成了嵌套、新连接读不到）：调用前连接上必须没有事务，否则不调用。
+            string open = CoTrans.Count(ctx.Conn);
+            if (open != "0")
+            {
+                throw new BridgeException(500, "internal", "调用凭证导入前连接上仍有未结束的事务（@@TRANCOUNT " + open + "），未导入");
+            }
             object pz = ComUtil.Create("U8PzInsert.clsPZInsert");
             if (pz == null)
             {

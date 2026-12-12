@@ -87,7 +87,7 @@ from co.client.u8co_openings import U8CoOpeningsMixin  # 期初记账
 from co.client.u8co_periods import U8CoPeriodsMixin  # 月末结账
 from co.client.u8co_ia import U8CoIaMixin, is_long_call  # 存货核算记账、期末处理；长时操作的读超时
 from co.client.u8co_rows import _create_rows, _gen_lines, _present_lines, _present_row, _row  # 表头、表体行的校验
-from co.client.u8co_assist import U8CoAssistMixin, dry_fields  # 写预演、名称解析、幂等结果查询
+from co.client.u8co_assist import U8CoAssistMixin, dry_fields  # 写预演、名称解析、幂等结果查询与执行判定
 from co.client.u8co_lookup import U8CoLookupMixin  # 字段标签、单据搜索、批量读取
 from co.client.u8co_arap_proc import U8CoArapProcMixin  # 应收应付处理：转账、并账、红票对冲、汇兑损益、取消、制单
 from co.client.u8co_gl_digest import U8CoGlDigestMixin  # 总账凭证摘要（事件源）

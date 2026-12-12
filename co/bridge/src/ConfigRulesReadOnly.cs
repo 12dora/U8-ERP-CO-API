@@ -14,17 +14,18 @@ namespace U8Co
     // 客户不能删，新增错的客户用 customer_fields 写停用日期）；其余 op 不能写 archives。archives/update 不能开放
     // （客户 EAI 修改会清银行账号等，见 ArcCusFields）。vouchers 的 op 与单据类型 voucher 只能是登记表
     // ReadOnlyVoucherOps.Rows 里的一对（一项一对；head_fix、so_defines、tax_fix 单据类型固定，voucher 可省，写了须一致；
-    // create、update、close、verify、arap_verify、generate、delete 必须写 voucher；delete 只有销售订单、发货单；arap_verify 只有
+    // create、update、close、verify、arap_verify、generate、delete 必须写 voucher；delete 只有销售订单、发货单、销售出库单；arap_verify 只有
     // 销售发票，路径是 vouchers/verify、action 只认 arap_verify），vouchers/lock 等其它单据路由不能开放；
     // archives 不能写 voucher。operators 比较只忽略 ASCII 大小写（AsciiIgnoreCase，非 ASCII 逐字比较），且不能含双引号、反斜杠或控制字符（健康检查 JSON 仍会转义）。
     // operators 与 callers 恰好写一个且非空（两个都写或都不写启动失败）。callers 是 API 信任项的 name（调用系统）：只能用于
-    // type=vouchers 且 op 在 CallerOps（登记表里单据类型不固定的行：create、update、close、verify、arap_verify、generate、delete、change）、type=workflow 或 type=arap；archives、head_fix、
+    // type=vouchers 且 op 在 CallerOps（登记表里单据类型不固定的行：create、update、close、verify、arap_verify、generate、generate_return、delete、change）、type=workflow 或 type=arap；archives、head_fix、
     // so_defines、tax_fix 只能写 operators。命中时任何操作员都放行，按请求体 caller_trust（API 经 HMAC 签名通道发来的已验签信任项 name）逐字比较。
     // type=workflow：op 只能是 ReadOnlyWorkflowOps.Ops（approve、disagree），voucher 必须写且是 ReadOnlyWorkflowOps.Kinds
     // （四张质量单据）之一，不能写 archives；operators 与 callers 都可以写（CallerAllowed）。submit 等其它审批流操作不能开放。
-    // type=arap：op 只能是 ReadOnlyArapOps.Ops（writeoff 手工核销、voucher 制单），voucher 必须写且是该 op 的
-    // ReadOnlyArapOps.KindsOf 之一（writeoff：ar_receipt、ap_payment；voucher：sale_invoice、ar_receipt、purchase_invoice、
-    // ap_payment），不能写 archives；operators 与 callers 都可以写。自动核销、取消核销、取消制单和其它 arap 路由不能开放。
+    // type=arap：op 只能是 ReadOnlyArapOps.Ops（writeoff 手工核销、voucher 制单、writeoff_cancel 应收侧取消核销、voucher_redo 应收凭证
+    // 重做），voucher 必须写且是该 op 的 ReadOnlyArapOps.KindsOf 之一（writeoff：ar_receipt、ap_payment；voucher：sale_invoice、
+    // ar_receipt、purchase_invoice、ap_payment；writeoff_cancel：ar_receipt；voucher_redo：sale_invoice），不能写 archives；operators 与 callers 都可以写。自动核销、取消制单、取消处理和其它 arap
+    // 路由不能开放。
     internal static class ConfigRulesReadOnly
     {
         internal const string TypeArchives = "archives";

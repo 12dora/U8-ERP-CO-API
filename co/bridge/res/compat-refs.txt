@@ -453,6 +453,7 @@ VendorClass
 Voucher_UserDefaultTemplate
 VoucherAccessories
 voucherextendinfo
+VoucherHistory
 voucheritems
 voucheritems_lang
 VoucherNumber

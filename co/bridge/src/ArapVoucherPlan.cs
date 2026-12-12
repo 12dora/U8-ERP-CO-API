@@ -4,8 +4,10 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 制单计划：合并同科目同辅助项的行（应收应付选项 bYPzKMHB：发票、应收应付单；bSPzKMHB：收付款单，缺省合并）、
-    // 借方在前（同方向保持拼出的先后）、借贷必须平、摘要每行相同、凭证类别（没给时有现金 / 银行科目的借方「收」、贷方「付」，否则「转」）、
+    // 制单计划：合并同科目同辅助项的行（MergeOption：销售发票总合并；bYPzKMHB：采购发票、应收应付单；bSPzKMHB：收付款单，
+    // 缺省合并；数量随金额相加）、
+    // 借方在前（同方向保持拼出的先后）、借贷必须平、摘要每行相同（销售发票给了 line_digests 时按行，ArapVoucherLineDigest）、
+    // 凭证类别（没给时有现金 / 银行科目的借方「收」、贷方「付」，否则「转」）、
     // 现金流量（总账选项 bXJLL 开着、凭证里有现金流量科目时，给对方分录按「现金流量项目数据来源」GL_CashItemDataSource 取项目，
     // 取不出时用调用方的 cash_items，见 ArapCashItems）。
     internal static class ArapVoucherPlan
@@ -21,19 +23,20 @@ namespace U8Co
             plan.Key.Year = year;
             plan.Key.Period = DateTime.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).Month;
             VoucherDoc doc = plan.Doc;
-            string option = ArapVoucherDoc.IsReceipt(doc.Ask.Kind) ? "bSPzKMHB" : "bYPzKMHB";
-            bool merge = Option(conn, doc.Flag, option);
+            string option = MergeOption(doc.Ask.Kind);
+            bool merge = option == null || Option(conn, doc.Flag, option);
             List<VoucherRow> rows = new List<VoucherRow>();
             for (int bill = 0; bill < docs.Count; bill++)
             {
                 rows.AddRange(BillRows(conn, docs[bill], bill, merge, year));
             }
             ArapVoucherIncome.CheckUsed(docs);
+            ArapVoucherLineDigest.CheckUsed(docs);
             rows = Order(rows);
             Balance(rows);
             plan.Key.Sign = Sign(conn, doc.Ask.Sign, rows);
             plan.Seq = GlState.SignSeq(conn, plan.Key.Sign);
-            plan.Digest = rows[0].Line.Digest;
+            plan.Digest = rows[0].DocDigest;
             plan.OutSign = ArapVoucherRule.OutSign(doc.Ask.Kind, doc.Flag);
             doc.Ask.CashItems.ByColumn = ArapVoucherRule.IsRefund(doc.Ask.Kind);
             Flows(conn, rows, year, date, doc.Ask.CashItems);
@@ -42,22 +45,37 @@ namespace U8Co
             return plan;
         }
 
-        // 一张单据的分录行：拼分录、辅助核算、按选项合并，标上单据下标和本单的摘要。
+        // 一张单据的分录行：拼分录、辅助核算、按选项合并，标上单据下标和摘要（整张摘要；给了 line_digests 时按行，
+        // ArapVoucherLineDigest.Of）。
         static List<VoucherRow> BillRows(object conn, VoucherDoc doc, int bill, bool merge, int year)
         {
             List<VoucherPart> parts = ArapVoucherBuild.Parts(conn, doc, year);
             List<VoucherRow> rows = ArapVoucherLines.Build(conn, doc, parts, year);
+            string digest = ArapVoucherDigest.Of(conn, doc);
+            Dictionary<int, string> given = doc.Ask.LineDigests;
             if (merge)
             {
-                rows = Merge(rows);
+                rows = Merge(rows, given, digest);
             }
-            string digest = ArapVoucherDigest.Of(conn, doc);
             foreach (VoucherRow row in rows)
             {
                 row.Bill = bill;
-                row.Line.Digest = digest;
+                row.DocDigest = digest;
+                row.Line.Digest = ArapVoucherLineDigest.Of(row, given, digest, doc.BodyLines);
             }
             return rows;
+        }
+
+        // 决定本单内是否合并的应收应付选项；null 表示总合并。销售发票不看选项：bYPzKMHB 的说明是「应收单(应付单)表体科目合并」，
+        // 关着的账套里 U8 自己制的多行销售发票凭证同样一张发票一条往来分录、收入按科目 + 存货、税金按科目合并（u8-notes「合并」）。
+        // 采购发票所有账套应付选项都开着，没有不合并的数据，仍按 bYPzKMHB。
+        internal static string MergeOption(string kind)
+        {
+            if (kind == "sale_invoice")
+            {
+                return null;
+            }
+            return ArapVoucherDoc.IsReceipt(kind) ? "bSPzKMHB" : "bYPzKMHB";
         }
 
         static bool Option(object conn, string flag, string name)
@@ -67,23 +85,31 @@ namespace U8Co
             return text.Length == 0 || text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
         }
 
-        static string MergeKey(VoucherRow row)
+        // tag：按行摘要的附加项（ArapVoucherLineDigest.MergeTag），null 时合并键与原来相同。
+        static string MergeKey(VoucherRow row, string tag)
         {
             GlLine l = row.Line;
-            return string.Join("\u0001", new string[]
+            string key = string.Join("\u0001", new string[]
             {
                 l.Account.ToUpperInvariant(), l.Debit != 0 ? "D" : "C", l.Dept, l.Person, l.Customer, l.Supplier, l.ItemClass, l.Item,
                 l.Settle, l.DocNo, l.DocDate, row.Op
             });
+            return tag == null ? key : key + "\u0001" + tag;
         }
 
         internal static List<VoucherRow> Merge(List<VoucherRow> rows)
+        {
+            return Merge(rows, null, "");
+        }
+
+        // given / digest：line_digests 和整张摘要；给了 line_digests 时摘要不同的收入行不合并（ArapVoucherLineDigest）。
+        internal static List<VoucherRow> Merge(List<VoucherRow> rows, Dictionary<int, string> given, string digest)
         {
             Dictionary<string, VoucherRow> seen = new Dictionary<string, VoucherRow>(StringComparer.Ordinal);
             List<VoucherRow> merged = new List<VoucherRow>();
             foreach (VoucherRow row in rows)
             {
-                string key = MergeKey(row);
+                string key = MergeKey(row, ArapVoucherLineDigest.MergeTag(row, given, digest));
                 VoucherRow first;
                 if (!seen.TryGetValue(key, out first))
                 {
@@ -93,9 +119,13 @@ namespace U8Co
                 }
                 first.Line.Debit += row.Line.Debit;
                 first.Line.Credit += row.Line.Credit;
+                // 数量随金额相加（同 U8 合并制单）；科目带存货核算时合并键含存货，单位一致。
+                first.Line.Qty += row.Line.Qty;
                 first.Marked = first.Marked || row.Marked;
                 first.Aids.AddRange(row.Aids);
                 first.Income.AddRange(row.Income);
+                first.Src.AddRange(row.Src);
+                first.Loose = first.Loose || row.Loose;
             }
             return merged;
         }
@@ -201,6 +231,7 @@ namespace U8Co
                 if (row.Controlled)
                 {
                     plan.Controlled.Add(entry);
+                    plan.Controls[entry] = row.Control;
                 }
                 if (row.Marked)
                 {

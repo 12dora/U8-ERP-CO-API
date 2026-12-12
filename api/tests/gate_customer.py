@@ -1,5 +1,6 @@
 """假桥对客户主数据专用写入（customer_person / customer_fields / customer_address 及其增删）、
-历史发货单表头修正和销售订单表头自定义项写入的应答，并入 test_co_gate._BUILDERS。"""
+历史发货单表头修正和销售订单表头自定义项写入的应答，以及幂等键执行判定（idempotency/status）的应答，
+并入 test_co_gate._BUILDERS。"""
 
 
 def _arc_customer_person(payload: dict) -> dict:
@@ -107,4 +108,6 @@ CUSTOMER_BUILDERS = {
     "/v1/vouchers/head_fix": _voucher_head_fix,
     "/v1/vouchers/so_defines": _voucher_so_defines,
     "/v1/vouchers/change": _voucher_change,
+    # 幂等键执行判定（test_co_idem_status）。
+    "/v1/idempotency/status": lambda _payload: {"ok": True, "state": "not_executed", "fenced": True},
 }

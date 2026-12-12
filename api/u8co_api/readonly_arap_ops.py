@@ -1,10 +1,16 @@
 """只读例外 type=arap 的可开放 (op, 单据类型)，与桥 ReadOnlyArapOps 同一份内容。
 
-应收应付开放两个 op：手工核销 writeoff（路径 arap/writeoff）与制单 voucher（路径 arap/voucher）；自动核销 arap/writeoff/auto、
-取消核销 arap/writeoff/cancel、取消制单 arap/voucher/delete、处理制单等其它 arap 路由不能开放（配置里写别的 op 让进程起不来）。
+应收应付开放四个 op：手工核销 writeoff（路径 arap/writeoff）、制单 voucher（路径 arap/voucher）、应收侧取消核销
+writeoff_cancel（路径 arap/writeoff/cancel）与应收凭证重做 voucher_redo（路径 arap/voucher/redo）；
+自动核销 arap/writeoff/auto、取消制单 arap/voucher/delete、
+处理制单等其它 arap 路由不能开放（配置里写别的 op 让进程起不来）。
 voucher 必须写，一项一对：writeoff 只能是收款单 ar_receipt 或付款单 ap_payment，按请求体 receipt.type 比较；
+writeoff_cancel 只能是 ar_receipt，请求体没有 receipt，按请求体 flag 比较（必填，只认 AR；AP 付款核销的取消、缺 flag 都不放行）；
+voucher_redo 只能是 sale_invoice，请求体 flag 必须是 AR、顶层 type 必须等于它；
 voucher 只能是 VOUCHER_KINDS 之一，按请求体顶层 type 比较，合并制单的 ids 里每一项的 type 也必须是它。
-放行还要求路径恰为 arap/<op>、写入分类是 (arap, op)，比较区分大小写。callers 行与 operators 行都可以用。
+放行还要求路径恰为 arap_route(op)（writeoff_cancel 是 arap/writeoff/cancel，voucher_redo 是 arap/voucher/redo，
+其余 arap/<op>）、写入分类是 (arap, op)，
+比较区分大小写。callers 行与 operators 行都可以用。
 制单带 with_arap_verify: true（只用于发票预演：同一回滚事务里先应收 / 应付审核再拼凭证）时，除了命中 arap/voucher 例外，
 必须是预演（dry_run: true），且它先做的审核（pre_audit_ask：同账套、同操作员、同信任项、该单据类型的
 vouchers/verify action=arap_verify）单独发也会被某条 vouchers/arap_verify 例外放行（两条的 operators 行、callers 行
@@ -16,11 +22,24 @@ from __future__ import annotations
 from u8co_api.readonly_voucher_ops import voucher_route
 from u8co_api.write_class import classify
 
-ARAP_OPS = ("writeoff", "voucher")
+ARAP_OPS = ("writeoff", "voucher", "writeoff_cancel", "voucher_redo")
 ARAP_VOUCHERS = ("ar_receipt", "ap_payment")
 VOUCHER_KINDS = ("sale_invoice", "ar_receipt", "purchase_invoice", "ap_payment")
-_KINDS = {"writeoff": ARAP_VOUCHERS, "voucher": VOUCHER_KINDS}
+CANCEL_VOUCHERS = ("ar_receipt",)
+REDO_VOUCHERS = ("sale_invoice",)
+_KINDS = {
+    "writeoff": ARAP_VOUCHERS,
+    "voucher": VOUCHER_KINDS,
+    "writeoff_cancel": CANCEL_VOUCHERS,
+    "voucher_redo": REDO_VOUCHERS,
+}
 _PREFIX = "co:arap/"
+# op 与路径不同名的：取消核销、凭证重做。
+_PATHS = {"writeoff_cancel": "writeoff/cancel", "voucher_redo": "voucher/redo"}
+_CANCEL = "writeoff_cancel"
+_REDO = "voucher_redo"
+# 取消核销请求体的应收侧标志（flag 是 AR / AP，必填）。
+_AR_FLAG = "AR"
 _CLASS_TYPE = "arap"
 _RECEIPT = "receipt"
 # 制单预演先模拟审核（同桥 ArapVoucherPreAudit.Field）；它对应的单独请求是 vouchers/verify action=arap_verify。
@@ -31,6 +50,11 @@ _ARAP_VERIFY = "arap_verify"
 def arap_kinds(op: str) -> tuple[str, ...]:
     """该 op 可开放的单据类型；不是可开放的 op 时为空。"""
     return _KINDS.get(op, ())
+
+
+def arap_route(op: str) -> str:
+    """该 op 放行的审计动作 co:arap/<路径>；writeoff_cancel 是 co:arap/writeoff/cancel，voucher_redo 是 co:arap/voucher/redo。"""
+    return _PREFIX + _PATHS.get(op, op)
 
 
 def arap_voucher(where: str, op: str, item: dict) -> str:
@@ -45,15 +69,24 @@ def arap_voucher(where: str, op: str, item: dict) -> str:
 
 
 def arap_covers(op: str, voucher: str | None, action: str, payload: dict) -> bool:
-    """路径恰为 arap/<op>、op 与单据类型都可开放、写入分类是 (arap, op)、
-    请求体的单据类型等于规则的单据类型才放行（核销看 receipt.type，制单看 type 与 ids[].type）。"""
-    if voucher not in arap_kinds(op) or action != _PREFIX + op:
+    """路径恰为 arap_route(op)、op 与单据类型都可开放、写入分类是 (arap, op)、
+    请求体的单据类型等于规则的单据类型才放行（核销看 receipt.type，制单看 type 与 ids[].type，取消核销看 flag 是 AR，
+    凭证重做看 flag 是 AR 且 type 等于规则的单据类型）。"""
+    if voucher not in arap_kinds(op) or action != arap_route(op):
         return False
     info = classify(action, payload)
     if info is None or info.type != _CLASS_TYPE or info.op != op:
         return False
+    return _body_ok(op, voucher, payload)
+
+
+def _body_ok(op: str, voucher: str, payload: dict) -> bool:
     if op == "voucher":
         return _voucher_kind_ok(payload, voucher)
+    if op == _CANCEL:
+        return payload.get("flag") == _AR_FLAG
+    if op == _REDO:
+        return payload.get("flag") == _AR_FLAG and payload.get("type") == voucher
     receipt = payload.get(_RECEIPT)
     return isinstance(receipt, dict) and receipt.get("type") == voucher
 

@@ -4,13 +4,19 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 一张被核销单据（整张，见 ArapWriteoffMerge）：过了闸门之后的单号、日期、核销前余额和各行余额。
+    // 一张被核销单据（见 ArapWriteoffMerge）：过了闸门之后的单号、日期、核销前余额和各行余额。
     internal sealed class WriteoffTarget
     {
         public WriteoffKind Kind;
         public int Id;
-        // 报文 vouch 的 iinvid：发票是第一行有余额的表体行（= 往来明细 iBVid，U8 实际按行先后分摊）；应收单、应付单为 0（整单）。
+        // 第一个 vouch 的 iinvid（= 往来明细 iBVid）；整张（含应收单、应付单）为 0。
         public int Line;
+        // 报文里这张单据的 vouch（iinvid → 金额）和 vouch 的 hxstyle（按行核销账套上的发票为 "3"，否则不写），由 ArapWriteoffMerge.Shape 定；
+        // Vouchs 为 null 时一个 vouch（Line, Amount）。
+        public List<KeyValuePair<int, decimal>> Vouchs;
+        public string Style;
+        // 逐行核对的目标（行 → 金额）：请求按行给时有；整张时为 null，只核对合计、不为负、不增加。
+        public SortedDictionary<int, decimal> Expect;
         public string Code;
         public string VType;
         public string Date;
@@ -40,6 +46,8 @@ namespace U8Co
         public int Line;
         public bool Prepay;
         public decimal RemainBefore;
+        // 账套的核销方式是按行核销（应收 iGatherVertStyle / 应付 iDealVertStyle 为 3）：按行项每行一个 vouch，见 ArapWriteoffMerge。
+        public bool LineMode;
         // Save 之前该收付款单最大的行主键：预收 / 预付行核销时 U8 可能另插 Ap_CloseBills 行，核对时把新行一并算上。
         public int LineMax;
         public decimal Sum;
@@ -64,7 +72,8 @@ namespace U8Co
         {
             string local = WriteoffSql.LocalCurrency(conn);
             WriteoffPlan plan = Receipt(conn, ask, day, local);
-            // 同一张单据的各项合并成一个目标（一个 vouch），见 ArapWriteoffMerge。
+            plan.LineMode = WriteoffSql.LineMode(conn, plan.Flag);
+            // 同一张单据的各项归成一个目标；vouch 怎么拆见 ArapWriteoffMerge.Shape。
             foreach (WriteoffDocAsk doc in ArapWriteoffMerge.Merge(ask.Items))
             {
                 WriteoffTarget t = Target(conn, plan, doc, day, local);
@@ -204,17 +213,18 @@ namespace U8Co
             Usable(head, kind.Title + " " + t.Code);
             Same(plan, head, kind.Title + " " + t.Code, local);
             NotBefore(t.Date, day, kind.Title + " " + t.Code);
-            Balances(conn, plan, t, item.Lines);
+            Balances(conn, plan, t, item.Lines.Keys);
             if (t.Amount > t.Before)
             {
                 throw State(kind.Title + " " + t.Code + " 的核销金额超过未核销余额 " + Money(t.Before));
             }
+            ArapWriteoffMerge.Shape(t, item, plan.LineMode);
             return t;
         }
 
-        // 余额按整张单据：各行余额之和（应收单、应付单只有整单 0 一行）。发票给了 line_id 要属于本单（只校验，
-        // 金额由 U8 按行先后分摊）；iinvid 取第一行有余额的行，没有余额的发票 409。
-        static void Balances(object conn, WriteoffPlan plan, WriteoffTarget t, List<int> lines)
+        // 余额按整张单据：各行余额之和（应收单、应付单只有整单 0 一行）。发票给了 line_id 要属于本单，否则 400；
+        // 发票没有一行有余额 409。
+        static void Balances(object conn, WriteoffPlan plan, WriteoffTarget t, IEnumerable<int> lines)
         {
             foreach (int want in lines)
             {
@@ -225,13 +235,7 @@ namespace U8Co
             }
             t.LineBefore = WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw);
             t.Before = ArapWriteoffMerge.Total(t.LineBefore);
-            if (t.Kind.LineSql == null)
-            {
-                t.Line = 0;
-                return;
-            }
-            t.Line = ArapWriteoffMerge.FirstOpen(t.LineBefore);
-            if (t.Line == 0)
+            if (t.Kind.LineSql != null && ArapWriteoffMerge.FirstOpen(t.LineBefore) == 0)
             {
                 throw State(t.Kind.Title + " " + t.Code + " 没有未核销余额");
             }

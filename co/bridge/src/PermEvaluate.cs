@@ -141,7 +141,7 @@ namespace U8Co
         // 不带 type 的只读元数据路由（Typeless）：幂等结果查询、字段说明、权限快照与评估、兼容性自检。
         static bool MetaReadPath(string path)
         {
-            return path == IdemGet.Path || path == MetaFieldsReq.Path || PermSnapshot.Owns(path) || path == CompatRoute.CheckPath;
+            return path == IdemGet.Path || path == IdemStatus.Path || path == MetaFieldsReq.Path || PermSnapshot.Owns(path) || path == CompatRoute.CheckPath;
         }
     }
 }

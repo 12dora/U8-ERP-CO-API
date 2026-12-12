@@ -1,6 +1,6 @@
 ---
 title: 幂等记录查询
-summary: 按幂等键查第一次写请求的结果，用于结果未知时核对。
+summary: 按幂等键查第一次写请求的结果、判定是否已在 U8 执行，用于结果未知时核对。
 ---
 
 写路由带幂等键后，桥会记下第一次请求的结果。收到 504 `outcome_unknown` 或连接中断后，先查第一次的结果，再决定是否重发。幂等键的规则见 [写入](../../guide/writes.md#idempotency)。
@@ -41,6 +41,7 @@ POST idempotency/get
 - 成功的记录保留 24 小时，结果未知的保留 72 小时，见 [写入](../../guide/writes.md#idempotency)。
 - 客户端命令：`idem-get`。
 
+
 ### 请求字段 {#fields}
 
 公共字段之外：
@@ -58,3 +59,36 @@ POST idempotency/get
 - API 把 `path` 转成桥路径 `route`，加上 `idempotency_key` 和 `caller` 转给桥。
 
 </details>
+
+## 判定 {#status}
+
+按幂等键判定原写请求是否已在 U8 执行，只答四种结果之一；答「未执行」时同时封存这个键。
+
+```op
+POST idempotency/status
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…",
+ "route": "/v1/co/vouchers/create", "key": "6f1c2a0e-3b7d-4c52-9a55-0d8f3e1b2a47"}
+```
+
+```json 响应
+{"ok": true, "state": "executed", "source": "ledger", "atomic": true, "doc_kind": "sale_order",
+ "doc_id": "1000004", "doc_code": "0000000004", "doc_exists": true, "created_at": "2026-09-29T08:00:00Z"}
+```
+
+| `state` | 含义 |
+| --- | --- |
+| `executed` | 已执行：带单据种类、主键、编号（知道时）和 `doc_exists`（单据现在是否还在） |
+| `not_executed` | 没有执行，且键已封存（`fenced: true`）：之后带这个键的写请求一律 409 `key_fenced`、不执行，可换新键重发 |
+| `in_flight` | 原请求还在执行，稍后再查 |
+| `indeterminate` | 无法判定，`reason` 说明原因（如 `nonatomic` 自行提交的路由开始执行过）；按业务内容人工核对 |
+
+- 带幂等键的写请求在桥的台账（与账套库同一实例上的独立库）记一行，与 U8 单据同一事务提交或回滚；U8 组件自行提交的路由先占位，结果明确后再改。
+- 台账没有记录时按 `route` 查当时的幂等记录：成功记录答 `executed`（`source: file`），结果未知或中断答 `indeterminate`；两者都没有才封存并答 `not_executed`。台账上线前发出的键应先用[查询](#get)核对。
+- 按调用方和账套区分，不按操作员：同一调用方换了操作员也查得到。
+- 与同键写请求互斥：判定期间到达的写请求等判定结束（不超过它的截止时间，超时 503）。
+- 台账行保留 180 天。

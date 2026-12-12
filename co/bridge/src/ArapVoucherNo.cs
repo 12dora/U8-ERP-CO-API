@@ -59,7 +59,8 @@ namespace U8Co
     }
 
     // 摘要：调用方给了就用；否则取往来明细上的摘要（U8 审核时写的，U8 制单也用它），
-    // 往来行优先；都没有就是「销售 / 购 / 收 / 付」加往来单位名称（退款单再加「退款」）。每行相同，最多 120 字。
+    // 往来行优先；都没有就是「销售 / 购 / 收 / 付」加往来单位名称（退款单再加「退款」）。最多 120 字。这是整张摘要：
+    // 没给 line_digests 时每行相同，给了时按行另定（ArapVoucherLineDigest.Of）。
     internal static class ArapVoucherDigest
     {
         public static string Of(object conn, VoucherDoc doc)

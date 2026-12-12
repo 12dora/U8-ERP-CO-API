@@ -169,6 +169,7 @@ namespace U8Co
                     throw;
                 }
                 CoRows.Note(item, "U8 已提交，回写核对失败 " + label + "：" + ex.Message);
+                IdemMark.SelfCommitted(conn);
                 throw new BridgeException(504, "outcome_unknown",
                     "U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对：" + label);
             }

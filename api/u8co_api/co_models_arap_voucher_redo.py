@@ -1,0 +1,131 @@
+"""应收凭证重做（arap/voucher/redo）：按发票重拼一张销售发票生成的凭证，原号保存。校验规则与桥的 ArapVoucherRedoReq 一致。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+
+from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap_voucher import ArapVoucherIncomeOut, IncomeAccounts, LineDigests
+from u8co_api.co_models_dry import DryRunFlag
+from u8co_api.errors import FieldValueError
+
+_OUT = ConfigDict(extra="allow")
+
+REDO_SUMMARY = "重做应收凭证"
+REDO_HELP = (
+    "按发票重新生成销售发票的凭证并原号保存：凭证号、外部业务号不变，只改给的摘要、发票行收入科目和发票行摘要，没给的沿用凭证现在的，"
+    "数量取发票。U8 里手工改过的会被覆盖（hand_edited）；先 dry_run 看前后对比，提交时用 expect.rows_hash 防止期间被改。"
+    "收到 504 outcome_unknown 时先核对凭证，再用 repair: true 补完。"
+)
+
+
+class RedoExpect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows_hash: str = Field(..., pattern=r"^[0-9a-f]{64}$", description="预览返回的 rows_hash；与当前凭证不同时 409")
+
+
+class CoArapVoucherRedoIn(CoAuth):
+    flag: Literal["AR"] = Field(..., description="目前只支持应收 AR，也是登录子系统")
+    type: Literal["sale_invoice"] = Field(..., description="凭证来源单据类型，目前只支持 sale_invoice")
+    pz_id: str = Field(..., pattern=r"^AR[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
+    digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时每张发票沿用凭证现在的摘要")
+    income_accounts: IncomeAccounts = None
+    line_digests: LineDigests = None
+    expect: RedoExpect | None = Field(None, description="预览时的凭证行摘要，防止提交前凭证被改")
+    repair: StrictBool | None = Field(
+        None,
+        description="true：只补完上次中断的重做（凭证正常时不做任何事），返回凭证现状；"
+        "不能与 digest、income_accounts、line_digests、expect 同给",
+    )
+    dry_run: DryRunFlag = False
+
+    @model_validator(mode="after")
+    def _repair_alone(self) -> CoArapVoucherRedoIn:
+        edits = (self.digest, self.income_accounts, self.line_digests, self.expect)
+        if self.repair and any(value is not None for value in edits):
+            raise FieldValueError("repair", "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect")
+        return self
+
+    def audit_ref(self) -> str:
+        return self.pz_id
+
+
+class ArapVoucherRedoKeyOut(BaseModel):
+    model_config = _OUT
+    year: int = Field(description="会计年度")
+    period: int = Field(description="会计期间")
+    sign: str = Field(description="凭证类别")
+    no: int = Field(description="凭证号（不变）")
+    num: str | None = Field(None, description="凭证号，如 转-0172")
+    date: str | None = Field(None, description="制单日期（不变）")
+    pz_id: str = Field(description="外部业务号（不变）")
+
+
+class ArapVoucherRedoRowOut(BaseModel):
+    model_config = _OUT
+    inid: int = Field(description="分录号")
+    account: str = Field(description="科目编码")
+    account_name: str | None = Field(None, description="科目名称")
+    digest: str = Field(description="摘要")
+    debit: float = Field(description="借方金额")
+    credit: float = Field(description="贷方金额")
+    qty: float = Field(description="数量（没有数量核算的科目为 0）")
+    customer: str | None = Field(None, description="客户")
+    item: str | None = Field(None, description="项目")
+    bill_code: str | None = Field(None, description="来源单据号（凭证行 coutid）")
+
+
+class ArapVoucherRedoLineOut(BaseModel):
+    model_config = _OUT
+    id: int = Field(description="发票表体行 AutoID（income_accounts 的键）")
+    inv_code: str = Field(description="存货编码")
+    inv_name: str | None = Field(None, description="存货名称")
+    amount: float = Field(description="本币无税金额")
+
+
+class ArapVoucherRedoBillOut(BaseModel):
+    model_config = _OUT
+    type: str = Field(description="单据类型 sale_invoice")
+    id: int = Field(description="发票主键")
+    code: str | None = Field(None, description="发票号")
+    vouch_type: str | None = Field(None, description="U8 单据类型代码（26 / 27）")
+    lines: list[ArapVoucherRedoLineOut] = Field(default_factory=list, description="有收入分录的发票行")
+
+
+class ArapVoucherRedoPoolOut(BaseModel):
+    model_config = _OUT
+    lines: list[int] = Field(description="这几行发票行（金额、数量相同）")
+    accounts: list[str] = Field(description="这几行合起来所在的收入科目（每行一个，按科目排序），分不出哪行是哪个科目")
+
+
+class CoArapVoucherRedoOut(BaseModel):
+    model_config = _OUT
+    ok: bool = Field(description="是否已重做（预演为 true 且 dry_run 为 true）")
+    acc: str | None = Field(None, description="账套号")
+    flag: str = Field(description="AR")
+    type: str = Field(description="sale_invoice")
+    pz_id: str = Field(description="外部业务号（不变）")
+    voucher: ArapVoucherRedoKeyOut
+    bills: list[ArapVoucherRedoBillOut] | None = Field(None, description="凭证引用的发票和各自的收入行（按往来分录的顺序）")
+    current_accounts: dict[str, str] | None = Field(
+        None, description="认得出的发票行现在的收入科目 {发票行 id: 科目}（全部发票，不含 pooled_accounts 的行）；没给的行重做时沿用它"
+    )
+    pooled_accounts: list[ArapVoucherRedoPoolOut] | None = Field(
+        None,
+        description="金额、数量相同、落在几个科目上的发票行（不在 current_accounts 里）；都不给时重做按表体顺序配对沿用（凭证不变），"
+        "给了其中一行时其余各行按 U8 科目设置取（列进 reset_lines）",
+    )
+    before: list[ArapVoucherRedoRowOut] = Field(description="重做前的凭证分录")
+    after: list[ArapVoucherRedoRowOut] = Field(description="重做后的凭证分录（正式重做时已回读核对；repair 同 before）")
+    hand_edited: bool = Field(description="凭证有 U8 客户端修改的痕迹（来源单据号为空或「单号 分录号」、来源列不是本凭证的）；重做会覆盖")
+    rows_hash: str = Field(description="重做前分录的摘要，提交时放进 expect.rows_hash")
+    after_hash: str | None = Field(None, description="重做后分录的摘要（预演按拼出的分录算，正式重做按回读，repair 同 rows_hash）")
+    reset_lines: list[int] | None = Field(None, description="没给、也认不出现在科目的发票行，按 U8 科目设置取")
+    reset_digest_lines: list[int] | None = Field(
+        None, description="没给 line_digests、现在的按行摘要又认不出的发票行，摘要退回整张摘要（凭证本来就没有按行摘要时为空）"
+    )
+    repaired: bool | None = Field(None, description="本次先补完了上次中断的重做（已提交）")
+    needs_repair: bool | None = Field(None, description="预演时发现上次重做中断，正式提交时会先补完")
+    income_lines: list[ArapVoucherIncomeOut] | None = Field(None, description="每行发票表体的收入分录（默认科目、实际科目、分录号）")

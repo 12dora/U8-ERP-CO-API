@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from u8co_api.co_edit_code import refuse_change_code
 from u8co_api.co_edit_pins import refuse_change_pins
 from u8co_api.co_models_edit import CoUpdateIn
 
@@ -17,7 +18,7 @@ REASON_MAX = 120
 
 CHANGE_HELP = (
     "变更已审核的发货单、销售订单、采购订单，保存后仍为已审核。"
-    "请求体同 vouchers/update（发货单表头 chdefineN 除外）；未审核单据用 update，已关闭、他人锁定或审批流中的单据返回 409。"
+    "请求体同 vouchers/update（发货单表头 chdefineN、单号 cdlcode 除外）；未审核单据用 update，已关闭、他人锁定或审批流中的单据返回 409。"
 )
 
 
@@ -34,7 +35,8 @@ class CoChangeIn(CoUpdateIn):
     @model_validator(mode="before")
     @classmethod
     def _no_head_extra(cls, data: object) -> object:
-        return refuse_change_pins(data)  # 发货单表头扩展自定义项只在修改时收（co_edit_pins）
+        # 发货单表头扩展自定义项（co_edit_pins）、单号 cdlcode（co_edit_code）只在修改时收。
+        return refuse_change_code(refuse_change_pins(data))
 
     @model_validator(mode="after")
     def _reason(self) -> CoChangeIn:

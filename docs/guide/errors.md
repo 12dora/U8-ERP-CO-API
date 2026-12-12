@@ -65,8 +65,10 @@ API 自己的请求校验失败时：
 | 503 | `write_window` | 不在允许写入的时段 | 是 |
 | 429 | `write_quota` | 账套写入限额已满（仅桥），`detail.retry_after_seconds` 是建议等待的秒数 | 是 |
 | 503 | `u8_license_hold` | 写入策略的 `license.maxConcurrentLogins`：本进程的 U8 登录已达上限，没有登录、没有执行（仅桥） | 是 |
+| 409 | `cross_month` | 写入策略的跨月检查（`sameMonth`）：登录日期与单据日期不在同一个月，没有执行、不占幂等键；`detail` 带 `type`、`op`、`doc_date`、`login_date`（多张单据时另有 `id`）。改用单据所在月份的登录日期，或请管理员调整策略 | 否 |
+| 400 | `bad_request` | 跨月检查生效时 `head` 里的单据日期不是 `yyyy-MM-dd`，`field` 为 `head.<键>` | 否 |
 
-配置了 `U8CO_WRITE_POLICY_FILE` 时，API 在调桥之前按同样的规则拒绝，码和消息与桥相同（不含 `write_quota`、`u8_license_hold`，只在桥上）。
+配置了 `U8CO_WRITE_POLICY_FILE` 时，API 在调桥之前按同样的规则拒绝，码和消息与桥相同（不含 `write_quota`、`u8_license_hold`，只在桥上；`cross_month` 在 API 只看请求体 `head` 的日期、且不带幂等键时，已有单据由桥判定）。
 
 ### 权限与资源
 
@@ -90,6 +92,9 @@ API 自己的请求校验失败时：
 | 409 | `workflow_unknown` | 查不到审批流配置，按失败处理 | 否 |
 | 409 | `workflow_disabled`、`already_submitted`、`not_submitted`、`not_current_approver` | 审批流状态不符 | 否 |
 | 409 | `stock_shortage` | 库存不足 | 否 |
+| 409 | `code_taken` | 修改时改单号（销售出库单 `ccode`、发货单 `cdlcode`）：单号已被同表的其他单据使用，`field` 为该字段 | 否 |
+| 409 | `code_auto_only` | 修改时改单号：该单据的编号规则为完全自动编号，不能指定单号 | 否 |
+| 409 | `code_unissued` | 修改时改单号：单号的流水号还没有被编号规则用过（大于编号历史里已取到的），改成它以后可能与自动编号重号 | 否 |
 | 409 | `period_closed` | 单据日期所在期间库存已结账，不能取消货位；凭证所在月份总账已结账，不能修改现金流量 | 否 |
 | 409 | `idempotency_mismatch` | 同一个幂等键已用于内容不同的请求 | 否 |
 | 409 | `ic_party_unmapped`、`ic_inventory_unmapped`、`ic_no_open_po` | 公司间接口：对照里缺往来单位编码、缺买方存货编码（`detail.codes`），或没有能覆盖的公司间采购订单（仅 API） | 否 |

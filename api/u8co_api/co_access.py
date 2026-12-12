@@ -38,9 +38,10 @@ ACCESS = {
     "co:arap/writeoff": WRITE,
     "co:arap/writeoff/cancel": WRITE,
     "co:arap/writeoff/auto": WRITE,
-    # 应收 / 应付制单、取消制单。
+    # 应收 / 应付制单、取消制单、应收凭证重做。
     "co:arap/voucher": WRITE,
     "co:arap/voucher/delete": WRITE,
+    "co:arap/voucher/redo": WRITE,
     # 应收冲应付 / 应付冲应收、并账、红票对冲、取消处理、处理制单；汇兑损益与取消（只对桥的测试账套开放）。
     "co:arap/transfer": WRITE,
     "co:arap/merge": WRITE,
@@ -202,6 +203,7 @@ ACCESS = {
     # 档案名称解析、幂等结果查询。
     "co:archives/resolve": READ,
     "co:idempotency/get": READ,
+    "co:idempotency/status": READ,
     # 字段标签、单据查询、批量读取单据和档案。
     "co:meta/fields": READ,
     "co:vouchers/search": READ,

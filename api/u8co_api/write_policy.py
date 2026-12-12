@@ -8,6 +8,7 @@
 这里在访问桥之前判定第 1 到 6 步（不可用、冻结、时段、放行规则、操作员、行数与金额上限），时段按
 U8CO_TIMEZONE（U8 服务器所在时区，与登录日期同一设置）判断，不看容器的 TZ。
 第 7 步限额和第 8 步许可只在桥上做。读路由不受影响。
+sameMonth 段（write_policy_month）在第 1 到 6 步放行之后判断：这里只看请求体 head 的单据日期（不同月 block 时 409，不是日期 400）。
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from decimal import Decimal
 from u8co_api.co_bridge import default_retry_after
 from u8co_api.errors import ApiError, bad_request, forbidden, unavailable
 from u8co_api.write_class import AMOUNT_TYPES, LINE_OPS, WriteInfo
+from u8co_api.write_policy_month import refuse as refuse_month
 from u8co_api.write_policy_parse import Limits, PolicyError, Snapshot, parse
 
 ENV = "U8CO_WRITE_POLICY_FILE"
@@ -74,6 +76,12 @@ class WritePolicy:
         """第 1 到 6 步；None 表示放行。"""
         self._refresh()
         return decide(self._current, info, self.local_now())
+
+    def check_month(self, info: WriteInfo, payload: dict) -> ApiError | None:
+        """sameMonth：head 的单据日期与登录日期（payload date）不同月且 block 时 409 cross_month，不是日期时 400。"""
+        self._refresh()
+        snap = self._current
+        return None if snap is None else refuse_month(snap.same_month, info, payload)
 
     def health(self) -> dict:
         self._refresh()
@@ -195,7 +203,7 @@ def _retryable(error: ApiError) -> ApiError:
 
 def health_of(state: str, snap: Snapshot | None, now_local: datetime) -> dict:
     """健康检查的 write_policy 对象，形状与桥相同：
-    {state, version, loaded_at, freeze:{global, accounts}, window_open}。"""
+    {state, version, loaded_at, freeze:{global, accounts}, window_open, same_month?:{hash, rules}}。"""
     body: dict = {"state": state}
     if state == OFF:
         return body
@@ -206,4 +214,6 @@ def health_of(state: str, snap: Snapshot | None, now_local: datetime) -> dict:
         "accounts": [] if snap is None else list(snap.freeze_accounts),
     }
     body["window_open"] = snap is not None and snap.window_open(now_local)
+    if snap is not None and snap.same_month is not None:
+        body["same_month"] = snap.same_month.health()
     return body

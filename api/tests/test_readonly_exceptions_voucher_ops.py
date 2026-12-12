@@ -1,8 +1,8 @@
 """只读例外 type=vouchers 的登记表（readonly_voucher_ops）：create / update / close / verify / generate / delete
-按 (op, voucher) 一对一放行。delete 只有销售订单、发货单（含预演），销售发票等其它单据的删除仍拒绝。
+按 (op, voucher) 一对一放行。delete 有销售订单、发货单、销售出库单（含预演），销售发票等其它单据的删除仍拒绝。
 update 有销售订单、发货单、销售出库单（含预演），互不连带。
 销售发票：verify 只是复核（不含应收审核 arap_*），generate 只认参照发货单（含多来源 sources），不连带放行发货单那一对。
-销售出库单：generate 只认参照发货单，参照退货单的红字出库不放行；update、verify（审核与弃审）各自开放。
+销售出库单：generate 只认参照发货单，参照退货单的红字出库不放行；update、verify（审核与弃审）、delete 各自开放。
 解析（缺 voucher、未知的对、键用错都让进程起不来）、allows 的判定（路径、请求体 type、action、生单来源、操作员、账套）、
 走真实路由的闸门与预演。假桥，不访问网络。
 """
@@ -49,6 +49,8 @@ _PAIRS = (
     ("update", "sale_out", {"dry_run": True}),
     ("verify", "sale_out", {"action": "verify"}),
     ("verify", "sale_out", {"action": "unverify"}),
+    ("delete", "sale_out", {}),
+    ("delete", "sale_out", {"dry_run": True}),
 )
 
 
@@ -72,13 +74,14 @@ def test_registry_holds_the_open_pairs_and_the_fixed_ops() -> None:
         "head_fix": (("dispatch",), True),
         "so_defines": (("sale_order",), True),
         "tax_fix": (("sale_invoice",), True),
-        "create": (("sale_order",), False),
+        "create": (("sale_order", "other_out"), False),
         "update": (("sale_order", "dispatch", "sale_out"), False),
         "close": (("sale_order",), False),
-        "verify": (("sale_order", "dispatch", "sale_invoice", "sale_out"), False),
+        "verify": (("sale_order", "dispatch", "sale_invoice", "sale_out", "other_out"), False),
         "arap_verify": (("sale_invoice",), False),
         "generate": (("dispatch", "sale_invoice", "sale_out"), False),
-        "delete": (("sale_order", "dispatch"), False),
+        "generate_return": (("sale_out",), False),
+        "delete": (("sale_order", "dispatch", "sale_out"), False),
         "change": (("sale_order", "dispatch", "purchase_order"), False),
     }
     assert VOUCHER_OPS["generate"].source_of("dispatch") == "sale_order"

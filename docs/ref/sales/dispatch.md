@@ -126,6 +126,24 @@ type: dispatch
 - 本次修改后该订单行的数量差不能超过 `iQuantity − iFHQuantity`（409「超过可生单数量」，没有超发容差），事务里加锁再核一次。发货单仍要求未审核、没有下游；已有行仍只能改小数量。
 - 保存后按订单行和数量匹配新行、核对订单行累计发货数，不符 409 并回滚。预演是 `rollback` 模式。新增行的保存尚未在测试账套实测。
 
+### 改单号 {#update-code}
+
+表头可带 `cdlcode`，把未审核发货单的单号改成给定的值。用于删掉旧发货单、重新生成之后沿用旧单号。
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000322,
+ "head": {"cdlcode": "0000000321"}}
+```
+
+- 值是字符串，去首尾空白后 1 到 30 个字符，不含空白和「|」，否则 400（`field` 为 `head.cdlcode`）。可以只改单号，也可以与其他表头字段、行一起改。
+- 等于现在的单号时不改。只给了这个、没有别的修改时不调用 U8，直接返回单据（已审核的单据也是 200）。
+- 编号规则为完全自动编号：409 `code_auto_only`。完全手工编号和「手工改动，重号时自动重取」可以改。
+- 单号已被其他发货单或退货单使用：409 `code_taken`。保存前在事务里加锁再查一次。
+- 单号末尾的流水号大于该日期（种子）在编号历史里已取到的流水号，或找不到对应的编号历史：409 `code_unissued`。末尾不是流水号位数数字的单号不按流水号检查。
+- 其余拒绝条件同上：已审核 409 `state_mismatch`，已关闭、已有下游 409。变更（`vouchers/change`）、生单、新增不收 `cdlcode`。
+- 保存后在同一事务里回读，不符回滚 409 `u8_rejected`：单号等于请求；系统条码（表头 `csysbarcode`、表体 `cbsysbarcode`）里没有原单号那一段；单号只有本单一张；编号历史没有变；只改条码的行数量、金额、仓库、批号没有变。预演是 `rollback` 模式。
+- 尚未在测试账套实测，见 [U8 行为说明](../../u8-notes.md)「改单号」。
+
 ## 删除 {#delete}
 
 删除一张未审核的蓝字发货单。
@@ -247,6 +265,7 @@ type: dispatch
 - 与修改的不同：数量可以增加，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；不查下游单据。
 - `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。
 - 表头扩展自定义项 `chdefineN` 不收（含空串），400「不能修改字段 chdefineN」，`field` 为 `head.chdefineN`。
+- 单号 `cdlcode` 不收（改单号只在[修改](#update-code)里），400「不能修改字段 cdlcode」，`field` 为 `head.cdlcode`。
 - 功能权限：发货单变更 `SA03020113`；写入策略的操作名 `change`，规则键 `write:voucher:dispatch:change`，要单独放行。拒绝条件和通用规则见[变更](../../guide/vouchers.md#change)。
 - 命令行 `voucher-change --type dispatch --id N --file change.json [--reason 文本]`，Python 客户端 `voucher_change(call, VoucherChange(kind, head, lines, reason=None), idempotency_key=None)`。
 

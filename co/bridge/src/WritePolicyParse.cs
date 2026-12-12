@@ -29,12 +29,18 @@ namespace U8Co
             // 存货核算暂估成本录入（IaEstimate，type ia）。
             "estimate_cost",
             // 销售发票行税额拆分修正（VoucherTaxFix）。
-            "tax_fix"
+            "tax_fix",
+            // 取消核销（ArapUnwriteoff，type arap，路由 arap/writeoff/cancel）。
+            "writeoff_cancel",
+            // 凭证重做（ArapVoucherRedo，type arap，路由 arap/voucher/redo）。
+            "voucher_redo"
         };
 
         static readonly string[] TopKeys = new string[]
         {
-            "comment", "version", "reloadSeconds", "freeze", "windows", "denyDates", "license", "defaults", "unlisted", "accounts"
+            "comment", "version", "reloadSeconds", "freeze", "windows", "denyDates", "license", "defaults", "unlisted", "accounts",
+            // 跨月检查（WritePolicyMonth.cs）。
+            "sameMonth"
         };
         static readonly string[] FreezeKeys = new string[] { "comment", "global", "accounts", "reason" };
         static readonly string[] WindowKeys = new string[] { "comment", "days", "start", "end" };
@@ -71,6 +77,7 @@ namespace U8Co
             snap.Defaults = ReadQuota(Section(map, "defaults", "defaults"), "defaults", WriteQuotaLimits.None);
             snap.UnlistedAllow = ReadUnlisted(map);
             snap._accounts = ReadAccounts(map, snap.Defaults);
+            snap.SameMonth = ReadSameMonth(map);
             return snap;
         }
 

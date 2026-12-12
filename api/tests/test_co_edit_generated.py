@@ -32,7 +32,8 @@ _ARAP = ("ar_receipt", "ap_payment", "ar_bill", "ap_bill")
 _NO_ADD = tuple(kind for kind in _MORE if kind not in _ARAP and kind not in ("sale_out", "dispatch"))
 _EDIT = [{"op": "update", "line_id": 7, "iQuantity": 3, "cMemo": "改"}, {"op": "delete", "line_id": 8}]
 _BANNED = {
-    "dispatch": ("DLID", "cDLCode", "cVerifier", "iDLsID"),
+    # 发货单的单号 cDLCode 修改时可改（改单号，test_co_edit_code），这里不列。
+    "dispatch": ("DLID", "cVerifier", "iDLsID"),
     "sale_return": ("DLID", "cDLCode", "dverifydate"),
     "sale_invoice": ("SBVID", "cSBVCode", "cChecker"),
     "ar_receipt": ("iID", "cVouchID", "cCheckMan"),

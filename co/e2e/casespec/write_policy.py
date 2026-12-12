@@ -12,6 +12,10 @@ wp-quota-minute：只在可造数的通道（account.seedable）跑，其余 N/A
   写回原策略后删掉新建的订单。
 wp-invalid-keeps-last：先冻结本账套，再写入未知键的无效内容 → health state invalid、version 仍在；写预演仍 503 write_frozen
   （保留上一份有效策略）。
+wp-same-month：sameMonth 跨月检查。挑本年度、上月及以前、已审核的发货单（没有就挑销售发票），该类型 unverify 设 block：
+  今天的登录日期弃审预演 → 409 cross_month（detail 的 type、op、doc_date、login_date）；登录日期换成单据当天 → 不是
+  cross_month（其余结果都行）；改成 warn → 不是 cross_month。health 的 write_policy.same_month 带 hash、rules。
+  本月是 1 月或挑不到单据时 N/A。
 wp-tier2-still-test-only：策略放行本账套全部写入，月末结账预演仍 403 test_account_only（测试账套名单独立在前；
   桥总开关未打开时 403 feature_disabled 同样 PASS）；本通道是测试账套（结果不是这两种拒绝）时 N/A。
 
@@ -25,6 +29,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from datetime import date, timedelta
 
 from co.client.u8co_client import U8CoError
 from co.e2e.casespec.bodies import sale_body
@@ -41,6 +46,7 @@ LIST = "/v1/vouchers/list"
 GL_CREATE = "/v1/gl/vouchers/create"
 PERIODS = "/v1/periods/close"
 HEALTH = "/v1/health"
+VERIFY = "/v1/vouchers/verify"
 _REASON = "回归冻结"
 _MEMO = "写入策略回归"
 _QUOTA_WAIT_MAX = 65
@@ -263,6 +269,55 @@ def _tier2(env: Env, swap: PolicySwap) -> Result:
     return "N/A", "本通道是测试账套（月末结账预演 " + brief(status, payload) + "）"
 
 
+def _month_doc(env: Env) -> dict | None:
+    """本年度、上月及以前、已审核的一张发货单或销售发票：{type, id, doc_date}；没有为 None。"""
+    last = date.fromisoformat(env.today).replace(day=1) - timedelta(days=1)
+    if last.year != int(env.today[:4]):
+        return None
+    span = {"date_from": f"{last.year}-01-01", "date_to": last.isoformat(), "verified": True}
+    for kind in ("dispatch", "sale_invoice"):
+        status, payload = send(env, LIST, {"type": kind, "filter": span, "limit": 1})
+        rows = payload.get("items") if status == 200 else None
+        if rows and isinstance(rows[0].get("id"), int) and str(rows[0].get("doc_date") or "")[:10] <= last.isoformat():
+            return {"type": kind, "id": rows[0]["id"], "doc_date": str(rows[0]["doc_date"])[:10]}
+    return None
+
+
+def _month_policy(env: Env, kind: str, mode: str) -> dict:
+    rule = {"acc": env.operator.acc, "type": kind, "op": "unverify", "mode": mode}
+    return acc_policy(env, sameMonth={"rules": [rule]})
+
+
+def _month_try(env: Env, doc: dict, login: str) -> tuple[int, dict]:
+    body = {"type": doc["type"], "id": doc["id"], "action": "unverify", "date": login, "year": login[:4]}
+    return send(env, VERIFY, dry(body))
+
+
+def _same_month(env: Env, swap: PolicySwap) -> Result:
+    doc = _month_doc(env)
+    if doc is None:
+        return "N/A", "本年度上月及以前没有已审核的发货单或销售发票（或本月是 1 月）"
+    found = swap.apply(_month_policy(env, doc["type"], "block"))
+    same = found.get("same_month") or {}
+    if not isinstance(same.get("hash"), str) or len(same.get("rules") or []) != 1:
+        return "FAIL", f"health 的 write_policy.same_month 应有 hash 和 1 行 rules：{same}"[:240]
+    status, payload = _month_try(env, doc, env.today)
+    want = {"type": doc["type"], "op": "unverify", "doc_date": doc["doc_date"], "login_date": env.today}
+    problem = expect(status, payload, (409, "cross_month"), "跨月弃审预演")
+    if not problem and payload.get("detail") != want:
+        problem = f"cross_month 的 detail 应为 {want}，实际 {payload.get('detail')}"
+    if problem:
+        return "FAIL", problem[:240]
+    status, payload = _month_try(env, doc, doc["doc_date"])
+    if payload.get("code") == "cross_month":
+        return "FAIL", "登录日期在单据月份内仍被拒：" + brief(status, payload)
+    swap.apply(_month_policy(env, doc["type"], "warn"))
+    status, payload = _month_try(env, doc, env.today)
+    if payload.get("code") == "cross_month":
+        return "FAIL", "warn 时不应拒绝：" + brief(status, payload)
+    return "PASS", f"{doc['type']} {doc['id']}（{doc['doc_date']}）：block 409 cross_month，同月与 warn 不拒"
+
+
 def _wrap(body: Callable[[Env, PolicySwap], Result]) -> Callable[[Env, CaseSpec, Step], Result]:
     def run(env: Env, _spec: CaseSpec, _step: Step) -> Result:
         return guarded(env, body)
@@ -280,6 +335,7 @@ WRITE_POLICY_OPS = {
     "wp_quota_minute": wp_quota_minute,
     "wp_invalid": _wrap(_invalid),
     "wp_tier2": _wrap(_tier2),
+    "wp_same_month": _wrap(_same_month),
 }
 
 # (用例名, 标题, 操作名, 路由)；wp-quota-minute 另有挑单和 new: 标签，见 write_policy_cases。
@@ -292,6 +348,8 @@ _CASES = (
     ("wp-operator-deny", "操作员在 deny 名单：写预演 403 operator_not_allowed", "wp_operator", (CREATE,)),
     ("wp-max-lines", "maxLines 1：两行新建预演 400 write_limit", "wp_max_lines", (CREATE,)),
     ("wp-invalid-keeps-last", "无效策略内容：state invalid，上一份策略仍生效", "wp_invalid", (CREATE,)),
+    ("wp-same-month", "sameMonth 跨月检查：已审核旧单据今天弃审预演 409 cross_month，单据月份登录或 warn 不拒（预演）",
+     "wp_same_month", (VERIFY, LIST)),
     ("wp-tier2-still-test-only", "策略放行全部写入，月末结账预演仍 403 test_account_only / feature_disabled（测试账套 N/A）", "wp_tier2",
      (PERIODS,)),
 )

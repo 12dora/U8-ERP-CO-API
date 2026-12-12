@@ -105,13 +105,13 @@ namespace U8Co
             XmlNodeList red = root.SelectNodes("redvouch");
             XmlNodeList blue = root.SelectNodes("bluevouch");
             Expect("red xml nodes", red.Count == 1 && blue.Count == 2);
-            Attrs("red xml red", (XmlElement)red[0], "redvouch", "cvouchtype=26", "cvouchcode=SI0002", "iinvid=31", "icancelamount_f=10.00",
+            Attrs("red xml red", (XmlElement)red[0], "redvouch", "cvouchtype=26", "cvouchcode=SI0002", "iinvid=0", "icancelamount_f=10.00",
                 "icancelamount=10.00", "dvouchdate=2026-09-30", "cdeptcode=D01", "cexchname=人民币", "cperson=", "cinvcode=");
             Attrs("red xml bill", (XmlElement)blue[1], "bluevouch", "cvouchtype=R0", "iinvid=0", "icancelamount_f=4.00");
         }
 
         // 同一张单据的几项（两行，单号大小写不同也算同一张）合并成一项，金额相加，给的行记下；一张单据分到两行时报文仍只有一个 vouch，
-        // 金额是两笔之和、iinvid 是第一笔的行，期望仍按行（两个键）。
+        // 金额是两笔之和、iinvid 为 0（U8 按行先后分摊），期望仍按行（两个键）。
         static void CheckMerged()
         {
             List<TransferAskLine> lines = new List<TransferAskLine>();
@@ -131,7 +131,7 @@ namespace U8Co
             doc.LoadXml(ArapRedRule.Xml(plan));
             XmlNodeList blue = doc.DocumentElement.SelectNodes("bluevouch");
             Expect("red merged nodes", blue.Count == 2);
-            Attrs("red merged blue", (XmlElement)blue[0], "bluevouch", "cvouchcode=SI0001", "iinvid=21", "icancelamount_f=9.00",
+            Attrs("red merged blue", (XmlElement)blue[0], "bluevouch", "cvouchcode=SI0001", "iinvid=0", "icancelamount_f=9.00",
                 "icancelamount=9.00", "cdeptcode=D01");
             Dictionary<string, decimal[]> want = ArapRedRule.Expected(plan);
             Expect("red merged want", want["26|SI0001|21"][0] == -6m && want["26|SI0001|22"][0] == -3m);

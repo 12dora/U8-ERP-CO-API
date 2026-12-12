@@ -5,8 +5,8 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 核销请求里的一项（发票或应收应付单）。Line 为 0 表示没给 line_id（发票按整张核销）。同一张单据的各项在闸门里合并
-    // （ArapWriteoffMerge），line_id 只校验属于本单，金额由 U8 按行先后分摊。
+    // 核销请求里的一项（发票或应收应付单）。Line 为 0 表示没给 line_id（发票按整张核销）；给了 line_id 时金额落在该行
+    // （账套核销方式不支持按行核销时只收与按行先后分摊相同的请求，见 ArapWriteoffMerge）。
     internal sealed class WriteoffAskItem
     {
         public string Kind;
@@ -98,14 +98,21 @@ namespace U8Co
             }
             List<WriteoffAskItem> items = new List<WriteoffAskItem>();
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            Dictionary<string, bool> whole = new Dictionary<string, bool>(StringComparer.Ordinal);
             for (int i = 0; i < list.Count; i++)
             {
                 WriteoffAskItem item = ItemAt(list[i], flag, i);
-                if (!seen.Add(item.Kind + ":" + item.Id.ToString(CultureInfo.InvariantCulture) + ":"
-                    + item.Line.ToString(CultureInfo.InvariantCulture)))
+                string doc = item.Kind + ":" + item.Id.ToString(CultureInfo.InvariantCulture);
+                if (!seen.Add(doc + ":" + item.Line.ToString(CultureInfo.InvariantCulture)))
                 {
                     throw Bad("items 里有重复的单据行", FieldPath.Item("items", i));
                 }
+                bool was;
+                if (whole.TryGetValue(doc, out was) && was != (item.Line == 0))
+                {
+                    throw Bad(ArapWriteoffMerge.MixedText, FieldPath.Item("items", i));
+                }
+                whole[doc] = item.Line == 0;
                 items.Add(item);
             }
             return items;

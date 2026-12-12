@@ -116,6 +116,7 @@ namespace U8Co
 
     // 系统选项（只读，U8 各模块「选项」）：按子系统列出 AccInformation 的选项名、标题、类型、原始值和缺省值。
     // 值不做类型转换（U8 的布尔值写法不统一，空值表示取缺省值，由调用方按需解释）。口令、密钥类选项不返回值。
+    // AR / AP 另给 writeoff_by_line：核销方式是否按行核销（WriteoffSql.LineMode），即 arap/writeoff 收不收按行项。
     internal static class ReportsOptions
     {
         const string Select = "SELECT cName name, cID id, cCaption caption, cType type, cValue value, cDefault def, "
@@ -139,6 +140,11 @@ namespace U8Co
             body["sys_id"] = q.SysId;
             body["fiscal_year"] = q.Year > 0 ? (object)q.Year : null;
             body["items"] = items;
+            if (q.SysId == "AR" || q.SysId == "AP")
+            {
+                // 核销能否按行落账（arap/writeoff 的 line_id），按当前选项，不看 fiscal_year、names。
+                body["writeoff_by_line"] = WriteoffSql.LineMode(ctx.Conn, q.SysId);
+            }
             return ApiResult.Ok(body);
         }
 

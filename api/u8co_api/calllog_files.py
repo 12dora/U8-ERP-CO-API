@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import date, datetime, tzinfo
 from pathlib import Path
 
-DEFAULT_RETENTION_DAYS = 400
+DEFAULT_RETENTION_DAYS = 180
 _MAX_RETENTION_DAYS = 3660
 _REPORT_INTERVAL = 60.0
 _NAME = re.compile(r"^audit-(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?\Z")
@@ -30,7 +30,7 @@ def parse_audit_dir(raw: str) -> str:
 
 
 def parse_retention(raw: str) -> int:
-    """U8CO_AUDIT_RETENTION_DAYS：1 到 3660 的整数，空为 400。"""
+    """U8CO_AUDIT_RETENTION_DAYS：1 到 3660 的整数，空为 180。"""
     if raw == "":
         return DEFAULT_RETENTION_DAYS
     try:

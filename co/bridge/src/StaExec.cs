@@ -29,7 +29,8 @@ namespace U8Co
                 // 读路由的功能权限（PermGate）；写路由直接放过。
                 PermGate.Enter(ctx);
                 // 写预演：DryRunRun.Run 包住处理函数，预演结束的结果优先；不是预演时就是 Dispatch.Handle。
-                result = DryRunRun.Run(ctx);
+                // 带幂等键的写请求外面再包一层幂等台账（IdemMark.Run）。
+                result = IdemMark.Run(ctx);
                 // 字段权限：读路由成功后统一遮一次（PermMask；写路由、perm/* 不动）。
                 PermMask.Apply(ctx, result);
                 // 登录放回缓存的前提见 KeepAfter；只在处理函数正常返回后、关闭连接之前判断，异常路径一律不放回。

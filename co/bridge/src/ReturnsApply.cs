@@ -223,13 +223,13 @@ namespace U8Co
             }
         }
 
-        // 删除提交后在新连接上确认表头已不在；还在 409，回读失败 504。
+        // 删除提交后在新连接上确认表头已不在；还在、回读失败都是 504。
         internal static ApiResult Gone(WorkContext ctx, VoucherKind kind, int id)
         {
             Dictionary<string, object> row = Reread(ctx, id, "");
             if (row != null)
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("单据仍在");
             }
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;

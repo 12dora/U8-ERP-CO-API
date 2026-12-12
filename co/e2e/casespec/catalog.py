@@ -44,10 +44,13 @@ from co.e2e.casespec.arap_voucher import av_cases
 from co.e2e.casespec.openings_pu import openings_cases
 from co.e2e.casespec.periods_close import periods_cases
 from co.e2e.casespec.writeoff_prepay_fx import arap_more_cases
+from co.e2e.casespec.writeoff_line import writeoff_line_cases
 from co.e2e.casespec.writeoff_multi import writeoff_multi_cases
 from co.e2e.casespec.red_offset_multi import red_multi_cases
 from co.e2e.casespec.arap_voucher_merge import voucher_merge_cases
 from co.e2e.casespec.arap_voucher_income import voucher_income_cases
+from co.e2e.casespec.arap_voucher_digest import voucher_digest_cases
+from co.e2e.casespec.arap_voucher_redo import voucher_redo_cases
 from co.e2e.casespec.arc_exch import exch_cases
 from co.e2e.casespec.arc_reason import reason_cases
 from co.e2e.casespec.binned_sale_out import binned_sale_out_cases
@@ -111,7 +114,9 @@ from co.e2e.casespec.tax_fix import tax_fix_cases  # 销售发票行税额拆分
 from co.e2e.casespec.dispatch_add import dispatch_add_cases
 from co.e2e.casespec.dispatch_hdefine_update import dispatch_hdefine_cases
 from co.e2e.casespec.sale_out_hdefine_update import sale_out_hdefine_cases
+from co.e2e.casespec.keep_code import keep_code_cases
 from co.e2e.casespec.voucher_change import voucher_change_cases  # 已审核单据变更
+from co.e2e.casespec.recode import recode_cases  # 月底改码链路、已发货订单变更
 from co.e2e.casespec.invoice_multi import invoice_multi_cases
 from co.e2e.casespec.invoice_sum import invoice_sum_cases
 from co.e2e.casespec.dispatch_line_bdefine import dispatch_bdefine_cases
@@ -201,8 +206,9 @@ def build_cases(bag: dict) -> list[CaseSpec]:
               + gl_cash_flow_cases() + gl_net_cases() + gl_fx_cases())
     later += hxa_cases()  # 应收自动核销（取消核销自己清理，失败时 HXA_CLEANUP 补偿）
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
-    # 应收合并制单（自建两张收款单）；销售发票制单改写收入科目（自建订单、两张发货单、发票）：都自己取消制单、弃审、删除清理。
-    later += voucher_merge_cases() + voucher_income_cases()
+    # 应收合并制单（自建两张收款单）；销售发票制单改写收入科目（自建订单、两张发货单、发票）；应收凭证重做（同样自建发票、制单）：
+    # 都自己取消制单、弃审、删除清理。
+    later += voucher_merge_cases() + voucher_income_cases() + voucher_redo_cases() + voucher_digest_cases()
     later += openings_cases()  # 采购期初记账（预演、已记账时 409、坏 module）
     later += periods_cases()  # 月末结账（预演逐月结账、顺序拒绝、坏 module；非测试账套 N/A）
     later += ia_cases()  # 存货核算（预演记账、预演期末处理、坏 action；非测试账套 N/A）
@@ -213,7 +219,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += binned_sale_out_cases()  # 有货位记录的销售出库删除
     # 预收 / 预付行核销、外币核销；多行发票按整张核销、多行蓝字发票红票对冲（取消核销 / 取消处理自己清理，失败时按号补偿）。
     # 合一条语句（PLR0915）。
-    later += arap_more_cases() + writeoff_multi_cases() + red_multi_cases()
+    later += arap_more_cases() + writeoff_multi_cases() + writeoff_line_cases() + red_multi_cases()
     later += arap_extra_cases()  # 自动核销 include_prepay（取消核销自己清理，失败时按核销号补偿）
     later += arap_proc_cases()  # 应收冲应付、并账、红票对冲、汇兑损益的一整轮（取消到处理之前，失败时倒序补偿）
     later += notes_cases()  # 应收票据登记、结算、贴现、背书、分包结算的一整轮（取消、删票据复原，失败时倒序补偿）
@@ -251,12 +257,13 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 汇兑损益、采购手工结算在带历史数据的账套上按历史单据重做比对（不补偿，留给快照还原）。
     later += bom_more_cases() + arap_refund_cases() + refund_voucher_cases() + pu_settle_man_cases() + pu_arr_in_cases() \
         + arrival_close_cases() + exgain_replay_cases() + settle_replay_cases() \
-        + dispatch_hdefine_cases() + sale_out_hdefine_cases()  # 发货单、销售出库单修改表头扩展自定义项再审核（自建订单到出库单，本步弃审删除；并入此句，PLR0915）
+        + dispatch_hdefine_cases() + sale_out_hdefine_cases() \
+        + keep_code_cases()  # 发货单、销售出库单修改表头扩展自定义项再审核、改单号（自建订单到出库单，本步弃审删除；并入此句，PLR0915）
     later += flip_cases()  # 临时改选项或造数据、跑完原样恢复（采购取消记账、浮动汇率、信用余额表选项、价格表、别人锁定）
     # 发货单修改新增参照来源订单的行（自建订单、发货单，本步删除）、红冲蓝字销售发票与销售发票税额拆分修正（自建订单到
     # 蓝字发票，发票删不掉时留给快照还原），与写预演等合一条语句（PLR0915）。
-    # 已审核发货单、销售订单、采购订单变更（voucher_change，自建自删）并入同一句。
-    later += dispatch_add_cases() + voucher_change_cases() + blue_red_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_sum_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽
+    # 已审核发货单、销售订单、采购订单变更（voucher_change，自建自删）与月底改码链路（recode）并入同一句。
+    later += dispatch_add_cases() + voucher_change_cases() + recode_cases() + blue_red_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_sum_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽
     # 存货核算记账与月末结账的真实写入：改整个账套的期间状态，独占、排在最后，各自还原（失败时尽力还原）。
     # 写入策略（write_policy_cases）：临时换本通道桥的策略文件（独占，退出时写回原文件），排在真写结账之前。
     # 权限核对（perm_cases）：evaluate / snapshot 与账套库独立算出的数据权限一致（只读，没配评估操作员记 N/A），

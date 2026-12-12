@@ -223,7 +223,7 @@ namespace U8Co
                 Dictionary<string, object> row = CoRows.HeadRow(conn, kind, id);
                 if (row == null || CoRows.Col(row, "code").Length == 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("状态不符");
                 }
                 Dictionary<string, object> body = new Dictionary<string, object>();
                 body["ok"] = true;
@@ -273,7 +273,7 @@ namespace U8Co
                 conn = ctx.OpenFresh();
                 if (CoRows.HeadRow(conn, kind, id) != null)
                 {
-                    throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                    throw CommitReadback.Mismatch("状态不符");
                 }
                 Dictionary<string, object> body = new Dictionary<string, object>();
                 body["ok"] = true;

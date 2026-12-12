@@ -19,6 +19,10 @@ namespace U8Co
         const string Dispatch = "dispatch";
         const string SaleInvoice = "sale_invoice";
         const string SaleOut = "sale_out";
+        const string OtherOut = "other_out";
+        const string SaleReturn = "sale_return";
+        // 销售出库单参照退货单（红字出库）单独一项，路径同 vouchers/generate。
+        internal const string GenerateReturn = "generate_return";
         const string PurchaseOrder = "purchase_order";
         const string SourceField = "source_type";
         const string ActionField = "action";
@@ -43,24 +47,28 @@ namespace U8Co
             Make(VoucherSoDefines.Op, new string[] { VoucherSoDefines.Kind }, new string[] { VoucherSoDefines.Op }, true, null),
             // 销售发票行税额拆分修正：单据类型固定（sale_invoice），voucher 可省。
             Make(VoucherTaxFix.Op, new string[] { VoucherTaxFix.Kind }, new string[] { VoucherTaxFix.Op }, true, null),
-            Make("create", new string[] { SaleOrder }, new string[] { "create" }, false, null),
+            // 新增销售订单；其他出库单（无来源，来源库存；新单未审核）。
+            Make("create", new string[] { SaleOrder, OtherOut }, new string[] { "create" }, false, null),
             // 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）；
             // 销售出库单（来源发货单的另收表头扩展自定义项 chdefineN；StockEditSrc 另查未审核、未记账、没有开票）。
             Make("update", new string[] { SaleOrder, Dispatch, SaleOut }, new string[] { "update" }, false, null),
             Make("close", new string[] { SaleOrder }, new string[] { "close" }, false, null),
-            // 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单的是库存审核（cHandler，StockCo.Verify）。
-            Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice, SaleOut }, new string[] { "verify", "unverify" },
-                false, null), new string[] { "verify", "unverify" }),
+            // 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单、其他出库单的是库存审核（cHandler，StockCo.Verify）。
+            Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice, SaleOut, OtherOut },
+                new string[] { "verify", "unverify" }, false, null), new string[] { "verify", "unverify" }),
             // 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
             Routed(Actions(Make(ArapVerify, new string[] { SaleInvoice }, new string[] { "verify" }, false, null),
                 new string[] { ArapVerify }), "verify"),
             // 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；
-            // 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库。
+            // 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库（另见 generate_return）。
             Make("generate", new string[] { Dispatch, SaleInvoice, SaleOut }, new string[] { "generate" }, false,
                 new string[] { SaleOrder, Dispatch, Dispatch }),
-            // 删除未审核的销售订单、发货单（SaleOrderCo / SaleEdit 另查未审核、无下游、不在审批流；预演同一路由、随事务回滚）。
-            // 不含销售发票等其它单据。
-            Make("delete", new string[] { SaleOrder, Dispatch }, new string[] { "delete" }, false, null),
+            // 销售出库单参照退货单生单（红字出库，新单未审核）：source_type 必须写 sale_return；与 generate 项互不连带。
+            Routed(Make(GenerateReturn, new string[] { SaleOut }, new string[] { "generate" }, false,
+                new string[] { SaleReturn }), "generate"),
+            // 删除未审核的销售订单、发货单（SaleOrderCo / SaleEdit 另查未审核、无下游、不在审批流）；销售出库单（StockCo.Delete
+            // 另查未审核、来源发货单或库存、没有开票）。预演同一路由、随事务回滚。不含销售发票等其它单据。
+            Make("delete", new string[] { SaleOrder, Dispatch, SaleOut }, new string[] { "delete" }, false, null),
             // 已审核单据变更（VoucherChange）：只登记可开放的类型，是否开放看配置。
             Make(VoucherChange.Op, new string[] { SaleOrder, Dispatch, PurchaseOrder }, new string[] { VoucherChange.Op }, false, null),
         };
@@ -150,17 +158,29 @@ namespace U8Co
                 return false;
             }
             return string.Equals(type, kind, StringComparison.Ordinal) && Array.IndexOf(row.ClassOps, classOp) >= 0
-                && SourceOk(SourceOf(row, kind), body) && ActionOk(row, body);
+                && SourceOk(SourceOf(row, kind), kind, body) && ActionOk(row, body);
         }
 
-        static bool SourceOk(string source, Dictionary<string, object> body)
+        // 省略 source_type 即该单据类型的缺省来源（Kinds.GenerateFrom），与规定的来源比较；
+        // 所以只放行参照退货单的 generate_return 项不放行省略来源的请求。
+        static bool SourceOk(string source, string kind, Dictionary<string, object> body)
         {
             object raw;
-            if (source == null || body == null || !body.TryGetValue(SourceField, out raw))
+            if (source == null)
             {
                 return true;
             }
+            if (body == null || !body.TryGetValue(SourceField, out raw))
+            {
+                return string.Equals(DefaultSource(kind), source, StringComparison.Ordinal);
+            }
             return string.Equals(raw as string, source, StringComparison.Ordinal);
+        }
+
+        static string DefaultSource(string kind)
+        {
+            VoucherKind k = Kinds.Find(kind);
+            return k == null ? null : k.GenerateFrom;
         }
 
         static bool ActionOk(Row row, Dictionary<string, object> body)

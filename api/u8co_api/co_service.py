@@ -10,6 +10,7 @@ from u8co_api.co_access import WRITE, access_of, is_mgmt, is_perm_evaluate, is_r
 from u8co_api.co_client import DEFAULT_ROUTE, BridgeRoutes
 from u8co_api.co_clock import login_defaults
 from u8co_api.co_dryrun import take as take_dry_run
+from u8co_api.co_idem import HEADER as IDEM_HEADER
 from u8co_api.co_idem import TRUST_FIELD, caller_tag, caller_trust, idempotency_fields
 from u8co_api.co_models import CoAuth
 from u8co_api.co_route_health import RouteProbes
@@ -164,7 +165,8 @@ def prepare_call(request, caller: Caller, action: str, body: CoAuth) -> dict:
 
 
 def check_write(request, action: str, payload: dict) -> None:
-    """写入策略：写路由先分类（审计记 type、op），再拒绝只读账套，配置了 U8CO_WRITE_POLICY_FILE 时在访问桥之前判定第 1 到 6 步。
+    """写入策略：写路由先分类（审计记 type、op），再拒绝只读账套，配置了 U8CO_WRITE_POLICY_FILE 时在访问桥之前判定第 1 到 6 步
+    和 sameMonth 的 head 日期（不带幂等键时）。
     预演同样判定。没登记分类的写路由按 type 为空、op 为 other 判定（只有 "*" 规则放行）。"""
     if is_read(action):
         return
@@ -177,7 +179,11 @@ def check_write(request, action: str, payload: dict) -> None:
     policy = getattr(request.app.state, "write_policy", None)
     if policy is None:
         return
+    # 第 1 到 6 步放行之后再看 sameMonth（head 的单据日期与登录日期不同月，block 时 409 cross_month）。带幂等键的请求不在
+    # 这里判：桥先查幂等重放再判（丢了响应的重试拿原结果，不会因换了日期被拒而重写一张）。
     refused = policy.check(info)
+    if refused is None and not request.headers.get(IDEM_HEADER):
+        refused = policy.check_month(info, payload)
     if refused is not None:
         request.state.outcome = refused.code
         raise refused

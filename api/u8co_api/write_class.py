@@ -3,8 +3,10 @@
 type：单据类路由（vouchers/*、workflow/*、旧版审核路由）取单据类型名；不带 type 的路由族用族名：
 gl、archives、arap、notes、openings、periods、ia。
 op：封闭词表（write_policy_parse.OP_NAMES）。按 action 区分的路由逐值映射，未知或缺少的 action 记 other。
-取消类操作（取消核销、取消制单、取消处理、取消汇兑损益、取消记账）一律记 other：放行 writeoff / voucher / process / post
-不连带放行取消。co_access 里的每条写路由都要在这里登记一行（tests/test_write_policy_class.py 逐条核对）。
+取消类操作（取消制单、取消处理、取消汇兑损益、取消记账）一律记 other：放行 writeoff / voucher / process / post
+不连带放行取消；取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，放行 writeoff、other 都不连带放行它；
+应收凭证重做（arap/voucher/redo）有自己的 op voucher_redo，放行 voucher 不连带放行它。
+co_access 里的每条写路由都要在这里登记一行（tests/test_write_policy_class.py 逐条核对）。
 """
 
 from __future__ import annotations
@@ -79,13 +81,14 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     # 人员对应操作员：独立 op，放行 update、person_salesperson 不连带放行。
     "archives/person_operator": ("archives", "person_operator"),
     # 应收 / 应付：核销、自动核销 writeoff；制单、处理制单 voucher；
-    # 并账、转账、红票对冲、汇兑损益、坏账 process；取消类 other。
+    # 并账、转账、红票对冲、汇兑损益、坏账 process；取消核销 writeoff_cancel、凭证重做 voucher_redo（独立 op）；其余取消类 other。
     "arap/writeoff": ("arap", "writeoff"),
     "arap/writeoff/auto": ("arap", "writeoff"),
-    "arap/writeoff/cancel": ("arap", "other"),
+    "arap/writeoff/cancel": ("arap", "writeoff_cancel"),
     "arap/voucher": ("arap", "voucher"),
     "arap/process/voucher": ("arap", "voucher"),
     "arap/voucher/delete": ("arap", "other"),
+    "arap/voucher/redo": ("arap", "voucher_redo"),
     "arap/merge": ("arap", "process"),
     "arap/transfer": ("arap", "process"),
     "arap/red_offset": ("arap", "process"),

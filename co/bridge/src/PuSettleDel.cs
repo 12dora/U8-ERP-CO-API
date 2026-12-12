@@ -165,7 +165,7 @@ namespace U8Co
             }
             if (left == null || left.Trim() != "0")
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("结算单仍在");
             }
             return StockMsg.Gone(kind, psvid);
         }

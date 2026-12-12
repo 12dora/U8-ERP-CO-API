@@ -1,7 +1,7 @@
 """销售发票制单改写收入科目用例（arap_voucher_income）的挑单和回读 SQL。
 
 只读；标识符是常量。发票 id 只接受正整数（safe_id），科目编码只接受 [0-9A-Za-z]（最长 40），外部业务号只接受 AR 加数字，
-年度只接受 4 位数字，再拼进 SQL。每条 SQL 输出 ROW:<值>（发票行每行一条）。
+年度只接受 4 位数字，再拼进 SQL。每条 SQL 输出 ROW:<值>（发票行、凭证行每行一条）。
 """
 
 from __future__ import annotations
@@ -94,11 +94,29 @@ def pz_no_sql() -> str:
     return _one(f"CONVERT(varchar(20), ISNULL(({inner}), 0))")
 
 
-def merge_option_sql() -> str:
-    """应收选项 bYPzKMHB（发票制单同科目合并）：空、1、true 为合并（桥同此），输出 1 / 0。"""
-    value = "LTRIM(RTRIM(ISNULL((SELECT TOP (1) a.cValue FROM dbo.AccInformation AS a WHERE a.cSysID = N'AR'" \
-        " AND a.cName = N'bYPzKMHB'), N'')))"
-    return _one(f"CASE WHEN {value} IN (N'', N'1', N'true', N'True', N'TRUE') THEN N'1' ELSE N'0' END")
+def measure_sql(year: str, account: str) -> str:
+    """科目在该年度有计量单位（code.cmeasure 非空）输出 1，否则 0。"""
+    if _YEAR.fullmatch(year or "") is None:
+        raise ValueError("年度不合法")
+    inner = (
+        f"SELECT 1 FROM dbo.code AS m WHERE m.iyear = {year} AND m.ccode = N'{safe_account(account)}'"
+        " AND ISNULL(m.cmeasure, N'') <> N''"
+    )
+    return _one(f"CASE WHEN EXISTS ({inner}) THEN N'1' ELSE N'0' END")
+
+
+def voucher_qty_sql(pz: str) -> str:
+    """凭证每一行（按 inid）：inid|科目有计量单位 1 / 0|借方数量|贷方数量（六位小数）。"""
+    expr = (
+        "CONVERT(varchar(6), g.inid) + N'|' + CASE WHEN ISNULL(c.cmeasure, N'') <> N'' THEN N'1' ELSE N'0' END"
+        " + N'|' + CONVERT(varchar(40), CONVERT(decimal(28,6), ISNULL(g.nd_s, 0)))"
+        " + N'|' + CONVERT(varchar(40), CONVERT(decimal(28,6), ISNULL(g.nc_s, 0)))"
+    )
+    frm = (
+        "FROM dbo.GL_accvouch AS g LEFT JOIN dbo.code AS c ON c.iyear = g.iyear AND c.ccode = g.ccode\n"
+        f"WHERE g.coutno_id = N'{safe_pz(pz)}' ORDER BY g.inid"
+    )
+    return _one(expr, frm)
 
 
 def left_sql(pz: str) -> str:
@@ -118,7 +136,8 @@ def voucher_income_samples() -> list[tuple[str, str]]:
         ("avi-inv-lines", inv_lines_sql("100")),
         ("avi-audited", audited_sql("100")),
         ("avi-account", account_sql("2026", "6001", ("600101", "600102"))),
-        ("avi-merge-option", merge_option_sql()),
         ("avi-pz-no", pz_no_sql()),
         ("avi-left", left_sql("AR0000000000001")),
+        ("avi-measure", measure_sql("2026", "600101")),
+        ("avi-voucher-qty", voucher_qty_sql("AR0000000000001")),
     ]

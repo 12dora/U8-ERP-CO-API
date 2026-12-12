@@ -14,6 +14,8 @@ namespace U8Co
 
         public static void Created(object conn, VoucherKind kind, int id, string code)
         {
+            // 幂等台账的单据字段（带键的写请求，随提交写入）。
+            IdemMark.Result(kind == null ? null : kind.Name, id, code);
             if (!DryRun.Active || kind == null)
             {
                 return;
@@ -34,6 +36,8 @@ namespace U8Co
         {
             if (!DryRun.Active)
             {
+                // 幂等台账的单据字段：主键已知时登记（不为它另查库）。
+                IdemMark.Result(kindName, id, "");
                 return;
             }
             if (id <= 0)

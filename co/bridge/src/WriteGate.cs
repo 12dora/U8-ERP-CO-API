@@ -77,9 +77,10 @@ namespace U8Co
             // 票据登记、删除（NotesReg、NotesRegDel）：票据行 SQL 加 UFAPBO 收款单，同一事务。
             set.Add(NotesRegReq.CreatePath);
             set.Add(NotesRegReq.DeletePath);
-            // 应收 / 应付制单、取消制单（ArapVoucher、ArapVoucherDrop）。
+            // 应收 / 应付制单、取消制单、凭证重做（ArapVoucher、ArapVoucherDrop、ArapVoucherRedo）。
             set.Add(Requests.ArapVoucherPath);
             set.Add(Requests.ArapVoucherDropPath);
+            set.Add(Requests.ArapVoucherRedoPath);
             // 处理制单（ArapProcVoucher）。
             set.Add(ArapProcVoucherReq.Path);
             // 汇兑损益、取消汇兑损益（ArapExGain、ArapExGainCancel）：按 U8 汇兑损益界面执行的写 SQL。

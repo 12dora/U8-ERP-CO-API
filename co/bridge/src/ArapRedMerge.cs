@@ -11,7 +11,8 @@ namespace U8Co
         public List<int> Named = new List<int>();
     }
 
-    // 红票对冲按单据整张进行：U8 的 AP_JZ_Red 与核销的 Save 一样，不按 redvouch / bluevouch 的 iinvid 落行，而是把每个
+    // 红票对冲按单据整张进行：U8 的 AP_JZ_Red 与核销的 Save 一样，在核销方式不是按行核销的线程上不按 redvouch / bluevouch 的
+    // iinvid 落行（按行核销的线程上按 iinvid 落行，所以报文 iinvid 一律 0，见 ArapRedPlan.Xml），而是把每个
     // vouch 的金额按单据行先后（iBVid 升序）冲有余额的行，同一次调用里各 vouch 都用调用前的余额（测试账套实测：一张两行蓝字
     // 发票拆成两个 bluevouch 时处理行与请求不符；只给第二行时金额落在第一行）。所以同一张单据的各项合并成一个 vouch，
     // 桥按同样的顺序（ArapRedRule.Spread，整张各行）算出期望的逐行处理行再核对。
@@ -44,7 +45,7 @@ namespace U8Co
             return docs;
         }
 
-        // 一张单据的各笔合成一个 vouch 的金额（原币、本币）；iinvid 取第一笔的行（第一行有余额的行），审核行取第一笔的。
+        // 一张单据的各笔合成一个 vouch 的金额（原币、本币）；iinvid 为 0（U8 按行先后分摊），审核行取第一笔的。
         public static decimal[] Sum(List<RedPiece> pieces)
         {
             decimal[] sum = new decimal[2];

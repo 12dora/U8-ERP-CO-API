@@ -232,7 +232,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `ia-post-period-end-live` / `periods-unclose-reclose` | 真实写入（排在最后）：正式记账、期末处理再取消；各模块取消结账再结账，库存快照、存货结转、结账标志复原（总账另核对调整期关着时 `bflag_GLGZ` 与 `bflag` 一致） |
 | `ia-voucher-post-cycle` | 存货核算制单真实写入（排在最后）：本月记账后入库单据预演、逐张制单，回读凭证和存货明细账、`gl/vouchers/load`、再制单 409，取消制单、恢复记账后回到用例之前 |
 | `ar-writeoff-prepay` / `ap-writeoff-prepay` | 预收 / 预付行对发票行核销 1.00，余额各少 1、冲减行 `bPrePay=1`；取消后复原 |
-| `ar-writeoff-multi` | 恰好两行有余额的本币销售发票：按行倒序两项预演（合并成一项、余额不变），整张部分核销（第一行余额 + 1：第一行 0、第二行少 1，响应 `lines` 两行），按行两项全额核销（两行都为 0、没有负数行），各自取消后复原；超过整张余额 0.01 时 409。挑不到时 N/A |
+| `ar-writeoff-multi` | 恰好两行有余额的本币销售发票：按行倒序两项预演（响应一项、余额不变），整张部分核销（第一行余额 + 1：第一行 0、第二行少 1，响应 `lines` 两行），按行两项全额核销（两行都为 0、没有负数行；按行核销与否结果相同），各自取消后复原；超过整张余额 0.01 时 409。挑不到时 N/A |
+| `ar-writeoff-line` | 同上挑单；读应收核销方式（`iGatherVertStyle`），`reports/options` 的 `writeoff_by_line` 应一致（无权限时跳过）。按行核销的账套：只核后一行 1.00（只有后一行少 1）、两行倒序各 1.00，各自取消后复原，后一行超过该行余额 409；其他账套：只核后一行 409「该账套核销方式不支持按行核销」，前一行全额 + 后一行 1.00 合并成整张，取消后复原。挑不到时 N/A |
 | `ar-red-offset-multi` | 恰好两行有余额的本币蓝字销售发票对同一客户单行红字单据：预演整张（第一行余额 + 1：第一行全额、第二行 1）、预演只给第二行（落在第一行），执行整张后核对两行、红字余额、9N 行，按处理号取消后复原。挑不到时 N/A |
 | `ar-writeoff-fx` / `ap-writeoff-fx` | 外币收付款单对同币种、同汇率的应收单 / 应付单整单核销原币 1.00，本币按汇率、没有汇兑损益；取消后复原。账套没有外币往来科目时 N/A |
 | `ar-voucher-merge` | 应收合并制单：两张收款单 `ids` 合成一张凭证，各行带各自单号、回写同一个外部业务号；单张再制单 409；一次取消制单两张都清干净 |
@@ -340,6 +341,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `vouchers-search` | 单据搜索（销售订单）：客户、日期、审核条件与 `vouchers/list` 同条件第一页相同，单号包含、存货（对照 SQL）各自收窄正确，`limit 1` + `after` 翻页，没有该列的条件 400 `field=partner` / `warehouse` |
 | `batch-load-sql` / `batch-load-com` / `archive-get-many` | 批量读取：逐项与单张读取相同，不存在的 id / 编码单项 `error.code=not_found`，超过上限 400（SQL 类型 21 张、COM 类型 6 张、档案 21 个） |
 | `idempotency-sale-order` / `idempotency-gl-void` / `idempotency-wf-submit` / `idempotency-auto-plan` | 全部写路由的幂等键：销售订单修改、审核、删除，总账凭证作废，产品检验单提交审批（可选；账套没有这类单据或没启用审批流记 N/A）带键重放拿到第一次的结果，换内容 409 `idempotency_mismatch`，不带键重复 409；按审核、作废的键 `idempotency/get` 查到；删除重放仍 200；自动核销试算带键 400 `field=idempotency_key` |
+| `idempotency-status-executed` / `idempotency-status-fenced` / `idempotency-status-dry` | 幂等台账（`idempotency/status` 的 `route` 必填，都按新建查）：带键新建销售订单后答 `executed`（`source=ledger`、原子、单据主键、单据还在、带回当时的成功响应）再删除；新键答 `not_executed` 并封存，之后带这个键新建 409 `key_fenced`、不建单；预演带键 400 后答 `not_executed` |
 | `ap-writeoff-auto` / `ap-voucher` | 应付一侧：应付自动核销（试算、上限 1.00 执行、取消复原，可选）；应付单修改、审核、制单、取消制单、删除的预演，夹着真制单、重复制单 409、真取消制单、弃审、删除 |
 
 加用例的规则见「加用例」。

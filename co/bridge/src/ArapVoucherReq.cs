@@ -26,10 +26,22 @@ namespace U8Co
         public CashItemMap CashItems = new CashItemMap();
         // 销售发票收入科目改写（发票表体 AutoID → 科目编码，ArapVoucherIncome）；没给是空表。
         public Dictionary<int, string> Income = new Dictionary<int, string>();
+        // 销售发票按行摘要（发票表体 AutoID → 摘要，ArapVoucherLineDigest）；没给是空表。
+        public Dictionary<int, string> LineDigests = new Dictionary<int, string>();
         // 预演时先在同一事务里对未应收（应付）审核的发票做审核登记（ArapVoucherPreAudit），只能和 dry_run 一起用。
         public bool WithVerify;
         // 预演里实际模拟了审核的发票主键（原来已审核的不在内）。
         public List<int> Simulated = new List<int>();
+        // 凭证重做（arap/voucher/redo）：被重做凭证的外部业务号；往来明细 cPZid 是它的单据照常读（其余已制单的仍拒绝）。制单为空串。
+        public string Redo = "";
+
+        // 同一请求、另一个摘要（凭证重做按发票各自沿用现在的摘要，ArapVoucherRedoKeep）。其余字段共用。
+        public VoucherAsk WithDigest(string digest)
+        {
+            VoucherAsk copy = (VoucherAsk)MemberwiseClone();
+            copy.Digest = digest;
+            return copy;
+        }
     }
 
     // arap/voucher/delete 的请求：按凭证的外部业务号（Ar_Detail / Ap_Detail.cPZid = GL_accvouch.coutno_id）取消制单。
@@ -43,6 +55,7 @@ namespace U8Co
     // 制单：flag、type（sale_invoice / purchase_invoice / ar_receipt / ap_payment / ar_bill / ap_bill，另有退款单
     // ar_refund / ap_refund，须与 flag 同侧）、
     // id（单据主键），可选 sign、voucher_date、digest、cash_items（ArapCashItems）、income_accounts（ArapVoucherIncome，只收销售发票）、
+    // line_digests（ArapVoucherLineDigest，只收销售发票）、
     // with_arap_verify（ArapVoucherPreAudit，只收发票，只能和 dry_run 一起用）。请求里的 date 是登录日期（公共字段），制单日期另用 voucher_date。
     // 合并制单：ids = [{type, id}, …] 代替 id（两者只能给一个），2 到 20 张、type 都与顶层 type 相同、不重复。
     internal static class ArapVoucherReq
@@ -52,7 +65,7 @@ namespace U8Co
         public const int DigestMax = 120;
         public const int MergeMax = 20;
         static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
-            ArapVoucherIncome.Field, ArapVoucherPreAudit.Field };
+            ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field };
         static readonly string[] DropKeys = new string[] { "flag", "pz_id" };
         static readonly Regex PzId = new Regex("^(AR|AP)[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
 
@@ -117,6 +130,7 @@ namespace U8Co
             ask.Digest = Digest(Requests.Field(body, "digest"));
             ask.CashItems = ArapCashItems.Parse(Requests.Field(body, "cash_items"));
             ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind);
+            ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind);
             ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind);
             return ask;
         }
@@ -246,7 +260,7 @@ namespace U8Co
             return (int)number;
         }
 
-        static string Digest(object value)
+        internal static string Digest(object value)
         {
             if (value == null)
             {

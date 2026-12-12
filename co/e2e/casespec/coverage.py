@@ -117,8 +117,8 @@ HEAD_FIX = ("voucher-head-fix",)
 SO_DEFINES = ("voucher-so-defines",)
 # 销售发票行税额拆分修正（vouchers/tax_fix）：自建订单、发货单、发票，改末行无税金额与税额，应收审核后拒绝。
 TAX_FIX = ("voucher-tax-fix",)
-# 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）。
-CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-")
+# 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）；月底改码链路 recode-。
+CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-", "recode-")
 # 按显示模板读取单据（vouchers/view）、显示模板结构（meta/view）。
 VIEW = ("voucher-view", "meta-view")
 
@@ -171,6 +171,7 @@ _BRIDGE = (
     ("DescPaging*.cs", SEARCH + ("report-order-execution",)),  # 单据搜索、订单执行的 desc 键集翻页
     ("LoadMany*.cs", BATCH),  # 批量读单
     ("SavedVoucher*.cs", ALL),  # 新增 / 生单保存后认新单（销售订单新增、发货单 / 蓝字发票生单、销售无来源单据共用）
+    ("CommitReadback.cs", ALL),  # 提交后回读不符的 504（审核、删除、关闭等多类写路由共用）
     ("VoucherScope*.cs", LIST + BATCH),  # 同表分两个类型的单据（发货单 / 退货单，到货单 / 采购退货单）的读取核对：list-* 用例按类型条件，批量读单同走 LoadOne
     ("ArcGetMany*.cs", BATCH),  # 批量读档案（在 Arc*.cs 之前）
     ("VoucherLock*.cs", LOCK + SALE + PU),
@@ -185,6 +186,7 @@ _BRIDGE = (
     ("SrcLess*.cs", SALE + PU + MFG + META + ("dry-sale-out-nosrc",)),
     ("StockGenSale*.cs", STOCK + SALE),  # 销售出库参照发货单（含批量）
     ("StockSaleOut*.cs", STOCK + META + ("dry-sale-out-nosrc",)),  # 无来源销售出库单新增（名单也给 meta）
+    ("CodeKeep*.cs", STOCK + SALE + META + ("keep-code-",)),  # 修改时改单号：销售出库单 ccode、发货单 cdlcode（名单也给 meta）
     ("StockGenRed*.cs", STOCK + PU),  # 红字采购入库参照采购退货单
     ("StockGenArr*.cs", STOCK + PU),  # 蓝字采购入库参照到货单
     ("StockGenRej*.cs", STOCK + PU + QM),  # 蓝字采购入库参照来料不良品处理单
@@ -244,6 +246,7 @@ _BRIDGE = (
     ("Sig*.cs", ("health",) + META + COMPAT),  # COM 签名自检，结果在 meta 的 features 里，兼容性自检把它并进 signatures 范围
     ("Compat*.cs", ("health",) + COMPAT),  # 兼容性自检：探测、清单、基线比对、路由、健康检查字段
     ("WritePolicy*.cs", ("health",) + WP),  # 写入策略：模型、解析、重载、判定，健康检查带 write_policy
+    ("DocMonthDates.cs", WP),  # 写入策略 sameMonth 的单据日期（类型名单、按主键读表头日期）
     ("Audit*.cs", AUDIT),  # 每个请求都写审计；login 已覆盖写入，这两个用例核对名单外账套的审计行
     ("SelfTest.cs", ("bad-signature",)),  # 启动自检（签名测试向量、配置校验）
     ("MgmtGlSelfTest.cs", ("report-mgmt-pnl", "report-mgmt-meta", "report-mgmt-cash-stock")),  # 经营管理报表（总账口径）自检
@@ -279,6 +282,7 @@ _CLIENT = (
     ("co/client/u8co_tax_fix.py", TAX_FIX),  # 销售发票行税额拆分修正（e2e 直接拼正文）
     ("co/client/u8co_change.py", CHANGE),  # 已审核单据变更（e2e 直接拼正文）
     ("co/client/u8co_idem.py", DRY + IDEM),  # 写路由表 WRITE_ROUTES：client.call 的预演、client.keyed 都按它
+    ("co/client/u8co_idem_status.py", IDEM),  # idempotency_status（e2e 直接拼正文）
 )
 
 _API = (
@@ -300,6 +304,7 @@ _API = (
     ("api/u8co_api/co_meta.py", META),
     ("api/u8co_api/co_models_compat.py", COMPAT),  # 兼容性自检
     ("api/u8co_api/co_routes_compat.py", COMPAT),
+    ("api/u8co_api/co_routes_idem_status.py", IDEM),  # 幂等键执行判定
     ("api/u8co_api/bridge_watch.py", NONE),  # /healthz 的 bridge 字段，只在 API 里，e2e 不经过
     ("api/u8co_api/co_models_list.py", LIST),
     ("api/u8co_api/co_models_gl.py", GL),

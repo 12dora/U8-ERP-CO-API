@@ -119,7 +119,7 @@ namespace U8Co
             }
         }
 
-        // 回读确认订单已不在。没删掉时：调用有 IPC 错误报 503，其他异常结果未知（504），U8 返回成功却还在报 409。
+        // 回读确认订单已不在。没删掉时：调用有 IPC 错误报 503，其他异常结果未知（504），U8 返回成功却还在也是 504（已调用，CommitReadback）。
         static void Confirm(WorkContext ctx, int id, string code, Exception lost)
         {
             if (Gone(ctx, id, code))
@@ -136,7 +136,7 @@ namespace U8Co
                 throw new BridgeException(504, "outcome_unknown",
                     "U8 删除调用异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
             }
-            throw new BridgeException(409, "state_mismatch", "U8 返回成功但生产订单仍在");
+            throw CommitReadback.Mismatch("生产订单仍在");
         }
 
         static bool Gone(WorkContext ctx, int id, string code)

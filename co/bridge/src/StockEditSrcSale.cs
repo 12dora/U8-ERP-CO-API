@@ -43,6 +43,11 @@ namespace U8Co
             {
                 return false;
             }
+            if (head && CodeKeep.Is(kind, low))
+            {
+                // 改单号：只收来源为发货单的（StockEditSrc.RefuseStockCode）。
+                return true;
+            }
             return SrcField(head, low) || StockDom.MetaAllowed(kind, head, low) || (head && SalePins.HeadEditExtra(kind.Name, low));
         }
 

@@ -45,6 +45,11 @@ namespace U8Co
         {
             SaleEditPlan plan = Prepare(ctx.Conn, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0],
                 change);
+            if (plan.NoOp)
+            {
+                // 只给了与现在相同的单号：不调用 U8，直接回读（已审核的单据同样 200）。
+                return AfterSave(ctx, kind, id, plan.Keep.Old);
+            }
             // 预演：登记上游单据（来源的累计数量随改数量回写）。
             DocMark.Upstream(ctx.Conn, kind, id);
             object sys = null;
@@ -68,7 +73,7 @@ namespace U8Co
             {
                 SaSession.Release(sys, co, doms);
             }
-            return AfterSave(ctx, kind, id, plan.Code);
+            return AfterSave(ctx, kind, id, CodeKeep.Active(plan.Keep) ? plan.Keep.Code : plan.Code);
         }
 
         // lowerField 小写。表头另收 cdefine1–16，表体另收 cdefine22–37，发货单表体还收 cfree1–10（存货要启用该自由项）；
@@ -87,7 +92,8 @@ namespace U8Co
             }
             if (head)
             {
-                return ArapReq.Span(low, "cdefine", 1, 16) || HeadExtra(kind, low);
+                // 发货单改单号 cdlcode（CodeKeep，Prepare 先拆出；变更不收）。
+                return ArapReq.Span(low, "cdefine", 1, 16) || HeadExtra(kind, low) || CodeKeep.Is(kind, low);
             }
             if (kind.Name == "dispatch" && ArapReq.Span(low, "cfree", 1, 10))
             {
@@ -125,11 +131,19 @@ namespace U8Co
             plan.Kind = kind;
             plan.Id = id;
             plan.Change = change;
+            plan.Keep = TakeCode(plan, head, out head);
+            CodeKeep.Peek(conn, plan.Keep);
+            if (CodeKeep.NoOp(plan.Keep, head.Count > 0 || lines.Length > 0))
+            {
+                plan.NoOp = true;
+                return plan;
+            }
             Dictionary<string, object> clean = Clean(kind, true, head);
             Dictionary<string, object> extra = SplitExtra(kind, clean, change);
             plan.Head = Texts(clean);
             Dictionary<string, object> snap = Gate(conn, plan);
             plan.Code = CoRows.Col(snap, "code");
+            CodeKeep.Gate(conn, plan.Keep);
             plan.Pins = PinsOf(conn, plan, extra, lines.Length);
             plan.Rows = ReadRows(conn, plan);
             if (plan.Invoice)
@@ -197,7 +211,20 @@ namespace U8Co
         // 请求里除此之外没有别的修改时 400「没有要修改的内容」。
         internal static SalePins PinsOf(object conn, SaleEditPlan plan, Dictionary<string, object> extra, int lines)
         {
-            return SalePins.ForHeadEdit(conn, plan.Kind.Name, plan.Id, extra, plan.Head.Count > 0 || lines > 0);
+            bool other = plan.Head.Count > 0 || CodeKeep.Active(plan.Keep) || lines > 0;
+            return SalePins.ForHeadEdit(conn, plan.Kind.Name, plan.Id, extra, other);
+        }
+
+        // 发货单改单号 cdlcode（CodeKeep）从表头拆出；变更（已审核发货单）不收，400 同其他不能改的字段。
+        static CodeKeepAsk TakeCode(SaleEditPlan plan, Dictionary<string, object> head, out Dictionary<string, object> rest)
+        {
+            CodeKeepAsk keep = CodeKeep.Take(plan.Kind, plan.Id, head, out rest);
+            if (keep != null && plan.Change != null)
+            {
+                throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), keep.Spec[1]), "不能修改字段 " + keep.Spec[1])
+                    .WithHint(FieldPath.WritableHint);
+            }
+            return keep;
         }
 
         static Dictionary<string, object> Gate(object conn, SaleEditPlan plan)
@@ -433,6 +460,9 @@ namespace U8Co
         internal ChangeAsk Change;
         // 发货单表头扩展自定义项（SalePins）；没有时 null。
         internal SalePins Pins;
+        // 发货单改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号，不调用 U8。
+        internal CodeKeepAsk Keep;
+        internal bool NoOp;
 
         internal bool Invoice
         {

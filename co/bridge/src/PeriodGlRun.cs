@@ -83,6 +83,8 @@ namespace U8Co
                         At(step) + "出错：" + GlPostTx.FirstLine(ex.Message)));
                 }
                 done.Add(step);
+                // 这一期已经 U8 应用服务提交：之后的失败不能让幂等台账的 claimed 被放掉。
+                IdemMark.Touched();
             }
         }
 

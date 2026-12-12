@@ -253,7 +253,7 @@ namespace U8Co
             AuditEvent.Write(name, fields);
         }
 
-        // 健康检查的 write_policy 对象：{state, version, loaded_at, freeze:{global, accounts}, window_open}。
+        // 健康检查的 write_policy 对象：{state, version, loaded_at, freeze:{global, accounts}, window_open, same_month?:{hash, rules}}。
         public static object HealthJson()
         {
             return HealthOf(_state, _current, DateTime.Now);
@@ -275,6 +275,10 @@ namespace U8Co
                 : snap.LoadedAtUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             obj["freeze"] = freeze;
             obj["window_open"] = snap != null && snap.WindowOpen(nowLocal);
+            if (snap != null && snap.SameMonth != null)
+            {
+                obj["same_month"] = snap.SameMonth.HealthJson();
+            }
             return obj;
         }
 

@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace U8Co
+{
+    // 改单号（CodeKeep）的流水号闸门和提交前的「别的没变」核对。
+    // 流水号：单号末尾 GlideLen 位数字是流水号（VoucherNumber 卡片的 GlideLen），其前是前缀加种子（如日期）。
+    // 编号历史 VoucherHistory 按（卡片，种子）记已取到的最大流水号 cNumber；种子为空的一行是不分种子的全局流水。
+    // 改成的单号的流水号必须不大于已取到的（否则以后 U8 自动编号可能取到同一个号，单号列又没有唯一索引）：
+    // 找不到对应的历史行或更大时 409 code_unissued。不是「…+GlideLen 位数字」形状的单号（手工输入的别的格式）不查，记审计。
+    // 提交前核对：编号历史与调用 U8 之前一样；只改条码的行（CodeKeep 标 M 的行）数量、金额、成本、批号、货位不变。
+    internal static partial class CodeKeep
+    {
+        const string GlideSql = "select convert(varchar(10), isnull(GlideLen,0)) from VoucherNumber where CardNumber=?";
+        const string HistorySql = "select isnull(cSeed,N'') as seed, convert(varchar(40), cNumber) as num"
+            + " from VoucherHistory where CardNumber=? order by cSeed";
+
+        static void RefuseUnissued(object conn, CodeKeepAsk ask)
+        {
+            int len;
+            int.TryParse(Rows.Scalar(conn, GlideSql, new object[] { ask.Spec[2] }) ?? "", NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out len);
+            string head;
+            long serial;
+            if (!SplitSerial(ask.Code, len, out head, out serial))
+            {
+                return;
+            }
+            List<Dictionary<string, object>> rows = Rows.Query(conn, HistorySql, new object[] { ask.Spec[2] }, 5000);
+            long issued;
+            if (!Issued(rows, head, out issued) || serial > issued)
+            {
+                throw new BridgeException(409, "code_unissued", ask.Spec[4] + "单号 " + ask.Code
+                    + " 的流水号还没有被编号规则用过，改成它以后可能与自动编号重号")
+                    .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
+            }
+        }
+
+        // 单号拆成前缀（含种子）和末尾 len 位数字的流水号；len 不大于 0、单号不长于 len 或末尾不是数字时 false。
+        internal static bool SplitSerial(string code, int len, out string head, out long serial)
+        {
+            head = "";
+            serial = 0;
+            if (code == null || len <= 0 || len > 18 || code.Length <= len)
+            {
+                return false;
+            }
+            string tail = code.Substring(code.Length - len);
+            for (int i = 0; i < tail.Length; i++)
+            {
+                if (tail[i] < '0' || tail[i] > '9')
+                {
+                    return false;
+                }
+            }
+            head = code.Substring(0, code.Length - len);
+            serial = long.Parse(tail, CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        // 对应的历史行：种子非空时前缀以种子结尾（取最长的），否则用种子为空的全局行。找不到 false。
+        internal static bool Issued(List<Dictionary<string, object>> rows, string head, out long issued)
+        {
+            issued = 0;
+            int best = -1;
+            for (int i = 0; rows != null && i < rows.Count; i++)
+            {
+                string seed = CoRows.Col(rows[i], "seed");
+                long num;
+                bool fits = seed.Length == 0 || head.EndsWith(seed, StringComparison.OrdinalIgnoreCase);
+                if (!fits || seed.Length <= best || !long.TryParse(CoRows.Col(rows[i], "num"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out num))
+                {
+                    continue;
+                }
+                best = seed.Length;
+                issued = num;
+            }
+            return best >= 0;
+        }
+
+        // 该卡片的编号历史，拼成「种子=流水号;」，只用于前后比较。
+        static string HistoryText(object conn, CodeKeepAsk ask)
+        {
+            List<Dictionary<string, object>> rows = Rows.Query(conn, HistorySql, new object[] { ask.Spec[2] }, 5000);
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; rows != null && i < rows.Count; i++)
+            {
+                text.Append(CoRows.Col(rows[i], "seed")).Append('=').Append(CoRows.Col(rows[i], "num")).Append(';');
+            }
+            return text.ToString();
+        }
+
+        static Dictionary<string, string> Snapshot(object conn, CodeKeepAsk ask)
+        {
+            Dictionary<string, string> snap = new Dictionary<string, string>(StringComparer.Ordinal);
+            List<Dictionary<string, object>> rows = Rows.Query(conn, Sql(ask, SnapSql), new object[] { ask.Id }, 1000);
+            for (int i = 0; rows != null && i < rows.Count; i++)
+            {
+                snap[Key(CoRows.Col(rows[i], "k"))] = CoRows.Col(rows[i], "v");
+            }
+            return snap;
+        }
+
+        static void VerifyKept(object conn, WorkItem item, CodeKeepAsk ask)
+        {
+            VerifyHistory(conn, item, ask);
+            if (ask.Snap == null || ask.Marked.Count == 0)
+            {
+                return;
+            }
+            Dictionary<string, string> after = Snapshot(conn, ask);
+            foreach (string key in ask.Marked)
+            {
+                string was;
+                string got;
+                ask.Snap.TryGetValue(key, out was);
+                after.TryGetValue(key, out got);
+                if (!string.Equals(was, got, StringComparison.Ordinal))
+                {
+                    Fail(item, "改单号 行" + key + " " + (was ?? "无") + "→" + (got ?? "无"), "U8 改单号时改动了明细行");
+                }
+            }
+        }
+
+        static void VerifyHistory(object conn, WorkItem item, CodeKeepAsk ask)
+        {
+            if (ask.History == null)
+            {
+                return;
+            }
+            string now = HistoryText(conn, ask);
+            if (!string.Equals(now, ask.History, StringComparison.Ordinal))
+            {
+                Fail(item, "改单号 编号历史 " + ask.History + "→" + now, "U8 改单号时改动了编号历史");
+            }
+        }
+    }
+}

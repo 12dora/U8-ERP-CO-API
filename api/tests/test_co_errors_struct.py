@@ -31,9 +31,11 @@ _RETRYABLE = (
     "write_window",
     "write_quota",
     "u8_license_hold",
+    "ledger_unavailable",
 )
 _NOT_RETRYABLE = (
     "outcome_unknown",
+    "key_fenced",
     "bad_request",
     "state_mismatch",
     "u8_rejected",

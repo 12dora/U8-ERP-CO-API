@@ -153,7 +153,7 @@ namespace U8Co
             }
         }
 
-        // 已提交。新连接（不加 NOLOCK）回读复核人；读不出来是 504，读出来对不上是 409。
+        // 已提交。新连接（不加 NOLOCK）回读复核人；读不出来、读出来对不上都是 504（CommitReadback）。
         static ApiResult Reviewed(WorkContext ctx, VoucherKind kind, int id, string action)
         {
             object conn = null;
@@ -180,7 +180,7 @@ namespace U8Co
         {
             if (row == null)
             {
-                throw new BridgeException(409, "state_mismatch", "U8 返回成功但回读状态不符");
+                throw CommitReadback.Mismatch("读不到发票");
             }
             string reviewer = CoRows.Col(row, "cVerifier");
             string at = CoRows.Col(row, "AuditDate");
@@ -189,16 +189,16 @@ namespace U8Co
                 string name = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
                 if (reviewer.Length == 0 || at.Length == 0)
                 {
-                    throw new BridgeException(409, "state_mismatch", "复核后复核人或复核日期为空");
+                    throw CommitReadback.Mismatch("复核后复核人或复核日期为空");
                 }
                 if (!string.Equals(reviewer, name, StringComparison.Ordinal))
                 {
-                    throw new BridgeException(409, "state_mismatch", "复核人与登录操作员姓名不一致");
+                    throw CommitReadback.Mismatch("复核人与登录操作员姓名不一致");
                 }
             }
             else if (reviewer.Length > 0)
             {
-                throw new BridgeException(409, "state_mismatch", "取消复核后复核人仍在");
+                throw CommitReadback.Mismatch("取消复核后复核人仍在");
             }
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;

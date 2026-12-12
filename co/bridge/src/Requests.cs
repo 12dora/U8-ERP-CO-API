@@ -58,13 +58,16 @@ namespace U8Co
             new string[] { WriteoffCancelPath, "flag", "cancel_no" },
             // 自动核销（RequestsWriteoff、ArapAutoWriteoff）。
             new string[] { WriteoffAutoPath, "flag", "partner", "date_to", "receipt", "targets", "max_amount", "dry_run", "include_prepay" },
-            // 应收 / 应付制单、取消制单（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop）。
+            // 应收 / 应付制单、取消制单、凭证重做（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop、ArapVoucherRedoReq）。
             new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
-                ArapVoucherIncome.Field, ArapVoucherPreAudit.Field },
+                ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field },
             new string[] { ArapVoucherDropPath, "flag", "pz_id" },
+            new string[] { ArapVoucherRedoPath, "flag", "type", "pz_id", "digest", ArapVoucherIncome.Field, ArapVoucherLineDigest.Field,
+                ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField },
             // 名称解析（ArcResolveReq）、幂等结果查询（IdemGet）：只读。
             new string[] { ArcResolve.Path, "items", "limit", "include_disabled" },
-            new string[] { IdemGet.Path, "route", IdemReq.KeyField, IdemReq.CallerField }
+            new string[] { IdemGet.Path, "route", IdemReq.KeyField, IdemReq.CallerField },
+            new string[] { IdemStatus.Path, "route", IdemReq.KeyField, IdemReq.CallerField }
         };
 
         public static WorkItem Login(BridgeConfig cfg, Dictionary<string, object> body, AuditDraft draft)
@@ -366,9 +369,10 @@ namespace U8Co
             }
         }
 
+        // 表头另收该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode，改单号），其余照禁写名单。
         static void FillUpdate(Dictionary<string, object> body, WorkItem item)
         {
-            item.Head = Json.OptionalHead(body, item.Type);
+            item.Head = Json.UpdateHead(body, item.Type);
             item.Lines = Json.UpdateLines(body, item.Type);
             bool headEmpty = item.Head == null || item.Head.Count == 0;
             bool linesEmpty = item.Lines == null || item.Lines.Length == 0;

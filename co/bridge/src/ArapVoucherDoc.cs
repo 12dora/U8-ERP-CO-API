@@ -12,12 +12,24 @@ namespace U8Co
         const string RowSql = "select convert(varchar(20), d.Auto_ID) as aid, convert(varchar(10), isnull(d.iFlag,0)) as iflag, "
             + "d.cCode, {dm} as dm, {cm} as cm, d.cexch_name as cur, {rate} as rate, convert(varchar(10), isnull(d.iPeriod,0)) as per, "
             + "convert(varchar(4), year(d.dRegDate)) as ry, isnull(d.cPZid,N'') as pz, d.cDwCode, d.cDeptCode, d.cPerson, "
-            + "d.cItem_Class, d.cItemCode, d.cSSCode, d.cDigest, convert(varchar(20), isnull(d.iBVid,0)) as bvid, d.cInvCode "
+            + "d.cItem_Class, d.cItemCode, d.cSSCode, d.cDigest, convert(varchar(20), isnull(d.iBVid,0)) as bvid, d.cInvCode, "
+            + "convert(varchar(12), isnull(d.ino_id,0)) as ino "
             + "from {detail} d with (UPDLOCK, HOLDLOCK) where d.cFlag=? and d.cVouchType=? and d.cVouchID=? "
             + "and d.cProcStyle=d.cVouchType order by d.Auto_ID";
 
-        // id：要制单的单据主键（单张时就是 ask.Id，合并制单时 ask.Ids 逐个）。
+        // id：要制单的单据主键（单张时就是 ask.Id，合并制单时 ask.Ids 逐个）。读取（Read）之后过制单的单据闸门。
         public static VoucherDoc Load(object conn, VoucherAsk ask, int id)
+        {
+            VoucherDoc doc = Read(conn, ask, id);
+            CheckHead(doc);
+            CheckRows(conn, doc);
+            NotCashSettled(conn, doc);
+            NotBadRecovered(conn, doc);
+            return doc;
+        }
+
+        // 只读表头和原始往来明细（带锁），不过制单闸门：凭证重做的补回和只读视图（ArapVoucherRedoView）用。单据不存在 404。
+        public static VoucherDoc Read(object conn, VoucherAsk ask, int id)
         {
             VoucherDoc doc = new VoucherDoc();
             doc.Ask = ask;
@@ -28,7 +40,6 @@ namespace U8Co
             doc.Code = CoRows.Col(doc.Head, "code");
             doc.VType = CoRows.Col(doc.Head, "vtype");
             doc.VDate = CoRows.Col(doc.Head, "vdate");
-            CheckHead(doc);
             if (IsReceipt(ask.Kind))
             {
                 doc.NoteNo = Rows.Scalar(conn, "select isnull(cNoteNo,N'') from Ap_CloseBill where iID=?", new object[] { id }) ?? "";
@@ -36,9 +47,6 @@ namespace U8Co
             string sql = RowSql.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2))
                 .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail);
             doc.Rows = Rows.Query(conn, sql, new object[] { doc.Flag, doc.VType, doc.Code }, 1001);
-            CheckRows(conn, doc);
-            NotCashSettled(conn, doc);
-            NotBadRecovered(conn, doc);
             return doc;
         }
 
@@ -83,14 +91,21 @@ namespace U8Co
         // 防重复制单：总账里已有本单（coutbillsign = 单据类型、coutid = 单号，制单系统本系统或 GL，不论是否记账）的凭证，
         // 其外部业务号却没有本单的任何往来明细引用——上次制单 504（凭证已导入、单据没回写）留下的。拒绝并点名该凭证。
         // 存货核算（IA）结转成本的凭证也带发票的 coutbillsign / coutid，制单系统不同，不算。
+        // coutid 按 GlOutId（U8 客户端改过的凭证是「单号 分录号」）；是否回写看往来明细 cPZid（按本单单号，不按 coutid）。
+        internal static readonly string OrphanSql = "select top 1 isnull(g.coutno_id,N'') as pz, convert(varchar(6), g.iyear) as y, "
+            + "convert(varchar(4), g.iperiod) as p, g.csign as s, convert(varchar(12), g.ino_id) as n from GL_accvouch g "
+            + "where (g.coutsysname=? or g.coutsysname=N'GL') and g.coutbillsign=? and " + GlOutId.Cond("g") + " and isnull(g.coutno_id,N'')<>N'' "
+            + "and not exists (select 1 from Ar_Detail d where d.cPZid=g.coutno_id and d.cVouchType=g.coutbillsign and d.cVouchID=?) "
+            + "and not exists (select 1 from Ap_Detail d where d.cPZid=g.coutno_id and d.cVouchType=g.coutbillsign and d.cVouchID=?)";
+
+        internal static object[] OrphanArgs(VoucherDoc doc)
+        {
+            return GlSql.With(GlSql.With(new object[] { doc.Flag, doc.VType }, GlOutId.Args(doc.Code)), new object[] { doc.Code, doc.Code });
+        }
+
         public static void NoOrphan(object conn, VoucherDoc doc)
         {
-            const string Sql = "select top 1 isnull(g.coutno_id,N'') as pz, convert(varchar(6), g.iyear) as y, convert(varchar(4), g.iperiod) as p, "
-                + "g.csign as s, convert(varchar(12), g.ino_id) as n from GL_accvouch g where (g.coutsysname=? or g.coutsysname=N'GL') "
-                + "and g.coutbillsign=? and g.coutid=? "
-                + "and not exists (select 1 from Ar_Detail d where d.cPZid=g.coutno_id and d.cVouchType=g.coutbillsign and d.cVouchID=g.coutid) "
-                + "and not exists (select 1 from Ap_Detail d where d.cPZid=g.coutno_id and d.cVouchType=g.coutbillsign and d.cVouchID=g.coutid)";
-            Dictionary<string, object> row = Rows.One(conn, Sql, new object[] { doc.Flag, doc.VType, doc.Code });
+            Dictionary<string, object> row = Rows.One(conn, OrphanSql, OrphanArgs(doc));
             if (row == null)
             {
                 return;
@@ -163,13 +178,24 @@ namespace U8Co
             }
         }
 
+        // 退款单的往来明细是 U8 审核时写的负数登记行（u8-notes §5），照常制单；其余红字单据不支持。
+        static void CheckRed(VoucherDoc doc, Dictionary<string, object> row)
+        {
+            bool red = WriteoffSql.Num(CoRows.Col(row, "dm")) < 0 || WriteoffSql.Num(CoRows.Col(row, "cm")) < 0;
+            if (red && !ArapVoucherRule.IsRefund(doc.Ask.Kind))
+            {
+                throw Refuse("红字（负数）单据制单暂不支持");
+            }
+        }
+
         static void CheckRow(object conn, VoucherDoc doc, Dictionary<string, object> row, string local)
         {
             if (CoRows.AsId(CoRows.Col(row, "per")) <= 0)
             {
                 throw Refuse("单据没有审核登记的往来明细（未审核）");
             }
-            if (CoRows.Col(row, "pz").Length > 0)
+            string pz = CoRows.Col(row, "pz");
+            if (pz.Length > 0 && pz != doc.Ask.Redo)
             {
                 throw Refuse("凭证已生成，不能重复制单。");
             }
@@ -177,12 +203,7 @@ namespace U8Co
             {
                 throw Refuse("外币单据制单暂不支持");
             }
-            // 退款单的往来明细是 U8 审核时写的负数登记行（u8-notes §5），照常制单。
-            bool red = WriteoffSql.Num(CoRows.Col(row, "dm")) < 0 || WriteoffSql.Num(CoRows.Col(row, "cm")) < 0;
-            if (red && !ArapVoucherRule.IsRefund(doc.Ask.Kind))
-            {
-                throw Refuse("红字（负数）单据制单暂不支持");
-            }
+            CheckRed(doc, row);
             int year = CoRows.AsId(CoRows.Col(row, "ry"));
             if (WriteoffSql.Closed(conn, doc.Flag, year, CoRows.AsId(CoRows.Col(row, "per"))))
             {

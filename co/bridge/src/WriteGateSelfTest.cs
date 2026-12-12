@@ -96,7 +96,7 @@ namespace U8Co
                 // 核销记录查询：只读报表，不持写闸门。
                 Requests.ReportRoot + ReportsArapWriteoffReq.Name,
                 // 名称解析、幂等结果查询：只读，不持写闸门。
-                ArcResolve.Path, IdemGet.Path,
+                ArcResolve.Path, IdemGet.Path, IdemStatus.Path,
                 // 单据搜索、单据批量读取、档案批量读取：只读，不持写闸门。
                 VoucherSearch.Path, LoadMany.Path, ArcGetMany.Path,
                 // 字段说明：只读，不持写闸门。

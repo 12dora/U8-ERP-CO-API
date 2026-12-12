@@ -151,11 +151,11 @@ namespace U8Co
                 return true;
             }
             // 应收 / 应付核销（RequestsWriteoff）同样不带 type。
-            // 取消制单（RequestsArapVoucher）不带 type、id；制单带 type、id，照常解析。
+            // 取消制单（RequestsArapVoucher）不带 type、id；制单带 type、id，照常解析；凭证重做的 type 由 ArapVoucherRedoReq 自己校验。
             // 幂等结果查询（IdemGet）不带 type、id。
             // 期初记账、月末结账，存货核算、应收应付期初单据（IsLedgerRoute，RequestsIa.cs）同样不带 type、id。
             return IsGl(path) || IsArc(path) || path == StockPath || IsWriteoff(path) || path == ArapVoucherDropPath
-                || MetaReadPath(path) || IsLedgerOrProcList(path);
+                || path == ArapVoucherRedoPath || MetaReadPath(path) || IsLedgerOrProcList(path);
         }
 
         // 列表与搜索里只是列表类型、不是单据类型的（票据 ar_note / ap_note），不按单据类型校验，交给 ListArgs。
@@ -224,7 +224,7 @@ namespace U8Co
             {
                 return own;
             }
-            // 应收 / 应付制单、取消制单：arap_voucher / arap_voucher_delete。
+            // 应收 / 应付制单、取消制单、凭证重做：arap_voucher / arap_voucher_delete / arap_voucher_redo。
             if (IsArapVoucher(path))
             {
                 return ArapVoucherAction(path);
@@ -233,6 +233,10 @@ namespace U8Co
             if (path == IdemGet.Path)
             {
                 return IdemGet.Action;
+            }
+            if (path == IdemStatus.Path)
+            {
+                return IdemStatus.Action;
             }
             // 字段说明：meta_fields；权限快照、评估：perm_snapshot / perm_evaluate（MetaReadAction，PermEvaluate.cs）。
             string meta = MetaReadAction(path);

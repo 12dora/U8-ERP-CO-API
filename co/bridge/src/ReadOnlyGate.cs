@@ -15,8 +15,9 @@ namespace U8Co
     // close 不含打开）、generate 的 source_type 须是该类型的来源（可省）；其它单据类型和单据路由仍拒绝。
     // type=workflow 的规则按 ReadOnlyWorkflowOps：路径恰为 workflow/approve 或 workflow/disagree、请求体 type 等于规则的 voucher
     // （四张质量单据之一）、写入分类 op 是 workflow；submit、withdraw、return、abandon、resubmit 仍拒绝。
-    // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff 或 arap/voucher、写入分类是 (arap, op)、核销看请求体 receipt.type，
-    // 制单看请求体 type（合并制单 ids 每一项的 type）等于规则的 voucher；自动核销、取消核销、取消制单和其它 arap 路由仍拒绝。
+    // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff、arap/voucher、arap/writeoff/cancel（writeoff_cancel）或
+    // arap/voucher/redo（voucher_redo）、写入分类是 (arap, op)、核销看请求体 receipt.type，制单看请求体 type（合并制单 ids 每一项的
+    // type）等于规则的 voucher，取消核销看请求体 flag 是 AR（只开放应收侧），凭证重做看 flag 是 AR 且 type 等于规则的 voucher；自动核销、取消制单、取消处理和其它 arap 路由仍拒绝。
     // 制单带 with_arap_verify: true 时还必须是预演（dry_run），且同一个请求（账套、操作员、caller_trust）对该单据类型单独发
     // vouchers/verify action=arap_verify 也会被某条 vouchers/arap_verify 规则放行（两条的 operators、callers 规则可以不同），
     // 两条都命中才放行（PreAuditAsk）。

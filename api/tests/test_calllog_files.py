@@ -254,10 +254,10 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path):
     return monkeypatch.setenv
 
 
-def test_settings_defaults_to_no_directory_and_400_days(env) -> None:
+def test_settings_defaults_to_no_directory_and_180_days(env) -> None:
     loaded = load_settings()
     assert loaded.audit_dir == ""
-    assert loaded.audit_retention_days == 400
+    assert loaded.audit_retention_days == 180
 
 
 def test_settings_read_directory_and_retention(env) -> None:
@@ -285,6 +285,6 @@ def test_bad_retention_stops_the_process(env, raw: str) -> None:
 
 
 def test_retention_bounds_are_inclusive() -> None:
-    assert parse_retention("") == 400
+    assert parse_retention("") == 180
     assert parse_retention("1") == 1
     assert parse_retention("3660") == 3660

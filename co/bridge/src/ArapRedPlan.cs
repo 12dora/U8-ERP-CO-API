@@ -161,7 +161,8 @@ namespace U8Co
 
         // AP_JZ_Red 的报文（测试账套实测的形状）：根 canceldata 带往来单位、币种（cexch_name）、汇率、对冲日期；
         // 每张红字单据一个 redvouch、每张蓝字单据一个 bluevouch（U8 按行先后分摊），属性同 U8 对冲界面生成的报文：
-        // iinvid 是第一行有余额的发票行（iBVid），应收应付单 0；
+        // iinvid 一律 0（U8 按行先后分摊；按行核销方式的线程上 iinvid 指向第一行而金额超过该行余额时，U8 不写蓝字一侧却照样
+        // 返回处理号，实测）；不带 hxstyle（带了红字一侧不写，实测）；
         // 金额是不带符号的原币 icancelamount_f 和本币 icancelamount，两位小数。用 DOM 生成，属性值不做字符串拼接。
         public static string Xml(RedPlan plan)
         {
@@ -182,7 +183,7 @@ namespace U8Co
             return root.OuterXml;
         }
 
-        // 每张单据一个 vouch（U8 按行先后分摊，见 ArapRedMerge）：金额是各笔之和，iinvid 和审核行属性取第一笔（第一行有余额的行）。
+        // 每张单据一个 vouch（U8 按行先后分摊，见 ArapRedMerge）：金额是各笔之和，iinvid 为 0，审核行属性取第一笔（第一行有余额的行）。
         static XmlElement Vouch(XmlDocument doc, RedPlan plan, RedDoc d, RedPiece p, decimal[] sum)
         {
             XmlElement v = doc.CreateElement(d.Red ? "redvouch" : "bluevouch");
@@ -193,7 +194,7 @@ namespace U8Co
             Attr(v, "cdeptcode", CoRows.Col(p.Sign, "dept"));
             Attr(v, "cperson", CoRows.Col(p.Sign, "person"));
             Attr(v, "cinvcode", CoRows.Col(p.Sign, "inv"));
-            Attr(v, "iinvid", p.Line.ToString(CultureInfo.InvariantCulture));
+            Attr(v, "iinvid", "0");
             Attr(v, "cexchname", plan.Currency);
             Attr(v, "iexchrate", WriteoffXml.Rate(d.Core.Rate));
             Attr(v, "icancelamount_f", ArapTransferRule.Money(sum[0]));

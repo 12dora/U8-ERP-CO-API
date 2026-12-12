@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Xml;
 
@@ -35,17 +36,42 @@ namespace U8Co
             Attr(close, "id", Int(plan.Line));
             Attr(close, "ijsdhxamount_f", Money(plan.Sum));
             Attr(close, "ijsdhxamount", Money(Home(plan.Sum, plan.Rate)));
+            List<WriteoffTarget> owners;
+            List<KeyValuePair<int, decimal>> vouchs = Flat(plan, out owners);
             decimal[] home = Locals(plan);
-            for (int i = 0; i < plan.Targets.Count; i++)
+            for (int i = 0; i < vouchs.Count; i++)
             {
-                close.AppendChild(Vouch(doc, plan, plan.Targets[i], home[i]));
+                close.AppendChild(Vouch(doc, plan, owners[i], vouchs[i].Key, vouchs[i].Value, home[i]));
             }
             return root.OuterXml;
         }
 
-        // cvouchtype / cvouchcode / dvouchdate 是被核销单据（每张一个 vouch）；iinvid 是往来明细的 iBVid：发票取第一行有余额的行
-        // （U8 不按它落行，按行先后分摊，见 ArapWriteoffMerge），应收应付单为 0。
-        static XmlElement Vouch(XmlDocument doc, WriteoffPlan plan, WriteoffTarget t, decimal home)
+        // 全部 vouch，按单据、单据内按 t.Vouchs 的顺序；owners 是每个 vouch 所属的单据。
+        static List<KeyValuePair<int, decimal>> Flat(WriteoffPlan plan, out List<WriteoffTarget> owners)
+        {
+            List<KeyValuePair<int, decimal>> all = new List<KeyValuePair<int, decimal>>();
+            owners = new List<WriteoffTarget>();
+            foreach (WriteoffTarget t in plan.Targets)
+            {
+                if (t.Vouchs == null)
+                {
+                    all.Add(new KeyValuePair<int, decimal>(t.Line, t.Amount));
+                    owners.Add(t);
+                    continue;
+                }
+                foreach (KeyValuePair<int, decimal> v in t.Vouchs)
+                {
+                    all.Add(v);
+                    owners.Add(t);
+                }
+            }
+            return all;
+        }
+
+        // cvouchtype / cvouchcode / dvouchdate 是被核销单据；iinvid 是往来明细的 iBVid：按行项每行一个 vouch（U8 按它落行）；
+        // 整张一个 vouch、iinvid 为 0（U8 按行先后分摊），应收应付单同样为 0。按行核销账套上的发票 vouch 带 hxstyle="3"。
+        // 见 ArapWriteoffMerge。
+        static XmlElement Vouch(XmlDocument doc, WriteoffPlan plan, WriteoffTarget t, int line, decimal amount, decimal home)
         {
             XmlElement v = doc.CreateElement("vouch");
             Attr(v, "cvouchtype", t.VType);
@@ -53,12 +79,16 @@ namespace U8Co
             Attr(v, "dvouchdate", t.Date);
             Attr(v, "cinvcode", "");
             Attr(v, "cdigest", "");
-            Attr(v, "iinvid", Int(t.Line));
+            Attr(v, "iinvid", Int(line));
             Attr(v, "cexchname", plan.Currency);
             Attr(v, "iexchrate", Rate(plan.Rate));
-            Attr(v, "icancelamount_f", Money(t.Amount));
+            Attr(v, "icancelamount_f", Money(amount));
             Attr(v, "icancelamount", Money(home));
             Attr(v, "bcancelall", "false");
+            if (t.Style != null)
+            {
+                Attr(v, "hxstyle", t.Style);
+            }
             return v;
         }
 
@@ -68,19 +98,25 @@ namespace U8Co
             return Math.Round(amount * rate, 2, MidpointRounding.AwayFromZero);
         }
 
-        // 各 vouch 的本币：逐个折算，尾差（close 本币减各 vouch 之和）并到第一个。
+        // 各 vouch 的本币（顺序同 Flat）：逐个折算，尾差（close 本币减各 vouch 之和）按 0.01 从第一个起轮流摊，
+        // 每个 vouch 偏离自己的折算值不超过 0.01（vouch 多于尾差分数时）；close 本币始终等于各 vouch 之和（同 U8 的核销行）。
         public static decimal[] Locals(WriteoffPlan plan)
         {
-            decimal[] home = new decimal[plan.Targets.Count];
+            List<WriteoffTarget> owners;
+            List<KeyValuePair<int, decimal>> vouchs = Flat(plan, out owners);
+            decimal[] home = new decimal[vouchs.Count];
             decimal sum = 0m;
             for (int i = 0; i < home.Length; i++)
             {
-                home[i] = Home(plan.Targets[i].Amount, plan.Rate);
+                home[i] = Home(vouchs[i].Value, plan.Rate);
                 sum += home[i];
             }
-            if (home.Length > 0)
+            decimal tail = Home(plan.Sum, plan.Rate) - sum;
+            decimal step = tail > 0m ? 0.01m : -0.01m;
+            for (int i = 0; home.Length > 0 && tail != 0m; i = (i + 1) % home.Length)
             {
-                home[0] += Home(plan.Sum, plan.Rate) - sum;
+                home[i] += step;
+                tail -= step;
             }
             return home;
         }

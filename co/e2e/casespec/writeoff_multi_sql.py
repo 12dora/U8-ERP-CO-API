@@ -1,4 +1,4 @@
-"""多行发票按整张核销用例（writeoff_multi）的挑单和回读 SQL。只读；拼进去的只有校验过范围的正整数主键。
+"""多行发票核销用例（writeoff_multi、writeoff_line）的挑单和回读 SQL。只读；拼进去的只有校验过范围的正整数主键。
 
 multi_samples() 进样例 SQL（samples.sample_sql），供离线测试过 SQL 守卫。
 """
@@ -89,5 +89,18 @@ def multi_state_sql(line: int, invoice: int, lines: tuple[int, int]) -> str:
     )
 
 
+def line_mode_sql() -> str:
+    """一行：应收核销方式 AccInformation（AR、iGatherVertStyle）的值，去掉首尾空白；没有该选项时为空串。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT N'ROW:' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(CONVERT(nvarchar(20), a.cValue))) FROM dbo.AccInformation AS a"
+        " WHERE a.cSysID = N'AR' AND a.cName = N'iGatherVertStyle'), N'') AS v;\n"
+    )
+
+
 def multi_samples() -> list[tuple[str, str]]:
-    return [("hx-multi-pick", multi_pick_sql()), ("hx-multi-state", multi_state_sql(100, 200, (300, 301)))]
+    return [
+        ("hx-multi-pick", multi_pick_sql()),
+        ("hx-multi-state", multi_state_sql(100, 200, (300, 301))),
+        ("hx-line-mode", line_mode_sql()),
+    ]
