@@ -29,72 +29,32 @@ def tearDownModule() -> None:
 
 class MonthRetryTests(unittest.TestCase):
     def test_decides_kind(self) -> None:
-        self.assertEqual(
-            m.month_retry(
-                "/v1/vouchers/verify", "", _FIELDS, 409, _blocked({"type": "other_out"})
-            ),
-            "other_out",
-        )
-        self.assertEqual(
-            m.month_retry(
-                "/v1/dispatches/verify",
-                "u8_rejected",
-                _FIELDS,
-                409,
-                _blocked({"type": "dispatch"}),
-            ),
-            "dispatch",
-        )
+        self.assertEqual(m.month_retry("/v1/vouchers/verify", "", _FIELDS, 409, _blocked({"type": "other_out"})), "other_out")
+        self.assertEqual(m.month_retry("/v1/dispatches/verify", "u8_rejected", _FIELDS, 409, _blocked({"type": "dispatch"})), "dispatch")
 
     def test_no_retry(self) -> None:
         detail = {"type": "dispatch", "doc_date": "2026-11-20"}
         no = m.month_retry
-        self.assertIsNone(
-            no("/v1/vouchers/verify", "cross_month", _FIELDS, 409, _blocked(detail))
-        )
+        self.assertIsNone(no("/v1/vouchers/verify", "cross_month", _FIELDS, 409, _blocked(detail)))
         self.assertIsNone(no("/v1/vouchers/update", "", _FIELDS, 409, _blocked(detail)))
         self.assertIsNone(no("/v1/vouchers/verify", "", _FIELDS, 200, {"ok": True}))
-        self.assertIsNone(
-            no(
-                "/v1/vouchers/verify",
-                "",
-                _FIELDS,
-                409,
-                {"code": "u8_rejected", "detail": detail},
-            )
-        )
-        self.assertIsNone(
-            no("/v1/vouchers/verify", "", _FIELDS, 409, _blocked({**detail, "id": 3}))
-        )
-        self.assertIsNone(
-            no("/v1/vouchers/verify", "", _FIELDS, 409, _blocked({"type": "transfer"}))
-        )
+        self.assertIsNone(no("/v1/vouchers/verify", "", _FIELDS, 409, {"code": "u8_rejected", "detail": detail}))
+        self.assertIsNone(no("/v1/vouchers/verify", "", _FIELDS, 409, _blocked({**detail, "id": 3})))
+        self.assertIsNone(no("/v1/vouchers/verify", "", _FIELDS, 409, _blocked({"type": "transfer"})))
         self.assertIsNone(no("/v1/vouchers/verify", "", _FIELDS, 409, _blocked(None)))
-        self.assertIsNone(
-            no("/v1/vouchers/verify", "", {**_FIELDS, "id": "7"}, 409, _blocked(detail))
-        )
+        self.assertIsNone(no("/v1/vouchers/verify", "", {**_FIELDS, "id": "7"}, 409, _blocked(detail)))
 
     def _retry(self, stored: str):
         out = f"ROW:{stored}\n" if stored else ""
         with mock.patch.object(m, "run_guarded", return_value=out) as run:
             step = SimpleNamespace(route="/v1/dispatches/verify", code="")
-            got = m.retry_fields(
-                _ENV,
-                "dispatch-verify",
-                step,
-                _FIELDS,
-                (409, _blocked({"type": "dispatch"})),
-            )
+            got = m.retry_fields(_ENV, "dispatch-verify", step, _FIELDS, (409, _blocked({"type": "dispatch"})))
         return got, run
 
     def test_retry_uses_stored_date(self) -> None:
         got, run = self._retry("2026-11-20")
-        self.assertEqual(
-            got, ({**_FIELDS, "date": "2026-11-20"}, "按单据日期 2026-11-20 重发")
-        )
-        self.assertIn(
-            "FROM dbo.DispatchList AS h WHERE h.DLID = 7", run.call_args[0][1]
-        )
+        self.assertEqual(got, ({**_FIELDS, "date": "2026-11-20"}, "按单据日期 2026-11-20 重发"))
+        self.assertIn("FROM dbo.DispatchList AS h WHERE h.DLID = 7", run.call_args[0][1])
         self.assertEqual(_FIELDS["date"], "2026-12-13")
 
     def test_same_month_or_unreadable_is_not_retried(self) -> None:

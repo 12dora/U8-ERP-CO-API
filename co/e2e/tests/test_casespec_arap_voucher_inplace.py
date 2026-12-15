@@ -32,10 +32,7 @@ class VoucherInplaceTests(unittest.TestCase):
     def test_registered_once(self) -> None:
         names = known_names()
         cases = avi.voucher_inplace_cases()
-        self.assertEqual(
-            [case.name for case in cases],
-            ["ar-voucher-redo-rebuild", "ar-voucher-fixed-no"],
-        )
+        self.assertEqual([case.name for case in cases], ["ar-voucher-redo-rebuild", "ar-voucher-fixed-no"])
         for case in cases:
             self.assertEqual(names.count(case.name), 1, case.name)
             self.assertTrue(ops_run.has_op(case.steps[0].sql_name), case.name)

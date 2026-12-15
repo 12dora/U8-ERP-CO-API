@@ -7,12 +7,7 @@ import unittest
 from co.e2e.casespec import ops_run
 from co.e2e.casespec import sale_out_joint_update as m
 from co.e2e.casespec.catalog import known_names
-from co.e2e.casespec.sale_out_joint_update_sql import (
-    closed_month_sql,
-    out_line_sql,
-    sale_out_joint_samples,
-    snap_sql,
-)
+from co.e2e.casespec.sale_out_joint_update_sql import closed_month_sql, out_line_sql, sale_out_joint_samples, snap_sql
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
@@ -54,12 +49,8 @@ class SaleOutJointTests(unittest.TestCase):
     def test_body_and_other_day(self) -> None:
         doc = m._Doc(9, 91, 7, 71)
         body = doc.body(3, 2, reverify=True)
-        self.assertEqual(
-            body["lines"], [{"op": "update", "line_id": 91, "iquantity": 3}]
-        )
-        self.assertEqual(
-            body["dispatch"], {"id": 7, "lines": [{"line_id": 71, "iquantity": 2}]}
-        )
+        self.assertEqual(body["lines"], [{"op": "update", "line_id": 91, "iquantity": 3}])
+        self.assertEqual(body["dispatch"], {"id": 7, "lines": [{"line_id": 71, "iquantity": 2}]})
         self.assertTrue(body["reverify"])
         self.assertNotIn("dispatch", doc.body(3, None))
         dated = doc.body(3, None, "2026-01-14", unverify=True)
