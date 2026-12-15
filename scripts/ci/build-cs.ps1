@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 #Requires -PSEdition Core
 # CI 用：在任意目录编译 u8co-bridge.exe，然后跑 u8co-bridge.exe --selftest。
 # 不需要安装 U8：桥接用后期绑定调用 COM，编译期不引用 U8 程序集；selftest 只校验内置测试向量。
@@ -67,18 +67,24 @@ function Get-SqlResourceArgs([string]$Bridge) {
     return $out
 }
 
-# 与 co/bridge/build.ps1 相同：res/*.txt（兼容性自检的引用清单）作为清单资源嵌入，逻辑名如 res/compat-refs.txt。
+# 与 co/bridge/build.ps1 相同：res/*.txt 与 res/*.json 作为清单资源嵌入，逻辑名 res/<文件名>.<扩展名>（如 res/perm-module-options.json、res/account-copy.json）。
+# 只认 res 下一层、扩展名小写 .txt 或 .json、路径不含逗号。
 function Get-TextResourceArgs([string]$Bridge) {
+    $dir = Join-Path $Bridge "res"
+    if (-not (Test-Path -LiteralPath $dir)) {
+        throw "缺少 res 目录"
+    }
     $root = [System.IO.Path]::GetFullPath($Bridge).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $Bridge "res") -File -Recurse | Where-Object { $_.Extension -ceq ".txt" })
+    $exts = @(".txt", ".json")
+    $files = @(Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -in $exts })
     if ($files.Count -eq 0) {
-        throw "res 下没有 .txt"
+        throw "res 下没有 .txt 或 .json"
     }
     $out = @()
     foreach ($file in ($files | Sort-Object FullName)) {
         $name = $file.FullName.Substring($root.Length).Replace("\", "/")
-        if ($name.Split("/").Count -ne 2 -or $file.FullName.Contains(",")) {
-            throw "资源文件只能放在 res/ 下一层且路径不含逗号: $($file.FullName)"
+        if ($name.Split("/").Count -ne 2 -or ($file.Extension -cnotin $exts) -or $file.FullName.Contains(",")) {
+            throw "资源文件只能放在 res/ 下一层、扩展名小写 .txt 或 .json、路径不含逗号: $($file.FullName)"
         }
         $out += ("/resource:" + $file.FullName + "," + $name)
     }

@@ -40,6 +40,10 @@ bash scripts/check-quality.sh --changed  # 相对 HEAD 的改动，含未跟踪�
 git config core.hooksPath .githooks      # 可选：提交时自动运行完整检查
 ```
 
+### 霰弹门禁
+
+`scripts/check-quality.sh`（含 `--changed`）最后一段「霰弹」检查生产 Python（`api/u8co_api`、`co/client`、`mcp/u8co_mcp`、`events/u8co_events`，不含测试）：不同文件里函数体相同、或同一组取值（如 `("draft", "failed")`）各写一份，都会失败。处理办法是保留一处、其余改为引用；确属有意重复，在该行或上一行写「霰弹豁免：理由」。一条规则只有一处属主，登记在仓库根的 `shotgun-owners.json`（属主以外出现同样的取值或函数体即失败；API 与客户端分包发布、不能互相导入的两份用 `mirror` + 共用夹具锁定）。已有的重复冻结在 `scripts/quality/.shotgun-baseline.json`，只缩不涨；清理后在 `scripts/quality/shotgun.json` 同样的命令末尾加 `--update` 收紧。工具是上游门禁工具的原样副本（`api/tools/quality_gates`），不要直接修改；公开仓库不含该工具，这一段自动跳过。
+
 ### 上限
 
 这些数字是审查时仍能一次读完的上限，超过即失败，促使代码拆分。

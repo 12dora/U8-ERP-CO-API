@@ -224,7 +224,8 @@ namespace U8Co
             {
                 string column = "pd." + o.Column;
                 PermObj row = o.Optional ? PermObj.Opt(o.Obj, column) : PermObj.H(o.Obj, column);
-                PermSql.AppendAllRows(sql, args, p, row, rows);
+                string module = o.Module ?? rule.Module;
+                PermSql.AppendAllRows(sql, args, p, module == null ? row : row.WithModule(module), rows);
             }
         }
 

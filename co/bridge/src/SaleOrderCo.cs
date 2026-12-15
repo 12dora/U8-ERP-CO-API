@@ -60,12 +60,14 @@ namespace U8Co
                 SalePins pins = SalePins.ForOrder(ctx.Conn, LoginDate(ctx), head, lines);
                 pins.MarkDom(SoDom.Has(doms[0]), SoDom.Has(doms[1]));
                 SoDom.Apply(ctx.Conn, doms, head, lines);
+                // 现读本卡片 U8 元数据（sa_voucherfieldconfig / SA_ReferFillConfig / SA_VoucherCellCheck），补新增缺省与单元格联动。
+                SaleCardDefaults.Apply(ctx, card, doms, head, lines);
                 SaleTaxFlag.FreshAll(ctx, doms[1]);
                 // Save 不算价税。按单行 BodyCheck 回写单价、金额和本币金额。
                 SaleCalc.ForCreate(co, doms[0], doms[1], lines);
                 SoSave.Stamp(ctx, sys, doms[0], card);
                 string code;
-                int id = SoSave.SaveNew(ctx.Conn, co, doms, ctx.Item, pins, out code);
+                int id = SoSave.SaveNew(ctx, co, doms, pins, out code);
                 return Created(ctx, kind, id, code);
             }
             finally

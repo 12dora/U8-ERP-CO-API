@@ -1,0 +1,142 @@
+{
+  "keys": [
+    {
+      "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407",
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc"
+    },
+    {
+      "secret": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "k_mac": "07040618cd48e27dc90050a3fe8956b81129af9b37c630e602e4b5786aba48a5",
+      "k_enc": "98c308905005660c262d0a0128b7e55926f0034922bce5c95242c661236d3f68"
+    }
+  ],
+  "passwords": [
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "测试Pass#01",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBAK86wvyLgq4AmzNMoENmeZU="
+    },
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBACWz6qmxTUpSUN3ZqZ3Aw6c="
+    },
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "a",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBAPgVyKZXYh72wj58fWniIIE="
+    },
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "0123456789abcdef",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBAOhpMGfI6Bl54x0CRqxUnkXaCK3KLN5fqdQ36mZ4Pt1f"
+    },
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "密码 with space/&\"'",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBAP1EBtiWm7QPbGNvZGdcfGycpt6Y0AzKbIzbu6ussvpl"
+    },
+    {
+      "k_enc": "3d9103ebd3f1448ce0dab668a4ce27c51a2ff0ac0b10c90cc5c300520e3411bc",
+      "iv": "0f0e0d0c0b0a09080706050403020100",
+      "password": "长口令-Abc123!Abc123!Abc123!Abc123!Abc123!Abc123!Abc123!Abc123!尾",
+      "encrypted": "Dw4NDAsKCQgHBgUEAwIBAIVYXuXqFIZTcxnjjsyjcWVK2/qrSxUWTAglJQlHCa/WMD/kGxnszfWeO0EA48ooVAFRZ7WvuSWncrVebEYLUDRVuBfuC10x/QwFdLQmdzTa"
+    }
+  ],
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/u8co/v1/sale-orders/verify",
+      "body": "{\"acc\":\"998\"}",
+      "ts": "1790434800",
+      "nonce": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407",
+      "canonical": "POST\n/u8co/v1/sale-orders/verify\n1790434800\na1b2c3d4e5f60718293a4b5c6d7e8f90\n51cb1b6f701335fdc3751759fa83c61ab7d7b93e7493259e0affd9d85c1d9dfe",
+      "signature": "c0fa50d36be4f24ed1e76f700bff39a01ef62a5e3c44d9de8362a48ca537f9c8",
+      "headers": {
+        "X-U8co-Ts": "1790434800",
+        "X-U8co-Nonce": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "X-U8co-Sig": "c0fa50d36be4f24ed1e76f700bff39a01ef62a5e3c44d9de8362a48ca537f9c8"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/u8co/v1/health",
+      "body": "",
+      "ts": "1790434801",
+      "nonce": "00000000000000000000000000000000",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407",
+      "canonical": "GET\n/u8co/v1/health\n1790434801\n00000000000000000000000000000000\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "e24a794a3927614f3f146e5dcc71c8d22e7b2a7e542cf6508f49b40603cae7d8",
+      "headers": {
+        "X-U8co-Ts": "1790434801",
+        "X-U8co-Nonce": "00000000000000000000000000000000",
+        "X-U8co-Sig": "e24a794a3927614f3f146e5dcc71c8d22e7b2a7e542cf6508f49b40603cae7d8"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/u8co/v1/x",
+      "body": "{\"name\":\"演示\"}",
+      "ts": "1",
+      "nonce": "ffffffffffffffffffffffffffffffff",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407",
+      "canonical": "POST\n/u8co/v1/x\n1\nffffffffffffffffffffffffffffffff\n3e51ea7e22e4d8314699ef5b52861c5457c5030cd5f4e3bb879b9d8a36d7c047",
+      "signature": "15cfe202202ba074a79b71cb9d3287fba9b34004f6c776ba2fc65488e0a7d13c",
+      "headers": {
+        "X-U8co-Ts": "1",
+        "X-U8co-Nonce": "ffffffffffffffffffffffffffffffff",
+        "X-U8co-Sig": "15cfe202202ba074a79b71cb9d3287fba9b34004f6c776ba2fc65488e0a7d13c"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/u8co/v1/vouchers/list?type=sale_order&name=%E6%BC%94%E7%A4%BA%20a%2Fb",
+      "body": "",
+      "ts": "1790434802",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407",
+      "canonical": "GET\n/u8co/v1/vouchers/list?type=sale_order&name=%E6%BC%94%E7%A4%BA%20a%2Fb\n1790434802\n0123456789abcdef0123456789abcdef\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "f17410e4b48fd8de8e1a07638802722ddbf35a93320606e5dc32443fa9e462ea",
+      "headers": {
+        "X-U8co-Ts": "1790434802",
+        "X-U8co-Nonce": "0123456789abcdef0123456789abcdef",
+        "X-U8co-Sig": "f17410e4b48fd8de8e1a07638802722ddbf35a93320606e5dc32443fa9e462ea"
+      }
+    }
+  ],
+  "bad_secrets": [
+    "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF",
+    "0011223344556677",
+    "",
+    "g0112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00"
+  ],
+  "bad_k_enc": [
+    "",
+    "00000000000000000000000000000000",
+    "00000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000000000"
+  ],
+  "bad_iv": [
+    "",
+    "000000000000000000000000000000",
+    "0000000000000000000000000000000000"
+  ],
+  "bad_requests": [
+    {
+      "method": "POST",
+      "path": "/u8co/v1/演示",
+      "body": "{}",
+      "ts": "1790434803",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "k_mac": "a85c2c38ccf25d1c837ec12b0a3707ee6aa584ed7834f8eac3302f81098b6407"
+    }
+  ]
+}

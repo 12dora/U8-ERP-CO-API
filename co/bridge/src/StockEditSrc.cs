@@ -6,7 +6,8 @@ namespace U8Co
 {
     // 生单来的库存单据修改：销售出库（32，来源发货单；来源库存的转 StockEdit.Update，见 StockEditSrcSale）、产成品入库（10，产品检验单 / 产品不良品处理单）、
     // 材料出库（11，生产订单）、有来源的采购入库（01，采购订单 / 来料检验单；来源库存的仍走 StockEdit）。
-    // 只收未审核单据，闸门照该类型的删除。Load 之后只改备注、自定义项和数量（只减不增），不新增行，
+    // 只收未审核单据，闸门照该类型的删除。Load 之后只改备注、自定义项和数量（只减不增；来源发货单的销售出库单可加，
+    // 另可改日期、带改发货单、重新审核，见 StockEditSrcJoint），不新增行，
     // 再调 12 个参数的 Update（同 08/09/01）。事务里先带 UPDLOCK 读来源累计数和本单各行，
     // 保存后按本单各行的实际变化核对来源累计数（StockEditSrcCheck），不符回滚 409。
     internal static partial class StockEditSrc
@@ -36,7 +37,9 @@ namespace U8Co
             CodeKeepAsk keep = CodeKeep.Take(kind, id, head, out head);
             RefuseStockCode(source, keep);
             CodeKeep.Peek(ctx.Conn, keep);
-            if (CodeKeep.NoOp(keep, OtherChange(head, lines, extra)))
+            // 复合修改（带改发货单、重新审核，SaleOutJointReq）：来源不是发货单的 409。
+            SaleOutJoint joint = JointOf(ctx, kind, source);
+            if (CodeKeep.NoOp(keep, OtherChange(head, lines, extra, joint)))
             {
                 // 只给了与现在相同的单号：不调用 U8，直接回读（已审核的单据同样 200）。
                 return AfterSaved(ctx, kind, id);
@@ -51,7 +54,7 @@ namespace U8Co
                 // 来源库存的销售出库单走 StockEdit（可增删行），其他来源 409（StockEditSrcSale）。
                 return SaleOutStock(ctx, kind, id, before, head, lines);
             }
-            Gate(ctx, kind, id, before, source);
+            Gate(ctx, kind, id, GateView(kind, before, joint), source);
             CodeKeep.Gate(ctx.Conn, keep);
             EditReq req = new EditReq();
             req.Kind = kind;
@@ -61,6 +64,8 @@ namespace U8Co
             req.Lines = lines;
             req.QtyLocked = kind.Name == "product_in" && MfgGen.IsRejectSource(source);
             req.Keep = keep;
+            req.Joint = joint;
+            PrepJoint(ctx, req, before);
             req.Pins = PinsOf(ctx, req, extra);
             return Save(ctx, req);
         }
@@ -96,7 +101,8 @@ namespace U8Co
             return SrcField(head, lowerField);
         }
 
-        // 表头：备注、自定义项 1–16；表体：数量（只减）、行备注、自定义项 22–37。仓库、存货、批次、货位都不改。
+        // 表头：备注、自定义项 1–16；表体：数量（只减；来源发货单的销售出库单可加）、行备注、自定义项 22–37。仓库、存货、批次、货位都不改。
+        // 来源发货单的销售出库单另收表头 ddate（PrepJoint 先从表头拆出，不经这里）。
         // 销售出库单表头另收扩展自定义项 chdefine1–99（SaleOutMeta；Update 前已从表头拆出，不经这里）。
         static bool SrcField(bool head, string name)
         {
@@ -114,9 +120,10 @@ namespace U8Co
             return kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单";
         }
 
-        static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra)
+        static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra, SaleOutJoint joint)
         {
-            return head.Count > 0 || lines.Length > 0 || extra.Count > 0;
+            // unverify：只给了与现在相同的单号也要弃审（不能当成没有修改直接返回）。
+            return head.Count > 0 || lines.Length > 0 || extra.Count > 0 || joint.DispatchId > 0 || joint.Unverify;
         }
 
         // 改单号只收来源为发货单的销售出库单（来源库存的走 StockEdit，不经 CodeKeep）。
@@ -229,7 +236,14 @@ namespace U8Co
                 SrcGuard guard = GuardOf(ctx, req, plan);
                 at.Before = CodeKeep.Before(req.Keep, guard.Before);
                 at.After = CodeKeep.After(ctx.Item, req.Keep, AfterOf(ctx, req, guard));
-                StockCall.RunAt(ctx, co, at);
+                if (req.Joint != null && req.Joint.Active)
+                {
+                    RunJoint(ctx, co, req, at, loaded.Head);
+                }
+                else
+                {
+                    StockCall.RunAt(ctx, co, at);
+                }
                 return AfterSaved(ctx, req.Kind, req.Id);
             }
             finally
@@ -246,15 +260,16 @@ namespace U8Co
         static StockCheck AfterOf(WorkContext ctx, EditReq req, SrcGuard guard)
         {
             StockCheck after = guard.After;
-            if (req.Pins == null)
+            WorkItem item = ctx.Item;
+            if (req.Pins == null && req.Date == null)
             {
                 return after;
             }
-            WorkItem item = ctx.Item;
             return delegate(object conn)
             {
                 SalePins.Settle(conn, item, req.Pins, req.Id, null);
                 after(conn);
+                RequireDate(conn, item, req);
             };
         }
 
@@ -292,6 +307,12 @@ namespace U8Co
             public SalePins Pins;
             // 改单号（来源为发货单的销售出库单）；没有时 null。
             public CodeKeepAsk Keep;
+            // 来源为发货单的销售出库单：复合修改参数（StockEditSrcJoint）、原已审核且要重新审核、新出库日期（没改为 null）。
+            public SaleOutJoint Joint;
+            public bool Audited;
+            public string Date;
+            // 发货单新日期（dispatch.ddate 与现日期不同；不改为 null），在出库单之前那一步改。
+            public string DispDate;
         }
     }
 }

@@ -11,16 +11,19 @@ from __future__ import annotations
 import json
 import sys
 
-from u8co_api.co_access import ACCESS, READ, STATS, WRITE, access_of
+from u8co_api.co_access import ACCESS, ACCOUNT_OPS, READ, STATS, WRITE, access_of
 from u8co_api.co_ic_core import FANOUT_ACTIONS
 from u8co_api.co_meta import META_ACTION
+from u8co_api.co_models_parity_profile import SETTINGS_FP_SUMMARY
 from u8co_api.co_routes import POST_ROUTES
+from u8co_api.co_routes_parity_profile import SETTINGS_FP_ACTION
 
 PREFIX = "/v1/co/"
 # GET 路由不在 POST 路由表里：(route, action, summary)。
 GET_ROUTES = (
     ("health", "co:health", "CO 桥健康检查"),
     ("meta", META_ACTION, "字段元数据"),
+    ("meta/settings_fingerprint", SETTINGS_FP_ACTION, SETTINGS_FP_SUMMARY),
 )
 
 
@@ -31,8 +34,8 @@ def _in_mcp(action: str) -> bool:
 def mcp_excluded() -> set[str]:
     """注册了但不进 MCP 目录的路由名（多账套路由，以及读、写以外级别的路由）。"""
     found = {route.path.removeprefix(PREFIX) for route in POST_ROUTES if not _in_mcp(route.action)}
-    # 调用统计（GET，不在 POST 路由表里）只给运维用。
-    return found | {action.removeprefix("co:") for action, level in ACCESS.items() if level == STATS}
+    # 调用统计与测试账套维护（GET，不在 POST 路由表里）只给运维用。
+    return found | {action.removeprefix("co:") for action, level in ACCESS.items() if level in (STATS, ACCOUNT_OPS)}
 
 
 def catalog() -> list[dict[str, str]]:

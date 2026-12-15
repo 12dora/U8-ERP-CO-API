@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import unicodedata
 from decimal import Decimal
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_dry import DryRunFlag
 
 _FORBID = ConfigDict(extra="forbid")
@@ -130,7 +130,7 @@ def _total(lines: list[ProcLineIn]) -> Decimal:
 
 
 class CoArapTransferIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="AR 应收冲应付（9I），AP 应付冲应收（9J）；也是登录子系统")
+    flag: ArapFlag = Field(..., description="AR 应收冲应付（9I），AP 应付冲应收（9J）；也是登录子系统")
     customer: str = Field(..., min_length=1, max_length=_PARTNER_MAX, description="客户编码")
     vendor: str = Field(..., min_length=1, max_length=_PARTNER_MAX, description="供应商编码")
     currency: str | None = Field(None, min_length=1, max_length=20, description="币种名称；省略为本位币")
@@ -170,7 +170,7 @@ class CoArapTransferIn(CoAuth):
 class CoArapMergeIn(CoAuth):
     # from 是 Python 关键字：字段名 from_，请求和转给桥的键都是 from。
     model_config = ConfigDict(serialize_by_alias=True)
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     from_: str = Field(..., alias="from", min_length=1, max_length=_PARTNER_MAX, description="并出的客户（供应商）编码")
     to: str = Field(
         ..., min_length=1, max_length=_PARTNER_MAX, description="并入的客户（供应商）编码，不能与 from 相同"
@@ -207,7 +207,7 @@ class CoArapMergeIn(CoAuth):
 
 
 class CoArapRedOffsetIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     partner: str = Field(..., min_length=1, max_length=_PARTNER_MAX, description="客户（AR）或供应商（AP）编码")
     currency: str | None = Field(None, min_length=1, max_length=20, description="币种名称；省略为本位币")
     red: list[ProcLineIn] = Field(

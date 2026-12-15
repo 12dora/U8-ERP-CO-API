@@ -75,6 +75,8 @@ namespace U8Co
             AuditLogCompressionSelfTest.Run();
             // 兼容性自检：差异与状态规则、引用清单、配置、命令行、健康检查字段、状态 JSON、探测队列（CompatSelfTest）。
             CompatSelfTest.Run();
+            // 账套维护：范围解析、配置校验、结构性保护、计划构造、UFSystem SQL 过滤断言、指纹比对、任务中断恢复（AccountOpsSelfTest）。
+            AccountOpsSelfTest.Run();
             MoCreateSelfTest.Run();
             MoGenSelfTest.Run();
             MoUpdateSelfTest.Run();
@@ -89,8 +91,9 @@ namespace U8Co
             QmRejSelfTest.Run();
             // 采购入库参照来料不良品处理单（StockGenRejSelfTest）。
             StockGenRejSelfTest.Run();
-            // 红字销售出库参照退货单（StockGenSaleRedSelfTest）。
+            // 红字销售出库参照退货单（StockGenSaleRedSelfTest）与事务内库存 DOM 装载（StockDomLoadSelfTest）。
             StockGen.SaleRedSelfTest();
+            StockDomLoadSelfTest.Run();
             ArcPartnerSelfTest.Run();
             // 原因码档案（ArcReasonSelfTest）。
             ArcReasonSelfTest.Run();
@@ -118,11 +121,25 @@ namespace U8Co
             SaleInvSourcesSelfTest.Run();
             // 蓝字发票表体价税合计 isum 与表头扩展自定义项 chdefineN（SaleInvSumSelfTest）。
             SaleInvSumSelfTest.Run();
+            // 蓝字发票并入已开票退货单行与多来源退货单红字发票（SaleInvMixedSelfTest）。
+            SaleInvMixedSelfTest.Run();
+            // 发货单与销售发票的表头立账字段（SaleCreditSelfTest）。
+            SaleCreditSelfTest.Run();
+            // 销售发票关联销售出库行与本单位开户银行缺省（SaleOutLinkSelfTest）。
+            SaleOutLinkSelfTest.Run();
+            // 销售单据新增的 U8 元数据缺省与单元格联动（SaleCardDefaultsSelfTest）。
+            SaleCardDefaultsSelfTest.Run();
+            // 销售单据写后一致性校验规则、逃生阀与只读路由（SaleParitySelfTest）。
+            SaleParitySelfTest.Run();
+            // U8 设置指纹与单据画像（SettingsFingerprintSelfTest、SaleParityProfileSelfTest）。
+            SettingsFingerprintSelfTest.Run();
+            SaleParityProfileSelfTest.Run();
             // 发货单参照订单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine，SaleDispPinsSelfTest）。
             SaleDispPinsSelfTest.Run();
             SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
             SaleOutEditPinsSelfTest.Run();  // 销售出库单修改的表头扩展自定义项 chdefineN（rdrecord32_extradefine）
             CodeKeepSelfTest.Run();  // 修改时改单号：销售出库单 ccode、发货单 cdlcode（CodeKeep）
+            SaleOutJointSelfTest.Run();  // 销售出库单复合修改的 dispatch、reverify（SaleOutJointReq）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();
             // 写闸门与写入策略（RunWritePolicy）。
@@ -185,6 +202,8 @@ namespace U8Co
             ArapVoucherMergeSelfTest.Run();
             // 制单与 U8 制单逐列一致：ccodecontrol、bvouchmoneyhold、iprice、isignseq，防重复制单的 coutid（ArapVoucherParitySelfTest）。
             ArapVoucherParitySelfTest.Run();
+            // 制单回写应收明细：往来分录的科目、项目，按「制单时回写摘要」回写摘要（ArapVoucherFillSelfTest）。
+            ArapVoucherFillSelfTest.Run();
             // 凭证重做 arap/voucher/redo：请求、登记、预演不导入、补回的分录归属与语句、不变量、改过的判断（ArapVoucherRedoSelfTest）。
             ArapVoucherRedoSelfTest.Run();
             // 凭证重做沿用现在的科目 / 摘要、中断状态的识别、往来分录核对、导入前能否补回（ArapVoucherRedoKeepSelfTest）。
@@ -266,6 +285,8 @@ namespace U8Co
             WritePolicyMonthSelfTest.Run();
             // 写入限额与许可保护（WriteQuotaSelfTest）。
             WriteQuotaSelfTest.Run();
+            // 组合写入：环境钩子、非组合路径不变性、引用解析、配置上限、登记表不变量、请求校验、配额（ComposeSelfTest）。
+            ComposeSelfTest.Run();
         }
 
         // 单据（采购结算、调整单、退货申请、红冲、到货单关闭、固定资产）与经营管理报表的自检（从 Run 拆出，控制函数长度）。

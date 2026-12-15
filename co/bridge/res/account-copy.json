@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "markerTable": "u8co_test_account",
+  "markerVersion": 2,
+  "coreTables": [
+    {
+      "table": "UA_Account",
+      "accColumn": "cAcc_Id",
+      "columnRoles": {
+        "name": "cAcc_Name",
+        "path": "cAcc_Path"
+      },
+      "columns": [
+        "iSysID",
+        "cAcc_Id",
+        "cAcc_Name",
+        "cAcc_Path",
+        "iYear",
+        "iMonth",
+        "cAcc_Master",
+        "cCurCode",
+        "cCurName",
+        "cUnitName",
+        "cUnitAbbre",
+        "cUnitAddr",
+        "cUnitZap",
+        "cUnitTel",
+        "cUnitFax",
+        "cUnitEMail",
+        "cUnitTaxNo",
+        "cUnitLP",
+        "cFinKind",
+        "cFinType",
+        "cEntType",
+        "cTradeKind",
+        "cIsCompanyVer",
+        "cDomain",
+        "cOrgCode",
+        "cUnitNameEn",
+        "cUnitAddress1En",
+        "cUnitAddress2En",
+        "cUnitAddress3En",
+        "cUnitAddress4En",
+        "cCustomCode",
+        "cPortCode",
+        "cCustomBrokerCode",
+        "cDescription",
+        "cIndustryCode",
+        "bIM",
+        "bIntelligentInput",
+        "cESpaceID"
+      ]
+    },
+    {
+      "table": "UA_AccountDatabase",
+      "accColumn": "cAcc_Id",
+      "columnRoles": {
+        "beginYear": "iBeginYear",
+        "endYear": "iEndYear",
+        "database": "cDatabase"
+      },
+      "columns": [
+        "cAcc_Id",
+        "iBeginYear",
+        "iEndYear",
+        "cDatabase"
+      ]
+    },
+    {
+      "table": "UA_Period",
+      "accColumn": "cAcc_Id",
+      "columns": [
+        "cAcc_Id",
+        "iYear",
+        "iId",
+        "dBegin",
+        "dEnd",
+        "bIsDelete"
+      ]
+    },
+    {
+      "table": "UA_Account_sub",
+      "accColumn": "cAcc_Id",
+      "excludeColumn": "cSub_Id",
+      "excludeValues": [
+        "PP"
+      ],
+      "columns": [
+        "cAcc_Id",
+        "iYear",
+        "cSub_Id",
+        "bIsDelete",
+        "bClosing",
+        "iModiPeri",
+        "dSubSysUsed",
+        "cUser_Id",
+        "dSubOriDate"
+      ]
+    },
+    {
+      "table": "UA_Identity",
+      "accColumn": "cAcc_Id",
+      "columnRoles": {
+        "vouchType": "cVouchType",
+        "fatherId": "iFatherId",
+        "childId": "iChildId"
+      },
+      "columns": [
+        "cAcc_Id",
+        "cVouchType",
+        "iFatherId",
+        "iChildId"
+      ]
+    },
+    {
+      "table": "UA_HoldAuth",
+      "accColumn": "cAcc_Id",
+      "userColumn": "cUser_Id",
+      "batched": true,
+      "columns": [
+        "cAcc_Id",
+        "iYear",
+        "cUser_Id",
+        "cAuth_Id",
+        "iIsUser",
+        "csub_id",
+        "cAuthType",
+        "cRepellent",
+        "cRepellentModule",
+        "cNotRepellent"
+      ]
+    }
+  ],
+  "coreDeleteOrder": [
+    "UA_HoldAuth",
+    "UA_Identity",
+    "UA_Account_sub",
+    "UA_Period",
+    "UA_AccountDatabase",
+    "UA_Account"
+  ],
+  "runtimeTables": [
+    {
+      "table": "UA_Message",
+      "accColumn": "Account"
+    },
+    {
+      "table": "UA_SupAuths",
+      "accColumn": "cAcc_ID"
+    },
+    {
+      "table": "ua_Task_Common",
+      "accColumn": "cAcc_Id"
+    },
+    {
+      "table": "UA_UserExtendAuth",
+      "accColumn": "cAcc_ID"
+    },
+    {
+      "table": "UA_FlowItems",
+      "accColumn": "cAccId"
+    },
+    {
+      "table": "UA_FlowLines",
+      "accColumn": "cAccId"
+    },
+    {
+      "table": "UA_Log",
+      "accColumn": "cAcc_Id",
+      "batched": true
+    }
+  ],
+  "naming": {
+    "dataDbPattern": "UFDATA_{acc}_{year}",
+    "metaDbPattern": "UFMeta_{acc}",
+    "dataDirPattern": "ZT{acc}\\{year}",
+    "dataFileBase": "ufdata",
+    "metaFileBase": "UFMeta",
+    "primaryDataExt": ".mdf",
+    "secondaryDataExt": ".ndf",
+    "logExt": ".ldf",
+    "defaultLaneSnapshotMarker": "_u8co_e2e",
+    "defaultLaneDirPattern": "u8co-e2e-{acc}",
+    "defaultLaneSessionFile": "session.json",
+    "defaultNameTemplate": "{prefix}{target} {sourceName}",
+    "accountNameMaxLength": 40
+  }
+}

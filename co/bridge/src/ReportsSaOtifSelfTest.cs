@@ -129,6 +129,8 @@ namespace U8Co
             p.Operator = "op001";
             p.On.Add(PermObj.Customer);
             p.On.Add(PermObj.Inventory);
+            p.SetOption(PermModuleOptions.SA, PermObj.Customer, true);
+            p.SetOption(PermModuleOptions.SA, PermObj.Inventory, true);
             p.Codes[PermObj.Customer] = new HashSet<string>(new string[] { "C900001" }, StringComparer.OrdinalIgnoreCase);
             p.Codes[PermObj.Inventory] = new HashSet<string>(new string[] { "A0001" }, StringComparer.OrdinalIgnoreCase);
             SaOtifArgs a = ReportsSaOtif.Parse(With("customer", new object[] { "C900002" }));

@@ -12,12 +12,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from u8co_api.co_bridge import COMPOSE_API_PATH, clean_step_path
 from u8co_api.errors import ApiError, FieldValueError, default_hint, is_retryable
 
 _AUTH = {"WWW-Authenticate": "Bearer"}
 _SEGMENT = re.compile(r"[A-Za-z0-9_\-]+")
 _FIELD_MAX = 200
-_BARE_QUERY = frozenset({"fields", "compact"})
+_BARE_QUERY = frozenset({"fields", "compact", "dry_run"})
 _REASON_MAX = 500
 _CONTROL = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
 UNEXPECTED_MESSAGE = "服务器内部错误"
@@ -73,6 +74,12 @@ def api_error_detail(exc: ApiError) -> dict:
     detail = _detail(exc.status, exc.code, exc.message, exc.field, exc.hint)
     if exc.detail and ((400 <= exc.status < 500 and exc.status != 401) or exc.code == "outcome_unknown"):
         detail["detail"] = exc.detail
+    if exc.step is not None:
+        detail["step"] = exc.step
+    if exc.path:
+        detail["path"] = exc.path
+    if exc.rolled_back is not None:
+        detail["rolled_back"] = exc.rolled_back
     return detail
 
 
@@ -147,15 +154,49 @@ async def _api_error(request, exc: ApiError) -> UnicodeJSONResponse:
 
 async def _validation(request, exc: RequestValidationError) -> UnicodeJSONResponse:
     errors = list(exc.errors())
-    named = _field_error(errors)
+    named = field_error(errors)
     if named is not None:
-        return _body(request, 400, _detail(400, "bad_request", f"请求参数无效：{named}", named.field))
-    field = validation_field(errors)
-    message = f"请求参数无效：{field}" if field else "请求参数无效"
-    return _body(request, 400, _detail(400, "bad_request", message, field))
+        detail = _detail(400, "bad_request", f"请求参数无效：{named}", named.field)
+    else:
+        field = validation_field(errors)
+        message = f"请求参数无效：{field}" if field else "请求参数无效"
+        detail = _detail(400, "bad_request", message, field)
+    if request.url.path == COMPOSE_API_PATH:
+        _attach_validation_step(detail, errors, exc.body)
+    return _body(request, 400, detail)
 
 
-def _field_error(errors: list) -> FieldValueError | None:
+def _attach_validation_step(detail: dict, errors: list, body: object) -> None:
+    """复合写入的 Pydantic 形状错误能定位到某一步时，补上 step 与 path。"""
+    if not errors or not isinstance(errors[0], dict):
+        return
+    loc = errors[0].get("loc")
+    if not isinstance(loc, (list, tuple)):
+        return
+    parts = list(loc[1:]) if loc and loc[0] == "body" else list(loc)
+    if len(parts) < 2 or parts[0] != "steps":
+        return
+    index = parts[1]
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        return
+    detail["step"] = index
+    step_path = _step_path_from_body(body, index)
+    if step_path:
+        detail["path"] = step_path
+
+
+def _step_path_from_body(body: object, index: int) -> str | None:
+    if not isinstance(body, dict):
+        return None
+    steps = body.get("steps")
+    if not isinstance(steps, list) or index >= len(steps):
+        return None
+    step = steps[index]
+    raw = step.get("path") if isinstance(step, dict) else None
+    return clean_step_path(raw)
+
+
+def field_error(errors: list) -> FieldValueError | None:
     """模型级校验抛的 FieldValueError（第一条）：loc 只到模型，字段路径在异常里。"""
     first = errors[0] if errors and isinstance(errors[0], dict) else {}
     ctx = first.get("ctx")

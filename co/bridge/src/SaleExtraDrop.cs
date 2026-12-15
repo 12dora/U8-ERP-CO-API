@@ -11,6 +11,7 @@ namespace U8Co
     {
         internal string[] Table;
         internal int Id;
+        internal bool HasHead = true;
         internal List<int> Lines = new List<int>();
 
         // Delete 之前（事务里）。类型不在 SaleExtraRead.Tables 里返回 null。
@@ -36,10 +37,51 @@ namespace U8Co
             return drop;
         }
 
+        // 仅当该单据实际存在表头或表体扩展自定义项行时捕获（红字发票删除用，避免对无扩展行的旧红票执行额外 DELETE）。
+        internal static SaleExtraDrop CaptureIfPresent(object conn, string kindName, int id)
+        {
+            string[] t = SaleExtraRead.FindName(kindName);
+            if (t == null || id <= 0)
+            {
+                return null;
+            }
+            bool hasHead = SaleExtraRead.Exists(conn, t[1]) && Rows.Scalar(conn, HeadExistsSql(t), new object[] { id }) != null;
+            List<int> lines = PresentLines(conn, t, id);
+            if (!hasHead && lines.Count == 0)
+            {
+                return null;
+            }
+            SaleExtraDrop drop = new SaleExtraDrop();
+            drop.Table = t;
+            drop.Id = id;
+            drop.HasHead = hasHead;
+            drop.Lines = lines;
+            return drop;
+        }
+
+        static List<int> PresentLines(object conn, string[] t, int id)
+        {
+            List<int> found = new List<int>();
+            if (!SaleExtraRead.Exists(conn, t[4]))
+            {
+                return found;
+            }
+            List<Dictionary<string, object>> rows = Rows.Query(conn, PresentLinesSql(t), new object[] { id }, 5000);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int line = CoRows.AsId(CoRows.Col(rows[i], t[5]));
+                if (line > 0)
+                {
+                    found.Add(line);
+                }
+            }
+            return found;
+        }
+
         // Delete 成功之后、提交之前（同一事务）。
         internal void Run(object conn)
         {
-            if (SaleExtraRead.Exists(conn, Table[1]))
+            if (HasHead && SaleExtraRead.Exists(conn, Table[1]))
             {
                 GlSql.Exec(conn, HeadSql(Table), new object[] { Id });
             }
@@ -57,6 +99,17 @@ namespace U8Co
         internal static string LinesSql(string[] t)
         {
             return "SELECT " + Q(t[5]) + " FROM " + Q(t[3]) + " WHERE " + Q(t[6]) + "=?";
+        }
+
+        internal static string HeadExistsSql(string[] t)
+        {
+            return "SELECT TOP 1 1 FROM " + Q(t[1]) + " WHERE " + Q(t[2]) + "=?";
+        }
+
+        internal static string PresentLinesSql(string[] t)
+        {
+            return "SELECT e." + Q(t[5]) + " FROM " + Q(t[4]) + " e INNER JOIN " + Q(t[3])
+                + " b ON b." + Q(t[5]) + "=e." + Q(t[5]) + " WHERE b." + Q(t[6]) + "=?";
         }
 
         internal static string HeadSql(string[] t)

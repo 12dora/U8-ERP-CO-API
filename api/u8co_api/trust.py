@@ -57,6 +57,7 @@ _KEYS = frozenset(
         "on_behalf_header",
         "operators",
         "stats",
+        "account_ops",
     }
 )
 _OPERATOR_KEYS = ("allow", "deny")
@@ -124,6 +125,8 @@ class TrustEntry:
     operators: OperatorRule | None = None
     # 能否查调用统计（stats/*）。只能在信任配置里打开。
     stats: bool = False
+    # 能否调用账套维护路由（accounts/*）。只能在信任配置里打开，令牌声明不能授予。
+    account_ops: bool = False
 
     @property
     def key_source(self) -> KeySource:
@@ -214,6 +217,7 @@ def parse_entry(item: object) -> TrustEntry:
         on_behalf_header=_bool(item, "on_behalf_header", name),
         operators=_operators(item.get("operators"), name),
         stats=_bool(item, "stats", name),
+        account_ops=_bool(item, "account_ops", name),
     )
     _check(entry)
     return entry

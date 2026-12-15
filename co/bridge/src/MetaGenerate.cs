@@ -9,9 +9,13 @@ namespace U8Co
     {
         internal static Dictionary<string, object> Of(string target, string source)
         {
-            // 红字销售发票参照退货单，lines 可省（SaleGen.RedInvoice）。
-            // 红冲蓝字销售发票同样（SaleGen.BlueRedInvoice）。
-            if (target == "sale_invoice" && (source == SaleReturn.KindName || source == SaleGen.BlueSourceName))
+            // 红字销售发票参照退货单：lines 可省，另收表头 chdefineN 与表体 cbdefineN（SaleGen.RedInvoice）。
+            if (target == "sale_invoice" && source == SaleReturn.KindName)
+            {
+                return SaleGen.MetaRedReturnInvoice();
+            }
+            // 红冲蓝字销售发票：lines 可省，不收扩展自定义项（SaleGen.BlueRedInvoice）。
+            if (target == "sale_invoice" && source == SaleGen.BlueSourceName)
             {
                 return SaleGen.MetaRedInvoice();
             }

@@ -43,12 +43,13 @@ def _ask(voucher: str = _AR, **extra) -> dict:
 
 
 def test_arap_registry_is_closed() -> None:
-    assert ARAP_OPS == ("writeoff", "voucher", "writeoff_cancel", "voucher_redo")
+    assert ARAP_OPS == ("writeoff", "voucher", "writeoff_cancel", "voucher_redo", "voucher_delete")
     assert ARAP_VOUCHERS == (_AR, _AP)
     assert caller_allowed("arap", "writeoff")
     assert caller_allowed("arap", "voucher")
     assert caller_allowed("arap", "writeoff_cancel")
     assert caller_allowed("arap", "voucher_redo")
+    assert caller_allowed("arap", "voucher_delete")
     assert not caller_allowed("arap", "voucher/delete")
 
 

@@ -16,6 +16,7 @@ from u8co_api.write_class import RULES, classify
 _PATH = "/v1/co/arap/voucher/redo"
 _PZ = "AR0000000004751"
 _HASH = "a" * 64
+_AFTER_HASH = "b" * 64
 
 
 def _redo(**extra) -> dict:
@@ -48,7 +49,7 @@ def test_redo_omits_optional_fields_and_keeps_bridge_extras() -> None:
     path, payload = fake.calls[-1]
     assert path == "/v1/arap/voucher/redo"
     assert "digest" not in payload and "income_accounts" not in payload and "expect" not in payload
-    assert "repair" not in payload
+    assert "repair" not in payload and "rebuild" not in payload
     body = ok.json()
     assert (body["pz_id"], body["voucher"]["no"], body["voucher"]["pz_id"]) == (_PZ, 172, _PZ)
     assert [row["inid"] for row in body["after"]] == [1, 2]
@@ -105,6 +106,13 @@ def test_redo_dry_run_reaches_the_bridge_and_keeps_the_diff() -> None:
         _redo(repair=True, digest="销售"),
         _redo(repair=True, income_accounts={"101": "600101"}),
         _redo(repair=True, expect={"rows_hash": _HASH}),
+        _redo(repair=True, rebuild=True),
+        _redo(rebuild="yes"),
+        _redo(rebuild=True),
+        _redo(rebuild=True, digest="销售"),
+        _redo(rebuild=True, expect={"rows_hash": _HASH}),
+        _redo(rebuild=True, expect={"rows_hash": _HASH, "after_hash": "bad"}),
+        _redo(expect={"rows_hash": _HASH, "after_hash": _AFTER_HASH}),
     ),
 )
 def test_redo_rejects_bad_bodies_before_the_bridge(body: dict) -> None:
@@ -150,3 +158,41 @@ def test_redo_gate_refusal_keeps_the_read_only_view() -> None:
     assert denied.status_code == 409, denied.text
     error = denied.json()["error"]
     assert (error["code"], error["detail"]) == ("state_mismatch", view)
+
+
+def test_redo_repair_conflict_keeps_legacy_message_without_rebuild() -> None:
+    legacy = "请求参数无效：repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect"
+    fake = FakeBridge()
+    for extra in (
+        {"digest": "销售"},
+        {"income_accounts": {"101": "600101"}},
+        {"line_digests": {"101": "销售"}},
+        {"expect": {"rows_hash": _HASH}},
+    ):
+        denied = _client(fake).post(_PATH, json=_redo(repair=True, **extra))
+        assert denied.status_code == 400, denied.text
+        err = denied.json()["error"]
+        assert err["field"] == "repair" and err["message"] == legacy
+        assert "rebuild" not in err["message"]
+    both = _client(fake).post(_PATH, json=_redo(repair=True, rebuild=True))
+    assert both.status_code == 400, both.text
+    assert both.json()["error"]["field"] == "repair"
+    assert both.json()["error"]["message"] == "请求参数无效：repair 不能与 rebuild 同给"
+    assert fake.calls == []
+
+
+def test_redo_rebuild_allows_dry_run_without_expect_and_forwards_apply_with_expect() -> None:
+    fake = FakeBridge()
+    dry = _client(fake).post(_PATH, json=_redo(rebuild=True, dry_run=True))
+    assert dry.status_code == 200, dry.text
+    assert fake.calls[-1][1]["rebuild"] is True and fake.calls[-1][1]["dry_run"] is True
+    assert "expect" not in fake.calls[-1][1]
+    assert dry.json()["rebuild"] is True
+    with _Up() as server:
+        client = _wired(server.base_url)
+        ok = client.post(_PATH, json=_redo(rebuild=True, expect={"rows_hash": _HASH, "after_hash": _AFTER_HASH}))
+        assert ok.status_code == 200, ok.text
+        sent = json.loads(server.httpd.hits[-1][2])
+    assert set(sent) == _sealed("flag", "type", "pz_id", "rebuild", "expect", "caller", "caller_trust")
+    assert sent["rebuild"] is True and sent["expect"] == {"rows_hash": _HASH, "after_hash": _AFTER_HASH}
+    assert ok.json()["rebuild"] is True

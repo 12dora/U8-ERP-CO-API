@@ -19,7 +19,7 @@ namespace U8Co
 
         static PermRule SettleWrite(string key, string title, string auth)
         {
-            return R(key, title, A(auth), PermObj.H(PermObj.Vendor, "cVenCode"),
+            return RM(PermModuleOptions.PU, key, title, A(auth), PermObj.H(PermObj.Vendor, "cVenCode"),
                 PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
                 PermObj.Opt(PermObj.PurchaseType, "cPTCode"), PermObj.H(PermObj.Inventory, "cInvCode"),
                 PermObj.Opt(PermObj.Warehouse, "cWhCode"));

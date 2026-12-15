@@ -53,7 +53,10 @@ namespace U8Co
             // 凭证整理（登录前 RequestsGlNet.GlTestGate、入队后 GlCompact）、总账选项修改（登录前 ApplyGlOptions、入队后 GlOptions）。
             new string[] { GlCompactReq.Path, "gl", GlCompactReq.TestOnly },
             new string[] { GlFxReq.Path, "gl", GlFxReq.TestOnly },
-            new string[] { GlOptionsReq.Path, "gl", GlOptionsReq.TestOnly }
+            new string[] { GlOptionsReq.Path, "gl", GlOptionsReq.TestOnly },
+            // 组合写入测试专用步骤（仅可作为 /u8co/v1/transactions 的步骤，不作为独立路由）。
+            new string[] { ComposeTestSteps.ProbePath, ComposeTestSteps.AuditType, ComposeTestSteps.ProbeText },
+            new string[] { ComposeTestSteps.FailPath, ComposeTestSteps.AuditType, ComposeTestSteps.FailText }
         };
 
         public static void Run()
@@ -80,6 +83,12 @@ namespace U8Co
                 if (!WriteGate.IsWrite(routes[i]))
                 {
                     Expect("read not classified " + routes[i], WriteClass.Of(routes[i], Body("sale_order", "verify")) == null);
+                    continue;
+                }
+                if (routes[i] == ComposeReq.Path)
+                {
+                    // 组合写入没有独立的 (type, op)，其写入策略与只读例外为各步骤的与（AND），这里显式豁免单路由规则覆盖检查。
+                    Expect("compose not classified", WriteClass.Of(routes[i], Body("sale_order", "verify")) == null);
                     continue;
                 }
                 writes++;
@@ -123,7 +132,7 @@ namespace U8Co
             Is("archive delete", Requests.ArcRoot + "delete", Body(null, null), "archives", "delete");
             Is("writeoff", Requests.WriteoffPath, Body(null, null), "arap", "writeoff");
             Is("writeoff cancel", Requests.WriteoffCancelPath, Body(null, null), "arap", "writeoff_cancel");
-            Is("arap voucher delete", Requests.ArapVoucherDropPath, Body(null, null), "arap", "other");
+            Is("arap voucher delete", Requests.ArapVoucherDropPath, Body(null, null), "arap", "voucher_delete");
             Is("arap voucher", Requests.ArapVoucherPath, Body("sale_invoice", null), "arap", "voucher");
             Is("transfer", Requests.TransferPath, Body(null, null), "arap", "process");
             Is("notes process", NotesProcReq.Path, Body(null, null), "notes", "process");
@@ -250,6 +259,19 @@ namespace U8Co
             Expect("amount rate overflow", !info.Amount.HasValue && info.AmountBad);
         }
 
+        // 组合写入的测试步骤（只在组合里、只在测试账套）：type 固定、原文非空。
+        static bool CheckComposeSite(string[] site, string name, HashSet<string> listed)
+        {
+            if (!ComposeTestSteps.IsTestStepPath(site[0]))
+            {
+                return false;
+            }
+            Expect(name, site[1] == ComposeTestSteps.AuditType && !string.IsNullOrEmpty(site[2]));
+            TestAccountGateSelfTest.Check(name, site[2]);
+            listed.Add(site[0]);
+            return true;
+        }
+
         // 登记表的每行：路由是写路由、分类的 type 与登记一致、op 合法、原文非空；期初 / 结账 / 存货核算三族的写路由全在表里。
         static void CheckTestOnlySites()
         {
@@ -257,9 +279,13 @@ namespace U8Co
             for (int i = 0; i < TestOnlySites.Length; i++)
             {
                 string[] site = TestOnlySites[i];
+                string name = "test-only site " + site[0] + " " + site[1];
+                if (CheckComposeSite(site, name, listed))
+                {
+                    continue;
+                }
                 bool voucher = site[0].StartsWith("/u8co/v1/vouchers/", StringComparison.Ordinal);
                 WriteRequestInfo info = WriteClass.Of(site[0], Body(voucher ? site[1] : null, null));
-                string name = "test-only site " + site[0] + " " + site[1];
                 Expect(name, info != null && info.Type == site[1] && WriteClass.IsOp(info.Op) && !string.IsNullOrEmpty(site[2]));
                 // 每个调用点的原文：开关关闭（缺省）时 feature_disabled，打开后才轮到测试账套名单。
                 TestAccountGateSelfTest.Check(name, site[2]);

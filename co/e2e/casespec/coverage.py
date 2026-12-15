@@ -121,6 +121,8 @@ TAX_FIX = ("voucher-tax-fix",)
 CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-", "recode-")
 # 按显示模板读取单据（vouchers/view）、显示模板结构（meta/view）。
 VIEW = ("voucher-view", "meta-view")
+# 组合写入（/u8co/v1/transactions）：CRM 组合链路正负例。
+COMPOSE = ("compose-",)
 
 _SRC = "co/bridge/src/"
 
@@ -132,6 +134,7 @@ _BRIDGE = (
     # 写预演：模式表、预演映像（DryRunModes / Preview / Rows / Value …）只在预演时起作用，跑预演用例；
     # 每次写都经过的 DryRun.cs / DryRunReq.cs / DryRunRun.cs 在 _INFRA 里全跑。各业务的预演文件另跑该业务。放在业务前缀之前。
     ("DryRun*.cs", DRY),
+    ("Compose*.cs", COMPOSE),
     ("MetaDryRun*.cs", DRY + META),
     ("GlDry*.cs", DRY + GL),
     ("EaiDistribute*.cs", ARC + STOCK),  # EAI 分发器（库存期初导入、汇率与供应商联系人新增）
@@ -182,6 +185,7 @@ _BRIDGE = (
     ("VoucherView*.cs", VIEW),  # 按显示模板读取单据
     ("PurchaseChange*.cs", CHANGE + PU),  # 采购订单变更的数量下限（在 Pu*.cs 之前）
     ("SaleChange*.cs", CHANGE + SALE),  # 销售变更闸门（在 Sale*.cs 之前）
+    ("SaleParityProfile*.cs", SALE),  # 单据画像 meta/parity_profile：按生单路径统计发货单、销售发票的列来源（在 Sale*.cs 之前）
     # 无来源发货单、先开票发票、到货单、材料出库单；名单也给 meta。无来源销售出库单也从 SrcLess.TryCreate 进。
     ("SrcLess*.cs", SALE + PU + MFG + META + ("dry-sale-out-nosrc",)),
     ("StockGenSale*.cs", STOCK + SALE),  # 销售出库参照发货单（含批量）
@@ -241,6 +245,10 @@ _BRIDGE = (
     ("Idem*.cs", IDEM),
     ("Meta*.cs", META),
     ("License*.cs", ("health",) + META),
+    ("SettingsFingerprint*.cs", ("health",) + META),  # 账套设置指纹 meta/settings_fingerprint（只读，不登录；自检在启动自检里）
+    ("AccConnStore.cs", ("health",) + META),  # 账套只读连接串缓存：登录时记录，设置指纹与账套维护按它连库
+    ("SqlLexer.cs", SALE),  # 共享 SQL 词法器（SaleCardDefaultsSql 与 AccountSqlGuard 共用）
+    ("Account*.cs", ("health",)),  # 测试账套维护（独立维护类，离线由 --selftest 与 API 单测覆盖）
     ("Uap*.cs", ("report-uap",)),  # 通用报表 reports/uap/*；PermRegistryUap.cs 归 _INFRA 的 Perm*.cs
     ("SigTableUap.cs", ("health", "report-uap") + META + COMPAT),  # 通用报表用到的组件签名
     ("Sig*.cs", ("health",) + META + COMPAT),  # COM 签名自检，结果在 meta 的 features 里，兼容性自检把它并进 signatures 范围
@@ -283,6 +291,9 @@ _CLIENT = (
     ("co/client/u8co_change.py", CHANGE),  # 已审核单据变更（e2e 直接拼正文）
     ("co/client/u8co_idem.py", DRY + IDEM),  # 写路由表 WRITE_ROUTES：client.call 的预演、client.keyed 都按它
     ("co/client/u8co_idem_status.py", IDEM),  # idempotency_status（e2e 直接拼正文）
+    ("co/client/u8co_accounts.py", NONE),  # 测试账套维护客户端（经 u8co-api，e2e 不用）
+    ("co/client/u8co_api_http.py", NONE),  # 调 u8co-api 的公共 HTTP 原语（stats/accounts 用，e2e 不用）
+    ("co/client/u8co_compose.py", COMPOSE),  # 复合写入客户端（transactions / compose_ref）
 )
 
 _API = (
@@ -342,6 +353,8 @@ _API = (
     ("api/u8co_api/co_models_notes_*.py", NOTES),  # 票据登记、读取、处理
     ("api/u8co_api/co_routes_notes_*.py", NOTES),
     ("api/u8co_api/co_models_arap_bad.py", BAD_DEBT + ARAP),  # 坏账
+    ("api/u8co_api/co_models_accounts.py", NONE),  # 测试账套维护模型（e2e 不经过 API）
+    ("api/u8co_api/co_routes_accounts.py", NONE),  # 测试账套维护路由（e2e 不经过 API）
 )
 
 _DOCS = (
@@ -355,6 +368,7 @@ _DOCS = (
     ("scripts/docs/*", NONE),
     ("api/tests/*", NONE),
     ("co/e2e/tests/*", NONE), ("co/e2e/reconcile*", NONE),  # 对账命令不在回归里
+    ("co/e2e/settings_watch*", NONE), ("co/e2e/settings-watch.example.json", NONE), ("co/e2e/ops/*", NONE),  # 每日设置监视不在回归里
     ("co/e2e/casespec/coverage.py", NONE),  # 只影响挑选本身，由单元测试守
     ("co/e2e/casespec/coverage_infra.py", NONE),  # 同上（coverage 的基础设施文件表）
 )

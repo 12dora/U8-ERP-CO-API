@@ -37,6 +37,10 @@ namespace U8Co
             body["reset_digest_lines"] = work.ResetDigests.ConvertAll<object>(delegate(int id) { return id; });
             body["repaired"] = work.Repaired;
             body["needs_repair"] = work.NeedsRepair;
+            if (work.Ask.Rebuild)
+            {
+                body["rebuild"] = true;
+            }
             if (work.Plan != null)
             {
                 body["income_lines"] = ArapVoucherIncome.View(work.Plan);
@@ -136,6 +140,16 @@ namespace U8Co
             detail["reason"] = "stale";
             detail["rows_hash"] = hash;
             return new BridgeException(409, "state_mismatch", "凭证在预览之后被改过，请重新预览后再提交").WithDetail(detail);
+        }
+
+        // 预览之后按当前设置重拼出的结果变了（expect.after_hash 不符）：409，detail 带当前的前后像摘要。
+        public static BridgeException StaleAfter(string rowsHash, string afterHash)
+        {
+            Dictionary<string, object> detail = new Dictionary<string, object>();
+            detail["reason"] = "stale";
+            detail["rows_hash"] = rowsHash;
+            detail["after_hash"] = afterHash;
+            return new BridgeException(409, "state_mismatch", "重拼后的凭证分录与预览结果不同（可能科目或制单设置已变），请重新预览后再提交").WithDetail(detail);
         }
 
         // 导入（自己提交）之后的失败：504，凭证号和外部业务号不变；下一次重做（新的幂等键）或 repair 先补回来源列。

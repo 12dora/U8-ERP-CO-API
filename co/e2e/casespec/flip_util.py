@@ -115,7 +115,13 @@ def _safe(undo: Undo, what: str) -> str:
         return f"{what}出错（留给快照还原）：{type(exc).__name__} {exc}"[:200]
 
 
-def with_restore(body: Body, undos: tuple[tuple[str, Undo], ...]) -> tuple[str, str]:
+def with_restore(
+    body: Body,
+    undos: tuple[tuple[str, Undo], ...],
+    *,
+    max_len: int | None = 300,
+    on_notes: Callable[[list[str]], None] | None = None,
+) -> tuple[str, str]:
     """跑 body；无论成败依次执行 undos（名称, 动作）。有恢复问题时整条 FAIL，并带上 body 的失败原因。"""
     result: tuple[str, str] = ("FAIL", "步骤没有跑完")
     notes: list[str] = []
@@ -128,5 +134,12 @@ def with_restore(body: Body, undos: tuple[tuple[str, Undo], ...]) -> tuple[str, 
                 notes.append(note)
     if not notes:
         return result
+    if on_notes is not None:
+        on_notes(notes)
     head = result[1] + "；" if result[0] == "FAIL" else ""
-    return "FAIL", (head + "；".join(notes))[:300]
+    text = head + "；".join(notes)
+    if max_len is None or len(text) <= max_len:
+        return "FAIL", text
+    marker = f"…（共 {len(notes)} 项恢复错误，已截断，完整记录见步骤日志）"
+    keep = max(0, max_len - len(marker))
+    return "FAIL", text[:keep] + marker

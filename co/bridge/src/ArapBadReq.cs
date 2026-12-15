@@ -334,8 +334,8 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(BadDebtKey(ArapBadReq.Occur), "坏账发生", A("AR050602", "AR0506"), WriteoffObjs(PermObj.Customer)),
-                R(BadDebtKey(ArapBadReq.Recover), "坏账收回", A("AR050603", "AR0506"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AR, BadDebtKey(ArapBadReq.Occur), "坏账发生", A("AR050602", "AR0506"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AR, BadDebtKey(ArapBadReq.Recover), "坏账收回", A("AR050603", "AR0506"), WriteoffObjs(PermObj.Customer)),
                 R(BadDebtKey(ArapBadReq.Provision), "计提坏账准备", A("AR050601", "AR0506"))
             };
         }

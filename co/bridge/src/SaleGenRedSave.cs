@@ -32,17 +32,9 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                RedMoves moves = new RedMoves();
-                for (int i = 0; i < job.Lines.Count; i++)
-                {
-                    RedLine line = job.Lines[i];
-                    RedLock(ctx.Conn, moves.Settle, line.LineId, RInvSetLockSql, -line.Qty, "退货单行不存在");
-                    if (RedCheckSoKp && line.SoLine > 0)
-                    {
-                        RedLock(ctx.Conn, moves.Kp, line.SoLine, RInvKpLockSql, -line.Qty, "销售订单行不存在");
-                    }
-                }
+                RedMoves moves = LockRedMoves(ctx.Conn, job.Lines);
                 RefuseRedRoom(job, moves);
+                Dictionary<int, decimal> foreignOuts = SaleOutLink.CaptureForeign(ctx.Conn, RedLineIds(job.Lines), job.Outs);
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cSBVCode");
                 if (no.Length == 0)
                 {
@@ -62,7 +54,10 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 StockCall.AfterCheck(ctx, delegate(object conn) { RequireRedSaved(conn, job, moves); }, "红字发票 " + no);
-                int id = CoRows.AsId(args[3]);
+                int id = ResolveBlueRedId(ctx, args[3], doms[0], no);
+                SalePins.Settle(ctx.Conn, ctx.Item, job.Pins, id, no);
+                SettleRedOuts(ctx, job.Outs, foreignOuts, id, no);
+                SaleParity.EnforceAfter(ctx, "sale_invoice", id, "红字发票 " + no, false);
                 DocMark.Created(ctx.Conn, "sale_invoice", id, no);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
@@ -75,20 +70,59 @@ namespace U8Co
             }
         }
 
+        static RedMoves LockRedMoves(object conn, List<RedLine> lines)
+        {
+            RedMoves moves = new RedMoves();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                RedLine line = lines[i];
+                decimal qty = RoundQty(line.Qty);
+                RedLock(conn, moves.Settle, line.LineId, RInvSetLockSql, -qty, "退货单行不存在");
+                if (RedCheckSoKp && line.SoLine > 0)
+                {
+                    RedLock(conn, moves.Kp, line.SoLine, RInvKpLockSql, -qty, "销售订单行不存在");
+                }
+            }
+            return moves;
+        }
+
+        static void SettleRedOuts(
+            WorkContext ctx, List<OutLink> outs, Dictionary<int, decimal> foreignOuts, int id, string no)
+        {
+            StockCall.AfterCheck(ctx, delegate(object conn)
+            {
+                SaleOutLink.Settle(conn, ctx.Item, outs, id);
+                SaleOutLink.AssertForeignUnchanged(conn, ctx.Item, foreignOuts);
+            }, "红字发票 " + no);
+        }
+
+        static int[] RedLineIds(List<RedLine> lines)
+        {
+            int[] ids = new int[lines == null ? 0 : lines.Count];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                ids[i] = lines[i].LineId;
+            }
+            return ids;
+        }
+
         // 加锁重读后再核一次剩余：|iSettleQuantity| 加本次不能超过退货数量（计划时的剩余可能已被并发开票用掉）。
         static void RefuseRedRoom(RedJob job, RedMoves moves)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(job.Ctx.Conn, RInvLineSql, new object[] { job.SourceId }, 5000);
-            for (int i = 0; i < rows.Count; i++)
+            for (int s = 0; s < job.Sources.Length; s++)
             {
-                decimal[] slot;
-                if (!moves.Settle.TryGetValue(CoRows.AsId(CoRows.Col(rows[i], "iDLsID")), out slot))
+                List<Dictionary<string, object>> rows = Rows.Query(job.Ctx.Conn, RInvLineSql, new object[] { job.Sources[s].Id }, 5000);
+                for (int i = 0; i < rows.Count; i++)
                 {
-                    continue;
-                }
-                if (Math.Abs(slot[0]) - slot[1] > PuInv.Num(CoRows.Col(rows[i], "q")) + 0.000001m)
-                {
-                    throw new BridgeException(409, "state_mismatch", "超过可生单数量");
+                    decimal[] slot;
+                    if (!moves.Settle.TryGetValue(CoRows.AsId(CoRows.Col(rows[i], "iDLsID")), out slot))
+                    {
+                        continue;
+                    }
+                    if (Math.Abs(slot[0]) - slot[1] > PuInv.Num(CoRows.Col(rows[i], "q")) + 0.000001m)
+                    {
+                        throw new BridgeException(409, "state_mismatch", "超过可生单数量");
+                    }
                 }
             }
         }
@@ -99,12 +133,12 @@ namespace U8Co
             decimal want = 0m;
             for (int i = 0; i < job.Lines.Count; i++)
             {
-                want = want + job.Lines[i].Qty;
+                want = want + RoundQty(job.Lines[i].Qty);
             }
             decimal n = row == null ? 0m : PuInv.Num(CoRows.Col(row, "n"));
             decimal pos = row == null ? 0m : PuInv.Num(CoRows.Col(row, "pos"));
             decimal back = row == null ? 0m : PuInv.Num(CoRows.Col(row, "back"));
-            if (n != job.Lines.Count || pos != 0m || !Near(back, want))
+            if (n != job.Lines.Count || pos != 0m || !Near(RoundQty(back), RoundQty(want)))
             {
                 NoteBack(job.Ctx.Item, "新发票 " + job.Code + " 行数 " + Num(n) + " 非负行 " + Num(pos) + " 合计 " + Num(back)
                     + "/" + Num(want));
@@ -144,7 +178,7 @@ namespace U8Co
             {
                 Dictionary<string, object> row = Rows.One(conn, nowSql, new object[] { pair.Key });
                 decimal now = row == null ? 0m : PuInv.Num(CoRows.Col(row, "v"));
-                if (Near(now, pair.Value[0] + pair.Value[1]))
+                if (Near(RoundQty(now), RoundQty(pair.Value[0] + pair.Value[1])))
                 {
                     continue;
                 }

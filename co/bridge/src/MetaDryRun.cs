@@ -68,7 +68,9 @@ namespace U8Co
             // 汇兑损益、取消汇兑损益（ArapExGain、ArapExGainCancel）。
             "arap/exchange_gain", "arap/exchange_gain/cancel",
             // 坏账处理（ArapBad：坏账发生、坏账收回、计提坏账准备）。
-            "arap/bad_debt"
+            "arap/bad_debt",
+            // 组合写入（ComposeReq / ComposeRun）。
+            ComposeReq.ShortName
         };
 
         internal static Dictionary<string, object> Of(VoucherKind k)

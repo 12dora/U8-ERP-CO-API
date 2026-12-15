@@ -5,14 +5,14 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SKIP = {".venv"}
-_VENDORED = ("tools", "testmap")  # 原样引入的选测工具，与上游保持一致，不按本包规则检查
+_VENDORED = (("tools", "testmap"), ("tools", "quality_gates"))  # 原样引入的选测与门禁工具，与上游保持一致，不按本包规则检查
 
 
 def test_size_limits():
     problems: list[str] = []
     for path in sorted(_ROOT.rglob("*.py")):
         rel = path.relative_to(_ROOT).parts
-        if _SKIP.intersection(path.parts) or rel[:2] == _VENDORED:
+        if _SKIP.intersection(path.parts) or rel[:2] in _VENDORED:
             continue
         text = path.read_text(encoding="utf-8")
         meaningful = _meaningful(text)

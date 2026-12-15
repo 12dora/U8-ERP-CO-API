@@ -19,7 +19,7 @@ namespace U8Co
 
         static PermRule TaxFixRule(string vouchType, string title, string auth)
         {
-            return R(VoucherTaxFix.RuleKey(vouchType), title, A(auth),
+            return RM(PermModuleOptions.SA, VoucherTaxFix.RuleKey(vouchType), title, A(auth),
                 PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                 PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"));
         }

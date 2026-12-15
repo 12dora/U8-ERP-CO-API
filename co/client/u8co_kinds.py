@@ -15,6 +15,8 @@ KIND_NAMES = (
 )
 # 应收应付：收款单、付款单、应收单、应付单。
 ARAP_KINDS = ("ar_receipt", "ap_payment", "ar_bill", "ap_bill")
+# 应收 / 应付子系统标志（也是登录子系统）：应收 AR、应付 AP。
+ARAP_FLAGS = ("AR", "AP")
 CREATABLE_KINDS = ("sale_order", "other_in", "other_out", "purchase_order", "transfer") + ARAP_KINDS
 # 无来源采购入库单可新增、修改。
 CREATABLE_KINDS = CREATABLE_KINDS + ("purchase_in",)
@@ -273,7 +275,9 @@ _CLOSABLE = frozenset(CLOSABLE_KINDS)
 _GENERATABLE = frozenset(GENERATABLE_KINDS)
 _VERIFIABLE = frozenset(VERIFIABLE_KINDS)
 # 采购发票、销售发票另有应付 / 应收审核。
-_ARAP_AUDIT_KINDS = ("purchase_invoice", "sale_invoice")
+ARAP_AUDIT_KINDS = ("purchase_invoice", "sale_invoice")
+# 销售单据写后一致性校验与只读路由 vouchers/parity 支持的单据类型。
+PARITY_KINDS = ("sale_order", "dispatch", "sale_return", "sale_invoice")
 _WORKFLOW = frozenset(WORKFLOW_KINDS)
 
 
@@ -291,7 +295,7 @@ def check_source(kind: str, source_type: str) -> str:
 
 
 def require_verify(doc_id: int | None, action: str, kind: str = "") -> None:
-    allowed = ("verify", "unverify") + (("arap_verify", "arap_unverify") if kind in _ARAP_AUDIT_KINDS else ())
+    allowed = ("verify", "unverify") + (("arap_verify", "arap_unverify") if kind in ARAP_AUDIT_KINDS else ())
     if doc_id is None or action not in allowed:
         raise ValueError("审核调用需要单据 id，以及 action=verify 或 unverify（采购、销售发票另可 arap_verify、arap_unverify）")
 

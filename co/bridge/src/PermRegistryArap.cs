@@ -17,10 +17,10 @@ namespace U8Co
             };
             return new PermRule[]
             {
-                R("write:purchase_invoice:arap_verify", "采购发票应付审核", A("AP050104"), pu),
-                R("write:purchase_invoice:arap_unverify", "采购发票应付弃审", A("AP050105"), pu),
-                R("write:sale_invoice:arap_verify", "销售发票应收审核", A("AR050104"), sa),
-                R("write:sale_invoice:arap_unverify", "销售发票应收弃审", A("AR050105"), sa)
+                RM(PermModuleOptions.PU, "write:purchase_invoice:arap_verify", "采购发票应付审核", A("AP050104"), pu),
+                RM(PermModuleOptions.PU, "write:purchase_invoice:arap_unverify", "采购发票应付弃审", A("AP050105"), pu),
+                RM(PermModuleOptions.SA, "write:sale_invoice:arap_verify", "销售发票应收审核", A("AR050104"), sa),
+                RM(PermModuleOptions.SA, "write:sale_invoice:arap_unverify", "销售发票应收弃审", A("AR050105"), sa)
             };
         }
     }

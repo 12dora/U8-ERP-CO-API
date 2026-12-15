@@ -168,7 +168,7 @@ namespace U8Co
             PermCheck.RequireRule(p, rule);
             HeadFixField person = ask.Find(PersonKey);
             bool ok = PermCheck.RowAllowed(p, rule, head)
-                && (person == null || PermCheck.Allow(p, PermObj.Person, person.New));
+                && (person == null || PermCheck.Allow(p, PermObj.Person, person.New, rule.Module));
             if (!ok)
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedRow);

@@ -218,7 +218,7 @@ namespace U8Co
             Expect("fa dept empty set", ReportsFa.DeprQuery(a, f, ep, Dept()).Contains("AND NOT (1=0))") && ep.Count == 2);
         }
 
-        // 部门开关打开，只授给 codes。
+        // 部门开关打开，只授给 codes（FA 与 GL 辅助核算选项未核对，沿用账套开关口径）。
         static PermContext Dept(params string[] codes)
         {
             PermContext p = Ctx();

@@ -10,8 +10,8 @@ namespace U8Co
     // 未登记的 op、archives 用在单据规则上、voucher 用在 archives 规则上都在加载时报错；head_fix、so_defines 可省 voucher。
     // 闸门：每一对只放行列出的操作员、账套、单据类型和自己的路径（含预演），verify 含弃审、不含应收审核，close 不含打开，
     // update 有销售订单、发货单，generate 发货单只认参照销售订单、销售发票只认参照发货单（含多来源 sources）、销售出库单只认
-    // 参照发货单，delete 只有销售订单、发货单、销售出库单（含预演）；
-    // 其它单据类型（含销售发票的 vouchers/delete）、vouchers/lock、旧版审核路由仍 403。入队后同样判断。
+    // 参照发货单，delete 只有销售订单、发货单、销售出库单、销售发票（含预演）；
+    // 其它单据类型（含采购订单的 vouchers/delete）、vouchers/lock、旧版审核路由仍 403。入队后同样判断。
     // 与 API tests/test_readonly_exceptions_voucher_ops.py 同一组用例。不连库、不建 COM、不登录。
     internal static class ReadOnlyVoucherOpsSelfTest
     {
@@ -21,6 +21,7 @@ namespace U8Co
         const string Dl = "dispatch";
         const string Inv = "sale_invoice";
         const string Out = "sale_out";
+        const string Po = "purchase_order";
 
         public static void Run()
         {
@@ -66,7 +67,7 @@ namespace U8Co
 
         static void CheckRegistry()
         {
-            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 12
+            Expect("rov rows", ReadOnlyVoucherOps.Rows.Length == 13
                 && ReadOnlyVoucherOps.VoucherOf("verify", Dl) == Dl && ReadOnlyVoucherOps.VoucherOf("create", Dl) == null
                 && ReadOnlyVoucherOps.VoucherOf(VoucherHeadFix.Op, null) == VoucherHeadFix.Kind
                 && ReadOnlyVoucherOps.VoucherOf("create", null) == null && ReadOnlyVoucherOps.Find("lock") == null
@@ -86,20 +87,20 @@ namespace U8Co
                 && ReadOnlyVoucherOps.VoucherOf(VoucherChange.Op, null) == null);
         }
 
-        // delete 一行：销售订单、发货单、销售出库单三种单据类型，不限生单来源与 action。
+        // delete 一行：销售订单、发货单、销售出库单、销售发票四种单据类型，不限生单来源与 action。
         static void CheckRegistryDelete()
         {
             ReadOnlyVoucherOps.Row del = ReadOnlyVoucherOps.Find("delete");
-            Expect("rov delete row", del != null && !del.Fixed && del.Kinds.Length == 3 && del.ClassOps.Length == 1
+            Expect("rov delete row", del != null && !del.Fixed && del.Kinds.Length == 4 && del.ClassOps.Length == 1
                 && del.ClassOps[0] == "delete" && del.Actions == null && del.Sources == null);
         }
 
-        // delete 的单据类型：销售订单、发货单、销售出库单可列，销售发票与省略不行。
+        // delete 的单据类型：销售订单、发货单、销售出库单、销售发票可列，采购订单与省略不行。
         static void CheckRegistryDeleteKinds()
         {
             Expect("rov delete kinds", ReadOnlyVoucherOps.VoucherOf("delete", So) == So && ReadOnlyVoucherOps.VoucherOf("delete", Dl) == Dl
-                && ReadOnlyVoucherOps.VoucherOf("delete", Out) == Out
-                && ReadOnlyVoucherOps.VoucherOf("delete", Inv) == null && ReadOnlyVoucherOps.VoucherOf("delete", null) == null);
+                && ReadOnlyVoucherOps.VoucherOf("delete", Out) == Out && ReadOnlyVoucherOps.VoucherOf("delete", Inv) == Inv
+                && ReadOnlyVoucherOps.VoucherOf("delete", Po) == null && ReadOnlyVoucherOps.VoucherOf("delete", null) == null);
         }
 
         // 生单来源按单据类型（发货单 ← 销售订单、销售发票 ← 发货单），verify 只认 verify / unverify。
@@ -123,7 +124,8 @@ namespace U8Co
                 new string[] { "verify", Inv }, new string[] { "generate", Inv },
                 new string[] { "delete", So }, new string[] { "delete", Dl },
                 new string[] { "update", Dl }, new string[] { "generate", Out },
-                new string[] { "update", Out }, new string[] { "verify", Out }, new string[] { "delete", Out }
+                new string[] { "update", Out }, new string[] { "verify", Out }, new string[] { "delete", Out },
+                new string[] { "delete", Inv }
             };
             for (int i = 0; i < pairs.Length; i++)
             {
@@ -144,7 +146,7 @@ namespace U8Co
             number["voucher"] = 1;
             ExpectError("rov number", number, "目前只允许");
             ExpectError("rov head_fix other", Rule(VoucherHeadFix.Op, So), "目前只允许");
-            ExpectError("rov delete sale_invoice", Rule("delete", Inv), "目前只允许");
+            ExpectError("rov delete purchase_order", Rule("delete", Po), "目前只允许");
             ExpectError("rov delete case", Rule("delete", "Dispatch"), "目前只允许");
             ExpectError("rov Delete op", Rule("Delete", So), VoucherHeadFix.Op);
             ExpectError("rov lock op", Rule("lock", So), VoucherHeadFix.Op);
@@ -180,6 +182,7 @@ namespace U8Co
             CheckPair("verify", Out, "verify");
             CheckPair("verify", Out, "unverify");
             CheckPair("delete", Out, null);
+            CheckPair("delete", Inv, null);
         }
 
         static void CheckPair(string op, string kind, string action)
@@ -234,7 +237,7 @@ namespace U8Co
             ExpectRefused("rov update out no verify", Cfg("update", Out), verify, Body(verify, Listed, "op009", Out, "verify", false));
             ExpectRefused("rov verify dl no out", Cfg("verify", Dl), verify, Body(verify, Listed, "op009", Out, "verify", false));
             ExpectRefused("rov verify out arap", Cfg("verify", Out), verify, Body(verify, Listed, "op009", Out, "arap_verify", false));
-            // 删除：只开放列出的单据类型；销售发票不在登记表里，配了销售订单不连带放行发货单（含预演），反之亦然；
+            // 删除：只开放列出的单据类型；配了销售订单不连带放行发货单、销售发票（含预演），反之亦然；
             // 销售出库单与发货单的删除互不连带。
             string delete = Root + "delete";
             BridgeConfig delSo = Cfg("delete", So);
@@ -247,6 +250,12 @@ namespace U8Co
             ExpectRefused("rov delete out no inv", Cfg("delete", Out), delete, Body(delete, Listed, "op009", Inv, null, false));
             ExpectRefused("rov delete dl no out", Cfg("delete", Dl), delete, Body(delete, Listed, "op009", Out, null, false));
             ExpectRefused("rov delete so no out", delSo, delete, Body(delete, Listed, "op009", Out, null, false));
+            // 销售发票删除与出库单删除、发票的复核 / 生单互不连带（撤回发票的弃复另走 verify 规则）。
+            ExpectRefused("rov delete inv no out", Cfg("delete", Inv), delete, Body(delete, Listed, "op009", Out, null, false));
+            ExpectRefused("rov verify inv no delete", Cfg("verify", Inv), delete, Body(delete, Listed, "op009", Inv, null, false));
+            ExpectRefused("rov gen inv no delete", Cfg("generate", Inv), delete, Body(delete, Listed, "op009", Inv, null, false));
+            ExpectRefused("rov delete inv no unverify", Cfg("delete", Inv), verify,
+                Body(verify, Listed, "op009", Inv, "unverify", false));
         }
 
         // generate：source_type 省略或为 sale_order 放行，其它来源（含大小写不同、null）拒绝。
@@ -308,7 +317,7 @@ namespace U8Co
             ExpectRefused("rov forged no voucher", Cfg("create", null), create, body);
             ExpectRefused("rov forged dispatch", Cfg("create", Dl), create, Body(create, Listed, "op009", Dl, null, false));
             string delete = Root + "delete";
-            ExpectRefused("rov forged delete inv", Cfg("delete", Inv), delete, Body(delete, Listed, "op009", Inv, null, false));
+            ExpectRefused("rov forged delete po", Cfg("delete", Po), delete, Body(delete, Listed, "op009", Po, null, false));
             ExpectRefused("rov forged delete no voucher", Cfg("delete", null), delete, Body(delete, Listed, "op009", So, null, false));
             string lockPath = Root + "lock";
             ExpectRefused("rov forged lock", Cfg("lock", So), lockPath, Body(lockPath, Listed, "op009", So, "lock", false));
@@ -333,6 +342,7 @@ namespace U8Co
             ExpectPost("rov post delete dl", Cfg("delete", Dl), Ask("delete", Dl, null, null), true);
             ExpectPost("rov post delete so no dl", Cfg("delete", So), Ask("delete", Dl, null, null), false);
             ExpectPost("rov post delete inv", Cfg("delete", So), Ask("delete", Inv, null, null), false);
+            ExpectPost("rov post delete inv own", Cfg("delete", Inv), Ask("delete", Inv, null, null), true);
             ExpectPost("rov post update dl", Cfg("update", Dl), Ask("update", Dl, null, null), true);
             ExpectPost("rov post gen out", Cfg("generate", Out), Ask("generate", Out, null, Dl), true);
             ExpectPost("rov post gen out red", Cfg("generate", Out), Ask("generate", Out, null, "sale_return"), false);

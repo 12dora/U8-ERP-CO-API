@@ -19,11 +19,11 @@ from co.e2e.casespec.tags import auto_tags
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
-_NAMES = ("sale-out-trim-multi", "sale-out-trim-compensate")
+_NAMES = ("sale-out-trim-multi", "sale-out-trim-compensate", "dry-sale-out-lines")
 _SPEC = CaseSpec("s", "s")
 _STEP = Step("custom")
 _GEN = "/v1/vouchers/generate"
-_UNDONE = "已撤回生成的销售出库单：生成的销售出库单有货位记录，桥暂不支持按数量调整"
+_REFUSED_BIN = "生成的销售出库单有货位记录，桥暂不支持按数量调整"
 
 
 def setUpModule() -> None:
@@ -167,7 +167,7 @@ class MultiTests(unittest.TestCase):
         self.assertEqual(sorted(dropped), [5, 6])
 
     def test_refused_generate_drops_leftovers(self) -> None:
-        client = _multi_client(U8CoError(409, "u8_rejected", "已撤回生成的销售出库单：x"))
+        client = _multi_client(U8CoError(409, "u8_rejected", "生成的销售出库单有货位记录，桥暂不支持按数量调整"))
         sql = _multi_sql(_AFTER_GEN, [""], "", _AFTER_DEL)
         status, detail = _run(m.sale_out_trim_multi, client, sql)
         self.assertEqual(status, "FAIL")
@@ -212,31 +212,31 @@ def _comp_sql(docs: str, outq: str = "", sums: tuple[str, str] = ("5.0000", "9.0
 
 class CompensateTests(unittest.TestCase):
     def test_undone_409_passes(self) -> None:
-        client = _comp_client(U8CoError(409, "u8_rejected", _UNDONE))
+        client = _comp_client(U8CoError(409, "u8_rejected", _REFUSED_BIN))
         status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(""))
         self.assertEqual(status, "PASS", detail)
-        self.assertIn("已撤回", detail)
+        self.assertIn("事务已回滚", detail)
         self.assertEqual(client.calls[4][1]["lines"], [{"source_line_id": 21, "quantity": 1}])
         self.assertNotIn(("delete", "sale_out", ""), _order(client))
 
     def test_undone_but_stock_moved_fails(self) -> None:
-        client = _comp_client(U8CoError(409, "u8_rejected", _UNDONE))
+        client = _comp_client(U8CoError(409, "u8_rejected", _REFUSED_BIN))
         status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql("", sums=("4.0000", "9.0000")))
         self.assertEqual(status, "FAIL")
         self.assertIn("货位存量", detail)
 
     def test_outcome_unknown_fails_and_drops(self) -> None:
-        client = _comp_client(U8CoError(504, "outcome_unknown", "撤回失败"))
+        client = _comp_client(U8CoError(504, "outcome_unknown", "U8 自行结束了事务"))
         status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(_rows("5")))
         self.assertEqual(status, "FAIL")
-        self.assertIn("补偿也失败", detail)
+        self.assertIn("回滚异常", detail)
         self.assertIn(("delete", "sale_out", ""), _order(client))
 
     def test_step2_passed_is_na_and_cleaned(self) -> None:
         client = _comp_client(_ok(id=5))
         status, detail = _run(m.sale_out_trim_compensate, client, _comp_sql(_rows("5"), doc_rows=_rows("21|1.0000|W1|0")))
         self.assertEqual(status, "N/A", detail)
-        self.assertIn("补偿未覆盖", detail)
+        self.assertIn("回滚路径未覆盖", detail)
         self.assertEqual(_order(client)[5], ("delete", "sale_out", ""))
 
     def test_no_position_column_is_na(self) -> None:
@@ -252,6 +252,76 @@ class CompensateTests(unittest.TestCase):
         status, detail = _run(m.sale_out_trim_compensate, _comp_client(_ok(id=5)), sql)
         self.assertEqual(status, "N/A")
         self.assertIn("不够", detail)
+
+
+# ---- dry-sale-out-lines ----
+
+_DISP2 = _rows("21|11|W1|2.0000|0.0000", "22|12|W1|1.0000|0.0000")
+
+
+def _dry_reply(line: int = 21, qty: int = 1, extra: dict | None = None) -> dict:
+    body = {
+        "ok": True,
+        "dry_run": True,
+        "mode": "rollback",
+        "docs": [
+            {"type": "dispatch", "id": 2, "lines": [{"idlsid": 21, "foutquantity": qty}, {"idlsid": 22, "foutquantity": 0}]},
+            {"type": "sale_out", "id": 5, "lines": [{"idlsid": line, "iquantity": qty}], "lines_total": 1},
+        ],
+    }
+    if extra:
+        body.update(extra)
+    return body
+
+
+def _dry_sql(docs: str = "", after: str = _DISP2) -> _Sql:
+    return _Sql([
+        ("WHERE ISNULL(w.bWhPos, 0) = 0", ["ROW:C1|ST|D1|P1|I1|W1\n"]),
+        ("SO_SODetails AS d WHERE d.ID", [_rows("11", "12")]),
+        ("DispatchLists AS x WHERE x.DLID", [_DISP2, after]),
+        ("SELECT DISTINCT b.ID", [docs]),
+    ])
+
+
+class DryLinesTests(unittest.TestCase):
+    def test_preview_trimmed_and_nothing_persisted(self) -> None:
+        client = _comp_client(_dry_reply())
+        status, detail = _run(m.sale_out_trim_dry_lines, client, _dry_sql())
+        self.assertEqual(status, "PASS", detail)
+        req = client.calls[4][1]
+        self.assertTrue(req["dry_run"])
+        self.assertEqual(req["lines"], [{"source_line_id": 21, "quantity": 1}])
+        self.assertNotIn(("delete", "sale_out", ""), _order(client))
+
+    def test_not_previewed_fails(self) -> None:
+        client = _comp_client(_dry_reply(extra={"detail": {"not_previewed": True}}))
+        status, detail = _run(m.sale_out_trim_dry_lines, client, _dry_sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("not_previewed", detail)
+
+    def test_wrong_preview_qty_fails(self) -> None:
+        client = _comp_client(_dry_reply(qty=2))
+        status, detail = _run(m.sale_out_trim_dry_lines, client, _dry_sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("数量 1", detail)
+
+    def test_persisted_doc_fails_and_drops(self) -> None:
+        client = _comp_client(_dry_reply())
+        status, detail = _run(m.sale_out_trim_dry_lines, client, _dry_sql(docs=_rows("5")))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("不应落库", detail)
+        self.assertIn(("delete", "sale_out", ""), _order(client))
+
+    def test_moved_outq_fails(self) -> None:
+        moved = _rows("21|11|W1|2.0000|1.0000", "22|12|W1|1.0000|0.0000")
+        client = _comp_client(_dry_reply())
+        status, detail = _run(m.sale_out_trim_dry_lines, client, _dry_sql(after=moved))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("0 / 0", detail)
+
+    def test_no_stock_is_na(self) -> None:
+        status, _detail = _run(m.sale_out_trim_dry_lines, _comp_client(_dry_reply()), _Sql([("bWhPos", [""])]))
+        self.assertEqual(status, "N/A")
 
 
 if __name__ == "__main__":

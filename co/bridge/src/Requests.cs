@@ -21,7 +21,8 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/load", "type", "id" },
             new string[] { "/u8co/v1/vouchers/verify", "type", "id", "action" },
             new string[] { "/u8co/v1/vouchers/create", "type", "head", "lines" },
-            new string[] { "/u8co/v1/vouchers/update", "type", "id", "head", "lines" },
+            new string[] { "/u8co/v1/vouchers/update", "type", "id", "head", "lines", SaleOutJointReq.DispatchKey, SaleOutJointReq.ReverifyKey,
+                SaleOutJointReq.UnverifyKey },
             new string[] { "/u8co/v1/vouchers/delete", "type", "id" },
             new string[] { "/u8co/v1/vouchers/close", "type", "id", "action", "line_ids" },
             new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", SaleInvSources.Field,
@@ -59,11 +60,11 @@ namespace U8Co
             // 自动核销（RequestsWriteoff、ArapAutoWriteoff）。
             new string[] { WriteoffAutoPath, "flag", "partner", "date_to", "receipt", "targets", "max_amount", "dry_run", "include_prepay" },
             // 应收 / 应付制单、取消制单、凭证重做（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop、ArapVoucherRedoReq）。
-            new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
+            new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
                 ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field },
-            new string[] { ArapVoucherDropPath, "flag", "pz_id" },
+            new string[] { ArapVoucherDropPath, "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField },
             new string[] { ArapVoucherRedoPath, "flag", "type", "pz_id", "digest", ArapVoucherIncome.Field, ArapVoucherLineDigest.Field,
-                ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField },
+                ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField, ArapVoucherRedoReq.RebuildField },
             // 名称解析（ArcResolveReq）、幂等结果查询（IdemGet）：只读。
             new string[] { ArcResolve.Path, "items", "limit", "include_disabled" },
             new string[] { IdemGet.Path, "route", IdemReq.KeyField, IdemReq.CallerField },
@@ -115,12 +116,23 @@ namespace U8Co
             {
                 return Dispatch(cfg, Json.Parse(raw), draft);
             }
+            if (path == ComposeReq.Path)
+            {
+                return ComposeReq.Parse(cfg, Json.Parse(raw), draft);
+            }
             string[] extra = ExtraKeys(path);
             if (extra == null)
             {
                 return null;
             }
             return ParseNew(cfg, Json.Parse(raw), draft, path, extra);
+        }
+
+        // 供组合写入（ComposeReq / ComposeRun）复用单路由解析器与字段表，不另建副本。
+        internal static WorkItem ParseStep(BridgeConfig cfg, string path, Dictionary<string, object> body, AuditDraft draft)
+        {
+            string[] extra = ExtraKeys(path);
+            return extra == null ? null : ParseNew(cfg, body, draft, path, extra);
         }
 
         static WorkItem Build(BridgeConfig cfg, Dictionary<string, object> body, AuditDraft draft, string kind, bool voucher)
@@ -175,7 +187,7 @@ namespace U8Co
             return item;
         }
 
-        static string Decrypt(BridgeConfig cfg, string enc)
+        internal static string Decrypt(BridgeConfig cfg, string enc)
         {
             try
             {
@@ -374,6 +386,8 @@ namespace U8Co
         {
             item.Head = Json.UpdateHead(body, item.Type);
             item.Lines = Json.UpdateLines(body, item.Type);
+            // 销售出库单的复合修改：dispatch、reverify（SaleOutJointReq，别的类型带了 400）。
+            SaleOutJointReq.Parse(body, item.Type);
             bool headEmpty = item.Head == null || item.Head.Count == 0;
             bool linesEmpty = item.Lines == null || item.Lines.Length == 0;
             if (headEmpty && linesEmpty)
@@ -385,7 +399,7 @@ namespace U8Co
         // 采购发票表头必须带发票号 cPBVCode（单号列），不走通用禁写名单，由 PuInvReq 按白名单校验。
         static void FillGenerate(Dictionary<string, object> body, WorkItem item)
         {
-            bool invoice = item.Type != null && item.Type.Name == "purchase_invoice";
+            bool invoice = IsKind(item, "purchase_invoice");
             item.Head = Json.OptionalHead(body, invoice ? null : item.Type);
             item.Source = SourceFor(item.Type, body);
             SaleInvSources.CheckSource(item);
@@ -394,8 +408,15 @@ namespace U8Co
                 item.Lines = QmMergeReq.Lines(body, item);
                 return;
             }
-            item.Lines = item.GenSources != null ? new object[0] : Json.GenerateLines(body, item.Type, WholeGenerate(body, item));
+            bool signed = SaleGen.AllowsMixedReturn(item)
+                && IsKind(item, "sale_invoice") && item.Source != null && item.Source.Name == "dispatch";
+            item.Lines = item.GenSources != null ? new object[0] : Json.GenerateLines(body, item.Type, WholeGenerate(body, item), signed);
             PuSettleReq.Apply(item); // 采购结算：不收 lines，表头只收 settle_date（替换本次的 U8 登录日期）
+        }
+
+        static bool IsKind(WorkItem item, string name)
+        {
+            return item.Type != null && item.Type.Name == name;
         }
 
         static void ApplyType(Dictionary<string, object> body, WorkItem item, string path, AuditDraft draft)

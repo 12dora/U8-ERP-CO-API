@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from co.client.u8co_kinds import _ALL_KINDS
+from co.client.u8co_kinds import PARITY_KINDS, _ALL_KINDS
 from co.client.u8co_gl_arc import READ_ARCHIVES, _arc_code, _common, _int, _put_optional, _text, _ymd
 
 if TYPE_CHECKING:
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 FIELD_OPS = ("create", "update", "generate")
 SEARCH_TEXT = ("partner", "dept", "person", "warehouse", "maker", "inventory")
 _BATCH_MAX = 20
+_PARITY_MAX = 200
 _SEARCH_MAX = 200
 _CODE_LIKE_MAX = 40
 _TEXT_MAX = 60
@@ -150,11 +151,11 @@ def _defines(defines: object) -> dict[str, Any]:
     return dict(defines)
 
 
-def _batch(values: object, label: str) -> list[Any]:
+def _batch(values: object, label: str, limit: int = _BATCH_MAX) -> list[Any]:
     if isinstance(values, (str, bytes)) or not isinstance(values, (list, tuple)):
         raise ValueError(f"{label} 必须是数组")
-    if not 1 <= len(values) <= _BATCH_MAX:
-        raise ValueError(f"{label} 必须是 1 到 {_BATCH_MAX} 项")
+    if not 1 <= len(values) <= limit:
+        raise ValueError(f"{label} 必须是 1 到 {limit} 项")
     return list(values)
 
 
@@ -169,6 +170,16 @@ def load_many_body(call: U8Call, kind: str, ids: object) -> dict[str, Any]:
     fields = _common(call)
     fields["type"] = _kind(kind)
     fields["ids"] = _unique([_int(item, "ids 的每一项", 1, _INT32_MAX) for item in _batch(ids, "ids")], "ids")
+    return fields
+
+
+def parity_body(call: U8Call, kind: str, ids: object) -> dict[str, Any]:
+    if kind not in PARITY_KINDS:
+        raise ValueError("该单据类型不支持一致性校验")
+    fields = _common(call)
+    fields["type"] = kind
+    items = _batch(ids, "ids", _PARITY_MAX)
+    fields["ids"] = _unique([_int(item, "ids 的每一项", 1, _INT32_MAX) for item in items], "ids")
     return fields
 
 
@@ -196,6 +207,10 @@ class U8CoLookupMixin:
     def load_many(self, call: U8Call, kind: str, ids: object) -> dict[str, Any]:
         """一次读几张单据，一次登录。items 按请求顺序：vouchers/load 的正文，或 {id, error}。"""
         return self.call("/v1/vouchers/load_many", load_many_body(call, kind, ids))
+
+    def parity(self, call: U8Call, kind: str, ids: object) -> dict[str, Any]:
+        """批量只读一致性校验（1 到 200 张）：返回 items（{id, code, version, violations, warnings}）和 missing。"""
+        return self.call("/v1/vouchers/parity", parity_body(call, kind, ids))
 
     def get_many(self, call: U8Call, archive: str, codes: object) -> dict[str, Any]:
         """一次读几条档案。items 按请求顺序：archives/get 的正文，或 {code, error}。"""

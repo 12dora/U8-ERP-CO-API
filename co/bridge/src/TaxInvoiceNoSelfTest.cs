@@ -291,6 +291,7 @@ namespace U8Co
         {
             PermContext p = Perm();
             p.On.Add(PermObj.Inventory);
+            p.SetOption(PermModuleOptions.SA, PermObj.Inventory, true);
             HashSet<string> codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             codes.Add("M1");
             p.Codes[PermObj.Inventory] = codes;

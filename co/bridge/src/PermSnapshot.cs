@@ -46,6 +46,8 @@ namespace U8Co
             body["operator"] = p.Operator ?? "";
             body["supervisor"] = p.Supervisor;
             body["gl_subj_ctl"] = p.GlSubjCtl;
+            Dictionary<string, object> moduleOptions = ModuleOptionsOf(p);
+            body["module_options"] = moduleOptions;
             body["roles"] = Sorted(p.Roles);
             body["functions"] = Sorted(p.Funcs);
             body["objects_on"] = Sorted(p.On);
@@ -55,14 +57,19 @@ namespace U8Co
             Dictionary<string, object> columns = ColumnsOf(p);
             body["columns"] = columns;
             body["ttl_s"] = PermCache.Seconds;
-            body["fingerprint"] = Fingerprint(p.Supervisor, (List<string>)body["functions"], data, columns);
+            body["fingerprint"] = Fingerprint(p.Supervisor, (List<string>)body["functions"], data, columns, moduleOptions);
             return body;
         }
 
         // 只要指纹（mgmt/meta 等）：输入与 ToJson 完全相同，同一操作员得到与 perm/snapshot 一致的值。
         internal static string FingerprintOf(PermContext p)
         {
-            return Fingerprint(p.Supervisor, Sorted(p.Funcs), DataOf(p), ColumnsOf(p));
+            return Fingerprint(p.Supervisor, Sorted(p.Funcs), DataOf(p), ColumnsOf(p), ModuleOptionsOf(p));
+        }
+
+        internal static Dictionary<string, object> ModuleOptionsOf(PermContext p)
+        {
+            return (p == null || p.ModuleOptions == null ? new PermModuleOptions() : p.ModuleOptions).ToJson();
         }
 
         // 字段权限：{对象 id: [拒绝查看的字段]}，只列至少有一个字段的对象，对象与字段都按序号序排列。主管、没有字段权限为 {}。
@@ -152,15 +159,16 @@ namespace U8Co
             return list;
         }
 
-        // SHA-256（小写十六进制），输入是 {columns, data, functions, supervisor} 的规范 JSON：键按序号序排列，数组已排序。
-        // 不含账套、操作员、角色名、口令；同样的权限得到同样的指纹，与集合的读取顺序无关。字段权限变了指纹也变。
+        // SHA-256（小写十六进制），输入是 {columns, data, functions, module_options, supervisor} 的规范 JSON：键按序号序排列，数组已排序。
+        // 不含账套、操作员、角色名、口令；同样的权限得到同样的指纹，与集合的读取顺序无关。字段权限或模块选项变了指纹也变。
         internal static string Fingerprint(bool supervisor, List<string> functions, Dictionary<string, object> data,
-            Dictionary<string, object> columns)
+            Dictionary<string, object> columns, Dictionary<string, object> moduleOptions)
         {
             SortedDictionary<string, object> root = new SortedDictionary<string, object>(StringComparer.Ordinal);
             root["columns"] = columns ?? new Dictionary<string, object>();
             root["data"] = data;
             root["functions"] = Sorted(functions);
+            root["module_options"] = moduleOptions ?? new Dictionary<string, object>();
             root["supervisor"] = supervisor;
             StringBuilder sb = new StringBuilder();
             Canon(sb, root, new JavaScriptSerializer());

@@ -262,6 +262,7 @@ type: dispatch
  "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-16"}, "lines": 1}
 ```
 
+- 改表头 `ddate`（修改、变更同样，退货单、销售发票的修改也是）：原日期或新日期所在月份销售管理已结账、或日期不在任何会计期间里 `409 period_closed`（`field` 为 `head.ddate`）。U8 自己不查（测试账套实测：已审核发货单变更、未审核发货单修改都能把日期改进、改出销售已结账的月份）。
 - 与修改的不同：数量可以增加，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；不查下游单据。
 - `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。
 - 表头扩展自定义项 `chdefineN` 不收（含空串），400「不能修改字段 chdefineN」，`field` 为 `head.chdefineN`。

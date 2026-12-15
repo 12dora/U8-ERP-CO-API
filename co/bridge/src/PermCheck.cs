@@ -66,7 +66,12 @@ namespace U8Co
 
         public static bool Allow(PermContext p, string obj, string code)
         {
-            return p == null || p.Allow(obj, code);
+            return Allow(p, obj, code, null);
+        }
+
+        public static bool Allow(PermContext p, string obj, string code, string module)
+        {
+            return p == null || p.Allow(obj, code, module);
         }
 
         // 读取单张单据后调用：表头对象不放行 → 403；表体对象（存货、表体仓库）一行都不放行 → 403；
@@ -81,12 +86,13 @@ namespace U8Co
             for (int i = 0; i < rule.Objs.Length; i++)
             {
                 PermObj o = rule.Objs[i];
-                if (!p.Controls(o.Obj))
+                string module = ModuleOf(o, rule);
+                if (!p.Controls(o.Obj, module))
                 {
                     continue;
                 }
-                bool ok = o.Mode == PermObj.GlLines ? AllLines(p, o, lines)
-                    : o.Mode == PermObj.Body ? AnyLine(p, o, lines) : RowOk(p, o, head);
+                bool ok = o.Mode == PermObj.GlLines ? AllLines(p, o, lines, module)
+                    : o.Mode == PermObj.Body ? AnyLine(p, o, lines, module) : RowOk(p, o, head, module);
                 if (!ok)
                 {
                     throw new BridgeException(403, "no_permission", DeniedData);
@@ -112,7 +118,8 @@ namespace U8Co
             for (int i = 0; i < rule.Objs.Length; i++)
             {
                 PermObj o = rule.Objs[i];
-                if (o.Mode != PermObj.Body && o.Mode != PermObj.GlLines && p.Controls(o.Obj) && !RowOk(p, o, row))
+                string module = ModuleOf(o, rule);
+                if (o.Mode != PermObj.Body && o.Mode != PermObj.GlLines && p.Controls(o.Obj, module) && !RowOk(p, o, row, module))
                 {
                     return false;
                 }
@@ -123,6 +130,11 @@ namespace U8Co
         // 表头类对象（Head / Pair，GlLines 按单行科目）在一行上是否放行。
         public static bool RowOk(PermContext p, PermObj o, Dictionary<string, object> row)
         {
+            return RowOk(p, o, row, o == null ? null : o.Module);
+        }
+
+        internal static bool RowOk(PermContext p, PermObj o, Dictionary<string, object> row, string module)
+        {
             string code = Text(row, o.Column);
             if (o.Optional && code.Length == 0)
             {
@@ -130,12 +142,12 @@ namespace U8Co
             }
             if (o.Mode == PermObj.Pair)
             {
-                return p.AllowItem(Text(row, o.ClassColumn), code);
+                return p.AllowItem(Text(row, o.ClassColumn), code, module);
             }
-            return p.Allow(o.Obj, code);
+            return p.Allow(o.Obj, code, module);
         }
 
-        static bool AnyLine(PermContext p, PermObj o, IList lines)
+        static bool AnyLine(PermContext p, PermObj o, IList lines, string module)
         {
             if (lines == null || lines.Count == 0)
             {
@@ -144,7 +156,7 @@ namespace U8Co
             for (int i = 0; i < lines.Count; i++)
             {
                 Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
-                if (line != null && RowOk(p, o, line))
+                if (line != null && RowOk(p, o, line, module))
                 {
                     return true;
                 }
@@ -155,6 +167,11 @@ namespace U8Co
         // 每一行都要放行；没有行时不放行（失败即拒绝）。
         internal static bool AllLines(PermContext p, PermObj o, IList lines)
         {
+            return AllLines(p, o, lines, o == null ? null : o.Module);
+        }
+
+        internal static bool AllLines(PermContext p, PermObj o, IList lines, string module)
+        {
             if (lines == null || lines.Count == 0)
             {
                 return false;
@@ -162,12 +179,17 @@ namespace U8Co
             for (int i = 0; i < lines.Count; i++)
             {
                 Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
-                if (line == null || !RowOk(p, o, line))
+                if (line == null || !RowOk(p, o, line, module))
                 {
                     return false;
                 }
             }
             return true;
+        }
+
+        static string ModuleOf(PermObj o, PermRule rule)
+        {
+            return o.Module ?? (rule == null ? null : rule.Module);
         }
 
         // 列名不分大小写（SQL 行与 DOM 行的大小写不一）。

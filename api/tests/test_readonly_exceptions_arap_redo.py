@@ -77,6 +77,7 @@ def test_path_like_ops_stop_the_process(op: str) -> None:
 def test_redo_is_allowed_for_the_listed_caller() -> None:
     assert match_of(_rule(), _ACTION, _ask(), _APP) == "caller"
     assert allows(_rule(), _ACTION, _ask(operator="OP009", dry_run=True), _APP) is True
+    assert allows(_rule(), _ACTION, _ask(rebuild=True, expect={"rows_hash": "a" * 64}), _APP) is True
 
 
 def test_operator_row_matches_only_its_operators() -> None:

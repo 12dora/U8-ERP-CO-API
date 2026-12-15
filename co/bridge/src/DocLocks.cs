@@ -63,10 +63,14 @@ namespace U8Co
             {
                 return None;
             }
+            if (item.Path == ComposeReq.Path)
+            {
+                return WriteGate.Apply(item, ComposeReq.LockKeys(item));
+            }
             return WriteGate.Apply(item, DocKeys(item));
         }
 
-        static string[] DocKeys(WorkItem item)
+        internal static string[] DocKeys(WorkItem item)
         {
             string[] route = RouteKeys(item);
             if (route != null)
@@ -113,6 +117,12 @@ namespace U8Co
             {
                 return VoucherHeadFix.LockKeys(item.Id);
             }
+            // 销售出库单修改另锁 "new:sale_out"，带 dispatch 时再锁发货单（SaleOutJointReq.LockKeys）。
+            string[] joint = item.Path == "/u8co/v1/vouchers/update" ? SaleOutJointReq.LockKeys(item) : null;
+            if (joint != null)
+            {
+                return joint;
+            }
             if (item.Path == "/u8co/v1/vouchers/delete" && DeleteLocksNew(item.Type))
             {
                 return new string[] { Key(kind, item.Id), "new:" + kind };
@@ -135,6 +145,12 @@ namespace U8Co
                 || (type != null && (type.Name == "sale_out" || type.Name == "material_out"));
         }
 
+        // 不加单据锁的只读路由：列表、现存量、单据一致性校验。
+        static bool Unlocked(string path)
+        {
+            return path == Requests.ListPath || path == Requests.StockPath || path == SaleParityRoute.Path;
+        }
+
         // 不按单据类型分的路由；返回 null 表示不是这类路由。
         static string[] RouteKeys(WorkItem item)
         {
@@ -147,7 +163,7 @@ namespace U8Co
             {
                 return ArcKeys(item);
             }
-            if (path == Requests.ListPath || path == Requests.StockPath)
+            if (Unlocked(path))
             {
                 return None;
             }
@@ -431,7 +447,18 @@ namespace U8Co
             {
                 return new string[] { Key(SourceName(item), item.Id), "new:arrival", "new:purchase_return" };
             }
+            // 销售发票参照发货单（单来源）含负数量时可能是退货单：同 VoucherHeadFix.LockKeys 锁两把键。
+            if (MixedSingleReturn(item, kind))
+            {
+                string[] pair = VoucherHeadFix.LockKeys(item.Id);
+                return new string[] { pair[0], pair[1], "new:" + kind };
+            }
             return new string[] { Key(SourceName(item), item.Id), "new:" + kind };
+        }
+
+        static bool MixedSingleReturn(WorkItem item, string kind)
+        {
+            return kind == "sale_invoice" && SourceName(item) == "dispatch" && SaleInvSources.HasNegativeLine(item.Lines);
         }
 
         static string SourceName(WorkItem item)

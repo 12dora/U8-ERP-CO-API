@@ -36,7 +36,7 @@ namespace U8Co
         // schema 为 null 时按 DOM 取本请求缓存的 schema。
         public static void Keep(WorkContext ctx, object bodyDom, object row, List<string> schema)
         {
-            if (DomRows.Get(row, Name).Trim().Length > 0 || !HasTaxPrice(row))
+            if (!NeedsOption(DomRows.Get(row, Name), HasTaxPrice(row)))
             {
                 return;
             }
@@ -47,6 +47,64 @@ namespace U8Co
         {
             string text = value == null ? "" : value.Trim();
             return text == "1" || string.Equals(text, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Keep 的纯决策（唯一属主）：复制来的值为空且含税单价非 0 时才写账套选项。
+        internal static bool NeedsOption(string copied, bool hasTaxPrice)
+        {
+            return (copied == null ? "" : copied.Trim()).Length == 0 && hasTaxPrice;
+        }
+
+        // 参照视图（订单、发货单、报价单）取值为 case when bsaleprice=1 then 1 else 0 end，来源 NULL 到目标就是 "0"。
+        internal static string ViewCopy(string srcFlag)
+        {
+            return IsOn(srcFlag) ? "1" : "0";
+        }
+
+        // 参照行 Keep 落库后的值：复制值非空照抄（规整为 "1" / "0"），为空且需要选项时取账套选项，否则不写（返回空串）。
+        internal static string Kept(string copied, bool hasTaxPrice, string optSalePrice)
+        {
+            string text = copied == null ? "" : copied.Trim();
+            if (text.Length > 0)
+            {
+                return ViewCopy(text);
+            }
+            return NeedsOption(text, hasTaxPrice) && optSalePrice != null ? optSalePrice.Trim() : "";
+        }
+
+        // 写后一致性（--selftest 共用）的可接受值：新增行（hasSource=false）等于账套选项（读不到不强制）；
+        // 参照行来源有值照抄；来源 NULL 时视图路径落 "0"，不经视图的路径由 Keep 取账套选项，二者都接受；
+        // 空列表表示不强制（含 Keep 不写的情形）。
+        internal static List<string> Expected(bool hasSource, string srcFlag, bool hasTaxPrice, string optSalePrice)
+        {
+            List<string> list = new List<string>();
+            string opt = optSalePrice == null ? "" : optSalePrice.Trim();
+            if (!hasSource)
+            {
+                AddIfSet(list, opt);
+                return list;
+            }
+            string src = srcFlag == null ? "" : srcFlag.Trim();
+            if (src.Length > 0)
+            {
+                list.Add(ViewCopy(src));
+                return list;
+            }
+            if (Kept("", hasTaxPrice, opt).Length == 0)
+            {
+                return list;
+            }
+            list.Add(Kept(ViewCopy(src), hasTaxPrice, opt));
+            AddIfSet(list, Kept("", hasTaxPrice, opt));
+            return list;
+        }
+
+        static void AddIfSet(List<string> list, string value)
+        {
+            if (value.Length > 0 && !list.Contains(value))
+            {
+                list.Add(value);
+            }
         }
 
         static void Write(WorkContext ctx, object bodyDom, object row, List<string> schema)

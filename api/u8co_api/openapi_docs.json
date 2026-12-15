@@ -54,6 +54,119 @@
   }
  ],
  "routes": {
+  "accounts/adopt": {
+   "anchor": "op-accounts-adopt",
+   "cards": [
+    {
+     "anchor": "op-accounts-adopt",
+     "example": {
+      "confirm": "802",
+      "source": "801",
+      "target": "802"
+     },
+     "page": "guide/accounts.html",
+     "purpose": "为此前经 U8 系统管理等其他途径建立的测试账套一次性写入桥标记表（dbo.u8co_test_account），之后方可刷新或删除。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/cleanup": {
+   "anchor": "op-accounts-cleanup",
+   "cards": [
+    {
+     "anchor": "op-accounts-cleanup",
+     "example": {
+      "job_id": "copy_802_20261215120000_abcd1234"
+     },
+     "page": "guide/accounts.html",
+     "purpose": "按失败或中断的账套维护任务 id 精确清理该任务记录已创建的残留产物（数据库、临时备份文件与 UFSystem 目标行注册），即使未及写入标记也可安全回收，未记录的产物绝不删除。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/copy": {
+   "anchor": "op-accounts-copy",
+   "cards": [
+    {
+     "anchor": "op-accounts-copy",
+     "example": {
+      "name": "【测试】802 示例公司",
+      "source": "801",
+      "target": "802"
+     },
+     "page": "guide/accounts.html",
+     "purpose": "从来源账套复制新建一个带标记的测试账套。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/delete": {
+   "anchor": "op-accounts-delete",
+   "cards": [
+    {
+     "anchor": "op-accounts-delete",
+     "example": {
+      "target": "802"
+     },
+     "page": "guide/accounts.html",
+     "purpose": "删除带标记测试账套在 UFSystem 中的目标行注册与对应的两个数据库；若目标因维护任务中途失败尚未写入标记，可按该目标最近一次失败或中断任务登记的产物定向清理。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/jobs/{id}": {
+   "anchor": "op-accounts-jobs-id",
+   "cards": [
+    {
+     "anchor": "op-accounts-jobs-id",
+     "page": "guide/accounts.html",
+     "purpose": "查询异步账套维护任务的执行状态、各步骤耗时、登记产物、计划、结果、错误或重启中断后的清理信息。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/list": {
+   "anchor": "op-accounts-list",
+   "cards": [
+    {
+     "anchor": "op-accounts-list",
+     "page": "guide/accounts.html",
+     "purpose": "列出当前携带有效桥标记的测试账套信息与磁盘容量。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
+  "accounts/refresh": {
+   "anchor": "op-accounts-refresh",
+   "cards": [
+    {
+     "anchor": "op-accounts-refresh",
+     "example": {
+      "keep_operators": [
+       "op001"
+      ],
+      "target": "802"
+     },
+     "page": "guide/accounts.html",
+     "purpose": "按目标账套标记中记录的来源重新备份还原并刷新目标账套，同时保留 accountOps.keepOperators 与请求 keep_operators 在目标账套上的 UA_HoldAuth 权限行。",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/accounts.html"
+  },
   "arap/bad_debt": {
    "anchor": "op-arap-bad_debt",
    "cards": [
@@ -4172,6 +4285,43 @@
    "module": "系统",
    "page": "ref/system/meta.html"
   },
+  "meta/parity_profile": {
+   "anchor": "op-meta-parity_profile",
+   "cards": [
+    {
+     "anchor": "op-meta-parity_profile",
+     "example": {
+      "acc": "801",
+      "date_from": "2026-01-01",
+      "date_to": "2026-06-30",
+      "exclude_ids": [
+       1000123
+      ],
+      "operator": "op001",
+      "password": "…",
+      "route": "invoice_from_dispatch"
+     },
+     "page": "ref/system/meta.html",
+     "purpose": "在服务器端按 SQL 统计窗口内手工单据的参照视图与目标表各列关系计数（SAME / DIFF / TARGET_NULL / SOURCE_NULL / BOTH_NULL，规整 null ≡ 0 ≡ ''），并按 copy（非双空样本 ≥ 30 且 SAME ≥ 99%，手工照搬）、own（非双空样本 ≥ 30 且 SAME ≤ 1%，手工几乎从不照搬，桥不照搬）、mixed（其余，照旧照搬）、unknown（样本 < 30）分类，生成单据画像 JSON。",
+     "values": []
+    }
+   ],
+   "module": "系统",
+   "page": "ref/system/meta.html"
+  },
+  "meta/settings_fingerprint": {
+   "anchor": "op-meta-settings_fingerprint",
+   "cards": [
+    {
+     "anchor": "op-meta-settings_fingerprint",
+     "page": "ref/system/meta.html",
+     "purpose": "返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；detail=1 分页拉取单块全列明细，用于变更比对和把设置同步到测试通道。",
+     "values": []
+    }
+   ],
+   "module": "系统",
+   "page": "ref/system/meta.html"
+  },
   "meta/view": {
    "anchor": "op-meta-view-sale_order",
    "cards": [
@@ -6307,6 +6457,19 @@
    ],
    "module": "库存",
    "page": "ref/stock/current.html"
+  },
+  "transactions": {
+   "anchor": "op-transactions",
+   "cards": [
+    {
+     "anchor": "op-transactions",
+     "page": "guide/writes.html",
+     "purpose": "",
+     "values": []
+    }
+   ],
+   "module": "入门",
+   "page": "guide/writes.html"
   },
   "vouchers/attachments/list": {
    "anchor": "op-vouchers-attachments-list",
@@ -9693,6 +9856,29 @@
    "module": "销售",
    "page": "ref/sales/sale-order.html"
   },
+  "vouchers/parity": {
+   "anchor": "op-vouchers-parity",
+   "cards": [
+    {
+     "anchor": "op-vouchers-parity",
+     "example": {
+      "acc": "801",
+      "ids": [
+       1000123,
+       1000124
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "sale_order"
+     },
+     "page": "guide/vouchers.html",
+     "purpose": "按单据类型和主键批量执行只读一致性校验（1 到 200 张），与销售单据写后提交前校验共用同一套 U8 规则。",
+     "values": []
+    }
+   ],
+   "module": "单据通用",
+   "page": "guide/vouchers.html"
+  },
   "vouchers/position_clear": {
    "anchor": "op-vouchers-position_clear-purchase_in",
    "cards": [
@@ -10175,7 +10361,7 @@
       "type": "sale_out"
      },
      "page": "ref/stock/sale-out.html",
-     "purpose": "修改未审核的销售出库单。",
+     "purpose": "修改未审核的销售出库单（来源为发货单的，带 reverify 时也可以是已审核的）。",
      "values": [
       "sale_out"
      ]

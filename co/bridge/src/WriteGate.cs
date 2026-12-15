@@ -112,6 +112,8 @@ namespace U8Co
             set.Add(GlFxReq.Path);
             // 总账选项修改（GlOptions，测试账套）：U8 总账 .NET 组件 AccInformationDao.SaveOptions。
             set.Add(GlOptionsReq.Path);
+            // 组合写入（ComposeReq / ComposeRun）：单外层事务内顺序执行多步写路由。
+            set.Add(ComposeReq.Path);
             return set;
         }
 

@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, StrictInt, StrictStr, field_validator, model_validator
 
 from u8co_api.co_models import _ID_MAX, CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_arap_proc import (
     ProcLineIn,
     _cents,
@@ -53,7 +54,7 @@ def _range_amount(start: int, end: int) -> Decimal:
 
 
 class CoNoteProcIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(
+    flag: ArapFlag = Field(
         ..., description="AR 应收票据、AP 应付票据（只收 settle、return，第二级写入，默认关闭，打开后只对测试账套开放），也是登录子系统"
     )
     op: Literal["settle", "discount", "endorse", "return"] = Field(

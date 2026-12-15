@@ -3,13 +3,15 @@ title: 元数据与字段标签
 summary: 查询单据类型、可写字段、档案标签，以及本账套单据模板里的标签与显示模板。
 ---
 
-三条只读路由，回答「这个类型能写哪些字段」：
+五条只读路由，回答「这个类型能写哪些字段」「账套设置是否变化」「账套手工生单习惯」：
 
 | 路由 | 登录 | 内容 |
 | --- | --- | --- |
 | `meta` | 否 | 与账套无关的静态名单：单据类型、可写字段、档案标签、预演模式、桥的路由表 |
 | `meta/fields` | 是 | 本账套单据模板里的中文名、类型、必填、枚举，是 `meta` 可写字段的子集 |
 | `meta/view` | 是 | 一个单据类型的全部显示模板，以及每张模板上看得见的表头字段和表体列 |
+| `meta/settings_fingerprint` | 否 | 本账套 U8 销售/应收应付设置与参照视图的分块 SHA-256 指纹；`detail=1` 分页拉全列明细（运维读取，需信任项 `stats: true`） |
+| `meta/parity_profile` | 是 | 服务器端按 SQL 统计窗口内手工单据的复制列关系并分类（`copy` / `own` / `mixed` / `unknown`），输出单据画像 |
 
 字段名以 `meta` 为准，API 请求模型里的 `Literal` 只是便利。接口页上的可写字段表由 `meta` 生成。
 
@@ -203,3 +205,64 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
 - `meta/view` 的字段：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`；标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`。`enum`：模板标为枚举且 `AA_Enum`（zh-CN）有取值。`meta/view` 只查数据库，不调用 U8 组件。
 
 </details>
+
+## 账套设置指纹 {#settings-fingerprint}
+
+返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；`detail=1` 分页拉取单块全列明细，用于变更比对和把设置同步到测试通道。
+
+```op
+GET meta/settings_fingerprint
+```
+
+- API：`GET /v1/co/meta/settings_fingerprint?acc=801`（摘要按普通读权限，只读账套允许调用）。桥：`GET /u8co/v1/meta/settings_fingerprint?acc=801`，HMAC 签名覆盖含查询串的完整 `RawUrl`；不需要操作员口令，不登录 U8、不占许可点数。客户端命令：`settings-fingerprint --acc 801 [--detail --part aa-agreement --offset 0 --limit 500]`。
+- 摘要模式（缺省）：返回 12 个固定分块（`sales-ref-views`、`sales-extradefine-cols`、`sales-voucher-templates`、`sales-voucher-template-texts`、`sales-voucher-defaults`、`sa-voucher-field-config`、`sa-refer-fill-config`、`sa-voucher-cell-check`、`sa-field-exch`、`acc-options`、`aa-agreement`、`bank`）的规范有序行转储 SHA-256 哈希和条目数。某分块读取失败时该项只有 `part`、`label` 和简短中文 `error`（没有 `hash`），其余分块照常返回；响应里不含服务器的错误原文。
+- 明细模式：`detail=1&part=<分块标识>[&offset=0&limit=500]`（`limit` 上限 1000）是运维读取：API 只放行信任项写了 `stats: true`（且令牌有读或写权限）的调用方，否则 403 `forbidden`。返回该分块的全部列和行：
+
+| 字段 | 含义 |
+| --- | --- |
+| `columns` | 底层表的全部可读列（不含计算列和时间戳列），与 `rows` 同序；结构分块为结构列名 |
+| `rows` | 当前页行数组，值为文本或 `null`；时间为 ISO 8601（`yyyy-MM-ddTHH:mm:ss`），浮点为往返格式 |
+| `key` | 主键列（没有主键时为分块声明的自然键） |
+| `scope` | 复制范围 `[{column, values}]`：先删这些列同时取这些值的行再插入；`column` 与 `columns` 同一写法；无限定为空数组 |
+| `replace` | 复制方式：`scope`、`key`（按键替换）、`table`（整表替换）；不可复制为空串 |
+| `copyable` | 行能否整行复制到测试通道；结构分块（视图列、自定义项列）、开户银行（只含编码与停用标志）为 `false` |
+| `table`、`db`、`identity` | 底层表名（结构分块为空串）、所在库（`data` 为账套库）、标识列名（没有为空串，复制时需要 `IDENTITY_INSERT`） |
+| `hash`、`items`、`total`、`offset`、`limit`、`has_more` | 该分块全量行的 SHA-256、总行数、分页信息 |
+
+- 哈希覆盖的列：表分块为底层表的全部可读列（模板排版、公式等任一列变化都会被发现）；`bank` 只含 `cBCode`、`bBFlag`（`SaleBank` 取第一个未停用银行只看这两列，账号等列不读、不外传）；结构分块为列名、类型、长度、精度、小数位和可空。
+- 读取使用桥自己的数据库登录（不是某个操作员），只涉及设置类配置表（单据模板、参照与回填配置、字段对照、系统选项、收付款协议、银行编码），不含业务单据。
+- 连接解析：优先用 `sql.json` 配置的桥专用登录，其次本账套最近一次登录、任一已登录账套的连接；每次经 `UFSystem..UA_AccountDatabase` 取当前年度库（结果缓存 5 分钟），桥重启后只要配了 `sql.json` 就能读。读不到连接返回 503 `unavailable`，响应只有固定中文说明，错误号只进审计。
+
+```json 响应
+{"ok": true, "acc": "801",
+ "parts": [{"part": "aa-agreement", "label": "收付款协议", "hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "items": 6},
+           {"part": "bank", "label": "本单位开户银行", "error": "没有读取权限"}]}
+```
+
+## 单据画像 {#parity-profile}
+
+在服务器端按 SQL 统计窗口内手工单据的参照视图与目标表各列关系计数（`SAME` / `DIFF` / `TARGET_NULL` / `SOURCE_NULL` / `BOTH_NULL`，规整 `null ≡ 0 ≡ ''`），并按 `copy`（非双空样本 ≥ 30 且 `SAME ≥ 99%`，手工照搬）、`own`（非双空样本 ≥ 30 且 `SAME ≤ 1%`，手工几乎从不照搬，桥不照搬）、`mixed`（其余，照旧照搬）、`unknown`（样本 < 30）分类，生成单据画像 JSON。`skipped` 列出画像生效后会停止照搬的列（已排除受保护的列），供确认画像的人核对。
+
+```op
+POST meta/parity_profile
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "route": "invoice_from_dispatch", "date_from": "2026-01-01", "date_to": "2026-06-30", "exclude_ids": [1000123]}
+```
+
+```json 响应
+{"ok": true, "route": "invoice_from_dispatch",
+ "window": {"date_from": "2026-01-01", "date_to": "2026-06-30"},
+ "n_docs": 120,
+ "columns": {"head.bcredit": {"class": "own", "counts": {"SAME": 0, "DIFF": 0, "TARGET_NULL": 60, "SOURCE_NULL": 60, "BOTH_NULL": 0}},
+             "head.ccuscode": {"class": "copy", "counts": {"SAME": 120, "DIFF": 0, "TARGET_NULL": 0, "SOURCE_NULL": 0, "BOTH_NULL": 0}}},
+ "skipped": ["head.csysbarcode"]}
+```
+
+- `route` 支持 `dispatch_from_order`（发货单 ← 销售订单）与 `invoice_from_dispatch`（销售发票 ← 发货单）；权限随目标单据类型读取权限（`voucher:dispatch` / `voucher:sale_invoice`），只读账套允许调用。
+- `exclude_ids` 可选，排除外部系统已生单的目标单据主键（最多 5000 个）。
+- 客户端离线与构建命令：`parity-profile build --acc 801 --operator op001 --route invoice_from_dispatch --from 2026-01-01 --to 2026-06-30 [--exclude-file ids.txt] > invoice_from_dispatch.json`、`parity-profile diff old.json new.json`（纯离线对比，输出分类变更和「生效后停止照搬的列」及其与旧画像的差别）。
+- 桥运行时按 `config.json` 的 `parityProfile` 加载 `<route>.json`（见[配置](../../configuration.md)）。

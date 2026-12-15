@@ -190,6 +190,8 @@ class CatalogTagTest(unittest.TestCase):
                 # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。
                 "col-auth-mask-sale-invoice-taxno",
                 "col-auth-mask-sale-invoice-amount",
+                # 记录级数据权限：临时打开账套部门开关和模块选项，期间整个账套的数据权限都变了。
+                "perm-module-dep",
                 # 字段权限：临时改测试操作员本人的字段权限，期间同一操作员的读取都会被遮蔽。
                 "col-auth-mask-sale-out",
                 "col-auth-mask-purchase-in",

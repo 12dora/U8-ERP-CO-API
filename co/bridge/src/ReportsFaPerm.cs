@@ -20,12 +20,12 @@ namespace U8Co
         // cardExpr 是外层的卡片编号列（如 "v.sCardNum"、"t.sCardNum"），来自调用方的常量。
         internal static void AppendCard(StringBuilder sql, List<object> ps, PermContext p, string cardExpr)
         {
-            if (p == null || !p.Controls(PermObj.Department))
+            if (p == null || !p.Controls(PermObj.Department, PermModuleOptions.FA))
             {
                 return;
             }
             sql.Append(" AND EXISTS (SELECT 1 FROM fa_DeptScale fs WHERE fs.sCardNum = ").Append(cardExpr).Append(")");
-            PermSql.AppendAllRows(sql, ps, p, PermObj.H(PermObj.Department, "fd.sDeptNum"),
+            PermSql.AppendAllRows(sql, ps, p, PermObj.H(PermObj.Department, "fd.sDeptNum").WithModule(PermModuleOptions.FA),
                 "FROM fa_DeptScale fd WHERE fd.sCardNum = " + cardExpr);
         }
 
@@ -44,7 +44,7 @@ namespace U8Co
         // 探测语句；部门不受控（开关没开、账套主管、部门数据权限管理员、自检）时返回 null，不必探。
         internal static string CardProbe(PermContext p, string code, List<object> ps)
         {
-            if (p == null || !p.Controls(PermObj.Department))
+            if (p == null || !p.Controls(PermObj.Department, PermModuleOptions.FA))
             {
                 return null;
             }
@@ -57,7 +57,7 @@ namespace U8Co
         // numExpr 是外层的变动单号列（"v.sNum"）。
         internal static void AppendVoucher(StringBuilder sql, List<object> ps, PermContext p, string numExpr)
         {
-            PermSql.AppendAllRows(sql, ps, p, PermObj.Opt(PermObj.Department, "fv.sDeptNum"),
+            PermSql.AppendAllRows(sql, ps, p, PermObj.Opt(PermObj.Department, "fv.sDeptNum").WithModule(PermModuleOptions.FA),
                 "FROM fa_Vouchers_Detail fv WHERE fv.sNum = " + numExpr);
         }
     }

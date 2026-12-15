@@ -20,6 +20,7 @@ ACCESS_LABELS = {
     "mgmt": "管理",
     "stats": "调用统计",
     "perm_evaluate": "权限评估",
+    "account_ops": "账套维护",
 }
 
 

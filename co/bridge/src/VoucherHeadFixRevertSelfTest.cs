@@ -21,10 +21,10 @@ namespace U8Co
         static void CheckAddr()
         {
             HeadFixField f = Field("addr_code", "01", "02");
-            Expect("addr original gone", HeadFixRevert.Original(f, null, "C900001", "2026-03-01", "D901", null), 409, "not_reversible", "01");
-            Expect("addr original exists", HeadFixRevert.Original(f, Map("code", "01"), "C900001", "2026-03-01", "D901", null) == null);
-            Expect("addr original empty skipped", HeadFixRevert.Original(Field("addr_code", "", "02"), null, "C900001",
-                "2026-03-01", "D901", null) == null);
+            Dictionary<string, object> head = Head("C900001", "2026-03-01", "D901");
+            Expect("addr original gone", HeadFixRevert.Original(f, null, head, null, null), 409, "not_reversible", "01");
+            Expect("addr original exists", HeadFixRevert.Original(f, Map("code", "01"), head, null, null) == null);
+            Expect("addr original empty skipped", HeadFixRevert.Original(Field("addr_code", "", "02"), null, head, null, null) == null);
             BridgeException inner = HeadFixRevert.AddrFault(null, "C900001", "01");
             Expect("addr fault", inner.Status == 409 && inner.Code == "address_not_found");
         }
@@ -32,16 +32,17 @@ namespace U8Co
         static void CheckPerson()
         {
             HeadFixField f = Field("person_code", "P900001", "P900002");
-            Expect("person original missing", HeadFixRevert.Original(f, null, "C", "2026-03-01", "D901", null), 409, "not_reversible", "不存在");
+            Dictionary<string, object> head = Head("C", "2026-03-01", "D901");
+            Expect("person original missing", HeadFixRevert.Original(f, null, head, null, null), 409, "not_reversible", "不存在");
             Dictionary<string, object> ended = Map("code", "P900001", "dept", "D901", "vfrom", "2020-01-01", "vto", "2026-02-28");
-            Expect("person original ended", HeadFixRevert.Original(f, ended, "C", "2026-03-01", "D901", null), 409, "not_reversible", "已失效");
+            Expect("person original ended", HeadFixRevert.Original(f, ended, head, null, null), 409, "not_reversible", "已失效");
             Dictionary<string, object> later = Map("code", "P900001", "dept", "D901", "vfrom", "2026-04-01", "vto", "");
             Expect("person valid-from after the date is accepted", HeadFixRevert.PersonFault(later, "P900001", "2026-03-01", "D901") == null);
             Dictionary<string, object> moved = Map("code", "P900001", "dept", "D902", "vfrom", "", "vto", "");
-            Expect("person original other dept", HeadFixRevert.Original(f, moved, "C", "2026-03-01", "D901", null), 409,
+            Expect("person original other dept", HeadFixRevert.Original(f, moved, head, null, null), 409,
                 "not_reversible", "部门");
             Dictionary<string, object> ok = Map("code", "P900001", "dept", "D901", "vfrom", "2020-01-01", "vto", "");
-            Expect("person original ok", HeadFixRevert.Original(f, ok, "C", "2026-03-01", "D901", null) == null);
+            Expect("person original ok", HeadFixRevert.Original(f, ok, head, null, null) == null);
             Expect("person fault codes", HeadFixRevert.PersonFault(ended, "P900001", "2026-03-01", "D901").Code == "person_invalid"
                 && HeadFixRevert.PersonFault(moved, "P900001", "2026-03-01", "D901").Code == "person_department_mismatch");
         }
@@ -49,17 +50,25 @@ namespace U8Co
         // 操作员对原业务员没有数据权限：改了就回滚不了，409 not_reversible。
         static void CheckPermission()
         {
+            PermRule rule = PermRegistry.ForKey(VoucherHeadFix.RuleKey);
+            Dictionary<string, object> head = Head("C", "2026-03-01", "D901");
             PermContext p = new PermContext();
             p.On.Add(PermObj.Person);
+            p.SetOption(PermModuleOptions.SA, PermObj.Person, true);
             p.Codes[PermObj.Person] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             p.Codes[PermObj.Person].Add("P900002");
             Dictionary<string, object> ok = Map("code", "P900001", "dept", "D901", "vfrom", "", "vto", "");
             HeadFixField f = Field("person_code", "P900001", "P900002");
-            Expect("person original no permission", HeadFixRevert.Original(f, ok, "C", "2026-03-01", "D901", p), 409,
+            Expect("person original no permission", HeadFixRevert.Original(f, ok, head, p, rule), 409,
                 "not_reversible", "权限");
             p.Codes[PermObj.Person].Add("P900001");
-            Expect("person original with permission", HeadFixRevert.Original(f, ok, "C", "2026-03-01", "D901", p) == null);
-            Expect("perm fault code", HeadFixRevert.PermFault(new PermContext(), "P1") == null);
+            Expect("person original with permission", HeadFixRevert.Original(f, ok, head, p, rule) == null);
+            Expect("perm fault code", HeadFixRevert.PermFault(new PermContext(), rule, "P1") == null);
+        }
+
+        static Dictionary<string, object> Head(string customer, string date, string dept)
+        {
+            return Map("cCusCode", customer, "ddate", date, "cDepCode", dept);
         }
 
         static void CheckTooMany()

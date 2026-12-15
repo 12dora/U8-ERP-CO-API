@@ -65,6 +65,18 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="--in-session 的预计用时（分钟），看门狗须至少还剩这么多再加 5 分钟；缺省取配置 watchdog.run_minutes",
     )
+    parser.add_argument("--compose", action="store_true", help="组合模式：将准入写调用包成 [compose/probe, W] 经 transactions 执行")
+    parser.add_argument(
+        "--compose-negative",
+        action="store_true",
+        help="组合回滚证明模式（隐含 --compose，须串行）：每个预期成功的准入写前先跑两轮 [W, compose/fail] 并比对表校验和",
+    )
+    parser.add_argument(
+        "--compose-row-cap",
+        type=int,
+        default=None,
+        help="组合回滚证明（--compose-negative）的表行数上限（正整数，缺省 2000000）",
+    )
     return parser
 
 
@@ -180,24 +192,57 @@ def _refusal(args: argparse.Namespace) -> str:
     return daytime.refusal(cfg.business_hours, args.allow_daytime, args.dry_run, minutes=minutes) or ""
 
 
+def compose_mode_of(args: argparse.Namespace) -> str:
+    """--compose-negative 隐含 --compose；均未指定时返回空串（关闭）。"""
+    if getattr(args, "compose_negative", False):
+        return "negative"
+    if getattr(args, "compose", False):
+        return "compose"
+    return ""
+
+
+def compose_problem(args: argparse.Namespace, jobs: int) -> str:
+    """组合模式选项冲突检查：--compose-negative 须串行，--compose-row-cap 须为正整数且配 --compose-negative。"""
+    mode = compose_mode_of(args)
+    if mode == "negative" and jobs > 1:
+        return "--compose-negative 需要串行核对表校验和，不能与 --jobs > 1 同用"
+    cap = getattr(args, "compose_row_cap", None)
+    if cap is not None:
+        if mode != "negative":
+            return "--compose-row-cap 只能和 --compose-negative 一起用"
+        if cap < 1:
+            return "--compose-row-cap 必须是正整数"
+    return ""
+
+
+def _build_opts(args: argparse.Namespace, cases: str, jobs: int) -> dict[str, object]:
+    opts: dict[str, object] = {"cases": cases, "jobs": jobs, "force_deploy": args.force_deploy}
+    compose = compose_mode_of(args)
+    if compose:
+        opts["compose"] = compose
+    cap = getattr(args, "compose_row_cap", None)
+    if cap is not None:
+        opts["compose_row_cap"] = cap
+    return opts
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     jobs, problem = pick_jobs(args.jobs, args.serial)
-    if not problem:
-        problem = in_session_problem(args)
+    problem = problem or compose_problem(args, jobs) or in_session_problem(args)
+    cases = ""
     if not problem:
         cases, problem = _resolve_cases(args)
-    if not problem:
-        problem = _refusal(args)
+    problem = problem or _refusal(args)
     if problem:
         print(problem)
         return 2
+    opts = _build_opts(args, cases, jobs)
     if args.in_session:
         from co.e2e.insession import run_in_session
 
-        opts = {"cases": cases, "jobs": jobs, "force_deploy": args.force_deploy}
         return run_in_session(opts, estimate_minutes(args))
-    return run(args.dry_run, args.watchdog_min, cases, jobs, args.force_deploy)
+    return run(args.dry_run, args.watchdog_min, opts)
 
 
 if __name__ == "__main__":

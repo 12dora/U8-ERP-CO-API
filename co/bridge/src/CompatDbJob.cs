@@ -34,6 +34,7 @@ namespace U8Co
         public void Run()
         {
             object conn = null;
+            StaWorker.BeginBgSql();
             try
             {
                 DateTime deadline = DateTime.UtcNow.AddMilliseconds(CompatRun.ProbeLimitMs - 5000);
@@ -54,6 +55,7 @@ namespace U8Co
             {
                 _connString = null;
                 AdoXml.Close(conn);
+                StaWorker.EndBgSql();
                 Release();
             }
         }

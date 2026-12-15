@@ -12,6 +12,7 @@ import math
 import re
 
 from u8co_api.co_doctext import section
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 
 KIND = "sale_return_apply"
 CREATE_HELP = section(
@@ -99,7 +100,7 @@ def _edit_row(row: dict, seen: set[int]) -> None:
     if row.get("op") != "update":
         raise ValueError("退货申请单修改只能改已有行（op=update），不能新增或删除行")
     _strict_id(row, "line_id", seen)
-    fields = [key for key in row if key not in ("op", "line_id")]
+    fields = [key for key in row if key not in LINE_CONTROL_KEYS]
     if not fields:
         raise ValueError("修改行至少再改一个字段")
     for key in fields:

@@ -86,6 +86,9 @@ namespace U8Co
         public long IaWorkTicks;
         // 本请求在事务里开始执行过存货核算脚本（IaRun.RunScripts）。只有这时才按事务层数判断结果未知（IaRun.AfterRollback）。
         public bool IaStarted;
+        // 组合写入（/u8co/v1/transactions）：计划与各步审计摘要（steps），非组合请求为 null。
+        public ComposePlan Compose;
+        public List<object> ComposeAuditSteps;
 
         // 写路由剩下的时间已不够开始执行（见 MinWriteStartMs）。读路由总是 false。
         public static bool TooLateToWrite(WorkItem item, long nowTicks)

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import _AFTER, _NEXT, After, Word, _real_date
 
@@ -40,7 +41,7 @@ class WriteoffTargetRef(BaseModel):
 
 
 class ReportWriteoffsIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     partner: Word | None = Field(None, description="客户或供应商编码等于")
     receipt: WriteoffReceiptRef | None = Field(None, description="只看这张收付款单的核销；与 receipt_code 二选一")
     receipt_code: Word | None = Field(None, description="收付款单号等于；与 receipt 二选一")

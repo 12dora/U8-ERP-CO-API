@@ -7,9 +7,9 @@ U8CO_READONLY_EXCEPTIONS 是 JSON 数组，按账套、操作员精确放行只�
 customer_address、customer_address_add、customer_address_delete、customer_invoice_company_add、
 customer_invoice_company_delete、customer_invoice_company，archives/create、archives/delete 的 district_class，
 以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines、tax_fix，销售订单的 create、update、close、verify，
-发货单的 verify 与参照销售订单 generate，销售发票的复核 verify 与应收审核 arap_verify，三类单据的 change，
+发货单的 verify 与参照销售订单 generate，销售发票的复核 verify，销售发票与采购发票的应收 / 应付审核 arap_verify 与弃审 arap_unverify，三类单据的 change，
 四张质量单据的 workflow/approve、disagree，收款单或付款单的手工核销 arap/writeoff，应收应付制单 arap/voucher，
-应收侧取消核销 arap/writeoff/cancel 与应收凭证重做 arap/voucher/redo
+应收侧取消核销 arap/writeoff/cancel、应收凭证重做 arap/voucher/redo 与发票取消制单 arap/voucher/delete
 （见 readonly_exceptions、readonly_voucher_ops、readonly_workflow_ops、readonly_arap_ops）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
 调用统计的 U8CO_STATS_* 见 co_stats_config。
@@ -54,6 +54,11 @@ def _flag(name: str, default: bool) -> bool:
     if raw == "":
         return default
     return raw in {"1", "true", "yes", "on"}
+
+
+def allow_mixed_return_invoices() -> bool:
+    """是否允许蓝字销售发票并入退货行及多来源红字发票（与桥 allowMixedReturnInvoices 对应，缺省关闭）。"""
+    return _flag("U8CO_ALLOW_MIXED_RETURN_INVOICES", False)
 
 
 def _env_str(name: str, default: str = "") -> str:
@@ -327,7 +332,7 @@ class Settings:
     read_only_accounts: tuple[str, ...] = ()
     # 只读例外（U8CO_READONLY_EXCEPTIONS）：命中的客户主数据写入、district_class 新增 / 删除、登记表里的 (单据 op, 单据类型)（readonly_voucher_ops）、
     # 质量单据审批的 approve / disagree（readonly_workflow_ops）、
-    # 收付款单的手工核销 arap/writeoff、制单、取消核销、凭证重做（readonly_arap_ops）穿过只读闸门，其余仍 403。
+    # 收付款单的手工核销 arap/writeoff、制单、取消核销、凭证重做、发票取消制单（readonly_arap_ops）穿过只读闸门，其余仍 403。
     read_only_exceptions: tuple[ReadOnlyException, ...] = ()
     timezone: str = DEFAULT_TIMEZONE
     user_header: str = DEFAULT_USER_HEADER
@@ -348,6 +353,8 @@ class Settings:
     mgmt_bs_lines: BsLines = DEFAULT_BS_LINES
     # 调用统计（U8CO_STATS_*）。从环境变量加载时总有值（库路径为空即停用）；直接构造 Settings 不给时，健康检查不带 stats。
     stats: StatsConfig | None = None
+    # 账套维护专用桥签名密钥（U8CO_ACCOUNT_OPS_SECRET_FILE，对应桥 accountOps.secretFile；未配置时返回 503，不回退 bridge_secret）。
+    account_ops_secret: str = field(default="", repr=False)
     # 文档站点根地址（U8CO_DOCS_URL，以 / 结尾）。为空时 OpenAPI 的文档链接是相对站点根的地址。
     docs_url: str = ""
 
@@ -411,8 +418,19 @@ def load_settings() -> Settings:
         mgmt_lines=load_mgmt_lines(_env_str("U8CO_MGMT_LINES_FILE")),
         mgmt_bs_lines=load_bs_lines(_env_str("U8CO_MGMT_BS_LINES_FILE")),
         stats=load_stats_config(os.environ),
+        account_ops_secret=_account_ops_secret(_env_str("U8CO_ACCOUNT_OPS_SECRET_FILE")),
         docs_url=parse_docs_url(_env_str("U8CO_DOCS_URL")),
     )
+
+
+def _account_ops_secret(path: str) -> str:
+    # 显式设了账套维护专用密钥文件时严格校验，读不到或权限过宽拒绝启动，避免悄悄退回普通桥密钥。
+    if not path:
+        return ""
+    value, problem = _read_secret(path)
+    if problem:
+        raise SystemExit(f"U8CO_ACCOUNT_OPS_SECRET_FILE {problem}")
+    return value
 
 
 def _ic_map(path: str) -> IcMap | None:

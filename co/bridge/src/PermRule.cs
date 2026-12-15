@@ -11,14 +11,40 @@ namespace U8Co
         public string Title;
         // 可接受的 cAuth_Id，任一即可；空数组表示登录成功即可。以 % 结尾表示前缀。
         public string[] Auths;
+        // 规则所属模块（ST / SA / PU / AR / AP / IA / QM / MO / BO / FA / GL / CA）；档案类规则为 null（不受模块选项门控）。
+        public string Module;
         public PermObj[] Objs;
 
         public PermRule(string key, string title, string[] auths, PermObj[] objs)
+            : this(key, title, auths, objs, null)
+        {
+        }
+
+        public PermRule(string key, string title, string[] auths, PermObj[] objs, string module)
         {
             Key = key;
             Title = title;
             Auths = auths ?? new string[0];
-            Objs = objs ?? new PermObj[0];
+            Module = string.IsNullOrEmpty(module) ? null : module.Trim().ToUpperInvariant();
+            Objs = Bind(objs, Module);
+        }
+
+        static PermObj[] Bind(PermObj[] objs, string module)
+        {
+            if (objs == null || objs.Length == 0)
+            {
+                return new PermObj[0];
+            }
+            if (module == null)
+            {
+                return objs;
+            }
+            PermObj[] bound = new PermObj[objs.Length];
+            for (int i = 0; i < objs.Length; i++)
+            {
+                bound[i] = objs[i].WithModule(module);
+            }
+            return bound;
         }
     }
 
@@ -38,6 +64,9 @@ namespace U8Co
         public const string PurchaseType = "purchasetype";
         public const string RdStyle = "rd_style";
         public const string Sign = "dsign";
+        // 只进模块选项表（PermModuleOptions），不进读取对象集合 Used。
+        public const string User = "user";
+        public const string Position = "position";
 
         // Head：表头（或报表行）上的一列；Body：表体行，单据保留条件是「表体为空或有一行放行」；
         // Pair：项目大类 + 项目编码两列；GlLines：总账凭证，按凭证键找分录上的科目。
@@ -65,6 +94,15 @@ namespace U8Co
         public string HeadKey;
         // 该列在这类单据上本来就可以为空（例如采购入库单上的客户）：空值不算越权。其余列空值一律不放行。
         public bool Optional;
+        // 所属模块（由 PermRule 绑定或调用方显式指定）；为 null 时不按模块选项门控（档案）。
+        public string Module;
+
+        public PermObj WithModule(string module)
+        {
+            PermObj copy = (PermObj)MemberwiseClone();
+            copy.Module = string.IsNullOrEmpty(module) ? null : module.Trim().ToUpperInvariant();
+            return copy;
+        }
 
         public static PermObj H(string obj, string column)
         {

@@ -94,7 +94,7 @@ namespace U8Co
                 s.HeadPin = SalePins.Dispatch;
                 s.LinePin = SalePins.Dispatch;
             }
-            if (ask.Kind.Name == SalePins.Invoice && source == SalePins.Dispatch)
+            if (ask.Kind.Name == SalePins.Invoice && (source == SalePins.Dispatch || source == SaleReturn.KindName))
             {
                 s.HeadPin = SalePins.Invoice;
                 s.LinePin = SalePins.Invoice;

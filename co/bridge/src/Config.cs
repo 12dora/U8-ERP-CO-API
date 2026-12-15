@@ -20,6 +20,8 @@ namespace U8Co
         public string[] TestAccounts = new string[0];
         // 第二级写入的总开关（TestAccountGate）：缺省 false，第二级写入一律 403 feature_disabled，即使账套在 testAccounts 里。
         public bool EnableReplicatedWrites;
+        // 蓝字销售发票并入已开票退货单行与多来源红字销售发票开关：缺省 false，开启后才接受发货单路径的退货来源及退货单路径的 sources。
+        public bool AllowMixedReturnInvoices;
         // 只读账套：名单里的账套只开放读取，WriteGate 的写路由一律 403 account_read_only（ReadOnlyGate）。缺省为空。
         public string[] ReadOnlyAccounts = new string[0];
         // 只读账套的例外写入：与某条规则精确匹配（账套、操作员或调用系统、写入分类、路径与单据类型）的写入放行，其余仍 403。
@@ -76,14 +78,25 @@ namespace U8Co
         public bool? WedgedLoginRestart;
         // 存货核算脚本（ia/post、ia/period_end、存货月末结账）的命令超时（秒）。生产规模的月份要一到数分钟。
         public int IaCommandSeconds = 900;
+        // 组合写入（/u8co/v1/transactions）的步数上限、总耗时上限与自阻塞检测阈值（毫秒）。
+        public int ComposeMaxSteps = ComposeConfig.DefaultMaxSteps;
+        public int ComposeMaxMs = ComposeConfig.DefaultMaxMs;
+        public int ComposeSelfBlockMs = ComposeConfig.DefaultSelfBlockMs;
         // 写入策略文件（WritePolicy）的完整路径，位于运行目录之下。null 表示不启用写入策略。
         public string WritePolicyFile;
         // 销售发票数电 / 金税号列（taxInvoiceNoFields）：账套 → SaleBillVouch 表头文本列。缺省空。
         public Dictionary<string, string> TaxInvoiceNoFields = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 写后一致性校验逃生阀（parity）：账套（或 "*"）→ {mode, skipRules}。缺省空（全部 enforce）。
+        public Dictionary<string, ParityRuleConfig> Parity = new Dictionary<string, ParityRuleConfig>(StringComparer.Ordinal);
+        // 单据画像目录（parityProfile）：账套 → 画像目录（含 <route>.json）。缺省空（不启用）。
+        public Dictionary<string, AccountParityProfile> ParityProfiles =
+            new Dictionary<string, AccountParityProfile>(StringComparer.Ordinal);
         // 兼容性自检（CompatRules）：服务器侧探测间隔（分钟，0 只在启动时）、每天第一次登录后顺带探测库结构、已装补丁的厂商关键字。
         public int CompatIntervalMinutes = 60;
         public bool CompatDailyDb = true;
         public string[] CompatPatchVendors = (string[])CompatRules.DefaultVendors.Clone();
+        // 账套维护（AccountOpsConfig）：复制、刷新、删除、收编测试账套的开关、号段与受保护账套。
+        public AccountOpsConfig AccountOps = new AccountOpsConfig();
 
         static readonly string[] ConfigKeys = new string[]
         {
@@ -109,6 +122,8 @@ namespace U8Co
             "testAccounts",
             // 第二级写入总开关
             "enableReplicatedWrites",
+            // 蓝红混开销售发票与多来源红字销售发票开关
+            "allowMixedReturnInvoices",
             // 只读账套
             "readOnlyAccounts",
             // 只读账套的例外写入
@@ -121,6 +136,8 @@ namespace U8Co
             "writePolicyFile",
             // 销售发票数电 / 金税号列
             "taxInvoiceNoFields",
+            // 写后一致性校验逃生阀（SaleParityConfig）与单据画像目录（SaleParityProfileConfig）
+            SaleParityConfig.Key, SaleParityProfileConfig.Key,
             // 兼容性自检
             "compatIntervalMinutes", "compatDailyDb", "compatPatchVendors",
             // 通用报表（UAP，UapConfig）
@@ -134,7 +151,11 @@ namespace U8Co
             // 总账凭证新增、修改、复制经 U8 应用服务保存（GlSaveConfig）
             "glSaveViaService",
             // 幂等台账库名与保留天数（IdemLedger）
-            IdemLedger.NameKey, IdemLedger.KeepKey
+            IdemLedger.NameKey, IdemLedger.KeepKey,
+            // 账套维护（AccountOpsConfig）
+            AccountOpsConfig.Key,
+            // 组合写入上限与自阻塞阈值（ComposeConfig）
+            ComposeConfig.MaxStepsKey, ComposeConfig.MaxMsKey, ComposeConfig.SelfBlockMsKey
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -175,6 +196,7 @@ namespace U8Co
                 FileAcl.RefuseExtraReaders(Paths.SqlFile);
             }
             LoadSql(cfg);
+            cfg.AccountOps = AccountOpsConfig.Load(cfg, map);
             return cfg;
         }
 
@@ -192,6 +214,7 @@ namespace U8Co
             cfg.TestAccounts = OptionalList(map, "testAccounts");
             ConfigRules.CheckTestAccounts(cfg.TestAccounts);
             cfg.EnableReplicatedWrites = ConfigRules.OptionalBool(map, "enableReplicatedWrites", false);
+            cfg.AllowMixedReturnInvoices = ConfigRules.OptionalBool(map, "allowMixedReturnInvoices", false);
             cfg.ReadOnlyAccounts = OptionalList(map, "readOnlyAccounts");
             ConfigRules.CheckReadOnlyAccounts(cfg.ReadOnlyAccounts);
             cfg.ReadOnlyExceptions = ConfigRulesReadOnly.ReadOnlyExceptions(map, cfg.ReadOnlyAccounts);
@@ -201,6 +224,8 @@ namespace U8Co
             cfg.U8Home = ConfigRules.CheckU8Home(OptionalString(map, "u8Home", Paths.DefaultU8Home));
             cfg.WritePolicyFile = WritePolicy.ResolvePath(map);
             cfg.TaxInvoiceNoFields = ConfigRulesTax.Load(map, cfg.AllowedAccounts);
+            cfg.Parity = SaleParityConfig.Load(map, cfg.AllowedAccounts);
+            cfg.ParityProfiles = SaleParityProfileConfig.Load(map, cfg.AllowedAccounts);
         }
 
         public static bool AllowsAccount(BridgeConfig cfg, string acc)
@@ -244,6 +269,7 @@ namespace U8Co
             cfg.AuthCacheSeconds = OptionalInt(map, "authCacheSeconds", 600, 0, 3600);
             cfg.PermCacheSeconds = OptionalInt(map, "permCacheSeconds", 60, 0, 3600);
             cfg.IaCommandSeconds = OptionalInt(map, "iaCommandSeconds", 900, 300, 7200);
+            ComposeConfig.Load(cfg, map);
         }
 
         // 许可相关的键。自检（LicenseSelfTest）也直接调用。

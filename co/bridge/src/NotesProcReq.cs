@@ -404,7 +404,8 @@ namespace U8Co
         static PermRule NoteProc(string flag, string op, string[] auths)
         {
             bool ap = flag == "AP";
-            return R(NotesProcKey(flag, op), (ap ? "应付" : "应收") + NotesProcRule.Title(op), auths,
+            return RM(ap ? PermModuleOptions.AP : PermModuleOptions.AR, NotesProcKey(flag, op),
+                (ap ? "应付" : "应收") + NotesProcRule.Title(op), auths,
                 WriteoffObjs(ap ? PermObj.Vendor : PermObj.Customer));
         }
     }

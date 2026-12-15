@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 import re
 
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS
+
 KIND = "sale_quote"
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _NUMBERED = re.compile(r"(cdefine|cfree)([1-9]\d?)")
@@ -98,7 +100,7 @@ def check_quote_update(kind: str, head: dict | None, lines: list[dict] | None) -
         return
     _check(head, _HEAD, True, False)
     for row in lines or []:
-        fields = {key: value for key, value in row.items() if key not in ("op", "line_id")}
+        fields = {key: value for key, value in row.items() if key not in LINE_CONTROL_KEYS}
         if row.get("op") == "add":
             _check_line(fields)
         elif row.get("op") == "update":

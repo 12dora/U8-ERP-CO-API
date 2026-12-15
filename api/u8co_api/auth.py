@@ -44,6 +44,8 @@ class Caller:
     operators: OperatorRule | None = None
     # 信任项的 stats：可以查调用统计（/v1/co/stats/*）。
     stats: bool = False
+    # 信任项的 account_ops：可以调用测试账套维护路由（/v1/co/accounts/*）。
+    account_ops: bool = False
 
 
 def bearer_token(header: str | None) -> str:
@@ -158,6 +160,7 @@ def caller_from(payload: dict, spec: TrustEntry) -> Caller:
         on_behalf_header=spec.on_behalf_header,
         operators=spec.operators,
         stats=spec.stats,
+        account_ops=spec.account_ops,
     )
 
 

@@ -39,6 +39,7 @@ namespace U8Co
             CheckCancelConfig();
             CheckCancelGate();
             CheckCancelRefused();
+            ReadOnlyArapDeleteSelfTest.Run();
         }
 
         static void CheckParse()
@@ -55,6 +56,7 @@ namespace U8Co
             Expect("roap parse operators", ops[0].Callers == null && ops[0].Operators[0] == "op009" && ops[0].Voucher == Ap);
             Expect("roap caller allowed", ConfigRulesReadOnly.CallerAllowed("arap", Op)
                 && ConfigRulesReadOnly.CallerAllowed("arap", "voucher")
+                && ConfigRulesReadOnly.CallerAllowed("arap", ReadOnlyArapOps.VoucherDelete)
                 && !ConfigRulesReadOnly.CallerAllowed("arap", "voucher/delete")
                 && !ConfigRulesReadOnly.CallerAllowed("archives", Op));
         }

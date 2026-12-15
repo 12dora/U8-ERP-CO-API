@@ -53,6 +53,7 @@ flag: AR, AP
 | `sign` | 可选，凭证类别（`dsign.csign`，不能是调整期类别）。省略时：凭证里有现金或银行科目（`code.bcash` / `bbank`）时，第一行这种科目在借方用「收」、在贷方用「付」，否则「转」；该类别不存在 409，请指定 |
 | `voucher_date` | 可选，制单日期 `yyyy-MM-dd`，缺省取单据日期（合并制单取最晚的单据日期）。请求的 `date` 是登录日期，不是制单日期 |
 | `digest` | 可选，摘要，最多 120 字。缺省取往来明细上的摘要（往来行优先），都没有就是「销售 / 购 / 收 / 付」加往来单位名称；给了就每行相同（销售发票另给 `line_digests` 时按行，见 [按行摘要](#line-digests)）；合并制单缺省时各单据的分录用各自的摘要 |
+| `no` | 可选，整数 `1` 到 `32767`：指定该期间和凭证类别下的空闲凭证号（仅手工编号账套可用）。须未被占用、未被他人编辑（`GL_mvcontrol`）、不大于当前最大号 + 1；开启制单序时（`bMakShtSort`）时制单日期除须夹在前后两张凭证之间外，还须**不早于本期同类别已制单的最新日期**（与 U8 凭证导入的新增规则一致，预演与正式调用同一口径），否则 409 `state_mismatch`；自动编号账套指定 `no` 同样 409。使用 `no` 时建议同时显式传入 `sign` 和 `voucher_date`（避免 `sign` 缺省按科目推导而落到别的类别）。省略时行为与原来相同 |
 | `cash_items` | 可选，指定现金流量项目：`{"<科目编码>": "<现金流量项目编码>"}`，最多 20 个科目，科目编码不超过 40 位、项目编码不超过 20 位、都不含空白，科目不分大小写不能重复，否则 400。项目须存在（`fitemss98`）且未关闭，否则 400（`field` 为 `cash_items.<科目>`）；科目在本次凭证里没有要挂项目的分录 400「科目 X 在本次凭证里没有现金流量行」（`field` 为 `cash_items`） |
 | `income_accounts` | 可选，只收 `sale_invoice`：按表体行改写收入科目，见 [改写收入科目](#income-accounts) |
 | `line_digests` | 可选，只收 `sale_invoice`：按表体行给摘要，见 [按行摘要](#line-digests) |
@@ -127,7 +128,7 @@ flag: AR, AP
 | `lines`、`bills` | `lines` 是提交后回读的凭证行，每行另有 `bill_code`（来源单据号）。`bills` 是本凭证覆盖的单据 `[{"type","id","code","vouch_type"}]`（按请求顺序，单张制单也有一项）；`type`、`id`、`code` 是第一张。 |
 | `making_system` | `making_system` 是实际的制单系统（`AR` / `AP`，被拒时可能为 `GL`）。 |
 | `income_lines` | 销售发票另有 `income_lines`，见下节。 |
-| 预演 | 响应 `detail.voucher` 是计划的凭证：`flag`、`iyear`、`iperiod`、`csign`、`date`、`pz_id`（随回滚撤销，实际制单重新取号）、`lines`（每行 `entry`、`account`、`account_name`、`digest`、`debit`、`credit` 和辅助项，有数量时 `qty`；合并制单另有 `bill_code`）、`lines_total`、`sources`，销售发票另有 `income_lines`。预演的事务回滚，外部业务号、凭证号都不消耗。 |
+| 预演 | 响应 `detail.voucher` 是计划的凭证：`flag`、`iyear`、`iperiod`、`csign`、`no`（仅请求指定 `no` 时返回）、`date`、`pz_id`（随回滚撤销，实际制单重新取号）、`lines`（每行 `entry`、`account`、`account_name`、`digest`、`debit`、`credit` 和辅助项，有数量时 `qty`；合并制单另有 `bill_code`）、`lines_total`、`sources`，销售发票另有 `income_lines`。预演的事务回滚，外部业务号、凭证号都不消耗。 |
 
 ### 改写收入科目 {#income-accounts}
 
@@ -243,8 +244,10 @@ off: partial
 | 项 | 说明 |
 | --- | --- |
 | `pz_id` | `pz_id` 是 `arap/voucher` 返回的外部业务号，或 U8 里制单的单据往来明细上记的外部业务号；`AR` / `AP` 后接 1 到 20 位数字，前缀要与 `flag` 一致，否则 400。 |
-| 合并制单 | 合并制单的凭证同样一次取消：引用它的全部单据在同一个事务里清掉凭证号。 |
-| 权限 | 功能权限同制单（`AR0508` / `AP0508`）；数据权限按往来明细的往来单位、部门、业务员。 |
+| `type` | 可选：`sale_invoice`（须 `flag=AR`）或 `purchase_invoice`（须 `flag=AP`），否则 400。给出后桥在事务内核对引用该凭证的全部往来明细都是本方该类发票的原始行且另一侧无行（否则 409「凭证不是只由销售发票 / 采购发票生成，不能按…取消制单」），并在正式响应和预演（`detail.sources` / `detail.gl.sources`）返回 `sources: [{type, id, code}]`（合并制单含全部发票）。省略时行为不变。只读账套走 `voucher_delete` 例外时必填。 |
+| `with_arap_unverify` | 可选布尔（须同时指定 `type`，支持正式与预演）：在**同一个桥事务**里删除凭证、清掉回写后，逐张对全部来源发票执行应收 / 应付弃审（与 `vouchers/verify` `action=arap_unverify` 同一组件路径），再做提交前核对；任一发票被拒（已核销、期间已结账、无数据权限等）则整笔回滚，凭证与审核都保持原样。若 U8 弃审组件自行提交（`@@TRANCOUNT` 归零），预演与正式均立刻返回 504 `outcome_unknown`，不继续执行。响应每项 `sources` 另带 `arap_verified: false`。接口不按制单人区分来源，CRM 与 U8 客户端的审核 / 制单均可撤销。 |
+| 合并制单 | 合并制单的凭证同样一次取消：引用它的全部单据在同一个事务里清掉凭证号（带 `with_arap_unverify: true` 时全部来源发票一并弃审）。建议先用 `dry_run: true` + `type` 确认 `sources`。 |
+| 权限 | 功能权限同制单（`AR0508` / `AP0508`）；数据权限按往来明细的往来单位、部门、业务员。带 `with_arap_unverify: true` 时另须具备对应发票的应收 / 应付弃审功能权限（`AR050105` / `AP050105`）和每张来源发票的数据权限。 |
 | 处理批次的凭证 | 取消处理批次的凭证（整批引用）只清凭证号；其中坏账收回（`9H`）的凭证连同收款单审核行和表头的凭证号一起清。坏账处理、应付票据处理的凭证默认关闭，条件同 [坏账](bad-debt-fx.md#bad-debt)。 |
 
 **拒绝条件**（带锁检查）：
@@ -298,12 +301,13 @@ flag: AR
 | 现在的科目 | 按凭证现在的分录认：该发票的收入行（贷方、非往来、非销项税科目，来源单据号是这张发票）里项目是该行存货的，只有一个科目、且合计正好等于该存货发票行的合计就是它；同一存货分在几个科目、或合计不等（例如其中一行改到了不核算存货的科目）时按金额把发票行分到分录上，要正好分满、分法唯一才算认出。科目不核算存货（行上没有项目）时，该发票没对上存货的收入行只有一个科目、且合计不少于这些发票行的合计，或者全部收入行只有一个科目，就是它；几个科目时同样按金额把这些发票行分到没对上存货的收入行上（这些收入行都不带项目时），要正好分满、分法唯一才算认出。按金额分时，金额、数量都相同的发票行（同一存货，或落在不核算存货的科目上时不论存货）只能认出它们合起来在哪些科目上，认不出哪行是哪个科目（合并凭证里同科目的行并成一条分录）：都在一个科目上就是它；在几个科目上时这组行不放进 `current_accounts`，放进 `pooled_accounts`（`[{"lines": [行 id], "accounts": [科目，每行一个]}]`）——这组行一行都不给时重做按表体顺序把行配到这些科目上（凭证分录不变），给了其中一行时其余各行不沿用（沿用的配对可能不是凭证上的那一行，会把收入挪到别的科目），按 U8 科目设置取、列进 `reset_lines`，要保留请在 `income_accounts` 里一并给出。按金额分只在一张发票不超过 12 行（同一存货、或存货对不上的行合计）、搜索不超过 2 万步、金额都是正数时做，否则认不出。认得出的放在 `current_accounts`；没给、也认不出的行按 U8 科目设置取，行号放在 `reset_lines`（调用方应提示或让用户指定）。 |
 | 按行摘要 | 重做不会把已有的按行摘要收拢成整张摘要，给不给 `line_digests` 都一样。给的行的收入分录用给的摘要；没给的行沿用它现在的收入分录摘要：把这张发票有收入分录的全部行按金额分到它的全部收入分录上（每条分录的贷方正好等于分给它的行的金额合计；行认得出现在的收入科目时只能落在该科目的分录上，分录带项目时只能是该行的存货），每种分法里该行落在的分录摘要都相同才算认出；存货、金额相同的几行落在摘要不同的分录上时分不出哪行是哪条（不按金额或表体顺序硬配），这些行认不出；没有分法、超过 12 行或搜索超过 2 万步时整张发票都认不出（搜索前按「能落」把行和分录分成互不相干的几组，科目带存货项目时即按存货分组，各组单独搜、步数合计，并在凑不满某条分录时提前回头，常见的 8 到 12 行发票在步数内）。认出的摘要与该发票现在的整张摘要相同时按整张摘要处理（改了 `digest` 时跟着新摘要）。现在的整张摘要：先取销项税分录的摘要（都相同时）；再取汇总了几行发票、且不是所含各行现在的摘要都等于它的往来分录的摘要；再取摘要不等于任何一行现在摘要的往来分录的摘要；都定不下来时取第一条往来分录的摘要（同原来），这时如果该发票认出的按行摘要不全相同，认出的全部保留（不拿这个猜的整张摘要去比）。认不出的行用整张摘要；凭证上该发票有摘要不等于整张摘要的收入分录时，这些行号放在 `reset_digest_lines`（它们的摘要可能被收拢，调用方应提示或在 `line_digests` 里给出）。没给 `digest` 时往来、销项税分录保留现在的摘要（往来按分录号，销项税按同一张发票、同科目、同金额的原分录）；给了 `digest` 时按 [按行摘要](#line-digests) 的规则：所含的行摘要都相同才用，否则整张摘要。从没有按行摘要的凭证（收入分录的摘要都等于整张摘要）不给 `line_digests` 时与原来完全相同。U8 客户端里手工改过、认得出的收入分录摘要同样保留。预演的 `after`、`after_hash` 已按此拼好。 |
 | 覆盖手工修改 | 重拼的结果覆盖 U8 客户端里对这张凭证的手工修改。`hand_edited` 只看 U8 客户端修改的痕迹：来源单据号为空或是「单号 分录号」、来源列不是本凭证的；与按发票直接制单的结果不同（如改过科目、摘要）不算。先用 `dry_run` 看 `before` / `after` 对比再提交。 |
-| `expect` | `{"rows_hash": …}`：预览返回的 `rows_hash`（重做前分录的摘要）。提交时与当前凭证不同 409 `state_mismatch`，`detail` 带 `reason: "stale"` 和当前的 `rows_hash`，请重新预览。省略不比较。 |
+| `expect` | `{"rows_hash": …}`（`rebuild: true` 另收 `after_hash`）：`rows_hash` 是预览返回的重做前分录摘要，提交时与当前凭证不同 409 `state_mismatch`，`detail` 带 `reason: "stale"` 和当前的 `rows_hash`；`after_hash` 是预览返回的重拼后分录摘要（仅 `rebuild: true` 可用且正式提交必填），按当前设置重拼的结果与预览不同时同样 409 `state_mismatch`，`detail` 带 `reason: "stale"`、`rows_hash` 和新的 `after_hash`，请重新预览。非 `rebuild` 模式省略不比较。 |
 | 预演 | `dry_run: true` 过全部检查、重拼、对比后停下，不调用 U8 凭证导入，什么都不写；响应同正式响应（另有 `dry_run`、`mode: validate`），`after_hash` 是拼出的分录的摘要。 |
-| `repair` | `repair: true` 只补完上次中断的重做（见下一行），凭证正常时什么也不做；不能与 `digest`、`income_accounts`、`line_digests`、`expect` 同给（400）。响应同上，`after` = `before`、`after_hash` = `rows_hash`，没有 `income_lines`。预演时只在回滚的事务里补，`needs_repair: true` 表示正式提交会补。 |
+| `repair` | `repair: true` 只补完上次中断的重做（见下一行），凭证正常时什么也不做；不能与 `digest`、`income_accounts`、`line_digests`、`expect`、`rebuild` 同给（400）。响应同上，`after` = `before`、`after_hash` = `rows_hash`，没有 `income_lines`。预演时只在回滚的事务里补，`needs_repair: true` 表示正式提交会补。 |
+| `rebuild` | `rebuild: true` 按当前 `arap/voucher` 制单规则整张重拼（跳过「沿用原凭证收入科目、摘要、附单据数」层，只用调用方给的 `digest` / `income_accounts` / `line_digests`，附单据数 = 发票张数；与普通重做一样，部门、业务员等未出现在 `before` / `after` 和 `rows_hash` 里的辅助项也会按当前单据与规则重置，覆盖 U8 客户端手工改过的辅助项），保留原凭证号、制单日期、凭证类别、制单人和外部业务号（`coutno_id`）；往来分录不变量改为按来源发票核对往来借方合计（允许把原逐行拆分的往来分录合并成当前形态），其余所有重做闸门保持不变。**正式提交必须同时带预览返回的 `expect.rows_hash` 和 `expect.after_hash`**（任一缺省 400，先 `dry_run: true` 预览取两者；预览与提交之间设置变化导致重拼结果不同时 409 `stale`）；不能与 `repair: true` 同给（400）。响应另带 `rebuild: true`；不带 `rebuild` 时行为、错误文案和响应与原来完全相同。目前仅在单张发票凭证上实测（多张发票合并的旧形态凭证要求原分录按借方在前、贷方在后且同发票顺序排列，否则 409 拒绝）。 |
 | 响应 | `bills`：凭证引用的发票和各自有收入分录的行（`id` 是 `income_accounts`、`line_digests` 的键）。`before` / `after` 的每行：`inid`、`account`、`account_name`、`digest`、`debit`、`credit`、`qty`、`customer`、`item`、`bill_code`（来源单据号）。`reset_digest_lines` 见上面「按行摘要」一行。`after_hash` 是正式重做后回读分录的 `rows_hash`，下次重做可直接作 `expect`。`rows_hash` / `after_hash` 里金额按两位小数、数量按账套的数量小数位（`iStrsQuanDecDgt`，与回读核对的数量容差同一设置）四舍五入，所以预演的 `after_hash` 与正式重做、`repair` 回读的 `rows_hash` 相同。`repaired` 表示本次先补完了上次中断的重做（已提交）。 |
 | 幂等与 504 | 建议带[幂等键](../../guide/writes.md#idempotency)。凭证由 U8 凭证导入原号保存（自行提交）后，接口再补回来源列；这之后的失败都是 504 `outcome_unknown`，凭证号、外部业务号不变。先核对凭证，再提交 `repair: true`（或再提交一次重做，用新的幂等键；同一个键会原样重放 504）：接口按往来明细上记的凭证号找到这张凭证，先补回来源列。补回只要凭证未审核、未出纳签字、未记账、没被打开，且这张凭证确是那次重做的（导入器留下的制单标记、按发票往来金额切得开、往来分录与往来明细相同），不看应收月结、单据登记期间、数据权限和「允许修改他人凭证」（它们可能在中断之后才关上，补回只是恢复那次重做应有的样子）；不符 409，什么都不写，请在 U8 客户端核对。补回之前，按外部业务号查这张凭证的 [`arap/voucher/delete`](#voucher-delete) 会 409「凭证正在重做…」。 |
-| 拒绝 | 409：凭证不是只由销售发票（`26` / `27`）生成的、发票外币 / 红字 / 现结 / 未审核、凭证已审核 / 已出纳签字 / 已记账 / 已做两清 / 被红字冲销 / 正被别人编辑、总账期间或应收月份已结账（U8 原文：「此凭证已审核，不能修改」等）、凭证不在登录日期的年度、他人填制且总账选项不允许修改他人凭证、重拼后的往来行（科目、金额、客户、行数）或每张发票的收入、税额合计与原凭证 / 发票不符（重拼同制单在本单内合并：U8 制的凭证对得上；早先桥在 `bYPzKMHB` 为假的账套上逐行制的多行发票凭证往来行数不同，「按发票重拼的凭证往来分录 1 行，原凭证 N 行」，请在 U8 客户端修改，或取消制单后重新制单）、重拼的分录导入后无法按发票补回（含补回前的往来分录核对）、检查之后到导入之前凭证被改动（凭证号、状态或分录变了，分录变了按 `stale`）。凭证状态的这些拒绝（已审核、已记账、期间已结账、登录年度、他人凭证等）`detail` 另带只读视图：`voucher`、`before`、`rows_hash`、`bills`、`current_accounts`、`pooled_accounts`，调用方照样能显示凭证（API 的 `detail` 超过 32 KiB 时不带）。404：没有这张凭证。U8 拒绝保存 409 `u8_rejected`（带原文，凭证未变）。 |
+| 拒绝 | 409：凭证不是只由销售发票（`26` / `27`）生成的、发票外币 / 红字 / 现结 / 未审核、凭证已审核 / 已出纳签字 / 已记账 / 已做两清 / 被红字冲销 / 正被别人编辑、总账期间或应收月份已结账（U8 原文：「此凭证已审核，不能修改」等）、凭证不在登录日期的年度、他人填制且总账选项不允许修改他人凭证、重拼后的往来行（科目、金额、客户、行数）或每张发票的收入、税额合计与原凭证 / 发票不符（重拼同制单在本单内合并：U8 制的凭证对得上；早先桥在 `bYPzKMHB` 为假的账套上逐行制的多行发票凭证往来行数不同，「按发票重拼的凭证往来分录 1 行，原凭证 N 行」，请使用 `rebuild: true` 原号重建，或在 U8 客户端修改、取消制单后重新制单）、重拼的分录导入后无法按发票补回（含补回前的往来分录核对）、检查之后到导入之前凭证被改动（凭证号、状态或分录变了，分录变了按 `stale`）。凭证状态的这些拒绝（已审核、已记账、期间已结账、登录年度、他人凭证等）`detail` 另带只读视图：`voucher`、`before`、`rows_hash`、`bills`、`current_accounts`、`pooled_accounts`，调用方照样能显示凭证（API 的 `detail` 超过 32 KiB 时不带）。404：没有这张凭证。U8 拒绝保存 409 `u8_rejected`（带原文，凭证未变）。 |
 | 导入前的窗口 | 检查在一个事务里做完并提交，导入前再核对一次凭证号、凭证状态和分录摘要；之后到 U8 凭证导入自己读凭证之间仍有毫秒级的窗口（导入器自行提交，不能并进接口的事务），同取消制单的说明。 |
 | 权限 | 功能权限同制单 `AR0508`（U8 在应收「凭证查询」里修改凭证，没有单独的授权）；数据权限按发票表头的客户、部门、业务员。 |
 | 外部业务号 | 每次重做 U8 凭证导入会另占一个总账外部业务号（`Ap_CancelNo` 的 `GL` 号加一），留下空号，无害。 |
@@ -375,12 +379,14 @@ off: partial
 | --- | --- |
 | `arap/voucher` | `{"type":"arap","op":"voucher","voucher":"sale_invoice"}`，`voucher` 另可为 `ar_receipt`、`purchase_invoice`、`ap_payment`；按 `operators` 或 `callers` |
 | `arap/voucher/redo` | `{"type":"arap","op":"voucher_redo","voucher":"sale_invoice"}`（只能是 `sale_invoice`）；按 `operators` 或 `callers`。请求体 `flag` 须是 `AR`、`type` 须等于 `voucher`，路径须恰好是 `arap/voucher/redo`；`voucher` 例外不连带开放重做，重做例外也不开放制单、取消制单。写入策略另需放行 `{"type":"arap","ops":["voucher_redo"]}` |
-| `arap/voucher/delete`、`arap/process/voucher` | 不能开放 |
+| `arap/voucher/delete` | `{"type":"arap","op":"voucher_delete","voucher":"sale_invoice"}`（`voucher` 另可为 `purchase_invoice`）；按 `operators` 或 `callers`。请求体 `flag` 须与 `voucher` 同侧（`AR` / `AP`）、`type` 须等于 `voucher`，路径须恰好是 `arap/voucher/delete`；与 `voucher`、`voucher_redo` 互不连带。写入策略另需放行 `{"type":"arap","ops":["voucher_delete"]}`（带 `with_arap_unverify: true` 时另需 `(<type>, unverify)` 与匹配的 `vouchers/arap_unverify` 只读例外） |
+| `arap/process/voucher` | 不能开放 |
 
 | 项 | 说明 |
 | --- | --- |
 | 普通预演 | 路径必须恰好是 `arap/voucher`，请求体 `type` 须等于 `voucher`；合并制单 `ids` 每一项的 `type` 也须等于它（区分大小写）。预演和带键重发同样判定。核销的例外不连带开放制单。写入策略另需放行 `{"type":"arap","ops":["voucher"]}`。 |
-| `with_arap_verify` | `with_arap_verify: true` 的预演：要同时命中该单据类型的 `arap/voucher` 例外，且同一个请求（账套、操作员、已验签调用系统）单独发 `vouchers/verify` `action=arap_verify` 也会被 `vouchers/arap_verify` 只读例外放行（两项一个按操作员、一个按调用系统也可以）。只读闸门还要求 `dry_run: true`，否则 403 `account_read_only`。`arap_verify` 只登记销售发票，所以采购发票带它在只读账套上仍 403。审计 `read_only_match` 记制单那项的种类。 |
+| `with_arap_verify` | `with_arap_verify: true` 的预演：要同时命中该单据类型的 `arap/voucher` 例外，且同一个请求（账套、操作员、已验签调用系统）单独发 `vouchers/verify` `action=arap_verify` 也会被 `vouchers/arap_verify` 只读例外放行（两项一个按操作员、一个按调用系统也可以）。只读闸门还要求 `dry_run: true`，否则 403 `account_read_only`。`arap_verify` 支持 `sale_invoice` 与 `purchase_invoice`。审计 `read_only_match` 记制单那项的种类。 |
+| `with_arap_unverify` | `arap/voucher/delete` 带 `with_arap_unverify: true`（正式与预演均适用）：要同时命中该单据类型的 `arap/voucher_delete` 例外与 `vouchers/arap_unverify` 例外（两项可分别按 `operators` 或 `callers`），写入策略须同时放行 `(arap, voucher_delete)` 与 `(<type>, unverify)`。审计 `read_only_match` 记取消制单那项的种类。 |
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -393,7 +399,7 @@ off: partial
 - U8 没有可无界面调用的制单组件。接口按 U8 的制单规则拼分录，经 U8 凭证导入组件 `U8PzInsert.clsPZInsert.Transact` 保存（同总账新增，组件自行提交，不套在接口的事务里：调用前连接上还有未结束的事务时不调用、返回 500），再做与 U8 相同的回写。
 - 三步：
   1. 事务：带锁读单据、过前置检查、拼分录，取外部业务号：`Ap_CancelNo` 里 `cType='PZ'`、`cFlag=AR|AP` 的号加一（`AR` / `AP` 加 13 位补零数字，如 `AR0000000000001`；已被占用就往后跳），提交。
-  2. `Transact` 保存凭证（`renewproofno="y"`，U8 取凭证号）。报文带外部来源：`voucher_making_system` = `AR` / `AP`、`reserve1`（`coutsign`：付款单 `RP`、应付单 `AR`，其余同 `flag`；退款单两种都是 `RP`）、`reserve2` = 外部业务号、每条分录 `bill_type` / `bill_id` / `bill_date`（单据类型、单号、制单日期）。按 `AR` / `AP` 被拒且确认未写入时改用 `GL` 再导一次（响应 `making_system` 说明实际值），仍被拒 409 `u8_rejected`。然后（不在事务里）核对 U8 返回的凭证号上正是这张凭证（行数、借贷合计、未记账），否则 504，不碰它。
+  2. `Transact` 保存凭证（缺省 `renewproofno="y"`、U8 取凭证号；请求指定 `no` 时桥在第 1 步已复用 `GlCheck` 校验前后凭证序时与本期最新日期，预演与正式一致，再发 `renewproofno="n"` 与 `<voucher_id>`，U8 在手工编号账套上按该号保存）。报文带外部来源：`voucher_making_system` = `AR` / `AP`、`reserve1`（`coutsign`：付款单 `RP`、应付单 `AR`，其余同 `flag`；退款单两种都是 `RP`）、`reserve2` = 外部业务号、每条分录 `bill_type` / `bill_id` / `bill_date`（单据类型、单号、制单日期）。按 `AR` / `AP` 被拒且确认未写入时（指定 `no` 且目标号已被他人凭证占用时直接 409，不重试也不误报 504）改用 `GL` 再导一次（响应 `making_system` 说明实际值），仍被拒 409 `u8_rejected`。指定 `no` 时若 U8 编到了别的号，仅当未降级为 `GL`、目标号未写且新号上分录、外部业务号 `coutno_id`、制单日期与制单人均明确匹配本次调用时才补偿删除并 409，否则绝不删除、返回 504 并带出目标号与实际返回号。然后（不在事务里）核对 U8 返回的凭证号上正是这张凭证（行数、借贷合计、未记账），否则 504，不碰它。
   3. 事务：补齐凭证的来源列（`coutsysname`、`coutsign`、`coutno_id`、`coutbillsign`、`coutid` 等）、与 U8 制单一致的列（受控科目行 `ccodecontrol` = 科目的 `cother`、`bvalueedit`、`bPCSedit`、`bCusSupInput` 为 0，其余行 `ccodecontrol='! AR AP #'`、这三列为 1；`bvouchmoneyhold=0`、`iprice=0`、`ctext1` / `ctext2` 为空、`doutdate` = 该行来源单据的单据日期；`GL_CodeRemark` 每个分录一行，U8 制的凭证通常也是这样，少数没有）和 `GL_CashTable.csign`，做回写：往来明细 `cPZid`、`dPZDate`、`cGLSign`、`iGLno_id`、`isignseq`（凭证的会计期间）、`ino_id`（该明细行所在分录的分录号）；发票表体 `cClue` = 外部业务号、`cPZNum`（如 `转-0001`）、`dSignDate`；收付款单、应收应付单表头 `cPzID`、`cPZNum`、`doutbilldate`。核对回写完整、外部业务号没有撞号（U8 客户端取号不等接口的锁：总账里只有本凭证用这个号，往来明细里用这个号的正好是本单的原始行），都对才提交。
 - 第 3 步失败：撞号时只按凭证键删本凭证，不清别人的回写。
 - 锁键：单据键（`sale_invoice:<id>` 等）、`new:gl:<类别>`（与总账新增共用，没给 `sign` 时收、付、转都锁）、`arap:voucher:AR|AP`，受全局写闸门约束。合并制单锁键是每张单据的单据键加凭证键。

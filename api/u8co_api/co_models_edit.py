@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from u8co_api.co_edit_code import keep_code_rest
 from u8co_api.co_edit_dispatch_add import check_dispatch_adds
@@ -12,20 +12,22 @@ from u8co_api.co_edit_qm import check_qm_update
 from u8co_api.co_gen_source import SourceType, lines_optional, source_of
 from u8co_api.co_gen_special import check_special
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
-from u8co_api.co_models_gen_row import check_gen_row
+from u8co_api.co_models_gen_row import check_gen_row, check_signed_gen_row
 from u8co_api.co_gen_qm import QM_GEN_KINDS, check_qm_gen
 from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
 from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
+from u8co_api.config import allow_mixed_return_invoices
 from u8co_api.co_gen_sale_out import check_sale_out
 from u8co_api.co_gen_sale_return import check_apply_update
 from u8co_api.co_gen_mo import check_mo_gen
 from u8co_api.co_gen_transfer import check_transfer_gen
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 from u8co_api.co_models_mo import CoMoCreatedLine
 from u8co_api.co_models_bom import CoBomComponent, check_bom_update
 from u8co_api.co_models import Cell, CoAuth, CoDocState, LineCell, nested_cells, nested_head
 from u8co_api.co_models_banned import BANNED as _BANNED
-from u8co_api.co_models_dry import DryRunFlag
+from u8co_api.co_models_dry import PARITY_WARNINGS_HELP, DryRunFlag, ParityWarning
 from u8co_api import co_models_edit_help as text
 from u8co_api.co_models_mo_update import check_mo_update
 from u8co_api.co_models_wf import CoLoadState
@@ -33,6 +35,7 @@ from u8co_api.co_models_stock_opening import refuse_no_update
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_edit_pins import check_update_pins
+from u8co_api.co_sale_out_joint import SALE_OUT_JOINT_HELP, SaleOutJointDispatch, check_sale_out_joint
 from u8co_api.co_stmisc import check_stmisc_lines
 
 _OUT = ConfigDict(extra="ignore")
@@ -44,8 +47,6 @@ _ID_MAX = 2147483647
 _NO_ADD = tuple("sale_return sale_invoice product_in material_out arrival purchase_return purchase_invoice".split())
 _NO_ADD += ("arrival_reject",)
 _SKIP_ADD = frozenset({"op"})
-_SKIP_UPDATE = frozenset({"op", "line_id"})
-_DELETE_KEYS = frozenset({"op", "line_id"})
 _SKIP_GEN = frozenset({"source_line_id", "quantity"})
 UpdateType = Literal[
     "sale_order", "purchase_order", "other_in", "other_out", "transfer", "purchase_in", "purchase_requisition",
@@ -131,13 +132,13 @@ def _add_row(row: dict[str, Cell], kind: str) -> None:
 
 def _delete_row(row: dict[str, Cell], seen: set[int]) -> None:
     _take_line_id(row, seen)
-    if set(row) != _DELETE_KEYS:
+    if set(row) != LINE_CONTROL_KEYS:
         raise ValueError("删除行只能有 op 和 line_id")
 
 
 def _update_row(row: dict[str, Cell], seen: set[int], kind: str) -> None:
     _take_line_id(row, seen)
-    if not _fields(row, kind, _SKIP_UPDATE):
+    if not _fields(row, kind, LINE_CONTROL_KEYS):
         raise ValueError("修改行至少再改一个字段")
 
 
@@ -163,17 +164,17 @@ def _check_rows(lines: list[dict[str, Cell]], kind: str) -> None:
         _check_update_row(row, seen, kind)
 
 
-def _gen_row(row: dict[str, Cell], kind: str, seen: set[int]) -> None:
-    check_gen_row(row, seen)
+def _gen_row(row: dict[str, Cell], kind: str, seen: set[int], signed: bool = False) -> None:
+    (check_signed_gen_row if signed else check_gen_row)(row, seen)
     _fields(row, kind, _SKIP_GEN)
 
 
-def _need_lines(lines: list[dict[str, Cell]] | None, kind: str) -> None:
+def _need_lines(lines: list[dict[str, Cell]] | None, kind: str, signed: bool = False) -> None:
     if not lines:
         raise ValueError("必须指定明细")
     seen: set[int] = set()
     for row in lines:
-        _gen_row(row, kind, seen)
+        _gen_row(row, kind, seen, signed=signed)
 
 
 def _refuse_out_head(head: dict[str, Cell] | None) -> None:
@@ -182,7 +183,9 @@ def _refuse_out_head(head: dict[str, Cell] | None) -> None:
     raise ValueError("不能设置字段 " + next(iter(head)))
 
 
-class CoUpdateIn(CoAuth):
+class CoEditBaseIn(CoAuth):
+    """修改与变更（co_models_change）共用的请求体；销售出库单复合修改的 dispatch、reverify 只在修改（CoUpdateIn）里。"""
+
     type: UpdateType = Field(..., description=text.UPDATE_TYPE_HELP)
     id: int = Field(..., gt=0, le=_ID_MAX, description="单据主键，1 到 2147483647")
     head: GenHead | None = Field(
@@ -202,7 +205,7 @@ class CoUpdateIn(CoAuth):
         return refuse_no_update(data)
 
     @model_validator(mode="after")
-    def _checked(self) -> CoUpdateIn:
+    def _checked(self) -> CoEditBaseIn:
         if not self.head and not self.lines:
             raise ValueError("没有要修改的内容")
         nested_cells(self.type, self.head, self.lines)  # 检验单 head.items、物料清单行的替代料 / 定位符可以是列表
@@ -222,6 +225,19 @@ class CoUpdateIn(CoAuth):
             _check_rows(self.lines, self.type)
             check_dispatch_adds(self.type, self.lines)  # 发货单新增行
             check_stmisc_lines(self.type, self.lines)
+        return self
+
+
+class CoUpdateIn(CoEditBaseIn):
+    dispatch: SaleOutJointDispatch | None = Field(None, description=SALE_OUT_JOINT_HELP)
+    reverify: StrictBool | None = Field(None, description="只用于销售出库单：已审核的出库单同一事务里先弃审、改完再审核")
+    unverify: StrictBool | None = Field(
+        None, description="只用于销售出库单：已审核的出库单同一事务里先弃审、改完不再审核（留给仓库），与 reverify 互斥"
+    )
+
+    @model_validator(mode="after")
+    def _joint(self) -> CoUpdateIn:
+        check_sale_out_joint(self.type, self.dispatch, self.reverify, self.unverify)  # 销售出库单的复合修改（co_sale_out_joint）
         return self
 
 
@@ -339,16 +355,17 @@ class CoGenerateIn(CoAuth):
         if self.type == "dispatch":
             check_dispatch_gen_pins(self.head, self.lines)  # 落库核对字段的形状，含表体 cbdefineN（co_sale_pins）
         if self.lines is not None or not lines_optional(self.type, source):  # 参照到货单的采购入库 lines 可省
-            _need_lines(self.lines, self.type)
-        check_invoice_lines(self.type, source, self.lines, self.head)  # 扩展自定义项、isum（co_gen_sale_invoice）
+            signed = self.type == "sale_invoice" and source == "dispatch" and allow_mixed_return_invoices()
+            _need_lines(self.lines, self.type, signed=signed)
+        check_invoice_lines(self.type, source, self.lines, self.head)  # 扩展自定义项、isum、混开净额（co_gen_sale_invoice）
         check_special(self.type, source, self.head, self.lines or [])  # 按目标、来源的专用名单（co_gen_special）
         return self
 
     def _source_row(self, row: dict[str, Cell], seen: set[int]) -> None:
-        _gen_row(row, self.type, seen)
+        _gen_row(row, self.type, seen, signed=allow_mixed_return_invoices())
 
     def _shape_done(self, source: str) -> bool:
-        """销售发票参照多张发货单（sources，co_gen_sale_invoice）或红字销售发票时校验完返回 True；其余要有 id。"""
+        """销售发票参照多张发货单 / 退货单（sources，co_gen_sale_invoice）或红字销售发票时校验完返回 True；其余要有 id。"""
         if self.source_ids is not None or self.merge_rules is not None:  # 产品检验单合并检验（co_gen_qm_merge）
             body = (self.head, self.lines, self.merge_rules)
             return check_qm_merge(self.type, source, (self.id, self.sources), self.source_ids, body)
@@ -359,9 +376,9 @@ class CoGenerateIn(CoAuth):
             return True
         if self.id is None:
             raise ValueError("缺少 id")
-        # 红字销售发票参照退货单，lines 可省略（co_gen_red_sale）；红冲蓝字发票同一校验。
+        # 红字销售发票参照退货单（收扩展自定义项），lines 可省略（co_gen_red_sale）；红冲蓝字发票不收扩展自定义项。
         if self.type == "sale_invoice" and source in ("sale_return", "sale_invoice"):
-            check_red_sale_invoice(self.head, self.lines)
+            check_red_sale_invoice(self.head, self.lines, allow_extra=source == "sale_return")
             return True
         return False
 
@@ -378,6 +395,7 @@ class CoEditOut(BaseModel):
     components: list[CoBomComponent] | None = Field(
         None, description="物料清单：保存后的每行子件（主键、行号、存货、用量分子分母）。其它类型省略"
     )
+    parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)
 
 
 class CoGenWf(BaseModel):

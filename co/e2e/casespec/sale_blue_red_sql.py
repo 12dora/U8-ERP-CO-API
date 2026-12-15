@@ -39,6 +39,13 @@ def red_shape_sql(red: str, blue_line: str) -> str:
     return _one(expr, frm)
 
 
+def red_link_sql(red: str) -> str:
+    """红字发票第一行的出库关联：isaleoutid|cbsaleout（没有给空）。红冲时 U8 是否把蓝字行的出库关联带到红字行，用它回读。"""
+    expr = "ISNULL(CONVERT(varchar(20), b.isaleoutid), N'') + N'|' + ISNULL(LTRIM(RTRIM(b.cbsaleout)), N'')"
+    frm = f"FROM dbo.SaleBillVouchs AS b WHERE b.SBVID = {safe_id(red)} ORDER BY b.AutoID"
+    return _one(expr, frm).replace("SELECT N'ROW:'", "SELECT TOP (1) N'ROW:'", 1)
+
+
 def inv_gone_sql(inv: str) -> str:
     """发票表头加表体的行数，删除后应为 0。"""
     ref = safe_id(inv)
@@ -53,5 +60,6 @@ def blue_red_samples() -> list[tuple[str, str]]:
     return [
         ("br-blue-line", blue_line_sql("100")),
         ("br-red-shape", red_shape_sql("101", "102")),
+        ("br-red-link", red_link_sql("101")),
         ("br-gone", inv_gone_sql("101")),
     ]

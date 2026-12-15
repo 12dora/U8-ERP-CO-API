@@ -33,6 +33,7 @@ from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_kinds import SOURCE_TYPES, whole_generate
 from co.client.u8co_invoice import InvoiceSources
 from co.client.u8co_qm_merge import cli_merged
+from co.client.u8co_sale_out_joint import JOINT_KEYS  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_settings import load_config, resolve_base_url, resolve_secret
 
 _ACC = re.compile(r"^\d{3}\Z")
@@ -273,10 +274,13 @@ def _head_lines(path: str) -> dict[str, Any]:
 
 
 def _edit_draft(parsed: argparse.Namespace) -> VoucherEdit:
-    data = _head_lines(parsed.file)
+    data = _json_object(parsed.file)
+    if not set(data) <= {"head", "lines", *JOINT_KEYS}:
+        raise SystemExit("单据文件只能包含 head、lines，销售出库单另可带 dispatch、reverify、unverify")
     if "head" not in data and "lines" not in data:
         raise SystemExit("单据文件要包含 head 或 lines")
-    return VoucherEdit(parsed.type, data.get("head"), data.get("lines"))
+    extra = {key: data[key] for key in JOINT_KEYS if key in data}  # 销售出库单的 dispatch、reverify、unverify
+    return VoucherEdit(parsed.type, data.get("head"), data.get("lines"), extra or None)
 
 
 def _gen_draft(parsed: argparse.Namespace) -> VoucherGen:
@@ -442,15 +446,27 @@ def _with_dry(client: U8CoClient, parsed: argparse.Namespace) -> U8CoClient:
     return dry_client(client, parsed)
 
 
-def _run(parsed: argparse.Namespace) -> dict[str, Any]:
+def _run(parsed: argparse.Namespace) -> Any:
     if parsed.command == "stats":
         return run_stats(parsed)  # 调 API 服务，不连桥，不要账套和口令
+    if parsed.command == "accounts":
+        from co.client.u8co_cli_accounts import run_accounts
+
+        return run_accounts(parsed)  # 调 API 服务（Bearer 令牌 + account_ops 权限），绝不直连桥
+    if parsed.command == "parity-profile" and parsed.profile_command == "diff":
+        from co.client.u8co_cli_parity_profile import run_profile_diff
+
+        return run_profile_diff(parsed.old_file, parsed.new_file)  # 离线对比，不连桥
     config = load_config()
     client = U8CoClient(resolve_base_url(parsed.base_url, config), _secret(config))
     if parsed.command == "health":
         return client.health()
     if parsed.command == "meta":
         return client.meta()
+    if parsed.command == "settings-fingerprint":
+        from co.client.u8co_cli_parity_profile import run_settings_fingerprint
+
+        return run_settings_fingerprint(client, parsed)  # 同 meta：不要口令
     if parsed.command == "compat" and parsed.compat_command == "status":
         return client.compat_status(parsed.detail)  # 同 meta：不要账套和口令
     handler = _HANDLERS.get(parsed.command) or _gl_arc_handler(parsed.command) or _report_handler(parsed.command)

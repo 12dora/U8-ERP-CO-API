@@ -76,7 +76,18 @@ namespace U8Co
             new string[] { GlTransferReq.CustomPath, GlTransferReq.CustomTestOnly, "\"fiscal_year\":2026,\"period\":1,\"tran_id\":\"T001\"" },
             new string[] { GlCompactReq.Path, GlCompactReq.TestOnly, "\"period\":1" },
             new string[] { GlFxReq.Path, GlFxReq.TestOnly, "\"fiscal_year\":2026,\"period\":1" },
-            new string[] { GlOptionsReq.Path, GlOptionsReq.TestOnly, "\"items\":{\"bAllowUnCheckOther\":true}" }
+            new string[] { GlOptionsReq.Path, GlOptionsReq.TestOnly, "\"items\":{\"bAllowUnCheckOther\":true}" },
+            // 组合写入测试专用步骤：不能独立调用，经 /u8co/v1/transactions 校验测试账套与开关。
+            new string[]
+            {
+                ComposeTestSteps.ProbePath, ComposeTestSteps.ProbeText,
+                "\"steps\":[{\"path\":\"compose/probe\",\"body\":{}}]"
+            },
+            new string[]
+            {
+                ComposeTestSteps.FailPath, ComposeTestSteps.FailText,
+                "\"steps\":[{\"path\":\"compose/fail\",\"body\":{}}]"
+            }
         };
 
         public static void Run()
@@ -142,14 +153,23 @@ namespace U8Co
             return ex != null && (ex.Code == TestAccountGate.FeatureCode || ex.Code == TestAccountGate.Code || ex.Code == ReadOnlyGate.Code);
         }
 
-        // 经 Requests.ForPath 解析；放行时返回 null。
+        // 经 Requests.ForPath 解析；放行时返回 null。组合测试步骤另核对不能作为独立路由调用。
         static BridgeException Refusal(string[] row, string acc, bool enabled)
         {
+            BridgeConfig cfg = Cfg(enabled);
+            bool stepOnly = ComposeTestSteps.IsTestStepPath(row[0]);
+            if (stepOnly)
+            {
+                AuditDraft direct = new AuditDraft();
+                direct.Path = row[0];
+                Expect("compose test step not standalone " + row[0], Requests.ForPath(cfg, row[0], Body(acc, ""), direct) == null);
+            }
+            string path = stepOnly ? ComposeReq.Path : row[0];
             AuditDraft draft = new AuditDraft();
-            draft.Path = row[0];
+            draft.Path = path;
             try
             {
-                WorkItem item = Requests.ForPath(Cfg(enabled), row[0], Body(acc, row[2]), draft);
+                WorkItem item = Requests.ForPath(cfg, path, Body(acc, row[2]), draft);
                 Expect("tier2 route known " + row[0], item != null);
                 return null;
             }

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
 
 import pytest
 from u8co_api.co_crypto import (
     SignedRequest,
     auth_headers,
     body_bytes,
+    canonical,
     derive_keys,
     encrypt_password,
     fresh_signed,
@@ -95,3 +98,48 @@ def test_auth_headers_fill_ts_and_nonce() -> None:
 
 def test_body_keeps_unicode() -> None:
     assert body_bytes({"name": "演示"}) == '{"name":"演示"}'.encode()
+
+
+# 与 co/client 共用的协议向量：两边各读一遍，任何一边改了算法都会在这里对不上。
+_VECTORS = json.loads(
+    (Path(__file__).resolve().parents[2] / "co/client/tests/fixtures/crypto_vectors.json").read_text(encoding="utf-8")
+)
+
+
+def test_shared_vectors_keys() -> None:
+    for item in _VECTORS["keys"]:
+        k_mac, k_enc = derive_keys(item["secret"])
+        assert (k_mac.hex(), k_enc.hex()) == (item["k_mac"], item["k_enc"])
+
+
+def test_shared_vectors_passwords() -> None:
+    for item in _VECTORS["passwords"]:
+        got = encrypt_password(bytes.fromhex(item["k_enc"]), item["password"], bytes.fromhex(item["iv"]))
+        assert got == item["encrypted"]
+
+
+def test_shared_vectors_requests() -> None:
+    for item in _VECTORS["requests"]:
+        req = SignedRequest(item["method"], item["path"], item["body"].encode(), item["ts"], item["nonce"])
+        assert canonical(req).decode("ascii") == item["canonical"]
+        assert sign(bytes.fromhex(item["k_mac"]), req) == item["signature"]
+        assert auth_headers(bytes.fromhex(item["k_mac"]), req) == item["headers"]
+
+
+def test_shared_vectors_rejected_inputs() -> None:
+    for secret in _VECTORS["bad_secrets"]:
+        with pytest.raises(ValueError):
+            derive_keys(secret)
+    for k_enc in _VECTORS["bad_k_enc"]:
+        with pytest.raises(ValueError):
+            encrypt_password(bytes.fromhex(k_enc), "x", bytes(16))
+    good_k = bytes.fromhex(_VECTORS["keys"][0]["k_enc"])
+    for iv in _VECTORS["bad_iv"]:
+        with pytest.raises(ValueError):
+            encrypt_password(good_k, "x", bytes.fromhex(iv))
+    for item in _VECTORS["bad_requests"]:
+        req = SignedRequest(item["method"], item["path"], item["body"].encode(), item["ts"], item["nonce"])
+        with pytest.raises(ValueError):
+            canonical(req)
+        with pytest.raises(ValueError):
+            sign(bytes.fromhex(item["k_mac"]), req)

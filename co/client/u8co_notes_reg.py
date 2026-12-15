@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_notes_proc import _serial
 from co.client.u8co_gl_arc import _common
+from co.client.u8co_kinds import ARAP_FLAGS
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -37,7 +38,6 @@ _OPTIONAL = (
     ("note_km", 40),
     ("digest", 120),
 )
-_FLAGS = ("AR", "AP")
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class NoteRegistration:
 
 
 def _flag(value: object) -> str:
-    if value not in _FLAGS:
+    if value not in ARAP_FLAGS:
         raise ValueError("flag 只能是 AR（应收票据）或 AP（应付票据）")
     return str(value)
 

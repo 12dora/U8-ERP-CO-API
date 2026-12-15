@@ -29,6 +29,12 @@ namespace U8Co
             features["clean_orphan_tasks"] = TaskOrphans.Enabled;
             // replicated_writes：config.json 的 enableReplicatedWrites（第二级写入总开关，缺省关闭）。
             features["replicated_writes"] = TestAccountGate.Enabled;
+            // compose：组合写入上限、自阻塞阈值与登记 / 排除清单（ComposeRegistry）。
+            features["compose"] = ComposeRegistry.MetaView(
+                ComposeConfig.MaxSteps, ComposeConfig.MaxMs, ComposeConfig.SelfBlockMs);
+            // 销售发票能力：由 config.json 的 allowMixedReturnInvoices 控制（缺省 false）。
+            features["sale_invoice_mixed_return"] = SaleGen.MixedReturnEnabled;
+            features["sale_invoice_red_sources"] = SaleGen.MixedReturnEnabled;
             return features;
         }
     }

@@ -100,7 +100,8 @@ namespace U8Co
         internal static void Permit(PermContext perm, PermRule rule, PosClearDoc doc)
         {
             // 没有表体行的单据也要过仓库权限（循环不会执行）。
-            if (doc.Inventory.Count == 0 && perm != null && rule != null && !perm.Allow(PermObj.Warehouse, doc.Warehouse))
+            if (doc.Inventory.Count == 0 && perm != null && rule != null
+                && !perm.Allow(PermObj.Warehouse, doc.Warehouse, rule.Module))
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
             }

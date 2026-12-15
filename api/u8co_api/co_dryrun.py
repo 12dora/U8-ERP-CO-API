@@ -21,9 +21,9 @@ _NOTE = "dry_run 为 true 时返回预演结果 DryRunOut（什么都没有写�
 
 
 def supports(route) -> bool:
-    """请求体声明了 dry_run、又不是只算计划的路由：预演走 DryRunOut。"""
+    """请求体声明了 dry_run、又不是只算计划或自管预演响应的路由：预演走 DryRunOut。"""
     fields = getattr(route.body_model, "model_fields", {})
-    return FIELD in fields and route.bridge_path not in PLAN_ONLY
+    return FIELD in fields and route.bridge_path not in PLAN_ONLY and not getattr(route, "own_dry", False)
 
 
 def is_dry(bridge_path: str, body: object) -> bool:

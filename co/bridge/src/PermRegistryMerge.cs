@@ -15,8 +15,8 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(MergeKey("AR"), "应收并账", A("AR050504", "AR0505"), WriteoffObjs(PermObj.Customer)),
-                R(MergeKey("AP"), "应付并账", A("AP050504", "AP0505"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, MergeKey("AR"), "应收并账", A("AR050504", "AR0505"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, MergeKey("AP"), "应付并账", A("AP050504", "AP0505"), WriteoffObjs(PermObj.Vendor))
             };
         }
     }

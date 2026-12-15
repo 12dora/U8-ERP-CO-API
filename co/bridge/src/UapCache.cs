@@ -188,14 +188,17 @@ namespace U8Co
 
         static void DropWith(string connString, string table)
         {
-            object conn = AdoXml.Open(connString, 15, 30);
+            StaWorker.BeginBgSql();
+            object conn = null;
             try
             {
+                conn = AdoXml.Open(connString, 15, 30);
                 UapTable.Drop(conn, table);
             }
             finally
             {
                 AdoXml.Close(conn);
+                StaWorker.EndBgSql();
             }
         }
 

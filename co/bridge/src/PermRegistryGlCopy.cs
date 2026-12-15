@@ -8,7 +8,7 @@ namespace U8Co
     {
         static PermRule[] GlCopyRules()
         {
-            return new PermRule[] { R(GlCopyReq.RuleKey, "复制凭证", A("GL0213"), PermObj.Gl()) };
+            return new PermRule[] { RM(PermModuleOptions.GL, GlCopyReq.RuleKey, "复制凭证", A("GL0213"), PermObj.Gl()) };
         }
     }
 }

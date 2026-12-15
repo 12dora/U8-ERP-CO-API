@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from u8co_mcp.http import Response
-from u8co_mcp.tools import NO_LOGIN_FIELDS
+from u8co_mcp.tools import NO_LOGIN_FIELDS, get_query
 
 RETRYABLE_STATUS = (429, 502, 503)
 GATEWAY_STATUS = (502, 503, 504)
@@ -115,3 +115,15 @@ def http_failure(resp: Response, error: dict) -> ToolFailure:
     if retry_after.isdigit():
         payload["retry_after"] = int(retry_after)
     return ToolFailure(payload)
+
+
+def get_query_body(route: str, body: dict | None) -> dict:
+    """GET 路由的查询参数；不收 body 的 GET 路由带了 body、或带了不认识的键，报 bad_arguments。"""
+
+    try:
+        query = get_query(route, body)
+    except ValueError as exc:
+        raise local_failure("bad_arguments", str(exc)) from None
+    if query is None:
+        raise local_failure("bad_arguments", f"{route} 是 GET，不带 body")
+    return query

@@ -49,7 +49,18 @@ def _ask(voucher: str, **extra) -> dict:
 
 
 def test_caller_ops_are_the_non_fixed_registry_rows() -> None:
-    assert CALLER_OPS == {"create", "update", "close", "verify", "arap_verify", "generate", "generate_return", "delete", "change"}
+    assert CALLER_OPS == {
+        "create",
+        "update",
+        "close",
+        "verify",
+        "arap_verify",
+        "arap_unverify",
+        "generate",
+        "generate_return",
+        "delete",
+        "change",
+    }
 
 
 def test_caller_row_parses_and_summarises() -> None:
@@ -107,7 +118,7 @@ def test_caller_rows_still_need_read_only_accounts_and_a_registry_pair() -> None
         "type=vouchers 时只能是",
     )
     _exits(
-        json.dumps([{**_BASE, "callers": [_APP], "op": "delete", "voucher": "sale_invoice"}]),
+        json.dumps([{**_BASE, "callers": [_APP], "op": "delete", "voucher": "purchase_order"}]),
         _RO,
         "voucher 在 op=delete 时只能是",
     )

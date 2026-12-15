@@ -161,6 +161,17 @@ namespace U8Co
             QuotaBook copy = new QuotaBook();
             copy.Parse(book.Render());
             Expect("book roundtrip", copy.DayOf(Acc, now) == 1 && copy.DayOf(Acc, now.AddDays(1)) == 0);
+            // P2-2：单步写入（n=1）在存在在途名额时等待秒数仍按窗口最早一条 hits[0] 算，与引入组合写入前一致。
+            QuotaBook pin = new QuotaBook();
+            DateTime t0 = now.AddSeconds(-50);
+            pin.Commit(Acc, t0);
+            for (int i = 0; i < 8; i++)
+            {
+                pin.Commit(Acc, now.AddSeconds(-10));
+            }
+            pin.Reserve(Acc);
+            pin.Reserve(Acc);
+            Expect("book n=1 wait pinned to hits[0]", pin.WaitSeconds(Acc, 10, 0, now) == 10);
         }
 
         static void CheckLicense()

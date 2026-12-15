@@ -93,15 +93,16 @@ namespace U8Co
         // 客户 / 供应商受数据权限控制时，每个处理号的往来单位都要有权限（处理号查库后才知道，在事务里判断，不符回滚）。
         static void Allowed(PermContext p, string flag, ExGainResult result)
         {
+            string module = flag == "AP" ? PermModuleOptions.AP : PermModuleOptions.AR;
             string obj = flag == "AP" ? PermObj.Vendor : PermObj.Customer;
-            if (!p.Controls(obj))
+            if (!p.Controls(obj, module))
             {
                 return;
             }
             foreach (Dictionary<string, object> one in result.Batches)
             {
                 string code = one["partner"] as string;
-                if (!p.Allow(obj, code))
+                if (!p.Allow(obj, code, module))
                 {
                     throw new BridgeException(403, "no_permission", "没有往来单位 " + code + " 的数据权限（处理号 " + one["cancel_no"] + "）");
                 }

@@ -12,7 +12,7 @@ namespace U8Co
         public static void AtCommit(object conn)
         {
             IdemMarkState s = _cur;
-            if (s == null || DryRun.Active)
+            if (s == null || DryRun.Active || Compose.Active)
             {
                 return;
             }
@@ -82,8 +82,14 @@ namespace U8Co
         }
 
         // U8 组件已自行提交（SalePins、StockCall.AfterCheck 判定，之后都报 504）：单据已在库里，记 nonatomic（尽力，失败记审计）。
+        // 组合事务激活期间某步骤自行结束事务时整笔结果无法判定为全部已写，改为 ClaimLost（claimed / indeterminate）。
         public static void SelfCommitted(object conn)
         {
+            if (Compose.Active)
+            {
+                ClaimLost(conn);
+                return;
+            }
             IdemMarkState s = _cur;
             if (s == null || s.Wrote || DryRun.Active)
             {
@@ -93,12 +99,25 @@ namespace U8Co
             Mark(conn, s, NonAtomic);
         }
 
+        // 组合事务意外断开、transaction_id 变化或回滚失败：记 claimed（indeterminate，绝不记 nonatomic），此后不放键。
+        public static void ClaimLost(object conn)
+        {
+            IdemMarkState s = _cur;
+            if (s == null || s.Wrote || s.Aborted || DryRun.Active)
+            {
+                return;
+            }
+            s.Lost = true;
+            string got = Put(conn, s, ClaimedState);
+            s.Claimed = got == ClaimedState && !s.HadRow;
+        }
+
         // CoRows.CatchTran（事务没有正常结束、还没回滚）：@@TRANCOUNT 已是 0（或读不出来）说明事务被 U8 结束了，
         // 提交还是回滚不知道：记 claimed（status 报 indeterminate），之后不论结果怎样都不放掉。
         public static void LostTran(object conn)
         {
             IdemMarkState s = _cur;
-            if (s == null || s.Wrote || s.Aborted || DryRun.Active)
+            if (s == null || s.Wrote || s.Aborted || DryRun.Active || Compose.Active)
             {
                 return;
             }
@@ -153,6 +172,12 @@ namespace U8Co
         // 确定没有执行（Releasable）：放掉本请求占的 claimed。其余：台账照旧，status 据此判断。
         internal static void After(object lazy, IdemMarkState s, int status, string code, Dictionary<string, object> body)
         {
+            After(lazy, s, status, code, body, false);
+        }
+
+        internal static void After(
+            object lazy, IdemMarkState s, int status, string code, Dictionary<string, object> body, bool rolledBack)
+        {
             try
             {
                 object conn = LazyConn.Of(lazy);
@@ -167,7 +192,7 @@ namespace U8Co
                     Note(s, "idem_reclaimed", null);
                     return;
                 }
-                if (Releasable(s, status, code))
+                if (Releasable(s, status, code, rolledBack))
                 {
                     IdemLedger.Store.Drop(conn, Row(s, ClaimedState), ClaimedState);
                 }
@@ -179,11 +204,17 @@ namespace U8Co
         }
 
         // 能证明没有执行、而且以后也不会执行，才放掉本请求占的 claimed：
-        // 错误码表示提交之前的拒绝（4xx、不占键的 5xx，同 IdemFlow.StateOf 为 null），本请求没有经 CoTrans 提交过，
+        // 错误码表示提交之前的拒绝（4xx、不占键的 5xx，或组合确认已回滚，同 IdemFlow.StateOf 为 null），本请求没有经 CoTrans 提交过，
         // 多步自提交写入没有已提交的步骤（Touched），事务也没有被 U8 结束（LostTran / SelfCommitted）。提交之后的回读不符一律是 504（CommitReadback），不在其中。
         internal static bool Releasable(IdemMarkState s, int status, string code)
         {
-            return s.Claimed && !s.Wrote && s.Commits == 0 && s.SelfCommits == 0 && !s.Lost && IdemFlow.StateOf(status, code) == null;
+            return Releasable(s, status, code, false);
+        }
+
+        internal static bool Releasable(IdemMarkState s, int status, string code, bool rolledBack)
+        {
+            return s.Claimed && !s.Wrote && s.Commits == 0 && s.SelfCommits == 0 && !s.Lost
+                && IdemFlow.StateOf(status, code, rolledBack) == null;
         }
 
         static void Succeeded(object conn, IdemMarkState s, Dictionary<string, object> body)

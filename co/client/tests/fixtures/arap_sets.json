@@ -1,0 +1,5 @@
+{
+  "arap_flags": ["AR", "AP"],
+  "arap_audit_kinds": ["purchase_invoice", "sale_invoice"],
+  "note_kinds": ["ar_note", "ap_note"]
+}

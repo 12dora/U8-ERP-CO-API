@@ -33,7 +33,9 @@ namespace U8Co
             // 取消核销（ArapUnwriteoff，type arap，路由 arap/writeoff/cancel）。
             "writeoff_cancel",
             // 凭证重做（ArapVoucherRedo，type arap，路由 arap/voucher/redo）。
-            "voucher_redo"
+            "voucher_redo",
+            // 取消制单（ArapVoucherDrop，type arap，路由 arap/voucher/delete）。
+            "voucher_delete"
         };
 
         static readonly string[] TopKeys = new string[]

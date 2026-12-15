@@ -12,7 +12,7 @@ LIMITS = {"py": 400, "py_test": 800, "sh": 300, "sql": 400, "ps1": 400}
 FUNC_LIMIT = 60
 SKIP_DIRS = {".git", "__pycache__", ".ruff_cache", ".venv", "venv", "node_modules", "out"}
 # 原样引入的第三方工具，与上游保持一致，不按本仓库规则检查（与 ruff.toml 的 exclude 同一份清单）。
-VENDORED = ("api/tools/testmap/",)
+VENDORED = ("api/tools/testmap/", "api/tools/quality_gates/")
 PY_SKIP = {
     tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
     tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,

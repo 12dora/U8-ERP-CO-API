@@ -91,9 +91,11 @@ namespace U8Co
                 "date_from", "date_to", "verified", "closed", "settled", "after", "limit", "defines", "order"
             },
             new string[] { LoadMany.Path, "type", "ids" },
+            new string[] { SaleParityRoute.Path, "type", "ids" },
             new string[] { ArcGetMany.Path, "archive", "codes" },
-            // 字段说明（MetaFieldsReq）：type / archive / gl 三选一。
+            // 字段说明（MetaFieldsReq）：type / archive / gl 三选一；单据画像（SaleParityProfileRoute）。
             new string[] { MetaFieldsReq.Path, "type", "archive", "gl", "op", "source" },
+            SaleParityProfileRoute.Spec,
             new string[] { StockPath, "wh", "inv", "batch", "nonzero", "changed_since", "after", "limit" },
             // 期初记账 / 取消记账（OpeningPostReq）：dry_run、幂等键在字段校验前已取走。
             new string[] { OpeningPostReq.Path, "module", "action" },
@@ -139,7 +141,9 @@ namespace U8Co
             PermSnapshot.Spec,
             PermEvaluate.Spec,
             // 兼容性自检（CompatRoute，只读，限账套主管）。
-            CompatRoute.Spec
+            CompatRoute.Spec,
+            // 组合写入（ComposeReq / ComposeRun）。
+            ComposeReq.Spec
         };
 
         // 不带 type 的路由：总账、档案、现存量。vouchers/list 带 type。
@@ -172,7 +176,8 @@ namespace U8Co
 
         static bool NoIdExtra(string path)
         {
-            return Typeless(path) || path == ListPath || path == VoucherSearch.Path || path == LoadMany.Path || path == MetaView.Path;
+            return Typeless(path) || path == ListPath || path == VoucherSearch.Path || path == LoadMany.Path
+                || path == SaleParityRoute.Path || path == MetaView.Path;
         }
 
         static bool IsGl(string path)

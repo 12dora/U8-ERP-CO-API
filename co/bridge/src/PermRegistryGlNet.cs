@@ -14,7 +14,7 @@ namespace U8Co
             {
                 R(GlCompactReq.Rule, "凭证整理", A("GL0202")),
                 R(GlOptionsReq.Rule, "总账选项修改", A("GL010802")),
-                R(GlFxReq.Rule, "汇兑损益结转", A("GL1508"), PermObj.Gl())
+                RM(PermModuleOptions.GL, GlFxReq.Rule, "汇兑损益结转", A("GL1508"), PermObj.Gl())
             };
         }
     }

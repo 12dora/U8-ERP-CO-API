@@ -5,8 +5,8 @@
 （verify 覆盖审核与弃审，close 只覆盖关闭、不连带放行打开）；fixed 为 True 时只有一种单据类型，配置可省 voucher；
 sources 与 kinds 一一对应：不为 None 时该单据类型的生单来源 source_type 须是它（省略 source_type 即缺省来源，
 见 co_gen_source.SOURCES）；actions 不为 None 时请求体 action 须在里面（verify 只认 verify / unverify，
-销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify 也不放行；应收审核另由 op=arap_verify 开放，
-路径同为 vouchers/verify，只认 action=arap_verify，不含 arap_unverify）。
+销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify / unverify 也不放行；应收应付审核与弃审另由
+op=arap_verify、op=arap_unverify 分别开放，路径同为 vouchers/verify，各自只认对应 action，互不连带）。
 新增一行就是开放一种 (op, 单据类型)；登记表之外的 op 让进程起不来。
 """
 
@@ -20,6 +20,7 @@ from u8co_api.write_class import classify
 SALE_ORDER = "sale_order"
 DISPATCH = "dispatch"
 SALE_INVOICE = "sale_invoice"
+PURCHASE_INVOICE = "purchase_invoice"
 SALE_OUT = "sale_out"
 OTHER_OUT = "other_out"
 SALE_RETURN = "sale_return"
@@ -59,16 +60,17 @@ VOUCHER_OPS: dict[str, VoucherOp] = {
     "verify": VoucherOp(
         (SALE_ORDER, DISPATCH, SALE_INVOICE, SALE_OUT, OTHER_OUT), ("verify", "unverify"), actions=("verify", "unverify")
     ),
-    # 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
-    "arap_verify": VoucherOp((SALE_INVOICE,), ("verify",), actions=("arap_verify",), route="verify"),
+    # 发票应收 / 应付审核与弃审：路径 vouchers/verify，分别只认 action=arap_verify / action=arap_unverify，互不连带。
+    "arap_verify": VoucherOp((SALE_INVOICE, PURCHASE_INVOICE), ("verify",), actions=("arap_verify",), route="verify"),
+    "arap_unverify": VoucherOp((SALE_INVOICE, PURCHASE_INVOICE), ("unverify",), actions=("arap_unverify",), route="verify"),
     # 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；
     # 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库（另见 generate_return）。
     "generate": VoucherOp((DISPATCH, SALE_INVOICE, SALE_OUT), ("generate",), sources=(SALE_ORDER, DISPATCH, DISPATCH)),
     # 销售出库单参照退货单生单（红字出库，新单未审核）：source_type 必须写 sale_return；与 generate 项互不连带。
     "generate_return": VoucherOp((SALE_OUT,), ("generate",), sources=(SALE_RETURN,), route="generate"),
     # 删除未审核的销售订单、发货单（桥另查未审核、无下游、不在审批流）；销售出库单（StockCo 另查未审核、来源发货单或库存、
-    # 没有开票）。预演同一路由、随事务回滚。不含销售发票等其它单据。
-    "delete": VoucherOp((SALE_ORDER, DISPATCH, SALE_OUT), ("delete",)),
+    # 没有开票）；销售发票（SaleEdit 另查未复核、应收未审核、没有红冲、已复核开票数量已退回）。预演同一路由、随事务回滚。
+    "delete": VoucherOp((SALE_ORDER, DISPATCH, SALE_OUT, SALE_INVOICE), ("delete",)),
     # 已审核单据变更：只登记可开放的类型，是否开放看配置；放行 update 不连带放行。
     "change": VoucherOp((SALE_ORDER, DISPATCH, PURCHASE_ORDER), ("change",)),
 }

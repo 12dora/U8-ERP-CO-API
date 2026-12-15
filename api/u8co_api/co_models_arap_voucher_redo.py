@@ -16,7 +16,9 @@ _OUT = ConfigDict(extra="allow")
 REDO_SUMMARY = "重做应收凭证"
 REDO_HELP = (
     "按发票重新生成销售发票的凭证并原号保存：凭证号、外部业务号不变，只改给的摘要、发票行收入科目和发票行摘要，没给的沿用凭证现在的，"
-    "数量取发票。U8 里手工改过的会被覆盖（hand_edited）；先 dry_run 看前后对比，提交时用 expect.rows_hash 防止期间被改。"
+    "数量取发票；rebuild: true 按当前制单规则整张重拼（不沿用原科目、摘要、辅助项和附单据数，允许合并原逐行拆分的往来行，"
+    "正式提交须带 expect.rows_hash 与 expect.after_hash）。"
+    "U8 里手工改过的会被覆盖（hand_edited）；先 dry_run 看前后对比，提交时用 expect.rows_hash 防止期间被改。"
     "收到 504 outcome_unknown 时先核对凭证，再用 repair: true 补完。"
 )
 
@@ -24,6 +26,11 @@ REDO_HELP = (
 class RedoExpect(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows_hash: str = Field(..., pattern=r"^[0-9a-f]{64}$", description="预览返回的 rows_hash；与当前凭证不同时 409")
+    after_hash: str | None = Field(
+        None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="仅 rebuild 模式使用（正式提交必填）：预览返回的 after_hash；按当前设置重拼的结果与预览不同时 409",
+    )
 
 
 class CoArapVoucherRedoIn(CoAuth):
@@ -33,20 +40,43 @@ class CoArapVoucherRedoIn(CoAuth):
     digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时每张发票沿用凭证现在的摘要")
     income_accounts: IncomeAccounts = None
     line_digests: LineDigests = None
-    expect: RedoExpect | None = Field(None, description="预览时的凭证行摘要，防止提交前凭证被改")
+    expect: RedoExpect | None = Field(None, description="预览时的凭证行摘要，防止提交前凭证或重拼结果被改")
     repair: StrictBool | None = Field(
         None,
         description="true：只补完上次中断的重做（凭证正常时不做任何事），返回凭证现状；"
-        "不能与 digest、income_accounts、line_digests、expect 同给",
+        "不能与 digest、income_accounts、line_digests、expect、rebuild 同给",
+    )
+    rebuild: StrictBool | None = Field(
+        None,
+        description="true：按当前制单规则整张重拼（跳过沿用原凭证收入科目、摘要和附单据数，部门/业务员等辅助项同样按当前规则重置），"
+        "往来分录改为按来源发票校验合计（允许合并原逐行拆分的往来行）；正式提交必须带 expect.rows_hash 和 expect.after_hash"
+        "（先 dry_run 预览），不能与 repair 同给",
     )
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
     def _repair_alone(self) -> CoArapVoucherRedoIn:
+        if self.repair and self.rebuild:
+            raise FieldValueError("repair", "repair 不能与 rebuild 同给")
         edits = (self.digest, self.income_accounts, self.line_digests, self.expect)
         if self.repair and any(value is not None for value in edits):
-            raise FieldValueError("repair", "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect")
+            raise FieldValueError(
+                "repair", "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect"
+            )
+        self._check_rebuild_expect()
         return self
+
+    def _check_rebuild_expect(self) -> None:
+        if not self.rebuild:
+            if self.expect is not None and self.expect.after_hash is not None:
+                raise FieldValueError("expect.after_hash", "expect.after_hash 只能与 rebuild: true 一起用")
+            return
+        if self.dry_run:
+            return
+        if self.expect is None:
+            raise FieldValueError("expect", "rebuild 正式提交必须带 expect.rows_hash 和 expect.after_hash（先用 dry_run 预览确认）")
+        if self.expect.after_hash is None:
+            raise FieldValueError("expect.after_hash", "rebuild 正式提交必须带 expect.after_hash（先用 dry_run 预览确认）")
 
     def audit_ref(self) -> str:
         return self.pz_id
@@ -128,4 +158,5 @@ class CoArapVoucherRedoOut(BaseModel):
     )
     repaired: bool | None = Field(None, description="本次先补完了上次中断的重做（已提交）")
     needs_repair: bool | None = Field(None, description="预演时发现上次重做中断，正式提交时会先补完")
+    rebuild: bool | None = Field(None, description="请求带 rebuild: true 时返回 true")
     income_lines: list[ArapVoucherIncomeOut] | None = Field(None, description="每行发票表体的收入分录（默认科目、实际科目、分录号）")

@@ -11,7 +11,7 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                V(SaleQuoteRead.KindName, "销售报价单", A("SA03000101", "SA03000201"),
+                V(PermModuleOptions.SA, SaleQuoteRead.KindName, "销售报价单", A("SA03000101", "SA03000201"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
                     PermObj.B(PermObj.Inventory, "SA_QuoDetails", "ID", "ID", "cInvCode"))

@@ -32,6 +32,8 @@ namespace U8Co
             ReadLeakSelfTest.Run();
             // 年度窗口：账套主管、功能权限、档案范围按年度库启用年度与请求年度（PermYearSelfTest）。
             PermYearSelfTest.Run();
+            // 模块数据权限选项：选项表、按模块门控、登记表完整性、缓存键与快照指纹（PermModuleOptionsSelfTest）。
+            PermModuleOptionsSelfTest.Run();
         }
 
         // 两列主键档案的编码拆分：按第一个冒号拆成两段，缺段或超长 400。
@@ -87,6 +89,8 @@ namespace U8Co
         static void CheckHooks()
         {
             PermContext p = Controlled();
+            p.SetOption(PermModuleOptions.ST, PermObj.Warehouse, true);
+            p.SetOption(PermModuleOptions.ST, PermObj.Inventory, true);
             List<object> ps = new List<object>();
             string sql = PermHook.ProbeSql(Kinds.Find("transfer"), 7, p, PermRegistry.ForKey("voucher:transfer"), ps);
             Expect("probe head", sql.StartsWith("SELECT TOP 1 1 AS x FROM TransVouch h WHERE h.ID=? AND h.cOWhCode IN (?)"
@@ -258,12 +262,12 @@ namespace U8Co
             PermContext p = Controlled();
             StringBuilder sb = new StringBuilder();
             List<object> ps = new List<object>();
-            PermSql.AppendCode(sb, ps, p, PermObj.Customer, "h.cCusCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Customer, "h.cCusCode", false);
             Expect("sql off", sb.Length == 0 && ps.Count == 0);
-            PermSql.AppendCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
             Expect("sql in", sb.ToString() == " AND h.cWhCode IN (?)" && ps.Count == 1 && (string)ps[0] == "01");
             sb.Length = 0;
-            PermSql.AppendCode(sb, ps, p, PermObj.Inventory, "h.cInvCode", true);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Inventory, "h.cInvCode", true);
             Expect("sql empty", sb.ToString() == " AND (NULLIF(LTRIM(RTRIM(h.cInvCode)), N'') IS NULL OR 1=0)");
             sb.Length = 0;
             ps.Clear();
@@ -284,13 +288,13 @@ namespace U8Co
                 many.Add("W" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
             p.Codes[PermObj.Warehouse] = many;
-            PermSql.AppendCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
             Expect("sql hold", ps.Count == 2 && (string)ps[0] == PermObj.Warehouse && (string)ps[1] == "U1"
                 && sb.ToString().EndsWith("AND ((pa.isUserGroup=0 AND pa.cUserId=?)) AND pa.cACCode=h.cWhCode)", StringComparison.Ordinal));
             sb.Length = 0;
             ps.Clear();
             p.Roles.Add("R1");
-            PermSql.AppendCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
             Expect("sql hold roles", ps.Count == 3 && (string)ps[2] == "R1"
                 && sb.ToString().Contains(" OR (pa.isUserGroup=1 AND pa.cUserId IN (?)))"));
         }

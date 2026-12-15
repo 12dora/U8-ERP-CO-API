@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from co.e2e.casespec.returns_misc_sql import sale_return_src_sql
-from co.e2e.casespec.flow_pick_sql import invoice_src_body, no_gathering_plan, so_ship_sql
+from co.e2e.casespec.flow_pick_sql import invoice_src_body, so_ship_sql, tax_no_required
 
 # 修改时写入的表头备注；回读按这个文本比对（与 sale_edit_bodies.MEMO 相同）。
 MEMO = "CO桥修改"
@@ -75,13 +75,12 @@ FROM dbo.DispatchList AS h
 JOIN dbo.DispatchLists AS x ON x.DLID = h.DLID
 JOIN dbo.Customer AS c ON c.cCusCode = h.cCusCode
 WHERE h.cVouchType = N'05'
-  AND LTRIM(RTRIM(ISNULL(c.cCusRegCode, N''))) <> N''
+  AND {tax_no_required("c")}
   AND h.bFirst = 0
   AND h.bReturnFlag = 0
   AND LTRIM(RTRIM(ISNULL(h.cVerifier, N''))) <> N''
   AND h.dverifydate IS NOT NULL
   AND LTRIM(RTRIM(ISNULL(h.cCloser, N''))) = N''
-  AND {no_gathering_plan("h")}
   AND (h.iswfcontrolled = 0 OR h.iswfcontrolled IS NULL)
   AND LTRIM(RTRIM(ISNULL(x.cSCloser, N''))) = N''
   AND ISNULL(x.fVeriBillQty, 0) = 0

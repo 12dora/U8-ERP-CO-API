@@ -62,10 +62,11 @@ namespace U8Co
             }
         }
 
-        // 表体对象按行过滤：同一个编码列，登记时可空的仍可空。
+        // 表体对象按行过滤：同一个编码列，登记时可空的仍可空，保留所属模块。
         static PermObj RowObj(PermObj o)
         {
-            return o.Optional ? PermObj.Opt(o.Obj, o.Column) : PermObj.H(o.Obj, o.Column);
+            PermObj row = o.Optional ? PermObj.Opt(o.Obj, o.Column) : PermObj.H(o.Obj, o.Column);
+            return o.Module == null ? row : row.WithModule(o.Module);
         }
 
         // 读路由上的权限快照；自检（ctx 为 null）或不在读路由上时为 null（不过滤）。

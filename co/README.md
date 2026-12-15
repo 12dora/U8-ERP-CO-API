@@ -15,6 +15,7 @@ U8 服务器上的桥，以及直接调用它的 Python 客户端。
 | `u8co_client.py` | 客户端和命令行入口：`python3 -m co.client.u8co_client` |
 | `u8co_cli*.py` | 命令行子命令 |
 | `u8co_kinds.py` | 单据类型名单：读取、新建、删除、修改、关闭、生单 |
+| `u8co_crypto.py` | 桥协议：密钥派生、口令加密、请求签名（与 `api/u8co_api/co_crypto.py` 逐字节一致，共用测试向量夹具） |
 | 其余 `u8co_*.py` | 按业务域划分的库方法（总账凭证、基础档案、单据列表、现存量、应收应付、票据、期初、结账、存货核算、报表、元数据、批量读取等），混入 `U8CoClient` |
 | `u8co_idem.py` | 幂等键参数 `--idempotency-key` |
 | `u8co_errors.py` | 错误类，以及按 `code` 解析桥的 JSON |

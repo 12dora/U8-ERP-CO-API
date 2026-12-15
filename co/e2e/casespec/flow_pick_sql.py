@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from co.e2e.casespec.invoice_credit_sql import PLAIN_ZERO_COLUMNS
+
 
 def sale_verified_sql() -> str:
     # 已审核、未关闭、未走审批流的蓝字订单，至少两行且没有任何已关闭的行。
@@ -171,9 +173,21 @@ ORDER BY wo.cWhCode, wi.cWhCode, cs.cInvCode;
 """
 
 
-def no_gathering_plan(alias: str) -> str:
-    # 到期日按协议从发货日起算，会早于今天的单据日期
-    return f"LTRIM(RTRIM(ISNULL({alias}.cGatheringPlan, N''))) = N''"
+def tax_no_required(alias: str) -> str:
+    # 客户有税号：U8 不给无税号客户开专用发票。
+    return f"LTRIM(RTRIM(ISNULL({alias}.cCusRegCode, N''))) <> N''"
+
+
+def plain_agreement_or_none(alias: str) -> str:
+    # 无收付款协议，或协议是 SaleCredit 支持的纯天数条款（十列严格为 0，iLZYJ 为 0/1，天数 0..3650）。
+    # 非纯天数或无效协议由 SaleCredit 按设计返回 409，不进普通退货 / 红字回归挑单。
+    col = f"LTRIM(RTRIM(ISNULL({alias}.cGatheringPlan, N'')))"
+    zeros = " AND ".join(f"a.{name} = 0" for name in PLAIN_ZERO_COLUMNS)
+    return (
+        f"({col} = N'' OR EXISTS (SELECT 1 FROM dbo.AA_Agreement AS a WHERE a.cCode = {col}"
+        f" AND a.iLZYJ IN (0, 1) AND {zeros}"
+        f" AND ISNULL(a.iPLNum, 0) BETWEEN 0 AND 3650 AND ISNULL(a.dblZQNum, 0) BETWEEN 0 AND 3650))"
+    )
 
 
 def invoice_src_body() -> str:
@@ -185,13 +199,12 @@ def invoice_src_body() -> str:
 JOIN dbo.DispatchLists AS l ON l.DLID = d.DLID
 JOIN dbo.Customer AS cu ON cu.cCusCode = d.cCusCode
 WHERE d.cVouchType = N'05'
-  AND LTRIM(RTRIM(ISNULL(cu.cCusRegCode, N''))) <> N''
+  AND {tax_no_required("cu")}
   AND d.bFirst = 0
   AND d.bReturnFlag = 0
   AND LTRIM(RTRIM(ISNULL(d.cVerifier, N''))) <> N''
   AND d.dverifydate IS NOT NULL
   AND LTRIM(RTRIM(ISNULL(d.cCloser, N''))) = N''
-  AND {no_gathering_plan("d")}
   AND (d.iswfcontrolled = 0 OR d.iswfcontrolled IS NULL)
   AND l.iDLsID > 0
   AND ISNULL(l.fVeriBillQty,0) = 0

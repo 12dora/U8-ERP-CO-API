@@ -21,6 +21,7 @@ RETRYABLE_CODES = frozenset(
         "write_quota",
         "u8_license_hold",
         "ledger_unavailable",  # 幂等台账不可用：执行之前拒绝，或写台账失败已回滚，没有写入
+        "compose_time_cap",  # 复合写入超时已回滚，没有写入
     }
 )
 
@@ -57,12 +58,24 @@ DEFAULT_HINTS = {
     "no_permission": _NO_PERMISSION,
     "forbidden": _NO_PERMISSION,
     "state_mismatch": "先 load 看单据当前状态",
+    "parity_violation": "已回滚，没有写入：按 detail.violations 核对来源单据与账套设置",
     # 通用报表（reports/uap/*）
     "missing_filter": "用 reports/uap/describe 查看必填过滤项",
     "bad_filter": "用 reports/uap/describe 查看过滤项和可选值",
     "cursor_mismatch": "翻页时 report、view、filters 须与第一页一致，否则从第一页重新查询",
     "report_not_found": "用 reports/uap/catalog 查找报表标识或菜单编码",
     "report_timeout": "缩小过滤范围（日期、存货、客户等）后重试",
+    # 复合写入（/v1/co/transactions）
+    "not_composable": "该步骤不支持复合写入，请单独调用",
+    "compose_ref": "检查步骤间 $ref 引用的步骤名与路径（只能引用前面步骤的标量结果）",
+    "compose_lock": "引用的单据不在预先持有的锁范围内，拆开调用或调整步骤顺序",
+    "compose_time_cap": "复合写入超时已回滚，减少步骤或稍后重试",
+    "compose_self_block": "该步骤触发自阻塞并已回滚，请拆成单独调用",
+    # 销售发票混入退货行校验
+    "return_not_billable": "未开票退货单（bneedbill=0）的数量已在原蓝字发货行扣减，不能开具或并入销售发票",
+    "quantity_sign_mismatch": "蓝字发货行传正数 quantity，已开票退货行传负数 quantity",
+    "red_only_not_allowed": "纯退货红字发票请使用 source_type=sale_return",
+    "net_not_positive": "混开蓝字销售发票的净数量和净价税合计均须大于 0",
 }
 
 # 只给桥返回的 not_found（单据、档案不存在）；本服务自己的 404（路径不存在、接口未启用）不带提示。
@@ -105,6 +118,10 @@ class ApiError(Exception):
         self.field = field
         self.hint: str | None = None
         self.detail: dict | None = None
+        # 复合写入（/v1/co/transactions）出错的步骤下标（从 0 起）、步骤路由与是否已回滚；普通路由为 None。
+        self.step: int | None = None
+        self.path: str | None = None
+        self.rolled_back: bool | None = None
 
 
 def bad_request(message: str, code: str = "bad_request", field: str | None = None) -> ApiError:

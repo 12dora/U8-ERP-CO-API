@@ -19,11 +19,11 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(ArapVoucherKey("AR", false), "应收制单", A("AR0508"), WriteoffObjs(PermObj.Customer)),
-                R(ArapVoucherKey("AP", false), "应付制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
-                R(ArapVoucherKey("AR", true), "应收取消制单", A("AR0508"), WriteoffObjs(PermObj.Customer)),
-                R(ArapVoucherKey("AP", true), "应付取消制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
-                R(ArapVoucherRedoKey, "应收凭证重做", A("AR0508"), WriteoffObjs(PermObj.Customer))
+                RM(PermModuleOptions.AR, ArapVoucherKey("AR", false), "应收制单", A("AR0508"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, ArapVoucherKey("AP", false), "应付制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
+                RM(PermModuleOptions.AR, ArapVoucherKey("AR", true), "应收取消制单", A("AR0508"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, ArapVoucherKey("AP", true), "应付取消制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
+                RM(PermModuleOptions.AR, ArapVoucherRedoKey, "应收凭证重做", A("AR0508"), WriteoffObjs(PermObj.Customer))
             };
         }
     }

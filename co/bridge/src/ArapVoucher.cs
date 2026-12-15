@@ -58,7 +58,16 @@ namespace U8Co
                     ArapVoucherDoc.CheckDate(conn, doc, date, loginYear);
                 }
                 VoucherPlan plan = ArapVoucherPlan.Make(conn, docs, date, loginYear);
-                GlCheck.Order(conn, plan.Key, date, false);
+                if (ask.No > 0)
+                {
+                    plan.Key.No = GlFxCheck.SpecificNumber(conn, plan.Key.Year, plan.Key.Period, plan.Key.Sign, ask.No);
+                    plan.FixedNo = true;
+                    GlCheck.OrderForFixedNo(conn, plan.Key, date);
+                }
+                else
+                {
+                    GlCheck.Order(conn, plan.Key, date, false);
+                }
                 plan.PzId = ArapVoucherNo.Allocate(conn, ask.Flag);
                 ArapVoucherDry.Plan(plan);
                 ctx.Item.TranAfter = CoTrans.Count(conn);

@@ -20,6 +20,10 @@ namespace U8Co
             }
             // 取消应收冲应付 / 应付冲应收 / 并账：arap_process_cancel（ArapProcAction，ArapProcCancelReq.cs）。
             // 应收 / 应付处理记录：arap_process_list（ProcListAction，ArapProcListReq.cs）。
+            if (path == SaleParityRoute.Path)
+            {
+                return SaleParityRoute.Action;
+            }
             return path == LoadMany.Path ? LoadMany.Action : ProcListAction(path);
         }
 
@@ -37,6 +41,11 @@ namespace U8Co
             if (path == LoadMany.Path)
             {
                 LoadManyReq.Note(item, LoadManyReq.Parse(item.Type, body));
+                return;
+            }
+            if (path == SaleParityRoute.Path)
+            {
+                SaleParityRoute.Note(item, SaleParityRoute.Parse(item.Type, body));
                 return;
             }
             // 单张票据读取：登录前校验，登录子系统是票据的应收 / 应付（NotesReadReq）。

@@ -264,15 +264,45 @@ namespace U8Co
             Expect("ask generate", DocMonthGate.AskOf(gen.WriteInfo, gen).Ids.Count == 0);
             Expect("ask other type", DocMonthGate.AskOf(Item("/u8co/v1/vouchers/verify", "verify", "bom", null).WriteInfo,
                 Item("/u8co/v1/vouchers/verify", "verify", "bom", null)) == null);
+            CheckDropImplied();
         }
 
-        // 凭证重做读来源发票的条件与 ArapVoucherRedoCheck 同一口径（条件原文、单号与类型两列、26 / 27）。
+        // 取消制单带 with_arap_unverify: true 的连带弃审走 WriteImplied → DocMonthGate.ImpliedAsk，按凭证来源发票判跨月（AR / AP 对称）。
+        static void CheckDropImplied()
+        {
+            AssertDropImplied("ar", "{'flag':'AR','type':'sale_invoice','pz_id':'AR0000000004727','with_arap_unverify':true}",
+                "sale_invoice", "AR0000000004727");
+            AssertDropImplied("ap", "{'flag':'AP','type':'purchase_invoice','pz_id':'AP0000000004728','with_arap_unverify':true}",
+                "purchase_invoice", "AP0000000004728");
+            Dictionary<string, object> plain = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer()
+                .DeserializeObject(Q("{'flag':'AR','type':'sale_invoice','pz_id':'AR0000000004727','with_arap_unverify':false}"));
+            WorkItem item = Item(Requests.ArapVoucherDropPath, "voucher_delete", "arap", plain);
+            Expect("drop plain no implied", WriteImplied.Of(item.WriteInfo, plain).Count == 0);
+        }
+
+        static void AssertDropImplied(string label, string json, string kind, string pzId)
+        {
+            Dictionary<string, object> body = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer()
+                .DeserializeObject(Q(json));
+            WorkItem item = Item(Requests.ArapVoucherDropPath, "voucher_delete", "arap", body);
+            List<KeyValuePair<WriteRequestInfo, Dictionary<string, object>>> imp = WriteImplied.Of(item.WriteInfo, body);
+            Expect("drop implied count " + label, imp.Count == 1);
+            DocMonthAsk ask = DocMonthGate.ImpliedAsk(imp[0].Key, imp[0].Value);
+            Expect("drop implied " + label, ask != null && ask.Type == kind && ask.Op == "unverify" && ask.Joint && ask.PzId == pzId);
+        }
+
+        // 凭证重做与连带弃审读来源发票的条件与 ArapVoucherRedoCheck.InvoiceRowsSql 同一口径（销售 26/27 AR、采购 01/02 AP）。
         static void CheckRedoSql()
         {
-            Expect("redo where", ArapVoucherRedoCheck.BillsSql.Contains(" where " + DocMonthDates.RedoWhere + " group by "));
-            Expect("redo join", ArapVoucherRedoCheck.InvoiceIdSql.Contains("where cSBVCode=? and cVouchType=?")
-                && DocMonthDates.RedoJoin == "s.cSBVCode=d.cVouchID and s.cVouchType=d.cVouchType");
-            Expect("redo sql", DocMonthDates.RedoSql.Contains(" where " + DocMonthDates.RedoWhere + " and d.cVouchType in (N'26',N'27')"));
+            string saleRows = ArapVoucherRedoCheck.InvoiceRowsSql("sale_invoice");
+            string purRows = ArapVoucherRedoCheck.InvoiceRowsSql("purchase_invoice");
+            Expect("redo sale sql", saleRows.Contains("h.cSBVCode=d.cVouchID and h.cVouchType=d.cVouchType")
+                && DocMonthDates.VoucherSourcesSql("sale_invoice") == DocMonthDates.RedoSql
+                && DocMonthDates.RedoSql.Contains(" where " + DocMonthDates.RedoWhere + " and d.cVouchType in (N'26',N'27')"));
+            Expect("drop pur sql", purRows.Contains("h.cPBVCode=d.cVouchID and h.cPBVBillType=d.cVouchType")
+                && DocMonthDates.VoucherSourcesSql("purchase_invoice") == DocMonthDates.PurSql
+                && DocMonthDates.PurSql.Contains(" where " + DocMonthDates.PurWhere + " and d.cVouchType in (N'01',N'02')"));
+            Expect("voucher sources other", DocMonthDates.VoucherSourcesSql("ar_receipt") == null);
         }
 
         static WorkContext Ctx(string op, string headDate)

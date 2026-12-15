@@ -36,7 +36,7 @@ namespace U8Co
                     "fields.start_date");
             }
             string currency = FaCardSql.CheckAdd(ctx.Conn, plan);
-            if (!PermCheck.Allow(PermCheck.Of(ctx), PermObj.Department, plan.Dept))
+            if (!PermCheck.Allow(PermCheck.Of(ctx), PermObj.Department, plan.Dept, PermModuleOptions.FA))
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedRow);
             }

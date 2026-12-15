@@ -234,7 +234,7 @@ namespace U8Co
             {
                 return;
             }
-            PermSql.AppendCode(sql, args, PermCheck.Of(ctx), PermObj.Account, expr, false);
+            PermSql.AppendObj(sql, args, PermCheck.Of(ctx), PermObj.H(PermObj.Account, expr).WithModule(PermModuleOptions.GL), null);
         }
 
         static Dictionary<string, object> Totals(WorkContext ctx, DetailArgs d, int year, object[] after)

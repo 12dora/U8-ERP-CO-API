@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
-from typing import Literal
 
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from u8co_api.co_models import _ID_MAX, CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_arap_proc import _cents, has_control
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
@@ -62,7 +62,7 @@ def split_mismatch(start: int, end: int, face: Decimal) -> str:
 
 
 class CoNoteCreateIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(
+    flag: ArapFlag = Field(
         ..., description="AR 应收票据、AP 应付票据（默认关闭，打开后只对测试账套开放），也是登录子系统"
     )
     note_no: str = Field(..., min_length=1, max_length=60, description="票据号（cVouchID），不能已存在")
@@ -152,7 +152,7 @@ class CoNoteCreateIn(CoAuth):
 
 
 class CoNoteDeleteIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="AR 应收票据、AP 应付票据（第二级写入，默认关闭，打开后只对测试账套开放）")
+    flag: ArapFlag = Field(..., description="AR 应收票据、AP 应付票据（第二级写入，默认关闭，打开后只对测试账套开放）")
     note_no: str | None = Field(None, min_length=1, max_length=60, description="票据号；与 id 二选一")
     id: StrictInt | None = Field(None, gt=0, le=_ID_MAX, description="票据主键 AP_Note.Auto_ID；与 note_no 二选一")
     dry_run: DryRunFlag = False

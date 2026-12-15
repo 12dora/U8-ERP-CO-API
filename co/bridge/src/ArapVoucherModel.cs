@@ -118,6 +118,8 @@ namespace U8Co
         public List<string> Names = new List<string>();
         // 调用导入前本期同类别的最大凭证号（导入被拒时确认没写进去）。
         public int MaxBefore;
+        // 调用方指定了凭证号（ask.No > 0）：导入时不重编号并核对 U8 落在该号。
+        public bool FixedNo;
         // 回写核对发现外部业务号撞号（别的凭证或别的单据也用了它）：补偿时只删本凭证，不按外部业务号清回写。
         public bool Clash;
 

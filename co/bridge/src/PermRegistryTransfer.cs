@@ -14,8 +14,8 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(TransferKey("AR"), "应收冲应付", A("AR050502", "AR0505"), WriteoffObjs(PermObj.Customer)),
-                R(TransferKey("AP"), "应付冲应收", A("AP050502", "AP0505"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, TransferKey("AR"), "应收冲应付", A("AR050502", "AR0505"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, TransferKey("AP"), "应付冲应收", A("AP050502", "AP0505"), WriteoffObjs(PermObj.Vendor))
             };
         }
 
@@ -24,7 +24,7 @@ namespace U8Co
         {
             bool ap = side == "AP";
             return new PermRule(TransferKey(side), ap ? "应付冲应收" : "应收冲应付", new string[0],
-                WriteoffObjs(ap ? PermObj.Vendor : PermObj.Customer));
+                WriteoffObjs(ap ? PermObj.Vendor : PermObj.Customer), ap ? PermModuleOptions.AP : PermModuleOptions.AR);
         }
     }
 }

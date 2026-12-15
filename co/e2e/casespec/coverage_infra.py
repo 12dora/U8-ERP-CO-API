@@ -54,6 +54,7 @@ INFRA = (
     "ReadOnlyWorkflowOps.cs",  # 只读例外 type=workflow 的 (op, voucher)：只读账套上的审批同意 / 不同意经过它
     "ReadOnlyArapOps.cs",  # 只读例外 type=arap 的 (op, voucher)：只读账套上的手工核销经过它
     "ReadOnlyArapVoucherSelfTest.cs",  # 只读例外 type=arap op=voucher 的自检，只在 --selftest 跑
+    "ReadOnlyArapDeleteSelfTest.cs",  # 只读例外 type=arap op=voucher_delete 的自检，只在 --selftest 跑
     "ReadOnlyTaxFixOpsSelfTest.cs",  # 只读例外 op=tax_fix / arap_verify 的自检，只在 --selftest 跑
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
@@ -71,5 +72,6 @@ INFRA = (
     "WorkRun.cs",
     "WriteGate*.cs",  # 全局写闸门：所有写路由都经过它
     "WriteClass*.cs",  # 写入分类：所有写路由登录前、出队后都经过它
+    "WriteImplied.cs",  # 复合写入连带项：写入策略、只读例外、跨月检查共用的连带写入表
     "WriteQuota*.cs",  # 账套写入限额：策略开着时每个写任务都占、结算名额
 )

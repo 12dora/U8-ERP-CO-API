@@ -22,7 +22,7 @@ namespace U8Co
         // 写台账失败或撞上封存，已回滚：CatchTran 不再按「事务不见了」记 claimed。
         public bool Aborted;
         // 本请求经 CoTrans 提交过几次（预演除外）。提交过就不再是「提交之前的拒绝」：claimed 不放掉；
-        // 原子路由提交了不止一次（多段事务，如销售出库生单的生成 + 调整 / 撤回）且最后不是成功时，executed 改回 claimed。
+        // 原子路由提交了不止一次且最后不是成功时，executed 改回 claimed。
         public int Commits;
         // CatchTran 发现事务被 U8 结束了（提交还是回滚不知道）：claimed 不放掉。
         public bool Lost;
@@ -69,23 +69,33 @@ namespace U8Co
             {
                 ApiResult result = DryRunRun.Run(ctx);
                 After(conn, s, result == null ? 500 : result.Status, result == null ? "internal" : result.Code,
-                    result == null ? null : result.Body);
+                    result == null ? null : result.Body, IsRolledBack(result));
                 return result;
             }
             catch (BridgeException ex)
             {
-                After(conn, s, ex.Status, ex.Code, null);
+                After(conn, s, ex.Status, ex.Code, null, IsRolledBack(ex));
                 throw;
             }
             catch (Exception)
             {
-                After(conn, s, 500, "internal", null);
+                After(conn, s, 500, "internal", null, false);
                 throw;
             }
             finally
             {
                 End();
             }
+        }
+
+        static bool IsRolledBack(ApiResult result)
+        {
+            return result != null && result.RolledBack;
+        }
+
+        static bool IsRolledBack(BridgeException ex)
+        {
+            return ex != null && ex.RolledBack.HasValue && ex.RolledBack.Value;
         }
 
         // 每个请求结束都清掉（写线程会被下一个任务复用）。
@@ -173,7 +183,7 @@ namespace U8Co
         internal static bool AtomicRoute(WorkItem item)
         {
             string path = item.Path ?? "";
-            if (ServiceCommits(path) || MultiTran(item))
+            if (ServiceCommits(path))
             {
                 return false;
             }
@@ -214,18 +224,14 @@ namespace U8Co
                 && GlOps.Known(path.Substring(Requests.GlRoot.Length)) && GlStateConfig.ViaService;
         }
 
-        // 预演表里是 rollback、真写却分几个 CoTrans 事务提交、中途失败还会补偿的组合：按自提交处理（先占 claimed，
-        // 提交过就不放掉，最后成功才记 nonatomic）。销售出库单生单：第 1 步整单生成并提交，第 2 步按行改数量 / 批号货位，
-        // 失败时另开事务撤回（StockGenSalePart / StockGenSaleTrim）。
-        internal static bool MultiTran(WorkItem item)
-        {
-            return (item.Path ?? "") == "/u8co/v1/vouchers/generate" && item.Type != null && item.Type.Name == "sale_out";
-        }
-
         // 自提交路由的多步写入里，一步在 U8 提交之后调用（GlCopy、PeriodGlRun、IaVoucher）：本请求的 claimed 之后不再放掉。
-        // 没有幂等请求时什么都不做。
+        // 组合事务激活时同样计入 SelfCommits 并标记组合已作废（绝不静默吞掉自提交）。没有幂等请求且非组合时什么都不做。
         public static void Touched()
         {
+            if (Compose.Active)
+            {
+                Compose.MarkSelfCommit();
+            }
             IdemMarkState s = _cur;
             if (s != null)
             {
@@ -271,7 +277,7 @@ namespace U8Co
         public static void Result(string kind, string id, string code)
         {
             IdemMarkState s = _cur;
-            if (s == null)
+            if (s == null || Compose.Active)
             {
                 return;
             }

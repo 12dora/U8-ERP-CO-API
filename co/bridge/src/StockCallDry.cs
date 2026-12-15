@@ -15,11 +15,6 @@ namespace U8Co
             {
                 return;
             }
-            if (at.Dry != null)
-            {
-                at.Dry(ctx.Conn);
-                return;
-            }
             if (at.Method == "Insert")
             {
                 DryInsert(ctx, at.Args);

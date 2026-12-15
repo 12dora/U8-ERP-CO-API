@@ -6,16 +6,23 @@ from decimal import Decimal
 
 import pytest
 from u8co_api.co_access import ACCESS, READ, WRITE
-from u8co_api.write_class import RULES, classify, rule_ops
+from u8co_api.write_class import RULES, UNCLASSIFIED_WRITES, classify, rule_ops
 from u8co_api.write_policy_parse import OP_NAMES
 
-_WRITE_ROUTES = sorted(action.removeprefix("co:") for action, level in ACCESS.items() if level == WRITE)
+# transactions 本身没有单一写入分类（逐步骤调 classify），这里只豁免这一条。
+_WRITE_ROUTES = sorted(
+    action.removeprefix("co:")
+    for action, level in ACCESS.items()
+    if level == WRITE and action.removeprefix("co:") not in UNCLASSIFIED_WRITES
+)
 _READ_ROUTES = sorted(action.removeprefix("co:") for action, level in ACCESS.items() if level == READ)
 # fa_card：固定资产卡片的写入类型（卡片新增、撤销另按它分类），变动单新增 fa/changes/create 同属这一类。
 _FAMILIES = {"gl", "archives", "arap", "notes", "openings", "periods", "ia", "sale_order", "dispatch", "fa_card", None}
 
 
 def test_every_write_route_classifies() -> None:
+    assert UNCLASSIFIED_WRITES == frozenset(("transactions",))
+    assert classify("co:transactions", {"acc": "801", "operator": "op001"}) is None
     assert sorted(RULES) == _WRITE_ROUTES
 
 
@@ -50,7 +57,7 @@ def test_read_routes_do_not_classify(route: str) -> None:
         ("vouchers/position_clear", {"type": "other_out", "id": 1}, ("other_out", "position_clear")),
         ("arap/writeoff/auto", {}, ("arap", "writeoff")),
         ("arap/writeoff/cancel", {}, ("arap", "writeoff_cancel")),
-        ("arap/voucher/delete", {}, ("arap", "other")),
+        ("arap/voucher/delete", {}, ("arap", "voucher_delete")),
         ("arap/voucher/redo", {"flag": "AR", "type": "sale_invoice"}, ("arap", "voucher_redo")),
         ("arap/process/cancel", {}, ("arap", "other")),
         ("arap/process/voucher", {}, ("arap", "voucher")),

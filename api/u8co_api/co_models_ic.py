@@ -16,7 +16,9 @@ _ID_MAX = 2147483647
 _QTY_MAX = 1e12
 MAX_DAYS = 93
 MAX_ACCOUNTS = 8
-INVOICE_TYPES = frozenset({"sale_invoice", "purchase_invoice"})
+# 公司间对账的发票模式：卖方 / 买方两边都是发票时按月、按单对账。
+# 霰弹豁免：与应收应付审核的发票名单是两条规则，只是现在值相同，不能互相引用
+IC_INVOICE_TYPES = frozenset({"sale_invoice", "purchase_invoice"})
 SellerType = Literal["sale_out", "dispatch", "sale_invoice"]
 BuyerType = Literal["purchase_in", "arrival", "purchase_invoice"]
 GenBuyerType = Literal["purchase_in", "arrival", "other_in"]
@@ -101,8 +103,8 @@ class IcMatchIn(BaseModel):
             raise ValueError("date_from 不能晚于 date_to")
         if days > MAX_DAYS:
             raise ValueError(f"日期区间最多 {MAX_DAYS} 天")
-        both = self.seller.type in INVOICE_TYPES and self.buyer.type in INVOICE_TYPES
-        either = self.seller.type in INVOICE_TYPES or self.buyer.type in INVOICE_TYPES
+        both = self.seller.type in IC_INVOICE_TYPES and self.buyer.type in IC_INVOICE_TYPES
+        either = self.seller.type in IC_INVOICE_TYPES or self.buyer.type in IC_INVOICE_TYPES
         if either and not both:
             raise ValueError("发票只能和发票对账：seller.type 为 sale_invoice 时 buyer.type 必须是 purchase_invoice")
         if self.invoice_mode is not None and not both:
@@ -110,7 +112,7 @@ class IcMatchIn(BaseModel):
         return self
 
     def mode(self) -> str:
-        if self.seller.type not in INVOICE_TYPES:
+        if self.seller.type not in IC_INVOICE_TYPES:
             return "line"
         return self.invoice_mode or "month"
 

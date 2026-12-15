@@ -32,7 +32,7 @@ namespace U8Co
 
         public static void AppendObj(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string alias)
         {
-            if (p == null || o == null || !p.Controls(o.Obj))
+            if (p == null || o == null || !p.Controls(o.Obj, o.Module))
             {
                 return;
             }
@@ -43,19 +43,31 @@ namespace U8Co
                     AppendBody(sb, ps, p, o, prefix + o.HeadKey);
                     return;
                 case PermObj.Pair:
-                    AppendItem(sb, ps, p, prefix + o.ClassColumn, prefix + o.Column, o.Optional);
+                    WriteItem(sb, ps, p, o, prefix);
                     return;
                 case PermObj.GlLines:
                     AppendGlVoucher(sb, ps, p, string.IsNullOrEmpty(alias) ? o.BodyTable : alias);
                     return;
                 default:
-                    AppendCode(sb, ps, p, o.Obj, prefix + o.Column, o.Optional);
+                    WriteCode(sb, ps, p, o, prefix + o.Column);
                     return;
             }
         }
 
-        // 单列编码。optional 为真时空值放行，否则空值丢行。
-        public static void AppendCode(StringBuilder sb, List<object> ps, PermContext p, string obj, string expr, bool optional)
+        static void WriteCode(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string expr)
+        {
+            sb.Append(" AND ").Append(Wrap(CodePred(ps, p, o.Obj, expr), expr, o.Optional));
+        }
+
+        static void WriteItem(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string prefix)
+        {
+            string codeExpr = prefix + o.Column;
+            sb.Append(" AND ").Append(Wrap(ItemPred(ps, p, prefix + o.ClassColumn, codeExpr), codeExpr, o.Optional));
+        }
+
+        // 档案 / 无模块口径的单列编码（不经模块选项门控，仅供档案或自检用；单据与报表请用带模块的 AppendObj）。
+        // optional 为真时空值放行，否则空值丢行。
+        internal static void AppendArchiveCode(StringBuilder sb, List<object> ps, PermContext p, string obj, string expr, bool optional)
         {
             if (p == null || !p.Controls(obj))
             {
@@ -64,8 +76,8 @@ namespace U8Co
             sb.Append(" AND ").Append(Wrap(CodePred(ps, p, obj, expr), expr, optional));
         }
 
-        // 项目：大类 + 编码两列。
-        public static void AppendItem(StringBuilder sb, List<object> ps, PermContext p, string clsExpr, string codeExpr,
+        // 档案 / 无模块口径的项目（大类 + 编码两列）。
+        internal static void AppendArchiveItem(StringBuilder sb, List<object> ps, PermContext p, string clsExpr, string codeExpr,
             bool optional)
         {
             if (p == null || !p.Controls(PermObj.Item))
@@ -78,7 +90,7 @@ namespace U8Co
         // 表体：表体为空，或至少一行放行，单据才保留。headKey 是外层表头主键表达式（如 "h.ID"）。
         public static void AppendBody(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string headKey)
         {
-            if (p == null || o == null || !p.Controls(o.Obj))
+            if (p == null || o == null || !p.Controls(o.Obj, o.Module))
             {
                 return;
             }
@@ -97,14 +109,14 @@ namespace U8Co
         // 等号关联不上自己，会漏检，外层先排除这类行（U8 填制、审核都会写 isignseq，正常数据没有空值），保持从严。
         public static void AppendGlVoucher(StringBuilder sb, List<object> ps, PermContext p, string outer)
         {
-            if (p == null || !p.Controls(PermObj.Account))
+            if (p == null || !p.Controls(PermObj.Account, PermModuleOptions.GL))
             {
                 return;
             }
             string from = "FROM GL_accvouch pg WHERE pg.iperiod=" + outer + ".iperiod AND pg.isignseq=" + outer + ".isignseq"
                 + " AND pg.ino_id=" + outer + ".ino_id AND pg.iyear=" + outer + ".iyear AND pg.csign=" + outer + ".csign";
             sb.Append(" AND ").Append(outer).Append(".isignseq IS NOT NULL");
-            AppendAllRows(sb, ps, p, PermObj.H(PermObj.Account, "pg.ccode"), from);
+            AppendAllRows(sb, ps, p, PermObj.H(PermObj.Account, "pg.ccode").WithModule(PermModuleOptions.GL), from);
         }
 
         // 子表的全部行都放行（严格口径）：from 是「FROM <表> <别名> WHERE <关联条件>」形式的常量片段（表名、列名只来自
@@ -112,7 +124,7 @@ namespace U8Co
         // 空编码不算越权。子表没有行时放行，调用方需要「至少一行」时另加 EXISTS。编码为 NULL 按空串比较，不会因三值逻辑漏判。
         public static void AppendAllRows(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string from)
         {
-            if (p == null || o == null || !p.Controls(o.Obj))
+            if (p == null || o == null || !p.Controls(o.Obj, o.Module))
             {
                 return;
             }

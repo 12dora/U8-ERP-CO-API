@@ -60,6 +60,9 @@ class Options:
     allow_daytime: bool = False
     watchdog_min: int | None = None
     force_deploy: bool = False
+    compose: bool = False
+    compose_negative: bool = False
+    compose_row_cap: int | None = None
 
 
 @dataclass
@@ -205,6 +208,12 @@ def child_command(cases: list[str], opts: Options) -> list[str]:
         cmd.append("--force-deploy")
     if opts.allow_daytime:
         cmd.append(daytime.FLAG)
+    if opts.compose_negative:
+        cmd.append("--compose-negative")
+    elif opts.compose:
+        cmd.append("--compose")
+    if opts.compose_row_cap is not None:
+        cmd.extend(["--compose-row-cap", str(opts.compose_row_cap)])
     return cmd
 
 
@@ -403,6 +412,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--watchdog-min", type=int, default=None, help="原样传给每条通道的 run_e2e")
     parser.add_argument("--force-deploy", action="store_true", help="原样传给每条通道的 run_e2e")
     parser.add_argument("--dry-run", action="store_true", help="每条通道只做只读预检和指纹")
+    parser.add_argument("--compose", action="store_true", help="原样传给每条通道的 run_e2e（组合模式）")
+    parser.add_argument("--compose-negative", action="store_true", help="原样传给每条通道的 run_e2e（组合回滚证明模式，隐含 --compose）")
+    parser.add_argument("--compose-row-cap", type=int, default=None, help="原样传给每条通道的 run_e2e（组合回滚证明表行上限）")
     # 只为给出明确的拒绝说明：分片回归每条通道都要自己快照、还原并核对指纹，不能借用调试会话。
     parser.add_argument("--in-session", action="store_true", help=argparse.SUPPRESS)
     return parser
@@ -463,7 +475,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.in_session:
         print(IN_SESSION_REFUSED)
         return 2
-    opts = Options(args.dry_run, args.allow_daytime, args.watchdog_min, args.force_deploy)
+    if args.compose_row_cap is not None and (not args.compose_negative or args.compose_row_cap < 1):
+        print("--compose-row-cap 必须是正整数且与 --compose-negative 同用")
+        return 2
+    opts = Options(
+        args.dry_run, args.allow_daytime, args.watchdog_min, args.force_deploy,
+        args.compose or args.compose_negative, args.compose_negative, args.compose_row_cap,
+    )
     try:
         run = prepare(args, opts, time.strftime("%Y%m%d-%H%M%S"))
     except UsageError as exc:

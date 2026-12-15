@@ -149,6 +149,7 @@ namespace U8Co
             }
             AddTestAccountWarnings(cfg, list);
             ConfigRulesReadOnly.Warn(cfg, list);
+            AccountOpsConfig.Warn(cfg, list);
             if (cfg.U8Home == null || !Directory.Exists(cfg.U8Home))
             {
                 list.Add("u8Home 目录不存在：" + cfg.U8Home + "，生产订单审核和档案读写会失败");

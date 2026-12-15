@@ -3,9 +3,9 @@
 type：单据类路由（vouchers/*、workflow/*、旧版审核路由）取单据类型名；不带 type 的路由族用族名：
 gl、archives、arap、notes、openings、periods、ia。
 op：封闭词表（write_policy_parse.OP_NAMES）。按 action 区分的路由逐值映射，未知或缺少的 action 记 other。
-取消类操作（取消制单、取消处理、取消汇兑损益、取消记账）一律记 other：放行 writeoff / voucher / process / post
-不连带放行取消；取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，放行 writeoff、other 都不连带放行它；
-应收凭证重做（arap/voucher/redo）有自己的 op voucher_redo，放行 voucher 不连带放行它。
+取消类操作（取消处理、取消汇兑损益、取消记账、存货核算取消制单）一律记 other：放行 process / post / voucher
+不连带放行取消；取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，取消制单（arap/voucher/delete）
+有自己的 op voucher_delete，应收凭证重做（arap/voucher/redo）有自己的 op voucher_redo，放行 writeoff / voucher / other 都不连带放行它们。
 co_access 里的每条写路由都要在这里登记一行（tests/test_write_policy_class.py 逐条核对）。
 """
 
@@ -81,13 +81,13 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     # 人员对应操作员：独立 op，放行 update、person_salesperson 不连带放行。
     "archives/person_operator": ("archives", "person_operator"),
     # 应收 / 应付：核销、自动核销 writeoff；制单、处理制单 voucher；
-    # 并账、转账、红票对冲、汇兑损益、坏账 process；取消核销 writeoff_cancel、凭证重做 voucher_redo（独立 op）；其余取消类 other。
+    # 并账、转账、红票对冲、汇兑损益、坏账 process；取消核销 writeoff_cancel、取消制单 voucher_delete、凭证重做 voucher_redo（独立 op）；其余取消类 other。
     "arap/writeoff": ("arap", "writeoff"),
     "arap/writeoff/auto": ("arap", "writeoff"),
     "arap/writeoff/cancel": ("arap", "writeoff_cancel"),
     "arap/voucher": ("arap", "voucher"),
     "arap/process/voucher": ("arap", "voucher"),
-    "arap/voucher/delete": ("arap", "other"),
+    "arap/voucher/delete": ("arap", "voucher_delete"),
     "arap/voucher/redo": ("arap", "voucher_redo"),
     "arap/merge": ("arap", "process"),
     "arap/transfer": ("arap", "process"),
@@ -116,6 +116,13 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
     # 固定资产变动单新增：type 与卡片新增、撤销同为 fa_card，op 单列 fa_change，放行卡片新增、撤销不连带放行。
     "fa/changes/create": ("fa_card", "fa_change"),
 }
+
+# 复合写入（/v1/co/transactions）路由短名的唯一属主；本身没有单一写入分类，每个步骤按自身路由调 classify 判定写入策略并记入审计 steps。
+COMPOSE_ROUTE = "transactions"
+UNCLASSIFIED_WRITES = frozenset((COMPOSE_ROUTE,))
+
+# 写入分类器、只读例外与登记表在解析期读取的顶层字段（复合写入禁止在这些字段使用 $ref，见 write_gate_fields）。
+CLASSIFY_FIELDS = frozenset(("type", "action", "archive", "flag", "kind", "source_type", "module", "side", "op"))
 
 # 固定资产卡片的新增、撤销、修改按类型 fa_card 分类（不归入 archives，与桥 WriteClass.cs 相同）。
 _OWN_ARCHIVES = {
@@ -194,6 +201,9 @@ def _lines(op: str, payload: dict) -> int:
     lines = payload.get("lines")
     merged = payload.get("source_ids") if lines is None else None
     count = len(lines) if isinstance(lines, list) else (len(merged) if isinstance(merged, list) else 0)
+    disp = payload.get("dispatch") if op == "update" else None  # 销售出库单复合修改的 dispatch.lines 也算行
+    got_disp = disp.get("lines") if isinstance(disp, dict) else None
+    count += len(got_disp) if isinstance(got_disp, list) else 0
     sources = payload.get("sources")
     if isinstance(sources, list):
         for one in sources:

@@ -1,0 +1,18 @@
+{
+  "parity_kinds": ["sale_order", "dispatch", "sale_return", "sale_invoice"],
+  "parity_profile_routes": ["dispatch_from_order", "invoice_from_dispatch"],
+  "settings_fingerprint_parts": [
+    "sales-ref-views",
+    "sales-extradefine-cols",
+    "sales-voucher-templates",
+    "sales-voucher-template-texts",
+    "sales-voucher-defaults",
+    "sa-voucher-field-config",
+    "sa-refer-fill-config",
+    "sa-voucher-cell-check",
+    "sa-field-exch",
+    "acc-options",
+    "aa-agreement",
+    "bank"
+  ]
+}

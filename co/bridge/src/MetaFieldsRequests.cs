@@ -34,6 +34,13 @@ namespace U8Co
                 item.SubId = MetaFieldsReq.Sub;
                 return true;
             }
+            // 单据画像：校验 route、date_from、date_to、exclude_ids，登录子系统 SA。
+            if (path == SaleParityProfileRoute.Path)
+            {
+                SaleParityProfileRoute.Parse(body);
+                item.SubId = SaleParityProfileRoute.Sub;
+                return true;
+            }
             // 兼容性自检：没有额外字段，登录子系统 AS。
             if (path == CompatRoute.CheckPath)
             {

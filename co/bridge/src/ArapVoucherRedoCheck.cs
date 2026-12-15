@@ -41,39 +41,67 @@ namespace U8Co
         public VoucherPlan Shell;
     }
 
+    // 凭证引用的一张来源发票（ArapVoucherRedoCheck.InvoiceOnly 返回，供取消制单 sources / with_arap_unverify 与重做共用）。
+    internal sealed class InvoiceSource
+    {
+        public string Kind;
+        public int Id;
+        public string Code;
+        public string VType;
+    }
+
     // 重做的单据读取和不变量：凭证引用的全部发票（应收原始往来明细 cPZid = pz_id 的单据，按往来分录的顺序）；
     // 重拼后的往来分录与原凭证逐行相同（分录号、科目、金额、客户），每张发票的收入、税额合计等于发票，借贷平且合计不变。
     internal static class ArapVoucherRedoCheck
     {
-        // 凭证引用的单据：类型、单号、该单往来行的最小分录号（合并的凭证按它排出发票顺序）。
-        internal const string BillsSql = "select isnull(d.cVouchType,N'') as t, d.cVouchID as c, convert(varchar(12), min(isnull(d.ino_id,0))) as e "
-            + "from Ar_Detail d where d.cPZid=? and d.cFlag=N'AR' and d.cProcStyle=d.cVouchType "
-            + "group by d.cVouchType, d.cVouchID order by min(isnull(d.ino_id,0)), d.cVouchID";
-        internal const string InvoiceIdSql = "select convert(varchar(20), SBVID) from SaleBillVouch where cSBVCode=? and cVouchType=?";
-        // 引用该凭证的往来明细里有不是销售发票（26 / 27）的行（含应付侧）：返回其单据类型。
-        internal const string OtherTypeSql = "select top 1 isnull(cVouchType,N'') from Ar_Detail where cPZid=? and isnull(cVouchType,N'') "
-            + "not in (N'26',N'27') union all select top 1 isnull(cVouchType,N'') from Ap_Detail where cPZid=?";
+        internal const int SourceLimit = 500;
         internal const string InvoiceSumSql = "select convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatMoney,0)))) as m, "
             + "convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatTax,0)))) as t from SaleBillVouchs where SBVID=?";
 
-        // 凭证引用的发票主键（按往来分录的顺序），带锁读的表头另由 ArapVoucherDoc.Load 读。2 到 MergeMax 张以外 409。
+        // 一次查询核对凭证只由指定发票类型（sale_invoice / purchase_invoice）的本方原始行生成并带出每张发票主键与单号
+        // （同时核对另一张往来明细表无行）。取消制单（ArapVoucherDrop）与凭证重做（SaleOnly / InvoiceIds）共用。
+        internal static string InvoiceRowsSql(string kind)
+        {
+            bool sale = kind == "sale_invoice";
+            string own = sale ? "Ar_Detail" : "Ap_Detail";
+            string other = sale ? "Ap_Detail" : "Ar_Detail";
+            string head = sale ? "SaleBillVouch" : "PurBillVouch";
+            string idCol = sale ? "SBVID" : "PBVID";
+            string codeCol = sale ? "cSBVCode" : "cPBVCode";
+            string typeCol = sale ? "cVouchType" : "cPBVBillType";
+            return "select N'own' as src, isnull(d.cFlag,N'') as f, isnull(d.cProcStyle,N'') as ps, "
+                + "isnull(d.cVouchType,N'') as t, isnull(d.cVouchID,N'') as c, "
+                + "convert(varchar(20), isnull(h." + idCol + ",0)) as id, "
+                + "convert(varchar(12), min(isnull(d.ino_id,0))) as e "
+                + "from " + own + " d left join " + head + " h on h." + codeCol + "=d.cVouchID and h." + typeCol + "=d.cVouchType "
+                + "where d.cPZid=? group by isnull(d.cFlag,N''), isnull(d.cProcStyle,N''), isnull(d.cVouchType,N''), "
+                + "isnull(d.cVouchID,N''), isnull(h." + idCol + ",0) "
+                + "union all select top 1 N'other' as src, isnull(cFlag,N'') as f, isnull(cProcStyle,N'') as ps, "
+                + "isnull(cVouchType,N'') as t, N'' as c, N'0' as id, N'0' as e from " + other + " where cPZid=? "
+                + "order by t, src, c, f, ps";
+        }
+
+        // 凭证引用的发票主键（按往来分录的顺序），复用共享的 InvoiceOnly（不重复查 BillsSql / 逐张查表头）。
         public static List<int> InvoiceIds(object conn, string pzId)
         {
+            return IdsFromSources(InvoiceOnly(conn, "sale_invoice", pzId, true));
+        }
+
+        // 从已排序的来源发票取出主键（1 到 MergeMax 张以外 409，表头缺失 404）；重做在凭证闸门之后调用以保留拒绝视图。
+        public static List<int> IdsFromSources(List<InvoiceSource> sources)
+        {
             List<int> ids = new List<int>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, BillsSql, new object[] { pzId }, ArapVoucherReq.MergeMax + 1))
+            if (sources != null)
             {
-                string type = CoRows.Col(row, "t");
-                string code = CoRows.Col(row, "c");
-                if (type != "26" && type != "27")
+                for (int i = 0; i < sources.Count; i++)
                 {
-                    throw ArapVoucherDoc.Refuse(OnlySale(type));
+                    InvoiceSource src = sources[i];
+                    if (src.Id <= 0)
+                    {
+                        throw new BridgeException(404, "not_found", "凭证引用的销售发票 " + src.Code + " 不存在");
+                    }
+                    ids.Add(src.Id);
                 }
-                int id = CoRows.AsId(Rows.Scalar(conn, InvoiceIdSql, new object[] { code, type }));
-                if (id <= 0)
-                {
-                    throw new BridgeException(404, "not_found", "凭证引用的销售发票 " + code + " 不存在");
-                }
-                ids.Add(id);
             }
             if (ids.Count == 0 || ids.Count > ArapVoucherReq.MergeMax)
             {
@@ -83,14 +111,141 @@ namespace U8Co
             return ids;
         }
 
-        // 只收销售发票生成的凭证：引用它的往来明细都是应收销售发票（26 / 27）的原始行。
-        public static void SaleOnly(object conn, VoucherDropAsk drop)
+        // 只收销售发票生成的凭证（重做）：复用共享的 InvoiceOnly，返回已排序的来源发票供凭证闸门后直接取主键。
+        public static List<InvoiceSource> SaleOnly(object conn, VoucherDropAsk drop)
         {
-            string other = Rows.Scalar(conn, OtherTypeSql, new object[] { drop.PzId, drop.PzId });
-            if (other != null || !ArapVoucherDrop.OnlyOriginal(conn, drop))
+            return InvoiceOnly(conn, "sale_invoice", drop.PzId, true);
+        }
+
+        // 共享来源核对：引用该凭证的全部往来明细都必须是 kind 对应一侧发票（销售 26/27 AR、采购 01/02 AP）的原始行，
+        // 另一张往来明细表无行；取消制单（redo=false）另要求至少 1 张且表头存在。返回按往来分录号排序的来源发票列表。
+        public static List<InvoiceSource> InvoiceOnly(object conn, string kind, string pzId, bool redo)
+        {
+            List<Dictionary<string, object>> rows = Rows.Query(conn, InvoiceRowsSql(kind), new object[] { pzId, pzId }, SourceLimit + 1);
+            return CheckInvoiceRows(kind, rows, redo);
+        }
+
+        sealed class KindSpec
+        {
+            public string Kind;
+            public string Side;
+            public string T1;
+            public string T2;
+            public string Label;
+            public bool Redo;
+        }
+
+        static KindSpec SpecOf(string kind, bool redo)
+        {
+            bool sale = kind == "sale_invoice";
+            KindSpec s = new KindSpec();
+            s.Kind = kind;
+            s.Side = sale ? "AR" : "AP";
+            s.T1 = sale ? "26" : "01";
+            s.T2 = sale ? "27" : "02";
+            s.Label = sale ? "销售发票" : "采购发票";
+            s.Redo = redo;
+            return s;
+        }
+
+        // 纯校验（自检可离线测）：核对每一行都属于 kind 对应侧的发票原始行，否则 409；全部合格时按分录号、单号排序返回来源发票。
+        // redo=true 时零行返回空表、表头缺失保留 Id=0，留待凭证闸门后由 IdsFromSources 报 409 / 404（保留原行为）。
+        internal static List<InvoiceSource> CheckInvoiceRows(string kind, List<Dictionary<string, object>> rows, bool redo)
+        {
+            KindSpec s = SpecOf(kind, redo);
+            if (rows == null || rows.Count == 0)
             {
-                throw ArapVoucherDoc.Refuse(OnlySale(other ?? ""));
+                if (s.Redo)
+                {
+                    return new List<InvoiceSource>();
+                }
+                throw RefuseSource(s, "", true);
             }
+            if (!s.Redo && rows.Count > SourceLimit)
+            {
+                throw ArapVoucherDoc.Refuse("凭证引用的" + s.Label + "超过 " + Int(SourceLimit) + " 张，请在 U8 客户端处理");
+            }
+            // 先整表查单据类型、再查标志：混合凭证的拒绝原因不依赖行序（类型原因在先，与改前一致）。
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ValidateInvoiceType(s, rows[i]);
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ValidateInvoiceFlag(s, rows[i]);
+            }
+            return BuildSources(s, rows);
+        }
+
+        static void ValidateInvoiceType(KindSpec s, Dictionary<string, object> row)
+        {
+            string t = CoRows.Col(row, "t");
+            if (CoRows.Col(row, "src") != "own" || (t != s.T1 && t != s.T2))
+            {
+                throw RefuseSource(s, t, false);
+            }
+        }
+
+        static void ValidateInvoiceFlag(KindSpec s, Dictionary<string, object> row)
+        {
+            string t = CoRows.Col(row, "t");
+            if (CoRows.Col(row, "f") != s.Side || CoRows.Col(row, "ps") != t)
+            {
+                throw RefuseSource(s, "", false);
+            }
+        }
+
+        static List<InvoiceSource> BuildSources(KindSpec s, List<Dictionary<string, object>> rows)
+        {
+            List<KeyValuePair<int, InvoiceSource>> ordered = new List<KeyValuePair<int, InvoiceSource>>(rows.Count);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ordered.Add(ToOrderedSource(s, rows[i]));
+            }
+            ordered.Sort(CompareOrdered);
+            List<InvoiceSource> sources = new List<InvoiceSource>(ordered.Count);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                sources.Add(ordered[i].Value);
+            }
+            return sources;
+        }
+
+        static KeyValuePair<int, InvoiceSource> ToOrderedSource(KindSpec s, Dictionary<string, object> row)
+        {
+            string code = CoRows.Col(row, "c");
+            int id = CoRows.AsId(CoRows.Col(row, "id"));
+            if (id <= 0 && !s.Redo)
+            {
+                throw new BridgeException(404, "not_found", "凭证引用的" + s.Label + " " + code + " 不存在");
+            }
+            InvoiceSource one = new InvoiceSource();
+            one.Kind = s.Kind;
+            one.Id = id;
+            one.Code = code;
+            one.VType = CoRows.Col(row, "t");
+            return new KeyValuePair<int, InvoiceSource>(CoRows.AsId(CoRows.Col(row, "e")), one);
+        }
+
+        static int CompareOrdered(KeyValuePair<int, InvoiceSource> a, KeyValuePair<int, InvoiceSource> b)
+        {
+            int cmp = a.Key.CompareTo(b.Key);
+            return cmp != 0 ? cmp : string.Compare(a.Value.Code, b.Value.Code, StringComparison.Ordinal);
+        }
+
+        static BridgeException RefuseSource(KindSpec s, string type, bool empty)
+        {
+            return ArapVoucherDoc.Refuse(s.Redo ? OnlySale(type) : OnlyKind(s.Label, type, empty));
+        }
+
+        static string OnlyKind(string label, string type, bool empty)
+        {
+            if (empty)
+            {
+                return "凭证不是只由" + label + "生成，不能按" + label + "取消制单（没有" + label + "的往来明细引用该凭证）";
+            }
+            return "凭证不是只由" + label + "生成，不能按" + label + "取消制单"
+                + (type.Length > 0 ? "（引用了单据类型 " + type + "）" : "（引用了核销等处理的往来明细）");
         }
 
         static string OnlySale(string type)
@@ -114,7 +269,34 @@ namespace U8Co
         // sums：每张发票（plan.Docs 的顺序）的 [本币无税金额合计, 本币税额合计]。
         internal static string Check(RedoWork work, List<decimal[]> sums)
         {
-            return Controlled(work.Before, work.After, work.Plan) ?? Totals(work.Plan, work.After, sums) ?? Balanced(work.Before, work.After);
+            string control = work.Ask != null && work.Ask.Rebuild
+                ? RebuildControlled(work.Before, work.After, work.Plan)
+                : Controlled(work.Before, work.After, work.Plan);
+            return control ?? Totals(work.Plan, work.After, sums) ?? Balanced(work.Before, work.After);
+        }
+
+        // rebuild 模式：按来源发票核对往来分录合计（复用 ArapVoucherRedoNorm.Partition / Receivables）。
+        static string RebuildControlled(List<RedoRow> before, List<RedoRow> after, VoucherPlan plan)
+        {
+            List<decimal> totals = ArapVoucherRedoNorm.Totals(plan.Docs);
+            List<int> beforeBills = ArapVoucherRedoNorm.Partition(before, totals);
+            if (beforeBills == null)
+            {
+                return "原凭证分录与发票往来金额对不上";
+            }
+            string beforeBad = ArapVoucherRedoNorm.Receivables(before, beforeBills, plan.Docs, false);
+            if (beforeBad != null)
+            {
+                return "原凭证往来分录不符（" + beforeBad + "）";
+            }
+            List<int> afterBills = ArapVoucherRedoNorm.Partition(after, totals);
+            if (afterBills == null)
+            {
+                return "分录按发票往来金额切分不开";
+            }
+            List<int> controls = new List<int>(plan.Controls.Keys);
+            string afterBad = ArapVoucherRedoNorm.Receivables(ArapVoucherRedoNorm.WithControl(after, controls), afterBills, plan.Docs, true);
+            return afterBad == null ? null : "往来分录不符（" + afterBad + "）";
         }
 
         static string Controlled(List<RedoRow> before, List<RedoRow> after, VoucherPlan plan)

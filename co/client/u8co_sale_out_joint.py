@@ -1,0 +1,43 @@
+"""销售出库单修改的复合参数（vouchers/update type=sale_out）：dispatch、reverify、unverify，与桥 SaleOutJointReq、API co_sale_out_joint 一致。
+
+客户端只查形状和类型名，原样转给服务；来源核对、事务、结账、超发货单、库存由桥和 U8 判断。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+JOINT_KEYS = ("dispatch", "reverify", "unverify")
+
+
+def joint_fields(kind: str, extra: Any) -> dict[str, Any]:
+    """extra 是 {dispatch?, reverify?, unverify?}；None 或空返回 {}。别的类型带了、键不认识、类型不对抛 ValueError。"""
+    if not extra:
+        return {}
+    if not isinstance(extra, dict):
+        raise ValueError("dispatch / reverify / unverify 必须放在对象里")
+    unknown = [key for key in extra if key not in JOINT_KEYS]
+    if unknown:
+        raise ValueError("不认识的字段：" + "、".join(sorted(unknown)))
+    if kind != "sale_out":
+        raise ValueError("只有销售出库单的修改收 dispatch、reverify、unverify")
+    out: dict[str, Any] = {}
+    if extra.get("dispatch") is not None:
+        if not isinstance(extra["dispatch"], dict):
+            raise ValueError("dispatch 必须是对象")
+        out["dispatch"] = extra["dispatch"]
+    out.update(_flags(extra))
+    return out
+
+
+def _flags(extra: dict) -> dict[str, bool]:
+    """reverify、unverify：布尔，不能同时为 true。"""
+    out: dict[str, bool] = {}
+    for key in ("reverify", "unverify"):
+        if extra.get(key) is not None:
+            if type(extra[key]) is not bool:
+                raise ValueError(key + " 必须是布尔")
+            out[key] = extra[key]
+    if out.get("reverify") and out.get("unverify"):
+        raise ValueError("reverify 与 unverify 不能同时为 true")
+    return out

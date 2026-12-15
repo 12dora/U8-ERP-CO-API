@@ -59,7 +59,7 @@ namespace U8Co
             return action;
         }
 
-        static string CheckOperator(string user)
+        internal static string CheckOperator(string user)
         {
             if (user.Length == 0 || user.Length > 20)
             {
@@ -75,7 +75,7 @@ namespace U8Co
             return user;
         }
 
-        static void CheckDate(string date)
+        internal static void CheckDate(string date)
         {
             DateTime parsed;
             if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
@@ -84,7 +84,7 @@ namespace U8Co
             }
         }
 
-        static bool Digits(string text, int size)
+        internal static bool Digits(string text, int size)
         {
             if (text == null || text.Length != size)
             {

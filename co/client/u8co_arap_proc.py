@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from co.client.u8co_kinds import ARAP_FLAGS
+
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
@@ -28,7 +30,6 @@ ARAP_PROC_ROUTES = (
     ARAP_TRANSFER_ROUTE, ARAP_MERGE_ROUTE, ARAP_RED_OFFSET_ROUTE, ARAP_PROC_CANCEL_ROUTE,
     ARAP_PROC_VOUCHER_ROUTE, ARAP_EXGAIN_ROUTE, ARAP_EXGAIN_CANCEL_ROUTE,
 )
-ARAP_FLAGS = ("AR", "AP")
 # 每一侧单据行的上限、处理制单一次的批次号上限、汇兑损益的往来单位 / 处理号上限（同桥）。
 LINES_MAX = 50
 VOUCHER_NOS_MAX = 50

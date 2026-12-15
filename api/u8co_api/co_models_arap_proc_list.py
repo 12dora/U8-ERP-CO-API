@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_gl import PASS, Scalar
 from u8co_api.co_models_reports import After
 
@@ -27,7 +28,7 @@ PROC_LIST_HELP = (
 
 
 class CoArapProcListIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     changed_since: StrictInt | Since | None = Field(
         None, description="明细：上一轮的 watermark（十进制字符串或整数），只要 Auto_ID 更大的行；缺省 0 即全量"
     )

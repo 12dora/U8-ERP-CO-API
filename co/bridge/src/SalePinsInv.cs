@@ -158,12 +158,12 @@ namespace U8Co
             return Match(rows, DispatchMatch, want, dlsBySrc);
         }
 
-        // 纯核对（--selftest 用）：rows 是保存后的发票行（iDLsID、s = iSum），请求给了 isum 的行与 iSum 相差超过 0.005 时返回说明。
+        // 纯核对（--selftest 用）：rows 是保存后的发票行（iDLsID、s = iSum），请求给了 isum（非 0，红字行为负）的行与 iSum 相差超过 0.005 时返回说明。
         internal static string SumProblem(List<Dictionary<string, object>> rows, List<InvPinLine> want)
         {
             for (int i = 0; i < want.Count; i++)
             {
-                if (want[i].Sum <= 0m)
+                if (want[i].Sum == 0m)
                 {
                     continue;
                 }

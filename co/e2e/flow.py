@@ -424,7 +424,7 @@ def _report_state(ctx: Run) -> dict:
     if ctx.before is not None and ctx.reference is not None:
         background = diff_fingerprints(ctx.before, ctx.reference)
     post = _post_lines(ctx)
-    return {
+    state = {
         "dry_run": ctx.dry_run,
         "failed": ctx.failed,
         "snapshots_made": ctx.snapshots_made,
@@ -454,6 +454,9 @@ def _report_state(ctx: Run) -> dict:
         "after": ctx.after,
         "warnings": ctx.warnings,
     }
+    if getattr(ctx, "compose_report", None) is not None:
+        state["compose"] = ctx.compose_report
+    return state
 
 
 def cleanup(ctx: Run) -> None:

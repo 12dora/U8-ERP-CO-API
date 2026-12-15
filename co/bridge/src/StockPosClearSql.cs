@@ -54,11 +54,17 @@ namespace U8Co
         public static void Require(object conn, string acc, VoucherKind kind, PosClearDoc doc)
         {
             RequireBins(doc);
-            int[] period = Period(conn, acc, doc.Date);
-            if (Rows.Scalar(conn, ClosedSql, new object[] { period[0], period[1] }) != null)
+            if (Closed(conn, acc, doc.Date))
             {
                 throw new BridgeException(409, StockPosClear.PeriodCode, StockPosClear.ClosedText);
             }
+        }
+
+        // date（yyyy-MM-dd）所在会计期间库存已结账（GL_mend.bflag_ST）。销售出库单改日期（StockEditSrc）也用它。
+        internal static bool Closed(object conn, string acc, string date)
+        {
+            int[] period = Period(conn, acc, date);
+            return Rows.Scalar(conn, ClosedSql, new object[] { period[0], period[1] }) != null;
         }
 
         // 纯判断（自检覆盖）。

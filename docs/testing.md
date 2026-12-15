@@ -275,6 +275,24 @@ $RUN co.e2e.session close --keep               # 核对无误后保留造数结�
 - 任何通道都能跑，用例本身不依赖测试数据。分片表顶层的 `everywhere` 列了它，每条通道都跑一遍，所以每条通道都校验桥的 COM 签名。显式选用例时（`--cases`）与所有要登录的用例一样须同时列 `health,login`（如 `--cases health,login,compat`），不会自动补；只列 `compat` 会因登录未成功而 SKIP。
 - 观察型用例：PASS 时报告里保留 `summary`、各范围状态和差异总数，不只是用例标题。`--changed-since` 在改了桥的 `Compat*.cs`、`Sig*.cs`，客户端、API 的兼容性自检文件时选中它。
 
+### 4.9 挑单排除登记与单据一致性核对
+
+挑单为了避开某类业务数据而加的过滤（例如只挑不带收付款协议的发货单），会让回归悄悄不覆盖这一类真实数据。每个这样的过滤都在 `co/e2e/casespec/exclusions.py` 登记一次：过滤函数、调用它的挑单模块、原因，以及仍然覆盖这一类数据的用例；类别为 `covered`（有用例覆盖）、`u8_rule`（U8 自己不允许）或 `gap`（暂无用例，写明缺什么）。单测核对登记的用例名都存在，也核对挑单模块与登记一致：新增挑单调用了登记的过滤函数而登记里没有它时单测失败。新增或去掉挑单过滤时同步改登记。
+
+回归里每个步骤（含自定义步骤）新建或生成销售订单、发货单、退货单或销售发票后、清理前，都会调桥的只读路由 `vouchers/parity` 复查这些单据；有违规或刚建的单据出现在 `missing` 就判该用例失败，说明以 `parity` 开头并列出规则、字段、行、应为值和实际值。预演不登记；桥没有这条路由（404）的通道跳过核对并在标准错误输出提示一次，不判失败。
+
+### 4.10 每日设置监视
+
+U8 里的设置（单据模板、参照视图的列、自定义项、选项、协议和银行档案）被人改了，桥的取值和生单可能随之变化。`python -m co.e2e.settings_watch` 每天夜里读一次正式账套的设置指纹，有变化就把生产当前的全部可复制设置数据（不只是变化的部分）复制到测试通道，重跑销售用例，把验证结果推给监控，通道随后还原；结构类的变化（视图、自定义项列）无法复制，报「需人工同步」并一直推 down，直到人工同步后执行 `settings_watch ack`。读生产用桥的只读 GET 路由（不用操作员口令），不影响生产写入。配置键、通道与正式账套的对应方法、systemd 定时器和监控的部署见 [`co/e2e/README.md`](../co/e2e/README.md)「每日设置监视」。
+
+### 4.11 组合模式
+
+`run_e2e` 和 `multi`（原样透传给每条通道）支持组合事务验证开关；均不传时回归行为、调用和报告逐字节不变：
+
+- `--compose`：启动时从桥 `meta` 的 `features.compose` 读一次准入登记表。用例发出的每一笔已准入、非预演、无幂等键的写调用 `W`（不含 `transactions` 自身）自动改包为 `[compose/probe, W]` 经 `/u8co/v1/transactions` 执行，再拆出 `steps[1].result` 或 `step == 1` 的错误（去掉 `step`、`path`、`rolled_back`）还给用例；探针步骤（`step == 0`）或非等价外层包装错误按框架错误 `500 compose_wrapper_error` 报告并记为码不符。非准入写、预演写（`dry_run: true`，因组合预演响应形状与单调用不同）和带幂等键写（`idempotency_key`，因幂等键按路由登记，避免影响 `idempotency/get`）仍独立调用并计为非组合；只读调用独立执行，仅记聚合计数不写入逐次写调用表。报告附逐次写调用是否走组合及按 `(route, type, op)` 的组合次数和失败码差异汇总；任何响应码不符都会使本次运行判定失败。
+- `--compose-negative`（隐含 `--compose`，须串行，拒绝 `--jobs > 1`）：在每笔预期成功的准入写 `W` 之前先做回滚证明——第一轮跑 `[W, compose/fail]`，断言 409 `compose_test_fail` 且 `rolled_back: true`，取回非空的 `detail.written_tables`；第二轮经通道 SQL 核对所有列出的表并取 `COUNT_BIG(*)` 与 `CHECKSUM_AGG(BINARY_CHECKSUM(*))`，再跑一次 `[W, compose/fail]` 后复核校验和必须完全一致，通过后再按 `--compose` 正常执行 `W`。若 `written_tables` 缺失或为空、任意表在库中未找到、或超过表行上限（缺省 `2000000`，可用 `--compose-row-cap N` 调高），用例直接判失败（`rollback_unproven`）；若前后校验和不一致，判失败（`rollback_leak` 并点出表名）。回滚泄漏、未证实或证明失败都会直接令本次运行以非零退出码失败。
+- **已知限制与开销**：`--compose` 为每笔准入写多跑一步轻量临时表探针，总耗时与常规回归接近；`--compose-negative` 每笔预期成功的准入写多执行两轮写后回滚及受控表校验和，耗时显著增加且必须串行（避免并行写干扰共享表校验和），建议在发版或新增准入路由时专门运行。另需注意：`BINARY_CHECKSUM(*)` 忽略 `text`/`ntext`/`image`/`xml` 列且 `CHECKSUM_AGG` 理论上可能抵消（行数 `COUNT_BIG(*)` 可稳定捕获增删残留）；若桥在第一轮就发生回滚泄漏，`W` 会在第一轮与第二轮提交后才被 `rollback_leak` 拦停（最终仍由通道快照还原）。
+
 ## 5. 文档站点构建 {#docs-site}
 
 文档站点由 `scripts/docs/build-api-site.sh [目录]` 生成，缺省 `dist/api-site/`：先离线导出 `openapi.json`，再由 `scripts/docs/build_site.py`（实现在 `scripts/docs/docsite/`）按 `docs/nav.json` 渲染页面；模板和样式在 `docs/site/`，全部本地，不用 Scalar 或其他前端框架。产物：每页的 `.html` 和 Markdown 原文、`llms.txt`、`catalog.json`、`search-index.json`、`404.html`、`robots.txt`。环境变量 `SITE_URL`（站点根地址）给出时另生成 `sitemap.xml` 并写入 canonical 等绝对地址，`REPO_URL`（仓库地址）给出时指向仓库文件的链接指向仓库；都不给时省略这些内容。页面不访问任何 CDN、字体或统计服务，CSP 只允许同源。页面里有坏链接、坏锚点、未知路由或生成器标记缺数据时构建失败。

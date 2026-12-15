@@ -135,13 +135,18 @@ namespace U8Co
             {
                 return CompatRoute.Action;
             }
+            if (path == SaleParityProfileRoute.Path)
+            {
+                return SaleParityProfileRoute.Action;
+            }
             return path == PermEvaluate.Path ? PermEvaluate.Action : null;
         }
 
-        // 不带 type 的只读元数据路由（Typeless）：幂等结果查询、字段说明、权限快照与评估、兼容性自检。
+        // 不带 type 的只读元数据路由（Typeless）：幂等结果查询、字段说明、单据画像、权限快照与评估、兼容性自检。
         static bool MetaReadPath(string path)
         {
-            return path == IdemGet.Path || path == IdemStatus.Path || path == MetaFieldsReq.Path || PermSnapshot.Owns(path) || path == CompatRoute.CheckPath;
+            return path == IdemGet.Path || path == IdemStatus.Path || path == MetaFieldsReq.Path
+                || path == SaleParityProfileRoute.Path || PermSnapshot.Owns(path) || path == CompatRoute.CheckPath;
         }
     }
 }

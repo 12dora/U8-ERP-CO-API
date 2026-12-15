@@ -84,7 +84,6 @@ namespace U8Co
 
         const string PartnerJoin = " LEFT JOIN {NTABLE} n ON n.{CODE}=g.cDwCode";
         const string PersonJoin = " LEFT JOIN Person p ON p.cPersonCode=g.psn";
-        const string OptionSql = "SELECT TOP 1 cValue FROM AccInformation WHERE cSysID=? AND cName=N'PersonAuthCtrl'";
 
         // group_by → { 分组键, 输出列, 名称表连接, 排序 }。
         static readonly Dictionary<string, string[]> Modes = BuildModes();
@@ -231,7 +230,7 @@ namespace U8Co
             args.Add(after[2]);
         }
 
-        // 业务员数据权限：U8 只在应收 / 应付选项「是否启用业务员权限」（AccInformation PersonAuthCtrl）打开时控制。
+        // 业务员数据权限：按应收 / 应付模块选项 PersonAuthCtrl 门控（PermModuleOptions 唯一属主表）。
         // 条件落在解析后的业务员上；没有业务员的单据放行（同单据列表上可空的业务员列）。未覆盖：与 U8 账龄表逐项核对。
         static void PersonPerm(WorkContext ctx, ReportArgs a, StringBuilder sql, List<object> args)
         {
@@ -239,19 +238,13 @@ namespace U8Co
             {
                 return;
             }
-            PermContext p = PermCheck.Of(ctx);
-            if (!p.Controls(PermObj.Person) || !PersonOption(ctx, a.Side))
-            {
-                return;
-            }
-            PermSql.AppendCode(sql, args, p, PermObj.Person, "m.psn", true);
+            AppendPersonPerm(sql, args, PermCheck.Of(ctx), a.Side);
         }
 
-        static bool PersonOption(WorkContext ctx, string side)
+        internal static void AppendPersonPerm(StringBuilder sql, List<object> args, PermContext p, string side)
         {
-            string value = Rows.Scalar(ctx.Conn, OptionSql, new object[] { side == "ap" ? "AP" : "AR" });
-            string text = value == null ? "" : value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            string module = side == "ap" ? PermModuleOptions.AP : PermModuleOptions.AR;
+            PermSql.AppendObj(sql, args, p, PermObj.Opt(PermObj.Person, "psn").WithModule(module), "m");
         }
 
         static string Next(ReportArgs a, Dictionary<string, object> row)

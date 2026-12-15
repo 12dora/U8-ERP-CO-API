@@ -5,8 +5,9 @@
 - 销售订单表体 inum：大于 0 的有限数值（可以是数值字符串）。
 - 表头自定义项 cdefine1–16、表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN：字符串（最长 120）或有限数值。
 - 发货单生单表头 caddcode 同上；发货单生单表体另收表体扩展自定义项 cbdefineN（DispatchLists_extradefine），同蓝字发票表体。
-- 蓝字销售发票参照发货单：表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）同上；表体价税合计 isum 是大于 0、
-  不超过 1e12、最多 2 位小数的数值（不收字符串）。
+- 蓝字销售发票参照发货单：表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）同上；表体价税合计 isum 是非 0、
+  绝对值不超过 1e12、最多 2 位小数且与行 quantity 同号的数值（不收字符串）。
+- 参照退货单的红字销售发票同样收表头 chdefineN、表体 cbdefineN（不收 isum）。
 键名不分大小写，与桥一致。列须在账套里存在。
 """
 
@@ -29,12 +30,17 @@ _LOOKS_EXTRA = re.compile(r"^c([hb])define\d+$")
 _LOOKS_HEAD = re.compile(r"^cdefine\d+$")
 
 
+def is_extra_define(low: str, side: str) -> bool:
+    """是否为有效的扩展自定义项名（side 为 'h' 或 'b'，编号 1–99，无前导零）。"""
+    match = _EXTRA.fullmatch(low)
+    return match is not None and match.group(1) == side
+
+
 def _family(low: str, extra: str, head: bool) -> bool:
     """本侧落库核对的自定义项：表头 cdefine1–16，以及 extra 指定的 chdefineN / cbdefineN（N = 1–99，无前导零）。"""
     if head and _HEAD_DEF.fullmatch(low) is not None:
         return True
-    match = _EXTRA.fullmatch(low)
-    return bool(extra) and match is not None and match.group(1) == extra
+    return bool(extra) and is_extra_define(low, extra)
 
 
 def _bad_define(low: str, extra: str, head: bool) -> bool:
@@ -127,7 +133,9 @@ def check_invoice_line_pins(row: dict, at: str) -> None:
     if len(sums) > 1:
         raise _bad(f"{at}.isum", f"{at}.isum 字段重复")
     if sums and row[sums[0]] is not None:
-        _sum(f"{at}.isum", row[sums[0]])
+        qty = row.get("quantity")
+        negative = type(qty) in (int, float) and qty < 0
+        _sum(f"{at}.isum", row[sums[0]], negative)
 
 
 def check_invoice_head_pins(head: dict | None) -> None:
@@ -143,10 +151,13 @@ def check_invoice_head_pins(head: dict | None) -> None:
             raise _bad(path, path + " 不是有效的自定义项")
 
 
-def _sum(path: str, value: object) -> None:
-    # 价税合计只收 JSON 数值；最多 2 位小数按十进制文本判断（1.005 是 3 位）。
-    if type(value) not in (int, float) or not _number(value) or value <= 0:
-        raise _bad(path, path + " 必须是大于 0 且不超过 1e12 的数值")
+def _sum(path: str, value: object, negative: bool = False) -> None:
+    # 价税合计只收 JSON 数值；符号须与行 quantity 一致，最多 2 位小数按十进制文本判断（1.005 是 3 位）。
+    msg = " 必须是小于 0 且绝对值不超过 1e12 的数值" if negative else " 必须是大于 0 且不超过 1e12 的数值"
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not _number(value):
+        raise _bad(path, path + msg)
+    if (value >= 0) if negative else (value <= 0):
+        raise _bad(path, path + msg)
     exponent = Decimal(str(value)).as_tuple().exponent
     if isinstance(exponent, int) and exponent < -2:
         raise _bad(path, path + " 最多 2 位小数")

@@ -48,12 +48,17 @@ def _audit_ask(action: str, **over) -> dict:
 def test_registry_rows() -> None:
     assert VOUCHER_OPS["tax_fix"].kinds == ("sale_invoice",)
     assert VOUCHER_OPS["tax_fix"].fixed is True
-    assert VOUCHER_OPS["arap_verify"].kinds == ("sale_invoice",)
+    assert VOUCHER_OPS["arap_verify"].kinds == ("sale_invoice", "purchase_invoice")
     assert VOUCHER_OPS["arap_verify"].ops == ("verify",)
     assert VOUCHER_OPS["arap_verify"].actions == ("arap_verify",)
+    assert VOUCHER_OPS["arap_unverify"].kinds == ("sale_invoice", "purchase_invoice")
+    assert VOUCHER_OPS["arap_unverify"].ops == ("unverify",)
+    assert VOUCHER_OPS["arap_unverify"].actions == ("arap_unverify",)
     assert voucher_route("arap_verify") == "co:vouchers/verify"
+    assert voucher_route("arap_unverify") == "co:vouchers/verify"
     assert voucher_route("tax_fix") == "co:vouchers/tax_fix"
     assert caller_allowed("vouchers", "arap_verify")
+    assert caller_allowed("vouchers", "arap_unverify")
     assert not caller_allowed("vouchers", "tax_fix")
 
 
@@ -78,6 +83,8 @@ def test_tax_fix_refuses_callers() -> None:
 def test_arap_verify_parses_callers_and_operators() -> None:
     (item,) = _rules(_ITEM_ARAP)
     assert (item.op, item.voucher, item.callers, item.operators) == ("arap_verify", "sale_invoice", (_APP,), ())
+    (pur,) = _rules({**_ITEM_ARAP, "voucher": "purchase_invoice"})
+    assert (pur.op, pur.voucher, pur.callers) == ("arap_verify", "purchase_invoice", (_APP,))
     by_operator = {**{k: v for k, v in _ITEM_ARAP.items() if k != "callers"}, "operators": ["op009"]}
     (item,) = _rules(by_operator)
     assert item.operators == ("op009",)
@@ -86,7 +93,7 @@ def test_arap_verify_parses_callers_and_operators() -> None:
 @pytest.mark.parametrize(("voucher", "text"), (
     (None, "voucher 在 op=arap_verify 时必须给出"),
     ("dispatch", "voucher 在 op=arap_verify 时只能是"),
-    ("purchase_invoice", "voucher 在 op=arap_verify 时只能是"),
+    ("sale_order", "voucher 在 op=arap_verify 时只能是"),
 ))
 def test_arap_verify_voucher_is_required_and_limited(voucher, text: str) -> None:
     item = {key: value for key, value in _ITEM_ARAP.items() if key != "voucher"}
@@ -95,8 +102,12 @@ def test_arap_verify_voucher_is_required_and_limited(voucher, text: str) -> None
     _exits(json.dumps([item]), _RO, text)
 
 
-def test_arap_unverify_is_not_an_op() -> None:
-    _exits(json.dumps([{**_ITEM_ARAP, "op": "arap_unverify"}]), _RO, "type=vouchers 时只能是")
+def test_arap_unverify_is_separate_from_arap_verify() -> None:
+    (unv,) = _rules({**_ITEM_ARAP, "op": "arap_unverify"})
+    assert (unv.op, unv.voucher) == ("arap_unverify", "sale_invoice")
+    assert allows((unv,), "co:vouchers/verify", {**_WHO, "type": "sale_invoice", "action": "arap_unverify"}, _APP) is True
+    assert allows((unv,), "co:vouchers/verify", {**_WHO, "type": "sale_invoice", "action": "arap_verify"}, _APP) is False
+    assert allows(_rules(_ITEM_ARAP), "co:vouchers/verify", {**_WHO, "type": "sale_invoice", "action": "arap_unverify"}, _APP) is False
 
 
 # ---- 判定 ----
@@ -135,8 +146,8 @@ def test_verify_rule_still_refuses_arap_verify() -> None:
 def test_forged_rows_do_not_widen() -> None:
     stray = ReadOnlyException(("803",), ("op009",), "vouchers", "tax_fix", None, "dispatch")
     assert allows((stray,), "co:vouchers/tax_fix", {**_WHO, "type": "dispatch"}) is False
-    arap = ReadOnlyException(("803",), (), "vouchers", "arap_verify", None, "purchase_invoice", callers=(_APP,))
-    ask = {**_WHO, "type": "purchase_invoice", "action": "arap_verify"}
+    arap = ReadOnlyException(("803",), (), "vouchers", "arap_verify", None, "dispatch", callers=(_APP,))
+    ask = {**_WHO, "type": "dispatch", "action": "arap_verify"}
     assert allows((arap,), "co:vouchers/verify", ask, _APP) is False
 
 

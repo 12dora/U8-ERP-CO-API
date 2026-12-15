@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import INVOICE_TYPES, ArapFlag
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.errors import FieldValueError
 
@@ -26,7 +27,7 @@ _LINE_ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 VoucherDocType = Literal[
     "sale_invoice", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ar_refund", "ap_refund"
 ]
-_FLAG = {
+ARAP_FLAG = {
     "sale_invoice": "AR",
     "ar_receipt": "AR",
     "ar_bill": "AR",
@@ -39,7 +40,7 @@ _FLAG = {
 
 VOUCHER_SUMMARY = "生成往来凭证"
 VOUCHER_HELP = (
-    "为已审核的单据（id）生成一张总账凭证，ids 可把同类型 2 到 20 张合并成一张。"
+    "为已审核的单据（id）生成一张总账凭证，ids 可把同类型 2 到 20 张合并成一张；手工编号账套可用 no 指定该期间和类别下的空闲凭证号。"
     "支持发票、收付款单、退款单、应收应付单，只做本币；收到 504 outcome_unknown "
     "时先在总账核对，不要直接重试。"
 )
@@ -47,6 +48,8 @@ DELETE_SUMMARY = "取消应收 / 应付制单"
 DELETE_HELP = (
     "按外部业务号 pz_id 删除应收（应付）制单生成的凭证，并清掉单据上的凭证号；核销等其他处理的凭证不可删。"
     "凭证已记账、已审核、已出纳签字或期间已结账时 409。"
+    "可选 type（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）核对凭证只由该类发票生成并返回 sources；"
+    "可选 with_arap_unverify（须同时给 type）在同一事务内连带对全部来源发票执行应收 / 应付弃审（任何拒绝整笔回滚）。"
 )
 
 CASH_ITEMS_HELP = (
@@ -170,7 +173,7 @@ class ArapVoucherRef(BaseModel):
 
 
 class CoArapVoucherIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     type: VoucherDocType | None = Field(None, description="单据类型，须与 flag 同侧；用 ids 时可省略（取 ids 的）")
     id: int | None = Field(
         None, ge=1, le=_ID_MAX, description="单据主键（发票 SBVID / PBVID、收付款单和退款单 iID、应收应付单 Auto_ID）；与 ids 二选一"
@@ -186,6 +189,13 @@ class CoArapVoucherIn(CoAuth):
         None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="制单日期；省略取单据日期（请求的 date 是登录日期）"
     )
     digest: str | None = Field(None, max_length=120, description="摘要；省略取往来明细上的摘要")
+    no: StrictInt | None = Field(
+        None,
+        ge=1,
+        le=32767,
+        description="可选，指定该期间和类别下的空闲凭证号（仅手工编号账套，不大于当前最大号 + 1、未被占用或锁定；"
+        "开启制单序时 bMakShtSort 时须夹在前后凭证日期之间且不早于本期同类别已制单最新日期），否则 409；建议同时显式传入 sign 和 voucher_date",
+    )
     cash_items: CashItems = None
     income_accounts: IncomeAccounts = None
     line_digests: LineDigests = None
@@ -200,7 +210,7 @@ class CoArapVoucherIn(CoAuth):
             self._merge_refs(self.ids)
         if self.type is None:
             raise ValueError("缺少 type")
-        if _FLAG[self.type] != self.flag:
+        if ARAP_FLAG[self.type] != self.flag:
             raise ValueError(
                 "type 与 flag 不一致（应收 AR：sale_invoice、ar_receipt、ar_bill、ar_refund；"
                 "应付 AP：purchase_invoice、ap_payment、ap_bill、ap_refund）"
@@ -214,7 +224,7 @@ class CoArapVoucherIn(CoAuth):
         if self.line_digests is not None and self.type != "sale_invoice":
             raise FieldValueError("line_digests", "line_digests 只用于销售发票（type 为 sale_invoice）")
         if self.with_arap_verify:
-            if self.type not in ("sale_invoice", "purchase_invoice"):
+            if self.type not in INVOICE_TYPES:
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
             if not self.dry_run:
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
@@ -301,15 +311,50 @@ class CoArapVoucherOut(BaseModel):
     )
 
 
+def _check_invoice_type(value: str) -> str:
+    if value not in INVOICE_TYPES:
+        raise ValueError("type 只能是 sale_invoice 或 purchase_invoice")
+    return value
+
+
+InvoiceDocType = Annotated[StrictStr, AfterValidator(_check_invoice_type)]
+UNVERIFY_WITH_DROP_HELP = (
+    "仅与 type（sale_invoice / purchase_invoice）一起用：在同一事务内取消制单后对全部来源发票执行应收 / 应付弃审；"
+    "任何拒绝整笔回滚，凭证与审核都保持原样。支持正式调用与预演（dry_run）。"
+)
+
+
+class ArapVoucherDropSourceOut(BaseModel):
+    model_config = _OUT
+    type: str = Field(description="来源单据类型（sale_invoice / purchase_invoice）")
+    id: int = Field(description="来源单据主键（SBVID / PBVID）")
+    code: str = Field(description="来源单据号")
+    arap_verified: bool | None = Field(
+        None, description="带 with_arap_unverify 时返回，false 表示已在同一事务内应收 / 应付弃审"
+    )
+
+
 class CoArapVoucherDeleteIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="外部业务号（AR… / AP…），前缀须与 flag 一致")
+    type: InvoiceDocType | None = Field(
+        None,
+        description="可选：限定凭证只由该类发票生成（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）；"
+        "给出后核对来源并在响应返回 sources；只读账套开放取消制单时必填",
+    )
+    with_arap_unverify: StrictBool | None = Field(None, description=UNVERIFY_WITH_DROP_HELP)
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
     def _same_flag(self) -> CoArapVoucherDeleteIn:
         if self.pz_id[:2] != self.flag:
             raise ValueError("pz_id 与 flag 不一致（AR 开头是应收、AP 开头是应付）")
+        if self.type is not None and ARAP_FLAG[self.type] != self.flag:
+            raise FieldValueError("type", "type 与 flag 不一致（sale_invoice 须为 AR，purchase_invoice 须为 AP）")
+        if self.with_arap_unverify and self.type is None:
+            raise FieldValueError(
+                "with_arap_unverify", "with_arap_unverify 必须同时指定 type（sale_invoice 或 purchase_invoice）"
+            )
         return self
 
     def audit_ref(self) -> str:
@@ -324,3 +369,6 @@ class CoArapVoucherDeleteOut(BaseModel):
     pz_id: str = Field(description="已取消的外部业务号")
     deleted: bool = Field(description="凭证已删除")
     voucher: ArapVoucherKeyOut | None = Field(None, description="删掉的凭证")
+    sources: list[ArapVoucherDropSourceOut] | None = Field(
+        None, description="请求带 type 时返回本凭证覆盖的全部来源发票；带 with_arap_unverify 时每项另含 arap_verified: false"
+    )

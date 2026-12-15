@@ -28,12 +28,12 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(WriteoffKey("AR"), "应收核销", A("AR050201", "AR0503"), WriteoffObjs(PermObj.Customer)),
-                R(WriteoffKey("AP"), "应付核销", A("AP050201", "AP0503"), WriteoffObjs(PermObj.Vendor)),
-                R(WriteoffAutoKey("AR"), "应收自动核销", A("AR050202"), WriteoffObjs(PermObj.Customer)),
-                R(WriteoffAutoKey("AP"), "应付自动核销", A("AP050202"), WriteoffObjs(PermObj.Vendor)),
-                R(WriteoffCancelKey("AR"), "应收取消核销", A("AR0807"), WriteoffObjs(PermObj.Customer)),
-                R(WriteoffCancelKey("AP"), "应付取消核销", A("AP0807"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, WriteoffKey("AR"), "应收核销", A("AR050201", "AR0503"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, WriteoffKey("AP"), "应付核销", A("AP050201", "AP0503"), WriteoffObjs(PermObj.Vendor)),
+                RM(PermModuleOptions.AR, WriteoffAutoKey("AR"), "应收自动核销", A("AR050202"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, WriteoffAutoKey("AP"), "应付自动核销", A("AP050202"), WriteoffObjs(PermObj.Vendor)),
+                RM(PermModuleOptions.AR, WriteoffCancelKey("AR"), "应收取消核销", A("AR0807"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, WriteoffCancelKey("AP"), "应付取消核销", A("AP0807"), WriteoffObjs(PermObj.Vendor))
             };
         }
 
@@ -45,9 +45,9 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R("report:" + ReportsArapWriteoffReq.Name + ":ar", "应收核销记录",
+                RM(PermModuleOptions.AR, "report:" + ReportsArapWriteoffReq.Name + ":ar", "应收核销记录",
                     A("AR060107", "AR050201", "AR0503", "AR0807"), PermObj.H(PermObj.Customer, "cDwCode")),
-                R("report:" + ReportsArapWriteoffReq.Name + ":ap", "应付核销记录",
+                RM(PermModuleOptions.AP, "report:" + ReportsArapWriteoffReq.Name + ":ap", "应付核销记录",
                     A("AP060107", "AP050201", "AP0503", "AP0807"), PermObj.H(PermObj.Vendor, "cDwCode"))
             };
         }

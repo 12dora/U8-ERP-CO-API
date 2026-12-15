@@ -11,11 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from co.client.u8co_kinds import ARAP_FLAGS
+
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 ARAP_PROC_LIST_ROUTE = "/v1/arap/process/list"
-_FLAGS = ("AR", "AP")
 _ID_MAX = 2147483647
 LIMIT_MAX = 500
 
@@ -48,7 +49,7 @@ def _auth(call: U8Call) -> dict[str, Any]:
 
 
 def _flag(flag: object) -> str:
-    if flag not in _FLAGS:
+    if flag not in ARAP_FLAGS:
         raise ValueError("flag 只能是 AR 或 AP")
     return str(flag)
 

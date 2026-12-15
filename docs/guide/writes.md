@@ -175,15 +175,14 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `workflow` | 审批流写操作 | `action`、`code`（单号）、`state_before`（调用前的审批状态） |
 | `input` | 生产订单、物料清单、检验单生单的 `validate` | 桥规范化后的输入 |
 | `unverify_first` | 质量单据删除 | `true`：已审核的报检单，真做时先弃审再删（两步都由 U8 提交） |
-| `not_previewed` | 销售出库按行生单（带 `lines`） | 预演只到整张发货单生成出库单：`docs` 是整张发货单剩余数量生成的出库单，按行改回数量、批号和货位没有预演 |
 | `no_change` | 任意 | 没有需要写入的改动 |
 | `truncated` | 任意 | 映像太大，去掉了 `lines` |
 | `new_id_unknown` | 库存单据新增 | 新单据的主键没取到，`docs` 里没有这张新单 |
-| `generated_unknown` | 库存单据审核、销售出库生单 | 连带生成的单据没读出来，不在 `docs` 里 |
+| `generated_unknown` | 库存单据审核 | 连带生成的单据没读出来，不在 `docs` 里 |
 | `preview_error` | 档案写入 | 事务里写后的档案记录没读出来，`archive` 里没有 `after` |
 | `docs_unavailable` | `validate`、`no_change` | 已有单据的当前映像读不出来，`docs` 为空 |
 
-最后几项提醒键（`not_previewed` 起）出现时预演仍然成功（没有写入），只是 `docs` 不完整，应一并告知确认的人。
+最后几项提醒键（`truncated` 起）出现时预演仍然成功（没有写入），只是 `docs` 不完整，应一并告知确认的人。
 
 ### 规则 {#dry-run-rules}
 
@@ -239,12 +238,13 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | --- | --- |
 | 档案 `archives/<op>`：`customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`、`create`、`delete` | 只能按操作员，不能按调用系统。`create`、`delete` 另须请求体 `archive` 在该项的 `archives` 里：`create` 只收 `district_class`、`customer`，`delete` 只收 `district_class` |
 | `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix` | 请求体 `type` 须是 `dispatch`、`sale_order`、`sale_invoice`；只能按操作员，不能按调用系统 |
-| 单据 `vouchers/<op>`：`create`、`update`、`close`、`verify`、`arap_verify`、`generate`、`delete`、`change` | 请求体 `type` 须等于该项的 `voucher` |
+| 单据 `vouchers/<op>`：`create`、`update`、`close`、`verify`、`arap_verify`、`arap_unverify`、`generate`、`delete`、`change` | 请求体 `type` 须等于该项的 `voucher` |
 | `workflow/approve`、`workflow/disagree` | `type=workflow`，请求体 `type` 须等于该项的 `voucher`，只限四张质量单据 |
 | `arap/writeoff`（手工核销） | `type=arap`，请求体 `receipt.type` 须等于该项的 `voucher`：`ar_receipt` 或 `ap_payment` |
 | `arap/voucher`（制单） | `type=arap`，请求体 `type` 及合并制单 `ids` 各项的 `type` 须等于该项的 `voucher` |
 | `arap/writeoff/cancel`（取消核销，`op=writeoff_cancel`） | `type=arap`，只开放应收侧：`voucher` 只能是 `ar_receipt`，请求体 `flag` 须是 `AR`（`AP` 或缺 `flag` 仍 403）；不连带放行核销 |
 | `arap/voucher/redo`（应收凭证重做，`op=voucher_redo`） | `type=arap`，`voucher` 只能是 `sale_invoice`，请求体 `flag` 须是 `AR`、`type` 须等于它；制单例外不连带放行重做 |
+| `arap/voucher/delete`（发票取消制单，`op=voucher_delete`） | `type=arap`，`voucher` 为 `sale_invoice` 或 `purchase_invoice`，请求体 `flag` 须与 `voucher` 同侧（`AR` / `AP`）、`type` 须等于它；带 `with_arap_unverify: true` 时另须命中对应类型的 `vouchers/arap_unverify` 例外 |
 
 登记表之外的组合写进配置，桥和 API 都起不来；改配置前先跑 `u8co-bridge.exe --check-config`（见[配置](../configuration.md)「只读例外」）。
 
@@ -259,10 +259,11 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `tax_fix` | 销售发票 | |
 | `update` | 销售订单、发货单、销售出库单 | 只改未审核的，含预演。发货单、来源发货单的销售出库单含表头扩展自定义项和改单号，发货单含新增行。例外按单据类型开放整条修改，不分字段 |
 | `verify` | 销售订单、发货单、销售发票、销售出库单、其他出库单 | 发票只是复核，不含应收审核 |
-| `arap_verify` | 销售发票 | 应收审核。路径 `vouchers/verify`，只认 `action=arap_verify` |
+| `arap_verify` | 销售发票、采购发票 | 应收 / 应付审核。路径 `vouchers/verify`，只认 `action=arap_verify` |
+| `arap_unverify` | 销售发票、采购发票 | 应收 / 应付弃审。路径 `vouchers/verify`，只认 `action=arap_unverify`；与 `arap_verify`、`verify`、`delete` 互不连带 |
 | `generate` | 发货单参照销售订单、销售发票参照发货单、销售出库单参照发货单 | `source_type` 省略或 `dispatch`；参照退货单的红字出库不在内 |
 | `generate_return` | 销售出库单参照退货单（红字出库） | 路径 `vouchers/generate`，`source_type` 必须是 `sale_return`；与 `generate` 互不连带 |
-| `delete` | 销售订单、发货单、销售出库单 | 只删未审核的，含预演。销售出库单另须来源为发货单或库存、没有开票 |
+| `delete` | 销售订单、发货单、销售出库单、销售发票 | 只删未审核的，含预演。销售出库单另须来源为发货单或库存、没有开票；销售发票另须未复核、应收未审核，不连带放行弃复（另配 `verify`）、应收弃审（另配 `arap_unverify`）或取消制单（另配 `arap` 的 `voucher_delete`） |
 | `change` | 销售订单、发货单、采购订单 | 已审核单据变更；与 `update` 互不连带 |
 
 - 不匹配的写入仍 403 `account_read_only`。
@@ -286,11 +287,64 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 这些写入都没有执行，重试规则见 [错误码](errors.md#retry)。[健康检查](../ref/system/health.md) 的 `write_policy` 显示策略状态。
 
+## 组合写入（原子事务） {#compose}
+
+```op
+POST transactions
+```
+
+桥路由 `POST /u8co/v1/transactions`（API 对应 `POST /v1/co/transactions`）允许把多步已登记的写路由放进同一个数据库事务里顺序执行：全部成功则一次提交，任一步失败则整笔回滚。所有既有写路由保持独立可调、行为完全不变，组合写入只是额外的可选入口。
+
+### 请求与步骤引用 {#compose-request}
+
+公共信封（`acc`、`year`、`operator`、`date`、可选 `dry_run`、`idempotency_key`、`caller`；桥侧另含由 API 加密注入的 `password_enc`）只在顶层提供一次，步骤数组 `steps` 至少 1 步、不超过 `composeMaxSteps`（缺省 10，上限 20）：
+
+```json
+{
+  "acc": "801",
+  "year": "2026",
+  "operator": "op001",
+  "date": "2026-12-14",
+  "dry_run": false,
+  "steps": [
+    { "path": "vouchers/create", "as": "so", "body": { "type": "sale_order", "head": {}, "lines": [] } },
+    { "path": "vouchers/verify", "body": { "type": "sale_order", "action": "verify", "id": { "$ref": "so.id" } } }
+  ]
+}
+```
+
+- `path`：写路由短路径（不带 `/u8co/v1/` 或 `/v1/co/` 前缀），不能为 `transactions`（禁止嵌套）。测试账套探针步骤 `compose/probe` 与 `compose/fail` 仅在桥侧可用，API 不对外开放。
+- `body`：该步骤自己的请求体，不能再包含信封字段（`acc`、`year`、`operator`、`date`、`password`、`password_enc`、`idempotency_key`、`caller`、`caller_trust`）或 `dry_run`，否则 400。
+- `as`：可选步骤名，匹配 `[a-z][a-z0-9_]{0,31}` 且在同一请求内唯一。
+- **引用 `{"$ref": "<as>.<path>"}`**：在执行该步之前，按点分路径、数组下标 `[n]` 和数组元素选择器 `[field=value]` 从前面命名为 `<as>` 的步骤响应体中取值替换（与该步单独调用时的响应 JSON 相同）。选择器 `[field=value]` 选中数组中第一个标量字段 `field` 字符串值等于 `value` 的元素（`value` 可为双引号字符串 `"..."` 或纯数字，例如 `disp.lines[source_line_id=101].line_id`），无匹配时返回 400 `compose_ref`。前向引用、未知步骤名、字段缺失、下标越界或目标不是标量（`null`、对象、数组）均返回 400 `compose_ref` 并回滚。分类字段（`type`、`action`、`flag`、`kind`、`source_type`、`archive`、`module`、`side`、`op`、`with_arap_unverify`、`with_arap_verify`、`reverify`、`unverify`、`receipt.type`、`ids[].type` 以及顶层 `lines`/`dispatch`）禁止使用 `$ref`，解析期直接 400。
+
+### 响应与错误 {#compose-response}
+
+- **成功（HTTP 200）**：`{"ok": true, "steps": [{"path": "...", "as": "...", "result": { ...单路由原样响应... }}, ...]}`；仅当 `dry_run: true` 时附加 `"dry_run": "rollback"`。
+- **失败**：保留失败步骤（或组合校验）的 HTTP 状态码、`code` 和 `message`，附加 `step`（0 起下标）、`path`，事务确认已回滚时带 `"rolled_back": true`；**`rolled_back: true` 优先于错误码**（即使步骤自身报 504 `outcome_unknown`，只要外层组合事务完好并确认已回滚即带 `"rolled_back": true`，表示未写入且幂等键与配额均已释放）；事务已断开、嵌套层级异常或回滚失败返回 504 `outcome_unknown`（不带 `rolled_back`）。
+
+| HTTP | code | 含义 |
+| --- | --- | --- |
+| 400 | `bad_request` | 请求或步骤结构非法、超步数上限、步数超过账套/API 每分钟限额、步骤体含信封/预演字段、嵌套 `transactions` 或传入不支持的 `fields`/`compact` 查询参数 |
+| 400 | `not_composable` | 步骤未登记、属于排除项、属长时操作、库存单据同组合先写后改、同组合重复独立编号新增同类库存单据，或预演模式不支持组合回滚，消息给出具体原因 |
+| 400 | `compose_ref` | `$ref` 语法错误、前向/未知引用、路径缺失、下标越界、选择器无匹配、目标非标量或出现在分类字段 |
+| 409 | `compose_lock` | 带引用的步骤在运行期访问了既未预先锁定又非本组合前面步骤新建的已有单据（已回滚） |
+| 409 | `compose_self_block` | 当前步骤耗时、组合自身 SQL 会话空闲与同机同进程会话被本事务阻塞均超过 `composeSelfBlockMs`，看门狗已中止该连接或组合自身会话并整笔回滚，需拆成单独调用 |
+| 503 | `compose_time_cap` | 步骤间总耗时达到 `composeMaxMs`（缺省 20000 毫秒，上限 30000），已回滚，不占用幂等键 |
+| 504 | `outcome_unknown` | 事务开启后某步执行完或提交前 `@@TRANCOUNT` 不为 1（归零或 ≥ 2）、`transaction_id` 变化、触及自提交或回滚失败，不继续后续步骤，幂等台账记 `claimed`（`indeterminate`） |
+
+### 闸门、登记表、预演与幂等 {#compose-gates}
+
+- **闸门取与（AND）与子系统登录**：每一步都各自通过只读账套/只读例外、写入策略（入队前与入队后）、跨月检查（`sameMonth`）、功能权限与数据权限、单据一致性和业务校验；任一步被拒即整笔拒绝或回滚。注：无引用步骤的入队后写入策略复核在任务进入工作线程时统一执行一次，组合运行中（≤30 秒）新开启的冻结不中断已开始执行的步骤。若某步所需 U8 子系统与当前会话不同，桥在保持同一数据库连接与事务的前提下为该步临时切换对应子系统的 U8 登录并在该步结束后恢复（同时擦除临时会话令牌）。
+- **事务完整性与自阻塞保护**：外层开启事务后立即执行建临时表语句强制进入 SQL 事务（要求 `@@TRANCOUNT=1`）并记录 `transaction_id` 哨兵（桥 SQL 登录需具备 `VIEW SERVER STATE` 以读取 `sys.dm_tran_current_transaction` 及看门狗会话视图）；每步提交点、每步结束后及最终提交前均核对 `@@TRANCOUNT=1` 与 `transaction_id`，任何归零、残留嵌套事务（`@@TRANCOUNT ≥ 2`）或标识变化立即停止后续步骤、先安静回滚可能残留的事务再记台账 `claimed`（不宣称 `rolled_back`，不记 `nonatomic`）并返回 504 `outcome_unknown`（且事务失守始终优先于看门狗自杀自身会话分支）。组合运行期间后台以独立长连接 SQL 会话约每秒检测：仅当当前步骤单调耗时超过 `composeSelfBlockMs`（缺省 3000 毫秒）、组合自身 SQL 会话无运行中请求且已空闲超过该阈值（正在执行 SQL 的健康慢步骤绝不中止）、且本机本桥进程（`host_process_id` 与 `host_name` 均匹配，排除 `u8co-*` 内部连接）有会话被本组合 SPID 阻塞超过该阈值，并在 `KILL` 前复核组合 `login_time`、空闲状态与目标阻塞关系后才动作（每轮至多中止一个会话）——若此刻进程内无其他读写或后台 SQL 任务运行，则中止该被阻塞会话（即步骤内 U8 组件另开的连接）；否则只中止组合自身会话（由 SQL Server 回滚本组合，绝不碰其他请求的会话）。两种处置在事务未失守时均返回 409 `compose_self_block`（`rolled_back: true`，释键退配额）。注意：看门狗无法区分「U8 组件在自有未阻塞连接上正常慢查询」与「自阻塞」，两者均以 `composeSelfBlockMs` 为上限。看门狗在组合启动时即于后台线程完成 `VIEW SERVER STATE` / `ALTER ANY CONNECTION` 权限检查与首次探活查询（不占 STA 线程），无法启动、缺权限、首次查询失败或后续连续查询失败时记一条 `compose_self_block_unavailable` 审计事件后停用，后续单次偶发查询失败重连重试，组合照常执行。
+- **单据锁与配额**：入队时一次性取得全部无引用步骤与带引用步骤静态锁键（由 `DocLocks` 统一推导）的并集加上全局写闸门键，避免死锁；带引用步骤在运行期核对所需单据锁是否已持有或属于本事务前序新建单据。写入限额（桥 `WriteQuota`）与 API 频率限制均按步骤数 N 计 N 次（API 在全部校验与闸门通过后才补扣；N 超过账套限额或 API 每分钟上限时直接返回不可重试的 400）；许可点数保护不变。
+- **登记表与安全限制**：桥内 `ComposeRegistry` 是准入与排除清单的唯一属主，经 `meta` 的 `features.compose`（`{max_steps, max_ms, self_block_ms, routes}`）公开。仅支持在桥的请求连接单事务内完成的路由/类型；U8 自提交（EAI、U8API、UFQMCo/VO、审批流服务、总账应用服务等）、多段事务（制单/重做、月末结账、带 `lines` 的销售出库生单）、长时操作（`ia/post`、`ia/period_end` 已移入排除清单，`openings/post` 的 `module=ia` 于解析期拒绝）、`gl/vouchers/cash_flow`、旧版审核路由和 `arap/writeoff/auto` 均拒绝并说明原因；总账凭证状态操作仅在 `glStateViaService=false` 时允许。在库存组件完成事务内读取改造前，解析期与运行期主动拒绝在同一组合内对前序步骤新建或写过的库存单据执行 `vouchers/update`（含销售出库复合修改），并拒绝同一组合内多次自动编号新增同卡片库存单据；其余 U8 组件另开连接读取本组合已加锁行（如来源单据或现存量）的情形由上述自阻塞看门狗兜底回滚并返回 409 `compose_self_block`。
+- **预演、幂等与审计**：`dry_run` 仅在顶层生效，要求每一步的预演模式为 `rollback` 或受控 SQL 校验集（`vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix`），全部步骤在同一个外层事务里执行完后统一回滚（响应带 `"dry_run": "rollback"`），与幂等键互斥。幂等键只在组合顶层记一次（外层真正提交时随事务写入 `executed`），单步不单独记台账；提交阶段因台账不可用或已封存回滚时原样透传 503/409；503 `compose_time_cap`、409 `compose_self_block` 及确认已回滚的 504 均不占键。审计记一条 `op="compose"` 的桥审计行，附 `steps: [{path, type, op, status, ms}]`（HTTP 侧 75 秒放弃后若工作线程最终结束仍补记这一条）。
+
 <details markdown="1"><summary>U8 实现</summary>
 
 - 预演的权威模式表在桥的 `DryRunModes`。
 - `rollback` 模式在提交点检查本连接上的事务还在（`@@TRANCOUNT` ≥ 1）。
 - `detail.stopped_before` 的取值举例：`U8FAGHttpPool voucher/SaveVoucher`（总账凭证新增、修改、复制，`glSaveViaService=false` 时为 `U8PzInsert.Transact`）、`U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy`。
-- 销售出库按行生单的预演只到整单 `MakeOutVouch`。
 
 </details>

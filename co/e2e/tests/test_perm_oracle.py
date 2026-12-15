@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from co.e2e import perm_module_opts as pmo
 from co.e2e import perm_oracle as po
 from co.e2e.cases import Operator
 from co.e2e.casespec import ops_run
@@ -58,6 +61,7 @@ def _payload(supervisor: bool = False, functions: list[str] | None = None, **dat
         "objects_on": sorted(_LANE.on),
         "data_admin": [],
         "roles": [],
+        "module_options": pmo.default_module_options(),
         "data": body,
         "columns": {},
         "fingerprint": "f" * 64,
@@ -88,9 +92,11 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(pairs.count, 2)  # type: ignore[union-attr]
 
     def test_parse_sql_rows(self) -> None:
-        lane = po.parse_lane([["S", "Customer "], ["S", "user"], ["G", "True"]])
-        self.assertEqual(lane, po.LaneFacts(frozenset({"customer", "user"}), True))
-        self.assertFalse(po.parse_lane([["S", "code"], ["G", ""]]).gl_ctl)
+        lane = po.parse_lane([["S", "Customer "], ["S", "user"], ["M", "GL", "bQryCtlSubj", "True"]])
+        self.assertEqual(lane.on, frozenset({"customer", "user"}))
+        self.assertTrue(lane.gl_ctl)
+        self.assertTrue(lane.module_options["GL"]["code"])
+        self.assertFalse(po.parse_lane([["S", "code"], ["M", "GL", "bQryCtlSubj", ""]]).gl_ctl)
         facts = po.parse_op([["A", "Vendor"], ["C", "customer", "2", "12345"], ["C", "hr_hi_person", "1", "7"]])
         self.assertEqual(facts.admin, frozenset({"vendor"}))
         self.assertEqual(facts.sums["customer"], po.Digest(2, 12345))
@@ -118,6 +124,112 @@ class ExpectedTests(unittest.TestCase):
         lane = po.LaneFacts(frozenset({"person"}), False)
         facts = po.OpFacts(frozenset(), {"hr_hi_person": po.Digest(3, 4)})
         self.assertEqual(po.expected(lane, facts, False)["person"], po.Digest(3, 4))
+
+    def test_shared_json_schema_and_validation(self) -> None:
+        mods, objs, specs = pmo.load_specs(pmo.SPEC_PATH)
+        self.assertEqual(len(mods), 12)
+        self.assertTrue(set(po.USED) <= objs and {"user", "position"} <= objs)
+        self.assertGreater(len(specs), 0)
+        st_pos = pmo.find_spec("ST", "position")
+        sa_usr = pmo.find_spec("SA", "user")
+        qm_dep = pmo.find_spec("QM", "department")
+        self.assertTrue(st_pos is not None and st_pos.option == "bPostionCheck" and not st_pos.inverted)
+        self.assertTrue(sa_usr is not None and sa_usr.option == "bMaker" and sa_usr.inverted)
+        self.assertTrue(qm_dep is not None and qm_dep.option == "bDepAuthControl" and qm_dep.master == "bAuthControl")
+        self.assertIsNone(pmo.find_spec("GL", "dsign"))
+        base = {
+            "schema": pmo.SCHEMA_NAME,
+            "version": 1,
+            "modules": ["ST", "MO"],
+            "objects": ["department", "inventory"],
+            "options": [{"module": "ST", "obj": "department", "option": "bDep"}],
+        }
+        # option: null 在 verified: false 时合法，可表达无选项但未核对的保守回退。
+        _, _, ok_null = pmo.parse_specs(
+            dict(base, options=[{"module": "MO", "obj": "inventory", "option": None, "verified": False}])
+        )
+        self.assertEqual(ok_null, (pmo.OptionSpec("MO", "inventory", None, None, False, False),))
+        with tempfile.TemporaryDirectory() as tmp:
+            bom = Path(tmp) / "opts.json"
+            bom.write_bytes(b"\xef\xbb\xbf" + json.dumps(base).encode("utf-8"))
+            self.assertEqual(len(pmo.load_specs(bom)[2]), 1)
+        bad_cases = (
+            dict(base, schema="other"),
+            dict(base, version=2),
+            dict(base, extra=1),
+            {k: v for k, v in base.items() if k != "objects"},
+            dict(base, objects=["BadObj"]),
+            dict(base, options=[{"module": "SA", "obj": "department", "option": "bDep"}]),
+            dict(base, options=[{"module": "ST", "obj": "unknown", "option": "bDep"}]),
+            dict(base, options=[{"module": "ST", "obj": "department", "option": "bDep' OR 1=1"}]),
+            dict(base, options=[{"module": "ST", "obj": "department", "option": None}]),
+            dict(base, options=[{"module": "ST", "obj": "department", "option": None, "master": "bM", "verified": False}]),
+            dict(base, options=[{"module": "ST", "obj": "department", "option": "bA"},
+                                {"module": "ST", "obj": "department", "option": "bB"}]),
+            dict(base, options=[{"module": "ST", "obj": "department", "option": "bDep", "extra": 1}]),
+        )
+        for bad in bad_cases:
+            with self.assertRaises(ValueError):
+                pmo.parse_specs(bad)
+
+    def test_module_options_parsing_and_per_module_controlled(self) -> None:
+        cells = [
+            ["S", "department"],
+            ["S", "person"],
+            ["S", "inventory"],
+            ["S", "code"],
+            ["M", "ST", "bDepartmentCheck", "True"],
+            ["M", "ST", "bPostionCheck", "true"],
+            ["M", "SA", "bAuth_Dep", "False"],
+            ["M", "SA", "bMaker", "True"],
+            ["M", "QM", "bDepAuthControl", "True"],
+            ["M", "QM", "bAuthControl", "False"],
+            ["M", "GL", "bQryCtlSubj", "1"],
+        ]
+        lane = po.parse_lane(cells)
+        self.assertTrue(lane.gl_ctl)
+        self.assertTrue(lane.module_options["ST"]["department"])
+        self.assertTrue(lane.module_options["ST"]["position"])
+        self.assertFalse(lane.module_options["SA"]["department"])
+        self.assertFalse(lane.module_options["SA"]["user"])
+        self.assertFalse(lane.module_options["QM"]["department"])
+        self.assertEqual(set(lane.module_options), set(pmo.OPTION_MODULES))
+        self.assertEqual(po.controlled(lane, frozenset(), False, "ST"), frozenset({"department"}))
+        self.assertEqual(po.controlled(lane, frozenset(), False, "SA"), frozenset())
+        # 未知模块与缺省/空白模块均从严按账套开关过滤。
+        self.assertEqual(po.controlled(lane, frozenset(), False, "ZZ"), frozenset({"department", "person", "inventory", "code"}))
+        self.assertEqual(po.controlled(lane, frozenset(), False, "  "), frozenset({"department", "person", "inventory", "code"}))
+        self.assertEqual(po.controlled(lane, frozenset(), False, None), frozenset({"department", "person", "inventory", "code"}))
+        # 未核对项按账套开关保持受控（随数据文件 verified 标志动态推导，不钉死生产标志）。
+        fa_dep = pmo.find_spec("FA", "department")
+        self.assertEqual("department" in po.controlled(lane, frozenset(), False, "FA"), fa_dep is not None and not fa_dep.verified)
+        mo_inv = pmo.find_spec("MO", "inventory")
+        self.assertEqual("inventory" in po.controlled(lane, frozenset(), False, "MO"), mo_inv is not None and not mo_inv.verified)
+        self.assertEqual(po.controlled(lane, frozenset(), False, "CA"), frozenset())
+        self.assertEqual(po.controlled(lane, frozenset(), False, "BO"), frozenset())
+        self.assertEqual(po.controlled(lane, frozenset({"department"}), False, "ST"), frozenset())
+        self.assertEqual(po.controlled(lane, frozenset(), True, "ST"), frozenset())
+        cells.append(["M", "SA", "bMaker", "False"])
+        cells.append(["M", "QM", "bAuthControl", "True"])
+        lane2 = po.parse_lane(cells)
+        self.assertTrue(lane2.module_options["SA"]["user"])
+        self.assertTrue(lane2.module_options["QM"]["department"])
+        self.assertIn("department", po.controlled(lane2, frozenset(), False, "QM"))
+
+    def test_compare_module_options_and_self(self) -> None:
+        lane = po.parse_lane([["S", "department"], ["M", "ST", "bDepartmentCheck", "True"]])
+        good = dict(_payload(), objects_on=["department"], module_options=lane.module_options)
+        self.assertEqual(po.flag_problems(good, lane, po.OpFacts(frozenset(), {}), True), [])
+        bad = dict(good, module_options=pmo.default_module_options())
+        problems = po.flag_problems(bad, lane, po.OpFacts(frozenset(), {}), True)
+        self.assertTrue(any("ST.department" in p for p in problems))
+        self.assertIn("module_options 不同", po.compare_self(good, bad))
+        sql = lane_sql()
+        self.assertIn("ROW:M|", sql)
+        self.assertNotIn("ROW:G|", sql)
+        self.assertIn("N'bPostionCheck'", sql)
+        self.assertNotIn("N'bVouchCtlPZLB'", sql)
+        self.assertEqual(sql_block_reason(sql), "")
 
 
 class CompareTests(unittest.TestCase):

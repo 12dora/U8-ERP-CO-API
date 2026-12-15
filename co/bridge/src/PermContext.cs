@@ -19,9 +19,16 @@ namespace U8Co
         public int DbYear;
         // 持有 admin / Admin（账套主管）：功能与数据权限都不受限。
         public bool Supervisor;
-        // 总账选项「明细账查询权限控制到科目」（AccInformation GL bQryCtlSubj）。关着时科目（code）不过滤。
-        public bool GlSubjCtl;
+        // 各模块记录级数据权限选项（AccInformation），统一管 GL bQryCtlSubj 及各业务模块的数据权限开关。
+        internal PermModuleOptions ModuleOptions = new PermModuleOptions();
         public long LoadedTicks;
+
+        // 总账选项「明细账查询权限控制到科目」（AccInformation GL bQryCtlSubj），收进 ModuleOptions 统一管理。
+        public bool GlSubjCtl
+        {
+            get { return OptionOn(PermModuleOptions.GL, PermObj.Account); }
+            set { SetOption(PermModuleOptions.GL, PermObj.Account, value); }
+        }
 
         internal readonly HashSet<string> Funcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // 操作员所属角色（UFSYSTEM..UA_Role.cGroup_Id），建快照时解析一次；PermSql 的 AA_HoldAuth 条件直接用它。
@@ -103,19 +110,55 @@ namespace U8Co
             return false;
         }
 
-        // 该对象要不要按编码过滤：开关打开，且操作员既不是账套主管也不是该对象的数据权限管理员。
-        // 科目另要总账选项 bQryCtlSubj 打开（U8 只在这时按科目控制明细账、余额表查询）。
+        public bool OptionOn(string module, string obj)
+        {
+            return ModuleOptions != null && ModuleOptions.IsOn(module, obj);
+        }
+
+        public void SetOption(string module, string obj, bool on)
+        {
+            if (ModuleOptions == null)
+            {
+                ModuleOptions = new PermModuleOptions();
+            }
+            ModuleOptions.Set(module, obj, on);
+        }
+
+        // 该对象在指定模块下要不要按编码过滤：账套开关打开、非主管、非该对象数据权限管理员；
+        // 给出已知模块时另须该模块对应选项打开（模块无该对象选项则不控，未核对的选项暂不放宽、沿用账套开关）；
+        // 未给模块（档案等）或未知模块从严按账套开关过滤（未给模块时科目仍须 GL bQryCtlSubj）。
+        public bool Controls(string obj, string module)
+        {
+            if (Supervisor || string.IsNullOrEmpty(obj) || !On.Contains(obj) || DataAdmin.Contains(obj))
+            {
+                return false;
+            }
+            if (string.IsNullOrEmpty(module) || module.Trim().Length == 0)
+            {
+                return !string.Equals(obj, PermObj.Account, StringComparison.OrdinalIgnoreCase)
+                    || OptionOn(PermModuleOptions.GL, PermObj.Account);
+            }
+            return ModuleControls(obj, module);
+        }
+
+        bool ModuleControls(string obj, string module)
+        {
+            PermModuleOptionsTable table = ModuleOptions != null ? ModuleOptions.Table : PermModuleOptionsTable.Current;
+            if (!table.IsKnownModule(module))
+            {
+                return true;
+            }
+            PermOptionSpec spec = table.Find(module, obj);
+            if (spec == null)
+            {
+                return false;
+            }
+            return !spec.Verified || OptionOn(module, obj);
+        }
+
         public bool Controls(string obj)
         {
-            if (Supervisor || string.IsNullOrEmpty(obj))
-            {
-                return false;
-            }
-            if (!GlSubjCtl && string.Equals(obj, PermObj.Account, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-            return On.Contains(obj) && !DataAdmin.Contains(obj);
+            return Controls(obj, null);
         }
 
         // 受控对象的可查询编码；不受控或没有授权时返回空集合（受控时空集合 = 一行都不给）。
@@ -140,9 +183,9 @@ namespace U8Co
         }
 
         // 单个编码能否查询。受控时空白编码不放行（与列表丢行、读取 403 一致）。
-        public bool Allow(string obj, string code)
+        public bool Allow(string obj, string code, string module)
         {
-            if (!Controls(obj))
+            if (!Controls(obj, module))
             {
                 return true;
             }
@@ -150,16 +193,26 @@ namespace U8Co
             return text.Length > 0 && CodesOf(obj).Contains(text);
         }
 
-        // 项目（fitem）按大类 + 编码一起判断。
-        public bool AllowItem(string cls, string code)
+        public bool Allow(string obj, string code)
         {
-            if (!Controls(PermObj.Item))
+            return Allow(obj, code, null);
+        }
+
+        // 项目（fitem）按大类 + 编码一起判断。
+        public bool AllowItem(string cls, string code, string module)
+        {
+            if (!Controls(PermObj.Item, module))
             {
                 return true;
             }
             string c = cls == null ? "" : cls.Trim();
             string k = code == null ? "" : code.Trim();
             return c.Length > 0 && k.Length > 0 && CodesOf(PermObj.Item).Contains(c + PairSep + k);
+        }
+
+        public bool AllowItem(string cls, string code)
+        {
+            return AllowItem(cls, code, null);
         }
     }
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from u8co_api.co_bridge import to_api_error
-from u8co_api.co_idem import idempotency_fields, lookup_fields
+from u8co_api.co_idem import BRIDGE_PREFIX, idempotency_fields, lookup_fields
 from u8co_api.co_models_ai import (
     IDEM_HELP,
     IDEM_SUMMARY,
@@ -31,16 +31,18 @@ def run_idem_get(request, caller, action: str, bridge_path: str, body: IdemGetIn
     idempotency_fields(request.headers, caller, bridge_path)
     payload.pop("path", None)
     payload.pop("key", None)
-    payload.update(lookup_fields(caller, body.path, body.key))
-    return translate(bridge_of(request, body.acc).call(bridge_path, payload))
+    lookup = lookup_fields(caller, body.path, body.key)
+    payload.update(lookup)
+    target_bridge_path = lookup["route"].removeprefix(BRIDGE_PREFIX)
+    return translate(bridge_of(request, body.acc).call(bridge_path, payload), bridge_path=target_bridge_path)
 
 
-def translate(result: dict[str, Any]) -> dict[str, Any]:
+def translate(result: dict[str, Any], *, bridge_path: str | None = None) -> dict[str, Any]:
     status = result.get("status")
     if not result.get("found") or not isinstance(status, int) or 200 <= status < 300:
         return result
     stored = result.get("response")
-    error = to_api_error(status, stored if isinstance(stored, dict) else None)
+    error = to_api_error(status, stored if isinstance(stored, dict) else None, bridge_path=bridge_path)
     out = dict(result)
     out["status"] = error.status
     # 与正常错误响应同一个实现（http.api_error_detail）。

@@ -13,6 +13,8 @@ from co.e2e.casespec.returns_misc_bodies import CUSTOM_BUILDERS
 from co.e2e.casespec.checks import View, match_checks
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
+from co.e2e.casespec.parity import note_created
+from co.e2e.casespec.month_retry import retry_fields
 from co.e2e.casespec.wiring import EDIT_BUILDERS
 from co.e2e.settings import conf
 
@@ -88,13 +90,15 @@ def call_fields(env: Env, spec: CaseSpec, step: Step) -> dict:
 
 
 def invoke(client, route: str, fields: dict) -> tuple[int, dict]:
-    """成功回 (200, 响应)；失败回 (状态, {ok, code, message})，桥给了结构化 detail（4xx）时另带 detail。"""
+    """成功回 (200, 响应)；失败回 (状态, {ok, code, message})，桥给了结构化 detail（4xx）、field 时另带。"""
     try:
         return 200, client.call(route, fields)
     except U8CoError as exc:
         payload: dict = {"ok": False, "code": exc.code, "message": exc.message}
         if exc.detail:
             payload["detail"] = exc.detail
+        if getattr(exc, "field", None):
+            payload["field"] = exc.field
         return exc.status, payload
 
 
@@ -137,14 +141,28 @@ def finish_call(env: Env, spec: CaseSpec, step: Step, status: int, payload: dict
     return match_checks(payload, step.checks, view)
 
 
+def _send(env: Env, route: str, fields: dict) -> tuple[int, dict]:
+    status, payload = invoke(env.client, route, fields)
+    note_created(env, route, fields, status, payload)
+    return status, payload
+
+
 def step_call(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     try:
         pin_focus(env, spec, step)
         fields = call_fields(env, spec, step)
     except ValueError as exc:
         return "FAIL", str(exc)
-    status, payload = invoke(env.client, step.route, fields)
-    return finish_call(env, spec, step, status, payload)
+    status, payload = _send(env, step.route, fields)
+    try:
+        again = retry_fields(env, spec.name, step, fields, (status, payload))
+    except (RuntimeError, ValueError) as exc:
+        return "FAIL", ("跨月重发前回读单据日期失败：" + str(exc))[:240]
+    if again is None:
+        return finish_call(env, spec, step, status, payload)
+    status, payload = _send(env, step.route, again[0])
+    verdict, note = finish_call(env, spec, step, status, payload)
+    return verdict, ((note or step.route) + "；" + again[1])[:240]
 
 
 def step_create(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
@@ -154,7 +172,7 @@ def step_create(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
         return "FAIL", str(exc)[:200]
     fields = auth_fields(env)
     fields.update(extra)
-    status, payload = invoke(env.client, "/v1/vouchers/create", fields)
+    status, payload = _send(env, "/v1/vouchers/create", fields)
     return finish_call(env, spec, step, status, payload)
 
 
@@ -167,7 +185,7 @@ def step_apply(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
         return "FAIL", str(exc)[:200]
     fields = auth_fields(env)
     fields.update(extra)
-    status, payload = invoke(env.client, step.route, fields)
+    status, payload = _send(env, step.route, fields)
     return finish_call(env, spec, step, status, payload)
 
 

@@ -23,6 +23,8 @@ class Env:
     focus: str = ""
     last_code: str = ""
     sql_n: int = 0
+    # 本用例新建或生成的销售订单、发货单、销售发票 (类型, id)，等 parity 核对（casespec/parity）。
+    parity_docs: list[tuple[str, int]] = field(default_factory=list)
 
     def __repr__(self) -> str:
         return "Env()"

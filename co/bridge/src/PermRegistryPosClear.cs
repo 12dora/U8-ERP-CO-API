@@ -13,7 +13,7 @@ namespace U8Co
             {
                 VoucherKind kind = Kinds.Find(name);
                 string title = kind == null ? name : kind.Title;
-                rules.Add(R(StockPosClear.RuleKey(name), title + "取消货位", A("ST010813"),
+                rules.Add(RM(PermModuleOptions.ST, StockPosClear.RuleKey(name), title + "取消货位", A("ST010813"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")));
             }
             return rules.ToArray();

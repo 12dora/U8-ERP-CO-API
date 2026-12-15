@@ -15,8 +15,10 @@ namespace U8Co
         const string Listed = ReadOnlyGateSelfTest.Listed;
         const string Root = ReadOnlyVoucherOps.Root;
         const string Inv = "sale_invoice";
+        const string PurInv = "purchase_invoice";
         const string Fix = VoucherTaxFix.Op;
         const string ArapVerify = ReadOnlyVoucherOps.ArapVerify;
+        const string ArapUnverify = ReadOnlyVoucherOps.ArapUnverify;
         const string App = "app-a";
 
         public static void Run()
@@ -24,28 +26,57 @@ namespace U8Co
             CheckConfig();
             CheckTaxFix();
             CheckArapVerify();
+            CheckArapUnverify();
             CheckPost();
         }
 
         static void CheckConfig()
         {
-            string[] ro = new string[] { Listed };
-            Expect("rotf registry", ReadOnlyVoucherOps.VoucherOf(Fix, null) == Inv
-                && ReadOnlyVoucherOps.VoucherOf(ArapVerify, Inv) == Inv && ReadOnlyVoucherOps.VoucherOf(ArapVerify, null) == null
-                && ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(ArapVerify)) == "verify"
+            CheckConfigRegistry();
+            CheckConfigParse();
+            CheckConfigErrors();
+        }
+
+        static void CheckConfigRegistry()
+        {
+            Expect("rotf reg verify", ReadOnlyVoucherOps.VoucherOf(Fix, null) == Inv
+                && ReadOnlyVoucherOps.VoucherOf(ArapVerify, Inv) == Inv
+                && ReadOnlyVoucherOps.VoucherOf(ArapVerify, PurInv) == PurInv
+                && ReadOnlyVoucherOps.VoucherOf(ArapVerify, null) == null);
+            Expect("rotf reg unverify", ReadOnlyVoucherOps.VoucherOf(ArapUnverify, Inv) == Inv
+                && ReadOnlyVoucherOps.VoucherOf(ArapUnverify, PurInv) == PurInv
+                && ReadOnlyVoucherOps.VoucherOf(ArapUnverify, null) == null);
+            Expect("rotf reg routes", ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(ArapVerify)) == "verify"
+                && ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(ArapUnverify)) == "verify"
                 && ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(Fix)) == Fix);
+        }
+
+        static void CheckConfigParse()
+        {
+            string[] ro = new string[] { Listed };
             Expect("rotf fixed", ReadOnlyExceptionSelfTest.Parse(Rule(Fix, null, false), ro)[0].Voucher == null
                 && ReadOnlyExceptionSelfTest.Parse(Rule(Fix, Inv, false), ro)[0].Voucher == Inv);
+            Expect("rotf arap parse", ReadOnlyExceptionSelfTest.Parse(Rule(ArapVerify, Inv, true), ro)[0].Callers[0] == App
+                && ReadOnlyExceptionSelfTest.Parse(Rule(ArapVerify, PurInv, true), ro)[0].Voucher == PurInv
+                && ReadOnlyExceptionSelfTest.Parse(Rule(ArapVerify, Inv, false), ro)[0].Operators[0] == "op009");
+            Expect("rotf arap_unverify parse", ReadOnlyExceptionSelfTest.Parse(Rule(ArapUnverify, Inv, true), ro)[0].Callers[0] == App
+                && ReadOnlyExceptionSelfTest.Parse(Rule(ArapUnverify, PurInv, true), ro)[0].Voucher == PurInv
+                && ReadOnlyExceptionSelfTest.Parse(Rule(ArapUnverify, Inv, false), ro)[0].Operators[0] == "op009");
+            Expect("rotf caller allowed", ConfigRulesReadOnly.CallerAllowed("vouchers", ArapVerify)
+                && ConfigRulesReadOnly.CallerAllowed("vouchers", ArapUnverify)
+                && !ConfigRulesReadOnly.CallerAllowed("vouchers", Fix));
+        }
+
+        static void CheckConfigErrors()
+        {
             ExpectError("rotf fix other kind", Rule(Fix, "dispatch", false), "目前只允许");
             ExpectError("rotf fix callers", Rule(Fix, null, true), "callers");
-            Expect("rotf arap parse", ReadOnlyExceptionSelfTest.Parse(Rule(ArapVerify, Inv, true), ro)[0].Callers[0] == App
-                && ReadOnlyExceptionSelfTest.Parse(Rule(ArapVerify, Inv, false), ro)[0].Operators[0] == "op009");
             ExpectError("rotf arap missing", Rule(ArapVerify, null, true), "必须给出");
             ExpectError("rotf arap dispatch", Rule(ArapVerify, "dispatch", true), "目前只允许");
-            ExpectError("rotf arap purchase", Rule(ArapVerify, "purchase_invoice", true), "目前只允许");
-            ExpectError("rotf arap_unverify op", Rule("arap_unverify", Inv, true), "op 在 type=vouchers 下目前只允许");
-            Expect("rotf caller allowed", ConfigRulesReadOnly.CallerAllowed("vouchers", ArapVerify)
-                && !ConfigRulesReadOnly.CallerAllowed("vouchers", Fix));
+            ExpectError("rotf arap sale_order", Rule(ArapVerify, "sale_order", true), "目前只允许");
+            ExpectError("rotf arap_unverify missing", Rule(ArapUnverify, null, true), "必须给出");
+            ExpectError("rotf arap_unverify dispatch", Rule(ArapUnverify, "dispatch", true), "目前只允许");
+            ExpectError("rotf arap_unverify sale_order", Rule(ArapUnverify, "sale_order", true), "目前只允许");
         }
 
         // tax_fix：列出的操作员（含预演）放行；别的操作员、账套、单据类型拒绝；update、verify 路径不放行。
@@ -91,6 +122,40 @@ namespace U8Co
             BridgeConfig plain = Cfg("verify", Inv, true);
             ExpectRefused("rotf verify rule arap", plain, verify, Encode(Trusted(VerifyMap("op001", ArapVerify))));
             ExpectAdmit("rotf operators arap", Cfg(ArapVerify, Inv, false), verify, Encode(VerifyMap("op009", ArapVerify)));
+            // 采购发票应付审核规则对称开放，互不连带销售发票。
+            BridgeConfig puCfg = Cfg(ArapVerify, PurInv, true);
+            ExpectAdmit("rotf arap pu admit", puCfg, verify, Encode(Trusted(VerifyMapKind("op001", PurInv, ArapVerify))));
+            ExpectRefused("rotf arap pu sale", puCfg, verify, Encode(Trusted(VerifyMap("op001", ArapVerify))));
+            ExpectRefused("rotf arap pu unverify", puCfg, verify, Encode(Trusted(VerifyMapKind("op001", PurInv, ArapUnverify))));
+        }
+
+        // arap_unverify：镜像 arap_verify，覆盖 sale_invoice 与 purchase_invoice，不与 arap_verify / verify / unverify / delete 连带。
+        static void CheckArapUnverify()
+        {
+            string verify = Root + "verify";
+            BridgeConfig cfg = Cfg(ArapUnverify, Inv, true);
+            ExpectAdmit("rotf au admit", cfg, verify, Encode(Trusted(VerifyMap("op001", ArapUnverify))));
+            Dictionary<string, object> dry = Trusted(VerifyMap("op002", ArapUnverify));
+            dry[DryRunReq.Field] = true;
+            ExpectAdmit("rotf au dry", cfg, verify, Encode(dry));
+            ExpectRefused("rotf au arap_verify", cfg, verify, Encode(Trusted(VerifyMap("op001", ArapVerify))));
+            ExpectRefused("rotf au verify", cfg, verify, Encode(Trusted(VerifyMap("op001", "verify"))));
+            ExpectRefused("rotf au unverify", cfg, verify, Encode(Trusted(VerifyMap("op001", "unverify"))));
+            ExpectRefused("rotf au delete", cfg, Root + "delete", Encode(Trusted(VerifyMap("op001", null))));
+            ExpectRefused("rotf au no trust", cfg, verify, Encode(VerifyMap("op001", ArapUnverify)));
+            ExpectRefused("rotf au purchase", cfg, verify, Encode(Trusted(VerifyMapKind("op001", PurInv, ArapUnverify))));
+            ReadOnlyExceptionRule rule = cfg.ReadOnlyExceptions[0];
+            Dictionary<string, object> body = VerifyMap("op001", ArapUnverify);
+            Expect("rotf au exact path", ReadOnlyVoucherOps.Covers(rule, verify, Inv, "unverify", body)
+                && !ReadOnlyVoucherOps.Covers(rule, Root + ArapUnverify, Inv, "unverify", body)
+                && !ReadOnlyVoucherOps.Covers(rule, verify, Inv, "verify", body));
+            ExpectRefused("rotf verify rule au", Cfg("verify", Inv, true), verify, Encode(Trusted(VerifyMap("op001", ArapUnverify))));
+            ExpectRefused("rotf delete rule au", Cfg("delete", Inv, true), verify, Encode(Trusted(VerifyMap("op001", ArapUnverify))));
+            ExpectAdmit("rotf operators au", Cfg(ArapUnverify, Inv, false), verify, Encode(VerifyMap("op009", ArapUnverify)));
+            BridgeConfig puCfg = Cfg(ArapUnverify, PurInv, true);
+            ExpectAdmit("rotf au pu admit", puCfg, verify, Encode(Trusted(VerifyMapKind("op001", PurInv, ArapUnverify))));
+            ExpectRefused("rotf au pu sale", puCfg, verify, Encode(Trusted(VerifyMap("op001", ArapUnverify))));
+            ExpectRefused("rotf au pu arap_verify", puCfg, verify, Encode(Trusted(VerifyMapKind("op001", PurInv, ArapVerify))));
         }
 
         static void CheckPost()
@@ -99,8 +164,13 @@ namespace U8Co
             ExpectPost("rotf post fix dispatch", Cfg(Fix, null, false), Fix, "dispatch", null, false);
             ExpectPost("rotf post fix as update", Cfg(Fix, null, false), "update", Inv, null, false);
             ExpectPost("rotf post arap", Cfg(ArapVerify, Inv, false), "verify", Inv, ArapVerify, true);
-            ExpectPost("rotf post arap undo", Cfg(ArapVerify, Inv, false), "verify", Inv, "arap_unverify", false);
+            ExpectPost("rotf post arap pu", Cfg(ArapVerify, PurInv, false), "verify", PurInv, ArapVerify, true);
+            ExpectPost("rotf post arap undo", Cfg(ArapVerify, Inv, false), "verify", Inv, ArapUnverify, false);
             ExpectPost("rotf post arap verify", Cfg(ArapVerify, Inv, false), "verify", Inv, "verify", false);
+            ExpectPost("rotf post au sale", Cfg(ArapUnverify, Inv, false), "verify", Inv, ArapUnverify, true);
+            ExpectPost("rotf post au pu", Cfg(ArapUnverify, PurInv, false), "verify", PurInv, ArapUnverify, true);
+            ExpectPost("rotf post au arap_verify", Cfg(ArapUnverify, Inv, false), "verify", Inv, ArapVerify, false);
+            ExpectPost("rotf post au unverify", Cfg(ArapUnverify, Inv, false), "verify", Inv, "unverify", false);
         }
 
         static void ExpectPost(string name, BridgeConfig cfg, string route, string kind, string action, bool ok)
@@ -194,11 +264,16 @@ namespace U8Co
             return Encode(body);
         }
 
-        // 销售发票的 verify / update 请求体（type、id）；action 为 null 时不带。
+        // 发票的 verify / update 请求体（type、id）；action 为 null 时不带。
         static Dictionary<string, object> VerifyMap(string user, string action)
         {
+            return VerifyMapKind(user, Inv, action);
+        }
+
+        static Dictionary<string, object> VerifyMapKind(string user, string kind, string action)
+        {
             Dictionary<string, object> body = Login(user, null);
-            body["type"] = Inv;
+            body["type"] = kind;
             body["id"] = 7;
             if (action != null)
             {

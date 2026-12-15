@@ -27,6 +27,7 @@ POST perm/snapshot
 {
   "ok": true, "acc": "801", "year": 2026, "acct_year": 2026, "operator": "op001",
   "supervisor": false, "gl_subj_ctl": false,
+  "module_options": {"ST": {"department": false, "warehouse": false}, "SA": {"department": false}},
   "roles": ["R01"], "functions": ["AS011Q", "SA03010104"],
   "objects_on": ["code", "customer", "user"], "data_admin": [],
   "data": {
@@ -69,10 +70,11 @@ POST perm/evaluate
 | 字段 | 说明 |
 | --- | --- |
 | `supervisor` | 是否账套主管。为 `true` 时数据权限全部不受限 |
-| `gl_subj_ctl` | 总账选项「明细账查询权限控制到科目」是否打开 |
+| `gl_subj_ctl` | 总账选项「明细账查询权限控制到科目」是否打开（等同 `module_options.GL.code`；账套主管同样返回真实选项值） |
+| `module_options` | 各模块已核对并参与门控的记录级数据权限选项 `{模块: {对象: bool}}`（`SA.user` 已对 `bMaker` 取反，`QM` 已与主开关 `bAuthControl` 做与；未在 U8 客户端核对的选项如 `FA.bControlByDept`、`GL.bPZFZCtlFZ` 暂不参与门控，不在此输出），模块和对象均按序数排序 |
 | `acct_year` | 账套的建账年度，只供参考，不参与权限判断 |
-| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、数据权限开关已打开的对象（含读取不用的 `user`、`gzauth`）、数据权限管理员的对象，都按序数排序 |
-| `data` | 每个读取会用到的对象一项：客户、供应商、部门、人员、仓库、存货、会计科目 `code`、项目 `fitem`、销售类型、采购类型、收发类别、凭证类别 `dsign`（`user`、`gzauth`、货位不给） |
+| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、账套级数据权限开关已打开的对象（`AA_BusObject_base`，含读取不用的 `user`、`gzauth`，不随模块选项关闭而移除）、数据权限管理员的对象，都按序数排序 |
+| `data` | 账套级口径下每个读取会用到的对象一项：客户、供应商、部门、人员、仓库、存货、会计科目 `code`、项目 `fitem`、销售类型、采购类型、收发类别、凭证类别 `dsign`（`user`、`gzauth`、货位不给） |
 | `columns` | 字段权限：`{对象 id: [拒绝查看的字段]}`，字段名照 U8 字段权限里的写法原样给出（去空格），只列至少有一个字段的对象，对象和字段都按序数排序；账套主管、没有字段权限时为 `{}` |
 | `ttl_s` | 缓存有效秒数 |
 | `fingerprint` | 权限指纹，见下 |
@@ -84,10 +86,12 @@ POST perm/evaluate
 - 编码超过 100 个时照样全部给出，另带 `"live": true`（读路由此时改用实时条件）。
 - 按分类授权的对象（存货分类、客户分类、供应商分类等）的 `codes` 是展开后的档案编码，如授了分类 `01`，列出分类为 `01` 的全部存货编码。
 
+- `objects_on` 与 `data` 保持账套级口径（与基础档案过滤一致，不受各模块选项开关影响）；下游若需按单据 / 报表所属模块实现与桥一致的过滤，须结合目标模块在 `module_options` 中的开关判断。
+
 指纹：
 
-- `fingerprint` 是 `{columns, data, functions, supervisor}` 规范 JSON（键按序数排序、数组已排序）的 SHA-256，不含账套、操作员、角色和口令；权限相同指纹相同。
-- 下游按（账套、操作员、指纹）缓存，`ttl_s` 秒内有效。
+- `fingerprint` 是 `{columns, data, functions, module_options, supervisor}` 规范 JSON（键按序数排序、数组已排序）的 SHA-256，不含账套、操作员、角色和口令；权限或模块选项变更时指纹随之变化（首次升级纳入 `module_options` 时，所有操作员的指纹会变化一次，下游按指纹建的缓存随之失效一次）。
+- 下游按（账套、操作员、指纹）缓存，`ttl_s` 秒内有效。读路由每次查缓存前会执行一次轻量的 `AccInformation` 选项读取以感知模块选项变化；账套开关（`AA_BusObject_base`）变更仍受 `ttl_s` 约束。
 
 <details markdown="1"><summary>U8 实现</summary>
 

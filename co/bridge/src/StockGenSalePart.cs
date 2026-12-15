@@ -4,18 +4,21 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库参照发货单生成（整单或按行部分，u8-notes §6）；参照退货单生成红字同此流程（StockGenSaleRed，数量按 Sign 取向）。
-    // 只用实测过的操作，分两步、不是一个事务：
-    // 1. 先读发货行 iQuantity / fOutQuantity 作基线，MakeOutVouch 整单生成：在 RunAt 的桥事务里调用（实测 @@TRANCOUNT
-    //    调用后仍为 1，U8 不自行提交），由 RunAt 的 CommitSeen 提交。
-    // 2. 按发货行比较 U8 生成的数量（rdrecords32）与应出数量：带 lines 为请求数量，不带为 iQuantity − 基线 fOutQuantity。
-    //    一致就照旧返回；多出的（部分出库，或先前部分出库后 U8 按 bOverDispOut 把原剩余整份再出）在新事务里改回（OutPart）。
-    // 改回失败时删掉第 1 步生成的全部出库单补偿，核对 fOutQuantity 回到基线后 409；补偿也失败则 504 并列出生成的 id。
+    // 销售出库参照发货单生成（整单或按行部分，u8-notes §8）；参照退货单生成红字同此流程（StockGenSaleRed，数量按 Sign 取向）。
+    // 全程在请求连接的同一个 CoTrans 事务里完成（Begin … CommitSeen 一次）：
+    // 1. 事务内先以 UPDLOCK 读发货行 iQuantity / fOutQuantity 作基线并取 max(ID) 作为 Floor，再调 MakeOutVouch 整单生成（RunMakeIn，@@TRANCOUNT 保持 1）。
+    // 2. 同一事务内按发货行比较 U8 生成的数量（rdrecords32）与应出数量：多出时经请求连接构造可更新 DOM（StockDomLoad，
+    //    不调另开连接的 USERPCO.Load），直接 Update("32") / Delete("32") 改回并核对 fOutQuantity。
+    // 3. 请求带批号 / 货位 / 拆行时同一事务内再装载 SQL DOM 并 Update("32") 写入，核对后统一 CommitSeen（预演回滚并预览修整结果）。
+    // 任一步失败直接回滚整笔事务，无需补偿删除；U8 自行结束事务时 504 outcome_unknown。
     internal static partial class StockGen
     {
         const string OpenLinesSql = "select convert(varchar(20), iDLsID) as line, convert(varchar(40), isnull(iQuantity,0)) as qty,"
             + " convert(varchar(40), isnull(fOutQuantity,0)) as outq,"
             + " case when isnull(cSCloser,'')='' then '0' else '1' end as closed from DispatchLists where DLID=?";
+        const string OpenLinesLockSql = "select convert(varchar(20), iDLsID) as line, convert(varchar(40), isnull(iQuantity,0)) as qty,"
+            + " convert(varchar(40), isnull(fOutQuantity,0)) as outq,"
+            + " case when isnull(cSCloser,'')='' then '0' else '1' end as closed from DispatchLists with (updlock) where DLID=?";
         // 按来源行聚合（同基线）；wrong 为该来源行上数量为正的出库明细条数（红字方向相反，见 MadeOf）。
         const string MadeSql = "select convert(varchar(20), iDLsID) as line, convert(varchar(40), sum(isnull(iQuantity,0))) as qty,"
             + " sum(case when isnull(iQuantity,0) > 0.000001 then 1 else 0 end) as wrong"
@@ -30,18 +33,7 @@ namespace U8Co
         {
             RefuseHead(head);
             OutPart job = PrepareOut(ctx, kind, sourceId, lines);
-            job.Floor = MaxOut(ctx.Conn, kind, sourceId);
-            // 预演（回滚模式）只到第 1 步：MakeOutVouch 之后的第一次 CommitSeen 就回滚，第 2、3 步不执行。
-            if (!job.Whole)
-            {
-                DryRun.Set("not_previewed", "按行改回数量、批号货位（MakeOutVouch 整单生成之后的第 2、3 步）");
-            }
-            job.Made = MakeAll(ctx, kind, job.Src, sourceId, job.Floor);
-            List<int> kept = job.Settle();
-            if (kept.Count == 0)
-            {
-                throw new BridgeException(409, "u8_rejected", "U8 没有生成可保留的销售出库单");
-            }
+            List<int> kept = RunSaleOut(job);
             ApiResult saved = AfterSaved(ctx, kind, kept[0], "", job.Src, sourceId);
             if (kept.Count > 1)
             {
@@ -86,25 +78,39 @@ namespace U8Co
             return job;
         }
 
-        // MakeOutVouch 整单生成并提交（原有行为）。返回比调用前 max(ID) 更大的新出库单 id，升序。
-        static List<int> MakeAll(WorkContext ctx, VoucherKind kind, VoucherKind src, int sourceId, int floor)
+        // 单事务完成：MakeOutVouch → 修整数量 / 删行 / 删单 → 批号货位拆行 → 登记幂等与预演 → CommitSeen。
+        static List<int> RunSaleOut(OutPart job)
         {
+            WorkContext ctx = job.Ctx;
+            object conn = ctx.Conn;
             object co = null;
             object msg = null;
+            bool open = false;
+            bool wrote = false;
             try
             {
                 co = StockCall.OpenCo(ctx);
                 msg = Rows.NewDom();
-                StockCall.RunMake(ctx, co, sourceId, ctx.Conn, msg, DrySaleOut(kind, src, sourceId, floor));
-                List<int> ids = Newer(ctx, kind, sourceId, floor);
-                if (ids.Count == 0)
-                {
-                    // 第 1 步已提交，两个连接都读不到新单：只能确认没定位到，不能断定没写入。保留幂等记录，不让原请求重投。
-                    CoRows.Note(ctx.Item, "SaleOut 生成后未定位到出库单");
-                    throw new BridgeException(504, "outcome_unknown",
-                        "销售出库单可能已生成但未能定位，请先到 U8 核对来源单据的累计出库数量，不要直接重发");
-                }
-                return ids;
+                CoTrans.Begin(conn);
+                open = true;
+                ctx.Item.TranBefore = CoTrans.Count(conn);
+                LockBaseline(job, conn);
+                StockCall.RunMakeIn(ctx, co, job.DlId, conn, msg);
+                wrote = true;
+                List<int> kept = SettleInTx(job, co);
+                ctx.Item.TranAfter = CoTrans.Count(conn);
+                MarkCommit(job, kept);
+                CoTrans.CommitSeen(conn);
+                open = false;
+                return kept;
+            }
+            catch (DryRunDone)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw FailSaleOut(job, conn, ex, open, wrote);
             }
             finally
             {
@@ -113,11 +119,110 @@ namespace U8Co
             }
         }
 
+        static List<int> SettleInTx(OutPart job, object co)
+        {
+            job.Made = ListOut(job.Ctx.Conn, job.Kind, job.DlId.ToString(CultureInfo.InvariantCulture), job.Floor);
+            if (job.Made.Count == 0)
+            {
+                throw new BridgeException(409, "u8_rejected", "U8 没有生成销售出库单");
+            }
+            List<int> kept = job.SettleIn(co);
+            if (kept.Count == 0)
+            {
+                throw new BridgeException(409, "u8_rejected", "U8 没有生成可保留的销售出库单");
+            }
+            return kept;
+        }
+
+        static void MarkCommit(OutPart job, List<int> kept)
+        {
+            IdemMark.Result(job.Kind.Name, kept[0], "");
+            if (!DryRun.Active)
+            {
+                return;
+            }
+            DryRun.Touched(job.Src, job.DlId);
+            for (int i = 0; i < kept.Count; i++)
+            {
+                DryRun.Created(job.Kind, kept[i]);
+            }
+        }
+
+        static Exception FailSaleOut(OutPart job, object conn, Exception ex, bool open, bool wrote)
+        {
+            WorkContext ctx = job.Ctx;
+            if (job.Made != null && job.Made.Count > 0)
+            {
+                CoRows.Note(ctx.Item, "涉及出库单 " + IdList(job.Made));
+            }
+            if (!wrote)
+            {
+                // MakeOutVouch 尚未写过（@@TRANCOUNT 仍可能因 ADO 延迟开事务而为 0）：不走 LostTran，按 RunAt 静默回滚并放行幂等键；
+                // 真正的自提交已由 RunIn.RequireOpen 记 SelfCommitted 并抛 504。
+                CoRows.CatchTran(conn, ctx.Item, false);
+                StockCall.Rollback(conn, open);
+                return ex;
+            }
+            BridgeException lost = StockCall.LostOf(ex, StockCall.TranGone(conn));
+            if (lost != null)
+            {
+                CoRows.Note(ctx.Item, "失败时事务已不在：" + ex.Message);
+                IdemMark.SelfCommitted(conn);
+            }
+            CoRows.CatchTran(conn, ctx.Item, open && lost == null);
+            return lost == null ? ex : (Exception)lost;
+        }
+
+        // 事务内带 UPDLOCK 重读来源行作基线并取 Floor，避免事务开始前 U8 客户端并发生成的同来源出库单混入 Made。
+        static void LockBaseline(OutPart job, object conn)
+        {
+            job.Before = OpenLines(conn, job.DlId, job.Sign, true);
+            if (job.Whole)
+            {
+                job.Want = Remaining(job.Before);
+                if (job.Want.Count == 0)
+                {
+                    throw new BridgeException(409, "state_mismatch", "没有可出库数量");
+                }
+            }
+            else
+            {
+                CheckStillOpen(job.Before, job.Want);
+            }
+            job.Floor = MaxOut(conn, job.Kind, job.DlId);
+        }
+
+        static void CheckStillOpen(Dictionary<int, decimal[]> open, Dictionary<int, decimal> want)
+        {
+            foreach (KeyValuePair<int, decimal> kv in want)
+            {
+                decimal[] have;
+                if (!open.TryGetValue(kv.Key, out have))
+                {
+                    throw new BridgeException(409, "state_mismatch", "明细行不存在");
+                }
+                if (have[2] != 0m)
+                {
+                    throw new BridgeException(409, "state_mismatch", "明细行已关闭");
+                }
+                if (kv.Value > have[0] - have[1])
+                {
+                    throw new BridgeException(409, "state_mismatch", "超过可生单数量");
+                }
+            }
+        }
+
         // 发货行主键 → {数量, 累计出库, 已关闭(1/0), 带符号的累计出库}。红字（sign −1）前两项取绝对值（SrcQty，只用于剩余数量），
         // 第 4 项是 fOutQuantity 原值，回写核对按它（OutMoved）。
         static Dictionary<int, decimal[]> OpenLines(object conn, int dlid, int sign)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, OpenLinesSql, new object[] { dlid }, 5000);
+            return OpenLines(conn, dlid, sign, false);
+        }
+
+        static Dictionary<int, decimal[]> OpenLines(object conn, int dlid, int sign, bool lockRows)
+        {
+            string sql = lockRows ? OpenLinesLockSql : OpenLinesSql;
+            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { dlid }, 5000);
             Dictionary<int, decimal[]> map = new Dictionary<int, decimal[]>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
@@ -147,9 +252,9 @@ namespace U8Co
 
         // 带 lines 时的解析与校验（source_line_id、quantity，另可带 cbatch、cposition、拆行）在 StockGenSaleBatch.ParseOut。
 
-        // 新出库单按发货行汇总的数量（请求连接，提交后读），按出库方向（OutQty）：方向与来源一致时为正。
+        // 新出库单按发货行汇总的数量（请求连接，同一事务内读），按出库方向（OutQty）：方向与来源一致时为正。
         // 在 SQL 里按来源行聚合；红字同一来源行上有方向相反的明细（wrong）即拒绝，正、负明细不能互相抵消。
-        // 聚合行数超过 MadeCap 时不据截断的数据结算，直接失败（Settle 按已知 id 补偿）。
+        // 聚合行数超过 MadeCap 时不据截断的数据结算，直接失败回滚。
         static Dictionary<int, decimal> MadeOf(object conn, List<int> ids, int sign)
         {
             Dictionary<int, decimal> made = new Dictionary<int, decimal>();
@@ -191,62 +296,9 @@ namespace U8Co
             return string.Join(",", parts.ToArray());
         }
 
-        // 自己开的事务：work 在事务里执行，成功 CommitSeen，异常回滚后原样抛出。
-        static void InTx(WorkContext ctx, StockCheck work)
-        {
-            object conn = ctx.Conn;
-            bool open = false;
-            try
-            {
-                CoTrans.Begin(conn);
-                open = true;
-                work(conn);
-                CoTrans.CommitSeen(conn);
-                open = false;
-            }
-            catch (Exception)
-            {
-                if (open)
-                {
-                    try
-                    {
-                        CoTrans.Rollback(conn);
-                    }
-                    catch (Exception)
-                    {
-                    }
-                }
-                throw;
-            }
-        }
-
-        // 事务里直接调 CO（Update、Delete），不再开事务；失败照 RunAt 的口径抛出，由外层回滚。
-        static void CallIn(WorkContext ctx, object co, StockAt at)
-        {
-            object msg0 = at.Args[at.MsgAt];
-            try
-            {
-                object ret = ComUtil.CallRef(co, at.Method, at.Args, at.Refs);
-                string err = Values.Text(at.Args[at.ErrAt]).Trim();
-                object use = at.Args[at.MsgAt] == null ? msg0 : at.Args[at.MsgAt];
-                if (!Values.Flag(ret))
-                {
-                    StockCall.Fail(ctx, err, StockMsg.Shortage(use), use);
-                }
-                if (err.Length > 0)
-                {
-                    CoRows.Note(ctx.Item, at.Method + " " + err);
-                }
-            }
-            finally
-            {
-                StockCall.ReleaseMsg(at.Args, at.MsgAt, msg0);
-                StockCall.SeenConn(ctx, ctx.Conn, at.Args, at.ConnAt);
-            }
-        }
-
         // 事务里删一张出库单，走普通删除的口径（StockCo.Delete）：9 个参数的 Delete；有货位记录时先 ClearPosition、
-        // bList=true，没有时 bList=false（StockPosGuard.ClearOnDelete 的 Before / After）。
+        // bList=true，没有时 bList=false（StockPosGuard.ClearOnDelete 的 Before / After），有货位记录时另经 BinnedDropCheck
+        // 在同一事务内核对 InvPositionSum 回退与 CurrentStock 不漂移，经 RunIn 核对事务仍在。
         static void DropIn(WorkContext ctx, object co, VoucherKind kind, int id)
         {
             object msg = Rows.NewDom();
@@ -256,10 +308,9 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
+                BinnedDropCheck.Attach(at, kind, id);
                 StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
-                at.Before(ctx.Conn);
-                CallIn(ctx, co, at);
-                at.After(ctx.Conn);
+                StockCall.RunIn(ctx, co, at);
             }
             finally
             {

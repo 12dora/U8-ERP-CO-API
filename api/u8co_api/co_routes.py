@@ -9,40 +9,53 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from u8co_api.auth import Caller, caller_key
 from u8co_api.co_access import access_note, access_of
 from u8co_api.co_call import COMPACT_QUERY, FIELDS_QUERY, View, call_route
-from u8co_api.co_dryrun import OPENAPI_FLAG, supports as dry_run_supported
+from u8co_api.co_dryrun import OPENAPI_FLAG
+from u8co_api.co_dryrun import supports as dry_run_supported
 from u8co_api.co_idem import idempotency_openapi
 from u8co_api.co_meta import META_ACTION, register_meta  # 字段元数据
 from u8co_api.co_models import CoHealthOut, ErrorBody
+from u8co_api.co_routes_accounts import (  # 测试账套维护
+    ACCOUNT_DRY_RUN_ACTIONS,
+    ACCOUNT_POST_ROUTES,
+    account_dry_run_dep,
+    register_account_gets,
+)
 from u8co_api.co_routes_ai import AI_ROUTES  # 档案名称解析、幂等结果查询
-from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定（幂等台账）
 from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单、取消制单
-from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
-from u8co_api.co_routes_view import VIEW_ROUTES  # 按显示模板读取单据
-from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
 from u8co_api.co_routes_arc_person import ARC_PERSON_ROUTES  # 人员设置 / 取消业务员
+from u8co_api.co_routes_attach import ATTACH_ROUTES  # 凭证、单据附件列表
+from u8co_api.co_routes_compat import COMPAT_ROUTES  # U8 兼容性自检
+from u8co_api.co_routes_compose import COMPOSE_ROUTES  # 复合写入（单事务多步）
 from u8co_api.co_routes_fa_change import FA_CHANGE_ROUTES  # 固定资产变动单新增
-from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 复制凭证
+from u8co_api.co_routes_gl_arc import GL_ARC_ROUTES
 from u8co_api.co_routes_gl_cash_flow import GL_CASH_FLOW_ROUTES  # 现金流量录入
+from u8co_api.co_routes_gl_copy import GL_COPY_ROUTES  # 复制凭证
 from u8co_api.co_routes_gl_net import GL_NET_ROUTES  # 凭证整理、总账选项修改（测试账套）
 from u8co_api.co_routes_gl_transfer import GL_TRANSFER_ROUTES  # 期间损益结转、自定义转账（测试账套）
 from u8co_api.co_routes_ia_estimate import IA_ESTIMATE_ROUTES  # 存货核算暂估成本录入（测试账套）
 from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制单、取消制单（测试账套）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
+from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定（幂等台账）
+from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_mgmt import MGMT_ROUTES  # 经营管理查询（多账套，经营管理权限）
 from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
 from u8co_api.co_routes_notes_read import NOTES_READ_ROUTES  # 票据读取
 from u8co_api.co_routes_notes_reg import NOTES_REG_ROUTES  # 应收票据登记、删除
 from u8co_api.co_routes_openings import OPENING_ROUTES  # 采购期初记账；应收应付期初单据
-from u8co_api.co_routes_gl_arc import GL_ARC_ROUTES
-from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限（自己的、指定操作员的）
+from u8co_api.co_routes_parity_profile import (  # 账套设置指纹与单据画像
+    PARITY_PROFILE_ROUTES_TABLE,
+    SETTINGS_FP_ACTION,
+    register_settings_fingerprint,
+)
 from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账；存货核算记账、期末处理
-from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
+from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限（自己的、指定操作员的）
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_routes_stats import register_stats  # 调用统计（GET，调用统计权限）
 from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
 from u8co_api.co_routes_tax_fix import TAX_FIX_ROUTES  # 销售发票行税额拆分修正
+from u8co_api.co_routes_view import VIEW_ROUTES  # 按显示模板读取单据
 from u8co_api.co_service import ensure_co, run_health
 from u8co_api.co_table import ROUTES, TAG_CO
 from u8co_api.deps import current_caller as _caller
@@ -80,12 +93,15 @@ POST_ROUTES = (
     + AI_ROUTES
     + IDEM_STATUS_ROUTES
     + LOOKUP_ROUTES
+    + PARITY_PROFILE_ROUTES_TABLE
     + COMPAT_ROUTES
     + IC_WRITE_ROUTES
     + MGMT_ROUTES
     + PERM_ROUTES
     + STOCK_ROUTES
     + TAX_FIX_ROUTES
+    + ACCOUNT_POST_ROUTES
+    + COMPOSE_ROUTES
 )
 def register_co_routes(app: FastAPI) -> None:
     app.router.routes.extend(_co_router().routes)
@@ -99,8 +115,9 @@ def _co_router() -> APIRouter:
     router = APIRouter(default_response_class=UnicodeJSONResponse)
     for route in POST_ROUTES:
         _add_post(router, route)
-    # 字段元数据（GET，不带账套和口令）。
+    # 字段元数据与账套设置指纹（GET，不传口令、不登录 U8）。
     register_meta(router, _ERRORS, co_slot(META_ACTION))
+    register_settings_fingerprint(router, _ERRORS, co_slot(SETTINGS_FP_ACTION))
     router.add_api_route(
         "/v1/co/health",
         co_health,
@@ -116,6 +133,7 @@ def _co_router() -> APIRouter:
         openapi_extra={ACCESS_KEY: access_of("co:health")},
     )
     register_stats(router, _ERRORS)
+    register_account_gets(router, _ERRORS, co_slot)
     router.add_api_route(
         "/v1/openapi.json",
         co_openapi,
@@ -175,6 +193,9 @@ def _co_document(title: str, version: str, openapi_version: str) -> dict:
 
 
 def _add_post(router: APIRouter, route) -> None:
+    deps = [Depends(co_slot(route.action))]
+    if route.action in ACCOUNT_DRY_RUN_ACTIONS:
+        deps.append(Depends(account_dry_run_dep))
     router.add_api_route(
         route.path,
         _endpoint(route),
@@ -187,7 +208,7 @@ def _add_post(router: APIRouter, route) -> None:
         description=route.description + "\n\n" + access_note(route.action),
         tags=[route.tag],
         operation_id=route.operation_id,
-        dependencies=[Depends(co_slot(route.action))],
+        dependencies=deps,
         openapi_extra=_openapi_extra(route),
     )
 

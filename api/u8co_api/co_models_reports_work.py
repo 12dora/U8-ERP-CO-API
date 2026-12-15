@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator, model_validat
 
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_gl import DATE, PASS, Scalar
 from u8co_api.co_models_reports import _AFTER, _NEXT, After, Word, _real_date
 
@@ -27,7 +28,7 @@ OPTIONS_DOC = op_doc("按子系统读取 U8 系统选项：选项名、标题、
 
 
 class ArapPendingVouchersIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     date_from: str | None = Field(None, pattern=DATE, description="登记日期下限 yyyy-MM-dd（含）。缺省登录月份首日；与上限相差不超过 366 天")
     date_to: str | None = Field(None, pattern=DATE, description="登记日期上限 yyyy-MM-dd（含）。缺省登录月份末日；与下限相差不超过 366 天")
     kind: Literal["bill", "process", "writeoff"] | None = Field(

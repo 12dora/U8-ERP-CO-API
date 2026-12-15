@@ -45,12 +45,13 @@ namespace U8Co
                 }
                 SaleTaxFlag.FreshAll(ctx, doms[1]);
                 SaleCalc.ForCreate(co, doms[0], doms[1], lines);
+                FillHeadOwners(ctx, doms[0], invoice, head);
                 SoSave.Stamp(ctx, sys, doms[0], card);
                 if (invoice)
                 {
                     SoDom.SetAttr(doms[0], "csource", fixedHead["csource"]);
                 }
-                id = invoice ? SoSave.SaveInvoice(ctx.Conn, co, doms, ctx.Item, out code)
+                id = invoice ? SoSave.SaveInvoice(ctx, co, doms, out code)
                     : SoSave.SaveFreeDispatch(ctx, co, doms, kind.Name, red ? ReturnCheck(ctx.Item, lines) : null, out code);
             }
             finally
@@ -70,6 +71,57 @@ namespace U8Co
             }
             card = type == "27" ? "13" : "07";
             return type == "27" ? 2 : 0;
+        }
+
+        // 无来源销售单据表头补齐（卡片 01/03/07/13 在 sa_voucherfieldconfig 中无新增缺省，直接调用属主）：
+        // 1) SaleBank.Fill 补本单位开户银行；
+        // 2) SaleCredit.ApplyDispatch / ApplyInvoice 按表头收付款协议定立账标志与信用日期。
+        static void FillHeadOwners(WorkContext ctx, object headDom, bool invoice, Dictionary<string, object> head)
+        {
+            List<object> rows = DomRows.RowsOf(headDom);
+            try
+            {
+                if (rows.Count == 0)
+                {
+                    return;
+                }
+                object row = rows[0];
+                string docDate = DocDateOf(ctx, head);
+                if (DomRows.Get(row, "ddate").Trim().Length == 0)
+                {
+                    DomRows.Set(headDom, row, "ddate", docDate);
+                }
+                SaleBank.Fill(ctx.Conn, headDom, row);
+                if (invoice)
+                {
+                    CreditSource self = new CreditSource();
+                    self.Plan = DomRows.Get(row, "cgatheringplan").Trim();
+                    self.DispDate = docDate;
+                    List<CreditSource> sources = new List<CreditSource>();
+                    sources.Add(self);
+                    SaleCredit.ApplyInvoice(ctx, headDom, row, docDate, sources);
+                    return;
+                }
+                SaleCredit.ApplyDispatch(ctx, headDom, row, docDate);
+            }
+            finally
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    ComUtil.ReleaseOne(rows[i]);
+                }
+            }
+        }
+
+        static string DocDateOf(WorkContext ctx, Dictionary<string, object> head)
+        {
+            string date = MfgReq.Text(head, "ddate");
+            if (date.Length > 0)
+            {
+                return date;
+            }
+            string login = ctx != null && ctx.Item != null && ctx.Item.Date != null ? ctx.Item.Date.Trim() : "";
+            return login.Length > 0 ? login : DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         // 退货单：请求的数量、件数是正数，写进 DOM 时取负，BodyCheck 按负数量算出负金额。

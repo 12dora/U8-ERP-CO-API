@@ -26,8 +26,80 @@ namespace U8Co
                 CoRows.Note(ctx.Item, "制单 reply year=" + Int(reply.Year) + " period=" + Int(reply.Period) + " no=" + Int(reply.No));
                 throw Unknown(plan, "U8 没有返回凭证号或返回的期间不符");
             }
+            if (plan.FixedNo && reply.No != key.No)
+            {
+                throw WrongNo(ctx, plan, reply, maker);
+            }
             key.No = reply.No;
             CoRows.Note(ctx.Item, "凭证 " + key.Text() + " " + plan.PzId + " 制单系统 " + plan.MakingSystem);
+        }
+
+        // 指定了凭证号但 U8 编到了别的号：确认目标号未写入且新号上正是本次导入的凭证（含外部业务号、日期、制单人）时删掉并 409，否则 504。
+        static BridgeException WrongNo(WorkContext ctx, VoucherPlan plan, GlReply reply, string maker)
+        {
+            CoRows.Note(ctx.Item, "制单指定号 " + Int(plan.Key.No) + " U8 返回 " + Int(reply.No));
+            GlKey actual = new GlKey();
+            actual.Year = plan.Key.Year;
+            actual.Period = plan.Key.Period;
+            actual.Sign = plan.Key.Sign;
+            actual.No = reply.No;
+            if (!DropMisplaced(ctx, plan, actual, maker))
+            {
+                return Unknown(plan, "指定凭证号 " + plan.Key.Text() + "，U8 实际返回 " + actual.Text());
+            }
+            return new BridgeException(409, "state_mismatch", "凭证号 " + plan.Key.Text() + " 已被占用或未被 U8 采纳（U8 编为 "
+                + actual.Text() + "），已删除刚生成的凭证，单据仍未制单");
+        }
+
+        static bool DropMisplaced(WorkContext ctx, VoucherPlan plan, GlKey actual, string maker)
+        {
+            object conn = ctx.Conn;
+            if (Same(conn, plan.Key, plan.Draft) || !Same(conn, actual, plan.Draft))
+            {
+                return false;
+            }
+            bool open = false;
+            try
+            {
+                CoTrans.Begin(conn);
+                open = true;
+                GlHead head = GlState.Read(conn, actual, true);
+                if (!CanDropMisplaced(head, plan.MakingSystem, plan.PzId, plan.Date, maker))
+                {
+                    throw new InvalidOperationException("凭证状态或外部业务号不符，不删除");
+                }
+                ArapVoucherBack.DeleteGl(conn, actual, plan.Seq);
+                if (GlState.Read(conn, actual, true) != null)
+                {
+                    throw new InvalidOperationException("删除后仍有残留");
+                }
+                CoTrans.CommitSeen(conn);
+                open = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                CoRows.CatchTran(conn, ctx.Item, open);
+                CoRows.Note(ctx.Item, "制单错号补偿 " + ex.Message);
+                return false;
+            }
+        }
+
+        static bool UnpostedClean(GlHead head)
+        {
+            return head != null && !head.Posted && head.Checker.Length == 0 && head.Cashier.Length == 0;
+        }
+
+        // 错号补偿只删明确属于本次导入的凭证：未记账/未审/未签、未降级为 GL、外部业务号等于本次 PzId、日期与制单人一致。
+        internal static bool CanDropMisplaced(GlHead head, string makingSystem, string pzId, string date, string maker)
+        {
+            if (!UnpostedClean(head) || string.IsNullOrEmpty(pzId) || string.Equals(makingSystem, "GL", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return string.Equals(head.OutNo, pzId, StringComparison.Ordinal)
+                && string.Equals(head.Date, date, StringComparison.Ordinal)
+                && string.Equals(head.Maker, maker, StringComparison.Ordinal);
         }
 
         // 按 AR / AP 导入被拒：确认没写进去之后改 GL 再导一次；还被拒就 409，两次的原文都带回。
@@ -35,10 +107,7 @@ namespace U8Co
         {
             string said = first.Dsc.Length > 0 ? first.Dsc : "U8 拒绝保存凭证";
             CoRows.Note(ctx.Item, "制单 " + plan.MakingSystem + " 被拒：" + Clip(said));
-            if (Written(ctx.Conn, plan))
-            {
-                throw Unknown(plan, "U8 回报失败，但总账里已有该外部业务号或新凭证");
-            }
+            CheckAfterReject(ctx.Conn, plan, said);
             plan.MakingSystem = "GL";
             GlReply reply = Transact(ctx, plan, plan.MakingSystem, maker);
             if (reply.Succeed != "0")
@@ -65,6 +134,7 @@ namespace U8Co
             source.BillType = plan.Doc.VType;
             source.BillId = plan.Doc.Code;
             source.BillDate = plan.Date;
+            source.KeepNo = add && plan.FixedNo;
             source.Operators = plan.Operators;
             string xml = GlXml.Envelope(add, plan.Key, plan.Draft, new string[] { plan.Date, maker }, null, source);
             // 预演在 Prepare 的提交处已经结束；这里再挡一道，保证不调用自提交的导入。
@@ -107,14 +177,39 @@ namespace U8Co
             return reply;
         }
 
-        // U8 回报失败时确认没写进去：外部业务号不在总账里，且本期同类别凭证号没有变大（导入器可能没写 coutno_id）。
-        static bool Written(object conn, VoucherPlan plan)
+        // U8 回报失败时确认没写进去：外部业务号不在总账里；指定号时区分本单已写（504）与他人已占号（409）；否则最大号没变。
+        static void CheckAfterReject(object conn, VoucherPlan plan, string said)
         {
             if (Rows.Scalar(conn, "select top 1 'x' from GL_accvouch where coutno_id=?", new object[] { plan.PzId }) != null)
             {
-                return true;
+                throw Unknown(plan, "U8 回报失败，但总账里已有该外部业务号或新凭证");
             }
-            return MaxNo(conn, plan.Key) != plan.MaxBefore;
+            if (plan.FixedNo)
+            {
+                int state = FixedNoState(GlState.Read(conn, plan.Key, false), plan.PzId);
+                if (state == 1)
+                {
+                    throw Unknown(plan, "U8 回报失败，但总账里已有该外部业务号或新凭证");
+                }
+                if (state == 2)
+                {
+                    throw new BridgeException(409, "state_mismatch", "凭证号 " + plan.Key.Text() + " 已被占用（" + said + "）");
+                }
+            }
+            if (MaxNo(conn, plan.Key) != plan.MaxBefore)
+            {
+                throw Unknown(plan, "U8 回报失败，但总账里已有该外部业务号或新凭证");
+            }
+        }
+
+        // 指定号首次导入被拒后判定目标号现状：0=无凭证，1=外部业务号一致（本单可能已写→504），2=他人凭证占用（→409）。
+        internal static int FixedNoState(GlHead head, string pzId)
+        {
+            if (head == null)
+            {
+                return 0;
+            }
+            return string.Equals(head.OutNo, pzId, StringComparison.Ordinal) ? 1 : 2;
         }
 
         public static int MaxNo(object conn, GlKey key)

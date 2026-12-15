@@ -12,6 +12,7 @@ namespace U8Co
     {
         const string Pz = "AR0000000000012";
         static readonly string HashA = new string('a', 64);
+        static readonly string HashB = new string('b', 64);
 
         public static void Run()
         {
@@ -24,6 +25,7 @@ namespace U8Co
             CheckEntries();
             CheckSql();
             CheckInvariant();
+            CheckRebuild();
             CheckEdited();
         }
 
@@ -56,6 +58,8 @@ namespace U8Co
         {
             string head = "\"type\":\"sale_invoice\",\"pz_id\":\"" + Pz + "\"";
             Bad("rd ap", "\"flag\":\"AP\",\"type\":\"sale_invoice\",\"pz_id\":\"AP0000000000012\"", "flag");
+            Bad("rd ap bad pz", "\"flag\":\"AP\",\"type\":\"sale_invoice\",\"pz_id\":\"x\"", "pz_id");
+            Bad("rd junk type", "\"flag\":\"AR\",\"type\":\"zzz\",\"pz_id\":\"" + Pz + "\"", "type");
             Bad("rd flag mismatch", "\"flag\":\"AR\",\"type\":\"sale_invoice\",\"pz_id\":\"AP0000000000012\"", "pz_id");
             Bad("rd no type", "\"flag\":\"AR\",\"pz_id\":\"" + Pz + "\"", "type");
             Bad("rd purchase", "\"flag\":\"AR\",\"type\":\"purchase_invoice\",\"pz_id\":\"" + Pz + "\"", "type");
@@ -67,9 +71,16 @@ namespace U8Co
             Bad("rd digest", "\"flag\":\"AR\"," + head + ",\"digest\":\"a\\u0001b\"", "digest");
             Bad("rd income key", "\"flag\":\"AR\"," + head + ",\"income_accounts\":{\"01\":\"6001\"}", "income_accounts.01");
             Bad("rd repair type", "\"flag\":\"AR\"," + head + ",\"repair\":\"yes\"", "repair");
-            Bad("rd repair digest", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"digest\":\"x\"", "repair");
-            Bad("rd repair income", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"income_accounts\":{\"1\":\"6001\"}", "repair");
-            Bad("rd repair expect", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"expect\":{\"rows_hash\":\"" + HashA + "\"}", "repair");
+            string legacy = "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect";
+            BadMsg("rd repair digest", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"digest\":\"x\"", "repair", legacy);
+            BadMsg("rd repair income", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"income_accounts\":{\"1\":\"6001\"}", "repair", legacy);
+            BadMsg("rd repair expect", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"expect\":{\"rows_hash\":\"" + HashA + "\"}", "repair", legacy);
+            Bad("rd rebuild type", "\"flag\":\"AR\"," + head + ",\"rebuild\":\"yes\"", "rebuild");
+            BadMsg("rd repair rebuild", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"rebuild\":true", "repair", "repair 不能与 rebuild 同给");
+            BadMsg("rd plain after_hash", "\"flag\":\"AR\"," + head + ",\"expect\":{\"rows_hash\":\"" + HashA + "\",\"after_hash\":\"" + HashB + "\"}",
+                "expect", "expect 只能是 {rows_hash}（预览返回的 rows_hash）");
+            Bad("rd rebuild bad after_hash", "\"flag\":\"AR\"," + head + ",\"rebuild\":true,\"expect\":{\"rows_hash\":\"" + HashA + "\",\"after_hash\":\"abc\"}",
+                "expect.after_hash");
         }
 
         static void CheckWiring()
@@ -82,6 +93,7 @@ namespace U8Co
             Expect("rd action", ArapVoucherRedoReq.Action == "arap_voucher_redo");
             string[] fields = Requests.RouteFields(Requests.ArapVoucherRedoPath);
             Expect("rd fields", fields != null && Array.IndexOf(fields, ArapVoucherRedoReq.RepairField) >= 0
+                && Array.IndexOf(fields, ArapVoucherRedoReq.RebuildField) >= 0
                 && Array.IndexOf(fields, ArapVoucherRedoReq.ExpectField) >= 0 && Array.IndexOf(fields, ArapVoucherIncome.Field) >= 0);
         }
 
@@ -197,8 +209,11 @@ namespace U8Co
             string keys = ArapVoucherRedoFind.KeySql;
             Expect("rd key sql", All(keys.Contains("cGLSign"), keys.Contains("Ap_Detail"), Marks(keys) == 2,
                 ArapVoucherRedoFind.PendingText.Length > 0));
-            string other = ArapVoucherRedoCheck.OtherTypeSql;
-            Expect("rd sale only sql", All(other.Contains("not in (N'26',N'27')"), other.Contains("Ap_Detail"), Marks(other) == 2));
+            string saleSql = ArapVoucherRedoCheck.InvoiceRowsSql("sale_invoice");
+            string purSql = ArapVoucherRedoCheck.InvoiceRowsSql("purchase_invoice");
+            Expect("rd sale only sql", All(saleSql.Contains("Ar_Detail"), saleSql.Contains("Ap_Detail"),
+                saleSql.Contains("SaleBillVouch"), Marks(saleSql) == 2,
+                purSql.Contains("Ap_Detail"), purSql.Contains("Ar_Detail"), purSql.Contains("PurBillVouch"), Marks(purSql) == 2));
             object[] ar = ArapVoucherParity.Role("AR");
             object[] none = ArapVoucherParity.Role("");
             Expect("rd roles", All((int)ar[0] == 0, (string)ar[1] == "AR", (int)ar[2] == 0, (int)ar[3] == 0, (int)none[0] == 1,
@@ -220,6 +235,96 @@ namespace U8Co
             work = Work();
             work.Plan.Controls.Clear();
             Expect("rd invariant control count", Has(ArapVoucherRedoCheck.Check(work, sums), "往来分录 0 行"));
+        }
+
+        // rebuild 模式：解析与 expect.rows_hash / after_hash 门控（dry_run 可省，正式提交必填 400，after_hash 不符 409 stale）。
+        static void CheckRebuild()
+        {
+            string head = "\"flag\":\"AR\",\"type\":\"sale_invoice\",\"pz_id\":\"" + Pz + "\"";
+            VoucherRedoAsk dryAsk = ArapVoucherRedoReq.Parse(Body(head + ",\"rebuild\":true"));
+            Expect("rd rebuild parse", dryAsk.Rebuild && !dryAsk.Repair && dryAsk.ExpectHash == null && dryAsk.ExpectAfterHash == null);
+            ArapVoucherRedoReq.CheckDry(dryAsk, true);
+            Expect("rd rebuild needs expect", BadDryField(dryAsk) == ArapVoucherRedoReq.ExpectField);
+            VoucherRedoAsk noAfter = ArapVoucherRedoReq.Parse(Body(head + ",\"rebuild\":true,\"expect\":{\"rows_hash\":\"" + HashA + "\"}"));
+            ArapVoucherRedoReq.CheckDry(noAfter, true);
+            Expect("rd rebuild needs after_hash", BadDryField(noAfter) == ArapVoucherRedoReq.ExpectField + "." + ArapVoucherRedoReq.AfterHashField);
+            VoucherRedoAsk applyAsk = ArapVoucherRedoReq.Parse(Body(head + ",\"rebuild\":true,\"expect\":{\"rows_hash\":\"" + HashA
+                + "\",\"after_hash\":\"" + HashB + "\"}"));
+            Expect("rd rebuild parse after", applyAsk.ExpectHash == HashA && applyAsk.ExpectAfterHash == HashB);
+            ArapVoucherRedoReq.CheckDry(applyAsk, false);
+            CheckRebuildAfterStale(applyAsk);
+            CheckRebuildInvariant(applyAsk);
+        }
+
+        static string BadDryField(VoucherRedoAsk ask)
+        {
+            try { ArapVoucherRedoReq.CheckDry(ask, false); return null; }
+            catch (BridgeException ex) { return ex.Status == 400 && ex.Code == "bad_request" ? ex.Field : null; }
+        }
+
+        static void CheckRebuildAfterStale(VoucherRedoAsk applyAsk)
+        {
+            RedoWork work = new RedoWork();
+            work.Ask = applyAsk;
+            work.Hash = HashA;
+            work.AfterHash = HashB;
+            ArapVoucherRedo.CheckAfterHash(work);
+            work.AfterHash = new string('c', 64);
+            bool stale = false;
+            try { ArapVoucherRedo.CheckAfterHash(work); }
+            catch (BridgeException ex)
+            {
+                stale = ex.Status == 409 && ex.Code == "state_mismatch" && ex.Detail != null
+                    && (string)ex.Detail["reason"] == "stale" && (string)ex.Detail["after_hash"] == work.AfterHash;
+            }
+            Expect("rd rebuild stale after_hash", stale);
+        }
+
+        static void CheckRebuildInvariant(VoucherRedoAsk rebuildAsk)
+        {
+            RedoWork work = UnmergedWork();
+            List<decimal[]> sums = new List<decimal[]> { new decimal[] { 100m, 13m } };
+            Expect("rd plain refuses unmerged", Has(ArapVoucherRedoCheck.Check(work, sums), "往来分录 1 行，原凭证 2 行"));
+            work.Ask = rebuildAsk;
+            Expect("rd rebuild ok unmerged", ArapVoucherRedoCheck.Check(work, sums) == null);
+            work.Before[0].Customer = "C900002";
+            Expect("rd rebuild bad before cus", Has(ArapVoucherRedoCheck.Check(work, sums), "原凭证往来分录不符"));
+            work = UnmergedWork();
+            work.Ask = rebuildAsk;
+            work.After[0].Customer = "C900002";
+            string badAfter = ArapVoucherRedoCheck.Check(work, sums);
+            Expect("rd rebuild bad after cus", badAfter != null && badAfter.StartsWith("往来分录不符（发票", StringComparison.Ordinal));
+            work = UnmergedWork();
+            work.Ask = rebuildAsk;
+            work.Before[0].Debit = 60m;
+            work.Before[1].Debit = 53m;
+            Expect("rd rebuild ok reordered", ArapVoucherRedoCheck.Check(work, sums) == null);
+        }
+
+        static RedoWork UnmergedWork()
+        {
+            RedoWork work = new RedoWork();
+            work.Before.AddRange(new RedoRow[] { Row(1, "1122", 70m, 0m, "AR", "C900001"), Row(2, "1122", 43m, 0m, "AR", "C900001"),
+                Row(3, "6001", 0m, 62m, "", ""), Row(4, "6001", 0m, 38m, "", ""), Row(5, "2221", 0m, 8m, "", ""), Row(6, "2221", 0m, 5m, "", "") });
+            work.After.AddRange(new RedoRow[] { Row(1, "1122", 113m, 0m, "", "C900001"), Row(2, "6001", 0m, 100m, "", ""), Row(3, "2221", 0m, 13m, "", "") });
+            VoucherPlan plan = new VoucherPlan();
+            VoucherDoc doc = new VoucherDoc { Id = 1, Code = "SV001", VType = "26" };
+            doc.Rows.Add(DetailRow("11", 70m));
+            doc.Rows.Add(DetailRow("12", 43m));
+            plan.Docs.Add(doc);
+            plan.Doc = doc;
+            plan.Bills = new List<int> { 0, 0, 0 };
+            plan.Controlled.Add(1);
+            plan.Controls[1] = "AR";
+            plan.Income.Add(Income(2));
+            work.Plan = plan;
+            return work;
+        }
+
+        static Dictionary<string, object> DetailRow(string aid, decimal dm)
+        {
+            return new Dictionary<string, object> { { "aid", aid }, { "dm", dm.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                { "cCode", "1122" }, { "cDwCode", "C900001" } };
         }
 
         static void CheckEdited()
@@ -369,13 +474,19 @@ namespace U8Co
 
         static void Bad(string name, string fields, string field)
         {
+            BadMsg(name, fields, field, null);
+        }
+
+        static void BadMsg(string name, string fields, string field, string exact)
+        {
             try
             {
                 ArapVoucherRedoReq.Parse(Body(fields));
             }
             catch (BridgeException ex)
             {
-                Expect(name + " (" + ex.Field + ")", ex.Status == 400 && ex.Code == "bad_request" && ex.Field == field);
+                Expect(name + " (" + ex.Field + ")", ex.Status == 400 && ex.Code == "bad_request" && ex.Field == field
+                    && (exact == null || ex.Message == exact));
                 return;
             }
             throw new InvalidOperationException(name);

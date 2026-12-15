@@ -6,9 +6,9 @@ import math
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
-from u8co_api.errors import rate_limited
+from u8co_api.errors import bad_request, rate_limited
 
 # 超的是并发上限（或算不出窗口）时，Retry-After 给这个秒数。
 RETRY_DEFAULT = 5
@@ -40,6 +40,12 @@ class Limit:
             self._hits[key] = hits
             self._inflight[key] = inflight + 1
             return True
+
+    def charge(self, key: str, extra: int) -> None:
+        """补扣额外次数（N 步复合写入在 slot 已扣 1 次基础上补扣 N-1 次）；总步数超 rpm 抛不可重试 400，窗口满抛 429。"""
+        if extra <= 0:
+            return
+        charge_all([(self, key)], extra + 1)
 
     def release(self, key: str) -> None:
         with self._lock:
@@ -85,3 +91,45 @@ class Limit:
             yield
         finally:
             self.release(key)
+
+
+def charge_all(targets: list[tuple[Limit, str]], count: int) -> None:
+    """对多把限流器原子补扣 N-1 次：先核对 count<=rpm（否则不可重试 400），再统一检查窗口，全部通过才一起记账。"""
+    extra = count - 1
+    if extra <= 0:
+        return
+    for limiter, _ in targets:
+        if count > limiter.rpm:
+            raise bad_request(f"复合写入步骤数（{count}）超过每分钟调用频率上限（{limiter.rpm}）", field="steps")
+    with ExitStack() as stack:
+        _lock_distinct(stack, targets)
+        pending: list[tuple[Limit, str, deque[float], float]] = []
+        for limiter, key in targets:
+            now = limiter._clock()
+            limiter._sweep(now)
+            hits = limiter._hits.get(key) or deque()
+            limiter._expire(hits, now)
+            if len(hits) + extra > limiter.rpm:
+                error = rate_limited()
+                error.retry_after = _charge_wait(hits, extra, limiter, now)
+                raise error
+            pending.append((limiter, key, hits, now))
+        for limiter, key, hits, now in pending:
+            hits.extend([now] * extra)
+            limiter._hits[key] = hits
+
+
+def _lock_distinct(stack: ExitStack, targets: list[tuple[Limit, str]]) -> None:
+    seen: set[int] = set()
+    for limiter, _ in targets:
+        lock_id = id(limiter._lock)
+        if lock_id not in seen:
+            seen.add(lock_id)
+            stack.enter_context(limiter._lock)
+
+
+def _charge_wait(hits: deque[float], extra: int, limiter: Limit, now: float) -> int:
+    if not hits:
+        return RETRY_DEFAULT
+    idx = min(max(0, len(hits) + extra - limiter.rpm - 1), len(hits) - 1)
+    return max(1, math.ceil(hits[idx] + limiter.window - now))

@@ -84,28 +84,29 @@ function Get-SqlResources {
     return @($items | Sort-Object Name)
 }
 
-# res 下的 .txt（兼容性自检的引用清单 res/compat-refs.txt，由 scripts/gen-compat-refs.py 生成）同样作为清单资源嵌入，
-# 逻辑名 res/<文件名>.txt。只认 res 下一层、扩展名小写 .txt，与 sql 的规则分开。
+# res 下的 .txt（兼容性引用清单 res/compat-refs.txt）与 .json（如模块权限选项表 res/perm-module-options.json、账套复制结构定义 res/account-copy.json）作为清单资源嵌入，
+# 逻辑名 res/<文件名>.<扩展名>。只认 res 下一层、扩展名小写 .txt 或 .json，与 sql 的规则分开。
 function Get-TextResources {
     $dir = Join-Path $here "res"
     if (-not (Test-Path -LiteralPath $dir)) {
         throw "缺少 res 目录"
     }
     $root = [System.IO.Path]::GetFullPath($here).TrimEnd("\") + "\"
+    $exts = @(".txt", ".json")
     $items = @()
-    foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -eq ".txt" })) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -in $exts })) {
         $full = Assert-UnderStaging $file.FullName
         if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "资源文件不在 bridge 目录下: $full"
         }
         $name = $full.Substring($root.Length).Replace("\", "/")
-        if ($name.Split("/").Count -ne 2 -or $file.Extension -cne ".txt" -or $full.Contains(",")) {
-            throw "资源文件只能放在 res\ 下一层、扩展名小写 .txt、路径不含逗号: $full"
+        if ($name.Split("/").Count -ne 2 -or ($file.Extension -cnotin $exts) -or $full.Contains(",")) {
+            throw "资源文件只能放在 res\ 下一层、扩展名小写 .txt 或 .json、路径不含逗号: $full"
         }
         $items += [pscustomobject]@{ Path = $full; Name = $name }
     }
     if ($items.Count -eq 0) {
-        throw "res 下没有 .txt"
+        throw "res 下没有 .txt 或 .json"
     }
     return @($items | Sort-Object Name)
 }

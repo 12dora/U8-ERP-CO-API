@@ -43,7 +43,7 @@ namespace U8Co
         static ApiResult Run(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
             ChangeAsk change)
         {
-            SaleEditPlan plan = Prepare(ctx.Conn, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0],
+            SaleEditPlan plan = Prepare(ctx, kind, id, head ?? new Dictionary<string, object>(), lines ?? new object[0],
                 change);
             if (plan.NoOp)
             {
@@ -116,9 +116,10 @@ namespace U8Co
             return "";
         }
 
-        static SaleEditPlan Prepare(object conn, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
+        static SaleEditPlan Prepare(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines,
             ChangeAsk change)
         {
+            object conn = ctx.Conn;
             if (head.Count == 0 && lines.Length == 0)
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
@@ -142,6 +143,8 @@ namespace U8Co
             Dictionary<string, object> extra = SplitExtra(kind, clean, change);
             plan.Head = Texts(clean);
             Dictionary<string, object> snap = Gate(conn, plan);
+            // 改日期：原日期、新日期所在月份的销售管理都须未结账（SalePeriodGate，U8 不查）。
+            SalePeriodGate.RefuseMove(conn, ctx.Item.Acc, DocMonthDates.ById(conn, kind.Name, id), SalePeriodGate.HeadDate(plan.Head), "head.ddate");
             plan.Code = CoRows.Col(snap, "code");
             CodeKeep.Gate(conn, plan.Keep);
             plan.Pins = PinsOf(conn, plan, extra, lines.Length);

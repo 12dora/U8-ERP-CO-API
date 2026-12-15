@@ -299,7 +299,6 @@ namespace U8Co
         }
 
         // 原子路由提交了不止一次且最后没有成功：executed 改回 claimed（indeterminate）；成功则保持。
-        // 销售出库单生单（生成 → 调整 / 撤回）按自提交处理：先占 claimed，提交过就不放掉（撤回成功的 409、撤回失败的 504、中途中断都一样）。
         static void CheckMultiCommit(IdemFakeLedger fake)
         {
             fake.Tran = 1;
@@ -325,32 +324,36 @@ namespace U8Co
             CheckSaleOutGenerate(fake);
         }
 
+        // 销售出库单生单现为单个 CoTrans 事务（原子路由）：提交前拒绝不留行，单次提交同事务记 executed。
         static void CheckSaleOutGenerate(IdemFakeLedger fake)
         {
-            Expect("sale out generate multi tran", !IdemMark.AtomicRoute(Item("k", "sale_out", "generate")));
+            Expect("sale out generate atomic", IdemMark.AtomicRoute(Item("k", "sale_out", "generate")));
             Expect("dispatch generate atomic", IdemMark.AtomicRoute(Item("k", "dispatch", "generate")));
-            string[] codes = new string[] { "u8_rejected", "outcome_unknown" };
-            int[] statuses = new int[] { 409, 504 };
-            for (int i = 0; i < codes.Length; i++)
-            {
-                string key = "so-gen-" + codes[i];
-                IdemMarkState s = IdemMark.Start(Conn, Item(key, "sale_out", "generate"));
-                IdemMark.AtCommit(Conn);
-                ExpectAll("step 1 no executed " + codes[i], s.Claimed, fake.StateOf(key) == IdemMark.ClaimedState);
-                IdemMark.After(Conn, s, statuses[i], codes[i], null);
-                Expect("step 2 failed keeps claim " + codes[i], fake.StateOf(key) == IdemMark.ClaimedState);
-                IdemMark.End();
-            }
-            // 第 1 步提交后中断（After 没有跑）：claimed 留着（indeterminate），不是 executed。
-            IdemMark.Start(Conn, Item("so-gen-crash", "sale_out", "generate"));
-            IdemMark.AtCommit(Conn);
+            IdemMarkState fail = IdemMark.Start(Conn, Item("so-gen-fail", "sale_out", "generate"));
+            Expect("no pre-claim", !fail.Claimed && fail.Atomic && fake.StateOf("so-gen-fail") == null);
+            IdemMark.After(Conn, fail, 409, "u8_rejected", null);
+            Expect("rolled back leaves none", fake.StateOf("so-gen-fail") == null);
             IdemMark.End();
-            Expect("crash keeps claim", fake.StateOf("so-gen-crash") == IdemMark.ClaimedState);
             IdemMarkState ok = IdemMark.Start(Conn, Item("so-gen-ok", "sale_out", "generate"));
             IdemMark.AtCommit(Conn);
-            IdemMark.AtCommit(Conn);
             IdemMark.After(Conn, ok, 200, null, null);
-            Expect("settled nonatomic", fake.StateOf("so-gen-ok") == IdemMark.NonAtomic);
+            Expect("settled executed", fake.StateOf("so-gen-ok") == IdemMark.Executed);
+            IdemMark.End();
+            // 提交钩子因台账封存回滚（Aborted=true）：LostOf 必须原样透传 409 key_fenced，不改报 504，也不写 nonatomic。
+            IdemMarkState fenced = IdemMark.Start(Conn, Item("so-gen-fenced", "sale_out", "generate"));
+            fake.Put(Conn, FenceRow("so-gen-fenced"));
+            BridgeException caught = null;
+            try
+            {
+                IdemMark.AtCommit(Conn);
+            }
+            catch (BridgeException ex)
+            {
+                caught = ex;
+            }
+            Expect("fenced aborted", caught != null && caught.Code == "key_fenced" && fenced.Aborted);
+            Expect("aborted passes through LostOf", StockCall.LostOf(caught, true) == null);
+            Expect("fenced stays fenced", fake.StateOf("so-gen-fenced") == IdemMark.Fenced);
             IdemMark.End();
         }
 

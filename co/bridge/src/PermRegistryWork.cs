@@ -11,9 +11,9 @@ namespace U8Co
         static PermRule[] WorkReportRules()
         {
             List<PermRule> rules = new List<PermRule>();
-            rules.Add(R("report:" + ReportsArapPendReq.Name + ":ar", "应收生成凭证列表查询", A("AR0402"),
+            rules.Add(RM(PermModuleOptions.AR, "report:" + ReportsArapPendReq.Name + ":ar", "应收生成凭证列表查询", A("AR0402"),
                 WriteoffObjs(PermObj.Customer)));
-            rules.Add(R("report:" + ReportsArapPendReq.Name + ":ap", "应付生成凭证列表查询", A("AP0402"),
+            rules.Add(RM(PermModuleOptions.AP, "report:" + ReportsArapPendReq.Name + ":ap", "应付生成凭证列表查询", A("AP0402"),
                 WriteoffObjs(PermObj.Vendor)));
             foreach (string[] one in ReportsOptionsReq.Systems)
             {

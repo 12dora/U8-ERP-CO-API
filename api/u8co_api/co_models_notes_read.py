@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field, StrictInt, model_validator
 from u8co_api.co_models import _ID_MAX, CoAuth
 from u8co_api.co_models_gl import PASS, Scalar
 
+# 与 u8co_kinds.NOTE_KINDS 同一名单（API 一侧镜像，夹具 co/client/tests/fixtures/arap_sets.json）。
 NoteType = Literal["ar_note", "ap_note"]
-NOTE_TYPES = ("ar_note", "ap_note")
 NoteCode = Annotated[str, Field(pattern=r"^[^\x00-\x1f\x7f-\x9f]{1,60}$")]
 
 NOTE_GET_SUMMARY = "读取票据"

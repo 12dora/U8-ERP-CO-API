@@ -21,7 +21,8 @@ namespace U8Co
         const int AdParamInput = 1;
         const int AdUseClient = 3;
         const int AdOpenStatic = 3;
-        const int AdLockReadOnly = 1;
+        internal const int AdLockReadOnly = 1;
+        internal const int AdLockBatchOptimistic = 4;
         const int AdPersistXml = 1;
 
         public static object Open(string connectionString)
@@ -56,7 +57,7 @@ namespace U8Co
 
         public static void Close(object conn)
         {
-            if (conn == null)
+            if (conn == null || Compose.IsSharedConn(conn))
             {
                 return;
             }
@@ -81,7 +82,7 @@ namespace U8Co
             string card = saleOrder ? "17" : "01";
             string fields;
             string join;
-            ReadExtend(conn, card, out fields, out join);
+            ReadExtend(conn, card, "T", out fields, out join);
             if (saleOrder)
             {
                 return "select '' as editprop, saleorderq.* " + fields
@@ -95,13 +96,18 @@ namespace U8Co
 
         public static object LoadDom(object conn, string sql, int id)
         {
+            return LoadDom(conn, sql, new QueryArg[] { QueryArg.Int("id", id) }, AdLockReadOnly, true);
+        }
+
+        internal static object LoadDom(object conn, string sql, QueryArg[] args, int lockType, bool requireRow)
+        {
             object cmd = null;
             object rs = null;
             object dom = null;
             try
             {
-                rs = OpenQuery(conn, sql, Arg("id", id, AdInteger, 4), out cmd);
-                if (Eof(rs))
+                rs = OpenQuery(conn, sql, args, lockType, out cmd);
+                if (requireRow && Eof(rs))
                 {
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
@@ -224,21 +230,22 @@ namespace U8Co
             return head;
         }
 
-        static void ReadExtend(object conn, string card, out string fields, out string join)
+        internal static void ReadExtend(object conn, string card, string side, out string fields, out string join)
         {
             object cmd = null;
             object rs = null;
             StringBuilder fieldBuf = new StringBuilder();
             StringBuilder joinBuf = new StringBuilder();
             string sql = "select cextendfield, cextendjoin from voucherextendinfo with(nolock) "
-                + "where cardnumber=? and cextendtype='T' and bextend='2'";
+                + "where cardnumber=? and cextendtype=? and bextend='2'";
+            QueryArg[] args = new QueryArg[] { QueryArg.Text("card", card, 10), QueryArg.Text("side", side, 4) };
             try
             {
-                rs = OpenQuery(conn, sql, Arg("card", card, AdVarWChar, 10), out cmd);
+                rs = OpenQuery(conn, sql, args, AdLockReadOnly, out cmd);
                 while (!Eof(rs))
                 {
-                    AppendPart(fieldBuf, Safe(Values.Text(Field(rs, "cextendfield"))), true);
-                    AppendPart(joinBuf, Safe(Values.Text(Field(rs, "cextendjoin"))), false);
+                    AppendPart(fieldBuf, SafeExtend(Values.Text(Field(rs, "cextendfield"))), true);
+                    AppendPart(joinBuf, SafeExtend(Values.Text(Field(rs, "cextendjoin"))), false);
                     ComUtil.Call(rs, "MoveNext", new object[0]);
                 }
             }
@@ -268,8 +275,8 @@ namespace U8Co
             buf.Append(text);
         }
 
-        // 扩展片段来自账套表，不是请求文本，但仍拒绝注释和分号，避免被拼进审核 SQL。
-        static string Safe(string text)
+        // 扩展片段来自账套表，不是请求文本，但仍拒绝注释和分号，避免被拼进 SQL。
+        internal static string SafeExtend(string text)
         {
             string trimmed = text == null ? "" : text.Trim();
             if (trimmed.Length == 0)
@@ -300,12 +307,22 @@ namespace U8Co
             }
         }
 
-        sealed class QueryArg
+        internal sealed class QueryArg
         {
             public string Name;
             public object Value;
             public int AdoType;
             public int Size;
+
+            public static QueryArg Int(string name, int value)
+            {
+                return Arg(name, value, AdInteger, 4);
+            }
+
+            public static QueryArg Text(string name, string value, int size)
+            {
+                return Arg(name, value, AdVarWChar, size);
+            }
         }
 
         static QueryArg Arg(string name, object value, int adoType, int size)
@@ -320,6 +337,11 @@ namespace U8Co
 
         static object OpenQuery(object conn, string sql, QueryArg arg, out object cmd)
         {
+            return OpenQuery(conn, sql, new QueryArg[] { arg }, AdLockReadOnly, out cmd);
+        }
+
+        static object OpenQuery(object conn, string sql, QueryArg[] args, int lockType, out object cmd)
+        {
             cmd = null;
             cmd = ComUtil.Create("ADODB.Command");
             if (cmd == null)
@@ -332,19 +354,22 @@ namespace U8Co
                 ComUtil.Set(cmd, "ActiveConnection", conn);
                 ComUtil.Set(cmd, "CommandText", sql);
                 ComUtil.Set(cmd, "CommandTimeout", 45);
-                AppendParam(cmd, arg.Name, arg.AdoType, arg.Size, arg.Value);
+                for (int i = 0; args != null && i < args.Length; i++)
+                {
+                    AppendParam(cmd, args[i].Name, args[i].AdoType, args[i].Size, args[i].Value);
+                }
                 rs = ComUtil.Create("ADODB.Recordset");
                 if (rs == null)
                 {
                     throw new BridgeException(503, "com_unavailable", "ADODB 未注册");
                 }
                 ComUtil.Set(rs, "CursorLocation", AdUseClient);
-                ComUtil.Call(rs, "Open", new object[] { cmd, Type.Missing, AdOpenStatic, AdLockReadOnly, -1 });
+                ComUtil.Call(rs, "Open", new object[] { cmd, Type.Missing, AdOpenStatic, lockType, -1 });
                 return rs;
             }
             catch
             {
-                ComUtil.Final(rs);
+                CloseRs(rs);
                 ComUtil.Final(cmd);
                 cmd = null;
                 throw;

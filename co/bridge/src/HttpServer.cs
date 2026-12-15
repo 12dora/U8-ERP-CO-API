@@ -186,13 +186,33 @@ namespace U8Co
             {
                 throw new BridgeException(503, "stopping", "服务正在停止");
             }
-            byte[] body = Json.ReadBody(ctx.Request);
+            byte[] body = method == "GET" ? new byte[0] : Json.ReadBody(ctx.Request);
             RequireAuth(ctx, draft, method, body);
+            if (method == "GET")
+            {
+                ServeGet(ctx, draft);
+                return;
+            }
             if (method != "POST")
             {
                 throw new BridgeException(400, "bad_request", "方法不允许");
             }
             Dispatch(ctx, draft, body);
+        }
+
+        void ServeGet(HttpListenerContext ctx, AuditDraft draft)
+        {
+            if (draft.Path == SettingsFingerprintRoute.Path)
+            {
+                SettingsFingerprintRoute.ServeGet(_cfg, ctx, draft);
+                return;
+            }
+            if (AccountOpsRoute.OwnsGet(draft.Path))
+            {
+                AccountOpsRoute.ServeGet(_cfg, ctx, draft);
+                return;
+            }
+            throw new BridgeException(400, "bad_request", "方法不允许");
         }
 
         void Dispatch(HttpListenerContext ctx, AuditDraft draft, byte[] body)
@@ -207,6 +227,12 @@ namespace U8Co
             if (draft.Path == CompatRoute.StatusPath)
             {
                 CompatRoute.ServeStatus(_cfg, ctx, draft, body);
+                return;
+            }
+            // 账套维护（独立维护类）：复用 AccConnStore 的 U8 数据库连接，不登录 U8 操作员、不进 STA 队列。
+            if (AccountOpsRoute.OwnsPost(draft.Path))
+            {
+                AccountOpsRoute.ServePost(_cfg, ctx, draft, body);
                 return;
             }
             WorkItem item = Requests.ForPath(_cfg, draft.Path, body, draft);
@@ -261,17 +287,39 @@ namespace U8Co
             string sig = Header(ctx, "X-U8co-Sig");
             AuthAttempt attempt = new AuthAttempt();
             attempt.Method = method;
-            attempt.Path = draft.Path;
+            attempt.Path = string.IsNullOrEmpty(ctx.Request.RawUrl) ? draft.Path : ctx.Request.RawUrl;
             attempt.Ts = ts;
             attempt.Nonce = nonce;
             attempt.Sig = sig;
             attempt.Body = body;
             attempt.Ip = draft.Ip;
             attempt.Now = Auth.UnixNow();
-            if (!Auth.Allow(_cfg, attempt))
+            bool allowed = IsAccountOpsPath(method, draft.Path)
+                ? AllowAccountOps(attempt)
+                : Auth.Allow(_cfg, attempt);
+            if (!allowed)
             {
                 throw new BridgeException(401, "unauthorized", "");
             }
+        }
+
+        static bool IsAccountOpsPath(string method, string path)
+        {
+            return (method == "GET" && AccountOpsRoute.OwnsGet(path))
+                || (method == "POST" && AccountOpsRoute.OwnsPost(path));
+        }
+
+        bool AllowAccountOps(AuthAttempt attempt)
+        {
+            AccountOpsConfig ops = _cfg.AccountOps;
+            if (ops == null || !ops.Enabled || ops.MacKey == null)
+            {
+                return false;
+            }
+            string[] clients = (ops.AllowedClients != null && ops.AllowedClients.Length > 0)
+                ? ops.AllowedClients
+                : _cfg.AllowedClients;
+            return Auth.AllowWith(ops.MacKey, clients, attempt);
         }
 
         static string Header(HttpListenerContext ctx, string name)

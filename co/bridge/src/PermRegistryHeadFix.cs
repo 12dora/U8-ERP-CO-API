@@ -9,7 +9,7 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(VoucherHeadFix.RuleKey, "发货单表头修正", A("SA03020113"),
+                RM(PermModuleOptions.SA, VoucherHeadFix.RuleKey, "发货单表头修正", A("SA03020113"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"))
             };

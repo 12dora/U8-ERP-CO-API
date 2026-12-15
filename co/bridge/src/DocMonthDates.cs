@@ -16,14 +16,20 @@ namespace U8Co
             "purchase_invoice", "ap_payment", "ap_bill", "ap_refund"
         };
 
-        // 凭证重做：凭证引用的销售发票（与 ArapVoucherRedoCheck.BillsSql 同一口径）的主键和单据日期，按往来分录顺序。
-        // 自检核对：RedoWhere 是 BillsSql 的条件原文，RedoJoin 与 InvoiceIdSql 的单号、类型两列相同，26 / 27 同 InvoiceIds。
+        // 凭证重做与取消制单连带弃审：凭证引用的销售 / 采购发票（与 ArapVoucherRedoCheck.InvoiceRowsSql 同一口径）的主键和单据日期，
+        // 按往来分录顺序。
         internal const string RedoWhere = "d.cPZid=? and d.cFlag=N'AR' and d.cProcStyle=d.cVouchType";
         internal const string RedoJoin = "s.cSBVCode=d.cVouchID and s.cVouchType=d.cVouchType";
         internal const string RedoSql = "select convert(varchar(20), s.SBVID) as i, convert(varchar(10), s.dDate, 23) as d"
             + " from Ar_Detail d join SaleBillVouch s on " + RedoJoin
             + " where " + RedoWhere + " and d.cVouchType in (N'26',N'27')"
             + " group by s.SBVID, s.dDate order by min(isnull(d.ino_id,0)), s.SBVID";
+        internal const string PurWhere = "d.cPZid=? and d.cFlag=N'AP' and d.cProcStyle=d.cVouchType";
+        internal const string PurJoin = "p.cPBVCode=d.cVouchID and p.cPBVBillType=d.cVouchType";
+        internal const string PurSql = "select convert(varchar(20), p.PBVID) as i, convert(varchar(10), p.dPBVDate, 23) as d"
+            + " from Ap_Detail d join PurBillVouch p on " + PurJoin
+            + " where " + PurWhere + " and d.cVouchType in (N'01',N'02')"
+            + " group by p.PBVID, p.dPBVDate order by min(isnull(d.ino_id,0)), p.PBVID";
 
         // {表头表, 日期列, 主键列}；不在名单或列表元数据缺列时为 null。
         public static string[] Meta(string type)
@@ -87,11 +93,32 @@ namespace U8Co
             return value == null || (text != null && text.Trim().Length == 0);
         }
 
+        // 凭证引用的发票 SQL（销售发票 / 采购发票）；其余类型为 null。
+        internal static string VoucherSourcesSql(string type)
+        {
+            if (type == "sale_invoice")
+            {
+                return RedoSql;
+            }
+            return type == "purchase_invoice" ? PurSql : null;
+        }
+
         // 凭证重做引用的销售发票：{主键, 日期} 按往来分录顺序；查不到为空表（由处理函数照常报错）。
         public static List<KeyValuePair<int, string>> RedoSources(object conn, string pzId)
         {
+            return VoucherSources(conn, "sale_invoice", pzId);
+        }
+
+        // 凭证引用的来源发票（销售 / 采购）：{主键, 日期} 按往来分录顺序；查不到为空表（由处理函数照常报错）。
+        public static List<KeyValuePair<int, string>> VoucherSources(object conn, string type, string pzId)
+        {
             List<KeyValuePair<int, string>> found = new List<KeyValuePair<int, string>>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, RedoSql, new object[] { pzId }, ArapVoucherReq.MergeMax + 1))
+            string sql = VoucherSourcesSql(type);
+            if (sql == null)
+            {
+                return found;
+            }
+            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { pzId }, ArapVoucherRedoCheck.SourceLimit + 1))
             {
                 found.Add(new KeyValuePair<int, string>(CoRows.AsId(CoRows.Col(row, "i")), Day(CoRows.Col(row, "d"))));
             }

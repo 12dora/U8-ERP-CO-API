@@ -9,9 +9,9 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(VoucherChange.RuleKey("dispatch"), "发货单变更", A("SA03020113"), DispatchObjs()),
-                R(VoucherChange.RuleKey("sale_order"), "销售订单变更", A(SoChange), SaleOrderObjs()),
-                R(VoucherChange.RuleKey("purchase_order"), "采购订单变更", A("PU0306"),
+                RM(PermModuleOptions.SA, VoucherChange.RuleKey("dispatch"), "发货单变更", A("SA03020113"), DispatchObjs()),
+                RM(PermModuleOptions.SA, VoucherChange.RuleKey("sale_order"), "销售订单变更", A(SoChange), SaleOrderObjs()),
+                RM(PermModuleOptions.PU, VoucherChange.RuleKey("purchase_order"), "采购订单变更", A("PU0306"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PO_Podetails", "POID", "POID", "cInvCode"))

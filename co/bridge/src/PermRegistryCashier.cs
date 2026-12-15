@@ -15,9 +15,9 @@ namespace U8Co
             };
             return new PermRule[]
             {
-                R("report:bank_diary", "银行日记账", A("GL040301"), objs),
-                R("report:cash_diary", "现金日记账", A("GL040101"), objs),
-                R("report:funds_daily", "资金日报", A("GL040501"), objs)
+                RM(PermModuleOptions.GL, "report:bank_diary", "银行日记账", A("GL040301"), objs),
+                RM(PermModuleOptions.GL, "report:cash_diary", "现金日记账", A("GL040101"), objs),
+                RM(PermModuleOptions.GL, "report:funds_daily", "资金日报", A("GL040501"), objs)
             };
         }
     }

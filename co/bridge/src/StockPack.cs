@@ -33,8 +33,5 @@ namespace U8Co
         public int ConnAt;
         public StockCheck Before;
         public StockCheck After;
-        // 预演（DryRun.Active）时在 After 之后、提交之前调用（同一连接同一事务），登记新单 / 来源单。
-        // 为空时按方法名走缺省（StockCall.DryAt：Insert 登记新主键，12 参 Verify 登记生成的 08/09）。
-        public StockCheck Dry;
     }
 }

@@ -261,7 +261,7 @@ namespace U8Co
             }
         }
 
-        // 表头照第一张来源发货单的参照视图抄（多张来源已核过同一客户、币种、汇率、税率、业务类型，SaleGenInvPlan）；
+        // 表头照第一张蓝字来源发货单的参照视图抄（多张来源已核过同一客户、币种、汇率、税率、业务类型，SaleGenInvPlan）；
         // 表体每行照它自己的发货行参照视图抄，cdlcode / cbdlcode 写该行所属发货单的单号。
         static ApiResult BuildInvoice(WorkContext ctx, VoucherKind kind, InvSource[] sources, Dictionary<string, object> head,
             InvHead want, ShipLine[] plan)
@@ -271,18 +271,22 @@ namespace U8Co
             object co = null;
             object[] doms = new object[2];
             int sourceId = sources[0].Id;
+            int headId = want.HeadSourceId > 0 ? want.HeadSourceId : sourceId;
             try
             {
                 // 表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN：保存前按列目录校验，保存后同一事务补写并回读（SalePins）。
                 SalePins pins = SalePins.ForInvoice(ctx.Conn, LoginDate(ctx), head, PinLines(plan));
                 want.Pins = pins;
-                srcHead = LoadRef(ctx.Conn, InvRefHead, sourceId, "参照视图没有该发货单");
+                srcHead = LoadRef(ctx.Conn, InvRefHead, headId, "参照视图没有该发货单");
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, want.Vt, out sys, out co);
                 SoDom.Templates(co, ctx.Conn, want.Card, ctx.Item, doms);
                 FillInvHead(ctx, sys, doms, srcHead, head, want);
                 FillInvLines(ctx, co, doms, want, plan);
+                CheckDomNetSum(plan);
+                SaleOutLink.PinHead(doms[0], OneRow(doms[0]), pins.Outs);
+                MixedSaveHooks(ctx.Item, plan, out pins.BeforeSave, out pins.AfterSave);
                 string code;
-                int id = SoSave.SaveInvoice(ctx.Conn, co, doms, ctx.Item, pins, out code);
+                int id = SoSave.SaveInvoice(ctx, co, doms, pins, out code);
                 ApiResult result = AfterSave(ctx, kind, id, code, Echo("dispatch", sourceId));
                 return WithSources(ctx.Item, result, sources);
             }
@@ -312,12 +316,17 @@ namespace U8Co
             {
                 dlCode = DomRows.Get(srcRows[0], "cdlcode").Trim();
             }
-            DomRows.CopyInto(doms[0], row, srcRows[0], InvHeadSkip);
+            DomRows.CopyInto(doms[0], row, srcRows[0],
+                SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteInvoiceFromDispatch, true, InvHeadSkip));
             ApplyFields(doms[0], row, head, true, false, want.Pins);
-            if (TextOf(head, "ddate").Length == 0)
+            string invDate = TextOf(head, "ddate");
+            if (invDate.Length == 0)
             {
-                DomRows.Set(doms[0], row, "ddate", LoginDate(ctx));
+                invDate = LoginDate(ctx);
+                DomRows.Set(doms[0], row, "ddate", invDate);
             }
+            SaleCredit.ApplyInvoice(ctx, doms[0], row, invDate, want.Credit);
+            SaleBank.Fill(ctx.Conn, doms[0], row);
             SoSave.Stamp(ctx, sys, doms[0], want.Card);
             want.DlCode = dlCode;
             want.SoCode = soCode;
@@ -368,7 +377,8 @@ namespace U8Co
                 }
                 object dst = DomRows.AddRow(doms[1]);
                 int at = DomRows.RowsOf(doms[1]).Count - 1;
-                DomRows.CopyInto(doms[1], dst, srcRows[0], InvBodySkip);
+                DomRows.CopyInto(doms[1], dst, srcRows[0],
+                    SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteInvoiceFromDispatch, false, InvBodySkip));
                 Scale(doms[1], dst, line.Qty);
                 SaleTaxFlag.Keep(ctx, doms[1], dst);
                 string msg = SaleCalc.Check(co, doms[0], doms[1], dst, "iquantity", false);
@@ -378,6 +388,7 @@ namespace U8Co
                 }
                 ApplySum(ctx, co, doms, dst, line);
                 object row = At(doms[1], at);
+                line.FinalSum = Dec(DomRows.Get(row, "isum"));
                 // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）；isum 已由 ApplySum 交 U8 计算，不再覆盖。
                 ApplyFields(doms[1], row, InvLineDom(line.Fields), false);
                 DomRows.Set(doms[1], row, "idlsid", line.LineId.ToString(CultureInfo.InvariantCulture));
@@ -389,11 +400,21 @@ namespace U8Co
                 }
                 DomRows.Set(doms[1], row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
                 DomRows.Set(doms[1], row, "editprop", "A");
+                LinkOut(ctx, doms[1], row, want, line);
             }
             finally
             {
                 ComUtil.Final(src);
             }
+        }
+
+        // 发货 / 退货行已有同方向销售出库行时关联（SaleOutLink）；没有或剩余不够时显式清空 isaleoutid / cbsaleout（不留 U8 从退货单抄来的原蓝字出库行）。
+        static void LinkOut(WorkContext ctx, object dom, object row, InvHead want, ShipLine line)
+        {
+            OutLink link = SaleOutLink.Find(ctx.Conn, line.LineId, line.Qty);
+            SaleOutLink.ApplyLine(dom, row, link);
+            // 没关联的行也占位（null），表头 csaleout 只认第一行的出库单。
+            want.Pins.Outs.Add(link);
         }
 
         static InvHead Want(Dictionary<string, object> head)
@@ -430,8 +451,12 @@ namespace U8Co
             public int Vt;
             public string Card;
             public string Vouch;
+            // 复制表头参照视图（Sales_FHD_T）的来源发货单 DLID：蓝红混开时取第一张蓝字来源，与 sources 顺序无关。
+            public int HeadSourceId;
             public string DlCode;
             public string SoCode;
+            // 各来源发货单与立账有关的列（按请求顺序），SaleCredit 据此定发票的立账字段。
+            public List<CreditSource> Credit = new List<CreditSource>();
             // 蓝字发票的核对字段（表头 chdefineN、表体 cbdefineN 与价税合计）。
             public SalePins Pins;
         }
@@ -439,14 +464,19 @@ namespace U8Co
         sealed class ShipLine
         {
             public int LineId;
+            public int SoLine;
+            public bool IsReturn;
             public decimal Qty;
             public string OrderRow;
             public Dictionary<string, object> Fields;
-            // 销售发票：该行所属的来源发货单（SaleGenInvPlan）。
+            // 销售发票：该行所属的来源发货单 / 退货单（SaleGenInvPlan）。
             public int DlId;
             public string DlCode;
-            // 蓝字发票：请求的价税合计 isum（原币含税，2 位小数）；0 为没给（SaleGenInvBlue）。
+            // 蓝字发票：请求的价税合计 isum（原币含税，2 位小数，红字行为负）；0 为没给（SaleGenInvBlue）。
             public decimal Sum;
+            // 计划阶段推算的价税合计（用于整单净额检查）和 U8 BodyCheck 后的实际 DOM isum（用于保存后回写核对）。
+            public decimal EstSum;
+            public decimal FinalSum;
         }
 
     }

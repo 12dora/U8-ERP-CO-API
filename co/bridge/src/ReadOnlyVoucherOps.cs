@@ -9,8 +9,8 @@ namespace U8Co
     // （verify 覆盖审核与弃审，close 只覆盖关闭、不连带放行打开）；Fixed 为 true 时只有一种单据类型，配置可省 voucher；
     // Sources 与 Kinds 一一对应：不为 null 时该单据类型的生单来源 source_type 须是它（省略 source_type 即缺省来源，
     // 见 Kinds.GenerateFrom）；Actions 不为 null 时请求体 action 须在里面（verify 只认 verify / unverify，
-    // 销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify 也不放行；应收审核另由 op=arap_verify 开放，
-    // 路径同为 vouchers/verify，只认 action=arap_verify，不含 arap_unverify）。
+    // 销售发票的应收审核 arap_verify / arap_unverify 虽同记 verify / unverify 也不放行；应收应付审核与弃审另由
+    // op=arap_verify、op=arap_unverify 分别开放，路径同为 vouchers/verify，各自只认对应 action，互不连带）。
     // 新增一行就是开放一种 (op, 单据类型)；登记表之外的 op 配置加载即报错。
     internal static class ReadOnlyVoucherOps
     {
@@ -18,6 +18,7 @@ namespace U8Co
         const string SaleOrder = "sale_order";
         const string Dispatch = "dispatch";
         const string SaleInvoice = "sale_invoice";
+        const string PurchaseInvoice = "purchase_invoice";
         const string SaleOut = "sale_out";
         const string OtherOut = "other_out";
         const string SaleReturn = "sale_return";
@@ -27,6 +28,7 @@ namespace U8Co
         const string SourceField = "source_type";
         const string ActionField = "action";
         internal const string ArapVerify = "arap_verify";
+        internal const string ArapUnverify = "arap_unverify";
 
         internal sealed class Row
         {
@@ -56,9 +58,11 @@ namespace U8Co
             // 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单、其他出库单的是库存审核（cHandler，StockCo.Verify）。
             Actions(Make("verify", new string[] { SaleOrder, Dispatch, SaleInvoice, SaleOut, OtherOut },
                 new string[] { "verify", "unverify" }, false, null), new string[] { "verify", "unverify" }),
-            // 销售发票应收审核：路径 vouchers/verify，只认 action=arap_verify（应收弃审 arap_unverify 不放行）。
-            Routed(Actions(Make(ArapVerify, new string[] { SaleInvoice }, new string[] { "verify" }, false, null),
+            // 发票应收 / 应付审核与弃审：路径 vouchers/verify，分别只认 action=arap_verify / action=arap_unverify，互不连带。
+            Routed(Actions(Make(ArapVerify, new string[] { SaleInvoice, PurchaseInvoice }, new string[] { "verify" }, false, null),
                 new string[] { ArapVerify }), "verify"),
+            Routed(Actions(Make(ArapUnverify, new string[] { SaleInvoice, PurchaseInvoice }, new string[] { "unverify" }, false, null),
+                new string[] { ArapUnverify }), "verify"),
             // 发货单参照销售订单生单；销售发票参照发货单生单（单张或多张 sources），不含参照退货单、红冲蓝字发票；
             // 销售出库单参照发货单生单（新单未审核），不含参照退货单的红字出库（另见 generate_return）。
             Make("generate", new string[] { Dispatch, SaleInvoice, SaleOut }, new string[] { "generate" }, false,
@@ -67,8 +71,9 @@ namespace U8Co
             Routed(Make(GenerateReturn, new string[] { SaleOut }, new string[] { "generate" }, false,
                 new string[] { SaleReturn }), "generate"),
             // 删除未审核的销售订单、发货单（SaleOrderCo / SaleEdit 另查未审核、无下游、不在审批流）；销售出库单（StockCo.Delete
-            // 另查未审核、来源发货单或库存、没有开票）。预演同一路由、随事务回滚。不含销售发票等其它单据。
-            Make("delete", new string[] { SaleOrder, Dispatch, SaleOut }, new string[] { "delete" }, false, null),
+            // 另查未审核、来源发货单或库存、没有开票）；销售发票（SaleEdit.DeleteInvoice 另查未复核、应收未审核、没有红冲、
+            // 已复核开票数量已退回）。预演同一路由、随事务回滚。
+            Make("delete", new string[] { SaleOrder, Dispatch, SaleOut, SaleInvoice }, new string[] { "delete" }, false, null),
             // 已审核单据变更（VoucherChange）：只登记可开放的类型，是否开放看配置。
             Make(VoucherChange.Op, new string[] { SaleOrder, Dispatch, PurchaseOrder }, new string[] { VoucherChange.Op }, false, null),
         };

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from co.e2e import shard_assign
+from co.e2e.compose_report import merge_compose_reports, render_compose_section
 from co.e2e.timing import fmt_ms
 
 STATUSES = ("PASS", "SKIP", "N/A", "FAIL")
@@ -152,6 +153,9 @@ def merge(
     body = dict(head, lanes=[lane_row(res) for res in results], tests=tests, reasons=reasons)
     body["warnings"] = [] if dry_run else lane_warnings(results, default_lane, owners)
     body["spread"] = spread(tests, _head(catalog))
+    compose = merge_compose_reports(results)
+    if compose is not None:
+        body["compose"] = compose
     return body
 
 
@@ -219,6 +223,7 @@ def render_markdown(report: dict) -> str:
     lines.extend(_bullets("## 失败原因", list(report.get("reasons") or [])))
     lines.extend(_tolerated_lines(list(report.get("lanes") or [])))
     lines.extend(_spread_lines(report))
+    lines.extend(render_compose_section(report.get("compose")))
     lines.extend(["", "## 用例（各通道并集，第 0 波和 everywhere 用例每条通道各一行）"])
     lines.extend(_case_table(list(report.get("tests") or [])))
     lines.append("")

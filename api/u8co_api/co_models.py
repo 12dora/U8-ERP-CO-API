@@ -12,7 +12,7 @@ from u8co_api.co_models_nested import LineCell, nested_lines
 from u8co_api.co_models_serials import without_serials
 from u8co_api.co_models_nested import nested_cells as nested_cells  # co_models_edit 经这里引用
 from u8co_api.co_models_nested import nested_head as nested_head
-from u8co_api.co_models_dry import DryRunFlag
+from u8co_api.co_models_dry import PARITY_WARNINGS_HELP, DryRunFlag, ParityWarning
 from u8co_api.co_models_error import ErrorBody as ErrorBody  # 错误体模型移到 co_models_error，这里再导出
 from u8co_api.co_models_error import ErrorDetail as ErrorDetail
 from u8co_api.co_models_health import CoHealthOut as CoHealthOut  # 健康检查出参移到 co_models_health，这里再导出
@@ -237,6 +237,7 @@ class CoCreateOut(BaseModel):
     warnings: list[str] | None = Field(
         None, description="生产订单：有行没有展开子件时的提示；期初结存单：传入的日期未采用时的提示。没有则省略"
     )
+    parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)
     version: int | None = Field(None, description="物料清单：新版本号。其它类型省略")
     components: list[CoBomComponent] | None = Field(
         None, description="物料清单：保存后的每行子件（主键、行号、存货、用量分子分母）。其它类型省略"

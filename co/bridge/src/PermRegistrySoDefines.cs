@@ -12,7 +12,7 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(VoucherSoDefines.RuleKey, "销售订单表头自定义项写入", A(SoChange),
+                RM(PermModuleOptions.SA, VoucherSoDefines.RuleKey, "销售订单表头自定义项写入", A(SoChange),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"))
             };

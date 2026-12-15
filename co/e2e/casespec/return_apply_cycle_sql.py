@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
+from co.e2e.casespec.flow_pick_sql import plain_agreement_or_none
 from co.e2e.casespec.stock_misc_sql import safe_id
-from co.e2e.casespec.flow_pick_sql import no_gathering_plan
 
 # 申请 2、改成 1、再退 1：未开票可退和可申请数量都至少 2。
 _ROOM_MIN = 2
@@ -37,9 +37,9 @@ JOIN dbo.DispatchList AS h ON h.DLID = d.DLID
 WHERE ISNULL(h.bReturnFlag, 0) = 0 AND h.cVouchType = N'05' AND ISNULL(h.bFirst, 0) = 0
   AND ISNULL(h.cVerifier, N'') <> N'' AND ISNULL(h.cCloser, N'') = N'' AND ISNULL(d.cSCloser, N'') = N''
   AND ISNULL(h.iswfcontrolled, 0) = 0 AND ISNULL(d.cWhCode, N'') <> N''
-  AND {no_gathering_plan("h")}
   AND ISNULL(d.iQuantity, 0) - ABS(ISNULL(d.iRetQuantity, 0)) - {pending} >= {_ROOM_MIN}
   AND ISNULL(d.iQuantity, 0) - ISNULL(d.iSettleQuantity, 0) - ISNULL(d.fretqtywkp, 0) >= {_ROOM_MIN}
+  AND {plain_agreement_or_none("h")}
 ORDER BY h.DLID DESC, d.iDLsID;
 """
 

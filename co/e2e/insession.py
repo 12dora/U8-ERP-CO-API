@@ -180,10 +180,10 @@ def _locked(remote: Remote | None, opts: dict, estimate_min: int) -> int:
     if reason or local is None:
         print("不能在会话内运行：" + reason)
         return 2
+    from co.e2e.engine import apply_opts
+
     ctx = _new_run(remote, local)
-    ctx.case_names = str(opts.get("cases") or "")
-    ctx.jobs = int(opts.get("jobs") or 1)
-    ctx.force_deploy = bool(opts.get("force_deploy"))
+    apply_opts(ctx, opts)
     return _body(ctx, local)
 
 

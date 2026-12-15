@@ -97,6 +97,11 @@ namespace U8Co
         // 本次新增的表体行数（新增订单 = 请求行数，修改 = op=add 行数）和保存前已有的 iSOsID。
         internal int Adds;
         internal HashSet<int> OldLines = new HashSet<int>();
+        // 销售发票：本次发票行关联的销售出库行（SaleOutLink），保存后同一事务记已开票数量。
+        internal List<OutLink> Outs = new List<OutLink>();
+        // 蓝字混开发票：保存前在事务内加锁重读退货行余量、保存后提交前核对退货行回写（SaleGenInvRed）。
+        internal StockCheck BeforeSave;
+        internal FreshIdCheck AfterSave;
 
         // 修改时可收的表头扩展自定义项（kind 为类型名；low 不分大小写）。
         internal static bool HeadEditExtra(string kind, string low)

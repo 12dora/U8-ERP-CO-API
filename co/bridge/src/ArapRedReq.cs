@@ -265,8 +265,8 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(RedOffsetKey("AR"), "应收红票对冲", A("AR050503", "AR0505"), WriteoffObjs(PermObj.Customer)),
-                R(RedOffsetKey("AP"), "应付红票对冲", A("AP050503", "AP0505"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, RedOffsetKey("AR"), "应收红票对冲", A("AR050503", "AR0505"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, RedOffsetKey("AP"), "应付红票对冲", A("AP050503", "AP0505"), WriteoffObjs(PermObj.Vendor))
             };
         }
     }

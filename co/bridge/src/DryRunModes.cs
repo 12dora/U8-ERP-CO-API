@@ -99,6 +99,8 @@ namespace U8Co
             Add(list, "ia/estimate_cost", Any, Any, Any, Rollback);
             // 固定资产变动单新增：EAI 组件 Transact 自行提交，检查做完停在调用之前（validate）。
             Add(list, "fa/changes/create", Any, Any, Any, Validate);
+            // 组合写入：单外层 CoTrans 事务，预演在全部步骤完成后回滚（ComposeRun）。
+            Add(list, ComposeReq.ShortName, Any, Any, Any, Rollback);
             return list;
         }
 

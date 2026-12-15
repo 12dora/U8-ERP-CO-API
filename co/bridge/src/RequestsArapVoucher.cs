@@ -45,8 +45,9 @@ namespace U8Co
             if (item.Path == ArapVoucherRedoPath)
             {
                 VoucherRedoAsk redo = ArapVoucherRedoReq.Parse(body);
+                ArapVoucherRedoReq.CheckDry(redo, item.DryRun);
                 item.SubId = redo.Flag;
-                CoRows.Note(item, "凭证重做 " + redo.PzId);
+                CoRows.Note(item, (redo.Rebuild ? "凭证重建 " : "凭证重做 ") + redo.PzId);
                 return;
             }
             if (item.Path == ArapVoucherDropPath)

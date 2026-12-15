@@ -14,9 +14,15 @@ namespace U8Co
         const string InvBlueHeadKeys = InvHeadKeys + "," + HeadExtra;
         const decimal SumMax = 1000000000000m;
 
-        // 请求行的 isum：没给（或 JSON null）返回 0；须是大于 0、不超过 1e12、最多 2 位小数的数，否则 400。
+        // 请求行的 isum：没给（或 JSON null）返回 0；蓝字须大于 0、红字须小于 0，绝对值不超过 1e12、最多 2 位小数，否则 400。
         internal static decimal LineSum(object value)
         {
+            return LineSum(value, false, "lines.isum");
+        }
+
+        internal static decimal LineSum(object value, bool negative, string field)
+        {
+            string at = string.IsNullOrEmpty(field) ? "lines.isum" : field;
             if (value == null || value is DBNull)
             {
                 return 0m;
@@ -24,22 +30,33 @@ namespace U8Co
             decimal sum;
             if (value is string || value is bool || !TryDec(Text(value), out sum))
             {
-                throw BridgeException.BadField("lines.isum", "isum 必须是数值");
+                throw BridgeException.BadField(at, "isum 必须是数值");
             }
-            if (sum <= 0m || sum > SumMax)
+            if (Math.Abs(sum) > SumMax || !SignMatches(negative, sum))
             {
-                throw BridgeException.BadField("lines.isum", "isum 必须大于 0 且不超过 1e12");
+                throw BridgeException.BadField(at, SumRangeMsg(negative));
             }
             if (Math.Round(sum, 2) != sum)
             {
-                throw BridgeException.BadField("lines.isum", "isum 最多 2 位小数");
+                throw BridgeException.BadField(at, "isum 最多 2 位小数");
             }
             return sum;
+        }
+
+        static string SumRangeMsg(bool negative)
+        {
+            return negative ? "红字退货行的 isum 必须小于 0 且绝对值不超过 1e12" : "isum 必须大于 0 且不超过 1e12";
         }
 
         // 行上的 isum（键不分大小写）：同一行出现两次 400「字段重复」，否则交 LineSum。
         internal static decimal LineSumOf(Dictionary<string, object> map)
         {
+            return LineSumOf(map, false, "lines.isum");
+        }
+
+        internal static decimal LineSumOf(Dictionary<string, object> map, bool negative, string field)
+        {
+            string at = string.IsNullOrEmpty(field) ? "lines.isum" : field;
             object found = null;
             int count = 0;
             foreach (KeyValuePair<string, object> pair in map)
@@ -50,11 +67,11 @@ namespace U8Co
                     found = pair.Value;
                     if (count > 1)
                     {
-                        throw BridgeException.BadField("lines.isum", "字段重复 " + pair.Key);
+                        throw BridgeException.BadField(at, "字段重复 " + pair.Key);
                     }
                 }
             }
-            return LineSum(found);
+            return LineSum(found, negative, at);
         }
 
         internal static string SumText(decimal sum)
@@ -85,10 +102,10 @@ namespace U8Co
             return kept;
         }
 
-        // 请求给了 isum 时：按数量 BodyCheck 之后写入请求值，以键 isum 让 U8 反算（U8 拒绝时 409 u8_rejected 原文），再核对。
+        // 请求给了 isum（非 0，红字为负）时：按数量 BodyCheck 之后写入请求值，以键 isum 让 U8 反算（U8 拒绝时 409 u8_rejected 原文），再核对。
         static void ApplySum(WorkContext ctx, object co, object[] doms, object row, ShipLine line)
         {
-            if (line.Sum <= 0m)
+            if (line.Sum == 0m)
             {
                 return;
             }

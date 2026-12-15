@@ -1,7 +1,8 @@
 """红冲蓝字销售发票（vouchers/generate type=sale_invoice、source_type=sale_invoice，id 是蓝字发票 SBVID）。
 
 sale-red-from-blue：挑一个不管货位的仓库里可用量 >= 4 的可销售简单存货，自建 1 行销售订单 3 个并审核 → 参照生成发货单
-  3 个并审核 → 参照发货单生成蓝字发票 3 个 → 未复核时红冲 409 → 复核蓝字发票 → 红冲 4 个（超过 3）409 → 红冲 1 个 →
+  3 个并审核 → 生成销售出库单 3 个 → 参照发货单生成蓝字发票 3 个（核对关联出库行、出库行已开票数量 +3；红冲后不变、删红字发票后不变，
+  删蓝字发票后回到开票前，见 _red_out）→ 未复核时红冲 409 → 复核蓝字发票 → 红冲 4 个（超过 3）409 → 红冲 1 个 →
   红字发票 bReturnFlag=1、类型同蓝字、数量合计 −1、1 行且 iSBVID 指向蓝字行 → 再红冲 3 个（只剩 2）409 →
   红字日期早于蓝字 400 → 已被红冲的蓝字发票弃复、删除 409 →
   复核、弃复红字发票 → 删除红字发票、回读已删 → 弃复并删除蓝字发票 → 弃审删除发货单、订单。
@@ -13,11 +14,16 @@ sale-red-from-blue：挑一个不管货位的仓库里可用量 >= 4 的可销�
 
 from __future__ import annotations
 
+from decimal import Decimal
+
+from co.e2e.casespec.credit_check import record_branches
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
-from co.e2e.casespec.stock_plus import _SALE_TAGS, _dispatch, _Fail, _guard, _Run, _sale_order
+from co.e2e.casespec.stock_plus import _SALE_TAGS, _dispatch, _Fail, _guard, _Run, _sale_order, _sale_out
 from co.e2e.casespec.stock_plus_sql import safe_lot
-from co.e2e.casespec.sale_blue_red_sql import blue_line_sql, inv_gone_sql, red_shape_sql
+from co.e2e.casespec.invoice_out_link import OutBefore, check_link, read_out, settled_after_delete
+from co.e2e.casespec.invoice_out_link_sql import out_settled_sql
+from co.e2e.casespec.sale_blue_red_sql import blue_line_sql, inv_gone_sql, red_link_sql, red_shape_sql
 from co.e2e.casespec.dispatch_add_sql import pick_sql
 
 _GEN = "/v1/vouchers/generate"
@@ -80,13 +86,24 @@ def _red_cycle(run: _Run, red: int) -> None:
         raise _Fail(f"删除后红字发票 {red} 仍在")
 
 
-def _finish(run: _Run, inv: int, note: str) -> tuple[str, str]:
-    """弃复并删除蓝字发票；删除 409 时连同发货单、订单留给快照还原。"""
+def _red_out(run: _Run, red: int, out: OutBefore, when: str = "红冲后") -> None:
+    """已关联销售出库行的蓝字发票红冲（2026 年没有手工红冲的数据可比，以测试通道实测为准）：U8 不把出库关联带到红字行，
+    也不改出库行的已开票数量 fSettleQty（仍是蓝字发票开出的数量，红字发票存在与否都一样）；红字行关联值记进步骤说明。"""
+    settled = Decimal(run.cell(out_settled_sql(out.line)))
+    link = run.cell(red_link_sql(str(red))) if when == "红冲后" else ""
+    if settled != out.settled + _QTY:
+        raise _Fail(f"{when}出库行 {out.line} 已开票数量应仍为 {out.settled + _QTY}（蓝字开出的），实际 {settled}")
+    if link:
+        record_branches(run, [f"红字行关联 isaleoutid|cbsaleout = {link}；出库行已开票数量 {settled}（蓝字开出 {_QTY}，红冲 {_RED}，U8 不回减）"])
+
+
+def _finish(run: _Run, inv: int, note: str, out: OutBefore) -> tuple[str, str]:
+    """弃复并删除蓝字发票（成功就核对出库行已开票数量回到开票前）；删除 409 时连同发货单、订单留给快照还原。"""
     run.settle(1)
     route, extra, what = run.undo.pop()
     status, payload = run.send(route, extra)
     if status == 200:
-        return "PASS", note + "；蓝字发票、发货单、订单已清理"
+        return "PASS", note + "；" + settled_after_delete(run, out) + "；蓝字发票、发货单、订单已清理"
     if status == 409:
         run.undo.clear()
         return "PASS", note + f"；蓝字发票 {inv} 弃复后删除 {_brief(status, payload)}，连同发货单、订单留给快照还原"
@@ -99,7 +116,10 @@ def _body(run: _Run) -> tuple[str, str]:
         return "N/A", "账套挑不到不管货位的仓库里可用量 >= 4 的可销售简单存货"
     so = _sale_order(run, parts, _QTY)
     dl, dline = _dispatch(run, so, safe_lot(parts[5]), _QTY, "")
+    _sale_out(run, dl, dline, [(_QTY, "", "")])
+    out = read_out(run, str(dl), dline, _QTY)
     inv, line, vouch = _blue(run, dl, dline)
+    check_link(run, inv, out, _QTY, "蓝字发票")
     _refused(run, inv, line, _RED, "蓝字发票未复核时红冲")
     run.ok(_VERIFY, {"type": "sale_invoice", "id": inv, "action": "verify"}, "复核蓝字发票")
     run.unverify("sale_invoice", inv)
@@ -112,8 +132,10 @@ def _body(run: _Run) -> tuple[str, str]:
         raise _Fail(f"红字发票 {red} 应为 红字|类型|数量|行数|关联蓝字行 = {want}，实际 {shape or '无'}")
     _refused(run, inv, line, _QTY, f"再红冲 {_QTY} 个（只剩 {_QTY - _RED}）")
     _blue_held(run, inv, line)
+    _red_out(run, red, out)
     _red_cycle(run, red)
-    return _finish(run, inv, f"蓝字发票 {inv} 行 {line} 红冲 {_RED} 个 → 红字发票 {red}，超量 409，复核、弃复、删除通过")
+    _red_out(run, red, out, "删红字发票后")
+    return _finish(run, inv, f"蓝字发票 {inv} 行 {line} 红冲 {_RED} 个 → 红字发票 {red}，超量 409，复核、弃复、删除通过", out)
 
 
 def sale_red_from_blue(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:

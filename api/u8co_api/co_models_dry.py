@@ -12,10 +12,23 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 DRY_RUN_HELP = "true 时只预演，不写入（照常登录、加锁、校验）；成功返回 DryRunOut，不能同时带 Idempotency-Key"
+PARITY_WARNINGS_HELP = "写后一致性校验在 warn 模式下记下的违规项（已保存，未拦截）；enforce 或无违规时省略"
 
 DryRunFlag = Annotated[StrictBool, Field(description=DRY_RUN_HELP)]
 
 _PASS = ConfigDict(extra="allow")
+_OUT = ConfigDict(extra="ignore")
+
+
+class ParityWarning(BaseModel):
+    """写后一致性校验在 warn 模式下返回的单条提醒（结构与 vouchers/parity 的 violations 一致）。"""
+
+    model_config = _OUT
+    rule: str = Field(description="规则编号，如 P01、P03")
+    column: str = Field(description="字段列名，如 cbcode、bcredit")
+    row: str = Field(description="位置：head 或明细行标识")
+    expected: str = Field(description="按 U8 规则期望的值")
+    actual: str = Field(description="单据实际保存的值")
 
 
 class DryRunDoc(BaseModel):
@@ -50,4 +63,5 @@ class DryRunOut(BaseModel):
         description="提醒码：number_may_skip（预演占用的单号 U8 可能不退回）、validate_only（U8 保存时的检查没有跑）、"
         "locks_held（预演期间持有与正式写入相同的锁）",
     )
+    parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)
     message: str | None = Field(None, description="中文说明")

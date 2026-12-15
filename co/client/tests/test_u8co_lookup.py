@@ -12,7 +12,16 @@ from co.client.tests.test_u8co_update_close_gen import _AUTH, SECRET, _argv, _as
 from co.client.u8co_cli import _parser
 from co.client.u8co_cli_lookup import parse_codes, parse_ids, search_query
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_lookup import FieldsTarget, SearchQuery, fields_body, get_many_body, load_many_body, search_body
+from co.client.u8co_kinds import PARITY_KINDS
+from co.client.u8co_lookup import (
+    FieldsTarget,
+    SearchQuery,
+    fields_body,
+    get_many_body,
+    load_many_body,
+    parity_body,
+    search_body,
+)
 
 
 def _sent(bridge: _Running) -> dict[str, Any]:
@@ -145,6 +154,10 @@ class BatchTests(unittest.TestCase):
             client.get_many(make_call(), "customer", ["C001", "C002"])
             self.assertEqual(bridge.capture["path"], "/u8co/v1/archives/get_many")
             self.assertEqual(_sent(bridge)["codes"], ["C001", "C002"])
+            client.parity(make_call(), "sale_invoice", [11, 12])
+            self.assertEqual(bridge.capture["path"], "/u8co/v1/vouchers/parity")
+            self.assertEqual(list(_sent(bridge)), _AUTH + ["type", "ids"])
+            self.assertEqual(_sent(bridge)["ids"], [11, 12])
 
     def test_rejects_bad_batches(self) -> None:
         for ids in ([], [1, 1], [0], [True], ["1"], list(range(1, 22)), "1,2", [{}]):
@@ -158,6 +171,19 @@ class BatchTests(unittest.TestCase):
                 get_many_body(make_call(), "customer", codes)
         with self.assertRaises(ValueError):
             get_many_body(make_call(), "no_such_archive", ["A"])
+
+    def test_parity_validation_and_fixture(self) -> None:
+        for ids in ([], [1, 1], [0], [True], ["1"], list(range(1, 202)), "1,2"):
+            with self.subTest(parity_ids=ids), self.assertRaises(ValueError):
+                parity_body(make_call(), "sale_order", ids)
+        with self.assertRaises(ValueError):
+            parity_body(make_call(), "purchase_order", [1])
+        self.assertEqual(len(parity_body(make_call(), "dispatch", list(range(1, 201)))["ids"]), 200)
+        import json
+        from pathlib import Path
+
+        fixture = json.loads((Path(__file__).parent / "fixtures" / "parity_sets.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(PARITY_KINDS), fixture["parity_kinds"])
 
 
 class ViewTests(unittest.TestCase):

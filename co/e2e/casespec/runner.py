@@ -33,17 +33,20 @@ from co.e2e.casespec.transfer_gen import TG_CLEANUP
 from co.e2e.casespec.material_app import MA_CLEANUP
 from co.e2e.casespec.mo_update import MOU_CLEANUP
 from co.e2e.casespec.arap_verify import ARV_CLEANUP
+from co.e2e.casespec.sale_invoice_withdraw import SIW_CLEANUP
 from co.e2e.casespec.arap_voucher import AV_CLEANUP
 from co.e2e.casespec.writeoff import HX_CLEANUP
 from co.e2e.casespec.writeoff_auto import HXA_CLEANUP
 from co.e2e.casespec.dry_suite import DRY_SUITE_CLEANUP
 from co.e2e.casespec.qm_update import QMU_CLEANUP
+from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_CLEANUP
 from co.e2e.casespec.picks import fill_bag, pick_failed
 from co.e2e.casespec.gate import GatedClient, stopped
 from co.e2e.casespec.sched import CaseCrashed, Interrupted, Rules, crash_text, default_rules, run_waves, split_wave0
 from co.e2e.casespec.select import filter_cases, parse_names
 from co.e2e.casespec.catalog import build_cases
-from co.e2e.casespec.steps import step_apply, step_call, step_call_foreign, step_create, step_keep
+from co.e2e.casespec import parity
+from co.e2e.casespec.steps import auth_fields, step_apply, step_call, step_call_foreign, step_create, step_keep
 from co.e2e.casespec.steps_sql import (
     step_acc_foreign,
     step_audit,
@@ -67,11 +70,13 @@ _CLEANUP.update(TG_CLEANUP)  # 调拨单参照调拨申请单
 _CLEANUP.update(MA_CLEANUP)  # 领料申请单：先删材料出库单，再弃审并删除申请单
 _CLEANUP.update(MOU_CLEANUP)  # 生产订单修改
 _CLEANUP.update(ARV_CLEANUP)  # 应付审核 / 应收审核：失败时尽力弃审、弃复
+_CLEANUP.update(SIW_CLEANUP)  # 撤回销售发票：失败时同样尽力应收弃审、弃复
 _CLEANUP.update(HX_CLEANUP)  # 核销：失败时补偿取消核销
 _CLEANUP.update(HXA_CLEANUP)  # 自动核销：失败时补偿取消核销
 _CLEANUP.update(AV_CLEANUP)  # 应收制单：失败时尽力取消制单、弃审、弃复
 _CLEANUP.update(DRY_SUITE_CLEANUP)  # 为预演真建的单据、真做的核销和制单，失败时尽力撤回
 _CLEANUP.update(QMU_CLEANUP)  # 检验单修改：倒序删除（提交了审批的先撤回）
+_CLEANUP.update(COMPOSE_CHAIN_CLEANUP)  # 组合链路正例在步骤 1 后若 parity 失败，尽力弃审并删除已建单据
 _HANDLERS = {
     "health": step_health,
     "badsig": step_badsig,
@@ -130,16 +135,49 @@ def run_step(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
 
 # 观察型用例 PASS 说明的长度上限（失败说明仍是 240）。
 OBSERVE_MAX = 600
+_DECLARED_STATUS = frozenset({"call", "apply", "create", "callforeign"})
+
+
+def _compose_hook(client: object) -> object | None:
+    current = client
+    while isinstance(current, GatedClient):
+        current = current._client
+    return current if callable(getattr(current, "set_step", None)) else None
+
+
+def _step_expect(step: Step) -> tuple[int | None, str]:
+    if step.kind in _DECLARED_STATUS or (step.kind == "custom" and step.sql_name == "refuse"):
+        return step.status, step.code
+    return None, ""
+
+
+def _run_hooked_step(env: Env, spec: CaseSpec, index: int, step: Step, hook: object | None) -> tuple[str, str]:
+    exp_status: int | None = None
+    if hook is not None:
+        exp_status, exp_code = _step_expect(step)
+        hook.set_step(spec.name, index + 1, exp_status, exp_code)
+    try:
+        status, detail = run_step(env, spec, step)
+    finally:
+        if hook is not None:
+            hook.clear_step()
+    if hook is not None and status == "FAIL" and exp_status is None:
+        hook.mark_step_failed(spec.name, index + 1, detail)
+    return status, detail
 
 
 def walk(env: Env, spec: CaseSpec) -> tuple[str, str]:
     observed: list[str] = []
+    hook = _compose_hook(getattr(env, "client", None))
     for index, step in enumerate(spec.steps):
         if stopped(env.ctx):
             return "SKIP", f"步骤{index + 1} 收到中断，没有执行"
-        status, detail = run_step(env, spec, step)
+        status, detail = _run_hooked_step(env, spec, index, step, hook)
         if status != "PASS":
             return status, f"步骤{index + 1} {detail}"[:240]
+        bad = parity.verdict(env, auth_fields)
+        if bad:
+            return "FAIL", f"步骤{index + 1} {bad}"[:240]
         if spec.observe and detail and detail != spec.title:
             observed.append(detail)
     if observed:
@@ -179,9 +217,9 @@ def run_one(env: Env, spec: CaseSpec) -> None:
 
 
 def env_for(base: Env) -> Env:
-    """并行时每条用例一份 Env：bag 复制一份（本用例写的键不影响别人），made、focus、last_code、sql_n 从头算。
+    """并行时每条用例一份 Env：bag 复制一份（本用例写的键不影响别人），made、focus、last_code、sql_n、parity_docs 从头算。
     客户端、操作员、日期、年度、姓名和 ctx 共用（客户端每次调用新开连接，线程安全）。"""
-    return replace(base, bag=dict(base.bag), made={}, focus="", last_code="", sql_n=0)
+    return replace(base, bag=dict(base.bag), made={}, focus="", last_code="", sql_n=0, parity_docs=[])
 
 
 def _as_int(text: str) -> int | None:

@@ -45,6 +45,7 @@ WRITE_ROUTES = frozenset(
     | {"/v1/ia/voucher", "/v1/ia/voucher/delete"}  # 存货核算制单、取消制单（测试账套）
     | {"/v1/ia/estimate_cost"}  # 存货核算暂估成本录入（测试账套）
     | {"/v1/fa/changes/create"}  # 固定资产变动单新增
+    | {"/v1/transactions"}  # 复合写入（单事务多步）
     | LEGACY_ROUTES
 )
 # 支持幂等键的路由就是全部写路由（桥 IdemReq.Supports = WriteGate.IsWrite），不另列清单。

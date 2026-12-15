@@ -126,7 +126,7 @@ namespace U8Co
                 PermCache.Forget(item.Acc, item.Operator);
                 throw;
             }
-            if ((key != null || CompatWorker.WantsLogins) && !LoginCache.LastAcquireReused)
+            if (!LoginCache.LastAcquireReused)
             {
                 Remember(key, item, session);
             }
@@ -139,12 +139,16 @@ namespace U8Co
             try
             {
                 string conn = AdoXml.ConnectionString(session.Login, item.Config);
+                AccConnStore.Note(item.Acc, conn);
                 if (key != null)
                 {
                     AuthCache.Store(key, conn, session.OperatorName);
                 }
                 // 兼容性自检（compatDailyDb，不看 authCacheSeconds）：这个账套库今天第一次真实登录时把库结构探测排进后台队列（只入队，不等）。
-                CompatWorker.NoteLogin(conn, item.Acc, item.Year);
+                if (CompatWorker.WantsLogins)
+                {
+                    CompatWorker.NoteLogin(conn, item.Acc, item.Year);
+                }
             }
             catch (Exception)
             {

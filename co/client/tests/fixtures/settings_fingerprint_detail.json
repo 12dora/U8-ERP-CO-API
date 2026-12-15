@@ -1,0 +1,77 @@
+{
+  "summary": {
+    "ok": true,
+    "acc": "801",
+    "parts": [
+      {"part": "aa-agreement", "label": "收付款协议", "hash": "0000000000000000000000000000000000000000000000000000000000000001", "items": 2},
+      {"part": "bank", "label": "本单位开户银行", "error": "没有读取权限"}
+    ]
+  },
+  "detail_keys": [
+    "ok", "acc", "part", "label", "hash", "items", "table", "db", "copyable", "replace", "columns", "key",
+    "identity", "scope", "rows", "offset", "limit", "total", "has_more"
+  ],
+  "scoped_page": {
+    "ok": true,
+    "acc": "801",
+    "part": "sa-field-exch",
+    "label": "销售生单字段对照",
+    "hash": "0000000000000000000000000000000000000000000000000000000000000002",
+    "items": 2,
+    "table": "SA_FieldExch",
+    "db": "data",
+    "copyable": true,
+    "replace": "scope",
+    "columns": ["id", "ckey", "sourcefld", "targetfld", "coption", "cellcheck", "cmemo"],
+    "key": ["id"],
+    "identity": "id",
+    "scope": [{"column": "ckey", "values": ["demo-key"]}],
+    "rows": [["11", "demo-key", "cA", "cB", "1", "0", null], ["12", "demo-key", "cC", "cD", "0", "1", "说明"]],
+    "offset": 0,
+    "limit": 500,
+    "total": 2,
+    "has_more": false
+  },
+  "key_page": {
+    "ok": true,
+    "acc": "801",
+    "part": "acc-options",
+    "label": "账套系统选项",
+    "hash": "0000000000000000000000000000000000000000000000000000000000000003",
+    "items": 1,
+    "table": "AccInformation",
+    "db": "data",
+    "copyable": true,
+    "replace": "key",
+    "columns": ["cSysID", "cName", "cValue"],
+    "key": ["cSysID", "cName"],
+    "identity": "",
+    "scope": [],
+    "rows": [["SA", "bDemo", "1"]],
+    "offset": 0,
+    "limit": 500,
+    "total": 1,
+    "has_more": false
+  },
+  "schema_page": {
+    "ok": true,
+    "acc": "801",
+    "part": "sales-ref-views",
+    "label": "销售参照视图列",
+    "hash": "0000000000000000000000000000000000000000000000000000000000000004",
+    "items": 1,
+    "table": "",
+    "db": "data",
+    "copyable": false,
+    "replace": "",
+    "columns": ["view_name", "column_id", "column_name", "data_type", "max_length", "precision", "scale", "is_nullable"],
+    "key": [],
+    "identity": "",
+    "scope": [],
+    "rows": [["demo_view", "1", "cDemo", "nvarchar", "20", "0", "0", "1"]],
+    "offset": 0,
+    "limit": 500,
+    "total": 1,
+    "has_more": false
+  }
+}

@@ -206,6 +206,8 @@ namespace U8Co
             seen.Add(sql + "\n" + code);
         }
 
+        const string OrderBase = " FROM GL_accvouch WHERE iyear=? AND iperiod=? AND csign=?";
+
         // 制单序时（bMakShtSort）：新凭证日期不早于本期同类别最后一张；修改时夹在前后两张之间。
         public static void Order(object conn, GlKey key, string date, bool update)
         {
@@ -213,25 +215,67 @@ namespace U8Co
             {
                 return;
             }
-            const string Base = " FROM GL_accvouch WHERE iyear=? AND iperiod=? AND csign=?";
-            object[] args = new object[] { key.Year, key.Period, key.Sign };
-            string before = update
-                ? Rows.Scalar(conn, "SELECT CONVERT(varchar(10), MAX(dbill_date), 23) d" + Base + " AND ino_id<?", GlSql.With(args, new object[] { key.No }))
-                : Rows.Scalar(conn, "SELECT CONVERT(varchar(10), MAX(dbill_date), 23) d" + Base, args);
-            if (before != null && string.CompareOrdinal(date, before.Trim()) < 0)
-            {
-                throw GlState.Refuse("制单序时控制：凭证日期不能早于本期 " + key.Sign + " 字前一张凭证的日期 " + before.Trim());
-            }
-            if (!update)
+            OrderBounds(conn, key, date, update);
+        }
+
+        // 指定空号新增时的制单序时（bMakShtSort）：夹在前后两张之间，且不早于本期同类别已制单的最新日期（与 U8 导入器新增规则一致）。
+        public static void OrderForFixedNo(object conn, GlKey key, string date)
+        {
+            if (!GlState.Option(conn, "bMakShtSort", true))
             {
                 return;
             }
-            string after = Rows.Scalar(conn, "SELECT CONVERT(varchar(10), MIN(dbill_date), 23) d" + Base + " AND ino_id>?",
-                GlSql.With(args, new object[] { key.No }));
-            if (after != null && string.CompareOrdinal(date, after.Trim()) > 0)
+            OrderBounds(conn, key, date, true);
+            string latest = OrderDate(conn, "MAX(dbill_date)", "", new object[] { key.Year, key.Period, key.Sign });
+            string err = LatestRefusal(key.Sign, date, latest);
+            if (err != null)
             {
-                throw GlState.Refuse("制单序时控制：凭证日期不能晚于本期 " + key.Sign + " 字后一张凭证的日期 " + after.Trim());
+                throw GlState.Refuse(err);
             }
+        }
+
+        static void OrderBounds(object conn, GlKey key, string date, bool update)
+        {
+            object[] args = new object[] { key.Year, key.Period, key.Sign };
+            string before = update
+                ? OrderDate(conn, "MAX(dbill_date)", " AND ino_id<?", GlSql.With(args, new object[] { key.No }))
+                : OrderDate(conn, "MAX(dbill_date)", "", args);
+            string after = update
+                ? OrderDate(conn, "MIN(dbill_date)", " AND ino_id>?", GlSql.With(args, new object[] { key.No }))
+                : null;
+            string err = OrderRefusal(key.Sign, date, before, after);
+            if (err != null)
+            {
+                throw GlState.Refuse(err);
+            }
+        }
+
+        static string OrderDate(object conn, string agg, string extra, object[] args)
+        {
+            string raw = Rows.Scalar(conn, "SELECT CONVERT(varchar(10), " + agg + ", 23) d" + OrderBase + extra, args);
+            return raw == null ? null : raw.Trim();
+        }
+
+        internal static string OrderRefusal(string sign, string date, string before, string after)
+        {
+            if (before != null && string.CompareOrdinal(date, before) < 0)
+            {
+                return "制单序时控制：凭证日期不能早于本期 " + sign + " 字前一张凭证的日期 " + before;
+            }
+            if (after != null && string.CompareOrdinal(date, after) > 0)
+            {
+                return "制单序时控制：凭证日期不能晚于本期 " + sign + " 字后一张凭证的日期 " + after;
+            }
+            return null;
+        }
+
+        internal static string LatestRefusal(string sign, string date, string latest)
+        {
+            if (latest != null && string.CompareOrdinal(date, latest) < 0)
+            {
+                return "制单序时控制：凭证日期不能早于本期 " + sign + " 字已制单的最新日期 " + latest + "（U8 新增凭证要求序时）";
+            }
+            return null;
         }
     }
 }

@@ -62,7 +62,7 @@ namespace U8Co
         // 没有供应商（可空列）；部门、仓库可空，存货必有。数据权限的行由 QmOthIns / QmChkSrc / QmOthDel 拼。
         static PermRule OthWrite(QmOthSpec spec, string op, string what, string auth)
         {
-            return R(spec.RuleKey(op), spec.Title + what, A(auth), PermObj.Opt(PermObj.Vendor, "CVENCODE"),
+            return RM(PermModuleOptions.QM, spec.RuleKey(op), spec.Title + what, A(auth), PermObj.Opt(PermObj.Vendor, "CVENCODE"),
                 PermObj.Opt(PermObj.Department, "CDEPCODE"), PermObj.H(PermObj.Inventory, "CINVCODE"),
                 PermObj.Opt(PermObj.Warehouse, "CWHCODE"));
         }
@@ -72,7 +72,7 @@ namespace U8Co
         {
             PermObj vendor = spec.Incoming
                 ? PermObj.H(PermObj.Vendor, "CVENCODE") : PermObj.Opt(PermObj.Vendor, "CVENCODE");
-            return R(spec.RuleKey(op), spec.Title + what, A(auth), vendor, PermObj.Opt(PermObj.Department, "CDEPCODE"),
+            return RM(PermModuleOptions.QM, spec.RuleKey(op), spec.Title + what, A(auth), vendor, PermObj.Opt(PermObj.Department, "CDEPCODE"),
                 PermObj.H(PermObj.Inventory, "CINVCODE"), PermObj.Opt(PermObj.Warehouse, "CWHCODE"));
         }
 
@@ -80,7 +80,7 @@ namespace U8Co
         {
             PermObj vendor = spec.Incoming
                 ? PermObj.H(PermObj.Vendor, "CVENCODE") : PermObj.Opt(PermObj.Vendor, "CVENCODE");
-            return R(spec.RuleKey(op), title, A(auth), vendor, PermObj.Opt(PermObj.Department, "CDEPCODE"),
+            return RM(PermModuleOptions.QM, spec.RuleKey(op), title, A(auth), vendor, PermObj.Opt(PermObj.Department, "CDEPCODE"),
                 PermObj.H(PermObj.Inventory, "CINVCODE"), PermObj.Opt(PermObj.Warehouse, "CWHCODE"));
         }
     }

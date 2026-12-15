@@ -33,6 +33,7 @@ namespace U8Co
             Mode("qm inspect generate", "rollback", "vouchers/generate", "qm_incoming_inspect", "generate", "arrival");
             Mode("qm delete", "validate", "vouchers/delete", "qm_product_inspect", "delete", "");
             Mode("sale_out generate", "rollback", "vouchers/generate", "sale_out", "generate", "dispatch");
+            Mode("sale_out red generate", "rollback", "vouchers/generate", "sale_out", "generate", "sale_return");
             Mode("arap verify", "rollback", "vouchers/verify", "purchase_invoice", "arap_verify", "");
             Mode("so lock", "rollback", "vouchers/lock", "sale_order", "lock", "");
             Mode("po lock refuse", "refuse", "vouchers/lock", "purchase_order", "lock", "");

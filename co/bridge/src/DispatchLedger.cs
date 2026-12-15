@@ -37,6 +37,8 @@ namespace U8Co
             map.Add(Requests.ArapVoucherRedoPath, ArapVoucherRedo.Run);
             // 兼容性自检 compat/check（CompatRoute，读路由，限账套主管）。
             map.Add(CompatRoute.CheckPath, CompatRoute.Check);
+            // 组合写入 /u8co/v1/transactions（ComposeRun）。
+            map.Add(ComposeReq.Path, ComposeRun.Run);
         }
     }
 }

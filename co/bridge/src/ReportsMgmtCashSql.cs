@@ -42,7 +42,7 @@ namespace U8Co
             ps.Add(period);
             Reports.LikeAny(sql, ps, "s.ccode", prefixes, false);
             // 数据权限：科目。
-            Perm(sql, ps, ctx, PermObj.Account, "s");
+            Perm(sql, ps, ctx, PermObj.Account, "s", PermModuleOptions.GL);
             sql.Append(" GROUP BY s.ccode, c.ccode_name ORDER BY s.ccode");
             return sql.ToString();
         }
@@ -51,7 +51,7 @@ namespace U8Co
         internal static string NotesOpen(List<object> ps, WorkContext ctx)
         {
             StringBuilder sql = new StringBuilder(NotesOpenSql);
-            Perm(sql, ps, ctx, PermObj.Customer, "x");
+            Perm(sql, ps, ctx, PermObj.Customer, "x", PermModuleOptions.AR);
             return sql.ToString();
         }
 
@@ -61,8 +61,8 @@ namespace U8Co
             StringBuilder sql = new StringBuilder(InventorySql);
             ps.Add(year);
             ps.Add(period);
-            Perm(sql, ps, ctx, PermObj.Inventory, "s");
-            Perm(sql, ps, ctx, PermObj.Warehouse, "s");
+            Perm(sql, ps, ctx, PermObj.Inventory, "s", PermModuleOptions.IA);
+            Perm(sql, ps, ctx, PermObj.Warehouse, "s", PermModuleOptions.IA);
             return sql.ToString();
         }
 
@@ -138,7 +138,7 @@ namespace U8Co
             sql.Append(PurchaseFrom(invoice, totals));
             Dates(sql, ps, invoice ? "h.dPBVDate" : "h.dDate", range);
             sql.Append(invoice || m.Unverified ? "" : Verified);
-            Perm(sql, ps, ctx, PermObj.Vendor, "h");
+            Perm(sql, ps, ctx, PermObj.Vendor, "h", invoice ? PermModuleOptions.PU : PermModuleOptions.ST);
             if (!totals)
             {
                 sql.Append(" GROUP BY h.cVenCode, v.cVenName ORDER BY SUM(ISNULL(").Append(invoice ? "b.iMoney" : "b.iPrice");
@@ -163,7 +163,7 @@ namespace U8Co
 
         // 追加 cash_stock 规则里一个受控对象的条件（列名取自规则，alias 是该段的表别名）。只在读路由上过滤；
         // ctx 为 null（自检）或不在读路由上时不过滤。没有授权的对象受控时该段为空（合计为 0），不报错。
-        internal static void Perm(StringBuilder sql, List<object> ps, WorkContext ctx, string obj, string alias)
+        internal static void Perm(StringBuilder sql, List<object> ps, WorkContext ctx, string obj, string alias, string module)
         {
             PermContext p = ReadPerm(ctx);
             if (p == null)
@@ -175,7 +175,7 @@ namespace U8Co
             {
                 if (rule.Objs[i].Obj == obj)
                 {
-                    PermSql.AppendObj(sql, ps, p, rule.Objs[i], alias);
+                    PermSql.AppendObj(sql, ps, p, rule.Objs[i].WithModule(module), alias);
                 }
             }
         }
@@ -200,7 +200,7 @@ namespace U8Co
                     continue;
                 }
                 PermObj row = o.Optional ? PermObj.Opt(o.Obj, o.Column) : PermObj.H(o.Obj, o.Column);
-                PermSql.AppendObj(sql, ps, p, row, "b");
+                PermSql.AppendObj(sql, ps, p, o.Module == null ? row : row.WithModule(o.Module), "b");
             }
         }
 

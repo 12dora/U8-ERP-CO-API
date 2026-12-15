@@ -2,8 +2,8 @@
 
 JSON 数组，每项 accounts / operators（或 callers）/ type / op，archives 的 create、delete 另有 archives。
 operators 与 callers 恰好写一个且非空，两个都写或都不写让进程起不来。callers 是 API 信任项的 name（调用系统）：
-只能用于 type=vouchers 且 op 是登记表里单据类型不固定的行（create、update、close、verify、arap_verify、
-generate、delete、change）、type=workflow（approve、disagree）或 type=arap（writeoff、voucher、writeoff_cancel、voucher_redo），archives、head_fix、
+只能用于 type=vouchers 且 op 是登记表里单据类型不固定的行（create、update、close、verify、arap_verify、arap_unverify、
+generate、delete、change）、type=workflow（approve、disagree）或 type=arap（writeoff、voucher、writeoff_cancel、voucher_redo、voucher_delete），archives、head_fix、
 so_defines、tax_fix 只能写 operators。
 callers 行命中 = 账套在 accounts、请求的已验签信任项
 name 在 callers 里、路由 / 单据类型 / 来源规则与 operators 行完全相同；这时任何操作员都放行（操作员仍以自己的口令
@@ -20,31 +20,33 @@ customer_address_delete 与 customer_address_add 同理成对，customer_invoice
 customer_invoice_company_add 也成对（回滚新增），设默认 customer_invoice_company 单独开放。
 type=vouchers：op 与单据类型 voucher 只能是登记表 readonly_voucher_ops.VOUCHER_OPS 里的一对（head_fix 发货单、
 so_defines / create / close 销售订单、tax_fix 销售发票、update 销售订单 / 发货单 / 销售出库单、verify 销售订单 / 发货单 / 销售发票 /
-销售出库单（发票只是复核，不含应收审核）、arap_verify 销售发票（应收审核）、generate 发货单参照销售订单或销售发票 / 销售出库单
-参照发货单、delete 销售订单 / 发货单 / 销售出库单），一项一对；create、update、close、verify、arap_verify、generate、delete 必须写
+销售出库单（发票只是复核，不含应收审核）、arap_verify / arap_unverify 销售发票或采购发票（应收 / 应付审核与弃审，互不连带）、generate 发货单参照销售订单或销售发票 / 销售出库单
+参照发货单、delete 销售订单 / 发货单 / 销售出库单 / 销售发票），一项一对；create、update、close、verify、arap_verify、arap_unverify、generate、delete 必须写
 voucher；head_fix、so_defines、tax_fix 的单据类型固定，voucher 可省（写了须一致）。
-请求路径必须恰好是 vouchers/<op>（arap_verify 是 vouchers/verify），请求体 type 必须等于 voucher（区分大小写），
+请求路径必须恰好是 vouchers/<op>（arap_verify、arap_unverify 是 vouchers/verify），请求体 type 必须等于 voucher（区分大小写），
 按 action 映射的写入分类 op 须在该行里（verify 含审核、弃审，action 只能是 verify / unverify；arap_verify 的 action
-只能是 arap_verify；close 只有关闭），generate 的 source_type 须是该单据类型的来源
+只能是 arap_verify；arap_unverify 的 action 只能是 arap_unverify；close 只有关闭），generate 的 source_type 须是该单据类型的来源
 （发货单 sale_order、销售发票和销售出库单 dispatch，可省）；也不能写 archives。
 type=workflow：op 只能是 approve 或 disagree（submit、withdraw、return、abandon、resubmit 不能开放），voucher 必须写，
 只能是 readonly_workflow_ops.WORKFLOW_VOUCHERS 里的四张质量单据之一（qm_incoming_check、qm_product_check、
 qm_incoming_reject、qm_product_reject），一项一对；请求路径必须恰好是 workflow/<op>，请求体 type 必须等于 voucher
 （区分大小写）；不能写 archives。只有当前审批人能操作由 U8 自己保证。
-type=arap：op 只能是 writeoff（手工核销）、voucher（制单）、writeoff_cancel（取消核销，只开放应收侧）或 voucher_redo
-（应收凭证重做，路径 arap/voucher/redo，voucher 只能是 sale_invoice，请求体 flag 必须是 AR、type 必须等于它）；
-自动核销 writeoff/auto、取消制单 voucher/delete、取消处理和其它 arap 路由不能开放。voucher 必须写，一项一对：
+type=arap：op 只能是 writeoff（手工核销）、voucher（制单）、writeoff_cancel（取消核销，只开放应收侧）、voucher_redo
+（应收凭证重做，路径 arap/voucher/redo，voucher 只能是 sale_invoice，请求体 flag 必须是 AR、type 必须等于它）或 voucher_delete
+（发票取消制单，路径 arap/voucher/delete，voucher 可以是 sale_invoice 或 purchase_invoice，请求体 flag 须与 voucher 同侧、type 必须等于它；
+带 with_arap_unverify: true 时另须同时命中对应类型的 vouchers/arap_unverify 例外）；
+自动核销 writeoff/auto、取消处理 process/cancel 和其它 arap 路由不能开放。voucher 必须写，一项一对：
 writeoff 只能是 ar_receipt 或 ap_payment，请求体 receipt.type 必须等于它；writeoff_cancel 只能是 ar_receipt，路径是
 arap/writeoff/cancel，请求体 flag 必须是 AR（付款核销 AP 的取消不放行）；voucher 只能是 readonly_arap_ops.VOUCHER_KINDS 之一，请求体 type 必须等于它，
 合并制单的 ids 每一项的 type 也必须等于它（区分大小写）。请求路径必须恰好是 arap/<op>（writeoff_cancel 是 arap/writeoff/cancel，
-voucher_redo 是 arap/voucher/redo），写入分类是 (arap, op)；
+voucher_redo 是 arap/voucher/redo，voucher_delete 是 arap/voucher/delete），写入分类是 (arap, op)；
 不能写 archives。制单带 with_arap_verify: true（发票预演里先应收审核）时，还必须是预演（dry_run: true），且同一个请求
 （账套、操作员、已验签信任项）对该单据类型单独发 vouchers/verify action=arap_verify 也会被某条 type=vouchers、op=arap_verify
 例外放行（两条的 operators 行、callers 行可以不同），两条都命中才放行；不用新的配置写法。with_arap_verify 不是布尔时不放行。
 type=archives 不能写 voucher。
 账套必须是 U8CO_READONLY_ACCOUNTS 的子集。未知键、其它 type/op、不合规的操作员编码一律让进程起不来。
 操作员比较只忽略 ASCII 字母大小写（非 ASCII 字符逐字比较，与桥一致），不去首尾空白。archives/update（含客户）、其它档案的 create / delete、客户的 delete、
-没列出的单据类型（含销售发票等其它单据的 vouchers/delete）、vouchers/lock、旧版审核路由等其余写路由在只读账套上仍一律 403。
+没列出的单据类型（含采购单据等其它单据的 vouchers/delete）、vouchers/lock、旧版审核路由等其余写路由在只读账套上仍一律 403。
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from u8co_api.readonly_arap_ops import ARAP_OPS, arap_covers, arap_route, arap_voucher, pre_audit_ask
+from u8co_api.write_implied import implied
 from u8co_api.readonly_voucher_ops import VOUCHER_OPS, voucher_covers, voucher_of, voucher_route
 from u8co_api.readonly_workflow_ops import WORKFLOW_OPS, workflow_covers, workflow_voucher
 
@@ -97,10 +100,10 @@ _PREFIX = {_ARCHIVES: "co:archives/", _VOUCHERS: "co:vouchers/", _WORKFLOW: "co:
 CREATE_ARCHIVES = frozenset(("district_class", "customer"))
 DELETE_ARCHIVES = frozenset(("district_class",))
 _ELIGIBLE = {_CREATE: CREATE_ARCHIVES, _DELETE: DELETE_ARCHIVES}
-# callers 只能用于这些 op（登记表里单据类型不固定的行：create、update、close、verify、arap_verify、generate、generate_return、delete、change），
+# callers 只能用于这些 op（登记表里单据类型不固定的行：create、update、close、verify、arap_verify、arap_unverify、generate、generate_return、delete、change），
 # 与桥 ConfigRulesReadOnly.CallerOps 一致。head_fix、so_defines、tax_fix、archives 只能按操作员开放。
 CALLER_OPS = frozenset(op for op, row in VOUCHER_OPS.items() if not row.fixed)
-# type=workflow 的可开放 op（approve、disagree）和 type=arap 的 writeoff、voucher、writeoff_cancel、voucher_redo 都能写 callers（caller_allowed），
+# type=workflow 的可开放 op（approve、disagree）和 type=arap 的 writeoff、voucher、writeoff_cancel、voucher_redo、voucher_delete 都能写 callers（caller_allowed），
 # 与桥 ConfigRulesReadOnly.CallerAllowed 一致。
 # 信任项 name 的写法（同 trust._NAME）。桥按 API 单独发来的 caller_trust 比较（co_idem.TRUST_FIELD）；
 # sha256 不能写（与 caller 摘要的前缀 sha256: 区分），API 与桥的配置校验一致。
@@ -189,7 +192,7 @@ class ReadOnlyException:
 
 def caller_allowed(type_: str, op: str) -> bool:
     """该 (type, op) 能否写 callers：type=vouchers 的 CALLER_OPS、type=workflow 的 approve、disagree，
-    或 type=arap 的 writeoff、voucher、writeoff_cancel、voucher_redo。"""
+    或 type=arap 的 writeoff、voucher、writeoff_cancel、voucher_redo、voucher_delete。"""
     if type_ == _VOUCHERS:
         return op in CALLER_OPS
     if type_ == _ARAP:
@@ -223,6 +226,9 @@ def match_of(
     arap/voucher 带 with_arap_verify: true 时还必须是预演（dry_run: true），且它先做的应收审核（pre_audit_ask）单独发
     也会放行（两条的 operators 行、callers 行可以不同：同一个请求单独发两条都会放行），否则为 None。"""
     found = _best(exceptions, action, payload, trust)
+    # 销售出库单复合修改：连带的发货单变更、出库单弃审与审核单独发也都要命中（write_implied，同桥 ReadOnlyGate.Joint）。
+    if found is not None and any(_best(exceptions, one, body, trust) is None for one, body in implied(action, payload)):
+        return None
     pre = pre_audit_ask(action, payload) if found is not None else None
     if pre is not None and (payload.get(_DRY_RUN) is not True or _best(exceptions, pre[0], pre[1], trust) is None):
         return None

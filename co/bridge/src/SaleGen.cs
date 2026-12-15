@@ -15,7 +15,7 @@ namespace U8Co
         const string IdSql = "select top 1 DLID from DispatchList where cDLCode=? order by DLID desc";
         internal const string HeadSkip = SaStamp.Cols + ",id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
             + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode";
-        const string BodySkip = "autoid,dlid,idlsid,id,editprop,ufts,corufts,cbsysbarcode,ifhquantity,ifhnum,"
+        internal const string BodySkip = "autoid,dlid,idlsid,id,editprop,ufts,corufts,cbsysbarcode,ifhquantity,ifhnum,"
             + "ifhmoney,ikpquantity,ikpnum,ikpmoney,foutquantity,cscloser";
         // 白名单里的编号族记号：表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN（N = 1–99，不带前导零）。
         // 请求字段先转小写再比，不会与记号字面相等。
@@ -27,19 +27,21 @@ namespace U8Co
         const string LineKeys = "cwhcode,cbatch,cmemo," + LineExtra;
         const string InvHeadKeys = "cvouchtype,ddate,cmemo";
         const string InvLineKeys = "cmemo";
-        // 蓝字发票参照发货单另收价税合计 isum（SaleGenInvBlue）和表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）；红字发票不收。
+        // 参照退货单的红字发票表体另收表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine），不收 isum。
+        const string InvRedLineKeys = InvLineKeys + "," + LineExtra;
+        // 蓝字发票参照发货单另收价税合计 isum（SaleGenInvBlue）和表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine）。
         const string InvBlueLineKeys = "cmemo,isum," + LineExtra;
         const string DispHeadSql = "select cDLCode, cSOCode, cVerifier, cVouchType, bReturnFlag, cCloser, bFirst "
             + "from DispatchList where DLID=?";
-        // 可开票 = iQuantity - fretqtywkp（未开票退货）- iSettleQuantity，同 U8 视图 sale_DispToSaleVouchJS_B 的 iwkpquantity。
-        const string DispLineSql = "select iDLsID, iQuantity, cSCloser, "
-            + "isnull(iSettleQuantity,0) + isnull(fretqtywkp,0) as Billed from DispatchLists where DLID=?";
+        // 可开票余量（唯一属主见 SaleGenInvRed.cs 的 InvoiceRemain）：蓝字 = iQuantity - iSettleQuantity - fretqtywkp；红字 = iQuantity - iSettleQuantity（负数）。
+        const string DispLineSql = "select iDLsID, iSOsID, iQuantity, isnull(iSum,0) as iSum, cSCloser, "
+            + "isnull(iSettleQuantity,0) as iSettleQuantity, isnull(fretqtywkp,0) as fretqtywkp from DispatchLists where DLID=?";
         const string InvRefHead = "select * from Sales_FHD_T where dlid=?";
         const string InvRefBody = "select * from Sales_FHD_W where idlsid=?";
         const string InvIdSql = "select top 1 SBVID from SaleBillVouch where cSBVCode=? order by SBVID desc";
         internal const string InvHeadSkip = SaStamp.Cols + ",sbvid,csbvcode,dlid,cdlcode,ufts,cmaker,cverifier,cchecker,dverifydate,ivtid,"
             + "cvouchtype,ddate,editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode,bfirst,cinvalider";
-        const string InvBodySkip = "autoid,sbvid,dlid,editprop,ufts,corufts,cbsysbarcode,isettlequantity,isettlenum,"
+        internal const string InvBodySkip = "autoid,sbvid,dlid,editprop,ufts,corufts,cbsysbarcode,isettlequantity,isettlenum,"
             + "foutquantity,foutnum,fsalecost,fsaleprice,ikpquantity,ikpnum,ikpmoney,cbdlcode";
         static readonly string[] Amounts = new string[] {
             "imoney", "itax", "isum", "inatmoney", "inattax", "inatsum", "idiscount", "inatdiscount"
@@ -60,6 +62,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
             }
             CheckKeys(head, true, HeadKeys, false);
+            SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
             string soCode;
             ShipLine[] plan = Plan(ctx.Conn, sourceId, lines, out soCode);
             return Build(ctx, kind, sourceId, plan, HeadFillOf(null, null, head, soCode, null));
@@ -83,8 +86,10 @@ namespace U8Co
                 throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
             }
             CheckKeys(head, true, InvBlueHeadKeys, false);
+            SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
             InvHead want = Want(head);
-            ShipLine[] plan = PlanInvoices(ctx.Conn, sources, want);
+            bool multi = ctx.Item != null && ctx.Item.GenSources != null;
+            ShipLine[] plan = PlanInvoices(ctx.Conn, ctx.Item, sources, want, multi);
             return BuildInvoice(ctx, kind, sources, head, want, plan);
         }
 
@@ -111,7 +116,7 @@ namespace U8Co
                 FillLines(ctx, co, doms, fill, plan);
                 string code;
                 int id = red != null ? SaveReturn(red, co, doms, out code)
-                    : SoSave.SaveDispatch(ctx.Conn, co, doms, ctx.Item, fill.Pins, out code);
+                    : SoSave.SaveDispatch(ctx, co, doms, fill.Pins, out code);
                 // 发货单：主键、单号已由 SoSave.SaveDispatch（SavedVoucher）按 Save 给的主键认定，不按单号回查；退货单沿用原来的回查。
                 SaveEcho echo = red != null ? Echo(IdSql, "DLID", "sale_order", sourceId) : Echo("sale_order", sourceId);
                 return AfterSave(ctx, kind, id, code, echo);
@@ -137,7 +142,8 @@ namespace U8Co
             {
                 code = DomRows.Get(srcRows[0], "csocode").Trim();
             }
-            DomRows.CopyInto(doms[0], row, srcRows[0], HeadSkip);
+            DomRows.CopyInto(doms[0], row, srcRows[0], fill.Red != null ? HeadSkip
+                : SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteDispatchFromOrder, true, HeadSkip));
             if (fill.Pins != null)
             {
                 List<string> schema = DomRows.Schema(doms[0]);
@@ -145,10 +151,14 @@ namespace U8Co
             }
             // 表头仓库只作表体缺省，不写进发货单表头。
             ApplyFields(doms[0], row, fill.Head, true, true, fill.Pins);
-            if (TextOf(fill.Head, "ddate").Length == 0)
+            string dispDate = TextOf(fill.Head, "ddate");
+            if (dispDate.Length == 0)
             {
-                DomRows.Set(doms[0], row, "ddate", LoginDate(ctx));
+                dispDate = LoginDate(ctx);
+                DomRows.Set(doms[0], row, "ddate", dispDate);
             }
+            // 发货单与退货单的立账字段按订单的收付款协议定（退货单以自己的单据日期起算）。
+            SaleCredit.ApplyDispatch(ctx, doms[0], row, dispDate);
             DomRows.Set(doms[0], row, "cvouchtype", "05");
             if (code.Length > 0)
             {
@@ -200,7 +210,8 @@ namespace U8Co
                 }
                 object dst = DomRows.AddRow(doms[1]);
                 int at = DomRows.RowsOf(doms[1]).Count - 1;
-                DomRows.CopyInto(doms[1], dst, srcRows[0], BodySkip);
+                DomRows.CopyInto(doms[1], dst, srcRows[0], fill.Sign < 0m ? BodySkip
+                    : SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteDispatchFromOrder, false, BodySkip));
                 ScaleSigned(doms[1], dst, fill.Sign, line.Qty);
                 SaleTaxFlag.Keep(ctx, doms[1], dst);
                 string msg = SaleCalc.Check(fill.Co, doms[0], doms[1], dst, "iquantity", false);
@@ -239,7 +250,7 @@ namespace U8Co
         {
             decimal source = Dec(DomRows.Get(row, "iquantity"));
             DomRows.Set(dom, row, "iquantity", QtyText(qty));
-            if (source > 0m)
+            if (source != 0m)
             {
                 decimal ratio = qty / source;
                 for (int i = 0; i < Amounts.Length; i++)
@@ -468,7 +479,7 @@ namespace U8Co
             return Listed(mark, listed) && SalePins.DefineNo(lower, prefix, 99) > 0;
         }
 
-        // 红字销售发票表体的白名单（不收扩展自定义项）。
+        // 红冲蓝字销售发票表体的白名单（不收扩展自定义项）。
         internal static bool RedInvoiceLine(string key)
         {
             return Allowed(key, false, InvLineKeys, false);

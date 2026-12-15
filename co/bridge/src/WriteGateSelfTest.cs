@@ -99,8 +99,10 @@ namespace U8Co
                 ArcResolve.Path, IdemGet.Path, IdemStatus.Path,
                 // 单据搜索、单据批量读取、档案批量读取：只读，不持写闸门。
                 VoucherSearch.Path, LoadMany.Path, ArcGetMany.Path,
-                // 字段说明：只读，不持写闸门。
-                MetaFieldsReq.Path,
+                // 单据一致性校验：只读，不持写闸门。
+                SaleParityRoute.Path,
+                // 字段说明、单据画像：只读，不持写闸门。
+                MetaFieldsReq.Path, SaleParityProfileRoute.Path,
                 // 单张票据读取：只读，不持写闸门。
                 NotesReadReq.Path,
                 // 应收 / 应付处理记录：只读，不持写闸门。
@@ -200,6 +202,7 @@ namespace U8Co
             Gated("archive get_many", Item(ArcGetMany.Path, null, 0, null), false);
             Gated("load_many", Item(LoadMany.Path, "sale_order", 0, null), false);
             Gated("meta fields", Item(MetaFieldsReq.Path, null, 0, null), false);
+            Gated("meta parity_profile", Item(SaleParityProfileRoute.Path, null, 0, null), false);
             Expect("null item", !WriteGate.IsWrite((WorkItem)null) && DocLocks.KeysOf(null).Length == 0);
         }
 

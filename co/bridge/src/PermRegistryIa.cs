@@ -19,7 +19,7 @@ namespace U8Co
                 R(IaVoucherReq.RuleKey(true), "存货核算取消制单", A("IACXPZ")),
                 // 暂估成本录入：CHHSSQL.DLL 窗体 frmBatchInputPUCost 的授权 IA0020（菜单 IA0304，不连带记账 IA2004 等）；
                 // 窗体列表按仓库的数据权限过滤，桥另按存货（行上的存货编码）。
-                R(IaEstimateReq.RuleKey, "存货核算暂估成本录入", A("IA0020"),
+                RM(PermModuleOptions.IA, IaEstimateReq.RuleKey, "存货核算暂估成本录入", A("IA0020"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
             };
         }

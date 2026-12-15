@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）。
-# 任一失败则以非 0 退出。本仓库没有基线，超限就是失败。
+# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）、霰弹（跨文件重复）。
+# 任一失败则以非 0 退出。除霰弹（基线 scripts/quality/.shotgun-baseline.json，只缩不涨）外没有基线，超限就是失败。
 # 已有 uv 缓存和 pwsh 时不再访问网络。
 set -euo pipefail
 
@@ -17,7 +17,8 @@ usage() {
 用法: scripts/check-quality.sh [--changed]
 
   检查 Python 异味（Ruff）、文件 / 函数长度、PowerShell 的解析和圈复杂度，
-  以及 co/**/*.cs 的文件行数和 lizard 函数度量。
+  以及 co/**/*.cs 的文件行数和 lizard 函数度量，
+  以及生产 Python 的霰弹门禁（跨文件相同函数体、相同取值集合；存量冻结在 scripts/quality/.shotgun-baseline.json，只缩不涨）。
   --changed    只检查相对 HEAD 有改动的文件（含未跟踪文件）
 EOF
 }
@@ -65,11 +66,11 @@ if [[ "$CHANGED" -eq 1 ]]; then
   done < <(git diff -z --name-only --diff-filter=ACMR HEAD; git ls-files -z --others --exclude-standard)
 fi
 
-# 原样引入的第三方工具（api/tools/testmap，选测）：与上游保持一致，不按本仓库规则检查。
+# 原样引入的第三方工具（api/tools/testmap 选测、api/tools/quality_gates 霰弹门禁）：与上游保持一致，不按本仓库规则检查。
 # ruff.toml 的 exclude 和 scripts/quality/sizes.py 的 VENDORED 是同一份清单；--changed 把文件逐个传给 ruff，
 # exclude 对显式传入的路径不生效，所以这里也要滤掉。
 is_vendored() {
-  [[ "$1" == api/tools/testmap/* ]]
+  [[ "$1" == api/tools/testmap/* || "$1" == api/tools/quality_gates/* ]]
 }
 
 # 与 ruff.toml 的 include 一致：api/、co/、events/、mcp/ 下的 Python，以及泄露扫描脚本、文档站点脚本和它们的测试。
@@ -85,6 +86,14 @@ is_co_cs() {
   [[ "$1" == co/*.cs ]]
 }
 
+# 霰弹门禁的扫描范围（与 scripts/quality/shotgun.json 的 scan_roots 一致；测试目录不参与）。
+is_shotgun_py() {
+  [[ "$1" == shotgun-owners.json ]] && return 0
+  [[ "$1" == *.py ]] || return 1
+  [[ "$1" == */tests/* ]] && return 1
+  [[ "$1" == api/u8co_api/* || "$1" == co/client/* || "$1" == mcp/u8co_mcp/* || "$1" == events/u8co_events/* ]]
+}
+
 py_version=$(python3 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')
 echo "python3 ${py_version}"
 echo "ruff ${RUFF_VERSION}（uvx ruff@${RUFF_VERSION}）"
@@ -94,6 +103,7 @@ declare -a RUFF_TARGETS=()
 declare -a SIZE_ARGS=()
 declare -a PS_FILES=()
 declare -a CS_FILES=()
+SHOTGUN_CHANGED=0
 if [[ "$CHANGED" -eq 1 ]]; then
   SIZE_ARGS=(--subset)
   for file in "${CHANGED_FILES[@]}"; do
@@ -107,6 +117,9 @@ if [[ "$CHANGED" -eq 1 ]]; then
     if is_co_cs "$file"; then
       CS_FILES+=("$file")
     fi
+    if is_shotgun_py "$file"; then
+      SHOTGUN_CHANGED=1
+    fi
   done
 fi
 
@@ -114,6 +127,7 @@ ruff_status=0
 size_status=0
 ps_status=0
 cs_status=0
+shotgun_status=0
 
 format_ruff() {
   # python3 - 用标准输入读脚本。JSON 必须走参数文件，不能再走管道。
@@ -246,6 +260,28 @@ else
   cs_status=$?
 fi
 
+echo "======== 霰弹 ========"
+run_shotgun() {
+  if [[ "$CHANGED" -eq 1 && "$SHOTGUN_CHANGED" -eq 0 ]]; then
+    echo "shotgun SKIP 没有生产 Python 改动"
+    return 0
+  fi
+  if [[ ! -d "$ROOT/api/tools/quality_gates" ]]; then
+    echo "shotgun SKIP 没有 api/tools/quality_gates（公开仓库不含该工具）"
+    return 0
+  fi
+  # 跨文件比较，必须扫全部生产文件（逐文件特征有缓存，热启动不到 1 秒）。
+  # 存量清理后收紧基线：同一命令末尾加 --update。确属有意重复，在该行或上一行写「霰弹豁免：理由」。
+  PYTHONPATH="$ROOT/api" python3 -m tools.quality_gates.runner --repo "$ROOT" \
+    --config "$ROOT/scripts/quality/shotgun.json" --only-shotgun
+}
+
+if run_shotgun; then
+  shotgun_status=0
+else
+  shotgun_status=$?
+fi
+
 label() {
   if [[ "$1" -eq 0 ]]; then
     echo "通过"
@@ -259,7 +295,8 @@ echo "Ruff        $(label "$ruff_status")"
 echo "体积        $(label "$size_status")"
 echo "PowerShell  $(label "$ps_status")"
 echo "C#          $(label "$cs_status")"
-if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 ]]; then
+echo "霰弹        $(label "$shotgun_status")"
+if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$shotgun_status" -eq 0 ]]; then
   echo "通过"
   exit 0
 fi

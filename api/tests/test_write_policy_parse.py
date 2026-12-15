@@ -120,6 +120,7 @@ def test_op_vocabulary_is_the_closed_bridge_set() -> None:
         "tax_fix",
         "writeoff_cancel",
         "voucher_redo",
+        "voucher_delete",
     )  # fmt: skip
 
 

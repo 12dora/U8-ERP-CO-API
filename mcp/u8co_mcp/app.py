@@ -23,6 +23,7 @@ from u8co_mcp.app_errors import (
     api_error,
     describe_selector,
     dry_run_requested,
+    get_query_body,
     http_failure,
     local_failure,
     mgmt_unavailable,
@@ -209,9 +210,7 @@ class App:
         route = args["route"]
         body = args.get("body")
         if route in GET_ROUTES:
-            if body:
-                raise local_failure("bad_arguments", f"{route} 是 GET，不带 body")
-            return self._call(route)
+            return self._call(route, query=get_query_body(route, body) or None)
         if route in NO_LOGIN_ROUTES:
             return self._call(route, no_login_body(route, body))
         query = {}
@@ -378,4 +377,3 @@ class App:
         if self.tokens is None or not self.tokens.incoming:
             return ""
         return hashlib.sha256(self.tokens.token().encode("utf-8")).hexdigest()
-

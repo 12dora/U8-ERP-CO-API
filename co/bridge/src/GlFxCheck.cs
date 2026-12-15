@@ -266,36 +266,82 @@ namespace U8Co
         }
 
         // 手工编号（总账选项 bProofSndSprt）时凭证号由桥给：asked 为 0 取本期该类别已用和正在填制的最大号 + 1，否则核对 asked
-        // 未被占用；自动编号时 U8 保存时取号（返回 0），不许指定 no。汇兑损益、期间损益结转（GlPnlCheck）共用。
+        // 未被占用；自动编号时 U8 保存时取号（返回 0），不许指定 no。汇兑损益、期间损益结转（GlPnlCheck）、总账新增（GlSaveSvc）共用。
         internal static int Number(object conn, int year, int period, string sign, int asked, out bool manual)
         {
-            manual = GlState.Option(conn, "bProofSndSprt", false);
-            if (!manual)
-            {
-                if (asked > 0)
-                {
-                    throw GlReq.Bad("账套是自动编号，凭证号由 U8 保存时取，不能指定 no", "no");
-                }
-                return 0;
-            }
-            if (asked == 0)
-            {
-                string max = Rows.Scalar(conn, MaxNoSql, new object[] { year, period, sign, year, period, sign });
-                int n;
-                int.TryParse((max ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
-                return n + 1;
-            }
-            if (Rows.Scalar(conn, NoUsedSql, new object[] { year, period, sign, asked }) != null)
-            {
-                throw GlState.Refuse("凭证号 " + sign + "-" + GlTransferReq.Int(asked) + " 已存在");
-            }
+            return CheckNumber(conn, KeyOf(year, period, sign, asked), out manual, false);
+        }
+
+        // 应收 / 应付制单指定凭证号：手工编号、不大于当前最大号 + 1、未被占用且未被编辑，任一不符一律 409 state_mismatch。
+        internal static int SpecificNumber(object conn, int year, int period, string sign, int asked)
+        {
+            bool manual;
+            return CheckNumber(conn, KeyOf(year, period, sign, asked), out manual, true);
+        }
+
+        static GlKey KeyOf(int year, int period, string sign, int no)
+        {
             GlKey key = new GlKey();
             key.Year = year;
             key.Period = period;
             key.Sign = sign;
-            key.No = asked;
+            key.No = no;
+            return key;
+        }
+
+        static int CheckNumber(object conn, GlKey key, out bool manual, bool strict)
+        {
+            manual = GlState.Option(conn, "bProofSndSprt", false);
+            if (!manual)
+            {
+                if (key.No > 0)
+                {
+                    string msg = "账套是自动编号，凭证号由 U8 保存时取，不能指定 no";
+                    throw strict ? GlState.Refuse(msg) : GlReq.Bad(msg, "no");
+                }
+                return 0;
+            }
+            if (key.No == 0)
+            {
+                return MaxNo(conn, key) + 1;
+            }
+            bool used = Rows.Scalar(conn, NoUsedSql, GlSql.KeyArgs(key)) != null;
+            int max = strict ? MaxNo(conn, key) : 0;
+            string err = NumberRefusal(manual, key, max, used, strict);
+            if (err != null)
+            {
+                throw GlState.Refuse(err);
+            }
             GlState.NotLocked(conn, key);
-            return asked;
+            return key.No;
+        }
+
+        static int MaxNo(object conn, GlKey key)
+        {
+            object[] args = new object[] { key.Year, key.Period, key.Sign, key.Year, key.Period, key.Sign };
+            string max = Rows.Scalar(conn, MaxNoSql, args);
+            int n;
+            int.TryParse((max ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
+            return n;
+        }
+
+        // 纯校验（自检可离线测）：自动编号、超过最大号 + 1（strict 时）或已被占用返回拒绝说明，否则 null。
+        internal static string NumberRefusal(bool manual, GlKey key, int max, bool used, bool strict)
+        {
+            if (!manual)
+            {
+                return "账套是自动编号，凭证号由 U8 保存时取，不能指定 no";
+            }
+            if (used)
+            {
+                return "凭证号 " + key.Sign + "-" + GlTransferReq.Int(key.No) + " 已存在";
+            }
+            if (strict && key.No > max + 1)
+            {
+                return "指定的凭证号 " + key.Sign + "-" + GlTransferReq.Int(key.No) + " 超过当前最大号 + 1（"
+                    + GlTransferReq.Int(max + 1) + "）";
+            }
+            return null;
         }
     }
 }

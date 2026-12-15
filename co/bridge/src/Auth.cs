@@ -32,23 +32,24 @@ namespace U8Co
 
         public static bool Allow(BridgeConfig cfg, AuthAttempt attempt)
         {
-            if (!IpAllowed(cfg, attempt.Ip))
+            return AllowWith(cfg.MacKey, cfg.AllowedClients, attempt);
+        }
+
+        public static bool AllowWith(byte[] macKey, string[] allowedClients, AuthAttempt attempt)
+        {
+            if (macKey == null || !IpInList(allowedClients, attempt.Ip))
             {
                 return false;
             }
             // 先算出期望签名再比较，失败请求也走同样的比较，不靠提前返回泄露密钥。
-            string expected = Expected(cfg, attempt);
+            string expected = Sign(
+                macKey, Text(attempt.Method), Text(attempt.Path), Text(attempt.Ts), Text(attempt.Nonce), BodyOf(attempt.Body));
             bool sigOk = FixedHex(expected, attempt.Sig);
             if (!sigOk || !TimeOk(attempt.Ts, attempt.Now) || !NonceFormat(attempt.Nonce))
             {
                 return false;
             }
             return Remember(attempt.Nonce, attempt.Now);
-        }
-
-        static string Expected(BridgeConfig cfg, AuthAttempt attempt)
-        {
-            return Sign(cfg.MacKey, Text(attempt.Method), Text(attempt.Path), Text(attempt.Ts), Text(attempt.Nonce), BodyOf(attempt.Body));
         }
 
         static string Text(string value)
@@ -96,13 +97,18 @@ namespace U8Co
 
         public static bool IpAllowed(BridgeConfig cfg, string ip)
         {
-            if (ip == null || cfg.AllowedClients == null)
+            return cfg != null && IpInList(cfg.AllowedClients, ip);
+        }
+
+        public static bool IpInList(string[] allowedClients, string ip)
+        {
+            if (ip == null || allowedClients == null)
             {
                 return false;
             }
-            for (int i = 0; i < cfg.AllowedClients.Length; i++)
+            for (int i = 0; i < allowedClients.Length; i++)
             {
-                if (string.Equals(cfg.AllowedClients[i], ip, StringComparison.Ordinal))
+                if (string.Equals(allowedClients[i], ip, StringComparison.Ordinal))
                 {
                     return true;
                 }

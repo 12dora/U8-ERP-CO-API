@@ -9,7 +9,7 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                V("production_order", "生产订单", A("MO02001Q"), ProductionOrderObjs()),
+                V(PermModuleOptions.MO, "production_order", "生产订单", A("MO02001Q"), ProductionOrderObjs()),
                 MoWrite(MoClose.CloseRule, "生产订单关闭", A("MO03001CLS")),
                 MoWrite(MoClose.OpenRule, "生产订单打开", A("MO03001UNC")),
                 // 新增 / 删除（MoCreate / MoDelete）：生产订单输入卡片 MO_Voucher_MO02001 的 tlbAdd（MO02001N），
@@ -56,7 +56,7 @@ namespace U8Co
         // 选中的每一行按读取的数据权限对象判断。
         static PermRule MoWrite(string key, string title, string[] auths)
         {
-            return R(key, title, auths, ProductionOrderObjs());
+            return RM(PermModuleOptions.MO, key, title, auths, ProductionOrderObjs());
         }
 
         static PermRule Qm(string type, string title, string[] auths, bool incoming, bool hasDep)
@@ -64,10 +64,10 @@ namespace U8Co
             PermObj vendor = incoming ? PermObj.H(PermObj.Vendor, "CVENCODE") : PermObj.Opt(PermObj.Vendor, "CVENCODE");
             if (!hasDep)
             {
-                return V(type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
+                return V(PermModuleOptions.QM, type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
                     PermObj.Opt(PermObj.Warehouse, "CWHCODE"), PermObj.H(PermObj.Inventory, "CINVCODE"));
             }
-            return V(type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
+            return V(PermModuleOptions.QM, type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
                 PermObj.Opt(PermObj.Warehouse, "CWHCODE"), PermObj.Opt(PermObj.Department, "CDEPCODE"),
                 PermObj.H(PermObj.Inventory, "CINVCODE"));
         }
@@ -78,7 +78,7 @@ namespace U8Co
         static PermRule Inspect(string type, string title, string[] auths, bool incoming)
         {
             PermObj vendor = incoming ? PermObj.H(PermObj.Vendor, "CVENCODE") : PermObj.Opt(PermObj.Vendor, "CVENCODE");
-            return V(type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
+            return V(PermModuleOptions.QM, type, title, auths, PermObj.Opt(PermObj.Customer, "CCUSCODE"), vendor,
                 PermObj.Opt(PermObj.Department, "CDEPCODE"),
                 PermObj.B(PermObj.Inventory, "QMINSPECTVOUCHERS", "ID", "ID", "CINVCODE"),
                 PermObj.BOpt(PermObj.Warehouse, "QMINSPECTVOUCHERS", "ID", "ID", "CWHCODE"));
@@ -104,7 +104,8 @@ namespace U8Co
 
         static PermRule Ar(string type, string title, string partner, string[] auths)
         {
-            return V(type, title, auths, PermObj.H(partner, "cDwCode"), PermObj.Opt(PermObj.Department, "cDeptCode"),
+            string mod = partner == PermObj.Vendor ? PermModuleOptions.AP : PermModuleOptions.AR;
+            return V(mod, type, title, auths, PermObj.H(partner, "cDwCode"), PermObj.Opt(PermObj.Department, "cDeptCode"),
                 PermObj.Opt(PermObj.Person, "cPerson"), OptItem("cItem_Class", "cItemCode"));
         }
 
@@ -301,8 +302,8 @@ namespace U8Co
                 // 控制到科目」（bQryCtlSubj）打开时生效（PermContext.Controls）。U8 客户端查询凭证是否逐张按科目控制未核对，
                 // 取较严的口径：一张凭证的全部分录科目都有查询权限才可见（PermSql.AppendGlVoucher、PermCheck.AllLines）。
                 // 查询他人凭证控制到操作员（bFindVouchCtrl）仍未实现。
-                R("gl", "凭证查询", A("GL0202", "GL0201"), PermObj.Gl()),
-                R("stock", "现存量查询", A("ST020107_01"),
+                RM(PermModuleOptions.GL, "gl", "凭证查询", A("GL0202", "GL0201"), PermObj.Gl()),
+                RM(PermModuleOptions.ST, "stock", "现存量查询", A("ST020107_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 没带 type 的待办只列操作员自己的任务，登录成功即可。
                 R("tasks", "审批任务", A()),
@@ -311,19 +312,19 @@ namespace U8Co
                 // 账套体检：账套主管（admin，PermContext.Supervisor 直接放行），或有总账「结账」GL1512、「凭证整理」GL0202 的操作员；
                 // 不按记录过滤（只查配置和目录）。
                 R(ReportsReadinessReq.RuleKey, "账套体检", A("admin", "Admin", "GL1512", "GL0202")),
-                R("report:gl_balance", "科目余额表", A("GL030301", "GL0305", "GL030101"), PermObj.H(PermObj.Account, "ccode")),
-                R("report:gl_aux_balance", "辅助余额表", A("GL030301", "GL0305"), aux),
-                R("report:arap_balance:ar", "应收余额表", A("AR060201_01", "AR050104"), PermObj.H(PermObj.Customer, "cDwCode")),
-                R("report:arap_balance:ap", "应付余额表", A("AP060201_01", "AP050104"), PermObj.H(PermObj.Vendor, "cDwCode")),
-                R("report:arap_aging:ar", "应收账龄分析", A("AR060301", ArAgingView), PermObj.H(PermObj.Customer, "cDwCode")),
-                R("report:arap_aging:ap", "应付账龄分析", A("AP060301", ApAgingView), PermObj.H(PermObj.Vendor, "cDwCode")),
-                R("report:bom", "物料清单查询", A("BO01001Q"), PermObj.H(PermObj.Inventory, "InvCode")),
+                RM(PermModuleOptions.GL, "report:gl_balance", "科目余额表", A("GL030301", "GL0305", "GL030101"), PermObj.H(PermObj.Account, "ccode")),
+                RM(PermModuleOptions.GL, "report:gl_aux_balance", "辅助余额表", A("GL030301", "GL0305"), aux),
+                RM(PermModuleOptions.AR, "report:arap_balance:ar", "应收余额表", A("AR060201_01", "AR050104"), PermObj.H(PermObj.Customer, "cDwCode")),
+                RM(PermModuleOptions.AP, "report:arap_balance:ap", "应付余额表", A("AP060201_01", "AP050104"), PermObj.H(PermObj.Vendor, "cDwCode")),
+                RM(PermModuleOptions.AR, "report:arap_aging:ar", "应收账龄分析", A("AR060301", ArAgingView), PermObj.H(PermObj.Customer, "cDwCode")),
+                RM(PermModuleOptions.AP, "report:arap_aging:ap", "应付账龄分析", A("AP060301", ApAgingView), PermObj.H(PermObj.Vendor, "cDwCode")),
+                RM(PermModuleOptions.BO, "report:bom", "物料清单查询", A("BO01001Q"), PermObj.H(PermObj.Inventory, "InvCode")),
                 // 明细账：总账明细账表单 GL_mxz 的「查询」是 GL0305（UFMeta AA_FormButtonAuths），受控对象同辅助余额表。
                 // 往来明细账：「查询应收明细账」AR060202_01（应付 AP060202_01）为首选，另收对账单 AR060203_01、总账表 AR060201_01。
-                R("report:gl_detail", "科目明细账", A("GL0305"), aux),
-                R("report:arap_detail:ar", "应收明细账", A("AR060202_01", "AR060203_01", "AR060201_01"),
+                RM(PermModuleOptions.GL, "report:gl_detail", "科目明细账", A("GL0305"), aux),
+                RM(PermModuleOptions.AR, "report:arap_detail:ar", "应收明细账", A("AR060202_01", "AR060203_01", "AR060201_01"),
                     PermObj.H(PermObj.Customer, "cDwCode")),
-                R("report:arap_detail:ap", "应付明细账", A("AP060202_01", "AP060203_01", "AP060201_01"),
+                RM(PermModuleOptions.AP, "report:arap_detail:ap", "应付明细账", A("AP060202_01", "AP060203_01", "AP060201_01"),
                     PermObj.H(PermObj.Vendor, "cDwCode")),
                 // 订单执行：闸门收销售订单或采购订单的查询 id（同 voucher:sale_order / voucher:purchase_order），
                 // 处理函数再按请求的 type 要求该类型的读取规则，记录级条件同该类型的列表（ReportsOrderExec）。
@@ -333,19 +334,19 @@ namespace U8Co
                 // 库存报表，受控对象同现存量（仓库、存货，各报表的别名下都叫 cWhCode / cInvCode）。id 取自 UFMeta——
                 // 库存台账表单 ST_Report_BCB 的打印 / 输出是 ST020102_03 / _04（AA_FormButtonAuths；上级菜单 ST020102 不进授权表，已去掉）；
                 // 收发存汇总表是 UAP 报表 ST020301 视图 01（上级 ST020301 不进授权表，已去掉），货位汇总表 ST010812、批次存货汇总表 ST020305（UAP_ReportView_AuthId）。
-                R("report:stock_ledger", "库存台账", A("ST020102_03", "ST020102_04"),
+                RM(PermModuleOptions.ST, "report:stock_ledger", "库存台账", A("ST020102_03", "ST020102_04"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:stock_summary", "收发存汇总表", A("ST020301_01"),
+                RM(PermModuleOptions.ST, "report:stock_summary", "收发存汇总表", A("ST020301_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:position_stock", "货位存量查询", A("ST020107_01", "ST010812_01"),
+                RM(PermModuleOptions.ST, "report:position_stock", "货位存量查询", A("ST020107_01", "ST010812_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:batch_stock", "批次存货汇总表", A("ST020305_01", "ST020107_01"),
+                RM(PermModuleOptions.ST, "report:batch_stock", "批次存货汇总表", A("ST020305_01", "ST020107_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 信用余额表：UAP 报表 SA040410 视图 01（上级 SA040410 不进授权表，已去掉）。按客户过滤。
-                R("report:customer_credit", "信用余额表", A("SA040410_01"), PermObj.H(PermObj.Customer, "cCusCode")),
+                RM(PermModuleOptions.SA, "report:customer_credit", "信用余额表", A("SA040410_01"), PermObj.H(PermObj.Customer, "cCusCode")),
                 // 价格表：闸门收三种价格表的 id 之一，处理函数再按 kind 要求对应的 id（ReportsPrice）。
                 // 客户、供应商按可空列处理（存货价格表、按客户分类的行没有客户）。
-                R("report:price_list", "价格表", PriceAuths(),
+                RM(PermModuleOptions.SA, "report:price_list", "价格表", PriceAuths(),
                     PermObj.Opt(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Vendor, "cVenCode"),
                     PermObj.H(PermObj.Inventory, "cInvCode"))
             };
@@ -378,12 +379,12 @@ namespace U8Co
             return new PermRule[]
             {
                 R(key, "期初余额", all.ToArray()),
-                R(key + ":stock", "库存期初", st,
+                RM(PermModuleOptions.ST, key + ":stock", "库存期初", st,
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R(key + ":ar", "应收期初", ar, PermObj.H(PermObj.Customer, "cDwCode")),
-                R(key + ":ap", "应付期初", ap, PermObj.H(PermObj.Vendor, "cDwCode")),
-                R(key + ":gl", "总账期初余额", gl, PermObj.H(PermObj.Account, "ccode")),
-                R(key + ":gl_aux", "总账辅助期初余额", gl, aux)
+                RM(PermModuleOptions.AR, key + ":ar", "应收期初", ar, PermObj.H(PermObj.Customer, "cDwCode")),
+                RM(PermModuleOptions.AP, key + ":ap", "应付期初", ap, PermObj.H(PermObj.Vendor, "cDwCode")),
+                RM(PermModuleOptions.GL, key + ":gl", "总账期初余额", gl, PermObj.H(PermObj.Account, "ccode")),
+                RM(PermModuleOptions.GL, key + ":gl_aux", "总账辅助期初余额", gl, aux)
             };
         }
 
@@ -412,16 +413,17 @@ namespace U8Co
         // 数据权限按母件存货：读取、列表经视图 v_BOM_BomParent（BomId → InvCode），写路由按请求或表头的母件（BomRoutes.ParentRows）。
         static PermRule[] BomRules()
         {
+            const string m = PermModuleOptions.BO;
             PermObj parent = PermObj.H(PermObj.Inventory, "inv_code");
             return new PermRule[]
             {
-                V(BomRoutes.KindName, "物料清单", A("BO01001Q"),
+                V(m, BomRoutes.KindName, "物料清单", A("BO01001Q"),
                     PermObj.B(PermObj.Inventory, "v_BOM_BomParent", "BomId", "BomId", "InvCode")),
-                R(BomRoutes.CreateRule, "物料清单新增", A("BO01001N"), parent),
-                R(BomRoutes.UpdateRule, "物料清单修改", A("BO01001M"), parent),
-                R(BomRoutes.DeleteRule, "物料清单删除", A("BO01001D"), parent),
-                R(BomRoutes.VerifyRule, "物料清单审核", A("BO01001A"), parent),
-                R(BomRoutes.UnverifyRule, "物料清单弃审", A("BO01001UA"), parent)
+                RM(m, BomRoutes.CreateRule, "物料清单新增", A("BO01001N"), parent),
+                RM(m, BomRoutes.UpdateRule, "物料清单修改", A("BO01001M"), parent),
+                RM(m, BomRoutes.DeleteRule, "物料清单删除", A("BO01001D"), parent),
+                RM(m, BomRoutes.VerifyRule, "物料清单审核", A("BO01001A"), parent),
+                RM(m, BomRoutes.UnverifyRule, "物料清单弃审", A("BO01001UA"), parent)
             };
         }
     }

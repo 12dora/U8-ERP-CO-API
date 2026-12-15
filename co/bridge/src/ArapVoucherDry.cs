@@ -37,6 +37,10 @@ namespace U8Co
             voucher["iyear"] = plan.Key.Year;
             voucher["iperiod"] = plan.Key.Period;
             voucher["csign"] = plan.Key.Sign;
+            if (plan.FixedNo)
+            {
+                voucher["no"] = plan.Key.No;
+            }
             voucher["date"] = plan.Date;
             voucher["pz_id"] = plan.PzId;
             voucher["pz_id_note"] = "预演取的外部业务号已随回滚撤销，实际制单会重新取号";

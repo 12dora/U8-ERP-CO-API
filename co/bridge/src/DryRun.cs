@@ -30,6 +30,8 @@ namespace U8Co
         public Exception Final;
         // 本任务里调过 CoTrans.Begin。没开过事务、也没走到提交点或 Stop 的预演按「没有需要写入的改动」返回。
         public bool Begun;
+        // 组合写入预演的结果体（ComposeRun 在最终提交前设置，DryRunRun.Close 回滚后按它返回）。
+        public Dictionary<string, object> ComposeBody;
 
         public void Add(VoucherKind kind, int id)
         {
@@ -100,7 +102,7 @@ namespace U8Co
         public static void Stop(WorkContext ctx, string what)
         {
             DryRunState s = _cur;
-            if (s == null)
+            if (s == null || Compose.Active)
             {
                 return;
             }
@@ -118,7 +120,7 @@ namespace U8Co
         public static void StopWith(WorkContext ctx, Dictionary<string, object> body)
         {
             DryRunState s = _cur;
-            if (s == null)
+            if (s == null || Compose.Active)
             {
                 return;
             }
@@ -184,6 +186,16 @@ namespace U8Co
                 throw s.Final;
             }
             s.Begun = true;
+        }
+
+        // 组合写入预演（ComposeRun）：设置回滚后返回的结果体。
+        internal static void SetComposeBody(Dictionary<string, object> body)
+        {
+            DryRunState s = _cur;
+            if (s != null)
+            {
+                s.ComposeBody = body;
+            }
         }
 
         // 提交钩子（CoTrans.Commit / CommitSeen，预演时）：返回要抛出的异常，调用方 throw，绝不提交。

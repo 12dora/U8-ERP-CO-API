@@ -13,7 +13,8 @@ from u8co_api.co_routes import POST_ROUTES
 
 _LEGACY = ("/v1/co/sale-orders/verify", "/v1/co/dispatches/verify")
 _AUTO = "/v1/co/arap/writeoff/auto"
-_DRY_WRITES = tuple((path, body) for path, body in _WRITES if path not in _LEGACY and path != _AUTO)
+_COMPOSE = "/v1/co/transactions"
+_DRY_WRITES = tuple((path, body) for path, body in _WRITES if path not in _LEGACY and path not in (_AUTO, _COMPOSE))
 _DOC = {
     "type": "sale_order",
     "id": 1000123,
@@ -205,5 +206,5 @@ def test_openapi_documents_the_preview_alternative() -> None:
         schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
         refs = [item.get("$ref") for item in schema["anyOf"]]
         assert "#/components/schemas/DryRunOut" in refs, route.path
-    for path in (*_LEGACY, _AUTO):
+    for path in (*_LEGACY, _AUTO, _COMPOSE):
         assert "x-u8co-dry-run" not in spec["paths"][path]["post"]

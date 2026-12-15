@@ -53,6 +53,10 @@ class PermSnapshotOut(BaseModel):
     operator: str | None = Field(None, description="权限所属的操作员编码（perm/evaluate 时是 subject）")
     supervisor: bool | None = Field(None, description="是否账套主管（功能、数据权限都不受限）")
     gl_subj_ctl: bool | None = Field(None, description="是否启用了科目数据权限控制")
+    module_options: dict[str, dict[str, bool]] | None = Field(
+        None,
+        description="各模块记录级数据权限选项状态（{模块: {对象: 是否启用}}）；SA bMaker 已取反，QM 已与主开关做与",
+    )
     roles: list[str] | None = Field(None, description="所属角色")
     functions: list[str] | None = Field(None, description="功能权限编码")
     objects_on: list[str] | None = Field(None, description="启用了数据权限控制的对象")

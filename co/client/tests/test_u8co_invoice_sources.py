@@ -69,8 +69,11 @@ class InvoiceSourcesTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError) as caught:
                 invoice_body(_call(), InvoiceSources(sources))
             self.assertIn(text, str(caught.exception))
+        red_body = invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_return"))
+        self.assertEqual(red_body["source_type"], "sale_return")
+        self.assertEqual(red_body["sources"], _SOURCES)
         with self.assertRaises(ValueError):
-            invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_return"))
+            invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_invoice"))
 
     def test_cli_sources_file(self) -> None:
         seen: dict[str, Any] = {}

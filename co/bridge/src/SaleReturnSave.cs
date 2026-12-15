@@ -21,12 +21,16 @@ namespace U8Co
             + "convert(varchar(40), isnull(iFHQuantity,0)) as fh from SO_SODetails with (updlock, holdlock) where iSOsID=?";
         const string SoNowSql = "select convert(varchar(40), isnull(fretquantity,0)) as ret, "
             + "convert(varchar(40), isnull(iFHQuantity,0)) as fh from SO_SODetails where iSOsID=?";
+        const string RetIdByCodeSql = "select top 1 DLID from DispatchList "
+            + "where cDLCode=? and isnull(bReturnFlag,0)=1 order by DLID desc";
 
         static int SaveReturn(RetJob job, object co, object[] doms, out string savedCode)
         {
             WorkContext ctx = job.Ctx;
             bool open = false;
             savedCode = "";
+            // 参照销售订单的退货单不经 FillReturnHead，在此统一兜底补全本单位开户银行（已有值时 SaleBank.Fill 不动）。
+            SaleBank.Fill(ctx.Conn, doms[0], OneRow(doms[0]));
             try
             {
                 CoTrans.Begin(ctx.Conn);
@@ -51,11 +55,8 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 StockCall.AfterCheck(ctx, delegate(object conn) { RequireReturned(conn, job, so); }, "退货单 " + no);
-                int id = CoRows.AsId(args[3]);
-                if (id <= 0)
-                {
-                    id = CoRows.AsId(SoDom.Attr(doms[0], "DLID"));
-                }
+                int id = ResolveReturnId(ctx, args[3], doms[0], no);
+                SaleParity.EnforceAfter(ctx, "sale_return", id, "退货单 " + no, false);
                 DocMark.Created(ctx.Conn, "sale_return", id, no);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
@@ -66,6 +67,30 @@ namespace U8Co
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 throw;
             }
+        }
+
+        // 退货单主键：先认 Save 的 vNewID、再认 DOM 的 DLID；仍为 0 时在同一事务里按单号查回，读不到就 409 回滚（绝不静默跳过写后校验）。
+        static int ResolveReturnId(WorkContext ctx, object rawId, object headDom, string no)
+        {
+            int id = CoRows.AsId(rawId);
+            if (id <= 0)
+            {
+                id = CoRows.AsId(SoDom.Attr(headDom, "DLID"));
+            }
+            if (id > 0)
+            {
+                return id;
+            }
+            int found = 0;
+            StockCall.AfterCheck(ctx, delegate(object conn)
+            {
+                found = CoRows.AsId(Rows.Scalar(conn, RetIdByCodeSql, new object[] { no }));
+                if (found <= 0)
+                {
+                    throw new BridgeException(409, "u8_rejected", "保存后未能读回退货单主键，已回滚");
+                }
+            }, "退货单 " + no);
+            return found;
         }
 
         // 返回 订单行 → {fretquantity 基准, iFHQuantity 基准, 本次退货合计}。同一订单行可能来自多条发货行。

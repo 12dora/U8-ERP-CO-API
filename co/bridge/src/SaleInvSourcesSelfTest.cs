@@ -117,8 +117,12 @@ namespace U8Co
             body["id"] = 5;
             Bad("src with id", "sources", delegate { SaleInvSources.Apply(body, item, null); });
             item.GenSources = new InvSource[] { new InvSource() };
+            item.Source = Kinds.Find("sale_invoice");
+            Bad("src blue red source", "sources", delegate { SaleInvSources.CheckSource(item); });
+            item.Config = new BridgeConfig();
+            item.Config.AllowMixedReturnInvoices = true;
             item.Source = Kinds.Find("sale_return");
-            Bad("src red source", "sources", delegate { SaleInvSources.CheckSource(item); });
+            SaleInvSources.CheckSource(item);
             item.Source = Kinds.Find("dispatch");
             SaleInvSources.CheckSource(item);
         }

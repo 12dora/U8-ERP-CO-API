@@ -4,10 +4,11 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库生成的第 2 步（StockGenSalePart）：把 MakeOutVouch 已提交的出库单改回应出数量。
+    // 销售出库生成的第 2 步（StockGenSalePart，同一事务内）：把 MakeOutVouch 生成的出库单改回应出数量。
     // 数量都按出库方向比较（红字取反，OutQty），写回 DOM 时再带上符号。
-    // 实测的改单路径（u8-notes §8）：USERPCO Load 在事务外（它用 U8 自己的连接，事务里读不到新单、还会互锁），
-    // 然后在新事务里 Update("32") 改数量 / editprop=D 删行，一行都不要的整张 Delete；提交前核对发货行 fOutQuantity。
+    // 在同一事务的请求连接上构造可更新 DOM（StockDomLoad.Load，不调另开连接的 USERPCO.Load），
+    // 再经 RunIn 调 Update("32") 改数量 / editprop=D 删行，一行都不要的整张 Delete（有货位记录时另经 BinnedDropCheck 核对 InvPositionSum / CurrentStock）；提交前核对发货行 fOutQuantity。
+    // 任何失败直接抛出由外层 CoTrans 整笔回滚，无需补偿删除。
     internal static partial class StockGen
     {
         sealed class OutPart
@@ -23,32 +24,28 @@ namespace U8Co
             public Dictionary<int, decimal[]> Before;
             public Dictionary<int, decimal> Want;
             public List<int> Made;
-            // 请求带了批号 / 货位 / 拆行时非空，数量改好之后再写（StockGenSaleBatchApply）。
+            // 请求带了批号 / 货位 / 拆行时非空，数量改好之后在同一事务里继续写（StockGenSaleBatchApply）。
             public OutBatch Batch;
             Dictionary<int, decimal> target;
             List<TrimPlan> plans;
             object trimCo;
-            object undoCo;
 
-            // 返回保留下来的出库单 id（升序）。改回失败一律补偿（Undo）。
-            public List<int> Settle()
+            // 返回保留下来的出库单 id（升序）。全程在调用方事务里执行，失败直接抛给外层回滚。
+            public List<int> SettleIn(object co)
             {
+                trimCo = co;
                 try
                 {
-                    List<int> kept = NeedTrim(MadeOf(Ctx.Conn, Made, Sign)) ? Trim() : Untrimmed();
+                    List<int> kept = NeedTrim(MadeOf(Ctx.Conn, Made, Sign)) ? TrimIn() : Untrimmed();
                     if (Batch != null)
                     {
-                        Batch.Apply(this, kept);
+                        Batch.ApplyIn(this, kept, co);
                     }
                     return kept;
                 }
-                catch (DryRunDone)
+                finally
                 {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    throw Undo(ex);
+                    trimCo = null;
                 }
             }
 
@@ -92,12 +89,11 @@ namespace U8Co
                 return excess;
             }
 
-            List<int> Trim()
+            List<int> TrimIn()
             {
                 plans = new List<TrimPlan>();
                 try
                 {
-                    trimCo = StockCall.OpenCo(Ctx);
                     Dictionary<int, decimal> left = new Dictionary<int, decimal>(target);
                     for (int i = 0; i < Made.Count; i++)
                     {
@@ -113,26 +109,21 @@ namespace U8Co
                             throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单与回读数量不符");
                         }
                     }
-                    InTx(Ctx, ApplyTrim);
+                    ApplyTrim();
                     return KeptOf(plans);
                 }
                 finally
                 {
                     ReleasePlans(plans);
-                    ComUtil.Final(trimCo);
-                    trimCo = null;
                 }
             }
 
-            // 事务外 Load（已提交的新单），按 left 标记。要改数量的单据有货位记录时不改（Update 改货位未实测），走补偿。
+            // 事务内 SQL 装载（请求连接），按 left 标记。要改数量的单据有货位记录时不改（Update 改货位未实测），409 回滚。
             void LoadOne(TrimPlan plan, Dictionary<int, decimal> left)
             {
                 StockLoaded loaded = new StockLoaded();
                 plan.Loaded = loaded;
-                loaded.Head = Rows.NewDom();
-                loaded.Body = Rows.NewDom();
-                loaded.Pos = Rows.NewDom();
-                StockCall.CallLoad(Ctx, trimCo, Kind, plan.Id, loaded);
+                StockDomLoad.Load(Ctx.Conn, Kind, plan.Id, loaded);
                 if (loaded.Pos == null)
                 {
                     loaded.Pos = Rows.NewDom();
@@ -144,8 +135,8 @@ namespace U8Co
                 }
             }
 
-            // 新事务：先改后删，提交前核对每个发货行 fOutQuantity = 基线 + 应出。
-            void ApplyTrim(object conn)
+            // 同一事务内先改后删（有货位记录的整张删除由 DropIn 经 BinnedDropCheck 核对 InvPositionSum 与 CurrentStock），核对每个发货行 fOutQuantity = 基线 + 应出。
+            void ApplyTrim()
             {
                 for (int i = 0; i < plans.Count; i++)
                 {
@@ -172,7 +163,7 @@ namespace U8Co
                     int[] refs;
                     object[] args = StockCall.UpdateArgs(Kind, StockCall.Forms(plan.Loaded.Head, plan.Loaded.Body,
                         plan.Loaded.Pos, Ctx.Conn, msg), out refs);
-                    CallIn(Ctx, trimCo, StockCall.AtFor("Update", args, refs, null));
+                    StockCall.RunIn(Ctx, trimCo, StockCall.AtFor("Update", args, refs, null));
                 }
                 finally
                 {
@@ -183,63 +174,6 @@ namespace U8Co
             void CheckTarget(object conn)
             {
                 CheckLines(conn, target, "的累计出库数量与请求不符");
-            }
-
-            // 补偿：删掉第 1 步生成、现在还在的出库单，核对 fOutQuantity 回到基线。成功 409（带原因），失败 504。
-            BridgeException Undo(Exception why)
-            {
-                CoRows.Note(Ctx.Item, "销售出库调整失败，撤回生成的单据 " + IdList(Made) + "：" + why.Message);
-                try
-                {
-                    undoCo = StockCall.OpenCo(Ctx);
-                    InTx(Ctx, ApplyUndo);
-                }
-                catch (Exception ex)
-                {
-                    CoRows.Note(Ctx.Item, "撤回失败：" + ex.Message);
-                    return new BridgeException(504, "outcome_unknown",
-                        "销售出库单已生成，按数量调整失败且撤回失败，需要人工核对：出库单 id " + IdList(Made));
-                }
-                finally
-                {
-                    ComUtil.Final(undoCo);
-                    undoCo = null;
-                }
-                return new BridgeException(409, "u8_rejected", "已撤回生成的销售出库单：" + Reason(why));
-            }
-
-            void ApplyUndo(object conn)
-            {
-                List<int> still = StillThere(conn);
-                for (int i = 0; i < still.Count; i++)
-                {
-                    DropIn(Ctx, undoCo, Kind, still[i]);
-                }
-                StockCall.AfterCheck(Ctx, CheckBase, Label());
-            }
-
-            void CheckBase(object conn)
-            {
-                if (StillThere(conn).Count > 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", "撤回后销售出库单仍在");
-                }
-                CheckLines(conn, new Dictionary<int, decimal>(), "的累计出库数量未回到生成前");
-            }
-
-            // 第 1 步生成的出库单里现在还在的。
-            List<int> StillThere(object conn)
-            {
-                List<int> now = ListOut(conn, Kind, DlId.ToString(CultureInfo.InvariantCulture), Floor);
-                List<int> still = new List<int>();
-                for (int i = 0; i < now.Count; i++)
-                {
-                    if (Made.Contains(now[i]))
-                    {
-                        still.Add(now[i]);
-                    }
-                }
-                return still;
             }
 
             // 每个基线发货行：带符号的 fOutQuantity = 基线 + 方向 × add（没有的行 +0；红字方向为 −1，OutMoved）。
@@ -268,22 +202,6 @@ namespace U8Co
             public string Title()
             {
                 return SrcTitle(Sign);
-            }
-
-            // 补偿已成功时的原因：AfterCheck 的 500 / outcome_unknown 只说「调整后核对不符」（细节已记在审计备注），
-            // 免得 409 的消息里出现「需要人工核对」。
-            static string Reason(Exception why)
-            {
-                BridgeException bridge = why as BridgeException;
-                if (bridge == null)
-                {
-                    return "内部错误";
-                }
-                if (bridge.Status == 500 || bridge.Code == "outcome_unknown")
-                {
-                    return "调整后核对不符";
-                }
-                return bridge.Message;
             }
 
             static List<int> KeptOf(List<TrimPlan> all)

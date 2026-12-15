@@ -14,7 +14,9 @@ namespace U8Co
         {
             CheckParse();
             CheckBad();
+            CheckDrop();
             CheckLines();
+            CheckFixedNo();
         }
 
         static void CheckParse()
@@ -35,7 +37,11 @@ namespace U8Co
             Expect("av merge keys", keys.StartsWith("ar_receipt:7|ar_receipt:3|new:gl:", StringComparison.Ordinal)
                 && keys.EndsWith("|arap:voucher:AR", StringComparison.Ordinal));
             Expect("av fields", Array.IndexOf(ArapVoucherReq.Fields(false), "ids") >= 0
-                && Array.IndexOf(ArapVoucherReq.Fields(true), "ids") < 0);
+                && Array.IndexOf(ArapVoucherReq.Fields(false), "no") >= 0
+                && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherPath), "no") >= 0
+                && Array.IndexOf(ArapVoucherReq.Fields(true), "ids") < 0
+                && Array.IndexOf(ArapVoucherReq.Fields(true), "type") >= 0
+                && Array.IndexOf(ArapVoucherReq.Fields(true), ArapVoucherDrop.WithUnverifyField) >= 0);
         }
 
         static void CheckBad()
@@ -56,7 +62,207 @@ namespace U8Co
                 many.Append(i == 1 ? "" : ",").Append("{\"type\":\"ar_receipt\",\"id\":").Append(i).Append("}");
             }
             Bad("av too many", ",\"ids\":[" + many + "]}", "ids");
+            Bad("av no zero", ",\"id\":1,\"no\":0}", "no");
+            Bad("av no big", ",\"id\":1,\"no\":32768}", "no");
+            Bad("av no str", ",\"id\":1,\"no\":\"5\"}", "no");
+            Bad("av no bool", ",\"id\":1,\"no\":true}", "no");
             Expect("av bad keys", ArapVoucherReq.LockKeys(Body(",\"ids\":[1,2]}"), false).Length == 0);
+        }
+
+        // 取消制单的请求校验（type、with_arap_unverify）、共享发票来源判定（销售与采购）和组件自行提交检测。
+        static void CheckDrop()
+        {
+            VoucherDropAsk plain = ArapVoucherReq.ParseDrop(Raw("{\"flag\":\"AR\",\"pz_id\":\"AR1\"}"));
+            Expect("avd plain", plain.Flag == "AR" && plain.PzId == "AR1" && plain.Kind == "" && !plain.WithUnverify);
+            VoucherDropAsk sale = ArapVoucherReq.ParseDrop(Raw("{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"type\":\"sale_invoice\",\"with_arap_unverify\":true}"));
+            Expect("avd sale", sale.Kind == "sale_invoice" && sale.WithUnverify);
+            VoucherDropAsk pur = ArapVoucherReq.ParseDrop(Raw("{\"flag\":\"AP\",\"pz_id\":\"AP2\",\"type\":\"purchase_invoice\",\"with_arap_unverify\":true}"));
+            Expect("avd pur", pur.Kind == "purchase_invoice" && pur.WithUnverify);
+            VoucherDropAsk off = ArapVoucherReq.ParseDrop(Raw("{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"with_arap_unverify\":false}"));
+            Expect("avd unverify false", off.Kind == "" && !off.WithUnverify);
+            BadDrop("avd bad type", "{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"type\":\"ar_receipt\"}", "type");
+            BadDrop("avd num type", "{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"type\":1}", "type");
+            BadDrop("avd ar pur", "{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"type\":\"purchase_invoice\"}", "type");
+            BadDrop("avd ap sale", "{\"flag\":\"AP\",\"pz_id\":\"AP1\",\"type\":\"sale_invoice\"}", "type");
+            BadDrop("avd unverify no type", "{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"with_arap_unverify\":true}", ArapVoucherDrop.WithUnverifyField);
+            BadDrop("avd unverify str", "{\"flag\":\"AR\",\"pz_id\":\"AR1\",\"type\":\"sale_invoice\",\"with_arap_unverify\":\"yes\"}", ArapVoucherDrop.WithUnverifyField);
+            CheckDropSources();
+            CheckDropSelfCommit();
+        }
+
+        static void CheckDropSources()
+        {
+            List<Dictionary<string, object>> merged = new List<Dictionary<string, object>>
+            {
+                SrcRow("AR", "26", "INV002", "302", "4"),
+                SrcRow("AR", "27", "INV001", "301", "1"),
+            };
+            List<InvoiceSource> got = ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice", merged, false);
+            Expect("avd sources order", got.Count == 2 && got[0].Id == 301 && got[0].Code == "INV001" && got[1].Id == 302);
+            CheckDropSourceMaps(got);
+            List<InvoiceSource> purGot = ArapVoucherRedoCheck.CheckInvoiceRows("purchase_invoice",
+                new List<Dictionary<string, object>> { SrcRow("AP", "01", "PBV001", "401", "1") }, false);
+            Expect("avd pur source", purGot.Count == 1 && purGot[0].Kind == "purchase_invoice" && purGot[0].Id == 401);
+            CheckDropRefusals();
+            CheckRedoSourceCompat();
+        }
+
+        static void CheckDropSourceMaps(List<InvoiceSource> got)
+        {
+            List<object> plainMaps = ArapVoucherDrop.SourceMaps(got, false);
+            Dictionary<string, object> firstPlain = (Dictionary<string, object>)plainMaps[0];
+            Expect("avd source plain shape", (string)firstPlain["type"] == "sale_invoice" && (int)firstPlain["id"] == 301
+                && (string)firstPlain["code"] == "INV001" && !firstPlain.ContainsKey("arap_verified"));
+            List<object> unverifyMaps = ArapVoucherDrop.SourceMaps(got, true);
+            Dictionary<string, object> firstUnv = (Dictionary<string, object>)unverifyMaps[0];
+            Expect("avd source unverify shape", firstUnv.ContainsKey("arap_verified") && !(bool)firstUnv["arap_verified"]);
+        }
+
+        static void CheckDropRefusals()
+        {
+            ExpectDropRefuse("avd empty", "sale_invoice", new List<Dictionary<string, object>>(), 409);
+            ExpectDropRefuse("avd receipt", "sale_invoice", new List<Dictionary<string, object>> { SrcRow("AR", "48", "R1", "0", "1") }, 409);
+            ExpectDropRefuse("avd proc", "sale_invoice",
+                new List<Dictionary<string, object>> { With(SrcRow("AR", "26", "INV1", "10", "1"), "ps", "9P") }, 409);
+            ExpectDropRefuse("avd other side", "sale_invoice", new List<Dictionary<string, object>>
+            {
+                SrcRow("AR", "26", "INV1", "10", "1"),
+                With(SrcRow("AP", "01", "", "0", "0"), "src", "other"),
+            }, 409);
+            // 混合凭证的拒绝原因与行序无关：单据类型原因（带类型号）总在标志原因之前。
+            ExpectDropMessage("avd mixed order a", new List<Dictionary<string, object>>
+            {
+                With(SrcRow("AR", "26", "INV1", "10", "1"), "ps", "9P"), SrcRow("AR", "48", "R1", "0", "2"),
+            }, "48");
+            ExpectDropMessage("avd mixed order b", new List<Dictionary<string, object>>
+            {
+                SrcRow("AR", "48", "R1", "0", "2"), With(SrcRow("AR", "26", "INV1", "10", "1"), "ps", "9P"),
+            }, "48");
+            ExpectDropRefuse("avd missing head", "sale_invoice", new List<Dictionary<string, object>> { SrcRow("AR", "26", "INV1", "0", "1") }, 404);
+            ExpectDropRefuse("avd pur receipt", "purchase_invoice", new List<Dictionary<string, object>> { SrcRow("AP", "49", "P1", "0", "1") }, 409);
+        }
+
+        // 重做复用共享来源核对：零行留待 IdsFromSources 报「没有发票引用该凭证」，表头缺失留待凭证闸门后再报 404。
+        static void CheckRedoSourceCompat()
+        {
+            List<InvoiceSource> empty = ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice", new List<Dictionary<string, object>>(), true);
+            Expect("avd redo empty deferred", empty.Count == 0);
+            string emptyMsg = CatchIds(empty, 409);
+            Expect("avd redo empty msg", emptyMsg != null && emptyMsg.Contains("没有发票引用该凭证"));
+            List<InvoiceSource> missing = ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice",
+                new List<Dictionary<string, object>> { SrcRow("AR", "26", "INV1", "0", "1") }, true);
+            Expect("avd redo missing deferred", missing.Count == 1 && missing[0].Id == 0);
+            Expect("avd redo missing 404", CatchIds(missing, 404) != null);
+        }
+
+        static string CatchIds(List<InvoiceSource> sources, int status)
+        {
+            try
+            {
+                ArapVoucherRedoCheck.IdsFromSources(sources);
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status == status ? ex.Message : null;
+            }
+            return null;
+        }
+
+        // 取消制单连带弃审的正式多步事务：组件成功却自行提交、或拒绝时事务丢失且凭证已清（left <= 0）均须报 504 outcome_unknown。
+        static void CheckDropSelfCommit()
+        {
+            WorkContext ctx = new WorkContext();
+            ctx.Item = new WorkItem();
+            ArapAuditSpec spec = ArapAuditSpec.Of(Kinds.Find("sale_invoice"));
+            ctx.Item.TranAfter = "1";
+            ArapAudit.CheckTran(ctx, spec, "CancelSign_SaleBill", true, true);
+            ctx.Item.TranAfter = "0";
+            ArapAudit.CheckTran(ctx, spec, "CancelSign_SaleBill", true, false);
+            Expect("avd self commit 504", CatchUnknown(delegate { ArapAudit.CheckTran(ctx, spec, "CancelSign_SaleBill", true, true); }));
+            ArapAudit.CheckRefusedLeft(ctx, spec, "CancelSign_SaleBill", 2);
+            Expect("avd refused lost 504", CatchUnknown(delegate { ArapAudit.CheckRefusedLeft(ctx, spec, "CancelSign_SaleBill", 0); }));
+            Expect("avd refused err 504", CatchUnknown(delegate { ArapAudit.CheckRefusedLeft(ctx, spec, "CancelSign_SaleBill", -1); }));
+        }
+
+        delegate void Action0();
+
+        static bool CatchUnknown(Action0 call)
+        {
+            try
+            {
+                call();
+                return false;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status == 504 && ex.Code == "outcome_unknown";
+            }
+        }
+
+        static Dictionary<string, object> SrcRow(string flag, string vtype, string code, string id, string entry)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["src"] = "own";
+            row["f"] = flag;
+            row["ps"] = vtype;
+            row["t"] = vtype;
+            row["c"] = code;
+            row["id"] = id;
+            row["e"] = entry;
+            return row;
+        }
+
+        static Dictionary<string, object> With(Dictionary<string, object> row, string key, string value)
+        {
+            row[key] = value;
+            return row;
+        }
+
+        static void ExpectDropRefuse(string name, string kind, List<Dictionary<string, object>> rows, int status)
+        {
+            try
+            {
+                ArapVoucherRedoCheck.CheckInvoiceRows(kind, rows, false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == status);
+                return;
+            }
+            throw new InvalidOperationException(name);
+        }
+
+        static void ExpectDropMessage(string name, List<Dictionary<string, object>> rows, string contains)
+        {
+            try
+            {
+                ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice", rows, false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == 409 && ex.Message.Contains(contains));
+                return;
+            }
+            throw new InvalidOperationException(name);
+        }
+
+        static Dictionary<string, object> Raw(string json)
+        {
+            return Json.Parse(Encoding.UTF8.GetBytes(json));
+        }
+
+        static void BadDrop(string name, string json, string field)
+        {
+            try
+            {
+                ArapVoucherReq.ParseDrop(Raw(json));
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name + " (" + ex.Field + ")", ex.Status == 400 && ex.Code == "bad_request" && ex.Field == field);
+                return;
+            }
+            throw new InvalidOperationException(name);
         }
 
         // 两张收款单：各自 银行（借）+ 应收（贷），同客户同科目。合并后 4 行（不跨单据合并），借方在前，来源单据 0,1,0,1。
@@ -83,6 +289,87 @@ namespace U8Co
             same.AddRange(Bill(0, "5", 20m));
             same = ArapVoucherPlan.Merge(same);
             Expect("av merge one bill", same.Count == 2 && same[0].Line.Debit == 120m && same[1].Aids.Count == 2);
+        }
+
+        // 指定凭证号 no：解析、GlFxCheck.NumberRefusal 闸门（自动编号、已存在、> max+1、空号 / max+1 通过）及 GlXml 报文形态。
+        static void CheckFixedNo()
+        {
+            VoucherAsk plain = ArapVoucherReq.Parse(Body(",\"id\":5}"));
+            VoucherAsk fixedNo = ArapVoucherReq.Parse(Body(",\"id\":5,\"no\":21}"));
+            Expect("av no parse", plain.No == 0 && fixedNo.No == 21);
+            GlKey key = new GlKey();
+            key.Year = 2026;
+            key.Period = 12;
+            key.Sign = "转";
+            key.No = 21;
+            Expect("av no auto", GlFxCheck.NumberRefusal(false, key, 23, false, true).Contains("自动编号"));
+            Expect("av no used", GlFxCheck.NumberRefusal(true, key, 23, true, true).Contains("已存在"));
+            Expect("av no gap ok", GlFxCheck.NumberRefusal(true, key, 23, false, true) == null);
+            key.No = 24;
+            Expect("av no next ok", GlFxCheck.NumberRefusal(true, key, 23, false, true) == null);
+            key.No = 25;
+            Expect("av no over max", GlFxCheck.NumberRefusal(true, key, 23, false, true).Contains("超过当前最大号 + 1"));
+            Expect("av no fx loose", GlFxCheck.NumberRefusal(true, key, 23, false, false) == null);
+            Expect("av no order before", GlCheck.OrderRefusal("转", "2026-12-09", "2026-12-10", "2026-12-12").Contains("前一张"));
+            Expect("av no order after", GlCheck.OrderRefusal("转", "2026-12-13", "2026-12-10", "2026-12-12").Contains("后一张"));
+            Expect("av no order ok", GlCheck.OrderRefusal("转", "2026-12-12", "2026-12-10", "2026-12-12") == null);
+            Expect("av no latest bad", GlCheck.LatestRefusal("转", "2026-12-11", "2026-12-12").Contains("已制单的最新日期"));
+            Expect("av no latest ok", GlCheck.LatestRefusal("转", "2026-12-12", "2026-12-12") == null);
+            CheckFixedNoGuards();
+            CheckFixedNoXml();
+        }
+
+        static void CheckFixedNoGuards()
+        {
+            string pz = "AR0000000000001";
+            GlHead own = GlHeadOf(pz, "2026-12-12", "op001");
+            Expect("av drop own", ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
+            Expect("av drop gl", !ArapVoucherSave.CanDropMisplaced(own, "GL", pz, "2026-12-12", "op001"));
+            Expect("av drop other outno", !ArapVoucherSave.CanDropMisplaced(GlHeadOf("AR0000000000002", "2026-12-12", "op001"), "AR", pz, "2026-12-12", "op001"));
+            Expect("av drop empty outno", !ArapVoucherSave.CanDropMisplaced(GlHeadOf("", "2026-12-12", "op001"), "AR", pz, "2026-12-12", "op001"));
+            Expect("av drop bad date", !ArapVoucherSave.CanDropMisplaced(GlHeadOf(pz, "2026-12-11", "op001"), "AR", pz, "2026-12-12", "op001"));
+            Expect("av drop bad maker", !ArapVoucherSave.CanDropMisplaced(GlHeadOf(pz, "2026-12-12", "op002"), "AR", pz, "2026-12-12", "op001"));
+            own.Posted = true;
+            Expect("av drop posted", !ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
+            own = GlHeadOf(pz, "2026-12-12", "op001");
+            own.Checker = "op002";
+            Expect("av drop checked", !ArapVoucherSave.CanDropMisplaced(own, "AR", pz, "2026-12-12", "op001"));
+            Expect("av drop null", !ArapVoucherSave.CanDropMisplaced(null, "AR", pz, "2026-12-12", "op001"));
+            Expect("av fixed state none", ArapVoucherSave.FixedNoState(null, pz) == 0);
+            Expect("av fixed state ours", ArapVoucherSave.FixedNoState(GlHeadOf(pz, "2026-12-12", "op001"), pz) == 1);
+            Expect("av fixed state other", ArapVoucherSave.FixedNoState(GlHeadOf("GL0000000000099", "2026-12-12", "op002"), pz) == 2);
+        }
+
+        static GlHead GlHeadOf(string outNo, string date, string maker)
+        {
+            GlHead h = new GlHead();
+            h.OutNo = outNo;
+            h.Date = date;
+            h.Maker = maker;
+            h.Checker = "";
+            h.Cashier = "";
+            return h;
+        }
+
+        static void CheckFixedNoXml()
+        {
+            GlKey key = new GlKey();
+            key.Year = 2026;
+            key.Period = 12;
+            key.Sign = "转";
+            key.No = 21;
+            GlDraft draft = new GlDraft();
+            draft.Attachments = 1;
+            GlSource src = new GlSource();
+            src.MakingSystem = "AR";
+            src.OutSign = "AR";
+            src.OutNo = "AR0000000000001";
+            string autoXml = GlXml.Envelope(true, key, draft, new string[] { "2026-12-12", "op001" }, null, src);
+            Expect("av xml default", autoXml.Contains("renewproofno=\"y\"") && autoXml.Contains("<voucher_id/>"));
+            src.KeepNo = true;
+            string fixedXml = GlXml.Envelope(true, key, draft, new string[] { "2026-12-12", "op001" }, null, src);
+            Expect("av xml fixed", fixedXml.Contains("proc=\"add\"") && fixedXml.Contains("renewproofno=\"n\"")
+                && fixedXml.Contains("<voucher_id>21</voucher_id>"));
         }
 
         // 一张收款单的两行：结算行（非现金的银行科目、回写）和往来行（回写）；aid 是结算行的 Auto_ID，往来行 +1。

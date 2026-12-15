@@ -190,6 +190,11 @@ namespace U8Co
             ExpectAdmit("roav pre purchase plain", purchase, Encode(Single("op001", "purchase_invoice", App)),
                 ReadOnlyGate.MatchCaller);
             ExpectRefused("roav pre purchase", purchase, Path, Encode(VerifyFirst(Single("op001", "purchase_invoice", App))));
+            ReadOnlyExceptionRule puVerify = VerifyRule(true, Listed, App);
+            puVerify.Voucher = "purchase_invoice";
+            BridgeConfig purchaseBoth = Cfg(MakeRule("purchase_invoice", true), puVerify);
+            ExpectAdmit("roav pre purchase with rule", purchaseBoth, Encode(VerifyFirst(Single("op001", "purchase_invoice", App))),
+                ReadOnlyGate.MatchCaller);
             BridgeConfig both = Cfg(MakeRule(Inv, true), VerifyRule(true, Listed, App));
             ExpectRefused("roav pre merge mixed", both, Path, Encode(VerifyFirst(Merge("op001", Inv, "purchase_invoice"))));
         }

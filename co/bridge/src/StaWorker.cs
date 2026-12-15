@@ -17,6 +17,7 @@ namespace U8Co
         public const string ReadPoolName = "u8co-read";
         static volatile StaPool _write;
         static volatile StaPool _read;
+        static int _bgSql;
 
         public static void Start(BridgeConfig cfg)
         {
@@ -182,13 +183,37 @@ namespace U8Co
             }
         }
 
+        // 当前进程内正在运行的读、写线程池任务总数（健康检查用）。
+        public static int RunningCount()
+        {
+            StaPool write = _write;
+            StaPool read = _read;
+            return (write == null ? 0 : write.Running) + (read == null ? 0 : read.Running);
+        }
+
+        internal static void BeginBgSql()
+        {
+            Interlocked.Increment(ref _bgSql);
+        }
+
+        internal static void EndBgSql()
+        {
+            Interlocked.Decrement(ref _bgSql);
+        }
+
+        // 当前进程内正在触达 SQL 的任务总数（读/写线程池任务 + 后台 SQL 线程，组合自阻塞看门狗共用，绝不误杀后台连接）。
+        public static int SqlRunningCount()
+        {
+            return RunningCount() + Interlocked.CompareExchange(ref _bgSql, 0, 0);
+        }
+
         // 在原来的 {"ok":true,"version":"1"} 后面追加线程和队列计数、许可点数状态（LicenseView，不影响 200）、登录复用计数（LoginCache）、
         // 写入策略、只读账套和第二级写入开关（TestAccountGate）、操作员固定（PinHealth）、「登录状态不是 0」自愈（WedgedLogin，不含操作员）。
         public static string HealthJson()
         {
             StaPool write = _write;
             StaPool read = _read;
-            int running = (write == null ? 0 : write.Running) + (read == null ? 0 : read.Running);
+            int running = RunningCount();
             return string.Format(
                 CultureInfo.InvariantCulture,
                 "{{\"ok\":true,\"version\":\"{0}\",\"workers\":{1},\"read_workers\":{2},"

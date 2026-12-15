@@ -134,16 +134,17 @@ namespace U8Co
             for (int i = 0; i < rule.Objs.Length; i++)
             {
                 PermObj o = rule.Objs[i];
+                string module = o.Module ?? rule.Module;
                 if (o.Mode == PermObj.Pair)
                 {
                     int at = text.IndexOf(':');
                     string cls = at < 0 ? "" : text.Substring(0, at);
-                    if (!ItemOk(ctx, p, cls, at < 0 ? text : text.Substring(at + 1)))
+                    if (!ItemOk(ctx, p, cls, at < 0 ? text : text.Substring(at + 1), module))
                     {
                         return false;
                     }
                 }
-                else if (!CodeOk(ctx, p, o.Obj, text))
+                else if (!CodeOk(ctx, p, o.Obj, text, module))
                 {
                     return false;
                 }
@@ -156,30 +157,30 @@ namespace U8Co
         {
             PermRule rule;
             PermContext p = Scope(ctx, out rule);
-            return p == null || CodeOk(ctx, p, obj, code);
+            return p == null || CodeOk(ctx, p, obj, code, rule.Module);
         }
 
         // 授权不超过 PermSql.MaxInline 个时按快照判断；更多时列表走 AA_HoldAuth 实时条件，这里也实时查，两边一致。
-        static bool CodeOk(WorkContext ctx, PermContext p, string obj, string code)
+        static bool CodeOk(WorkContext ctx, PermContext p, string obj, string code, string module)
         {
             string text = code == null ? "" : code.Trim();
-            if (!p.Controls(obj) || ctx == null || text.Length == 0 || p.CodesOf(obj).Count <= PermSql.MaxInline)
+            if (!p.Controls(obj, module) || ctx == null || text.Length == 0 || p.CodesOf(obj).Count <= PermSql.MaxInline)
             {
-                return p.Allow(obj, text);
+                return p.Allow(obj, text, module);
             }
             List<object> ps = new List<object>();
             string sql = PermSql.LiveCodeSql(ps, p, obj, text);
             return Rows.One(ctx.Conn, sql, ps.ToArray()) != null;
         }
 
-        static bool ItemOk(WorkContext ctx, PermContext p, string cls, string code)
+        static bool ItemOk(WorkContext ctx, PermContext p, string cls, string code, string module)
         {
             string c = cls == null ? "" : cls.Trim();
             string k = code == null ? "" : code.Trim();
-            if (!p.Controls(PermObj.Item) || ctx == null || c.Length == 0 || k.Length == 0
+            if (!p.Controls(PermObj.Item, module) || ctx == null || c.Length == 0 || k.Length == 0
                 || p.CodesOf(PermObj.Item).Count <= PermSql.MaxInline)
             {
-                return p.AllowItem(c, k);
+                return p.AllowItem(c, k, module);
             }
             List<object> ps = new List<object>();
             string sql = PermSql.LiveItemSql(ps, p, c, k);
@@ -216,7 +217,7 @@ namespace U8Co
         {
             for (int i = 0; i < rule.Objs.Length; i++)
             {
-                if (p.Controls(rule.Objs[i].Obj))
+                if (p.Controls(rule.Objs[i].Obj, rule.Objs[i].Module ?? rule.Module))
                 {
                     return true;
                 }

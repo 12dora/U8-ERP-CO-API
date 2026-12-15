@@ -6,7 +6,16 @@ import re
 from collections.abc import Callable, Iterable
 
 from u8co_api.auth import Caller
-from u8co_api.co_access import WRITE, access_of, is_mgmt, is_perm_evaluate, is_read, may_call
+from u8co_api.co_access import (
+    WRITE,
+    access_of,
+    is_account_ops,
+    is_mgmt,
+    is_perm_evaluate,
+    is_read,
+    may_call,
+    may_manage_accounts,
+)
 from u8co_api.co_client import DEFAULT_ROUTE, BridgeRoutes
 from u8co_api.co_clock import login_defaults
 from u8co_api.co_dryrun import take as take_dry_run
@@ -17,6 +26,7 @@ from u8co_api.co_route_health import RouteProbes
 from u8co_api.errors import ApiError, forbidden, not_found, unavailable
 from u8co_api.readonly_exceptions import health_of, match_of
 from u8co_api.write_class import WriteInfo, classify
+from u8co_api.write_implied import implied
 
 __all__ = ["login_defaults"]
 
@@ -37,13 +47,16 @@ def ensure_co(request, caller: Caller, action: str) -> None:
     request.state.operator_rule = caller.operators
     if not settings.enabled:
         raise not_found("CO 接口未启用")
-    if not may_call(caller.write, caller.read, action, caller.mgmt, caller.perm_evaluate):
-        raise _denied_error(caller, action)
+    if is_account_ops(action):
+        if not may_manage_accounts(caller.write, caller.read, caller.account_ops):
+            raise forbidden("无权执行账套维护操作")
+    elif not may_call(caller.write, caller.read, action, caller.mgmt, caller.perm_evaluate):
+        raise denied_error(caller, action)
     if not settings.configured or request.app.state.co_bridge is None:
         raise unavailable("CO 桥未配置")
 
 
-def _denied_error(caller: Caller, action: str) -> ApiError:
+def denied_error(caller: Caller, action: str) -> ApiError:
     # 经营管理路由只认经营管理权限（co_access.MGMT）。
     if is_mgmt(action):
         return forbidden("无权查询经营管理数据", "mgmt_forbidden")
@@ -67,6 +80,11 @@ def allow_acc(settings, caller: Caller, acc: str) -> None:
         raise forbidden("令牌无权使用该账套", "account_not_allowed")
 
 
+def is_read_only_account(settings, acc: str) -> bool:
+    """账套是否位于本服务只读名单（U8CO_READONLY_ACCOUNTS）。"""
+    return acc in settings.read_only_accounts
+
+
 def refuse_read_only(request, action: str, payload: dict) -> None:
     """只读账套（U8CO_READONLY_ACCOUNTS）的写路由 403 account_read_only：在访问桥和写入策略之前判定。
     命中 U8CO_READONLY_EXCEPTIONS（路由 archives/<op>、vouchers/<op>、workflow/<op> 或 arap/writeoff、arap/voucher、
@@ -80,7 +98,7 @@ def refuse_read_only(request, action: str, payload: dict) -> None:
     if access_of(action) != WRITE:
         return
     settings = request.app.state.settings
-    if _acc_of(payload) not in settings.read_only_accounts:
+    if not is_read_only_account(settings, _acc_of(payload)):
         return
     kind = match_of(
         settings.read_only_exceptions, action, payload, caller_trust(getattr(request.state, "trust_name", None))
@@ -164,18 +182,28 @@ def prepare_call(request, caller: Caller, action: str, body: CoAuth) -> dict:
     return payload
 
 
+def classify_or_other(action: str, payload: dict) -> WriteInfo:
+    """按写路由与请求体分类；未登记分类的写路由按 type 为空、op 为 other 判定（普通写与复合写入共用）。"""
+    return classify(action, payload) or WriteInfo(
+        acc=_acc_of(payload), type="", op="other", operator=str(payload.get("operator", ""))
+    )
+
+
 def check_write(request, action: str, payload: dict) -> None:
     """写入策略：写路由先分类（审计记 type、op），再拒绝只读账套，配置了 U8CO_WRITE_POLICY_FILE 时在访问桥之前判定第 1 到 6 步
     和 sameMonth 的 head 日期（不带幂等键时）。
     预演同样判定。没登记分类的写路由按 type 为空、op 为 other 判定（只有 "*" 规则放行）。"""
     if is_read(action):
         return
-    info = classify(action, payload) or WriteInfo(
-        acc=_acc_of(payload), type="", op="other", operator=str(payload.get("operator", ""))
-    )
+    info = classify_or_other(action, payload)
     request.state.write_type = info.type or None
     request.state.write_op = info.op
     refuse_read_only(request, action, payload)
+    check_write_policy(request, action, payload, info)
+
+
+def check_write_policy(request, action: str, payload: dict, info: WriteInfo) -> None:
+    """写入策略第 1 到 6 步与 sameMonth（含 write_implied 连带写入）。普通写与复合写入共用。"""
     policy = getattr(request.app.state, "write_policy", None)
     if policy is None:
         return
@@ -184,6 +212,13 @@ def check_write(request, action: str, payload: dict) -> None:
     refused = policy.check(info)
     if refused is None and not request.headers.get(IDEM_HEADER):
         refused = policy.check_month(info, payload)
+    # 销售出库单复合修改连带的写入（write_implied）逐条按单独发的请求判定，同桥 WriteClassGate.Decide。
+    for one, body in implied(action, payload):
+        sub = classify(one, body)
+        if refused is None and sub is not None:
+            refused = policy.check(sub)
+            if refused is None and not request.headers.get(IDEM_HEADER):
+                refused = policy.check_month(sub, body)
     if refused is not None:
         request.state.outcome = refused.code
         raise refused
@@ -200,17 +235,19 @@ def run_call(request, caller: Caller, action: str, bridge_path: str, body: CoAut
     take_dry_run(payload, bridge_path, request.headers)
     payload.update(idempotency_fields(request.headers, caller, bridge_path))
     if not is_read(action):
-        # 写入一律带 caller（没带幂等键时桥只记进审计），桥的审计行据此记下调用方。
-        # 只读例外的 callers 行另按 caller_trust（已验签的信任项 name，与本服务闸门同一个值）比较，
-        # caller 过长换成摘要时它不变。两个字段都用验过签的调用方覆盖，请求体里的同名字段
-        # （输入模型本就拒绝未知键）不能顶替；name 不合写法时不发 caller_trust（桥不命中 callers 行）。
-        payload["caller"] = caller_tag(caller)
-        trust = caller_trust(caller.name)
-        if trust is None:
-            payload.pop(TRUST_FIELD, None)
-        else:
-            payload[TRUST_FIELD] = trust
+        attach_caller(payload, caller)
     return call_bridge(request, body.acc, bridge_path, payload)
+
+
+def attach_caller(payload: dict, caller: Caller) -> None:
+    """写入一律带 caller（没带幂等键时桥只记进审计），只读例外的 callers 行另按 caller_trust 比较。
+    两个字段都用验过签的调用方覆盖；name 不合写法时不发 caller_trust（桥不命中 callers 行）。"""
+    payload["caller"] = caller_tag(caller)
+    trust = caller_trust(caller.name)
+    if trust is None:
+        payload.pop(TRUST_FIELD, None)
+    else:
+        payload[TRUST_FIELD] = trust
 
 
 def call_bridge(request, acc: str, bridge_path: str, payload: dict) -> dict:

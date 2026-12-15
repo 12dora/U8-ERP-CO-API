@@ -1,0 +1,290 @@
+{
+  "_comment": "代码气味存量基线,只允许变小。用 python -m tools.quality_gates.runner --update 收紧。",
+  "adopted_rules": [
+    "shotgun-clone",
+    "shotgun-owner",
+    "shotgun-valueset"
+  ],
+  "rules": {
+    "shotgun-clone": {
+      "api/u8co_api/auth.py": [
+        1
+      ],
+      "api/u8co_api/co_edit_pins.py": [
+        1
+      ],
+      "api/u8co_api/co_fa_write.py": [
+        1
+      ],
+      "api/u8co_api/co_gen_mo.py": [
+        1
+      ],
+      "api/u8co_api/co_gen_qm.py": [
+        1
+      ],
+      "api/u8co_api/co_gen_red_sale.py": [
+        1
+      ],
+      "api/u8co_api/co_gen_transfer.py": [
+        1
+      ],
+      "api/u8co_api/co_ic_map.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_bs_lines.py": [
+        1,
+        1,
+        1
+      ],
+      "api/u8co_api/co_mgmt_compare.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_lines.py": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "api/u8co_api/co_mgmt_overview.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_pnl.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_ratios.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_sales.py": [
+        1,
+        1
+      ],
+      "api/u8co_api/co_models_arc_cusfields_keys.py": [
+        1
+      ],
+      "api/u8co_api/co_models_arc_partner.py": [
+        1
+      ],
+      "api/u8co_api/co_models_arc_sa.py": [
+        1
+      ],
+      "api/u8co_api/co_models_bom_subs.py": [
+        1
+      ],
+      "api/u8co_api/co_models_fa_change.py": [
+        1
+      ],
+      "api/u8co_api/co_models_mo_comps.py": [
+        1
+      ],
+      "api/u8co_api/co_sale_pins.py": [
+        1
+      ],
+      "co/client/u8co_arap_proc_list.py": [
+        1
+      ],
+      "co/client/u8co_arc_cus_keys.py": [
+        1
+      ],
+      "co/client/u8co_gl_arc.py": [
+        1
+      ],
+      "co/client/u8co_notes_proc.py": [
+        1
+      ],
+      "co/client/u8co_notes_reg.py": [
+        1
+      ],
+      "co/client/u8co_reports_detail.py": [
+        1
+      ],
+      "co/client/u8co_reports_stock.py": [
+        1
+      ],
+      "events/u8co_events/alerts.py": [
+        1
+      ],
+      "events/u8co_events/health.py": [
+        1
+      ],
+      "events/u8co_events/readonly.py": [
+        1
+      ],
+      "events/u8co_events/state.py": [
+        1
+      ],
+      "mcp/u8co_mcp/mgmt.py": [
+        1
+      ]
+    },
+    "shotgun-valueset": {
+      "api/u8co_api/co_call.py": [
+        1
+      ],
+      "api/u8co_api/co_client.py": [
+        1
+      ],
+      "api/u8co_api/co_edit_qm.py": [
+        1
+      ],
+      "api/u8co_api/co_gen_qm.py": [
+        1,
+        1,
+        1
+      ],
+      "api/u8co_api/co_gen_source.py": [
+        1
+      ],
+      "api/u8co_api/co_ic_aggregate.py": [
+        1
+      ],
+      "api/u8co_api/co_ic_map.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_sales.py": [
+        1
+      ],
+      "api/u8co_api/co_mgmt_sales_ic.py": [
+        1
+      ],
+      "api/u8co_api/co_models_arc_cusaddr.py": [
+        1
+      ],
+      "api/u8co_api/co_models_arc_cusaddr_rows.py": [
+        1
+      ],
+      "api/u8co_api/co_models_arc_cusfields_keys.py": [
+        1,
+        1,
+        1
+      ],
+      "api/u8co_api/co_models_change.py": [
+        1
+      ],
+      "api/u8co_api/co_models_edit.py": [
+        1
+      ],
+      "api/u8co_api/co_models_head_fix.py": [
+        1
+      ],
+      "api/u8co_api/co_models_lookup.py": [
+        1
+      ],
+      "api/u8co_api/co_models_mgmt_ops.py": [
+        1
+      ],
+      "api/u8co_api/co_models_notes_proc.py": [
+        1,
+        1
+      ],
+      "api/u8co_api/co_models_openings.py": [
+        1
+      ],
+      "api/u8co_api/co_models_serials.py": [
+        1
+      ],
+      "api/u8co_api/co_return_apply.py": [
+        1
+      ],
+      "api/u8co_api/co_shape.py": [
+        1
+      ],
+      "api/u8co_api/co_srcless.py": [
+        1
+      ],
+      "api/u8co_api/co_stats_store.py": [
+        1
+      ],
+      "api/u8co_api/config.py": [
+        1,
+        1
+      ],
+      "api/u8co_api/jwks.py": [
+        1
+      ],
+      "api/u8co_api/openapi_docs.py": [
+        1
+      ],
+      "api/u8co_api/openapi_document.py": [
+        1
+      ],
+      "api/u8co_api/openapi_export.py": [
+        1
+      ],
+      "api/u8co_api/readonly_workflow_ops.py": [
+        1
+      ],
+      "api/u8co_api/trust.py": [
+        1
+      ],
+      "co/client/u8co_arc_cus.py": [
+        1
+      ],
+      "co/client/u8co_arc_cus_keys.py": [
+        1,
+        1,
+        1
+      ],
+      "co/client/u8co_change.py": [
+        1
+      ],
+      "co/client/u8co_cli_head_fix.py": [
+        1
+      ],
+      "co/client/u8co_cli_stats.py": [
+        1,
+        1
+      ],
+      "co/client/u8co_client.py": [
+        1,
+        1
+      ],
+      "co/client/u8co_ia.py": [
+        1
+      ],
+      "co/client/u8co_kinds.py": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "co/client/u8co_lookup.py": [
+        1
+      ],
+      "co/client/u8co_notes_proc.py": [
+        1,
+        1
+      ],
+      "co/client/u8co_openings.py": [
+        1,
+        1,
+        1
+      ],
+      "co/client/u8co_reports.py": [
+        1
+      ],
+      "co/client/u8co_reports_trace.py": [
+        1
+      ],
+      "co/client/u8co_rows.py": [
+        1
+      ],
+      "mcp/u8co_mcp/app_login.py": [
+        1
+      ],
+      "mcp/u8co_mcp/config_check.py": [
+        1
+      ],
+      "mcp/u8co_mcp/describe.py": [
+        1,
+        1
+      ],
+      "mcp/u8co_mcp/mgmt_tools.py": [
+        1
+      ],
+      "mcp/u8co_mcp/tools.py": [
+        1
+      ]
+    }
+  }
+}

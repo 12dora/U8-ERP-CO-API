@@ -148,6 +148,11 @@ namespace U8Co
         // 往来分录与发票往来明细的核对（补回写之前）：bills 是 Partition 的结果。不符返回原因。
         internal static string Receivables(List<RedoRow> rows, List<int> bills, List<VoucherDoc> docs)
         {
+            return Receivables(rows, bills, docs, true);
+        }
+
+        internal static string Receivables(List<RedoRow> rows, List<int> bills, List<VoucherDoc> docs, bool rowByRow)
+        {
             for (int bill = 0; bill < docs.Count; bill++)
             {
                 List<RedoRow> own = new List<RedoRow>();
@@ -158,7 +163,7 @@ namespace U8Co
                         own.Add(rows[i]);
                     }
                 }
-                string problem = BillReceivables(own, docs[bill]);
+                string problem = BillReceivables(own, docs[bill], rowByRow);
                 if (problem != null)
                 {
                     return "发票 " + docs[bill].Code + "：" + problem;
@@ -167,7 +172,7 @@ namespace U8Co
             return null;
         }
 
-        static string BillReceivables(List<RedoRow> own, VoucherDoc doc)
+        static string BillReceivables(List<RedoRow> own, VoucherDoc doc, bool rowByRow)
         {
             if (own.Count == 0)
             {
@@ -187,7 +192,7 @@ namespace U8Co
             {
                 return "往来分录合计 " + ArapVoucherRedoRows.Money(sum) + "，往来明细 " + ArapVoucherRedoRows.Money(total[0]);
             }
-            return own.Count > 1 && own.Count == doc.Rows.Count ? RowByRow(own, doc.Rows) : null;
+            return rowByRow && own.Count > 1 && own.Count == doc.Rows.Count ? RowByRow(own, doc.Rows) : null;
         }
 
         // 该行的科目、客户是这张发票某一行往来明细上的。
@@ -287,7 +292,7 @@ namespace U8Co
         }
 
         // 拼好的分录（FromPlan 不带科目的受控系统）按计划的受控行补上受控标记的副本，供 Receivables 认往来分录。
-        static List<RedoRow> WithControl(List<RedoRow> after, List<int> controlled)
+        internal static List<RedoRow> WithControl(List<RedoRow> after, List<int> controlled)
         {
             List<RedoRow> rows = new List<RedoRow>();
             foreach (RedoRow row in after)

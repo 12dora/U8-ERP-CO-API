@@ -16,7 +16,8 @@ namespace U8Co
 
         static PermRule NoteRule(string type, string title, string partner, string[] auths)
         {
-            return V(type, title, auths, PermObj.Opt(partner, "cDwCode"), PermObj.Opt(PermObj.Department, "cDeptCode"),
+            string mod = partner == PermObj.Vendor ? PermModuleOptions.AP : PermModuleOptions.AR;
+            return V(mod, type, title, auths, PermObj.Opt(partner, "cDwCode"), PermObj.Opt(PermObj.Department, "cDeptCode"),
                 PermObj.Opt(PermObj.Person, "cPerson"), OptItem("cItem_Class", "cItemCode"));
         }
     }

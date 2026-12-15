@@ -40,18 +40,22 @@ namespace U8Co
             return null;
         }
 
-        // 操作员对业务员的数据权限（p 为空表示不控制）。
-        public static BridgeException PermFault(PermContext p, string person)
+        // 操作员对业务员的数据权限（p 为空表示不控制；模块取自规则）。
+        public static BridgeException PermFault(PermContext p, PermRule rule, string person)
         {
-            return PermCheck.Allow(p, PermObj.Person, person)
+            string module = rule == null ? null : rule.Module;
+            return PermCheck.Allow(p, PermObj.Person, person, module)
                 ? null : new BridgeException(403, "no_permission", PermCheck.DeniedRow);
         }
 
         // 一个字段的原值（改前的值）能不能回滚：row 是该字段对应的档案行（地址行或人员行，null = 不存在）；
-        // 原收货地址为空不查；原业务员另查操作员的数据权限。能回滚返回 null，否则是 409 not_reversible。
-        public static BridgeException Original(HeadFixField f, Dictionary<string, object> row, string customer,
-            string date, string dept, PermContext p)
+        // head 含表头客户、日期、部门；原收货地址为空不查；原业务员另查操作员的数据权限。能回滚返回 null，否则是 409 not_reversible。
+        public static BridgeException Original(HeadFixField f, Dictionary<string, object> row, Dictionary<string, object> head,
+            PermContext p, PermRule rule)
         {
+            string customer = GlSql.Col(head, "cCusCode");
+            string date = GlSql.Col(head, "ddate");
+            string dept = GlSql.Col(head, "cDepCode");
             BridgeException fault;
             if (f.Key == VoucherHeadFix.AddrKey)
             {
@@ -59,7 +63,7 @@ namespace U8Co
             }
             else
             {
-                fault = PersonFault(row, f.Old, date, dept) ?? PermFault(p, f.Old);
+                fault = PersonFault(row, f.Old, date, dept) ?? PermFault(p, rule, f.Old);
             }
             return fault == null ? null : NotReversible(f.Key, f.Old, fault);
         }

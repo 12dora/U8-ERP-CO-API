@@ -54,6 +54,7 @@ def _body(path: str = "/v1/co/vouchers/create", key: str = _KEY) -> dict:
         ("/v1/co/workflow/approve", "/u8co/v1/workflow/approve"),
         ("/v1/co/archives/delete", "/u8co/v1/archives/delete"),
         ("/v1/co/arap/writeoff/auto", "/u8co/v1/arap/writeoff/auto"),
+        ("/v1/co/transactions", "/u8co/v1/transactions"),
         # 公司间生成买方单据的记录在桥的 vouchers/generate 下。
         ("/v1/co/intercompany/generate_buyer", "/u8co/v1/vouchers/generate"),
     ],

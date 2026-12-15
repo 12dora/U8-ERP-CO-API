@@ -13,11 +13,11 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                V(IaAdjustRead.KindName, "出入库调整单", A("IA1001", "IA02040201", "IA1004", "IA02040301"),
+                V(PermModuleOptions.IA, IaAdjustRead.KindName, "出入库调整单", A("IA1001", "IA02040201", "IA1004", "IA02040301"),
                     PermObj.Opt(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "JustInVouchs", "cJVCode", "cJVCode", "cInvCode")),
-                V(InvPriceAdjustRead.KindName, "存货调价单", A("SA03120202", "SA0312020301"),
+                V(PermModuleOptions.SA, InvPriceAdjustRead.KindName, "存货调价单", A("SA03120202", "SA0312020301"),
                     PermObj.Opt(PermObj.Department, "cdepcode"), PermObj.Opt(PermObj.Person, "cpersoncode"),
                     PermObj.B(PermObj.Inventory, "SA_InvPriceJustDetail", "id", "id", "cinvcode")),
                 R(ReportsFaReq.ChangesRule, "固定资产变动单", A("FA1603")),

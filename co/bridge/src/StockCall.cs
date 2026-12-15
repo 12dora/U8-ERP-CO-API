@@ -125,25 +125,6 @@ namespace U8Co
             };
         }
 
-        // MakeOutVouch 整单生成，由 RunAt 的 CommitSeen 提交（审计里 @@TRANCOUNT 前后都是 1，仍在桥的事务里）。
-        // 按行部分出库的改单不在这个事务里（StockGenSalePart）。dry 是预演时提交前的登记（StockAt.Dry）。
-        public static void RunMake(WorkContext ctx, object co, int dlid, object conn, object msg, StockCheck dry)
-        {
-            object[] args = new object[] { dlid, new DispatchWrapper(null), "", conn, msg, true };
-            int[] refs = new int[] { 1, 2, 3, 4, 5 };
-            try
-            {
-                StockAt at = AtOf("MakeOutVouch", args, refs, null, 2, 4);
-                at.ConnAt = 3;
-                at.Dry = dry;
-                RunAt(ctx, co, at);
-            }
-            finally
-            {
-                ReleaseSlot(args[1], conn);
-            }
-        }
-
         public static void RunCo(WorkContext ctx, object co, string method, object[] args, int[] refs, string ufts)
         {
             RunAt(ctx, co, AtFor(method, args, refs, ufts));
@@ -164,7 +145,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                if (Alive(conn))
+                if (!TranGone(conn))
                 {
                     throw;
                 }
@@ -172,18 +153,6 @@ namespace U8Co
                 IdemMark.SelfCommitted(conn);
                 throw new BridgeException(504, "outcome_unknown",
                     "U8 已自行提交（已保存/已删除），回写核对失败，需要人工核对：" + label);
-            }
-        }
-
-        static bool Alive(object conn)
-        {
-            try
-            {
-                return CoTrans.Count(conn) != "0";
-            }
-            catch (Exception)
-            {
-                return false;
             }
         }
 
@@ -494,7 +463,7 @@ namespace U8Co
             }
         }
 
-        static void Rollback(object conn, bool open)
+        internal static void Rollback(object conn, bool open)
         {
             if (!open)
             {

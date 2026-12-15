@@ -33,6 +33,10 @@
      "title": "单据通用规则"
     },
     {
+     "path": "guide/accounts.md",
+     "title": "测试账套维护"
+    },
+    {
      "path": "guide/matrix.md",
      "title": "支持总览",
      "generated": "matrix"

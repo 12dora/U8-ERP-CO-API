@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace U8Co
@@ -25,8 +26,13 @@ namespace U8Co
             {
                 // 写入限额（WriteQuota）：本任务占的名额在这里结算，2xx 计入已提交，其余退回。不抛异常。
                 WriteQuota.Settle(item);
-                // 预演状态绑在线程上，线程会被下一个任务复用：每个任务结束都清掉。
+                // 预演与组合状态绑在线程上，线程会被下一个任务复用：每个任务结束都清掉。
                 DryRun.End();
+                Compose.End();
+                if (item.Compose != null)
+                {
+                    item.Compose.ClearSecret();
+                }
                 Watchdog.Leave(slot);
                 Interlocked.Exchange(ref item.Phase, WorkItem.Finished);
                 item.Password = null;
@@ -148,9 +154,10 @@ namespace U8Co
             draft.DryRun = item.DryRun ? Text(item.DryRunMode) : "";
             draft.Caller = Text(item.Caller);
             draft.Trust = item.Trust;
-            draft.Op = item.WriteInfo == null ? "" : Text(item.WriteInfo.Op);
+            draft.Op = item.WriteInfo != null ? Text(item.WriteInfo.Op) : (item.Compose != null ? ComposeReq.AuditOp : "");
             draft.Policy = Text(item.Policy);
             draft.ReadOnlyMatch = Text(item.ReadOnlyMatch);
+            draft.ComposeSteps = item.ComposeAuditSteps ?? (item.Compose != null ? new List<object>() : null);
             return draft;
         }
 

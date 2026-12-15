@@ -27,7 +27,9 @@ namespace U8Co
             "write_policy_unavailable", "write_frozen", "write_window", "write_not_allowed", "operator_not_allowed",
             "write_limit", "write_quota", "u8_license_hold",
             // 幂等台账（IdemMark）：执行前不可用，或写台账失败已回滚，没有写入
-            "ledger_unavailable"
+            "ledger_unavailable",
+            // 组合写入超过耗时上限（ComposeRun）：在步骤间拦截并已回滚，没有写入
+            "compose_time_cap"
         };
 
         // 本进程里正在执行的键。用 Monitor 等待，不占系统句柄；重启后为空，磁盘上剩下的 in_flight 就是中断遗留。
@@ -83,6 +85,7 @@ namespace U8Co
         {
             int status = result == null ? 500 : result.Status;
             string code = result == null ? "internal" : result.Code;
+            bool rolledBack = result != null && result.RolledBack;
             string body;
             try
             {
@@ -93,9 +96,10 @@ namespace U8Co
                 // 响应体序列化失败（例如超过 8 MiB）：不能让键一直卡在执行中，按结果未知记下。
                 status = 504;
                 code = "outcome_unknown";
+                rolledBack = false;
                 body = ErrorJson("outcome_unknown", "结果无法返回；请先用读取或列表核对");
             }
-            string state = StateOf(status, code);
+            string state = StateOf(status, code, rolledBack);
             lock (Gate)
             {
                 Slot cur;
@@ -163,11 +167,20 @@ namespace U8Co
 
         internal static string StateOf(int status, string code)
         {
+            return StateOf(status, code, false);
+        }
+
+        internal static string StateOf(int status, string code, bool rolledBack)
+        {
             if (status >= 200 && status < 300)
             {
                 return IdemStore.Ok;
             }
             if (status >= 400 && status < 500)
+            {
+                return null;
+            }
+            if (rolledBack && status >= 400)
             {
                 return null;
             }

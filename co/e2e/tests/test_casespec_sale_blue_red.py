@@ -13,7 +13,7 @@ from co.e2e.casespec import stock_plus as sp
 from co.e2e.casespec import sale_blue_red as m
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.model import CaseSpec, Step
-from co.e2e.casespec.sale_blue_red_sql import blue_line_sql, blue_red_samples, inv_gone_sql, red_shape_sql
+from co.e2e.casespec.sale_blue_red_sql import blue_line_sql, blue_red_samples, inv_gone_sql, red_link_sql, red_shape_sql
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.casespec.tags import auto_tags
 from co.e2e.sqlguard import sql_block_reason
@@ -110,13 +110,19 @@ def _client(blue_delete: object = None, held: str = _HELD) -> _Replay:
     return _BlueReplay({
         "/v1/vouchers/create": [_ok(id=1)],
         _VERIFY: [_ok() for _ in range(8)],
-        _GEN: [_ok(id=2), _ok(id=3), _no(), _no(), _ok(id=4), _no()],
-        _DELETE: [_ok(deleted=True), blue_delete or _ok(deleted=True), _ok(deleted=True), _ok(deleted=True)],
+        _GEN: [_ok(id=2), _ok(id=9), _ok(id=3), _no(), _no(), _ok(id=4), _no()],
+        _DELETE: [_ok(deleted=True), blue_delete or _ok(deleted=True), _ok(deleted=True), _ok(deleted=True), _ok(deleted=True)],
     }, held)
 
 
-def _sql(shape: str = "1|26|-1.0000|1|1", gone: str = "0") -> _Sql:
+def _sql(shape: str = "1|26|-1.0000|1|1", gone: str = "0", settled: tuple[str, ...] = ("3", "3", "3", "0")) -> _Sql:
     return _Sql([
+        # 发货行 21 的出库行 91（出库 3、未开票）；蓝字发票 3 关联它；红冲、删红字发票时出库行已开票数量不变（U8 不回减），删蓝字发票后回到 0
+        ("FROM dbo.rdrecords32 AS r JOIN dbo.rdrecord32", ["ROW:91|81|XS1|0.0000|3.0000\n"]),
+        ("b.SBVID = 3 AND b.iDLsID = 21", ["ROW:91|XS1|XS1|01|3.0000\n"]),
+        ("ISNULL(NULLIF(LTRIM(RTRIM(d.cBCode))", ["ROW:01\n"]),
+        ("WHERE AutoID = 91;", [f"ROW:{item}.0000\n" for item in settled]),
+        ("b.SBVID = 4 ORDER BY b.AutoID", ["ROW:|\n"]),
         ("AS v\nFROM dbo.Warehouse AS w", [_PICK]),
         ("MIN(d.iSOsID)", ["ROW:11\n"]),
         ("MIN(x.iDLsID)", ["ROW:21\n"]),
@@ -138,7 +144,7 @@ def _order(client: _Replay) -> list[tuple[str, str, str]]:
 _TAIL = [
     ("verify", "sale_invoice", "verify"), ("verify", "sale_invoice", "unverify"), ("delete", "sale_invoice", ""),
     ("verify", "sale_invoice", "unverify"), ("delete", "sale_invoice", ""),
-    ("verify", "dispatch", "unverify"), ("delete", "dispatch", ""), ("verify", "sale_order", "unverify"),
+    ("delete", "sale_out", ""), ("verify", "dispatch", "unverify"), ("delete", "dispatch", ""), ("verify", "sale_order", "unverify"),
     ("delete", "sale_order", ""),
 ]
 
@@ -162,6 +168,7 @@ class RegistryTests(unittest.TestCase):
             self.assertIn("ROW:", query, name)
         self.assertIn("SELECT TOP (1) N'ROW:'", blue_line_sql("7"))
         self.assertIn("b.iSBVID = 8", red_shape_sql("7", "8"))
+        self.assertIn("b.isaleoutid", red_link_sql("7"))
         for call in (lambda: blue_line_sql("0"), lambda: red_shape_sql("7", "x"), lambda: inv_gone_sql("7 OR 1=1")):
             with self.assertRaises(ValueError):
                 call()
@@ -173,11 +180,12 @@ class FlowTests(unittest.TestCase):
         status, detail = _run(client, _sql())
         self.assertEqual(status, "PASS", detail)
         gens = [fields for route, fields in client.calls if route == _GEN]
-        self.assertEqual(gens[1]["lines"], [{"source_line_id": 21, "quantity": 3}])
-        reds = [(g["id"], g["source_type"], g["lines"][0]["source_line_id"], g["lines"][0]["quantity"]) for g in gens[2:6]]
+        self.assertEqual(gens[1]["type"], "sale_out")
+        self.assertEqual(gens[2]["lines"], [{"source_line_id": 21, "quantity": 3}])
+        reds = [(g["id"], g["source_type"], g["lines"][0]["source_line_id"], g["lines"][0]["quantity"]) for g in gens[3:7]]
         self.assertEqual(reds, [(3, "sale_invoice", 31, 1), (3, "sale_invoice", 31, 4), (3, "sale_invoice", 31, 1),
                                 (3, "sale_invoice", 31, 3)])
-        self.assertEqual(_order(client)[-9:], _TAIL)
+        self.assertEqual(_order(client)[-10:], _TAIL)
         self.assertIn("已清理", detail)
         early = [g for g in gens if (g.get("head") or {}).get("ddate") == "2000-01-01"]
         self.assertEqual(len(early), 1)
@@ -202,6 +210,22 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(status, "FAIL")
         self.assertIn("关联蓝字行", detail)
         self.assertEqual(_order(client)[-3:], _TAIL[-3:])
+
+    def test_red_changing_settled_quantity_fails(self) -> None:
+        # 红冲后出库行已开票数量被改（U8 行为变了）：用例要报出来，清理照走。
+        client = _client()
+        status, detail = _run(client, _sql(settled=("3", "2", "2", "0")))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("已开票数量应仍为 3.0000", detail)
+        self.assertEqual(_order(client)[-3:], _TAIL[-3:])
+
+    def test_unlinked_blue_invoice_fails(self) -> None:
+        client = _client()
+        sql = _sql()
+        sql.answers[1] = (sql.answers[1][0], ["ROW:|||01|3.0000\n"])
+        status, detail = _run(client, sql)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("isaleoutid", detail)
 
     def test_missing_pick_is_na(self) -> None:
         client = _client()

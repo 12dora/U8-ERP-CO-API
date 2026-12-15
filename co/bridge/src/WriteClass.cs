@@ -9,8 +9,9 @@ namespace U8Co
     // type：单据类路由（vouchers/*、workflow/*、旧版审核路由）取单据类型名；不带 type 的路由族用族名：
     // gl、archives、arap、notes、openings、periods、ia。
     // op：封闭词表 Ops。按 action 区分的路由逐值映射（"值=op"），未知或缺少的 action 记 other（之后的字段校验照旧 400）。
-    // 取消类操作（取消制单、取消处理、取消汇兑损益、取消记账）一律记 other，放行 writeoff / voucher / process / post 不连带放行取消；
-    // 取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，放行 writeoff、other 都不连带放行它。
+    // 取消类操作（取消处理、取消汇兑损益、取消记账、存货核算取消制单）一律记 other，放行 process / post / voucher 不连带放行取消；
+    // 取消核销（arap/writeoff/cancel）有自己的 op writeoff_cancel，取消制单（arap/voucher/delete）有自己的 op voucher_delete，
+    // 放行 writeoff、voucher、other 都不连带放行它们。
     // WriteGate 的每条写路由都要在这里登记一行，--selftest（WriteClassSelfTest）逐条核对。
     internal static class WriteClass
     {
@@ -119,10 +120,10 @@ namespace U8Co
             Add(map, Requests.WriteoffPath, "arap", "writeoff");
             Add(map, Requests.WriteoffAutoPath, "arap", "writeoff");
             Add(map, Requests.WriteoffCancelPath, "arap", "writeoff_cancel");
-            // 制单、处理制单记 voucher；取消制单 other；凭证重做记 voucher_redo（独立 op，放行 voucher 不连带放行）。
+            // 制单、处理制单记 voucher；取消制单记 voucher_delete、凭证重做记 voucher_redo（各自独立 op，放行 voucher / other 都不连带放行）。
             Add(map, Requests.ArapVoucherPath, "arap", "voucher");
             Add(map, ArapProcVoucherReq.Path, "arap", "voucher");
-            Add(map, Requests.ArapVoucherDropPath, "arap", "other");
+            Add(map, Requests.ArapVoucherDropPath, "arap", "voucher_delete");
             Add(map, Requests.ArapVoucherRedoPath, "arap", "voucher_redo");
             // 并账、转账、红票对冲、汇兑损益、坏账处理记 process；取消处理、取消汇兑损益 other。
             Add(map, ArapMergeReq.Path, "arap", "process");
@@ -286,7 +287,9 @@ namespace U8Co
             // 产品检验单合并检验（QmMergeReq）可省 lines：每条来源报检单行算一行。
             ICollection merged = lines == null ? Requests.Field(body, QmMergeReq.Field) as ICollection : null;
             int own = lines != null ? lines.Count : (merged == null ? 0 : merged.Count);
-            return own + SourceLines(Requests.Field(body, SaleInvSources.Field) as ICollection);
+            // 销售出库单复合修改的 dispatch.lines 也算行（SaleOutJointReq.LineCount）。
+            return own + SourceLines(Requests.Field(body, SaleInvSources.Field) as ICollection)
+                + (op == "update" ? SaleOutJointReq.LineCount(body) : 0);
         }
 
         static int SourceLines(ICollection sources)
@@ -500,7 +503,7 @@ namespace U8Co
             }
             ReadOnlyGate.Pre(cfg, draft, acc, user, body, info);
             string prior = draft.Policy;
-            BridgeException refused = Decide(info, out draft.Policy);
+            BridgeException refused = Decide(info, body, out draft.Policy);
             draft.Policy = KeepException(prior, draft.Policy, refused);
             if (refused != null)
             {
@@ -526,6 +529,11 @@ namespace U8Co
             {
                 return;
             }
+            if (item.Path == ComposeReq.Path)
+            {
+                ComposeReq.PostGate(item);
+                return;
+            }
             ReadOnlyGate.Post(item);
             WriteRequestInfo info = item.WriteInfo ?? WriteClass.Of(item);
             if (info == null)
@@ -534,7 +542,7 @@ namespace U8Co
             }
             item.WriteInfo = info;
             string prior = item.Policy;
-            BridgeException refused = Decide(info, out item.Policy);
+            BridgeException refused = Decide(info, item.Body, out item.Policy);
             item.Policy = KeepException(prior, item.Policy, refused);
             if (refused != null)
             {
@@ -552,14 +560,21 @@ namespace U8Co
             return policy;
         }
 
-        static BridgeException Decide(WriteRequestInfo info, out string policy)
+        // 主请求放行后，连带的写入（WriteClass.Implied：销售出库单复合修改、取消制单带 with_arap_unverify 时的应收 / 应付弃审）
+        // 逐条按单独发的请求判定。
+        static BridgeException Decide(WriteRequestInfo info, Dictionary<string, object> body, out string policy)
         {
             if (WritePolicy.State == "off")
             {
                 policy = "";
                 return null;
             }
-            BridgeException refused = WritePolicyEval.Check(info, DateTime.Now);
+            DateTime now = DateTime.Now;
+            BridgeException refused = WritePolicyEval.Check(info, now);
+            foreach (KeyValuePair<WriteRequestInfo, Dictionary<string, object>> one in WriteImplied.Of(info, body))
+            {
+                refused = refused ?? WritePolicyEval.Check(one.Key, now);
+            }
             policy = refused == null ? Allow : refused.Code;
             return refused;
         }

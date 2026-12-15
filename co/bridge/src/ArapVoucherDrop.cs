@@ -11,6 +11,7 @@ namespace U8Co
     // 清除语句 → 核对再也没有引用 → 提交；提交后在新连接上回读。
     internal static class ArapVoucherDrop
     {
+        internal const string WithUnverifyField = "with_arap_unverify";
         static readonly string[] BillTypes = new string[] { "26", "27", "01", "02", "48", "49", "R0", "P0" };
         // 凭证来源单据类型另认 50（票据处理凭证 coutsign PJ，由 ArapProcVoucherDrop.Owns 判定）；OnlyOriginal 仍只认 BillTypes。
         // 坏账：9F 计提凭证的来源是 9F（coutid = 处理号）；9G 可挂在 28、29 发票和 R1–R9 应收单上。
@@ -20,22 +21,60 @@ namespace U8Co
             + "convert(varchar(12), ino_id) as n, max(isnull(coutbillsign,N'')) as bt from GL_accvouch with (UPDLOCK, HOLDLOCK) "
             + "where coutno_id=? group by iyear, iperiod, csign, ino_id";
 
+        sealed class DropJob
+        {
+            public VoucherDropAsk Ask;
+            public PermRule Rule;
+            public ArapAuditSpec AuditSpec;
+            public PermRule UnverifyRule;
+            public object[] Com;
+        }
+
+        sealed class DropDone
+        {
+            public GlKey Key;
+            public List<InvoiceSource> Sources;
+        }
+
         public static ApiResult Run(WorkContext ctx)
         {
             if (ctx == null || ctx.Session == null)
             {
                 throw new BridgeException(500, "internal", "缺少 U8 登录");
             }
-            VoucherDropAsk ask = ArapVoucherReq.ParseDrop(ctx.Item.Body);
-            PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherKey(ask.Flag, true));
-            PermCheck.RequireRule(PermCheck.Of(ctx), rule);
-            GlKey key = Tran(ctx, ask, rule);
-            return Reread(ctx, ask, key);
+            DropJob job = PrepareJob(ctx);
+            DropDone done;
+            try
+            {
+                done = Tran(ctx, job);
+            }
+            finally
+            {
+                ArapAudit.Release(job.Com);
+            }
+            return Reread(ctx, job, done);
         }
 
-        static GlKey Tran(WorkContext ctx, VoucherDropAsk ask, PermRule rule)
+        static DropJob PrepareJob(WorkContext ctx)
+        {
+            DropJob job = new DropJob();
+            job.Ask = ArapVoucherReq.ParseDrop(ctx.Item.Body);
+            job.Rule = PermRegistry.ForKey(PermRegistry.ArapVoucherKey(job.Ask.Flag, true));
+            PermCheck.RequireRule(PermCheck.Of(ctx), job.Rule);
+            if (job.Ask.WithUnverify)
+            {
+                job.AuditSpec = ArapAuditSpec.Of(Kinds.Find(job.Ask.Kind));
+                job.UnverifyRule = PermRegistry.ForKey(job.AuditSpec.UnverifyRule);
+                PermCheck.RequireRule(PermCheck.Of(ctx), job.UnverifyRule);
+                job.Com = ArapAudit.Components(ctx, job.AuditSpec);
+            }
+            return job;
+        }
+
+        static DropDone Tran(WorkContext ctx, DropJob job)
         {
             object conn = ctx.Conn;
+            VoucherDropAsk ask = job.Ask;
             bool open = false;
             try
             {
@@ -43,24 +82,24 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 GlKey key = Find(conn, ask);
-                Gate(conn, ask, key);
-                // 处理凭证（ZZ / BZ / SY）：汇兑损益第二级、另一张往来明细的结账（ArapProcVoucherDrop）。
-                ArapProcVoucherDrop.Gate(ctx, conn, ask.Flag, ask.PzId);
-                Allowed(ctx, conn, ask, rule);
-                ArapVoucherBack.DeleteGl(conn, key, GlState.SignSeq(conn, key.Sign));
-                // 先清两张往来明细上的处理行（同 U8 只清凭证号三列），再跑原有的清除语句。
-                ArapProcVoucherBack.Clear(conn, ask.PzId);
-                ArapVoucherBack.Clear(conn, ask.Flag, ask.PzId);
-                if (ArapVoucherBack.Left(conn, ask.PzId) + ArapProcVoucherNotes.Left(conn, ask.PzId) != 0)
+                List<InvoiceSource> sources = Gate(conn, ask, key);
+                if (ask.Kind.Length == 0)
                 {
-                    throw new BridgeException(409, "u8_rejected", "取消制单后仍有引用该凭证的行，已回滚");
+                    ArapProcVoucherDrop.Gate(ctx, conn, ask.Flag, ask.PzId);
                 }
-                Preview(ask, key);
+                Allowed(ctx, conn, ask, job.Rule);
+                List<Dictionary<string, object>> heads = ask.WithUnverify ? PreCheckSources(ctx, job, sources) : null;
+                ClearAndUnverify(ctx, job, key, sources, heads);
+                Preview(ask, key, sources);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 CoTrans.CommitSeen(conn);
                 open = false;
-                CoRows.Note(ctx.Item, "已取消制单 " + ask.PzId + " 凭证 " + key.Text());
-                return key;
+                CoRows.Note(ctx.Item, "已取消制单 " + ask.PzId + " 凭证 " + key.Text()
+                    + (ask.WithUnverify ? "（连带弃审 " + sources.Count.ToString(CultureInfo.InvariantCulture) + " 张）" : ""));
+                DropDone done = new DropDone();
+                done.Key = key;
+                done.Sources = sources;
+                return done;
             }
             catch (Exception)
             {
@@ -69,8 +108,73 @@ namespace U8Co
             }
         }
 
-        // 预演：提交钩子会回滚，这里交出要删的凭证键和外部业务号（rollback）。
-        static void Preview(VoucherDropAsk ask, GlKey key)
+        // 写前预检：带锁读每张来源发票表头、核对数据权限与弃审闸门（已审核、无核销 / 处理、期间未结账），全部通过后才删凭证。
+        static List<Dictionary<string, object>> PreCheckSources(WorkContext ctx, DropJob job, List<InvoiceSource> sources)
+        {
+            List<Dictionary<string, object>> heads = new List<Dictionary<string, object>>(sources.Count);
+            for (int i = 0; i < sources.Count; i++)
+            {
+                InvoiceSource src = sources[i];
+                try
+                {
+                    heads.Add(ArapAudit.PreCheckUnverify(ctx, job.AuditSpec, src.Id, job.UnverifyRule));
+                }
+                catch (BridgeException ex)
+                {
+                    throw WrapSourceError(sources.Count, src, ex);
+                }
+            }
+            return heads;
+        }
+
+        static void ClearAndUnverify(
+            WorkContext ctx, DropJob job, GlKey key, List<InvoiceSource> sources, List<Dictionary<string, object>> heads)
+        {
+            object conn = ctx.Conn;
+            VoucherDropAsk ask = job.Ask;
+            ArapVoucherBack.DeleteGl(conn, key, GlState.SignSeq(conn, key.Sign));
+            ArapProcVoucherBack.Clear(conn, ask.PzId);
+            ArapVoucherBack.Clear(conn, ask.Flag, ask.PzId);
+            if (ask.WithUnverify)
+            {
+                UnverifySources(ctx, job, sources, heads);
+            }
+            if (ArapVoucherBack.Left(conn, ask.PzId) + ArapProcVoucherNotes.Left(conn, ask.PzId) != 0)
+            {
+                throw new BridgeException(409, "u8_rejected", "取消制单后仍有引用该凭证的行，已回滚");
+            }
+        }
+
+        // 在取消制单的同一个事务里逐张弃审全部来源发票；任何拒绝或异常回滚整个事务（凭证与审核都原样保留）。
+        static void UnverifySources(
+            WorkContext ctx, DropJob job, List<InvoiceSource> sources, List<Dictionary<string, object>> heads)
+        {
+            for (int i = 0; i < sources.Count; i++)
+            {
+                InvoiceSource src = sources[i];
+                try
+                {
+                    ArapAudit.UnverifyAfterClear(ctx, job.AuditSpec, job.Com[1], heads[i], job.Ask.PzId);
+                }
+                catch (BridgeException ex)
+                {
+                    throw WrapSourceError(sources.Count, src, ex);
+                }
+            }
+        }
+
+        static BridgeException WrapSourceError(int count, InvoiceSource src, BridgeException ex)
+        {
+            if (count == 1 || ex.Status >= 500)
+            {
+                return ex;
+            }
+            return new BridgeException(ex.Status, ex.Code, "发票 " + src.Code + "（id "
+                + src.Id.ToString(CultureInfo.InvariantCulture) + "）：" + ex.Message, ex.Field);
+        }
+
+        // 预演：提交钩子会回滚，这里交出要删的凭证键、外部业务号及来源发票（rollback）。
+        static void Preview(VoucherDropAsk ask, GlKey key, List<InvoiceSource> sources)
         {
             if (!DryRun.Active)
             {
@@ -84,7 +188,40 @@ namespace U8Co
             gl["csign"] = key.Sign;
             gl["ino_id"] = key.No;
             gl["deleted"] = true;
+            if (sources != null)
+            {
+                List<object> list = SourceMaps(sources, ask.WithUnverify);
+                gl["sources"] = list;
+                DryRun.Set("sources", list);
+                VoucherKind kind = Kinds.Find(ask.Kind);
+                if (kind != null)
+                {
+                    for (int i = 0; i < sources.Count; i++)
+                    {
+                        DryRun.Touched(kind, sources[i].Id);
+                    }
+                }
+            }
             DryRun.Set("gl", gl);
+        }
+
+        internal static List<object> SourceMaps(List<InvoiceSource> sources, bool withUnverify)
+        {
+            List<object> list = new List<object>(sources.Count);
+            for (int i = 0; i < sources.Count; i++)
+            {
+                InvoiceSource src = sources[i];
+                Dictionary<string, object> item = new Dictionary<string, object>();
+                item["type"] = src.Kind;
+                item["id"] = src.Id;
+                item["code"] = src.Code;
+                if (withUnverify)
+                {
+                    item["arap_verified"] = false;
+                }
+                list.Add(item);
+            }
+            return list;
         }
 
         static GlKey Find(object conn, VoucherDropAsk ask)
@@ -116,12 +253,22 @@ namespace U8Co
             return key;
         }
 
-        static void Gate(object conn, VoucherDropAsk ask, GlKey key)
+        static List<InvoiceSource> Gate(object conn, VoucherDropAsk ask, GlKey key)
         {
             State(conn, ask, key, "删除");
-            Must(OnlyOriginal(conn, ask) || ArapProcVoucherDrop.Owns(conn, ask.PzId),
-                "该凭证不是发票 / 收付款单 / 应收应付单制单或处理制单（应收冲应付、应付冲应收、并账、汇兑损益、红票对冲、票据处理、坏账处理整批）生成的，请在 U8 客户端删除");
+            List<InvoiceSource> sources = null;
+            if (ask.Kind.Length > 0)
+            {
+                // 指定了 type：不走处理凭证分支，要求引用该凭证的全部往来明细都是本方该类发票原始行并带出 sources。
+                sources = ArapVoucherRedoCheck.InvoiceOnly(conn, ask.Kind, ask.PzId, false);
+            }
+            else
+            {
+                Must(OnlyOriginal(conn, ask) || ArapProcVoucherDrop.Owns(conn, ask.PzId),
+                    "该凭证不是发票 / 收付款单 / 应收应付单制单或处理制单（应收冲应付、应付冲应收、并账、汇兑损益、红票对冲、票据处理、坏账处理整批）生成的，请在 U8 客户端删除");
+            }
             Registered(conn, ask);
+            return sources;
         }
 
         // 凭证本身的闸门，取消制单与凭证重做（ArapVoucherRedo，verb「修改」）共用。U8 删除 / 修改凭证的拒绝原因（资源文本）：
@@ -188,15 +335,20 @@ namespace U8Co
             }
         }
 
-        // 已提交。新连接确认再也没有引用；读不出来或还有引用都是 504 outcome_unknown（已提交，先核对，不要重投）。
-        static ApiResult Reread(WorkContext ctx, VoucherDropAsk ask, GlKey key)
+        // 已提交。新连接确认再也没有引用（带 with_arap_unverify 时另确认每张来源发票已弃审）；
+        // 读不出来或还有引用 / 未弃审都是 504 outcome_unknown（已提交，先核对，不要重投）。
+        static ApiResult Reread(WorkContext ctx, DropJob job, DropDone done)
         {
+            VoucherDropAsk ask = job.Ask;
+            GlKey key = done.Key;
             object conn = null;
             int left;
+            string auditProblem;
             try
             {
                 conn = ctx.OpenFresh();
                 left = ArapVoucherBack.Left(conn, ask.PzId);
+                auditProblem = AuditProblem(conn, job, done.Sources);
             }
             catch (Exception ex)
             {
@@ -207,11 +359,43 @@ namespace U8Co
             {
                 AdoXml.Close(conn);
             }
+            RequireClean(ask, key, left, auditProblem);
+            return DropResponse(ctx, ask, key, done.Sources);
+        }
+
+        static string AuditProblem(object conn, DropJob job, List<InvoiceSource> sources)
+        {
+            if (!job.Ask.WithUnverify || sources == null)
+            {
+                return null;
+            }
+            for (int i = 0; i < sources.Count; i++)
+            {
+                string problem = ArapAudit.Mismatch(ArapAuditSql.State(conn, job.AuditSpec, sources[i].Id), job.AuditSpec, false, "");
+                if (problem != null)
+                {
+                    return "发票 " + sources[i].Code + "：" + problem;
+                }
+            }
+            return null;
+        }
+
+        static void RequireClean(VoucherDropAsk ask, GlKey key, int left, string auditProblem)
+        {
             if (left != 0)
             {
                 throw new BridgeException(504, "outcome_unknown", "取消制单已提交（凭证 " + key.Text() + "），但回读时仍有引用外部业务号 "
                     + ask.PzId + " 的行；请先查询核对，不要直接重试");
             }
+            if (auditProblem != null)
+            {
+                throw new BridgeException(504, "outcome_unknown", "取消制单连带弃审已提交（凭证 " + key.Text() + "），但回读状态不符（"
+                    + auditProblem + "）；请先查询核对，不要直接重试");
+            }
+        }
+
+        static ApiResult DropResponse(WorkContext ctx, VoucherDropAsk ask, GlKey key, List<InvoiceSource> sources)
+        {
             Dictionary<string, object> voucher = new Dictionary<string, object>();
             voucher["year"] = key.Year;
             voucher["period"] = key.Period;
@@ -224,6 +408,10 @@ namespace U8Co
             body["pz_id"] = ask.PzId;
             body["deleted"] = true;
             body["voucher"] = voucher;
+            if (sources != null)
+            {
+                body["sources"] = SourceMaps(sources, ask.WithUnverify);
+            }
             return ApiResult.Ok(body);
         }
 

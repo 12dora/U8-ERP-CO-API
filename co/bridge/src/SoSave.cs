@@ -6,8 +6,10 @@ namespace U8Co
     internal static class SoSave
     {
         // pins：核对字段（SalePins），Save 之后、提交之前补写并回读；可为 null。
-        public static int SaveNew(object conn, object co, object[] doms, WorkItem item, SalePins pins, out string savedCode)
+        public static int SaveNew(WorkContext ctx, object co, object[] doms, SalePins pins, out string savedCode)
         {
+            object conn = ctx.Conn;
+            WorkItem item = ctx.Item;
             bool open = false;
             savedCode = "";
             try
@@ -38,6 +40,7 @@ namespace U8Co
                 code = ask.SavedCode;
                 savedCode = code;
                 SalePins.Settle(conn, item, pins, id, code);
+                SaleParity.EnforceAfter(ctx, "sale_order", id, "销售订单 " + code, false);
                 DocMark.Created(conn, "sale_order", id, code);
                 CoTrans.CommitSeen(conn);
                 open = false;
@@ -191,7 +194,7 @@ namespace U8Co
             {
                 MarkBody(doms[1]);
             }
-            return InTran(conn, co, doms, item, id, opt.ExtraKind);
+            return InTran(conn, co, doms, item, id, opt);
         }
 
         static void MarkBody(object body)
@@ -203,14 +206,16 @@ namespace U8Co
             }
         }
 
-        public static void SaveModify(object conn, object co, object[] doms, WorkItem item, SalePins pins)
+        public static void SaveModify(WorkContext ctx, object co, object[] doms, SalePins pins)
         {
-            SaveModify(conn, co, doms, item, pins, null);
+            SaveModify(ctx, co, doms, pins, null);
         }
 
         // kept 不为 null 是变更（已审核订单，VoucherChange）：Save 状态 2，提交前再跑 kept（仍已审核）。
-        public static void SaveModify(object conn, object co, object[] doms, WorkItem item, SalePins pins, StockCheck kept)
+        public static void SaveModify(WorkContext ctx, object co, object[] doms, SalePins pins, StockCheck kept)
         {
+            object conn = ctx.Conn;
+            WorkItem item = ctx.Item;
             bool open = false;
             try
             {
@@ -233,6 +238,8 @@ namespace U8Co
                 {
                     StockCall.AfterCheck(conn, item, kept, "销售订单变更");
                 }
+                string kindName = item != null && item.Type != null ? item.Type.Name : "";
+                SaleParity.EnforceAfter(ctx, kindName, item == null ? 0 : item.Id, kindName, true);
                 CoTrans.CommitSeen(conn);
                 open = false;
             }
@@ -244,17 +251,17 @@ namespace U8Co
         }
 
         // 发货单取号只走 GetVoucherNO。号在参数槽里，返回值不一定是布尔。
-        public static int SaveDispatch(object conn, object co, object[] doms, WorkItem item, out string savedCode)
+        public static int SaveDispatch(WorkContext ctx, object co, object[] doms, out string savedCode)
         {
-            return SaveDispatch(conn, co, doms, item, null, out savedCode);
+            return SaveDispatch(ctx, co, doms, null, out savedCode);
         }
 
         // 参照订单生单带核对字段（SalePins）。
-        public static int SaveDispatch(object conn, object co, object[] doms, WorkItem item, SalePins pins, out string savedCode)
+        public static int SaveDispatch(WorkContext ctx, object co, object[] doms, SalePins pins, out string savedCode)
         {
             FreshSpec spec = Fresh("cDLCode", "DLID", "没有生成发货单号", false, "dispatch");
             spec.Pins = pins;
-            return SaveFresh(conn, co, doms, item, spec, out savedCode);
+            return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         // 无来源新增：发货单与退货单同表同编号，按 kindName 登记（DocMark）。after 可为 null（见 FreshSpec.After）。
@@ -264,28 +271,33 @@ namespace U8Co
             string empty = kindName == SaleReturn.KindName ? "没有生成退货单号" : "没有生成发货单号";
             FreshSpec spec = Fresh("cDLCode", "DLID", empty, false, kindName);
             spec.After = after;
-            return SaveFresh(ctx.Conn, co, doms, ctx.Item, spec, out savedCode);
+            return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         // 销售发票同样 GetVoucherNO(head, no, err) → cSBVCode，Save 第三参 (short)0。表头必须带空的 sbvid。
-        public static int SaveInvoice(object conn, object co, object[] doms, WorkItem item, out string savedCode)
+        public static int SaveInvoice(WorkContext ctx, object co, object[] doms, out string savedCode)
         {
-            return SaveInvoice(conn, co, doms, item, null, out savedCode);
+            return SaveInvoice(ctx, co, doms, null, out savedCode);
         }
 
         // 参照发货单的蓝字发票：保存后同一事务核对发票行并补写表体扩展自定义项（SalePins.ForInvoice）。
-        public static int SaveInvoice(object conn, object co, object[] doms, WorkItem item, SalePins pins, out string savedCode)
+        public static int SaveInvoice(WorkContext ctx, object co, object[] doms, SalePins pins, out string savedCode)
         {
             FreshSpec spec = Fresh("cSBVCode", "sbvid", "没有生成发票号", true, "sale_invoice");
             spec.Pins = pins;
-            return SaveFresh(conn, co, doms, item, spec, out savedCode);
+            if (pins != null)
+            {
+                spec.Before = pins.BeforeSave;
+                spec.AfterId = pins.AfterSave;
+            }
+            return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         // 销售报价单（卡片 16）：GetVoucherNO → cCode，Save 第三参 (short)0；不给号时 Save 报对象变量未设置，所以没号就 409。
         public static int SaveQuote(WorkContext ctx, object co, object[] doms, out string savedCode)
         {
             FreshSpec spec = Fresh("cCode", "ID", "没有生成报价单号", false, SaleQuoteRead.KindName);
-            return SaveFresh(ctx.Conn, co, doms, ctx.Item, spec, out savedCode);
+            return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         static FreshSpec Fresh(string codeAttr, string idAttr, string emptyMsg, bool pinSbvid, string kindName)
@@ -299,8 +311,10 @@ namespace U8Co
             return spec;
         }
 
-        static int SaveFresh(object conn, object co, object[] doms, WorkItem item, FreshSpec spec, out string savedCode)
+        static int SaveFresh(WorkContext ctx, object co, object[] doms, FreshSpec spec, out string savedCode)
         {
+            object conn = ctx.Conn;
+            WorkItem item = ctx.Item;
             bool open = false;
             savedCode = "";
             try
@@ -308,6 +322,8 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
+                BeforeSave(conn, spec);
+                Dictionary<int, decimal> foreignOuts = SaleOutLink.CaptureForeignFor(conn, spec.KindName, spec.Pins);
                 int max = SavedVoucher.MaxBefore(conn, spec.KindName);
                 string no = VoucherNo(co, doms, item, spec.CodeAttr);
                 if (no.Length == 0)
@@ -335,8 +351,14 @@ namespace U8Co
                 SavedAsk ask = SavedVoucher.Ask(spec.KindName, args[3], doms[0], spec.IdAttr, max);
                 int id = SavedVoucher.Settle(conn, item, ask);
                 savedCode = ask.SavedCode;
-                AfterSave(conn, item, spec, ask.SavedCode);
+                AfterSave(conn, item, spec, id, ask.SavedCode);
                 SalePins.Settle(conn, item, spec.Pins, id, ask.SavedCode);
+                if (spec.Pins != null)
+                {
+                    SaleOutLink.Settle(conn, item, spec.Pins.Outs, id);
+                }
+                SaleOutLink.CheckForeignAfter(conn, item, foreignOuts, ask.SavedCode);
+                SaleParity.EnforceAfter(ctx, spec.KindName, id, "单据 " + ask.SavedCode, false);
                 DocMark.Created(conn, spec.KindName, id, ask.SavedCode);
                 CoTrans.CommitSeen(conn);
                 open = false;
@@ -349,14 +371,27 @@ namespace U8Co
             }
         }
 
+        static void BeforeSave(object conn, FreshSpec spec)
+        {
+            if (spec.Before != null)
+            {
+                spec.Before(conn);
+            }
+        }
+
         // 提交前的保存核对（同 StockCall.AfterCheck：事务还在时抛出即回滚，U8 已自行提交时 504）。
         // no 是库里新单的单号（SavedVoucher 按 Save 给的主键读回），不是保存前 GetVoucherNO 给的建议号。
-        static void AfterSave(object conn, WorkItem item, FreshSpec spec, string no)
+        static void AfterSave(object conn, WorkItem item, FreshSpec spec, int id, string no)
         {
             FreshCheck after = spec.After;
             if (after != null)
             {
                 StockCall.AfterCheck(conn, item, delegate(object c) { after(c, no); }, "单据 " + no);
+            }
+            FreshIdCheck afterId = spec.AfterId;
+            if (afterId != null)
+            {
+                StockCall.AfterCheck(conn, item, delegate(object c) { afterId(c, id, no); }, "单据 " + no);
             }
         }
 
@@ -403,8 +438,8 @@ namespace U8Co
             return "";
         }
 
-        // extraKind 非空时（SoDeleteOpt.ExtraKind）：Delete 之前记下表体行主键，成功之后同一事务删扩展表行（SaleExtraDrop）。
-        static string InTran(object conn, object co, object[] doms, WorkItem item, int id, string extraKind)
+        // opt.ExtraKind 非空时删除后同一事务删扩展表行（SaleExtraDrop）；opt.Before / After 在事务内加锁并核对回写。
+        static string InTran(object conn, object co, object[] doms, WorkItem item, int id, SoDeleteOpt opt)
         {
             bool open = false;
             try
@@ -412,7 +447,8 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
-                SaleExtraDrop drop = string.IsNullOrEmpty(extraKind) ? null : SaleExtraDrop.Capture(conn, extraKind, id);
+                RunBefore(conn, opt);
+                SaleExtraDrop drop = string.IsNullOrEmpty(opt.ExtraKind) ? null : SaleExtraDrop.Capture(conn, opt.ExtraKind, id);
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
                 CoRows.Swap(doms, 0, args[0]);
@@ -424,6 +460,7 @@ namespace U8Co
                 {
                     return Fail(conn, item, ref open, msg);
                 }
+                RunAfter(conn, item, id, opt);
                 DropExtra(conn, item, drop);
                 CoTrans.CommitSeen(conn);
                 open = false;
@@ -433,6 +470,22 @@ namespace U8Co
             {
                 CoRows.CatchTran(conn, item, open);
                 throw;
+            }
+        }
+
+        static void RunBefore(object conn, SoDeleteOpt opt)
+        {
+            if (opt != null && opt.Before != null)
+            {
+                opt.Before(conn);
+            }
+        }
+
+        static void RunAfter(object conn, WorkItem item, int id, SoDeleteOpt opt)
+        {
+            if (opt != null && opt.After != null)
+            {
+                StockCall.AfterCheck(conn, item, opt.After, "删除单据 " + id.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
         }
 
@@ -467,13 +520,17 @@ namespace U8Co
             internal bool PinSbvid;
             internal string KindName;
             internal SalePins Pins;
-            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按库里新单的单号）；不符时抛出，事务回滚。
+            // 可选：Save 之前在事务内加锁 / 复核余量。
+            internal StockCheck Before;
+            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按库里新单的单号或主键）；不符时抛出，事务回滚。
             internal FreshCheck After;
+            internal FreshIdCheck AfterId;
         }
     }
 
     // SoSave 提交前的保存核对：conn 是保存所在的连接（事务未提交），code 是库里新单的单号（SavedVoucher 按主键读回）。
     internal delegate void FreshCheck(object conn, string code);
+    internal delegate void FreshIdCheck(object conn, int id, string code);
 
     internal sealed class SoDeleteOpt
     {
@@ -481,6 +538,8 @@ namespace U8Co
         internal bool MarkBody;
         // 非空时删除后同一事务里删该类型的扩展自定义项行（SaleExtraDrop，类型名同 SaleExtraRead.Tables）。
         internal string ExtraKind = "";
+        internal StockCheck Before;
+        internal StockCheck After;
 
         internal static SoDeleteOpt Of(string idColumn, bool markBody)
         {

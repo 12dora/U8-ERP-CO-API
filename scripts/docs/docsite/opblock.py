@@ -19,7 +19,7 @@ from docsite.text import find_fences
 DISC_FIELDS = ("type", "archive", "flag")
 METHODS = ("GET", "POST")
 PREFIX = "/v1/co/"
-ROUTE_RE = re.compile(r"^[a-z0-9_][a-z0-9_/-]*$")
+ROUTE_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9_/-]|\{[a-z_][a-z0-9_]*\})*$")
 LINE_RE = re.compile(r"^([a-z_]+)\s*:\s*(.*)$")
 
 

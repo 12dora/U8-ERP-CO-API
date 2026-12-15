@@ -39,7 +39,7 @@ line-length = 120
 target-version = "py312"
 src = ["u8co_api", "tests"]
 # 原样引入的选测工具,与上游保持一致,不按本仓库规则检查。
-extend-exclude = ["tools/testmap"]
+extend-exclude = ["tools/testmap", "tools/quality_gates"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "C901"]

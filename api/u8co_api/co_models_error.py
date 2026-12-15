@@ -24,6 +24,9 @@ class ErrorDetail(BaseModel):
         None,
         description="桥给的结构化补充，只用于 4xx（401 除外）和 504 outcome_unknown，内容随错误码而定；没有时省略",
     )
+    step: int | None = Field(None, description="复合写入失败时的步骤下标（从 0 起）；非复合写入省略")
+    path: str | None = Field(None, description="复合写入失败时的步骤路由；非复合写入省略")
+    rolled_back: bool | None = Field(None, description="复合写入失败时是否已回滚；非复合写入省略")
 
 
 class ErrorBody(BaseModel):

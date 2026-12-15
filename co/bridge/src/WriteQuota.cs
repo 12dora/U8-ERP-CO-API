@@ -24,6 +24,8 @@ namespace U8Co
         static QuotaBook _book;
         [ThreadStatic]
         static string _held;
+        [ThreadStatic]
+        static int _heldCount;
 
         // 自检用：代替本机时间、写入策略的额度（{每分钟, 每天}）和策略开关。用完设回 null。
         internal static Func<DateTime> Now;
@@ -39,12 +41,14 @@ namespace U8Co
                 return;
             }
             string acc = item.Acc ?? "";
+            int cost = CostOf(item);
             int[] lim = LimitsOf(acc);
+            RefuseImpossible(cost, lim[0], lim[1]);
             DateTime now = LocalNow();
             lock (Gate)
             {
                 QuotaBook book = Book(item.Config);
-                int wait = book.WaitSeconds(acc, lim[0], lim[1], now);
+                int wait = book.WaitSeconds(acc, lim[0], lim[1], now, cost);
                 if (wait > 0)
                 {
                     throw Refuse(wait);
@@ -53,8 +57,9 @@ namespace U8Co
                 bool dry = item.DryRun || (item.WriteInfo != null && item.WriteInfo.DryRun);
                 if (!dry)
                 {
-                    book.Reserve(acc);
+                    book.Reserve(acc, cost);
                     _held = acc;
+                    _heldCount = cost;
                 }
             }
         }
@@ -68,6 +73,8 @@ namespace U8Co
                 return;
             }
             _held = null;
+            int cost = _heldCount > 0 ? _heldCount : 1;
+            _heldCount = 0;
             try
             {
                 bool ok = Committed(item == null ? null : item.Result);
@@ -78,10 +85,10 @@ namespace U8Co
                     {
                         return;
                     }
-                    book.Release(acc);
+                    book.Release(acc, cost);
                     if (ok)
                     {
-                        book.Commit(acc, LocalNow());
+                        book.Commit(acc, LocalNow(), cost);
                         Save(book);
                     }
                 }
@@ -92,10 +99,10 @@ namespace U8Co
             }
         }
 
-        // 2xx，或 504 outcome_unknown（已提交、回读失败，可能已写进 U8）：从严计入额度。
+        // 2xx，或未确认回滚的 504 outcome_unknown（已提交、回读失败，可能已写进 U8）：从严计入额度。
         internal static bool Committed(ApiResult result)
         {
-            if (result == null)
+            if (result == null || result.RolledBack)
             {
                 return false;
             }
@@ -104,6 +111,26 @@ namespace U8Co
                 return true;
             }
             return result.Status == 504 && result.Code == "outcome_unknown";
+        }
+
+        static void RefuseImpossible(int cost, int perMinute, int perDay)
+        {
+            if (cost <= 1)
+            {
+                return;
+            }
+            if (perMinute > 0 && cost > perMinute)
+            {
+                throw new BridgeException(400, "bad_request",
+                    "组合写入步骤数（" + cost.ToString(CultureInfo.InvariantCulture)
+                    + "）超过账套每分钟写入限额（" + perMinute.ToString(CultureInfo.InvariantCulture) + "）");
+            }
+            if (perDay > 0 && cost > perDay)
+            {
+                throw new BridgeException(400, "bad_request",
+                    "组合写入步骤数（" + cost.ToString(CultureInfo.InvariantCulture)
+                    + "）超过账套每日写入限额（" + perDay.ToString(CultureInfo.InvariantCulture) + "）");
+            }
         }
 
         public static BridgeException Refuse(int waitSeconds)
@@ -121,6 +148,13 @@ namespace U8Co
                 _book = null;
             }
             _held = null;
+            _heldCount = 0;
+        }
+
+        // 组合写入按步骤数 N 计 N 次写入；普通单路由固定计 1。
+        static int CostOf(WorkItem item)
+        {
+            return item != null && item.Compose != null && item.Compose.Steps.Count > 0 ? item.Compose.Steps.Count : 1;
         }
 
         internal static int DayCount(string acc)
@@ -204,18 +238,25 @@ namespace U8Co
         // 0 表示可以写；否则是超额时建议等待的秒数（至少 1）。在途（已占名额未结算）的也算进去。
         public int WaitSeconds(string acc, int perMinute, int perDay, DateTime now)
         {
+            return WaitSeconds(acc, perMinute, perDay, now, 1);
+        }
+
+        public int WaitSeconds(string acc, int perMinute, int perDay, DateTime now, int count)
+        {
+            int n = count > 0 ? count : 1;
             Roll(now);
             int pending = Get(_pending, acc);
-            if (perDay > 0 && Get(_day, acc) + pending >= perDay)
+            if (perDay > 0 && Get(_day, acc) + pending + n > perDay)
             {
                 return ToMidnight(now);
             }
             if (perMinute > 0)
             {
                 List<long> hits = Window(acc, now);
-                if (hits.Count + pending >= perMinute)
+                if (hits.Count + pending + n > perMinute)
                 {
-                    return MinuteWait(hits, now);
+                    int need = n > 1 ? hits.Count + pending + n - perMinute : 1;
+                    return MinuteWait(hits, now, need);
                 }
             }
             return 0;
@@ -223,12 +264,24 @@ namespace U8Co
 
         public void Reserve(string acc)
         {
-            _pending[acc] = Get(_pending, acc) + 1;
+            Reserve(acc, 1);
+        }
+
+        public void Reserve(string acc, int count)
+        {
+            int n = count > 0 ? count : 1;
+            _pending[acc] = Get(_pending, acc) + n;
         }
 
         public void Release(string acc)
         {
-            int left = Get(_pending, acc) - 1;
+            Release(acc, 1);
+        }
+
+        public void Release(string acc, int count)
+        {
+            int n = count > 0 ? count : 1;
+            int left = Get(_pending, acc) - n;
             if (left > 0)
             {
                 _pending[acc] = left;
@@ -241,9 +294,19 @@ namespace U8Co
 
         public void Commit(string acc, DateTime now)
         {
+            Commit(acc, now, 1);
+        }
+
+        public void Commit(string acc, DateTime now, int count)
+        {
+            int n = count > 0 ? count : 1;
             Roll(now);
-            _day[acc] = Get(_day, acc) + 1;
-            Window(acc, now).Add(now.Ticks);
+            _day[acc] = Get(_day, acc) + n;
+            List<long> hits = Window(acc, now);
+            for (int i = 0; i < n; i++)
+            {
+                hits.Add(now.Ticks);
+            }
         }
 
         public int DayOf(string acc, DateTime now)
@@ -343,14 +406,19 @@ namespace U8Co
             return hits;
         }
 
-        // 窗口里最早的一次滑出去之后就能写；窗口是空的（名额全被在途写入占着）时给一个短等待。
-        static int MinuteWait(List<long> hits, DateTime now)
+        // 窗口里足够多条记录滑出去之后就能写；窗口是空的（名额全被在途写入占着）时给一个短等待。
+        static int MinuteWait(List<long> hits, DateTime now, int need)
         {
             if (hits.Count == 0)
             {
                 return PendingOnlyWaitSeconds;
             }
-            long ticks = hits[0] + TimeSpan.TicksPerMinute - now.Ticks;
+            int idx = need > 1 ? need - 1 : 0;
+            if (idx >= hits.Count)
+            {
+                idx = hits.Count - 1;
+            }
+            long ticks = hits[idx] + TimeSpan.TicksPerMinute - now.Ticks;
             return Seconds(ticks);
         }
 

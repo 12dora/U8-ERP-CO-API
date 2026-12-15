@@ -27,6 +27,7 @@ namespace U8Co
         public string BillType = "";
         public string BillId = "";
         public string BillDate = "";
+        public bool KeepNo;
         public Dictionary<int, string> Operators = new Dictionary<int, string>();
 
         internal string[] At(int entry)
@@ -52,14 +53,15 @@ namespace U8Co
             string date = when[0];
             string maker = when[1];
             StringBuilder sb = new StringBuilder(4096);
+            bool keepNo = !add || (source != null && source.KeepNo);
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?><ufinterface roottag=\"voucher\" billtype=\"gl\"");
             sb.Append(" docid=\"u8co\" receiver=\"u8\" sender=\"999\" proc=\"").Append(add ? "add" : "edit");
-            sb.Append("\" codeexchanged=\"Y\" exportneedexch=\"N\" renewproofno=\"").Append(add ? "y" : "false");
+            sb.Append("\" codeexchanged=\"Y\" exportneedexch=\"N\" renewproofno=\"").Append(keepNo ? (add ? "n" : "false") : "y");
             sb.Append("\" version=\"2.0\"><voucher id=\"\"><voucher_head><company/>");
             Tag(sb, "voucher_type", key.Sign);
             Tag(sb, "fiscal_year", Int(key.Year));
             Tag(sb, "accounting_period", Int(key.Period));
-            Tag(sb, "voucher_id", add ? "" : Int(key.No));
+            Tag(sb, "voucher_id", keepNo ? Int(key.No) : "");
             Tag(sb, "attachment_number", Int(draft.Attachments));
             Tag(sb, "date", date);
             Tag(sb, "enter", maker);

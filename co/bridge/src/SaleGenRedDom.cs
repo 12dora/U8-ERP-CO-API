@@ -17,11 +17,11 @@ namespace U8Co
         // 系统戳记（SaStamp.Names）不在这里：新建的公共一步 SoSave.Stamp 统一清。
         static readonly string[] RInvHeadClear = new string[] {
             "sbvid", "csbvcode", "ufts", "cchecker", "cverifier", "dverifydate", "ccloser",
-            "iprintcount", "cinvalider", "iverifystate", "iswfcontrolled", "ccurrentauditor", "ivtid", "corufts"
+            "iprintcount", "cinvalider", "iverifystate", "iswfcontrolled", "ccurrentauditor", "ivtid", "corufts", "csaleout"
         };
         static readonly string[] RInvLineClear = new string[] {
             "autoid", "sbvid", "ufts", "corufts", "cbsysbarcode", "isettlequantity", "isettlenum", "foutquantity",
-            "foutnum", "fsalecost", "fsaleprice", "ikpquantity", "ikpnum", "ikpmoney"
+            "foutnum", "fsalecost", "fsaleprice", "ikpquantity", "ikpnum", "ikpmoney", "isaleoutid", "cbsaleout"
         };
 
         static ApiResult BuildRed(RedJob job)
@@ -32,8 +32,12 @@ namespace U8Co
             object[] doms = new object[2];
             try
             {
+                // 单来源且无扩展自定义项时保持旧行为（Pins=null，不跑 SalePins.Settle）；带扩展自定义项或多来源时启用 SalePins。
+                job.Pins = NeedsRedPins(job.Head, job.Lines, job.Multi)
+                    ? SalePins.ForInvoice(ctx.Conn, LoginDate(ctx), job.Head, RedPinLines(job.Lines))
+                    : null;
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, job.Want.Vt, out sys, out co);
-                if (RedTryNega && RedNegaDoms(job, co, doms))
+                if (RedTryNega && job.Sources.Length == 1 && RedNegaDoms(job, co, doms))
                 {
                     CoRows.Note(job.Ctx.Item, "红字路A");
                     FillRedFromNega(job, sys, co, doms);
@@ -48,9 +52,11 @@ namespace U8Co
                     SaSession.OpenSa(ctx.Conn, ctx.Session.Login, job.Want.Vt, out sys, out co);
                     FillRedFromRef(job, sys, co, doms);
                 }
+                SaleOutLink.PinHead(doms[0], OneRow(doms[0]), job.Outs);
                 string code;
                 int id = SaveRed(job, co, doms, out code);
-                return AfterSave(ctx, job.Kind, id, code, Echo(InvIdSql, "SBVID", SaleReturn.KindName, job.SourceId));
+                ApiResult result = AfterSave(ctx, job.Kind, id, code, Echo(InvIdSql, "SBVID", SaleReturn.KindName, job.SourceId));
+                return WithSources(ctx.Item, result, job.Sources);
             }
             finally
             {
@@ -148,7 +154,7 @@ namespace U8Co
             object row = OneRow(doms[0]);
             List<string> schema = DomRows.Schema(doms[0]);
             ClearAttrs(doms[0], row, RInvHeadClear, schema);
-            ApplyFields(doms[0], row, job.Head, true);
+            ApplyFields(doms[0], row, job.Head, true, false, job.Pins);
             RedHeadTail(job, sys, doms);
             List<string> bodySchema = DomRows.Schema(doms[1]);
             for (int i = 0; i < job.Lines.Count; i++)
@@ -174,7 +180,7 @@ namespace U8Co
                 }
                 DropExtra(doms[0]);
                 DomRows.CopyInto(doms[0], OneRow(doms[0]), srcRows[0], InvHeadSkip);
-                ApplyFields(doms[0], OneRow(doms[0]), job.Head, true);
+                ApplyFields(doms[0], OneRow(doms[0]), job.Head, true, false, job.Pins);
                 RedHeadTail(job, sys, doms);
             }
             finally
@@ -214,10 +220,16 @@ namespace U8Co
         {
             WorkContext ctx = job.Ctx;
             object row = OneRow(doms[0]);
-            if (TextOf(job.Head, "ddate").Length == 0)
+            string date = TextOf(job.Head, "ddate");
+            if (date.Length == 0)
             {
-                DomRows.Set(doms[0], row, "ddate", LoginDate(ctx));
+                date = LoginDate(ctx);
+                DomRows.Set(doms[0], row, "ddate", date);
             }
+            // 红字发票与蓝字发票同一规则：立账依据是发票的协议立账，来源是各来源退货单（红字发货单）自己的立账列。
+            SaleCredit.ApplyInvoice(ctx, doms[0], row, date, job.Want.Credit);
+            // 本单位开户银行：来源为空时按 U8 客户端同款语句补首个未停用银行（SaleBank 属主）。
+            SaleBank.Fill(ctx.Conn, doms[0], row);
             SoSave.Stamp(ctx, sys, doms[0], job.Want.Card);
             PinInvHead(doms[0], job.Want.Vouch, job.Want.DlCode, job.Want.SoCode);
             DomRows.Set(doms[0], OneRow(doms[0]), "breturnflag", "1");
@@ -234,15 +246,23 @@ namespace U8Co
                 CoRows.Note(ctx.Item, "BodyCheck " + msg);
             }
             object row = At(doms[1], index);
-            ApplyFields(doms[1], row, line.Fields, false);
+            // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）。
+            Dictionary<string, object> domFields = job.Pins != null
+                ? SalePins.DomOnly(SalePins.Invoice, line.Fields) : line.Fields;
+            ApplyFields(doms[1], row, domFields, false);
             DomRows.Set(doms[1], row, "idlsid", line.LineId.ToString(CultureInfo.InvariantCulture));
-            if (job.Want.DlCode.Length > 0)
+            string dlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : job.Want.DlCode;
+            if (dlCode.Length > 0)
             {
-                DomRows.Set(doms[1], row, "cdlcode", job.Want.DlCode);
-                DomRows.Set(doms[1], row, "cbdlcode", job.Want.DlCode);
+                DomRows.Set(doms[1], row, "cdlcode", dlCode);
+                DomRows.Set(doms[1], row, "cbdlcode", dlCode);
             }
             DomRows.Set(doms[1], row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
             DomRows.Set(doms[1], row, "editprop", "A");
+            // 退货行已有红字销售出库行时关联（SaleOutLink）；没有时显式清空 isaleoutid / cbsaleout，不保留 U8 抄来的原蓝字出库行。
+            OutLink link = SaleOutLink.Find(ctx.Conn, line.LineId, -line.Qty);
+            SaleOutLink.ApplyLine(doms[1], row, link);
+            job.Outs.Add(link);
         }
 
         // 行上原有数量（负的退货全数）→ −qty；金额、辅数量按 qty / |原数量| 同比例，符号跟原值（金额 2 位、辅数量 6 位）。

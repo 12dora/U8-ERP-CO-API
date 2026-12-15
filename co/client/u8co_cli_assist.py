@@ -13,10 +13,13 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
+from co.client.u8co_cli_accounts import add_commands as add_accounts_commands
 from co.client.u8co_cli_compat import HANDLERS as COMPAT_HANDLERS
 from co.client.u8co_cli_compat import add_commands as add_compat_commands
 from co.client.u8co_cli_lookup import HANDLERS as LOOKUP_HANDLERS
 from co.client.u8co_cli_lookup import add_commands as add_lookup_commands
+from co.client.u8co_cli_parity_profile import HANDLERS as PROFILE_HANDLERS
+from co.client.u8co_cli_parity_profile import add_commands as add_profile_commands
 from co.client.u8co_cli_stats import add_commands as add_stats_commands
 from co.client.u8co_assist import bridge_route
 from co.client.u8co_idem import add_key_arg
@@ -92,8 +95,10 @@ def add_commands(sub: Any) -> None:
     idem.add_argument("--key", required=True)
     idem.add_argument("--caller")
     add_lookup_commands(sub)
+    add_profile_commands(sub)
     add_compat_commands(sub)
     add_stats_commands(sub)
+    add_accounts_commands(sub)
 
 
 def parse_items(values: list[str]) -> list[dict[str, str]]:
@@ -124,4 +129,4 @@ def _cmd_idem(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> d
     return client.idempotency_get(call, parsed.route, parsed.key, parsed.caller)
 
 
-HANDLERS = {"resolve": _cmd_resolve, "idem-get": _cmd_idem, **LOOKUP_HANDLERS, **COMPAT_HANDLERS}
+HANDLERS = {"resolve": _cmd_resolve, "idem-get": _cmd_idem, **LOOKUP_HANDLERS, **PROFILE_HANDLERS, **COMPAT_HANDLERS}

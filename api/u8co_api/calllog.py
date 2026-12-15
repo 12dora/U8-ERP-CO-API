@@ -117,6 +117,10 @@ def write_audit(request: Request, status: int, took_ms: int) -> None:
         # 经营管理查询（co_mgmt_core）：report、fiscal_year、periods、consolidate、cache_hit；其它路由为 null。
         "mgmt": getattr(request.state, "mgmt_audit", None),
     }
+    # 复合写入另记各步骤的分类 [{action, type, op}]；其它路由不写该键，保持原有审计行不变。
+    compose_steps = getattr(request.state, "compose_steps", None)
+    if compose_steps is not None:
+        payload["steps"] = compose_steps
     # 报表路由另有 report（通用报表的报表 id）、rows（返回行数）、cache_hit；没有的键不写。
     payload.update(audit_fields(request))
     line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

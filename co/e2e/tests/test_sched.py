@@ -515,7 +515,7 @@ class CommandTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 code, runner_mock, _out = _main(argv)
                 self.assertEqual(code, 0)
-                self.assertEqual(runner_mock.call_args.args[3], jobs)
+                self.assertEqual(runner_mock.call_args.args[2]["jobs"], jobs)
 
     def test_jobs_out_of_range_refused(self) -> None:
         for value in ("0", "9"):
@@ -531,9 +531,9 @@ class CommandTests(unittest.TestCase):
         ):
             code, runner_mock, _out = _main(["--changed-since", "origin/main"])
             self.assertEqual(code, 0)
-            self.assertEqual(runner_mock.call_args.args[2], "health,login,gl-cycle,gl-list")
+            self.assertEqual(runner_mock.call_args.args[2]["cases"], "health,login,gl-cycle,gl-list")
             code, runner_mock, _out = _main(["--changed-since", "origin/main", "--cases", "gl-list,sale-verify"])
-            self.assertEqual(runner_mock.call_args.args[2], "health,login,gl-list")
+            self.assertEqual(runner_mock.call_args.args[2]["cases"], "health,login,gl-list")
 
     def test_changed_since_without_coverage_module_refused(self) -> None:
         with (

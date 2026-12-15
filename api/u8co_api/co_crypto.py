@@ -1,4 +1,7 @@
-"""U8 CO bridge MAC and password encryption. Byte-compatible with co.client."""
+"""U8 CO bridge MAC and password encryption. Byte-compatible with co.client.
+
+Shared test vectors: co/client/tests/fixtures/crypto_vectors.json.
+"""
 
 from __future__ import annotations
 

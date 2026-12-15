@@ -46,7 +46,7 @@ def make_body(env: Env) -> dict:
 
 
 def drop_body(env: Env) -> dict:
-    return {"flag": "AR", "pz_id": pz_of(env.bag)}
+    return {"flag": "AR", "pz_id": pz_of(env.bag), "type": "sale_invoice"}
 
 
 def bad_flag_body(_env: Env) -> dict:
@@ -57,18 +57,30 @@ def bad_drop_body(_env: Env) -> dict:
     return {"flag": "AP", "pz_id": "AR0000000000001"}
 
 
+def bad_drop_type_body(_env: Env) -> dict:
+    return {"flag": "AP", "pz_id": "AP0000000000001", "type": "sale_invoice"}
+
+
+def bad_drop_unverify_body(_env: Env) -> dict:
+    return {"flag": "AR", "pz_id": "AR0000000000001", "with_arap_unverify": True}
+
+
 AV_BUILDERS = {
     "av_make": make_body,
     "av_drop": drop_body,
     "av_bad_flag": bad_flag_body,
     "av_bad_drop": bad_drop_body,
+    "av_bad_drop_type": bad_drop_type_body,
+    "av_bad_drop_unverify": bad_drop_unverify_body,
 }
 
 
 def _made_steps() -> tuple:
     src = "bag:" + _KEY
+    kind = (("type", "sale_invoice"), ("id", "$id"))
     # making_system 为 AR：以应收登录、按 AR 导入直接成功，没有走 GL 兜底。
     checks = (("ok", "true"), ("pz_id", "$prefix:AR"), ("flag", "AR"), ("type", "sale_invoice"), ("making_system", "AR"))
+    drop_checks = (("ok", "true"), ("deleted", "true"), ("pz_id", "$prefix:AR"), ("sources#len", "1"))
     return (
         apply_step(ROUTE, "av_make", "none", checks),
         stash_step("av_pz", PZ_KEY, src),
@@ -81,7 +93,9 @@ def _made_steps() -> tuple:
         pred_step("av_parity", "eq:0", src),
         pred_step("av_marks", "eq:0", src),
         apply_step(ROUTE, "av_make", "none", (), _CONFLICT),
-        apply_step(DROP, "av_drop", "none", (("ok", "true"), ("deleted", "true"), ("pz_id", "$prefix:AR"))),
+        # 有凭证时直接应收弃审 409 state_mismatch。
+        call_from(_VERIFY, kind + (("action", "arap_unverify"),), src, (), _CONFLICT),
+        apply_step(DROP, "av_drop", "none", drop_checks),
         pred_step("av_left", "eq:0", src),
         apply_step(DROP, "av_drop", "none", (), _GONE),
     )
@@ -115,8 +129,13 @@ def _ar_case() -> CaseSpec:
 
 
 def _bad_case() -> CaseSpec:
-    steps = (apply_step(ROUTE, "av_bad_flag", "none", (), _BAD), apply_step(DROP, "av_bad_drop", "none", (), _BAD))
-    title = "销售发票不能按应付制单、取消制单的 flag 与外部业务号前缀不一致：登录前 400"
+    steps = (
+        apply_step(ROUTE, "av_bad_flag", "none", (), _BAD),
+        apply_step(DROP, "av_bad_drop", "none", (), _BAD),
+        apply_step(DROP, "av_bad_drop_type", "none", (), _BAD),
+        apply_step(DROP, "av_bad_drop_unverify", "none", (), _BAD),
+    )
+    title = "销售发票不能按应付制单、取消制单的 flag / type / with_arap_unverify 不一致或缺失：登录前 400"
     return CaseSpec("ar-voucher-bad-flag", title, (), steps, tags=frozenset(("probe",)), routes=(ROUTE, DROP))
 
 

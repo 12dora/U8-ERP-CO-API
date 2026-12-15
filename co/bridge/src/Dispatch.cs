@@ -89,11 +89,13 @@ namespace U8Co
             // 名称解析（ArcResolve）、幂等结果查询（IdemGet），都是读路由。
             map.Add(ArcResolve.Path, ArcResolve.Run);
             map.Add(IdemGet.Path, IdemGet.Run);
-            // 字段说明（MetaFieldsRoute），读路由，除有效登录外不要求功能权限。
+            // 字段说明（MetaFieldsRoute）、单据画像（SaleParityProfileRoute），读路由。
             map.Add(MetaFieldsReq.Path, MetaFieldsRoute.Run);
+            map.Add(SaleParityProfileRoute.Path, SaleParityProfileRoute.Run);
             // 单据搜索（VoucherSearch）、单据批量读取（LoadMany）、档案批量读取（ArcGetMany），都是读路由。
             map.Add(VoucherSearch.Path, VoucherSearch.Run);
             map.Add(LoadMany.Path, LoadMany.Run);
+            map.Add(SaleParityRoute.Path, SaleParityRoute.Run);
             map.Add(ArcGetMany.Path, ArcGetMany.Run);
             // 单张票据读取（NotesRead），读路由。
             map.Add(NotesReadReq.Path, NotesRead.Run);

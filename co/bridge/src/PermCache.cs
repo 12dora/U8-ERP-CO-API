@@ -3,9 +3,10 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 权限快照缓存：键 = 账套 + 请求年度 + 登录年度 + 操作员，过期秒数取配置 permCacheSeconds（缺省 60，0 不缓存），最多 256 条。
+    // 权限快照缓存：键 = 账套 + 请求年度 + 登录年度 + 模块选项摘要 + 操作员，过期秒数取配置 permCacheSeconds（缺省 60，0 不缓存），最多 256 条。
     // 只在登录成功（或登录缓存命中）之后读，所以命中缓存不会绕过口令检查。登录失败时 StaExec 调 Forget 清掉该操作员。
-    // 过期后重建条目时，数据权限开关、授权都重新读。
+    // 每次查缓存先做一次轻量的 AccInformation 选项查询（约 40 余行）：模块选项一变键就变、缓存立即失效；
+    // 账套级开关（AA_BusObject_base）与授权行变更仍受 permCacheSeconds 过期时间约束。
     internal static class PermCache
     {
         const int MaxEntries = 256;
@@ -33,18 +34,25 @@ namespace U8Co
 
         public static PermContext Get(object conn, string acc, int year, int dateYear, string op)
         {
-            return Get(acc, year, dateYear, op, delegate { return PermLoad.Load(conn, acc, year, dateYear, op); });
+            PermModuleOptions opts = PermModuleOptions.Load(conn);
+            return Get(acc, year, dateYear, op, opts.Signature(),
+                delegate { return PermLoad.Load(conn, acc, year, dateYear, op, opts); });
         }
 
         // 读库的动作由调用方给出（自检用）。
         internal static PermContext Get(string acc, int year, int dateYear, string op, Func<PermContext> load)
+        {
+            return Get(acc, year, dateYear, op, "", load);
+        }
+
+        internal static PermContext Get(string acc, int year, int dateYear, string op, string optKey, Func<PermContext> load)
         {
             long ttl = TtlTicks;
             if (ttl <= 0)
             {
                 return load();
             }
-            string key = KeyOf(acc, year, dateYear, op);
+            string key = KeyOf(acc, year, dateYear, op, optKey);
             long now = DateTime.UtcNow.Ticks;
             lock (Gate)
             {
@@ -143,11 +151,17 @@ namespace U8Co
             }
         }
 
-        // 每段带长度前缀，操作员里有分隔符也不会撞键。操作员不分大小写（U8 登录不分）。
+        // 每段带长度前缀，操作员里有分隔符也不会撞键。操作员不分大小写（U8 登录不分）；末尾保持操作员段供 Forget 匹配。
         internal static string KeyOf(string acc, int year, int dateYear, string op)
         {
+            return KeyOf(acc, year, dateYear, op, "");
+        }
+
+        internal static string KeyOf(string acc, int year, int dateYear, string op, string optKey)
+        {
             return Part(acc) + "|" + year.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
-                + dateYear.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Part(Upper(op));
+                + dateYear.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Part(optKey) + "|"
+                + Part(Upper(op));
         }
 
         static string Upper(string text)

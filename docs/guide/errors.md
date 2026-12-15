@@ -41,6 +41,10 @@ API 自己的请求校验失败时：
 | HTTP | code | 含义 | 重试 |
 | --- | --- | --- | --- |
 | 400 | `bad_request` | 字段不合法。API 模型校验失败时 `message` 为「请求参数无效」 | 否 |
+| 400 | `return_not_billable` | 参照发货单（混开蓝字发票）或参照退货单（红字发票）时使用了未开票退货单（`bneedbill=0`），其数量已在原蓝字发货行扣减（`fretqtywkp`） | 否 |
+| 400 | `quantity_sign_mismatch` | 销售发票行 `quantity` 符号与来源发货单 / 退货单方向不符（蓝字正数、红字负数） | 否 |
+| 400 | `red_only_not_allowed` | 蓝字销售发票（`source_type=dispatch` 或省略）没有蓝字发货行；纯红字请改用 `source_type=sale_return` | 否 |
+| 400 | `net_not_positive` | 混开蓝字销售发票的净数量或净价税合计不大于 0 | 否 |
 | 400 | `ic_group_mismatch` | 请求里的账套不在同一公司组（仅 API） | 否 |
 | 400 | `idempotency_required` | `intercompany/generate_buyer` 正式生成没带 `Idempotency-Key`（`field=dry_run`，仅 API） | 否 |
 | 401 | `unauthorized` | API：缺少或无效的访问令牌，带 `WWW-Authenticate: Bearer`。桥：签名、时间、随机数或来源 IP 不对，不说明是哪一项 | 否 |
@@ -55,7 +59,7 @@ API 自己的请求校验失败时：
 | HTTP | code | 含义 | 重试 |
 | --- | --- | --- | --- |
 | 403 | `account_read_only` | 账套在只读名单里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中只读例外的除外，见 [写入](writes.md#read-only) | 否 |
-| 403 | `feature_disabled` | 默认关闭的写入没有打开，账套在 `testAccounts` 里也一样；登录 U8 之前拒绝，见 [写入](writes.md#enable-writes) | 否 |
+| 403 | `feature_disabled` | 默认关闭的写入没有打开（桥的 `enableReplicatedWrites` 未开启，即使账套在 `testAccounts` 里），登录 U8 之前或写入前拒绝，见 [写入](writes.md#enable-writes) | 否 |
 | 403 | `test_account_only` | 默认关闭的写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝 | 否 |
 | 403 | `write_not_allowed` | 写入策略没有放行这个账套的这类写入，`detail` 带 `type`、`op` | 否 |
 | 403 | `operator_not_allowed` | 写入策略不允许这个操作员在此账套写入 | 否 |
@@ -88,6 +92,7 @@ API 自己的请求校验失败时：
 | 409 | `abbrname_taken` | `customer_fields` 改的简称已被其他客户使用 | 否 |
 | 409 | `name_taken` | `customer_fields` 改的名称已被其他客户使用（账套开启客户名称唯一时） | 否 |
 | 409 | `u8_rejected` | U8 返回了拒绝文本，`message` 是原文 | 否 |
+| 409 | `parity_violation` | 销售单据保存后未通过 U8 一致性校验，事务已回滚，`detail.violations` 列出逐项差异（`rule`、`column`、`row`、`expected`、`actual`） | 否 |
 | 409 | `workflow_enabled` | 单据走审批流，不能直接审核 | 否 |
 | 409 | `workflow_unknown` | 查不到审批流配置，按失败处理 | 否 |
 | 409 | `workflow_disabled`、`already_submitted`、`not_submitted`、`not_current_approver` | 审批流状态不符 | 否 |
@@ -95,8 +100,19 @@ API 自己的请求校验失败时：
 | 409 | `code_taken` | 修改时改单号（销售出库单 `ccode`、发货单 `cdlcode`）：单号已被同表的其他单据使用，`field` 为该字段 | 否 |
 | 409 | `code_auto_only` | 修改时改单号：该单据的编号规则为完全自动编号，不能指定单号 | 否 |
 | 409 | `code_unissued` | 修改时改单号：单号的流水号还没有被编号规则用过（大于编号历史里已取到的），改成它以后可能与自动编号重号 | 否 |
-| 409 | `period_closed` | 单据日期所在期间库存已结账，不能取消货位；凭证所在月份总账已结账，不能修改现金流量 | 否 |
+| 409 | `period_closed` | 单据日期所在期间库存已结账，不能取消货位；销售出库单改到的出库日期所在月份库存已结账；凭证所在月份总账已结账，不能修改现金流量 | 否 |
+| 409 | `over_dispatch` | 销售出库单加数量后超过发货数量，而账套的库存选项不允许超发货单出库 | 否 |
 | 409 | `idempotency_mismatch` | 同一个幂等键已用于内容不同的请求 | 否 |
+| 403 | `account_protected` | 账套维护目标属于只读账套、受保护名单或不在 `accountOps.targets` 允许范围内 | 否 |
+| 403 | `account_not_marked` | 刷新或删除目标账套未携带有效的桥标记表（`dbo.u8co_test_account`） | 否 |
+| 409 | `account_exists` | `accounts/copy` 的目标账套在 `UFSystem`（含运行期表）或 `sys.databases` 中仍有残留或已存在 | 否 |
+| 409 | `lane_busy` | 目标账套存在未关闭的测试通道快照、独占访问或会话标记 | 否 |
+| 409 | `job_busy` | 桥上或数据库侧已有账套维护任务正在执行（全局单并发） | 否 |
+| 409 | `rowcount_mismatch` | `UFSystem` 事务内 `DELETE` / `INSERT` 影响行数或终态目标行数与预期不符，或维护期间目标账套被并发写入引用行（如有人登录该测试账套，外键冲突），已自动回滚 | 否 |
+| 409 | `name_prefix_mismatch` | `UFSystem` 事务提交前回读目标 `UA_Account.cAcc_Name` 未以 `accountOps.namePrefix` 开头或与预期不符，已自动回滚 | 否 |
+| 409 | `adopt_unverified` | `accounts/adopt` 无法从 `msdb.dbo.restorehistory` 证明目标库还原自与 `source` 匹配的另一数据库 | 否 |
+| 409 | `insufficient_disk` | 数据盘或备份盘剩余空间低于配置阈值或估算需求 | 否 |
+| 503 | `lock_timeout`、`deadlock` | `UFSystem` 维护事务等待锁超时或发生死锁，已回滚（含 `Retry-After`） | 是 |
 | 409 | `ic_party_unmapped`、`ic_inventory_unmapped`、`ic_no_open_po` | 公司间接口：对照里缺往来单位编码、缺买方存货编码（`detail.codes`），或没有能覆盖的公司间采购订单（仅 API） | 否 |
 | 422 | `ic_too_many_rows` | 公司间接口：某个账套的数据超过翻页上限，缩小日期或条件（仅 API） | 否 |
 | 502 | `u8_service_error` | 总账凭证或转账经本机 U8 应用服务保存时，服务连不上、登录失效或出错，未保存 | 否 |
@@ -203,6 +219,7 @@ API 自己的请求校验失败时：
 | `feature_disabled` | 第二级写入默认关闭：桥设 enableReplicatedWrites 并配置 testAccounts |
 | `no_permission`、`forbidden` | 当前操作员（令牌）没有这项权限 |
 | `state_mismatch` | 先 load 看单据当前状态 |
+| `parity_violation` | 已回滚，没有写入：按 detail.violations 核对来源单据与账套设置 |
 | `unavailable`、`store_unavailable` | 稍后重试 |
 | `not_found` | 核对类型、id 或编码（只给桥返回的 `not_found`；API 自己的 404，如路由关闭，不带提示） |
 | `write_policy_unavailable` | 写入策略文件缺失或无效，所有写入暂停：请管理员检查策略文件 |
@@ -218,6 +235,10 @@ API 自己的请求校验失败时：
 | `cursor_mismatch` | 翻页时 report、view、filters 须与第一页一致，否则从第一页重新查询 |
 | `report_not_found` | 用 reports/uap/catalog 查找报表标识或菜单编码 |
 | `report_timeout` | 缩小过滤范围（日期、存货、客户等）后重试 |
+| `return_not_billable` | 未开票退货单（bneedbill=0）的数量已在原蓝字发货行扣减，不能开具或并入销售发票 |
+| `quantity_sign_mismatch` | 蓝字发货行传正数 quantity，已开票退货行传负数 quantity |
+| `red_only_not_allowed` | 纯退货红字发票请使用 source_type=sale_return |
+| `net_not_positive` | 混开蓝字销售发票的净数量和净价税合计均须大于 0 |
 
 </details>
 

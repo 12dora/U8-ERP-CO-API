@@ -1,4 +1,4 @@
-"""销售出库两步生单（sale_out_trim）的挑单、回读和造数 SQL。
+"""销售出库单事务生单（sale_out_trim）的挑单、回读和造数 SQL。
 
 只读（set_pos_sql / clear_pos_sql 除外：只改本用例自建的发货单那一行的货位）；标识符是常量，编码只接受
 [0-9A-Za-z._-]（safe_lot），id 只接受正整数（safe_id），再拼进 SQL。挑单返回一行 ROW:a|b|…，挑不到返回空。
@@ -42,6 +42,21 @@ ORDER BY w.cWhCode, i.cInvCode;
 """
 
 
+def dry_lines_pick_sql() -> str:
+    # dry_run 带 lines：单个不管货位的仓库里可用量 >= 3 的可销售简单存货（2 行发货单：2 + 1）。
+    # 客户|销售类型|部门|业务员|存货|仓库。
+    return f"""SET NOCOUNT ON;
+SELECT TOP (1) N'ROW:' + {_template_cols()} AS v
+FROM dbo.Warehouse AS w
+JOIN dbo.Inventory AS i ON EXISTS (SELECT 1 FROM dbo.CurrentStock AS e WHERE e.cWhCode = w.cWhCode AND e.cInvCode = i.cInvCode)
+{_so_template()}
+WHERE ISNULL(w.bWhPos, 0) = 0
+  AND {_sale_inv(0)}
+  AND {_plain_stock("w.cWhCode")} >= 3
+ORDER BY w.cWhCode, i.cInvCode;
+"""
+
+
 def so_lines_sql(so: str) -> str:
     """销售订单的每一行 iSOsID（按 iSOsID）。"""
     return _one("CONVERT(varchar(20), d.iSOsID)", f"FROM dbo.SO_SODetails AS d WHERE d.ID = {safe_id(so)} ORDER BY d.iSOsID")
@@ -76,7 +91,7 @@ def doc_rows_sql(doc: str) -> str:
     return _one(expr, f"FROM dbo.rdrecords32 AS b WHERE b.ID = {safe_id(doc)} ORDER BY b.AutoID")
 
 
-# ---- 补偿用例：发货行带货位 ----
+# ---- 修整失败回滚用例：发货行带货位 ----
 
 
 def pos_col_sql() -> str:
@@ -105,6 +120,7 @@ SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;
 def sale_out_trim_samples() -> list[tuple[str, str]]:
     return [
         ("trim-multi-pick", multi_pick_sql()),
+        ("trim-dry-lines-pick", dry_lines_pick_sql()),
         ("trim-so-lines", so_lines_sql("100")),
         ("trim-disp-lines", disp_lines_sql("100")),
         ("trim-out-docs", out_docs_sql("100")),

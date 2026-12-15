@@ -1,9 +1,9 @@
-"""销售发票参照多张发货单（vouchers/generate，type=sale_invoice，正文 sources 代替 id + lines）。混入 U8CoClient。
+"""销售发票参照多张发货单或退货单（vouchers/generate，type=sale_invoice，正文 sources 代替 id + lines）。混入 U8CoClient。
 
-sources 每项 {id: 发货单 DLID, lines: [...]}，行形状同 generate_voucher 的 lines（source_line_id、quantity，另可带 cmemo、
+sources 每项 {id: 发货单 / 退货单 DLID, lines: [...]}，行形状同 generate_voucher 的 lines（source_line_id、quantity，另可带 cmemo、
 cdefine22–37 和表体扩展自定义项 cbdefineN）。1 到 200 张、id 不重复，
 合计 1 到 200 行。同一客户、业务类型、币种、汇率、表头税率，数量不超过剩余可开票数量：由桥查库核对。
-只有一张发货单时也可以用 generate_voucher（id + lines），两者在桥上是同一条路径。
+只有一张来源单时也可以用 generate_voucher（id + lines），两者在桥上是同一条路径。
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ class InvoiceSources:
 
 
 def invoice_body(call: U8Call, draft: InvoiceSources) -> dict[str, Any]:
-    if draft.source_type not in ("", "dispatch"):
-        raise ValueError("sources 只用于参照发货单生成销售发票（source_type 省略或 dispatch）")
+    if draft.source_type not in ("", "dispatch", "sale_return"):
+        raise ValueError("sources 只用于参照发货单或退货单生成销售发票（source_type 省略、dispatch 或 sale_return）")
     body = _common(call)
     body["type"] = "sale_invoice"
     if draft.source_type:

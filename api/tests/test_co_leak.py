@@ -220,6 +220,23 @@ def test_perm_snapshot_is_a_plain_read() -> None:
     assert payload["operator"] == "op001"
 
 
+def test_perm_models_pass_through_module_options() -> None:
+    mods = {"ST": {"department": False, "warehouse": True}, "SA": {"department": True}}
+
+    class _PermFake(FakeBridge):
+        def call(self, path: str, payload: dict) -> dict:
+            self.calls.append((path, dict(payload)))
+            return {"ok": True, "supervisor": False, "module_options": mods, "data": {}, "fingerprint": "a" * 64}
+
+    fake = _PermFake()
+    snap = _client(fake, claims=base_claims(u8co_read=True)).post(_SNAP, json=_auth())
+    assert snap.status_code == 200 and snap.json()["module_options"] == mods
+    ev = _client(fake, claims=base_claims(u8co_read=True), trust=(entry(perm_evaluate=True),)).post(
+        _EVAL, json=_auth(subject="op002")
+    )
+    assert ev.status_code == 200 and ev.json()["module_options"] == mods
+
+
 def test_perm_evaluate_needs_the_trust_flag() -> None:
     fake = FakeBridge()
     body = _auth(subject="op002")

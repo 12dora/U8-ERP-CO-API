@@ -37,8 +37,10 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `perm_oracle.py` | 权限核对的纯计算：按账套库数据独立算出应有权限 |
 | `perf_reads*.py`、`concurrency_probe.py` | 只读路由性能和并发登录探测（见「只读路由性能」） |
 | `reconcile*.py` | 对账：报表路由与 U8 报表组件比较、内部核对、只读证明（见「对账」） |
+| `settings_watch*.py`、`settings-watch.example.json`、`ops/u8co-settings-watch.*` | 每日设置监视：读生产设置指纹，变化时同步到测试通道并重跑销售用例，结果推给监控（见「每日设置监视」） |
 | `seed/` | 空账套造数：`python -m co.e2e.seed plan` / `run`，含 `config.py`（可选 `seed` 配置段）和 `preflight.py`（造数前的只读预检） |
 | `casespec/` | 用例登记表（`catalog.py` 汇总）、挑单 SQL、正文构造、断言、资源标签（`tags.py`）、`--changed-since` 的映射（`coverage.py`） |
+| `casespec/exclusions.py`、`casespec/parity.py` | 挑单排除登记（登记与挑单模块、用例名由单测核对）；新建、生单后调桥 `vouchers/parity` 复查销售单据，见 [`docs/testing.md`](../../docs/testing.md) 4.9 |
 | `casespec/sched.py`、`casespec/runner.py`、`casespec/gate.py` | 跑用例：`--serial` 一条接一条；`--jobs N`（N>1）时登录及其之前串行，其余资源标签不相交的同时跑，每条用例一份 Env，报告按登记顺序；中断后闸门关上，不再发桥调用和 SQL |
 | `remote/*.ps1` | 服务器端脚本：预检、快照、还原、看门狗、服务启停、换程序、SQL 工人 |
 | `tests/` | 离线单元测试 |
@@ -93,6 +95,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `transfer-cycle` | 调拨单新建、修改、审核（带出其他入出库）后删除 |
 | `other-in-update` | 其他入库改数量并加行，核对金额 |
 | `sale-invoice-unverify-reject` | 应收已审的销售发票弃复被拒绝 |
+| `sale-invoice-delete-ar-reject` | 应收已审的销售发票删除被拒绝（409，不动单据） |
+| `sale-invoice-withdraw` | 撤回销售发票：生成 1 个 → 复核 → 删除 409 → 应收审核 → 删除 409 → 应收弃审 → 弃复 → 删除。删除 409 时（同 `invoice-generate`）发票留给快照还原 |
 | `update-verified` | 修改已审核销售订单被拒绝 |
 | `close-other-in` | 其他入库不能关闭 |
 
@@ -260,7 +264,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `stock-serials` | 序列号（`stock_serials`）：其他入库带 `serials` 新增 → 读取核对 → 审核（`ST_SNState` 1 → 2）→ 其他出库带 `serials` 新增（3）→ 删除出库（回到 2）→ 拒绝路径（出库不在库的序列号 409 `u8_rejected`、个数与数量不符 400、非序列号存货 400）→ 弃审、删除入库（状态行清掉）。不改账套：没启用序列号管理或没有序列号管理的简单存货记 N/A；测试通道在调试会话里打开库存选项「启用序列号管理」并把一个没有现存量的简单存货设为序列号管理（会话结束随快照还原） |
 | `mo-allocate-fixed-scrap` / `mo-allocate-aux` | 生产订单子件（`mo_alloc`）：复制新母件、新建并审核物料清单（固定用量 + 损耗率；或自建固定换算组和挂它的子件、换算率 6 位小数），建生产订单后改数量 1 → 3：子件静态列不变、数量和件数按 U8 算法（`MoUpdateAlloc`）重算；辅计量子件按桥的 `CheckAux`：主用量等于辅用量 × 换算率（或其按数量小数位舍入的值，U8 展开时这样存）且主、辅两条算法的新数量相同时按算法重算，否则改数量应 409（「辅计量用量与主用量不一致」或「按主计量和辅计量算出的新数量不同」）且子件不变；新建时的展开结果只记录（SQL 输出留在报告目录）→ 删订单、弃审删物料清单、删自建档案。这三条是观察型用例（`CaseSpec.observe`），PASS 时报告说明带上实测值 |
 | `mo-generate-ato` / `mo-generate-bad` | ATO 生产订单参照销售订单生成（`mo_gen_ato`、`mo_gen_bad`，用造数步骤 `ato` 的固定数据，测试数据没有 `ato.*` 时 N/A）。ato：两行（不选配 2 个、选配 1 个）预演 200 `validate`、最大 MoId 不变 → 生成：只新增一张订单，响应 `lines` 2、`details` 按请求顺序（`source_line_id`、`cust_bom` false / true）、`allocates` 等于子件行数；订单行存货是普通 ATO 件 / ATO 模型，`OrdFlag` 1、`OrderType` 1、`OrderDId` 是销售订单行、`CustBomId` 0 / `ato.cbom_id`，需求跟踪键按 `Usp_MO_GenMoFromSo`（选配行是这一行销售订单，不选配行照需求跟踪方式）；子件按 U8 的展开：不选配行按普通 ATO 件的标准物料清单（第一层和虚拟件下都只取不选配的子件、虚拟件本身不进子件表），只有必选子件；选配行是选配结果里的末级子件；两行已下达数量（`iMoQuantity`）各加 2、1 → 第 1 行再生成「剩余 + 1」个：账套不许超计划下达（`mom_parameter.RlsOverPlanFlag` = 0）时 409「超过可生单数量」，允许时（U8 和桥都放行）只发预演、应 200 `validate`，回归不改这个参数；两种都核对没有新订单行、已下达数量不变 → 删除订单，记下 U8 是否退回已下达数量（观察型）。bad：缺 `mo_type`、未知字段、来源行重复、来源行不在订单上 400，别的订单里非 ATO 模型的行、未审核订单 409，最大 MoId 不变 |
-| `sale-out-trim-multi` / `sale-out-trim-compensate` | 销售出库按行部分生单的两步（`sale_out_trim`）：multi 自建 3 行订单、两个仓库的发货单（A 2、B 1 / C 1）只出 A 1，第 2 步改数量、删行、整张删另一仓库的出库单，只返回保留的一张，累计出库 1 / 0 / 0，删除后回 0；compensate 在货位仓建发货单后用 SQL 给自建发货行写货位，按行出 1 时生成单有货位记录、第 2 步失败，桥撤回 → 409 `u8_rejected`「已撤回生成的销售出库单：…」，没有出库单、累计出库和货位存量回到生成前（504 记 FAIL；第 2 步没失败或第 1 步就被拒记 N/A）。挑不到数据记 N/A |
+| `sale-out-trim-multi` / `sale-out-trim-compensate` / `dry-sale-out-lines` | 销售出库按行部分生单的单事务修整、回滚与预演（`sale_out_trim`）：multi 自建 3 行订单、两个仓库的发货单（A 2、B 1 / C 1）只出 A 1，同一事务内改数量、删行、整张删另一仓库的出库单，只返回保留的一张，累计出库 1 / 0 / 0，删除后回 0；compensate 在货位仓建发货单后用 SQL 给自建发货行写货位，按行出 1 时生成单有货位记录、修整拒绝，整笔事务回滚 → 409 `u8_rejected`「生成的销售出库单有货位记录…」，没有出库单、累计出库和货位存量回到生成前（504 记 FAIL；修整没失败或 MakeOutVouch 即被拒记 N/A）；dry-sale-out-lines 自建 2 行发货单（2、1）对第 1 行发 `dry_run: true` 按行出 1，断言预览含 1 张修整后的 `sale_out`（1 行数量 1）、无 `not_previewed`、库里无出库单且 `fOutQuantity` 保持 0 / 0。挑不到数据记 N/A |
 | `gl-controlled-ar-option` / `gl-controlled-ap-option` | 总账选项 `bUseYSKM` / `bUseYFKM`（`gl_controlled`）：用只受应收（应付）控制的末级科目新建转账凭证，选项关时桥 400「…受控科目，总账凭证不能使用」，开时 U8 接受 200（回读该科目行 `bvalueedit`、`coutsysname`）；恢复时作废删除新建的凭证（结果不明时按摘要 + 当天 + 该科目找回），选项按原值逐字写回（NULL 仍为 NULL）并回读核对。选项行不是一行或挑不到科目记 N/A |
 | `purchase-in-red-nosrc` | 无来源红字采购入库（退库）：「普通业务必有订单」打开或关闭都新建（该选项只拦蓝字，同 U8 客户端），核对数量为负、可删除；结果里记选项状态 |
 
@@ -289,6 +293,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `sale-red-from-blue` | 红冲蓝字销售发票（`sale_blue_red`）：在不管货位、可用量 ≥ 4 的仓库自建订单 3（审核）→ 发货单 3（审核）→ 蓝字发票 3。蓝票未复核时红冲 409 → 复核蓝票 → 红冲 4 个 409 → 红冲 1 个：`bReturnFlag=1`、同发票类型、合计 −1、1 行且 `iSBVID` 指回蓝字行 → 再红冲 3 个（只剩 2）409 → 红票日期早于蓝票 400 → 已被红冲的蓝票弃复、删除 409 → 红票复核、弃复、删除 → 蓝票弃复、删除，再删发货单、订单。蓝票复核又弃复后删除 409 时（同 `invoice-generate`）蓝票、发货单、订单留给快照还原，仍记 PASS 并注明。桥对发货 / 订单累计数的回写只记审计，用例不断言 |
 | `voucher-tax-fix` | 销售发票行税额拆分修正（`tax_fix`）：在不管货位、可用量 ≥ 4 的仓库自建订单 2（审核）→ 两张发货单各 1（审核）→ 一张蓝字发票参照两张发货单（2 行）→ 复核 → 末行无税金额超过价税合计 400 → 预演（末行无税金额移 0.01）库里不变、`detail.lines` 给出目标值 → 正式：末行 `iMoney` 为目标值、`iTax = iSum − iMoney`、本币同原币，数量、价税合计、四个单价不变，另一行不变 → 同一请求重发 `changed=false` → `expect` 用旧值改回 409 `expect_mismatch` → 应收审核后改回 409 `state_mismatch` → 应收弃审 → 改回后与开始时完全相同 → 弃复、删除发票，弃审删除发货单、订单。发票复核又弃复后删除 409 时（同 `invoice-generate`）发票、发货单、订单留给快照还原，仍记 PASS 并注明 |
 | `sale-invoice-multi-dispatch` | 一张销售发票参照多张发货单（`invoice_multi`，正文 `sources`）：在不管货位、可用量 ≥ 4 的仓库自建订单 4（审核）→ 参照生成发货单 A、B 各 2（审核）→ 拒绝：同一张发货单列两次 400、B 行开 3 个（只剩 2）409、A 的来源下列 B 的行 400，两行累计开票不变 → 预演 A 行 2 个 + B 行 1 个：`dry_run=true`，累计开票和指向两行的发票行数不变 → 正式同一正文：`source_id`=A、`source_ids`=[A, B]、`lines`=2，发票两行数量 2 / 1（B 部分开票）、`cbdlcode` 各是自己的发货单号；账套有 `SaleBillVouchs_extradefine.cbdefine1` 时带一个数值（2.15 / 0.95），库里和 `vouchers/load` 都读回同值（没有该列时不带并注明）→ A 行累计开票 +2、B 行 +1 → 删除发票、回读已删、累计开票回到原值 → 弃审删除发货单、订单。发票不复核。第一次失败先看审计「发票行核对」 |
+| `sale-invoice-red-out-link` | 退货行销售发票关联红字销售出库（`invoice_red_out_link`，可选，须桥开启 `allowMixedReturnInvoices`，否则 N/A）：自建订单 4 → 原蓝字发货 2 + 原蓝字出库 2 + 原蓝字发票 2（原蓝字出库 `fSettleQty=2`）→ 新蓝字发货 2 + 新蓝字出库 2 → 参照原蓝字发货生已开票退货单 1（`bneedbill=1`）并审核，SQL 把退货行 `DispatchLists.isaleoutid` 写成原蓝字出库行（模拟 U8 客户端）→ 生成红字出库 −1 → (a) 蓝红混开发票：蓝字行连新蓝字出库、退货行连红字出库、红字出库 `fSettleQty=-1`、原蓝字出库仍为 2；(b) 删除后蓝红出库均回 0；(c) 独立红字发票（`source_type=sale_return`）同断言及删后恢复；(d) 删掉红字出库后混开与独立红票的退货行 `isaleoutid` / `cbsaleout` 均为空、原蓝字出库仍为 2；每张发票经 `vouchers/parity`（P02）复查，最后倒序清理 |
 | `sale-invoice-sum` | 蓝字销售发票参照发货单指定价税合计（`invoice_sum`，行上 `isum`）：在不管货位、可用量 ≥ 4 的仓库自建订单 2（含税单价 1，审核）→ 参照生成发货单 2（审核）→ `isum` = round(2 × 发货行含税单价 × 1.003, 2)（与发货金额不同）→ 拒绝 `isum` 3 位小数 400，累计开票和指向该行的发票行数不变 → 预演同一正文：`dry_run=true`，两者不变 → 正式：发票一行 `iQuantity`=2、`iSum`=请求、`iTaxUnitPrice`=isum / 2（6 位或 U8 单价位数，容差 0.000001）、`iMoney` + `iTax` = `iSum`；列目录里合用的表体 `cbdefine1`–`3`（1.5 / 2 / 3，整数列只带整数）和表头文本列 `chdefine1` 一并带上并从扩展表读回（没有时不带并注明）→ 累计开票 +2 → 删除发票、回读已删、累计开票回到原值 → 弃审删除发货单、订单。发票不复核。第一次失败先看审计「价税合计」 |
 | `dispatch-gen-line-bdefine` | 发货单参照销售订单生单的表体扩展自定义项（`dispatch_line_bdefine`）：按列目录查 `DispatchLists_extradefine` 的 `cbdefine5` / `6` / `7`（账套没有的列跳过并在说明里写明，三列都没有记 N/A），按列类型给两行各编不同的值（文本截到列宽、数值 3 / 4、日期今天 / 昨天）→ 在不管货位、可用量 ≥ 4 的仓库自建 2 行订单（各 2 个，审核）→ 拒绝：账套没有的一列 `cbdefineN`（编号最大的）400「账套没有扩展自定义项」，挂两条订单行的发货单行仍为 0 → 预演：`dry_run=true`，发货单行仍为 0，`docs` 的两条发货单行（按 `iSOsID`）各读回自己的值 → 正式（带幂等键）：`lines`=2，库里（按 `iDLsID`）和 `vouchers/load` 各行读回自己的值、没有串行 → 同一键同一正文重放：同一张发货单，发货单行仍为 2 → 删除发货单、弃审删除订单。清理前按用例自己的订单行对账（响应 504、没给 id、预演误落库的发货单也删），清理后按订单行和记下的 `iDLsID` 核对发货单行、扩展表行都没有。请求明确给出各列，不依赖 U8 从订单行抄 |
 | `purchase-in-from-arrival` | 采购入库参照到货单（`pu_arrival_in`，可选）：订单 2 → 审核 → 到货 2 → 审核 → 入库 3 个 409 → 带 `lines` 入库 1：来源 `采购到货单`、`ipurarriveid` 指回到货单、1 行、到货行 `fValidInQuan` +1 → 审核 → 弃审 → 删除（回 0）→ 整单生成（数量 2、`fValidInQuan` 2）→ 删除回 0，倒序清理。「普通业务必有订单」开关两种状态都能跑 |
@@ -623,7 +628,7 @@ $E2E close --keep           # 核对无误后把结果留作这条通道的基�
 规则：
 
 1. 挑单用 SQL 按条件动态选（放在 `casespec/sql_*.py` 或各用例自己的 `*_sql.py`），不写死单据号、编码或金额。账套特有的固定数据放测试数据文件，缺了就 SKIP。
-2. 用例在自己的步骤里删掉新建或生成的单据，并回读确认来源的累计数（已领量、入库量、开票数、到货数等）回到原值。快照还原是兜底，不是清理手段。例外写在用例说明里：`invoice-generate`、`ar-invoice-audit`（蓝字销售发票复核再弃复后可能删不掉，留给快照还原；红字发票弃复后能删）、`gl-post`（不做取消记账，新建的凭证已记账、科目总账和辅助账的发生额留给快照还原）、`gl-voucher-reverse-cycle`（已记账的原凭证留给快照还原，红字凭证自己删）、`sale-red-from-blue`（蓝字发票复核又弃复后删不掉时同 `invoice-generate`）、`voucher-tax-fix`（同上）、`gl-post-unpost-cycle`（只在记账之后、取消记账之前失败时把凭证留给快照还原）。
+2. 用例在自己的步骤里删掉新建或生成的单据，并回读确认来源的累计数（已领量、入库量、开票数、到货数等）回到原值。快照还原是兜底，不是清理手段。例外写在用例说明里：`invoice-generate`、`ar-invoice-audit`、`sale-invoice-withdraw`（蓝字销售发票复核再弃复后可能删不掉，留给快照还原；红字发票弃复后能删）、`gl-post`（不做取消记账，新建的凭证已记账、科目总账和辅助账的发生额留给快照还原）、`gl-voucher-reverse-cycle`（已记账的原凭证留给快照还原，红字凭证自己删）、`sale-red-from-blue`（蓝字发票复核又弃复后删不掉时同 `invoice-generate`）、`voucher-tax-fix`（同上）、`gl-post-unpost-cycle`（只在记账之后、取消记账之前失败时把凭证留给快照还原）。
 3. 新的写路由至少要有一条正向用例和一条拒绝用例（门槛、已是目标状态、下游引用）；能预演的（`meta` 的 `kinds[].dry_run`、`dry_run_routes`）再加一条预演用例，断言预演前后单据和来源累计数都没有变化。
 4. 先在调试会话里用探针或 `session call` 把调用跑通，再写成用例。
 5. 改完跑 `co/e2e/tests` 的离线测试，确认登记表能列出新名字，再在会话里单跑这条用例。
@@ -799,6 +804,48 @@ python -m co.e2e.reconcile --lane l802=… --pair dispatch_match cost_finished -
 - **输出**：运行目录（缺省通道 `report.dir/reconcile-<时间>/`，`--out` 可改；多条通道时 `--out` 下每条通道一个子目录）里的 `reconcile.json` 和 `reconcile.md`：每个配对的结论、行数、合计、两边计时（含组件的登录等待、GetSql、读取）和只读证明。报告只有期间、日期、计数和合计；行键差异（前 20 个）只在 `reconcile.json`，留在运行目录，不进 git。退出码：0 没有 `fail`、`error`；1 有；2 参数、配置或通道状态不允许运行。
 
 `python -m co.e2e.concurrency_probe --n 6 --rounds 3 [--mode burst|hold]` 验证同一操作员并发登录：只在 `session open` 之后跑（与 `session call` 同一把共享锁、同一条签名调用），只调 `login-check`、小的 `reports/mgmt/cash_stock`、小页 `archives/list`；`burst` 每轮并发 N 个，`hold` 在整份 `cash_stock` 运行期间顺序 3 次 `login-check`。打印表格和 JSON 汇总（另存会话目录 `calls/`），出现 422「登录状态不是 0」退出 1，其他非 200 且非 503 `busy`/`busy_timeout` 退出 2（含 429 `busy`，即队列已满；缺省 `--n` 不会出现）。
+
+### 每日设置监视
+
+`python -m co.e2e.settings_watch` 每天读一次正式账套的 U8 设置指纹（桥的只读 GET 路由 `meta/settings_fingerprint`，用桥服务密钥签名，不需要操作员口令），与上次比较。没变化：向 Uptime Kuma 推送 up「设置无变化」。变了：把生产的设置复制到测试通道，重跑配置里的销售用例，把结果随推送发出（CRM 已经发出「U8 设置变更」通知，这里补上验证结果）。写入不被拦：设置变化只通知和验证，不影响生产写入。同步只为这一次验证：通道在运行结束时用 `session close` 还原到快照，不留任何改动。
+
+```bash
+RUN="uv run --no-project --python 3.12 --with cryptography python -m"
+$RUN co.e2e.settings_watch status                  # 状态文件、各通道配置是否合格，不连生产
+$RUN co.e2e.settings_watch run --dry-run           # 只读生产：列出变化的部分，哪些能复制、哪些需人工同步
+$RUN co.e2e.settings_watch run                     # 正式一轮（夜间；业务时间内拒绝，--allow-daytime 放行）
+$RUN co.e2e.settings_watch ack [--acc 001]         # 人工同步完结构类变化后确认，清掉「需人工同步」待办
+```
+
+**一轮做什么**（每个被监视的账套，通道一条一条来）：
+
+1. 读生产指纹。第一次运行没有基线：只记录并推 up「已记录设置基线」。
+2. 与状态文件比较，得到变化的部分（哈希变了、新出现、消失）。读不到生产指纹：推 down，状态不动。
+3. 对变化的部分取明细（`detail=1`，分页），分成两类：数据行（元数据表 `sa_voucherfieldconfig`、`SA_ReferFillConfig`、`SA_VoucherCellCheck`、`SA_FieldExch`、销售单据模板 `voucheritems_base` / `voucheritems_lang` 和默认模板指向 `vouchers`、`AccInformation` 的选项、`AA_Agreement`）能复制；结构（参照视图的列、自定义项列）、开户银行（只外传编码和停用标志，不是整行）和消失的部分不能复制，报「需人工同步」。没有任何可复制的变化时不开通道。有可复制的变化时，**所有**可复制部分（含这次没变化的）都取当前全量行一并同步：通道每次 `close` 都还原到快照，前几次的变化不会留在通道里，只同步这次变化的部分会让通道的设置与生产当前不一致。没变化的部分如果本该能复制却解析不了（例如表多了不支持的列类型），这一轮推 down 并写出部分名、状态不动，次日重试，不会在设置与生产不一致的情况下报「已验证」。每个部分的各页明细必须是同一份数据（哈希相同）：读取期间生产有改动时重读一次，仍不一致同样推 down、次日重试。
+4. 对每条映射的通道：`session open`（快照）→ 把可复制的行经通道自己的 `session sql` 写进通道账套（先按 `scope` 范围、`key` 键或整表删，再插入，每批一个事务；有标识列的表另按要插入的标识值删一遍，避免范围外的行占着同一个标识值而撞主键；范围列、键列与列清单不区分大小写对齐；生产只经读路由读，从不写）→ `run_e2e --in-session --cases <配置里的用例>` → `session close`（还原）。close 总会执行（同步或回归抛异常、`open` 超时都会补做；systemd 停止时的 SIGTERM 也先 close 再退出）；close 失败时推 down「测试通道没有还原」，要人工处理。通道锁、业务时间、看门狗都由这些命令自己负责。
+5. 推送：有用例失败、步骤出错或有需人工同步的部分推 down，消息写变化的部分（中文名）和失败用例；全部通过推 up「设置变化已验证：…」。
+6. 状态文件只在这一轮跑完后更新：验证通过、用例失败、只有需人工同步的部分都更新（同一个变化不会每天重跑）；步骤出错不更新，第二天重试。「需人工同步」的部分记在状态文件的 `manual` 里，之后每次运行（含无变化的）都推 down，直到有人手工同步后执行 `settings_watch ack`；不会因为推过一次就自动变回 up。
+
+**配置**（`~/.config/u8co/settings-watch.json`，或 `U8CO_SETTINGS_WATCH_CONFIG`、`--config`；样例 `settings-watch.example.json`，真实值只放这份本机文件，不进仓库）：
+
+| 键 | 含义 |
+| --- | --- |
+| `accounts.<账套号>.bridge_url`、`secret_file` | 正式桥地址和服务密钥文件（0600）。读设置指纹是桥的只读 GET 路由（签名覆盖含查询串的完整路径），不需要操作员口令，主机上不放生产操作员凭据；读取用桥自己的数据库登录，只涉及设置类配置表，不含业务单据 |
+| `accounts.<账套号>.lanes` | 用这个账套的副本做验证的测试通道配置文件（与 `U8CO_E2E_CONFIG` 同一种）。多条时一条接一条 |
+| `state_file` | 状态文件（记每个账套上次的各部分哈希、检查时间、结果、待人工同步的部分），原子写、0600 |
+| `cases` | 变化后要重跑的销售用例名（必须在登记表里；显式选用例时与 `run_e2e` 一样，登录类用例需要时自己加上） |
+| `kuma_push_url` | 可选。Uptime Kuma「推送」类监控的地址，运行结束推一次 `status=up|down&msg=…` |
+| `watchdog_min`、`estimate_min` | 可选。会话看门狗分钟数（10–120）和 `run_e2e --in-session` 的预计用时；缺省取通道配置 |
+
+**怎么确定哪条通道是哪个正式账套的副本。** 通道是测试账套（见「多条调试通道」），它的设置是否与某个正式账套一致，取决于它是怎么建的：由正式账套的备份引入，或用 `scripts/account/` 的脚本从某个源账套复制了配置（脚本里的 `RefDb`）。源账套就是它在监视配置里对应的账套。通道配置本身不记这层关系，所以由人在 `accounts.<账套号>.lanes` 里写。加载时核对两点：通道的测试账套不能就是被监视的账套；被监视的账套必须写在通道配置的 `account.denied` 里（测试工具从不碰它）。两个通道副本来自不同源账套时，分别写在各自的账套下。
+
+**部署**（由管理员做一次）：
+
+1. 写好监视配置、桥服务密钥文件（0600），在 Uptime Kuma 建一个「推送」监控（建议心跳间隔 36 小时，到点没收到就告警），地址写进 `kuma_push_url`。
+2. 把 `ops/u8co-settings-watch.service` 和 `.timer` 复制到 `~/.config/systemd/user/`，把 service 里的 `WorkingDirectory` 改成本仓库检出目录，执行 `systemctl --user daemon-reload && systemctl --user enable --now u8co-settings-watch.timer`；用户单元要在退出登录后运行，需要 `loginctl enable-linger <用户>`。每日 02:30 运行，`Persistent` 关闭（开机补跑会落在业务时间）。service 里 `Environment=PATH` 把 `~/.local/bin` 放进 `PATH`（用户管理器的 `PATH` 不含它，`uv` 通常装在这里；`uv` 在别处时同步改这一行）。停止（`systemctl --user stop`）用 `KillMode=control-group`：SIGTERM 发给整个控制组，不依赖 `uv` 转发；Python 收到后对当前通道 `session close` 还原再退出，`TimeoutStopSec=1h` 给 close（最多 30 分钟）留足时间。
+3. 先 `settings_watch status`、`run --dry-run` 看一遍，再手动 `run` 一次建立基线。
+
+**与桥的接口。** 指纹和明细都经 `settings_watch_ops.py` 用 `U8CoClient.settings_fingerprint` 读正式桥（GET `meta/settings_fingerprint?acc=…`；明细加 `detail=1&part=&offset=&limit=`，按 `has_more` 翻页）。明细页的形状只有一份定义：桥 `SettingsFingerprintRoute.DetailBody`，镜像在 `co/client/tests/fixtures/settings_fingerprint_detail.json`（`columns` 全部可读列、`key` 主键、`scope` 复制范围、`replace` 复制方式、`identity`、`rows` 行数组），桥源码、API 模型和这里的解析都对着这份样例测。`copyable` 不是 true、表不在白名单、行数与总数不符的部分一律归入「需人工同步」，不会写错数据。白名单之外的表要复制，先在 `settings_watch_sync.COPYABLE` 登记。某个分块在桥上读取失败（响应里该项带 `error`、没有 `hash`）时这一轮推 down、状态不动，次日重试。
 
 ## 探针
 

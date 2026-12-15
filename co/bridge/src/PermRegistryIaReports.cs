@@ -7,13 +7,14 @@ namespace U8Co
     {
         static PermRule[] IaReportRules()
         {
+            const string m = PermModuleOptions.IA;
             return new PermRule[]
             {
-                R("report:ia_journal", "存货流水账", A("IA3004_01"),
+                RM(m, "report:ia_journal", "存货流水账", A("IA3004_01"),
                     PermObj.H(PermObj.Inventory, "cInvCode"), PermObj.Opt(PermObj.Warehouse, "cWhCode")),
-                R("report:ia_ledger", "存货明细账", A("IA3002_01"),
+                RM(m, "report:ia_ledger", "存货明细账", A("IA3002_01"),
                     PermObj.H(PermObj.Inventory, "cInvCode"), PermObj.Opt(PermObj.Warehouse, "cWhCode")),
-                R("report:ia_en_summary", "发出商品汇总表", A("IA3018_01"),
+                RM(m, "report:ia_en_summary", "发出商品汇总表", A("IA3018_01"),
                     PermObj.H(PermObj.Inventory, "cInvCode"), PermObj.H(PermObj.Warehouse, "cWhCode"),
                     PermObj.H(PermObj.Customer, "cCusCode"))
             };

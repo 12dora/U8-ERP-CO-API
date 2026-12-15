@@ -241,8 +241,8 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(ProcCancelKey("AR"), "应收取消操作", A("AR0807"), WriteoffObjs(PermObj.Customer)),
-                R(ProcCancelKey("AP"), "应付取消操作", A("AP0807"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, ProcCancelKey("AR"), "应收取消操作", A("AR0807"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, ProcCancelKey("AP"), "应付取消操作", A("AP0807"), WriteoffObjs(PermObj.Vendor))
             };
         }
     }

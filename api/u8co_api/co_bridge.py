@@ -14,6 +14,7 @@ from u8co_api.errors import (
     unavailable,
     unprocessable,
 )
+from u8co_api.write_class import COMPOSE_ROUTE
 
 _STATUS_BY_CODE = {
     "bad_request": 400,
@@ -63,6 +64,33 @@ _STATUS_BY_CODE = {
     "rate_limited": 429,
     "report_failed": 502,
     "report_timeout": 504,
+    # 测试账套维护（accounts/*）。
+    "account_protected": 403,
+    "account_not_marked": 403,
+    "account_exists": 409,
+    "lane_busy": 409,
+    "job_busy": 409,
+    "rowcount_mismatch": 409,
+    "name_prefix_mismatch": 409,
+    "adopt_unverified": 409,
+    "insufficient_disk": 409,
+    "lock_timeout": 503,
+    "deadlock": 503,
+    "sql_timeout": 503,
+    "unavailable": 503,
+    "backup_restore_failed": 502,
+    "sql_error": 502,
+    # 复合写入（/v1/co/transactions）
+    "not_composable": 400,
+    "compose_ref": 400,
+    "compose_lock": 409,
+    "compose_time_cap": 503,
+    "compose_self_block": 409,
+    # 销售发票参照发货单混入退货行校验
+    "return_not_billable": 400,
+    "quantity_sign_mismatch": 400,
+    "red_only_not_allowed": 400,
+    "net_not_positive": 400,
 }
 
 # 可以稍后重试的码，值写进 Retry-After（秒）。许可点数已满时桥自己已重试过，等久一点。
@@ -79,6 +107,9 @@ _RETRY_AFTER = {
     "busy_timeout": 5,
     "stopping": 5,
     "rate_limited": 10,
+    "lock_timeout": 5,
+    "deadlock": 5,
+    "compose_time_cap": 5,
 }
 # 桥把建议等待秒数放在 detail.retry_after_seconds 的码。
 _DETAIL_WAIT = ("write_quota", "rate_limited", "u8_license_full")
@@ -101,6 +132,7 @@ _BY_STATUS = {
 _FIELDS_IGNORED = "u8_fields_ignored"
 # 桥体里的 field / hint 只在合法时透传，否则静默丢掉。
 _FIELD = re.compile(r"[A-Za-z0-9_.\-]{1,200}")
+_STEP_PATH = re.compile(r"[A-Za-z0-9/_.\-]{1,120}")
 _HINT_MAX = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # 桥体里的 detail（对象）只给 4xx（401 除外）透传，序列化成 UTF-8 后超过这个字节数（32 KiB）就丢掉。
@@ -120,7 +152,20 @@ class _AfterSend(Exception):
     """The request bytes already left this process."""
 
 
-def to_api_error(status: int, body: dict | None, retry_header: str | None = None) -> ApiError:
+# 复合写入路径常量（唯一属主，co_compose / co_routes_compose / http 共用）：只有它透传 step、path、rolled_back。
+# 复合写入路由常量（唯一属主：COMPOSE_ROUTE 定义在纯标准库的 write_class.py，供 API 与 e2e 共用）。
+COMPOSE_BRIDGE_PATH = f"/v1/{COMPOSE_ROUTE}"
+COMPOSE_API_PATH = f"/v1/co/{COMPOSE_ROUTE}"
+
+
+def clean_step_path(value: object) -> str | None:
+    """校验复合写入步骤路径是否合乎白名单写法，非法或含控制字符时返回 None。"""
+    return value if isinstance(value, str) and _STEP_PATH.fullmatch(value) else None
+
+
+def to_api_error(
+    status: int, body: dict | None, retry_header: str | None = None, *, bridge_path: str | None = None
+) -> ApiError:
     """retry_header 是桥响应的 Retry-After 头：429、503 时原样沿用（秒），没有时按错误码取值。"""
     if status == 401:
         return unavailable("CO 桥认证失败")
@@ -141,6 +186,8 @@ def to_api_error(status: int, body: dict | None, retry_header: str | None = None
         error.detail = _detail(body, error.status)
     elif code == _OUTCOME_UNKNOWN:
         error.detail = _detail(body, error.status, scalars=True)
+    if bridge_path == COMPOSE_BRIDGE_PATH:
+        _attach_compose(error, body)
     return error
 
 
@@ -191,6 +238,21 @@ def _field(body: dict) -> str | None:
     if isinstance(field, str) and _FIELD.fullmatch(field):
         return field
     return None
+
+
+def _attach_compose(error: ApiError, body: dict) -> None:
+    """透传复合写入桥错误里的 step、path、rolled_back；普通错误没有这些键时不动。"""
+    step = body.get("step")
+    if isinstance(step, int) and not isinstance(step, bool) and step >= 0:
+        error.step = step
+    path = clean_step_path(body.get("path"))
+    if path:
+        error.path = path
+    rolled_back = body.get("rolled_back")
+    if isinstance(rolled_back, bool):
+        error.rolled_back = rolled_back
+        if rolled_back and error.code == _OUTCOME_UNKNOWN and error.hint is None:
+            error.hint = "该步骤返回结果未知，但外层组合事务已确认回滚、未写入且幂等键已释放"
 
 
 def _hint(body: dict) -> str | None:

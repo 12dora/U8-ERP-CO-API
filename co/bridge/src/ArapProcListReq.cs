@@ -234,9 +234,9 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(ArapProcListReq.KeyOf("AR"), "应收处理记录", A("AR0807", "AR060107", "AR0503"),
+                RM(PermModuleOptions.AR, ArapProcListReq.KeyOf("AR"), "应收处理记录", A("AR0807", "AR060107", "AR0503"),
                     WriteoffObjs(PermObj.Customer)),
-                R(ArapProcListReq.KeyOf("AP"), "应付处理记录", A("AP0807", "AP060107", "AP0503"),
+                RM(PermModuleOptions.AP, ArapProcListReq.KeyOf("AP"), "应付处理记录", A("AP0807", "AP060107", "AP0503"),
                     WriteoffObjs(PermObj.Vendor))
             };
         }

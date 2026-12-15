@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import signal
+from collections.abc import Mapping
+from typing import Any
 
 from co.e2e.bridge_job import deploy_service
 from co.e2e.context import Run
@@ -129,15 +131,30 @@ def release_signals(previous: dict) -> None:
         signal.signal(sig, old)
 
 
-def run(dry_run: bool, watchdog_min: int | None = None, cases: str = "", jobs: int = 1, force_deploy: bool = False) -> int:
+def apply_opts(ctx: Run, opts: Mapping[str, Any] | None, dry_run: bool = False) -> None:
+    """将运行选项字典应用到 Run（engine.run 与 insession._locked 共用）。"""
+    data = opts or {}
+    ctx.case_names = str(data.get("cases") or "")
+    # 试运行不跑用例，报告里不写并行度；--compose-negative 须串行避免并行写干扰表校验和。
+    compose = str(data.get("compose") or "")
+    ctx.compose_mode = compose
+    ctx.jobs = 1 if (dry_run or compose == "negative") else int(data.get("jobs") or 1)
+    ctx.force_deploy = bool(data.get("force_deploy"))
+    cap = data.get("compose_row_cap")
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        ctx.compose_row_cap = cap
+
+
+def run(
+    dry_run: bool,
+    watchdog_min: int | None = None,
+    opts: Mapping[str, Any] | None = None,
+) -> int:
     signal.signal(signal.SIGTERM, _on_term)
     try:
         ctx = open_run(dry_run)
         ctx.watchdog_min = clamp_minutes(conf().run_minutes if watchdog_min is None else watchdog_min)
-        ctx.case_names = cases
-        # 试运行不跑用例，报告里不写并行度。
-        ctx.jobs = 1 if dry_run else jobs
-        ctx.force_deploy = force_deploy
+        apply_opts(ctx, opts, dry_run)
         try:
             sequence(ctx)
         except KeyboardInterrupt:

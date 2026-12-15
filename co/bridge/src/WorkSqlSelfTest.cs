@@ -124,6 +124,7 @@ namespace U8Co
         {
             PermContext p = new PermContext();
             p.On.Add(PermObj.Customer);
+            p.SetOption(PermModuleOptions.AR, PermObj.Customer, true);
             p.Codes[PermObj.Customer] = new HashSet<string>(new string[] { "C900001" });
             PermRule rule = PermRegistry.ForKey("report:arap_pending_vouchers:ar");
             StringBuilder sql = new StringBuilder();

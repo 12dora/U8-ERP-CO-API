@@ -25,6 +25,14 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from co.e2e.perm_module_opts import (
+    MODULES,
+    compare_module_options,
+    default_module_options,
+    eval_module_options,
+    find_spec,
+)
+
 # 读取会用到的数据权限对象（与桥 PermObj.Used 同一份名单）。
 USED = (
     "customer",
@@ -91,11 +99,12 @@ MISSING = "missing"
 @dataclass(frozen=True)
 class LaneFacts:
     """账套级事实：打开数据权限的对象（小写）、总账 bQryCtlSubj、按分类授权的对象 → 档案表上的分类列
-    （空串 = 按分类授权但分类列用不了：多个维度或列名不合规，一行都不给）。"""
+    （空串 = 按分类授权但分类列用不了：多个维度或列名不合规，一行都不给），以及各模块数据权限选项。"""
 
     on: frozenset[str]
     gl_ctl: bool
     classes: dict[str, str] = field(default_factory=dict, hash=False)
+    module_options: dict[str, dict[str, bool]] = field(default_factory=default_module_options, hash=False)
 
 
 @dataclass(frozen=True)
@@ -154,10 +163,10 @@ def class_map(cells: list[list[str]]) -> dict[str, str]:
 
 
 def parse_lane(cells: list[list[str]]) -> LaneFacts:
-    """账套级 SQL 的行：S|<对象>（打开数据权限的对象）、G|<bQryCtlSubj 原值>、K|<对象>|<分类列>（按分类授权）。"""
+    """账套级 SQL 的行：S|<对象>、M|<模块>|<选项名>|<原值>、K|<对象>|<分类列>。"""
     on = frozenset(norm_obj(row[1]) for row in cells if len(row) >= 2 and row[0] == "S" and norm_obj(row[1]))
-    gl = [row[1] for row in cells if len(row) >= 2 and row[0] == "G"]
-    return LaneFacts(on, flag(gl[0]) if gl else False, class_map(cells))
+    mod_opts = eval_module_options(cells)
+    return LaneFacts(on, mod_opts["GL"][ACCOUNT], class_map(cells), mod_opts)
 
 
 def parse_op(cells: list[list[str]]) -> OpFacts:
@@ -170,10 +179,25 @@ def parse_op(cells: list[list[str]]) -> OpFacts:
     return OpFacts(admin, sums)
 
 
-def controlled(lane: LaneFacts, admin: frozenset[str], supervisor: bool) -> frozenset[str]:
+def _module_controls(lane: LaneFacts, mod: str, obj: str) -> bool:
+    if mod not in MODULES:
+        return True
+    spec = find_spec(mod, obj)
+    if spec is None:
+        return False
+    return (not spec.verified) or lane.module_options.get(mod, {}).get(obj, False)
+
+
+def controlled(lane: LaneFacts, admin: frozenset[str], supervisor: bool, module: str | None = None) -> frozenset[str]:
+    """受控对象：未给 module（档案与快照级）看账套开关（科目另看 GL bQryCtlSubj）；
+    给已知 module 时须该模块有对应选项且打开（未核对选项不放宽，沿用账套开关；无选项则不受控）；
+    未知 module 从严按账套开关过滤。"""
     if supervisor:
         return frozenset()
-    return frozenset(obj for obj in USED if obj in lane.on and obj not in admin and (obj != ACCOUNT or lane.gl_ctl))
+    if module is None or not module.strip():
+        return frozenset(obj for obj in USED if obj in lane.on and obj not in admin and (obj != ACCOUNT or lane.gl_ctl))
+    mod = module.strip().upper()
+    return frozenset(obj for obj in USED if obj in lane.on and obj not in admin and _module_controls(lane, mod, obj))
 
 
 def expected(lane: LaneFacts, facts: OpFacts, supervisor: bool) -> dict[str, object]:
@@ -275,6 +299,7 @@ def flag_problems(payload: dict, lane: LaneFacts, facts: OpFacts | None, listed:
         problems.append("functions 有重复")
     if listed and not funcs:
         problems.append("本账套有授权的操作员 functions 为空")
+    problems += compare_module_options(lane.module_options, payload)
     if supervisor or facts is None:
         return problems
     on = _str_list(payload.get("objects_on"))
@@ -388,6 +413,8 @@ def compare_self(snap: dict, ev: dict) -> list[str]:
             problems.append(f"{obj} 不同")
     if actual_columns(snap) != actual_columns(ev):
         problems.append("columns 不同")
+    if snap.get("module_options") != ev.get("module_options"):
+        problems.append("module_options 不同")
     if not snap.get("fingerprint") or snap.get("fingerprint") != ev.get("fingerprint"):
         problems.append("fingerprint 不同")
     return problems

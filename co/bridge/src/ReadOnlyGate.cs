@@ -10,14 +10,16 @@ namespace U8Co
     // readOnlyExceptions 匹配的写入放行，审计 policy 记 read_only_exception；不匹配的仍拒绝。匹配 = 账套、操作员
     // （只忽略 ASCII 大小写，AsciiIgnoreCase）、写入分类 (archives, op) 都对上，路径恰为 archives/<op>；op=create / delete 另要求请求体
     // archive 在规则的 archives 里（create 可列 district_class、customer，delete 只有 district_class；ConfigRulesReadOnly.Eligible）。type=vouchers 的规则按登记表 ReadOnlyVoucherOps.Rows：
-    // 路径恰为 vouchers/<op>（arap_verify 是 vouchers/verify）、请求体 type 等于规则的 voucher（head_fix、so_defines、tax_fix
-    // 省略时取固定类型）、按 action 映射的写入分类 op 在该行里（verify 含弃审、不含应收审核，arap_verify 只认 action=arap_verify，
-    // close 不含打开）、generate 的 source_type 须是该类型的来源（可省）；其它单据类型和单据路由仍拒绝。
+    // 路径恰为 vouchers/<op>（arap_verify、arap_unverify 是 vouchers/verify）、请求体 type 等于规则的 voucher（head_fix、so_defines、tax_fix
+    // 省略时取固定类型）、按 action 映射的写入分类 op 在该行里（verify 含弃审、不含应收应付审核 / 弃审，arap_verify 只认 action=arap_verify，
+    // arap_unverify 只认 action=arap_unverify，close 不含打开）、generate 的 source_type 须是该类型的来源（可省）；其它单据类型和单据路由仍拒绝。
     // type=workflow 的规则按 ReadOnlyWorkflowOps：路径恰为 workflow/approve 或 workflow/disagree、请求体 type 等于规则的 voucher
     // （四张质量单据之一）、写入分类 op 是 workflow；submit、withdraw、return、abandon、resubmit 仍拒绝。
-    // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff、arap/voucher、arap/writeoff/cancel（writeoff_cancel）或
-    // arap/voucher/redo（voucher_redo）、写入分类是 (arap, op)、核销看请求体 receipt.type，制单看请求体 type（合并制单 ids 每一项的
-    // type）等于规则的 voucher，取消核销看请求体 flag 是 AR（只开放应收侧），凭证重做看 flag 是 AR 且 type 等于规则的 voucher；自动核销、取消制单、取消处理和其它 arap 路由仍拒绝。
+    // type=arap 的规则按 ReadOnlyArapOps：路径恰为 arap/writeoff、arap/voucher、arap/writeoff/cancel（writeoff_cancel）、
+    // arap/voucher/redo（voucher_redo）或 arap/voucher/delete（voucher_delete）、写入分类是 (arap, op)、核销看请求体 receipt.type，制单看请求体 type（合并制单 ids 每一项的
+    // type）等于规则的 voucher，取消核销看请求体 flag 是 AR（只开放应收侧），凭证重做看 flag 是 AR 且 type 等于规则的 voucher，
+    // 取消制单看 flag 与 voucher 同侧（AR / AP）且 type 等于规则的 voucher（带 with_arap_unverify: true 时连带要求匹配 vouchers/arap_unverify 例外）；
+    // 自动核销、取消处理和其它 arap 路由仍拒绝。
     // 制单带 with_arap_verify: true 时还必须是预演（dry_run），且同一个请求（账套、操作员、caller_trust）对该单据类型单独发
     // vouchers/verify action=arap_verify 也会被某条 vouchers/arap_verify 规则放行（两条的 operators、callers 规则可以不同），
     // 两条都命中才放行（PreAuditAsk）。
@@ -75,7 +77,7 @@ namespace U8Co
             {
                 return;
             }
-            string kind = Matches(cfg, AskOf(acc, user, info, body, draft.Trust));
+            string kind = Joint(cfg, AskOf(acc, user, info, body, draft.Trust), info, body);
             draft.ReadOnlyMatch = kind ?? "";
             if (kind != null)
             {
@@ -94,7 +96,7 @@ namespace U8Co
                 return;
             }
             WriteRequestInfo info = item.WriteInfo ?? WriteClass.Of(item);
-            string kind = Matches(item.Config, AskOf(item.Acc, item.Operator, info, item.Body, item.Trust));
+            string kind = Joint(item.Config, AskOf(item.Acc, item.Operator, info, item.Body, item.Trust), info, item.Body);
             item.ReadOnlyMatch = kind ?? "";
             if (kind != null)
             {
@@ -114,6 +116,21 @@ namespace U8Co
             string found = Best(rules, ask);
             Ask pre = found == null ? null : PreAuditAsk(ask);
             return pre != null && (!ask.DryRun || Best(rules, pre) == null) ? null : found;
+        }
+
+        // 复合写入（销售出库单复合修改、取消制单带 with_arap_unverify）：连带的写入（WriteClass.Implied）单独发也都要命中例外，
+        // 否则整笔不放行；种类记主请求的。
+        static string Joint(BridgeConfig cfg, Ask ask, WriteRequestInfo info, Dictionary<string, object> body)
+        {
+            string found = Matches(cfg, ask);
+            foreach (KeyValuePair<WriteRequestInfo, Dictionary<string, object>> one in WriteImplied.Of(info, body))
+            {
+                if (found != null && Matches(cfg, AskOf(ask.Acc, ask.User, one.Key, one.Value, ask.Trust)) == null)
+                {
+                    found = null;
+                }
+            }
+            return found;
         }
 
         // 逐条规则看账套、身份和路由：operator 优先于 caller；都不命中为 null。
@@ -280,6 +297,17 @@ namespace U8Co
                 }
             }
             return false;
+        }
+
+        // 组合写入在只读账套上没有可逐步核对的步骤（steps 缺失或不合法）时，与其它写路由一样按只读拒绝。
+        internal static BridgeException RefuseWhole(BridgeConfig cfg, AuditDraft draft, string acc)
+        {
+            if (!BridgeConfig.IsReadOnlyAccount(cfg, acc))
+            {
+                return null;
+            }
+            draft.Policy = Code;
+            return Refused();
         }
 
         static BridgeException Refused()

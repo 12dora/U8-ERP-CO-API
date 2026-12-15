@@ -83,6 +83,13 @@ namespace U8Co
             return _token;
         }
 
+        // 自检用：预设会话令牌以核对切换子系统登录后的异常擦除。
+        internal void SetTokenForTest(string token)
+        {
+            _token = token;
+            _tokenLoaded = true;
+        }
+
         // 自检用：代替一次 clsLogin 登录（OpenOnce），可返回 new U8Session() 或抛 BridgeException。用完设回 null。
         internal static Func<BridgeConfig, U8Open, string, U8Session> Once;
 

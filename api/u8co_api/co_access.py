@@ -15,6 +15,9 @@ WRITE = "write"
 MGMT = "mgmt"
 PERM_EVALUATE = "perm_evaluate"
 STATS = "stats"
+ACCOUNT_OPS = "account_ops"
+# 允许出现在 OpenAPI x-u8co-access 中的全部权限分级（唯一属主，测试直接引用）。
+ACCESS_LEVELS = frozenset((READ, WRITE, MGMT, PERM_EVALUATE, STATS, ACCOUNT_OPS))
 
 ACCESS = {
     "co:health": READ,
@@ -35,6 +38,8 @@ ACCESS = {
     "co:vouchers/close": WRITE,
     "co:vouchers/generate": WRITE,
     "co:vouchers/lock": WRITE,
+    # 复合写入（单事务多步原子提交）。
+    "co:transactions": WRITE,
     "co:arap/writeoff": WRITE,
     "co:arap/writeoff/cancel": WRITE,
     "co:arap/writeoff/auto": WRITE,
@@ -204,10 +209,13 @@ ACCESS = {
     "co:archives/resolve": READ,
     "co:idempotency/get": READ,
     "co:idempotency/status": READ,
-    # 字段标签、单据查询、批量读取单据和档案。
+    # 字段标签、单据查询、批量读取单据和档案；设置指纹与单据画像。
     "co:meta/fields": READ,
+    "co:meta/settings_fingerprint": READ,
+    "co:meta/parity_profile": READ,
     "co:vouchers/search": READ,
     "co:vouchers/load_many": READ,
+    "co:vouchers/parity": READ,
     "co:archives/get_many": READ,
     # 票据读取（票据列表走 vouchers/list）。
     "co:notes/get": READ,
@@ -234,6 +242,14 @@ ACCESS = {
     # 调用统计（本服务自己的统计库，不访问桥）。
     "co:stats/usage": STATS,
     "co:stats/candidates": STATS,
+    # 测试账套维护（维护类，不归读也不归业务写）。
+    "co:accounts/copy": ACCOUNT_OPS,
+    "co:accounts/refresh": ACCOUNT_OPS,
+    "co:accounts/delete": ACCOUNT_OPS,
+    "co:accounts/cleanup": ACCOUNT_OPS,
+    "co:accounts/adopt": ACCOUNT_OPS,
+    "co:accounts/list": ACCOUNT_OPS,
+    "co:accounts/jobs/{id}": ACCOUNT_OPS,
 }
 # 经营管理路由族（/v1/co/mgmt/*，co_mgmt_core）。MGMT 级别还包括多账套报表，但它们不是这个路由族。
 MGMT_ACTIONS = frozenset(action for action, level in ACCESS.items() if level == MGMT and action.startswith("co:mgmt/"))
@@ -244,6 +260,7 @@ _NOTE = {
     MGMT: "**令牌权限：经营管理**（信任项的 mgmt_claim / mgmt_scope，读、写权限不能代替）；没有时 403 mgmt_forbidden。",
     PERM_EVALUATE: "**令牌权限：权限评估**（信任项写了 perm_evaluate: true，且有读或写权限）；否则 403 forbidden。",
     STATS: "**令牌权限：调用统计**（信任项写了 stats: true，且有读或写权限）；否则 403 forbidden。",
+    ACCOUNT_OPS: "**令牌权限：账套维护**（信任项写了 account_ops: true，且有读或写权限）；否则 403 forbidden。",
 }
 
 
@@ -263,13 +280,17 @@ def is_stats(action: str) -> bool:
     return ACCESS.get(action) == STATS
 
 
+def is_account_ops(action: str) -> bool:
+    return ACCESS.get(action) == ACCOUNT_OPS
+
+
 def may_call(write: bool, read: bool, action: str, mgmt: bool = False, perm_evaluate: bool = False) -> bool:
     if is_mgmt(action):
         return mgmt
     if is_perm_evaluate(action):
         return perm_evaluate and (write or read)
-    if is_stats(action):
-        return False  # 只认 may_read_stats
+    if is_stats(action) or is_account_ops(action):
+        return False  # 分别只认 may_read_stats / may_manage_accounts
     if write:
         return True
     return read and is_read(action)
@@ -279,14 +300,20 @@ def may_read_stats(write: bool, read: bool, stats: bool) -> bool:
     return stats and (write or read)
 
 
+def may_manage_accounts(write: bool, read: bool, account_ops: bool) -> bool:
+    return account_ops and (write or read)
+
+
 def access_of(action: str) -> str:
-    """READ、WRITE、MGMT、PERM_EVALUATE 或 STATS（没登记的按写）。写进 OpenAPI 的 x-u8co-access。"""
+    """READ、WRITE、MGMT、PERM_EVALUATE、STATS 或 ACCOUNT_OPS（没登记的按写）。写进 OpenAPI 的 x-u8co-access。"""
     if is_mgmt(action):
         return MGMT
     if is_perm_evaluate(action):
         return PERM_EVALUATE
     if is_stats(action):
         return STATS
+    if is_account_ops(action):
+        return ACCOUNT_OPS
     return READ if is_read(action) else WRITE
 
 

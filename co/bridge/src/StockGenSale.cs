@@ -61,72 +61,7 @@ namespace U8Co
             return ReadId(conn, sql, dlid.ToString(CultureInfo.InvariantCulture));
         }
 
-        // MakeOutVouch 之后只认比调用前 max(ID) 更大的行。跨仓库时一张发货单会出多张出库单。
-        static List<int> Newer(WorkContext ctx, VoucherKind kind, int dlid, int floor)
-        {
-            try
-            {
-                string key = dlid.ToString(CultureInfo.InvariantCulture);
-                List<int> ids = ListOut(ctx.Conn, kind, key, floor);
-                if (ids.Count == 0)
-                {
-                    ids = ListOutFresh(ctx, kind, key, floor);
-                }
-                return ids;
-            }
-            catch (BridgeException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "SaleOut " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", "已保存但未能确定单据标识");
-            }
-        }
-
-        // 预演：MakeOutVouch 之后、提交前在请求连接上登记本次生成的出库单（比调用前 max(ID) 大的）和来源发货单。
-        // 只为预览而读：读失败不让预演失败，记 generated_unknown 后照常走到提交钩子（回滚）。
-        static StockCheck DrySaleOut(VoucherKind kind, VoucherKind src, int dlid, int floor)
-        {
-            return delegate(object conn)
-            {
-                DryRun.Touched(src, dlid);
-                List<int> ids;
-                try
-                {
-                    ids = ListOut(conn, kind, dlid.ToString(CultureInfo.InvariantCulture), floor);
-                }
-                catch (DryRunDone)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    DryRun.Set("generated_unknown", true);
-                    return;
-                }
-                for (int i = 0; i < ids.Count; i++)
-                {
-                    DryRun.Created(kind, ids[i]);
-                }
-            };
-        }
-
-        static List<int> ListOutFresh(WorkContext ctx, VoucherKind kind, string key, int floor)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return ListOut(conn, kind, key, floor);
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
+        // MakeOutVouch 之后在当前事务连接上查比调用前 max(ID) 更大的新单；跨仓库时一张发货单会出多张出库单。
         static List<int> ListOut(object conn, VoucherKind kind, string key, int floor)
         {
             string sql = "select " + kind.IdColumn + " from " + kind.HeadTable

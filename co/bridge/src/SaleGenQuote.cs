@@ -61,7 +61,7 @@ namespace U8Co
                     FillQuoLine(ctx, co, doms, plan[i], head, i);
                 }
                 string code;
-                int id = SoSave.SaveNew(ctx.Conn, co, doms, ctx.Item, null, out code);
+                int id = SoSave.SaveNew(ctx, co, doms, null, out code);
                 return AfterSave(ctx, kind, id, code, Echo(SaleQuoteRead.KindName, sourceId));
             }
             finally
@@ -163,6 +163,8 @@ namespace U8Co
             }
             DomRows.CopyInto(doms[0], row, srcRows[0], QuoHeadSkip);
             ApplyFields(doms[0], row, head, true);
+            // 报价单参照视图没有开户银行：同 U8 客户端新增销售订单的缺省（未停用银行首行），只补空值。
+            SaleBank.Fill(ctx.Conn, doms[0], row);
             if (TextOf(head, "ddate").Length == 0)
             {
                 DomRows.Set(doms[0], row, "ddate", LoginDate(ctx));

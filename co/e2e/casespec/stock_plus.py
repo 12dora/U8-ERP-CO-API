@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.casespec import parity
 from co.e2e.casespec.assertutil import sql_cells
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
@@ -62,11 +63,18 @@ class _Run:
         self.env = env
         self.spec = spec
         self.undo: list[tuple[str, dict, str]] = []
+        self.parity_bad: list[str] = []
 
     def send(self, route: str, extra: dict) -> tuple[int, dict]:
         fields = auth_fields(self.env)
         fields.update(extra)
-        return invoke(self.env.client, route, fields)
+        status, payload = invoke(self.env.client, route, fields)
+        parity.note_created(self.env, route, fields, status, payload)
+        if getattr(self.env, "parity_docs", None):
+            bad = parity.verdict(self.env, auth_fields)
+            if bad:
+                self.parity_bad.append(bad)
+        return status, payload
 
     def ok(self, route: str, extra: dict, what: str) -> dict:
         status, payload = self.send(route, extra)
@@ -136,10 +144,14 @@ def _guard(env: Env, spec: CaseSpec, body: Callable[[_Run], tuple[str, str]]) ->
     except (_Fail, KeyError, RuntimeError, ValueError) as exc:
         result = ("FAIL", str(exc)[:240])
     left = run.cleanup()
-    if not left:
+    notes = [result[1]] if result[0] == "FAIL" else []
+    if result[0] == "PASS" and run.parity_bad:
+        notes.append(run.parity_bad[0])
+    if left:
+        notes.append("清理失败：" + left)
+    if not notes:
         return result
-    head = result[1] + "；" if result[0] == "FAIL" else ""
-    return "FAIL", (head + "清理失败：" + left)[:240]
+    return "FAIL", "；".join(notes)[:240]
 
 
 # ---- 销售出库：批号、货位、拆行 ----

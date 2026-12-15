@@ -1,0 +1,14 @@
+{
+  "step_forbidden_keys": [
+    "acc",
+    "caller",
+    "caller_trust",
+    "date",
+    "dry_run",
+    "idempotency_key",
+    "operator",
+    "password",
+    "password_enc",
+    "year"
+  ]
+}

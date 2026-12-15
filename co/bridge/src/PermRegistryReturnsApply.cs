@@ -11,7 +11,7 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                V(ReturnsApplyRead.KindName, "退货申请单", A("SA03250104", "SA03250201"),
+                V(PermModuleOptions.SA, ReturnsApplyRead.KindName, "退货申请单", A("SA03250104", "SA03250201"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
                     PermObj.B(PermObj.Inventory, "SA_ReturnsApplyDetail", "ID", "ID", "cInvCode"),

@@ -212,7 +212,7 @@ namespace U8Co
                 for (int i = 0; i < ask.Rule.Objs.Length; i++)
                 {
                     PermObj o = ask.Rule.Objs[i];
-                    if (ask.Perm.Controls(o.Obj) && !PermCheck.RowOk(ask.Perm, o, row))
+                    if (ask.Perm.Controls(o.Obj, o.Module ?? ask.Rule.Module) && !PermCheck.RowOk(ask.Perm, o, row))
                     {
                         throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
                     }

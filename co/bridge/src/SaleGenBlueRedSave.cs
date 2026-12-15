@@ -32,6 +32,8 @@ namespace U8Co
         internal const string BlueNewHeadSql = "select isnull(h.iDisp,0) as disp, "
             + "(select count(*) from DispatchList d where d.SBVID=h.SBVID) as made from SaleBillVouch h "
             + "where h.cSBVCode=? and h.cVouchType=? and h.bReturnFlag=1";
+        const string BlueIdByCodeSql = "select top 1 SBVID from SaleBillVouch "
+            + "where cSBVCode=? and isnull(bReturnFlag,0)=1 order by SBVID desc";
 
         static ApiResult BuildBlueRed(BlueJob job)
         {
@@ -122,6 +124,8 @@ namespace U8Co
             ClearAttrs(doms[0], row, RInvHeadClear, DomRows.Schema(doms[0]));
             ApplyFields(doms[0], row, job.Head, true);
             DomRows.Set(doms[0], row, "ddate", job.Date);
+            BlueCredit(job, doms[0], row);
+            SaleBank.Fill(job.Ctx.Conn, doms[0], row);
             SoSave.Stamp(job.Ctx, sys, doms[0], job.Want.Card);
             row = OneRow(doms[0]);
             DomRows.Set(doms[0], row, "sbvid", "");
@@ -187,7 +191,8 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 StockCall.AfterCheck(ctx, delegate(object conn) { RequireBlueRedSaved(conn, job, before); }, "红字发票 " + no);
-                int id = CoRows.AsId(args[3]);
+                int id = ResolveBlueRedId(ctx, args[3], doms[0], no);
+                SaleParity.EnforceAfter(ctx, "sale_invoice", id, "红字发票 " + no, false);
                 DocMark.Created(ctx.Conn, "sale_invoice", id, no);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
@@ -198,6 +203,30 @@ namespace U8Co
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 throw;
             }
+        }
+
+        // 红字发票主键：先认 Save 的 vNewID、再认 DOM 的 sbvid；仍为 0 时在同一事务里按单号查回，读不到就 409 回滚。
+        static int ResolveBlueRedId(WorkContext ctx, object rawId, object headDom, string no)
+        {
+            int id = CoRows.AsId(rawId);
+            if (id <= 0)
+            {
+                id = CoRows.AsId(SoDom.Attr(headDom, "sbvid"));
+            }
+            if (id > 0)
+            {
+                return id;
+            }
+            int found = 0;
+            StockCall.AfterCheck(ctx, delegate(object conn)
+            {
+                found = CoRows.AsId(Rows.Scalar(conn, BlueIdByCodeSql, new object[] { no }));
+                if (found <= 0)
+                {
+                    throw new BridgeException(409, "u8_rejected", "保存后未能读回红字发票主键，已回滚");
+                }
+            }, "红字发票 " + no);
+            return found;
         }
 
         // 加锁重读蓝字行后再核一次剩余（计划时的剩余可能已被并发红冲用掉）。

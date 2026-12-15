@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _qty, _text
 from u8co_api.co_models_mo_comps import check_line, check_mix, has_components
 from u8co_api.co_models_mo_subs import check_allocations
@@ -56,7 +57,7 @@ def _check_line(row: dict, seen: set[int]) -> None:
         return
     _only(row, _LINE_KEYS)
     _line_id(_get(row, "line_id"), seen)
-    if not any(value is not None for key, value in row.items() if key.lower() not in ("op", "line_id")):
+    if not any(value is not None for key, value in row.items() if key.lower() not in LINE_CONTROL_KEYS):
         raise ValueError("修改行至少再改一个字段")
     for key, limit in {**_LINE_TEXT, **_DEFINES}.items():
         _text(row, key, limit, required=False)

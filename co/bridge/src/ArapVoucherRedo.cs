@@ -9,13 +9,15 @@ namespace U8Co
     // 和按发票表体行的摘要（line_digests，同制单）；没给的沿用凭证现在的（每张发票的摘要、每行认得出的收入科目，ArapVoucherRedoKeep；
     // 认不出的行按 U8 科目设置、列进 reset_lines；没给摘要的行沿用认得出的按行摘要（不论给没给 line_digests），ArapVoucherRedoKeep.LineDigests，
     // 往来、税金行按制单的规则 ArapVoucherLineDigest.Of）。
-    // 数量取发票，不能手填。U8 客户端里手工改过的会被覆盖，hand_edited 只看 U8 客户端的修改痕迹。步骤：
+    // 数量取发票，不能手填。U8 客户端里手工改过的会被覆盖，hand_edited 只看 U8 客户端的修改痕迹。
+    // rebuild: true 按当前制单规则整张重拼（跳过沿用层，附单据数 = 发票张数，往来分录按来源发票合计核对），保留原凭证号、
+    // 日期、类别、制单人和外部业务号；正式提交须带预览的 expect.rows_hash 与 expect.after_hash。步骤：
     // (0) 上次重做在导入之后中断（凭证的来源列被导入器改掉）：先在单独的事务里补回（ArapVoucherRedoFix），预演时在本事务里补、
     //     随回滚撤销（needs_repair）；repair: true 只做这一步并返回凭证现状；
     // (1) 事务：带锁找凭证、只收销售发票生成的、凭证闸门（同取消制单的 ArapVoucherDrop.State，「修改」；登录年度；允许修改他人凭证；
-    //     拒绝的 409 在 detail 带只读视图）、读前像、比对 expect.rows_hash、按发票重拼（ArapVoucherPlan.Make，类别、日期、附单据数
-    //     沿用原凭证）、核对不变量（ArapVoucherRedoCheck）和导入后能否补回（ArapVoucherRedoNorm.Reproduces）；
-    //     预演在这里带前后对比停下（DryRun.StopWith），不调用导入；
+    //     拒绝的 409 在 detail 带只读视图）、读前像、比对 expect.rows_hash、按发票重拼（ArapVoucherPlan.Make，类别、日期沿用原凭证，
+    //     非 rebuild 另沿用附单据数）、核对不变量（ArapVoucherRedoCheck）、导入后能否补回（ArapVoucherRedoNorm.Reproduces）和
+    //     expect.after_hash（给定或 rebuild 正式提交时）；预演在这里带前后对比停下（DryRun.StopWith），不调用导入；
     // (2) 导入前复核（(1) 提交后锁已放开）：凭证键、凭证状态、行摘要都没变，否则 409；再 U8PzInsert.Transact 原号修改
     //     （proc=edit，自己提交），制单人沿用原凭证。复核到导入器自己读凭证之间仍有毫秒级的窗口（同取消制单的说明）；
     // (3) 事务：按 U8 制单的样子补回来源列（与制单同一段 ArapVoucherBack.PatchGl / Mark），核对，提交；
@@ -30,6 +32,7 @@ namespace U8Co
                 throw new BridgeException(500, "internal", "缺少 U8 登录");
             }
             VoucherRedoAsk ask = ArapVoucherRedoReq.Parse(ctx.Item.Body);
+            ArapVoucherRedoReq.CheckDry(ask, ctx.Item.DryRun);
             PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherRedoKey);
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
             bool repaired = ArapVoucherRedoFix.Repair(ctx, ask);
@@ -82,7 +85,7 @@ namespace U8Co
                 ArapVoucherRedoFix.Fix(ctx, work);
             }
             VoucherDropAsk drop = Drop(ask);
-            ArapVoucherRedoCheck.SaleOnly(conn, drop);
+            List<InvoiceSource> sources = ArapVoucherRedoCheck.SaleOnly(conn, drop);
             try
             {
                 Gate(ctx, work, drop);
@@ -92,7 +95,7 @@ namespace U8Co
                 throw ArapVoucherRedoView.Refused(ctx, work, rule, ex);
             }
             work.Date = work.Head.Date;
-            work.Docs = Docs(ctx, work, rule);
+            work.Docs = Docs(ctx, work, rule, ArapVoucherRedoCheck.IdsFromSources(sources));
             return work;
         }
 
@@ -120,10 +123,9 @@ namespace U8Co
 
         // 凭证引用的发票，逐张带锁读、过制单的单据闸门（已审核、本币、蓝字、非现结、登记期间未结账；cPZid 是本凭证的照常读），
         // 查数据权限。合并的凭证拒绝原因前加「发票 单号：」。
-        static List<VoucherDoc> Docs(WorkContext ctx, RedoWork work, PermRule rule)
+        static List<VoucherDoc> Docs(WorkContext ctx, RedoWork work, PermRule rule, List<int> ids)
         {
             object conn = ctx.Conn;
-            List<int> ids = ArapVoucherRedoCheck.InvoiceIds(conn, work.Ask.PzId);
             VoucherAsk ask = ArapVoucherRedoReq.ToAsk(work.Ask, ids, work.Key.Sign, work.Date);
             List<VoucherDoc> docs = new List<VoucherDoc>();
             foreach (int id in ids)
@@ -171,6 +173,16 @@ namespace U8Co
             }
             work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId);
             work.AfterHash = ArapVoucherRedoRows.Hash(work.After, work.Digits);
+            CheckAfterHash(work);
+        }
+
+        // rebuild 模式下确认按当前设置重拼出的分录与预览结果一致，防止预览与提交之间 U8 科目或存货设置变化。
+        internal static void CheckAfterHash(RedoWork work)
+        {
+            if (work.Ask != null && work.Ask.ExpectAfterHash != null && work.Ask.ExpectAfterHash != work.AfterHash)
+            {
+                throw ArapVoucherRedoView.StaleAfter(work.Hash, work.AfterHash);
+            }
         }
 
         // 按发票拼分录：收入科目 = 调用方给的 + 没给的沿用现在的（认不出的进 reset_lines）；摘要没给时每张发票沿用自己现在的；
@@ -186,6 +198,10 @@ namespace U8Co
                 ids.Add(doc.Id);
             }
             VoucherAsk ask = ArapVoucherRedoReq.ToAsk(work.Ask, ids, work.Key.Sign, work.Date);
+            if (work.Ask.Rebuild)
+            {
+                return RebuildPlan(conn, work, ask);
+            }
             ask.Income = ArapVoucherRedoKeep.Overrides(work.Ask.Income, work.Current, work.Pooled, work.Lines, work.Reset);
             Dictionary<int, string> recognized = ArapVoucherRedoKeep.CurrentDigests(work);
             List<string> wholes = ArapVoucherRedoKeep.Wholes(work, recognized);
@@ -204,6 +220,20 @@ namespace U8Co
             {
                 ArapVoucherRedoKeep.KeepRowDigests(work, plan);
             }
+            return plan;
+        }
+
+        // rebuild 模式：跳过沿用层，直接按当前制单规则重拼（仅用调用方给的 digest、income_accounts、line_digests，附单据数 = 发票张数），
+        // 保留原凭证的类别、日期、凭证号和外部业务号。
+        static VoucherPlan RebuildPlan(object conn, RedoWork work, VoucherAsk ask)
+        {
+            for (int i = 0; i < work.Docs.Count; i++)
+            {
+                work.Docs[i].Ask = ask;
+            }
+            VoucherPlan plan = ArapVoucherPlan.Make(conn, work.Docs, work.Date, work.Key.Year);
+            plan.Key = work.Key;
+            plan.PzId = work.Ask.PzId;
             return plan;
         }
 

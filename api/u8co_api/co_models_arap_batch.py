@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
-from typing import Literal
 
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_arap_proc import has_control
 from u8co_api.co_models_arap_voucher import CashItems
 from u8co_api.co_models_dry import DryRunFlag
@@ -89,7 +89,7 @@ def _printable(value: str, name: str) -> str:
 
 
 class CoArapProcCancelIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     cancel_no: str = Field(
         ...,
         pattern=_CANCEL_NO,
@@ -117,7 +117,7 @@ def _prefix(no: str) -> tuple[str, str]:
 
 
 class CoArapProcVoucherIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统和凭证的制单系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统和凭证的制单系统")
     cancel_nos: list[str] = Field(
         ...,
         min_length=1,
@@ -196,7 +196,7 @@ def _unique(values: list[str], name: str) -> list[str]:
 
 
 class CoArapExGainIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     currency: str = Field(..., min_length=1, max_length=20, description="外币名称，如 美元")
     rate: float | None = Field(
         None,
@@ -241,7 +241,7 @@ class CoArapExGainIn(CoAuth):
 
 
 class CoArapExGainCancelIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     cancel_nos: list[str] | None = Field(
         None,
         min_length=1,

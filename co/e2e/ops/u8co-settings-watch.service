@@ -1,0 +1,24 @@
+# 每日 U8 设置监视（co/e2e/settings_watch.py）。安装说明见 co/e2e/README.md「每日设置监视」。
+# 安装：复制到 ~/.config/systemd/user/，把 WorkingDirectory 改成本仓库的检出目录，然后
+#   systemctl --user daemon-reload && systemctl --user enable --now u8co-settings-watch.timer
+# 退出码：0 无变化或验证通过；1 验证未通过、出错或推送失败；2 配置不对、被业务时间拒绝或已有一次在运行。
+[Unit]
+Description=U8 设置监视：变化时同步测试通道并重跑销售用例
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/<仓库检出目录>
+Environment=U8CO_SETTINGS_WATCH_CONFIG=%h/.config/u8co/settings-watch.json
+# 用户管理器的 PATH 不含 ~/.local/bin（uv 通常装在这里），这里补上，与本机其他用户单元一致。
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env uv run --no-project --python 3.12 --with cryptography python -m co.e2e.settings_watch run
+# 一轮的总时长随通道条数和用例数变化（每条通道最多约 3 小时），所以不设启动超时；每个子步骤自己有超时。
+TimeoutStartSec=infinity
+# 停止时 SIGTERM 发给整个控制组（uv、Python 和正在跑的通道子命令），不依赖 uv 转发信号。Python 收到后先对当前通道
+# session close 还原再退出；还原用的 close 是新起的子进程，信号只发一次，不会被打断。
+# 最长等 1 小时（close 本身最多 30 分钟），之后才 SIGKILL。
+KillMode=control-group
+TimeoutStopSec=1h
+Nice=10

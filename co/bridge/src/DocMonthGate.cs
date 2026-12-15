@@ -7,7 +7,7 @@ namespace U8Co
     // 写入策略 sameMonth（跨月检查）：登录之后、处理函数之前（DispatchMore.Try 最先调用，所有写路由含旁路由、应收审核都经过）。
     // U8 的应收、存货期间按审核、记账时的登录日期取，登录日期（请求 date）与单据日期不在同一个月时按规则 warn 或 block。
     // 单据日期：请求体 head 里的表头日期（没给不判断，U8 用登录日期；给了但不是日期 400）；新增、生单之外的操作另按主键读
-    // 表头里存的日期（表、列来自 ListKinds），两个都要与登录日期同月（修改把日期改到别的月也拦）。
+    // 表头里存的日期（表、列来自 ListKinds），两个都要与登录日期同月（修改把日期改到别的月也拦；销售出库单带新日期时只比新日期，见 MovesDate）。
     // 制单 arap/voucher 按来源单据的类型、op voucher 判断每张单据；凭证重做 arap/voucher/redo 按凭证引用的销售发票、op voucher_redo。
     // 核销不是单据类型，不判断。block：409 cross_month（预演同样拒绝；4xx 不占幂等键、放掉台账 claimed）；
     // warn：照常执行，审计行 policy 记 cross_month_warn，另记一条审计事件。策略关闭或没有 sameMonth 段时什么都不做。
@@ -18,6 +18,8 @@ namespace U8Co
         public string Op;
         public List<int> Ids = new List<int>();
         public string PzId;
+        // 销售出库单复合修改连带的写入（ImpliedAsk）。
+        public bool Joint;
     }
 
     internal static class DocMonthGate
@@ -36,23 +38,90 @@ namespace U8Co
                 return;
             }
             WriteRequestInfo info = item.WriteInfo ?? WriteClass.Of(item);
-            DocMonthAsk ask = info == null ? null : AskOf(info, item);
             string login = DocMonthDates.Day(item.Date);
-            if (ask == null || login == null)
+            if (info == null || login == null)
             {
                 return;
             }
-            string mode = rules.Mode(item.Acc, ask.Type, ask.Op);
+            One(ctx, rules, AskOf(info, item), item.Body, login);
+            // 复合写入连带的写入（销售出库单复合修改、取消制单带 with_arap_unverify 的应收 / 应付弃审）各按自己的 type、op 再判一次。
+            foreach (KeyValuePair<WriteRequestInfo, Dictionary<string, object>> one in WriteImplied.Of(info, item.Body))
+            {
+                One(ctx, rules, ImpliedAsk(one.Key, one.Value), one.Value, login);
+            }
+        }
+
+        static void One(WorkContext ctx, SameMonthPolicy rules, DocMonthAsk ask, Dictionary<string, object> body, string login)
+        {
+            WorkItem item = ctx.Item;
+            string mode = ask == null ? "off" : rules.Mode(item.Acc, ask.Type, ask.Op);
             if (mode == "off")
             {
                 return;
             }
-            string head = DocMonthDates.HeadDate(item.Body, ask.Type);
-            Dictionary<string, object> hit = FirstOutside(ask, Docs(ctx, ask), head, login);
+            string head = DocMonthDates.HeadDate(body, ask.Type);
+            bool moves = MovesDate(ask, head) && (ask.Type == "dispatch" || FromDispatch(ctx.Conn, ask));
+            List<KeyValuePair<int, string>> docs = moves ? new List<KeyValuePair<int, string>>() : Docs(ctx, ask);
+            Dictionary<string, object> hit = FirstOutside(ask, docs, head, login);
             if (hit != null)
             {
                 Apply(item, mode, hit);
             }
+        }
+
+        // 纯判断（自检覆盖），调用处另要求出库单来源为发货单（FromDispatch）。销售出库单修改带新日期（及连带的弃审、审核）：同一事务里存的日期换成新日期、审核日期是登录日期，只比新日期与登录日期，
+        // 不再看存的旧日期（调用方按新日期登录把出库单挪到别的月时不拦；按旧日期登录、改到别的月仍拦）。复合修改连带的发货单变更带
+        // dispatch.ddate 时同理只比发货单新日期（原、新日期所在月份的销售管理结账由 StockEditSrc.TakeDispatchDate 查）。其他照旧两个都比。
+        internal static bool MovesDate(DocMonthAsk ask, string head)
+        {
+            if (ask == null || head == null)
+            {
+                return false;
+            }
+            if (ask.Type == "dispatch")
+            {
+                return ask.Joint && ask.Op == VoucherChange.Op;
+            }
+            return ask.Type == "sale_out" && ask.Op != "create" && ask.Op != "generate";
+        }
+
+        // 只放宽来源为发货单的出库单（改日期走 StockEditSrc.TakeDate，原、新月份的库存结账都查过）；来源库存的照旧两个都比。
+        static bool FromDispatch(object conn, DocMonthAsk ask)
+        {
+            if (ask.Ids.Count != 1)
+            {
+                return false;
+            }
+            string src = Rows.Scalar(conn, "select cSource from rdrecord32 where ID=?", new object[] { ask.Ids[0] });
+            return src != null && src.Trim() == "发货单";
+        }
+
+        // 连带写入的单据：请求体的 id（发货单变更是 dispatch.id，出库单审核是出库单本身），或取消制单连带弃审的 pz_id
+        // （按凭证来源发票查日期）；连带的发货单变更带 dispatch.ddate 时请求体另有 head {ddate}（SaleOutJointImplied）。
+        internal static DocMonthAsk ImpliedAsk(WriteRequestInfo info, Dictionary<string, object> body)
+        {
+            if (DocMonthDates.Meta(info.Type) == null)
+            {
+                return null;
+            }
+            DocMonthAsk ask = new DocMonthAsk();
+            ask.Type = info.Type;
+            ask.Op = info.Op;
+            ask.Joint = true;
+            int id = CoRows.AsId(Requests.Field(body, "id"));
+            if (id > 0)
+            {
+                ask.Ids.Add(id);
+            }
+            else
+            {
+                string pz = Requests.Field(body, "pz_id") as string;
+                if (!string.IsNullOrEmpty(pz))
+                {
+                    ask.PzId = pz;
+                }
+            }
+            return ask;
         }
 
         static SameMonthPolicy Rules()
@@ -99,7 +168,7 @@ namespace U8Co
         {
             if (ask.PzId != null)
             {
-                return DocMonthDates.RedoSources(ctx.Conn, ask.PzId);
+                return DocMonthDates.VoucherSources(ctx.Conn, ask.Type, ask.PzId);
             }
             List<KeyValuePair<int, string>> docs = new List<KeyValuePair<int, string>>();
             foreach (int id in ask.Ids)

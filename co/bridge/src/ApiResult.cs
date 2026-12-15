@@ -14,6 +14,10 @@ namespace U8Co
         public string Hint { get; private set; }
         // 4xx 的结构化补充（如存货核算拒绝时列出的存货），出现在错误体的 detail。
         public Dictionary<string, object> Detail { get; private set; }
+        // 组合写入错误定位与回滚标记（DESIGN §2）：仅组合写入错误设置，单路由始终为 null。
+        public int? ComposeStep { get; private set; }
+        public string ComposePath { get; private set; }
+        public bool? RolledBack { get; private set; }
 
         public BridgeException(int status, string code, string message)
             : base(message ?? "")
@@ -49,6 +53,14 @@ namespace U8Co
         public BridgeException WithDetail(Dictionary<string, object> detail)
         {
             Detail = detail;
+            return this;
+        }
+
+        public BridgeException WithCompose(int step, string path, bool? rolledBack)
+        {
+            ComposeStep = step;
+            ComposePath = path;
+            RolledBack = rolledBack;
             return this;
         }
 
@@ -155,6 +167,8 @@ namespace U8Co
         public string Code;
         public string AuditMessage;
         public Dictionary<string, object> Body;
+        // 组合写入确定已回滚时为 true（非组合或 504 未知均为 false），供幂等结算与配额释放识别。
+        public bool RolledBack;
 
         public static ApiResult Ok(Dictionary<string, object> body)
         {
@@ -178,23 +192,44 @@ namespace U8Co
                 body["message"] = shown ?? "";
             }
             AddDetail(body, ex);
+            AddCompose(body, ex);
             ApiResult result = new ApiResult();
             result.Status = ex.Status;
             result.Code = ex.Code;
             result.AuditMessage = ex.Message ?? "";
             result.Body = body;
+            result.RolledBack = ex.RolledBack.HasValue && ex.RolledBack.Value;
             return result;
         }
 
-        // field/hint 只给 4xx（401 除外），且非空时才写。
+        // field/detail 只给 4xx（401 除外，及 502 u8_fields_ignored）；503 仅 unavailable 可携带简短中文 hint（如「需先有一次 U8 登录」）。
         static void AddDetail(Dictionary<string, object> body, BridgeException ex)
         {
-            // 4xx（401 除外）带 field、hint、detail；档案已保存但 U8 没写某些列（502 u8_fields_ignored）也带 detail 列出这些列。
-            bool ignored = ex.Status == 502 && ex.Code == ArcInvSub.FieldsIgnored;
-            if (!ignored && (ex.Status < 400 || ex.Status >= 500 || ex.Status == 401))
+            if (ex.Status == 503)
             {
+                if (ex.Code == "unavailable" && !string.IsNullOrEmpty(ex.Hint))
+                {
+                    body["hint"] = ex.Hint;
+                }
                 return;
             }
+            if (CanCarryDetail(ex))
+            {
+                PutDetailFields(body, ex);
+            }
+        }
+
+        static bool CanCarryDetail(BridgeException ex)
+        {
+            if (ex.Status == 502 && ex.Code == ArcInvSub.FieldsIgnored)
+            {
+                return true;
+            }
+            return ex.Status >= 400 && ex.Status < 500 && ex.Status != 401;
+        }
+
+        static void PutDetailFields(Dictionary<string, object> body, BridgeException ex)
+        {
             if (!string.IsNullOrEmpty(ex.Field))
             {
                 body["field"] = ex.Field;
@@ -206,6 +241,22 @@ namespace U8Co
             if (ex.Detail != null && ex.Detail.Count > 0)
             {
                 body["detail"] = ex.Detail;
+            }
+        }
+
+        static void AddCompose(Dictionary<string, object> body, BridgeException ex)
+        {
+            if (ex.ComposeStep.HasValue)
+            {
+                body["step"] = ex.ComposeStep.Value;
+            }
+            if (!string.IsNullOrEmpty(ex.ComposePath))
+            {
+                body["path"] = ex.ComposePath;
+            }
+            if (ex.RolledBack.HasValue)
+            {
+                body["rolled_back"] = ex.RolledBack.Value;
             }
         }
     }

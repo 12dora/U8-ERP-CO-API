@@ -14,7 +14,7 @@ API 服务用 OIDC 令牌识别调用方，再用请求体里的 U8 操作员和
 
 ## 读写分级 {#access-levels}
 
-OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`、`write`、`mgmt`、`perm_evaluate`、`stats`。接口页上的 读 / 写 / 管理 徽章与它一致。
+OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`、`write`、`mgmt`、`perm_evaluate`、`stats`、`account_ops`。接口页上的 读 / 写 / 管理 徽章与它一致。
 
 | 权限 | 能调用 | 没有时 |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`
 | 经营管理权限（信任项的 `mgmt_claim` 声明为 `true`，或 `scope` 含 `mgmt_scope`） | 经营管理查询 `/v1/co/mgmt/*`，公司间对账、多账套汇总、合并试算 `reports/intercompany_match`、`reports/aggregate`、`reports/consolidation`。写权限不代替它 | 403 `mgmt_forbidden`「无权查询经营管理数据」 |
 | 信任项写了 `perm_evaluate: true`，且令牌有读或写权限 | `perm/evaluate`（查别的操作员的权限，见 [权限查询](../ref/system/perm.md)）。桥上另按 `permEvaluateOperators` 校验 | 403 `forbidden`「无权查询其他操作员的权限」，不访问桥 |
 | 信任项写了 `stats: true`，且令牌有读或写权限 | `stats/usage`、`stats/candidates`（见 [调用统计](../ref/system/stats.md)）。写权限、经营管理权限都不代替它 | 403 `forbidden`「无权查询调用统计」 |
+| 信任项写了 `account_ops: true`，且令牌有读或写权限 | `accounts/copy`、`accounts/refresh`、`accounts/delete`、`accounts/cleanup`、`accounts/adopt`、`accounts/list`、`accounts/jobs/{id}`（见 [测试账套维护](accounts.md)）。读、写、经营管理、调用统计权限均不能代替它 | 403 `forbidden`「无权执行账套维护操作」 |
 
 没登记读写级别的路由按写处理。配置了写入策略时，写路由还要过策略的放行规则、冻结和时段，见 [写入](writes.md)。
 

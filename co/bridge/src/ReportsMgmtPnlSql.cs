@@ -68,7 +68,7 @@ namespace U8Co
                 PermContext p = ReportsMgmtCashSql.ReadPerm(ctx);
                 if (p != null)
                 {
-                    PermSql.AppendCode(sql, ps, p, PermObj.Department, "d.cDepCode", false);
+                    PermSql.AppendObj(sql, ps, p, PermObj.H(PermObj.Department, "cDepCode").WithModule(PermModuleOptions.GL), "d");
                 }
             }
             sql.Append(" ORDER BY g.period, g.code").Append(DimOrder(m));
@@ -82,7 +82,7 @@ namespace U8Co
         {
             if (p != null)
             {
-                PermSql.AppendCode(sql, ps, p, PermObj.Department, "v.cdept_id", true);
+                PermSql.AppendObj(sql, ps, p, PermObj.Opt(PermObj.Department, "cdept_id").WithModule(PermModuleOptions.GL), "v");
             }
         }
 
@@ -92,7 +92,9 @@ namespace U8Co
         {
             if (p != null)
             {
-                PermSql.AppendItem(sql, ps, p, "v.citem_class", "v.citem_id", true);
+                PermObj item = PermObj.P("citem_class", "citem_id").WithModule(PermModuleOptions.GL);
+                item.Optional = true;
+                PermSql.AppendObj(sql, ps, p, item, "v");
             }
         }
 

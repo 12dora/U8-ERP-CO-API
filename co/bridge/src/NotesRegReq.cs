@@ -304,10 +304,10 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(NotesRegKey(false, "AR"), "应收票据登记", A("AR0504"), WriteoffObjs(PermObj.Customer)),
-                R(NotesRegKey(true, "AR"), "应收票据删除", A("AR2403"), WriteoffObjs(PermObj.Customer)),
-                R(NotesRegKey(false, "AP"), "应付票据登记", A("AP0504"), WriteoffObjs(PermObj.Vendor)),
-                R(NotesRegKey(true, "AP"), "应付票据删除", A("AP2403"), WriteoffObjs(PermObj.Vendor))
+                RM(PermModuleOptions.AR, NotesRegKey(false, "AR"), "应收票据登记", A("AR0504"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AR, NotesRegKey(true, "AR"), "应收票据删除", A("AR2403"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, NotesRegKey(false, "AP"), "应付票据登记", A("AP0504"), WriteoffObjs(PermObj.Vendor)),
+                RM(PermModuleOptions.AP, NotesRegKey(true, "AP"), "应付票据删除", A("AP2403"), WriteoffObjs(PermObj.Vendor))
             };
         }
     }

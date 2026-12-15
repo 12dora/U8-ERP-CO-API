@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.perm_module_opts import MOD_TAG, OPTION_MODULES, OPTION_NAMES
 from co.e2e.perm_oracle import CLASS_ARCHIVES, CLASS_TAG, CODE_SOURCES, COLUMN_TAG, ITEM, is_ident
 
 _BAD = re.compile(r"[\x00-\x1f\x7f]|\$\(")
@@ -23,14 +24,16 @@ def nlit(text: str) -> str:
 
 
 def lane_sql() -> str:
-    """S|<打开数据权限的对象>，G|<总账 bQryCtlSubj>（没有这行选项时 G 为空），
-    K|<按分类授权的对象>|<档案表上的分类列>（AA_AuthClassSet ↔ AA_AuthClassDic_Base，两张表都在时才读）。"""
+    """S|<打开数据权限的对象>，M|<模块>|<选项名>|<原值>（含总账 bQryCtlSubj），K|<按分类授权的对象>|<分类列>。"""
+    mods = ", ".join("N'" + m + "'" for m in OPTION_MODULES)
+    names = ", ".join("N'" + n + "'" for n in OPTION_NAMES)
     return (
         "SET NOCOUNT ON;\n"
         "SELECT N'ROW:S|' + x.o AS v FROM (SELECT DISTINCT LOWER(LTRIM(RTRIM(b.cBusObId))) AS o FROM AA_BusObject_base b\n"
         "  WHERE b.langid = N'zh-CN' AND b.iAuthType = 0 AND b.bAuthControl = 1) x;\n"
-        "SELECT N'ROW:G|' + ISNULL((SELECT TOP 1 LTRIM(RTRIM(CONVERT(nvarchar(20), i.cValue))) FROM AccInformation i\n"
-        "  WHERE i.cSysID = N'GL' AND i.cName = N'bQryCtlSubj'), N'') AS v;\n"
+        "SELECT N'ROW:" + MOD_TAG + "|' + UPPER(LTRIM(RTRIM(i.cSysID))) + N'|' + LTRIM(RTRIM(i.cName)) + N'|'\n"
+        "  + REPLACE(LTRIM(RTRIM(CONVERT(nvarchar(50), ISNULL(i.cValue, N'')))), N'|', N'/') AS v\n"
+        "FROM AccInformation i WHERE i.cSysID IN (" + mods + ") AND i.cName IN (" + names + ");\n"
         "IF OBJECT_ID(N'AA_AuthClassSet') IS NOT NULL AND OBJECT_ID(N'AA_AuthClassDic_Base') IS NOT NULL\n"
         "  SELECT DISTINCT N'ROW:" + CLASS_TAG + "|' + LOWER(LTRIM(RTRIM(s.cBusObId))) + N'|'"
         " + REPLACE(LTRIM(RTRIM(ISNULL(d.cBusObCCode, N''))), N'|', N'/') AS v\n"

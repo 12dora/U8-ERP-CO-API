@@ -1,9 +1,15 @@
 """红字销售发票参照退货单或红冲蓝字发票生单的专用校验。与桥 SaleGen.RedInvoice / BlueRedInvoice 一致。
 
-type=sale_invoice、source_type=sale_return，id 是已审核的退货单（红字发货单）DLID。表头可省略，只收 cVouchType
-（26 专票 / 27 普票，省略时取原蓝字发票类型，没有则 26）、dDate（yyyy-MM-dd）、cMemo、cDefine1–16。
-lines 可省略（全部有剩余的退货行按剩余数量生成）；给了就是 1 到 200 行，每行 source_line_id（退货单行 iDLsID）、
-正数 quantity（桥写负数，不超过 |退货数量| − |累计开票数量|），另可带 cMemo、cDefine22–37。
+type=sale_invoice、source_type=sale_return：
+- 单张给 id（已审核、已开票退货 bneedbill=1 的退货单 DLID）+ 可选 lines（省略表示整张按剩余生成）；
+- 多张同客户退货单合开给 sources=[{id: 退货单 DLID, lines: [...]}, ...]（与 id、lines 互斥）。
+- 表头可省略，收 cVouchType（26 专票 / 27 普票，省略时取原蓝字发票类型，没有则 26）、dDate（yyyy-MM-dd）、
+  cMemo、cDefine1–16、表头扩展自定义项 chdefine1–99。
+- 表体每行 source_line_id（退货单行 iDLsID）、正数 quantity（由桥写负数，不超过 |退货数量| − |累计开票数量|），
+  另可带 cMemo、cDefine22–37、表体扩展自定义项 cbdefine1–99（不收 isum）。
+
+type=sale_invoice、source_type=sale_invoice（红冲蓝字发票）：
+- 仅单张 id + 可选 lines，不收 chdefineN、cbdefineN、isum。
 """
 
 from __future__ import annotations
@@ -11,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 
+from u8co_api.co_sale_pins import check_invoice_head_pins, check_line_extra_pins, is_extra_define
 
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12
@@ -35,7 +42,9 @@ def _lowered(row: dict) -> dict:
     return found
 
 
-def _head_field(low: str, value: object) -> None:
+def _head_field(low: str, value: object, allow_extra: bool) -> None:
+    if allow_extra and is_extra_define(low, "h"):
+        return
     if low == "cvouchtype":
         if value not in ("26", "27", 26, 27) or type(value) is bool:
             raise ValueError("cVouchType 只能是 26 或 27")
@@ -49,10 +58,20 @@ def _head_field(low: str, value: object) -> None:
         raise ValueError("不能设置字段 " + low)
 
 
-def _line(row: dict, seen: set[int]) -> None:
+def _check_head(head: dict | None, allow_extra: bool) -> None:
+    if allow_extra:
+        check_invoice_head_pins(head)
+    for low, value in _lowered(head or {}).items():
+        _head_field(low, value, allow_extra)
+
+
+def _line(row: dict, seen: set[int], allow_extra: bool, at: str) -> None:
+    if allow_extra:
+        check_line_extra_pins(row, at)
     found = _lowered(row)
     for key in found:
-        if key not in _LINE_KEYS and not _define(key, 22, 37):
+        ok = key in _LINE_KEYS or _define(key, 22, 37) or (allow_extra and is_extra_define(key, "b"))
+        if not ok:
             raise ValueError("不能设置字段 " + key)
     raw = found.get("source_line_id")
     if type(raw) is not int or raw < 1 or raw > _ID_MAX:
@@ -65,14 +84,22 @@ def _line(row: dict, seen: set[int]) -> None:
         raise ValueError("数量无效")
 
 
-def check_red_sale_invoice(head: dict | None, lines: list[dict] | None) -> None:
-    """表头白名单；lines 省略表示整单，给了就不能是空列表。"""
-    for low, value in _lowered(head or {}).items():
-        _head_field(low, value)
+def check_red_sale_invoice(head: dict | None, lines: list[dict] | None, allow_extra: bool = False) -> None:
+    """表头白名单；lines 省略表示整单，给了就不能是空列表。参照退货单时 allow_extra=True 放行 chdefineN / cbdefineN。"""
+    _check_head(head, allow_extra)
     if lines is None:
         return
     if not lines:
         raise ValueError("lines 不能是空列表；整单生成请省略 lines")
     seen: set[int] = set()
-    for row in lines:
-        _line(row, seen)
+    for index, row in enumerate(lines):
+        _line(row, seen, allow_extra, f"lines.{index}")
+
+
+def check_red_sale_sources(head: dict | None, sources: list) -> None:
+    """多张退货单合开红字销售发票（source_type=sale_return + sources）：正数 quantity，收 chdefineN / cbdefineN，不收 isum。"""
+    _check_head(head, True)
+    seen: set[int] = set()
+    for s_idx, one in enumerate(sources):
+        for l_idx, row in enumerate(one.lines):
+            _line(row, seen, True, f"sources.{s_idx}.lines.{l_idx}")

@@ -164,6 +164,12 @@ namespace U8Co
         // whole：销售出库没带 lines，按整张发货单生成，不读明细。
         public static object[] GenerateLines(Dictionary<string, object> body, VoucherKind kind, bool whole)
         {
+            return GenerateLines(body, kind, whole, false);
+        }
+
+        // allowNegative：蓝字销售发票参照发货单允许并入已开票退货单行（负数量，SaleGenInvPlan 按来源行核对符号）。
+        public static object[] GenerateLines(Dictionary<string, object> body, VoucherKind kind, bool whole, bool allowNegative)
+        {
             if (whole)
             {
                 return new object[0];
@@ -173,7 +179,7 @@ namespace U8Co
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < list.Count; i++)
             {
-                lines[i] = OneGenerate(list[i], kind, seen, FieldPath.Item("lines", i));
+                lines[i] = OneGenerate(list[i], kind, seen, FieldPath.Item("lines", i), allowNegative);
             }
             return lines;
         }
@@ -264,7 +270,8 @@ namespace U8Co
             return row;
         }
 
-        static Dictionary<string, object> OneGenerate(object raw, VoucherKind kind, HashSet<int> seen, string at)
+        static Dictionary<string, object> OneGenerate(
+            object raw, VoucherKind kind, HashSet<int> seen, string at, bool allowNegative)
         {
             Dictionary<string, object> row = AsRow(raw, at);
             if (!row.ContainsKey("source_line_id"))
@@ -282,7 +289,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField(FieldPath.Join(at, "quantity"), "缺少 quantity");
             }
-            RequireQty(row["quantity"], FieldPath.Join(at, "quantity"));
+            RequireQty(row["quantity"], FieldPath.Join(at, "quantity"), allowNegative);
             CheckMap(kind, Except(row, "source_line_id", "quantity"), at);
             return row;
         }
@@ -368,16 +375,23 @@ namespace U8Co
 
         const decimal QtyMax = 1000000000000m;
 
-        static void RequireQty(object value, string field)
+        static void RequireQty(object value, string field, bool allowNegative)
         {
             decimal qty;
-            if (!TryQty(value, out qty) || qty <= 0 || qty > QtyMax)
+            if (!TryQty(value, out qty) || qty == 0m || Math.Abs(qty) > QtyMax)
+            {
+                string msg = allowNegative
+                    ? "quantity 必须是非 0 且绝对值不超过 1000000000000 的数"
+                    : "quantity 必须是大于 0 且不超过 1000000000000 的数";
+                throw BridgeException.BadField(field, msg);
+            }
+            if (!allowNegative && qty < 0m)
             {
                 throw BridgeException.BadField(field, "quantity 必须是大于 0 且不超过 1000000000000 的数");
             }
         }
 
-        static bool TryQty(object value, out decimal qty)
+        internal static bool TryQty(object value, out decimal qty)
         {
             qty = 0;
             try

@@ -5,6 +5,7 @@
   "taxInvoiceNoFields": { "998": "cDefine14" },
   "testAccounts": [],
   "enableReplicatedWrites": false,
+  "allowMixedReturnInvoices": false,
   "allowedClients": ["192.0.2.20"],
   "u8Home": "C:\\U8SOFT",
   "staWorkers": 4,
@@ -34,5 +35,24 @@
     "scarcePacks": ["HK"],
     "readonlyVerifiedFamilies": ["IARep.ClsWtInfo", "SaleReport.ClsReportDaoConsignment", "U8CAReport.clsRptMxFin", "U8MReportShow.clsDataAccess"],
     "debugWhere": false
+  },
+  "accountOps": {
+    "enabled": false,
+    "targets": "801-803",
+    "protect": ["801"],
+    "dataRoot": "D:\\U8Lanes",
+    "backupRoot": "D:\\U8Backups\\account-ops",
+    "accPath": "D:\\U8Lanes",
+    "namePrefix": "【测试】",
+    "nameTemplate": "{prefix}{target} {sourceName}",
+    "keepOperators": ["op001"],
+    "excludeOperators": [],
+    "systemBackup": false,
+    "secretFile": "account-ops.hex",
+    "minDataDriveFreeGb": 15,
+    "minBackupDriveFreeGb": 5,
+    "lockTimeoutMs": 5000,
+    "holdAuthBatchSize": 2000,
+    "txnRetries": 3
   }
 }

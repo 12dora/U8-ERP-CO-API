@@ -18,17 +18,49 @@ def open_env(ctx: Run, client: U8CoClient, operator: Operator, today: str, audit
     return Env(ctx, client, operator, today, operator.year, audit_since)
 
 
+def _wrap_compose(ctx: Run, client: U8CoClient, env_box: list[Env]):
+    """开启组合模式时从桥 meta 读一次登记表并包装客户端；关闭时原样返回客户端。"""
+    if not getattr(ctx, "compose_mode", ""):
+        return client
+    from co.e2e.compose_checksum import DEFAULT_ROW_CAP
+    from co.e2e.compose_mode import ComposeClient, build_sql_exec
+    from co.e2e.compose_registry import ComposeRegistry
+
+    registry = ComposeRegistry.from_meta(client.meta())
+    negative = getattr(ctx, "compose_mode", "") == "negative"
+    sql_exec = build_sql_exec(lambda: env_box[0]) if negative else None
+    cap = getattr(ctx, "compose_row_cap", None)
+    row_cap = cap if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0 else DEFAULT_ROW_CAP
+    return ComposeClient(client, registry, negative=negative, sql_exec=sql_exec, row_cap=row_cap)
+
+
+def _record_compose_verdict(ctx: Run, client: object) -> None:
+    if not getattr(ctx, "compose_mode", "") or not hasattr(client, "build_report"):
+        return
+    from co.e2e.compose_report import compose_verdict_problems
+
+    ctx.compose_report = client.build_report()
+    for problem in compose_verdict_problems(ctx.compose_report):
+        ctx.fail(problem)
+
+
 def run_suite(ctx: Run, today: str, started: str, audit_since: str) -> None:
     operator = load_operator(Path(conf().operator_file))
     ctx.needles.append(operator.password)
-    client = U8CoClient(conf().bridge_url, ctx.secret, timeout=90)
-    before = read_login_counters(client)
+    raw_client = U8CoClient(conf().bridge_url, ctx.secret, timeout=90)
+    before = read_login_counters(raw_client)
+    env_box: list[Env] = []
+    client: object = raw_client
     try:
+        client = _wrap_compose(ctx, raw_client, env_box)
+        env = open_env(ctx, client, operator, today, audit_since)  # type: ignore[arg-type]
+        env_box.append(env)
         # ctx.jobs 为 1 时串行；大于 1 时资源不冲突的用例同时跑（casespec/sched.py）。
-        run_selected(open_env(ctx, client, operator, today, audit_since), ctx.case_names, ctx.jobs)
+        run_selected(env, ctx.case_names, ctx.jobs)
     finally:
-        # 用例阶段异常也要记下登录计数，报告照样写出。
-        ctx.bridge_logins = login_delta(before, read_login_counters(client))
+        # 用例阶段异常也要记下登录计数和组合模式统计，报告照样写出。
+        ctx.bridge_logins = login_delta(before, read_login_counters(raw_client))
+        _record_compose_verdict(ctx, client)
     rows = rows_since(pull_audit(ctx, today.replace("-", "")), audit_since)
     note_logins(ctx, operator, started, rows)
 

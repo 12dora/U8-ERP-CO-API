@@ -1,5 +1,5 @@
 """只读例外 type=vouchers 的登记表（readonly_voucher_ops）：create / update / close / verify / generate / delete
-按 (op, voucher) 一对一放行。delete 有销售订单、发货单、销售出库单（含预演），销售发票等其它单据的删除仍拒绝。
+按 (op, voucher) 一对一放行。delete 有销售订单、发货单、销售出库单、销售发票（含预演），采购订单等其它单据的删除仍拒绝。
 update 有销售订单、发货单、销售出库单（含预演），互不连带。
 销售发票：verify 只是复核（不含应收审核 arap_*），generate 只认参照发货单（含多来源 sources），不连带放行发货单那一对。
 销售出库单：generate 只认参照发货单，参照退货单的红字出库不放行；update、verify（审核与弃审）、delete 各自开放。
@@ -51,6 +51,8 @@ _PAIRS = (
     ("verify", "sale_out", {"action": "unverify"}),
     ("delete", "sale_out", {}),
     ("delete", "sale_out", {"dry_run": True}),
+    ("delete", "sale_invoice", {}),
+    ("delete", "sale_invoice", {"dry_run": True}),
 )
 
 
@@ -78,10 +80,11 @@ def test_registry_holds_the_open_pairs_and_the_fixed_ops() -> None:
         "update": (("sale_order", "dispatch", "sale_out"), False),
         "close": (("sale_order",), False),
         "verify": (("sale_order", "dispatch", "sale_invoice", "sale_out", "other_out"), False),
-        "arap_verify": (("sale_invoice",), False),
+        "arap_verify": (("sale_invoice", "purchase_invoice"), False),
+        "arap_unverify": (("sale_invoice", "purchase_invoice"), False),
         "generate": (("dispatch", "sale_invoice", "sale_out"), False),
         "generate_return": (("sale_out",), False),
-        "delete": (("sale_order", "dispatch", "sale_out"), False),
+        "delete": (("sale_order", "dispatch", "sale_out", "sale_invoice"), False),
         "change": (("sale_order", "dispatch", "purchase_order"), False),
     }
     assert VOUCHER_OPS["generate"].source_of("dispatch") == "sale_order"
@@ -129,7 +132,7 @@ def test_missing_voucher_stops_the_process(op: str) -> None:
         ("create", ["sale_order"]),
         ("head_fix", "sale_order"),
         ("so_defines", "dispatch"),
-        ("delete", "sale_invoice"),
+        ("delete", "sale_return"),
         ("delete", "purchase_order"),
         ("delete", "Dispatch"),
     ),
@@ -278,7 +281,7 @@ def test_sale_invoice_generate_needs_the_dispatch_source() -> None:
 def test_forged_op_does_not_widen_a_rule() -> None:
     # 直接构造的规则：未登记的 op、缺 voucher、voucher 不在该行里一律不放行。
     forged_pairs = (
-        ("delete", "sale_invoice"),
+        ("delete", "purchase_order"),
         ("delete", None),
         ("create", None),
         ("create", "dispatch"),
@@ -373,7 +376,7 @@ def test_delete_rules_admit_sale_order_and_dispatch_delete_and_their_dry_run() -
 def test_delete_rule_refuses_other_types_operators_and_routes() -> None:
     fake = DryBridge()
     client = _gated(fake, read_only_exceptions=_rule("delete", "sale_order"))
-    # 销售发票不在登记表里；发货单在登记表里但没配置；其它操作员不放行；预演同样拒绝。
+    # 销售发票、发货单在登记表里但没配置；其它操作员不放行；预演同样拒绝。
     for kind in ("sale_invoice", "dispatch"):
         body = _login(operator="op009", type=kind, id=1)
         _refused(client.post("/v1/co/vouchers/delete", json=body))

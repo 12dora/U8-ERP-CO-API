@@ -219,9 +219,9 @@ namespace U8Co
                 ro, "只能用于");
             ExpectError("roex3 op update no voucher", VoucherRule("update", null), ro, "必须给出");
             ExpectError("roex3 op delete no voucher", VoucherRule("delete", null), ro, "必须给出");
-            Dictionary<string, object> delInv = VoucherRule("delete", null);
-            delInv["voucher"] = "sale_invoice";
-            ExpectError("roex3 op delete sale_invoice", delInv, ro, "目前只允许");
+            Dictionary<string, object> delPo = VoucherRule("delete", null);
+            delPo["voucher"] = "purchase_order";
+            ExpectError("roex3 op delete purchase_order", delPo, ro, "目前只允许");
             ExpectError("roex3 op lock", VoucherRule("lock", null), ro, VoucherHeadFix.Op);
             ExpectError("roex3 op archives op", VoucherRule(ArcCusAddr.Op, null), ro, VoucherHeadFix.Op);
             ExpectError("roex3 op create no voucher", VoucherRule("create", null), ro, "必须给出");
@@ -253,7 +253,7 @@ namespace U8Co
             CheckVoucherDelete();
         }
 
-        // vouchers/delete：配了 (delete, sale_order) 与 (delete, dispatch) 时两者都放行；销售发票、没配的单据类型、
+        // vouchers/delete：配了 (delete, sale_order) 与 (delete, dispatch) 时两者都放行；没配的单据类型（含销售发票）、
         // 档案删除、别的操作员仍拒绝。
         static void CheckVoucherDelete()
         {

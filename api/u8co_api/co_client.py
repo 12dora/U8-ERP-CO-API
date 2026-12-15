@@ -27,6 +27,8 @@ OPENINGS_POST = "/v1/openings/post"
 # 通用报表运行：桥的时间预算缺省 60 秒，另有登录和排队，读取超时不低于 UAP_RUN_TIMEOUT。
 UAP_RUN = "/v1/reports/uap/run"
 UAP_RUN_TIMEOUT = 150.0
+# 账套维护同步预演：需暂存约万行 UA_HoldAuth 并在单事务内回滚，读取超时不低于 ACCOUNT_DRY_RUN_TIMEOUT。
+ACCOUNT_DRY_RUN_TIMEOUT = 300.0
 # 分流桥健康探测的读取超时（秒）。缺省桥的健康检查仍用 U8CO_BRIDGE_TIMEOUT。
 PROBE_READ_TIMEOUT = 8.0
 # 后台刷新 /healthz 的 bridge 字段时探测缺省桥的超时（秒，建连和读取各自不超过它）。
@@ -47,6 +49,11 @@ class CoBridge:
         self._timeout = timeout
         self._long_timeout = max(long_timeout, timeout)
         self._k_mac, self._k_enc = derive_keys(secret_hex)
+        self._k_acct_mac: bytes | None = None
+
+    def set_account_ops_secret(self, secret_hex: str) -> None:
+        """为 /v1/accounts/* 维护路由设置独立 HMAC 密钥（对应桥 accountOps.secretFile）。"""
+        self._k_acct_mac = derive_keys(secret_hex)[0] if secret_hex else None
 
     def health(self) -> dict[str, Any]:
         return self._health(None)
@@ -71,6 +78,42 @@ class CoBridge:
     def compat_status(self, detail: bool = False) -> dict[str, Any]:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
         return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}), signed=True)
+
+    def account_post(self, suffix: str, payload: dict[str, Any]) -> dict[str, Any]:
+        # 测试账套维护写路由：必须使用专用 accountOps 密钥签名，不带 U8 操作员口令；同步预演放大读超时避免超时占锁。
+        timeout = max(self._timeout, ACCOUNT_DRY_RUN_TIMEOUT) if payload.get("dry_run") is True else self._timeout
+        return self._account_roundtrip("POST", suffix, body_bytes(payload), timeout=timeout)
+
+    def account_get(self, suffix: str) -> dict[str, Any]:
+        # 测试账套维护只读路由（列表、任务状态）：GET + 专用 accountOps 密钥签名，不传口令。
+        return self._account_roundtrip("GET", suffix, None, timeout=self._timeout)
+
+    def _account_roundtrip(self, method: str, suffix: str, body: bytes | None, timeout: float) -> dict[str, Any]:
+        if self._k_acct_mac is None:
+            err = unavailable("账套维护专用桥签名密钥未配置")
+            err.hint = "未配置 U8CO_ACCOUNT_OPS_SECRET_FILE"
+            raise err
+        path = "/u8co" + (suffix if suffix.startswith("/") else "/" + suffix)
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        headers.update(auth_headers(self._k_acct_mac, fresh_signed(method, path, body or b"")))
+        status, raw, *extra = self._send(method, path, body, headers, timeout)
+        return _finish(status, raw, *extra)
+
+    def settings_fingerprint(self, acc: str, query: dict[str, Any] | None = None) -> dict[str, Any]:
+        # 账套设置指纹：GET + HMAC 签名覆盖含查询串的 RawUrl，不传口令、不登录 U8。
+        pairs: list[tuple[str, str]] = [("acc", acc)]
+        if query and query.get("detail"):
+            pairs.append(("detail", "1"))
+            if query.get("part"):
+                pairs.append(("part", str(query["part"])))
+            if query.get("offset") is not None:
+                pairs.append(("offset", str(query["offset"])))
+            if query.get("limit") is not None:
+                pairs.append(("limit", str(query["limit"])))
+        qs = urllib.parse.urlencode(pairs)
+        return self._roundtrip("GET", f"/v1/meta/settings_fingerprint?{qs}", None, signed=True)
 
     def health_status(self, timeout: float = HEALTH_WATCH_TIMEOUT) -> int | None:
         """未签名的 GET /u8co/v1/health 的 HTTP 状态码；连不上、超时或中断为 None。
@@ -121,7 +164,7 @@ class CoBridge:
         if signed:
             headers.update(auth_headers(self._k_mac, fresh_signed(method, path, body or b"")))
         status, raw, *extra = self._send(method, path, body, headers, timeout or self._timeout)
-        return _finish(status, raw, *extra)
+        return _finish(status, raw, *extra, bridge_path=suffix)
 
     def _send(
         self, method: str, path: str, body: bytes | None, headers: dict[str, str], timeout: float
@@ -147,7 +190,10 @@ class CoBridge:
 def build_bridge(settings: Settings) -> CoBridge | None:
     if not settings.enabled or not settings.configured:
         return None
-    return CoBridge(settings.bridge_url, settings.bridge_secret, settings.bridge_timeout, settings.bridge_long_timeout)
+    bridge = CoBridge(settings.bridge_url, settings.bridge_secret, settings.bridge_timeout, settings.bridge_long_timeout)
+    if settings.account_ops_secret:
+        bridge.set_account_ops_secret(settings.account_ops_secret)
+    return bridge
 
 
 DEFAULT_ROUTE = "default"
@@ -238,11 +284,11 @@ def _sealed(payload: dict, password_enc: str) -> dict[str, object]:
     return sealed
 
 
-def _finish(status: int, raw: bytes, retry_header: str | None = None) -> dict[str, Any]:
+def _finish(status: int, raw: bytes, retry_header: str | None = None, *, bridge_path: str | None = None) -> dict[str, Any]:
     parsed = _object(status, raw)
     if parsed is not None and status == 200 and parsed.get("ok") is True:
         return parsed
-    raise to_api_error(status, parsed, retry_header)
+    raise to_api_error(status, parsed, retry_header, bridge_path=bridge_path)
 
 
 def _object(status: int, raw: bytes) -> dict[str, Any] | None:

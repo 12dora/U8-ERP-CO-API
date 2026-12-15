@@ -54,6 +54,8 @@ if ($snaps.Count -gt 0) {
     if ($snaps -contains $text) { throw ('旧配置的快照 ' + $text + ' 还在，先还原或人工处理，不覆盖脚本和配置') }
   }
 }
+# 新通道没有旧 e2e.json 时最后一条是找不到任务的 Get-ScheduledTask（静默失败，$? 为假），会被当成脚本失败；这里无输出地收尾。
+$null = $true
 """
 
 

@@ -59,7 +59,10 @@ def test_routes_json_entries_are_well_formed_and_sorted() -> None:
 
 def test_catalog_generator_matches_the_registered_routes() -> None:
     assert {(item["route"], item["access"]) for item in catalog()} == _registered()
-    assert {"health", "meta", "archives/resolve", "idempotency/get"} <= {item["route"] for item in catalog()}
+    assert {"health", "meta", "archives/resolve", "idempotency/get", "transactions"} <= {
+        item["route"] for item in catalog()
+    }
+    assert ("transactions", "write") in {(item["route"], item["access"]) for item in _bundled()}
 
 
 def test_fanout_routes_are_registered_but_not_in_the_mcp_catalog() -> None:
@@ -70,8 +73,19 @@ def test_fanout_routes_are_registered_but_not_in_the_mcp_catalog() -> None:
         "intercompany/generate_buyer",
     }
     # 经营管理路由（mgmt/*）同样按账套多次调桥，由 MCP 的专门工具提供。
-    # perm/evaluate、调用统计 stats/*（读、写以外的级别）同样不进目录。
-    other = {"perm/evaluate", "stats/usage", "stats/candidates"}
+    # perm/evaluate、调用统计 stats/*、测试账套维护 accounts/*（读、写以外的级别）同样不进目录。
+    other = {
+        "perm/evaluate",
+        "stats/usage",
+        "stats/candidates",
+        "accounts/copy",
+        "accounts/refresh",
+        "accounts/delete",
+        "accounts/cleanup",
+        "accounts/adopt",
+        "accounts/list",
+        "accounts/jobs/{id}",
+    }
     assert {route for route in mcp_excluded() if not route.startswith("mgmt/")} == fanout | other
     assert {"mgmt/meta", "mgmt/pnl"} <= mcp_excluded()
     assert fanout <= {route for route, _access in _registered(with_fanout=True)}

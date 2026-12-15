@@ -36,6 +36,8 @@ namespace U8Co
         public string Policy;
         // 只读例外命中的种类：operator / caller（ReadOnlyGate）；没命中为空，审计行不写 read_only_match。
         public string ReadOnlyMatch;
+        // 组合写入的步骤审计摘要（[{path, type, op, status, ms}]）；非组合请求为 null，审计行不写 steps。
+        public List<object> ComposeSteps;
     }
 
     internal static class AuditLog
@@ -81,14 +83,15 @@ namespace U8Co
             row["id"] = draft.HasId ? (object)draft.Id : null;
             row["action"] = Text(draft.Action);
             row["outcome"] = Text(outcome);
-            row["message"] = Scrub(message, secret, cfg.SqlPassword);
+            string maintSecret = cfg.AccountOps != null ? cfg.AccountOps.SecretHex : null;
+            row["message"] = Scrub(message, secret, cfg.SqlPassword, maintSecret);
             row["duration_ms"] = duration;
             row["trancount_before"] = Text(draft.TranBefore);
             row["trancount_after"] = Text(draft.TranAfter);
             row["type"] = Text(draft.TypeName);
             row["route"] = Text(draft.Route);
-            row["detail"] = Scrub(draft.Detail, secret, cfg.SqlPassword);
-            row["caller"] = Scrub(draft.Caller, secret, cfg.SqlPassword);
+            row["detail"] = Scrub(draft.Detail, secret, cfg.SqlPassword, maintSecret);
+            row["caller"] = Scrub(draft.Caller, secret, cfg.SqlPassword, maintSecret);
             row["op"] = Text(draft.Op);
             row["policy"] = Text(draft.Policy);
             if (!string.IsNullOrEmpty(draft.ReadOnlyMatch))
@@ -98,6 +101,10 @@ namespace U8Co
             if (!string.IsNullOrEmpty(draft.DryRun))
             {
                 row["dry_run"] = draft.DryRun;
+            }
+            if (draft.ComposeSteps != null)
+            {
+                row["steps"] = draft.ComposeSteps;
             }
             return row;
         }
@@ -157,27 +164,27 @@ namespace U8Co
             }
         }
 
-        // 口令和签名不在字段里。这里再擦一遍，防止 OLE DB 把连接串写进异常文本。
-        static string Scrub(string text, string secret, string sqlPassword)
+        // 口令和签名不在字段里。这里再擦一遍，防止 OLE DB / SqlClient 把连接串或密钥写进异常文本。
+        static string Scrub(string text, string secret, string sqlPassword, string maintSecret)
         {
             if (text == null)
             {
                 return "";
             }
-            if (secret != null && secret.Length > 0)
-            {
-                text = text.Replace(secret, "***");
-            }
-            if (sqlPassword != null && sqlPassword.Length > 0)
-            {
-                text = text.Replace(sqlPassword, "***");
-            }
+            text = Mask(text, secret);
+            text = Mask(text, sqlPassword);
+            text = Mask(text, maintSecret);
             text = Regex.Replace(text, "(?i)(Password|Pwd)\\s*=\\s*[^;\\r\\n]*", "$1=***");
             if (text.Length > MessageLimit)
             {
                 return text.Substring(0, MessageLimit);
             }
             return text;
+        }
+
+        static string Mask(string text, string secret)
+        {
+            return string.IsNullOrEmpty(secret) ? text : text.Replace(secret, "***");
         }
     }
 }

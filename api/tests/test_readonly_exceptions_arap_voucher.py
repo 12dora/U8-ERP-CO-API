@@ -81,6 +81,7 @@ def test_writeoff_still_rejects_invoices() -> None:
 def test_single_and_merge_are_admitted() -> None:
     rules = _rule()
     assert match_of(rules, "co:arap/voucher", _single(), _APP) == "caller"
+    assert match_of(rules, "co:arap/voucher", _single(no=21), _APP) == "caller"
     assert match_of(rules, "co:arap/voucher", _merge(), _APP) == "caller"
     assert match_of(rules, "co:arap/voucher", _single(dry_run=True), _APP) == "caller"
     assert match_of(rules, "co:arap/voucher", _single(dry_run=True, with_arap_verify=False), _APP) == "caller"
@@ -160,10 +161,12 @@ def test_with_arap_verify_refused_when_arap_verify_is_elsewhere() -> None:
 
 
 def test_with_arap_verify_refused_for_other_kinds() -> None:
-    # arap_verify 只登记销售发票：采购发票的模拟审核没有可配的例外；混入别的类型的合并制单本身就不命中。
+    # 销售发票的 arap_verify 规则不放行采购发票的模拟审核；补上采购发票的 arap_verify 规则才放行；混入别的类型的合并制单本身就不命中。
     rules = _rules(_voucher_row(), _voucher_row(kind="purchase_invoice"), _verify_row())
     assert match_of(rules, "co:arap/voucher", _single("purchase_invoice"), _APP) == "caller"
     assert allows(rules, "co:arap/voucher", _single("purchase_invoice", **_VERIFY_FIRST), _APP) is False
+    pu_rules = _rules(_voucher_row(kind="purchase_invoice"), _verify_row(kind="purchase_invoice"))
+    assert match_of(pu_rules, "co:arap/voucher", _single("purchase_invoice", **_VERIFY_FIRST), _APP) == "caller"
     mixed = {**_merge(_INV, "purchase_invoice"), **_VERIFY_FIRST}
     assert allows(rules, "co:arap/voucher", mixed, _APP) is False
 

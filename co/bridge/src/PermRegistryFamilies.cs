@@ -120,14 +120,15 @@ namespace U8Co
 
         static PermRule[] QmReportRules()
         {
+            const string m = PermModuleOptions.QM;
             return new PermRule[]
             {
-                R("report:qm_indicators:incoming", "来料指标检验统计表", A("QM040125_01"),
+                RM(m, "report:qm_indicators:incoming", "来料指标检验统计表", A("QM040125_01"),
                     PermObj.Opt(PermObj.Vendor, "CVENCODE"), PermObj.H(PermObj.Inventory, "CINVCODE")),
-                R("report:qm_indicators:product", "产品指标检验统计表", A("QM040329_01"), PermObj.H(PermObj.Inventory, "CINVCODE")),
-                R("report:qm_pass_rate:incoming", "来料检验统计分析表", A("QM040101_01"),
+                RM(m, "report:qm_indicators:product", "产品指标检验统计表", A("QM040329_01"), PermObj.H(PermObj.Inventory, "CINVCODE")),
+                RM(m, "report:qm_pass_rate:incoming", "来料检验统计分析表", A("QM040101_01"),
                     PermObj.Opt(PermObj.Vendor, "CVENCODE"), PermObj.H(PermObj.Inventory, "CINVCODE")),
-                R("report:qm_pass_rate:product", "产品检验统计分析表", A("QM040301_01"), PermObj.H(PermObj.Inventory, "CINVCODE"))
+                RM(m, "report:qm_pass_rate:product", "产品检验统计分析表", A("QM040301_01"), PermObj.H(PermObj.Inventory, "CINVCODE"))
             };
         }
 
@@ -136,15 +137,15 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R("report:production_daily", "产成品入库日报", A(ProductInAuth), ProductInObjs()),
-                R("report:mo_progress", "生产订单完工状况表", A("MO04005_01"), ProductionOrderObjs()),
-                R("report:mo_consumption", "生产订单用料分析", A("MO04005_01", "MO03005Q"), ProductionOrderObjs()),
-                R("report:mo_lines", "生产订单明细表", A("MO04002_01"), ProductionOrderObjs()),
-                R("report:stock_age", "库龄分析", A("ST020205_01", "ST020204_01"),
+                RM(PermModuleOptions.ST, "report:production_daily", "产成品入库日报", A(ProductInAuth), ProductInObjs()),
+                RM(PermModuleOptions.MO, "report:mo_progress", "生产订单完工状况表", A("MO04005_01"), ProductionOrderObjs()),
+                RM(PermModuleOptions.MO, "report:mo_consumption", "生产订单用料分析", A("MO04005_01", "MO03005Q"), ProductionOrderObjs()),
+                RM(PermModuleOptions.MO, "report:mo_lines", "生产订单明细表", A("MO04002_01"), ProductionOrderObjs()),
+                RM(PermModuleOptions.ST, "report:stock_age", "库龄分析", A("ST020205_01", "ST020204_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 库存展望：「库存展望查询」ST020303_01（U8 授权目录 UA_Auth）。
                 // 采购订单、销售订单行没有仓库，这部分预计收发的仓库为空，按可空处理。
-                R(ReportsStockForecastReq.RuleKey, "库存展望", A("ST020303_01"),
+                RM(PermModuleOptions.ST, ReportsStockForecastReq.RuleKey, "库存展望", A("ST020303_01"),
                     PermObj.Opt(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
             };
         }
@@ -154,25 +155,25 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R("report:purchase_analysis", "采购综合统计表", A("PU050307_01"),
+                RM(PermModuleOptions.PU, "report:purchase_analysis", "采购综合统计表", A("PU050307_01"),
                     PermObj.Opt(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:arrival_otif", "采购时效性统计表", A("PU050314_01"),
+                RM(PermModuleOptions.PU, "report:arrival_otif", "采购时效性统计表", A("PU050314_01"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:open_orders", "销售订单执行统计表", A("SA030105_01"), SaleOrderObjs()),
-                R("report:dispatch_match", "发货单开票收款勾对表", A("SA040405_01"), DispatchObjs()),
-                R("report:sales_price_history", "单据历史价格查询", A("SA031209", "SA040401_01"),
+                RM(PermModuleOptions.SA, "report:open_orders", "销售订单执行统计表", A("SA030105_01"), SaleOrderObjs()),
+                RM(PermModuleOptions.SA, "report:dispatch_match", "发货单开票收款勾对表", A("SA040405_01"), DispatchObjs()),
+                RM(PermModuleOptions.SA, "report:sales_price_history", "单据历史价格查询", A("SA031209", "SA040401_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
-                R("report:customer_churn", "销售统计表", A("SA040401_01"),
+                RM(PermModuleOptions.SA, "report:customer_churn", "销售统计表", A("SA040401_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Person, "cPersonCode")),
                 // 销售毛利分析：数据来自销售发票（收入）和销售出库单、存货核算（成本）。功能 id「查询销售毛利分析」SA040504_01（U8 授权目录 UA_Auth），
                 // 并收销售发票查询、列表 id（同经营管理销售分析）。
                 // 数据权限挂在发票行（CTE q）的同名列上：客户、存货必控，业务员、部门可空。
-                R(ReportsSalesMarginReq.RuleKey, "销售毛利分析",
+                RM(PermModuleOptions.SA, ReportsSalesMarginReq.RuleKey, "销售毛利分析",
                     A("SA040504_01", "SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.Department, "cDepCode")),
                 // 准时交付按订单行统计，对象同销售订单，都加在明细行（CTE l 的同名列）上。
-                R("report:sales_otif", "销售订单执行统计表", A("SA030105_01"),
+                RM(PermModuleOptions.SA, "report:sales_otif", "销售订单执行统计表", A("SA030105_01"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
                     PermObj.H(PermObj.Inventory, "cInvCode"))
@@ -184,26 +185,26 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R("report:receipts_payments:ar", "收款单查询", A("AR0601031"), PermObj.H(PermObj.Customer, "cDwCode"),
+                RM(PermModuleOptions.AR, "report:receipts_payments:ar", "收款单查询", A("AR0601031"), PermObj.H(PermObj.Customer, "cDwCode"),
                     PermObj.Opt(PermObj.Department, "cDeptCode"), PermObj.Opt(PermObj.Person, "cPerson")),
-                R("report:receipts_payments:ap", "付款单查询", A("AP0601031"), PermObj.H(PermObj.Vendor, "cDwCode"),
+                RM(PermModuleOptions.AP, "report:receipts_payments:ap", "付款单查询", A("AP0601031"), PermObj.H(PermObj.Vendor, "cDwCode"),
                     PermObj.Opt(PermObj.Department, "cDeptCode"), PermObj.Opt(PermObj.Person, "cPerson")),
-                R("report:notes_due:ar", "应收票据到期分析", A("AR212013", "AR2231"), PermObj.Opt(PermObj.Customer, "cDwCode")),
-                R("report:notes_due:ap", "应付票据到期分析", A("AP212013", "AP2231"), PermObj.Opt(PermObj.Vendor, "cDwCode")),
+                RM(PermModuleOptions.AR, "report:notes_due:ar", "应收票据到期分析", A("AR212013", "AR2231"), PermObj.Opt(PermObj.Customer, "cDwCode")),
+                RM(PermModuleOptions.AP, "report:notes_due:ap", "应付票据到期分析", A("AP212013", "AP2231"), PermObj.Opt(PermObj.Vendor, "cDwCode")),
                 R("report:cash_flow", "现金流量统计表", A("GL1302", "GL1301")),
                 // 分录科目的数据权限只在总账选项 bQryCtlSubj 打开时生效（同 gl_detail）。
-                R("report:cash_flow_detail", "现金流量明细表", A("GL1301"), PermObj.H(PermObj.Account, "ccode")),
-                R("report:cash_flow_vouchers", "现金流量凭证查询", A("GL0214"), PermObj.H(PermObj.Account, "ccode")),
+                RM(PermModuleOptions.GL, "report:cash_flow_detail", "现金流量明细表", A("GL1301"), PermObj.H(PermObj.Account, "ccode")),
+                RM(PermModuleOptions.GL, "report:cash_flow_vouchers", "现金流量凭证查询", A("GL0214"), PermObj.H(PermObj.Account, "ccode")),
                 R("report:close_check", "月末结账检查", CloseStatusAuths()),
-                R("report:ia_anomalies", "存货核算检查", A("IA3017_01", AmountAuth),
+                RM(PermModuleOptions.IA, "report:ia_anomalies", "存货核算检查", A("IA3017_01", AmountAuth),
                     PermObj.Opt(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Inventory, "cInvCode"),
                     PermObj.Opt(PermObj.Warehouse, "cWhCode")),
-                R("report:cost_unit", "完工产品成本汇总表", A("CA0504_01", "CA0512"), PermObj.H(PermObj.Inventory, "InvCode")),
-                R("report:cost_finished", "完工产品成本明细表", A("CA0512_01"), PermObj.H(PermObj.Inventory, "InvCode")),
-                R("report:cost_wip", "在产品成本明细表", A("CA0513_01"), PermObj.H(PermObj.Inventory, "InvCode")),
+                RM(PermModuleOptions.CA, "report:cost_unit", "完工产品成本汇总表", A("CA0504_01", "CA0512"), PermObj.H(PermObj.Inventory, "InvCode")),
+                RM(PermModuleOptions.CA, "report:cost_finished", "完工产品成本明细表", A("CA0512_01"), PermObj.H(PermObj.Inventory, "InvCode")),
+                RM(PermModuleOptions.CA, "report:cost_wip", "在产品成本明细表", A("CA0513_01"), PermObj.H(PermObj.Inventory, "InvCode")),
                 // 成本核算期间数据：路由规则只要求能读其中一张表（各表功能 id 的并集），逐张表的功能权限在 ReportsCaInputs.Permit 里查，
                 // 数据权限按成本核算对象的存货（解析不到存货的行不过滤）。
-                R("report:ca_inputs", "成本核算期间数据", ReportsCaInputsDef.AllAuths(), PermObj.Opt(PermObj.Inventory, "InvCode"))
+                RM(PermModuleOptions.CA, "report:ca_inputs", "成本核算期间数据", ReportsCaInputsDef.AllAuths(), PermObj.Opt(PermObj.Inventory, "InvCode"))
             };
         }
     }

@@ -52,8 +52,9 @@ namespace U8Co
         // 客户 / 供应商受数据权限控制时：partners 必填，且每个都要有权限（汇兑损益按往来单位整批处理）。
         static void Partners(PermContext p, ExGainAsk ask)
         {
+            string module = ask.Flag == "AP" ? PermModuleOptions.AP : PermModuleOptions.AR;
             string obj = ask.Flag == "AP" ? PermObj.Vendor : PermObj.Customer;
-            if (!p.Controls(obj))
+            if (!p.Controls(obj, module))
             {
                 return;
             }
@@ -63,7 +64,7 @@ namespace U8Co
             }
             foreach (string code in ask.Partners)
             {
-                if (!p.Allow(obj, code))
+                if (!p.Allow(obj, code, module))
                 {
                     throw new BridgeException(403, "no_permission", "没有往来单位 " + code + " 的数据权限");
                 }

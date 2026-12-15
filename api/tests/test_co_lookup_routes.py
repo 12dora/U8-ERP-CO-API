@@ -15,6 +15,7 @@ _FIELDS = "/v1/co/meta/fields"
 _SEARCH = "/v1/co/vouchers/search"
 _LOAD_MANY = "/v1/co/vouchers/load_many"
 _GET_MANY = "/v1/co/archives/get_many"
+_PARITY = "/v1/co/vouchers/parity"
 
 _HEAD = [
     {"name": "ccuscode", "label": "客户编码", "type": "string", "required": False, "max_length": 20},
@@ -430,6 +431,7 @@ def test_openapi_describes_the_new_read_routes() -> None:
         _SEARCH: "coVoucherSearch",
         _LOAD_MANY: "coVoucherLoadMany",
         _GET_MANY: "coArchiveGetMany",
+        _PARITY: "coVoucherParity",
     }
     for path, operation_id in want.items():
         operation = spec["paths"][path]["post"]

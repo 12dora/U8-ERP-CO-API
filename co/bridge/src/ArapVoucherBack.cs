@@ -5,7 +5,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 制单后的回写（与 U8 制单后的回写一致，实测核对）和取消制单的清除，都由调用方包在 CoTrans 里。
+    // 制单后的回写（与 U8 制单后的回写一致，实测核对；往来明细的辅助项、摘要见 ArapVoucherFill）和取消制单的清除，都由调用方包在 CoTrans 里。
     // 表名、列名都是常量；调用方的值只进参数；日期参数一律 cast(convert(date, ?, 23) as datetime)。
     internal static class ArapVoucherBack
     {
@@ -136,7 +136,8 @@ namespace U8Co
             }
         }
 
-        // 明细 ino_id 按行回写（U8 逐行写 ino_id = 该行所在分录号）：同一分录号的行一条语句，按 Auto_ID 每批 200 个。
+        // 明细 ino_id 按行回写（U8 逐行写 ino_id = 该行所在分录号）：同一分录号的行一条语句，按 Auto_ID 每批 200 个；
+        // 同一批行接着回写分录的辅助项和摘要（ArapVoucherFill）。
         static void Entries(object conn, VoucherPlan plan, int bill)
         {
             VoucherDoc doc = plan.Docs[bill];
@@ -156,6 +157,7 @@ namespace U8Co
                 }
                 ids.Add(CoRows.Col(row, "aid"));
             }
+            bool digest = ArapVoucherFill.Digest(conn, doc);
             foreach (KeyValuePair<int, List<object>> pair in groups)
             {
                 for (int start = 0; start < pair.Value.Count; start += 200)
@@ -164,6 +166,7 @@ namespace U8Co
                     string sql = "update " + doc.Detail + " set ino_id=? where cPZid=? and Auto_ID in (?"
                         + new StringBuilder().Insert(0, ",?", chunk.Count - 1).ToString() + ")";
                     GlSql.Exec(conn, sql, GlSql.With(new object[] { pair.Key, plan.PzId }, chunk.ToArray()));
+                    ArapVoucherFill.Apply(conn, plan, doc, pair.Key, chunk, digest);
                 }
             }
         }
@@ -350,10 +353,10 @@ namespace U8Co
             GlSql.Exec(conn, ClearSql(WriteoffSql.Detail(flag)), args);
         }
 
-        // 往来明细的清除：cPZid、cGLSign、iGLno_id，连同制单时写的 isignseq（ArapVoucherParity）。
+        // 往来明细的清除：cPZid、cGLSign、iGLno_id，连同制单时写的 isignseq（ArapVoucherParity）和 ino_id（没有凭证的原始行 ino_id 都是 NULL）。
         internal static string ClearSql(string detail)
         {
-            return "update " + detail + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null where cPZid=?";
+            return "update " + detail + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null, ino_id=null where cPZid=?";
         }
 
         // 删凭证：同总账删除（GlOps）的三张表，只删未记账的。

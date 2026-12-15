@@ -118,9 +118,11 @@ namespace U8Co
         // 回落：UA_TaskLog 的工作站数（下限）加 LicenseTotals 读到的总数。
         static void TaskLog(string conn, long now)
         {
-            object db = LicenseSql.Open(conn);
+            StaWorker.BeginBgSql();
+            object db = null;
             try
             {
+                db = LicenseSql.Open(conn);
                 LicenseState.ApplyUsed(LicenseSql.StationCounts(db));
                 LicenseState.NoteError(null);
                 if (now >= _nextTotals)
@@ -137,6 +139,7 @@ namespace U8Co
             finally
             {
                 AdoXml.Close(db);
+                StaWorker.EndBgSql();
             }
         }
 

@@ -76,7 +76,7 @@ namespace U8Co
             p.ClassOf[PermObj.Inventory] = Map();
             StringBuilder sb = new StringBuilder();
             List<object> ps = new List<object>();
-            PermSql.AppendCode(sb, ps, p, PermObj.Inventory, "b.cInvCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Inventory, "b.cInvCode", false);
             string sql = sb.ToString();
             Expect("live class archive", sql.Contains("EXISTS (SELECT 1 FROM Inventory px WHERE px.cInvCode=b.cInvCode AND EXISTS (SELECT 1 FROM AA_HoldAuth pa"));
             Expect("live class column", sql.EndsWith("AND ((pa.isUserGroup=0 AND pa.cUserId=?)) AND pa.cACCode=px.cInvCCode))", StringComparison.Ordinal));
@@ -87,20 +87,20 @@ namespace U8Co
             small.ClassOf[PermObj.Inventory] = Map();
             sb.Length = 0;
             ps.Clear();
-            PermSql.AppendCode(sb, ps, small, PermObj.Inventory, "b.cInvCode", false);
+            PermSql.AppendArchiveCode(sb, ps, small, PermObj.Inventory, "b.cInvCode", false);
             Expect("inline class", sb.ToString() == " AND b.cInvCode IN (?, ?)" && ps.Count == 2);
             Expect("allow expanded", small.Allow(PermObj.Inventory, " I1 ") && !small.Allow(PermObj.Inventory, "C1"));
             PermContext deny = Controlled(PermObj.Customer, 0);
             deny.ClassOf[PermObj.Customer] = new PermClassMap(PermObj.Customer, "Customer", "cCusCode", null);
             sb.Length = 0;
             ps.Clear();
-            PermSql.AppendCode(sb, ps, deny, PermObj.Customer, "h.cCusCode", false);
+            PermSql.AppendArchiveCode(sb, ps, deny, PermObj.Customer, "h.cCusCode", false);
             Expect("deny unusable", sb.ToString() == " AND 1=0" && ps.Count == 0);
             PermContext many = Controlled(PermObj.Customer, PermSql.MaxInline + 1);
             many.ClassOf[PermObj.Customer] = new PermClassMap(PermObj.Customer, "Customer", "cCusCode", null);
             sb.Length = 0;
             ps.Clear();
-            PermSql.AppendCode(sb, ps, many, PermObj.Customer, "h.cCusCode", false);
+            PermSql.AppendArchiveCode(sb, ps, many, PermObj.Customer, "h.cCusCode", false);
             Expect("deny unusable live", sb.ToString() == " AND 1=0" && ps.Count == 0);
         }
 
@@ -129,7 +129,7 @@ namespace U8Co
             p.ClassOf[PermObj.Inventory] = Map();
             StringBuilder sb = new StringBuilder();
             List<object> ps = new List<object>();
-            PermSql.AppendCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
+            PermSql.AppendArchiveCode(sb, ps, p, PermObj.Warehouse, "h.cWhCode", false);
             Expect("warehouse unchanged", sb.ToString().EndsWith(" AND pa.cACCode=h.cWhCode)", StringComparison.Ordinal)
                 && !sb.ToString().Contains(" px "));
             ps.Clear();

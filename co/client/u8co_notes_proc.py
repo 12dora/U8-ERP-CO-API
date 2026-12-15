@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_arap_proc import _lines
 from co.client.u8co_gl_arc import _common
+from co.client.u8co_kinds import ARAP_FLAGS
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -147,7 +148,7 @@ def note_process_fields(call: U8Call, ask: NoteProcess) -> dict[str, Any]:
     # 键顺序：公共字段、flag、op、note、amount、sub_start、sub_end、按 op 的字段、digest。值为 None 的可选字段不发。
     if ask.op not in NOTE_OPS:
         raise ValueError("op 只能是 settle（托收 / 结算）、discount（贴现）、endorse（背书）或 return（退回）")
-    if ask.flag not in ("AR", "AP"):
+    if ask.flag not in ARAP_FLAGS:
         raise ValueError("flag 只能是 AR（应收票据）或 AP（应付票据）")
     if ask.flag == "AP" and ask.op not in AP_NOTE_OPS:
         raise ValueError("应付票据只支持结算（settle）、退回（return），贴现、背书请在 U8 客户端处理")

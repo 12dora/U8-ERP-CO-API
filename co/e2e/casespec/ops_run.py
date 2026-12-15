@@ -49,6 +49,8 @@ from co.e2e.casespec.arap_voucher_merge import VOUCHER_MERGE_OPS
 from co.e2e.casespec.arap_voucher_income import VOUCHER_INCOME_OPS
 from co.e2e.casespec.arap_voucher_digest import VOUCHER_DIGEST_OPS
 from co.e2e.casespec.arap_voucher_redo import VOUCHER_REDO_OPS
+from co.e2e.casespec.arap_voucher_inplace import VOUCHER_INPLACE_OPS
+from co.e2e.casespec.arap_voucher_unaudit import VOUCHER_UNAUDIT_OPS
 from co.e2e.casespec.arc_exch import EXCH_OPS
 from co.e2e.casespec.arc_reason import REASON_OPS
 from co.e2e.casespec.binned_sale_out import BINNED_SALE_OUT_OPS
@@ -115,13 +117,18 @@ from co.e2e.casespec.sale_out_nosrc_update import SALE_OUT_NOSRC_UPDATE_OPS
 from co.e2e.casespec.sale_blue_red import BLUE_RED_OPS
 from co.e2e.casespec.tax_fix import TAX_FIX_OPS
 from co.e2e.casespec.invoice_multi import INVOICE_MULTI_OPS
+from co.e2e.casespec.invoice_red_out_link import INVOICE_RED_OUT_LINK_OPS
 from co.e2e.casespec.invoice_sum import INVOICE_SUM_OPS
+from co.e2e.casespec.invoice_credit import INVOICE_CREDIT_OPS
+from co.e2e.casespec.dispatch_credit import DISPATCH_CREDIT_OPS
+from co.e2e.casespec.return_credit import RETURN_CREDIT_OPS
 from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
 from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
 from co.e2e.casespec.recode import RECODE_OPS
 from co.e2e.casespec.dispatch_hdefine_update import DISPATCH_HDEFINE_OPS
 from co.e2e.casespec.sale_out_hdefine_update import SALE_OUT_HDEFINE_OPS
+from co.e2e.casespec.sale_out_joint_update import SALE_OUT_JOINT_OPS
 from co.e2e.casespec.keep_code import KEEP_CODE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
@@ -132,7 +139,9 @@ from co.e2e.casespec.gl_net import GL_NET_OPS
 from co.e2e.casespec.gl_fx import GL_FX_OPS
 from co.e2e.casespec.gl_transfer import GL_TRANSFER_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
+from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
+from co.e2e.casespec.perm_module_dep import PERM_MODULE_DEP_OPS
 from co.e2e.casespec.qm_workflow import QM_WF_OPS
 from co.e2e.casespec.taxno_search import TAXNO_OPS
 from co.e2e.casespec.dry_suite import DRY_SUITE_OPS
@@ -278,8 +287,10 @@ _OPS.update(BINNED_SALE_OUT_OPS)
 _OPS.update(VOUCHER_MERGE_OPS)
 # 销售发票制单改写收入科目、预览未审核发票（arap_voucher_income）。
 _OPS.update(VOUCHER_INCOME_OPS)
-# 应收凭证重做（arap_voucher_redo）。
+# 应收凭证重做（arap_voucher_redo）；应收凭证原地改正（arap_voucher_inplace）；发票取消制单连带弃审（arap_voucher_unaudit）。
 _OPS.update(VOUCHER_REDO_OPS)
+_OPS.update(VOUCHER_INPLACE_OPS)
+_OPS.update(VOUCHER_UNAUDIT_OPS)
 # 销售发票按行摘要（制单、重做，arap_voucher_digest）。
 _OPS.update(VOUCHER_DIGEST_OPS)
 # 预收 / 预付行核销、外币核销（writeoff_prepay_fx）。
@@ -376,16 +387,21 @@ _OPS.update(RECODE_OPS)
 _OPS.update(BLUE_RED_OPS)
 # 销售发票行税额拆分修正（tax_fix）。
 _OPS.update(TAX_FIX_OPS)
-# 一张销售发票参照多张发货单（invoice_multi）。
+# 一张销售发票参照多张发货单（invoice_multi）；退货行关联红字销售出库（invoice_red_out_link）。
 _OPS.update(INVOICE_MULTI_OPS)
-# 蓝字销售发票指定价税合计 isum、表头 chdefine1（invoice_sum）。
+_OPS.update(INVOICE_RED_OUT_LINK_OPS)
+# 蓝字销售发票指定价税合计 isum、表头 chdefine1（invoice_sum）；立账字段与应收审核（invoice_credit）。
 _OPS.update(INVOICE_SUM_OPS)
+_OPS.update(INVOICE_CREDIT_OPS)
+_OPS.update(DISPATCH_CREDIT_OPS)  # 发货单参照订单生单的立账字段（dispatch_credit）
+_OPS.update(RETURN_CREDIT_OPS)  # 退货单参照发货单生单的立账字段（return_credit）
 # 发货单生单表体扩展自定义项 cbdefineN（dispatch_line_bdefine）。
 _OPS.update(DISPATCH_BDEFINE_OPS)
 # 发货单修改表头扩展自定义项 chdefineN 再审核（dispatch_hdefine_update）。
 _OPS.update(DISPATCH_HDEFINE_OPS)
 # 销售出库单修改表头扩展自定义项 chdefine5–8 再审核、弃审（sale_out_hdefine_update）。
 _OPS.update(SALE_OUT_HDEFINE_OPS)
+_OPS.update(SALE_OUT_JOINT_OPS)  # 销售出库单复合修改（sale_out_joint_update）
 # 修改时改单号：销售出库单 ccode、发货单 cdlcode（keep_code）。
 _OPS.update(KEEP_CODE_OPS)
 # 写入策略：临时换本账套桥的策略文件，核对冻结、时段、白名单、操作员、行数、限额（write_policy）。
@@ -430,6 +446,9 @@ _OPS.update(QM_TPL_OPS)
 _OPS.update(PERM_OPS)
 # 字段权限遮蔽：临时给测试操作员加字段权限行，读取置空、masked_fields，结束删行（col_auth）。
 _OPS.update(COL_AUTH_OPS)
+# 模块级部门数据权限验证（perm_module_dep）。
+_OPS.update(PERM_MODULE_DEP_OPS)
+_OPS.update(COMPOSE_CHAIN_OPS)
 # 销售发票数电号搜索、核销筛选、字段权限拒绝路径（taxno_search）。
 _OPS.update(TAXNO_OPS)
 # 审批流用例的收尾步骤：还有待办时继续同意，没有时核对已通过（qm_workflow）。

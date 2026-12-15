@@ -68,6 +68,8 @@ namespace U8Co
                 throw new InvalidOperationException("必须使用 32 位进程");
             }
             BridgeConfig cfg = BridgeConfig.Load();
+            PermModuleOptions.Init();
+            AccountCopyData.LoadEmbedded();
             Paths.SetU8Home(cfg.U8Home);
             // 移动审批推送开关：之后才放行 U8.MA 程序集
             U8Resolve.SetMobilePush(cfg.MobilePush);
@@ -85,11 +87,16 @@ namespace U8Co
             ReadOnlyGate.Configure(cfg);
             // 第二级写入总开关（健康检查、meta 显示用；拦截按请求的配置判断）
             TestAccountGate.Configure(cfg);
+            // 蓝红混开发票与多来源红字发票开关（meta 显示用；拦截按请求的配置判断）
+            SaleGen.ConfigureMixedReturn(cfg.AllowMixedReturnInvoices);
+            // 组合写入上限（meta.features.compose 用）
+            ComposeConfig.Configure(cfg);
             NoteWarnings(cfg);
             CheckWorkflowConfig();
             WidenThreadPool(cfg);
             StaWorker.Start(cfg);
             IdemStore.Start();
+            AccountJobStore.MarkInterruptedOnStartup();
             Watchdog.Start();
             // 许可点数采样（licenseSampleMinutes 为 0 时只记登录时见到的饱和）
             LicenseSampler.Start(cfg);
@@ -234,17 +241,25 @@ namespace U8Co
                     throw new InvalidOperationException("必须使用 32 位进程");
                 }
                 BridgeConfig cfg = BridgeConfig.Load();
+                PermModuleOptions.Init();
+                AccountCopyData.LoadEmbedded();
                 Console.WriteLine("配置有效。运行目录 " + Paths.Root + "，U8 安装目录 " + cfg.U8Home);
                 Console.WriteLine("mobilePush（移动审批推送）: " + (cfg.MobilePush ? "true" : "false"));
                 Console.WriteLine(TestAccountGate.Describe(cfg));
+                Console.WriteLine("allowMixedReturnInvoices（允许蓝红混开发票与多来源红字发票）: "
+                    + (cfg.AllowMixedReturnInvoices ? "true" : "false"));
                 Console.WriteLine("testAccounts（月末结账开放的测试账套）: " + string.Join(",", cfg.TestAccounts));
                 Console.WriteLine(ReadOnlyGate.Describe(cfg));
                 Console.WriteLine("permEvaluateOperators（可查询其他操作员权限的调用操作员）: "
                     + string.Join(",", cfg.PermEvaluateOperators));
                 Console.WriteLine(ConfigRulesTax.Describe(cfg));
+                Console.WriteLine(SaleParityConfig.Describe(cfg));
+                Console.WriteLine(SaleParityProfileConfig.Describe(cfg));
+                Console.WriteLine(AccountOpsConfig.Describe(cfg));
                 Console.WriteLine(WritePolicy.Describe(cfg));
                 Console.WriteLine(AuditLogRetention.Describe(cfg));
                 Console.WriteLine(AuditLogCompression.Describe(cfg));
+                Console.WriteLine(ComposeConfig.Describe(cfg));
                 string[] compat = CompatRules.Describe(cfg);
                 for (int i = 0; i < compat.Length; i++)
                 {
@@ -388,6 +403,7 @@ namespace U8Co
                 _http.Stop();
                 _http = null;
             }
+            AccountOpsRunner.WaitForIdle(20000);
             StaWorker.Stop(65000);
             // 等满时限仍有 STA 线程没退出，说明 COM 调用还卡在线程上。不把带着活 COM 的进程交还给 SCM
             // （SCM 会报已停止而进程不退、exe 被锁），直接结束进程。

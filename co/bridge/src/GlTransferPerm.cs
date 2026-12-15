@@ -17,7 +17,7 @@ namespace U8Co
             PermContext perm = Need(p);
             foreach (string code in codes)
             {
-                if (!perm.Allow(PermObj.Account, code))
+                if (!perm.Allow(PermObj.Account, code, PermModuleOptions.GL))
                 {
                     throw Deny("科目 " + code);
                 }
@@ -99,7 +99,7 @@ namespace U8Co
         // 不放行时返回说明（对象和编码），放行返回 null。
         internal static string Problem(PermContext p, string account, string[] aux, GlTransferCodes codes)
         {
-            if (!p.Allow(PermObj.Account, account))
+            if (!p.Allow(PermObj.Account, account, PermModuleOptions.GL))
             {
                 return "科目 " + account;
             }
@@ -108,7 +108,7 @@ namespace U8Co
             for (int i = 0; i < objs.Length; i++)
             {
                 string code = At(aux, i);
-                if (code.Length > 0 && !p.Allow(objs[i], code))
+                if (code.Length > 0 && !p.Allow(objs[i], code, PermModuleOptions.GL))
                 {
                     return names[i] + " " + code;
                 }
@@ -123,7 +123,7 @@ namespace U8Co
             {
                 cls = codes == null ? "" : codes.ItemClass(account);
             }
-            return p.AllowItem(cls, item) ? null : "项目 " + cls + ":" + item;
+            return p.AllowItem(cls, item, PermModuleOptions.GL) ? null : "项目 " + cls + ":" + item;
         }
 
         static string At(string[] aux, int i)

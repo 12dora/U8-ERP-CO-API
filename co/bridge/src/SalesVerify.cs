@@ -174,7 +174,8 @@ namespace U8Co
             object conn = null;
             try
             {
-                conn = AdoXml.Open(AdoXml.ConnectionString(session.Login, item.Config));
+                // 组合写入里回读走请求连接（外层事务未提交，新连接会等锁超时）；单独调用照旧新开连接。
+                conn = Compose.Active ? Compose.SharedConn() : AdoXml.Open(AdoXml.ConnectionString(session.Login, item.Config));
                 CoTrans.LockWait(conn);
                 return AdoXml.ReadHead(conn, sale, item.Id);
             }

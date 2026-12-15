@@ -29,10 +29,13 @@ namespace U8Co
         public string VerifyRule;
         public string UnverifyRule;
 
+        // 应收 / 应付审核（及取消制单带弃审）支持的单据类型：唯一名单。
+        internal static readonly string[] Kinds = new string[] { "sale_invoice", "purchase_invoice" };
+
         public static bool Supports(VoucherKind kind)
         {
             string name = kind == null ? "" : kind.Name;
-            return name == "purchase_invoice" || name == "sale_invoice";
+            return Array.IndexOf(Kinds, name) >= 0;
         }
 
         public static ArapAuditSpec Of(VoucherKind kind)

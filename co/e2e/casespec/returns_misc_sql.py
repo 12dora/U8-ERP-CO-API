@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from co.e2e.casespec.returns_misc_readback_sql import SR_ROOM, custom_read_samples
-from co.e2e.casespec.flow_pick_sql import invoice_src_body, no_gathering_plan
+from co.e2e.casespec.flow_pick_sql import invoice_src_body, plain_agreement_or_none
 
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
 
@@ -37,11 +37,11 @@ WHERE h.cVouchType = N'05'
   AND ISNULL(h.bFirst, 0) = 0
   AND {_filled("h.cVerifier")}
   AND {_blank("h.cCloser")}
-  AND {no_gathering_plan("h")}
   AND {_blank("x.cSCloser")}
   AND {_blank("so.cSCloser")}
   AND ISNULL(so.iFHQuantity, 0) >= 2
   AND {SR_ROOM} >= 2
+  AND {plain_agreement_or_none("h")}
   AND h.DLID <> ISNULL((
     SELECT TOP (1) d.DLID
 {invoice_src_body()}    ORDER BY d.DLID DESC, l.iDLsID

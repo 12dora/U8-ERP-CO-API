@@ -4,15 +4,15 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库生单的第 3 步（未经实测）：数量已按请求改好（OutPart.Settle 的第 2 步）之后，按请求写批号 / 货位、拆行。
-    // 同第 2 步的改单路径：USERPCO Load 在事务外，新事务里 Update("32")：
+    // 销售出库生单的第 3 步（同一事务内）：数量已按请求改好（OutPart.SettleIn）之后，按请求写批号 / 货位、拆行。
+    // 同第 2 步的事务内改单路径：经 StockDomLoad.Load 在请求连接上构造可更新 DOM，再 RunIn 调 Update("32")：
     // 发货行对应的第 1 行改成请求的第 1 次（数量、cBatch、cPosition，editprop=M），多出的次数克隆这一行（editprop=A，
     // 同一 iDLsID），多出的行 editprop=D。货位 DOM 传空的，由 U8 写 InvPosition（同无来源采购入库）。
     // U8 已按发货行带出了同样的批号 / 货位、数量也一样时不改。蓝字单据已有货位记录（InvPosition）又要改时拒绝（ClearPosition 后改未实测）；红字单据由 U8 带出货位并写 InvPosition，
     // 只放行实测过的情形：单行、数量不变、不换批号，只把货位改到另一个末级货位（Update 后记录移到新货位），其他一律 409（RefuseRedBinned）。
     // 提交前核对：发货行 fOutQuantity = 基线 + 应出；每个发货行的出库行与请求一一对上；有货位的行 InvPosition 有对应记录（红字另核对带符号数量、批号、旧货位无残留，RedBinsOk）；
     // 指定了批号的行批次属性与 AA_BatchProperty 一致。只有数量的行（没有批号、货位）不动 U8 生成的行。
-    // 任何失败都由 OutPart.Settle 走补偿（删掉本次生成的全部出库单）。
+    // 任何失败直接抛出，由外层 CoTrans 整笔回滚。
     internal static partial class StockGen
     {
         static readonly string OutRowsSql = "select convert(varchar(20), b.ID) as id, convert(varchar(20), b.AutoID) as autoid,"
@@ -47,7 +47,7 @@ namespace U8Co
             // 红字、单据已带出货位记录的发货行：数量不变改货位，提交前逐行核对 InvPosition（RedBinsOk）。
             HashSet<int> redBins;
 
-            public void Apply(OutPart owner, List<int> kept)
+            public void ApplyIn(OutPart owner, List<int> kept, object sharedCo)
             {
                 job = owner;
                 lines = new HashSet<int>();
@@ -58,19 +58,18 @@ namespace U8Co
                     return;
                 }
                 loads = new List<StockLoaded>();
+                co = sharedCo;
                 try
                 {
-                    co = StockCall.OpenCo(job.Ctx);
                     for (int i = 0; i < ids.Count; i++)
                     {
                         LoadFor(ids[i]);
                     }
-                    InTx(job.Ctx, ApplyIn);
+                    ApplyAll();
                 }
                 finally
                 {
                     ReleaseLoads(loads);
-                    ComUtil.Final(co);
                     co = null;
                 }
             }
@@ -146,8 +145,8 @@ namespace U8Co
                 return true;
             }
 
-            // 事务外 Load。蓝字单据有货位记录时不改（未实测）；红字的情形已在 Changing 里核对过。
-            // 载入对象先登记再装载，失败时由 Apply 的 finally 统一释放。
+            // 事务内 SQL 装载。蓝字单据有货位记录时不改（未实测）；红字的情形已在 Changing 里核对过。
+            // 载入对象先登记再装载，失败时由 ApplyIn 的 finally 统一释放。
             StockLoaded LoadFor(int id)
             {
                 if (job.Sign > 0 && StockPosGuard.BinnedLines(job.Ctx.Conn, job.Kind, id).Count > 0)
@@ -156,10 +155,7 @@ namespace U8Co
                 }
                 StockLoaded loaded = new StockLoaded();
                 loads.Add(loaded);
-                loaded.Head = Rows.NewDom();
-                loaded.Body = Rows.NewDom();
-                loaded.Pos = Rows.NewDom();
-                StockCall.CallLoad(job.Ctx, co, job.Kind, id, loaded);
+                StockDomLoad.Load(job.Ctx.Conn, job.Kind, id, loaded);
                 ComUtil.Final(loaded.Pos);
                 loaded.Pos = Rows.NewDom();
                 OutDom mark = new OutDom();
@@ -171,7 +167,7 @@ namespace U8Co
                 return loaded;
             }
 
-            void ApplyIn(object conn)
+            void ApplyAll()
             {
                 for (int i = 0; i < loads.Count; i++)
                 {
@@ -189,7 +185,7 @@ namespace U8Co
                     int[] refs;
                     object[] args = StockCall.UpdateArgs(job.Kind, StockCall.Forms(loaded.Head, loaded.Body,
                         loaded.Pos, job.Ctx.Conn, msg), out refs);
-                    CallIn(job.Ctx, co, StockCall.AtFor("Update", args, refs, null));
+                    StockCall.RunIn(job.Ctx, co, StockCall.AtFor("Update", args, refs, null));
                 }
                 finally
                 {

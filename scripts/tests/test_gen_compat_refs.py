@@ -46,6 +46,16 @@ class RepoFileTest(unittest.TestCase):
 # 并已列进 EXTRA_OBJECTS。某个文件的个数超过这里的值时 ConcatSitesTest 失败：评审新的拼接处，确认它的表名来源已被覆盖，
 # 再更新这张表。个数减少只打印提示，不失败。
 KNOWN_CONCAT_SITES = {
+    # 账套维护：tempdb 临时表与目标库里桥自己的标记表（AccountSql.MarkerTable），都不是 U8 对象。
+    "AccountHoldAuthStage.cs": 10, "AccountSql.cs": 1, "AccountSqlDbOps.cs": 7, "AccountSqlRead.cs": 3,
+    # 往来明细表名是 Ar_Detail / Ap_Detail，单据表头是 SaleBillVouch / PurBillVouch，按应收 / 应付二选一的常量。
+    "ArapVoucherFill.cs": 2, "ArapVoucherRedoCheck.cs": 3,
+    # 一致性与画像：表体表、来源 / 目标对象来自 ListKinds 与画像登记的常量行。
+    "SaleParitySql.cs": 1, "SaleParityProfileSql.cs": 3,
+    # 设置指纹：表名来自 SettingsFingerprintParts 的 Table(...) 常量登记，经 Q() 加方括号。
+    "SettingsFingerprintParts.cs": 1,
+    # 库存单据读取：视图名来自 VoucherKind 常量。
+    "StockDomLoad.cs": 2,
     "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 8,
     "ArapEdit.cs": 2, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 3,
     "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,
@@ -68,7 +78,7 @@ KNOWN_CONCAT_SITES = {
     "ReportsAcctIaSql.cs": 2, "ReportsArapWriteoffPageSql.cs": 2, "ReportsArapWriteoffSql.cs": 2, "ReportsAux.cs": 1,
     "ReportsCaInputsSql.cs": 1, "ReportsCashFlowSql.cs": 3, "ReportsCashierSql.cs": 1, "ReportsFinCashSql.cs": 1,
     "ReportsOpeningGl.cs": 1, "ReportsReadinessSql.cs": 1, "ReportsStockSql.cs": 2, "Rows.cs": 1,
-    "SaleExtraDrop.cs": 3, "SaleExtraRead.cs": 4, "SaleInvoice.cs": 3, "SalePinsSave.cs": 4, "SavedVoucher.cs": 3,
+    "SaleExtraDrop.cs": 6, "SaleExtraRead.cs": 4, "SaleInvoice.cs": 3, "SalePinsSave.cs": 4, "SavedVoucher.cs": 3,
     "SqlRead.cs": 3,
     "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 3, "StockCoDown.cs": 3, "StockDom.cs": 1,
     "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcSale.cs": 2, "StockGen.cs": 3, "StockGenSale.cs": 2,

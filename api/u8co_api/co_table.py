@@ -85,6 +85,8 @@ class CoRoute:
     runner: Callable[..., dict] | None = None
     # 响应里保留值为 null 的键（只去掉没给的键），如经营管理和合并报表的 consolidated 总在响应里。
     keep_null: bool = False
+    # 预演响应由路由自身模型承载，不走通用的 DryRunOut（如复合写入返回 dry_run="rollback"）。
+    own_dry: bool = False
 
 
 ROUTES = (

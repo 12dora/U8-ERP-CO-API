@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.casespec import parity
 from co.e2e.casespec import srcless_sql as picks
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
@@ -165,7 +166,10 @@ def _happy(env: Env, spec: CaseSpec, kind: str, reply: tuple[int, dict]) -> tupl
     if not made:
         return "FAIL", f"期望 200，得到 {status} {payload.get('code')} {payload.get('message')}"[:240]
     loaded = 0
+    bad_parity = ""
     try:
+        parity.note_created(env, _CREATE, {"type": kind}, status, payload)
+        bad_parity = parity.verdict(env, auth_fields)
         problem = _invoice_problem(env, spec, made, payload) if kind == "sale_invoice" else ""
         loaded, body = _send(env, _LOAD, {"type": kind, "id": made})
     finally:
@@ -175,7 +179,7 @@ def _happy(env: Env, spec: CaseSpec, kind: str, reply: tuple[int, dict]) -> tupl
         problem = problem or f"新建后读取 {loaded}"
     elif kind == "sale_return":
         problem = problem or _return_shape(body)
-    problem = problem or gone or left
+    problem = problem or bad_parity or gone or left
     return ("FAIL", problem) if problem else ("PASS", f"新建 {made} 并删除")
 
 

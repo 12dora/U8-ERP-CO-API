@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from co.client.u8co_client import (
     U8Call,
@@ -40,6 +41,7 @@ from co.client.u8co_client import (
     VoucherDraft,
     auth_headers,
     body_bytes,
+    canonical,
     derive_keys,
     encrypt_password,
     main,
@@ -184,6 +186,47 @@ class VectorTests(unittest.TestCase):
         self.assertEqual(headers["X-U8co-Ts"], TS)
         self.assertEqual(headers["X-U8co-Nonce"], NONCE)
         self.assertEqual(headers["X-U8co-Sig"], SIG)
+
+
+# 与 api/u8co_api/co_crypto.py 共用的协议向量：两边各读一遍，任何一边改了算法都会在这里对不上。
+_VECTORS = json.loads((Path(__file__).parent / "fixtures" / "crypto_vectors.json").read_text(encoding="utf-8"))
+
+
+class SharedVectorTests(unittest.TestCase):
+    def test_keys(self) -> None:
+        for item in _VECTORS["keys"]:
+            k_mac, k_enc = derive_keys(item["secret"])
+            self.assertEqual((k_mac.hex(), k_enc.hex()), (item["k_mac"], item["k_enc"]))
+
+    def test_passwords(self) -> None:
+        for item in _VECTORS["passwords"]:
+            got = encrypt_password(bytes.fromhex(item["k_enc"]), item["password"], bytes.fromhex(item["iv"]))
+            self.assertEqual(got, item["encrypted"])
+
+    def test_requests(self) -> None:
+        for item in _VECTORS["requests"]:
+            req = SignedRequest(item["method"], item["path"], item["body"].encode(), item["ts"], item["nonce"])
+            self.assertEqual(canonical(req).decode("ascii"), item["canonical"])
+            self.assertEqual(sign(bytes.fromhex(item["k_mac"]), req), item["signature"])
+            self.assertEqual(auth_headers(bytes.fromhex(item["k_mac"]), req), item["headers"])
+
+    def test_rejected_inputs(self) -> None:
+        for secret in _VECTORS["bad_secrets"]:
+            with self.assertRaises(ValueError):
+                derive_keys(secret)
+        for k_enc in _VECTORS["bad_k_enc"]:
+            with self.assertRaises(ValueError):
+                encrypt_password(bytes.fromhex(k_enc), "x", bytes(16))
+        good_k = bytes.fromhex(_VECTORS["keys"][0]["k_enc"])
+        for iv in _VECTORS["bad_iv"]:
+            with self.assertRaises(ValueError):
+                encrypt_password(good_k, "x", bytes.fromhex(iv))
+        for item in _VECTORS["bad_requests"]:
+            req = SignedRequest(item["method"], item["path"], item["body"].encode(), item["ts"], item["nonce"])
+            with self.assertRaises(ValueError):
+                canonical(req)
+            with self.assertRaises(ValueError):
+                sign(bytes.fromhex(item["k_mac"]), req)
 
 
 class ClientTests(unittest.TestCase):

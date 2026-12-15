@@ -7,7 +7,7 @@ import copy
 from typing import TYPE_CHECKING
 
 from u8co_mcp import mgmt, person, report_uap
-from u8co_mcp.app_errors import ToolFailure, local_failure, no_login_body
+from u8co_mcp.app_errors import ToolFailure, get_query_body, local_failure, no_login_body
 from u8co_mcp.config import Config, PersonProxyConfig, read_secret_file
 from u8co_mcp.tools import GET_ROUTES, NO_LOGIN_ROUTES, tool_list
 
@@ -87,9 +87,7 @@ def _read(app: App, acc: str, args: dict) -> dict:
     route = args["route"]
     body = args.get("body")
     if route in GET_ROUTES:
-        if body:
-            raise local_failure("bad_arguments", f"{route} 是 GET，不带 body")
-        return app._call(route)
+        return app._call(route, query=get_query_body(route, body) or None)
     if route in NO_LOGIN_ROUTES:
         return app._call(route, no_login_body(route, body))
     query = {}

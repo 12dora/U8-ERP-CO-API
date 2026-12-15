@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from co.e2e.cases import public_copy
+from co.e2e.compose_report import render_compose_section
 from co.e2e.settings import conf
 from co.e2e.timing import fmt_ms, timing_section
 
@@ -134,6 +135,8 @@ def assemble(state: dict) -> dict:
         "manual": manual_text() if wrote and not reverted else "",
         "warnings": list(state.get("warnings") or []),
     }
+    if state.get("compose"):
+        body["compose"] = state["compose"]
     if state.get("keep"):
         body.update(_keep_fields(state, failed))
     return public_copy(body, needles)  # type: ignore[return-value]
@@ -240,6 +243,7 @@ def render_markdown(report: dict) -> str:
         "## 测试",
     ]
     lines.extend(_test_table(list(report.get("tests") or [])))
+    lines.extend(render_compose_section(report.get("compose")))
     lines.extend(timing_section(report))
     lines.extend(_diff_section(report))
     lines.extend(_restore_notes(report))

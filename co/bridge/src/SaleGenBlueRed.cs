@@ -18,7 +18,8 @@ namespace U8Co
     {
         internal const string BlueSourceName = "sale_invoice";
         const string BlueHeadSql = "select h.cSBVCode, h.cVouchType, h.bReturnFlag, h.cChecker, h.bFirst, h.bcashsale, "
-            + "h.cInvalider, h.cCusCode, convert(varchar(10), h.dDate, 23) as d, "
+            + "h.cInvalider, h.cCusCode, convert(varchar(10), h.dDate, 23) as d, h.cgatheringplan as gplan, "
+            + "convert(varchar(10), h.dGatheringDate, 23) as due, "
             + "(select count(*) from SalePayVouch p where p.SBVID=h.SBVID) as paid from SaleBillVouch h where h.SBVID=?";
         // 蓝字行及已红冲数量（红字行 iSBVID 指向蓝字行 AutoID）。相关条件在子查询 WHERE 里，SUM 只读子查询自己的表。
         const string BlueLineCols = "select b.AutoID, b.iDLsID, b.iSOsID, convert(varchar(40), isnull(b.iQuantity,0)) as q, "
@@ -68,6 +69,7 @@ namespace U8Co
             job.Head = head;
             job.Date = BlueDate(ctx, head);
             Dictionary<string, object> blue = BlueHeadGate(ctx.Conn, blueId);
+            job.Credit = BlueCreditSource(blue);
             job.Want = BlueWant(TextOf(head, "cvouchtype"), CoRows.Col(blue, "cVouchType"));
             BlueBookGate(ctx, blue, job.Date);
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, BlueLineSql, new object[] { blueId }, 5000);
@@ -184,6 +186,25 @@ namespace U8Co
             }
         }
 
+        // 来源蓝字发票自己的协议、日期和到期日：红字发票与蓝字发票同一规则（SaleCredit.ForInvoice），没有来源发货单参与，
+        // DispCredit 恒为 false（蓝字发票已立账是红冲的前提，不算重复立账）；红字发票表头已从蓝字发票抄到三列时保留，没有到期日按蓝字发票日期补算。
+        static CreditSource BlueCreditSource(Dictionary<string, object> blue)
+        {
+            CreditSource src = new CreditSource();
+            src.Plan = CoRows.Col(blue, "gplan");
+            src.DispDate = CoRows.Col(blue, "d");
+            src.DispDue = CoRows.Col(blue, "due");
+            return src;
+        }
+
+        // 红字发票表头的立账字段。BlueHeadFill 在 ddate 写好之后、SoSave.Stamp 之前调用（Stamp 会释放表头行）。
+        static void BlueCredit(BlueJob job, object dom, object row)
+        {
+            List<CreditSource> sources = new List<CreditSource>();
+            sources.Add(job.Credit);
+            SaleCredit.ApplyInvoice(job.Ctx, dom, row, job.Date, sources);
+        }
+
         // 不带 lines：全部有剩余的蓝字行按剩余数量；带了按请求。都没有剩余时 409「蓝字发票已全部红冲」。不连库，自检可调。
         internal static List<BlueLine> PlanBlueLines(List<Dictionary<string, object>> rows, object[] lines)
         {
@@ -296,6 +317,8 @@ namespace U8Co
             internal Dictionary<string, object> Head;
             internal InvHead Want;
             internal string Date;
+            // 来源蓝字发票与立账有关的列（BlueCreditSource）。
+            internal CreditSource Credit;
             internal List<BlueLine> Lines;
             // 新发票号（取号后填）。
             internal string Code;

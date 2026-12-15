@@ -9,7 +9,7 @@ from tests.test_co_core_routes import _auth
 from tests.test_co_update_close_gen import _spec
 from tests.test_co_gl_arc import _HEAD, _KEY, _LINES
 from u8co_api.auth import caller_from
-from u8co_api.co_access import ACCESS, MGMT, MGMT_ACTIONS, PERM_EVALUATE, READ, STATS, WRITE
+from u8co_api.co_access import ACCESS, ACCESS_LEVELS, ACCOUNT_OPS, MGMT, MGMT_ACTIONS, PERM_EVALUATE, READ, STATS, WRITE
 from u8co_api.co_routes_arap_proc import ARAP_PROC_ROUTES  # 应收应付处理
 from u8co_api.co_routes_arap_proc_list import ARAP_PROC_LIST_ROUTES  # 应收应付处理记录（事件源）
 from u8co_api.co_routes_arap_voucher import ARAP_VOUCHER_ROUTES  # 应收 / 应付制单
@@ -31,12 +31,14 @@ from u8co_api.co_routes_ai import AI_ROUTES  # 档案名称解析、幂等结果
 from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定
 from u8co_api.co_routes_openings import OPENING_ROUTES  # 采购期初记账
 from u8co_api.co_routes_gl_arc import GL_ARC_ROUTES
+from u8co_api.co_routes_parity_profile import PARITY_PROFILE_ROUTES_TABLE  # 单据画像
 from u8co_api.co_routes_perm import PERM_ROUTES  # 有效权限
 from u8co_api.co_routes_periods import IA_ROUTES, PERIOD_ROUTES  # 月末结账；存货核算
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
 from u8co_api.co_routes_reports import REPORT_ROUTES  # 只读报表
 from u8co_api.co_routes_stock import STOCK_ROUTES  # 取消货位
 from u8co_api.co_routes_tax_fix import TAX_FIX_ROUTES  # 销售发票行税额拆分修正
+from u8co_api.co_routes_compose import COMPOSE_ROUTES  # 复合写入（单事务多步）
 from u8co_api.co_table import ROUTES
 from u8co_api.co_ic_core import FANOUT_ACTIONS  # 公司间路由（多账套，单独测试）
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
@@ -130,6 +132,7 @@ _READS = (
     ("/v1/co/meta/fields", _auth(type="sale_order")),
     ("/v1/co/vouchers/search", _auth(type="sale_order", code_like="SO")),
     ("/v1/co/vouchers/load_many", _auth(type="sale_order", ids=[1, 2])),
+    ("/v1/co/vouchers/parity", _auth(type="sale_order", ids=[1, 2])),
     ("/v1/co/archives/get_many", _auth(archive="customer", codes=["C900001"])),
     ("/v1/co/notes/get", _auth(type="ar_note", id=1)),  # 票据读取
     ("/v1/co/perm/snapshot", _auth()),  # 当前操作员的有效权限
@@ -247,10 +250,21 @@ _WRITES = (
     ("/v1/co/archives/person_salesperson", _auth(code="P900011", salesperson=True)),
     ("/v1/co/archives/person_operator", _auth(person="P900011", user="op002", action="link")),
     ("/v1/co/vouchers/position_clear", _auth(type="other_out", id=7)),  # 取消货位
+    (
+        "/v1/co/transactions",
+        _auth(steps=[{"path": "vouchers/verify", "body": {"type": "sale_order", "id": 1, "action": "verify"}}]),
+    ),
 )
 
 # 不经 bridge.call 的读路由：健康检查、字段元数据（GET），兼容性自检状态（不登录，test_co_compat 单独测）。
-_GET_ACTIONS = {"co:health", "co:meta", "co:compat/status"}
+# 设置指纹（GET，走 bridge.settings_fingerprint）、单据画像（有专用桥调用和假桥）在 test_co_parity_profile 单独测。
+_GET_ACTIONS = {
+    "co:health",
+    "co:meta",
+    "co:compat/status",
+    "co:meta/settings_fingerprint",
+    "co:meta/parity_profile",
+}
 _ALL = {route.path: route for route in ROUTES + GL_ARC_ROUTES}
 _ALL.update({route.path: route for route in REPORT_ROUTES})
 _ALL.update({route.path: route for route in ATTACH_ROUTES})
@@ -279,6 +293,8 @@ _ALL.update({route.path: route for route in FA_CHANGE_ROUTES})
 _ALL.update({route.path: route for route in COMPAT_ROUTES})
 _ALL.update({route.path: route for route in STOCK_ROUTES})
 _ALL.update({route.path: route for route in TAX_FIX_ROUTES})
+_ALL.update({route.path: route for route in PARITY_PROFILE_ROUTES_TABLE})
+_ALL.update({route.path: route for route in COMPOSE_ROUTES})
 
 
 def _reader(fake: FakeBridge, **extra):
@@ -288,9 +304,9 @@ def _reader(fake: FakeBridge, **extra):
 def test_every_route_is_classified_exactly_once() -> None:
     actions = {route.action for route in _ALL.values()} | _GET_ACTIONS
     # 经营管理路由（co_routes_mgmt）只认经营管理权限，在 test_co_mgmt_* 里单独测。
-    # 调用统计路由只认统计权限，在 test_co_stats_routes 里单独测。
-    assert actions == set(ACCESS) - MGMT_ACTIONS - {k for k, v in ACCESS.items() if v == STATS}
-    assert set(ACCESS.values()) == {READ, WRITE, MGMT, PERM_EVALUATE, STATS}
+    # 调用统计、测试账套维护路由各自只认专用信任项开关，在 test_co_stats_routes / test_co_accounts 里单独测。
+    assert actions == set(ACCESS) - MGMT_ACTIONS - {k for k, v in ACCESS.items() if v in (STATS, ACCOUNT_OPS)}
+    assert set(ACCESS.values()) == ACCESS_LEVELS
     # 公司间路由一次请求调多个账套的桥，读写分级在 test_co_ic_* 里单独测。
     reads = {k for k, v in ACCESS.items() if v == READ} - _GET_ACTIONS - FANOUT_ACTIONS
     assert {_ALL[path].action for path, _ in _READS} == reads

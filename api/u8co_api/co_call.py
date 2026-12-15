@@ -45,7 +45,7 @@ class View:
 
 
 def call_route(route, request, caller, body, view: View) -> Any:
-    dry = is_dry(route.bridge_path, body)
+    dry = not route.own_dry and is_dry(route.bridge_path, body)
     # 审计行记下预演，免得预演的删除看起来像真删除（calllog.write_audit）；
     # arap/writeoff/auto 的 dry_run（只算计划）同样不写入，也记为 true。
     request.state.dry_run = getattr(body, "dry_run", False) is True
@@ -64,11 +64,13 @@ def call_route(route, request, caller, body, view: View) -> Any:
     if dry:
         # 预演不按路由的正式出参校验：直接返回 DryRunOut 的 JSON。
         return UnicodeJSONResponse(dry_response(result, view.fields, view.compact, route.keep_null))
+    if isinstance(result, UnicodeJSONResponse):
+        return result
     return shape(result, view.fields, view.compact)
 
 
 def _check_shapeable(route, view: View) -> None:
-    if shapeable(route.out_model):
+    if not route.own_dry and shapeable(route.out_model):
         return
     if view.fields is not None:
         raise bad_request("该接口不支持 fields", field="fields")

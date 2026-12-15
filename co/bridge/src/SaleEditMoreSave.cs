@@ -21,34 +21,7 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                SaleEditBack back = SaleGen.EditBase(ctx.Conn, plan);
-                RecheckAdds(plan, back);
-                // 改单号：事务里锁住该单号再查一次占用（CodeKeep）。
-                CodeKeep.Lock(ctx.Conn, plan.Keep);
-                // 变更（已审核发货单）用 VoucherState 2，修改用 1（实测：已审核单据状态 1 被拒）。
-                short state = plan.Change != null ? (short)2 : (short)1;
-                object[] args = new object[] { doms[0], doms[1], state, "" };
-                object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
-                ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
-                string msg = ret == null ? "" : Convert.ToString(ret);
-                CoRows.Note(ctx.Item, "Save " + msg);
-                if (msg.Length > 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", msg);
-                }
-                // 发货单表头扩展自定义项：Save 之后、提交之前同一事务里写入并回读，不符 409 回滚（预演随事务回滚）。
-                SalePins.Settle(ctx.Conn, ctx.Item, plan.Pins, plan.Id, plan.Code);
-                WorkItem item = ctx.Item;
-                StockCall.AfterCheck(ctx, delegate(object conn)
-                {
-                    CodeKeep.Verify(conn, item, plan.Keep);
-                    SaleGen.EditCheck(conn, item, back);
-                    RequireLines(conn, item, plan);
-                    if (plan.Change != null)
-                    {
-                        VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);
-                    }
-                }, plan.Kind.Title + " " + (CodeKeep.Active(plan.Keep) ? plan.Keep.Code : plan.Code));
+                SaveIn(ctx, co, doms, plan);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
             }
@@ -57,6 +30,40 @@ namespace U8Co
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 throw;
             }
+        }
+
+        // 事务已由调用方打开（SaveEdit，或销售出库单复合修改 StockEditSrcJoint）：基线、Save、扩展项、核对都在里面，
+        // 不提交；异常照抛，由开事务的一方回滚。
+        static void SaveIn(WorkContext ctx, object co, object[] doms, SaleEditPlan plan)
+        {
+            SaleEditBack back = SaleGen.EditBase(ctx.Conn, plan);
+            RecheckAdds(plan, back);
+            // 改单号：事务里锁住该单号再查一次占用（CodeKeep）。
+            CodeKeep.Lock(ctx.Conn, plan.Keep);
+            // 变更（已审核发货单）用 VoucherState 2，修改用 1（实测：已审核单据状态 1 被拒）。
+            short state = plan.Change != null ? (short)2 : (short)1;
+            object[] args = new object[] { doms[0], doms[1], state, "" };
+            object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
+            ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
+            string msg = ret == null ? "" : Convert.ToString(ret);
+            CoRows.Note(ctx.Item, "Save " + msg);
+            if (msg.Length > 0)
+            {
+                throw new BridgeException(409, "u8_rejected", msg);
+            }
+            // 发货单表头扩展自定义项：Save 之后、提交之前同一事务里写入并回读，不符 409 回滚（预演随事务回滚）。
+            SalePins.Settle(ctx.Conn, ctx.Item, plan.Pins, plan.Id, plan.Code);
+            WorkItem item = ctx.Item;
+            StockCall.AfterCheck(ctx, delegate(object conn)
+            {
+                CodeKeep.Verify(conn, item, plan.Keep);
+                SaleGen.EditCheck(conn, item, back);
+                RequireLines(conn, item, plan);
+                if (plan.Change != null)
+                {
+                    VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);
+                }
+            }, plan.Kind.Title + " " + (CodeKeep.Active(plan.Keep) ? plan.Keep.Code : plan.Code));
         }
 
         // 本单：删掉的行不在了，其余行的数量等于请求（没改的等于原值），新增行一行对一行找得到，行数对得上

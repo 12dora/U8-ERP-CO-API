@@ -212,6 +212,21 @@ class WriteTests(AppCase):
         self.assertEqual(result["structuredContent"]["error"]["code"], "read_only")
         self.assertEqual(send.calls, [])
 
+    def test_compose_transactions_carries_steps_and_is_documented(self):
+        app, send = make_app()
+        write_tool = next(t for t in app.list_tools() if t["name"] == "u8_write")
+        self.assertIn("transactions", write_tool["description"])
+        self.assertIn("transactions", write_tool["inputSchema"]["properties"]["route"]["enum"])
+        steps = [
+            {"path": "vouchers/create", "as": "so", "body": {"type": "sale_order", "head": {}, "lines": [{}]}},
+            {"path": "vouchers/verify", "body": {"type": "sale_order", "action": "verify", "id": {"$ref": "so.id"}}},
+        ]
+        send.add("POST", "/v1/co/transactions", body={"ok": True, "steps": [{"path": "vouchers/create", "as": "so", "result": {"ok": True}}]})
+        result = app.call("u8_write", {"route": "transactions", "body": {"steps": steps}})
+        self.assertFalse(result["isError"])
+        self.assertEqual(send.calls[0].body()["steps"], steps)
+        self.assertEqual(send.calls[0].headers["Idempotency-Key"], "generated-key-1")
+
 
 class ErrorTests(AppCase):
     def test_http_error_maps_to_is_error(self):

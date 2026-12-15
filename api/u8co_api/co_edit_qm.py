@@ -24,6 +24,7 @@ from u8co_api.co_gen_qm import (
     _text,
     check_items,
 )
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 
 QM_EDIT_CHECKS = ("qm_incoming_check", "qm_product_check", "qm_other_check")
 QM_EDIT_INSPECT = "qm_other_inspect"
@@ -77,7 +78,7 @@ def _inspect_field(low: str, value: object) -> None:
 def _reject_values(row: dict) -> int:
     sent = 0
     for key, value in row.items():
-        if key in ("op", "line_id"):
+        if key in LINE_CONTROL_KEYS:
             continue
         if key not in _REJECT_FIELDS:
             raise ValueError("不能设置字段 " + key)

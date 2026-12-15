@@ -6,7 +6,7 @@ import pytest
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth
 from tests.test_co_update_close_gen import _spec
-from u8co_api.co_access import ACCESS
+from u8co_api.co_access import ACCESS, ACCESS_LEVELS
 from u8co_api.co_call import shapeable
 from u8co_api.co_routes import POST_ROUTES
 
@@ -123,5 +123,5 @@ def test_every_operation_has_access_and_every_post_has_the_query_parameters() ->
     assert spec["paths"]["/v1/co/health"]["get"]["x-u8co-access"] == "read"
     assert spec["paths"]["/v1/co/meta"]["get"]["x-u8co-access"] == "read"
     methods = [op for item in spec["paths"].values() for op in item.values() if isinstance(op, dict)]
-    # 经营管理路由标 mgmt（co_access.MGMT）；perm/evaluate 标 perm_evaluate；调用统计标 stats。
-    assert all(op.get("x-u8co-access") in ("read", "write", "mgmt", "perm_evaluate", "stats") for op in methods)
+    # 所有操作必须声明 co_access.ACCESS_LEVELS 中的权限分级。
+    assert all(op.get("x-u8co-access") in ACCESS_LEVELS for op in methods)

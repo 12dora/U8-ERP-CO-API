@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_dry import DryRunFlag
 
 _FORBID = ConfigDict(extra="forbid")
@@ -155,7 +156,7 @@ class CoWriteoffOut(BaseModel):
 
 
 class CoWriteoffCancelIn(CoAuth):
-    flag: Literal["AR", "AP"] = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     cancel_no: str = Field(
         ..., pattern=r"^HX(AR|AP)[0-9]{1,20}$", description="核销号（HXAR… / HXAP…），前缀须与 flag 一致"
     )

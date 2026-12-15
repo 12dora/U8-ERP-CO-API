@@ -22,13 +22,15 @@ namespace U8Co
             + "(select count(*) from SaleBillVouchs b inner join SaleBillVouchs s on s.AutoID=b.iSBVID "
             + "inner join SaleBillVouch sh on sh.SBVID=s.SBVID where b.SBVID=h.SBVID and isnull(sh.bReturnFlag,0)=0) as blue "
             + "from SaleBillVouch h where h.SBVID=?";
-        // 同蓝字 SaleEdit.StaleCheckSql，退货行的 fVeriBillQty 与发票数量都是负数，按绝对值比。
-        const string RInvStaleSql = "select top 1 convert(varchar(20), l.iDLsID) from DispatchLists l "
+        // 退货行（iQuantity<0）按符号比：-fVeriBillQty > -已复核之和 + 1e-6；
+        // 红冲指向正数发货行（iQuantity>=0）沿用旧的 abs() 比较：abs(fVeriBillQty) > abs(已复核之和) + 1e-6。
+        internal const string RInvStaleSql = "select top 1 convert(varchar(20), l.iDLsID) from DispatchLists l "
+            + "cross apply (select isnull(sum(case when isnull(d2.iTB,0)=0 then isnull(s2.iQuantity,0) else isnull(s2.TBQuantity,0) end),0) as vsum "
+            + "from SaleBillVouchs s2 inner join SaleBillVouch h2 on h2.SBVID=s2.SBVID inner join DispatchLists d2 on d2.iDLsID=s2.iDLsID "
+            + "where s2.iDLsID=l.iDLsID and isnull(h2.cChecker,N'')<>N'') v "
             + "where l.iDLsID in (select s.iDLsID from SaleBillVouchs s where s.SBVID=? and isnull(s.iDLsID,0)<>0) "
-            + "and abs(isnull(l.fVeriBillQty,0)) > abs(isnull((select sum(case when isnull(d2.iTB,0)=0 "
-            + "then isnull(s2.iQuantity,0) else isnull(s2.TBQuantity,0) end) from SaleBillVouchs s2 "
-            + "inner join SaleBillVouch h2 on h2.SBVID=s2.SBVID inner join DispatchLists d2 on d2.iDLsID=s2.iDLsID "
-            + "where s2.iDLsID=l.iDLsID and isnull(h2.cChecker,N'')<>N''),0)) + 0.000001";
+            + "and (case when isnull(l.iQuantity,0)<0 then -isnull(l.fVeriBillQty,0) else abs(isnull(l.fVeriBillQty,0)) end) > "
+            + "(case when isnull(l.iQuantity,0)<0 then -v.vsum else abs(v.vsum) end) + 0.000001";
         // 红字发票行 iSBVID 指向的蓝字发票（红冲蓝字只参照一张）。
         const string RedBlueIdSql = "select top 1 convert(varchar(20), s.SBVID) from SaleBillVouchs b "
             + "inner join SaleBillVouchs s on s.AutoID=b.iSBVID where b.SBVID=? and isnull(b.iSBVID,0)<>0";
@@ -159,6 +161,8 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 RedMoves moves = fromBlue ? new RedMoves() : RedDeleteBase(ctx.Conn, id);
+                Dictionary<int, decimal[]> outMoves = fromBlue ? null : SaleOutLink.CaptureDelete(ctx.Conn, id);
+                SaleExtraDrop drop = fromBlue ? null : SaleExtraDrop.CaptureIfPresent(ctx.Conn, "sale_invoice", id);
                 int blueId = fromBlue ? CoRows.AsId(Rows.Scalar(ctx.Conn, RedBlueIdSql, new object[] { id })) : 0;
                 string before = BlueSnapNote(ctx.Conn, blueId);
                 object[] args = new object[] { doms[0], doms[1] };
@@ -175,8 +179,10 @@ namespace U8Co
                 StockCall.AfterCheck(ctx, delegate(object conn)
                 {
                     RequireRedMoved(conn, ctx.Item, moves);
+                    SaleOutLink.VerifyDelete(conn, ctx.Item, id, outMoves);
                     NoteBlueDelete(conn, ctx.Item, blueId, before);
                 }, "红字发票 " + Id(id));
+                DropRedExtra(ctx.Conn, ctx.Item, drop);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
             }
@@ -185,6 +191,20 @@ namespace U8Co
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 throw;
             }
+        }
+
+        static void DropRedExtra(object conn, WorkItem item, SaleExtraDrop drop)
+        {
+            if (drop == null)
+            {
+                return;
+            }
+            if (CoTrans.Count(conn) == "0")
+            {
+                CoRows.Note(item, "扩展自定义项：U8 已自行提交，未删扩展表行");
+                return;
+            }
+            drop.Run(conn);
         }
 
         // 红冲蓝字发票删除的回写快照（发货行累计开票 / 已复核开票 / 订单行累计开票），读失败记「?」，不影响删除。

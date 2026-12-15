@@ -243,7 +243,8 @@ namespace U8Co
             return null;
         }
 
-        // 产量 SQL 在数据权限受控时带部门、仓库、业务员、收发类别（表头 h）和存货（表体行 b）的条件，? 与参数一一对应。
+        // 产量 SQL 在数据权限受控时带部门、仓库、收发类别（表头 h）和存货（表体行 b）的条件，? 与参数一一对应；
+        // 库存模块（ST）没有业务员数据权限选项，不按 cPersonCode 过滤。
         static void CheckProductionPermSql()
         {
             PermContext p = new PermContext();
@@ -255,6 +256,7 @@ namespace U8Co
             for (int i = 0; i < objs.Length; i++)
             {
                 p.On.Add(objs[i]);
+                p.SetOption(PermModuleOptions.ST, objs[i], true);
                 p.Codes[objs[i]] = new HashSet<string>(new string[] { codes[i] }, StringComparer.OrdinalIgnoreCase);
             }
             WorkContext ctx = new WorkContext();
@@ -266,12 +268,12 @@ namespace U8Co
             {
                 List<object> ps = new List<object>();
                 string sql = ReportsMgmtCashSql.Production(totals, m, range, ps, ctx);
-                Expect("production perm sql " + totals, All(Count(sql, '?') == ps.Count, ps.Count == (totals ? 7 : 8),
+                Expect("production perm sql " + totals, All(Count(sql, '?') == ps.Count, ps.Count == (totals ? 6 : 7),
                     sql.Contains("h.cDepCode IN (?)"), sql.Contains("h.cWhCode IN (?)"), sql.Contains("b.cInvCode IN (?)"),
-                    sql.Contains("(NULLIF(LTRIM(RTRIM(h.cPersonCode)), N'') IS NULL OR h.cPersonCode IN (?))"),
+                    !sql.Contains("h.cPersonCode"),
                     sql.Contains("(NULLIF(LTRIM(RTRIM(h.cRdCode)), N'') IS NULL OR h.cRdCode IN (?))"),
-                    !sql.Contains("h.cCusCode"), !sql.Contains("h.cVenCode"), (string)ps[ps.Count - 5] == "01",
-                    (string)ps[ps.Count - 4] == "D901", (string)ps[ps.Count - 1] == "A901"));
+                    !sql.Contains("h.cCusCode"), !sql.Contains("h.cVenCode"), (string)ps[ps.Count - 4] == "01",
+                    (string)ps[ps.Count - 3] == "D901", (string)ps[ps.Count - 1] == "A901"));
             }
         }
 

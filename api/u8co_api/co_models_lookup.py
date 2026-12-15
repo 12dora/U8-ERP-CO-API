@@ -21,6 +21,7 @@ from u8co_api.co_models_gl import DATE, PASS, Scalar
 
 _ID_MAX = 2147483647
 _BATCH_MAX = 20
+_PARITY_MAX = 200
 _CTRL = r"^[^\x00-\x1f\x7f]{1,60}$"
 Word = Annotated[str, Field(pattern=_CTRL, description="1 到 60 个字符，不含控制字符")]
 DocId = Annotated[int, Field(gt=0, le=_ID_MAX)]
@@ -101,7 +102,15 @@ LOAD_MANY_HELP = (
 GET_MANY_SUMMARY = "批量读取档案"
 GET_MANY_HELP = "按编码批量读取同一档案的 1 到 20 条，单条失败不影响其它；编码写法同 archives/get，不能重复。"
 
+PARITY_SUMMARY = "校验单据一致性"
+PARITY_HELP = (
+    "按类型和主键批量执行只读一致性校验（1 到 200 张），与写后校验共用同一套 U8 规则。"
+    "只读账套允许调用，权限同 vouchers/load；不存在或无数据权限的主键列在 missing。"
+)
+
 FieldsOp = Literal["create", "update", "generate"]
+# 与 u8co_kinds.PARITY_KINDS 同一名单（API 一侧镜像，夹具 co/client/tests/fixtures/parity_sets.json）。
+ParityType = Literal["sale_order", "dispatch", "sale_return", "sale_invoice"]
 
 
 def _unique(values: list, what: str) -> None:
@@ -300,4 +309,37 @@ class GetManyOut(BaseModel):
     items: list[dict[str, Any]] | None = Field(
         None,
         description="按请求顺序：archives/get 的响应体，或 {code, error: {code, message}}",
+    )
+
+
+class VoucherParityIn(CoAuth):
+    type: ParityType = Field(..., description="单据类型：sale_order、dispatch、sale_return、sale_invoice")
+    ids: list[DocId] = Field(
+        ...,
+        min_length=1,
+        max_length=_PARITY_MAX,
+        description="单据主键，1 到 200 个，不能重复",
+    )
+
+    @field_validator("ids")
+    @classmethod
+    def _distinct(cls, value: list[int]) -> list[int]:
+        _unique(value, "ids")
+        return value
+
+    def audit_ref(self) -> str:
+        return f"{self.type}:{len(self.ids)}"
+
+
+class VoucherParityOut(BaseModel):
+    model_config = PASS
+    ok: bool = Field(description="是否完成校验")
+    type: Scalar = Field(None, description="单据类型")
+    items: list[dict[str, Any]] | None = Field(
+        None,
+        description="每张单据的校验结果：{id, code, version, violations: [{rule, column, row, expected, actual}], warnings: [...]}",
+    )
+    missing: list[int] | None = Field(
+        None,
+        description="不存在、不属于该类型或无记录级数据权限的单据主键",
     )

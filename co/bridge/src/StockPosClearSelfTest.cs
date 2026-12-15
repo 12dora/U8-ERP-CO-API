@@ -78,6 +78,7 @@ namespace U8Co
             perm.Acc = "999";
             perm.Operator = "U1";
             perm.On.Add(PermObj.Warehouse);
+            perm.SetOption(PermModuleOptions.ST, PermObj.Warehouse, true);
             HashSet<string> wh = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             wh.Add("01");
             perm.Codes[PermObj.Warehouse] = wh;

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 
+from co.e2e.casespec.flow_pick_sql import plain_agreement_or_none
 from co.e2e.casespec.stock_plus_sql import safe_lot
 from co.e2e.casespec.arap_proc_sql import (
     _HOME,
@@ -24,7 +25,6 @@ from co.e2e.casespec.arap_proc_sql import (
     safe_cur,
     safe_no,
 )
-from co.e2e.casespec.flow_pick_sql import no_gathering_plan
 
 # ---- 红票对冲（9N） ----
 
@@ -60,7 +60,6 @@ WHERE h.cVouchType = N'05'
   AND ISNULL(h.bFirst, 0) = 0
   AND LTRIM(RTRIM(ISNULL(h.cVerifier, N''))) <> N''
   AND LTRIM(RTRIM(ISNULL(h.cCloser, N''))) = N''
-  AND {no_gathering_plan("h")}
   AND LTRIM(RTRIM(ISNULL(x.cSCloser, N''))) = N''
   AND LTRIM(RTRIM(ISNULL(so.cSCloser, N''))) = N''
   AND ISNULL(so.iFHQuantity, 0) >= 1
@@ -69,6 +68,7 @@ WHERE h.cVouchType = N'05'
   AND n.q - n.r >= 1
   AND (CASE WHEN n.s - (n.q - n.w) > 0 THEN n.q - n.w ELSE n.s END) - n.y >= 1
   AND ISNULL(h.cexch_name, {_HOME}) = {_HOME} AND ISNULL(h.iExchRate, 1) = 1
+  AND {plain_agreement_or_none("h")}
   AND EXISTS (
   {blue}
   )

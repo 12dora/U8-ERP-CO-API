@@ -43,6 +43,10 @@ namespace U8Co
         internal List<string> SaleTaxSchema;
         internal bool SaleTaxNotedOption;
         internal bool SaleTaxNotedSchema;
+        // 写后一致性校验在 warn 模式下收集的违规项（响应体的 parity_warnings，不进字符串数组 warnings）。
+        internal List<object> ParityWarnings;
+        // 提交后才跑的单据画像检查（SaleParity.QueueProfileCheck / RunDeferredProfileChecks）：(单据类型, 主键)。
+        internal List<KeyValuePair<string, int>> ProfileChecks;
 
         // 销售报价是否含税（SA.bSalePrice）："1" / "0"，读不到空串。新增、生成销售行时写到行的 bsaleprice（SaleTaxFlag）。
         public string SalePriceTaxed
@@ -126,6 +130,12 @@ namespace U8Co
 
         public object OpenFresh()
         {
+            // 组合事务激活时复用请求连接，使步骤回读能看见外层未提交的写入（AdoXml.Close 与 LockWait 同步跳过）。
+            object shared = Compose.SharedConn();
+            if (shared != null)
+            {
+                return shared;
+            }
             object conn = AdoXml.Open(ConnText());
             try
             {
@@ -181,22 +191,54 @@ namespace U8Co
 
         public static Exception ScrubEx(WorkContext ctx, Exception ex)
         {
-            if (ctx == null || ex == null || ex.Message == null)
+            if (ctx == null)
             {
                 return ex;
             }
-            string token = ctx.TokenText();
-            if (token.Length == 0 || ex.Message.IndexOf(token, StringComparison.Ordinal) < 0)
+            return ScrubExWithToken(ex, ctx.TokenText());
+        }
+
+        internal static Exception ScrubExWithToken(Exception ex, string token)
+        {
+            if (ex == null || string.IsNullOrEmpty(token))
+            {
+                return ex;
+            }
+            BridgeException bridge = ex as BridgeException;
+            bool keepDetail = KeepsDetail(bridge);
+            if (keepDetail && bridge.Detail != null)
+            {
+                ScrubObject(bridge.Detail, token);
+            }
+            if (ex.Message == null || ex.Message.IndexOf(token, StringComparison.Ordinal) < 0)
             {
                 return ex;
             }
             string message = ex.Message.Replace(token, "***");
-            BridgeException bridge = ex as BridgeException;
-            if (bridge != null)
+            return bridge != null ? CopyBridgeEx(bridge, message, keepDetail) : new Exception(message);
+        }
+
+        static bool KeepsDetail(BridgeException bridge)
+        {
+            return bridge != null && (bridge.ComposeStep.HasValue || Compose.Active);
+        }
+
+        static BridgeException CopyBridgeEx(BridgeException bridge, string message, bool keepDetail)
+        {
+            BridgeException copy = new BridgeException(bridge.Status, bridge.Code, message, bridge.Field, bridge.Hint);
+            if (!keepDetail)
             {
-                return new BridgeException(bridge.Status, bridge.Code, message, bridge.Field, bridge.Hint);
+                return copy;
             }
-            return new Exception(message);
+            if (bridge.Detail != null)
+            {
+                copy.WithDetail(bridge.Detail);
+            }
+            if (bridge.ComposeStep.HasValue)
+            {
+                copy.WithCompose(bridge.ComposeStep.Value, bridge.ComposePath, bridge.RolledBack);
+            }
+            return copy;
         }
 
         string TokenText()

@@ -28,6 +28,7 @@ OP_NAMES = (
     "tax_fix",  # 销售发票行税额拆分修正（type sale_invoice）
     "writeoff_cancel",  # 取消核销（type arap，路由 arap/writeoff/cancel）
     "voucher_redo",  # 应收凭证重做（type arap，路由 arap/voucher/redo）
+    "voucher_delete",  # 取消制单（type arap，路由 arap/voucher/delete）
 )  # fmt: skip
 
 _TOP_KEYS = frozenset(

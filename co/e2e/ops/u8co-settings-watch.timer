@@ -1,0 +1,13 @@
+# 每日 02:30（本机时间）运行一次 U8 设置监视。安装说明见 u8co-settings-watch.service 和 co/e2e/README.md。
+# 用户单元要在退出登录后继续运行，需要一次 `loginctl enable-linger <用户>`（由管理员执行）。
+# Persistent 故意关闭：开机补跑会落在业务时间里，会被业务时间护栏拒绝。
+[Unit]
+Description=每日 U8 设置监视
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=false
+Unit=u8co-settings-watch.service
+
+[Install]
+WantedBy=timers.target

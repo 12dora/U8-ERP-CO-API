@@ -57,6 +57,12 @@ class Run:
         self.case_names = ""
         # 同时跑几条用例；1 是串行（--serial）。
         self.jobs = 1
+        # 组合模式："" 关闭、"compose"（--compose）、"negative"（--compose-negative）。
+        self.compose_mode = ""
+        # 组合回滚证明的表行数上限（None 取缺省 2,000,000）。
+        self.compose_row_cap: int | None = None
+        # 组合模式报告数据；关闭时为 None，报告字段保持原样。
+        self.compose_report: dict | None = None
         self.cleaned = False
         self._lock = threading.Lock()
         # 中断标志：并行跑用例时置位后，用例在下一步之前停，桥调用和 SQL 不再发（casespec/gate.py）。

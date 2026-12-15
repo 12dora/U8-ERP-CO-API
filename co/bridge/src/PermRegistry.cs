@@ -28,8 +28,8 @@ namespace U8Co
             MetaView.Path,
             // 名称解析：按每项的档案逐项查权限（PermRegistryResolve，PermGate 整体放过）。
             ArcResolve.Path,
-            // 单据搜索、单据批量读取（同该类型的 voucher:<type>）、档案批量读取（同 archives/get 的 archive:<档案>）。
-            VoucherSearch.Path, LoadMany.Path, ArcGetMany.Path,
+            // 单据搜索、单据批量读取、单据一致性校验（同该类型的 voucher:<type>）、档案批量读取（同 archives/get 的 archive:<档案>）。
+            VoucherSearch.Path, LoadMany.Path, SaleParityRoute.Path, ArcGetMany.Path,
             // 凭证摘要（GlDigest，事件源）：权限同凭证查询 "gl"。
             GlDigest.Path,
             // 单张票据读取（NotesRead）：同票据列表的 voucher:ar_note / voucher:ap_note。
@@ -39,7 +39,9 @@ namespace U8Co
             // 权限快照、权限评估（PermRegistryPerm.cs）：登录即可；评估另在处理函数里查 permEvaluateOperators。
             PermSnapshot.Path, PermEvaluate.Path,
             // 兼容性自检（PermRegistryPerm.cs）：登录即可，处理函数里只放行账套主管。
-            CompatRoute.CheckPath
+            CompatRoute.CheckPath,
+            // 单据画像（SaleParityProfileRoute）：按 route 对应目标单据读权限（voucher:dispatch / voucher:sale_invoice）。
+            SaleParityProfileRoute.Path
         };
 
         public static bool IsRead(string path)
@@ -84,8 +86,8 @@ namespace U8Co
             Load, Requests.ListPath, WfRoot + "state", WfRoot + "history", VoucherAttach.Path,
             // 按显示模板读取单据。
             VoucherView.Path,
-            // 单据搜索、单据批量读取。
-            VoucherSearch.Path, LoadMany.Path
+            // 单据搜索、单据批量读取、单据一致性校验。
+            VoucherSearch.Path, LoadMany.Path, SaleParityRoute.Path
         };
 
         static string KeyOf(WorkItem item)
@@ -130,6 +132,11 @@ namespace U8Co
             if (ArapProcListReq.IsPath(path))
             {
                 return ArapProcListReq.RuleKey(item);
+            }
+            // 单据画像：按 body.route 映射目标单据读权限（SaleParityProfileRoute.RuleKey）。
+            if (path == SaleParityProfileRoute.Path)
+            {
+                return SaleParityProfileRoute.RuleKey(item.Body);
             }
             // 单张票据读取：按 body.type（NotesReadReq.RuleKey）。
             return NotesReadReq.IsPath(path) ? NotesReadReq.RuleKey(item) : ReportKey(item);
@@ -292,9 +299,14 @@ namespace U8Co
             }
         }
 
-        static PermRule V(string type, string title, string[] auths, params PermObj[] objs)
+        static PermRule V(string module, string type, string title, string[] auths, params PermObj[] objs)
         {
-            return new PermRule("voucher:" + type, title + "查询", auths, objs);
+            return new PermRule("voucher:" + type, title + "查询", auths, objs, module);
+        }
+
+        static PermRule RM(string module, string key, string title, string[] auths, params PermObj[] objs)
+        {
+            return new PermRule(key, title, auths, objs, module);
         }
 
         static string[] A(params string[] ids)
@@ -327,19 +339,20 @@ namespace U8Co
 
         static PermRule[] SaRules()
         {
+            const string m = PermModuleOptions.SA;
             return new PermRule[]
             {
-                V("sale_order", "销售订单", A("SA03010104", "SA03010201"), SaleOrderObjs()),
-                V("dispatch", "发货单", A("SA03020104", "SA03020301"), DispatchObjs()),
+                V(m, "sale_order", "销售订单", A("SA03010104", "SA03010201"), SaleOrderObjs()),
+                V(m, "dispatch", "发货单", A("SA03020104", "SA03020301"), DispatchObjs()),
                 // 销售专用发票、普通发票的菜单 SA03030201 / SA03030301，卡片 SAM030401 / SAM030402 的增加、修改
                 // SA03030202 / SA03030302，或销售发票的下查 SA03030101（核对；原先的 SA03030204 / SA03030304 是作废 / 弃废）。
-                V("sale_invoice", "销售发票", A("SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),
+                V(m, "sale_invoice", "销售发票", A("SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
                     PermObj.B(PermObj.Inventory, "SaleBillVouchs", "SBVID", "SBVID", "cInvCode"),
                     PermObj.B(PermObj.Warehouse, "SaleBillVouchs", "SBVID", "SBVID", "cWhCode")),
                 // 「退货单查询」SA03020204；U8 的「发货单列表」SA03020301 也列退货单（按 U8 授权目录核对）。
-                V("sale_return", "退货单", A("SA03020204", "SA03020301"),
+                V(m, "sale_return", "退货单", A("SA03020204", "SA03020301"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.H(PermObj.Person, "cPersonCode"), PermObj.H(PermObj.SaleType, "cSTCode"),
                     PermObj.B(PermObj.Inventory, "DispatchLists", "DLID", "DLID", "cInvCode"),
@@ -350,42 +363,43 @@ namespace U8Co
         // 采购类型、业务员、到货单表体仓库在 U8 里常为空，按可空列处理（未经实测）。
         static PermRule[] PuRules()
         {
+            const string m = PermModuleOptions.PU;
             return new PermRule[]
             {
-                V("purchase_order", "采购订单", A("PU0310"),
+                V(m, "purchase_order", "采购订单", A("PU0310"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PO_Podetails", "POID", "POID", "cInvCode")),
-                V("arrival", "到货单", A("PU04200107"),
+                V(m, "arrival", "到货单", A("PU04200107"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),
                     PermObj.BOpt(PermObj.Warehouse, "PU_ArrivalVouchs", "ID", "ID", "cWhCode")),
-                V("purchase_invoice", "采购发票", A("PU04300108", "PU04300208"),
+                V(m, "purchase_invoice", "采购发票", A("PU04300108", "PU04300208"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PurBillVouchs", "PBVID", "PBVID", "cInvCode")),
                 // 采购退货单卡片（PU_FrmS_Voucher_26_1r）的 QueryConfirm 是「退货单查审」PU04200207；到货单列表也列退货单，按「到货单查审」PU04200107 认（核对）。
-                V("purchase_return", "采购退货单", A("PU04200207", "PU04200107"),
+                V(m, "purchase_return", "采购退货单", A("PU04200207", "PU04200107"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),
                     PermObj.BOpt(PermObj.Warehouse, "PU_ArrivalVouchs", "ID", "ID", "cWhCode")),
                 // 到货拒收单卡片（PU_FrmS_Voucher_26_2r）的 QueryConfirm 是 PU04200407；到货单列表也列拒收单，按 PU04200107 认（同退货单）。
-                V(PuRet.RejectKind, "到货拒收单", A("PU04200407", "PU04200107"),
+                V(m, PuRet.RejectKind, "到货拒收单", A("PU04200407", "PU04200107"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),
                     PermObj.BOpt(PermObj.Warehouse, "PU_ArrivalVouchs", "ID", "ID", "cWhCode")),
                 // 请购单：PU_frmVoucherList_27 的 QueryConfirm。部门、业务员可空，建议供应商在表体上可空（未经实测）。
-                V("purchase_requisition", "请购单", A("PU04100105"),
+                V(m, "purchase_requisition", "请购单", A("PU04100105"),
                     PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_AppVouchs", "ID", "ID", "cInvCode"),
                     PermObj.BOpt(PermObj.Vendor, "PU_AppVouchs", "ID", "ID", "cVenCode")),
                 // 采购结算单（只读）：UA_Auth「结算单列表查询」PU040305（结算单没有单独的查询 id，核对）。
                 // 部门、业务员、采购类型在结算单上常为空，按可空列；表体仓库可空。
-                V(PuSettleRead.KindName, "采购结算单", A("PU040305"),
+                V(m, PuSettleRead.KindName, "采购结算单", A("PU040305"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PurSettleVouchs", "PSVID", "PSVID", "cInvCode"),
@@ -395,6 +409,7 @@ namespace U8Co
 
         static PermRule[] StRules()
         {
+            const string m = PermModuleOptions.ST;
             return new PermRule[]
             {
                 Rd("purchase_in", "采购入库单", "ASM0101", "rdrecords01", false, true),
@@ -405,12 +420,12 @@ namespace U8Co
                 Rd("sale_out", "销售出库单", "ASM0201", "rdrecords32", true, false),
                 // 期初结存：期初结存菜单（浏览）ST000101，或卡片 0319 的修改、审核、弃审、取数、删除 ST000102–ST000106，任一即可。
                 // 期初单表头部门可能为空，部门、业务员按可空列；不用 Rd()，它要求部门必有。
-                V(StockOpening.KindName, "期初结存", A("ST000101", "ST000102", "ST000103", "ST000104", "ST000105", "ST000106"),
+                V(m, StockOpening.KindName, "期初结存", A("ST000101", "ST000102", "ST000103", "ST000104", "ST000105", "ST000106"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "rdrecords34", "ID", "ID", "cInvCode")),
                 // 「调拨单查询」ST010101（按 U8 授权目录核对）。调出、调入两个仓库都要有权限。
-                V("transfer", "调拨单", A("ST010101"),
+                V(m, "transfer", "调拨单", A("ST010101"),
                     PermObj.H(PermObj.Warehouse, "cOWhCode"), PermObj.H(PermObj.Warehouse, "cIWhCode"),
                     PermObj.H(PermObj.Department, "cODepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "TransVouchs", "ID", "ID", "cInvCode"))
@@ -422,7 +437,7 @@ namespace U8Co
         {
             PermObj customer = cus ? PermObj.H(PermObj.Customer, "cCusCode") : PermObj.Opt(PermObj.Customer, "cCusCode");
             PermObj vendor = ven ? PermObj.H(PermObj.Vendor, "cVenCode") : PermObj.Opt(PermObj.Vendor, "cVenCode");
-            return V(type, title, A(auth), customer, vendor,
+            return V(PermModuleOptions.ST, type, title, A(auth), customer, vendor,
                 PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Department, "cDepCode"),
                 PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.RdStyle, "cRdCode"),
                 PermObj.B(PermObj.Inventory, body, "ID", "ID", "cInvCode"));

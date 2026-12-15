@@ -23,6 +23,11 @@ namespace U8Co
                 List<string> headNames = DomRows.Schema(loaded.Head);
                 StockDom.SetCell(loaded.Head, heads[0], "editprop", "M", headNames);
                 WriteFields(loaded.Head, heads[0], true, req.Head, headNames);
+                if (req.Date != null)
+                {
+                    // 来源发货单的销售出库单改日期（StockEditSrcJoint.TakeDate 已核对格式和库存结账）。
+                    StockDom.SetCell(loaded.Head, heads[0], Canonical(headNames, "ddate") ?? "ddate", req.Date, headNames);
+                }
                 rows = DomRows.RowsOf(loaded.Body);
                 LineRun run = new LineRun();
                 run.Conn = conn;
@@ -144,6 +149,7 @@ namespace U8Co
         }
 
         // 数量必须大于 0，且不超过行上现有数量（只减不增）。不良品处理单来源的入库单不能改数量。
+        // 来源发货单的销售出库单可以加数量：超发货单出库按库存选项由 PrepJoint 预先拒绝（U8 也拒绝），库存不足在审核时由 U8 拒绝。
         static decimal NewQty(EditReq req, object row, Dictionary<string, object> fields)
         {
             RefuseLocked(req);
@@ -157,7 +163,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "明细行数量无法读取");
             }
-            if (next > prev)
+            if (next > prev && req.Kind.Name != "sale_out")
             {
                 throw BridgeException.BadField("lines.iquantity", "修改只能减少数量");
             }

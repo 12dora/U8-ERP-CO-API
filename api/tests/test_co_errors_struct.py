@@ -30,6 +30,7 @@ _RETRYABLE = (
     "write_frozen",
     "write_window",
     "write_quota",
+    "compose_time_cap",
     "u8_license_hold",
     "ledger_unavailable",
 )

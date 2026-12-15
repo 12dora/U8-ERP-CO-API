@@ -35,9 +35,6 @@ namespace U8Co
 
         const string RolesSql = "SELECT DISTINCT LTRIM(RTRIM(r.cGroup_Id)) AS g FROM UFSYSTEM..UA_Role r WHERE r.cUser_Id=?";
 
-        // 总账选项「明细账查询权限控制到科目」。
-        const string GlSubjSql = "SELECT TOP 1 i.cValue FROM AccInformation i WHERE i.cSysID=N'GL' AND i.cName=N'bQryCtlSubj'";
-
         const string SwitchSql = "SELECT DISTINCT b.cBusObId FROM AA_BusObject_base b"
             + " WHERE b.langid=N'zh-CN' AND b.iAuthType=0 AND b.bAuthControl=1";
 
@@ -67,6 +64,11 @@ namespace U8Co
 
         public static PermContext Load(object conn, string acc, int year, int dateYear, string op)
         {
+            return Load(conn, acc, year, dateYear, op, null);
+        }
+
+        internal static PermContext Load(object conn, string acc, int year, int dateYear, string op, PermModuleOptions opts)
+        {
             PermContext p = new PermContext();
             p.Acc = acc ?? "";
             p.Operator = op ?? "";
@@ -74,12 +76,12 @@ namespace U8Co
             p.DateYear = dateYear;
             p.AcctYear = AcctYear(conn, p.Acc, year);
             p.DbYear = DbYear(conn, p.Acc, year);
+            p.ModuleOptions = opts ?? PermModuleOptions.Load(conn);
             LoadFuncs(conn, p);
             p.Supervisor = Rows.Scalar(conn, SupervisorSql, SupervisorArgs(p)) == "1";
             if (!p.Supervisor)
             {
                 LoadRoles(conn, p);
-                p.GlSubjCtl = Values.Flag(Rows.Scalar(conn, GlSubjSql, null));
                 LoadData(conn, p);
                 LoadColumns(conn, p);
             }

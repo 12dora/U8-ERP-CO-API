@@ -4,7 +4,8 @@
 
 def _vouchered(payload: dict) -> dict:
     # 应收 / 应付制单（test_co_arap_voucher）：按请求回显，凭证是假的。
-    voucher = {"year": 2026, "period": 9, "sign": "转", "no": 172, "num": "转-0172", "date": "2026-09-24"}
+    no = int(payload.get("no") or 172)
+    voucher = {"year": 2026, "period": 9, "sign": "转", "no": no, "num": f"转-{no:04d}", "date": "2026-09-24"}
     lines = [
         {"entry": 1, "account": "112201", "digest": "销售", "debit": 113, "credit": 0, "customer": "C001"},
         {"entry": 2, "account": "6001", "digest": "销售", "debit": 0, "credit": 100, "item_class": "ch", "item": "A"},
@@ -36,6 +37,8 @@ def _revouchered(payload: dict) -> dict:
         body = {**body, "after": [row], "after_hash": "a" * 64}
     else:
         body = {**body, "after": after, "after_hash": "b" * 64}
+    if payload.get("rebuild"):
+        body = {**body, "rebuild": True}
     if payload.get("dry_run"):
         return {**body, "dry_run": True, "mode": "validate"}
     return body

@@ -1,6 +1,6 @@
 """已审核单据变更 /v1/co/vouchers/change：发货单、销售订单、采购订单，与 U8 客户端「变更」相同，单据保持已审核。
 
-请求体同 vouchers/update（字段名单、行操作、校验都复用 CoUpdateIn），另收 reason（只有发货单）。响应同修改。
+请求体同 vouchers/update（字段名单、行操作、校验都复用 CoEditBaseIn；销售出库单的 dispatch、reverify 只在修改里），另收 reason（只有发货单）。响应同修改。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pydantic import Field, model_validator
 
 from u8co_api.co_edit_code import refuse_change_code
 from u8co_api.co_edit_pins import refuse_change_pins
-from u8co_api.co_models_edit import CoUpdateIn
+from u8co_api.co_models_edit import CoEditBaseIn
 
 CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order")
 REASON_MAX = 120
@@ -22,7 +22,7 @@ CHANGE_HELP = (
 )
 
 
-class CoChangeIn(CoUpdateIn):
+class CoChangeIn(CoEditBaseIn):
     type: Literal["dispatch", "sale_order", "purchase_order"] = Field(  # type: ignore[assignment]
         ...,
         description="单据类型：dispatch 发货单、sale_order 销售订单、purchase_order 采购订单",

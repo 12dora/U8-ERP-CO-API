@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import http.client
 import json
 import os
@@ -14,9 +11,15 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any
 
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
+# 协议原语（密钥派生、口令加密、签名）在 u8co_crypto；从这里再导出，调用方和测试仍可 from u8co_client import。
+from co.client.u8co_crypto import (  # noqa: F401
+    SignedRequest,
+    auth_headers,
+    canonical,
+    derive_keys,
+    encrypt_password,
+    sign,
+)
 from co.client.u8co_errors import (
     U8CoAccountNotAllowed,
     U8CoAlreadySubmitted,
@@ -69,12 +72,14 @@ from co.client.u8co_kinds import (
 )
 from co.client.u8co_idem import key_fields, with_key  # 幂等键
 from co.client.u8co_qm import qm_head  # 检验单表头的 items
+from co.client.u8co_sale_out_joint import joint_fields  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_gl_arc import U8CoGlArcMixin
 from co.client.u8co_arc_cus import U8CoArcCusMixin  # 客户主数据专用写入：专管业务员、字段、收货地址（改、增、删）
 from co.client.u8co_arc_invoice import U8CoArcInvoiceMixin  # 客户开票单位新增、删除、设默认
 from co.client.u8co_arc_person_sales import U8CoArcPersonSalesMixin  # 人员设置 / 取消业务员
 from co.client.u8co_head_fix import U8CoHeadFixMixin  # 历史发货单表头修正
-from co.client.u8co_doc_ops import U8CoDocOpsMixin  # 已审核单据变更、取消货位、税额拆分修正、凭证复制、现金流量录入
+from co.client.u8co_doc_ops import U8CoDocOpsMixin  # 已审核单据变更、复合写入、取消货位、税额拆分修正、凭证复制、现金流量录入
+from co.client.u8co_compose import ComposeStep, compose_ref  # noqa: F401
 from co.client.u8co_so_defines import U8CoSoDefinesMixin  # 销售订单表头自定义项写入
 from co.client.u8co_invoice import U8CoInvoiceMixin  # 销售发票参照多张发货单（sources）
 from co.client.u8co_qm_merge import U8CoQmMergeMixin  # 产品检验单合并检验（source_ids）
@@ -89,6 +94,7 @@ from co.client.u8co_ia import U8CoIaMixin, is_long_call  # 存货核算记账、
 from co.client.u8co_rows import _create_rows, _gen_lines, _present_lines, _present_row, _row  # 表头、表体行的校验
 from co.client.u8co_assist import U8CoAssistMixin, dry_fields  # 写预演、名称解析、幂等结果查询与执行判定
 from co.client.u8co_lookup import U8CoLookupMixin  # 字段标签、单据搜索、批量读取
+from co.client.u8co_parity_profile import U8CoParityProfileMixin  # 账套设置指纹与单据画像
 from co.client.u8co_arap_proc import U8CoArapProcMixin  # 应收应付处理：转账、并账、红票对冲、汇兑损益、取消、制单
 from co.client.u8co_gl_digest import U8CoGlDigestMixin  # 总账凭证摘要（事件源）
 from co.client.u8co_gl_unpost import U8CoGlUnpostMixin  # 总账取消记账（测试账套）
@@ -104,10 +110,6 @@ from co.client.u8co_notes_proc import U8CoNotesProcMixin  # 票据处理
 from co.client.u8co_arap_proc_list import U8CoArapProcListMixin  # 应收应付处理记录（事件源）
 from co.client.u8co_arap_bad import U8CoArapBadMixin  # 应收坏账发生、收回、计提
 
-# 与 Windows 桥约定的标签。改一个字节，两边的测试向量就会对不上。
-_MAC_LABEL = b"u8co/v1/mac"
-_ENC_LABEL = b"u8co/v1/enc"
-_SECRET = re.compile(r"^[0-9a-f]{64}\Z")
 _ROUTE = re.compile(r"^/v1/[a-z0-9][a-z0-9/_-]{0,80}\Z")
 
 
@@ -135,11 +137,12 @@ class VoucherDraft:
 
 @dataclass(frozen=True)
 class VoucherEdit:
-    """修改单据。head 和 lines 至少有一项非空。"""
+    """修改单据。head 和 lines 至少有一项非空。extra：销售出库单的 dispatch、reverify、unverify（u8co_sale_out_joint）。"""
 
     kind: str
     head: Any
     lines: Any
+    extra: Any = None
 
 
 @dataclass(frozen=True)
@@ -150,39 +153,6 @@ class VoucherGen:
     head: Any
     lines: Any
     source_type: str = ""
-
-
-@dataclass(frozen=True)
-class SignedRequest:
-    method: str
-    path: str
-    body: bytes
-    ts: str
-    nonce: str
-
-
-def derive_keys(secret_hex: str) -> tuple[bytes, bytes]:
-    # 只接受小写，避免同一份密钥因大小写不同派生出两套结果。
-    if _SECRET.fullmatch(secret_hex) is None:
-        raise ValueError("共享密钥必须是 64 位小写十六进制")
-    secret = bytes.fromhex(secret_hex)
-    k_mac = hmac.new(secret, _MAC_LABEL, hashlib.sha256).digest()
-    k_enc = hmac.new(secret, _ENC_LABEL, hashlib.sha256).digest()
-    return k_mac, k_enc
-
-
-def encrypt_password(k_enc: bytes, password: str, iv: bytes | None = None) -> str:
-    if len(k_enc) != 32:
-        raise ValueError("加密密钥必须是 32 字节")
-    if iv is None:
-        iv = os.urandom(16)
-    if len(iv) != 16:
-        raise ValueError("IV 必须是 16 字节")
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(password.encode("utf-8")) + padder.finalize()
-    encryptor = Cipher(algorithms.AES(k_enc), modes.CBC(iv)).encryptor()
-    ciphertext = encryptor.update(padded) + encryptor.finalize()
-    return base64.b64encode(iv + ciphertext).decode("ascii")
 
 
 def _base(call: U8Call) -> dict[str, Any]:
@@ -221,22 +191,12 @@ def body_bytes(call: U8Call, password_enc: str) -> bytes:
     return _encode(_auth_fields(call), password_enc)
 
 
-def canonical(req: SignedRequest) -> bytes:
-    digest = hashlib.sha256(req.body).hexdigest()
-    text = "\n".join((req.method, req.path, req.ts, req.nonce, digest))
-    return text.encode("ascii")
+HTTP_SCHEMES = ("http", "https")
 
 
-def sign(k_mac: bytes, req: SignedRequest) -> str:
-    return hmac.new(k_mac, canonical(req), hashlib.sha256).hexdigest()
-
-
-def auth_headers(k_mac: bytes, req: SignedRequest) -> dict[str, str]:
-    return {
-        "X-U8co-Ts": req.ts,
-        "X-U8co-Nonce": req.nonce,
-        "X-U8co-Sig": sign(k_mac, req),
-    }
+def is_http_url(parts: urllib.parse.SplitResult) -> bool:
+    """检查拆分后的 URL 是否为带主机名的 http(s) 地址（co/client 唯一属主）。"""
+    return parts.scheme in HTTP_SCHEMES and bool(parts.hostname)
 
 
 class U8CoClient(
@@ -245,12 +205,12 @@ class U8CoClient(
     U8CoNotesRegMixin, U8CoNotesProcMixin, U8CoArapBadMixin, U8CoGlUnpostMixin, U8CoGlReverseMixin, U8CoMgmtGlMixin,
     U8CoMgmtSaMixin, U8CoForecastMixin, U8CoGlTransferMixin, U8CoArcCusMixin, U8CoArcInvoiceMixin, U8CoArcPersonSalesMixin,
     U8CoCompatMixin, U8CoUapReportMixin, U8CoHeadFixMixin, U8CoSoDefinesMixin,
-    U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin, U8CoDocOpsMixin,
+    U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin, U8CoDocOpsMixin, U8CoParityProfileMixin,
 ):
     def __init__(self, base_url: str, secret_hex: str, timeout: float = 90, long_timeout: float = 1000) -> None:
         # long_timeout：存货核算记账、期末处理和经过存货核算的月末结账的超时（u8co_ia.is_long_call），不小于 timeout。
         parts = urllib.parse.urlsplit(base_url.rstrip("/"))
-        if parts.scheme not in ("http", "https") or not parts.hostname:
+        if not is_http_url(parts):
             raise ValueError("base_url 必须以 http:// 或 https:// 开头并带主机名")
         if parts.path != "/u8co" or parts.query or parts.fragment:
             raise ValueError("base_url 的路径必须是 /u8co，不能带查询串")
@@ -312,10 +272,8 @@ class U8CoClient(
         lines = _present_lines(draft.lines, draft.kind)  # 物料清单行的 substitutes、locators，生产订单行的 allocations
         if head is None and lines is None:
             raise ValueError("没有要修改的内容")
-        if head is not None:
-            fields["head"] = head
-        if lines is not None:
-            fields["lines"] = lines
+        fields.update({key: value for key, value in (("head", head), ("lines", lines)) if value is not None})
+        fields.update(joint_fields(draft.kind, draft.extra))  # 销售出库单的 dispatch、reverify、unverify
         return self.call("/v1/vouchers/update", fields)
 
     def close_voucher(self, call: U8Call, kind: str, action: str, line_ids: object = None) -> dict[str, Any]:

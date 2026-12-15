@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from co.client.u8co_kinds import KIND_NAMES
+from co.client.u8co_kinds import KIND_NAMES, NOTE_KINDS
 
 
 class ConfigError(RuntimeError):
@@ -66,7 +66,7 @@ DEFAULT_SOURCES = ("vouchers",)
 # 各数据源在状态与健康检查里的类型名（type_state 一行一种），不能与单据类型重名。
 PROCESS_TYPES = ("ar_process", "ap_process")
 GL_TYPES = ("gl_voucher",)
-NOTE_TYPES = ("ar_note", "ap_note")
+NOTE_TYPES = NOTE_KINDS  # 与 co/client 的票据列表类型同一名单
 ARCHIVE_PREFIX = "archive:"
 # 有时间戳（rowversion）的档案：按水位增量读，主键扫描找删除。缺省全开。
 RV_ARCHIVES = (

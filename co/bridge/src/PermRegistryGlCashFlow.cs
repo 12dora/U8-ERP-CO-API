@@ -7,7 +7,7 @@ namespace U8Co
     {
         static PermRule[] GlCashFlowRules()
         {
-            return new PermRule[] { R(GlCashFlowReq.RuleKey, "现金流量录入", A("GL0077"), PermObj.Gl()) };
+            return new PermRule[] { RM(PermModuleOptions.GL, GlCashFlowReq.RuleKey, "现金流量录入", A("GL0077"), PermObj.Gl()) };
         }
     }
 }

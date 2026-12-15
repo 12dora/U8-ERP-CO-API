@@ -19,16 +19,16 @@ namespace U8Co
         static PermRule ProductionRule()
         {
             PermRule voucher = Rd("product_in", "产成品入库单", ProductInAuth, "rdrecords10", false, false);
-            return new PermRule(ReportsMgmtGlReq.ProductionRule, "经营管理产量查询", voucher.Auths, voucher.Objs);
+            return new PermRule(ReportsMgmtGlReq.ProductionRule, "经营管理产量查询", voucher.Auths, voucher.Objs, PermModuleOptions.ST);
         }
 
         static PermRule[] MgmtGlRules()
         {
             return new PermRule[]
             {
-                R(ReportsMgmtGlReq.PnlRule, "经营管理损益查询", A("GL030301", "GL0305", "GL030101"), PermObj.H(PermObj.Account, "ccode")),
+                RM(PermModuleOptions.GL, ReportsMgmtGlReq.PnlRule, "经营管理损益查询", A("GL030301", "GL0305", "GL030101"), PermObj.H(PermObj.Account, "ccode")),
                 R(ReportsMgmtGlReq.MetaRule, "经营管理数据水位", A("GL1512", "GL1520", "GL030301", "GL0305")),
-                R(ReportsMgmtGlReq.CashRule, "经营管理资金存货查询", A("GL030301", "GL0305", "GL030101"),
+                RM(PermModuleOptions.GL, ReportsMgmtGlReq.CashRule, "经营管理资金存货查询", A("GL030301", "GL0305", "GL030101"),
                     PermObj.H(PermObj.Account, "ccode"), PermObj.H(PermObj.Customer, "cCusCode"),
                     PermObj.H(PermObj.Inventory, "cInvCode"), PermObj.Opt(PermObj.Warehouse, "cWhCode"),
                     PermObj.H(PermObj.Vendor, "cVenCode")),

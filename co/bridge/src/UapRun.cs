@@ -147,7 +147,7 @@ namespace U8Co
             c.ViewId = spec.View.Id;
             c.Acc = ctx.Item.Acc;
             c.User = ctx.Item.Operator;
-            c.MetaConn = UapConn.NetString(ole, "UFMeta_" + ctx.Item.Acc);
+            c.MetaConn = UapConn.NetString(ole, AccountCopyData.Current.FormatMetaDb(ctx.Item.Acc));
             c.DataConn = UapConn.NetString(ole, null);
             c.Values = values;
             c.Conn = ctx.Conn;

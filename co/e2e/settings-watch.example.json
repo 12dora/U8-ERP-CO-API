@@ -1,0 +1,25 @@
+{
+  "accounts": {
+    "001": {
+      "bridge_url": "http://192.0.2.20:18089/u8co",
+      "secret_file": "~/.config/u8co/watch/001/bridge-secret.hex",
+      "lanes": ["~/.config/u8co/lanes/802.json"]
+    }
+  },
+  "state_file": "~/.local/state/u8co/settings-watch/state.json",
+  "cases": [
+    "sale-quote-cycle",
+    "sale-create",
+    "sale-update",
+    "dispatch-generate",
+    "dispatch-update",
+    "invoice-generate",
+    "sale-out-update",
+    "sale-invoice-update",
+    "sale-red-invoice",
+    "sale-red-out"
+  ],
+  "kuma_push_url": "https://kuma.example.com/api/push/<推送令牌>",
+  "watchdog_min": 120,
+  "estimate_min": 90
+}

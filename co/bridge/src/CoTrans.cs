@@ -12,6 +12,10 @@ namespace U8Co
         // 预演（DryRun）结束之后不能再开事务：再抛同一个预演结果。
         public static void Begin(object conn)
         {
+            if (Compose.OnBegin(conn))
+            {
+                return;
+            }
             DryRun.BeforeBegin();
             ComUtil.Call(conn, "BeginTrans", new object[0]);
         }
@@ -23,6 +27,10 @@ namespace U8Co
 
         public static void LockWait(object conn)
         {
+            if (Compose.IsSharedConn(conn))
+            {
+                return;
+            }
             // 新连接上回读时最多等 10 秒，不把未提交的行当成已审核。
             object rs = null;
             try
@@ -38,6 +46,10 @@ namespace U8Co
         // 预演时不提交：DryRun.AtCommit 核对 @@TRANCOUNT、回读、回滚，返回要抛的结果（DryRunRun.Close）。
         public static void Commit(object conn)
         {
+            if (Compose.OnCommit(conn))
+            {
+                return;
+            }
             if (DryRun.Active)
             {
                 throw DryRun.AtCommit(conn);
@@ -50,6 +62,10 @@ namespace U8Co
         // CO 自己结束事务时 CommitTrans 会报 0x8004D00E。这时当成已经提交，再要求没有残留事务。
         public static void CommitSeen(object conn)
         {
+            if (Compose.OnCommit(conn))
+            {
+                return;
+            }
             if (DryRun.Active)
             {
                 throw DryRun.AtCommit(conn);
@@ -72,6 +88,10 @@ namespace U8Co
         // 预演结束之后（钩子已回滚）处理函数的回滚一律不报错。
         public static void Rollback(object conn)
         {
+            if (Compose.OnRollback(conn))
+            {
+                return;
+            }
             if (DryRun.Finished)
             {
                 Quiet(conn);

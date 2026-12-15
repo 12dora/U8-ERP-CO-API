@@ -6,19 +6,23 @@ import hashlib
 import zipfile
 from pathlib import Path
 
+
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
 def kit_files(root: Path) -> list[tuple[Path, str]]:
-    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。src 下的 .cs、private 下的 .cs（可选的附加源码目录，存在时才带上）、sql 下（含子目录）的 .sql、res 下的 .txt、build.ps1、exe.config、SafePath.ps1。"""
+    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。src 下的 .cs、private 下的 .cs（可选的附加源码目录，存在时才带上）、sql 下（含子目录）的 .sql、res 下的 .txt / .json、build.ps1、exe.config、SafePath.ps1。"""
     folder = root / "co" / "bridge" / "src"
     sources = sorted(folder.glob("*.cs"))
     if not sources:
         raise RuntimeError("src 下没有 .cs")
     bridge = root / "co" / "bridge"
     items = [(path, "bridge/src/" + path.name) for path in sources]
-    items.extend((path, "bridge/private/" + path.name) for path in sorted((bridge / "private").glob("*.cs")))
+    items.extend(
+        (path, "bridge/private/" + path.name)
+        for path in sorted((bridge / "private").glob("*.cs"))
+    )
     items.extend(sql_files(bridge))
     items.extend(res_files(bridge))
     items.append((bridge / "build.ps1", "bridge/build.ps1"))
@@ -40,17 +44,40 @@ def sql_files(bridge: Path) -> list[tuple[Path, str]]:
             continue
         rel = path.relative_to(bridge)
         if len(rel.parts) != 3 or path.suffix != ".sql":
-            raise RuntimeError("sql 脚本只能放在 sql/<模块>/ 下、扩展名小写 .sql：" + rel.as_posix())
+            raise RuntimeError(
+                "sql 脚本只能放在 sql/<模块>/ 下、扩展名小写 .sql：" + rel.as_posix()
+            )
         found.append((path, "bridge/" + rel.as_posix()))
     return sorted(found, key=lambda item: item[1])
 
 
+RES_EXTS = (".txt", ".json")
+
+
 def res_files(bridge: Path) -> list[tuple[Path, str]]:
-    """bridge/res 下一层的 .txt（build.ps1 把它们嵌进 exe，如兼容性自检的引用清单）。没有 res 目录时为空。"""
+    """bridge/res 下一层、扩展名小写 .txt 或 .json 的文件（与 build.ps1 嵌入 exe 的规则相同，如兼容性自检的引用清单、
+    模块权限选项表）。没有 res 目录时为空。"""
     folder = bridge / "res"
     if not folder.is_dir():
         return []
-    return [(path, "bridge/res/" + path.name) for path in sorted(folder.glob("*.txt")) if path.is_file()]
+    # 与 build.ps1 一致：任意层级里扩展名（不分大小写）是 .txt / .json 的文件，不在 res 下一层或扩展名不是小写都拒绝。
+    bad = [
+        str(p.relative_to(folder))
+        for p in folder.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in RES_EXTS
+        and (p.parent != folder or p.suffix not in RES_EXTS)
+    ]
+    if bad:
+        raise ValueError(
+            "资源文件只能放在 res 下一层、扩展名小写 .txt 或 .json: "
+            + ", ".join(sorted(bad))
+        )
+    return [
+        (path, "bridge/res/" + path.name)
+        for path in sorted(folder.iterdir())
+        if path.is_file() and path.suffix in RES_EXTS
+    ]
 
 
 def pack_bridge(dest: Path) -> None:
@@ -68,7 +95,9 @@ def source_hash(root: Path | None = None) -> str:
     for path, name in kit_files(base):
         full = _checked(path, name, base)
         data = full.read_bytes()
-        digest.update(name.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0")
+        digest.update(
+            name.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0"
+        )
         digest.update(data)
     return digest.hexdigest()
 

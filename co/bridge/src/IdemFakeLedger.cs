@@ -14,6 +14,8 @@ namespace U8Co
         public bool Down;
         // 只让写行（Put / MarkInTran）失败，读 @@TRANCOUNT、查行照常。
         public bool PutDown;
+        // 模拟已被 KILL 的死连接：在该连接上调任何台账方法都抛出。
+        public object DeadConn;
         public int Rollbacks;
         public int Ensures;
         public int Prunes;
@@ -26,23 +28,27 @@ namespace U8Co
             return caller + "\n" + acc + "\n" + key;
         }
 
-        void Check()
+        void Check(object conn)
         {
             if (Down)
             {
                 throw new InvalidOperationException("台账连不上");
             }
+            if (DeadConn != null && object.ReferenceEquals(conn, DeadConn))
+            {
+                throw new InvalidOperationException("请求连接已断开");
+            }
         }
 
         public void Ensure(object conn)
         {
-            Check();
+            Check(conn);
             Ensures++;
         }
 
         public int Prune(object conn, int keepDays)
         {
-            Check();
+            Check(conn);
             Prunes++;
             if (PruneRows < 0)
             {
@@ -53,7 +59,7 @@ namespace U8Co
 
         public void Reclaim(object conn, IdemMarkRow row)
         {
-            Check();
+            Check(conn);
             IdemMarkRow cur = Find(conn, row.Caller, row.Acc, row.Key);
             if (cur != null && cur.State == IdemMark.Executed)
             {
@@ -63,7 +69,7 @@ namespace U8Co
 
         public IdemMarkRow Find(object conn, string caller, string acc, string key)
         {
-            Check();
+            Check(conn);
             IdemMarkRow row;
             return Rows.TryGetValue(Id(caller, acc, key), out row) ? row : null;
         }
@@ -76,7 +82,7 @@ namespace U8Co
         // 同 IdemLedgerSql.UpsertSql：没有行插入；claimed 升级为 executed / nonatomic；其余不动。
         public string Put(object conn, IdemMarkRow row)
         {
-            Check();
+            Check(conn);
             if (PutDown)
             {
                 throw new InvalidOperationException("台账写不进去");
@@ -100,7 +106,7 @@ namespace U8Co
 
         public void Drop(object conn, IdemMarkRow row, string state)
         {
-            Check();
+            Check(conn);
             IdemMarkRow cur = Find(conn, row.Caller, row.Acc, row.Key);
             if (cur != null && cur.State == state)
             {
@@ -121,7 +127,7 @@ namespace U8Co
 
         public int TranCount(object conn)
         {
-            Check();
+            Check(conn);
             return TranReads.Count > 0 ? TranReads.Dequeue() : Tran;
         }
 

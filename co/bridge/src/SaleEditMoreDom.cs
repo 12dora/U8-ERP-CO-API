@@ -15,7 +15,9 @@ namespace U8Co
 
         static void Apply(WorkContext ctx, object co, object[] doms, SaleEditPlan plan)
         {
+            string oldDate = DomRows.Get(HeadRow(doms[0]), "ddate");
             ApplyHead(doms[0], plan.Head);
+            ApplyCredit(ctx, doms[0], plan, oldDate);
             BlankEdit(doms[1]);
             string key = plan.Invoice ? "autoid" : "idlsid";
             for (int i = 0; i < plan.Rows.Count; i++)
@@ -39,6 +41,20 @@ namespace U8Co
             VoucherChange.StampHead(ctx, doms[0], plan.Change);
             // 改单号：表头单号列和条码、表体条码（CodeKeep）。
             CodeKeep.ApplyDom(plan.Keep, doms[0], doms[1]);
+        }
+
+        // 改了单据日期的发货单（非退货）和销售发票：立账字段按新日期重算（SaleCredit.ApplyEdit）。
+        static void ApplyCredit(WorkContext ctx, object dom, SaleEditPlan plan, string oldDate)
+        {
+            string date;
+            if (plan.Red || plan.Head == null || !plan.Head.TryGetValue("ddate", out date))
+            {
+                return;
+            }
+            if (plan.Invoice || plan.Kind.Name == "dispatch")
+            {
+                SaleCredit.ApplyEdit(ctx, dom, HeadRow(dom), plan.Invoice, oldDate, date);
+            }
         }
 
         static void ApplyHead(object dom, Dictionary<string, string> head)

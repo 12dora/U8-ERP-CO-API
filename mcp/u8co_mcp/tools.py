@@ -11,7 +11,9 @@ from importlib import resources
 
 from u8co_mcp import report_uap
 
-GET_ROUTES = ("health", "meta")
+GET_ROUTES = ("health", "meta", "meta/settings_fingerprint")
+# 带查询串的 GET 路由：body 的这些键转成查询参数，其他键拒绝。
+GET_QUERY_KEYS = {"meta/settings_fingerprint": ("acc", "detail", "part", "offset", "limit")}
 # POST 但不带账套、操作员、口令的只读路由：本服务不注入登录，body 经本地校验后转给 API。
 NO_LOGIN_ROUTES = ("compat/status",)
 # 这些路由 body 里允许的字段和类型（其余字段本地拒绝，不发送）。
@@ -128,6 +130,7 @@ def _write() -> dict:
         "title": "U8 写入调用",
         "description": (
             "调用写路由。先用 dry_run=true 预演（不落库），确认后再正式写。"
+            "多步需在同一事务原子提交时用 route=\"transactions\"，在 body.steps 里按序传入步骤并用 {\"$ref\":\"步骤名.路径\"} 引用前步结果。"
             "正式写入（非预演）没给 idempotency_key 时自动生成并在结果里返回。504 outcome_unknown 时不要直接重试，"
             "先用 u8_idempotency_get 或读取核对。"
         ),
@@ -188,3 +191,17 @@ def _idem_get() -> dict:
         ),
         "annotations": {"readOnlyHint": True, "openWorldHint": True},
     }
+
+
+def get_query(route: str, body: dict | None) -> dict | None:
+    """GET 路由的查询参数；None 表示这条 GET 路由不收 body。键不在允许范围内抛 ValueError。"""
+
+    allowed = GET_QUERY_KEYS.get(route)
+    if not body:
+        return {}
+    if not allowed:
+        return None
+    extra = sorted(set(body) - set(allowed))
+    if extra:
+        raise ValueError(f"{route} 不收参数：{', '.join(extra)}")
+    return {key: str(value).lower() if isinstance(value, bool) else str(value) for key, value in body.items()}

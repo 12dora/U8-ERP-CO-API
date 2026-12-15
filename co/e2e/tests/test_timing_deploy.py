@@ -27,7 +27,9 @@ class _Ctx:
     def __init__(self) -> None:
         self.tests: list[tuple] = []
 
-    def add_test(self, name: str, status: str, detail: str, extra: dict | None = None) -> None:
+    def add_test(
+        self, name: str, status: str, detail: str, extra: dict | None = None
+    ) -> None:
         self.tests.append((name, status, detail, extra))
 
 
@@ -40,15 +42,30 @@ class RunnerTimingTests(unittest.TestCase):
         ctx = _Ctx()
         env = type("E", (), {"ctx": ctx, "bag": {}})()
         spec = CaseSpec("sale-out-partial", "销售出库部分")
-        with _clock(10.0, 12.5), mock.patch.object(runner, "judge_one", return_value=("PASS", "ok")):
+        with (
+            _clock(10.0, 12.5),
+            mock.patch.object(runner, "judge_one", return_value=("PASS", "ok")),
+        ):
             runner.run_one(env, spec)  # type: ignore[arg-type]
-        self.assertEqual(ctx.tests, [("销售出库部分", "PASS", "ok", {"case": "sale-out-partial", "duration_ms": 2500})])
+        self.assertEqual(
+            ctx.tests,
+            [
+                (
+                    "销售出库部分",
+                    "PASS",
+                    "ok",
+                    {"case": "sale-out-partial", "duration_ms": 2500},
+                )
+            ],
+        )
 
     def test_emit_uses_recorded_durations(self) -> None:
         ctx = _Ctx()
         env = type("E", (), {"ctx": ctx})()
         specs = [CaseSpec("a-1", "甲"), CaseSpec("b-2", "乙")]
-        runner._emit(env, specs, {"a-1": ("PASS", "甲"), "b-2": ("SKIP", "缺")}, {"a-1": 40})  # type: ignore[arg-type]
+        runner._emit(
+            env, specs, {"a-1": ("PASS", "甲"), "b-2": ("SKIP", "缺")}, {"a-1": 40}
+        )  # type: ignore[arg-type]
         self.assertEqual(ctx.tests[0][3], {"case": "a-1", "duration_ms": 40})
         self.assertEqual(ctx.tests[1][3], {"case": "b-2", "duration_ms": None})
 
@@ -66,7 +83,9 @@ class RunnerTimingTests(unittest.TestCase):
             ctx.add_test("甲", "PASS", "ok", {"case": "a-1", "duration_ms": 7})
             ctx.add_test("乙", "PASS", "ok")
             ctx.add_step("deploy-skip", True, SKIP_NOTE)
-        self.assertEqual((ctx.tests[0]["case"], ctx.tests[0]["duration_ms"]), ("a-1", 7))
+        self.assertEqual(
+            (ctx.tests[0]["case"], ctx.tests[0]["duration_ms"]), ("a-1", 7)
+        )
         self.assertIsNone(ctx.tests[1]["duration_ms"])
         self.assertEqual(ctx.steps[0]["note"], SKIP_NOTE)
         self.assertTrue(ctx.steps[0]["at"].endswith("Z"))
@@ -76,7 +95,15 @@ def _tests() -> list[dict]:
     rows = []
     for index in range(20):
         case = ("sale-" if index % 2 else "gl-") + str(index)
-        rows.append({"name": f"用例{index}", "status": "PASS", "detail": "ok", "case": case, "duration_ms": 1000 * index})
+        rows.append(
+            {
+                "name": f"用例{index}",
+                "status": "PASS",
+                "detail": "ok",
+                "case": case,
+                "duration_ms": 1000 * index,
+            }
+        )
     rows.append({"name": "旧", "status": "PASS", "detail": "ok"})
     return rows
 
@@ -89,8 +116,19 @@ class ReportTimingTests(unittest.TestCase):
         support.reset()
 
     def test_markdown_has_column_and_section(self) -> None:
-        phases = {"prep": {"ms": 60000}, "deploy": {"ms": 5000}, "cases": {"ms": 190000}, "revert": {"ms": 30000}}
-        text = render_markdown({"tests": _tests(), "phases": phases, "steps": [{"name": "deploy-skip", "note": SKIP_NOTE}]})
+        phases = {
+            "prep": {"ms": 60000},
+            "deploy": {"ms": 5000},
+            "cases": {"ms": 190000},
+            "revert": {"ms": 30000},
+        }
+        text = render_markdown(
+            {
+                "tests": _tests(),
+                "phases": phases,
+                "steps": [{"name": "deploy-skip", "note": SKIP_NOTE}],
+            }
+        )
         self.assertIn("| 用例 | 结果 | 说明 | 耗时 |", text)
         self.assertIn("| 用例19 | PASS | ok | 19.0 秒 |", text)
         self.assertIn("| 旧 | PASS | ok |  |", text)
@@ -106,11 +144,15 @@ class ReportTimingTests(unittest.TestCase):
         self.assertIn(SKIP_NOTE, text)
 
     def test_no_section_without_timings(self) -> None:
-        text = render_markdown({"tests": [{"name": "健康检查", "status": "PASS", "detail": "ok"}]})
+        text = render_markdown(
+            {"tests": [{"name": "健康检查", "status": "PASS", "detail": "ok"}]}
+        )
         self.assertNotIn("## 耗时", text)
 
     def test_json_carries_phases_and_durations(self) -> None:
-        report = assemble({"dry_run": True, "tests": _tests(), "phases": {"prep": {"ms": 3}}})
+        report = assemble(
+            {"dry_run": True, "tests": _tests(), "phases": {"prep": {"ms": 3}}}
+        )
         self.assertEqual(report["phases"], {"prep": {"ms": 3}})
         self.assertEqual(report["tests"][3]["duration_ms"], 3000)
 
@@ -128,11 +170,21 @@ def _tree(root: Path, newline: str, extra: str = "", sql: str = "") -> None:
         ia.mkdir(parents=True)
         (ia / "post.sql").write_text(sql, encoding="utf-8", newline="")
         (ia / "notes.txt").write_text("x", encoding="utf-8", newline="")
-    (src / "B.cs").write_text(f"class B {{{newline}}}{newline}{extra}", encoding="utf-8", newline="")
-    (src / "A.cs").write_text(f"class A {{{newline}}}{newline}", encoding="utf-8", newline="")
-    (root / "co" / "bridge" / "build.ps1").write_text(f"# build{newline}", encoding="utf-8", newline="")
-    (root / "co" / "bridge" / "u8co-bridge.exe.config").write_text(f"<configuration/>{newline}", encoding="utf-8", newline="")
-    (root / "co" / "SafePath.ps1").write_text(f"# safe{newline}", encoding="utf-8", newline="")
+    (src / "B.cs").write_text(
+        f"class B {{{newline}}}{newline}{extra}", encoding="utf-8", newline=""
+    )
+    (src / "A.cs").write_text(
+        f"class A {{{newline}}}{newline}", encoding="utf-8", newline=""
+    )
+    (root / "co" / "bridge" / "build.ps1").write_text(
+        f"# build{newline}", encoding="utf-8", newline=""
+    )
+    (root / "co" / "bridge" / "u8co-bridge.exe.config").write_text(
+        f"<configuration/>{newline}", encoding="utf-8", newline=""
+    )
+    (root / "co" / "SafePath.ps1").write_text(
+        f"# safe{newline}", encoding="utf-8", newline=""
+    )
 
 
 class SourceHashTests(unittest.TestCase):
@@ -152,7 +204,9 @@ class SourceHashTests(unittest.TestCase):
         self.assertNotIn("bridge/sql/ia/notes.txt", names)
         self.assertEqual(names, sorted(names))
         self.assertNotEqual(self._hash("\n"), self._hash("\n", sql="SELECT 1;\n"))
-        self.assertNotEqual(self._hash("\n", sql="SELECT 1;\n"), self._hash("\n", sql="SELECT 2;\n"))
+        self.assertNotEqual(
+            self._hash("\n", sql="SELECT 1;\n"), self._hash("\n", sql="SELECT 2;\n")
+        )
 
     def test_sql_depth_rule(self) -> None:
         # 只认 sql/<模块>/*.sql：与 build.ps1、kit-extract.ps1（只清理一层模块目录）一致，别的深度会留下旧脚本。
@@ -168,16 +222,65 @@ class SourceHashTests(unittest.TestCase):
 
     def test_repo_kit_has_every_sql_script(self) -> None:
         names = {name for _path, name in kit_files(_REPO)}
-        for script in ("post_tables", "post", "unpost", "period_end", "period_end_cancel", "close", "unclose", "qc_keep", "qc_recover"):
+        for script in (
+            "post_tables",
+            "post",
+            "unpost",
+            "period_end",
+            "period_end_cancel",
+            "close",
+            "unclose",
+            "qc_keep",
+            "qc_recover",
+        ):
             with self.subTest(script=script):
                 self.assertIn("bridge/sql/ia/" + script + ".sql", names)
+
+    def test_repo_kit_has_perm_module_options(self) -> None:
+        names = {name for _path, name in kit_files(_REPO)}
+        self.assertIn("bridge/res/compat-refs.txt", names)
+        self.assertIn("bridge/res/perm-module-options.json", names)
+        for rel in ("co/bridge/build.ps1", "scripts/ci/build-cs.ps1"):
+            text = (_REPO / rel).read_text(encoding="utf-8")
+            self.assertIn('".txt", ".json"', text, rel)
+
+    def test_res_json_in_kit_and_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _tree(root, "\n")
+            res = root / "co" / "bridge" / "res"
+            res.mkdir(parents=True)
+            (res / "a.txt").write_text("x\n", encoding="utf-8", newline="")
+            (res / "b.json").write_text('{"v":1}\n', encoding="utf-8", newline="")
+            (res / "note.md").write_text("x\n", encoding="utf-8", newline="")
+            names = [name for _path, name in kit_files(root)]
+            h1 = source_hash(root)
+            (res / "b.json").write_text('{"v":2}\n', encoding="utf-8", newline="")
+            h2 = source_hash(root)
+            (res / "UPPER.JSON").write_text("{}\n", encoding="utf-8", newline="")
+            with self.assertRaisesRegex(ValueError, "UPPER.JSON"):
+                kit_files(root)
+            (res / "UPPER.JSON").unlink()
+            (res / "sub").mkdir()
+            (res / "sub" / "deep.json").write_text("{}\n", encoding="utf-8", newline="")
+            with self.assertRaisesRegex(ValueError, "deep.json"):
+                kit_files(root)
+        self.assertIn("bridge/res/a.txt", names)
+        self.assertIn("bridge/res/b.json", names)
+        self.assertNotIn("bridge/res/UPPER.JSON", names)
+        self.assertNotIn("bridge/res/sub/deep.json", names)
+        self.assertNotIn("bridge/res/note.md", names)
+        self.assertNotEqual(h1, h2)
 
     def test_repo_sql_scripts_have_no_go_line(self) -> None:
         # 桥把每个脚本整批交给服务器，GO 只有 sqlcmd 认得。
         for path, name in kit_files(_REPO):
             if not name.endswith(".sql"):
                 continue
-            lines = [line.strip().upper() for line in path.read_text(encoding="utf-8-sig").splitlines()]
+            lines = [
+                line.strip().upper()
+                for line in path.read_text(encoding="utf-8-sig").splitlines()
+            ]
             with self.subTest(name=name):
                 self.assertNotIn("GO", lines)
 
@@ -198,7 +301,10 @@ class SourceHashTests(unittest.TestCase):
 class DecisionTests(unittest.TestCase):
     def test_parse_probe(self) -> None:
         text = f"noise\nbinpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\nbinpath bad\n"
-        self.assertEqual(parse_probe(text), {"binpath": "ok", "src_sha256": _HASH, "config": "ok", "health": "ok"})
+        self.assertEqual(
+            parse_probe(text),
+            {"binpath": "ok", "src_sha256": _HASH, "config": "ok", "health": "ok"},
+        )
         self.assertEqual(parse_probe(""), {})
 
     def test_skip_only_when_everything_matches(self) -> None:
@@ -213,7 +319,9 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(why_deploy(_HASH, {**good, "health": "skipped"}, False))
         # 已安装的 exe 对已安装配置的 --check-config 没过（或没跑）时不跳过。
         self.assertTrue(why_deploy(_HASH, {**good, "config": "bad"}, False))
-        self.assertTrue(why_deploy(_HASH, {k: v for k, v in good.items() if k != "config"}, False))
+        self.assertTrue(
+            why_deploy(_HASH, {k: v for k, v in good.items() if k != "config"}, False)
+        )
 
 
 class _Remote:
@@ -244,7 +352,9 @@ class DeployServiceTests(unittest.TestCase):
         self.tmp.cleanup()
         support.reset()
 
-    def _deploy(self, probe: RemoteResult, force: bool = False, local: str = _HASH) -> tuple[bool, Run, list[str]]:
+    def _deploy(
+        self, probe: RemoteResult, force: bool = False, local: str = _HASH
+    ) -> tuple[bool, Run, list[str]]:
         remote = _Remote(probe)
         ctx = Run(False, Path(self.tmp.name), remote)  # type: ignore[arg-type]
         ctx.force_deploy = force
@@ -259,32 +369,55 @@ class DeployServiceTests(unittest.TestCase):
         return skipped, ctx, [name for name, _ in remote.calls]
 
     def test_matching_hash_skips_build_and_redeploy(self) -> None:
-        skipped, ctx, names = self._deploy(RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"))
+        skipped, ctx, names = self._deploy(
+            RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n")
+        )
         self.assertTrue(skipped)
         self.assertEqual(names, ["bridge-hash.ps1"])
         self.assertEqual(ctx.steps[-1]["note"], SKIP_NOTE)
 
     def test_missing_hash_deploys_and_passes_hash(self) -> None:
-        skipped, _ctx, names = self._deploy(RemoteResult(0, "binpath ok\nsrc_sha256 none\nhealth skipped\n"))
+        skipped, _ctx, names = self._deploy(
+            RemoteResult(0, "binpath ok\nsrc_sha256 none\nhealth skipped\n")
+        )
         self.assertFalse(skipped)
-        self.assertEqual(names, ["bridge-hash.ps1", "upload", "kit-extract.ps1", "build", "selftest", "check", "service-redeploy.ps1"])
+        self.assertEqual(
+            names,
+            [
+                "bridge-hash.ps1",
+                "upload",
+                "kit-extract.ps1",
+                "build",
+                "selftest",
+                "check",
+                "service-redeploy.ps1",
+            ],
+        )
         self.assertIn(("service-redeploy.ps1", {"SrcHash": _HASH}), self.calls)
 
     def test_probe_failure_fails_open(self) -> None:
-        skipped, ctx, names = self._deploy(RemoteResult(1, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"))
+        skipped, ctx, names = self._deploy(
+            RemoteResult(1, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n")
+        )
         self.assertFalse(skipped)
         self.assertIn("service-redeploy.ps1", names)
         probe = [step for step in ctx.steps if step["name"] == "bridge-hash"][0]
         self.assertEqual((probe["ok"], probe["note"]), (False, PROBE_FAILED_NOTE))
 
     def test_no_local_hash_does_not_probe(self) -> None:
-        skipped, _ctx, names = self._deploy(RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"), local="")
+        skipped, _ctx, names = self._deploy(
+            RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"),
+            local="",
+        )
         self.assertFalse(skipped)
         self.assertNotIn("bridge-hash.ps1", names)
         self.assertIn("service-redeploy.ps1", names)
 
     def test_force_deploy_does_not_probe(self) -> None:
-        skipped, _ctx, names = self._deploy(RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"), force=True)
+        skipped, _ctx, names = self._deploy(
+            RemoteResult(0, f"binpath ok\nsrc_sha256 {_HASH}\nconfig ok\nhealth ok\n"),
+            force=True,
+        )
         self.assertFalse(skipped)
         self.assertNotIn("bridge-hash.ps1", names)
         self.assertIn("service-redeploy.ps1", names)
@@ -301,7 +434,15 @@ class RemoteScriptContracts(unittest.TestCase):
 
     def test_probe_is_read_only(self) -> None:
         text = (_REMOTE / "bridge-hash.ps1").read_text(encoding="utf-8")
-        for word in ("Copy(", "Delete(", "WriteAll", "Stop-Service", "Start-Service", "service-stop", "service-start"):
+        for word in (
+            "Copy(",
+            "Delete(",
+            "WriteAll",
+            "Stop-Service",
+            "Start-Service",
+            "service-stop",
+            "service-start",
+        ):
             self.assertNotIn(word, text)
         # 跳过部署时用已安装的 exe 核对已安装的配置，结果在输出里。
         self.assertIn("--check-config --root $root", text)
@@ -310,12 +451,24 @@ class RemoteScriptContracts(unittest.TestCase):
     def test_fingerprint_skips_checksum_for_empty_tables(self) -> None:
         text = (_REMOTE / "fingerlib.ps1").read_text(encoding="utf-8")
         self.assertIn("EXISTS (SELECT 1 FROM", text)
-        self.assertLess(text.index("IF @has = 0"), text.index("CHECKSUM_AGG(BINARY_CHECKSUM(*))"))
+        self.assertLess(
+            text.index("IF @has = 0"), text.index("CHECKSUM_AGG(BINARY_CHECKSUM(*))")
+        )
 
 
 def _doc(rows: int | None, checksum: int | None) -> dict:
-    table = {"schema": "dbo", "name": "T", "rows": rows, "checksum": checksum, "error": ""}
-    return {"databases": {name: {"tables": [dict(table)]} for name in support.make_config().databases}}
+    table = {
+        "schema": "dbo",
+        "name": "T",
+        "rows": rows,
+        "checksum": checksum,
+        "error": "",
+    }
+    return {
+        "databases": {
+            name: {"tables": [dict(table)]} for name in support.make_config().databases
+        }
+    }
 
 
 class EmptyTableFingerprintTests(unittest.TestCase):
@@ -327,7 +480,12 @@ class EmptyTableFingerprintTests(unittest.TestCase):
 
     def test_empty_tables_compare_equal(self) -> None:
         self.assertEqual(diff_fingerprints(_doc(0, None), _doc(0, None)), [])
-        self.assertEqual(normalize(_doc(0, None))["databases"][support.make_config().data_db]["totals"]["checksum_xor"], 0)
+        self.assertEqual(
+            normalize(_doc(0, None))["databases"][support.make_config().data_db][
+                "totals"
+            ]["checksum_xor"],
+            0,
+        )
 
     def test_rows_appearing_in_empty_table_are_reported(self) -> None:
         self.assertTrue(diff_fingerprints(_doc(0, None), _doc(1, 12345)))

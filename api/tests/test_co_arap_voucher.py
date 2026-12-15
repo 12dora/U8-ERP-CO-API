@@ -36,7 +36,7 @@ def test_voucher_omits_optional_fields_and_keeps_bridge_extras() -> None:
     assert ok.status_code == 200, ok.text
     path, payload = fake.calls[-1]
     assert path == "/v1/arap/voucher"
-    assert "sign" not in payload and "voucher_date" not in payload and "digest" not in payload
+    assert "sign" not in payload and "voucher_date" not in payload and "digest" not in payload and "no" not in payload
     body = ok.json()
     assert body["pz_id"] == "AP0000000000001"
     assert body["voucher"]["num"] == "转-0172"
@@ -59,6 +59,12 @@ def test_voucher_omits_optional_fields_and_keeps_bridge_extras() -> None:
         _auth(flag="AR", type="sale_invoice", id=1, voucher_date="2026/09/24"),
         _auth(flag="AR", type="sale_invoice", id=1, sign="转账凭"),
         _auth(flag="AR", type="sale_invoice", id=1, digest="x" * 121),
+        _auth(flag="AR", type="sale_invoice", id=1, no=0),
+        _auth(flag="AR", type="sale_invoice", id=1, no=-1),
+        _auth(flag="AR", type="sale_invoice", id=1, no=32768),
+        _auth(flag="AR", type="sale_invoice", id=1, no="21"),
+        _auth(flag="AR", type="sale_invoice", id=1, no=True),
+        _auth(flag="AR", type="sale_invoice", id=1, no=1.5),
         _auth(flag="AR", type="sale_invoice"),
         _auth(type="sale_invoice", id=1),
         _auth(flag="AR", type="sale_invoice", id=1, pz_id=_PZ),
@@ -138,12 +144,26 @@ def test_drop_forwards_exact_sealed_keys() -> None:
     path, payload = fake.calls[-1]
     assert path == "/v1/arap/voucher/delete"
     assert (payload["flag"], payload["pz_id"]) == ("AR", _PZ)
+    assert "type" not in payload and "with_arap_unverify" not in payload
     with _Up() as server:
         _wired(server.base_url).post(_DROP, json=_auth(flag="AR", pz_id=_PZ))
         sent = json.loads(server.httpd.hits[-1][2])
     assert set(sent) == _sealed("flag", "pz_id", "caller", "caller_trust")
     body = ok.json()
     assert (body["pz_id"], body["deleted"], body["voucher"]["no"]) == (_PZ, True, 172)
+
+
+@pytest.mark.parametrize(("flag", "pz", "kind"), (("AR", _PZ, "sale_invoice"), ("AP", "AP0000000004751", "purchase_invoice")))
+def test_drop_forwards_type_and_with_arap_unverify(flag: str, pz: str, kind: str) -> None:
+    fake = FakeBridge()
+    ok = _client(fake).post(_DROP, json=_auth(flag=flag, pz_id=pz, type=kind, with_arap_unverify=True))
+    assert ok.status_code == 200, ok.text
+    path, payload = fake.calls[-1]
+    assert path == "/v1/arap/voucher/delete"
+    assert (payload["flag"], payload["pz_id"], payload["type"], payload["with_arap_unverify"]) == (flag, pz, kind, True)
+    plain = _client(fake).post(_DROP, json=_auth(flag=flag, pz_id=pz, type=kind))
+    assert plain.status_code == 200, plain.text
+    assert fake.calls[-1][1]["type"] == kind and "with_arap_unverify" not in fake.calls[-1][1]
 
 
 @pytest.mark.parametrize(
@@ -158,6 +178,11 @@ def test_drop_forwards_exact_sealed_keys() -> None:
         _auth(flag="AR", pz_id=4751),
         _auth(flag="AR"),
         _auth(flag="AR", pz_id=_PZ, id=1),
+        _auth(flag="AR", pz_id=_PZ, type="purchase_invoice"),
+        _auth(flag="AP", pz_id="AP1", type="sale_invoice"),
+        _auth(flag="AR", pz_id=_PZ, type="ar_receipt"),
+        _auth(flag="AR", pz_id=_PZ, with_arap_unverify=True),
+        _auth(flag="AR", pz_id=_PZ, type="sale_invoice", with_arap_unverify="yes"),
     ),
 )
 def test_drop_rejects_bad_bodies_before_the_bridge(body: dict) -> None:
@@ -185,3 +210,21 @@ def test_routes_are_in_openapi_as_write_routes() -> None:
     dropped = paths[_DROP]["post"]
     assert dropped["operationId"] == "coArapVoucherDelete"
     assert "已记账" in dropped["description"]
+
+
+def test_voucher_forwards_fixed_no_for_apply_and_dry_run() -> None:
+    with _Up() as server:
+        client = _wired(server.base_url)
+        body = _auth(flag="AR", type="sale_invoice", id=9, voucher_date="2026-09-24", no=21)
+        response = client.post(_PATH, json=body)
+        assert response.status_code == 200, response.text
+        sent = json.loads(server.httpd.hits[-1][2])
+    assert set(sent) == _sealed("flag", "type", "id", "voucher_date", "no", "caller", "caller_trust")
+    assert sent["no"] == 21
+    assert response.json()["voucher"]["no"] == 21
+    from tests.test_co_dryrun import DryBridge
+
+    fake = DryBridge()
+    dry = _client(fake).post(_PATH, json=_auth(flag="AR", type="sale_invoice", id=9, no=21, dry_run=True))
+    assert dry.status_code == 200, dry.text
+    assert fake.calls[-1][1]["no"] == 21 and fake.calls[-1][1]["dry_run"] is True

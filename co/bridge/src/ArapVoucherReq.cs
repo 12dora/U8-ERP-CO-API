@@ -22,6 +22,8 @@ namespace U8Co
         public string Date;
         // 摘要；空串表示按单据取（往来明细上的摘要，没有就「销售 / 购 / 收 / 付」加往来单位名称）。
         public string Digest;
+        // 可选指定的凭证号（1 到 32767）；0 表示由 U8 自动分配下一号。
+        public int No;
         // 调用方指定的现金流量项目（科目编码 → 项目编码，ArapCashItems）；没给是空表。
         public CashItemMap CashItems = new CashItemMap();
         // 销售发票收入科目改写（发票表体 AutoID → 科目编码，ArapVoucherIncome）；没给是空表。
@@ -45,10 +47,14 @@ namespace U8Co
     }
 
     // arap/voucher/delete 的请求：按凭证的外部业务号（Ar_Detail / Ap_Detail.cPZid = GL_accvouch.coutno_id）取消制单。
+    // 可选 type（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）：要求凭证只由该类发票原始行生成并返回 sources。
+    // 可选 with_arap_unverify（须同时指定 type）：在同一事务里取消制单后对全部来源发票执行应收 / 应付弃审。
     internal sealed class VoucherDropAsk
     {
         public string Flag;
         public string PzId;
+        public string Kind = "";
+        public bool WithUnverify;
     }
 
     // arap/voucher（制单）、arap/voucher/delete（取消制单）在登录前的校验（400）。登录子系统就是 flag（AR / AP）。
@@ -64,9 +70,10 @@ namespace U8Co
         public const string DropAction = "arap_voucher_delete";
         public const int DigestMax = 120;
         public const int MergeMax = 20;
-        static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "cash_items",
+        static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
             ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field };
-        static readonly string[] DropKeys = new string[] { "flag", "pz_id" };
+        static readonly string[] DropKeys = new string[] { "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField };
+        internal static readonly string[] DropKinds = ArapAuditSpec.Kinds;
         static readonly Regex PzId = new Regex("^(AR|AP)[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
 
         internal static string[] Fields(bool drop)
@@ -128,6 +135,8 @@ namespace U8Co
             ask.Sign = sign == null ? "" : GlReq.SignText(sign, "sign");
             ask.Date = GlReq.OptDate(Requests.Field(body, "voucher_date"), "voucher_date");
             ask.Digest = Digest(Requests.Field(body, "digest"));
+            object no = Requests.Field(body, "no");
+            ask.No = no == null ? 0 : GlReq.IntIn(no, "no", 1, short.MaxValue);
             ask.CashItems = ArapCashItems.Parse(Requests.Field(body, "cash_items"));
             ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind);
             ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind);
@@ -136,6 +145,15 @@ namespace U8Co
         }
 
         public static VoucherDropAsk ParseDrop(Dictionary<string, object> body)
+        {
+            VoucherDropAsk ask = ParseDropTarget(body);
+            ask.Kind = DropKind(Requests.Field(body, "type"), ask.Flag);
+            ask.WithUnverify = DropWithUnverify(Requests.Field(body, ArapVoucherDrop.WithUnverifyField), ask.Kind);
+            return ask;
+        }
+
+        // 只校验 flag 与 pz_id（取消制单、凭证重做共用）；type、with_arap_unverify 另校。
+        internal static VoucherDropAsk ParseDropTarget(Dictionary<string, object> body)
         {
             VoucherDropAsk ask = new VoucherDropAsk();
             ask.Flag = Flag(body);
@@ -150,6 +168,44 @@ namespace U8Co
             }
             ask.PzId = no;
             return ask;
+        }
+
+        // 取消制单可选 type：只收 sale_invoice（flag=AR）或 purchase_invoice（flag=AP）；缺省或 null 为空串。
+        static string DropKind(object raw, string flag)
+        {
+            if (raw == null)
+            {
+                return "";
+            }
+            string kind = raw as string;
+            if (kind == null || Array.IndexOf(DropKinds, kind) < 0)
+            {
+                throw Bad("type 只能是 sale_invoice 或 purchase_invoice", "type");
+            }
+            if (FlagOf(kind) != flag)
+            {
+                throw Bad("type 与 flag 不一致（sale_invoice 须为 AR，purchase_invoice 须为 AP）", "type");
+            }
+            return kind;
+        }
+
+        // 取消制单可选 with_arap_unverify：缺省或 null 为 false；必须是布尔；为 true 时必须同时给 type。
+        static bool DropWithUnverify(object raw, string kind)
+        {
+            if (raw == null)
+            {
+                return false;
+            }
+            if (!(raw is bool))
+            {
+                throw Bad("with_arap_unverify 只能是 true 或 false", ArapVoucherDrop.WithUnverifyField);
+            }
+            bool on = (bool)raw;
+            if (on && kind.Length == 0)
+            {
+                throw Bad("with_arap_unverify 必须同时指定 type（sale_invoice 或 purchase_invoice）", ArapVoucherDrop.WithUnverifyField);
+            }
+            return on;
         }
 
         // 制单：单据键 "<type>:<id>"、同类别凭证编号 "new:gl:<类别>"（与总账新增同一个键；没给 sign 时收、付、转都锁）、

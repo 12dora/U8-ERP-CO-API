@@ -9,17 +9,55 @@ namespace U8Co
     {
         public static void Check(object conn, ArapAuditSpec spec, Dictionary<string, object> head, bool undo, string date)
         {
+            if (undo)
+            {
+                CheckUnverify(conn, spec, head, true);
+                return;
+            }
+            CheckType(spec, head);
+            Verify(conn, spec, head, date);
+        }
+
+        // 弃审闸门：发票类型、已审核、无其他处理、审核登记行期间未结账；checkVoucher 为 false 给取消制单连带弃审的写前预检用。
+        internal static void CheckUnverify(object conn, ArapAuditSpec spec, Dictionary<string, object> head, bool checkVoucher)
+        {
+            string type = CheckType(spec, head);
+            if (CoRows.Col(head, "auditor").Length == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "发票未" + spec.Side + "审核");
+            }
+            string code = CoRows.Col(head, "code");
+            if (checkVoucher && ArapAuditSql.HasVoucher(conn, spec, type, code))
+            {
+                throw new BridgeException(409, "state_mismatch", "已生成凭证，请先删除凭证");
+            }
+            if (ArapAuditSql.HasOther(conn, spec, type, code))
+            {
+                throw new BridgeException(409, "state_mismatch", "已核销或有其他处理，请先取消");
+            }
+            if (ArapAuditSql.OwnPeriodClosed(conn, spec, type, code))
+            {
+                throw new BridgeException(409, "state_mismatch", spec.Side + "已结账");
+            }
+        }
+
+        // 取消制单清完回写后复核来源发票已不再引用任何凭证。
+        internal static void CheckHasVoucher(object conn, ArapAuditSpec spec, Dictionary<string, object> head)
+        {
+            if (ArapAuditSql.HasVoucher(conn, spec, CoRows.Col(head, "vtype"), CoRows.Col(head, "code")))
+            {
+                throw new BridgeException(409, "state_mismatch", "已生成凭证，请先删除凭证");
+            }
+        }
+
+        static string CheckType(ArapAuditSpec spec, Dictionary<string, object> head)
+        {
             string type = CoRows.Col(head, "vtype");
             if (System.Array.IndexOf(spec.Types, type) < 0)
             {
                 throw new BridgeException(400, "bad_request", "只支持专用发票和普通发票");
             }
-            if (undo)
-            {
-                Unverify(conn, spec, head, type);
-                return;
-            }
-            Verify(conn, spec, head, date);
+            return type;
         }
 
         static void Verify(object conn, ArapAuditSpec spec, Dictionary<string, object> head, string date)
@@ -45,27 +83,6 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "发票已有" + spec.Side + "处理记录");
             }
             if (ArapAuditSql.LoginPeriodClosed(conn, spec, date))
-            {
-                throw new BridgeException(409, "state_mismatch", spec.Side + "已结账");
-            }
-        }
-
-        static void Unverify(object conn, ArapAuditSpec spec, Dictionary<string, object> head, string type)
-        {
-            if (CoRows.Col(head, "auditor").Length == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "发票未" + spec.Side + "审核");
-            }
-            string code = CoRows.Col(head, "code");
-            if (ArapAuditSql.HasVoucher(conn, spec, type, code))
-            {
-                throw new BridgeException(409, "state_mismatch", "已生成凭证，请先删除凭证");
-            }
-            if (ArapAuditSql.HasOther(conn, spec, type, code))
-            {
-                throw new BridgeException(409, "state_mismatch", "已核销或有其他处理，请先取消");
-            }
-            if (ArapAuditSql.OwnPeriodClosed(conn, spec, type, code))
             {
                 throw new BridgeException(409, "state_mismatch", spec.Side + "已结账");
             }

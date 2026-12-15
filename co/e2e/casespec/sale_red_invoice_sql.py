@@ -6,8 +6,8 @@ RS_PACKS 进挑单，has_rs / rs_sql 进 stash / pred 的回读，rs_samples() �
 
 from __future__ import annotations
 
+from co.e2e.casespec.flow_pick_sql import plain_agreement_or_none
 from co.e2e.casespec.mo_close_sql import safe_id
-from co.e2e.casespec.flow_pick_sql import no_gathering_plan
 
 
 def _one(expr: str, frm: str) -> str:
@@ -33,13 +33,13 @@ WHERE h.cVouchType = N'05'
   AND ISNULL(h.bFirst, 0) = 0
   AND LTRIM(RTRIM(ISNULL(h.cVerifier, N''))) <> N''
   AND LTRIM(RTRIM(ISNULL(h.cCloser, N''))) = N''
-  AND {no_gathering_plan("h")}
   AND LTRIM(RTRIM(ISNULL(x.cSCloser, N''))) = N''
   AND LTRIM(RTRIM(ISNULL(so.cSCloser, N''))) = N''
   AND ISNULL(so.iFHQuantity, 0) >= 1
   AND ISNULL(so.iKPQuantity, 0) >= 1
   AND n.q - n.r >= 1
   AND (CASE WHEN n.s - (n.q - n.w) > 0 THEN n.q - n.w ELSE n.s END) - n.y >= 1
+  AND {plain_agreement_or_none("h")}
 ORDER BY h.DLID DESC, x.iDLsID;
 """
 

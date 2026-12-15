@@ -93,7 +93,7 @@ namespace U8Co
                 }
                 CoRows.RequireHead(doms[0], "ID", id);
                 SaleQuoteEdit.Apply(ctx, co, doms, id, head, lines);
-                SoSave.SaveModify(ctx.Conn, co, doms, ctx.Item, null);
+                SoSave.SaveModify(ctx, co, doms, null);
             }
             finally
             {

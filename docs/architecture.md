@@ -48,7 +48,7 @@ U8 授权由 U8 自身判断：桥每次都用调用方给出的操作员登录�
 
 ## 3. 桥协议
 
-直接调用桥（`/u8co/v1/*`）的程序须按本节签名请求、加密口令。API 服务和 Python 客户端已实现该协议（`api/u8co_api/co_crypto.py`、`co/client/u8co_client.py`），桥一侧在 `co/bridge/src/Crypto.cs`、`Auth.cs`。
+直接调用桥（`/u8co/v1/*`）的程序须按本节签名请求、加密口令。API 服务和 Python 客户端已实现该协议（`api/u8co_api/co_crypto.py`、`co/client/u8co_crypto.py`），桥一侧在 `co/bridge/src/Crypto.cs`、`Auth.cs`。
 
 下列常量属于协议，不是部署配置，不可修改：URL 路径前缀 `/u8co`、派生标签 `u8co/v1/mac` 和 `u8co/v1/enc`、请求头 `X-U8co-*`。
 
@@ -133,7 +133,7 @@ IV 为每次随机生成的 16 字节，置于密文之前。完整性由请求�
 | `X-U8co-Nonce` | `a1b2c3d4e5f60718293a4b5c6d7e8f90` |
 | `X-U8co-Sig` | `dfc80957a80e21188add47a0bea3cfc917379139105a48337f91933a43b27a3a` |
 
-同一组向量出现在 `co/client/tests/test_u8co_client.py`、`api/tests/test_co_crypto.py` 和桥的 `--selftest`（`co/bridge/src/SelfTest.cs`），修改时三处须同步。
+同一组向量出现在 `co/client/tests/test_u8co_client.py`、`api/tests/test_co_crypto.py` 和桥的 `--selftest`（`co/bridge/src/SelfTest.cs`），修改时三处须同步。API 与客户端各自发布、不能互相导入，两份实现另由共用夹具 `co/client/tests/fixtures/crypto_vectors.json`（多组密钥、口令、请求）锁定逐字节一致，两边测试都读它。
 
 ### 用其他语言实现客户端
 

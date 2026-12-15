@@ -96,13 +96,15 @@ class ArapVoucherCaseTests(unittest.TestCase):
     def test_bodies(self) -> None:
         env = SimpleNamespace(bag=dict(_BAG))
         self.assertEqual(AV_BUILDERS["av_make"](env), {"flag": "AR", "type": "sale_invoice", "id": 42})
-        self.assertEqual(AV_BUILDERS["av_drop"](env), {"flag": "AR", "pz_id": "AR0000000004751"})
+        self.assertEqual(AV_BUILDERS["av_drop"](env), {"flag": "AR", "pz_id": "AR0000000004751", "type": "sale_invoice"})
         with self.assertRaises(ValueError):
             AV_BUILDERS["av_make"](SimpleNamespace(bag={}))
         with self.assertRaises(ValueError):
             AV_BUILDERS["av_drop"](SimpleNamespace(bag={"av_inv": "42"}))
         self.assertEqual(AV_BUILDERS["av_bad_flag"](env)["flag"], "AP")
         self.assertEqual(AV_BUILDERS["av_bad_drop"](env), {"flag": "AP", "pz_id": "AR0000000000001"})
+        self.assertEqual(AV_BUILDERS["av_bad_drop_type"](env), {"flag": "AP", "pz_id": "AP0000000000001", "type": "sale_invoice"})
+        self.assertEqual(AV_BUILDERS["av_bad_drop_unverify"](env), {"flag": "AR", "pz_id": "AR0000000000001", "with_arap_unverify": True})
 
     def test_steps_and_tags(self) -> None:
         case, bad = av_cases()
@@ -116,7 +118,8 @@ class ArapVoucherCaseTests(unittest.TestCase):
         drops = [(step.status, step.code) for step in case.steps if step.route == DROP]
         self.assertEqual(drops, [(200, ""), (404, "not_found")])
         actions = [dict(step.fields).get("action") for step in case.steps if step.kind == "call"]
-        # 弃审在弃复之前；制单在应收审核之后、取消制单在弃审之前。
+        # 有凭证时先试一次 arap_unverify 409，取消制单后再真正 arap_unverify、弃复。
+        self.assertEqual(actions.count("arap_unverify"), 2)
         self.assertLess(actions.index("arap_unverify"), actions.index("unverify"))
         kinds = [step.kind + ":" + (step.sql_name or step.route) for step in case.steps]
         self.assertLess(kinds.index("stash:av_pz"), kinds.index("pred:av_left"))
@@ -127,7 +130,7 @@ class ArapVoucherCaseTests(unittest.TestCase):
         for tag in ("gl", "new:gl:转", "w:sale_invoice", "new:sale_invoice"):
             self.assertIn(tag, tags)
         self.assertIn("src:dispatch:55", bind_tags(case, {"arv_inv": "55", "arv_inv_line": "56"}))
-        self.assertEqual([(step.status, step.code) for step in bad.steps], [(400, "bad_request")] * 2)
+        self.assertEqual([(step.status, step.code) for step in bad.steps], [(400, "bad_request")] * 4)
         self.assertIn(case.name, AV_CLEANUP)
 
     def test_cleanup_is_best_effort(self) -> None:

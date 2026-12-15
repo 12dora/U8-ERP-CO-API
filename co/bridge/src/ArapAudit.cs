@@ -111,44 +111,148 @@ namespace U8Co
             }
         }
 
+        sealed class SignAsk
+        {
+            public WorkContext Ctx;
+            public ArapAuditSpec Spec;
+            public object Pub;
+            public int Id;
+            public bool Undo;
+            public bool RequireTran;
+            public string PzId;
+        }
+
         // 已开的事务里：带锁读表头、数据权限、闸门、U8 审核（弃审）、补往来科目、提交前核对。不提交。
         // 制单预演的模拟审核（ArapVoucherPreAudit）在制单的事务里调用它。
         internal static void SignInTran(WorkContext ctx, ArapAuditSpec spec, object pub, int id, bool undo, PermRule rule)
         {
-            object conn = ctx.Conn;
-            Dictionary<string, object> head = ArapAuditSql.Locked(conn, spec, id);
+            Dictionary<string, object> head = LockAndPerm(ctx, spec, id, rule);
+            ArapAuditGate.Check(ctx.Conn, spec, head, undo, ctx.Item.Date);
+            ExecuteSign(MakeAsk(ctx, spec, pub, id, undo), head);
+        }
+
+        // 取消制单连带弃审（ArapVoucherDrop）写前预检：带锁读表头、数据权限、除「已生成凭证」外的全部弃审闸门。
+        internal static Dictionary<string, object> PreCheckUnverify(WorkContext ctx, ArapAuditSpec spec, int id, PermRule rule)
+        {
+            Dictionary<string, object> head = LockAndPerm(ctx, spec, id, rule);
+            ArapAuditGate.CheckUnverify(ctx.Conn, spec, head, false);
+            return head;
+        }
+
+        // 取消制单清完凭证与回写后：复核已无凭证再调用 U8 弃审；要求组件不得自行提交（否则 504 outcome_unknown）。
+        internal static void UnverifyAfterClear(
+            WorkContext ctx, ArapAuditSpec spec, object pub, Dictionary<string, object> head, string pzId)
+        {
+            ArapAuditGate.CheckHasVoucher(ctx.Conn, spec, head);
+            SignAsk ask = MakeAsk(ctx, spec, pub, CoRows.AsId(CoRows.Col(head, "id")), true);
+            ask.RequireTran = true;
+            ask.PzId = pzId;
+            ExecuteSign(ask, head);
+        }
+
+        static Dictionary<string, object> LockAndPerm(WorkContext ctx, ArapAuditSpec spec, int id, PermRule rule)
+        {
+            Dictionary<string, object> head = ArapAuditSql.Locked(ctx.Conn, spec, id);
             // 数据权限按表头（PermCheck.Of 已在 Run 里取过，这里取同一份快照）。
             if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, head))
             {
                 throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
             }
-            ArapAuditGate.Check(conn, spec, head, undo, ctx.Item.Date);
+            return head;
+        }
+
+        static SignAsk MakeAsk(WorkContext ctx, ArapAuditSpec spec, object pub, int id, bool undo)
+        {
+            SignAsk ask = new SignAsk();
+            ask.Ctx = ctx;
+            ask.Spec = spec;
+            ask.Pub = pub;
+            ask.Id = id;
+            ask.Undo = undo;
+            return ask;
+        }
+
+        static void ExecuteSign(SignAsk ask, Dictionary<string, object> head)
+        {
+            WorkContext ctx = ask.Ctx;
+            ArapAuditSpec spec = ask.Spec;
+            object conn = ctx.Conn;
             string type = CoRows.Col(head, "vtype");
             string code = CoRows.Col(head, "code");
-            CanSign(ctx, spec, pub, type, code, undo);
-            string method = undo ? spec.CancelSign : spec.Sign;
+            CanSign(ctx, spec, ask.Pub, type, code, ask.Undo);
+            string method = ask.Undo ? spec.CancelSign : spec.Sign;
             string msg;
-            bool ok = Call(pub, method, Cond(spec, id, type, code), out msg);
+            bool ok = Call(ask.Pub, method, Cond(spec, ask.Id, type, code), out msg);
             ctx.Item.TranAfter = CoTrans.Count(conn);
             CoRows.Note(ctx.Item, method + " " + (ok ? "true" : "false") + (msg.Length > 0 ? " " + msg : ""));
             if (!ok)
             {
+                CheckRefusedTran(ctx, spec, method, ask.RequireTran, ask.PzId);
                 throw new BridgeException(409, "u8_rejected", ArapCo.Said(msg, "U8 拒绝了" + spec.Side + "审核"));
             }
-            // 预演（制单的 with_arap_verify）里 U8 组件审核成功却自行提交了，后面的补科目会在自动提交模式下写库，
-            // 之后的 400 / 409 回滚也盖不住：立刻 504，不再往下走。组件拒绝时自己回滚（计数也为 0），按上面的 409 报。
-            if (DryRun.Active && ctx.Item.TranAfter == "0")
+            CheckTran(ctx, spec, method, ask.Undo, ask.RequireTran);
+            if (!ask.Undo)
+            {
+                ArapAuditKm.Fill(ctx, spec, ask.Pub, type, code);
+            }
+            string name = OperatorOf(ctx);
+            StockCall.AfterCheck(ctx, delegate(object c) { InTran(c, spec, ask.Id, !ask.Undo, name); },
+                spec.IdAttr + " " + ask.Id.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // 多步事务（requireTran=true）里 U8 拒绝 CancelSign 且 @@TRANCOUNT 已归零：前面的删凭证 / 清回写可能被回滚也可能被提交。
+        // 在本连接查 ArapVoucherBack.Left：> 0 说明凭证 / 回写仍在（已回滚，照常 409），否则 504 outcome_unknown。
+        static void CheckRefusedTran(WorkContext ctx, ArapAuditSpec spec, string method, bool requireTran, string pzId)
+        {
+            if (!requireTran || ctx.Item.TranAfter != "0")
+            {
+                return;
+            }
+            int left = -1;
+            try
+            {
+                left = ArapVoucherBack.Left(ctx.Conn, pzId);
+            }
+            catch (Exception ex)
+            {
+                CoRows.Note(ctx.Item, "refused_tran_check " + ex.Message);
+            }
+            CheckRefusedLeft(ctx, spec, method, left);
+        }
+
+        internal static void CheckRefusedLeft(WorkContext ctx, ArapAuditSpec spec, string method, int left)
+        {
+            if (left > 0)
+            {
+                return;
+            }
+            CoRows.Note(ctx.Item, "refused_self_commit " + method + " left=" + left.ToString(CultureInfo.InvariantCulture));
+            throw new BridgeException(504, "outcome_unknown",
+                "U8 " + spec.Side + "弃审组件拒绝时事务已结束且未能确认凭证仍存在，请先查询核对，不要直接重试");
+        }
+
+        // 预演（制单的 with_arap_verify）里 U8 组件审核成功却自行提交了，后面的补科目会在自动提交模式下写库，
+        // 之后的 400 / 409 回滚也盖不住：立刻 504，不再往下走。
+        // 正式多步事务（requireTran=true）同理：组件自行提交后绝不继续以自动提交往下走，立刻 504 outcome_unknown。
+        internal static void CheckTran(WorkContext ctx, ArapAuditSpec spec, string method, bool undo, bool requireTran)
+        {
+            if (ctx.Item.TranAfter != "0")
+            {
+                return;
+            }
+            if (requireTran)
+            {
+                // 多步事务里预演与正式共用同一句：凭证与发票状态可能已部分生效，不是只有审核。
+                string verb = undo ? "弃审" : "审核";
+                CoRows.Note(ctx.Item, (DryRun.Active ? "dry_run_self_commit " : "self_commit ") + method);
+                throw new BridgeException(504, "outcome_unknown",
+                    "U8 " + spec.Side + verb + "组件已自行提交，凭证与发票状态可能已部分生效，请先查询核对，不要直接重试");
+            }
+            if (DryRun.Active)
             {
                 CoRows.Note(ctx.Item, "dry_run_self_commit " + method);
                 throw new BridgeException(504, "outcome_unknown", "预演时 U8 审核组件已自行提交，审核可能已生效，请核对");
             }
-            if (!undo)
-            {
-                ArapAuditKm.Fill(ctx, spec, pub, type, code);
-            }
-            string name = OperatorOf(ctx);
-            StockCall.AfterCheck(ctx, delegate(object c) { InTran(c, spec, id, !undo, name); },
-                spec.IdAttr + " " + id.ToString(CultureInfo.InvariantCulture));
         }
 
         // 取消时 bCancel=true（未经实测）。返回 false 时 msg 是 U8 的原因，409 原文带回。
@@ -205,7 +309,7 @@ namespace U8Co
         }
 
         // 与目标状态不符时返回原因，符合返回 null。
-        static string Mismatch(Dictionary<string, object> row, ArapAuditSpec spec, bool want, string name)
+        internal static string Mismatch(Dictionary<string, object> row, ArapAuditSpec spec, bool want, string name)
         {
             if (row == null)
             {

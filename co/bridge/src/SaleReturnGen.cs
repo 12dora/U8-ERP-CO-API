@@ -182,7 +182,12 @@ namespace U8Co
             DomRows.Set(doms[0], row, "dlid", "", schema);
             DomRows.Set(doms[0], row, "cdlcode", "", schema);
             ApplyFields(doms[0], row, head, true, true, null);
-            DomRows.Set(doms[0], row, "ddate", TextOf(head, "ddate").Length > 0 ? TextOf(head, "ddate") : LoginDate(ctx), schema);
+            string date = TextOf(head, "ddate").Length > 0 ? TextOf(head, "ddate") : LoginDate(ctx);
+            DomRows.Set(doms[0], row, "ddate", date, schema);
+            // 红字发货单的立账字段与蓝字发货单同一规则（红字发货单自己的日期起算），不沿用来源发货单的值。
+            SaleCredit.ApplyDispatch(ctx, doms[0], row, date);
+            // 本单位开户银行：来源为空时按 U8 客户端同款语句补首个未停用银行（SaleBank 属主）。
+            SaleBank.Fill(ctx.Conn, doms[0], row);
             DomRows.Set(doms[0], row, "cvouchtype", "05", schema);
             DomRows.Set(doms[0], row, "breturnflag", "1", schema);
             DomRows.Set(doms[0], row, "editprop", "A", schema);

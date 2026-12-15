@@ -12,13 +12,13 @@ namespace U8Co
         {
             return new PermRule[]
             {
-                R(ReportsMgmtSalesReq.RuleKey, "经营管理销售分析",
+                RM(PermModuleOptions.SA, ReportsMgmtSalesReq.RuleKey, "经营管理销售分析",
                     A("SA03030201", "SA03030301", "SA03030202", "SA03030302", "SA03030101"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.Department, "cDepCode")),
-                R("report:" + ReportsMgmtArapReq.Name + ":ar", "经营管理应收账期",
+                RM(PermModuleOptions.AR, "report:" + ReportsMgmtArapReq.Name + ":ar", "经营管理应收账期",
                     A("AR060201_01", "AR060301", ArAgingView), PermObj.H(PermObj.Customer, "cDwCode")),
-                R("report:" + ReportsMgmtArapReq.Name + ":ap", "经营管理应付账期",
+                RM(PermModuleOptions.AP, "report:" + ReportsMgmtArapReq.Name + ":ap", "经营管理应付账期",
                     A("AP060201_01", "AP060301", ApAgingView), PermObj.H(PermObj.Vendor, "cDwCode"))
             };
         }

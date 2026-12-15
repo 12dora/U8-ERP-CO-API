@@ -88,7 +88,7 @@ namespace U8Co
                 pins.MarkDom(Has(doms[0]), Has(doms[1]));
                 Apply(ctx, co, doms, head, lines);
                 VoucherChange.StampHead(ctx, doms[0], change);
-                SoSave.SaveModify(ctx.Conn, co, doms, ctx.Item, pins, change == null ? null : KeptCheck(kind, id));
+                SoSave.SaveModify(ctx, co, doms, pins, change == null ? null : KeptCheck(kind, id));
                 return AfterUpdate(ctx, kind, id, CoRows.Col(snap, "code"));
             }
             finally
@@ -243,10 +243,12 @@ namespace U8Co
         }
 
         // 实测：发票复核后再弃复，U8 不回退发货单行的 fVeriBillQty；此后删除发票也不回退 iSettleQuantity。
-        // 与触发器同一数量：发货行 iTB=0 比 iQuantity，否则比 TBQuantity，并留 0.000001 容差。只计已复核发票。
+        // 与触发器同一数量：发货行 iTB=0 比 iQuantity，否则比 TBQuantity，并留 0.000001 容差。只计已复核发票；
+        // 按发货行方向带符号比较：蓝字行（iQuantity>=0）比 fVeriBillQty > 已复核之和 + 1e-6，红字退货行（iQuantity<0）比 -fVeriBillQty > -已复核之和 + 1e-6。
         const string StaleCheckSql = "select top 1 convert(varchar(20), l.iDLsID) from DispatchLists l "
             + "where l.iDLsID in (select s.iDLsID from SaleBillVouchs s where s.SBVID=? and isnull(s.iDLsID,0)<>0) "
-            + "and isnull(l.fVeriBillQty,0) > isnull((select sum(case when isnull(d2.iTB,0)=0 then isnull(s2.iQuantity,0) "
+            + "and (case when isnull(l.iQuantity,0)<0 then -isnull(l.fVeriBillQty,0) else isnull(l.fVeriBillQty,0) end) > "
+            + "(case when isnull(l.iQuantity,0)<0 then -1 else 1 end) * isnull((select sum(case when isnull(d2.iTB,0)=0 then isnull(s2.iQuantity,0) "
             + "else isnull(s2.TBQuantity,0) end) from SaleBillVouchs s2 "
             + "inner join SaleBillVouch h2 on h2.SBVID=s2.SBVID inner join DispatchLists d2 on d2.iDLsID=s2.iDLsID "
             + "where s2.iDLsID=l.iDLsID and isnull(h2.cChecker,N'')<>N''),0) + 0.000001";
@@ -271,8 +273,12 @@ namespace U8Co
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
                 SoDeleteOpt opt = SoDeleteOpt.Of(kind.IdColumn, true);
-                // 发货单、蓝字销售发票：删除后同一事务删扩展自定义项行（U8 是否连带删除未经验证）。
+                // 发货单、蓝字销售发票：删除后同一事务删扩展自定义项行；开启混开开关时蓝字发票另核对退货行累计开票数回退。
                 opt.ExtraKind = kind.Name;
+                if (kind.Name == "sale_invoice" && SaleGen.AllowsMixedReturn(ctx.Item))
+                {
+                    SaleGen.AttachMixedDelete(ctx.Item, id, opt);
+                }
                 string err = SoSave.RunDelete(ctx.Conn, co, doms, id, ctx.Item, opt);
                 if (err.Length > 0)
                 {

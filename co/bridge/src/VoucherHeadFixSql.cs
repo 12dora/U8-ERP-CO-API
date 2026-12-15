@@ -158,6 +158,7 @@ namespace U8Co
         static void CheckReversible(object conn, WorkContext ctx, Dictionary<string, object> head, List<HeadFixField> changing)
         {
             string customer = GlSql.Col(head, "cCusCode");
+            PermRule rule = PermRegistry.ForKey(VoucherHeadFix.RuleKey);
             PermContext p = null;
             for (int i = 0; i < changing.Count; i++)
             {
@@ -173,8 +174,7 @@ namespace U8Co
                     row = Rows.One(conn, PersonSql, new object[] { f.Old });
                     p = PermCheck.Of(ctx);
                 }
-                BridgeException fault = HeadFixRevert.Original(f, row, customer, GlSql.Col(head, "ddate"),
-                    GlSql.Col(head, "cDepCode"), p);
+                BridgeException fault = HeadFixRevert.Original(f, row, head, p, rule);
                 if (fault != null)
                 {
                     throw fault;

@@ -153,9 +153,12 @@ namespace U8Co
             new string[] { IdemStatus.Path, Any },
             // 字段说明（MetaFields*.cs）：只用 ctx.Conn、操作员编码和 U8 目录下的 RsXml，不碰 ctx.Session。
             new string[] { MetaFieldsReq.Path, Any },
+            // 单据画像（SaleParityProfile*.cs）：只用 ctx.Conn 的只读 SQL。
+            new string[] { SaleParityProfileRoute.Path, Any },
             // 单据搜索（VoucherSearch*.cs，同 vouchers/list）、档案批量读取（ArcGetMany，同 archives/get）：只用 ctx.Conn 和权限快照。
             // 单据批量读取（LoadMany）不在这里登记：按类型与 vouchers/load 同一名单（Path 见 IsSqlRead）。
             new string[] { VoucherSearch.Path, Any },
+            new string[] { SaleParityRoute.Path, Any },
             new string[] { ArcGetMany.Path, Any },
             // 单张票据读取（NotesRead）：只用 ctx.Conn 和权限快照，不登录 U8。
             new string[] { NotesReadReq.Path, Any },

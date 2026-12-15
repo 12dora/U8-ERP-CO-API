@@ -14,8 +14,8 @@ namespace U8Co
             };
             return new PermRule[]
             {
-                R(VoucherLock.SaLockRule, "销售订单锁定", A("SA03010108"), sa),
-                R(VoucherLock.SaUnlockRule, "销售订单解锁", A("SA03010109"), sa)
+                RM(PermModuleOptions.SA, VoucherLock.SaLockRule, "销售订单锁定", A("SA03010108"), sa),
+                RM(PermModuleOptions.SA, VoucherLock.SaUnlockRule, "销售订单解锁", A("SA03010109"), sa)
             };
         }
     }

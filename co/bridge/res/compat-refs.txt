@@ -44,6 +44,7 @@ AssemVouch
 AssemVouchs
 AuditBizObjectFlows
 AuditBizObjects
+backupset
 Bank
 bas_calendardetail
 Bas_Part
@@ -98,6 +99,7 @@ Customer_ContraRef
 CustomerBank
 CustomerClass
 Department
+DISK
 DispatchList
 DispatchList_extradefine
 DispatchLists
@@ -338,6 +340,7 @@ RecordInQ
 RecordInSQ
 RecordOutQ
 RecordOutSQ
+restorehistory
 Rpt_GlbDef_Base
 SA_CusUPrice
 sa_invoicecustomers
@@ -346,9 +349,12 @@ SA_InvPriceJustMain
 SA_InvUPrice
 SA_QuoDetails
 SA_QuoMain
+SA_ReferFillConfig
 SA_ReturnsApplyDetail
 SA_ReturnsApplyMain
 SA_SettleVouchs
+SA_VoucherCellCheck
+sa_voucherfieldconfig
 sale_QuoToSOMain_B
 sale_QuoToSOMain_T
 sale_RefSOVouch_B

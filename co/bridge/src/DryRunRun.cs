@@ -21,7 +21,10 @@ namespace U8Co
         {
             if (ctx == null || ctx.Item == null || !ctx.Item.DryRun)
             {
-                return Dispatch.Handle(ctx);
+                ApiResult result = Dispatch.Handle(ctx);
+                SaleParity.RunDeferredProfileChecks(ctx);
+                SaleParity.AttachWarnings(ctx, result);
+                return result;
             }
             DryRun.Begin(ctx);
             try
@@ -89,6 +92,10 @@ namespace U8Co
                 CoRows.Note(ItemOf(s), "dry_run_self_commit");
                 return new BridgeException(504, "outcome_unknown", SelfCommitText);
             }
+            if (s.ComposeBody != null)
+            {
+                return CloseCompose(s, conn);
+            }
             List<object> docs;
             try
             {
@@ -110,6 +117,17 @@ namespace U8Co
             string mode = s.Mode == DryRunModes.Validate ? DryRunModes.Validate : DryRunModes.Rollback;
             string text = mode == DryRunModes.Rollback ? RolledBackText : ValidateRolledBackText;
             return new DryRunDone(mode, Body(s, mode, docs, text));
+        }
+
+        static Exception CloseCompose(DryRunState s, object conn)
+        {
+            CoTrans.Rollback(conn);
+            int left = AdoXml.QueryInt(conn, "SELECT @@TRANCOUNT");
+            if (left != 0)
+            {
+                return new BridgeException(500, "internal", "预演回滚后 @@TRANCOUNT=" + left.ToString());
+            }
+            return new DryRunDone(DryRunModes.Rollback, s.ComposeBody);
         }
 
         // 校验模式（DryRun.Stop）。
@@ -179,6 +197,7 @@ namespace U8Co
                 body["detail"] = s.Detail;
             }
             body["warnings"] = Warnings(mode, item == null ? "" : item.Action);
+            SaleParity.AttachBodyWarnings(s == null ? null : s.Ctx, body);
             body["message"] = message;
             return body;
         }

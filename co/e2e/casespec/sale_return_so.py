@@ -10,12 +10,14 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.casespec import parity
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.srcless import _drop, _made_id, _pick, _send
 from co.e2e.casespec.srcless_sql import _PLAIN_INV
 from co.e2e.casespec.sqlexec import run_guarded
+from co.e2e.casespec.steps import auth_fields
 
 _GEN = "/v1/vouchers/generate"
 _LOAD = "/v1/vouchers/load"
@@ -104,14 +106,17 @@ def sale_return_from_so(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str
     made = _made_id(payload) if status == 200 else 0
     if not made:
         return "FAIL", f"生单 {status} {payload.get('code')} {payload.get('message')}"[:240]
+    bad_parity = ""
     try:
+        parity.note_created(env, _GEN, {"type": "sale_return"}, status, payload)
+        bad_parity = parity.verdict(env, auth_fields)
         after = _so_qty(env, spec, line)
         shape = first_cell(run_guarded(env, shape_sql(made, line), spec.name))
         loaded, _payload = _send(env, _LOAD, {"type": "sale_return", "id": made})
     finally:
         gone = _drop(env, "sale_return", made)
     back = _so_qty(env, spec, line)
-    problem = ("" if loaded == 200 else f"新建后读取 {loaded}") or _judge(before, after, back, shape) or gone
+    problem = ("" if loaded == 200 else f"新建后读取 {loaded}") or bad_parity or _judge(before, after, back, shape) or gone
     return ("FAIL", problem) if problem else ("PASS", f"订单行 {line} 退 1 并删除")
 
 

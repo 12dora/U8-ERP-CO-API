@@ -242,7 +242,7 @@ flag: AR, AP
 
 - 路径必须恰好是 `arap/writeoff`，请求体 `receipt.type` 须等于 `voucher`（区分大小写）。收款单与付款单各写一项、互不连带；预演和带键重发同样判定。
 - 写入策略另需放行 `{"type":"arap","ops":["writeoff"]}`。
-- 取消核销只开放应收侧：请求体 `flag` 必须是 `AR`，`AP`（付款核销的取消）或缺 `flag` 仍 403；`voucher` 只能写 `ar_receipt`，写 `ap_payment` 启动失败。`writeoff_cancel` 项不连带放行核销，`writeoff` 项也不连带放行取消核销；取消制单、取消处理等其它取消路由仍不能开放。预演和带键重发同样判定。写入策略另需放行 `{"type":"arap","ops":["writeoff_cancel"]}`（取消核销有自己的写入分类，不再归入 `other`）。
+- 取消核销只开放应收侧：请求体 `flag` 必须是 `AR`，`AP`（付款核销的取消）或缺 `flag` 仍 403；`voucher` 只能写 `ar_receipt`，写 `ap_payment` 启动失败。`writeoff_cancel` 项不连带放行核销，`writeoff` 项也不连带放行取消核销；发票取消制单另由 `voucher_delete` 开放，取消处理等其它取消路由仍不能开放。预演和带键重发同样判定。写入策略另需放行 `{"type":"arap","ops":["writeoff_cancel"]}`（取消核销有自己的写入分类，不再归入 `other`）。
 
 <details markdown="1"><summary>U8 实现</summary>
 

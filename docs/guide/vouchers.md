@@ -72,6 +72,31 @@ POST vouchers/load_many
 - 请求级错误照常返回：请求体不合法（400，`field` 如 `ids`）、登录失败、许可满、繁忙等。任何一项遇到 5xx（服务不可用、结果未知、内部错误），整个请求按该错误失败，改用单张读取定位。
 - `fields`、`compact` 只作用在每一项的顶层键，`items[].head`、`items[].lines` 不裁剪；每项总会保留 `id`、`code`、`ok`、`error`、`masked_fields`，见[响应裁剪](conventions.md#fields-compact)。
 
+## 一致性校验 {#parity}
+
+按单据类型和主键批量执行只读一致性校验（1 到 200 张），与销售单据写后提交前校验共用同一套 U8 规则。
+
+```op
+POST vouchers/parity
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "ids": [1000123, 1000124]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_order",
+ "items": [{"id": 1000123, "code": "0000000123", "version": "0000000000001a2b.0000000000001a3c", "violations": [], "warnings": []}],
+ "missing": [1000124]}
+```
+
+- `type` 支持 `sale_order`、`dispatch`、`sale_return`、`sale_invoice`；其他类型 400（`field` 为 `type`）。`ids` 为 1 到 200 个不重复的正整数。
+- `items` 每项包含 `id`、`code`、`version`（单据在 U8 的行版本 `"<表头 rowversion>.<表体最大 rowversion>"`，16 位小写十六进制无 `0x`，表体无 rowversion 列或无明细行时后段为 16 个 `0`）、`violations`（每条为 `{rule, column, row, expected, actual}`，`row` 为 `"head"` 或明细行主键）和 `warnings`（账套配置了 `parityProfile` 时的画像告警，结构同 `violations`，规则号为 `profile_copy` / `profile_own` / `profile_new_column`，画像检查本身出错时为 `profile_error`（只影响这一张的画像告警，不影响 `violations`）；画像告警永不作为违规、永不阻断写请求）；单据不存在、属于同表另一类型或不在操作员数据权限内的主键列在 `missing`。
+- 权限同[读取](#load)（需要该单据类型的读取功能权限，只读账套允许调用）；纯 SQL 读取，不修改 U8 数据，且不受桥配置 `parity` 逃生阀影响。
+- 校验规则（每次调用现读账套 U8 设置，不跨请求缓存）：`P01` 立账标志与信用日期（蓝字发货单、蓝字发票，复用 `SaleCredit`）、`P02` 出库关联（蓝字发票、混开发票退货行及参照退货单的红字发票，复用 `SaleOutLink`，红冲蓝字发票跳过）、`P03` 本单位开户银行（订单新增非空，蓝字发货单参照订单等于来源，发票 / 退货单 / 红字 / 无来源取 `SaleBank.Pick`）、`P04` 名称（订单新增非空；发货单 / 退货单 / 发票与来源一致）、`P05` 含税报价标志（复用 `SaleTaxFlag`）、`P07` 蓝字发票币种与税率。修改路径仅校验 `P01`；红字退货单校验 `P03`、`P04`、`P05`，参照退货单的红字发票另校验 `P02`。
+
 ## 按显示模板读取 {#view}
 
 按 U8 客户端打开这张单据时用的显示模板，给出模板上看得见的表头字段和表体列：标签、顺序取自账套的模板，值取自该卡片的显示视图（带存货名称、部门名称等名称列，不必再查档案）。
@@ -349,6 +374,7 @@ POST vouchers/update
 
 - 只改未审核、未关闭、没有下游的单据，否则 409 `state_mismatch`；在审批中 409 `workflow_enabled`。各类型的拒绝条件与其删除相同，见各接口页。
 - 销售订单、采购订单被其他操作员锁定时修改也是 409 `state_mismatch`「单据已被 X 锁定」，见[销售订单锁定](../ref/sales/sale-order.md#lock)。已审核的单据改用[变更](#change)。
+- 来源为发货单的销售出库单另收 `dispatch`（同一事务里变更来源发货单的日期和行数量）、`reverify`（已审核的先弃审、改完再审核）和 `unverify`（已审核的先弃审、改完不审核），见[销售出库单](../ref/stock/sale-out.md#update-joint)；别的类型带这三个键 400。
 - 成功响应的 `lines` 是保存后的表体行数。U8 的销售、应收应付业务组件保存时不写修改人，接口补写修改人、修改日期和修改时间（行集里有这些列时）。
 - 提交后回读失败 504 `outcome_unknown`：修改已保存，不要重投。
 
