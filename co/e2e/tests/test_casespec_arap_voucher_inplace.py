@@ -17,13 +17,25 @@ from co.e2e.casespec.arap_voucher_inplace_sql import (
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.samples import sample_sql
 from co.e2e.sqlguard import sql_block_reason
+from co.e2e.tests import support
+
+
+def setUpModule() -> None:
+    support.install()
+
+
+def tearDownModule() -> None:
+    support.reset()
 
 
 class VoucherInplaceTests(unittest.TestCase):
     def test_registered_once(self) -> None:
         names = known_names()
         cases = avi.voucher_inplace_cases()
-        self.assertEqual([case.name for case in cases], ["ar-voucher-redo-rebuild", "ar-voucher-fixed-no"])
+        self.assertEqual(
+            [case.name for case in cases],
+            ["ar-voucher-redo-rebuild", "ar-voucher-fixed-no"],
+        )
         for case in cases:
             self.assertEqual(names.count(case.name), 1, case.name)
             self.assertTrue(ops_run.has_op(case.steps[0].sql_name), case.name)
