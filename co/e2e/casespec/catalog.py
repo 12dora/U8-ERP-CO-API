@@ -58,6 +58,7 @@ from co.e2e.casespec.arc_exch import exch_cases
 from co.e2e.casespec.arc_reason import reason_cases
 from co.e2e.casespec.binned_sale_out import binned_sale_out_cases
 from co.e2e.casespec.ia_post import ia_cases
+from co.e2e.casespec.ia_u8_engine import ia_u8_engine_cases
 from co.e2e.casespec.ia_opening import ia_opening_cases
 from co.e2e.casespec.live_close import live_close_cases
 from co.e2e.casespec.ia_voucher import ia_voucher_cases
@@ -71,6 +72,7 @@ from co.e2e.casespec.mo_comps import mo_comps_cases
 from co.e2e.casespec.mo_subs_replace import mo_subs_replace_cases
 from co.e2e.casespec.stock_opening import stock_opening_cases
 from co.e2e.casespec.arap_extra import arap_extra_cases
+from co.e2e.casespec.arap_ap_rule import arap_ap_rule_cases
 from co.e2e.casespec.arap_edit_more import arap_edit_more_cases
 from co.e2e.casespec.arap_proc import arap_proc_cases
 from co.e2e.casespec.flip import flip_cases
@@ -143,7 +145,9 @@ from co.e2e.casespec.gl_cash_flow import gl_cash_flow_cases
 from co.e2e.casespec.gl_net import gl_net_cases
 from co.e2e.casespec.gl_fx import gl_fx_cases
 from co.e2e.casespec.gl_transfer import gl_transfer_cases
+from co.e2e.casespec.gl_transfer_pnl_aux import gl_transfer_pnl_aux_cases
 from co.e2e.casespec.arap_gl_edit import arap_gl_edit_cases
+from co.e2e.casespec.arap_zd_engine import arap_zd_engine_cases
 from co.e2e.casespec.mgmt_gl import mgmt_gl_cases
 from co.e2e.casespec.mgmt_sa import mgmt_sa_cases
 from co.e2e.casespec.col_auth import col_auth_cases
@@ -222,7 +226,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 现金流量录入（自建银行凭证，作废并删除；已结账月份只发预演）、凭证整理与总账选项修改（测试账套，自建凭证删除、选项翻回）
     # 与它们合一条语句（PLR0915）。
     later += (glpost_cases() + gl_unpost_cases() + gl_reverse_cases() + gl_copy_cases() + gl_transfer_cases()
-              + gl_cash_flow_cases() + gl_net_cases() + gl_fx_cases())
+              + gl_transfer_pnl_aux_cases() + gl_cash_flow_cases() + gl_net_cases() + gl_fx_cases())
     later += hxa_cases()  # 应收自动核销（取消核销自己清理，失败时 HXA_CLEANUP 补偿）
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
     # 应收合并制单（自建两张收款单）；销售发票制单改写收入科目（自建订单、两张发货单、发票）；应收凭证重做（同样自建发票、制单）：
@@ -240,7 +244,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 合一条语句（PLR0915）。
     later += arap_more_cases() + writeoff_multi_cases() + writeoff_line_cases() + red_multi_cases()
     later += arap_extra_cases()  # 自动核销 include_prepay（取消核销自己清理，失败时按核销号补偿）
-    later += arap_proc_cases() + arap_edit_more_cases()  # 应收冲应付、并账、红票对冲、汇兑损益的一整轮与往来写入扩展用例
+    later += arap_proc_cases() + arap_edit_more_cases() + arap_ap_rule_cases()  # 应收冲应付、并账、红票对冲、汇兑损益的一整轮与往来写入扩展用例
     later += notes_cases()  # 应收票据登记、结算、贴现、背书、分包结算的一整轮（取消、删票据复原，失败时倒序补偿）
     later += split_reg_cases()  # 分包票据登记、子票结算与取消、删除（可用区间逐步核对，失败时倒序补偿）
     later += notes_more_cases()  # 应收票据退回（整张、分包子票）、应付票据登记到退回（仅测试账套）的一整轮（失败时倒序补偿）
@@ -283,14 +287,14 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     # 发货单修改新增参照来源订单的行（自建订单、发货单，本步删除）、红冲蓝字销售发票与销售发票税额拆分修正（自建订单到
     # 蓝字发票，发票删不掉时留给快照还原），与写预演等合一条语句（PLR0915）。
     # 已审核发货单、销售订单、采购订单变更（voucher_change，自建自删）与月底改码链路（recode）并入同一句。
-    later += dispatch_add_cases() + voucher_change_cases() + sale_edit_more_cases() + recode_cases() + blue_red_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_red_out_link_cases() + invoice_sum_cases() + invoice_credit_cases() + dispatch_credit_cases() + return_credit_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases() + compose_chain_cases() + arap_gl_edit_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽；CRM 组合写入链路；AR/AP 制单重做坏账与总账修改冲销结转
+    later += dispatch_add_cases() + voucher_change_cases() + sale_edit_more_cases() + recode_cases() + blue_red_cases() + tax_fix_cases() + invoice_multi_cases() + invoice_red_out_link_cases() + invoice_sum_cases() + invoice_credit_cases() + dispatch_credit_cases() + return_credit_cases() + dispatch_bdefine_cases() + dry_suite_cases() + taxno_cases() + compose_chain_cases() + arap_gl_edit_cases() + arap_zd_engine_cases()  # 写预演、名称解析、幂等结果查询、结构化错误、应付自动核销与制单（失败时 DRY_SUITE_CLEANUP 补偿）；数电号搜索、核销筛选与销售发票字段权限遮蔽；CRM 组合写入链路；AR/AP 制单重做坏账与总账修改冲销结转；U8 制单引擎（9P/外币9G/iJtStyle=4/合并bUnite*/现结XJ）
     # 存货核算记账与月末结账的真实写入：改整个账套的期间状态，独占、排在最后，各自还原（失败时尽力还原）。
     # 写入策略（write_policy_cases）：临时换本通道桥的策略文件（独占，退出时写回原文件），排在真写结账之前。
     # 权限核对（perm_cases）：evaluate / snapshot 与账套库独立算出的数据权限一致（只读，没配评估操作员记 N/A），
     # 排在写入策略之前，与它合一条语句（PLR0915）。
     # 字段权限遮蔽（col_auth_cases）：临时给测试操作员加字段权限行，核对置空与 masked_fields，结束删行（独占）。
     # 存货核算制单（ia_voucher_cases）：记账、制单、取消制单、恢复记账一整轮，同样独占、排在最后。
-    later += perm_cases() + perm_module_dep_cases() + col_auth_cases() + write_policy_cases() + live_close_cases() + ia_voucher_cases()
+    later += perm_cases() + perm_module_dep_cases() + col_auth_cases() + write_policy_cases() + ia_u8_engine_cases() + live_close_cases() + ia_voucher_cases()
     return first + arap_gen_cases() + fin_cases() + arc_cases() + later
 
 

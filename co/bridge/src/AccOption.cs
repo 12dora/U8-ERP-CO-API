@@ -20,6 +20,11 @@ namespace U8Co
             return ParseBool(Text(conn, sys, name), missing);
         }
 
+        public static int Int(object conn, string sys, string name, int missing)
+        {
+            return ParseInt(Text(conn, sys, name), missing);
+        }
+
         internal static bool ParseBool(string raw, bool missing)
         {
             if (raw == null)
@@ -32,6 +37,25 @@ namespace U8Co
                 return missing;
             }
             return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static int ParseInt(string raw, int missing)
+        {
+            if (raw == null)
+            {
+                return missing;
+            }
+            string text = raw.Trim();
+            if (text.Length == 0)
+            {
+                return missing;
+            }
+            int value;
+            if (int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value))
+            {
+                return value;
+            }
+            return text.Equals("true", StringComparison.OrdinalIgnoreCase) ? 1 : missing;
         }
     }
 }

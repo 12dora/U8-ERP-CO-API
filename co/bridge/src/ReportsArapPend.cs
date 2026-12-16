@@ -98,7 +98,7 @@ namespace U8Co
             }
             PendGate gate = new PendGate(ctx.Item, flag, WriteoffSql.LocalCurrency(ctx.Conn), ClosedCache(ctx.Conn));
             JudgeBills(ctx.Conn, flag, gate, entries);
-            JudgeBatches(ctx.Conn, gate, entries);
+            JudgeBatches(ctx.Conn, flag, gate, entries);
         }
 
         static void JudgeBills(object conn, string flag, PendGate gate, List<PendEntry> entries)
@@ -122,17 +122,29 @@ namespace U8Co
             }
         }
 
-        static void JudgeBatches(object conn, PendGate gate, List<PendEntry> entries)
+        static void JudgeBatches(object conn, string flag, PendGate gate, List<PendEntry> entries)
         {
             List<PendEntry> open = new List<PendEntry>();
             List<string> nos = new List<string>();
+            bool? hxNeedZd = null;
             foreach (PendEntry e in entries)
             {
                 if (e.IsBill)
                 {
                     continue;
                 }
-                e.Reason = e.Rank == 3 ? PendGate.Writeoff : gate.Route(e.Style, e.Code);
+                if (e.Rank == 3)
+                {
+                    if (!hxNeedZd.HasValue)
+                    {
+                        hxNeedZd = AccOption.Bool(conn, flag, "bHXNeedZd", false);
+                    }
+                    e.Reason = hxNeedZd.Value ? gate.Route(e.Style, e.Code) : ArapZdRoute.WriteoffDisabled;
+                }
+                else
+                {
+                    e.Reason = gate.Route(e.Style, e.Code);
+                }
                 if (e.Reason == null)
                 {
                     open.Add(e);

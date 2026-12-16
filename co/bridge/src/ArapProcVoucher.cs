@@ -23,11 +23,36 @@ namespace U8Co
             ArapProcVoucherReq.TestGate(ctx.Item, ask);
             PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherKey(ask.Flag, false));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
-            ProcPlan plan = Prepare(ctx, ask, rule, GlState.LoginYear(ctx));
+            int loginYear = GlState.LoginYear(ctx);
+            if (ShouldUseEngine(ctx.Conn, ask))
+            {
+                return ArapZdRoute.RunProc(ctx, ask, rule, loginYear);
+            }
+            ProcPlan plan = Prepare(ctx, ask, rule, loginYear);
             ArapVoucherSave.Save(ctx, plan.Gl);
             ArapVoucherSave.Identify(ctx, plan.Gl);
             Finish(ctx, plan);
             return Readback(ctx, plan);
+        }
+
+        // 在开事务前决定是否走 U8 制单引擎（9P 核销、外币 9G、直接转销法 iJtStyle=4 / iBadAccDeal=4 的 9G / 9H）。
+        static bool ShouldUseEngine(object conn, ProcVoucherAsk ask)
+        {
+            if (ask.Style == "9P")
+            {
+                return true;
+            }
+            if (!ask.Bad)
+            {
+                return false;
+            }
+            ArapProcVoucherBad.Resolve(conn, ask);
+            if (ask.Style != "9G" && ask.Style != "9H")
+            {
+                return false;
+            }
+            List<ProcVoucherRow> peek = ArapProcVoucherLoad.Load(conn, ask, false);
+            return ArapZdRoute.UseForProc(conn, ask, peek);
         }
 
         static ProcPlan Prepare(WorkContext ctx, ProcVoucherAsk ask, PermRule rule, int loginYear)
@@ -42,7 +67,7 @@ namespace U8Co
                 ProcPlan plan = new ProcPlan();
                 plan.Ask = ask;
                 // 坏账处理：HZAR 按库识别成 9F / 9G / 9H；计提 9F 没有往来明细，批次行由坏账准备参数拼出，也没有往来单位可查权限。
-                if (ask.Bad)
+                if (ask.Bad && ask.Style == "HZ")
                 {
                     ArapProcVoucherBad.Resolve(conn, ask);
                 }
@@ -119,7 +144,7 @@ namespace U8Co
         }
 
         // 回写失败：新事务里删掉刚生成的凭证（未记账、未审核、未签字才删）并清掉可能的回写，409；删不掉 504。撞号时只按凭证键删。
-        static BridgeException Compensate(WorkContext ctx, ProcPlan plan, string why)
+        internal static BridgeException Compensate(WorkContext ctx, ProcPlan plan, string why)
         {
             object conn = ctx.Conn;
             VoucherPlan gl = plan.Gl;
@@ -158,7 +183,7 @@ namespace U8Co
         }
 
         // 已提交。新连接（不加 NOLOCK）回读凭证行和往来明细；读不出来或对不上 504（已提交，不要重投）。
-        static ApiResult Readback(WorkContext ctx, ProcPlan plan)
+        internal static ApiResult Readback(WorkContext ctx, ProcPlan plan)
         {
             VoucherPlan gl = plan.Gl;
             object fresh = null;

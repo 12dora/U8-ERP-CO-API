@@ -59,6 +59,10 @@ class CoMetaOut(BaseModel):
         description="单据以外路由的预演模式：路由 → rollback / validate，或按档案类型分的 {类型: 模式, \"*\": 模式}。"
         "单据类型各操作的模式见 kinds[].dry_run",
     )
+    dry_run_routes_notes: dict[str, str] | None = Field(
+        None,
+        description="依赖账套选项的预演模式补充说明（如按仓库核算、全月平均法等常规设置以外的 ia/post、ia/period_end、periods/close 运行时为 validate）",
+    )
 
 
 class _Flight:

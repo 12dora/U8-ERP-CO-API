@@ -19,6 +19,7 @@ namespace U8Co
         const string PeriodEndCancelScript = "sql/ia/period_end_cancel.sql";
         const int AccounterMax = 20;
         const string NotSupported = "接口暂不支持";
+        const string NoU8Com = "U8 没有可调用组件，请在 U8 客户端操作";
 
         // 核算设置：核算方式、暂估方式、销售成本核算方式、第一个不是全月平均法的仓库（没填按全月平均法，与脚本一致）。
         const string OptionSql = "SELECT"
@@ -84,9 +85,10 @@ namespace U8Co
                 throw Refuse("存货核算未启用");
             }
             CoRows.Note(ctx.Item, IaReq.Title(ask) + " " + IaReq.MonthKey(ask));
-            Dictionary<string, object> counts = Tran(ctx, ask);
+            IaEngineOut u8 = !ask.Undo && Unsupported(ctx.Conn) != null ? IaU8Engine.Run(ctx, ask) : null;
+            Dictionary<string, object> counts = u8 != null ? u8.Counts : Tran(ctx, ask);
             Reread(ctx, ask, counts);
-            return ApiResult.Ok(Body(ask, counts));
+            return ApiResult.Ok(IaU8Engine.AttachWarnings(Body(ask, counts), u8));
         }
 
         static Dictionary<string, object> Tran(WorkContext ctx, IaAsk ask)
@@ -196,23 +198,23 @@ namespace U8Co
             return UnsupportedReason(CoRows.Col(row, "vs"), CoRows.Col(row, "est"), CoRows.Col(row, "st"), CoRows.Col(row, "wh"), CoRows.Col(row, "ab"));
         }
 
-        // 同上的判断部分：空值按 U8 缺省（与脚本一致）。纯函数，--selftest 用。
+        // 同上的判断部分：空值按 U8 缺省（与脚本一致）。非五项设置时前向路径走 U8 组件，反向（恢复/取消）仍按此拒绝。纯函数，--selftest 用。
         internal static string UnsupportedReason(string valueStyle, string estimate, string saleType, string badWarehouse, string absOutCost)
         {
             string vs = Trim(valueStyle);
             if (vs.Length > 0 && vs != "按仓库核算")
             {
-                return "存货核算方式是「" + vs + "」，" + NotSupported + "（只支持按仓库核算）；请在 U8 里处理";
+                return "存货核算方式是「" + vs + "」，" + NotSupported + "（反向操作只支持按仓库核算）；" + NoU8Com;
             }
             string wh = Trim(badWarehouse);
             if (wh.Length > 0)
             {
-                return "仓库 " + wh + " 的计价方式不是全月平均法，" + NotSupported + "；请在 U8 里处理";
+                return "仓库 " + wh + " 的计价方式不是全月平均法，" + NotSupported + "；" + NoU8Com;
             }
             string est = Trim(estimate);
             if (est.Length > 0 && est != "单到回冲")
             {
-                return "存货暂估方式是「" + est + "」，" + NotSupported + "（只支持单到回冲）；请在 U8 里处理";
+                return "存货暂估方式是「" + est + "」，" + NotSupported + "（反向操作只支持单到回冲）；" + NoU8Com;
             }
             return UnsupportedSale(saleType, absOutCost);
         }
@@ -223,12 +225,12 @@ namespace U8Co
             string st = Trim(saleType);
             if (st.Length > 0 && st != "发出商品" && st != "销售出库单")
             {
-                return "销售成本核算方式是「" + st + "」，" + NotSupported + "；请在 U8 里处理";
+                return "销售成本核算方式是「" + st + "」，" + NotSupported + "；" + NoU8Com;
             }
             string ab = Trim(absOutCost).ToLowerInvariant();
             if (ab == "true" || ab == "1")
             {
-                return "存货核算选项「出库成本按绝对值算法」（bAbsOutCost）已打开，" + NotSupported + "；请在 U8 里处理";
+                return "存货核算选项「出库成本按绝对值算法」（bAbsOutCost）已打开，" + NotSupported + "；" + NoU8Com;
             }
             return null;
         }

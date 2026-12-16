@@ -8,6 +8,7 @@ from co.e2e.casespec.stock_plus_sql import stockplus_samples
 from co.e2e.casespec.gl_post_sql import glpost_samples
 from co.e2e.casespec.gl_unpost_sql import gl_unpost_samples
 from co.e2e.casespec.gl_transfer_sql import gl_transfer_samples
+from co.e2e.casespec.gl_transfer_pnl_aux import pnl_aux_samples
 from co.e2e.casespec.mgmt_gl_sql import mgmt_gl_samples
 from co.e2e.casespec.mgmt_sa_sql import mgmt_sa_samples
 from co.e2e.casespec.col_auth_sql import col_auth_samples
@@ -27,6 +28,7 @@ from co.e2e.casespec.red_offset_multi_sql import red_multi_samples
 from co.e2e.casespec.binned_sale_out_sql import binned_sale_out_samples
 from co.e2e.casespec.ia_opening_sql import ia_opening_samples
 from co.e2e.casespec.ia_post_sql import ia_samples
+from co.e2e.casespec.ia_u8_engine_sql import ia_u8_engine_samples
 from co.e2e.casespec.live_close_sql import live_close_samples
 from co.e2e.casespec.ia_voucher_sql import ia_voucher_samples
 from co.e2e.casespec.openings_arap_sql import openings_arap_samples
@@ -174,10 +176,10 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(custom_samples())
     rows.extend(edit_samples())
     rows.extend(stockplus_samples())  # stock_plus
-    rows.extend(glpost_samples() + gl_unpost_samples() + gl_transfer_samples())  # gl_post；gl_unpost；gl_transfer
+    rows.extend(glpost_samples() + gl_unpost_samples() + gl_transfer_samples() + pnl_aux_samples())  # gl_post；gl_unpost；gl_transfer
     rows.extend(openings_samples())  # openings_pu
     rows.extend(periods_samples())  # periods_close
-    rows.extend(ia_samples())  # ia_post
+    rows.extend(ia_samples() + ia_u8_engine_samples())  # ia_post；非五项 U8 组件 ia_u8_engine
     rows.extend(live_close_samples() + ia_voucher_samples())  # live_close；存货核算制单 ia_voucher
     rows.extend(openings_arap_samples())  # openings_arap
     rows.extend(stock_opening_samples())  # stock_opening

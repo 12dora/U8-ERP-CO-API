@@ -200,15 +200,109 @@ namespace U8Co
             }
         }
 
-        // 每张凭证：分录的数据权限、借贷平衡、行数（GlFx.CheckLines）、制单序时（同 12f4f11 的 GlCheck.Order）。
+        // 每张凭证：分录的数据权限、借贷平衡、行数（GlFx.CheckLines）、必填辅助核算（CheckAux）、制单序时（同 12f4f11 的 GlCheck.Order）。
         internal static void Check(object conn, GlPnlPlan plan, GlPnlVoucher v)
         {
-            GlFx.CheckLines(plan.Base.Perm, v.Lines, Name(v), plan.Codes, true);
+            string name = Name(v);
+            GlFx.CheckLines(plan.Base.Perm, v.Lines, name, plan.Codes, true);
+            CheckAux(plan.Codes, v.Lines);
             GlKey key = new GlKey();
             key.Year = plan.Ask.Year;
             key.Period = plan.Ask.Period;
             key.Sign = v.Sign;
             GlCheck.Order(conn, key, plan.Base.Date, false);
+        }
+
+        static readonly int[] AuxReqIndex = new int[] { 0, 1, 2, 3, 5 };
+        static readonly string[] AuxReqLabel = new string[] { "部门", "人员", "客户", "供应商", "项目" };
+
+        // 生成分录缺少科目必填辅助核算时在保存前（含预演）统一拦下，避免多张凭证保存到一半才被 U8 拒绝。
+        internal static void CheckAux(GlTransferCodes codes, List<GlFxLine> lines)
+        {
+            if (codes == null)
+            {
+                return;
+            }
+            foreach (GlFxLine line in lines)
+            {
+                List<int> missing = MissingSlots(codes, line);
+                if (missing.Count > 0)
+                {
+                    throw GlState.Refuse(MissingAuxText(codes, lines, line.Account, missing));
+                }
+            }
+        }
+
+        static List<int> MissingSlots(GlTransferCodes codes, GlFxLine line)
+        {
+            bool[] req = codes.Required(line.Account);
+            List<int> missing = new List<int>();
+            for (int k = 0; k < AuxReqIndex.Length; k++)
+            {
+                int slot = AuxReqIndex[k];
+                if (req[slot] && string.IsNullOrEmpty(line.Aux[slot]))
+                {
+                    missing.Add(slot);
+                }
+            }
+            return missing;
+        }
+
+        static string MissingAuxText(GlTransferCodes codes, List<GlFxLine> lines, string account, List<int> missing)
+        {
+            List<string> labels = new List<string>();
+            for (int k = 0; k < AuxReqIndex.Length; k++)
+            {
+                if (missing.Contains(AuxReqIndex[k]))
+                {
+                    labels.Add(AuxReqLabel[k]);
+                }
+            }
+            List<string> lacking = LackingSources(codes, lines, account, missing);
+            string extra = lacking.Count == 0 ? "" : "；缺少该维度的损益科目：" + BriefList(lacking);
+            return "U8 生成的分录缺少必填辅助核算（科目 " + account + "：" + string.Join("/", labels.ToArray())
+                + extra + "），请在 U8 客户端结转";
+        }
+
+        static List<string> LackingSources(GlTransferCodes codes, List<GlFxLine> lines, string account, List<int> missing)
+        {
+            List<string> list = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (GlFxLine line in lines)
+            {
+                if (line.Account.Equals(account, StringComparison.OrdinalIgnoreCase) || !seen.Add(line.Account))
+                {
+                    continue;
+                }
+                if (LacksAny(codes.Required(line.Account), missing))
+                {
+                    list.Add(line.Account);
+                }
+            }
+            return list;
+        }
+
+        static bool LacksAny(bool[] req, List<int> missing)
+        {
+            foreach (int slot in missing)
+            {
+                if (!req[slot])
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static string BriefList(List<string> items)
+        {
+            if (items.Count <= 5)
+            {
+                return string.Join("、", items.ToArray());
+            }
+            string[] head = new string[5];
+            items.CopyTo(0, head, 0, 5);
+            return string.Join("、", head) + " 等 " + items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 个";
         }
 
         internal static string Name(GlPnlVoucher v)

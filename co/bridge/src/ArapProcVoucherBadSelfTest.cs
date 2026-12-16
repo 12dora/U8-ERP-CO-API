@@ -145,9 +145,10 @@ namespace U8Co
             ProcVoucherAsk ask9g = new ProcVoucherAsk();
             ask9g.Flag = "AR";
             ask9g.Style = "9G";
-            Expect("bad pv 9g no fx", !ArapProcVoucherLoad.AllowsForeign(ask9g));
-            string fxWhy = ArapProcVoucherLoad.RowCurRefusal(ask9g, No, 3, "美元", 7m, "人民币");
-            Expect("bad pv 9g fx msg", fxWhy != null && fxWhy.Contains("未取得 U8 样本，暂不放开"));
+            Expect("bad pv 9g fx allowed", ArapProcVoucherLoad.AllowsForeign(ask9g));
+            Expect("bad pv 9g fx ok", ArapProcVoucherLoad.RowCurRefusal(ask9g, No, 3, "美元", 7m, "人民币") == null);
+            string fxNoRate = ArapProcVoucherLoad.RowCurRefusal(ask9g, No, 3, "美元", 0m, "人民币");
+            Expect("bad pv 9g fx no rate", fxNoRate != null && fxNoRate.Contains("缺少有效汇率"));
         }
 
         // 9F 借 6702 贷 1231（都不回写明细）；9G 借 1231（不回写）贷 1122（回写）；9H 借银行（回写）贷 1231（不回写）。

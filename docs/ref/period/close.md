@@ -109,14 +109,14 @@ action: close, reopen
 
 ### 存货核算结账 {#ia}
 
-该月有存货核算数据时，同 U8「月末结账」把结存结转到下月再置存货核算结账标志，支持范围同 [存货核算](ia.md#scope)（否则 409「…接口暂不支持」）；没有数据的月份只改标志。
+该月有存货核算数据时，同 U8「月末结账」把结存结转到下月再置存货核算结账标志：符合 [常规五项核算设置](ia.md#scope)（按仓库核算、全月平均法、单到回冲等）的账套走复现脚本（`IA_Close` / `IA_UnClose`），其余已实测的核算设置（见 [存货核算支持范围](ia.md#scope)）的结账（`action=close`）由桥调用 U8 自己的月结组件 `U8IARPASrv.clsProductFacade`（`RPAExecute` 预热 + `DoActionT10`，自行提交，并同步更新 `UFSystem..UA_Account_sub.iModiPeri`，同 U8 客户端；预演与正式结账均在事务提交前先做无已结算 `01` 行及 `IA_Summary` 期末处理只读检查，预演为事务回滚，不调用组件，返回 `mode: "validate"`，见 `meta.dry_run_routes_notes`）；RPA 返回文本与部分失败异常均映射为固定安全中文消息（原文只进桥审计日志）。取消结账（`action=reopen`）在其余核算设置下因 U8 没有可调用组件仍 409 拒绝。没有数据的月份只改标志。
 
 | 项 | 规则 |
 | --- | --- |
 | 前提 | 409 `state_mismatch`：该月已做期末处理（汇总表各键都已期末处理，见 [期末处理](ia.md#period-end)）；本月没有已审核、未记账的出入库单据行和未记账的手工出入库调整单（先 [记账](ia.md#post)）；选项「月末结账前检查单据审核」打开时本月也没有未审核的出入库单据行。U8 存储过程自己的拒绝是 409 `u8_rejected`「U8 拒绝：…」 |
 | 期初未记账 | 启用年度期初没有记账时照样结账，响应（预演在 `detail.warnings`）带 `warnings`：`ia_opening_not_posted：…`。可先用 [期初记账](openings.md) 的存货核算记账；有月份结账之后仍能记账，但不能再取消。销售没有期初记账闸门 |
 | 取消结账 | 只能取消最后一个已结账月份（下月存货核算已结账时拒绝）。有数据的月份删除结转到下月的数据，再清结账标志；没有数据的月份只清标志 |
-| `through` | 经过存货核算有数据的月份时同样执行结账脚本，与总账以外的各步在一个事务里，其中任何一步被拒整批回滚。存货核算的记账、期末处理不在 `through` 里，须先逐月做完 |
+| `through` | 五项设置下经过存货核算有数据的月份时执行结账脚本，与总账以外的各步在一个事务里，其中任何一步被拒整批回滚。非五项设置下存货核算经 `U8IARPASrv` 在事务结束后、总账应用服务之前结账，以下两种情形 409 拒绝（均在事务提交前拦下）：① `glCloseViaService=false` 且本次 `through` 含总账步骤（否则总账会在事务里先提交）；② 同一 `through` 中在有数据的存货核算期间之后还含无数据的存货核算期间（否则后续空月会在事务里先置结账标志）。且无论预演或正式，事务提交前均会检查有数据存货核算期间是否已期末处理，未做时整批回滚。存货核算的记账、期末处理不在 `through` 里，须先逐月做完 |
 | 超时 | 脚本超过 `iaCommandSeconds` 时 503 `ia_timeout`（已回滚）。`module=ia` 或 `through` 的请求等待 `iaCommandSeconds` 加 60 秒 |
 
 ### 响应 {#response}
@@ -149,9 +149,9 @@ action: close, reopen
 - 结账标志在 `GL_mend`：`bflag`（总账）、`bflag_PU`、`bflag_SA`、`bflag_ST`、`bflag_IA`、`bflag_AR`、`bflag_AP`；`fiscal_year` 对应 `GL_mend.iyear`；总账关账标志 `bflag_GLGZ`，总账选项「调整期」是 `bAdjust`。已启用模块取 `UFSYSTEM..UA_Account_sub`（`iYear=9999` 有启用日期），读不到时消息为「读不到 UFSYSTEM..UA_Account_sub…」。
 - 闸门用到：采购启用日期 `AccInformation.dPUStartDate`、第 0 期 `bflag_PU`；选项 `bZDMonth`（月末结账前全部制单）、`bConselClos`（反结账须输入账套主管口令）；损益凭证 `coutsign='期间损益'`；下一年度第 0 期 `bflag=1`。
 - 库存快照表：`ST_MonthAccount`、`ST_MonthAccounts`（按单据日期）、`ST_MonthAccountV`、`ST_MonthAccountVs`（按审核日期，只算已审核）、`ST_MonthAccountCheck`（再按单据类型分）；单据 `rdrecord01/08/09/10/11/32/34`；数量、件数按 `AccInformation` 的 `iStrsQuanDecDgt` / `iNumDecDgt`（缺省 2 / 4）逐行舍入；保留空行选项 `bKeepBlankMonthData`；标志 `bflag_ST`。接口不写 `ST_MonthAccountsbus`、`ST_MonthAccountVsbus`、`ST_TotalVenSum`，也不写 `iModiPeri`（见下）。
-- 存货核算结账执行 `IA_Close`，取消结账执行 `IA_UnClose`，标志 `bflag_IA`。
+- 存货核算结账：按仓库核算、全月平均法等常规设置执行 `IA_Close` / `IA_UnClose`，标志 `bflag_IA`；其余已实测设置的结账（`action=close`）经 `U8IARPASrv.clsProductFacade`（`RPAExecute(login, "IA01", "<root/>")` + `DoActionT10(dom, "M1", year, period)`）在请求事务结束后由 U8 自己提交，同时更新 `UFSYSTEM..UA_Account_sub.iModiPeri`，完成后在新连接上回读 `GL_mend.bflag_IA`；预演为事务回滚，不调用组件，返回 `validate`。
 - 锁键 `period:<模块>`（`through` 锁全部七个），受全局写闸门约束。审计动作 `period_close`、`period_reopen`。
-- 不改 `UFSYSTEM..UA_Account_sub` 的 `iModiPeri`（请求连接从不写 `UFSYSTEM`）。
+- 除上述非五项存货核算 RPA 结账（由 U8 组件自己更新）外，桥的请求连接从不写 `UFSYSTEM..UA_Account_sub.iModiPeri`。
 - 总账步骤由配置 `glCloseViaService` 控制（缺省 `true`）：`balance/MonthCheck`（只在结账时，只按「结账条件」`GLMonthCheck` 放行）和 `balance/MonthSettle`，调用 U8FAGHttpPool；服务地址和超时见 [配置](../../configuration.md)。检查报告表是 `GL_AccJZReport`。
 - `glCloseViaService=false` 时总账也只改 `GL_mend.bflag`，在同一事务里（不做 U8 的对账检查，不改 `bflag_GLGZ`），预演为 `rollback`。供 U8 应用服务异常或月末结账检查超过超时时运维回退。
 - 存货核算脚本 `IA_Close`、`IA_UnClose` 在请求事务里执行；API 读桥的等待用 `U8CO_BRIDGE_LONG_TIMEOUT`。

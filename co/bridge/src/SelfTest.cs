@@ -188,28 +188,20 @@ namespace U8Co
             GlDigestSelfTest.Run();
             // 应收 / 应付期初单据 openings/arap（OpeningsArapSelfTest）。
             OpeningsArapSelfTest.Run();
-            // 应收 / 应付合并制单 arap/voucher ids（ArapVoucherSelfTest）。
+            // 应收 / 应付制单、收入科目改写、按行摘要、数量、合并、U8 一致性、回写与凭证重做。
             ArapVoucherSelfTest.Run();
-            // 销售发票收入科目改写 income_accounts、预演模拟审核 with_arap_verify（ArapVoucherIncomeSelfTest）。
             ArapVoucherIncomeSelfTest.Run();
-            // 销售发票按行摘要 line_digests（制单与凭证重做，ArapVoucherLineDigestSelfTest）。
             ArapVoucherLineDigestSelfTest.Run();
-            // 凭证重做认现在的按行摘要、整张摘要，往来与销项税保留原摘要（ArapVoucherRedoDigestSelfTest）。
             ArapVoucherRedoDigestSelfTest.Run();
-            // 发票制单的数量（计量单位科目、合并相加、回读 nd_s / nc_s）（ArapVoucherQtySelfTest）。
             ArapVoucherQtySelfTest.Run();
-            // 销售发票本单内总合并（不看 bYPzKMHB）、改写科目分开、重做时与 U8 制的一行往来对得上（ArapVoucherMergeSelfTest）。
             ArapVoucherMergeSelfTest.Run();
-            // 制单与 U8 制单逐列一致：ccodecontrol、bvouchmoneyhold、iprice、isignseq，防重复制单的 coutid（ArapVoucherParitySelfTest）。
             ArapVoucherParitySelfTest.Run();
-            // 制单回写应收明细：往来分录的科目、项目，按「制单时回写摘要」回写摘要（ArapVoucherFillSelfTest）。
             ArapVoucherFillSelfTest.Run();
-            // 凭证重做 arap/voucher/redo：请求、登记、预演不导入、补回的分录归属与语句、不变量、改过的判断（ArapVoucherRedoSelfTest）。
             ArapVoucherRedoSelfTest.Run();
-            // 凭证重做沿用现在的科目 / 摘要、中断状态的识别、往来分录核对、导入前能否补回（ArapVoucherRedoKeepSelfTest）。
             ArapVoucherRedoKeepSelfTest.Run();
-            // 处理制单 arap/process/voucher（ArapProcVoucherSelfTest）。
+            // 处理制单 arap/process/voucher 与无界面 U8 制单引擎（ArapZdSelfTest）。
             ArapProcVoucherSelfTest.Run();
+            ArapZdSelfTest.Run();
             // 外币应收 / 应付单的行币种按科目定（ArapLineFxSelfTest）。
             ArapLineFxSelfTest.Run();
             // 库存期初结存 stock_opening（StockOpeningSelfTest：EAI storeqc 报文、返回解析、新单对应、闸门）。

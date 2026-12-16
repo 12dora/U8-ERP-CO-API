@@ -87,6 +87,10 @@ namespace U8Co
                 {
                     row["rate"] = line.Rate;
                 }
+                if (line.Fc != 0m)
+                {
+                    row["fc"] = line.Fc;
+                }
                 if (line.Qty != 0m)
                 {
                     row["qty"] = line.Qty;

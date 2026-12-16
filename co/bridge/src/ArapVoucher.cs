@@ -24,6 +24,10 @@ namespace U8Co
             VoucherAsk ask = ArapVoucherReq.Parse(ctx.Item.Body);
             PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherKey(ask.Flag, false));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
+            if (ArapZdRoute.ShouldUseForDocs(ctx.Conn, ctx.Item, ask))
+            {
+                return ArapZdRoute.RunDocs(ctx, ask, rule, GlState.LoginYear(ctx));
+            }
             PreAudit pre = ArapVoucherPreAudit.Open(ctx, ask);
             VoucherPlan plan;
             try
@@ -156,7 +160,7 @@ namespace U8Co
 
         // 回写失败：在新事务里删掉刚生成的凭证（未记账、未审核、未签字才删）并清掉可能的回写，返回 409；删不掉 504。
         // 外部业务号撞号时回写事务已回滚，别的凭证 / 单据也用着这个号：只按凭证键删本凭证、核对它不在了，不按外部业务号清。
-        static BridgeException Compensate(WorkContext ctx, VoucherPlan plan, string why)
+        internal static BridgeException Compensate(WorkContext ctx, VoucherPlan plan, string why)
         {
             object conn = ctx.Conn;
             bool open = false;

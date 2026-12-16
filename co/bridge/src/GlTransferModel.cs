@@ -113,10 +113,10 @@ namespace U8Co
             return row == null || GlSql.Int(row, "bproperty") != 0;
         }
 
-        // 该科目要哪些辅助核算维度（GlTransferBal.AuxCols 的下标）：部门、人员、客户、供应商、项目大类、项目。
-        public bool[] Dims(string code)
+        // 从 code 表一行算出该科目必填的辅助核算维度（下标同 GlTransferBal.AuxCols）：
+        // 部门（个人往来同时要求部门）、人员、客户、供应商、项目大类、项目。
+        public static bool[] Required(Dictionary<string, object> row)
         {
-            Dictionary<string, object> row = Find(code);
             bool person = GlSql.Bit(row, "bperson");
             bool item = GlSql.Bit(row, "bitem");
             return new bool[]
@@ -125,16 +125,10 @@ namespace U8Co
             };
         }
 
-        public static bool Any(bool[] dims)
+        // 该科目必填的辅助核算维度（下标同 GlTransferBal.AuxCols，含个人往来 → 部门 + 人员）。
+        public bool[] Required(string code)
         {
-            foreach (bool on in dims)
-            {
-                if (on)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return Required(Find(code));
         }
     }
 

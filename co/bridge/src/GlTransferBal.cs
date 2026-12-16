@@ -152,7 +152,7 @@ namespace U8Co
             Dictionary<string, GlTransferBalRow> map = new Dictionary<string, GlTransferBalRow>(StringComparer.OrdinalIgnoreCase);
             foreach (GlTransferBalRow row in rows)
             {
-                bool[] dims = codes.Dims(row.Code);
+                bool[] dims = codes.Required(row.Code);
                 GlTransferBalRow one = new GlTransferBalRow();
                 one.Code = row.Code;
                 for (int i = 0; i < AuxCols.Length; i++)

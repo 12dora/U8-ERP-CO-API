@@ -87,9 +87,11 @@ namespace U8Co
             Add(list, "openings/post", Any, Any, Any, Rollback);
             // 应收 / 应付期初单据：与 ar_bill / ap_bill 相同，UFAPBO 在请求连接的事务里，提交钩子回滚。
             Add(list, "openings/arap", Any, Any, Any, Rollback);
-            // 月末结账 / 取消结账：同样是请求连接上的 SQL（总账步骤实际执行经 U8 应用服务，预演不经服务，PeriodClose.Run）。
+            // 月末结账 / 取消结账：常规路径在请求连接的事务里回滚（总账预演不经服务，PeriodClose.Run）；
+            // 其余已实测设置的存货核算结账在事务回滚后停在 U8IARPASrv 之前（不调用组件），运行时以 validate 模式结束（见 MetaDryRun.Notes）。
             Add(list, "periods/close", Any, Any, Any, Rollback);
-            // 存货核算记账、期末处理：请求连接上的脚本，没有自行提交，提交钩子回滚。
+            // 存货核算记账、期末处理：按仓库核算、全月平均法等常规设置走请求连接上的脚本，提交钩子回滚（rollback）；
+            // 其余已实测设置的前向路径由 U8 组件自行提交，预演仅做只读预检并停在组件之前，运行时以 validate 模式结束（见 MetaDryRun.Notes）。
             Add(list, "ia/post", Any, Any, Any, Rollback);
             Add(list, "ia/period_end", Any, Any, Any, Rollback);
             // 存货核算制单：Prepare 的事务（取外部业务号）走到提交点由钩子回滚并结束，凭证导入不调用（同 arap/voucher）；

@@ -14,9 +14,21 @@ namespace U8Co
             + "convert(varchar(4), year(d.dRegDate)) as ry, isnull(d.cPZid,N'') as pz, d.cDwCode, d.cDeptCode, d.cPerson, "
             + "d.cItem_Class, d.cItemCode, d.cSSCode, d.cDigest, convert(varchar(20), isnull(d.iBVid,0)) as bvid, "
             + "convert(varchar(20), isnull(d.iCoClosesID,0)) as cid, d.cInvCode, "
-            + "convert(varchar(12), isnull(d.ino_id,0)) as ino "
-            + "from {detail} d with (UPDLOCK, HOLDLOCK) where d.cFlag=? and d.cVouchType=? and d.cVouchID=? "
+            + "convert(varchar(12), isnull(d.ino_id,0)) as ino, isnull(d.cCancelNo,N'') as cno "
+            + "from {detail} d{lock} where d.cFlag=? and d.cVouchType=? and d.cVouchID=? "
             + "and {proc} order by d.Auto_ID";
+
+        const string XjFindSql = "select top 1 isnull(cCancelNo,N'') as cno "
+            + "from {detail} where cFlag=? and cProcStyle=N'XJ' and cVouchType=? and cVouchID=?";
+
+        const string XjRowsSql = "select convert(varchar(20), d.Auto_ID) as aid, convert(varchar(10), isnull(d.iFlag,0)) as iflag, "
+            + "isnull(d.cVouchType,N'') as vt, isnull(d.cVouchID,N'') as vid, "
+            + "d.cCode, {dm} as dm, {cm} as cm, {dmf} as dmf, {cmf} as cmf, d.cexch_name as cur, {rate} as rate, convert(varchar(10), isnull(d.iPeriod,0)) as per, "
+            + "convert(varchar(4), year(d.dRegDate)) as ry, isnull(d.cPZid,N'') as pz, d.cDwCode, d.cDeptCode, d.cPerson, "
+            + "d.cItem_Class, d.cItemCode, d.cSSCode, d.cDigest, convert(varchar(20), isnull(d.iBVid,0)) as bvid, "
+            + "convert(varchar(20), isnull(d.iCoClosesID,0)) as cid, d.cInvCode, "
+            + "convert(varchar(12), isnull(d.ino_id,0)) as ino, isnull(d.cCancelNo,N'') as cno "
+            + "from {detail} d where d.cFlag=? and d.cProcStyle=N'XJ' and d.cCancelNo=? order by d.Auto_ID";
 
         // id：要制单的单据主键（单张时就是 ask.Id，合并制单时 ask.Refs 逐个）。读取（Read）之后过制单的单据闸门。
         public static VoucherDoc Load(object conn, VoucherAsk ask, int id)
@@ -34,6 +46,77 @@ namespace U8Co
             return doc;
         }
 
+        // U8 制单引擎入口（无锁读，避免与引擎内部 UfDatabase 连接互锁）：支持现结发票（cProcStyle='XJ'）与常规单据。
+        // 现结发票若同时存在发票自身原始行（cProcStyle=cVouchType），先按原始行校验未制单与登记期间未结账（409）。
+        public static VoucherDoc LoadForEngine(object conn, VoucherAsk ask, string kind, int id)
+        {
+            VoucherDoc doc = Read(conn, ask, kind, id, false);
+            CheckHead(doc);
+            if (kind == "sale_invoice" || kind == "purchase_invoice")
+            {
+                TryLoadXj(conn, doc);
+            }
+            CheckRows(conn, doc);
+            NotBadRecovered(conn, doc);
+            return doc;
+        }
+
+        // 只读预检：按原口径（发票自身的 cVouchType / cVouchID + cProcStyle='XJ'）判断是否为现结发票。
+        public static bool HasCashSettled(object conn, string flag, string kind, int id)
+        {
+            Dictionary<string, object> head = WriteoffSql.Head(conn, WriteoffKind.Of(kind), id);
+            if (head == null)
+            {
+                return false;
+            }
+            string vtype = CoRows.Col(head, "vtype");
+            string code = CoRows.Col(head, "code");
+            string sql = XjFindSql.Replace("{detail}", WriteoffSql.Detail(flag));
+            return Rows.One(conn, sql, new object[] { flag, vtype, code }) != null;
+        }
+
+        static void TryLoadXj(object conn, VoucherDoc doc)
+        {
+            string sql = XjFindSql.Replace("{detail}", doc.Detail);
+            Dictionary<string, object> hit = Rows.One(conn, sql, new object[] { doc.Flag, doc.VType, doc.Code });
+            if (hit == null)
+            {
+                return;
+            }
+            if (doc.Rows.Count > 0)
+            {
+                CheckRows(conn, doc);
+                doc.Currency = "";
+                doc.Rate = 1m;
+            }
+            doc.IsXj = true;
+            doc.XjCancelNo = CoRows.Col(hit, "cno").Trim();
+            string rowsSql = XjRowsSql.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2))
+                .Replace("{dmf}", WriteoffSql.Dec("d.iDAmount_f", 2)).Replace("{cmf}", WriteoffSql.Dec("d.iCAmount_f", 2))
+                .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail);
+            doc.Rows = Rows.Query(conn, rowsSql, new object[] { doc.Flag, doc.XjCancelNo }, 1001);
+            doc.XjRowCount = doc.Rows.Count;
+            PickXjCloseBill(doc);
+        }
+
+        // 从同一现结批次（cCancelNo）的 XJ 行中找出关联的收付款单（48 / 49），供引擎 CVouchId 与 Ap_CloseBill 回写使用。
+        static void PickXjCloseBill(VoucherDoc doc)
+        {
+            for (int i = 0; i < doc.Rows.Count; i++)
+            {
+                string vt = CoRows.Col(doc.Rows[i], "vt").Trim();
+                string vid = CoRows.Col(doc.Rows[i], "vid").Trim();
+                if ((vt == "48" || vt == "49") && vid.Length > 0)
+                {
+                    doc.XjVouchType = vt;
+                    doc.XjVouchId = vid;
+                    return;
+                }
+            }
+            doc.XjVouchType = doc.VType;
+            doc.XjVouchId = doc.Code;
+        }
+
         // 只读表头和原始往来明细（带锁），不过制单闸门：凭证重做的补回和只读视图（ArapVoucherRedoView）用。单据不存在 404。
         public static VoucherDoc Read(object conn, VoucherAsk ask, int id)
         {
@@ -41,6 +124,11 @@ namespace U8Co
         }
 
         public static VoucherDoc Read(object conn, VoucherAsk ask, string kind, int id)
+        {
+            return Read(conn, ask, kind, id, true);
+        }
+
+        static VoucherDoc Read(object conn, VoucherAsk ask, string kind, int id, bool locked)
         {
             VoucherDoc doc = new VoucherDoc();
             doc.Ask = ask;
@@ -56,21 +144,26 @@ namespace U8Co
             {
                 doc.NoteNo = Rows.Scalar(conn, "select isnull(cNoteNo,N'') from Ap_CloseBill where iID=?", new object[] { id }) ?? "";
             }
-            doc.Rows = QueryRows(conn, doc, "d.cProcStyle=d.cVouchType");
+            doc.Rows = QueryRows(conn, doc, "d.cProcStyle=d.cVouchType", locked);
+            if (doc.Rows.Count > 0)
+            {
+                doc.CancelNo = CoRows.Col(doc.Rows[0], "cno").Trim();
+            }
             return doc;
         }
 
-        static List<Dictionary<string, object>> QueryRows(object conn, VoucherDoc doc, string procCond)
+        static List<Dictionary<string, object>> QueryRows(object conn, VoucherDoc doc, string procCond, bool locked)
         {
             string sql = RowSql.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2))
                 .Replace("{dmf}", WriteoffSql.Dec("d.iDAmount_f", 2)).Replace("{cmf}", WriteoffSql.Dec("d.iCAmount_f", 2))
-                .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail).Replace("{proc}", procCond);
+                .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail)
+                .Replace("{lock}", locked ? " with (UPDLOCK, HOLDLOCK)" : "").Replace("{proc}", procCond);
             return Rows.Query(conn, sql, new object[] { doc.Flag, doc.VType, doc.Code }, 1001);
         }
 
         internal const string CashSettledText = "现结发票请在 U8 客户端制单";
 
-        // 现结 / 现付发票（往来明细有 cProcStyle='XJ' 行）：未取得 U8 客户端现结制单样本，暂不放开，一律 409。
+        // 现结 / 现付发票（往来明细有 cProcStyle='XJ' 行）：非测试账套及非引擎路径（常规制单、with_arap_verify 预演、凭证重做）一律 409。
         static void NotCashSettled(object conn, VoucherDoc doc)
         {
             if (doc.Kind != "sale_invoice" && doc.Kind != "purchase_invoice")
@@ -183,17 +276,24 @@ namespace U8Co
             }
         }
 
+        internal const string NoRowsText = "单据没有审核登记的往来明细（未审核）";
+
         // U8 制单列表的条件：审核登记过（iPeriod > 0）、cPZid 为空；外币单据要求有效汇率，登记期间未结账；蓝字与红字（负数）都支持。
         static void CheckRows(object conn, VoucherDoc doc)
         {
-            if (doc.Rows.Count == 0 || doc.Rows.Count > 1000)
-            {
-                throw Refuse(doc.Rows.Count == 0 ? "单据没有审核登记的往来明细（未审核）" : "单据往来明细超过 1000 行");
-            }
+            CheckRowCount(doc.Rows.Count);
             doc.Local = WriteoffSql.LocalCurrency(conn);
             foreach (Dictionary<string, object> row in doc.Rows)
             {
                 CheckRow(conn, doc, row, doc.Local);
+            }
+        }
+
+        internal static void CheckRowCount(int count)
+        {
+            if (count == 0 || count > 1000)
+            {
+                throw Refuse(count == 0 ? NoRowsText : "单据往来明细超过 1000 行");
             }
         }
 

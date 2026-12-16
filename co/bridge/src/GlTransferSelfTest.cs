@@ -13,6 +13,7 @@ namespace U8Co
             CheckConfirm();
             CheckFormula();
             CheckQm();
+            CheckRequiredAux();
             CheckPnl();
             CheckCompare();
             CheckRegistry();
@@ -107,6 +108,109 @@ namespace U8Co
             Expect("accounts non-leaf", GlTransferCustomCalc.Accounts(def, codes) != null);
         }
 
+        // GlTransferCodes.Required 单一口径：个人往来同时要求部门与人员；GlCheck.Aux 与 GlTransferCustomCalc.LineAux 行为不变。
+        static void CheckRequiredAux()
+        {
+            GlTransferCodes codes = new GlTransferCodes();
+            Dictionary<string, object> personRow = AuxRow("801", false, true, false, "");
+            Dictionary<string, object> itemRow = AuxRow("802", false, false, true, "00");
+            Dictionary<string, object> deptRow = AuxRow("803", true, false, false, "");
+            codes.Add(personRow);
+            codes.Add(itemRow);
+            codes.Add(deptRow);
+            Expect("req person", ReqMask(codes.Required("801")) == "110000");
+            Expect("req item", ReqMask(codes.Required("802")) == "000011");
+            Expect("req dept", ReqMask(codes.Required("803")) == "100000");
+            CheckGlAux(personRow, itemRow);
+            CheckCustomLineAux(codes);
+        }
+
+        static string ReqMask(bool[] req)
+        {
+            char[] bits = new char[req.Length];
+            for (int i = 0; i < req.Length; i++)
+            {
+                bits[i] = req[i] ? '1' : '0';
+            }
+            return new string(bits);
+        }
+
+        static void CheckGlAux(Dictionary<string, object> personRow, Dictionary<string, object> itemRow)
+        {
+            GlLine okP = MakeGlLine("801", "D1", "P1", "", "");
+            GlCheck.Aux(null, okP, personRow, "第 1 行");
+            Expect("gl aux person missing", AuxStatus(MakeGlLine("801", "D1", "", "", ""), personRow) == 400);
+            Expect("gl aux extra cus", AuxStatus(MakeGlLine("801", "D1", "P1", "C1", ""), personRow) == 400);
+            GlLine okI = MakeGlLine("802", "", "", "", "I1");
+            GlCheck.Aux(null, okI, itemRow, "第 1 行");
+            Expect("gl aux item class fill", okI.ItemClass == "00");
+            okI.ItemClass = "99";
+            Expect("gl aux item class bad", AuxStatus(okI, itemRow) == 400);
+            Expect("gl aux item missing", AuxStatus(MakeGlLine("802", "", "", "", ""), itemRow) == 400);
+        }
+
+        static void CheckCustomLineAux(GlTransferCodes codes)
+        {
+            GlCustomDef def = new GlCustomDef();
+            GlTransferDef pDef = Def("801", true, "CE()");
+            pDef.Aux[1] = "P1";
+            GlTransferDef iDef = Def("802", false, "CE()");
+            iDef.Aux[5] = "I1";
+            GlTransferDef dDef = Def("803", false, "CE()");
+            def.Rows.Add(pDef);
+            def.Rows.Add(iDef);
+            def.Rows.Add(dDef);
+            foreach (GlTransferDef row in def.Rows)
+            {
+                def.Formulas.Add(GlTransferFormula.Parse(row.Formula, "t："));
+            }
+            Expect("line aux person ok without dept", GlTransferCustomCalc.LineAux(def, 0, codes) != null);
+            pDef.Aux[1] = "";
+            Expect("line aux person missing", GlTransferCustomCalc.LineAux(def, 0, codes) == null);
+            Expect("line aux item ok without class", GlTransferCustomCalc.LineAux(def, 1, codes) != null);
+            Expect("line aux dept missing", GlTransferCustomCalc.LineAux(def, 2, codes) == null);
+        }
+
+        static Dictionary<string, object> AuxRow(string code, bool dept, bool person, bool item, string cls)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["ccode"] = code;
+            row["bend"] = "1";
+            row["bdept"] = dept ? "1" : "0";
+            row["bperson"] = person ? "1" : "0";
+            row["bcus"] = "0";
+            row["bsup"] = "0";
+            row["bitem"] = item ? "1" : "0";
+            row["cass_item"] = cls;
+            return row;
+        }
+
+        static GlLine MakeGlLine(string account, string dept, string person, string cus, string item)
+        {
+            GlLine line = new GlLine();
+            line.Account = account;
+            line.Dept = dept;
+            line.Person = person;
+            line.Customer = cus;
+            line.Supplier = "";
+            line.ItemClass = "";
+            line.Item = item;
+            return line;
+        }
+
+        static int AuxStatus(GlLine line, Dictionary<string, object> acct)
+        {
+            try
+            {
+                GlCheck.Aux(null, line, acct, "第 1 行");
+                return 0;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status;
+            }
+        }
+
         static void CheckPnl()
         {
             GlTransferCodes codes = Codes();
@@ -123,11 +227,11 @@ namespace U8Co
             defs.Add(Pair("10", 1, "64019901"));
             defs.Add(Pair("10", 2, "6602"));
             List<string[]> pairs = GlTransferPnl.Pairs(defs, plan, codes);
-            // 同 12f4f11：不是末级、重复定义、本年利润科目带辅助核算（6602 有部门）的跳过。
-            Expect("pairs", pairs.Count == 2 && pairs[0][2] == "6001" && pairs[1][2] == "6602" && plan.Skipped.Count == 3);
+            // 不是末级、重复定义的跳过；本年利润科目带辅助核算（6602 有部门）允许传给 U8。
+            Expect("pairs", pairs.Count == 3 && pairs[0][2] == "6001" && pairs[1][2] == "6602" && pairs[2][2] == "64019901"
+                && plan.Skipped.Count == 2);
             Expect("skip reasons", plan.SkipText().IndexOf("不是末级", StringComparison.Ordinal) >= 0
-                && plan.SkipText().IndexOf("重复定义", StringComparison.Ordinal) >= 0
-                && plan.SkipText().IndexOf("带辅助核算", StringComparison.Ordinal) >= 0);
+                && plan.SkipText().IndexOf("重复定义", StringComparison.Ordinal) >= 0);
             CheckPnlGroups(pairs, codes);
         }
 
@@ -135,10 +239,13 @@ namespace U8Co
         static void CheckPnlGroups(List<string[]> pairs, GlTransferCodes codes)
         {
             List<GlPnlVoucher> groups = GlPnlCheck.Groups(pairs, codes);
-            Expect("groups", groups.Count == 2 && groups[0].Pack == GlTransferPnl.Income && groups[1].Pack == GlTransferPnl.Expense
-                && groups[0].Sign == "转" && groups[1].Profit == "4103");
+            Expect("groups", groups.Count == 3 && groups[0].Pack == GlTransferPnl.Income && groups[1].Pack == GlTransferPnl.Expense
+                && groups[0].Sign == "转" && groups[1].Profit == "4103" && groups[2].Pack == GlTransferPnl.Expense
+                && groups[2].Profit == "6602");
             string[] args = GlTransferPnl.Codes(groups[1].Pairs);
             Expect("u8 codes", args.Length == 1 && args[0] == "6602,4103");
+            string[] auxArgs = GlTransferPnl.Codes(groups[2].Pairs);
+            Expect("u8 codes aux profit", auxArgs.Length == 1 && auxArgs[0] == "64019901,6602");
             List<Dictionary<string, object>> blank = new List<Dictionary<string, object>>();
             blank.Add(Pair("1", 1, "6001"));
             blank[0]["csign"] = "";

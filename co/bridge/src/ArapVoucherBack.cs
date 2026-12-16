@@ -112,7 +112,7 @@ namespace U8Co
         }
 
         // 发票表体 / 收付款单 / 应收应付单表头的凭证号（marks：外部业务号、凭证号、制单日期）。
-        static void Heads(object conn, VoucherDoc doc, object[] marks)
+        internal static void Heads(object conn, VoucherDoc doc, object[] marks)
         {
             switch (doc.DocKind)
             {
@@ -227,7 +227,7 @@ namespace U8Co
             return null;
         }
 
-        static string DocMismatch(object conn, VoucherPlan plan, VoucherDoc doc)
+        internal static string DocMismatch(object conn, VoucherPlan plan, VoucherDoc doc)
         {
             int want = doc.Rows.Count;
             int marked = Count(conn, "select convert(varchar(12), count(*)) from " + doc.Detail + Own + " and cPZid=?",

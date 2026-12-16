@@ -34,6 +34,8 @@ namespace U8Co
         public Dictionary<int, string> LineDigests = new Dictionary<int, string>();
         // 预演时先在同一事务里对未应收（应付）审核的发票做审核登记（ArapVoucherPreAudit），只能和 dry_run 一起用。
         public bool WithVerify;
+        // 仅预演可用：强制走 U8 制单引擎（AP_ZD bCheck=true）生成分录，用于与常规路径对照（不写库）。
+        public bool UseEngine;
         // 预演里实际模拟了审核的发票主键（原来已审核的不在内）。
         public List<int> Simulated = new List<int>();
         // 凭证重做（arap/voucher/redo）：被重做凭证的外部业务号；往来明细 cPZid 是它的单据照常读（其余已制单的仍拒绝）。制单为空串。
@@ -72,8 +74,9 @@ namespace U8Co
         public const string DropAction = "arap_voucher_delete";
         public const int DigestMax = 120;
         public const int MergeMax = 20;
+        public const string UseEngineField = "use_engine";
         static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
-            ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field };
+            ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field, UseEngineField };
         static readonly string[] DropKeys = new string[] { "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField };
         internal static readonly string[] DropKinds = ArapAuditSpec.Kinds;
         static readonly Regex PzId = new Regex("^(AR|AP)[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
@@ -128,7 +131,30 @@ namespace U8Co
             ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind, ask.Refs);
             ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind, ask.Refs);
             ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind, ask.Refs);
+            ask.UseEngine = ParseUseEngine(Requests.Field(body, UseEngineField), ask);
             return ask;
+        }
+
+        static bool ParseUseEngine(object raw, VoucherAsk ask)
+        {
+            if (raw == null)
+            {
+                return false;
+            }
+            if (!(raw is bool))
+            {
+                throw Bad("use_engine 只能是 true 或 false", UseEngineField);
+            }
+            bool on = (bool)raw;
+            if (on && ask.WithVerify)
+            {
+                throw Bad("use_engine 不能和 with_arap_verify 一起用", UseEngineField);
+            }
+            if (on && ask.Income.Count > 0)
+            {
+                throw Bad("use_engine 不能和 income_accounts 一起用", UseEngineField);
+            }
+            return on;
         }
 
         // ids 是否混合了多种单据类型（用于拒绝跨表主键冲突的 income_accounts / line_digests）。

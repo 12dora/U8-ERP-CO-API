@@ -29,6 +29,13 @@ namespace U8Co
             get { return _enabled; }
         }
 
+        // 开关打开且账套在测试账套名单里时返回 true（纯判断，用于仅测试账套走新路径、正式账套维持原响应的场景）。
+        public static bool Allowed(WorkItem item)
+        {
+            return item != null && item.Config != null && item.Config.EnableReplicatedWrites
+                && BridgeConfig.IsTestAccount(item.Config, item.Acc);
+        }
+
         // 开关关闭（缺省）时 403 feature_disabled，消息为前缀加 text；开关打开但账套不在测试账套名单里时 403 test_account_only，消息用 text。
         public static void Require(WorkItem item, string text)
         {

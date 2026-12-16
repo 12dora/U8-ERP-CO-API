@@ -16,7 +16,7 @@ namespace U8Co
         // 引用到的批次每一行都引用它（不拆批次，同 U8 按批次制单）。
         public static bool Owns(object conn, string pzId)
         {
-            if (Rows.Scalar(conn, "select top 1 'x' from GL_accvouch where coutno_id=? and isnull(coutsign,N'') not in (N'ZZ',N'BZ',N'SY',N'AR',N'AP',N'PJ',N'JT')",
+            if (Rows.Scalar(conn, "select top 1 'x' from GL_accvouch where coutno_id=? and isnull(coutsign,N'') not in (N'ZZ',N'BZ',N'SY',N'AR',N'AP',N'PJ',N'JT',N'HX')",
                 new object[] { pzId }) != null)
             {
                 return false;

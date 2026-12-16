@@ -24,6 +24,8 @@ namespace U8Co
         public WorkContext Ctx;
         // 总账步骤经 U8 应用服务（配置 glCloseViaService，PeriodGlRun）：事务里只检查，不改 bflag。预演时为假（同 12f4f11 只改标志后回滚）。
         public bool GlViaService;
+        // 存货核算结账步骤经 U8IARPASrv（非五项核算设置，IaU8Close）：事务里只检查，事务结束后由组件提交。
+        public readonly List<int[]> IaRpaSteps = new List<int[]>();
     }
 
     // 月末结账 / 取消结账（periods/close）。U8 的采购、销售、应收、应付月末结账没有可无界面调用的组件，
@@ -68,6 +70,7 @@ namespace U8Co
             }
             CoRows.Note(ctx.Item, Note(run.Ask));
             Tran(ctx, run);
+            IaU8Close.Execute(ctx, run);
             PeriodGlRun.Execute(ctx, run);
             Reread(ctx, run);
             return ApiResult.Ok(Body(run));
@@ -91,17 +94,26 @@ namespace U8Co
                 PeriodMend mend = Load(conn, LockedSql);
                 Plan(ctx, run, mend);
                 PeriodCloseFacts.Opening(conn, run, mend.MinYear);
+                IaU8Close.Collect(conn, run);
+                IaU8Close.ValidateOrder(run, GlCloseConfig.ViaService);
                 PeriodGlRun.Ready(ctx, run);
                 foreach (int[] step in run.Steps)
                 {
                     Apply(conn, run, mend, step);
                 }
-                List<int[]> written = PeriodGlRun.Pick(run, false);
+                List<int[]> written = WrittenInTran(run);
                 if (Mismatch(Load(conn, LockedSql), written, run.Ask.Close) != null)
                 {
                     throw new BridgeException(409, "u8_rejected", "结账标志没有改过来，已回滚");
                 }
                 Preview(run);
+                if (DryRun.Active && run.IaRpaSteps.Count > 0)
+                {
+                    CoTrans.Rollback(conn);
+                    open = false;
+                    DryRun.Set("engine", "u8_rpa");
+                    DryRun.Stop(ctx, IaU8Close.RpaProgId + ".DoActionT10");
+                }
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 // 执行过存货核算脚本（PeriodIa）时核对事务层数：U8 过程自行结束了事务就是结果未知（IaRun.AfterRollback）。
                 BridgeException broken = IaRun.AfterRollback(ctx.Item, true);
@@ -181,18 +193,26 @@ namespace U8Co
             {
                 run.StockRows[year * 100 + period] = close ? PeriodStock.Close(conn, year, period) : PeriodStock.Reopen(conn, year, period);
             }
-            if (ia)
+            if (ia && !IaU8Close.ByRpa(run, step))
             {
                 run.IaCounts[year * 100 + period] = PeriodIa.Run(run, year, period);
             }
-            else if (!PeriodGlRun.ByService(run, step))
+            else if (!ia && !PeriodGlRun.ByService(run, step))
             {
                 GlSql.Exec(conn, SetSql.Replace("{COL}", PeriodModules.Col(mod)), new object[] { close ? 1 : 0, year, period });
             }
             mend.Set(mod, year, period, close);
         }
 
-        // 一步的全部检查，返回拒绝原因（可以做返回 null）。ia：存货核算走脚本，单据检查换成 PeriodIa.Check。
+        internal static List<int[]> WrittenInTran(PeriodRun run)
+        {
+            return run.Steps.FindAll(delegate(int[] step)
+            {
+                return !PeriodGlRun.ByService(run, step) && !IaU8Close.ByRpa(run, step);
+            });
+        }
+
+        // 一步的全部检查，返回拒绝原因（可以做返回 null）。ia：存货核算走脚本（或非五项设置走 U8IARPASrv），单据检查换成 PeriodIa.Check / IaU8Close.DryCheck。
         static string Check(object conn, PeriodRun run, PeriodMend mend, int[] step, bool ia)
         {
             int mod = step[0];
@@ -202,9 +222,17 @@ namespace U8Co
             string refusal = close ? PeriodGate.Close(mend, mod, year, period) : PeriodGate.Reopen(mend, mod, year, period);
             refusal = refusal ?? PeriodGate.Order(mend, mod, year, period, run.Started, close);
             refusal = refusal ?? PeriodCloseFacts.Step(conn, run, step);
-            if (refusal != null || ia)
+            if (refusal != null)
             {
-                return refusal ?? PeriodIa.Check(conn, close, year, period);
+                return refusal;
+            }
+            if (ia)
+            {
+                if (IaU8Close.ByRpa(run, step))
+                {
+                    return IaU8Close.DryCheck(conn, year, period);
+                }
+                return PeriodIa.Check(conn, close, year, period);
             }
             return close ? PeriodCloseChecks.Close(conn, mod, year, period) : PeriodReopenChecks.Reopen(conn, mod, year, period);
         }

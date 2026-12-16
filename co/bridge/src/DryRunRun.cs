@@ -133,7 +133,13 @@ namespace U8Co
         // 校验模式（DryRun.Stop）。
         public static Dictionary<string, object> ValidateBody(DryRunState s, WorkContext ctx)
         {
-            return Body(s, DryRunModes.Validate, CurrentDocs(s, ctx), StopText);
+            return ValidateBody(s, ctx, null);
+        }
+
+        public static Dictionary<string, object> ValidateBody(DryRunState s, WorkContext ctx, string message)
+        {
+            string text = string.IsNullOrEmpty(message) ? StopText : message;
+            return Body(s, DryRunModes.Validate, CurrentDocs(s, ctx), text);
         }
 
         // 已有单据的当前映像（可选，读不到就不给）；本连接若还开着事务，先读再回滚。

@@ -191,7 +191,7 @@ def test_bad_debt_numbers_follow_the_cancel_and_voucher_rules(path: str, body: d
 def test_voucher_message_lists_the_bad_debt_prefix() -> None:
     with pytest.raises(ValidationError, match="一次只能给同一类处理的批次号（坏账处理）"):
         CoArapProcVoucherIn.model_validate(_auth(flag="AR", cancel_nos=[_HZ, "YCFAP000000000001"]))
-    with pytest.raises(ValidationError, match="HZAR 后接数字"):
+    with pytest.raises(ValidationError, match="HZAR、HXAR、HXAP 后接数字"):
         CoArapProcVoucherIn.model_validate(_auth(flag="AR", cancel_nos=["HZAP0000000014"]))
 
 

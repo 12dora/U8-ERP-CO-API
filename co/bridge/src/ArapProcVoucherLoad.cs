@@ -39,8 +39,13 @@ namespace U8Co
 
         public static List<ProcVoucherRow> Load(object conn, ProcVoucherAsk ask)
         {
+            return Load(conn, ask, true);
+        }
+
+        public static List<ProcVoucherRow> Load(object conn, ProcVoucherAsk ask, bool locked)
+        {
             object[] nos = ask.CancelNos.ToArray();
-            List<Dictionary<string, object>> raw = Rows.Query(conn, RowSql(nos.Length), GlSql.With(nos, nos), MaxRows + 1);
+            List<Dictionary<string, object>> raw = Rows.Query(conn, RowSql(nos.Length, locked), GlSql.With(nos, nos), MaxRows + 1);
             if (raw.Count > MaxRows)
             {
                 throw ArapVoucherDoc.Refuse("这些批次的往来明细超过 " + MaxRows.ToString(CultureInfo.InvariantCulture) + " 行，请分几次制单");
@@ -148,7 +153,7 @@ namespace U8Co
 
         internal static bool AllowsForeign(ProcVoucherAsk ask)
         {
-            return ask.ExchangeGain || ask.Style == "9P";
+            return ask.ExchangeGain || ask.Style == "9P" || ask.Style == "9G";
         }
 
         internal static string RowCurRefusal(ProcVoucherAsk ask, string cancelNo, int period, string cur, decimal rate, string local)
@@ -164,10 +169,6 @@ namespace U8Co
             }
             if (!AllowsForeign(ask))
             {
-                if (ask.Style == "9G")
-                {
-                    return "批次 " + cancelNo + " 是外币（" + cur + "），外币坏账发生制单未取得 U8 样本，暂不放开";
-                }
                 return "批次 " + cancelNo + " 是外币（" + cur + "），外币处理制单暂不支持";
             }
             if (!ask.ExchangeGain && rate <= 0)

@@ -133,6 +133,8 @@ namespace U8Co
             ArapProcVoucherBad.Clear(conn, pzId);
             foreach (string table in Tables)
             {
+                // U8 取消 9P 核销凭证时先删除 iFlag=3 的核销凭证派生行，再清其余行的凭证号。
+                GlSql.Exec(conn, "delete from " + table + " where cPZid=? and cProcStyle=N'9P' and iFlag=3", new object[] { pzId });
                 GlSql.Exec(conn, "update " + table + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null where cPZid=? "
                     + "and cProcStyle in " + ArapProcVoucherReq.LoadProcStyles, new object[] { pzId });
             }

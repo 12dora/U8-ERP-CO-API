@@ -36,9 +36,9 @@ summary: 存货核算的记账、期末处理、制单、取消制单和暂估�
 
 ## 支持范围 {#scope}
 
-执行前检查五项账套选项，任一项不符即 409「…接口暂不支持」，不做任何修改：
+执行前检查五项账套选项：
 
-| 选项 | 要求 |
+| 选项 | 复现脚本口径 |
 | --- | --- |
 | 存货核算方式 | 按仓库核算 |
 | 每个仓库的计价方式 | 全月平均法 |
@@ -46,7 +46,12 @@ summary: 存货核算的记账、期末处理、制单、取消制单和暂估�
 | 销售成本核算方式 | 发出商品或销售出库单 |
 | 「出库成本按绝对值算法」 | 未打开 |
 
-记账时本月有直接供应的材料出库，脚本执行中 409「…接口暂不支持」，整个事务回滚。标准成本、委外加工等其他设置未实测且不检查，这类账套不要使用本接口。结果已与 U8 界面生成的明细账、汇总表逐键核对。
+- **符合上述五项的账套**：前向（`ia/post` `post`、`ia/period_end` `run`、`periods/close` `ia` `close`）与反向（`unpost`、`cancel`、`reopen`）均走实测核对的复现脚本（`sql/ia/*.sql`），单事务可回滚（预演为 `rollback` 模式）；本月有直接供应的材料出库时记账脚本 409 回滚。
+- **不在上述五项内的账套**（实测开放：移动平均法、先进先出法、月初回冲、出库成本按绝对值算法 `bAbsOutCost`；核算方式须为「按仓库核算」且各仓库计价方式非空，销售成本核算方式须为「发出商品」或「销售出库单」；「按存货核算」及其他尚未实测的核算方式、暂估方式、销售成本方式或计价方式 409 拒绝「…（该方式尚未实测）」，存在未设置计价方式的仓库时调用前 409 拒绝）：
+  - **前向路径放开**（`ia/post` `action=post`、`ia/period_end` `action=run`、`periods/close` `module=ia action=close`）：由桥调用 U8 自己的存货核算组件执行（`ia/post` 调 `U8IAAutoAcc.clsCostCalculate`，选单与复现脚本同源经 U8 视图 `V_IA_rdrecords*` / `justinvouchsIA870` / `SaleBillVouchsIA870` 与 `IA_*_UnAccountVouch`，实测支持暂估 `01`、`08`、`09`、`10`、`11`、`20`、`21`、`32` 及 `发出商品` 模式下的 `26`/`27`，本月含已结算 `01` 行时 409 拒绝「…（该方式尚未实测）」，含直接供应材料出库时 409 拒绝同复现脚本；`ia/period_end` 一律调 `U8IARollup.clsCostCalculate`，绝不代为记账且在调用前只读预检未审核单据；`periods/close` 调 `U8IARPASrv.clsProductFacade`），先进先出法原生写计价辅助表 `IA_ValuationAss`。组件自行提交事务，幂等台账在调用组件前先写 `claimed`、成功后记 `nonatomic`（常规五项设置仍随桥事务原子记 `executed`）；`ia/post` 与 `ia/period_end` 预演仅做只读预检并停在调用前（零写入），`periods/close` 预演为事务回滚，不调用组件，三者均返回 `mode: "validate"`（`meta.dry_run_routes_notes` 另作说明）。
+  - **反向路径维持拒绝**（`unpost`、`cancel`、`reopen`）：U8 没有可无界面调用的恢复/取消组件，返回 409「…接口暂不支持；U8 没有可调用组件，请在 U8 客户端操作」。
+  - `on_uncosted` 仍生效：调用 U8 组件前预检无成本来源的存货（避免 U8 静默按 `0.0000` 记账），`refuse` 拒绝 409 并带 `detail.uncosted`，`skip` 将含这些存货的单据排除出暂存表 `IA_AutoAccountVouch`。
+  - **共享表与错误安全**：调用组件前校验 `IA_AutoAccountVouch` 与 `ca_tmpresult2` 为空（已有未完成记录时 409 拒绝、不删除他人行）；`U8IAAutoAcc` 开启 `bCheckMutex=true`；`ca_tmpresult2` 无主键/自增/会话列，调用后按整表清空（`DELETE FROM ca_tmpresult2`，与调用期间并发在 U8 客户端执行存货核算的用户存在残余竞态）；`ErrLevel <= 1` 映射为固定安全中文 409（原文只进桥审计日志；若正式调用期间 U8 已自行提交，409 附带 `detail.counts` 回读计数），`ErrLevel > 1` 以安全文案返回在 `warnings`。
 
 ## 记账与恢复记账 {#post}
 
@@ -69,7 +74,7 @@ action: post, unpost
 
 - `action` 取其他值 400（`field` 为 `action`）。记账人为登录操作员的 U8 用户名，记账日期为该月最后一天。
 - `counts` 是脚本最后一步的诊断计数，只作核对参考，不要依赖固定的键集合。例如 `area`（本次记账的单据行数，含出入库调整单行）、`just_posted`（出入库调整单表体上带该记账人的行数）、`restore_rows`（本次恢复的行数）、`subsidiary_month`（该月明细账行数）、`summary_month`（该月汇总表行数）、`summary_iPeriod1`（已期末处理的汇总行数）。
-- 预演是 `rollback` 模式：整段脚本在事务里执行，读出诊断计数后回滚，计数在 `detail.counts`。
+- 预演：符合上述五项的常规设置走 `rollback` 模式（整段脚本在事务里执行，读出诊断计数后回滚，计数在 `detail.counts`）；其余已实测设置的前向 `ia/post` 预演停在调用 `U8IAAutoAcc` 之前，仅做只读预检（账套选项范围与仓库计价方式非空、已结算 `01` 拦截、直接供应拦截、期间状态、无成本存货预检、`IA_AutoAccountVouch` 与 `ca_tmpresult2` 为空），返回 `mode: "validate"`，零写入。前向 `ia/period_end` 预演同样仅做只读预检（含未审核单据预检）并停在 `U8IARollup` 之前（`mode: "validate"`，零写入）。两种行为已在 `meta.dry_run_routes_notes` 说明。
 - 没有可记账的单据（记账）或没有已记账单据（恢复）时照常 200，`counts.area`（恢复为 `counts.restore_rows`）为 0，响应带中文 `message`。
 
 ### 记账（post） {#post-run}
@@ -127,13 +132,13 @@ action: run, cancel
 - `action`：`run` 期末处理，`cancel` 取消期末处理；其他值 400（`field` 为 `action`）。
 - `run` 同 U8 存货核算「期末处理」：按 U8 的规则生成出库调整，把该月汇总表标记为已期末处理。
 - `cancel` 删除期末处理生成的出库调整（明细账行、调整单行和没有行的表头），清除期末处理定下的出库成本，汇总表改回未期末处理。手工录入的、记账时生成的出库调整不动。
-- 预演和 `counts` 同 [记账](#post)。
+- 预演：符合上述五项的常规设置走 `rollback` 模式；其余已实测设置的前向 `run` 仅做只读预检（检查账套选项范围与仓库计价方式非空、无已结算 `01` 行、期间状态、无已审核未记账单据、无未审核单据、本月有数据与 `ca_tmpresult2` 为空）后停在 `U8IARollup` 之前，返回 `mode: "validate"`（零写入）。`counts` 同 [记账](#post)。
 
 拒绝，409 `state_mismatch`：
 
 | 操作 | 情况 |
 | --- | --- |
-| `run` | 该月存货核算已结账；该月还没有记账数据（先 [记账](#post)）；本月还有未记账的手工出入库调整单（单据日期在本月；系统生成的不算） |
+| `run` | 该月存货核算已结账；非五项设置下本月仍有已审核未记账单据行（50043，先 [记账](#post)，绝不代为记账）；非五项设置且选项要求审核后记账时存在未审核未记账出入库单据（50044，调用 `U8IARollup` 与写幂等 `claimed` 前 409 拦截）；该月还没有记账数据（先 [记账](#post)）；五项设置下本月还有未记账的手工出入库调整单（单据日期在本月；系统生成的不算） |
 | `cancel` | 该月存货核算已结账（先 [取消结账](close.md#close)） |
 
 ## 制单 {#voucher}
@@ -295,9 +300,12 @@ POST ia/estimate_cost
 
 **记账、期末处理**
 
-- 每一步按 U8 界面的调用顺序和参数（存货核算存储过程加界面 SQL）写成 T-SQL 脚本（`co/bridge/sql/ia/`），在请求事务里整批执行。
+- 每一步按 U8 界面的调用顺序和参数（存货核算存储过程加界面 SQL）写成 T-SQL 脚本（`co/bridge/sql/ia/`），在请求事务里整批执行（符合五项核算设置的账套）。
+- 非五项核算设置的前向路径经 `IaU8Engine` / `IaU8Stage` 调用 U8 自己的组件：
+  - `ia/post`（`action=post`）：预演在做完只读预检（选项范围与仓库计价方式非空、无已结算 `01` 行、无直接供应材料出库、期间状态、无成本存货、`IA_AutoAccountVouch` 与 `ca_tmpresult2` 为空）后直接停在调用前（`validate`，零写入）；正式执行先补写幂等 `claimed` 行、刷新未记账索引（`01`/`08`/`09`/`10`/`11` 调 `IA_SP_WriteUnAccountVouchForST`，`32` 调 `IA_SP_WriteUnAccountVouchForST32`，`发出商品` 另调 `IA_SP_WriteUnAccountVouchForSA`）并仅插入本次表头 `(IDUN, cVouTypeUN, dcreatetime)`，再调 `U8IAAutoAcc.clsCostCalculate.Initialize` / `Calculate(bPerdeal=false, bOnlyCheck=false, bAutoServ=true, ref strMutexErr, "", bCheckMutex=true)`；调用后读取并整表清空 `ca_tmpresult2`（`DELETE FROM ca_tmpresult2`，因该表无主键/自增/会话列，与并发 U8 客户端用户存在残余竞态；`ErrLevel <= 1` 映射固定安全中文 409 并附带 `detail.counts`，`ErrLevel > 1` 进 `warnings`，原文与互斥原文只进审计），核对本次队列键已清空后标记幂等 `nonatomic`，`finally` 在失败时仅删除本请求插入的队列键并整表清理 `ca_tmpresult2`。
+  - `ia/period_end`（`action=run`）：绝不代为记账，本月仍有已审核未记账行时直接 409（50043），开启 `bcheckedpribooking` 且库存已启用时先只读检查未审核单据（50044，调用 `U8IARollup` 与写 `claimed` 前拦截）；校验本月数据与 `ca_tmpresult2` 为空后，预演停在调用前（`validate`，零写入），正式调用先补写幂等 `claimed` 行再调 `U8IARollup.clsCostCalculate.Calculate(bPerdeal=true, bOnlyCheck=false, bAutoServ=true, ref strMutexErr)`，成功后记 `nonatomic` 并整表清理 `ca_tmpresult2`。组件自行提交，不做 ADO 事务回滚。
 - 锁键 `ia:<年>-<两位期>`（如 `ia:2026-09`）和 `period:ia`（与存货核算月末结账串行），另持全局写闸门。审计动作 `ia_post`、`ia_unpost`、`ia_period_end`、`ia_period_end_cancel`。
-- 写入表：存货明细账 `IA_Subsidiary`、汇总表 `IA_Summary`；期末处理标记 `IA_Summary.iPeriod=1`。
+- 写入表：存货明细账 `IA_Subsidiary`、汇总表 `IA_Summary`、先进先出计价辅助表 `IA_ValuationAss`（U8 组件原生写入）；期末处理标记 `IA_Summary.iPeriod=1`。
 - 支持范围检查的选项：`AccInformation.cValueStyle`（存货核算方式）、`Warehouse.cWhValueStyle`（仓库计价方式）、`cEstimate`（暂估方式）、`bSaleType`（销售成本核算方式）、`bAbsOutCost`（出库成本按绝对值算法）。
 - 恢复记账的已制单判断：`IA_Subsidiary.cPZID` 非空。
 

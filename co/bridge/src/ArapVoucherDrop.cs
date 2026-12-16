@@ -13,14 +13,15 @@ namespace U8Co
     {
         internal const string WithUnverifyField = "with_arap_unverify";
         static readonly string[] BillTypes = new string[] { "26", "27", "01", "02", "48", "49", "R0", "P0" };
-        // 凭证来源单据类型另认 50（票据处理凭证 coutsign PJ，由 ArapProcVoucherDrop.Owns 判定）；OnlyOriginal 仍只认 BillTypes。
-        // 坏账：9F 计提凭证的来源是 9F（coutid = 处理号）；9G 可挂在 28、29 发票和 R1–R9 应收单上。
+        // 凭证来源单据类型除 BillTypes 外另认 50（票据处理 PJ）、9F / 9G / 9H（坏账 JT，含 28/29 发票与 R1-R9/P1-P9）与 9P（核销 HX）；
+        // 现结 XJ 仅测试账套放行（非测试账套在查找阶段保持 HEAD 原拒绝文案）；OnlyOriginal 认 BillTypes 原始行与测试账套 XJ，
+        // 其余处理凭证由 ArapProcVoucherDrop.Owns 判定。
         static readonly string[] FindTypes = new string[]
         {
             "26", "27", "28", "29", "01", "02", "48", "49",
             "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
             "P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
-            "50", "9F"
+            "50", "9F", "9G", "9H", "9P"
         };
 
         internal const string FindSql = "select convert(varchar(6), iyear) as y, convert(varchar(4), iperiod) as p, csign as s, "
@@ -87,8 +88,8 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                GlKey key = Find(conn, ask);
-                List<InvoiceSource> sources = Gate(conn, ask, key);
+                GlKey key = Find(conn, ask, TestAccountGate.Allowed(ctx.Item));
+                List<InvoiceSource> sources = Gate(ctx, conn, ask, key);
                 if (ask.Kind.Length == 0)
                 {
                     ArapProcVoucherDrop.Gate(ctx, conn, ask.Flag, ask.PzId);
@@ -230,7 +231,7 @@ namespace U8Co
             return list;
         }
 
-        static GlKey Find(object conn, VoucherDropAsk ask)
+        static GlKey Find(object conn, VoucherDropAsk ask, bool testAcc)
         {
             List<Dictionary<string, object>> rows = Rows.Query(conn, FindSql, new object[] { ask.PzId }, 3);
             if (rows.Count == 0)
@@ -247,9 +248,10 @@ namespace U8Co
                 throw ArapVoucherDoc.Refuse("外部业务号 " + ask.PzId + " 对应多张凭证，请在 U8 客户端处理");
             }
             Dictionary<string, object> row = rows[0];
-            if (Array.IndexOf(FindTypes, CoRows.Col(row, "bt")) < 0)
+            string refusal = FindRefusal(CoRows.Col(row, "bt"), testAcc);
+            if (refusal != null)
             {
-                throw ArapVoucherDoc.Refuse("只能取消销售发票、采购发票、收付款单、应收应付单、票据处理和坏账处理的制单（该凭证来源 " + CoRows.Col(row, "bt") + "）");
+                throw ArapVoucherDoc.Refuse(refusal);
             }
             GlKey key = new GlKey();
             key.Year = CoRows.AsId(CoRows.Col(row, "y"));
@@ -259,7 +261,19 @@ namespace U8Co
             return key;
         }
 
-        static List<InvoiceSource> Gate(object conn, VoucherDropAsk ask, GlKey key)
+        internal static string FindRefusal(string bt, bool testAcc)
+        {
+            if (Array.IndexOf(FindTypes, bt) >= 0 || (testAcc && bt == "XJ"))
+            {
+                return null;
+            }
+            string prefix = testAcc
+                ? "只能取消销售发票、采购发票、收付款单、应收应付单、现结、票据处理、核销和坏账处理的制单（该凭证来源 "
+                : "只能取消销售发票、采购发票、收付款单、应收应付单、票据处理和坏账处理的制单（该凭证来源 ";
+            return prefix + bt + "）";
+        }
+
+        static List<InvoiceSource> Gate(WorkContext ctx, object conn, VoucherDropAsk ask, GlKey key)
         {
             State(conn, ask, key, "删除");
             List<InvoiceSource> sources = null;
@@ -270,7 +284,7 @@ namespace U8Co
             }
             else
             {
-                Must(OnlyOriginal(conn, ask) || ArapProcVoucherDrop.Owns(conn, ask.PzId),
+                Must(OnlyOriginal(conn, ask, TestAccountGate.Allowed(ctx.Item)) || ArapProcVoucherDrop.Owns(conn, ask.PzId),
                     "该凭证不是发票 / 收付款单 / 应收应付单制单或处理制单（应收冲应付、应付冲应收、并账、汇兑损益、红票对冲、票据处理、坏账处理整批）生成的，请在 U8 客户端删除");
             }
             Registered(conn, ask);
@@ -316,13 +330,20 @@ namespace U8Co
         }
 
         // 来源核对：应收、应付两张往来明细里引用该外部业务号的每一行都必须是本方（cFlag=flag）上述 8 类单据的原始行
-        // （cProcStyle = cVouchType）。核销（9P）、应收冲应付（9E，两张表都有行）、转账、并账、红票对冲、坏账等处理生成的凭证
-        // 也带原单的 coutbillsign，U8 删它们时有各自的回写，桥不复现，一律拒绝。
-        // 应收冲应付、应付冲应收、并账、汇兑损益的处理凭证另由 ArapProcVoucherDrop.Owns 放行（只清凭证号）。
+        // （cProcStyle = cVouchType）；仅测试账套（allowXj=true）另放行现结行（cProcStyle = 'XJ'），正式账套保持原 409 拒绝。
+        // 应收冲应付、应付冲应收、并账、汇兑损益、红票对冲、票据、坏账、核销（9P）的处理凭证由 ArapProcVoucherDrop.Owns 放行。
         internal static bool OnlyOriginal(object conn, VoucherDropAsk ask)
         {
+            return OnlyOriginal(conn, ask, false);
+        }
+
+        internal static bool OnlyOriginal(object conn, VoucherDropAsk ask, bool allowXj)
+        {
             string types = "N'" + string.Join("',N'", BillTypes) + "'";
-            string cond = " where cPZid=? and not (isnull(cFlag,N'')=? and isnull(cProcStyle,N'')=isnull(cVouchType,N'') and cVouchType in (" + types + "))";
+            string okCond = allowXj
+                ? "((isnull(cProcStyle,N'')=isnull(cVouchType,N'') and cVouchType in (" + types + ")) or isnull(cProcStyle,N'')=N'XJ')"
+                : "isnull(cProcStyle,N'')=isnull(cVouchType,N'') and cVouchType in (" + types + ")";
+            string cond = " where cPZid=? and not (isnull(cFlag,N'')=? and " + okCond + ")";
             string sql = "select top 1 'x' from Ar_Detail" + cond + " union all select top 1 'x' from Ap_Detail" + cond;
             return Rows.Scalar(conn, sql, new object[] { ask.PzId, ask.Flag, ask.PzId, ask.Flag }) == null;
         }

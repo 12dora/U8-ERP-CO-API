@@ -140,6 +140,7 @@ namespace U8Co
             {
                 string conn = AdoXml.ConnectionString(session.Login, item.Config);
                 AccConnStore.Note(item.Acc, conn);
+                ArapZdSweep.NoteLogin(conn);
                 if (key != null)
                 {
                     AuthCache.Store(key, conn, session.OperatorName);

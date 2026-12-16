@@ -97,7 +97,13 @@ namespace U8Co
         }
 
         // 预演（validate）：Prepare 提交之前把计划凭证交给 detail；提交钩子回滚（外部业务号的分配一并撤销），不调用凭证导入。
+        // 走 U8 制单引擎（engine=true）时 AP_ZD 已独立提交取号，pz_id_note 如实说明外部业务号已消耗且未保存总账凭证。
         public static void Dry(ProcPlan plan)
+        {
+            Dry(plan, false);
+        }
+
+        public static void Dry(ProcPlan plan, bool engine)
         {
             if (!DryRun.Active)
             {
@@ -113,7 +119,7 @@ namespace U8Co
             voucher["csign"] = gl.Key.Sign;
             voucher["date"] = gl.Date;
             voucher["pz_id"] = gl.PzId;
-            voucher["pz_id_note"] = "预演取的外部业务号已随回滚撤销，实际制单会重新取号";
+            voucher["pz_id_note"] = engine ? ArapVoucherDry.EnginePzIdNote : "预演取的外部业务号已随回滚撤销，实际制单会重新取号";
             voucher["making_system"] = plan.Ask.Flag;
             List<object> lines = GlDryRun.Lines(gl.Draft);
             for (int i = 0; i < lines.Count && i < plan.Sources.Count; i++)

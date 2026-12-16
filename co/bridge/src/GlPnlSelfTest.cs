@@ -79,16 +79,41 @@ namespace U8Co
         static void CheckJob()
         {
             GlPnlPlan p = Plan(false);
+            p.Vouchers[0].Lines[1].Aux[0] = "D1";
             GlFxJob job = GlPnl.Job(p, p.Vouchers[0]);
             Expect("job", All(job.OutSign == GlTransferReq.PnlSign, job.Name == "期间损益结转（收入）", job.Year == 2026, job.Period == 9,
-                job.OutNo == "GL0000000000009"));
+                job.OutNo == "GL0000000000009", job.Lines != null, job.Lines.Count == 2));
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
-            rows.Add(Saved("801", "120", "0", GlTransferReq.PnlSign));
-            rows.Add(Saved("803", "0", "120", GlTransferReq.PnlSign));
+            rows.Add(Saved("801", "120", "0", GlTransferReq.PnlSign, "D1"));
+            rows.Add(Saved("803", "0", "120", GlTransferReq.PnlSign, "D1"));
             Expect("saved ok", GlFxSave.Problem(rows, job) == null);
-            rows[1] = Saved("803", "0", "120", GlFxReq.OutSign);
+            CheckJobMoney(job, rows);
+            rows[1]["cdept_id"] = "";
+            string auxBad = GlFxSave.Problem(rows, job);
+            Expect("saved aux mismatch", (auxBad ?? "").IndexOf("cdept_id", StringComparison.Ordinal) >= 0);
+            rows[1] = Saved("803", "0", "120", GlFxReq.OutSign, "D1");
             string bad = GlFxSave.Problem(rows, job);
             Expect("out sign", (bad ?? "").IndexOf(GlTransferReq.PnlSign, StringComparison.Ordinal) >= 0);
+            rows.RemoveAt(1);
+            Expect("saved count mismatch", (GlFxSave.Problem(rows, job) ?? "").IndexOf("行数", StringComparison.Ordinal) >= 0);
+        }
+
+        // 回读金额按 SQL money（4 位小数）四舍五入后再比：5 位小数尾差容忍，第 4 位不同才报错。
+        static void CheckJobMoney(GlFxJob job, List<Dictionary<string, object>> rows)
+        {
+            decimal origDebit = job.Lines[0].Debit;
+            decimal origCredit = job.Lines[1].Credit;
+            job.Lines[0].Debit = 120.12344m;
+            job.Lines[1].Credit = 120.12345m;
+            rows[0]["md"] = "120.1234";
+            rows[1]["mc"] = "120.1235";
+            Expect("saved 4dp round", GlFxSave.Problem(rows, job) == null);
+            rows[1]["mc"] = "120.1234";
+            Expect("saved 4dp diff", (GlFxSave.Problem(rows, job) ?? "").IndexOf("金额", StringComparison.Ordinal) >= 0);
+            job.Lines[0].Debit = origDebit;
+            job.Lines[1].Credit = origCredit;
+            rows[0]["md"] = "120";
+            rows[1]["mc"] = "120";
         }
 
         static void CheckLines()
@@ -113,6 +138,47 @@ namespace U8Co
             offset[1].Credit = -100m;
             Expect("fx zero sum", Status(delegate { GlFx.CheckLines(open, offset, "汇兑损益", null, false); }) == 409);
             CheckItemClass();
+            CheckAuxReq();
+        }
+
+        // 本年利润带辅助核算：U8 带出了必填辅助项时放行；缺少必填辅助项时保存前 409（中性文案并列出缺该维度的损益科目）。
+        static void CheckAuxReq()
+        {
+            GlTransferCodes codes = new GlTransferCodes();
+            codes.Add(CodeAux("801", false, false));
+            codes.Add(CodeAux("802", true, false));
+            codes.Add(CodeAux("803", true, false));
+            codes.Add(CodeAux("804", false, true));
+            List<GlFxLine> lines = new List<GlFxLine>();
+            lines.Add(Line("803", 50m, 0m, "D1"));
+            lines.Add(Line("801", 0m, 30m, ""));
+            lines.Add(Line("802", 0m, 20m, "D1"));
+            GlPnlCheck.CheckAux(codes, lines);
+            lines[0].Aux[0] = "";
+            Expect("aux missing 409", Status(delegate { GlPnlCheck.CheckAux(codes, lines); }) == 409);
+            string msg = Message(delegate { GlPnlCheck.CheckAux(codes, lines); });
+            Expect("aux missing text", All(
+                msg == "U8 生成的分录缺少必填辅助核算（科目 803：部门；缺少该维度的损益科目：801），请在 U8 客户端结转",
+                msg.IndexOf("802", StringComparison.Ordinal) < 0));
+            List<GlFxLine> pLines = new List<GlFxLine>();
+            pLines.Add(Line("804", 50m, 0m, ""));
+            pLines.Add(Line("802", 0m, 50m, "D1"));
+            string pMsg = Message(delegate { GlPnlCheck.CheckAux(codes, pLines); });
+            Expect("person missing both", All(pMsg.IndexOf("科目 804：部门/人员", StringComparison.Ordinal) >= 0,
+                pMsg.IndexOf("802", StringComparison.Ordinal) >= 0));
+            pLines[0].Aux[0] = "D1";
+            string pOnly = Message(delegate { GlPnlCheck.CheckAux(codes, pLines); });
+            Expect("person missing person", All(pOnly.IndexOf("科目 804：人员", StringComparison.Ordinal) >= 0,
+                pOnly.IndexOf("部门/", StringComparison.Ordinal) < 0));
+        }
+
+        static Dictionary<string, object> CodeAux(string code, bool dept, bool person)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["ccode"] = code;
+            row["bdept"] = dept ? "1" : "0";
+            row["bperson"] = person ? "1" : "0";
+            return row;
         }
 
         // 项目数据权限：分录没带 citem_class 时按科目的项目大类（code.cass_item）回退；不给 codes 时找不到大类，403。
@@ -315,6 +381,11 @@ namespace U8Co
 
         static Dictionary<string, object> Saved(string account, string md, string mc, string outSign)
         {
+            return Saved(account, md, mc, outSign, "");
+        }
+
+        static Dictionary<string, object> Saved(string account, string md, string mc, string outSign, string dept)
+        {
             Dictionary<string, object> row = new Dictionary<string, object>();
             row["inid"] = "1";
             row["csign"] = "转";
@@ -322,6 +393,7 @@ namespace U8Co
             row["ccode"] = account;
             row["md"] = md;
             row["mc"] = mc;
+            row["cdept_id"] = dept;
             row["cpzchcode"] = "H1";
             row["coutsign"] = outSign;
             row["cdigest"] = GlTransferReq.PnlDigest;

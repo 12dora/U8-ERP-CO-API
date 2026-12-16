@@ -5,7 +5,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 经 U8 应用服务保存的一张结转凭证：年度、期间、外部业务号（回读按它找）、凭证 JSON、coutsign 和结转名称（消息用）。
+    // 经 U8 应用服务保存的一张结转凭证：年度、期间、外部业务号（回读按它找）、凭证 JSON、coutsign、结转名称（消息用）与期望分录（可选，回读核对科目、金额和辅助核算）。
     internal sealed class GlFxJob
     {
         public int Year;
@@ -14,6 +14,7 @@ namespace U8Co
         public string Json = "";
         public string OutSign = "";
         public string Name = "";
+        public List<GlFxLine> Lines;
     }
 
     // 汇兑损益凭证的保存：照 U8 客户端，把 VoucherDto 的 JSON POST 给本机 U8 应用服务（U8FAGHttpPool）的 voucher/SaveVoucher。
@@ -142,7 +143,7 @@ namespace U8Co
             return Unknown(job, reply.Status == 0 ? "U8 应用服务没有按时回应（" + reply.Error + "），尚未查到凭证" : "U8 应用服务回应成功但查不到凭证");
         }
 
-        // 回读核对：每行都有凭证线索号、coutsign 是本结转的（job.OutSign）、同一张凭证。不符返回说明。
+        // 回读核对：每行都有凭证线索号、coutsign 是本结转的（job.OutSign）、同一张凭证；给了期望分录时逐行核对科目、金额与 6 个辅助核算列。不符返回说明。
         internal static string Problem(List<Dictionary<string, object>> rows, GlFxJob job)
         {
             string key = null;
@@ -163,7 +164,51 @@ namespace U8Co
                     return "凭证 " + k + " 没有凭证线索号（U8 应用服务未完成保存）";
                 }
             }
+            return job.Lines == null ? null : LinesProblem(rows, job.Lines, key ?? "");
+        }
+
+        static string LinesProblem(List<Dictionary<string, object>> rows, List<GlFxLine> lines, string key)
+        {
+            if (rows.Count != lines.Count)
+            {
+                return "凭证 " + key + " 回读行数不符（" + rows.Count.ToString(CultureInfo.InvariantCulture) + " / "
+                    + lines.Count.ToString(CultureInfo.InvariantCulture) + "）";
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                string diff = LineDiff(GlFx.Saved(rows[i]), lines[i], key, i + 1);
+                if (diff != null)
+                {
+                    return diff;
+                }
+            }
             return null;
+        }
+
+        static string LineDiff(GlFxLine saved, GlFxLine want, string key, int entry)
+        {
+            string at = "凭证 " + key + " 第 " + entry.ToString(CultureInfo.InvariantCulture) + " 行";
+            if (!saved.Account.Equals(want.Account, StringComparison.OrdinalIgnoreCase)
+                || Money(saved.Debit) != Money(want.Debit) || Money(saved.Credit) != Money(want.Credit))
+            {
+                return at + "科目或金额与生成不符";
+            }
+            for (int k = 0; k < GlTransferBal.AuxCols.Length; k++)
+            {
+                string got = saved.Aux[k] ?? "";
+                string exp = want.Aux[k] ?? "";
+                if (!got.Equals(exp, StringComparison.OrdinalIgnoreCase))
+                {
+                    return at + "辅助核算（" + GlTransferBal.AuxCols[k] + "）与生成不符";
+                }
+            }
+            return null;
+        }
+
+        // GL_accvouch 的 money 列存 4 位小数；两边按 4 位小数四舍五入后再比，避免精度尾差误报。
+        static decimal Money(decimal value)
+        {
+            return decimal.Round(value, 4, MidpointRounding.AwayFromZero);
         }
 
         static string Message(GlFxReply reply)

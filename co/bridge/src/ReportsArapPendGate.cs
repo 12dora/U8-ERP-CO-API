@@ -45,7 +45,6 @@ namespace U8Co
         internal const string NoKind = "该单据类型暂不支持制单，请在 U8 客户端制单";
         internal const string NoStyle = "该处理类型暂不支持制单，请在 U8 客户端制单";
         internal const string NoHead = "找不到单据表头，请在 U8 客户端核对";
-        internal const string Writeoff = "核销暂不支持制单，请在 U8 客户端制单";
         const int MaxBillRows = 1000;
 
         readonly WorkItem _item;
@@ -114,13 +113,14 @@ namespace U8Co
             return BillRows(kind, facts) ?? BillExtra(kind, code, facts);
         }
 
-        // 原始往来行（cProcStyle 就是单据类型）。
+        // 原始往来行（cProcStyle 就是单据类型；仅测试账套允许现结发票仅有 cProcStyle='XJ' 行，非测试账套保持原口径）。
         string BillRows(string kind, List<PendFact> facts)
         {
+            bool allowXj = (kind == "sale_invoice" || kind == "purchase_invoice") && TestAccountGate.Allowed(_item);
             int rows = 0;
             foreach (PendFact f in facts)
             {
-                if (f.Style == "XJ" || f.Style == "9H")
+                if (f.Style == "9H" || (!allowXj && f.Style == "XJ"))
                 {
                     continue;
                 }
@@ -148,13 +148,14 @@ namespace U8Co
             return _closed(_flag, f.Year, f.Period) ? ArapProcVoucherLoad.Side(_flag) + "已结账（单据登记期间）" : null;
         }
 
-        // 现结发票、坏账收回用过的收款单（直接引用 ArapVoucherDoc 的同一口径）。
-        static string BillExtra(string kind, string code, List<PendFact> facts)
+        // 现结发票、坏账收回用过的收款单（直接引用 ArapVoucherDoc 的同一口径；仅测试账套放开现结发票，非测试账套返回原 409 文案）。
+        string BillExtra(string kind, string code, List<PendFact> facts)
         {
             bool invoice = kind == "sale_invoice" || kind == "purchase_invoice";
+            bool allowXj = invoice && TestAccountGate.Allowed(_item);
             foreach (PendFact f in facts)
             {
-                if (invoice && f.Style == "XJ")
+                if (invoice && f.Style == "XJ" && !allowXj)
                 {
                     return ArapVoucherDoc.CashSettledText;
                 }

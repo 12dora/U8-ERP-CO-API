@@ -13,12 +13,14 @@ from u8co_api.co_models_gl import PASS, Scalar
 IA_POST_SUMMARY = "执行存货记账"
 IA_POST_HELP = (
     "存货核算的正常单据记账（post）或恢复记账（unpost），按月处理（U8「正常单据记账」「恢复记账」）"
-    "。默认关闭，仅对测试账套开放；账套选项不在支持范围内时 409「接口暂不支持」。"
+    "。默认关闭，仅对测试账套开放；按仓库核算、全月平均法等常规设置走复现脚本，其余已实测设置的记账（post）经 U8 组件执行，"
+    "恢复记账（unpost）因 U8 没有可调用组件仍 409「接口暂不支持」。"
 )
 IA_PERIOD_END_SUMMARY = "执行期末处理"
 IA_PERIOD_END_HELP = (
     "存货核算的期末处理（run）或取消期末处理（cancel）（U8「期末处理」「取消期末处理」）"
-    "。默认关闭，仅对测试账套开放；账套选项不在支持范围内时 409「接口暂不支持」。"
+    "。默认关闭，仅对测试账套开放；按仓库核算、全月平均法等常规设置走复现脚本，其余已实测设置的期末处理（run）经 U8IARollup 执行（不代为记账，有未记账或未审核单据时 409），"
+    "取消期末处理（cancel）因 U8 没有可调用组件仍 409「接口暂不支持」。"
 )
 
 
@@ -58,4 +60,5 @@ class IaOut(BaseModel):
     counts: dict[str, Any] | None = Field(
         None, description="诊断计数：名称 → 行数（如 area 本次记账行数、restore_rows 本次恢复行数、subsidiary_month 该月明细账行数）"
     )
+    warnings: list[str] | None = Field(None, description="组件返回的非阻断告警列表，没有时省略")
     message: str | None = Field(None, description="中文说明，例如没有需要记账（恢复）的单据")

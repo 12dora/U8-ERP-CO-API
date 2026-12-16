@@ -117,6 +117,16 @@ namespace U8Co
             return d;
         }
 
+        // 依赖账套选项的预演模式补充说明（meta.dry_run_routes_notes，类似 field_refs_notes）。
+        internal static Dictionary<string, object> Notes()
+        {
+            Dictionary<string, object> notes = new Dictionary<string, object>();
+            notes["ia/post"] = "按仓库核算、全月平均法等常规设置走 rollback；其余已实测设置的前向记账（action=post）仅做只读预检停在组件前，返回 validate";
+            notes["ia/period_end"] = "按仓库核算、全月平均法等常规设置走 rollback；其余已实测设置的前向期末处理（action=run）仅做只读预检停在组件前，返回 validate";
+            notes["periods/close"] = "常规路径与取消结账走 rollback；其余已实测设置的存货核算结账（action=close）事务回滚，不调用组件，返回 validate";
+            return notes;
+        }
+
         static object RouteMode(string route)
         {
             List<string> named = DryRunModes.NamedTypes(route);

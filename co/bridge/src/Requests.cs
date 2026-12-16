@@ -61,7 +61,7 @@ namespace U8Co
             new string[] { WriteoffAutoPath, "flag", "partner", "date_to", "receipt", "targets", "max_amount", "dry_run", "include_prepay" },
             // 应收 / 应付制单、取消制单、凭证重做（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop、ArapVoucherRedoReq）。
             new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
-                ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field },
+                ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field, ArapVoucherReq.UseEngineField },
             new string[] { ArapVoucherDropPath, "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField },
             new string[] { ArapVoucherRedoPath, "flag", "type", "pz_id", "digest", ArapVoucherIncome.Field, ArapVoucherLineDigest.Field,
                 ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField, ArapVoucherRedoReq.RebuildField },

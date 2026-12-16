@@ -78,6 +78,12 @@ namespace U8Co
         public string VType = "";
         public string VDate = "";
         public string NoteNo = "";
+        public string CancelNo = "";
+        public bool IsXj;
+        public string XjCancelNo = "";
+        public string XjVouchType = "";
+        public string XjVouchId = "";
+        public int XjRowCount;
         public string Local = "";
         public string Currency = "";
         public decimal Rate = 1m;

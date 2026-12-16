@@ -71,8 +71,9 @@ CANCEL_HELP = (
 )
 VOUCHER_SUMMARY = "生成处理凭证"
 VOUCHER_HELP = (
-    "把同一类处理的 1 到 50 个处理号合成一张总账转账凭证，对应 U8「制单处理」。汇兑损益须给 "
-    "pl_code；应付票据、坏账、汇兑损益属默认关闭的第二级写入，仅对测试账套开放。"
+    "把同一类处理的 1 到 50 个处理号合成一张总账凭证，对应 U8「制单处理」（含核销 9P、坏账 9F/9G/9H 等）。"
+    "汇兑损益须给 pl_code；应付票据、坏账、汇兑损益属默认关闭的第二级写入，仅对测试账套开放；"
+    "核销 9P（HXAR/HXAP）为第一级写入（需开启选项 bHXNeedZd）。"
 )
 EXGAIN_SUMMARY = "登记汇兑损益"
 EXGAIN_HELP = (
@@ -165,12 +166,12 @@ class CoArapProcVoucherIn(CoAuth):
             if not style:
                 raise ValueError(
                     "批次号必须是 YCFAP、FCYAR、BZAR、BZAP、SYRAR、SYPAP、HRAR、HPAP、"
-                    "PJJAR、PJTAR、PJBAR、CLAR、PJJAP、CLAP、HZAR 后接数字"
+                    "PJJAR、PJTAR、PJBAR、CLAR、PJJAP、CLAP、HZAR、HXAR、HXAP 后接数字"
                 )
             if flag != self.flag:
                 raise ValueError(
-                    "批次号与 flag 不一致（YCFAP、BZAR、SYRAR、HRAR、HZAR 和票据的 PJJAR 等用 AR；"
-                    "FCYAR、BZAP、SYPAP、HPAP 和应付票据的 PJJAP、CLAP 用 AP）"
+                    "批次号与 flag 不一致（YCFAP、BZAR、SYRAR、HRAR、HZAR、HXAR 和票据的 PJJAR 等用 AR；"
+                    "FCYAR、BZAP、SYPAP、HPAP、HXAP 和应付票据的 PJJAP、CLAP 用 AP）"
                 )
             styles.add(style)
         if len(styles) > 1:

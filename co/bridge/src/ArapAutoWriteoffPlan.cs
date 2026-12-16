@@ -95,7 +95,7 @@ namespace U8Co
         }
     }
 
-    // 自动核销的配对（支持账套 iHxRule=0 及 AR 位掩码规则 1–63）：同一往来单位，有余额的收付款单行按单据日期、主键、行先后排，
+    // 自动核销的配对（支持账套 iHxRule=0 及位掩码规则 AR 1–63 / AP 1–31）：同一往来单位，有余额的收付款单行按单据日期、主键、行先后排，
     // 有余额的发票 / 应收应付单（整张）按单据日期、单号先后排；依次拿收付款单行去冲单据，每次取两边余额（和剩余上限）的较小者，
     // 一边用完换下一行，直到任一边用完或到 max_amount。每一行收付款单是一批（一次 Save）。
     // 外币只在同币种之间配对，单据汇率不比（核销按收付款单汇率，汇兑差额留给期末汇兑损益）；max_amount 按原币累计。
@@ -201,33 +201,36 @@ namespace U8Co
             return cur.Length == 0 ? local : cur;
         }
 
-        static readonly string[] RuleCols = new string[] { "r_dept", "r_person", "r_contract", "r_order", "r_item", "r_dl" };
-
-        // 手工核销与自动核销共用的 iHxRule 位掩码键（RuleFields 字典：dept/person/contract/ord/item_class/item_code/dl）。
+        // 手工核销与自动核销共用的 iHxRule 位掩码键（位表来自 WriteoffRuleSpec.Bits）。
         public static string RuleKey(Dictionary<string, string> fields, int ruleMask)
         {
             if (ruleMask == 0)
             {
                 return "";
             }
-            string[] vals = new string[]
-            {
-                Val(fields, "dept"),
-                Val(fields, "person"),
-                Val(fields, "contract"),
-                Val(fields, "ord"),
-                Val(fields, "item_class") + "|" + Val(fields, "item_code"),
-                Val(fields, "dl")
-            };
             System.Text.StringBuilder key = new System.Text.StringBuilder();
-            for (int bit = 0; bit < vals.Length; bit++)
+            foreach (WriteoffRuleBit b in WriteoffRuleSpec.Bits)
             {
-                if ((ruleMask & (1 << bit)) != 0)
+                if ((ruleMask & b.Bit) != 0)
                 {
-                    key.Append('\x1f').Append(vals[bit].ToUpperInvariant());
+                    key.Append('\x1f').Append(BitVal(fields, b));
                 }
             }
             return key.ToString();
+        }
+
+        static string BitVal(Dictionary<string, string> fields, WriteoffRuleBit b)
+        {
+            if (b.Parts.Length == 1)
+            {
+                return Val(fields, b.Parts[0].Key).ToUpperInvariant();
+            }
+            string[] parts = new string[b.Parts.Length];
+            for (int i = 0; i < b.Parts.Length; i++)
+            {
+                parts[i] = Val(fields, b.Parts[i].Key).ToUpperInvariant();
+            }
+            return string.Join("|", parts);
         }
 
         static string Val(Dictionary<string, string> fields, string key)
@@ -240,11 +243,11 @@ namespace U8Co
         {
             System.Text.StringBuilder key = new System.Text.StringBuilder(KeyOf(row, local));
             key.Append('\x1f').Append(sign ?? "+");
-            for (int bit = 0; bit < RuleCols.Length; bit++)
+            foreach (WriteoffRuleBit b in WriteoffRuleSpec.Bits)
             {
-                if ((ruleMask & (1 << bit)) != 0)
+                if ((ruleMask & b.Bit) != 0)
                 {
-                    key.Append('\x1f').Append(CoRows.Col(row, RuleCols[bit]).Trim().ToUpperInvariant());
+                    key.Append('\x1f').Append(CoRows.Col(row, b.RowCol).Trim().ToUpperInvariant());
                 }
             }
             return key.ToString();

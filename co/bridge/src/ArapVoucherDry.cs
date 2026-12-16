@@ -9,7 +9,14 @@ namespace U8Co
     // 列出在本次回滚事务里模拟了应收（应付）审核的发票主键。
     internal static class ArapVoucherDry
     {
+        internal const string EnginePzIdNote = "预演已调用 U8 制单引擎（AP_ZD）生成分录并消耗一个外部业务号（Ap_CancelNo，不回退），未保存总账凭证，实际制单会重新取号";
+
         public static void Plan(VoucherPlan plan)
+        {
+            Plan(plan, false);
+        }
+
+        public static void Plan(VoucherPlan plan, bool engine)
         {
             if (!DryRun.Active)
             {
@@ -43,7 +50,7 @@ namespace U8Co
             }
             voucher["date"] = plan.Date;
             voucher["pz_id"] = plan.PzId;
-            voucher["pz_id_note"] = "预演取的外部业务号已随回滚撤销，实际制单会重新取号";
+            voucher["pz_id_note"] = engine ? EnginePzIdNote : "预演取的外部业务号已随回滚撤销，实际制单会重新取号";
             voucher["making_system"] = first.Flag;
             voucher["lines"] = Lines(plan);
             voucher["lines_total"] = plan.Draft.Lines.Count;

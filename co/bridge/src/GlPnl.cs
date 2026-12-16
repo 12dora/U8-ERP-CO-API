@@ -90,6 +90,7 @@ namespace U8Co
             job.Json = v.Json;
             job.OutSign = GlTransferReq.PnlSign;
             job.Name = GlPnlCheck.Name(v);
+            job.Lines = v.Lines;
             return job;
         }
 

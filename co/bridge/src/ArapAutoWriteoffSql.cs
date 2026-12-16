@@ -13,20 +13,16 @@ namespace U8Co
     {
         // 收付款单 / 退款单有余额的行：按单据日期、主键、行主键排序（先来先核）。
         // 预收 / 预付行（bPrePay=1）缺省不参加，请求 include_prepay 为 true 时参加（报文带 bprepay="1"）。
-        const string ReceiptSql = "select top (?) convert(varchar(20), h.iID) as id, convert(varchar(20), b.ID) as line, "
-            + "h.cVouchType as vtype, h.cVouchID as code, convert(varchar(10), h.dVouchDate, 23) as vdate, {rem} as rem, "
-            + "isnull(h.cexch_name,N'') as cur, "
-            + "coalesce(nullif(ltrim(rtrim(b.cDepCode)),N''), ltrim(rtrim(isnull(h.cDeptCode,N'')))) as r_dept, "
-            + "coalesce(nullif(ltrim(rtrim(b.cPersonCode)),N''), ltrim(rtrim(isnull(h.cPerson,N'')))) as r_person, "
-            + "coalesce(nullif(ltrim(rtrim(b.cConID)),N''), ltrim(rtrim(isnull(h.cContractID,N'')))) as r_contract, "
-            + "coalesce(nullif(ltrim(rtrim(b.cOrderID)),N''), ltrim(rtrim(isnull(h.cOrderNo,N'')))) as r_order, "
-            + "coalesce(nullif(ltrim(rtrim(b.cXmClass)),N''), ltrim(rtrim(isnull(h.cItem_Class,N''))))+N'|'+"
-            + "coalesce(nullif(ltrim(rtrim(b.cXm)),N''), ltrim(rtrim(isnull(h.cItemCode,N'')))) as r_item, "
-            + "coalesce(nullif(ltrim(rtrim(b.cDLCode)),N''), ltrim(rtrim(isnull(h.sDLCode,N'')))) as r_dl "
-            + "from Ap_CloseBill h inner join Ap_CloseBills b on b.iID=h.iID "
-            + "where h.cFlag=? and {vtypes} and h.cDwCode=? and b.iRAmt_f>0{prepay} "
-            + "and ltrim(rtrim(isnull(h.cCheckMan,N'')))<>N'' and {fx} and isnull(h.IsWfControlled,0)=0 "
-            + "and h.dVouchDate<=cast(convert(date, ?, 23) as datetime)";
+        internal static string BuildReceiptSql()
+        {
+            return "select top (?) convert(varchar(20), h.iID) as id, convert(varchar(20), b.ID) as line, "
+                + "h.cVouchType as vtype, h.cVouchID as code, convert(varchar(10), h.dVouchDate, 23) as vdate, {rem} as rem, "
+                + "isnull(h.cexch_name,N'') as cur, " + WriteoffRuleSpec.ReceiptAutoCols() + " "
+                + "from Ap_CloseBill h inner join Ap_CloseBills b on b.iID=h.iID "
+                + "where h.cFlag=? and {vtypes} and h.cDwCode=? and b.iRAmt_f>0{prepay} "
+                + "and ltrim(rtrim(isnull(h.cCheckMan,N'')))<>N'' and {fx} and isnull(h.IsWfControlled,0)=0 "
+                + "and h.dVouchDate<=cast(convert(date, ?, 23) as datetime)";
+        }
 
         // 币种汇率有效：本位币（或空）汇率为 1，外币汇率大于 0。参数：本位币 × 2。
         static string Fx(string rate)
@@ -38,7 +34,7 @@ namespace U8Co
         public static List<Dictionary<string, object>> Receipts(object conn, AutoWriteoffAsk ask, string local, int top)
         {
             string only = string.IsNullOrEmpty(ask.ReceiptKind) ? null : ArapWriteoffReq.ReceiptVouchType(ask.ReceiptKind);
-            string sql = ReceiptSql.Replace("{rem}", WriteoffSql.Dec("b.iRAmt_f", 2))
+            string sql = BuildReceiptSql().Replace("{rem}", WriteoffSql.Dec("b.iRAmt_f", 2))
                 .Replace("{fx}", Fx("iExchRate"))
                 .Replace("{vtypes}", only == null ? "h.cVouchType in (N'48',N'49')" : "h.cVouchType=?")
                 .Replace("{prepay}", ask.IncludePrepay ? "" : " and isnull(b.bPrePay,0)=0");
@@ -78,18 +74,18 @@ namespace U8Co
             string having = SignHaving(ask.ReceiptKind);
             StringBuilder sql = new StringBuilder();
             sql.Append("with o1 as (select d.cCoVouchType as t, d.cCoVouchID as c, isnull(d.iBVid,0) as l, sum(").Append(open)
-                .Append(") as v, ").Append(RuleColsO1())
+                .Append(") as v, ").Append(WriteoffRuleSpec.RuleColsO1())
                 .Append(" from ").Append(WriteoffSql.Detail(ask.Flag))
                 .Append(" d where d.cFlag=? and d.cDwCode=? and d.iFlag<3 and d.cCoVouchType in (")
                 .Append(types).Append(") group by d.cCoVouchType, d.cCoVouchID, isnull(d.iBVid,0)), ")
                 .Append("o as (select t, c, case when sum(v)>0 then N'+' else N'-' end as sgn, ")
                 .Append("isnull(min(case when l>0 and v>0 then l end),0) as lp, ")
                 .Append("isnull(min(case when l>0 and v<0 then l end),0) as ln, ")
-                .Append("max(l) as lmax, sum(v) as v, ").Append(RuleColsO())
+                .Append("max(l) as lmax, sum(v) as v, ").Append(WriteoffRuleSpec.RuleColsO())
                 .Append(" from o1 group by t, c having ").Append(having).Append(") ")
                 .Append("select top (?) x.kind, x.id, x.code, x.vtype, convert(varchar(20), x.ln) as line, x.bal, ")
                 .Append("convert(varchar(10), x.dd, 23) as vdate, x.cur, x.sgn, ")
-                .Append("x.r_dept, x.r_person, x.r_contract, x.r_order, x.r_item, x.r_dl, convert(varchar(10), x.r_diff) as r_diff from (");
+                .Append(WriteoffRuleSpec.RowCols("x")).Append(", convert(varchar(10), x.r_diff) as r_diff from (");
             args.Add(ask.Flag);
             args.Add(ask.Partner);
             args.Add(top);
@@ -115,40 +111,6 @@ namespace U8Co
             }
             sql.Append(") x order by x.dd, x.code, x.ln");
             return Rows.Query(conn, sql.ToString(), args.ToArray(), top);
-        }
-
-        static string RuleColsO1()
-        {
-            return RuleAgg("max", "d.cDeptCode", "r_dept") + ", " + RuleAgg("min", "d.cDeptCode", "r_dept_min") + ", "
-                + RuleAgg("max", "d.cPerson", "r_person") + ", " + RuleAgg("min", "d.cPerson", "r_person_min") + ", "
-                + RuleAgg("max", "d.cContractID", "r_contract") + ", " + RuleAgg("min", "d.cContractID", "r_contract_min") + ", "
-                + RuleAgg("max", "d.cOrderNo", "r_order") + ", " + RuleAgg("min", "d.cOrderNo", "r_order_min") + ", "
-                + "max(case when d.cProcStyle=d.cVouchType then ltrim(rtrim(isnull(d.cItem_Class,N'')))+N'|'+ltrim(rtrim(isnull(d.cItemCode,N''))) end) as r_item, "
-                + "min(case when d.cProcStyle=d.cVouchType then ltrim(rtrim(isnull(d.cItem_Class,N'')))+N'|'+ltrim(rtrim(isnull(d.cItemCode,N''))) end) as r_item_min, "
-                + RuleAgg("max", "d.cDLCode", "r_dl") + ", " + RuleAgg("min", "d.cDLCode", "r_dl_min");
-        }
-
-        static string RuleColsO()
-        {
-            return "isnull(max(r_dept),N'') as r_dept, isnull(max(r_person),N'') as r_person, "
-                + "isnull(max(r_contract),N'') as r_contract, isnull(max(r_order),N'') as r_order, "
-                + "isnull(max(r_item),N'|') as r_item, isnull(max(r_dl),N'') as r_dl, " + DiffMaskExpr() + " as r_diff";
-        }
-
-        static string RuleAgg(string fn, string col, string alias)
-        {
-            return fn + "(case when d.cProcStyle=d.cVouchType then ltrim(rtrim(isnull(" + col + ",N''))) end) as " + alias;
-        }
-
-        // 各规则位在多行单据上是否存在不同值（按位汇总成掩码 r_diff；忽略大小写差异按库排序规则）。
-        static string DiffMaskExpr()
-        {
-            return "(case when isnull(min(r_dept_min),N'')<>isnull(max(r_dept),N'') then 1 else 0 end"
-                + " + case when isnull(min(r_person_min),N'')<>isnull(max(r_person),N'') then 2 else 0 end"
-                + " + case when isnull(min(r_contract_min),N'')<>isnull(max(r_contract),N'') then 4 else 0 end"
-                + " + case when isnull(min(r_order_min),N'')<>isnull(max(r_order),N'') then 8 else 0 end"
-                + " + case when isnull(min(r_item_min),N'|')<>isnull(max(r_item),N'|') then 16 else 0 end"
-                + " + case when isnull(min(r_dl_min),N'')<>isnull(max(r_dl),N'') then 32 else 0 end)";
         }
 
         static string SignHaving(string receiptKind)
@@ -186,7 +148,7 @@ namespace U8Co
             string sql = "select N'" + kind + "' as kind, convert(varchar(20), h." + c[0] + ") as id, o.c as code, o.t as vtype, "
                 + "case when o.v>0 then o.lp else o.ln end as ln, " + WriteoffSql.Dec("abs(o.v)", 2)
                 + " as bal, h." + c[4] + " as dd, isnull(h.cexch_name,N'') as cur, o.sgn, "
-                + "o.r_dept, o.r_person, o.r_contract, o.r_order, o.r_item, o.r_dl, o.r_diff "
+                + WriteoffRuleSpec.RowCols("o") + ", o.r_diff "
                 + "from o inner join " + c[1]
                 + " h on h." + c[2] + "=o.c and h." + c[3] + "=o.t" + c[7]
                 + " where o.t in (" + c[8] + ") and ltrim(rtrim(isnull(h." + c[5] + ",N'')))<>N'' "
@@ -223,20 +185,12 @@ namespace U8Co
                 "isnull(h.IsWfControlled,0)=0 and o.lmax=0" };
         }
 
-        // 账套的核销规则位掩码（AccInformation.iHxRule；AR 6 个单比特均在测试通道实测，组合掩码由单比特探针推断；
-        // AP 非 0 掩码未取得 U8 样本，暂不放开）：1 部门、2 业务员、4 合同、8 订单、16 项目、32 发货单。
+        // 账套的核销规则位掩码（AccInformation.iHxRule，见 WriteoffRuleSpec）：
+        // AR 支持 1–63（部门、业务员、合同、订单、项目、发货单），AP 支持 1–31（部门、业务员、合同、订单、项目；
+        // bit 32 发货单不在 AP.HxRule 中且测试通道实测 U8 AP Save 会忽略该位，保持拒绝）。
         public static int RuleMask(object conn, string flag)
         {
             return ParseRuleMask(AccOption.Text(conn, flag, "iHxRule"), flag);
-        }
-
-        // AP 自动核销另检查未实测的 bAPAutoCancelWithHxRule（应付付款申请单自动核销未按核销规则核销）。
-        public static void RefuseAutoOption(object conn, string flag)
-        {
-            if (flag == "AP" && AccOption.Bool(conn, "AP", "bAPAutoCancelWithHxRule", false))
-            {
-                throw ArapWriteoffGate.State("账套设置了 bAPAutoCancelWithHxRule，自动核销暂不支持");
-            }
         }
 
         internal static int ParseRuleMask(string raw, string flag)
@@ -247,13 +201,13 @@ namespace U8Co
                 return 0;
             }
             int mask;
-            int allowed = flag == "AP" ? 0 : 63;
+            int allowed = WriteoffRuleSpec.AllowedMask(flag);
             if (!int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture,
                 out mask) || mask < 0 || (mask & ~allowed) != 0)
             {
                 if (flag == "AP")
                 {
-                    throw ArapWriteoffGate.State("应付账套核销规则 iHxRule=" + text + " 未取得 U8 样本，暂不放开");
+                    throw ArapWriteoffGate.State("应付账套核销规则 iHxRule=" + text + " 含 U8 应付不支持的条件");
                 }
                 throw ArapWriteoffGate.State("账套核销规则 iHxRule=" + text + " 含未支持的条件");
             }

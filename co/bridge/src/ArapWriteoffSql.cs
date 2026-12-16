@@ -318,18 +318,15 @@ namespace U8Co
             return type.Trim() + "|" + code.Trim() + "|" + line.ToString(CultureInfo.InvariantCulture);
         }
 
+        internal static string ReceiptRuleFieldsSql()
+        {
+            return "select " + WriteoffRuleSpec.ReceiptRuleSelect()
+                + " from Ap_CloseBill h inner join Ap_CloseBills b on b.iID=h.iID where h.iID=? and b.ID=?";
+        }
+
         public static Dictionary<string, string> ReceiptRuleFields(object conn, int receiptId, int lineId)
         {
-            string sql = "select "
-                + "coalesce(nullif(ltrim(rtrim(b.cDepCode)),N''), ltrim(rtrim(isnull(h.cDeptCode,N'')))) as dept, "
-                + "coalesce(nullif(ltrim(rtrim(b.cPersonCode)),N''), ltrim(rtrim(isnull(h.cPerson,N'')))) as person, "
-                + "coalesce(nullif(ltrim(rtrim(b.cConID)),N''), ltrim(rtrim(isnull(h.cContractID,N'')))) as contract, "
-                + "coalesce(nullif(ltrim(rtrim(b.cOrderID)),N''), ltrim(rtrim(isnull(h.cOrderNo,N'')))) as ord, "
-                + "coalesce(nullif(ltrim(rtrim(b.cXmClass)),N''), ltrim(rtrim(isnull(h.cItem_Class,N'')))) as item_class, "
-                + "coalesce(nullif(ltrim(rtrim(b.cXm)),N''), ltrim(rtrim(isnull(h.cItemCode,N'')))) as item_code, "
-                + "coalesce(nullif(ltrim(rtrim(b.cDLCode)),N''), ltrim(rtrim(isnull(h.sDLCode,N'')))) as dl "
-                + "from Ap_CloseBill h inner join Ap_CloseBills b on b.iID=h.iID where h.iID=? and b.ID=?";
-            return RuleMap(Rows.One(conn, sql, new object[] { receiptId, lineId }));
+            return RuleMap(Rows.One(conn, ReceiptRuleFieldsSql(), new object[] { receiptId, lineId }));
         }
 
         // 收付款单在往来明细上（iFlag<3）是否有表头往来单位以外的其他单位持有非零余额（如已做并账）。
@@ -342,17 +339,18 @@ namespace U8Co
             return other == null ? null : other.Trim();
         }
 
+        internal static string TargetRuleRowsSql(string flag)
+        {
+            return "select " + WriteoffRuleSpec.TargetRuleSelect() + " from " + Detail(flag)
+                + " d where d.cFlag=? and d.cVouchType=? and d.cVouchID=? and d.cDwCode=? "
+                + "and d.cProcStyle=d.cVouchType order by d.Auto_ID";
+        }
+
         // 原始往来明细（cProcStyle = cVouchType）上所有行的核销规则字段，供校验多行发票各行规则字段是否一致。
         public static List<Dictionary<string, string>> TargetRuleRows(object conn, string flag, string type, string code, string dw)
         {
-            string sql = "select ltrim(rtrim(isnull(d.cDeptCode,N''))) as dept, "
-                + "ltrim(rtrim(isnull(d.cPerson,N''))) as person, ltrim(rtrim(isnull(d.cContractID,N''))) as contract, "
-                + "ltrim(rtrim(isnull(d.cOrderNo,N''))) as ord, ltrim(rtrim(isnull(d.cItem_Class,N''))) as item_class, "
-                + "ltrim(rtrim(isnull(d.cItemCode,N''))) as item_code, ltrim(rtrim(isnull(d.cDLCode,N''))) as dl "
-                + "from " + Detail(flag) + " d where d.cFlag=? and d.cVouchType=? and d.cVouchID=? and d.cDwCode=? "
-                + "and d.cProcStyle=d.cVouchType order by d.Auto_ID";
             List<Dictionary<string, string>> list = new List<Dictionary<string, string>>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { flag, type, code, dw }, 1001))
+            foreach (Dictionary<string, object> row in Rows.Query(conn, TargetRuleRowsSql(flag), new object[] { flag, type, code, dw }, 1001))
             {
                 list.Add(RuleMap(row));
             }
@@ -366,7 +364,7 @@ namespace U8Co
             {
                 return map;
             }
-            foreach (string key in new string[] { "dept", "person", "contract", "ord", "item_class", "item_code", "dl" })
+            foreach (string key in WriteoffRuleSpec.AllKeys())
             {
                 map[key] = CoRows.Col(row, key).Trim();
             }

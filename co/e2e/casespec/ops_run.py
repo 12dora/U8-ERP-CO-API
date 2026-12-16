@@ -55,6 +55,7 @@ from co.e2e.casespec.arc_exch import EXCH_OPS
 from co.e2e.casespec.arc_reason import REASON_OPS
 from co.e2e.casespec.binned_sale_out import BINNED_SALE_OUT_OPS
 from co.e2e.casespec.ia_post import IA_OPS
+from co.e2e.casespec.ia_u8_engine import IA_U8_ENGINE_OPS
 from co.e2e.casespec.ia_opening import IA_OPENING_OPS
 from co.e2e.casespec.live_close import LIVE_CLOSE_OPS
 from co.e2e.casespec.ia_voucher import IA_VOUCHER_OPS
@@ -67,6 +68,7 @@ from co.e2e.casespec.mo_comps import MO_COMPS_OPS
 from co.e2e.casespec.mo_subs_replace import MO_SUBS_REPLACE_OPS
 from co.e2e.casespec.stock_opening import STOCK_OPENING_OPS
 from co.e2e.casespec.arap_extra import ARAP_EXTRA_OPS
+from co.e2e.casespec.arap_ap_rule import ARAP_AP_RULE_OPS
 from co.e2e.casespec.arap_edit_more import ARAP_EDIT_MORE_OPS
 from co.e2e.casespec.arap_proc import ARAP_PROC_OPS
 from co.e2e.casespec.arc_probe import ARC_PROBE_OPS
@@ -145,7 +147,9 @@ from co.e2e.casespec.gl_cash_flow import GL_CASH_FLOW_OPS
 from co.e2e.casespec.gl_net import GL_NET_OPS
 from co.e2e.casespec.gl_fx import GL_FX_OPS
 from co.e2e.casespec.gl_transfer import GL_TRANSFER_OPS
+from co.e2e.casespec.gl_transfer_pnl_aux import GL_TRANSFER_PNL_AUX_OPS
 from co.e2e.casespec.arap_gl_edit import ARAP_GL_EDIT_OPS
+from co.e2e.casespec.arap_zd_engine import ARAP_ZD_ENGINE_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
@@ -324,6 +328,7 @@ _OPS.update(ARAP_EXTRA_OPS)
 # 应收应付处理：转账、并账、红票对冲、汇兑损益（arap_proc）及往来写入扩展（arap_edit_more）。
 _OPS.update(ARAP_PROC_OPS)
 _OPS.update(ARAP_EDIT_MORE_OPS)
+_OPS.update(ARAP_AP_RULE_OPS)
 # 应收票据：登记、结算、贴现、背书、分包结算（notes）。
 _OPS.update(NOTES_OPS)
 # 分包应收票据登记（notes_split）。
@@ -453,7 +458,9 @@ _OPS.update(GL_NET_OPS)
 _OPS.update(GL_FX_OPS)
 # 期间损益结转、自定义转账的核对（gl_transfer）。
 _OPS.update(GL_TRANSFER_OPS)
+_OPS.update(GL_TRANSFER_PNL_AUX_OPS)
 _OPS.update(ARAP_GL_EDIT_OPS)
+_OPS.update(ARAP_ZD_ENGINE_OPS)
 # 应收 / 应付单据用例的前置：账套没有受控科目时 N/A（arap_ctl）；质量单据模板必输的自定义项（qm_tpl）。
 _OPS.update(ARAP_CTL_OPS)
 _OPS.update(QM_TPL_OPS)
@@ -480,6 +487,7 @@ _OPS.update(RPT_UAP_OPS)
 _OPS.update(RPT_IA_OPS)
 _OPS.update(PURCHASE_EDIT_EXTRA_OPS)
 _OPS.update(RPT_ACCT_OPS)  # 完工产品成本明细第二页（rpt_acct）
+_OPS.update(IA_U8_ENGINE_OPS)  # 非五项设置存货核算 U8 组件（ia_u8_engine）
 
 
 def step_custom(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:

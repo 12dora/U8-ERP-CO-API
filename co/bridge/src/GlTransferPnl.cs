@@ -5,7 +5,8 @@ namespace U8Co
 {
     // 期间损益结转的定义（GL_bautotran.itype=30）：每个转账序号两行，inid=1 是损益科目、inid=2 是本年利润科目。
     // 分录由 U8 生成（GlPnlNet：BalanceRule.GetSyJZCreateData），桥只挑出完整的定义对、按收入 / 支出分组传给它（GlPnlCheck.Groups）：
-    // 缺类别或科目、科目不存在或不是末级、本年利润科目带辅助核算、损益科目重复定义的跳过，写进 skipped（同 12f4f11，不传给 U8）。
+    // 缺类别或科目、科目不存在或不是末级、损益科目重复定义的跳过，写进 skipped（同 12f4f11，不传给 U8）；
+    // 本年利润科目带辅助核算的照常传给 U8，由 U8 按损益行带出辅助项，缺失必填辅助项时在保存前拒绝（GlPnlCheck.CheckAux）。
     internal static class GlTransferPnl
     {
         const string DefSql = "SELECT * FROM GL_bautotran WHERE itype=30";
@@ -69,10 +70,6 @@ namespace U8Co
             if (!codes.Leaf(pair[3]))
             {
                 return "本年利润科目 " + pair[3] + " 不存在或不是末级科目";
-            }
-            if (GlTransferCodes.Any(codes.Dims(pair[3])))
-            {
-                return "本年利润科目 " + pair[3] + " 带辅助核算，桥暂不支持";
             }
             return seen.Contains(pair[2]) ? "损益科目重复定义" : null;
         }

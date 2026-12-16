@@ -37,7 +37,7 @@ namespace U8Co
             Attr(close, "id", Int(plan.Line));
             Attr(close, "ijsdhxamount_f", Money(sign * plan.Sum));
             Attr(close, "ijsdhxamount", Money(sign * Home(plan.Sum, plan.Rate)));
-            PutRuleAttrs(close, plan.RuleMask, plan.RuleFields);
+            // 规则属性仅写 <vouch>：实测 AR/AP 的 Save 均按 id 重读 Ap_CloseBills 并忽略 <close> 上的规则属性。
             List<WriteoffTarget> owners;
             List<KeyValuePair<int, decimal>> vouchs = Flat(plan, out owners);
             decimal[] home = Locals(plan);
@@ -95,42 +95,22 @@ namespace U8Co
             return v;
         }
 
-        // iHxRule != 0 时 U8 Save 按规则位校验/定位 <close> 与 <vouch> 的部门、业务员、合同、订单、项目、发货单属性。
-        static readonly string[][] RuleMap = new string[][]
-        {
-            new string[] { "dept", "cdeptcode", "cdepcode" },
-            new string[] { "person", "cperson", "cpersoncode" },
-            new string[] { "contract", "ccontractid", "cconid" },
-            new string[] { "ord", "corderno", "corderid" },
-        };
-
         static void PutRuleAttrs(XmlElement e, int mask, Dictionary<string, string> fields)
         {
             if (mask == 0 || fields == null)
             {
                 return;
             }
-            for (int i = 0; i < RuleMap.Length; i++)
+            foreach (WriteoffRuleBit b in WriteoffRuleSpec.Bits)
             {
-                if ((mask & (1 << i)) != 0)
+                if ((mask & b.Bit) == 0)
                 {
-                    string val = Field(fields, RuleMap[i][0]);
-                    Attr(e, RuleMap[i][1], val);
-                    Attr(e, RuleMap[i][2], val);
+                    continue;
                 }
-            }
-            if ((mask & 16) != 0)
-            {
-                string ic = Field(fields, "item_class");
-                string code = Field(fields, "item_code");
-                Attr(e, "citem_class", ic);
-                Attr(e, "cxmclass", ic);
-                Attr(e, "citemcode", code);
-                Attr(e, "cxm", code);
-            }
-            if ((mask & 32) != 0)
-            {
-                Attr(e, "cdlcode", Field(fields, "dl"));
+                foreach (WriteoffRulePart p in b.Parts)
+                {
+                    Attr(e, p.Attr, Field(fields, p.Key));
+                }
             }
         }
 

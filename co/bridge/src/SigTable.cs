@@ -91,6 +91,8 @@ namespace U8Co
             all.AddRange(SigTableUap.Rows());
             // 现金流量录入（SigTableGlCashFlow）。
             all.AddRange(SigTableGlCashFlow.Rows());
+            // 非五项设置的存货核算前向组件（SigTableIa）。
+            all.AddRange(SigTableIa.Rows());
             // 票据登记、删除（NotesReg）不再调用 NoteManageAR：NoteSave 无界面时在桥里挂起（测试账套实测），
             // 票据行由桥照 U8 写 AP_Note，收款单仍走上面的 UFAPBO clsCloseBill，没有另外的签名要核对。
             return all.ToArray();

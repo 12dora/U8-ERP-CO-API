@@ -269,6 +269,9 @@ def test_bridge_ado_open_only_in_allowed_owners() -> None:
                 "GlPostSql.cs:Read",
                 "GlPostSql.cs:Write",
                 "SettingsFingerprintRoute.cs:Execute",
+                # 制单引擎遗留清扫：后台线程按本桥账套库与 tempdb 各开独立连接，只删本实例标签的旧锁与临时表。
+                "ArapZdSweep.cs:SweepAll",
+                "ArapZdSweep.cs:SweepOneSql",
             },
             "new SqlConnection(",
         ),

@@ -243,11 +243,35 @@ def test_routes_are_in_openapi_as_write_routes() -> None:
     assert made["summary"] == "生成往来凭证"
     assert made["operationId"] == "coArapVoucher"
     assert "权限：写" in made["description"]
-    for phrase in ("合并", "ids", "outcome_unknown"):
+    for phrase in ("合并", "ids", "outcome_unknown", "现结 XJ 仅测试账套"):
         assert phrase in made["description"], phrase
     dropped = paths[_DROP]["post"]
     assert dropped["operationId"] == "coArapVoucherDelete"
     assert "已记账" in dropped["description"]
+    assert "现结 XJ 仅测试账套" in dropped["description"]
+
+
+def test_use_engine_validation() -> None:
+    from tests.test_co_dryrun import DryBridge
+
+    dry_fake = DryBridge()
+    ok = _client(dry_fake).post(_PATH, json=_auth(flag="AR", type="ar_receipt", id=5, dry_run=True, use_engine=True))
+    assert ok.status_code == 200, ok.text
+    assert dry_fake.calls[-1][1]["use_engine"] is True and dry_fake.calls[-1][1]["dry_run"] is True
+    fake = FakeBridge()
+    off = _client(fake).post(_PATH, json=_auth(flag="AR", type="ar_receipt", id=5, use_engine=False))
+    assert off.status_code == 200, off.text
+    fake.calls.clear()
+    for bad_body in (
+        _auth(flag="AR", type="ar_receipt", id=5, use_engine=True),
+        _auth(flag="AR", type="ar_receipt", id=5, dry_run=False, use_engine=True),
+        _auth(flag="AR", type="sale_invoice", id=5, dry_run=True, use_engine=True, with_arap_verify=True),
+        _auth(flag="AR", type="sale_invoice", id=5, dry_run=True, use_engine=True, income_accounts={"101": "600101"}),
+        _auth(flag="AR", type="ar_receipt", id=5, dry_run=True, use_engine="yes"),
+    ):
+        denied = _client(fake).post(_PATH, json=bad_body)
+        assert denied.status_code in (400, 422), (bad_body, denied.text)
+    assert fake.calls == []
 
 
 def test_voucher_forwards_fixed_no_for_apply_and_dry_run() -> None:

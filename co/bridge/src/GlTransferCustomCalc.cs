@@ -14,7 +14,7 @@ namespace U8Co
         // 科目只核算一种辅助项时返回它在 GlTransferBal.AuxCols 里的下标（个人往来是人员，部门随人员）；没有 -1，多种 -2。
         internal static int Kind(GlTransferCodes codes, string code)
         {
-            bool[] dims = codes.Dims(code);
+            bool[] dims = codes.Required(code);
             int[] marks = new int[] { dims[1] ? 1 : (dims[0] ? 0 : -1), dims[2] ? 2 : -1, dims[3] ? 3 : -1, dims[5] ? 5 : -1 };
             int kind = -1;
             foreach (int mark in marks)
@@ -78,18 +78,24 @@ namespace U8Co
             {
                 aux[kind] = from.Aux;
             }
-            bool[] dims = codes.Dims(row.Code);
+            return MissingLineAux(codes.Required(row.Code), aux) ? null : aux;
+        }
+
+        static bool MissingLineAux(bool[] req, string[] aux)
+        {
             // 部门可由人员带出、项目大类可由科目带出（GlCheck.Aux），这两列不要求。
-            int[] need = new int[] { dims[1] ? 1 : 0, 2, 3, 5 };
-            foreach (int k in need)
+            for (int k = 0; k < req.Length; k++)
             {
-                bool wanted = k == 0 ? dims[0] : dims[k];
-                if (wanted && aux[k].Length == 0)
+                if (k == 4 || (k == 0 && req[1]))
                 {
-                    return null;
+                    continue;
+                }
+                if (req[k] && aux[k].Length == 0)
+                {
+                    return true;
                 }
             }
-            return aux;
+            return false;
         }
 
         // 公式里唯一一个带辅助项的 QM；没有或多于一个时 null。

@@ -101,6 +101,12 @@ namespace U8Co
         // 自己提交的组件调用之前调用：预演时停在这里（validate 模式），抛 DryRunDone；不是预演时什么也不做。
         public static void Stop(WorkContext ctx, string what)
         {
+            Stop(ctx, what, null);
+        }
+
+        // 同上，允许调用方提供更准确的预演说明（如 U8 制单引擎已生成分录并消耗外部业务号，只停在凭证导入之前）。
+        public static void Stop(WorkContext ctx, string what, string message)
+        {
             DryRunState s = _cur;
             if (s == null || Compose.Active)
             {
@@ -111,7 +117,7 @@ namespace U8Co
                 throw s.Final;
             }
             s.Detail["stopped_before"] = what ?? "";
-            DryRunDone done = new DryRunDone(DryRunModes.Validate, DryRunRun.ValidateBody(s, ctx ?? s.Ctx));
+            DryRunDone done = new DryRunDone(DryRunModes.Validate, DryRunRun.ValidateBody(s, ctx ?? s.Ctx, message));
             s.Final = done;
             throw done;
         }

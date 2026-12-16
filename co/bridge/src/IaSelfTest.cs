@@ -18,6 +18,7 @@ namespace U8Co
             CheckLongWait();
             CheckCounts();
             CheckWiring();
+            IaU8SelfTest.Run();
         }
 
         static void CheckParse()

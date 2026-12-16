@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from co.e2e.casespec.arap_proc_sql import _HOME
 
+NULL_MARK = "__NULL__"
+
 
 def _esc(text: str) -> str:
     return text.replace("'", "''")
@@ -108,15 +110,17 @@ def closed_9p_sql(flag: str, year: int) -> str:
 
 def acc_opt_sql(sys_id: str, name: str) -> str:
     return (
-        "SET NOCOUNT ON;\nSELECT TOP 1 N'ROW:' + LTRIM(RTRIM(ISNULL(cValue,N''))) AS v FROM dbo.AccInformation "
+        f"SET NOCOUNT ON;\nSELECT TOP 1 N'ROW:' + CASE WHEN cValue IS NULL THEN N'{NULL_MARK}' "
+        "ELSE LTRIM(RTRIM(cValue)) END AS v FROM dbo.AccInformation "
         f"WHERE cSysID=N'{_esc(sys_id)}' AND cName=N'{_esc(name)}';\n"
     )
 
 
-def set_acc_opt_sql(sys_id: str, name: str, value: str) -> str:
+def set_acc_opt_sql(sys_id: str, name: str, value: str | None) -> str:
+    val = "NULL" if value is None or value == NULL_MARK else f"N'{_esc(value)}'"
     return (
         "SET NOCOUNT ON;\n"
-        f"UPDATE dbo.AccInformation SET cValue=N'{_esc(value)}' "
+        f"UPDATE dbo.AccInformation SET cValue={val} "
         f"WHERE cSysID=N'{_esc(sys_id)}' AND cName=N'{_esc(name)}';\n"
         "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
     )
@@ -184,7 +188,8 @@ def pick_multiline_inv_sql(today: str) -> str:
         "FROM o1 GROUP BY t, c, dw HAVING SUM(v)>0 AND MAX(CASE WHEN l>0 AND v>0 THEN l ELSE 0 END)>0 AND SUM(orig_cnt)>=2) "
         "SELECT TOP 1 N'ROW:' + CONVERT(varchar(20), h.SBVID) + N'|' + RTRIM(h.cCusCode) + N'|' + "
         "CONVERT(varchar(20), o.a1) + N'|' + CONVERT(varchar(20), o.a2) + N'|' + "
-        "RTRIM(ISNULL(d1.cDeptCode,N'')) + N'|' + RTRIM(ISNULL(d2.cDeptCode,N'')) AS v "
+        f"CASE WHEN d1.cDeptCode IS NULL THEN N'{NULL_MARK}' ELSE RTRIM(d1.cDeptCode) END + N'|' + "
+        f"CASE WHEN d2.cDeptCode IS NULL THEN N'{NULL_MARK}' ELSE RTRIM(d2.cDeptCode) END AS v "
         "FROM o INNER JOIN SaleBillVouch h ON h.cVouchType=o.t AND h.cSBVCode=o.c AND h.cCusCode=o.dw "
         "INNER JOIN Ar_Detail d1 ON d1.Auto_ID=o.a1 INNER JOIN Ar_Detail d2 ON d2.Auto_ID=o.a2 "
         "WHERE LTRIM(RTRIM(ISNULL(h.cVerifier,N'')))<>N'' AND ISNULL(h.iswfcontrolled,0)=0 "
@@ -193,11 +198,37 @@ def pick_multiline_inv_sql(today: str) -> str:
     )
 
 
-def set_detail_dept_sql(auto_id: int, dept: str) -> str:
-    val = "NULL" if dept == "" else f"N'{_esc(dept)}'"
+def pick_uniform_sale_inv_sql(today: str) -> str:
+    """挑一张各原始往来行部门一致且非空、余额 >= 1 的已审本币销售发票。"""
+    day = _esc(today)
     return (
         "SET NOCOUNT ON;\n"
-        f"UPDATE Ar_Detail SET cDeptCode={val} WHERE Auto_ID={int(auto_id)};\n"
+        "WITH o1 AS ("
+        "SELECT d.cCoVouchType AS t, d.cCoVouchID AS c, d.cDwCode AS dw, ISNULL(d.iBVid,0) AS l, "
+        "SUM(ISNULL(d.iDAmount_f,0)-ISNULL(d.iCAmount_f,0)) AS v, "
+        "MIN(CASE WHEN d.cProcStyle=d.cVouchType THEN LTRIM(RTRIM(ISNULL(d.cDeptCode,N''))) END) AS dep_min, "
+        "MAX(CASE WHEN d.cProcStyle=d.cVouchType THEN LTRIM(RTRIM(ISNULL(d.cDeptCode,N''))) END) AS dep_max "
+        "FROM Ar_Detail d WHERE d.cFlag=N'AR' AND d.iFlag<3 AND d.cCoVouchType IN (N'26',N'27') "
+        "GROUP BY d.cCoVouchType, d.cCoVouchID, d.cDwCode, ISNULL(d.iBVid,0)), "
+        "o AS ("
+        "SELECT t, c, dw, SUM(v) AS bal, MAX(CASE WHEN l>0 AND v>0 THEN l ELSE 0 END) AS lp, "
+        "ISNULL(MIN(dep_min),N'') AS dmin, ISNULL(MAX(dep_max),N'') AS dmax "
+        "FROM o1 GROUP BY t, c, dw HAVING SUM(v)>=1 AND MAX(CASE WHEN l>0 AND v>0 THEN l ELSE 0 END)>0 "
+        "AND ISNULL(MIN(dep_min),N'')=ISNULL(MAX(dep_max),N'') AND ISNULL(MAX(dep_max),N'')<>N'') "
+        "SELECT TOP 1 N'ROW:' + CONVERT(varchar(20), h.SBVID) + N'|' + RTRIM(h.cCusCode) + N'|' + o.dmax AS v "
+        "FROM o INNER JOIN SaleBillVouch h ON h.cVouchType=o.t AND h.cSBVCode=o.c AND h.cCusCode=o.dw "
+        "WHERE LTRIM(RTRIM(ISNULL(h.cVerifier,N'')))<>N'' AND ISNULL(h.iswfcontrolled,0)=0 "
+        f"AND ISNULL(h.cexch_name,N'') IN (N'',{_HOME}) AND ISNULL(h.iExchRate,1)=1 "
+        f"AND h.dDate<=CAST(CONVERT(date, N'{day}', 23) AS datetime) ORDER BY h.SBVID DESC;\n"
+    )
+
+
+def set_detail_dept_sql(flag: str, auto_id: int, dept: str | None) -> str:
+    tbl = "Ap_Detail" if flag == "AP" else "Ar_Detail"
+    val = "NULL" if dept is None or dept == NULL_MARK else f"N'{_esc(dept)}'"
+    return (
+        "SET NOCOUNT ON;\n"
+        f"UPDATE {tbl} SET cDeptCode={val} WHERE Auto_ID={int(auto_id)};\n"
         "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
     )
 

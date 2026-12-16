@@ -57,6 +57,7 @@ GET meta
 | `field_refs` | 写字段名（小写）到档案类型的映射，例如 `ccuscode` → `customer`、`cinvcode` → `inventory`、`cwhcode` / `cowhcode` / `ciwhcode` → `warehouse`。用于把名称解析成编码时选档案 |
 | `gl_field_refs` | 总账分录键到档案类型：`account` → `account`、`dept` → `department`、`person` → `person`、`customer` → `customer`、`supplier` → `vendor`、`item` → `project`、`settle` → `settle_style`、`currency` → `currency`、`sign` → `voucher_sign` |
 | `dry_run_routes` | 单据路由以外的写路由的预演模式，例如 `{"gl/vouchers/create": "validate", "archives/create": {"project": "rollback", "*": "validate"}, "arap/writeoff": "rollback"}`；值是模式名，或按档案类型分的对象（`*` 为其余类型）。不在表里的路由不支持预演，见 [写入](../../guide/writes.md#dry-run) |
+| `dry_run_routes_notes` | 依赖账套选项的预演模式补充说明（类似 `field_refs_notes`），例如说明按仓库核算、全月平均法等常规设置以外的 `ia/post`、`ia/period_end`、`periods/close` 运行时返回 `validate` |
 | `features` | 运行时自检结果（例如 COM 签名自检 `signatures`），可能随时变化，不计入 `revision` |
 
 ### archives 每项 {#meta-archives}

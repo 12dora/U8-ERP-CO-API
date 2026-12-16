@@ -72,6 +72,7 @@ CA_ManCt
 CA_OnPCE
 CA_OnPQu
 CA_TimSt
+ca_tmpresult2
 Caq_CoBase
 Caq_CoReal
 Caq_UnitAmo
@@ -158,6 +159,7 @@ hy_dz_scdd_moallocate
 IA_AccountLoad
 IA_AccountLoadDispatch
 IA_AccountLoadSale
+IA_AutoAccountVouch
 ia_cancelkeep
 IA_Close
 IA_DecReady
@@ -204,6 +206,8 @@ ia_sp_SetVoucherAccounter
 ia_sp_UpdateVoucherCost
 IA_SP_WriteUnAccountVouchForSA
 IA_SP_WriteUnAccountVouchForST
+IA_SP_WriteUnAccountVouchForST32
+IA_ST_UnAccountVouch
 IA_ST_UnAccountVouch01
 IA_ST_UnAccountVouch08
 IA_ST_UnAccountVouch09
@@ -229,6 +233,7 @@ InvPosition
 InvPositionSum
 JustInVouch
 JustInVouchs
+justinvouchsIA870
 KCOtherInB
 KCOtherInH
 KCOtherOutB
@@ -363,6 +368,7 @@ SaleBillVouch
 SaleBillVouch_extradefine
 SaleBillVouchs
 SaleBillVouchs_extradefine
+SaleBillVouchsIA870
 SaleBillVouchZT
 SaleOrderQ
 SaleOrderSQ
@@ -433,6 +439,7 @@ Usp_MO_Close
 Usp_MO_UnClose
 v_aa_hr_hi_person
 v_BOM_BomParent
+V_IA_rdrecords
 v_mom_docparameter
 V_ST_SNRdrecord01
 V_ST_SNRdrecord08

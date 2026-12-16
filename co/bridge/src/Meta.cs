@@ -98,6 +98,7 @@ namespace U8Co
             d["gl_field_refs"] = MetaRefs.GlFieldRefs();
             d["field_refs_notes"] = MetaRefs.Notes();
             d["dry_run_routes"] = MetaDryRun.Routes();
+            d["dry_run_routes_notes"] = MetaDryRun.Notes();
             d["complete"] = complete;
             return d;
         }

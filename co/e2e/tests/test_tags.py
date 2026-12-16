@@ -209,6 +209,11 @@ class CatalogTagTest(unittest.TestCase):
                 "wp-same-month",
                 "wp-tier2-still-test-only",
                 "wp-quota-minute",
+                # 非五项核算设置存货核算 U8 组件：临时改仓库计价方式并操作整月存货核算状态。
+                "ia-post-u8-engine-moving",
+                "ia-post-u8-engine-fifo",
+                "ia-close-u8-engine",
+                "ia-undo-non5-refused",
                 "ia-post-period-end-live",
                 "periods-unclose-reclose",
                 # 存货核算制单一整轮：记账、制单、取消制单、恢复记账，改整月存货核算状态。

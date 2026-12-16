@@ -23,6 +23,7 @@ from co.e2e.casespec.arap_edit_more_sql import (
     flip_bill_red_sql,
     masters_sql,
     pick_multiline_inv_sql,
+    pick_uniform_sale_inv_sql,
     set_acc_opt_sql,
     set_detail_dept_sql,
     stamp_9p_contract_sql,
@@ -98,7 +99,7 @@ def _undo_doc(env: Env, kind: str, doc_id: int, verified: bool = False) -> Undo:
 def _undo_opt(env: Env, spec: CaseSpec, sys_id: str, name: str, old_val: str) -> Undo:
     def _do() -> str:
         n = rowcount(env, spec, set_acc_opt_sql(sys_id, name, old_val))
-        return "" if n >= 1 else f"恢复 {sys_id}.{name}={old_val} 影响 {n} 行"
+        return "" if n == 1 else f"恢复 {sys_id}.{name}={old_val} 影响 {n} 行"
 
     return _do
 
@@ -143,10 +144,12 @@ def _run_guarded(undos: list[tuple[str, Undo]], body) -> tuple[str, str]:
     return with_restore(body, (("清理", lambda: _drain(undos)),))
 
 
-def _undo_detail_dept(env: Env, spec: CaseSpec, auto_id: int, old_dept: str) -> Undo:
+def _undo_detail_dept(env: Env, spec: CaseSpec, flag: str, auto_id: int, old_dept: str) -> Undo:
+    tbl = "Ap_Detail" if flag == "AP" else "Ar_Detail"
+
     def _do() -> str:
-        rowcount(env, spec, set_detail_dept_sql(auto_id, old_dept))
-        return ""
+        n = rowcount(env, spec, set_detail_dept_sql(flag, auto_id, old_dept))
+        return "" if n == 1 else f"恢复 {tbl}({auto_id}).cDeptCode 影响 {n} 行"
 
     return _do
 
@@ -322,10 +325,10 @@ def _check_r_diff(env: Env, spec: CaseSpec, undos: list[tuple[str, Undo]], m: _M
     b_inv, _ = _mk_bill(env, m, cus, 50.0, dep=m.dep1)
     undos.insert(0, ("删多行检查应收单", _undo_doc(env, "ar_bill", b_inv, verified=True)))
     ok(env, _VERIFY, {"type": "ar_bill", "id": b_inv, "action": "verify"}, "审核多行检查应收单")
-    undos.insert(0, ("恢复发票行1部门", _undo_detail_dept(env, spec, a1, old1)))
-    undos.insert(0, ("恢复发票行2部门", _undo_detail_dept(env, spec, a2, old2)))
-    _check(rowcount(env, spec, set_detail_dept_sql(a1, m.dep1)) == 1, "改发票行1部门失败")
-    _check(rowcount(env, spec, set_detail_dept_sql(a2, m.dep2)) == 1, "改发票行2部门失败")
+    undos.insert(0, ("恢复发票行1部门", _undo_detail_dept(env, spec, "AR", a1, old1)))
+    undos.insert(0, ("恢复发票行2部门", _undo_detail_dept(env, spec, "AR", a2, old2)))
+    _check(rowcount(env, spec, set_detail_dept_sql("AR", a1, m.dep1)) == 1, "改发票行1部门失败")
+    _check(rowcount(env, spec, set_detail_dept_sql("AR", a2, m.dep2)) == 1, "改发票行2部门失败")
     refused(
         env,
         _HX,
@@ -349,8 +352,36 @@ def _check_r_diff(env: Env, spec: CaseSpec, undos: list[tuple[str, Undo]], m: _M
     sk = auto.get("skipped") or []
     _check(len(plan) == 1 and plan[0]["targets"][0]["id"] == b_inv, f"正常单据仍应配对 {b_inv}: {auto}")
     _check(any(s.get("side") == "target" and s.get("id") == sbvid for s in sk), f"多行冲突发票应记入 skipped: {auto}")
-    _check(rowcount(env, spec, set_detail_dept_sql(a1, old1)) == 1, "恢复发票行1部门失败")
-    _check(rowcount(env, spec, set_detail_dept_sql(a2, old2)) == 1, "恢复发票行2部门失败")
+    _check(rowcount(env, spec, set_detail_dept_sql("AR", a1, old1)) == 1, "恢复发票行1部门失败")
+    _check(rowcount(env, spec, set_detail_dept_sql("AR", a2, old2)) == 1, "恢复发票行2部门失败")
+
+
+def _check_ar_sale_inv_positive(env: Env, spec: CaseSpec, undos: list[tuple[str, Undo]], m: _Masters) -> str | None:
+    inv = row(env, spec, pick_uniform_sale_inv_sql(env.today))
+    if len(inv) < 3 or inv[0] == "":
+        return None
+    sbvid, cus, dep = int(inv[0]), inv[1], inv[2]
+    rid, _ = _new_doc(
+        env, "ar_receipt",
+        {"cDwCode": cus, "cSSCode": m.ss, "cCode": m.bank_rmb, "cDigest": "规则核销发票正向测试", "cDeptCode": dep},
+        [{"cKm": m.ar_rmb, "iAmt": 50.0, "cDepCode": dep}],
+    )
+    undos.insert(0, (f"删发票正向收款单{rid}", _undo_doc(env, "ar_receipt", rid, verified=True)))
+    ok(env, _VERIFY, {"type": "ar_receipt", "id": rid, "action": "verify"}, "审核发票正向收款单")
+    ask = {
+        "flag": "AR", "partner": cus, "receipt": {"type": "ar_receipt", "id": rid},
+        "targets": [{"type": "sale_invoice", "id": sbvid}], "max_amount": 1.0,
+    }
+    dry = ok(env, _HXA, dict(ask, dry_run=True), "iHxRule=1 销售发票自动核销试算")
+    plan = dry.get("plan") or []
+    _check(len(plan) == 1 and plan[0]["targets"][0]["id"] == sbvid, f"应匹配销售发票 {sbvid}: {dry}")
+    res = ok(env, _HXA, ask, "iHxRule=1 销售发票自动核销执行")
+    cno = str((res.get("batches") or [{}])[0].get("cancel_no") or "")
+    undos.insert(0, ("取消销售发票自动核销", _undo_hx(env, "AR", cno)))
+    _check(cno.startswith("HXAR") and row(env, spec, close_snap_sql(rid))[6] == "49.00", f"销售发票核销回读不符: {res}")
+    ok(env, _HXC, {"flag": "AR", "cancel_no": cno}, "取消销售发票自动核销")
+    _check(row(env, spec, close_snap_sql(rid))[6] == "50.00", "销售发票取消核销后收款单余额应还原")
+    return f"销售发票({sbvid})正向({cno})"
 
 
 def _run_auto_rule(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
@@ -381,6 +412,9 @@ def _run_auto_rule(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
             "iHxRule=1 手工核销跨部门应 409 拒绝",
         )
         _check_r_diff(env, spec, undos, m)
+        inv_note = _check_ar_sale_inv_positive(env, spec, undos, m)
+        if inv_note is None:
+            return "N/A", "账套缺少各行部门一致的未核销本币销售发票正向样本"
         ask = {"flag": "AR", "partner": m.cus1, "targets": [{"type": "ar_bill", "id": bid}]}
         dry = ok(env, _HXA, dict(ask, dry_run=True), "iHxRule=1 自动核销试算")
         plan = dry.get("plan") or []
@@ -390,7 +424,7 @@ def _run_auto_rule(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
         undos.insert(0, ("取消自动核销", _undo_hx(env, "AR", cno)))
         _check(row(env, spec, close_snap_sql(r1))[6] == "50.00" and row(env, spec, close_snap_sql(r2))[6] == "0.00", "部门配对余额不符")
         ok(env, _HXC, {"flag": "AR", "cancel_no": cno}, "取消自动核销")
-        return "PASS", f"并账守卫 + 多行 r_diff 拒绝/跳过 + iHxRule=1 手工跨部门拒与自动核销 dep2({cno})"
+        return "PASS", f"并账守卫 + 多行 r_diff 拒绝/跳过 + {inv_note} + iHxRule=1 应收单 dep2({cno})"
 
     return _run_guarded(undos, body)
 

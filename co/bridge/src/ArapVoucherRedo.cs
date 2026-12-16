@@ -121,8 +121,8 @@ namespace U8Co
             GlState.OwnOrAllowed(conn, work.Head, GlState.Operator(ctx));
         }
 
-        // 凭证引用的发票，逐张带锁读、过制单的单据闸门（已审核、本币、蓝字、非现结、登记期间未结账；cPZid 是本凭证的照常读），
-        // 查数据权限。合并的凭证拒绝原因前加「发票 单号：」。
+        // 凭证引用的单据，逐张带锁读、过非引擎单据闸门（已审核、非现结 XJ、登记期间未结账；cPZid 是本凭证的照常读；
+        // 重做仅支持原单原始行 cProcStyle=cVouchType，不支持现结 XJ），查数据权限。合并凭证的拒绝原因前加「单据（id …）：」。
         static List<VoucherDoc> Docs(WorkContext ctx, RedoWork work, PermRule rule, List<int> ids)
         {
             object conn = ctx.Conn;

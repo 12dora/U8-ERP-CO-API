@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 from co.e2e.casespec import arap_gl_edit_sql as q
+from co.e2e.casespec import arap_zd_engine_sql as zq
+from co.e2e.casespec import bad_debt_sql as bq
 from co.e2e.casespec.arap_gl_edit_mixed import body_mixed_sign_sale, run_cloned_mixed_ap, run_cloned_red_sale
 from co.e2e.casespec.gl_transfer import last_day
 from co.e2e.casespec.gl_voucher_sql import GlKey
@@ -175,14 +177,6 @@ def _body_writeoff_9p(run: _Run) -> tuple[str, str]:
     if "|" not in cell:
         return "N/A", "账套挑不到未制单的应收 9P 核销批次"
     cancel_no, _day = cell.split("|", 1)
-    st, dry = run.send(_PROC_VOUCHER, {"flag": "AR", "cancel_nos": [cancel_no], "voucher_date": run.env.today, "dry_run": True})
-    if tier2_refused(st, dry):
-        raise _NotApplicable(f"9P 核销制单只对测试账套开放（403 {dry.get('code')}）")
-    if st != 200 or dry.get("dry_run") is not True:
-        raise _Fail(f"9P 核销制单预演失败：{st} {dry.get('code')} {dry.get('message')}")
-    dry_v = (dry.get("detail") or {}).get("voucher") or {}
-    if dry_v.get("out_sign") != "HX" or dry_v.get("proc_style") != "9P":
-        raise _Fail(f"9P 核销制单预演响应异常：{dry_v.get('out_sign')} / {dry_v.get('proc_style')}")
     _expect_err(
         run,
         _PROC_VOUCHER,
@@ -190,7 +184,29 @@ def _body_writeoff_9p(run: _Run) -> tuple[str, str]:
         (400, "bad_request"),
         "9P 应收批次错送 flag=AP",
     )
-    return "PASS", f"9P 核销批次 {cancel_no} 仅测试账套开放、预演返回 HX/9P，错送 flag 400"
+    orig_opt = run.cell(zq.acc_opt_get_sql("AR", "bHXNeedZd"))
+    req = {"flag": "AR", "cancel_nos": [cancel_no], "voucher_date": run.env.today}
+    pz = ""
+    try:
+        run.cell(zq.acc_opt_set_sql("AR", "bHXNeedZd", "False"))
+        _expect_err(run, _PROC_VOUCHER, {**req, "dry_run": True}, (409, "state_mismatch"), "bHXNeedZd=False 时 9P 预演")
+        run.cell(zq.acc_opt_set_sql("AR", "bHXNeedZd", "True"))
+        dry = run.ok(_PROC_VOUCHER, {**req, "dry_run": True}, "预演 9P 核销制单")
+        dry_v = (dry.get("detail") or {}).get("voucher") or {}
+        if dry.get("dry_run") is not True or dry_v.get("out_sign") != "HX" or dry_v.get("proc_style") != "9P":
+            raise _Fail(f"9P 核销制单预演响应异常：{dry_v.get('out_sign')} / {dry_v.get('proc_style')}")
+        made = run.ok(_PROC_VOUCHER, req, "正式 9P 核销制单")
+        pz = str(made.get("pz_id") or "")
+        rows = run.cells(zq.gl_rows_sql(pz))
+        if len(rows) < 2 or rows[0].split("|")[6] != "HX":
+            raise _Fail(f"9P 核销凭证 {pz} 行数或 coutsign 异常：{rows}")
+        run.ok(_ARAP_DROP, {"flag": "AR", "pz_id": pz}, "取消 9P 核销制单")
+        pz = ""
+        return "PASS", f"9P 核销批次 {cancel_no}：bHXNeedZd=False 409，开启后经引擎制单（{len(rows)} 行 HX）并取消还原"
+    finally:
+        if pz:
+            run.send(_ARAP_DROP, {"flag": "AR", "pz_id": pz})
+        run.cell(zq.acc_opt_set_sql("AR", "bHXNeedZd", orig_opt or "False"))
 
 
 def _body_ap_redo(run: _Run) -> tuple[str, str]:
@@ -221,6 +237,17 @@ def _body_bad_debt_fx_9g(run: _Run) -> tuple[str, str]:
     if "|" not in cell:
         return "N/A", "账套挑不到有余额的外币应收单"
     cus, cur, vtype, vid = cell.split("|", 3)
+    raw = run.cell(bq.para_insert_sql(year))
+    para_id = int(raw) if raw.isdigit() else 0
+    try:
+        return _run_bad_debt_fx_9g(run, cus, cur, vtype, vid)
+    finally:
+        run.settle(len(run.undo))
+        if para_id > 0:
+            run.cell(bq.para_delete_sql(para_id, year))
+
+
+def _run_bad_debt_fx_9g(run: _Run, cus: str, cur: str, vtype: str, vid: str) -> tuple[str, str]:
     req = {"flag": "AR", "action": "occur", "customer": cus, "currency": cur, "lines": [{"type": vtype, "id": vid, "amount": 10.0}]}
     _expect_err(
         run,
@@ -236,13 +263,17 @@ def _body_bad_debt_fx_9g(run: _Run) -> tuple[str, str]:
     cno = str(occ.get("cancel_no") or "")
     run.undo.append((_PROC_CANCEL, {"flag": "AR", "cancel_no": cno}, "取消外币坏账发生"))
     pv_req = {"flag": "AR", "cancel_nos": [cno], "voucher_date": run.env.today}
-    refused_dry = _expect_err(run, _PROC_VOUCHER, {**pv_req, "dry_run": True}, (409, "state_mismatch"), "外币坏账 9G 制单预演")
-    refused_live = _expect_err(run, _PROC_VOUCHER, pv_req, (409, "state_mismatch"), "外币坏账 9G 制单")
-    for label, err in (("预演", refused_dry), ("正式", refused_live)):
-        if "未取得 U8 样本，暂不放开" not in str(err.get("message") or ""):
-            raise _Fail(f"外币坏账 9G 制单{label}拒绝消息不符：{err.get('message')}")
-    run.settle(1)
-    return "PASS", f"外币应收单 {vid}（{cur}）超额 409、预演、9G 发生 {cno} → 外币制单预演与正式均 409 拒绝 → 取消成功"
+    dry_pv = run.ok(_PROC_VOUCHER, {**pv_req, "dry_run": True}, "预演外币坏账 9G 制单")
+    if dry_pv.get("dry_run") is not True:
+        raise _Fail("外币坏账 9G 制单预演未返回 dry_run=true")
+    made = run.ok(_PROC_VOUCHER, pv_req, "正式外币坏账 9G 制单")
+    pz = str(made.get("pz_id") or "")
+    run.undo.append((_ARAP_DROP, {"flag": "AR", "pz_id": pz}, "取消外币坏账 9G 制单"))
+    rows = run.cells(zq.gl_rows_sql(pz))
+    if len(rows) != 2 or rows[0].split("|")[4] != "" or rows[1].split("|")[4] != cur:
+        raise _Fail(f"外币坏账 9G 凭证 {pz} 外币列规范化异常：{rows}")
+    run.settle(2)
+    return "PASS", f"外币应收单 {vid}（{cur}）9G 发生 {cno} → 经引擎制单 {pz}（本币/外币行规范）→ 取消制单并取消坏账成功"
 
 
 def _body_gl_reverse_partial(run: _Run) -> tuple[str, str]:
@@ -323,9 +354,9 @@ def arap_gl_edit_cases() -> list[CaseSpec]:
         _case("gl-voucher-update-arap", "AR/AP 来源凭证经 gl/vouchers/update 原地修改、锁定拒绝与回写核对", "gl_voucher_update_arap", ("gl",), (_GL_LOAD, _GL_UPDATE)),
         _case("arap-voucher-fx-red", "外币、红字销售发票与混行采购发票预演、制单、原日期还原及混合类型参数拒绝", "arap_voucher_fx_red", ("gl", "new:gl:转", "w:sale_invoice", "w:purchase_invoice"), (_ARAP_VOUCHER, _ARAP_DROP)),
         _case("arap-voucher-mixed-sign", "正负混行销售发票（同存货与不同存货净零）预演、应收审核、制单比对与回滚", "arap_voucher_mixed_sign", ("gl", "new:gl:转", "w:sale_invoice"), (_VERIFY, _ARAP_VOUCHER, _ARAP_DROP, _ARAP_REDO)),
-        _case("arap-voucher-writeoff-9p", "9P 核销批次处理制单仅测试账套预演（HX）与参数拒绝", "arap_voucher_writeoff_9p", ("gl",), (_PROC_VOUCHER,)),
+        _case("arap-voucher-writeoff-9p", "9P 核销批次处理制单（bHXNeedZd 开关、HX 正式制单与取消还原）", "arap_voucher_writeoff_9p", ("gl", "new:gl:转"), (_PROC_VOUCHER, _ARAP_DROP)),
         _case("arap-voucher-redo-ap", "AP 采购发票凭证预演、过期 hash 拒绝与原号重做", "arap_voucher_redo_ap", ("gl", "w:purchase_invoice"), (_ARAP_REDO,)),
-        _case("bad-debt-fx-9g", "外币坏账发生 9G 超额拒绝、预演、发生与外币制单 409 拒绝", "bad_debt_fx_9g", ("gl", "new:gl:转"), (_BAD_DEBT, _PROC_VOUCHER, _PROC_CANCEL)),
+        _case("bad-debt-fx-9g", "外币坏账发生 9G 超额拒绝、预演、发生、引擎制单与取消还原", "bad_debt_fx_9g", ("gl", "new:gl:转"), (_BAD_DEBT, _PROC_VOUCHER, _ARAP_DROP, _PROC_CANCEL)),
         _case("gl-reverse-partial-repeat", "总账部分红字冲销超额拒绝、预演与 allow_repeat 多次冲销", "gl_reverse_partial_repeat", ("gl", "new:gl:转"), (_GL_REVERSE, _GL_VOID, _GL_DELETE)),
         _case("gl-transfer-fx-repeat", "总账汇兑损益结转 allow_repeat 重复结转拒绝与预演", "gl_transfer_fx_repeat", ("gl",), (_GL_FX,)),
     ]

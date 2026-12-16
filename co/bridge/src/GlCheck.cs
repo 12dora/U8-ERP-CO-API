@@ -127,22 +127,21 @@ namespace U8Co
             }
         }
 
-        static void Aux(object conn, GlLine line, Dictionary<string, object> acct, string at)
+        internal static void Aux(object conn, GlLine line, Dictionary<string, object> acct, string at)
         {
             string name = at + "科目 " + line.Account;
-            bool person = GlSql.Bit(acct, "bperson");
-            if (person && line.Dept.Length == 0 && line.Person.Length > 0)
+            bool[] req = GlTransferCodes.Required(acct);
+            if (req[1] && line.Dept.Length == 0 && line.Person.Length > 0)
             {
                 line.Dept = PersonDept(conn, line.Person, at);
             }
-            Want(GlSql.Bit(acct, "bdept") || person, line.Dept, "部门 dept", name);
-            Want(person, line.Person, "人员 person", name);
-            Want(GlSql.Bit(acct, "bcus"), line.Customer, "客户 customer", name);
-            Want(GlSql.Bit(acct, "bsup"), line.Supplier, "供应商 supplier", name);
-            bool item = GlSql.Bit(acct, "bitem");
-            Want(item, line.Item, "项目 item", name);
+            Want(req[0], line.Dept, "部门 dept", name);
+            Want(req[1], line.Person, "人员 person", name);
+            Want(req[2], line.Customer, "客户 customer", name);
+            Want(req[3], line.Supplier, "供应商 supplier", name);
+            Want(req[5], line.Item, "项目 item", name);
             string cls = GlSql.Col(acct, "cass_item");
-            if (!item)
+            if (!req[4])
             {
                 Want(false, line.ItemClass, "项目大类 item_class", name);
                 return;

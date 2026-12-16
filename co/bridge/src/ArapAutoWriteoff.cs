@@ -20,7 +20,6 @@ namespace U8Co
             PermRule rule = PermRegistry.ForKey(PermRegistry.WriteoffAutoKey(ask.Flag));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
             DateTime day = ArapWriteoff.Day(ctx.Item.Date);
-            AutoWriteoffSql.RefuseAutoOption(ctx.Conn, ask.Flag);
             int ruleMask = AutoWriteoffSql.RuleMask(ctx.Conn, ask.Flag);
             List<AutoSkip> skipped = new List<AutoSkip>();
             List<AutoBatch> batches = ArapAutoWriteoffPlan.Build(ctx.Conn, ask, ruleMask, skipped);

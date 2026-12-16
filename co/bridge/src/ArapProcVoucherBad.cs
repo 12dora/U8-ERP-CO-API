@@ -198,13 +198,12 @@ namespace U8Co
             Dictionary<string, object> para = style == "9F" ? Rows.One(conn, ByNoSql, new object[] { row.CancelNo })
                 : Rows.One(conn, ByYearSql, new object[] { row.RegYear });
             Need(para != null, "未设置 " + row.RegYear.ToString(CultureInfo.InvariantCulture) + " 年坏账准备参数（应收款管理 › 设置 › 坏账准备）");
+            if (style != "9F" && (CoRows.Col(para, "st").Trim() == "4" || AccOption.Int(conn, "AR", "iBadAccDeal", 0) == 4))
+            {
+                Need(false, "坏账处理方式已变为直接转销法（iJtStyle=4），请重新提交制单");
+            }
             string hz = CoRows.Col(para, "hz");
             string dy = CoRows.Col(para, "dy");
-            if (style != "9F" && CoRows.Col(para, "st") == "4")
-            {
-                Need(dy.Length > 0, "直接转销法（Ar_BadPara.iJtStyle = 4）未设置对方科目 cDyCode");
-                Need(false, "直接转销法（Ar_BadPara.iJtStyle = 4）坏账发生 / 收回制单未取得 U8 样本，暂不开放，请在 U8 客户端制单");
-            }
             acct = new string[] { hz, dy };
             Need(acct[0].Length > 0, "坏账准备参数里没有设置坏账准备科目");
             Need(style != "9F" || acct[1].Length > 0, "坏账准备参数里没有设置对方科目");

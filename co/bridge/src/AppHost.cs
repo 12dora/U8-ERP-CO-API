@@ -105,6 +105,8 @@ namespace U8Co
             _http.Start();
             // 兼容性自检（含 COM 签名自检）：后台线程，启动时一轮、之后按 compatIntervalMinutes，不阻塞启动
             CompatWorker.Start(cfg);
+            // U8 制单引擎启动清扫：清理上次异常退出遗留的桥自有 LockVouch（U8CO_*）与 tempdb..U8CO_TmpZD* 孤儿表
+            ArapZdSweep.Start(cfg);
             ClearStartupError();
         }
 

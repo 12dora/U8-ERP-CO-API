@@ -57,7 +57,7 @@ KNOWN_CONCAT_SITES = {
     # 库存单据读取：视图名来自 VoucherKind 常量。
     "StockDomLoad.cs": 2,
     "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 8,
-    "ArapEdit.cs": 4, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 3,
+    "ArapEdit.cs": 4, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 4,
     "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,
     "ArapVoucherBack.cs": 7, "ArapVoucherDoc.cs": 1, "ArapVoucherDrop.cs": 2, "ArapVoucherNo.cs": 1,
     "ArapWriteoffSql.cs": 8, "ArcCusAddrRefs.cs": 1, "ArcCusRefs.cs": 1, "ArcExch.cs": 1, "ArcFa.cs": 1,
@@ -68,6 +68,8 @@ KNOWN_CONCAT_SITES = {
     "GlUnpostSql.cs": 5,
     # 关闭 / 打开：表头、表体表名来自 Kinds 登记表（kind.HeadTable / BodyTable），经 CoRows.Ident 校验。
     "VoucherClose.cs": 3,
+    # U8 制单引擎：往来明细 / 发票明细表名为常量或应收应付二选一；暂存表名由桥按本实例标签生成或经白名单正则校验（ArapZdNorm.IsValidWbTable / IsValidTmpTable）；LockVouch 前缀为本桥账套库名。
+    "ArapZdBack.cs": 11, "ArapZdDocsRoute.cs": 1, "ArapZdEngine.cs": 4, "ArapZdSweep.cs": 1,
     # 幂等台账查单据是否还在（IdemLedgerSql.DocExists）：表名、主键列来自 Kinds 登记表（kind.HeadTable / IdColumn），经 CoRows.Ident 校验。
     "IdemLedgerSql.cs": 1,
     # 跨月检查按主键读表头日期（DocMonthDates.ById）：表名、日期列、主键列来自 ListKinds 的常量行。

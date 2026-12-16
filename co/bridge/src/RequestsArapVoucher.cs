@@ -64,6 +64,10 @@ namespace U8Co
             {
                 throw BridgeException.BadField(ArapVoucherPreAudit.Field, "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）");
             }
+            if (ask.UseEngine && !item.DryRun)
+            {
+                throw BridgeException.BadField(ArapVoucherReq.UseEngineField, "use_engine 只能和 dry_run 一起用（对照 U8 制单引擎预演分录）");
+            }
             if (ask.Merge)
             {
                 List<string> ids = new List<string>();

@@ -81,7 +81,51 @@ namespace U8Co
             return ex;
         }
 
-        // U8 组件已自行提交（SalePins、StockCall.AfterCheck 判定，之后都报 504）：单据已在库里，记 nonatomic（尽力，失败记审计）。
+        // 原子路由在运行时改走 U8 自行提交组件（如非五项存货核算）：调用组件前补写 claimed 行并转为非原子；
+        // 撞上封存 409 key_fenced、台账不可用 503 ledger_unavailable（均在调用组件之前拒绝）。
+        public static void ClaimSelfCommit(object conn)
+        {
+            IdemMarkState s = _cur;
+            if (s == null || s.Wrote || DryRun.Active || Compose.Active)
+            {
+                return;
+            }
+            s.Atomic = false;
+            if (!s.Claimed && !s.HadRow)
+            {
+                s.Claimed = PutClaim(conn, s) == ClaimedState;
+            }
+        }
+
+        static string PutClaim(object conn, IdemMarkState s)
+        {
+            try
+            {
+                string got = IdemLedger.Store.Put(conn, Row(s, ClaimedState));
+                if (got == Fenced)
+                {
+                    throw FencedError();
+                }
+                return got;
+            }
+            catch (BridgeException ex)
+            {
+                if (ex.Code == "key_fenced")
+                {
+                    throw;
+                }
+                Note(s, "idem_ledger_unavailable", ex);
+                throw Unavailable();
+            }
+            catch (Exception ex)
+            {
+                Note(s, "idem_ledger_unavailable", ex);
+                throw Unavailable();
+            }
+        }
+
+        // U8 组件已自行提交（SalePins、StockCall.AfterCheck 判定，之后都报 504；或非五项存货核算组件成功后升级 nonatomic）：
+        // 单据已在库里，记 nonatomic（尽力，失败记审计）。
         // 组合事务激活期间某步骤自行结束事务时整笔结果无法判定为全部已写，改为 ClaimLost（claimed / indeterminate）。
         public static void SelfCommitted(object conn)
         {

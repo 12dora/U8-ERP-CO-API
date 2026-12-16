@@ -220,7 +220,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | 范围 | 路由 |
 | --- | --- |
 | 整条路由 | `openings/post`、`openings/arap`、`periods/close`、`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`、`arap/exchange_gain`、`arap/exchange_gain/cancel`、`arap/bad_debt`、`gl/vouchers/unpost`、`gl/transfer/pnl`、`gl/transfer/custom`、`gl/transfer/fx`、`gl/vouchers/compact`、`gl/options` |
-| 部分操作 | 应付票据：`notes/create`、`notes/delete`（生成付款单）、`notes/process`（结算、退回）。<br>`arap/process/cancel` 取消坏账、应付票据处理，`arap/process/voucher` 给汇兑损益、坏账、核销（`9P`）、应付票据处理制单<br>`arap/voucher/delete` 删汇兑损益、坏账、应付票据处理生成的凭证。<br>`stock_opening`（库存期初结存单）的新增、修改、审核、删除。<br>`production_order`（生产订单）的修改只有带 `allocations`（替代料）或 `components`（子件增删改）的部分，不带的修改是常规写入 |
+| 部分操作 | 应付票据：`notes/create`、`notes/delete`（生成付款单）、`notes/process`（结算、退回）。<br>`arap/process/cancel` 取消坏账、应付票据处理，`arap/process/voucher` 给汇兑损益、坏账、应付票据处理制单（核销 `9P` 经 U8 制单引擎升为第一级写入，不在此列）。<br>`arap/voucher` 现结发票（`XJ`）制单。<br>`arap/voucher/delete` 删汇兑损益、坏账、应付票据处理和现结发票（`XJ`）生成的凭证。<br>`stock_opening`（库存期初结存单）的新增、修改、审核、删除。<br>`production_order`（生产订单）的修改只有带 `allocations`（替代料）或 `components`（子件增删改）的部分，不带的修改是常规写入 |
 
 采购手工结算是常规写入，不在此列。
 

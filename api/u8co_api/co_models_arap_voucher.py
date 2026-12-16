@@ -41,13 +41,13 @@ ARAP_FLAG = {
 
 VOUCHER_SUMMARY = "生成往来凭证"
 VOUCHER_HELP = (
-    "为已审核的单据（id）生成一张总账凭证，ids 可把同类型 2 到 20 张合并成一张；手工编号账套可用 no 指定该期间和类别下的空闲凭证号。"
-    "支持发票、收付款单、退款单、应收应付单，只做本币；收到 504 outcome_unknown "
+    "为已审核的单据（id）生成一张总账凭证，ids 可把同侧 2 到 20 张单据合并成一张；手工编号账套可用 no 指定该期间和类别下的空闲凭证号。"
+    "支持发票（现结 XJ 仅测试账套）、收付款单、退款单、应收应付单及外币与红字单据；收到 504 outcome_unknown "
     "时先在总账核对，不要直接重试。"
 )
 DELETE_SUMMARY = "取消应收 / 应付制单"
 DELETE_HELP = (
-    "按外部业务号 pz_id 删除应收（应付）制单生成的凭证，并清掉单据上的凭证号；核销等其他处理的凭证不可删。"
+    "按外部业务号 pz_id 删除应收（应付）制单或处理制单（含核销 9P；现结 XJ 仅测试账套）生成的凭证，并清掉单据 / 批次上的凭证号。"
     "凭证已记账、已审核、已出纳签字或期间已结账时 409。"
     "可选 type（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）核对凭证只由该类发票生成并返回 sources；"
     "可选 with_arap_unverify（须同时给 type）在同一事务内连带对全部来源发票执行应收 / 应付弃审（任何拒绝整笔回滚）。"
@@ -203,6 +203,11 @@ class CoArapVoucherIn(CoAuth):
     income_accounts: IncomeAccounts = None
     line_digests: LineDigests = None
     with_arap_verify: StrictBool | None = Field(None, description=VERIFY_FIRST_HELP)
+    use_engine: StrictBool | None = Field(
+        None,
+        description="仅与 dry_run 一起用：强制走 U8 制单引擎（AP_ZD）生成分录以便与常规路径对照"
+        "（不写总账凭证和单据回写，但会消耗一个 Ap_CancelNo 外部业务号并在调用期间短暂写入后清理 LockVouch）。",
+    )
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
@@ -237,6 +242,17 @@ class CoArapVoucherIn(CoAuth):
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
             if not self.dry_run:
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
+        self._check_use_engine()
+
+    def _check_use_engine(self) -> None:
+        if not self.use_engine:
+            return
+        if not self.dry_run:
+            raise FieldValueError("use_engine", "use_engine 只能和 dry_run 一起用（对照 U8 制单引擎预演分录）")
+        if self.with_arap_verify:
+            raise FieldValueError("use_engine", "use_engine 不能和 with_arap_verify 一起用")
+        if self.income_accounts is not None:
+            raise FieldValueError("use_engine", "use_engine 不能和 income_accounts 一起用")
 
     def _merge_refs(self, refs: list[ArapVoucherRef]) -> None:
         if any(ARAP_FLAG[ref.type] != self.flag for ref in refs):

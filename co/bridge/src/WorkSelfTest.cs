@@ -175,9 +175,9 @@ namespace U8Co
             Expect("route mismatch", prod.Route("9N", "BZAR1") == PendGate.NoStyle && prod.Route("9N", "XX1") != null);
             Expect("route other side", prod.Route("9J", "FCYAR1") != null);
             Expect("route test only", prod.Route("9M", "SYRAR1") != null && prod.Route("9G", "HZAR1") != null
-                && prod.Route("9F", "HZAR1") != null && prod.Route("9P", "HXAR1") != null);
-            PendGate arTest = Gate("AR", true, false);
-            Expect("route 9p test", arTest.Route("9P", "HXAR1") == null);
+                && prod.Route("9F", "HZAR1") != null);
+            // 核销 9P 已接入 U8 制单引擎，升为第一级写入（正式账套也可走路由）。
+            Expect("route 9p tier1", prod.Route("9P", "HXAR1") == null);
             PendGate ap = Gate("AP", true, false);
             Expect("route ap notes", ap.Route("9A", "PJJAP1") == null && ap.Route("9E", "PJBAP1") != null);
         }
@@ -202,7 +202,16 @@ namespace U8Co
             PendFact done = Fact("AR", "26");
             done.Pz = "AR0000000000001";
             Expect("bill done", gate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"), done)) != null);
-            Expect("bill cash", gate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"), Fact("AR", "XJ"))) != null);
+            Expect("bill cash prod exact text", gate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"), Fact("AR", "XJ")))
+                == ArapVoucherDoc.CashSettledText);
+            Expect("bill cash xj only prod refused", gate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "XJ")))
+                == ArapVoucherDoc.NoRowsText);
+            PendGate apProd = Gate("AP", false, false);
+            Expect("bill cash xj only ap prod refused", apProd.Bill("purchase_invoice", "P1", 8, Facts(Fact("AP", "XJ")))
+                == ArapVoucherDoc.NoRowsText);
+            PendGate testGate = Gate("AR", true, false);
+            Expect("bill cash test ok", testGate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"), Fact("AR", "XJ"))) == null);
+            Expect("bill cash xj only test ok", testGate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "XJ"))) == null);
             Expect("bill recovered", gate.Bill("ar_receipt", "A1", 7, Facts(Fact("AR", "48"), Fact("AR", "9H"))) != null);
             Expect("bill closed", Gate("AR", false, true).Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"))) != null);
         }
