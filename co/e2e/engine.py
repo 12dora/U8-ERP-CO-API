@@ -24,7 +24,9 @@ from co.e2e.flow import (
 )
 from co.e2e.guard import capture_msgcenter
 from co.e2e.plan import clamp_minutes
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import release_all
+from co.e2e.report import git_sha
 from co.e2e.settings import conf
 from co.e2e.suite import run_suite
 from co.e2e.timing import phase
@@ -59,6 +61,8 @@ def do_pick(ctx: Run) -> None:
 
 def _prep(ctx: Run) -> None:
     prepare_tree(ctx)
+    if not ctx.dry_run:
+        ctx.git_sha = git_sha()
     do_preflight(ctx)
     do_fingerprint(ctx, "before")
     if ctx.dry_run:
@@ -109,11 +113,11 @@ def _wind_down(ctx: Run) -> None:
 
 
 _HELD = (signal.SIGINT, signal.SIGTERM)
-HELD_NOTE = "还原期间收到中断信号，已忽略：还原和报告完成后才退出"
+HELD_NOTE = "关键步骤进行中，已忽略中断信号，完成后退出"
 
 
 def hold_signals(ctx: Run) -> dict:
-    """还原开始到报告写完之前，Ctrl-C / SIGTERM 只记一条警告，不打断：半截还原会把快照和标记留在服务器上。"""
+    """关键步骤期间，Ctrl-C / SIGTERM 只记一条警告，不打断：避免半截还原或发布留下异常状态。"""
 
     def handler(signum, frame) -> None:
         if HELD_NOTE not in ctx.warnings:
@@ -150,6 +154,7 @@ def run(
     watchdog_min: int | None = None,
     opts: Mapping[str, Any] | None = None,
 ) -> int:
+    assert_unprotected(conf())
     signal.signal(signal.SIGTERM, _on_term)
     try:
         ctx = open_run(dry_run)

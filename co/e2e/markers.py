@@ -12,8 +12,12 @@ from co.e2e.settings import conf
 _OWNERS = ("session", "run")
 
 
+def linux_marker_path_in(report_dir: Path | str) -> Path:
+    return Path(report_dir) / "session.json"
+
+
 def linux_marker_path() -> Path:
-    return Path(conf().report_dir) / "session.json"
+    return linux_marker_path_in(conf().report_dir)
 
 
 def refusal_reason(linux_marker: bool, server_marker: bool) -> str:

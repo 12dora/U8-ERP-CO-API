@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **端到端框架正式桥保护、受控发布与调试通道池**：新增 `co.e2e.protect`（凭独立 `release.json` / `U8CO_RELEASE_CONFIG` 拒绝普通回归、分片与调试会话部署或启停正式桥，配置文件存在但不可读时 fail closed）、`co.e2e.release`（仅凭 `co.e2e.multi` 合并 `PASS` 且各通道 `rollback_verified` 为 `true`、桥源码哈希一致的门禁报告部署正式桥，支持 `--dry-run`）、报告构建标识（单通道 `report.json` 与合并报告记录 `git_sha` 和 `bridge_source_hash`，各通道不一致时合并判 `FAIL`）以及调试通道池 `co.e2e.pool`（`list` 查看本机状态，`open --class` 按类顺序挑选空闲通道打开会话并输出可 `eval` 的环境变量赋值，不排队等待；附 `co/e2e/pool.example.json`）。
 - **单据关闭 / 打开（`vouchers/close`）扩展至 U8 支持的全部可关闭单据类型并统一分派**：
   - 新增支持关闭 / 打开的类型：`dispatch`（发货单，整单 / 按行，`OrderClose` vt 9，功能权限 `SA03020105` / `SA03020106`）、`sale_return`（退货单，整单 / 按行，`OrderClose` vt 10，`SA03020205` / `SA03020206`）、`sale_quote`（销售报价单，仅整单，`OrderClose` vt 21，`SA03000104` / `SA03000112`）、`purchase_return`（采购退货单，整单 / 按行，`CloseArrItems` / `OpenArrItems` 红字 Init，`PU04200203`）、`material_app`（领料申请单，整单 / 按行，`USERPCO.VoucherCO.VouchClose` / `VouchLineClose`，`ST011903`）、`transfer_request`（调拨申请单，仅整单，`USERPCO.VoucherCO.VouchClose`，`ST01130104`，组件实测 U8 `VouchLineClose` 返回「对象不支持该属性或方法」）；`purchase_requisition`（请购单）新增按行关闭 / 打开（`CloseAppItems` / `OpenAppItems`）。
   - 组件实测确认 `sale_invoice`、`sale_out`、`purchase_in`、`purchase_invoice` 在 U8 中无关闭列与关闭功能（均保持 400）。桥侧收口为统一分派器与唯一规格表（`VoucherClose` / `VoucherCloseSpec` / `VoucherCloseRun`，旧关闭实现已删除；可关闭清单由规格表单一派生至 `Kinds`、`DryRunModes`、`ComposeRegistry`），各路径提交前均经 `StockCall.AfterCheck` 核对关闭人（销售、采购、库存；库存路径另检测连接替换与自提交并报 504 `outcome_unknown`），保持既有类型的 `closed_at` 格式与行序不变，支持 `dry_run`（`rollback`）与组合写入。

@@ -24,6 +24,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from co.client.u8co_client import U8CoError
+from co.e2e.protect import assert_unprotected
 from co.e2e.settings import conf
 
 # 测试通道的缺省策略：名单外账套放行，没有冻结、时段和限额。
@@ -118,6 +119,7 @@ def read_policy(remote) -> bytes | None:
 
 
 def write_policy(remote, data: bytes) -> None:
+    assert_unprotected(conf())
     out = _run(remote, "write", data)
     if _DONE not in out:
         raise PolicyFileError("替换写入策略文件没有完成：" + out.strip()[-200:])

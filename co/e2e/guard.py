@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import Remote, RemoteError, RemoteResult
 from co.e2e.runfiles import drop_remote_out, run_tag, status_tagged, tagged, warn_old_scripts
 from co.e2e.safety import msgcenter_warning, start_block_reason, watchdog_running, window_block_reason
@@ -130,6 +131,7 @@ def wait_until_idle(ctx) -> None:
 
 
 def start_if_idle(ctx) -> bool:
+    assert_unprotected(conf())
     try:
         status = fetch_status(ctx.remote, ctx.report_dir)
     except (RuntimeError, RemoteError, OSError, json.JSONDecodeError) as exc:

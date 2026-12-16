@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from co.e2e.flow import make_remote
 from co.e2e.guard import fetch_status
 from co.e2e.markers import marker_owner, read_linux_marker, write_linux_marker
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import Remote, RemoteError
 from co.e2e.safety import text_list
 from co.e2e.settings import conf
@@ -167,6 +168,7 @@ def _summary(folder: Path, row: dict) -> None:
 
 
 def extend_session(minutes: int = EXTEND_DEFAULT, remote: Remote | None = None) -> int:
+    assert_unprotected(conf())
     # 参数不对、本机没有会话标记时不连服务器。
     local = read_linux_marker()
     reason = minutes_refusal(minutes) or ("" if local else extend_refusal(None, {}, datetime.now(_zone())))

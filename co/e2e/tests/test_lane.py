@@ -150,6 +150,21 @@ class LaneHeuristicTests(unittest.TestCase):
         self.assertIn("lane_account 802", lines)
         self.assertIn("lane_bridge_port 18090", lines)
 
+    def test_resolve_host_caches_per_host_and_same_server_shared(self) -> None:
+        lane.resolve_host.cache_clear()
+        calls: list[str] = []
+
+        def fake_gai(host: str, port):
+            del port
+            calls.append(host)
+            return [(2, 1, 6, "", ("192.0.2.55", 0))]
+
+        with mock.patch.object(lane.socket, "getaddrinfo", side_effect=fake_gai):
+            self.assertTrue(lane.same_server("srv-a.example.com", "srv-b.example.com"))
+            self.assertTrue(lane.same_server("SRV-A.example.com", "srv-b.example.com"))
+        self.assertEqual(calls, ["srv-a.example.com", "srv-b.example.com"])
+        lane.resolve_host.cache_clear()
+
 
 class _FakeRemote:
     def __init__(self, old: bool = False) -> None:

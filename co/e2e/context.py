@@ -23,6 +23,8 @@ class Run:
         self.phases: dict[str, dict] = {}
         # 桥源码哈希与服务器上一致时也重新编译部署（--force-deploy）。
         self.force_deploy = False
+        self.git_sha = ""
+        self.bridge_source_hash = ""
         self.before = None
         self.reference = None
         self.after = None

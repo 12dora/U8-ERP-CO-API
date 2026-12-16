@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,7 +29,20 @@ BRIDGE_EXE = "u8co-bridge.exe"
 _PWSH = r"C:\Program Files\PowerShell\7\pwsh.exe"
 _SQLCMD = r"C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE"
 
-__all__ = ["ConfigError", "E2EConfig", "conf", "config_path", "from_dict", "lane_env", "load", "load_lane", "remote_doc", "use"]
+__all__ = [
+    "ConfigError",
+    "E2EConfig",
+    "conf",
+    "config_path",
+    "from_dict",
+    "lane_assign",
+    "lane_env",
+    "lane_export",
+    "load",
+    "load_lane",
+    "remote_doc",
+    "use",
+]
 
 
 @dataclass(frozen=True)
@@ -284,6 +298,16 @@ def lane_env(path: Path, base: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
     env[ENV_PATH] = str(path)
     return env
+
+
+def lane_assign(path: Path) -> str:
+    # 单条命令前缀的环境变量赋值：配置路径的环境变量名仍只在本模块出现。
+    return f"{ENV_PATH}={shlex.quote(str(path.expanduser().resolve()))}"
+
+
+def lane_export(path: Path) -> str:
+    # 通道池输出可 eval 的环境变量赋值：配置路径的环境变量名仍只在本模块出现。
+    return "export " + lane_assign(path)
 
 
 _CURRENT: list[E2EConfig] = []

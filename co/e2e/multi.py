@@ -14,7 +14,6 @@ import argparse
 import json
 import re
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -112,18 +111,8 @@ def parse_lane(text: str) -> tuple[str, Path]:
     return label, Path(path.strip()).expanduser().resolve()
 
 
-def _addresses(host: str) -> set[str]:
-    try:
-        found = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
-    except (OSError, UnicodeError):
-        found = set()
-    return found or {host.lower()}
-
-
 def same_server(left: str, right: str) -> bool:
-    if left.lower() == right.lower():
-        return True
-    return bool(_addresses(left) & _addresses(right))
+    return lanes.same_server(left, right)
 
 
 def _pair_clash(left: Lane, right: Lane) -> list[str]:

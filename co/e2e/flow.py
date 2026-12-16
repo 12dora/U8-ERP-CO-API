@@ -21,6 +21,7 @@ from co.e2e.guard import (
 )
 from co.e2e.markers import linux_marker_path, note_keep, read_linux_marker, refusal_reason
 from co.e2e.plan import build_plan, clamp_minutes, preflight_problems, preflight_warnings
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import Remote, RemoteError, RemoteResult
 from co.e2e.report import assemble, exit_code, render_markdown
 from co.e2e.safety import revert_failure_text, unique_report_dir
@@ -71,6 +72,7 @@ def _must(ctx: Run, name: str, result) -> None:
 
 
 def prepare_tree(ctx: Run) -> None:
+    assert_unprotected(conf())
     if linux_marker_path().is_file():
         raise RuntimeError(refusal_reason(True, False))
     _must(ctx, "ensure-dirs", ctx.remote.ensure_dirs())
@@ -217,6 +219,7 @@ def _load_revert_side(ctx: Run) -> None:
 
 
 def stop_service(ctx: Run) -> None:
+    assert_unprotected(conf())
     try:
         result = ctx.remote.run_script("service-stop.ps1", None, 240)
     except RemoteError as exc:
@@ -229,6 +232,7 @@ def stop_service(ctx: Run) -> None:
 
 
 def start_service(ctx: Run) -> None:
+    assert_unprotected(conf())
     try:
         result = ctx.remote.run_script("service-start.ps1", None, 60)
     except RemoteError as exc:
@@ -430,6 +434,8 @@ def _report_state(ctx: Run) -> dict:
         "snapshots_made": ctx.snapshots_made,
         "reverted": ctx.reverted,
         "watchdog_min": ctx.watchdog_min,
+        "git_sha": ctx.git_sha,
+        "bridge_source_hash": ctx.bridge_source_hash,
         "fingerprint_diff": _diff_of(ctx),
         "background_diff": background,
         "scheduler_notes": ctx.scheduler_notes,

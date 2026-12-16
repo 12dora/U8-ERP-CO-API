@@ -214,6 +214,36 @@ class CloseRemoteTests(unittest.TestCase):
         self.assertIn("snapshot-revert.ps1", remote.calls)
         self.assertNotIn("session-mark.ps1", remote.calls)
 
+    def test_open_session_exit_code_distinguishes_refusal_vs_post_snapshot_failure(self) -> None:
+        from unittest import mock
+        from co.e2e import session_ops
+
+        with tempfile.TemporaryDirectory() as tmp:
+            support.install(support.make_config(report__dir=tmp))
+            try:
+                # 1) 建快照前在 prepare_tree 被拒 → 退出码 2（EXIT_REFUSED）
+                remote = FakeRemote()
+                with (
+                    mock.patch.object(session_ops, "prepare_tree", side_effect=RuntimeError("不空闲")),
+                    mock.patch("builtins.print"),
+                ):
+                    code = session_ops.open_session(60, remote)  # type: ignore[arg-type]
+                self.assertEqual(code, session_ops.EXIT_REFUSED)
+
+                # 2) 进入 arm_snapshot 后失败 → 退出码 1
+                with (
+                    mock.patch.object(session_ops, "prepare_tree"),
+                    mock.patch.object(session_ops, "do_preflight"),
+                    mock.patch.object(session_ops, "do_fingerprint"),
+                    mock.patch.object(session_ops, "capture_msgcenter"),
+                    mock.patch.object(session_ops, "arm_snapshot", side_effect=RuntimeError("snap fail")),
+                    mock.patch("builtins.print"),
+                ):
+                    code2 = session_ops.open_session(60, remote)  # type: ignore[arg-type]
+                self.assertEqual(code2, 1)
+            finally:
+                support.install()
+
 
 class SqlGuardTests(unittest.TestCase):
     def test_rejects_other_databases(self) -> None:

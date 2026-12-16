@@ -41,6 +41,7 @@ from co.e2e.markers import (
     write_linux_marker,
 )
 from co.e2e.plan import clamp_minutes
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import Remote, RemoteError
 from co.e2e.safety import minutes_left, text_list, unique_report_dir, window_block_reason
 from co.e2e.session_reset import reset_note
@@ -57,11 +58,15 @@ def write_both_markers(ctx: Run, owner: str) -> None:
     _must(ctx, "session-mark", ctx.remote.run_script("session-mark.ps1", None, 60))
 
 
-def _open_body(ctx: Run) -> None:
+EXIT_REFUSED = 2
+
+
+def _open_body(ctx: Run, armed: list[bool]) -> None:
     prepare_tree(ctx)
     do_preflight(ctx)
     do_fingerprint(ctx, "before")
     capture_msgcenter(ctx, "open")
+    armed.append(True)
     arm_snapshot(ctx)
     do_fingerprint(ctx, "snapshot")
     write_both_markers(ctx, "session")
@@ -78,15 +83,18 @@ def open_session(watchdog_min: int, remote: Remote | None = None) -> int:
     reason = refusal_reason(linux_marker_path().is_file(), False)
     if reason:
         print(reason)
-        return 1
+        return EXIT_REFUSED
     ctx = open_run(False, remote or make_remote())
     ctx.watchdog_min = clamp_minutes(watchdog_min)
+    armed: list[bool] = []
     try:
-        _open_body(ctx)
+        _open_body(ctx, armed)
     except (RuntimeError, RemoteError, OSError, KeyboardInterrupt) as exc:
         ctx.fail(str(exc)[:300])
         fail_open(ctx)
         close_report(ctx)
+        if not armed and not isinstance(exc, KeyboardInterrupt):
+            return EXIT_REFUSED
         return 1
     print(ctx.report_dir)
     print("watchdog-min " + str(ctx.watchdog_min))
@@ -291,6 +299,7 @@ def status_session(remote: Remote | None = None) -> int:
 
 
 def deploy_session(remote: Remote | None = None, force: bool = False) -> int:
+    assert_unprotected(conf())
     local = read_linux_marker()
     if local is None:
         print("没有打开的会话，不能部署")

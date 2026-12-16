@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 
-from co.e2e import settings, testdata
+from co.e2e import lane, protect, settings, testdata
 
 _HERE = Path(__file__).resolve().parents[1]
 
@@ -57,6 +58,8 @@ def make_config(**changes: object) -> settings.E2EConfig:
 
 
 def install(cfg: settings.E2EConfig | None = None, data: dict | None = None) -> settings.E2EConfig:
+    os.environ[protect.ENV_RELEASE_CONFIG] = protect.DISABLED_SENTINEL
+    lane.resolve_host.cache_clear()
     chosen = cfg or make_config()
     settings.use(chosen)
     testdata.use(sample_testdata() if data is None else data)
@@ -76,5 +79,7 @@ def status_identity() -> dict:
 
 
 def reset() -> None:
+    os.environ[protect.ENV_RELEASE_CONFIG] = protect.DISABLED_SENTINEL
+    lane.resolve_host.cache_clear()
     settings.use(None)
     testdata.use(None)

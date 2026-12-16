@@ -19,12 +19,16 @@ from co.e2e.settings import conf
 EXCLUSIVE = frozenset(("open", "deploy", "close", "reset", "extend"))
 SHARED = frozenset(("call", "sql", "audit"))
 
-_BUSY_EXCLUSIVE = "这条通道还有别的 session 命令或探针在跑（call、sql、audit、comprobe），等它们结束再执行"
-_BUSY_SHARED = "这条通道正在 open、deploy、close、reset、extend 或编译探针，等它结束再执行"
+_BUSY_EXCLUSIVE = "这条通道还有别的命令（session、探针或发布）正在运行，等它们结束再执行"
+_BUSY_SHARED = "这条通道正在执行独占操作（open、deploy、close、reset、extend、编译探针或发布），等它结束再执行"
+
+
+def lock_path_in(report_dir: Path | str) -> Path:
+    return Path(report_dir) / "session.lock"
 
 
 def lock_path() -> Path:
-    return Path(conf().report_dir) / "session.lock"
+    return lock_path_in(conf().report_dir)
 
 
 @contextmanager

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
+from co.e2e.bridge_job import repo_root
 from co.e2e.cases import public_copy
 from co.e2e.compose_report import render_compose_section
 from co.e2e.settings import conf
@@ -92,6 +96,23 @@ def _keep_fields(state: dict, failed: bool) -> dict:
     }
 
 
+def git_sha(root: Path | None = None) -> str:
+    """读取仓库当前 HEAD 提交哈希；不在 git 仓库或 git 失败时返回空串。"""
+    base = root or repo_root()
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(base), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if done.returncode != 0:
+        return ""
+    return done.stdout.decode("utf-8", errors="replace").strip()
+
+
 def assemble(state: dict) -> dict:
     needles = list(state.get("needles") or [])
     diff = list(state.get("fingerprint_diff") or [])
@@ -111,6 +132,8 @@ def assemble(state: dict) -> dict:
         "watchdog_min": state.get("watchdog_min") or "",
         "databases": list(conf().databases),
         "overall": verdict,
+        "git_sha": str(state.get("git_sha") or ""),
+        "bridge_source_hash": str(state.get("bridge_source_hash") or ""),
         "rollback_verified": rollback,
         "rollback_note": "试运行未写库" if dry_run else "",
         "fingerprint_diff": diff,

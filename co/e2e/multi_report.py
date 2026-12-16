@@ -136,6 +136,19 @@ def spread(tests: list[dict], skip: set[str]) -> dict[str, dict[str, str]]:
     return {name: lanes for name, lanes in seen.items() if len(lanes) > 1}
 
 
+def _build_identity(results: list[LaneResult]) -> tuple[str, str, bool]:
+    """汇总各通道的 git_sha 和 bridge_source_hash；不一致时返回 differ=True。"""
+    reports = [res.report for res in results if res.report is not None]
+    if not reports:
+        return "", "", False
+    shas = {str(item.get("git_sha") or "") for item in reports}
+    hashes = {str(item.get("bridge_source_hash") or "") for item in reports}
+    differ = len(shas) > 1 or len(hashes) > 1
+    sha = next(iter(shas)) if len(shas) == 1 else ""
+    src_hash = next(iter(hashes)) if len(hashes) == 1 else ""
+    return sha, src_hash, differ
+
+
 def merge(
     results: list[LaneResult], catalog: tuple[str, ...], dry_run: bool, default_lane: str = "", owners: Mapping[str, str] | None = None
 ) -> dict:
@@ -147,9 +160,13 @@ def merge(
         missing = list(shard_assign.completeness(executed(results), list(catalog)))
     if missing:
         reasons.append("缺用例结果：" + clip(missing))
+    sha, src_hash, build_mismatch = _build_identity(results)
+    if build_mismatch:
+        reasons.append("各通道的构建不一致")
     overall = "FAIL" if reasons else ("DRY-RUN" if dry_run else "PASS")
     tests = [dict(item, lane=res.label) for res in results for item in tests_of(res)]
-    head = {"kind": "multi", "dry_run": dry_run, "overall": overall, "catalog_size": len(catalog), "missing": missing}
+    head = {"kind": "multi", "dry_run": dry_run, "overall": overall, "git_sha": sha, "bridge_source_hash": src_hash}
+    head.update(catalog_size=len(catalog), missing=missing)
     body = dict(head, lanes=[lane_row(res) for res in results], tests=tests, reasons=reasons)
     body["warnings"] = [] if dry_run else lane_warnings(results, default_lane, owners)
     body["spread"] = spread(tests, _head(catalog))

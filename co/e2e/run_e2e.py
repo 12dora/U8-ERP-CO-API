@@ -12,6 +12,7 @@ from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.select import merge_changed, parse_names, reject_unknown
 from co.e2e.engine import run
 from co.e2e.plan import clamp_minutes
+from co.e2e.protect import assert_unprotected
 from co.e2e.settings import ConfigError, conf
 
 # 并行是试验性的：实测 4 次全量并行里有 2 次多个 STA 工人同时卡在 U8 组件里（互相占着锁），桥看门狗重启服务。
@@ -242,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
         from co.e2e.insession import run_in_session
 
         return run_in_session(opts, estimate_minutes(args))
+    try:
+        assert_unprotected(conf())
+    except RuntimeError as exc:
+        print(str(exc)[:300])
+        return 2
     return run(args.dry_run, args.watchdog_min, opts)
 
 

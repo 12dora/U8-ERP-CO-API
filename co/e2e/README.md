@@ -26,6 +26,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `session.py`、`session_*.py` | 调试会话：`open`、`status`、`deploy`、`call`、`sql`、`audit`、`reset`、`extend`、`close` |
 | `settings.py`、`settings_parse.py`、`e2e.example.json` | 读取并校验本机配置 `~/.config/u8co/e2e.json`（可用 `U8CO_E2E_CONFIG` 换一份；不认识的键直接报错），以及样例 |
 | `lane.py`、`lanelock.py`、`lane.example.json`、`remote/grant-lane.sql.example` | 多条调试通道：通道指纹、防撞名的启发式检查、通道独占锁、通道配置样例和 SQL 授权模板 |
+| `protect.py`、`release.py` | 正式桥保护与发布：用独立 `release.json` 拦住普通命令碰正式桥；`co.e2e.release` 凭多通道门禁报告部署正式桥 |
+| `pool.py`、`pool.example.json` | 通道池：按类查看本机空闲状态、顺序挑选空闲通道执行 `session open` 并导出通道环境变量 |
 | `multi.py`、`multi_report.py`、`shard_assign.py`、`shard_recompute.py`、`shards.example.json` | 多通道分片回归：分片表、子进程编排、合并报告、按报告重算分片表 |
 | `runfiles.py` | 每次调用唯一的临时文件名，同一会话里并行的 `sql`、`call`、`audit`、`status` 互不覆盖 |
 | `testdata.py`、`testdata.example.json` | 测试数据文件（科目、部门、档案候选编码等）和样例 |
@@ -516,7 +518,7 @@ $E2E reset
 $E2E close
 ```
 
-- `open` 在本机和服务器各写一个会话标记，所有者为 `session`；回归在建快照前写同样的标记，所有者为 `run`。任一标记还在，或还有快照、看门狗，`open` 和回归都会拒绝。标记里没有口令。
+- `open` 在本机和服务器各写一个会话标记，所有者为 `session`；回归在建快照前写同样的标记，所有者为 `run`。任一标记还在，或还有快照、看门狗，`open` 和回归都会拒绝。`open` 在建快照前被拒绝（如已有标记、通道锁被占、业务时间护栏、远端不空闲或预检不通过）时退出码为 `2`，进入建快照阶段后失败或收到中断为 `1`。标记里没有口令。
 - `deploy` 按回归第 7 步换上当前源码编译的桥；服务器上的桥已是这份源码时同样跳过（打印「deploy ok（桥未改动，跳过编译部署）」），这时不重新编译、也不重启桥；要强制重新编译、换程序并重启桥用 `deploy --force-deploy`。换之前确认服务 binPath 的程序正是 `<bridge.root>\bin\u8co-bridge.exe`、并带 `--root "<bridge.root>"`（旧版本登记的服务没有，换上新版会找不到配置），否则拒绝，先按 [`docs/getting-started.md`](../../docs/getting-started.md) 第 2 节重跑 `install.ps1`。预检、停服务、启动服务（包括看门狗）都做同样的核对：服务名配错时不会去停、启别的通道或正式环境的桥。换完的健康检查还要看到本通道运行目录的审计日志多出一行，否则说明端口上应答的是别的桥。
 - `call` 用测试凭据补上缺的 `acc`、`year`、`operator`、`date`（今天）。口令只进 `password_enc`。请求和响应擦掉密钥后写进会话目录。
 - `sql` 只能打到测试账套的两个库。快照窗口里允许写，用来造测试数据。
@@ -749,7 +751,7 @@ $RUN co.e2e.multi --lane main=~/.config/u8co/e2e.json --lane lane2=~/.config/u8c
 - 每条通道一个 `run_e2e` 子进程（工作目录是仓库根，配置里的相对路径按仓库根解析），各自预检、快照、部署、还原。子进程的输出直接写进各通道报告目录的 `multi-<时间>-<序号>-<随机>.log`，不经编排进程，编排进程断开（终端掉线）也不影响它们跑完、还原；子进程的 pid 和日志位置在合并报告目录的 `children.json`。终端只打印启动、结束和每分钟一行进度。某条通道提前中止（许可已满、桥 stopping），另一条照常跑到自己的还原。Ctrl-C 只转发一次给各子进程，还没启动的通道不再启动；`run_e2e` 进入还原阶段后屏蔽中断，直到报告写完，所以不会打断还原。不要强行结束。
 - 合并报告写在第一条 `--lane` 的报告目录下 `multi-<时间>-<序号>-<随机>/report.json` 和 `report.md`（与日志同名）：各通道一行汇总（账套、PASS/SKIP/N/A/FAIL、rollback_verified、用时），警告和失败原因，再列全部用例并注明通道，完整性在开头。各通道的报告按子进程最后打印的报告目录找；没打印时只在开跑之后该通道报告目录里恰好新出现一份报告时采用，多于一份就判这条通道没有报告。任一子进程退出码非 0 或判定不是 PASS、有 SKIP 或失败的用例、任一 `rollback_verified` 不是 true、各通道结果的并集缺登记表里的用例，结论就是 FAIL（退出码 1）。同一条用例在几条通道跑（第 0 波、`everywhere`），每条通道的结果都参与判定，任一通道失败即 FAIL；完整性只要求每条用例至少在一条通道有结果。第 0 波以外在几条通道跑过的用例另列「多通道用例」表（JSON 的 `spread`），各通道结果并排。非缺省通道上归属这条通道的用例出现 N/A 只记警告（JSON 的 `warnings`）：那条用例当初是在这条通道 PASS 才分过去的，N/A 说明数据变了，考虑重算分片表；`everywhere` 和第 0 波在别的通道多跑的那几遍出现 N/A 不提醒（`sparse_samples` 通道本来就可能没有这类单据）。
 - **多通道的同机注意事项。** 同一台服务器上同时跑几条通道时，两个桥的 `cleanOrphanTasks` 都必须保持缺省的 `false`：它们是同一个工作站名，打开后会互删对方的 QM 孤儿任务行。快照所在的盘要按每条通道各 2 GiB 以上留余量（预检各自只查 2 GiB）。一条通道的还原和另一条的用例可能重叠，SQL 负载会叠加；U8 并发登录许可要够用。
-- `multi` 不接受 `--in-session`（退出码 2），合并报告也不收 `mode` 为 `in-session` 的通道报告：会话内运行不能作为完整回归的结论。
+- `multi` 不接受 `--in-session`（退出码 2），合并报告也不收 `mode` 为 `in-session` 的通道报告：会话内运行不能作为完整回归的结论。每份通道报告都记录 `git_sha` 与 `bridge_source_hash`，各通道一致时写入合并报告顶层，不一致时合并报告判 `FAIL`（`各通道的构建不一致`）。
 - **维护分片表。** 加了用例不必改分片表（自动落到 `default_lane`）；要重新按实测结果分配时，用各通道最近一次全量报告重算：`python -m co.e2e.shard_assign recompute --report main=<report.json> --report lane2=<report.json> [--report lane3=<report.json> …] --write`。不加 `--write` 只打印差异。第一份 `--report` 的通道成为缺省通道；必到的通道都要给报告；类里的通道没给报告就不分给它归属用例。每条用例只在报告 PASS 的通道里挑归属：只在一条通道 PASS 的归那条；几条都 PASS 的按报告里的用例耗时从长到短分配，让这几条通道里预计总时长（含各自准备、部署、还原，以及类通道上的 `everywhere` 用例）最长的那条尽量短；哪条都没 PASS 的归 `default_lane`。类里的 `everywhere` 用例的归属只在类外挑，类外没有 PASS 时仍归 `default_lane`（类线可能不在场）；顶层 `everywhere` 用例的归属在报告 PASS 的通道里挑（缺省通道优先），都没 PASS 归 `default_lane`。`lane_classes` 原样保留；`pinned`、`tail` 里的用例留在原通道（`tail` 写在名单最后），打印每条通道固定了几条、其中本通道报告不是 PASS 的，登记表已没有或现属第 0 波的固定用例从名单里去掉并提示。先看打印的差异、各通道预计时长和「everywhere 用例在某通道不是 PASS」的提示，再加 `--write` 写回。每份报告都必须是全量轮次（缺用例时拒绝，确要按部分结果重算加 `--allow-partial`）。全量里 PASS 的用例可能依赖前面用例留下的数据，分到别的通道后不一定还能过，重分之后先跑一轮分片回归确认，再信这份分片表。分片表里有登记表已没有的用例名（改名、删除）或第 0 波与登记表不一致时只打印警告，照常分配。分片表里只有用例名和抽象通道名，不写账套号和路径。
 
 #### 登录复用对比
@@ -778,6 +780,29 @@ $E2E close --keep
 - **取消看门狗之后失败。** 普通的 `close` 不能再还原（`done` 已写），`close --keep` 也不能重试删快照；按报告里的人工步骤处理。只差新指纹时（快照已删、看门狗已取消、本机标记记着 keep），再执行一次 `close --keep`，它只补指纹并清标记。
 - **忘了 close 仍会还原。** 看门狗不变：会话没有 close 就到点，造的数照样被还原，要重新造。
 - **保留之后请 DBA 做一次 `COPY_ONLY` 完整备份。** 快照已经删了，这份新基线没有别的副本。
+
+#### 正式桥保护与发布
+
+- **保护规则（`co/e2e/protect.py`）。** 从 `U8CO_RELEASE_CONFIG`（缺省 `~/.config/u8co/release.json`，与普通通道配置同格式）读出正式服务器和桥信息。未设置环境变量且缺省路径不存在时不生效；显式设为空串 `""` 表示禁用保护（供离线测试隔离）；显式设为非空路径但文件不存在，或配置文件加载失败直接报错（fail closed）。满足以下任一条件一律受保护：`service_name` 与规范化 `bridge.root` 同时相同（无论主机名如何）；或同服务器（共用 `lane.same_server`：两边 `{server.host, bridge.url 主机}` 有交集，或 `getaddrinfo` 解析地址重叠，解析失败退回字符串比对）且 `service_name`、规范化 `bridge.root`（去末尾 `\`、不区分大小写）、`bridge.port`、规范化 `server.remote_root`、`snapshot.task_prefix` 任一相同。`engine.run`、`flow.prepare_tree`、`bridge_job.deploy_service`、`flow.stop_service`、`flow.start_service`、`session_ops.deploy_session`、`insession.check_session` / `run_in_session`、`guard.start_if_idle`、`session_extend.extend_session`、`wpolicy.write_policy` 与 `comprobe.build` 均在发 SSH 或执行远端改动前直接拒绝，也不会上传远端看门狗。
+- **发布命令（`co/e2e/release.py`）。** 唯一允许在 `release_scope()` 内操作正式桥的入口：
+
+```bash
+$RUN co.e2e.release --gate <合并 report.json> [--config <release.json>] [--dry-run]
+```
+
+校验要求：门禁报告是 `co.e2e.multi` 合并报告（`kind: "multi"`）、`overall == "PASS"`、每条通道 `rollback_verified` 为 `true`、`bridge_source_hash`（由部署阶段写入，试运行或部署前失败为空）非空且等于当前本机 `local_hash()`；门禁 `git_sha` 与当前 `HEAD` 不同且桥套件路径（`kitpack.KIT_ROOTS`）有未提交改动时拒绝（源码哈希一致且套件干净时允许并提示）；部署脚本目录 `co/e2e/remote` 不在源码哈希里，要求它没有未提交改动且与门禁提交相同。`--dry-run` 只做校验并打印目标，不接触远端。正式执行时先持正式桥配置的独占通道锁，检查远端空闲（`assert_idle`，存在会话标记、看门狗或快照时拒绝），再建目录、上传脚本并在屏蔽 `SIGINT`/`SIGTERM` 下调用 `deploy_service(ctx, expect_hash=...)`（上传前与换程序前再次核对工作区源码哈希与门禁一致，不一致立即拒绝；正式桥已是该构建时跳过编译部署）与健康检查，不建快照、不还原、不停其它服务；本命令刻意忽略 `business_hours`。失败时擦除密钥、打印日志目录并提示立即检查正式桥服务状态。成功退出 0，拒绝或失败退出 1。
+
+#### 通道池
+
+`co/e2e/pool.py` 读 `U8CO_E2E_POOL`（缺省 `~/.config/u8co/pool.json`，格式见 `co/e2e/pool.example.json`：`{"classes": {"<类>": ["<配置路径>", ...]}}`），支持按类挑一条空闲通道打开调试会话：
+
+```bash
+$RUN co.e2e.pool list                                          # 列出各类各通道的账套与本机状态（idle / session / busy），不连 SSH
+eval "$($RUN co.e2e.pool open --class main [--minutes 120])"    # 顺序挑第一条空闲通道执行 session open
+```
+
+- `list` 与打开前探测使用 `LOCK_SH|LOCK_NB`，不干扰同通道并行的 `call`/`sql`/`audit`。`open` 对每条通道尝试在通道 `report.dir` 下加非阻塞独占锁 `pool.lock`（持锁至本命令退出；遇 `OSError` 记为 `unusable` 并跳过），跳过已占锁、已有 `session.json` 或 `session.lock` 被独占占用的通道，随后以仓库根为工作目录运行 `python -m co.e2e.session open`（输出流到 stderr）。成功后 stdout 只输出一行 `export U8CO_E2E_CONFIG=<绝对路径>` 并退出 0；仅当子进程在建快照前被拒绝（退出码 2，例如远端不空闲或业务时间护栏）时顺延试下一条，若已进入建快照阶段或出现其他失败则立即以退出码 `1` 停止并提示对该通道执行 `session status`；全部不可用时退出码 `3` 并报告各通道状态，不排队等待。
+- 后续 `session call / sql / deploy / reset / close` 照旧使用该环境变量，收工用 `python -m co.e2e.session close` 还原并释放通道。
 
 ### 只读路由性能
 

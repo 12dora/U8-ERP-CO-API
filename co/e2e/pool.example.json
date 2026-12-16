@@ -1,0 +1,11 @@
+{
+  "classes": {
+    "main": [
+      "~/.config/u8co/lanes/801.json",
+      "~/.config/u8co/lanes/802.json"
+    ],
+    "seed": [
+      "~/.config/u8co/lanes/803.json"
+    ]
+  }
+}

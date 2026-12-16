@@ -13,7 +13,7 @@ from co.e2e.remote import RemoteError, release_all
 from co.e2e.session_call import call_session
 from co.e2e.session_extend import EXTEND_DEFAULT, extend_session
 from co.e2e.session_io import audit_session, sql_session
-from co.e2e.session_ops import close_session, deploy_session, open_session, status_session
+from co.e2e.session_ops import EXIT_REFUSED, close_session, deploy_session, open_session, status_session
 from co.e2e.session_reset import reset_session
 from co.e2e.settings import ConfigError, conf
 
@@ -62,7 +62,7 @@ def _open(args: argparse.Namespace) -> int:
     refused = daytime.refusal(conf().business_hours, args.allow_daytime, False, minutes=clamp_minutes(minutes))
     if refused:
         print(refused)
-        return 2
+        return EXIT_REFUSED
     return open_session(minutes)
 
 
@@ -94,16 +94,22 @@ def _on_term(signum, frame) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _on_term)
+    entered = False
+    cmd = ""
     try:
         args = _parser().parse_args(argv)
+        cmd = args.cmd
         # 同一条通道：open、deploy、close、reset、extend 独占，call、sql、audit 可以彼此并行（co/e2e/lanelock.py）。
         with command_lock(args.cmd):
+            entered = True
             return _run(args)
     except KeyboardInterrupt:
         print("收到中断")
         return 1
     except (ConfigError, RuntimeError, OSError, RemoteError) as exc:
         print(str(exc)[:300])
+        if cmd == "open" and not entered and isinstance(exc, RuntimeError) and not isinstance(exc, ConfigError):
+            return EXIT_REFUSED
         return 1
     finally:
         release_all()

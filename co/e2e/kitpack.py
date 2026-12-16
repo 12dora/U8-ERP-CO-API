@@ -4,7 +4,46 @@ from __future__ import annotations
 
 import hashlib
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+
+
+def _src_files(target: Path, arc: str) -> list[tuple[Path, str]]:
+    found = sorted(target.glob("*.cs"))
+    if not found:
+        raise RuntimeError("src 下没有 .cs")
+    return [(path, f"{arc}/{path.name}") for path in found]
+
+
+def _private_files(target: Path, arc: str) -> list[tuple[Path, str]]:
+    return [(path, f"{arc}/{path.name}") for path in sorted(target.glob("*.cs"))]
+
+
+def _sql_root(target: Path, arc: str) -> list[tuple[Path, str]]:
+    del arc
+    return sql_files(target.parent)
+
+
+def _res_root(target: Path, arc: str) -> list[tuple[Path, str]]:
+    del arc
+    return res_files(target.parent)
+
+
+def _single_file(target: Path, arc: str) -> list[tuple[Path, str]]:
+    return [(target, arc)]
+
+
+# 桥套件的仓库内根路径与收集规则（单处维护：KIT_ROOTS 与 kit_files 同源，release 脏工作区检查共用 KIT_ROOTS）。
+_KIT_SPECS: tuple[tuple[str, Callable[[Path, str], list[tuple[Path, str]]]], ...] = (
+    ("co/bridge/src", _src_files),
+    ("/".join(("co", "bridge", "private")), _private_files),  # 可选的附加源码目录
+    ("co/bridge/sql", _sql_root),
+    ("co/bridge/res", _res_root),
+    ("co/bridge/build.ps1", _single_file),
+    ("co/bridge/u8co-bridge.exe.config", _single_file),
+    ("co/SafePath.ps1", _single_file),
+)
+KIT_ROOTS: tuple[str, ...] = tuple(rel for rel, _ in _KIT_SPECS)
 
 
 def repo_root() -> Path:
@@ -12,22 +51,10 @@ def repo_root() -> Path:
 
 
 def kit_files(root: Path) -> list[tuple[Path, str]]:
-    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。src 下的 .cs、private 下的 .cs（可选的附加源码目录，存在时才带上）、sql 下（含子目录）的 .sql、res 下的 .txt / .json、build.ps1、exe.config、SafePath.ps1。"""
-    folder = root / "co" / "bridge" / "src"
-    sources = sorted(folder.glob("*.cs"))
-    if not sources:
-        raise RuntimeError("src 下没有 .cs")
-    bridge = root / "co" / "bridge"
-    items = [(path, "bridge/src/" + path.name) for path in sources]
-    items.extend(
-        (path, "bridge/private/" + path.name)
-        for path in sorted((bridge / "private").glob("*.cs"))
-    )
-    items.extend(sql_files(bridge))
-    items.extend(res_files(bridge))
-    items.append((bridge / "build.ps1", "bridge/build.ps1"))
-    items.append((bridge / "u8co-bridge.exe.config", "bridge/u8co-bridge.exe.config"))
-    items.append((root / "co" / "SafePath.ps1", "SafePath.ps1"))
+    """[(本机路径, 压缩包内路径)]，按压缩包内路径排好。由 KIT_ROOTS 单表驱动。"""
+    items: list[tuple[Path, str]] = []
+    for rel, collect in _KIT_SPECS:
+        items.extend(collect(root / rel, rel.removeprefix("co/")))
     items.sort(key=lambda item: item[1])
     return items
 

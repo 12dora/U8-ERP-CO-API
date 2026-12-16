@@ -217,6 +217,24 @@ $RUN co.e2e.multi --lane main=~/.config/u8co/e2e.json --lane lane2=~/.config/u8c
 
 `account.sparse_samples: true`（需要 `lane`）用于账套较小、本来就缺某些单据的通道：必需挑单挑不到时记 N/A 而不是 SKIP。只放过「挑单查询正常但没有结果」；挑单出错、缺测试数据键、登录失败照旧 SKIP 或 FAIL。
 
+**正式桥保护与发布。** 把正式服务器与正式桥的常规 e2e 配置写成 `~/.config/u8co/release.json`（可用环境变量 `U8CO_RELEASE_CONFIG` 覆盖；缺省文件不存在时不生效，显式设为空串禁用保护，显式设为不存在路径或格式错误时直接报错）后，凡是与正式桥同服务器（含主机别名与解析地址）且服务名、桥目录、端口、`remote_root` 或 `task_prefix` 任一相同（或服务名与桥目录同时相同）的配置，都会被 `run_e2e`、`multi`、`session`、`comprobe build` 等入口拒绝。部署正式桥只能凭多通道门禁报告（`overall == "PASS"`、每条通道 `rollback_verified` 为 true、当前桥源码哈希与门禁部署时一致）执行，并会先持独占锁确认远端空闲（忽略 `business_hours`）：
+
+```bash
+$RUN co.e2e.release --gate <合并 report.json> --dry-run   # 只核对门禁与配置，不接触远端
+$RUN co.e2e.release --gate <合并 report.json>             # 校验通过后部署正式桥（已是该构建则跳过）
+```
+
+**通道池 `co.e2e.pool`。** 并行开调试会话时，可复制 `co/e2e/pool.example.json` 到 `~/.config/u8co/pool.json`（可用 `U8CO_E2E_POOL` 覆盖）按类列出可互换的通道配置，避免撞在忙通道上：
+
+```bash
+$RUN co.e2e.pool list                                    # 查看各类通道的本机状态（idle / session / busy），不连 SSH
+eval "$($RUN co.e2e.pool open --class main)"             # 顺序挑第一条空闲通道执行 session open 并导出 U8CO_E2E_CONFIG
+$RUN co.e2e.session call v1/login-check                  # 后续命令直接沿用该环境变量
+$RUN co.e2e.session close                                # 收工照旧用 session close 还原并释放通道
+```
+
+没有空闲通道时立即以退出码 `3` 退出，不排队等待。
+
 ### 4.6 空账套造数
 
 账套本身要先准备好（补丁、年度、日历、配置、系统启用、审批流），步骤见 `getting-started.md` 第 7 节和 [`scripts/account/README.md`](../scripts/account/README.md)，每一步用体检核对。之后可以用 `python -m co.e2e.seed` 经 API 补上回归用的基础档案（计量单位、收发类别、结算方式、分类、部门、仓库、人员、客户、供应商、存货等）和一批供用例挑选的单据（订单、出入库、检验单、生产订单、收付款等），并写出这条通道的测试数据文件。它只在满足下面全部条件时运行，否则拒绝，不连服务器：

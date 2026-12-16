@@ -9,7 +9,10 @@
 from __future__ import annotations
 
 import re
+import socket
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from co.e2e.settings_parse import ConfigError
 
@@ -113,3 +116,48 @@ def check(cfg, default_report: str) -> None:
     if problems:
         head = "写了 lane，按多条通道检查（docs/testing.md 4.5）："
         raise ConfigError(head + "；".join(problems))
+
+
+@lru_cache(maxsize=256)
+def resolve_host(host: str) -> frozenset[str]:
+    """解析单个主机名对应的地址集合（按主机名缓存）；解析失败返回空集。"""
+    key = host.strip().lower()
+    if not key:
+        return frozenset()
+    try:
+        return frozenset(str(info[4][0]).lower() for info in socket.getaddrinfo(key, None))
+    except (OSError, UnicodeError):
+        return frozenset()
+
+
+def host_set(cfg) -> set[str]:
+    """配置指向的主机名集合（server.host 与 bridge.url 的主机，小写去空）。"""
+    out = {cfg.host.strip().lower()}
+    url_host = urlsplit(cfg.bridge_url).hostname
+    if url_host:
+        out.add(url_host.strip().lower())
+    out.discard("")
+    return out
+
+
+def _norm_hosts(hosts: set[str]) -> set[str]:
+    return {h.strip().lower() for h in hosts if h.strip()}
+
+
+def same_hosts(left: set[str], right: set[str]) -> bool:
+    """两组主机名是否指向同一台服务器：先比字符串交集，再按解析地址比交集。"""
+    l_norm, r_norm = _norm_hosts(left), _norm_hosts(right)
+    if not l_norm or not r_norm:
+        return False
+    if l_norm & r_norm:
+        return True
+    l_all = l_norm.union(*(resolve_host(h) for h in l_norm))
+    r_all = r_norm.union(*(resolve_host(h) for h in r_norm))
+    return bool(l_all & r_all)
+
+
+def same_server(left, right) -> bool:
+    """判断两个配置（或主机名字符串）是否指向同一台服务器。"""
+    left_hosts = {left} if isinstance(left, str) else host_set(left)
+    right_hosts = {right} if isinstance(right, str) else host_set(right)
+    return same_hosts(left_hosts, right_hosts)

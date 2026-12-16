@@ -23,8 +23,9 @@ from co.e2e.flow import local_day, local_stamp, make_remote, utc_stamp
 from co.e2e.guard import fetch_status, start_if_idle
 from co.e2e.lanelock import session_lock
 from co.e2e.markers import marker_owner, read_linux_marker
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import Remote, RemoteError, release_all
-from co.e2e.report import exit_code, judge, render_markdown
+from co.e2e.report import exit_code, git_sha, judge, render_markdown
 from co.e2e.safety import minutes_left, text_list, unique_report_dir, window_block_reason
 from co.e2e.settings import conf
 from co.e2e.timing import phase
@@ -107,6 +108,7 @@ def _now() -> datetime:
 
 def check_session(remote: Remote, local: dict | None, estimate_min: int) -> str:
     """开跑前的全部核对，要拒绝就返回中文说明。本机标记不对时不连服务器。"""
+    assert_unprotected(conf())
     if local is None:
         return session_refusal(None, {}, estimate_min, _now())
     folder = Path(str(local.get("report_dir") or ""))
@@ -137,6 +139,7 @@ def sequence(ctx: Run) -> None:
     from co.e2e.engine import _cred_ready, do_pick
     from co.e2e.suite import run_suite
 
+    ctx.git_sha = git_sha()
     _cred_ready()
     with phase(ctx, "deploy"):
         deploy_service(ctx)
@@ -189,6 +192,11 @@ def _locked(remote: Remote | None, opts: dict, estimate_min: int) -> int:
 
 def run_in_session(opts: dict, estimate_min: int, remote: Remote | None = None) -> int:
     """opts：cases（逗号分隔，空串为全部）、jobs、force_deploy。返回退出码：0 通过、1 失败、2 拒绝。"""
+    try:
+        assert_unprotected(conf())
+    except RuntimeError as exc:
+        print(str(exc)[:300])
+        return 2
     signal.signal(signal.SIGTERM, _on_term)
     entered = False
     try:

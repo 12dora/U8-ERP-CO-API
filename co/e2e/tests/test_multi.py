@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from co.e2e import multi
+from co.e2e import lane, multi
 from co.e2e import multi_report as mr
 from co.e2e import settings
 from co.e2e.settings import ENV_PATH
@@ -99,6 +99,12 @@ class LaneArgTests(unittest.TestCase):
 
 
 class HostTests(unittest.TestCase):
+    def setUp(self) -> None:
+        lane.resolve_host.cache_clear()
+
+    def tearDown(self) -> None:
+        lane.resolve_host.cache_clear()
+
     def _lane(self, label: str, code: str, host: str) -> multi.Lane:
         data = support.lane_dict(code)
         sample = str(data["account"]["code"])
@@ -116,14 +122,14 @@ class HostTests(unittest.TestCase):
 
         left = self._lane("main", "802", "u8srv.example.com")
         right = self._lane("lane2", "802", "u8srv")
-        with mock.patch.object(multi.socket, "getaddrinfo", side_effect=fake):
+        with mock.patch.object(lane.socket, "getaddrinfo", side_effect=fake):
             problems = multi.lane_clashes([left, right])
         self.assertTrue(any("account" in item for item in problems))
 
     def test_unresolvable_hosts_still_refuse_same_account_and_suffix(self) -> None:
         left = self._lane("main", "802", "u8srv-a.example.com")
         right = self._lane("lane2", "802", "u8srv-b.example.com")
-        with mock.patch.object(multi.socket, "getaddrinfo", side_effect=OSError("no dns")):
+        with mock.patch.object(lane.socket, "getaddrinfo", side_effect=OSError("no dns")):
             problems = multi.lane_clashes([left, right])
             self.assertFalse(multi.same_server("u8srv-a.example.com", "u8srv-b.example.com"))
         self.assertTrue(any("account、snapshot_suffix" in item for item in problems))

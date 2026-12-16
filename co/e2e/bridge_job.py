@@ -12,6 +12,7 @@ from co.e2e.context import Run
 from co.e2e.deployskip import PROBE_FAILED_NOTE, SKIP_NOTE, local_problem, parse_probe, why_deploy
 from co.e2e.kitpack import pack_bridge, source_hash
 from co.e2e.plan import secret_text_problem
+from co.e2e.protect import assert_unprotected
 from co.e2e.remote import RemoteError, RemoteResult
 from co.e2e.settings import conf, remote_doc
 
@@ -27,6 +28,10 @@ def _under_repo(path: Path, root: Path) -> None:
         raise RuntimeError("拒绝上传仓库以外的文件")
 
 
+# 部署和会话用的远端脚本目录（upload_scripts 上传；发布时核对它与门禁提交一致）。
+SCRIPTS_DIR = Path(__file__).resolve().parent / "remote"
+
+
 def write_remote_config(dest: Path) -> Path:
     path = dest / "e2e.json"
     text = json.dumps(remote_doc(conf()), ensure_ascii=False, indent=2) + "\n"
@@ -37,7 +42,7 @@ def write_remote_config(dest: Path) -> Path:
 def upload_scripts(ctx: Run) -> None:
     # 脚本从同目录的 e2e.json 读站点值（remote/common.ps1）。配置和全部脚本一次 scp 传完，配置排在最前。
     root = repo_root()
-    folder = Path(__file__).resolve().parent / "remote"
+    folder = SCRIPTS_DIR
     paths = [write_remote_config(ctx.report_dir)]
     for path in sorted(folder.glob("*.ps1")):
         _under_repo(path, root)
@@ -55,7 +60,7 @@ def upload_scripts(ctx: Run) -> None:
 def local_hash() -> str:
     try:
         return source_hash()
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return ""
 
 
@@ -159,17 +164,31 @@ def wait_until_healthy(ctx: Run) -> None:
     raise RuntimeError("健康检查超时 " + last)
 
 
-def deploy_service(ctx: Run) -> bool:
+_EXPECT_MISMATCH = "工作区的桥源码与门禁报告不一致，拒绝部署"
+
+
+def _check_expected(actual: str, expect_hash: str) -> None:
+    if expect_hash and actual != expect_hash:
+        raise RuntimeError(_EXPECT_MISMATCH)
+
+
+def deploy_service(ctx: Run, expect_hash: str = "") -> bool:
     """返回 True 表示桥未改动、跳过了编译部署。跳过时照样载入服务密钥并等健康检查。"""
+    assert_unprotected(conf())
     local = local_hash()
+    _check_expected(local, expect_hash)
     skipped = can_skip(ctx, local)
     if skipped:
         ctx.add_step("deploy-skip", True, SKIP_NOTE)
         print(SKIP_NOTE, file=sys.stderr)
+        deployed_hash = local
     else:
         packed = upload_bridge(ctx, local)
+        _check_expected(packed, expect_hash)
         build_kit(ctx)
         redeploy(ctx, packed)
+        deployed_hash = packed
     load_service_secret(ctx)
     wait_until_healthy(ctx)
+    ctx.bridge_source_hash = deployed_hash
     return skipped
