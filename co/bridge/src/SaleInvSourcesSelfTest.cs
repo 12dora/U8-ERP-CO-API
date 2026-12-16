@@ -101,12 +101,7 @@ namespace U8Co
             Dictionary<string, object> noQty = Source(5, Line(1, 1));
             ((Dictionary<string, object>)((ArrayList)noQty["lines"])[0]).Remove("quantity");
             Bad("src line field", "sources.0.lines.0.quantity", delegate { SaleInvSources.Parse(Sources(noQty), inv); });
-            ArrayList many = new ArrayList();
-            for (int i = 0; i < 101; i++)
-            {
-                many.Add(Source(1000 + i, Line(2 * i + 1, 1), Line(2 * i + 2, 1)));
-            }
-            Bad("src over 200 lines", "sources", delegate { SaleInvSources.Parse(many, inv); });
+            CheckCapRejects(inv);
             WorkItem disp = new WorkItem();
             disp.Type = Kinds.Find("dispatch");
             Dictionary<string, object> body = new Dictionary<string, object>();
@@ -125,6 +120,41 @@ namespace U8Co
             SaleInvSources.CheckSource(item);
             item.Source = Kinds.Find("dispatch");
             SaleInvSources.CheckSource(item);
+        }
+
+        // 202 行（101 张 × 2 行）在默认 LineCap(500) 内放行；超过 200 张（201 张）按来源张数拒绝；超过 LineCap 按合计行数拒绝。
+        static void CheckCapRejects(VoucherKind inv)
+        {
+            ArrayList mid = new ArrayList();
+            for (int i = 0; i < 101; i++)
+            {
+                mid.Add(Source(1000 + i, Line(2 * i + 1, 1), Line(2 * i + 2, 1)));
+            }
+            Expect("src 202 lines ok", SaleInvSources.LineCount(SaleInvSources.Parse(mid, inv)) == 202);
+            ArrayList tooManySrc = new ArrayList();
+            for (int i = 0; i < SaleInvSources.MaxSources + 1; i++)
+            {
+                tooManySrc.Add(Source(2000 + i, Line(i + 1, 1)));
+            }
+            Bad("src over 200 docs", "sources", delegate { SaleInvSources.Parse(tooManySrc, inv); });
+            ArrayList tooManyLines = new ArrayList();
+            for (int i = 0; i < 167; i++)
+            {
+                tooManyLines.Add(Source(3000 + i, Line(3 * i + 1, 1), Line(3 * i + 2, 1), Line(3 * i + 3, 1)));
+            }
+            Bad("src over cap lines", "sources", delegate { SaleInvSources.Parse(tooManyLines, inv); });
+            int savedCap = LineCap.MaxLines;
+            try
+            {
+                LineCap.SetForTest(5);
+                ArrayList overLow = Sources(Source(4001, Line(1, 1), Line(2, 1), Line(3, 1)),
+                    Source(4002, Line(4, 1), Line(5, 1), Line(6, 1)));
+                Bad("src over low cap", "sources", delegate { SaleInvSources.Parse(overLow, inv); });
+            }
+            finally
+            {
+                LineCap.SetForTest(savedCap);
+            }
         }
 
         static void CheckLocks()

@@ -17,11 +17,16 @@ namespace U8Co
     internal static class ArapVoucherLineDigest
     {
         public const string Field = "line_digests";
-        public const int Max = ArapVoucherIncome.Max;
+        public static int Max { get { return ArapVoucherIncome.Max; } }
 
-        // 登录前校验（400）：不给或 JSON null 是空表；必须是对象、最多 Max 项、只收销售发票；键是正整数（表体 AutoID），
-        // 值是 1 到 DigestMax 字、不含控制字符的字符串（首尾空格去掉）。
+        // 登录前校验（400）：不给或 JSON null 是空表；必须是对象、最多 Max 项；支持全部可制单单据类型；
+        // 键是正整数（发票 / 应收应付单表体主键，或收付款单表体 / 往来明细行主键），值是 1 到 DigestMax 字、不含控制字符的摘要。
         public static Dictionary<int, string> Parse(object value, string kind)
+        {
+            return Parse(value, kind, null);
+        }
+
+        public static Dictionary<int, string> Parse(object value, string kind, List<VoucherDocRef> refs)
         {
             Dictionary<int, string> map = new Dictionary<int, string>();
             if (value == null)
@@ -31,11 +36,15 @@ namespace U8Co
             Dictionary<string, object> body = value as Dictionary<string, object>;
             if (body == null)
             {
-                throw BridgeException.BadField(Field, "line_digests 必须是 {发票表体 AutoID: 摘要} 对象");
+                throw BridgeException.BadField(Field, "line_digests 必须是 {行主键: 摘要} 对象");
             }
-            if (kind != "sale_invoice")
+            if (ArapVoucherReq.MixedKinds(refs))
             {
-                throw BridgeException.BadField(Field, "line_digests 只用于销售发票（type 为 sale_invoice）");
+                throw BridgeException.BadField(Field, "混合类型合并制单不支持 line_digests（不同单据表的行主键可能冲突）");
+            }
+            if (ArapVoucherReq.FlagOf(kind) == null)
+            {
+                throw BridgeException.BadField(Field, "line_digests 不支持单据类型 " + (kind ?? ""));
             }
             if (body.Count > Max)
             {
@@ -47,7 +56,7 @@ namespace U8Co
                 int line = ArapVoucherIncome.LineId(pair.Key);
                 if (line <= 0)
                 {
-                    throw BridgeException.BadField(at, "line_digests 的键必须是发票表体行的 AutoID（正整数）");
+                    throw BridgeException.BadField(at, "line_digests 的键必须是单据行主键（正整数）");
                 }
                 string text = Text(pair.Value as string);
                 if (text == null)
@@ -57,7 +66,7 @@ namespace U8Co
                 }
                 if (map.ContainsKey(line))
                 {
-                    throw BridgeException.BadField(at, "line_digests 有重复的发票行 " + line.ToString(CultureInfo.InvariantCulture));
+                    throw BridgeException.BadField(at, "line_digests 有重复的行 " + line.ToString(CultureInfo.InvariantCulture));
                 }
                 map[line] = text;
             }
@@ -135,7 +144,7 @@ namespace U8Co
             return text;
         }
 
-        // 拼完全部单据后：line_digests 的每一行都要是本次制单发票有收入分录的表体行，否则 400（同 income_accounts）。
+        // 拼完全部单据后：line_digests 的每一行都要是本次制单单据可按行给摘要的行，否则 400（同 income_accounts）。
         public static void CheckUsed(List<VoucherDoc> docs)
         {
             Dictionary<int, string> asked = docs[0].Ask.LineDigests;
@@ -144,17 +153,26 @@ namespace U8Co
                 return;
             }
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> cidKeys = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> aidKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (VoucherDoc doc in docs)
             {
-                seen.UnionWith(doc.BodyLines);
+                seen.UnionWith(doc.DigestLines.Count > 0 ? doc.DigestLines : doc.BodyLines);
+                cidKeys.UnionWith(doc.DigestCidKeys);
+                aidKeys.UnionWith(doc.DigestAidKeys);
             }
             foreach (int line in asked.Keys)
             {
                 string key = line.ToString(CultureInfo.InvariantCulture);
+                if (cidKeys.Contains(key) && aidKeys.Contains(key))
+                {
+                    throw BridgeException.BadField(FieldPath.Join(Field, key), "单据行 " + key
+                        + " 同时匹配表体行主键（iCoClosesID）与往来明细主键（Auto_ID），存在歧义，无法按行指定摘要");
+                }
                 if (!seen.Contains(key))
                 {
-                    throw BridgeException.BadField(FieldPath.Join(Field, key), "发票行 " + key
-                        + " 不属于本次制单的发票，或该行本币无税金额为 0、没有收入分录");
+                    throw BridgeException.BadField(FieldPath.Join(Field, key), "单据行 " + key
+                        + " 不属于本次制单的单据，或该行金额为 0、没有对应分录");
                 }
             }
         }

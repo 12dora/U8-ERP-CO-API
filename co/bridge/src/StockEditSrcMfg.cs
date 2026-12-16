@@ -12,14 +12,10 @@ namespace U8Co
         {
             string want = SourceName(kind);
             bool reject = kind.Name == "product_in" && IsRejectSource(source);
-            if (source != want && !reject)
+            bool mo = kind.Name == "product_in" && source == MoSourceTitle;
+            if (source != want && !reject && !mo)
             {
                 throw new BridgeException(409, "state_mismatch", "只能修改来源为" + want + "的单据");
-            }
-            // 合并检验的来源累计入库数（QMMergeCheckDetail.FSUMQUANTITY）在修改时的回写未经实测，不放行。
-            if (kind.Name == "product_in" && Rows.Scalar(conn, MergeLineSql, new object[] { id }) != null)
-            {
-                throw new BridgeException(409, "state_mismatch", "参照合并检验单生成的产成品入库单不能修改，请删除后重新生成");
             }
             string sql = kind.StType == "11" ? OutMoSql : InMoSql;
             string status = Rows.Scalar(conn, sql, new object[] { id });

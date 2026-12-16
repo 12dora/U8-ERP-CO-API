@@ -78,29 +78,86 @@ namespace U8Co
             return GlSql.Money(row, "md_f") != 0 || GlSql.Money(row, "mc_f") != 0;
         }
 
+        // 按 entries 挑出要冲销的原凭证分录（entries 为空时返回全部行）。
+        public static List<Dictionary<string, object>> Select(List<Dictionary<string, object>> rows, List<GlReverseEntry> entries)
+        {
+            if (entries == null || entries.Count == 0)
+            {
+                return rows;
+            }
+            Dictionary<int, Dictionary<string, object>> byId = new Dictionary<int, Dictionary<string, object>>();
+            foreach (Dictionary<string, object> row in rows)
+            {
+                byId[GlSql.Int(row, "inid")] = row;
+            }
+            List<Dictionary<string, object>> picked = new List<Dictionary<string, object>>(entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Dictionary<string, object> hit;
+                if (!byId.TryGetValue(entries[i].Entry, out hit))
+                {
+                    throw GlReq.Bad("原凭证不存在第 " + GlReverseReq.Int(entries[i].Entry) + " 行分录",
+                        "entries[" + GlReverseReq.Int(i) + "].entry");
+                }
+                picked.Add(hit);
+            }
+            return picked;
+        }
+
         // 红字分录。srcKey、srcDate 用于摘要前缀。
         public static GlDraft Draft(GlKey srcKey, string srcDate, List<Dictionary<string, object>> rows,
             List<Dictionary<string, object>> cash)
+        {
+            return Draft(srcKey, srcDate, rows, cash, null);
+        }
+
+        public static GlDraft Draft(GlKey srcKey, string srcDate, List<Dictionary<string, object>> rows,
+            List<Dictionary<string, object>> cash, List<GlReverseEntry> entries)
         {
             GlDraft draft = new GlDraft();
             draft.Sign = srcKey.Sign;
             draft.Attachments = Math.Max(0, GlSql.Int(rows[0], "idoc"));
             string prefix = Prefix(srcKey, srcDate);
-            foreach (Dictionary<string, object> row in rows)
+            bool partial = entries != null && entries.Count > 0;
+            decimal debit = 0;
+            decimal credit = 0;
+            for (int i = 0; i < rows.Count; i++)
             {
-                draft.Lines.Add(Line(row, prefix, cash));
+                GlReverseEntry spec = partial ? entries[i] : null;
+                GlLine line = Line(rows[i], prefix, cash, spec, i);
+                draft.Lines.Add(line);
+                debit += line.Debit;
+                credit += line.Credit;
+            }
+            if (partial && (debit != credit || (debit == 0 && credit == 0)))
+            {
+                throw GlReq.Bad("部分冲销的分录借贷不平（借 " + debit.ToString("0.00", CultureInfo.InvariantCulture)
+                    + "，贷 " + credit.ToString("0.00", CultureInfo.InvariantCulture) + "）", "entries");
             }
             return draft;
         }
 
-        static GlLine Line(Dictionary<string, object> row, string prefix, List<Dictionary<string, object>> cash)
+        static GlLine Line(Dictionary<string, object> row, string prefix, List<Dictionary<string, object>> cash,
+            GlReverseEntry spec, int index)
+        {
+            GlLine line = BaseLine(row, prefix);
+            decimal origMd = GlSql.Money(row, "md");
+            bool debit = origMd != 0;
+            decimal orig = debit ? origMd : GlSql.Money(row, "mc");
+            decimal ratio = ScaleRatio(orig, spec, index);
+            decimal amt = ScaleAmount(orig, spec);
+            line.Debit = debit ? amt : 0;
+            line.Credit = debit ? 0 : amt;
+            FillFxQty(line, row, debit, ratio, spec, index);
+            line.Flows = Flows(GlSql.Col(row, "inid"), cash, ratio);
+            return line;
+        }
+
+        static GlLine BaseLine(Dictionary<string, object> row, string prefix)
         {
             GlLine line = new GlLine();
             line.Account = GlSql.Col(row, "ccode");
             line.Digest = Digest(prefix, GlSql.Col(row, "dg"));
-            line.Debit = -GlSql.Money(row, "md");
-            line.Credit = -GlSql.Money(row, "mc");
-            bool debit = line.Debit != 0;
             line.Dept = GlSql.Col(row, "dept");
             line.Person = GlSql.Col(row, "person");
             line.Customer = GlSql.Col(row, "cus");
@@ -110,15 +167,70 @@ namespace U8Co
             line.Settle = GlSql.Col(row, "settle");
             line.DocNo = GlSql.Col(row, "docno");
             line.DocDate = GlSql.Col(row, "docdate");
-            line.Currency = GlSql.Col(row, "exch");
-            line.Rate = line.Currency.Length > 0 ? Dec(row, "rate") : 0;
-            line.Fc = line.Rate > 0 ? -GlSql.Money(row, debit ? "md_f" : "mc_f") : 0;
-            line.Qty = -Dec(row, debit ? "nd" : "nc");
-            line.Flows = Flows(GlSql.Col(row, "inid"), cash);
             return line;
         }
 
-        static List<GlFlow> Flows(string entry, List<Dictionary<string, object>> cash)
+        static decimal ScaleAmount(decimal orig, GlReverseEntry spec)
+        {
+            return spec != null && spec.HasAmount
+                ? -Math.Sign(orig) * decimal.Round(spec.Amount, 2, MidpointRounding.AwayFromZero)
+                : -orig;
+        }
+
+        static void FillFxQty(GlLine line, Dictionary<string, object> row, bool debit, decimal ratio, GlReverseEntry spec, int index)
+        {
+            line.Currency = GlSql.Col(row, "exch");
+            line.Rate = line.Currency.Length > 0 ? Dec(row, "rate") : 0;
+            decimal origFc = line.Rate > 0 ? GlSql.Money(row, debit ? "md_f" : "mc_f") : 0;
+            string pfx = "entries[" + GlReverseReq.Int(index) + "]";
+            line.Fc = spec != null && spec.HasFc
+                ? ScaleExplicit(origFc, spec.Fc, 2, pfx + ".fc", "原币金额")
+                : ScaleByRatio(origFc, ratio, 2);
+            decimal origQty = Dec(row, debit ? "nd" : "nc");
+            line.Qty = spec != null && spec.HasQty
+                ? ScaleExplicit(origQty, spec.Qty, 6, pfx + ".qty", "数量")
+                : ScaleByRatio(origQty, ratio, 6);
+        }
+
+        static decimal ScaleRatio(decimal orig, GlReverseEntry spec, int index)
+        {
+            if (spec == null || !spec.HasAmount)
+            {
+                return 1m;
+            }
+            decimal absOrig = Math.Abs(orig);
+            if (absOrig == 0 || spec.Amount > absOrig)
+            {
+                throw GlReq.Bad("entries[" + GlReverseReq.Int(index) + "].amount 超过原分录金额 "
+                    + absOrig.ToString("0.00", CultureInfo.InvariantCulture), "entries[" + GlReverseReq.Int(index) + "].amount");
+            }
+            return spec.Amount / absOrig;
+        }
+
+        static decimal ScaleExplicit(decimal orig, decimal explicitVal, int scale, string field, string label)
+        {
+            decimal absOrig = Math.Abs(orig);
+            if (absOrig == 0)
+            {
+                throw GlReq.Bad("原分录没有" + label + "，不能指定 " + field, field);
+            }
+            if (explicitVal > absOrig)
+            {
+                throw GlReq.Bad(field + " 超过原分录" + label + " " + absOrig.ToString(scale == 2 ? "0.00" : "0.######", CultureInfo.InvariantCulture), field);
+            }
+            return -Math.Sign(orig) * decimal.Round(explicitVal, scale, MidpointRounding.AwayFromZero);
+        }
+
+        static decimal ScaleByRatio(decimal orig, decimal ratio, int scale)
+        {
+            if (orig == 0)
+            {
+                return 0;
+            }
+            return ratio == 1m ? -orig : decimal.Round(-orig * ratio, scale, MidpointRounding.AwayFromZero);
+        }
+
+        static List<GlFlow> Flows(string entry, List<Dictionary<string, object>> cash, decimal ratio)
         {
             List<GlFlow> list = new List<GlFlow>();
             foreach (Dictionary<string, object> c in cash)
@@ -129,9 +241,14 @@ namespace U8Co
                 }
                 GlFlow flow = new GlFlow();
                 flow.Item = GlSql.Col(c, "item");
-                flow.Debit = -GlSql.Money(c, "md");
-                flow.Credit = -GlSql.Money(c, "mc");
-                list.Add(flow);
+                decimal md = GlSql.Money(c, "md");
+                decimal mc = GlSql.Money(c, "mc");
+                flow.Debit = ratio == 1m ? -md : decimal.Round(-md * ratio, 2, MidpointRounding.AwayFromZero);
+                flow.Credit = ratio == 1m ? -mc : decimal.Round(-mc * ratio, 2, MidpointRounding.AwayFromZero);
+                if (flow.Debit != 0 || flow.Credit != 0)
+                {
+                    list.Add(flow);
+                }
             }
             return list;
         }

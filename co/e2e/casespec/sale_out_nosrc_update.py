@@ -3,7 +3,7 @@
 sale-out-nosrc-update：账套启用了销售管理（SA.dSaleStartDate 非空）或库存选项 ST.bSAcreat 打开时桥不收无来源销售出库单，
   记 N/A（拒绝由 sale-out-nosrc 断言）。否则挑一个不管货位的仓库里可用量 >= 3 的普通存货，无来源新建 1 行 2 个 →
   一次修改：表头备注、该行数量 2 改 1 加行备注、加 1 行 1 个 → 回读：来源库存、普通销售、VT 87、两行数量 1 / 1、
-  都不挂发货单行、响应 lines 2 → 再删掉新加的行（响应 lines 1，只剩原行）→ 换仓库 409「不能修改销售出库单的仓库」
+  都不挂发货单行、响应 lines 2 → 再删掉新加的行（响应 lines 1，只剩原行）→ 换到另一个不管货位的仓库并回读确认 cWhCode 已改
   （账套只有一个可用仓库时略过这一项）→ 读取 200 → 删除 → 读取 404。
   新建的载荷是本模块的小助手（_create_body）：表头仓库、客户、部门必填，另带挑出的收发类别、销售类型（与 sale-out-nosrc 同口径）。
 清理按建的倒序（stock_plus._guard）。步骤 kind 为 "custom"，sql_name 是操作名（SALE_OUT_NOSRC_UPDATE_OPS 并入 ops_run）。
@@ -25,7 +25,6 @@ _LOAD = "/v1/vouchers/load"
 _DELETE = "/v1/vouchers/delete"
 _MEMO = "U8CO-E2E-OUT-NOSRC"
 _EDITED = "U8CO-E2E-OUT-NOSRC-改"
-_WH_MSG = "不能修改销售出库单的仓库"
 NAME = "sale-out-nosrc-update"
 
 
@@ -37,12 +36,13 @@ def _on(text: str) -> bool:
     return text.strip().upper() in ("1", "TRUE")
 
 
-def _gate(run: _Run) -> None:
-    parts = (run.cell(gate_sql()) + "|").split("|")
+def _gate(run: _Run) -> bool:
+    parts = (run.cell(gate_sql()) + "||").split("|")
     if parts[0].strip():
         raise _NotApplicable(f"账套已启用销售管理（{parts[0].strip()}），桥不收无来源销售出库单")
     if _on(parts[1]):
         raise _NotApplicable("库存选项设置了销售出库单由销售系统生成（ST.bSAcreat）")
+    return _on(parts[2])
 
 
 def _create_body(run: _Run, parts: list[str]) -> dict:
@@ -101,17 +101,25 @@ def _drop_added(run: _Run, doc: int, line: int, added: int) -> None:
         raise _Fail(f"删行后应只剩原行 {line} 数量 1，实际 {rows}")
 
 
-def _refuse_wh(run: _Run, doc: int, other: str) -> str:
+def _change_wh(run: _Run, doc: int, other: str, can_wh: bool) -> str:
     if not other:
         return "（账套没有第二个不管货位的仓库，略过换仓库）"
-    status, payload = run.send(_UPDATE, {"type": "sale_out", "id": doc, "head": {"cWhCode": safe_lot(other)}})
-    if status != 409 or payload.get("code") != "state_mismatch" or _WH_MSG not in str(payload.get("message") or ""):
-        raise _Fail(f"换仓库应 409「{_WH_MSG}」，实际 {_brief(status, payload)}")
-    return f"换到 {other} 409"
+    target = safe_lot(other)
+    if not can_wh:
+        status, payload = run.send(_UPDATE, {"type": "sale_out", "id": doc, "head": {"cWhCode": target}})
+        if status != 409 or "不能修改销售出库单的仓库" not in str(payload.get("message") or ""):
+            raise _Fail(f"bCanModifySaleoutWh 关闭时换仓库应 409，实际 {_brief(status, payload)}")
+        return f"选项关闭换到 {other} 409"
+    run.ok(_UPDATE, {"type": "sale_out", "id": doc, "dry_run": True, "head": {"cWhCode": target}}, "预演换仓库")
+    run.ok(_UPDATE, {"type": "sale_out", "id": doc, "head": {"cWhCode": target}}, "换仓库")
+    head = run.cell(head_sql(str(doc))).split("|")
+    if len(head) != 5 or head[4].strip().lower() != target.lower():
+        raise _Fail(f"换仓库后表头 cWhCode 应为 {target}，实际 {head}")
+    return f"选项打开换到 {other} 200"
 
 
 def _body(run: _Run) -> tuple[str, str]:
-    _gate(run)
+    can_wh = _gate(run)
     parts = run.pick(pick_sql(), 7)
     if parts is None:
         raise _NotApplicable("账套挑不到不管货位的仓库里可用量 >= 3 的普通可销售存货，或没有客户、末级部门")
@@ -121,7 +129,7 @@ def _body(run: _Run) -> tuple[str, str]:
     line = _first_line(run, doc)
     added = _edit(run, doc, line, safe_lot(parts[1]))
     _drop_added(run, doc, line, added)
-    wh_note = _refuse_wh(run, doc, parts[6])
+    wh_note = _change_wh(run, doc, parts[6], can_wh)
     status, payload = run.send(_LOAD, {"type": "sale_out", "id": doc})
     if status != 200:
         raise _Fail(f"修改后读取 {_brief(status, payload)}")
@@ -144,5 +152,5 @@ def sale_out_nosrc_update_cases() -> list[CaseSpec]:
     # 未启用销售管理的账套上才真正执行，所以分片配置可让它在所有通道上跑。
     step = Step("custom", sql_name="sale_out_nosrc_update", id_from="none")
     tags = frozenset(("new:sale_out", "w:sale_out", "stock"))
-    title = "来源库存的销售出库单修改：改数量和备注、加行、删行，不挂发货单；换仓库 409；删除后 404"
+    title = "来源库存的销售出库单修改：改数量和备注、加行、删行，不挂发货单；换仓库跟随 ST.bCanModifySaleoutWh；删除后 404"
     return [CaseSpec(NAME, title, (), (step,), True, optional=True, tags=tags, routes=(_CREATE, _UPDATE, _LOAD, _DELETE))]

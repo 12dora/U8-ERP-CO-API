@@ -165,7 +165,7 @@ namespace U8Co
     }
 
     // 客户字段声明表（固定顺序：响应、SQL 都按它）。不在表里的键一律拒绝；不在表里的列（统计、派生、开票单位、
-    // 部门 / 专管业务员、可修订、GSP / 许可证）不进这条路由。
+    // 部门 / 专管业务员、可修订、门店 bShop / bOnGPinStore）不进这条路由。
     internal static class ArcCusCols
     {
         internal static readonly ArcCusCol[] All = Build();
@@ -214,6 +214,7 @@ namespace U8Co
             Credit(t);
             Status(t);
             Export(t);
+            Qualification(t);
             return t.ToArray();
         }
 
@@ -254,6 +255,7 @@ namespace U8Co
                 .Sp(ArcCusCol.SpHead).SelfDef());
             t.Add(ArcCusCol.Ref("crelvendor", "cRelVendor", "对应供应商", 20, "Vendor", "cVenCode")
                 .Sp(ArcCusCol.SpVendor));
+            t.Add(ArcCusCol.Ref("cprimaryven", "cPrimaryVen", "主要供应商", 20, "Vendor", "cVenCode"));
         }
 
         static void Contact(List<ArcCusCol> t)
@@ -375,6 +377,29 @@ namespace U8Co
             t.Add(ArcCusCol.Text("branch_phone", "cBranchPhone", "分公司电话", 100)
                 .NeedAll("home_branch", "branch_addr"));
             t.Add(ArcCusCol.Text("branch_person", "cBranchPerson", "分公司联系人", 50));
+        }
+
+        // 证照与 GSP 资质：bLicenceDate / bBusinessDate 为 NOT NULL bit；三组起止日期在 ArcCusCheck.CheckPairs 核对起始不晚于到期。
+        static void Qualification(List<ArcCusCol> t)
+        {
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "licence_date", "bLicenceDate", "营业执照有效期控制").Req());
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "licence_sdate", "dLicenceSDate", "营业执照起始日期").Need("licence_edate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "licence_edate", "dLicenceEDate", "营业执照到期日期").Need("licence_sdate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KInt, "licence_adays", "iLicenceADays", "营业执照预警天数").Min(0m));
+            t.Add(ArcCusCol.Text("licence_no", "cLicenceNo", "营业执照号", 120));
+            t.Add(ArcCusCol.Text("licence_range", "cLicenceRange", "营业执照经营范围", 255));
+            t.Add(ArcCusCol.Of(ArcCusCol.KBit, "business_date", "bBusinessDate", "经营许可证有效期控制").Req());
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "business_sdate", "dBusinessSDate", "经营许可证起始日期").Need("business_edate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "business_edate", "dBusinessEDate", "经营许可证到期日期").Need("business_sdate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KInt, "business_adays", "iBusinessADays", "经营许可证预警天数").Min(0m));
+            t.Add(ArcCusCol.Text("business_no", "cCusBusinessNo", "经营许可证号", 120));
+            t.Add(ArcCusCol.Text("business_range", "cCusBusinessRange", "经营许可证经营范围", 255));
+            t.Add(ArcCusCol.Text("cus_licence_no", "cCusLicenceNo", "客户证照号", 20));
+            t.Add(ArcCusCol.Text("gsp_auth_no", "cCusGSPAuthNo", "GSP认证证书号", 120));
+            t.Add(ArcCusCol.Text("gsp_auth_range", "cCusGSPAuthRange", "GSP认证范围", 255));
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "gsp_sdate", "dCusGSPSDate", "GSP认证起始日期").Need("gsp_edate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KDate, "gsp_edate", "dCusGSPEDate", "GSP认证到期日期").Need("gsp_sdate"));
+            t.Add(ArcCusCol.Of(ArcCusCol.KInt, "gsp_adays", "iCusGSPADays", "GSP认证预警天数").Min(0m));
         }
     }
 }

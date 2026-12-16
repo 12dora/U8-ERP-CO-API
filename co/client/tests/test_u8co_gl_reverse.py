@@ -74,6 +74,11 @@ class GlReverseClientTests(unittest.TestCase):
         self.assertEqual((parsed.fiscal_year, parsed.voucher_date, parsed.dry_run), (2025, "2026-01-31", True))
         parsed = _parser().parse_args(_argv("gl-reverse", *base, "--idempotency-key", "rev-9"))
         self.assertEqual(parsed.idempotency_key, "rev-9")
+        parsed = _parser().parse_args(
+            _argv("gl-reverse", *base, "--allow-repeat", "--entries", '[{"entry":1,"amount":50},{"entry":2,"amount":50}]')
+        )
+        self.assertTrue(parsed.allow_repeat)
+        self.assertEqual(parsed.entries, '[{"entry":1,"amount":50},{"entry":2,"amount":50}]')
 
 
 if __name__ == "__main__":

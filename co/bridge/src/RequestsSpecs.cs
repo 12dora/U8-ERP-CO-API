@@ -36,8 +36,8 @@ namespace U8Co
             new string[] { GlRoot + "post", "period", "vouchers", "fiscal_year" },
             // 取消记账（GlUnpost，测试账套）：都可选，period / vouchers 用来核对最近一次记账的范围。
             new string[] { GlUnpostReq.Path, "fiscal_year", "period", "vouchers" },
-            // 红字冲销（GlReverse）：原凭证 period、sign、no，fiscal_year 省略取登录年度，voucher_date 是红字凭证日期。
-            new string[] { GlReverseReq.Path, "period", "sign", "no", "fiscal_year", "voucher_date" },
+            // 红字冲销（GlReverse）：原凭证 period、sign、no，fiscal_year 省略取登录年度，voucher_date 是红字凭证日期，可选 allow_repeat / entries。
+            new string[] { GlReverseReq.Path, "period", "sign", "no", "fiscal_year", "voucher_date", "allow_repeat", "entries" },
             // 复制凭证（GlCopy）：源凭证 period、sign、no；voucher_date 是新凭证日期，sign_to 是新凭证类别，copies 是份数（1 到 20）。
             new string[] { GlCopyReq.Path, "period", "sign", "no", "voucher_date", "sign_to", "copies" },
             // 现金流量录入（GlCashFlow）：凭证 period、sign、no；lines 是整张凭证的现金流量（entry、cash_flow），空数组清空。

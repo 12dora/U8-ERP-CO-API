@@ -49,9 +49,9 @@ namespace U8Co
         static void CheckCreate(Dictionary<string, object> head, object[] lines)
         {
             CheckHead(head ?? new Dictionary<string, object>(), true);
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)
@@ -90,9 +90,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
-            if (rows.Length > 200)
+            if (rows.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "lines 不能超过 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesMaxMsg());
             }
             CheckHead(h, false);
             HashSet<int> seen = new HashSet<int>();

@@ -5,16 +5,16 @@ types:
 archives: account, currency, exchange_rate, settle_style, voucher_sign, bank, aa_bank, expense_item, pay_agreement
 ---
 
-本页的档案共用 [档案通用操作](overview.md) 的路由和规则。会计科目、费用项目只读：科目按年度存，EAI 报文没有年度，写入落到哪一年无法确定。其余档案可新增、修改、删除，写入方式不同：
+本页的档案共用 [档案通用操作](overview.md) 的路由和规则。会计科目只读：科目按年度存，EAI 报文没有年度，写入落到哪一年无法确定。其余档案可新增、修改、删除，写入方式不同：
 
 | 档案 | 新增 | 修改、删除 |
 | --- | --- | --- |
-| `settle_style`、`bank`、`aa_bank` | U8 EAI | U8 EAI |
+| `settle_style`、`bank`、`aa_bank`、`expense_item` | U8 EAI | U8 EAI |
 | `currency`、`voucher_sign` | U8 EAI（按总账 `GL` 登录） | 受控 SQL |
 | `exchange_rate` | U8 EAI 分发器（按 `GL` 登录） | 受控 SQL |
 | `pay_agreement` | 受控 SQL（U8 的 EAI 目录里没有这个档案） | 受控 SQL |
 
-费用项目（`expense_item`）只读：只有读取、列表和名称解析，不做新增、修改、删除，也不做费用项目分类档案。
+费用项目（`expense_item`）走 U8 EAI `expenseitem` 读写，写入权限 `AS024`；不做费用项目分类档案。
 
 经 EAI 的写入，校验都在调用 U8 之前做：请求不对 400，库里的状态不允许 409 `state_mismatch`；U8 自己拒绝 409 `u8_rejected` 带原文。预演：EAI 停在调用之前（`validate`），受控 SQL 回滚（`rollback`）。
 
@@ -28,7 +28,7 @@ archives: account, currency, exchange_rate, settle_style, voucher_sign, bank, aa
 | `voucher_sign` | 凭证类别字 | 不支持（400） | — | 没有 rowversion |
 | `bank` | 开户银行编码，1 到 3 个字符 | 支持 | `AS013Q` 或 `AS013` | 返回银行账号等付款要用的列，按需授只读权限 |
 | `aa_bank` | 银行编码，1 到 5 个字符 | 支持 | 账套主管 | 非账套主管 403 `no_permission` |
-| `expense_item` | 费用项目编码 `cExpCode`，1 到 50 个字符 | 支持 | `AS024Q` 或 `AS024` | 列表项的 `class_code` 是费用项目分类编码 `cExpCCode` |
+| `expense_item` | 费用项目编码 `cExpCode`，1 到 50 个字符 | 支持 | `AS024Q` 或 `AS024` | 列表项的 `class_code` 是费用项目分类编码 `cExpCCode`；增删改见 [费用项目](#expense-item) |
 | `pay_agreement` | 协议编码，1 到 10 个字符 | 支持（列名 `ufts`） | `AS60201` 或 `AS60202` | 见 [收付款协议](#pay-agreement) |
 
 以上档案 `get` 的 `fields` 键是表列名；只有 `expense_item` 的列表项带 `class_code`。汇率读取见 [汇率](#exchange-rate)。
@@ -86,6 +86,69 @@ archive: account, currency, exchange_rate, settle_style, voucher_sign, bank, aa_
 ## 会计科目 {#account}
 
 会计科目 `account` 只读，只有 [读取与列表](#read) 的 `get`、`list`、`get_many`；写入路由 400「该档案只读」。科目按年度存，读登录日期那一年的科目，响应带 `fiscal_year`；`list` 的整行另有 `leaf`（末级科目）。`archives/resolve` 只取末级科目。
+
+## 费用项目 {#expense-item}
+
+费用项目（`expense_item`）经 U8 EAI `expenseitem` 支持 `archives/create`、`archives/update`、`archives/delete`，功能权限 `AS024`（新增、修改、删除共用），预演为 `validate` 模式。
+
+- 新增、修改字段：`name`（名称，必填）、`cexpccode`（费用项目分类编码，必填；缺分类时 U8 拒绝 `409 u8_rejected`「费用项目分类不可为空！」）。
+- 删除已被单据引用的费用项目（如代垫费用单子表、应付应收单子表等）时，由 U8 组件 `ArchIsUsed` 拒绝并返回 `409 u8_rejected`（透传 U8 原文）。
+- 费用项目分类档案（`ExpItemClass`）不在接口范围内，需先在 U8 客户端建立分类。
+
+### 新增 {#expense-item-create}
+
+新增费用项目。
+
+```op
+POST archives/create
+archive: expense_item
+```
+
+<!-- archive-fields expense_item -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "expense_item", "code": "0101",
+ "fields": {"name": "示例差旅费", "cexpccode": "01"}}
+```
+
+```json 响应
+{"ok": true, "archive": "expense_item", "code": "0101"}
+```
+
+### 修改 {#expense-item-update}
+
+修改费用项目。
+
+```op
+POST archives/update
+archive: expense_item
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "expense_item", "code": "0101",
+ "fields": {"name": "示例差旅费（改）", "cexpccode": "01"}}
+```
+
+```json 响应
+{"ok": true, "archive": "expense_item", "code": "0101"}
+```
+
+### 删除 {#expense-item-delete}
+
+删除未被引用的费用项目。
+
+```op
+POST archives/delete
+archive: expense_item
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "expense_item", "code": "0101"}
+```
+
+```json 响应
+{"ok": true, "archive": "expense_item", "code": "0101", "deleted": true}
+```
 
 ## 币种 {#currency}
 

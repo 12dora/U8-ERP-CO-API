@@ -115,9 +115,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.ddate", "单据日期必须是 yyyy-MM-dd");
             }
-            if (lines != null && lines.Length > 200)
+            if (lines != null && lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 0 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(0));
             }
             for (int i = 0; lines != null && i < lines.Length; i++)
             {
@@ -129,6 +129,7 @@ namespace U8Co
                 try
                 {
                     CheckKeys(line, false);
+                    PuPriceOverride.Check(line, true);
                 }
                 catch (BridgeException ex)
                 {
@@ -249,6 +250,7 @@ namespace U8Co
             item.Batch = Or(Text(line, "cbatch"), CoRows.Col(item.Src, "SrcBatch"));
             item.Memo = Text(line, "cbmemo");
             item.Pos = Text(line, "cposition");
+            item.Raw = line;
             return item;
         }
 
@@ -278,9 +280,9 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "到货单没有可入库的数量");
             }
-            if (list.Count > 200)
+            if (list.Count > LineCap.MaxLines)
             {
-                throw new BridgeException(409, "state_mismatch", "到货单可入库的行超过 200 行，请用 lines 分次生成");
+                throw new BridgeException(409, "state_mismatch", "到货单可入库的行超过 " + LineCap.Num() + " 行，请用 lines 分次生成");
             }
             return list;
         }
@@ -413,7 +415,8 @@ namespace U8Co
                 try
                 {
                     StampArrLine(dom, row, schema, job, job.Lines[i]);
-                    PutAmounts(dom, row, schema, Amounts(job.Lines[i].Src, job.Lines[i].Qty, exch, headRate));
+                    Dictionary<string, object> priced = PuPriceOverride.Apply(job.Lines[i].Src, job.Lines[i].Raw, exch, true);
+                    PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, exch, headRate));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }
@@ -518,6 +521,7 @@ namespace U8Co
             public string Memo;
             public string Pos;
             public Dictionary<string, object> Src;
+            public Dictionary<string, object> Raw;
         }
     }
 }

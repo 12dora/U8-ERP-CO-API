@@ -45,9 +45,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "表头必须是对象");
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             object sys = null;
             object co = null;

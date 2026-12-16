@@ -316,7 +316,7 @@ class CoreArrivalTests(unittest.TestCase):
         spec = _by_name("arrival-generate")
         self.assertEqual(spec.needs, ("arr_src", "arr_line", "arr_wh", "arr_over"))
         applies = [(step.sql_name, step.status, step.code) for step in spec.steps if step.kind == "apply"]
-        self.assertEqual(applies, [("arrival_over", 409, "state_mismatch"), ("arrival_gen", 200, "")])
+        self.assertEqual(applies, [("arrival_over", 409, "u8_rejected"), ("arrival_gen", 200, "")])
         loads = [step for step in spec.steps if step.kind == "core"]
         self.assertEqual(dict(loads[0].fields)["key"], "$last")
         self.assertEqual(spec.steps[-1].code, "same:arr_fpo")

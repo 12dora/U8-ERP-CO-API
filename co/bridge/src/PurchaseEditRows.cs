@@ -142,18 +142,6 @@ namespace U8Co
             return CoRows.AsId(DomRows.Get(row, "id"));
         }
 
-        static int IndexOf(int[] ids, int id)
-        {
-            for (int i = 0; i < ids.Length; i++)
-            {
-                if (ids[i] == id)
-                {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
         static object OnlyRow(object dom)
         {
             List<object> rows = DomRows.RowsOf(dom);
@@ -260,71 +248,6 @@ namespace U8Co
             return msg;
         }
 
-        static int CountOf(object value)
-        {
-            if (CountBlank(value))
-            {
-                return 0;
-            }
-            int whole;
-            if (TryWhole(value, out whole))
-            {
-                return whole;
-            }
-            return ParsedCount(value);
-        }
-
-        static bool CountBlank(object value)
-        {
-            return value == null || value is DBNull || value == Type.Missing;
-        }
-
-        static bool TryWhole(object value, out int whole)
-        {
-            if (value is short)
-            {
-                whole = (short)value;
-                return true;
-            }
-            if (value is int)
-            {
-                whole = (int)value;
-                return true;
-            }
-            if (value is byte)
-            {
-                whole = (byte)value;
-                return true;
-            }
-            if (value is long)
-            {
-                whole = FitCount((long)value);
-                return true;
-            }
-            whole = 0;
-            return false;
-        }
-
-        static int FitCount(long wide)
-        {
-            if (wide > int.MaxValue || wide < int.MinValue)
-            {
-                return 0;
-            }
-            return (int)wide;
-        }
-
-        static int ParsedCount(object value)
-        {
-            int parsed;
-            string text = Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
-            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
-            {
-                return parsed;
-            }
-            return 0;
-        }
-
         static int AsInt(object value)
         {
             if (value is int)
@@ -400,21 +323,6 @@ namespace U8Co
                 }
             }
             return null;
-        }
-
-        static string Show(object value)
-        {
-            if (value == null || value is DBNull)
-            {
-                return "";
-            }
-            if (value is DateTime)
-            {
-                DateTime at = (DateTime)value;
-                string pattern = at.TimeOfDay.Ticks == 0 ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss";
-                return at.ToString(pattern, CultureInfo.InvariantCulture);
-            }
-            return Values.Text(value).Trim();
         }
 
         static void Release(object info, object co, object[] doms)

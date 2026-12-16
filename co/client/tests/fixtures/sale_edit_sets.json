@@ -1,0 +1,33 @@
+{
+  "price_keys": [
+    "idiscount",
+    "iquotedprice",
+    "isum",
+    "itaxrate",
+    "itaxunitprice",
+    "iunitprice",
+    "kl",
+    "kl2"
+  ],
+  "sale_out_gen_head_fixed": [
+    "cmemo",
+    "ddate"
+  ],
+  "add_specs": {
+    "dispatch": {
+      "extra_keys": ["cbatch", "cwhcode"],
+      "spans": {"cdefine": [22, 37], "cfree": [1, 10]},
+      "need_wh": true
+    },
+    "sale_invoice": {
+      "extra_keys": [],
+      "spans": {"cdefine": [22, 37]},
+      "need_wh": false
+    },
+    "sale_return": {
+      "extra_keys": ["cwhcode"],
+      "spans": {"cdefine": [22, 37]},
+      "need_wh": false
+    }
+  }
+}

@@ -61,17 +61,32 @@ namespace U8Co
             }
             if (CoRows.FlagOf(snap, "red"))
             {
-                throw new BridgeException(400, "bad_request", "仅支持蓝字销售发票");
+                bool fromBlue = SaleGen.RequireRedFromReturn(conn, id);
+                if (fromBlue)
+                {
+                    throw new BridgeException(400, "bad_request", "红冲蓝字发票暂不支持修改，请删除后重新红冲");
+                }
+                if (Rows.Scalar(conn, SaleGen.RInvStaleSql, new object[] { id }) != null)
+                {
+                    throw new BridgeException(409, "state_mismatch",
+                        "发票复核后又弃复，U8 未回退退货单的已复核开票数量，请在 U8 客户端处理");
+                }
+                return snap;
             }
             SaleGen.RefuseRedLinked(conn, id);
             RefuseStaleCheck(conn, id);
             return snap;
         }
 
-        // 26 专用发票 VT 0，27 普通发票 VT 2；其他 400。
+        // 26 专用发票 VT 0（红字 1），27 普通发票 VT 2（红字 3）；其他 400。
         internal static int InvoiceVtOf(Dictionary<string, object> snap)
         {
             return InvoiceVt(CoRows.Col(snap, "vouch_type"));
+        }
+
+        internal static int InvoiceEditVtOf(Dictionary<string, object> snap)
+        {
+            return CoRows.FlagOf(snap, "red") ? SaleGen.RedVt(CoRows.Col(snap, "vouch_type")) : InvoiceVtOf(snap);
         }
 
         // 与 SaleReturn.RequireRed 同一判断和文案。

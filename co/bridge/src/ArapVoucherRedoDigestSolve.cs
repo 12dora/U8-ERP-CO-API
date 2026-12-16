@@ -30,7 +30,7 @@ namespace U8Co
         // 发票行 id → 各分法里一致的摘要；null 表示有分法不一致。
         readonly Dictionary<int, string> seen = new Dictionary<int, string>();
 
-        ArapVoucherRedoDigestSolve(List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, int[] steps)
+        ArapVoucherRedoDigestSolve(List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, int[] steps, bool debitSide)
         {
             this.lines = lines;
             this.rows = rows;
@@ -44,7 +44,7 @@ namespace U8Co
                 }
             }
             peer = Peers(lines, rows.Count, fits);
-            left = rows.ConvertAll<decimal>(delegate(RedoRow r) { return r.Credit; }).ToArray();
+            left = rows.ConvertAll<decimal>(delegate(RedoRow r) { return debitSide ? r.Debit : r.Credit; }).ToArray();
             at = new int[lines.Count];
             reach = new decimal[lines.Count + 1, rows.Count];
             for (int i = lines.Count - 1; i >= 0; i--)
@@ -59,6 +59,11 @@ namespace U8Co
         // 认出的行写进 into（发票行 id → 摘要）。任何一组没有分法或步数超限：一行也不认。
         public static void Solve(List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, Dictionary<int, string> into)
         {
+            Solve(lines, accounts, rows, into, false);
+        }
+
+        public static void Solve(List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, Dictionary<int, string> into, bool debitSide)
+        {
             if (lines.Count == 0 || lines.Count > SolveMax || rows.Count == 0 || lines.Exists(delegate(RedoLine l) { return l.Amount <= 0; }))
             {
                 return;
@@ -67,7 +72,7 @@ namespace U8Co
             int[] steps = new int[1];
             foreach (int[][] group in Groups(lines, accounts, rows))
             {
-                if (!SolveGroup(group, lines, accounts, rows, steps, got))
+                if (!SolveGroup(group, lines, accounts, rows, new GroupCtx(steps, got, debitSide)))
                 {
                     return;
                 }
@@ -78,9 +83,22 @@ namespace U8Co
             }
         }
 
+        sealed class GroupCtx
+        {
+            public readonly int[] Steps;
+            public readonly Dictionary<int, string> Got;
+            public readonly bool DebitSide;
+
+            public GroupCtx(int[] steps, Dictionary<int, string> got, bool debitSide)
+            {
+                Steps = steps;
+                Got = got;
+                DebitSide = debitSide;
+            }
+        }
+
         // 一组：行按金额从大到小（同金额保持表体顺序）搜；没有分法或超限返回 false。
-        static bool SolveGroup(int[][] group, List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, int[] steps,
-            Dictionary<int, string> got)
+        static bool SolveGroup(int[][] group, List<RedoLine> lines, List<string> accounts, List<RedoRow> rows, GroupCtx ctx)
         {
             List<int> order = new List<int>(group[0]);
             order.Sort(delegate(int a, int b)
@@ -94,7 +112,7 @@ namespace U8Co
                 sub.Add(rows[e]);
             }
             ArapVoucherRedoDigestSolve search = new ArapVoucherRedoDigestSolve(order.ConvertAll<RedoLine>(delegate(int i) { return lines[i]; }),
-                order.ConvertAll<string>(delegate(int i) { return accounts[i]; }), sub, steps);
+                order.ConvertAll<string>(delegate(int i) { return accounts[i]; }), sub, ctx.Steps, ctx.DebitSide);
             search.Place(0);
             if (search.over || search.found == 0)
             {
@@ -104,7 +122,7 @@ namespace U8Co
             {
                 if (pair.Value != null)
                 {
-                    got[pair.Key] = pair.Value;
+                    ctx.Got[pair.Key] = pair.Value;
                 }
             }
             return true;

@@ -1,6 +1,6 @@
 """到货单关闭 / 打开用例（vouchers/close，type=arrival），全程自建自删。
 
-arrival-close：采购订单 2 个 → 审核 → 参照订单生成到货单 2 个 → 未审核时关闭 409 → 审核 → 关闭预演（dry_run，回滚模式，
+arrival-close：采购订单 2 个 → 审核 → 参照订单生成到货单 2 个 → 未审核整单关闭再打开（实测 U8 允许）→ 审核 → 关闭预演（dry_run，回滚模式，
   状态不变）→ 整单关闭：响应 closed、closed_by 与表头 ccloser 一致、各行 closed；表头 ccloser、dclosedate，行 cbcloser、
   dlineclosedate 都有值 → 再关 409 → 整单打开：响应与表头、各行关闭人和关闭日期全部清空。清理按建的倒序（弃审删到货单、
   订单；中途失败时先打开到货单）。挑单同采购入库参照到货单（pu_settle_manual_sql.pick_sql），挑不到记 N/A。
@@ -115,7 +115,8 @@ def _body(run: _Run) -> tuple[str, str]:
     po, po_line = _order(run, seed, 2)
     arr = run.made(_GEN, _gen_body(_KIND, po, po_line, 2, {"cWhCode": seed.wh}), "参照采购订单生成到货单")
     run.drop(_KIND, arr)
-    _refused(run, _close_body(arr, "close"), "未审核的到货单关闭")
+    _close(run, arr)
+    _open(run, arr)
     run.ok(_VERIFY, {"type": _KIND, "id": arr, "action": "verify"}, "审核到货单")
     run.unverify(_KIND, arr)
     _want_open(run, arr, "审核后")
@@ -123,7 +124,7 @@ def _body(run: _Run) -> tuple[str, str]:
     closer = _close(run, arr)
     _refused(run, _close_body(arr, "close"), "已关闭的到货单再关")
     _open(run, arr)
-    return "PASS", f"到货单 {arr}：未审核关闭 409、预演不落库、整单关闭（关闭人 {closer}）、再关 409、整单打开，回读一致"
+    return "PASS", f"到货单 {arr}：未审核关闭再打开、预演不落库、整单关闭（关闭人 {closer}）、再关 409、整单打开，回读一致"
 
 
 # ---- arrival-close-lines：按行关闭、打开 ----
@@ -211,7 +212,7 @@ ARRIVAL_CLOSE_OPS = {"arrival_close": arrival_close, "arrival_close_lines": arri
 def arrival_close_cases() -> list[CaseSpec]:
     # 建采购订单、到货单（与采购退货单共用编号）；不动现存量。
     tags = frozenset(("new:purchase_order", "w:purchase_order", "new:arrival", "w:arrival", "new:purchase_return"))
-    title = "到货单整单关闭、打开：未审核 409、预演、已关闭再关 409，表头与行的关闭人和关闭日期回读"
+    title = "到货单整单关闭、打开：未审核关闭打开、预演、已关闭再关 409，表头与行的关闭人和关闭日期回读"
     step = Step("custom", sql_name="arrival_close", id_from="none")
     routes = (_GEN, _VERIFY, _DELETE, _CLOSE)
     lines_title = "到货单按行关闭、打开：两行到货单只关第一行，第二行和表头不受影响，该行再关 409，打开后全部未关闭"

@@ -86,8 +86,8 @@ namespace U8Co
             return null;
         }
 
-        // 表体：delete 标 D，update 写字段和数量后标 M，其余行 editprop 置空。返回每行（行主键）数量减少了多少（正数；
-        // 删行按原数量，没动的行 0），供保存后核对来源累计数。
+        // 表体：delete 标 D，update 写字段和数量后标 M，其余行 editprop 置空；add 追加新行标 A。
+        // 返回每行（行主键）数量减少了多少（减少为正、增加为负、删行按原数量、没动为 0），供保存后核对来源累计数。
         internal static Dictionary<int, decimal> ApplyLines(object body, PuEditReq req, PuEditShape shape)
         {
             List<object> rows = DomRows.RowsOf(body);
@@ -101,10 +101,15 @@ namespace U8Co
                 List<string> schema = DomRows.Schema(body);
                 shape.QtyName = req.QtyName;
                 Dictionary<int, decimal> drops = new Dictionary<int, decimal>();
+                int maxRowNo = StockEdit.MaxRowNo(rows, "ivouchrowno", "irowno");
                 for (int i = 0; i < rows.Count; i++)
                 {
                     int id = CoRows.AsId(DomRows.Get(rows[i], shape.IdAttr));
                     drops[id] = Touch(body, rows[i], FindOp(req.Lines, id), shape, schema);
+                }
+                if (shape.AddLines != null)
+                {
+                    shape.AddLines(body, schema, maxRowNo + 1);
                 }
                 return drops;
             }
@@ -112,6 +117,63 @@ namespace U8Co
             {
                 Release(rows);
             }
+        }
+
+        internal static List<PuEditLine> AddOpsOf(List<PuEditLine> ops)
+        {
+            List<PuEditLine> list = new List<PuEditLine>();
+            for (int i = 0; ops != null && i < ops.Count; i++)
+            {
+                if (ops[i].Op == "add")
+                {
+                    list.Add(ops[i]);
+                }
+            }
+            return list;
+        }
+
+        internal static Dictionary<string, string> WithoutWh(Dictionary<string, string> fields)
+        {
+            Dictionary<string, string> rest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> kv in fields)
+            {
+                if (!string.Equals(kv.Key, "cwhcode", StringComparison.OrdinalIgnoreCase))
+                {
+                    rest[kv.Key] = kv.Value;
+                }
+            }
+            return rest;
+        }
+
+        internal static PuEditCheck Chain(string label, Action<object> before, params PuEditCheck[] checks)
+        {
+            PuEditCheck all = new PuEditCheck();
+            all.Label = label;
+            all.Before = delegate(object conn)
+            {
+                if (before != null)
+                {
+                    before(conn);
+                }
+                for (int i = 0; checks != null && i < checks.Length; i++)
+                {
+                    if (checks[i] != null)
+                    {
+                        checks[i].Before(conn);
+                    }
+                }
+            };
+            all.After = delegate(object conn)
+            {
+                for (int i = 0; checks != null && i < checks.Length; i++)
+                {
+                    if (checks[i] != null)
+                    {
+                        checks[i].After(conn);
+                    }
+                }
+            };
+            return all;
         }
 
         static void CheckOps(List<object> rows, List<PuEditLine> ops, string idAttr)
@@ -122,8 +184,14 @@ namespace U8Co
                 ids.Add(CoRows.AsId(DomRows.Get(rows[i], idAttr)));
             }
             int deletes = 0;
+            int adds = 0;
             for (int i = 0; i < ops.Count; i++)
             {
+                if (ops[i].Op == "add")
+                {
+                    adds++;
+                    continue;
+                }
                 if (!ids.Contains(ops[i].Id))
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i) + ".line_id", "明细行不存在");
@@ -133,7 +201,7 @@ namespace U8Co
                     deletes++;
                 }
             }
-            if (rows.Count - deletes < 1)
+            if (rows.Count - deletes + adds < 1)
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
@@ -143,7 +211,7 @@ namespace U8Co
         {
             for (int i = 0; id > 0 && i < ops.Count; i++)
             {
-                if (ops[i].Id == id)
+                if (ops[i].Op != "add" && ops[i].Id == id)
                 {
                     return ops[i];
                 }
@@ -166,18 +234,24 @@ namespace U8Co
             }
             WriteFields(body, row, op.Fields, schema, "lines");
             decimal drop = 0m;
+            decimal nextQty = old;
             if (op.HasQty)
             {
                 drop = SetQty(body, row, op.Qty, old, shape, schema);
+                nextQty = op.Qty;
+            }
+            if ((op.HasQty && nextQty != old) || op.HasPrice)
+            {
+                shape.Amounts(body, row, schema, shape.Sign * nextQty, op.Raw);
             }
             DomRows.Set(body, row, "editprop", "M", schema);
             return drop;
         }
 
-        // 数量只能减少；红字单（Sign −1）写负数。辅计量按行上的换算率重算件数，金额按生单公式重算。
+        // 数量可增可减（增至来源剩余，由各类型 Before 事务锁核对；到货拒收单 ShrinkOnly 仍只减不增）；红字单（Sign −1）写负数。
         static decimal SetQty(object body, object row, decimal qty, decimal old, PuEditShape shape, List<string> schema)
         {
-            if (qty > old)
+            if (shape.ShrinkOnly && qty > old)
             {
                 throw BridgeException.BadField("lines." + shape.QtyName, "修改只能减少数量");
             }
@@ -205,7 +279,6 @@ namespace U8Co
                     Follow(body, row, schema, NumFollowers, PuInv.Num(wasNum), newNum);
                 }
             }
-            shape.Amounts(body, row, schema, signed);
             return old - qty;
         }
 
@@ -232,8 +305,8 @@ namespace U8Co
             }
         }
 
-        // 行上的价格口径，键名与 StockGen.PoAmounts 的来源行相同：含税标志、税率、原币含税单价、原币无税单价。
-        internal static Dictionary<string, object> PriceOf(object row)
+        // 行上的价格口径，叠入调用方给出的单价与税率覆盖；键名与 StockGen.PoAmounts 的来源行相同。
+        internal static Dictionary<string, object> PriceOf(object row, Dictionary<string, object> raw)
         {
             Dictionary<string, object> src = new Dictionary<string, object>();
             bool tax = PuCalc.Tax(DomRows.Get(row, "btaxcost"));
@@ -241,24 +314,26 @@ namespace U8Co
             src["iPerTaxRate"] = DomRows.Get(row, "itaxrate").Trim();
             src["iTaxPrice"] = DomRows.Get(row, "ioritaxcost").Trim();
             src["iUnitPrice"] = DomRows.Get(row, "ioricost").Trim();
-            if (CoRows.Col(src, tax ? "iTaxPrice" : "iUnitPrice").Length == 0)
+            Dictionary<string, object> merged = PuPriceOverride.Apply(src, raw, 1m, false);
+            if (!PuPriceOverride.HasEffectivePrice(merged, ""))
             {
-                throw new BridgeException(409, "state_mismatch", "明细行没有单价，不能改数量");
+                throw new BridgeException(409, "state_mismatch", "明细行没有单价，不能重算金额");
             }
-            return src;
+            return merged;
         }
 
-        // names 是生单用的 {DOM 属性, PoAmounts 键} 对照；税率和含税标志不改。
+        // names 是生单用的 {DOM 属性, PoAmounts 键} 对照；单价、税率、含税标志和金额一并写回。
         internal static void WriteAmounts(object dom, object row, List<string> schema, Dictionary<string, string> amt, string[] names)
         {
             for (int k = 0; k < names.Length; k += 2)
             {
-                if (names[k] == "itaxrate" || names[k] == "btaxcost")
-                {
-                    continue;
-                }
                 StockDom.SetCell(dom, row, names[k], amt[names[k + 1]], schema);
             }
+        }
+
+        internal static void WriteLineFields(object dom, object row, Dictionary<string, string> fields, List<string> schema)
+        {
+            WriteFields(dom, row, fields, schema, "lines");
         }
 
         internal static string HeadText(object dom, string name)
@@ -278,6 +353,11 @@ namespace U8Co
         // U8 已自行提交时核对失败由 StockCall.AfterCheck 报 504（要人工核对）。
         internal static void SaveTran(WorkContext ctx, object co, object[] doms, int id, PuEditCheck check)
         {
+            SaveTran(ctx, co, doms, id, check, false);
+        }
+
+        internal static void SaveTran(WorkContext ctx, object co, object[] doms, int id, PuEditCheck check, bool alterPo)
+        {
             bool open = false;
             try
             {
@@ -285,6 +365,10 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 check.Before(ctx.Conn);
+                if (alterPo)
+                {
+                    ComUtil.Set(co, "m_bAlterPO", true);
+                }
                 object[] args = new object[] { doms[0], doms[1], (short)1, id.ToString(CultureInfo.InvariantCulture) };
                 object ret = ComUtil.CallRef(co, "VoucherSave2", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -394,15 +478,17 @@ namespace U8Co
         }
     }
 
-    // 各类型的表体口径：行主键属性、数量属性（ApplyLines 按请求填）、红蓝（写回 U8 的数量符号）、按新数量（带符号）重算金额；
-    // Follow：实收 / 合格数量随数量一起改（到货单、退货单）。
+    // 各类型的表体口径：行主键属性、数量属性（ApplyLines 按请求填）、红蓝（写回 U8 的数量符号）、按新数量（带符号）和单价覆盖重算金额；
+    // Follow：实收 / 合格数量随数量一起改（到货单、退货单）；AddLines：向表体追加参照来源的新增行。
     internal sealed class PuEditShape
     {
         public string IdAttr;
         public string QtyName;
         public int Sign;
         public bool Follow;
-        public Action<object, object, List<string>, decimal> Amounts;
+        public bool ShrinkOnly;
+        public Action<object, object, List<string>, decimal, Dictionary<string, object>> Amounts;
+        public Action<object, List<string>, int> AddLines;
     }
 
     // 保存事务里的来源累计数核对：Before 在 VoucherSave2 之前加锁读基准，After 在提交前核对。

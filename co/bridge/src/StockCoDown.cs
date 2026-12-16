@@ -37,6 +37,23 @@ namespace U8Co
                 + kind.BodyTable + " b where b." + kind.BodyFk + "=?)";
         }
 
+        // 销售出库单删除 / 修改的来源与下游检查：修改仅写表头自定义项（cdefine1–16 / chdefineN）时，
+        // 实测 U8 USERPCO.VoucherCO.Update 在已有下游销售发票（SaleBillVouchs.isaleoutid）时照收，放过下游检查；
+        // 其他任何字段（备注、日期、仓库、单号、表体、复合修改）和删除仍按原闸门 409 拒绝。
+        static void RefuseShip(object conn, VoucherKind kind, int id, Dictionary<string, object> before, bool headCustomOnly)
+        {
+            if (kind.StType != "32")
+            {
+                return;
+            }
+            // 无来源（库存）的也能删，没有发货单回写；两种都挡已开票的（仅表头自定义项修改除外）。
+            ExpectSource(before, "只能删除来源为发货单或库存的单据", "发货单", "库存");
+            if (!headCustomOnly && Down(conn, SaleSql(kind), id))
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已有下游单据");
+            }
+        }
+
         // 删除时核对 U8 回退来源单据的累计数量 / 标记：来料检验单、来料不良品处理单、到货单、调拨申请单（没退就回滚）。
         static void GuardUndo(StockAt at, VoucherKind kind, Dictionary<string, object> before, int id)
         {

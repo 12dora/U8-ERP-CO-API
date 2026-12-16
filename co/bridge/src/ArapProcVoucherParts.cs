@@ -31,6 +31,9 @@ namespace U8Co
         public int RegYear;
         public decimal Dm;
         public decimal Cm;
+        public decimal DmF;
+        public decimal CmF;
+        public decimal Rate;
         // 计提坏账 9F：批次行由坏账准备参数行拼出（没有往来明细，Aid 为空），ParaYear 是参数行的 iYear。
         public int ParaYear;
 
@@ -66,6 +69,9 @@ namespace U8Co
             row.RegYear = CoRows.AsId(CoRows.Col(r, "ry"));
             row.Dm = WriteoffSql.Num(CoRows.Col(r, "dm"));
             row.Cm = WriteoffSql.Num(CoRows.Col(r, "cm"));
+            row.DmF = WriteoffSql.Num(CoRows.Col(r, "dmf"));
+            row.CmF = WriteoffSql.Num(CoRows.Col(r, "cmf"));
+            row.Rate = WriteoffSql.Num(CoRows.Col(r, "rate"));
             return row;
         }
     }
@@ -76,6 +82,7 @@ namespace U8Co
         public string Account = "";
         public bool Debit;
         public decimal Amount;
+        public decimal Fc;
         public ProcVoucherRow Row;
         // 汇兑损益科目行（9M 的对方）；不回写明细的 ino_id。票据处理的银行、贴现费用行同样用它（ArapProcVoucherNotes）。
         public bool Pl;
@@ -138,11 +145,15 @@ namespace U8Co
         {
             if (row.Dm != 0)
             {
-                parts.Add(Part(row, row.Code, true, row.Dm, digest));
+                ProcPart part = Part(row, row.Code, true, row.Dm, digest);
+                part.Fc = row.DmF;
+                parts.Add(part);
             }
             if (row.Cm != 0)
             {
-                parts.Add(Part(row, row.Code, false, row.Cm, digest));
+                ProcPart part = Part(row, row.Code, false, row.Cm, digest);
+                part.Fc = row.CmF;
+                parts.Add(part);
             }
             if (style == "9M" && row.Cm - row.Dm != 0)
             {
@@ -180,7 +191,7 @@ namespace U8Co
             return string.Join("\u0001", new string[]
             {
                 l.Account.ToUpperInvariant(), l.Debit != 0 ? "D" : "C", l.Dept, l.Person, l.Customer, l.Supplier, l.ItemClass, l.Item,
-                l.Currency ?? "", row.VType, row.VId, row.Pl ? "P" : "", row.Op
+                l.Currency ?? "", l.Rate.ToString(CultureInfo.InvariantCulture), row.VType, row.VId, row.Pl ? "P" : "", row.Op
             });
         }
 
@@ -200,6 +211,7 @@ namespace U8Co
                 }
                 first.Line.Debit += row.Line.Debit;
                 first.Line.Credit += row.Line.Credit;
+                first.Line.Fc += row.Line.Fc;
                 first.Rows.AddRange(row.Rows);
             }
             return merged;
@@ -251,9 +263,10 @@ namespace U8Co
             {
                 throw ArapVoucherDoc.Refuse("凭证分录不足 2 行（各行金额为 0），请在 U8 客户端处理");
             }
-            if (n > 200)
+            if (n > ArapVoucherPlan.MaxEntries)
             {
-                throw ArapVoucherDoc.Refuse("凭证分录超过 200 行（实际 " + n.ToString(CultureInfo.InvariantCulture) + " 行），请分几次制单");
+                throw ArapVoucherDoc.Refuse("凭证分录超过 " + ArapVoucherPlan.MaxEntries.ToString(CultureInfo.InvariantCulture)
+                    + " 行（实际 " + n.ToString(CultureInfo.InvariantCulture) + " 行），请分几次制单");
             }
         }
 

@@ -35,6 +35,7 @@ class GlTransferFxIn(CoAuth):
     confirm_unposted: StrictBool | None = Field(
         None, description="true：之前月份有未记账凭证时照样结转（U8 的确认提示）"
     )
+    allow_repeat: StrictBool | None = Field(None, description="true：本期已有汇兑损益凭证时仍允许再次生成")
     dry_run: DryRunFlag = False
 
     def audit_ref(self) -> str:

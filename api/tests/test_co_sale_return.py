@@ -71,7 +71,7 @@ _REJECTS = (
     _ret(lines=[{"source_line_id": 1, "quantity": -1}]),
     _ret(lines=[{"source_line_id": 1, "quantity": 0}]),
     _ret(lines=[{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 2}]),
-    _ret(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+    _ret(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
 )
 
 
@@ -140,13 +140,15 @@ def test_sale_return_from_sale_order_forwards_source_type() -> None:
     assert made.json()["source_type"] == "sale_order"
 
 
-def test_sale_return_create_needs_customer_and_cannot_be_closed() -> None:
+def test_sale_return_create_needs_customer_and_can_be_closed() -> None:
     fake = FakeBridge()
     client = _client(fake)
-    for path, extra in (
-        ("/v1/co/vouchers/create", {"head": {"cMemo": "x"}, "lines": [{"cInvCode": "A", "iQuantity": 1}]}),
-        ("/v1/co/vouchers/close", {"id": 7, "action": "close"}),
-    ):
-        denied = client.post(path, json=_auth(type="sale_return", **extra))
-        assert denied.status_code == 400, (path, denied.text)
+    denied = client.post(
+        "/v1/co/vouchers/create",
+        json=_auth(type="sale_return", head={"cMemo": "x"}, lines=[{"cInvCode": "A", "iQuantity": 1}]),
+    )
+    assert denied.status_code == 400, denied.text
     assert fake.calls == []
+    closed = client.post("/v1/co/vouchers/close", json=_auth(type="sale_return", id=7, action="close", line_ids=[1]))
+    assert closed.status_code == 200, closed.text
+    assert fake.calls[-1][1]["line_ids"] == [1]

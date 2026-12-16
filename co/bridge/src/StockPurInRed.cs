@@ -116,10 +116,25 @@ namespace U8Co
             + " (select count(*) from rdrecords01 b where b.ID=h.ID and isnull(b.iQuantity,0)>=0) as notneg"
             + " from RdRecord01 h where h.ID=?";
 
+        // 修改事务内提交前核对仍是红字且每行数量为负（StockAt.After）；不符回滚 409，U8 已自行提交时由 AfterCheck 转 504。
+        internal static void RequireRedInTran(object conn, WorkItem item, int id)
+        {
+            Dictionary<string, object> row = Rows.One(conn, RedStateSql, new object[] { id });
+            if (!RedOk(row))
+            {
+                CoRows.Note(item, "红字采购入库修改 " + id.ToString(CultureInfo.InvariantCulture) + " 保存后不是红字或数量不全为负");
+                throw new BridgeException(409, "u8_rejected", "保存后红字采购入库单不是红字或数量不全为负");
+            }
+        }
+
         // 提交后在新连接上确认是红字（bredvouch=1）、每行数量为负；否则 504，带上新主键。
         static void ConfirmRed(WorkContext ctx, ApiResult made)
         {
-            int id = MadeId(made);
+            ConfirmRedId(ctx, MadeId(made));
+        }
+
+        internal static void ConfirmRedId(WorkContext ctx, int id)
+        {
             string why = "";
             object conn = null;
             try
@@ -170,10 +185,7 @@ namespace U8Co
                 List<string> names = DomRows.Schema(dom);
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    for (int j = 0; j < RedNegative.Length; j++)
-                    {
-                        NegateCell(dom, rows[i], RedNegative[j], names);
-                    }
+                    NegateRow(dom, rows[i], names);
                 }
             }
             finally
@@ -182,6 +194,14 @@ namespace U8Co
                 {
                     ComUtil.ReleaseOne(rows[i]);
                 }
+            }
+        }
+
+        internal static void NegateRow(object dom, object row, List<string> names)
+        {
+            for (int j = 0; j < RedNegative.Length; j++)
+            {
+                NegateCell(dom, row, RedNegative[j], names);
             }
         }
 

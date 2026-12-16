@@ -12,6 +12,7 @@ namespace U8Co
         public int Max;
         public bool Required;
         public bool NullWhenBlank;
+        public string Kind = "t";
 
         public FaEditField(string tag, string column, int max, bool required, bool nullWhenBlank)
         {
@@ -20,6 +21,12 @@ namespace U8Co
             Max = max;
             Required = required;
             NullWhenBlank = nullWhenBlank;
+        }
+
+        public FaEditField As(string kind)
+        {
+            Kind = kind;
+            return this;
         }
     }
 
@@ -34,17 +41,26 @@ namespace U8Co
     }
 
     // 固定资产卡片修改（archives/update fa_card）的请求规则，登录前在 ArcReq.Parse 的 KindChecks 里调用。
-    // 只收不需要变动单的四项：name、spec、location、keeper；其余（原值、类别、状况、折旧方法等）仍是 400，原有的变动单说明。
+    // 只收不需要变动单的可直改字段（fa_Items bEdit=1，共 12 项）；其余（原值、类别、状况、折旧方法等）仍是 400，原有的变动单说明。
     // U8 的 EAI 不提供卡片修改（710），改走受控 SQL（FaCardEdit）。
     internal static class FaCardEditReq
     {
-        // 长度照 fa_Items（U8 卡片字段定义）：名称 255、规格型号 255、存放地点 50、保管人 20。
+        // 长度与可直改项照 fa_Items（bEdit=1）：名称 255、规格型号 255、存放地点 50、保管人 20、
+        // 序列号 400、商品码 400、供应商编码 20、采购日期、建筑面积、间（座）数、电机数量、电机功率。
         internal static readonly FaEditField[] Allowed = new FaEditField[]
         {
             new FaEditField("name", "sAssetName", 255, true, false),
             new FaEditField("spec", "sStyle", 255, false, true),
             new FaEditField("location", "sSite", 50, false, true),
-            new FaEditField("keeper", "sKeeper", 20, false, false)
+            new FaEditField("keeper", "sKeeper", 20, false, false),
+            new FaEditField("series_num", "sSeriesNum", 400, false, true),
+            new FaEditField("commodity_code", "sCommodityCode", 400, false, true),
+            new FaEditField("vendor_code", "cVenCode", 20, false, true),
+            new FaEditField("pur_date", "dPurDate", 10, false, true).As("d"),
+            new FaEditField("build_area", "dblBuildArea", 20, false, true).As("n"),
+            new FaEditField("build_num", "lBuildNum", 9, false, true).As("i"),
+            new FaEditField("machin_num", "lMachinNum", 5, false, true).As("i"),
+            new FaEditField("machin_w", "dblMachinW", 20, false, true).As("n")
         };
 
         internal static FaEditField Find(string tag)
@@ -69,7 +85,7 @@ namespace U8Co
                 FaEditField field = Find(tags[i]);
                 if (field == null)
                 {
-                    throw ArcReq.Bad(FaCardReq.UpdateText + "；本接口只改 name、spec、location、keeper", FieldPath.Join("fields", tags[i]));
+                    throw ArcReq.Bad(FaCardReq.UpdateText + "；本接口只改卡片可直改字段（name、spec、location、keeper、series_num、commodity_code、vendor_code、pur_date、build_area、build_num、machin_num、machin_w）", FieldPath.Join("fields", tags[i]));
                 }
                 plan.Fields.Add(field);
                 plan.Want[field.Tag] = Text(req.Fields.Get(tags[i]), field, "fields");
@@ -98,6 +114,44 @@ namespace U8Co
                     throw ArcReq.Bad("字段 " + field.Tag + " 不能含换行、制表符等控制字符", at);
                 }
             }
+            return Typed(text, field, at);
+        }
+
+        static string Typed(string text, FaEditField field, string at)
+        {
+            if (text.Length == 0 || field.Kind == "t")
+            {
+                return text;
+            }
+            if (field.Kind == "d")
+            {
+                return CheckDate(text, field, at);
+            }
+            if (field.Kind == "i")
+            {
+                int n;
+                if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n < 0)
+                {
+                    throw ArcReq.Bad("字段 " + field.Tag + " 必须是不小于 0 的整数", at);
+                }
+                return n.ToString(CultureInfo.InvariantCulture);
+            }
+            decimal v;
+            if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v) || v < 0m)
+            {
+                throw ArcReq.Bad("字段 " + field.Tag + " 必须是不小于 0 的数", at);
+            }
+            return v.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
+        static string CheckDate(string text, FaEditField field, string at)
+        {
+            DateTime day;
+            if (!DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day)
+                || day.Year < 1900 || day.Year > 9999)
+            {
+                throw ArcReq.Bad("字段 " + field.Tag + " 必须是 1900-01-01 到 9999-12-31 的 yyyy-MM-dd 日期", at);
+            }
             return text;
         }
 
@@ -124,7 +178,7 @@ namespace U8Co
                 FaEditField field = Find(pair.Key);
                 if (field == null)
                 {
-                    throw ArcReq.Bad("expect 不认识的字段 " + pair.Key + "，可用 name、spec、location、keeper", FieldPath.Join("expect", pair.Key));
+                    throw ArcReq.Bad("expect 不认识的字段 " + pair.Key + "，可用字段见 fa_card 可直改字段", FieldPath.Join("expect", pair.Key));
                 }
                 string value = pair.Value as string;
                 if (pair.Value != null && value == null)

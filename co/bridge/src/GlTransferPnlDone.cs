@@ -63,8 +63,13 @@ namespace U8Co
             return have == pack ? have : Unknown;
         }
 
-        // 用已有凭证核对要生成的各类（packs）：有冲突 409，否则把已有凭证记进 into（[{sign, no, pack}]）。
+        // 用已有凭证核对要生成的各类（packs）：默认有冲突 409，allowRepeat=true 时允许再次结转（仍把已有凭证记进 into）。
         public static void Filter(List<string> packs, List<string[]> existing, List<object> into)
+        {
+            Filter(packs, existing, into, false);
+        }
+
+        public static void Filter(List<string> packs, List<string[]> existing, List<object> into, bool allowRepeat)
         {
             if (existing.Count == 0)
             {
@@ -74,7 +79,7 @@ namespace U8Co
             foreach (string[] one in existing)
             {
                 keys.Add(one[0]);
-                if (packs.Count > 0 && (one[3] == Unknown || packs.Contains(one[3])))
+                if (!allowRepeat && packs.Count > 0 && (one[3] == Unknown || packs.Contains(one[3])))
                 {
                     throw GlState.Refuse("该月已经做过期间损益结转（" + one[0] + "），如需重做请先作废并删除该凭证");
                 }

@@ -113,13 +113,13 @@ namespace U8Co
             return day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
-        // 1–200 行，每行只收 line_id（正整数、不重复）和 iquantity（大于 0 的数）。
+        // 1–LineCap.MaxLines 行，每行只收 line_id（正整数、不重复）和 iquantity（大于 0 的数）。
         static object[] LinesOf(object raw)
         {
             IList list = raw as IList;
-            if (list == null || list.Count < 1 || list.Count > 200)
+            if (list == null || list.Count < 1 || list.Count > LineCap.MaxLines)
             {
-                throw ArcReq.Bad("dispatch.lines 必须是 1 到 200 行", Prefix + "lines");
+                throw ArcReq.Bad("dispatch.lines 必须是 1 到 " + LineCap.Num() + " 行", Prefix + "lines");
             }
             object[] lines = new object[list.Count];
             HashSet<int> seen = new HashSet<int>();

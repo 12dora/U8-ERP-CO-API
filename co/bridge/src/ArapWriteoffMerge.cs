@@ -263,7 +263,8 @@ namespace U8Co
             {
                 sum += kv.Key.StartsWith(prefix, StringComparison.Ordinal) ? kv.Value : 0m;
             }
-            if (Math.Abs(sum - t.Amount) > tolerance)
+            decimal sign = t.Refund ? -1m : 1m;
+            if (Math.Abs(sum - sign * t.Amount) > tolerance)
             {
                 return t.Kind.Title + " " + t.Code + " 核销金额 " + ArapWriteoffGate.Money(sum);
             }
@@ -275,7 +276,7 @@ namespace U8Co
             {
                 decimal one;
                 got.TryGetValue(WriteoffSql.AmountKey(t.VType, t.Code, kv.Key), out one);
-                if (Math.Abs(one - kv.Value) > tolerance)
+                if (Math.Abs(one - sign * kv.Value) > tolerance)
                 {
                     return t.Kind.Title + " " + t.Code + LineText(t, kv.Key) + " 核销金额 " + ArapWriteoffGate.Money(one);
                 }

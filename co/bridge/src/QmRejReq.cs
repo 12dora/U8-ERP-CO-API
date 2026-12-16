@@ -47,12 +47,12 @@ namespace U8Co
     }
 
     // 不良品处理单生单请求：登录前和处理函数里各校验一次，字段名不分大小写。
-    // 表头 ddate、cdefine1–16、chdefine11–16（扩展自定义项，同检验单；QMREJECTVOUCHER 没有备注列）；表体 1 到 200 行
+    // 表头 ddate、cdefine1–16、chdefine11–16（扩展自定义项，同检验单；QMREJECTVOUCHER 没有备注列）；表体 1 到 LineCap.MaxLines 行
     // {source_line_id（必须等于检验单 ID）, quantity, cscrapdiscode, creasoncode,
     // cdiminvcode?, cbwhcode?}。
     internal static class QmRejReq
     {
-        public const int LinesMax = 200;
+        public static int LinesMax { get { return LineCap.MaxLines; } }
         static readonly string[] HeadKeys = new string[] { "ddate" };
         static readonly string[] LineKeys = new string[]
         {
@@ -126,7 +126,7 @@ namespace U8Co
         {
             if (lines == null || lines.Length < 1 || lines.Length > LinesMax)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

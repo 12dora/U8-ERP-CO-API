@@ -64,10 +64,7 @@ namespace U8Co
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
-        static readonly string[] CloseTypes = new string[]
-        {
-            "sale_order", "purchase_order", "arrival", "purchase_requisition"
-        };
+        static readonly string[] CloseTypes = VoucherCloseSpec.ComposableTypes();
 
         static readonly string[] GenerateTypes = new string[]
         {
@@ -76,7 +73,7 @@ namespace U8Co
             "purchase_in", "product_in", "material_out", "sale_out", "transfer", "material_app"
         };
 
-        static readonly string[] ChangeTypes = new string[] { "sale_order", "dispatch", "purchase_order" };
+        static readonly string[] ChangeTypes = new string[] { "sale_order", "dispatch", "purchase_order", "arrival" };
         static readonly string[] ArcCreateTypes = new string[] { "project", "customer_bank", "vendor_bank", "pay_agreement" };
         static readonly string[] ArcUpdateTypes = new string[]
         {

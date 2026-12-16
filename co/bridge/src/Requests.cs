@@ -296,6 +296,7 @@ namespace U8Co
             draft.Action = item.Action ?? "";
             ApplyOpinion(body, item, path);
             ApplyPayload(body, item, path);
+            LineCap.ScaleStart(item);
             // 预演模式按路由、类型（档案）、action、生单来源查表，不支持的组合登录前 400。
             DryRunReq.Apply(item, body, dry);
             DryRunReq.Mark(draft, item.DryRunMode);

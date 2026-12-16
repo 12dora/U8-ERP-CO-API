@@ -31,6 +31,7 @@ namespace U8Co
                 }
             }
             CheckDates(ask, cur, created);
+            CheckPairs(ask, cur);
             CheckBranch(ask, cur);
             CheckAbbr(conn, ask, cur);
             CheckName(conn, ask, cur);
@@ -106,6 +107,40 @@ namespace U8Co
         {
             string message = seed.Length > 0 ? "停用日期不能早于发展日期 " + seed : "停用日期不能早于建档日期 " + created;
             return ArcReq.Bad(message, FieldPath.Join("fields", hasEnd ? ArcCusFields.EndDate : ArcCusFields.SeedDate));
+        }
+
+        // 证照与 GSP 起止日期：实测 U8 拒绝起始日期大于到期日期（营业执照起始日期不可大于营业执照到期日期！）。
+        static readonly string[][] DatePairs = new string[][]
+        {
+            new string[] { "licence_sdate", "licence_edate", "营业执照" },
+            new string[] { "business_sdate", "business_edate", "经营许可证" },
+            new string[] { "gsp_sdate", "gsp_edate", "GSP认证" }
+        };
+
+        internal static void CheckPairs(ArcCusFieldsAsk ask, Dictionary<string, string> cur)
+        {
+            for (int i = 0; i < DatePairs.Length; i++)
+            {
+                CheckOnePair(ask, cur, DatePairs[i][0], DatePairs[i][1], DatePairs[i][2]);
+            }
+        }
+
+        static void CheckOnePair(ArcCusFieldsAsk ask, Dictionary<string, string> cur, string sKey, string eKey, string title)
+        {
+            bool hasS = ask.Fields.ContainsKey(sKey);
+            bool hasE = ask.Fields.ContainsKey(eKey);
+            if (!hasS && !hasE)
+            {
+                return;
+            }
+            string start = Effective(ask, cur, sKey);
+            string end = Effective(ask, cur, eKey);
+            bool changed = !string.Equals(start, cur[sKey], StringComparison.Ordinal)
+                || !string.Equals(end, cur[eKey], StringComparison.Ordinal);
+            if (changed && start.Length > 0 && end.Length > 0 && string.CompareOrdinal(start, end) > 0)
+            {
+                throw ArcReq.Bad(title + "起始日期不可大于" + title + "到期日期", FieldPath.Join("fields", hasE ? eKey : sKey));
+            }
         }
 
         static string Effective(ArcCusFieldsAsk ask, Dictionary<string, string> cur, string key)

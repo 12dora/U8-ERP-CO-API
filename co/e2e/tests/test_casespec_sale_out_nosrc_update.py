@@ -85,25 +85,30 @@ def _order(client: _Replay) -> list[str]:
 
 _HEAD0 = _rows("库存|普通销售|87|U8CO-E2E-OUT-NOSRC|W1")
 _HEAD1 = _rows("库存|普通销售|87|U8CO-E2E-OUT-NOSRC-改|W1")
+_HEAD2 = _rows("库存|普通销售|87|U8CO-E2E-OUT-NOSRC-改|W2")
 _ONE = _rows("31|2.0000||0")
 _TWO = _rows("31|1.0000|改|0", "32|1.0000|加|0")
 _LEFT = _rows("31|1.0000|改|0")
 
 
-def _sql(gate: str = "ROW:|False\n", pick: str = "ROW:W1|I1|C1|D1|101|XS|W2\n", two: str = _TWO) -> _Sql:
+def _sql(
+    gate: str = "ROW:|False|True\n",
+    pick: str = "ROW:W1|I1|C1|D1|101|XS|W2\n",
+    two: str = _TWO,
+    head2: str = _HEAD2,
+) -> _Sql:
     return _Sql([
         ("dSaleStartDate", [gate]),
         ("AS w2", [pick]),
-        ("rdrecord32 AS h", [_HEAD0, _HEAD1]),
+        ("rdrecord32 AS h", [_HEAD0, _HEAD1, head2]),
         ("rdrecords32 AS b", [_ONE, two, _LEFT]),
     ])
 
 
 def _client(updates: list | None = None) -> _Replay:
-    refused = U8CoError(409, "state_mismatch", "不能修改销售出库单的仓库")
     return _Replay({
         "/v1/vouchers/create": [_ok(id=5)],
-        _UPDATE: updates if updates is not None else [_ok(id=5, lines=2), _ok(id=5, lines=1), refused],
+        _UPDATE: updates if updates is not None else [_ok(id=5, lines=2), _ok(id=5, lines=1), _ok(id=5, dry_run=True), _ok(id=5, lines=1)],
         _LOAD: [_ok(id=5), U8CoError(404, "not_found", "单据不存在")],
         "/v1/vouchers/delete": [_ok(deleted=True)],
     })
@@ -134,11 +139,11 @@ class RegistryTests(unittest.TestCase):
 
 
 class FlowTests(unittest.TestCase):
-    def test_happy_path_edits_adds_drops_refuses_wh_and_deletes(self) -> None:
+    def test_happy_path_edits_adds_drops_changes_wh_and_deletes(self) -> None:
         client = _client()
         status, detail = _run(client, _sql())
         self.assertEqual(status, "PASS", detail)
-        self.assertEqual(_order(client), ["create", "update", "update", "update", "load", "delete", "load"])
+        self.assertEqual(_order(client), ["create", "update", "update", "update", "update", "load", "delete", "load"])
         create = client.calls[0][1]
         self.assertEqual(create["head"]["cwhcode"], "W1")
         self.assertEqual((create["head"]["crdcode"], create["head"]["cstcode"]), ("101", "XS"))
@@ -147,7 +152,15 @@ class FlowTests(unittest.TestCase):
         self.assertEqual([line["op"] for line in edit["lines"]], ["update", "add"])
         self.assertEqual(edit["lines"][0]["line_id"], 31)
         self.assertEqual(client.calls[2][1]["lines"], [{"op": "delete", "line_id": 32}])
-        self.assertEqual(client.calls[3][1]["head"], {"cWhCode": "W2"})
+        self.assertTrue(client.calls[3][1]["dry_run"])
+        self.assertEqual(client.calls[4][1]["head"], {"cWhCode": "W2"})
+
+    def test_option_off_refuses_wh_change_with_409(self) -> None:
+        client = _client([_ok(id=5, lines=2), _ok(id=5, lines=1), U8CoError(409, "state_mismatch", "不能修改销售出库单的仓库")])
+        status, detail = _run(client, _sql(gate="ROW:|False|False\n"))
+        self.assertEqual(status, "PASS", detail)
+        self.assertIn("409", detail)
+        self.assertEqual(_order(client), ["create", "update", "update", "update", "load", "delete", "load"])
 
     def test_sale_managed_account_is_not_applicable(self) -> None:
         client = _client()
@@ -189,11 +202,11 @@ class FlowTests(unittest.TestCase):
         self.assertIn("不挂发货单行", detail)
         self.assertEqual(_order(client)[-1], "delete")
 
-    def test_wh_change_accepted_fails(self) -> None:
-        client = _client([_ok(id=5, lines=2), _ok(id=5, lines=1), _ok(id=5, lines=1)])
-        status, detail = _run(client, _sql())
+    def test_wh_change_mismatch_fails(self) -> None:
+        client = _client()
+        status, detail = _run(client, _sql(head2=_HEAD1))
         self.assertEqual(status, "FAIL")
-        self.assertIn("不能修改销售出库单的仓库", detail)
+        self.assertIn("cWhCode 应为 W2", detail)
 
 
 if __name__ == "__main__":

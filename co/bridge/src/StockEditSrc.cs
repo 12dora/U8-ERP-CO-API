@@ -4,12 +4,13 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 生单来的库存单据修改：销售出库（32，来源发货单；来源库存的转 StockEdit.Update，见 StockEditSrcSale）、产成品入库（10，产品检验单 / 产品不良品处理单）、
-    // 材料出库（11，生产订单）、有来源的采购入库（01，采购订单 / 来料检验单；来源库存的仍走 StockEdit）。
-    // 只收未审核单据，闸门照该类型的删除。Load 之后只改备注、自定义项和数量（只减不增；来源发货单的销售出库单可加，
-    // 另可改日期、带改发货单、重新审核，见 StockEditSrcJoint），不新增行，
-    // 再调 12 个参数的 Update（同 08/09/01）。事务里先带 UPDLOCK 读来源累计数和本单各行，
-    // 保存后按本单各行的实际变化核对来源累计数（StockEditSrcCheck），不符回滚 409。
+    // 生单来的库存单据修改：销售出库（32，来源发货单；来源库存的转 StockEdit.Update，见 StockEditSrcSale）、
+    // 产成品入库（10，产品检验单含合并检验 / 生产订单 / 产品不良品处理单）、
+    // 材料出库（11，生产订单；来源库存且未开领料必有订单时转 StockEdit.Update，见 StockEditSrcMat）、
+    // 有来源的采购入库（01，采购订单 / 来料检验单 / 采购到货单；来源库存的蓝红字走 StockEdit）。
+    // 只收未审核单据，闸门照该类型的删除。来源生产订单的材料出库仍只减不增、不新增行；不良品处理单来源的产成品入库锁数量；
+    // 有来源采购入库可改单价与税率、加量，订单与到货来源支持参照本单已有来源新增行；产成品入库与发货单销售出库可加量。
+    // 事务里先带 UPDLOCK 读来源累计数和本单各行，保存后按实际变化核对来源累计数（StockEditSrcCheck），不符回滚 409。
     internal static partial class StockEditSrc
     {
         const string StateSql = "select convert(varchar(5), isnull(bredvouch,0)) as red,"
@@ -30,31 +31,29 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
             string source = StockMsg.Col(before, "cSource");
-            // 销售出库单表头扩展自定义项 chdefineN（rdrecord32_extradefine）：不进 DOM，Update 之后同一事务写入并回读。
+            // 销售出库单表头扩展自定义项 chdefineN 与表体扩展自定义项 cbdefineN：不进 DOM，Update 之后同一事务写入并回读。
             Dictionary<string, object> extra = SaleEditMore.SplitExtra(kind, head, null);
-            RefuseStockExtra(source, extra);
+            List<OutLineExtra> lineExtras;
+            lines = SplitLineExtras(kind, lines, out lineExtras);
+            RefuseStockExtra(source, extra, lineExtras);
             // 改单号（CodeKeep，只收来源为发货单的销售出库单）：从表头拆出，不进 SrcField 名单。
             CodeKeepAsk keep = CodeKeep.Take(kind, id, head, out head);
             RefuseStockCode(source, keep);
             CodeKeep.Peek(ctx.Conn, keep);
             // 复合修改（带改发货单、重新审核，SaleOutJointReq）：来源不是发货单的 409。
             SaleOutJoint joint = JointOf(ctx, kind, source);
-            if (CodeKeep.NoOp(keep, OtherChange(head, lines, extra, joint)))
+            if (CodeKeep.NoOp(keep, OtherChange(head, lines, extra, lineExtras, joint)))
             {
                 // 只给了与现在相同的单号：不调用 U8，直接回读（已审核的单据同样 200）。
                 return AfterSaved(ctx, kind, id);
             }
-            if (PurchaseFromStock(kind, source))
+            ApiResult stockRoute = RouteStockEdit(ctx, kind, id, before, head, lines);
+            if (stockRoute != null)
             {
-                // 来源库存（以及其他来源的拒绝口径）保持原有的修改路径。
-                return StockEdit.Update(ctx, kind, id, head, lines);
+                return stockRoute;
             }
-            if (kind.Name == "sale_out" && source != "发货单")
-            {
-                // 来源库存的销售出库单走 StockEdit（可增删行），其他来源 409（StockEditSrcSale）。
-                return SaleOutStock(ctx, kind, id, before, head, lines);
-            }
-            Gate(ctx, kind, id, GateView(kind, before, joint), source);
+            bool blockedOps = lineExtras.Count > 0 || keep != null || joint.Active;
+            Gate(ctx, kind, id, GateView(kind, before, joint), source, HeadCustomOnly(kind, head, lines, extra, blockedOps));
             CodeKeep.Gate(ctx.Conn, keep);
             EditReq req = new EditReq();
             req.Kind = kind;
@@ -66,19 +65,113 @@ namespace U8Co
             req.Keep = keep;
             req.Joint = joint;
             PrepJoint(ctx, req, before);
-            req.Pins = PinsOf(ctx, req, extra);
+            req.Pins = PinsOf(ctx, req, extra, lineExtras);
             return Save(ctx, req);
         }
 
-        // 表头扩展自定义项按账套列目录校验（SalePins.ForHeadEdit）；只有空值、又没有别的修改时 400。没有时 null。
-        static SalePins PinsOf(WorkContext ctx, EditReq req, Dictionary<string, object> extra)
+        static ApiResult RouteStockEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before,
+            Dictionary<string, object> head, object[] lines)
         {
-            if (extra.Count == 0)
+            string source = StockMsg.Col(before, "cSource");
+            if (PurchaseFromStock(kind, source))
+            {
+                // 来源库存（以及其他来源的拒绝口径）保持原有的修改路径。
+                return StockEdit.Update(ctx, kind, id, head, lines);
+            }
+            if (kind.Name == "material_out" && source == "库存")
+            {
+                // 无来源材料出库单：未开「领料必有订单」时走 StockEdit 自由修改（StockEditSrcMat）。
+                return MaterialOutStock(ctx, kind, id, before, head, lines);
+            }
+            if (kind.Name == "sale_out" && source != "发货单")
+            {
+                // 来源库存的销售出库单走 StockEdit（可增删行），其他来源 409（StockEditSrcSale）。
+                return SaleOutStock(ctx, kind, id, before, head, lines);
+            }
+            return null;
+        }
+
+        // 销售出库单表头 chdefineN 与表体 cbdefineN 按账套列目录校验（SalePins.ForSaleOutEdit）；
+        // 全是空值且没有别的修改时 400。没有时 null。
+        static SalePins PinsOf(WorkContext ctx, EditReq req, Dictionary<string, object> extra, List<OutLineExtra> lineExtras)
+        {
+            if (extra.Count == 0 && lineExtras.Count == 0)
             {
                 return null;
             }
-            bool other = req.Head.Count > 0 || req.Lines.Length > 0 || CodeKeep.Active(req.Keep);
-            return SalePins.ForHeadEdit(ctx.Conn, req.Kind.Name, req.Id, extra, other);
+            bool other = req.Head.Count > 0 || HasNonEmptyDomLines(req.Lines) || CodeKeep.Active(req.Keep) || req.Date != null;
+            return SalePins.ForSaleOutEdit(ctx.Conn, req.Id, extra, lineExtras, other);
+        }
+
+        static bool HasNonEmptyDomLines(object[] lines)
+        {
+            for (int i = 0; lines != null && i < lines.Length; i++)
+            {
+                Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
+                if (line != null && (OpOf(line) == "delete" || FieldsOf(line).Count > 0))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static object[] SplitLineExtras(VoucherKind kind, object[] lines, out List<OutLineExtra> extras)
+        {
+            extras = new List<OutLineExtra>();
+            if (kind == null || kind.Name != "sale_out" || lines == null || lines.Length == 0)
+            {
+                return lines;
+            }
+            object[] copy = new object[lines.Length];
+            for (int i = 0; i < lines.Length; i++)
+            {
+                copy[i] = SplitOneLineExtra(lines[i], i, extras);
+            }
+            return copy;
+        }
+
+        static object SplitOneLineExtra(object raw, int index, List<OutLineExtra> extras)
+        {
+            Dictionary<string, object> line = raw as Dictionary<string, object>;
+            if (line == null)
+            {
+                return raw;
+            }
+            Dictionary<string, object> kept = new Dictionary<string, object>();
+            Dictionary<string, object> found = new Dictionary<string, object>();
+            string op = Values.Text(Raw(line, "op")).Trim().ToLowerInvariant();
+            foreach (KeyValuePair<string, object> kv in line)
+            {
+                string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
+                if (!SalePins.LineEditExtra("sale_out", low))
+                {
+                    kept[kv.Key] = kv.Value;
+                    continue;
+                }
+                if (op == "delete")
+                {
+                    throw BridgeException.BadField(FieldPath.Item("lines", index) + "." + low, "删除行不能设置扩展自定义项");
+                }
+                if (found.ContainsKey(low))
+                {
+                    throw BridgeException.BadField(FieldPath.Item("lines", index) + "." + low, "字段重复 " + kv.Key);
+                }
+                if (kv.Value is bool)
+                {
+                    throw BridgeException.BadField(FieldPath.Item("lines", index) + "." + low, "字段 " + kv.Key + " 只能是字符串或数字");
+                }
+                found[low] = kv.Value;
+            }
+            if (found.Count > 0)
+            {
+                OutLineExtra one = new OutLineExtra();
+                one.At = index;
+                one.LineId = CoRows.AsId(Raw(line, "line_id"));
+                one.Fields = found;
+                extras.Add(one);
+            }
+            return kept;
         }
 
         // true：该字段在修改时可写。采购入库按单据来源分两套：meta 给来源库存那一套（更宽），
@@ -89,41 +182,29 @@ namespace U8Co
             {
                 return false;
             }
-            if (kind.Name == "purchase_in")
+            if (kind.Name == "purchase_in" || kind.Name == "material_out")
             {
                 return StockDom.MetaAllowed(kind, head, lowerField);
             }
             if (kind.Name == "sale_out")
             {
-                // 同采购入库：meta 给来源库存那一套（仓库不能改，除外）；来源发货单的在运行时只收 SrcField。
+                // 同采购入库：meta 给来源库存那一套；来源发货单的在运行时只收 SrcField。
                 return SaleOutMeta(kind, head, lowerField);
             }
-            return SrcField(head, lowerField);
+            return SrcField(kind, head, lowerField);
         }
 
-        // 表头：备注、自定义项 1–16；表体：数量（只减；来源发货单的销售出库单可加）、行备注、自定义项 22–37。仓库、存货、批次、货位都不改。
-        // 来源发货单的销售出库单另收表头 ddate（PrepJoint 先从表头拆出，不经这里）。
-        // 销售出库单表头另收扩展自定义项 chdefine1–99（SaleOutMeta；Update 前已从表头拆出，不经这里）。
-        static bool SrcField(bool head, string name)
-        {
-            string low = name == null ? "" : name.Trim().ToLowerInvariant();
-            if (head)
-            {
-                return low == "cmemo" || ArapReq.Span(low, "cdefine", 1, 16);
-            }
-            return low == "iquantity" || low == "cbmemo" || ArapReq.Span(low, "cdefine", 22, 37);
-        }
-
-        // 采购入库单来源不是采购订单、来料检验单（来源库存等）：走原有的 StockEdit 修改路径。
+        // 采购入库单来源不是采购订单、来料检验单、采购到货单（来源库存等）：走原有的 StockEdit 修改路径。
         static bool PurchaseFromStock(VoucherKind kind, string source)
         {
-            return kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单";
+            return kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单" && source != "采购到货单";
         }
 
-        static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra, SaleOutJoint joint)
+        static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra,
+            List<OutLineExtra> lineExtras, SaleOutJoint joint)
         {
             // unverify：只给了与现在相同的单号也要弃审（不能当成没有修改直接返回）。
-            return head.Count > 0 || lines.Length > 0 || extra.Count > 0 || joint.DispatchId > 0 || joint.Unverify;
+            return head.Count > 0 || lines.Length > 0 || extra.Count > 0 || lineExtras.Count > 0 || joint.DispatchId > 0 || joint.Unverify;
         }
 
         // 改单号只收来源为发货单的销售出库单（来源库存的走 StockEdit，不经 CodeKeep）。
@@ -145,8 +226,13 @@ namespace U8Co
             }
         }
 
-        // 表头扩展自定义项只收来源为发货单的销售出库单（来源库存的走 StockEdit，不补写扩展表）。
+        // 扩展自定义项（表头 chdefineN / 表体 cbdefineN）只收来源为发货单的销售出库单（来源库存的走 StockEdit，不补写扩展表）。
         internal static void RefuseStockExtra(string source, Dictionary<string, object> extra)
+        {
+            RefuseStockExtra(source, extra, null);
+        }
+
+        internal static void RefuseStockExtra(string source, Dictionary<string, object> extra, List<OutLineExtra> lineExtras)
         {
             if (extra.Count > 0 && source != "发货单")
             {
@@ -154,10 +240,18 @@ namespace U8Co
                 throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), key),
                     "只有来源为发货单的销售出库单能修改表头扩展自定义项");
             }
+            if (lineExtras != null && lineExtras.Count > 0 && source != "发货单")
+            {
+                OutLineExtra first = lineExtras[0];
+                string key = new List<string>(first.Fields.Keys)[0].ToLowerInvariant();
+                throw BridgeException.BadField(FieldPath.Item("lines", first.At) + "." + key,
+                    "只有来源为发货单的销售出库单能修改表体扩展自定义项");
+            }
         }
 
         // 闸门：未审核、非红字非期初、未记账，再按类型走删除的来源和下游闸门，最后查审批流。
-        static void Gate(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before, string source)
+        static void Gate(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before, string source,
+            bool headCustomOnly)
         {
             object conn = ctx.Conn;
             RefuseDone(kind, before);
@@ -169,7 +263,7 @@ namespace U8Co
             }
             else
             {
-                StockCo.RefuseDelete(conn, kind, id, before);
+                StockCo.RefuseDelete(conn, kind, id, before, headCustomOnly);
             }
             if (kind.Name == "purchase_in")
             {
@@ -227,7 +321,8 @@ namespace U8Co
                 }
                 msg = Rows.NewDom();
                 req.Bins = StockPosGuard.BinnedLines(ctx.Conn, req.Kind, req.Id);
-                Dictionary<string, decimal> plan = Apply(ctx.Conn, req, loaded);
+                req.Adds = new List<SrcAddPlan>();
+                Dictionary<string, decimal> plan = Apply(ctx, req, loaded);
                 CodeKeep.ApplyDom(req.Keep, loaded.Head, loaded.Body);
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(req.Kind,
@@ -236,6 +331,7 @@ namespace U8Co
                 SrcGuard guard = GuardOf(ctx, req, plan);
                 at.Before = CodeKeep.Before(req.Keep, guard.Before);
                 at.After = CodeKeep.After(ctx.Item, req.Keep, AfterOf(ctx, req, guard));
+                SaleOutWhRule.WrapMove(at, ctx.Item, req.Id, req.OldWh, req.NewWh, loaded.Body);
                 if (req.Joint != null && req.Joint.Active)
                 {
                     RunJoint(ctx, co, req, at, loaded.Head);
@@ -256,7 +352,7 @@ namespace U8Co
             }
         }
 
-        // 来源累计数核对之前，先补写并回读表头扩展自定义项（SalePins.Settle，同发货单修改；不符 409 回滚，预演随事务回滚）。
+        // 来源累计数核对之前，先补写并回读表头 / 表体扩展自定义项（SalePins.Settle），再核对日期。
         static StockCheck AfterOf(WorkContext ctx, EditReq req, SrcGuard guard)
         {
             StockCheck after = guard.After;
@@ -311,8 +407,13 @@ namespace U8Co
             public SaleOutJoint Joint;
             public bool Audited;
             public string Date;
+            // 来源为发货单的销售出库单改仓库时的旧 / 新仓库编码（不改为 null）。
+            public string OldWh;
+            public string NewWh;
             // 发货单新日期（dispatch.ddate 与现日期不同；不改为 null），在出库单之前那一步改。
             public string DispDate;
+            // 有来源采购入库修改新增的行（StockEditSrcPurAdd），交给 SrcGuard 核对剩余和回写。
+            public List<SrcAddPlan> Adds;
         }
     }
 }

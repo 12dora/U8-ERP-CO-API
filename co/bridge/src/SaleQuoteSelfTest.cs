@@ -22,11 +22,11 @@ namespace U8Co
             Expect("sq kind", k != null);
             Expect("sq kind cols", All(k.HeadTable == "SA_QuoMain", k.IdColumn == "ID", k.CodeColumn == "cCode",
                 k.BodyTable == "SA_QuoDetails", k.BodyFk == "ID", k.LineIdColumn == "AutoID", k.Family == "sa"));
-            Expect("sq writable", All(k.Creatable, k.Updatable, k.Deletable, k.Verifiable, !k.Closable,
+            Expect("sq writable", All(k.Creatable, k.Updatable, k.Deletable, k.Verifiable, k.Closable,
                 k.Sources.Length == 0, k.SubId == "SA", k.SaVt == 21, k.SaCard == "16", k.VerifyDateColumn == "dverifydate"));
             VoucherKind so = Kinds.Find("sale_order");
             Expect("sq order source", Array.IndexOf(so.Sources, SaleQuoteRead.KindName) >= 0);
-            string[] ops = new string[] { "create", "update", "delete", "verify" };
+            string[] ops = new string[] { "create", "update", "delete", "verify", "close" };
             for (int i = 0; i < ops.Length; i++)
             {
                 Expect("sq dry " + ops[i], DryRunModes.Lookup("vouchers/" + ops[i], SaleQuoteRead.KindName, ops[i], "")

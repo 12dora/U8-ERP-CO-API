@@ -75,7 +75,7 @@ type: sale_out
 {"ok": true, "type": "sale_out", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-必填：表头 `cwhcode`、`ccuscode`、`cdepcode`；每行 `cinvcode`、`iquantity`。表头另可写 `crdcode`（出库类末级收发类别）、`cpersoncode`、`ddate`、`cmemo`、`cstcode`；行字段同[其他出库单](other-in-out.md#create)（批号、货位、成本、自由项等），不要求成本。1 到 200 行。
+必填：表头 `cwhcode`、`ccuscode`、`cdepcode`；每行 `cinvcode`、`iquantity`。表头另可写 `crdcode`（出库类末级收发类别）、`cpersoncode`、`ddate`、`cmemo`、`cstcode`；行字段同[其他出库单](other-in-out.md#create)（批号、货位、成本、自由项等），不要求成本。行数上限随桥 `maxLines`（缺省 500）。
 
 | 条件 | 拒绝 |
 | --- | --- |
@@ -115,14 +115,15 @@ type: sale_out
 | 来源 | 行操作 | 可写字段 |
 | --- | --- | --- |
 | 库存 | `add`、`update`、`delete` | 上方字段表 |
-| 发货单 | `update`、`delete`；不能新增行；数量可增可减，至少留一行 | 表头 `ddate`、`cmemo`、`ccode`（[改单号](#update-code)）、`chdefine1`–`chdefine99`、`cdefine1`–`cdefine16`；表体 `iquantity`、`cbmemo`、`cdefine22`–`cdefine37`；另收 `dispatch`、`reverify`、`unverify`（[同一事务改发货单、重新审核](#update-joint)） |
+| 发货单 | `update`、`delete`；不能新增行；数量可增可减，至少留一行 | 表头 `ddate`、`cwhcode`（受库存选项 `ST.bCanModifySaleoutWh` 控制）、`cmemo`、`ccode`（[改单号](#update-code)）、`chdefine1`–`chdefine99`、`cdefine1`–`cdefine16`；表体 `iquantity`、`cbmemo`、`cbdefine1`–`cbdefine99`、`cdefine22`–`cdefine37`；另收 `dispatch`、`reverify`、`unverify`（[同一事务改发货单、重新审核](#update-joint)） |
 | 其他来源 | 不能修改 | `409` |
 
-- 不能换仓库（`409` 不能修改销售出库单的仓库），不能清空客户、部门。改了客户、部门、销售类型、收发类别时重新检查档案。
-- 已审核 `409` 单据已审核（来源为发货单的可带 `reverify` 或 `unverify`），已记账 `409`。存货、来源行关联、仓库、单价不能改。改了数量的行，金额按单价 × 数量重算（库存）或按生单时的算法重算（发货单）。
+- 修改表头仓库 `cwhcode`（不论来源为库存或发货单）统一按库存选项「普通销售类型销售出库单允许修改仓库」（`ST.bCanModifySaleoutWh`）门控（`SaleOutWhRule`）：选项关闭时 `409 state_mismatch` 拒绝；选项开启时仅放行未审核、未记账、无货位 / 序列号 / 批次 / 跟踪记录的单据，按档案校验目标仓库存在、未冻结、未停用且非货位仓，并在同一事务内核对 `rdrecord32.cWhCode` 与旧仓 / 新仓 `CurrentStock.fOutQuantity` 迁移（清空仓库 `400`）。来源为库存的单据不能清空客户、部门；改了客户、部门、销售类型、收发类别时重新检查档案。
+- 已审核 `409` 单据已审核（U8 客户端无审核后不弃审修改自定义项的功能或选项，组件实测拒绝修改，原文「该单据已经审核，不能修改」；来源为发货单且未开票的可带 `reverify` 或 `unverify` 先弃审再改；已开票的已审核出库单 U8 弃审亦拒绝，原文「存货…,已生成销售发票」），已记账 `409`。存货 `cinvcode`（`400`「不能修改存货编码，请删除该行后新增」）、来源行关联、单价不能改。改了数量的行，金额按单价 × 数量重算（库存）或按生单时的算法重算（发货单）。
+- 已有下游销售发票（`SaleBillVouchs.isaleoutid` 指向本单行）且未审核时：仅修改表头自定义项（`cdefine1`–`cdefine16` 或 `chdefine1`–`chdefine99`，不含其他表头字段、表体行、`ccode`、`dispatch`、`reverify`、`unverify`）允许写入（测试账套实测 U8 组件 `Update` 接受，不改动 `fSettleQty` 与发票关联）；其他任何表头字段（如 `cmemo`、`ddate`、`cwhcode`）、表体修改（含 `cbdefineN`）、改单号、复合修改及删除仍返回 `409 state_mismatch` 单据已有下游单据。
 - 来源为发货单：`ddate` 为 `yyyy-MM-dd`，格式不对 `400`（`field` 为 `head.ddate`），新日期或出库单原日期所在月份库存已结账 `409 period_closed`。加数量后发货行累计出库数量超过发货数量、而账套的库存选项「允许超发货单出库」关闭时 `409 over_dispatch`（U8 也拒绝）；选项打开时 U8 照收，发货行累计出库可以大于发货数量。现存量不足不在修改时拒绝，审核时 U8 拒绝（`409 stock_shortage`）。
 - 有货位记录的行只能改备注和自定义项；其余规则同其他库存单据。已录入序列号的单据不能修改（`409 state_mismatch`）。
-- 表头扩展自定义项 `chdefine1`–`chdefine99` 编号不带前导零，只收来源为发货单的单据；来源为库存的 `400` 只有来源为发货单的销售出库单能修改表头扩展自定义项（`field` 为 `head.chdefineN`）。可以只改这些。
+- 扩展自定义项：表头 `chdefine1`–`chdefine99`（`rdrecord32_extradefine`）与表体 `cbdefine1`–`cbdefine99`（`rdrecords32_extradefine`）编号不带前导零，只收来源为发货单的单据（来源为库存的 `400`）；均按 `INFORMATION_SCHEMA` 校验列存在、类型和长度，保存后在同一事务里写入并回读核对，可以只改这些。
 - 扩展自定义项的值是字符串（最长 120 个字符，不超过列宽）或有限数字。账套没有该列、类型或范围不符 `400`；空串等于没给（不写、不清空），JSON `null` 不接受；请求里除此之外没有别的修改时 `400` 没有要修改的内容。
 
 ### 同一事务改发货单、重新审核 {#update-joint}
@@ -237,7 +238,7 @@ type: sale_out
 {"ok": true, "type": "sale_out", "id": 1000124, "code": "0000000124", "source_type": "dispatch", "source_id": 1000045, "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-来源须已审核、未关闭。不能带表头字段。`lines` 可省略（整张剩余）；带了是 1 到 200 行，只收下面字段表里的键，其他键 `400` 不能设置字段 x。
+来源须已审核、未关闭。表头 `head` 可选，支持 `ddate`（单据日期，须在未结账库存期间，否则 `409 period_closed`；早于发货单审核日期由 U8 拒绝）、`cmemo`、`cdefine1`–`cdefine16` 及表头扩展自定义项 `chdefine1`–`chdefine99`（调 U8 前按列目录校验 `cdefineN` 与 `chdefineN` 的日期 / 数值 / 文本类型与长度，在同一个事务里随出库单写入并按列类型回读核对，有货位记录的出库单不支持表头 DOM 覆盖，其余表头字段 `400`）。`lines` 可省略（整张剩余）；带了的行数上限随桥 `maxLines`（缺省 500），只收下面字段表里的键（含 `cbdefine1`–`cbdefine99`），其他键 `400` 不能设置字段 x。测试通道实测 U8 客户端「参照发货」（`MakeOutVouch`）自身即将发货单行扩展自定义项带入销售出库单，接口据此在同一事务里把来源发货行 `DispatchLists_extradefine` 与 `rdrecords32_extradefine` 共有的 `cbdefineN` 列按目标列类型与长度 / 范围校验后复制到新出库行（不写死列含义），调用方可在 `lines[].cbdefineN` 中显式覆盖（请求值优先），并逐项回读核对；某来源列因目标列类型或长度放不下该值时跳过该列并在响应 `skipped_extras` 中报告，不阻塞整笔生单。
 
 | 来源 | `source_type` | `id` | `source_line_id` | 剩余数量 |
 | --- | --- | --- | --- | --- |
@@ -298,12 +299,12 @@ type: sale_out
 - 库存组件 `Update` 成功之后、来源累计数核对之前，接口在同一事务里写入（有行改、没有行插入）并回读：数值列按数值比，`float` 列两侧同一规整（`"1234.50"` 与 `1234.5` 相同）；不符回滚 `409 u8_rejected`。预演同样写入、回读后回滚，`docs` 的表头带这些列。
 - 只改这些列时，DOM 只把表头标 `editprop=M`，`Update` 照常调用。
 - 校验：`cdefineN` 只收 1–16，`chdefineN` 的 N 是 1–99；文本去首尾空白后最长 120 个字符，数值绝对值不超过 1e12；列须在账套里存在，文本不超过列宽，数值列要能按数值解析且列能表示该值，日期列要是 `yyyy-MM-dd`。
-- U8 组件 `Update` 不清掉已写的扩展行；审核、弃审不动扩展行；删除出库单后扩展行连带删除。
+- U8 组件 `Update` 不清掉已写的扩展行；未审核且已有下游销售发票关联（`SaleBillVouchs.isaleoutid`）时实测 `Update` 接受仅改表头 `cdefine1`–`cdefine16` / `chdefineN` 且不改动 `fSettleQty` 与发票关联；已审核单据 U8 无审核后修改自定义项的功能或选项，实测 `Update` 一律拒绝（「该单据已经审核，不能修改」）；审核、弃审不动扩展行；删除出库单后扩展行连带删除。
 
 **无来源新增**
 
 - 走 `USERPCO.VoucherCO`，同其他出库单；`cSource=库存`、业务类型「普通销售」。
-- 修改销售出库单时接口一律不允许换仓库（不依赖库存选项 `ST.bCanModifySaleoutWh`）。
+- 修改销售出库单（来源为库存或发货单）换仓库统一由 `SaleOutWhRule` 遵循库存选项 `ST.bCanModifySaleoutWh`：关闭时 409 拒绝；开启时仅放行无货位 / 序列号 / 批次 / 跟踪记录的单据，按档案校验目标仓存在、未冻结、未停用且非货位仓，并在同一事务内验证 `rdrecord32.cWhCode` 与旧仓 / 新仓 `CurrentStock.fOutQuantity` 迁移。
 
 **审核、弃审**
 

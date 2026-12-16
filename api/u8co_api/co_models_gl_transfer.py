@@ -36,6 +36,7 @@ class _TransferIn(CoAuth):
     exclude_existing: StrictBool | None = Field(
         None, description="true：核对模式，余额里去掉本期已生成的同类结转凭证（只能和 dry_run 一起用）"
     )
+    allow_repeat: StrictBool | None = Field(None, description="true：本期已有同类结转凭证时仍允许再次生成")
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")

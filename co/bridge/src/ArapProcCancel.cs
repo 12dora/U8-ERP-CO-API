@@ -7,7 +7,7 @@ namespace U8Co
     // U8 没有可调用的取消组件：界面「取消操作」自己跑 SQL。桥按它取消这几种处理时执行的 SQL 写（实测核对），
     // 在请求连接的一个事务里：带锁快照整批处理行 → 闸门 → 余额加回（9I / 9J：收付款单行、应收应付单、发票累计核销）→ 删处理行，
     // 提交前核对处理行已删光、每处余额精确回到原值加本批金额，提交后在新连接上确认处理行已不在。
-    // 不做「保留线索」的反向插入（bAR2Cancel / bAP2Cancel 为 0 的账套 U8 也不插）。已制单的先走 arap/voucher/delete。
+    // 取消始终走删行路径（AccInformation bAR2Cancel / bAP2Cancel 实测为发票回写效率开关，非保留线索，见 ArapUnwriteoff）。已制单的先走 arap/voucher/delete。
     // 票据处理（9A / 9D / 9E / 9C，PJJ / PJT / PJB / CL）转给 NotesUndo。
     // 红票对冲（9N，HRAR / HPAP）同一流程：应收应付单按表头金额 iAmount_f 的符号加回 |借+贷|（ProcCancelSql.BillRedSql）、发票累计按处理行原样加回
     // （ArapUnwriteoffBill 按处理方式选 ArapRedSql 的取数，核对 累计 = 原值 + 处理行借+贷），收付款单的 9N 拒绝。

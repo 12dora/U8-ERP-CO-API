@@ -157,7 +157,7 @@ namespace U8Co
             // 没有合格的定义对时不查已有凭证（同 12f4f11：直接报没有生成凭证）。
             if (plan.Pairs.Count > 0)
             {
-                GlTransferPnlDone.Filter(packs, plan.Done, plan.Base.Existing);
+                GlTransferPnlDone.Filter(packs, plan.Done, plan.Base.Existing, plan.Ask.AllowRepeat);
             }
             if (made.Count == 0)
             {

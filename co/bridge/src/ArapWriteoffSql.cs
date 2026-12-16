@@ -107,7 +107,7 @@ namespace U8Co
             + "h.cexch_name as cur, {rate} as rate, h.cCheckMan as auditor, "
             + "case when isnull(h.IsWfControlled,0)<>0 then 1 else 0 end as wf, 0 as locked "
             + "from Ap_CloseBill h with (UPDLOCK, HOLDLOCK) where h.iID=?";
-        const string ReceiptLines = "select convert(varchar(20), b.ID) as line, {remf} as rem_f, {rem} as rem, "
+        const string ReceiptLines = "select convert(varchar(20), b.ID) as line, {remf} as rem_f, {rem} as rem, {amtf} as amt_f, "
             + "case when isnull(b.bPrePay,0)<>0 then 1 else 0 end as prepay "
             + "from Ap_CloseBills b with (UPDLOCK, HOLDLOCK) where b.iID=? order by b.ID";
 
@@ -137,7 +137,8 @@ namespace U8Co
 
         public static List<Dictionary<string, object>> ReceiptRows(object conn, int id)
         {
-            string sql = ReceiptLines.Replace("{remf}", Dec("b.iRAmt_f", 2)).Replace("{rem}", Dec("b.iRAmt", 2));
+            string sql = ReceiptLines.Replace("{remf}", Dec("b.iRAmt_f", 2)).Replace("{rem}", Dec("b.iRAmt", 2))
+                .Replace("{amtf}", Dec("b.iAmt_f", 2));
             return Rows.Query(conn, sql, new object[] { id }, 501);
         }
 
@@ -315,6 +316,61 @@ namespace U8Co
         public static string AmountKey(string type, string code, int line)
         {
             return type.Trim() + "|" + code.Trim() + "|" + line.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static Dictionary<string, string> ReceiptRuleFields(object conn, int receiptId, int lineId)
+        {
+            string sql = "select "
+                + "coalesce(nullif(ltrim(rtrim(b.cDepCode)),N''), ltrim(rtrim(isnull(h.cDeptCode,N'')))) as dept, "
+                + "coalesce(nullif(ltrim(rtrim(b.cPersonCode)),N''), ltrim(rtrim(isnull(h.cPerson,N'')))) as person, "
+                + "coalesce(nullif(ltrim(rtrim(b.cConID)),N''), ltrim(rtrim(isnull(h.cContractID,N'')))) as contract, "
+                + "coalesce(nullif(ltrim(rtrim(b.cOrderID)),N''), ltrim(rtrim(isnull(h.cOrderNo,N'')))) as ord, "
+                + "coalesce(nullif(ltrim(rtrim(b.cXmClass)),N''), ltrim(rtrim(isnull(h.cItem_Class,N'')))) as item_class, "
+                + "coalesce(nullif(ltrim(rtrim(b.cXm)),N''), ltrim(rtrim(isnull(h.cItemCode,N'')))) as item_code, "
+                + "coalesce(nullif(ltrim(rtrim(b.cDLCode)),N''), ltrim(rtrim(isnull(h.sDLCode,N'')))) as dl "
+                + "from Ap_CloseBill h inner join Ap_CloseBills b on b.iID=h.iID where h.iID=? and b.ID=?";
+            return RuleMap(Rows.One(conn, sql, new object[] { receiptId, lineId }));
+        }
+
+        // 收付款单在往来明细上（iFlag<3）是否有表头往来单位以外的其他单位持有非零余额（如已做并账）。
+        public static string ReceiptOtherPartner(object conn, string flag, string type, string code, string dw)
+        {
+            string sql = "select top 1 d.cDwCode from " + Detail(flag) + " d where d.cFlag=? and d.cCoVouchType=? "
+                + "and d.cCoVouchID=? and d.iFlag<3 and upper(ltrim(rtrim(isnull(d.cDwCode,N''))))<>upper(?) "
+                + "group by d.cDwCode having sum(" + Open(flag, "_f") + ")<>0 order by d.cDwCode";
+            string other = Rows.Scalar(conn, sql, new object[] { flag, type, code, (dw ?? "").Trim() });
+            return other == null ? null : other.Trim();
+        }
+
+        // 原始往来明细（cProcStyle = cVouchType）上所有行的核销规则字段，供校验多行发票各行规则字段是否一致。
+        public static List<Dictionary<string, string>> TargetRuleRows(object conn, string flag, string type, string code, string dw)
+        {
+            string sql = "select ltrim(rtrim(isnull(d.cDeptCode,N''))) as dept, "
+                + "ltrim(rtrim(isnull(d.cPerson,N''))) as person, ltrim(rtrim(isnull(d.cContractID,N''))) as contract, "
+                + "ltrim(rtrim(isnull(d.cOrderNo,N''))) as ord, ltrim(rtrim(isnull(d.cItem_Class,N''))) as item_class, "
+                + "ltrim(rtrim(isnull(d.cItemCode,N''))) as item_code, ltrim(rtrim(isnull(d.cDLCode,N''))) as dl "
+                + "from " + Detail(flag) + " d where d.cFlag=? and d.cVouchType=? and d.cVouchID=? and d.cDwCode=? "
+                + "and d.cProcStyle=d.cVouchType order by d.Auto_ID";
+            List<Dictionary<string, string>> list = new List<Dictionary<string, string>>();
+            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { flag, type, code, dw }, 1001))
+            {
+                list.Add(RuleMap(row));
+            }
+            return list;
+        }
+
+        static Dictionary<string, string> RuleMap(Dictionary<string, object> row)
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (row == null)
+            {
+                return map;
+            }
+            foreach (string key in new string[] { "dept", "person", "contract", "ord", "item_class", "item_code", "dl" })
+            {
+                map[key] = CoRows.Col(row, key).Trim();
+            }
+            return map;
         }
 
         public static decimal Num(string text)

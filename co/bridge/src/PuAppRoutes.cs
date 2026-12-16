@@ -32,8 +32,6 @@ namespace U8Co
                     return PuApp.Update(ctx, kind, item.Id, item.Head, item.Lines ?? new object[0]);
                 case V + "delete":
                     return PuApp.Delete(ctx, kind, item.Id);
-                case V + "close":
-                    return PuApp.Close(ctx, kind, item.Id, item.Action, item.LineIds);
             }
             return null;
         }

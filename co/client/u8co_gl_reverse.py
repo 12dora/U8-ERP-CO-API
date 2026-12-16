@@ -26,6 +26,8 @@ class GlReverseAsk:
     key: GlKey
     fiscal_year: int | None = None
     voucher_date: str | None = None
+    allow_repeat: bool = False
+    entries: tuple[Any, ...] | list[Any] | None = None
 
 
 class U8CoGlReverseMixin:
@@ -42,4 +44,8 @@ def gl_reverse_fields(call: U8Call, ask: GlReverseAsk) -> dict[str, Any]:
         fields["fiscal_year"] = _int(ask.fiscal_year, "fiscal_year", 1900, 9999)
     if ask.voucher_date is not None:
         fields["voucher_date"] = _ymd(ask.voucher_date, "voucher_date")
+    if ask.allow_repeat:
+        fields["allow_repeat"] = True
+    if ask.entries is not None:
+        fields["entries"] = list(ask.entries)
     return fields

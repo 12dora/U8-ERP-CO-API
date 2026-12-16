@@ -43,18 +43,43 @@ namespace U8Co
             CodeKeep.ApplyDom(plan.Keep, doms[0], doms[1]);
         }
 
-        // 改了单据日期的发货单（非退货）和销售发票：立账字段按新日期重算（SaleCredit.ApplyEdit）。
+        // 改了单据日期或收付款协议的发货单 / 退货单，以及改了单据日期的销售发票（蓝字 / 参照退货单红字）：立账字段重算（SaleCredit）。
         static void ApplyCredit(WorkContext ctx, object dom, SaleEditPlan plan, string oldDate)
         {
-            string date;
-            if (plan.Red || plan.Head == null || !plan.Head.TryGetValue("ddate", out date))
+            if (plan.Head == null)
             {
                 return;
             }
-            if (plan.Invoice || plan.Kind.Name == "dispatch")
+            string date;
+            bool hasDate = plan.Head.TryGetValue("ddate", out date);
+            if (ApplyPlanCredit(ctx, dom, plan, oldDate, hasDate, date))
+            {
+                return;
+            }
+            if (hasDate)
             {
                 SaleCredit.ApplyEdit(ctx, dom, HeadRow(dom), plan.Invoice, oldDate, date);
             }
+        }
+
+        static bool ApplyPlanCredit(WorkContext ctx, object dom, SaleEditPlan plan, string oldDate, bool hasDate, string date)
+        {
+            if (plan.Invoice || !plan.Head.ContainsKey("cgatheringplan"))
+            {
+                return false;
+            }
+            string useDate = hasDate ? date : NormalizeDate(oldDate);
+            if (useDate.Length > 0)
+            {
+                SaleCredit.ApplyDispatch(ctx, dom, HeadRow(dom), useDate);
+            }
+            return true;
+        }
+
+        static string NormalizeDate(string raw)
+        {
+            string text = (raw ?? "").Trim();
+            return text.Length >= 10 ? text.Substring(0, 10) : text;
         }
 
         static void ApplyHead(object dom, Dictionary<string, string> head)
@@ -75,16 +100,8 @@ namespace U8Co
         {
             List<string> schema = DomRows.Schema(doms[1]);
             object node = FindRow(doms[1], key, row.LineId);
-            foreach (KeyValuePair<string, string> pair in row.Fields)
-            {
-                DomRows.Set(doms[1], node, Known(schema, pair.Key, "lines"), pair.Value, schema);
-            }
-            if (row.Qty && row.New != row.Old)
-            {
-                ScaleTo(doms[1], node, row.New, schema);
-                Money(ctx, co, doms, node);
-                node = FindRow(doms[1], key, row.LineId);
-            }
+            ApplyLineFieldsAndCalc(ctx, co, doms, node, row, schema);
+            node = FindRow(doms[1], key, row.LineId);
             DomRows.Set(doms[1], node, "editprop", "M", schema);
         }
 

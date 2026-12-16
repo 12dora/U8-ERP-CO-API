@@ -77,9 +77,12 @@ namespace U8Co
         public string Policy;
         // 只读例外命中的种类（operator / caller，ReadOnlyGate）；没命中为空。
         public string ReadOnlyMatch;
-        // 本任务的 HTTP 等待（毫秒），也是排队截止的起算长度。缺省 HttpWaitMs；存货核算的长任务（ia/post、ia/period_end、
-        // 含存货核算的 periods/close）登录前改成 iaCommandSeconds + 60 秒（IaReq.LongWait）。看门狗只在脚本执行期间放宽（IaRun.RunScripts）。
+        // 本任务的 HTTP 等待（毫秒），也是排队截止的起算长度。缺省 HttpWaitMs（75 秒，始终小于 API 最低 80 秒超时）；
+        // 存货核算的长任务（ia/post、ia/period_end、含存货核算的 periods/close）登录前改成 iaCommandSeconds + 60 秒（IaReq.LongWait）。
+        // 普通大单不拉长 WaitMs，只通过 ExtraStartMs 提高起跑余量。看门狗只在脚本执行期间放宽（IaRun.RunScripts）。
         public int WaitMs = HttpWaitMs;
+        // 大单（>200 行）写入开始执行前额外要求的剩余时间（毫秒，由 LineCap.ScaleStart 设置，上限见 LineCap.MaxExtraStartMs）。
+        public int ExtraStartMs;
         // 存货核算脚本的请求级截止时刻（UTC ticks）：长任务开始执行时设为当时 + iaCommandSeconds（IaReq.Arm），0 表示没设。
         public long IaDeadlineTicks;
         // 本请求已执行的存货核算脚本总时长（ticks）。回滚前看门狗按它再放宽（IaRun.BeforeRollback）。
@@ -96,10 +99,11 @@ namespace U8Co
             return WriteGate.IsWrite(item) && item.DeadlineUtcTicks - nowTicks < MinStartMs(item) * TimeSpan.TicksPerMillisecond;
         }
 
-        // 开始执行至少要剩的时间：MinWriteStartMs 加上长任务多出的等待，排队容忍度对所有路由都是 45 秒。
+        // 开始执行至少要剩的时间：MinWriteStartMs 加上长任务多出的等待和大单额外起跑余量（ExtraStartMs）。
+        // 大单不拉长 WaitMs（维持 75 秒），排队过久时拒绝起跑返回 503 busy_timeout，避免 504 outcome_unknown。
         internal static long MinStartMs(WorkItem item)
         {
-            return MinWriteStartMs + Math.Max(0L, (long)item.WaitMs - HttpWaitMs);
+            return MinWriteStartMs + Math.Max(0L, (long)item.WaitMs - HttpWaitMs) + Math.Max(0L, (long)item.ExtraStartMs);
         }
     }
 }

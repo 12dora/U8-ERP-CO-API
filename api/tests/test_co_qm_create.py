@@ -6,6 +6,7 @@ import pytest
 from tests.test_co_core_routes import _auth, _sealed
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 
 _GEN = "/v1/co/vouchers/generate"
 _INSPECT_LINES = [{"source_line_id": 11, "quantity": 2}, {"source_line_id": 12, "quantity": 0.5, "cWhCode": "01"}]
@@ -100,7 +101,7 @@ _REJECTS = (
     _gen("qm_incoming_inspect", lines=[{"source_line_id": 1, "quantity": True}]),
     _gen("qm_incoming_inspect", lines=[{"source_line_id": "1", "quantity": 1}]),
     _gen("qm_incoming_inspect", lines=[{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 2}]),
-    _gen("qm_incoming_inspect", lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+    _gen("qm_incoming_inspect", lines=[{"source_line_id": i, "quantity": 1} for i in range(1, VOUCHER_LINES_MAX + 2)]),
     # 检验单：检验员必填
     _chk({}),
     _chk({"cDepCode": "D01"}),

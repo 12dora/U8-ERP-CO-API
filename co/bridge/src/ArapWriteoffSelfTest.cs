@@ -13,9 +13,12 @@ namespace U8Co
             CheckFxXml();
             CheckFxTail();
             CheckHomeXml();
+            CheckRefundXml();
             CheckAllocate();
+            CheckRuleMask();
             CheckPrepayFlag();
             CheckUnwriteoffFx();
+            CheckUnwriteoffExtended();
         }
 
         // 样例：收款单美元汇率 7.1235（发票汇率与收款单不同时 U8 照样按收款单汇率核销）；10.50 + 30.50 = 41.00，
@@ -59,6 +62,58 @@ namespace U8Co
             Expect("writeoff rate text", WriteoffXml.Rate(7.1000000000m) == "7.1" && WriteoffXml.Home(0.125m, 1m) == 0.13m);
         }
 
+        // 退款单核销红字单据（ar_refund / ap_refund）：报文金额一律写负数。
+        static void CheckRefundXml()
+        {
+            WriteoffPlan plan = Plan("人民币", 1m, new decimal[] { 60m });
+            plan.Refund = true;
+            plan.ReceiptKind = "ar_refund";
+            plan.ReceiptType = "49";
+            XmlElement close = Close(plan);
+            XmlElement first = (XmlElement)close.SelectSingleNode("vouch");
+            Expect("writeoff refund close", Attr(close, "ijsdhxamount_f") == "-60.00" && Attr(close, "ijsdhxamount") == "-60.00");
+            Expect("writeoff refund vouch", Attr(first, "icancelamount_f") == "-60.00" && Attr(first, "icancelamount") == "-60.00");
+        }
+
+        static void CheckRuleMask()
+        {
+            Expect("rule mask 0", AutoWriteoffSql.ParseRuleMask("0", "AR") == 0 && AutoWriteoffSql.ParseRuleMask("", "AP") == 0);
+            Expect("rule mask ar 63", AutoWriteoffSql.ParseRuleMask("63", "AR") == 63);
+            Expect("rule mask ar 64 bad", MaskStatus("64", "AR") == 409);
+            Expect("rule mask ap 1 bad", MaskStatus("1", "AP") == 409);
+            Expect("rule mask ap 31 bad", MaskStatus("31", "AP") == 409);
+            Dictionary<string, object> a = new Dictionary<string, object>();
+            a["cur"] = "人民币";
+            a["r_dept"] = "D01";
+            a["r_order"] = "SO01";
+            Dictionary<string, object> b = new Dictionary<string, object>(a);
+            b["r_dept"] = "D02";
+            Expect("rule key diff dept", ArapAutoWriteoffPlan.KeyOf(a, "人民币", "+", 1) != ArapAutoWriteoffPlan.KeyOf(b, "人民币", "+", 1));
+            Expect("rule key same order", ArapAutoWriteoffPlan.KeyOf(a, "人民币", "+", 8) == ArapAutoWriteoffPlan.KeyOf(b, "人民币", "+", 8));
+            Expect("rule key sign", ArapAutoWriteoffPlan.KeyOf(a, "人民币", "+", 0) != ArapAutoWriteoffPlan.KeyOf(a, "人民币", "-", 0));
+            Dictionary<string, string> f1 = new Dictionary<string, string>();
+            f1["dept"] = "D01";
+            f1["person"] = "P01";
+            Dictionary<string, string> f2 = new Dictionary<string, string>();
+            f2["dept"] = "d01";
+            f2["person"] = "P02";
+            Expect("manual rule key dept match", ArapAutoWriteoffPlan.RuleKey(f1, 1) == ArapAutoWriteoffPlan.RuleKey(f2, 1));
+            Expect("manual rule key person diff", ArapAutoWriteoffPlan.RuleKey(f1, 2) != ArapAutoWriteoffPlan.RuleKey(f2, 2));
+        }
+
+        static int MaskStatus(string raw, string flag)
+        {
+            try
+            {
+                AutoWriteoffSql.ParseRuleMask(raw, flag);
+                return 200;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status;
+            }
+        }
+
         // 美元行只冲美元单据（单据汇率不比），人民币行只冲人民币单据；上限按原币累计。
         static void CheckAllocate()
         {
@@ -100,7 +155,7 @@ namespace U8Co
             Expect("auto prepay bad", Status(body) == 400);
         }
 
-        // 美元 7.1 的一批（收款单冲减行 + 一张发票行）可以取消；同一批里汇率不同 409。
+        // 美元 7.1 的一批通过 FromRows；混汇率、合同、跨期继续 409 拒绝。
         static void CheckUnwriteoffFx()
         {
             UnwriteoffAsk ask = new UnwriteoffAsk();
@@ -112,16 +167,52 @@ namespace U8Co
             UnwriteoffPlan plan = ArapUnwriteoffGate.FromRows(ask, rows, "人民币");
             Expect("unwriteoff fx", plan.Targets.Count == 1 && plan.Lines.Count == 1 && plan.Lines[0].Back == 6m);
             rows[1].Rate = 7.2m;
-            int status = 0;
+            Expect("unwriteoff fx mixed refused", UnwriteoffStatus(ask, rows) == 409);
+            rows[1].Rate = 7.1m;
+            rows[0].Contract = "CT-A";
+            Expect("unwriteoff contract refused", UnwriteoffStatus(ask, rows) == 409);
+            rows[0].Contract = "";
+            rows[1].Period = 10;
+            Expect("unwriteoff cross period refused", UnwriteoffStatus(ask, rows) == 409);
+        }
+
+        // 收款与客户退款对冲、多张收款单仍 409 拒绝；单张退款单核销红字应收单（cSign='F'）的取消计划与符号正确。
+        static void CheckUnwriteoffExtended()
+        {
+            UnwriteoffAsk ask = new UnwriteoffAsk();
+            ask.Flag = "AR";
+            ask.CancelNo = "HXAR0000000000002";
+            List<UnwriteoffRow> hedge = new List<UnwriteoffRow>();
+            hedge.Add(Row("49", "TK0000000001", 0, 31, 1m, 30m));
+            hedge.Add(Row("48", "SK0000000001", 0, 21, 1m, -30m));
+            Expect("unwriteoff hedge refused", UnwriteoffStatus(ask, hedge) == 409);
+
+            List<UnwriteoffRow> refund = new List<UnwriteoffRow>();
+            UnwriteoffRow r1 = Row("R0", "YS0000000001", 0, 0, 1m, -60m);
+            r1.VType = "49";
+            r1.VCode = "TK0000000001";
+            r1.Sign = "F";
+            UnwriteoffRow r2 = Row("49", "TK0000000001", 0, 31, 1m, 60m);
+            r2.VType = "49";
+            r2.VCode = "TK0000000001";
+            refund.Add(r1);
+            refund.Add(r2);
+            UnwriteoffPlan rp = ArapUnwriteoffGate.FromRows(ask, refund, "人民币");
+            Expect("unwriteoff refund sign", rp.ReceiptKind == "ar_refund"
+                && rp.Lines[0].Back == 60m && rp.Targets[0].Amount == -60m && rp.Targets[0].Raise == 60m);
+        }
+
+        static int UnwriteoffStatus(UnwriteoffAsk ask, List<UnwriteoffRow> rows)
+        {
             try
             {
                 ArapUnwriteoffGate.FromRows(ask, rows, "人民币");
+                return 200;
             }
             catch (BridgeException ex)
             {
-                status = ex.Status;
+                return ex.Status;
             }
-            Expect("unwriteoff fx mixed", status == 409);
         }
 
         static UnwriteoffRow Row(string coType, string coCode, int bvid, int coClose, decimal rate, decimal credit)

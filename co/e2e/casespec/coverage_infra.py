@@ -33,6 +33,7 @@ INFRA = (
     "IdemReq.cs",  # 全部写路由都经 IdemReq.Take（ParseNew），不只是带幂等键时
     "LicenseRetry.cs",  # U8Session.Open 里的登录重试，每次登录都走
     "LicenseState.cs",
+    "LineCap*.cs",  # 单据行数上限配置、等待缩放与自检（多族解析与 meta 共用）
     "LoginCache*.cs",  # 登录复用：每个要登录的请求都经 LoginCache.Acquire / Release
     "MetaAccess.cs",  # 其实是 StockDom、PuArr、Requests、SaleGen、StockGen 的 partial class
     "Json.cs",

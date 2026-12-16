@@ -7,7 +7,7 @@ namespace U8Co
 {
     // 质量单据生单请求：登录前和处理函数里各校验一次，字段名不分大小写。
     // 报检单（QM01 参照到货单、QM02 参照生产订单）：表头 ddate、cdepcode、cinspectdepcode、cdefine1–16；
-    // 表体 1 到 200 行 {source_line_id, quantity, cwhcode?}。
+    // 表体 1 到 LineCap.MaxLines 行 {source_line_id, quantity, cwhcode?}。
     // 检验单（QM03 / QM04 参照报检单）：表头 ccheckpersoncode（必填）、cdepcode、project_code、cchkconclusion、fdtquantity、
     // ddate、cdefine1–16、chdefine11–16、items，另收 cyieldercode、dyielddate（让步接收核准人，QmYield）；表体恰好 1 行 {source_line_id, quantity, fregquantity?, fconquantiy?, fdisquantity?}。
     // 产品检验单合并检验：source_ids 代替 id，表体见 QmMergeReq。
@@ -141,11 +141,11 @@ namespace U8Co
 
         static void ParseLines(QmAsk ask, object[] lines)
         {
-            int max = ask.Spec.Inspect ? 200 : 1;
+            int max = ask.Spec.Inspect ? LineCap.MaxLines : 1;
             if (lines == null || lines.Length < 1 || lines.Length > max)
             {
                 throw BridgeException.BadField("lines",
-                    ask.Spec.Inspect ? "表体须为 1 到 200 行" : "参照报检单生成检验单只能有 1 行");
+                    ask.Spec.Inspect ? LineCap.BodyRange(1) : "参照报检单生成检验单只能有 1 行");
             }
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)

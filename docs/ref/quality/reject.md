@@ -197,7 +197,7 @@ type: qm_incoming_reject, qm_product_reject
 | --- | --- |
 | `source_type` | 省略取对应的检验单类型：`qm_incoming_reject` 取 `qm_incoming_check`，`qm_product_reject` 取 `qm_product_check` |
 | `id` | 检验单 `ID` |
-| `lines` | 1 到 200 行，每行一种处置；`source_line_id` 等于检验单 ID（否则 400「source_line_id 必须等于检验单 ID」，`field` 为 `lines.<i>.source_line_id`）；各行 `quantity` 之和须等于来源的不良品数量，否则 400（`field` 为 `lines`） |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500），每行一种处置；`source_line_id` 等于检验单 ID（否则 400「source_line_id 必须等于检验单 ID」，`field` 为 `lines.<i>.source_line_id`）；各行 `quantity` 之和须等于来源的不良品数量，否则 400（`field` 为 `lines`） |
 | 可处理数量 | 检验单 `FDISQUANTITYS`（不良数量，同 U8 参照视图口径） |
 | 表头可写 | `dDate`、`cDefine1`–`cDefine16`、`chDefine11`–`chDefine16` |
 | 表体可写 | `cScrapDisCode`（处理方式，必填）、`cReasonCode`（不良原因，必填，只收质量管理类）、`cDimInvCode`（处理后存货，降级类必填）、`cbWhCode` |

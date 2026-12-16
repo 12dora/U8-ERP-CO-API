@@ -25,11 +25,11 @@ def _red(lines: list | None = None, whole: bool = False, **extra) -> dict:
 _ACCEPTS = (
     _red(),
     _red(whole=True),
+    _red(head={"cMemo": "文本A"}),
     _red(lines=[{"source_line_id": 3, "quantity": 0.5, "cBatch": "DEMO-001"}]),
 )
 
 _REJECTS = (
-    _red(head={"cMemo": "文本A"}),
     _red(lines=[{"source_line_id": 1, "quantity": -1}]),
     _red(lines=[{"source_line_id": 1, "quantity": 0}]),
     _red(lines=[{"source_line_id": 1, "quantity": 1, "cMemo": "x"}]),

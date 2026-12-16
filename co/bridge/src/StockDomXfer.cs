@@ -49,9 +49,9 @@ namespace U8Co
 
         static object TransferBody(object conn, VoucherKind kind, object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体须为 1 到 200 行");
+                throw new BridgeException(400, "bad_request", LineCap.BodyRange(1));
             }
             object dom = Blank12(conn, false);
             try

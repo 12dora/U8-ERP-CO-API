@@ -1,4 +1,4 @@
-"""已审核单据变更命令：voucher-change --type dispatch|sale_order|purchase_order --id N --file change.json [--reason 文本]。
+"""已审核单据变更命令：voucher-change --type dispatch|sale_order|purchase_order|arrival --id N --file change.json [--reason 文本]。
 change.json 同 update：只含 head、lines。--reason 只有发货单可用。--dry-run、--idempotency-key 由 u8co_cli_assist 统一加。
 由 u8co_cli_gl_arc 并入。
 """

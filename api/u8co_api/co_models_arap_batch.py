@@ -14,6 +14,7 @@ from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_arap_proc import has_control
 from u8co_api.co_models_arap_voucher import CashItems
 from u8co_api.co_models_dry import DryRunFlag
+from u8co_api.co_models_notes_proc import AP_OPS_REFUSED
 
 _VOUCHER_MAX = 50
 _LIST_MAX = 200
@@ -39,9 +40,11 @@ PROC_PREFIXES = {
     "CLAP": ("9C", "AP"),
     # 坏账：发生 9G、收回 9H、计提 9F 共用 HZAR（只有应收），具体处理方式由桥按往来明细或坏账准备参数行判断。
     "HZAR": ("HZ", "AR"),
+    # 核销制单（9P）：HXAR（AR）、HXAP（AP）。
+    "HXAR": ("9P", "AR"),
+    "HXAP": ("9P", "AP"),
 }
 _AP_NOTE = re.compile(r"^(PJTAP|PJBAP)[0-9]{1,20}\Z")
-_AP_NOTE_REFUSED = "应付票据只支持结算、退回（处理号 PJJAP、CLAP），贴现、背书（PJTAP、PJBAP）请在 U8 客户端处理"
 _STYLE_TITLES = {
     "9I": "应收冲应付",
     "9J": "应付冲应收",
@@ -53,6 +56,7 @@ _STYLE_TITLES = {
     "9E": "票据背书",
     "9C": "票据退回",
     "HZ": "坏账处理",
+    "9P": "核销",
 }
 _NO = re.compile(r"^([A-Z]{4,5})[0-9]{1,20}\Z")
 _CANCEL_NO = r"^(YCFAP|FCYAR|BZAR|BZAP|HRAR|HPAP|PJJAR|PJTAR|PJBAR|CLAR|PJJAP|CLAP|HZAR)[0-9]{1,20}$"
@@ -157,7 +161,7 @@ class CoArapProcVoucherIn(CoAuth):
         for no in self.cancel_nos:
             style, flag = _prefix(no)
             if _AP_NOTE.match(no):
-                raise ValueError(_AP_NOTE_REFUSED)
+                raise ValueError(AP_OPS_REFUSED)
             if not style:
                 raise ValueError(
                     "批次号必须是 YCFAP、FCYAR、BZAR、BZAP、SYRAR、SYPAP、HRAR、HPAP、"

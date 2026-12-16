@@ -33,9 +33,8 @@ def _sent(draft: VoucherGen) -> dict:
 
 class SaleQuoteTests(unittest.TestCase):
     def test_kind_lists(self) -> None:
-        for names in (KIND_NAMES, CREATABLE_KINDS, DELETABLE_KINDS, UPDATABLE_KINDS, VERIFIABLE_KINDS, TRACE_KINDS):
+        for names in (KIND_NAMES, CREATABLE_KINDS, DELETABLE_KINDS, UPDATABLE_KINDS, VERIFIABLE_KINDS, CLOSABLE_KINDS, TRACE_KINDS):
             self.assertIn("sale_quote", names)
-        self.assertNotIn("sale_quote", CLOSABLE_KINDS)
         self.assertEqual(KIND_NAMES[-1], "ar_refund")  # 应收应付仍在最后
         self.assertEqual(GENERATE_SOURCES["sale_order"], ("sale_quote",))
         self.assertIn("sale_quote", SOURCE_TYPES)

@@ -8,7 +8,7 @@ types: transfer, transfer_request
 
 调拨申请单（`transfer_request`）是调拨前的申请和核准，审核只写审核人，不生成调拨单。已审核的申请单可用 [参照生单](#generate) 生成调拨单。
 
-两种单据都不做关闭、打开。登录子系统为库存（`ST`）。通用规则见 [单据通用规则](../../guide/vouchers.md)；生成的出入库单见 [其他入库单与其他出库单](other-in-out.md)。
+调拨单不做关闭、打开；调拨申请单（`transfer_request`）支持整单关闭、打开（`vouchers/close`，`USERPCO.VoucherCO.VouchClose` / `VouchOpen`，未审核也可关闭；实测 U8 `VouchLineClose` 对调拨申请单返回「对象不支持该属性或方法」，故不支持 `line_ids`）。登录子系统为库存（`ST`）。通用规则见 [单据通用规则](../../guide/vouchers.md)；生成的出入库单见 [其他入库单与其他出库单](other-in-out.md)。
 
 ## 读取 {#load}
 
@@ -116,7 +116,7 @@ type: transfer, transfer_request
 | 审批中 | `409 workflow_enabled` |
 | 调拨申请单已关闭、已被调拨单参照，或累计调拨数量不为 0 | `409 state_mismatch` |
 | 参照申请单生成的调拨单 | `409`，不能修改，删除后重新生成 |
-| 行上换存货 | `400`「不能修改存货编码，请删除该行后新增」 |
+| 行上换存货 | 支持原位修改 `cinvcode`（组件实测；按统一校验检查存在、未停用、非劳务、非序列号、非保质期及批次规则，自动清空旧批次、日期与辅计量/换算率并重算） |
 
 - 修改申请单时只调小申请数量，也按整行复核核准数量；修改已有行时核准数量只在送了才改。
 - 已录入序列号的调拨单不能修改（`409 state_mismatch`）。
@@ -196,7 +196,7 @@ type: transfer
 | 项 | 规则 |
 | --- | --- |
 | 来源 | 调拨申请单（`id` 是申请单 `ID`），须已审核、未关闭、不受审批流控制 |
-| `lines` | 1 到 200 行；`source_line_id` 是申请单行 `autoID`，只收 `source_line_id`、`quantity`、`cbmemo` |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是申请单行 `autoID`，只收 `source_line_id`、`quantity`、`cbmemo` |
 | 可生单数量 | 核准数量减累计调拨数量；件数不单独查 |
 | 表头 | 仓库取自申请单，不能填 |
 
@@ -209,6 +209,30 @@ type: transfer
 - 部门、业务员、收发类别取自申请单，可由调用方改；申请单没有收发类别且调用方未给时接口不补缺省，U8 要求时由 U8 拒绝。
 - 生成的调拨单不能修改，要改请删除后重新生成。申请单已有调拨单参照时不能弃审、修改、删除。参照申请单生单的行不收序列号。
 - 生单通用规则见 [参照生单](../../guide/vouchers.md#generate)。
+
+## 关闭与打开 {#close}
+
+整单关闭或打开调拨申请单（`transfer_request`）。调拨单不支持关闭；调拨申请单不支持按行关闭（带 `line_ids` 返回 400，组件实测 U8 `VouchLineClose` 返回「对象不支持该属性或方法」）。
+
+```op
+POST vouchers/close
+type: transfer_request
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "transfer_request", "id": 1000123, "action": "close"}
+```
+
+```json 响应
+{"ok": true, "type": "transfer_request", "id": 1000123, "action": "close",
+ "closed": true, "closed_by": "演示", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 未审核调拨申请单也可关闭（组件实测 U8 `VouchClose` 允许）；未审核单据受审批流控制时 409 `workflow_enabled`；打开时表头与各行均未关闭返回 409。
+- 功能权限：`ST01130104`。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

@@ -95,18 +95,27 @@ namespace U8Co
             return null;
         }
 
-        static int NextRow(List<object> rows)
+        // 共用最大行号：取行数与各行指定属性的最大值（StockEdit / StockEditSrcApply / PuEditMoreDom 共用）。
+        internal static int MaxRowNo(List<object> rows, params string[] attrs)
         {
-            int next = rows.Count + 1;
-            for (int i = 0; i < rows.Count; i++)
+            int max = rows == null ? 0 : rows.Count;
+            for (int i = 0; rows != null && i < rows.Count; i++)
             {
-                int n;
-                if (int.TryParse(DomRows.Get(rows[i], "irowno").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n >= next)
+                for (int a = 0; attrs != null && a < attrs.Length; a++)
                 {
-                    next = n + 1;
+                    int n = CoRows.AsId(DomRows.Get(rows[i], attrs[a]));
+                    if (n > max)
+                    {
+                        max = n;
+                    }
                 }
             }
-            return next;
+            return max;
+        }
+
+        static int NextRow(List<object> rows)
+        {
+            return MaxRowNo(rows, "irowno") + 1;
         }
 
         static void Release(List<object> nodes)
@@ -140,18 +149,18 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
-            // 32：来源库存的销售出库单，只经 StockEditSrc 闸门后进来。
+            // 32 / 11：来源库存的销售出库单、材料出库单，只经 StockEditSrc 闸门后进来；34：期初结存单，只经 StockOpening 闸门后进来。
             string st = kind.StType;
-            if (st != "08" && st != "09" && st != "12" && st != "01" && st != "32")
+            if (st != "08" && st != "09" && st != "11" && st != "12" && st != "01" && st != "32" && st != "34")
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
         }
 
-        // 按其他入出库的行口径（iQuantity / iNum、单位成本与金额）改的类型：08、09，以及来源库存的销售出库单 32。
+        // 按其他入出库的行口径（iQuantity / iNum、单位成本与金额）改的类型：08、09、34，以及来源库存的 11、32。
         static bool EightLike(VoucherKind kind)
         {
-            return kind.StType == "08" || kind.StType == "09" || kind.StType == "32";
+            return kind.StType == "08" || kind.StType == "09" || kind.StType == "11" || kind.StType == "32" || kind.StType == "34";
         }
 
         static string LineCol(VoucherKind kind)
@@ -290,11 +299,161 @@ namespace U8Co
             return !eight && Same(name, "bcosting");
         }
 
+        static void CheckAdd(Dictionary<string, object> fields, bool eight)
+        {
+            if (Text(fields, "cinvcode").Length == 0)
+            {
+                throw new BridgeException(400, "bad_request", "表体行缺少存货");
+            }
+            RequirePositive(fields, eight ? "iquantity" : "itvquantity", true);
+        }
+
+        static void CheckUpdate(Dictionary<string, object> fields, bool eight)
+        {
+            RequirePositive(fields, eight ? "iquantity" : "itvquantity", false);
+        }
+
+        static void RequirePositive(Dictionary<string, object> fields, string name, bool required)
+        {
+            if (!Sent(fields, name))
+            {
+                if (required)
+                {
+                    throw new BridgeException(400, "bad_request", "数量必须大于 0");
+                }
+                return;
+            }
+            decimal qty;
+            if (!StockUnits.Dec(Text(fields, name), out qty) || qty <= 0m)
+            {
+                throw new BridgeException(400, "bad_request", "数量必须大于 0");
+            }
+        }
+        static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, object headDom)
+        {
+            string code = "";
+            try
+            {
+                code = LoadedCode(headDom, kind.CodeColumn);
+                return EditMsg.Saved(ctx, kind, id, null, 0);
+            }
+            catch (Exception ex)
+            {
+                BridgeException bridge = ex as BridgeException;
+                if (bridge != null && bridge.Code == "outcome_unknown")
+                {
+                    throw;
+                }
+                CoRows.Note(ctx.Item, "Saved " + ex.Message);
+                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+            }
+        }
+
+        static string LoadedCode(object dom, string column)
+        {
+            List<object> rows = DomRows.RowsOf(dom);
+            try
+            {
+                if (rows == null || rows.Count == 0 || column == null)
+                {
+                    return "";
+                }
+                return DomRows.Get(rows[0], column).Trim();
+            }
+            finally
+            {
+                Release(rows);
+            }
+        }
+
+        static string Unknown(int id, string code)
+        {
+            string msg = "已保存但未能确定单据标识";
+            string no = code == null ? "" : code.Trim();
+            if (no.Length > 0)
+            {
+                msg = msg + "，单号 " + no;
+            }
+            if (id > 0)
+            {
+                msg = msg + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
+            }
+            return msg;
+        }
+
+        static void RecordPosAdd(OpRun run, object row)
+        {
+            if (!run.Eight)
+            {
+                return;
+            }
+            string pos = DomRows.Get(row, "cPosition").Trim();
+            decimal qty;
+            if (pos.Length == 0 || !StockUnits.Dec(DomRows.Get(row, "iQuantity"), out qty))
+            {
+                return;
+            }
+            StockPosAdd add = new StockPosAdd();
+            add.Inv = DomRows.Get(row, "cInvCode").Trim();
+            add.Pos = pos;
+            add.Qty = qty;
+            if (run.PosAdds == null)
+            {
+                run.PosAdds = new List<StockPosAdd>();
+            }
+            run.PosAdds.Add(add);
+        }
+
         sealed class EditOp
         {
             public string Op;
             public Dictionary<string, object> Fields;
             public object Target;
+        }
+
+        sealed class EditJob
+        {
+            public object Conn;
+            public VoucherKind Kind;
+            public int Id;
+            public object DomH;
+            public object DomB;
+            public Dictionary<string, object> Head;
+            public object[] Lines;
+            public bool Eight;
+            public bool RedPur;
+            public string Today;
+            public string OldWh;
+            public string Wh;
+            public HashSet<int> Bins;
+            public List<StockPosChange> PosChanges;
+            public List<StockPosAdd> PosAdds;
+            public List<int> CheckEditedIds;
+            public int CheckAddedCount;
+        }
+
+        sealed class OpRun
+        {
+            public object Conn;
+            public VoucherKind Kind;
+            public int Id;
+            public object Dom;
+            public bool Eight;
+            public bool RedPur;
+            public string Today;
+            public object Seed;
+            public int Next;
+            public List<string> Schema;
+            public string TvCode;
+            // 表头仓库编码（StockEdit 在入出库单据修改时填入用于货位核对；StockMiscEdit 在盘点单修改时填入用于补账面数量）。
+            public string Wh;
+            public bool WhPosChecked;
+            public bool WhPos;
+            public HashSet<int> Bins;
+            public List<StockPosChange> PosChanges;
+            public List<StockPosAdd> PosAdds;
+            public List<int> CheckEditedIds;
+            public int CheckAddedCount;
         }
 
     }

@@ -86,11 +86,20 @@ ORDER BY ISNULL(i.bInvBatch, 0), q.ID DESC;
 def arr_src_sql() -> str:
     # 已审核、未关闭的普通采购订单行：有单价、剩余可到货 >= 1、存货无单位组。
     # 订单不能已有直接入库（来源采购订单的入库单）：U8 拒绝同一订单既到货又直接入库。
-    # 采购订单 ID|行 ID|仓库（该存货最常用的采购入库仓库）|超出剩余 1 的数量（拒绝用例用）。
+    # 采购订单 ID|行 ID|仓库（该存货最常用的采购入库仓库）|超出上限 1 的数量（跟随 PU.bOverPO 与 fInExcess）。
+    over_on = (
+        "EXISTS (SELECT 1 FROM dbo.AccInformation WHERE cSysID = N'PU' AND cName = N'bOverPO'"
+        " AND LOWER(LTRIM(RTRIM(ISNULL(cValue, N'')))) IN (N'1', N'true'))"
+    )
+    cap = (
+        f"(CASE WHEN {over_on} AND ISNULL(i.fInExcess, 0) > 0"
+        " THEN ROUND(ISNULL(d.iQuantity, 0) * (1 + ISNULL(i.fInExcess, 0)), 4)"
+        " ELSE ISNULL(d.iQuantity, 0) END)"
+    )
     return f"""SET NOCOUNT ON;
 SELECT TOP (1)
   N'ROW:' + CONVERT(varchar(20), m.POID) + N'|' + CONVERT(varchar(20), d.ID) + N'|' + wh.code + N'|'
-  + CONVERT(varchar(40), CONVERT(decimal(18,4), ISNULL(d.iQuantity, 0) - ISNULL(d.iArrQTY, 0) + 1)) AS v
+  + CONVERT(varchar(40), CONVERT(decimal(18,4), {cap} - ISNULL(d.iArrQTY, 0) + 1)) AS v
 FROM dbo.PO_Pomain AS m
 JOIN dbo.PO_Podetails AS d ON d.POID = m.POID
 JOIN dbo.Inventory AS i ON i.cInvCode = d.cInvCode
@@ -110,6 +119,7 @@ WHERE LTRIM(RTRIM(ISNULL(m.cVerifier, N''))) <> N''
   AND m.cBusType = N'普通采购'
   AND LTRIM(RTRIM(ISNULL(d.cbCloser, N''))) = N''
   AND ISNULL(d.iQuantity, 0) - ISNULL(d.iArrQTY, 0) >= 1
+  AND ISNULL(d.iQuantity, 0) * (1 + ISNULL(i.fInExcess, 0)) < 100000000000
   AND (CASE WHEN ISNULL(d.bTaxCost, 0) = 1 THEN d.iTaxPrice ELSE d.iUnitPrice END) IS NOT NULL
   AND ISNULL(i.iGroupType, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM dbo.rdrecords01 AS b

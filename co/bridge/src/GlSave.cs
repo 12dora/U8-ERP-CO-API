@@ -52,7 +52,7 @@ namespace U8Co
             }
             int seq = GlState.SignSeq(conn, key.Sign);
             GlHead head = GlState.Need(conn, key, false);
-            GlState.Writable(conn, key, head, true);
+            GlState.WritableForUpdate(conn, key, head);
             GlState.Permit(ctx, "update");
             GuardUpdate(conn, head, GlState.Operator(ctx));
             GlCarry carry = GlCarry.Read(conn, key);
@@ -62,8 +62,11 @@ namespace U8Co
             {
                 throw GlReq.Bad("凭证日期必须在第 " + Int(key.Period) + " 期内");
             }
-            GlCheck.Validate(conn, key.Year, draft);
-            GlCheck.Order(conn, key, date, true);
+            List<string> roles = GlCheck.ValidateWithRoles(conn, key.Year, draft, carry);
+            if (!GlState.IsArap(head) || date != head.Date)
+            {
+                GlCheck.Order(conn, key, date, true);
+            }
             // 修改是整张替换；制单人沿用原凭证的（U8 修改凭证也不改 cbill）。
             string maker = head.Maker.Length > 0 ? head.Maker : GlState.Operator(ctx);
             GlDryRun.Voucher(ctx, key, draft, date, maker, "update");
@@ -71,6 +74,7 @@ namespace U8Co
             {
                 GlSaveAsk ask = GlSaveAsk.Of(key, seq, draft, new string[] { date, maker }, carry);
                 ask.OutNo = head.OutNo;
+                ask.Roles = roles;
                 return GlSaveSvc.Update(ctx, ask);
             }
             string xml = GlXml.Envelope(false, key, draft, date, maker, carry);

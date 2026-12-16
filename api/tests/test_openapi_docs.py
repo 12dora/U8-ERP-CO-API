@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from tests.openapi_check import validate
 from tests.support import make_client
 from u8co_api.co_dryrun import supports as dry_run_supported
+from u8co_api.co_fa_write import FA_CARD_EDITABLE
 from u8co_api.co_models import CoHealthOut, ErrorBody
 from u8co_api.co_models_dry import DryRunOut
 from u8co_api.co_models_edit import CoGenerateIn, CoUpdateIn, GenerateType, UpdateType
@@ -316,7 +317,7 @@ def test_null_head_or_lines_fit_update_and_generate_variants(document):
 
 def test_fa_card_update_variant_lists_only_the_editable_fields(document):
     fields = document["components"]["schemas"]["ArchiveUpdate_fa_card"]["properties"]["fields"]
-    assert sorted(fields["properties"]) == ["keeper", "location", "name", "spec"]
+    assert sorted(fields["properties"]) == sorted(FA_CARD_EDITABLE)
     body = {**_AUTH, "archive": "fa_card", "code": "00001", "fields": {"original_value": 1000}}
     assert _body_problems(document, "/v1/co/archives/update", body)
     create = document["components"]["schemas"]["ArchiveCreate_fa_card"]["properties"]["fields"]

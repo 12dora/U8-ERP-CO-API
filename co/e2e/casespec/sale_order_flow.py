@@ -46,7 +46,8 @@ def _sale_close() -> CaseSpec:
         apply_step("/v1/vouchers/close", "sale_open_line", "need"),
         pred_step("so_line_state", "lineopen", "need"),
         Step("create", sql_name="sale_order"),
-        apply_step("/v1/vouchers/close", "sale_close_made", "made", (), (409, "state_mismatch")),
+        call_made("/v1/vouchers/close", kind + (("action", "close"),), (("closed", "true"), ("action", "close"))),
+        call_made("/v1/vouchers/close", kind + (("action", "open"),), (("closed", "false"), ("action", "open"))),
         call_made("/v1/vouchers/delete", kind, (("deleted", "true"),)),
     )
     return CaseSpec("sale-close", "销售订单关闭与打开", ("sale_verified", "sale_master"), steps, True)

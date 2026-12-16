@@ -64,7 +64,7 @@ namespace U8Co
             }
         }
 
-        static void RequireOpen(WorkContext ctx, object conn, string before, bool ok, string method)
+        internal static void RequireOpen(WorkContext ctx, object conn, string before, bool ok, string method)
         {
             string after;
             try

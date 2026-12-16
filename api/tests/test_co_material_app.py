@@ -90,15 +90,16 @@ def test_material_out_generates_from_material_app() -> None:
     assert fake.calls[-1][1]["source_type"] == _KIND
 
 
-def test_material_app_generate_refuses_other_sources_and_close() -> None:
+def test_material_app_generate_refuses_other_sources_and_allows_close() -> None:
     fake = FakeBridge()
     client = _client(fake)
     made = client.post(_GEN, json=_auth(type=_KIND, id=3, source_type="sale_order",
                                         lines=[{"source_line_id": 5, "quantity": 1}]))
     assert made.status_code == 400, made.text
-    closed = client.post("/v1/co/vouchers/close", json=_auth(type=_KIND, id=9, action="close"))
-    assert closed.status_code == 400, closed.text
     assert fake.calls == []
+    closed = client.post("/v1/co/vouchers/close", json=_auth(type=_KIND, id=9, action="close", line_ids=[1]))
+    assert closed.status_code == 200, closed.text
+    assert fake.calls[-1][1]["line_ids"] == [1]
 
 
 def test_openapi_lists_material_app() -> None:

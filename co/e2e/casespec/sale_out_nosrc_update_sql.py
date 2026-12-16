@@ -23,8 +23,9 @@ def _latest(col: str) -> str:
 
 
 def gate_sql() -> str:
-    """销售管理启用日期|库存选项「销售出库单由销售系统生成」：前者非空或后者为真时桥不收无来源销售出库单。"""
-    return _one(_opt("SA", "dSaleStartDate") + " + N'|' + " + _opt("ST", "bSAcreat"), "")
+    """销售管理启用日期|ST.bSAcreat|ST.bCanModifySaleoutWh：前两项非空/为真时桥不收无来源销售出库单；第三项决定能否换仓库。"""
+    expr = _opt("SA", "dSaleStartDate") + " + N'|' + " + _opt("ST", "bSAcreat") + " + N'|' + " + _opt("ST", "bCanModifySaleoutWh")
+    return _one(expr, "")
 
 
 def pick_sql() -> str:

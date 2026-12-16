@@ -309,8 +309,8 @@ namespace U8Co
             // 经营管理销售分析、往来账期 mgmt/sales、mgmt/arap_terms（ReportsMgmtSalesSelfTest、ReportsMgmtArapSelfTest）。
             ReportsMgmtSalesSelfTest.Run();
             ReportsMgmtArapSelfTest.Run();
-            // 到货单关闭 / 打开（PuArrCloseSelfTest）。
-            PuArrCloseSelfTest.Run();
+            // 单据关闭 / 打开统一分派（VoucherCloseSelfTest）。
+            VoucherCloseSelfTest.Run();
             // 固定资产卡片新增 / 撤销、变动单新增、设备台账（FaWriteSelfTest）。
             FaWriteSelfTest.Run();
             // 按角色分族的报表：接线与各族自己的校验、SQL。

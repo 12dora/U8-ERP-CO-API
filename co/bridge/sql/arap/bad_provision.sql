@@ -35,7 +35,8 @@ SELECT @id = autoid, @style = iJtStyle, @rate = CONVERT(decimal(28, 10), ROUND(C
   @pz = cPZID, @remain = ISNULL(iRemainAmount, 0)
 FROM Ar_BadPara WITH (UPDLOCK, HOLDLOCK) WHERE iYear = @y;
 
-IF ISNULL(@style, 0) NOT IN (1, 2, 3) THROW 50164, N'iJtStyle not 1/2/3 (Directly_Sale_Method unresolved)', 1;
+IF ISNULL(@style, 0) = 4 THROW 50171, N'iJtStyle=4 (Directly_Sale_Method does not accrue provision)', 1;
+IF ISNULL(@style, 0) NOT IN (1, 2, 3) THROW 50164, N'iJtStyle not 1/2/3/4', 1;
 IF NULLIF(LTRIM(ISNULL(@hz, N'')), N'') IS NULL THROW 50168, N'Bad_Debt_Mention_Param_Empty (cHzCode)', 1;
 IF NULLIF(LTRIM(ISNULL(@pz, N'')), N'') IS NOT NULL
 BEGIN

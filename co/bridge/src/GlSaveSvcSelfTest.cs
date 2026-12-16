@@ -13,6 +13,7 @@ namespace U8Co
             CheckCreate();
             CheckAuto();
             CheckUpdate();
+            CheckUpdateArap();
             CheckForeign();
             CheckRed();
             CheckRedForeign();
@@ -128,6 +129,132 @@ namespace U8Co
             Dictionary<string, object> h2 = Parse(Ask(5, Draft(), other));
             Is("update memo2", h2, new object[] { "_status", "Update", "ctext2", "备注二" });
             Lacks("update memo2", h2, "ctext1", "coutno_id", "coutsign");
+        }
+
+        static void CheckUpdateArap()
+        {
+            GlCarry carry = new GlCarry();
+            carry.OutSys = "AR";
+            carry.OutSign = "AR";
+            carry.OutAccSet = "801";
+            carry.OutYear = 2026;
+            carry.OutPeriod = 11;
+            carry.AddOrDele = true;
+            carry.MoneyHold = false;
+            carry.DefaultOutBillDate = "2026-11-29";
+            carry.DefaultOutDate = "2026-11-28";
+            carry.DefaultBillType = "26";
+            carry.DefaultBillId = "SO001";
+            GlCarryLine l1 = new GlCarryLine();
+            l1.BillType = "26";
+            l1.BillId = "SO001";
+            l1.Op = "op001";
+            l1.OutBillDate = "2026-11-29";
+            l1.OutDate = "2026-11-28";
+            l1.ValueEdit = false;
+            l1.PcsEdit = false;
+            l1.CusSupInput = false;
+            l1.CodeControl = "AR";
+            l1.Debit = 100m;
+            l1.Customer = "C01";
+            carry.PutDetail(1, "1122", l1);
+            GlCarryLine l2 = new GlCarryLine();
+            l2.BillType = "26";
+            l2.BillId = "SO001";
+            l2.OutBillDate = "2026-11-29";
+            l2.OutDate = "2026-11-28";
+            l2.ValueEdit = true;
+            l2.CodeEdit = false;
+            l2.CodeControl = ArapVoucherParity.Uncontrolled;
+            l2.Credit = 100m;
+            carry.PutDetail(2, "6001", l2);
+            GlDraft draft = new GlDraft();
+            draft.Sign = "转";
+            GlLine d1 = Line("1122", 100m, 0m);
+            d1.Customer = "C01";
+            draft.Lines.Add(d1);
+            draft.Lines.Add(Line("6001", 0m, 100m));
+            carry.Match(draft);
+            GlSaveAsk ask = Ask(5, draft, carry);
+            ask.OutNo = "AR0000000000001";
+            ask.Roles = new List<string>(new string[] { "AR", "" });
+            Dictionary<string, object> h = Parse(ask);
+            Is("arap head", h, new object[] { "coutsysname", "AR", "coutsign", "AR", "coutno_id", "AR0000000000001",
+                "coutaccset", "801", "ioutyear", 2026, "ioutperiod", 11, "bvouchAddordele", true, "bvouchmoneyhold", false });
+            Is("arap line 1", At(h, "details", 0), new object[] { "coutbillsign", "26", "coutid", "SO001", "cname", "op001",
+                "doutbilldate", "2026-11-29T00:00:00", "doutdate", "2026-11-28T00:00:00",
+                "bvalueedit", false, "bPCSedit", false, "bCusSupInput", false, "ccodecontrol", "AR" });
+            Is("arap line 2", At(h, "details", 1), new object[] { "coutbillsign", "26", "coutid", "SO001",
+                "doutbilldate", "2026-11-29T00:00:00", "doutdate", "2026-11-28T00:00:00",
+                "bvalueedit", true, "bcodeedit", false, "bPCSedit", true, "bCusSupInput", true, "ccodecontrol", "! AR AP #" });
+            CheckArapLocks(carry, draft);
+        }
+
+        static void CheckArapLocks(GlCarry carry, GlDraft baseDraft)
+        {
+            // bvalueedit=0 锁金额、客户、科目、原币、数量。
+            GlDraft badAmt = CopyDraft(baseDraft);
+            badAmt.Lines[0].Debit = 90m;
+            badAmt.Lines[1].Credit = 90m;
+            Refused("arap lock amount", delegate { carry.Match(badAmt); });
+            GlDraft badCus = CopyDraft(baseDraft);
+            badCus.Lines[0].Customer = "C02";
+            Refused("arap lock customer", delegate { carry.Match(badCus); });
+            // bcodeedit=0 锁科目。
+            GlDraft badCode = CopyDraft(baseDraft);
+            badCode.Lines[1].Account = "600101";
+            Refused("arap lock codeedit", delegate { carry.Match(badCode); });
+            // 受控分录不可调序或删除。
+            GlDraft swapped = CopyDraft(baseDraft);
+            GlLine first = swapped.Lines[0];
+            swapped.Lines[0] = swapped.Lines[1];
+            swapped.Lines[1] = first;
+            Refused("arap lock reorder", delegate { carry.Match(swapped); });
+            // bvouchAddordele=0 禁增删分录。
+            carry.AddOrDele = false;
+            GlDraft extra = CopyDraft(baseDraft);
+            extra.Lines.Add(Line("6602", 0m, 0m));
+            Refused("arap lock addordele", delegate { carry.Match(extra); });
+            carry.AddOrDele = true;
+            // bvalueedit=0 且原行有受控标记：BuildDetail 复用 ArapVoucherParity 并大写 ccodecontrol。
+            GlCarryLine built = carry.DetailAt(3, "6602", "ar");
+            Expect("arap parity upper", built != null && !built.ValueEdit && built.CodeControl == "AR");
+            string syncSql = ArapVoucherFill.SyncPageSql("Ar_Detail");
+            Expect("arap fill sync orig", syncSql.Contains("cProcStyle=cVouchType") && syncSql.Contains("Auto_ID>convert(bigint, ?)"));
+        }
+
+        static GlDraft CopyDraft(GlDraft src)
+        {
+            GlDraft copy = new GlDraft();
+            copy.Sign = src.Sign;
+            foreach (GlLine ln in src.Lines)
+            {
+                GlLine c = Line(ln.Account, ln.Debit, ln.Credit);
+                c.Customer = ln.Customer;
+                c.Supplier = ln.Supplier;
+                c.Currency = ln.Currency;
+                c.Rate = ln.Rate;
+                c.Fc = ln.Fc;
+                c.Qty = ln.Qty;
+                copy.Lines.Add(c);
+            }
+            return copy;
+        }
+
+        static void Refused(string name, Action run)
+        {
+            try
+            {
+                run();
+            }
+            catch (BridgeException ex)
+            {
+                if (ex.Status == 409)
+                {
+                    return;
+                }
+            }
+            throw new InvalidOperationException("glsave expected 409: " + name);
         }
 
         static void CheckForeign()

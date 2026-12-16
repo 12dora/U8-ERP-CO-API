@@ -66,8 +66,8 @@ def disp_upd(env: Env) -> dict:
 
 
 def disp_up(env: Env) -> dict:
-    # 数量 2 → 3：修改只能减少数量，桥 400。
-    return _upd(env, "dispatch", "disp_mod_nline", GEN_QTY + 1, False)
+    # 数量为 0：桥 400 bad_request（超订单余量与 SA.bOverOrder 选项联动，在 sale-sourced-qty-up 中单独测）。
+    return _upd(env, "dispatch", "disp_mod_nline", 0, False)
 
 
 def ret_gen(env: Env) -> dict:

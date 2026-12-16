@@ -117,7 +117,19 @@ namespace U8Co
             }
         }
 
-        // manualOnly：修改、作废、取消作废、删除只收总账自己做的凭证；审核、出纳签字也处理外部系统凭证（U8 月末照样审）。
+        public static bool IsArapSys(string outSys)
+        {
+            return !string.IsNullOrEmpty(outSys)
+                && (outSys.Equals("AR", StringComparison.OrdinalIgnoreCase)
+                    || outSys.Equals("AP", StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static bool IsArap(GlHead head)
+        {
+            return head != null && IsArapSys(head.OutSys);
+        }
+
+        // manualOnly：作废、取消作废、删除只收总账自己做的凭证；审核、出纳签字也处理外部系统凭证（U8 月末照样审）。
         public static void Writable(object conn, GlKey key, GlHead head, bool manualOnly)
         {
             if (head.Mixed)
@@ -134,6 +146,30 @@ namespace U8Co
             }
             PeriodOpen(conn, key.Year, key.Period);
             NotLocked(conn, key);
+        }
+
+        // 修改凭证：除总账手工凭证外，也放行应收 / 应付生成的凭证（经 U8 应用服务保留来源列，同 U8 凭证查询修改；
+        // 应收 / 应付所在期间不能已结账）。其他外部系统（如存货核算）仍拒绝。
+        public static void WritableForUpdate(object conn, GlKey key, GlHead head)
+        {
+            Writable(conn, key, head, false);
+            if (head.OutSys.Length == 0 || head.OutSys.Equals("GL", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            if (!IsArap(head))
+            {
+                Manual(head);
+            }
+            if (!GlSaveConfig.ViaService)
+            {
+                throw Refuse("修改 " + head.OutSys + " 系统生成的凭证需要开启 U8 应用服务保存（glSaveViaService=true）");
+            }
+            string side = head.OutSys.ToUpperInvariant();
+            if (WriteoffSql.Closed(conn, side, key.Year, key.Period))
+            {
+                throw Refuse((side == "AP" ? "应付" : "应收") + "已结账（凭证所在月份）");
+            }
         }
 
         public static void NotReversed(object conn, GlHead head)

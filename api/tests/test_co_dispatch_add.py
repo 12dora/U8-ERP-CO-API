@@ -89,7 +89,14 @@ def test_key_case_does_not_matter() -> None:
     CoUpdateIn.model_validate(_body({"op": "add", "SOURCE_LINE_ID": 12, "iquantity": 1, "CWHCODE": "01"}))
 
 
-@pytest.mark.parametrize("kind", ("sale_return", "sale_invoice", "arrival"))
+def test_return_and_invoice_accept_sourced_add() -> None:
+    CoUpdateIn.model_validate(_auth(type="sale_return", id=9, lines=[{"op": "add", "source_line_id": 12, "iQuantity": 2, "iTaxUnitPrice": 100}]))
+    CoUpdateIn.model_validate(_auth(type="sale_invoice", id=9, lines=[{"op": "add", "source_line_id": 12, "iQuantity": 2, "iSum": 200}]))
+    with pytest.raises(ValidationError, match="不能设置字段 cWhCode"):
+        CoUpdateIn.model_validate(_auth(type="sale_invoice", id=9, lines=[_ADD]))
+
+
+@pytest.mark.parametrize("kind", ("product_in", "arrival_reject"))
 def test_other_generated_kinds_still_refuse_add(kind: str) -> None:
     with pytest.raises(ValidationError, match="不能新增行"):
         CoUpdateIn.model_validate(_auth(type=kind, id=9, lines=[_ADD]))

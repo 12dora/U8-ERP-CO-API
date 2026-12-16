@@ -243,7 +243,8 @@ namespace U8Co
             }
             foreach (WriteoffTarget t in plan.Targets)
             {
-                SortedDictionary<int, decimal> now = WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw);
+                SortedDictionary<int, decimal> now = ArapWriteoffGate.Signed(
+                    WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw), plan.Refund);
                 string problem = ArapWriteoffMerge.Problem(t, now, Tolerance);
                 if (problem != null)
                 {
@@ -263,11 +264,12 @@ namespace U8Co
             {
                 return "没有核销号 " + plan.CancelNo + " 的明细行";
             }
+            decimal sign = plan.Refund ? -1m : 1m;
             decimal self;
             got.TryGetValue(WriteoffSql.AmountKey(plan.ReceiptType, plan.ReceiptCode, 0), out self);
-            if (Math.Abs(self + plan.Sum) > Tolerance)
+            if (Math.Abs(self + sign * plan.Sum) > Tolerance)
             {
-                return "收付款单冲减合计 " + ArapWriteoffGate.Money(-self);
+                return "收付款单冲减合计 " + ArapWriteoffGate.Money(-sign * self);
             }
             foreach (WriteoffTarget t in plan.Targets)
             {

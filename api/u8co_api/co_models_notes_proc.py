@@ -32,9 +32,9 @@ _OP_FIELDS = (
     (("endorse",), "背书", ("vendor", "ap_lines")),
 )
 
-# 应付票据只开放的 op（本接口不提供应付票据的贴现、背书）。
+# 应付票据只开放的 op（与桥 NotesProcReq.ApNotesOps 同文；U8 UA_Auth 实测 AP2402 无贴现、背书功能）。
 _AP_OPS = ("settle", "return")
-AP_OPS_REFUSED = "应付票据只支持结算（settle）、退回（return），贴现、背书请在 U8 客户端处理"
+AP_OPS_REFUSED = "U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）"
 
 PROC_SUMMARY = "处理票据"
 PROC_HELP = (

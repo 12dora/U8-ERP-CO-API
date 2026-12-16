@@ -45,11 +45,41 @@ namespace U8Co
 
         public static string FlagOfReceipt(string kind)
         {
-            if (kind == "ar_receipt")
+            if (kind == "ar_receipt" || kind == "ar_refund")
             {
                 return "AR";
             }
-            return kind == "ap_payment" ? "AP" : null;
+            return kind == "ap_payment" || kind == "ap_refund" ? "AP" : null;
+        }
+
+        public static bool IsRefund(string kind)
+        {
+            return kind == "ar_refund" || kind == "ap_refund";
+        }
+
+        public static string ReceiptVouchType(string kind)
+        {
+            if (kind == "ar_receipt" || kind == "ap_refund")
+            {
+                return "48";
+            }
+            return kind == "ap_payment" || kind == "ar_refund" ? "49" : null;
+        }
+
+        public static string ReceiptTitle(string kind)
+        {
+            switch (kind)
+            {
+                case "ar_receipt":
+                    return "收款单";
+                case "ar_refund":
+                    return "客户退款单";
+                case "ap_payment":
+                    return "付款单";
+                case "ap_refund":
+                    return "供应商退款单";
+            }
+            return "收付款单";
         }
 
         public static string FlagOfItem(string kind)
@@ -81,7 +111,7 @@ namespace U8Co
             ask.Flag = FlagOfReceipt(ask.ReceiptKind);
             if (ask.Flag == null)
             {
-                throw Bad("receipt.type 只能是 ar_receipt 或 ap_payment", "receipt.type");
+                throw Bad("receipt.type 只能是 ar_receipt、ar_refund、ap_payment 或 ap_refund", "receipt.type");
             }
             ask.ReceiptId = Id(Requests.Field(receipt, "id"), "receipt.id", true);
             ask.ReceiptLine = Id(Requests.Field(receipt, "line_id"), "receipt.line_id", false);
@@ -143,7 +173,7 @@ namespace U8Co
             }
             if (own != flag)
             {
-                throw Bad(flag == "AR" ? "收款单只能核销销售发票和应收单" : "付款单只能核销采购发票和应付单", "type");
+                throw Bad(flag == "AR" ? "应收侧只能核销销售发票和应收单" : "应付侧只能核销采购发票和应付单", "type");
             }
             item.Id = Id(Requests.Field(map, "id"), "items[].id", true);
             item.Line = Id(Requests.Field(map, "line_id"), "items[].line_id", false);

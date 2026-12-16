@@ -45,8 +45,7 @@ namespace U8Co
             {
                 return null;
             }
-            // 生产订单新增只收 1 到 50 行（MoCreateReq）。
-            int max = k.Name == "production_order" ? MoCreateReq.LinesMax : 200;
+            int max = CreateLinesMax(k);
             Dictionary<string, object> spec = Spec(rule[0], rule[1], 1, max, new string[0]);
             spec["required"] = Required(CreateHead(k), CreateLine(k));
             StockCo.RedMeta(k, spec);  // 无来源采购入库表头另收布尔 red（红字退库）
@@ -84,9 +83,33 @@ namespace U8Co
             {
                 return null;
             }
-            Dictionary<string, object> spec = Spec(rule[0], rule[1], 0, 200, UpdateControl);
+            Dictionary<string, object> spec = Spec(rule[0], rule[1], 0, UpdateLinesMax(k), UpdateControl);
             spec["required"] = Required(new string[0], new string[0]);
             return spec;
+        }
+
+        // 各类型新增实际生效的行数上限：除生产订单（50）与采购手工结算（400，U8 选项上限）外统一走 LineCap.MaxLines。
+        static int CreateLinesMax(VoucherKind k)
+        {
+            if (k.Name == "production_order")
+            {
+                return MoCreateReq.LinesMax;
+            }
+            if (k.Name == BomRoutes.KindName)
+            {
+                return BomReq.LinesMax;
+            }
+            if (QmOthSpec.IsInspect(k))
+            {
+                return QmOthReq.LinesMax;
+            }
+            return LineCap.MaxLines;
+        }
+
+        // 各类型修改实际生效的行数上限（bom、production_order、质量单据已在 Update 前部单独处理）。
+        static int UpdateLinesMax(VoucherKind k)
+        {
+            return LineCap.MaxLines;
         }
 
         // 物料清单修改：表头只收 version_desc、eff_date、parent_scrap；行同新增（update 不能改 inv_code、sort_seq 是定位键）。

@@ -6,7 +6,7 @@ types: dispatch
 
 发货单（`dispatch`，蓝字）通常参照[销售订单](sale-order.md)生成，也可在账套允许时无来源新增。它是[销售发票](sale-invoice.md)和销售出库单的来源。红字发货单是[退货单](sale-return.md)，与发货单同表，两个类型互不通用。
 
-行主键 `line_id` 和生单时的 `source_line_id` 是 `DispatchLists.iDLsID`，发货单主键是 `DispatchList.DLID`。读取按操作员的数据权限过滤。通用规则见[单据通用规则](../../guide/vouchers.md)。
+行主键 `line_id` 和生单时的 `source_line_id` 是 `DispatchLists.iDLsID`，发货单主键是 `DispatchList.DLID`。支持整单与按行关闭、打开（`vouchers/close`，要求已审核、蓝字非期初，`OrderClose` vt 9）。读取按操作员的数据权限过滤。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -90,7 +90,7 @@ type: dispatch
 
 ## 修改 {#update}
 
-修改未审核发货单：改表头、缩减表体数量，或新增参照来源订单的行。
+修改未审核发货单：改表头、改表体数量或单价/税率/折扣，或新增参照来源订单的行。
 
 ```op
 POST vouchers/update
@@ -110,21 +110,21 @@ type: dispatch
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 生单来的单据只做缩减：数量只能减少，存货、来源行关联、单价不能改，通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
+- 生单来的发货单可增减数量（是否限制不超过来源订单行 `iQuantity − iFHQuantity` 镜像 U8 销售选项 `SA.bOverOrder`「有无超订单发货控制」，修改与变更口径一致：选项开时超额返回 409「超过可生单数量」，选项关时不限上限），并可修改表头 `cgatheringplan`（同时重算立账字段；发货单已开票时 409 拒绝）、`itaxrate`（自动级联至全部未删明细行；若行单独传 `itaxrate` 须与最终表头税率一致，否则 400）以及表体定价字段：每行最多指定一个定价驱动键（`itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，多选 400），另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 走 U8 `BodyCheck` 重算（含 `iquotedprice` 与单改税率再锚定）。已开票明细行（`iSettleQuantity ≠ 0`）禁止修改任何价格 / 税率 / 折扣字段及表头 `itaxrate`（409 `state_mismatch`「第 N 行已开票，不能改单价」）。客户 `ccuscode`、业务类型 `cbustype`、存货 `cinvcode` 和来源行关联不能改（400）。通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
 ### 拒绝条件与扩展自定义项 {#update-rules}
 
 - 拒绝：非蓝字 400「仅支持蓝字发货单」，`cVouchType` 不是 05 400「仅支持发货单类型 05」，期初 400「不支持期初发货单」；已关闭 409；已被销售出库或销售发票引用 409「单据已有下游单据」。
 - 表头扩展自定义项 `chdefine1`–`chdefine99`：列须在账套里存在（没有 400「账套没有扩展自定义项 chdefineN」，`field` 为 `head.chdefineN`）。值是字符串（最长 120 个字符且不超过列宽）或有限数字；空串等于没给（不写、不清空），JSON `null` 不接受；请求里除此之外没有别的修改时 400「没有要修改的内容」。规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)。
-- 回写核对：订单行 `iFHQuantity`；扩展自定义项保存后回读，不符回滚 409 `u8_rejected`。
+- 回写核对：订单行 `iFHQuantity` 与 `iFHMoney`、改价或新增行的原币 / 本币金额拆分与请求的定价键；扩展自定义项保存后回读，不符回滚 409 `u8_rejected`。
 
 ### 新增行 {#update-add}
 
-发货单可带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票不能新增行，400「该单据类型修改不能新增行」）。
+发货单可带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票也支持 `op: add`，见对应接口页）。
 
-- 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cmemo`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
+- 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cmemo`、`itaxunitprice`、`iunitprice`、`isum`、`itaxrate`、`kl`、`kl2`、`idiscount`、`iquotedprice`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
 - 订单行必须属于本发货单已有行的来源订单（400「只能新增本发货单来源销售订单的行」），客户相同；订单已审核、订单和行未关闭（409）。
-- 本次修改后该订单行的数量差不能超过 `iQuantity − iFHQuantity`（409「超过可生单数量」，没有超发容差），事务里加锁再核一次。发货单仍要求未审核、没有下游；已有行仍只能改小数量。
-- 保存后按订单行和数量匹配新行、核对订单行累计发货数，不符 409 并回滚。预演是 `rollback` 模式。新增行的保存尚未在测试账套实测。
+- 当账套销售选项 `SA.bOverOrder` 开启时，本次修改后该订单行的数量差不能超过 `iQuantity − iFHQuantity`（409「超过可生单数量」），事务里加锁再核一次；选项关闭时不设数量上限。发货单仍要求未审核、没有下游；已有行同样按同一规则增减。
+- 保存后按订单行和数量匹配新行、核对订单行累计发货数与累计发货金额 `iFHMoney` 以及新行原币 / 本币金额，不符 409 并回滚。预演是 `rollback` 模式。
 
 ### 改单号 {#update-code}
 
@@ -234,7 +234,7 @@ type: dispatch
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- `lines` 必填，1 到 200 行；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。
+- `lines` 必填，行数上限随桥 `maxLines`（缺省 500）；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。行另可覆写定价字段（每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 重算金额，不传时沿用订单行价格）。
 - 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
 - 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
 - 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于没给，`null` 不接受，形状不对 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
@@ -263,9 +263,9 @@ type: dispatch
 ```
 
 - 改表头 `ddate`（修改、变更同样，退货单、销售发票的修改也是）：原日期或新日期所在月份销售管理已结账、或日期不在任何会计期间里 `409 period_closed`（`field` 为 `head.ddate`）。U8 自己不查（测试账套实测：已审核发货单变更、未审核发货单修改都能把日期改进、改出销售已结账的月份）。
-- 与修改的不同：数量可以增加，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；不查下游单据。
+- 与修改的不同：不查下游单据；数量可以增减，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；已有下游出库单时改仓库 `cwhcode` 由 U8 拒绝（「已经出库，不可以修改存货及其属性」）。
+- 可写字段同修改：含表体价格 / 税率 / 折扣、表头 `cgatheringplan`、`itaxrate`、`cdepcode`、`cpersoncode` 以及表头扩展自定义项 `chdefine1`–`chdefine99`，校验与回读核对同修改。已有销售出库单或销售发票时，变更表头部门 `cdepcode`、业务员 `cpersoncode` 和表体价格由 U8 接受，但 U8 只更新 `DispatchList` / `DispatchLists`（及回写 `SO_SODetails.iFHMoney`），不连带修改已生成的出库单与发票；若需同步更新下游业务员与往来明细，改用[修正历史发货单表头](#head-fix)。
 - `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。
-- 表头扩展自定义项 `chdefineN` 不收（含空串），400「不能修改字段 chdefineN」，`field` 为 `head.chdefineN`。
 - 单号 `cdlcode` 不收（改单号只在[修改](#update-code)里），400「不能修改字段 cdlcode」，`field` 为 `head.cdlcode`。
 - 功能权限：发货单变更 `SA03020113`；写入策略的操作名 `change`，规则键 `write:voucher:dispatch:change`，要单独放行。拒绝条件和通用规则见[变更](../../guide/vouchers.md#change)。
 - 命令行 `voucher-change --type dispatch --id N --file change.json [--reason 文本]`，Python 客户端 `voucher_change(call, VoucherChange(kind, head, lines, reason=None), idempotency_key=None)`。
@@ -360,6 +360,31 @@ U8 客户端不让改这类发货单的收货地址和业务员（`vouchers/upda
 - 功能权限「发货单变更」`SA03020113`；数据权限按发货单表头的客户、部门、原业务员、销售类型，新业务员另按人员权限。
 - 写入策略的操作名 `head_fix`，放行 `vouchers/update` 不连带放行本路由。只读账套上须配只读例外 `{"type":"vouchers","op":"head_fix"}`（路径必须恰好是 `vouchers/head_fix`），该例外只放行本路由，见[只读账套](../../guide/writes.md#read-only)。同一单据锁与修改发货单相同（红字发货单另加退货单锁）。
 - 命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（给了哪个字段就要同时给它的 `--expect-…`，空串表示当前为空），可加 `--dry-run`、`--idempotency-key`；Python 客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`。
+
+## 关闭与打开 {#close}
+
+关闭或打开蓝字发货单，整单或按行（`line_ids` 为 `DispatchLists.iDLsID`）。
+
+```op
+POST vouchers/close
+type: dispatch
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000123,
+ "action": "close", "line_ids": [1000456]}
+```
+
+```json 响应
+{"ok": true, "type": "dispatch", "id": 1000123, "action": "close",
+ "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 只收蓝字非期初发货单（`bReturnFlag=0`、`cVouchType=05`、`bFirst=0`）；关闭要求已审核（组件实测 U8 拒绝未审核发货单「单据未审核！」）；整单打开要求表头已关闭。
+- 功能权限：`SA03020105`（关闭）、`SA03020106`（打开）。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

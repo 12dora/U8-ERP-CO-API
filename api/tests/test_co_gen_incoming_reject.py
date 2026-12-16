@@ -48,7 +48,7 @@ def test_purchase_in_from_reject_accepts_up_to_200_lines() -> None:
         _body(head={"cMemo": "x"}),
         _body(head={"cWhCode": "01", "cCode": "RK1"}),
         _body(lines=[]),
-        _body(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+        _body(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
         _body(lines=[{"source_line_id": 1}]),
         _body(lines=[{"source_line_id": 1, "quantity": 0}]),
         _body(lines=[{"source_line_id": 1, "quantity": 1, "cwhcode": "02"}]),

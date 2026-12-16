@@ -11,6 +11,7 @@ namespace U8Co
             CheckSource();
             CheckAccepted();
             CheckRefused();
+            LineCapSelfTest.Run();
         }
 
         static void CheckSource()
@@ -34,11 +35,7 @@ namespace U8Co
             head["ddate"] = "2026-10-02";
             head["cmemo"] = "文本A";
             head["cdefine1"] = "DEMO-001";
-            object[] many = new object[200];
-            for (int i = 0; i < many.Length; i++)
-            {
-                many[i] = Line(i + 1, 1m);
-            }
+            object[] many = Many(LineCap.Default);
             StockGen.CheckRej(head, many);
         }
 
@@ -52,7 +49,7 @@ namespace U8Co
             Refused("rej head code", With(Head("01"), "ccode", "RK1"), new object[] { Line(1, 1m) });
             Refused("rej no lines", Head("01"), new object[0]);
             Refused("rej null lines", Head("01"), null);
-            Refused("rej 201 lines", Head("01"), Many(201));
+            Refused("rej over cap lines", Head("01"), Many(LineCap.Default + 1));
             Refused("rej dup line", Head("01"), new object[] { Line(1, 1m), Line(1, 2m) });
             Refused("rej zero qty", Head("01"), new object[] { Line(1, 0m) });
             Refused("rej negative qty", Head("01"), new object[] { Line(1, -1m) });

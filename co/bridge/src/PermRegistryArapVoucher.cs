@@ -14,6 +14,12 @@ namespace U8Co
         }
 
         public const string ArapVoucherRedoKey = "write:arap:voucher_redo:ar";
+        public const string ArapVoucherRedoApKey = "write:arap:voucher_redo:ap";
+
+        public static string ArapVoucherRedoKeyOf(string flag)
+        {
+            return flag == "AP" ? ArapVoucherRedoApKey : ArapVoucherRedoKey;
+        }
 
         static PermRule[] ArapVoucherRules()
         {
@@ -23,7 +29,8 @@ namespace U8Co
                 RM(PermModuleOptions.AP, ArapVoucherKey("AP", false), "应付制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
                 RM(PermModuleOptions.AR, ArapVoucherKey("AR", true), "应收取消制单", A("AR0508"), WriteoffObjs(PermObj.Customer)),
                 RM(PermModuleOptions.AP, ArapVoucherKey("AP", true), "应付取消制单", A("AP0508"), WriteoffObjs(PermObj.Vendor)),
-                RM(PermModuleOptions.AR, ArapVoucherRedoKey, "应收凭证重做", A("AR0508"), WriteoffObjs(PermObj.Customer))
+                RM(PermModuleOptions.AR, ArapVoucherRedoKey, "应收凭证重做", A("AR0508"), WriteoffObjs(PermObj.Customer)),
+                RM(PermModuleOptions.AP, ArapVoucherRedoApKey, "应付凭证重做", A("AP0508"), WriteoffObjs(PermObj.Vendor))
             };
         }
     }

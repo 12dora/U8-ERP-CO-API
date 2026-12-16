@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 物料清单（vouchers/create、vouchers/update，type=bom）的登录前校验。字段名不分大小写，存进 BomChange 时转小写。
-    // 新增：表头 inv_code 必填（母件），version、version_desc、eff_date、parent_scrap 可省；明细 1 到 200 行，
+    // 新增：表头 inv_code 必填（母件），version、version_desc、eff_date、parent_scrap 可省；明细 1 到 LineCap.MaxLines 行，
     // inv_code、base_qty_n 必填，base_qty_d（缺省 1）、comp_scrap（0）、wip_type（3 领用）、wh_code、remark、
     // op_seq（"0000"）、sort_seq（按 10、20… 往后排）、optional（选配，布尔）、mutex_rule（1–4，仅选配）可省。
     // 修改：表头只收 version_desc、eff_date、parent_scrap；明细按 sort_seq 定位：update 至少再改一个字段、不能改存货，
@@ -13,7 +13,7 @@ namespace U8Co
     // 新增、修改的行都可带 substitutes（替代料）、locators（定位符）数组（BomSubReq）：修改时没带保留现有的，带了整组替换。
     internal static class BomReq
     {
-        public const int LinesMax = 200;
+        public static int LinesMax { get { return LineCap.MaxLines; } }
         const decimal QtyMax = 1000000000000m;
         const int SeqMax = 99999;
         static readonly string[] CreateHead = new string[]
@@ -71,7 +71,7 @@ namespace U8Co
             }
             if (lines == null || lines.Length < 1 || lines.Length > LinesMax)
             {
-                throw BridgeException.BadField("lines", "lines 必须是 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesRange(1));
             }
             HashSet<int> seqs = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)
@@ -103,7 +103,7 @@ namespace U8Co
             object[] rows = lines ?? new object[0];
             if (rows.Length > LinesMax)
             {
-                throw BridgeException.BadField("lines", "lines 不能超过 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesMaxMsg());
             }
             HashSet<int> keyed = new HashSet<int>();
             HashSet<int> added = new HashSet<int>();

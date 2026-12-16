@@ -18,6 +18,8 @@ namespace U8Co
         public string RedNo;
         public GlDraft Draft;
         public GlCarry Carry;
+        public bool Partial;
+        public List<Dictionary<string, object>> PriorReversals = new List<Dictionary<string, object>>();
         public List<Dictionary<string, object>> SourceRows;
         public List<Dictionary<string, object>> SourceCash;
     }
@@ -88,9 +90,10 @@ namespace U8Co
             GlReversePlan plan = new GlReversePlan();
             plan.Source = ask.Source();
             GlHead head = GlState.Need(conn, plan.Source, true);
-            Gate(conn, head);
+            Gate(conn, head, ask.AllowRepeat);
             plan.SourceRows = GlReverseSrc.ReadLines(conn, plan.Source);
-            GlReverseSrc.Gate(plan.SourceRows);
+            List<Dictionary<string, object>> selected = GlReverseSrc.Select(plan.SourceRows, ask.Entries);
+            GlReverseSrc.Gate(selected);
             plan.SourceCash = GlReverseSrc.ReadCash(conn, plan.Source, GlState.SignSeq(conn, plan.Source.Sign));
             plan.Date = ask.Date.Length > 0 ? ask.Date : GlState.LoginDate(ctx);
             if (string.CompareOrdinal(plan.Date, head.Date) < 0)
@@ -103,18 +106,43 @@ namespace U8Co
             plan.Red.Period = GlSave.PeriodOf(plan.Date, loginYear);
             GlState.PeriodOpen(conn, plan.Red.Year, plan.Red.Period);
             plan.Seq = GlState.SignSeq(conn, plan.Red.Sign);
-            plan.Draft = GlReverseSrc.Draft(plan.Source, head.Date, plan.SourceRows, plan.SourceCash);
-            plan.Carry = GlReverseSrc.Carry(plan.SourceRows);
+            plan.Partial = ask.Entries.Count > 0;
+            plan.Draft = GlReverseSrc.Draft(plan.Source, head.Date, selected, plan.SourceCash, ask.Entries);
+            plan.Carry = GlReverseSrc.Carry(selected);
             plan.Attach = GlSql.Int(plan.SourceRows[0], "idoc");
             Validate(conn, plan);
             GlCheck.Order(conn, plan.Red, plan.Date, false);
             plan.Maker = GlState.Operator(ctx);
             plan.BlueNo = head.OutNo;
+            plan.PriorReversals = PriorReversals(conn, head.OutNo);
             return plan;
         }
 
-        // U8 只冲销已记账的凭证（ibook=1）；作废的、外部系统生成的、已被冲销的不冲销。
-        static void Gate(object conn, GlHead head)
+        const string PriorSql = "SELECT DISTINCT iyear, iperiod, csign, ino_id, ISNULL(coutno_id,N'') outno"
+            + " FROM GL_accvouch WHERE cblueoutno_id=? ORDER BY iyear, iperiod, csign, ino_id";
+
+        static List<Dictionary<string, object>> PriorReversals(object conn, string blueNo)
+        {
+            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
+            if (string.IsNullOrEmpty(blueNo))
+            {
+                return list;
+            }
+            foreach (Dictionary<string, object> row in Rows.Query(conn, PriorSql, new object[] { blueNo }, 100))
+            {
+                Dictionary<string, object> one = new Dictionary<string, object>();
+                one["fiscal_year"] = GlSql.Int(row, "iyear");
+                one["period"] = GlSql.Int(row, "iperiod");
+                one["sign"] = GlSql.Col(row, "csign");
+                one["no"] = GlSql.Int(row, "ino_id");
+                one["out_no"] = GlSql.Col(row, "outno");
+                list.Add(one);
+            }
+            return list;
+        }
+
+        // U8 只冲销已记账的凭证（ibook=1）；作废的、外部系统生成的不能冲销；默认禁止重复冲销，allow_repeat=true 时允许分次/再次冲销。
+        static void Gate(object conn, GlHead head, bool allowRepeat)
         {
             if (head.Mixed)
             {
@@ -129,7 +157,10 @@ namespace U8Co
                 throw GlState.Refuse("只能冲销已记账的凭证");
             }
             GlState.Manual(head);
-            GlState.NotReversed(conn, head);
+            if (!allowRepeat)
+            {
+                GlState.NotReversed(conn, head);
+            }
         }
 
         // 原凭证的科目、辅助核算到红字凭证的年度可能已变（封存、改了辅助核算）：照 create 的规则查，不合格 409。

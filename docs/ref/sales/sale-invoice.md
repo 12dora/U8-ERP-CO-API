@@ -91,7 +91,7 @@ type: sale_invoice
 
 ## 修改 {#update}
 
-修改未复核蓝字发票：改备注、日期，缩减开票数量或删行。
+修改未复核、应收未审核的蓝字或参照退货单生成的红字销售发票：改表头、改开票数量或单价/价税合计/税率/折扣、删行，或新增参照同一来源单据的行。
 
 ```op
 POST vouchers/update
@@ -111,9 +111,10 @@ type: sale_invoice
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 生单来的单据只做缩减：数量只能减少，规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。回写核对：发货行的已开票数量；订单行的开票数量只记审计。
-- 只改蓝字发票（红字 400「仅支持蓝字销售发票」）、未复核、应收未审核的。复核后又弃复、已复核开票数量没有退回时 409（同删除）。
-- 有行没有发货单来源（`iDLsID` 为空），或有发货单的 `SBVID` 指回本发票（先开票），409「先开票或无发货单来源的发票暂不支持修改」。蓝字发票已被红冲 409「蓝字发票已被红冲，请先删除红字发票」。
+- 开票数量可在来源剩余可开票数量内增减（红字发票及混开发票退货行 `iquantity` 填正数，接口按行方向写负数；超过可开票数量 409；已关联销售出库行时同样受出库行数量限制，事务内核对并同步 `rdrecords32.fSettleQty`），并可修改表头 `ddate`（蓝字与参照退货单红字均按 `SaleCredit` 重算立账）、`itaxrate`（自动级联至全部未删明细行；行单独传 `itaxrate` 须与最终表头税率一致，否则 400）以及表体定价字段（每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 重算）。表头发票类型 `cvouchtype`（`26`/`27`）不能修改（400，U8 改该列不切换模板 `iVTid`）。通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。回写核对：发货行 / 退货行 `iSettleQuantity`、订单行 `iKPQuantity` 与 `iKPMoney`、关联出库行 `fSettleQty`（含未关联蓝字出库行不变保护）以及改价或新增行的原币 / 本币金额与定价键。
+- 新增行（`op: add`）：仅允许参照本发票已有来源发货单（蓝字）或已开票退货单（红字，`bneedbill=1`）新增行，并执行与生单一致的客户、业务类型、币种、汇率、税率与重复立账校验；必填 `source_line_id`（`iDLsID`，不能重复本单已有行）和 `iquantity`（正数），可选 `cmemo`、定价/税率/折扣字段和 `cdefine22`–`cdefine37`；复用生单的出库关联规则（`SaleOutLink`：蓝字挂蓝字出库、红字挂红字出库、无匹配时显式清空 `isaleoutid`/`cbsaleout` 并保护原蓝字出库行 `fSettleQty` 不变动）。
+- 支持未复核、应收未审核的蓝字发票和参照退货单生成的红字发票（`bReturnFlag=1` 且 `iDisp=1`、每行指向退货行，专票 VT 1 与普票 VT 3 均已实测）；红冲蓝字发票生成的红票返回 400「红冲蓝字发票暂不支持修改，请删除后重新红冲」，其余红票返回 400「仅支持蓝字销售发票和参照退货单生成的红字销售发票」。复核后又弃复、已复核开票数量没有退回时 409（同删除）。
+- 有行没有发货单 / 退货单来源（`iDLsID` 为空），或有发货单的 `SBVID` 指回本发票（先开票），409「先开票或无发货单来源的发票暂不支持修改」。蓝字发票已被红冲 409「蓝字发票已被红冲，请先删除红字发票」。
 - 已复核的发票要先弃复才能改；只需修正行的税额拆分用[税额拆分修正](#tax-fix)。
 
 ## 删除 {#delete}
@@ -204,9 +205,9 @@ type: sale_invoice
 
 | `source_type` | 来源 | `lines` | 剩余数量 |
 | --- | --- | --- | --- |
-| `dispatch`（缺省） | 蓝字发货单（可并入已开票退货单 `bReturnFlag=1` 且 `bneedbill=1`），一张用 `id` + `lines`，多张用 `sources` | 1 到 200 行，`source_line_id` 是 `iDLsID`；蓝字行 `quantity` 为正，退货行 `quantity` 为负 | 蓝字行 `iQuantity − iSettleQuantity − fretqtywkp`；退货行 `iQuantity − iSettleQuantity`（负数），均要求 `\|qty\| ≤ \|剩余\|` |
-| `sale_return` | 退货单（红字发货单，`bneedbill=1`），单张用 `id`（+ 可选 `lines`），多张用 `sources`；生成红字发票 | 单张时可省略（全部有剩余的退货行按剩余数量）；带了或多张 `sources` 时共 1 到 200 行，`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数（由桥取负） | 退货数量 − 已开红字发票的数量（均取绝对值） |
-| `sale_invoice` | 已复核的蓝字销售发票（`id` 是 `SBVID`），红冲 | 可省略（全部有剩余的蓝字行按剩余数量）；带了是 1 到 200 行，`source_line_id` 是蓝字发票行 `AutoID`，`quantity` 填正数 | 蓝字行数量 − 已红冲数量（指向该行的红字行合计） |
+| `dispatch`（缺省） | 蓝字发货单（可并入已开票退货单 `bReturnFlag=1` 且 `bneedbill=1`），一张用 `id` + `lines`，多张用 `sources` | 行数上限随桥 `maxLines`（缺省 500），`source_line_id` 是 `iDLsID`；蓝字行 `quantity` 为正，退货行 `quantity` 为负 | 蓝字行 `iQuantity − iSettleQuantity − fretqtywkp`；退货行 `iQuantity − iSettleQuantity`（负数），均要求 `\|qty\| ≤ \|剩余\|` |
+| `sale_return` | 退货单（红字发货单，`bneedbill=1`），单张用 `id`（+ 可选 `lines`），多张用 `sources`；生成红字发票 | 单张时可省略（全部有剩余的退货行按剩余数量）；带了或多张 `sources` 时合计行数上限随桥 `maxLines`（缺省 500），`source_line_id` 是退货行 `iDLsID`，`quantity` 填正数（由桥取负） | 退货数量 − 已开红字发票的数量（均取绝对值） |
+| `sale_invoice` | 已复核的蓝字销售发票（`id` 是 `SBVID`），红冲 | 可省略（全部有剩余的蓝字行按剩余数量）；带了时行数上限随桥 `maxLines`（缺省 500），`source_line_id` 是蓝字发票行 `AutoID`，`quantity` 填正数 | 蓝字行数量 − 已红冲数量（指向该行的红字行合计） |
 
 表头 `cvouchtype`：参照发货单时 `26`（专用，缺省）或 `27`（普通），其他值 400「该发票类型不支持」；参照退货单时省略取原蓝字发票（第一张退货单的退货行 `iCorID` 上的发票）的类型，没有则 26；红冲只能同蓝字。蓝字发票和参照退货单的红字发票的表头收 `cvouchtype`、`ddate`、`cmemo`、`cdefine1`–`16` 和扩展自定义项 `chdefine1`–`99`，表体收 `cmemo`、`cdefine22`–`37` 和扩展自定义项 `cbdefine1`–`99`（仅蓝字另收 `isum`）；红冲的表头只收 `cvouchtype`、`ddate`、`cmemo`、`cdefine1`–`16`，表体只收 `cmemo`、`cdefine22`–`37`。参照生单不收送货地址文本 `cshipaddress`（先开票的无来源新增收）。
 
@@ -220,7 +221,7 @@ type: sale_invoice
 
 | 项 | 规则 |
 | --- | --- |
-| 格式与上限 | `[{"id": 发货单或退货单 DLID, "lines": [...]}, ...]`，行形状同 `lines`；1 到 200 张，各张 `lines` 合计 1 到 200 行；行须属于所在的那张来源单 |
+| 格式与上限 | `[{"id": 发货单或退货单 DLID, "lines": [...]}, ...]`，行形状同 `lines`；1 到 200 张，各张 `lines` 合计行数上限随桥 `maxLines`（缺省 500）；行须属于所在的那张来源单 |
 | 互斥与重复 | 不能与 `id`、`lines` 同时给（400）；`id` 不重复（400「来源发货单重复」） |
 | 一致性 | 第 2 张起须与第 1 张同客户、同业务类型、同币种、同汇率、同表头税率，否则 400「参照的发货单必须是同一…」（`field` 为 `sources.<i>.id`） |
 | 响应 | 另有 `source_ids`：全部来源单据 `DLID`，按请求顺序 |
@@ -236,7 +237,7 @@ type: sale_invoice
 - 退货单须是已开票退货，否则 400 `return_not_billable`「退货单是未开票退货（bneedbill=0），不开红字发票」（与发货单路径错误码一致）：未开票退货冲减的是原发货行的未开票数量，不需要红票。没有可开票数量 409「退货单没有可开票数量」。
 - 支持单张退货单（`id` + 可选 `lines`）和多张同客户退货单合开（`sources`，须同时开启桥 `allowMixedReturnInvoices` 与 API `U8CO_ALLOW_MIXED_RETURN_INVOICES`，关闭时沿用旧校验返回 400 `bad_request`；`meta` 的 `features.sale_invoice_red_sources` 报告桥开关值；同客户 / 业务类型 / 币种 / 汇率 / 表头税率规则同上，响应另带 `source_ids`）；`quantity` 均传正数，由桥写为负数。表头另收 `chdefine1`–`99`，表体另收 `cbdefine1`–`99`（保存后回读核对，不收 `isum`）；单张且不带扩展自定义项时保持旧行为，不执行额外扩展表核对。
 - 生成的红字发票行指向退货行，数量写负数。保存后核对：新发票行数、全为负数量且合计等于请求，退货行的已开票数量、挂订单的订单行的开票数量都按本次数量扣减；不符回滚并 409 `u8_rejected`。
-- 红字发票不能修改，可复核、弃复、删除。
+- 参照退货单生成的红字发票未复核、应收未审核时可[修改](#update)，也可复核、弃复、删除。
 
 ### 红冲蓝字发票 {#generate-flush}
 

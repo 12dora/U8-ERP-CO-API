@@ -27,6 +27,7 @@ from u8co_api.co_models_types import CreateType as CreateType
 from u8co_api.co_models_types import DeleteType as DeleteType
 from u8co_api.co_models_types import VerifyType as VerifyType
 from u8co_api.co_models_types import VoucherType as VoucherType
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_pu_settle_man import LINES_MAX as SETTLE_LINES_MAX
 from u8co_api.co_pu_settle_man import check_settle_create
 from u8co_api.co_return_apply import check_return_apply_create
@@ -124,8 +125,11 @@ class CoCreateIn(CoAuth):
     lines: list[dict[str, LineCell]] = Field(
         ...,
         min_length=1,
-        max_length=SETTLE_LINES_MAX,
-        description="明细，1 到 200 行（生产订单 1 到 50 行，采购手工结算 1 到 400 行）；行值为字符串、数字或布尔（serials 是字符串数组），各类型的行字段见接口页",
+        max_length=max(SETTLE_LINES_MAX, VOUCHER_LINES_MAX),
+        description=(
+            f"明细，1 到 {VOUCHER_LINES_MAX} 行（可配置；生产订单 1 到 50 行，采购手工结算 1 到 {SETTLE_LINES_MAX} 行）；"
+            "行值为字符串、数字或布尔（serials 是字符串数组），各类型的行字段见接口页"
+        ),
     )
     dry_run: DryRunFlag = False
 
@@ -137,7 +141,7 @@ class CoCreateIn(CoAuth):
         nested_lines(self.type, plain)  # 只有物料清单行的 substitutes、locators 可以是数组
         if self.type == "bom":
             check_bom_create(self.head, self.lines)
-        check_settle_create(self.type, self.head, self.lines)  # 采购手工结算（其余类型仍 1 到 200 行）
+        check_settle_create(self.type, self.head, self.lines)  # 采购手工结算 1..400 行，其余类型 1..VOUCHER_LINES_MAX 行
         check_srcless_create(self.type, self.head, plain)
         check_stmisc_lines(self.type, plain)
         check_qm_other_create(self.type, self.head, self.lines)

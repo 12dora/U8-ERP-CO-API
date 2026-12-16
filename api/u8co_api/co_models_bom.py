@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_bom_subs import check_int as _int
 from u8co_api.co_models_bom_subs import check_nested
 from u8co_api.co_models_bom_subs import check_qty as _qty
@@ -13,7 +14,7 @@ from u8co_api.co_models_mo import _date, _get, _only, _text
 _OUT = ConfigDict(extra="ignore")
 _SEQ_MAX = 99999
 _INT_MAX = 2147483647
-LINES_MAX = 200
+LINES_MAX = VOUCHER_LINES_MAX
 # 表头：新增必须有母件 inv_code；version 省略时取最大版本加版本增量；eff_date 缺省为登录日期。修改只收后三个。
 _CREATE_HEAD = ("inv_code", "version", "version_desc", "eff_date", "parent_scrap")
 _EDIT_HEAD = ("version_desc", "eff_date", "parent_scrap")
@@ -59,7 +60,7 @@ def check_bom_create(head: dict, lines: list[dict]) -> None:
         _int(_get(head, "version"), "version", _INT_MAX)
     _check_head(head)
     if not 1 <= len(lines) <= LINES_MAX:
-        raise ValueError("物料清单明细必须是 1 到 200 行")
+        raise ValueError(f"物料清单明细必须是 1 到 {LINES_MAX} 行")
     seqs: set[int] = set()
     for row in lines:
         _add_row(row, seqs)

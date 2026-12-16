@@ -675,7 +675,7 @@ POST archives/customer_fields
 - `fields` 至少一项，键只收下表的键（全小写，区分大小写），其它键 400。`expect` 可选，强烈建议带上：键须在 `fields` 里，值是调用方认为的当前值；空串表示当前为空；日期按 `yyyy-MM-dd`；档案编码类的键不分大小写，其余逐字比较。
 - 请求值全部已等于当前值时成功返回 `changed: false`，不写库。`before`、`after` 只含请求 `fields` 里的键，空值是空串。预演 `validate`：事务里跑完全部检查后回滚。
 - 客户档案读取不按字段权限遮蔽，`detail.current` 与 `archives/get` 返回的数据相同。功能权限 `AS011`；记录级客户权限同档案读取。
-- 不在下表的列不进这条路由：U8 维护的期末与往来统计、助记码、版本与审计列、默认开票单位（用 [开票单位](#invoice-company)）、部门与专管业务员（用 [专管业务员](#customer-person)）、可修订项、GSP / 许可证列、主要供应商。
+- 不在下表的列不进这条路由：U8 维护的期末与往来统计、助记码、版本与审计列、默认开票单位（用 [开票单位](#invoice-company)）、部门与专管业务员（用 [专管业务员](#customer-person)）、可修订项（`bShop` / `bOnGPinStore`，实测 U8 EAI 要求配套门店字段否则拒绝）。
 
 取值写法：
 
@@ -727,6 +727,16 @@ POST archives/customer_fields
 | `commission_rate`、`insure_rate` | 数值 0–100（含 0，不含 100）：佣金率、保险费率 |
 | `home_branch` | 0/1：国内分公司。为 0 时分公司地址、电话必须为空：请求造成「`home_branch` 为 0 且地址或电话非空」的新状态时 409 `home_branch_off`（先清空地址、电话，或同时把 `home_branch` 设为 1；库里已有的组合原样保留） |
 | `branch_addr`、`branch_phone`、`branch_person` | 文本 255、100、50（分公司地址、电话、联系人） |
+| `cprimaryven` | 编码 20，供应商 `vendor`（只查存在，与实测 U8 EAI 一致，不拦截已停用供应商）；不存在 409 `cprimaryven_invalid` |
+| `licence_date`、`business_date` | 0/1：是否管理营业执照有效期、经营许可证有效期 |
+| `licence_sdate`、`licence_edate` | 日期：营业执照起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
+| `business_sdate`、`business_edate` | 日期：经营许可证起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
+| `gsp_sdate`、`gsp_edate` | 日期：GSP 认证起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
+| `licence_adays`、`business_adays`、`gsp_adays` | 整数 0 到 32767（空串清空）：营业执照、经营许可证、GSP 预警天数 |
+| `licence_no`、`business_no` | 文本 120：营业执照号、经营许可证号 |
+| `licence_range`、`business_range` | 文本 255：营业执照经营范围、经营许可证范围 |
+| `cus_licence_no` | 文本 20：客户证照号 |
+| `gsp_auth_no`、`gsp_auth_range` | 文本 120、255：GSP 认证书号、GSP 认证范围 |
 
 `self_define1`…`self_define16` 按账套的客户自定义项设置校验：
 
@@ -745,7 +755,7 @@ POST archives/customer_fields
 | 404 `not_found` | 客户不存在 |
 | 400 | 键、长度、格式、数值范围、必填键为空、停用日期早于发展日期或建档日期 |
 | 409 `state_mismatch` | `expect` 与当前值不符，或并发修改 |
-| 409 `<键>_invalid` | 引用的档案不存在、不是末级、已停用或不符合协议用途（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`credit_company_invalid`、`country_invalid`、`self_define3_invalid` 等） |
+| 409 `<键>_invalid` | 引用的档案不存在、不是末级、已停用或不符合协议用途（`district_invalid`、`sa_protocol_invalid`、`sort_code_invalid`、`ccustradeccode_invalid`、`credit_company_invalid`、`cprimaryven_invalid`、`country_invalid`、`self_define3_invalid` 等） |
 | 409 | `abbrname_taken`、`name_taken`、`crelvendor_taken`、`head_corp_invoice_company`、`home_branch_off` |
 | 504 `outcome_unknown` | 写后回读不一致，先 `archives/get` 核对再决定是否重试 |
 

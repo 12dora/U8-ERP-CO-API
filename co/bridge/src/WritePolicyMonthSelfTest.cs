@@ -243,16 +243,12 @@ namespace U8Co
         // AskOf（不连库）：制单的来源类型与 ids、凭证重做的凭证号、新增 / 生单不读 id、没有日期的类型不判断。
         static void CheckAsk()
         {
-            Dictionary<string, object> merge = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer()
-                .DeserializeObject(Q("{'flag':'AR','type':'ar_receipt','ids':[{'type':'ar_receipt','id':5},{'type':'ar_receipt','id':9}]}"));
-            WorkItem voucher = Item(Requests.ArapVoucherPath, "voucher", "arap", merge);
+            WorkItem voucher = Item(Requests.ArapVoucherPath, "voucher", "arap",
+                ParseJson("{'flag':'AR','type':'ar_receipt','ids':[{'type':'ar_receipt','id':5},{'type':'ar_receipt','id':9}]}"));
             DocMonthAsk ask = DocMonthGate.AskOf(voucher.WriteInfo, voucher);
             Expect("ask voucher", ask.Type == "ar_receipt" && ask.Op == "voucher" && ask.Ids.Count == 2 && ask.Ids[1] == 9 && ask.PzId == null);
-            Dictionary<string, object> redoBody = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer()
-                .DeserializeObject(Q("{'flag':'AR','type':'sale_invoice','pz_id':'AR0000000004727'}"));
-            WorkItem redo = Item(Requests.ArapVoucherRedoPath, "voucher_redo", "arap", redoBody);
-            ask = DocMonthGate.AskOf(redo.WriteInfo, redo);
-            Expect("ask redo", ask.Type == "sale_invoice" && ask.Op == "voucher_redo" && ask.PzId == "AR0000000004727" && ask.Ids.Count == 0);
+            CheckAskMixedVoucher();
+            CheckAskRedo();
             WorkItem verify = Item("/u8co/v1/vouchers/verify", "verify", "sale_invoice", null);
             verify.HasId = true;
             verify.Id = 42;
@@ -262,9 +258,38 @@ namespace U8Co
             gen.HasId = true;
             gen.Id = 7;
             Expect("ask generate", DocMonthGate.AskOf(gen.WriteInfo, gen).Ids.Count == 0);
-            Expect("ask other type", DocMonthGate.AskOf(Item("/u8co/v1/vouchers/verify", "verify", "bom", null).WriteInfo,
-                Item("/u8co/v1/vouchers/verify", "verify", "bom", null)) == null);
+            WorkItem bom = Item("/u8co/v1/vouchers/verify", "verify", "bom", null);
+            Expect("ask other type", DocMonthGate.AskOf(bom.WriteInfo, bom) == null);
             CheckDropImplied();
+        }
+
+        static Dictionary<string, object> ParseJson(string json)
+        {
+            return (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Q(json));
+        }
+
+        static void CheckAskMixedVoucher()
+        {
+            WorkItem mixedVoucher = Item(Requests.ArapVoucherPath, "voucher", "arap",
+                ParseJson("{'flag':'AR','ids':[{'type':'sale_invoice','id':11},{'type':'ar_bill','id':22},{'type':'sale_invoice','id':12}]}"));
+            List<DocMonthAsk> mixedAsks = DocMonthGate.AsksOf(mixedVoucher.WriteInfo, mixedVoucher);
+            Expect("ask voucher mixed count", mixedAsks.Count == 2 && mixedAsks[0].Type == "sale_invoice" && mixedAsks[1].Type == "ar_bill");
+            Expect("ask voucher mixed ids", mixedAsks[0].Ids.Count == 2 && mixedAsks[0].Ids[0] == 11
+                && mixedAsks[0].Ids[1] == 12 && mixedAsks[1].Ids.Count == 1 && mixedAsks[1].Ids[0] == 22);
+        }
+
+        static void CheckAskRedo()
+        {
+            AssertRedoAsk("ar", "{'flag':'AR','type':'sale_invoice','pz_id':'AR0000000004727'}", "sale_invoice", "AR0000000004727");
+            AssertRedoAsk("ap", "{'flag':'AP','type':'purchase_invoice','pz_id':'AP0000000004728'}", "purchase_invoice", "AP0000000004728");
+            AssertRedoAsk("bill", "{'flag':'AR','type':'ar_bill','pz_id':'AR0000000004729'}", "ar_bill", "AR0000000004729");
+        }
+
+        static void AssertRedoAsk(string label, string json, string wantType, string wantPz)
+        {
+            WorkItem redo = Item(Requests.ArapVoucherRedoPath, "voucher_redo", "arap", ParseJson(json));
+            DocMonthAsk ask = DocMonthGate.AskOf(redo.WriteInfo, redo);
+            Expect("ask redo " + label, ask != null && ask.Type == wantType && ask.Op == "voucher_redo" && ask.PzId == wantPz && ask.Ids.Count == 0);
         }
 
         // 取消制单带 with_arap_unverify: true 的连带弃审走 WriteImplied → DocMonthGate.ImpliedAsk，按凭证来源发票判跨月（AR / AP 对称）。
@@ -302,7 +327,13 @@ namespace U8Co
             Expect("drop pur sql", purRows.Contains("h.cPBVCode=d.cVouchID and h.cPBVBillType=d.cVouchType")
                 && DocMonthDates.VoucherSourcesSql("purchase_invoice") == DocMonthDates.PurSql
                 && DocMonthDates.PurSql.Contains(" where " + DocMonthDates.PurWhere + " and d.cVouchType in (N'01',N'02')"));
-            Expect("voucher sources other", DocMonthDates.VoucherSourcesSql("ar_receipt") == null);
+            Expect("voucher sources bill", DocMonthDates.VoucherSourcesSql("ar_bill") == DocMonthDates.ArBillSql
+                && DocMonthDates.VoucherSourcesSql("ap_bill") == DocMonthDates.ApBillSql);
+            Expect("voucher sources receipt", DocMonthDates.VoucherSourcesSql("ar_receipt") == DocMonthDates.ArReceiptSql
+                && DocMonthDates.VoucherSourcesSql("ap_payment") == DocMonthDates.ApPaymentSql
+                && DocMonthDates.VoucherSourcesSql("ar_refund") == DocMonthDates.ArRefundSql
+                && DocMonthDates.VoucherSourcesSql("ap_refund") == DocMonthDates.ApRefundSql);
+            Expect("voucher sources unknown", DocMonthDates.VoucherSourcesSql("sale_order") == null);
         }
 
         static WorkContext Ctx(string op, string headDate)

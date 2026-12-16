@@ -20,12 +20,19 @@ namespace U8Co
         const string FpCols = "lOptID, iOptType, sTypeNum, sStatusID, sDeprMethodID, sDeptNum, sCurrency, dblValue, dblDecDeprT,"
             + " lLife, dStartdate, dInputDate, dTransDate, dDisposeDate";
         const string Cols = "SELECT sCardID AS id, sAssetName AS name, sStyle AS spec, sSite AS location, sKeeper AS keeper,"
+            + " sSeriesNum AS series_num, sCommodityCode AS commodity_code, cVenCode AS vendor_code,"
+            + " CONVERT(varchar(10), dPurDate, 23) AS pur_date,"
+            + " CASE WHEN dblBuildArea IS NULL THEN N'' ELSE CONVERT(varchar(40), CONVERT(decimal(28,6), dblBuildArea)) END AS build_area,"
+            + " CASE WHEN lBuildNum IS NULL THEN N'' ELSE CONVERT(varchar(20), lBuildNum) END AS build_num,"
+            + " CASE WHEN lMachinNum IS NULL THEN N'' ELSE CONVERT(varchar(20), lMachinNum) END AS machin_num,"
+            + " CASE WHEN dblMachinW IS NULL THEN N'' ELSE CONVERT(varchar(40), CONVERT(decimal(28,6), dblMachinW)) END AS machin_w,"
             + " CONVERT(varchar(10), dDisposeDate, 23) AS disposed, ISNULL(sLockedBy, N'') AS locked,"
             + " CONVERT(varchar(20), BINARY_CHECKSUM(" + FpCols + ")) AS fp FROM fa_Cards";
         const string ByCard = " WHERE sCardNum=? ORDER BY sCardID";
         const string EditLockSql = "SELECT COUNT(*) FROM fa_Control WHERE sID=?";
         const string PersonSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Num=?";
         const string PersonNameSql = "SELECT TOP 1 cPsn_Num AS c FROM HR_HI_Person WHERE cPsn_Name=?";
+        const string VendorSql = "SELECT TOP 1 cVenCode AS c FROM Vendor WHERE cVenCode=?";
 
         internal static ApiResult Apply(WorkContext ctx, ArcReq req, FaEditPlan plan)
         {
@@ -41,6 +48,7 @@ namespace U8Co
             Dictionary<string, string> before = Current(req.Code, rows, plan);
             CheckExpect(plan, before);
             CheckKeeper(conn, plan);
+            CheckVendor(conn, plan);
             if (Differs(plan, before))
             {
                 Write(conn, req.Code, rows, plan);
@@ -89,17 +97,18 @@ namespace U8Co
             }
         }
 
-        // 修改前各字段的当前值（去首尾空白，空为空串）；各版本不一致 409。
+        // 修改前各字段的当前值（去首尾空白，空为空串；小数按数值规整去尾零）；各版本不一致 409。
         internal static Dictionary<string, string> Current(string code, List<Dictionary<string, object>> rows, FaEditPlan plan)
         {
             Dictionary<string, string> now = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int f = 0; f < plan.Fields.Count; f++)
             {
-                string tag = plan.Fields[f].Tag;
-                string value = GlSql.Col(rows[0], tag);
+                FaEditField field = plan.Fields[f];
+                string tag = field.Tag;
+                string value = NormValue(field, GlSql.Col(rows[0], tag));
                 for (int i = 1; i < rows.Count; i++)
                 {
-                    if (!string.Equals(GlSql.Col(rows[i], tag), value, StringComparison.Ordinal))
+                    if (!ValueEq(field, GlSql.Col(rows[i], tag), value))
                     {
                         throw ArcGuard.State("卡片 " + code + " 各版本的 " + tag + " 不一致，请在 U8 客户端处理");
                     }
@@ -109,7 +118,7 @@ namespace U8Co
             return now;
         }
 
-        // expect 与当前值不符：409，detail.current 给当前值（空串表示空）。
+        // expect 与当前值不符：409，detail.current 给当前值（空串表示空）。数值列按十进制数值比较。
         internal static void CheckExpect(FaEditPlan plan, Dictionary<string, string> now)
         {
             if (plan.Expect == null)
@@ -120,8 +129,9 @@ namespace U8Co
             string diff = null;
             foreach (KeyValuePair<string, string> pair in plan.Expect)
             {
+                FaEditField field = FaCardEditReq.Find(pair.Key);
                 current[pair.Key] = now[pair.Key];
-                if (!string.Equals(pair.Value, now[pair.Key], StringComparison.Ordinal) && diff == null)
+                if (!ValueEq(field, pair.Value, now[pair.Key]) && diff == null)
                 {
                     diff = pair.Key;
                 }
@@ -147,11 +157,25 @@ namespace U8Co
             }
         }
 
+        static void CheckVendor(object conn, FaEditPlan plan)
+        {
+            string vendor;
+            if (!plan.Want.TryGetValue("vendor_code", out vendor) || vendor.Length == 0)
+            {
+                return;
+            }
+            if (Rows.Scalar(conn, VendorSql, new object[] { vendor }) == null)
+            {
+                throw ArcReq.Bad("供应商 " + vendor + " 不在供应商档案里", "fields.vendor_code");
+            }
+        }
+
         internal static bool Differs(FaEditPlan plan, Dictionary<string, string> now)
         {
             for (int i = 0; i < plan.Fields.Count; i++)
             {
-                if (!string.Equals(plan.Want[plan.Fields[i].Tag], now[plan.Fields[i].Tag], StringComparison.Ordinal))
+                FaEditField f = plan.Fields[i];
+                if (!ValueEq(f, plan.Want[f.Tag], now[f.Tag]))
                 {
                     return true;
                 }
@@ -165,10 +189,27 @@ namespace U8Co
             StringBuilder sql = new StringBuilder("UPDATE fa_Cards SET ");
             for (int i = 0; i < plan.Fields.Count; i++)
             {
-                sql.Append(i == 0 ? "" : ", ").Append(plan.Fields[i].Column);
-                sql.Append(plan.Fields[i].NullWhenBlank ? "=NULLIF(?, N'')" : "=?");
+                FaEditField f = plan.Fields[i];
+                sql.Append(i == 0 ? "" : ", ").Append(f.Column).Append(AssignExpr(f));
             }
             return sql.Append(" WHERE sCardID=? AND sCardNum=?").ToString();
+        }
+
+        static string AssignExpr(FaEditField f)
+        {
+            if (f.Kind == "d")
+            {
+                return "=CONVERT(datetime, CONVERT(date, NULLIF(?, N''), 23))";
+            }
+            if (f.Kind == "i")
+            {
+                return "=CONVERT(int, NULLIF(?, N''))";
+            }
+            if (f.Kind == "n")
+            {
+                return "=CONVERT(float, NULLIF(?, N''))";
+            }
+            return f.NullWhenBlank ? "=NULLIF(?, N'')" : "=?";
         }
 
         static void Write(object conn, string code, List<Dictionary<string, object>> rows, FaEditPlan plan)
@@ -204,7 +245,7 @@ namespace U8Co
             }
         }
 
-        // 每个版本行的这几列都等于新值。
+        // 每个版本行的这几列都等于新值（数值列按 decimal 数值比较，避免 float 文本 6 位有效数字 / 科学计数法误报）。
         internal static bool Landed(List<Dictionary<string, object>> rows, FaEditPlan plan)
         {
             if (rows.Count == 0 || rows.Count != plan.Versions)
@@ -215,14 +256,47 @@ namespace U8Co
             {
                 for (int f = 0; f < plan.Fields.Count; f++)
                 {
-                    string tag = plan.Fields[f].Tag;
-                    if (!string.Equals(GlSql.Col(rows[i], tag), plan.Want[tag], StringComparison.Ordinal))
+                    FaEditField field = plan.Fields[f];
+                    if (!ValueEq(field, GlSql.Col(rows[i], field.Tag), plan.Want[field.Tag]))
                     {
                         return false;
                     }
                 }
             }
             return true;
+        }
+
+        internal static string NormValue(FaEditField field, string raw)
+        {
+            string text = raw == null ? "" : raw.Trim();
+            if (field == null || field.Kind != "n" || text.Length == 0)
+            {
+                return text;
+            }
+            decimal v;
+            return decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                ? v.ToString("0.######", CultureInfo.InvariantCulture) : text;
+        }
+
+        internal static bool ValueEq(FaEditField field, string a, string b)
+        {
+            string ta = a == null ? "" : a.Trim();
+            string tb = b == null ? "" : b.Trim();
+            if (field != null && field.Kind == "n")
+            {
+                if (ta.Length == 0 || tb.Length == 0)
+                {
+                    return ta.Length == tb.Length;
+                }
+                decimal da;
+                decimal db;
+                if (decimal.TryParse(ta, NumberStyles.Float, CultureInfo.InvariantCulture, out da)
+                    && decimal.TryParse(tb, NumberStyles.Float, CultureInfo.InvariantCulture, out db))
+                {
+                    return decimal.Round(da, 6) == decimal.Round(db, 6);
+                }
+            }
+            return string.Equals(ta, tb, StringComparison.Ordinal);
         }
 
         // 响应里的 fields、previous：字段名 → 值（空值是空串，previous 可以原样作为下一次 update 的 fields 撤销）。

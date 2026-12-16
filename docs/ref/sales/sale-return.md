@@ -8,7 +8,7 @@ types: sale_return
 
 请求里数量填正数，接口写负数，修改时按绝对值比较。退货分两种：未开票退货（表头 `bneedbill=0`）冲减原发货行的未开票数量，不需要红字发票；已开票退货（`bneedbill=1`）用 `invoiced` 指明，之后可参照生成[红字销售发票](sale-invoice.md#generate)。
 
-行主键 `line_id` 和 `source_line_id` 是 `DispatchLists.iDLsID`，主键是 `DispatchList.DLID`。通用规则见[单据通用规则](../../guide/vouchers.md)。
+行主键 `line_id` 和 `source_line_id` 是 `DispatchLists.iDLsID`，主键是 `DispatchList.DLID`。支持整单与按行关闭、打开（`vouchers/close`，要求已审核、红字非期初，`OrderClose` vt 10）。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -90,7 +90,7 @@ type: sale_return
 
 ## 修改 {#update}
 
-修改未审核退货单：改表头，缩减退货数量或删行。
+修改未审核退货单：改表头、改退货数量或单价/税率/折扣、删行，或新增参照同一来源蓝字发货单的行。
 
 ```op
 POST vouchers/update
@@ -109,10 +109,11 @@ type: sale_return
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 生单来的单据只做缩减：退货数量只能减少，`iquantity` 写正数；规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。`id` 须是红字发货单（`bReturnFlag=1`、`cVouchType=05`），否则 400「该单据不是退货单（红字发货单）」。
+- 退货数量可在来源可退余量内增减（`iquantity` 写正数，超过可退余量 409「超过可退货数量」），也可改表头 `cgatheringplan`（与 `ddate` 同样按 `SaleCredit` 重算立账字段）、`itaxrate`（自动级联至全部未删明细行；行上单独传 `itaxrate` 须与最终表头税率一致，否则 400）与表体定价字段（每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 重算并核对原币 / 本币金额与定价键）。通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。`id` 须是红字发货单（`bReturnFlag=1`、`cVouchType=05`），否则 400「该单据不是退货单（红字发货单）」。
+- 新增行（`op: add`）：仅允许参照本退货单已有来源蓝字发货单（`iCorID` 指向的发货单）新增行，并执行与生单一致的客户、业务类型、币种、汇率、税率校验；必填 `source_line_id`（原蓝字发货行 `iDLsID`）和 `iquantity`（正数），可选 `cwhcode`、`cmemo`、定价/税率/折扣字段和 `cdefine22`–`cdefine37`；复用退货生单行构造（清原单累计/关联、按本单 `bneedbill` 核对来源发货行剩余可退数量）。
 - 已被销售出库或销售发票引用 409「单据已有下游单据」。
 - 参照退货申请单生成的退货行不能改数量或删行，409「参照退货申请单生成的退货行暂不支持修改数量或删除，请删除退货单后重新生成」。
-- 回写核对：原发货行 `iRetQuantity` 与 `fretqtywkp` / `fretqtyykp`（按表头 `bneedbill`），订单行 `fretquantity`、`iFHQuantity`；不符回滚 409 `u8_rejected`。
+- 回写核对：原发货行 `iRetQuantity` 与 `fretqtywkp` / `fretqtyykp`（按表头 `bneedbill`），订单行 `fretquantity`、`iFHQuantity`、`iFHMoney`，以及改价或新增行的原币 / 本币金额与定价键；不符回滚 409 `u8_rejected`。
 
 ## 删除 {#delete}
 
@@ -180,7 +181,7 @@ type: sale_return
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-三种来源的表头、表体可写字段相同，另可在表头给布尔 `invoiced`。`lines` 必填，1 到 200 行，`quantity` 填正数。
+三种来源的表头、表体可写字段相同，另可在表头给布尔 `invoiced`。`lines` 必填，行数上限随桥 `maxLines`（缺省 500），`quantity` 填正数。
 
 | `source_type` | 来源 | `source_line_id` | 可退数量 |
 | --- | --- | --- | --- |
@@ -196,6 +197,31 @@ type: sale_return
 - `invoiced`：为 false 时每行不超过未开票可退，为 true 时不超过已开票可退，否则 409「超过未开票可退数量」「超过已开票可退数量」。省略时全部行都在未开票可退内则按未开票，否则全部在已开票可退内则按已开票，都不行 409 `state_mismatch`，请按 `invoiced` 拆成两张。
 - 保存后在同一事务里核对：新单行数、每行负数量与合计；参照发货单时原发货行 `iRetQuantity` 与 `fretqtywkp`（未开票）或 `fretqtyykp`（已开票）加了本次数量；挂订单的销售订单行 `fretquantity` 加、`iFHQuantity` 减了本次数量（同一订单行按合计）。不符回滚并 409 `u8_rejected`，审计 `detail` 记基准值和实际值。删除、修改红字数量时反向核对。
 - 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
+
+## 关闭与打开 {#close}
+
+关闭或打开退货单，整单或按行（`line_ids` 为 `DispatchLists.iDLsID`）。
+
+```op
+POST vouchers/close
+type: sale_return
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_return", "id": 1000123,
+ "action": "close", "line_ids": [1000456]}
+```
+
+```json 响应
+{"ok": true, "type": "sale_return", "id": 1000123, "action": "close",
+ "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 只收红字非期初退货单（`bReturnFlag=1`、`cVouchType=05`、`bFirst=0`）；关闭要求已审核（组件实测 U8 拒绝未审核退货单「单据未审核！」）；整单打开要求表头已关闭。
+- 功能权限：`SA03020205`（关闭）、`SA03020206`（打开）。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

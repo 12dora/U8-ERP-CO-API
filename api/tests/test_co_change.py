@@ -20,7 +20,7 @@ def _body(kind: str = "dispatch", **extra) -> dict:
     return _auth(**body)
 
 
-@pytest.mark.parametrize("kind", ["dispatch", "sale_order", "purchase_order"])
+@pytest.mark.parametrize("kind", ["dispatch", "sale_order", "purchase_order", "arrival"])
 def test_change_forwards_exact_keys(kind: str) -> None:
     _forwards(_PATH, _BRIDGE, _body(kind), _sealed("type", "id", "head", "lines"))
 
@@ -48,6 +48,7 @@ def test_reason_is_omitted_when_not_given() -> None:
     [
         _body("sale_order", reason="x"),
         _body("purchase_order", reason="x"),
+        _body("arrival", reason="x"),
         _body(reason=""),
         _body(reason="   "),
         _body(reason="a" * 121),

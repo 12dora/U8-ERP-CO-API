@@ -57,13 +57,6 @@ namespace U8Co
             }
         }
 
-        // CloseApp(头) / OpenApp(头) 按值，返回空串为成功。
-        static void CloseTran(WorkContext ctx, object co, object[] doms, string action)
-        {
-            string method = action == "close" ? "CloseApp" : "OpenApp";
-            RunTran(ctx, method, delegate { return ComUtil.Call(co, method, new object[] { doms[0] }); });
-        }
-
         // Delete(头, 体) 引用 {0,1}，尾部 CurDom 不传。
         static void DeleteTran(WorkContext ctx, object co, object[] doms, int id)
         {
@@ -299,27 +292,6 @@ namespace U8Co
             return ApiResult.Ok(body);
         }
 
-        static ApiResult FreshClose(WorkContext ctx, VoucherKind kind, int id, string action)
-        {
-            Dictionary<string, object> row = FreshRow(ctx, kind, id);
-            string closer = CoRows.Col(row, "closer");
-            bool linesOpen = action != "open" || !FreshLineClosed(ctx, id);
-            if ((action == "close") != (closer.Length > 0) || !linesOpen)
-            {
-                throw CommitReadback.Mismatch("关闭状态不符");
-            }
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["ok"] = true;
-            body["type"] = kind.Name;
-            body["id"] = id;
-            body["action"] = action;
-            body["closed"] = closer.Length > 0;
-            body["closed_by"] = closer;
-            body["closed_at"] = CoRows.Col(row, "closed_at");
-            body["lines"] = new List<Dictionary<string, object>>();
-            return ApiResult.Ok(body);
-        }
-
         static ApiResult Gone(WorkContext ctx, VoucherKind kind, int id)
         {
             object conn = null;
@@ -348,26 +320,6 @@ namespace U8Co
             body["id"] = id;
             body["deleted"] = true;
             return ApiResult.Ok(body);
-        }
-
-        // 打开后回读：还有行关闭人非空时算回读不符。
-        static bool FreshLineClosed(WorkContext ctx, int id)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return LineClosed(conn, id);
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "Fresh " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", "已提交但未能回读状态，标识 " + id.ToString(CultureInfo.InvariantCulture));
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
         }
 
         // 提交后的回读：连不上、读失败、单据不见了都是 504。

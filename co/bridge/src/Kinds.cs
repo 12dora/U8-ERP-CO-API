@@ -101,7 +101,6 @@ namespace U8Co
             sale.Creatable = true;
             sale.Deletable = true;
             sale.Updatable = true;
-            sale.Closable = true;
             sale.LineIdColumn = "iSOsID";
             // 参照已审核的销售报价单生成（SaleGenQuote，source_line_id 是报价单行 AutoID）。
             Source(sale, SaleQuoteRead.KindName);
@@ -168,15 +167,12 @@ namespace U8Co
             order.Creatable = true;
             order.Deletable = true;
             order.Updatable = true;
-            order.Closable = true;
             order.LineIdColumn = "ID";
             VoucherKind arrival = Blank("arrival", "到货单", "pu", "PU");
             Fill(arrival, "PU_ArrivalVouch", "ID", "cCode", "PU_ArrivalVouchs", "ID");
             Mark(arrival, "cverifier", "cAuditDate");
             arrival.Deletable = true;
             arrival.Updatable = true;
-            // 关闭 / 打开（PuArrClose）。
-            arrival.Closable = true;
             arrival.LineIdColumn = "Autoid";
             Source(arrival, "purchase_order");
             // 无来源新增（SrcLess；PU.bPTHavePO 打开时 409）。
@@ -188,7 +184,7 @@ namespace U8Co
             };
         }
 
-        // 请购单（PuApp*.cs）：CO 读取、新增、修改、删除、审核、整单关闭。表体主键 AutoID，外键 ID。
+        // 请购单（PuApp*.cs）：CO 读取、新增、修改、删除、审核；关闭 / 打开（整单与按行）走 VoucherClose。表体主键 AutoID，外键 ID。
         static VoucherKind PurchaseRequisition()
         {
             VoucherKind kind = Blank("purchase_requisition", "请购单", "pu", "PU");
@@ -198,7 +194,6 @@ namespace U8Co
             kind.Creatable = true;
             kind.Deletable = true;
             kind.Updatable = true;
-            kind.Closable = true;
             return kind;
         }
 
@@ -253,7 +248,7 @@ namespace U8Co
                 St("purchase_in", "采购入库单", "RdRecord01", "rdrecords01", "01", false),
                 St("other_in", "其他入库单", "RdRecord08", "rdrecords08", "08", true),
                 St("other_out", "其他出库单", "RdRecord09", "rdrecords09", "09", true),
-                // 库存期初结存单（StockOpening：新增走 EAI storeqc、不能修改，单据日期固定为库存启用日前一天，
+                // 库存期初结存单（StockOpening：新增走 EAI storeqc，修改走 StockEdit.Update，单据日期固定为库存启用日前一天，
                 // 存货核算期初记账后只能审核）。
                 St(StockOpening.KindName, "期初结存", "rdrecord34", "rdrecords34", StockOpening.StType, true),
                 St("product_in", "产成品入库单", "rdrecord10", "rdrecords10", "10", false),
@@ -290,7 +285,7 @@ namespace U8Co
         }
 
         // 同调拨单走 USERPCO.VoucherCO。形态转换单、组装单、拆卸单同表（AssemVouch.cVouchType = 15 / 13 / 14）；
-        // 盘点单的审核人是 cAccounter / dveridate，不开修改。
+        // 盘点单的审核人是 cAccounter / dveridate，支持修改但不开审核。
         static VoucherKind StockMiscKind(string name, string title, string stType)
         {
             VoucherKind kind = Blank(name, title, "st", "ST");
@@ -318,7 +313,7 @@ namespace U8Co
             kind.LineIdColumn = "autoID";
             kind.Creatable = true;
             kind.Deletable = true;
-            kind.Updatable = stType != "18";
+            kind.Updatable = true;
             // 盘点单审核暂不支持：实测 USERPCO.Verify("18") 9 参、12 参都回「类型不匹配生单时出错」（StockMisc.NoCheckVerify）。
             kind.Verifiable = stType != "18";
             return kind;
@@ -337,8 +332,7 @@ namespace U8Co
             Mark(kind, "RelsUser", "RelsDate");
             kind.LineIdColumn = "MoDId";
             kind.VerifySub = "MO";
-            // 关闭 / 打开走 Usp_MO_Close / Usp_MO_UnClose（MoClose），纯 SQL，登录子系统仍是 SA。
-            kind.Closable = true;
+            // 关闭 / 打开走 Usp_MO_Close / Usp_MO_UnClose（MoClose），纯 SQL，登录子系统仍是 SA；Closable 由 Blank 从 VoucherCloseSpec 派生。
             // 新增 / 删除走 U8API MOrderAdd / MOrderDelete（MoCreate / MoDelete），登录子系统同审核用 MO（RequestsSpecs.CheckKind）。
             // 修改走 MOrderLoad + MOrderUpdate（MoUpdate）：MOrderUpdate 会清空并重写全部子件，桥把加载出的子件全部重送并回读核对。
             kind.Creatable = true;
@@ -463,7 +457,7 @@ namespace U8Co
                 kind.Creatable = true;
                 Source(kind, "dispatch", SaleReturn.KindName);
             }
-            else if (name == "other_in" || name == "other_out")
+            else if (name == "other_in" || name == "other_out" || name == StockOpening.KindName)
             {
                 kind.Updatable = true;
             }
@@ -584,6 +578,7 @@ namespace U8Co
             kind.GenerateFrom = "";
             kind.Sources = new string[0];
             kind.Verifiable = true;
+            kind.Closable = VoucherCloseSpec.IsClosable(name);
             kind.VerifySub = "";
             return kind;
         }

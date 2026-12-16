@@ -32,11 +32,20 @@ namespace U8Co
             line.AmtF = line.Amt;
         }
 
-        // 已存的行：行币种与表头相同（或空）时原币就是 iAmount_f；记本位币的行没有原币，按 round(本币 / 汇率, 2) 折回。
+        // 已存的行：行币种与表头相同（或空）且汇率一致时原币就是 iAmount_f；否则按 round(本币 / 表头汇率, 2) 折回。
         internal static decimal StoredOrig(string currency, decimal amt, decimal amtF, ArapInput input)
         {
+            return StoredOrig(currency, 0m, amt, amtF, input);
+        }
+
+        internal static decimal StoredOrig(string currency, decimal rate, decimal amt, decimal amtF, ArapInput input)
+        {
             string cur = currency ?? "";
-            if (cur.Length == 0 || cur == input.Currency || !ArapReq.IsForeign(input))
+            if (!ArapReq.IsForeign(input))
+            {
+                return amt;
+            }
+            if ((cur.Length == 0 || cur == input.Currency) && (rate <= 0m || rate == input.Rate))
             {
                 return amtF;
             }
@@ -54,11 +63,51 @@ namespace U8Co
             return line.Derived && line.Currency == input.Home;
         }
 
-        // 新增：本位币单据、收付款单不用管（行照旧写表头币种）。表头合计按 Balance 重算。
+        // 行上显式给了 cexch_name 或 iExchRate 时，按行自己的币种、汇率构造校验上下文，否则用表头。
+        internal static ArapInput LineScope(ArapInput input, ArapLine line, string cur, string rate)
+        {
+            if (cur.Length == 0 && rate.Length == 0)
+            {
+                return input;
+            }
+            line.ExplicitFx = true;
+            string name = cur.Length > 0 ? cur : input.Currency;
+            bool home = input.Home != null && name == input.Home;
+            bool foreign = input.Home != null && name != input.Home;
+            string useRate = rate.Length > 0 ? rate : (cur.Length == 0 ? ArapReq.Plain(input.Rate) : "");
+            line.Currency = name;
+            line.Rate = ArapReq.RateValue(useRate, foreign, home, name);
+            ArapInput scope = new ArapInput();
+            scope.Home = input.Home;
+            scope.Currency = line.Currency;
+            scope.Rate = line.Rate;
+            return scope;
+        }
+
+        // 显式行币种的原币折算（供表头原币合计）：同表头币种和汇率取行原币，否则按表头汇率折回。
+        internal static decimal ExplicitOrig(ArapLine line, ArapInput input)
+        {
+            if (!ArapReq.IsForeign(input))
+            {
+                return line.Amt;
+            }
+            if (line.Currency == input.Currency && line.Rate == input.Rate)
+            {
+                return line.AmtF;
+            }
+            return decimal.Round(line.Amt / input.Rate, 2, MidpointRounding.AwayFromZero);
+        }
+
+        // 新增：收付款单不用管；本位币应收/应付单只在行上有显式外币时重算表头本币合计；外币单据按科目定行币种（显式行保留调用方币种汇率）。
         public static void ForCreate(object conn, ArapSpec spec, ArapInput input)
         {
-            if (spec.Close || !ArapReq.IsForeign(input))
+            if (spec.Close)
             {
+                return;
+            }
+            if (!ArapReq.IsForeign(input))
+            {
+                HomeCreate(input);
                 return;
             }
             int year = Year(input.Date);
@@ -68,16 +117,34 @@ namespace U8Co
             for (int i = 0; i < input.Lines.Count; i++)
             {
                 ArapLine line = input.Lines[i];
-                bool keep = Keeps(conn, year, Text(line.Fields, "ccode"), input, FieldPath.Item("lines", i), seen);
-                Apply(line, keep, input);
+                if (line.ExplicitFx)
+                {
+                    line.Orig = ExplicitOrig(line, input);
+                }
+                else
+                {
+                    bool keep = Keeps(conn, year, Text(line.Fields, "ccode"), input, FieldPath.Item("lines", i), seen);
+                    Apply(line, keep, input);
+                }
                 sumF += line.Orig;
                 if (first == null && Eligible(line, input))
                 {
                     first = line;
                 }
             }
-            // 新增时调用方没给本币的本位币行就是可接尾差的行，没有第二候选。
             Balance(input, input.Lines, sumF, first, null);
+        }
+
+        // 本位币应收/应付单：表头本币和原币合计均等于各行本币之和（兼容含外币明细行）。
+        static void HomeCreate(ArapInput input)
+        {
+            decimal sum = 0m;
+            for (int i = 0; i < input.Lines.Count; i++)
+            {
+                sum += input.Lines[i].Amt;
+            }
+            input.Sum = sum;
+            input.SumF = sum;
         }
 
         // 表头原币 = sumF。U8 保存时同时要求：表头本币 = 各行本币之和（借贷平），且表头本币 = round(表头原币 × 汇率, 2)。
@@ -112,23 +179,29 @@ namespace U8Co
             return take;
         }
 
-        // 修改：表头原币从载入的表头原币出发，只加减金额真正变了的行（删除、新增、送了金额、换科目改了币种）的原币差；
+        // 修改：表头原币从载入的表头原币出发，只加减金额真正变了的行（删除、新增、送了金额、换科目改了币种、表头改了币种汇率）的原币差；
         // 这些行都没有时表头合计照原值不动。否则按 Balance 定表头本币和尾差行（不动的本位币行也可接尾差）。
         public static void ForEdit(object conn, ArapSpec spec, ArapEditPlan plan)
         {
             ArapInput input = plan.Input;
-            if (spec.Close || !ArapReq.IsForeign(input))
+            if (spec.Close)
             {
                 return;
             }
+            if (!ArapReq.IsForeign(input))
+            {
+                HomeCreate(input);
+                return;
+            }
             EditSums sums = new EditSums();
-            sums.SumF = plan.OldSumF;
+            sums.SumF = plan.FxChanged ? 0m : plan.OldSumF;
+            sums.Moved = plan.FxChanged;
             sums.Lines = new List<ArapLine>();
             sums.Seen = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             sums.Year = Year(input.Date);
             for (int i = 0; i < plan.Rows.Count; i++)
             {
-                EditRow(conn, input, plan.Rows[i], sums);
+                EditRow(conn, plan, plan.Rows[i], sums);
             }
             if (!sums.Moved)
             {
@@ -165,9 +238,11 @@ namespace U8Co
             public int Year;
         }
 
-        static void EditRow(object conn, ArapInput input, ArapEditRow r, EditSums sums)
+        static void EditRow(object conn, ArapEditPlan plan, ArapEditRow r, EditSums sums)
         {
-            decimal old = r.Op == "add" ? 0m : StoredOrig(r.OldCurrency, r.OldAmt, r.OldAmtF, input);
+            ArapInput input = plan.Input;
+            decimal old = (r.Op == "add" || plan.FxChanged) ? 0m
+                : StoredOrig(r.OldCurrency, r.OldRate, r.OldAmt, r.OldAmtF, input);
             if (r.Op == "delete")
             {
                 sums.Moved = true;
@@ -184,13 +259,22 @@ namespace U8Co
                 }
                 return;
             }
-            Written(conn, input, r, sums, old);
+            Written(conn, plan, r, sums, old);
         }
 
-        // 修改行、新增行：按科目重定币种。新增行、送了金额的修改行 Line.Currency 为 null，金额已是「原币、本币」形态。
-        static void Written(object conn, ArapInput input, ArapEditRow r, EditSums sums, decimal old)
+        // 修改行、新增行：按科目重定币种（显式行保留调用方币种汇率）。新增行、送了金额的修改行 Line.Currency 为 null，金额已是「原币、本币」形态。
+        static void Written(object conn, ArapEditPlan plan, ArapEditRow r, EditSums sums, decimal old)
         {
+            ArapInput input = plan.Input;
             ArapLine line = r.Line;
+            if (line.ExplicitFx)
+            {
+                line.Orig = ExplicitOrig(line, input);
+                sums.Moved = true;
+                sums.SumF += line.Orig - old;
+                Candidate(input, r, true, sums);
+                return;
+            }
             bool fresh = line.Currency == null;
             if (!fresh)
             {
@@ -202,7 +286,7 @@ namespace U8Co
             {
                 r.AmountGiven = true;
             }
-            if (fresh || switched)
+            if (fresh || switched || plan.FxChanged)
             {
                 sums.Moved = true;
                 sums.SumF += line.Orig - old;

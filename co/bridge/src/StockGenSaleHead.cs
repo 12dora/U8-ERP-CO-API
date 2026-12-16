@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace U8Co
+{
+    // 销售出库参照发货单 / 退货单生单时的表头字段覆盖（ddate、cmemo、cdefine1–16、chdefine1–99）。
+    // 1. 解析阶段即校验白名单、ddate（trim + 库存未结账），以及 cdefine1–16 与 chdefine1–99（SalePins.ForHeadEdit，
+    //    按 INFORMATION_SCHEMA 查列类型、长度与数值 / 日期范围，调用 U8 前 400）。
+    // 2. 事务内对保留下来的每张无货位出库单经请求连接构造 DOM（StockDomLoad.Load）、Update("32") 写表头，
+    //    随后回读 ddate / cmemo，并由 SalePins.Settle 补写（chdefineN 及模板缺列）与按列类型回读全部 cdefineN / chdefineN。
+    internal static partial class StockGen
+    {
+        const string OutDateNowSql = "select convert(varchar(10), dDate, 120) from rdrecord32 where ID=?";
+        const string OutMemoNowSql = "select isnull(convert(nvarchar(4000), cMemo), '') from rdrecord32 where ID=?";
+
+        sealed class OutHeadAsk
+        {
+            public Dictionary<string, string> Dom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, object> PinFields = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            public string Date;
+
+            public bool Any
+            {
+                get { return Dom.Count > 0 || PinFields.Count > 0; }
+            }
+        }
+
+        // 校验表头白名单（ddate、cmemo、cdefine1–16、chdefine1–99）；日期 trim 后检查 yyyy-MM-dd 与库存未结账；
+        // cdefine1–16 与 chdefine1–99 在调 U8 之前走 SalePins 按 INFORMATION_SCHEMA 校验（不合法直接 400）。
+        static OutHeadAsk ParseOutHead(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head)
+        {
+            OutHeadAsk ask = new OutHeadAsk();
+            if (head == null || head.Count == 0)
+            {
+                return ask;
+            }
+            Dictionary<string, object> copy = new Dictionary<string, object>(head);
+            ask.PinFields = SaleEditMore.SplitExtra(kind, copy, null);
+            foreach (KeyValuePair<string, object> kv in copy)
+            {
+                TakeOutHeadField(ctx, ask, kv.Key, kv.Value);
+            }
+            if (ask.PinFields.Count > 0)
+            {
+                SalePins pre = SalePins.ForHeadEdit(ctx.Conn, kind.Name, 0, ask.PinFields, true);
+                CopyBasePinsToDom(ask, pre);
+            }
+            return ask;
+        }
+
+        static void CopyBasePinsToDom(OutHeadAsk ask, SalePins pre)
+        {
+            if (pre == null)
+            {
+                return;
+            }
+            for (int i = 0; i < pre.Items.Count; i++)
+            {
+                if (!pre.Items[i].Extra)
+                {
+                    ask.Dom[pre.Items[i].Field] = pre.Items[i].Value;
+                }
+            }
+        }
+
+        static void TakeOutHeadField(WorkContext ctx, OutHeadAsk ask, string key, object value)
+        {
+            string low = key == null ? "" : key.Trim().ToLowerInvariant();
+            if (!OutHeadAllowed(low))
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", key), "不能设置字段 " + key)
+                    .WithHint(FieldPath.WritableHint);
+            }
+            if (ask.Dom.ContainsKey(low) || ask.PinFields.ContainsKey(low))
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", key), "字段重复 " + key);
+            }
+            if (value == null || value is DBNull)
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", key), "字段 " + key + " 不能为 null");
+            }
+            string text = OutHeadCell(key, value);
+            if (ArapReq.Span(low, "cdefine", 1, 16))
+            {
+                ask.PinFields[low] = value;
+                return;
+            }
+            if (low == "ddate")
+            {
+                text = text.Trim();
+                CheckOutHeadDate(ctx, text);
+                ask.Date = text;
+            }
+            ask.Dom[low] = text;
+        }
+
+        internal static bool MetaSaleOutHead(string low)
+        {
+            string key = low == null ? "" : low.Trim().ToLowerInvariant();
+            return OutHeadAllowed(key) || SalePins.HeadEditExtra("sale_out", key);
+        }
+
+        internal static bool OutHeadAllowed(string low)
+        {
+            return low == "ddate" || low == "cmemo" || ArapReq.Span(low, "cdefine", 1, 16);
+        }
+
+        static string OutHeadCell(string key, object value)
+        {
+            string s = value as string;
+            if (s != null)
+            {
+                return s;
+            }
+            if (value is bool || !(value is IConvertible))
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", key), "字段 " + key + " 只能是字符串或数字");
+            }
+            return Convert.ToString(value, CultureInfo.InvariantCulture);
+        }
+
+        static void CheckOutHeadDate(WorkContext ctx, string text)
+        {
+            DateTime day;
+            if (!DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day))
+            {
+                throw BridgeException.BadField("head.ddate", "ddate 必须是 yyyy-MM-dd");
+            }
+            if (StockPosClearSql.Closed(ctx.Conn, ctx.Item.Acc, text))
+            {
+                throw new BridgeException(409, StockPosClear.PeriodCode, "出库日期所在月份库存已结账");
+            }
+        }
+
+        // 在同一事务里对保留下来的每张销售出库单写表头字段（DOM Update + 回读）和核对字段（cdefine1–16 / chdefine1–99 走 SalePins）。
+        static void ApplyOutHeadIn(OutPart job, List<int> kept, object co)
+        {
+            if (job.Head == null || !job.Head.Any)
+            {
+                return;
+            }
+            for (int i = 0; i < kept.Count; i++)
+            {
+                SalePins pins = job.Head.PinFields.Count > 0
+                    ? SalePins.ForHeadEdit(job.Ctx.Conn, job.Kind.Name, kept[i], job.Head.PinFields, true)
+                    : null;
+                if (job.Head.Dom.Count > 0)
+                {
+                    UpdateOutHeadOne(job, kept[i], co, pins);
+                }
+                else if (pins != null)
+                {
+                    pins.MarkDom(null, null);
+                }
+                if (pins != null)
+                {
+                    SalePins.Settle(job.Ctx.Conn, job.Ctx.Item, pins, kept[i], null);
+                }
+            }
+            if (job.Head.Dom.Count > 0)
+            {
+                job.VerifyTargetAfterHead();
+            }
+        }
+
+        static void UpdateOutHeadOne(OutPart job, int id, object co, SalePins pins)
+        {
+            if (StockPosGuard.BinnedLines(job.Ctx.Conn, job.Kind, id).Count > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "生成的销售出库单已有货位记录，生单暂不支持同时覆盖表头字段");
+            }
+            StockLoaded loaded = new StockLoaded();
+            object msg = Rows.NewDom();
+            try
+            {
+                StockDomLoad.Load(job.Ctx.Conn, job.Kind, id, loaded);
+                if (loaded.Pos == null)
+                {
+                    loaded.Pos = Rows.NewDom();
+                }
+                WriteOutHeadDom(loaded, job.Head.Dom, pins);
+                int[] refs;
+                object[] args = StockCall.UpdateArgs(job.Kind,
+                    StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, job.Ctx.Conn, msg), out refs);
+                StockCall.RunIn(job.Ctx, co, StockCall.AtFor("Update", args, refs, null));
+                RequireOutHeadFixed(job.Ctx.Conn, job.Ctx.Item, id, job.Head);
+            }
+            finally
+            {
+                ComUtil.Final(msg);
+                ComUtil.Final(loaded.Pos);
+                ComUtil.Final(loaded.Body);
+                ComUtil.Final(loaded.Head);
+            }
+        }
+
+        static void WriteOutHeadDom(StockLoaded loaded, Dictionary<string, string> fields, SalePins pins)
+        {
+            List<object> heads = DomRows.RowsOf(loaded.Head);
+            List<object> rows = DomRows.RowsOf(loaded.Body);
+            try
+            {
+                if (heads.Count == 0)
+                {
+                    throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单没有表头");
+                }
+                List<string> hSchema = DomRows.Schema(loaded.Head);
+                if (pins != null)
+                {
+                    pins.MarkDom(delegate(string name) { return MatchCol(hSchema, name) != null; }, null);
+                }
+                StockDom.SetCell(loaded.Head, heads[0], "editprop", "M", hSchema);
+                foreach (KeyValuePair<string, string> kv in fields)
+                {
+                    string col = MatchCol(hSchema, kv.Key);
+                    if (col == null)
+                    {
+                        if (pins != null && SalePins.OffDom(pins.Kind, kv.Key.ToLowerInvariant(), true, false))
+                        {
+                            continue;
+                        }
+                        throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "未知字段 " + kv.Key);
+                    }
+                    StockDom.SetCell(loaded.Head, heads[0], col, kv.Value, hSchema);
+                }
+                List<string> bSchema = DomRows.Schema(loaded.Body);
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    StockDom.SetCell(loaded.Body, rows[i], "editprop", "", bSchema);
+                }
+            }
+            finally
+            {
+                ReleaseAll(heads);
+                ReleaseAll(rows);
+            }
+        }
+
+        static string MatchCol(List<string> schema, string key)
+        {
+            for (int i = 0; schema != null && i < schema.Count; i++)
+            {
+                if (string.Equals(schema[i], key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return schema[i];
+                }
+            }
+            return null;
+        }
+
+        // 回读固定表头字段（ddate、cmemo）；cdefine1–16 与 chdefine1–99 由 SalePins.Settle 按列类型回读。
+        static void RequireOutHeadFixed(object conn, WorkItem item, int id, OutHeadAsk ask)
+        {
+            string wantDate;
+            if (ask.Dom.TryGetValue("ddate", out wantDate))
+            {
+                string gotDate = Values.Text(Rows.Scalar(conn, OutDateNowSql, new object[] { id })).Trim();
+                if (gotDate != wantDate)
+                {
+                    CoRows.Note(item, "回写核对 销售出库单日期 " + wantDate + " 实际 " + gotDate);
+                    throw new BridgeException(409, "u8_rejected", "U8 保存的销售出库单日期与请求不一致");
+                }
+            }
+            string wantMemo;
+            if (ask.Dom.TryGetValue("cmemo", out wantMemo))
+            {
+                string got = Values.Text(Rows.Scalar(conn, OutMemoNowSql, new object[] { id })).Trim();
+                if (!string.Equals(got, wantMemo.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    CoRows.Note(item, "回写核对 销售出库单 head.cmemo 应为 [" + wantMemo + "] 实际 [" + got + "]");
+                    throw new BridgeException(409, "u8_rejected", "U8 保存的销售出库单表头字段 cmemo 与请求不一致");
+                }
+            }
+        }
+    }
+}

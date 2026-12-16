@@ -128,7 +128,7 @@ class U8Call:
 
 @dataclass(frozen=True)
 class VoucherDraft:
-    """新建单据。head 是对象，lines 是 1 到 200 行。"""
+    """新建单据。head 是对象，lines 是 1 到 500 行（采购手工结算 1 到 400 行）。"""
 
     kind: str
     head: Any

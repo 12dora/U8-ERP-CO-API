@@ -54,8 +54,71 @@ def stock_pick_sql() -> str:
     return _PICK
 
 
+def stock_opening_line_sql(doc_id: int) -> str:
+    """读取期初结存单明细行：AutoID|iQuantity|iUnitCost|iPrice。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), AutoID) + N'|' + CONVERT(varchar(40), ISNULL(iQuantity, 0))"
+        " + N'|' + CONVERT(varchar(40), ISNULL(iUnitCost, 0)) + N'|' + CONVERT(varchar(40), ISNULL(iPrice, 0)) AS v\n"
+        f"FROM dbo.rdrecords34 WHERE ID = {int(doc_id)} ORDER BY AutoID;\n"
+    )
+
+
+def stock_opening_unverified_sql() -> str:
+    """挑一张未审核的期初结存单（ID|AutoID），供已月结更新拒绝测试。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), h.ID) + N'|' + CONVERT(varchar(20), b.AutoID) AS v\n"
+        "FROM dbo.rdrecord34 AS h JOIN dbo.rdrecords34 AS b ON b.ID = h.ID\n"
+        "WHERE h.cVouchType = N'34' AND ISNULL(LTRIM(RTRIM(h.cHandler)), N'') = N''\n"
+        "ORDER BY h.ID DESC;\n"
+    )
+
+
+def stock_opening_lines_sql(doc_id: int) -> str:
+    """读取期初结存单全部明细行：AutoID|cInvCode|iQuantity|iUnitCost|iPrice。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT N'ROW:' + CONVERT(varchar(20), AutoID) + N'|' + LTRIM(RTRIM(cInvCode))"
+        " + N'|' + CONVERT(varchar(40), ISNULL(iQuantity, 0))"
+        " + N'|' + CONVERT(varchar(40), ISNULL(iUnitCost, 0)) + N'|' + CONVERT(varchar(40), ISNULL(iPrice, 0)) AS v\n"
+        f"FROM dbo.rdrecords34 WHERE ID = {int(doc_id)} ORDER BY AutoID;\n"
+    )
+
+
+def stock_opening_extra_pick_sql() -> str:
+    """挑第二个普通存货、第二个非货位仓、一个批次存货，以及一个货位管理仓库与非末级货位（供增行、换仓、拒绝检查）。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT N'ROW:'\n"
+        "  + ISNULL((SELECT TOP (1) LTRIM(RTRIM(cInvCode)) FROM dbo.Inventory\n"
+        "      WHERE dEDate IS NULL AND ISNULL(bService, 0) = 0 AND ISNULL(bInvBatch, 0) = 0\n"
+        "        AND ISNULL(bInvQuality, 0) = 0 AND ISNULL(iGroupType, 0) = 0\n"
+        "        AND cInvCode > (SELECT MIN(cInvCode) FROM dbo.Inventory\n"
+        "          WHERE dEDate IS NULL AND ISNULL(bService, 0) = 0 AND ISNULL(bInvBatch, 0) = 0\n"
+        "            AND ISNULL(bInvQuality, 0) = 0 AND ISNULL(iGroupType, 0) = 0)\n"
+        "      ORDER BY cInvCode), N'')\n"
+        "  + N'|' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(cWhCode)) FROM dbo.Warehouse\n"
+        "      WHERE dWhEndDate IS NULL AND ISNULL(bWhPos, 0) = 0\n"
+        "        AND cWhCode > (SELECT MIN(cWhCode) FROM dbo.Warehouse WHERE dWhEndDate IS NULL AND ISNULL(bWhPos, 0) = 0)\n"
+        "      ORDER BY cWhCode), N'')\n"
+        "  + N'|' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(cInvCode)) FROM dbo.Inventory\n"
+        "      WHERE dEDate IS NULL AND ISNULL(bService, 0) = 0 AND ISNULL(bInvBatch, 0) = 1\n"
+        "        AND ISNULL(bInvQuality, 0) = 0 AND ISNULL(iGroupType, 0) = 0 ORDER BY cInvCode), N'')\n"
+        "  + N'|' + ISNULL((SELECT TOP (1) LTRIM(RTRIM(w.cWhCode)) + N':' + LTRIM(RTRIM(p1.cPosCode)) + N':' + ISNULL(LTRIM(RTRIM(p0.cPosCode)), N'')\n"
+        "      FROM dbo.Warehouse AS w\n"
+        "      JOIN dbo.Position AS p1 ON p1.cWhCode = w.cWhCode AND ISNULL(p1.bPosEnd, 0) = 1\n"
+        "      OUTER APPLY (SELECT TOP (1) cPosCode FROM dbo.Position WHERE cWhCode = w.cWhCode AND ISNULL(bPosEnd, 0) = 0 ORDER BY cPosCode) AS p0\n"
+        "      WHERE w.dWhEndDate IS NULL AND ISNULL(w.bWhPos, 0) = 1 ORDER BY w.cWhCode, p1.cPosCode), N'') AS v;\n"
+    )
+
+
 def stock_opening_samples() -> list[tuple[str, str]]:
     return [
         ("stock-opening-state", stock_state_sql()),
         ("stock-opening-pick", stock_pick_sql()),
+        ("stock-opening-line", stock_opening_line_sql(1)),
+        ("stock-opening-lines", stock_opening_lines_sql(1)),
+        ("stock-opening-extra-pick", stock_opening_extra_pick_sql()),
+        ("stock-opening-unverified", stock_opening_unverified_sql()),
     ]

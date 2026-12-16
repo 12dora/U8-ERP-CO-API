@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -13,8 +14,9 @@ from fastapi import FastAPI, Request
 
 from u8co_api.bridge_watch import BridgeWatch
 from u8co_api.calllog import configure_audit, install_audit
-from u8co_api.co_client import BridgeRoutes, build_bridge, build_routes
+from u8co_api.co_client import PROBE_READ_TIMEOUT, BridgeRoutes, build_bridge, build_routes
 from u8co_api.co_clock import set_zone
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX, warn_if_cap_differs
 from u8co_api.co_routes import register_co_routes
 from u8co_api.co_stats import build_recorder
 from u8co_api.config import Settings, load_settings, parse_zone
@@ -67,6 +69,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     watch = app.state.bridge_watch
     if watch is not None:
         watch.start()
+    _check_bridge_line_cap(app)
     app.state.stats.start()
     try:
         yield
@@ -74,6 +77,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if watch is not None:
             watch.stop()
         app.state.stats.stop()
+
+
+def _check_bridge_line_cap(app: FastAPI) -> None:
+    settings = app.state.settings
+    bridge = app.state.co_bridge
+    if not settings.enabled or not settings.configured or bridge is None:
+        return
+    # 守护线程探测一次桥 meta.features.max_lines，与 API 的 U8CO_MAX_LINES 不一致时记警告，不阻塞启动。
+    threading.Thread(
+        target=warn_if_cap_differs,
+        args=(bridge, VOUCHER_LINES_MAX, PROBE_READ_TIMEOUT),
+        name="u8co-line-cap-check",
+        daemon=True,
+    ).start()
 
 
 def healthz(request: Request) -> dict:

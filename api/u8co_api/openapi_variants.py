@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from u8co_api.co_fa_write import FA_CARD_EDITABLE
+
 REF = "#/components/schemas/"
 # 路径 → (区分字段, 操作, 组件名前缀)
 ROUTES = {
@@ -48,8 +50,8 @@ GENERATE_HEAD_EXTRAS = {
 # 每行只收这些键且都可省。
 MERGE_GENERATE = {"qm_product_check": (2, 20, ("source_line_id", "quantity", "fregquantity", "fconquantiy",
                                               "fdisquantity"))}
-# 档案修改只收部分字段的（co_fa_write.FA_CARD_EDITABLE：文字，不收 null，name 不能为空）。
-ARCHIVE_UPDATE_FIELDS = {"fa_card": {"name": 255, "spec": 255, "location": 50, "keeper": 20}}
+# 档案修改只收部分字段的（单属主 co_fa_write.FA_CARD_EDITABLE：文字，不收 null，name 不能为空）。
+ARCHIVE_UPDATE_FIELDS = {"fa_card": FA_CARD_EDITABLE}
 
 # API 在桥的可写名单之外另收的修改行控制键（meta 的 line_control 只列 op、line_id）：
 # 发货单 op=add 的行参照来源销售订单行（co_edit_dispatch_add.check_dispatch_adds）。

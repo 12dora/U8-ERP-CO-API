@@ -11,8 +11,103 @@ namespace U8Co
     {
         const string DigitsSql = "select cValue from AccInformation where cSysID='AA' and cName='iStrsQuanDecDgt'";
         const string InvSql = "select convert(varchar(5), isnull(bInvBatch,0)) as batch from Inventory where cInvCode=?";
+        const string DocWhSql = "select cWhCode from rdrecord34 where ID=?";
         // rdrecords34.iQuantity 存 6 位小数；账套设置读不到或超出时按 6。
         const int DigitsMax = 6;
+
+        // 修改（StockOpening.Run）：拒绝换仓库（实测 U8 Update 换期初结存单仓库会抛 ADO BOF/EOF 错误），
+        // 对 op=add 的行跑与新增同一套查库校验（数量小数位、存货与批次管理、仓库与货位），
+        // 对 op=update 送了数量的行同样校验小数位。
+        internal static void CheckUpdate(object conn, int id, Dictionary<string, object> head, object[] lines)
+        {
+            string wh = ResolveUpdateWh(conn, id, head);
+            if (lines == null || lines.Length == 0)
+            {
+                return;
+            }
+            int digits = Digits(conn);
+            Dictionary<string, bool> batch = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                CheckUpdateLine(conn, batch, wh, digits, lines[i] as Dictionary<string, object>, FieldPath.Item("lines", i));
+            }
+        }
+
+        static string ResolveUpdateWh(object conn, int id, Dictionary<string, object> head)
+        {
+            string docWh = Values.Text(Rows.Scalar(conn, DocWhSql, new object[] { id })).Trim();
+            string sentWh = CoRows.Col(head, "cwhcode");
+            if (sentWh.Length > 0 && docWh.Length > 0 && !string.Equals(sentWh, docWh, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BridgeException(409, "state_mismatch", "期初结存单修改不能更换仓库，请删除后按新仓库重新录入");
+            }
+            return docWh.Length > 0 ? docWh : sentWh;
+        }
+
+        static void CheckUpdateLine(object conn, Dictionary<string, bool> batch, string wh, int digits,
+            Dictionary<string, object> line, string at)
+        {
+            if (line == null)
+            {
+                return;
+            }
+            string op = CoRows.Col(line, "op");
+            if (op == "add")
+            {
+                CheckUpdateAdd(conn, batch, wh, digits, line, at);
+            }
+            else if (op == "update" && StockPurIn.Sent(line, "iquantity"))
+            {
+                CheckUpdateQty(line, digits, at);
+            }
+        }
+
+        static void CheckUpdateAdd(object conn, Dictionary<string, bool> batch, string wh, int digits,
+            Dictionary<string, object> line, string at)
+        {
+            OpeningEntry e = new OpeningEntry();
+            e.Wh = CoRows.Col(line, "cwhcode");
+            if (e.Wh.Length == 0)
+            {
+                e.Wh = wh;
+            }
+            e.Inv = CoRows.Col(line, "cinvcode");
+            if (e.Inv.Length == 0)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "cinvcode"), "表体行缺少存货");
+            }
+            decimal qty;
+            if (!StockUnits.Dec(CoRows.Col(line, "iquantity"), out qty) || qty <= 0m)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "iquantity"), "数量必须大于 0");
+            }
+            e.Qty = qty;
+            string lot = CoRows.Col(line, "cbatch");
+            if (lot.Length > 0)
+            {
+                e.Tags["cbatch"] = lot;
+            }
+            string pos = CoRows.Col(line, "cposition");
+            if (pos.Length > 0)
+            {
+                e.Tags["cposition"] = pos;
+            }
+            CheckDigits(e, digits, at);
+            CheckBatch(conn, batch, e, at);
+            CheckPosition(conn, e, at);
+        }
+
+        static void CheckUpdateQty(Dictionary<string, object> line, int digits, string at)
+        {
+            decimal qty;
+            if (!StockUnits.Dec(CoRows.Col(line, "iquantity"), out qty) || qty <= 0m)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "iquantity"), "数量必须大于 0");
+            }
+            OpeningEntry e = new OpeningEntry();
+            e.Qty = qty;
+            CheckDigits(e, digits, at);
+        }
 
         // 返回数量小数位（回读核对时按它舍入比较）。
         internal static int Run(object conn, List<OpeningEntry> entries)

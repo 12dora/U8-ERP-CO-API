@@ -6,7 +6,7 @@ namespace U8Co
 {
     // 采购发票参照采购入库生单的登录前校验。字段名不分大小写。
     // 表头只收 cPBVCode（税务发票号，必填）、cPBVBillType（01 专用 / 02 普通，缺省 01）、dPBVDate、cPBVMemo；
-    // 表体 1 到 200 行，只收 source_line_id（rdrecords01.AutoID）和 quantity。
+    // 表体 1 到 LineCap.MaxLines 行，只收 source_line_id（rdrecords01.AutoID）和 quantity（可选单价 / 税率覆盖）。
     internal static class PuInvReq
     {
         static readonly string[] HeadKeys = new string[] { "cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo" };
@@ -67,16 +67,16 @@ namespace U8Co
 
         static void CheckLines(object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)
             {
                 try
                 {
-                    Dictionary<string, object> line = LineOf(lines[i]);
+                    Dictionary<string, object> line = PricedLineOf(lines[i]);
                     if (!seen.Add(MfgReq.LineId(line)))
                     {
                         throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
@@ -92,6 +92,19 @@ namespace U8Co
 
         internal static Dictionary<string, object> LineOf(object raw)
         {
+            return LineOf(raw, false);
+        }
+
+        // 到货单、采购发票生单表体行：在 source_line_id、quantity 之外另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）。
+        internal static Dictionary<string, object> PricedLineOf(object raw)
+        {
+            Dictionary<string, object> line = LineOf(raw, true);
+            PuPriceOverride.Check(line, false);
+            return line;
+        }
+
+        static Dictionary<string, object> LineOf(object raw, bool priced)
+        {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
             {
@@ -100,10 +113,11 @@ namespace U8Co
             foreach (string key in line.Keys)
             {
                 string low = key == null ? "" : key.ToLowerInvariant();
-                if (low != "source_line_id" && low != "quantity")
+                if (low == "source_line_id" || low == "quantity" || (priced && PuPriceOverride.IsKey(low, false)))
                 {
-                    throw BridgeException.BadField(FieldPath.Join("lines", key), "不能设置字段 " + key);
+                    continue;
                 }
+                throw BridgeException.BadField(FieldPath.Join("lines", key), "不能设置字段 " + key);
             }
             return line;
         }

@@ -128,7 +128,7 @@ type: ar_receipt, ap_payment, ar_refund, ap_refund
 
 - 录入规则见 [上表](#entry-rules)；通用请求形态、幂等和预演见 [新增](../../guide/vouchers.md#create)、[幂等键](../../guide/writes.md#idempotency)、[预演](../../guide/writes.md#dry-run)。
 - 新单据保持未审核，用[审核](#verify)生效。响应可能不带 `state`。
-- 表体最多 200 行。
+- 表体行数上限随桥 `maxLines`（缺省 500）。
 
 ## 修改 {#update}
 
@@ -139,7 +139,7 @@ POST vouchers/update
 type: ar_receipt, ap_payment, ar_refund, ap_refund
 ```
 
-可写字段是新增字段去掉 `cDwCode`、`cexch_name`、`iExchRate`（往来单位、币种、汇率不可改）。以收款单为例：
+可写字段与新增字段相同（含往来单位 `cDwCode`、币种 `cexch_name`、汇率 `iExchRate` 及开户行、合同、订单、阶段编码等扩展字段；改表头 `cDwCode` 时接口同步更新未显式指定 `cCusVen` 的表体行，换币种或汇率时重算未显式给金额的保留行）。以收款单为例：
 
 <!-- fields update ar_receipt -->
 
@@ -157,7 +157,7 @@ type: ar_receipt, ap_payment, ar_refund, ap_refund
 - 拒绝条件同[删除](#delete)。行的增删改见 [行操作](../../guide/vouchers.md#lines)，金额可增可减；表头合计和未核销金额由接口重算。
 - `cdigest`、`cmemo`、`cdefine*` 传空串 `""` 为清空；传 `null` 被拒绝（API 层 422，直接调桥 400）。金额、日期、编码传空值忽略。
 - 改到别的月份时，接口同时改表头会计期间 `iPeriod`。
-- 提交前核对仍没有往来明细、表头金额等于表体合计。
+- 提交前核对仍没有往来明细、表头金额等于表体合计，以及往来单位（含全部表体行 `cCusVen`）、币种和汇率已按请求落库。
 
 ## 删除 {#delete}
 
@@ -209,7 +209,7 @@ action: verify, unverify
 `ar_refund`、`ap_refund` 的读取、列表、新增、修改、删除、审核、弃审同收款单、付款单，字段、行数、`iType`（0 应收付款、1 预收付款）也相同。
 
 - 金额填正数；审核时 U8 在往来明细里记负数。
-- 不能核销（[`arap/writeoff`](writeoff.md#writeoff) 400「receipt.type 只能是 ar_receipt 或 ap_payment」），不能用于票据和坏账，请在 U8 客户端处理。
+- 可作核销（[`arap/writeoff`](writeoff.md#writeoff) 与 [`arap/writeoff/auto`](writeoff.md#auto)）的收付款单侧核销红字发票或红字应收应付单；不能用于票据、转账、并账和坏账，请在 U8 客户端处理。
 - 可以制单（往来红字、结算正数同在一方），见 [制单](voucher.md#voucher)；取消制单见 [取消制单](voucher.md#voucher-delete)。
 - 功能权限同孪生类型：供应商退款同付款单，客户退款同收款单。写入策略的金额上限对退款单生效。
 - 条码前缀：供应商退款 `||ap48|`，客户退款 `||ar49|`。

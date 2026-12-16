@@ -74,6 +74,8 @@ archive: fa_card, equipment
 | `net_value`、`net_salvage` | 净值（= 原值 − 累计折旧 − 减值准备）、净残值 |
 | `disposed`、`disposed_date`、`disposal_code`、`disposal_way` | 已减少、减少日期、减少方式 |
 | `keeper`、`location` | 保管人、存放地点 |
+| `series_num`、`commodity_code`、`vendor_code`、`pur_date` | 序列号、商品编码、供应商编码、采购日期 |
+| `build_area`、`build_num`、`machin_num`、`machin_w` | 建筑面积、间（座）数、电机数量、电机功率 |
 | `depts` | 使用部门 `[{"code", "name", "ratio"}]`，单部门卡片 `ratio` 是 1 |
 
 - `list` 按卡片编号排序，缺省只列在役卡片，`include_disposed: true` 连已减少的一起列；`type_code`（1 到 20 个字符）按类别编码前缀匹配，含下级类别；`dept_code`（1 到 12 个字符）是使用部门之一；`name_like` 按资产名称匹配。`get` 对已减少的卡片照常返回（`disposed` 为 `true`）。
@@ -145,7 +147,7 @@ archive: fa_card
 
 ### 修改 {#fa-card-update}
 
-修改卡片的名称、规格型号、存放地点、保管人。
+修改卡片的 12 项可直改字段（对应 U8 `fa_Items.bEdit=1`）。
 
 ```op
 POST archives/update
@@ -154,25 +156,34 @@ archive: fa_card
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "archive": "fa_card", "code": "000001",
- "fields": {"location": "示例车间二"}, "expect": {"location": "示例车间"}}
+ "fields": {"location": "示例车间二", "build_area": "1234.5678"}, "expect": {"location": "示例车间"}}
 ```
 
 ```json 响应
 {"ok": true, "archive": "fa_card", "code": "000001",
- "fields": {"location": "示例车间二"}, "previous": {"location": "示例车间"}}
+ "fields": {"location": "示例车间二", "build_area": "1234.5678"}, "previous": {"location": "示例车间", "build_area": ""}}
 ```
 
-- `code` 是卡片编号。`fields` 只收下表的四个字段，值去首尾空白、不含换行和制表符；其他字段（`original_value`、`status_code`、`depreciation_method_code`、`dept_code` 等）400「固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（`fa/changes/create`）」，字段路径是 `fields.<名>`。
+- `code` 是卡片编号。`fields` 只收下表 12 个字段；其他字段（`original_value`、`status_code`、`depreciation_method_code`、`dept_code` 等）400「固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（`fa/changes/create`）」，字段路径是 `fields.<名>`。
 
-| 字段 | 最长 | 空串 |
+| 字段 | 类型与限制 | 空串 |
 | --- | --- | --- |
-| `name` | 255 | 不允许 |
-| `spec` | 255 | 清空 |
-| `location` | 50 | 清空 |
-| `keeper` | 20 | 清空 |
-- `expect`（可选，建议带）：键必须是 `fields` 里的字段，值是修改前的值（当前为空写空串）。卡片表没有行版本，这是并发修改的核对依据；与当前值不符 409 `state_mismatch`，`error.detail.current` 给当前值。
+| `name` | 文本，最长 255 | 不允许 |
+| `spec` | 文本，最长 255 | 清空 |
+| `location` | 文本，最长 50 | 清空 |
+| `keeper` | 文本，最长 20；非空时须是人员档案里的编码或姓名 | 清空 |
+| `series_num` | 文本，最长 60（序列号） | 清空 |
+| `commodity_code` | 文本，最长 20（商品编码） | 清空 |
+| `vendor_code` | 编码，最长 20（供应商编码；非空时须存在于 `Vendor`） | 清空 |
+| `pur_date` | 日期 `yyyy-MM-dd`（采购日期，年份不早于 1900） | 清空 |
+| `build_area` | 非负小数，最多 6 位小数，不大于 `1e12`（建筑面积，按十进制数值比较） | 清空 |
+| `build_num` | 非负整数，最多 9 位（间（座）数，`fa_Cards.lBuildNum` 为 `int`） | 清空 |
+| `machin_num` | 非负整数，最多 5 位（电机数量，`fa_Cards.lMachinNum` 为 `int`） | 清空 |
+| `machin_w` | 非负小数，最多 6 位小数，不大于 `1e12`（电机功率，按十进制数值比较） | 清空 |
+
+- `expect`（可选，建议带）：键必须是 `fields` 里的字段，值是修改前的值（当前为空写空串；数值字段按十进制数值比较，不受 SQL `float` 6 位有效数字格式化影响）。卡片表没有行版本，这是并发修改的核对依据；与当前值不符 409 `state_mismatch`，`error.detail.current` 给当前值。
 - 响应的 `fields` 是写入后的值，`previous` 是修改前的值（空值是空串），把 `previous` 原样作为下一次 `update` 的 `fields` 即可撤销。值没有变化时不写库，照常 200。
-- 拒绝：404 卡片不存在；403 没有 `FA1505` 或没有卡片使用部门的数据权限；409 `state_mismatch`（卡片已减少、各版本的这几个字段不一致、U8 里有人正在编辑该卡片、`expect` 不符）；409 `period_closed` 固定资产当前期间已结账；400 保管人不为空时必须是人员档案里的人员编码或姓名。登录日期不必在固定资产当前期间内。
+- 拒绝：404 卡片不存在；403 没有 `FA1505` 或没有卡片使用部门的数据权限；409 `state_mismatch`（卡片已减少、各版本的这几个字段不一致、U8 里有人正在编辑该卡片、`expect` 不符）；409 `period_closed` 固定资产当前期间已结账；400 字段格式 / 范围不符，或保管人 / 供应商不存在。登录日期不必在固定资产当前期间内。
 - 不新增版本、不产生变动单，卡片的全部版本行一起改（变动单、盘点单、年终备份里的历史快照不改）。保管人按调用方给的文字原样写（U8 里存人员编码还是姓名未能确认）。设备台账有自己的一份名称、地点，U8 不与卡片同步，桥也不改。
 
 ### 撤销本期新增 {#fa-card-delete}

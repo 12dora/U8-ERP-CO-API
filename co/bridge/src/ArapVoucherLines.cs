@@ -105,6 +105,7 @@ namespace U8Co
             try
             {
                 Dictionary<string, object> acct = Account(conn, year, part.Account, cache);
+                Currency(acct, part, line);
                 Aux(conn, flag, acct, part.Ctx, line);
                 return acct;
             }
@@ -112,6 +113,27 @@ namespace U8Co
             {
                 throw ArapVoucherIncome.Named(part, ex);
             }
+        }
+
+        // 外币科目按单据外币和汇率写原币金额；本币科目只写本币（同 U8 外币单据制单）。
+        static void Currency(Dictionary<string, object> acct, VoucherPart part, GlLine line)
+        {
+            string acctCur = GlSql.Col(acct, "cexch_name").Trim();
+            if (acctCur.Length == 0)
+            {
+                return;
+            }
+            if (part.Currency.Length == 0 || !acctCur.Equals(part.Currency, StringComparison.OrdinalIgnoreCase))
+            {
+                throw ArapVoucherDoc.Refuse("科目 " + line.Account + " 核算外币 " + acctCur + "，与单据币种不符");
+            }
+            if (part.Rate <= 0)
+            {
+                throw ArapVoucherDoc.Refuse("科目 " + line.Account + " 核算外币，但单据汇率为 0");
+            }
+            line.Currency = acctCur;
+            line.Rate = part.Rate;
+            line.Fc = part.Fc;
         }
 
         internal static GlLine NewLine(VoucherPart part)
@@ -159,10 +181,6 @@ namespace U8Co
             if (GlSql.Bit(acct, "bclose"))
             {
                 throw ArapVoucherDoc.Refuse(name + " 已封存");
-            }
-            if (GlSql.Col(acct, "cexch_name").Length > 0)
-            {
-                throw ArapVoucherDoc.Refuse(name + " 核算外币，外币制单暂不支持");
             }
             cache[code] = acct;
             return acct;

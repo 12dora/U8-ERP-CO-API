@@ -21,13 +21,17 @@ namespace U8Co
         public string VType;
         public string Date;
         public decimal Amount;
-        // 整张单据的未核销余额（各行之和）。
+        // 退款单核销红字单据（ar_refund / ap_refund）：往来明细余额为负，核销后取相反数按正数核对。
+        public bool Refund;
+        // 整张单据的未核销余额（各行之和；退款核销时为红字余额的相反数）。
         public decimal Before;
         // 核销前各行余额（iBVid → 余额，含为 0 的行）；Applied 是 Save 之后在事务里算出的每行核销额。
         public SortedDictionary<int, decimal> LineBefore;
         public SortedDictionary<int, decimal> Applied;
         // 表头（数据权限按它的往来单位、部门、业务员）。
         public Dictionary<string, object> Head;
+        // 账套 iHxRule != 0 时供核销报文写入的规则字段（部门、业务员、合同、订单、项目、发货单）。
+        public Dictionary<string, string> RuleFields;
     }
 
     // 过了闸门的核销计划：收付款单一行 + 若干目标。Head 是收付款单表头（数据权限按它）。
@@ -37,6 +41,7 @@ namespace U8Co
         public int ReceiptId;
         public string ReceiptKind;
         public string ReceiptType;
+        public bool Refund;
         public string ReceiptCode;
         public string ReceiptDate;
         public string Dw;
@@ -52,6 +57,8 @@ namespace U8Co
         public int LineMax;
         public decimal Sum;
         public string CancelNo;
+        public int RuleMask;
+        public Dictionary<string, string> RuleFields;
         public Dictionary<string, object> Head;
         public List<WriteoffTarget> Targets;
 
@@ -73,6 +80,11 @@ namespace U8Co
             string local = WriteoffSql.LocalCurrency(conn);
             WriteoffPlan plan = Receipt(conn, ask, day, local);
             plan.LineMode = WriteoffSql.LineMode(conn, plan.Flag);
+            plan.RuleMask = AutoWriteoffSql.RuleMask(conn, plan.Flag);
+            if (plan.RuleMask != 0)
+            {
+                plan.RuleFields = WriteoffSql.ReceiptRuleFields(conn, plan.ReceiptId, plan.Line);
+            }
             // 同一张单据的各项归成一个目标；vouch 怎么拆见 ArapWriteoffMerge.Shape。
             foreach (WriteoffDocAsk doc in ArapWriteoffMerge.Merge(ask.Items))
             {
@@ -124,10 +136,10 @@ namespace U8Co
         static WriteoffPlan Receipt(object conn, WriteoffAsk ask, DateTime day, string local)
         {
             Dictionary<string, object> head = WriteoffSql.Receipt(conn, ask.ReceiptId);
-            string vtype = ask.Flag == "AP" ? "49" : "48";
+            string vtype = ArapWriteoffReq.ReceiptVouchType(ask.ReceiptKind);
             if (head == null || CoRows.Col(head, "flag") != ask.Flag || CoRows.Col(head, "vtype") != vtype)
             {
-                throw new BridgeException(404, "not_found", (ask.Flag == "AP" ? "付款单" : "收款单") + "不存在");
+                throw new BridgeException(404, "not_found", ArapWriteoffReq.ReceiptTitle(ask.ReceiptKind) + "不存在");
             }
             WriteoffPlan plan = new WriteoffPlan();
             plan.Flag = ask.Flag;
@@ -135,6 +147,7 @@ namespace U8Co
             plan.ReceiptId = ask.ReceiptId;
             plan.ReceiptKind = ask.ReceiptKind;
             plan.ReceiptType = vtype;
+            plan.Refund = ArapWriteoffReq.IsRefund(ask.ReceiptKind);
             plan.ReceiptCode = CoRows.Col(head, "code");
             plan.ReceiptDate = CoRows.Col(head, "vdate");
             plan.Dw = CoRows.Col(head, "cDwCode");
@@ -145,6 +158,10 @@ namespace U8Co
                 throw State("收付款单未审核");
             }
             Usable(head, "收付款单");
+            if (WriteoffSql.ReceiptOtherPartner(conn, plan.Flag, plan.ReceiptType, plan.ReceiptCode, plan.Dw) != null)
+            {
+                throw State("收付款单 " + plan.ReceiptCode + " 的往来明细余额不在表头往来单位名下，可能已做并账，请在 U8 客户端核销");
+            }
             plan.Rate = ReceiptRate(head, plan.Currency, local);
             NotBefore(plan.ReceiptDate, day, "收付款单");
             PickLine(conn, plan, ask.ReceiptLine);
@@ -196,6 +213,7 @@ namespace U8Co
             t.Kind = kind;
             t.Id = item.Id;
             t.Amount = item.Amount;
+            t.Refund = plan.Refund;
             t.Code = CoRows.Col(head, "code");
             t.VType = vtype;
             t.Date = CoRows.Col(head, "vdate");
@@ -219,7 +237,32 @@ namespace U8Co
                 throw State(kind.Title + " " + t.Code + " 的核销金额超过未核销余额 " + Money(t.Before));
             }
             ArapWriteoffMerge.Shape(t, item, plan.LineMode);
+            if (plan.RuleMask != 0)
+            {
+                t.RuleFields = CheckRuleMatch(conn, plan, t);
+            }
             return t;
+        }
+
+        // iHxRule != 0 时：多行单据在启用规则位上各行值不同则拒绝；与收付款单行的掩码键不一致则 409 拒绝。
+        static Dictionary<string, string> CheckRuleMatch(object conn, WriteoffPlan plan, WriteoffTarget t)
+        {
+            List<Dictionary<string, string>> rows = WriteoffSql.TargetRuleRows(conn, plan.Flag, t.VType, t.Code, plan.Dw);
+            Dictionary<string, string> first = rows.Count > 0 ? rows[0] : new Dictionary<string, string>(StringComparer.Ordinal);
+            string targetKey = ArapAutoWriteoffPlan.RuleKey(first, plan.RuleMask);
+            for (int i = 1; i < rows.Count; i++)
+            {
+                if (ArapAutoWriteoffPlan.RuleKey(rows[i], plan.RuleMask) != targetKey)
+                {
+                    throw State(t.Kind.Title + " " + t.Code + " 各行的核销规则字段不一致，不能按当前核销规则核销");
+                }
+            }
+            string receiptKey = ArapAutoWriteoffPlan.RuleKey(plan.RuleFields, plan.RuleMask);
+            if (receiptKey != targetKey)
+            {
+                throw State(t.Kind.Title + " " + t.Code + " 的核销规则字段与收付款单不一致");
+            }
+            return first;
         }
 
         // 余额按整张单据：各行余额之和（应收单、应付单只有整单 0 一行）。发票给了 line_id 要属于本单，否则 400；
@@ -233,12 +276,27 @@ namespace U8Co
                     throw new BridgeException(400, "bad_request", "明细行不存在");
                 }
             }
-            t.LineBefore = WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw);
+            t.LineBefore = Signed(WriteoffSql.LineBalances(conn, plan.Flag, t.VType, t.Code, plan.Dw), plan.Refund);
             t.Before = ArapWriteoffMerge.Total(t.LineBefore);
-            if (t.Kind.LineSql != null && ArapWriteoffMerge.FirstOpen(t.LineBefore) == 0)
+            if (t.Before <= 0m || (t.Kind.LineSql != null && ArapWriteoffMerge.FirstOpen(t.LineBefore) == 0))
             {
                 throw State(t.Kind.Title + " " + t.Code + " 没有未核销余额");
             }
+        }
+
+        // 退款单核销红字单据时把负的往来余额取反，后续全按正数算和核对。
+        internal static SortedDictionary<int, decimal> Signed(SortedDictionary<int, decimal> raw, bool refund)
+        {
+            if (!refund)
+            {
+                return raw;
+            }
+            SortedDictionary<int, decimal> flipped = new SortedDictionary<int, decimal>();
+            foreach (KeyValuePair<int, decimal> kv in raw)
+            {
+                flipped[kv.Key] = -kv.Value;
+            }
+            return flipped;
         }
 
         // 币种：表头为空按本位币。

@@ -18,10 +18,11 @@ from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
 from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
 from u8co_api.config import allow_mixed_return_invoices
-from u8co_api.co_gen_sale_out import check_sale_out
+from u8co_api.co_gen_sale_out import check_sale_out, check_sale_out_head
 from u8co_api.co_gen_sale_return import check_apply_update
 from u8co_api.co_gen_mo import check_mo_gen
 from u8co_api.co_gen_transfer import check_transfer_gen
+from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 from u8co_api.co_models_mo import CoMoCreatedLine
 from u8co_api.co_models_bom import CoBomComponent, check_bom_update
@@ -31,7 +32,6 @@ from u8co_api.co_models_dry import PARITY_WARNINGS_HELP, DryRunFlag, ParityWarni
 from u8co_api import co_models_edit_help as text
 from u8co_api.co_models_mo_update import check_mo_update
 from u8co_api.co_models_wf import CoLoadState
-from u8co_api.co_models_stock_opening import refuse_no_update
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_edit_pins import check_update_pins
@@ -40,26 +40,24 @@ from u8co_api.co_stmisc import check_stmisc_lines
 
 _OUT = ConfigDict(extra="ignore")
 _ID_MAX = 2147483647
-# 期初结存单（stock_opening）不能修改（U8 的期初单一张一行），API 层直接 400，与桥同文（refuse_no_update）。
-# 生单来的单据（不能新增行，数量只能减少）和应收应付（手工单，可增删行）。只改未审核的单据，见 docs/guide/vouchers.md#update。
-# 销售出库单不在这里拒绝新增行——来源库存的（未启用销售管理的账套）可增删行，来源发货单的由桥拒绝。
-# 发货单可以新增参照来源销售订单的行（co_edit_dispatch_add.check_dispatch_adds），不在这里。
-_NO_ADD = tuple("sale_return sale_invoice product_in material_out arrival purchase_return purchase_invoice".split())
-_NO_ADD += ("arrival_reject",)
+# 生单来的单据中，仅 _NO_ADD 名单不能新增行；只改未审核的单据，见 docs/guide/vouchers.md#update。
+# 销售出库单、材料出库单不在这里拒绝新增行——来源库存的可增删行，有来源的由桥按来源决定。
+# 发货单、退货单、销售发票（co_edit_dispatch_add.check_dispatch_adds）及到货单、采购退货单、采购发票、采购入库单可新增参照同一来源的行，不在这里。
+_NO_ADD = ("product_in", "arrival_reject")
 _SKIP_ADD = frozenset({"op"})
 _SKIP_GEN = frozenset({"source_line_id", "quantity"})
 UpdateType = Literal[
     "sale_order", "purchase_order", "other_in", "other_out", "transfer", "purchase_in", "purchase_requisition",
     "dispatch", "sale_return", "sale_invoice", "sale_out", "product_in", "material_out", "arrival",
-    # 到货拒收单（arrival_reject）同采购退货单：数量只能减少
+    # 到货拒收单（arrival_reject）：不能新增行，数量只能减少
     "purchase_return", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "arrival_reject",
     # 供应商退款、客户退款（同收付款单，ArapEdit）；物料清单
     "ap_refund", "ar_refund", "bom",
     # 生产订单（U8API MOrderUpdate）
     "production_order",
-    # 形态转换单、调拨申请单（盘点单不开修改）；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）；
+    # 形态转换单、调拨申请单、盘点单、期初结存单；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）；
     # 组装单、拆卸单（同形态转换单，改完按整单复核套件 / 散件）
-    "shape_change", "transfer_request", "position_adjust", "sale_return_apply", "assembly", "disassembly",
+    "shape_change", "transfer_request", "stock_check", "stock_opening", "position_adjust", "sale_return_apply", "assembly", "disassembly",
     # 领料申请单（未审核、未关闭、没有材料出库）；销售报价单（未审核，行可增删改）
     "material_app", "sale_quote",
     # 检验单、其他报检单（QmEdit，只收 head）
@@ -68,8 +66,9 @@ UpdateType = Literal[
     "qm_incoming_reject", "qm_product_reject",
 ]
 CloseType = Literal[
-    # 到货单走 PuArrClose
-    "sale_order", "purchase_order", "purchase_requisition", "production_order", "arrival",
+    "sale_order", "dispatch", "sale_return", "sale_quote",
+    "purchase_order", "arrival", "purchase_return", "purchase_requisition",
+    "material_app", "transfer_request", "production_order",
 ]
 GenerateType = Literal[
     "dispatch", "sale_out", "purchase_in", "sale_invoice",
@@ -177,12 +176,6 @@ def _need_lines(lines: list[dict[str, Cell]] | None, kind: str, signed: bool = F
         _gen_row(row, kind, seen, signed=signed)
 
 
-def _refuse_out_head(head: dict[str, Cell] | None) -> None:
-    if not head:
-        return
-    raise ValueError("不能设置字段 " + next(iter(head)))
-
-
 class CoEditBaseIn(CoAuth):
     """修改与变更（co_models_change）共用的请求体；销售出库单复合修改的 dispatch、reverify 只在修改（CoUpdateIn）里。"""
 
@@ -194,15 +187,10 @@ class CoEditBaseIn(CoAuth):
     )
     lines: list[dict[str, LineCell]] | None = Field(
         None,
-        max_length=200,
+        max_length=VOUCHER_LINES_MAX,
         description=text.UPDATE_LINES_HELP,
     )
     dry_run: DryRunFlag = False
-
-    @model_validator(mode="before")
-    @classmethod
-    def _updatable(cls, data: object) -> object:
-        return refuse_no_update(data)
 
     @model_validator(mode="after")
     def _checked(self) -> CoEditBaseIn:
@@ -248,8 +236,8 @@ class CoCloseIn(CoAuth):
     line_ids: list[LineId] | None = Field(
         None,
         min_length=1,
-        max_length=200,
-        description="明细主键，1 到 200 个不重复的整数。省略则处理整张单据。不能传 null",
+        max_length=VOUCHER_LINES_MAX,
+        description=f"明细主键，1 到 {VOUCHER_LINES_MAX} 个不重复的整数。省略则处理整张单据。不能传 null",
     )
     dry_run: DryRunFlag = False
 
@@ -271,9 +259,9 @@ class CoCloseIn(CoAuth):
 
     @model_validator(mode="after")
     def _whole_only(self) -> CoCloseIn:
-        # 请购单只做整单关闭或打开（CloseApp / OpenApp）。
-        if self.type == "purchase_requisition" and self.line_ids is not None:
-            raise ValueError("请购单只支持整单关闭或打开")
+        # 销售报价单表体无关闭列，调拨申请单 USERPCO 不支持按行关闭。
+        if self.type in ("sale_quote", "transfer_request") and self.line_ids is not None:
+            raise ValueError("该单据类型只支持整单关闭或打开")
         return self
 
 
@@ -300,11 +288,11 @@ class CoGenerateIn(CoAuth):
     )
     lines: list[dict[str, Cell]] | None = Field(
         None,
-        max_length=200,
+        max_length=VOUCHER_LINES_MAX,
         description=text.GENERATE_LINES_HELP,
     )
     sources: list[CoInvSource] | None = Field(
-        None, min_length=1, max_length=200, description=text.GENERATE_SOURCES_HELP
+        None, min_length=1, max_length=SOURCES_MAX, description=text.GENERATE_SOURCES_HELP
     )
     source_ids: list[int] | None = Field(None, min_length=2, max_length=20, description=text.GENERATE_SOURCE_IDS_HELP)
     merge_rules: list[str | int] | None = Field(
@@ -346,7 +334,7 @@ class CoGenerateIn(CoAuth):
             check_settle_gen(self.head, self.lines, self.year, self.date)  # 采购结算参照采购发票（co_gen_pu_settle）
             return self
         if self.type == "sale_out":
-            _refuse_out_head(self.head)
+            check_sale_out_head(self.head)
             if self.lines is not None:
                 check_sale_out(self.lines)  # 另收 cbatch、cposition，可按批号 / 货位拆行（co_gen_sale_out）
             return self
@@ -419,6 +407,10 @@ class CoGenerateOut(CoEditOut):
     )
     warnings: list[str] | None = Field(
         None, description="生产订单：有行没有展开子件时的提示。没有则省略"
+    )
+    skipped_extras: list[dict[str, object]] | None = Field(
+        None,
+        description="销售出库生单复制来源发货行扩展自定义项时，因目标列类型或长度不兼容而跳过的项（[{source_line_id, line_id, column, reason}]）。没有则省略",
     )
 
 

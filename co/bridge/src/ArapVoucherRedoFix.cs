@@ -55,12 +55,12 @@ namespace U8Co
                 throw ArapVoucherDoc.Refuse("上次凭证重做没有完成（凭证的来源列待补回），但" + ex.Message + "，请在 U8 客户端核对该凭证");
             }
             work.Date = head.Date;
-            List<int> ids = ArapVoucherRedoCheck.InvoiceIds(conn, work.Ask.PzId);
+            List<int> ids = ArapVoucherRedoCheck.SourceIds(conn, work.Ask.Kind, work.Ask.PzId);
             VoucherAsk ask = ArapVoucherRedoReq.ToAsk(work.Ask, ids, work.Key.Sign, work.Date);
             work.Docs = new List<VoucherDoc>();
             foreach (int id in ids)
             {
-                work.Docs.Add(ArapVoucherDoc.Read(conn, ask, id));
+                work.Docs.Add(ArapVoucherDoc.Read(conn, ask, work.Ask.Kind, id));
             }
             VoucherPlan shell = ArapVoucherRedoNorm.Apply(conn, ctx.Item.Acc, work);
             string problem = ArapVoucherRedoNorm.Problem(conn, shell, ctx.Item.Acc);

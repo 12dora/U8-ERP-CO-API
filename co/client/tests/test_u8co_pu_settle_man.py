@@ -38,9 +38,10 @@ class PuSettleManTests(unittest.TestCase):
         self.assertEqual(len(_create_rows(_KIND, many)), 400)
         with self.assertRaises(ValueError):
             _create_rows(_KIND, many + [{"in_line_id": 401, "quantity": 1}])
+        # 其余类型客户端不做硬编码行数上限（由桥按 maxLines 判定），仅要求非空。
+        self.assertEqual(len(_create_rows("other_in", many)), 400)
         with self.assertRaises(ValueError):
-            _create_rows("other_in", many[:201])
-        self.assertEqual(len(_create_rows("other_in", many[:200])), 200)
+            _create_rows("other_in", [])
 
 
 if __name__ == "__main__":

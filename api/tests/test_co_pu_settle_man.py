@@ -41,9 +41,11 @@ def test_up_to_400_lines_for_settle_only() -> None:
     assert _client(fake).post(_CREATE, json=_body(many)).status_code == 200
     too_many = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 402)]
     assert _client(fake).post(_CREATE, json=_body(too_many)).status_code == 400
-    other = _auth(type="other_in", head={"cwhcode": "01"}, lines=[{"cinvcode": "A", "iquantity": 1}] * 201)
-    assert _client(fake).post(_CREATE, json=other).status_code == 400
-    assert len(fake.calls) == 1
+    other_ok = _auth(type="other_in", head={"cwhcode": "01"}, lines=[{"cinvcode": "A", "iquantity": 1}] * 500)
+    assert _client(fake).post(_CREATE, json=other_ok).status_code == 200
+    other_over = _auth(type="other_in", head={"cwhcode": "01"}, lines=[{"cinvcode": "A", "iquantity": 1}] * 501)
+    assert _client(fake).post(_CREATE, json=other_over).status_code == 400
+    assert len(fake.calls) == 2
 
 
 _REJECTS = (

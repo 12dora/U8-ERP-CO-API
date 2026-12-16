@@ -94,9 +94,9 @@ namespace U8Co
 
         static List<RedIn> LoadRetLines(object conn, int retId, object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体须为 1 到 200 行");
+                throw new BridgeException(400, "bad_request", LineCap.BodyRange(1));
             }
             HashSet<int> seen = new HashSet<int>();
             List<RedIn> list = new List<RedIn>();
@@ -120,6 +120,7 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "表体行不是对象");
             }
             CheckKeys(line, false);
+            PuPriceOverride.Check(line, true);
             RedIn item = new RedIn();
             item.LineId = AsId(Raw(line, "source_line_id"));
             if (item.LineId <= 0)
@@ -141,6 +142,7 @@ namespace U8Co
             item.Batch = Or(Text(line, "cbatch"), CoRows.Col(item.Src, "SrcBatch"));
             item.Memo = Text(line, "cbmemo");
             item.Pos = Text(line, "cposition");
+            item.Raw = line;
             return item;
         }
 
@@ -247,7 +249,8 @@ namespace U8Co
                 {
                     StampRedLine(dom, row, schema, ret, want[i]);
                     // 负数量：金额随之为负，单价仍为正（同 PuRet）。
-                    PutAmounts(dom, row, schema, Amounts(want[i].Src, -want[i].Qty, exch, headRate));
+                    Dictionary<string, object> priced = PuPriceOverride.Apply(want[i].Src, want[i].Raw, exch, true);
+                    PutAmounts(dom, row, schema, Amounts(priced, -want[i].Qty, exch, headRate));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }
@@ -385,6 +388,7 @@ namespace U8Co
             public string Memo;
             public string Pos;
             public Dictionary<string, object> Src;
+            public Dictionary<string, object> Raw;
         }
     }
 }

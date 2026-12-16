@@ -11,6 +11,16 @@ namespace U8Co
         {
             RefuseClosed(conn, spec, input.Date);
             Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", input.Currency, "币种");
+            HashSet<string> curSeen = new HashSet<string>(StringComparer.Ordinal);
+            curSeen.Add(input.Currency);
+            for (int i = 0; i < input.Lines.Count; i++)
+            {
+                string lcur = input.Lines[i].Currency;
+                if (!string.IsNullOrEmpty(lcur) && curSeen.Add(lcur))
+                {
+                    Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", lcur, "币种");
+                }
+            }
             string settle = Text(input.Head, "csscode");
             if (settle.Length > 0)
             {

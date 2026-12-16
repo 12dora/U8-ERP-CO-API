@@ -71,9 +71,9 @@ class CoBridge:
                 raise
             raise unavailable(exc.message) from exc
 
-    def meta(self) -> dict[str, Any]:
+    def meta(self, timeout: float | None = None) -> dict[str, Any]:
         # 字段元数据：要签名，但不带账套和口令，桥不登录 U8。请求体固定为 {}。
-        return self._roundtrip("POST", "/v1/meta", body_bytes({}), signed=True)
+        return self._roundtrip("POST", "/v1/meta", body_bytes({}), signed=True, timeout=timeout)
 
     def compat_status(self, detail: bool = False) -> dict[str, Any]:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。

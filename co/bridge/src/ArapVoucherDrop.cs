@@ -15,7 +15,13 @@ namespace U8Co
         static readonly string[] BillTypes = new string[] { "26", "27", "01", "02", "48", "49", "R0", "P0" };
         // 凭证来源单据类型另认 50（票据处理凭证 coutsign PJ，由 ArapProcVoucherDrop.Owns 判定）；OnlyOriginal 仍只认 BillTypes。
         // 坏账：9F 计提凭证的来源是 9F（coutid = 处理号）；9G 可挂在 28、29 发票和 R1–R9 应收单上。
-        static readonly string[] FindTypes = new string[] { "26", "27", "28", "29", "01", "02", "48", "49", "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "P0", "50", "9F" };
+        static readonly string[] FindTypes = new string[]
+        {
+            "26", "27", "28", "29", "01", "02", "48", "49",
+            "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
+            "P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
+            "50", "9F"
+        };
 
         internal const string FindSql = "select convert(varchar(6), iyear) as y, convert(varchar(4), iperiod) as p, csign as s, "
             + "convert(varchar(12), ino_id) as n, max(isnull(coutbillsign,N'')) as bt from GL_accvouch with (UPDLOCK, HOLDLOCK) "

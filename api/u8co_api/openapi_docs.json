@@ -539,7 +539,15 @@
      "anchor": "op-arap-voucher-redo-sale_invoice",
      "anchors": [
       "op-arap-voucher-redo-sale_invoice",
-      "op-arap-voucher-redo-AR"
+      "op-arap-voucher-redo-purchase_invoice",
+      "op-arap-voucher-redo-ar_receipt",
+      "op-arap-voucher-redo-ap_payment",
+      "op-arap-voucher-redo-ar_bill",
+      "op-arap-voucher-redo-ap_bill",
+      "op-arap-voucher-redo-ar_refund",
+      "op-arap-voucher-redo-ap_refund",
+      "op-arap-voucher-redo-AR",
+      "op-arap-voucher-redo-AP"
      ],
      "example": {
       "acc": "801",
@@ -560,10 +568,18 @@
       "type": "sale_invoice"
      },
      "page": "ref/arap/voucher.html",
-     "purpose": "按发票重新拼一张销售发票生成的凭证，原号保存：凭证号、制单日期、凭证类别、附单据数和外部业务号（coutno_id）都不变，发票上的凭证号不用改。",
+     "purpose": "按原单据重新拼一张应收应付生成的凭证，原号保存：凭证号、制单日期、凭证类别、附单据数和外部业务号（coutno_id）都不变，单据上的凭证号不用改。",
      "values": [
       "sale_invoice",
-      "AR"
+      "purchase_invoice",
+      "ar_receipt",
+      "ap_payment",
+      "ar_bill",
+      "ap_bill",
+      "ar_refund",
+      "ap_refund",
+      "AR",
+      "AP"
      ]
     }
    ],
@@ -991,6 +1007,25 @@
      "purpose": "新增收发类别。",
      "values": [
       "rd_style"
+     ]
+    },
+    {
+     "anchor": "op-archives-create-expense_item",
+     "example": {
+      "acc": "801",
+      "archive": "expense_item",
+      "code": "0101",
+      "fields": {
+       "cexpccode": "01",
+       "name": "示例差旅费"
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/finance.html",
+     "purpose": "新增费用项目。",
+     "values": [
+      "expense_item"
      ]
     },
     {
@@ -1715,6 +1750,21 @@
      "purpose": "删除收发类别。",
      "values": [
       "rd_style"
+     ]
+    },
+    {
+     "anchor": "op-archives-delete-expense_item",
+     "example": {
+      "acc": "801",
+      "archive": "expense_item",
+      "code": "0101",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/finance.html",
+     "purpose": "删除未被引用的费用项目。",
+     "values": [
+      "expense_item"
      ]
     },
     {
@@ -2984,6 +3034,25 @@
      ]
     },
     {
+     "anchor": "op-archives-update-expense_item",
+     "example": {
+      "acc": "801",
+      "archive": "expense_item",
+      "code": "0101",
+      "fields": {
+       "cexpccode": "01",
+       "name": "示例差旅费（改）"
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/finance.html",
+     "purpose": "修改费用项目。",
+     "values": [
+      "expense_item"
+     ]
+    },
+    {
      "anchor": "op-archives-update-currency",
      "example": {
       "acc": "801",
@@ -3197,13 +3266,14 @@
        "location": "示例车间"
       },
       "fields": {
+       "build_area": "1234.5678",
        "location": "示例车间二"
       },
       "operator": "op001",
       "password": "…"
      },
      "page": "ref/archives/assets.html",
-     "purpose": "修改卡片的名称、规格型号、存放地点、保管人。",
+     "purpose": "修改卡片的 12 项可直改字段（对应 U8 fa_Items.bEdit=1）。",
      "values": [
       "fa_card"
      ]
@@ -3651,7 +3721,7 @@
       "sign": "转"
      },
      "page": "ref/gl/vouchers.html",
-     "purpose": "把一张已记账的凭证整张复制为红字凭证（金额取负），同 U8 凭证界面的「冲销凭证」。",
+     "purpose": "把一张已记账的凭证整张或按指定分录（entries）复制为红字凭证（金额取负），同 U8 凭证界面的「冲销凭证」。",
      "values": []
     }
    ],
@@ -6511,7 +6581,7 @@
       "type": "sale_order"
      },
      "page": "guide/vouchers.html",
-     "purpose": "与 U8 客户端卡片上的「变更」相同：改已审核的发货单、销售订单、采购订单，保存后单据仍为已审核，表头写变更人（cChanger）。",
+     "purpose": "与 U8 客户端卡片上的「变更」相同：改已审核的发货单、销售订单、采购订单、蓝字到货单，保存后单据仍为已审核，表头写变更人（cChanger）。",
      "values": []
     },
     {
@@ -6580,6 +6650,29 @@
      "values": [
       "purchase_order"
      ]
+    },
+    {
+     "anchor": "op-vouchers-change-arrival",
+     "example": {
+      "acc": "801",
+      "id": 1000124,
+      "lines": [
+       {
+        "ioritaxcost": 120,
+        "iquantity": 6,
+        "line_id": 1000789,
+        "op": "update"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "arrival"
+     },
+     "page": "ref/purchase/arrival.html",
+     "purpose": "变更已审核的普通采购蓝字到货单，与 U8 客户端到货单「变更」（AlterPO）相同，保存后仍为已审核并写表头变更人 cChanger。",
+     "values": [
+      "arrival"
+     ]
     }
    ],
    "module": "单据通用",
@@ -6606,6 +6699,22 @@
      "values": []
     },
     {
+     "anchor": "op-vouchers-close-sale_quote",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "sale_quote"
+     },
+     "page": "ref/sales/sale-quote.html",
+     "purpose": "整单关闭或打开销售报价单。",
+     "values": [
+      "sale_quote"
+     ]
+    },
+    {
      "anchor": "op-vouchers-close-sale_order",
      "example": {
       "acc": "801",
@@ -6625,17 +6734,58 @@
      ]
     },
     {
+     "anchor": "op-vouchers-close-dispatch",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "line_ids": [
+       1000456
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "dispatch"
+     },
+     "page": "ref/sales/dispatch.html",
+     "purpose": "关闭或打开蓝字发货单，整单或按行（line_ids 为 DispatchLists.iDLsID）。",
+     "values": [
+      "dispatch"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-close-sale_return",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "line_ids": [
+       1000456
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "sale_return"
+     },
+     "page": "ref/sales/sale-return.html",
+     "purpose": "关闭或打开退货单，整单或按行（line_ids 为 DispatchLists.iDLsID）。",
+     "values": [
+      "sale_return"
+     ]
+    },
+    {
      "anchor": "op-vouchers-close-purchase_requisition",
      "example": {
       "acc": "801",
       "action": "close",
       "id": 1000123,
+      "line_ids": [
+       1000456
+      ],
       "operator": "op001",
       "password": "…",
       "type": "purchase_requisition"
      },
      "page": "ref/purchase/requisition.html",
-     "purpose": "关闭或打开请购单。",
+     "purpose": "关闭或打开请购单，支持整单或按行（line_ids 为 PU_AppVouchs.AutoID）。",
      "values": [
       "purchase_requisition"
      ]
@@ -6676,6 +6826,60 @@
      "purpose": "关闭或打开蓝字到货单，整单或按行。",
      "values": [
       "arrival"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-close-purchase_return",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000124,
+      "line_ids": [
+       1000789
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "purchase_return"
+     },
+     "page": "ref/purchase/purchase-return.html",
+     "purpose": "关闭或打开采购退货单，整单或按行（line_ids 为 PU_ArrivalVouchs.Autoid）。",
+     "values": [
+      "purchase_return"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-close-material_app",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "line_ids": [
+       1000456
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "material_app"
+     },
+     "page": "ref/stock/material-app.html",
+     "purpose": "关闭或打开领料申请单，整单或按行（line_ids 为 MaterialAppVouchs.AutoID）。",
+     "values": [
+      "material_app"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-close-transfer_request",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "transfer_request"
+     },
+     "page": "ref/stock/transfer.html",
+     "purpose": "整单关闭或打开调拨申请单（transfer_request）。",
+     "values": [
+      "transfer_request"
      ]
     },
     {
@@ -10109,7 +10313,7 @@
       "type": "dispatch"
      },
      "page": "ref/sales/dispatch.html",
-     "purpose": "修改未审核发货单：改表头、缩减表体数量，或新增参照来源订单的行。",
+     "purpose": "修改未审核发货单：改表头、改表体数量或单价/税率/折扣，或新增参照来源订单的行。",
      "values": [
       "dispatch"
      ]
@@ -10131,7 +10335,7 @@
       "type": "sale_return"
      },
      "page": "ref/sales/sale-return.html",
-     "purpose": "修改未审核退货单：改表头，缩减退货数量或删行。",
+     "purpose": "修改未审核退货单：改表头、改退货数量或单价/税率/折扣、删行，或新增参照同一来源蓝字发货单的行。",
      "values": [
       "sale_return"
      ]
@@ -10178,7 +10382,7 @@
       "type": "sale_invoice"
      },
      "page": "ref/sales/sale-invoice.html",
-     "purpose": "修改未复核蓝字发票：改备注、日期，缩减开票数量或删行。",
+     "purpose": "修改未复核、应收未审核的蓝字或参照退货单生成的红字销售发票：改表头、改开票数量或单价/价税合计/税率/折扣、删行，或新增参照同一来源单据的行。",
      "values": [
       "sale_invoice"
      ]
@@ -10234,7 +10438,9 @@
       "id": 1000124,
       "lines": [
        {
+        "ioritaxcost": 16.95,
         "iquantity": 8,
+        "itaxrate": 13,
         "line_id": 1000789,
         "op": "update"
        }
@@ -10244,7 +10450,7 @@
       "type": "arrival"
      },
      "page": "ref/purchase/arrival.html",
-     "purpose": "修改未审核到货单，只能缩减：不能新增行，数量只能减少。",
+     "purpose": "修改未审核到货单，支持改价、改税率、增减数量（不超过采购订单行上限）、删行（至少留一行），以及参照本单已有行所引用的任一张采购订单新增行（op: \"add\"，带 source_line_id 和 iquantity，可选 ioricost / ioritaxcost / itaxrate / cwhcode / cbmemo / cdefine22–cdefine37，本币按本单表头汇率与税率计算）。",
      "values": [
       "arrival"
      ]
@@ -10278,7 +10484,9 @@
       "id": 1000125,
       "lines": [
        {
-        "iquantity": 1,
+        "ioritaxcost": 16.95,
+        "iquantity": 3,
+        "itaxrate": 13,
         "line_id": 1000790,
         "op": "update"
        }
@@ -10288,7 +10496,7 @@
       "type": "purchase_return"
      },
      "page": "ref/purchase/purchase-return.html",
-     "purpose": "修改未审核采购退货单，只能缩减：不能新增行，数量只能减少。",
+     "purpose": "修改未审核采购退货单，支持改价（ioricost / ioritaxcost，互斥）、改税率（itaxrate）、增减数量（不超过来源剩余可退数量）、删行（至少留一行），以及参照本单已有行引用的任一张到货单或采购订单新增行（op: \"add\"，带 source_line_id 和正数 iquantity，按本单表头汇率与税率计算）。",
      "values": [
       "purchase_return"
      ]
@@ -10300,7 +10508,9 @@
       "id": 1000130,
       "lines": [
        {
+        "ioricost": 20,
         "ipbvquantity": 8,
+        "itaxrate": 13,
         "line_id": 1000131,
         "op": "update"
        }
@@ -10310,7 +10520,7 @@
       "type": "purchase_invoice"
      },
      "page": "ref/purchase/purchase-invoice.html",
-     "purpose": "修改未复核采购发票，只能缩减：不能新增行，数量只能减少。",
+     "purpose": "修改未复核采购发票，支持改价（ioricost / ioritaxcost，互斥；普通发票 02 两者均生效）、改税率（itaxrate；普通发票 02 须为 0）、增减数量（不超过来源入库行可开票剩余）、删行（至少留一行），以及参照本单已有行引用的任一张已审核入库单新增行（op: \"add\"，带 source_line_id 和正数 ipbvquantity，按本单表头汇率与税率计算）。",
      "values": [
       "purchase_invoice"
      ]
@@ -10386,7 +10596,7 @@
       "type": "material_out"
      },
      "page": "ref/stock/material-out.html",
-     "purpose": "修改未审核的材料出库单，只能缩减。",
+     "purpose": "修改未审核的材料出库单。",
      "values": [
       "material_out"
      ]
@@ -10442,7 +10652,7 @@
       "type": "product_in"
      },
      "page": "ref/stock/product-in.html",
-     "purpose": "修改未审核的产成品入库单，只能缩减。",
+     "purpose": "修改未审核的产成品入库单，支持改备注、自定义项、增减数量（不超过来源剩余）与删行（至少留一行），不能新增行。",
      "values": [
       "product_in"
      ]
@@ -10538,6 +10748,36 @@
      ]
     },
     {
+     "anchor": "op-vouchers-update-stock_check",
+     "example": {
+      "acc": "801",
+      "head": {
+       "ccvmemo": "复核调整"
+      },
+      "id": 1000123,
+      "lines": [
+       {
+        "icvcquantity": 95,
+        "line_id": 1000456,
+        "op": "update"
+       },
+       {
+        "cinvcode": "I0002",
+        "icvcquantity": 10,
+        "op": "add"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "stock_check"
+     },
+     "page": "ref/stock/stock-check.html",
+     "purpose": "修改一张未审核的盘点单。",
+     "values": [
+      "stock_check"
+     ]
+    },
+    {
      "anchor": "op-vouchers-update-position_adjust",
      "example": {
       "acc": "801",
@@ -10557,6 +10797,29 @@
      "purpose": "修改未审核的货位调整单，可增、改、删行。",
      "values": [
       "position_adjust"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-update-stock_opening",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "iquantity": 12,
+        "iunitcost": 5,
+        "line_id": 1000456,
+        "op": "update"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "stock_opening"
+     },
+     "page": "ref/stock/stock-opening.html",
+     "purpose": "修改一张未审核的期初结存单。",
+     "values": [
+      "stock_opening"
      ]
     },
     {

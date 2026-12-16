@@ -33,7 +33,7 @@ namespace U8Co
             }
             VoucherRedoAsk ask = ArapVoucherRedoReq.Parse(ctx.Item.Body);
             ArapVoucherRedoReq.CheckDry(ask, ctx.Item.DryRun);
-            PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherRedoKey);
+            PermRule rule = PermRegistry.ForKey(PermRegistry.ArapVoucherRedoKeyOf(ask.Flag));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
             bool repaired = ArapVoucherRedoFix.Repair(ctx, ask);
             if (ask.Repair)
@@ -85,7 +85,7 @@ namespace U8Co
                 ArapVoucherRedoFix.Fix(ctx, work);
             }
             VoucherDropAsk drop = Drop(ask);
-            List<InvoiceSource> sources = ArapVoucherRedoCheck.SaleOnly(conn, drop);
+            List<InvoiceSource> sources = ArapVoucherRedoCheck.SourcesOnly(conn, ask.Kind, ask.PzId, true);
             try
             {
                 Gate(ctx, work, drop);
@@ -132,7 +132,7 @@ namespace U8Co
             {
                 try
                 {
-                    VoucherDoc doc = ArapVoucherDoc.Load(conn, ask, id);
+                    VoucherDoc doc = ArapVoucherDoc.Load(conn, ask, work.Ask.Kind, id);
                     if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, doc.Head))
                     {
                         throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
@@ -171,7 +171,7 @@ namespace U8Co
             {
                 throw ArapVoucherDoc.Refuse("按发票重拼的凭证导入后无法按发票补回来源列（" + lost + "），不能重做，请在 U8 客户端修改");
             }
-            work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId);
+            work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId, work.Ask.Flag);
             work.AfterHash = ArapVoucherRedoRows.Hash(work.After, work.Digits);
             CheckAfterHash(work);
         }
@@ -202,7 +202,10 @@ namespace U8Co
             {
                 return RebuildPlan(conn, work, ask);
             }
-            ask.Income = ArapVoucherRedoKeep.Overrides(work.Ask.Income, work.Current, work.Pooled, work.Lines, work.Reset);
+            if (ArapVoucherIncome.Supports(work.Ask.Kind))
+            {
+                ask.Income = ArapVoucherRedoKeep.Overrides(work.Ask.Income, work.Current, work.Pooled, work.Lines, work.Reset);
+            }
             Dictionary<int, string> recognized = ArapVoucherRedoKeep.CurrentDigests(work);
             List<string> wholes = ArapVoucherRedoKeep.Wholes(work, recognized);
             List<string> digests = work.Ask.Digest.Length > 0 ? null : wholes;
@@ -303,7 +306,7 @@ namespace U8Co
             try
             {
                 List<RedoRow> now = ArapVoucherRedoRows.Read(ctx.Conn, work.Key);
-                if (ArapVoucherRedoRows.Hash(now, work.Digits) == work.Hash && ArapVoucherRedoRows.Owned(now, work.Ask.PzId))
+                if (ArapVoucherRedoRows.Hash(now, work.Digits) == work.Hash && ArapVoucherRedoRows.Owned(now, work.Ask.PzId, work.Ask.Flag))
                 {
                     return new BridgeException(409, "u8_rejected", said);
                 }

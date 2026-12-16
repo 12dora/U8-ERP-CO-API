@@ -4,25 +4,27 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 生单来的销售单据修改：发货单、退货单（红字发货单，同一 Save 状态 1 的做法）、销售发票。
-    // v1 只改未审核、没有下游的单据（闸门同删除，SaleEditMoreGate.cs；已审核发货单走变更 Change，闸门 SaleChangeGate.cs）；可以删行但至少留一行原有明细；
-    // 发货单可新增行（op=add，参照本单来源销售订单的行，SaleEditMoreAdd.cs），退货单、销售发票仍不能新增行；
-    // 数量只能减少（退货单按绝对值：请求写正数，桥写负数）；来源关联、bneedbill、iCorID 不能改。
-    // GetVoucherData 读入，按 editprop 标 M / D，数量变了按比例缩放金额再单行 BodyCheck（同生单），桥写修改人，
-    // CoTrans 里先 UPDLOCK 读来源累计数作基准，Save(头, 体, (short)1, "")，提交前核对回写（SaleEditMoreBack.cs）。
+    // 生单来的销售单据修改：发货单、退货单（红字发货单，同一 Save 状态 1 的做法）、销售发票（蓝字与参照退货单红字）。
+    // 修改只改未审核 / 未复核、没有下游的单据（闸门 SaleEditMoreGate.cs；已审核发货单走变更 Change，闸门 SaleChangeGate.cs）；
+    // 可以删行但至少留一行原有明细；发货单 / 退货单 / 销售发票均支持参照本单来源单据新增行（op=add，SaleEditMoreAdd*.cs）；
+    // 数量可增可减（退货单、红字发票与混开发票退货行请求写正数、桥写负数；发货单超订单受 SA.bOverOrder 控制）；
+    // 价格 / 税率 / 折扣单驱动键经 SaleCalc 统一重算；来源关联、bneedbill、iCorID 不能改。
+    // CoTrans 里先 UPDLOCK 读来源累计数（含订单金额、出库行 fSettleQty）作基准，Save 状态 1 / 2，提交前核对回写（SaleEditMoreBack.cs）。
     internal static partial class SaleEditMore
     {
-        const string DispHead = "cmemo,ddate,cdepcode,cpersoncode,cshipaddress";
-        const string DispLine = "iquantity,cwhcode,cbatch,cmemo";
-        const string RetHead = "cmemo,ddate,cdepcode,cpersoncode";
-        const string RetLine = "iquantity,cwhcode,cmemo";
-        const string InvHead = "cmemo,ddate";
-        const string InvLine = "iquantity,cmemo";
+        const string DispHead = "cmemo,ddate,cdepcode,cpersoncode,cshipaddress,cgatheringplan,itaxrate";
+        const string DispLine = "iquantity,cwhcode,cbatch,cmemo," + PriceCsv;
+        const string RetHead = "cmemo,ddate,cdepcode,cpersoncode,cgatheringplan,itaxrate";
+        const string RetLine = "iquantity,cwhcode,cmemo," + PriceCsv;
+        const string InvHead = "cmemo,ddate,itaxrate";
+        const string InvLine = "iquantity,cmemo," + PriceCsv;
         const string DispLinesSql = "select iDLsID as id, isnull(iSOsID,0) as so, isnull(iCorID,0) as orig, cInvCode as inv, "
-            + "isnull(irtnappid,0) as app, convert(varchar(40), isnull(iQuantity,0)) as q from DispatchLists where DLID=?";
+            + "isnull(irtnappid,0) as app, isnull(iRowNo,0) as rowno, convert(varchar(40), isnull(iSettleQuantity,0)) as settled, "
+            + "convert(varchar(40), isnull(iQuantity,0)) as q, convert(varchar(40), isnull(iSum,0)) as s from DispatchLists where DLID=?";
         const string AppLineMsg = "参照退货申请单生成的退货行暂不支持修改数量或删除，请删除退货单后重新生成";
         const string InvLinesSql = "select AutoID as id, isnull(iDLsID,0) as dl, isnull(iSOsID,0) as so, cInvCode as inv, "
-            + "convert(varchar(40), isnull(iQuantity,0)) as q from SaleBillVouchs where SBVID=?";
+            + "isnull(isaleoutid,0) as outid, convert(varchar(40), isnull(iQuantity,0)) as q, "
+            + "convert(varchar(40), isnull(iSum,0)) as s from SaleBillVouchs where SBVID=?";
 
         internal static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
         {
@@ -124,9 +126,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
-            if (lines.Length > 200)
+            if (lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "lines 不能超过 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesMaxMsg());
             }
             SaleEditPlan plan = new SaleEditPlan();
             plan.Kind = kind;
@@ -149,21 +151,31 @@ namespace U8Co
             CodeKeep.Gate(conn, plan.Keep);
             plan.Pins = PinsOf(conn, plan, extra, lines.Length);
             plan.Rows = ReadRows(conn, plan);
+            plan.OverOrderControlled = !plan.Invoice && !plan.Red && OverOrderControlled(conn);
             if (plan.Invoice)
             {
                 RefuseAdvance(conn, plan);
             }
             ReadOps(plan, lines);
+            ValidatePlan(conn, plan, lines, change);
+            return plan;
+        }
+
+        static void ValidatePlan(object conn, SaleEditPlan plan, object[] lines, ChangeAsk change)
+        {
+            CheckTaxRateCascade(conn, plan);
+            CheckPrices(plan);
+            CheckInvoicedDispatch(conn, plan);
             if (change != null)
             {
-                VoucherChangeGate.RefuseClosedLines(conn, kind, id, lines);
+                VoucherChangeGate.RefuseClosedLines(conn, plan.Kind, plan.Id, lines);
             }
-            if (kind.Name == "dispatch")
+            CheckAdds(conn, plan);
+            CheckRoom(conn, plan);
+            if (plan.Kind.Name == "dispatch")
             {
-                CheckAdds(conn, plan);
                 CheckFree(conn, plan);
             }
-            return plan;
         }
 
         // 修改时收的表头扩展自定义项：按 SalePins 的编号族认（发货单 DispatchList_extradefine、销售出库单 rdrecord32_extradefine）。
@@ -172,7 +184,7 @@ namespace U8Co
             return kind != null && SalePins.HeadEditExtra(kind.Name, low);
         }
 
-        // 表头扩展自定义项从 clean 里拿出来：不进 DOM，Save 之后由 SalePins 在同一事务里写。变更（已审核发货单）不收。
+        // 表头扩展自定义项从 clean 里拿出来：不进 DOM，Save 之后由 SalePins 在同一事务里写（发货单修改与变更均支持）。
         // 来源发货单的销售出库单修改也用它（StockEditSrc），键名不分大小写，extra 的键是小写。
         internal static Dictionary<string, object> SplitExtra(VoucherKind kind, Dictionary<string, object> clean, ChangeAsk change)
         {
@@ -182,11 +194,6 @@ namespace U8Co
                 if (!HeadExtra(kind, key))
                 {
                     continue;
-                }
-                if (change != null)
-                {
-                    throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(true), key), "不能修改字段 " + key)
-                        .WithHint(FieldPath.WritableHint);
                 }
                 TakeExtra(extra, key, clean[key]);
                 clean.Remove(key);
@@ -235,7 +242,8 @@ namespace U8Co
             if (plan.Kind.Name == "sale_invoice")
             {
                 Dictionary<string, object> snap = SaleEdit.GateEditInvoice(conn, plan.Kind, plan.Id);
-                plan.Vt = SaleEdit.InvoiceVtOf(snap);
+                plan.RedInvoice = CoRows.FlagOf(snap, "red");
+                plan.Vt = SaleEdit.InvoiceEditVtOf(snap);
                 return snap;
             }
             plan.Vt = SaSession.SaVt(plan.Kind);
@@ -259,8 +267,12 @@ namespace U8Co
                 row.SoLine = CoRows.AsId(CoRows.Col(found[i], "so"));
                 row.Inv = CoRows.Col(found[i], "inv");
                 row.App = inv ? 0 : CoRows.AsId(CoRows.Col(found[i], "app"));
+                row.RowNo = inv ? (i + 1) : CoRows.AsId(CoRows.Col(found[i], "rowno"));
+                row.Settled = inv ? 0m : PuInv.Num(CoRows.Col(found[i], "settled"));
+                row.OutId = inv ? CoRows.AsId(CoRows.Col(found[i], "outid")) : 0;
                 row.Old = PuInv.Num(CoRows.Col(found[i], "q"));
                 row.New = row.Old;
+                row.OldSum = PuInv.Num(CoRows.Col(found[i], "s"));
                 rows.Add(row);
             }
             return rows;
@@ -296,7 +308,7 @@ namespace U8Co
                         deletes = deletes + 1;
                         continue;
                     }
-                    ReadUpdate(plan, row, map);
+                    ReadUpdate(plan, row, map, i);
                 }
                 catch (BridgeException ex)
                 {
@@ -335,8 +347,9 @@ namespace U8Co
             return row;
         }
 
-        static void ReadUpdate(SaleEditPlan plan, SaleEditRow row, Dictionary<string, object> map)
+        static void ReadUpdate(SaleEditPlan plan, SaleEditRow row, Dictionary<string, object> map, int at)
         {
+            row.At = at;
             Dictionary<string, object> fields = Clean(plan.Kind, false, map);
             object qty;
             if (fields.TryGetValue("iquantity", out qty))
@@ -362,7 +375,7 @@ namespace U8Co
             }
         }
 
-        // 退货单行是负数：比较绝对值，请求写正数，写回负数。
+        // 退货单与红字销售发票行是负数：请求写正数，写回负数。可增加数量（上限为来源剩余，CheckRoom / RecheckRoom 把关）。
         internal static decimal NewQty(SaleEditPlan plan, SaleEditRow row, object value)
         {
             decimal qty;
@@ -370,12 +383,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
-            // 变更（已审核发货单）可以增加数量；低于已出库数量由 U8 拒绝。
-            if (plan.Change == null && qty > Math.Abs(row.Old))
-            {
-                throw BridgeException.BadField("lines.iquantity", "修改只能减少数量");
-            }
-            return plan.Red ? -qty : qty;
+            return plan.RowNeg(row) ? -qty : qty;
         }
 
         // 小写键 → 原值。op、line_id 跳过；名单外 400「不能修改字段 x」；大小写不同的重复键 400。
@@ -410,7 +418,7 @@ namespace U8Co
             foreach (KeyValuePair<string, object> pair in clean)
             {
                 string text = Cell(pair.Value);
-                if (text == null && (pair.Key == "iquantity" || pair.Key == "ddate"))
+                if (text == null && (pair.Key == "iquantity" || pair.Key == "ddate" || IsPriceKey(pair.Key)))
                 {
                     throw new BridgeException(400, "bad_request", "字段 " + pair.Key + " 不能为 null");
                 }
@@ -466,6 +474,10 @@ namespace U8Co
         // 发货单改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号，不调用 U8。
         internal CodeKeepAsk Keep;
         internal bool NoOp;
+        internal bool RedInvoice;
+        internal bool OverOrderControlled;
+        internal List<OutLink> AddOuts = new List<OutLink>();
+        internal List<int> AddSrcLines = new List<int>();
 
         internal bool Invoice
         {
@@ -476,14 +488,27 @@ namespace U8Co
         {
             get { return SaleReturn.Is(Kind); }
         }
+
+        internal bool Neg
+        {
+            get { return Red || RedInvoice; }
+        }
+
+        // 蓝红混开发票的退货行按行原符号取负（新增行按单据方向）。
+        internal bool RowNeg(SaleEditRow row)
+        {
+            return row != null && !row.Added ? (Neg || row.Old < 0m) : Neg;
+        }
     }
 
     // Src：发货单是订单行 iSOsID，退货单是原发货行 iCorID，销售发票是发货行 iDLsID。SoLine：行上的订单行 iSOsID。
-    // Added：发货单新增行（LineId 为 0，Old 为 0），At 是请求里的下标，OrderRow / SoCode / SoQty 取自订单行。
+    // Added：新增行（LineId 为 0，Old 为 0，SavedLineId 在保存后核对填入），At 是请求里的下标。
     internal sealed class SaleEditRow
     {
         internal bool Added;
         internal int At;
+        internal int RowNo;
+        internal int SavedLineId;
         internal string OrderRow;
         internal string SoCode;
         internal decimal SoQty;
@@ -493,12 +518,35 @@ namespace U8Co
         internal int SoLine;
         // 退货单行挂的退货申请单行 irtnappid（其余类型为 0）。
         internal int App;
+        // 发货单行已开票数量 iSettleQuantity；发票行已关联出库行 AutoID（isaleoutid）。
+        internal decimal Settled;
+        internal int OutId;
+        internal OutLink OutLink;
         internal string Inv;
         internal decimal Old;
         internal decimal New;
+        internal decimal OldSum;
         internal bool Deleted;
         internal bool Touched;
         internal bool Qty;
+        internal bool CheckSum;
+        internal decimal WantSum;
+        internal bool CheckNat;
+        internal decimal WantNatSum;
+        internal string WantPriceKey;
+        internal decimal WantPriceVal;
+        internal int OrigDocId;
+        internal string OrigCode;
+        internal string Wh;
         internal Dictionary<string, string> Fields;
+
+        internal decimal NewSum()
+        {
+            if (Deleted)
+            {
+                return 0m;
+            }
+            return CheckSum ? WantSum : OldSum;
+        }
     }
 }

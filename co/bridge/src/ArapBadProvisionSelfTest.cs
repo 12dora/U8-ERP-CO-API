@@ -115,7 +115,8 @@ namespace U8Co
         {
             Expect("bad prov payday", ArapBadProvisionSql.IsOn("1") && ArapBadProvisionSql.IsOn(" True ")
                 && !ArapBadProvisionSql.IsOn("0") && !ArapBadProvisionSql.IsOn(null));
-            Expect("bad prov method", ArapBadProvisionSql.MethodName(3) == "销售收入百分比法" && ArapBadProvisionSql.MethodName(4) == "");
+            Expect("bad prov method", ArapBadProvisionSql.MethodName(3) == "销售收入百分比法"
+                && ArapBadProvisionSql.MethodName(4) == "直接转销法" && ArapBadProvisionSql.MethodName(5) == "");
             Expect("bad prov trim", ArapBadProvisionSql.Trim(5.0000000000m).ToString(CultureInfo.InvariantCulture) == "5");
         }
 

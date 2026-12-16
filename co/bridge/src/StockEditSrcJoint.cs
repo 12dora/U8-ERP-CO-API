@@ -59,7 +59,7 @@ namespace U8Co
                 VoucherChangeGate.Permit(ctx, Kinds.Find("dispatch"), req.Joint.DispatchId);
                 TakeDispatchDate(ctx, req);
             }
-            if (!PeriodCloseChecks.Option(ctx.Conn, "ST", "bOverDispOut"))
+            if (!AccOption.Bool(ctx.Conn, "ST", "bOverDispOut", false))
             {
                 RefuseOverDispatch(ctx.Conn, req, mine);
             }

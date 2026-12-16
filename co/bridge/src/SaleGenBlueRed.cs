@@ -57,9 +57,9 @@ namespace U8Co
             }
             head = head ?? new Dictionary<string, object>();
             lines = lines ?? new object[0];
-            if (lines.Length > 200)
+            if (lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             CheckKeys(head, true, InvHeadKeys, false);
             BlueJob job = new BlueJob();
@@ -252,9 +252,9 @@ namespace U8Co
                 seen[lineId] = true;
                 plan.Add(NewBlueLine(rows[i], left, new Dictionary<string, object>()));
             }
-            if (plan.Count > 200)
+            if (plan.Count > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             return plan;
         }

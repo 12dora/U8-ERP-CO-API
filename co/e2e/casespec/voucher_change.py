@@ -176,6 +176,45 @@ def _po_arrived_body(run: _Run) -> tuple[str, str]:
     return "PASS", f"采购订单 {po} 已到货 2，变更为 1：{_brief(status, payload)}"
 
 
+# ---- 到货单 ----
+
+
+def _arr_change_body(run: _Run) -> tuple[str, str]:
+    seed = _seed(run)
+    po, po_line = _order(run, seed, 6)
+    arr = _made_verified(run, _GEN, _gen_body("arrival", po, po_line, 5, {"cWhCode": seed.wh}), "参照采购订单生成到货单")
+    arr_line = run.cell(q.arr_line_sql(str(arr)))
+    dry_ask = {
+        "type": "arrival",
+        "id": arr,
+        "lines": [{"op": "update", "line_id": int(arr_line), "iQuantity": 6, "iOriTaxCost": 113}],
+        "dry_run": True,
+    }
+    st_dry, p_dry = run.send(_CHANGE, dry_ask)
+    if st_dry != 200 or not p_dry.get("dry_run"):
+        raise _Fail(f"到货单变更预演应 200 dry_run，实际 {_brief(st_dry, p_dry)}")
+    _unchanged(run, "arrival", arr, 5)
+    st_ok, p_ok = run.send(_CHANGE, {k: v for k, v in dry_ask.items() if k != "dry_run"})
+    if st_ok != 200:
+        raise _Fail(f"到货单变更 5→6 应 200，实际 {_brief(st_ok, p_ok)}")
+    _changed(run, "arrival", arr, 6)
+    if _dec(run.cell(q.po_arr_sql(str(po_line)))) != Decimal(6):
+        raise _Fail(f"到货单变更后订单行 {po_line} iArrQTY 应为 6")
+    in_body = dict(_gen_body("purchase_in", arr, int(arr_line), 3, {"cWhCode": seed.wh}), source_type="arrival")
+    pin = run.made(_GEN, in_body, "参照到货单生成采购入库单")
+    run.drop("purchase_in", pin)
+    st_low, p_low = _change(run, "arrival", arr, arr_line, 2)
+    _refused(st_low, p_low, "state_mismatch", "已入库", "低于下游已入库数量的到货单变更")
+    _changed(run, "arrival", arr, 6)
+    st_down, p_down = _change(run, "arrival", arr, arr_line, 4)
+    if st_down != 200:
+        raise _Fail(f"到货单变更 6→4（不低于已入库 3）应 200，实际 {_brief(st_down, p_down)}")
+    _changed(run, "arrival", arr, 4)
+    if _dec(run.cell(q.po_arr_sql(str(po_line)))) != Decimal(4):
+        raise _Fail(f"到货单减量后订单行 {po_line} iArrQTY 应为 4")
+    return "PASS", f"到货单 {arr} 已审核变更：预演回滚、5→6 改价回写 iArrQTY=6、已入库 3 降到 2 拒 409、降到 4 成功"
+
+
 # ---- 接线 ----
 
 
@@ -194,9 +233,11 @@ VOUCHER_CHANGE_OPS = {
     "vc_unverified": _op(_unverified_body),
     "vc_po_qty": _op(_po_qty_body),
     "vc_po_arrived": _op(_po_arrived_body),
+    "vc_arr_change": _op(_arr_change_body),
 }
 _SALE_ROUTES = (_CREATE, _VERIFY, _GEN, _CHANGE, _DELETE)
 _PU_TAGS = frozenset(("new:purchase_order", "w:purchase_order", "new:arrival", "w:arrival", "new:purchase_return"))
+_ARR_CHG_TAGS = _PU_TAGS | frozenset(("new:purchase_in", "w:purchase_in"))
 
 
 def _case(name: str, title: str, op: str, tags: frozenset[str]) -> CaseSpec:
@@ -217,6 +258,8 @@ def voucher_change_cases() -> list[CaseSpec]:
         _case("purchase-order-change-qty", "已审核采购订单变更数量：仍已审核、有变更人", "vc_po_qty", _PU_TAGS),
         _case("purchase-order-change-below-arrived", "已审核采购订单变更为低于已到货数量：409 state_mismatch（桥核对），订单不变",
               "vc_po_arrived", _PU_TAGS),
+        _case("arrival-change", "已审核到货单变更：预演回滚、加量改价回写订单 iArrQTY、低于已入库 409、高于已入库减量成功",
+              "vc_arr_change", _ARR_CHG_TAGS),
         _case("voucher-change-unverified", "未审核单据变更：409 state_mismatch 请用修改，单据不变",
               "vc_unverified", _SALE_TAGS),
     ]

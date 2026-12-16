@@ -43,7 +43,10 @@ namespace U8Co
             {
                 return;
             }
-            One(ctx, rules, AskOf(info, item), item.Body, login);
+            foreach (DocMonthAsk ask in AsksOf(info, item))
+            {
+                One(ctx, rules, ask, item.Body, login);
+            }
             // 复合写入连带的写入（销售出库单复合修改、取消制单带 with_arap_unverify 的应收 / 应付弃审）各按自己的 type、op 再判一次。
             foreach (KeyValuePair<WriteRequestInfo, Dictionary<string, object>> one in WriteImplied.Of(info, item.Body))
             {
@@ -134,34 +137,60 @@ namespace U8Co
             return snap == null ? null : snap.SameMonth;
         }
 
-        // 不连库：制单按请求的单据，凭证重做记下凭证号，其余按类型与主键（新增、生单的 id 是来源单据，不读）。
-        internal static DocMonthAsk AskOf(WriteRequestInfo info, WorkItem item)
+        // 不连库：制单按每张单据各自的类型分组（兼容同侧混合类型合并制单），凭证重做按请求的 type 与 pz_id，
+        // 其余按类型与主键（新增、生单的 id 是来源单据，不读）。
+        internal static List<DocMonthAsk> AsksOf(WriteRequestInfo info, WorkItem item)
         {
-            DocMonthAsk ask = new DocMonthAsk();
-            ask.Op = info.Op;
+            List<DocMonthAsk> list = new List<DocMonthAsk>();
             if (info.Path == Requests.ArapVoucherPath)
             {
                 VoucherAsk voucher = ArapVoucherReq.Parse(item.Body);
-                ask.Type = voucher.Kind;
-                ask.Ids = voucher.Ids;
-                return ask;
+                Dictionary<string, DocMonthAsk> byKind = new Dictionary<string, DocMonthAsk>(StringComparer.Ordinal);
+                foreach (VoucherDocRef one in voucher.Refs)
+                {
+                    DocMonthAsk group;
+                    if (!byKind.TryGetValue(one.Kind, out group))
+                    {
+                        group = new DocMonthAsk();
+                        group.Op = info.Op;
+                        group.Type = one.Kind;
+                        byKind[one.Kind] = group;
+                        list.Add(group);
+                    }
+                    group.Ids.Add(one.Id);
+                }
+                return list;
             }
             if (info.Path == Requests.ArapVoucherRedoPath)
             {
-                ask.Type = ArapVoucherRedoReq.Kind;
-                ask.PzId = ArapVoucherReq.ParseDrop(item.Body).PzId;
-                return ask;
+                VoucherRedoAsk redo = ArapVoucherRedoReq.Parse(item.Body);
+                DocMonthAsk ask = new DocMonthAsk();
+                ask.Op = info.Op;
+                ask.Type = redo.Kind;
+                ask.PzId = redo.PzId;
+                list.Add(ask);
+                return list;
             }
             if (DocMonthDates.Meta(info.Type) == null)
             {
-                return null;
+                return list;
             }
-            ask.Type = info.Type;
+            DocMonthAsk plain = new DocMonthAsk();
+            plain.Op = info.Op;
+            plain.Type = info.Type;
             if (info.Op != "create" && info.Op != "generate" && item.HasId)
             {
-                ask.Ids.Add(item.Id);
+                plain.Ids.Add(item.Id);
             }
-            return ask;
+            list.Add(plain);
+            return list;
+        }
+
+        // 单项兼容入口（供只测单类型的自检调用）。
+        internal static DocMonthAsk AskOf(WriteRequestInfo info, WorkItem item)
+        {
+            List<DocMonthAsk> asks = AsksOf(info, item);
+            return asks.Count > 0 ? asks[0] : null;
         }
 
         static List<KeyValuePair<int, string>> Docs(WorkContext ctx, DocMonthAsk ask)

@@ -76,6 +76,7 @@ namespace U8Co
             Expect("unsupported period", Message("QM(6001,季)").IndexOf("季", StringComparison.Ordinal) >= 0);
             Expect("unsupported aux2", Message("QM(6001,月,,D1,P1)").Length > 0);
             Expect("syntax", Message("QM(6001,月)+").Length > 0 && Message("QM(6001,月").Length > 0);
+            Expect("save order sql", GlTransferSave.LineSql.IndexOf("ORDER BY GL_accvouch.inid", StringComparison.Ordinal) >= 0);
         }
 
         static void CheckQm()

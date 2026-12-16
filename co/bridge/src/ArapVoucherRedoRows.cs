@@ -16,6 +16,7 @@ namespace U8Co
         public decimal Credit;
         public decimal Qty;
         public string Customer = "";
+        public string Supplier = "";
         public string Item = "";
         // 凭证行原始单据号 coutid（U8 客户端改过的是「单号 分录号」，插入的行为空）。
         public string BillCode = "";
@@ -39,7 +40,7 @@ namespace U8Co
             + "convert(varchar(40), convert(decimal(28,2), isnull(g.mc,0))) as mc, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nd_s,0))) as nd_s, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nc_s,0))) as nc_s, isnull(g.ccus_id,N'') as ccus_id, "
-            + "isnull(g.citem_id,N'') as citem_id, isnull(g.coutid,N'') as coutid, isnull(g.coutsysname,N'') as outsys, "
+            + "isnull(g.csup_id,N'') as csup_id, isnull(g.citem_id,N'') as citem_id, isnull(g.coutid,N'') as coutid, isnull(g.coutsysname,N'') as outsys, "
             + "isnull(g.coutno_id,N'') as outno, isnull(c.cother,N'') as cother, convert(varchar(12), isnull(g.idoc,0)) as idoc "
             + "from GL_accvouch g left join code c on c.iyear=g.iyear and c.ccode=g.ccode "
             + "where g.iyear=? and g.iperiod=? and g.csign=? and g.ino_id=? order by g.inid";
@@ -47,7 +48,7 @@ namespace U8Co
         public static List<RedoRow> Read(object conn, GlKey key)
         {
             List<RedoRow> rows = new List<RedoRow>();
-            foreach (Dictionary<string, object> raw in Rows.Query(conn, RowSql, GlSql.KeyArgs(key), 201))
+            foreach (Dictionary<string, object> raw in Rows.Query(conn, RowSql, GlSql.KeyArgs(key), ArapVoucherPlan.MaxEntries + 1))
             {
                 rows.Add(Of(raw));
             }
@@ -67,6 +68,7 @@ namespace U8Co
             decimal nc = WriteoffSql.Num(CoRows.Col(raw, "nc_s"));
             row.Qty = row.Debit != 0 ? nd : (nc != 0 ? nc : nd);
             row.Customer = CoRows.Col(raw, "ccus_id");
+            row.Supplier = CoRows.Col(raw, "csup_id");
             row.Item = CoRows.Col(raw, "citem_id");
             row.BillCode = CoRows.Col(raw, "coutid");
             row.OutSys = CoRows.Col(raw, "outsys");
@@ -92,6 +94,7 @@ namespace U8Co
                 row.Credit = line.Credit;
                 row.Qty = line.Qty;
                 row.Customer = line.Customer ?? "";
+                row.Supplier = line.Supplier ?? "";
                 row.Item = line.Item ?? "";
                 row.BillCode = i < plan.Bills.Count ? plan.Docs[plan.Bills[i]].Code : "";
                 rows.Add(row);
@@ -107,11 +110,17 @@ namespace U8Co
             StringBuilder sb = new StringBuilder();
             foreach (RedoRow row in rows)
             {
-                string[] parts = new string[]
-                {
-                    Int(row.Entry), row.Account, row.Digest, Money(row.Debit), Money(row.Credit), QtyText(row.Qty, digits), row.Customer,
-                    row.Item, row.BillCode
-                };
+                string[] parts = row.Supplier.Length > 0
+                    ? new string[]
+                    {
+                        Int(row.Entry), row.Account, row.Digest, Money(row.Debit), Money(row.Credit), QtyText(row.Qty, digits), row.Customer,
+                        row.Supplier, row.Item, row.BillCode
+                    }
+                    : new string[]
+                    {
+                        Int(row.Entry), row.Account, row.Digest, Money(row.Debit), Money(row.Credit), QtyText(row.Qty, digits), row.Customer,
+                        row.Item, row.BillCode
+                    };
                 sb.Append(string.Join("\u0001", parts)).Append('\n');
             }
             return Crypto.Hex(Crypto.Sha256(Encoding.UTF8.GetBytes(sb.ToString())));
@@ -132,6 +141,10 @@ namespace U8Co
                 one["credit"] = row.Credit;
                 one["qty"] = row.Qty;
                 one["customer"] = Opt(row.Customer);
+                if (row.Supplier.Length > 0)
+                {
+                    one["supplier"] = row.Supplier;
+                }
                 one["item"] = Opt(row.Item);
                 one["bill_code"] = Opt(row.BillCode);
                 list.Add(one);
@@ -172,7 +185,7 @@ namespace U8Co
             {
                 return "摘要";
             }
-            if (!Same(have.Customer, want.Customer) || !Same(have.Item, want.Item))
+            if (!Same(have.Customer, want.Customer) || !Same(have.Supplier, want.Supplier) || !Same(have.Item, want.Item))
             {
                 return "辅助核算";
             }
@@ -184,9 +197,14 @@ namespace U8Co
         // 或来源列不是本凭证的（制单系统不是 AR、外部业务号不是 pz_id）。
         public static bool Marked(List<RedoRow> rows, string pzId)
         {
+            return Marked(rows, pzId, "AR");
+        }
+
+        public static bool Marked(List<RedoRow> rows, string pzId, string flag)
+        {
             foreach (RedoRow row in rows)
             {
-                if (row.BillCode.Length == 0 || row.BillCode.IndexOf(' ') >= 0 || row.OutSys != "AR" || row.OutNo != pzId)
+                if (row.BillCode.Length == 0 || row.BillCode.IndexOf(' ') >= 0 || row.OutSys != flag || row.OutNo != pzId)
                 {
                     return true;
                 }
@@ -194,12 +212,17 @@ namespace U8Co
             return false;
         }
 
-        // 每一行的来源列都还是本凭证的（制单系统 AR、外部业务号 pz_id）：导入器没有改动过。
+        // 每一行的来源列都还是本凭证的（制单系统 flag、外部业务号 pz_id）：导入器没有改动过。
         public static bool Owned(List<RedoRow> rows, string pzId)
+        {
+            return Owned(rows, pzId, "AR");
+        }
+
+        public static bool Owned(List<RedoRow> rows, string pzId, string flag)
         {
             foreach (RedoRow row in rows)
             {
-                if (row.OutSys != "AR" || row.OutNo != pzId)
+                if (row.OutSys != flag || row.OutNo != pzId)
                 {
                     return false;
                 }

@@ -19,7 +19,9 @@ _MAX_TARGETS = 200
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _FLAG = {
     "ar_receipt": "AR",
+    "ar_refund": "AR",
     "ap_payment": "AP",
+    "ap_refund": "AP",
     "sale_invoice": "AR",
     "ar_bill": "AR",
     "purchase_invoice": "AP",
@@ -35,7 +37,7 @@ AUTO_HELP = (
 
 class AutoReceiptIn(BaseModel):
     model_config = _FORBID
-    type: ReceiptType = Field(..., description="收款单 ar_receipt（AR）或付款单 ap_payment（AP）")
+    type: ReceiptType = Field(..., description="收款单 ar_receipt、客户退款单 ar_refund（AR）或付款单 ap_payment、供应商退款单 ap_refund（AP）")
     id: int = Field(..., gt=0, le=_ID_MAX, description="收付款单主键 Ap_CloseBill.iID")
     line_id: int | None = Field(None, gt=0, le=_ID_MAX, description="只核这一行 Ap_CloseBills.ID")
 
@@ -108,6 +110,16 @@ class AutoPlanOut(BaseModel):
     amount: float = Field(description="这一批的计划合计")
 
 
+class AutoSkipOut(BaseModel):
+    model_config = _OUT
+    side: str = Field(description="receipt（收付款单行）或 target（被核销单据）")
+    type: str = Field(description="单据类型")
+    id: int = Field(description="单据主键")
+    line_id: int | None = Field(None, description="收付款单行 Ap_CloseBills.ID（被核销单据为 null）")
+    code: str = Field(description="单据号")
+    reason: str = Field(description="跳过原因")
+
+
 class CoWriteoffAutoOut(BaseModel):
     model_config = _OUT
     ok: bool = Field(description="是否成功（计划为空也是 true）")
@@ -117,4 +129,5 @@ class CoWriteoffAutoOut(BaseModel):
     dry_run: bool | None = Field(None, description="试算时为 true")
     batches: list[AutoBatchOut] | None = Field(None, description="已核销的批（执行时）；items 每张单据一项，同 arap/writeoff 的响应")
     plan: list[AutoPlanOut] | None = Field(None, description="计划（dry_run 时）")
+    skipped: list[AutoSkipOut] | None = Field(None, description="因并账余额归属异常或多行核销规则字段不一致而被跳过的候选")
     total: float = Field(description="核销（或计划）合计")

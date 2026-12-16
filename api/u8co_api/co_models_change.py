@@ -1,4 +1,4 @@
-"""已审核单据变更 /v1/co/vouchers/change：发货单、销售订单、采购订单，与 U8 客户端「变更」相同，单据保持已审核。
+"""已审核单据变更 /v1/co/vouchers/change：发货单、销售订单、采购订单、到货单，与 U8 客户端「变更」相同，单据保持已审核。
 
 请求体同 vouchers/update（字段名单、行操作、校验都复用 CoEditBaseIn；销售出库单的 dispatch、reverify 只在修改里），另收 reason（只有发货单）。响应同修改。
 """
@@ -10,22 +10,21 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from u8co_api.co_edit_code import refuse_change_code
-from u8co_api.co_edit_pins import refuse_change_pins
 from u8co_api.co_models_edit import CoEditBaseIn
 
-CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order")
+CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order", "arrival")
 REASON_MAX = 120
 
 CHANGE_HELP = (
-    "变更已审核的发货单、销售订单、采购订单，保存后仍为已审核。"
-    "请求体同 vouchers/update（发货单表头 chdefineN、单号 cdlcode 除外）；未审核单据用 update，已关闭、他人锁定或审批流中的单据返回 409。"
+    "变更已审核的发货单、销售订单、采购订单、到货单，保存后仍为已审核。"
+    "请求体同 vouchers/update（发货单单号 cdlcode 除外；表头扩展自定义项 chdefineN 照收）；未审核单据用 update，已关闭、他人锁定或审批流中的单据返回 409。"
 )
 
 
 class CoChangeIn(CoEditBaseIn):
-    type: Literal["dispatch", "sale_order", "purchase_order"] = Field(  # type: ignore[assignment]
+    type: Literal["dispatch", "sale_order", "purchase_order", "arrival"] = Field(  # type: ignore[assignment]
         ...,
-        description="单据类型：dispatch 发货单、sale_order 销售订单、purchase_order 采购订单",
+        description="单据类型：dispatch 发货单、sale_order 销售订单、purchase_order 采购订单、arrival 到货单",
     )
     reason: str | None = Field(
         None,
@@ -35,8 +34,8 @@ class CoChangeIn(CoEditBaseIn):
     @model_validator(mode="before")
     @classmethod
     def _no_head_extra(cls, data: object) -> object:
-        # 发货单表头扩展自定义项（co_edit_pins）、单号 cdlcode（co_edit_code）只在修改时收。
-        return refuse_change_code(refuse_change_pins(data))
+        # 单号 cdlcode（co_edit_code）只在修改时收；表头扩展自定义项 chdefineN 变更同样接受。
+        return refuse_change_code(data)
 
     @model_validator(mode="after")
     def _reason(self) -> CoChangeIn:

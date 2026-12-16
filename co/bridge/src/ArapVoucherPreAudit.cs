@@ -22,8 +22,13 @@ namespace U8Co
     {
         public const string Field = "with_arap_verify";
 
-        // 登录前（400）：不给或 null 为 false；必须是布尔；为 true 时 type 只能是发票。
+        // 登录前（400）：不给或 null 为 false；必须是布尔；为 true 时全部单据只能是同一类发票。
         public static bool Parse(object value, string kind)
+        {
+            return Parse(value, kind, null);
+        }
+
+        public static bool Parse(object value, string kind, List<VoucherDocRef> refs)
         {
             if (value == null)
             {
@@ -34,11 +39,25 @@ namespace U8Co
                 throw BridgeException.BadField(Field, "with_arap_verify 只能是 true 或 false");
             }
             bool on = (bool)value;
-            if (on && kind != "sale_invoice" && kind != "purchase_invoice")
+            if (!on)
+            {
+                return false;
+            }
+            if (kind != "sale_invoice" && kind != "purchase_invoice")
             {
                 throw BridgeException.BadField(Field, "with_arap_verify 只用于销售发票、采购发票");
             }
-            return on;
+            if (refs != null)
+            {
+                foreach (VoucherDocRef one in refs)
+                {
+                    if (one.Kind != kind)
+                    {
+                        throw BridgeException.BadField(Field, "with_arap_verify 只用于同一类发票（混合类型合并制单请先审核）");
+                    }
+                }
+            }
+            return true;
         }
 
         // 登录后、开事务之前：没要求时返回 null；要求时核对是预演、查审核的功能权限，建好 UFAPBO 组件（用完 Close）。

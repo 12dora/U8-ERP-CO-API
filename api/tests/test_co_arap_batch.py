@@ -144,7 +144,7 @@ _REJECTS = (
     (_VOUCHER, {"flag": "AR", "cancel_nos": [_YCF, _YCF]}),
     (_VOUCHER, {"flag": "AR", "cancel_nos": [_YCF, "BZAR0000000000001"]}),
     (_VOUCHER, {"flag": "AP", "cancel_nos": [_YCF]}),
-    (_VOUCHER, {"flag": "AR", "cancel_nos": ["HXAR0000000000001"]}),
+    (_VOUCHER, {"flag": "AR", "cancel_nos": ["HXAP0000000000001"]}),
     (_VOUCHER, {"flag": "AR", "cancel_nos": [_SY]}),
     (_VOUCHER, {"flag": "AR", "cancel_nos": [_YCF], "pl_code": "660399"}),
     (_VOUCHER, {"flag": "AR", "cancel_nos": [_SY], "pl_code": "6604 04"}),

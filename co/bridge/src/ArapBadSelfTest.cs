@@ -146,7 +146,9 @@ namespace U8Co
             Dictionary<string, object> row = Para("5", "2025", "3");
             string why = ArapBad.ParaRefusal(row, 2026);
             Expect("bad para year", why != null && why.EndsWith("最新一行坏账准备参数是 2025 年的", StringComparison.Ordinal));
-            Expect("bad para style", ArapBad.ParaRefusal(Para("5", "2026", "4"), 2026).StartsWith("不支持的坏账计提方法", StringComparison.Ordinal));
+            string direct = ArapBad.ParaRefusal(Para("5", "2026", "4"), 2026);
+            Expect("bad para style direct", direct != null && direct.Contains("直接转销法") && direct.Contains("未取得 U8 样本，暂不放开"));
+            Expect("bad para style bad", ArapBad.ParaRefusal(Para("5", "2026", "5"), 2026).StartsWith("不支持的坏账计提方法", StringComparison.Ordinal));
             Expect("bad para ok", ArapBad.ParaRefusal(Para("5", "2026", "1"), 2026) == null);
             Expect("bad closed text", ArapBad.ClosedText(2026, 8) == "应收 2026 年 8 月已结账");
         }

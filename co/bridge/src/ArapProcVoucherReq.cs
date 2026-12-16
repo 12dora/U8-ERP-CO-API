@@ -49,6 +49,12 @@ namespace U8Co
         {
             get { return ArapProcVoucherReq.IsNoteStyle(Style); }
         }
+
+        // 核销处理（9P，HXAR / HXAP）：未取得 U8 核销凭证样本，默认关闭（仅对测试账套开放）。
+        public bool Writeoff
+        {
+            get { return Style == "9P"; }
+        }
     }
 
     // arap/process/voucher（处理制单）在登录前的校验（400）。字段 flag（AR / AP，也是登录子系统、凭证的制单系统）、
@@ -68,9 +74,13 @@ namespace U8Co
         public const string TestOnly = "汇兑损益制单只对配置为测试账套的账套开放";
         public const string BadTestOnly = "坏账处理制单只对配置为测试账套的账套开放";
         public const string ApNotesTestOnly = "应付票据处理制单只对配置为测试账套的账套开放（应付票据写入只在测试账套上验证过）";
+        public const string WriteoffTestOnly = "核销（9P）处理制单未取得 U8 样本，只对配置为测试账套的账套开放";
         internal static readonly string[] Spec = new string[] { Path, "flag", "cancel_nos", "sign", "voucher_date", "digest", "pl_code",
             "expense_code", "cash_items" };
-        public static readonly string[] Styles = new string[] { "9I", "9J", "BZ", "9M", "9N", "9A", "9D", "9E", "9C", "9F", "9G", "9H" };
+        public static readonly string[] Styles = new string[] { "9I", "9J", "BZ", "9M", "9N", "9A", "9D", "9E", "9C", "9F", "9G", "9H", "9P" };
+        // 处理明细表的 SQL IN 列表单一来源（Load / Clear 含 9P，取消制单 Drop 排除未验证的 9P）。
+        internal const string LoadProcStyles = "(N'9I',N'9J',N'BZ',N'9M',N'9N',N'9A',N'9D',N'9E',N'9C',N'9G',N'9H',N'9P')";
+        internal const string DropProcStyles = "(N'9I',N'9J',N'BZ',N'9M',N'9N',N'9A',N'9D',N'9E',N'9C',N'9G',N'9H')";
         static readonly string[] NoteStyles = new string[] { "9A", "9D", "9E", "9C" };
         // 坏账处理：HZ 是解析时的占位（批次号前缀 HZAR 分不出三种）。
         static readonly string[] BadStyles = new string[] { "HZ", "9F", "9G", "9H" };
@@ -84,7 +94,7 @@ namespace U8Co
             new string[] { "PJJAR", "9A", "AR" }, new string[] { "PJTAR", "9D", "AR" }, new string[] { "PJBAR", "9E", "AR" },
             new string[] { "CLAR", "9C", "AR" }, new string[] { "PJJAP", "9A", "AP" }, new string[] { "PJTAP", "9D", "AP" },
             new string[] { "PJBAP", "9E", "AP" }, new string[] { "CLAP", "9C", "AP" },
-            new string[] { "HZAR", "HZ", "AR" }
+            new string[] { "HZAR", "HZ", "AR" }, new string[] { "HXAR", "9P", "AR" }, new string[] { "HXAP", "9P", "AP" }
         };
         static readonly Regex NoShape = new Regex("^([A-Z]{4,5})[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
 
@@ -183,6 +193,8 @@ namespace U8Co
                     return "BZ";
                 case "9M":
                     return "SY";
+                case "9P":
+                    return "HX";
                 default:
                     return "ZZ";
             }
@@ -212,6 +224,7 @@ namespace U8Co
             map["9F"] = "计提坏账";
             map["9G"] = "坏账发生";
             map["9H"] = "坏账收回";
+            map["9P"] = "核销";
             return map;
         }
 
@@ -396,7 +409,7 @@ namespace U8Co
             return Array.IndexOf(BadStyles, style) >= 0;
         }
 
-        // 第二级写入（汇兑损益、坏账处理、应付票据）登录前、入队后各查一次测试账套名单；其余处理什么也不做。
+        // 第二级写入（汇兑损益、坏账处理、应付票据、核销 9P）登录前、入队后各查一次测试账套名单；其余处理什么也不做。
         public static void TestGate(WorkItem item, ProcVoucherAsk ask)
         {
             if (ask.ExchangeGain)
@@ -410,6 +423,10 @@ namespace U8Co
             if (ask.ApNotes)
             {
                 TestAccountGate.Require(item, ApNotesTestOnly);
+            }
+            if (ask.Writeoff)
+            {
+                TestAccountGate.Require(item, WriteoffTestOnly);
             }
         }
 

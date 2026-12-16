@@ -7,7 +7,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from u8co_api.co_models import CoAuth
-from u8co_api.co_models_arap_voucher import ArapVoucherIncomeOut, IncomeAccounts, LineDigests
+from u8co_api.co_models_arap import ArapFlag
+from u8co_api.co_models_arap_voucher import (
+    ARAP_FLAG,
+    INCOME_TYPES,
+    ArapVoucherIncomeOut,
+    IncomeAccounts,
+    LineDigests,
+    VoucherDocType,
+)
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.errors import FieldValueError
 
@@ -34,9 +42,9 @@ class RedoExpect(BaseModel):
 
 
 class CoArapVoucherRedoIn(CoAuth):
-    flag: Literal["AR"] = Field(..., description="目前只支持应收 AR，也是登录子系统")
-    type: Literal["sale_invoice"] = Field(..., description="凭证来源单据类型，目前只支持 sale_invoice")
-    pz_id: str = Field(..., pattern=r"^AR[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
+    flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
+    type: VoucherDocType = Field(..., description="凭证来源单据类型（须与 flag 同侧）")
+    pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
     digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时每张发票沿用凭证现在的摘要")
     income_accounts: IncomeAccounts = None
     line_digests: LineDigests = None
@@ -56,6 +64,12 @@ class CoArapVoucherRedoIn(CoAuth):
 
     @model_validator(mode="after")
     def _repair_alone(self) -> CoArapVoucherRedoIn:
+        if self.pz_id[:2] != self.flag:
+            raise FieldValueError("pz_id", "pz_id 与 flag 不一致（AR 开头是应收、AP 开头是应付）")
+        if ARAP_FLAG[self.type] != self.flag:
+            raise FieldValueError("type", f"type（{self.type}）与 flag（{self.flag}）不一致")
+        if self.income_accounts is not None and self.type not in INCOME_TYPES:
+            raise FieldValueError("income_accounts", "income_accounts 只用于销售发票、采购发票、应收单或应付单")
         if self.repair and self.rebuild:
             raise FieldValueError("repair", "repair 不能与 rebuild 同给")
         edits = (self.digest, self.income_accounts, self.line_digests, self.expect)

@@ -88,8 +88,49 @@ namespace U8Co
             }
         }
 
-        // 逐行：科目相同，本币、数量取负；原凭证有原币的取负；关联列是本次的外部业务号。不符时返回说明，相符返回 null。
+        // 逐行与计划分录比对（整张与部分冲销同用）：科目、本币、数量、原币一致，关联列是本次的外部业务号。不符返回说明，相符返回 null。
         internal static string Compare(GlReversePlan plan, List<Dictionary<string, object>> rows)
+        {
+            if (plan.Draft == null || plan.Draft.Lines.Count == 0)
+            {
+                return CompareSource(plan, rows);
+            }
+            List<GlLine> want = plan.Draft.Lines;
+            if (rows.Count != want.Count)
+            {
+                return "行数 " + GlReverseReq.Int(rows.Count) + "，应为 " + GlReverseReq.Int(want.Count);
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (!SameDraft(want[i], rows[i]) || GlSql.Col(rows[i], "blue") != plan.BlueNo || GlSql.Col(rows[i], "outno") != plan.RedNo)
+                {
+                    return "第 " + GlReverseReq.Int(i + 1) + " 行";
+                }
+            }
+            return null;
+        }
+
+        static bool SameDraft(GlLine want, Dictionary<string, object> red)
+        {
+            if (!want.Account.Equals(GlSql.Col(red, "ccode"), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (GlSql.Money(red, "md") != want.Debit || GlSql.Money(red, "mc") != want.Credit)
+            {
+                return false;
+            }
+            bool debit = want.Debit != 0;
+            decimal redQty = GlReverseSrc.Dec(red, debit ? "nd" : "nc");
+            decimal otherQty = GlReverseSrc.Dec(red, debit ? "nc" : "nd");
+            if (redQty != want.Qty || otherQty != 0)
+            {
+                return false;
+            }
+            return want.Fc == 0 || GlSql.Money(red, debit ? "md_f" : "mc_f") == want.Fc;
+        }
+
+        static string CompareSource(GlReversePlan plan, List<Dictionary<string, object>> rows)
         {
             List<Dictionary<string, object>> src = plan.SourceRows;
             if (rows.Count != src.Count)
@@ -133,15 +174,20 @@ namespace U8Co
         {
             GlKey red = plan.Red;
             Dictionary<string, object> row = Rows.One(conn, CashSum, new object[] { red.Year, red.Period, plan.Seq, red.No });
+            int count = 0;
             decimal md = 0;
             decimal mc = 0;
-            foreach (Dictionary<string, object> c in plan.SourceCash)
+            foreach (GlLine line in plan.Draft.Lines)
             {
-                md += GlSql.Money(c, "md");
-                mc += GlSql.Money(c, "mc");
+                foreach (GlFlow flow in line.Flows)
+                {
+                    count++;
+                    md += flow.Debit;
+                    mc += flow.Credit;
+                }
             }
-            if (row == null || GlSql.Int(row, "n") != plan.SourceCash.Count || GlSql.Money(row, "md") != -md
-                || GlSql.Money(row, "mc") != -mc)
+            if (row == null || GlSql.Int(row, "n") != count || GlSql.Money(row, "md") != md
+                || GlSql.Money(row, "mc") != mc)
             {
                 return "现金流量";
             }
@@ -155,6 +201,10 @@ namespace U8Co
             body["voucher_date"] = plan.Date;
             body["lines"] = plan.Draft.Lines.Count;
             body["out_no"] = plan.RedNo;
+            if (plan.Partial)
+            {
+                body["partial"] = true;
+            }
             Dictionary<string, object> source = new Dictionary<string, object>();
             source["fiscal_year"] = plan.Source.Year;
             source["period"] = plan.Source.Period;
@@ -163,6 +213,10 @@ namespace U8Co
             source["out_no"] = plan.BlueNo;
             source["out_no_assigned"] = plan.BlueAssigned;
             body["reversal_of"] = source;
+            if (plan.PriorReversals != null && plan.PriorReversals.Count > 0)
+            {
+                body["prior_reversals"] = plan.PriorReversals;
+            }
             return body;
         }
 
@@ -193,6 +247,10 @@ namespace U8Co
             source["out_no"] = plan.BlueNo;
             source["out_no_assigned"] = plan.BlueAssigned;
             head["reversal_of"] = source;
+            if (plan.PriorReversals != null && plan.PriorReversals.Count > 0)
+            {
+                head["prior_reversals"] = plan.PriorReversals;
+            }
             DryRun.Set("voucher", head);
         }
 

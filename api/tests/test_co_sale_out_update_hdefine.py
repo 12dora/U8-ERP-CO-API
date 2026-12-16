@@ -98,3 +98,25 @@ def test_non_finite_numbers_are_rejected(value: float) -> None:
     # JSON 正文送不出 NaN / inf（HTTP 客户端拒绝编码）；形状检查本身同样拒绝。
     with pytest.raises(ValueError, match=r"head\.chdefine5"):
         check_update_pins("sale_out", {"chdefine5": value}, None)
+
+
+def test_line_extra_defines_are_forwarded_and_validated() -> None:
+    fake = FakeBridge()
+    lines = [{"op": "update", "line_id": 5, "cbdefine5": "文本A", "cbdefine6": 12.5}]
+    ok = _client(fake).post(_PATH, json=_auth(type="sale_out", id=9, lines=lines))
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[0][1]["lines"] == lines
+    for bad, field in (
+        ([{"op": "update", "line_id": 5, "cbdefine0": "x"}], "lines.0.cbdefine0"),
+        ([{"op": "update", "line_id": 5, "cbdefine05": "x"}], "lines.0.cbdefine05"),
+        ([{"op": "update", "line_id": 5, "cbdefine100": "x"}], "lines.0.cbdefine100"),
+        ([{"op": "update", "line_id": 5, "cbdefine5": True}], "lines.0.cbdefine5"),
+        ([{"op": "update", "line_id": 5, "cbdefine5": "长" * 121}], "lines.0.cbdefine5"),
+        ([{"op": "update", "line_id": 5, "cbdefine6": 1e13}], "lines.0.cbdefine6"),
+    ):
+        denied = _client(fake).post(_PATH, json=_auth(type="sale_out", id=9, lines=bad))
+        assert denied.status_code == 400, (bad, denied.text)
+        err = denied.json()["error"]
+        assert err["code"] == "bad_request"
+        assert err["field"] == field
+    assert len(fake.calls) == 1

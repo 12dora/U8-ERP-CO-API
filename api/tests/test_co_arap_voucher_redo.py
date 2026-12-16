@@ -89,7 +89,7 @@ def test_redo_dry_run_reaches_the_bridge_and_keeps_the_diff() -> None:
     (
         _auth(flag="AP", type="sale_invoice", pz_id="AP0000000004751"),
         _auth(flag="AR", type="purchase_invoice", pz_id=_PZ),
-        _auth(flag="AR", type="ar_receipt", pz_id=_PZ),
+        _auth(flag="AR", type="ar_receipt", pz_id=_PZ, income_accounts={"1": "6001"}),
         _auth(flag="AR", pz_id=_PZ),
         _auth(flag="AR", type="sale_invoice", pz_id="AP0000000004751"),
         _auth(flag="AR", type="sale_invoice", pz_id="GL0000000004229"),
@@ -128,6 +128,31 @@ def test_redo_is_audited_with_the_pz_id(capsys: pytest.CaptureFixture[str]) -> N
     out = capsys.readouterr().out
     assert _SECRET not in out
     assert _audit_line(out, _PATH)["action"] == "co:arap/voucher/redo:redo#" + _PZ
+
+
+def test_redo_accepts_ap_invoice_and_receipt_and_bills() -> None:
+    fake = FakeBridge()
+    ap_ok = _client(fake).post(
+        _PATH,
+        json=_auth(
+            flag="AP",
+            type="purchase_invoice",
+            pz_id="AP0000000004751",
+            income_accounts={"10": "140201"},
+            line_digests={"10": "采购摘要"},
+        ),
+    )
+    assert ap_ok.status_code == 200, ap_ok.text
+    rec_ok = _client(fake).post(
+        _PATH,
+        json=_auth(flag="AR", type="ar_receipt", pz_id=_PZ, line_digests={"20": "收款摘要"}),
+    )
+    assert rec_ok.status_code == 200, rec_ok.text
+    bill_ok = _client(fake).post(
+        _PATH,
+        json=_auth(flag="AP", type="ap_bill", pz_id="AP0000000004752", income_accounts={"30": "660201"}),
+    )
+    assert bill_ok.status_code == 200, bill_ok.text
 
 
 def test_redo_is_a_write_route_with_its_own_class() -> None:

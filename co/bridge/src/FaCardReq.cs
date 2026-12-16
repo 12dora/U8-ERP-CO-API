@@ -51,17 +51,27 @@ namespace U8Co
 
         internal const string UpdateText = "固定资产卡片不能直接修改：原值、使用状况等的变化请做变动单（fa/changes/create）";
 
-        // 档案登记（ArcKindRo）：可新增、可撤销新增（删除），修改只限 name、spec、location、keeper（FaCardEdit，受控 SQL）；读取照旧走 ArcFa。
+        // 档案登记（ArcKindRo）：可新增、可撤销新增（删除），修改开放 fa_Items bEdit=1 可直改项（FaCardEdit，受控 SQL）；读取照旧走 ArcFa。
         internal static ArcKind Kind(ArcKind k)
         {
             k.ReadOnly = false;
-            string[] pairs = new string[Spec.Length * 2];
+            List<string> pairs = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < Spec.Length; i++)
             {
-                pairs[i * 2] = Spec[i][0];
-                pairs[i * 2 + 1] = Spec[i][2];
+                pairs.Add(Spec[i][0]);
+                pairs.Add(Spec[i][2]);
+                seen.Add(Spec[i][0]);
             }
-            k.SqlMap = ArcMap.Fixed(pairs);
+            for (int i = 0; i < FaCardEditReq.Allowed.Length; i++)
+            {
+                if (seen.Add(FaCardEditReq.Allowed[i].Tag))
+                {
+                    pairs.Add(FaCardEditReq.Allowed[i].Tag);
+                    pairs.Add(FaCardEditReq.Allowed[i].Column);
+                }
+            }
+            k.SqlMap = ArcMap.Fixed(pairs.ToArray());
             return k;
         }
 

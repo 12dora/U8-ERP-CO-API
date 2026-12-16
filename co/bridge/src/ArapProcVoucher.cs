@@ -165,7 +165,8 @@ namespace U8Co
             try
             {
                 fresh = ctx.OpenFresh();
-                List<Dictionary<string, object>> rows = Rows.Query(fresh, ArapVoucherView.LineSql, new object[] { gl.Key.Year, gl.PzId }, 201);
+                List<Dictionary<string, object>> rows = Rows.Query(fresh, ArapVoucherView.LineSql,
+                    new object[] { gl.Key.Year, gl.PzId }, ArapVoucherPlan.MaxEntries + 1);
                 int marked = ArapProcVoucherBack.Count(fresh, "select convert(varchar(12), (select count(*) from Ar_Detail where cPZid=?) "
                     + "+ (select count(*) from Ap_Detail where cPZid=?))", new object[] { gl.PzId, gl.PzId })
                     + ArapProcVoucherBad.ParaMarked(fresh, plan, gl.PzId);
@@ -173,6 +174,11 @@ namespace U8Co
                 if (rows.Count != gl.Draft.Lines.Count || marked != plan.Rows.Count + ArapProcVoucherBad.ReceiptRows(plan))
                 {
                     throw ArapVoucherSave.Saved(gl, "回读凭证行或往来明细不符");
+                }
+                string fc = ArapVoucherBack.FcMismatch(gl, rows, plan.Fc);
+                if (fc != null)
+                {
+                    throw ArapVoucherSave.Saved(gl, fc);
                 }
                 return ApiResult.Ok(ArapProcVoucherPlan.Body(ctx, plan, rows));
             }

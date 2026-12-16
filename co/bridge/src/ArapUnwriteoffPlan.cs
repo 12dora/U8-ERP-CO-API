@@ -25,18 +25,20 @@ namespace U8Co
         public decimal Rate;
         public decimal DF;
         public decimal CF;
+        public string Sign;
     }
 
-    // 收付款单的一行（Ap_CloseBills.ID）：取消前余额和要加回的金额（自身冲减行 -(借+贷) 之和）。
+    // 收付款单的一行（Ap_CloseBills.ID）：取消前余额、原币金额（独立不变量核对用）和要加回的金额。
     internal sealed class UnwriteoffLine
     {
         public int Line;
         public decimal Before;
+        public decimal Amount;
         public decimal Back;
     }
 
     // 被核销单据的一行（应收应付单整单为 0）：Amount 是余额要加回的数（应收 贷-借、应付 借-贷），
-    // Raise 是 借+贷（应收应付单 iRAmount_f 按它加回）；Before / BillBefore 是取消前的余额和应收应付单的 iRAmount_f。
+    // Raise 是 借+贷（应收应付单 iRAmount_f 按它加回，红字 cSign='F' 取反）；Before / BillBefore / BillAmount 是取消前的余额和表头金额。
     internal sealed class UnwriteoffTarget
     {
         public WriteoffKind Kind;
@@ -49,6 +51,7 @@ namespace U8Co
         public decimal Raise;
         public decimal Before;
         public decimal BillBefore;
+        public decimal BillAmount;
         public Dictionary<string, object> Head;
     }
 
@@ -116,8 +119,8 @@ namespace U8Co
             return plan;
         }
 
-        // 只按核销行本身判断（不查库）：行数、全是本侧 9P、同一张收付款单、没制单、没合同、同币种同汇率、同一期间，并归好行和单据。
-        // 取消核销和核销记录查询（reports/arap_writeoffs 的 cancellable）共用。
+        // 只按核销行本身判断（不查库）：行数、全是本侧 9P、单张收付款单或退款单（含红字 cSign='F'）、没制单、没合同、
+        // 同币种同汇率、同一期间，并归好收付款单行和被核销单据。取消核销和核销记录查询（reports/arap_writeoffs 的 cancellable）共用。
         internal static UnwriteoffPlan FromRows(UnwriteoffAsk ask, List<UnwriteoffRow> rows, string local)
         {
             if (rows.Count > MaxRows)
@@ -139,8 +142,8 @@ namespace U8Co
             UnwriteoffPlan plan = new UnwriteoffPlan();
             plan.Flag = ask.Flag;
             plan.CancelNo = ask.CancelNo;
-            plan.ReceiptType = ask.Flag == "AP" ? "49" : "48";
-            plan.ReceiptKind = ask.Flag == "AP" ? "ap_payment" : "ar_receipt";
+            plan.ReceiptType = rows[0].VType;
+            plan.ReceiptKind = CloseKind(ask.Flag, rows[0].VType);
             plan.ReceiptCode = rows[0].VCode;
             plan.Period = rows[0].Period;
             plan.RegDate = rows[0].RegDate;
@@ -152,19 +155,43 @@ namespace U8Co
             return plan;
         }
 
-        // 全是本侧的 9P 行，都挂在同一张收付款单上。
+        internal static bool IsCloseType(string vtype)
+        {
+            return vtype == "48" || vtype == "49";
+        }
+
+        internal static bool IsRefundClose(string flag, string vtype)
+        {
+            return (flag == "AR" && vtype == "49") || (flag == "AP" && vtype == "48");
+        }
+
+        internal static string CloseKind(string flag, string vtype)
+        {
+            if (flag == "AP")
+            {
+                return vtype == "48" ? "ap_refund" : "ap_payment";
+            }
+            return vtype == "49" ? "ar_refund" : "ar_receipt";
+        }
+
+        // 全是本侧的 9P 行，都挂在同一张收付款单 / 退款单上（多张收付款单合并于同一核销号未取得 U8 样本，暂不放开）。
         static void Shape(UnwriteoffPlan plan, UnwriteoffRow row)
         {
             if (row.Style != "9P" || row.Flag != plan.Flag)
             {
                 throw State("核销号 " + plan.CancelNo + " 下有不是" + plan.Side + "核销的记录，请在 U8 客户端取消");
             }
+            if (!IsCloseType(row.VType))
+            {
+                throw State("该核销涉及本接口不支持的收付款单类型 " + row.VType + "，请在 U8 客户端取消");
+            }
             if (row.VType != plan.ReceiptType || row.VCode != plan.ReceiptCode)
             {
-                throw State("该核销不是一张" + (plan.Flag == "AP" ? "付款单" : "收款单") + "对单据的核销，请在 U8 客户端取消");
+                throw State("该核销不是单张收付款单对单据的核销，请在 U8 客户端取消");
             }
         }
 
+        // 未制单、不涉合同、同币种同汇率、同一期间（合同、混币种、跨期无 U8 样本，保留拒绝）。
         static void Plain(UnwriteoffPlan plan, UnwriteoffRow row, string local)
         {
             if (row.Pz.Length > 0)
@@ -185,9 +212,6 @@ namespace U8Co
             }
         }
 
-        // 外币核销（9P）照样能取消：U8 的取消 SQL 原币、本币分开加回（单据一侧按 9P 行上的本币加回，与单据自己的汇率无关）。
-        // 9P 行一律是收付款单的汇率，所以整批必须同一币种、同一汇率（U8 的 9P 一个核销号内不混用）；
-        // 币种为空按本位币，本位币汇率必须是 1。
         static bool SameFx(UnwriteoffRow row, UnwriteoffRow first, string local)
         {
             string cur = row.Cur.Length == 0 ? local : row.Cur;
@@ -197,16 +221,18 @@ namespace U8Co
             return valid && string.Equals(cur, head, StringComparison.Ordinal) && row.Rate == first.Rate;
         }
 
-        // 自身冲减行（对方是收付款单自己、iCoClosesID 是行）归到行；其余按（单据类型、单号、行）归到被核销单据。
+        // 自身冲减行（对方就是本张收付款单 / 退款单、带 iCoClosesID）归到行；收付款单之间对冲保留拒绝。
+        // 其余按（单据类型、单号、行）归到被核销单据。红字单据（cSign='F'）的 Ap_Vouch.iRAmount_f 符号取反。
         static void Add(UnwriteoffPlan plan, UnwriteoffRow row)
         {
-            if (row.CoType == plan.ReceiptType)
+            if (IsCloseType(row.CoType))
             {
-                if (row.CoCode != plan.ReceiptCode || row.CoClose <= 0)
+                if (row.CoType != plan.ReceiptType || row.CoCode != plan.ReceiptCode || row.CoClose <= 0)
                 {
                     throw State("该核销涉及收付款单之间的对冲，请在 U8 客户端取消");
                 }
-                LineOf(plan, row.CoClose).Back -= row.DF + row.CF;
+                decimal delta = row.DF + row.CF;
+                LineOf(plan, row.CoClose).Back += IsRefundClose(plan.Flag, row.CoType) ? delta : -delta;
                 return;
             }
             WriteoffKind kind = WriteoffKind.OfType(plan.Flag, row.CoType);
@@ -216,7 +242,8 @@ namespace U8Co
             }
             UnwriteoffTarget t = TargetOf(plan, kind, row);
             t.Amount += plan.Flag == "AP" ? row.DF - row.CF : row.CF - row.DF;
-            t.Raise += row.DF + row.CF;
+            decimal sum = row.DF + row.CF;
+            t.Raise += string.Equals(row.Sign, "F", StringComparison.OrdinalIgnoreCase) ? -sum : sum;
         }
 
         static UnwriteoffLine LineOf(UnwriteoffPlan plan, int line)
@@ -254,20 +281,25 @@ namespace U8Co
             return t;
         }
 
-        // 收付款单表头（带锁）和各行取消前的余额；核销行指向的行必须属于这张收付款单。
+        // 收付款单 / 退款单表头（带锁）和各行取消前的余额与原币金额；核销行指向的行必须属于它。
         static void Receipt(object conn, UnwriteoffPlan plan)
         {
             plan.ReceiptId = UnwriteoffSql.ReceiptId(conn, plan.ReceiptType, plan.ReceiptCode, plan.Flag);
             plan.Head = plan.ReceiptId > 0 ? WriteoffSql.Receipt(conn, plan.ReceiptId) : null;
-            Dictionary<int, decimal> remain = new Dictionary<int, decimal>();
+            Dictionary<int, decimal[]> rows = new Dictionary<int, decimal[]>();
             if (plan.Head != null)
             {
                 foreach (Dictionary<string, object> row in WriteoffSql.ReceiptRows(conn, plan.ReceiptId))
                 {
-                    remain[CoRows.AsId(CoRows.Col(row, "line"))] = WriteoffSql.Num(CoRows.Col(row, "rem_f"));
+                    int lid = CoRows.AsId(CoRows.Col(row, "line"));
+                    rows[lid] = new decimal[]
+                    {
+                        WriteoffSql.Num(CoRows.Col(row, "rem_f")),
+                        WriteoffSql.Num(CoRows.Col(row, "amt_f"))
+                    };
                 }
             }
-            CheckReceipt(plan, remain);
+            CheckReceiptRows(plan, rows);
         }
 
         // 收付款单存在；核销行指向的行都属于它（remain：行 id → 余额，顺带填 Before）。
@@ -290,7 +322,29 @@ namespace U8Co
             }
         }
 
-        // 各单据表头（带锁，按单号找）、取消前的余额；采购发票被网络锁定时 409。
+        static void CheckReceiptRows(UnwriteoffPlan plan, Dictionary<int, decimal[]> rows)
+        {
+            if (plan.Head == null)
+            {
+                throw State("收付款单 " + plan.ReceiptCode + " 不存在");
+            }
+            if (plan.Lines.Count == 0)
+            {
+                throw State("核销号下没有收付款单自身的冲减记录，请在 U8 客户端取消");
+            }
+            foreach (UnwriteoffLine line in plan.Lines)
+            {
+                decimal[] pair;
+                if (!rows.TryGetValue(line.Line, out pair))
+                {
+                    throw State("核销记录指向的行不属于收付款单 " + plan.ReceiptCode);
+                }
+                line.Before = pair[0];
+                line.Amount = pair[1];
+            }
+        }
+
+        // 各单据表头（带锁，按单号找）、取消前的余额与表头金额；采购发票被网络锁定时 409。
         static void Targets(object conn, UnwriteoffPlan plan)
         {
             if (plan.Targets.Count == 0)
@@ -302,7 +356,12 @@ namespace U8Co
                 t.Head = Rows.One(conn, t.Kind.CodeSql, new object[] { t.Code, t.VType });
                 CheckTarget(t);
                 t.Before = WriteoffSql.Balance(conn, plan.Flag, t.VType, t.Code, t.Dw, t.Line);
-                t.BillBefore = t.Kind.LineSql == null ? UnwriteoffSql.BillRemain(conn, plan.Flag, t.VType, t.Code) : 0m;
+                if (t.Kind.LineSql == null)
+                {
+                    decimal[] bill = UnwriteoffSql.BillAmounts(conn, plan.Flag, t.VType, t.Code);
+                    t.BillBefore = bill[0];
+                    t.BillAmount = bill[1];
+                }
             }
         }
 
@@ -320,8 +379,7 @@ namespace U8Co
             }
         }
 
-        // 核销行的期间（iPeriod）应收（应付）未结账（U8：GL_mend bFlag_AR / bFlag_AP = 1 拒绝）；年度按核销时的登记日期
-        // 在 UFSYSTEM..UA_Period 上所在的年度（找不到按日期的年份）。
+        // 核销所在会计期间须未结账（U8：GL_mend bFlag_AR / bFlag_AP = 1 拒绝）。
         internal static void OpenPeriod(object conn, UnwriteoffPlan plan, string acc)
         {
             int[] found = WriteoffSql.PeriodOf(conn, acc, plan.RegDate);

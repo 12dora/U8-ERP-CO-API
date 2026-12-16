@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 _INT32_MAX = 2147483647
+# 单据表体行数上限（与桥 LineCap.Default、API co_line_cap.DEFAULT_MAX_LINES 一致，同步测试锁死）。
+VOUCHER_LINES_MAX = 500
+# 采购手工结算表体行数上限（对应 U8 选项 PU.iSettleLoadRowCount，与桥 PuSettleManReq、API co_pu_settle_man 一致）。
+SETTLE_LINES_MAX = 400
 
 # 与桥契约的 type 字段一致。原有名字的相对顺序不变。
 KIND_NAMES = (
@@ -72,7 +76,7 @@ DELETABLE_KINDS += ("purchase_requisition",)
 UPDATABLE_KINDS += ("purchase_requisition",)
 CLOSABLE_KINDS += ("purchase_requisition",)
 VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("purchase_requisition",) + ARAP_KINDS
-# 生单来的单据（不能新增行，数量只能减少；采购入库另含参照生成的）和应收应付可修改，都只改未审核的。
+# 生单来的单据（到货单、采购退货单、采购发票、有来源采购入库单等按各自来源放宽增删改价；其余多为缩减）和应收应付可修改，都只改未审核的。
 MORE_UPDATABLE_KINDS = (
     "dispatch", "sale_return", "sale_invoice", "sale_out", "product_in", "material_out",
     "arrival", "purchase_return", "purchase_invoice",
@@ -80,8 +84,11 @@ MORE_UPDATABLE_KINDS = (
 UPDATABLE_KINDS += MORE_UPDATABLE_KINDS
 # 生产订单可按行关闭或打开（id 是 MoId，line_ids 是 MoDId）。
 CLOSABLE_KINDS += ("production_order",)
-# 到货单可整单或按行关闭、打开（VoucherCO_PU.CloseArrItems / OpenArrItems，line_ids 是 Autoid）。
-CLOSABLE_KINDS += ("arrival",)
+# 到货单、发货单、退货单、报价单、采购退货单、领料申请单、调拨申请单可关闭、打开（VoucherClose）。
+CLOSABLE_KINDS += (
+    "arrival", "dispatch", "sale_return", "sale_quote",
+    "purchase_return", "material_app", "transfer_request",
+)
 # 来料报检单（QM01）、产品报检单（QM02）：读取、列表；没有审批流（可生单、删除、审核，见下）。
 INSPECT_KINDS = ("qm_incoming_inspect", "qm_product_inspect")
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + INSPECT_KINDS + ARAP_KINDS  # 应收应付仍在最后
@@ -109,12 +116,12 @@ SOURCE_TYPES += ("purchase_return",)
 # 红字销售发票参照退货单（lines 可省略，整张退货单按剩余数量生成）。
 GENERATE_SOURCES["sale_invoice"] = ("dispatch", "sale_return")
 SOURCE_TYPES += ("sale_return",)
-# 形态转换单、调拨申请单、盘点单可读、新增、删除；形态转换单、调拨申请单可审核、修改；不能关闭、生单。
+# 形态转换单、调拨申请单、盘点单可读、新增、删除；形态转换单、调拨申请单可审核、修改；调拨申请单支持整单关闭 / 打开，其余不能关闭、生单。
 STOCK_MISC_KINDS = ("shape_change", "transfer_request", "stock_check")
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + STOCK_MISC_KINDS + ARAP_KINDS  # 应收应付仍在最后
 CREATABLE_KINDS += STOCK_MISC_KINDS
 DELETABLE_KINDS += STOCK_MISC_KINDS
-UPDATABLE_KINDS += ("shape_change", "transfer_request")
+UPDATABLE_KINDS += ("shape_change", "transfer_request", "stock_check")
 # 盘点单审核暂不支持（U8 生成盘盈盘亏单时报类型不匹配），请到 U8 客户端审核。
 VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("shape_change", "transfer_request") + ARAP_KINDS
 # 无来源新增——发货单、退货单（红字发货单，数量传正数）、先开票销售发票（U8 另生成发货单）、到货单、采购退货单（红字到货单，不受「普通业务必有订单」限制）、
@@ -133,11 +140,12 @@ UPDATABLE_KINDS += ("production_order",)
 GENERATABLE_KINDS += ("production_order",)
 GENERATE_SOURCES["production_order"] = ("sale_order",)
 SOURCE_TYPES += ("sale_order",)
-# 期初结存单（库存期初，U8 单据类型 34）可读、新增、删除、审核、弃审；不能修改（删除后重新录入），没有记账。
+# 期初结存单（库存期初，U8 单据类型 34）可读、新增、修改、删除、审核、弃审；没有记账。
 # 新增走 U8 官方 EAI 导入，每行建成一张单据（响应 docs）；日期由桥固定为库存启用日前一天。
-# 新增、删除、审核、弃审只对测试账套开放；存货核算期初记账后不能再新增、删除、弃审。
+# 新增、修改、删除、审核、弃审只对测试账套开放；存货核算期初记账后只能审核。
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("stock_opening",) + ARAP_KINDS  # 应收应付仍在最后
 CREATABLE_KINDS += ("stock_opening",)
+UPDATABLE_KINDS += ("stock_opening",)
 DELETABLE_KINDS += ("stock_opening",)
 VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("stock_opening",) + ARAP_KINDS
 # 来料 / 产品不良品处理单（QM05 / QM06）参照已审核的来料 / 产品检验单生单（每行一种处理方式，source_line_id
@@ -196,7 +204,7 @@ VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS
 ADJUST_READ_KINDS = ("ia_adjust", "inventory_price_adjust")
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ADJUST_READ_KINDS + ARAP_KINDS  # 应收应付仍在最后
 # 供应商退款（ap_refund，AP48，应付的收款单）、客户退款（ar_refund，AR49，应收的付款单）：同收付款单可读、新增、修改、
-# 删除、审核；金额为正，往来明细的负数由 U8 审核时写。不进核销、制单。并入 ARAP_KINDS，仍排在最后。
+# 删除、审核；金额为正，往来明细的负数由 U8 审核时写。可进核销与制单；不用于票据与坏账。并入 ARAP_KINDS，仍排在最后。
 REFUND_KINDS = ("ap_refund", "ar_refund")
 ARAP_KINDS += REFUND_KINDS
 KIND_NAMES += REFUND_KINDS
@@ -237,7 +245,7 @@ UPDATABLE_KINDS += ("arrival_reject",)
 GENERATABLE_KINDS += ("arrival_reject",)
 VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + ("arrival_reject",))
 GENERATE_SOURCES["arrival_reject"] = ("arrival",)
-# 领料申请单（库存卡片 0413，MaterialAppVouch）可读、列表、新增、修改、删除、审核 / 弃审（审核不生单）；不能关闭。
+# 领料申请单（库存卡片 0413，MaterialAppVouch）可读、列表、新增、修改、删除、审核 / 弃审（审核不生单）、整单 / 按行关闭与打开。
 # 可参照已审核的生产订单生单（id 是 MoId，source_line_id 是子件 AllocateId）；材料出库单另可参照已审核的领料申请单
 # （id 是申请单 ID，source_line_id 是申请单行 AutoID）。
 MATERIAL_APP_KINDS = ("material_app",)
@@ -250,7 +258,7 @@ GENERATABLE_KINDS += MATERIAL_APP_KINDS
 GENERATE_SOURCES["material_app"] = ("production_order",)
 GENERATE_SOURCES["material_out"] = ("production_order", "material_app")
 SOURCE_TYPES += MATERIAL_APP_KINDS
-# 销售报价单（销售管理卡片 16，SA_QuoMain）：读取、列表、查找、新增、修改（行可增删改）、删除、审核 / 弃审；不能关闭。
+# 销售报价单（销售管理卡片 16，SA_QuoMain）：读取、列表、查找、新增、修改（行可增删改）、删除、审核 / 弃审、整单关闭与打开。
 # 销售订单可参照已审核的报价单生单（source_line_id 是报价单行 AutoID），不带 lines 按各行可订货数量整单生成。
 QUOTE_KINDS = ("sale_quote",)
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + QUOTE_KINDS + ARAP_KINDS  # 应收应付仍在最后
@@ -309,11 +317,9 @@ def _one_line_id(item: object, seen: list[int]) -> int:
 
 
 def check_line_ids(values: object) -> list[int]:
-    """vouchers/close 的 line_ids：1 到 200 个不重复的正整数（从 u8co_client 移来，给那边腾行数）。"""
-    if isinstance(values, (str, bytes)) or not isinstance(values, (list, tuple)):
-        raise ValueError("line_ids 必须是 1 到 200 个正整数")
-    if not 1 <= len(values) <= 200:
-        raise ValueError("line_ids 必须是 1 到 200 个正整数")
+    """vouchers/close 的 line_ids：非空、不重复的正整数数组（行数上限由桥按 maxLines 校验）。"""
+    if isinstance(values, (str, bytes)) or not isinstance(values, (list, tuple)) or not values:
+        raise ValueError("line_ids 必须是非空正整数数组")
     seen: list[int] = []
     for item in values:
         seen.append(_one_line_id(item, seen))

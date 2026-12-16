@@ -27,9 +27,9 @@ _MORE = (
     "ap_bill",
 )
 _ARAP = ("ar_receipt", "ap_payment", "ar_bill", "ap_bill")
-# 销售出库单来源库存的可新增行，API 层放行、由桥按来源判断。
-# 发货单可以新增参照来源订单的行（test_co_dispatch_add）。
-_NO_ADD = tuple(kind for kind in _MORE if kind not in _ARAP and kind not in ("sale_out", "dispatch"))
+# 销售出库单、材料出库单来源库存的可新增行；发货单、退货单、销售发票、到货单、采购退货单、采购发票可新增参照来源的行；由桥按来源判断。
+_CAN_ADD = _ARAP + ("sale_out", "dispatch", "sale_return", "sale_invoice", "material_out", "arrival", "purchase_return", "purchase_invoice")
+_NO_ADD = tuple(kind for kind in _MORE if kind not in _CAN_ADD)
 _EDIT = [{"op": "update", "line_id": 7, "iQuantity": 3, "cMemo": "改"}, {"op": "delete", "line_id": 8}]
 _BANNED = {
     # 发货单的单号 cDLCode 修改时可改（改单号，test_co_edit_code），这里不列。
@@ -88,9 +88,18 @@ def test_generated_update_refuses_added_lines(kind: str) -> None:
 def test_manual_and_existing_update_types_still_accept_added_lines() -> None:
     fake = FakeBridge()
     add = [{"op": "add", "cInvCode": "A", "iQuantity": 1}]
-    for kind in ("sale_order", "purchase_order", "other_in", "purchase_in") + _ARAP:
+    for kind in ("sale_order", "purchase_order", "other_in", "purchase_in", "material_out") + _ARAP:
         done = _client(fake).post(_UPDATE, json=_update(kind, lines=add))
         assert done.status_code == 200, (kind, done.text)
+
+
+def test_purchase_sourced_update_accepts_added_lines() -> None:
+    fake = FakeBridge()
+    for kind, qty in (("arrival", "iQuantity"), ("purchase_return", "iQuantity"), ("purchase_invoice", "iPBVQuantity")):
+        lines = [{"op": "add", "source_line_id": 12, qty: 2, "iOriTaxCost": 11.3, "iTaxRate": 13}]
+        done = _client(fake).post(_UPDATE, json=_update(kind, lines=lines))
+        assert done.status_code == 200, (kind, done.text)
+        assert fake.calls[-1][1]["lines"] == lines
 
 
 def test_sale_out_added_and_deleted_lines_reach_the_bridge() -> None:
@@ -132,8 +141,13 @@ def test_more_update_rejects_before_the_bridge(body: dict) -> None:
 
 def test_close_is_still_refused_for_the_new_update_types() -> None:
     fake = FakeBridge()
-    # 到货单可关闭（test_co_arrival_close）。
-    for kind in ("dispatch", "sale_return", "sale_invoice", "ar_receipt"):
+    # 到货单、发货单、退货单可关闭；销售发票、收款单不能关闭。
+    for kind in ("dispatch", "sale_return"):
+        ok = _client(fake).post("/v1/co/vouchers/close", json=_auth(type=kind, id=9, action="close"))
+        assert ok.status_code == 200, (kind, ok.text)
+    assert [call[0] for call in fake.calls] == ["/v1/vouchers/close", "/v1/vouchers/close"]
+    fake.calls.clear()
+    for kind in ("sale_invoice", "ar_receipt"):
         denied = _client(fake).post("/v1/co/vouchers/close", json=_auth(type=kind, id=9, action="close"))
         assert denied.status_code == 400, (kind, denied.text)
     assert fake.calls == []

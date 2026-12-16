@@ -33,15 +33,17 @@ namespace U8Co
             Attr(close, "djsddate", plan.ReceiptDate);
             Attr(close, "bprepay", plan.Prepay ? "1" : "0");
             Attr(close, "iexchrate", Rate(plan.Rate));
+            decimal sign = plan.Refund ? -1m : 1m;
             Attr(close, "id", Int(plan.Line));
-            Attr(close, "ijsdhxamount_f", Money(plan.Sum));
-            Attr(close, "ijsdhxamount", Money(Home(plan.Sum, plan.Rate)));
+            Attr(close, "ijsdhxamount_f", Money(sign * plan.Sum));
+            Attr(close, "ijsdhxamount", Money(sign * Home(plan.Sum, plan.Rate)));
+            PutRuleAttrs(close, plan.RuleMask, plan.RuleFields);
             List<WriteoffTarget> owners;
             List<KeyValuePair<int, decimal>> vouchs = Flat(plan, out owners);
             decimal[] home = Locals(plan);
             for (int i = 0; i < vouchs.Count; i++)
             {
-                close.AppendChild(Vouch(doc, plan, owners[i], vouchs[i].Key, vouchs[i].Value, home[i]));
+                close.AppendChild(Vouch(doc, plan, owners[i], vouchs[i].Key, sign * vouchs[i].Value, sign * home[i]));
             }
             return root.OuterXml;
         }
@@ -89,7 +91,53 @@ namespace U8Co
             {
                 Attr(v, "hxstyle", t.Style);
             }
+            PutRuleAttrs(v, plan.RuleMask, t.RuleFields);
             return v;
+        }
+
+        // iHxRule != 0 时 U8 Save 按规则位校验/定位 <close> 与 <vouch> 的部门、业务员、合同、订单、项目、发货单属性。
+        static readonly string[][] RuleMap = new string[][]
+        {
+            new string[] { "dept", "cdeptcode", "cdepcode" },
+            new string[] { "person", "cperson", "cpersoncode" },
+            new string[] { "contract", "ccontractid", "cconid" },
+            new string[] { "ord", "corderno", "corderid" },
+        };
+
+        static void PutRuleAttrs(XmlElement e, int mask, Dictionary<string, string> fields)
+        {
+            if (mask == 0 || fields == null)
+            {
+                return;
+            }
+            for (int i = 0; i < RuleMap.Length; i++)
+            {
+                if ((mask & (1 << i)) != 0)
+                {
+                    string val = Field(fields, RuleMap[i][0]);
+                    Attr(e, RuleMap[i][1], val);
+                    Attr(e, RuleMap[i][2], val);
+                }
+            }
+            if ((mask & 16) != 0)
+            {
+                string ic = Field(fields, "item_class");
+                string code = Field(fields, "item_code");
+                Attr(e, "citem_class", ic);
+                Attr(e, "cxmclass", ic);
+                Attr(e, "citemcode", code);
+                Attr(e, "cxm", code);
+            }
+            if ((mask & 32) != 0)
+            {
+                Attr(e, "cdlcode", Field(fields, "dl"));
+            }
+        }
+
+        static string Field(Dictionary<string, string> fields, string key)
+        {
+            string val;
+            return fields.TryGetValue(key, out val) ? val : "";
         }
 
         // 原币折本币，两位小数，四舍五入。

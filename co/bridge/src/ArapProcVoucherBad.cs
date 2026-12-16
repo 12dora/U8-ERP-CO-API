@@ -27,7 +27,8 @@ namespace U8Co
             + "convert(varchar(4), year(b.dJtDate)) as ry, convert(varchar(4), month(b.dJtDate)) as per, convert(varchar(6), b.iYear) as y";
         const string ByNoSql = "select top 1 isnull(b.cHzCode,N'') as hz, isnull(b.cDyCode,N'') as dy from Ar_BadPara b "
             + "where b.cCancelNo=? and b.cProcStyle=N'9F' order by b.autoid desc";
-        const string ByYearSql = "select top 1 isnull(b.cHzCode,N'') as hz, isnull(b.cDyCode,N'') as dy from Ar_BadPara b "
+        const string ByYearSql = "select top 1 isnull(b.cHzCode,N'') as hz, isnull(b.cDyCode,N'') as dy, "
+            + "convert(varchar(4), isnull(b.iJtStyle,0)) as st from Ar_BadPara b "
             + "where b.iYear=? order by b.autoid desc";
         const string BankSql = "select isnull(h.cCode,N'') as code from Ap_CloseBill h where h.cVouchType=N'48' and h.cVouchID=? and h.cFlag=N'AR'";
         const string LeafSql = "select convert(varchar(4), isnull(bend,0)) from code where iyear=? and ccode=?";
@@ -197,7 +198,14 @@ namespace U8Co
             Dictionary<string, object> para = style == "9F" ? Rows.One(conn, ByNoSql, new object[] { row.CancelNo })
                 : Rows.One(conn, ByYearSql, new object[] { row.RegYear });
             Need(para != null, "未设置 " + row.RegYear.ToString(CultureInfo.InvariantCulture) + " 年坏账准备参数（应收款管理 › 设置 › 坏账准备）");
-            acct = new string[] { CoRows.Col(para, "hz"), CoRows.Col(para, "dy") };
+            string hz = CoRows.Col(para, "hz");
+            string dy = CoRows.Col(para, "dy");
+            if (style != "9F" && CoRows.Col(para, "st") == "4")
+            {
+                Need(dy.Length > 0, "直接转销法（Ar_BadPara.iJtStyle = 4）未设置对方科目 cDyCode");
+                Need(false, "直接转销法（Ar_BadPara.iJtStyle = 4）坏账发生 / 收回制单未取得 U8 样本，暂不开放，请在 U8 客户端制单");
+            }
+            acct = new string[] { hz, dy };
             Need(acct[0].Length > 0, "坏账准备参数里没有设置坏账准备科目");
             Need(style != "9F" || acct[1].Length > 0, "坏账准备参数里没有设置对方科目");
             Leaf(conn, year, acct[0]);

@@ -20,7 +20,7 @@ namespace U8Co
         internal const string KeptMsg = "U8 保存后单据不再是已审核状态";
         // 登录前字段表（Requests.RouteSpecs）。
         internal static readonly string[] Spec = new string[] { Path, "type", "id", "head", "lines", ReasonKey };
-        static readonly string[] Kinds = new string[] { "dispatch", "sale_order", "purchase_order" };
+        static readonly string[] Kinds = new string[] { "dispatch", "sale_order", "purchase_order", "arrival" };
 
         public static bool Handles(VoucherKind kind)
         {
@@ -32,7 +32,7 @@ namespace U8Co
         {
             if (!Handles(kind))
             {
-                throw new BridgeException(400, "bad_request", "变更只支持 type=dispatch、sale_order、purchase_order", "type");
+                throw new BridgeException(400, "bad_request", "变更只支持 type=dispatch、sale_order、purchase_order、arrival", "type");
             }
         }
 
@@ -111,6 +111,8 @@ namespace U8Co
                     return SaleEditMore.Change(ctx, item.Type, item.Id, head, lines, ask);
                 case "sale_order":
                     return SaleEdit.Change(ctx, item.Type, item.Id, head, lines, ask);
+                case "arrival":
+                    return PuEditMore.Change(ctx, item.Type, item.Id, head, lines, ask);
             }
             return PurchaseEdit.Change(ctx, item.Type, item.Id, head, lines, ask);
         }

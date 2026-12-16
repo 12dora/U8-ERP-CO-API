@@ -15,8 +15,14 @@ namespace U8Co
 
         public static void Validate(object conn, int year, GlDraft draft)
         {
+            ValidateWithRoles(conn, year, draft, null);
+        }
+
+        public static List<string> ValidateWithRoles(object conn, int year, GlDraft draft, GlCarry carry)
+        {
             Dictionary<string, Dictionary<string, object>> accounts = new Dictionary<string, Dictionary<string, object>>();
             HashSet<string> seen = new HashSet<string>();
+            List<string> roles = new List<string>(draft.Lines.Count);
             decimal cashNet = 0;
             decimal flowNet = 0;
             for (int i = 0; i < draft.Lines.Count; i++)
@@ -24,6 +30,9 @@ namespace U8Co
                 GlLine line = draft.Lines[i];
                 string at = "第 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " 行";
                 Dictionary<string, object> acct = Account(conn, year, line.Account, accounts, at);
+                string cother = GlSql.Col(acct, "cother");
+                CheckControlledLine(conn, cother, at + "科目 " + line.Account, carry, i + 1, line.Account);
+                roles.Add(cother);
                 if (GlSql.Bit(acct, "bcashitem"))
                 {
                     cashNet += line.Debit - line.Credit;
@@ -41,6 +50,7 @@ namespace U8Co
                 throw GlReq.Bad("现金流量不平：现金流量科目净额（借-贷）" + Money(cashNet) + "，对方分录上 cash_flow 合计（借-贷）应为 "
                     + Money(-cashNet) + "，实际 " + Money(flowNet));
             }
+            return roles;
         }
 
         // U8 把现金流量项目挂在对方分录上（对方分录流量合计 = -现金科目净额）。
@@ -82,24 +92,36 @@ namespace U8Co
             {
                 throw GlReq.Bad(name + " 已封存");
             }
-            Controlled(conn, GlSql.Col(acct, "cother"), name);
             cache[code] = acct;
             return acct;
         }
 
-        // 应收、应付受控科目：总账选项不允许时不能在总账凭证里用（bUseYSKM / bUseYFKM）。
-        static void Controlled(object conn, string other, string name)
+        // 应收、应付受控科目：总账选项不允许时不能在总账凭证里用（bUseYSKM / bUseYFKM）；
+        // 应收 / 应付凭证只放行原分录号本就使用该受控科目的行，禁止新增或把别的分录改成受控科目。
+        static void CheckControlledLine(object conn, string other, string name, GlCarry carry, int entry, string code)
         {
             if (other.Length == 0)
             {
                 return;
             }
+            bool arap = carry != null && carry.IsArap;
+            bool existing = arap && carry.HasSameAccount(entry, code);
+            if (arap && !existing && ArapVoucherParity.Control(other) != ArapVoucherParity.Uncontrolled)
+            {
+                throw GlState.Refuse(name + " 是受控科目，不能在应收 / 应付凭证中新增或改用受控科目");
+            }
+            Controlled(conn, other, name, existing ? carry.OutSys : "");
+        }
+
+        static void Controlled(object conn, string other, string name, string outSys)
+        {
             string upper = other.ToUpperInvariant();
-            if (upper.IndexOf("AR", StringComparison.Ordinal) >= 0 && !GlState.Option(conn, "bUseYSKM", false))
+            string src = (outSys ?? "").ToUpperInvariant();
+            if (upper.IndexOf("AR", StringComparison.Ordinal) >= 0 && src != "AR" && !GlState.Option(conn, "bUseYSKM", false))
             {
                 throw GlReq.Bad(name + " 是应收系统受控科目，总账凭证不能使用");
             }
-            if (upper.IndexOf("AP", StringComparison.Ordinal) >= 0 && !GlState.Option(conn, "bUseYFKM", false))
+            if (upper.IndexOf("AP", StringComparison.Ordinal) >= 0 && src != "AP" && !GlState.Option(conn, "bUseYFKM", false))
             {
                 throw GlReq.Bad(name + " 是应付系统受控科目，总账凭证不能使用");
             }

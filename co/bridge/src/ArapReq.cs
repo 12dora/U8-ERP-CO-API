@@ -29,6 +29,8 @@ namespace U8Co
         public decimal Orig;
         // 本币由桥按 round(原币 × 汇率, 2) 算出（调用方没给本币），ArapLineFx 的尾差只并到这样的行。
         public bool Derived;
+        // 调用方在应收/应付单表体行上显式给了 cexch_name 或 iExchRate（按行自己的币种/汇率算，不强行套表头）。
+        public bool ExplicitFx;
     }
 
     // 键一律小写。日期、币种、汇率、金额、税率、iType 已从字段表里取出，由桥写入。
@@ -51,12 +53,15 @@ namespace U8Co
         const decimal AmountMax = 1000000000000m;
         const decimal RateMax = 1000000m;
         internal const string CloseHead = "cdwcode,dvouchdate,cdeptcode,cperson,csscode,ccode,cexch_name,iexchrate,cdigest,"
-            + "citem_class,citemcode,corderno,cbank,cbankaccount";
-        internal const string CloseLine = "itype,ckm,iamt,iamt_f,cdepcode,cpersoncode,cxmclass,cxm,cmemo";
+            + "citem_class,citemcode,corderno,cbank,cbankaccount,cnatbank,cnatbankaccount,ccontracttype,ccontractid,"
+            + "sdlcode,iamount_s,creservedeptcode,cagentcuscode";
+        internal const string CloseLine = "itype,ckm,iamt,iamt_f,cdepcode,cpersoncode,cxmclass,cxm,cmemo,ccusven,iamt_s,"
+            + "corderid,iordertype,ccontype,cconid,cexecid,cdlcode,cstagecode,cebordercode";
         internal const string VouchHead = "cdwcode,dvouchdate,cdeptcode,cperson,ccode,cexch_name,iexchrate,cdigest,"
-            + "citem_class,citemcode,cpaycode,corderno";
+            + "citem_class,citemcode,cpaycode,corderno,cgatheringplan,dcreditstart,icreditperiod,dgatheringdate,"
+            + "ccontracttype,ccontractid,iamount_s,cagentcuscode,cvouchid1";
         internal const string VouchLine = "ccode,iamount,iamount_f,iamt,iamt_f,itaxrate,cdeptcode,cperson,citem_class,"
-            + "citemcode,cdigest";
+            + "citemcode,cdigest,cexch_name,iexchrate,iamt_s";
 
         public static ArapSpec Spec(VoucherKind kind)
         {
@@ -115,9 +120,9 @@ namespace U8Co
             {
                 throw Bad("head 必须是 JSON 对象", "head");
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw Bad("lines 必须是 1 到 200 行", "lines");
+                throw Bad(LineCap.LinesRange(1), "lines");
             }
             ArapInput input = new ArapInput();
             input.Home = home;
@@ -164,19 +169,25 @@ namespace U8Co
             string name = Take(input.Head, "cexch_name");
             input.Currency = name.Length == 0 ? (input.Home ?? "") : name;
             string rate = Take(input.Head, "iexchrate");
-            if (rate.Length == 0 && IsForeign(input))
+            input.Rate = RateValue(rate, IsForeign(input), IsHome(input), input.Currency);
+        }
+
+        internal static decimal RateValue(string rate, bool foreign, bool home, string currency)
+        {
+            if (rate.Length == 0 && foreign)
             {
                 throw Bad("外币必须给汇率", "iexchrate");
             }
-            input.Rate = rate.Length == 0 ? 1m : Num(rate, "iExchRate");
-            if (input.Rate <= 0 || input.Rate > RateMax)
+            decimal value = rate.Length == 0 ? 1m : Num(rate, "iExchRate");
+            if (value <= 0 || value > RateMax)
             {
                 throw Bad("iExchRate 必须大于 0 且不超过 1000000", "iexchrate");
             }
-            if (IsHome(input) && input.Rate != 1m)
+            if (home && value != 1m)
             {
-                throw Bad(input.Currency + "单据的汇率必须是 1", "iexchrate");
+                throw Bad(currency + "单据的汇率必须是 1", "iexchrate");
             }
+            return value;
         }
 
         // 本位币单据、外币单据：只在知道本位币（登录后）才能判断，登录前两者都是 false。
@@ -220,13 +231,17 @@ namespace U8Co
         }
 
         // 应收/应付单表体金额列是 iAmount / iAmount_f；也收 iAmt / iAmt_f 的写法，两者只能填一个。
+        // 行上显式给 cexch_name / iExchRate 时按行自己的币种和汇率校验金额。
         static ArapLine VouchRow(ArapInput input, object raw)
         {
             ArapLine line = new ArapLine();
             line.Fields = Fields(Row(raw), VouchLine, 22, 37);
             Need(line.Fields, "ccode", "cCode");
+            string cur = Take(line.Fields, "cexch_name");
+            string rate = Take(line.Fields, "iexchrate");
+            ArapInput scope = ArapLineFx.LineScope(input, line, cur, rate);
             string local = OneOf(line.Fields, "iamount", "iamt");
-            Amounts(input, line, local, OneOf(line.Fields, "iamount_f", "iamt_f"), "iAmount");
+            Amounts(scope, line, local, OneOf(line.Fields, "iamount_f", "iamt_f"), "iAmount");
             line.TaxRate = TaxRate(Take(line.Fields, "itaxrate"));
             return line;
         }

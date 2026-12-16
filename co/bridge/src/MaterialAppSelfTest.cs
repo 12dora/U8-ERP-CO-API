@@ -25,7 +25,7 @@ namespace U8Co
         static void CheckKind(VoucherKind app)
         {
             Expect("app type", app.StType == "64" && app.VerifierColumn == "cHandler" && app.LineIdColumn == "AutoID");
-            Expect("app ops", app.Creatable && app.Updatable && app.Deletable && app.Verifiable && !app.Closable);
+            Expect("app ops", app.Creatable && app.Updatable && app.Deletable && app.Verifiable && app.Closable);
             Expect("app source", app.GenerateFrom == "production_order" && app.Sources.Length == 1);
             Expect("app views", StockDom.HeadView(app) == "materialappm" && StockDom.ViewName("64", false) == "materialappd");
         }

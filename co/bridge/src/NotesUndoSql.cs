@@ -154,15 +154,6 @@ namespace U8Co
             return Rows.Scalar(conn, LaterSql, new object[] { link, subId });
         }
 
-        // 账套选项「取消操作保留线索」（AccInformation bAR2Cancel / bAP2Cancel）是否打开。
-        public static bool KeepClue(object conn, string flag)
-        {
-            string value = Rows.Scalar(conn, "select top 1 cValue from AccInformation where cSysID=? and cName=?",
-                new object[] { flag, "b" + flag + "2Cancel" });
-            string text = value == null ? "" : value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-
         public static NoteUndoBill Bill(object conn, string flag, string type, string code)
         {
             Dictionary<string, object> r = Rows.One(conn, BillSql, new object[] { type, code, flag });

@@ -190,7 +190,7 @@ namespace U8Co
             object dom = paint.Dom;
             List<string> schema = paint.Schema;
             bool adding = source == null;
-            if (!adding)
+            if (!adding && (PuAppCalc.Touched(fields) || fields.ContainsKey("cinvcode")))
             {
                 PuAppCalc.RequireLocal(paint.Ctx, source);
             }

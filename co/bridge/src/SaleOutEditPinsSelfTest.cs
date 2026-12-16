@@ -20,9 +20,19 @@ namespace U8Co
             CheckFloatValues();
             CheckDone();
             CheckLoadTable();
+            CheckOutHeadDefines();
+            CheckTryFitExtra();
+            CheckHeadCustomOnly();
         }
 
         static void CheckCatalog()
+        {
+            CheckHeadCatalog();
+            CheckBodyCatalog();
+            CheckMetaCatalog();
+        }
+
+        static void CheckHeadCatalog()
         {
             string[] row = SalePins.Find(SalePins.SaleOut, true, "chdefine5");
             Expect("family", row != null && row[3] == "rdrecord32_extradefine" && row[4] == "chdefine5" && row[5] == "A");
@@ -30,13 +40,28 @@ namespace U8Co
             Expect("head edit", SalePins.HeadEditExtra(SalePins.SaleOut, "CHDEFINE8")
                 && SalePins.HeadEditExtra(SalePins.Dispatch, "chdefine1"));
             Expect("head edit refused", !SalePins.HeadEditExtra(SalePins.SaleOut, "chdefine05")
-                && !SalePins.HeadEditExtra(SalePins.SaleOut, "chdefine100") && !SalePins.HeadEditExtra(SalePins.Invoice, "chdefine1")
-                && SalePins.Find(SalePins.SaleOut, false, "cbdefine1") == null);
+                && !SalePins.HeadEditExtra(SalePins.SaleOut, "chdefine100") && !SalePins.HeadEditExtra(SalePins.Invoice, "chdefine1"));
+            Expect("base defines", SalePins.BaseColumns(SalePins.SaleOut, true).Count == 16);
+        }
+
+        static void CheckBodyCatalog()
+        {
+            string[] bodyRow = SalePins.Find(SalePins.SaleOut, false, "cbdefine5");
+            Expect("line family", bodyRow != null && bodyRow[3] == "rdrecords32_extradefine" && bodyRow[4] == "cbdefine5" && bodyRow[5] == "A");
+            Expect("line key", SalePins.KeyOf("rdrecords32_extradefine") == "AutoID");
+            Expect("line edit", SalePins.LineEditExtra(SalePins.SaleOut, "CBDEFINE5"));
+            Expect("line edit refused", !SalePins.LineEditExtra(SalePins.SaleOut, "cbdefine05")
+                && !SalePins.LineEditExtra(SalePins.Dispatch, "cbdefine1"));
+        }
+
+        static void CheckMetaCatalog()
+        {
             VoucherKind so = Kinds.Find("sale_out");
-            Expect("meta", StockEditSrc.MetaAllowed(so, true, "chdefine5") && StockEditSrc.MetaAllowed(so, true, "chdefine99"));
+            Expect("meta head", StockEditSrc.MetaAllowed(so, true, "chdefine5") && StockEditSrc.MetaAllowed(so, true, "chdefine99"));
+            Expect("meta body", StockEditSrc.MetaAllowed(so, false, "cbdefine5") && StockEditSrc.MetaAllowed(so, false, "cbdefine99"));
             Expect("meta refused", !StockEditSrc.MetaAllowed(so, false, "chdefine5")
-                && !StockEditSrc.MetaAllowed(Kinds.Find("product_in"), true, "chdefine5"));
-            Expect("base none", SalePins.BaseColumns(SalePins.SaleOut, true).Count == 0);
+                && !StockEditSrc.MetaAllowed(Kinds.Find("product_in"), true, "chdefine5")
+                && !StockEditSrc.MetaAllowed(Kinds.Find("product_in"), false, "cbdefine5"));
         }
 
         static void CheckSplit()
@@ -144,6 +169,74 @@ namespace U8Co
             SaleExtraRead.MergeRow(head, Map("ID", 31, "chdefine5", "1234.5", "chdefine6", null), "ID", true);
             Expect("load merge", head.Count == 3 && (string)head["chdefine5"] == "1234.5" && !head.ContainsKey("ID")
                 && head.ContainsKey("chdefine6"));
+        }
+
+        // V-2：rdrecord32.cDefine1–16 走 SalePins 按列类型（日期 / 数值 / 文本）校验与回读。
+        static void CheckOutHeadDefines()
+        {
+            string[] def6 = SalePins.Find(SalePins.SaleOut, true, "cdefine6");
+            Expect("def6 family", def6 != null && def6[3] == "rdrecord32" && def6[4] == "cDefine6" && def6[5] == "A");
+            Expect("def6 not extra", !SalePins.HeadEditExtra(SalePins.SaleOut, "cdefine6"));
+            SalePin pDate = Pin(SalePins.Collect(SalePins.SaleOut, Map("cDefine6", "2026-12-16"), null, false), "head.cdefine6");
+            pDate.Col = Col("date", "datetime");
+            SalePins.CheckValue(pDate);
+            Expect("def6 date same", SalePins.Same("date", pDate.Value, "2026-12-16 00:00:00"));
+            SalePin pNum = Pin(SalePins.Collect(SalePins.SaleOut, Map("cDefine7", "7.50"), null, false), "head.cdefine7");
+            pNum.Col = Col("number", "float");
+            SalePins.CheckValue(pNum);
+            Expect("def7 canonical", pNum.Value == "7.5" && SalePins.Same("number", pNum.Value, "7.50"));
+            SalePin badDate = Pin(SalePins.Collect(SalePins.SaleOut, Map("cDefine6", "not-a-date"), null, false), "head.cdefine6");
+            badDate.Col = Col("date", "datetime");
+            BridgeException err = Catch(delegate { SalePins.CheckValue(badDate); });
+            Expect("def6 bad date", err != null && err.Status == 400 && err.Field == "head.cdefine6");
+        }
+
+        // V-3：销售出库生单复制来源发货行 cbdefineN 前按类型、长度与范围核对，不兼容时跳过不报错。
+        static void CheckTryFitExtra()
+        {
+            string fitted;
+            string reason;
+            SaleCol srcText = ColLen("text", "nvarchar", 120);
+            SaleCol dstShort = ColLen("text", "nvarchar", 5);
+            Expect("text fits", StockGen.TryFitExtra("cbdefine5", srcText, dstShort, "ABCDE", out fitted, out reason) && fitted == "ABCDE");
+            Expect("text too long", !StockGen.TryFitExtra("cbdefine5", srcText, dstShort, "ABCDEF", out fitted, out reason) && reason.Length > 0);
+            SaleCol dstInt = Col("number", "int");
+            Expect("kind mismatch", !StockGen.TryFitExtra("cbdefine5", srcText, dstInt, "123", out fitted, out reason) && reason.Length > 0);
+            SaleCol srcFloat = Col("number", "float");
+            Expect("float frac to int", !StockGen.TryFitExtra("cbdefine6", srcFloat, dstInt, "7.5", out fitted, out reason) && reason.Length > 0);
+            Expect("float whole to int", StockGen.TryFitExtra("cbdefine6", srcFloat, dstInt, "7.0", out fitted, out reason) && fitted == "7");
+            SaleCol srcDate = Col("date", "datetime2");
+            SaleCol dstDate = Col("date", "datetime");
+            Expect("date out of range", !StockGen.TryFitExtra("cbdefine8", srcDate, dstDate, "1700-01-01", out fitted, out reason) && reason.Length > 0);
+            Expect("date fits", StockGen.TryFitExtra("cbdefine8", srcDate, dstDate, "2026-12-16 00:00:00", out fitted, out reason) && fitted == "2026-12-16");
+        }
+
+        // 仅表头自定义项（cdefine1–16 / chdefineN）修改判定：已有下游销售发票时只对这类放行，其他任何字段、行或复合操作一律 false。
+        static void CheckHeadCustomOnly()
+        {
+            VoucherKind so = Kinds.Find("sale_out");
+            Dictionary<string, object> empty = new Dictionary<string, object>();
+            object[] noLines = new object[0];
+            object[] oneLine = new object[] { Map("op", "update", "line_id", 1, "iquantity", 1) };
+            Expect("hco chdefine only", StockEditSrc.HeadCustomOnly(so, empty, noLines, Map("chdefine9", "A"), false));
+            Expect("hco cdefine only", StockEditSrc.HeadCustomOnly(so, Map("CDEFINE1", "A", "cdefine16", "2"), noLines, empty, false));
+            Expect("hco mixed custom", StockEditSrc.HeadCustomOnly(so, Map("cdefine1", "A"), noLines, Map("chdefine9", "B"), false));
+            Expect("hco cmemo refused", !StockEditSrc.HeadCustomOnly(so, Map("cmemo", "M"), noLines, Map("chdefine9", "B"), false));
+            Expect("hco ddate refused", !StockEditSrc.HeadCustomOnly(so, Map("ddate", "2026-12-16"), noLines, empty, false));
+            Expect("hco cwhcode refused", !StockEditSrc.HeadCustomOnly(so, Map("cwhcode", "W01"), noLines, empty, false));
+            Expect("hco bad cdefine", !StockEditSrc.HeadCustomOnly(so, Map("cdefine01", "A"), noLines, empty, false));
+            Expect("hco cdefine17", !StockEditSrc.HeadCustomOnly(so, Map("cdefine17", "A"), noLines, empty, false));
+            Expect("hco lines refused", !StockEditSrc.HeadCustomOnly(so, empty, oneLine, Map("chdefine9", "B"), false));
+            Expect("hco blocked ops", !StockEditSrc.HeadCustomOnly(so, empty, noLines, Map("chdefine9", "B"), true));
+            Expect("hco empty refused", !StockEditSrc.HeadCustomOnly(so, empty, noLines, empty, false));
+            Expect("hco other kind", !StockEditSrc.HeadCustomOnly(Kinds.Find("purchase_in"), Map("cdefine1", "A"), noLines, empty, false));
+        }
+
+        static SaleCol ColLen(string kind, string type, int len)
+        {
+            SaleCol col = Col(kind, type);
+            col.Len = len;
+            return col;
         }
 
         delegate void Act();

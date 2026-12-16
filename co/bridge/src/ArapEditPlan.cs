@@ -10,13 +10,16 @@ namespace U8Co
     internal sealed class ArapEditRow
     {
         public object Row;
+        public int Id;
         public string Op;
         public ArapLine Line;
+        public string ExpectedDw;
         public bool TypeGiven;
         public bool AmountGiven;
         public Dictionary<string, string> Refs;
         // 修改前行上的币种和金额（新增行为空），表头原币按差额调整用（ArapLineFx.ForEdit）；At 是该行在请求 lines 里的下标，-1 为不动的行。
         public string OldCurrency;
+        public decimal OldRate;
         public decimal OldAmt;
         public decimal OldAmtF;
         public int At = -1;
@@ -29,6 +32,11 @@ namespace U8Co
         public Dictionary<string, string> HeadSet;
         public List<ArapEditRow> Rows;
         public string OldDate;
+        public string OldDw;
+        public bool DwChanged;
+        public string OldCurrency;
+        public decimal OldRate;
+        public bool FxChanged;
         // 载入时的表头本币、原币合计（外币单据只改备注等时原样保留）。
         public decimal OldSum;
         public decimal OldSumF;
@@ -50,9 +58,10 @@ namespace U8Co
             Dictionary<int, ArapEditOp> byId = Targets(req, body, kind.LineIdColumn);
             for (int i = 0; i < body.Count; i++)
             {
+                int lineId = LineId(body[i], kind.LineIdColumn);
                 ArapEditOp op;
-                byId.TryGetValue(LineId(body[i], kind.LineIdColumn), out op);
-                ArapEditRow r = Existing(spec, plan.Input, body[i], op);
+                byId.TryGetValue(lineId, out op);
+                ArapEditRow r = Existing(spec, plan, body[i], lineId, op);
                 r.At = op == null ? -1 : req.Ops.IndexOf(op);
                 plan.Rows.Add(r);
             }
@@ -84,6 +93,7 @@ namespace U8Co
                 {
                     ArapLine line = new ArapLine();
                     line.Fields = plan.Rows[i].Refs;
+                    line.Currency = plan.Rows[i].Line.Currency;
                     check.Lines.Add(line);
                 }
             }
@@ -95,28 +105,65 @@ namespace U8Co
             ArapInput input = new ArapInput();
             input.Home = home;
             input.Head = Pick(headRow, HeadRefs);
+            plan.OldDw = DomRows.Get(headRow, "cDwCode").Trim();
             foreach (KeyValuePair<string, string> pair in req.Head)
             {
                 input.Head[pair.Key] = pair.Value;
             }
+            plan.DwChanged = req.Head.ContainsKey("cdwcode")
+                && !string.Equals(input.Head["cdwcode"], plan.OldDw, StringComparison.OrdinalIgnoreCase);
             plan.OldDate = Day(DomRows.Get(headRow, "dVouchDate"));
             string date;
             input.Date = req.Head.TryGetValue("dvouchdate", out date) ? date : plan.OldDate;
-            string currency = DomRows.Get(headRow, "cexch_name").Trim();
-            input.Currency = currency.Length == 0 ? home : currency;
-            input.Rate = Rate(DomRows.Get(headRow, "iExchRate"));
             plan.OldSum = Dec(DomRows.Get(headRow, "iAmount"));
             plan.OldSumF = Dec(DomRows.Get(headRow, "iAmount_f"));
-            if (input.Rate <= 0m)
-            {
-                if (ArapReq.IsForeign(input))
-                {
-                    throw new BridgeException(409, "state_mismatch", "单据汇率无效，不能修改");
-                }
-                input.Rate = 1m;
-            }
+            HeadFx(req, headRow, plan, input, home);
             input.Lines = new List<ArapLine>();
             return input;
+        }
+
+        static void HeadFx(ArapEditReq req, object headRow, ArapEditPlan plan, ArapInput input, string home)
+        {
+            string oldCur = DomRows.Get(headRow, "cexch_name").Trim();
+            plan.OldCurrency = oldCur.Length == 0 ? home : oldCur;
+            plan.OldRate = Rate(DomRows.Get(headRow, "iExchRate"));
+            if (plan.OldRate <= 0m && plan.OldCurrency == home)
+            {
+                plan.OldRate = 1m;
+            }
+            string newCur;
+            input.Currency = req.Head.TryGetValue("cexch_name", out newCur) ? newCur : plan.OldCurrency;
+            bool curChanged = !string.Equals(input.Currency, plan.OldCurrency, StringComparison.Ordinal);
+            input.Rate = PickHeadRate(req, plan, input, curChanged);
+            plan.FxChanged = curChanged || input.Rate != plan.OldRate;
+        }
+
+        static decimal PickHeadRate(ArapEditReq req, ArapEditPlan plan, ArapInput input, bool curChanged)
+        {
+            string newRate;
+            decimal rate;
+            if (req.Head.TryGetValue("iexchrate", out newRate))
+            {
+                rate = ArapReq.RateValue(newRate, ArapReq.IsForeign(input), ArapReq.IsHome(input), input.Currency);
+            }
+            else if (curChanged && ArapReq.IsHome(input))
+            {
+                plan.HeadSet["iexchrate"] = "1";
+                return 1m;
+            }
+            else if (curChanged && ArapReq.IsForeign(input))
+            {
+                throw BridgeException.BadField("head.iexchrate", "外币必须给汇率");
+            }
+            else
+            {
+                rate = plan.OldRate;
+            }
+            if (rate <= 0m && ArapReq.IsForeign(input))
+            {
+                throw new BridgeException(409, "state_mismatch", "单据汇率无效，不能修改");
+            }
+            return rate <= 0m ? 1m : rate;
         }
 
         static Dictionary<int, ArapEditOp> Targets(ArapEditReq req, List<object> body, string lineCol)
@@ -143,26 +190,115 @@ namespace U8Co
             return byId;
         }
 
-        static ArapEditRow Existing(ArapSpec spec, ArapInput input, object row, ArapEditOp op)
+        static ArapEditRow Existing(ArapSpec spec, ArapEditPlan plan, object row, int lineId, ArapEditOp op)
         {
+            ArapInput input = plan.Input;
             ArapEditRow r = new ArapEditRow();
             r.Row = row;
+            r.Id = lineId;
             r.Op = op == null ? "" : op.Op;
             ArapLine line = Loaded(spec, row, r.Op == "update" ? op.Fields : null);
             r.Line = line;
             r.OldCurrency = line.Currency;
+            r.OldRate = spec.Close ? 0m : Rate(DomRows.Get(row, "iExchRate"));
             r.OldAmt = line.Amt;
             r.OldAmtF = line.AmtF;
             if (r.Op == "update")
             {
                 Revise(spec, input, r);
             }
+            SyncDw(spec, plan, row, r);
+            SyncFx(spec, plan, r);
             r.Refs = Pick(row, spec.Close ? CloseRefs : VouchRefs);
             foreach (KeyValuePair<string, string> pair in line.Fields)
             {
                 r.Refs[pair.Key] = pair.Value;
             }
             return r;
+        }
+
+        // 改表头 cDwCode 时 SaveVouch 不会自动同步未改动的表体行（实测），桥同步更新全部未删除行的往来单位：
+        // 收付款单同步 cCusVen，应收单 / 应付单同步 cDwCode。
+        static void SyncDw(ArapSpec spec, ArapEditPlan plan, object row, ArapEditRow r)
+        {
+            if (!plan.DwChanged || r.Op == "delete")
+            {
+                return;
+            }
+            string next = plan.Input.Head["cdwcode"];
+            if (spec.Close)
+            {
+                string cur = DomRows.Get(row, "cCusVen").Trim();
+                string explicitVal;
+                if (r.Line.Fields.TryGetValue("ccusven", out explicitVal) && explicitVal.Trim().Length > 0)
+                {
+                    r.ExpectedDw = explicitVal.Trim();
+                }
+                else if (cur.Length == 0 || string.Equals(cur, plan.OldDw, StringComparison.OrdinalIgnoreCase))
+                {
+                    r.Line.Fields["ccusven"] = next;
+                    r.Op = "update";
+                    r.ExpectedDw = next;
+                }
+                else
+                {
+                    r.ExpectedDw = cur;
+                }
+                return;
+            }
+            if (!r.Line.Fields.ContainsKey("cdwcode"))
+            {
+                r.Line.Fields["cdwcode"] = next;
+                if (r.Op == "")
+                {
+                    r.Op = "update";
+                }
+            }
+            r.ExpectedDw = r.Line.Fields["cdwcode"].Trim();
+        }
+
+        // 表头换币种或汇率时，本次没重给金额 / 行币种的保留行按新币种汇率重算。
+        static void SyncFx(ArapSpec spec, ArapEditPlan plan, ArapEditRow r)
+        {
+            if (!plan.FxChanged || r.Op == "delete" || r.AmountGiven || r.Line.ExplicitFx)
+            {
+                return;
+            }
+            ArapInput input = plan.Input;
+            if (spec.Close)
+            {
+                if (ArapReq.IsHome(input))
+                {
+                    r.Line.AmtF = r.Line.Amt;
+                }
+                else
+                {
+                    r.Line.Amt = decimal.Round(r.Line.AmtF * input.Rate, 2, MidpointRounding.AwayFromZero);
+                }
+            }
+            else if (ArapReq.IsHome(input))
+            {
+                r.Line.Currency = input.Home;
+                r.Line.Rate = 1m;
+                r.Line.AmtF = r.Line.Amt;
+            }
+            else
+            {
+                ArapInput was = new ArapInput();
+                was.Home = input.Home;
+                was.Currency = plan.OldCurrency;
+                was.Rate = plan.OldRate > 0m ? plan.OldRate : 1m;
+                decimal orig = ArapLineFx.StoredOrig(r.OldCurrency, r.OldAmt, r.OldAmtF, was);
+                r.Line.AmtF = orig;
+                r.Line.Amt = decimal.Round(orig * input.Rate, 2, MidpointRounding.AwayFromZero);
+                r.Line.Derived = true;
+                r.Line.Currency = null;
+            }
+            r.AmountGiven = true;
+            if (r.Op == "")
+            {
+                r.Op = "update";
+            }
         }
 
         // 载入行上现有的金额、税率、iType；Fields 是这次要改的字段（不改为空）。
@@ -181,19 +317,13 @@ namespace U8Co
             return line;
         }
 
-        // 修改行：给了金额才按新增的规则重算（本位币本币必填；外币原币必填、本币可折算）；税率、iType 给了才换。
+        // 修改行：给了金额或行币种/汇率才重算；税率、iType 给了才换。
         static void Revise(ArapSpec spec, ArapInput input, ArapEditRow r)
         {
             ArapLine line = r.Line;
             Dictionary<string, string> f = line.Fields;
-            string local = spec.Close ? ArapReq.Take(f, "iamt") : ArapReq.OneOf(f, "iamount", "iamt");
-            string foreign = spec.Close ? ArapReq.Take(f, "iamt_f") : ArapReq.OneOf(f, "iamount_f", "iamt_f");
-            if (local.Length > 0 || foreign.Length > 0)
-            {
-                ArapReq.Amounts(input, line, local, foreign, spec.Close ? "iAmt" : "iAmount");
-                line.Currency = null;
-                r.AmountGiven = true;
-            }
+            ArapInput scope = spec.Close ? input : LineScopeFor(input, line, f);
+            ReviseAmounts(spec, scope, r, f);
             string rate = ArapReq.Take(f, "itaxrate");
             if (rate.Length > 0)
             {
@@ -206,6 +336,47 @@ namespace U8Co
                 line.Type = ArapReq.LineType(type);
                 r.TypeGiven = true;
             }
+        }
+
+        static ArapInput LineScopeFor(ArapInput input, ArapLine line, Dictionary<string, string> f)
+        {
+            string lcur = ArapReq.Take(f, "cexch_name");
+            string lrate = ArapReq.Take(f, "iexchrate");
+            if (lcur.Length == 0 && lrate.Length > 0 && !string.IsNullOrEmpty(line.Currency))
+            {
+                lcur = line.Currency;
+            }
+            return ArapLineFx.LineScope(input, line, lcur, lrate);
+        }
+
+        static void ReviseAmounts(ArapSpec spec, ArapInput scope, ArapEditRow r, Dictionary<string, string> f)
+        {
+            ArapLine line = r.Line;
+            string local = spec.Close ? ArapReq.Take(f, "iamt") : ArapReq.OneOf(f, "iamount", "iamt");
+            string foreign = spec.Close ? ArapReq.Take(f, "iamt_f") : ArapReq.OneOf(f, "iamount_f", "iamt_f");
+            if (local.Length > 0 || foreign.Length > 0)
+            {
+                ArapReq.Amounts(scope, line, local, foreign, spec.Close ? "iAmt" : "iAmount");
+                if (!line.ExplicitFx)
+                {
+                    line.Currency = null;
+                }
+                r.AmountGiven = true;
+                return;
+            }
+            if (!line.ExplicitFx)
+            {
+                return;
+            }
+            if (ArapReq.IsHome(scope))
+            {
+                line.AmtF = line.Amt;
+            }
+            else
+            {
+                line.Amt = decimal.Round(line.AmtF * line.Rate, 2, MidpointRounding.AwayFromZero);
+            }
+            r.AmountGiven = true;
         }
 
         // 新旧单据日期是否跨月（按 yyyy-MM 比）。

@@ -26,6 +26,12 @@ namespace U8Co
             public List<int> Made;
             // 请求带了批号 / 货位 / 拆行时非空，数量改好之后在同一事务里继续写（StockGenSaleBatchApply）。
             public OutBatch Batch;
+            // 请求行列表（含显式 cbdefineN）。
+            public OutAsk Ask;
+            // 生单表头覆盖（ddate、cmemo、cdefine1–16、chdefine1–99，StockGenSaleHead）。
+            public OutHeadAsk Head;
+            // 复制来源发货行扩展自定义项时，目标列类型或长度不兼容而跳过的项。
+            public List<Dictionary<string, object>> SkippedExtras = new List<Dictionary<string, object>>();
             Dictionary<int, decimal> target;
             List<TrimPlan> plans;
             object trimCo;
@@ -41,12 +47,19 @@ namespace U8Co
                     {
                         Batch.ApplyIn(this, kept, co);
                     }
+                    ApplyOutHeadIn(this, kept, co);
+                    SettleOutLineExtras(this, kept);
                     return kept;
                 }
                 finally
                 {
                     trimCo = null;
                 }
+            }
+
+            internal void VerifyTargetAfterHead()
+            {
+                StockCall.AfterCheck(Ctx, CheckTarget, Label());
             }
 
             // 不用改数量时：红字另核对来源行 fOutQuantity 正好比生成前多出本次生成的数量（蓝字不加这条检查）。
@@ -118,7 +131,7 @@ namespace U8Co
                 }
             }
 
-            // 事务内 SQL 装载（请求连接），按 left 标记。要改数量的单据有货位记录时不改（Update 改货位未实测），409 回滚。
+            // 事务内 SQL 装载（请求连接），按 left 标记。要改数量的单据有货位记录时不改（实测有货位时缩减数量会被 U8 拒绝），409 回滚。
             void LoadOne(TrimPlan plan, Dictionary<int, decimal> left)
             {
                 StockLoaded loaded = new StockLoaded();

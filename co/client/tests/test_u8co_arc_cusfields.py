@@ -204,7 +204,7 @@ class CustomerFieldKeyTableTests(unittest.TestCase):
         return found
 
     def test_table_has_the_documented_keys(self) -> None:
-        self.assertEqual(len(KEYS), 81)
+        self.assertEqual(len(KEYS), 100)
         self.assertEqual(list(KEYS)[:6], ["abbrname", "district", "end_date", "sa_protocol", "name", "tax_no"])
         self.assertTrue(all(key == key.lower() for key in KEYS))
         self.assertEqual(KEYS["devliver_site"].column, "cCusOAddress")

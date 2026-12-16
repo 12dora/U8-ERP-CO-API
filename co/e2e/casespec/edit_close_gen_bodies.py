@@ -118,10 +118,6 @@ def sale_open_line(env: Env) -> dict:
     return _line_action(env, "sale_order", "open", "sale_line")
 
 
-def sale_close_made(env: Env) -> dict:
-    return {"type": "sale_order", "id": _focus(env), "action": "close"}
-
-
 def dispatch_gen(env: Env) -> dict:
     wh = _token(env.bag.get("so_ship_wh", ""))
     line = {"source_line_id": _bag_id(env, "so_ship_line"), "quantity": 1, "cWhCode": wh}
@@ -229,7 +225,6 @@ FLOW_BUILDERS = {
     "sale_touch": sale_touch,
     "sale_close_line": sale_close_line,
     "sale_open_line": sale_open_line,
-    "sale_close_made": sale_close_made,
     "dispatch_gen": dispatch_gen,
     "invoice_gen": invoice_gen,
     "sale_out_gen": sale_out_gen,

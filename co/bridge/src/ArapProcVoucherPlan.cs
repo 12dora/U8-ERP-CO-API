@@ -83,9 +83,7 @@ namespace U8Co
         // 应收应付选项 bYPzKMHB（制单时同科目合并，缺省合并）。
         static bool MergeOn(object conn, string flag)
         {
-            string value = Rows.Scalar(conn, "select cValue from AccInformation where cSysID=? and cName=?", new object[] { flag, "bYPzKMHB" });
-            string text = value == null ? "" : value.Trim();
-            return text.Length == 0 || text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            return AccOption.Bool(conn, flag, "bYPzKMHB", true);
         }
 
         static string Sign(object conn, string sign)
@@ -192,6 +190,14 @@ namespace U8Co
             one["digest"] = CoRows.Col(row, "cdigest");
             one["debit"] = WriteoffSql.Num(CoRows.Col(row, "md"));
             one["credit"] = WriteoffSql.Num(CoRows.Col(row, "mc"));
+            string cur = CoRows.Col(row, "cur");
+            if (cur.Length > 0)
+            {
+                one["currency"] = cur;
+                one["rate"] = WriteoffSql.Num(CoRows.Col(row, "rate"));
+                one["debit_fc"] = WriteoffSql.Num(CoRows.Col(row, "md_f"));
+                one["credit_fc"] = WriteoffSql.Num(CoRows.Col(row, "mc_f"));
+            }
             string[][] aux = new string[][]
             {
                 new string[] { "dept", "cdept_id" }, new string[] { "person", "cperson_id" }, new string[] { "customer", "ccus_id" },

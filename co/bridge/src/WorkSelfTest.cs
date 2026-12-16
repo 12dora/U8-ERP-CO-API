@@ -171,11 +171,13 @@ namespace U8Co
         {
             PendGate prod = Gate("AR", false, false);
             Expect("route plain", prod.Route("9N", "HRAR1") == null && prod.Route("9I", "YCFAP1") == null);
-            Expect("route unknown", prod.Route("9K", "HRAR1") == PendGate.NoStyle && prod.Route("9P", "HXAR1") == PendGate.NoStyle);
+            Expect("route unknown", prod.Route("9K", "HRAR1") == PendGate.NoStyle);
             Expect("route mismatch", prod.Route("9N", "BZAR1") == PendGate.NoStyle && prod.Route("9N", "XX1") != null);
             Expect("route other side", prod.Route("9J", "FCYAR1") != null);
             Expect("route test only", prod.Route("9M", "SYRAR1") != null && prod.Route("9G", "HZAR1") != null
-                && prod.Route("9F", "HZAR1") != null);
+                && prod.Route("9F", "HZAR1") != null && prod.Route("9P", "HXAR1") != null);
+            PendGate arTest = Gate("AR", true, false);
+            Expect("route 9p test", arTest.Route("9P", "HXAR1") == null);
             PendGate ap = Gate("AP", true, false);
             Expect("route ap notes", ap.Route("9A", "PJJAP1") == null && ap.Route("9E", "PJBAP1") != null);
         }
@@ -188,12 +190,15 @@ namespace U8Co
             Expect("bill head", gate.Bill("sale_invoice", "A1", 0, Facts(Fact("AR", "26"))) == PendGate.NoHead);
             Expect("bill empty", gate.Bill("sale_invoice", "A1", 7, new List<PendFact>()) != null);
             PendFact foreign = Fact("AR", "26");
+            foreign.Currency = "美元";
             foreign.Rate = 7m;
-            Expect("bill fx", gate.Bill("sale_invoice", "A1", 7, Facts(foreign)) != null);
+            Expect("bill fx ok", gate.Bill("sale_invoice", "A1", 7, Facts(foreign)) == null);
+            foreign.Rate = 0m;
+            Expect("bill fx no rate", gate.Bill("sale_invoice", "A1", 7, Facts(foreign)) != null);
             PendFact red = Fact("AR", "49");
             red.Red = true;
             Expect("bill refund", gate.Bill("ar_refund", "A1", 7, Facts(red)) == null);
-            Expect("bill red", gate.Bill("sale_invoice", "A1", 7, Facts(red)) != null);
+            Expect("bill red ok", gate.Bill("sale_invoice", "A1", 7, Facts(red)) == null);
             PendFact done = Fact("AR", "26");
             done.Pz = "AR0000000000001";
             Expect("bill done", gate.Bill("sale_invoice", "A1", 7, Facts(Fact("AR", "26"), done)) != null);

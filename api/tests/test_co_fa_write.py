@@ -175,3 +175,16 @@ def test_write_policy_classifies_fa_card_by_its_own_type() -> None:
         assert classify("co:archives/" + op, body).type == "fa_card"
     other = classify("co:archives/create", dict(body, archive="equipment"))
     assert (other.type, other.op) == ("archives", "create")
+
+
+def test_fa_card_editable_matches_bridge_table() -> None:
+    """API FA_CARD_EDITABLE（字段名与最大长度）与桥 FaCardEditReq.Allowed 逐项一致。"""
+    import re
+    from pathlib import Path
+    from u8co_api.co_fa_write import FA_CARD_EDITABLE
+
+    bridge = Path(__file__).resolve().parents[2] / "co" / "bridge" / "src" / "FaCardEditReq.cs"
+    if not bridge.exists():
+        pytest.skip("没有桥源码")
+    rows = re.findall(r'new FaEditField\("([a-z_]+)",\s*"\w+",\s*(\d+),', bridge.read_text(encoding="utf-8"))
+    assert {tag: int(limit) for tag, limit in rows} == FA_CARD_EDITABLE

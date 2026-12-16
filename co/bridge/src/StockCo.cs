@@ -418,6 +418,11 @@ namespace U8Co
         // 修改生单来的单据（StockEditSrc）也走这道闸门。
         internal static void RefuseDelete(object conn, VoucherKind kind, int id, Dictionary<string, object> before)
         {
+            RefuseDelete(conn, kind, id, before, false);
+        }
+
+        internal static void RefuseDelete(object conn, VoucherKind kind, int id, Dictionary<string, object> before, bool headCustomOnly)
+        {
             string st = kind.StType;
             if (Own(st))
             {
@@ -433,7 +438,7 @@ namespace U8Co
                 RefuseBuy(conn, kind, id, before);
                 return;
             }
-            RefuseShip(conn, kind, id, before);
+            RefuseShip(conn, kind, id, before, headCustomOnly);
         }
 
         static void RefuseOwn(Dictionary<string, object> before)
@@ -452,20 +457,6 @@ namespace U8Co
                 "采购订单", "来料检验单", RejSrc.Incoming.Title, "采购到货单", "库存");
             StockPurIn.RefuseDeleteState(conn, id, before);
             if (Down(conn, InvoiceSql(kind), id) || Down(conn, SettleSql(kind), id))
-            {
-                throw new BridgeException(409, "state_mismatch", "单据已有下游单据");
-            }
-        }
-
-        static void RefuseShip(object conn, VoucherKind kind, int id, Dictionary<string, object> before)
-        {
-            if (kind.StType != "32")
-            {
-                return;
-            }
-            // 无来源（库存）的也能删，没有发货单回写；两种都挡已开票的。
-            ExpectSource(before, "只能删除来源为发货单或库存的单据", "发货单", "库存");
-            if (Down(conn, SaleSql(kind), id))
             {
                 throw new BridgeException(409, "state_mismatch", "单据已有下游单据");
             }

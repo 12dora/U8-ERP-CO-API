@@ -67,6 +67,7 @@ from co.e2e.casespec.mo_comps import MO_COMPS_OPS
 from co.e2e.casespec.mo_subs_replace import MO_SUBS_REPLACE_OPS
 from co.e2e.casespec.stock_opening import STOCK_OPENING_OPS
 from co.e2e.casespec.arap_extra import ARAP_EXTRA_OPS
+from co.e2e.casespec.arap_edit_more import ARAP_EDIT_MORE_OPS
 from co.e2e.casespec.arap_proc import ARAP_PROC_OPS
 from co.e2e.casespec.arc_probe import ARC_PROBE_OPS
 from co.e2e.casespec.flip import FLIP_OPS
@@ -74,6 +75,7 @@ from co.e2e.casespec.mo_probe import MO_PROBE_OPS
 from co.e2e.casespec.notes import NOTES_OPS
 from co.e2e.casespec.stock_binned import STOCK_BINNED_OPS
 from co.e2e.casespec.stock_pos_clear import STOCK_POS_CLEAR_OPS
+from co.e2e.casespec.stock_arc_bundle import STOCK_ARC_OPS
 from co.e2e.casespec.operator_probe import UA_PROBE_OPS
 from co.e2e.casespec.bad_debt import BAD_DEBT_OPS
 from co.e2e.casespec.bom_qty import BOM_MORE_OPS
@@ -89,7 +91,11 @@ from co.e2e.casespec.position_adjust import POSITION_ADJUST_OPS
 from co.e2e.casespec.pu_settle_read import PU_SETTLE_OPS
 from co.e2e.casespec.pu_settle_write import PU_SETTLE_WRITE_OPS
 from co.e2e.casespec.pu_arrival_in import PU_ARR_IN_OPS
+from co.e2e.casespec.purchase_sourced_edit import PURCHASE_SOURCED_EDIT_OPS
+from co.e2e.casespec.purchase_edit_extra import PURCHASE_EDIT_EXTRA_OPS
+from co.e2e.casespec.stock_free_edit import STOCK_FREE_EDIT_OPS
 from co.e2e.casespec.arrival_close import ARRIVAL_CLOSE_OPS
+from co.e2e.casespec.close_more import CLOSE_MORE_OPS
 from co.e2e.casespec.pu_settle_manual import PU_SETTLE_MAN_OPS
 from co.e2e.casespec.qm_binned_in import QM_BIN_OPS
 from co.e2e.casespec.qm_merged_in import QM_MERGED_OPS
@@ -124,6 +130,7 @@ from co.e2e.casespec.dispatch_credit import DISPATCH_CREDIT_OPS
 from co.e2e.casespec.return_credit import RETURN_CREDIT_OPS
 from co.e2e.casespec.dispatch_line_bdefine import DISPATCH_BDEFINE_OPS
 from co.e2e.casespec.dispatch_add import DISPATCH_ADD_OPS
+from co.e2e.casespec.sale_edit_more import SALE_EDIT_MORE_OPS
 from co.e2e.casespec.voucher_change import VOUCHER_CHANGE_OPS
 from co.e2e.casespec.recode import RECODE_OPS
 from co.e2e.casespec.dispatch_hdefine_update import DISPATCH_HDEFINE_OPS
@@ -138,6 +145,7 @@ from co.e2e.casespec.gl_cash_flow import GL_CASH_FLOW_OPS
 from co.e2e.casespec.gl_net import GL_NET_OPS
 from co.e2e.casespec.gl_fx import GL_FX_OPS
 from co.e2e.casespec.gl_transfer import GL_TRANSFER_OPS
+from co.e2e.casespec.arap_gl_edit import ARAP_GL_EDIT_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
@@ -313,8 +321,9 @@ _OPS.update(UA_PROBE_OPS)
 _OPS.update(MO_PROBE_OPS)
 # 自动核销 include_prepay、制单来源列（arap_extra）。
 _OPS.update(ARAP_EXTRA_OPS)
-# 应收应付处理：转账、并账、红票对冲、汇兑损益（arap_proc）。
+# 应收应付处理：转账、并账、红票对冲、汇兑损益（arap_proc）及往来写入扩展（arap_edit_more）。
 _OPS.update(ARAP_PROC_OPS)
+_OPS.update(ARAP_EDIT_MORE_OPS)
 # 应收票据：登记、结算、贴现、背书、分包结算（notes）。
 _OPS.update(NOTES_OPS)
 # 分包应收票据登记（notes_split）。
@@ -331,6 +340,7 @@ _OPS.update(STOCK_MORE_OPS)
 _OPS.update(STOCK_BINNED_OPS)
 # 取消货位（stock_pos_clear）。
 _OPS.update(STOCK_POS_CLEAR_OPS)
+_OPS.update(STOCK_ARC_OPS)
 # 参照来料检验单生成带货位的采购入库（qm_binned_in）。
 _OPS.update(QM_BIN_OPS)
 # 货位调整单往返（position_adjust）。
@@ -344,10 +354,13 @@ _OPS.update(PU_SETTLE_OPS)
 # 采购结算单自动结算、删除（pu_settle_write）；手工结算（pu_settle_manual，第一级）。
 _OPS.update(PU_SETTLE_WRITE_OPS)
 _OPS.update(PU_SETTLE_MAN_OPS)
-# 采购入库参照到货单（pu_arrival_in）。
+# 采购入库参照到货单（pu_arrival_in）；采购与库存修改扩展（purchase_sourced_edit、stock_free_edit）。
 _OPS.update(PU_ARR_IN_OPS)
-# 到货单关闭、打开（arrival_close）。
+_OPS.update(PURCHASE_SOURCED_EDIT_OPS)
+_OPS.update(STOCK_FREE_EDIT_OPS)
+# 到货单关闭、打开（arrival_close）与扩展关闭（close_more）。
 _OPS.update(ARRIVAL_CLOSE_OPS)
+_OPS.update(CLOSE_MORE_OPS)
 # 其他报检单、其他检验单只读核对（qm_other_read）。
 _OPS.update(QM_OTHER_OPS)
 # 其他报检单新增、其他检验单生单 / 审核 / 删除（qm_other_write）。
@@ -382,6 +395,7 @@ _OPS.update(GL_CONTROLLED_OPS)
 _OPS.update(DISPATCH_ADD_OPS)
 # 已审核单据变更（voucher_change）、月底改码链路（recode）。
 _OPS.update(VOUCHER_CHANGE_OPS)
+_OPS.update(SALE_EDIT_MORE_OPS)
 _OPS.update(RECODE_OPS)
 # 红冲蓝字销售发票（sale_blue_red）。
 _OPS.update(BLUE_RED_OPS)
@@ -439,6 +453,7 @@ _OPS.update(GL_NET_OPS)
 _OPS.update(GL_FX_OPS)
 # 期间损益结转、自定义转账的核对（gl_transfer）。
 _OPS.update(GL_TRANSFER_OPS)
+_OPS.update(ARAP_GL_EDIT_OPS)
 # 应收 / 应付单据用例的前置：账套没有受控科目时 N/A（arap_ctl）；质量单据模板必输的自定义项（qm_tpl）。
 _OPS.update(ARAP_CTL_OPS)
 _OPS.update(QM_TPL_OPS)
@@ -463,6 +478,7 @@ _OPS.update(RPT_WORK_OPS)
 _OPS.update(RPT_DM_OPS)
 _OPS.update(RPT_UAP_OPS)
 _OPS.update(RPT_IA_OPS)
+_OPS.update(PURCHASE_EDIT_EXTRA_OPS)
 _OPS.update(RPT_ACCT_OPS)  # 完工产品成本明细第二页（rpt_acct）
 
 

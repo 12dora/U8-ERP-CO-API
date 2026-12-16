@@ -89,7 +89,8 @@ namespace U8Co
             List<InvLine> list = new List<InvLine>();
             for (int i = 0; i < lines.Length; i++)
             {
-                Dictionary<string, object> raw = PuInvReq.LineOf(lines[i]);
+                Dictionary<string, object> raw = PuInvReq.PricedLineOf(lines[i]);
+                PuPriceOverride.RequirePlainTax(raw, job.BillType);
                 InvLine line = new InvLine();
                 line.RdsId = MfgReq.LineId(raw);
                 line.Qty = MfgReq.LineQty(raw);
@@ -100,14 +101,15 @@ namespace U8Co
                 }
                 line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
                 line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-                RequireLine(conn, line, job.BillType);
-                line.Amt = StockGen.PoAmounts(PriceSrc(line.Src, job.BillType), line.Qty, exch);
+                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, exch, false);
+                RequireLine(conn, line, priced, job.BillType, PuPriceOverride.HasPrice(raw, false));
+                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, exch);
                 list.Add(line);
             }
             return list;
         }
 
-        static void RequireLine(object conn, InvLine line, string billType)
+        static void RequireLine(object conn, InvLine line, Dictionary<string, object> priced, string billType, bool hasOverride)
         {
             Dictionary<string, object> src = line.Src;
             if (line.RdQty <= 0m)
@@ -119,18 +121,20 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "入库单行没有对应的采购订单行");
             }
             RequireLeft(line);
-            string price = CoRows.FlagOf(src, "bTaxCost") ? "iTaxPrice" : "iUnitPrice";
-            if (billType == "02")
-            {
-                price = CoRows.Col(src, "iTaxPrice").Length > 0 ? "iTaxPrice" : "iUnitPrice";
-            }
-            if (CoRows.Col(src, price).Length == 0 || CoRows.Col(src, "UnitCost").Length == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "入库单行没有单价");
-            }
+            RequireLinePrice(src, priced, billType, hasOverride);
             if (Rows.Scalar(conn, SettledSql, new object[] { line.RdsId }) != null)
             {
                 throw new BridgeException(409, "state_mismatch", "入库单行已结算");
+            }
+        }
+
+        static void RequireLinePrice(Dictionary<string, object> src, Dictionary<string, object> priced,
+            string billType, bool hasOverride)
+        {
+            if (!PuPriceOverride.HasEffectivePrice(priced, billType)
+                || (!hasOverride && CoRows.Col(src, "UnitCost").Length == 0))
+            {
+                throw new BridgeException(409, "state_mismatch", "入库单行没有单价");
             }
         }
 
@@ -144,20 +148,21 @@ namespace U8Co
             }
         }
 
-        // 普通发票（02）按 U8 客户端录入的做法：税率 0、不含税价 = 含税价（入库行含税单价，没有时用无税单价），金额 = 价税合计。
+        // 普通发票（02）按 U8 客户端录入的做法：税率 0、不含税价 = 含税价（有单价覆盖时按覆盖的那个单价，否则优先入库行含税单价），金额 = 价税合计。
         static Dictionary<string, object> PriceSrc(Dictionary<string, object> src, string billType)
         {
             if (billType != "02")
             {
                 return src;
             }
-            string price = CoRows.Col(src, "iTaxPrice");
+            string mode = CoRows.Col(src, "_priceMode");
+            string price = mode == "net" ? CoRows.Col(src, "iUnitPrice") : CoRows.Col(src, "iTaxPrice");
             if (price.Length == 0)
             {
                 price = CoRows.Col(src, "iUnitPrice");
             }
             Dictionary<string, object> plain = new Dictionary<string, object>();
-            plain["bTaxCost"] = "1";
+            plain["bTaxCost"] = "0";
             plain["iPerTaxRate"] = "0";
             plain["iTaxPrice"] = price;
             plain["iUnitPrice"] = price;
@@ -207,6 +212,8 @@ namespace U8Co
             public bool Red;
             public Dictionary<string, object> Rd;
             public List<InvLine> Lines;
+            public Dictionary<int, decimal> PoInvBefore;
+            public Dictionary<int, decimal> PoInvDelta;
         }
 
         sealed class InvLine

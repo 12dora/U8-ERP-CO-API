@@ -169,7 +169,7 @@ namespace U8Co
                 Need("pu", V + "verify", PuCo, "CancelconfirmBill", "call 1 tail=0"),
                 Need("pu", V + "close", PuCo, "ClosePOItems", "callref 4 ref=2,3 tail=0"),
                 Need("pu", V + "close", PuCo, "OpenPOItems", "callref 4 ref=2,3 tail=0"),
-                // 到货单关闭 / 打开（PuArrClose）：strErr 按引用，bleCloseAll 按值（类型库）。
+                // 到货单 / 采购退货单关闭 / 打开（VoucherCloseRun）：strErr 按引用，bleCloseAll 按值（类型库）。
                 Need("pu", V + "close", PuCo, "CloseArrItems", "callref 4 ref=2 tail=0"),
                 Need("pu", V + "close", PuCo, "OpenArrItems", "callref 4 ref=2 tail=0"),
                 Need("pu", V + "create", PuCo, "GetDefaultVTID", "call 2 tail=0 measured"),
@@ -178,6 +178,9 @@ namespace U8Co
                 Need("pu", V + "verify", PuCo, "CancelconfirmApp", "call 2 tail=0"),
                 Need("pu", V + "close", PuCo, "CloseApp", "call 1 tail=0"),
                 Need("pu", V + "close", PuCo, "OpenApp", "call 1 tail=0"),
+                // 请购单按行关闭 / 打开（VoucherCloseRun）：strErr 按引用，bleCloseAll 按值。
+                Need("pu", V + "close", PuCo, "CloseAppItems", "callref 4 ref=2 tail=0"),
+                Need("pu", V + "close", PuCo, "OpenAppItems", "callref 4 ref=2 tail=0"),
                 // 采购结算（PuSettleGen）：CheckSettle 只传 sErr；bRdBVAutoSettle 末尾两个 OUT 串按值传空串（实测）。
                 // 手工结算（PuSettleMan）同样先调 CheckSettle。
                 Need("pu", V + "generate," + V + "create", PuCo, "CheckSettle", "callref 1 ref=0 tail=1 measured"),
@@ -196,6 +199,11 @@ namespace U8Co
                 Need("st", StRoutes, StCo, "UnVerify", "callref 9 ref=2,3,4,5,6,7,8 tail=0"),
                 Need("st", StRoutes, StCo, "Delete", "callref 9 ref=2,3,4,5,6,7,8 tail=0"),
                 Need("st", V + "delete", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
+                // 领料申请单、调拨申请单关闭 / 打开（VoucherCloseRun）：整单 VouchClose / VouchOpen，领料申请按行 VouchLineClose / VouchLineOpen。
+                Need("st", V + "close", StCo, "VouchClose", "callref 4 ref=2,3 measured"),
+                Need("st", V + "close", StCo, "VouchOpen", "callref 4 ref=2,3 measured"),
+                Need("st", V + "close", StCo, "VouchLineClose", "callref 5 ref=3,4 measured"),
+                Need("st", V + "close", StCo, "VouchLineOpen", "callref 5 ref=3,4 measured"),
                 Need("st", StRoutes, StCo, "Insert", "callref 13 ref=4,5,6,7,8,9 tail=0"),
                 Need("st", StRoutes, StCo, "Update", "callref 12 ref=4,5,6,7,8 tail=0"),
                 Need("st", V + "verify", StCo, "Verify", "callref 12 ref=2,3,4,5,6,7,8,10,11 tail=0 measured"),

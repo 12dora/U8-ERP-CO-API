@@ -20,19 +20,17 @@ namespace U8Co
             PermRule rule = PermRegistry.ForKey(PermRegistry.WriteoffAutoKey(ask.Flag));
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
             DateTime day = ArapWriteoff.Day(ctx.Item.Date);
-            string option = AutoWriteoffSql.RuleOption(ctx.Conn, ask.Flag);
-            if (option != null)
-            {
-                throw ArapWriteoffGate.State("账套设置了按规则核销（订单 / 合同 / 存货等，" + option + "），自动核销暂不支持");
-            }
-            List<AutoBatch> batches = ArapAutoWriteoffPlan.Build(ctx.Conn, ask);
+            AutoWriteoffSql.RefuseAutoOption(ctx.Conn, ask.Flag);
+            int ruleMask = AutoWriteoffSql.RuleMask(ctx.Conn, ask.Flag);
+            List<AutoSkip> skipped = new List<AutoSkip>();
+            List<AutoBatch> batches = ArapAutoWriteoffPlan.Build(ctx.Conn, ask, ruleMask, skipped);
             if (ask.DryRun)
             {
-                return Dry(ctx, ask, day, rule, batches);
+                return Dry(ctx, ask, day, rule, batches, skipped);
             }
             if (batches.Count == 0)
             {
-                return ApiResult.Ok(Body(ctx, ask, new List<object>(), 0m));
+                return ApiResult.Ok(Body(ctx, ask, new List<object>(), 0m, skipped));
             }
             object hx = null;
             List<WriteoffPlan> done;
@@ -45,11 +43,12 @@ namespace U8Co
             {
                 ComUtil.Final(hx);
             }
-            return Reread(ctx, ask, done);
+            return Reread(ctx, ask, done, skipped);
         }
 
         // 只读：每一批照样过闸门和数据权限（同样的 404 / 409 / 403），不开事务、不写。
-        static ApiResult Dry(WorkContext ctx, AutoWriteoffAsk ask, DateTime day, PermRule rule, List<AutoBatch> batches)
+        static ApiResult Dry(WorkContext ctx, AutoWriteoffAsk ask, DateTime day, PermRule rule,
+            List<AutoBatch> batches, List<AutoSkip> skipped)
         {
             List<object> plan = new List<object>();
             decimal total = 0m;
@@ -66,6 +65,7 @@ namespace U8Co
             body["mode"] = DryRunModes.Plan;
             body["plan"] = plan;
             body["total"] = total;
+            AttachSkipped(body, skipped);
             return ApiResult.Ok(body);
         }
 
@@ -130,7 +130,7 @@ namespace U8Co
         }
 
         // 已提交。新连接（不加 NOLOCK）逐批回读；读不出来或对不上都是 504 outcome_unknown（已提交，先核对，不要重投）。
-        static ApiResult Reread(WorkContext ctx, AutoWriteoffAsk ask, List<WriteoffPlan> done)
+        static ApiResult Reread(WorkContext ctx, AutoWriteoffAsk ask, List<WriteoffPlan> done, List<AutoSkip> skipped)
         {
             object conn = null;
             string problem = null;
@@ -169,7 +169,7 @@ namespace U8Co
                 batches.Add(batch);
                 total += plan.Sum;
             }
-            return ApiResult.Ok(Body(ctx, ask, batches, total));
+            return ApiResult.Ok(Body(ctx, ask, batches, total, skipped));
         }
 
         static string Nos(List<WriteoffPlan> done)
@@ -182,12 +182,35 @@ namespace U8Co
             return string.Join("、", nos.ToArray());
         }
 
-        static Dictionary<string, object> Body(WorkContext ctx, AutoWriteoffAsk ask, List<object> batches, decimal total)
+        static Dictionary<string, object> Body(WorkContext ctx, AutoWriteoffAsk ask, List<object> batches,
+            decimal total, List<AutoSkip> skipped)
         {
             Dictionary<string, object> body = Head(ctx, ask);
             body["batches"] = batches;
             body["total"] = total;
+            AttachSkipped(body, skipped);
             return body;
+        }
+
+        static void AttachSkipped(Dictionary<string, object> body, List<AutoSkip> skipped)
+        {
+            if (skipped == null || skipped.Count == 0)
+            {
+                return;
+            }
+            List<object> items = new List<object>();
+            foreach (AutoSkip s in skipped)
+            {
+                Dictionary<string, object> one = new Dictionary<string, object>();
+                one["side"] = s.Side;
+                one["type"] = s.Kind;
+                one["id"] = s.Id;
+                one["line_id"] = s.Line > 0 ? (object)s.Line : null;
+                one["code"] = s.Code;
+                one["reason"] = s.Reason;
+                items.Add(one);
+            }
+            body["skipped"] = items;
         }
 
         static Dictionary<string, object> Head(WorkContext ctx, AutoWriteoffAsk ask)

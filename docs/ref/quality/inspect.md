@@ -91,7 +91,7 @@ type: qm_other_inspect
 {"ok": true, "type": "qm_other_inspect", "id": 1000123, "code": "0000000123", "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-15"}}
 ```
 
-字段名不分大小写。表体 1 到 200 行，`cInvCode`、`quantity` 必填。`cDefine1`–`cDefine16` 是表头自定义项，`chDefine11`–`chDefine16` 是扩展自定义项。`dDate` 缺省取登录日期；`cInspectDepCode` 省略时取本操作员最近一张其他报检单的报检部门；`iTestStyle`（0 到 3 的整数）省略取存货档案的检验方式，档案为空取 3。
+字段名不分大小写。表体行数上限随桥 `maxLines`（缺省 500），`cInvCode`、`quantity` 必填。`cDefine1`–`cDefine16` 是表头自定义项，`chDefine11`–`chDefine16` 是扩展自定义项。`dDate` 缺省取登录日期；`cInspectDepCode` 省略时取本操作员最近一张其他报检单的报检部门；`iTestStyle`（0 到 3 的整数）省略取存货档案的检验方式，档案为空取 3。
 
 - 不收来源字段（`source_line_id`、`CSOURCE*` 都是 400）。存货、仓库、部门不存在 400。
 - 存货有换算（`iGroupType` 不为 0）时，接口按存货的库存计量单位带辅计量和件数：`FNUM` = 数量 / 换算率，按账套件数小数位四舍五入。
@@ -217,7 +217,7 @@ type: qm_incoming_inspect, qm_product_inspect
 | 表头 | `dDate`（缺省登录日期）、`cDepCode`（缺省到货单部门）、`cInspectDepCode`（报检部门，缺省同 `cDepCode`）、`cDefine1`–`cDefine16` | 同来料；`cDepCode` 缺省订单行生产部门 |
 | 表体 | `cWhCode` | `cWhCode` |
 
-- 请求规则：`lines` 1 到 200 行，每行 `source_line_id` 和大于 0 的 `quantity`；来源行重复 400「来源明细重复」；数量超过可报数量 409「超过可生单数量」。报检人 `CMAKER` 是登录操作员姓名；单号按账套单据编号设置取。
+- 请求规则：`lines` 行数上限随桥 `maxLines`（缺省 500），每行 `source_line_id` 和大于 0 的 `quantity`；来源行重复 400「来源明细重复」；数量超过可报数量 409「超过可生单数量」。报检人 `CMAKER` 是登录操作员姓名；单号按账套单据编号设置取。
 - U8 在保存中回写来源累计报检数（到货行 `fInspectQuantity`，满额时 `bInspect=1`；生产订单行 `DeclaredQty`），并按质量选项自动审核，响应 `state` 是回读结果。
 - 模板必输项未填：`400 bad_request` 缺少必输字段 x（U8 单据模板设置为必输）；U8 拒绝 `409 u8_rejected`，`message` 是 U8 原文。
 - 产品报检单新增、删除与产品检验单生单、删除互相串行。通用规则见 [参照生单](../../guide/vouchers.md#generate)。

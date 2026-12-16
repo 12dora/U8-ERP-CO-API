@@ -10,10 +10,12 @@ namespace U8Co
     internal static class ArapProcVoucherLoad
     {
         public const int MaxRows = 2000;
-        const string Styles = "(N'9I',N'9J',N'BZ',N'9M',N'9N',N'9A',N'9D',N'9E',N'9C',N'9G',N'9H')";
         const string RowCols = "convert(varchar(20), d.Auto_ID) as aid, d.Auto_ID as n, d.cProcStyle as ps, d.cCancelNo as cno, "
-            + "isnull(d.cFlag,N'') as fl, convert(varchar(10), isnull(d.iFlag,0)) as iflag, d.cVouchType as vt, d.cVouchID as vid, "
-            + "d.cDwCode, d.cCode, {dm} as dm, {cm} as cm, isnull(d.cexch_name,N'') as cur, convert(varchar(10), isnull(d.iPeriod,0)) as per, "
+            + "isnull(d.cFlag,N'') as fl, convert(varchar(10), isnull(d.iFlag,0)) as iflag, "
+            + "case when d.cProcStyle=N'9P' then isnull(d.cCoVouchType,d.cVouchType) else d.cVouchType end as vt, "
+            + "case when d.cProcStyle=N'9P' then isnull(d.cCoVouchID,d.cVouchID) else d.cVouchID end as vid, "
+            + "d.cDwCode, d.cCode, {dm} as dm, {cm} as cm, {dmf} as dmf, {cmf} as cmf, {rate} as rate, "
+            + "isnull(d.cexch_name,N'') as cur, convert(varchar(10), isnull(d.iPeriod,0)) as per, "
             + "convert(varchar(4), year(d.dRegDate)) as ry, convert(varchar(10), d.dRegDate, 23) as rd, isnull(d.cPZid,N'') as pz, "
             + "d.cDeptCode, d.cPerson, d.cItem_Class, d.cItemCode, d.cInvCode, d.cDigest";
 
@@ -26,9 +28,11 @@ namespace U8Co
         internal static string RowSql(int count, bool locked)
         {
             string inList = "(?" + new StringBuilder().Insert(0, ",?", count - 1).ToString() + ")";
-            string cols = RowCols.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2));
+            string cols = RowCols.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2))
+                .Replace("{dmf}", WriteoffSql.Dec("d.iDAmount_f", 2)).Replace("{cmf}", WriteoffSql.Dec("d.iCAmount_f", 2))
+                .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10));
             string where = (locked ? " with (UPDLOCK, HOLDLOCK)" : "") + " where d.cCancelNo in " + inList + " and d.cProcStyle in "
-                + Styles;
+                + ArapProcVoucherReq.LoadProcStyles;
             return "select N'AR' as led, " + cols + " from Ar_Detail d" + where + " union all select N'AP' as led, " + cols
                 + " from Ap_Detail d" + where + " order by led desc, n";
         }
@@ -121,33 +125,56 @@ namespace U8Co
             }
         }
 
-        // 逐行：登记过（iPeriod > 0）、登记期间该表的应收 / 应付未结账；9I / 9J / BZ 只收本币（9M 是外币单据的本币差额）。
+        // 逐行：登记过（iPeriod > 0）、登记期间该表的应收 / 应付未结账；外币口径与待制单清单（ReportsArapPendGate）共用 RowCurRefusal。
         public static void CheckRows(object conn, ProcVoucherAsk ask, List<ProcVoucherRow> rows)
         {
             string local = WriteoffSql.LocalCurrency(conn);
             HashSet<string> open = new HashSet<string>(StringComparer.Ordinal);
             foreach (ProcVoucherRow row in rows)
             {
-                if (row.Period <= 0)
+                string why = RowCurRefusal(ask, row.CancelNo, row.Period, row.Cur, row.Rate, local);
+                if (why != null)
                 {
-                    throw ArapVoucherDoc.Refuse("批次 " + row.CancelNo + " 的往来明细没有登记期间");
-                }
-                if (!ask.ExchangeGain && row.Cur.Length > 0 && row.Cur != local)
-                {
-                    throw ArapVoucherDoc.Refuse("批次 " + row.CancelNo + " 是外币（" + row.Cur + "），外币处理制单暂不支持");
+                    throw ArapVoucherDoc.Refuse(why);
                 }
                 string key = row.Ledger + "\u0001" + row.RegYear.ToString(CultureInfo.InvariantCulture) + "\u0001"
                     + row.Period.ToString(CultureInfo.InvariantCulture);
-                if (open.Contains(key))
-                {
-                    continue;
-                }
-                if (WriteoffSql.Closed(conn, row.Ledger, row.RegYear, row.Period))
+                if (open.Add(key) && WriteoffSql.Closed(conn, row.Ledger, row.RegYear, row.Period))
                 {
                     throw ArapVoucherDoc.Refuse(Side(row.Ledger) + "已结账（批次 " + row.CancelNo + " 的处理登记期间）");
                 }
-                open.Add(key);
             }
+        }
+
+        internal static bool AllowsForeign(ProcVoucherAsk ask)
+        {
+            return ask.ExchangeGain || ask.Style == "9P";
+        }
+
+        internal static string RowCurRefusal(ProcVoucherAsk ask, string cancelNo, int period, string cur, decimal rate, string local)
+        {
+            if (period <= 0)
+            {
+                return "批次 " + cancelNo + " 的往来明细没有登记期间";
+            }
+            bool foreign = !string.IsNullOrEmpty(cur) && cur != local;
+            if (!foreign)
+            {
+                return null;
+            }
+            if (!AllowsForeign(ask))
+            {
+                if (ask.Style == "9G")
+                {
+                    return "批次 " + cancelNo + " 是外币（" + cur + "），外币坏账发生制单未取得 U8 样本，暂不放开";
+                }
+                return "批次 " + cancelNo + " 是外币（" + cur + "），外币处理制单暂不支持";
+            }
+            if (!ask.ExchangeGain && rate <= 0)
+            {
+                return "批次 " + cancelNo + " 是外币（" + cur + "），但缺少有效汇率";
+            }
+            return null;
         }
 
         // 数据权限按 flag 那张表的明细（往来单位、部门、业务员），同制单；另一张表（应收冲应付的应付方）是对方单位，不按本方规则查。

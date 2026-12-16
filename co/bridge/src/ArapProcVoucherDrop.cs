@@ -21,7 +21,7 @@ namespace U8Co
             {
                 return false;
             }
-            string styles = ArapProcVoucherBack.ProcStyles;
+            string styles = ArapProcVoucherReq.DropProcStyles;
             string other = "select top 1 'x' from {t} x where x.cPZid=? and isnull(x.cProcStyle,N'') not in " + styles;
             string sql = other.Replace("{t}", "Ar_Detail") + " and not (" + ArapProcVoucherBad.ReceiptRowCond + ")"
                 + " union all " + other.Replace("{t}", "Ap_Detail");
@@ -38,7 +38,7 @@ namespace U8Co
         static bool WholeBatches(object conn, string pzId)
         {
             string batches = "(select cCancelNo from Ar_Detail where cPZid=? union select cCancelNo from Ap_Detail where cPZid=?)";
-            string part = "select top 1 'x' from {t} a where a.cProcStyle in " + ArapProcVoucherBack.ProcStyles + " and a.cCancelNo in "
+            string part = "select top 1 'x' from {t} a where a.cProcStyle in " + ArapProcVoucherReq.DropProcStyles + " and a.cCancelNo in "
                 + batches + " and isnull(a.cPZid,N'')<>?";
             string sql = part.Replace("{t}", "Ar_Detail") + " union all " + part.Replace("{t}", "Ap_Detail");
             return Rows.Scalar(conn, sql, new object[] { pzId, pzId, pzId, pzId, pzId, pzId }) == null;
@@ -50,7 +50,7 @@ namespace U8Co
         public static void Gate(WorkContext ctx, object conn, string flag, string pzId)
         {
             string sql = "select distinct d.cProcStyle as ps, convert(varchar(4), year(d.dRegDate)) as y, convert(varchar(10), d.iPeriod) as p "
-                + "from {t} d where d.cPZid=? and d.cProcStyle in " + ArapProcVoucherBack.ProcStyles;
+                + "from {t} d where d.cPZid=? and d.cProcStyle in " + ArapProcVoucherReq.DropProcStyles;
             string[] ledgers = new string[] { "AR", "AP" };
             foreach (string ledger in ledgers)
             {

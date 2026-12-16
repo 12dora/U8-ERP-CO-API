@@ -8,8 +8,6 @@ namespace U8Co
         internal const string HomeToken = "{home_currency}";
         const string HomeSql = "select top 1 cexch_name from foreigncurrency where iotherused=-1";
         const string PtSql = "select top 1 cPTCode from PurchaseType where bDefault=1 order by cPTCode";
-        const string SalePriceSql = "select top 1 ltrim(rtrim(isnull(nullif(ltrim(rtrim(cValue)), N''), cDefault))) from AccInformation "
-            + "where cSysID=N'SA' and cName=N'bSalePrice'";
 
         // 本位币：foreigncurrency.iotherused = -1（u8-notes.md「币种」）。U8 建账必设本位币；读不到时退回人民币，只防坏账套。
         public static string Home(object conn)
@@ -28,7 +26,7 @@ namespace U8Co
         // 没有这一项或值认不出返回空串（不写，SaleTaxFlag）。
         public static string SalePriceTaxed(object conn)
         {
-            string value = Values.Text(Rows.Scalar(conn, SalePriceSql, new object[0])).Trim();
+            string value = AccOption.Text(conn, "SA", "bSalePrice") ?? "";
             if (SaleTaxFlag.IsOn(value))
             {
                 return "1";

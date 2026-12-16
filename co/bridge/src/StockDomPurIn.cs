@@ -19,7 +19,7 @@ namespace U8Co
 
         static readonly HashSet<string> PurBodyNames = new HashSet<string>(StringComparer.Ordinal)
         {
-            "cinvcode", "iquantity", "inum", "iunitcost", "iprice", "ioritaxcost", "itaxrate", "cbatch", "cposition", "cbmemo",
+            "cinvcode", "iquantity", "inum", "iunitcost", "iprice", "ioricost", "ioritaxcost", "itaxrate", "cbatch", "cposition", "cbmemo",
             "dmadedate", "dvdate", "imassdate", "cmassunit", "cassunit", "iinvexchrate"
         };
 
@@ -195,18 +195,10 @@ namespace U8Co
             }
         }
 
-        // 只改备注、自定义项等时不动已有税价；新增行必带数量，总会重算。
-        static bool PurRepriced(Dictionary<string, object> fields)
+        // 只改备注、自定义项等时不动已有税价；新增行必带数量，总会重算。键清单归 PuPriceOverride 单一属主。
+        internal static bool PurRepriced(Dictionary<string, object> fields)
         {
-            string[] keys = new string[] { "iquantity", "iunitcost", "iprice", "ioritaxcost", "itaxrate" };
-            for (int i = 0; i < keys.Length; i++)
-            {
-                if (StockPurIn.Sent(fields, keys[i]))
-                {
-                    return true;
-                }
-            }
-            return false;
+            return StockPurIn.Sent(fields, "iquantity") || PuPriceOverride.AnySent(fields, true, true);
         }
 
         static void PurDomMissing(object dom, object row, string name, string value, List<string> schema)
@@ -228,21 +220,11 @@ namespace U8Co
                 return null;
             }
             bool hasRate = StockUnits.Dec(get("iTaxRate"), out p.RatePct);
-            if (StockPurIn.Given(sent, "ioritaxcost"))
+            p.Mode = PurModeOf(get, sent, keep);
+            if (keep)
             {
-                p.Mode = 1;
-            }
-            else if (StockPurIn.Given(sent, "iunitcost"))
-            {
-                p.Mode = 2;
-            }
-            else if (StockPurIn.Given(sent, "iprice"))
-            {
-                p.Mode = 3;
-            }
-            else if (keep)
-            {
-                p.Mode = Values.Flag(get("bTaxCost")) ? 1 : 2;
+                p.HasKeepTax = true;
+                p.KeepTax = Values.Flag(get("bTaxCost"));
             }
             if (!PurPriceValue(get, p))
             {
@@ -255,9 +237,34 @@ namespace U8Co
             return p;
         }
 
+        static int PurModeOf(Func<string, string> get, Dictionary<string, object> sent, bool keep)
+        {
+            if (StockPurIn.Given(sent, "ioritaxcost"))
+            {
+                return 1;
+            }
+            if (StockPurIn.Given(sent, "ioricost"))
+            {
+                return 4;
+            }
+            if (StockPurIn.Given(sent, "iunitcost"))
+            {
+                return 2;
+            }
+            if (StockPurIn.Given(sent, "iprice"))
+            {
+                return 3;
+            }
+            return keep ? (Values.Flag(get("bTaxCost")) ? 1 : 2) : 0;
+        }
+
         static bool PurPriceValue(Func<string, string> get, PurPrice p)
         {
-            string key = p.Mode == 1 ? "iOriTaxCost" : p.Mode == 2 ? "iUnitCost" : p.Mode == 3 ? "iPrice" : null;
+            string key = p.Mode == 1 ? "iOriTaxCost"
+                : p.Mode == 2 ? "iUnitCost"
+                : p.Mode == 3 ? "iPrice"
+                : p.Mode == 4 ? "iOriCost"
+                : null;
             if (key == null)
             {
                 return false;
@@ -305,7 +312,7 @@ namespace U8Co
             decimal itax = isum - imoney;
             Dictionary<string, string> amt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             amt["iTaxRate"] = p.RatePct.ToString("0.####", CultureInfo.InvariantCulture);
-            amt["bTaxCost"] = p.Mode == 1 ? "1" : "0";
+            amt["bTaxCost"] = p.HasKeepTax ? (p.KeepTax ? "1" : "0") : (p.Mode == 1 ? "1" : "0");
             amt["iOriTaxCost"] = StockUnits.Price(itaxp);
             amt["iOriCost"] = StockUnits.Price(iunit);
             amt["iOriMoney"] = StockUnits.Money(imoney);
@@ -323,8 +330,10 @@ namespace U8Co
             public decimal Qty;
             public decimal RatePct;
             public decimal Value;
-            // 1 含税单价，2 无税单价，3 无税金额。
+            // 1 含税单价，2 无税单价，3 无税金额，4 原币无税单价。
             public int Mode;
+            public bool HasKeepTax;
+            public bool KeepTax;
         }
     }
 }

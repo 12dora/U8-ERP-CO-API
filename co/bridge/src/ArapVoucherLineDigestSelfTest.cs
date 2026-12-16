@@ -40,13 +40,13 @@ namespace U8Co
             Expect("ld merge parse", ArapVoucherReq.Parse(Body(merged)).LineDigests[7] == "A");
             Expect("ld max", ArapVoucherReq.Parse(Body(Sale + ",\"line_digests\":{\"1\":\"" + new string('摘', ArapVoucherReq.DigestMax)
                 + "\"}}")).LineDigests[1].Length == ArapVoucherReq.DigestMax);
+            Expect("ld receipt ok", ArapVoucherReq.Parse(Body("{\"flag\":\"AR\",\"type\":\"ar_receipt\",\"id\":5,\"line_digests\":{\"1\":\"A\"}}")).LineDigests[1] == "A");
+            Expect("ld purchase ok", ArapVoucherReq.Parse(Body("{\"flag\":\"AP\",\"type\":\"purchase_invoice\",\"id\":5,\"line_digests\":{\"1\":\"A\"}}")).LineDigests[1] == "A");
         }
 
         static void CheckBad()
         {
             Bad("ld not object", Sale + ",\"line_digests\":[1]}", "line_digests");
-            Bad("ld receipt", "{\"flag\":\"AR\",\"type\":\"ar_receipt\",\"id\":5,\"line_digests\":{\"1\":\"A\"}}", "line_digests");
-            Bad("ld purchase", "{\"flag\":\"AP\",\"type\":\"purchase_invoice\",\"id\":5,\"line_digests\":{\"1\":\"A\"}}", "line_digests");
             Bad("ld zero", Sale + ",\"line_digests\":{\"0\":\"A\"}}", "line_digests.0");
             Bad("ld lead zero", Sale + ",\"line_digests\":{\"01\":\"A\"}}", "line_digests.01");
             Bad("ld text key", Sale + ",\"line_digests\":{\"a1\":\"A\"}}", "line_digests.a1");
@@ -194,6 +194,28 @@ namespace U8Co
             }
             doc.BodyLines.Add("7");
             ArapVoucherLineDigest.CheckUsed(docs);
+            CheckReceiptCollision();
+        }
+
+        static void CheckReceiptCollision()
+        {
+            VoucherAsk ask = ArapVoucherReq.Parse(Body("{\"flag\":\"AR\",\"type\":\"ar_receipt\",\"id\":5,\"line_digests\":{\"100\":\"A\"}}"));
+            VoucherDoc doc = new VoucherDoc();
+            doc.Ask = ask;
+            doc.DigestLines.Add("100");
+            doc.DigestCidKeys.Add("100");
+            doc.DigestAidKeys.Add("100");
+            List<VoucherDoc> docs = new List<VoucherDoc> { doc };
+            try
+            {
+                ArapVoucherLineDigest.CheckUsed(docs);
+                throw new InvalidOperationException("ld receipt collision");
+            }
+            catch (BridgeException ex)
+            {
+                Expect("ld receipt collision (" + ex.Field + ")", ex.Status == 400 && ex.Field == "line_digests.100"
+                    && ex.Message.Contains("歧义"));
+            }
         }
 
         internal static Dictionary<int, string> Given(params string[] pairs)

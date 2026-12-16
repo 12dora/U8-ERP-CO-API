@@ -17,6 +17,7 @@ namespace U8Co
         internal const string SaleType = "sale_type";
         internal const string District = "district_class";
         internal const string AaBank = "aa_bank";
+        internal const string ExpenseItem = "expense_item";
 
         // 计量单位组 UnitGroupXmlRs.xml：换算类型 type（0 无换算、1 固定、2 浮动）新增必填，组里有单位后不能改（ArcMoreGuard）。
         internal static ArcKind UnitGroupKind(ArcKind k)
@@ -79,6 +80,14 @@ namespace U8Co
             ArcKindRw.Eai(k, "aa_bank", "AA_BankXmlRs.xml");
             k.Block = new string[] { "i_id" };
             k.Resend = new string[] { "name" };
+            return k;
+        }
+
+        // 费用项目（ExpenseItem，实测 U8SrvTrans.IClsCommon.Transact 支持 add / diffedit / delete，cexpccode 必填）。
+        internal static ArcKind ExpenseItemKind(ArcKind k)
+        {
+            ArcKindRw.Eai(k, "expenseitem", "ExpenseItemXmlRs.xml");
+            k.Resend = new string[] { "name", "cexpccode" };
             return k;
         }
 

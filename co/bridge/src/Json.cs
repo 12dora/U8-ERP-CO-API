@@ -57,7 +57,7 @@ namespace U8Co
         {
             if (req.ContentLength64 > BodyLimit)
             {
-                throw new BridgeException(400, "bad_request", "请求体超过 64 KiB");
+                throw new BridgeException(400, "bad_request", "请求体超过 512 KiB");
             }
             using (Stream input = req.InputStream)
             {
@@ -74,7 +74,7 @@ namespace U8Co
                     total += n;
                     if (total > BodyLimit)
                     {
-                        throw new BridgeException(400, "bad_request", "请求体超过 64 KiB");
+                        throw new BridgeException(400, "bad_request", "请求体超过 512 KiB");
                     }
                     mem.Write(buf, 0, n);
                 }
@@ -82,7 +82,7 @@ namespace U8Co
             }
         }
 
-        public const int BodyLimit = 64 * 1024;
+        public const int BodyLimit = 512 * 1024;
 
         public static Dictionary<string, object> RequireObject(Dictionary<string, object> body, string key, VoucherKind kind)
         {
@@ -112,9 +112,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "lines 必须是 JSON 数组");
             }
-            if (list.Count < 1 || list.Count > 200)
+            if (list.Count < 1 || list.Count > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "lines 必须是 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesRange(1));
             }
             object[] lines = new object[list.Count];
             for (int i = 0; i < list.Count; i++)
@@ -151,7 +151,7 @@ namespace U8Co
 
         public static object[] UpdateLines(Dictionary<string, object> body, VoucherKind kind)
         {
-            ArrayList list = NeedList(body, "lines", false, 0, 200, "lines 不能超过 200 行");
+            ArrayList list = NeedList(body, "lines", false, 0, LineCap.MaxLines, LineCap.LinesMaxMsg());
             object[] lines = new object[list.Count];
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < list.Count; i++)
@@ -174,7 +174,7 @@ namespace U8Co
             {
                 return new object[0];
             }
-            ArrayList list = NeedList(body, "lines", true, 1, 200, "lines 必须是 1 到 200 行");
+            ArrayList list = NeedList(body, "lines", true, 1, LineCap.MaxLines, LineCap.LinesRange(1));
             object[] lines = new object[list.Count];
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < list.Count; i++)
@@ -195,9 +195,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField(key, key + " 必须是 JSON 数组");
             }
-            if (list.Count < 1 || list.Count > 200)
+            if (list.Count < 1 || list.Count > LineCap.MaxLines)
             {
-                throw BridgeException.BadField(key, key + " 必须是 1 到 200 个");
+                throw BridgeException.BadField(key, LineCap.IdsRange(key));
             }
             int[] ids = new int[list.Count];
             HashSet<int> seen = new HashSet<int>();

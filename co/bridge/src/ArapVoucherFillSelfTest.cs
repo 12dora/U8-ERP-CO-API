@@ -33,6 +33,15 @@ namespace U8Co
             Expect("af option on", ArapVoucherFill.DigestOn("1") && ArapVoucherFill.DigestOn(" True ") && ArapVoucherFill.DigestOn("true"));
             Expect("af option off", !ArapVoucherFill.DigestOn("0") && !ArapVoucherFill.DigestOn("False") && !ArapVoucherFill.DigestOn("")
                 && !ArapVoucherFill.DigestOn(null));
+            CheckAccOption();
+        }
+
+        static void CheckAccOption()
+        {
+            Expect("acc option missing true", AccOption.ParseBool(null, true) && AccOption.ParseBool("  ", true));
+            Expect("acc option missing false", !AccOption.ParseBool(null, false) && !AccOption.ParseBool("", false));
+            Expect("acc option zero false", !AccOption.ParseBool("0", true));
+            Expect("acc option fallback sql", AccOption.ValueSql.Contains("nullif(") && AccOption.ValueSql.Contains("cDefault"));
         }
 
         static void CheckArchive()

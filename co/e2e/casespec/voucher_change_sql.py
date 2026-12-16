@@ -12,6 +12,7 @@ _TABLES = {
     "dispatch": ("DispatchList", "DispatchLists", "DLID", "h.cChangeMemo"),
     "sale_order": ("SO_SOMain", "SO_SODetails", "ID", "N''"),
     "purchase_order": ("PO_Pomain", "PO_Podetails", "POID", "N''"),
+    "arrival": ("PU_ArrivalVouch", "PU_ArrivalVouchs", "ID", "N''"),
 }
 STATE_COLS = 4
 
@@ -35,10 +36,28 @@ def fh_sql(so: str) -> str:
     return f"SET NOCOUNT ON;\nSELECT N'ROW:' + {expr} AS v\nFROM dbo.SO_SODetails AS d WHERE d.ID = {safe_id(so)};\n"
 
 
+def po_arr_sql(po_line: str) -> str:
+    """采购订单行累计到货数量 iArrQTY。"""
+    expr = "CONVERT(varchar(40), CONVERT(decimal(18,4), ISNULL(d.iArrQTY, 0)))"
+    return f"SET NOCOUNT ON;\nSELECT N'ROW:' + {expr} AS v\nFROM dbo.PO_Podetails AS d WHERE d.ID = {safe_id(po_line)};\n"
+
+
+def arr_line_sql(arr: str) -> str:
+    """到货单第一行主键 Autoid。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP 1 N'ROW:' + CONVERT(varchar(20), Autoid) AS v\n"
+        f"FROM dbo.PU_ArrivalVouchs WHERE ID = {safe_id(arr)} ORDER BY Autoid;\n"
+    )
+
+
 def voucher_change_samples() -> list[tuple[str, str]]:
     return [
         ("vc-state-dispatch", state_sql("dispatch", "100")),
         ("vc-state-so", state_sql("sale_order", "100")),
         ("vc-state-po", state_sql("purchase_order", "100")),
+        ("vc-state-arrival", state_sql("arrival", "100")),
         ("vc-fh", fh_sql("100")),
+        ("vc-po-arr", po_arr_sql("100")),
+        ("vc-arr-line", arr_line_sql("100")),
     ]

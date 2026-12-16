@@ -109,6 +109,10 @@ namespace U8Co
                 return unset + "；最新一行坏账准备参数是 " + (y.Length == 0 ? "未知" : y) + " 年的";
             }
             int style = CoRows.AsId(CoRows.Col(para, "style"));
+            if (style == 4)
+            {
+                return "直接转销法（Ar_BadPara.iJtStyle = 4）坏账发生 / 收回未取得 U8 样本，暂不放开";
+            }
             if (style < 1 || style > 3)
             {
                 return "不支持的坏账计提方法（Ar_BadPara.iJtStyle = " + CoRows.Col(para, "style") + "）";

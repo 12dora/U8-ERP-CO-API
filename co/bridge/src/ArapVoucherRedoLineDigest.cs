@@ -14,13 +14,14 @@ namespace U8Co
         {
             Dictionary<int, string> found = new Dictionary<int, string>();
             HashSet<int> pooled = PooledIds(work);
+            bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
             for (int bill = 0; bill < work.Docs.Count; bill++)
             {
                 int at = bill;
-                List<RedoRow> rows = work.Before.FindAll(delegate(RedoRow r) { return Revenue(r, work.Taxes) && Belongs(r, work.Docs, at); });
+                List<RedoRow> rows = work.Before.FindAll(delegate(RedoRow r) { return Revenue(r, work.Taxes, debitSide) && Belongs(r, work.Docs, at); });
                 List<RedoLine> own = work.Lines.FindAll(delegate(RedoLine l) { return l.Bill == at; });
                 List<string> accounts = own.ConvertAll<string>(delegate(RedoLine l) { return AccountOf(work, pooled, l.Id); });
-                ArapVoucherRedoDigestSolve.Solve(own, accounts, rows, found);
+                ArapVoucherRedoDigestSolve.Solve(own, accounts, rows, found, debitSide);
             }
             return found;
         }
@@ -62,10 +63,12 @@ namespace U8Co
         static string WholeOf(RedoWork work, Dictionary<int, string> recognized, int bill)
         {
             VoucherDoc doc = work.Docs[bill];
+            bool debitSide = doc.Flag == "AP";
             List<RedoRow> own = work.Before.FindAll(delegate(RedoRow r) { return Belongs(r, work.Docs, bill); });
             string tax = Common(own.FindAll(delegate(RedoRow r)
             {
-                return r.Other.Length == 0 && r.Credit > 0 && work.Taxes.Contains(r.Account);
+                bool side = debitSide ? r.Debit > 0 : r.Credit > 0;
+                return r.Other.Length == 0 && side && work.Taxes.Contains(r.Account);
             }));
             if (tax != null)
             {
@@ -184,9 +187,10 @@ namespace U8Co
 
         static bool HasLineDigest(RedoWork work, int bill, string whole)
         {
+            bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
             foreach (RedoRow row in work.Before)
             {
-                if (Revenue(row, work.Taxes) && Belongs(row, work.Docs, bill) && row.Digest != whole)
+                if (Revenue(row, work.Taxes, debitSide) && Belongs(row, work.Docs, bill) && row.Digest != whole)
                 {
                     return true;
                 }
@@ -194,30 +198,41 @@ namespace U8Co
             return false;
         }
 
-        // 没给 digest 时：往来分录（受控科目行，重拼后分录号、科目、金额与原凭证逐行相同，ArapVoucherRedoCheck）保留原来那一行的摘要；
-        // 销项税分录保留同一张发票、同科目、同贷方金额的原分录的摘要（几条摘要不同时按规则取）。
+        // 没给 digest 时：往来分录保留原来那一行的摘要；税金分录保留同一张单据、同科目、同金额的原分录的摘要。
         public static void KeepRowDigests(RedoWork work, VoucherPlan plan)
         {
+            bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
             for (int i = 0; i < plan.Draft.Lines.Count; i++)
             {
-                GlLine line = plan.Draft.Lines[i];
-                int entry = i + 1;
-                int bill = i < plan.Bills.Count ? plan.Bills[i] : 0;
-                List<RedoRow> same = plan.Controlled.Contains(entry)
-                    ? work.Before.FindAll(delegate(RedoRow r) { return r.Entry == entry && r.Other.Length > 0; })
-                    : work.Before.FindAll(delegate(RedoRow r) { return SameTax(work, r, line, bill); });
-                bool tax = work.Taxes.Contains(line.Account ?? "") && line.Credit > 0;
-                string kept = plan.Controlled.Contains(entry) || tax ? Common(same) : null;
+                string kept = KeptRowDigest(work, plan, i, debitSide);
                 if (kept != null)
                 {
-                    line.Digest = kept;
+                    plan.Draft.Lines[i].Digest = kept;
                 }
             }
         }
 
-        static bool SameTax(RedoWork work, RedoRow row, GlLine line, int bill)
+        static string KeptRowDigest(RedoWork work, VoucherPlan plan, int i, bool debitSide)
         {
-            return row.Other.Length == 0 && row.Credit > 0 && row.Credit == line.Credit && work.Taxes.Contains(row.Account)
+            GlLine line = plan.Draft.Lines[i];
+            int entry = i + 1;
+            if (plan.Controlled.Contains(entry))
+            {
+                return Common(work.Before.FindAll(delegate(RedoRow r) { return r.Entry == entry && r.Other.Length > 0; }));
+            }
+            bool taxSide = debitSide ? line.Debit > 0 : line.Credit > 0;
+            if (!taxSide || !work.Taxes.Contains(line.Account ?? ""))
+            {
+                return null;
+            }
+            int bill = i < plan.Bills.Count ? plan.Bills[i] : 0;
+            return Common(work.Before.FindAll(delegate(RedoRow r) { return SameTax(work, r, line, bill, debitSide); }));
+        }
+
+        static bool SameTax(RedoWork work, RedoRow row, GlLine line, int bill, bool debitSide)
+        {
+            bool amt = debitSide ? (row.Debit > 0 && row.Debit == line.Debit) : (row.Credit > 0 && row.Credit == line.Credit);
+            return row.Other.Length == 0 && amt && work.Taxes.Contains(row.Account)
                 && Same(row.Account, line.Account) && Belongs(row, work.Docs, bill);
         }
     }

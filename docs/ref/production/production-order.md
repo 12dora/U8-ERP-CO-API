@@ -148,7 +148,7 @@ type: production_order
 | 项 | 规则 |
 | --- | --- |
 | 来源 | `id` 是销售订单主键；来源须已审核、未关闭；只收存货为 ATO 模型的行 |
-| `lines` | 1 到 200 行，`source_line_id` 是订单行 `iSOsID`，只收 `source_line_id`、`quantity`、`dept_code`（缺省取 U8 的生产部门缺省值） |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500），`source_line_id` 是订单行 `iSOsID`，只收 `source_line_id`、`quantity`、`dept_code`（缺省取 U8 的生产部门缺省值） |
 | 剩余数量 | U8 参照生单列表的可生单数量：订单行数量扣除已保留、已生产和已下达的数量；超过 409「超过可生单数量」 |
 | `head` | `mo_type` 必填（生产订单类别编码，最长 2）；`mo_code`（最长 30）；`remark`（缺省取各销售订单行备注） |
 | `mo_code` | 与 U8 生产订单（MO21）单据编号设置一致：完全自动编号时不能指定（400「该账套生产订单号为自动编号，不能指定 mo_code」），完全手工编号时必须指定（400「该账套生产订单号为手工编号，必须指定 mo_code」），其余可省；已存在 409「生产订单号已存在：x」 |

@@ -53,7 +53,7 @@ namespace U8Co
 
         static void CheckKindOps(VoucherKind shape, VoucherKind req, VoucherKind check)
         {
-            Expect("misc ops", shape.Updatable && req.Updatable && !check.Updatable && !req.Closable);
+            Expect("misc ops", shape.Updatable && req.Updatable && check.Updatable && req.Closable);
             Expect("misc check verifier", check.VerifierColumn == "cAccounter" && shape.VerifierColumn == "cVerifyPerson");
             Expect("misc views", StockDom.HeadView(shape) == "AssemM" && StockDom.HeadView(req) == "transrequestm");
             Expect("misc check view", StockDom.HeadView(check) == "checkm");

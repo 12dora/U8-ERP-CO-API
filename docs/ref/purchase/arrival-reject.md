@@ -81,7 +81,7 @@ type: arrival_reject
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- `source_type` 只能是 `arrival`（缺省）；`lines` 1 到 200 行，只收 `source_line_id`（原到货行 `Autoid`）和正数 `quantity`；表头同采购退货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
+- `source_type` 只能是 `arrival`（缺省）；`lines` 行数上限随桥 `maxLines`（缺省 500），只收 `source_line_id`（原到货行 `Autoid`）和正数 `quantity`；表头同采购退货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
 - 来源须是已审核、未关闭的蓝字普通采购到货单，否则 409 `state_mismatch`。可拒收数量 = 到货数量 − 已拒收 − 已退货 − 已入库（合格、不合格），超过时 409「超过可拒收数量」。
 - 浮动换算率或带自由项的来源行 409；已发布审批流时 409。
 - 保存后核对原到货行 `fRefuseQuantity` 已加上本次数量，不符回滚并 409 `u8_rejected`；删除拒收单时回退。

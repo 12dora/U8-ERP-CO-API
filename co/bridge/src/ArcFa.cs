@@ -32,7 +32,10 @@ namespace U8Co
             + " h.sOrgAddID AS origin_code, o.sName AS origin, h.sDeprMethodID AS depreciation_method_code,"
             + " m.sName AS depreciation_method, h.dStartdate AS start_date, h.dInputDate AS entry_date,"
             + " h.lLife AS useful_life_months, h.lUsedMonths AS used_months, h.dDisposeDate AS disposed_date,"
-            + " h.sOrgDisposeID AS disposal_code, x.sName AS disposal_way, h.sKeeper AS keeper, h.sSite AS location";
+            + " h.sOrgDisposeID AS disposal_code, x.sName AS disposal_way, h.sKeeper AS keeper, h.sSite AS location,"
+            + " h.sSeriesNum AS series_num, h.sCommodityCode AS commodity_code, h.cVenCode AS vendor_code,"
+            + " CONVERT(varchar(10), h.dPurDate, 23) AS pur_date, CONVERT(decimal(28,6), h.dblBuildArea) AS build_area,"
+            + " h.lBuildNum AS build_num, h.lMachinNum AS machin_num, CONVERT(decimal(28,6), h.dblMachinW) AS machin_w";
         // 截至日取当时的版本：三个 ? 都是截至日。
         const string Versions = "(SELECT v.sCardNum AS num, MAX(v.sCardID) AS id FROM fa_Cards v"
             + " WHERE v.dInputDate <= CONVERT(date, ?, 23)"
@@ -237,6 +240,14 @@ namespace U8Co
             item["disposal_way"] = ArcRead.Cell(row, "disposal_way");
             item["keeper"] = Blank(ArcRead.Cell(row, "keeper"));
             item["location"] = Blank(ArcRead.Cell(row, "location"));
+            item["series_num"] = Blank(ArcRead.Cell(row, "series_num"));
+            item["commodity_code"] = Blank(ArcRead.Cell(row, "commodity_code"));
+            item["vendor_code"] = Blank(ArcRead.Cell(row, "vendor_code"));
+            item["pur_date"] = Blank(ArcRead.Cell(row, "pur_date"));
+            item["build_area"] = Number(ArcRead.Cell(row, "build_area"));
+            item["build_num"] = Int(ArcRead.Cell(row, "build_num"));
+            item["machin_num"] = Int(ArcRead.Cell(row, "machin_num"));
+            item["machin_w"] = Number(ArcRead.Cell(row, "machin_w"));
             return item;
         }
 

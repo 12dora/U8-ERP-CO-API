@@ -8,13 +8,8 @@ namespace U8Co
     {
         const string OutSql = "select top 1 convert(varchar(20), r.AutoID) from rdrecords32 r "
             + "where r.iDLsID<>0 and r.iDLsID in (select s.iDLsID from DispatchLists s where s.DLID=? and s.iDLsID<>0)";
-        const string BillSql = "select top 1 convert(varchar(20), b.AutoID) from SaleBillVouchs b "
+        internal const string BillSql = "select top 1 convert(varchar(20), b.AutoID) from SaleBillVouchs b "
             + "where b.iDLsID<>0 and b.iDLsID in (select s.iDLsID from DispatchLists s where s.DLID=? and s.iDLsID<>0)";
-        const string CloseHeadSql = "select cCloser as closer, dclosedate as closed_on, dclosesystime as closed_sys "
-            + "from SO_SOMain where ID=?";
-        const string CloseLineSql = "select iSOsID as line_id, cSCloser as closer from SO_SODetails "
-            + "where ID=? order by iRowNo, iSOsID";
-        const string LineStateSql = "select iSOsID, cSCloser from SO_SODetails where ID=?";
         const string ShapeSql = "select cVouchType, bReturnFlag, bFirst, iverifystate from DispatchList where DLID=?";
         static readonly string[] UnitAttrs = new string[] {
             "cUnitID", "iInvExchRate", "cGroupCode", "iGroupType", "inum"
@@ -109,9 +104,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
-            if (lines.Length > 200)
+            if (lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
             if (snap == null)
@@ -134,31 +129,6 @@ namespace U8Co
         static StockCheck KeptCheck(VoucherKind kind, int id)
         {
             return delegate(object conn) { VoucherChangeGate.RequireKept(conn, kind, id); };
-        }
-
-        public static ApiResult Close(WorkContext ctx, VoucherKind kind, int id, string action, int[] lineIds)
-        {
-            if (kind == null || kind.Name != "sale_order")
-            {
-                throw new BridgeException(400, "bad_request", "该单据类型不支持关闭");
-            }
-            bool closing = WantClose(action);
-            if (lineIds != null && lineIds.Length == 0)
-            {
-                throw new BridgeException(400, "bad_request", "没有要关闭的明细");
-            }
-            if (lineIds != null && lineIds.Length > 200)
-            {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
-            }
-            Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
-            if (snap == null)
-            {
-                throw new BridgeException(404, "not_found", "单据不存在");
-            }
-            GateClose(ctx.Conn, id, snap, closing, lineIds);
-            RunClose(ctx, id, closing, lineIds);
-            return ReadClosed(ctx, kind, id, action);
         }
 
         public static ApiResult Delete(WorkContext ctx, VoucherKind kind, int id)

@@ -198,10 +198,12 @@ namespace U8Co
             }
         }
 
-        // 核销只认收款单 / 付款单：退款类型在请求解析时就 400（制单另收退款单，见 CheckVoucherParts）。
+        // 退款单可作核销收付款单侧（ar_refund → AR、ap_refund → AP），不能作被核销单据侧。
         static void CheckExcluded(string name)
         {
-            Expect(name + " writeoff receipt", ArapWriteoffReq.FlagOfReceipt(name) == null && ArapWriteoffReq.FlagOfItem(name) == null);
+            string want = name == "ar_refund" ? "AR" : "AP";
+            Expect(name + " writeoff receipt", ArapWriteoffReq.FlagOfReceipt(name) == want
+                && ArapWriteoffReq.IsRefund(name) && ArapWriteoffReq.FlagOfItem(name) == null);
         }
 
         static bool All(params bool[] checks)

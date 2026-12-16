@@ -204,6 +204,8 @@ namespace U8Co
             AddAll(map, OpeningRules());
             // 销售订单 / 采购订单锁定、解锁（PermRegistryLock）。
             AddAll(map, LockRules());
+            // 新增可关闭单据类型的关闭 / 打开功能权限（PermRegistryClose.cs）。
+            AddAll(map, CloseRules());
             // 形态转换单、调拨申请单、盘点单（PermRegistryStMisc.cs）。
             AddAll(map, StMiscRules());
             // 质量单据新增、删除、审核（PermRegistryQm.cs）。

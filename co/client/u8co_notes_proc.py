@@ -128,6 +128,9 @@ def _endorse(fields: dict[str, Any], ask: NoteProcess) -> None:
     fields["ap_lines"] = lines
 
 
+AP_OPS_REFUSED = "U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）"
+
+
 def _only(ask: NoteProcess) -> None:
     # 各 op 专用的字段，其他 op 给了就报错（同桥）。
     used = {
@@ -151,7 +154,7 @@ def note_process_fields(call: U8Call, ask: NoteProcess) -> dict[str, Any]:
     if ask.flag not in ARAP_FLAGS:
         raise ValueError("flag 只能是 AR（应收票据）或 AP（应付票据）")
     if ask.flag == "AP" and ask.op not in AP_NOTE_OPS:
-        raise ValueError("应付票据只支持结算（settle）、退回（return），贴现、背书请在 U8 客户端处理")
+        raise ValueError(AP_OPS_REFUSED)
     _only(ask)
     fields = _common(call)
     fields["flag"] = ask.flag

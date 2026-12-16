@@ -191,51 +191,20 @@ namespace U8Co
             RefuseLot(row, line, inv);
         }
 
-        // 批次、保质期：批次或保质期管理的必须有批号，保质期管理的还要生产日期和失效日期。
+        // 批次、保质期：统一委托 StockInvSwap.CheckLot（唯一属主）。
         static void RefuseLot(Dictionary<string, object> row, Dictionary<string, object> line, string inv)
         {
-            bool batch = CoRows.FlagOf(row, "bInvBatch");
-            bool quality = CoRows.FlagOf(row, "bInvQuality");
-            string lot = CoRows.Col(line, "cbatch");
-            if ((batch || quality) && lot.Length == 0)
-            {
-                throw BridgeException.BadField("lines.cbatch", "存货 " + inv + " 启用批次或保质期管理，必须填批号 cbatch");
-            }
-            if (!batch && !quality && lot.Length > 0)
-            {
-                throw BridgeException.BadField("lines.cbatch", "存货 " + inv + " 未启用批次管理，不能填批号");
-            }
-            if (quality && (CoRows.Col(line, "dmadedate").Length == 0 || CoRows.Col(line, "dvdate").Length == 0))
-            {
-                throw BridgeException.BadField("lines.dmadedate", "存货 " + inv + " 启用保质期管理，必须填生产日期 dmadedate 和失效日期 dvdate");
-            }
+            StockInvSwap.CheckLot(inv, CoRows.FlagOf(row, "bInvBatch"), CoRows.FlagOf(row, "bInvQuality"), line, true);
         }
 
-        // 含税单价 ioritaxcost 与无税单价 iunitcost / 无税金额 iprice 只能走一种。
+        // 含税单价、原币/本币无税单价、无税金额互斥校验与数值校验统一交 PuPriceOverride（单一属主）。
         public static void CheckPrices(Dictionary<string, object> line)
         {
-            bool tax = Given(line, "ioritaxcost");
-            if (tax && (Given(line, "iunitcost") || Given(line, "iprice")))
-            {
-                throw BridgeException.BadField("lines.ioritaxcost", "含税单价 ioritaxcost 不能和 iunitcost、iprice 同时填写");
-            }
-            string[] keys = new string[] { "ioritaxcost", "iunitcost", "iprice", "itaxrate" };
-            for (int i = 0; i < keys.Length; i++)
-            {
-                if (!Given(line, keys[i]))
-                {
-                    continue;
-                }
-                decimal value;
-                if (!StockUnits.Dec(CoRows.Col(line, keys[i]), out value) || value < 0m)
-                {
-                    throw BridgeException.BadField("lines." + keys[i], "字段 " + keys[i] + " 必须是不小于 0 的数");
-                }
-            }
+            PuPriceOverride.Check(line, true, true);
         }
 
-        // 修改：只改桥自己新增出来的那种单据（来源库存、蓝字、非期初、未记账、无发票和结算）。
-        public static void RefuseEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before)
+        // 修改：来源库存（蓝字或红字退库）、非期初、未记账、无发票和结算；返回是否红字。
+        public static bool RefuseEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before)
         {
             object conn = ctx.Conn;
             Dictionary<string, object> state = Rows.One(conn, StateSql, new object[] { id });
@@ -247,7 +216,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "只能修改来源为库存的单据");
             }
-            RefuseEditState(ctx, state);
+            RefuseEditState(ctx, state, true);
             if (StockMsg.Col(before, "cbaccounter").Length > 0)
             {
                 throw new BridgeException(409, "state_mismatch", "单据已记账，不能修改");
@@ -256,9 +225,10 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已有下游单据");
             }
+            return CoRows.FlagOf(state, "red");
         }
 
-        // 有来源（采购订单 / 来料检验单）的采购入库单修改（StockEditSrc）：红字、期初、外币同来源库存的口径；
+        // 有来源（采购订单 / 来料检验单 / 采购到货单）的采购入库单修改（StockEditSrc）：红字、期初、外币拒绝；
         // 来源、记账、下游由 StockCo.RefuseDelete 查。
         internal static void RefuseSourcedEdit(WorkContext ctx, int id)
         {
@@ -267,12 +237,12 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            RefuseEditState(ctx, state);
+            RefuseEditState(ctx, state, false);
         }
 
-        static void RefuseEditState(WorkContext ctx, Dictionary<string, object> state)
+        static void RefuseEditState(WorkContext ctx, Dictionary<string, object> state, bool allowRed)
         {
-            if (CoRows.FlagOf(state, "red"))
+            if (!allowRed && CoRows.FlagOf(state, "red"))
             {
                 throw new BridgeException(409, "state_mismatch", "红字采购入库单不支持修改");
             }
@@ -295,8 +265,8 @@ namespace U8Co
             }
         }
 
-        // 修改的请求体：表头换供应商或采购类型要重新核对；新增行按新增规则核对；改行只核单价键和批号。
-        public static void CheckEdit(WorkContext ctx, Dictionary<string, object> head, object[] lines)
+        // 修改的请求体：表头换供应商或采购类型要重新核对；新增行按新增规则核对（红字不拦普通业务必有订单）；改行核单价键和批号。
+        public static void CheckEdit(WorkContext ctx, Dictionary<string, object> head, object[] lines, bool red)
         {
             object conn = ctx.Conn;
             if (head != null && Sent(head, "cvencode"))
@@ -317,11 +287,11 @@ namespace U8Co
             }
             for (int i = 0; i < lines.Length; i++)
             {
-                CheckEditLine(conn, lines[i] as Dictionary<string, object>);
+                CheckEditLine(conn, lines[i] as Dictionary<string, object>, red);
             }
         }
 
-        static void CheckEditLine(object conn, Dictionary<string, object> line)
+        static void CheckEditLine(object conn, Dictionary<string, object> line, bool red)
         {
             if (line == null)
             {
@@ -330,7 +300,10 @@ namespace U8Co
             string op = CoRows.Col(line, "op");
             if (op == "add")
             {
-                StockPurInPos.RefuseHavePo(conn);
+                if (!red)
+                {
+                    StockPurInPos.RefuseHavePo(conn);
+                }
                 CheckLine(conn, line);
                 return;
             }
@@ -362,7 +335,7 @@ namespace U8Co
             }
         }
 
-        // 改已有行：批号、生产日期、失效日期按行上存货的批次 / 保质期规则核对（新增行在 CheckLine 里核）。
+        // 改已有行（未换存货时）：按行上存货核对批号、日期；换存货时由 StockInvSwap 统一核对。
         public static void CheckChangedLine(object conn, string inv, Dictionary<string, object> fields)
         {
             bool lot = Sent(fields, "cbatch");

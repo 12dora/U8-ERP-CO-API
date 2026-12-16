@@ -42,6 +42,26 @@ namespace U8Co
             return Check(WritePolicy.Current, info, nowLocal);
         }
 
+        // 已知最终金额时的金额上限检查（供改后合计由桥算出的路径复用，如 ArapEdit 改币种 / 汇率 / 往来单位）。
+        // 与 Check 共用同一份金额上限判断（CheckAmountLimit），不复制策略逻辑。
+        public static BridgeException CheckAmount(string acc, string type, decimal amount)
+        {
+            if (WritePolicy.State == "off")
+            {
+                return null;
+            }
+            return CheckAmount(WritePolicy.Current, acc, type, amount);
+        }
+
+        internal static BridgeException CheckAmount(WritePolicySnapshot snap, string acc, string type, decimal amount)
+        {
+            if (snap == null)
+            {
+                return new BridgeException(503, "write_policy_unavailable", "写入策略不可用");
+            }
+            return CheckAmountLimit(snap.Quota(acc), type, amount, false);
+        }
+
         // 按给定快照判定；snap 为 null 表示策略不可用（文件缺失、无效或从未加载成功）。
         internal static BridgeException Check(WritePolicySnapshot snap, WriteRequestInfo info, DateTime nowLocal)
         {
@@ -77,20 +97,25 @@ namespace U8Co
                 return new BridgeException(400, "write_limit", "行数超过上限", "lines")
                     .WithDetail(Limit(quota.MaxLines, info.Lines));
             }
-            if (quota.MaxAmount <= 0m || Array.IndexOf(AmountTypes, info.Type) < 0)
+            return CheckAmountLimit(quota, info.Type, info.Amount, info.AmountBad);
+        }
+
+        static BridgeException CheckAmountLimit(WriteQuotaLimits quota, string type, decimal? amount, bool amountBad)
+        {
+            if (quota.MaxAmount <= 0m || Array.IndexOf(AmountTypes, type) < 0)
             {
                 return null;
             }
-            if (info.AmountBad)
+            if (amountBad)
             {
                 Dictionary<string, object> detail = new Dictionary<string, object>();
                 detail["max"] = quota.MaxAmount;
                 return new BridgeException(400, "write_limit", "金额或汇率无法识别，按超过上限处理").WithDetail(detail);
             }
-            if (info.Amount.HasValue && Math.Abs(info.Amount.Value) > quota.MaxAmount)
+            if (amount.HasValue && Math.Abs(amount.Value) > quota.MaxAmount)
             {
                 return new BridgeException(400, "write_limit", "金额超过上限")
-                    .WithDetail(Limit(quota.MaxAmount, info.Amount.Value));
+                    .WithDetail(Limit(quota.MaxAmount, amount.Value));
             }
             return null;
         }

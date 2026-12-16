@@ -44,21 +44,23 @@ namespace U8Co
         public static VoucherRedoAsk Parse(Dictionary<string, object> body)
         {
             VoucherDropAsk target = ArapVoucherReq.ParseDropTarget(body);
-            if (target.Flag != "AR")
+            string kind = Requests.Field(body, "type") as string;
+            string expectedFlag = kind == null ? null : ArapVoucherReq.FlagOf(kind);
+            if (expectedFlag == null)
             {
-                throw BridgeException.BadField("flag", "凭证重做目前只支持应收（flag 为 AR）");
+                throw BridgeException.BadField("type", "type 必须是销售发票、采购发票、收付款单、退款单或应收应付单（sale_invoice / purchase_invoice / ar_receipt / ap_payment / ar_bill / ap_bill / ar_refund / ap_refund）");
             }
-            if (Requests.Field(body, "type") as string != Kind)
+            if (expectedFlag != target.Flag)
             {
-                throw BridgeException.BadField("type", "type 只能是 sale_invoice（凭证重做目前只支持销售发票生成的凭证）");
+                throw BridgeException.BadField("type", "type（" + kind + "）与 flag（" + target.Flag + "）不一致");
             }
             VoucherRedoAsk ask = new VoucherRedoAsk();
             ask.Flag = target.Flag;
-            ask.Kind = Kind;
+            ask.Kind = kind;
             ask.PzId = target.PzId;
             ask.Digest = ArapVoucherReq.Digest(Requests.Field(body, "digest"));
-            ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), Kind);
-            ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), Kind);
+            ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), kind);
+            ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), kind);
             ask.Rebuild = Rebuild(body);
             ParseExpect(ask, Requests.Field(body, ExpectField));
             ask.Repair = Repair(body, ask.Rebuild);
@@ -188,6 +190,14 @@ namespace U8Co
             ask.Flag = redo.Flag;
             ask.Kind = redo.Kind;
             ask.Ids = new List<int>(ids);
+            ask.Refs = new List<VoucherDocRef>();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                VoucherDocRef item = new VoucherDocRef();
+                item.Kind = redo.Kind;
+                item.Id = ids[i];
+                ask.Refs.Add(item);
+            }
             ask.Id = ids.Count > 0 ? ids[0] : 0;
             ask.Merge = ids.Count > 1;
             ask.Sign = sign;

@@ -109,7 +109,7 @@ def test_merge_forwards_ids_and_fills_the_type() -> None:
         _auth(flag="AR", ids=_refs("ar_receipt", 1)),
         _auth(flag="AR", ids=_refs("ar_receipt", *range(1, 22))),
         _auth(flag="AR", ids=_refs("ar_receipt", 1, 1)),
-        _auth(flag="AR", ids=[{"type": "ar_receipt", "id": 1}, {"type": "ar_bill", "id": 2}]),
+        _auth(flag="AR", ids=[{"type": "ar_receipt", "id": 1}, {"type": "ap_bill", "id": 2}]),
         _auth(flag="AR", type="ar_bill", ids=_refs("ar_receipt", 1, 2)),
         _auth(flag="AP", ids=_refs("ar_receipt", 1, 2)),
         _auth(flag="AR", ids=[{"type": "ar_receipt", "id": 1, "x": 1}, {"type": "ar_receipt", "id": 2}]),
@@ -127,6 +127,44 @@ def test_merge_is_audited_with_the_ids(capsys: pytest.CaptureFixture[str]) -> No
     ok = _client().post(_PATH, json=_auth(flag="AR", ids=_refs("ar_receipt", 7, 3)))
     assert ok.status_code == 200, ok.text
     assert _audit_line(capsys.readouterr().out, _PATH)["action"] == "co:arap/voucher:voucher#ids:7,3"
+
+
+def test_mixed_merge_and_extended_fields() -> None:
+    fake = FakeBridge()
+    ok = _client(fake).post(
+        _PATH,
+        json=_auth(
+            flag="AR",
+            ids=[{"type": "sale_invoice", "id": 1}, {"type": "ar_bill", "id": 2}],
+        ),
+    )
+    assert ok.status_code == 200, ok.text
+    for extra in (
+        {"income_accounts": {"101": "600101"}},
+        {"line_digests": {"101": "按行摘要"}},
+        {"merge_options": {"unite_digest": True}},
+    ):
+        bad = _client(fake).post(
+            _PATH,
+            json=_auth(flag="AR", ids=[{"type": "sale_invoice", "id": 1}, {"type": "ar_bill", "id": 2}], **extra),
+        )
+        assert bad.status_code == 400, (extra, bad.text)
+    ok_pur = _client(fake).post(
+        _PATH,
+        json=_auth(
+            flag="AP",
+            type="purchase_invoice",
+            id=5,
+            income_accounts={"10": "140201"},
+            line_digests={"10": "采购摘要"},
+        ),
+    )
+    assert ok_pur.status_code == 200, ok_pur.text
+    ok_rec = _client(fake).post(
+        _PATH,
+        json=_auth(flag="AR", type="ar_receipt", id=8, line_digests={"20": "收款摘要"}),
+    )
+    assert ok_rec.status_code == 200, ok_rec.text
 
 
 def test_voucher_is_audited_with_the_document_id(capsys: pytest.CaptureFixture[str]) -> None:

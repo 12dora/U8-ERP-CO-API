@@ -38,7 +38,7 @@ from co.client.u8co_settings import load_config, resolve_base_url, resolve_secre
 
 _ACC = re.compile(r"^\d{3}\Z")
 _YEAR = re.compile(r"^\d{4}\Z")
-_FILE_LIMIT = 65536
+_FILE_LIMIT = 512 * 1024
 # arap_verify / arap_unverify 只对采购发票、销售发票有效，客户端库再按类型校验。
 _ACTIONS = ("verify", "unverify", "arap_verify", "arap_unverify")
 _BASE_HELP = "桥地址，例如 http://192.0.2.10:18089/u8co；缺省取 U8CO_BASE_URL 或客户端配置"
@@ -245,7 +245,7 @@ def _read_file(path: str) -> str:
     except OSError:
         raise SystemExit("读不到单据文件") from None
     if len(raw) > _FILE_LIMIT:
-        raise SystemExit("单据文件超过 64 KiB")
+        raise SystemExit(f"单据文件超过 {_FILE_LIMIT // 1024} KiB")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:

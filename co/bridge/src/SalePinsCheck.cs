@@ -97,6 +97,50 @@ namespace U8Co
             return none ? null : pins;
         }
 
+        // 来源为发货单的销售出库单修改，同时收表头 chdefineN 与表体 cbdefineN（均按 INFORMATION_SCHEMA 校验）。
+        internal static SalePins ForSaleOutEdit(object conn, int id, Dictionary<string, object> headExtra,
+            List<OutLineExtra> lineExtras, bool other)
+        {
+            SalePins pins = Collect(SaleOut, headExtra, null, false);
+            pins.HeadId = id;
+            TakeOutLineExtras(pins, lineExtras);
+            pins.Check(conn);
+            bool none = pins.Items.Count == 0;
+            if (none && !other)
+            {
+                throw new BridgeException(400, "bad_request", "没有要修改的内容");
+            }
+            return none ? null : pins;
+        }
+
+        // 销售出库参照发货单生单时，表体显式给出的 cbdefineN 在调用 U8 之前按 INFORMATION_SCHEMA 校验。
+        internal static void CheckSaleOutGenExtras(object conn, List<OutLineExtra> lineExtras)
+        {
+            if (lineExtras == null || lineExtras.Count == 0)
+            {
+                return;
+            }
+            SalePins pins = new SalePins();
+            pins.Kind = SaleOut;
+            TakeOutLineExtras(pins, lineExtras);
+            pins.Check(conn);
+        }
+
+        static void TakeOutLineExtras(SalePins pins, List<OutLineExtra> lineExtras)
+        {
+            for (int i = 0; lineExtras != null && i < lineExtras.Count; i++)
+            {
+                OutLineExtra one = lineExtras[i];
+                int before = pins.Items.Count;
+                Take(pins, one.Fields, false, FieldPath.Item("lines", one.At), false);
+                for (int k = before; k < pins.Items.Count; k++)
+                {
+                    pins.Items[k].Key = one.LineId;
+                    pins.Items[k].Line = -1;
+                }
+            }
+        }
+
         void Check(object conn)
         {
             CheckSupplied(conn);

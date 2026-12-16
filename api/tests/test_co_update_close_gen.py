@@ -181,16 +181,30 @@ def test_update_is_503_before_the_bridge_when_unconfigured() -> None:
     assert fake.calls == []
 
 
-def test_sale_out_generate_rejects_a_head() -> None:
+def test_sale_out_generate_head_whitelist() -> None:
     fake = FakeBridge()
     client = _client(fake)
-    denied = client.post(
+    ok = client.post(
         "/v1/co/vouchers/generate",
-        json=_auth(type="sale_out", id=9, head={"ddate": "2026-09-27"}),
+        json=_auth(
+            type="sale_out",
+            id=9,
+            head={"ddate": "2026-09-27", "cmemo": "文本A", "cdefine1": "DEMO-001", "chdefine1": "文本B"},
+            lines=[{"source_line_id": 1, "quantity": 1, "cbdefine5": "文本C", "cbdefine6": 1.5}],
+        ),
     )
-    assert denied.status_code == 400
-    assert denied.json()["error"]["code"] == "bad_request"
-    assert fake.calls == []
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[0][1]["lines"][0]["cbdefine5"] == "文本C"
+    for bad in (
+        _auth(type="sale_out", id=9, head={"cwhcode": "01"}),
+        _auth(type="sale_out", id=9, lines=[{"source_line_id": 1, "quantity": 1, "cbdefine05": "x"}]),
+        _auth(type="sale_out", id=9, lines=[{"source_line_id": 1, "quantity": 1, "cbdefine100": "x"}]),
+        _auth(type="sale_out", id=9, lines=[{"source_line_id": 1, "quantity": 1, "cbdefine5": True}]),
+    ):
+        denied = client.post("/v1/co/vouchers/generate", json=bad)
+        assert denied.status_code == 400, (bad, denied.text)
+        assert denied.json()["error"]["code"] == "bad_request"
+    assert len(fake.calls) == 1
 
 
 def test_generate_rejects_an_account_outside_the_allowlist() -> None:
@@ -367,7 +381,7 @@ def test_update_openapi_paths_summaries_and_tags() -> None:
     gen_id = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["id"]["description"]
     assert "sources" in gen_id
     head = spec["components"]["schemas"]["CoGenerateIn"]["properties"]["head"]["description"]
-    assert "销售出库不能带表头" in head
+    assert "目标表头覆盖" in head
     assert "lines" in spec["components"]["schemas"]["CoCreateOut"]["properties"]
     verify = _enum(spec, "CoVoucherVerifyIn", "type")
     load = _enum(spec, "CoLoadIn", "type")

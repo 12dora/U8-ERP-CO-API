@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_arap import INVOICE_TYPES, ArapFlag
 from u8co_api.co_models_dry import DryRunFlag
@@ -19,8 +20,8 @@ _MERGE_MAX = 20
 CASH_ITEMS_MAX = 20
 _ACCOUNT_MAX = 40
 _ITEM_MAX = 20
-INCOME_ACCOUNTS_MAX = 200
-LINE_DIGESTS_MAX = 200
+INCOME_ACCOUNTS_MAX = VOUCHER_LINES_MAX
+LINE_DIGESTS_MAX = VOUCHER_LINES_MAX
 DIGEST_MAX = 120
 _LINE_ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 
@@ -88,8 +89,10 @@ def check_cash_items(value: dict[str, str] | None) -> dict[str, str] | None:
     return out
 
 
+INCOME_TYPES = frozenset({"sale_invoice", "purchase_invoice", "ar_bill", "ap_bill"})
+
 INCOME_ACCOUNTS_HELP = (
-    "仅 sale_invoice：按表体行改写收入科目 {SaleBillVouchs.AutoID: "
+    "适用于销售发票、采购发票、应收单、应付单：按表体行改写收入 / 采购 / 对方科目 {表体行主键: "
     "科目编码}，最多 200 行；科目须为末级、未封存。"
 )
 VERIFY_FIRST_HELP = "仅发票，且须与 dry_run 一起用：预览尚未应收（应付）审核的发票会生成的凭证，审核随预演一并回滚。"
@@ -121,9 +124,9 @@ IncomeAccounts = Annotated[
 
 
 LINE_DIGESTS_HELP = (
-    "仅 sale_invoice：按表体行给摘要 {SaleBillVouchs.AutoID: 摘要}，最多 200 行，每条 1 到 120 字。"
-    "只来自一行的分录（收入行）用该行的；汇总几行的分录（往来、税金、合并行）这些行都给了且相同才用，否则用整张摘要；"
-    "摘要不同的收入行不合并。"
+    "适用于全部往来制单单据：按表体行给摘要 {表体行主键: 摘要}，最多 200 行，每条 1 到 120 字。"
+    "只来自一行的分录用该行的；汇总几行的分录这些行都给了且相同才用，否则用整张摘要；"
+    "摘要不同的分录不合并。"
 )
 
 
@@ -168,7 +171,7 @@ CashItems = Annotated[
 
 class ArapVoucherRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    type: VoucherDocType = Field(..., description="单据类型，各项相同")
+    type: VoucherDocType = Field(..., description="单据类型，须与 flag 同侧（允许同侧不同类型混合合并制单）")
     id: int = Field(..., ge=1, le=_ID_MAX, description="单据主键")
 
 
@@ -219,23 +222,31 @@ class CoArapVoucherIn(CoAuth):
         return self
 
     def _invoice_only(self) -> None:
-        if self.income_accounts is not None and self.type != "sale_invoice":
-            raise FieldValueError("income_accounts", "income_accounts 只用于销售发票（type 为 sale_invoice）")
-        if self.line_digests is not None and self.type != "sale_invoice":
-            raise FieldValueError("line_digests", "line_digests 只用于销售发票（type 为 sale_invoice）")
+        kinds = {ref.type for ref in self.ids} if self.ids is not None else {self.type}
+        if len(kinds) > 1:
+            if self.income_accounts is not None:
+                raise FieldValueError("income_accounts", "混合类型合并制单不支持 income_accounts（不同单据表的表体行主键可能冲突）")
+            if self.line_digests is not None:
+                raise FieldValueError("line_digests", "混合类型合并制单不支持 line_digests（不同单据表的行主键可能冲突）")
+        if self.income_accounts is not None and not (kinds & INCOME_TYPES):
+            raise FieldValueError(
+                "income_accounts", "income_accounts 只用于销售发票、采购发票、应收单或应付单"
+            )
         if self.with_arap_verify:
-            if self.type not in INVOICE_TYPES:
+            if not kinds.issubset(INVOICE_TYPES):
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
             if not self.dry_run:
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
 
     def _merge_refs(self, refs: list[ArapVoucherRef]) -> None:
-        kind = self.type or refs[0].type
-        if any(ref.type != kind for ref in refs):
-            raise ValueError("合并制单的单据类型必须相同（ids 各项的 type 与 type 一致）")
-        if len({ref.id for ref in refs}) != len(refs):
+        if any(ARAP_FLAG[ref.type] != self.flag for ref in refs):
+            raise ValueError("合并制单的各单据类型必须与 flag 同侧")
+        if self.type is not None and all(ref.type != self.type for ref in refs):
+            raise ValueError("顶层 type 须在 ids 中出现")
+        if len({(ref.type, ref.id) for ref in refs}) != len(refs):
             raise ValueError("ids 有重复的单据")
-        self.type = kind
+        if self.type is None:
+            self.type = refs[0].type
 
     def audit_ref(self) -> str:
         refs = self.ids or []

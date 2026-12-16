@@ -57,6 +57,12 @@ namespace U8Co
         internal const int SourceLimit = 500;
         internal const string InvoiceSumSql = "select convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatMoney,0)))) as m, "
             + "convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatTax,0)))) as t from SaleBillVouchs where SBVID=?";
+        internal const string PurInvoiceSumSql = "select convert(varchar(40), convert(decimal(28,2), sum(isnull(iMoney,0)))) as m, "
+            + "convert(varchar(40), convert(decimal(28,2), sum(isnull(iTaxPrice,0)))) as t from PurBillVouchs where PBVID=?";
+        internal const string BillSumSql = "select convert(varchar(40), convert(decimal(28,2), sum(case when isnull(iNatTax,0)=0 "
+            + "then isnull(iAmount,0) else isnull(iNoTaxAmount, isnull(iAmount,0)-isnull(iNatTax,0)) end))) as m, "
+            + "convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatTax,0)))) as t from Ap_Vouchs "
+            + "where cLink=(select h.cLink from Ap_Vouch h where h.Auto_ID=?)";
 
         // 一次查询核对凭证只由指定发票类型（sale_invoice / purchase_invoice）的本方原始行生成并带出每张发票主键与单号
         // （同时核对另一张往来明细表无行）。取消制单（ArapVoucherDrop）与凭证重做（SaleOnly / InvoiceIds）共用。
@@ -74,6 +80,46 @@ namespace U8Co
                 + "convert(varchar(20), isnull(h." + idCol + ",0)) as id, "
                 + "convert(varchar(12), min(isnull(d.ino_id,0))) as e "
                 + "from " + own + " d left join " + head + " h on h." + codeCol + "=d.cVouchID and h." + typeCol + "=d.cVouchType "
+                + "where d.cPZid=? group by isnull(d.cFlag,N''), isnull(d.cProcStyle,N''), isnull(d.cVouchType,N''), "
+                + "isnull(d.cVouchID,N''), isnull(h." + idCol + ",0) "
+                + "union all select top 1 N'other' as src, isnull(cFlag,N'') as f, isnull(cProcStyle,N'') as ps, "
+                + "isnull(cVouchType,N'') as t, N'' as c, N'0' as id, N'0' as e from " + other + " where cPZid=? "
+                + "order by t, src, c, f, ps";
+        }
+
+        // 凭证引用的单据主键（支持全部 8 类 ARAP 制单单据）。
+        public static List<int> SourceIds(object conn, string kind, string pzId)
+        {
+            return IdsFromSources(SourcesOnly(conn, kind, pzId, true));
+        }
+
+        public static List<InvoiceSource> SourcesOnly(object conn, string kind, string pzId, bool redo)
+        {
+            if (kind == "sale_invoice" || kind == "purchase_invoice")
+            {
+                return InvoiceOnly(conn, kind, pzId, redo);
+            }
+            List<Dictionary<string, object>> rows = Rows.Query(conn, SourceRowsSql(kind), new object[] { pzId, pzId }, SourceLimit + 1);
+            return CheckInvoiceRows(kind, rows, redo);
+        }
+
+        internal static string SourceRowsSql(string kind)
+        {
+            if (kind == "sale_invoice" || kind == "purchase_invoice")
+            {
+                return InvoiceRowsSql(kind);
+            }
+            KindSpec s = SpecOf(kind, true);
+            string own = s.Side == "AR" ? "Ar_Detail" : "Ap_Detail";
+            string other = s.Side == "AR" ? "Ap_Detail" : "Ar_Detail";
+            bool bill = kind == "ar_bill" || kind == "ap_bill";
+            string head = bill ? "Ap_Vouch" : "Ap_CloseBill";
+            string idCol = bill ? "Auto_ID" : "iID";
+            return "select N'own' as src, isnull(d.cFlag,N'') as f, isnull(d.cProcStyle,N'') as ps, "
+                + "isnull(d.cVouchType,N'') as t, isnull(d.cVouchID,N'') as c, "
+                + "convert(varchar(20), isnull(h." + idCol + ",0)) as id, "
+                + "convert(varchar(12), min(isnull(d.ino_id,0))) as e "
+                + "from " + own + " d left join " + head + " h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag "
                 + "where d.cPZid=? group by isnull(d.cFlag,N''), isnull(d.cProcStyle,N''), isnull(d.cVouchType,N''), "
                 + "isnull(d.cVouchID,N''), isnull(h." + idCol + ",0) "
                 + "union all select top 1 N'other' as src, isnull(cFlag,N'') as f, isnull(cProcStyle,N'') as ps, "
@@ -137,14 +183,36 @@ namespace U8Co
 
         static KindSpec SpecOf(string kind, bool redo)
         {
-            bool sale = kind == "sale_invoice";
             KindSpec s = new KindSpec();
             s.Kind = kind;
-            s.Side = sale ? "AR" : "AP";
-            s.T1 = sale ? "26" : "01";
-            s.T2 = sale ? "27" : "02";
-            s.Label = sale ? "销售发票" : "采购发票";
             s.Redo = redo;
+            switch (kind)
+            {
+                case "sale_invoice":
+                    return FillSpec(s, "AR", "26", "27", "销售发票");
+                case "purchase_invoice":
+                    return FillSpec(s, "AP", "01", "02", "采购发票");
+                case "ar_bill":
+                    return FillSpec(s, "AR", "R0", "R0", "应收单");
+                case "ap_bill":
+                    return FillSpec(s, "AP", "P0", "P0", "应付单");
+                case "ar_receipt":
+                    return FillSpec(s, "AR", "48", "48", "收款单");
+                case "ar_refund":
+                    return FillSpec(s, "AR", "49", "49", "客户退款单");
+                case "ap_payment":
+                    return FillSpec(s, "AP", "49", "49", "付款单");
+                default:
+                    return FillSpec(s, "AP", "48", "48", "供应商退款单");
+            }
+        }
+
+        static KindSpec FillSpec(KindSpec s, string side, string t1, string t2, string label)
+        {
+            s.Side = side;
+            s.T1 = t1;
+            s.T2 = t2;
+            s.Label = label;
             return s;
         }
 
@@ -235,7 +303,7 @@ namespace U8Co
 
         static BridgeException RefuseSource(KindSpec s, string type, bool empty)
         {
-            return ArapVoucherDoc.Refuse(s.Redo ? OnlySale(type) : OnlyKind(s.Label, type, empty));
+            return ArapVoucherDoc.Refuse(s.Redo ? OnlyRedo(s.Label, type) : OnlyKind(s.Label, type, empty));
         }
 
         static string OnlyKind(string label, string type, bool empty)
@@ -248,31 +316,38 @@ namespace U8Co
                 + (type.Length > 0 ? "（引用了单据类型 " + type + "）" : "（引用了核销等处理的往来明细）");
         }
 
-        static string OnlySale(string type)
+        static string OnlyRedo(string label, string type)
         {
-            return "只能重做销售发票生成的凭证" + (type.Length > 0 ? "（该凭证引用的单据类型 " + type + "）" : "（凭证还引用了核销等处理的往来明细）")
+            return "只能重做" + label + "生成的凭证" + (type.Length > 0 ? "（该凭证引用的单据类型 " + type + "）" : "（凭证还引用了核销等处理的往来明细）")
                 + "，请在 U8 客户端修改";
         }
 
         // 不变量，不符返回原因（发票合计从库里读，其余见 Check）。
         public static string Invariant(object conn, RedoWork work)
         {
+            string kind = work.Ask != null ? work.Ask.Kind : "sale_invoice";
+            if (ArapVoucherDoc.IsReceipt(kind))
+            {
+                return Check(work, null);
+            }
+            string sql = kind == "purchase_invoice" ? PurInvoiceSumSql : (kind == "sale_invoice" ? InvoiceSumSql : BillSumSql);
             List<decimal[]> sums = new List<decimal[]>();
             foreach (VoucherDoc doc in work.Plan.Docs)
             {
-                Dictionary<string, object> sum = Rows.One(conn, InvoiceSumSql, new object[] { doc.Id });
+                Dictionary<string, object> sum = Rows.One(conn, sql, new object[] { doc.Id });
                 sums.Add(new decimal[] { WriteoffSql.Num(CoRows.Col(sum, "m")), WriteoffSql.Num(CoRows.Col(sum, "t")) });
             }
             return Check(work, sums);
         }
 
-        // sums：每张发票（plan.Docs 的顺序）的 [本币无税金额合计, 本币税额合计]。
+        // sums：每张发票（plan.Docs 的顺序）的 [本币无税金额合计, 本币税额合计]；收付款单为 null。
         internal static string Check(RedoWork work, List<decimal[]> sums)
         {
             string control = work.Ask != null && work.Ask.Rebuild
                 ? RebuildControlled(work.Before, work.After, work.Plan)
                 : Controlled(work.Before, work.After, work.Plan);
-            return control ?? Totals(work.Plan, work.After, sums) ?? Balanced(work.Before, work.After);
+            string totals = sums == null ? null : Totals(work.Plan, work.After, sums);
+            return control ?? totals ?? Balanced(work.Before, work.After);
         }
 
         // rebuild 模式：按来源发票核对往来分录合计（复用 ArapVoucherRedoNorm.Partition / Receivables）。
@@ -294,8 +369,11 @@ namespace U8Co
             {
                 return "分录按发票往来金额切分不开";
             }
-            List<int> controls = new List<int>(plan.Controls.Keys);
-            string afterBad = ArapVoucherRedoNorm.Receivables(ArapVoucherRedoNorm.WithControl(after, controls), afterBills, plan.Docs, true);
+            List<RedoRow> tagged = plan.Controls.Count > 0
+                ? ArapVoucherRedoNorm.WithControlMap(after, plan.Controls)
+                : ArapVoucherRedoNorm.WithControl(after, new List<int>(plan.Controls.Keys),
+                    plan.Doc != null && !string.IsNullOrEmpty(plan.Doc.Flag) ? plan.Doc.Flag : "AR");
+            string afterBad = ArapVoucherRedoNorm.Receivables(tagged, afterBills, plan.Docs, true);
             return afterBad == null ? null : "往来分录不符（" + afterBad + "）";
         }
 
@@ -337,10 +415,10 @@ namespace U8Co
             {
                 return false;
             }
-            return a.Debit == b.Debit && a.Credit == b.Credit && Eq(a.Customer, b.Customer);
+            return a.Debit == b.Debit && a.Credit == b.Credit && Eq(a.Customer, b.Customer) && Eq(a.Supplier, b.Supplier);
         }
 
-        // 每张发票：收入分录（拼分录时记下的收入行所在分录）贷方合计 = 表体本币无税金额合计，其余非往来贷方 = 本币税额合计。
+        // 每张单据：收入/采购分录合计 = 表体本币无税金额合计，其余非往来分录 = 本币税额合计。
         static string Totals(VoucherPlan plan, List<RedoRow> after, List<decimal[]> sums)
         {
             HashSet<int> income = new HashSet<int>();
@@ -348,6 +426,7 @@ namespace U8Co
             {
                 income.Add(line.Entry);
             }
+            bool ap = plan.Doc != null && plan.Doc.Flag == "AP";
             for (int bill = 0; bill < plan.Docs.Count; bill++)
             {
                 decimal money = 0;
@@ -358,13 +437,14 @@ namespace U8Co
                     {
                         continue;
                     }
+                    decimal delta = ap ? row.Debit - row.Credit : row.Credit - row.Debit;
                     if (income.Contains(row.Entry))
                     {
-                        money += row.Credit - row.Debit;
+                        money += delta;
                     }
                     else
                     {
-                        tax += row.Credit - row.Debit;
+                        tax += delta;
                     }
                 }
                 string problem = BillTotals(plan.Docs[bill], new decimal[] { money, tax }, sums[bill]);

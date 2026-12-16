@@ -108,7 +108,7 @@ _REJECTS = (
     ("/v1/co/vouchers/create", _auth(type="other_in", head={"a": {"b": 1}}, lines=[{"a": "b"}])),
     ("/v1/co/vouchers/create", _auth(type="other_in", head={"a": ["x"]}, lines=[{"a": "b"}])),
     ("/v1/co/vouchers/create", _auth(type="other_in", head={"a": "b"}, lines=[])),
-    ("/v1/co/vouchers/create", _auth(type="sale_order", head={"a": "b"}, lines=[{"a": "b"}] * 201)),
+    ("/v1/co/vouchers/create", _auth(type="sale_order", head={"a": "b"}, lines=[{"a": "b"}] * 501)),
 )
 
 

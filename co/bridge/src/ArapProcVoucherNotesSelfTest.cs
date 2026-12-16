@@ -111,7 +111,9 @@ namespace U8Co
             string sql = ArapProcVoucherNotes.SubSql(2);
             Expect("pvn sub sql", Count(sql, '?') == 3 && sql.IndexOf("UPDLOCK", StringComparison.Ordinal) > 0);
             Expect("pvn load styles", ArapProcVoucherLoad.RowSql(1).IndexOf("N'9C'", StringComparison.Ordinal) > 0
-                && ArapProcVoucherBack.ProcStyles.IndexOf("N'9A'", StringComparison.Ordinal) > 0);
+                && ArapProcVoucherReq.LoadProcStyles.IndexOf("N'9A'", StringComparison.Ordinal) > 0
+                && ArapProcVoucherReq.LoadProcStyles.IndexOf("N'9P'", StringComparison.Ordinal) > 0
+                && ArapProcVoucherReq.DropProcStyles.IndexOf("N'9P'", StringComparison.Ordinal) < 0);
         }
 
         // 批次核对：缺处理行、两条处理行、已制单、金额不符 409；9E 只要求票据所在的账有行。

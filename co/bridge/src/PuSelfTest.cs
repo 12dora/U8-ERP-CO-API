@@ -23,6 +23,7 @@ namespace U8Co
             PurchaseRows();
             ArrivalRows();
             OverdueRows();
+            PuPriceOverrideSelfTest.Run();
         }
 
         static void Family()

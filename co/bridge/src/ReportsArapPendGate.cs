@@ -140,26 +140,15 @@ namespace U8Co
 
         string BillRow(string kind, PendFact f)
         {
-            if (f.Period <= 0)
+            string why = ArapVoucherDoc.RowRefusal(f.Period, f.Pz, "", f.Currency, f.Rate, _local);
+            if (why != null)
             {
-                return "单据没有审核登记的往来明细（未审核）";
-            }
-            if (f.Pz.Length > 0)
-            {
-                return "凭证已生成，不能重复制单。";
-            }
-            if (f.Currency != _local || f.Rate != 1m)
-            {
-                return "外币单据制单暂不支持";
-            }
-            if (f.Red && !ArapVoucherRule.IsRefund(kind))
-            {
-                return "红字（负数）单据制单暂不支持";
+                return why;
             }
             return _closed(_flag, f.Year, f.Period) ? ArapProcVoucherLoad.Side(_flag) + "已结账（单据登记期间）" : null;
         }
 
-        // 现结发票、坏账收回用过的收款单。
+        // 现结发票、坏账收回用过的收款单（直接引用 ArapVoucherDoc 的同一口径）。
         static string BillExtra(string kind, string code, List<PendFact> facts)
         {
             bool invoice = kind == "sale_invoice" || kind == "purchase_invoice";
@@ -167,7 +156,7 @@ namespace U8Co
             {
                 if (invoice && f.Style == "XJ")
                 {
-                    return "现结发票请在 U8 客户端制单";
+                    return ArapVoucherDoc.CashSettledText;
                 }
                 if (kind == "ar_receipt" && f.Style == "9H")
                 {
@@ -286,13 +275,10 @@ namespace U8Co
 
         string BatchRow(ProcVoucherAsk ask, string no, PendFact f)
         {
-            if (f.Period <= 0)
+            string why = ArapProcVoucherLoad.RowCurRefusal(ask, no, f.Period, f.Currency, f.Rate, _local);
+            if (why != null)
             {
-                return "批次 " + no + " 的往来明细没有登记期间";
-            }
-            if (!ask.ExchangeGain && f.Currency.Length > 0 && f.Currency != _local)
-            {
-                return "批次 " + no + " 是外币（" + f.Currency + "），外币处理制单暂不支持";
+                return why;
             }
             return _closed(f.Ledger, f.Year, f.Period)
                 ? ArapProcVoucherLoad.Side(f.Ledger) + "已结账（批次 " + no + " 的处理登记期间）" : null;

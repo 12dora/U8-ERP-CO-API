@@ -149,10 +149,10 @@ namespace U8Co
             return generate ? GenBill : OpBill;
         }
 
-        // 登录前校验与蓝字到货单相同：表头只收 cWhCode、dDate、cMemo、cDepCode；表体 1 到 200 行，只收 source_line_id、quantity。
+        // 登录前校验：表头只收 cWhCode、dDate、cMemo、cDepCode；表体 1 到 200 行，只收 source_line_id、quantity。
         public static void CheckGenerate(Dictionary<string, object> head, object[] lines)
         {
-            PuArr.CheckGenerate(head, lines);
+            PuArr.CheckPlainGenerate(head, lines);
         }
 
         public static ApiResult Generate(WorkContext ctx, VoucherKind kind, int sourceId,

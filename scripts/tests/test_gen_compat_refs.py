@@ -49,7 +49,7 @@ KNOWN_CONCAT_SITES = {
     # 账套维护：tempdb 临时表与目标库里桥自己的标记表（AccountSql.MarkerTable），都不是 U8 对象。
     "AccountHoldAuthStage.cs": 10, "AccountSql.cs": 1, "AccountSqlDbOps.cs": 7, "AccountSqlRead.cs": 3,
     # 往来明细表名是 Ar_Detail / Ap_Detail，单据表头是 SaleBillVouch / PurBillVouch，按应收 / 应付二选一的常量。
-    "ArapVoucherFill.cs": 2, "ArapVoucherRedoCheck.cs": 3,
+    "ArapVoucherFill.cs": 3, "ArapVoucherRedoCheck.cs": 6,
     # 一致性与画像：表体表、来源 / 目标对象来自 ListKinds 与画像登记的常量行。
     "SaleParitySql.cs": 1, "SaleParityProfileSql.cs": 3,
     # 设置指纹：表名来自 SettingsFingerprintParts 的 Table(...) 常量登记，经 Q() 加方括号。
@@ -57,15 +57,17 @@ KNOWN_CONCAT_SITES = {
     # 库存单据读取：视图名来自 VoucherKind 常量。
     "StockDomLoad.cs": 2,
     "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 8,
-    "ArapEdit.cs": 2, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 3,
+    "ArapEdit.cs": 4, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 3,
     "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,
     "ArapVoucherBack.cs": 7, "ArapVoucherDoc.cs": 1, "ArapVoucherDrop.cs": 2, "ArapVoucherNo.cs": 1,
-    "ArapWriteoffSql.cs": 6, "ArcCusAddrRefs.cs": 1, "ArcCusRefs.cs": 1, "ArcExch.cs": 1, "ArcFa.cs": 1,
+    "ArapWriteoffSql.cs": 8, "ArcCusAddrRefs.cs": 1, "ArcCusRefs.cs": 1, "ArcExch.cs": 1, "ArcFa.cs": 1,
     "ArcGlRefs.cs": 1, "ArcPairEdit.cs": 3, "ArcPartnerBank.cs": 1, "ArcPartnerBankSql.cs": 6, "ArcPartnerRun.cs": 1,
     "ArcProject.cs": 2, "ArcProjectDel.cs": 1, "ArcProjectSql.cs": 5, "ArcProjectWrite.cs": 1, "ArcRead.cs": 5,
     "ArcReadRo.cs": 2, "ArcReadRoPair.cs": 2, "ArcRefs.cs": 2, "ArcResolveSql.cs": 1, "CoRows.cs": 1, "DocMark.cs": 1,
     "DryRunPreview.cs": 2, "EditMsg.cs": 1, "FaCardEdit.cs": 1, "FaCardSql.cs": 1, "GlUnpostCheck.cs": 1,
     "GlUnpostSql.cs": 5,
+    # 关闭 / 打开：表头、表体表名来自 Kinds 登记表（kind.HeadTable / BodyTable），经 CoRows.Ident 校验。
+    "VoucherClose.cs": 3,
     # 幂等台账查单据是否还在（IdemLedgerSql.DocExists）：表名、主键列来自 Kinds 登记表（kind.HeadTable / IdColumn），经 CoRows.Ident 校验。
     "IdemLedgerSql.cs": 1,
     # 跨月检查按主键读表头日期（DocMonthDates.ById）：表名、日期列、主键列来自 ListKinds 的常量行。

@@ -16,21 +16,29 @@ namespace U8Co
             + "d.cVouchType as vtype, d.cVouchID as vcode, d.cCoVouchType as cotype, d.cCoVouchID as cocode, "
             + "convert(varchar(20), isnull(d.iBVid,0)) as bvid, convert(varchar(20), isnull(d.iCoClosesID,0)) as coclose, "
             + "convert(varchar(10), d.iPeriod) as period, convert(varchar(10), d.dRegDate, 23) as regdate, d.cDwCode as dw, "
-            + "d.cPZid as pz, d.cContractID as contract, d.cexch_name as cur, {rate} as rate, {df} as df, {cf} as cf "
+            + "d.cPZid as pz, d.cContractID as contract, d.cexch_name as cur, {rate} as rate, {df} as df, {cf} as cf, "
+            + "isnull(d.cSign,N'') as sign "
             + "from {D} d with (UPDLOCK, HOLDLOCK) where d.cProcStyle=N'9P' and d.cCancelNo=? and d.cFlag=? order by d.Auto_ID";
 
-        // 取消操作的 9P 分支：收付款单行余额按自身冲减行加回（-(借+贷)，原币、本币、数量）。
+        // 取消核销的 SQL：收付款单行余额（含退款单 AR49/AP48 符号）、应收应付单余额、核销人清空、删 9P 行。
+        // 注：AccInformation.bAR2Cancel / bAP2Cancel 实测为「提升取消核销回写销售/采购发票效率」，不是保留线索，取消始终删行。
         const string CloseBillsSql = "update b set iRAmt_f=b.iRAmt_f+x.wb, iRAmt=b.iRAmt+x.je, iRAmt_s=b.iRAmt_s+x.sl "
             + "from Ap_CloseBills b inner join (select d.iCoClosesID as id, "
-            + "sum(0-(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0))) as wb, sum(0-(isnull(d.iDAmount,0)+isnull(d.iCAmount,0))) as je, "
-            + "sum(0-(isnull(d.iDAmount_s,0)+isnull(d.iCAmount_s,0))) as sl from {D} d where d.cProcStyle=N'9P' and d.cCancelNo=? "
-            + "and d.cFlag=? and d.cCoVouchType like N'4%' and isnull(d.iCoClosesID,0)<>0 group by d.iCoClosesID) x on x.id=b.ID";
+            + "sum(case when (d.cFlag=N'AR' and d.cCoVouchType=N'49') or (d.cFlag=N'AP' and d.cCoVouchType=N'48') "
+            + "then (isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0)) else 0-(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0)) end) as wb, "
+            + "sum(case when (d.cFlag=N'AR' and d.cCoVouchType=N'49') or (d.cFlag=N'AP' and d.cCoVouchType=N'48') "
+            + "then (isnull(d.iDAmount,0)+isnull(d.iCAmount,0)) else 0-(isnull(d.iDAmount,0)+isnull(d.iCAmount,0)) end) as je, "
+            + "sum(case when (d.cFlag=N'AR' and d.cCoVouchType=N'49') or (d.cFlag=N'AP' and d.cCoVouchType=N'48') "
+            + "then (isnull(d.iDAmount_s,0)+isnull(d.iCAmount_s,0)) else 0-(isnull(d.iDAmount_s,0)+isnull(d.iCAmount_s,0)) end) as sl "
+            + "from {D} d where d.cProcStyle=N'9P' and d.cCancelNo=? "
+            + "and d.cFlag=? and d.cCoVouchType in (N'48',N'49') and isnull(d.iCoClosesID,0)<>0 group by d.iCoClosesID) x on x.id=b.ID";
 
-        // 应收单 / 应付单（R0 / P0）的 iRAmount* 加回 借+贷；iRAmount_s 按 U8 汇兑损益那段的比例公式，用加回后的原币余额。
+        // 应收单 / 应付单（R0 / P0）的 iRAmount* 加回：蓝字单据 +(借+贷)，红字单据（cSign='F'）-(借+贷)。
         const string BillSql = "update v set iRAmount_f=v.iRAmount_f+x.f, iRAmount=v.iRAmount+x.n, "
             + "iRAmount_s=case when v.iAmount_f<>0 then v.iAmount_s*(v.iRAmount_f+x.f)/v.iAmount_f else v.iRAmount_f+x.f end "
             + "from Ap_Vouch v inner join (select d.cCoVouchType as t, d.cCoVouchID as c, "
-            + "sum(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0)) as f, sum(isnull(d.iDAmount,0)+isnull(d.iCAmount,0)) as n "
+            + "sum(case when d.cSign=N'F' then 0-(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0)) else isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0) end) as f, "
+            + "sum(case when d.cSign=N'F' then 0-(isnull(d.iDAmount,0)+isnull(d.iCAmount,0)) else isnull(d.iDAmount,0)+isnull(d.iCAmount,0) end) as n "
             + "from {D} d where d.cProcStyle=N'9P' and d.cCancelNo=? and d.cFlag=? and d.cCoVouchType in (N'R0',N'P0') "
             + "group by d.cCoVouchType, d.cCoVouchID) x on v.cVouchType=x.t and v.cVouchID=x.c and v.cFlag=?";
 
@@ -101,6 +109,7 @@ namespace U8Co
             row.Rate = WriteoffSql.Num(CoRows.Col(r, "rate"));
             row.DF = WriteoffSql.Num(CoRows.Col(r, "df"));
             row.CF = WriteoffSql.Num(CoRows.Col(r, "cf"));
+            row.Sign = CoRows.Col(r, "sign");
             return row;
         }
 
@@ -116,6 +125,15 @@ namespace U8Co
             string sql = "select " + WriteoffSql.Dec("v.iRAmount_f", 2) + " from Ap_Vouch v with (UPDLOCK, HOLDLOCK) "
                 + "where v.cVouchType=? and v.cVouchID=? and v.cFlag=?";
             return WriteoffSql.Num(Rows.Scalar(conn, sql, new object[] { type, code, flag }));
+        }
+
+        // 应收单 / 应付单表头的 [未核销余额, 金额]（原币），供取消核销独立不变量核对（0 <= |iRAmount_f| <= |iAmount_f|，同号）。
+        public static decimal[] BillAmounts(object conn, string flag, string type, string code)
+        {
+            string sql = "select " + WriteoffSql.Dec("v.iRAmount_f", 2) + " as r, " + WriteoffSql.Dec("v.iAmount_f", 2)
+                + " as a from Ap_Vouch v with (UPDLOCK, HOLDLOCK) where v.cVouchType=? and v.cVouchID=? and v.cFlag=?";
+            Dictionary<string, object> row = Rows.One(conn, sql, new object[] { type, code, flag });
+            return new decimal[] { WriteoffSql.Num(CoRows.Col(row, "r")), WriteoffSql.Num(CoRows.Col(row, "a")) };
         }
 
         // 本批涉及的单据：收付款单和各被核销单据（类型、单号），去重。

@@ -6,6 +6,7 @@ import re
 from typing import Literal
 
 from u8co_api.co_gen_qm import QM_SOURCES
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 
 SourceType = Literal[
     "sale_order",
@@ -80,11 +81,13 @@ SOURCES.update(QM_SOURCES)
 _INVOICE_KEYS = frozenset({"cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo"})
 _ARRIVAL_KEYS = frozenset({"cwhcode", "ddate", "cmemo", "cdepcode"})
 _PLAIN_LINE = frozenset({"source_line_id", "quantity"})
+_PRICE_KEYS = frozenset({"ioricost", "ioritaxcost", "itaxrate"})
+_PRICED_LINE = _PLAIN_LINE | _PRICE_KEYS
 _QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition"})
-# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGenArr.ArrWarehouse 一致）。
-_ARR_IN_LINE = _QM_LINE | {"cwhcode"}
+# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGenArr.ArrWarehouse 一致）与单价/税率覆盖。
+_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | _PRICE_KEYS
 # 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致。
-QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 1), "qm_incoming_reject": ("来料不良品处理单", 200)}
+QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 1), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 产成品入库参照产品检验单的最多行数（合并检验一个来源一行；非合并检验只能 1 行，由桥按检验单判断）。
 # 与桥 MfgReq.CheckLinesMax 一致。
@@ -121,7 +124,7 @@ def _string_fields(head: dict, allowed: frozenset[str]) -> dict[str, str]:
 
 
 def check_invoice(head: dict | None, lines: list[dict]) -> None:
-    """采购发票：表头只收 cPBVCode（必填）、cPBVBillType、dPBVDate、cPBVMemo；明细只有 source_line_id 和 quantity。"""
+    """采购发票：表头只收 cPBVCode（必填）、cPBVBillType、dPBVDate、cPBVMemo；明细收 source_line_id、quantity 与单价/税率覆盖。"""
     found = _string_fields(head or {}, _INVOICE_KEYS)
     code = found.get("cpbvcode", "")
     if not code.strip() or len(code) > 30:
@@ -133,19 +136,20 @@ def check_invoice(head: dict | None, lines: list[dict]) -> None:
     if len(found.get("cpbvmemo", "")) > 255:
         raise ValueError("cPBVMemo 最长 255 个字符")
     for row in lines:
-        _only(row, _PLAIN_LINE)
+        _only(row, _PRICED_LINE)
 
 
-def check_arrival(head: dict | None, lines: list[dict]) -> None:
-    """到货单参照采购订单：表头可省略，只收字符串 cWhCode、dDate、cMemo、cDepCode。
+def check_arrival(head: dict | None, lines: list[dict], *, allow_price: bool = True) -> None:
+    """到货单、采购退货单、到货拒收单：表头可省略，只收字符串 cWhCode、dDate、cMemo、cDepCode。
 
-    明细只有 source_line_id（PO_Podetails.ID）和 quantity。
+    到货单参照采购订单明细另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）；退货单与拒收单只收 source_line_id 和 quantity。
     """
     found = _string_fields(head or {}, _ARRIVAL_KEYS)
     if "ddate" in found and _DATE.fullmatch(found["ddate"]) is None:
         raise ValueError("dDate 必须是 yyyy-MM-dd")
+    allowed = _PRICED_LINE if allow_price else _PLAIN_LINE
     for row in lines:
-        _only(row, _PLAIN_LINE)
+        _only(row, allowed)
 
 
 def check_product_in(source: str, lines: list[dict]) -> None:

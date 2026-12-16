@@ -53,6 +53,86 @@ namespace U8Co
             Anchored(co, headDom, bodyDom, row, new SalePrices(), "iquantity");
         }
 
+        // 改单 / 参照生单带价格、税率、折扣字段时走这里（唯一属主）：
+        // 顺序：数量（若变）→ 报价 iquotedprice → 唯一定价驱动键（itaxunitprice / iunitprice / isum / kl / kl2 / idiscount）
+        // → 税率 itaxrate（若改，按驱动键或原单价键重新锚定）。每次 BodyCheck 前保留调用方请求值，避免被前一步冲掉。
+        public static void RecalcFields(object co, object headDom, object bodyDom, object row, SalePrices flags, bool qtyMoved)
+        {
+            if (!qtyMoved)
+            {
+                ApplyPrices(co, headDom, bodyDom, row, flags);
+                return;
+            }
+            string driver = flags.Driver();
+            if (driver.Length == 0 && !flags.QuotedPrice)
+            {
+                Anchored(co, headDom, bodyDom, row, flags, "iquantity");
+                return;
+            }
+            string qVal = SaveField(row, "iquotedprice", flags.QuotedPrice);
+            string dVal = SaveField(row, driver, true);
+            string tVal = SaveField(row, "itaxrate", flags.TaxRate);
+            Check(co, headDom, bodyDom, row, "iquantity", true);
+            RestoreField(bodyDom, row, "iquotedprice", qVal);
+            RestoreField(bodyDom, row, driver, dVal);
+            RestoreField(bodyDom, row, "itaxrate", tVal);
+            ApplyPrices(co, headDom, bodyDom, row, flags);
+        }
+
+        public static void ApplyPrices(object co, object headDom, object bodyDom, object row, SalePrices flags)
+        {
+            string driver = flags.Driver();
+            string dVal = SaveField(row, driver, true);
+            string tVal = SaveField(row, "itaxrate", flags.TaxRate);
+            if (flags.QuotedPrice)
+            {
+                Check(co, headDom, bodyDom, row, "iquotedprice", true);
+                RestoreField(bodyDom, row, driver, dVal);
+            }
+            if (driver.Length > 0)
+            {
+                Check(co, headDom, bodyDom, row, driver, true);
+            }
+            if (!flags.TaxRate)
+            {
+                return;
+            }
+            RestoreField(bodyDom, row, "itaxrate", tVal);
+            Check(co, headDom, bodyDom, row, "itaxrate", true);
+            ReanchorAfterTax(co, headDom, bodyDom, row, driver, dVal);
+        }
+
+        static string SaveField(object row, string key, bool want)
+        {
+            return want && key.Length > 0 ? DomRows.Get(row, key) : "";
+        }
+
+        static void RestoreField(object bodyDom, object row, string key, string val)
+        {
+            if (key.Length > 0 && val.Length > 0)
+            {
+                DomRows.Set(bodyDom, row, key, val);
+            }
+        }
+
+        static void ReanchorAfterTax(object co, object headDom, object bodyDom, object row, string driver, string saved)
+        {
+            if (driver.Length > 0)
+            {
+                if (saved.Length > 0)
+                {
+                    DomRows.Set(bodyDom, row, driver, saved);
+                }
+                Check(co, headDom, bodyDom, row, driver, true);
+                return;
+            }
+            string price = PriceKey(row);
+            if (price.Length > 0)
+            {
+                Check(co, headDom, bodyDom, row, price, true);
+            }
+        }
+
         // 数量键的 BodyCheck 会用无税单价把含税单价重算一遍（实测：改价被冲掉，只改数量时含税单价逐次漂移）。
         // 先记下这次定价的键和值（调用方给的价格，否则行上原有的价格），数量算完放回去，再按它算金额。
         static void Anchored(object co, object headDom, object bodyDom, object row, SalePrices flags, string qtyKey)
@@ -255,6 +335,36 @@ namespace U8Co
     {
         internal bool TaxPrice;
         internal bool UnitPrice;
+        internal bool Sum;
+        internal bool Kl;
+        internal bool Kl2;
+        internal bool Discount;
+        internal bool QuotedPrice;
         internal bool TaxRate;
+
+        internal string Driver()
+        {
+            if (TaxPrice)
+            {
+                return "itaxunitprice";
+            }
+            if (UnitPrice)
+            {
+                return "iunitprice";
+            }
+            if (Sum)
+            {
+                return "isum";
+            }
+            if (Kl)
+            {
+                return "kl";
+            }
+            if (Kl2)
+            {
+                return "kl2";
+            }
+            return Discount ? "idiscount" : "";
+        }
     }
 }

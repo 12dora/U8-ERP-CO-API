@@ -8,9 +8,11 @@ namespace U8Co
     // StockGen.PoAmounts 重算，保存后在同一事务里核对每个订单行的 iArrQTY 恰好减少了本单该行数量的减少量。
     internal static partial class PuArr
     {
-        const string EditLinesSql = "select convert(varchar(20), Autoid) as Autoid, convert(varchar(20), isnull(iPOsID,0)) as PoLine"
-            + " from PU_ArrivalVouchs where ID=?";
+        const string EditLinesSql = "select convert(varchar(20), Autoid) as Autoid, convert(varchar(20), isnull(iPOsID,0)) as PoLine,"
+            + " convert(varchar(40), isnull(iOriSum,0)) as OriSum from PU_ArrivalVouchs where ID=?";
         const string ArrivedLockSql = "select convert(varchar(40), isnull(iArrQTY,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
+        const string PoArrQtyLockSql = "select convert(varchar(40), isnull(fPoArrQuantity,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
+        const string PoArrMoneyLockSql = "select convert(varchar(40), isnull(iArrMoney,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
 
         internal static ApiResult EditUpdate(WorkContext ctx, VoucherKind kind, int id, PuEditReq req)
         {
@@ -37,8 +39,22 @@ namespace U8Co
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
-                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, EditShape(doms[0], 1));
-                PuEditMore.SaveTran(ctx, co, doms, id, ArrivedCheck(ctx, id, drops));
+                Dictionary<int, decimal> added = new Dictionary<int, decimal>();
+                PuEditShape shape = EditShape(doms[0], 1);
+                shape.AddLines = delegate(object body, List<string> schema, int startNo)
+                {
+                    ArrAddRun run = new ArrAddRun();
+                    run.Ctx = ctx;
+                    run.ArrId = id;
+                    run.Head = doms[0];
+                    run.Body = body;
+                    run.Req = req;
+                    run.Schema = schema;
+                    run.StartRowNo = startNo;
+                    added = ApplyArrAdds(run);
+                };
+                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, shape);
+                PuEditMore.SaveTran(ctx, co, doms, id, ArrivedCheck(ctx, id, drops, added, doms[1]));
                 return PuEditMore.AfterSaved(ctx, kind, id);
             }
             finally
@@ -60,21 +76,12 @@ namespace U8Co
             shape.IdAttr = "autoid";
             shape.Sign = sign;
             shape.Follow = true;
-            shape.Amounts = delegate(object dom, object row, List<string> schema, decimal qty)
+            shape.Amounts = delegate(object dom, object row, List<string> schema, decimal qty, Dictionary<string, object> raw)
             {
-                Dictionary<string, string> amt = StockGen.PoAmounts(PuEditMore.PriceOf(row), qty, exch, headRate);
+                Dictionary<string, string> amt = StockGen.PoAmounts(PuEditMore.PriceOf(row, raw), qty, exch, headRate);
                 PuEditMore.WriteAmounts(dom, row, schema, amt, AmountNames);
             };
             return shape;
-        }
-
-        // 订单行累计到货数量随本单数量减少而减少；没动的行也核对（应不变）。
-        static PuEditCheck ArrivedCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops)
-        {
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
-            Dictionary<int, decimal> delta = PuEditMore.BySource(lines, "Autoid", "PoLine", drops, -1);
-            string label = "采购订单行累计到货数量 iArrQTY（到货单 " + id.ToString(CultureInfo.InvariantCulture) + "）";
-            return PuEditMore.SumCheck(ctx.Item, label, ArrivedLockSql, ArrivedSql, delta);
         }
     }
 }

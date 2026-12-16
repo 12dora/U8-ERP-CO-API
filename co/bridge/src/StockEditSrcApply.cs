@@ -10,8 +10,9 @@ namespace U8Co
     {
         const string LineCol = "AutoID";
 
-        static Dictionary<string, decimal> Apply(object conn, EditReq req, StockLoaded loaded)
+        static Dictionary<string, decimal> Apply(WorkContext ctx, EditReq req, StockLoaded loaded)
         {
+            object conn = ctx.Conn;
             List<object> heads = DomRows.RowsOf(loaded.Head);
             List<object> rows = null;
             try
@@ -22,7 +23,8 @@ namespace U8Co
                 }
                 List<string> headNames = DomRows.Schema(loaded.Head);
                 StockDom.SetCell(loaded.Head, heads[0], "editprop", "M", headNames);
-                WriteFields(loaded.Head, heads[0], true, req.Head, headNames);
+                CheckWhChange(ctx, req, heads[0]);
+                WriteFields(req.Kind, loaded.Head, heads[0], true, req.Head, headNames);
                 if (req.Date != null)
                 {
                     // 来源发货单的销售出库单改日期（StockEditSrcJoint.TakeDate 已核对格式和库存结账）。
@@ -32,9 +34,12 @@ namespace U8Co
                 LineRun run = new LineRun();
                 run.Conn = conn;
                 run.Req = req;
+                run.HeadRow = heads[0];
                 run.Dom = loaded.Body;
                 run.Schema = DomRows.Schema(loaded.Body);
                 run.Plan = new Dictionary<string, decimal>(StringComparer.Ordinal);
+                run.Adds = req.Adds ?? new List<SrcAddPlan>();
+                run.NextRow = StockEdit.MaxRowNo(rows, "irowno");
                 for (int i = 0; i < rows.Count; i++)
                 {
                     StockDom.SetCell(run.Dom, rows[i], "editprop", "", run.Schema);
@@ -53,6 +58,7 @@ namespace U8Co
         {
             int deletes = 0;
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<int> seenAdd = new HashSet<int>();
             for (int i = 0; i < run.Req.Lines.Length; i++)
             {
                 Dictionary<string, object> line = run.Req.Lines[i] as Dictionary<string, object>;
@@ -62,31 +68,37 @@ namespace U8Co
                 }
                 try
                 {
-                    deletes += ApplyLine(run, rows, line, seen, i);
+                    deletes += ApplyLine(run, rows, line, seen, seenAdd);
                 }
                 catch (BridgeException ex)
                 {
                     throw FieldPath.Index(ex, "lines", i);
                 }
             }
-            if (rows.Count > 0 && deletes >= rows.Count)
+            if (rows.Count > 0 && deletes >= rows.Count && run.Adds.Count == 0)
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
         }
 
-        // 一行：删除返回 1，修改返回 0。行内 400 的 field 由调用方补下标。
-        static int ApplyLine(LineRun run, List<object> rows, Dictionary<string, object> line, HashSet<string> seen, int i)
+        // 一行：删除返回 1，修改或新增返回 0。行内 400 的 field 由调用方补下标。
+        static int ApplyLine(LineRun run, List<object> rows, Dictionary<string, object> line,
+            HashSet<string> seen, HashSet<int> seenAdd)
         {
             string op = OpOf(line);
+            if (op == "add")
+            {
+                AddPurLine(run, rows, line, seenAdd);
+                return 0;
+            }
             object row = Find(rows, CoRows.AsId(Raw(line, "line_id")));
             if (row == null)
             {
-                throw BridgeException.BadField(FieldPath.Item("lines", i) + ".line_id", "明细行不存在");
+                throw BridgeException.BadField("lines.line_id", "明细行不存在");
             }
             if (!seen.Add(RowKey(row)))
             {
-                throw BridgeException.BadField(FieldPath.Item("lines", i) + ".line_id", "明细行重复");
+                throw BridgeException.BadField("lines.line_id", "明细行重复");
             }
             Dictionary<string, object> fields = FieldsOf(line);
             StockPosGuard.RefuseBinnedEdit(run.Req.Bins, row, LineCol, op, fields);
@@ -101,7 +113,7 @@ namespace U8Co
             return 0;
         }
 
-        // op 不分大小写，缺省为 update；add 不支持，其他 400。
+        // op 不分大小写，缺省为 update；add 只对有来源采购入库放行（AddPurLine 校验），其他 400。
         static string OpOf(Dictionary<string, object> line)
         {
             string op = Values.Text(Raw(line, "op")).Trim().ToLowerInvariant();
@@ -109,18 +121,14 @@ namespace U8Co
             {
                 return "update";
             }
-            if (op == "add")
-            {
-                throw BridgeException.BadField("lines.op", "该单据类型修改不能新增行");
-            }
-            if (op != "update" && op != "delete")
+            if (op != "add" && op != "update" && op != "delete")
             {
                 throw BridgeException.BadField("lines.op", "op 只能是 add、update 或 delete");
             }
             return op;
         }
 
-        // 不良品处理单来源的产成品入库单：数量改不了，删行同样拒绝。
+        // 不良品处理单来源的产成品入库单：U8 实测拒绝改数量（入库数量合计必须等于降级后数量），删行同样拒绝。
         static void RefuseLocked(EditReq req)
         {
             if (req.QtyLocked)
@@ -131,7 +139,15 @@ namespace U8Co
 
         static void UpdateLine(LineRun run, object row, Dictionary<string, object> fields)
         {
-            CheckNames(fields, false);
+            if (fields.Count == 0)
+            {
+                return;
+            }
+            CheckNames(run.Req.Kind, fields, false);
+            if (StockDom.PurType(run.Req.Kind))
+            {
+                StockPurIn.CheckPrices(fields);
+            }
             decimal next = 0m;
             bool qty = Sent(fields, "iquantity");
             if (qty)
@@ -139,17 +155,21 @@ namespace U8Co
                 next = NewQty(run.Req, row, fields);
             }
             StockDom.SetCell(run.Dom, row, "editprop", "M", run.Schema);
-            WriteFields(run.Dom, row, false, fields, run.Schema);
-            if (!qty)
+            WriteFields(run.Req.Kind, run.Dom, row, false, fields, run.Schema);
+            if (qty)
             {
+                run.Plan[RowKey(row)] = next;
+                Reprice(run, row, fields);
                 return;
             }
-            run.Plan[RowKey(row)] = next;
-            Reprice(run, row, fields);
+            if (StockDom.PurType(run.Req.Kind) && StockDom.PurRepriced(fields))
+            {
+                StockDom.PurTouch(run.Conn, run.Dom, row, fields, run.Schema);
+            }
         }
 
-        // 数量必须大于 0，且不超过行上现有数量（只减不增）。不良品处理单来源的入库单不能改数量。
-        // 来源发货单的销售出库单可以加数量：超发货单出库按库存选项由 PrepJoint 预先拒绝（U8 也拒绝），库存不足在审核时由 U8 拒绝。
+        // 数量必须大于 0。参照生产订单的材料出库单仍只减不增；采购入库、产成品入库、销售出库允许增加数量（不超过来源剩余）。
+        // 不良品处理单来源的产成品入库单不能改数量。
         static decimal NewQty(EditReq req, object row, Dictionary<string, object> fields)
         {
             RefuseLocked(req);
@@ -163,7 +183,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "明细行数量无法读取");
             }
-            if (next > prev && req.Kind.Name != "sale_out")
+            if (next > prev && req.Kind.Name == "material_out")
             {
                 throw BridgeException.BadField("lines.iquantity", "修改只能减少数量");
             }
@@ -188,13 +208,13 @@ namespace U8Co
             StockUnits.FixPriceSent(run.Dom, row, false, false, true, run.Schema);
         }
 
-        static void WriteFields(object dom, object row, bool head, Dictionary<string, object> fields, List<string> schema)
+        static void WriteFields(VoucherKind kind, object dom, object row, bool head, Dictionary<string, object> fields, List<string> schema)
         {
             if (fields == null)
             {
                 return;
             }
-            CheckNames(fields, head);
+            CheckNames(kind, fields, head);
             foreach (KeyValuePair<string, object> kv in fields)
             {
                 string name = Canonical(schema, kv.Key);
@@ -206,11 +226,11 @@ namespace U8Co
             }
         }
 
-        static void CheckNames(Dictionary<string, object> fields, bool head)
+        static void CheckNames(VoucherKind kind, Dictionary<string, object> fields, bool head)
         {
             foreach (KeyValuePair<string, object> kv in fields)
             {
-                if (!SrcField(head, kv.Key))
+                if (!SrcField(kind, head, kv.Key))
                 {
                     throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(head), kv.Key), "不能修改字段 " + kv.Key)
                         .WithHint(FieldPath.WritableHint);
@@ -336,9 +356,12 @@ namespace U8Co
         {
             public object Conn;
             public EditReq Req;
+            public object HeadRow;
             public object Dom;
             public List<string> Schema;
             public Dictionary<string, decimal> Plan;
+            public List<SrcAddPlan> Adds;
+            public int NextRow;
         }
     }
 }

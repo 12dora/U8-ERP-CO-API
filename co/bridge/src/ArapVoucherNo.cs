@@ -76,7 +76,7 @@ namespace U8Co
             }
             if (text.Length == 0)
             {
-                text = ArapVoucherRule.Prefix(doc.Ask.Kind) + PartnerName(conn, doc.Flag, doc.Dw) + ArapVoucherRule.Suffix(doc.Ask.Kind);
+                text = ArapVoucherRule.Prefix(doc.DocKind) + PartnerName(conn, doc.Flag, doc.Dw) + ArapVoucherRule.Suffix(doc.DocKind);
             }
             return text.Length > ArapVoucherReq.DigestMax ? text.Substring(0, ArapVoucherReq.DigestMax) : text;
         }

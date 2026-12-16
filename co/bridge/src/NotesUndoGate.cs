@@ -51,10 +51,6 @@ namespace U8Co
                 throw State(ArapProcCancelGate.Later);
             }
             OpenPeriod(conn, plan, acc);
-            if (NotesUndoSql.KeepClue(conn, plan.Flag))
-            {
-                throw State("账套打开了「取消操作保留线索」选项，本接口不支持，请在 U8 客户端取消");
-            }
             if (ask.Kind.Style == "9C")
             {
                 plan.Bill = Bill(conn, plan);

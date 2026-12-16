@@ -22,7 +22,7 @@ from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _SALE_TAGS, _dec, _Fail, _guard, _Run
 from co.e2e.casespec.stock_plus_sql import safe_lot
 from co.e2e.casespec.sale_out_trim_sql import disp_lines_sql, so_lines_sql
-from co.e2e.casespec.dispatch_add_sql import added_sql, fh_sql, pick_sql
+from co.e2e.casespec.dispatch_add_sql import added_sql, fh_sql, over_order_sql, pick_sql
 
 _GEN = "/v1/vouchers/generate"
 _CREATE = "/v1/vouchers/create"
@@ -156,6 +156,9 @@ def _unchanged(run: _Run, dl: int, so: int, base: dict[str, Decimal]) -> str:
 
 
 def _over_body(run: _Run) -> tuple[str, str]:
+    opt = (run.cell(over_order_sql()) or "").strip().lower()
+    if opt not in ("true", "1"):
+        return "N/A", f"账套销售选项 SA.bOverOrder={opt or '空'}（允许超订单发货）"
     setup = _setup(run)
     if setup is None:
         return "N/A", "账套挑不到不管货位的仓库里可用量 >= 4 的可销售简单存货"

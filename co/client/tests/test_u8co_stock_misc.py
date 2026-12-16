@@ -38,11 +38,14 @@ class StockMiscTests(unittest.TestCase):
         for kind in STOCK_MISC_KINDS:
             for group in (KIND_NAMES, CREATABLE_KINDS, DELETABLE_KINDS):
                 self.assertIn(kind, group)
-            self.assertNotIn(kind, CLOSABLE_KINDS)
+            if kind == "transfer_request":
+                self.assertIn(kind, CLOSABLE_KINDS)
+            else:
+                self.assertNotIn(kind, CLOSABLE_KINDS)
             self.assertNotIn(kind, GENERATABLE_KINDS)
         self.assertIn("shape_change", UPDATABLE_KINDS)
         self.assertIn("transfer_request", UPDATABLE_KINDS)
-        self.assertNotIn("stock_check", UPDATABLE_KINDS)
+        self.assertIn("stock_check", UPDATABLE_KINDS)
         # 盘点单审核暂不支持（U8 生成盘盈盘亏单时报类型不匹配）。
         self.assertIn("shape_change", VERIFIABLE_KINDS)
         self.assertIn("transfer_request", VERIFIABLE_KINDS)
@@ -76,11 +79,13 @@ class StockMiscTests(unittest.TestCase):
         self.assertEqual((verified["type"], verified["action"]), ("transfer_request", "unverify"))
         self.assertEqual((path, deleted["type"], deleted["id"]), ("/u8co/v1/vouchers/delete", "stock_check", 9))
 
-    def test_stock_check_cannot_update(self) -> None:
-        with self.assertRaises(ValueError):
-            U8CoClient("http://127.0.0.1:9/u8co", SECRET, timeout=1).update_voucher(
-                _call(9), VoucherEdit("stock_check", {"cCVMemo": "x"}, None)
+    def test_stock_check_can_update(self) -> None:
+        with _Running() as bridge:
+            U8CoClient(bridge.base_url, SECRET, timeout=5).update_voucher(
+                _call(9), VoucherEdit("stock_check", {"cCVMemo": "x"}, [{"op": "update", "line_id": 7, "iCVCQuantity": 3}])
             )
+            sent = json.loads(bridge.capture["body"].decode("utf-8"))
+        self.assertEqual((sent["type"], sent["id"], sent["head"]), ("stock_check", 9, {"cCVMemo": "x"}))
 
     def test_cli_accepts_kinds(self) -> None:
         with _JsonFile({"head": _HEAD, "lines": _LINES}) as path:
@@ -90,8 +95,9 @@ class StockMiscTests(unittest.TestCase):
             edit = _edit_draft(_parser().parse_args(argv))
         self.assertEqual((made.kind, made.head, made.lines), ("shape_change", _HEAD, _LINES))
         self.assertEqual((edit.kind, edit.lines), ("transfer_request", _EDIT))
-        with self.assertRaises(SystemExit):
-            _parser().parse_args(_argv("update", "--type", "stock_check", "--id", "9", "--file", "x.json"))
+        with _JsonFile({"head": {"cCVMemo": "x"}}) as path:
+            chk = _edit_draft(_parser().parse_args(_argv("update", "--type", "stock_check", "--id", "9", "--file", path)))
+        self.assertEqual((chk.kind, chk.head), ("stock_check", {"cCVMemo": "x"}))
 
 
 if __name__ == "__main__":

@@ -125,15 +125,19 @@ namespace U8Co
             }
         }
 
-        // 9H：脚本已删处理行、还原收款单余额和坏账准备余额（只接受有审核行的处理）；再用 U8 的弃审组件撤销收款单审核，
-        // 核对收款单未审核、余额已还原、收款单上没有往来明细（审核行与 9H 行都已删除）。不符 409 u8_rejected（整体回滚）。
+        // 9H：脚本已删处理行、还原收款单余额和坏账准备余额；有审核行（桥做的收回）时用 U8 弃审组件撤销收款单审核，
+        // 没有审核行（U8 客户端直接写审核人做的收回）时脚本已清收款单审核人，这里统一核对收款单未审核、余额已还原、没有往来明细。
         static void Unsign(WorkContext ctx, BadCancel done)
         {
-            if (done.Bo == null || ArapExGain.Count(done.Result, "signed") <= 0)
+            int signed = ArapExGain.Count(done.Result, "signed");
+            if (signed > 0)
             {
-                throw ArapProcCancelGate.State("处理号 " + done.CancelNo + " 在取消过程中发生变化，请重试");
+                if (done.Bo == null)
+                {
+                    throw ArapProcCancelGate.State("处理号 " + done.CancelNo + " 在取消过程中发生变化，请重试");
+                }
+                ArapCo.SignIn(ctx, done.Bo, ArapBadRecover.Receipt(), ArapProcCancelBadSql.ReceiptId(done.Result), true);
             }
-            ArapCo.SignIn(ctx, done.Bo, ArapBadRecover.Receipt(), ArapProcCancelBadSql.ReceiptId(done.Result), true);
             string problem = ArapProcCancelBadSql.ReceiptProblem(ctx.Conn, done.Result);
             if (problem != null)
             {

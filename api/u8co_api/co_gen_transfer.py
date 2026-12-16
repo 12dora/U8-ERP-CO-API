@@ -1,13 +1,14 @@
 """调拨单参照调拨申请单（vouchers/generate，type=transfer，source_type=transfer_request）的请求校验，与桥 StockGenTr 一致。
 
 表头只收 dTVDate（yyyy-MM-dd）、cMemo、cODepCode、cIDepCode、cPersonCode、cORdCode、cIRdCode、cDefine1–16，可省略；
-仓库取自申请单，不能填。表体 1 到 200 行，只收 source_line_id（申请单行 autoID）、quantity（大于 0、最多 6 位小数）、cbMemo。
+仓库取自申请单，不能填。表体 1 到 VOUCHER_LINES_MAX 行，只收 source_line_id（申请单行 autoID）、quantity（大于 0、最多 6 位小数）、cbMemo。
 """
 
 from __future__ import annotations
 
 import re
 
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_stmisc import check_stmisc_qty
 
 _HEAD_KEYS = frozenset({"dtvdate", "cmemo", "codepcode", "cidepcode", "cpersoncode", "cordcode", "cirdcode"})
@@ -54,8 +55,8 @@ def _line(raw_row: dict, seen: set[int]) -> None:
 
 def check_transfer_gen(head: dict | None, lines: list[dict] | None) -> None:
     _head(head)
-    if not lines or len(lines) > 200:
-        raise ValueError("lines 必须是 1 到 200 行")
+    if not lines or len(lines) > VOUCHER_LINES_MAX:
+        raise ValueError(f"lines 必须是 1 到 {VOUCHER_LINES_MAX} 行")
     seen: set[int] = set()
     for row in lines:
         _line(row, seen)

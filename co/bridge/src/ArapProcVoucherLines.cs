@@ -60,9 +60,7 @@ namespace U8Co
                 string fc = GlSql.Col(acct, "cexch_name");
                 if (fc.Length > 0)
                 {
-                    Need(ask.ExchangeGain && !part.Pl, "科目 " + part.Account + " 核算外币，外币处理制单暂不支持");
-                    line.Fc = fc;
-                    line.Line.Currency = fc;
+                    ApplyFc(ask, part, line, fc);
                 }
                 Aux(conn, acct, part.Row, line.Line);
                 if (!part.Pl)
@@ -76,6 +74,25 @@ namespace U8Co
                 lines.Add(line);
             }
             return lines;
+        }
+
+        static void ApplyFc(ProcVoucherAsk ask, ProcPart part, ProcLine line, string fc)
+        {
+            if (ask.ExchangeGain && !part.Pl)
+            {
+                line.Fc = fc;
+                line.Line.Currency = fc;
+                return;
+            }
+            bool allow = ask.Style == "9P" && !part.Pl;
+            Need(allow, ask.Style == "9G"
+                ? "科目 " + part.Account + " 核算外币，外币坏账发生制单未取得 U8 样本，暂不放开"
+                : "科目 " + part.Account + " 核算外币，外币处理制单暂不支持");
+            Need(part.Row.Cur == fc, "科目 " + part.Account + " 核算外币 " + fc + "，与明细币种（" + part.Row.Cur + "）不一致");
+            Need(part.Row.Rate > 0, "科目 " + part.Account + " 核算外币，但明细缺少有效汇率");
+            line.Line.Currency = fc;
+            line.Line.Rate = part.Row.Rate;
+            line.Line.Fc = part.Fc;
         }
 
         // 给档案存在性核对（ArapVoucherRefs.Check）用的行。

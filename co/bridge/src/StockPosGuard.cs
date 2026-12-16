@@ -6,8 +6,8 @@ namespace U8Co
 {
     // 货位闸。实测：单据有货位台账 InvPosition 时，Delete 的 bList（第 9 个参数）为 false 会在服务里弹模态界面卡死；
     // 为 true 而不先清货位则回「存货[..]已经指定了货位」。所以库存删除在事务里先 ClearPosition，再以 bList=true 删除
-    // （ClearOnDelete，u8-notes §8；库存删除与材料出库、产成品入库的删除 MfgGen.Delete 都走它）。修改时有货位的行只能改备注和自定义项，
-    // 已有行不改货位（Update 改货位未实测）。
+    // （ClearOnDelete，u8-notes §8；库存删除与材料出库、产成品入库的删除 MfgGen.Delete 都走它）。修改时有货位的行只能改货位、
+    // 备注和自定义项（单货位行或已取消货位行改货位由 U8 Update 同步 InvPosition / InvPositionSum，并在提交前经 StockPosVerify 回读核对）。
     // InvPosition.cvouchtype 与库存单据类型短码一致，按 RdID + 短码查。
     internal static class StockPosGuard
     {
@@ -95,9 +95,17 @@ namespace U8Co
             }
         }
 
-        // 有货位的行（InvPosition 有该行，或行上 cPosition 非空）：不能删行，只能改备注和自定义项。
-        // 货位本身的改动另由 RefuseLineChange 判断。
+        // 有货位的行（InvPosition 有该行，或行上 cPosition 非空）：不能删行，只能改货位、备注和自定义项。
+        // 实测：U8 Update 改已有行货位（01/08/09/32/34，含取消货位后重新指定、或改为空串清空）会同步更新 InvPosition 与 InvPositionSum；
+        // 有货位时缩减数量会被 U8 拒绝（"存货(...)数量小于已指定货位的数量(...),请先修改该存货的货位数量."）；
+        // 期初结存单不支持 position_clear，提示改为空串清空货位。
         public static void RefuseBinnedEdit(HashSet<int> bins, object row, string lineCol, string op,
+            Dictionary<string, object> fields)
+        {
+            RefuseBinnedEdit(null, bins, row, lineCol, op, fields);
+        }
+
+        public static void RefuseBinnedEdit(VoucherKind kind, HashSet<int> bins, object row, string lineCol, string op,
             Dictionary<string, object> fields)
         {
             if (row == null || !Binned(bins, row, lineCol))
@@ -115,7 +123,10 @@ namespace U8Co
                 {
                     continue;
                 }
-                throw new BridgeException(409, "state_mismatch", "该行有货位记录，桥暂只能改备注和自定义项，请在 U8 客户端修改");
+                string msg = StockOpening.Handles(kind)
+                    ? "该行有货位记录，桥暂只能改货位、备注和自定义项，请先将货位 cposition 改为空串清空后再修改，或在 U8 客户端处理"
+                    : "该行有货位记录，桥暂只能改货位、备注和自定义项，请先取消货位（vouchers/position_clear）再修改";
+                throw new BridgeException(409, "state_mismatch", msg);
             }
         }
 
@@ -132,19 +143,77 @@ namespace U8Co
             return bins.Contains(CoRows.AsId(DomRows.Get(row, lineCol)));
         }
 
-        // 修改已有行：送了 cposition 且与行上现值不同就拒绝。新增行不受限。
-        public static void RefuseLineChange(object row, Dictionary<string, object> fields)
+        const string LinePosCountSql = "select count(*) as n from InvPosition where RdID=? and cvouchtype=? and RdsID=?";
+
+        // 修改已有行货位：单货位行和已取消货位（0 条 InvPosition）允许改写（测试账套实测 01/08/09/32/34 的 U8 Update 同步更新
+        // InvPosition / InvPositionSum）；同一行拆成多条货位记录（> 1 条）时 U8 实测拒绝「存货[...]已经指定了多条货位,不能修改！」，
+        // 这里先 409 拒绝。连接 / 类型 / 行标识缺失时不能放行，抛 500 internal。返回货位变更项供 StockPosVerify 写后回读。
+        public static StockPosChange CheckLinePosChange(object conn, VoucherKind kind, int id, object row, string lineCol,
+            Dictionary<string, object> fields)
         {
             if (!StockPurIn.Sent(fields, "cposition"))
             {
-                return;
+                return null;
             }
+            int rds = RequireLinePosId(conn, kind, row, lineCol);
             string next = CoRows.Col(fields, "cposition");
             string prev = DomRows.Get(row, "cPosition").Trim();
+            int count = LinePosCount(conn, id, kind.StType, rds);
+            if (count > 1)
+            {
+                string msg = StockOpening.Handles(kind)
+                    ? "该行已指定多个货位，U8 拒绝修改多货位行，请在 U8 客户端处理"
+                    : "该行已指定多个货位，请先取消货位（vouchers/position_clear）后再重新指定";
+                throw new BridgeException(409, "state_mismatch", msg);
+            }
+            if (PosUnchanged(next, prev, count))
+            {
+                return null;
+            }
+            return BuildPosChange(row, rds, next);
+        }
+
+        static int RequireLinePosId(object conn, VoucherKind kind, object row, string lineCol)
+        {
+            if (conn == null || kind == null || string.IsNullOrEmpty(kind.StType) || row == null)
+            {
+                throw new BridgeException(500, "internal", "货位校验缺少连接、单据类型或明细行");
+            }
+            int rds = CoRows.AsId(DomRows.Get(row, lineCol));
+            if (rds <= 0)
+            {
+                throw new BridgeException(500, "internal", "货位校验缺少有效的明细行标识");
+            }
+            return rds;
+        }
+
+        static int LinePosCount(object conn, int id, string stType, int rds)
+        {
+            Dictionary<string, object> row = Rows.One(conn, LinePosCountSql, new object[] { id, stType, rds });
+            return row == null ? 0 : CoRows.AsId(CoRows.Col(row, "n"));
+        }
+
+        static bool PosUnchanged(string next, string prev, int count)
+        {
             if (!string.Equals(next, prev, StringComparison.OrdinalIgnoreCase))
             {
-                throw new BridgeException(400, "bad_request", "暂不支持修改已有行的货位，请在 U8 客户端修改");
+                return false;
             }
+            return next.Length == 0 ? count == 0 : count == 1;
+        }
+
+        static StockPosChange BuildPosChange(object row, int rds, string next)
+        {
+            StockPosChange change = new StockPosChange();
+            change.RdsId = rds;
+            change.Inv = DomRows.Get(row, "cInvCode").Trim();
+            change.NewPos = next;
+            decimal qty;
+            if (StockUnits.Dec(DomRows.Get(row, "iQuantity"), out qty))
+            {
+                change.Qty = qty;
+            }
+            return change;
         }
 
         sealed class DelClear

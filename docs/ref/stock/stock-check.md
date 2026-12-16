@@ -6,7 +6,7 @@ types: stock_check
 
 盘点单（`stock_check`）记录一个仓库的盘点结果：账面数量、实盘数量，以及由此得出的盘盈、盘亏数量。
 
-接口可以新增、读取、列表和删除盘点单，不能修改，不做复盘，也不能审核、弃审。盘点单的审核请在 U8 客户端完成；审核时 U8 生成的盘盈、盘亏其他出入库单不能单独弃审、修改、删除（见 [其他入库单与其他出库单](other-in-out.md)）。
+接口可以新增、读取、列表、修改和删除盘点单，不做复盘，也不能审核、弃审。盘点单的审核请在 U8 客户端完成；审核时 U8 生成的盘盈、盘亏其他出入库单不能单独弃审、修改、删除（见 [其他入库单与其他出库单](other-in-out.md)）。
 
 登录子系统为库存（`ST`）。通用规则见 [单据通用规则](../../guide/vouchers.md)。
 
@@ -88,6 +88,31 @@ type: stock_check
 - 存货、批号、自由项都相同的行重复，`400`。
 - 备注、批号用本表的列名 `ccvmemo`、`ccvbatch`，没有 `cmemo` 别名。
 
+## 修改 {#update}
+
+修改一张未审核的盘点单。
+
+```op
+POST vouchers/update
+type: stock_check
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "stock_check", "id": 1000123,
+ "head": {"ccvmemo": "复核调整"},
+ "lines": [{"op": "update", "line_id": 1000456, "icvcquantity": 95}, {"op": "add", "cinvcode": "I0002", "icvcquantity": 10}]}
+```
+
+```json 响应
+{"ok": true, "type": "stock_check", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 2}
+```
+
+- 只改未审核的盘点单；已审核 409 `state_mismatch`「单据已审核」。
+- 表头不能更换盘点仓库 `cwhcode`（实测 U8 `Update` 改仓库不会重算各行账面数量），变更时 409 `state_mismatch`「盘点单修改不能更换仓库，请删除后按新仓库重建」。
+- 修改实盘数量 `icvcquantity` 或实盘件数后，接口按 `实盘 − 账面` 重算 `iAdInQuantity` / `iAdOutQuantity`（及件数）；新增行或已有行改批号 `ccvbatch` / 自由项 `cfree1`–`cfree10`（且请求未显式给 `icvquantity`）时，接口按 `CurrentStock` 重算该行账面数量。
+- 合并后的表体行若存在「存货 + 批号 + 自由项」重复返回 400。
+- 保存后、提交前接口通过 SQL 聚合只核对本次修改和新增的行（无行数截断）：实盘非空行核对 `iAdInQuantity - iAdOutQuantity = iCVCQuantity - iCVQuantity`（均不小于 0）；U8 客户端盘点进行中实盘为空（`iCVCQuantity IS NULL`）的行按 U8 语义保留、不误报；不符回滚并 409 `u8_rejected`。预演为 `rollback` 模式。
+
 ## 删除 {#delete}
 
 删除一张未审核的盘点单。
@@ -106,7 +131,6 @@ type: stock_check
 ```
 
 - 只删未审核的单据。在 U8 客户端审核的盘点单须先在客户端弃审。
-- 盘点单不能修改：`vouchers/update` 返回 `400`「该单据类型不支持修改」。
 
 <details markdown="1"><summary>U8 实现</summary>
 

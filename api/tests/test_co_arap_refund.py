@@ -1,5 +1,5 @@
-"""供应商退款（ap_refund，AP48）、客户退款（ar_refund，AR49）：同收付款单，读取、新增、修改、删除、审核在 API 层放行
-并原样转给桥；不进核销、制单。"""
+"""供应商退款（ap_refund，AP48）、客户退款（ar_refund，AR49）：同收付款单，读取、新增、修改、删除、审核、核销、制单在 API 层放行
+并原样转给桥。"""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ def _cases() -> list[tuple[str, str, dict, set[str]]]:
 def test_type_lists(kind: str) -> None:
     for kinds in (VoucherType, VerifyType, CreateType, DeleteType, UpdateType):
         assert kind in get_args(kinds)
-    # 核销只认收款单 / 付款单（退款方向的对冲在 U8 客户端做）；退款单可以制单。
-    assert kind not in get_args(ReceiptType)
+    # 退款单支持核销与制单。
+    assert kind in get_args(ReceiptType)
     assert kind in get_args(VoucherDocType)
 
 
@@ -65,9 +65,16 @@ def test_update_bans_keys(kind: str, field: str) -> None:
         CoUpdateIn.model_validate(_auth(type=kind, id=9, head={field: "x"}, lines=None))
 
 
-@pytest.mark.parametrize("kind", _KINDS)
-def test_writeoff_refuses_refund_receipt(kind: str) -> None:
+@pytest.mark.parametrize(("kind", "target", "wrong"), [
+    ("ar_refund", "ar_bill", "ap_bill"),
+    ("ap_refund", "ap_bill", "ar_bill"),
+])
+def test_writeoff_accepts_same_side_refund_receipt(kind: str, target: str, wrong: str) -> None:
     fake = FakeBridge()
-    body = _auth(receipt={"type": kind, "id": 5, "line_id": 7}, items=[{"type": "ap_bill", "id": 2, "amount": 1}])
-    assert _client(fake).post("/v1/co/arap/writeoff", json=body).status_code == 400
+    ok = _auth(receipt={"type": kind, "id": 5, "line_id": 7}, items=[{"type": target, "id": 2, "amount": 1}])
+    assert _client(fake).post("/v1/co/arap/writeoff", json=ok).status_code == 200
+    assert fake.calls[-1][1]["receipt"]["type"] == kind
+    fake.calls.clear()
+    bad = _auth(receipt={"type": kind, "id": 5, "line_id": 7}, items=[{"type": wrong, "id": 2, "amount": 1}])
+    assert _client(fake).post("/v1/co/arap/writeoff", json=bad).status_code == 400
     assert fake.calls == []

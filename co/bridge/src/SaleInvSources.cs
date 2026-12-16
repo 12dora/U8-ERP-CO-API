@@ -16,13 +16,13 @@ namespace U8Co
     // 单张的 id + lines 是 n = 1 的同一条路径（SaleGen.Invoice / RedInvoice 把它包成一个来源）。
     // 用于参照发货单（source_type 省略或 dispatch，允许蓝字与已开票退货单混开，行数量按来源带符号）或参照退货单
     // （source_type=sale_return，生成红字发票，行数量为正数，由桥取负）。
-    // 来源 1 到 200 张、DLID 不重复，各行合计 1 到 200 行，行形状同 Json.GenerateLines。审计、幂等和失败时的单据 id 取第一张来源。
+    // 来源 1 到 200 张、DLID 不重复，各行合计 1 到 LineCap.MaxLines 行，行形状同 Json.GenerateLines。审计、幂等和失败时的单据 id 取第一张来源。
     // 每张来源按来源类型锁 "dispatch:<DLID>" 或 "sale_return:<DLID>"，另锁 "new:sale_invoice"（DocLocks.GenerateKeys）。
     internal static class SaleInvSources
     {
         internal const string Field = "sources";
         const string Path = "/u8co/v1/vouchers/generate";
-        const int MaxLines = 200;
+        internal const int MaxSources = 200;
 
         internal static bool Asked(Dictionary<string, object> body, string path)
         {
@@ -134,9 +134,10 @@ namespace U8Co
             {
                 throw BridgeException.BadField(Field, "sources 必须是 JSON 数组");
             }
-            if (list.Count < 1 || list.Count > MaxLines)
+            if (list.Count < 1 || list.Count > MaxSources)
             {
-                throw BridgeException.BadField(Field, "sources 必须是 1 到 200 张发货单");
+                throw BridgeException.BadField(Field,
+                    "sources 必须是 1 到 " + MaxSources.ToString(CultureInfo.InvariantCulture) + " 张来源单据");
             }
             InvSource[] sources = new InvSource[list.Count];
             HashSet<int> ids = new HashSet<int>();
@@ -150,9 +151,9 @@ namespace U8Co
                 }
                 total += sources[i].Lines.Length;
             }
-            if (total > MaxLines)
+            if (total > LineCap.MaxLines)
             {
-                throw BridgeException.BadField(Field, "各来源合计的明细必须是 1 到 200 行");
+                throw BridgeException.BadField(Field, "各来源合计的明细必须是 1 到 " + LineCap.Num() + " 行");
             }
             return sources;
         }

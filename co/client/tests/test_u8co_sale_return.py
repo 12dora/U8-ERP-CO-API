@@ -10,7 +10,7 @@ import unittest
 from co.client.tests.test_u8co_update_close_gen import PASSWORD, SECRET, _AUTH, _argv, _assert_signed, _JsonFile, _Running
 from co.client.u8co_cli import _gen_draft, _parser
 from co.client.u8co_client import U8Call, U8CoClient, VoucherGen
-from co.client.u8co_kinds import GENERATE_SOURCES, KIND_NAMES, VERIFIABLE_KINDS, check_source
+from co.client.u8co_kinds import CLOSABLE_KINDS, GENERATE_SOURCES, KIND_NAMES, VERIFIABLE_KINDS, check_source
 
 _LINES = [{"source_line_id": 41, "quantity": 2, "cWhCode": "02"}]
 
@@ -57,10 +57,11 @@ class SaleReturnTests(unittest.TestCase):
         self.assertEqual((verified["type"], verified["action"]), ("sale_return", "verify"))
         self.assertEqual((deleted["type"], deleted["id"]), ("sale_return", 6))
 
-    def test_close_is_refused(self) -> None:
-        call = U8Call("801", "2026", "op001", PASSWORD, "2026-09-28", 6)
-        with self.assertRaises(ValueError):
-            _offline().close_voucher(call, "sale_return", "close")
+    def test_close_is_offered(self) -> None:
+        # 退货单与 U8 一样可关闭、打开（VoucherClose）。
+        self.assertIn("sale_return", CLOSABLE_KINDS)
+        parsed = _parser().parse_args(_argv("close", "--type", "sale_return", "--id", "6", "--action", "close"))
+        self.assertEqual(parsed.type, "sale_return")
 
     def test_cli_accepts_the_kind(self) -> None:
         for command, extra in (

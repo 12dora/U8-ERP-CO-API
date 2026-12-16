@@ -86,7 +86,7 @@ type: purchase_invoice
 | --- | --- |
 | 来源 | `source_type` 只能是 `purchase_in`；入库单须已审核、普通采购、行未结算 |
 | `head` | 只收字符串：`cPBVCode`（发票号，必填，最长 30）、`cPBVBillType`（`01` 专用 / `02` 普通，缺省 `01`）、`dPBVDate`（缺省登录日期）、`cPBVMemo`（最长 255） |
-| `lines` | 1 到 200 行，只有 `source_line_id`（入库行 `AutoID`）和 `quantity`（正数） |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（入库行 `AutoID`）、`quantity`（正数），可选覆盖无税单价 `ioricost`、含税单价 `ioritaxcost`（两者互斥）与税率 `itaxrate`；普通发票（`02`）税率必须为 0（非 0 时 400），传 `ioricost` 或 `ioritaxcost` 均按无税 0 税率生效 |
 | 剩余数量 | 入库行数量 − 已开票数量；红字入库行取两者绝对值之差；超过 409「超过可生单数量」 |
 | 蓝字发票 | 来源入库单是蓝字，来源为采购订单或来料检验单，行有订单行和单价 |
 | 红字发票 | 来源入库单是红字，来源为库存、采购订单、来料检验单或采购到货单；行数量为负、有单价，不要求订单行 |
@@ -94,12 +94,12 @@ type: purchase_invoice
 
 - 红字发票：`quantity` 填正数，接口写负的数量和金额（单价为正），表头标红字。
 - 采购类型取来源，来源上没有时取默认采购类型，也没有则不写，由 U8 判断；币种没有时取本位币。
-- 保存后核对入库行的累计开票数已按本次数量回写，不符回滚并 409 `u8_rejected`；U8 已自行提交时为 504 `outcome_unknown`，单据已落库，需人工核对。
+- 保存后核对入库行的累计开票数（`rdrecords01.iSumBillQuantity`）与对应采购订单行累计开票数（`PO_Podetails.iInvQTY`，有订单行时）已按本次数量回写，不符回滚并 409 `u8_rejected`；U8 已自行提交时为 504 `outcome_unknown`，单据已落库，需人工核对。
 - 通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 修改 {#update}
 
-修改未复核采购发票，只能缩减：不能新增行，数量只能减少。
+修改未复核采购发票，支持改价（`ioricost` / `ioritaxcost`，互斥；普通发票 `02` 两者均生效）、改税率（`itaxrate`；普通发票 `02` 须为 0）、增减数量（不超过来源入库行可开票剩余）、删行（至少留一行），以及参照本单已有行引用的任一张已审核入库单新增行（`op: "add"`，带 `source_line_id` 和正数 `ipbvquantity`，按本单表头汇率与税率计算）。
 
 ```op
 POST vouchers/update
@@ -110,7 +110,7 @@ type: purchase_invoice
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "purchase_invoice", "id": 1000130,
- "lines": [{"op": "update", "line_id": 1000131, "ipbvquantity": 8}]}
+ "lines": [{"op": "update", "line_id": 1000131, "ipbvquantity": 8, "ioricost": 20, "itaxrate": 13}]}
 ```
 
 ```json 响应
@@ -120,8 +120,7 @@ type: purchase_invoice
 
 - 已复核、已应付审核、已结算、已现付、期初、有应付明细、采购期间已结账，都 409 `state_mismatch`。
 - 红蓝字行混合的发票 409。红字发票的数量仍填正数。
-- 改数量后核对入库行的累计开票数；订单行直开、没有入库行的红字行不核对。
-- 生单来的单据共同的修改规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。
+- 改数量或新增行后，事务内加锁核对不超过入库行剩余可开票数量（超限 409），保存后核对入库行 `iSumBillQuantity` 与关联采购订单行 `PO_Podetails.iInvQTY`；订单行直开、没有入库行的红字行不核对。采购发票表体无折扣列。
 
 ## 删除 {#delete}
 
@@ -190,7 +189,7 @@ action: verify, unverify, arap_verify, arap_unverify
 - 未结账判断列：`GL_mend.bflag_AP`（应付）、采购结账 `GL_mend.bflag_PU`。
 - 生单写 `VoucherCO_PU` 保存；红字发票 `Init` 的 `bPositive` 传 false。
 - 应付审核写 `cPBVVerifier` 和审核日期，在 `Ap_Detail` 登记原始行；复核前接口核对复核人确实写入或清除，应付审核提交前核对审核人与登记行，提交后都在新连接上回读。
-- 回写列：入库行 `iSumBillQuantity`（红字按符号 −1 写负数量，入库行的负累计数朝 0 移动）；红字发票表头 `bNegative=1`，来源入库单 `bredvouch=1`。
+- 回写列：入库行 `iSumBillQuantity` 与关联采购订单行 `PO_Podetails.iInvQTY`（红字按符号 −1 写负数量，入库行的负累计数朝 0 移动）；红字发票表头 `bNegative=1`，来源入库单 `bredvouch=1`。
 - 复核的前置核对列：`IsWfControlled`、网络锁 `iNetLock`、表体 `cClue`。
 
 </details>

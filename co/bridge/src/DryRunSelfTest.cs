@@ -220,7 +220,7 @@ namespace U8Co
             VoucherKind so = Kinds.Find("sale_order");
             Expect("head sql", DryRunPreview.HeadSql(so) == "SELECT * FROM [SO_SOMain] WHERE [ID] = ?");
             Expect("lines sql", DryRunPreview.LinesSql(so, false)
-                == "SELECT TOP 200 * FROM [SO_SODetails] WHERE [ID] = ? ORDER BY [iSOsID]");
+                == "SELECT TOP " + DryRunPreview.MaxLines.ToString() + " * FROM [SO_SODetails] WHERE [ID] = ? ORDER BY [iSOsID]");
             string ar = DryRunPreview.LinesSql(Kinds.Find("ar_bill"), true);
             Expect("lines sql link", ar
                 == "SELECT COUNT(*) FROM [Ap_Vouchs] WHERE [cLink] IN (SELECT h.[cLink] FROM [Ap_Vouch] h WHERE h.[Auto_ID] = ?)");
@@ -267,7 +267,7 @@ namespace U8Co
                 && (string)MetaRefs.GlFieldRefs()["supplier"] == "vendor");
         }
 
-        // 销售订单参照报价单生成在请求连接的事务里（rollback）；销售报价单写入都是 rollback，不开放关闭。
+        // 销售订单参照报价单生成在请求连接的事务里（rollback）；销售报价单写入（含关闭）都是 rollback。
         static void CheckMetaSale()
         {
             Dictionary<string, object> so = MetaDryRun.Of(Kinds.Find("sale_order"));
@@ -276,7 +276,7 @@ namespace U8Co
                 && gen != null && (string)gen[SaleQuoteRead.KindName] == "rollback");
             Dictionary<string, object> quote = MetaDryRun.Of(Kinds.Find(SaleQuoteRead.KindName));
             Expect("meta quote", (string)quote["create"] == "rollback" && (string)quote["verify"] == "rollback"
-                && !quote.ContainsKey("close"));
+                && (string)quote["close"] == "rollback");
         }
 
         // 客户收货地址新增、删除，历史发货单表头修正（只认 dispatch）的 meta 预演模式。

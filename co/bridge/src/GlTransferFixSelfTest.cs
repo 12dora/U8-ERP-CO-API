@@ -112,6 +112,9 @@ namespace U8Co
             Dictionary<string, object> one = (Dictionary<string, object>)into[0];
             Expect("done completes missing", into.Count == 1 && (int)one["no"] == 355 && (string)one["pack"] == GlTransferPnl.Income);
             Expect("done same pack", Status(delegate { GlTransferPnlDone.Filter(Packs(GlTransferPnl.Income), existing, new List<object>()); }) == 409);
+            List<object> repeated = new List<object>();
+            GlTransferPnlDone.Filter(Packs(GlTransferPnl.Income), existing, repeated, true);
+            Expect("done repeat ok", repeated.Count == 1);
             Expect("done nothing missing", Status(delegate { GlTransferPnlDone.Filter(Packs(null), existing, new List<object>()); }) == 409);
             existing[0][3] = GlTransferPnlDone.Unknown;
             Expect("done unknown", Status(delegate { GlTransferPnlDone.Filter(Packs(GlTransferPnl.Expense), existing, new List<object>()); }) == 409);

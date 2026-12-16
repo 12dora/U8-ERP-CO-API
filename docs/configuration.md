@@ -73,6 +73,7 @@
 | `authCacheSeconds` | 否 | 600 | 登录缓存有效秒数，0 到 3600，0 关闭 |
 | `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后需重启桥。0 不缓存：每个读请求都重新读取操作员权限，用于测试中改了 U8 权限、须立即生效的场合。当前值见健康检查 `perm_cache_s` 和 `--check-config` |
 | `iaCommandSeconds` | 否 | 900 | 长时操作的请求级时间预算（秒），300 到 7200，从任务开始执行时起算。适用于 `ia/post`、`ia/period_end`，以及 `periods/close` 中有数据月份的存货核算结账、取消结账。说明见下文「长时操作」 |
+| `maxLines` | 否 | 500 | 单据解析行数上限，1 到 2000，是行上限的唯一真源（注意区分写入策略里的 `defaults.maxLines`：前者是桥解析硬上限，后者是按账套 / 规则收紧的策略上限）。全部常规单据族（销售、采购、库存、关闭、应收应付、BOM、质量、生产订单参照生单及预演明细，以及 `arap/voucher` 的 `income_accounts` / `line_digests`）均统一跟随 `maxLines`；仅少数受 U8 自身限制的类型保留固定上限：采购手工结算 400（U8 选项 `PU.iSettleLoadRowCount`）、生产订单新增与修改 50、产成品入库参照产品检验单合并检验 20、检验单参照报检单 1、总账手工凭证分录 2–200（应收应付制单与处理制单经 `U8PzInsert` 实测上限提高至 1000），多来源销售发票 `sources` 来源张数 1–200（合计行数随 `maxLines`）。`meta` 按各类型实际生效上限上报。超过 200 行的单据写入保持 75 秒 HTTP 等待不变（始终小于 API 最低 80 秒超时）、仅按 `(lines - 200) × 30 ms` 提高起跑余量（上限 70 秒，保留 5 秒排队预算），并在组合写入 `/transactions` 中以 400 `not_composable`「超过 200 行的单据不能参与组合写入」拒绝。API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条警告；客户端不做通用行数上限拦截，交给桥判定。当前值经 `meta` 的 `features.max_lines` 公开，`--check-config` 打印该值 |
 | `composeMaxSteps` | 否 | 10 | 组合写入（`transactions`）单次请求允许的最多步骤数，1 到 20；超出返回 400。当前值经 `meta` 的 `features.compose.max_steps` 公开，`--check-config` 打印该值 |
 | `composeMaxMs` | 否 | 20000 | 组合写入（`transactions`）步骤间检查的总耗时上限（毫秒），1000 到 30000（不大于写任务剩余启动预算 30 秒）；步骤间超出即回滚并返回 503 `compose_time_cap`。当前值经 `meta` 的 `features.compose.max_ms` 公开，`--check-config` 打印该值 |
 | `composeSelfBlockMs` | 否 | 3000 | 组合写入自阻塞看门狗的等待阈值（毫秒），1000 到 20000。桥 SQL 登录需具备 `VIEW SERVER STATE`（事务哨兵与会话查询）及 `ALTER ANY CONNECTION`（中止阻塞会话）。后台独立长连接 SQL 会话约每秒检查：仅当当前步骤单调耗时超过该阈值、组合自身 SQL 会话无运行中请求且已空闲超过该阈值（正在执行 SQL 的健康慢步骤绝不中止），且本机本桥进程（`host_process_id` 与 `host_name` 均匹配，排除 `u8co-*` 内部连接）有会话被本组合 SPID 阻塞超过该阈值，并在 `KILL` 前复核 `login_time`、空闲状态与目标阻塞关系后才动作（每轮至多中止一个会话）——无其他桥读写或后台 SQL 任务并发运行时中止该被阻塞会话，有其他任务运行时只中止组合自身会话（由 SQL Server 回滚，绝不碰其他请求或别机 U8 客户端会话），两种处置在事务未失守时均返回 409 `compose_self_block`（`rolled_back: true`）。无法启动、缺权限、首次查询失败或后续连续查询失败时记一条 `compose_self_block_unavailable` 审计事件后停用（权限检查与首次探活查询在组合启动时即于后台线程执行，不占 STA），后续单次偶发查询失败重连重试；`KILL` 失败时记 `compose_self_block_kill_failed` 后继续。当前值经 `meta` 的 `features.compose.self_block_ms` 公开，`--check-config` 打印该值 |
@@ -401,6 +402,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）：
 | `U8CO_WRITE_POLICY_FILE` | 无 | 可选，写入策略文件，与桥的 `writePolicyFile` 使用同一份 JSON（第 3 节）。API 在调桥之前按它判定冻结、时段、放行规则、操作员、行数和金额上限（限额和许可保护只在桥上）。设置后文件不存在或无效时所有写入返回 503 `write_policy_unavailable`；无效的新内容不替换上一份有效内容。文件不超过 1 MiB，判定或健康检查时距上次读取超过 `reloadSeconds` 即按内容哈希重读，不必重启。时段按 `U8CO_TIMEZONE` |
 | `U8CO_ENABLED` | `1` | 设为 `0` 时 `/v1/co/*` 返回 404，用作总开关 |
 | `U8CO_ALLOW_MIXED_RETURN_INVOICES` | `0` | 对应桥 `allowMixedReturnInvoices`，设为 `1` / `true` 后 API 才在蓝字销售发票路径放行负数量、在 `sale_return` 路径放行多来源 `sources`；缺省关闭，与旧校验及错误完全一致 |
+| `U8CO_MAX_LINES` | `500` | API 预检镜像的单据行数上限（1 到 2000，须与桥 `maxLines` 一致）。未设置时缺省 `500`；设为非整数或超出 1–2000 时 API 启动失败 |
 
 **限流**
 
@@ -759,7 +761,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
   | `so_defines` | `vouchers/so_defines` | `sale_order`（可省） | `(sale_order, so_defines)` | — |
   | `tax_fix` | `vouchers/tax_fix` | `sale_invoice`（可省） | `(sale_invoice, tax_fix)` | 只能写 `operators`；不连带放行 `update`、`verify` |
   | `create` | `vouchers/create` | `sale_order`、`other_out` | `(<voucher>, create)` | 预演同样放行；`other_out` 是无来源（来源库存）的其他出库单，新单未审核；每个单据类型各写一项，互不连带 |
-  | `update` | `vouchers/update` | `sale_order`、`dispatch`、`sale_out` | `(<voucher>, update)` | 预演同样放行；桥另查只改未审核、无下游、不在审批中的单据（销售出库单另查未记账、没有开票）；发货单的修改含表头扩展自定义项和新增行（`op=add`），来源发货单的销售出库单含表头扩展自定义项 `chdefineN`，放行按 (`op`, 单据类型)、不按字段、不按来源；每个单据类型各写一项，互不连带；与 `change` 互不连带 |
+  | `update` | `vouchers/update` | `sale_order`、`dispatch`、`sale_out` | `(<voucher>, update)` | 预演同样放行；桥另查只改未审核、无下游、不在审批中的单据（销售出库单另查未记账、没有开票）；放行按 (`op`, 单据类型)、不按字段、不按来源，因此已配置的 `dispatch` 修改例外同时覆盖单价 / 税率 / 折扣修改、表头扩展自定义项与带价新增行（`op=add`），`sale_out` 修改例外同时覆盖表头 / 表体扩展自定义项 `chdefineN` / `cbdefineN` 以及库存选项 `ST.bCanModifySaleoutWh` 开启时的换仓库 `cwhcode`；每个单据类型各写一项，互不连带；与 `change` 互不连带 |
   | `close` | `vouchers/close` | `sale_order` | `(sale_order, close)` | 只有 `action=close`；`open`（打开）不放行 |
   | `verify` | `vouchers/verify` | `sale_order`、`dispatch`、`sale_invoice`、`sale_out`、`other_out` | `(<voucher>, verify)`、`(<voucher>, unverify)` | 审核与弃审同开；每个单据类型各写一项（`sale_out`、`other_out` 的审核与新增、修改互不连带）；`action` 只能是 `verify` / `unverify`，销售发票的应收审核 `arap_verify` / `arap_unverify`（写入分类同记 verify）不放行，`sale_invoice` 这一项只开放复核、弃复 |
   | `arap_verify` | `vouchers/verify` | `sale_invoice`、`purchase_invoice` | `(<voucher>, verify)` | 发票应收 / 应付审核：`action` 只能是 `arap_verify`；弃审 `arap_unverify`、复核 `verify` / `unverify` 不放行；与 `verify`、`arap_unverify` 项互不连带 |
@@ -952,7 +954,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 - 取哪一行：只看 `type` 相同的行，最具体的一行生效：写了账套号的优先于 `"*"`，其次写了操作的优先于 `"*"`。没有匹配的行按 `off`。同一 (`acc`, `type`, `op`) 写两行，整份文件无效（与其他错误一样保留上一份有效策略）。
 - 登录日期是请求的 `date`（缺省为 `U8CO_TIMEZONE` 的今天），即桥登录 U8 用的日期。
 - 单据日期：请求体 `head` 里的表头日期（`dDate`；`transfer` 为 `dTVDate`；收付款单、应收应付单为 `dVouchDate`；采购发票为 `dPBVDate`；键名不区分大小写，去首尾空白后取 `yyyy-MM-dd`）。没给或为空时 U8 用登录日期，不检查；给了但不是日期（如 `2026/11/30`）且该行不是 `off` 时 400 `bad_request`，`field` 为 `head.<键>`。新增、生单只看 `head`；其余操作（修改、删除、审核、弃审、应收审核 `arap_verify`、关闭、变更、表头修正、税额修正、取消货位、锁定等）由桥在登录后按单据主键读表头里存的日期，请求体另带了新日期（修改、变更）时两个日期都要与登录日期同月，把单据改到别的月同样拦下；确需改月份时由管理员临时把该行改为 `warn` 或 `off`。
-- 制单 `arap/voucher` 按来源单据的 `type`（如 `sale_invoice`、`ar_receipt`）和 `op` `voucher` 取规则，合并制单逐张检查；凭证重做 `arap/voucher/redo` 按凭证引用的销售发票，`op` 为 `voucher_redo`。核销（`arap/writeoff*`）不是单据类型，不检查。
+- 制单 `arap/voucher` 按来源单据的 `type`（如 `sale_invoice`、`ar_receipt`）和 `op` `voucher` 取规则，合并制单逐张检查；凭证重做 `arap/voucher/redo` 按凭证引用的来源单据类型（全部 8 类 AR/AP 单据），`op` 为 `voucher_redo`。核销（`arap/writeoff*`）不是单据类型，不检查。
 - 判定位置：桥在登录之后、执行之前（所有写路由都经过，含预演）；API 在调桥之前只看请求体 `head` 的日期（不同月且为 `block` 时 409，不是日期时 400），已有单据存的日期 API 读不到。带 `Idempotency-Key` 的请求 API 不提前判断，交给桥在幂等重放之后判断：丢了响应的重试（例如第二天不带 `date` 重发）照样拿到原结果，不会被 409 挡下后另写一张。
 - 不检查的写入：`arap/process/voucher`（处理制单，没有来源单据）、`ia/voucher`（存货核算制单）、核销；制单带 `with_arap_verify` 时先做的应收审核只在预演里模拟，按制单这一次（`op` `voucher`）判断，不另按 `verify` 判断。
 - 凭证重做的 `repair`（补完上次中断的重做）同样按凭证引用的发票检查：发票与此刻不同月、规则为 `block` 时，须用发票所在月份的登录日期重发。

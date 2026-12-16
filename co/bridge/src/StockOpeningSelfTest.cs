@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // --selftest 的库存期初结存部分（stock_opening）：EAI storeqc 报文、字段名单、返回解析、新单与行的对应、
-    // 登录前闸门（修改 400、测试账套 403）、预演模式。只跑纯函数，不连库、不建 COM。
+    // 登录前闸门（测试账套 403）、预演模式。只跑纯函数，不连库、不建 COM。
     internal static class StockOpeningSelfTest
     {
         const string Day = "2023-12-31";
@@ -115,7 +115,7 @@ namespace U8Co
         {
             Expect("opening fields item", StockDom.MetaAllowed(kind, false, "citemcode") && StockDom.MetaAllowed(kind, false, "citem_class"));
             Expect("opening fields line refused", !StockDom.MetaAllowed(kind, false, "cbmemo") && !StockDom.MetaAllowed(kind, false, "cdefine1"));
-            Expect("opening kind", kind.Creatable && kind.Deletable && kind.Verifiable && !kind.Updatable);
+            Expect("opening kind", kind.Creatable && kind.Deletable && kind.Verifiable && kind.Updatable);
         }
 
         static void CheckParse()
@@ -208,7 +208,7 @@ namespace U8Co
             item.Config = new BridgeConfig();
             item.Acc = "998";
             item.Type = kind;
-            Expect("opening update", Status(item, "/u8co/v1/vouchers/update") == 400);
+            Expect("opening update test", Status(item, "/u8co/v1/vouchers/update") == 403);
             Expect("opening create test", Status(item, "/u8co/v1/vouchers/create") == 403);
             Expect("opening verify test", Status(item, "/u8co/v1/vouchers/verify") == 403);
             Expect("opening load open", Status(item, "/u8co/v1/vouchers/load") == 0);
@@ -222,7 +222,7 @@ namespace U8Co
                 && StockOpening.VerifyCheck(item.Type, 1, false) == null);
             Expect("opening dry", DryRunModes.Lookup("/u8co/v1/vouchers/create", kind.Name, "create", "") == DryRunModes.Validate
                 && DryRunModes.Lookup("/u8co/v1/vouchers/verify", kind.Name, "verify", "") == DryRunModes.Rollback
-                && DryRunModes.Lookup("/u8co/v1/vouchers/update", kind.Name, "update", "") == DryRunModes.Refuse);
+                && DryRunModes.Lookup("/u8co/v1/vouchers/update", kind.Name, "update", "") == DryRunModes.Rollback);
         }
 
         static int Status(WorkItem item, string path)

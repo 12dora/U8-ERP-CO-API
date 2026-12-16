@@ -184,7 +184,7 @@ def _arrival() -> CaseSpec:
     names = ("arr_qty", "arr_fpo")
     steps = tuple(stash_step(name, name, "need") for name in names)
     steps += (
-        apply_step(gen, "arrival_over", "need", (), (409, "state_mismatch")),
+        apply_step(gen, "arrival_over", "need", (), (409, "u8_rejected")),
         apply_step(gen, "arrival_gen", "need", (("type", "arrival"), ("code", "$nonempty"))),
     )
     steps += tuple(pred_step(name, "plus1:" + name, "need") for name in names)

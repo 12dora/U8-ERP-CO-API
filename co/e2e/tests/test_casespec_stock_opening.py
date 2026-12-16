@@ -17,7 +17,8 @@ from co.e2e.casespec.stock_opening import (
     stock_opening_cases,
     stock_opening_closed,
     stock_opening_test_only,
-    stock_opening_update_refused,
+    stock_opening_update_ia_posted,
+    stock_opening_update_test_only,
 )
 from co.e2e.casespec.stock_opening_sql import stock_opening_samples, stock_pick_sql, stock_state_sql
 from co.e2e.casespec.samples import sample_sql
@@ -25,14 +26,22 @@ from co.e2e.casespec.tags import auto_tags, conflicts
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
-_NAMES = ("stock-opening-test-only", "stock-opening-closed", "stock-opening-update-refused")
+_NAMES = (
+    "stock-opening-test-only",
+    "stock-opening-closed",
+    "stock-opening-update",
+    "stock-opening-update-add-400",
+    "stock-opening-update-ia-posted-409",
+    "stock-opening-update-closed-409",
+    "stock-opening-update-test-only",
+)
 _SPEC = CaseSpec("stock-opening-closed", "s")
 _STEP = Step("custom")
 _SQL = "co.e2e.casespec.stock_opening.run_guarded"
 _NOT_TEST = U8CoError(403, "test_account_only", "期初结存单只对配置为测试账套的账套开放")
 _DISABLED = U8CoError(403, "feature_disabled", "第二级写入未打开")
 _CLOSED = U8CoError(409, "u8_rejected", "库存启用的第一个月已月结,不可以增加删除期初!")
-_NO_UPDATE = U8CoError(400, "bad_request", "期初结存单不能修改，请删除后重新录入")
+_IA_POSTED = U8CoError(409, "state_mismatch", "存货核算已期初记账，不能修改库存期初结存")
 _STATE = "2026-01-01|1|0|12"
 _PICK = "01|A001"
 
@@ -84,7 +93,7 @@ class StockOpeningCatalogTests(unittest.TestCase):
         closed = auto_tags(cases["stock-opening-closed"])
         self.assertLessEqual({"new:stock_opening", "stock", "period:close"}, set(closed))
         self.assertTrue(conflicts(closed, auto_tags(cases["stock-opening-test-only"])))
-        self.assertIn("probe", auto_tags(cases["stock-opening-update-refused"]))
+        self.assertIn("period:close", auto_tags(cases["stock-opening-update-test-only"]))
 
     def test_changed_files_pick_the_family(self) -> None:
         catalog = list(known_names())
@@ -146,16 +155,17 @@ class StockOpeningTestOnlyTests(unittest.TestCase):
 
 
 class StockOpeningUpdateTests(unittest.TestCase):
-    def test_passes_on_400(self) -> None:
-        client = _Replay([_NO_UPDATE])
-        status, detail = stock_opening_update_refused(_env(client), _SPEC, _STEP)
+    def test_update_test_only_passes_on_403(self) -> None:
+        client = _Replay([_NOT_TEST])
+        status, detail = stock_opening_update_test_only(_env(client), _SPEC, _STEP)
         self.assertEqual(status, "PASS", detail)
         self.assertEqual(client.calls[0][0], "/v1/vouchers/update")
 
-    def test_fails_otherwise(self) -> None:
-        for answer in ({"ok": True}, U8CoError(400, "bad_request", "不能设置字段 cmemo"), _NOT_TEST):
-            with self.subTest(answer=answer):
-                self.assertEqual(stock_opening_update_refused(_env(_Replay([answer])), _SPEC, _STEP)[0], "FAIL")
+    def test_update_ia_posted_passes_on_409(self) -> None:
+        client = _Replay([_IA_POSTED])
+        with mock.patch(_SQL, side_effect=[_rows("2026-01-01|1|1|3")]):
+            status, detail = stock_opening_update_ia_posted(_env(client), _SPEC, _STEP)
+        self.assertEqual(status, "PASS", detail)
 
 
 class StockOpeningClosedTests(unittest.TestCase):

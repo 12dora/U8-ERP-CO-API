@@ -26,7 +26,7 @@ namespace U8Co
     // 保存前后另保护来源发货 / 退货行 DispatchLists.isaleoutid 指向但未被本次发票关联的出库行（如 U8 客户端生成退货单抄来的原蓝字出库行）：其 fSettleQty 不得变动，否则 409 回滚。
     // 删除发票时 U8 回退所关联出库行的 fSettleQty（−b.iQuantity），删除后在同一事务内核对回退。
     // 关联之后「库存单据删除前检查」（StockCo.Billed / SaleSql）才认得这张出库单已开票，修改、删除会被拒绝。
-    internal static class SaleOutLink
+    internal static partial class SaleOutLink
     {
         const string OutsSql = "select r.AutoID, h.cCode, r.iQuantity, isnull(r.fSettleQty, 0) as fSettleQty, "
             + "convert(varchar(19), h.dnmaketime, 120) as dnmaketime, convert(varchar(10), h.dDate, 23) as dDate "

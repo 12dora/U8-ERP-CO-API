@@ -23,6 +23,7 @@ namespace U8Co
             VoucherChange.GuardKind(Kinds.Find("dispatch"));
             VoucherChange.GuardKind(Kinds.Find("sale_order"));
             VoucherChange.GuardKind(Kinds.Find("purchase_order"));
+            VoucherChange.GuardKind(Kinds.Find("arrival"));
             Code("kind invoice", 400, "bad_request", delegate { VoucherChange.GuardKind(Kinds.Find("sale_invoice")); });
             Code("kind null", 400, "bad_request", delegate { VoucherChange.GuardKind(null); });
             Expect("rule key", VoucherChange.RuleKey("dispatch") == "write:voucher:dispatch:change");
@@ -35,6 +36,7 @@ namespace U8Co
             Expect("reason trim", VoucherChange.ReasonOf(Body("  客户追加  "), dl) == "客户追加");
             Code("reason so", 400, "bad_request", delegate { VoucherChange.ReasonOf(Body("x"), Kinds.Find("sale_order")); });
             Code("reason po", 400, "bad_request", delegate { VoucherChange.ReasonOf(Body("x"), Kinds.Find("purchase_order")); });
+            Code("reason arr", 400, "bad_request", delegate { VoucherChange.ReasonOf(Body("x"), Kinds.Find("arrival")); });
             Code("reason blank", 400, "bad_request", delegate { VoucherChange.ReasonOf(Body("   "), dl); });
             Code("reason long", 400, "bad_request", delegate { VoucherChange.ReasonOf(Body(new string('a', 121)), dl); });
             Expect("reason max", VoucherChange.ReasonOf(Body(new string('a', 120)), dl).Length == 120);
@@ -44,14 +46,14 @@ namespace U8Co
             Code("reason number", 400, "bad_request", delegate { VoucherChange.ReasonOf(num, dl); });
         }
 
-        // 修改（Change 为 null）只能减少数量；变更可以增加。两者都要大于 0。
+        // 修改和变更都可以增加数量（未审核修改的上限由 CheckRoom / RecheckRoom 按来源剩余把关），两者都要大于 0。
         static void CheckQtyMode()
         {
             SaleEditPlan plan = new SaleEditPlan();
             plan.Kind = Kinds.Find("dispatch");
             SaleEditRow row = new SaleEditRow();
             row.Old = 100m;
-            Code("update up", 400, "bad_request", delegate { SaleEditMore.NewQty(plan, row, 120m); });
+            Expect("update up", SaleEditMore.NewQty(plan, row, 120m) == 120m);
             Expect("update down", SaleEditMore.NewQty(plan, row, 80m) == 80m);
             plan.Change = new ChangeAsk();
             Expect("change up", SaleEditMore.NewQty(plan, row, 120m) == 120m);
@@ -105,27 +107,74 @@ namespace U8Co
             {
                 Expect("floor text", ex.Message == "第 3 行数量不能小于已到货/已入库/已开票数量");
             }
+            CheckArrFloors();
         }
 
-        // 写入分类单列 change（不是 update）；写闸门、幂等、预演（rollback，只认三种类型）。
+        static void CheckArrFloors()
+        {
+            Dictionary<int, ArrFloor> floors = new Dictionary<int, ArrFloor>();
+            ArrFloor f1 = new ArrFloor();
+            f1.No = 1;
+            f1.Qty = 10m;
+            f1.Min = ArrFloor.Sum(3m, 0m, 1m, 1m);
+            ArrFloor f2 = new ArrFloor();
+            f2.No = 2;
+            f2.Qty = 5m;
+            f2.Min = 0m;
+            floors[11] = f1;
+            floors[12] = f2;
+            Expect("arr floor sum", f1.Min == 5m && f1.Below(4.5m) && !f1.Below(5m) && !f2.Below(1m));
+            PuEditLine okUpd = new PuEditLine();
+            okUpd.Op = "update";
+            okUpd.Id = 11;
+            okUpd.HasQty = true;
+            okUpd.Qty = 5m;
+            PuEditLine okDel = new PuEditLine();
+            okDel.Op = "delete";
+            okDel.Id = 12;
+            PuArr.RefuseArrBelow(new List<PuEditLine> { okUpd, okDel }, floors);
+            PuEditLine badUpd = new PuEditLine();
+            badUpd.Op = "update";
+            badUpd.Id = 11;
+            badUpd.HasQty = true;
+            badUpd.Qty = 4m;
+            Code("arr floor below", 409, "state_mismatch", delegate { PuArr.RefuseArrBelow(new List<PuEditLine> { badUpd }, floors); });
+            PuEditLine badDel = new PuEditLine();
+            badDel.Op = "delete";
+            badDel.Id = 11;
+            Code("arr floor delete", 409, "state_mismatch", delegate { PuArr.RefuseArrBelow(new List<PuEditLine> { badDel }, floors); });
+        }
+
+        // 写入分类单列 change（不是 update）；写闸门、幂等、预演（rollback，只认四种类型）。
         static void CheckRoutes()
         {
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["type"] = "purchase_order";
             WriteRequestInfo info = WriteClass.Of(VoucherChange.Path, body);
-            Expect("class", info != null && info.Type == "purchase_order" && info.Op == VoucherChange.Op);
-            Expect("write gate", WriteGate.IsWrite(VoucherChange.Path) && IdemReq.Supports(VoucherChange.Path));
-            Expect("dry dispatch", DryRunModes.Lookup("vouchers/change", "dispatch", "change", "") == DryRunModes.Rollback);
-            Expect("dry so", DryRunModes.Lookup("vouchers/change", "sale_order", "change", "") == DryRunModes.Rollback);
-            Expect("dry po", DryRunModes.Lookup("vouchers/change", "purchase_order", "change", "") == DryRunModes.Rollback);
-            Expect("dry invoice", DryRunModes.Lookup("vouchers/change", "sale_invoice", "change", "") != DryRunModes.Rollback);
+            Expect("class", info != null);
+            Expect("class type", info.Type == "purchase_order");
+            Expect("class op", info.Op == VoucherChange.Op);
+            Expect("write gate", WriteGate.IsWrite(VoucherChange.Path));
+            Expect("idem", IdemReq.Supports(VoucherChange.Path));
+            Expect("op name", Array.IndexOf(WritePolicySnapshot.OpNames, VoucherChange.Op) >= 0);
+            CheckRouteKinds();
+        }
+
+        static void CheckRouteKinds()
+        {
             Dictionary<string, object> meta = MetaDryRun.Routes()["vouchers/change"] as Dictionary<string, object>;
-            Expect("meta change", meta != null && (string)meta["purchase_order"] == DryRunModes.Rollback && (string)meta["*"] == "refuse");
-            Expect("op name",Array.IndexOf(WritePolicySnapshot.OpNames, VoucherChange.Op) >= 0);
-            Expect("perm rules", PermRegistry.ForKey(VoucherChange.RuleKey("dispatch")) != null
-                && PermRegistry.ForKey(VoucherChange.RuleKey("sale_order")) != null
-                && PermRegistry.ForKey(VoucherChange.RuleKey("purchase_order")) != null
-                && PermRegistry.ForKey(VoucherChange.RuleKey("sale_invoice")) == null);
+            Expect("meta change", meta != null);
+            Expect("meta default", (string)meta["*"] == "refuse");
+            string[] allowed = new string[] { "dispatch", "sale_order", "purchase_order", "arrival" };
+            for (int i = 0; i < allowed.Length; i++)
+            {
+                string kind = allowed[i];
+                Expect("dry " + kind, DryRunModes.Lookup("vouchers/change", kind, "change", "") == DryRunModes.Rollback);
+                Expect("meta " + kind, (string)meta[kind] == DryRunModes.Rollback);
+                Expect("perm " + kind, PermRegistry.ForKey(VoucherChange.RuleKey(kind)) != null);
+            }
+            Expect("dry invoice", DryRunModes.Lookup("vouchers/change", "sale_invoice", "change", "") != DryRunModes.Rollback);
+            Expect("perm invoice", PermRegistry.ForKey(VoucherChange.RuleKey("sale_invoice")) == null);
         }
 
         static Dictionary<string, object> Body(string reason)

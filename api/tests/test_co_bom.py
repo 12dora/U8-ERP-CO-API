@@ -7,6 +7,7 @@ from tests.support import make_client
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_bom import check_bom_create, check_bom_update
 from u8co_api.errors import ApiError
 
@@ -104,7 +105,7 @@ def test_other_create_has_no_bom_fields() -> None:
         _body({"inv_code": "P001", "parent_scrap": 100}),
         _body({"inv_code": "P001", "version_desc": "X" * 256}),
         _body(lines=[]),
-        _body(lines=[dict(_LINE)] * 201),
+        _body(lines=[dict(_LINE)] * (VOUCHER_LINES_MAX + 1)),
         _body(lines=[{"inv_code": "C001"}]),
         _body(lines=[{"base_qty_n": 1}]),
         _body(lines=[dict(_LINE, base_qty_n=0)]),

@@ -26,12 +26,13 @@ class MoreUpdateTests(unittest.TestCase):
         for kind in _MORE + ("sale_order", "purchase_order", "purchase_in", "purchase_requisition"):
             self.assertIn(kind, UPDATABLE_KINDS)
         for kind in _MORE:
-            if kind != "arrival":  # 到货单可关闭
+            if kind in ("arrival", "dispatch", "sale_return", "purchase_return"):
+                self.assertIn(kind, CLOSABLE_KINDS)
+            else:
                 self.assertNotIn(kind, CLOSABLE_KINDS)
-        self.assertIn("arrival", CLOSABLE_KINDS)
         self.assertIn("production_order", UPDATABLE_KINDS)  # 生产订单修改
         self.assertIn("qm_product_check", UPDATABLE_KINDS)  # 检验单可修改
-        self.assertNotIn("stock_opening", UPDATABLE_KINDS)
+        self.assertIn("stock_opening", UPDATABLE_KINDS)  # 期初结存单可修改
 
     def test_update_body(self) -> None:
         for kind in ("dispatch", "sale_return", "ar_bill"):

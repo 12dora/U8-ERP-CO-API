@@ -43,18 +43,6 @@ namespace U8Co
             }
         }
 
-        static void RefuseHead(Dictionary<string, object> head)
-        {
-            if (head == null)
-            {
-                return;
-            }
-            foreach (KeyValuePair<string, object> kv in head)
-            {
-                throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "不能设置字段 " + kv.Key);
-            }
-        }
-
         static int MaxOut(object conn, VoucherKind kind, int dlid)
         {
             string sql = "select max(" + kind.IdColumn + ") from " + kind.HeadTable + " where cDLCode=?";

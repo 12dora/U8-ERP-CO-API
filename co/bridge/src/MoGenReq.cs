@@ -7,11 +7,11 @@ namespace U8Co
 {
     // 生产订单参照销售订单生成（vouchers/generate，type=production_order，source_type=sale_order，ATO 模型）的登录前校验。
     // 字段名不分大小写。表头 mo_type 必填（mom_motype.MotypeCode，U8 是 nchar(2)），mo_code 可省（省略则 U8 按 MO21 规则编号），
-    // remark 可省（省略时每行用 U8 列表给的销售订单行备注）。表体 1 到 200 行：source_line_id（SO_SODetails.iSOsID）、
+    // remark 可省（省略时每行用 U8 列表给的销售订单行备注）。表体 1 到 LineCap.MaxLines 行：source_line_id（SO_SODetails.iSOsID）、
     // quantity 必填，dept_code 可省（省略用 U8 列表给的存货生产部门）。全部行进同一张生产订单，行序按请求顺序。
     internal static class MoGenReq
     {
-        public const int LinesMax = 200;
+        public static int LinesMax { get { return LineCap.MaxLines; } }
         // mom_motype.MotypeCode 是 nchar(2)，Usp_MO_GetMOGenBaseData 的 @MoTypeCode 也是 nvarchar(2)。
         const int MoTypeMax = 2;
         static readonly string[] HeadKeys = new string[] { "mo_type", "mo_code", "remark" };
@@ -74,7 +74,7 @@ namespace U8Co
             }
             if (lines == null || lines.Length < 1 || lines.Length > LinesMax)
             {
-                throw BridgeException.BadField("lines", "lines 必须是 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesRange(1));
             }
             HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)

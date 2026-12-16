@@ -1,5 +1,5 @@
-"""销售报价单（sale_quote）：读取、列表、新增、修改、删除、审核的 API 层名单与桥 SaleQuoteFields 一致；
-销售订单可参照报价单生单（lines 可省）；不能关闭。"""
+"""销售报价单（sale_quote）：读取、列表、新增、修改、删除、审核、关闭的 API 层名单与桥 SaleQuoteFields 一致；
+销售订单可参照报价单生单（lines 可省）。"""
 
 from __future__ import annotations
 
@@ -23,9 +23,8 @@ _LINE = {"cInvCode": "I0001", "iQuantity": 10, "iTaxUnitPrice": 113, "iTaxRate":
 def test_type_lists() -> None:
     assert _KIND in get_args(VoucherType)
     assert _KIND in TRACE_KINDS
-    for writable in (VerifyType, CreateType, DeleteType, UpdateType):
+    for writable in (VerifyType, CreateType, DeleteType, UpdateType, CloseType):
         assert _KIND in get_args(writable)
-    assert _KIND not in get_args(CloseType)
     assert "sale_order" in get_args(GenerateType)
     assert SOURCES["sale_order"] == (_KIND,)
 
@@ -123,10 +122,9 @@ def test_routes_reach_the_bridge() -> None:
         ("load", _auth(type=_KIND, id=3)),
         ("list", _auth(type=_KIND, keys_only=True)),
         ("generate", _auth(type="sale_order", id=3, source_type=_KIND)),
+        ("close", _auth(type=_KIND, id=3, action="close")),
     )
     for route, body in calls:
         response = client.post("/v1/co/vouchers/" + route, json=body)
         assert response.status_code == 200, (route, response.text)
     assert [call[0] for call in fake.calls] == ["/v1/vouchers/" + route for route, _ in calls]
-    closed = client.post("/v1/co/vouchers/close", json=_auth(type=_KIND, id=3, action="close"))
-    assert closed.status_code == 400, closed.text

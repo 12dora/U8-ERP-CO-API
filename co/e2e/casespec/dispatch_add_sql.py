@@ -57,9 +57,19 @@ def added_sql(dl: str, so_line: str) -> str:
     return _one(expr, frm)
 
 
+def over_order_sql() -> str:
+    """销售选项 SA.bOverOrder（有无超订单发货控制）：True 为控制超发。"""
+    return (
+        "SET NOCOUNT ON;\nSELECT TOP (1) N'ROW:' + LOWER(LTRIM(RTRIM("
+        "ISNULL(NULLIF(LTRIM(RTRIM(cValue)), N''), ISNULL(cDefault, N''))))) AS v\n"
+        "FROM dbo.AccInformation WHERE cSysID = N'SA' AND cName = N'bOverOrder';\n"
+    )
+
+
 def dispatch_add_samples() -> list[tuple[str, str]]:
     return [
         ("da-pick", pick_sql()),
         ("da-fh", fh_sql("100")),
         ("da-added", added_sql("100", "101")),
+        ("da-over-opt", over_order_sql()),
     ]

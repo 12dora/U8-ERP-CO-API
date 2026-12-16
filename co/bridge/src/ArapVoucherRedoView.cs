@@ -41,7 +41,7 @@ namespace U8Co
             {
                 body["rebuild"] = true;
             }
-            if (work.Plan != null)
+            if (work.Plan != null && (work.Ask.Kind == "sale_invoice" || work.Plan.Income.Count > 0))
             {
                 body["income_lines"] = ArapVoucherIncome.View(work.Plan);
             }
@@ -78,12 +78,12 @@ namespace U8Co
         public static void Snapshot(WorkContext ctx, RedoWork work, PermRule rule)
         {
             object conn = ctx.Conn;
-            List<int> ids = ArapVoucherRedoCheck.InvoiceIds(conn, work.Ask.PzId);
+            List<int> ids = ArapVoucherRedoCheck.SourceIds(conn, work.Ask.Kind, work.Ask.PzId);
             VoucherAsk ask = ArapVoucherRedoReq.ToAsk(work.Ask, ids, work.Key.Sign, work.Date);
             work.Docs = new List<VoucherDoc>();
             foreach (int id in ids)
             {
-                VoucherDoc doc = ArapVoucherDoc.Read(conn, ask, id);
+                VoucherDoc doc = ArapVoucherDoc.Read(conn, ask, work.Ask.Kind, id);
                 if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, doc.Head))
                 {
                     throw new BridgeException(403, "no_permission", PermCheck.DeniedData);
@@ -91,7 +91,7 @@ namespace U8Co
                 work.Docs.Add(doc);
             }
             Current(conn, work);
-            work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId);
+            work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId, work.Ask.Flag);
             work.After = work.Before;
             work.AfterHash = work.Hash;
         }

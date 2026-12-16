@@ -185,15 +185,12 @@ BEGIN
     THROW 50145, N'receipt has other detail rows', 1;
   SELECT @signed = COUNT(*) FROM Ar_Detail WHERE cFlag = N'AR' AND cVouchType = N'48' AND cVouchID = @vid
     AND cProcStyle = N'48' AND cCancelNo = @own;
-  IF @signed = 0
-  BEGIN
-    SET @msg = N'9H receipt has no audit row (not made by the bridge): ' + @vid;
-    THROW 50155, @msg, 1;
-  END
 
   SELECT @amt = SUM(iDAmount), @amt_f = SUM(iDAmount_f) FROM #badc_snap;
   UPDATE Ar_BadPara SET iRemainAmount = ISNULL(iRemainAmount, 0) - @amt WHERE autoid = @maxid;
   UPDATE Ap_CloseBills SET iRAmt = iAmt, iRAmt_f = iAmt_f, iRAmt_s = iAmt_s WHERE iID = @iid;
+  IF @signed = 0
+    UPDATE Ap_CloseBill SET cCheckMan = NULL, dverifydate = NULL, dverifysystime = NULL WHERE iID = @iid;
   DELETE Ar_Detail WHERE cProcStyle = N'9H' AND cCancelNo = @no;
   SET @drop = @@ROWCOUNT;
   IF @drop <> @n THROW 50159, N'9H delete count mismatch', 1;

@@ -1,6 +1,6 @@
 """生产订单参照销售订单生单（vouchers/generate，type=production_order）的请求校验。与桥 MoGenReq 一致。
 
-表头只收字符串 mo_type（必填，最长 2）、mo_code、remark；空串和 null 与省略相同。表体 1 到 200 行，只收
+表头只收字符串 mo_type（必填，最长 2）、mo_code、remark；空串和 null 与省略相同。表体 1 到 VOUCHER_LINES_MAX 行，只收
 source_line_id（销售订单行 iSOsID）、quantity、dept_code。quantity 规则同桥 MfgReq.LineQty。
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from decimal import Decimal, InvalidOperation
 
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_mo import _text
 
 _HEAD_LEN = {"mo_type": 2, "mo_code": 30, "remark": 255}
@@ -17,13 +18,13 @@ _ID_MAX = 2147483647
 _DEPT = 12
 _QTY_MAX = Decimal(10**12)
 _QTY_BAD = "quantity 必须是大于 0 且不超过 1000000000000 的数"
-LINES_MAX = 200
+LINES_MAX = VOUCHER_LINES_MAX
 
 
 def check_mo_gen(head: dict | None, lines: list | None) -> None:
     _head(head)
     if not lines or len(lines) > LINES_MAX:
-        raise ValueError("lines 必须是 1 到 200 行")
+        raise ValueError(f"lines 必须是 1 到 {LINES_MAX} 行")
     seen: set[int] = set()
     for row in lines:
         _line(row, seen)

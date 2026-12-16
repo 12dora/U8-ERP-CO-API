@@ -49,7 +49,7 @@ _REJECTS = (
     _red(lines=[{"source_line_id": 0, "quantity": 1}]),
     _red(lines=[{"source_line_id": "1", "quantity": 1}]),
     _red(lines=[{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 2}]),
-    _red(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+    _red(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
     _red(source_type="purchase_return"),
 )
 

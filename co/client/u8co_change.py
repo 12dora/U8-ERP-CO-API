@@ -1,4 +1,4 @@
-"""已审核单据变更 voucher_change（vouchers/change）：发货单、销售订单、采购订单，单据保持已审核。混入 U8CoClient。
+"""已审核单据变更 voucher_change（vouchers/change）：发货单、销售订单、采购订单、到货单，单据保持已审核。混入 U8CoClient。
 
 head、lines 同修改（update_voucher）；reason 只有发货单可填（1 到 120 字，写入变更原因）。数量下限、关闭、锁定、审批流等
 检查在桥。未审核的单据用 update_voucher。
@@ -16,7 +16,7 @@ from co.client.u8co_rows import _present_lines, _present_row
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
-CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order")
+CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order", "arrival")
 REASON_MAX = 120
 
 

@@ -31,13 +31,18 @@ namespace U8Co
         public static ApiResult SaleOutLines(WorkContext ctx, VoucherKind kind, int sourceId,
             Dictionary<string, object> head, object[] lines)
         {
-            RefuseHead(head);
+            OutHeadAsk headAsk = ParseOutHead(ctx, kind, head);
             OutPart job = PrepareOut(ctx, kind, sourceId, lines);
+            job.Head = headAsk;
             List<int> kept = RunSaleOut(job);
             ApiResult saved = AfterSaved(ctx, kind, kept[0], "", job.Src, sourceId);
             if (kept.Count > 1)
             {
                 saved.Body["ids"] = CopyIds(kept);
+            }
+            if (job.SkippedExtras.Count > 0)
+            {
+                saved.Body["skipped_extras"] = job.SkippedExtras;
             }
             return saved;
         }
@@ -49,8 +54,10 @@ namespace U8Co
             RefuseDispatch(ctx.Conn, sourceId, job.Sign);
             job.Whole = lines == null || lines.Length == 0;
             job.Before = OpenLines(ctx.Conn, sourceId, job.Sign);
-            // 行可带批号 cbatch、货位 cposition，同一发货行可拆成多次（StockGenSaleBatch*），预检在生成之前。
+            // 行可带批号 cbatch、货位 cposition、表体扩展自定义项 cbdefine1–99，同一发货行可拆成多次（StockGenSaleBatch*），预检在生成之前。
             OutAsk ask = job.Whole ? null : ParseOut(job.Before, lines);
+            job.Ask = ask;
+            CheckGenOutExtras(ctx.Conn, ask);
             job.Want = job.Whole ? Remaining(job.Before) : ask.Want;
             RefuseRed(ctx.Conn, job, ask);
             if (ask != null && ask.Any)
@@ -60,6 +67,29 @@ namespace U8Co
                 job.Batch.Ask = ask;
             }
             return job;
+        }
+
+        static void CheckGenOutExtras(object conn, OutAsk ask)
+        {
+            if (ask == null)
+            {
+                return;
+            }
+            List<OutLineExtra> list = new List<OutLineExtra>();
+            foreach (List<OutSpec> specs in ask.ByLine.Values)
+            {
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    if (specs[i].Extra != null && specs[i].Extra.Count > 0)
+                    {
+                        OutLineExtra item = new OutLineExtra();
+                        item.At = specs[i].At;
+                        item.Fields = specs[i].Extra;
+                        list.Add(item);
+                    }
+                }
+            }
+            SalePins.CheckSaleOutGenExtras(conn, list);
         }
 
         static OutPart NewOut(WorkContext ctx, VoucherKind kind, int sourceId)

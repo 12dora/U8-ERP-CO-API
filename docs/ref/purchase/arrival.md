@@ -117,16 +117,16 @@ type: arrival
 | 项 | 规则 |
 | --- | --- |
 | 来源 | `id` 是采购订单 `POID`；订单须已审核、未关闭、普通采购，行未关闭、有单价 |
-| `lines` | 1 到 200 行，只收 `source_line_id`（`PO_Podetails.ID`）和 `quantity` |
-| 剩余数量 | `iQuantity - isnull(iArrQTY,0)`，不允许超订单到货，超过 409「超过可生单数量」 |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（`PO_Podetails.ID`）、`quantity`，可选覆盖无税单价 `ioricost`、含税单价 `ioritaxcost`（两者互斥）与税率 `itaxrate`；不给时取采购订单行价格 |
+| 剩余数量 | 超订单到货上限由 U8 组件按采购选项 `PU.bOverPO` 与存货档案 `fInExcess` 自行校验（关闭时不超 `iQuantity`，打开时上限 `iQuantity × (1 + fInExcess)`），超限时透传 U8 原文 409 `u8_rejected` |
 | `head` | 只收 `cWhCode`（缺省存货默认仓库）、`dDate`（缺省登录日期）、`cMemo`、`cDepCode`（缺省订单部门），键名不分大小写 |
 
-- 保存后在同一事务里核对 U8 已把本次数量加到订单行累计到货数 `iArrQTY`，否则回滚并 409 `u8_rejected`；U8 已自行提交时核对不过为 504 `outcome_unknown`，单据已落库，需人工核对。
+- 保存后在同一事务里核对 U8 已把本次数量加到订单行累计到货数 `iArrQTY`、`fPoArrQuantity` 及累计到货金额 `iArrMoney`（按原币价税合计 `iOriSum` 变动），否则回滚并 409 `u8_rejected`；U8 已自行提交时核对不过为 504 `outcome_unknown`，单据已落库，需人工核对。
 - 通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 修改 {#update}
 
-修改未审核到货单，只能缩减：不能新增行，数量只能减少。
+修改未审核到货单，支持改价、改税率、增减数量（不超过采购订单行上限）、删行（至少留一行），以及参照本单已有行所引用的任一张采购订单新增行（`op: "add"`，带 `source_line_id` 和 `iquantity`，可选 `ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`，本币按本单表头汇率与税率计算）。
 
 ```op
 POST vouchers/update
@@ -138,7 +138,7 @@ type: arrival
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "arrival", "id": 1000124,
- "lines": [{"op": "update", "line_id": 1000789, "iquantity": 8}]}
+ "lines": [{"op": "update", "line_id": 1000789, "iquantity": 8, "ioritaxcost": 16.95, "itaxrate": 13}]}
 ```
 
 ```json 响应
@@ -147,8 +147,33 @@ type: arrival
 ```
 
 - 已报检或已入库 409 `state_mismatch`；有拒收数量（[到货拒收单](arrival-reject.md)）时同样 409。
-- 改数量后，接口在同一事务里核对订单行 `iArrQTY` 按差值回写，不符回滚并 409 `u8_rejected`；U8 已自行提交时为 504 `outcome_unknown`。
-- 金额按采购公式重算，单价不变。生单来的单据共同的修改规则（不能新增行、至少留一行、数量不大于 0 的 400 等）见[生单来的单据](../../guide/vouchers.md#update-sourced)。
+- 改数量或新增行后，接口在同一事务里加锁复查订单行未关闭（`cbCloser`）且不超过可到货上限（`PU.bOverPO` 关闭时 `iQuantity - isnull(iArrQTY,0)`，打开时 `iQuantity × (1 + isnull(fInExcess,0)) - isnull(iArrQTY,0)`，超限 409），保存后核对订单行 `iArrQTY`、`fPoArrQuantity` 按数量差回写及 `iArrMoney` 按原币价税合计差回写，不符回滚并 409 `u8_rejected`；U8 已自行提交时为 504 `outcome_unknown`。
+- 改数量、单价（`ioricost` / `ioritaxcost`，互斥）或税率（`itaxrate`）时金额按采购公式重算（保持行原 `bTaxCost` 并反算另一侧单价，本币税额按 `iTaxPrice = iSum - iPrice`）。到货单表体无折扣列。
+
+## 变更已审核单据 {#change}
+
+变更已审核的普通采购蓝字到货单，与 U8 客户端到货单「变更」（`AlterPO`）相同，保存后仍为已审核并写表头变更人 `cChanger`。
+
+```op
+POST vouchers/change
+type: arrival
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "arrival", "id": 1000124,
+ "lines": [{"op": "update", "line_id": 1000789, "iquantity": 6, "ioritaxcost": 120}]}
+```
+
+```json 响应
+{"ok": true, "type": "arrival", "id": 1000124, "code": "0000000124",
+ "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-16 09:00:00"}, "lines": 1}
+```
+
+- 字段名单、行操作（`add` / `update` / `delete`）、单价 / 税率重算与采购订单上限核对同[修改](#update)；不支持 `reason`（400）。
+- 闸门：只收已审核（未审核 409「单据未审核，请用修改」）、未关闭（整单或目标行已关闭 409）、非审批流控制的普通采购蓝字到货单；权限为到货单变更 `PU04200112`（数据权限同读取）。
+- 下游数量下限：U8 组件不拦截低于下游数量的变更，桥在事务内加锁 `PU_ArrivalVouchs` 核对每行数量不小于已入库（`fValidInQuan + fInValidInQuan`）+ 已退货（`fRetQuantity`）+ 已拒收（`fRefuseQuantity`），有任一下游数量的行不能删除（409 `state_mismatch`），保存后再次核对落库数量、采购订单行 `iArrQTY` / `fPoArrQuantity` / `iArrMoney` 回写及 `cVerifier` / `cChanger` 保持。支持 `dry_run`（`rollback` 模式）与组合写入。
 
 ## 删除 {#delete}
 
@@ -218,8 +243,8 @@ action: close, open
 
 | 项 | 规则 |
 | --- | --- |
-| 类型 | 只收蓝字到货单（`iBillType=0`），采购退货单 400「仅支持蓝字到货单」；`type` 写 `purchase_return` 400「该单据类型不支持关闭」 |
-| 关闭 | 要求已审核（`cverifier` 非空），否则 409「单据未审核」；表头 `ccloser` 非空再关 409「单据已关闭」 |
+| 类型 | 只收蓝字到货单（`iBillType=0`），采购退货单 400「仅支持蓝字到货单」；采购退货单改用 `type: purchase_return` |
+| 关闭 | 未审核的到货单也可关闭（组件实测 U8 `CloseArrItems` 允许）；未审核单据启用审批流时 409 `workflow_enabled`；表头 `ccloser` 非空再关 409「单据已关闭」 |
 | 打开 | 表头和各行（`cbcloser`）都没有关闭人时 409「单据未关闭」 |
 | `line_ids` | 到货行 `Autoid`；按行规则同采购订单 |
 | 响应 | `closed_by` 取表头 `ccloser`（操作员姓名），`closed_at` 取表头 `dclosedate`（只有日期），`lines` 是全部表体行 |

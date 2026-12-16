@@ -29,8 +29,8 @@ ARCHIVES = (
     "customer", "vendor", "inventory", "department", "person", "warehouse",
     "customer_class", "vendor_class", "inventory_class",
 )
-# 读取列表（READ_ARCHIVES 的一部分）：只有 trade_class、expense_item、customer_address、customer_invoice_company 只能 arc-get、arc-list；
-# 其余（货位、收发类别、采购 / 销售类型、地区分类、银行档案、自定义项、客户存货对照、收付款协议）也可写，见 WRITE_ARCHIVES。
+# 读取列表（READ_ARCHIVES 的一部分）：只有 trade_class、customer_address、customer_invoice_company 只能 arc-get、arc-list；
+# 其余（货位、收发类别、采购 / 销售类型、地区分类、费用项目、银行档案、自定义项、客户存货对照、收付款协议）也可写，见 WRITE_ARCHIVES。
 # 两列主键的（PAIR_ARCHIVES）编码写成 <第一段>:<第二段>；project 的编码写成 <项目大类>:<项目编码>。
 RO6_ARCHIVES = (
     "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank",
@@ -69,7 +69,7 @@ EAI_ITEM_ARCHIVES = ("position", "unit", "user_define", "customer_inventory")
 # 收付款协议：受控 SQL 新增、修改、删除，fields 的标签是表列名（cName 必填）。
 SA_WRITE_ARCHIVES = ("pay_agreement",)
 # 之后又走 EAI、可新增、修改、删除的七类。
-EAI_CLASS_ARCHIVES = ("unit_group", "settle_style", "rd_style", "purchase_type", "sale_type", "district_class", "aa_bank")
+EAI_CLASS_ARCHIVES = ("unit_group", "settle_style", "rd_style", "purchase_type", "sale_type", "district_class", "aa_bank", "expense_item")
 # 币种（fields 的 code 是币种符号）、凭证类别（新增要 type_name，修改只收 type_name）。会计科目仍只读。
 GL_ARCHIVES = ("currency", "voucher_sign")
 # 新增走 EAI、修改删除由桥直接改表的几类：币种、凭证类别，子档案，汇率。

@@ -1,0 +1,9 @@
+{
+  "base_keys": [
+    "ioricost",
+    "ioritaxcost",
+    "itaxrate"
+  ],
+  "unit_cost_key": "iunitcost",
+  "money_key": "iprice"
+}

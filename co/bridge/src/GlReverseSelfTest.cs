@@ -128,6 +128,47 @@ namespace U8Co
             Expect("draft digest", one.Digest.StartsWith("[冲销2025.11.30 转-0009号凭证]", StringComparison.Ordinal));
             GlCarry carry = GlReverseSrc.Carry(Source());
             Expect("carry", carry.At(2)[2] == "-");
+            CheckPartialBounds(key);
+        }
+
+        static void CheckPartialBounds(GlKey key)
+        {
+            List<Dictionary<string, object>> rows = Source();
+            rows[0]["exch"] = "美元";
+            rows[0]["rate"] = "7.0000000000";
+            rows[0]["md_f"] = "176.3600";
+            GlReverseEntry e1 = new GlReverseEntry();
+            e1.Entry = 1;
+            e1.HasAmount = true;
+            e1.Amount = 617.25m;
+            e1.HasFc = true;
+            e1.Fc = 200m;
+            GlReverseEntry e2 = new GlReverseEntry();
+            e2.Entry = 2;
+            e2.HasAmount = true;
+            e2.Amount = 617.25m;
+            BadDraft("fc over orig", key, rows, new List<GlReverseEntry> { e1, e2 }, "entries[0].fc");
+            e1.Fc = 88.18m;
+            e1.HasQty = true;
+            e1.Qty = 150m;
+            BadDraft("qty over orig", key, rows, new List<GlReverseEntry> { e1, e2 }, "entries[0].qty");
+            e1.Qty = 50m;
+            GlDraft ok = GlReverseSrc.Draft(key, "2025-11-30", rows, new List<Dictionary<string, object>>(), new List<GlReverseEntry> { e1, e2 });
+            Expect("partial bounded ok", ok.Lines[0].Fc == -88.18m && ok.Lines[0].Qty == -50m);
+        }
+
+        static void BadDraft(string name, GlKey key, List<Dictionary<string, object>> rows, List<GlReverseEntry> entries, string field)
+        {
+            try
+            {
+                GlReverseSrc.Draft(key, "2025-11-30", rows, new List<Dictionary<string, object>>(), entries);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == 400 && ex.Field == field);
+                return;
+            }
+            throw new InvalidOperationException("gl reverse " + name + " 未拒绝");
         }
 
         static void CheckGate()

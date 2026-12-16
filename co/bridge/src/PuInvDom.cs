@@ -143,18 +143,29 @@ namespace U8Co
             }
         }
 
-        // 保存前在同一事务里重读累计开票数量作核对基准，并再查一次剩余可开票数量。
+        // 保存前在同一事务里重读累计开票数量与订单行累计开票数量作核对基准，并再查一次剩余可开票数量。
         static void ReadBilled(object conn, InvJob job)
         {
+            job.PoInvBefore = new Dictionary<int, decimal>();
+            job.PoInvDelta = new Dictionary<int, decimal>();
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 InvLine line = job.Lines[i];
                 line.Billed = Num(Rows.Scalar(conn, BilledSql, new object[] { line.RdsId }));
                 RequireLeft(line);
+                int poLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
+                if (poLine > 0)
+                {
+                    if (!job.PoInvBefore.ContainsKey(poLine))
+                    {
+                        job.PoInvBefore[poLine] = Num(Rows.Scalar(conn, PoInvLockSql, new object[] { poLine }));
+                    }
+                    AddPos(job.PoInvDelta, poLine, line.Qty);
+                }
             }
         }
 
-        // U8 没把本次数量加到 iSumBillQuantity 就不提交，免得留下删不回去的发票。
+        // U8 没把本次数量加到 iSumBillQuantity / PO_Podetails.iInvQTY 就不提交，免得留下删不回去的发票。
         static void RequireBilled(object conn, InvJob job)
         {
             for (int i = 0; i < job.Lines.Count; i++)
@@ -164,6 +175,15 @@ namespace U8Co
                 if (Math.Abs(now - line.Billed - line.Qty) > 0.000001m)
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 没有回写入库单累计开票数量");
+                }
+            }
+            foreach (KeyValuePair<int, decimal> kv in job.PoInvDelta)
+            {
+                decimal now = Num(Rows.Scalar(conn, PoInvSql, new object[] { kv.Key }));
+                decimal want = job.PoInvBefore[kv.Key] + kv.Value;
+                if (Math.Abs(now - want) > 0.000001m)
+                {
+                    throw new BridgeException(409, "u8_rejected", "U8 没有回写采购订单行累计开票数量");
                 }
             }
         }

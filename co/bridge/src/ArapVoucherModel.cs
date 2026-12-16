@@ -27,12 +27,22 @@ namespace U8Co
         }
     }
 
+    // 合并制单中的一张单据引用（{type, id}，允许同侧不同类型混合合并）。
+    internal sealed class VoucherDocRef
+    {
+        public string Kind = "";
+        public int Id;
+    }
+
     // 桥按 U8 规则拼出的一行（合并前）。Settle / DocNo / DocDate 只在收付款单的结算行上有。
     internal sealed class VoucherPart
     {
         public string Account = "";
         public bool Debit;
         public decimal Amount;
+        public string Currency = "";
+        public decimal Rate;
+        public decimal Fc;
         public VoucherCtx Ctx = new VoucherCtx();
         public string Settle = "";
         public string DocNo = "";
@@ -41,16 +51,15 @@ namespace U8Co
         public string Kind = "";
         // 往来行、结算行来自哪一行往来明细（Auto_ID）；对方行为空。
         public string Aid = "";
-        // 销售发票的收入行：来自哪一行发票表体（SaleBillVouchs.AutoID）；其余为空（ArapVoucherIncome）。
+        // 发票 / 应收应付单的对方分录行：来自哪一行表体（SaleBillVouchs.AutoID / PurBillVouchs.ID / Ap_Vouchs.Auto_ID）；其余为空。
         public string BillLine = "";
-        // 收入行的默认科目（对方科目设置 / 基本科目设置）；改写时取不到为空。
+        // 对方分录行的默认科目（对方科目设置 / 基本科目设置 / 表体原科目）；改写时取不到为空。
         public string Default = "";
-        // 收入行的科目是调用方 income_accounts 给的。
+        // 科目是调用方 income_accounts 给的。
         public bool Overridden;
-        // 销售发票：这一行来自哪一行发票表体（SaleBillVouchs.AutoID；往来行取往来明细的 iBVid，收入、税金行取表体行），
-        // 按行摘要 line_digests 用（ArapVoucherLineDigest）；其余单据、取不到时为空。
+        // 这一行来自哪一行表体或明细行（按行摘要 line_digests 用）；取不到时为空。
         public string Src = "";
-        // 发票的收入 / 采购分录：该行表体的数量（销售 iQuantity、采购 iPBVQuantity）；税金、往来、结算、应收应付单的行为 0。
+        // 发票的收入 / 采购分录：该行表体的数量（销售 iQuantity、采购 iPBVQuantity，红字为负）；税金、往来、结算、应收应付单的行为 0。
         // 只在最终科目有计量单位时写进分录（ArapVoucherLines.Row）。
         public decimal Qty;
     }
@@ -59,6 +68,7 @@ namespace U8Co
     internal sealed class VoucherDoc
     {
         public VoucherAsk Ask;
+        public string Kind = "";
         public string Flag;
         public string Detail;
         public Dictionary<string, object> Head;
@@ -68,8 +78,20 @@ namespace U8Co
         public string VType = "";
         public string VDate = "";
         public string NoteNo = "";
-        // 销售发票有收入分录（本币无税金额不为 0）的表体行 AutoID（拼分录时记下，核对 income_accounts 的行属于本单）。
+        public string Local = "";
+        public string Currency = "";
+        public decimal Rate = 1m;
+        // 可按行改写科目 / 摘要的表体或明细行主键（拼分录时记下，核对 income_accounts / line_digests 属于本单）。
         public List<string> BodyLines = new List<string>();
+        public List<string> DigestLines = new List<string>();
+        // 收付款单行摘要键来源（iCoClosesID 与 Auto_ID 分开登记，用于检测同名键歧义）。
+        public HashSet<string> DigestCidKeys = new HashSet<string>(StringComparer.Ordinal);
+        public HashSet<string> DigestAidKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        public string DocKind
+        {
+            get { return Kind.Length > 0 ? Kind : (Ask != null ? Ask.Kind : ""); }
+        }
 
         public string Dw
         {

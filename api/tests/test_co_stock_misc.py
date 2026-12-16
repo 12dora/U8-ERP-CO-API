@@ -1,4 +1,4 @@
-"""形态转换单、调拨申请单、盘点单的读取、新增、修改、删除、审核在 API 层放行并原样转给桥；盘点单不开修改，三类都不能关闭、生单。"""
+"""形态转换单、调拨申请单、盘点单的读取、新增、修改、删除、审核在 API 层放行并原样转给桥；三类都不能关闭、生单。"""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ _UPDATE_REJECTS = (
     _update(lines=[{"op": "update", "line_id": 7, "autoID": 1}]),
     _update(lines=[{"op": "add", "line_id": 7, "cInvCode": "A"}]),
     _update(lines=[{"op": "delete", "line_id": 7, "iAVQuantity": 1}]),
-    _update("stock_check", head={"cCVMemo": "改"}, lines=None),
+    _update("stock_check", head={"cCVCode": "X1"}),
     _auth(type="shape_change", id=9),
 )
 
@@ -119,17 +119,23 @@ def test_stock_check_verify_refused_before_the_bridge(action: str) -> None:
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_stmisc_cannot_close_or_generate(kind: str) -> None:
+def test_stmisc_close_and_generate(kind: str) -> None:
     fake = FakeBridge()
     client = _client(fake)
     closed = client.post("/v1/co/vouchers/close", json=_auth(type=kind, id=9, action="close"))
-    assert closed.status_code == 400, closed.text
+    if kind == "transfer_request":
+        assert closed.status_code == 200, closed.text
+        denied_line = client.post("/v1/co/vouchers/close", json=_auth(type=kind, id=9, action="close", line_ids=[1]))
+        assert denied_line.status_code == 400, denied_line.text
+    else:
+        assert closed.status_code == 400, closed.text
+    count = len(fake.calls)
     made = client.post(
         "/v1/co/vouchers/generate",
         json=_auth(type=kind, id=3, lines=[{"source_line_id": 1, "quantity": 1}]),
     )
     assert made.status_code == 400, made.text
-    assert fake.calls == []
+    assert len(fake.calls) == count
 
 
 def test_openapi_lists_stmisc() -> None:
@@ -141,7 +147,7 @@ def test_openapi_lists_stmisc() -> None:
     verify = schemas["CoVoucherVerifyIn"]["properties"]["type"]["enum"]
     assert "shape_change" in verify and "transfer_request" in verify and "stock_check" not in verify
     update = schemas["CoUpdateIn"]["properties"]["type"]["enum"]
-    assert "shape_change" in update and "transfer_request" in update and "stock_check" not in update
+    assert "shape_change" in update and "transfer_request" in update and "stock_check" in update
     assert "Create_shape_change" in schemas  # 文档里的按类型请求体分支
 
 

@@ -14,7 +14,12 @@ namespace U8Co
                 RM(PermModuleOptions.PU, VoucherChange.RuleKey("purchase_order"), "采购订单变更", A("PU0306"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
-                    PermObj.B(PermObj.Inventory, "PO_Podetails", "POID", "POID", "cInvCode"))
+                    PermObj.B(PermObj.Inventory, "PO_Podetails", "POID", "POID", "cInvCode")),
+                RM(PermModuleOptions.PU, VoucherChange.RuleKey("arrival"), "到货单变更", A("PU04200112"),
+                    PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
+                    PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
+                    PermObj.B(PermObj.Inventory, "PU_ArrivalVouchs", "ID", "ID", "cInvCode"),
+                    PermObj.BOpt(PermObj.Warehouse, "PU_ArrivalVouchs", "ID", "ID", "cWhCode"))
             };
         }
     }

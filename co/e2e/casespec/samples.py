@@ -44,6 +44,7 @@ from co.e2e.casespec.mo_probe_sql import mo_probe_samples
 from co.e2e.casespec.notes_sql import notes_samples
 from co.e2e.casespec.stock_binned_sql import stock_binned_samples
 from co.e2e.casespec.stock_pos_clear_sql import stock_pos_clear_samples
+from co.e2e.casespec.stock_arc_bundle import stock_arc_samples
 from co.e2e.casespec.bad_debt_sql import bad_debt_samples
 from co.e2e.casespec.bom_qty_sql import bom_more_samples
 from co.e2e.casespec.notes_return_sql import notes_more_samples
@@ -56,7 +57,11 @@ from co.e2e.casespec.position_adjust_sql import position_adjust_samples
 from co.e2e.casespec.pu_settle_read_sql import pu_settle_samples
 from co.e2e.casespec.pu_settle_write_sql import pu_settle_write_samples
 from co.e2e.casespec.pu_arrival_in_sql import pu_arr_in_samples
+from co.e2e.casespec.purchase_sourced_edit_sql import purchase_sourced_edit_samples
+from co.e2e.casespec.purchase_edit_extra_sql import purchase_edit_extra_samples
+from co.e2e.casespec.stock_free_edit_sql import stock_free_edit_samples
 from co.e2e.casespec.arrival_close_sql import arrival_close_samples
+from co.e2e.casespec.close_more_sql import close_more_samples
 from co.e2e.casespec.pu_settle_manual_sql import pu_settle_man_samples
 from co.e2e.casespec.qm_binned_in_sql import qm_bin_samples
 from co.e2e.casespec.qm_merged_in_sql import qm_merged_samples
@@ -71,6 +76,8 @@ from co.e2e.casespec.sale_out_hdefine_update_sql import sale_out_hdefine_samples
 from co.e2e.casespec.sale_out_joint_update_sql import sale_out_joint_samples
 from co.e2e.casespec.month_retry import month_retry_samples
 from co.e2e.casespec.keep_code_sql import keep_code_samples
+from co.e2e.casespec.sale_edit_more_sql import sale_edit_more_samples
+from co.e2e.casespec.sale_out_invoiced_defines_sql import sale_out_invoiced_defines_samples
 from co.e2e.casespec.voucher_change_sql import voucher_change_samples
 from co.e2e.casespec.recode_sql import recode_samples
 from co.e2e.casespec.invoice_multi_sql import invoice_multi_samples
@@ -193,7 +200,7 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(bom_more_samples())  # bom_qty
     rows.extend(stock_more_samples())  # stock_more
     rows.extend(stock_binned_samples())  # stock_binned
-    rows.extend(stock_pos_clear_samples())  # 取消货位
+    rows.extend(stock_pos_clear_samples() + stock_arc_samples())  # 取消货位、行数上限、货位与盘点修改、档案扩展字段
     rows.extend(_round_samples_more())
     return rows
 
@@ -208,11 +215,11 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(pu_settle_samples())  # pu_settle_read
     rows.extend(pu_settle_write_samples())  # pu_settle_write
     rows.extend(pu_settle_man_samples() + settle_replay_samples() + exgain_replay_samples() + replay_prep_samples())  # pu_settle_manual；重做比对
-    rows.extend(pu_arr_in_samples())  # pu_arrival_in
-    rows.extend(arrival_close_samples())  # arrival_close
+    rows.extend(pu_arr_in_samples() + purchase_sourced_edit_samples() + purchase_edit_extra_samples() + stock_free_edit_samples())  # pu_arrival_in / purchase_sourced_edit / purchase_edit_extra / stock_free_edit
+    rows.extend(arrival_close_samples() + close_more_samples())  # arrival_close / close_more
     rows.extend(made_samples() + serials_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
-    rows.extend(dispatch_add_samples() + voucher_change_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_credit；dispatch_line_bdefine
+    rows.extend(dispatch_add_samples() + voucher_change_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_credit；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
     rows.extend(dispatch_hdefine_samples() + sale_out_hdefine_samples() + keep_code_samples() + sale_out_joint_samples())

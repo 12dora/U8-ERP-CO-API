@@ -36,7 +36,7 @@ namespace U8Co
             Expect("aq body qty", ArapVoucherBuild.Qty(Body("200.000000")) == 200m
                 && ArapVoucherBuild.Qty(Body("12.500000")) == 12.5m);
             Expect("aq body none", ArapVoucherBuild.Qty(Body("")) == 0m && ArapVoucherBuild.Qty(Body("0.000000")) == 0m
-                && ArapVoucherBuild.Qty(Body("-5.000000")) == 0m);
+                && ArapVoucherBuild.Qty(Body("-5.000000")) == -5m);
         }
 
         // 一行表体：应收（借）、收入（贷，KG 科目，300）、销项税（贷）。往来行即使科目有计量单位、带了数量也不写（只给对方分录）；

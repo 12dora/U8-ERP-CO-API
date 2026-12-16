@@ -16,6 +16,7 @@ namespace U8Co
         public string Sign = "";
         public int No;
         public bool ConfirmUnposted;
+        public bool AllowRepeat;
 
         // U8 BalanceRule 的期间参数 yyyyMM。
         public string YearMonth
@@ -45,7 +46,7 @@ namespace U8Co
 
         internal static readonly string[] Spec = new string[]
         {
-            Path, "fiscal_year", "period", "accounts", "by_person", "sign", "no", "confirm_unposted"
+            Path, "fiscal_year", "period", "accounts", "by_person", "sign", "no", "confirm_unposted", "allow_repeat"
         };
 
         public static bool IsPath(string path)
@@ -62,6 +63,7 @@ namespace U8Co
             ask.Accounts = Accounts(GlReq.Field(body, "accounts"));
             ask.ByPerson = ListArgs.OptBool(body, "by_person", "by_person");
             ask.ConfirmUnposted = ListArgs.OptBool(body, "confirm_unposted", "confirm_unposted");
+            ask.AllowRepeat = ListArgs.OptBool(body, "allow_repeat", "allow_repeat");
             object sign = GlReq.Field(body, "sign");
             ask.Sign = sign == null ? "" : GlReq.SignText(sign, "sign");
             object no = GlReq.Field(body, "no");

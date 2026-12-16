@@ -82,10 +82,13 @@ namespace U8Co
             plan.Maker = GlState.Operator(ctx);
             InPeriod(conn, ctx.Item.Acc ?? "", ask, plan.Date);
             Open(conn, ask);
-            string done = Rows.Scalar(conn, DoneSql, new object[] { ask.Year, ask.Period, GlFxReq.OutSign });
-            if (done != null)
+            if (!ask.AllowRepeat)
             {
-                throw GlState.Refuse("本期已经做过汇兑损益结转（" + done.Trim() + "），如需重做请先作废并删除该凭证");
+                string done = Rows.Scalar(conn, DoneSql, new object[] { ask.Year, ask.Period, GlFxReq.OutSign });
+                if (done != null)
+                {
+                    throw GlState.Refuse("本期已经做过汇兑损益结转（" + done.Trim() + "），如需重做请先作废并删除该凭证");
+                }
             }
             plan.FxAccount = FxAccount(Rows.Query(conn, FxCodeSql, new object[] { ask.Year }, 10));
             List<string[]> codes = Currencies(Rows.Query(conn, CurrencySql, new object[] { ask.Year }, MaxCodes));

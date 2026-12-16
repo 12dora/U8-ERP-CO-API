@@ -22,6 +22,7 @@ namespace U8Co
             Pins("dispatch change", VoucherChange.RuleKey("dispatch"), "SA03020113", "SA03020101");
             Pins("so change", VoucherChange.RuleKey("sale_order"), "SA03010105", "SA03010101");
             Pins("po change", VoucherChange.RuleKey("purchase_order"), "PU0306", "PU0301");
+            Pins("arrival change", VoucherChange.RuleKey("arrival"), "PU04200112", "PU04200107");
             Expect("change objs", SameObjs("dispatch") && SameObjs("sale_order") && SameObjs("purchase_order"));
             Pins("sale invoice", "voucher:sale_invoice", "SA03030202", "SA03030204");
             Pins("stock opening", "report:opening_balance:stock", "ST000101", "ST0102");
@@ -67,6 +68,7 @@ namespace U8Co
             Pins("close status", "report:close_status", "GL1512", "GL0202");
             Pins("trade class", "archive:trade_class", "AS050Q", "AS013Q");
             Pins("expense item", "archive:expense_item", "AS024Q", "AS050Q");
+            Pins("expense item write", ArcGuard.RuleKey("expense_item", "delete"), "AS024", "AS024Q");
             Pins("rd style", "archive:rd_style", "AS016Q", "AS006Q");
             Pins("rd style write", ArcGuard.RuleKey("rd_style", "delete"), "AS016", "AS006");
             Pins("ar aging", "report:arap_aging:ar", "AR060301", "AR060202_01");
@@ -177,6 +179,48 @@ namespace U8Co
                 Pins("position clear " + StockPosClear.KindNames[i], StockPosClear.RuleKey(StockPosClear.KindNames[i]),
                     "ST010813", "ST010806");
             }
+            CheckCloseIds();
+        }
+
+        // 全部经 VoucherClose 分派的可关闭单据类型的功能 id（PermRegistryClose）：持有关闭 / 打开 id 放行，持有查询 / 录入或另一动作 id 拒绝。
+        static void CheckCloseIds()
+        {
+            Pins("sale_order close", VoucherCloseSpec.PermKey("sale_order", "close"), "SA03010102", "SA03010119");
+            Pins("sale_order open", VoucherCloseSpec.PermKey("sale_order", "open"), "SA03010119", "SA03010102");
+            Pins("purchase_order close", VoucherCloseSpec.PermKey("purchase_order", "close"), "PU0304", "PU0330");
+            Pins("purchase_order open", VoucherCloseSpec.PermKey("purchase_order", "open"), "PU0330", "PU0304");
+            Pins("arrival close", VoucherCloseSpec.PermKey("arrival", "close"), "PU04200103", "PU04200101");
+            Pins("arrival open", VoucherCloseSpec.PermKey("arrival", "open"), "PU04200103", "PU04200102");
+            Pins("purchase_requisition close", VoucherCloseSpec.PermKey("purchase_requisition", "close"), "PU04100104", "PU04100122");
+            Pins("purchase_requisition open", VoucherCloseSpec.PermKey("purchase_requisition", "open"), "PU04100122", "PU04100104");
+            Pins("dispatch close", VoucherCloseSpec.PermKey("dispatch", "close"), "SA03020105", "SA03020106");
+            Pins("dispatch open", VoucherCloseSpec.PermKey("dispatch", "open"), "SA03020106", "SA03020105");
+            Pins("sale_return close", VoucherCloseSpec.PermKey("sale_return", "close"), "SA03020205", "SA03020206");
+            Pins("sale_return open", VoucherCloseSpec.PermKey("sale_return", "open"), "SA03020206", "SA03020205");
+            Pins("sale_quote close", VoucherCloseSpec.PermKey(SaleQuoteRead.KindName, "close"), "SA03000104", "SA03000112");
+            Pins("sale_quote open", VoucherCloseSpec.PermKey(SaleQuoteRead.KindName, "open"), "SA03000112", "SA03000104");
+            Pins("purchase_return close", VoucherCloseSpec.PermKey("purchase_return", "close"), "PU04200203", "PU04200201");
+            Pins("purchase_return open", VoucherCloseSpec.PermKey("purchase_return", "open"), "PU04200203", "PU04200202");
+            Pins("material_app close", VoucherCloseSpec.PermKey(MaterialApp.KindName, "close"), "ST011903", "ST011901");
+            Pins("material_app open", VoucherCloseSpec.PermKey(MaterialApp.KindName, "open"), "ST011903", "ST011902");
+            Pins("transfer_request close", VoucherCloseSpec.PermKey("transfer_request", "close"), "ST01130104", "ST01130101");
+            Pins("transfer_request open", VoucherCloseSpec.PermKey("transfer_request", "open"), "ST01130104", "ST01130102");
+            string[] types = VoucherCloseSpec.ComposableTypes();
+            for (int i = 0; i < types.Length; i++)
+            {
+                Expect("close perm " + types[i], VoucherClose.RuleFor(types[i], "close") != null
+                    && VoucherClose.RuleFor(types[i], "open") != null);
+            }
+            bool denied = false;
+            try
+            {
+                VoucherClose.RuleFor("unregistered_close_kind", "close");
+            }
+            catch (BridgeException ex)
+            {
+                denied = ex.Status == 403 && ex.Code == "no_permission";
+            }
+            Expect("close perm missing refuses", denied);
         }
     }
 }

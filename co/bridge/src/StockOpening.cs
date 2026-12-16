@@ -5,8 +5,8 @@ using System.Globalization;
 namespace U8Co
 {
     // 库存期初结存单（stock_opening，U8 单据类型 34，卡片 0319，表 rdrecord34 / rdrecords34）。
-    // Dispatch.Handle 先问这里：测试账套闸门、存货核算闸门，再换登录日期，最后交给 StockOpeningAdd（新增，U8 官方 EAI 导入）
-    // 或 StockCo（删除、审核、弃审）。不能修改（U8 的期初单一张一行，要改就删除后重新录入）。
+    // Dispatch.Handle 先问这里：测试账套闸门、存货核算闸门，再换登录日期，最后交给 StockOpeningAdd（新增，U8 官方 EAI 导入）、
+    // StockEdit.Update（修改，新增行经 StockOpeningCheck 与新增跑同一套查库校验）或 StockCo（删除、审核、弃审）。
     // 单据日期固定为库存启用日前一天（同 U8：如启用日为某月 1 日，期初单 dDate 是上月最后一天），请求里的 ddate 不用。
     // 审核后在同一事务里把 dVeriDate 改成单据日期（U8 写的是登录日期，U8 自己的期初单是 dDate，VerifyCheck）。
     // 读取照旧走 VoucherRead → StockCo.Load。没有记账步骤（V18 的期初结存只有审核、弃审）。
@@ -20,7 +20,6 @@ namespace U8Co
         const string OwnWhere = " FROM rdrecord34 WHERE ID=? AND cVouchType=N'34' AND bIsSTQc=1";
         internal const string IaPostedText = "存货核算已期初记账，不能修改库存期初结存";
         internal const string TestOnlyText = "期初结存单只对配置为测试账套的账套开放";
-        internal const string NoUpdateText = "期初结存单不能修改，请删除后重新录入";
         internal const string StampText = "U8 审核结果与预期不符，已回滚";
 
         internal static bool Handles(VoucherKind kind)
@@ -56,7 +55,7 @@ namespace U8Co
 
         static string OpOf(string path)
         {
-            if (path == V + "create" || path == V + "delete" || path == V + "verify")
+            if (path == V + "create" || path == V + "update" || path == V + "delete" || path == V + "verify")
             {
                 return path.Substring(V.Length);
             }
@@ -71,6 +70,11 @@ namespace U8Co
             {
                 return PuAppRoutes.StampNewId(ctx, StockOpeningAdd.Create(ctx, kind, head, item.Lines, day));
             }
+            if (op == "update")
+            {
+                StockOpeningCheck.CheckUpdate(ctx.Conn, item.Id, head, item.Lines);
+                return StockEdit.Update(ctx, kind, item.Id, head, item.Lines);
+            }
             if (op == "delete")
             {
                 return StockCo.Delete(ctx, kind, item.Id);
@@ -78,16 +82,12 @@ namespace U8Co
             return StockCo.Verify(ctx, kind, item.Id, item.Action);
         }
 
-        // 登录前（Requests.ApplyType）和入队后（Try）各查一次：修改一律 400；新增、删除、审核、弃审只对测试账套开放（403）。读取不受限。
+        // 登录前（Requests.ApplyType）和入队后（Try）各查一次：新增、修改、删除、审核、弃审只对测试账套开放（403）。读取不受限。
         internal static void PreLogin(WorkItem item, string path)
         {
             if (item == null || !Handles(item.Type))
             {
                 return;
-            }
-            if (path == V + "update")
-            {
-                throw new BridgeException(400, "bad_request", NoUpdateText);
             }
             if (OpOf(path) != null)
             {

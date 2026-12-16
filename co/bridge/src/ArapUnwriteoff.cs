@@ -7,7 +7,8 @@ namespace U8Co
     // U8 没有可调用的取消组件：界面「取消操作」自己跑 SQL，U8ApCancel.cLsCancel.ACCJZ_Cancel
     // 实测什么都不写。桥按 U8 取消核销时执行的 SQL 写（实测核对），在请求连接的一个事务里：带锁快照整批核销行 → 闸门 →
     // 收付款单行余额 → 应收应付单余额 → 发票累计核销（销售发票经 U8 的 clsWrite2Bill.UpdateBillForAR）→ 核销人 → 删核销行，
-    // 提交前核对每个余额都精确回到核销前，提交后在新连接上确认核销行已不在。不做「保留线索」的反向插入（bAR2Cancel / bAP2Cancel 为 0 的账套 U8 也不插）。
+    // 提交前核对每个余额都精确回到核销前且满足 0 <= |余额| <= |金额|（同号），提交后在新连接上确认核销行已不在。
+    // 取消始终走删行路径（实测 AccInformation 的 bAR2Cancel / bAP2Cancel 是发票回写效率开关，不是保留线索）。
     internal static class ArapUnwriteoff
     {
         const decimal Tolerance = 0.005m;
@@ -85,7 +86,8 @@ namespace U8Co
             }
         }
 
-        // 核销行删光；收付款单每行余额 = 原值 + 冲减合计；每个单据行余额 = 原值 + 本批金额；应收应付单 iRAmount_f = 原值 + 借+贷。
+        // 核销行删光；收付款单每行余额 = 原值 + 加回且在 0 与原币金额之间（同号，独立不变量）；
+        // 每个单据行余额 = 原值 + 本批金额；应收应付单 iRAmount_f = 原值 + Raise 且在 0 与表头金额之间（同号）。
         static string Mismatch(object conn, UnwriteoffPlan plan)
         {
             if (UnwriteoffSql.CountRows(conn, plan.Flag, plan.CancelNo) != 0)
@@ -95,7 +97,8 @@ namespace U8Co
             foreach (UnwriteoffLine line in plan.Lines)
             {
                 decimal now = WriteoffSql.ReceiptRemain(conn, line.Line);
-                if (Math.Abs(now - (line.Before + line.Back)) > Tolerance)
+                if (Math.Abs(now - (line.Before + line.Back)) > Tolerance
+                    || !ArapProcCancelGate.Within(now, line.Amount, Tolerance))
                 {
                     return "收付款单 " + plan.ReceiptCode + " 余额 " + ArapWriteoffGate.Money(now);
                 }
@@ -106,7 +109,8 @@ namespace U8Co
                 bool bill = t.Kind.LineSql == null;
                 decimal head = bill ? UnwriteoffSql.BillRemain(conn, plan.Flag, t.VType, t.Code) : 0m;
                 if (Math.Abs(now - (t.Before + t.Amount)) > Tolerance
-                    || (bill && Math.Abs(head - (t.BillBefore + t.Raise)) > Tolerance))
+                    || (bill && (Math.Abs(head - (t.BillBefore + t.Raise)) > Tolerance
+                        || !ArapProcCancelGate.Within(head, t.BillAmount, Tolerance))))
                 {
                     return t.Kind.Title + " " + t.Code + " 余额 " + ArapWriteoffGate.Money(now);
                 }
@@ -114,16 +118,15 @@ namespace U8Co
             return null;
         }
 
-        // 已提交。新连接（不加 NOLOCK）确认该核销号的行已不在；读不出来或还在都是 504 outcome_unknown（已提交，先核对，不要重投）。
-        // 余额不再逐项比：提交后 U8 客户端可能已在同一张单据上又做了处理。
+        // 已提交。新连接（不加 NOLOCK）确认该核销号的行已不在；读不出来或不符都是 504 outcome_unknown。
         static ApiResult Reread(WorkContext ctx, UnwriteoffPlan plan)
         {
             object conn = null;
-            int left;
+            int got;
             try
             {
                 conn = ctx.OpenFresh();
-                left = UnwriteoffSql.CountRows(conn, plan.Flag, plan.CancelNo);
+                got = UnwriteoffSql.CountRows(conn, plan.Flag, plan.CancelNo);
             }
             catch (Exception ex)
             {
@@ -134,15 +137,15 @@ namespace U8Co
             {
                 AdoXml.Close(conn);
             }
-            if (left != 0)
+            if (got != 0)
             {
-                throw new BridgeException(504, "outcome_unknown", "取消核销已提交，但回读时核销号 " + plan.CancelNo
+                throw new BridgeException(504, "outcome_unknown", "取消核销已提交，但回读核销号 " + plan.CancelNo
                     + " 的明细行仍在；请先查核销记录核对，不要直接重试");
             }
             return ApiResult.Ok(Body(ctx, plan));
         }
 
-        static Dictionary<string, object> Body(WorkContext ctx, UnwriteoffPlan plan)
+        static Dictionary<string, object> ReceiptOut(UnwriteoffPlan plan)
         {
             List<object> lines = new List<object>();
             foreach (UnwriteoffLine line in plan.Lines)
@@ -160,12 +163,17 @@ namespace U8Co
             receipt["code"] = plan.ReceiptCode;
             receipt["remaining"] = plan.Lines.Count == 1 ? (object)(plan.Lines[0].Before + plan.Lines[0].Back) : null;
             receipt["lines"] = lines;
+            return receipt;
+        }
+
+        static Dictionary<string, object> Body(WorkContext ctx, UnwriteoffPlan plan)
+        {
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["acc"] = ctx.Item.Acc;
             body["cancel_no"] = plan.CancelNo;
             body["flag"] = plan.Flag;
-            body["receipt"] = receipt;
+            body["receipt"] = ReceiptOut(plan);
             body["items"] = Items(plan);
             return body;
         }

@@ -197,22 +197,7 @@ namespace U8Co
 
         static void RedCopyLine(WorkContext ctx, object[] doms, RedLine line)
         {
-            object src = null;
-            try
-            {
-                src = LoadRef(ctx.Conn, InvRefBody, line.LineId, "参照视图没有该退货单行");
-                List<object> srcRows = DomRows.RowsOf(src);
-                if (srcRows.Count < 1)
-                {
-                    throw new BridgeException(409, "state_mismatch", "参照视图没有该退货单行");
-                }
-                object dst = DomRows.AddRow(doms[1]);
-                DomRows.CopyInto(doms[1], dst, srcRows[0], InvBodySkip);
-            }
-            finally
-            {
-                ComUtil.Final(src);
-            }
+            AppendInvRefLine(ctx, doms, line.LineId, false, "参照视图没有该退货单行");
         }
 
         // 日期、制单人和模板号（Stamp 会释放表头行），然后写身份字段：先按蓝字钉住，再改成红字。
@@ -250,19 +235,12 @@ namespace U8Co
             Dictionary<string, object> domFields = job.Pins != null
                 ? SalePins.DomOnly(SalePins.Invoice, line.Fields) : line.Fields;
             ApplyFields(doms[1], row, domFields, false);
-            DomRows.Set(doms[1], row, "idlsid", line.LineId.ToString(CultureInfo.InvariantCulture));
-            string dlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : job.Want.DlCode;
-            if (dlCode.Length > 0)
-            {
-                DomRows.Set(doms[1], row, "cdlcode", dlCode);
-                DomRows.Set(doms[1], row, "cbdlcode", dlCode);
-            }
-            DomRows.Set(doms[1], row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
-            DomRows.Set(doms[1], row, "editprop", "A");
-            // 退货行已有红字销售出库行时关联（SaleOutLink）；没有时显式清空 isaleoutid / cbsaleout，不保留 U8 抄来的原蓝字出库行。
-            OutLink link = SaleOutLink.Find(ctx.Conn, line.LineId, -line.Qty);
-            SaleOutLink.ApplyLine(doms[1], row, link);
-            job.Outs.Add(link);
+            InvLinePin spec = new InvLinePin();
+            spec.SrcLineId = line.LineId;
+            spec.DlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : job.Want.DlCode;
+            spec.RowNo = index + 1;
+            spec.SignedQty = -line.Qty;
+            job.Outs.Add(PinInvLine(ctx, doms[1], row, spec));
         }
 
         // 行上原有数量（负的退货全数）→ −qty；金额、辅数量按 qty / |原数量| 同比例，符号跟原值（金额 2 位、辅数量 6 位）。

@@ -32,6 +32,7 @@ namespace U8Co
             new string[] { IaVoucherReq.DropPath, IaVoucherReq.DropTestOnly, "\"pz_id\":\"2026IA0000000000001\"" },
             new string[] { IaEstimateReq.Path, IaEstimateReq.TestOnly, "\"lines\":[{\"inbound_line\":1,\"unit_cost\":1}]" },
             new string[] { "/u8co/v1/vouchers/create", StockOpening.TestOnlyText, "\"type\":\"stock_opening\"" },
+            new string[] { "/u8co/v1/vouchers/update", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1,\"head\":{\"cmemo\":\"x\"}" },
             new string[] { "/u8co/v1/vouchers/delete", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1" },
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1,\"action\":\"verify\"" },
             new string[]

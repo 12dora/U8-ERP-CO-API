@@ -800,19 +800,34 @@
   },
   {
    "block": [],
-   "deletable": false,
+   "deletable": true,
    "key": "cExpCode",
    "name": "expense_item",
    "name_col": "cExpName",
    "need_template": false,
    "private": [],
-   "read_only": true,
-   "root": "",
-   "rs_file": "",
+   "read_only": false,
+   "root": "expenseitem",
+   "rs_file": "ExpenseItemXmlRs.xml",
    "table": "ExpenseItem",
-   "tags": null,
-   "updatable": false,
-   "writable": []
+   "tags": [
+    "code",
+    "name",
+    "memo",
+    "cexpccode",
+    "iexptaxrate",
+    "iexpprofititem",
+    "ccode"
+   ],
+   "updatable": true,
+   "writable": [
+    "name",
+    "memo",
+    "cexpccode",
+    "iexptaxrate",
+    "iexpprofititem",
+    "ccode"
+   ]
   },
   {
    "block": [],
@@ -844,7 +859,15 @@
     "location",
     "keeper",
     "impairment",
-    "currency"
+    "currency",
+    "series_num",
+    "commodity_code",
+    "vendor_code",
+    "pur_date",
+    "build_area",
+    "build_num",
+    "machin_num",
+    "machin_w"
    ],
    "updatable": true,
    "writable": [
@@ -865,7 +888,15 @@
     "location",
     "keeper",
     "impairment",
-    "currency"
+    "currency",
+    "series_num",
+    "commodity_code",
+    "vendor_code",
+    "pur_date",
+    "build_area",
+    "build_num",
+    "machin_num",
+    "machin_w"
    ]
   },
   {
@@ -2643,6 +2674,7 @@
   "arap/transfer": "rollback",
   "arap/voucher": "validate",
   "arap/voucher/delete": "rollback",
+  "arap/voucher/redo": "validate",
   "arap/writeoff": "rollback",
   "arap/writeoff/auto": "plan",
   "arap/writeoff/cancel": "rollback",
@@ -2719,8 +2751,10 @@
   "openings/arap": "rollback",
   "openings/post": "rollback",
   "periods/close": "rollback",
+  "transactions": "rollback",
   "vouchers/change": {
    "*": "refuse",
+   "arrival": "rollback",
    "dispatch": "rollback",
    "purchase_order": "rollback",
    "sale_order": "rollback"
@@ -2998,7 +3032,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -3042,7 +3076,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -3131,7 +3165,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -3166,6 +3200,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "generate": {
@@ -3182,7 +3217,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": true,
@@ -3265,7 +3300,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -3312,7 +3347,15 @@
        "exact": [
         "cbatch",
         "cmemo",
-        "cwhcode"
+        "cwhcode",
+        "idiscount",
+        "iquotedprice",
+        "isum",
+        "itaxrate",
+        "itaxunitprice",
+        "iunitprice",
+        "kl",
+        "kl2"
        ],
        "spans": [
         {
@@ -3332,7 +3375,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -3348,10 +3391,12 @@
       "exact": [
        "cdepcode",
        "cdlcode",
+       "cgatheringplan",
        "cmemo",
        "cpersoncode",
        "cshipaddress",
-       "ddate"
+       "ddate",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -3375,7 +3420,15 @@
        "cbatch",
        "cmemo",
        "cwhcode",
-       "iquantity"
+       "idiscount",
+       "iquantity",
+       "iquotedprice",
+       "isum",
+       "itaxrate",
+       "itaxunitprice",
+       "iunitprice",
+       "kl",
+       "kl2"
       ],
       "spans": [
        {
@@ -3390,7 +3443,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -3531,7 +3584,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -3588,7 +3641,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -3629,7 +3682,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -3651,6 +3704,11 @@
          "from": 1,
          "prefix": "cdefine",
          "to": 16
+        },
+        {
+         "from": 1,
+         "prefix": "chdefine",
+         "to": 99
         }
        ]
       },
@@ -3667,10 +3725,15 @@
          "from": 22,
          "prefix": "cdefine",
          "to": 37
+        },
+        {
+         "from": 1,
+         "prefix": "cbdefine",
+         "to": 99
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -3685,7 +3748,8 @@
      "head": {
       "exact": [
        "cmemo",
-       "ddate"
+       "ddate",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -3702,7 +3766,15 @@
      "lines": {
       "exact": [
        "cmemo",
-       "iquantity"
+       "idiscount",
+       "iquantity",
+       "iquotedprice",
+       "isum",
+       "itaxrate",
+       "itaxunitprice",
+       "iunitprice",
+       "kl",
+       "kl2"
       ],
       "spans": [
        {
@@ -3712,7 +3784,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -3747,6 +3819,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "generate": {
@@ -3765,7 +3838,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": true,
@@ -3850,7 +3923,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -3898,7 +3971,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -3941,7 +4014,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -3984,7 +4057,7 @@
         }
        ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -3999,9 +4072,11 @@
      "head": {
       "exact": [
        "cdepcode",
+       "cgatheringplan",
        "cmemo",
        "cpersoncode",
-       "ddate"
+       "ddate",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -4019,7 +4094,15 @@
       "exact": [
        "cmemo",
        "cwhcode",
-       "iquantity"
+       "idiscount",
+       "iquantity",
+       "iquotedprice",
+       "isum",
+       "itaxrate",
+       "itaxunitprice",
+       "iunitprice",
+       "kl",
+       "kl2"
       ],
       "spans": [
        {
@@ -4029,7 +4112,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -4200,6 +4283,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "update": "rollback",
@@ -4213,7 +4297,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": false,
@@ -4308,7 +4392,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -4393,7 +4477,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -4518,7 +4602,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -4583,7 +4667,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -4688,7 +4772,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -4717,12 +4801,15 @@
       ],
       "lines": {
        "exact": [
+        "ioricost",
+        "ioritaxcost",
+        "itaxrate",
         "quantity",
         "source_line_id"
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -4755,7 +4842,10 @@
      "lines": {
       "exact": [
        "cbmemo",
-       "iquantity"
+       "ioricost",
+       "ioritaxcost",
+       "iquantity",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -4765,7 +4855,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -4863,12 +4953,15 @@
       ],
       "lines": {
        "exact": [
+        "ioricost",
+        "ioritaxcost",
+        "itaxrate",
         "quantity",
         "source_line_id"
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -4902,7 +4995,10 @@
      "lines": {
       "exact": [
        "cbmemo",
-       "ipbvquantity"
+       "ioricost",
+       "ioritaxcost",
+       "ipbvquantity",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -4912,7 +5008,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -4947,6 +5043,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "generate": {
@@ -4964,7 +5061,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": true,
@@ -5018,7 +5115,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -5052,7 +5149,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -5083,7 +5180,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -5116,7 +5213,10 @@
      "lines": {
       "exact": [
        "cbmemo",
-       "iquantity"
+       "ioricost",
+       "ioritaxcost",
+       "iquantity",
+       "itaxrate"
       ],
       "spans": [
        {
@@ -5126,7 +5226,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -5228,7 +5328,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -5271,7 +5371,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -5390,7 +5490,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -5447,7 +5547,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -5686,6 +5786,7 @@
        "iinvexchrate",
        "imassdate",
        "inum",
+       "ioricost",
        "ioritaxcost",
        "iprice",
        "iquantity",
@@ -5706,7 +5807,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -5748,12 +5849,16 @@
         "cbmemo",
         "cposition",
         "cwhcode",
+        "ioricost",
+        "ioritaxcost",
+        "itaxrate",
+        "iunitcost",
         "quantity",
         "source_line_id"
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -5791,12 +5896,16 @@
         "cbmemo",
         "cposition",
         "cwhcode",
+        "ioricost",
+        "ioritaxcost",
+        "itaxrate",
+        "iunitcost",
         "quantity",
         "source_line_id"
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -5836,12 +5945,16 @@
         "cbmemo",
         "cposition",
         "cwhcode",
+        "ioricost",
+        "ioritaxcost",
+        "itaxrate",
+        "iunitcost",
         "quantity",
         "source_line_id"
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -5929,7 +6042,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -5979,6 +6092,7 @@
        "iinvexchrate",
        "imassdate",
        "inum",
+       "ioricost",
        "ioritaxcost",
        "iprice",
        "iquantity",
@@ -5998,7 +6112,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -6125,7 +6239,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -6187,7 +6301,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -6314,7 +6428,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -6376,7 +6490,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -6413,6 +6527,7 @@
    "dry_run": {
     "create": "validate",
     "delete": "rollback",
+    "update": "rollback",
     "verify": "rollback"
    },
    "family": "st",
@@ -6428,7 +6543,7 @@
     "delete": true,
     "generate": false,
     "lock": false,
-    "update": false,
+    "update": true,
     "verify": true,
     "workflow": false,
     "writeoff": false,
@@ -6502,7 +6617,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -6510,7 +6625,68 @@
      }
     },
     "generate": {},
-    "update": null
+    "update": {
+     "head": {
+      "exact": [
+       "cdepcode",
+       "cmemo",
+       "cpersoncode",
+       "crdcode",
+       "cvencode",
+       "cwhcode",
+       "ddate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cinvcode",
+       "citem_class",
+       "citemcode",
+       "cmassunit",
+       "cposition",
+       "cwhcode",
+       "dmadedate",
+       "dvdate",
+       "iinvexchrate",
+       "imassdate",
+       "inum",
+       "iprice",
+       "iquantity",
+       "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
    }
   },
   {
@@ -6755,7 +6931,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -6867,7 +7043,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -6913,7 +7089,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -6958,7 +7134,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -6975,7 +7151,12 @@
     "update": {
      "head": {
       "exact": [
-       "cmemo"
+       "cdepcode",
+       "cmemo",
+       "cpersoncode",
+       "crdcode",
+       "cwhcode",
+       "ddate"
       ],
       "spans": [
        {
@@ -6991,18 +7172,35 @@
      ],
      "lines": {
       "exact": [
+       "cassunit",
+       "cbatch",
        "cbmemo",
-       "iquantity"
+       "cinvcode",
+       "cmassunit",
+       "cposition",
+       "dmadedate",
+       "dvdate",
+       "iinvexchrate",
+       "imassdate",
+       "inum",
+       "iprice",
+       "iquantity",
+       "iunitcost"
       ],
       "spans": [
        {
         "from": 22,
         "prefix": "cdefine",
         "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -7136,7 +7334,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -7152,7 +7350,24 @@
     },
     "generate": {
      "dispatch": {
-      "head": null,
+      "head": {
+       "exact": [
+        "cmemo",
+        "ddate"
+       ],
+       "spans": [
+        {
+         "from": 1,
+         "prefix": "cdefine",
+         "to": 16
+        },
+        {
+         "from": 1,
+         "prefix": "chdefine",
+         "to": 99
+        }
+       ]
+      },
       "line_control": [
        "source_line_id",
        "quantity"
@@ -7162,9 +7377,15 @@
         "cbatch",
         "cposition"
        ],
-       "spans": []
+       "spans": [
+        {
+         "from": 1,
+         "prefix": "cbdefine",
+         "to": 99
+        }
+       ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -7172,7 +7393,24 @@
       }
      },
      "sale_return": {
-      "head": null,
+      "head": {
+       "exact": [
+        "cmemo",
+        "ddate"
+       ],
+       "spans": [
+        {
+         "from": 1,
+         "prefix": "cdefine",
+         "to": 16
+        },
+        {
+         "from": 1,
+         "prefix": "chdefine",
+         "to": 99
+        }
+       ]
+      },
       "line_control": [
        "source_line_id",
        "quantity"
@@ -7182,9 +7420,15 @@
         "cbatch",
         "cposition"
        ],
-       "spans": []
+       "spans": [
+        {
+         "from": 1,
+         "prefix": "cbdefine",
+         "to": 99
+        }
+       ]
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 0,
       "required": {
        "head": [],
@@ -7202,6 +7446,7 @@
        "cpersoncode",
        "crdcode",
        "cstcode",
+       "cwhcode",
        "ddate"
       ],
       "spans": [
@@ -7248,10 +7493,15 @@
         "from": 1,
         "prefix": "cfree",
         "to": 10
+       },
+       {
+        "from": 1,
+        "prefix": "cbdefine",
+        "to": 99
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -7376,7 +7626,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -7418,7 +7668,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -7475,7 +7725,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -7594,7 +7844,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -7653,7 +7903,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -7772,7 +8022,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -7831,7 +8081,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -7950,7 +8200,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -8009,7 +8259,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -8045,6 +8295,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "update": "rollback",
@@ -8058,7 +8309,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": false,
@@ -8129,7 +8380,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -8190,7 +8441,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -8227,7 +8478,8 @@
    ],
    "dry_run": {
     "create": "rollback",
-    "delete": "rollback"
+    "delete": "rollback",
+    "update": "rollback"
    },
    "family": "st",
    "name": "stock_check",
@@ -8242,7 +8494,7 @@
     "delete": true,
     "generate": false,
     "lock": false,
-    "update": false,
+    "update": true,
     "verify": false,
     "workflow": false,
     "writeoff": false,
@@ -8308,7 +8560,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -8321,7 +8573,60 @@
      }
     },
     "generate": {},
-    "update": null
+    "update": {
+     "head": {
+      "exact": [
+       "ccvmemo",
+       "cdepcode",
+       "cirdcode",
+       "cordcode",
+       "cpersoncode",
+       "cwhcode",
+       "dacdate",
+       "dcvdate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbmemo",
+       "ccvbatch",
+       "ccvreason",
+       "cinvcode",
+       "icvcquantity",
+       "icvquantity"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
    }
   },
   {
@@ -8350,6 +8655,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "rollback",
     "delete": "rollback",
     "generate": {
@@ -8366,7 +8672,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": true,
@@ -8436,7 +8742,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -8478,7 +8784,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -8533,7 +8839,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -8649,7 +8955,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -8708,7 +9014,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -8915,7 +9221,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [
@@ -9066,7 +9372,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -9110,7 +9416,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -9217,7 +9523,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -9329,7 +9635,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -9772,7 +10078,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -9818,7 +10124,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -9932,7 +10238,7 @@
        ],
        "spans": []
       },
-      "lines_max": 200,
+      "lines_max": 500,
       "lines_min": 1,
       "required": {
        "head": [],
@@ -9978,7 +10284,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -10082,7 +10388,7 @@
       ],
       "spans": []
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [],
@@ -10357,20 +10663,28 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
        "dvouchdate",
-       "iexchrate"
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -10383,14 +10697,24 @@
      "line_control": [],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -10401,7 +10725,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -10416,17 +10740,28 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
-       "dvouchdate"
+       "dvouchdate",
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -10442,14 +10777,24 @@
      ],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -10460,7 +10805,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -10540,20 +10885,28 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
        "dvouchdate",
-       "iexchrate"
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -10566,14 +10919,24 @@
      "line_control": [],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -10584,7 +10947,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -10599,17 +10962,28 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
-       "dvouchdate"
+       "dvouchdate",
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -10625,14 +10999,24 @@
      ],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -10643,7 +11027,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -10723,17 +11107,26 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
+       "cgatheringplan",
        "citem_class",
        "citemcode",
        "corderno",
        "cpaycode",
        "cperson",
+       "cvouchid1",
+       "dcreditstart",
+       "dgatheringdate",
        "dvouchdate",
+       "iamount_s",
+       "icreditperiod",
        "iexchrate"
       ],
       "spans": [
@@ -10750,6 +11143,7 @@
        "ccode",
        "cdeptcode",
        "cdigest",
+       "cexch_name",
        "citem_class",
        "citemcode",
        "cperson",
@@ -10757,6 +11151,8 @@
        "iamount_f",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iexchrate",
        "itaxrate"
       ],
       "spans": [
@@ -10767,7 +11163,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -10781,15 +11177,27 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
+       "cgatheringplan",
        "citem_class",
        "citemcode",
        "corderno",
        "cpaycode",
        "cperson",
-       "dvouchdate"
+       "cvouchid1",
+       "dcreditstart",
+       "dgatheringdate",
+       "dvouchdate",
+       "iamount_s",
+       "icreditperiod",
+       "iexchrate"
       ],
       "spans": [
        {
@@ -10808,6 +11216,7 @@
        "ccode",
        "cdeptcode",
        "cdigest",
+       "cexch_name",
        "citem_class",
        "citemcode",
        "cperson",
@@ -10815,6 +11224,8 @@
        "iamount_f",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iexchrate",
        "itaxrate"
       ],
       "spans": [
@@ -10825,7 +11236,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -10905,17 +11316,26 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
+       "cgatheringplan",
        "citem_class",
        "citemcode",
        "corderno",
        "cpaycode",
        "cperson",
+       "cvouchid1",
+       "dcreditstart",
+       "dgatheringdate",
        "dvouchdate",
+       "iamount_s",
+       "icreditperiod",
        "iexchrate"
       ],
       "spans": [
@@ -10932,6 +11352,7 @@
        "ccode",
        "cdeptcode",
        "cdigest",
+       "cexch_name",
        "citem_class",
        "citemcode",
        "cperson",
@@ -10939,6 +11360,8 @@
        "iamount_f",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iexchrate",
        "itaxrate"
       ],
       "spans": [
@@ -10949,7 +11372,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -10963,15 +11386,27 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
+       "cgatheringplan",
        "citem_class",
        "citemcode",
        "corderno",
        "cpaycode",
        "cperson",
-       "dvouchdate"
+       "cvouchid1",
+       "dcreditstart",
+       "dgatheringdate",
+       "dvouchdate",
+       "iamount_s",
+       "icreditperiod",
+       "iexchrate"
       ],
       "spans": [
        {
@@ -10990,6 +11425,7 @@
        "ccode",
        "cdeptcode",
        "cdigest",
+       "cexch_name",
        "citem_class",
        "citemcode",
        "cperson",
@@ -10997,6 +11433,8 @@
        "iamount_f",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iexchrate",
        "itaxrate"
       ],
       "spans": [
@@ -11007,7 +11445,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -11065,9 +11503,9 @@
     "update": true,
     "verify": true,
     "workflow": false,
-    "writeoff": false,
-    "writeoff_auto": false,
-    "writeoff_cancel": false
+    "writeoff": true,
+    "writeoff_auto": true,
+    "writeoff_cancel": true
    },
    "sources": [],
    "sub_id": "AP",
@@ -11087,20 +11525,28 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
        "dvouchdate",
-       "iexchrate"
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -11113,14 +11559,24 @@
      "line_control": [],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -11131,7 +11587,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -11146,17 +11602,28 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
-       "dvouchdate"
+       "dvouchdate",
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -11172,14 +11639,24 @@
      ],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -11190,7 +11667,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -11248,9 +11725,9 @@
     "update": true,
     "verify": true,
     "workflow": false,
-    "writeoff": false,
-    "writeoff_auto": false,
-    "writeoff_cancel": false
+    "writeoff": true,
+    "writeoff_auto": true,
+    "writeoff_cancel": true
    },
    "sources": [],
    "sub_id": "AR",
@@ -11270,20 +11747,28 @@
     "create": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
        "cdwcode",
        "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
        "dvouchdate",
-       "iexchrate"
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -11296,14 +11781,24 @@
      "line_control": [],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -11314,7 +11809,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 1,
      "required": {
       "head": [
@@ -11329,17 +11824,28 @@
     "update": {
      "head": {
       "exact": [
+       "cagentcuscode",
        "cbank",
        "cbankaccount",
        "ccode",
+       "ccontractid",
+       "ccontracttype",
        "cdeptcode",
        "cdigest",
+       "cdwcode",
+       "cexch_name",
        "citem_class",
        "citemcode",
+       "cnatbank",
+       "cnatbankaccount",
        "corderno",
        "cperson",
+       "creservedeptcode",
        "csscode",
-       "dvouchdate"
+       "dvouchdate",
+       "iamount_s",
+       "iexchrate",
+       "sdlcode"
       ],
       "spans": [
        {
@@ -11355,14 +11861,24 @@
      ],
      "lines": {
       "exact": [
+       "cconid",
+       "ccontype",
+       "ccusven",
        "cdepcode",
+       "cdlcode",
+       "cebordercode",
+       "cexecid",
        "ckm",
        "cmemo",
+       "corderid",
        "cpersoncode",
+       "cstagecode",
        "cxm",
        "cxmclass",
        "iamt",
        "iamt_f",
+       "iamt_s",
+       "iordertype",
        "itype"
       ],
       "spans": [
@@ -11373,7 +11889,7 @@
        }
       ]
      },
-     "lines_max": 200,
+     "lines_max": 500,
      "lines_min": 0,
      "required": {
       "head": [],
@@ -11433,7 +11949,7 @@
   "transfer",
   "transfer_request"
  ],
- "revision": "8bf8e06f82adaacdb6744e75c96a78aefa7cd602770c00cc33120908629ff7a2",
+ "revision": "c0fcd90de656d61fdce7b2f1941ba1f52de696fcc731889293405a1eee6c5480",
  "routes": [
   {
    "keys": [
@@ -11634,6 +12150,7 @@
     "sign",
     "voucher_date",
     "digest",
+    "no",
     "cash_items",
     "income_accounts",
     "line_digests",
@@ -11654,7 +12171,9 @@
     "password_enc",
     "date",
     "flag",
-    "pz_id"
+    "pz_id",
+    "type",
+    "with_arap_unverify"
    ],
    "optional": [
     "idempotency_key",
@@ -11662,6 +12181,30 @@
     "dry_run"
    ],
    "path": "/u8co/v1/arap/voucher/delete"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
+    "flag",
+    "type",
+    "pz_id",
+    "digest",
+    "income_accounts",
+    "line_digests",
+    "expect",
+    "repair",
+    "rebuild"
+   ],
+   "optional": [
+    "idempotency_key",
+    "caller",
+    "dry_run"
+   ],
+   "path": "/u8co/v1/arap/voucher/redo"
   },
   {
    "keys": [
@@ -12100,7 +12643,8 @@
     "period",
     "voucher_date",
     "tran_id",
-    "exclude_existing"
+    "exclude_existing",
+    "allow_repeat"
    ],
    "optional": [
     "idempotency_key",
@@ -12122,7 +12666,8 @@
     "by_person",
     "sign",
     "no",
-    "confirm_unposted"
+    "confirm_unposted",
+    "allow_repeat"
    ],
    "optional": [
     "idempotency_key",
@@ -12141,7 +12686,8 @@
     "fiscal_year",
     "period",
     "voucher_date",
-    "exclude_existing"
+    "exclude_existing",
+    "allow_repeat"
    ],
    "optional": [
     "idempotency_key",
@@ -12337,7 +12883,9 @@
     "sign",
     "no",
     "fiscal_year",
-    "voucher_date"
+    "voucher_date",
+    "allow_repeat",
+    "entries"
    ],
    "optional": [
     "idempotency_key",
@@ -12604,6 +13152,20 @@
     "year",
     "operator",
     "password_enc",
+    "date",
+    "route",
+    "idempotency_key",
+    "caller"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/idempotency/status"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
     "date"
    ],
    "optional": [],
@@ -12624,6 +13186,21 @@
    ],
    "optional": [],
    "path": "/u8co/v1/meta/fields"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
+    "route",
+    "date_from",
+    "date_to",
+    "exclude_ids"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/meta/parity_profile"
   },
   {
    "keys": [
@@ -14049,6 +14626,22 @@
     "operator",
     "password_enc",
     "date",
+    "steps"
+   ],
+   "optional": [
+    "idempotency_key",
+    "caller",
+    "dry_run"
+   ],
+   "path": "/u8co/v1/transactions"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
     "type",
     "id"
    ],
@@ -14241,6 +14834,19 @@
     "password_enc",
     "date",
     "type",
+    "ids"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/vouchers/parity"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
+    "type",
     "id",
     "line_id"
    ],
@@ -14328,7 +14934,10 @@
     "type",
     "id",
     "head",
-    "lines"
+    "lines",
+    "dispatch",
+    "reverify",
+    "unverify"
    ],
    "optional": [
     "idempotency_key",
@@ -14590,6 +15199,11 @@
   },
   {
    "kind": "stock_opening",
+   "route": "vouchers/update",
+   "text": "期初结存单只对配置为测试账套的账套开放"
+  },
+  {
+   "kind": "stock_opening",
    "route": "vouchers/delete",
    "text": "期初结存单只对配置为测试账套的账套开放"
   },
@@ -14702,6 +15316,16 @@
    "kind": "gl",
    "route": "gl/options",
    "text": "总账选项修改只对配置为测试账套的账套开放"
+  },
+  {
+   "kind": "compose",
+   "route": "compose/probe",
+   "text": "组合事务探针步骤 compose/probe 只对配置为测试账套的账套开放"
+  },
+  {
+   "kind": "compose",
+   "route": "compose/fail",
+   "text": "组合事务失败测试步骤 compose/fail 只对配置为测试账套的账套开放"
   }
  ],
  "version": "1"

@@ -24,10 +24,10 @@ namespace U8Co
         // 把发票行按金额分到收入行上，认得出的（每种分法都落在同一科目）记进 Map：同一存货对项目是该存货的收入行（ByAmounts），
         // 存货对不上的对没对上存货的收入行（Fill）。
         // 一组可互换的行有一行认不出就整组认不出（配对只在组内）；整组落在几个科目上记进 Pooled。
-        static void Assign(List<RedoLine> lines, List<RedoRow> rows, RedoCurrent into)
+        static void Assign(List<RedoLine> lines, List<RedoRow> rows, RedoCurrent into, bool debitSide)
         {
             decimal[] amounts = lines.ConvertAll<decimal>(delegate(RedoLine l) { return l.Amount; }).ToArray();
-            decimal[] totals = rows.ConvertAll<decimal>(delegate(RedoRow r) { return r.Credit; }).ToArray();
+            decimal[] totals = rows.ConvertAll<decimal>(delegate(RedoRow r) { return debitSide ? r.Debit : r.Credit; }).ToArray();
             string[] accounts = rows.ConvertAll<string>(delegate(RedoRow r) { return r.Account; }).ToArray();
             int[] classes = Classes(lines);
             string[] found = Solve(amounts, classes, totals, accounts);
@@ -101,13 +101,13 @@ namespace U8Co
         // 存货对不上的发票行（科目不核算存货）按金额分到该发票没对上存货的收入行上：这些收入行都不带项目时才分
         // （带了别的存货的行不是这些发票行的），要正好分满；这些收入行里还装着按存货对上的发票行的金额（拆到不核算存货的科目上）
         // 时分不满，认不出。
-        static void Fill(List<RedoLine> loose, List<RedoRow> rest, RedoCurrent found)
+        static void Fill(List<RedoLine> loose, List<RedoRow> rest, RedoCurrent found, bool debitSide)
         {
             if (rest.Count == 0 || rest.Exists(delegate(RedoRow r) { return r.Item.Length > 0; }))
             {
                 return;
             }
-            Assign(loose, rest, found);
+            Assign(loose, rest, found, debitSide);
         }
 
         // 可互换的发票行同一类号：金额、数量都相同。

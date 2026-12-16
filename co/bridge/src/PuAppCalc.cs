@@ -121,7 +121,7 @@ namespace U8Co
             }
         }
 
-        static bool Touched(Dictionary<string, string> caller)
+        internal static bool Touched(Dictionary<string, string> caller)
         {
             return caller.ContainsKey("fquantity") || caller.ContainsKey("ioricost")
                 || caller.ContainsKey("ioritaxcost") || caller.ContainsKey("ipertaxrate");

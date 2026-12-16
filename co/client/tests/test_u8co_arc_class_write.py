@@ -19,6 +19,7 @@ _CODES = {
     "purchase_type": "ZZ",
     "sale_type": "ZZ",
     "district_class": "ZZ",
+    "expense_item": "ZZ01",
     "aa_bank": "ZZ001",
 }
 _NEW = {
@@ -28,6 +29,7 @@ _NEW = {
     "purchase_type": {"name": "测试采购"},
     "sale_type": {"name": "测试销售", "rstype_code": "101"},
     "district_class": {"name": "测试地区"},
+    "expense_item": {"name": "测试费用", "cexpccode": "01"},
     "aa_bank": {"name": "测试银行"},
 }
 

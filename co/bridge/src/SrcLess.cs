@@ -8,9 +8,7 @@ namespace U8Co
     // 顺序：字段校验 → 账套选项（打开「必有订单」一类选项时 409，同无来源采购入库 StockPurInPos.RefuseHavePo）→ 调用 U8。
     internal static class SrcLess
     {
-        const string OptSql = "select cValue from AccInformation where cSysID=? and cName=?";
-
-        // Dispatch.CreateOf 的钩子：不是这四类（及的销售出库单）返回 null。
+        // Dispatch.CreateOf 的钩子：不是这四类（及无来源销售出库单）返回 null。
         public static ApiResult TryCreate(WorkContext ctx, VoucherKind kind)
         {
             // 无来源销售出库单：StockSaleOut 自己做名单、选项和档案预检，再走其他出库的 StockCo.Create。
@@ -96,16 +94,10 @@ namespace U8Co
             return cut > 0 ? title.Substring(0, cut) : title;
         }
 
-        // 账套选项：1 / true（不分大小写）为真；没有这一项时用 missing。
+        // 账套选项：委托唯一属主 AccOption.Bool（cValue 为空回退 cDefault，缺省取 missing）。
         internal static bool IsOn(object conn, string sys, string name, bool missing)
         {
-            string value = Rows.Scalar(conn, OptSql, new object[] { sys, name });
-            if (value == null)
-            {
-                return missing;
-            }
-            string text = value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            return AccOption.Bool(conn, sys, name, missing);
         }
     }
 }

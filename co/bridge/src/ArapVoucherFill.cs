@@ -13,7 +13,6 @@ namespace U8Co
     // 指到别的科目的分录不动，留给提交前后的核对（ArapVoucherRedoNorm.Problem 的 AimSql）拒绝。cCode 不写。
     internal static class ArapVoucherFill
     {
-        const string DigestSql = "select cValue from AccInformation where cSysID=? and cName=N'bFillbackDigest'";
         const string ClassSql = "select citem_class as cls from GL_accvouch where iyear=? and iperiod=? and csign=? and ino_id=? and inid=? "
             + "and isnull(citem_id,N'')<>N'' and isnull(citem_class,N'')<>N''";
         const string TableSql = "select f.ctable as t from fitem f where f.citem_class=? and OBJECT_ID(N'dbo.' + f.ctable, N'U') is not null";
@@ -22,26 +21,118 @@ namespace U8Co
         // 选项 bFillbackDigest 是否开着（读不到按关）。
         public static bool Digest(object conn, VoucherDoc doc)
         {
-            return DigestOn(Rows.Scalar(conn, DigestSql, new object[] { doc.Flag }));
+            return DigestByFlag(conn, doc.Flag);
+        }
+
+        public static bool DigestByFlag(object conn, string flag)
+        {
+            return AccOption.Bool(conn, flag, "bFillbackDigest", false);
+        }
+
+        sealed class FillTarget
+        {
+            public string Detail;
+            public GlKey Key;
+            public string PzId;
+            public bool Digest;
         }
 
         // 回写一批明细行（ids 是 Auto_ID，都落在凭证的分录 entry 上）。
         public static void Apply(object conn, VoucherPlan plan, VoucherDoc doc, int entry, List<object> ids, bool digest)
         {
-            object[] at = GlSql.With(GlSql.KeyArgs(plan.Key), new object[] { entry });
-            GlSql.Exec(conn, FillSql(doc.Detail, digest, ids.Count), GlSql.With(GlSql.With(at, new object[] { plan.PzId }), ids.ToArray()));
-            string cls = Rows.Scalar(conn, ClassSql, at);
-            if (cls != null && cls.Trim().Length > 0)
+            FillTarget target = new FillTarget();
+            target.Detail = doc.Detail;
+            target.Key = plan.Key;
+            target.PzId = plan.PzId;
+            target.Digest = digest;
+            ApplyChunk(conn, target, entry, ids);
+        }
+
+        const int SyncPageSize = 1000;
+
+        // 分页读取原始往来明细（只改 cProcStyle=cVouchType，不改处理行；按 Auto_ID 翻页，无行数截断）。
+        internal static string SyncPageSql(string detail)
+        {
+            return "select top " + SyncPageSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " convert(varchar(20), Auto_ID) as aid, convert(varchar(12), ino_id) as ino from " + detail
+                + " where cPZid=? and cProcStyle=cVouchType and isnull(ino_id,0)>0 and Auto_ID>convert(bigint, ?) order by Auto_ID";
+        }
+
+        // 总账修改 AR / AP 来源凭证后（gl/vouchers/update），按原往来明细的 ino_id 同步回写项目与摘要（同 U8 客户端 bFillbackDigest）。
+        public static void SyncByPzId(object conn, string flag, GlKey key, string pzId)
+        {
+            string side = (flag ?? "").ToUpperInvariant();
+            if ((side != "AR" && side != "AP") || string.IsNullOrEmpty(pzId))
             {
-                Names(conn, doc.Detail, cls.Trim(), at, ids);
+                return;
+            }
+            FillTarget target = new FillTarget();
+            target.Detail = WriteoffSql.Detail(side);
+            target.Key = key;
+            target.PzId = pzId;
+            string sql = SyncPageSql(target.Detail);
+            string after = "0";
+            bool digestLoaded = false;
+            while (true)
+            {
+                List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { pzId, after }, SyncPageSize);
+                if (rows.Count == 0)
+                {
+                    return;
+                }
+                if (!digestLoaded)
+                {
+                    target.Digest = DigestByFlag(conn, side);
+                    digestLoaded = true;
+                }
+                SyncRows(conn, target, rows);
+                after = CoRows.Col(rows[rows.Count - 1], "aid");
+                if (rows.Count < SyncPageSize || string.IsNullOrEmpty(after))
+                {
+                    return;
+                }
             }
         }
 
-        // 选项值是否为开（AccInformation 布尔值存 1 / 0，也认 true / false）；没有这一行或关着都不回写摘要。
+        static void SyncRows(object conn, FillTarget target, List<Dictionary<string, object>> rows)
+        {
+            Dictionary<int, List<object>> groups = new Dictionary<int, List<object>>();
+            foreach (Dictionary<string, object> row in rows)
+            {
+                int entry = CoRows.AsId(CoRows.Col(row, "ino"));
+                List<object> ids;
+                if (!groups.TryGetValue(entry, out ids))
+                {
+                    ids = new List<object>();
+                    groups[entry] = ids;
+                }
+                ids.Add(CoRows.Col(row, "aid"));
+            }
+            foreach (KeyValuePair<int, List<object>> pair in groups)
+            {
+                for (int start = 0; start < pair.Value.Count; start += 200)
+                {
+                    List<object> chunk = pair.Value.GetRange(start, Math.Min(200, pair.Value.Count - start));
+                    ApplyChunk(conn, target, pair.Key, chunk);
+                }
+            }
+        }
+
+        static void ApplyChunk(object conn, FillTarget target, int entry, List<object> ids)
+        {
+            object[] at = GlSql.With(GlSql.KeyArgs(target.Key), new object[] { entry });
+            GlSql.Exec(conn, FillSql(target.Detail, target.Digest, ids.Count), GlSql.With(GlSql.With(at, new object[] { target.PzId }), ids.ToArray()));
+            string cls = Rows.Scalar(conn, ClassSql, at);
+            if (cls != null && cls.Trim().Length > 0)
+            {
+                Names(conn, target.Detail, cls.Trim(), at, ids);
+            }
+        }
+
+        // 选项值是否为开（委托唯一属主 AccOption.ParseBool）；没有这一行或关着都不回写摘要。
         internal static bool DigestOn(string value)
         {
-            string text = value == null ? "" : value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            return AccOption.ParseBool(value, false);
         }
 
         // 明细行（Auto_ID 在列表里）对到凭证上的分录 g.inid = 本批的分录号，且科目相同。

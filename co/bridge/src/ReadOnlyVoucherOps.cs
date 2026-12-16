@@ -51,8 +51,8 @@ namespace U8Co
             Make(VoucherTaxFix.Op, new string[] { VoucherTaxFix.Kind }, new string[] { VoucherTaxFix.Op }, true, null),
             // 新增销售订单；其他出库单（无来源，来源库存；新单未审核）。
             Make("create", new string[] { SaleOrder, OtherOut }, new string[] { "create" }, false, null),
-            // 修改未审核的销售订单、发货单（发货单含表头扩展自定义项与 op=add 行；桥另查未审核、无下游、不在审批流）；
-            // 销售出库单（来源发货单的另收表头扩展自定义项 chdefineN；StockEditSrc 另查未审核、未记账、没有开票）。
+            // 修改未审核的销售订单、发货单（发货单含单价 / 税率 / 折扣、表头扩展自定义项与带价 op=add 行；桥另查未审核、无下游、不在审批流）；
+            // 销售出库单（来源发货单的另收表头 / 表体扩展自定义项 chdefineN / cbdefineN，库存选项 bCanModifySaleoutWh 开启时支持换仓 cwhcode；StockEditSrc 另查未审核、未记账、没有开票）。
             Make("update", new string[] { SaleOrder, Dispatch, SaleOut }, new string[] { "update" }, false, null),
             Make("close", new string[] { SaleOrder }, new string[] { "close" }, false, null),
             // 销售发票的 verify 是复核（cChecker），不含应收审核；销售出库单、其他出库单的是库存审核（cHandler，StockCo.Verify）。

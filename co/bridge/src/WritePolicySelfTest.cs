@@ -38,6 +38,7 @@ namespace U8Co
                 CheckFreezeAndWindow();
                 CheckOperators();
                 CheckLimits();
+                CheckArapPostEditCap();
                 CheckReload();
                 CheckMissing();
                 CheckSameLength();
@@ -231,6 +232,46 @@ namespace U8Co
             Code("amount unlimited", noLimit, info, null);
             info.AmountBad = true;
             Code("amount bad unlimited", noLimit, info, null);
+        }
+
+        // 收付款单修改改表头币种、汇率或往来单位后，按 ArapEditPlan 改后合计复核 maxAmount（共用 WritePolicyEval）。
+        static void CheckArapPostEditCap()
+        {
+            WritePolicySnapshot s = Snap();
+            ArapEditPlan fxOver = Plan(5000001m, true, false);
+            BridgeException ex = ArapEdit.CheckAmountCap(s, "801", "ar_receipt", fxOver);
+            Expect("arap fx over", ex != null && ex.Status == 400 && ex.Code == "write_limit" && ex.Message == "金额超过上限");
+            Expect("arap fx detail", ex.Detail != null && (decimal)ex.Detail["max"] == 5000000m && (decimal)ex.Detail["actual"] == 5000001m);
+            Expect("arap fx at max", ArapEdit.CheckAmountCap(s, "801", "ar_receipt", Plan(5000000m, true, false)) == null);
+            Expect("arap fx refund over", ArapEdit.CheckAmountCap(s, "801", "ap_refund", Plan(-5000000.01m, true, false)) != null);
+            Expect("arap dw over", ArapEdit.CheckAmountCap(s, "801", "ap_payment", Plan(6000000m, false, true)) != null);
+            Expect("arap memo only skips", ArapEdit.CheckAmountCap(s, "801", "ar_receipt", Plan(9000000m, false, false)) == null);
+            Expect("arap bill ignored", ArapEdit.CheckAmountCap(s, "801", "ar_bill", Plan(9000000m, true, true)) == null);
+            Expect("arap snap null 503", ArapEdit.CheckAmountCap(null, "801", "ar_receipt", fxOver).Code == "write_policy_unavailable");
+            WritePolicy.ResetForTest();
+            ArapEdit.CheckAmountCap("801", "ar_receipt", fxOver);
+            WritePolicy.Apply(Q(Sample), DateTime.UtcNow);
+            bool threw = false;
+            try
+            {
+                ArapEdit.CheckAmountCap("801", "ar_receipt", fxOver);
+            }
+            catch (BridgeException got)
+            {
+                threw = got.Status == 400 && got.Code == "write_limit";
+            }
+            Expect("arap live cap refuses", threw);
+            WritePolicy.ResetForTest();
+        }
+
+        static ArapEditPlan Plan(decimal sum, bool fxChanged, bool dwChanged)
+        {
+            ArapEditPlan p = new ArapEditPlan();
+            p.Input = new ArapInput();
+            p.Input.Sum = sum;
+            p.FxChanged = fxChanged;
+            p.DwChanged = dwChanged;
+            return p;
         }
 
         // 新内容无效：保留上一份有效快照，状态 invalid；再改成有效内容恢复 ok。

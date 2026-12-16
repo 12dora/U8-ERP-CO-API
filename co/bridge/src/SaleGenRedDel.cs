@@ -4,9 +4,10 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 红字销售发票的复核、弃复、删除。只放行参照退货单生成的红字发票：表头 iDisp=1、没有发货单反指本发票
+    // 红字销售发票的复核、弃复、删除与形态判定。只放行参照退货单生成的红字发票：表头 iDisp=1、没有发货单反指本发票
     // （DispatchList.SBVID，先开票），且每一行都指向退货单（bReturnFlag=1、cVouchType 05）的行。其余红字发票
-    // （先开票、蓝字发货单上的 0 数量红票）400「仅支持蓝字销售发票和参照退货单生成的红字销售发票」；红字发票的修改一律照旧拒绝（SaleEditMoreGate）。
+    // （先开票、蓝字发货单上的 0 数量红票）400「仅支持蓝字销售发票和参照退货单生成的红字销售发票」；
+    // 参照退货单的未复核红字发票支持修改（SaleEditMoreGate），红冲蓝字发票的修改仍拒绝（400）。
     // 删除：VT 1 / 3 读入、每行 editprop=D、CoTrans 里带 UPDLOCK 记退货行 iSettleQuantity 与订单行 iKPQuantity 基准，
     // CO Delete 之后同一事务核对二者按发票数量退回（退货行 +qty 回到 0 方向，订单行 +qty），不符 409 回滚。
     // 红冲蓝字发票生成的红字发票（每一行 iSBVID 都指向蓝字发票行，SaleGenBlueRed）同样放行复核、弃复、删除；
@@ -99,7 +100,7 @@ namespace U8Co
         }
 
         // 返回 true 表示红冲蓝字发票生成的红字发票（每行 iSBVID 指向蓝字发票行）。
-        static bool RequireRedFromReturn(object conn, int id)
+        internal static bool RequireRedFromReturn(object conn, int id)
         {
             Dictionary<string, object> shape = Rows.One(conn, RInvShapeSql, new object[] { id });
             if (shape == null)
@@ -135,7 +136,7 @@ namespace U8Co
         }
 
         // 26 → VT 1，27 → VT 3（未经实测，类型库序号推断）。
-        static int RedVt(string text)
+        internal static int RedVt(string text)
         {
             decimal n;
             if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out n))

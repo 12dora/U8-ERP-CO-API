@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, parse_audit_dir, parse_retention
 from u8co_api.co_ic_map import IcMap, load_ic_map  # 公司间对照
+from u8co_api.co_line_cap import parse_max_lines  # 单据表体行数上限校验
 from u8co_api.co_mgmt_bs_lines import DEFAULT_BS_LINES, BsLines, load_bs_lines  # 经营管理资产负债表行定义
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
 from u8co_api.co_stats_config import StatsConfig, load_stats_config  # 调用统计
@@ -387,6 +388,7 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    parse_max_lines(os.environ.get("U8CO_MAX_LINES", ""))
     zone = _env_str("U8CO_TIMEZONE", DEFAULT_TIMEZONE)
     parse_zone(zone)
     # 没设 U8CO_BRIDGE_LONG_TIMEOUT 时取 1000 与 U8CO_BRIDGE_TIMEOUT 中较大的：已把普通超时调到 1000 以上的部署升级后照常可用。

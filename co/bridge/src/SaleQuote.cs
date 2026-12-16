@@ -5,7 +5,7 @@ namespace U8Co
 {
     // 销售报价单（sale_quote）写入的分派与闸门。Dispatch.Handle 经 DispatchMore 先问这里，返回 null 再走原来的路由表。
     // 新增、修改、删除在 SaleQuoteCo，审核 / 弃审在这里（VerifyVouch，VT 21）；销售订单参照报价单生成
-    // （type=sale_order，source_type=sale_quote）走 SaleGen.OrderFromQuote。关闭不开放（400）。
+    // （type=sale_order，source_type=sale_quote）走 SaleGen.OrderFromQuote。整单关闭 / 打开走 VoucherClose。
     // 功能权限（U8 授权目录 UA_Auth）：录入 SA03000102（修改同录入）、审核 SA03000103、弃审 SA03000111、删除 SA03000108；
     // 销售订单参照报价单 SA03010124。写路由每次现读权限（PermCheck.Require），任何 COM 调用之前。
     internal static class SaleQuote

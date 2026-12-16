@@ -40,6 +40,7 @@ namespace U8Co
             Rejected("fa edit site long", Fields("location", new string('址', 51)), null, "最长 50");
             Rejected("fa edit keeper long", Fields("keeper", new string('人', 21)), null, "最长 20");
             Rejected("fa edit control", Fields("spec", "a\tb"), null, "控制字符");
+            Rejected("fa edit old pur_date", Fields("pur_date", "1700-01-01"), null, "1900-01-01");
             Rejected("fa edit expect field", Fields("name", "x"), Fields("spec", "y"), "不在 fields 里");
             Rejected("fa edit expect name", Fields("name", "x"), Fields("dept", "y"), "不认识的字段");
             Rejected("fa edit expect type", Fields("name", "x"), Fields("name", 5), "字符串");
@@ -84,6 +85,32 @@ namespace U8Co
             Expect("fa edit not landed", !FaCardEditSql.Landed(after, plan));
             after.RemoveAt(1);
             Expect("fa edit rows lost", !FaCardEditSql.Landed(after, plan));
+            CheckNumericReadback();
+        }
+
+        // 浮点列（build_area、machin_w）按数值比较，覆盖超过 6 位有效数字与 >= 1e6 的回读和 expect。
+        static void CheckNumericReadback()
+        {
+            FaEditPlan p = FaCardEditReq.Plan(Parse(
+                Fields("build_area", "1234.5678", "machin_w", "1000000"),
+                Fields("build_area", "1234.50", "machin_w", "0")));
+            p.Versions = 1;
+            List<Dictionary<string, object>> before = new List<Dictionary<string, object>>();
+            Dictionary<string, object> r0 = Row("1", "旧", "");
+            r0["build_area"] = "1234.500000";
+            r0["machin_w"] = "0.000000";
+            before.Add(r0);
+            Dictionary<string, string> cur = FaCardEditSql.Current("00001", before, p);
+            Expect("fa edit num cur", cur["build_area"] == "1234.5" && cur["machin_w"] == "0");
+            FaCardEditSql.CheckExpect(p, cur);
+            List<Dictionary<string, object>> after = new List<Dictionary<string, object>>();
+            Dictionary<string, object> r1 = Row("1", "旧", "");
+            r1["build_area"] = "1234.567800";
+            r1["machin_w"] = "1000000.000000";
+            after.Add(r1);
+            Expect("fa edit num landed", FaCardEditSql.Landed(after, p));
+            r1["build_area"] = "1234.570000";
+            Expect("fa edit num mismatch", !FaCardEditSql.Landed(after, p));
         }
 
         static void CheckWiring()

@@ -73,9 +73,9 @@ namespace U8Co
 
         static List<TrLine> LoadTrLines(object conn, int reqId, object[] lines, bool over)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             HashSet<int> seen = new HashSet<int>();
             List<TrLine> list = new List<TrLine>();
@@ -209,9 +209,9 @@ namespace U8Co
             {
                 CheckTrKeys(head, true);
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

@@ -55,9 +55,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要关闭的明细");
             }
-            if (lineIds != null && lineIds.Length > 200)
+            if (lineIds != null && lineIds.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
         }
 

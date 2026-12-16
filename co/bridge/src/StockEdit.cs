@@ -30,32 +30,34 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
-            if (eight)
+            if (eight && !StockOpening.Handles(kind))
             {
                 RefuseSource(before);
             }
-            PurCheck(ctx, kind, id, before, head, lines);
+            bool redPur = PurCheck(ctx, kind, id, before, head, lines);
             StockCo.Gate(ctx.Conn, kind, before);
             StockSnDel.RefuseEdit(ctx.Conn, kind, id);
-            return Save(ctx, kind, id, head, lines, eight || pur);
+            return Save(ctx, kind, id, head, lines, redPur);
         }
 
-        // 无来源采购入库单：来源、红字、期初、记账、下游，以及请求里的供应商、新增行。
-        static void PurCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before,
+        // 无来源采购入库单：来源、期初、记账、下游，以及请求里的供应商、新增行；返回是否红字。
+        static bool PurCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before,
             Dictionary<string, object> head, object[] lines)
         {
             if (!StockDom.PurType(kind))
             {
-                return;
+                return false;
             }
-            StockPurIn.RefuseEdit(ctx, kind, id, before);
-            StockPurIn.CheckEdit(ctx, head, lines);
+            bool red = StockPurIn.RefuseEdit(ctx, kind, id, before);
+            StockPurIn.CheckEdit(ctx, head, lines, red);
             StockPurInPos.CheckEdit(ctx.Conn, id, head, lines);
+            return red;
         }
 
         static ApiResult Save(WorkContext ctx, VoucherKind kind, int id,
-            Dictionary<string, object> head, object[] lines, bool eight)
+            Dictionary<string, object> head, object[] lines, bool redPur)
         {
+            bool eight = EightLike(kind) || StockDom.PurType(kind);
             object co = null;
             object msg = null;
             StockLoaded loaded = new StockLoaded();
@@ -72,13 +74,30 @@ namespace U8Co
                 }
                 msg = Rows.NewDom();
                 EditJob job = JobOf(ctx.Conn, kind, loaded.Head, loaded.Body, head, lines);
+                job.Id = id;
                 job.Eight = eight;
+                job.RedPur = redPur;
+                job.Today = ctx.Item == null ? "" : (ctx.Item.Date ?? "").Trim();
                 job.Bins = StockPosGuard.BinnedLines(ctx.Conn, kind, id);
                 Apply(job);
+                if (redPur)
+                {
+                    StockGen.CheckRedInDom(ctx.Conn, loaded.Head, loaded.Body);
+                }
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, ctx.Conn, msg), out refs);
-                StockCall.RunCo(ctx, co, "Update", args, refs, null);
+                StockAt at = StockCall.AtFor("Update", args, refs, null);
+                if (redPur)
+                {
+                    at.After = delegate(object conn) { StockCo.RequireRedInTran(conn, ctx.Item, id); };
+                }
+                StockPosVerify.Wrap(at, kind, id, job.Wh, job.PosChanges, job.PosAdds);
+                if (kind.Name == "sale_out")
+                {
+                    SaleOutWhRule.WrapMove(at, ctx.Item, id, job.OldWh, job.Wh, loaded.Body);
+                }
+                StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, kind, id, loaded.Head);
             }
             finally
@@ -109,6 +128,7 @@ namespace U8Co
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
                 List<string> headNames = DomRows.Schema(domH);
+                job.OldWh = eight ? DomRows.Get(heads[0], "cWhCode").Trim() : "";
                 StockPosGuard.RefuseWhChange(job.Bins, heads[0], head);
                 StockDom.SetCell(domH, heads[0], "editprop", "M", headNames);
                 StockDom.WriteAll(domH, heads[0], kind, true, head, headNames);
@@ -121,13 +141,20 @@ namespace U8Co
                 }
                 object seed = rows.Count == 0 ? null : rows[0];
                 OpRun run = OpOf(conn, kind, domB, eight, seed, NextRow(rows));
+                run.Id = job.Id;
                 run.Schema = bodyNames;
                 run.Bins = job.Bins;
+                run.RedPur = job.RedPur;
+                run.Today = job.Today;
+                run.Wh = eight ? DomRows.Get(heads[0], "cWhCode").Trim() : "";
+                job.Wh = run.Wh;
                 StampTv(run, heads);
                 for (int i = 0; i < ops.Count; i++)
                 {
                     ApplyOp(run, ops[i]);
                 }
+                job.PosChanges = run.PosChanges;
+                job.PosAdds = run.PosAdds;
             }
             finally
             {
@@ -138,7 +165,7 @@ namespace U8Co
 
         static void ApplyOp(OpRun run, EditOp op)
         {
-            StockPosGuard.RefuseBinnedEdit(run.Bins, op.Target, LineCol(run.Kind), op.Op, op.Fields);
+            StockPosGuard.RefuseBinnedEdit(run.Kind, run.Bins, op.Target, LineCol(run.Kind), op.Op, op.Fields);
             if (op.Op == "delete")
             {
                 StockDom.SetCell(run.Dom, op.Target, "editprop", "D", run.Schema);
@@ -154,19 +181,95 @@ namespace U8Co
 
         static void UpdateLine(OpRun run, EditOp op)
         {
-            RefuseCode(op.Target, op.Fields);
-            StockPosGuard.RefuseLineChange(op.Target, op.Fields);
-            if (StockDom.PurType(run.Kind))
-            {
-                StockPurIn.CheckChangedLine(run.Conn, DomRows.Get(op.Target, "cInvCode"), op.Fields);
-            }
+            bool swapped = Differs(op.Target, op.Fields, "cinvcode");
+            CheckLineInv(run, op.Target, op.Fields, swapped);
+            StockPosChange posChange = CheckLinePosition(run, op);
             CheckUpdate(op.Fields, run.Eight);
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
             bool changed = AuxChanged(op.Target, op.Fields);
             bool qtyChanged = QtyChanged(op.Target, op.Fields, QtyName(run));
-            ClearAux(run, op.Target, op.Fields, changed);
+            ClearOnChange(run, op.Target, op.Fields, swapped, changed);
             StockDom.WriteAll(run.Dom, op.Target, run.Kind, false, op.Fields, run.Schema);
+            bool redTouch = run.RedPur && (Sent(op.Fields, "iquantity") || StockDom.PurRepriced(op.Fields) || changed);
+            if (redTouch)
+            {
+                AbsQty(run, op.Target);
+            }
             Touch(run, op.Target, op.Fields, changed, qtyChanged);
+            if (redTouch)
+            {
+                StockCo.NegateRow(run.Dom, op.Target, run.Schema);
+            }
+            if (posChange != null)
+            {
+                posChange.Inv = DomRows.Get(op.Target, "cInvCode").Trim();
+                decimal q;
+                if (StockUnits.Dec(DomRows.Get(op.Target, "iQuantity"), out q))
+                {
+                    posChange.Qty = q;
+                }
+            }
+        }
+
+        static void CheckLineInv(OpRun run, object row, Dictionary<string, object> fields, bool swapped)
+        {
+            if (swapped)
+            {
+                StockInvSwap.RefuseOrCheck(run.Conn, run.Kind, run.Today, fields, run.RedPur);
+                return;
+            }
+            if (StockDom.PurType(run.Kind))
+            {
+                StockPurIn.CheckChangedLine(run.Conn, DomRows.Get(row, "cInvCode"), fields);
+            }
+        }
+
+        static void ClearOnChange(OpRun run, object row, Dictionary<string, object> fields, bool swapped, bool changed)
+        {
+            if (swapped)
+            {
+                StockInvSwap.ClearInvCells(run.Dom, row, run.Schema, run.Eight ? "iNum" : "iTVNum");
+                return;
+            }
+            ClearAux(run, row, fields, changed);
+        }
+
+        static void AbsQty(OpRun run, object row)
+        {
+            decimal qty;
+            if (StockUnits.Dec(DomRows.Get(row, "iQuantity"), out qty) && qty < 0m)
+            {
+                StockDom.SetCell(run.Dom, row, "iQuantity", Math.Abs(qty).ToString("0.######", CultureInfo.InvariantCulture), run.Schema);
+            }
+        }
+
+        // 所有库存入出库单据（01/08/09/11/32/34）修改已有行货位时统一先查仓库货位管理、货位存在且末级，
+        // 再查多货位拒绝并登记给 StockPosVerify 做事务内写后回读。
+        static StockPosChange CheckLinePosition(OpRun run, EditOp op)
+        {
+            if (!run.Eight || !StockPurIn.Sent(op.Fields, "cposition"))
+            {
+                return null;
+            }
+            if (run.Wh != null && run.Wh.Length > 0)
+            {
+                if (!run.WhPosChecked)
+                {
+                    run.WhPos = StockPurInPos.WhPos(run.Conn, run.Wh);
+                    run.WhPosChecked = true;
+                }
+                StockPurInPos.CheckLine(run.Conn, run.Wh, run.WhPos, op.Fields, false);
+            }
+            StockPosChange change = StockPosGuard.CheckLinePosChange(run.Conn, run.Kind, run.Id, op.Target, LineCol(run.Kind), op.Fields);
+            if (change != null)
+            {
+                if (run.PosChanges == null)
+                {
+                    run.PosChanges = new List<StockPosChange>();
+                }
+                run.PosChanges.Add(change);
+            }
+            return change;
         }
 
         static void AddLine(OpRun run, EditOp op)
@@ -185,6 +288,11 @@ namespace U8Co
                 ClearAux(run, row, op.Fields, changed);
                 StockDom.WriteAll(run.Dom, row, run.Kind, false, op.Fields, run.Schema);
                 Touch(run, row, op.Fields, changed, false);
+                if (run.RedPur)
+                {
+                    StockCo.NegateRow(run.Dom, row, run.Schema);
+                }
+                RecordPosAdd(run, row);
             }
             finally
             {
@@ -279,14 +387,6 @@ namespace U8Co
                 prev = "";
             }
             return !string.Equals(next, prev.Trim(), StringComparison.OrdinalIgnoreCase);
-        }
-
-        static void RefuseCode(object row, Dictionary<string, object> fields)
-        {
-            if (Differs(row, fields, "cinvcode"))
-            {
-                throw new BridgeException(400, "bad_request", "不能修改存货编码，请删除该行后新增");
-            }
         }
 
         // 调拨新行的单据号取自表头，KeepOnly 会清掉克隆行上的 cTVCode。
@@ -392,89 +492,6 @@ namespace U8Co
             return Sent(fields, qtyName) || changed;
         }
 
-        static void CheckAdd(Dictionary<string, object> fields, bool eight)
-        {
-            if (Text(fields, "cinvcode").Length == 0)
-            {
-                throw new BridgeException(400, "bad_request", "表体行缺少存货");
-            }
-            RequirePositive(fields, eight ? "iquantity" : "itvquantity", true);
-        }
-
-        static void CheckUpdate(Dictionary<string, object> fields, bool eight)
-        {
-            RequirePositive(fields, eight ? "iquantity" : "itvquantity", false);
-        }
-
-        static void RequirePositive(Dictionary<string, object> fields, string name, bool required)
-        {
-            if (!Sent(fields, name))
-            {
-                if (required)
-                {
-                    throw new BridgeException(400, "bad_request", "数量必须大于 0");
-                }
-                return;
-            }
-            decimal qty;
-            if (!StockUnits.Dec(Text(fields, name), out qty) || qty <= 0m)
-            {
-                throw new BridgeException(400, "bad_request", "数量必须大于 0");
-            }
-        }
-
-        static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, object headDom)
-        {
-            string code = "";
-            try
-            {
-                code = LoadedCode(headDom, kind.CodeColumn);
-                return EditMsg.Saved(ctx, kind, id, null, 0);
-            }
-            catch (Exception ex)
-            {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
-            }
-        }
-
-        static string LoadedCode(object dom, string column)
-        {
-            List<object> rows = DomRows.RowsOf(dom);
-            try
-            {
-                if (rows == null || rows.Count == 0 || column == null)
-                {
-                    return "";
-                }
-                return DomRows.Get(rows[0], column).Trim();
-            }
-            finally
-            {
-                Release(rows);
-            }
-        }
-
-        static string Unknown(int id, string code)
-        {
-            string msg = "已保存但未能确定单据标识";
-            string no = code == null ? "" : code.Trim();
-            if (no.Length > 0)
-            {
-                msg = msg + "，单号 " + no;
-            }
-            if (id > 0)
-            {
-                msg = msg + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
-            return msg;
-        }
-
         static EditJob JobOf(object conn, VoucherKind kind, object domH, object domB,
             Dictionary<string, object> head, object[] lines)
         {
@@ -498,31 +515,6 @@ namespace U8Co
             run.Seed = seed;
             run.Next = next;
             return run;
-        }
-
-        sealed class EditJob
-        {
-            public object Conn;
-            public VoucherKind Kind;
-            public object DomH;
-            public object DomB;
-            public Dictionary<string, object> Head;
-            public object[] Lines;
-            public bool Eight;
-            public HashSet<int> Bins;
-        }
-
-        sealed class OpRun
-        {
-            public object Conn;
-            public VoucherKind Kind;
-            public object Dom;
-            public bool Eight;
-            public object Seed;
-            public int Next;
-            public List<string> Schema;
-            public string TvCode;
-            public HashSet<int> Bins;
         }
     }
 }

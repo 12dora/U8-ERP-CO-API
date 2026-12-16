@@ -26,9 +26,55 @@ namespace U8Co
             Dictionary<string, object> body = Body(",\"ids\":[{\"type\":\"ar_receipt\",\"id\":7},{\"type\":\"ar_receipt\",\"id\":3}]}");
             VoucherAsk two = ArapVoucherReq.Parse(body);
             Expect("av merge", two.Merge && two.Id == 7 && two.Ids.Count == 2 && two.Ids[1] == 3);
+            CheckParseMixed(body);
+            CheckKeys(body);
+        }
+
+        static void CheckParseMixed(Dictionary<string, object> body)
+        {
             Expect("av merging", ArapVoucherReq.Merging(body) && !ArapVoucherReq.Merging(Body(",\"id\":5}"))
                 && !ArapVoucherReq.Merging(Body(",\"id\":5,\"ids\":null}")));
-            CheckKeys(body);
+            VoucherAsk mixed = ArapVoucherReq.Parse(Body(",\"ids\":[{\"type\":\"ar_receipt\",\"id\":7},{\"type\":\"ar_bill\",\"id\":3}]}"));
+            Expect("av mixed ok", mixed.Merge && mixed.Refs.Count == 2 && mixed.Refs[1].Kind == "ar_bill");
+            Bad("av top missing", ",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}]}", "type");
+            BadRaw("av mixed income", "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}],\"income_accounts\":{\"1\":\"6001\"}}", "income_accounts");
+            BadRaw("av mixed line digest", "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}],\"line_digests\":{\"1\":\"x\"}}", "line_digests");
+            CheckFcReadback();
+        }
+
+        static void CheckFcReadback()
+        {
+            VoucherPlan plan = new VoucherPlan();
+            GlLine fx = new GlLine();
+            fx.Account = "1122";
+            fx.Debit = 700m;
+            fx.Currency = "美元";
+            fx.Rate = 7m;
+            fx.Fc = 100m;
+            GlLine local = new GlLine();
+            local.Account = "6001";
+            local.Credit = 700m;
+            plan.Draft.Lines.Add(fx);
+            plan.Draft.Lines.Add(local);
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            Dictionary<string, object> r1 = new Dictionary<string, object>();
+            r1["cur"] = "美元";
+            r1["rate"] = "7";
+            r1["md_f"] = "100.00";
+            r1["mc_f"] = "0.00";
+            Dictionary<string, object> r2 = new Dictionary<string, object>();
+            r2["cur"] = "";
+            r2["rate"] = "0";
+            r2["md_f"] = "0.00";
+            r2["mc_f"] = "0.00";
+            rows.Add(r1);
+            rows.Add(r2);
+            Expect("av fc ok", ArapVoucherBack.FcMismatch(plan, rows, null) == null);
+            r1["md_f"] = "99.00";
+            Expect("av fc mismatch", ArapVoucherBack.FcMismatch(plan, rows, null) != null);
+            r1["md_f"] = "100.00";
+            r2["cur"] = "美元";
+            Expect("av fc stray", ArapVoucherBack.FcMismatch(plan, rows, null) != null);
         }
 
         static void CheckKeys(Dictionary<string, object> body)
@@ -52,7 +98,7 @@ namespace U8Co
             Bad("av not list", ",\"ids\":{\"type\":\"ar_receipt\",\"id\":1}}", "ids");
             Bad("av bare id", ",\"ids\":[1,2]}", "ids.0");
             Bad("av extra key", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":1,\"x\":1},{\"type\":\"ar_receipt\",\"id\":2}]}", "ids.0");
-            Bad("av mixed", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}]}", "ids.1.type");
+            Bad("av cross side", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":1},{\"type\":\"ap_bill\",\"id\":2}]}", "ids.1.type");
             Bad("av dup", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":1},{\"type\":\"ar_receipt\",\"id\":1}]}", "ids.1");
             Bad("av bad id", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":0},{\"type\":\"ar_receipt\",\"id\":2}]}", "ids.0.id");
             Bad("av str id", ",\"ids\":[{\"type\":\"ar_receipt\",\"id\":\"1\"},{\"type\":\"ar_receipt\",\"id\":2}]}", "ids.0.id");
@@ -420,9 +466,14 @@ namespace U8Co
 
         static void Bad(string name, string tail, string field)
         {
+            BadRaw(name, Head + tail, field);
+        }
+
+        static void BadRaw(string name, string json, string field)
+        {
             try
             {
-                ArapVoucherReq.Parse(Body(tail));
+                ArapVoucherReq.Parse(Raw(json));
             }
             catch (BridgeException ex)
             {

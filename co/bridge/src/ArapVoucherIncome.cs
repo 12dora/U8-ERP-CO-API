@@ -25,12 +25,22 @@ namespace U8Co
     internal static class ArapVoucherIncome
     {
         public const string Field = "income_accounts";
-        public const int Max = 200;
+        public static int Max { get { return LineCap.MaxLines; } }
         public const int AccountMax = 40;
 
-        // 登录前校验（400）：不给或 JSON null 是空表；必须是对象、最多 Max 项、只收销售发票；键是正整数（表体 AutoID），
+        public static bool Supports(string kind)
+        {
+            return kind == "sale_invoice" || kind == "purchase_invoice" || kind == "ar_bill" || kind == "ap_bill";
+        }
+
+        // 登录前校验（400）：不给或 JSON null 是空表；必须是对象、最多 Max 项、只收发票或应收应付单；键是正整数（表体行主键），
         // 值是不含空白、不超过 40 位的科目编码（首尾空格去掉）。
         public static Dictionary<int, string> Parse(object value, string kind)
+        {
+            return Parse(value, kind, null);
+        }
+
+        public static Dictionary<int, string> Parse(object value, string kind, List<VoucherDocRef> refs)
         {
             Dictionary<int, string> map = new Dictionary<int, string>();
             if (value == null)
@@ -40,11 +50,15 @@ namespace U8Co
             Dictionary<string, object> body = value as Dictionary<string, object>;
             if (body == null)
             {
-                throw BridgeException.BadField(Field, "income_accounts 必须是 {发票表体 AutoID: 科目编码} 对象");
+                throw BridgeException.BadField(Field, "income_accounts 必须是 {表体行主键: 科目编码} 对象");
             }
-            if (kind != "sale_invoice")
+            if (ArapVoucherReq.MixedKinds(refs))
             {
-                throw BridgeException.BadField(Field, "income_accounts 只用于销售发票（type 为 sale_invoice）");
+                throw BridgeException.BadField(Field, "混合类型合并制单不支持 income_accounts（不同单据表的表体行主键可能冲突）");
+            }
+            if (!AnySupports(kind, refs))
+            {
+                throw BridgeException.BadField(Field, "income_accounts 只用于销售发票、采购发票、应收单、应付单");
             }
             if (body.Count > Max)
             {
@@ -56,7 +70,7 @@ namespace U8Co
                 int line = LineId(pair.Key);
                 if (line <= 0)
                 {
-                    throw BridgeException.BadField(at, "income_accounts 的键必须是发票表体行的 AutoID（正整数）");
+                    throw BridgeException.BadField(at, "income_accounts 的键必须是单据表体行的主键（正整数）");
                 }
                 string account = Code(pair.Value as string);
                 if (account == null)
@@ -65,11 +79,27 @@ namespace U8Co
                 }
                 if (map.ContainsKey(line))
                 {
-                    throw BridgeException.BadField(at, "income_accounts 有重复的发票行 " + line.ToString(CultureInfo.InvariantCulture));
+                    throw BridgeException.BadField(at, "income_accounts 有重复的行 " + line.ToString(CultureInfo.InvariantCulture));
                 }
                 map[line] = account;
             }
             return map;
+        }
+
+        static bool AnySupports(string kind, List<VoucherDocRef> refs)
+        {
+            if (refs != null && refs.Count > 0)
+            {
+                foreach (VoucherDocRef one in refs)
+                {
+                    if (Supports(one.Kind))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return Supports(kind);
         }
 
         internal static int LineId(string key)
@@ -123,6 +153,30 @@ namespace U8Co
                 return;
             }
             part.Default = DefaultOf(conn, doc, year, column, keys);
+            part.Account = given;
+            part.Overridden = true;
+        }
+
+        // 应收单 / 应付单的对方分录科目：默认取表体 Ap_Vouchs.cCode，给了 income_accounts 时覆盖。
+        public static void AssignBill(VoucherDoc doc, string defaultCode, VoucherPart part, int rowIndex)
+        {
+            string given = null;
+            int line;
+            if (part.BillLine.Length > 0 && int.TryParse(part.BillLine, NumberStyles.None, CultureInfo.InvariantCulture, out line))
+            {
+                doc.Ask.Income.TryGetValue(line, out given);
+            }
+            if (given == null)
+            {
+                if (defaultCode.Length == 0)
+                {
+                    throw ArapVoucherDoc.Refuse("表体第 " + rowIndex.ToString(CultureInfo.InvariantCulture) + " 行没有科目");
+                }
+                part.Account = defaultCode;
+                part.Default = defaultCode;
+                return;
+            }
+            part.Default = defaultCode;
             part.Account = given;
             part.Overridden = true;
         }

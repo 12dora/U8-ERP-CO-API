@@ -92,6 +92,19 @@ namespace U8Co
             return order;
         }
 
+        static int OrigLineIdOf(object row)
+        {
+            for (int k = 0; k < RetOrigKeys.Length; k++)
+            {
+                int id = CoRows.AsId(DomRows.Get(row, RetOrigKeys[k]));
+                if (id > 0)
+                {
+                    return id;
+                }
+            }
+            return 0;
+        }
+
         static RetLine MatchLine(object row, Dictionary<int, RetLine> want)
         {
             for (int k = 0; k < RetOrigKeys.Length; k++)
@@ -105,22 +118,97 @@ namespace U8Co
             return null;
         }
 
+        // 从来源蓝字发货单的 GetNegaVouchData 红字模板 DOM 中提取指定原发货行并追加到 doms[1]（退货单修改 op=add 用）。
+        internal static int AppendNegaReturnRow(WorkContext ctx, object co, object[] doms, int origDocId, int origLineId)
+        {
+            object[] nega = new object[2];
+            try
+            {
+                nega[0] = Rows.NewDom();
+                nega[1] = Rows.NewDom();
+                NegaDoms(ctx, co, nega, origDocId);
+                object srcRow = FindNegaRow(nega[1], origLineId);
+                if (srcRow == null)
+                {
+                    throw new BridgeException(409, "u8_rejected", "U8 生成的红字发货单缺少请求的发货行");
+                }
+                object dst = DomRows.AddRow(doms[1]);
+                int at = DomRows.RowsOf(doms[1]).Count - 1;
+                DomRows.CopyInto(doms[1], dst, srcRow, "");
+                return at;
+            }
+            finally
+            {
+                ComUtil.Final(nega[1]);
+                ComUtil.Final(nega[0]);
+            }
+        }
+
+        static object FindNegaRow(object negaBody, int origLineId)
+        {
+            List<object> rows = DomRows.RowsOf(negaBody);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (OrigLineIdOf(rows[i]) == origLineId)
+                {
+                    return rows[i];
+                }
+            }
+            return null;
+        }
+
         static void FillReturnLine(RetJob job, object co, object[] doms, RetLine line, int index)
         {
             List<string> schema = DomRows.Schema(doms[1]);
             object row = At(doms[1], index);
+            PrepareReturnRow(job.Ctx, co, doms, row, line.Qty, schema);
+            row = At(doms[1], index);
+            ApplyFields(doms[1], row, line.Fields, false);
+            PinReturnLine(job, doms[1], row, line, index);
+        }
+
+        // 退货行构造的唯一属主（退货单生单与修改 op=add 共用）：清原单累计 / 关联、三列置 0、按数量取负缩放、BodyCheck。
+        internal static void PrepareReturnRow(WorkContext ctx, object co, object[] doms, object row, decimal absQty, List<string> schema)
+        {
             ClearAttrs(doms[1], row, RetLineClear, schema);
             ClearAttrs(doms[1], row, RetSoLink, schema);
             for (int i = 0; i < RetLineZero.Length; i++)
             {
                 DomRows.Set(doms[1], row, RetLineZero[i], "0", schema);
             }
-            ScaleNega(doms[1], row, line.Qty, schema);
-            SaleTaxFlag.Keep(job.Ctx, doms[1], row, schema);
-            ReturnMoney(job.Ctx, co, doms, row);
-            row = At(doms[1], index);
-            ApplyFields(doms[1], row, line.Fields, false);
-            PinReturnLine(job, doms[1], row, line, index);
+            ScaleNega(doms[1], row, absQty, schema);
+            SaleTaxFlag.Keep(ctx, doms[1], row, schema);
+            ReturnMoney(ctx, co, doms, row);
+        }
+
+        internal sealed class RetLinkPin
+        {
+            internal int OrigLineId;
+            internal string OrigCode;
+            internal int SoLine;
+            internal string SoCode;
+            internal string SoRow;
+            internal int RowNo;
+        }
+
+        // 退货行挂原发货行与订单行的唯一属主（退货单生单与修改 op=add 共用）：
+        // icorid = 原 iDLsID、ccorcode = 原单号，挂订单时 isosid / csocode / cordercode / iorderrowno，写行号与 editprop=A。
+        internal static void PinReturnLink(object body, object row, RetLinkPin spec, List<string> schema)
+        {
+            DomRows.Set(body, row, "icorid", Id(spec.OrigLineId), schema);
+            if (!string.IsNullOrEmpty(spec.OrigCode))
+            {
+                DomRows.Set(body, row, "ccorcode", spec.OrigCode, schema);
+            }
+            if (RetLinkSo && spec.SoLine > 0)
+            {
+                DomRows.Set(body, row, "isosid", Id(spec.SoLine), schema);
+                PinSoText(body, row, "csocode", spec.SoCode, schema);
+                PinSoText(body, row, "cordercode", spec.SoCode, schema);
+                PinSoText(body, row, "iorderrowno", spec.SoRow, schema);
+            }
+            DomRows.Set(body, row, "irowno", spec.RowNo.ToString(CultureInfo.InvariantCulture), schema);
+            DomRows.Set(body, row, "editprop", "A", schema);
         }
 
         static void ClearAttrs(object dom, object row, string[] names, List<string> schema)
@@ -131,7 +219,8 @@ namespace U8Co
             }
         }
 
-        // 原行全数（负）→ 本次 −qty：数量写准，辅数量、金额和未签收数同比例（数量 6 位、金额 2 位）。
+        // 原行全数（GetNegaVouchData 为负，原蓝字行则为正）→ 本次 −qty：
+        // ratio = -qty / full（负源为正比例，正源为负比例），金额、件数、未签收数同号转负（数量 6 位、金额 2 位）。
         static void ScaleNega(object body, object row, decimal qty, List<string> schema)
         {
             decimal full = Dec(DomRows.Get(row, "iquantity"));
@@ -141,10 +230,6 @@ namespace U8Co
                 return;
             }
             decimal ratio = -qty / full;
-            if (ratio < 0m)
-            {
-                ratio = -ratio;
-            }
             for (int i = 0; i < RetScaled.Length; i++)
             {
                 decimal value;
@@ -179,27 +264,20 @@ namespace U8Co
             }
         }
 
-        // 实测保存成功的 DOM：icorid = 原 iDLsID、ccorcode = 原单号，挂订单时 isosid、csocode = cordercode = 订单号、
-        // iorderrowno = 订单行号。U8 按 icorid 回写原行 iRetQuantity 与 fretqtywkp / fretqtyykp。
+        // 退货单生单表体挂接：先挂退货申请行，再委托给唯一属主 PinReturnLink。
         static void PinReturnLine(RetJob job, object body, object row, RetLine line, int index)
         {
             List<string> schema = DomRows.Schema(body);
-            DomRows.Set(body, row, "icorid", Id(line.LineId), schema);
-            if (job.DlCode.Length > 0)
-            {
-                DomRows.Set(body, row, "ccorcode", job.DlCode, schema);
-            }
             // K12：参照退货申请单时挂 irtnappid / crtnappcode（SaleGenApplyRet.cs）。
             PinApply(body, row, line, schema);
-            if (Linked(line))
-            {
-                DomRows.Set(body, row, "isosid", Id(line.SoLine), schema);
-                PinSoText(body, row, "csocode", line.SoCode, schema);
-                PinSoText(body, row, "cordercode", line.SoCode, schema);
-                PinSoText(body, row, "iorderrowno", line.SoRow, schema);
-            }
-            DomRows.Set(body, row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture), schema);
-            DomRows.Set(body, row, "editprop", "A", schema);
+            RetLinkPin pin = new RetLinkPin();
+            pin.OrigLineId = line.LineId;
+            pin.OrigCode = job.DlCode;
+            pin.SoLine = line.SoLine;
+            pin.SoCode = line.SoCode;
+            pin.SoRow = line.SoRow;
+            pin.RowNo = index + 1;
+            PinReturnLink(body, row, pin, schema);
         }
 
         static bool Linked(RetLine line)

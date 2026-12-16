@@ -7,18 +7,24 @@
 from __future__ import annotations
 
 import math
+import re
+
+from u8co_api.co_edit_pins import check_dispatch_head_pins, check_line_extra_pins
+from u8co_api.co_sale_pins import _HEAD_DEF, is_extra_define
 
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12
 _TEXT_KEYS = {"cbatch": 60, "cposition": 20}
 _LINE_KEYS = frozenset({"source_line_id", "quantity", *_TEXT_KEYS})
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _keys(row: dict) -> dict[str, object]:
+def _keys(row: dict, index: int) -> dict[str, object]:
+    check_line_extra_pins(row, index)
     found: dict[str, object] = {}
     for key, value in row.items():
         low = key.lower()
-        if low not in _LINE_KEYS:
+        if low not in _LINE_KEYS and not is_extra_define(low, "b"):
             raise ValueError("不能设置字段 " + key)
         if low in found:
             raise ValueError("字段重复 " + key)
@@ -53,13 +59,31 @@ def _text(found: dict[str, object], name: str) -> str:
     return text.lower()
 
 
+def check_sale_out_head(head: dict | None) -> None:
+    """销售出库生单表头白名单：ddate、cmemo、cdefine1–16、chdefine1–99（与桥 StockGenSaleHead 一致）。"""
+    if not head:
+        return
+    check_dispatch_head_pins(head)
+    seen: set[str] = set()
+    for key, value in head.items():
+        low = key.lower()
+        if low in seen:
+            raise ValueError("字段重复 " + key)
+        seen.add(low)
+        if low == "ddate":
+            if type(value) is not str or not _ISO_DATE.fullmatch(value.strip()):
+                raise ValueError("ddate 必须是 yyyy-MM-dd")
+        elif not (low == "cmemo" or _HEAD_DEF.fullmatch(low) or is_extra_define(low, "h")):
+            raise ValueError("不能设置字段 " + key)
+
+
 def check_sale_out(lines: list[dict]) -> None:
-    """1 到 200 行；（source_line_id、cbatch、cposition）不能重复。"""
+    """1 到 VOUCHER_LINES_MAX 行；（source_line_id、cbatch、cposition）不能重复；另收表体扩展自定义项 cbdefine1–99。"""
     if not lines:
         raise ValueError("必须指定明细")
     seen: set[tuple[int, str, str]] = set()
-    for row in lines:
-        found = _keys(row)
+    for index, row in enumerate(lines):
+        found = _keys(row, index)
         key = (_line_id(row), _text(found, "cbatch"), _text(found, "cposition"))
         _quantity(row.get("quantity"))
         if key in seen:

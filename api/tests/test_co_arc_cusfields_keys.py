@@ -232,16 +232,30 @@ def test_many_new_keys_are_forwarded_together() -> None:
 
 
 _BRIDGE_TABLE = Path(__file__).resolve().parents[2] / "co" / "bridge" / "src" / "ArcCusCol.cs"
-_ROW = re.compile(
-    r'ArcCusCol\.(?:Text|Ref)\("([a-z0-9_]+)", "(\w+)"|ArcCusCol\.Of\(ArcCusCol\.K\w+, "([a-z0-9_]+)", "(\w+)"'
-)
+_ROW_TEXT_REF = re.compile(r'ArcCusCol\.(Text|Ref)\("([a-z0-9_]+)",\s*"(\w+)",\s*"[^"]*",\s*(\d+)')
+_ROW_OF = re.compile(r'ArcCusCol\.Of\(ArcCusCol\.(K\w+),\s*"([a-z0-9_]+)",\s*"(\w+)"')
+_BRIDGE_KIND_MAP = {"Text": {"text", "postcode"}, "Ref": {"code"}, "KDate": {"date"}, "KBit": {"bit"}, "KInt": {"int"}, "KNum": {"num"}}
 
 
 def test_key_table_matches_the_bridge_declaration_table() -> None:
-    """API 键表与桥的声明表（ArcCusCol.cs）逐键、逐列一致；自定义项由桥里的循环生成。"""
+    """API 键表与桥的声明表（ArcCusCol.cs）逐键、逐列、逐类型与长度一致；自定义项由桥里的循环生成。"""
     if not _BRIDGE_TABLE.exists():
         pytest.skip("没有桥源码")
     source = _BRIDGE_TABLE.read_text(encoding="utf-8")
-    bridge = {first or third: second or fourth for first, second, third, fourth in _ROW.findall(source)}
-    bridge.update({f"self_define{n}": f"cCusDefine{n}" for n in range(1, 17)})
-    assert bridge == {key: spec.column for key, spec in KEYS.items()}
+    bridge: dict[str, tuple[str, str, int | None]] = {}
+    for kind, key, col, limit in _ROW_TEXT_REF.findall(source):
+        bridge[key] = (col, kind, int(limit))
+    for kind, key, col in _ROW_OF.findall(source):
+        bridge[key] = (col, kind, None)
+    for n in range(1, 17):
+        if n <= 10:
+            bridge[f"self_define{n}"] = (f"cCusDefine{n}", "Text", 20 if n <= 3 else (60 if n <= 6 else 120))
+        else:
+            bridge[f"self_define{n}"] = (f"cCusDefine{n}", "KInt" if n <= 12 else ("KNum" if n <= 14 else "KDate"), None)
+    assert set(bridge) == set(KEYS)
+    for key, (col, bkind, blimit) in bridge.items():
+        spec = KEYS[key]
+        assert spec.column == col, key
+        assert spec.kind in _BRIDGE_KIND_MAP[bkind], (key, spec.kind, bkind)
+        if blimit is not None:
+            assert spec.limit == blimit, (key, spec.limit, blimit)

@@ -185,6 +185,8 @@ class CatalogTagTest(unittest.TestCase):
                 "openings-arap-live-cycle-ap",
                 "stock-opening-live-cycle",
                 "openings-ia-post-live",
+                # 来源库存销售出库单换仓库选项翻转：临时改 SA.dSaleStartDate / ST.bSAcreat / ST.bCanModifySaleoutWh。
+                "sale-out-nosrc-wh-flip",
                 "archive-exchange-rate-floating",
                 "report-customer-credit-flip",
                 # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。

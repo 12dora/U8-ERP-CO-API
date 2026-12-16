@@ -67,7 +67,7 @@ STOCK = (
 ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-")  # 含 list-ap-refund
 ARAP += ("refund-voucher-",)  # 供应商退款制单（客户退款 ar-refund-voucher- 已在 ar- 里）
 GL = ("gl-", "idempotency-gl-", "report-gl-", "report-close-status")
-ARC = ("archive-", "customer-invoice-company-")
+ARC = ("archive-", "arc-", "customer-invoice-company-")
 MO = ("mo-", "production-order-", "load-production-order", "qm02-")  # qm02 参照生产订单
 MFG = ("material-out-", "product-in-", "load-material_out", "load-product_in", "material-app-")
 BOM = ("bom-", "report-bom")
@@ -182,6 +182,7 @@ _BRIDGE = (
     ("VoucherSoDefines*.cs", SO_DEFINES),  # 销售订单表头自定义项写入
     ("VoucherTaxFix*.cs", TAX_FIX),  # 销售发票行税额拆分修正
     ("VoucherChange*.cs", CHANGE + SALE + PU),  # 已审核单据变更（闸门、数量规则也经修改管线）
+    ("VoucherClose*.cs", ("close-",) + SALE + PU + STOCK),  # 单据关闭 / 打开统一分派与规格表
     ("VoucherView*.cs", VIEW),  # 按显示模板读取单据
     ("PurchaseChange*.cs", CHANGE + PU),  # 采购订单变更的数量下限（在 Pu*.cs 之前）
     ("SaleChange*.cs", CHANGE + SALE),  # 销售变更闸门（在 Sale*.cs 之前）
@@ -204,6 +205,7 @@ _BRIDGE = (
     ("SaStamp*.cs", SALE),  # 销售单据新增、修改时写的系统时间戳
     ("So*.cs", SALE),
     ("AccDefaults*.cs", PU + ARC + ARAP),  # 账套缺省（本位币、默认采购类型）：采购单据、客商档案、核销都读
+    ("AccOption.cs", PU + ARC + ARAP),  # 账套选项读取唯一属主：销售、采购、库存、往来共用
     ("OpeningsArap*.cs", OPENINGS + ARAP),  # 应收 / 应付期初单据（在 Opening*.cs 之前）
     ("OpeningIa*.cs", ("openings-ia-",) + IA),  # 存货核算期初记账（在 Opening*.cs 之前）
     ("Opening*.cs", OPENINGS + PU),  # 期初记账（采购期初记账后采购发票才能保存）

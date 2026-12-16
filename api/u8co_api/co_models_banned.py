@@ -23,9 +23,11 @@ BANNED = {
     "other_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     "other_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     "transfer": _ban("ID", "cTVCode", "cVerifyPerson", "dVerifyDate"),
-    # 形态转换单、调拨申请单。
+    # 形态转换单、调拨申请单、盘点单、期初结存单。
     "shape_change": _ban("ID", "cAVCode", "cVerifyPerson", "dVerifyDate"),
     "transfer_request": _ban("ID", "cTVCode", "cVerifyPerson", "dVerifyDate"),
+    "stock_check": _ban("ID", "cCVCode", "cAccounter", "dveridate"),
+    "stock_opening": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     # 领料申请单（主键、单号、审核人、审核日期）。
     "material_app": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     # 货位调整单（主键、单号、审核人、审核日期）。

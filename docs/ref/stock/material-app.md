@@ -6,7 +6,7 @@ types: material_app
 
 领料申请单（`material_app`）记录领料前的申请，登录子系统为库存（`ST`）。可以无来源录入，也可以参照已审核的生产订单按子件生成。审核只写审核人，不生成其他单据；已审核的申请单可[参照生成材料出库单](material-out.md#generate-app)。
 
-表头没有仓库，仓库 `cwhcode` 在每一行上。已关闭（表头或任一行）、已有材料出库单参照的申请单不能修改、删除、弃审；参照生产订单生成的申请单不能修改。接口不做关闭、打开。通用规则见[单据通用规则](../../guide/vouchers.md)。
+表头没有仓库，仓库 `cwhcode` 在每一行上。已关闭（表头或任一行）、已有材料出库单参照的申请单不能修改、删除、弃审；参照生产订单生成的申请单不能修改。支持整单与按行关闭、打开（`vouchers/close`，`USERPCO.VoucherCO.VouchClose` / `VouchOpen` 与 `VouchLineClose` / `VouchLineOpen`，`line_ids` 为 `AutoID`，未审核申请单也可关闭）。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -181,7 +181,7 @@ type: material_app
 | 项 | 规则 |
 | --- | --- |
 | 来源 | 生产订单（`id` 是 `MoId`）；订单行须已审核、未关闭，否则 `409` 生产订单未审核 / 生产订单已关闭 |
-| `lines` | 1 到 200 行；`source_line_id` 是子件 `AllocateId`，须属于同一订单行；只收 `source_line_id`、`quantity`、`cbatch`、`cbmemo` |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是子件 `AllocateId`，须属于同一订单行；只收 `source_line_id`、`quantity`、`cbatch`、`cbmemo` |
 | 子件 | 须是领料方式，否则 `409` 该子件不是领料方式，不能参照生成 |
 | 表头 | 都可省：`cwhcode` 写到每一行，不给取子件的仓库；`cdepcode` 缺省取订单部门；`crdcode` 给了须是出库类末级收发类别；`ddate` 须是 `yyyy-MM-dd` |
 
@@ -189,12 +189,37 @@ type: material_app
 - 仓库、部门不存在 `400`；收发类别不存在、非末级或方向不对 `400` 收发类别无效。
 - 来源行重复 `400` 来源明细重复；字段、日期不对在登录前 `400`。通用规则见[参照生单](../../guide/vouchers.md#generate)；生产订单见[生产订单](../production/production-order.md)。
 
+## 关闭与打开 {#close}
+
+关闭或打开领料申请单，整单或按行（`line_ids` 为 `MaterialAppVouchs.AutoID`）。
+
+```op
+POST vouchers/close
+type: material_app
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "material_app", "id": 1000123,
+ "action": "close", "line_ids": [1000456]}
+```
+
+```json 响应
+{"ok": true, "type": "material_app", "id": 1000123, "action": "close",
+ "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 未审核领料申请单也可关闭（组件实测 U8 `VouchClose` / `VouchLineClose` 允许）；未审核单据受审批流控制时 409 `workflow_enabled`；整单打开时表头与各行均未关闭返回 409。
+- 功能权限：`ST011903`。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
+
 <details markdown="1"><summary>U8 实现</summary>
 
 - 读写走库存业务组件 `USERPCO.VoucherCO`，单据类型短码 `64`（卡片 `0413`；传卡片号时 `Load` 返回 false、`Insert` 报「未设置对象变量」）：`Insert` 13 参、`Update` 12 参、`Verify` / `UnVerify` / `Delete` 9 参，都在请求连接的事务里。审核只写 `cHandler` / `dVeriDate`。
 - 表 `MaterialAppVouch` / `MaterialAppVouchs`，空白模板取视图 `materialappm` / `materialappd`，`vt_id` 30718（卡片 0413 的缺省模板）。单号按 U8 编号规则取（`USCOMMON.PublicSub.GetBillRuleXml("64")` + `UFBillComponent.GetNumber`）。
 - 参照生产订单：表头 `csource=生产订单`、`imquantity` 为订单行数量；表体 `impoids` / `ipesodid` 为子件 `AllocateId`，`cmocode`、`imoseq`、`iopseq`、`invcode`、`ipesotype=7`。U8 保存时累加 `mom_moallocate.RequisitionQty`，删除时退回。
 - 下游判断：表头 `cCloser`、行 `cBCloser`；行累计出库 `fOutQuantity`；材料出库行 `rdrecords11.iMaIDs` 指向申请单行 `AutoID`。
-- 关闭、打开：`VoucherCO` 有 `VouchClose` / `VouchOpen` 成员，参数未经实测，接口不开放。
+- 关闭、打开：`VoucherCO` 的 `VouchClose` / `VouchOpen`（整单）与 `VouchLineClose` / `VouchLineOpen`（按行），短码 `64`。
 
 </details>

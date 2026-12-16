@@ -5,9 +5,10 @@ using System.Globalization;
 namespace U8Co
 {
     // 到货单、采购退货单、采购发票的修改（vouchers/update，由 EditMore 分派）。
-    // 只改未审核、没有下游的单据，拒绝条件与各自的删除相同；不能新增行，数量只能减少，可删行但至少留一行。
-    // CO：GetVoucherDataById 装载，行标 editprop，VoucherSave2(h, b, 1, "<id>") 引用 {3}，返回空为成功
-    // （到货单已实测，退货单、发票未经实测）。U8 不重算金额，桥按生单同一公式重算；保存后在同一事务里核对来源累计数。
+    // 只改未审核、没有下游的单据，拒绝条件与各自的删除相同；可改单价、税率、增减数量（不超过来源剩余）、
+    // 删行（至少留一行）和参照本单同一来源新增行（到货拒收单不开放新增行）。
+    // CO：GetVoucherDataById 装载，行标 editprop，VoucherSave2(h, b, 1, "<id>") 引用 {3}，返回空为成功。
+    // U8 不重算金额，桥按生单同一公式重算；保存后在同一事务里核对来源累计数。
     // 这里是登录前也能做的请求解析和可写字段；DOM 与事务见 PuEditMoreDom，各类型见 PuEditMoreArr / Ret / Inv。
     internal static partial class PuEditMore
     {
@@ -37,8 +38,21 @@ namespace U8Co
             return PuInv.EditUpdate(ctx, kind, id, req);
         }
 
+        // 已审核蓝字到货单变更（VoucherChange）：复用同一请求解析、DOM 改写和回写核对，另加下游数量下限、m_bAlterPO 与 cchanger。
+        internal static ApiResult Change(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head,
+            object[] lines, ChangeAsk ask)
+        {
+            if (kind == null || kind.Name != "arrival" || ask == null)
+            {
+                throw new BridgeException(400, "bad_request", "该单据类型不支持变更");
+            }
+            PuEditReq req = Parse(kind.Name, head, lines);
+            DocMark.Upstream(ctx.Conn, kind, id);
+            return PuArr.EditChange(ctx, kind, id, req, lines, ask);
+        }
+
         // true：该字段修改时可写。表头：备注、日期、部门（发票是备注和发票日期）和 cdefine1–16；
-        // 表体：数量（到货单、退货单 iquantity，发票 ipbvquantity）、cbmemo 和 cdefine22–37。
+        // 表体：数量（到货单、退货单 iquantity，发票 ipbvquantity）、单价（ioricost / ioritaxcost）、税率（itaxrate）、cbmemo 和 cdefine22–37。
         internal static bool MetaAllowed(VoucherKind kind, bool head, string lowerField)
         {
             if (kind == null || lowerField == null)
@@ -64,7 +78,20 @@ namespace U8Co
                 string[] list = kind == "purchase_invoice" ? InvHead : ArrHead;
                 return Array.IndexOf(list, low) >= 0 || ArapReq.Span(low, "cdefine", 1, 16);
             }
-            return low == QtyName(kind) || low == "cbmemo" || ArapReq.Span(low, "cdefine", 22, 37);
+            if (low == QtyName(kind) || low == "cbmemo" || ArapReq.Span(low, "cdefine", 22, 37))
+            {
+                return true;
+            }
+            return kind != PuRet.RejectKind && PuPriceOverride.IsKey(low, false);
+        }
+
+        static bool AddAllowed(string kind, string low)
+        {
+            if (low == "source_line_id" || Allowed(kind, false, low))
+            {
+                return true;
+            }
+            return (kind == "arrival" || kind == "purchase_return") && low == "cwhcode";
         }
 
         internal static string QtyName(string kind)
@@ -80,11 +107,12 @@ namespace U8Co
             req.Head = HeadFields(kind, head);
             req.Lines = new List<PuEditLine>();
             HashSet<int> seen = new HashSet<int>();
+            HashSet<int> seenAdd = new HashSet<int>();
             for (int i = 0; lines != null && i < lines.Length; i++)
             {
                 try
                 {
-                    req.Lines.Add(OneLine(req, lines[i], seen));
+                    req.Lines.Add(OneLine(req, lines[i], seen, seenAdd));
                 }
                 catch (BridgeException ex)
                 {
@@ -127,7 +155,7 @@ namespace U8Co
             return map;
         }
 
-        static PuEditLine OneLine(PuEditReq req, object raw, HashSet<int> seen)
+        static PuEditLine OneLine(PuEditReq req, object raw, HashSet<int> seen, HashSet<int> seenAdd)
         {
             Dictionary<string, object> map = raw as Dictionary<string, object>;
             if (map == null)
@@ -136,9 +164,10 @@ namespace U8Co
             }
             PuEditLine line = new PuEditLine();
             line.Op = Values.Text(MfgReq.Raw(map, "op")).Trim();
+            line.Raw = map;
             if (line.Op == "add")
             {
-                throw BridgeException.BadField("lines.op", "该单据类型修改不能新增行");
+                return ParseAdd(req, map, line, seenAdd);
             }
             if (line.Op != "update" && line.Op != "delete")
             {
@@ -156,6 +185,68 @@ namespace U8Co
             LineFields(req, map, line);
             RequireShape(line);
             return line;
+        }
+
+        static PuEditLine ParseAdd(PuEditReq req, Dictionary<string, object> map, PuEditLine line, HashSet<int> seenAdd)
+        {
+            if (req.Kind == PuRet.RejectKind)
+            {
+                throw BridgeException.BadField("lines.op", "该单据类型修改不能新增行");
+            }
+            if (MfgReq.Raw(map, "line_id") != null)
+            {
+                throw BridgeException.BadField("lines.line_id", "新增行不能带 line_id");
+            }
+            line.SourceLineId = CoRows.AsId(MfgReq.Raw(map, "source_line_id"));
+            if (line.SourceLineId <= 0)
+            {
+                throw BridgeException.BadField("lines.source_line_id", "新增行必须有 source_line_id");
+            }
+            if (!seenAdd.Add(line.SourceLineId))
+            {
+                throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
+            }
+            AddLineFields(req, map, line);
+            if (!line.HasQty)
+            {
+                throw BridgeException.BadField("lines." + req.QtyName, "新增行必须填写数量 " + req.QtyName);
+            }
+            PuPriceOverride.Check(map, false);
+            return line;
+        }
+
+        static void AddLineFields(PuEditReq req, Dictionary<string, object> map, PuEditLine line)
+        {
+            line.Fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, object> kv in map)
+            {
+                string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
+                if (low == "op" || low == "source_line_id")
+                {
+                    continue;
+                }
+                if (!AddAllowed(req.Kind, low))
+                {
+                    throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key)
+                        .WithHint(FieldPath.WritableHint);
+                }
+                if (low == req.QtyName)
+                {
+                    line.HasQty = true;
+                    line.Qty = Qty(kv.Key, kv.Value);
+                    continue;
+                }
+                if (PuPriceOverride.IsKey(low, false))
+                {
+                    line.HasPrice = true;
+                    continue;
+                }
+                if (line.Fields.ContainsKey(low))
+                {
+                    throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "字段重复 " + kv.Key);
+                }
+                line.Fields[low] = Cell(kv.Value);
+            }
         }
 
         static void LineFields(PuEditReq req, Dictionary<string, object> map, PuEditLine line)
@@ -179,17 +270,26 @@ namespace U8Co
                     line.Qty = Qty(kv.Key, kv.Value);
                     continue;
                 }
+                if (PuPriceOverride.IsKey(low, false))
+                {
+                    line.HasPrice = true;
+                    continue;
+                }
                 if (line.Fields.ContainsKey(low))
                 {
                     throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "字段重复 " + kv.Key);
                 }
                 line.Fields[low] = Cell(kv.Value);
             }
+            if (line.HasPrice)
+            {
+                PuPriceOverride.Check(map, false);
+            }
         }
 
         static void RequireShape(PuEditLine line)
         {
-            bool any = line.HasQty || line.Fields.Count > 0;
+            bool any = line.HasQty || line.HasPrice || line.Fields.Count > 0;
             if (line.Op == "delete" && any)
             {
                 throw BridgeException.BadField("lines", "删除行只能带 line_id");
@@ -271,7 +371,7 @@ namespace U8Co
         }
     }
 
-    // 解析后的修改请求。Head 的键是小写字段名；Lines 只有 update / delete。
+    // 解析后的修改请求。Head 的键是小写字段名；Lines 支持 add / update / delete。
     internal sealed class PuEditReq
     {
         public string Kind;
@@ -284,8 +384,11 @@ namespace U8Co
     {
         public string Op;
         public int Id;
+        public int SourceLineId;
         public bool HasQty;
+        public bool HasPrice;
         public decimal Qty;
         public Dictionary<string, string> Fields;
+        public Dictionary<string, object> Raw;
     }
 }

@@ -17,6 +17,8 @@ namespace U8Co
         // 核对模式（只能和 dry_run 一起用）：不查结账、未记账、重复生成三道闸门。自定义转账在余额里去掉本期已生成的同类结转凭证
         // 及其后的结转凭证；期间损益由 U8 按当前已记账余额生成（不扣减），另列出本期已有的期间损益凭证（GlTransferPnlDone）。
         public bool Exclude;
+        // 允许本期已有同类结转凭证时再次生成（默认 false，防误重做；传 true 时同 U8 允许再次结转）。
+        public bool AllowRepeat;
 
         public string OutSign
         {
@@ -54,11 +56,11 @@ namespace U8Co
         // 登录前的字段名单（RequestsSpecs 的 ExtraSpecs）：dry_run、幂等键在字段校验前已取走。
         internal static readonly string[] PnlSpec = new string[]
         {
-            PnlPath, "fiscal_year", "period", "voucher_date", "exclude_existing"
+            PnlPath, "fiscal_year", "period", "voucher_date", "exclude_existing", "allow_repeat"
         };
         internal static readonly string[] CustomSpec = new string[]
         {
-            CustomPath, "fiscal_year", "period", "voucher_date", "tran_id", "exclude_existing"
+            CustomPath, "fiscal_year", "period", "voucher_date", "tran_id", "exclude_existing", "allow_repeat"
         };
         // 新凭证编号锁：凭证类别在定义里，入队前不知道，常见类别都锁（同应收应付制单没给 sign 时）。存货核算制单没给 sign 时同用这一份。
         internal static readonly string[] Signs = new string[] { "转", "记", "收", "付" };
@@ -89,6 +91,7 @@ namespace U8Co
             ask.Date = GlReq.OptDate(GlReq.Field(body, "voucher_date"), "voucher_date");
             ask.TranId = ask.Pnl ? "" : TranId(GlReq.Field(body, "tran_id"));
             ask.Exclude = ListArgs.OptBool(body, "exclude_existing", "exclude_existing");
+            ask.AllowRepeat = ListArgs.OptBool(body, "allow_repeat", "allow_repeat");
             if (ask.Exclude && !dry)
             {
                 throw GlReq.Bad("exclude_existing 只能和 dry_run 一起用（只核对，不生成）", "exclude_existing");

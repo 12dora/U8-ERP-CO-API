@@ -131,9 +131,9 @@ namespace U8Co
             {
                 throw FieldPath.Under(ex, "head");
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

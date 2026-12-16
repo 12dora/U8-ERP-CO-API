@@ -10,9 +10,10 @@ amount（可省，结算金额；红蓝入库对冲行不收）。其他明细�
 from __future__ import annotations
 
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 
 LINES_MAX = 400
-OTHER_LINES_MAX = 200
+OTHER_LINES_MAX = VOUCHER_LINES_MAX
 _ID_MAX = 2147483647
 _NUM_MAX = 10**12
 _KEYS = frozenset(("in_line_id", "invoice_line_id", "quantity", "amount"))
@@ -52,12 +53,14 @@ def _line(raw: dict) -> tuple[int, int]:
 
 
 def check_settle_create(kind: str, head: dict | None, lines: list[dict] | None) -> None:
-    """手工结算的表头与明细；其他类型只管明细不超过 200 行（采购结算单放宽到 400 行）。"""
+    """手工结算的表头与明细（1 到 400 行，对应 U8 选项 PU.iSettleLoadRowCount）；其他类型不超过 VOUCHER_LINES_MAX 行。"""
     count = len(lines or [])
     if kind != SETTLE_KIND:
         if count > OTHER_LINES_MAX:
-            raise ValueError("明细最多 200 行")
+            raise ValueError(f"明细最多 {OTHER_LINES_MAX} 行")
         return
+    if count > LINES_MAX:
+        raise ValueError(f"采购手工结算明细最多 {LINES_MAX} 行")
     check_settle_gen(head, None)
     seen: set[tuple[int, int]] = set()
     for raw in lines or []:

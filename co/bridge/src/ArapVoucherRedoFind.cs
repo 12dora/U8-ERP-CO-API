@@ -77,7 +77,7 @@ namespace U8Co
                 return null;
             }
             object[] args = new object[] { CoRows.AsId(CoRows.Col(at, "y")), sign, no, date };
-            List<Dictionary<string, object>> rows = Rows.Query(conn, StrippedSql, args, 201);
+            List<Dictionary<string, object>> rows = Rows.Query(conn, StrippedSql, args, ArapVoucherPlan.MaxEntries + 1);
             if (!IsStripped(rows, date))
             {
                 return null;

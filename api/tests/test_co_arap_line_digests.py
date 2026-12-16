@@ -79,8 +79,15 @@ def test_bad_line_digests_are_400_before_the_bridge(value: object) -> None:
     [
         (_VOUCHER, {**_SALE, "line_digests": {"0": "A"}}, "line_digests.0"),
         (_VOUCHER, {**_SALE, "line_digests": {"1": " "}}, "line_digests.1"),
-        (_VOUCHER, {"flag": "AR", "type": "ar_receipt", "id": 5, "line_digests": {"1": "A"}}, "line_digests"),
-        (_VOUCHER, {"flag": "AP", "type": "purchase_invoice", "id": 5, "line_digests": {"1": "A"}}, "line_digests"),
+        (
+            _VOUCHER,
+            {
+                "flag": "AR",
+                "ids": [{"type": "sale_invoice", "id": 5}, {"type": "ar_bill", "id": 6}],
+                "line_digests": {"1": "A"},
+            },
+            "line_digests",
+        ),
         (_REDO, {"flag": "AR", "type": "sale_invoice", "pz_id": _PZ, "line_digests": {"01": "A"}}, "line_digests.01"),
         (_REDO, {"flag": "AR", "type": "sale_invoice", "pz_id": _PZ, "repair": True, "line_digests": {"1": "A"}}, "repair"),
     ],
@@ -94,8 +101,8 @@ def test_400_names_the_field(path: str, body: dict, field: str) -> None:
 
 
 def test_model_messages_match_the_bridge() -> None:
-    with pytest.raises(ValueError, match="line_digests 最多 200 行"):
-        check_line_digests({str(i): "A" for i in range(1, 202)})
+    with pytest.raises(ValueError, match=f"line_digests 最多 {LINE_DIGESTS_MAX} 行"):
+        check_line_digests({str(i): "A" for i in range(1, LINE_DIGESTS_MAX + 2)})
     with pytest.raises(ValueError, match="发票表体行的 AutoID"):
         check_line_digests({"0": "A"})
     with pytest.raises(ValueError, match="1 到 120 字、不含控制字符的摘要"):

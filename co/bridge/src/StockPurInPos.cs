@@ -126,7 +126,7 @@ namespace U8Co
             }
             if (code.Length == 0)
             {
-                if (required || StockPurIn.Sent(line, "cposition"))
+                if (required)
                 {
                     throw new BridgeException(400, "bad_request", "仓库有货位管理，必须指定货位 cposition");
                 }

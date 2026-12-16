@@ -10,7 +10,6 @@ namespace U8Co
     internal static class ArapProcVoucherBack
     {
         const string Day = "cast(convert(date, ?, 23) as datetime)";
-        internal const string ProcStyles = "(N'9I',N'9J',N'BZ',N'9M',N'9N',N'9A',N'9D',N'9E',N'9C',N'9G',N'9H')";
         static readonly string[] Tables = new string[] { "Ar_Detail", "Ap_Detail" };
 
         // 补齐凭证来源列（同 ArapVoucherBack.PatchGl）：coutsysname = flag、coutsign = ZZ / BZ / SY（9N 为 flag）、coutno_id、每行自己的
@@ -135,7 +134,7 @@ namespace U8Co
             foreach (string table in Tables)
             {
                 GlSql.Exec(conn, "update " + table + " set cPZid=null, cGLSign=null, iGLno_id=null, isignseq=null where cPZid=? "
-                    + "and cProcStyle in " + ProcStyles, new object[] { pzId });
+                    + "and cProcStyle in " + ArapProcVoucherReq.LoadProcStyles, new object[] { pzId });
             }
         }
 

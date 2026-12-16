@@ -30,6 +30,30 @@ namespace U8Co
             + " from Ap_Detail d join PurBillVouch p on " + PurJoin
             + " where " + PurWhere + " and d.cVouchType in (N'01',N'02')"
             + " group by p.PBVID, p.dPBVDate order by min(isnull(d.ino_id,0)), p.PBVID";
+        internal const string ArBillSql = "select convert(varchar(20), h.Auto_ID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ar_Detail d join Ap_Vouch h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + RedoWhere + " and d.cVouchType=N'R0'"
+            + " group by h.Auto_ID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.Auto_ID";
+        internal const string ApBillSql = "select convert(varchar(20), h.Auto_ID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ap_Detail d join Ap_Vouch h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + PurWhere + " and d.cVouchType=N'P0'"
+            + " group by h.Auto_ID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.Auto_ID";
+        internal const string ArReceiptSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ar_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + RedoWhere + " and d.cVouchType=N'48'"
+            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+        internal const string ArRefundSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ar_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + RedoWhere + " and d.cVouchType=N'49'"
+            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+        internal const string ApPaymentSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ap_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + PurWhere + " and d.cVouchType=N'49'"
+            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+        internal const string ApRefundSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
+            + " from Ap_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
+            + " where " + PurWhere + " and d.cVouchType=N'48'"
+            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
 
         // {表头表, 日期列, 主键列}；不在名单或列表元数据缺列时为 null。
         public static string[] Meta(string type)
@@ -93,14 +117,30 @@ namespace U8Co
             return value == null || (text != null && text.Trim().Length == 0);
         }
 
-        // 凭证引用的发票 SQL（销售发票 / 采购发票）；其余类型为 null。
+        // 凭证引用的来源单据 SQL（支持全部 8 类 AR / AP 单据）；其余类型为 null。
         internal static string VoucherSourcesSql(string type)
         {
-            if (type == "sale_invoice")
+            switch (type)
             {
-                return RedoSql;
+                case "sale_invoice":
+                    return RedoSql;
+                case "purchase_invoice":
+                    return PurSql;
+                case "ar_bill":
+                    return ArBillSql;
+                case "ap_bill":
+                    return ApBillSql;
+                case "ar_receipt":
+                    return ArReceiptSql;
+                case "ar_refund":
+                    return ArRefundSql;
+                case "ap_payment":
+                    return ApPaymentSql;
+                case "ap_refund":
+                    return ApRefundSql;
+                default:
+                    return null;
             }
-            return type == "purchase_invoice" ? PurSql : null;
         }
 
         // 凭证重做引用的销售发票：{主键, 日期} 按往来分录顺序；查不到为空表（由处理函数照常报错）。

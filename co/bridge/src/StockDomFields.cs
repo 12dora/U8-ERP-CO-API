@@ -32,9 +32,22 @@ namespace U8Co
             }
             if (head)
             {
-                return kind.StType == "32" ? SaleOutHeadField(low) : HeadField(low);
+                return OtherHeadField(kind.StType, low);
             }
             return BodyField(low);
+        }
+
+        static bool OtherHeadField(string st, string low)
+        {
+            if (st == "32")
+            {
+                return SaleOutHeadField(low);
+            }
+            if (st == "11")
+            {
+                return MatOutHeadField(low);
+            }
+            return HeadField(low);
         }
 
         static readonly HashSet<string> TransferHeadNames = new HashSet<string>(StringComparer.Ordinal)
@@ -58,6 +71,12 @@ namespace U8Co
         static readonly HashSet<string> SaleOutHeadNames = new HashSet<string>(StringComparer.Ordinal)
         {
             "cwhcode", "crdcode", "cdepcode", "cpersoncode", "ddate", "cmemo", "ccuscode", "cstcode"
+        };
+
+        // 无来源材料出库单修改（11，StockEditSrcMat）：没有供应商、客户、销售类型。
+        static readonly HashSet<string> MatOutHeadNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "cwhcode", "crdcode", "cdepcode", "cpersoncode", "ddate", "cmemo"
         };
 
         static readonly HashSet<string> BodyNames = new HashSet<string>(StringComparer.Ordinal)
@@ -100,6 +119,15 @@ namespace U8Co
         static bool SaleOutHeadField(string low)
         {
             if (SaleOutHeadNames.Contains(low))
+            {
+                return true;
+            }
+            return Span(low, "cdefine", 1, 16);
+        }
+
+        static bool MatOutHeadField(string low)
+        {
+            if (MatOutHeadNames.Contains(low))
             {
                 return true;
             }

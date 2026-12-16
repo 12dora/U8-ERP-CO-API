@@ -45,9 +45,9 @@ namespace U8Co
                 throw BridgeException.BadField(SaleInvSources.Field, "sources 只用于参照发货单生成销售发票");
             }
             int total = SaleInvSources.LineCount(sources);
-            if ((multi && total < 1) || total > 200)
+            if ((multi && total < 1) || total > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             CheckKeys(head, true, InvBlueHeadKeys, false);
             SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
@@ -195,9 +195,9 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "退货单没有可开票数量");
             }
-            if (plan.Count > 200)
+            if (plan.Count > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             return plan;
         }
@@ -322,7 +322,7 @@ namespace U8Co
         {
             Dictionary<string, object> spec = MetaWritable.Spec(
                 delegate(string low) { return RedInvoiceHead(low); },
-                delegate(string low) { return RedInvoiceLine(low); }, 0, 200, MetaWritable.Control());
+                delegate(string low) { return RedInvoiceLine(low); }, 0, LineCap.MaxLines, MetaWritable.Control());
             spec["required"] = MetaWritable.Required(new string[0], MetaWritable.Control());
             return spec;
         }
@@ -343,7 +343,7 @@ namespace U8Co
         {
             Dictionary<string, object> spec = MetaWritable.Spec(
                 delegate(string low) { return RedReturnInvoiceHead(low); },
-                delegate(string low) { return RedReturnInvoiceLine(low); }, 0, 200, MetaWritable.Control());
+                delegate(string low) { return RedReturnInvoiceLine(low); }, 0, LineCap.MaxLines, MetaWritable.Control());
             spec["required"] = MetaWritable.Required(new string[0], MetaWritable.Control());
             return spec;
         }

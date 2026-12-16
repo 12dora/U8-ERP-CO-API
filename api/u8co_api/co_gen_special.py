@@ -17,8 +17,10 @@ from u8co_api.co_sale_quote import check_quote_gen
 def check_special(kind: str, source: str, head: dict | None, lines: list[dict]) -> None:
     if kind == "purchase_invoice":
         check_invoice(head, lines)
-    if kind in ("arrival", "purchase_return", "arrival_reject"):
-        check_arrival(head, lines)
+    if kind == "arrival":
+        check_arrival(head, lines, allow_price=True)
+    if kind in ("purchase_return", "arrival_reject"):
+        check_arrival(head, lines, allow_price=False)
     if source in QM_IN_LINES:
         check_qm_in(head, lines, source)
     if kind == "purchase_in" and source == "arrival":

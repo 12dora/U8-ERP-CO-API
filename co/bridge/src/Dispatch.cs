@@ -396,28 +396,7 @@ namespace U8Co
         static ApiResult Close(WorkContext ctx)
         {
             VoucherKind kind = NeedKind(ctx);
-            int id = ctx.Item.Id;
-            string action = ctx.Item.Action;
-            int[] lineIds = ctx.Item.LineIds;
-            if (kind.Name == "sale_order")
-            {
-                return SaleEdit.Close(ctx, kind, id, action, lineIds);
-            }
-            if (kind.Name == "purchase_order")
-            {
-                return PurchaseEdit.Close(ctx, kind, id, action, lineIds);
-            }
-            // 到货单：CloseArrItems / OpenArrItems，在请求连接的 CoTrans 里（PuArrClose）。
-            if (kind.Name == "arrival")
-            {
-                return PuArrClose.Run(ctx, kind, id, action, lineIds);
-            }
-            // 生产订单：Usp_MO_Close / Usp_MO_UnClose，在请求连接的 CoTrans 里（MoClose）。
-            if (kind.Name == "production_order")
-            {
-                return MoClose.Run(ctx, kind, id, action, lineIds);
-            }
-            throw new BridgeException(400, "bad_request", "该单据类型不支持关闭");
+            return VoucherClose.Run(ctx, kind, ctx.Item.Id, ctx.Item.Action, ctx.Item.LineIds);
         }
 
         static ApiResult Generate(WorkContext ctx)

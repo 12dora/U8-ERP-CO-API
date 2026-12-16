@@ -155,7 +155,9 @@ namespace U8Co
             // 账套维护（AccountOpsConfig）
             AccountOpsConfig.Key,
             // 组合写入上限与自阻塞阈值（ComposeConfig）
-            ComposeConfig.MaxStepsKey, ComposeConfig.MaxMsKey, ComposeConfig.SelfBlockMsKey
+            ComposeConfig.MaxStepsKey, ComposeConfig.MaxMsKey, ComposeConfig.SelfBlockMsKey,
+            // 单据表体行数上限（LineCap）
+            LineCap.ConfigKey
         };
 
         static readonly string[] SqlKeys = new string[] { "user", "password" };
@@ -270,6 +272,7 @@ namespace U8Co
             cfg.PermCacheSeconds = OptionalInt(map, "permCacheSeconds", 60, 0, 3600);
             cfg.IaCommandSeconds = OptionalInt(map, "iaCommandSeconds", 900, 300, 7200);
             ComposeConfig.Load(cfg, map);
+            LineCap.Load(map);
         }
 
         // 许可相关的键。自检（LicenseSelfTest）也直接调用。

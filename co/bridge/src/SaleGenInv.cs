@@ -366,55 +366,20 @@ namespace U8Co
 
         static void FillInvLine(WorkContext ctx, object co, object[] doms, InvHead want, ShipLine line, int index)
         {
-            object src = null;
-            try
-            {
-                src = LoadRef(ctx.Conn, InvRefBody, line.LineId, "参照视图没有该发货单行");
-                List<object> srcRows = DomRows.RowsOf(src);
-                if (srcRows.Count < 1)
-                {
-                    throw new BridgeException(409, "state_mismatch", "参照视图没有该发货单行");
-                }
-                object dst = DomRows.AddRow(doms[1]);
-                int at = DomRows.RowsOf(doms[1]).Count - 1;
-                DomRows.CopyInto(doms[1], dst, srcRows[0],
-                    SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteInvoiceFromDispatch, false, InvBodySkip));
-                Scale(doms[1], dst, line.Qty);
-                SaleTaxFlag.Keep(ctx, doms[1], dst);
-                string msg = SaleCalc.Check(co, doms[0], doms[1], dst, "iquantity", false);
-                if (msg.Length > 0)
-                {
-                    CoRows.Note(ctx.Item, "BodyCheck " + msg);
-                }
-                ApplySum(ctx, co, doms, dst, line);
-                object row = At(doms[1], at);
-                line.FinalSum = Dec(DomRows.Get(row, "isum"));
-                // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）；isum 已由 ApplySum 交 U8 计算，不再覆盖。
-                ApplyFields(doms[1], row, InvLineDom(line.Fields), false);
-                DomRows.Set(doms[1], row, "idlsid", line.LineId.ToString(CultureInfo.InvariantCulture));
-                string dlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : want.DlCode;
-                if (dlCode.Length > 0)
-                {
-                    DomRows.Set(doms[1], row, "cdlcode", dlCode);
-                    DomRows.Set(doms[1], row, "cbdlcode", dlCode);
-                }
-                DomRows.Set(doms[1], row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
-                DomRows.Set(doms[1], row, "editprop", "A");
-                LinkOut(ctx, doms[1], row, want, line);
-            }
-            finally
-            {
-                ComUtil.Final(src);
-            }
-        }
-
-        // 发货 / 退货行已有同方向销售出库行时关联（SaleOutLink）；没有或剩余不够时显式清空 isaleoutid / cbsaleout（不留 U8 从退货单抄来的原蓝字出库行）。
-        static void LinkOut(WorkContext ctx, object dom, object row, InvHead want, ShipLine line)
-        {
-            OutLink link = SaleOutLink.Find(ctx.Conn, line.LineId, line.Qty);
-            SaleOutLink.ApplyLine(dom, row, link);
+            InvLinePin spec = new InvLinePin();
+            spec.SrcLineId = line.LineId;
+            spec.DlCode = line.DlCode != null && line.DlCode.Length > 0 ? line.DlCode : want.DlCode;
+            spec.RowNo = index + 1;
+            spec.SignedQty = line.Qty;
+            spec.UseParity = true;
+            int at = BuildInvRefLine(ctx, co, doms, spec, "参照视图没有该发货单行");
+            ApplySum(ctx, co, doms, At(doms[1], at), line);
+            object row = At(doms[1], at);
+            line.FinalSum = Dec(DomRows.Get(row, "isum"));
+            // cbdefineN 在扩展表里，不进 DOM，保存后由桥写（SalePins）；isum 已由 ApplySum 交 U8 计算，不再覆盖。
+            ApplyFields(doms[1], row, InvLineDom(line.Fields), false);
             // 没关联的行也占位（null），表头 csaleout 只认第一行的出库单。
-            want.Pins.Outs.Add(link);
+            want.Pins.Outs.Add(PinInvLine(ctx, doms[1], row, spec));
         }
 
         static InvHead Want(Dictionary<string, object> head)

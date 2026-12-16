@@ -19,13 +19,9 @@ namespace U8Co
             + "convert(varchar(40), isnull(d.iFHQuantity,0)) as fh, m.cSOCode as code, m.cCusCode as cus, "
             + "m.cVerifier as verifier, m.cCloser as closer from SO_SODetails d inner join SO_SOMain m on m.ID=d.ID where d.iSOsID=?";
 
-        // 新增行：必须有 source_line_id、iquantity、cwhcode，另可带 cbatch、cmemo、cfree1–10、cdefine22–37；不能带 line_id。
+        // 新增行：发货单参照本单来源销售订单行（iSOsID，必填 cwhcode），退货单参照蓝字发货行（iDLsID），销售发票参照发货行 / 退货行（iDLsID）。
         static SaleEditRow ReadAdd(SaleEditPlan plan, Dictionary<string, object> map, List<SaleEditRow> adds, int at)
         {
-            if (plan.Kind.Name != "dispatch")
-            {
-                throw BridgeException.BadField("lines.op", "该单据类型修改不能新增行");
-            }
             if (Raw(map, "line_id") != null)
             {
                 throw BridgeException.BadField("lines.line_id", "新增行不能带 line_id");
@@ -33,8 +29,9 @@ namespace U8Co
             SaleEditRow row = new SaleEditRow();
             row.Added = true;
             row.At = at;
-            row.SoLine = AddSource(map, adds);
-            row.Src = row.SoLine;
+            int src = AddSource(plan, map, adds);
+            row.Src = src;
+            row.SoLine = plan.Kind.Name == "dispatch" ? src : 0;
             Dictionary<string, object> fields = Clean(plan.Kind, false, WithoutSource(map));
             object qty;
             if (!fields.TryGetValue("iquantity", out qty))
@@ -47,32 +44,32 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
-            row.New = value;
+            row.New = plan.Neg ? -value : value;
             row.Qty = true;
             row.Fields = Texts(fields);
             string wh;
-            if (!row.Fields.TryGetValue("cwhcode", out wh) || wh.Trim().Length == 0)
+            if (plan.Kind.Name == "dispatch" && (!row.Fields.TryGetValue("cwhcode", out wh) || wh.Trim().Length == 0))
             {
                 throw BridgeException.BadField("lines.cwhcode", "必须指定仓库");
             }
             return row;
         }
 
-        static int AddSource(Dictionary<string, object> map, List<SaleEditRow> adds)
+        static int AddSource(SaleEditPlan plan, Dictionary<string, object> map, List<SaleEditRow> adds)
         {
-            int soLine = CoRows.AsId(Raw(map, "source_line_id"));
-            if (soLine <= 0)
+            int src = CoRows.AsId(Raw(map, "source_line_id"));
+            if (src <= 0)
             {
-                throw BridgeException.BadField("lines.source_line_id", "新增行必须填来源订单行 source_line_id");
+                throw BridgeException.BadField("lines.source_line_id", "新增行必须填来源行 source_line_id");
             }
             for (int i = 0; i < adds.Count; i++)
             {
-                if (adds[i].SoLine == soLine)
+                if (adds[i].Src == src)
                 {
-                    throw BridgeException.BadField("lines.source_line_id", "来源订单行重复");
+                    throw BridgeException.BadField("lines.source_line_id", "来源行重复");
                 }
             }
-            return soLine;
+            return src;
         }
 
         static Dictionary<string, object> WithoutSource(Dictionary<string, object> map)
@@ -94,6 +91,11 @@ namespace U8Co
             List<SaleEditRow> adds = AddsOf(plan);
             if (adds.Count == 0)
             {
+                return;
+            }
+            if (plan.Kind.Name != "dispatch")
+            {
+                CheckMoreAdds(conn, plan, adds);
                 return;
             }
             HashSet<int> orders = OrdersOf(conn, plan.Id);
@@ -158,9 +160,13 @@ namespace U8Co
             row.SoFh = PuInv.Num(CoRows.Col(found, "fh"));
         }
 
-        // 订单行可发 left = iQuantity − iFHQuantity；本次修改在该订单行上的数量差（含新增行，原有行减少的数量可以挪给新行）不能超过它。
+        // 订单行可发 left = iQuantity − iFHQuantity；仅当 SA.bOverOrder 开启时限制不超过剩余。
         static void RequireRoom(SaleEditPlan plan, SaleEditRow add, decimal left)
         {
+            if (!plan.OverOrderControlled)
+            {
+                return;
+            }
             decimal delta = 0m;
             for (int i = 0; i < plan.Rows.Count; i++)
             {
@@ -179,6 +185,10 @@ namespace U8Co
         // 事务里 SaleGen.EditBase 已 UPDLOCK 读出订单行累计发货数（So 槽 {fretquantity, iFHQuantity, 应变}），按它再核一次。
         static void RecheckAdds(SaleEditPlan plan, SaleEditBack back)
         {
+            if (plan.Kind.Name != "dispatch")
+            {
+                return;
+            }
             List<SaleEditRow> adds = AddsOf(plan);
             for (int i = 0; i < adds.Count; i++)
             {
@@ -187,7 +197,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "state_mismatch", "销售订单行不存在");
                 }
-                if (slot[1] + slot[2] > adds[i].SoQty + Eps)
+                if (plan.OverOrderControlled && slot[1] + slot[2] > adds[i].SoQty + Eps)
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }
@@ -216,13 +226,10 @@ namespace U8Co
                 return;
             }
             int rowNo = MaxRowNo(doms[1]);
-            List<string> schema = DomRows.Schema(doms[1]);
             for (int i = 0; i < adds.Count; i++)
             {
                 rowNo = rowNo + 1;
-                SaleGen.EditAddLine(ctx, co, doms, adds[i], rowNo);
-                List<object> rows = DomRows.RowsOf(doms[1]);
-                SetIf(doms[1], rows[rows.Count - 1], schema, "dlid", plan.Id.ToString(CultureInfo.InvariantCulture));
+                AddOneLine(ctx, co, doms, plan, adds[i], rowNo);
             }
         }
 
@@ -255,32 +262,16 @@ namespace U8Co
             List<SaleEditRow> adds = AddsOf(plan);
             for (int i = 0; i < adds.Count; i++)
             {
-                int hit = FindNew(now, taken, adds[i]);
+                int hit = FindNewByPlan(plan, now, taken, adds[i]);
                 if (hit == 0)
                 {
-                    CoRows.Note(item, "回写核对 新增行 订单行" + adds[i].SoLine.ToString(CultureInfo.InvariantCulture)
+                    CoRows.Note(item, "回写核对 新增行 来源行" + adds[i].Src.ToString(CultureInfo.InvariantCulture)
                         + " 数量 " + Num(adds[i].New) + " 没有找到");
                     throw new BridgeException(409, "u8_rejected", "U8 保存的明细与请求不一致");
                 }
+                adds[i].SavedLineId = hit;
                 taken.Add(hit);
             }
-        }
-
-        static int FindNew(List<Dictionary<string, object>> now, HashSet<int> taken, SaleEditRow add)
-        {
-            for (int i = 0; i < now.Count; i++)
-            {
-                int id = CoRows.AsId(CoRows.Col(now[i], "id"));
-                if (taken.Contains(id) || CoRows.AsId(CoRows.Col(now[i], "so")) != add.SoLine)
-                {
-                    continue;
-                }
-                if (Math.Abs(PuInv.Num(CoRows.Col(now[i], "q")) - add.New) <= Eps)
-                {
-                    return id;
-                }
-            }
-            return 0;
         }
     }
 }

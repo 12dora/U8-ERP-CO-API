@@ -8,7 +8,7 @@ types: purchase_return
 
 用 `purchase_return` 读到蓝字到货单 400 `bad_request`，`detail.reason` 为 `type_mismatch`，`detail.type` 是它实际所属的类型。列表、搜索、附件同此条件。
 
-请求里数量一律填正数，接口写成负数；修改用的行主键 `line_id` 是 `Autoid`。采购退货单没有关闭、打开。
+请求里数量一律填正数，接口写成负数；修改和关闭用的行主键 `line_id` 是 `Autoid`。支持整单与按行关闭、打开（`vouchers/close`，`CloseArrItems` / `OpenArrItems` 红字初始化，未审核也可关闭）。
 
 ## 读取 {#load}
 
@@ -120,7 +120,7 @@ type: purchase_return
 | 蓝字到货单 | `arrival`（缺省） | 到货单 `ID` | 原到货行 `Autoid` | `iQuantity - isnull(fRetQuantity,0)` |
 | 采购订单 | `purchase_order` | 订单 `POID` | `PO_Podetails.ID` | `isnull(iArrQTY,0)`（U8 退货时已从累计到货中扣减） |
 
-- `lines` 1 到 200 行，只收 `source_line_id` 和 `quantity`（正数）；表头同到货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
+- `lines` 行数上限随桥 `maxLines`（缺省 500），只收 `source_line_id` 和 `quantity`（正数）；表头同到货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
 - 来源须已审核、未关闭、普通采购；参照到货单时须是蓝字，否则 409「来源须为蓝字到货单」。超过可退数量 409「超过可退货数量」。
 - 浮动换算率或带自由项的来源行 409。有订单行时，同一订单行上本单退货合计不能超过订单行 `iArrQTY`，否则 409「超过采购订单行可退货数量」；可退数量在事务里加锁重读。
 - 保存后核对来源的累计退货数和订单累计到货数已按本次数量回写，不符回滚并 409 `u8_rejected`；删除退货单时回退。
@@ -128,7 +128,7 @@ type: purchase_return
 
 ## 修改 {#update}
 
-修改未审核采购退货单，只能缩减：不能新增行，数量只能减少。
+修改未审核采购退货单，支持改价（`ioricost` / `ioritaxcost`，互斥）、改税率（`itaxrate`）、增减数量（不超过来源剩余可退数量）、删行（至少留一行），以及参照本单已有行引用的任一张到货单或采购订单新增行（`op: "add"`，带 `source_line_id` 和正数 `iquantity`，按本单表头汇率与税率计算）。
 
 ```op
 POST vouchers/update
@@ -140,7 +140,7 @@ type: purchase_return
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000125,
- "lines": [{"op": "update", "line_id": 1000790, "iquantity": 1}]}
+ "lines": [{"op": "update", "line_id": 1000790, "iquantity": 3, "ioritaxcost": 16.95, "itaxrate": 13}]}
 ```
 
 ```json 响应
@@ -149,7 +149,7 @@ type: purchase_return
 ```
 
 - 数量按绝对值比较，请求写正数，接口写负数。已报检或已入库 409 `state_mismatch`。
-- 改数量后核对回写：原到货行 `fRetQuantity`，订单行 `fPoRetQuantity`、`iArrQTY`。生单来的单据共同的修改规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。
+- 改数量或新增行后，事务内加锁核对不超过来源剩余可退数量（超限 409），保存后核对回写：原到货行 `fRetQuantity`，订单行 `fPoRetQuantity`、`iArrQTY`。改数量、单价或税率时金额按采购公式重算（保持行原 `bTaxCost`）。
 
 ## 删除 {#delete}
 
@@ -195,6 +195,31 @@ action: verify, unverify
 
 - `id` 不是采购退货单（`iBillType` 不为 1）400「不是采购退货单」。
 - 弃审时已报检或已入库 409 `state_mismatch`。成功判定和回读见[审核](../../guide/vouchers.md#verify)。
+
+## 关闭与打开 {#close}
+
+关闭或打开采购退货单，整单或按行（`line_ids` 为 `PU_ArrivalVouchs.Autoid`）。
+
+```op
+POST vouchers/close
+type: purchase_return
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_return", "id": 1000124,
+ "action": "close", "line_ids": [1000789]}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_return", "id": 1000124, "action": "close",
+ "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000789, "closed": true}]}
+```
+
+- 只收采购退货单（`iBillType=1`）；未审核也可关闭（组件实测 U8 `CloseArrItems` 红字初始化允许）；未审核单据受审批流控制时 409 `workflow_enabled`；整单打开时表头与各行均未关闭返回 409。
+- 功能权限：`PU04200203`。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

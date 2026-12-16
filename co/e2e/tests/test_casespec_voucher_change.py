@@ -28,6 +28,7 @@ _NAMES = (
     "sale-order-change-below-shipped",
     "purchase-order-change-qty",
     "purchase-order-change-below-arrived",
+    "arrival-change",
     "voucher-change-unverified",
 )
 _CHANGE = "/v1/vouchers/change"
@@ -106,7 +107,8 @@ class RegistryTests(unittest.TestCase):
             self.skipTest("没有私有 shards.json")
         shards = json.loads(_SHARDS.read_text(encoding="utf-8"))
         for name in _NAMES:
-            self.assertIn(name, shards["lanes"]["seed"])
+            lane = "prod2" if name == "arrival-change" else "seed"
+            self.assertIn(name, shards["lanes"][lane])
 
     def test_bridge_change_selects_the_cases(self) -> None:
         picked = select_changed(["co/bridge/src/VoucherChange.cs"], list(_NAMES))

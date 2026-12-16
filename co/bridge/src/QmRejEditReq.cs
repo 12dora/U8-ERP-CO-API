@@ -30,7 +30,7 @@ namespace U8Co
 
     // 不良品处理单修改（vouchers/update）的请求校验：登录前和处理函数里各一次，字段名不分大小写。head 与 lines 至少一个非空。
     // head：ddate（送了就不能为空）、cdefine1–16、chdefine11–16（同生单 QmRejReq）。
-    // lines（至多 200 项）按 op 增删改处理行：add {quantity, cscrapdiscode, creasoncode, cdiminvcode?, fdimquantity?, cbwhcode?}；
+    // lines（至多 LineCap.MaxLines 项）按 op 增删改处理行：add {quantity, cscrapdiscode, creasoncode, cdiminvcode?, fdimquantity?, cbwhcode?}；
     // update {line_id（表体 AUTOID）, 上述字段至少一个}；delete {line_id}。同一 line_id 只能出现一次。
     // 检验单、存货、来源等字段一律不收（处理单的来源与存货不能改）。
     internal static class QmRejEditReq
@@ -50,7 +50,7 @@ namespace U8Co
             }
             if (lines != null && lines.Length > QmRejReq.LinesMax)
             {
-                throw BridgeException.BadField("lines", "lines 至多 200 项");
+                throw BridgeException.BadField("lines", "lines 至多 " + LineCap.Num() + " 项");
             }
             QmRejEditAsk ask = new QmRejEditAsk();
             ask.Head.Spec = spec;

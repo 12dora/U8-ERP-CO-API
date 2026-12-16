@@ -60,6 +60,8 @@ def test_arrival_close_rejects_before_the_bridge(body: dict) -> None:
     [
         (409, "state_mismatch", "单据已关闭"),
         (409, "state_mismatch", "单据未审核"),
+        (409, "workflow_enabled", "单据已启用审批流，本期不支持"),
+        (403, "no_permission", "没有发货单关闭权限"),
         (400, "bad_request", "仅支持蓝字到货单"),
         (409, "u8_rejected", "到货单已全部入库"),
         (504, "outcome_unknown", "到货单已关闭，但回读失败，标识 9"),
@@ -73,10 +75,13 @@ def test_arrival_close_passes_bridge_errors(status: int, code: str, message: str
     assert denied.json()["error"]["code"] == code
 
 
-def test_purchase_return_close_is_still_refused() -> None:
+def test_arrival_reject_and_sale_quote_line_close_refused() -> None:
     fake = FakeBridge()
-    denied = _client(fake).post(_CLOSE, json=_auth(type="purchase_return", id=9, action="close"))
+    client = _client(fake)
+    denied = client.post(_CLOSE, json=_auth(type="arrival_reject", id=9, action="close"))
     assert denied.status_code == 400, denied.text
+    denied_sq = client.post(_CLOSE, json=_auth(type="sale_quote", id=9, action="close", line_ids=[1]))
+    assert denied_sq.status_code == 400, denied_sq.text
     assert fake.calls == []
 
 

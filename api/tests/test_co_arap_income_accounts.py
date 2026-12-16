@@ -80,7 +80,7 @@ def test_bad_income_accounts_are_400_before_the_bridge(value: object) -> None:
     "body",
     [
         {"flag": "AR", "type": "ar_receipt", "id": 5, "income_accounts": {"1": "600104"}},
-        {"flag": "AP", "type": "purchase_invoice", "id": 5, "income_accounts": {"1": "6401"}},
+        {"flag": "AP", "type": "ap_payment", "id": 5, "income_accounts": {"1": "6401"}},
         {**_SALE, "with_arap_verify": True},
         {**_SALE, "with_arap_verify": True, "dry_run": False},
         {"flag": "AR", "type": "ar_bill", "id": 5, "with_arap_verify": True, "dry_run": True},
@@ -112,8 +112,8 @@ def test_400_names_the_field(body: dict, field: str) -> None:
 
 
 def test_model_messages_match_the_bridge() -> None:
-    with pytest.raises(ValueError, match="income_accounts 最多 200 行"):
-        check_income_accounts({str(i): "6001" for i in range(1, 202)})
+    with pytest.raises(ValueError, match=f"income_accounts 最多 {INCOME_ACCOUNTS_MAX} 行"):
+        check_income_accounts({str(i): "6001" for i in range(1, INCOME_ACCOUNTS_MAX + 2)})
     with pytest.raises(ValueError, match="发票表体行的 AutoID"):
         check_income_accounts({"0": "6001"})
     with pytest.raises(ValueError, match="不超过 40 位、不含空白的科目编码"):
@@ -141,5 +141,5 @@ def test_openapi_documents_new_fields() -> None:
     op = spec["paths"][_VOUCHER]["post"]
     ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
     props = spec["components"]["schemas"][ref]["properties"]
-    assert "收入科目" in props["income_accounts"]["description"]
+    assert "对方科目" in props["income_accounts"]["description"]
     assert "dry_run" in props["with_arap_verify"]["description"]

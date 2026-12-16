@@ -109,39 +109,6 @@ namespace U8Co
             }
         }
 
-        static void CloseTran(WorkContext ctx, object co, object[] doms, string action, bool whole)
-        {
-            bool open = false;
-            try
-            {
-                CoTrans.Begin(ctx.Conn);
-                open = true;
-                ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                string method = action == "close" ? "ClosePOItems" : "OpenPOItems";
-                object[] args = new object[] { doms[0], doms[1], "", whole };
-                object ret = ComUtil.CallRef(co, method, args, new int[] { 2, 3 });
-                ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
-                string err = Values.Text(args[2]).Trim();
-                int count = CountOf(ret);
-                CoRows.Note(ctx.Item, method + " " + count.ToString(CultureInfo.InvariantCulture) + " " + err);
-                if (err.Length > 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", err);
-                }
-                if (count <= 0)
-                {
-                    throw new BridgeException(409, "state_mismatch", "没有可处理的行");
-                }
-                CoTrans.CommitSeen(ctx.Conn);
-                open = false;
-            }
-            catch (Exception)
-            {
-                CoRows.CatchTran(ctx.Conn, ctx.Item, open);
-                throw;
-            }
-        }
-
         // GetVoucherNO(head, "88", err, no)，四个参数都按引用。成功后再把单号写到表头和表体。
         static string Allocate(object co, object[] doms, WorkItem item)
         {
@@ -248,74 +215,6 @@ namespace U8Co
             {
                 AdoXml.Close(conn);
             }
-        }
-
-        static ApiResult FreshClose(WorkContext ctx, VoucherKind kind, int id, string action)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                string headSql = "select cCloser as closer, dCloseDate as closed_date, dCloseTime as closed_time from "
-                    + kind.HeadTable + " where " + kind.IdColumn + "=?";
-                Dictionary<string, object> head = Rows.One(conn, headSql, new object[] { id });
-                if (head == null)
-                {
-                    throw CommitReadback.Mismatch("读不到单据");
-                }
-                string lineSql = "select ID as line_id, cbCloser as closer from " + kind.BodyTable
-                    + " where " + kind.BodyFk + "=? order by ID";
-                List<Dictionary<string, object>> lines = Rows.Query(conn, lineSql, new object[] { id }, 5000);
-                return CloseBody(kind, id, action, head, lines);
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
-        static ApiResult CloseBody(VoucherKind kind, int id, string action, Dictionary<string, object> head,
-            List<Dictionary<string, object>> lines)
-        {
-            string closer = Show(Cell(head, "closer"));
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["ok"] = true;
-            body["type"] = kind.Name;
-            body["id"] = id;
-            body["action"] = action;
-            body["closed"] = closer.Length > 0;
-            body["closed_by"] = closer;
-            body["closed_at"] = ClosedAt(head);
-            body["lines"] = CloseLines(lines);
-            return ApiResult.Ok(body);
-        }
-
-        static List<Dictionary<string, object>> CloseLines(List<Dictionary<string, object>> lines)
-        {
-            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
-            if (lines == null)
-            {
-                return list;
-            }
-            for (int i = 0; i < lines.Count; i++)
-            {
-                string closer = Show(Cell(lines[i], "closer"));
-                Dictionary<string, object> item = new Dictionary<string, object>();
-                item["line_id"] = AsInt(Cell(lines[i], "line_id"));
-                item["closed"] = closer.Length > 0;
-                list.Add(item);
-            }
-            return list;
-        }
-
-        static string ClosedAt(Dictionary<string, object> head)
-        {
-            string time = Show(Cell(head, "closed_time"));
-            if (time.Length > 0)
-            {
-                return time;
-            }
-            return Show(Cell(head, "closed_date"));
         }
 
         static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, object headDom)

@@ -19,9 +19,9 @@ _PAIR = {
     "customer_invoice_company": "C001:C002",
 }
 _KINDS = (*_SINGLE, *_PAIR)
-# 以下档案可写（EAI 或受控 SQL），见 test_co_arc_item_write / test_co_arc_class_write / test_co_arc_agreement_write。
+# 以下档案可写（EAI 或受控 SQL），见 test_co_arc_item_write / test_co_arc_class_write / test_co_arc_agreement_write / test_co_arc_expense_item。
 _WRITABLE_KINDS = (
-    "position", "user_define", "customer_inventory", "rd_style", "purchase_type", "sale_type", "district_class", "aa_bank",
+    "position", "user_define", "customer_inventory", "rd_style", "purchase_type", "sale_type", "district_class", "expense_item", "aa_bank",
     "pay_agreement",
 )
 _RO_KINDS = tuple(a for a in _KINDS if a not in _WRITABLE_KINDS)

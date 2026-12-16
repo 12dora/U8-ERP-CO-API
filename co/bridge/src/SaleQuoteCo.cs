@@ -17,9 +17,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "表头必须是对象");
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             SaleQuoteFields.RequireCreate(head, lines);
             object sys = null;
@@ -73,9 +73,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
-            if (lines.Length > 200)
+            if (lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             Dictionary<string, object> snap = SaleQuote.RequireEditable(ctx.Conn, kind, id, "单据正在审批，不能修改");
             object sys = null;

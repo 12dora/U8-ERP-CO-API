@@ -38,6 +38,7 @@ class GlTransferAsk:
     voucher_date: str | None = None
     tran_id: str | None = None
     exclude_existing: bool = False
+    allow_repeat: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class GlFxAsk:
     sign: str | None = None
     no: int | None = None
     confirm_unposted: bool = False
+    allow_repeat: bool = False
 
 
 class U8CoGlTransferMixin:
@@ -84,6 +86,8 @@ def gl_transfer_fields(call: U8Call, ask: GlTransferAsk) -> dict[str, Any]:
         fields["tran_id"] = ask.tran_id
     if ask.exclude_existing:
         fields["exclude_existing"] = True
+    if ask.allow_repeat:
+        fields["allow_repeat"] = True
     return fields
 
 
@@ -103,4 +107,6 @@ def gl_fx_fields(call: U8Call, ask: GlFxAsk) -> dict[str, Any]:
         fields["no"] = _int(ask.no, "no", 1, 32767)
     if ask.confirm_unposted:
         fields["confirm_unposted"] = True
+    if ask.allow_repeat:
+        fields["allow_repeat"] = True
     return fields

@@ -114,7 +114,7 @@ namespace U8Co
         // 发票表体 / 收付款单 / 应收应付单表头的凭证号（marks：外部业务号、凭证号、制单日期）。
         static void Heads(object conn, VoucherDoc doc, object[] marks)
         {
-            switch (doc.Ask.Kind)
+            switch (doc.DocKind)
             {
                 case "sale_invoice":
                     Invoice(conn, marks, new string[] { "SaleBillVouchs", "SBVID", "cIncomeSub", "AutoID" }, doc);
@@ -137,7 +137,7 @@ namespace U8Co
         }
 
         // 明细 ino_id 按行回写（U8 逐行写 ino_id = 该行所在分录号）：同一分录号的行一条语句，按 Auto_ID 每批 200 个；
-        // 同一批行接着回写分录的辅助项和摘要（ArapVoucherFill）。
+        // 正负混行抵消为 0 而无往来分录的原始往来行（iFlag=0）写 ino_id=0（同 U8）；非 0 分录行另回写辅助项和摘要（ArapVoucherFill）。
         static void Entries(object conn, VoucherPlan plan, int bill)
         {
             VoucherDoc doc = plan.Docs[bill];
@@ -145,7 +145,7 @@ namespace U8Co
             foreach (Dictionary<string, object> row in doc.Rows)
             {
                 int entry = plan.EntryOf(bill, row);
-                if (entry <= 0)
+                if (entry <= 0 && CoRows.Col(row, "iflag") != "0")
                 {
                     continue;
                 }
@@ -166,7 +166,10 @@ namespace U8Co
                     string sql = "update " + doc.Detail + " set ino_id=? where cPZid=? and Auto_ID in (?"
                         + new StringBuilder().Insert(0, ",?", chunk.Count - 1).ToString() + ")";
                     GlSql.Exec(conn, sql, GlSql.With(new object[] { pair.Key, plan.PzId }, chunk.ToArray()));
-                    ArapVoucherFill.Apply(conn, plan, doc, pair.Key, chunk, digest);
+                    if (pair.Key > 0)
+                    {
+                        ArapVoucherFill.Apply(conn, plan, doc, pair.Key, chunk, digest);
+                    }
                 }
             }
         }
@@ -226,15 +229,16 @@ namespace U8Co
 
         static string DocMismatch(object conn, VoucherPlan plan, VoucherDoc doc)
         {
+            int want = doc.Rows.Count;
             int marked = Count(conn, "select convert(varchar(12), count(*)) from " + doc.Detail + Own + " and cPZid=?",
                 new object[] { doc.Flag, doc.VType, doc.Code, plan.PzId });
-            if (marked != doc.Rows.Count)
+            if (marked != want)
             {
                 return "往来明细回写了 " + marked.ToString(CultureInfo.InvariantCulture) + " 行，应为 "
-                    + doc.Rows.Count.ToString(CultureInfo.InvariantCulture) + " 行（单据可能已在 U8 客户端制单）";
+                    + want.ToString(CultureInfo.InvariantCulture) + " 行（单据可能已在 U8 客户端制单）";
             }
             string sql;
-            switch (doc.Ask.Kind)
+            switch (doc.DocKind)
             {
                 case "sale_invoice":
                     sql = "select convert(varchar(12), count(*)) from SaleBillVouchs where SBVID=? and isnull(cClue,N'')<>?";
@@ -311,6 +315,83 @@ namespace U8Co
                 half /= 10m;
             }
             return half + 0.000001m + Math.Abs(want) * 0.000000000000001m;
+        }
+
+        // 提交后逐行核对外币列（cexch_name、nfrat、md_f、mc_f），不符返回原因（504）。
+        // zeroFc 非空时（汇兑损益 9M）按 U8 规则核对 cexch_name 存在且 nfrat / md_f / mc_f 均为 0。
+        public static string FcMismatch(VoucherPlan plan, List<Dictionary<string, object>> rows, Dictionary<int, string> zeroFc)
+        {
+            List<GlLine> lines = plan.Draft.Lines;
+            if (rows.Count != lines.Count)
+            {
+                return "回读分录行数不符";
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                string problem = EntryFc(lines[i], rows[i], i + 1, zeroFc);
+                if (problem != null)
+                {
+                    return "第 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " 行分录" + problem;
+                }
+            }
+            return null;
+        }
+
+        static string EntryFc(GlLine line, Dictionary<string, object> row, int entry, Dictionary<int, string> zeroFc)
+        {
+            string gotCur = CoRows.Col(row, "cur");
+            decimal gotRate = WriteoffSql.Num(CoRows.Col(row, "rate"));
+            decimal gotMdF = WriteoffSql.Num(CoRows.Col(row, "md_f"));
+            decimal gotMcF = WriteoffSql.Num(CoRows.Col(row, "mc_f"));
+            string zeroCur;
+            if (zeroFc != null && zeroFc.TryGetValue(entry, out zeroCur))
+            {
+                return CheckZeroFc(gotCur, zeroCur, gotRate, gotMdF, gotMcF);
+            }
+            if (string.IsNullOrEmpty(line.Currency))
+            {
+                return CheckNoFc(gotCur, gotMdF, gotMcF);
+            }
+            return CheckWantFc(line, gotCur, gotRate, gotMdF, gotMcF);
+        }
+
+        static string CheckZeroFc(string gotCur, string zeroCur, decimal gotRate, decimal gotMdF, decimal gotMcF)
+        {
+            if (gotCur.Equals(zeroCur, StringComparison.OrdinalIgnoreCase) && gotRate == 0m && gotMdF == 0m && gotMcF == 0m)
+            {
+                return null;
+            }
+            return "的汇兑损益外币列回读不符";
+        }
+
+        static string CheckNoFc(string gotCur, decimal gotMdF, decimal gotMcF)
+        {
+            return gotCur.Length == 0 && gotMdF == 0m && gotMcF == 0m ? null : "非外币科目却回读到外币数据";
+        }
+
+        static string CheckWantFc(GlLine line, string gotCur, decimal gotRate, decimal gotMdF, decimal gotMcF)
+        {
+            bool debit = line.Debit != 0;
+            decimal wantFc = WantFc(line, debit);
+            decimal wantMdF = debit ? wantFc : 0m;
+            decimal wantMcF = debit ? 0m : wantFc;
+            if (!gotCur.Equals(line.Currency, StringComparison.OrdinalIgnoreCase)
+                || Math.Abs(gotRate - line.Rate) > 0.000001m || gotMdF != wantMdF || gotMcF != wantMcF)
+            {
+                return "的外币列回读不符（期望 " + line.Currency + " @" + line.Rate.ToString("0.######", CultureInfo.InvariantCulture)
+                    + " 借 " + wantMdF.ToString("0.00", CultureInfo.InvariantCulture) + " 贷 " + wantMcF.ToString("0.00", CultureInfo.InvariantCulture) + "）";
+            }
+            return null;
+        }
+
+        static decimal WantFc(GlLine line, bool debit)
+        {
+            if (line.Fc != 0)
+            {
+                return line.Fc;
+            }
+            decimal amt = debit ? line.Debit : line.Credit;
+            return line.Rate > 0 ? decimal.Round(amt / line.Rate, 2, MidpointRounding.AwayFromZero) : 0m;
         }
 
         static string QtyText(decimal value)

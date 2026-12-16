@@ -223,8 +223,8 @@ action: close, open
  "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- `line_ids` 是 `PO_Podetails.ID`，省略为整单。关闭要求已审核，未审核 409「单据未审核」。
-- 没有可处理的行 409「没有可处理的行」。只关部分行时表头关闭人仍为空，全部行关闭后 U8 才写表头。
+- `line_ids` 是 `PO_Podetails.ID`，省略为整单。关闭要求已审核（组件实测 U8 `ClosePOItems` 拒绝未审核订单「单据…未终审，不能关闭」），未审核 409「单据未审核」。
+- 提交前核对表头与目标行均达到目标关闭状态（未选行保持原状），否则回滚并 409（表头不符「U8 返回成功但表头关闭状态不符」、行未处理「U8 没有处理任何行」）。只关部分行时表头关闭人仍为空，全部行关闭后 U8 才写表头。
 - 关闭只表示不再参照生单，不要求已全部到货。通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>

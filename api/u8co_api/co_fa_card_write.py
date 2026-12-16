@@ -86,7 +86,7 @@ def check_fa_update(archive: str, fields: dict[str, Any]) -> None:
     for tag, value in fields.items():
         limit = FA_CARD_EDITABLE.get(tag)
         if limit is None:
-            raise bad(f"{FA_CARD_NO_UPDATE}；本接口只改 name、spec、location、keeper", "fields." + tag)
+            raise bad(f"{FA_CARD_NO_UPDATE}；本接口只改卡片可直改字段", "fields." + tag)
         # 空串清空（name 不能清空）；其余按列长，不含换行、制表符等控制字符。
         text = value.strip() if isinstance(value, str) else None
         if text is None or len(text) > limit or (tag == "name" and not text) or _has_control(text):

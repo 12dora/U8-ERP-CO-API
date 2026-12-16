@@ -9,6 +9,7 @@ from tests.test_co_core_routes import _auth, _sealed
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
 from tests.test_co_update_close_gen import _enum, _spec
 from u8co_api.co_gen_mo import check_mo_gen
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.errors import ApiError
 
 _KIND = "production_order"
@@ -154,7 +155,7 @@ _REJECTS = (
     _gen(head={"mo_type": "1", "remark": 1}),
     _gen(lines=None),
     _gen(lines=[]),
-    _gen(lines=[{"source_line_id": n, "quantity": 1} for n in range(1, 202)]),
+    _gen(lines=[{"source_line_id": n, "quantity": 1} for n in range(1, VOUCHER_LINES_MAX + 2)]),
     _gen(lines=[{"source_line_id": 7}]),
     _gen(lines=[{"source_line_id": 7, "quantity": 0}]),
     _gen(lines=[{"source_line_id": 7, "quantity": -1}]),

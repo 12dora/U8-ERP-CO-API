@@ -54,7 +54,7 @@ _REJECTS = (
     ("/v1/co/vouchers/update", _auth(type="other_in", id=1, head={"cCode": "QC1"})),
     ("/v1/co/vouchers/update", _auth(type="transfer", id=1, head={"cTVCode": "DB1"})),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, head={"": "x"})),
-    ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, lines=[{"op": "add", "cInvCode": "A"}] * 201)),
+    ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, lines=[{"op": "add", "cInvCode": "A"}] * 501)),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, head={"cMemo": "a"}, note="x")),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=0, head={"cMemo": "a"})),
     ("/v1/co/vouchers/close", _auth(type="other_in", id=1, action="close")),
@@ -62,7 +62,7 @@ _REJECTS = (
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1)),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="shut")),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[])),
-    ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=list(range(1, 202)))),
+    ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=list(range(1, 502)))),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[1, 2, 1])),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[0])),
     ("/v1/co/vouchers/close", _auth(type="sale_order", id=1, action="close", line_ids=[-1])),
@@ -98,7 +98,7 @@ _REJECTS = (
     ),
     (
         "/v1/co/vouchers/generate",
-        _auth(type="dispatch", id=1, lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+        _auth(type="dispatch", id=1, lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
     ),
     (
         "/v1/co/vouchers/generate",

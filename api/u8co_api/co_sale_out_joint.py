@@ -15,6 +15,8 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+
 from u8co_api.co_doctext import section
 
 JOINT_KIND = "sale_out"
@@ -58,7 +60,10 @@ class SaleOutJointDispatch(BaseModel):
     id: int = Field(..., gt=0, le=_ID_MAX, description="来源发货单主键 DLID，须是这张出库单的来源")
     ddate: str | None = Field(None, description="发货单新日期 yyyy-MM-dd；与现日期相同时不改")
     lines: list[SaleOutJointLine] | None = Field(
-        None, min_length=1, max_length=200, description="要改数量的发货行，1 到 200 行；只改日期时省略"
+        None,
+        min_length=1,
+        max_length=VOUCHER_LINES_MAX,
+        description=f"要改数量的发货行，1 到 {VOUCHER_LINES_MAX} 行；只改日期时省略",
     )
     reason: str | None = Field(None, description="变更原因，去首尾空白后 1 到 120 字，不含控制字符")
 

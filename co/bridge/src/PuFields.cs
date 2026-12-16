@@ -26,9 +26,9 @@ namespace U8Co
 
         public static List<Dictionary<string, string>> CreateLines(object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             List<Dictionary<string, string>> list = new List<Dictionary<string, string>>();
             for (int i = 0; i < lines.Length; i++)
@@ -58,7 +58,7 @@ namespace U8Co
             CheckHead(head);
             if (lines == null || lines.Count < 1)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             for (int i = 0; i < lines.Count; i++)
             {
@@ -80,9 +80,9 @@ namespace U8Co
             {
                 return list;
             }
-            if (lines.Length > 200)
+            if (lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

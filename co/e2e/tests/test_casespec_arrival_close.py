@@ -56,7 +56,7 @@ class _Replay:
 
     def _close(self, fields: dict) -> tuple[int, dict]:
         shut = fields["action"] == "close"
-        if shut and (not self.verified or self.closed):
+        if shut and self.closed:
             return _REFUSED
         if fields.get("dry_run"):
             self.closed = self.closed or self.dry_writes
@@ -183,12 +183,13 @@ class FlowTests(unittest.TestCase):
         status, detail = _run(client)
         self.assertEqual(status, "PASS", detail)
         self.assertEqual(_routes(client), [
-            "create:purchase_order", "verify:purchase_order:verify", "generate:arrival", "close:arrival:close",
+            "create:purchase_order", "verify:purchase_order:verify", "generate:arrival",
+            "close:arrival:close", "close:arrival:open",
             "verify:arrival:verify", "close:arrival:close", "close:arrival:close", "close:arrival:close",
             "close:arrival:open", "verify:arrival:unverify", "delete:arrival",
             "verify:purchase_order:unverify", "delete:purchase_order",
         ])
-        dry, real = client.calls[5][1], client.calls[6][1]
+        dry, real = client.calls[6][1], client.calls[7][1]
         self.assertTrue(dry["dry_run"])
         self.assertNotIn("dry_run", real)
         self.assertNotIn("line_ids", real)
@@ -210,7 +211,7 @@ class FlowTests(unittest.TestCase):
         status, detail = _run(client)
         self.assertEqual(status, "FAIL")
         self.assertIn("打开后", detail)
-        self.assertEqual(_routes(client)[-5:-4], ["close:arrival:open"])
+        self.assertEqual(_routes(client)[4:5], ["close:arrival:open"])
 
     def test_no_pick_is_na_without_writes(self) -> None:
         client = _Replay()

@@ -29,9 +29,6 @@ namespace U8Co
             + " convert(varchar(20), b.iMPoIds) as MoDId, convert(varchar(40), isnull(b.iQuantity,0)) as Qty"
             + " from rdrecords10 b join QMMergeCheckDetail m on m.AUTOID=b.imergecheckautoid and m.ID=b.iCheckIdBaks"
             + " where b.ID=? and isnull(b.imergecheckautoid,0)>0";
-        // 修改闸门（RefuseEdit）：本单有没有挂合并来源的行。
-        const string MergeLineSql = "select top 1 convert(varchar(20), b.AutoID) from rdrecords10 b"
-            + " where b.ID=? and isnull(b.imergecheckautoid,0)>0";
 
         // 返回的表头行是第一行来源的生产订单行（部门缺省取它；测试账套同一检验单的来源部门、存货都相同）。
         static Dictionary<string, object> LoadMerged(object conn, int checkId, Dictionary<string, object> check,

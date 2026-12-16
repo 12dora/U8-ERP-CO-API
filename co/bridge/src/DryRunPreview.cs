@@ -13,7 +13,10 @@ namespace U8Co
     internal static class DryRunPreview
     {
         public const int MaxDocs = 10;
-        public const int MaxLines = 200;
+        public static int MaxLines
+        {
+            get { return LineCap.MaxLines; }
+        }
         public const long MaxBytes = 4L * 1024 * 1024;
 
         public static List<object> Docs(object conn, DryRunState s)

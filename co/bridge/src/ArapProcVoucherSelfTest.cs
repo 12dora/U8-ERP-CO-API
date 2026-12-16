@@ -29,10 +29,15 @@ namespace U8Co
                 + "\"voucher_date\":\"2026-08-31\",\"digest\":\" 应收冲应付 \"}"));
             Expect("pv 9I", ask.Style == "9I" && ask.CancelNos.Count == 2 && ask.Date == "2026-08-31");
             Expect("pv 9I opt", ask.Digest == "应收冲应付" && ask.Sign == "" && ask.PlCode == "" && !ask.ExchangeGain);
-            Expect("pv out sign", Join(ArapProcVoucherReq.OutSign, "9I", "9J", "BZ", "9M") == "ZZ,ZZ,BZ,SY");
+            Expect("pv out sign", Join(ArapProcVoucherReq.OutSign, "9I", "9J", "BZ", "9M", "9P") == "ZZ,ZZ,BZ,SY,HX");
             Expect("pv styles", Join(ArapProcVoucherReq.StyleOf, "FCYAR0000000005", "SYPAP0000000001", "HXAR0000000001", "YCFAP", "ycfap1")
-                == "9J,9M,,,");
-            Expect("pv flag of", ArapProcVoucherReq.FlagOf("BZAP2") == "AP");
+                == "9J,9M,9P,,");
+            CheckParseMore();
+        }
+
+        static void CheckParseMore()
+        {
+            Expect("pv flag of", ArapProcVoucherReq.FlagOf("BZAP2") == "AP" && ArapProcVoucherReq.FlagOf("HXAP2") == "AP");
             ProcVoucherAsk gain = ArapProcVoucherReq.Parse(Body("{\"flag\":\"AR\",\"cancel_nos\":[\"SYRAR0000900003\"],\"pl_code\":\"660399\",\"sign\":\"转\"}"));
             Expect("pv 9M", gain.ExchangeGain && gain.PlCode == "660399" && gain.Sign == "转");
             string keys = string.Join("|", ArapProcVoucherReq.LockKeys(Body("{\"flag\":\"AP\",\"cancel_nos\":[\"BZAP1\",\"BZAP2\"]}")));
@@ -49,7 +54,7 @@ namespace U8Co
             Bad("pv flag", "{\"flag\":\"GL\",\"cancel_nos\":[\"BZAR1\"]}", "flag");
             Bad("pv no list", "{\"flag\":\"AR\",\"cancel_nos\":\"BZAR1\"}", "cancel_nos");
             Bad("pv empty", "{\"flag\":\"AR\",\"cancel_nos\":[]}", "cancel_nos");
-            Bad("pv prefix", "{\"flag\":\"AR\",\"cancel_nos\":[\"HXAR0000000001\"]}", "cancel_nos.0");
+            Bad("pv prefix", "{\"flag\":\"AR\",\"cancel_nos\":[\"ZZAR0000000001\"]}", "cancel_nos.0");
             Bad("pv not str", "{\"flag\":\"AR\",\"cancel_nos\":[1]}", "cancel_nos.0");
             Bad("pv dup", "{\"flag\":\"AR\",\"cancel_nos\":[\"BZAR1\",\"BZAR1\"]}", "cancel_nos.1");
             Bad("pv mixed", "{\"flag\":\"AR\",\"cancel_nos\":[\"BZAR1\",\"YCFAP1\"]}", "cancel_nos.1");

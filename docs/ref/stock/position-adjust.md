@@ -124,7 +124,7 @@ type: position_adjust
 ```
 
 - 只改未审核的单据：已审核 `409`「单据已审核」，审批流在途 `409 workflow_enabled`。
-- 表头可改 `cwhcode`、`ddate`、`cdepcode`、`cpersoncode`、`cmemo`、`cdefine1`–`cdefine16`；行的字段名单同新增，`line_id` 是 `autoID`。行上换存货 `400`「不能修改存货编码，请删除该行后新增」。
+- 表头可改 `cwhcode`、`ddate`、`cdepcode`、`cpersoncode`、`cmemo`、`cdefine1`–`cdefine16`；行的字段名单同新增，`line_id` 是 `autoID`，不能修改已有行的存货编码（`400`「不能修改存货编码，请删除该行后新增」）。
 - 接口按改完的整张单据做与新增相同的核对，对每一行做，不只是改动的行。本来就不符合新增规则的单据（保质期管理的存货、有代管结存的调出货位、不在本仓库的货位等），连只改备注也 `400` / `409`，请在 U8 客户端修改。
 - `400` 的 `field` 里 `lines.N` 的 N 是改完之后的行序（按行号排序，从 0 起），不是请求 `lines` 的下标。
 - 行操作见 [行操作](../../guide/vouchers.md#lines)。

@@ -15,6 +15,7 @@ namespace U8Co
             CheckEditDelete();
             CheckEditRefuse();
             CheckEditKeep();
+            CheckExplicitFx();
         }
 
         static void CheckKeeps()
@@ -155,6 +156,32 @@ namespace U8Co
             plan.Rows.Add(Stored("", "人民币", 23.90m, 23.90m));
             ArapLineFx.ForEdit(null, Spec(), plan);
             Expect("fx edit keep", plan.Input.Sum == 47.80m && plan.Input.SumF == 1000.00m);
+        }
+
+        // 行显式币种/汇率：本币单据含外币行、外币单据含不同汇率行。
+        static void CheckExplicitFx()
+        {
+            ArapInput home = Usd();
+            home.Currency = "人民币";
+            home.Rate = 1m;
+            ArapLine usdLine = new ArapLine();
+            usdLine.Fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            ArapInput scope = ArapLineFx.LineScope(home, usdLine, "美元", "7.2");
+            Expect("fx explicit scope", usdLine.ExplicitFx && scope.Currency == "美元" && scope.Rate == 7.2m);
+            usdLine.AmtF = 100m;
+            usdLine.Amt = 720m;
+            home.Lines.Add(usdLine);
+            ArapLineFx.ForCreate(null, Spec(), home);
+            Expect("fx home with usd", home.Sum == 720m && home.SumF == 720m);
+            ArapInput usdHead = Usd();
+            usdHead.Rate = 7.2m;
+            ArapLine alt = new ArapLine();
+            alt.Fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            ArapLineFx.LineScope(usdHead, alt, "美元", "7.5");
+            alt.AmtF = 96m;
+            alt.Amt = 720m;
+            Expect("fx explicit orig", ArapLineFx.ExplicitOrig(alt, usdHead) == 100m);
+            Expect("fx stored diff rate", ArapLineFx.StoredOrig("美元", 7.5m, 720m, 96m, usdHead) == 100m);
         }
 
         static ArapEditPlan Plan(decimal sum, decimal sumF)

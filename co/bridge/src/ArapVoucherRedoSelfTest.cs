@@ -42,7 +42,12 @@ namespace U8Co
             Expect("rd bare", All(bare.Digest == "", bare.Income.Count == 0, bare.ExpectHash == null, !bare.Repair));
             VoucherRedoAsk fix = ArapVoucherRedoReq.Parse(Body(plainBody + ",\"repair\":true"));
             Expect("rd repair", All(fix.Repair, fix.Digest == "", fix.Income.Count == 0, fix.ExpectHash == null));
+            VoucherRedoAsk apPur = ArapVoucherRedoReq.Parse(Body("\"flag\":\"AP\",\"type\":\"purchase_invoice\",\"pz_id\":\"AP0000000000012\",\"income_accounts\":{\"10\":\"140201\"},\"line_digests\":{\"10\":\"采购摘要\"}"));
+            Expect("rd parse ap", All(apPur.Flag == "AP", apPur.Kind == "purchase_invoice", apPur.Income[10] == "140201", apPur.LineDigests[10] == "采购摘要"));
+            VoucherRedoAsk arRec = ArapVoucherRedoReq.Parse(Body("\"flag\":\"AR\",\"type\":\"ar_receipt\",\"pz_id\":\"" + Pz + "\",\"line_digests\":{\"20\":\"收款摘要\"}"));
+            Expect("rd parse receipt", All(arRec.Flag == "AR", arRec.Kind == "ar_receipt", arRec.LineDigests[20] == "收款摘要"));
             Expect("rd keys", All(string.Join("|", ArapVoucherRedoReq.LockKeys(Body(plainBody))) == "arap:voucher:AR",
+                string.Join("|", ArapVoucherRedoReq.LockKeys(Body("\"flag\":\"AP\",\"type\":\"purchase_invoice\",\"pz_id\":\"AP0000000000012\""))) == "arap:voucher:AP",
                 ArapVoucherRedoReq.LockKeys(Body("\"flag\":\"AP\"")).Length == 0));
             VoucherAsk given = ArapVoucherRedoReq.ToAsk(ask, new List<int> { 7, 3 }, "转", "2026-09-30");
             Expect("rd ask", All(given.Merge, given.Id == 7, given.Redo == Pz, given.Digest == "改摘要", given.Income.Count == 1,
@@ -57,13 +62,13 @@ namespace U8Co
         static void CheckBad()
         {
             string head = "\"type\":\"sale_invoice\",\"pz_id\":\"" + Pz + "\"";
-            Bad("rd ap", "\"flag\":\"AP\",\"type\":\"sale_invoice\",\"pz_id\":\"AP0000000000012\"", "flag");
+            Bad("rd ap sale", "\"flag\":\"AP\",\"type\":\"sale_invoice\",\"pz_id\":\"AP0000000000012\"", "type");
             Bad("rd ap bad pz", "\"flag\":\"AP\",\"type\":\"sale_invoice\",\"pz_id\":\"x\"", "pz_id");
             Bad("rd junk type", "\"flag\":\"AR\",\"type\":\"zzz\",\"pz_id\":\"" + Pz + "\"", "type");
             Bad("rd flag mismatch", "\"flag\":\"AR\",\"type\":\"sale_invoice\",\"pz_id\":\"AP0000000000012\"", "pz_id");
             Bad("rd no type", "\"flag\":\"AR\",\"pz_id\":\"" + Pz + "\"", "type");
-            Bad("rd purchase", "\"flag\":\"AR\",\"type\":\"purchase_invoice\",\"pz_id\":\"" + Pz + "\"", "type");
-            Bad("rd receipt", "\"flag\":\"AR\",\"type\":\"ar_receipt\",\"pz_id\":\"" + Pz + "\"", "type");
+            Bad("rd purchase ar", "\"flag\":\"AR\",\"type\":\"purchase_invoice\",\"pz_id\":\"" + Pz + "\"", "type");
+            Bad("rd receipt income", "\"flag\":\"AR\",\"type\":\"ar_receipt\",\"pz_id\":\"" + Pz + "\",\"income_accounts\":{\"1\":\"6001\"}", "income_accounts");
             Bad("rd hash case", "\"flag\":\"AR\"," + head + ",\"expect\":{\"rows_hash\":\"" + new string('A', 64) + "\"}", "expect.rows_hash");
             Bad("rd hash short", "\"flag\":\"AR\"," + head + ",\"expect\":{\"rows_hash\":\"abc\"}", "expect.rows_hash");
             Bad("rd expect extra", "\"flag\":\"AR\"," + head + ",\"expect\":{\"rows_hash\":\"" + HashA + "\",\"x\":1}", "expect");
@@ -89,7 +94,8 @@ namespace U8Co
             Expect("rd class", info != null && info.Type == "arap" && info.Op == "voucher_redo");
             Expect("rd dry mode", DryRunModes.Lookup("arap/voucher/redo", "", "", "") == DryRunModes.Validate);
             Expect("rd policy op", Array.IndexOf(WritePolicySnapshot.OpNames, "voucher_redo") >= 0);
-            Expect("rd perm", PermRegistry.ForKey(PermRegistry.ArapVoucherRedoKey) != null);
+            Expect("rd perm", PermRegistry.ForKey(PermRegistry.ArapVoucherRedoKey) != null
+                && PermRegistry.ForKey(PermRegistry.ArapVoucherRedoApKey) != null);
             Expect("rd action", ArapVoucherRedoReq.Action == "arap_voucher_redo");
             string[] fields = Requests.RouteFields(Requests.ArapVoucherRedoPath);
             Expect("rd fields", fields != null && Array.IndexOf(fields, ArapVoucherRedoReq.RepairField) >= 0

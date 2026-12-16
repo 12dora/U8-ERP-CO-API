@@ -47,6 +47,7 @@ namespace U8Co
             Add(list, "vouchers/change", "dispatch", Any, Any, Rollback);
             Add(list, "vouchers/change", "sale_order", Any, Any, Rollback);
             Add(list, "vouchers/change", "purchase_order", Any, Any, Rollback);
+            Add(list, "vouchers/change", "arrival", Any, Any, Rollback);
             // 取消货位：U8 组件在请求连接的事务里（实测能回滚），提交钩子回滚；只认带货位的收发单据。
             for (int i = 0; i < StockPosClear.KindNames.Length; i++)
             {
@@ -110,22 +111,22 @@ namespace U8Co
         // 调 VoucherOperate 自行提交。生产订单关闭 / 打开是请求连接上的存储过程，可回滚。
         static readonly string[] VoucherKinds = new string[]
         {
-            // 销售订单参照报价单（SaleGenQuote）同新增，在请求连接的事务里。
-            "sale_order create update delete verify close lock generate",
+            // 销售订单参照报价单（SaleGenQuote）同新增，在请求连接的事务里。vouchers/close 由 VoucherCloseSpec 统一派生（均为 rollback）。
+            "sale_order create update delete verify lock generate",
             "dispatch create update delete verify generate",
             "sale_invoice create update delete verify generate",
             "sale_return create update delete verify generate",
             // K12 退货申请单：销售 CO（VT 34）的保存、删除、审核转给 SaVoucherService 自行提交（ReturnsApplyTran），停在调用之前。
             "sale_return_apply | create update delete verify",
-            // 销售报价单：销售 CO（VT 21）的保存、删除、审核在请求连接的事务里（同销售订单），回滚。
+            // 销售报价单：销售 CO（VT 21）的保存、删除、审核、关闭在请求连接的事务里（同销售订单），回滚。
             "sale_quote create update delete verify",
-            "purchase_order create update delete verify close",
-            // 到货单关闭 / 打开（PuArrClose）在请求连接的事务里。
-            "arrival create update delete verify generate close",
+            "purchase_order create update delete verify",
+            // 到货单关闭 / 打开（VoucherClose）在请求连接的事务里。
+            "arrival create update delete verify generate",
             "purchase_invoice update delete verify generate",
             "purchase_return create update delete verify generate",
             "arrival_reject update delete verify generate",
-            "purchase_requisition create update delete verify close",
+            "purchase_requisition create update delete verify",
             // 采购结算单：自动结算（bRdBVAutoSettle）、删除都在请求连接的事务里（测试账套实测可回滚）；
             // 手工结算（PuSettleMan）是请求连接上的 SQL，同样在事务里。
             "purchase_settle create delete generate",
@@ -133,7 +134,7 @@ namespace U8Co
             "other_in create update delete verify",
             "other_out create update delete verify",
             // 期初结存新增走 EAI 导入（自行提交），停在 ProcessEx 之前；删除、审核在请求连接的事务里。
-            "stock_opening delete verify | create",
+            "stock_opening update delete verify | create",
             "product_in update delete verify generate",
             "material_out create update delete verify generate",
             "sale_out create update delete verify generate",
@@ -144,11 +145,11 @@ namespace U8Co
             "transfer_request create update delete verify",
             // 领料申请单：USERPCO 在请求连接的事务里，同调拨申请单；参照生产订单生单同材料出库（MfgGen）。
             "material_app create update delete verify generate",
-            "stock_check create delete",
+            "stock_check create update delete",
             // 货位调整单：USERPCO 在请求连接的事务里，同形态转换单。
             "position_adjust create update delete verify",
-            // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停。
-            "production_order close | create update delete verify generate",
+            // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停；关闭 / 打开由 VoucherCloseSpec 派生为 rollback。
+            "production_order | create update delete verify generate",
             "bom | create update delete verify",
             // 报检单单独弃审（unconfirm）由 U8 自己提交（QmInsUnverify）。
             "qm_incoming_inspect generate | delete verify",
@@ -200,6 +201,11 @@ namespace U8Co
                     }
                     Add(list, "vouchers/" + parts[j], parts[0], Any, Any, mode);
                 }
+            }
+            string[] closable = VoucherCloseSpec.AllClosableTypes();
+            for (int i = 0; i < closable.Length; i++)
+            {
+                Add(list, "vouchers/close", closable[i], Any, Any, Rollback);
             }
         }
 

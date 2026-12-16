@@ -63,12 +63,14 @@ class InvoiceSourcesTests(unittest.TestCase):
             ([{"id": True, "lines": [{"source_line_id": 1, "quantity": 1}]}], "正整数"),
             ([{"id": 5, "lines": [{"source_line_id": 1, "quantity": 1}]}] * 2, "重复"),
             ([{"id": 5, "lines": []}], "lines"),
-            ([{"id": i + 1, "lines": [{"source_line_id": i, "quantity": 1}] * 2} for i in range(101)], "合计"),
+            ([{"id": i + 1, "lines": [{"source_line_id": i + 1, "quantity": 1}]} for i in range(201)], "1 到 200 张"),
         )
         for sources, text in bad:
             with self.subTest(text=text), self.assertRaises(ValueError) as caught:
                 invoice_body(_call(), InvoiceSources(sources))
             self.assertIn(text, str(caught.exception))
+        over_200_lines = [{"id": i + 1, "lines": [{"source_line_id": i * 2 + 1, "quantity": 1}, {"source_line_id": i * 2 + 2, "quantity": 1}]} for i in range(101)]
+        self.assertEqual(len(invoice_body(_call(), InvoiceSources(over_200_lines))["sources"]), 101)
         red_body = invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_return"))
         self.assertEqual(red_body["source_type"], "sale_return")
         self.assertEqual(red_body["sources"], _SOURCES)

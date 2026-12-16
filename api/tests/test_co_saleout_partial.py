@@ -22,6 +22,7 @@ def _out(lines: object = None, **extra) -> dict:
 _ACCEPTS = (
     _out(),
     _out(_LINES),
+    _out(_LINES, head={"cMemo": "x"}),
     _out([{"source_line_id": 1, "quantity": 1}], source_type="dispatch"),
     _out([{"source_line_id": i, "quantity": 1} for i in range(1, 201)]),
 )
@@ -38,8 +39,7 @@ _REJECTS = (
     _out([{"source_line_id": 1, "quantity": -1}]),
     _out([{"source_line_id": 1, "quantity": "1"}]),
     _out([{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 2}]),
-    _out([{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
-    _out(_LINES, head={"cMemo": "x"}),
+    _out([{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
 )
 
 

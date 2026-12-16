@@ -85,19 +85,18 @@ def test_stock_opening_create_passes_docs_through() -> None:
     assert body["warnings"] == ["期初结存单日期固定为库存启用日前一天（2025-12-31）"]
 
 
-@pytest.mark.parametrize("body", _UPDATE_REJECTS)
-def test_stock_opening_update_rejects_before_the_bridge(body: dict) -> None:
+def test_stock_opening_update_reaches_the_bridge() -> None:
     fake = FakeBridge()
-    denied = _client(fake).post(_UPDATE, json=body)
-    assert denied.status_code == 400, denied.text
-    error = denied.json()["error"]
-    assert (error["code"], error["message"]) == ("bad_request", "期初结存单不能修改，请删除后重新录入"), error
-    assert fake.calls == []
+    done = _client(fake).post(
+        _UPDATE,
+        json=_auth(type=_KIND, id=9, head={"cmemo": "备注"}, lines=[{"op": "update", "line_id": 1, "iquantity": 5}]),
+    )
+    assert done.status_code == 200, done.text
+    assert len(fake.calls) == 1
 
 
-def test_update_type_no_longer_lists_stock_opening() -> None:
-    assert _KIND not in CoUpdateIn.model_json_schema()["properties"]["type"]["enum"]
-    assert "期初结存单" not in CoUpdateIn.model_json_schema()["properties"]["type"]["description"]
+def test_update_type_lists_stock_opening() -> None:
+    assert _KIND in CoUpdateIn.model_json_schema()["properties"]["type"]["enum"]
 
 
 def test_stock_opening_cannot_close_or_generate() -> None:
@@ -117,6 +116,6 @@ def test_openapi_lists_stock_opening() -> None:
     schemas = make_client().get("/v1/openapi.json").json()["components"]["schemas"]
     for model in ("CoLoadIn", "CoCreateIn", "CoDeleteIn", "CoVoucherVerifyIn", "CoVoucherListIn"):
         assert _KIND in schemas[model]["properties"]["type"]["enum"], model
-    assert _KIND not in schemas["CoUpdateIn"]["properties"]["type"]["enum"]
+    assert _KIND in schemas["CoUpdateIn"]["properties"]["type"]["enum"]
     assert "Create_stock_opening" in schemas  # 文档里的按类型请求体分支
     assert {"docs", "count", "date"} <= set(schemas["CoCreateOut"]["properties"])

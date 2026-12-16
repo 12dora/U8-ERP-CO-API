@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 销售订单锁定与解锁（vouchers/lock，action=lock|unlock）。锁定人写在表头 cLocker（操作员姓名）。
-    // 走 VoucherCO_Sa.LockVouch（VT 12，读单 SQL 同 SaleEditClose），在请求连接的 CoTrans 里，提交前在同一连接上核对 cLocker，
+    // 走 VoucherCO_Sa.LockVouch（VT 12，读单经 AdoXml.VoucherSql），在请求连接的 CoTrans 里，提交前在同一连接上核对 cLocker，
     // 提交后在新连接上回读。只做整单锁定；按行锁定（LockVouch 第三个参数 iSID）不做。
     // 采购订单锁定暂不支持：VoucherCO_PU.DoLock 实测一律回「本张已经被修改,不能锁定.」，登录前 400（Requests.GuardLock）。
     // 采购订单的 cLocker（U8 客户端锁定的）仍由 VoucherLockGate 挡住别的操作员。见 docs/u8-notes.md「销售订单 / 采购订单锁定」。

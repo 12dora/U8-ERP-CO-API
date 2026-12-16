@@ -63,6 +63,30 @@ namespace U8Co
             return ArapEditReq.Allowed(ArapReq.Spec(kind), head, lowerField);
         }
 
+        // 修改表头币种、汇率或往来单位后，按 ArapEditPlan 算出的改后本币合计经 WritePolicyEval 核对金额上限，
+        // 防止只改表头汇率（或往来单位）绕过登录前 WriteClass.AmountOf 的金额检查。
+        internal static void CheckAmountCap(string acc, string type, ArapEditPlan plan)
+        {
+            if (plan == null || (!plan.FxChanged && !plan.DwChanged))
+            {
+                return;
+            }
+            BridgeException ex = WritePolicyEval.CheckAmount(acc, type, plan.Input.Sum);
+            if (ex != null)
+            {
+                throw ex;
+            }
+        }
+
+        internal static BridgeException CheckAmountCap(WritePolicySnapshot snap, string acc, string type, ArapEditPlan plan)
+        {
+            if (plan == null || (!plan.FxChanged && !plan.DwChanged))
+            {
+                return null;
+            }
+            return WritePolicyEval.CheckAmount(snap, acc, type, plan.Input.Sum);
+        }
+
         // 同删除：未走审批流、未审核、未制单、手工录入、非票据/网银、未核销、没有往来明细。
         static void Refuse(object conn, VoucherKind kind, ArapSpec spec, ArapDoc doc)
         {
@@ -98,6 +122,7 @@ namespace U8Co
                     throw new BridgeException(409, "state_mismatch", "U8 返回的单据与请求不一致");
                 }
                 ArapEditPlan plan = ArapEditBuild.Build(spec, job.Kind, req, heads[0], body, ctx.HomeCurrency);
+                CheckAmountCap(ctx.Item.Acc, job.Kind.Name, plan);
                 ArapArch.RefuseClosed(ctx.Conn, spec, plan.OldDate);
                 ArapRefs.Check(ctx.Conn, spec, ArapEditBuild.CheckInput(plan));
                 ArapLineFx.ForEdit(ctx.Conn, spec, plan);
@@ -210,10 +235,96 @@ namespace U8Co
             Same(ctx, "未核销原币金额", input.SumF, after.Col("ramount_f"));
             Same(ctx, "行数", input.Lines.Count, after.Col("lines"));
             Same(ctx, "表体金额合计", input.Sum, BodySum(conn, kind, spec, doc));
+            if (job.Plan.DwChanged || job.Plan.FxChanged)
+            {
+                CheckHeadIdentity(ctx, conn, job);
+            }
             if (spec.Close && ArapEditBuild.CrossMonth(job.Plan))
             {
                 Same(ctx, "期间", ArapEditBuild.NewMonth(job.Plan), Period(conn, kind, doc));
             }
+        }
+
+        static void CheckHeadIdentity(WorkContext ctx, object conn, ArapEditJob job)
+        {
+            VoucherKind kind = job.Kind;
+            ArapEditPlan plan = job.Plan;
+            ArapDoc doc = job.Doc;
+            string sql = "select cDwCode as dw, isnull(cexch_name,N'') as cur, convert(varchar(40), iExchRate) as rate from "
+                + CoRows.Ident(kind.HeadTable) + " where " + CoRows.Ident(kind.IdColumn) + "=?";
+            Dictionary<string, object> row = Rows.One(conn, sql, new object[] { doc.Id });
+            string dw = CoRows.Col(row, "dw").Trim();
+            string wantDw = plan.Input.Head["cdwcode"];
+            if (plan.DwChanged && !string.Equals(dw, wantDw, StringComparison.OrdinalIgnoreCase))
+            {
+                Bad(ctx, "往来单位", wantDw, dw);
+            }
+            if (plan.DwChanged)
+            {
+                CheckLinePartners(ctx, conn, job, wantDw);
+            }
+            if (plan.FxChanged)
+            {
+                string cur = CoRows.Col(row, "cur").Trim();
+                if (!string.Equals(cur, plan.Input.Currency, StringComparison.Ordinal))
+                {
+                    Bad(ctx, "币种", plan.Input.Currency, cur);
+                }
+                decimal got = ArapEditBuild.Rate(CoRows.Col(row, "rate"));
+                if (got != plan.Input.Rate)
+                {
+                    Bad(ctx, "汇率", ArapReq.Plain(plan.Input.Rate), CoRows.Col(row, "rate"));
+                }
+            }
+        }
+
+        // 改往来单位后回读全部表体行的 cCusVen（收付款单）或 cDwCode（应收/应付单），有一行不符即回滚。
+        static void CheckLinePartners(WorkContext ctx, object conn, ArapEditJob job, string wantDw)
+        {
+            VoucherKind kind = job.Kind;
+            ArapSpec spec = job.Spec;
+            ArapEditPlan plan = job.Plan;
+            ArapDoc doc = job.Doc;
+            string col = spec.Close ? "cCusVen" : "cDwCode";
+            string sql = "select convert(varchar(20), b." + CoRows.Ident(kind.LineIdColumn) + ") as lid, "
+                + "ltrim(rtrim(isnull(b." + col + ",N''))) as dw from " + CoRows.Ident(kind.BodyTable)
+                + " b where b." + CoRows.Ident(kind.BodyFk) + "=?";
+            object key = spec.Close ? (object)doc.Id : doc.Link;
+            Dictionary<int, string> explicitDw = ExplicitLinePartners(plan);
+            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { key }, 1001);
+            if (rows.Count != plan.Input.Lines.Count)
+            {
+                Bad(ctx, "表体往来单位行数", plan.Input.Lines.Count.ToString(CultureInfo.InvariantCulture),
+                    rows.Count.ToString(CultureInfo.InvariantCulture));
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int lid = CoRows.AsId(CoRows.Col(rows[i], "lid"));
+                string got = CoRows.Col(rows[i], "dw").Trim();
+                string expect;
+                if (!explicitDw.TryGetValue(lid, out expect))
+                {
+                    expect = wantDw;
+                }
+                if (!string.Equals(got, expect, StringComparison.OrdinalIgnoreCase))
+                {
+                    Bad(ctx, "表体行 " + lid.ToString(CultureInfo.InvariantCulture) + " " + col, expect, got);
+                }
+            }
+        }
+
+        static Dictionary<int, string> ExplicitLinePartners(ArapEditPlan plan)
+        {
+            Dictionary<int, string> map = new Dictionary<int, string>();
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                ArapEditRow r = plan.Rows[i];
+                if (r.Op != "delete" && r.Id > 0 && !string.IsNullOrEmpty(r.ExpectedDw))
+                {
+                    map[r.Id] = r.ExpectedDw;
+                }
+            }
+            return map;
         }
 
         static string Period(object conn, VoucherKind kind, ArapDoc doc)

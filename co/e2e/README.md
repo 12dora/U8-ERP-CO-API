@@ -229,7 +229,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `periods-close-dry` / `periods-close-refuse-order` / `periods-bad-module` | 月末结账：预演逐月结账不改标志、跳期 409、坏 `module` 400 |
 | `openings-arap-test-only` / `openings-arap-closed` / `openings-arap-cycle` | 应收应付期初单据：非测试账套 403、启用月已结账 409、期初应收单新增到删除一整轮 |
 | `openings-arap-live-cycle` / `openings-arap-live-cycle-ap` | 启用月已结账时临时打开，期初应收单 / 应付单新增、审核、弃审、删除，结账标志原样恢复 |
-| `stock-opening-test-only` / `stock-opening-closed` / `stock-opening-update-refused` | 库存期初结存单：非测试账套 403、库存已月结时 U8 拒绝（409 `u8_rejected`）、修改一律 400 |
+| `stock-opening-test-only` / `stock-opening-closed` / `stock-opening-update` / `stock-opening-update-add-400` / `stock-opening-update-ia-posted-409` / `stock-opening-update-closed-409` / `stock-opening-update-test-only` | 库存期初结存单（`stock_opening`）：非测试账套 403（审核与修改）；库存已月结时新增与修改均 409 `u8_rejected`；存货核算已期初记账时修改 409；可写期初单上预演、改数量单价、增删行、删末行 400、换仓 409，以及 `op=add` 查库校验拒绝 400 |
 | `stock-opening-live-cycle` | 库存已月结时临时清标志：新增 2 行（2 张）、审核、已审核拒删、弃审、删除，标志原样恢复 |
 | `openings-ia-post-live` | 存货核算期初记账：预演计数与回滚；取消必然成功的账套真记账、核对期初汇总后取消 |
 | `ia-post-dry` / `ia-period-end-dry` / `ia-bad-action` | 存货核算记账、期末处理的预演（回读不变）和坏 `action` 400 |
@@ -252,6 +252,10 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `qm02-unverify` | 产品报检单单独弃审（`qm_update`）：照 `qm02-create-delete` 建产品报检单（1 个，U8 自动审核）→ 单独审核 400 → 弃审（`vouchers/verify action=unverify`，`state.verified=false`）→ 再弃审 409 → 删除，生产订单 `DeclaredQty` 复原。产品报检单不开放修改（U8 的 `VoucherOperate update` 不可用） |
 | `qm-incoming-inspect-unverify` / `-twice-409` / `-checked-409` | 来料报检单单独弃审（`qm_update`）：照 `qm01-create-delete` 建到货单、来料报检单 → 单独审核 400 → 弃审（到货行已报检数不退回）→ 删除复原；另两条核对再次弃审 409、已生成检验单弃审 409 且单据仍已审核 |
 | `stock-position-clear` / `-line` / `-negative-409` / `-closed-409` | 取消货位（`stock_pos_clear`，`vouchers/position_clear`）：带货位的其他出库整单取消（预演不落库、货位存量复原、单据仍在、再取消 409）；其他入库两行按行取消（未知行 400）；取消会让货位结存为负时 409 `u8_rejected` 且数据不变；库存已结账月份 409 `period_closed`（没有这样的单据记 N/A） |
+| `stock-lines-cap-500` / `-over-400` / `-dry` / `stock-body-limit-400` | 单据行数上限与请求体上限（`stock_lines_cap`）：500 行 `other_in` 新增、全量改数量、删除并记录耗时；501 行拒绝 400 且无落库；500 行预演 `rollback` 且 `lines_total=500`；超 `512 KiB` 请求体 400 |
+| `stock-pos-reassign` / `-with-add` / `-after-clear` / `-clear-empty` / `-dry` / `stock-pos-multibin-409` / `stock-pos-qty-binned-409` / `stock-pos-invalid-400` / `stock-pos-outbound` / `stock-pos-outbound-reassign` / `stock-pos-opening-reassign` | 已有行货位修改与台账回读（`stock_positions_edit`）：`other_in` 改货位、同请求改货位并向同货位 `op=add`、取消货位后重指派、`08` / `01` `cposition=""` 清空、预演回滚；多货位行 409、有货位行减数量 409、异仓 / 非末级 / 不存在货位与非货位仓 400；出库单改空货位 409 零出库；出库单（`09` / `32`）与期初结存单（`34`）成功改货位并核对台账 |
+| `stock-check-update` / `-dry` / `-verified-409` | 盘点单修改（`stock_check_update`）：改实盘重算盘盈盘亏并提交前核对、增删行、换仓库 409；预演回滚原值不变；已审核盘点单 409 |
+| `arc-cus-fields-qualification` / `-400` / `-dry` / `fa-card-edit-more` / `-400` / `arc-expense-item-cycle` / `-in-use-409` / `note-ap-discount-refused` | 档案扩展字段与应付票据拒绝（`archive_fields_more`）：客户主要供应商与 19 项资质字段读写还原、倒置日期 400 / 未知供应商 409、预演；固定资产卡片 8 项扩展字段（含小数与 `>=1e6`，可选）读写还原与 400；费用项目缺分类 409 / 预演 / 增改删与使用中删除 409；应付票据贴现 / 背书 400 统一文案 |
 | `qm11-update-nodown` / `qm11-update-verified-409` | 其他报检单修改（`qm_other_update`）：弃审 → 预演 → 改 `cDefine10` → 回读、`ufts` 变 → 审核 → 删除；已审核时修改 409、单据不变。数据同 `qm-other-cycle`，没有时 N/A |
 | `qm15-update-cycle` / `qm15-update-verified-409` | 其他检验单修改：生单后预演 → 改成不良 1（不带原因：原因是让步接收原因）、结论、`cDefine10`、第一个检验项目的单项判定 → 回读、`ufts` 变、修改人 → 审核、弃审 → 删除；已审核时修改 409、单据不变，弃审后删除 |
 | `purchase-settle-read` | 采购结算单只读（`pu_settle_read`）：挑最新一张有发票行的结算单 → `vouchers/load` 的 `code`、`state`（未审核、行数、已记账行数）、挑中结算行的 `in_id` / `invoice_id` 与 SQL 一致 → 按结算号列表正好一行（供应商、`line_count`、`accounted_lines`）→ `keys_only` + `changed_since` 水位减一能看到、等于水位看不到（`psufts` / `psdufts`）→ `vouchers/search` 按结算号、供应商、存货找回 → `vouchers/verify` 400。没有结算单的账套 N/A |

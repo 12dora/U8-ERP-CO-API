@@ -6,7 +6,7 @@ types: sale_quote
 
 销售报价单（`sale_quote`）记录向客户的报价，审核后可由[销售订单](sale-order.md#generate-quote)参照生成，订单行回写报价单行的累计订货数量。
 
-行主键 `line_id` 是 `SA_QuoDetails.AutoID`，主键是 `SA_QuoMain.ID`。读取按操作员的数据权限（客户、部门、业务员、销售类型、存货）过滤。不支持关闭、打开（400）。通用规则见[单据通用规则](../../guide/vouchers.md)。
+行主键 `line_id` 是 `SA_QuoDetails.AutoID`，主键是 `SA_QuoMain.ID`。读取按操作员的数据权限（客户、部门、业务员、销售类型、存货）过滤。支持整单关闭、打开（`vouchers/close`，`OrderClose` vt 21，表体无关闭列故不支持 `line_ids`，未审核报价单也可关闭）。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -83,7 +83,7 @@ type: sale_quote
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 1 到 200 行。金额、税额由接口逐行调用 U8 的 `BodyCheck`，按数量和单价重算，见[金额与计量](../../guide/vouchers.md#amounts)；行上「报价含税」取账套选项「销售报价是否含税」。
+- 行数上限随桥 `maxLines`（缺省 500）。金额、税额由接口逐行调用 U8 的 `BodyCheck`，按数量和单价重算，见[金额与计量](../../guide/vouchers.md#amounts)；行上「报价含税」取账套选项「销售报价是否含税」。
 - 行税率 `itaxrate` 不传时按 0 计算，U8 不从存货档案带出。
 - 缺省：业务类型 `cbustype` 为「普通销售」，单据日期为登录日期；不带币种或填本位币时写本位币、汇率 1，外币必须给大于 0 的汇率；多计量单位存货按存货档案补计量单位组、单位、换算率。
 - 单号按 U8 的编号规则生成，以响应的 `code` 为准；制单人是登录操作员姓名。
@@ -112,7 +112,7 @@ type: sale_quote
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 2}
 ```
 
-- 只改未审核、未关闭、没有销售订单参照的报价单：已审核 409 `state_mismatch`「单据已审核」，有订单参照 409「销售报价单已有销售订单参照，请先删除销售订单」，在审批中 409 `workflow_enabled`。
+- 只改未审核、未关闭、没有销售订单参照的报价单：已审核 409 `state_mismatch`「单据已审核」，有订单参照 409「销售报价单已有销售订单参照，请先删除销售订单」，在审批中 409 `workflow_enabled`。U8 销售报价单卡片（`SA_16voucher`）没有「变更」按钮、`SA_QuoMain` 没有 `cChanger` / `cChangeMemo` 列，因此不接入 `vouchers/change`（400）；已审核报价单须先弃审再修改。
 - 字段名单同新增；`add` 行必填 `cinvcode`、`iquantity`（大于 0）。改了数量、件数、换算率、单价或税率的行由接口调用 U8 重算金额；只给 `inum` 时按件数重算数量。不能删光明细（400）。
 - 已有行不能换存货、计量单位或单位组（`cinvcode`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode` 与原行不同时 400），请删除该行后新增。
 - 表头改了币种 `cexch_name` 或汇率 `iexchrate`：各行按原数量和单价由接口调用 U8 重算本币金额。
@@ -164,6 +164,30 @@ action: verify, unverify
 - 弃审要求未关闭、没有销售订单参照（409「销售报价单已有销售订单参照，请先删除销售订单」）。
 - 功能权限：审核 `SA03000103`，弃审 `SA03000111`。审核后可用[销售订单参照生单](sale-order.md#generate-quote)。
 - 新增、修改、删除、审核在同一事务里完成，U8 拒绝时回滚并 409 `u8_rejected`；预演见[预演](../../guide/writes.md#dry-run)。
+
+## 关闭与打开 {#close}
+
+整单关闭或打开销售报价单。表体无关闭列，不支持按行关闭（带 `line_ids` 返回 400）。
+
+```op
+POST vouchers/close
+type: sale_quote
+action: close, open
+```
+
+<!-- params -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "sale_quote", "id": 1000123, "action": "close"}
+```
+
+```json 响应
+{"ok": true, "type": "sale_quote", "id": 1000123, "action": "close",
+ "closed": true, "closed_by": "演示", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
+```
+
+- 未审核报价单也可关闭（组件实测 U8 `OrderClose` vt 21 允许）；未审核单据审批在途时 409 `workflow_enabled`；打开要求表头已关闭。
+- 功能权限：`SA03000104`（关闭）、`SA03000112`（打开）。响应 `lines` 随表头 `closed` 返回。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

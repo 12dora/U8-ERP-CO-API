@@ -3,9 +3,9 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购退货单修改（PuEditMore 分派）。Init 同读取和删除：Open(generate=false) 的红字参数（OpPositive / OpBill）。
-    // 请求里的数量是正的退货数量，只能减少；写回 U8 取负，金额按生单公式重算（负数）。
-    // 保存后按 Checks 核对来源回写：数量减少 d 相当于删掉 d，fRetQuantity / fPoRetQuantity 减 d、iArrQTY 加 d。未经实测。
+    // 采购退货单 / 到货拒收单修改（PuEditMore 分派）。Init 同读取和删除：Open(generate=false) 的红字参数（OpPositive / OpBill）。
+    // 请求里的数量是正数；退货单可改价、增减数量和参照已有来源新增行，到货拒收单仍只减不增、不改价、不新增行。
+    // 写回 U8 取负，金额按生单公式重算（负数）；保存后按 Checks 核对来源回写（fRetQuantity / fPoRetQuantity / iArrQTY / fRefuseQuantity）。
     internal static partial class PuRet
     {
         const string EditLinesSql = "select convert(varchar(20), s.Autoid) as Autoid, convert(varchar(20), isnull(s.iCorId,0)) as CorId,"
@@ -32,8 +32,24 @@ namespace U8Co
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
-                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, PuArr.EditShape(doms[0], -1));
-                PuEditMore.SaveTran(ctx, co, doms, id, EditCheck(ctx, kind, id, drops));
+                List<RetKey> added = new List<RetKey>();
+                PuEditShape shape = PuArr.EditShape(doms[0], -1);
+                shape.ShrinkOnly = Reject(kind);
+                shape.AddLines = delegate(object body, List<string> schema, int startNo)
+                {
+                    RetAddRun run = new RetAddRun();
+                    run.Ctx = ctx;
+                    run.Kind = kind;
+                    run.RetId = id;
+                    run.Head = doms[0];
+                    run.Body = body;
+                    run.Req = req;
+                    run.Schema = schema;
+                    run.StartRowNo = startNo;
+                    added = ApplyRetAdds(run);
+                };
+                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, shape);
+                PuEditMore.SaveTran(ctx, co, doms, id, EditCheck(ctx, kind, id, drops, added));
                 return PuEditMore.AfterSaved(ctx, kind, id);
             }
             finally
@@ -45,9 +61,9 @@ namespace U8Co
             }
         }
 
-        // 核对键同删除（iCorId 有值按到货单来源，否则按订单来源），数量是本行退货数量的减少量（没动的行 0，也核对）。
-        // 保存前先 UPDLOCK 锁住来源行再读基准，方向 −1 同删除。
-        static PuEditCheck EditCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<int, decimal> drops)
+        // 核对键同删除（iCorId 有值按到货单来源，否则按订单来源），合并已有行与新增行；
+        // 保存前先 UPDLOCK 锁住来源行并检查可退数量，再读基准，方向 −1 同删除。
+        static PuEditCheck EditCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<int, decimal> drops, List<RetKey> added)
         {
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
             List<RetKey> keys = new List<RetKey>();
@@ -61,6 +77,7 @@ namespace U8Co
                 drops.TryGetValue(CoRows.AsId(CoRows.Col(rows[i], "Autoid")), out key.Qty);
                 keys.Add(key);
             }
+            keys.AddRange(added);
             List<RetSnap> snaps = Plan(keys);
             WorkItem item = ctx.Item;
             PuEditCheck check = new PuEditCheck();
@@ -68,6 +85,7 @@ namespace U8Co
             check.Before = delegate(object conn)
             {
                 LockSnaps(conn, snaps);
+                CheckRetCaps(conn, kind, keys);
                 ReadBefore(conn, snaps);
             };
             check.After = delegate(object conn) { RequireWritten(conn, item, snaps, -1); };

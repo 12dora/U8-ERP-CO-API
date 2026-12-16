@@ -187,11 +187,12 @@ class AddLineTests(unittest.TestCase):
 # ---- 拒绝 ----
 
 
-def _refuse_sql(orders: int = 1) -> _Sql:
+def _refuse_sql(orders: int = 1, over_opt: str = "true") -> _Sql:
     fh = [_rows("11|2.0000", "12|0.0000")] * 2
     if orders == 2:
         fh = [_rows("11|2.0000", "12|0.0000"), _rows("13|0.0000"), _rows("11|2.0000", "12|0.0000"), _rows("13|0.0000")]
     return _Sql([
+        ("cName = N'bOverOrder'", [_rows(over_opt)]),
         ("AS v\nFROM dbo.Warehouse AS w", [_PICK]),
         (_FH, fh),
         (_SO_LINES, [_rows("11", "12"), _rows("13")]),
@@ -200,6 +201,12 @@ def _refuse_sql(orders: int = 1) -> _Sql:
 
 
 class RefuseTests(unittest.TestCase):
+    def test_over_remain_na_when_option_off(self) -> None:
+        client = _client(_ok(lines=2))
+        status, detail = _run(m.dispatch_add_over, client, _refuse_sql(over_opt="false"))
+        self.assertEqual(status, "N/A", detail)
+        self.assertEqual(client.calls, [])
+
     def test_over_remain_409_passes(self) -> None:
         client = _client(U8CoError(409, "state_mismatch", "超过可生单数量"))
         status, detail = _run(m.dispatch_add_over, client, _refuse_sql())

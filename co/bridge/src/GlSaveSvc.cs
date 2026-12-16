@@ -33,8 +33,13 @@ namespace U8Co
         internal const int SaveSeconds = 20;
         internal const string LineSql = "SELECT CONVERT(varchar(20), i_id) id, inid, ISNULL(ccode,'') ccode, md, mc, ISNULL(cdigest,'') cdigest, ISNULL(cbill,'') cbill,"
             + " ISNULL(cpzchcode,'') code, CONVERT(varchar(23), tvouchtime, 121) t,"
+            + " ISNULL(coutsysname,'') outsys, ISNULL(coutno_id,'') outno,"
+            + " CONVERT(int, ISNULL(bvalueedit,1)) ve, CONVERT(int, ISNULL(bcodeedit,1)) ce, ISNULL(ccodecontrol,'') cc,"
             + " CONVERT(varchar(12), i_id) + '/' + ISNULL(CONVERT(varchar(40), RowGuid),'') mark FROM GL_accvouch"
             + GlState.KeyWhere + " ORDER BY inid";
+        internal const string ArapAimSql = "SELECT CONVERT(varchar(12), COUNT(*)) FROM {detail} d WHERE d.cPZid=? AND ISNULL(d.ino_id,0)>0"
+            + " AND NOT EXISTS (SELECT 1 FROM GL_accvouch g WHERE g.iyear=? AND g.iperiod=? AND g.csign=? AND g.ino_id=?"
+            + " AND g.inid=d.ino_id AND g.ccode=d.cCode)";
         // 容差取 GlSaveCheck.ToleranceSeconds（与 C# 端的时间核对同一个数）；按号倒序，新凭证在前。
         internal static readonly string CandidateSql = "SELECT DISTINCT TOP 20 ino_id FROM GL_accvouch WHERE iyear=? AND iperiod=? AND csign=?"
             + " AND cbill=? AND i_id > ? AND tvouchtime >= DATEADD(second, -"
@@ -83,8 +88,63 @@ namespace U8Co
             {
                 throw ex;
             }
+            if (ask.Update && ask.Carry != null && ask.Carry.IsArap && !string.IsNullOrEmpty(ask.OutNo))
+            {
+                FinishArap(ctx, ask);
+            }
             CoRows.Note(ctx.Item, "凭证 " + key.Text());
             return ApiResult.Ok(GlOps.Body(key));
+        }
+
+        // AR / AP 凭证保存后：核对往来明细 ino_id 仍指向本凭证同科目的分录，并按 bFillbackDigest 同步回写项目与摘要。
+        static void FinishArap(WorkContext ctx, GlSaveAsk ask)
+        {
+            VerifyArapAim(ctx, ask);
+            object conn = ctx.Conn;
+            bool open = false;
+            try
+            {
+                CoTrans.Begin(conn);
+                open = true;
+                ArapVoucherFill.SyncByPzId(conn, ask.Carry.OutSys, ask.Key, ask.OutNo);
+                CoTrans.CommitSeen(conn);
+                open = false;
+            }
+            catch (Exception ex)
+            {
+                CoRows.CatchTran(conn, ctx.Item, open);
+                CoRows.Note(ctx.Item, "GlSaveArapFill " + GlPostTx.FirstLine(ex.Message));
+                throw new BridgeException(504, "outcome_unknown", GlSave.Saved(ask.Key, "往来明细摘要 / 项目回写失败"));
+            }
+        }
+
+        static void VerifyArapAim(WorkContext ctx, GlSaveAsk ask)
+        {
+            object fresh = null;
+            try
+            {
+                fresh = ctx.OpenFresh();
+                string detail = WriteoffSql.Detail(ask.Carry.OutSys.ToUpperInvariant());
+                string sql = ArapAimSql.Replace("{detail}", detail);
+                string bad = Rows.Scalar(fresh, sql, GlSql.With(new object[] { ask.OutNo }, GlSql.KeyArgs(ask.Key)));
+                if (CoRows.AsId(bad) != 0)
+                {
+                    throw new BridgeException(504, "outcome_unknown", GlSave.Saved(ask.Key, "往来明细 ino_id 与凭证分录科目不符"));
+                }
+            }
+            catch (BridgeException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                CoRows.Note(ctx.Item, "GlSaveArapAim " + GlPostTx.FirstLine(ex.Message));
+                throw new BridgeException(504, "outcome_unknown", GlSave.Saved(ask.Key, "回读往来明细关联失败"));
+            }
+            finally
+            {
+                AdoXml.Close(fresh);
+            }
         }
 
         // 回应里的凭证号：0 没有；-1 格式不对、与年度期间或类别不符，或键已知时与请求的号不同。

@@ -67,7 +67,7 @@ _REJECTS = (
     _ret(lines=[{"source_line_id": 1, "quantity": 1, "cBatch": "B"}]),
     _ret(lines=[{"source_line_id": 1, "quantity": -1}]),
     _ret(lines=[{"source_line_id": 1, "quantity": 0}]),
-    _ret(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 202)]),
+    _ret(lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 502)]),
 )
 
 
@@ -123,11 +123,11 @@ def test_purchase_return_delete_and_load_are_allowed() -> None:
     assert loaded.status_code == 200, loaded.text
 
 
-def test_purchase_return_cannot_be_closed() -> None:
+def test_purchase_return_can_be_closed() -> None:
     fake = FakeBridge()
-    denied = _client(fake).post("/v1/co/vouchers/close", json=_auth(type="purchase_return", id=7, action="close"))
-    assert denied.status_code == 400, denied.text
-    assert fake.calls == []
+    ok = _client(fake).post("/v1/co/vouchers/close", json=_auth(type="purchase_return", id=7, action="close"))
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[-1][1]["type"] == "purchase_return"
 
 
 def test_purchase_return_create_forwards_sourceless_body() -> None:
@@ -163,7 +163,7 @@ def test_purchase_return_is_in_the_openapi_enums() -> None:
     for schema in ("CoLoadIn", "CoVoucherVerifyIn", "CoDeleteIn", "CoGenerateIn", "CoVoucherListIn"):
         assert "purchase_return" in _enum(spec, schema, "type"), schema
     assert "purchase_return" in _enum(spec, "CoCreateIn", "type")
-    assert "purchase_return" not in _enum(spec, "CoCloseIn", "type")
+    assert "purchase_return" in _enum(spec, "CoCloseIn", "type")
     assert "arrival" in _enum(spec, "CoGenerateIn", "source_type")
     # 文档里的按类型请求体分支：采购退货单参照到货单生成。
     branches = spec["components"]["schemas"]["Generate_purchase_return"]["oneOf"]

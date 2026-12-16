@@ -61,7 +61,41 @@ namespace U8Co
         }
     }
 
-    // 自动核销的配对（账套 iHxRule=0 时 U8 的规则）：同一往来单位，有余额的收付款单行按单据日期、主键、行先后排，
+    // 自动核销里因并账余额归属异常或多行核销规则字段不一致而被跳过的候选。
+    internal sealed class AutoSkip
+    {
+        public string Side;
+        public string Kind;
+        public int Id;
+        public int Line;
+        public string Code;
+        public string Reason;
+
+        public static AutoSkip Receipt(AutoBatch b, string reason)
+        {
+            AutoSkip s = new AutoSkip();
+            s.Side = "receipt";
+            s.Kind = b.ReceiptKind;
+            s.Id = b.ReceiptId;
+            s.Line = b.Line;
+            s.Code = b.Code;
+            s.Reason = reason;
+            return s;
+        }
+
+        public static AutoSkip Target(AutoCandidate t, string reason)
+        {
+            AutoSkip s = new AutoSkip();
+            s.Side = "target";
+            s.Kind = t.Kind;
+            s.Id = t.Id;
+            s.Code = t.Code;
+            s.Reason = reason;
+            return s;
+        }
+    }
+
+    // 自动核销的配对（支持账套 iHxRule=0 及 AR 位掩码规则 1–63）：同一往来单位，有余额的收付款单行按单据日期、主键、行先后排，
     // 有余额的发票 / 应收应付单（整张）按单据日期、单号先后排；依次拿收付款单行去冲单据，每次取两边余额（和剩余上限）的较小者，
     // 一边用完换下一行，直到任一边用完或到 max_amount。每一行收付款单是一批（一次 Save）。
     // 外币只在同币种之间配对，单据汇率不比（核销按收付款单汇率，汇兑差额留给期末汇兑损益）；max_amount 按原币累计。
@@ -73,9 +107,14 @@ namespace U8Co
 
         public static List<AutoBatch> Build(object conn, AutoWriteoffAsk ask)
         {
+            return Build(conn, ask, 0, null);
+        }
+
+        public static List<AutoBatch> Build(object conn, AutoWriteoffAsk ask, int ruleMask, List<AutoSkip> skipped)
+        {
             string local = WriteoffSql.LocalCurrency(conn);
-            List<AutoBatch> receipts = Receipts(conn, ask, local);
-            List<AutoCandidate> targets = Targets(conn, ask, local);
+            List<AutoBatch> receipts = Receipts(conn, ask, local, ruleMask, skipped);
+            List<AutoCandidate> targets = Targets(conn, ask, local, ruleMask, skipped);
             List<AutoBatch> plan = Allocate(receipts, targets, ask.MaxAmount);
             int used = 0;
             foreach (AutoCandidate t in targets)
@@ -89,26 +128,40 @@ namespace U8Co
             return plan;
         }
 
-        static List<AutoBatch> Receipts(object conn, AutoWriteoffAsk ask, string local)
+        static List<AutoBatch> Receipts(object conn, AutoWriteoffAsk ask, string local, int ruleMask, List<AutoSkip> skipped)
         {
             List<AutoBatch> list = new List<AutoBatch>();
-            string kind = ask.Flag == "AP" ? "ap_payment" : "ar_receipt";
             foreach (Dictionary<string, object> row in AutoWriteoffSql.Receipts(conn, ask, local, MaxReceipts + 1))
             {
                 AutoBatch b = new AutoBatch();
-                b.ReceiptKind = kind;
+                string vtype = CoRows.Col(row, "vtype");
+                b.ReceiptKind = ReceiptKindOf(ask.Flag, vtype);
                 b.ReceiptId = CoRows.AsId(CoRows.Col(row, "id"));
                 b.Line = CoRows.AsId(CoRows.Col(row, "line"));
                 b.Code = CoRows.Col(row, "code");
+                if (WriteoffSql.ReceiptOtherPartner(conn, ask.Flag, vtype, b.Code, ask.Partner) != null)
+                {
+                    AddSkip(skipped, AutoSkip.Receipt(b, "收付款单往来明细余额不在表头往来单位名下，可能已做并账，已跳过"));
+                    continue;
+                }
                 b.Date = CoRows.Col(row, "vdate");
                 b.Remain = WriteoffSql.Num(CoRows.Col(row, "rem"));
-                b.Key = KeyOf(row, local);
+                b.Key = KeyOf(row, local, ArapWriteoffReq.IsRefund(b.ReceiptKind) ? "-" : "+", ruleMask);
                 list.Add(b);
             }
             return list;
         }
 
-        static List<AutoCandidate> Targets(object conn, AutoWriteoffAsk ask, string local)
+        static string ReceiptKindOf(string flag, string vtype)
+        {
+            if (flag == "AP")
+            {
+                return vtype == "48" ? "ap_refund" : "ap_payment";
+            }
+            return vtype == "49" ? "ar_refund" : "ar_receipt";
+        }
+
+        static List<AutoCandidate> Targets(object conn, AutoWriteoffAsk ask, string local, int ruleMask, List<AutoSkip> skipped)
         {
             List<AutoCandidate> list = new List<AutoCandidate>();
             foreach (Dictionary<string, object> row in AutoWriteoffSql.Targets(conn, ask, local, MaxTargets + 1))
@@ -118,20 +171,83 @@ namespace U8Co
                 t.Id = CoRows.AsId(CoRows.Col(row, "id"));
                 t.Line = CoRows.AsId(CoRows.Col(row, "line"));
                 t.Code = CoRows.Col(row, "code");
+                if (ruleMask != 0 && (CoRows.AsId(CoRows.Col(row, "r_diff")) & ruleMask) != 0)
+                {
+                    AddSkip(skipped, AutoSkip.Target(t, "单据各行的核销规则字段不一致，不能按当前核销规则自动核销，已跳过"));
+                    continue;
+                }
                 t.Date = CoRows.Col(row, "vdate");
                 t.Balance = WriteoffSql.Num(CoRows.Col(row, "bal"));
                 t.Left = t.Balance;
-                t.Key = KeyOf(row, local);
+                string sgn = CoRows.Col(row, "sgn") == "-" ? "-" : "+";
+                t.Key = KeyOf(row, local, sgn, ruleMask);
                 list.Add(t);
             }
             return list;
         }
 
-        // 配对键：币种，为空按本位币。
+        static void AddSkip(List<AutoSkip> skipped, AutoSkip item)
+        {
+            if (skipped != null)
+            {
+                skipped.Add(item);
+            }
+        }
+
+        // 配对键：币种，为空按本位币；带方向（+ 蓝字收付款 / - 退款红字）和账套 iHxRule 位掩码字段。
         public static string KeyOf(Dictionary<string, object> row, string local)
         {
             string cur = CoRows.Col(row, "cur");
             return cur.Length == 0 ? local : cur;
+        }
+
+        static readonly string[] RuleCols = new string[] { "r_dept", "r_person", "r_contract", "r_order", "r_item", "r_dl" };
+
+        // 手工核销与自动核销共用的 iHxRule 位掩码键（RuleFields 字典：dept/person/contract/ord/item_class/item_code/dl）。
+        public static string RuleKey(Dictionary<string, string> fields, int ruleMask)
+        {
+            if (ruleMask == 0)
+            {
+                return "";
+            }
+            string[] vals = new string[]
+            {
+                Val(fields, "dept"),
+                Val(fields, "person"),
+                Val(fields, "contract"),
+                Val(fields, "ord"),
+                Val(fields, "item_class") + "|" + Val(fields, "item_code"),
+                Val(fields, "dl")
+            };
+            System.Text.StringBuilder key = new System.Text.StringBuilder();
+            for (int bit = 0; bit < vals.Length; bit++)
+            {
+                if ((ruleMask & (1 << bit)) != 0)
+                {
+                    key.Append('\x1f').Append(vals[bit].ToUpperInvariant());
+                }
+            }
+            return key.ToString();
+        }
+
+        static string Val(Dictionary<string, string> fields, string key)
+        {
+            string val;
+            return fields != null && fields.TryGetValue(key, out val) && val != null ? val.Trim() : "";
+        }
+
+        public static string KeyOf(Dictionary<string, object> row, string local, string sign, int ruleMask)
+        {
+            System.Text.StringBuilder key = new System.Text.StringBuilder(KeyOf(row, local));
+            key.Append('\x1f').Append(sign ?? "+");
+            for (int bit = 0; bit < RuleCols.Length; bit++)
+            {
+                if ((ruleMask & (1 << bit)) != 0)
+                {
+                    key.Append('\x1f').Append(CoRows.Col(row, RuleCols[bit]).Trim().ToUpperInvariant());
+                }
+            }
+            return key.ToString();
         }
 
         // 先进先出的贪心分配，只在同 Key 之间配对（每个 Key 各自一个单据游标）；cap 为 0 表示不限。只返回分到金额的批。

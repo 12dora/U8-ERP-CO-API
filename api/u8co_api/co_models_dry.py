@@ -40,7 +40,7 @@ class DryRunDoc(BaseModel):
     code: str | None = Field(None, description="单据号")
     state: str | None = Field(None, description="exists（新增、修改、审核等之后仍在）或 deleted（事务里已删除）")
     head: dict[str, Any] | None = Field(None, description="表头：列名小写，空值省略；deleted 时省略")
-    lines: list[dict[str, Any]] | None = Field(None, description="明细，最多 200 行；deleted 时省略")
+    lines: list[dict[str, Any]] | None = Field(None, description="明细，最多返回桥 maxLines（缺省 500）行；deleted 时省略")
     lines_total: int | None = Field(None, description="明细的实际行数")
 
 

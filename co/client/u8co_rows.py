@@ -1,4 +1,4 @@
-"""单据表头、表体行的校验（只收字符串键、标量值，表体 1 到 200 行，采购手工结算 400 行）。从 u8co_client 拆出，供 U8CoClient 用。
+"""单据表头、表体行的校验（只收字符串键、标量值，表体行数上限以桥 maxLines 为准，采购手工结算固定 400 行）。从 u8co_client 拆出，供 U8CoClient 用。
 
 例外：物料清单（bom）行的 substitutes、locators 是对象数组，每项只收标量；生产订单修改行的 allocations 是对象数组，
 每项里的 substitutes 再是对象数组、defines 是对象（嵌套最多三层，叶子只收标量）。
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from co.client.u8co_kinds import whole_generate
+from co.client.u8co_kinds import SETTLE_LINES_MAX, whole_generate
 
 
 # 值可以是对象数组的字段，按单据类型登记（与桥 NestedFields、API co_models_nested 一致）：
@@ -42,8 +42,10 @@ def _cell(key: str, value: object, nested: tuple[str, ...], depth: int) -> Any:
     return value
 
 
-def _rows(lines: object, most: int = 200, kind: str = "") -> list[dict[str, Any]]:
-    if not isinstance(lines, (list, tuple)) or not 1 <= len(lines) <= most:
+def _rows(lines: object, most: int | None = None, kind: str = "") -> list[dict[str, Any]]:
+    if not isinstance(lines, (list, tuple)) or len(lines) < 1:
+        raise ValueError(f"lines 必须是 1 到 {most} 行" if most is not None else "lines 必须是非空数组")
+    if most is not None and len(lines) > most:
         raise ValueError(f"lines 必须是 1 到 {most} 行")
     nested = NESTED_LINES.get(kind, ())
     return [_row(item, nested) for item in lines]
@@ -70,11 +72,12 @@ def _serials(kind: str, row: object) -> tuple[object, list[str] | None]:
 
 
 def _create_rows(kind: str, lines: object) -> list[dict[str, Any]]:
-    """新建的表体：采购手工结算（purchase_settle）1 到 400 行，其余 1 到 200 行。库存单据行的 serials 原样带上。"""
+    """新建的表体：采购手工结算（purchase_settle）固定 1 到 400 行，其余由桥按 maxLines 校验。库存单据行的 serials 原样带上。"""
+    cap: int | None = SETTLE_LINES_MAX if kind == "purchase_settle" else None
     if not isinstance(lines, (list, tuple)):
-        return _rows(lines, 400 if kind == "purchase_settle" else 200, kind)
+        return _rows(lines, cap, kind)
     split = [_serials(kind, row) for row in lines]
-    rows = _rows([row for row, _ in split], 400 if kind == "purchase_settle" else 200, kind)
+    rows = _rows([row for row, _ in split], cap, kind)
     for row, (_, serials) in zip(rows, split, strict=True):
         if serials is not None:
             row["serials"] = serials

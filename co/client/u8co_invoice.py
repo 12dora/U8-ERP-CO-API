@@ -2,7 +2,7 @@
 
 sources 每项 {id: 发货单 / 退货单 DLID, lines: [...]}，行形状同 generate_voucher 的 lines（source_line_id、quantity，另可带 cmemo、
 cdefine22–37 和表体扩展自定义项 cbdefineN）。1 到 200 张、id 不重复，
-合计 1 到 200 行。同一客户、业务类型、币种、汇率、表头税率，数量不超过剩余可开票数量：由桥查库核对。
+合计行数上限由桥按 maxLines 校验。同一客户、业务类型、币种、汇率、表头税率，数量不超过剩余可开票数量：由桥查库核对。
 只有一张来源单时也可以用 generate_voucher（id + lines），两者在桥上是同一条路径。
 """
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 _ID_MAX = 2147483647
-_MAX = 200
+_MAX_SOURCES = 200
 
 
 @dataclass(frozen=True)
@@ -46,11 +46,10 @@ def invoice_body(call: U8Call, draft: InvoiceSources) -> dict[str, Any]:
 
 
 def _sources(raw: object) -> list[dict[str, Any]]:
-    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= _MAX:
-        raise ValueError("sources 必须是 1 到 200 张发货单")
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= _MAX_SOURCES:
+        raise ValueError(f"sources 必须是 1 到 {_MAX_SOURCES} 张来源单据")
     out: list[dict[str, Any]] = []
     seen: set[int] = set()
-    total = 0
     for item in raw:
         if not isinstance(item, dict) or set(item) != {"id", "lines"}:
             raise ValueError("sources 的每一项只能有 id 和 lines")
@@ -61,10 +60,7 @@ def _sources(raw: object) -> list[dict[str, Any]]:
             raise ValueError("来源发货单重复")
         seen.add(doc)
         lines = _rows(item["lines"])
-        total += len(lines)
         out.append({"id": doc, "lines": lines})
-    if total > _MAX:
-        raise ValueError("各来源合计的明细必须是 1 到 200 行")
     return out
 
 

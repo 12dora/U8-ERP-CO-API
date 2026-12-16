@@ -32,29 +32,77 @@ namespace U8Co
         public static List<RedoLine> Lines(object conn, List<VoucherDoc> docs, int year, HashSet<string> taxes)
         {
             List<RedoLine> lines = new List<RedoLine>();
+            if (docs.Count == 0 || ArapVoucherDoc.IsReceipt(docs[0].DocKind))
+            {
+                return lines;
+            }
             for (int bill = 0; bill < docs.Count; bill++)
             {
                 VoucherDoc doc = docs[bill];
-                OppKeys partner = ArapVoucherBuild.Partner(conn, doc, ArapVoucherBuild.SaleBizSql);
-                foreach (Dictionary<string, object> row in Rows.Query(conn, ArapVoucherBuild.BodySql(true), new object[] { doc.Id }, 1001))
+                if (doc.DocKind == "ar_bill" || doc.DocKind == "ap_bill")
                 {
-                    if (WriteoffSql.Num(CoRows.Col(row, "m")) != 0)
-                    {
-                        lines.Add(Line(bill, row));
-                    }
-                    if (WriteoffSql.Num(CoRows.Col(row, "t")) != 0)
-                    {
-                        OppKeys keys = ArapVoucherAcct.Line(partner, CoRows.Col(row, "cInvCode"), CoRows.Col(row, "invc"),
-                            WriteoffSql.Num(CoRows.Col(row, "r")));
-                        string tax = ArapVoucherAcct.Find(conn, doc.Flag, year, ArapVoucherAcct.SaleTax, keys);
-                        if (tax != null)
-                        {
-                            taxes.Add(tax);
-                        }
-                    }
+                    AddBillLines(conn, doc, bill, year, taxes, lines);
+                }
+                else
+                {
+                    AddInvoiceLines(conn, doc, bill, year, taxes, lines);
                 }
             }
             return lines;
+        }
+
+        static void AddInvoiceLines(object conn, VoucherDoc doc, int bill, int year, HashSet<string> taxes, List<RedoLine> lines)
+        {
+            bool sale = doc.DocKind == "sale_invoice";
+            OppKeys partner = ArapVoucherBuild.Partner(conn, doc, sale ? ArapVoucherBuild.SaleBizSql : ArapVoucherBuild.BuyBizSql);
+            string taxCol = sale ? ArapVoucherAcct.SaleTax : ArapVoucherAcct.BuyTax;
+            foreach (Dictionary<string, object> row in Rows.Query(conn, ArapVoucherBuild.BodySql(sale), new object[] { doc.Id }, 1001))
+            {
+                if (WriteoffSql.Num(CoRows.Col(row, "m")) != 0)
+                {
+                    lines.Add(Line(bill, row));
+                }
+                if (WriteoffSql.Num(CoRows.Col(row, "t")) != 0)
+                {
+                    OppKeys keys = ArapVoucherAcct.Line(partner, CoRows.Col(row, "cInvCode"), CoRows.Col(row, "invc"),
+                        WriteoffSql.Num(CoRows.Col(row, "r")));
+                    string tax = ArapVoucherAcct.Find(conn, doc.Flag, year, taxCol, keys);
+                    if (tax != null)
+                    {
+                        taxes.Add(tax);
+                    }
+                }
+            }
+        }
+
+        static void AddBillLines(object conn, VoucherDoc doc, int bill, int year, HashSet<string> taxes, List<RedoLine> lines)
+        {
+            OppKeys partner = ArapVoucherBuild.Partner(conn, doc, null);
+            string taxCol = doc.Flag == "AP" ? ArapVoucherAcct.BuyTax : ArapVoucherAcct.SaleTax;
+            foreach (Dictionary<string, object> row in Rows.Query(conn, ArapVoucherBuild.BillBodySql(), new object[] { doc.Id }, 1001))
+            {
+                decimal taxed = WriteoffSql.Num(CoRows.Col(row, "t"));
+                string net = CoRows.Col(row, "n");
+                decimal amt = taxed == 0 ? WriteoffSql.Num(CoRows.Col(row, "a"))
+                    : (net.Length > 0 ? WriteoffSql.Num(net) : WriteoffSql.Num(CoRows.Col(row, "a")) - taxed);
+                if (amt != 0)
+                {
+                    RedoLine one = new RedoLine();
+                    one.Bill = bill;
+                    one.Id = CoRows.AsId(CoRows.Col(row, "aid"));
+                    one.Amount = amt;
+                    lines.Add(one);
+                }
+                if (taxed != 0)
+                {
+                    OppKeys keys = ArapVoucherAcct.Line(partner, "", "", WriteoffSql.Num(CoRows.Col(row, "r")));
+                    string tax = ArapVoucherAcct.Find(conn, doc.Flag, year, taxCol, keys);
+                    if (tax != null)
+                    {
+                        taxes.Add(tax);
+                    }
+                }
+            }
         }
 
         static RedoLine Line(int bill, Dictionary<string, object> row)
@@ -79,19 +127,26 @@ namespace U8Co
         public static RedoCurrent Find(List<RedoRow> before, List<VoucherDoc> docs, List<RedoLine> lines, HashSet<string> taxes)
         {
             RedoCurrent found = new RedoCurrent();
+            bool debitSide = docs.Count > 0 && docs[0].Flag == "AP";
             for (int bill = 0; bill < docs.Count; bill++)
             {
-                List<RedoRow> rows = before.FindAll(delegate(RedoRow r) { return Revenue(r, taxes) && Belongs(r, docs, bill); });
+                List<RedoRow> rows = before.FindAll(delegate(RedoRow r) { return Revenue(r, taxes, debitSide) && Belongs(r, docs, bill); });
                 List<RedoLine> own = lines.FindAll(delegate(RedoLine l) { return l.Bill == bill; });
-                BillCurrent(rows, own, found);
+                BillCurrent(rows, own, found, debitSide);
             }
             return found;
         }
 
-        // 收入行：贷方、非受控科目、不是销项税科目。
+        // 收入 / 采购行：应收侧在贷方、应付侧在借方，非受控科目、不是税金科目。
         static bool Revenue(RedoRow row, HashSet<string> taxes)
         {
-            return row.Other.Length == 0 && row.Debit == 0 && row.Credit > 0 && !taxes.Contains(row.Account);
+            return Revenue(row, taxes, false);
+        }
+
+        static bool Revenue(RedoRow row, HashSet<string> taxes, bool debitSide)
+        {
+            bool side = debitSide ? (row.Credit == 0 && row.Debit > 0) : (row.Debit == 0 && row.Credit > 0);
+            return row.Other.Length == 0 && side && !taxes.Contains(row.Account);
         }
 
         // 该行分录属于第 bill 张发票：来源单据号是它（U8 客户端改过的是「单号 分录号」）；单张凭证没有来源单据号的行也算。
@@ -105,7 +160,7 @@ namespace U8Co
             return row.BillCode == code || row.BillCode.StartsWith(code + " ", StringComparison.Ordinal);
         }
 
-        static void BillCurrent(List<RedoRow> rows, List<RedoLine> own, RedoCurrent found)
+        static void BillCurrent(List<RedoRow> rows, List<RedoLine> own, RedoCurrent found, bool debitSide)
         {
             List<RedoLine> loose = new List<RedoLine>();
             HashSet<string> items = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -122,25 +177,24 @@ namespace U8Co
                     loose.AddRange(group);
                     continue;
                 }
-                ByAmounts(group, hit, found);
+                ByAmounts(group, hit, found, debitSide);
             }
-            Loose(rows, items, loose, found);
+            Loose(rows, items, loose, found, debitSide);
         }
 
-        // 存货对不上的发票行：该发票没对上存货的收入行只有一个科目、且这些行的贷方合计不少于这些发票行的金额合计（没对上存货的
-        // 收入行还可能装着按存货对上的发票行的金额，所以是「不少于」），或者全部收入行只有一个科目，就是它；
-        // 否则按金额把这些发票行分到没对上存货的收入行上（Fill，要正好分满、分法唯一）；分不出认不出。
-        static void Loose(List<RedoRow> rows, HashSet<string> items, List<RedoLine> loose, RedoCurrent found)
+        // 存货对不上的发票行：该发票没对上存货的收入行只有一个科目、且这些行的合计不少于这些发票行的金额合计，
+        // 或者全部收入行只有一个科目，就是它；否则按金额分到没对上存货的收入行上（Fill）。
+        static void Loose(List<RedoRow> rows, HashSet<string> items, List<RedoLine> loose, RedoCurrent found, bool debitSide)
         {
             if (loose.Count == 0)
             {
                 return;
             }
             List<RedoRow> rest = rows.FindAll(delegate(RedoRow r) { return r.Item.Length == 0 || !items.Contains(r.Item); });
-            string account = (Amounts(loose) <= Credits(rest) ? OneAccount(rest) : null) ?? OneAccount(rows);
+            string account = (Amounts(loose) <= Credits(rest, debitSide) ? OneAccount(rest) : null) ?? OneAccount(rows);
             if (account == null)
             {
-                Fill(loose, rest, found);
+                Fill(loose, rest, found, debitSide);
                 return;
             }
             foreach (RedoLine line in loose)
@@ -149,11 +203,10 @@ namespace U8Co
             }
         }
 
-        // 同一存货的发票行按金额对上项目是该存货的收入行。这些收入行只有一个科目、且贷方合计正好等于这些发票行的金额合计时就是它；
-        // 合计不等（其中有的行改到了不核算存货的科目，金额在别的收入行上）交给 Solve：分不满就认不出，进 reset_lines。
-        static void ByAmounts(List<RedoLine> group, List<RedoRow> hit, RedoCurrent found)
+        // 同一存货的发票行按金额对上项目是该存货的收入行。
+        static void ByAmounts(List<RedoLine> group, List<RedoRow> hit, RedoCurrent found, bool debitSide)
         {
-            string one = Amounts(group) == Credits(hit) ? OneAccount(hit) : null;
+            string one = Amounts(group) == Credits(hit, debitSide) ? OneAccount(hit) : null;
             if (one != null)
             {
                 foreach (RedoLine line in group)
@@ -162,7 +215,7 @@ namespace U8Co
                 }
                 return;
             }
-            Assign(group, hit, found);
+            Assign(group, hit, found, debitSide);
         }
 
         static decimal Amounts(List<RedoLine> lines)
@@ -175,12 +228,12 @@ namespace U8Co
             return sum;
         }
 
-        static decimal Credits(List<RedoRow> rows)
+        static decimal Credits(List<RedoRow> rows, bool debitSide)
         {
             decimal sum = 0;
             foreach (RedoRow row in rows)
             {
-                sum += row.Credit;
+                sum += debitSide ? row.Debit : row.Credit;
             }
             return sum;
         }
@@ -271,7 +324,7 @@ namespace U8Co
             for (int bill = 0; bill < docs.Count; bill++)
             {
                 Dictionary<string, object> one = new Dictionary<string, object>();
-                one["type"] = ArapVoucherRedoReq.Kind;
+                one["type"] = docs[bill].DocKind;
                 one["id"] = docs[bill].Id;
                 one["code"] = docs[bill].Code;
                 one["vouch_type"] = docs[bill].VType;

@@ -36,7 +36,7 @@ archives:
 | `voucher_sign` | 凭证类别 | 类别字，最长 2 | 读 增 改 删 | [财务档案](finance.md#voucher-sign) |
 | `bank` | 本单位开户银行 | 最长 3 | 读 增 改 删 | [财务档案](finance.md#bank) |
 | `aa_bank` | 银行档案（所属银行） | 最长 5 | 读 增 改 删 | [财务档案](finance.md#aa-bank) |
-| `expense_item` | 费用项目 | 最长 50 | 读 | [财务档案](finance.md#read) |
+| `expense_item` | 费用项目 | 最长 50 | 读 增 改 删 | [财务档案](finance.md#expense-item) |
 | `pay_agreement` | 收付款协议 | 最长 10 | 读 增 改 删 | [财务档案](finance.md#pay-agreement) |
 | `project` | 项目 | `<项目大类>:<项目编码>` | 读 增 改 删 | [其他档案](other.md#project) |
 | `reason` | 原因码 | 最长 10 | 读 增 改 删 | [其他档案](other.md#reason) |

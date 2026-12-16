@@ -14,6 +14,79 @@ namespace U8Co
         const string RedInvSql = "select convert(varchar(5), isnull(bInvBatch,0)) as batch,"
             + " convert(varchar(5), isnull(bInvQuality,0)) as quality from Inventory where cInvCode=?";
 
+        // 红字采购入库修改：按修改后的整张表体（所有非 D 行，含原有、改量、换料及新增行）对照生效仓库跑完整 CheckRedIn。
+        internal static void CheckRedInDom(object conn, object headDom, object bodyDom)
+        {
+            string wh = DomHeadWh(headDom);
+            if (wh.Length == 0)
+            {
+                return;
+            }
+            List<object> rows = DomRows.RowsOf(bodyDom);
+            List<object> lines = new List<object>();
+            try
+            {
+                for (int i = 0; rows != null && i < rows.Count; i++)
+                {
+                    if (DomRows.Get(rows[i], "editprop").Trim() == "D")
+                    {
+                        continue;
+                    }
+                    Dictionary<string, object> line = RedDomLine(rows[i]);
+                    if (line != null)
+                    {
+                        lines.Add(line);
+                    }
+                }
+            }
+            finally
+            {
+                for (int i = 0; rows != null && i < rows.Count; i++)
+                {
+                    ComUtil.ReleaseOne(rows[i]);
+                }
+            }
+            Dictionary<string, object> h = new Dictionary<string, object>();
+            h["cwhcode"] = wh;
+            CheckRedIn(conn, h, lines.ToArray());
+        }
+
+        static string DomHeadWh(object headDom)
+        {
+            List<object> heads = DomRows.RowsOf(headDom);
+            try
+            {
+                return heads == null || heads.Count == 0 ? "" : DomRows.Get(heads[0], "cWhCode").Trim();
+            }
+            finally
+            {
+                for (int i = 0; heads != null && i < heads.Count; i++)
+                {
+                    ComUtil.ReleaseOne(heads[i]);
+                }
+            }
+        }
+
+        static Dictionary<string, object> RedDomLine(object row)
+        {
+            decimal qty;
+            if (!StockUnits.Dec(DomRows.Get(row, "iQuantity"), out qty) || qty == 0m)
+            {
+                return null;
+            }
+            Dictionary<string, object> map = new Dictionary<string, object>();
+            map["cinvcode"] = DomRows.Get(row, "cInvCode").Trim();
+            map["iquantity"] = Math.Abs(qty).ToString("0.######", CultureInfo.InvariantCulture);
+            map["cbatch"] = DomRows.Get(row, "cBatch").Trim();
+            map["cposition"] = DomRows.Get(row, "cPosition").Trim();
+            for (int n = 1; n <= FreeCount; n++)
+            {
+                string key = "cfree" + n.ToString(CultureInfo.InvariantCulture);
+                map[key] = DomRows.Get(row, "cFree" + n.ToString(CultureInfo.InvariantCulture)).Trim();
+            }
+            return map;
+        }
+
         internal static void CheckRedIn(object conn, Dictionary<string, object> head, object[] lines)
         {
             string wh = CoRows.Col(head, "cwhcode");

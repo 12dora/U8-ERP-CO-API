@@ -15,6 +15,8 @@ namespace U8Co
         public int Id;
         // 全部单据主键，按请求顺序；单张时只有 Id 一个。
         public List<int> Ids = new List<int>();
+        // 全部单据引用（{type, id}，允许同侧混合类型合并制单）。
+        public List<VoucherDocRef> Refs = new List<VoucherDocRef>();
         public bool Merge;
         // 凭证类别；空串表示按规则选（有银行 / 现金科目的收款单「收」、付款单「付」，其余「转」）。
         public string Sign;
@@ -105,30 +107,15 @@ namespace U8Co
         {
             VoucherAsk ask = new VoucherAsk();
             ask.Flag = Flag(body);
-            ask.Kind = Requests.Field(body, "type") as string;
-            string side = FlagOf(ask.Kind);
-            if (side == null)
-            {
-                throw Bad("type 只能是 sale_invoice、purchase_invoice、ar_receipt、ap_payment、ar_bill、ap_bill、ar_refund、ap_refund", "type");
-            }
-            if (side != ask.Flag)
-            {
-                throw Bad("type 与 flag 不一致（应收 AR：sale_invoice、ar_receipt、ar_bill、ar_refund；应付 AP：purchase_invoice、ap_payment、ap_bill、ap_refund）",
-                    "type");
-            }
+            string topKind = Requests.Field(body, "type") as string;
             object ids = Requests.Field(body, "ids");
             if (ids != null)
             {
-                if (body.ContainsKey("id"))
-                {
-                    throw Bad("id 与 ids 只能给一个（一张单据用 id，合并制单用 ids）", "ids");
-                }
-                ask.Ids = Ids(ids, ask.Kind);
-                ask.Merge = true;
+                ParseMerged(body, ask, topKind, ids);
             }
             else
             {
-                ask.Ids.Add(Id(Requests.Field(body, "id"), "id"));
+                ParseSingle(body, ask, topKind);
             }
             ask.Id = ask.Ids[0];
             object sign = Requests.Field(body, "sign");
@@ -138,10 +125,89 @@ namespace U8Co
             object no = Requests.Field(body, "no");
             ask.No = no == null ? 0 : GlReq.IntIn(no, "no", 1, short.MaxValue);
             ask.CashItems = ArapCashItems.Parse(Requests.Field(body, "cash_items"));
-            ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind);
-            ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind);
-            ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind);
+            ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind, ask.Refs);
+            ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind, ask.Refs);
+            ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind, ask.Refs);
             return ask;
+        }
+
+        // ids 是否混合了多种单据类型（用于拒绝跨表主键冲突的 income_accounts / line_digests）。
+        internal static bool MixedKinds(List<VoucherDocRef> refs)
+        {
+            if (refs == null || refs.Count < 2)
+            {
+                return false;
+            }
+            string first = refs[0].Kind;
+            for (int i = 1; i < refs.Count; i++)
+            {
+                if (refs[i].Kind != first)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static void ParseSingle(Dictionary<string, object> body, VoucherAsk ask, string kind)
+        {
+            CheckKind(kind, ask.Flag, "type");
+            ask.Kind = kind;
+            int id = Id(Requests.Field(body, "id"), "id");
+            ask.Ids.Add(id);
+            VoucherDocRef one = new VoucherDocRef();
+            one.Kind = kind;
+            one.Id = id;
+            ask.Refs.Add(one);
+        }
+
+        static void ParseMerged(Dictionary<string, object> body, VoucherAsk ask, string topKind, object ids)
+        {
+            if (body.ContainsKey("id"))
+            {
+                throw Bad("id 与 ids 只能给一个（一张单据用 id，合并制单用 ids）", "ids");
+            }
+            if (topKind != null)
+            {
+                CheckKind(topKind, ask.Flag, "type");
+            }
+            ask.Refs = Refs(ids, ask.Flag);
+            if (topKind != null && !HasKind(ask.Refs, topKind))
+            {
+                throw Bad("合并制单的顶层 type 须出现在 ids 中", "type");
+            }
+            ask.Kind = topKind ?? ask.Refs[0].Kind;
+            foreach (VoucherDocRef one in ask.Refs)
+            {
+                ask.Ids.Add(one.Id);
+            }
+            ask.Merge = true;
+        }
+
+        static bool HasKind(List<VoucherDocRef> refs, string kind)
+        {
+            foreach (VoucherDocRef one in refs)
+            {
+                if (one.Kind == kind)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static void CheckKind(string kind, string flag, string field)
+        {
+            string side = FlagOf(kind);
+            if (side == null)
+            {
+                throw Bad("type 只能是 sale_invoice、purchase_invoice、ar_receipt、ap_payment、ar_bill、ap_bill、ar_refund、ap_refund", field);
+            }
+            if (side != flag)
+            {
+                throw Bad("type 与 flag 不一致（应收 AR：sale_invoice、ar_receipt、ar_bill、ar_refund；应付 AP：purchase_invoice、ap_payment、ap_bill、ap_refund）",
+                    field);
+            }
         }
 
         public static VoucherDropAsk ParseDrop(Dictionary<string, object> body)
@@ -220,9 +286,9 @@ namespace U8Co
                 }
                 VoucherAsk ask = Parse(body);
                 List<string> keys = new List<string>();
-                foreach (int id in ask.Ids)
+                foreach (VoucherDocRef one in ask.Refs)
                 {
-                    keys.Add(ask.Kind + ":" + id.ToString(CultureInfo.InvariantCulture));
+                    keys.Add(one.Kind + ":" + one.Id.ToString(CultureInfo.InvariantCulture));
                 }
                 string[] signs = ask.Sign.Length > 0 ? new string[] { ask.Sign } : ArapVoucherRule.Signs;
                 foreach (string sign in signs)
@@ -254,8 +320,8 @@ namespace U8Co
             return body != null && Requests.Field(body, "ids") != null;
         }
 
-        // ids：JSON 数组，元素 {type, id}，2 到 MergeMax 个，type 与 kind 相同，id 不重复。
-        internal static List<int> Ids(object value, string kind)
+        // ids：JSON 数组，元素 {type, id}，2 到 MergeMax 个，同侧（允许不同类型混合合并），(type, id) 不重复。
+        internal static List<VoucherDocRef> Refs(object value, string flag)
         {
             IList list = value as IList;
             if (list == null)
@@ -266,32 +332,35 @@ namespace U8Co
             {
                 throw Bad("ids 必须是 2 到 " + MergeMax.ToString(CultureInfo.InvariantCulture) + " 张单据（一张单据请用 id）", "ids");
             }
-            List<int> ids = new List<int>();
+            List<VoucherDocRef> refs = new List<VoucherDocRef>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < list.Count; i++)
             {
                 string at = FieldPath.Item("ids", i);
-                int id = Ref(list[i], kind, at);
-                if (ids.Contains(id))
+                VoucherDocRef one = OneRef(list[i], flag, at);
+                string key = one.Kind + ":" + one.Id.ToString(CultureInfo.InvariantCulture);
+                if (!seen.Add(key))
                 {
                     throw Bad("ids 有重复的单据", at);
                 }
-                ids.Add(id);
+                refs.Add(one);
             }
-            return ids;
+            return refs;
         }
 
-        static int Ref(object value, string kind, string at)
+        static VoucherDocRef OneRef(object value, string flag, string at)
         {
             Dictionary<string, object> one = value as Dictionary<string, object>;
             if (one == null || one.Count != 2 || !one.ContainsKey("type") || !one.ContainsKey("id"))
             {
                 throw Bad("ids 的每一项必须是 {type, id}", at);
             }
-            if (Requests.Field(one, "type") as string != kind)
-            {
-                throw Bad("合并制单的单据类型必须都是 type（" + kind + "）", FieldPath.Join(at, "type"));
-            }
-            return Id(Requests.Field(one, "id"), FieldPath.Join(at, "id"));
+            string kind = Requests.Field(one, "type") as string;
+            CheckKind(kind, flag, FieldPath.Join(at, "type"));
+            VoucherDocRef item = new VoucherDocRef();
+            item.Kind = kind;
+            item.Id = Id(Requests.Field(one, "id"), FieldPath.Join(at, "id"));
+            return item;
         }
 
         static int Id(object value, string field)

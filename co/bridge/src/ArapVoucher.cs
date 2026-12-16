@@ -86,11 +86,12 @@ namespace U8Co
         static List<VoucherDoc> Docs(WorkContext ctx, VoucherAsk ask, PermRule rule)
         {
             List<VoucherDoc> docs = new List<VoucherDoc>();
-            for (int i = 0; i < ask.Ids.Count; i++)
+            for (int i = 0; i < ask.Refs.Count; i++)
             {
+                VoucherDocRef one = ask.Refs[i];
                 try
                 {
-                    VoucherDoc doc = ArapVoucherDoc.Load(ctx.Conn, ask, ask.Ids[i]);
+                    VoucherDoc doc = ArapVoucherDoc.Load(ctx.Conn, ask, one.Kind, one.Id);
                     ArapVoucherDoc.NoOrphan(ctx.Conn, doc);
                     if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, doc.Head))
                     {
@@ -105,7 +106,7 @@ namespace U8Co
                         throw;
                     }
                     throw new BridgeException(ex.Status, ex.Code, "ids 第 " + ArapVoucherView.Int(i + 1) + " 张（id "
-                        + ArapVoucherView.Int(ask.Ids[i]) + "）：" + ex.Message, FieldPath.Item("ids", i));
+                        + ArapVoucherView.Int(one.Id) + "）：" + ex.Message, FieldPath.Item("ids", i));
                 }
             }
             return docs;
@@ -197,17 +198,19 @@ namespace U8Co
             try
             {
                 fresh = ctx.OpenFresh();
-                List<Dictionary<string, object>> rows = Rows.Query(fresh, ArapVoucherView.LineSql, new object[] { plan.Key.Year, plan.PzId }, 201);
+                List<Dictionary<string, object>> rows = Rows.Query(fresh, ArapVoucherView.LineSql,
+                    new object[] { plan.Key.Year, plan.PzId }, ArapVoucherPlan.MaxEntries + 1);
                 string marked = Rows.Scalar(fresh, "select convert(varchar(12), count(*)) from " + plan.Doc.Detail
                     + " where cPZid=? and cProcStyle=cVouchType", new object[] { plan.PzId });
                 if (rows.Count != plan.Draft.Lines.Count || CoRows.AsId(marked) != plan.RowCount())
                 {
                     throw ArapVoucherSave.Saved(plan, "回读凭证行或往来明细不符");
                 }
-                string qty = ArapVoucherBack.QtyMismatch(plan, rows, IaEstimateLoad.Digits(fresh, "iStrsQuanDecDgt"));
-                if (qty != null)
+                string mismatch = ArapVoucherBack.QtyMismatch(plan, rows, IaEstimateLoad.Digits(fresh, "iStrsQuanDecDgt"))
+                    ?? ArapVoucherBack.FcMismatch(plan, rows, null);
+                if (mismatch != null)
                 {
-                    throw ArapVoucherSave.Saved(plan, qty);
+                    throw ArapVoucherSave.Saved(plan, mismatch);
                 }
                 return ApiResult.Ok(ArapVoucherView.Body(ctx, plan, rows));
             }
@@ -234,10 +237,12 @@ namespace U8Co
     {
         internal const string LineSql = "select convert(varchar(6), inid) as inid, ccode, isnull(cdigest,N'') as cdigest, "
             + "convert(varchar(40), convert(decimal(28,2), isnull(md,0))) as md, convert(varchar(40), convert(decimal(28,2), isnull(mc,0))) as mc, "
+            + "isnull(cexch_name,N'') as cur, convert(varchar(40), convert(decimal(28,10), isnull(nfrat,0))) as rate, "
+            + "convert(varchar(40), convert(decimal(28,2), isnull(md_f,0))) as md_f, convert(varchar(40), convert(decimal(28,2), isnull(mc_f,0))) as mc_f, "
             + "cdept_id, cperson_id, ccus_id, csup_id, citem_class, citem_id, csettle, coutid, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(nd_s,0))) as nd_s, convert(varchar(40), convert(decimal(28,6), isnull(nc_s,0))) as nc_s "
             + "from GL_accvouch where iyear=? and coutno_id=? "
-            + "order by inid";
+            + "order by GL_accvouch.inid";
 
         public static Dictionary<string, object> Body(WorkContext ctx, VoucherPlan plan, List<Dictionary<string, object>> rows)
         {
@@ -257,7 +262,7 @@ namespace U8Co
             body["ok"] = true;
             body["acc"] = ctx.Item.Acc;
             body["flag"] = plan.Doc.Flag;
-            body["type"] = plan.Doc.Ask.Kind;
+            body["type"] = plan.Doc.DocKind;
             body["id"] = plan.Doc.Id;
             body["code"] = plan.Doc.Code;
             body["bills"] = Bills(plan);
@@ -265,7 +270,7 @@ namespace U8Co
             body["making_system"] = plan.MakingSystem;
             body["voucher"] = voucher;
             body["lines"] = lines;
-            if (plan.Doc.Ask.Kind == "sale_invoice")
+            if (plan.Doc.DocKind == "sale_invoice" || plan.Income.Count > 0)
             {
                 body["income_lines"] = ArapVoucherIncome.View(plan);
             }
@@ -279,7 +284,7 @@ namespace U8Co
             foreach (VoucherDoc doc in plan.Docs)
             {
                 Dictionary<string, object> one = new Dictionary<string, object>();
-                one["type"] = doc.Ask.Kind;
+                one["type"] = doc.DocKind;
                 one["id"] = doc.Id;
                 one["code"] = doc.Code;
                 one["vouch_type"] = doc.VType;
@@ -296,6 +301,14 @@ namespace U8Co
             one["digest"] = CoRows.Col(row, "cdigest");
             one["debit"] = WriteoffSql.Num(CoRows.Col(row, "md"));
             one["credit"] = WriteoffSql.Num(CoRows.Col(row, "mc"));
+            string cur = CoRows.Col(row, "cur");
+            if (cur.Length > 0)
+            {
+                one["currency"] = cur;
+                one["rate"] = WriteoffSql.Num(CoRows.Col(row, "rate"));
+                one["debit_fc"] = WriteoffSql.Num(CoRows.Col(row, "md_f"));
+                one["credit_fc"] = WriteoffSql.Num(CoRows.Col(row, "mc_f"));
+            }
             string[][] aux = new string[][]
             {
                 new string[] { "dept", "cdept_id" }, new string[] { "person", "cperson_id" }, new string[] { "customer", "ccus_id" },

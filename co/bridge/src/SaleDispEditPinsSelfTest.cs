@@ -56,26 +56,13 @@ namespace U8Co
             Expect("split return", SaleEditMore.SplitExtra(Kinds.Find("sale_return"), ret, null).Count == 0 && ret.Count == 1);
         }
 
-        // 变更（已审核发货单）不收表头扩展自定义项（空串也不收）：400，field 指向该键。
+        // 变更（已审核发货单）同样收表头扩展自定义项 chdefineN（同修改）。
         static void CheckSplitChange()
         {
-            BridgeException got = SplitChange(Map("chdefine2", "文本A"));
-            Expect("change refused", got != null && got.Status == 400 && got.Code == "bad_request" && got.Field == "head.chdefine2");
-            BridgeException empty = SplitChange(Map("cmemo", "文本B", "chdefine3", ""));
-            Expect("change refused empty", empty != null && empty.Status == 400 && empty.Field == "head.chdefine3");
-        }
-
-        static BridgeException SplitChange(Dictionary<string, object> clean)
-        {
-            try
-            {
-                SaleEditMore.SplitExtra(Kinds.Find("dispatch"), clean, new ChangeAsk());
-            }
-            catch (BridgeException ex)
-            {
-                return ex;
-            }
-            return null;
+            Dictionary<string, object> clean = Map("cmemo", "文本B", "chdefine2", "文本A", "chdefine3", "");
+            Dictionary<string, object> extra = SaleEditMore.SplitExtra(Kinds.Find("dispatch"), clean, new ChangeAsk());
+            Expect("change split extra", extra.Count == 2 && (string)extra["chdefine2"] == "文本A" && (string)extra["chdefine3"] == "");
+            Expect("change split head", clean.Count == 1 && clean.ContainsKey("cmemo"));
         }
 
         // 只给空值的扩展自定义项、没有别的修改：400「没有要修改的内容」；另有表头字段或表体行时不收集、不报错。

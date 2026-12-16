@@ -38,6 +38,8 @@ namespace U8Co
         {
             SaleEditBack back = SaleGen.EditBase(ctx.Conn, plan);
             RecheckAdds(plan, back);
+            RecheckRoom(ctx.Conn, plan, back);
+            SaleOutLink.OutEditSnap outSnap = SaleOutLink.CaptureEdit(ctx.Conn, plan);
             // 改单号：事务里锁住该单号再查一次占用（CodeKeep）。
             CodeKeep.Lock(ctx.Conn, plan.Keep);
             // 变更（已审核发货单）用 VoucherState 2，修改用 1（实测：已审核单据状态 1 被拒）。
@@ -59,6 +61,8 @@ namespace U8Co
                 CodeKeep.Verify(conn, item, plan.Keep);
                 SaleGen.EditCheck(conn, item, back);
                 RequireLines(conn, item, plan);
+                SaleOutLink.VerifyEdit(conn, item, plan, outSnap);
+                RequireAmounts(conn, item, plan);
                 if (plan.Change != null)
                 {
                     VoucherChangeGate.RequireKept(conn, plan.Kind, plan.Id);

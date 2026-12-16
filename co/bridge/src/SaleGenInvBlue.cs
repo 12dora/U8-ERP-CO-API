@@ -139,5 +139,73 @@ namespace U8Co
         {
             return Allowed(key, true, InvHeadKeys, false);
         }
+
+        // 销售发票表体行构造参数（生单与修改 op=add 共用）。
+        internal sealed class InvLinePin
+        {
+            internal int SrcLineId;
+            internal string DlCode;
+            internal int RowNo;
+            internal decimal SignedQty;
+            internal bool UseParity;
+        }
+
+        // 参照视图 Sales_FHD_W 复制单行到 doms[1]（蓝字走单据画像跳过列 SaleParityProfile.SkipCsvFor）；返回新行下标。
+        internal static int AppendInvRefLine(WorkContext ctx, object[] doms, int srcLineId, bool useParity, string missingMsg)
+        {
+            object src = null;
+            try
+            {
+                src = LoadRef(ctx.Conn, InvRefBody, srcLineId, missingMsg);
+                List<object> srcRows = DomRows.RowsOf(src);
+                if (srcRows.Count < 1)
+                {
+                    throw new BridgeException(409, "state_mismatch", missingMsg);
+                }
+                object dst = DomRows.AddRow(doms[1]);
+                int at = DomRows.RowsOf(doms[1]).Count - 1;
+                string skip = useParity
+                    ? SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteInvoiceFromDispatch, false, InvBodySkip)
+                    : InvBodySkip;
+                DomRows.CopyInto(doms[1], dst, srcRows[0], skip);
+                return at;
+            }
+            finally
+            {
+                ComUtil.Final(src);
+            }
+        }
+
+        // 发票表体行构造的唯一属主（蓝字生单与修改 op=add 共用）：参照视图复制（含单据画像跳过列）→ 按数量缩放 → 含税标志 → BodyCheck。
+        internal static int BuildInvRefLine(WorkContext ctx, object co, object[] doms, InvLinePin spec, string missingMsg)
+        {
+            int at = AppendInvRefLine(ctx, doms, spec.SrcLineId, spec.UseParity, missingMsg);
+            object dst = At(doms[1], at);
+            Scale(doms[1], dst, spec.SignedQty);
+            SaleTaxFlag.Keep(ctx, doms[1], dst);
+            string msg = SaleCalc.Check(co, doms[0], doms[1], dst, "iquantity", false);
+            if (msg.Length > 0)
+            {
+                CoRows.Note(ctx.Item, "BodyCheck " + msg);
+            }
+            return at;
+        }
+
+        // 发票表体来源关联、行号、editprop 与销售出库行关联（SaleOutLink）的唯一属主（蓝字生单、红字生单与修改 op=add 共用）。
+        internal static OutLink PinInvLine(WorkContext ctx, object body, object row, InvLinePin spec)
+        {
+            List<string> schema = DomRows.Schema(body);
+            DomRows.Set(body, row, "idlsid", spec.SrcLineId.ToString(CultureInfo.InvariantCulture), schema);
+            if (!string.IsNullOrEmpty(spec.DlCode))
+            {
+                DomRows.Set(body, row, "cdlcode", spec.DlCode, schema);
+                DomRows.Set(body, row, "cbdlcode", spec.DlCode, schema);
+            }
+            DomRows.Set(body, row, "irowno", spec.RowNo.ToString(CultureInfo.InvariantCulture), schema);
+            DomRows.Set(body, row, "editprop", "A", schema);
+            OutLink link = SaleOutLink.Find(ctx.Conn, spec.SrcLineId, spec.SignedQty);
+            SaleOutLink.ApplyLine(body, row, link);
+            return link;
+        }
     }
 }

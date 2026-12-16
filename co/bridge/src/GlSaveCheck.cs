@@ -49,14 +49,53 @@ namespace U8Co
             {
                 return false;
             }
+            return MatchRows(ask, rows, lines);
+        }
+
+        static bool MatchRows(GlSaveAsk ask, List<Dictionary<string, object>> rows, List<GlLine> lines)
+        {
+            string maker = (ask.Maker ?? "").Trim();
+            bool checkArap = ask.Carry != null && ask.Carry.IsArap;
             for (int i = 0; i < rows.Count; i++)
             {
-                if (!SameLine(rows[i], lines[i], i + 1) || GlSql.Col(rows[i], "cbill") != (ask.Maker ?? "").Trim())
+                if (!SameLine(rows[i], lines[i], i + 1) || GlSql.Col(rows[i], "cbill") != maker)
+                {
+                    return false;
+                }
+                if (checkArap && !SameSource(rows[i], ask, i))
                 {
                     return false;
                 }
             }
             return true;
+        }
+
+        // 应收 / 应付凭证修改回读：每行须保留原 coutsysname、coutno_id 与编辑锁标志，避免退化成总账凭证或丢锁。
+        static bool SameSource(Dictionary<string, object> row, GlSaveAsk ask, int index)
+        {
+            if (!GlSql.Col(row, "outsys").Equals(ask.Carry.OutSys ?? "", StringComparison.OrdinalIgnoreCase)
+                || GlSql.Col(row, "outno") != (ask.OutNo ?? ""))
+            {
+                return false;
+            }
+            return SameSourceLocks(row, ask, index);
+        }
+
+        static bool SameSourceLocks(Dictionary<string, object> row, GlSaveAsk ask, int index)
+        {
+            if (!row.ContainsKey("ve") || !row.ContainsKey("ce") || !row.ContainsKey("cc"))
+            {
+                return true;
+            }
+            string role = ask.Roles != null && index < ask.Roles.Count ? ask.Roles[index] : "";
+            GlCarryLine det = ask.Carry.DetailAt(index + 1, ask.Draft.Lines[index].Account, role);
+            if (det == null)
+            {
+                return true;
+            }
+            return (GlSql.Int(row, "ve") != 0) == det.ValueEdit
+                && (GlSql.Int(row, "ce") != 0) == det.CodeEdit
+                && GlSql.Col(row, "cc").Equals(det.CodeControl ?? "", StringComparison.OrdinalIgnoreCase);
         }
 
         static bool SameLine(Dictionary<string, object> row, GlLine line, int inid)

@@ -12,6 +12,8 @@ namespace U8Co
     {
         public const string StUpdateAfterWriteMsg = "库存单据不能在同一组合里先写后改，请拆开调用";
         public const string LongWaitMsg = "长时操作不能参与组合";
+        public static readonly string LargeLinesMsg = "超过 "
+            + LineCap.ComposeMaxLines.ToString(CultureInfo.InvariantCulture) + " 行的单据不能参与组合写入";
 
         // 入队前整份计划检查：P2-7（同卡片库存编号重复）与 P1-3（字面 id 的库存先写后改）。
         public static void CheckParsePlan(ComposePlan plan)
@@ -113,12 +115,20 @@ namespace U8Co
             }
         }
 
-        // P2-4：通用拒绝长时步骤（如 ia/post、ia/period_end、openings/post module=ia）。
+        // 拒绝长时步骤（如 ia/post、ia/period_end、openings/post module=ia）以及超过 200 行的单据步骤。
         public static void CheckWaitMs(WorkItem item)
         {
-            if (item != null && item.WaitMs > WorkItem.HttpWaitMs)
+            if (item == null)
+            {
+                return;
+            }
+            if (item.WaitMs > WorkItem.HttpWaitMs)
             {
                 throw new BridgeException(400, ComposeRegistry.NotComposableCode, LongWaitMsg);
+            }
+            if (LineCap.LineCount(item) > LineCap.ComposeMaxLines)
+            {
+                throw new BridgeException(400, ComposeRegistry.NotComposableCode, LargeLinesMsg);
             }
         }
 

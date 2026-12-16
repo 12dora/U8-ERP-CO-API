@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 请购单：读取、审核 / 弃审、删除、整单关闭 / 打开。新增、修改见 PuAppEdit，事务与回读见 PuAppSave。
+    // 请购单：读取、审核 / 弃审、删除。新增、修改见 PuAppEdit，事务与回读见 PuAppSave，关闭 / 打开走 VoucherClose。
     // CO 是 VoucherCO_PU，登录子系统 PU；Init 走 PuSession（sBillType 空串、普通采购、CG）。
     internal static partial class PuApp
     {
@@ -102,38 +102,7 @@ namespace U8Co
             }
         }
 
-        // 只做整单关闭 / 打开（CloseApp / OpenApp）；按行关闭不支持。
-        public static ApiResult Close(WorkContext ctx, VoucherKind kind, int id, string action, int[] lineIds)
-        {
-            if (action != "close" && action != "open")
-            {
-                throw new BridgeException(400, "bad_request", "action 必须是 close 或 open");
-            }
-            if (lineIds != null)
-            {
-                throw new BridgeException(400, "bad_request", "请购单只支持整单关闭或打开");
-            }
-            Gate(ctx, kind, id, action);
-            object info = null;
-            object co = null;
-            object[] doms = new object[2];
-            try
-            {
-                doms[0] = Rows.NewDom();
-                doms[1] = Rows.NewDom();
-                PuSession.Open(ctx, Vt, false, out info, out co);
-                PurchaseCo.ReadPu(co, doms, id, ctx.Item);
-                CoRows.RequireHead(doms[0], kind.IdColumn, id);
-                CloseTran(ctx, co, doms, action);
-                return FreshClose(ctx, kind, id, action);
-            }
-            finally
-            {
-                Release(info, co, doms);
-            }
-        }
-
-        // 登录后、调 CO 前的闸门。op：update / delete / verify / unverify / close / open。
+        // 登录后、调 CO 前的闸门。op：update / delete / verify / unverify。
         internal static Dictionary<string, object> Gate(WorkContext ctx, VoucherKind kind, int id, string op)
         {
             Dictionary<string, object> row = HeadRow(ctx.Conn, id);
@@ -146,11 +115,6 @@ namespace U8Co
             if (bus.Length > 0 && bus != PuAppFields.Bus)
             {
                 throw new BridgeException(409, "state_mismatch", "只支持普通采购的请购单");
-            }
-            if (op == "close" || op == "open")
-            {
-                GateClose(row, op, Closed(ctx.Conn, row, id));
-                return row;
             }
             if (Closed(ctx.Conn, row, id))
             {
@@ -175,29 +139,6 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
-        }
-
-        // anyShut：表头或任一行已关闭。只关了部分行的单据也能打开（同采购订单）。
-        static void GateClose(Dictionary<string, object> row, string op, bool anyShut)
-        {
-            bool shut = CoRows.Col(row, "closer").Length > 0;
-            if (op == "close" && !Verified(row))
-            {
-                throw new BridgeException(409, "state_mismatch", "单据未审核");
-            }
-            if (op == "close" && shut)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据已关闭");
-            }
-            if (op == "open" && !anyShut)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据未关闭");
-            }
-        }
-
-        internal static bool LineClosed(object conn, int id)
-        {
-            return Rows.Scalar(conn, LineClosedSql, new object[] { id }) != null;
         }
 
         static bool Closed(object conn, Dictionary<string, object> row, int id)

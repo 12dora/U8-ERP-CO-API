@@ -33,7 +33,6 @@ namespace U8Co
             + " WHERE s.cUpSoType=N'01' AND h.dSVDate<? AND (ISNULL(s.iSVQuantity,0)<>0 OR ISNULL(s.iSVPrice,0)<>0)"
             + " GROUP BY s.iRdsID) psv ON psv.irdsid=b.autoid"
             + " WHERE ISNULL(b.cbaccounter,N'')<>N'' AND psv.bacc=0 AND ISNULL(b.iQuantity,0)=psv.qty AND (psv.qty<>0 OR psv.price<>0)";
-        const string OptionSql = "SELECT TOP 1 cValue FROM AccInformation WHERE cSysID=? AND cName=?";
 
         public static string Close(object conn, int mod, int year, int period)
         {
@@ -243,12 +242,10 @@ namespace U8Co
             return Has(conn, string.Format(CultureInfo.InvariantCulture, IaRowsSql, table), year, period);
         }
 
-        // AccInformation 的布尔选项；没有这一项按 false。
+        // AccInformation 的布尔选项；委托唯一属主 AccOption.Bool（没有这一项按 false）。
         internal static bool Option(object conn, string sys, string name)
         {
-            string value = Rows.Scalar(conn, OptionSql, new object[] { sys, name });
-            string text = value == null ? "" : value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            return AccOption.Bool(conn, sys, name, false);
         }
 
         // head 以日期列结尾，补上 [from, to) 的范围（两个参数）。

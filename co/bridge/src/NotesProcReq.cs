@@ -33,7 +33,7 @@ namespace U8Co
     // op：settle 托收 / 结算（9A）、discount 贴现（9D）、endorse 背书冲应付（9E）、return 退回（9C，另生成一张应收单，见 NotesProcReturn）；
     // 退回不收银行、贴现、背书的字段。
     // 应付票据（flag AP）只开放结算（9A，PJJAP）和退回（9C，CLAP，另生成一张应付单 P0）：写法按应收票据
-    // 对称推断、未经实测，属第二级写入，只对测试账套开放（TestAccountGate，登录前和入队后各查一次）；贴现、背书没有样本，400（ApNotesOps）。
+    // 对称推断、未经实测，属第二级写入，只对测试账套开放（TestAccountGate，登录前和入队后各查一次）；实测 U8 UA_Auth AP2402 无贴现、背书功能，400（ApNotesOps）。
     internal static class NotesProcReq
     {
         public const string Path = "/u8co/v1/notes/process";
@@ -43,8 +43,8 @@ namespace U8Co
         const int NameMax = 100;
         const int PartnerMax = 20;
         const decimal AmountMax = 1000000000000m;
-        // 应付票据的贴现、背书（及其取消、制单）不开放时的统一用语（arap/process/cancel、arap/process/voucher 同用）。
-        internal const string ApNotesOps = "应付票据只支持结算（settle）、退回（return），贴现、背书请在 U8 客户端处理";
+        // 应付票据的贴现、背书（及其取消、制单）不开放时的统一用语（U8 UA_Auth 实测 AP2402 无贴现、背书功能）。
+        internal const string ApNotesOps = "U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）";
         internal const string ApTestOnly = "应付票据处理只对配置为测试账套的账套开放（应付票据写入只在测试账套上验证过）";
         // 路由的字段表（RequestsSpecs.ExtraSpecs）：dry_run、幂等键在字段校验前已取走。
         internal static readonly string[] Spec = new string[]

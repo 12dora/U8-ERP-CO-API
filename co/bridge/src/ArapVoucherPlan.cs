@@ -12,8 +12,12 @@ namespace U8Co
     // 取不出时用调用方的 cash_items，见 ArapCashItems）。
     internal static class ArapVoucherPlan
     {
-        // 合并制单：每张单据各自拼分录、按选项合并（只在本单内合并，U8 多张收款单合成一张凭证时，同客户同科目的
-        // 往来行也没有跨单据合并）、摘要各取各的，再整张排序（借方在前，同方向按单据顺序）。附单据数 = 单据张数。
+        // 实测 U8PzInsert.clsPZInsert.Transact 可导入 1002 行分录（GL_accvouch.inid 为 smallint）；
+        // 应收应付制单与处理制单统一上限 1000 行（足以覆盖 500 行发票 + 往来/税金及合并制单）。
+        public const int MaxEntries = 1000;
+
+        // 合并制单：每张单据各自拼分录、按选项在本单内合并（不跨单据合并，同 U8 实测），
+        // 再整张排序（借方在前，同方向按单据顺序）。附单据数 = 单据张数。
         public static VoucherPlan Make(object conn, List<VoucherDoc> docs, string date, int year)
         {
             VoucherPlan plan = new VoucherPlan();
@@ -23,26 +27,40 @@ namespace U8Co
             plan.Key.Year = year;
             plan.Key.Period = DateTime.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).Month;
             VoucherDoc doc = plan.Doc;
-            string option = MergeOption(doc.Ask.Kind);
-            bool merge = option == null || Option(conn, doc.Flag, option);
             List<VoucherRow> rows = new List<VoucherRow>();
             for (int bill = 0; bill < docs.Count; bill++)
             {
+                string option = MergeOption(docs[bill].DocKind);
+                bool merge = option == null || AccOption.Bool(conn, docs[bill].Flag, option, true);
                 rows.AddRange(BillRows(conn, docs[bill], bill, merge, year));
             }
             ArapVoucherIncome.CheckUsed(docs);
             ArapVoucherLineDigest.CheckUsed(docs);
             rows = Order(rows);
             Balance(rows);
-            plan.Key.Sign = Sign(conn, doc.Ask.Sign, rows);
+            plan.Key.Sign = Sign(conn, doc.Ask.Sign, rows, doc.DocKind);
             plan.Seq = GlState.SignSeq(conn, plan.Key.Sign);
             plan.Digest = rows[0].DocDigest;
-            plan.OutSign = ArapVoucherRule.OutSign(doc.Ask.Kind, doc.Flag);
-            doc.Ask.CashItems.ByColumn = ArapVoucherRule.IsRefund(doc.Ask.Kind);
+            plan.OutSign = OutSignOf(docs);
+            doc.Ask.CashItems.ByColumn = ArapVoucherRule.IsRefund(doc.DocKind);
             Flows(conn, rows, year, date, doc.Ask.CashItems);
             ArapVoucherRefs.Check(conn, rows);
             Fill(plan, rows);
             return plan;
+        }
+
+        // 混合类型合并制单的 coutsign：不同类型合并写 flag（与实测 U8 发票 + 应收单、采购发票 + 应付单合并凭证样本一致）；同类型按 ArapVoucherRule.OutSign。
+        static string OutSignOf(List<VoucherDoc> docs)
+        {
+            string first = docs[0].DocKind;
+            foreach (VoucherDoc d in docs)
+            {
+                if (d.DocKind != first)
+                {
+                    return docs[0].Flag;
+                }
+            }
+            return ArapVoucherRule.OutSign(first, docs[0].Flag);
         }
 
         // 一张单据的分录行：拼分录、辅助核算、按选项合并，标上单据下标和摘要（整张摘要；给了 line_digests 时按行，
@@ -53,6 +71,7 @@ namespace U8Co
             List<VoucherRow> rows = ArapVoucherLines.Build(conn, doc, parts, year);
             string digest = ArapVoucherDigest.Of(conn, doc);
             Dictionary<int, string> given = doc.Ask.LineDigests;
+            List<string> filter = doc.DigestLines.Count > 0 ? doc.DigestLines : doc.BodyLines;
             if (merge)
             {
                 rows = Merge(rows, given, digest);
@@ -61,7 +80,7 @@ namespace U8Co
             {
                 row.Bill = bill;
                 row.DocDigest = digest;
-                row.Line.Digest = ArapVoucherLineDigest.Of(row, given, digest, doc.BodyLines);
+                row.Line.Digest = ArapVoucherLineDigest.Of(row, given, digest, filter);
             }
             return rows;
         }
@@ -78,21 +97,15 @@ namespace U8Co
             return ArapVoucherDoc.IsReceipt(kind) ? "bSPzKMHB" : "bYPzKMHB";
         }
 
-        static bool Option(object conn, string flag, string name)
-        {
-            string value = Rows.Scalar(conn, "select cValue from AccInformation where cSysID=? and cName=?", new object[] { flag, name });
-            string text = value == null ? "" : value.Trim();
-            return text.Length == 0 || text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-
-        // tag：按行摘要的附加项（ArapVoucherLineDigest.MergeTag），null 时合并键与原来相同。
+        // tag：按行摘要的附加项（ArapVoucherLineDigest.MergeTag），null 时合并键与原来完全一致。
         static string MergeKey(VoucherRow row, string tag)
         {
             GlLine l = row.Line;
             string key = string.Join("\u0001", new string[]
             {
                 l.Account.ToUpperInvariant(), l.Debit != 0 ? "D" : "C", l.Dept, l.Person, l.Customer, l.Supplier, l.ItemClass, l.Item,
-                l.Settle, l.DocNo, l.DocDate, row.Op
+                l.Settle, l.DocNo, l.DocDate, row.Op,
+                l.Currency ?? "", l.Rate.ToString("0.##########", CultureInfo.InvariantCulture)
             });
             return tag == null ? key : key + "\u0001" + tag;
         }
@@ -103,6 +116,7 @@ namespace U8Co
         }
 
         // given / digest：line_digests 和整张摘要；给了 line_digests 时摘要不同的收入行不合并（ArapVoucherLineDigest）。
+        // 合并后借贷金额抵消为 0 的分录（例如正负混行发票同存货抵消、净应收 / 净税额为 0）直接去掉，与 U8 应收制单一致。
         internal static List<VoucherRow> Merge(List<VoucherRow> rows, Dictionary<int, string> given, string digest)
         {
             Dictionary<string, VoucherRow> seen = new Dictionary<string, VoucherRow>(StringComparer.Ordinal);
@@ -117,17 +131,23 @@ namespace U8Co
                     merged.Add(row);
                     continue;
                 }
-                first.Line.Debit += row.Line.Debit;
-                first.Line.Credit += row.Line.Credit;
-                // 数量随金额相加（同 U8 合并制单）；科目带存货核算时合并键含存货，单位一致。
-                first.Line.Qty += row.Line.Qty;
-                first.Marked = first.Marked || row.Marked;
-                first.Aids.AddRange(row.Aids);
-                first.Income.AddRange(row.Income);
-                first.Src.AddRange(row.Src);
-                first.Loose = first.Loose || row.Loose;
+                Combine(first, row);
             }
-            return merged;
+            return merged.FindAll(delegate(VoucherRow r) { return r.Line.Debit != 0 || r.Line.Credit != 0; });
+        }
+
+        static void Combine(VoucherRow first, VoucherRow row)
+        {
+            first.Line.Debit += row.Line.Debit;
+            first.Line.Credit += row.Line.Credit;
+            first.Line.Fc += row.Line.Fc;
+            // 数量随金额相加（同 U8 合并制单）；科目带存货核算时合并键含存货，单位一致。
+            first.Line.Qty += row.Line.Qty;
+            first.Marked = first.Marked || row.Marked;
+            first.Aids.AddRange(row.Aids);
+            first.Income.AddRange(row.Income);
+            first.Src.AddRange(row.Src);
+            first.Loose = first.Loose || row.Loose;
         }
 
         // 借方在前，同方向保持原来的先后。借方红字（负数，退款单）也算借方。
@@ -148,9 +168,14 @@ namespace U8Co
                     ordered.Add(row);
                 }
             }
-            if (ordered.Count < 2 || ordered.Count > 200)
+            if (ordered.Count == 0)
             {
-                throw ArapVoucherDoc.Refuse("凭证分录必须是 2 到 200 行（实际 " + ordered.Count.ToString(CultureInfo.InvariantCulture) + " 行）");
+                throw ArapVoucherDoc.Refuse("发票合计为 0，无需制单");
+            }
+            if (ordered.Count < 2 || ordered.Count > MaxEntries)
+            {
+                throw ArapVoucherDoc.Refuse("凭证分录必须是 2 到 " + MaxEntries.ToString(CultureInfo.InvariantCulture)
+                    + " 行（实际 " + ordered.Count.ToString(CultureInfo.InvariantCulture) + " 行）");
             }
             return ordered;
         }
@@ -167,14 +192,18 @@ namespace U8Co
                 credit += row.Line.Credit;
                 gross += Math.Abs(row.Line.Debit) + Math.Abs(row.Line.Credit);
             }
-            if (debit != credit || gross == 0)
+            if (gross == 0)
+            {
+                throw ArapVoucherDoc.Refuse("发票合计为 0，无需制单");
+            }
+            if (debit != credit)
             {
                 throw ArapVoucherDoc.Refuse("按单据拼出的凭证借贷不平（借 " + ArapVoucherAcct.Text(debit) + "，贷 " + ArapVoucherAcct.Text(credit)
                     + "），请在 U8 客户端制单");
             }
         }
 
-        static string Sign(object conn, string asked, List<VoucherRow> rows)
+        static string Sign(object conn, string asked, List<VoucherRow> rows, string kind)
         {
             string sign = asked;
             if (sign.Length == 0)
@@ -184,7 +213,7 @@ namespace U8Co
                 {
                     if (row.Cash)
                     {
-                        sign = row.Line.Debit > 0 ? ArapVoucherRule.Receive : ArapVoucherRule.Pay;
+                        sign = CashSign(kind, row.Line.Debit);
                         break;
                     }
                 }
@@ -195,6 +224,19 @@ namespace U8Co
                 throw ArapVoucherDoc.Refuse("凭证类别 " + sign + " 不存在或是调整期凭证类别" + (asked.Length == 0 ? "，请用 sign 指定" : ""));
             }
             return sign;
+        }
+
+        static string CashSign(string kind, decimal debit)
+        {
+            if (kind == "ar_receipt" || kind == "ap_refund")
+            {
+                return ArapVoucherRule.Receive;
+            }
+            if (kind == "ap_payment" || kind == "ar_refund")
+            {
+                return ArapVoucherRule.Pay;
+            }
+            return debit != 0 ? ArapVoucherRule.Receive : ArapVoucherRule.Pay;
         }
 
         // 现金流量项目（ArapCashItems：数据来源推不出时用调用方的 cash_items）。退款单按分录所在的列定方向（CashItemMap.ByColumn）。

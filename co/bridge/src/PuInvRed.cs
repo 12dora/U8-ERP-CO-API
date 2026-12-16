@@ -85,7 +85,8 @@ namespace U8Co
             List<InvLine> list = new List<InvLine>();
             for (int i = 0; i < lines.Length; i++)
             {
-                Dictionary<string, object> raw = PuInvReq.LineOf(lines[i]);
+                Dictionary<string, object> raw = PuInvReq.PricedLineOf(lines[i]);
+                PuPriceOverride.RequirePlainTax(raw, job.BillType);
                 InvLine line = new InvLine();
                 line.RdsId = MfgReq.LineId(raw);
                 line.Qty = -MfgReq.LineQty(raw);
@@ -96,15 +97,16 @@ namespace U8Co
                 }
                 line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
                 line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-                RequireRedLine(conn, line, job.BillType);
-                line.Amt = StockGen.PoAmounts(PriceSrc(line.Src, job.BillType), line.Qty, exch);
+                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, exch, false);
+                RequireRedLine(conn, line, priced, job.BillType, PuPriceOverride.HasPrice(raw, false));
+                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, exch);
                 list.Add(line);
             }
             return list;
         }
 
         // 同蓝字 RequireLine，但入库行数量必须为负，也不要求采购订单行（无来源的红字入库没有 iPOsID）。
-        static void RequireRedLine(object conn, InvLine line, string billType)
+        static void RequireRedLine(object conn, InvLine line, Dictionary<string, object> priced, string billType, bool hasOverride)
         {
             Dictionary<string, object> src = line.Src;
             if (line.RdQty >= 0m)
@@ -112,15 +114,7 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "红字入库单行数量不是负数");
             }
             RequireLeft(line);
-            string price = CoRows.FlagOf(src, "bTaxCost") ? "iTaxPrice" : "iUnitPrice";
-            if (billType == "02")
-            {
-                price = CoRows.Col(src, "iTaxPrice").Length > 0 ? "iTaxPrice" : "iUnitPrice";
-            }
-            if (CoRows.Col(src, price).Length == 0 || CoRows.Col(src, "UnitCost").Length == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "入库单行没有单价");
-            }
+            RequireLinePrice(src, priced, billType, hasOverride);
             if (Rows.Scalar(conn, SettledSql, new object[] { line.RdsId }) != null)
             {
                 throw new BridgeException(409, "state_mismatch", "入库单行已结算");

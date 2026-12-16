@@ -46,12 +46,12 @@ namespace U8Co
         {
             if (target == "transfer")
             {
-                return Make(StockGen.TrHeadKey, StockGen.TrLineKey, 200, None());
+                return Make(StockGen.TrHeadKey, StockGen.TrLineKey, LineCap.MaxLines, None());
             }
             if (target == MaterialApp.KindName)
             {
                 return Make(MfgReq.HeadKey,
-                    MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, false); }), 200, None());
+                    MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, false); }), LineCap.MaxLines, None());
             }
             return null;
         }
@@ -63,36 +63,38 @@ namespace U8Co
             {
                 return Make(
                     delegate(string low) { return SaleGen.MetaDispatch(low, true); },
-                    delegate(string low) { return SaleGen.MetaDispatch(low, false); }, 200, None());
+                    delegate(string low) { return SaleGen.MetaDispatch(low, false); }, LineCap.MaxLines, None());
             }
             if (target == "sale_invoice")
             {
                 return Make(
                     delegate(string low) { return SaleGen.MetaInvoice(low, true); },
-                    delegate(string low) { return SaleGen.MetaInvoice(low, false); }, 200, None());
+                    delegate(string low) { return SaleGen.MetaInvoice(low, false); }, LineCap.MaxLines, None());
             }
             // 退货单参照蓝字发货单（SaleGen.CheckReturn）：表体不带自由项。
             if (target == "sale_return")
             {
                 return Make(
                     delegate(string low) { return SaleGen.MetaReturn(low, true); },
-                    delegate(string low) { return SaleGen.MetaReturn(low, false); }, 200, None());
+                    delegate(string low) { return SaleGen.MetaReturn(low, false); }, LineCap.MaxLines, None());
             }
-            // 销售订单参照报价单（SaleGenQuote）：lines 可选（0..200 行），不带 lines 按各行可订货数量整单生成。
+            // 销售订单参照报价单（SaleGenQuote）：lines 可选（0..LineCap.MaxLines 行），不带 lines 按各行可订货数量整单生成。
             if (target == "sale_order")
             {
                 Dictionary<string, object> quote = MetaWritable.Spec(
                     delegate(string low) { return SaleGen.MetaQuote(low, true); },
-                    delegate(string low) { return SaleGen.MetaQuote(low, false); }, 0, 200, MetaWritable.Control());
+                    delegate(string low) { return SaleGen.MetaQuote(low, false); }, 0, LineCap.MaxLines, MetaWritable.Control());
                 quote["required"] = MetaWritable.Required(new string[0], new string[0]);
                 return quote;
             }
-            // 销售出库（StockGen.SaleOutLines）：表头不收；lines 可选（0..200 行，收 source_line_id、quantity，
-            // 另收 cbatch、cposition，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
+            // 销售出库（StockGen.SaleOutLines）：表头收 ddate、cmemo、cdefine1–16、chdefine1–99（StockGenSaleHead）；
+            // lines 可选（0..LineCap.MaxLines 行，收 source_line_id、quantity，另收 cbatch、cposition 与表体扩展自定义项 cbdefine1–99，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
             if (target == "sale_out")
             {
                 Dictionary<string, object> spec = MetaWritable.Spec(
-                    null, delegate(string low) { return low == "cbatch" || low == "cposition"; }, 0, 200, MetaWritable.Control());
+                    StockGen.MetaSaleOutHead,
+                    delegate(string low) { return low == "cbatch" || low == "cposition" || SalePins.LineEditExtra("sale_out", low); },
+                    0, LineCap.MaxLines, MetaWritable.Control());
                 spec["required"] = MetaWritable.Required(new string[0], new string[0]);
                 return spec;
             }
@@ -105,13 +107,14 @@ namespace U8Co
             // 参照来料检验单的采购入库、材料出库、产成品入库表体另收货位 cposition（MfgReq.LineOf 的 pos）。
             Func<string, bool> posLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, true); });
             Func<string, bool> puLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.LineOf(row); });
+            Func<string, bool> pricedLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.PricedLineOf(row); });
             if (target == "purchase_in")
             {
                 return PurchaseIn(source, posLine);
             }
             if (target == "purchase_invoice")
             {
-                return Make(MetaFields.InList(PuInvReq.HeadKeyList()), puLine, 200, new string[] { "cpbvcode" });
+                return Make(MetaFields.InList(PuInvReq.HeadKeyList()), pricedLine, LineCap.MaxLines, new string[] { "cpbvcode" });
             }
             // 采购结算单参照采购发票：表头只收 settle_date，没有表体（PuSettleReq）。
             if (target == PuSettleRead.KindName)
@@ -120,12 +123,12 @@ namespace U8Co
             }
             if (target == "arrival")
             {
-                return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, 200, None());
+                return Make(MetaFields.InList(PuArr.MetaHeadKeys()), pricedLine, LineCap.MaxLines, None());
             }
             // 采购退货单（PuRet）：两种来源的表头表体规则都同到货单。
             if (target == "purchase_return" || target == PuRet.RejectKind)
             {
-                return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, 200, None());
+                return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, LineCap.MaxLines, None());
             }
             // 生产订单参照销售订单（MoGenReq）：表头 mo_type 必填，表体另收 dept_code。
             if (target == "production_order")
@@ -141,7 +144,7 @@ namespace U8Co
             return null;
         }
 
-        // 采购入库：参照来料检验单表体 1 行、参照来料不良品处理单 1 到 200 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
+        // 采购入库：参照来料检验单表体 1 行、参照来料不良品处理单 1 到 LineCap.MaxLines 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
         // 仓库取表头或各行一致的 cwhcode（StockGenArr）；参照采购退货单的红字入库（StockGenRed）与参照采购订单同一套字段。
         static Dictionary<string, object> PurchaseIn(string source, Func<string, bool> posLine)
         {
@@ -151,16 +154,16 @@ namespace U8Co
             }
             if (source == RejSrc.Incoming.Source)
             {
-                return Make(StockGen.MetaHeadKey, posLine, 200, Warehouse());
+                return Make(StockGen.MetaHeadKey, posLine, LineCap.MaxLines, Warehouse());
             }
             if (source == StockGen.ArrSourceName)
             {
-                Dictionary<string, object> arr = MetaWritable.Spec(StockGen.MetaHeadKey, StockGen.MetaLineKey, 0, 200,
+                Dictionary<string, object> arr = MetaWritable.Spec(StockGen.MetaHeadKey, StockGen.MetaLineKey, 0, LineCap.MaxLines,
                     MetaWritable.Control());
                 arr["required"] = MetaWritable.Required(None(), MetaWritable.Control());
                 return arr;
             }
-            return Make(StockGen.MetaHeadKey, StockGen.MetaLineKey, 200, Warehouse());
+            return Make(StockGen.MetaHeadKey, StockGen.MetaLineKey, LineCap.MaxLines, Warehouse());
         }
 
         // 质量单据（QmReq）：报检单表体 1 到 200 行，检验单恰好 1 行、表头必须有检验员；检验单表头 items 是数组
@@ -189,7 +192,7 @@ namespace U8Co
                 return null;
             }
             return Make(delegate(string low) { return QmReq.HeadKey(spec, low); },
-                delegate(string low) { return QmReq.LineKey(spec, low); }, spec.Inspect ? 200 : 1,
+                delegate(string low) { return QmReq.LineKey(spec, low); }, spec.Inspect ? LineCap.MaxLines : 1,
                 spec.Inspect ? None() : new string[] { "ccheckpersoncode" });
         }
 

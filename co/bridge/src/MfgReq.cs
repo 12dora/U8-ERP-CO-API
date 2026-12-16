@@ -33,7 +33,7 @@ namespace U8Co
         {
             if (name != "product_in")
             {
-                return 200;
+                return LineCap.MaxLines;
             }
             return source == "qm_product_check" ? CheckLinesMax : 1;
         }
@@ -85,7 +85,7 @@ namespace U8Co
             {
                 return "参照产品检验单的产成品入库表体须为 1 到 " + CheckLinesMax.ToString(CultureInfo.InvariantCulture) + " 行";
             }
-            return "表体须为 1 到 200 行";
+            return LineCap.BodyRange(1);
         }
 
         static void CheckHead(Dictionary<string, object> head)

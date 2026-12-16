@@ -105,8 +105,8 @@ namespace U8Co
             ScriptResult r = new ScriptResult();
             Expect("bad receipt id none", ArapProcCancelBadSql.ReceiptId(r) == 0);
             string text = SqlScript.Text(ArapProcCancelBadSql.Script);
-            Expect("bad cancel script signed", text.Contains("THROW 50155") && text.Contains("(N'signed', CONVERT(nvarchar(40), @signed))")
-                && text.Contains("ISNULL(cCancelNo, N'') = @own") && !text.Contains("SET cCheckMan = NULL"));
+            Expect("bad cancel script signed", text.Contains("(N'signed', CONVERT(nvarchar(40), @signed))")
+                && text.Contains("ISNULL(cCancelNo, N'') = @own") && text.Contains("SET cCheckMan = NULL"));
         }
 
         static void CheckItems()
@@ -142,6 +142,12 @@ namespace U8Co
             body["flag"] = "AR";
             body["cancel_nos"] = new List<object> { No, "SYRAR0000000001" };
             Status("bad pv mixed", 400, delegate { ArapProcVoucherReq.Parse(body); });
+            ProcVoucherAsk ask9g = new ProcVoucherAsk();
+            ask9g.Flag = "AR";
+            ask9g.Style = "9G";
+            Expect("bad pv 9g no fx", !ArapProcVoucherLoad.AllowsForeign(ask9g));
+            string fxWhy = ArapProcVoucherLoad.RowCurRefusal(ask9g, No, 3, "美元", 7m, "人民币");
+            Expect("bad pv 9g fx msg", fxWhy != null && fxWhy.Contains("未取得 U8 样本，暂不放开"));
         }
 
         // 9F 借 6702 贷 1231（都不回写明细）；9G 借 1231（不回写）贷 1122（回写）；9H 借银行（回写）贷 1231（不回写）。

@@ -13,6 +13,7 @@ namespace U8Co
             CheckOption();
             CheckOneItem();
             CheckSplit();
+            CheckMixedSign();
             CheckRedo();
         }
 
@@ -66,6 +67,99 @@ namespace U8Co
             List<VoucherRow> rows = ArapVoucherPlan.Order(ArapVoucherPlan.Merge(Invoice(2, "600109")));
             Expect("am split rows", rows.Count == 4 && rows[0].Line.Debit == 226m && rows[1].Line.Account == "600109"
                 && rows[1].Line.Credit == 100m && rows[2].Line.Account == "600101" && rows[2].Line.Credit == 100m && rows[3].Line.Credit == 26m);
+        }
+
+        // 正负混行销售发票（按 U8 应收制单规则）：
+        // (1) 同存货正负净额合并成 1 条应收、1 条收入（数量相抵）、1 条税额；
+        // (2) 不同存货各留 1 条收入，负行保持贷方红字（负数与负数量）；净应收 / 净税额为 0 时直接消失；
+        // (3) 全红字发票三行均在原方向记负数；
+        // (4) 同存货正负全部抵消为 0 时以 409「发票合计为 0，无需制单」拒绝。
+        static void CheckMixedSign()
+        {
+            CheckMixedSameInv();
+            CheckMixedNetZero();
+            CheckMixedAllRed();
+            CheckMixedAllZero();
+        }
+
+        static void CheckMixedSameInv()
+        {
+            List<VoucherRow> sameInv = ArapVoucherPlan.Order(ArapVoucherPlan.Merge(MixedRows(
+                new string[] { "INV001", "INV001" }, new decimal[] { 1000.00m, -400.00m }, new decimal[] { 130.00m, -52.00m }, new decimal[] { 100m, -40m })));
+            ArapVoucherPlan.Balance(sameInv);
+            Expect("am mixed same inv count", sameInv.Count == 3 && sameInv[0].Line.Debit == 678.00m);
+            Expect("am mixed same inv opp", sameInv[1].Line.Credit == 600.00m && sameInv[1].Line.Qty == 60m && sameInv[2].Line.Credit == 78.00m);
+        }
+
+        static void CheckMixedNetZero()
+        {
+            List<VoucherRow> netZero = ArapVoucherPlan.Order(ArapVoucherPlan.Merge(MixedRows(
+                new string[] { "INV001", "INV002" }, new decimal[] { -500.00m, 500.00m }, new decimal[] { -65.00m, 65.00m }, new decimal[] { -50m, 50m })));
+            ArapVoucherPlan.Balance(netZero);
+            Expect("am mixed net zero 1", netZero.Count == 2 && netZero[0].Line.Debit == 0m && netZero[0].Line.Credit == -500.00m);
+            Expect("am mixed net zero 2", netZero[0].Line.Qty == -50m && netZero[0].Line.Item == "INV001");
+            Expect("am mixed net zero 3", netZero[1].Line.Credit == 500.00m && netZero[1].Line.Qty == 50m && netZero[1].Line.Item == "INV002");
+        }
+
+        static void CheckMixedAllRed()
+        {
+            List<VoucherRow> fullRed = ArapVoucherPlan.Order(ArapVoucherPlan.Merge(MixedRows(
+                new string[] { "INV001" }, new decimal[] { -1000m }, new decimal[] { -130m }, new decimal[] { -100m })));
+            ArapVoucherPlan.Balance(fullRed);
+            Expect("am full red 1", fullRed.Count == 3 && fullRed[0].Line.Debit == -1130m);
+            Expect("am full red 2", fullRed[1].Line.Credit == -1000m && fullRed[1].Line.Qty == -100m && fullRed[2].Line.Credit == -130m);
+        }
+
+        static void CheckMixedAllZero()
+        {
+            List<VoucherRow> empty = ArapVoucherPlan.Merge(MixedRows(
+                new string[] { "INV001", "INV001" }, new decimal[] { 500.00m, -500.00m }, new decimal[] { 65.00m, -65.00m }, new decimal[] { 50m, -50m }));
+            Expect("am all zero empty", empty.Count == 0);
+            bool orderOk = false;
+            try
+            {
+                ArapVoucherPlan.Order(empty);
+            }
+            catch (BridgeException ex)
+            {
+                orderOk = ex.Status == 409 && ex.Message == "发票合计为 0，无需制单";
+            }
+            Expect("am all zero order", orderOk);
+            bool balOk = false;
+            try
+            {
+                ArapVoucherPlan.Balance(empty);
+            }
+            catch (BridgeException ex)
+            {
+                balOk = ex.Status == 409 && ex.Message == "发票合计为 0，无需制单";
+            }
+            Expect("am all zero balance", balOk);
+        }
+
+        static List<VoucherRow> MixedRows(string[] invs, decimal[] moneys, decimal[] taxes, decimal[] qtys)
+        {
+            List<VoucherRow> rows = new List<VoucherRow>();
+            List<VoucherRow> income = new List<VoucherRow>();
+            List<VoucherRow> tax = new List<VoucherRow>();
+            for (int i = 0; i < invs.Length; i++)
+            {
+                decimal sum = moneys[i] + taxes[i];
+                VoucherPart dw = Part("1122", true, sum, ArapVoucherBuild.DwPart, i + 1);
+                dw.Ctx.Inventory = invs[i];
+                rows.Add(Row(dw, "AR", ""));
+                VoucherPart sale = Part("600101", false, moneys[i], ArapVoucherBuild.OppPart, i + 1);
+                sale.BillLine = Text(2000 + i);
+                sale.Ctx.Inventory = invs[i];
+                sale.Qty = qtys[i];
+                income.Add(Row(sale, "", "KG"));
+                VoucherPart t = Part("222101", false, taxes[i], ArapVoucherBuild.OppPart, i + 1);
+                t.Ctx.Inventory = invs[i];
+                tax.Add(Row(t, "", ""));
+            }
+            rows.AddRange(income);
+            rows.AddRange(tax);
+            return rows;
         }
 
         // U8 按发票制的凭证（往来 1 行）重做：重拼合并后往来 1 行，不变量通过；一行一条往来（6 行）时拒绝。

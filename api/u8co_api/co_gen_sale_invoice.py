@@ -2,7 +2,7 @@
 
 与桥 SaleInvSources、SaleGenInvPlan、SaleGenInvRed、SaleGenRed、SalePinsInv 一致。
 
-- sources：[{id: 发货单 / 退货单 DLID, lines: [...]}, ...]，1 到 200 张、DLID 不重复，各张 lines 合计 1 到 200 行，
+- sources：[{id: 发货单 / 退货单 DLID, lines: [...]}, ...]，1 到 200 张、DLID 不重复，各张 lines 合计 1 到 VOUCHER_LINES_MAX 行，
   与 id + lines 互斥；单张的 id + lines 是 n = 1 的同一条路径。用于参照发货单（source_type 省略或 dispatch，
   可并入已开票退货单 bReturnFlag=1 且 bneedbill=1）或参照多张退货单单独开红票（source_type=sale_return）；红冲不收。
 - 蓝字发票（source_type 省略或 dispatch）：同一客户、业务类型、币种、汇率、表头税率，每张非期初、已审核、未关闭；
@@ -25,13 +25,14 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.co_gen_red_sale import check_red_sale_sources
+from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 from u8co_api.co_models import Cell
 from u8co_api.co_sale_pins import check_invoice_head_pins, check_invoice_line_pins
 from u8co_api.config import allow_mixed_return_invoices
 from u8co_api.errors import ApiError
 
 _ID_MAX = 2147483647
-_MAX_LINES = 200
+_MAX_LINES = VOUCHER_LINES_MAX
 
 LINE_PINS_HELP = (
     "销售发票参照发货单（蓝字，可并入已开票退货行）的表体另可带表体扩展自定义项 cbdefineN"
@@ -41,7 +42,7 @@ LINE_PINS_HELP = (
 )
 SOURCES_HELP = (
     "销售发票参照多张发货单或退货单（用于 type=sale_invoice，source_type 省略、dispatch 或 sale_return），与 id、lines 互斥。\n\n"
-    "- 每项 {id: 发货单 / 退货单 DLID, lines: [...]}，行形状同 lines；1 到 200 张、id 不重复，各张合计 1 到 200 行。\n"
+    f"- 每项 {{id: 发货单 / 退货单 DLID, lines: [...]}}，行形状同 lines；1 到 {SOURCES_MAX} 张、id 不重复，各张合计 1 到 {_MAX_LINES} 行。\n"
     "- 各张须同一客户、业务类型、币种、汇率、表头税率；表头与立账取蓝字来源（纯红字取第一张），响应 source_id 是第一张，另有 source_ids。\n"
     "- source_type 省略或 dispatch 时可并入已开票退货单（bReturnFlag=1 且 bneedbill=1，行 quantity 为负，须开启桥 allowMixedReturnInvoices），须至少一行蓝字且净数量 > 0、净价税合计 > 0。\n"
     "- source_type=sale_return 时全部来源须为已开票退货单（须开启桥 allowMixedReturnInvoices），行 quantity 传正数由桥取负。\n"
@@ -140,7 +141,7 @@ def check_invoice_sources(
     if len(ids) != len(sources):
         raise ValueError("来源发货单重复")
     if sum(len(one.lines) for one in sources) > _MAX_LINES:
-        raise ValueError("各来源合计的明细必须是 1 到 200 行")
+        raise ValueError(f"各来源合计的明细必须是 1 到 {_MAX_LINES} 行")
     head = plain[2] if len(plain) > 2 else None
     if source == "sale_return":
         check_red_sale_sources(head, sources)

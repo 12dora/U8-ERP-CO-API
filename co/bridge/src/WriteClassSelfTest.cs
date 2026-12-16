@@ -24,6 +24,7 @@ namespace U8Co
             new string[] { IaVoucherReq.DropPath, "ia", IaVoucherReq.DropTestOnly },
             new string[] { IaEstimateReq.Path, "ia", IaEstimateReq.TestOnly },
             new string[] { "/u8co/v1/vouchers/create", StockOpening.KindName, StockOpening.TestOnlyText },
+            new string[] { "/u8co/v1/vouchers/update", StockOpening.KindName, StockOpening.TestOnlyText },
             new string[] { "/u8co/v1/vouchers/delete", StockOpening.KindName, StockOpening.TestOnlyText },
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.KindName, StockOpening.TestOnlyText },
             // 只限带 allocations（替代料）的生产订单修改；不带的修改是第一级。

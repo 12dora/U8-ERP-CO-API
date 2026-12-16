@@ -22,7 +22,7 @@ namespace U8Co
         internal static readonly HashSet<string> BodyNames = Names("cinvcode", "iquantity", "cwhcode", "cassunit",
             "cbatch", "dduedate", "cbmemo");
 
-        // 种类登记（Kinds.StKinds 调用）。关闭 / 打开暂不开放：VoucherCO 有 VouchClose / VouchOpen 成员，参数未经实测。
+        // 种类登记（Kinds.StKinds 调用）。关闭 / 打开（整单与按行）走 VoucherClose，Closable 由 VoucherCloseSpec 派生。
         internal static VoucherKind Kind()
         {
             VoucherKind kind = new VoucherKind();
@@ -46,6 +46,7 @@ namespace U8Co
             kind.Updatable = true;
             kind.Deletable = true;
             kind.Verifiable = true;
+            kind.Closable = VoucherCloseSpec.IsClosable(KindName);
             kind.GenerateFrom = "production_order";
             kind.Sources = new string[] { "production_order" };
             return kind;

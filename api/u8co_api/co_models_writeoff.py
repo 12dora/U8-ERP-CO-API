@@ -18,11 +18,13 @@ _ID_MAX = 2147483647
 _AMOUNT_MAX = 10**12
 _MAX_ITEMS = 50
 
-ReceiptType = Literal["ar_receipt", "ap_payment"]
+ReceiptType = Literal["ar_receipt", "ar_refund", "ap_payment", "ap_refund"]
 TargetType = Literal["sale_invoice", "ar_bill", "purchase_invoice", "ap_bill"]
 _FLAG = {
     "ar_receipt": "AR",
+    "ar_refund": "AR",
     "ap_payment": "AP",
+    "ap_refund": "AP",
     "sale_invoice": "AR",
     "ar_bill": "AR",
     "purchase_invoice": "AP",
@@ -45,7 +47,7 @@ CANCEL_HELP = (
 
 class WriteoffReceiptIn(BaseModel):
     model_config = _FORBID
-    type: ReceiptType = Field(..., description="收款单 ar_receipt 或付款单 ap_payment")
+    type: ReceiptType = Field(..., description="收款单 ar_receipt、客户退款单 ar_refund、付款单 ap_payment 或供应商退款单 ap_refund")
     id: int = Field(..., gt=0, le=_ID_MAX, description="收付款单主键 Ap_CloseBill.iID")
     line_id: int | None = Field(
         None, gt=0, le=_ID_MAX, description="收付款单表体行 Ap_CloseBills.ID；只有一行有未核销余额时可省略"
@@ -97,7 +99,7 @@ class CoWriteoffIn(CoAuth):
         seen: set[tuple[str, int, int | None]] = set()
         for item in self.items:
             if _FLAG[item.type] != flag:
-                side = "收款单只能核销销售发票和应收单" if flag == "AR" else "付款单只能核销采购发票和应付单"
+                side = "应收侧只能核销销售发票和应收单" if flag == "AR" else "应付侧只能核销采购发票和应付单"
                 raise ValueError(side)
             key = (item.type, item.id, item.line_id)
             if key in seen:
@@ -181,7 +183,7 @@ class CancelLineOut(BaseModel):
 
 class CancelReceiptOut(BaseModel):
     model_config = _OUT
-    type: str = Field(description="收付款单类型 ar_receipt / ap_payment")
+    type: str = Field(description="收付款单或退款单类型 ar_receipt / ar_refund / ap_payment / ap_refund")
     id: int = Field(description="Ap_CloseBill.iID")
     line_id: int | None = Field(None, description="只涉及一行时的行 Ap_CloseBills.ID")
     code: str | None = Field(None, description="收付款单号")

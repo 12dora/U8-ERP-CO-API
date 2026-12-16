@@ -13,14 +13,11 @@ namespace U8Co
         public Dictionary<string, string> Fields;
     }
 
-    // 应收应付单据修改的请求校验（不连库）。可写字段 = 新增的字段表，去掉往来单位和币种、汇率。
+    // 应收应付单据修改的请求校验（不连库）。可写字段同新增（含往来单位、币种、汇率）。
     internal sealed class ArapEditReq
     {
         public Dictionary<string, string> Head;
         public List<ArapEditOp> Ops;
-
-        // 换往来单位要重挑全部科目和档案，换币种、汇率要重算全部行，本期都不做。
-        static readonly string[] Fixed = new string[] { "cdwcode", "cexch_name", "iexchrate" };
 
         public static ArapEditReq Parse(VoucherKind kind, Dictionary<string, object> head, object[] lines)
         {
@@ -37,9 +34,9 @@ namespace U8Co
             req.Ops = new List<ArapEditOp>();
             HashSet<int> seen = new HashSet<int>();
             object[] rows = lines ?? new object[0];
-            if (rows.Length > 200)
+            if (rows.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "lines 不能超过 200 行");
+                throw BridgeException.BadField("lines", LineCap.LinesMaxMsg());
             }
             for (int i = 0; i < rows.Length; i++)
             {
@@ -55,18 +52,16 @@ namespace U8Co
         static Dictionary<string, string> HeadOf(ArapSpec spec, Dictionary<string, object> head)
         {
             Dictionary<string, object> raw = head ?? new Dictionary<string, object>();
-            foreach (string key in raw.Keys)
-            {
-                if (IsFixed(key == null ? "" : key.ToLowerInvariant()))
-                {
-                    throw BridgeException.BadField(key, "不能修改字段 " + key);
-                }
-            }
             Dictionary<string, string> fields = FieldsOf(raw, spec.Close ? ArapReq.CloseHead : ArapReq.VouchHead, 1, 16);
             string date;
             if (fields.TryGetValue("dvouchdate", out date))
             {
                 ArapReq.CheckDate(date);
+            }
+            string rate;
+            if (fields.TryGetValue("iexchrate", out rate))
+            {
+                ArapReq.RateValue(rate, false, false, "");
             }
             return fields;
         }
@@ -77,10 +72,6 @@ namespace U8Co
             string name = low ?? "";
             if (head)
             {
-                if (IsFixed(name))
-                {
-                    return false;
-                }
                 return Listed(name, spec.Close ? ArapReq.CloseHead : ArapReq.VouchHead) || ArapReq.Span(name, "cdefine", 1, 16);
             }
             return Listed(name, spec.Close ? ArapReq.CloseLine : ArapReq.VouchLine) || ArapReq.Span(name, "cdefine", 22, 37);
@@ -213,11 +204,6 @@ namespace U8Co
                 throw BridgeException.BadField("line_id", "line_id 必须是正整数");
             }
             return (int)d;
-        }
-
-        static bool IsFixed(string low)
-        {
-            return Array.IndexOf(Fixed, low) >= 0;
         }
 
         static bool Listed(string key, string csv)

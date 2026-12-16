@@ -313,11 +313,12 @@ namespace U8Co
 
         // 按金额设上限的单据（WritePolicyEval.AmountTypes：收款单、付款单、客户退款、供应商退款）新增 / 修改的金额：
         // 表体 iAmt（本币）合计；某行只给原币 iAmt_f 时按表头 iExchRate（缺省 1）折算。
-        // 收付款单表头没有金额列。一行金额都没有（如只改表头）返回 null，不查金额上限。
+        // 收付款单表头没有金额列。一行金额都没有（如只改表头）返回 null，不查登录前金额上限；
+        // 若修改改变了表头币种、汇率或往来单位，ArapEdit 在构造完 ArapEditPlan 后按改后整单合计经 WritePolicyEval.CheckAmount 复核。
         // 取值与写入方 ArapReq 相同（转成文本、去空白、NumberStyles.Float，可带指数）。以下情形置 bad，配置了金额上限时
         // 按超过上限拒绝（不能靠写入方认、这里不认的写法绕过上限）：金额或汇率解析不了；同一字段有多个只差大小写的键
-        // （写入方取哪一个与这里不一定相同）；合计或折算超出 decimal 范围；修改时某行只给原币（修改不收汇率，写入方按单据
-        // 已存的汇率折算，这里无从得知）。金额上限按本次请求的明细行计，不含单据上未改动的行。
+        // （写入方取哪一个与这里不一定相同）；合计或折算超出 decimal 范围；修改时某行只给原币（登录前尚不知已存汇率）。
+        // 登录前金额上限按本次请求的明细行计，不含单据上未改动的行。
         static decimal? AmountOf(string type, string op, Dictionary<string, object> body, out bool bad)
         {
             bad = false;

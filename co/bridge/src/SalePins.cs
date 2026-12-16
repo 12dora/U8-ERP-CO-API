@@ -12,6 +12,13 @@ namespace U8Co
     // N 为 1–99，列须在账套里存在。保存前按列目录和档案校验
     // （SalePinsCheck），保存后、提交前在同一事务里补写并回读（SalePinsSave），只核对请求给了的字段。
     // 扩展自定义项不放进 DOM；主表列模板里有才交给组件。
+    internal sealed class OutLineExtra
+    {
+        internal int At;
+        internal int LineId;
+        internal Dictionary<string, object> Fields;
+    }
+
     internal sealed class SalePin
     {
         internal string Path;
@@ -83,7 +90,9 @@ namespace U8Co
             new string[] { Dispatch, "B", "cbdefine", "DispatchLists_extradefine", "cbdefine", "99" },
             new string[] { Invoice, "H", "chdefine", "SaleBillVouch_extradefine", "chdefine", "99" },
             new string[] { Invoice, "B", "cbdefine", "SaleBillVouchs_extradefine", "cbdefine", "99" },
-            new string[] { SaleOut, "H", "chdefine", "rdrecord32_extradefine", "chdefine", "99" }
+            new string[] { SaleOut, "H", "cdefine", "rdrecord32", "cDefine", "16" },
+            new string[] { SaleOut, "H", "chdefine", "rdrecord32_extradefine", "chdefine", "99" },
+            new string[] { SaleOut, "B", "cbdefine", "rdrecords32_extradefine", "cbdefine", "99" }
         };
         // 修改（vouchers/update，未审核）时表头收扩展自定义项 chdefineN 的类型：发货单、来源发货单的销售出库单（StockEditSrc）。
         static readonly string[] HeadEditKinds = new string[] { Dispatch, SaleOut };
@@ -111,6 +120,17 @@ namespace U8Co
                 return false;
             }
             string[] row = Find(kind, true, low.ToLowerInvariant());
+            return row != null && ExtraTable(row[3]);
+        }
+
+        // 来源为发货单的销售出库单：表体扩展自定义项 cbdefine1–99（rdrecords32_extradefine）。
+        internal static bool LineEditExtra(string kind, string low)
+        {
+            if (kind != SaleOut || low == null)
+            {
+                return false;
+            }
+            string[] row = Find(kind, false, low.ToLowerInvariant());
             return row != null && ExtraTable(row[3]);
         }
 
@@ -215,6 +235,10 @@ namespace U8Co
 
         internal static string KeyOf(string table)
         {
+            if (table.StartsWith("rdrecords32", StringComparison.OrdinalIgnoreCase))
+            {
+                return "AutoID";
+            }
             if (table.StartsWith("SO_SOMain", StringComparison.OrdinalIgnoreCase)
                 || table.StartsWith("rdrecord32", StringComparison.OrdinalIgnoreCase))
             {

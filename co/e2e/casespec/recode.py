@@ -293,9 +293,11 @@ def _dl_update_body(run: _Run) -> tuple[str, str]:
     dl = _gen_dl(run, so, line, {"cWhCode": wh, "dDate": run.env.today}, False)
     dl_line = _rows(run, q.dl_lines_sql(str(dl)), q.DL_LINE_COLS, "发货单行")[0][0]
     grow = {"type": "dispatch", "id": dl, "lines": [{"op": "update", "line_id": int(dl_line), "iQuantity": 4}]}
+    # 未审核发货单可增数量；超过订单数量时按 U8 超订单发货控制：开启 → U8 拒绝（409，发货单不变），关闭 → 接受。
     status, payload = run.send(_UPDATE, grow)
-    if status != 400 or _state(run, "dispatch", dl)[0] != Decimal(3):
-        raise _Fail(f"修改增加数量应 400 且发货单不变，实际 {_brief(status, payload)}")
+    qty = _state(run, "dispatch", dl)[0]
+    if not ((status == 409 and qty == Decimal(3)) or (status == 200 and qty == Decimal(4))):
+        raise _Fail(f"超订单增数量应 409 且发货单不变或 200 且为 4，实际 {_brief(status, payload)}，数量 {qty}")
     # 加一天跨月时日期不改（期间可能不同），只改地址、备注。
     today = date.fromisoformat(run.env.today)
     day = (today + timedelta(days=1) if (today + timedelta(days=1)).month == today.month else today).isoformat()

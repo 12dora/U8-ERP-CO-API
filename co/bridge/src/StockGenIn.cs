@@ -74,7 +74,8 @@ namespace U8Co
             string headRate = stamp.HeadRate;
             decimal exch = stamp.Exch;
             int rowNo = stamp.RowNo;
-            Dictionary<string, string> amt = Amounts(line.Src, line.Qty, exch, headRate);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, line.Raw, exch, true);
+            Dictionary<string, string> amt = Amounts(priced, line.Qty, exch, headRate);
             List<string> schema = stamp.Schema;
             Put(dom, row, schema, "editprop", "A");
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "cInvCode"));
@@ -99,10 +100,12 @@ namespace U8Co
             ApplyQty(conn, dom, row, schema);
         }
 
-        // 用采购单价公式按本次数量重算，不把订单金额再乘一遍。
-        static Dictionary<string, string> Amounts(Dictionary<string, object> src, decimal qty, decimal exch, string headRate)
+        // 用采购单价公式按本次数量重算，不把订单金额再乘一遍。StockEditSrcPurAdd 修改新增行复用。
+        internal static Dictionary<string, string> Amounts(Dictionary<string, object> src, decimal qty, decimal exch, string headRate)
         {
             bool tax = CoRows.FlagOf(src, "bTaxCost");
+            string mode = CoRows.Col(src, "_priceMode");
+            bool byTax = mode == "tax" ? true : (mode == "net" ? false : tax);
             decimal ratePct = Num(CoRows.Col(src, "iPerTaxRate"));
             if (CoRows.Col(src, "iPerTaxRate").Length == 0)
             {
@@ -120,7 +123,7 @@ namespace U8Co
             decimal imoney;
             decimal itax;
             decimal isum;
-            if (tax)
+            if (byTax)
             {
                 itaxp = taxPrice;
                 isum = StockUnits.Round2(qty * itaxp);
@@ -136,6 +139,9 @@ namespace U8Co
                 isum = imoney + itax;
                 itaxp = StockUnits.Round6(iunit * (1m + r));
             }
+            decimal localMoney = StockUnits.Round2(imoney * exch);
+            decimal localSum = StockUnits.Round2(isum * exch);
+            string localUnit = CoRows.Col(src, "_localUnitCost");
             Dictionary<string, string> amt = new Dictionary<string, string>();
             amt["itaxrate"] = ratePct.ToString("0.####", CultureInfo.InvariantCulture);
             amt["btaxcost"] = tax ? "1" : "0";
@@ -144,10 +150,10 @@ namespace U8Co
             amt["iorimoney"] = StockUnits.Money(imoney);
             amt["ioritaxprice"] = StockUnits.Money(itax);
             amt["iorisum"] = StockUnits.Money(isum);
-            amt["iunitcost"] = StockUnits.Price(iunit * exch);
-            amt["iprice"] = StockUnits.Money(imoney * exch);
-            amt["itaxprice"] = StockUnits.Money(itax * exch);
-            amt["isum"] = StockUnits.Money(isum * exch);
+            amt["iunitcost"] = localUnit.Length > 0 ? localUnit : StockUnits.Price(iunit * exch);
+            amt["iprice"] = StockUnits.Money(localMoney);
+            amt["itaxprice"] = StockUnits.Money(localSum - localMoney);
+            amt["isum"] = StockUnits.Money(localSum);
             return amt;
         }
 
@@ -171,9 +177,9 @@ namespace U8Co
 
         static List<InLine> LoadLines(object conn, int poid, object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             List<InLine> list = new List<InLine>();
             for (int i = 0; i < lines.Length; i++)
@@ -191,6 +197,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines", "表体行不是对象");
             }
             CheckKeys(line, false);
+            PuPriceOverride.Check(line, true);
             int id = AsId(Raw(line, "source_line_id"));
             if (id <= 0)
             {
@@ -206,11 +213,6 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
-            decimal left = Num(CoRows.Col(src, "iQuantity")) - Num(CoRows.Col(src, "iReceivedQTY"));
-            if (qty > left)
-            {
-                throw new BridgeException(409, "state_mismatch", "超过可生单数量");
-            }
             RefuseCheck(conn, CoRows.Col(src, "cInvCode"));
             InLine item = new InLine();
             item.LineId = id;
@@ -219,6 +221,7 @@ namespace U8Co
             item.Memo = Text(line, "cbmemo");
             item.Pos = Text(line, "cposition");
             item.Src = src;
+            item.Raw = line;
             return item;
         }
 
@@ -291,11 +294,11 @@ namespace U8Co
             return Span(low, "cdefine", 1, 16);
         }
 
-        // 参照采购订单、采购退货单的采购入库行（StockGenRed 共用）；cposition 生单前按仓库核对（CheckGenPositions）。
+        // 参照采购订单、到货单、采购退货单的采购入库行（StockGenArr / StockGenRed 共用）；另收单价与税率覆盖。
         static bool LineKey(string low)
         {
             return low == "source_line_id" || low == "quantity" || low == "cwhcode" || low == "cbatch" || low == "cbmemo"
-                || low == "cposition";
+                || low == "cposition" || PuPriceOverride.IsKey(low, true);
         }
 
         static bool Span(string low, string prefix, int from, int to)
@@ -428,6 +431,7 @@ namespace U8Co
             public string Memo;
             public string Pos;
             public Dictionary<string, object> Src;
+            public Dictionary<string, object> Raw;
         }
 
         sealed class LineStamp

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）的修改（StockMisc 分派；盘点单不开修改），
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的修改（StockMisc 分派），
     // 货位调整单（19）同路径（PositionAdjust 分派）。
     // 同调拨：Load 之后改 editprop，再调 12 参 Update。行操作解析、克隆新行、换算辅数量沿用 StockEdit 的函数；
     // 新行的单号列（cAVCode / cTVCode / cVouchCode）取自表头，数量改了且行上有单价时重算金额，形态转换改完按整单复核成组，
@@ -50,11 +50,17 @@ namespace U8Co
                     loaded.Pos = Rows.NewDom();
                 }
                 msg = Rows.NewDom();
-                MiscApply(JobOf(ctx.Conn, kind, loaded.Head, loaded.Body, head, lines));
+                EditJob job = JobOf(ctx.Conn, kind, loaded.Head, loaded.Body, head, lines);
+                job.Today = ctx.Item == null ? "" : (ctx.Item.Date ?? "").Trim();
+                MiscApply(job);
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
+                if (kind.StType == "18")
+                {
+                    StockDom.WrapCheckVerify(at, id, job.CheckEditedIds, job.CheckAddedCount);
+                }
                 PositionAdjustEdit.Guard(ctx, kind, id, loaded, at);
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, kind, id, loaded.Head);
@@ -80,6 +86,7 @@ namespace U8Co
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
                 List<string> headNames = DomRows.Schema(job.DomH);
+                RefuseCheckWhChange(job.Kind, heads[0], job.Head);
                 StockDom.SetCell(job.DomH, heads[0], "editprop", "M", headNames);
                 StockDom.WriteAll(job.DomH, heads[0], job.Kind, true, job.Head, headNames);
                 rows = DomRows.RowsOf(job.DomB);
@@ -91,11 +98,14 @@ namespace U8Co
                 }
                 OpRun run = OpOf(job.Conn, job.Kind, job.DomB, false, rows.Count == 0 ? null : rows[0], NextRow(rows));
                 run.Schema = bodyNames;
+                run.Today = job.Today;
                 run.TvCode = DomRows.Get(heads[0], job.Kind.CodeColumn).Trim();
+                run.Wh = DomRows.Get(heads[0], "cWhCode").Trim();
                 for (int i = 0; i < ops.Count; i++)
                 {
                     MiscOp(run, ops[i]);
                 }
+                CollectCheckTouched(job, run, rows);
             }
             finally
             {
@@ -137,23 +147,96 @@ namespace U8Co
                 return;
             }
             MiscAddLine(run, op);
+            run.CheckAddedCount = run.CheckAddedCount + 1;
+        }
+
+        // 记录本次盘点单实际修改的已有行（editprop=M）和新增行数量，提交前只核对这些行。
+        static void CollectCheckTouched(EditJob job, OpRun run, List<object> rows)
+        {
+            if (job.Kind.StType != "18")
+            {
+                return;
+            }
+            List<int> edited = new List<int>();
+            string col = LineCol(job.Kind);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (DomRows.Get(rows[i], "editprop").Trim() == "M")
+                {
+                    int aid = CoRows.AsId(DomRows.Get(rows[i], col));
+                    if (aid > 0)
+                    {
+                        edited.Add(aid);
+                    }
+                }
+            }
+            job.CheckEditedIds = edited;
+            job.CheckAddedCount = run.CheckAddedCount;
         }
 
         static void MiscUpdateLine(OpRun run, EditOp op)
         {
-            RefuseCode(op.Target, op.Fields);
+            bool swapped = Differs(op.Target, op.Fields, "cinvcode");
+            if (swapped)
+            {
+                StockInvSwap.RefuseOrCheck(run.Conn, run.Kind, run.Today, op.Fields, false);
+            }
             string qtyLow = StockDom.MiscQty(run.Kind).ToLowerInvariant();
             if (Sent(op.Fields, qtyLow))
             {
-                StockDom.MiscQtyOk(Text(op.Fields, qtyLow), false);
+                StockDom.MiscQtyOk(Text(op.Fields, qtyLow), run.Kind.StType == "18");
             }
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
             bool changed = AuxChanged(op.Target, op.Fields);
             bool qtyChanged = QtyChanged(op.Target, op.Fields, qtyLow);
-            MiscClearAux(run, op.Target, changed);
+            bool needBook = run.Kind.StType == "18" && CheckKeyChanged(op.Target, op.Fields) && !Sent(op.Fields, "icvquantity");
+            if (needBook)
+            {
+                StockDom.SetCell(run.Dom, op.Target, "iCVQuantity", "", run.Schema);
+            }
+            if (swapped)
+            {
+                StockInvSwap.ClearInvCells(run.Dom, op.Target, run.Schema, StockDom.MiscNum(run.Kind));
+            }
+            else
+            {
+                MiscClearAux(run, op.Target, op.Fields, changed);
+            }
             StockDom.WriteAll(run.Dom, op.Target, run.Kind, false, op.Fields, run.Schema);
-            MiscTouch(run, op.Target, op.Fields, changed, qtyChanged);
+            MiscTouch(run, op.Target, op.Fields, changed, qtyChanged, needBook);
             MiscChk(run, op.Target, op.Fields, false);
+        }
+
+        // 实测 U8 Update 换盘点单仓库时不会重算账面数量，且同一仓库只能有一张未审核盘点单；修改时拒绝换仓库。
+        static void RefuseCheckWhChange(VoucherKind kind, object headRow, Dictionary<string, object> head)
+        {
+            if (kind.StType != "18" || !Sent(head, "cwhcode"))
+            {
+                return;
+            }
+            string next = Text(head, "cwhcode");
+            string prev = DomRows.Get(headRow, "cWhCode").Trim();
+            if (!string.Equals(next, prev, System.StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BridgeException(409, "state_mismatch", "盘点单修改不能更换仓库，请删除后按新仓库重建");
+            }
+        }
+
+        static bool CheckKeyChanged(object row, Dictionary<string, object> fields)
+        {
+            if (Sent(fields, "ccvbatch") && !string.Equals(Text(fields, "ccvbatch"), DomRows.Get(row, "cCVBatch").Trim(), System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            for (int i = 1; i <= 10; i++)
+            {
+                string key = "cfree" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (Sent(fields, key) && !string.Equals(Text(fields, key), DomRows.Get(row, "cFree" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)).Trim(), System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         static void MiscAddLine(OpRun run, EditOp op)
@@ -162,7 +245,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "表体行缺少存货");
             }
-            StockDom.MiscQtyOk(Text(op.Fields, StockDom.MiscQty(run.Kind).ToLowerInvariant()), false);
+            StockDom.MiscQtyOk(Text(op.Fields, StockDom.MiscQty(run.Kind).ToLowerInvariant()), run.Kind.StType == "18");
             if (StockMisc.Assem(run.Kind.StType) && Text(op.Fields, "cwhcode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", run.Kind.Title + "每行都要有仓库 cwhcode");
@@ -177,9 +260,9 @@ namespace U8Co
                 MiscBlankNew(run, row);
                 run.Next = run.Next + 1;
                 bool changed = AuxChanged(row, op.Fields);
-                MiscClearAux(run, row, changed);
+                MiscClearAux(run, row, op.Fields, changed);
                 StockDom.WriteAll(run.Dom, row, run.Kind, false, op.Fields, run.Schema);
-                MiscTouch(run, row, op.Fields, changed, false);
+                MiscTouch(run, row, op.Fields, changed, false, true);
                 MiscChk(run, row, op.Fields, true);
             }
             finally
@@ -210,21 +293,30 @@ namespace U8Co
             StockDom.SetCell(run.Dom, row, "editprop", "A", run.Schema);
         }
 
-        static void MiscClearAux(OpRun run, object row, bool changed)
+        static void MiscClearAux(OpRun run, object row, Dictionary<string, object> fields, bool changed)
         {
             if (!changed)
             {
                 return;
             }
+            if (Differs(row, fields, "cinvcode"))
+            {
+                StockDom.SetCell(run.Dom, row, "cAssUnit", null, run.Schema);
+            }
             StockDom.SetCell(run.Dom, row, "iInvExchRate", null, run.Schema);
             StockDom.SetCell(run.Dom, row, StockDom.MiscNum(run.Kind), null, run.Schema);
         }
 
-        static void MiscTouch(OpRun run, object row, Dictionary<string, object> fields, bool changed, bool qtyChanged)
+        static void MiscTouch(OpRun run, object row, Dictionary<string, object> fields, bool changed, bool qtyChanged, bool added)
         {
             string qty = StockDom.MiscQty(run.Kind);
             string num = StockDom.MiscNum(run.Kind);
             ApplyQty(run, row, qty, num, NeedNum(fields, qty.ToLowerInvariant(), num.ToLowerInvariant(), changed));
+            if (run.Kind.StType == "18")
+            {
+                StockDom.TouchCheckRow(run.Conn, run.Dom, row, run.Schema, run.Wh, added);
+                return;
+            }
             decimal value;
             if (!qtyChanged || !StockUnits.Dec(DomRows.Get(row, qty), out value))
             {
@@ -267,6 +359,11 @@ namespace U8Co
         // 调拨申请改完之后，每个没标 D 的行核准数量不能大于申请数量（只改了申请数量时也查）。
         static string MiscRecheck(VoucherKind kind, object domB)
         {
+            if (kind.StType == "18")
+            {
+                StockDom.CheckDomNoDup(domB);
+                return "";
+            }
             if (!StockMisc.Assem(kind.StType) && kind.StType != "62")
             {
                 return "";

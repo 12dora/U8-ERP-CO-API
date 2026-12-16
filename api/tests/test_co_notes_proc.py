@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -227,9 +229,9 @@ def test_model_messages_match_the_bridge() -> None:
         CoNoteProcIn.model_validate(_auth(**_with(_SETTLE, expense=1)))
     with pytest.raises(ValidationError, match="bank_code 只用于结算、贴现"):
         CoNoteProcIn.model_validate(_auth(**_with(_RETURN, bank_code="100201")))
-    with pytest.raises(ValidationError, match="应付票据只支持结算、退回"):
+    with pytest.raises(ValidationError, match="U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）"):
         CoArapProcVoucherIn.model_validate(_auth(flag="AP", cancel_nos=["PJTAP000000000001"]))
-    with pytest.raises(ValidationError, match="应付票据只支持结算（settle）、退回（return）"):
+    with pytest.raises(ValidationError, match="U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）"):
         CoNoteProcIn.model_validate(_auth(**_with(_DISCOUNT, flag="AP")))
     with pytest.raises(ValidationError, match="expense_code 只用于票据贴现"):
         CoArapProcVoucherIn.model_validate(_auth(flag="AR", cancel_nos=["PJJAR000000000001"], expense_code="660301"))
@@ -249,3 +251,21 @@ def test_notes_proc_openapi() -> None:
     assert voucher["x-u8co-access"] == "write"
     assert "测试账套" in voucher["description"]
     assert spec["paths"][_CANCEL]["post"]["x-u8co-access"] == "write"
+
+
+def test_ap_note_refusal_text_matches_bridge_and_client() -> None:
+    """AP 票据拒绝文案三端一致：桥 NotesProcReq.ApNotesOps == API AP_OPS_REFUSED（含 arap/process/voucher）== 客户端 AP_OPS_REFUSED。"""
+    from u8co_api.co_models_notes_proc import AP_OPS_REFUSED
+
+    repo = Path(__file__).resolve().parents[2]
+    bridge = repo / "co" / "bridge" / "src" / "NotesProcReq.cs"
+    client = repo / "co" / "client" / "u8co_notes_proc.py"
+    if not bridge.exists() or not client.exists():
+        pytest.skip("没有桥或客户端源码")
+    m_bridge = re.search(r'ApNotesOps\s*=\s*"([^"]+)"', bridge.read_text(encoding="utf-8"))
+    m_client = re.search(r'AP_OPS_REFUSED\s*=\s*"([^"]+)"', client.read_text(encoding="utf-8"))
+    assert m_bridge is not None and m_client is not None
+    assert AP_OPS_REFUSED == m_bridge.group(1) == m_client.group(1)
+    with pytest.raises(ValidationError) as exc:
+        CoArapProcVoucherIn.model_validate(_auth(flag="AP", cancel_nos=["PJTAP000000000001"]))
+    assert AP_OPS_REFUSED in str(exc.value)

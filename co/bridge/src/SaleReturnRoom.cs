@@ -15,6 +15,11 @@ namespace U8Co
             + "convert(varchar(40), isnull(d.iSettleQuantity,0)) as s, convert(varchar(40), isnull(d.fretqtywkp,0)) as w, "
             + "convert(varchar(40), isnull(d.fretqtyykp,0)) as y, convert(varchar(40), isnull(d.iRetQuantity,0)) as r";
 
+        internal static decimal ReturnRoom(Dictionary<string, object> row, bool invoiced)
+        {
+            return Room(row, invoiced);
+        }
+
         static decimal Room(Dictionary<string, object> row, bool invoiced)
         {
             decimal q = Math.Abs(RoomNum(row, "q"));

@@ -29,11 +29,11 @@ namespace U8Co
 
     // 其他报检单（qm_other_inspect）vouchers/create、其他检验单（qm_other_check）vouchers/generate 的请求校验，
     // 登录前和处理函数里各一次，字段名不分大小写。其他报检单：表头 ddate、cinspectdepcode、cdefine1–16、chdefine11–16
-    // （模板把某些自定义项设为必输时，缺了走模板 400）；表体 1 到 200 行 {cinvcode, quantity, iteststyle?, cwhcode?}，
+    // （模板把某些自定义项设为必输时，缺了走模板 400）；表体 1 到 LineCap.MaxLines 行 {cinvcode, quantity, iteststyle?, cwhcode?}，
     // 不收来源字段。其他检验单同来料检验单（QmReq，表头必须有 ccheckpersoncode，表体恰好 1 行）。
     internal static class QmOthReq
     {
-        public const int LinesMax = 200;
+        public static int LinesMax { get { return LineCap.MaxLines; } }
         public const int TestStyleMax = 3;
         static readonly string[] HeadKeys = new string[] { "ddate", "cinspectdepcode" };
         static readonly string[] LineKeys = new string[] { "cinvcode", "quantity", "iteststyle", "cwhcode" };
@@ -92,7 +92,7 @@ namespace U8Co
             }
             if (lines == null || lines.Length < 1 || lines.Length > LinesMax)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

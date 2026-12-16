@@ -129,11 +129,13 @@ namespace U8Co
             string flag = ArapWriteoffReq.FlagOfReceipt(ask.ReceiptKind);
             if (flag == null)
             {
-                throw Bad("receipt.type 只能是 ar_receipt 或 ap_payment", "receipt.type");
+                throw Bad("receipt.type 只能是 ar_receipt、ar_refund、ap_payment 或 ap_refund", "receipt.type");
             }
             if (flag != ask.Flag)
             {
-                throw Bad(ask.Flag == "AR" ? "应收自动核销的 receipt.type 只能是 ar_receipt" : "应付自动核销的 receipt.type 只能是 ap_payment", "receipt.type");
+                throw Bad(ask.Flag == "AR"
+                    ? "应收自动核销的 receipt.type 只能是 ar_receipt 或 ar_refund"
+                    : "应付自动核销的 receipt.type 只能是 ap_payment 或 ap_refund", "receipt.type");
             }
             ask.ReceiptId = ArapWriteoffReq.Id(Requests.Field(map, "id"), "receipt.id", true);
             ask.ReceiptLine = ArapWriteoffReq.Id(Requests.Field(map, "line_id"), "receipt.line_id", false);

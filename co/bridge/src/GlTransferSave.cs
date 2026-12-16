@@ -19,10 +19,10 @@ namespace U8Co
             + " AND coutsign=? AND coutno_id=? AND idoc=-1";
         const string PatchCash = "UPDATE GL_CashTable SET csign=? WHERE iyear=? AND iPeriod=? AND iSignSeq=? AND iNo_id=?"
             + " AND csign IS NULL";
-        const string LineSql = "SELECT CONVERT(varchar(12), inid) inid, ccode, CONVERT(varchar(40), ISNULL(md,0)) md,"
+        internal const string LineSql = "SELECT CONVERT(varchar(12), inid) inid, ccode, CONVERT(varchar(40), ISNULL(md,0)) md,"
             + " CONVERT(varchar(40), ISNULL(mc,0)) mc, ISNULL(coutsign,N'') outsign, ISNULL(coutno_id,N'') outno,"
             + " CONVERT(varchar(12), ISNULL(idoc,0)) idoc, ISNULL(coutsysname,N'') outsys FROM GL_accvouch" + GlState.KeyWhere
-            + " ORDER BY inid";
+            + " ORDER BY GL_accvouch.inid";
 
         public static void All(WorkContext ctx, GlTransferPlan plan)
         {

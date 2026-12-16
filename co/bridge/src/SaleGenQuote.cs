@@ -112,10 +112,10 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "销售报价单没有可订货的行");
             }
-            // 同到货单整单入库（StockGenArr）：一张订单最多 200 行，超过时不截断，请调用方用 lines 分次生成。
-            if (plan.Count > 200)
+            // 同到货单整单入库（StockGenArr）：一张订单最多 LineCap.MaxLines 行，超过时不截断，请调用方用 lines 分次生成。
+            if (plan.Count > LineCap.MaxLines)
             {
-                throw new BridgeException(409, "state_mismatch", "销售报价单可订货的行超过 200 行，请用 lines 分次生成");
+                throw new BridgeException(409, "state_mismatch", "销售报价单可订货的行超过 " + LineCap.Num() + " 行，请用 lines 分次生成");
             }
             return plan;
         }

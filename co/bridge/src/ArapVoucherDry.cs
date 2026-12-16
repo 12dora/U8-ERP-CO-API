@@ -19,13 +19,13 @@ namespace U8Co
             List<object> sources = new List<object>();
             foreach (VoucherDoc doc in plan.Docs)
             {
-                VoucherKind kind = Kinds.Find(doc.Ask.Kind);
+                VoucherKind kind = Kinds.Find(doc.DocKind);
                 if (kind != null && doc.Id > 0)
                 {
                     DryRun.Touched(kind, doc.Id);
                 }
                 Dictionary<string, object> source = new Dictionary<string, object>();
-                source["type"] = doc.Ask.Kind;
+                source["type"] = doc.DocKind;
                 source["id"] = doc.Id;
                 source["code"] = doc.Code;
                 source["vouch_type"] = doc.VType;
@@ -48,7 +48,7 @@ namespace U8Co
             voucher["lines"] = Lines(plan);
             voucher["lines_total"] = plan.Draft.Lines.Count;
             voucher["sources"] = sources;
-            if (first.Ask.Kind == "sale_invoice")
+            if (first.DocKind == "sale_invoice" || plan.Income.Count > 0)
             {
                 voucher["income_lines"] = ArapVoucherIncome.View(plan);
             }

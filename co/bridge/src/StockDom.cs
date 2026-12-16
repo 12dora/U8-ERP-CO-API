@@ -102,17 +102,17 @@ namespace U8Co
             return view;
         }
 
-        // 其他入库、其他出库，以及无来源销售出库单（32，cSource=库存，StockSaleOut）。
+        // 其他入库、其他出库，以及无来源销售出库单（32，StockSaleOut）、无来源材料出库单修改（11，StockEditSrcMat）。
         static bool OtherType(VoucherKind kind)
         {
-            return kind.StType == "08" || kind.StType == "09" || kind.StType == "32";
+            return kind.StType == "08" || kind.StType == "09" || kind.StType == "11" || kind.StType == "32";
         }
 
         static void RequireLines(object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体须为 1 到 200 行");
+                throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
         }
 

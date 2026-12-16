@@ -28,7 +28,7 @@ action: occur, recover, provision
 | --- | --- |
 | 字段 | 某个 `action` 不收的字段给了就 400。三种处理共用 U8 的处理号 `HZAR` + 13 位数字，在事务里取号；`currency` 省略为本位币。`digest` 为空串或全空白同省略。 |
 | 期间 | 处理日期就是登录日期 `date`。会计年度、期间按 U8 会计期间表定：不在任何会计期间里 409「日期 … 不在 U8 的会计期间里」，早于应收启用日期 409；该月应收已结账 409「应收 YYYY 年 M 月已结账」。 |
-| 参数行 | 坏账准备参数（应收款管理 › 设置 › 坏账准备）：发生、收回都更新最后一行（`autoid` 最大）；该行的 `iYear` 与 `date` 所在会计年度不同时 409，不碰别的年度；没有该年度参数行 409「未设置 YYYY 年坏账准备参数（应收款管理 › 设置 › 坏账准备）」；计提方法 `iJtStyle` 不是 1、2、3 时 409「不支持的坏账计提方法」（不支持直接销售法）。 |
+| 参数行 | 坏账准备参数（应收款管理 › 设置 › 坏账准备）：发生、收回都更新最后一行（`autoid` 最大），且该行须为登录年度（未取得 U8 补插样本，不自动为新年度插行，缺行时 409）；计提方法支持 `iJtStyle` 1、2、3（直接转销法 `iJtStyle=4` 计提 409，其 `9G`/`9H` 处理与制单均未取得 U8 样本，暂不放开）。 |
 | 响应 | `acc`、`action`、`cancel_no`、`style`、`style_name`（坏账发生、坏账收回、计提坏账）、`amount`、`remain_before`、`remain_after`（坏账准备余额）、`rows`。`amount` 在发生、收回是原币合计，在计提是本次计提（本币）。计提另有 `base`、`rate`、`target`、`method_name`（应收余额百分比法、账龄分析法、销售收入百分比法）。预演（`dry_run`）为 `rollback` 模式。 |
 | 权限 | 发生 `AR050602`、收回 `AR050603`、计提 `AR050601`（上级「坏账处理」`AR0506` 也放行）；取消 `AR0807`，制单 `AR0508`。数据权限按客户、部门、业务员。 |
 | 错误 | 公共条件的错误都是 409 `state_mismatch`，除注明外。 |
@@ -97,10 +97,10 @@ action: occur, recover, provision
 | --- | --- |
 | 方法 3 | 方法 3 的取数区间是本服务的约定，与 U8 界面结果不一致时以 U8 为准。 |
 | 金额 | 本次计提 = `round(target − 当前余额, 2)`，可以为负（冲回）；为 0 时 409「本次计提金额为 0」。 |
-| 写入 | 只更新该年度的参数行（`dJtDate`、`iRemainAmount` 与 `iJtAmount` 各加本次计提、`cProcStyle=9F`、`cCancelNo` 为本次处理号），不写往来明细。没有该年度参数行时 409（U8 会新增一行，接口不新增）。 |
+| 写入 | 只更新该年度的参数行（`dJtDate`、`iRemainAmount` 与 `iJtAmount` 各加本次计提、`cProcStyle=9F`、`cCancelNo` 为本次处理号），不写往来明细。该年度没有参数行时 409（请先在 U8 客户端设置坏账准备参数）；直接转销法（`iJtStyle=4`）计提 409。 |
 | 读取 | 计提没有往来明细，在 [`arap/process/list`](process.md#process-list) 里只出现在摘要项里（每个年度参数行一项，取最近一次计提）。 |
 
-坏账发生、收回的往来明细行（`9G` / `9H`）出现在 `arap/process/list` 的明细里。取消条件、制单分录见 [取消处理](process.md#process-cancel) 和 [处理制单](voucher.md#process-voucher)。外币坏账发生不能制单。
+坏账发生、收回的往来明细行（`9G` / `9H`）出现在 `arap/process/list` 的明细里。取消条件（含 U8 客户端所做无审核行的 `9H` 取消）、制单分录（只收本币批次；外币 `9G` 制单与直接转销法 `iJtStyle=4` 均未取得 U8 样本，暂不放开）见 [取消处理](process.md#process-cancel) 和 [处理制单](voucher.md#process-voucher)。
 
 ## 汇兑损益 {#exchange-gain}
 

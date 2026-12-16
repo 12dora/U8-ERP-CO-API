@@ -29,9 +29,9 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "单据日期必须是 yyyy-MM-dd");
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw new BridgeException(400, "bad_request", "表体行数必须在 1 到 200 之间");
+                throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
             for (int i = 0; i < lines.Length; i++)
             {

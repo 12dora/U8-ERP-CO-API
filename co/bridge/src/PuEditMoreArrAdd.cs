@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace U8Co
+{
+    // 到货单修改（PuEditMoreArr）：参照本单已有来源采购订单新增行，以及事务内上限、关闭状态与回写核对。
+    internal static partial class PuArr
+    {
+        const string PoIdByCodeSql = "select convert(varchar(20), POID) from PO_Pomain where cPOID=?";
+        const string PoIdsByArrSql = "select distinct convert(varchar(20), d.POID) as POID from PU_ArrivalVouchs s"
+            + " join PO_Podetails d on d.ID=s.iPOsID where s.ID=? and isnull(s.iPOsID,0)>0";
+        const string PoIdOfLineSql = "select convert(varchar(20), POID) from PO_Podetails where ID=?";
+
+        sealed class ArrAddRun
+        {
+            public WorkContext Ctx;
+            public int ArrId;
+            public object Head;
+            public object Body;
+            public PuEditReq Req;
+            public List<string> Schema;
+            public int StartRowNo;
+        }
+
+        // 从请求中抽出 op=add 行，接受本单已有行引用的任一张采购订单；汇率与缺省税率取目标到货单表头。
+        static Dictionary<int, decimal> ApplyArrAdds(ArrAddRun run)
+        {
+            Dictionary<int, decimal> added = new Dictionary<int, decimal>();
+            List<PuEditLine> adds = PuEditMore.AddOpsOf(run.Req.Lines);
+            if (adds.Count == 0)
+            {
+                return added;
+            }
+            HashSet<int> poIds = FindArrPoIds(run.Ctx.Conn, run.ArrId, run.Head);
+            if (poIds.Count == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "无来源到货单修改不支持参照订单新增行");
+            }
+            decimal exch = Rate(PuEditMore.HeadText(run.Head, "iexchrate"));
+            string headRate = PuEditMore.HeadText(run.Head, "itaxrate");
+            Dictionary<int, Dictionary<string, object>> poCache = new Dictionary<int, Dictionary<string, object>>();
+            int rowNo = run.StartRowNo;
+            for (int i = 0; i < adds.Count; i++)
+            {
+                int poId = MatchPoId(run.Ctx.Conn, adds[i].SourceLineId, poIds);
+                Dictionary<string, object> po = CachedPo(run.Ctx.Conn, poId, poCache);
+                ArrLine line = LoadAddLine(run.Ctx.Conn, poId, adds[i], exch, headRate);
+                StampAddedArr(run, po, line, adds[i], rowNo);
+                rowNo++;
+                decimal sum;
+                added.TryGetValue(line.PoLine, out sum);
+                added[line.PoLine] = sum + line.Qty;
+            }
+            return added;
+        }
+
+        static HashSet<int> FindArrPoIds(object conn, int arrId, object head)
+        {
+            HashSet<int> ids = new HashSet<int>();
+            List<Dictionary<string, object>> rows = Rows.Query(conn, PoIdsByArrSql, new object[] { arrId }, 200);
+            for (int i = 0; rows != null && i < rows.Count; i++)
+            {
+                int id = CoRows.AsId(CoRows.Col(rows[i], "POID"));
+                if (id > 0)
+                {
+                    ids.Add(id);
+                }
+            }
+            if (ids.Count > 0)
+            {
+                return ids;
+            }
+            string code = PuEditMore.HeadText(head, "cpocode");
+            int byCode = code.Length == 0 ? 0 : CoRows.AsId(Rows.Scalar(conn, PoIdByCodeSql, new object[] { code }));
+            if (byCode > 0)
+            {
+                ids.Add(byCode);
+            }
+            return ids;
+        }
+
+        static int MatchPoId(object conn, int poLineId, HashSet<int> poIds)
+        {
+            int poId = CoRows.AsId(Rows.Scalar(conn, PoIdOfLineSql, new object[] { poLineId }));
+            if (poId <= 0 || !poIds.Contains(poId))
+            {
+                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在或不属于本单采购订单");
+            }
+            return poId;
+        }
+
+        static Dictionary<string, object> CachedPo(object conn, int poId, Dictionary<int, Dictionary<string, object>> cache)
+        {
+            Dictionary<string, object> po;
+            if (!cache.TryGetValue(poId, out po))
+            {
+                po = LoadPo(conn, poId);
+                cache[poId] = po;
+            }
+            return po;
+        }
+
+        static ArrLine LoadAddLine(object conn, int poId, PuEditLine op, decimal exch, string headRate)
+        {
+            ArrLine line = new ArrLine();
+            line.PoLine = op.SourceLineId;
+            line.Qty = op.Qty;
+            line.Src = Rows.One(conn, LineSql, new object[] { line.PoLine, poId });
+            if (line.Src == null)
+            {
+                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在或不属于本单采购订单");
+            }
+            if (CoRows.Col(line.Src, "cbCloser").Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已关闭");
+            }
+            line.PoQty = PuInv.Num(CoRows.Col(line.Src, "Qty"));
+            line.Arrived = PuInv.Num(CoRows.Col(line.Src, "Arrived"));
+            Units(line);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, exch, false);
+            if (!PuPriceOverride.HasEffectivePrice(priced, ""))
+            {
+                throw new BridgeException(409, "state_mismatch", "订单行没有单价");
+            }
+            line.Amt = StockGen.PoAmounts(priced, line.Qty, exch, headRate);
+            return line;
+        }
+
+        static void StampAddedArr(ArrAddRun run, Dictionary<string, object> po, ArrLine line, PuEditLine op, int rowNo)
+        {
+            ArrJob job = new ArrJob();
+            job.Po = po;
+            string wh;
+            job.Wh = op.Fields.TryGetValue("cwhcode", out wh) ? wh : "";
+            object row = DomRows.AddRow(run.Body);
+            try
+            {
+                StampLine(job, line, rowNo, run.Body, row, run.Schema);
+                Put(run.Body, row, run.Schema, "id", run.ArrId.ToString(CultureInfo.InvariantCulture));
+                PuEditMore.WriteLineFields(run.Body, row, PuEditMore.WithoutWh(op.Fields), run.Schema);
+            }
+            finally
+            {
+                ComUtil.ReleaseOne(row);
+            }
+        }
+
+        // 合并已有行变化与新增行，事务内加锁检查订单行未关闭与可到货上限（PuPoCap），
+        // 提交前核对 PO_Podetails.iArrQTY、fPoArrQuantity 与 iArrMoney 回写。
+        static PuEditCheck ArrivedCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops,
+            Dictionary<int, decimal> added, object bodyDom)
+        {
+            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
+            Dictionary<int, decimal> delta = PuEditMore.BySource(lines, "Autoid", "PoLine", drops, -1);
+            foreach (KeyValuePair<int, decimal> kv in added)
+            {
+                decimal sum;
+                delta.TryGetValue(kv.Key, out sum);
+                delta[kv.Key] = sum + kv.Value;
+            }
+            Dictionary<int, decimal> moneyDelta = ArrMoneyDelta(lines, bodyDom);
+            string tag = "（到货单 " + id.ToString(CultureInfo.InvariantCulture) + "）";
+            PuEditCheck cQty = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货数量 iArrQTY" + tag, ArrivedLockSql, ArrivedSql, delta);
+            PuEditCheck cPoArr = PuEditMore.SumCheck(ctx.Item, "采购订单行到货数量 fPoArrQuantity" + tag, PoArrQtyLockSql, PoArrQtySql, delta);
+            PuEditCheck cMoney = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货金额 iArrMoney" + tag, PoArrMoneyLockSql, PoArrMoneySql, moneyDelta);
+            return PuEditMore.Chain("采购订单行到货回写" + tag, delegate(object conn) { CheckArrCaps(conn, delta); }, cQty, cPoArr, cMoney);
+        }
+
+        static Dictionary<int, decimal> ArrMoneyDelta(List<Dictionary<string, object>> oldLines, object bodyDom)
+        {
+            Dictionary<int, decimal> map = new Dictionary<int, decimal>();
+            for (int i = 0; oldLines != null && i < oldLines.Count; i++)
+            {
+                int poLine = CoRows.AsId(CoRows.Col(oldLines[i], "PoLine"));
+                if (poLine <= 0)
+                {
+                    continue;
+                }
+                decimal cur;
+                map.TryGetValue(poLine, out cur);
+                map[poLine] = cur - PuInv.Num(CoRows.Col(oldLines[i], "OriSum"));
+            }
+            List<object> rows = DomRows.RowsOf(bodyDom);
+            try
+            {
+                for (int i = 0; rows != null && i < rows.Count; i++)
+                {
+                    if (DomRows.Get(rows[i], "editprop").Trim() == "D")
+                    {
+                        continue;
+                    }
+                    int poLine = CoRows.AsId(DomRows.Get(rows[i], "iposid"));
+                    if (poLine <= 0)
+                    {
+                        continue;
+                    }
+                    decimal cur;
+                    map.TryGetValue(poLine, out cur);
+                    map[poLine] = cur + PuInv.Num(DomRows.Get(rows[i], "iorisum"));
+                }
+            }
+            finally
+            {
+                for (int i = 0; rows != null && i < rows.Count; i++)
+                {
+                    ComUtil.ReleaseOne(rows[i]);
+                }
+            }
+            return map;
+        }
+
+        static void CheckArrCaps(object conn, Dictionary<int, decimal> delta)
+        {
+            foreach (KeyValuePair<int, decimal> kv in delta)
+            {
+                PuPoCap.Require(conn, kv.Key, kv.Value);
+            }
+        }
+    }
+}

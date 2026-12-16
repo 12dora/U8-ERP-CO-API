@@ -4,7 +4,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 采购入库参照来料不良品处理单（QM05）：id 是不良品处理单 ID，lines 的 source_line_id 是它的表体 AUTOID（QMREJECTVOUCHERS），
-    // 同一张不良品处理单的 1 到 200 行生成一张入库单。只接处理流程为 2（降级 / 让步接收，见 RejSrc）的行，数量须等于该行剩余的
+    // 同一张不良品处理单的 1 到 LineCap.MaxLines 行生成一张入库单。只接处理流程为 2（降级 / 让步接收，见 RejSrc）的行，数量须等于该行剩余的
     // 处理后数量（FDIMQUANTITY，U8 不接受部分入库），入库存货取处理后存货。USERPCO VoucherCO.Insert("01")，csource=来料不良品处理单，
     // 表体 irejectids / crejectcode / icheckidbaks / iarrsid / iposid 挂不良品处理单、检验单、到货行和订单行，单价取采购订单行。
     // 来源规则与产成品入库参照产品不良品处理单共用（RejSrc）。
@@ -24,11 +24,11 @@ namespace U8Co
             return InsertRej(ctx, kind, job);
         }
 
-        // 登录前校验：表头同参照来料检验单（必须有仓库），表体 1 到 200 行，只收 source_line_id、quantity、cbatch、cbmemo、cposition。
+        // 登录前校验：表头同参照来料检验单（必须有仓库），表体 1 到 LineCap.MaxLines 行，只收 source_line_id、quantity、cbatch、cbmemo、cposition。
         internal static void CheckRej(Dictionary<string, object> head, object[] lines)
         {
             CheckInHead(head);
-            MfgReq.CheckLines(lines, 200);
+            MfgReq.CheckLines(lines, LineCap.MaxLines);
         }
 
         static RejInJob LoadRej(object conn, int rejectId, Dictionary<string, object> head, object[] lines)

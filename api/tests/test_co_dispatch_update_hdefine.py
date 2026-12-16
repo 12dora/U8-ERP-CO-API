@@ -14,7 +14,6 @@ from u8co_api.co_edit_pins import (
     DISPATCH_EDIT_PINS_HELP,
     check_dispatch_head_pins,
     check_update_pins,
-    refuse_change_pins,
 )
 from u8co_api.co_models_change import CHANGE_HELP
 from u8co_api.co_models_edit_help import UPDATE_HEAD_HELP
@@ -105,32 +104,22 @@ def test_help_lists_the_dispatch_head_defines() -> None:
     assert "chdefineN" in UPDATE_HEAD_HELP
 
 
-@pytest.mark.parametrize(
-    ("head", "field"),
-    (
-        ({"chdefine1": "DEMO-001"}, "head.chdefine1"),
-        ({"cmemo": "文本A", "CHDEFINE2": ""}, "head.chdefine2"),
-        ({"chdefine3": True}, "head.chdefine3"),
-        ({"chdefine07": 1.5}, "head.chdefine07"),
-    ),
-)
-def test_change_refuses_head_defines_like_the_bridge(head: dict, field: str) -> None:
-    # 已审核发货单的变更不收表头扩展自定义项（含空串、形状不对的），与桥一样 400「不能修改字段 x」，不调桥。
+def test_change_accepts_head_defines_like_update() -> None:
+    # 已审核发货单的变更同样接受表头扩展自定义项 chdefineN，并做同样的形状检查。
     fake = FakeBridge()
-    denied = _client(fake).post("/v1/co/vouchers/change", json=_update(head))
-    assert denied.status_code == 400, denied.text
-    error = denied.json()["error"]
-    assert error["code"] == "bad_request"
-    assert error["field"] == field
-    assert "不能修改字段" in error["message"]
-    assert fake.calls == []
+    ok = _client(fake).post("/v1/co/vouchers/change", json=_update({"chdefine1": "DEMO-001", "cmemo": "文本A"}))
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[0][1]["head"] == {"chdefine1": "DEMO-001", "cmemo": "文本A"}
+    for head, field in (({"chdefine3": True}, "head.chdefine3"), ({"chdefine07": 1.5}, "head.chdefine07")):
+        denied = _client(fake).post("/v1/co/vouchers/change", json=_update(head))
+        assert denied.status_code == 400, denied.text
+        error = denied.json()["error"]
+        assert error["code"] == "bad_request"
+        assert error["field"] == field
 
 
 def test_change_keeps_other_types_and_fields() -> None:
     fake = FakeBridge()
     ok = _client(fake).post("/v1/co/vouchers/change", json=_auth(type="dispatch", id=9, head={"cmemo": "文本A"}))
     assert ok.status_code == 200, ok.text
-    body = {"type": "sale_order", "head": {"chdefine1": "文本A"}}
-    assert refuse_change_pins(body) is body
-    assert refuse_change_pins(None) is None
     assert "chdefineN" in CHANGE_HELP

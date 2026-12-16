@@ -99,17 +99,16 @@ def test_requisition_verify_is_allowed(action: str) -> None:
 
 
 @pytest.mark.parametrize("action", ["close", "open"])
-def test_requisition_close_whole_only(action: str) -> None:
+def test_requisition_close_whole_and_lines(action: str) -> None:
     fake = FakeBridge()
     client = _client(fake)
     done = client.post(_CLOSE, json=_auth(type=_KIND, id=9, action=action))
     assert done.status_code == 200, done.text
     assert fake.calls[-1][1]["action"] == action
     assert "line_ids" not in fake.calls[-1][1]
-    count = len(fake.calls)
-    denied = client.post(_CLOSE, json=_auth(type=_KIND, id=9, action=action, line_ids=[1]))
-    assert denied.status_code == 400, denied.text
-    assert len(fake.calls) == count
+    by_line = client.post(_CLOSE, json=_auth(type=_KIND, id=9, action=action, line_ids=[1]))
+    assert by_line.status_code == 200, by_line.text
+    assert fake.calls[-1][1]["line_ids"] == [1]
 
 
 def test_requisition_cannot_generate() -> None:

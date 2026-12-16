@@ -20,6 +20,8 @@ namespace U8Co
             public decimal Qty;
             public string Batch;
             public string Pos;
+            // 请求行显式指定的扩展自定义项 cbdefine1–99（优先于来源发货行复制的值）。
+            public Dictionary<string, object> Extra;
         }
 
         sealed class OutAsk
@@ -85,20 +87,46 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "表体行不是对象");
             }
-            foreach (string key in line.Keys)
-            {
-                string low = key == null ? "" : key.ToLowerInvariant();
-                if (low != "source_line_id" && low != "quantity" && low != "cbatch" && low != "cposition")
-                {
-                    throw BridgeException.BadField(FieldPath.Join("lines", key), "不能设置字段 " + key);
-                }
-            }
+            Dictionary<string, object> extra = CollectOutExtras(line);
             OutSpec spec = new OutSpec();
             spec.Line = MfgReq.LineId(line);
             spec.Qty = MfgReq.LineQty(line);
             spec.Batch = OutText(line, "cbatch", BatchMax);
             spec.Pos = OutText(line, "cposition", PosMax);
+            spec.Extra = extra.Count > 0 ? extra : null;
             return spec;
+        }
+
+        static Dictionary<string, object> CollectOutExtras(Dictionary<string, object> line)
+        {
+            Dictionary<string, object> extra = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, object> kv in line)
+            {
+                string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
+                if (SalePins.LineEditExtra("sale_out", low))
+                {
+                    TakeOutExtra(extra, low, kv.Key, kv.Value);
+                    continue;
+                }
+                if (low != "source_line_id" && low != "quantity" && low != "cbatch" && low != "cposition")
+                {
+                    throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key);
+                }
+            }
+            return extra;
+        }
+
+        static void TakeOutExtra(Dictionary<string, object> extra, string low, string key, object value)
+        {
+            if (extra.ContainsKey(low))
+            {
+                throw BridgeException.BadField(FieldPath.Join("lines", key), "字段重复 " + key);
+            }
+            if (value is bool)
+            {
+                throw BridgeException.BadField(FieldPath.Join("lines", key), "字段 " + key + " 只能是字符串或数字");
+            }
+            extra[low] = value;
         }
 
         // 批号、货位：字符串，去掉两侧空格；null 或空串算没给。

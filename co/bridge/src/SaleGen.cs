@@ -23,8 +23,8 @@ namespace U8Co
         const string LineExtra = "cbdefineN";
         // 发货单表头的 caddcode、cdefine1–16 和 chdefineN 是核对字段，保存后回读（SalePins）。
         const string HeadKeys = "ddate,cmemo,cwhcode,cdepcode,cpersoncode,cshipaddress,caddcode," + HeadExtra;
-        // 表体扩展自定义项 cbdefineN（DispatchLists_extradefine）不进 DOM，SalePins 保存后补写并回读。
-        const string LineKeys = "cwhcode,cbatch,cmemo," + LineExtra;
+        // 表体扩展自定义项 cbdefineN（DispatchLists_extradefine）不进 DOM，SalePins 保存后补写并回读；另收单价 / 税率 / 折扣覆盖（BodyCheck 重算）。
+        const string LineKeys = "cwhcode,cbatch,cmemo," + SaleEditMore.PriceCsv + "," + LineExtra;
         const string InvHeadKeys = "cvouchtype,ddate,cmemo";
         const string InvLineKeys = "cmemo";
         // 参照退货单的红字发票表体另收表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine），不收 isum。
@@ -57,9 +57,9 @@ namespace U8Co
             {
                 head = new Dictionary<string, object>();
             }
-            if (lines == null || lines.Length < 1 || lines.Length > 200)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             CheckKeys(head, true, HeadKeys, false);
             SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
@@ -81,9 +81,9 @@ namespace U8Co
             // 单张的 id + lines 是一个来源；sources 是多张（SaleInvSources），走同一条路径。
             InvSource[] sources = SaleInvSources.Of(ctx.Item, sourceId, lines);
             int total = SaleInvSources.LineCount(sources);
-            if (total < 1 || total > 200)
+            if (total < 1 || total > LineCap.MaxLines)
             {
-                throw BridgeException.BadField("lines", "表体行数必须在 1 到 200 之间");
+                throw BridgeException.BadField("lines", LineCap.Between(1));
             }
             CheckKeys(head, true, InvBlueHeadKeys, false);
             SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
@@ -220,7 +220,9 @@ namespace U8Co
                     CoRows.Note(ctx.Item, "BodyCheck " + msg);
                 }
                 object row = At(doms[1], at);
-                ApplyFields(doms[1], row, SalePins.DomOnly(SalePins.Dispatch, line.Fields), false);
+                Dictionary<string, object> rest = SaleEditMore.ApplyGenPrices(fill.Co, doms, row, line.Fields, fill.Sign < 0m);
+                row = At(doms[1], at);
+                ApplyFields(doms[1], row, SalePins.DomOnly(SalePins.Dispatch, rest), false);
                 string wh = Warehouse(line.Fields, fill.Head, row);
                 if (wh.Length == 0)
                 {

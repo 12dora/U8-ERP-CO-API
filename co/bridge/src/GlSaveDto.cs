@@ -16,6 +16,8 @@ namespace U8Co
         public string Maker = "";
         public GlCarry Carry;
         public string OutNo = "";
+        // 每条分录对应科目的受控系统（code.cother，与 Draft.Lines 同长；修改 AR / AP 凭证时给新增或换科目的行定受控标志）。
+        public List<string> Roles;
         // 保存前凭证号已知（修改、手工编号的新增）：回读按键找；否则（自动编号的新增）按内容在本期本类别里找。
         public bool Known;
 
@@ -53,7 +55,10 @@ namespace U8Co
             for (int i = 0; i < ask.Draft.Lines.Count; i++)
             {
                 GlLine line = ask.Draft.Lines[i];
-                details.Add(Line(line, i + 1, ask.Carry == null ? GlCarry.Empty : ask.Carry.At(i + 1), status));
+                string role = ask.Roles != null && i < ask.Roles.Count ? ask.Roles[i] : "";
+                GlCarryLine det = ask.Carry == null ? null : ask.Carry.DetailAt(i + 1, line.Account, role);
+                string[] old = ask.Carry == null ? GlCarry.Empty : ask.Carry.At(i + 1);
+                details.Add(Line(line, i + 1, old, det, status));
                 Flows(flows, line, i + 1);
             }
             head["details"] = details;
@@ -86,11 +91,31 @@ namespace U8Co
             Put(h, "ctext1", ask.Carry == null ? "" : ask.Carry.Memo1);
             Put(h, "ctext2", ask.Carry == null ? "" : ask.Carry.Memo2);
             Put(h, "coutsign", ask.Carry == null ? "" : ask.Carry.OutSign);
-            h["ioutperiod"] = key.Period;
-            h["bvouchAddordele"] = true;
-            h["bvouchmoneyhold"] = true;
+            ArapHead(h, ask);
             Put(h, "coutno_id", OutNoOf(ask));
             return h;
+        }
+
+        // 应收 / 应付凭证修改时保留原来源表头列；普通总账凭证沿用缺省（ioutperiod = 期间，两个标志为 true）。
+        static void ArapHead(Dictionary<string, object> h, GlSaveAsk ask)
+        {
+            GlCarry c = ask.Carry;
+            if (c != null && c.IsArap)
+            {
+                Put(h, "coutsysname", c.OutSys);
+                Put(h, "coutaccset", c.OutAccSet);
+                if (c.OutYear > 0)
+                {
+                    h["ioutyear"] = c.OutYear;
+                }
+                h["ioutperiod"] = c.OutPeriod > 0 ? c.OutPeriod : ask.Key.Period;
+                h["bvouchAddordele"] = c.AddOrDele;
+                h["bvouchmoneyhold"] = c.MoneyHold;
+                return;
+            }
+            h["ioutperiod"] = ask.Key.Period;
+            h["bvouchAddordele"] = true;
+            h["bvouchmoneyhold"] = true;
         }
 
         // 修改时送原凭证的外部业务号，保留原号（不送则 U8 写 NULL；EAI 修改每次换新号）。新增不送，U8 自己取号。
@@ -100,8 +125,9 @@ namespace U8Co
             return ask.Update ? (ask.OutNo ?? "") : "";
         }
 
-        // old：原凭证同一分录号上的 [原始单据类型, 原始单据号, 业务员]（→ coutbillsign / coutid / cname，同 EAI 的 bill_type / bill_id / operator）。
-        static Dictionary<string, object> Line(GlLine line, int inid, string[] old, string status)
+        // old：原凭证同一分录号上的 [原始单据类型, 原始单据号, 业务员]（→ coutbillsign / coutid / cname）；
+        // det：应收 / 应付凭证的分录来源与编辑标志（普通总账凭证为 null）。
+        static Dictionary<string, object> Line(GlLine line, int inid, string[] old, GlCarryLine det, string status)
         {
             bool debit = line.Debit != 0;
             decimal[] sides = Sides(line);
@@ -124,10 +150,32 @@ namespace U8Co
             Put(d, "csup_id", line.Supplier);
             Put(d, "citem_class", line.ItemClass);
             Put(d, "citem_id", line.Item);
-            Put(d, "cname", old[2]);
-            Put(d, "coutbillsign", old[0]);
-            Put(d, "coutid", old[1]);
+            if (det != null)
+            {
+                ArapDetail(d, det);
+            }
+            else
+            {
+                Put(d, "cname", old[2]);
+                Put(d, "coutbillsign", old[0]);
+                Put(d, "coutid", old[1]);
+            }
             return d;
+        }
+
+        static void ArapDetail(Dictionary<string, object> d, GlCarryLine det)
+        {
+            Put(d, "cname", det.Op);
+            Put(d, "coutbillsign", det.BillType);
+            Put(d, "coutid", det.BillId);
+            Put(d, "doutbilldate", string.IsNullOrEmpty(det.OutBillDate) ? "" : Day(det.OutBillDate));
+            Put(d, "doutdate", string.IsNullOrEmpty(det.OutDate) ? "" : Day(det.OutDate));
+            d["bvalueedit"] = det.ValueEdit;
+            d["bcodeedit"] = det.CodeEdit;
+            d["bvouchedit"] = det.VouchEdit;
+            d["bPCSedit"] = det.PcsEdit;
+            d["bCusSupInput"] = det.CusSupInput;
+            Put(d, "ccodecontrol", det.CodeControl);
         }
 
         // [md, mc]：借方有数（含红字负数）就记借方，否则记贷方（同 GlXml.Entry），两位小数。回读核对（GlSaveCheck）用同一口径。

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-# 期初结存单不能修改，不在名单里（co_models_stock_opening.refuse_no_update）。
-UPDATE_TYPE_HELP = "要修改的单据类型，取值见枚举；生单来的类型不能新增行（发货单、来源为库存的销售出库单除外）"
+from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
+
+UPDATE_TYPE_HELP = (
+    "要修改的单据类型，取值见枚举；生单来的类型不能新增行"
+    "（发货单、退货单、销售发票、到货单、采购退货单、采购发票、订单/到货来源采购入库单、无来源材料出库单、来源为库存的销售出库单除外）"
+)
 UPDATE_HEAD_HELP = (
     "要改的表头，只改列出的字段。值为字符串、数字或布尔，不能填主键、单号、审核人；"
     "检验单的 items 是检验项目列表；扩展自定义项 chdefineN、改单号（销售出库单 ccode、发货单 cdlcode）见接口页"
 )
 UPDATE_LINES_HELP = (
-    "明细变更，0 到 200 行。op 为 add、update 或 delete；add 不带 line_id，update、delete 要有不重复的 line_id。"
+    f"明细变更，0 到 {VOUCHER_LINES_MAX} 行。op 为 add、update 或 delete；add 不带 line_id，update、delete 要有不重复的 line_id。"
     "各类型的行字段见接口页"
 )
 
@@ -18,16 +22,16 @@ GENERATE_ID_HELP = "来源单据主键，随目标和 source_type 而定（如�
 GENERATE_SOURCE_HELP = "来源单据类型，省略时取该目标的缺省来源；各目标可选的来源见接口页"
 GENERATE_HEAD_HELP = (
     "目标表头覆盖。值为字符串、数字或布尔，不能填主键、单号、审核人；"
-    "检验单的 items 是检验项目列表，销售出库不能带表头；各目标可填字段见接口页"
+    "检验单的 items 是检验项目列表；各目标可填字段见接口页"
 )
-GENERATE_LINES_HELP = "来源明细，1 到 200 行；每行要有 source_line_id 和大于 0 的 quantity，其余键随目标类型，见接口页"
-GENERATE_SOURCES_HELP = "销售发票参照多张发货单，每项 {id, lines}，1 到 200 项；与 id、lines 互斥，各张须同客户、币种、汇率"
+GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity，其余键随目标类型，见接口页"
+GENERATE_SOURCES_HELP = f"销售发票参照多张发货单，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥，各张须同客户、币种、汇率"
 GENERATE_SOURCE_IDS_HELP = "产品检验单合并检验：2 到 20 个报检单表体行 AUTOID，不重复；代替 id，lines 可省略"
 GENERATE_MERGE_RULES_HELP = "合并检验的合并规则编码，一项，只与 source_ids 一起给，缺省 [\"0\"]；各来源这一项须相同"
 
-# 请购单只能整单关闭或打开；生产订单按行（id 是 MoId，line_ids 是 MoDId）；
-# 到货单整单或按行（只限已审核的蓝字到货单，line_ids 为 Autoid）。
+# 销售报价单与调拨申请单只能整单关闭或打开；其余可关闭类型支持整单或按行。
 CLOSE_TYPE_HELP = (
-    "可关闭或打开的单据类型：销售订单、采购订单、请购单（只能整单，不带 line_ids）、"
-    "生产订单（id 为 MoId，line_ids 为 MoDId）、到货单（line_ids 为 Autoid）"
+    "可关闭或打开的单据类型：销售订单、发货单、退货单、销售报价单（仅整单）、"
+    "采购订单、到货单、采购退货单、请购单、领料申请单、调拨申请单（仅整单）、"
+    "生产订单（id 为 MoId，line_ids 为 MoDId）"
 )

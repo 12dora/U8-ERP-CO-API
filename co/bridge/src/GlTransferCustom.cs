@@ -199,7 +199,7 @@ namespace U8Co
             {
                 return bad;
             }
-            if (ask.Exclude)
+            if (ask.Exclude || ask.AllowRepeat)
             {
                 return null;
             }
