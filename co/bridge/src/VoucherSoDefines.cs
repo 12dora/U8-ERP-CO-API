@@ -24,6 +24,7 @@ namespace U8Co
         public const string CascadeKey = "cascade";
         public const string CascadeModeKey = "cascade_mode";
         public const string CascadeSnapshotKey = VoucherSoDefinesSnapshot.Key;
+        public const string RelatedVersionsKey = VoucherSoDefinesRelated.Key;
         public const string CascadeBestEffort = "best_effort";
         public const string CascadeAllOrNothing = "all_or_nothing";
         internal const string RuleKey = "write:voucher:sale_order:so_defines";
@@ -33,7 +34,8 @@ namespace U8Co
         // 登录前字段表（RequestsSpecs.ExtraSpecs）：路径加除公共字段外的顶层键。
         internal static readonly string[] Spec = new string[]
         {
-            Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey, CascadeModeKey, CascadeSnapshotKey
+            Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey, CascadeModeKey, CascadeSnapshotKey,
+            RelatedVersionsKey
         };
         // 请求值的上限（与 API 相同）；实际上限是 U8 自定义项设置与列宽，由 VoucherSoDefinesSql 在事务里核对。
         internal const int ValueMax = 120;
@@ -57,13 +59,18 @@ namespace U8Co
                 throw new BridgeException(500, "internal", "表头自定义项写入请求缺少请求体");
             }
             GuardKind(ctx.Item.Type);
-            SoDefinesAsk ask = Parse(ctx.Item.Body);
+            SoDefinesAsk ask = Parse(ctx.Item.Body, ctx.Item.Id);
             ask.Id = ctx.Item.Id;
             return VoucherSoDefinesSql.Run(ctx, ask);
         }
 
         // 校验 fields / expect / empty_values / cascade（id、type 已由 Requests 校验）。
         public static SoDefinesAsk Parse(Dictionary<string, object> body)
+        {
+            return Parse(body, VoucherSoDefinesRelated.TargetId(body));
+        }
+
+        internal static SoDefinesAsk Parse(Dictionary<string, object> body, int targetId)
         {
             SoDefinesAsk ask = new SoDefinesAsk();
             ask.Empty = EmptyValues(Requests.Field(body, EmptyKey));
@@ -82,6 +89,7 @@ namespace U8Co
             ask.Cascade = body.ContainsKey(CascadeKey) && Flag(body[CascadeKey], CascadeKey);
             ask.CascadeMode = ParseCascadeMode(body, ask.Cascade);
             ask.CascadeSnapshot = ParseCascadeSnapshot(body, ask.AllOrNothing);
+            ask.RelatedVersions = VoucherSoDefinesRelated.Parse(body, ask.AllOrNothing, targetId);
             return ask;
         }
 
@@ -481,6 +489,8 @@ namespace U8Co
         public string CascadeMode = VoucherSoDefines.CascadeBestEffort;
         // cascade_snapshot：可选乐观并发摘要（仅 all_or_nothing），null 表示不核对。
         public string CascadeSnapshot;
+        // related_versions：可选关联销售订单行版本核对（仅 all_or_nothing），null 表示不核对。
+        public SortedDictionary<int, string> RelatedVersions;
 
         public bool AllOrNothing
         {

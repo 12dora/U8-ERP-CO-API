@@ -16,7 +16,14 @@ from co.e2e.casespec.so_defines_cascade_bodies import (
     incomplete_problem,
     snapshot_problem,
 )
-from co.e2e.casespec.so_defines_cascade_sql import cascade_pick_sql, cascade_snapshot_sql, down_restore_sql, mixed_sql, sodc_samples
+from co.e2e.casespec.so_defines_cascade_sql import (
+    cascade_pick_sql,
+    cascade_snapshot_sql,
+    down_restore_sql,
+    mixed_sql,
+    related_so_sql,
+    sodc_samples,
+)
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 from co.e2e.tests.sodc_fake import CascClient, CascDb
@@ -67,6 +74,11 @@ class SqlTests(unittest.TestCase):
         self.assertNotRegex(cascade_pick_sql("pure"), r"\b[0-9]{5,}\b")
         with self.assertRaises(ValueError):
             cascade_pick_sql("pure", ("1; DROP",))
+        rel = related_so_sql("42")
+        self.assertIn("CONVERT(bigint, ufts)", rel)
+        self.assertIn("ID <> 42", rel)
+        with self.assertRaises(ValueError):
+            related_so_sql("1; DROP")
 
     def test_down_restore_writes_only_the_written_columns(self) -> None:
         text = down_restore_sql("SB", "9", {"cdefine1": "<nil>", "cdefine2": "a'b", "cdefine3": "c", "cmodifier": "u", "ufts": "x"})
@@ -134,14 +146,16 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("cascade-pure+cascade-mixed", note)
         self.assertEqual(db.cells(), start)
         pure = _cascades(client, 200)
-        self.assertEqual(len(pure), 10)
+        self.assertEqual(len(pure), 12)
         for body in pure:
             self.assertEqual((set(body["fields"]), body["empty_values"]), (set(_PAIR), ["无"]))
-        self.assertEqual(sum(1 for body in pure if body.get("cascade_mode") == "all_or_nothing"), 6)
+        self.assertEqual(sum(1 for body in pure if body.get("cascade_mode") == "all_or_nothing"), 8)
         self.assertEqual(sum(1 for body in pure if "cascade_snapshot" in body), 2)
+        self.assertEqual(sum(1 for body in pure if "related_versions" in body), 4)
         mixed = _cascades(client, 201)
         self.assertEqual(len(mixed), 3)
         self.assertEqual(sum(1 for body in mixed if body.get("cascade_mode") == "all_or_nothing"), 2)
+        self.assertEqual(sum(1 for body in mixed if "related_versions" in body), 0)
         self.assertFalse([body for _route, body in client.calls if body["id"] < 200 and body.get("cascade")])
 
     def test_missing_cascade_kinds_are_noted(self) -> None:
@@ -176,6 +190,12 @@ class ReplayTests(unittest.TestCase):
 
     def test_fails_when_stale_snapshot_is_not_rejected(self) -> None:
         self._fails("409 cascade_changed", ignore_snapshot=True)
+
+    def test_fails_when_stale_related_is_not_rejected(self) -> None:
+        self._fails("409 cascade_changed", ignore_related=True)
+
+    def test_fails_when_stale_related_writes_db(self) -> None:
+        self._fails("库里有变化", write_on_related=True)
 
     def test_fails_when_downstream_is_not_written(self) -> None:
         self._fails("下游", no_cascade=True)

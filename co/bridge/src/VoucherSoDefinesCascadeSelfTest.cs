@@ -22,6 +22,7 @@ namespace U8Co
             CheckWriteKeys();
             CheckValidateOrder();
             VoucherSoDefinesSnapshotSelfTest.Run();
+            VoucherSoDefinesRelatedSelfTest.Run();
             VoucherSoDefinesLinksSelfTest.Run();
         }
 

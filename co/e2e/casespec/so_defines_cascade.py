@@ -47,11 +47,20 @@ from co.e2e.casespec.so_defines_cascade_bodies import (
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec
 from co.e2e.casespec.so_defines_sql import restore_sql, writable
-from co.e2e.casespec.so_defines_cascade_sql import DOWN_TYPES, cascade_pick_sql, cascade_snapshot_sql, down_restore_sql, mixed_sql
+from co.e2e.casespec.so_defines_cascade_sql import (
+    DOWN_TYPES,
+    cascade_pick_sql,
+    cascade_snapshot_sql,
+    down_restore_sql,
+    mixed_sql,
+    related_so_sql,
+)
 from co.e2e.casespec.sqlexec import run_guarded
 
 _OK = (200, "")
 _ID_MAX = 19
+_INT32_MAX = 2147483647
+_UFTS_MAX = 20
 _KINDS = (
     ("pure", "下游只来自本订单、有发货单和发票的订单"),
     ("mixed", "下游单据有外来明细的订单"),
@@ -82,6 +91,7 @@ class CascTrip:
     aon_new: dict[str, str]
     mixed: set[Down]
     snapshot: str = ""
+    related: tuple[str, str] | None = None
 
     @property
     def now(self) -> dict[str, str | None]:
@@ -130,6 +140,22 @@ def _mixed_of(state: CascState, so_id: str) -> set[Down]:
         if tag in DOWN_TYPES and key.strip().isdigit():
             found.add((tag, key.strip()))
     return found
+
+
+def _related_of(state: CascState, so_id: str) -> tuple[str, str] | None:
+    cell = first_cell(run_guarded(state.env, related_so_sql(so_id), state.spec.name)).strip()
+    rel_id, sep, ufts = cell.partition("\t")
+    rel_id, ufts = rel_id.strip(), ufts.strip()
+    id_ok = bool(sep) and rel_id.isdigit() and 0 < len(rel_id) <= 10 and rel_id[0] != "0" and int(rel_id) <= _INT32_MAX
+    ufts_ok = ufts.isdigit() and 1 <= len(ufts) <= _UFTS_MAX
+    return (rel_id, ufts) if id_ok and rel_id != so_id and ufts_ok else None
+
+
+def _related_map(trip: CascTrip, stale: bool = False) -> dict[str, str]:
+    if trip.related is None:
+        return {}
+    rel_id, rel_ufts = trip.related
+    return {rel_id: ("1" if rel_ufts != "1" else "2") if stale else rel_ufts}
 
 
 # ---- 步骤 ----
@@ -182,6 +208,8 @@ def _again(trip: CascTrip) -> str:
 
 def _aon_dry(trip: CascTrip) -> str:
     body = _aon_body(trip, trip.aon_new, trip.now, dry=True)
+    if trip.related is not None:
+        body["related_versions"] = _related_map(trip)
     bad, payload = _post(trip, body, _OK, "全量连带预演")
     if bad:
         return bad
@@ -198,8 +226,26 @@ def _aon_dry(trip: CascTrip) -> str:
     return _same(trip, "全量连带预演")
 
 
+def _aon_related_stale(trip: CascTrip) -> str:
+    """用过期的 related_versions 提交（预演与真写）：应 409 cascade_changed 且库不变。"""
+    if trip.related is None:
+        return ""
+    stale = _related_map(trip, stale=True)
+    for dry, label in ((True, "全量连带预演关联订单版本过期"), (False, "全量连带关联订单版本过期")):
+        body = _aon_body(trip, trip.aon_new, trip.now, dry=dry)
+        body["related_versions"] = dict(stale)
+        bad, _payload = _post(trip, body, (409, "cascade_changed"), label)
+        problem = bad or _same(trip, label)
+        if problem:
+            return problem
+    return ""
+
+
 def _aon_write(trip: CascTrip) -> str:
-    bad, payload = _post(trip, _aon_body(trip, trip.aon_new, trip.now, snapshot=trip.snapshot), _OK, "全量连带写入")
+    body = _aon_body(trip, trip.aon_new, trip.now, snapshot=trip.snapshot)
+    if trip.related is not None:
+        body["related_versions"] = _related_map(trip)
+    bad, payload = _post(trip, body, _OK, "全量连带写入")
     if bad:
         return bad
     if "cascade_snapshot" in payload:
@@ -265,7 +311,7 @@ def _aon_incomplete(trip: CascTrip) -> str:
 
 def _plan(kind: str) -> list[Callable[[CascTrip], str]]:
     if kind == "pure":
-        return [_dry, _mismatch, _write, _again, _aon_dry, _aon_write, _aon_stale, _aon_again, _aon_mismatch]
+        return [_dry, _mismatch, _write, _again, _aon_dry, _aon_related_stale, _aon_write, _aon_stale, _aon_again, _aon_mismatch]
     return [_aon_incomplete, _write]
 
 
@@ -274,7 +320,10 @@ def _trip(state: CascState, so_id: str, kind: str) -> str:
     state.start[so_id] = start
     new = {"cdefine1": _number("E2P"), "cdefine2": _number("E2I")}
     aon_new = {"cdefine1": _number("E2A"), "cdefine2": _number("E2B")}
-    trip = CascTrip(state, so_id, kind, start, new, aon_new, _mixed_of(state, so_id))
+    related = _related_of(state, so_id) if kind == "pure" else None
+    if kind == "pure" and related is None:
+        state.notes.append("没有另一张销售订单可校验 related_versions")
+    trip = CascTrip(state, so_id, kind, start, new, aon_new, _mixed_of(state, so_id), related=related)
     if kind == "mixed" and not trip.mixed:
         return "挑到的订单查不到有外来明细的下游单据"
     state.done.append("cascade-" + kind)

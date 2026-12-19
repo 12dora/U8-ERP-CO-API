@@ -129,11 +129,23 @@ def down_restore_sql(tag: str, row_id: str, cols: dict[str, str]) -> str:
     )
 
 
+def related_so_sql(so_id: str) -> str:
+    """同一账套里另一张销售订单的 id 与十进制 ufts（只读）：输出 ``ROW:id<TAB>ufts``。"""
+    one = _id(so_id)
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), ID) + NCHAR(9)"
+        " + CONVERT(varchar(20), CONVERT(bigint, ufts)) AS v\n"
+        f"FROM dbo.SO_SOMain\nWHERE ID > 0 AND ID <> {one} AND ufts IS NOT NULL\nORDER BY ID;\n"
+    )
+
+
 def sodc_samples() -> list[tuple[str, str]]:
     return [
         ("core-sodc-pick-pure", cascade_pick_sql("pure", ("1000000001",))),
         ("core-sodc-pick-mixed", cascade_pick_sql("mixed")),
         ("core-sodc-snapshot", cascade_snapshot_sql("1000000001")),
         ("core-sodc-mixed", mixed_sql("1000000001")),
+        ("core-sodc-related", related_so_sql("1000000001")),
         ("core-sodc-restore", down_restore_sql("RD", "1000000002", {"cDefine1": NIL, "cDefine2": "X1"})),
     ]

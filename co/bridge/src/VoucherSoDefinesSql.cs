@@ -45,12 +45,7 @@ namespace U8Co
         static ApiResult Apply(object conn, WorkContext ctx, SoDefinesAsk ask)
         {
             Dictionary<string, SoDefinesColumn> cols = Columns(conn);
-            Dictionary<string, object> head = Rows.One(conn, HeadSql(ask.Keys, cols), new object[] { ask.Id });
-            if (head == null)
-            {
-                throw new BridgeException(404, "not_found", "销售订单不存在");
-            }
-            VoucherSoDefines.Permit(ctx, head);
+            Dictionary<string, object> head = LoadLocked(conn, ctx, ask, cols);
             SoDefinesSnap snap = Snap(head, ask.Keys);
             VoucherSoDefines.CheckLocker(snap.Locker, User(ctx));
             CheckColumns(ask, cols);
@@ -74,6 +69,27 @@ namespace U8Co
                 VoucherSoDefinesDown.Write(conn, ask, down);
             }
             return ApiResult.Ok(VoucherSoDefinesCascade.WithCascade(VoucherSoDefines.Body(ask, after, plan.Changed), ask, down));
+        }
+
+        // 未传 related_versions 时保持既有单表头加锁逻辑；传入时在同一事务内按升序 ID（含目标）经 HeadSql 加 UPDLOCK 读出，
+        // 逐张走 Permit，并在检查目标快照前核对关联订单存在性与 ufts。
+        static Dictionary<string, object> LoadLocked(object conn, WorkContext ctx, SoDefinesAsk ask,
+            Dictionary<string, SoDefinesColumn> cols)
+        {
+            string sql = HeadSql(ask.Keys, cols);
+            if (ask.RelatedVersions == null || ask.RelatedVersions.Count == 0)
+            {
+                Dictionary<string, object> head = Rows.One(conn, sql, new object[] { ask.Id });
+                if (head == null)
+                {
+                    throw new BridgeException(404, "not_found", "销售订单不存在");
+                }
+                VoucherSoDefines.Permit(ctx, head);
+                return head;
+            }
+            return VoucherSoDefinesRelated.LockAndVerify(ask,
+                delegate(int id) { return Rows.One(conn, sql, new object[] { id }); },
+                delegate(Dictionary<string, object> row) { VoucherSoDefines.Permit(ctx, row); });
         }
 
         // 表头读句：请求列按列键取别名；表里没有的列取 NULL（随后由 CheckColumns 报 400，不引用不存在的列）。

@@ -16,6 +16,10 @@ _VALUE_MAX = 120
 _EMPTY_MAX = 8
 _KEY = re.compile(r"cdefine([1-9]|1[0-6])\Z")
 _SNAP_HEX = re.compile(r"[0-9a-f]{64}\Z")
+_REL_ID = re.compile(r"[1-9][0-9]{0,9}\Z")
+_UFTS_DEC = re.compile(r"[0-9]{1,20}\Z")
+_INT32_MAX = 2147483647
+_RELATED_MAX = 50
 _TABLES = ("so", "sd", "dl", "sb")
 _TAGS = {"so": "SO", "sd": "SD", "dl": "DL", "sb": "SB"}
 _ROUTE = "/v1/vouchers/so_defines"
@@ -55,15 +59,15 @@ class Db:
         self.cols = {f"cdefine{index}": (True, 20 if index <= 3 else 60) for index in range(1, 17)}
         self.cols["cdefine4"] = (False, 8)
         self.absent: set[str] = set()
-        self.clock = 0
+        self.clock = 1000
         self.queries: list[str] = []
         for key, define1, closer in ((100, None, None), (101, "无", "op2"), (102, "", None), (103, "KH-77", None)):
             self._order(key, define1, closer)
         self.so[100]["cdefine3"] = "C3 old"
         self.sd[1020]["cmemo"] = "line 1020"
-        self.dl[7000] = {"cdlcode": "FH7000", "cmemo": "dl", "cdefine1": None, "ufts": "t0"}
+        self.dl[7000] = {"cdlcode": "FH7000", "cmemo": "dl", "cdefine1": None, "ufts": "1000"}
         self.dl_lines.append((7000, 1020))
-        self.sb[8000] = {"csbvcode": "SB8000", "cmemo": "sb", "cdefine1": None, "ufts": "t0"}
+        self.sb[8000] = {"csbvcode": "SB8000", "cmemo": "sb", "cdefine1": None, "ufts": "1000"}
         self.sb_lines.append((8000, 1020))
 
     def _order(self, key: int, define1: str | None, closer: str | None) -> None:
@@ -78,13 +82,13 @@ class Db:
             "cmemo": "m",
             "cmodifier": None,
             "dmoddate": None,
-            "ufts": "t0",
+            "ufts": "1000",
         }
-        self.sd[key * 10] = {"id": key, "cinvcode": "INV1", "cmemo": "line", "ufts": "t0"}
+        self.sd[key * 10] = {"id": key, "cinvcode": "INV1", "cmemo": "line", "ufts": "1000"}
 
     def bump(self, row: dict) -> None:
         self.clock += 1
-        row["ufts"] = f"t{self.clock}"
+        row["ufts"] = str(self.clock)
 
     def cells(self) -> dict[tuple[str, int, str], object]:
         return {
@@ -177,6 +181,7 @@ class Ask:
         self.expect = {key.lower(): value for key, value in want.items()}
         self.cascade_mode = self._cascade_mode(fields)
         self.cascade_snapshot = self._cascade_snapshot(fields, self.cascade_mode)
+        self.related_versions = self._related_versions(fields, self.cascade_mode)
         if fields.get("dry_run") and fields.get("idempotency_key"):
             raise bad("预演不能带 Idempotency-Key")
 
@@ -201,6 +206,25 @@ class Ask:
         if not isinstance(value, str) or _SNAP_HEX.fullmatch(value) is None:
             raise bad("cascade_snapshot 必须是 64 位小写十六进制串", "cascade_snapshot")
         return value
+
+    @staticmethod
+    def _related_versions(fields: dict, mode: str) -> dict[int, str] | None:
+        if "related_versions" not in fields:
+            return None
+        if mode != "all_or_nothing":
+            raise bad("related_versions 只能在 cascade_mode=all_or_nothing 时使用", "related_versions")
+        raw = fields["related_versions"]
+        if not isinstance(raw, dict) or not 1 <= len(raw) <= _RELATED_MAX:
+            raise bad("related_versions 须为 1 到 50 项对象", "related_versions")
+        target = str(fields.get("id"))
+        out: dict[int, str] = {}
+        for key, value in raw.items():
+            if not isinstance(key, str) or _REL_ID.fullmatch(key) is None or int(key) > _INT32_MAX or key == target:
+                raise bad("related_versions 订单 id 不合法", "related_versions")
+            if not isinstance(value, str) or _UFTS_DEC.fullmatch(value) is None:
+                raise bad("related_versions 行版本不合法", "related_versions")
+            out[int(key)] = value
+        return out
 
     def _fields(self, raw: object) -> dict[str, str]:
         if not isinstance(raw, dict) or not 1 <= len(raw) <= 16:

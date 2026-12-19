@@ -40,7 +40,7 @@ class CascDb(Db):
 
     @staticmethod
     def _down(code: str) -> dict:
-        return {"ccode": code, "cdefine1": "OLD-1", "cdefine2": None, "cdefine3": "D3", "cmodifier": "op1", "cmemo": "d", "ufts": "t0"}
+        return {"ccode": code, "cdefine1": "OLD-1", "cdefine2": None, "cdefine3": "D3", "cmodifier": "op1", "cmemo": "d", "ufts": "1000"}
 
     def cells(self) -> dict[tuple[str, int, str], object]:
         out = super().cells()
@@ -64,6 +64,9 @@ class CascDb(Db):
     # ---- 查询应答 ----
 
     def guarded(self, env: object, query: str, label: str) -> str:
+        if "CONVERT(bigint, ufts)" in query:
+            self.queries.append(query)
+            return self._related_so(int(re.search(r"ID <> (\d+)", query).group(1)))  # type: ignore[union-attr]
         if "TOP (1)" in query:
             return super().guarded(env, query, label)
         if "N'ROW:RD'" in query and "t.ID = " in query:
@@ -99,6 +102,12 @@ class CascDb(Db):
         rows = [f"ROW:{tag}\t{vid}" for tag, vid in self.downs(key) if self.sources(tag, vid) != {key}]
         return "\n".join(rows) + "\n"
 
+    def _related_so(self, exclude: int) -> str:
+        for key in sorted(self.so):
+            if key != exclude and self.so[key].get("ufts"):
+                return f"ROW:{key}\t{self.so[key]['ufts']}\n"
+        return ""
+
     def _restore_down(self, tag: str, query: str) -> str:
         vid = int(re.search(rf"WHERE {_KEYS[tag]} = (\d+)", query).group(1))  # type: ignore[union-attr]
         row = self.row(tag, vid)
@@ -119,6 +128,7 @@ class CascClient(Client):
         plan = [self._decide(so_id, tag, vid, ask) for tag, vid in self.db.downs(so_id)]
         if ask.cascade_mode == "all_or_nothing":
             self._check_snapshot(so_id, plan, ask)
+            self._check_related(so_id, ask)
             self._check_all_or_nothing(so_id, plan, ask)
         return plan
 
@@ -150,6 +160,20 @@ class CascClient(Client):
             err = U8CoError(409, "cascade_changed", "订单或下游单据集合在预演后已变化")
             err.detail = {"expected": ask.cascade_snapshot, "current": actual}
             raise err
+
+    def _check_related(self, so_id: int, ask: Ask) -> None:
+        if ask.related_versions is None or self.flags.get("ignore_related"):
+            return
+        for rel_id, expected in sorted(ask.related_versions.items()):
+            row = self.db.so.get(rel_id)
+            actual = None if row is None else (row.get("ufts") or "").strip()
+            if row is None or actual != expected:
+                if self.flags.get("write_on_related"):
+                    self.db.so[so_id]["cdefine1"] = ask.values["cdefine1"]
+                    self.db.bump(self.db.so[so_id])
+                err = U8CoError(409, "cascade_changed", "关联订单已变化或不存在")
+                err.detail = {"id": rel_id, "expected": expected, "current": actual}
+                raise err
 
     def _check_all_or_nothing(self, so_id: int, plan: list[dict], ask: Ask) -> None:
         blocked = [

@@ -38,6 +38,7 @@ namespace U8Co
             Expect("parse defaults", ask.Empty.Length == 0 && !ask.Cascade
                 && ask.CascadeMode == VoucherSoDefines.CascadeBestEffort && !ask.AllOrNothing);
             Expect("parse snapshot default", ask.CascadeSnapshot == null);
+            Expect("parse related default", ask.RelatedVersions == null);
             ask = VoucherSoDefines.Parse(With(Body(Map("cdefine16", "文本A"), Map("cdefine16", "N/A"),
                 new object[] { " N/A ", "-" }), VoucherSoDefines.CascadeKey, true));
             Expect("parse empty values", ask.Empty.Length == 2 && ask.Empty[0] == "N/A" && ask.Empty[1] == "-");
@@ -271,9 +272,10 @@ namespace U8Co
             update.Id = 7;
             Expect("wiring same lock as update", Array.IndexOf(DocLocks.KeysOf(item), "sale_order:7") >= 0
                 && Array.IndexOf(DocLocks.KeysOf(update), "sale_order:7") >= 0);
-            Expect("wiring spec", VoucherSoDefines.Spec[0] == VoucherSoDefines.Path && VoucherSoDefines.Spec.Length == 9);
+            Expect("wiring spec", VoucherSoDefines.Spec[0] == VoucherSoDefines.Path && VoucherSoDefines.Spec.Length == 10);
             Expect("wiring spec cascade", Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.CascadeModeKey) >= 0
                 && Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.CascadeSnapshotKey) >= 0);
+            Expect("wiring spec related", Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.RelatedVersionsKey) >= 0);
             CheckReadOnlyTable();
         }
 
