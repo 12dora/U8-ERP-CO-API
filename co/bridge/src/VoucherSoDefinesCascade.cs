@@ -13,6 +13,10 @@ namespace U8Co
         public const string Skipped = "skipped";
         public const string MixedSources = "mixed_sources";
         public const string Locked = "locked";
+        public const string IncompleteCode = "cascade_incomplete";
+        public const string MismatchCode = "cascade_mismatch";
+        // detail.mismatches 最多列出的条数（避免多张单据 × 多列超过 API 32 KiB 详情上限）。
+        internal const int MismatchDetailCap = 20;
 
         // 下游单据的判断（顺序固定）：请求各列都已是目标 → unchanged；任一来源订单（本单按写后值）有一列不是目标、或有明细没有
         // 来源订单 → mixed_sources；被别的操作员锁定（表头有 cLocker 列时）→ locked；否则 updated。列宽另由 CheckWidths 核对。
@@ -100,6 +104,102 @@ namespace U8Co
                     }
                 }
             }
+        }
+
+        // cascade_mode=all_or_nothing 的纯判断（自检覆盖）：在任何写入之前调用（预演同样）。
+        // 1. 任一下游单据将被跳过（任意原因）→ 409 cascade_incomplete，detail.blocked 列出每张阻塞单据；
+        // 2. 每张将更新的下游单据，每个请求列当前须等于订单的 expect（按 Same 口径，含 empty_values）或已等于目标值（Exact），
+        //    否则 409 cascade_mismatch，detail.mismatches 列出不符项（最多 MismatchDetailCap 条，超出另给 mismatches_total）。
+        // best_effort 不做任何检查，直接返回。
+        internal static void CheckAllOrNothing(SoDefinesAsk ask, List<SoDownDoc> docs)
+        {
+            if (!ask.AllOrNothing)
+            {
+                return;
+            }
+            CheckBlocked(docs);
+            CheckDownExpect(ask, docs);
+        }
+
+        static void CheckBlocked(List<SoDownDoc> docs)
+        {
+            List<object> blocked = new List<object>();
+            foreach (SoDownDoc doc in docs)
+            {
+                if (doc.Result != Skipped)
+                {
+                    continue;
+                }
+                Dictionary<string, object> item = new Dictionary<string, object>();
+                item["type"] = doc.Kind.Type;
+                item["id"] = doc.Id;
+                item["code"] = doc.Code;
+                item["reason"] = doc.Reason;
+                blocked.Add(item);
+            }
+            if (blocked.Count > 0)
+            {
+                Dictionary<string, object> detail = new Dictionary<string, object>();
+                detail["blocked"] = blocked;
+                throw new BridgeException(409, IncompleteCode, "全量连带失败：有 "
+                    + blocked.Count.ToString(CultureInfo.InvariantCulture) + " 张下游单据无法更新（已回滚，未写入）")
+                    .WithDetail(detail);
+            }
+        }
+
+        static void CheckDownExpect(SoDefinesAsk ask, List<SoDownDoc> docs)
+        {
+            List<object> mismatches = new List<object>();
+            int total = 0;
+            foreach (SoDownDoc doc in docs)
+            {
+                if (doc.Result != Updated)
+                {
+                    continue;
+                }
+                CollectMismatches(ask, doc, mismatches, ref total);
+            }
+            if (total > 0)
+            {
+                Dictionary<string, object> detail = new Dictionary<string, object>();
+                detail["mismatches"] = mismatches;
+                if (total > mismatches.Count)
+                {
+                    detail["mismatches_total"] = total;
+                }
+                throw new BridgeException(409, MismatchCode, "全量连带失败：有 "
+                    + total.ToString(CultureInfo.InvariantCulture) + " 处下游单据列值与 expect 不符（已回滚，未写入）")
+                    .WithDetail(detail);
+            }
+        }
+
+        static void CollectMismatches(SoDefinesAsk ask, SoDownDoc doc, List<object> mismatches, ref int total)
+        {
+            foreach (string key in ask.Keys)
+            {
+                string cur = VoucherSoDefines.Get(doc.Values, key);
+                if (VoucherSoDefines.Exact(cur, ask.Values[key]) || VoucherSoDefines.Same(ask.Expect[key], cur, ask.Empty))
+                {
+                    continue;
+                }
+                total++;
+                if (mismatches.Count < MismatchDetailCap)
+                {
+                    mismatches.Add(MismatchEntry(doc, key, cur, ask.Expect[key]));
+                }
+            }
+        }
+
+        static Dictionary<string, object> MismatchEntry(SoDownDoc doc, string key, string cur, string expected)
+        {
+            Dictionary<string, object> item = new Dictionary<string, object>();
+            item["type"] = doc.Kind.Type;
+            item["id"] = doc.Id;
+            item["code"] = doc.Code;
+            item["column"] = key;
+            item["current"] = cur;
+            item["expected"] = expected;
+            return item;
         }
 
         // 响应 cascade 列表：每张下游单据 {type, id, code, result, reason?, before:{请求各列}}。

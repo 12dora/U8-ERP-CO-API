@@ -11,7 +11,7 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_so_defines import SO_DEFINES_KINDS, SoDefines
+from co.client.u8co_so_defines import SO_DEFINES_CASCADE_MODES, SO_DEFINES_KINDS, SoDefines
 
 
 def add_commands(sub: Any) -> None:
@@ -23,6 +23,12 @@ def add_commands(sub: Any) -> None:
     cmd.add_argument("--expect", action="append", default=[], metavar="KEY=VALUE", help="列的当前值；KEY= 表示当前为空")
     cmd.add_argument("--empty-value", action="append", default=[], metavar="TOKEN", help="另按空值处理的取值，可重复")
     cmd.add_argument("--cascade", action="store_true", help="连带更新下游单据表头")
+    cmd.add_argument(
+        "--cascade-mode",
+        choices=SO_DEFINES_CASCADE_MODES,
+        default=None,
+        help="连带模式（须同时带 --cascade）：best_effort 或 all_or_nothing",
+    )
 
 
 def _pairs(values: list[str], flag: str) -> dict[str, str]:
@@ -47,7 +53,9 @@ def _change_from(parsed: argparse.Namespace) -> SoDefines:
     extra = sorted(set(expect) - set(fields))
     if extra:
         raise SystemExit(f"--expect {'、'.join(extra)} 没有对应的 --set")
-    return SoDefines(parsed.type, fields, expect, tuple(parsed.empty_value), parsed.cascade)
+    if parsed.cascade_mode is not None and not parsed.cascade:
+        raise SystemExit("--cascade-mode 必须与 --cascade 一起使用")
+    return SoDefines(parsed.type, fields, expect, tuple(parsed.empty_value), parsed.cascade, parsed.cascade_mode)
 
 
 def _cmd_so_defines(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:

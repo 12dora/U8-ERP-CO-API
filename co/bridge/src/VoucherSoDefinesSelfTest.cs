@@ -35,7 +35,8 @@ namespace U8Co
             Eq("parse value", ask.Values["cdefine1"], "DEMO-001");
             Eq("parse expect null", ask.Expect["cdefine3"], "");
             Eq("parse expect raw kept", ask.Expect["cdefine1"], " 文本A ");
-            Expect("parse defaults", ask.Empty.Length == 0 && !ask.Cascade);
+            Expect("parse defaults", ask.Empty.Length == 0 && !ask.Cascade
+                && ask.CascadeMode == VoucherSoDefines.CascadeBestEffort && !ask.AllOrNothing);
             ask = VoucherSoDefines.Parse(With(Body(Map("cdefine16", "文本A"), Map("cdefine16", "N/A"),
                 new object[] { " N/A ", "-" }), VoucherSoDefines.CascadeKey, true));
             Expect("parse empty values", ask.Empty.Length == 2 && ask.Empty[0] == "N/A" && ask.Empty[1] == "-");
@@ -269,7 +270,8 @@ namespace U8Co
             update.Id = 7;
             Expect("wiring same lock as update", Array.IndexOf(DocLocks.KeysOf(item), "sale_order:7") >= 0
                 && Array.IndexOf(DocLocks.KeysOf(update), "sale_order:7") >= 0);
-            Expect("wiring spec", VoucherSoDefines.Spec[0] == VoucherSoDefines.Path && VoucherSoDefines.Spec.Length == 7);
+            Expect("wiring spec", VoucherSoDefines.Spec[0] == VoucherSoDefines.Path && VoucherSoDefines.Spec.Length == 8
+                && Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.CascadeModeKey) >= 0);
             CheckReadOnlyTable();
         }
 
@@ -342,7 +344,7 @@ namespace U8Co
             return ask;
         }
 
-        static SoDefinesAsk Ask1(string key, string value)
+        internal static SoDefinesAsk Ask1(string key, string value)
         {
             SoDefinesAsk ask = new SoDefinesAsk();
             ask.Id = 7;
@@ -352,7 +354,7 @@ namespace U8Co
             return ask;
         }
 
-        static SoDefinesSnap Snap(string v1, string v2)
+        internal static SoDefinesSnap Snap(string v1, string v2)
         {
             SoDefinesSnap snap = new SoDefinesSnap();
             snap.Code = "SO1";

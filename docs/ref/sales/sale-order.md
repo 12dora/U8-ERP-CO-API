@@ -355,7 +355,8 @@ U8 不让改已审核、已有下游单据的订单；本路由只改所请求�
 | `expect` | 必填，键集合必须与 `fields` 完全一致；值是调用方看到的当前原值，字符串或 `null`。`null`、空串、空白和 `empty_values` 的任一项都表示当前为空，彼此等价；其余去首尾空白后区分大小写比较。与订单当前值不符 409 `state_mismatch`，`error.detail.current` 是当前原值 |
 | `empty_values` | 可选，0 到 8 项字符串，每项去首尾空白后 1 到 20 个字符，缺省 `[]`。除 `NULL`、空白外，这些词也按「空」处理 |
 | `cascade` | 可选布尔，缺省 `false`；`true` 时连带更新下游单据 |
-| `dry_run` | `true` 时跑完全部检查（含锁定、`expect`、长度、`cascade` 的列检查与逐张判断）后不写库；不能同时带 `Idempotency-Key` |
+| `cascade_mode` | 可选，仅在 `cascade: true` 时允许传入（否则 400 `bad_request`，`field` 为 `cascade_mode`）。取值 `best_effort`（缺省，无法更新的下游跳过）或 `all_or_nothing`（全量一致：任一下游将被跳过或任一下游请求列的值既不等于 `expect` 也不等于目标值时整笔回滚，什么都不写） |
+| `dry_run` | `true` 时跑完全部检查（含锁定、`expect`、长度、`cascade` 与 `cascade_mode: "all_or_nothing"` 的逐张判断，不符时返回相同的 409）后不写库；不能同时带 `Idempotency-Key` |
 
 判定顺序（同一事务，行锁）：
 
@@ -374,11 +375,15 @@ U8 不让改已审核、已有下游单据的订单；本路由只改所请求�
 | `skipped`，`reason: "locked"` | 表头有锁定人列且被别的操作员锁定（这三张表在 U8 里一般没有该列，此时不适用） |
 | `updated` | 其余情况：按行版本更新所请求的列，写后回读 |
 
+- `cascade_mode: "all_or_nothing"` 在同一个 U8 事务与同一套行锁下执行全量一致性检查，全通过才一起写订单和全部下游并提交：
+  1. 若任一下游单据结论为 `skipped`（`mixed_sources` 或 `locked`），整笔回滚、什么都不写，返回 409 `cascade_incomplete`，`detail.blocked` 列出每张阻塞单据 `{type, id, code, reason}`。
+  2. 对每张将更新（`updated`）的下游单据，逐列检查 `fields` 中请求的每一列：当前值须等于订单的 `expect`（按相同的空值与 `empty_values` 口径）或已等于目标值；出现其他值则整笔回滚、什么都不写，返回 409 `cascade_mismatch`，`detail.mismatches` 列出不符项 `{type, id, code, column, current, expected}`（最多 20 条，超出时另带 `mismatches_total`）。检查仅针对本次 `fields` 中的列；已是目标值的单据保持 `unchanged`。
+  3. 全部通过后订单与全部下游一起写入并提交，响应与 `best_effort` 同形（`cascade` 项只含 `updated` / `unchanged`）。预演（`dry_run: true`）执行相同检查并返回相同的 409，不写库；幂等键同样绑定包含 `cascade_mode` 在内的完整请求体。
 - 下游只改所请求的列，不写修改人、审核人等其他列，不碰表体、金额、数量、日期、状态、变更历史表和总账。
 - 下游单据上缺少所请求的列、列不是文本类型，或列宽放不下将收到的值时，400 `bad_request`（消息带单号），在任何写入之前（预演同样）。下游合计超过 200 张、一张单据超过 5000 行表体或 200 张不同来源订单时 409 `too_many_downstream`，什么都不写。
 - 响应：`changed` 为 true 表示订单表头改了；`current` 是写后（`changed: false` 时是当前）所请求各列的原值，空为 `null`；`ufts` 是订单行版本；`cascade` 只在请求了 `cascade` 时出现，`before` 是该单据写前所请求各列的原值。预演响应与正式响应同形（同样带 `changed`、`current`、`ufts` 及可选 `cascade`），另带 `dry_run: true` 和 `mode: "validate"`。
 - 写入策略的操作名 `so_defines`，要单独放行（放行 `update` 不连带），例如 `{"type":"sale_order","ops":["so_defines"]}`；功能权限为销售订单卡片的修改、变更按钮，数据权限按客户、部门、业务员、销售类型。只读账套须配只读例外 `{"type":"vouchers","op":"so_defines"}`，只能按操作员，不接受 `callers`，见[只读账套](../../guide/writes.md#read-only)。建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果。
-- 命令行见[命令行](../../guide/cli.md)的 `voucher-so-defines`（每个 `--set` 键都要有对应的 `--expect`，`--expect key=` 表示当前为空）；Python 客户端用 `voucher_so_defines(...)`。
+- 命令行见[命令行](../../guide/cli.md)的 `voucher-so-defines`（每个 `--set` 键都要有对应的 `--expect`，`--expect key=` 表示当前为空；`--cascade` 可配 `--cascade-mode all_or_nothing`）；Python 客户端用 `voucher_so_defines(...)`。
 
 <details markdown="1"><summary>U8 实现</summary>
 

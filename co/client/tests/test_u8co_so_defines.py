@@ -63,6 +63,17 @@ class SoDefinesTests(unittest.TestCase):
         _path, sent = self._send(lambda client: client.voucher_so_defines(_call(), _change(cascade=False)))
         self.assertNotIn("cascade", sent)
         self.assertNotIn("empty_values", sent)
+        self.assertNotIn("cascade_mode", sent)
+
+    def test_cascade_mode_forwarding(self) -> None:
+        _path, best = self._send(lambda client: client.voucher_so_defines(_call(), _change(cascade=True, cascade_mode="best_effort")))
+        self.assertIs(best["cascade"], True)
+        self.assertNotIn("cascade_mode", best)
+        _path, all_mode = self._send(
+            lambda client: client.voucher_so_defines(_call(), _change(cascade=True, cascade_mode="all_or_nothing"))
+        )
+        self.assertEqual(list(all_mode), _AUTH + ["type", "id", "fields", "expect", "cascade", "cascade_mode"])
+        self.assertEqual(all_mode["cascade_mode"], "all_or_nothing")
 
     def test_expect_keeps_raw_current_values(self) -> None:
         expect = {"cdefine1": " 文本B "}
@@ -114,6 +125,10 @@ class SoDefinesTests(unittest.TestCase):
             (_call(), _change(empty_values=("E" * 21,)), "empty_values[0]"),
             (_call(), _change(empty_values=(1,)), "empty_values[0]"),
             (_call(), _change(cascade="true"), "cascade"),
+            (_call(), _change(cascade_mode="all_or_nothing"), "cascade_mode"),
+            (_call(), _change(cascade=False, cascade_mode="best_effort"), "cascade_mode"),
+            (_call(), _change(cascade=True, cascade_mode="strict"), "cascade_mode"),
+            (_call(), _change(cascade=True, cascade_mode=1), "cascade_mode"),
         )
         for call, change, word in bad:
             with self.subTest(word=word, change=change), self.assertRaises(ValueError) as caught:
@@ -165,12 +180,15 @@ class CliTests(unittest.TestCase):
         code, seen = self._run(
             "--set", "cdefine1=DEMO-001", "--set", "CDefine2=文本A=B",
             "--expect", "cdefine1=", "--expect", "cdefine2=文本B",
-            "--empty-value", "-", "--empty-value", "N/A", "--cascade", "--dry-run",
+            "--empty-value", "-", "--empty-value", "N/A", "--cascade", "--cascade-mode", "all_or_nothing", "--dry-run",
         )
         self.assertEqual(code, 0)
         fields = {"cdefine1": "DEMO-001", "cdefine2": "文本A=B"}
         expect = {"cdefine1": "", "cdefine2": "文本B"}
-        self.assertEqual(seen["change"], _change(fields=fields, expect=expect, empty_values=("-", "N/A"), cascade=True))
+        self.assertEqual(
+            seen["change"],
+            _change(fields=fields, expect=expect, empty_values=("-", "N/A"), cascade=True, cascade_mode="all_or_nothing"),
+        )
         self.assertEqual(seen["call"].doc_id, _ID)
         self.assertTrue(seen["dry"])
 
@@ -190,6 +208,7 @@ class CliTests(unittest.TestCase):
             ("--set", "cdefine1", "--expect", "cdefine1="),
             ("--set", "=x", "--expect", "cdefine1="),
             ("--set", "cdefine1=a", "--set", "CDEFINE1=b", "--expect", "cdefine1="),
+            ("--set", "cdefine1=a", "--expect", "cdefine1=", "--cascade-mode", "all_or_nothing"),
         ):
             with self.subTest(extra=extra), self.assertRaises(SystemExit):
                 self._run(*extra)

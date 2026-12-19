@@ -53,6 +53,7 @@ namespace U8Co
                 }
             }
             VoucherSoDefinesCascade.CheckWidths(ask, docs);
+            VoucherSoDefinesCascade.CheckAllOrNothing(ask, docs);
             return docs;
         }
 

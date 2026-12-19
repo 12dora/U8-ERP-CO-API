@@ -123,9 +123,31 @@ def test_cascade_is_forwarded_only_when_true_and_the_list_reaches_the_caller() -
     ok = _client(fake).post(_PATH, json=_two(cascade=True))
     assert ok.status_code == 200, ok.text
     assert fake.calls[-1][1]["cascade"] is True
+    assert "cascade_mode" not in fake.calls[-1][1]
     assert ok.json()["cascade"] == _CASCADE
     assert _client(fake).post(_PATH, json=_body(cascade=False)).status_code == 200
     assert "cascade" not in fake.calls[-1][1]
+
+
+def test_cascade_mode_forwarding_and_best_effort_byte_parity() -> None:
+    fake = _SoBridge()
+    assert _client(fake).post(_PATH, json=_two(cascade=True)).status_code == 200
+    plain = fake.calls[-1][1]
+    assert _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="best_effort")).status_code == 200
+    explicit_best = fake.calls[-1][1]
+    assert explicit_best == plain
+    assert "cascade_mode" not in explicit_best
+    ok = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
+    assert ok.status_code == 200, ok.text
+    assert fake.calls[-1][1]["cascade_mode"] == "all_or_nothing"
+
+
+def test_sealed_keys_with_cascade_mode_all_or_nothing() -> None:
+    with _Up() as server:
+        _wired(server.base_url).post(_PATH, json=_body(cascade=True, cascade_mode="all_or_nothing"))
+        _method, _seen, raw = server.httpd.hits[-1]
+    keys = ("type", "id", "fields", "expect", "cascade", "cascade_mode", "caller", "caller_trust")
+    assert set(json.loads(raw)) == _sealed(*keys)
 
 
 def test_year_is_a_login_field_like_other_voucher_routes() -> None:
@@ -201,6 +223,13 @@ _REJECTS = (
     ("empty_values.0", _body(empty_values=[1])),
     ("cascade", _body(cascade="true")),
     ("cascade", _body(cascade=1)),
+    ("cascade_mode", _body(cascade_mode="all_or_nothing")),
+    ("cascade_mode", _body(cascade_mode="best_effort")),
+    ("cascade_mode", _body(cascade=False, cascade_mode="all_or_nothing")),
+    ("cascade_mode", _body(cascade=False, cascade_mode="best_effort")),
+    ("cascade_mode", _body(cascade=True, cascade_mode="strict")),
+    ("cascade_mode", _body(cascade=True, cascade_mode=None)),
+    ("cascade_mode", _body(cascade=True, cascade_mode=1)),
     ("dry_run", _body(dry_run="true")),
     (None, _body(head={"cdefine1": "x"})),
     (None, _body(replace=True)),
@@ -272,10 +301,10 @@ def test_dry_run_with_a_key_is_refused() -> None:
 
 def test_dry_run_is_forwarded_as_validate_and_keeps_the_cascade_list() -> None:
     fake = _SoBridge()
-    ok = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True))
+    ok = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True, cascade_mode="all_or_nothing"))
     assert ok.status_code == 200, ok.text
     sent = fake.calls[-1][1]
-    assert (sent["dry_run"], sent["cascade"]) == (True, True)
+    assert (sent["dry_run"], sent["cascade"], sent["cascade_mode"]) == (True, True, "all_or_nothing")
     data = ok.json()
     assert (data["dry_run"], data["mode"]) == (True, "validate")
     assert data["cascade"] == _CASCADE
@@ -313,6 +342,8 @@ def test_audit_names_the_sale_order(capsys) -> None:
         (404, "not_found"),
         (409, "state_mismatch"),
         (409, "too_many_downstream"),
+        (409, "cascade_incomplete"),
+        (409, "cascade_mismatch"),
         (504, "outcome_unknown"),
     ),
 )
@@ -369,6 +400,27 @@ def test_locked_by_another_user_is_state_mismatch_with_reason() -> None:
     assert wire["detail"] == {"reason": "locked", "locker": "张三"}
 
 
+def test_cascade_incomplete_and_mismatch_details_reach_the_caller() -> None:
+    blocked = [{"type": "dispatch", "id": 11, "code": "FH0001", "reason": "locked"}]
+    fake = _SoBridge()
+    fake.error = to_api_error(409, {"ok": False, "code": "cascade_incomplete", "message": "全量连带失败", "detail": {"blocked": blocked}})
+    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
+    assert denied.status_code == 409
+    wire = denied.json()["error"]
+    assert (wire["code"], wire["retryable"]) == ("cascade_incomplete", False)
+    assert wire["detail"] == {"blocked": blocked}
+    assert "detail.blocked" in wire["hint"]
+
+    mismatches = [{"type": "dispatch", "id": 11, "code": "FH0001", "column": "cdefine1", "current": "异值", "expected": ""}]
+    fake.error = to_api_error(409, {"ok": False, "code": "cascade_mismatch", "message": "全量连带失败", "detail": {"mismatches": mismatches}})
+    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
+    assert denied.status_code == 409
+    wire = denied.json()["error"]
+    assert (wire["code"], wire["retryable"]) == ("cascade_mismatch", False)
+    assert wire["detail"] == {"mismatches": mismatches}
+    assert "detail.mismatches" in wire["hint"]
+
+
 # ---- OpenAPI ----
 
 
@@ -381,4 +433,4 @@ def test_openapi_lists_the_write() -> None:
     for word in ("cdefine1", "expect"):
         assert word in description
     body = _spec()["components"]["schemas"]["VoucherSoDefinesIn"]["properties"]
-    assert {"fields", "expect", "cascade"} <= set(body)
+    assert {"fields", "expect", "cascade", "cascade_mode"} <= set(body)

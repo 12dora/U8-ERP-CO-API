@@ -79,3 +79,38 @@ def cascade_write_problem(before: Snap, after: Snap, so_id: str, targets: dict[s
         if not all(_exact(now[col], value) for col, value in targets.items()):
             return f"下游 {down} 写后是 {now!r}，期望 {targets!r}"[:200], stamps
     return "", stamps
+
+
+def incomplete_problem(payload: dict, want: set[Down], reason: str) -> str:
+    """409 cascade_incomplete 的 detail.blocked：单据集合恰好是 want，每项带 code 且 reason 等于期望。"""
+    detail = payload.get("detail")
+    blocked = detail.get("blocked") if isinstance(detail, dict) else None
+    if not isinstance(blocked, list):
+        return "409 cascade_incomplete 缺 detail.blocked 列表"
+    names = {kind: tag for tag, kind in DOWN_TYPES.items()}
+    seen: set[Down] = set()
+    for item in blocked:
+        tag = names.get(str(item.get("type"))) if isinstance(item, dict) else None
+        if tag is None or not isinstance(item.get("code"), str):
+            return f"detail.blocked 含异常项 {item!r}"[:200]
+        if item.get("reason") != reason:
+            return f"detail.blocked 项 reason={item.get('reason')!r} 期望 {reason!r}"[:200]
+        seen.add((tag, str(item.get("id"))))
+    if seen != want:
+        return f"detail.blocked 单据 {sorted(seen)} 期望 {sorted(want)}"[:200]
+    return ""
+
+
+def down_mismatch_problem(payload: dict, down: Down, col: str, pair: tuple[str | None, str]) -> str:
+    """409 cascade_mismatch 的 detail.mismatches：恰好命中单据 down 的 col 列，且 current / expected 与 pair 一致。"""
+    detail = payload.get("detail")
+    items = detail.get("mismatches") if isinstance(detail, dict) else None
+    if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
+        return f"409 cascade_mismatch 的 detail.mismatches 应只有 1 项：{items!r}"[:200]
+    item = items[0]
+    want_type = DOWN_TYPES[down[0]]
+    head_ok = (item.get("type"), str(item.get("id")), item.get("column")) == (want_type, down[1], col)
+    val_ok = _exact(item.get("current"), pair[0]) and _exact(item.get("expected"), pair[1])
+    if not (head_ok and val_ok and isinstance(item.get("code"), str)):
+        return f"detail.mismatches[0]={item!r} 期望 {(want_type, down[1], col, pair[0], pair[1])!r}"[:200]
+    return ""

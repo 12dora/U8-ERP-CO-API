@@ -8,7 +8,12 @@ from __future__ import annotations
 import unittest
 
 from co.e2e.casespec.head_fix_bodies import parse_snap
-from co.e2e.casespec.so_defines_cascade_bodies import cascade_problem, cascade_write_problem
+from co.e2e.casespec.so_defines_cascade_bodies import (
+    cascade_problem,
+    cascade_write_problem,
+    down_mismatch_problem,
+    incomplete_problem,
+)
 from co.e2e.casespec.so_defines_cascade_sql import cascade_pick_sql, cascade_snapshot_sql, down_restore_sql, mixed_sql, sodc_samples
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
@@ -94,6 +99,17 @@ class PureTests(unittest.TestCase):
         after["DL"]["7"]["cdefine3"] = "Z"
         self.assertIn("不该变", cascade_write_problem(before, after, "1", targets, {("DL", "7")})[0])
 
+    def test_all_or_nothing_error_problems(self) -> None:
+        item = {"type": "dispatch", "id": 7, "code": "FH7", "reason": "mixed_sources"}
+        self.assertEqual(incomplete_problem({"detail": {"blocked": [item]}}, {("DL", "7")}, "mixed_sources"), "")
+        self.assertIn("blocked", incomplete_problem({}, {("DL", "7")}, "mixed_sources"))
+        self.assertIn("reason", incomplete_problem({"detail": {"blocked": [{**item, "reason": "locked"}]}}, {("DL", "7")}, "mixed_sources"))
+        self.assertIn("单据", incomplete_problem({"detail": {"blocked": [item]}}, {("DL", "7"), ("SB", "8")}, "mixed_sources"))
+        mm = {"type": "dispatch", "id": 7, "code": "FH7", "column": "cdefine1", "current": "DRF", "expected": "OLD"}
+        self.assertEqual(down_mismatch_problem({"detail": {"mismatches": [mm]}}, ("DL", "7"), "cdefine1", ("DRF", "OLD")), "")
+        self.assertIn("mismatches", down_mismatch_problem({}, ("DL", "7"), "cdefine1", ("DRF", "OLD")))
+        self.assertIn("mismatches[0]", down_mismatch_problem({"detail": {"mismatches": [{**mm, "current": "X"}]}}, ("DL", "7"), "cdefine1", ("DRF", "OLD")))
+
 
 class ReplayTests(unittest.TestCase):
     def _go(self, db: CascDb | None = None, **flags: bool) -> tuple[str, str, CascClient, CascDb]:
@@ -109,10 +125,13 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("cascade-pure+cascade-mixed", note)
         self.assertEqual(db.cells(), start)
         pure = _cascades(client, 200)
-        self.assertEqual(len(pure), 4)
+        self.assertEqual(len(pure), 9)
         for body in pure:
             self.assertEqual((set(body["fields"]), body["empty_values"]), (set(_PAIR), ["无"]))
-        self.assertEqual(len(_cascades(client, 201)), 1)
+        self.assertEqual(sum(1 for body in pure if body.get("cascade_mode") == "all_or_nothing"), 5)
+        mixed = _cascades(client, 201)
+        self.assertEqual(len(mixed), 3)
+        self.assertEqual(sum(1 for body in mixed if body.get("cascade_mode") == "all_or_nothing"), 2)
         self.assertFalse([body for _route, body in client.calls if body["id"] < 200 and body.get("cascade")])
 
     def test_missing_cascade_kinds_are_noted(self) -> None:
@@ -131,7 +150,16 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(db.cells(), start, "失败时也要还原")
 
     def test_fails_when_mixed_sources_are_updated(self) -> None:
-        self._fails("result/reason", cascade_mixed=True)
+        self._fails("409 cascade_incomplete", cascade_mixed=True)
+
+    def test_fails_when_incomplete_not_rejected(self) -> None:
+        self._fails("409 cascade_incomplete", ignore_incomplete=True)
+
+    def test_fails_when_mismatch_not_rejected(self) -> None:
+        self._fails("409 cascade_mismatch", ignore_mismatch=True)
+
+    def test_fails_when_mismatch_writes_db(self) -> None:
+        self._fails("库里有变化", write_on_mismatch=True)
 
     def test_fails_when_downstream_is_not_written(self) -> None:
         self._fails("下游", no_cascade=True)

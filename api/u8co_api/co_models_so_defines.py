@@ -57,6 +57,7 @@ def _current(value: str | None) -> str:
 
 Target = Annotated[StrictStr, AfterValidator(_target)]
 Current = Annotated[StrictStr | None, AfterValidator(_current)]
+CascadeMode = Literal["best_effort", "all_or_nothing"]
 
 
 def _bad(field: str, message: str) -> ApiError:
@@ -151,6 +152,12 @@ class VoucherSoDefinesIn(CoAuth):
         False,
         description="为 true 时同一事务里把请求的列写到下游发货单 / 退货单、销售出库单、销售发票表头",
     )
+    cascade_mode: CascadeMode = Field(
+        "best_effort",
+        description="cascade=true 时的连带模式：best_effort（缺省，无法更新的下游跳过）或 "
+        "all_or_nothing（任一下游将被跳过，或任一下游列值既不等于 expect 也不等于目标值时整笔回滚 409）；"
+        "仅在 cascade=true 时允许传入",
+    )
     dry_run: DryRunFlag = False
 
     def audit_ref(self) -> str:
@@ -158,10 +165,12 @@ class VoucherSoDefinesIn(CoAuth):
 
     @model_serializer(mode="wrap")
     def _drop_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # cascade 只在为 true 时、empty_values 只在非空时转给桥。
+        # cascade 只在为 true 时、cascade_mode 只在为 all_or_nothing 时、empty_values 只在非空时转给桥。
         data = handler(self)
         if not data.get("cascade"):
             data.pop("cascade", None)
+        if data.get("cascade_mode") != "all_or_nothing":
+            data.pop("cascade_mode", None)
         if not data.get("empty_values"):
             data.pop("empty_values", None)
         return data
@@ -170,6 +179,12 @@ class VoucherSoDefinesIn(CoAuth):
     @classmethod
     def _keys_first(cls, data: Any) -> Any:
         return _prepare(data) if isinstance(data, dict) else data
+
+    @model_validator(mode="after")
+    def _check_cascade_mode(self) -> VoucherSoDefinesIn:
+        if "cascade_mode" in self.model_fields_set and not self.cascade:
+            raise _bad("cascade_mode", "cascade_mode 只能在 cascade=true 时使用")
+        return self
 
 
 class VoucherSoDefinesOut(BaseModel):

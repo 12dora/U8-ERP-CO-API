@@ -89,6 +89,9 @@ API 自己的请求校验失败时：
 | HTTP | code | 含义 | 重试 |
 | --- | --- | --- | --- |
 | 409 | `state_mismatch` | 调用前已是目标状态，不满足门槛，或提交后回读对不上。客户专用写入 `customer_fields`、`customer_person` 的 `expect` 不符另带 `detail.current` | 否 |
+| 409 | `too_many_downstream` | `vouchers/so_defines` 连带下游超过单据张数（200）、表体行数（5000）或来源订单数（200）上限，未写入 | 否 |
+| 409 | `cascade_incomplete` | `vouchers/so_defines` 使用 `cascade_mode: "all_or_nothing"` 时存在将被跳过（`locked` / `mixed_sources`）的下游单据，整笔已回滚、`detail.blocked` 列出阻塞单据 `{type, id, code, reason}` | 否 |
+| 409 | `cascade_mismatch` | `vouchers/so_defines` 使用 `cascade_mode: "all_or_nothing"` 时下游单据请求列的当前值既不等于订单 `expect` 也不等于目标值，整笔已回滚、`detail.mismatches` 列出不符项 `{type, id, code, column, current, expected}` | 否 |
 | 409 | `abbrname_taken` | `customer_fields` 改的简称已被其他客户使用 | 否 |
 | 409 | `name_taken` | `customer_fields` 改的名称已被其他客户使用（账套开启客户名称唯一时） | 否 |
 | 409 | `u8_rejected` | U8 返回了拒绝文本，`message` 是原文 | 否 |
@@ -219,6 +222,8 @@ API 自己的请求校验失败时：
 | `feature_disabled` | 第二级写入默认关闭：桥设 enableReplicatedWrites 并配置 testAccounts |
 | `no_permission`、`forbidden` | 当前操作员（令牌）没有这项权限 |
 | `state_mismatch` | 先 load 看单据当前状态 |
+| `cascade_incomplete` | 已回滚，未写入：按 detail.blocked 处理被锁定或来源不一致的下游单据，或改用 best_effort |
+| `cascade_mismatch` | 已回滚，未写入：按 detail.mismatches 核对下游单据该列当前值后再重试 |
 | `parity_violation` | 已回滚，没有写入：按 detail.violations 核对来源单据与账套设置 |
 | `unavailable`、`store_unavailable` | 稍后重试 |
 | `not_found` | 核对类型、id 或编码（只给桥返回的 `not_found`；API 自己的 404，如路由关闭，不带提示） |

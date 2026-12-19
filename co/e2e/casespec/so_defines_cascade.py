@@ -34,7 +34,14 @@ from co.e2e.casespec.so_defines_bodies import (
     untouched_problem,
     values_of,
 )
-from co.e2e.casespec.so_defines_cascade_bodies import Down, cascade_problem, cascade_write_problem, downs_of
+from co.e2e.casespec.so_defines_cascade_bodies import (
+    Down,
+    cascade_problem,
+    cascade_write_problem,
+    down_mismatch_problem,
+    downs_of,
+    incomplete_problem,
+)
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec
 from co.e2e.casespec.so_defines_sql import restore_sql, writable
@@ -50,6 +57,7 @@ _KINDS = (
 _UPDATED = ("updated", None)
 _UNCHANGED = ("unchanged", None)
 _MIXED = ("skipped", "mixed_sources")
+_ALL = "all_or_nothing"
 
 
 @dataclass
@@ -69,6 +77,7 @@ class CascTrip:
     kind: str
     cur: Snap
     new: dict[str, str]
+    aon_new: dict[str, str]
     mixed: set[Down]
 
     @property
@@ -86,6 +95,13 @@ def _snap(state: CascState, so_id: str) -> Snap:
 
 def _number(tag: str) -> str:
     return tag + os.urandom(3).hex().upper()
+
+
+def _body(trip: CascTrip, fields: dict, expect: dict, dry: bool = False, mode: str = "") -> dict:
+    body = sod_body(trip.so_id, fields, expect, cascade=True, dry=dry)
+    if mode:
+        body["cascade_mode"] = mode
+    return body
 
 
 def _post(trip: CascTrip, body: dict, want: tuple[int, str], label: str) -> tuple[str, dict]:
@@ -158,15 +174,85 @@ def _again(trip: CascTrip) -> str:
     return f"连带下游已是目标：{wrong}"[:200] if wrong else _same(trip, "连带下游已是目标")
 
 
+def _aon_dry(trip: CascTrip) -> str:
+    body = _body(trip, trip.aon_new, trip.now, dry=True, mode=_ALL)
+    bad, payload = _post(trip, body, _OK, "全量连带预演")
+    if bad:
+        return bad
+    if payload.get("dry_run") is not True:
+        return "全量连带预演应 dry_run=true"
+    wrong = reply_write(payload, True, trip.now) or cascade_problem(payload, trip.cur, trip.want(_UPDATED), PAIR)
+    return f"全量连带预演：{wrong}"[:200] if wrong else _same(trip, "全量连带预演")
+
+
+def _aon_write(trip: CascTrip) -> str:
+    bad, payload = _post(trip, _body(trip, trip.aon_new, trip.now, mode=_ALL), _OK, "全量连带写入")
+    if bad:
+        return bad
+    want = trip.want(_UPDATED)
+    wrong = reply_write(payload, True, trip.aon_new) or cascade_problem(payload, trip.cur, want, PAIR)
+    if wrong:
+        return f"全量连带写入：{wrong}"[:200]
+    after = _snap(trip.state, trip.so_id)
+    updated = {down for down, result in want.items() if result == _UPDATED}
+    problem, stamps = cascade_write_problem(trip.cur, after, trip.so_id, trip.aon_new, updated)
+    trip.state.stamps.update(stamps)
+    trip.cur = after
+    return f"全量连带写入：{problem}"[:200] if problem else ""
+
+
+def _aon_again(trip: CascTrip) -> str:
+    body = _body(trip, trip.aon_new, dict(trip.aon_new), mode=_ALL)
+    bad, payload = _post(trip, body, _OK, "全量连带已是目标")
+    if bad:
+        return bad
+    wrong = reply_write(payload, False, trip.aon_new) or cascade_problem(payload, trip.cur, trip.want(_UNCHANGED), PAIR)
+    return f"全量连带已是目标：{wrong}"[:200] if wrong else _same(trip, "全量连带已是目标")
+
+
+def _aon_mismatch(trip: CascTrip) -> str:
+    """把一张下游单据的 cdefine1 改成独立值，验证 all_or_nothing（预演与真写）均 409 cascade_mismatch 且库不变。"""
+    down = downs_of(trip.cur)[0]
+    drift = _number("DRF")
+    next_new = {"cdefine1": _number("E2N"), "cdefine2": _number("E2M")}
+    run_guarded(trip.state.env, down_restore_sql(down[0], down[1], {"cdefine1": drift}), trip.state.spec.name)
+    before = _snap(trip.state, trip.so_id)
+    want_pair = (drift, trip.now["cdefine1"] or "")
+    for dry, label in ((True, "全量连带预演下游不符"), (False, "全量连带下游不符")):
+        body = _body(trip, next_new, trip.now, dry=dry, mode=_ALL)
+        bad, payload = _post(trip, body, (409, "cascade_mismatch"), label)
+        problem = bad or down_mismatch_problem(payload, down, "cdefine1", want_pair)
+        if problem:
+            return problem
+        touched = untouched_problem(before, _snap(trip.state, trip.so_id), label)
+        if touched:
+            return f"{label}：{touched}"[:200]
+    return ""
+
+
+def _aon_incomplete(trip: CascTrip) -> str:
+    """有外来明细的订单用 all_or_nothing（预演与真写）：409 cascade_incomplete 且库不变。"""
+    for dry, label in ((True, "全量连带预演混合来源"), (False, "全量连带混合来源")):
+        body = _body(trip, trip.new, trip.now, dry=dry, mode=_ALL)
+        bad, payload = _post(trip, body, (409, "cascade_incomplete"), label)
+        problem = bad or incomplete_problem(payload, trip.mixed, "mixed_sources") or _same(trip, label)
+        if problem:
+            return problem
+    return ""
+
+
 def _plan(kind: str) -> list[Callable[[CascTrip], str]]:
-    return [_dry, _mismatch, _write, _again] if kind == "pure" else [_write]
+    if kind == "pure":
+        return [_dry, _mismatch, _write, _again, _aon_dry, _aon_write, _aon_again, _aon_mismatch]
+    return [_aon_incomplete, _write]
 
 
 def _trip(state: CascState, so_id: str, kind: str) -> str:
     start = _snap(state, so_id)
     state.start[so_id] = start
     new = {"cdefine1": _number("E2P"), "cdefine2": _number("E2I")}
-    trip = CascTrip(state, so_id, kind, start, new, _mixed_of(state, so_id))
+    aon_new = {"cdefine1": _number("E2A"), "cdefine2": _number("E2B")}
+    trip = CascTrip(state, so_id, kind, start, new, aon_new, _mixed_of(state, so_id))
     if kind == "mixed" and not trip.mixed:
         return "挑到的订单查不到有外来明细的下游单据"
     state.done.append("cascade-" + kind)

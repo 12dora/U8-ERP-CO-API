@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 
-from co.e2e.tests.sod_fake import NIL, Ask, Client, Db, exact
+from co.client.u8co_client import U8CoError
+from co.e2e.tests.sod_fake import NIL, Ask, Client, Db, exact, same
 
 _DOWN = {"DL": "dl", "RD": "rd", "SB": "sb"}
 _TYPES = {"DL": "dispatch", "RD": "sale_out", "SB": "sale_invoice"}
@@ -113,7 +114,44 @@ class CascClient(Client):
     db: CascDb
 
     def plan_down(self, so_id: int, ask: Ask) -> list[dict]:
-        return [self._decide(so_id, tag, vid, ask) for tag, vid in self.db.downs(so_id)]
+        plan = [self._decide(so_id, tag, vid, ask) for tag, vid in self.db.downs(so_id)]
+        if ask.cascade_mode == "all_or_nothing":
+            self._check_all_or_nothing(so_id, plan, ask)
+        return plan
+
+    def _check_all_or_nothing(self, so_id: int, plan: list[dict], ask: Ask) -> None:
+        blocked = [
+            {"type": item["type"], "id": item["id"], "code": item["code"], "reason": item["reason"]}
+            for item in plan
+            if item["result"] == "skipped"
+        ]
+        if blocked and not self.flags.get("ignore_incomplete"):
+            err = U8CoError(409, "cascade_incomplete", "全量连带失败")
+            err.detail = {"blocked": blocked}
+            raise err
+        mismatches = self._mismatches(plan, ask)
+        if mismatches and not self.flags.get("ignore_mismatch"):
+            if self.flags.get("write_on_mismatch"):
+                self.db.so[so_id]["cdefine1"] = ask.values["cdefine1"]
+                self.db.bump(self.db.so[so_id])
+            err = U8CoError(409, "cascade_mismatch", "全量连带失败")
+            err.detail = {"mismatches": mismatches}
+            raise err
+
+    def _mismatches(self, plan: list[dict], ask: Ask) -> list[dict]:
+        found: list[dict] = []
+        for item in plan:
+            if item["result"] != "updated":
+                continue
+            row = self.db.row(item["_tag"], item["id"])
+            for col, target in ask.values.items():
+                cur = row.get(col)
+                exp = "" if ask.expect[col] is None else ask.expect[col]
+                if not exact(cur, target) and not same(exp, cur, ask.empty):
+                    found.append(
+                        {"type": item["type"], "id": item["id"], "code": item["code"], "column": col, "current": cur, "expected": exp}
+                    )
+        return found
 
     def _agrees(self, src: int | None, so_id: int, ask: Ask) -> bool:
         if src == so_id:

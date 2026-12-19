@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 SO_DEFINES_KINDS = ("sale_order",)
+# 霰弹豁免：API 与客户端分包发布，不能互相导入
+SO_DEFINES_CASCADE_MODES = ("best_effort", "all_or_nothing")
 # 与 API 一致：请求值上限（实际长度由桥按自定义项档案核对）、列数、空值标记的个数与长度。
 SO_DEFINES_LIMIT = 120
 SO_DEFINES_MAX_FIELDS = 16
@@ -41,6 +43,7 @@ class SoDefines:
     expect: dict[str, str | None]
     empty_values: tuple[str, ...] = ()
     cascade: bool = False
+    cascade_mode: str | None = None
 
 
 class U8CoSoDefinesMixin:
@@ -56,11 +59,23 @@ class U8CoSoDefinesMixin:
         body["expect"] = _expect(change.expect, tuple(body["fields"]))
         if empty:
             body["empty_values"] = list(empty)
-        if type(change.cascade) is not bool:
-            raise ValueError("cascade 必须是 True 或 False")
-        if change.cascade:
-            body["cascade"] = True
+        _apply_cascade(body, change.cascade, change.cascade_mode)
         return self.call("/v1/vouchers/so_defines", with_key(body, idempotency_key))
+
+
+def _apply_cascade(body: dict[str, Any], cascade: object, mode: object) -> None:
+    if type(cascade) is not bool:
+        raise ValueError("cascade 必须是 True 或 False")
+    if cascade:
+        body["cascade"] = True
+    if mode is None:
+        return
+    if type(mode) is not str or mode not in SO_DEFINES_CASCADE_MODES:
+        raise ValueError(f"cascade_mode 只能是 {' 或 '.join(SO_DEFINES_CASCADE_MODES)}")
+    if not cascade:
+        raise ValueError("cascade_mode 只能在 cascade=True 时使用")
+    if mode == "all_or_nothing":
+        body["cascade_mode"] = mode
 
 
 def _head(call: U8Call, kind: str) -> dict[str, Any]:

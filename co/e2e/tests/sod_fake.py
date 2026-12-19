@@ -174,8 +174,20 @@ class Ask:
         if not isinstance(want, dict) or {key.lower() for key in want} != set(self.values):
             raise bad("expect 的键须与 fields 相同", "expect")
         self.expect = {key.lower(): value for key, value in want.items()}
+        self.cascade_mode = self._cascade_mode(fields)
         if fields.get("dry_run") and fields.get("idempotency_key"):
             raise bad("预演不能带 Idempotency-Key")
+
+    @staticmethod
+    def _cascade_mode(fields: dict) -> str:
+        if "cascade_mode" not in fields:
+            return "best_effort"
+        mode = fields["cascade_mode"]
+        if mode not in ("best_effort", "all_or_nothing"):
+            raise bad("cascade_mode 不合法", "cascade_mode")
+        if fields.get("cascade") is not True:
+            raise bad("cascade_mode 只能在 cascade=true 时使用", "cascade_mode")
+        return mode
 
     def _fields(self, raw: object) -> dict[str, str]:
         if not isinstance(raw, dict) or not 1 <= len(raw) <= 16:

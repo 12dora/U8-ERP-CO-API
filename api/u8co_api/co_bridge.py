@@ -23,6 +23,9 @@ _STATUS_BY_CODE = {
     "feature_disabled": 403,  # 桥的第二级写入总开关 enableReplicatedWrites 未打开
     "not_found": 404,
     "state_mismatch": 409,
+    "too_many_downstream": 409,
+    "cascade_incomplete": 409,
+    "cascade_mismatch": 409,
     "u8_rejected": 409,
     "workflow_enabled": 409,
     "workflow_unknown": 409,

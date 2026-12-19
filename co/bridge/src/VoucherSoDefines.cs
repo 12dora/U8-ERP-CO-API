@@ -22,12 +22,18 @@ namespace U8Co
         public const string ExpectKey = "expect";
         public const string EmptyKey = "empty_values";
         public const string CascadeKey = "cascade";
+        public const string CascadeModeKey = "cascade_mode";
+        public const string CascadeBestEffort = "best_effort";
+        public const string CascadeAllOrNothing = "all_or_nothing";
         internal const string RuleKey = "write:voucher:sale_order:so_defines";
         // 请求里的列键是 cdefine1 … cdefine16，不分大小写，规范成小写。
         internal const string KeyPrefix = "cdefine";
         internal const int MaxColumn = 16;
         // 登录前字段表（RequestsSpecs.ExtraSpecs）：路径加除公共字段外的顶层键。
-        internal static readonly string[] Spec = new string[] { Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey };
+        internal static readonly string[] Spec = new string[]
+        {
+            Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey, CascadeModeKey
+        };
         // 请求值的上限（与 API 相同）；实际上限是 U8 自定义项设置与列宽，由 VoucherSoDefinesSql 在事务里核对。
         internal const int ValueMax = 120;
         // empty_values 最多几项、每项（去两端空白后）最长几个字符。
@@ -73,7 +79,27 @@ namespace U8Co
             }
             ParseExpect(ask, Normalise(Map(body, ExpectKey), ExpectKey));
             ask.Cascade = body.ContainsKey(CascadeKey) && Flag(body[CascadeKey], CascadeKey);
+            ask.CascadeMode = ParseCascadeMode(body, ask.Cascade);
             return ask;
+        }
+
+        // cascade_mode：可省（缺省 best_effort）；给了就只能是 best_effort 或 all_or_nothing，且须同时 cascade=true。
+        internal static string ParseCascadeMode(Dictionary<string, object> body, bool cascade)
+        {
+            if (!body.ContainsKey(CascadeModeKey))
+            {
+                return CascadeBestEffort;
+            }
+            string mode = body[CascadeModeKey] as string;
+            if (mode != CascadeBestEffort && mode != CascadeAllOrNothing)
+            {
+                throw ArcReq.Bad(CascadeModeKey + " 只能是 " + CascadeBestEffort + " 或 " + CascadeAllOrNothing, CascadeModeKey);
+            }
+            if (!cascade)
+            {
+                throw ArcReq.Bad(CascadeModeKey + " 只能在 " + CascadeKey + "=true 时使用", CascadeModeKey);
+            }
+            return mode;
         }
 
         // expect 的键集合必须与 fields 完全相同；值是字符串或 null（null 按空串）。
@@ -429,6 +455,13 @@ namespace U8Co
         public string[] Empty = new string[0];
         // cascade=true：连带更新下游单据表头。
         public bool Cascade;
+        // cascade_mode：best_effort（缺省）或 all_or_nothing（全量一致，任一跳过或不符整笔回滚）。
+        public string CascadeMode = VoucherSoDefines.CascadeBestEffort;
+
+        public bool AllOrNothing
+        {
+            get { return CascadeMode == VoucherSoDefines.CascadeAllOrNothing; }
+        }
     }
 
     // 表头快照：Values 是请求各列的原值（NULL 为 null）。
