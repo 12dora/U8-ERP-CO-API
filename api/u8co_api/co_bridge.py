@@ -141,6 +141,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # 桥体里的 detail（对象）只给 4xx（401 除外）透传，序列化成 UTF-8 后超过这个字节数（32 KiB）就丢掉。
 # 例外：outcome_unknown（504，写入已提交、结果要人工核对）透传 detail 的标量（如 reason=type_mismatch、id）。
 _DETAIL_MAX = 32768
+# cascade_incomplete 的 detail.blocked 最多含 Cap=200 张下游单据（cDLCode / cCode / cSBVCode 均为 nvarchar(30)），
+# 200 张 30 个三字节字符的单号序列化约 35 KiB、四字节字符约 41 KiB，单列 64 KiB 上限以免整块 detail 被丢弃。
+_DETAIL_MAX_BY_CODE = {"cascade_incomplete": 65536}
 _OUTCOME_UNKNOWN = "outcome_unknown"
 # 桥的 message 透传前去掉控制字符、截到 300 字符；拒绝类（403）和冲突类（409）还把一串编码
 # （5 个及以上用逗号、顿号、分号隔开的编码）折成「首项 等 N 项」：不把操作员看不到的客户、科目、单号清单原样回给调用方。
@@ -186,7 +189,7 @@ def to_api_error(
     if error.hint is None and code == "not_found":
         error.hint = BRIDGE_NOT_FOUND_HINT
     if (400 <= error.status < 500 and error.status != 401) or code == _FIELDS_IGNORED:
-        error.detail = _detail(body, error.status)
+        error.detail = _detail(body, error.status, limit=_DETAIL_MAX_BY_CODE.get(code, _DETAIL_MAX))
     elif code == _OUTCOME_UNKNOWN:
         error.detail = _detail(body, error.status, scalars=True)
     if bridge_path == COMPOSE_BRIDGE_PATH:
@@ -268,7 +271,7 @@ def _hint(body: dict) -> str | None:
     return hint
 
 
-def _detail(body: dict, status: int = 400, scalars: bool = False) -> dict | None:
+def _detail(body: dict, status: int = 400, scalars: bool = False, limit: int = _DETAIL_MAX) -> dict | None:
     detail = body.get("detail")
     if not isinstance(detail, dict) or not detail:
         return None
@@ -282,7 +285,7 @@ def _detail(body: dict, status: int = 400, scalars: bool = False) -> dict | None
         text = json.dumps(detail, ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError):
         return None
-    if len(text.encode("utf-8")) > _DETAIL_MAX:
+    if len(text.encode("utf-8")) > limit:
         return None
     return detail
 

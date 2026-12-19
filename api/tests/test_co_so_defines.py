@@ -421,6 +421,24 @@ def test_cascade_incomplete_and_mismatch_details_reach_the_caller() -> None:
     assert "detail.mismatches" in wire["hint"]
 
 
+def test_cascade_incomplete_200_max_length_blockers_reach_caller() -> None:
+    blocked = [
+        {"type": "sale_invoice", "id": 2147483647 - idx, "code": "甲" * 30, "reason": "mixed_sources"}
+        for idx in range(200)
+    ]
+    assert len(json.dumps({"blocked": blocked}, ensure_ascii=False).encode("utf-8")) > 32768
+    fake = _SoBridge()
+    fake.error = to_api_error(
+        409,
+        {"ok": False, "code": "cascade_incomplete", "message": "全量连带失败", "detail": {"blocked": blocked}},
+    )
+    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
+    assert denied.status_code == 409
+    wire = denied.json()["error"]
+    assert wire["code"] == "cascade_incomplete"
+    assert wire["detail"] == {"blocked": blocked}
+
+
 # ---- OpenAPI ----
 
 

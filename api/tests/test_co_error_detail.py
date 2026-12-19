@@ -90,6 +90,23 @@ def test_invalid_or_oversized_detail_dropped(detail: object) -> None:
     assert "detail" not in _wire(error)
 
 
+def test_cascade_incomplete_allowance_is_bounded_and_scoped() -> None:
+    blocked = [
+        {"type": "sale_invoice", "id": 2147483647 - idx, "code": "甲" * 30, "reason": "mixed_sources"}
+        for idx in range(200)
+    ]
+    detail = {"blocked": blocked}
+    kept = to_api_error(409, {"ok": False, "code": "cascade_incomplete", "message": "m", "detail": detail})
+    assert kept.detail == detail
+    dropped_other = to_api_error(409, {"ok": False, "code": "cascade_mismatch", "message": "m", "detail": detail})
+    assert dropped_other.detail is None
+    too_big = to_api_error(
+        409,
+        {"ok": False, "code": "cascade_incomplete", "message": "m", "detail": {"blocked": [{"code": "x" * 70000}]}},
+    )
+    assert too_big.detail is None
+
+
 def test_api_error_detail_ignores_detail_on_5xx() -> None:
     error = ApiError(502, "internal", "内部错误")
     error.detail = {"k": 1}

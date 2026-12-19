@@ -30,7 +30,7 @@ namespace U8Co
         const string TsCond = " AND ufts=CONVERT(binary(8), CONVERT(bigint, ?))";
 
         // 找出下游单据（超过 Cap 先拒），核对下游列（缺列或非文本 400），收来源，锁其它来源订单，再逐张锁表头复查、判断，
-        // 最后核对下游列宽（超出 400）。在订单写入之前调用：本单的来源按写后值算（DecideDown）。
+        // 最后按顺序核对 all_or_nothing 一致性（409）和下游列宽（超出 400）。在订单写入之前调用：本单的来源按写后值算（DecideDown）。
         public static List<SoDownDoc> Plan(object conn, SoDefinesAsk ask, string user)
         {
             List<SoDownDoc> found = Find(conn, ask.Id);
@@ -52,8 +52,7 @@ namespace U8Co
                     docs.Add(doc);
                 }
             }
-            VoucherSoDefinesCascade.CheckWidths(ask, docs);
-            VoucherSoDefinesCascade.CheckAllOrNothing(ask, docs);
+            VoucherSoDefinesCascade.Validate(ask, docs);
             return docs;
         }
 
@@ -265,6 +264,41 @@ namespace U8Co
                 + (ts ? TsCond : "");
         }
 
+        // 决定要写入的列键：best_effort 沿用既有行为写全部请求列；all_or_nothing 只写当前值不等于目标值的列，
+        // 避免把已匹配（如含首尾空白）的列顺带改写。
+        internal static List<string> WriteKeys(SoDefinesAsk ask, SoDownDoc doc)
+        {
+            if (!ask.AllOrNothing)
+            {
+                return ask.Keys;
+            }
+            List<string> keys = new List<string>();
+            foreach (string key in ask.Keys)
+            {
+                if (!VoucherSoDefines.Exact(VoucherSoDefines.Get(doc.Values, key), ask.Values[key]))
+                {
+                    keys.Add(key);
+                }
+            }
+            return keys;
+        }
+
+        // UPDATE 句的参数：与 WriteKeys / UpdateSql 的列顺序一致，末尾为主键和可选 ufts。
+        internal static object[] UpdateArgs(SoDefinesAsk ask, SoDownDoc doc, List<string> keys, bool ts)
+        {
+            List<object> args = new List<object>();
+            foreach (string key in keys)
+            {
+                args.Add(ask.Values[key]);
+            }
+            args.Add(doc.Id);
+            if (ts)
+            {
+                args.Add(doc.Ts);
+            }
+            return args.ToArray();
+        }
+
         // 逐张写结论为 updated 的单据并回读：请求各列等于目标才算；不符时行版本没变是别人在中间改了（409），变了是结果未知（504）。
         public static void Write(object conn, SoDefinesAsk ask, List<SoDownDoc> docs)
         {
@@ -274,18 +308,13 @@ namespace U8Co
                 {
                     continue;
                 }
+                List<string> keys = WriteKeys(ask, doc);
+                if (keys.Count == 0)
+                {
+                    continue;
+                }
                 bool ts = doc.Ts.Length > 0;
-                List<object> args = new List<object>();
-                foreach (string key in ask.Keys)
-                {
-                    args.Add(ask.Values[key]);
-                }
-                args.Add(doc.Id);
-                if (ts)
-                {
-                    args.Add(doc.Ts);
-                }
-                GlSql.Exec(conn, UpdateSql(doc.Kind, ask.Keys, ts), args.ToArray());
+                GlSql.Exec(conn, UpdateSql(doc.Kind, keys, ts), UpdateArgs(ask, doc, keys, ts));
                 Confirm(conn, ask, doc, ts);
             }
         }

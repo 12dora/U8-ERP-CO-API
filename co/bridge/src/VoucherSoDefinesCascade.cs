@@ -106,6 +106,14 @@ namespace U8Co
             }
         }
 
+        // 计划收尾核对（顺序固定）：先跑 all_or_nothing 一致性（409 cascade_incomplete / cascade_mismatch），
+        // 再核对要更新单据的列宽（400 bad_request），避免列宽 400 掩盖阻塞 409。预演与真写共走此路径。
+        internal static void Validate(SoDefinesAsk ask, List<SoDownDoc> docs)
+        {
+            CheckAllOrNothing(ask, docs);
+            CheckWidths(ask, docs);
+        }
+
         // cascade_mode=all_or_nothing 的纯判断（自检覆盖）：在任何写入之前调用（预演同样）。
         // 1. 任一下游单据将被跳过（任意原因）→ 409 cascade_incomplete，detail.blocked 列出每张阻塞单据；
         // 2. 每张将更新的下游单据，每个请求列当前须等于订单的 expect（按 Same 口径，含 empty_values）或已等于目标值（Exact），

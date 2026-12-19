@@ -19,6 +19,8 @@ namespace U8Co
             CheckAllOrNothingOk();
             CheckAllOrNothingBlocked();
             CheckAllOrNothingMismatch();
+            CheckWriteKeys();
+            CheckValidateOrder();
             VoucherSoDefinesLinksSelfTest.Run();
         }
 
@@ -221,6 +223,103 @@ namespace U8Co
             }
             List<object> capped = ExpectMismatch("cap", single, many, 25);
             Expect("cap 20", capped.Count == VoucherSoDefinesCascade.MismatchDetailCap);
+        }
+
+        // all_or_nothing 部分列已匹配（含首尾空白）：只写有变化的列，保留原列空白；best_effort 沿用既有行为写全部请求列。
+        static void CheckWriteKeys()
+        {
+            SoDefinesAsk atomic = AllAsk("A", "C", "X", "B", new string[0]);
+            SoDownDoc doc = Planned(atomic, Doc(" A ", "B", "", Src(7, null, null)), "张三");
+            VoucherSoDefinesCascade.Validate(atomic, new List<SoDownDoc>(new SoDownDoc[] { doc }));
+            List<string> keys = VoucherSoDefinesDown.WriteKeys(atomic, doc);
+            Eq("aon write keys", string.Join(",", keys.ToArray()), "cdefine2");
+            Eq("aon update sql", VoucherSoDefinesDown.UpdateSql(doc.Kind, keys, true),
+                "UPDATE DispatchList SET cDefine2=? WHERE DLID=? AND ufts=CONVERT(binary(8), CONVERT(bigint, ?))");
+            object[] args = VoucherSoDefinesDown.UpdateArgs(atomic, doc, keys, true);
+            Eq("aon args len", args.Length, 3);
+            Eq("aon args val", args[0], "C");
+            Eq("aon args id", args[1], 11);
+            Eq("aon args ts", args[2], "200");
+            foreach (string key in keys)
+            {
+                doc.Values[key] = atomic.Values[key];
+            }
+            Eq("aon raw col1 survives", doc.Values["cdefine1"], " A ");
+            Eq("aon col2 updated", doc.Values["cdefine2"], "C");
+            CheckBestEffortWriteKeys();
+        }
+
+        static void CheckBestEffortWriteKeys()
+        {
+            SoDefinesAsk best = VoucherSoDefinesSelfTest.Ask2("A", "C", "X", "B");
+            best.Cascade = true;
+            SoDownDoc doc = Planned(best, Doc(" A ", "B", "", Src(7, null, null)), "张三");
+            List<string> keys = VoucherSoDefinesDown.WriteKeys(best, doc);
+            Eq("best write keys", string.Join(",", keys.ToArray()), "cdefine1,cdefine2");
+            object[] args = VoucherSoDefinesDown.UpdateArgs(best, doc, keys, true);
+            Eq("best args len", args.Length, 4);
+            Eq("best args val1", args[0], "A");
+            Eq("best args val2", args[1], "C");
+        }
+
+        // all_or_nothing 先查阻塞 409 再查列宽 400（预演与真写路径一致）；无阻塞时仍报列宽 400；best_effort 沿用列宽 400。
+        static void CheckValidateOrder()
+        {
+            SoDefinesAsk ask = AllAsk("DEMO-001", "文本B", "", "", new string[0]);
+            SoDownDoc locked = Planned(ask, Doc(null, null, "李四", Src(7, null, null)), "张三");
+            SoDownDoc wide = Planned(ask, Doc(null, null, "", Src(7, null, null)), "张三");
+            wide.Id = 12;
+            wide.Code = "FH0002";
+            wide.Limits["cdefine1"] = 4;
+            List<SoDownDoc> both = new List<SoDownDoc>(new SoDownDoc[] { locked, wide });
+            ExpectValidateIncomplete("validate write", ask, both);
+            DryRun.Begin(null);
+            try
+            {
+                ExpectValidateIncomplete("validate dry", ask, both);
+            }
+            finally
+            {
+                DryRun.End();
+            }
+            ExpectValidateWide("validate wide only", ask, new List<SoDownDoc>(new SoDownDoc[] { wide }), "fields.cdefine1");
+            SoDefinesAsk best = VoucherSoDefinesSelfTest.Ask2("DEMO-001", "文本B", "", "");
+            best.Cascade = true;
+            ExpectValidateWide("validate best wide", best, both, "fields.cdefine1");
+        }
+
+        static void ExpectValidateIncomplete(string name, SoDefinesAsk ask, List<SoDownDoc> docs)
+        {
+            try
+            {
+                VoucherSoDefinesCascade.Validate(ask, docs);
+                if (DryRun.Active)
+                {
+                    DryRun.StopWith(null, new Dictionary<string, object>());
+                }
+            }
+            catch (BridgeException ex)
+            {
+                List<object> blocked = ex.Detail == null ? null : ex.Detail["blocked"] as List<object>;
+                Expect(name, ex.Status == 409 && ex.Code == VoucherSoDefinesCascade.IncompleteCode && blocked != null && blocked.Count == 1);
+                ExpectBlockedItem(name + " item", blocked[0], "dispatch", 11, "FH0001", "locked");
+                return;
+            }
+            throw new InvalidOperationException("so_defines cascade " + name + " not refused");
+        }
+
+        static void ExpectValidateWide(string name, SoDefinesAsk ask, List<SoDownDoc> docs, string field)
+        {
+            try
+            {
+                VoucherSoDefinesCascade.Validate(ask, docs);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == 400 && ex.Code == "bad_request" && ex.Field == field);
+                return;
+            }
+            throw new InvalidOperationException("so_defines cascade " + name + " not refused");
         }
 
         static SoDefinesAsk AllAsk(string v1, string v2, string e1, string e2, string[] empty)
