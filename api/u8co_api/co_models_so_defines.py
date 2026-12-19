@@ -36,11 +36,22 @@ _EMPTY_LEN = 20
 _KEY = re.compile(r"cdefine([1-9]|1[0-6])\Z")
 _SNAPSHOT_PATTERN = r"^[0-9a-f]{64}$"
 _SNAPSHOT = re.compile(r"[0-9a-f]{64}\Z")
+_RELATED_MAX = 50
+_RELATED_ID_PATTERN = r"^[1-9][0-9]{0,9}$"
+_RELATED_ID = re.compile(r"[1-9][0-9]{0,9}\Z")
+_UFTS_PATTERN = r"^[0-9]{1,20}$"
+_UFTS = re.compile(r"[0-9]{1,20}\Z")
 
 
 def _omit_default(schema: dict[str, Any]) -> None:
     """OpenAPI 中标记字段可省略，但不暴露内部占位默认值。"""
     schema.pop("default", None)
+
+
+def _related_versions_schema(schema: dict[str, Any]) -> None:
+    """OpenAPI 中标记 related_versions 可省略、补全键名正则，不暴露内部占位默认值。"""
+    schema.pop("default", None)
+    schema["propertyNames"] = {"pattern": _RELATED_ID_PATTERN}
 
 
 SO_DEFINES_HELP = op_doc(
@@ -65,6 +76,7 @@ def _current(value: str | None) -> str:
 
 Target = Annotated[StrictStr, AfterValidator(_target)]
 Current = Annotated[StrictStr | None, AfterValidator(_current)]
+RelatedUfts = Annotated[StrictStr, Field(pattern=_UFTS_PATTERN)]
 CascadeMode = Literal["best_effort", "all_or_nothing"]
 
 
@@ -115,6 +127,19 @@ def _check_expect(fields: dict[str, Any], expect: dict[str, Any]) -> None:
     for key in expect:
         if key not in fields:
             raise _bad(f"expect.{key}", f"expect.{key} 不在 fields 里")
+
+
+def _check_related_versions(related: dict[str, str], target_id: int) -> None:
+    if not 1 <= len(related) <= _RELATED_MAX:
+        raise _bad("related_versions", f"related_versions 须为 1 到 {_RELATED_MAX} 项非空对象")
+    for key, value in related.items():
+        field = f"related_versions.{key}" if key else "related_versions"
+        if _RELATED_ID.fullmatch(key) is None or int(key) > _ID_MAX:
+            raise _bad(field, "related_versions 的键必须是正 32 位十进制销售订单主键（无前导 0）")
+        if int(key) == target_id:
+            raise _bad(field, "related_versions 的键不能是当前目标销售订单主键")
+        if _UFTS.fullmatch(value) is None:
+            raise _bad(field, "related_versions 的值必须是 1 到 20 位无符号十进制 ufts 字符串")
 
 
 def _prepare(data: dict[str, Any]) -> dict[str, Any]:
@@ -173,6 +198,16 @@ class VoucherSoDefinesIn(CoAuth):
         description="可选（仅 cascade_mode=all_or_nothing 时允许传入，不能为 null），传入上次 dry_run 返回的 64 位小写十六进制 "
         "cascade_snapshot；若订单或下游单据集合在预演后发生变化则整笔回滚并返回 409 cascade_changed",
     )
+    related_versions: dict[StrictStr, RelatedUfts] = Field(
+        default_factory=dict,
+        min_length=1,
+        max_length=_RELATED_MAX,
+        json_schema_extra=_related_versions_schema,
+        description="可选（仅 cascade_mode=all_or_nothing 时允许传入，不能为 null），由调用方按需给出的关联销售订单行版本映射 "
+        "{订单主键字符串: 无符号十进制 ufts 字符串（1 到 20 位数字）}，1 到 50 项，键须为正 32 位十进制整数（无前导 0、不含当前目标订单）；"
+        "任一关联订单不存在或 ufts 不符时整笔回滚并返回 409 cascade_changed（dry_run 与正式写入一致），绝不修改关联订单",
+        examples=[{"1000124": "662316"}],
+    )
     dry_run: DryRunFlag = False
 
     def audit_ref(self) -> str:
@@ -181,7 +216,7 @@ class VoucherSoDefinesIn(CoAuth):
     @model_serializer(mode="wrap")
     def _drop_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         # cascade 只在为 true 时、cascade_mode 只在为 all_or_nothing 时、
-        # cascade_snapshot 只在传入时、empty_values 只在非空时转给桥。
+        # cascade_snapshot / related_versions 只在传入时、empty_values 只在非空时转给桥。
         data = handler(self)
         if not data.get("cascade"):
             data.pop("cascade", None)
@@ -189,6 +224,8 @@ class VoucherSoDefinesIn(CoAuth):
             data.pop("cascade_mode", None)
         if not data.get("cascade_snapshot"):
             data.pop("cascade_snapshot", None)
+        if not data.get("related_versions"):
+            data.pop("related_versions", None)
         if not data.get("empty_values"):
             data.pop("empty_values", None)
         return data
@@ -202,12 +239,16 @@ class VoucherSoDefinesIn(CoAuth):
     def _check_cascade_mode(self) -> VoucherSoDefinesIn:
         if "cascade_mode" in self.model_fields_set and not self.cascade:
             raise _bad("cascade_mode", "cascade_mode 只能在 cascade=true 时使用")
-        if "cascade_snapshot" not in self.model_fields_set:
-            return self
-        if not self.cascade or self.cascade_mode != "all_or_nothing":
-            raise _bad("cascade_snapshot", "cascade_snapshot 只能在 cascade_mode=all_or_nothing 时使用")
-        if _SNAPSHOT.fullmatch(self.cascade_snapshot) is None:
-            raise _bad("cascade_snapshot", "cascade_snapshot 必须是 64 位小写十六进制串")
+        all_or_nothing = self.cascade and self.cascade_mode == "all_or_nothing"
+        if "cascade_snapshot" in self.model_fields_set:
+            if not all_or_nothing:
+                raise _bad("cascade_snapshot", "cascade_snapshot 只能在 cascade_mode=all_or_nothing 时使用")
+            if _SNAPSHOT.fullmatch(self.cascade_snapshot) is None:
+                raise _bad("cascade_snapshot", "cascade_snapshot 必须是 64 位小写十六进制串")
+        if "related_versions" in self.model_fields_set:
+            if not all_or_nothing:
+                raise _bad("related_versions", "related_versions 只能在 cascade_mode=all_or_nothing 时使用")
+            _check_related_versions(self.related_versions, self.id)
         return self
 
 

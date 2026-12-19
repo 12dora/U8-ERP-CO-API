@@ -60,7 +60,7 @@ DEFAULT_HINTS = {
     "state_mismatch": "先 load 看单据当前状态",
     "cascade_incomplete": "已回滚，未写入：按 detail.blocked 处理被锁定或来源不一致的下游单据，或改用 best_effort",
     "cascade_mismatch": "已回滚，未写入：按 detail.mismatches 核对下游单据该列当前值后再重试",
-    "cascade_changed": "已回滚，未写入：订单或下游单据在预演后发生变化，请重新 dry_run 核对后再提交",
+    "cascade_changed": "已回滚，未写入：订单、关联订单或下游单据在预演后发生变化，请重新 dry_run 核对后再提交",
     "parity_violation": "已回滚，没有写入：按 detail.violations 核对来源单据与账套设置",
     # 通用报表（reports/uap/*）
     "missing_filter": "用 reports/uap/describe 查看必填过滤项",
