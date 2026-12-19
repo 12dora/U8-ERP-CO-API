@@ -36,6 +36,16 @@ _CASCADE = [
         "before": {"cdefine1": "DEMO-002", "cdefine2": None},
     },
 ]
+_CASCADE_ALL = [
+    _CASCADE[0],
+    {
+        "type": "sale_out",
+        "id": 1000000031,
+        "code": "CK0001",
+        "result": "unchanged",
+        "before": {"cdefine1": "DEMO-001", "cdefine2": "文本A"},
+    },
+]
 
 
 class _SoBridge(FakeBridge):
@@ -43,7 +53,8 @@ class _SoBridge(FakeBridge):
         self.calls.append((path, dict(payload)))
         if self.error is not None:
             raise self.error
-        extra = {"cascade": [dict(item) for item in _CASCADE]} if payload.get("cascade") is True else {}
+        items = _CASCADE_ALL if payload.get("cascade_mode") == "all_or_nothing" else _CASCADE
+        extra = {"cascade": [dict(item) for item in items]} if payload.get("cascade") is True else {}
         if payload.get("dry_run") is True:
             if payload.get("cascade_mode") == "all_or_nothing":
                 extra["cascade_snapshot"] = _SNAP_A
@@ -92,7 +103,7 @@ def test_forwards_fields_and_expect_null_as_empty_string() -> None:
     assert (body["ok"], body["changed"], body["code"]) == (True, True, "SO0001")
     assert body["current"] == {"cdefine1": "DEMO-001", "cdefine2": "文本A"}
     assert body["ufts"] == "0x00000000000A1B2C"
-    assert "cascade" not in body
+    assert "cascade" not in body and "cascade_snapshot" not in body
 
 
 def test_keys_are_normalised_to_lowercase() -> None:
@@ -143,6 +154,7 @@ def test_cascade_mode_forwarding_and_best_effort_byte_parity() -> None:
     ok = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
     assert ok.status_code == 200, ok.text
     assert fake.calls[-1][1]["cascade_mode"] == "all_or_nothing"
+    assert ok.json()["cascade"] == _CASCADE_ALL
 
 
 def test_sealed_keys_with_cascade_mode_all_or_nothing() -> None:
@@ -339,13 +351,16 @@ def test_dry_run_with_a_key_is_refused() -> None:
 
 def test_dry_run_is_forwarded_as_validate_and_keeps_the_cascade_list() -> None:
     fake = _SoBridge()
+    best = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True))
+    assert best.status_code == 200, best.text
+    assert best.json()["cascade"] == _CASCADE
     ok = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True, cascade_mode="all_or_nothing"))
     assert ok.status_code == 200, ok.text
     sent = fake.calls[-1][1]
     assert (sent["dry_run"], sent["cascade"], sent["cascade_mode"]) == (True, True, "all_or_nothing")
     data = ok.json()
-    assert (data["dry_run"], data["mode"]) == (True, "validate")
-    assert data["cascade"] == _CASCADE
+    assert (data["dry_run"], data["mode"], data["cascade_snapshot"]) == (True, "validate", _SNAP_A)
+    assert data["cascade"] == _CASCADE_ALL
 
 
 def test_already_current_returns_changed_false() -> None:
@@ -443,12 +458,20 @@ def test_locked_by_another_user_is_state_mismatch_with_reason() -> None:
 
 
 def test_openapi_lists_the_write() -> None:
-    operation = _spec()["paths"][_PATH]["post"]
+    spec = _spec()
+    operation = spec["paths"][_PATH]["post"]
     assert operation["summary"] == "写销售订单表头自定义项"
     assert operation["operationId"] == "coVoucherSoDefines"
     description = operation["description"]
     assert "权限：写" in description
     for word in ("cdefine1", "expect"):
         assert word in description
-    body = _spec()["components"]["schemas"]["VoucherSoDefinesIn"]["properties"]
-    assert {"fields", "expect", "cascade", "cascade_mode", "cascade_snapshot"} <= set(body)
+    schemas = spec["components"]["schemas"]
+    req = schemas["VoucherSoDefinesIn"]
+    assert {"fields", "expect", "cascade", "cascade_mode", "cascade_snapshot"} <= set(req["properties"])
+    for model_schema in (req, schemas["VoucherSoDefinesOut"]):
+        assert "cascade_snapshot" not in model_schema.get("required", [])
+        snap = model_schema["properties"]["cascade_snapshot"]
+        assert snap["type"] == "string"
+        assert snap["pattern"] == "^[0-9a-f]{64}$"
+        assert "anyOf" not in snap and "default" not in snap

@@ -25,7 +25,7 @@ API 的错误体（桥的形状见[下文](#bridge-vs-api)）：
 
 `field` 的写法：点号分隔，键名写法同调用方发来的（桥自己生成的路径用小写），数组下标从 0 开始，例如 `lines`、`head.ccuscode`、`lines.2.iquantity`（不知道下标时 `lines.iquantity`）、`fields.ccusname`（档案）、`items.0.archive`。只含字母、数字、`_`、`.`、`-`，最长 200。
 
-`detail` 的例子：存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`；新增、生单回读类型不符的 504 `outcome_unknown` 带 `reason=type_mismatch`、`id`。API 转出桥给的对象，403 和 504 `outcome_unknown` 只保留标量值（字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉。
+`detail` 的例子：存货核算记账 409 时的 `uncosted`（`[{wh, inv, batch}]`，最多 20 项）和 `uncosted_total`；新增、生单回读类型不符的 504 `outcome_unknown` 带 `reason=type_mismatch`、`id`。API 转出桥给的对象，403 和 504 `outcome_unknown` 只保留标量值（字符串同 `message` 截断）；不是对象、为空或序列化后超过 32 KiB 时丢掉（`cascade_incomplete` 例外，上限 64 KiB；这限制的是 `detail` 字段本身，桥错误响应整体仍受 64 KiB 上限约束，超出按 502 `bad_response` 处理）。
 
 API 自己的请求校验失败时：
 
