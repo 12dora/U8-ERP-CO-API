@@ -92,6 +92,7 @@ API 自己的请求校验失败时：
 | 409 | `too_many_downstream` | `vouchers/so_defines` 连带下游超过单据张数（200）、表体行数（5000）或来源订单数（200）上限，未写入 | 否 |
 | 409 | `cascade_incomplete` | `vouchers/so_defines` 使用 `cascade_mode: "all_or_nothing"` 时存在将被跳过（`locked` / `mixed_sources`）的下游单据，整笔已回滚、`detail.blocked` 列出阻塞单据 `{type, id, code, reason}` | 否 |
 | 409 | `cascade_mismatch` | `vouchers/so_defines` 使用 `cascade_mode: "all_or_nothing"` 时下游单据请求列的当前值既不等于订单 `expect` 也不等于目标值，整笔已回滚、`detail.mismatches` 列出不符项 `{type, id, code, column, current, expected}` | 否 |
+| 409 | `cascade_changed` | `vouchers/so_defines` 使用 `cascade_mode: "all_or_nothing"` 并传入 `cascade_snapshot` 时，已加锁的订单或下游单据集合与预演快照不符（如期间新增下游单据或行版本变化），整笔已回滚、`detail` 带 `expected` 与 `current` | 否 |
 | 409 | `abbrname_taken` | `customer_fields` 改的简称已被其他客户使用 | 否 |
 | 409 | `name_taken` | `customer_fields` 改的名称已被其他客户使用（账套开启客户名称唯一时） | 否 |
 | 409 | `u8_rejected` | U8 返回了拒绝文本，`message` 是原文 | 否 |

@@ -34,6 +34,7 @@ _FIELDS_MAX = 16
 _EMPTY_MAX = 8
 _EMPTY_LEN = 20
 _KEY = re.compile(r"cdefine([1-9]|1[0-6])\Z")
+_SNAPSHOT = re.compile(r"[0-9a-f]{64}\Z")
 
 SO_DEFINES_HELP = op_doc(
     "把销售订单表头的文本自定义项 cdefine1–16 设成请求值，已审核、已有下游单据的订单也能写，可选连带下游单据表头。"
@@ -158,6 +159,11 @@ class VoucherSoDefinesIn(CoAuth):
         "all_or_nothing（任一下游将被跳过，或任一下游列值既不等于 expect 也不等于目标值时整笔回滚 409）；"
         "仅在 cascade=true 时允许传入",
     )
+    cascade_snapshot: StrictStr | None = Field(
+        None,
+        description="可选（仅 cascade_mode=all_or_nothing 时允许传入），传入上次 dry_run 返回的 64 位小写十六进制 "
+        "cascade_snapshot；若订单或下游单据集合在预演后发生变化则整笔回滚并返回 409 cascade_changed",
+    )
     dry_run: DryRunFlag = False
 
     def audit_ref(self) -> str:
@@ -165,12 +171,15 @@ class VoucherSoDefinesIn(CoAuth):
 
     @model_serializer(mode="wrap")
     def _drop_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # cascade 只在为 true 时、cascade_mode 只在为 all_or_nothing 时、empty_values 只在非空时转给桥。
+        # cascade 只在为 true 时、cascade_mode 只在为 all_or_nothing 时、
+        # cascade_snapshot 只在传入时、empty_values 只在非空时转给桥。
         data = handler(self)
         if not data.get("cascade"):
             data.pop("cascade", None)
         if data.get("cascade_mode") != "all_or_nothing":
             data.pop("cascade_mode", None)
+        if data.get("cascade_snapshot") is None:
+            data.pop("cascade_snapshot", None)
         if not data.get("empty_values"):
             data.pop("empty_values", None)
         return data
@@ -184,6 +193,12 @@ class VoucherSoDefinesIn(CoAuth):
     def _check_cascade_mode(self) -> VoucherSoDefinesIn:
         if "cascade_mode" in self.model_fields_set and not self.cascade:
             raise _bad("cascade_mode", "cascade_mode 只能在 cascade=true 时使用")
+        if "cascade_snapshot" not in self.model_fields_set:
+            return self
+        if not self.cascade or self.cascade_mode != "all_or_nothing":
+            raise _bad("cascade_snapshot", "cascade_snapshot 只能在 cascade_mode=all_or_nothing 时使用")
+        if self.cascade_snapshot is None or _SNAPSHOT.fullmatch(self.cascade_snapshot) is None:
+            raise _bad("cascade_snapshot", "cascade_snapshot 必须是 64 位小写十六进制串")
         return self
 
 

@@ -23,6 +23,7 @@ namespace U8Co
         public const string EmptyKey = "empty_values";
         public const string CascadeKey = "cascade";
         public const string CascadeModeKey = "cascade_mode";
+        public const string CascadeSnapshotKey = VoucherSoDefinesSnapshot.Key;
         public const string CascadeBestEffort = "best_effort";
         public const string CascadeAllOrNothing = "all_or_nothing";
         internal const string RuleKey = "write:voucher:sale_order:so_defines";
@@ -32,7 +33,7 @@ namespace U8Co
         // 登录前字段表（RequestsSpecs.ExtraSpecs）：路径加除公共字段外的顶层键。
         internal static readonly string[] Spec = new string[]
         {
-            Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey, CascadeModeKey
+            Path, "type", "id", FieldsKey, ExpectKey, EmptyKey, CascadeKey, CascadeModeKey, CascadeSnapshotKey
         };
         // 请求值的上限（与 API 相同）；实际上限是 U8 自定义项设置与列宽，由 VoucherSoDefinesSql 在事务里核对。
         internal const int ValueMax = 120;
@@ -80,6 +81,7 @@ namespace U8Co
             ParseExpect(ask, Normalise(Map(body, ExpectKey), ExpectKey));
             ask.Cascade = body.ContainsKey(CascadeKey) && Flag(body[CascadeKey], CascadeKey);
             ask.CascadeMode = ParseCascadeMode(body, ask.Cascade);
+            ask.CascadeSnapshot = ParseCascadeSnapshot(body, ask.AllOrNothing);
             return ask;
         }
 
@@ -100,6 +102,26 @@ namespace U8Co
                 throw ArcReq.Bad(CascadeModeKey + " 只能在 " + CascadeKey + "=true 时使用", CascadeModeKey);
             }
             return mode;
+        }
+
+        // cascade_snapshot：可省；给了就只能在 cascade_mode=all_or_nothing 时使用，且须是 64 位小写十六进制串。
+        internal static string ParseCascadeSnapshot(Dictionary<string, object> body, bool allOrNothing)
+        {
+            if (!body.ContainsKey(CascadeSnapshotKey))
+            {
+                return null;
+            }
+            if (!allOrNothing)
+            {
+                throw ArcReq.Bad(CascadeSnapshotKey + " 只能在 " + CascadeModeKey + "=" + CascadeAllOrNothing + " 时使用",
+                    CascadeSnapshotKey);
+            }
+            string hex = body[CascadeSnapshotKey] as string;
+            if (!VoucherSoDefinesSnapshot.IsValidHex(hex))
+            {
+                throw ArcReq.Bad(CascadeSnapshotKey + " 必须是 64 位小写十六进制串", CascadeSnapshotKey);
+            }
+            return hex;
         }
 
         // expect 的键集合必须与 fields 完全相同；值是字符串或 null（null 按空串）。
@@ -457,6 +479,8 @@ namespace U8Co
         public bool Cascade;
         // cascade_mode：best_effort（缺省）或 all_or_nothing（全量一致，任一跳过或不符整笔回滚）。
         public string CascadeMode = VoucherSoDefines.CascadeBestEffort;
+        // cascade_snapshot：可选乐观并发摘要（仅 all_or_nothing），null 表示不核对。
+        public string CascadeSnapshot;
 
         public bool AllOrNothing
         {

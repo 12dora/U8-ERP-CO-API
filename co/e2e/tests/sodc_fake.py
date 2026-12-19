@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 from co.client.u8co_client import U8CoError
@@ -116,8 +118,38 @@ class CascClient(Client):
     def plan_down(self, so_id: int, ask: Ask) -> list[dict]:
         plan = [self._decide(so_id, tag, vid, ask) for tag, vid in self.db.downs(so_id)]
         if ask.cascade_mode == "all_or_nothing":
+            self._check_snapshot(so_id, plan, ask)
             self._check_all_or_nothing(so_id, plan, ask)
         return plan
+
+    def snapshot_of(self, so_id: int, ask: Ask, plan: list[dict] | None) -> str:
+        so = self.db.so[so_id]
+        keys = sorted(ask.values)
+        so_ufts = (so.get("ufts") or "").strip()
+        so_entry: dict = {"id": so_id, "code": so.get("csocode") or "", "ufts": so_ufts}
+        if not so_ufts:
+            so_entry["values"] = {key: so.get(key) for key in keys}
+        docs = [self._doc_snap(item, keys) for item in (plan or [])]
+        docs.sort(key=lambda item: (item["type"], item["id"], item["code"], item["ufts"]))
+        raw = json.dumps({"v": 1, "so": so_entry, "docs": docs}, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _doc_snap(self, item: dict, keys: list[str]) -> dict:
+        row = self.db.row(item["_tag"], item["id"])
+        ufts = (row.get("ufts") or "").strip()
+        entry: dict = {"type": item["type"], "id": item["id"], "code": item["code"], "ufts": ufts}
+        if not ufts:
+            entry["values"] = {key: row.get(key) for key in keys}
+        return entry
+
+    def _check_snapshot(self, so_id: int, plan: list[dict], ask: Ask) -> None:
+        if ask.cascade_snapshot is None or self.flags.get("ignore_snapshot"):
+            return
+        actual = self.snapshot_of(so_id, ask, plan)
+        if ask.cascade_snapshot != actual:
+            err = U8CoError(409, "cascade_changed", "订单或下游单据集合在预演后已变化")
+            err.detail = {"expected": ask.cascade_snapshot, "current": actual}
+            raise err
 
     def _check_all_or_nothing(self, so_id: int, plan: list[dict], ask: Ask) -> None:
         blocked = [

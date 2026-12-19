@@ -28,6 +28,8 @@ SO_DEFINES_MAX_FIELDS = 16
 SO_DEFINES_MAX_EMPTY = 8
 SO_DEFINES_EMPTY_LEN = 20
 _KEY = re.compile(r"cdefine([1-9]|1[0-6])\Z")
+# 霰弹豁免：API 与客户端分包发布，不能互相导入
+_SNAPSHOT = re.compile(r"[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class SoDefines:
     empty_values: tuple[str, ...] = ()
     cascade: bool = False
     cascade_mode: str | None = None
+    cascade_snapshot: str | None = None
 
 
 class U8CoSoDefinesMixin:
@@ -60,6 +63,7 @@ class U8CoSoDefinesMixin:
         if empty:
             body["empty_values"] = list(empty)
         _apply_cascade(body, change.cascade, change.cascade_mode)
+        _apply_snapshot(body, change.cascade_snapshot, change.cascade_mode)
         return self.call("/v1/vouchers/so_defines", with_key(body, idempotency_key))
 
 
@@ -76,6 +80,16 @@ def _apply_cascade(body: dict[str, Any], cascade: object, mode: object) -> None:
         raise ValueError("cascade_mode 只能在 cascade=True 时使用")
     if mode == "all_or_nothing":
         body["cascade_mode"] = mode
+
+
+def _apply_snapshot(body: dict[str, Any], snapshot: object, mode: object) -> None:
+    if snapshot is None:
+        return
+    if mode != "all_or_nothing":
+        raise ValueError("cascade_snapshot 只能在 cascade_mode=all_or_nothing 时使用")
+    if type(snapshot) is not str or _SNAPSHOT.fullmatch(snapshot) is None:
+        raise ValueError("cascade_snapshot 必须是 64 位小写十六进制串")
+    body["cascade_snapshot"] = snapshot
 
 
 def _head(call: U8Call, kind: str) -> dict[str, Any]:

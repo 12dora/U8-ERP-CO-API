@@ -56,9 +56,12 @@ namespace U8Co
             CheckColumns(ask, cols);
             SoDefinesPlan plan = VoucherSoDefines.Decide(ask, snap);
             List<SoDownDoc> down = ask.Cascade ? VoucherSoDefinesDown.Plan(conn, ask, User(ctx)) : null;
+            string cascadeSnapshot = VoucherSoDefinesSnapshot.VerifyAllOrNothing(ask, snap, down);
             if (DryRun.Active)
             {
-                DryRun.StopWith(ctx, VoucherSoDefinesCascade.WithCascade(VoucherSoDefines.DryBody(ask, snap, plan.Changed), ask, down));
+                Dictionary<string, object> dry = VoucherSoDefinesCascade.WithCascade(
+                    VoucherSoDefines.DryBody(ask, snap, plan.Changed), ask, down);
+                DryRun.StopWith(ctx, VoucherSoDefinesSnapshot.Attach(dry, cascadeSnapshot));
             }
             SoDefinesSnap after = snap;
             if (plan.Changed)

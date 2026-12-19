@@ -26,6 +26,7 @@ _STATUS_BY_CODE = {
     "too_many_downstream": 409,
     "cascade_incomplete": 409,
     "cascade_mismatch": 409,
+    "cascade_changed": 409,
     "u8_rejected": 409,
     "workflow_enabled": 409,
     "workflow_unknown": 409,

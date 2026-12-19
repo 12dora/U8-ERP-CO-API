@@ -52,7 +52,6 @@ namespace U8Co
                     docs.Add(doc);
                 }
             }
-            VoucherSoDefinesCascade.Validate(ask, docs);
             return docs;
         }
 

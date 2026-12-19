@@ -29,6 +29,12 @@ def add_commands(sub: Any) -> None:
         default=None,
         help="连带模式（须同时带 --cascade）：best_effort 或 all_or_nothing",
     )
+    cmd.add_argument(
+        "--cascade-snapshot",
+        default=None,
+        metavar="SHA256",
+        help="乐观并发摘要（须与 --cascade --cascade-mode all_or_nothing 同用，取自上次预演的 cascade_snapshot）",
+    )
 
 
 def _pairs(values: list[str], flag: str) -> dict[str, str]:
@@ -44,6 +50,13 @@ def _pairs(values: list[str], flag: str) -> dict[str, str]:
     return out
 
 
+def _check_cascade_flags(parsed: argparse.Namespace) -> None:
+    if parsed.cascade_mode is not None and not parsed.cascade:
+        raise SystemExit("--cascade-mode 必须与 --cascade 一起使用")
+    if parsed.cascade_snapshot is not None and (not parsed.cascade or parsed.cascade_mode != "all_or_nothing"):
+        raise SystemExit("--cascade-snapshot 必须与 --cascade --cascade-mode all_or_nothing 一起使用")
+
+
 def _change_from(parsed: argparse.Namespace) -> SoDefines:
     fields = _pairs(parsed.set, "--set")
     expect = _pairs(parsed.expect, "--expect")
@@ -53,9 +66,10 @@ def _change_from(parsed: argparse.Namespace) -> SoDefines:
     extra = sorted(set(expect) - set(fields))
     if extra:
         raise SystemExit(f"--expect {'、'.join(extra)} 没有对应的 --set")
-    if parsed.cascade_mode is not None and not parsed.cascade:
-        raise SystemExit("--cascade-mode 必须与 --cascade 一起使用")
-    return SoDefines(parsed.type, fields, expect, tuple(parsed.empty_value), parsed.cascade, parsed.cascade_mode)
+    _check_cascade_flags(parsed)
+    return SoDefines(
+        parsed.type, fields, expect, tuple(parsed.empty_value), parsed.cascade, parsed.cascade_mode, parsed.cascade_snapshot
+    )
 
 
 def _cmd_so_defines(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:

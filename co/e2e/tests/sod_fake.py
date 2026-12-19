@@ -15,6 +15,7 @@ NIL = "<nil>"
 _VALUE_MAX = 120
 _EMPTY_MAX = 8
 _KEY = re.compile(r"cdefine([1-9]|1[0-6])\Z")
+_SNAP_HEX = re.compile(r"[0-9a-f]{64}\Z")
 _TABLES = ("so", "sd", "dl", "sb")
 _TAGS = {"so": "SO", "sd": "SD", "dl": "DL", "sb": "SB"}
 _ROUTE = "/v1/vouchers/so_defines"
@@ -175,6 +176,7 @@ class Ask:
             raise bad("expect 的键须与 fields 相同", "expect")
         self.expect = {key.lower(): value for key, value in want.items()}
         self.cascade_mode = self._cascade_mode(fields)
+        self.cascade_snapshot = self._cascade_snapshot(fields, self.cascade_mode)
         if fields.get("dry_run") and fields.get("idempotency_key"):
             raise bad("预演不能带 Idempotency-Key")
 
@@ -188,6 +190,17 @@ class Ask:
         if fields.get("cascade") is not True:
             raise bad("cascade_mode 只能在 cascade=true 时使用", "cascade_mode")
         return mode
+
+    @staticmethod
+    def _cascade_snapshot(fields: dict, mode: str) -> str | None:
+        if "cascade_snapshot" not in fields:
+            return None
+        if mode != "all_or_nothing":
+            raise bad("cascade_snapshot 只能在 cascade_mode=all_or_nothing 时使用", "cascade_snapshot")
+        value = fields["cascade_snapshot"]
+        if not isinstance(value, str) or _SNAP_HEX.fullmatch(value) is None:
+            raise bad("cascade_snapshot 必须是 64 位小写十六进制串", "cascade_snapshot")
+        return value
 
     def _fields(self, raw: object) -> dict[str, str]:
         if not isinstance(raw, dict) or not 1 <= len(raw) <= 16:
@@ -274,7 +287,11 @@ class Client:
         if fields.get("dry_run"):
             if self.flags.get("dry_writes") and keys:
                 self._write(row, ask, keys)
-            return self._out(out, row, ask, plan, {"dry_run": True, "mode": "validate"})
+            extra: dict = {"dry_run": True, "mode": "validate"}
+            snap = self.snapshot_of(so_id, ask, plan) if ask.cascade_mode == "all_or_nothing" else None
+            if snap and not self.flags.get("no_snapshot"):
+                extra["cascade_snapshot"] = snap
+            return self._out(out, row, ask, plan, extra)
         if keys:
             self._write(row, ask, keys)
         for item in plan or []:
@@ -290,6 +307,10 @@ class Client:
 
     def plan_down(self, so_id: int, ask: Ask) -> list[dict]:
         raise AssertionError("这个假路由不支持 cascade（用 sodc_fake.CascClient）")
+
+    def snapshot_of(self, so_id: int, ask: Ask, plan: list[dict] | None) -> str | None:
+        del so_id, ask, plan
+        return None
 
     def write_down(self, item: dict, ask: Ask) -> None:
         raise AssertionError("这个假路由不支持 cascade")

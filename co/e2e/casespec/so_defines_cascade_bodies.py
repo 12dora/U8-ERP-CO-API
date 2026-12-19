@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+import re
+
 from co.e2e.casespec.head_fix_bodies import Snap
 from co.e2e.casespec.so_defines_bodies import hits_of, is_stamp
 from co.e2e.casespec.arc_cus_person_sql import NIL
 from co.e2e.casespec.so_defines_cascade_sql import DOWN_TYPES
 
 Down = tuple[str, str]
+_SNAP_HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def downs_of(snap: Snap) -> list[Down]:
@@ -113,4 +116,23 @@ def down_mismatch_problem(payload: dict, down: Down, col: str, pair: tuple[str |
     val_ok = _exact(item.get("current"), pair[0]) and _exact(item.get("expected"), pair[1])
     if not (head_ok and val_ok and isinstance(item.get("code"), str)):
         return f"detail.mismatches[0]={item!r} 期望 {(want_type, down[1], col, pair[0], pair[1])!r}"[:200]
+    return ""
+
+
+def snapshot_problem(payload: dict) -> str:
+    """all_or_nothing 预演响应：必须带顶层 64 位小写十六进制 cascade_snapshot。"""
+    snap = payload.get("cascade_snapshot")
+    if not isinstance(snap, str) or _SNAP_HEX.fullmatch(snap) is None:
+        return f"预演缺合法的 cascade_snapshot：{snap!r}"[:200]
+    return ""
+
+
+def changed_problem(payload: dict, expected: str) -> str:
+    """409 cascade_changed 的 detail：带 expected（原摘要）和新的 64 位小写十六进制 current（与原摘要不同）。"""
+    detail = payload.get("detail")
+    if not isinstance(detail, dict):
+        return "409 cascade_changed 缺 detail 对象"
+    cur = detail.get("current")
+    if detail.get("expected") != expected or not isinstance(cur, str) or _SNAP_HEX.fullmatch(cur) is None or cur == expected:
+        return f"409 cascade_changed 的 detail 异常：{detail!r}"[:200]
     return ""

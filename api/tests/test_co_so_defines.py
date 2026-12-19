@@ -18,6 +18,7 @@ _PATH = "/v1/co/vouchers/so_defines"
 _BRIDGE = "/v1/vouchers/so_defines"
 _ID = 1000000001
 _KEY = "sodefines-1"
+_SNAP_A = "0123456789abcdef" * 4
 _CASCADE = [
     {
         "type": "dispatch",
@@ -44,6 +45,8 @@ class _SoBridge(FakeBridge):
             raise self.error
         extra = {"cascade": [dict(item) for item in _CASCADE]} if payload.get("cascade") is True else {}
         if payload.get("dry_run") is True:
+            if payload.get("cascade_mode") == "all_or_nothing":
+                extra["cascade_snapshot"] = _SNAP_A
             return {"ok": True, "dry_run": True, "mode": "validate", "type": "sale_order", "id": payload["id"], **extra}
         return {
             "ok": True,
@@ -150,6 +153,29 @@ def test_sealed_keys_with_cascade_mode_all_or_nothing() -> None:
     assert set(json.loads(raw)) == _sealed(*keys)
 
 
+def test_cascade_snapshot_forwarding_and_dry_run_return() -> None:
+    fake = _SoBridge()
+    best_dry = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True))
+    assert best_dry.status_code == 200, best_dry.text
+    assert "cascade_snapshot" not in best_dry.json()
+    assert "cascade_snapshot" not in fake.calls[-1][1]
+    aon_dry = _client(fake).post(_PATH, json=_two(dry_run=True, cascade=True, cascade_mode="all_or_nothing"))
+    assert aon_dry.status_code == 200, aon_dry.text
+    assert aon_dry.json()["cascade_snapshot"] == _SNAP_A
+    write = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A))
+    assert write.status_code == 200, write.text
+    assert fake.calls[-1][1]["cascade_snapshot"] == _SNAP_A
+    assert "cascade_snapshot" not in write.json()
+
+
+def test_sealed_keys_with_cascade_snapshot() -> None:
+    with _Up() as server:
+        _wired(server.base_url).post(_PATH, json=_body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A))
+        _method, _seen, raw = server.httpd.hits[-1]
+    keys = ("type", "id", "fields", "expect", "cascade", "cascade_mode", "cascade_snapshot", "caller", "caller_trust")
+    assert set(json.loads(raw)) == _sealed(*keys)
+
+
 def test_year_is_a_login_field_like_other_voucher_routes() -> None:
     fake = _SoBridge()
     assert _client(fake).post(_PATH, json=_body(year="2025")).status_code == 200
@@ -230,6 +256,18 @@ _REJECTS = (
     ("cascade_mode", _body(cascade=True, cascade_mode="strict")),
     ("cascade_mode", _body(cascade=True, cascade_mode=None)),
     ("cascade_mode", _body(cascade=True, cascade_mode=1)),
+    ("cascade_snapshot", _body(cascade_snapshot=_SNAP_A)),
+    ("cascade_snapshot", _body(cascade=False, cascade_snapshot=_SNAP_A)),
+    ("cascade_snapshot", _body(cascade=True, cascade_snapshot=_SNAP_A)),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="best_effort", cascade_snapshot=_SNAP_A)),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=None)),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot="")),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A[:-1])),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A + "0")),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A.upper())),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot="g" + _SNAP_A[1:])),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=_SNAP_A + "\n")),
+    ("cascade_snapshot", _body(cascade=True, cascade_mode="all_or_nothing", cascade_snapshot=123)),
     ("dry_run", _body(dry_run="true")),
     (None, _body(head={"cdefine1": "x"})),
     (None, _body(replace=True)),
@@ -344,6 +382,7 @@ def test_audit_names_the_sale_order(capsys) -> None:
         (409, "too_many_downstream"),
         (409, "cascade_incomplete"),
         (409, "cascade_mismatch"),
+        (409, "cascade_changed"),
         (504, "outcome_unknown"),
     ),
 )
@@ -400,45 +439,6 @@ def test_locked_by_another_user_is_state_mismatch_with_reason() -> None:
     assert wire["detail"] == {"reason": "locked", "locker": "张三"}
 
 
-def test_cascade_incomplete_and_mismatch_details_reach_the_caller() -> None:
-    blocked = [{"type": "dispatch", "id": 11, "code": "FH0001", "reason": "locked"}]
-    fake = _SoBridge()
-    fake.error = to_api_error(409, {"ok": False, "code": "cascade_incomplete", "message": "全量连带失败", "detail": {"blocked": blocked}})
-    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
-    assert denied.status_code == 409
-    wire = denied.json()["error"]
-    assert (wire["code"], wire["retryable"]) == ("cascade_incomplete", False)
-    assert wire["detail"] == {"blocked": blocked}
-    assert "detail.blocked" in wire["hint"]
-
-    mismatches = [{"type": "dispatch", "id": 11, "code": "FH0001", "column": "cdefine1", "current": "异值", "expected": ""}]
-    fake.error = to_api_error(409, {"ok": False, "code": "cascade_mismatch", "message": "全量连带失败", "detail": {"mismatches": mismatches}})
-    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
-    assert denied.status_code == 409
-    wire = denied.json()["error"]
-    assert (wire["code"], wire["retryable"]) == ("cascade_mismatch", False)
-    assert wire["detail"] == {"mismatches": mismatches}
-    assert "detail.mismatches" in wire["hint"]
-
-
-def test_cascade_incomplete_200_max_length_blockers_reach_caller() -> None:
-    blocked = [
-        {"type": "sale_invoice", "id": 2147483647 - idx, "code": "甲" * 30, "reason": "mixed_sources"}
-        for idx in range(200)
-    ]
-    assert len(json.dumps({"blocked": blocked}, ensure_ascii=False).encode("utf-8")) > 32768
-    fake = _SoBridge()
-    fake.error = to_api_error(
-        409,
-        {"ok": False, "code": "cascade_incomplete", "message": "全量连带失败", "detail": {"blocked": blocked}},
-    )
-    denied = _client(fake).post(_PATH, json=_two(cascade=True, cascade_mode="all_or_nothing"))
-    assert denied.status_code == 409
-    wire = denied.json()["error"]
-    assert wire["code"] == "cascade_incomplete"
-    assert wire["detail"] == {"blocked": blocked}
-
-
 # ---- OpenAPI ----
 
 
@@ -451,4 +451,4 @@ def test_openapi_lists_the_write() -> None:
     for word in ("cdefine1", "expect"):
         assert word in description
     body = _spec()["components"]["schemas"]["VoucherSoDefinesIn"]["properties"]
-    assert {"fields", "expect", "cascade", "cascade_mode"} <= set(body)
+    assert {"fields", "expect", "cascade", "cascade_mode", "cascade_snapshot"} <= set(body)

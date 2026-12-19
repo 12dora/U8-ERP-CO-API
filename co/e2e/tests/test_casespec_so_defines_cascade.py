@@ -11,8 +11,10 @@ from co.e2e.casespec.head_fix_bodies import parse_snap
 from co.e2e.casespec.so_defines_cascade_bodies import (
     cascade_problem,
     cascade_write_problem,
+    changed_problem,
     down_mismatch_problem,
     incomplete_problem,
+    snapshot_problem,
 )
 from co.e2e.casespec.so_defines_cascade_sql import cascade_pick_sql, cascade_snapshot_sql, down_restore_sql, mixed_sql, sodc_samples
 from co.e2e.sqlguard import sql_block_reason
@@ -109,6 +111,13 @@ class PureTests(unittest.TestCase):
         self.assertEqual(down_mismatch_problem({"detail": {"mismatches": [mm]}}, ("DL", "7"), "cdefine1", ("DRF", "OLD")), "")
         self.assertIn("mismatches", down_mismatch_problem({}, ("DL", "7"), "cdefine1", ("DRF", "OLD")))
         self.assertIn("mismatches[0]", down_mismatch_problem({"detail": {"mismatches": [{**mm, "current": "X"}]}}, ("DL", "7"), "cdefine1", ("DRF", "OLD")))
+        snap_a, snap_b = "0123456789abcdef" * 4, "fedcba9876543210" * 4
+        self.assertEqual(snapshot_problem({"cascade_snapshot": snap_a}), "")
+        self.assertIn("cascade_snapshot", snapshot_problem({}))
+        self.assertIn("cascade_snapshot", snapshot_problem({"cascade_snapshot": snap_a.upper()}))
+        self.assertEqual(changed_problem({"detail": {"expected": snap_a, "current": snap_b}}, snap_a), "")
+        self.assertIn("detail", changed_problem({}, snap_a))
+        self.assertIn("detail", changed_problem({"detail": {"expected": snap_a, "current": snap_a}}, snap_a))
 
 
 class ReplayTests(unittest.TestCase):
@@ -125,10 +134,11 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("cascade-pure+cascade-mixed", note)
         self.assertEqual(db.cells(), start)
         pure = _cascades(client, 200)
-        self.assertEqual(len(pure), 9)
+        self.assertEqual(len(pure), 10)
         for body in pure:
             self.assertEqual((set(body["fields"]), body["empty_values"]), (set(_PAIR), ["无"]))
-        self.assertEqual(sum(1 for body in pure if body.get("cascade_mode") == "all_or_nothing"), 5)
+        self.assertEqual(sum(1 for body in pure if body.get("cascade_mode") == "all_or_nothing"), 6)
+        self.assertEqual(sum(1 for body in pure if "cascade_snapshot" in body), 2)
         mixed = _cascades(client, 201)
         self.assertEqual(len(mixed), 3)
         self.assertEqual(sum(1 for body in mixed if body.get("cascade_mode") == "all_or_nothing"), 2)
@@ -160,6 +170,12 @@ class ReplayTests(unittest.TestCase):
 
     def test_fails_when_mismatch_writes_db(self) -> None:
         self._fails("库里有变化", write_on_mismatch=True)
+
+    def test_fails_when_dry_run_omits_snapshot(self) -> None:
+        self._fails("cascade_snapshot", no_snapshot=True)
+
+    def test_fails_when_stale_snapshot_is_not_rejected(self) -> None:
+        self._fails("409 cascade_changed", ignore_snapshot=True)
 
     def test_fails_when_downstream_is_not_written(self) -> None:
         self._fails("下游", no_cascade=True)
