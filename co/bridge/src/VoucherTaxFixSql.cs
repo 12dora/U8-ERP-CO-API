@@ -5,12 +5,13 @@ using System.Text;
 
 namespace U8Co
 {
-    // 销售发票行税额拆分修正的受控 SQL：一个事务里 UPDLOCK, ROWLOCK 读发票表头，核对状态（TaxFixPlan.CheckState），
-    // 锁读请求的发票行，核对 expect 与范围并算出计划，预演到此回滚，否则表头 cMemo 自赋值推进 ufts（带读到的 ufts 条件），
-    // 逐行 UPDATE 四个金额列，回读核对。
+    // 销售发票行税额拆分修正的受控 SQL：一个事务里 UPDLOCK, ROWLOCK 读发票表头，核对状态（TaxFixPlan.CheckState）
+    // 与发票日期所在月份的销售管理结账状态（SalePeriodGate.RefuseClosed），锁读请求的发票行，核对 expect 与范围并算出计划，
+    // 预演到此回滚，否则表头 cMemo 自赋值推进 ufts（带读到的 ufts 条件），逐行 UPDATE 四个金额列，回读核对。
     internal static class VoucherTaxFixSql
     {
-        const string HeadSql = "SELECT LTRIM(RTRIM(ISNULL(cSBVCode,''))) AS code, LTRIM(RTRIM(ISNULL(cVouchType,''))) AS vt,"
+        internal const string HeadSql = "SELECT LTRIM(RTRIM(ISNULL(cSBVCode,''))) AS code, LTRIM(RTRIM(ISNULL(cVouchType,''))) AS vt,"
+            + " CONVERT(varchar(10), dDate, 23) AS ddate,"
             + " bReturnFlag AS red, LTRIM(RTRIM(ISNULL(cVerifier,''))) AS ar_verifier, CONVERT(decimal(30,10), iExchRate) AS rate,"
             + " LTRIM(RTRIM(ISNULL(cCusCode,''))) AS cCusCode, LTRIM(RTRIM(ISNULL(cDepCode,''))) AS cDepCode,"
             + " LTRIM(RTRIM(ISNULL(cPersonCode,''))) AS cPersonCode, LTRIM(RTRIM(ISNULL(cSTCode,''))) AS cSTCode,"
@@ -43,7 +44,7 @@ namespace U8Co
             VoucherTaxFix.Permit(ctx, head);
             string code = GlSql.Col(head, "code");
             bool hasAr = Rows.Scalar(conn, ArSql, new object[] { GlSql.Col(head, "vt"), code }) != null;
-            TaxFixPlan.CheckState(head, hasAr);
+            CheckGates(conn, ctx.Item.Acc, head, hasAr);
             TaxFixPlan.Fill(ask, ReadLines(conn, ask, true), TaxFixPlan.Rate(head));
             List<TaxFixLine> changing = TaxFixPlan.Changing(ask);
             bool changed = changing.Count > 0;
@@ -70,6 +71,13 @@ namespace U8Co
             }
             Confirm(conn, ask, changing);
             return ApiResult.Ok(VoucherTaxFix.Body(ask, code, true));
+        }
+
+        // 状态门槛与发票日期所在月份的销售管理结账检查（先查状态再查结账，都在锁读行、预演回滚与写入之前）。
+        internal static void CheckGates(object conn, string acc, Dictionary<string, object> head, bool hasAr)
+        {
+            TaxFixPlan.CheckState(head, hasAr);
+            SalePeriodGate.RefuseClosed(conn, acc, TaxFixPlan.HeadDate(head), "id");
         }
 
         // 请求的行（属于这张发票的），按 AutoID 取；lockRows 为 true 时加 UPDLOCK, ROWLOCK。

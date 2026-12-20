@@ -115,7 +115,7 @@ EQ = ("equipment-", "archive-read-equipment")
 HEAD_FIX = ("voucher-head-fix",)
 # 销售订单表头自定义项写入（vouchers/so_defines）：订单表头 cdefineN，订单行与下游发货单、出库单、发票的整行快照。
 SO_DEFINES = ("voucher-so-defines",)
-# 销售发票行税额拆分修正（vouchers/tax_fix）：自建订单、发货单、发票，改末行无税金额与税额，应收审核后拒绝。
+# 销售发票行税额拆分修正（vouchers/tax_fix）：自建订单、发货单、发票，改末行无税金额与税额，应收审核后拒绝；销售管理已结账月份拒绝（voucher-tax-fix-closed）。
 TAX_FIX = ("voucher-tax-fix",)
 # 已审核单据变更（vouchers/change）：发货单、销售订单、采购订单（数量、审核状态、变更人、下游累计）；月底改码链路 recode-。
 CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-", "recode-")
@@ -200,6 +200,7 @@ _BRIDGE = (
     ("MfgGenMo*.cs", MFG + MO),  # 产成品入库参照生产订单
     ("ArapAudit*.cs", ARAP + SALE + PU),  # 采购发票应付审核、销售发票应收审核（读取的 state 也经过它）
     ("SaleGenApply*.cs", SALE + ("sale-return-apply-",)),  # 退货申请单新增、退货单参照退货申请单（在 Sale*.cs 之前）
+    ("SalePeriodGate.cs", SALE + TAX_FIX),  # 销售管理结账检查（单据改日期、出库复合修改、发票税额拆分修正，在 Sale*.cs 之前）
     ("Sale*.cs", SALE),
     ("SaSession.cs", SALE),
     ("SaStamp*.cs", SALE),  # 销售单据新增、修改时写的系统时间戳

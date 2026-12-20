@@ -247,6 +247,8 @@
 
 ### 修复
 
+- **销售发票税额拆分修正拒绝销售管理已结账月份（`vouchers/tax_fix`）**：`SalePeriodGate` 新增单据留在原月份的结账检查 `RefuseClosed`（改日期与税额拆分修正共用该销售管理结账检查，红冲蓝字发票保留原有检查；日期为空、不在任何会计期间里或该期间没有 `GL_mend` 行均 fail closed，读 `GL_mend` 加 `WITH (HOLDLOCK, ROWLOCK)` 持锁到事务结束）；`VoucherTaxFixSql` 锁读发票表头时一并读出 `dDate`，在权限与状态校验之后、`dry_run` 停点与任何写入之前拒绝已结账月份，返回 409 `period_closed`（`field` 为 `id`），`dry_run` 同样拒绝（有意控制，同销售单据改日期）。同步桥自检（`VoucherTaxFixSelfTest`、`SaleOutJointSelfTest`）、API 透传测试（`test_co_tax_fix.py`）、e2e 用例（`voucher-tax-fix-closed`）与文档（`ref/sales/sale-invoice.md`、`u8-notes.md`、`guide/errors.md`）。
+
 - **销售发票退货行关联红字销售出库行（`SaleOutLink`、P02 一致性校验、删除回退核对）**：修复蓝红混开销售发票及参照退货单生成的独立红字发票（`source_type=sale_return`）中，退货行沿用 U8 客户端抄在 `DispatchLists.isaleoutid` 上的原蓝字出库行并误扣原出库 `fSettleQty` 的缺陷。`SaleOutLink` 改为带符号唯一属主：退货行（`take < 0`）匹配来源退货行对应的红字销售出库行（`rdrecords32.iQuantity < 0`、剩余足够的首行）并落 `isaleoutid` / `cbsaleout` 与 `fSettleQty`（负值），无匹配时显式清空 `isaleoutid` / `cbsaleout`；表头 `csaleout` 统一取首行 `cbsaleout`（首行无关联则清空）；保存后补记 `fSettleQty` 前若事务已归零（U8 可能已自行提交发票）改报 504 `outcome_unknown`（不报 409 诱导重试）；保存前后核对来源行 `DispatchLists.isaleoutid` 指向但未关联的原出库行 `fSettleQty` 未被改动（变动 409 回滚）；删除混开或独立红字发票后核对全部关联出库行 `fSettleQty` 按 `−iQuantity` 回退（含本修复前误挂原蓝字出库行错票的合法恢复）；`P02` 一致性校验扩展至退货行与独立红字发票（跳过红冲蓝字发票），可准确检出未修复发票的误挂行。桥自检（`SaleOutLinkSelfTest`、`SaleInvMixedSelfTest`、`SaleParitySelfTest`）、e2e 演练用例（`sale-invoice-red-out-link`，含每张发票生单前 `DispatchLists.isaleoutid` 复读与子用例 (e) 旧逻辑错票删除恢复）与文档（`limitations.md`、`u8-notes.md`、`guide/vouchers.md`）同步。
 
 

@@ -151,6 +151,7 @@ def test_audit_names_the_invoice(capsys) -> None:
         (404, "not_found"),
         (409, "state_mismatch"),
         (409, "expect_mismatch"),
+        (409, "period_closed"),
         (504, "outcome_unknown"),
     ),
 )
@@ -185,5 +186,5 @@ def test_openapi_lists_the_write() -> None:
     assert operation["operationId"] == "coVoucherTaxFix"
     description = operation["description"]
     assert "权限：写" in description
-    for word in ("expect", "应收审核"):
+    for word in ("expect", "应收审核", "销售管理"):
         assert word in description

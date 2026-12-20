@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from co.e2e.casespec.sale_out_joint_update_sql import closed_month_sql
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 # 发票行一行的列（顺序即 tf_lines_sql 的输出顺序）：主键、数量、价税合计、无税金额、税额、本币价税合计、本币无税金额、
@@ -49,8 +50,38 @@ def tf_state_sql(inv: str) -> str:
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + expr + f" AS v\nFROM dbo.SaleBillVouch AS h WHERE h.SBVID = {ref};\n"
 
 
+def tf_closed_pick_sql(year: str, month: str) -> str:
+    """指定自然年月里本位币（汇率 1）、未作废、未应收审核、无应收明细、未制单的蓝字销售发票（至少一行可调 0.01）：SBVID|日期。"""
+    yr = safe_id(year)
+    mo = safe_id(month)
+    if not (1 <= int(mo) <= 12):
+        raise ValueError("月份不合法")
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), h.SBVID) + N'|' + CONVERT(varchar(10), h.dDate, 23) AS v\n"
+        "FROM dbo.SaleBillVouch AS h\n"
+        f"WHERE YEAR(h.dDate) = {yr} AND MONTH(h.dDate) = {mo}\n"
+        "  AND h.cVouchType IN (N'26', N'27')\n"
+        "  AND ISNULL(h.bReturnFlag, 0) = 0\n"
+        "  AND LTRIM(RTRIM(ISNULL(h.cInvalider, N''))) = N''\n"
+        "  AND LTRIM(RTRIM(ISNULL(h.cVerifier, N''))) = N''\n"
+        "  AND ISNULL(h.iExchRate, 0) = 1\n"
+        "  AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS d WHERE d.cFlag = N'AR'"
+        " AND d.cVouchType = h.cVouchType AND d.cVouchID = h.cSBVCode)\n"
+        "  AND NOT EXISTS (SELECT 1 FROM dbo.SaleBillVouchs AS b WHERE b.SBVID = h.SBVID"
+        " AND (ISNULL(b.cClue, N'') <> N'' OR ISNULL(b.cPZNum, N'') <> N''))\n"
+        "  AND EXISTS (SELECT 1 FROM dbo.SaleBillVouchs AS b WHERE b.SBVID = h.SBVID"
+        " AND ISNULL(b.iSum, 0) >= 0.01 AND ISNULL(b.iNatSum, 0) >= 0.01"
+        " AND ISNULL(b.iMoney, 0) >= 0 AND ISNULL(b.iMoney, 0) <= ISNULL(b.iSum, 0)"
+        " AND ISNULL(b.iMoney, 0) <= ISNULL(b.iNatSum, 0) AND ISNULL(b.iMoney, 0) < 1000000000000)\n"
+        "ORDER BY h.SBVID DESC;\n"
+    )
+
+
 def tax_fix_samples() -> list[tuple[str, str]]:
     return [
         ("tf-lines", tf_lines_sql("100")),
         ("tf-state", tf_state_sql("100")),
+        ("tf-closed-months", closed_month_sql("bflag_SA", limit=12)),
+        ("tf-closed-pick", tf_closed_pick_sql("2026", "2")),
     ]

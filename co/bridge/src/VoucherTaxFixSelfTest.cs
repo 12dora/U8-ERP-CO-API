@@ -15,6 +15,7 @@ namespace U8Co
             CheckParseRejects();
             CheckGuard();
             CheckState();
+            CheckPeriod();
             CheckPlan();
             CheckPlanRefuse();
             CheckSame();
@@ -95,6 +96,44 @@ namespace U8Co
             Refuse("rate empty", Head("0", "", ""), false, "汇率");
             Refuse("rate zero", Head("0", "", "0"), false, "汇率");
             Expect("rate parse", TaxFixPlan.Rate(Head("0", "", "6.8000000000")) == 6.8m);
+        }
+
+        // 表头单据日期解析、HeadSql 读取 dDate，以及 CheckGates 顺序（先状态门槛，再销售管理结账 409 period_closed）。
+        static void CheckPeriod()
+        {
+            Expect("head sql ddate", VoucherTaxFixSql.HeadSql.IndexOf("CONVERT(varchar(10), dDate, 23) AS ddate",
+                StringComparison.Ordinal) >= 0);
+            Expect("head date plain", TaxFixPlan.HeadDate(HeadDate("2026-02-03")) == "2026-02-03");
+            Expect("head date time", TaxFixPlan.HeadDate(HeadDate("2026-02-03 00:00:00")) == "2026-02-03");
+            Expect("head date none", TaxFixPlan.HeadDate(Head("0", "", "1")) == null);
+            Expect("head date empty", TaxFixPlan.HeadDate(HeadDate("")) == null);
+            Expect("head date bad", TaxFixPlan.HeadDate(HeadDate("not-a-date")) == null);
+            // 状态门槛先于结账检查：红字且缺日期时仍报 409 state_mismatch。
+            RefuseGate("order state first", Head("1", "", "1"), false, "state_mismatch", null);
+            // 状态通过但日期缺失或无效时 fail closed 报 409 period_closed（field=id）。
+            RefuseGate("closed missing date", Head("0", "", "1"), false, StockPosClear.PeriodCode, "id");
+            RefuseGate("closed bad date", HeadDate("bad"), false, StockPosClear.PeriodCode, "id");
+        }
+
+        static Dictionary<string, object> HeadDate(string date)
+        {
+            Dictionary<string, object> head = Head("0", "", "1");
+            head["ddate"] = date;
+            return head;
+        }
+
+        static void RefuseGate(string name, Dictionary<string, object> head, bool hasAr, string code, string field)
+        {
+            try
+            {
+                VoucherTaxFixSql.CheckGates(null, "801", head, hasAr);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == 409 && ex.Code == code && (field == null || ex.Field == field));
+                return;
+            }
+            throw new InvalidOperationException("tax_fix gate " + name);
         }
 
         // 人民币：本币同原币；外币：本币无税金额 = 无税金额 × 汇率（2 位），本币税额 = 本币价税合计 − 本币无税金额。

@@ -76,6 +76,12 @@ namespace U8Co
             return rate;
         }
 
+        // 表头单据日期（yyyy-MM-dd）；缺失或格式无效返回 null（由 SalePeriodGate 按已结账拒绝）。
+        internal static string HeadDate(Dictionary<string, object> head)
+        {
+            return DocMonthDates.Day(GlSql.Col(head, "ddate"));
+        }
+
         // 读到的行（id → 行）填进请求行，核对取值范围，算出计划，再核对 expect。行不属于这张发票 400；无税金额超出范围、
         // 或按汇率算出的本币无税金额超出本币价税合计 400；有行要写时，请求的每一行 expect 都必须等于当前值，否则 409
         // expect_mismatch（一次列出全部不符的行）。所有行四列都已是目标值时不写、不看 expect：同一请求重发（含首次结果未知

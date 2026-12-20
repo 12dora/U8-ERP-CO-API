@@ -35,7 +35,7 @@ _STATUS_BY_CODE = {
     "not_submitted": 409,
     "not_current_approver": 409,
     "stock_shortage": 409,
-    "period_closed": 409,  # 取消货位：单据所在期间库存已结账；现金流量录入：凭证所在月份总账已结账
+    "period_closed": 409,  # 库存已结账（取消货位、出库改日期）、销售管理已结账（销售改日期、tax_fix）、总账已结账（现金流量）
     "login_failed": 422,
     "busy": 429,
     "internal": 502,

@@ -34,13 +34,20 @@ def out_line_sql(out: str) -> str:
     return _one("CONVERT(varchar(20), MIN(b.AutoID))", f"FROM dbo.rdrecords32 AS b WHERE b.ID = {safe_id(out)}")
 
 
-def closed_month_sql(flag: str = "bflag_ST") -> str:
-    """库存（bflag_ST）或销售管理（bflag_SA）已结账的最近一个月：年|月；没有时没有行。"""
+def closed_month_sql(flag: str = "bflag_ST", limit: int = 1, order: str = "DESC") -> str:
+    """库存（bflag_ST）或销售管理（bflag_SA）已结账的最多 limit 个月：年|月；没有时没有行。"""
     if flag not in ("bflag_ST", "bflag_SA"):
         raise ValueError(flag)
-    frm = f"FROM dbo.GL_mend AS m WHERE ISNULL(m.{flag}, 0) <> 0 AND m.iperiod BETWEEN 1 AND 12 ORDER BY m.iyear DESC, m.iperiod DESC"
+    if type(limit) is not int or not (1 <= limit <= 12):
+        raise ValueError("limit 必须是 1 到 12 的整数")
+    if order not in ("DESC", "ASC"):
+        raise ValueError("order 只能是 DESC 或 ASC")
+    frm = (
+        f"FROM dbo.GL_mend AS m WHERE ISNULL(m.{flag}, 0) <> 0 AND m.iperiod BETWEEN 1 AND 12"
+        f" ORDER BY m.iyear {order}, m.iperiod {order}"
+    )
     return _one("CONVERT(varchar(4), m.iyear) + N'|' + CONVERT(varchar(2), m.iperiod)", frm).replace(
-        "SELECT N'ROW:'", "SELECT TOP (1) N'ROW:'"
+        "SELECT N'ROW:'", f"SELECT TOP ({limit}) N'ROW:'"
     )
 
 

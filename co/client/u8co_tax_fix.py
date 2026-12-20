@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 TAX_FIX_KINDS = ("sale_invoice",)
 TAX_FIX_MAX_LINES = 200
 _ID_MAX = 2147483647
-_AMOUNT_MAX = Decimal("1000000000000")
+AMOUNT_MAX = Decimal("1000000000000")  # 金额绝对值上限（与桥一致）
 
 
 @dataclass(frozen=True)
@@ -82,6 +82,6 @@ def _amount(value: object, where: str) -> int | float:
     number = Decimal(str(value))
     if not number.is_finite():
         raise ValueError(f"{where} 必须是有限数")
-    if abs(number) > _AMOUNT_MAX or number != number.quantize(Decimal("0.01")):
+    if abs(number) > AMOUNT_MAX or number != number.quantize(Decimal("0.01")):
         raise ValueError(f"{where} 绝对值不超过 1000000000000，最多两位小数")
     return int(number) if number == number.to_integral_value() else float(number)

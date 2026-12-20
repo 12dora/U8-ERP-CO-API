@@ -9,7 +9,7 @@ namespace U8Co
     // 等同在发票卡片上改无税金额、让税额 = 价税合计 − 无税金额，但不走 BodyCheck("imoney")（它会按新金额反算单价）。
     // 只写 SaleBillVouchs 的 iMoney、iTax、iNatMoney、iNatTax；数量、价税合计、本币价税合计、各单价、折扣、扣率、
     // 累计收款（iExchSum / iMoneySum）不动；表头只做 cMemo 自赋值以推进 ufts。只修蓝字、未作废、未应收审核、没有应收明细、
-    // 表体无凭证线索号 / 凭证号的发票（复核与否都可以）。
+    // 表体无凭证线索号 / 凭证号且发票日期所在月份销售管理未结账的发票（复核与否都可以）。
     // 一个事务里 UPDLOCK 锁发票表头，核对状态与每行 expect，预演（validate）到此回滚，否则逐行 UPDATE 并回读核对。
     // 单据锁与修改销售发票相同（"sale_invoice:<id>"，DocLocks 按 type + id 派生）。金额由调用方决定，这里只负责安全地写入。
     internal static class VoucherTaxFix

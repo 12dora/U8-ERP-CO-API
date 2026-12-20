@@ -281,6 +281,7 @@ type: sale_invoice
 | `dry_run` | `true` 为 `validate` 模式：在事务里跑完全部检查，响应另带 `dry_run: true`、`mode: "validate"`，`detail.lines` 给出逐行计划（`before`、`after`），不写库；不能同时带 `Idempotency-Key` |
 
 - 状态（不符 409 `state_mismatch`，消息写明当前状态）：只修蓝字发票；未作废；未应收审核；这张发票没有任何应收明细（未应收审核、未制单）；表体各行没有凭证线索号、凭证号；表头汇率大于 0。复核与否都可以。发票不存在 404 `not_found`。
+- 期间（409 `period_closed`，`field` 为 `id`）：发票日期（`dDate`）所在会计期间的销售管理须未结账（`GL_mend.bflag_SA`）；日期不在任何会计期间里或该期间没有 `GL_mend` 行一律按已结账拒绝（fail closed）；`dry_run` 同样拒绝。
 - 逐行：价税合计为正时 0 ≤ `imoney` ≤ 价税合计，为负时对称，为 0 时只能是 0；按汇率算出的本币无税金额也须在 0 与本币价税合计之间（外币取整后可能越界）；否则 400，`field` 为 `lines.N.imoney`。
 - 四个金额列都已是目标值的行不写。只要有一行要写，请求里每一行的 `expect.imoney` 都必须等于当前无税金额（两位小数，含已是目标值的行），否则 409 `expect_mismatch`，消息列出各行的期望值与实际值，整笔不写。全部行都已是目标值时不核对 `expect`，成功返回 `changed: false`，所以同一请求重发（包括首次 504 之后的重试）不会再写。
 - 响应 `changed` 表示写了（预演时表示会写）；`lines` 按请求顺序逐行给出 `id`、`changed`、`before`、`after`（不写的行 `after` 等于 `before`）。写后回读与计划不符（含价税合计变了）回滚，504 `outcome_unknown`，先[读取](#load)核对再决定是否重试。
@@ -323,7 +324,7 @@ type: sale_invoice
 
 **税额拆分修正**
 
-受控 SQL，不走单据修改。同一事务内表头 `SaleBillVouch` 行 `UPDLOCK, ROWLOCK`，请求的行 `UPDLOCK, ROWLOCK`；每行写 `iMoney` = `imoney`，`iTax` = `iSum` − `imoney`，`iNatMoney` = round(`imoney` × 表头汇率 `iExchRate`, 2)，`iNatTax` = `iNatSum` − `iNatMoney`。不动 `iQuantity`、`iSum`、`iNatSum`、`iUnitPrice`、`iTaxUnitPrice`、`iNatUnitPrice`、`iQuotedPrice`、折扣（`iDisCount`、`iNatDisCount`）、扣率（`KL`、`KL2`）、累计收款（`iExchSum`、`iMoneySum`）和表头各列（含修改人、复核人、审核人）。表头只做一次备注 `cMemo` 自赋值以推进行版本 `ufts`（条件为读到的 `ufts`，未命中 409 `state_mismatch`），之后 U8 客户端里打开着的旧发票界面保存时会报单据已被修改，不会用旧值覆盖。单据锁与修改销售发票相同（`sale_invoice:<id>`）。见 [U8 行为说明](../../u8-notes.md)「销售发票行税额拆分修正」。
+受控 SQL，不走单据修改。同一事务内表头 `SaleBillVouch` 行 `UPDLOCK, ROWLOCK`，请求的行 `UPDLOCK, ROWLOCK`；状态校验通过后在预演回滚与任何写入之前按表头 `dDate` 所在会计期间经 `SalePeriodGate` 检查 `GL_mend.bflag_SA`（已结账、无期间或无结账行一律 409 `period_closed`，`field` 为 `id`）。每行写 `iMoney` = `imoney`，`iTax` = `iSum` − `imoney`，`iNatMoney` = round(`imoney` × 表头汇率 `iExchRate`, 2)，`iNatTax` = `iNatSum` − `iNatMoney`。不动 `iQuantity`、`iSum`、`iNatSum`、`iUnitPrice`、`iTaxUnitPrice`、`iNatUnitPrice`、`iQuotedPrice`、折扣（`iDisCount`、`iNatDisCount`）、扣率（`KL`、`KL2`）、累计收款（`iExchSum`、`iMoneySum`）和表头各列（含修改人、复核人、审核人）。表头只做一次备注 `cMemo` 自赋值以推进行版本 `ufts`（条件为读到的 `ufts`，未命中 409 `state_mismatch`），之后 U8 客户端里打开着的旧发票界面保存时会报单据已被修改，不会用旧值覆盖。单据锁与修改销售发票相同（`sale_invoice:<id>`）。见 [U8 行为说明](../../u8-notes.md)「销售发票行税额拆分修正」。
 
 **参照生单（补充）**
 

@@ -91,6 +91,7 @@ namespace U8Co
         static void CheckSalePeriod()
         {
             int[] p = new int[] { 2026, 8 };
+            Expect("sa flag holdlock", SalePeriodGate.FlagSql.IndexOf("WITH (HOLDLOCK, ROWLOCK)", StringComparison.Ordinal) >= 0);
             Expect("sa no period", SalePeriodGate.ClosedOf(null, "0"));
             Expect("sa no row", SalePeriodGate.ClosedOf(p, null));
             Expect("sa closed", SalePeriodGate.ClosedOf(p, "1"));
@@ -111,6 +112,22 @@ namespace U8Co
             }
             SalePeriodGate.RefuseMove(null, "801", "2026-02-03", "2026-02-03", "f");
             SalePeriodGate.RefuseMove(null, "801", "2026-02-03", null, "f");
+            CheckRefuseClosed(null);
+            CheckRefuseClosed("x");
+        }
+
+        static void CheckRefuseClosed(string date)
+        {
+            try
+            {
+                SalePeriodGate.RefuseClosed(null, "801", date, "id");
+                Expect("sa closed " + (date ?? "null"), false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("sa closed code", ex.Status == 409 && ex.Code == StockPosClear.PeriodCode && ex.Field == "id"
+                    && ex.Message.IndexOf("销售管理已结账", StringComparison.Ordinal) >= 0);
+            }
         }
 
         static Dictionary<string, object> DateOnly(int id, string day)

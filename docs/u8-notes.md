@@ -498,6 +498,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 只写 `SaleBillVouchs` 的四列：`iMoney`、`iTax = iSum − iMoney`、`iNatMoney = round(iMoney × SaleBillVouch.iExchRate, 2)`、`iNatTax = iNatSum − iNatMoney`。本币按「原币 × 汇率」，与表体本币列的算法一致（`BodyCheck` 一节的 `e`）；外币发票的本币拆分待实测核对。
 - 不动：数量、价税合计（原币、本币）、各单价与报价、折扣、扣率、累计收款 `iExchSum` / `iMoneySum`（核销回写列）；表头各列的值不变，只做 `cMemo` 自赋值以推进 `ufts`（见下文「并发」）。表体另有合同质保金金额列（`fpasum`、`fnatpasum`、`ftaxpasum`、`fnattaxpasum`）和零售金额列，不由本路由维护。
 - 状态门槛：蓝字（`bReturnFlag=0`）、未作废（`cInvalider` 为空）、`cVerifier` 为空、`Ar_Detail` 没有本发票（`cFlag=AR`、`cVouchType` = 发票类型、`cVouchID` = 发票号）的任何行、表体各行 `cClue`、`cPZNum` 为空（应收审核同样以表体 `cClue` 判断已处理，见应收审核一节）。复核只写 `cChecker`、`dverifydate`，不写往来明细；应收审核才写 `cVerifier` 和原始往来明细，原始行的 `iDAmount` 等于价税合计（不随无税金额变）；制单按表体 `iNatMoney`、`iNatTax` 取收入与税额。所以在应收审核之前修正，后续审核、制单自然用新的拆分。
+- 期间门槛（有意控制）：状态校验通过后、预演回滚与任何写入之前，按表头 `dDate` 所在会计期间经 `SalePeriodGate` 检查销售管理结账标志（`GL_mend.bflag_SA`），已结账、日期不在任何会计期间里或该期间没有 `GL_mend` 行一律 409 `period_closed`（`field` 为 `id`），`dry_run` 同样拒绝。与单据改日期的 `SalePeriodGate` 同属有意控制；U8 发票卡片 `Save` 在销售管理已结账月份里仅修改金额时的行为尚未在测试账套上实测。
 - 并发：表头行 `UPDLOCK, ROWLOCK`（应收审核要写表头，被挡住），请求的行 `UPDLOCK, ROWLOCK`；单据锁同修改销售发票。写四列之前 `UPDATE SaleBillVouch SET cMemo=cMemo WHERE SBVID=? AND ufts=<读到的值>` 推进表头 `ufts`（同暂估成本录入对入库单表头的做法；`head_fix`、`so_defines` 写表头列时 `ufts` 也随之推进），命中行数不是 1 时 409 `state_mismatch`、不写；这样 U8 客户端里先前打开的修改界面保存时按 `ufts` 报单据已被修改，不会用旧值覆盖。写后同一事务回读四列与价税合计，不符回滚 504。`SaleBillVouch` 上的触发器是否对 `cMemo` 自赋值起反应未核对，待在测试账套上实测。
 - `SaleBillVouchs` 上的触发器是否对这四列起反应未核对，待在测试账套上实测。
 
