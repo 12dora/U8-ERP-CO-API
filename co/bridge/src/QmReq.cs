@@ -8,7 +8,7 @@ namespace U8Co
     // 质量单据生单请求：登录前和处理函数里各校验一次，字段名不分大小写。
     // 报检单（QM01 参照到货单、QM02 参照生产订单）：表头 ddate、cdepcode、cinspectdepcode、cdefine1–16；
     // 表体 1 到 LineCap.MaxLines 行 {source_line_id, quantity, cwhcode?}。
-    // 检验单（QM03 / QM04 参照报检单）：表头 ccheckpersoncode（必填）、cdepcode、project_code、cchkconclusion、fdtquantity、
+    // 检验单（QM03 / QM04 参照报检单）：表头 ccheckpersoncode（模板设为必输时必填）、cdepcode、project_code、cchkconclusion、fdtquantity、
     // ddate、cdefine1–16、chdefine11–16、items，另收 cyieldercode、dyielddate（让步接收核准人，QmYield）；表体恰好 1 行 {source_line_id, quantity, fregquantity?, fconquantiy?, fdisquantity?}。
     // 产品检验单合并检验：source_ids 代替 id，表体见 QmMergeReq。
     internal static class QmReq
@@ -127,9 +127,10 @@ namespace U8Co
             {
                 throw BridgeException.BadField("ddate", "单据日期必须是 yyyy-MM-dd");
             }
-            if (!ask.Spec.Inspect && ask.Get("ccheckpersoncode").Length == 0)
+            // 可以不送检验员（是否必输看单据模板，QmChkSrc.RequireChecker）；送了就不能是空串。
+            if (ask.Head.ContainsKey("ccheckpersoncode") && ask.Get("ccheckpersoncode").Length == 0)
             {
-                throw BridgeException.BadField("ccheckpersoncode", "必须指定检验员 ccheckpersoncode");
+                throw BridgeException.BadField("ccheckpersoncode", "ccheckpersoncode 不能为空");
             }
             QmYield.CheckDate(ask.Get(QmYield.DateKey), QmYield.DateKey);  // 让步接收核准日期
             string conclusion = ask.Get("cchkconclusion");

@@ -13,7 +13,7 @@ namespace U8Co
     // lines 可省：省略时按到货单各行的剩余可入库数量整单生成。仓库取表头 cwhcode，表头没给时取各行一致的 cwhcode。
     internal static partial class StockGen
     {
-        // ===== 可调整：参照到货单生成蓝字入库（Z4），只改这一块 =====
+        // ===== 可调整：参照到货单生成蓝字入库，只改这一块 =====
         // 行上 corufts 取到货单表头 ufts；U8 界面生成的入库多数不带，缺省不写。
         static readonly bool ArrInCorufts = false;
         // ===== 可调整块结束 =====
@@ -257,7 +257,7 @@ namespace U8Co
         // 不带 lines：到货单上未关闭、剩余可入库数量大于 0 的行全部按剩余数量生成。
         static List<ArrIn> ArrAll(object conn, int arrId)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, ArrAllSql, new object[] { arrId }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, ArrAllSql, new object[] { arrId });
             List<ArrIn> list = new List<ArrIn>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
@@ -375,7 +375,7 @@ namespace U8Co
                 Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
                 Put(dom, row, schema, "ipurarriveid", job.ArrId.ToString(CultureInfo.InvariantCulture));
                 Put(dom, row, schema, "bredvouch", "0");
-                Put(dom, row, schema, "vt_id", "27");
+                Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
                 Put(dom, row, schema, "cmaker", maker);
@@ -406,7 +406,7 @@ namespace U8Co
 
         static void FillArrBody(object conn, object dom, ArrJob job)
         {
-            decimal exch = Rate(CoRows.Col(job.Arr, "nflat"));
+            CurrencyCalc fx = FxOf(conn, job.Arr);
             string headRate = CoRows.Col(job.Arr, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < job.Lines.Count; i++)
@@ -415,8 +415,8 @@ namespace U8Co
                 try
                 {
                     StampArrLine(dom, row, schema, job, job.Lines[i]);
-                    Dictionary<string, object> priced = PuPriceOverride.Apply(job.Lines[i].Src, job.Lines[i].Raw, exch, true);
-                    PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, exch, headRate));
+                    Dictionary<string, object> priced = PuPriceOverride.Apply(job.Lines[i].Src, job.Lines[i].Raw, fx, true);
+                    PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, fx, headRate));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }

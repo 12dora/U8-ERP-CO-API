@@ -86,7 +86,7 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 | 字段 | 约束 |
 | --- | --- |
-| `ccheckpersoncode` | 检验员；接口同时写姓名；不能是空串，不存在 400 |
+| `ccheckpersoncode` | 检验员；接口同时写姓名；送了不能是空串，不存在 400 |
 | `cchkconclusion`、`creasoncode` | 不能是空串；结论最长 60 |
 | `fregquantity`、`fconquantiy`、`fdisquantity` | 合格、让步、不良数量，见[数量](#update-quantity) |
 | `cyieldercode`、`dyielddate` | 核准人的人员编码，接口按人员档案写姓名，不存在 400；核准日期 `yyyy-MM-dd`，送了核准人而未送日期时取请求的 `ddate`，再无则取登录日期 |
@@ -98,8 +98,8 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 - 送了三个数量中任一个，就按单据已有检验数量 `FQUANTITY` 核对：未送的让步、不良取 0，未送的合格 = 检验数量 − 让步 − 不良，三者之和须等于检验数量，否则 400。
 - 改了数量又未送结论时，结论按不良数量取「合格」或「不合格」。有辅计量单位的单据按单据换算率同时改件数。
-- 让步数量大于 0 时须有让步接收原因 `creasoncode`（请求带或单据已有，400）；只有不良数量不要求原因。其他检验单修改后没有让步数量时不能填原因，400。
-- 来料、产品检验单修改后让步数量大于 0 时须有核准人（请求带 `cyieldercode` 或单据已有），否则 400。让步数量改回 0 时接口不清核准人。单据已有的 `chdefine11`–`chdefine16` 原样写回（`chdefine15` 是处置说明，不是核准人）。
+- 单据模板把让步接收原因设为必输时，让步数量大于 0 须有 `creasoncode`（请求带或单据已有，400）；只有不良数量不要求原因。其他检验单修改后没有让步数量时不能填原因，400。
+- 修改后让步数量大于 0 时，产品检验单须有让步接收核准人（请求带 `cyieldercode` 或单据已有），来料检验单在单据模板把它设为必输时须有，否则 400。让步数量改回 0 时接口不清核准人。单据已有的 `chdefine11`–`chdefine16` 原样写回（`chdefine15` 是处置说明，不是核准人）。
 
 ### 检验项目 {#update-items}
 
@@ -213,15 +213,15 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 | 来源（`id`） | 已审核的来料、产品报检单（报检单 `ID`） | 已审核的其他报检单（`ID`），404 不存在、409 未审核 |
 | `lines` | 恰好 1 行，`source_line_id` 是报检单表体 `AUTOID`，`quantity` 是本次检验数量 | 恰好 1 行，`source_line_id` 是报检单表体 `AUTOID`；不是本单的行 400 |
 | 可检数量 | `FQUANTITY - isnull(FSUMCHECKQTY,0)` | 行 `FQUANTITY`，`quantity` 不能超过；一行只能生成一张（已有检验单或 `BFLAG=1` 409「已生成其他检验单」） |
-| 表头必填 | `cCheckPersonCode`（检验员） | `cCheckPersonCode` |
+| 表头必填 | 按单据模板：检验员 `cCheckPersonCode` 设为必输时缺了 400 | 同左 |
 | 检验部门 | `cDepCode`，缺省报检部门 | `cDepCode`，省略时取检验员（`Person`）的所属部门，都没有 400（`field` 为 `head.cdepcode`）；不以报检部门代替 |
 | 检验方案 | `project_code`；省略时取同一存货最近一张同类检验单的方案，一张都没有 400「请指定检验方案 project_code」 | 缺省取同存货最近一张其他检验单的方案 |
 | 审批流 | 响应带 `wf`，新单未提交审批，之后走 `workflow/submit` | 没有审批流，响应没有 `wf`；新单未审核，可用[审核](#verify) |
 | 响应另有 | `wf` | `items`（检验项目行数） |
 
-表头缺省：`cChkConclusion` 不良数为 0 时「合格」，否则「不合格」；`fDtQuantity`（抽检量）缺省 1，大于 0；`dYieldDate` 缺省检验日期。有让步数量时来料、产品检验单必须有 `cYielderCode`（让步接收核准人），否则 400。
+表头缺省：`cChkConclusion` 不良数为 0 时「合格」，否则「不合格」；`fDtQuantity`（抽检量）缺省 1，大于 0；`dYieldDate` 缺省检验日期。有让步数量时，产品检验单必须有 `cYielderCode`，来料检验单在单据模板把它设为必输时必须有，否则 400。
 
-- 一张检验单一个存货，只能 1 行。三个数量都不小于 0，三者之和须等于 `quantity`（400）；省略 `fRegQuantity` 时取 `quantity` 减另外两项。`cCheckPersonCode` 须是存在的人员编码，否则 400。
+- 一张检验单一个存货，只能 1 行。三个数量都不小于 0，三者之和须等于 `quantity`（400）；省略 `fRegQuantity` 时取 `quantity` 减另外两项。给了 `cCheckPersonCode` 须是存在的人员编码，否则 400。
 - `items`：1 到 50 项，每项 `cChkItemCode`、`cChkGuideCode` 必填，可带 `cCheckValue`（检验值）、`cTargetQJug`（只能是「合格」或「不合格」），字符串最长 60，同一项目加指标重复 400。带 `items` 时整组替换；缺省为方案里的全部项目，检验值取标准值、判定「合格」。
 - 来料、产品检验单的单号由接口按单据编号规则分配。U8 回写报检单行的累计检验数量，检完时标记已检验；其他检验单只回写已检验标记，累计检验数量不变。
 - U8 单据模板必输而请求未给、接口也推不出的字段，一次列出全部：`400 bad_request` 缺少必输字段 x（U8 单据模板设置为必输）。检验单的扩展自定义项（`chDefine11` 等）常被设为必输，须由调用方填。有的账套把 `chDefine11`–`chDefine13` 设为必输。U8 拒绝 `409 u8_rejected`，`message` 是 U8 原文。

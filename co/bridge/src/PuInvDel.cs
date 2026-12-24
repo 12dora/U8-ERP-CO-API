@@ -38,7 +38,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "只支持删除普通采购的发票");
             }
-            GateDelete(ctx.Conn, id, row);
+            GateDelete(ctx, id, row);
             // 预演：登记来源采购入库单（累计开票回退）。
             DocMark.Upstream(ctx.Conn, kind, id);
             object info = null;
@@ -65,8 +65,9 @@ namespace U8Co
             }
         }
 
-        static void GateDelete(object conn, int id, Dictionary<string, object> row)
+        static void GateDelete(WorkContext ctx, int id, Dictionary<string, object> row)
         {
+            object conn = ctx.Conn;
             GateState(row);
             if (Rows.Scalar(conn, SettleSql, new object[] { id }) != null)
             {
@@ -85,7 +86,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "发票已有应付明细");
             }
-            RequireOpen(conn, CoRows.Col(row, "BillDate"));
+            RequireOpen(ctx, CoRows.Col(row, "BillDate"));
         }
 
         static void GateState(Dictionary<string, object> row)
@@ -169,7 +170,7 @@ namespace U8Co
         static List<decimal[]> ReadUndo(object conn, int id)
         {
             List<decimal[]> list = new List<decimal[]>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, RdQtySql, new object[] { id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, RdQtySql, new object[] { id });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int rdsId = CoRows.AsId(CoRows.Col(rows[i], "RdsId"));

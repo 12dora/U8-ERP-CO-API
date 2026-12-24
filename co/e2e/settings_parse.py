@@ -33,7 +33,7 @@ _URL = re.compile(r"^http://([A-Za-z0-9.-]{1,253}):(\d{1,5})(/u8co)/?\Z")
 
 
 def known(sec: dict, keys: frozenset[str], where: str) -> None:
-    # 拼错的键不能悄悄落回缺省值（例如把 u8_home 写错，保护的就成了缺省的 D:\U8SOFT）。
+    # 拼错的键不能悄悄落回缺省值（例如把 u8_home 写错，保护的就成了缺省的 C:\U8SOFT）。
     extra = sorted(key for key in sec if key not in keys)
     if extra:
         raise ConfigError(f"{where} 里有不认识的键 {extra[0]!r}；可用的键：{', '.join(sorted(keys))}")
@@ -232,7 +232,7 @@ def under(path: str, base: str) -> bool:
 
 
 def protected(u8_home: str, work_roots: tuple[str, ...]) -> tuple[str, ...]:
-    # U8 安装目录永远不碰。它所在的盘和 e2e 目录（work_roots[0]）不在同一个盘时，整盘都不碰（缺省就是 D:\）。
+    # U8 安装目录永远不碰。它所在的盘和 e2e 目录（work_roots[0]）不在同一个盘时，整盘都不碰。
     # 桥运行目录只能落在不受保护的地方，不能反过来放宽保护。
     items = [u8_home]
     home_drive = drive(u8_home)

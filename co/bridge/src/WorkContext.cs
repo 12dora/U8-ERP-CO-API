@@ -38,6 +38,9 @@ namespace U8Co
         string _home;
         string _purchaseType;
         string _salePriceTaxed;
+        string _purchaseTaxRate;
+        int _priceDigits = -1;
+        FiscalCalendar _fiscal;
         // SaleTaxFlag：最近一个表体 DOM 和它的 schema（每个 DOM 只读一次）；两类审计各记一次。
         internal object SaleTaxDom;
         internal List<string> SaleTaxSchema;
@@ -79,6 +82,24 @@ namespace U8Co
             return value != null && value.Length > 0 ? value : HomeCurrency;
         }
 
+        // 本账套的会计期间是否自然月（FiscalCalendar），一个请求只查一次。
+        public FiscalCalendar Fiscal
+        {
+            get
+            {
+                if (_fiscal == null)
+                {
+                    _fiscal = FiscalCalendar.Load(Conn, Item.Acc);
+                }
+                return _fiscal;
+            }
+            // --selftest 用。
+            internal set
+            {
+                _fiscal = value;
+            }
+        }
+
         // 默认采购类型；账套没设时是空串。
         public string DefaultPurchaseType
         {
@@ -89,6 +110,32 @@ namespace U8Co
                     _purchaseType = AccDefaults.PurchaseType(Conn);
                 }
                 return _purchaseType;
+            }
+        }
+
+        // 采购缺省税率（AccDefaults.PurchaseTaxRate）。
+        public string PurchaseTaxRate
+        {
+            get
+            {
+                if (_purchaseTaxRate == null)
+                {
+                    _purchaseTaxRate = AccDefaults.PurchaseTaxRate(Conn);
+                }
+                return _purchaseTaxRate;
+            }
+        }
+
+        // 存货单价小数位（AccDefaults.PriceDigits）。
+        public int PriceDigits
+        {
+            get
+            {
+                if (_priceDigits < 0)
+                {
+                    _priceDigits = AccDefaults.PriceDigits(Conn);
+                }
+                return _priceDigits;
             }
         }
 

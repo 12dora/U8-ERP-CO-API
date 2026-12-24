@@ -11,9 +11,13 @@ import re
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import tzinfo
 from pathlib import Path
 
+from co.client.u8co_client import is_http_url
 from co.client.u8co_kinds import KIND_NAMES, NOTE_KINDS
+
+from u8co_events.zone import zone_of
 
 
 class ConfigError(RuntimeError):
@@ -40,6 +44,7 @@ _TOP_KEYS = frozenset(
         "empty_scan_confirm_max",
         "auto_id_lag",
         "gl_closed_periods",
+        "timezone",
     )
 )
 _BRIDGE_KEYS = frozenset(("base_url", "secret_file", "timeout_seconds"))
@@ -49,7 +54,6 @@ _PUBLISHER_KEYS = frozenset(("kind", "batch", "idle_seconds"))
 _HEALTH_KEYS = frozenset(("listen",))
 
 _ACC = re.compile(r"^\d{3}\Z")
-_BASE_URL = re.compile(r"^https?://[A-Za-z0-9.-]{1,253}:\d{1,5}/u8co/?\Z")
 _REDIS_URL = re.compile(r"^(?:redis|rediss|unix)://\S{1,500}\Z")
 _LISTEN = re.compile(r"^[A-Za-z0-9.:-]{1,253}:\d{1,5}\Z")
 _PREFIX = re.compile(r"^[A-Za-z0-9:_.-]{1,100}\Z")
@@ -77,6 +81,8 @@ RV_ARCHIVES = (
     "customer_inventory", "exchange_rate", "reason", "customer_contact", "vendor_contact", "equipment", "pay_agreement",
     "expense_item",
 )
+# 按会计年度存放的档案（列表只给登录年度的行）：操作员凭证文件要写 year，见 bridge.build_lister。
+PER_YEAR_ARCHIVES = ("account", "exchange_rate")
 # 没有时间戳的档案：按删除扫描的节奏整表比对。缺省不开，要在 archives 里写明。
 # fa_card、operator、role 数据量大或只有账套主管能读，尤其要先确认再开。
 PLAIN_ARCHIVES = (
@@ -169,6 +175,8 @@ class Config:
     auto_id_lag: int = 500
     # 总账凭证摘要除未结账月份外，再看最近几个已结账月份（结账前一刻的改动）。
     gl_closed_periods: int = 1
+    # 登录日期和缺省年度按哪个时区取今天；None 为本机时区。
+    timezone: tzinfo | None = None
 
     def pairs(self) -> frozenset[tuple[str, str]]:
         """配置里的全部（账套, 类型）。状态和健康检查只看这些，去掉的类型留下的旧行不算。"""
@@ -237,11 +245,26 @@ def _path(value: str, where: str) -> str:
     return value
 
 
+def _base_url_ok(value: str) -> bool:
+    """http(s)://主机[:端口]/u8co，主机可以是 IPv6 字面量；不带账号口令、查询和锚点。"""
+    # urlsplit 会悄悄丢掉换行和制表符，空白与控制字符要先挡掉。
+    if any(char <= " " or char in "?#" for char in value):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(value.rstrip("/"))
+        port = parts.port
+    except ValueError:
+        return False
+    if not is_http_url(parts) or "@" in parts.netloc:
+        return False
+    return parts.path == "/u8co" and port != 0
+
+
 def _bridge(data: Mapping, env: Mapping[str, str]) -> BridgeConf:
     sec = _section(data, "bridge", _BRIDGE_KEYS)
     base_url = _text(sec, "base_url", "", "bridge.base_url")
-    if _BASE_URL.fullmatch(base_url) is None:
-        raise ConfigError("配置项 bridge.base_url 必须形如 http://主机:端口/u8co")
+    if not _base_url_ok(base_url):
+        raise ConfigError("配置项 bridge.base_url 必须形如 http(s)://主机[:端口]/u8co")
     secret = env.get(ENV_SECRET, "").strip() or _text(sec, "secret_file", "", "bridge.secret_file")
     return BridgeConf(
         base_url=base_url.rstrip("/"),
@@ -378,6 +401,15 @@ def _health(data: Mapping) -> HealthConf:
     return HealthConf(listen=listen)
 
 
+def _timezone(data: Mapping) -> tzinfo | None:
+    if data.get("timezone") is None:
+        return None
+    try:
+        return zone_of(_text(data, "timezone", "", "timezone"))
+    except ValueError as exc:
+        raise ConfigError(f"配置项 timezone {exc}") from None
+
+
 def from_dict(data: object, env: Mapping[str, str] | None = None) -> Config:
     if not isinstance(data, dict):
         raise ConfigError("配置文件必须是 JSON 对象")
@@ -400,6 +432,7 @@ def from_dict(data: object, env: Mapping[str, str] | None = None) -> Config:
         empty_scan_confirm_max=_integer(data, "empty_scan_confirm_max", 50, (0, 500), "empty_scan_confirm_max"),
         auto_id_lag=_integer(data, "auto_id_lag", 500, (50, 1_000_000), "auto_id_lag"),
         gl_closed_periods=_integer(data, "gl_closed_periods", 1, (0, 12), "gl_closed_periods"),
+        timezone=_timezone(data),
     )
 
 

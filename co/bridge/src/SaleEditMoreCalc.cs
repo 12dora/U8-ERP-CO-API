@@ -287,8 +287,8 @@ namespace U8Co
             {
                 return;
             }
-            List<Dictionary<string, object>> now = Rows.Query(conn, plan.Invoice ? InvMoneySql : DispMoneySql,
-                new object[] { plan.Id }, 500);
+            List<Dictionary<string, object>> now = LineCap.QueryLines(conn, plan.Invoice ? InvMoneySql : DispMoneySql,
+                new object[] { plan.Id });
             Dictionary<int, Dictionary<string, object>> byId = IndexMoney(now);
             for (int i = 0; i < plan.Rows.Count; i++)
             {

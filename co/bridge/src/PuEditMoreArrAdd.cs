@@ -37,7 +37,8 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "无来源到货单修改不支持参照订单新增行");
             }
-            decimal exch = Rate(PuEditMore.HeadText(run.Head, "iexchrate"));
+            CurrencyCalc fx = CurrencyCalc.Of(run.Ctx.Conn, PuEditMore.HeadText(run.Head, "cexch_name"),
+                Rate(PuEditMore.HeadText(run.Head, "iexchrate")));
             string headRate = PuEditMore.HeadText(run.Head, "itaxrate");
             Dictionary<int, Dictionary<string, object>> poCache = new Dictionary<int, Dictionary<string, object>>();
             int rowNo = run.StartRowNo;
@@ -45,7 +46,7 @@ namespace U8Co
             {
                 int poId = MatchPoId(run.Ctx.Conn, adds[i].SourceLineId, poIds);
                 Dictionary<string, object> po = CachedPo(run.Ctx.Conn, poId, poCache);
-                ArrLine line = LoadAddLine(run.Ctx.Conn, poId, adds[i], exch, headRate);
+                ArrLine line = LoadAddLine(run.Ctx.Conn, poId, adds[i], fx, headRate);
                 StampAddedArr(run, po, line, adds[i], rowNo);
                 rowNo++;
                 decimal sum;
@@ -58,7 +59,7 @@ namespace U8Co
         static HashSet<int> FindArrPoIds(object conn, int arrId, object head)
         {
             HashSet<int> ids = new HashSet<int>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, PoIdsByArrSql, new object[] { arrId }, 200);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, PoIdsByArrSql, new object[] { arrId });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "POID"));
@@ -101,7 +102,7 @@ namespace U8Co
             return po;
         }
 
-        static ArrLine LoadAddLine(object conn, int poId, PuEditLine op, decimal exch, string headRate)
+        static ArrLine LoadAddLine(object conn, int poId, PuEditLine op, CurrencyCalc fx, string headRate)
         {
             ArrLine line = new ArrLine();
             line.PoLine = op.SourceLineId;
@@ -118,12 +119,12 @@ namespace U8Co
             line.PoQty = PuInv.Num(CoRows.Col(line.Src, "Qty"));
             line.Arrived = PuInv.Num(CoRows.Col(line.Src, "Arrived"));
             Units(line);
-            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, exch, false);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
             if (!PuPriceOverride.HasEffectivePrice(priced, ""))
             {
                 throw new BridgeException(409, "state_mismatch", "订单行没有单价");
             }
-            line.Amt = StockGen.PoAmounts(priced, line.Qty, exch, headRate);
+            line.Amt = StockGen.PoAmounts(priced, line.Qty, fx, headRate);
             return line;
         }
 
@@ -151,7 +152,7 @@ namespace U8Co
         static PuEditCheck ArrivedCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops,
             Dictionary<int, decimal> added, object bodyDom)
         {
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(ctx.Conn, EditLinesSql, new object[] { id });
             Dictionary<int, decimal> delta = PuEditMore.BySource(lines, "Autoid", "PoLine", drops, -1);
             foreach (KeyValuePair<int, decimal> kv in added)
             {

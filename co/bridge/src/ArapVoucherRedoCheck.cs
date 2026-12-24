@@ -39,6 +39,12 @@ namespace U8Co
         public int Digits;
         // 导入后补回用的计划（ArapVoucherRedoNorm.Apply），回读核对同用。
         public VoucherPlan Shell;
+
+        // 来源单据类型。
+        public string Kind { get { return Ask != null ? Ask.Kind : "sale_invoice"; } }
+
+        // 前像，列在借贷另一方的对方分录换回规则方向（ArapVoucherOpposite.Ruled）：认收入科目和摘要用。
+        public List<RedoRow> Ruled { get { return ArapVoucherOpposite.Ruled(Before, Kind); } }
     }
 
     // 凭证引用的一张来源发票（ArapVoucherRedoCheck.InvoiceOnly 返回，供取消制单 sources / with_arap_unverify 与重做共用）。
@@ -325,7 +331,7 @@ namespace U8Co
         // 不变量，不符返回原因（发票合计从库里读，其余见 Check）。
         public static string Invariant(object conn, RedoWork work)
         {
-            string kind = work.Ask != null ? work.Ask.Kind : "sale_invoice";
+            string kind = work.Kind;
             if (ArapVoucherDoc.IsReceipt(kind))
             {
                 return Check(work, null);
@@ -347,7 +353,11 @@ namespace U8Co
                 ? RebuildControlled(work.Before, work.After, work.Plan)
                 : Controlled(work.Before, work.After, work.Plan);
             string totals = sums == null ? null : Totals(work.Plan, work.After, sums);
-            return control ?? totals ?? Balanced(work.Before, work.After);
+            // 换列示方向（rebuild 或给了 opposite_accounts）时借贷合计同增同减，按规则方向比较。
+            bool turned = work.Ask != null && (work.Ask.Rebuild || work.Ask.Opposite != null);
+            return control ?? totals ?? (turned
+                ? Balanced(work.Ruled, ArapVoucherOpposite.Ruled(ArapVoucherRedoNorm.WithControlMap(work.After, work.Plan.Controls), work.Kind))
+                : Balanced(work.Before, work.After));
         }
 
         // rebuild 模式：按来源发票核对往来分录合计（复用 ArapVoucherRedoNorm.Partition / Receivables）。

@@ -80,6 +80,8 @@ def api_error_detail(exc: ApiError) -> dict:
         detail["path"] = exc.path
     if exc.rolled_back is not None:
         detail["rolled_back"] = exc.rolled_back
+    if exc.warnings:
+        detail["warnings"] = exc.warnings
     return detail
 
 

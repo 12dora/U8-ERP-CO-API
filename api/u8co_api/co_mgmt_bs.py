@@ -2,7 +2,7 @@
 （co_mgmt_bs_lines）归到资产负债表行，算合计、平衡检查和期末偿债比率；合并时各行相加，再抵销内部往来（co_mgmt_bs_elim）。
 
 opening 取 period_from 的期初余额，closing 取 period_to 的期末余额，同一次调用（period_from..period_to）给出。
-没有超过一级科目长度的前缀时只取一级科目（grade 1），否则只取末级科目，两种都不会重复计数。
+没有超过一级科目长度（行定义的 first_level）的前缀时只取一级科目（grade 1），否则只取末级科目，两种都不会重复计数。
 行定义之外、有余额的科目列在 unmapped，并按科目编码首位归入未归类行（co_mgmt_bs_lines.unclassified_for）；
 归不了类的只在 unmapped 里，差额见 difference。
 金额一律用 Decimal 计算，出参才转成数字。被字段权限遮蔽（null）的金额保持 None；某一列有任何遮蔽时该列各行、合计、
@@ -17,7 +17,7 @@ from typing import Any
 
 from u8co_api.co_ic_core import FanResult, call_acc, run_jobs, too_many
 from u8co_api.co_mgmt_bs_elim import ic_eliminations
-from u8co_api.co_mgmt_bs_lines import DEBIT, TOTALS, UNCLASSIFIED, BsLine, BsLines, unclassified_for
+from u8co_api.co_mgmt_bs_lines import DEBIT, TOTALS, UNCLASSIFIED, BsLine, BsLines
 from u8co_api.co_mgmt_core import (
     MASKED,
     ZERO,
@@ -165,7 +165,7 @@ def account_amounts(
         if line is None:
             if all(value == ZERO for value in values.values()):
                 continue
-            line = unclassified_for(code, values["opening"], values["closing"])
+            line = lines.unclassified_for(code, values["opening"], values["closing"])
             outside.append({"code": code, "name": item.get("name"), **_nums(values), "line": line and line.id})
             if line is None:
                 continue

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 读路由 → 功能权限 id（任一即可）+ 数据权限对象与列。唯一的一份登记表：commander 实测后只改这里。
+    // 读路由 → 功能权限 id（任一即可）+ 数据权限对象与列。唯一的一份登记表，要改只改这里。
     // 全部 id 已按 U8 授权目录（UFSystem 的 UA_Auth 名称与 UA_Menu 菜单）核对含义；仍未在 U8 客户端逐个授权点验。
     // 读路由没有登记时一律拒绝（PermGate 403），新增读路由必须在这里加一行。
     internal static partial class PermRegistry
@@ -290,6 +290,8 @@ namespace U8Co
             AddAll(map, UapRules());
             // 待制单清单、系统选项（PermRegistryWork.cs），只读。
             AddAll(map, WorkReportRules());
+            // 总账凭证、货位调整单、退货申请单、销售报价单、项目档案的写入（PermRegistryDocWrite.cs）。
+            AddAll(map, DocWriteRules());
             return map;
         }
 
@@ -368,7 +370,8 @@ namespace U8Co
             const string m = PermModuleOptions.PU;
             return new PermRule[]
             {
-                V(m, "purchase_order", "采购订单", A("PU0310"),
+                // 「采购订单查询」PU0301；U8 的查询窗体另有 PU0310，有其一即可看。
+                V(m, "purchase_order", "采购订单", A("PU0301", "PU0310"),
                     PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"), PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PO_Podetails", "POID", "POID", "cInvCode")),

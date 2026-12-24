@@ -4,15 +4,21 @@ namespace U8Co
 {
     // 检验单的让步接收核准人：表头 CYIELDERCODE（人员编码）、CYIELDERNAME（姓名，桥按人员档案写）、DYIELDDATE（核准日期）。
     // 模板 VT 353 / 354 表头的「让步接收核准人编码 / 让步接收核准人 / 让步接收核准日期」，视图 QM_QARRCHECKB / QM_QPROCHECKB 都有这三列。
-    // 产品检验单有让步数量时缺了核准人，U8 报「'让步接收核准人'不能为空」（已在测试账套核对），来料检验单可能同样要求。
-    // 来料 / 产品检验单（生单、修改）让步数量大于 0 时桥在调用前要求核准人；其他检验单只写不要求（未实测）。
+    // 产品检验单有让步数量时缺了核准人，U8 报「'让步接收核准人'不能为空」（已在测试账套核对）。
+    // 产品检验单（生单、修改）让步数量大于 0 时桥在调用前要求；来料检验单只在单据模板把核准人设为必输时要求。
     // 让步数量改回 0 时桥不清这三列，交给 U8 判断。
     internal static class QmYield
     {
         public const string CodeKey = "cyieldercode";
         public const string DateKey = "dyielddate";
+        const int ProductCheckVt = 354;
 
-        // 让步数量大于 0 时必须有核准人：请求送了，或单据上已有（修改）。field 是 400 的字段路径。
+        internal static bool Needed(object conn, int vt)
+        {
+            return vt == ProductCheckVt || QmTplReq.Marks(conn, vt, "CYIELDERCODE", "CYIELDERNAME");
+        }
+
+        // required 且让步数量大于 0 时必须有核准人：请求送了，或单据上已有（修改）。field 是 400 的字段路径。
         internal static void Require(string code, string existing, decimal con, bool required, string field)
         {
             if (!required || con <= 0m || (code ?? "").Length > 0 || (existing ?? "").Trim().Length > 0)

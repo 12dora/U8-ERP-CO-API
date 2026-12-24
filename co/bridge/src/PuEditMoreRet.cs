@@ -33,7 +33,7 @@ namespace U8Co
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 List<RetKey> added = new List<RetKey>();
-                PuEditShape shape = PuArr.EditShape(doms[0], -1);
+                PuEditShape shape = PuArr.EditShape(ctx.Conn, doms[0], -1);
                 shape.ShrinkOnly = Reject(kind);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
@@ -65,7 +65,7 @@ namespace U8Co
         // 保存前先 UPDLOCK 锁住来源行并检查可退数量，再读基准，方向 −1 同删除。
         static PuEditCheck EditCheck(WorkContext ctx, VoucherKind kind, int id, Dictionary<int, decimal> drops, List<RetKey> added)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(ctx.Conn, EditLinesSql, new object[] { id });
             List<RetKey> keys = new List<RetKey>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

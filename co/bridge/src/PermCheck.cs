@@ -42,14 +42,10 @@ namespace U8Co
             return ctx.Perm;
         }
 
-        // 写路由用：要求持有某个功能 id（或 admin）。name 是 403 文案里的功能名。
-        public static void Require(WorkContext ctx, string auth, string name)
+        // 写路由用：按规则键（PermRegistry）要求功能权限；没有登记的键一律 403。
+        public static void Require(WorkContext ctx, string key)
         {
-            PermContext p = Of(ctx);
-            if (!p.Has(auth))
-            {
-                throw new BridgeException(403, "no_permission", "没有" + name + "权限");
-            }
+            RequireRule(Of(ctx), PermRegistry.ForKey(key));
         }
 
         public static void RequireRule(PermContext p, PermRule rule)

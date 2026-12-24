@@ -13,8 +13,7 @@ import pytest
 from tests.support import audit_line, entry
 from tests.test_co_gate import FakeBridge, _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_arap_ops import REDO_VOUCHERS, arap_kinds, arap_route
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, match_of, parse_exceptions
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 
 _APP = "app-a"
 _BASE = {"accounts": ["803"], "type": "arap", "op": "voucher_redo"}
@@ -42,15 +41,8 @@ def _ask(flag: str = "AR", kind: str | None = _SALE, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_registry_and_route() -> None:
-    assert REDO_VOUCHERS == (_SALE,)
-    assert arap_kinds("voucher_redo") == (_SALE,)
-    assert arap_route("voucher_redo") == _ACTION
-
-
 def test_caller_row_parses_and_summarises() -> None:
     (item,) = _rule()
-    assert (item.type, item.op, item.voucher) == ("arap", "voucher_redo", _SALE)
     assert item.summary() == {**_BASE, "callers": [_APP], "voucher": _SALE}
 
 
@@ -109,14 +101,6 @@ def test_voucher_and_redo_rules_do_not_widen_each_other() -> None:
     for path in ("voucher/delete", "process/voucher", "writeoff", "writeoff/cancel"):
         assert allows(_rule(), f"co:arap/{path}", _ask(), _APP) is False, path
     assert allows(_rule(), "co:arap/voucher_redo", _ask(), _APP) is False
-
-
-def test_forged_rows_do_not_widen() -> None:
-    for voucher in ("purchase_invoice", "ar_receipt", None):
-        rule = ReadOnlyException(("803",), (), "arap", "voucher_redo", None, voucher, callers=(_APP,))
-        assert allows((rule,), _ACTION, _ask(), _APP) is False, voucher
-    archives = ReadOnlyException(("803",), (), "arap", "voucher_redo", ("customer",), _SALE, callers=(_APP,))
-    assert allows((archives,), _ACTION, _ask(), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

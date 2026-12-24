@@ -28,7 +28,8 @@ namespace U8Co
             Expect("ci proc", proc.CashItems.Items.Count == 1 && proc.CashItems.Items.ContainsKey("660399"));
             Expect("ci proc absent", ArapProcVoucherReq.Parse(Body("{\"flag\":\"AR\",\"cancel_nos\":[\"BZAR1\"]}")).CashItems.Items.Count == 0);
             Expect("ci spec", Array.IndexOf(ArapProcVoucherReq.Spec, "cash_items") > 0
-                && Array.IndexOf(ArapVoucherReq.Fields(false), "cash_items") >= 0 && Array.IndexOf(ArapVoucherReq.Fields(true), "cash_items") < 0);
+                && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherPath), "cash_items") >= 0
+                && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherDropPath), "cash_items") < 0);
         }
 
         static void CheckBadInput()

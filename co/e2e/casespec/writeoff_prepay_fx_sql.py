@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.writeoff_sql import hx_ap_sql, hx_ar_sql
 
 _INT_MAX = 2147483647
 _DIGITS = re.compile(r"^[0-9]{1,20}\Z")
-_HOME = "(SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)"
 _LOCAL_LINE = "ISNULL(b.bPrePay, 0) = 0"
 _PREPAY_LINE = "ISNULL(b.bPrePay, 0) = 1"
 
@@ -88,7 +88,7 @@ INNER JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID
 WHERE b.iRAmt_f >= 2 AND {_LOCAL_LINE}
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(v.cCheckMan, N''))) <> N''
   AND ISNULL(h.IsWfControlled, 0) = 0 AND ISNULL(v.IsWfControlled, 0) = 0
-  AND h.cexch_name <> {_HOME} AND v.cexch_name = h.cexch_name
+  AND h.cexch_name <> {HOME_SQL} AND v.cexch_name = h.cexch_name
   AND ISNULL(h.iExchRate, 0) NOT IN (0, 1) AND v.iExchRate = h.iExchRate
   AND h.dVouchDate <= CONVERT(date, GETDATE()) AND v.dVouchDate <= CONVERT(date, GETDATE())
   AND NOT EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = YEAR(GETDATE()) AND m.iperiod = MONTH(GETDATE())

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 物料清单的 U8API 调用（U8ApiComBroker，AppType BOM，登录子系统 BO）。与生产订单同一套 Env / Broker，
-    // API 自己开 TransactionScope 提交，不包 CoTrans。见 docs/u8-notes.md「物料清单」B1–B6。
+    // API 自己开 TransactionScope 提交，不包 CoTrans。见 docs/u8-notes.md「物料清单」。
     // 审核 / 弃审 / 删除（BomAuditing / BomUnauditing / BomDelete）：AssignNormalValue partid（bas_part.PartId，整数）、
     // bomtype（1）、versionoridencode（版本号的字符串）。
     // 新增 / 修改（BomAdd / BomUpdate）：Connect 之后 GetExtBoEntity("extbo")，NewItem 建表头、GetSubEntity("Bom_Component")
@@ -154,7 +154,7 @@ namespace U8Co
             FillFlags(item, row);
         }
 
-        // 不送这些标志 SaveBOM 报 CheckStructureIntegrity（实测 B2）。分段损耗（DCompScrapFlag）桥不支持，恒为 0。
+        // 不送这些标志 SaveBOM 报 CheckStructureIntegrity（实测）。分段损耗（DCompScrapFlag）桥不支持，恒为 0。
         // 名字照 U8 BomBase._AddBomDetails 的拼写（DCostWIPRel）。
         static void FillFlags(object item, BomRow row)
         {

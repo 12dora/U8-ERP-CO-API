@@ -18,7 +18,7 @@ namespace U8Co
             for (int bill = 0; bill < work.Docs.Count; bill++)
             {
                 int at = bill;
-                List<RedoRow> rows = work.Before.FindAll(delegate(RedoRow r) { return Revenue(r, work.Taxes, debitSide) && Belongs(r, work.Docs, at); });
+                List<RedoRow> rows = work.Ruled.FindAll(delegate(RedoRow r) { return Revenue(r, work.Taxes, debitSide) && Belongs(r, work.Docs, at); });
                 List<RedoLine> own = work.Lines.FindAll(delegate(RedoLine l) { return l.Bill == at; });
                 List<string> accounts = own.ConvertAll<string>(delegate(RedoLine l) { return AccountOf(work, pooled, l.Id); });
                 ArapVoucherRedoDigestSolve.Solve(own, accounts, rows, found, debitSide);
@@ -64,7 +64,7 @@ namespace U8Co
         {
             VoucherDoc doc = work.Docs[bill];
             bool debitSide = doc.Flag == "AP";
-            List<RedoRow> own = work.Before.FindAll(delegate(RedoRow r) { return Belongs(r, work.Docs, bill); });
+            List<RedoRow> own = work.Ruled.FindAll(delegate(RedoRow r) { return Belongs(r, work.Docs, bill); });
             string tax = Common(own.FindAll(delegate(RedoRow r)
             {
                 bool side = debitSide ? r.Debit > 0 : r.Credit > 0;
@@ -188,7 +188,7 @@ namespace U8Co
         static bool HasLineDigest(RedoWork work, int bill, string whole)
         {
             bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
-            foreach (RedoRow row in work.Before)
+            foreach (RedoRow row in work.Ruled)
             {
                 if (Revenue(row, work.Taxes, debitSide) && Belongs(row, work.Docs, bill) && row.Digest != whole)
                 {
@@ -226,7 +226,7 @@ namespace U8Co
                 return null;
             }
             int bill = i < plan.Bills.Count ? plan.Bills[i] : 0;
-            return Common(work.Before.FindAll(delegate(RedoRow r) { return SameTax(work, r, line, bill, debitSide); }));
+            return Common(work.Ruled.FindAll(delegate(RedoRow r) { return SameTax(work, r, line, bill, debitSide); }));
         }
 
         static bool SameTax(RedoWork work, RedoRow row, GlLine line, int bill, bool debitSide)

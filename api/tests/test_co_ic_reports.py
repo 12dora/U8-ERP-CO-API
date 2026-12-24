@@ -275,15 +275,15 @@ def test_duplicate_logins_are_rejected(tmp_path) -> None:
     assert reply.status_code == 400
 
 
-def test_eight_logins_are_accepted_nine_rejected() -> None:
-    eight = tuple(f"{800 + i}" for i in range(1, MAX_ACCOUNTS + 1))
-    nine = eight + (f"{800 + MAX_ACCOUNTS + 1}",)
-    IcAggregateIn.model_validate({"report": "stock_current", "logins": [_login(acc) for acc in eight]})
-    IcConsolidationIn.model_validate(_consol(eight))
+def test_max_logins_are_accepted_one_more_rejected() -> None:
+    most = tuple(f"{800 + i}" for i in range(1, MAX_ACCOUNTS + 1))
+    over = most + (f"{800 + MAX_ACCOUNTS + 1}",)
+    IcAggregateIn.model_validate({"report": "stock_current", "logins": [_login(acc) for acc in most]})
+    IcConsolidationIn.model_validate(_consol(most))
     with pytest.raises(ValidationError):
-        IcAggregateIn.model_validate({"report": "stock_current", "logins": [_login(acc) for acc in nine]})
+        IcAggregateIn.model_validate({"report": "stock_current", "logins": [_login(acc) for acc in over]})
     with pytest.raises(ValidationError):
-        IcConsolidationIn.model_validate(_consol(nine))
+        IcConsolidationIn.model_validate(_consol(over))
 
 
 def _consol(accs: tuple[str, ...], **extra) -> dict:

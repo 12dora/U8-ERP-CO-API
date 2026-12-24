@@ -1,7 +1,7 @@
 namespace U8Co
 {
     // 凭证整理（gl/vouchers/compact，GlCompact 用 ForKey 取）：U8「凭证整理」GL0202。U8 删除凭证也查 GL0202，
-    // 桥的删除走 GlState.Permit；这里单独登记一条规则（写入策略 op 也单列 compact），放行删除不连带放行整理。
+    // 桥的删除按 write:gl:delete（GlState.Permit）；这里单独登记一条规则（写入策略 op 也单列 compact），放行删除不连带放行整理。
     // 整理整个期间的未记账凭证，没有按科目的数据权限。
     // 总账选项修改（gl/options，GlOptions 用 ForKey 取）：U8「选项」保存 GL010802；查询 reports/options 仍是 GL010801。
     // 汇兑损益结转（gl/transfer/fx，GlFx 用 ForKey 取）：U8「转账生成 - 汇兑损益」GL1508，放行填制凭证 GL0201 不连带；

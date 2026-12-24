@@ -115,7 +115,7 @@ namespace U8Co
 
         List<int> FreshLines(object conn, WorkItem item)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, OrderLinesSql, new object[] { HeadId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OrderLinesSql, new object[] { HeadId });
             List<int> fresh = new List<int>();
             List<string> invs = new List<string>();
             for (int i = 0; i < rows.Count; i++)

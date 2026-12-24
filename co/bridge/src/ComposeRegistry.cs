@@ -11,8 +11,10 @@ namespace U8Co
         public string[] Types;
         public string[] Ops;
         public bool Admitted;
-        // 特殊条件标记："" 无条件；"gl_sql" 仅 glStateViaService=false；"sale_out_no_lines" 排除带 lines；
-        // "sale_out_with_lines" 仅带 lines；"eai_archive" 排除非受控 SQL 的 EAI 档案。
+        // 特殊条件标记："" 无条件；"gl_sql" 仅 glStateViaService=false；"dry_run" 只在预演组合里准入；
+        // "sale_out_no_lines" 只是对外声明，不影响校验：按行生成销售出库也准入，另以 with_lines: true 公开；保留旧值，
+        // 让只认 when 的调用方维持原来的分步写法。
+        // "eai_archive" 排除非受控 SQL 的 EAI 档案。
         public string Condition;
         public string Reason;
     }
@@ -23,7 +25,7 @@ namespace U8Co
         public const string NotComposableCode = "not_composable";
         const string RoutePrefix = "/u8co/v1/";
         const string GlServiceReason = "总账凭证状态操作在 glStateViaService=true 时经 U8 应用服务自行提交，不能参与组合事务";
-        const string SaleOutLinesReason = "销售出库单按行生单（带 lines）分多段事务，待 C4 改造为单事务后开放";
+        const string SaleOutLines = "sale_out_no_lines";
         const string EaiArchiveReason = "该档案写入走 EAI 自行提交，不能共享事务";
 
         static readonly string[] CreateTypes = new string[]
@@ -98,10 +100,11 @@ namespace U8Co
             "qm_incoming_reject", "qm_product_reject", "qm_other_inspect", "qm_other_check"
         };
 
-        // 预演模式登记为 validate 但真写是请求连接受控 SQL 的路由（dry 组合放行其写入并在外层统一回滚）。
-        internal static readonly string[] ControlledSqlValidateRoutes = new string[]
+        // 预演模式登记为 validate、但能在预演组合里执行的路由：前三条真写是请求连接受控 SQL，由外层统一回滚；
+        // arap/voucher 只拼分录，在凭证导入之前返回计划凭证（ArapVoucher.Run）。
+        internal static readonly string[] DryValidateRoutes = new string[]
         {
-            "vouchers/head_fix", "vouchers/so_defines", "vouchers/tax_fix"
+            "vouchers/head_fix", "vouchers/so_defines", "vouchers/tax_fix", "arap/voucher"
         };
 
         static readonly List<ComposeEntry> AdmittedTable = BuildAdmitted();
@@ -137,8 +140,8 @@ namespace U8Co
                 "单据审核/弃审及应收应付复核在请求连接 CoTrans 事务内完成");
             Add(list, "vouchers/close", CloseTypes, new string[] { "close", "open" }, "",
                 "单据关闭/打开在请求连接 CoTrans 事务内完成");
-            Add(list, "vouchers/generate", GenerateTypes, new string[] { "generate" }, "sale_out_no_lines",
-                "单据生单在请求连接 CoTrans 事务内完成（销售出库单仅限整单，不带 lines）");
+            Add(list, "vouchers/generate", GenerateTypes, new string[] { "generate" }, SaleOutLines,
+                "单据生单在请求连接 CoTrans 事务内完成（销售出库单整单、按行均可；同一组合里不能再修改刚生成的库存单据）");
             Add(list, "vouchers/change", ChangeTypes, new string[] { "change" }, "",
                 "已审核单据变更在请求连接 CoTrans 事务内完成");
             Add(list, "vouchers/head_fix", new string[] { "dispatch" }, new string[] { "head_fix" }, "",
@@ -165,6 +168,7 @@ namespace U8Co
             Add(list, "arap/exchange_gain/cancel", null, null, "", "取消汇兑损益在请求连接 CoTrans 事务内完成");
             Add(list, "arap/bad_debt", null, null, "", "坏账处理在请求连接 CoTrans 事务内完成");
             Add(list, "arap/voucher/delete", null, null, "", "取消制单在请求连接 CoTrans 事务内完成");
+            Add(list, "arap/voucher", null, null, "dry_run", "应收应付制单分多段事务且凭证导入自行提交，只能在预演组合里预览凭证");
             Add(list, "notes/process", null, null, "", "票据处理在请求连接 CoTrans 事务内完成");
             Add(list, "notes/create", null, null, "", "票据登记在请求连接 CoTrans 事务内完成");
             Add(list, "notes/delete", null, null, "", "票据删除在请求连接 CoTrans 事务内完成");
@@ -200,7 +204,6 @@ namespace U8Co
         {
             Add(list, "sale-orders/verify", null, null, "", "旧版审核路由不参与组合，请改用 vouchers/verify");
             Add(list, "dispatches/verify", null, null, "", "旧版审核路由不参与组合，请改用 vouchers/verify");
-            Add(list, "vouchers/generate", new string[] { "sale_out" }, null, "sale_out_with_lines", SaleOutLinesReason);
             string[] sraRoutes = new string[] { "vouchers/create", "vouchers/update", "vouchers/delete", "vouchers/verify" };
             AddMany(list, sraRoutes, new string[] { "sale_return_apply" }, "退货申请单经 SaVoucherService 自行提交，不能共享事务");
             Add(list, "vouchers/create", new string[] { "stock_opening" }, null, "", "期初结存单新增走 EAI 自行提交，不能共享事务");
@@ -214,8 +217,8 @@ namespace U8Co
         static void AddOtherExcluded(List<ComposeEntry> list)
         {
             Add(list, "arap/writeoff/auto", null, null, "", "自动核销含计划试算语义，暂不参与组合事务");
-            AddMany(list, new string[] { "arap/voucher", "arap/process/voucher", "arap/voucher/redo" }, null,
-                "应收应付制单/重做分多段事务且凭证导入自行提交，不能共享事务");
+            AddMany(list, new string[] { "arap/process/voucher", "arap/voucher/redo" }, null,
+                "应收应付处理制单/重做分多段事务且凭证导入自行提交，不能共享事务");
             Add(list, "ia/voucher", null, null, "", "存货核算制单分多段事务且凭证导入自行提交，不能共享事务");
             Add(list, "ia/post", null, null, "", "存货核算记账/恢复记账属长时操作（等待时限超过 75 秒），不能参与组合事务");
             Add(list, "ia/period_end", null, null, "", "存货核算期末处理属长时操作（等待时限超过 75 秒），不能参与组合事务");
@@ -265,34 +268,31 @@ namespace U8Co
             return ExcludedTable;
         }
 
-        // 检查步骤是否允许组合；允许返回 null，否则返回拒绝理由（用于 400 not_composable）。
+        // 检查步骤是否允许组合；允许返回 null，否则返回拒绝理由（用于 400 not_composable）。不带 dry 时按正式写入判断。
         public static string Check(string route, string type, string op, Dictionary<string, object> body)
+        {
+            return Check(route, type, op, body, false);
+        }
+
+        public static string Check(string route, string type, string op, Dictionary<string, object> body, bool dry)
         {
             string r = Short(route);
             string kind = KindKey(r, type, body);
-            string excluded = MatchExcluded(r, kind, body);
+            string excluded = MatchExcluded(r, kind);
             if (excluded != null)
             {
                 return excluded;
             }
-            return MatchAdmitted(r, kind, op, body);
+            return MatchAdmitted(r, kind, op, dry);
         }
 
-        static string MatchExcluded(string route, string kind, Dictionary<string, object> body)
+        static string MatchExcluded(string route, string kind)
         {
             for (int i = 0; i < ExcludedTable.Count; i++)
             {
                 ComposeEntry e = ExcludedTable[i];
                 if (e.Route != route)
                 {
-                    continue;
-                }
-                if (e.Condition == "sale_out_with_lines")
-                {
-                    if (kind == "sale_out" && HasLines(body))
-                    {
-                        return e.Reason;
-                    }
                     continue;
                 }
                 if (e.Condition == "eai_archive")
@@ -307,7 +307,7 @@ namespace U8Co
             return null;
         }
 
-        static string MatchAdmitted(string route, string kind, string op, Dictionary<string, object> body)
+        static string MatchAdmitted(string route, string kind, string op, bool dry)
         {
             for (int i = 0; i < AdmittedTable.Count; i++)
             {
@@ -316,20 +316,16 @@ namespace U8Co
                 {
                     continue;
                 }
-                return CheckCondition(e, kind, body);
+                return e.Condition == "dry_run" && !dry ? e.Reason : CheckCondition(e);
             }
             return IsArchiveCrud(route) ? EaiArchiveReason : "未登记";
         }
 
-        static string CheckCondition(ComposeEntry e, string kind, Dictionary<string, object> body)
+        static string CheckCondition(ComposeEntry e)
         {
             if (e.Condition == "gl_sql" && GlStateConfig.ViaService)
             {
                 return GlServiceReason;
-            }
-            if (e.Condition == "sale_out_no_lines" && kind == "sale_out" && HasLines(body))
-            {
-                return SaleOutLinesReason;
             }
             return null;
         }
@@ -349,12 +345,6 @@ namespace U8Co
             return type ?? "";
         }
 
-        static bool HasLines(Dictionary<string, object> body)
-        {
-            object raw;
-            return body != null && body.TryGetValue("lines", out raw) && raw != null;
-        }
-
         static bool MatchesTypes(string[] types, string kind)
         {
             return types == null || Array.IndexOf(types, kind ?? "") >= 0;
@@ -365,7 +355,21 @@ namespace U8Co
             return ops == null || Array.IndexOf(ops, op ?? "") >= 0;
         }
 
-        // 预演组合里允许的步骤：DryRunModes 为 rollback，或属于受控 SQL 校验集（head_fix / so_defines / tax_fix）。
+        // 只在预演组合里准入的路由（登记条件 dry_run）：步骤按预演解析，请求里只有预演才收的字段照收（ComposeReq）。
+        public static bool DryOnly(string route)
+        {
+            string r = Short(route);
+            for (int i = 0; i < AdmittedTable.Count; i++)
+            {
+                if (AdmittedTable[i].Route == r && AdmittedTable[i].Condition == "dry_run")
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 预演组合里允许的步骤：DryRunModes 为 rollback，或在 DryValidateRoutes 里。
         public static bool DryRunAllowed(string route, string type, string action, string source)
         {
             string r = Short(route);
@@ -374,7 +378,7 @@ namespace U8Co
             {
                 return true;
             }
-            return mode == DryRunModes.Validate && Array.IndexOf(ControlledSqlValidateRoutes, r) >= 0;
+            return mode == DryRunModes.Validate && Array.IndexOf(DryValidateRoutes, r) >= 0;
         }
 
         // 返回经 BillNo.Allocate（独立连接）取号的库存新增/生单卡片短码；不走独立连接取号返回 null。
@@ -452,6 +456,15 @@ namespace U8Co
             else if (e.Condition.Length > 0)
             {
                 d["when"] = e.Condition;
+                if (e.Condition == "dry_run")
+                {
+                    // active 指正式写入：只能预演的路由恒为 false。
+                    d["active"] = false;
+                }
+                if (e.Condition == SaleOutLines)
+                {
+                    d["with_lines"] = true;
+                }
             }
             d["reason"] = e.Reason;
             return d;

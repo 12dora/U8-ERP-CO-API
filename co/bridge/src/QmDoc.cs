@@ -50,7 +50,7 @@ namespace U8Co
                 rows.Add(doc);
                 return rows;
             }
-            List<Dictionary<string, object>> lines = QmSql.Many(conn, InsLinesSql, 1000, id);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, InsLinesSql, new object[] { id });
             for (int i = 0; i < lines.Count; i++)
             {
                 Dictionary<string, object> row = new Dictionary<string, object>(lines[i], StringComparer.OrdinalIgnoreCase);

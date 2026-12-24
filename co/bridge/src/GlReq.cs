@@ -157,7 +157,7 @@ namespace U8Co
             object rate = Field(row, "rate");
             object qty = Field(row, "qty");
             line.Rate = rate == null ? 0 : Positive(rate, at + " rate", 6);
-            line.Qty = qty == null ? 0 : Positive(qty, at + " qty", 6);
+            line.Qty = qty == null ? 0 : Quantity(qty, line.Debit != 0 ? line.Debit : line.Credit, at + " qty");
             if (line.Currency.Length > 0 && line.Rate <= 0)
             {
                 throw Bad(at + "填了币种必须同时填写汇率 rate", "rate");
@@ -208,16 +208,16 @@ namespace U8Co
             return flow;
         }
 
-        // 借贷只能填一边，且大于 0。
+        // 借贷只能填一边，且不为 0（负数是红字）。
         static void Side(Dictionary<string, object> row, string at, out decimal debit, out decimal credit)
         {
             object d = Field(row, "debit");
             object c = Field(row, "credit");
             debit = d == null ? 0 : Amount(d, at + " debit");
             credit = c == null ? 0 : Amount(c, at + " credit");
-            if ((debit > 0) == (credit > 0))
+            if ((debit != 0) == (credit != 0))
             {
-                throw Bad(at + "借方 debit 和贷方 credit 必须且只能填一个大于 0 的金额", "debit");
+                throw Bad(at + "借方 debit 和贷方 credit 必须且只能填一个不为 0 的金额", "debit");
             }
         }
 
@@ -230,7 +230,8 @@ namespace U8Co
                 debit += line.Debit;
                 credit += line.Credit;
             }
-            if (debit <= 0 || credit <= 0 || debit != credit)
+            // 借贷相等即可，合计可以是 0 或负数（红字凭证）。
+            if (debit != credit)
             {
                 throw Bad("借贷不平：借方合计 " + debit.ToString("0.00", CultureInfo.InvariantCulture) + "，贷方合计 "
                     + credit.ToString("0.00", CultureInfo.InvariantCulture), "lines");
@@ -240,15 +241,31 @@ namespace U8Co
         static decimal Amount(object value, string label)
         {
             decimal amount;
-            if (!TryNumber(value, out amount) || amount < 0 || amount > AmountMax)
+            if (!TryNumber(value, out amount) || Math.Abs(amount) > AmountMax)
             {
-                throw Bad(label + " 必须是 0 到 1000000000000 之间的数", Tail(label));
+                throw Bad(label + " 必须是绝对值不超过 1000000000000 的数", Tail(label));
             }
             if (decimal.Round(amount, 2) != amount)
             {
                 throw Bad(label + " 最多两位小数", Tail(label));
             }
             return amount;
+        }
+
+        // 数量与本行金额同号（红字分录数量为负，单价仍为正，同红字冲销的报文）。
+        static decimal Quantity(object value, decimal amount, string label)
+        {
+            decimal number;
+            if (!TryNumber(value, out number) || number == 0 || Math.Abs(number) > AmountMax
+                || Math.Sign(number) != Math.Sign(amount))
+            {
+                throw Bad(label + " 必须是与本行金额同号、绝对值不超过 1000000000000 的非 0 数", Tail(label));
+            }
+            if (decimal.Round(number, 6) != number)
+            {
+                throw Bad(label + " 最多 6 位小数", Tail(label));
+            }
+            return number;
         }
 
         static decimal Positive(object value, string label, int digits)

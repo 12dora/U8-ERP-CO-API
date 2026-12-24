@@ -190,8 +190,10 @@ def test_gate_payload_get_literals_are_covered_by_forbidden_sets() -> None:
     nested_parents = {entry.split(".", 1)[0].removesuffix("[]") for entry in FORBIDDEN_NESTED}
     # 非分类/非闸门触发的数据字段（行数/金额/单据主键/表头内容），允许在含 $ref 步骤里引用前步标量。
     non_gate_data = {"id", "head", "source_ids", "sources"}
-    covered = set(FORBIDDEN_TOP) | set(FORBIDDEN_DIRECT) | set(FORBIDDEN_STEP_KEYS) | nested_parents | non_gate_data
-    for name in ("write_class.py", "write_implied.py", "readonly_arap_ops.py"):
+    # 写成 $ref 时编号读不出（?），只读账套不放行，见 test_write_operations。
+    unreadable = {"through", "cancel_no", "cancel_nos", "steps"}
+    covered = set(FORBIDDEN_TOP) | set(FORBIDDEN_DIRECT) | set(FORBIDDEN_STEP_KEYS) | nested_parents | non_gate_data | unreadable
+    for name in ("write_class.py", "write_implied.py", "write_operation_ids.py"):
         literals = _payload_key_literals(_API_PKG / name)
         missing = literals - covered
         assert not missing, f"{name} 存在未纳入闸门 $ref 禁令的 payload 键读取: {sorted(missing)}"
@@ -238,7 +240,7 @@ def _cs_call_sites(cleaned: str, pattern: str) -> list[tuple[str, str]]:
 
 
 def test_bridge_ado_open_only_in_allowed_owners() -> None:
-    # CR-C1 P1-2 / CR-C1G P3-9 / CR-C1I P3-6 不变量：按 file:function 逐调用点核对，除允许的属主函数外，
+    # 不变量：按 file:function 逐调用点核对，除允许的属主函数外，
     # 桥源码不得自行打开数据库连接（AdoXml.Open、ComUtil.Create("ADODB.Connection")、new SqlConnection），
     # 且 SalesVerify.cs:Reread 中的 AdoXml.Open 必须受 Compose.Active 保护（组合激活时复用共享连接）。
     checks = (
@@ -269,6 +271,8 @@ def test_bridge_ado_open_only_in_allowed_owners() -> None:
                 "GlPostSql.cs:Read",
                 "GlPostSql.cs:Write",
                 "SettingsFingerprintRoute.cs:Execute",
+                # 操作权限自检：只读系统库，不登录 U8，不参与组合写入。
+                "PermCheckOps.cs:Execute",
                 # 制单引擎遗留清扫：后台线程按本桥账套库与 tempdb 各开独立连接，只删本实例标签的旧锁与临时表。
                 "ArapZdSweep.cs:SweepAll",
                 "ArapZdSweep.cs:SweepOneSql",

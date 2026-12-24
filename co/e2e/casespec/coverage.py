@@ -34,9 +34,9 @@ SALE = (
     "update-verified",
     "load-sale",
     "load-dispatch",
-    "list-sale-",
+    "list-sale-", "chain-sale-", "chain-buy-sell",  # chain-：整条业务链
 )
-PU = ("po-", "arrival-", "purchase-", "load-purchase", "load-arrival", "list-purchase-", "qm01-")  # qm01 参照到货单
+PU = ("po-", "chain-purchase-", "chain-buy-sell", "arrival-", "purchase-", "load-purchase", "load-arrival", "list-purchase-", "qm01-")  # qm01 参照到货单；chain- 整条业务链
 STOCK = (
     "stock-",
     "other-",
@@ -62,9 +62,9 @@ STOCK = (
     "shape-change-",  # 形态转换单（调拨申请单 transfer-、盘点单 stock- 已在上面）
     "assembly-",  # 组装单
     "disassembly-",  # 拆卸单
-    "material-app-",  # 领料申请单（同走 StockMisc）
+    "material-app-", "chain-",  # 领料申请单（同走 StockMisc）；整条业务链（都有出入库）
 )
-ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-")  # 含 list-ap-refund
+ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-", "chain-")  # 含 list-ap-refund；整条业务链都到应收应付
 ARAP += ("refund-voucher-",)  # 供应商退款制单（客户退款 ar-refund-voucher- 已在 ar- 里）
 GL = ("gl-", "idempotency-gl-", "report-gl-", "report-close-status")
 ARC = ("archive-", "arc-", "customer-invoice-company-")
@@ -103,8 +103,9 @@ IA = ("ia-",)
 NOTES = ("note-", "ap-note-")
 # 应收坏账：发生、收回、计提（arap/bad_debt、arap/process 的坏账分支）。
 BAD_DEBT = ("bad-debt-",)
-# 写入策略（writePolicyFile）：临时换本通道桥的策略文件的一组用例。
-WP = ("wp-",)
+# 写入策略（writePolicyFile）：临时换本通道桥的策略文件的一组用例；只读例外在写入策略之前判定，一并跑
+# （只读闸门本身的文件 ReadOnly*.cs 改了全跑）。
+WP = ("wp-", "read-only-exception-")
 # 权限核对：perm/evaluate、perm/snapshot 与账套库独立算出的数据权限一致（Perm*.cs 已全跑；操作员档案是它的枚举来源）；
 # 字段权限遮蔽 col-auth-（col_auth）。
 PERM = ("perm-", "col-auth-")
@@ -121,7 +122,7 @@ TAX_FIX = ("voucher-tax-fix",)
 CHANGE = ("voucher-change", "dispatch-change-", "sale-order-change-", "purchase-order-change-", "recode-")
 # 按显示模板读取单据（vouchers/view）、显示模板结构（meta/view）。
 VIEW = ("voucher-view", "meta-view")
-# 组合写入（/u8co/v1/transactions）：CRM 组合链路正负例。
+# 组合写入（/u8co/v1/transactions）：业务链路正负例。
 COMPOSE = ("compose-",)
 
 _SRC = "co/bridge/src/"
@@ -189,9 +190,9 @@ _BRIDGE = (
     ("SaleParityProfile*.cs", SALE),  # 单据画像 meta/parity_profile：按生单路径统计发货单、销售发票的列来源（在 Sale*.cs 之前）
     # 无来源发货单、先开票发票、到货单、材料出库单；名单也给 meta。无来源销售出库单也从 SrcLess.TryCreate 进。
     ("SrcLess*.cs", SALE + PU + MFG + META + ("dry-sale-out-nosrc",)),
-    ("StockGenSale*.cs", STOCK + SALE),  # 销售出库参照发货单（含批量）
+    ("StockGenSale*.cs", STOCK + SALE + ("compose-sale-out-",)),  # 销售出库参照发货单（含批量）
     ("StockSaleOut*.cs", STOCK + META + ("dry-sale-out-nosrc",)),  # 无来源销售出库单新增（名单也给 meta）
-    ("CodeKeep*.cs", STOCK + SALE + META + ("keep-code-",)),  # 修改时改单号：销售出库单 ccode、发货单 cdlcode（名单也给 meta）
+    ("CodeKeep*.cs", STOCK + SALE + META + ("keep-code-",)),  # 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（名单也给 meta）
     ("StockGenRed*.cs", STOCK + PU),  # 红字采购入库参照采购退货单
     ("StockGenArr*.cs", STOCK + PU),  # 蓝字采购入库参照到货单
     ("StockGenRej*.cs", STOCK + PU + QM),  # 蓝字采购入库参照来料不良品处理单
@@ -214,6 +215,9 @@ _BRIDGE = (
     ("SqlScript*.cs", IA + PERIODS + ("openings-ia-",)),
     ("Ia*.cs", IA),  # 存货核算路由
     ("TestAccountGate*.cs", OPENINGS + IA + PERIODS),  # 测试账套名单：期初记账、期初单据、存货核算、月末结账都经它
+    ("FiscalCalendar*.cs", PERIODS + GL + IA + ARAP + ("archive-exchange-rate-",)),  # 会计期间的起止日期
+    ("CurrencyCalc*.cs", PU + STOCK + TAX_FIX + ARAP + GL),  # 币种折算与取整
+    ("WritePermCatalog*.cs", ("health",) + PERM),  # 写操作所需 U8 功能权限的目录
     ("Period*.cs", PERIODS + GL),  # 月末结账（总账记账只能记第一个未结账期间）
     ("PositionAdjust*.cs", ("position-adjust-",)),  # 货位调整单（ST 19）
     ("MaterialApp*.cs", ("material-app-",) + MFG),  # 领料申请单（ST 64）及材料出库参照领料申请单

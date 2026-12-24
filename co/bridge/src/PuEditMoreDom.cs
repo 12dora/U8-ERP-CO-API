@@ -205,6 +205,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
+            LineCap.RequireMerged(rows.Count - deletes + adds, rows.Count, LineCap.Max);
         }
 
         static PuEditLine FindOp(List<PuEditLine> ops, int id)
@@ -314,7 +315,7 @@ namespace U8Co
             src["iPerTaxRate"] = DomRows.Get(row, "itaxrate").Trim();
             src["iTaxPrice"] = DomRows.Get(row, "ioritaxcost").Trim();
             src["iUnitPrice"] = DomRows.Get(row, "ioricost").Trim();
-            Dictionary<string, object> merged = PuPriceOverride.Apply(src, raw, 1m, false);
+            Dictionary<string, object> merged = PuPriceOverride.Apply(src, raw, null, false);
             if (!PuPriceOverride.HasEffectivePrice(merged, ""))
             {
                 throw new BridgeException(409, "state_mismatch", "明细行没有单价，不能重算金额");

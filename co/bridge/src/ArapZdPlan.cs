@@ -186,19 +186,7 @@ namespace U8Co
 
         static string ResolveSign(object conn, ZdRequest req, List<ZdLineInfo> lines)
         {
-            string sign = req.Sign;
-            if (sign.Length == 0)
-            {
-                sign = req.DocKind.Length > 0 ? DocSign(req.DocKind, lines) : req.DefaultSign;
-            }
-            string adjust = Rows.Scalar(conn, "select convert(varchar(4), isnull(iAdjustFlag,0)) from dsign where csign=?",
-                new object[] { sign });
-            if (adjust == null || adjust.Trim() == "1")
-            {
-                throw ArapVoucherDoc.Refuse("凭证类别 " + sign + " 不存在或是调整期凭证类别"
-                    + (req.Sign.Length == 0 ? "，请用 sign 指定" : ""));
-            }
-            return sign;
+            return GlSign.Resolve(conn, req.Sign, req.DocKind.Length > 0 ? DocSign(req.DocKind, lines) : req.DefaultSign);
         }
 
         static string DocSign(string docKind, List<ZdLineInfo> lines)

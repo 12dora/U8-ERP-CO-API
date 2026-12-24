@@ -108,7 +108,7 @@ namespace U8Co
             b.Remove("source_line_id");
             b["cwhcode"] = "01";
             ExpectStatus("qmm bad key", 400, delegate { QmMergeReq.Parse(spec, head, ids, new object[] { a, b }, new List<QmMergeLine>()); });
-            head.Remove("cCheckPersonCode");
+            head["cCheckPersonCode"] = "";
             ExpectStatus("qmm checker", 400, delegate { QmMergeReq.Parse(spec, head, ids, new object[0], new List<QmMergeLine>()); });
         }
 

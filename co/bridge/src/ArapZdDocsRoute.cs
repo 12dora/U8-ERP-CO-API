@@ -17,7 +17,7 @@ namespace U8Co
             {
                 ArapVoucherDoc.CheckDate(conn, docs[i], date, loginYear);
             }
-            ZdOutput output = ArapZdEngine.Generate(ctx, BuildDocReq(ask, docs, date, loginYear));
+            ZdOutput output = ArapZdEngine.Generate(ctx, BuildDocReq(conn, ask, docs, date, loginYear));
             ArapZdRoute.RequireCleanTrans(conn);
             VoucherPlan plan = BindDocPlan(ask, docs, output);
             ArapZdBack.CheckDocEntriesMatched(plan, output.BackRows);
@@ -71,9 +71,9 @@ namespace U8Co
             VoucherDoc doc = UseEngineDocLoader(ctx.Item)
                 ? ArapVoucherDoc.LoadForEngine(ctx.Conn, ask, one.Kind, one.Id)
                 : ArapVoucherDoc.Load(ctx.Conn, ask, one.Kind, one.Id);
-            if (doc.IsXj && ask.Income.Count > 0)
+            if (doc.IsXj && ask.BridgeOnly)
             {
-                throw ArapVoucherDoc.Refuse("现结发票暂不支持 income_accounts");
+                throw ArapVoucherDoc.Refuse("现结发票暂不支持 income_accounts、opposite_accounts");
             }
             CheckNoOrphan(ctx.Conn, doc);
             if (!PermCheck.RowAllowed(PermCheck.Of(ctx), rule, doc.Head))
@@ -108,7 +108,7 @@ namespace U8Co
                 + "，请先核对并用 arap/voucher/delete 或在 U8 客户端删除后再制单");
         }
 
-        static ZdRequest BuildDocReq(VoucherAsk ask, List<VoucherDoc> docs, string date, int year)
+        static ZdRequest BuildDocReq(object conn, VoucherAsk ask, List<VoucherDoc> docs, string date, int year)
         {
             ZdRequest req = new ZdRequest();
             req.Flag = ask.Flag;
@@ -123,9 +123,10 @@ namespace U8Co
             req.CashByColumn = ArapVoucherRule.IsRefund(docs[0].DocKind);
             req.CashItems = ask.CashItems;
             req.LineDigests = ask.LineDigests;
+            string sign = GlSign.Tentative(conn, req.Sign, req.DefaultSign);
             for (int i = 0; i < docs.Count; i++)
             {
-                req.Items.Add(BuildDocItem(docs[i], req, date));
+                req.Items.Add(BuildDocItem(docs[i], sign, date));
             }
             return req;
         }
@@ -147,14 +148,14 @@ namespace U8Co
             return ArapVoucherRule.Transfer;
         }
 
-        static ZdItem BuildDocItem(VoucherDoc doc, ZdRequest req, string date)
+        static ZdItem BuildDocItem(VoucherDoc doc, string sign, string date)
         {
             ZdItem item = new ZdItem();
             item.Flag = doc.Flag;
             item.Group = "1";
             item.Date = date;
             item.DwCode = doc.Dw;
-            item.Sign = req.Sign.Length > 0 ? req.Sign : req.DefaultSign;
+            item.Sign = sign;
             if (doc.IsXj)
             {
                 item.ProcStyle = "XJ";

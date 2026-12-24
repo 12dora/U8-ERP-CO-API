@@ -1,6 +1,6 @@
 """命令行：写命令的 --dry-run（预演）和 --idempotency-key（幂等键），名称解析 resolve，幂等结果查询 idem-get。
 meta-fields、search、load-many、arc-get-many、voucher-view 在 u8co_cli_lookup，经这里并入。由 u8co_cli 并入。
-调用统计 stats（调 API 服务，不连桥）在 u8co_cli_stats，同样经这里登记。
+调用统计 stats（u8co_cli_stats）、权限自检 perm-check（u8co_cli_perm_check）调 API 服务，不连桥，同样经这里登记。
 
 resolve --item customer=张三贸易 --item inventory=示例存货X1 [--limit 5] [--include-disabled]
 idem-get --route /u8co/v1/vouchers/verify --key <幂等键> [--caller <调用方>]
@@ -20,6 +20,7 @@ from co.client.u8co_cli_lookup import HANDLERS as LOOKUP_HANDLERS
 from co.client.u8co_cli_lookup import add_commands as add_lookup_commands
 from co.client.u8co_cli_parity_profile import HANDLERS as PROFILE_HANDLERS
 from co.client.u8co_cli_parity_profile import add_commands as add_profile_commands
+from co.client.u8co_cli_perm_check import add_commands as add_perm_check_commands
 from co.client.u8co_cli_stats import add_commands as add_stats_commands
 from co.client.u8co_assist import bridge_route
 from co.client.u8co_idem import add_key_arg
@@ -98,6 +99,7 @@ def add_commands(sub: Any) -> None:
     add_profile_commands(sub)
     add_compat_commands(sub)
     add_stats_commands(sub)
+    add_perm_check_commands(sub)
     add_accounts_commands(sub)
 
 

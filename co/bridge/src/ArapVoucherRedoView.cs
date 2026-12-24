@@ -103,7 +103,7 @@ namespace U8Co
             work.Before = ArapVoucherRedoRows.Read(conn, work.Key);
             work.Hash = ArapVoucherRedoRows.Hash(work.Before, work.Digits);
             work.Lines = ArapVoucherRedoKeep.Lines(conn, work.Docs, work.Key.Year, work.Taxes);
-            RedoCurrent found = ArapVoucherRedoKeep.Find(work.Before, work.Docs, work.Lines, work.Taxes);
+            RedoCurrent found = ArapVoucherRedoKeep.Find(work.Ruled, work.Docs, work.Lines, work.Taxes);
             work.Current = found.Map;
             work.Pooled = found.Pooled;
         }

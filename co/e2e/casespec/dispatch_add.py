@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 
+from co.e2e.account_values import home_fields, tax_rate
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _SALE_TAGS, _dec, _Fail, _guard, _Run
@@ -44,10 +45,10 @@ def _order(run: _Run, parts: list[str], qtys: tuple[int, ...]) -> tuple[int, lis
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
         "cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "cBusType": "普通销售",
-        "cexch_name": "人民币", "iExchRate": 1, "iTaxRate": 13, "dDate": run.env.today, "cMemo": _MEMO,
+        **home_fields(run.env.bag), "dDate": run.env.today, "cMemo": _MEMO,
     }
     pre = (date.fromisoformat(run.env.today) + timedelta(days=3)).isoformat()
-    lines = [{"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": 1, "iTaxRate": 13, "dPreDate": pre} for qty in qtys]
+    lines = [{"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": 1, "iTaxRate": tax_rate(run.env.bag), "dPreDate": pre} for qty in qtys]
     so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": lines}, f"新建 {len(qtys)} 行销售订单")
     run.drop("sale_order", so)
     run.ok(_VERIFY, {"type": "sale_order", "id": so, "action": "verify"}, "审核销售订单")

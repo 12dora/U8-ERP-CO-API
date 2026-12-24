@@ -6,17 +6,16 @@ using System.Web.Script.Serialization;
 namespace U8Co
 {
     // --selftest 的只读例外 callers 规则（按调用系统放行，由 ReadOnlyGateSelfTest 调用）：
-    // 配置：operators 与 callers 恰好一个（两个都写、都不写报错），callers 只用于 type=vouchers 的 CallerOps（create、update、
-    // close、verify、arap_verify、generate、generate_return、delete、change），archives、head_fix、so_defines、tax_fix 写 callers 报错，callers 须是信任项 name（不能是 sha256）。
+    // 配置：operators 与 callers 恰好一个（两个都写、都不写报错），任何规则都可以写 callers，callers 须是信任项 name（不能是 sha256）。
     // 闸门：请求体 caller_trust（API 已验签的信任项 name，IdemReq.TrustField）在 callers 里时任何操作员都放行该对，caller
     // （幂等与审计标识）换成 sha256 摘要也一样；信任项不对、大小写不同、不带 caller_trust（只有 caller「app-a:…」也不算，
-    // 旧版 API 即如此）、档案路由、别的单据对、应收审核 arap_verify 都 403；caller_trust 不合写法 400。审计 read_only_match
+    // 旧版 API 即如此）、没配的档案路由、别的单据对、应收审核 arap_verify 都 403；caller_trust 不合写法 400。审计 read_only_match
     // 记 caller，按操作员的规则记 operator。入队后同样判断。caller_trust 不进幂等摘要和存储键。健康检查列出 callers。
     // 与 API tests/test_readonly_exceptions_callers.py 同一组用例。不连库、不建 COM、不登录。
     internal static class ReadOnlyExceptionCallerSelfTest
     {
         const string Listed = ReadOnlyGateSelfTest.Listed;
-        const string Root = ReadOnlyVoucherOps.Root;
+        const string Root = "/u8co/v1/vouchers/";
         const string So = "sale_order";
         const string Dl = "dispatch";
         const string Inv = "sale_invoice";
@@ -30,6 +29,7 @@ namespace U8Co
             CheckOperatorRows();
             CheckForged();
             CheckPost();
+            CheckLegacyPost();
             CheckHealth();
         }
 
@@ -45,23 +45,9 @@ namespace U8Co
         static void CheckParse()
         {
             string[] ro = new string[] { Listed };
-            Expect("roc caller ops", ConfigRulesReadOnly.CallerOps.Length == 10 && HasCallerOps());
             ReadOnlyExceptionRule[] rules = ReadOnlyExceptionSelfTest.Parse(Rule("create", So), ro);
             Expect("roc parse", rules.Length == 1 && rules[0].Operators == null && rules[0].Callers.Length == 1
                 && rules[0].Callers[0] == App && rules[0].Voucher == So);
-        }
-
-        static bool HasCallerOps()
-        {
-            string[] want = new string[] { "create", "update", "close", "verify", "arap_verify", "arap_unverify", "generate", "generate_return", "delete", "change" };
-            for (int i = 0; i < want.Length; i++)
-            {
-                if (Array.IndexOf(ConfigRulesReadOnly.CallerOps, want[i]) < 0)
-                {
-                    return false;
-                }
-            }
-            return true;
         }
 
         // operators / callers 的有无与内容。
@@ -87,18 +73,15 @@ namespace U8Co
 
         static void CheckScopeErrors()
         {
-            // 档案规则、单据类型固定的 op 只能写 operators。
+            // 档案规则、单据类型固定的 op 同样可以写 callers。
             Dictionary<string, object> arc = ReadOnlyGateSelfTest.RuleDict();
             arc.Remove("operators");
             arc["callers"] = new object[] { App };
-            ExpectError("roc archives", arc, "callers 只能用于 type=vouchers");
-            Dictionary<string, object> arcCreate = ReadOnlyExceptionSelfTest.RuleOf("create", new object[] { "customer" });
-            arcCreate.Remove("operators");
-            arcCreate["callers"] = new object[] { App };
-            ExpectError("roc archives create", arcCreate, "callers 只能用于 type=vouchers");
-            ExpectError("roc head_fix", Rule(VoucherHeadFix.Op, null), "callers 只能用于 type=vouchers");
-            ExpectError("roc so_defines", Rule(VoucherSoDefines.Op, null), "callers 只能用于 type=vouchers");
-            ExpectError("roc tax_fix", Rule(VoucherTaxFix.Op, null), "callers 只能用于 type=vouchers");
+            Expect("roc archives", ReadOnlyExceptionSelfTest.Parse(arc, new string[] { Listed })[0].Callers[0] == App);
+            foreach (string op in new string[] { VoucherHeadFix.Op, VoucherSoDefines.Op, VoucherTaxFix.Op })
+            {
+                Expect("roc " + op, ReadOnlyExceptionSelfTest.Parse(Rule(op, null), new string[] { Listed })[0].Ids.Length == 1);
+            }
             ExpectError("roc missing voucher", Rule("create", null), "必须给出");
             Dictionary<string, object> stray = Rule("create", So);
             stray["accounts"] = new object[] { "802" };
@@ -162,6 +145,10 @@ namespace U8Co
             // 客户端标识很长（如 azp 为 200 个字符）时 API 的 caller 换成 sha256:<摘要>；caller_trust 不变，照样命中。
             ExpectAdmit("roc admit long client", cfg, create, Raw(create, "sha256:" + new string('a', 64), App));
             ExpectAdmit("roc admit trust no caller", cfg, create, Raw(create, null, App));
+            // 旧版审核路由执行的是同一个操作。
+            ExpectAdmit("roc admit legacy", Cfg("verify", So), "/u8co/v1/sale-orders/verify", Legacy(App));
+            ExpectRefused("roc legacy other kind", Cfg("verify", So), "/u8co/v1/dispatches/verify", Legacy(App));
+            ExpectAdmit("roc admit head_fix", Cfg(VoucherHeadFix.Op, null), VoucherHeadFix.Path, HeadFixBody(App));
         }
 
         static void CheckRefused()
@@ -202,7 +189,6 @@ namespace U8Co
             ExpectRefused("roc arap_verify", inv, verify, Body(verify, "op001", Inv, "arap_verify", App, false));
             ExpectRefused("roc arap_unverify", inv, verify, Body(verify, "op001", Inv, "arap_unverify", App, false));
             ExpectRefused("roc inv not dl", inv, verify, Body(verify, "op001", Dl, "verify", App, false));
-            ExpectRefused("roc legacy", Cfg("verify", So), "/u8co/v1/sale-orders/verify", Legacy(App));
             string delete = Root + "delete";
             BridgeConfig del = Cfg("delete", So);
             ExpectRefused("roc delete inv", del, delete, Body(delete, "op001", Inv, null, App, false));
@@ -225,23 +211,28 @@ namespace U8Co
             ExpectAdmit("roc mixed caller", mixed, create, Body(create, "op001", So, null, App, false), ReadOnlyGate.MatchCaller);
         }
 
-        // 直接构造的规则：callers 同时带 operators、用于档案或单据类型固定的 op 一律不放行。
+        // 直接构造的规则：callers 同时带 operators 不放行。
         static void CheckForged()
         {
             string create = Root + "create";
             BridgeConfig both = Cfg("create", So);
             both.ReadOnlyExceptions[0].Operators = new string[] { "op001" };
             ExpectRefused("roc forged both", both, create, Body(create, "op001", So, null, App, false));
-            BridgeConfig fix = Cfg(VoucherHeadFix.Op, null);
-            string fixPath = Root + VoucherHeadFix.Op;
-            AuditDraft draft = new AuditDraft();
-            string code = ReadOnlyGateSelfTest.CodeWith(fix, fixPath, HeadFixBody(App), draft);
-            Expect("roc forged head_fix", code == ReadOnlyGate.Code);
-            BridgeConfig arc = Cfg("create", So);
-            arc.ReadOnlyExceptions[0].Type = "archives";
-            arc.ReadOnlyExceptions[0].Op = ArcPerson.Op;
-            arc.ReadOnlyExceptions[0].Voucher = null;
-            ExpectRefusedArchive("roc forged archives", arc);
+        }
+
+        // 旧版审核路由入队后任务上没有请求体，按任务上的 action 判定。
+        static void CheckLegacyPost()
+        {
+            WorkItem item = new WorkItem();
+            item.Config = Cfg("verify", So);
+            item.Path = "/u8co/v1/sale-orders/verify";
+            item.Acc = Listed;
+            item.Operator = "op001";
+            item.Trust = App;
+            item.Action = "unverify";
+            WriteClassGate.Post(item);
+            Expect("roc legacy post", item.Policy == ReadOnlyGate.ExceptionCode && item.ReadOnlyMatch == ReadOnlyGate.MatchCaller
+                && !ReadOnlyGate.OpenedByName(item));
         }
 
         static void CheckPost()

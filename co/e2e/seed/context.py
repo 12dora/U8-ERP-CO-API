@@ -10,6 +10,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from co.e2e.cases import public_copy, scrub_text
@@ -28,6 +29,25 @@ class SeedError(RuntimeError):
         self.saved = saved
 
 
+def month_period(ctx: SeedContext) -> tuple[int, int]:
+    """自然月：账套没有会计期间行时桥也按它取。"""
+    try:
+        day = date.fromisoformat(ctx.day)
+    except ValueError:
+        raise SeedError("日期不合法：" + ctx.day) from None
+    return day.year, day.month
+
+
+def account_period(ctx: SeedContext) -> tuple[int, int]:
+    """账套的会计期间：reports/close_check 不带参数时取登录日期（即造数日期）所在的年度和期间。"""
+    response = ctx.call("v1/reports/close_check", {})
+    year, period = response.get("fiscal_year"), response.get("period")
+    if response.get("ok") is not True or not isinstance(year, int) or not isinstance(period, int):
+        why = str(response.get("message") or "响应里没有年度和期间")
+        raise SeedError("读不到 " + ctx.day + " 所在的会计期间：" + why, response, ctx.last_call)
+    return year, period
+
+
 @dataclass
 class Link:
     # 连到服务器的几样东西；单元测试换成假的。
@@ -39,6 +59,8 @@ class Link:
     needles: list[str] = field(default_factory=list)
     # comprobe 探针（co.probe.comprobe.run_steps）：步骤 → （退出码，输出）。只有要 U8 自己的连接时用（例如 EXEC sp_GetID）。
     probe: Callable[[list[dict]], tuple[int, str]] | None = None
+    # 造数日期所在的（会计年度, 期间）；正式链路是 account_period。
+    fiscal: Callable[[SeedContext], tuple[int, int]] = month_period
 
 
 def parse_table(text: str) -> list[dict[str, str]]:
@@ -100,6 +122,13 @@ class SeedContext:
         self.state = _load_state(self.state_path)
         self.last_call = ""
         self._n = 0
+        self._fiscal: tuple[int, int] | None = None
+
+    def fiscal(self) -> tuple[int, int]:
+        """造数日期所在的（会计年度, 期间）。账套的会计期间不一定是自然月，造数里的年度、期间一律从这里取。"""
+        if self._fiscal is None:
+            self._fiscal = self.link.fiscal(self)
+        return self._fiscal
 
     def _file(self, stem: str) -> Path:
         self.calls_dir.mkdir(parents=True, exist_ok=True)
@@ -212,4 +241,4 @@ def live_link(report_dir: Path) -> Link:
     def window() -> None:
         assert_window(remote, report_dir)
 
-    return Link(post, sql, window, operator.code, day, [operator.password, secret], run_steps)
+    return Link(post, sql, window, operator.code, day, [operator.password, secret], run_steps, account_period)

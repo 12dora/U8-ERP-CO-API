@@ -199,7 +199,7 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
 
 - `meta` 的 `archives` 里，`rs_file` 是 U8 安装目录下 EAI 字段定义文件（RsXml）的文件名；没有 RsXml 的只读档案 `tags` 为 null。
 - `meta` 只读进程内的表和 U8 安装目录下的 RsXml，不调用 COM；RsXml 按文件缓存，U8 安装变更后要重启桥。`u8co-bridge.exe --dump-meta` 把 `meta` 里与账套无关的静态部分输出成确定的 JSON（供文档生成器使用，不登录 U8、不读运行目录，档案字段表读 `--u8-home` 指向的 U8 安装目录的 RsXml）。
-- `meta/fields` 的**模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：`fixed`（桥固定的模板号，如到货单、采购退货单、专用采购发票、无来源采购入库、质量单据）、`user_default`（经 U8 组件取缺省显示模板的类型：销售类、采购订单、请购单，先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找）、`card_default`（该卡片号的缺省模板 `vouchers.DEF_ID`）。
+- `meta/fields` 的**模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：`fixed`（桥固定的模板号，只有质量单据）、`user_default`（经 U8 组件取缺省显示模板的类型：销售类、采购订单、请购单，先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找）、`card_default`（该卡片号的缺省模板 `vouchers.DEF_ID`）；卡片没有缺省模板时用 U8 出厂模板号，也报 `fixed`。桥新增、生单采购和库存单据写入的模板号同此取法，普通采购发票固定 `8165`。
 - `meta/fields` 的档案标签：`label` 取 U8 列字典 `AA_ColumnDic_base.cCaption`；枚举取值来自 `AA_Enum`。
 - `meta/fields` 的标签来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）。
 - `meta/view` 的模板：`vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（即使它的模式不是 0，`vouchers/view` 也用它兜底）。`vt_name` 取 `vouchertemplates_lang`（简体中文）。产品检验单（`QM04`）在示例账套上有三张显示模板，四张打印模板不出现。

@@ -192,10 +192,10 @@ namespace U8Co
     // 凭证类别、coutsign、摘要前缀的规则（同 U8）。
     internal static class ArapVoucherRule
     {
+        // 缺省凭证类别的首选名称；账套没有时由 GlSign.Resolve 定。
         public const string Receive = "收";
         public const string Pay = "付";
         public const string Transfer = "转";
-        public static readonly string[] Signs = new string[] { Receive, Pay, Transfer };
 
         // coutsign：付款单 RP、应付单 AR，其余同 flag。收款单 AR / RP 两种都有，取 AR（未经实测）。
         // 退款单两种都是 RP（同 U8）。

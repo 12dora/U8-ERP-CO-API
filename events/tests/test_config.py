@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import timedelta
 
 import pytest
 from co.client.u8co_kinds import KIND_NAMES
@@ -74,7 +75,6 @@ def test_unknown_keys_rejected_at_every_level() -> None:
         {"empty_scan_confirm_max": 1.5},
         {"poll_interval_seconds": 1},
         {"backfill_events": "no"},
-        {"bridge": {"base_url": "http://192.0.2.10/u8co", "secret_file": "/x"}},
         {"publisher": {"kind": "kafka"}},
         {"redis": {"url": "http://192.0.2.10"}},
         {"health": {"listen": "nope"}},
@@ -233,3 +233,60 @@ def test_source_types_never_collide_with_voucher_kinds() -> None:
     names = {*PROCESS_TYPES, *GL_TYPES, *NOTE_TYPES, *(ARCHIVE_PREFIX + a for a in RV_ARCHIVES + PLAIN_ARCHIVES)}
     assert names.isdisjoint(KIND_NAMES)
     assert set(SOURCE_NAMES) >= {"vouchers", "arap_process", "archives", "gl", "notes"}
+
+
+# ---- 桥地址与时区 ----
+
+
+def _url(base_url: str) -> dict:
+    return _with(bridge={"base_url": base_url, "secret_file": "/x"})
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.0.2.10/u8co",
+        "https://bridge.example.com/u8co/",
+        "https://bridge.example.com:443/u8co",
+        "http://[2001:db8::10]:18089/u8co",
+        "http://[::1]/u8co",
+    ],
+)
+def test_bridge_url_accepted(url: str) -> None:
+    assert from_dict(_url(url), env={}).bridge.base_url == url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "ftp://192.0.2.10/u8co",
+        "http:///u8co",
+        "http://192.0.2.10",
+        "http://192.0.2.10/other",
+        "http://192.0.2.10/u8co?a=1",
+        "http://192.0.2.10/u8co?",
+        "http://192.0.2.10/u8co#a",
+        "http://user:pw@192.0.2.10/u8co",
+        "http://192.0.2.10:0/u8co",
+        "http://192.0.2.10:70000/u8co",
+        "http://192.0.2.10:abc/u8co",
+        "http://[2001:db8::10/u8co",
+        "http://192.0.2.10/u8\nco",
+    ],
+)
+def test_bridge_url_rejected(url: str) -> None:
+    with pytest.raises(ConfigError, match="base_url"):
+        from_dict(_url(url), env={})
+
+
+def test_timezone_optional() -> None:
+    assert from_dict(_with(), env={}).timezone is None
+    cfg = from_dict(_with(timezone="+08:00"), env={})
+    assert cfg.timezone.utcoffset(None) == timedelta(hours=8)
+
+
+@pytest.mark.parametrize("value", ["", "Asia/Example", "+15:00", 8])
+def test_bad_timezone(value: object) -> None:
+    with pytest.raises(ConfigError, match="timezone"):
+        from_dict(_with(timezone=value), env={})

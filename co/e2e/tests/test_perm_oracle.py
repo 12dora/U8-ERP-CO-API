@@ -17,6 +17,7 @@ from co.e2e.casespec import ops_run
 from co.e2e.casespec import perm_check as rp
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.model import CaseSpec, Step
+from co.e2e.casespec import perm_check_io as pio
 from co.e2e.casespec.perm_check_io import NO_EVALUATOR, enabled
 from co.e2e.casespec.perm_check_read import allowed, row_key
 from co.e2e.casespec.perm_check_sql import columns_sql, lane_sql, nlit, op_sql, perm_samples, stray_users_sql
@@ -230,6 +231,22 @@ class ExpectedTests(unittest.TestCase):
         self.assertIn("N'bPostionCheck'", sql)
         self.assertNotIn("N'bVouchCtlPZLB'", sql)
         self.assertEqual(sql_block_reason(sql), "")
+
+
+class OperatorPagingTests(unittest.TestCase):
+    def _list(self, replies: list[dict]) -> list[dict]:
+        with mock.patch.object(pio, "call_as", side_effect=[(200, reply) for reply in replies]):
+            return pio.operators(SimpleNamespace(operator=object()), None)
+
+    def test_follows_every_page(self) -> None:
+        replies = [{"items": [{"code": f"op{n}"}], "next": f"op{n}"} for n in range(30)]
+        replies.append({"items": [{"code": "op30"}], "next": None})
+        self.assertEqual(len(self._list(replies)), 31)
+
+    def test_repeated_cursor_is_an_error(self) -> None:
+        page = {"items": [], "next": "op001"}
+        with self.assertRaisesRegex(ValueError, "游标"):
+            self._list([page, page])
 
 
 class CompareTests(unittest.TestCase):

@@ -31,7 +31,7 @@ namespace U8Co
             Copy(dom, row, schema, "itaxrate", CoRows.Col(po, "iTaxRate"));
             Put(dom, row, schema, "csource", "采购订单");
             Put(dom, row, schema, "cordercode", CoRows.Col(po, "cPOID"));
-            Put(dom, row, schema, "vt_id", "27");
+            Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
             Put(dom, row, schema, "brdflag", "1");
             Put(dom, row, schema, "cvouchtype", "01");
             Put(dom, row, schema, "ddate", date);
@@ -42,7 +42,7 @@ namespace U8Co
 
         static void FillBody(object conn, object dom, Dictionary<string, object> po, List<InLine> want)
         {
-            decimal exch = Rate(CoRows.Col(po, "nflat"));
+            CurrencyCalc fx = FxOf(conn, po);
             string poid = CoRows.Col(po, "cPOID");
             string headRate = CoRows.Col(po, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
@@ -52,7 +52,7 @@ namespace U8Co
                 try
                 {
                     LineStamp stamp = LineOf(conn, dom, row, want[i], poid, headRate);
-                    stamp.Exch = exch;
+                    stamp.Fx = fx;
                     stamp.RowNo = i + 1;
                     stamp.Schema = schema;
                     StampLine(stamp);
@@ -72,10 +72,10 @@ namespace U8Co
             InLine line = stamp.Line;
             string poid = stamp.PoId;
             string headRate = stamp.HeadRate;
-            decimal exch = stamp.Exch;
+            CurrencyCalc fx = stamp.Fx;
             int rowNo = stamp.RowNo;
-            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, line.Raw, exch, true);
-            Dictionary<string, string> amt = Amounts(priced, line.Qty, exch, headRate);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, line.Raw, fx, true);
+            Dictionary<string, string> amt = Amounts(priced, line.Qty, fx, headRate);
             List<string> schema = stamp.Schema;
             Put(dom, row, schema, "editprop", "A");
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "cInvCode"));
@@ -101,7 +101,8 @@ namespace U8Co
         }
 
         // 用采购单价公式按本次数量重算，不把订单金额再乘一遍。StockEditSrcPurAdd 修改新增行复用。
-        internal static Dictionary<string, string> Amounts(Dictionary<string, object> src, decimal qty, decimal exch, string headRate)
+        internal static Dictionary<string, string> Amounts(Dictionary<string, object> src, decimal qty, CurrencyCalc fx,
+            string headRate)
         {
             bool tax = CoRows.FlagOf(src, "bTaxCost");
             string mode = CoRows.Col(src, "_priceMode");
@@ -116,41 +117,19 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "税率无效");
             }
-            decimal taxPrice = Num(CoRows.Col(src, "iTaxPrice"));
-            decimal unitPrice = Num(CoRows.Col(src, "iUnitPrice"));
-            decimal iunit;
-            decimal itaxp;
-            decimal imoney;
-            decimal itax;
-            decimal isum;
-            if (byTax)
-            {
-                itaxp = taxPrice;
-                isum = StockUnits.Round2(qty * itaxp);
-                imoney = StockUnits.Round2(isum / (1m + r));
-                itax = isum - imoney;
-                iunit = StockUnits.Round6(itaxp / (1m + r));
-            }
-            else
-            {
-                iunit = unitPrice;
-                imoney = StockUnits.Round2(qty * iunit);
-                itax = StockUnits.Round2(imoney * r);
-                isum = imoney + itax;
-                itaxp = StockUnits.Round6(iunit * (1m + r));
-            }
-            decimal localMoney = StockUnits.Round2(imoney * exch);
-            decimal localSum = StockUnits.Round2(isum * exch);
+            PriceLine line = fx.FromPrice(qty, Num(CoRows.Col(src, byTax ? "iTaxPrice" : "iUnitPrice")), byTax, r);
+            decimal localMoney = fx.HomeMoney(line.Net);
+            decimal localSum = fx.HomeMoney(line.Sum);
             string localUnit = CoRows.Col(src, "_localUnitCost");
             Dictionary<string, string> amt = new Dictionary<string, string>();
             amt["itaxrate"] = ratePct.ToString("0.####", CultureInfo.InvariantCulture);
             amt["btaxcost"] = tax ? "1" : "0";
-            amt["ioritaxcost"] = StockUnits.Price(itaxp);
-            amt["ioricost"] = StockUnits.Price(iunit);
-            amt["iorimoney"] = StockUnits.Money(imoney);
-            amt["ioritaxprice"] = StockUnits.Money(itax);
-            amt["iorisum"] = StockUnits.Money(isum);
-            amt["iunitcost"] = localUnit.Length > 0 ? localUnit : StockUnits.Price(iunit * exch);
+            amt["ioritaxcost"] = fx.PriceText(line.TaxPrice);
+            amt["ioricost"] = fx.PriceText(line.Unit);
+            amt["iorimoney"] = StockUnits.Money(line.Net);
+            amt["ioritaxprice"] = StockUnits.Money(line.Tax);
+            amt["iorisum"] = StockUnits.Money(line.Sum);
+            amt["iunitcost"] = localUnit.Length > 0 ? localUnit : fx.PriceText(fx.ToHome(line.Unit));
             amt["iprice"] = StockUnits.Money(localMoney);
             amt["itaxprice"] = StockUnits.Money(localSum - localMoney);
             amt["isum"] = StockUnits.Money(localSum);
@@ -340,6 +319,12 @@ namespace U8Co
             return rate;
         }
 
+        // 来源表头（币种 cexch_name、汇率 nflat）的折算；汇率为空或不大于 0 按 1。
+        static CurrencyCalc FxOf(object conn, Dictionary<string, object> head)
+        {
+            return CurrencyCalc.Of(conn, CoRows.Col(head, "cexch_name"), Rate(CoRows.Col(head, "nflat")));
+        }
+
         static decimal Num(string text)
         {
             decimal value;
@@ -442,7 +427,7 @@ namespace U8Co
             public InLine Line;
             public string PoId;
             public string HeadRate;
-            public decimal Exch;
+            public CurrencyCalc Fx;
             public int RowNo;
             public List<string> Schema;
         }

@@ -12,10 +12,9 @@ import json
 import pytest
 from tests.support import audit_line, entry
 from tests.test_co_dryrun import DryBridge
-from tests.test_co_gate import FakeBridge, _login
+from tests.test_co_gate import _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, caller_allowed, match_of, parse_exceptions
-from u8co_api.readonly_voucher_ops import VOUCHER_OPS, voucher_route
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 
 _APP = "app-a"
 _SALE = "sale_invoice"
@@ -44,29 +43,6 @@ def _ask(kind: str = _SALE, action: str | None = "arap_unverify", **over) -> dic
 
 
 # ---- 解析 ----
-
-
-def test_registry_row() -> None:
-    row = VOUCHER_OPS["arap_unverify"]
-    assert row.kinds == (_SALE, _PUR)
-    assert row.ops == ("unverify",)
-    assert row.actions == ("arap_unverify",)
-    assert row.fixed is False
-    assert voucher_route("arap_unverify") == _ACTION
-    assert caller_allowed("vouchers", "arap_unverify")
-
-
-@pytest.mark.parametrize("voucher", (_SALE, _PUR))
-def test_parses_callers_and_operators(voucher: str) -> None:
-    (by_caller,) = _rules(_item(voucher))
-    assert (by_caller.op, by_caller.voucher, by_caller.callers, by_caller.operators) == (
-        "arap_unverify",
-        voucher,
-        (_APP,),
-        (),
-    )
-    (by_op,) = _rules(_item(voucher, who={"operators": ["op009"]}))
-    assert (by_op.op, by_op.voucher, by_op.operators, by_op.callers) == ("arap_unverify", voucher, ("op009",), ())
 
 
 @pytest.mark.parametrize(
@@ -112,11 +88,6 @@ def test_does_not_imply_or_get_implied_by_other_voucher_ops() -> None:
         rules = _rules(_item(_SALE, op=other_op))
         assert allows(rules, _ACTION, _ask(_SALE, "arap_unverify"), _APP) is False, other_op
     assert allows(_rules(_item(_PUR, op="arap_verify")), _ACTION, _ask(_PUR, "arap_unverify"), _APP) is False
-
-
-def test_forged_rows_do_not_widen() -> None:
-    stray = ReadOnlyException(("803",), (), "vouchers", "arap_unverify", None, "dispatch", callers=(_APP,))
-    assert allows((stray,), _ACTION, _ask("dispatch"), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

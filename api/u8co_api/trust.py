@@ -9,7 +9,7 @@ jwks_url 必须是 https；http 只允许本机回环地址，或该项显式写
 经营管理查询（/v1/co/mgmt/*）另用 mgmt_claim / mgmt_scope：两者都没配的信任项不能调这些路由，写权限也不代替它。
 可选的 accounts（账套号列表）是该信任项的静态账套上限：实际可用账套 = U8CO_ACCOUNTS ∩ 令牌账套声明 ∩ accounts。
 不写 accounts 不加限制（与旧版一致）。
-可选的 perm_evaluate（布尔，缺省 false）：只有为 true 的信任项能调 /v1/co/perm/evaluate（查别的操作员的权限）。
+可选的 perm_evaluate（布尔，缺省 false）：只有为 true 的信任项能调 /v1/co/perm/evaluate、/v1/co/perm/check_operations（查别的操作员的权限）。
 可选的 on_behalf_header（布尔，缺省 false）：为 true 的机器调用方代人调用时，审计的终端用户取 U8CO_USER_HEADER
 头（同时记令牌 sub）；为 false 时令牌有 sub 就以 sub 为终端用户，头被忽略。
 可选的 operators（{"allow": [...], "deny": [...]}，两个列表都可省略）：该调用方能用哪些 U8 登录操作员。操作员编码去首尾空白后

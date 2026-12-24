@@ -200,13 +200,9 @@ namespace U8Co
                 List<object> list = SourceMaps(sources, ask.WithUnverify);
                 gl["sources"] = list;
                 DryRun.Set("sources", list);
-                VoucherKind kind = Kinds.Find(ask.Kind);
-                if (kind != null)
+                for (int i = 0; i < sources.Count; i++)
                 {
-                    for (int i = 0; i < sources.Count; i++)
-                    {
-                        DryRun.Touched(kind, sources[i].Id);
-                    }
+                    DryRun.Touched(Kinds.Find(sources[i].Kind), sources[i].Id);
                 }
             }
             DryRun.Set("gl", gl);
@@ -277,7 +273,11 @@ namespace U8Co
         {
             State(conn, ask, key, "删除");
             List<InvoiceSource> sources = null;
-            if (ask.Kind.Length > 0)
+            if (ask.Refs.Count > 0)
+            {
+                sources = ArapVoucherDropSet.Sources(conn, ask);
+            }
+            else if (ask.Kind.Length > 0)
             {
                 // 指定了 type：不走处理凭证分支，要求引用该凭证的全部往来明细都是本方该类发票原始行并带出 sources。
                 sources = ArapVoucherRedoCheck.InvoiceOnly(conn, ask.Kind, ask.PzId, false);
@@ -351,9 +351,9 @@ namespace U8Co
         // 数据权限按往来明细（往来单位 cDwCode、部门 cDeptCode、业务员 cPerson），同核销。
         static void Allowed(WorkContext ctx, object conn, VoucherDropAsk ask, PermRule rule)
         {
-            string sql = "select d.cDwCode, d.cDeptCode, d.cPerson from " + WriteoffSql.Detail(ask.Flag) + " d where d.cPZid=?";
+            string sql = "select distinct d.cDwCode, d.cDeptCode, d.cPerson from " + WriteoffSql.Detail(ask.Flag) + " d where d.cPZid=?";
             PermContext p = PermCheck.Of(ctx);
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { ask.PzId }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryAll(conn, sql, new object[] { ask.PzId }))
             {
                 if (!PermCheck.RowAllowed(p, rule, row))
                 {

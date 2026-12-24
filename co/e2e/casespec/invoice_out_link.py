@@ -1,7 +1,8 @@
 """发货单生成的销售发票：关联销售出库行（isaleoutid / cbsaleout / csaleout / fSettleQty）与本单位开户银行 cBCode 的回读核对。
 
-规则取自 U8 界面手工发票（2026 年手工发票 1591 行逐行核对）：发票行 isaleoutid = 该发货行销售出库行的 AutoID，cbsaleout = 出库单号，
-表头 csaleout = 出库单号，出库行 fSettleQty 增加本次开票数量；cBCode 照来源发货单抄，空则取 Bank 表首个未停用银行（bBFlag=0）。
+规则取自 U8 界面手工开具的发票：发票行 isaleoutid = 该发货行销售出库行的 AutoID，cbsaleout = 出库单号，
+表头 csaleout = 出库单号，出库行 fSettleQty 增加本次开票数量；cBCode 照来源发货单抄，空则取 Bank 表首个未停用银行（bBFlag=0）；
+两处都没有时发票 cBCode 应为空，备注写明开户银行核对不适用。
 发票存在期间，桥对这张出库单的删除、修改必须被拒（StockCo 的「已开票」检查）。
 由 invoice_credit 的每个分支调用；发货行没有出库行时跳过（立账用例的挑单本来就要求有出库行）。
 """
@@ -39,7 +40,8 @@ def read_out(run: _Run, dlid: str, dl_line: str, take: int = 1) -> OutBefore:
     return OutBefore(dlid, dl_line, parts[0], int(parts[1]), parts[2], Decimal(parts[3]), Decimal(parts[4]))
 
 
-def check_link(run: _Run, inv: int, out: OutBefore, qty: int, label: str) -> None:
+def check_link(run: _Run, inv: int, out: OutBefore, qty: int, label: str) -> str:
+    """核对发票关联、开户银行和出库行已开票数量；返回备注（开户银行核对不适用时写明原因，否则空串）。"""
     got = run.cell(inv_link_sql(str(inv), out.dl_line)).split("|")
     if len(got) != 5:
         raise _Fail(f"{label}：发票 {inv} 关联回读异常 {got}")
@@ -47,11 +49,10 @@ def check_link(run: _Run, inv: int, out: OutBefore, qty: int, label: str) -> Non
     want = [out.line, out.code, out.code, bank, f"{qty:.4f}"]
     if got != want:
         raise _Fail(f"{label}：发票 {inv} 期望 isaleoutid|cbsaleout|csaleout|cBCode|数量 {want}，实际 {got}")
-    if not bank:
-        raise _Fail(f"{label}：本账套没有 Bank 档案，cBCode 无从核对")
     settled = Decimal(run.cell(out_settled_sql(out.line)))
     if settled != out.settled + qty:
         raise _Fail(f"{label}：出库行 {out.line} 已开票数量应为 {out.settled + qty}，实际 {settled}")
+    return "" if bank else "；开户银行核对不适用：来源发货单和 Bank 档案都没有可用银行，发票 cBCode 为空"
 
 
 # 出库单本身已审核或与登录日期跨月时，桥按先后先给出这些拒绝，走不到「下游单据」那一道；同样是拒绝，记为通过
@@ -71,7 +72,7 @@ def _refused(run: _Run, route: str, body: dict, what: str, label: str) -> None:
 
 
 def check_guard(run: _Run, out: OutBefore, label: str) -> None:
-    """发票还在时，桥不能删、改这张出库单（含 CRM 用的复合修改：同事务变更发货单日期、先弃审再审核）；
+    """发票还在时，桥不能删、改这张出库单（含复合修改：同事务变更发货单日期、先弃审再审核）；
     都是 409 state_mismatch「单据已有下游单据」，复合修改被拒后出库单的审核状态不变。"""
     _refused(run, _DELETE, {"type": "sale_out", "id": out.head}, "删除", label)
     edit = {"type": "sale_out", "id": out.head, "head": {"cmemo": "e2e"}}

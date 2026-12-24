@@ -2,7 +2,8 @@
 
 是第一级写入（桥 WriteClassSelfTest.CheckPromoted），不只限测试账套，按写入策略放行；
 桥按 U8 手工结算界面执行的 SQL 写（实测核对）。
-表头只收 settle_date（yyyy-MM-dd，可省，给了就作为这一笔的 U8 登录日期）；明细 1 到 400 行，每行
+表头只收 settle_date（yyyy-MM-dd，可省，给了就作为这一笔的 U8 登录日期）；明细行数上限是账套的 U8 选项
+PU.iSettleLoadRowCount（出厂 400），由桥登录后检查，这里只拦桥的硬上限 2000；每行
 in_line_id（采购入库行 AutoID，0 或省略表示没有）、invoice_line_id（采购发票行 ID，同上）、quantity（带符号、不为 0）、
 amount（可省，结算金额；红蓝入库对冲行不收）。其他明细类型仍是 1 到 200 行。
 """
@@ -10,9 +11,10 @@ amount（可省，结算金额；红蓝入库对冲行不收）。其他明细�
 from __future__ import annotations
 
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
-from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.co_line_cap import MAX_MAX_LINES, VOUCHER_LINES_MAX
 
-LINES_MAX = 400
+# 桥 LineCap.Max；账套自己的上限由桥判断。
+LINES_MAX = MAX_MAX_LINES
 OTHER_LINES_MAX = VOUCHER_LINES_MAX
 _ID_MAX = 2147483647
 _NUM_MAX = 10**12
@@ -53,7 +55,7 @@ def _line(raw: dict) -> tuple[int, int]:
 
 
 def check_settle_create(kind: str, head: dict | None, lines: list[dict] | None) -> None:
-    """手工结算的表头与明细（1 到 400 行，对应 U8 选项 PU.iSettleLoadRowCount）；其他类型不超过 VOUCHER_LINES_MAX 行。"""
+    """手工结算的表头与明细（最多 LINES_MAX 行，账套选项 PU.iSettleLoadRowCount 由桥检查）；其他类型不超过 VOUCHER_LINES_MAX 行。"""
     count = len(lines or [])
     if kind != SETTLE_KIND:
         if count > OTHER_LINES_MAX:

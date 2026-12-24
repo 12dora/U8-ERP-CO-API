@@ -273,4 +273,4 @@ def test_openapi_documents_transactions_and_error_fields() -> None:
     assert any(p.get("name") == "Idempotency-Key" for p in op.get("parameters", []))
     assert "$ref 路径对应前步单独调用时的响应字段" in op["description"]
     err_props = spec["components"]["schemas"]["ErrorDetail"]["properties"]
-    assert {"step", "path", "rolled_back"} <= set(err_props)
+    assert {"step", "path", "rolled_back", "warnings"} <= set(err_props)

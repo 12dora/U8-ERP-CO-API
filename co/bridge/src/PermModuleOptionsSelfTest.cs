@@ -241,7 +241,7 @@ namespace U8Co
             Expect("registry modules: " + string.Join(", ", bad.ToArray()), bad.Count == 0);
         }
 
-        // 单据规则的所属模块钉住到卡片首个 cSub_Id（D1）。
+        // 单据规则的所属模块钉住到卡片首个 cSub_Id。
         static void CheckVoucherModules()
         {
             CheckModGroup(PermModuleOptions.ST, "purchase_in", "other_in", "other_out", "product_in", "material_out",

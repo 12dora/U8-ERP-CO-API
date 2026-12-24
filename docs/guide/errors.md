@@ -59,7 +59,7 @@ API 自己的请求校验失败时：
 | HTTP | code | 含义 | 重试 |
 | --- | --- | --- | --- |
 | 403 | `account_read_only` | 账套在只读名单里，写路由（含预演和幂等重放）一律拒绝，登录 U8 之前判定；命中只读例外的除外，见 [写入](writes.md#read-only) | 否 |
-| 403 | `feature_disabled` | 默认关闭的写入没有打开（桥的 `enableReplicatedWrites` 未开启，即使账套在 `testAccounts` 里），登录 U8 之前或写入前拒绝，见 [写入](writes.md#enable-writes) | 否 |
+| 403 | `feature_disabled` | 默认关闭的写入没有打开（桥的 `enableReplicatedWrites` 未开启，即使账套在 `testAccounts` 里），登录 U8 之前或写入前拒绝，见 [写入](writes.md#enable-writes)；或 `perm/check_operations` 没有在桥开启 `permCheckOperations` | 否 |
 | 403 | `test_account_only` | 默认关闭的写入的账套不在 `testAccounts` 里（含预演），登录 U8 之前拒绝 | 否 |
 | 403 | `write_not_allowed` | 写入策略没有放行这个账套的这类写入，`detail` 带 `type`、`op` | 否 |
 | 403 | `operator_not_allowed` | 写入策略不允许这个操作员在此账套写入 | 否 |
@@ -100,13 +100,14 @@ API 自己的请求校验失败时：
 | 409 | `workflow_enabled` | 单据走审批流，不能直接审核 | 否 |
 | 409 | `workflow_unknown` | 查不到审批流配置，按失败处理 | 否 |
 | 409 | `workflow_disabled`、`already_submitted`、`not_submitted`、`not_current_approver` | 审批流状态不符 | 否 |
-| 409 | `stock_shortage` | 库存不足 | 否 |
-| 409 | `code_taken` | 修改时改单号（销售出库单 `ccode`、发货单 `cdlcode`）：单号已被同表的其他单据使用，`field` 为该字段 | 否 |
+| 409 | `stock_shortage` | 库存不足；U8 审核时报的消息逐个存货列出现存、可用和预计可用数量（预计可用为负即短缺数量） | 否 |
+| 409 | `code_taken` | 修改时改单号（销售出库单 `ccode`、发货单 `cdlcode`、销售发票 `csbvcode`）：单号已被同表的其他单据使用（销售发票只比同一发票类型，另比应收往来明细），`field` 为该字段 | 否 |
 | 409 | `code_auto_only` | 修改时改单号：该单据的编号规则为完全自动编号，不能指定单号 | 否 |
 | 409 | `code_unissued` | 修改时改单号：单号的流水号还没有被编号规则用过（大于编号历史里已取到的），改成它以后可能与自动编号重号 | 否 |
 | 409 | `period_closed` | 单据日期所在期间库存已结账，不能取消货位；销售出库单改到的出库日期所在月份库存已结账；销售单据改日期或销售发票税额拆分修正（`vouchers/tax_fix`）涉及日期所在月份销售管理已结账；凭证所在月份总账已结账，不能修改现金流量 | 否 |
 | 409 | `over_dispatch` | 销售出库单加数量后超过发货数量，而账套的库存选项不允许超发货单出库 | 否 |
 | 409 | `idempotency_mismatch` | 同一个幂等键已用于内容不同的请求 | 否 |
+| 409 | `key_fenced` | 这个幂等键已经 `idempotency/status` 核对为未执行并封存，换新键再写 | 否 |
 | 403 | `account_protected` | 账套维护目标属于只读账套、受保护名单或不在 `accountOps.targets` 允许范围内 | 否 |
 | 403 | `account_not_marked` | 刷新或删除目标账套未携带有效的桥标记表（`dbo.u8co_test_account`） | 否 |
 | 409 | `account_exists` | `accounts/copy` 的目标账套在 `UFSystem`（含运行期表）或 `sys.databases` 中仍有残留或已存在 | 否 |
@@ -145,6 +146,7 @@ API 自己的请求校验失败时：
 | 503 | `u8_license_full` | U8 许可点数已满（「加密点数已饱和」），桥已自己有限重试过，`message` 写明子系统。请求没有执行；写入策略 `holdWritesWhen` 暂停写入时也是这个码 | 是 |
 | 503 | `ia_timeout` | 存货核算脚本超过 `iaCommandSeconds`：在提交之前超时，事务已回滚，没有写入 | 是 |
 | 503 | `store_unavailable` | 幂等记录读写失败，请求没有执行 | 是 |
+| 503 | `ledger_unavailable` | 幂等台账库不可用（见[配置](../configuration.md#idem-ledger)）：执行前拒绝，或写台账失败已回滚，没有写入 | 是 |
 | 503 | `unavailable` | API：桥没有配置、连不上、健康检查失败，或桥拒绝了 API 的签名（两边密钥不一致）；统计库读不出。不计入调用方的每分钟次数 | 是 |
 | 503 | `com_unavailable` | COM 组件没有注册、创建失败，或所需程序集加载失败 | 否 |
 | 503 | `u8_unavailable` | U8 自己的服务或文件不可用（例如生产制造服务没在运行、EAI 对照文件读不到） | 否 |
@@ -227,6 +229,8 @@ API 自己的请求校验失败时：
 | `cascade_mismatch` | 已回滚，未写入：按 detail.mismatches 核对下游单据该列当前值后再重试 |
 | `parity_violation` | 已回滚，没有写入：按 detail.violations 核对来源单据与账套设置 |
 | `unavailable`、`store_unavailable` | 稍后重试 |
+| `key_fenced` | 这个 Idempotency-Key 已核对为未执行并封存，换新键再写 |
+| `ledger_unavailable` | 幂等台账暂不可用，请求没有执行，稍后重试 |
 | `not_found` | 核对类型、id 或编码（只给桥返回的 `not_found`；API 自己的 404，如路由关闭，不带提示） |
 | `write_policy_unavailable` | 写入策略文件缺失或无效，所有写入暂停：请管理员检查策略文件 |
 | `write_frozen` | 写入已被管理员冻结，解冻后再试 |

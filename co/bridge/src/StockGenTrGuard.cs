@@ -104,7 +104,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, TrUsedSql, new object[] { TvId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, TrUsedSql, new object[] { TvId });
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     int id = AsId(CoRows.Col(rows[i], "Line"));

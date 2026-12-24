@@ -121,10 +121,11 @@ class ApiError(Exception):
         self.field = field
         self.hint: str | None = None
         self.detail: dict | None = None
-        # 复合写入（/v1/co/transactions）出错的步骤下标（从 0 起）、步骤路由与是否已回滚；普通路由为 None。
+        # 复合写入（/v1/co/transactions）出错的步骤下标（从 0 起）、步骤路由、是否已回滚与预演失败的提醒码；普通路由为 None。
         self.step: int | None = None
         self.path: str | None = None
         self.rolled_back: bool | None = None
+        self.warnings: list[str] | None = None
 
 
 def bad_request(message: str, code: str = "bad_request", field: str | None = None) -> ApiError:

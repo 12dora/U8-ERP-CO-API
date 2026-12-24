@@ -13,6 +13,7 @@ namespace U8Co
         internal const string HeadSql = "SELECT LTRIM(RTRIM(ISNULL(cSBVCode,''))) AS code, LTRIM(RTRIM(ISNULL(cVouchType,''))) AS vt,"
             + " CONVERT(varchar(10), dDate, 23) AS ddate,"
             + " bReturnFlag AS red, LTRIM(RTRIM(ISNULL(cVerifier,''))) AS ar_verifier, CONVERT(decimal(30,10), iExchRate) AS rate,"
+            + " LTRIM(RTRIM(ISNULL(cexch_name,''))) AS exch,"
             + " LTRIM(RTRIM(ISNULL(cCusCode,''))) AS cCusCode, LTRIM(RTRIM(ISNULL(cDepCode,''))) AS cDepCode,"
             + " LTRIM(RTRIM(ISNULL(cPersonCode,''))) AS cPersonCode, LTRIM(RTRIM(ISNULL(cSTCode,''))) AS cSTCode,"
             + " LTRIM(RTRIM(ISNULL(cInvalider,''))) AS invalider, CONVERT(varchar(20), CONVERT(bigint, ufts)) AS ts,"
@@ -45,7 +46,8 @@ namespace U8Co
             string code = GlSql.Col(head, "code");
             bool hasAr = Rows.Scalar(conn, ArSql, new object[] { GlSql.Col(head, "vt"), code }) != null;
             CheckGates(conn, ctx.Item.Acc, head, hasAr);
-            TaxFixPlan.Fill(ask, ReadLines(conn, ask, true), TaxFixPlan.Rate(head));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, GlSql.Col(head, "exch"), TaxFixPlan.Rate(head));
+            TaxFixPlan.Fill(ask, ReadLines(conn, ask, true), fx);
             List<TaxFixLine> changing = TaxFixPlan.Changing(ask);
             bool changed = changing.Count > 0;
             if (DryRun.Active)

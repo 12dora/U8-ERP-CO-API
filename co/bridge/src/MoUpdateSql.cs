@@ -9,7 +9,7 @@ namespace U8Co
     // 表名、列名都是固定的 U8 表；调用方的值只进 ADO 参数。开工、完工日期在 mom_morder 上，不在 mom_orderdetail。
     internal static class MoUpdateSql
     {
-        const int RowsMax = 5000;
+        const int AllocsMax = 100000;
         const string LinesSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId, convert(varchar(10), d.SortSeq) as SortSeq,"
             + " d.InvCode, convert(varchar(40), d.Qty) as Qty, convert(varchar(40), d.MrpQty) as MrpQty,"
             + " convert(varchar(10), d.MoClass) as MoClass, d.AuxUnitCode, convert(varchar(40), d.ChangeRate) as ChangeRate,"
@@ -40,13 +40,13 @@ namespace U8Co
         public static MoSnap Load(object conn, int id)
         {
             MoSnap snap = new MoSnap();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql, new object[] { id }, RowsMax);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 snap.Lines.Add(MoLineRow.Of(rows[i]));
             }
             snap.Code = rows.Count > 0 ? CoRows.Col(rows[0], "MoCode") : "";
-            List<Dictionary<string, object>> allocs = Rows.Query(conn, AllocSql, new object[] { id }, RowsMax * 20);
+            List<Dictionary<string, object>> allocs = Rows.Query(conn, AllocSql, new object[] { id }, AllocsMax);
             for (int i = 0; i < allocs.Count; i++)
             {
                 snap.Allocs.Add(MoAllocRow.Of(allocs[i]));

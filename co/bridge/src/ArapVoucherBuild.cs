@@ -144,7 +144,7 @@ namespace U8Co
                 AddDw(parts, doc, row);
             }
             OppKeys partner = Partner(conn, doc, sale ? SaleBizSql : BuyBizSql);
-            List<Dictionary<string, object>> body = Rows.Query(conn, BodySql(sale), new object[] { doc.Id }, 1001);
+            List<Dictionary<string, object>> body = LineCap.QueryLines(conn, BodySql(sale), new object[] { doc.Id });
             if (body.Count == 0)
             {
                 throw ArapVoucherDoc.Refuse("发票没有表体");
@@ -286,7 +286,7 @@ namespace U8Co
                 debit = WriteoffSql.Num(CoRows.Col(row, "dm")) != 0;
             }
             OppKeys partner = Partner(conn, doc, null);
-            List<Dictionary<string, object>> body = Rows.Query(conn, BillBodySql(), new object[] { doc.Id }, 1001);
+            List<Dictionary<string, object>> body = LineCap.QueryLines(conn, BillBodySql(), new object[] { doc.Id });
             List<VoucherPart> taxes = new List<VoucherPart>();
             BillScope scope = new BillScope(conn, doc, year, partner, debit, new List<VoucherPart>[] { parts, taxes });
             for (int i = 0; i < body.Count; i++)

@@ -5,7 +5,7 @@ namespace U8Co
 {
     // 物料清单新增（vouchers/create，type=bom）：U8API BomAdd，登录子系统 BO，只建标准 BOM（BomType=1），新版本状态按
     // mom_parameter.BomDefaultStatus（如 1 未审核）。调用前查完母件、子件、仓库、版本号和生效日期。
-    // 新 BomId 不写回表头（实测 B2），调用后在新连接上按（母件 PartId、版本、BomType=1）找：
+    // 新 BomId 不写回表头（实测），调用后在新连接上按（母件 PartId、版本、BomType=1）找：
     // U8 返回成功时认创建时间不早于调用前数据库时间的那一行，并核对行号、子件、用量分子、选配、互斥；
     // 调用异常或 IPC 错误时还要制单人是本操作员。找到算成功；有同版本的行却认不了 504，一行都没有时 IPC 错误 503、其他 504。
     // 认出之后再核对每行的替代料、定位符（BomOut.Saved），与请求不同按结果未知报 504。

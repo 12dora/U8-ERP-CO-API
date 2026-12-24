@@ -38,6 +38,7 @@ from u8co_mcp.config import Config, ConfigError
 from u8co_mcp.http import Api, Send, TransportError, make_transport, scrub
 from u8co_mcp.schema import validate
 from u8co_mcp.tools import GET_ROUTES, NO_LOGIN_ROUTES, load_guide, load_routes, route_entry, tool_list
+from u8co_mcp.zone import today_in
 
 log = logging.getLogger("u8co_mcp")
 
@@ -70,7 +71,7 @@ class App:
     def __init__(self, config: Config | None, send: Send | None = None, config_error: str = "", **hooks):
         self.config = config
         self.config_error = config_error
-        self.today = hooks.get("today", dt.date.today)
+        self.today = hooks.get("today", self._today)
         self.new_key = hooks.get("new_key", lambda: str(uuid.uuid4()))
         self.clock = hooks.get("clock", time.monotonic)
         self.api = None
@@ -92,6 +93,9 @@ class App:
         # （令牌本服务不验签，靠 API 验）；其余方式令牌指纹为空，openapi 一直缓存。
         self._openapi: tuple[float, str, dict] | None = None
         self._meta: tuple[float, str, dict] | None = None
+
+    def _today(self) -> dt.date:
+        return today_in(self.config.timezone if self.config is not None else None)
 
     @property
     def read_only(self) -> bool:

@@ -9,7 +9,7 @@ namespace U8Co
     // 事务里加更新锁再跑一遍（PuSettleMan，用锁住之后读到的数重算，防止闸门之后别人改了入库行 / 发票行；入库单、发票的表头同样加锁，
     // 已有结算行（PurSettleVouchs / PurSettleVouch，算已结算合计用）也加 updlock、holdlock，挡住并发新增的结算行）。
     // 入库行：存在、普通采购、已审核、数量与入库行同号且不超过未结算数量（iQuantity − iSQuantity）、入库日期不晚于结算日期。
-    // 发票行：存在、普通采购、人民币、非期初、非现付、已采购复核、未应付审核、01 / 02 发票、参照入库单开具（UpSoType 为 rd 或空）、
+    // 发票行：存在、普通采购、本位币、非期初、非现付、已采购复核、未应付审核、01 / 02 发票、参照入库单开具（UpSoType 为 rd 或空）、
     //   数量与发票行同号且不超过未结算数量（iPBVQuantity − 已结算合计）、发票日期不晚于结算日期。
     // 同一发票行不混用红蓝发票对冲与配对（税额无法分摊，本单内 400、与已有结算 409）；配对行入库与发票是同一存货；全部入库单、发票同一供应商；红蓝入库对冲行、红蓝发票对冲行各按存货合计数量为 0；
     // 数量的小数位不超过账套的数量位数（PU_SettleWriteBKRDS 按它舍入已结算数量）。
@@ -41,11 +41,7 @@ namespace U8Co
             + " sum(case when isnull(s.iRdsID,0)=0 then 1 else 0 end) as offs,"
             + " sum(case when isnull(s.iRdsID,0)<>0 then 1 else 0 end) as pairs"
             + " from PurSettleVouchs s{L} where s.iBsID=b.ID) p where b.ID in ({IN})";
-        const string DecSql = "select max(case when cName=N'iStrsQuanDecDgt' then isnull(cValue,cDefault) end) as q,"
-            + " max(case when cName=N'iStrsPriDecDgt' then isnull(cValue,cDefault) end) as c"
-            + " from AccInformation where cName in (N'iStrsQuanDecDgt', N'iStrsPriDecDgt')";
         const string Lock = " with (updlock, holdlock)";
-        const string Rmb = "人民币";
 
         // 事务前：功能权限（不泄露单据状态）、全部闸门、数据权限。
         internal static ManPlan ForCreate(WorkContext ctx, List<ManLine> lines)
@@ -53,6 +49,11 @@ namespace U8Co
             PermContext perm = PermCheck.Of(ctx);
             PermRule rule = PermRegistry.ForKey(PuSettleManReq.CreateRule);
             PermCheck.RequireRule(perm, rule);
+            int max = PuSettleReq.CapOf(ctx.Conn);
+            if (lines.Count > max)
+            {
+                throw PuSettleManReq.TooMany(max);
+            }
             ManPlan plan = Build(ctx.Conn, lines, Day(ctx), false);
             PuSettleGate.RequireOpen(ctx, plan.Date);
             MoDelete.CheckRows(perm, rule, PermRows(plan));
@@ -72,35 +73,18 @@ namespace U8Co
         // locked：事务里调用，入库行、发票行加更新锁读。
         internal static ManPlan Build(object conn, List<ManLine> lines, string date, bool locked)
         {
-            int[] digits = Digits(conn);
             Dictionary<int, ManRd> rds = LoadRds(conn, lines, locked);
             Dictionary<int, ManBs> bss = LoadBss(conn, lines, locked);
             ManPlan plan = new ManPlan();
             plan.Date = date;
-            plan.QuanDec = digits[0];
-            plan.CostDec = digits[1];
+            plan.QuanDec = IaEstimateLoad.Digits(conn, "iStrsQuanDecDgt");
+            plan.CostDec = AccDefaults.PriceDigits(conn);
             plan.Lines = lines;
+            plan.Home = AccDefaults.Home(conn);
             PuSettleManRules.Check(plan, rds, bss);
             plan.Rows = PuSettleManPlan.Compute(lines, rds, bss, plan.CostDec);
             PickHead(plan);
             return plan;
-        }
-
-        // [数量位数, 单价位数]，读不到时用 U8 出厂值 2 / 2。
-        static int[] Digits(object conn)
-        {
-            Dictionary<string, object> row = Rows.One(conn, DecSql, new object[0]);
-            return new int[] { Digit(CoRows.Col(row, "q"), 2), Digit(CoRows.Col(row, "c"), 2) };
-        }
-
-        static int Digit(string text, int fallback)
-        {
-            int n;
-            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n >= 0 && n <= 10)
-            {
-                return n;
-            }
-            return fallback;
         }
 
         static Dictionary<int, ManRd> LoadRds(object conn, List<ManLine> lines, bool locked)
@@ -177,7 +161,7 @@ namespace U8Co
             return ids;
         }
 
-        // {IN} 换成与主键个数相同的 ?（最多 400 个，只由个数决定，不拼调用方文本）；{L} 是锁提示。
+        // {IN} 换成与主键个数相同的 ?（最多 LineCap.Max 个，只由个数决定，不拼调用方文本）；{L} 是锁提示。
         internal static string InList(string sql, int count, bool locked)
         {
             StringBuilder marks = new StringBuilder();
@@ -239,10 +223,11 @@ namespace U8Co
             return PuSettleGate.PermRows(head, lines);
         }
 
-        internal static bool IsRmb(string exch)
+        // 币种为空按本位币。
+        internal static bool IsHome(string exch, string home)
         {
             string text = (exch ?? "").Trim();
-            return text.Length == 0 || text == Rmb;
+            return text.Length == 0 || text == home;
         }
     }
 
@@ -250,6 +235,7 @@ namespace U8Co
     internal sealed class ManPlan
     {
         public string Date;
+        public string Home;
         public int QuanDec;
         public int CostDec;
         public List<ManLine> Lines;

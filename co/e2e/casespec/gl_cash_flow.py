@@ -1,5 +1,6 @@
 """总账现金流量录入（gl/vouchers/cash_flow，桥 GlCashFlow 经 U8CashFlow.VoucherProvider 的 _IGlVoucherProvider 保存）。
 
+gl-voucher-cash-flow、gl-voucher-cash-flow-void 的前提是总账启用「现金流量必须录项目」且测试银行科目是现金流量科目，否则记 N/A。
 gl-voucher-cash-flow：新建一张带现金流量的银行凭证（账套要求现金流量平衡，不能建不带现金流量的银行凭证）→
   预演（rollback）拆成两行，回滚后仍是原来的一行 → 设置成一行（同项目同金额）→ 拆成两行（0.4 + 0.6）→
   合计与凭证金额不符 409 u8_rejected、现金流量仍是两行 → lines 空数组清空（账套要求现金流量科目必须指定项目时 U8 拒绝、原样不动）→ 作废并删除。每步之后 load 核对现金流量。
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
-from co.e2e.casespec.gl_copy import _create, _drop_all, _Fail, _flows, _ident, _load, _must, _norm
+from co.e2e.casespec.gl_copy import _create, _drop_all, _Fail, _flows, _ident, _load, _must, _norm, cash_flow_na
 from co.e2e.casespec.gl_post import _send, _want
 from co.e2e.casespec.gl_voucher_bodies import BANK_DATA
 from co.e2e.casespec.gl_voucher_sql import GlKey, cash_item, parse_key
@@ -133,7 +134,10 @@ def _run(env: Env, check) -> str:
 
 
 def gl_cash_flow_cycle(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
-    del spec, step
+    del step
+    reason = cash_flow_na(env, spec)
+    if reason:
+        return "N/A", reason
     try:
         label = _run(env, lambda key: _cycle(env, key))
     except _Fail as exc:
@@ -152,7 +156,10 @@ def _void_check(env: Env, key: GlKey) -> None:
 
 
 def gl_cash_flow_void(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
-    del spec, step
+    del step
+    reason = cash_flow_na(env, spec)
+    if reason:
+        return "N/A", reason
     try:
         label = _run(env, lambda key: _void_check(env, key))
     except _Fail as exc:

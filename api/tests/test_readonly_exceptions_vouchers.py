@@ -61,7 +61,6 @@ def _edit(**over) -> dict:
 
 def test_head_fix_parses_and_summarises() -> None:
     (item,) = _rules()
-    assert (item.type, item.op, item.archives) == ("vouchers", "head_fix", None)
     assert item.summary() == _SUMMARY_FIX
     assert "archives" not in item.summary()
 
@@ -108,7 +107,7 @@ def test_load_settings_reads_head_fix(monkeypatch) -> None:
     monkeypatch.setenv("U8CO_READONLY_ACCOUNTS", "803")
     monkeypatch.setenv("U8CO_READONLY_EXCEPTIONS", json.dumps([_ITEM_FIX]))
     (item,) = load_settings().read_only_exceptions
-    assert (item.type, item.op, item.archives) == ("vouchers", "head_fix", None)
+    assert item.ids == ("vouchers/head_fix:dispatch",)
 
 
 def test_load_settings_stops_on_unopened_voucher_op(monkeypatch) -> None:
@@ -199,7 +198,6 @@ def test_allows_matches_the_exact_path_only() -> None:
         "co:vouchers/head_fix2",
         "co:archives/head_fix",
         "co:gl/vouchers/head_fix",
-        "vouchers/head_fix",
         "co:vouchers/",
         "",
     ):

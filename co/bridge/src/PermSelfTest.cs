@@ -34,6 +34,8 @@ namespace U8Co
             PermYearSelfTest.Run();
             // 模块数据权限选项：选项表、按模块门控、登记表完整性、缓存键与快照指纹（PermModuleOptionsSelfTest）。
             PermModuleOptionsSelfTest.Run();
+            // 写入操作的功能权限登记与自检接口（PermCheckOpsSelfTest）。
+            PermCheckOpsSelfTest.Run();
         }
 
         // 两列主键档案的编码拆分：按第一个冒号拆成两段，缺段或超长 400。

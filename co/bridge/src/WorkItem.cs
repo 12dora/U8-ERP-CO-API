@@ -68,6 +68,8 @@ namespace U8Co
         // 写预演（DryRunReq）：请求体 dry_run=true；DryRunMode 是登录前按 DryRunModes 查到的 rollback / validate，预演结束时改成实际停下的模式。
         public bool DryRun;
         public string DryRunMode;
+        // 预演组合的新增步骤没有占用 U8 单号（ArapPreviewCode 核对过单号记录和存下的单号）；为 false 时新增、生单按可能跳号提醒。
+        public bool NumberKept;
         // 请求体的 caller（调用方，进审计；不带为空）。
         public string Caller;
         // 请求体的 caller_trust（API 已验签的信任项 name）：入队后只读例外 callers 规则按它再判一次；不带为 null。

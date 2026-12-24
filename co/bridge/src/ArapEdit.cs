@@ -121,6 +121,8 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "state_mismatch", "U8 返回的单据与请求不一致");
                 }
+                // 改币种时按原币种的本币列折回原币，原币种也须按乘法折算。
+                CurrencyCalc.RequireMultiply(ctx.Conn, DomRows.Get(heads[0], "cexch_name"));
                 ArapEditPlan plan = ArapEditBuild.Build(spec, job.Kind, req, heads[0], body, ctx.HomeCurrency);
                 CheckAmountCap(ctx.Item.Acc, job.Kind.Name, plan);
                 ArapArch.RefuseClosed(ctx.Conn, spec, plan.OldDate);
@@ -291,7 +293,7 @@ namespace U8Co
                 + " b where b." + CoRows.Ident(kind.BodyFk) + "=?";
             object key = spec.Close ? (object)doc.Id : doc.Link;
             Dictionary<int, string> explicitDw = ExplicitLinePartners(plan);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { key }, 1001);
+            List<Dictionary<string, object>> rows = LineCap.QueryAll(conn, sql, new object[] { key });
             if (rows.Count != plan.Input.Lines.Count)
             {
                 Bad(ctx, "表体往来单位行数", plan.Input.Lines.Count.ToString(CultureInfo.InvariantCulture),

@@ -133,12 +133,14 @@ namespace U8Co
         // （Archives_Unit_List / Archives_Unit_Edit）只有 AS032M。货位、收发类别、本单位开户银行按 U8 授权目录的「货位档案编辑」AS030、
         // 「收发类别编辑」AS016、「本单位开户银行编辑」AS013 登记，新增、修改、删除同一个 id。
         // 之后加的七类：计量单位组用同一表单的 Group 按钮（AS032M）；结算方式 Archives_SettleStyle_List 的 Add / Modify / Delete
-        // 都是 AS018。采购类型、销售类型、地区分类、银行档案在 UFMeta 里没有表单按钮可查，不登记，交给 U8。
+        // 都是 AS018。存货 Archives_Inventory_List 的 Add / Modify 都是「存货档案编辑」AS009（没有单独的新增 id），只登记新增：
+        // 只读例外可按调用系统开放存货新增，任何操作员都能走到这里，由桥先查。采购类型、销售类型、地区分类、银行档案在 UFMeta 里没有表单按钮可查，不登记，交给 U8。
         static PermRule[] ArchiveWriteRules()
         {
             PermObj[] contra = new PermObj[] { PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode") };
             return new PermRule[]
             {
+                WriteRule("inventory", "create", "存货档案新增", A("AS009")),
                 WriteRule("position", "create", "货位档案新增", A("AS030")),
                 WriteRule("position", "update", "货位档案修改", A("AS030")),
                 WriteRule("position", "delete", "货位档案删除", A("AS030")),

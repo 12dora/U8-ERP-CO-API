@@ -197,7 +197,20 @@ namespace U8Co
             Code("allow before operator", s, info, "write_not_allowed");
         }
 
-        // 第 6 步：行数只看新增、修改、生单；金额只看收付款类单据，按绝对值。
+        // 到货单变更两行、maxLines 1（API test_write_policy 同一用例）。
+        static void CheckChangeLines()
+        {
+            WritePolicySnapshot one = WritePolicySnapshot.Parse(
+                Q("{'version':1,'unlisted':'allow','defaults':{'maxLines':1}}"), DateTime.UtcNow);
+            WriteRequestInfo info = WriteClass.Of("/u8co/v1/vouchers/change", Json.Parse(System.Text.Encoding.UTF8.GetBytes(
+                Q("{'type':'arrival','id':1,'lines':[{'op':'update','id':1},{'op':'update','id':2}]}"))));
+            info.Acc = "803";
+            info.Operator = "op001";
+            BridgeException ex = WritePolicyEval.Check(one, info, Monday10);
+            Expect("change lines over", info.Lines == 2 && ex != null && ex.Code == "write_limit" && ex.Field == "lines");
+        }
+
+        // 第 6 步：行数只看新增、修改、生单、变更；金额只看收付款类单据，按绝对值。
         static void CheckLimits()
         {
             WritePolicySnapshot s = Snap();
@@ -211,6 +224,7 @@ namespace U8Co
             info = Req("801", "gl", "verify");
             info.Lines = 500;
             Code("lines verify", s, info, null);
+            CheckChangeLines();
             info = Req("801", "ar_receipt", "create");
             info.Amount = 5000000m;
             Code("amount at max", s, info, null);

@@ -16,7 +16,7 @@
 
 | 参数 | 作用 |
 | --- | --- |
-| `-U8Home` | U8 安装目录，缺省 `D:\U8SOFT`。读该目录下的文件必须显式带 `-ReadU8Files`，否则只报 `skipped-need-ReadU8Files` |
+| `-U8Home` | U8 安装目录，缺省 `C:\U8SOFT`。读该目录下的文件必须显式带 `-ReadU8Files`，否则只报 `skipped-need-ReadU8Files` |
 | `-ReadU8Files` | 允许读 `-U8Home` 下的文件（取版本号） |
 | `-Server` | SQL Server 主机名或 IPv4，缺省 `127.0.0.1`，不能是连接串 |
 | `-TestAccount`、`-Operator`、`-Year`、`-Date` | 要登录一次时给：账套号（3 位数字）、操作员、会计年度（必须显式给，4 位数字）、日期（`yyyy-MM-dd`，缺省今天）；口令在控制台提示输入，不回显，不写入结果文件。账套和操作员都不给时不登录 |

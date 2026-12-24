@@ -14,8 +14,7 @@ import pytest
 from tests.support import audit_line, entry
 from tests.test_co_gate import FakeBridge, _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_arap_ops import ARAP_OPS, ARAP_VOUCHERS
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, caller_allowed, match_of, parse_exceptions
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 
 _APP = "app-a"
 _BASE = {"accounts": ["803"], "type": "arap"}
@@ -42,21 +41,9 @@ def _ask(voucher: str = _AR, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_arap_registry_is_closed() -> None:
-    assert ARAP_OPS == ("writeoff", "voucher", "writeoff_cancel", "voucher_redo", "voucher_delete")
-    assert ARAP_VOUCHERS == (_AR, _AP)
-    assert caller_allowed("arap", "writeoff")
-    assert caller_allowed("arap", "voucher")
-    assert caller_allowed("arap", "writeoff_cancel")
-    assert caller_allowed("arap", "voucher_redo")
-    assert caller_allowed("arap", "voucher_delete")
-    assert not caller_allowed("arap", "voucher/delete")
-
-
-@pytest.mark.parametrize("voucher", ARAP_VOUCHERS)
+@pytest.mark.parametrize("voucher", (_AR, _AP))
 def test_caller_row_parses_and_summarises(voucher: str) -> None:
     (item,) = _rule(voucher)
-    assert (item.type, item.op, item.voucher) == ("arap", "writeoff", voucher)
     assert (item.callers, item.operators) == ((_APP,), ())
     assert item.summary() == {**_BASE, "callers": [_APP], "op": "writeoff", "voucher": voucher}
 
@@ -142,16 +129,6 @@ def test_wrong_account_or_caller_is_refused() -> None:
     assert allows(rules, "co:arap/writeoff", {**_ask(), "acc": "801"}, _APP) is False
     for trust in ("tool", "App-A", "", None):
         assert allows(rules, "co:arap/writeoff", _ask(), trust) is False, trust
-
-
-def test_forged_rows_do_not_widen() -> None:
-    for op, voucher in (("cancel", _AR), ("writeoff/auto", _AR), ("writeoff", "sale_invoice"), ("writeoff", None)):
-        rule = ReadOnlyException(("803",), (), "arap", op, None, voucher, callers=(_APP,))
-        assert allows((rule,), f"co:arap/{op}", _ask(), _APP) is False, (op, voucher)
-    both = ReadOnlyException(("803",), ("op001",), "arap", "writeoff", None, _AR, callers=(_APP,))
-    assert allows((both,), "co:arap/writeoff", _ask(), _APP) is False
-    archives = ReadOnlyException(("803",), (), "arap", "writeoff", ("customer",), _AR, callers=(_APP,))
-    assert allows((archives,), "co:arap/writeoff", _ask(), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

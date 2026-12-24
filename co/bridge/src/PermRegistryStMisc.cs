@@ -35,8 +35,8 @@ namespace U8Co
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "CheckVouchs", "ID", "ID", "cInvCode")),
-                // 货位调整单：查询 ST010807（U8 授权目录 UA_Auth 核对）；写入的录入 ST010806、审核 ST010802、
-                // 弃审 ST010803 由 PositionAdjust.Try 现查。仓库在表头，存货在行上。
+                // 货位调整单：查询 ST010807（U8 授权目录 UA_Auth 核对）；写入的功能 id 见
+                // PermRegistryDocWrite。仓库在表头，存货在行上。
                 V(m, "position_adjust", "货位调整单", A("ST010807"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),

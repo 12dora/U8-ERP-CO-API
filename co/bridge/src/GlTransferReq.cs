@@ -62,8 +62,6 @@ namespace U8Co
         {
             CustomPath, "fiscal_year", "period", "voucher_date", "tran_id", "exclude_existing", "allow_repeat"
         };
-        // 新凭证编号锁：凭证类别在定义里，入队前不知道，常见类别都锁（同应收应付制单没给 sign 时）。存货核算制单没给 sign 时同用这一份。
-        internal static readonly string[] Signs = new string[] { "转", "记", "收", "付" };
 
         public static bool IsPath(string path)
         {
@@ -152,7 +150,7 @@ namespace U8Co
         }
 
         // 锁键："gl:transfer:<年度>-<期间>"（同月的期间损益与自定义转账串行）、"gl:post"（闸门读记账状态，与记账、取消记账互斥）、
-        // "period:gl"（闸门读结账状态，与总账结账、取消结账互斥）、常见类别的新凭证编号 "new:gl:<类别>"（与 gl/vouchers/create 互斥）。
+        // "period:gl"（闸门读结账状态，与总账结账、取消结账互斥）、新凭证编号 "new:gl"（GlLocks.New，与 gl/vouchers/create 互斥）。
         public static string[] LockKeys(Dictionary<string, object> body)
         {
             List<string> keys = new List<string>();
@@ -160,10 +158,7 @@ namespace U8Co
                 + Requests.KeyPart(Requests.Field(body, "period")));
             keys.Add("gl:post");
             keys.Add("period:gl");
-            foreach (string sign in Signs)
-            {
-                keys.Add("new:gl:" + sign);
-            }
+            keys.Add(GlLocks.New);
             return keys.ToArray();
         }
 

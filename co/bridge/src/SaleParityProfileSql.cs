@@ -18,7 +18,6 @@ namespace U8Co
     {
         const int BatchCols = 10;
         const int ExcludeChunk = 500;
-        const int MaxLines = 500;
 
         const string IntersectSql =
             "SELECT LOWER(v.name) AS c, LOWER(vt.name) AS vt, LOWER(tt.name) AS tt "
@@ -123,7 +122,7 @@ namespace U8Co
             string sql = spec.Route == SaleParityProfile.RouteDispatchFromOrder
                 ? "SELECT iDLsID AS t, iSOsID AS s FROM DispatchLists WITH (NOLOCK) WHERE DLID=? AND ISNULL(iSOsID,0)>0 ORDER BY iRowNo, iDLsID"
                 : "SELECT AutoID AS t, iDLsID AS s FROM SaleBillVouchs WITH (NOLOCK) WHERE SBVID=? AND ISNULL(iDLsID,0)>0 ORDER BY iRowNo, AutoID";
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { docId }, MaxLines);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { docId });
             List<int[]> pairs = new List<int[]>(rows.Count);
             for (int i = 0; i < rows.Count; i++)
             {

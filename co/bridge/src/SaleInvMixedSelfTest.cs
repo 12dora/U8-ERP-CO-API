@@ -74,7 +74,7 @@ namespace U8Co
 
         static void CheckNet()
         {
-            // 纯蓝字含 0 金额行不拦截（P2-2 回归）。
+            // 纯蓝字含 0 金额行不拦截。
             SaleGen.CheckNet(new bool[] { false }, new decimal[] { 10m }, new decimal[] { 0m });
             SaleGen.CheckNet(new bool[] { false, false }, new decimal[] { 5m, 5m }, new decimal[] { 0m, 0m });
             SaleGen.CheckNet(new bool[] { false, true }, new decimal[] { 33m, -15m }, new decimal[] { 379.5m, -172.5m });

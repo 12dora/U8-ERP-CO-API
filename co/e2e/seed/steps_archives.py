@@ -41,7 +41,13 @@ STEPS = (
     archive_step("classes", "客户、供应商、存货分类", data.CLASSES),
     archive_step("departments", "部门", data.DEPARTMENTS),
     Step("warehouses", "仓库（含货位仓）", _probe_warehouses, _apply_warehouses),
-    archive_step("positions", "货位", data.POSITIONS),
+    # 货位编码可能在预检时按账套编码方案改过，运行时再取。
+    Step(
+        "positions",
+        "货位",
+        lambda ctx: probe_archives(ctx, data.POSITIONS),
+        lambda ctx: ensure_archives(ctx, data.POSITIONS),
+    ),
     archive_step("persons", "业务人员", data.PERSONS),
 )
 

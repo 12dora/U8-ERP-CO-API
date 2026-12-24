@@ -40,6 +40,7 @@ namespace U8Co
             plan.Sum = ask.Sum;
             plan.Local = WriteoffSql.LocalCurrency(conn);
             plan.Currency = ask.Currency.Length == 0 ? plan.Local : ask.Currency;
+            CurrencyCalc.RequireMultiply(conn, plan.Currency);
             plan.Home = string.Equals(plan.Currency, plan.Local, StringComparison.Ordinal);
             OpenDay(conn, plan, ArapWriteoff.Day(plan.Date), ctx.Item.Acc);
             if (TransferSql.PartnerName(conn, plan.Flag, plan.Partner) == null)

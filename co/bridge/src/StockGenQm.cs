@@ -70,16 +70,16 @@ namespace U8Co
         }
 
         // 采购单价公式，给参照采购入库生成采购发票用。src 需有 bTaxCost、iPerTaxRate、iTaxPrice、iUnitPrice。
-        internal static Dictionary<string, string> PoAmounts(Dictionary<string, object> src, decimal qty, decimal exch)
+        internal static Dictionary<string, string> PoAmounts(Dictionary<string, object> src, decimal qty, CurrencyCalc fx)
         {
-            return Amounts(src, qty, exch, "");
+            return Amounts(src, qty, fx, "");
         }
 
         // 同上；行上没有税率时用 headRate（采购订单表头 iTaxRate）。
-        internal static Dictionary<string, string> PoAmounts(Dictionary<string, object> src, decimal qty, decimal exch,
+        internal static Dictionary<string, string> PoAmounts(Dictionary<string, object> src, decimal qty, CurrencyCalc fx,
             string headRate)
         {
-            return Amounts(src, qty, exch, headRate ?? "");
+            return Amounts(src, qty, fx, headRate ?? "");
         }
 
         static QmIn LoadQm(object conn, int checkId, object raw)
@@ -203,7 +203,7 @@ namespace U8Co
                 Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
                 Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
                 Put(dom, row, schema, "cchkcode", CoRows.Col(job.Qm, "CCHECKCODE"));
-                Put(dom, row, schema, "vt_id", "27");
+                Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
                 Put(dom, row, schema, "cmaker", maker);
@@ -219,7 +219,7 @@ namespace U8Co
         static void FillQmBody(object conn, object dom, QmIn job)
         {
             Dictionary<string, object> qm = job.Qm;
-            Dictionary<string, string> amt = Amounts(job.Po, job.Qty, Rate(CoRows.Col(job.Arr, "nflat")),
+            Dictionary<string, string> amt = Amounts(job.Po, job.Qty, FxOf(conn, job.Arr),
                 CoRows.Col(job.Arr, "iTaxRate"));
             string qty = job.Qty.ToString("0.######", CultureInfo.InvariantCulture);
             object row = DomRows.AddRow(dom);
@@ -289,7 +289,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, UsedSql, new object[] { RdId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, UsedSql, new object[] { RdId });
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     int id = AsId(CoRows.Col(rows[i], "CheckId"));

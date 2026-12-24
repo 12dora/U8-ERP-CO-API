@@ -125,7 +125,7 @@ namespace U8Co
             {
                 decimal have;
                 bool known = StockUnits.Dec(DomRows.Get(row, "iQuantity"), out have);
-                bool qty = prop == "A" || !known || Math.Abs(OutQty(have, Sign) - spec.Qty) > 0.000001m;
+                bool qty = prop == "A" || !known || !StockUnits.QtySame(OutQty(have, Sign), spec.Qty);
                 if (qty)
                 {
                     string signed = StockUnits.Price(OutQty(spec.Qty, Sign));

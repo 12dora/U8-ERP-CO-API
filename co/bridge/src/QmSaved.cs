@@ -57,7 +57,7 @@ namespace U8Co
             {
                 conn = ctx.OpenFresh();
                 Dictionary<string, object> row = QmSql.One(conn, InsReadSql, id, spec.VouchType);
-                List<Dictionary<string, object>> lines = QmSql.Many(conn, InsLinesSql, 500, id);
+                List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, InsLinesSql, new object[] { id });
                 if (row != null && CoRows.Col(row, "maker") == ctx.OperatorName.Trim() && Covers(lines, job))
                 {
                     Dictionary<string, object> body = Body(spec, id, row, lines.Count);

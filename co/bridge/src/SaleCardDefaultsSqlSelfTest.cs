@@ -166,7 +166,7 @@ namespace U8Co
         {
             string[] attacks = new string[]
             {
-                // P1-1(1)：无分号多语句。
+                // 无分号多语句。
                 "select top 1 cbcode from bank where bbflag=0 waitfor delay '0:0:44'",
                 "select top 1 cbcode from bank where bbflag=0 commit",
                 "select top 1 cbcode from bank where bbflag=0 rollback",
@@ -177,7 +177,7 @@ namespace U8Co
                 "select top 1 cbcode from bank where bbflag=0 kill 50",
                 "select top 1 cbcode from bank where bbflag=0 shutdown",
                 "select top 1 cbcode from bank where bbflag=0 dbcc checkdb",
-                // P1-1(2)：方括号/双引号标识符藏关键字、注释、分号、变量、子查询、UNION/INTO。
+                // 方括号/双引号标识符藏关键字、注释、分号、变量、子查询、UNION/INTO。
                 "select 1 as [x'] delete from bank select 1 as [']",
                 "select 1 as \"x'\" delete from bank select 1 as \"'\"",
                 "select top 1 cbcode from bank -- comment",
@@ -189,7 +189,7 @@ namespace U8Co
                 "select cbcode from bank union select cbcode from bank",
                 "select (select top 1 cbcode from bank) from bank",
                 "select cbcode from bank where cbcode=?",
-                // P1-1(3)：跨库、三段名、系统视图、未允许函数。
+                // 跨库、三段名、系统视图、未允许函数。
                 "select top 1 cbcode from OtherDb..Bank",
                 "select top 1 name from master.sys.tables",
                 "select top 1 name from sys.objects",

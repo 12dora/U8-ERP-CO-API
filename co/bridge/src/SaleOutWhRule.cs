@@ -71,7 +71,7 @@ namespace U8Co
 
         static void RefuseExistingLines(object conn, int id)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, WhLinesSql, new object[] { id }, LineCap.Max + 1);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, WhLinesSql, new object[] { id });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 RefuseInvFlags(CoRows.Col(rows[i], "ser"), CoRows.Col(rows[i], "invbatch"),
@@ -251,7 +251,7 @@ namespace U8Co
             Dictionary<string, decimal> ReadDbLines(object conn)
             {
                 Dictionary<string, decimal> map = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-                List<Dictionary<string, object>> rows = Rows.Query(conn, WhLinesSql, new object[] { Id }, LineCap.Max + 1);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, WhLinesSql, new object[] { Id });
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     string inv = CoRows.Col(rows[i], "inv");

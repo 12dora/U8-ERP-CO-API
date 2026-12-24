@@ -2,13 +2,13 @@
 
 桥的记账闸门只许记本年第一个未结账期间（记 1 月时上年度也要结完）；新建的空账套从起始年度起各月都没结账，
 本月的凭证就记不了账。这一步经桥的 periods/close（action=close、through=true）把各已启用模块从起始年度起、
-到造数日期的上个月为止的未结账期间按 U8 的顺序结账（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）。
+到造数日期所在会计期间的上一期为止的未结账期间按 U8 的顺序结账（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）。
 排在全部单据之后：造的单据都在本月，本月保持未结账；结账前各月必须没有单据（库存、存货核算只支持空月份）。
 
 可选：periods/close 只对桥 config.json 的 testAccounts 里的账套开放；不在名单里（403 test_account_only）或桥总开关
 enableReplicatedWrites 未打开（403 feature_disabled）时这一步跳过、不算失败。桥拒绝结账（409，任何错误码；例如重用的通道里前几次造数的单据、未记账凭证落在了已过去的月份）
 时也只打印原因、跳过，不让整次造数失败。也可以用 --skip close_prior_months 跳过。
-幂等：先按 SQL 看总账（bflag）到上个月为止还有没有未结账期间，没有就跳过。结账后再按 SQL 回读确认。
+幂等：先按 SQL 看总账（bflag）到上一期为止还有没有未结账期间，没有就跳过。结账后再按 SQL 回读确认。
 SQL 里没有拼进任何调用方的值。
 """
 
@@ -28,10 +28,10 @@ STATE_SQL = (
 )
 
 
-def target(day: str) -> tuple[int, int]:
-    """造数日期的上个月（年度, 期间）；1 月时是上年 12 月。"""
-    year, month = int(day[:4]), int(day[5:7])
-    return (year - 1, 12) if month == 1 else (year, month - 1)
+def target(fiscal: tuple[int, int]) -> tuple[int, int]:
+    """造数日期所在期间的上一期（年度, 期间）；第 1 期时是上年第 12 期。"""
+    year, period = fiscal
+    return (year - 1, 12) if period == 1 else (year, period - 1)
 
 
 def open_before(ctx: SeedContext, upto: tuple[int, int]) -> list[str]:
@@ -47,7 +47,7 @@ def open_before(ctx: SeedContext, upto: tuple[int, int]) -> list[str]:
 
 
 def probe(ctx: SeedContext) -> Probe:
-    upto = target(ctx.day)
+    upto = target(ctx.fiscal())
     missing = open_before(ctx, upto)
     if missing:
         return Probe((), tuple(NAME + ":" + item for item in missing))
@@ -55,7 +55,7 @@ def probe(ctx: SeedContext) -> Probe:
 
 
 def apply(ctx: SeedContext) -> tuple[int, int]:
-    upto = target(ctx.day)
+    upto = target(ctx.fiscal())
     if not open_before(ctx, upto):
         return 0, 1
     body = {"action": "close", "through": True, "fiscal_year": upto[0], "period": upto[1]}

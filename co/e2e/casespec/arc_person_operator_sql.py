@@ -20,12 +20,14 @@ def safe_person(text: str) -> str:
     return text
 
 
-def free_persons_sql() -> str:
-    """两个在职、没有对应操作员、编码全是字母数字的人员（每行一个）。"""
+def free_persons_sql(state: str = "10") -> str:
+    """两个在职、没有对应操作员、编码全是字母数字的人员（每行一个）。state 是人员类别里「在职」的编码（缺省是 U8 预置值）。"""
+    if _PERSON.fullmatch(state) is None:
+        raise ValueError("在职状态编码不合法")
     return f"""SET NOCOUNT ON;
 SELECT TOP (2) N'ROW:' + LTRIM(RTRIM(h.cPsn_Num)) AS v
 FROM dbo.hr_hi_person AS h
-WHERE h.rEmployState LIKE N'10%' AND LTRIM(RTRIM(h.cPsn_Num)) {_ALNUM}
+WHERE h.rEmployState LIKE N'{state}%' AND LTRIM(RTRIM(h.cPsn_Num)) {_ALNUM}
   AND NOT EXISTS (SELECT 1 FROM dbo.UserHrPersonContro AS u WHERE u.cPsn_Num = h.cPsn_Num)
 ORDER BY h.cPsn_Num;
 """

@@ -238,7 +238,7 @@ flag: AR, AP
 | --- | --- |
 | `arap/writeoff` | `{"type":"arap","op":"writeoff","voucher":"ar_receipt"}`（或 `ap_payment`），按 `operators` 或 `callers` |
 | `arap/writeoff/cancel` | `{"type":"arap","op":"writeoff_cancel","voucher":"ar_receipt"}`，只开放应收侧，按 `operators` 或 `callers` |
-| `arap/writeoff/auto` | 不能开放 |
+| `arap/writeoff/auto` | 只能用 `open`：`arap/writeoff/auto:AR`、`arap/writeoff/auto:AP` |
 
 - 路径必须恰好是 `arap/writeoff`，请求体 `receipt.type` 须等于 `voucher`（区分大小写）。收款单与付款单各写一项、互不连带；预演和带键重发同样判定。
 - 写入策略另需放行 `{"type":"arap","ops":["writeoff"]}`。

@@ -263,6 +263,10 @@ namespace U8Co
             string sign = Rows.Scalar(conn, SignSql, new object[0]);
             if (sign == null || sign.Trim().Length == 0)
             {
+                sign = GlSign.Only(conn);
+            }
+            if (sign == null)
+            {
                 throw GlState.Refuse("U8 的汇兑损益结转定义没有设置凭证类别，请传 sign");
             }
             return sign.Trim();

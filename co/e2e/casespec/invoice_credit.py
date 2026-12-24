@@ -110,10 +110,10 @@ def _exercise(run: _Run, dlid: str, dl_line: str, want: Expect, redate: Callable
     note = ""
     try:
         check_head(run, inv_credit_sql(str(inv)), inv, want, "发票")
-        check_link(run, inv, out, 1, want.label)
+        bank_note = check_link(run, inv, out, 1, want.label)
         check_guard(run, out, want.label)
         want, edited = _edit_date(run, inv, want, redate)
-        note = edited
+        note = bank_note + edited
         run.ok(_VERIFY, {"type": "sale_invoice", "id": inv, "action": "verify"}, f"{want.label}复核")
         flags[0] = True
         run.ok(_VERIFY, {"type": "sale_invoice", "id": inv, "action": "arap_verify"}, f"{want.label}应收审核")

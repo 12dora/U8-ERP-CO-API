@@ -20,9 +20,10 @@ namespace U8Co
                 List<string> names = DomRows.Schema(dom);
                 RequireEdit(names);
                 Dictionary<string, string> row = RowMap();
-                FillTransfer(names, row, maker);
+                string vt = MetaFieldsVt.Stamp(conn, "transfer");
+                FillTransfer(names, row, maker, vt);
                 Overlay(names, row, fields, kind, "head");
-                FillTransfer(names, row, maker);
+                FillTransfer(names, row, maker, vt);
                 PutMissing(names, row, "dTVDate", billDate ?? "");
                 if (CellOf(row, "cOWhCode").Length == 0)
                 {
@@ -98,10 +99,10 @@ namespace U8Co
             Stamp(dom, DomRows.AddRow(dom), row);
         }
 
-        static void FillTransfer(List<string> names, Dictionary<string, string> row, string maker)
+        static void FillTransfer(List<string> names, Dictionary<string, string> row, string maker, string vt)
         {
             Put(names, row, "editprop", "A");
-            Put(names, row, "vt_id", "89");
+            Put(names, row, "vt_id", vt);
             Put(names, row, "csource", "1");
             Put(names, row, "itransflag", "正向");
             Put(names, row, "iverifystate", "0");

@@ -290,7 +290,7 @@ class NetSourceTests(unittest.TestCase):
                 self.assertNotIn("GuardRead", text)
 
     def test_opaque_never_a_target(self) -> None:
-        # CR-E P0-1 / P0-2 / P1-1：每条调用路径在调用前都按 ProbeGuard 查目标和成员名（静态调用、非带密对象同样查名字）。
+        # 每条调用路径在调用前都按 ProbeGuard 查目标和成员名（静态调用、非带密对象同样查名字）。
         net = _source("ProbeNet.cs")
         call = net[net.index("static void Call("):net.index("static void Member(")]
         self.assertLess(call.index("ProbeGuard.Target(target.Obj, target.Type)"), call.index(".Invoke("))
@@ -330,7 +330,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertIn("BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy", guard)
         values = scan[scan.index("static bool SecretValues("):]
         self.assertIn("GetFields(BindingFlags.Public | BindingFlags.Instance)", values)
-        # 公共引用类型属性都看（CR-F P1-3：属性里装着带密对象也算），值类型跳过。
+        # 公共引用类型属性都看（属性里装着带密对象也算），值类型跳过。
         self.assertIn("!p.PropertyType.IsValueType", values)
         self.assertIn('{ "UFSoft.U8.Framework.LoginContext.UserData" }', guard)
 
@@ -366,7 +366,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertNotIn("ProbeSecret.IsSecret(text)", guard)
 
     def test_crf_nested_containers(self) -> None:
-        # CR-F P1-1：多层嵌套的数组、列表、字典也要看（带密句柄与口令字符串），有层数和项数上限。
+        # 多层嵌套的数组、列表、字典也要看（带密句柄与口令字符串），有层数和项数上限。
         guard = _source("ProbeGuard.cs")
         self.assertIn("const int MaxDepth = 4;", guard)
         holds = guard[guard.index("static bool Holds("):guard.index("// 类型级")]
@@ -378,7 +378,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertIn("depth >= 4", run)
 
     def test_crf_dom_paths(self) -> None:
-        # CR-F P1-2：dom.set 不收带密句柄、不 ToString 非标量；dom.xml 输出经 ProbeSecret 擦除。
+        # dom.set 不收带密句柄、不 ToString 非标量；dom.xml 输出经 ProbeSecret 擦除。
         rows = _source("ProbeRows.cs")
         scalar = rows[rows.index("static string ScalarText("):rows.index("static string ColsOf(")]
         self.assertLess(scalar.index("ProbeGuard.IsOpaque(value)"), scalar.index("Nums.Invariant(value)"))
@@ -389,7 +389,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertIn('ProbeSecret.IsSecret(xml) ? "***"', xml)
 
     def test_crf_taint(self) -> None:
-        # CR-F P1-3：net.new 的带密参数、带密参数调用的 byref 写回、net.set / set 写进带密句柄，都让结果或目标带密；
+        # net.new 的带密参数、带密参数调用的 byref 写回、net.set / set 写进带密句柄，都让结果或目标带密；
         # 公共非字符串属性装着带密对象、或成员声明类型是点名类型，也算带密。
         net = _source("ProbeNet.cs")
         new = net[net.index("static void New("):net.index("static void Call(")]
@@ -408,7 +408,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertIn("Array.IndexOf(OpaqueTypes, declared.FullName) >= 0", guard)
 
     def test_crf_map_and_names(self) -> None:
-        # CR-F P2-1：NetOut.Map 里键名像口令的值输出 ***；P2-2：访问器前缀不分大小写，缩写处断词。
+        # NetOut.Map 里键名像口令的值输出 ***；访问器前缀不分大小写，缩写处断词。
         out = _source("ProbeNetOut.cs")
         self.assertIn('hidden ? "\\"***\\"" : Item(entry.Value, 1)', out)
         from co.probe.comprobe_net import _secretish, _words
@@ -445,7 +445,7 @@ class NetSourceTests(unittest.TestCase):
         self.assertIn('name == "mscorlib"', guard)
 
     def test_opaque_dicts_and_keys(self) -> None:
-        # CR-E P0-3 / P1-2 / P2-1：带密字典不能 get / set / rows；键名像口令的项不输出；带密句柄不调 ToString。
+        # 带密字典不能 get / set / rows；键名像口令的项不输出；带密句柄不调 ToString。
         d = _source("ProbeDict.cs")
         exec_body = d[d.index("public static void Exec("):d.index("static void New(")]
         self.assertLess(exec_body.index("ProbeGuard.IsOpaque(dict)"), exec_body.index('op == "dict.set"'))

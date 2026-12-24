@@ -16,11 +16,12 @@ class U8CoError(Exception):
     # field 是出错字段的请求体路径（如 lines.0.cinvcode），hint 是桥给的修正提示；桥没给时为空串。
     # detail 是桥给的结构化补充（只在 4xx 和 502 u8_fields_ignored，如存货核算记账拒绝时的 uncosted、uncosted_total），由 error_from 赋值；
     # 没有时为 None。
-    # step / path / rolled_back 仅在组合写入 /v1/transactions 出错时由 error_from 赋值，单路由错误为 None / "" / None。
+    # step / path / rolled_back / warnings 仅在组合写入 /v1/transactions 出错时由 error_from 赋值，单路由错误为 None / "" / None / ()。
     detail: dict | None = None
     step: int | None = None
     path: str = ""
     rolled_back: bool | None = None
+    warnings: tuple[str, ...] = ()
 
     def __init__(self, status: int, code: str, message: str, field: str = "", hint: str = "") -> None:
         super().__init__(message or code)
@@ -212,7 +213,7 @@ def error_from(status: int, data: dict[str, Any]) -> U8CoError:
 
 
 def _attach_compose(error: U8CoError, data: dict[str, Any]) -> None:
-    # 组合写入错误附带 step（从 0 起）、path、rolled_back；单路由错误不含这些键。
+    # 组合写入错误附带 step（从 0 起）、path、rolled_back，预演失败时可能有 warnings；单路由错误不含这些键。
     step = data.get("step")
     if isinstance(step, int) and not isinstance(step, bool):
         error.step = step
@@ -220,6 +221,9 @@ def _attach_compose(error: U8CoError, data: dict[str, Any]) -> None:
     rolled_back = data.get("rolled_back")
     if isinstance(rolled_back, bool):
         error.rolled_back = rolled_back
+    warnings = data.get("warnings")
+    if isinstance(warnings, list):
+        error.warnings = tuple(code for code in warnings if isinstance(code, str))
 
 
 def _text(data: dict[str, Any], key: str, limit: int) -> str:

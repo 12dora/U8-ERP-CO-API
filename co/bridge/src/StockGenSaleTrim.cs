@@ -81,7 +81,7 @@ namespace U8Co
                 {
                     decimal want;
                     Want.TryGetValue(kv.Key, out want);
-                    excess = excess || kv.Value - want > 0.000001m;
+                    excess = excess || StockUnits.QtyOver(kv.Value, want);
                     target[kv.Key] = kv.Value < want ? kv.Value : want;
                 }
                 // 蓝字整单照旧接受 U8 生成的数量；红字整单的应出行是预检时算好的有效行，每一行都要达到目标。
@@ -93,7 +93,7 @@ namespace U8Co
                 {
                     decimal got;
                     made.TryGetValue(kv.Key, out got);
-                    if (kv.Value - got > 0.000001m)
+                    if (StockUnits.QtyOver(kv.Value, got))
                     {
                         throw new BridgeException(409, "u8_rejected",
                             Whole ? "U8 生成的销售出库单不足应出数量" : "U8 生成的销售出库单不足请求数量");
@@ -117,7 +117,7 @@ namespace U8Co
                     }
                     foreach (decimal rest in left.Values)
                     {
-                        if (rest > 0.000001m)
+                        if (StockUnits.QtyOver(rest, 0m))
                         {
                             throw new BridgeException(409, "u8_rejected", "U8 生成的销售出库单与回读数量不符");
                         }

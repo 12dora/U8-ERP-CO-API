@@ -10,8 +10,9 @@ from co.e2e.casespec import gl_copy, ops_run
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.coverage import select_changed
 from co.e2e.casespec.gl_copy import GL_COPY_OPS, gl_copy_cases
-from co.e2e.casespec.gl_voucher_sql import gl_key
+from co.e2e.casespec.gl_voucher_sql import cash_flow_ready_sql, gl_key
 from co.e2e.casespec.model import CaseSpec, Step
+from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
 _NAMES = ("gl-voucher-copy", "gl-voucher-copy-ar-origin", "gl-voucher-copy-void", "gl-voucher-copy-bad-body")
@@ -103,6 +104,27 @@ class GlCopyCheckTests(unittest.TestCase):
             gl_copy._created(payload, 1)
         with self.assertRaises(gl_copy._Fail):
             gl_copy._created({"period": 9, "sign": "付", "created": [{"no": 5}, {"no": 5}]}, 2)
+
+
+class GlCashFlowPreconditionTests(unittest.TestCase):
+    def test_only_a_proven_missing_precondition_is_na(self) -> None:
+        for cell, word in (("1|1", ""), ("0|1", "bXJLL"), ("1|0", "bCashItem"), ("1|?", ""), ("", "")):
+            with self.subTest(cell=cell), mock.patch.object(gl_copy, "run_guarded", return_value=f"ROW:{cell}\n"):
+                reason = gl_copy.cash_flow_na(_ENV, CaseSpec("c", "c"))
+                self.assertIn(word, reason)
+                self.assertEqual(bool(reason), bool(word))
+
+    def test_precondition_sql_is_read_only_and_allowed(self) -> None:
+        sql = cash_flow_ready_sql("2026", "1002")
+        self.assertEqual(sql_block_reason(sql), "")
+        self.assertIn("bXJLL", sql)
+        with self.assertRaises(ValueError):
+            cash_flow_ready_sql("2026", "1002'")
+
+    def test_copy_cycle_na_writes_nothing(self) -> None:
+        with mock.patch.object(gl_copy, "cash_flow_na", return_value="未启用"), mock.patch.object(gl_copy, "_send") as send:
+            self.assertEqual(gl_copy.gl_copy_cycle(_ENV, CaseSpec("c", "c"), Step("custom")), ("N/A", "未启用"))
+        send.assert_not_called()
 
 
 class GlCopyVoidReplayTests(unittest.TestCase):

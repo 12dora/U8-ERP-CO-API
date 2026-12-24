@@ -33,6 +33,7 @@ namespace U8Co
                 && !OutMoved(new decimal[] { 0m, 0m, 0m, 1m }, new decimal[] { 0m, 0m, 0m, 0m }, 1m, -1)
                 && OutMoved(new decimal[] { 0m, 0m, 0m, 3m }, new decimal[] { 0m, 0m, 0m, 1m }, 2m, 1)
                 && OutMoved(new decimal[] { 0m, 0m, 0m, -2m }, new decimal[] { 0m, 0m, 0m, -2m }, 0m, -1));
+            RedExpect("moved six digits", !OutMoved(new decimal[] { 0m, 0m, 0m, 1m }, new decimal[] { 0m, 0m, 0m, 0m }, 0.999999m, 1));
             RedExpect("title", SrcTitle(-1) == "退货单" && SrcTitle(1) == "发货单");
         }
 
@@ -44,6 +45,8 @@ namespace U8Co
             RedShort("whole partial", red, RedQty(10, 2m));
             RedExpect("whole exact", !red.NeedTrim(RedQty(10, 3m)));
             RedExpect("whole excess", red.NeedTrim(RedQty(10, 5m)));
+            RedExpect("excess six digits", red.NeedTrim(RedQty(10, 3.000001m)) && !red.NeedTrim(RedQty(10, 3.0000001m)));
+            RedShort("short six digits", red, RedQty(10, 2.999999m));
             OutPart blue = WholePart(1);
             RedExpect("blue whole lenient", !blue.NeedTrim(new Dictionary<int, decimal>()) && !blue.NeedTrim(RedQty(10, 2m)));
         }

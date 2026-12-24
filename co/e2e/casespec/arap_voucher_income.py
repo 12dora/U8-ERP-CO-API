@@ -227,9 +227,9 @@ def _body(run: _Run) -> tuple[str, str]:
     if not all(defaults) or any(base[line].get("overridden") is not False for line in lines):
         raise _Fail(f"默认预览的 income_lines 应带默认科目、未改写，实际 {base}")
     year = run.env.today[:4]
-    target = run.cell(account_sql(year, defaults[0][:4], defaults)) or run.cell(account_sql(year, "60", defaults))
+    target = run.cell(account_sql(year, defaults[0], defaults))
     if not target:
-        return "N/A", f"科目表里找不到与 {defaults[0]} 同一级、末级、单据补得出辅助项的其他收入科目"
+        return "N/A", f"科目表里找不到与 {defaults[0]} 同类、末级、单据补得出辅助项的其他收入科目"
     plan = _override(run, inv, lines, target)
     merged = _joined(run, inv, lines, target)
     pz, qty_note = _write(run, inv, lines, target, plan)

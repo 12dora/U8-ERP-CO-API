@@ -136,11 +136,11 @@ def _body_arap_fx_red(run: _Run) -> tuple[str, str]:
         {
             "flag": "AR",
             "type": "sale_invoice",
-            "ids": [{"type": "sale_invoice", "id": 1}, {"type": "ar_bill", "id": 2}],
+            "ids": [{"type": "sale_invoice", "id": 1}, {"type": "ar_receipt", "id": 2}],
             "income_accounts": {"1": "600101"},
         },
         (400, "bad_request"),
-        "混合类型合并制单带 income_accounts",
+        "销售发票与收款单合并制单带 income_accounts",
     )
     notes: list[str] = []
     fx_cell = run.cell(q.fx_sale_pick_sql(year))

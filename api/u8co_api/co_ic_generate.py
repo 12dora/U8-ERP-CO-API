@@ -54,8 +54,19 @@ def run_generate(request, caller, action: str, _bridge_path: str, body: IcGenera
     remember_ic(request, action, [login], body.audit_ref())
     group = ic_map_of(request).group_of({login.acc, body.seller_acc})
     allow_accs(request, [login.acc, body.seller_acc], caller)
-    # 买方是只读账套时，查订单、查幂等记录之前就拒绝（卖方只读取，不受限）。
-    refuse_read_only(request, action, {"acc": login.acc, "operator": login.operator})
+    # 买方是只读账套时，查订单、查幂等记录之前就按它执行的生单操作判定（卖方只读取，不受限）。
+    refuse_read_only(request, action, {"acc": login.acc, "operator": login.operator, "type": body.type})
+    try:
+        return _generate_for_buyer(request, caller, action, body, group)
+    except ApiError as exc:
+        # 只读例外、调桥成功时已记的结果码换成本次的错误码；幂等重放和越权的记录保留。
+        if getattr(request.state, "outcome", None) not in ("idempotent_replay", "denied"):
+            request.state.outcome = exc.code
+        raise
+
+
+def _generate_for_buyer(request, caller, action: str, body: IcGenerateIn, group: IcGroup) -> dict:
+    login = body.login
     _check_key(request, body)
     replay = _replayed(request, caller, body)
     if replay is not None:

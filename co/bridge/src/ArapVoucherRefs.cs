@@ -6,6 +6,7 @@ namespace U8Co
     // 分录上的档案值照总账新增（GlCheck.Refs）逐项查一遍，SQL 与它相同：部门存在且末级、人员、客户、供应商、结算方式存在、
     // 现金流量项目存在且未关闭（项目来自 GL_CashItemDataSource，可能指向已关闭的项目）。值都取自 U8 单据，但不在导入前挡住，
     // 关闭 / 非末级的值要么变成笼统的 u8_rejected，要么被导入器悄悄写进去。拒绝一律 409 state_mismatch。
+    // 外币分录的币种须按乘法折算（CurrencyCalc.RequireMultiply）。
     internal static class ArapVoucherRefs
     {
         const string DeptSql = "SELECT TOP 1 'x' x FROM Department WHERE cDepCode=? AND bDepEnd=1";
@@ -27,6 +28,10 @@ namespace U8Co
                 Exists(conn, seen, CustomerSql, line.Customer, at + "客户 " + line.Customer + " 不存在");
                 Exists(conn, seen, VendorSql, line.Supplier, at + "供应商 " + line.Supplier + " 不存在");
                 Exists(conn, seen, SettleSql, line.Settle, at + "结算方式 " + line.Settle + " 不存在");
+                if (!string.IsNullOrEmpty(line.Currency) && seen.Add("bcal\n" + line.Currency))
+                {
+                    CurrencyCalc.RequireMultiply(conn, line.Currency);
+                }
                 foreach (GlFlow flow in line.Flows)
                 {
                     Exists(conn, seen, FlowSql, flow.Item, at + "现金流量项目 " + flow.Item + " 不存在或已关闭");

@@ -268,7 +268,7 @@ namespace U8Co
         static void PinReturnLine(RetJob job, object body, object row, RetLine line, int index)
         {
             List<string> schema = DomRows.Schema(body);
-            // K12：参照退货申请单时挂 irtnappid / crtnappcode（SaleGenApplyRet.cs）。
+            // 参照退货申请单时挂 irtnappid / crtnappcode（SaleGenApplyRet.cs）。
             PinApply(body, row, line, schema);
             RetLinkPin pin = new RetLinkPin();
             pin.OrigLineId = line.LineId;

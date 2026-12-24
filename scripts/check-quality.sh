@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）、霰弹（跨文件重复）。
-# 任一失败则以非 0 退出。除霰弹（基线 scripts/quality/.shotgun-baseline.json，只缩不涨）外没有基线，超限就是失败。
+# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）。
+# 任一失败则以非 0 退出。没有基线，超限就是失败。仓库带有霰弹工具（api/tools/quality_gates）时另查跨文件重复。
 # 已有 uv 缓存和 pwsh 时不再访问网络。
 set -euo pipefail
 
@@ -17,8 +17,8 @@ usage() {
 用法: scripts/check-quality.sh [--changed]
 
   检查 Python 异味（Ruff）、文件 / 函数长度、PowerShell 的解析和圈复杂度，
-  以及 co/**/*.cs 的文件行数和 lizard 函数度量，
-  以及生产 Python 的霰弹门禁（跨文件相同函数体、相同取值集合；存量冻结在 scripts/quality/.shotgun-baseline.json，只缩不涨）。
+  以及 co/**/*.cs 的文件行数和 lizard 函数度量；
+  仓库带有霰弹工具时另查生产 Python 的跨文件重复。
   --changed    只检查相对 HEAD 有改动的文件（含未跟踪文件）
 EOF
 }
@@ -35,6 +35,11 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+# 可选的本仓库钩子：存在时在当前 shell 中读入（可用 CHANGED；需要改在别处执行时由钩子 exec）。
+if [[ -f "$ROOT/internal/check-quality-hook.sh" ]]; then
+  . "$ROOT/internal/check-quality-hook.sh"
+fi
 
 if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys' >/dev/null 2>&1; then
   cat >&2 <<'EOF'

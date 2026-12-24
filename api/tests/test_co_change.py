@@ -6,8 +6,8 @@ import pytest
 from tests.test_co_core_routes import _auth, _sealed
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_gl_arc import test_gl_arc_forwards_exact_sealed_keys as _forwards
-from u8co_api.readonly_voucher_ops import VOUCHER_OPS
 from u8co_api.write_class import classify
+from u8co_api.write_operation_ids import operations_of
 
 _PATH = "/v1/co/vouchers/change"
 _BRIDGE = "/v1/vouchers/change"
@@ -83,8 +83,7 @@ def test_change_counts_lines_for_the_policy() -> None:
 def test_write_class_is_its_own_op() -> None:
     info = classify("co:vouchers/change", {"type": "purchase_order", "id": 1})
     assert info is not None and (info.type, info.op) == ("purchase_order", "change")
-    assert VOUCHER_OPS["change"].ops == ("change",)
-    assert "change" not in VOUCHER_OPS["update"].ops
+    assert operations_of("co:vouchers/change", {"type": "purchase_order"}) == ("vouchers/change:purchase_order",)
 
 
 def test_openapi_lists_the_route() -> None:

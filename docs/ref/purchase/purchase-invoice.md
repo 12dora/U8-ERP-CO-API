@@ -178,7 +178,7 @@ action: verify, unverify, arap_verify, arap_unverify
 - 应付审核写入应付审核人（登录操作员姓名）和日期，不生成凭证；取不到往来单位的往来控制科目时整笔回滚，409 `state_mismatch`「取不到往来单位 … 的往来控制科目，请先在 U8 应收应付的科目设置里设好」。
 - 复核和应付审核提交后都会回读，回读失败 504 `outcome_unknown`（已提交，先核对，不要直接重投）。
 - 应付审核响应的 `verified_by`、`verified_at` 是应付审核人和日期，`state` 带 `arap_verified`、`arap_verifier`、`arap_verified_at`、`gl_voucher`。
-- 功能权限：应付审核 `AP050104`、弃审 `AP050105`；数据权限按表头供应商和部门。只读账套的只读例外不含应付审核，见[只读账套](../../guide/writes.md#read-only)；成功判定见[审核](../../guide/vouchers.md#verify)。
+- 功能权限：应付审核 `AP050104`、弃审 `AP050105`；数据权限按表头供应商和部门。只读账套上，参照采购入库单生单、复核 / 弃复、删除、应付审核 / 弃审可以按项开放只读例外（修改不能），见[只读账套](../../guide/writes.md#read-only)；成功判定见[审核](../../guide/vouchers.md#verify)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

@@ -241,6 +241,7 @@ namespace U8Co
             k.Sub = "Inventory_Sub";
             k.SubKey = "cInvSubCode";
             k.DateTag = "start_date";
+            k.CodeMax = 60;
             k.InvBody = true;
             k.NeedTemplate = true;
             k.Resend = new string[] { "name" };

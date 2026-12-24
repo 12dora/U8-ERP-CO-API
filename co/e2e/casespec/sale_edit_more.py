@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from decimal import Decimal
 
+from co.e2e.account_values import other_tax_rate, tax_rate
 from co.e2e.casespec import sale_edit_more_sql as q
 from co.e2e.casespec.dispatch_add_sql import pick_sql
 from co.e2e.casespec.env import Env
@@ -45,15 +46,16 @@ _LOAD = "/v1/vouchers/load"
 
 
 def _price_rules(run: _Run, dl: int, line_id: int, inv: str) -> None:
+    rate, other = tax_rate(run.env.bag), other_tax_rate(run.env.bag)
     for bad, label in (
         ({"lines": [{"op": "update", "line_id": line_id, "iTaxUnitPrice": 110, "iUnitPrice": 90}]}, "双单价冲突"),
         ({"lines": [{"op": "update", "line_id": line_id, "iTaxUnitPrice": 110, "iDiscount": 5}]}, "单价与折扣额冲突"),
-        ({"head": {"iTaxRate": 9}, "lines": [{"op": "update", "line_id": line_id, "iTaxRate": 13}]}, "表头与行税率不一致"),
+        ({"head": {"iTaxRate": other}, "lines": [{"op": "update", "line_id": line_id, "iTaxRate": rate}]}, "表头与行税率不一致"),
         ({"lines": [{"op": "update", "line_id": line_id, "cInvCode": inv}]}, "发货单变更换存货"),
     ):
         st, p = run.send(_CHANGE, {"type": "dispatch", "id": dl, **bad})
         expect_err(st, p, 400, "bad_request", label)
-    st_tr, p_tr = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": 9}})
+    st_tr, p_tr = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": other}})
     expect_ok(st_tr, p_tr, "表头税率级联变更")
     st_kl, p_kl = run.send(_CHANGE, {"type": "dispatch", "id": dl, "lines": [{"op": "update", "line_id": line_id, "iQuotedPrice": 100, "kl": 80}]})
     expect_ok(st_kl, p_kl, "报价与扣率变更")
@@ -66,13 +68,14 @@ def _closed_line_tax_refusal(run: _Run, dl: int, line_id: int) -> None:
     if run.cell(q.set_dl_line_closer_sql(str(line_id))) != "1":
         raise _Fail(f"标记发货行 {line_id} 已关闭失败")
     try:
-        st, p = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": 13}})
+        st, p = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": tax_rate(run.env.bag)}})
         expect_err(st, p, 409, "state_mismatch", "存在已关闭行时变更表头税率")
         if "已关闭" not in str(p.get("message") or ""):
             raise _Fail(f"已关闭行拒绝文案不符：{p}")
         got = run.pick(q.disp_rate_sum_sql(str(dl)), 2)
-        if got is None or _dec(got[0]) != Decimal("9.00") or _dec(got[1]) != Decimal("320.00"):
-            raise _Fail(f"已关闭行拒绝后税率/金额应保持 9 / 320，实际 {got}")
+        kept = other_tax_rate(run.env.bag)
+        if got is None or _dec(got[0]) != Decimal(kept) or _dec(got[1]) != Decimal("320.00"):
+            raise _Fail(f"已关闭行拒绝后税率/金额应保持 {kept} / 320，实际 {got}")
     finally:
         run.cell(q.clear_dl_line_closer_sql(str(line_id)))
 
@@ -83,7 +86,7 @@ def _invoiced_refusal(run: _Run, dl: int, line_id: int) -> None:
     expect_err(st_p, p_p, 409, "state_mismatch", "已开票发货行改单价")
     if "已开票，不能改单价" not in str(p_p.get("message") or ""):
         raise _Fail(f"已开票发货行拒绝文案不符：{p_p}")
-    st_t, p_t = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": 13}})
+    st_t, p_t = run.send(_CHANGE, {"type": "dispatch", "id": dl, "head": {"iTaxRate": tax_rate(run.env.bag)}})
     expect_err(st_t, p_t, 409, "state_mismatch", "已开票发货单改表头税率")
     plan = run.pick(q.pick_plan_sql(), 1)
     if plan:

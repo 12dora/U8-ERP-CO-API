@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from u8co_api.readonly_arap_ops import PRE_AUDIT
 from u8co_api.write_class import CLASSIFY_FIELDS
 from u8co_api.write_implied import IMPLIED, WITH_ARAP_UNVERIFY
+from u8co_api.write_operation_ids import PRE_AUDIT
 
 # 连带写入触发键里的容器字段（dispatch 自身不能是 $ref，但内部字段允许 $ref）。
 _IMPLIED_CONTAINERS = frozenset(("dispatch",))

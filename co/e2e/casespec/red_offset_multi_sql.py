@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.account_values import HOME_SQL
+
 _INT_MAX = 2147483647
 _OPEN = "ISNULL(d.iDAmount_f, 0) - ISNULL(d.iCAmount_f, 0)"
-_HOME = "(SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)"
 _CODE = re.compile(r"^[0-9A-Za-z._-]{1,30}\Z")
 _TYPES = frozenset({"26", "27", "R0"})
 
@@ -42,7 +43,7 @@ WITH o AS (
     MAX(ISNULL(d.cContractID, N'')) AS ct
   FROM dbo.Ar_Detail AS d
   WHERE d.cFlag = N'AR' AND d.cCoVouchType IN (N'26', N'27', N'R0') AND d.iFlag < 3
-    AND d.cexch_name = {_HOME} AND ISNULL(d.iExchRate, 0) = 1
+    AND d.cexch_name = {HOME_SQL} AND ISNULL(d.iExchRate, 0) = 1
   GROUP BY d.cCoVouchType, d.cCoVouchID, d.cDwCode, ISNULL(d.iBVid, 0)
   HAVING SUM({_OPEN}) <> 0
 ), doc AS (

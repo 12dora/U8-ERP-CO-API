@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 
 from u8co_mcp.config import (
+    MAX_ACCOUNTS,
     MGMT_ACCOUNTS_CLAIM_DEFAULT,
     MGMT_CLAIM_DEFAULT,
-    MGMT_MAX_ACCOUNTS,
     USER_HEADER_DEFAULT,
     ConfigError,
     HttpConfig,
@@ -34,7 +34,6 @@ _TOKEN_KEYS = {
     # incoming：只用于 HTTP 方式，令牌取自每个请求的 Authorization: Bearer，本服务不持有任何客户端密钥。
     "incoming": ({"type"}, set()),
 }
-PROXY_MAX_ACCOUNTS = 12
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 # 与 API 信任配置的声明名规则一致。
 _CLAIM = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:/-]{0,127}\Z")
@@ -90,8 +89,8 @@ def parse_mgmt(obj: object, incoming: bool, proxy: PersonProxyConfig | None) -> 
     if not isinstance(accounts_claim, str) or (accounts_claim and not _CLAIM.match(accounts_claim)):
         raise ConfigError("mgmt.accounts_claim 必须是令牌声明名（字母、数字、_ . : / -），或空串表示不看")
     items = obj["accounts"]
-    if not isinstance(items, list) or not 1 <= len(items) <= MGMT_MAX_ACCOUNTS:
-        raise ConfigError(f"mgmt.accounts 必须是 1 到 {MGMT_MAX_ACCOUNTS} 个账套登录的数组")
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ACCOUNTS:
+        raise ConfigError(f"mgmt.accounts 必须是 1 到 {MAX_ACCOUNTS} 个账套登录的数组")
     accounts = tuple(_parse_mgmt_account(item, f"mgmt.accounts.{index}", incoming) for index, item in enumerate(items))
     accs = [item.acc for item in accounts]
     if len(set(accs)) != len(accs):
@@ -152,15 +151,15 @@ def parse_person_proxy(obj: object, incoming: bool, proxy_opts: tuple[bool, floa
 
 
 def _proxy_accounts(value: object) -> tuple[str, ...]:
-    """通用读取工具可以查的账套：1 到 PROXY_MAX_ACCOUNTS 个不重复的三位账套号；不写表示不提供通用读取工具。"""
+    """通用读取工具可以查的账套：1 到 MAX_ACCOUNTS 个不重复的三位账套号；不写表示不提供通用读取工具。"""
     if value is None:
         return ()
     if (
         not isinstance(value, list)
-        or not 1 <= len(value) <= PROXY_MAX_ACCOUNTS
+        or not 1 <= len(value) <= MAX_ACCOUNTS
         or not all(isinstance(acc, str) and ACC_RE.match(acc) for acc in value)
     ):
-        raise ConfigError(f"person_proxy.accounts 必须是 1 到 {PROXY_MAX_ACCOUNTS} 个三位数字账套号的数组")
+        raise ConfigError(f"person_proxy.accounts 必须是 1 到 {MAX_ACCOUNTS} 个三位数字账套号的数组")
     if len(set(value)) != len(value):
         raise ConfigError("person_proxy.accounts 里的账套不能重复")
     return tuple(value)

@@ -111,7 +111,7 @@ namespace U8Co
         {
             for (int s = 0; s < job.Sources.Length; s++)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(job.Ctx.Conn, RInvLineSql, new object[] { job.Sources[s].Id }, 5000);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(job.Ctx.Conn, RInvLineSql, new object[] { job.Sources[s].Id });
                 for (int i = 0; i < rows.Count; i++)
                 {
                     decimal[] slot;

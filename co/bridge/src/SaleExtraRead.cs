@@ -77,7 +77,7 @@ namespace U8Co
             string lineSql = BaseSql(conn, SalePins.BaseColumns(kind.Name, false), t[5], t[6]);
             if (lines != null && lines.Count > 0 && lineSql != null)
             {
-                MergeByLine(lines, Rows.Query(conn, lineSql, new object[] { id }, 5000), t[5], false);
+                MergeByLine(lines, Rows.Query(conn, lineSql, new object[] { id }, int.MaxValue), t[5], false);
             }
         }
 
@@ -120,7 +120,7 @@ namespace U8Co
         {
             string sql = "SELECT x.* FROM " + Q(t[4]) + " x WHERE x." + Q(t[5]) + " IN (SELECT b." + Q(t[5])
                 + " FROM " + Q(t[3]) + " b WHERE b." + Q(t[6]) + "=?)";
-            MergeExtraLines(lines, Rows.Query(conn, sql, new object[] { id }, 5000), Floats(conn, t[4]), t[5]);
+            MergeExtraLines(lines, Rows.Query(conn, sql, new object[] { id }, int.MaxValue), Floats(conn, t[4]), t[5]);
         }
 
         // 纯函数（--selftest 用）：扩展表的行先把浮点列规整，再按表体主键覆盖组件 DOM 行里的同名列

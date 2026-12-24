@@ -229,6 +229,12 @@ namespace U8Co
                 CompatRoute.ServeStatus(_cfg, ctx, draft, body);
                 return;
             }
+            // 操作员权限自检：同样不登录 U8、不进 STA 队列（PermCheckOps）。
+            if (draft.Path == PermCheckOps.Path)
+            {
+                PermCheckOps.Serve(_cfg, ctx, draft, body);
+                return;
+            }
             // 账套维护（独立维护类）：复用 AccConnStore 的 U8 数据库连接，不登录 U8 操作员、不进 STA 队列。
             if (AccountOpsRoute.OwnsPost(draft.Path))
             {

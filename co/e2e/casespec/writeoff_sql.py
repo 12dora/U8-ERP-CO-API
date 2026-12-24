@@ -7,6 +7,7 @@ HX_PACKS 进挑单，has_hx / hx_sql 进 stash / pred 的回读（核销号取�
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.mo_close_sql import safe_id
 
 # 每一侧：明细表、收付款单类型、发票类型、余额表达式、发票表头、发票表体、表头主键、表体主键、单号列、类型列、
@@ -65,7 +66,7 @@ WHERE b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM dbo.{detail} AS d WHERE d.cFlag = N'{flag}' AND d.cCoVouchType = o.t AND d.cCoVouchID = o.c
     AND d.cDwCode = o.dw AND d.iFlag < 3 AND ISNULL(d.iBVid, 0) <> o.line GROUP BY ISNULL(d.iBVid, 0) HAVING SUM({open}) <> 0)
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.{auditor}, N''))) <> N''
-  AND h.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
+  AND h.cexch_name = """ + HOME_SQL + """
   AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.{rate}, 0) = 1
   AND h.dVouchDate <= CONVERT(date, GETDATE()) AND s.{date} <= CONVERT(date, GETDATE())
   AND NOT EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = YEAR(GETDATE()) AND m.iperiod = MONTH(GETDATE())

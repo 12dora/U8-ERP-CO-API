@@ -4938,6 +4938,33 @@
    "module": "存货核算与期末",
    "page": "ref/period/close.html"
   },
+  "perm/check_operations": {
+   "anchor": "op-perm-check_operations",
+   "cards": [
+    {
+     "anchor": "op-perm-check_operations",
+     "example": {
+      "accounts": [
+       "801"
+      ],
+      "operations": [
+       "vouchers/generate:dispatch<-sale_order",
+       "vouchers/verify#verify:sale_invoice",
+       "workflow/approve:qm_incoming_check"
+      ],
+      "operators": [
+       "op001",
+       "op002"
+      ]
+     },
+     "page": "ref/system/perm.html",
+     "purpose": "检查操作员是否持有写入操作所需的 U8 功能权限，只列缺权限和没有登记依据的操作。",
+     "values": []
+    }
+   ],
+   "module": "系统",
+   "page": "ref/system/perm.html"
+  },
   "perm/evaluate": {
    "anchor": "op-perm-evaluate",
    "cards": [
@@ -5019,7 +5046,7 @@
       "report": "arap_balance"
      },
      "page": "ref/reports/group.html",
-     "purpose": "同一张只读报表在 1 到 8 个账套上各取一遍，再按对照合计。",
+     "purpose": "同一张只读报表在 1 到 32 个账套上各取一遍，再按对照合计。",
      "values": []
     }
    ],

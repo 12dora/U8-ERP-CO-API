@@ -8971,9 +8971,7 @@
      },
      "lines_max": 1,
      "lines_min": 1,
-     "required_head": [
-      "ccheckpersoncode"
-     ],
+     "required_head": [],
      "required_lines": [
       "source_line_id",
       "quantity"
@@ -9299,9 +9297,7 @@
      },
      "lines_max": 1,
      "lines_min": 1,
-     "required_head": [
-      "ccheckpersoncode"
-     ],
+     "required_head": [],
      "required_lines": [
       "source_line_id",
       "quantity"
@@ -9540,9 +9536,7 @@
      },
      "lines_max": 1,
      "lines_min": 1,
-     "required_head": [
-      "ccheckpersoncode"
-     ],
+     "required_head": [],
      "required_lines": [
       "source_line_id",
       "quantity"
@@ -9977,6 +9971,10 @@
       "ddate": {
        "label": "开票日期",
        "type": "date"
+      },
+      "iexchrate": {
+       "label": "汇率",
+       "type": "decimal"
       }
      },
      "head_spans": [
@@ -10158,6 +10156,11 @@
      "cmemo": {
       "label": "备注",
       "max_length": 255,
+      "type": "string"
+     },
+     "csbvcode": {
+      "label": "发票号",
+      "max_length": 30,
       "type": "string"
      },
      "ddate": {

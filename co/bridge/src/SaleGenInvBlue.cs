@@ -5,13 +5,15 @@ using System.Globalization;
 namespace U8Co
 {
     // 蓝字销售发票参照发货单的附加字段：
-    // - 表头另收表头扩展自定义项 chdefineN（SaleBillVouch_extradefine，SalePins 保存后补写并回读）；红字发票、红冲不收。
+    // - 表头另收表头扩展自定义项 chdefineN（SaleBillVouch_extradefine，SalePins 保存后补写并回读；参照退货单的红字发票同收，红冲不收）
+    //   和汇率 iexchrate（SaleInvRate，只有蓝字收）。
     // - 表体价税合计 isum（原币含税）：数量仍是请求 quantity；按数量 BodyCheck 之后把 isum 写成请求值，再以键 isum
     //   调 U8 的 BodyCheck，由 U8 反算含税单价、无税单价、无税金额、税额和本币各列（同界面里改价税合计），桥不自己写这些列。
     //   之后核对行的 isum 等于请求、数量未变，否则 409 u8_rejected 且不保存；保存后再按发票行回读 iSum（SalePinsInv）。
     internal static partial class SaleGen
     {
-        const string InvBlueHeadKeys = InvHeadKeys + "," + HeadExtra;
+        const string InvExtraHeadKeys = InvHeadKeys + "," + HeadExtra;
+        const string InvBlueHeadKeys = InvExtraHeadKeys + "," + SaleInvRate.Key;
         const decimal SumMax = 1000000000000m;
 
         // 请求行的 isum：没给（或 JSON null）返回 0；蓝字须大于 0、红字须小于 0，绝对值不超过 1e12、最多 2 位小数，否则 400。

@@ -43,7 +43,7 @@ namespace U8Co
             {
                 Expect("man dup", All(ex.Status == 400, ex.Field == "lines.1"));
             }
-            object[] many = new object[PuSettleReq.LinesMax + 1];
+            object[] many = new object[LineCap.Max + 1];
             for (int i = 0; i < many.Length; i++)
             {
                 many[i] = Line(i + 1, 0, 1);
@@ -187,6 +187,7 @@ namespace U8Co
         {
             ManPlan plan = new ManPlan();
             plan.Date = "2026-09-30";
+            plan.Home = "人民币";
             plan.QuanDec = 2;
             plan.CostDec = 6;
             plan.Lines = lines;

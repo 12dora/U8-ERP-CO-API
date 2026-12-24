@@ -5,7 +5,7 @@ voucher-tax-fix：挑一个不管货位的仓库里可用量 >= 4 的可销售�
   拒绝：无税金额超过价税合计 400 bad_request（只核对状态码与 code），库里不变 →
   预演：末行无税金额移 0.01（税额够时加，否则减）dry_run → 200、dry_run=true、mode=validate、detail.lines 的 after 是目标值，
   库里不变 →
-  正式 → 200、changed=true；末行 iMoney 为目标值、iTax = iSum − iMoney、本币同原币（人民币），数量、价税合计、本币价税合计、
+  正式 → 200、changed=true；末行 iMoney 为目标值、iTax = iSum − iMoney、本币同原币（本位币单据），数量、价税合计、本币价税合计、
   四个单价不变，另一行整行不变 →
   同一请求重发 → 200、changed=false，库里不变 →
   expect 用旧值把金额改回 → 409 expect_mismatch，库里不变 →

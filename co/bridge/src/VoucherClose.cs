@@ -329,7 +329,7 @@ namespace U8Co
             string sql = "select " + CoRows.Ident(kind.LineIdColumn) + " as line_id, " + col
                 + " from " + CoRows.Ident(kind.BodyTable)
                 + " where " + CoRows.Ident(kind.BodyFk) + "=? order by " + LineOrderSql(kind, spec);
-            return Rows.Query(conn, sql, new object[] { id }, 5000);
+            return LineCap.QueryLines(conn, sql, new object[] { id });
         }
 
         static ApiResult Fresh(WorkContext ctx, VoucherKind kind, VoucherCloseSpec spec, int id, string action, bool whole)

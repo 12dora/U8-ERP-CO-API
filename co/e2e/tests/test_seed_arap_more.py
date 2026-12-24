@@ -10,12 +10,13 @@ from pathlib import Path
 from co.e2e.remote import RemoteResult
 from co.e2e.seed import steps_docs_arap_more as more
 from co.e2e.seed import steps_docs_fx as fx
-from co.e2e.seed.context import Link, SeedContext, SeedError
+from co.e2e.seed.context import Link, SeedContext, SeedError, account_period, month_period
 from co.e2e.seed.runner import ALL_STEPS, DOC_STEPS
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
 
 DAY = "2026-10-02"
+PERIOD = (2026, 10)
 
 
 def setUpModule() -> None:
@@ -109,13 +110,11 @@ class BodyTest(unittest.TestCase):
             self.assertEqual((head["cexch_name"], head["iExchRate"], head["cDigest"]), ("美元", 7.1, "seed:" + key))
 
     def test_rate_code_and_sql(self) -> None:
-        self.assertEqual(fx.rate_code(DAY), "美元:2026:10")
-        self.assertEqual(fx.rate_body(DAY), {"archive": "exchange_rate", "code": "美元:2026:10", "fields": {"rate": 7.1}})
-        query = fx.rate_sql(DAY)
+        self.assertEqual(fx.rate_code(PERIOD), "美元:2026:10")
+        self.assertEqual(fx.rate_body(PERIOD), {"archive": "exchange_rate", "code": "美元:2026:10", "fields": {"rate": 7.1}})
+        query = fx.rate_sql(PERIOD)
         self.assertIn("iYear = 2026 AND iperiod = 10 AND itype = 2", query)
         self.assertEqual(sql_block_reason("SET NOCOUNT ON;\n" + query), "")
-        with self.assertRaises(SeedError):
-            fx.rate_sql("2026-13-01")
 
 
 class RateStepTest(Case):
@@ -125,7 +124,7 @@ class RateStepTest(Case):
         self.ctx.link.sql = lambda q: RemoteResult(0, table(["rate"], next(reads))) if "FROM exch" in q else plain(q)
         self.assertEqual(_step("fx_rate").probe(self.ctx).missing, ("exchange_rate:美元:2026:10",))
         self.assertEqual(_step("fx_rate").apply(self.ctx), (1, 0))
-        self.assertEqual(self.server.posts, [("v1/archives/create", fx.rate_body(DAY))])
+        self.assertEqual(self.server.posts, [("v1/archives/create", fx.rate_body(PERIOD))])
 
     def test_existing_rate_is_kept(self) -> None:
         self.server.answers.append(("FROM exch", ["rate"], [["6.500000"]]))
@@ -141,7 +140,41 @@ class RateStepTest(Case):
         self.assertEqual(self.server.posts, [])
 
 
+class FiscalTest(Case):
+    def test_natural_month(self) -> None:
+        self.assertEqual(self.ctx.fiscal(), PERIOD)
+        self.ctx.day = "2026-13-01"
+        with self.assertRaises(SeedError):
+            month_period(self.ctx)
+
+    def test_account_calendar_drives_rate_and_subject_year(self) -> None:
+        # 会计期间不是自然月：2026-10-02 属于 2025 年第 12 期。
+        replies = []
+        self.ctx.link.post = lambda path, body: replies.append((path, body)) or {
+            "ok": True, "fiscal_year": 2025, "period": 12
+        }
+        self.ctx.link.fiscal = account_period
+        self.assertEqual(_step("fx_rate").probe(self.ctx).missing, ("exchange_rate:美元:2025:12",))
+        self.assertIn("iYear = 2025 AND iperiod = 12", self.server.sqls[-1])
+        self.server.answers.append(("FROM code", ["code"], [["100201"]]))
+        self.assertEqual(fx.fx_bank(self.ctx), "100201")
+        self.assertIn("iyear = 2025", self.server.sqls[-1])
+        self.assertEqual(replies, [("v1/reports/close_check", {})])
+
+    def test_unreadable_calendar_fails(self) -> None:
+        self.ctx.link.post = lambda _path, _body: {"ok": False, "message": "没有权限"}
+        self.ctx.link.fiscal = account_period
+        with self.assertRaises(SeedError) as caught:
+            self.ctx.fiscal()
+        self.assertIn("没有权限", str(caught.exception))
+
+
 class DocStepTest(Case):
+    def test_fx_documents_are_looked_up_by_currency(self) -> None:
+        for name in ("fx_ar_receipt", "fx_ar_bill"):
+            _step(name).probe(self.ctx)
+            self.assertIn("AND cexch_name = N'美元'", self.server.sqls[-1])
+
     def test_fx_bill_created_with_the_read_rate_and_verified(self) -> None:
         self.server.answers += [
             ("FROM exch", ["rate"], [["6.500000"]]),

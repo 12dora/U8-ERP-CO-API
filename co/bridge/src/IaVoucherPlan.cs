@@ -9,10 +9,9 @@ namespace U8Co
     // 按单据选或合并制单时整笔 409。
     internal static class IaVoucherPlan
     {
-        // 没给 sign 时：账套最近一张存货核算凭证的类别（U8 制单界面记住上次选的类别），没有时「转」。
+        // 没给 sign 时：账套最近一张存货核算凭证的类别（U8 制单界面记住上次选的类别），其次「转」，都没有时由 GlSign 定。
         const string LastSignSql = "select top 1 csign from GL_accvouch where coutsysname=N'IA' "
             + "order by iyear desc, iperiod desc, dbill_date desc, ino_id desc";
-        const string DefaultSign = "转";
 
         public static void Make(object conn, IaJob job)
         {
@@ -215,27 +214,10 @@ namespace U8Co
             return DateTime.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).Month;
         }
 
-        // 缺省类别：最近一张存货核算凭证的类别，没有时「转」；不在锁定的常见类别里时 409（锁键入队前就定了）。
-        static string Default(object conn)
-        {
-            string sign = (Rows.Scalar(conn, LastSignSql, new object[0]) ?? "").Trim();
-            sign = sign.Length > 0 ? sign : DefaultSign;
-            if (Array.IndexOf(IaVoucherReq.Signs, sign) < 0)
-            {
-                throw IaVoucherLoad.Refuse("缺省凭证类别 " + sign + "（最近一张存货核算凭证的类别）不在常见类别里，请用 sign 指定");
-            }
-            return sign;
-        }
-
         static string Sign(object conn, string asked)
         {
-            string sign = asked.Length > 0 ? asked : Default(conn);
-            string adjust = Rows.Scalar(conn, "select convert(varchar(4), isnull(iAdjustFlag,0)) from dsign where csign=?", new object[] { sign });
-            if (adjust == null || adjust.Trim() == "1")
-            {
-                throw IaVoucherLoad.Refuse("凭证类别 " + sign + " 不存在或是调整期凭证类别" + (asked.Length == 0 ? "，请用 sign 指定" : ""));
-            }
-            return sign;
+            string last = asked.Length > 0 ? "" : (Rows.Scalar(conn, LastSignSql, new object[0]) ?? "").Trim();
+            return GlSign.Resolve(conn, asked, last, ArapVoucherRule.Transfer);
         }
     }
 }

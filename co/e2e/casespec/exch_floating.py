@@ -13,9 +13,10 @@ archive-exchange-rate-floating：账套汇率方式是固定汇率时（AccInfor
 
 from __future__ import annotations
 
+from co.e2e.account_values import NO_FOREIGN, fx_currency
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
-from co.e2e.casespec.exch_floating_sql import floating_rows_sql, foreign_sql, mode_set_sql, mode_sql, periods_sql
+from co.e2e.casespec.exch_floating_sql import floating_rows_sql, mode_set_sql, mode_sql, periods_sql
 from co.e2e.casespec.flip_util import Fail, brief, ok, row, rowcount, rows, same_num, send, with_restore
 
 ARCHIVE = "exchange_rate"
@@ -64,7 +65,7 @@ class _Run:
         return ok(self.env, "/v1/archives/" + op, dict(body, archive=ARCHIVE), what)
 
     def floating_rows(self) -> list[list[str]]:
-        return rows(self.env, self.spec, floating_rows_sql(self.year, self.period))
+        return rows(self.env, self.spec, floating_rows_sql(self.year, self.period, self.currency))
 
     def cleanup(self) -> str:
         if not self.floating_rows():
@@ -124,12 +125,11 @@ def _pick(env: Env, spec: CaseSpec) -> tuple[str, str, int, str]:
     mode = row(env, spec, mode_sql())
     if len(mode) != 2 or mode[0] != "1":
         return "账套选项 AA / iXchgRateStl 不是恰好一行，不动选项", "", 0, ""
-    found = row(env, spec, foreign_sql())
-    currency = found[0] if found else ""
+    currency = fx_currency(env.bag)
     if not currency:
-        return "测试账套里没有外币", "", 0, ""
+        return NO_FOREIGN, "", 0, ""
     year, month = int(env.today[:4]), int(env.today[5:7])
-    period = free_period(rows(env, spec, periods_sql(year)), month)
+    period = free_period(rows(env, spec, periods_sql(year, currency)), month)
     if not period:
         return f"{currency} 在 {year} 年登录月份之后没有空的、未结账的期间", currency, 0, ""
     return "", currency, period, mode[1]

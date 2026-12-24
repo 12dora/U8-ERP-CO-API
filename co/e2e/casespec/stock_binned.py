@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import replace
 from decimal import Decimal
 
+from co.e2e.account_values import tax_rate
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _dec, _Fail, _guard, _Run
@@ -115,7 +116,7 @@ def _pin_run(run: _Run, parts: list[str]) -> tuple[str, str]:
     bin_ = _Bin(run, "01", parts[:3])
     ven, dep, ptype = (safe_lot(part) for part in parts[3:])
     head = {"cwhcode": bin_.wh, "cvencode": ven, "cdepcode": dep, "cptcode": ptype, "ddate": run.env.today, "cmemo": _MEMO}
-    line = {"cinvcode": bin_.inv, "iquantity": 1, "iunitcost": 1, "itaxrate": 13, "cposition": bin_.pos}
+    line = {"cinvcode": bin_.inv, "iquantity": 1, "iunitcost": 1, "itaxrate": tax_rate(run.env.bag), "cposition": bin_.pos}
     bin_.doc = run.made(_CREATE, {"type": "purchase_in", "head": head, "lines": [line]}, "新建无来源采购入库")
     run.drop("purchase_in", bin_.doc)
     saved = bin_.probe()

@@ -78,6 +78,7 @@ def _run(fake: _FakeGl, func) -> tuple[str, str]:
         mock.patch.object(gl_copy, "_send", fake.send),
         mock.patch.object(gl_cash_flow, "_create", return_value=_KEY),
         mock.patch.object(gl_cash_flow, "cash_item", return_value="07"),
+        mock.patch.object(gl_cash_flow, "cash_flow_na", return_value=""),
     ):
         return func(_ENV, CaseSpec("c", "c"), Step("custom"))
 
@@ -138,6 +139,15 @@ class GlCashFlowReplayTests(unittest.TestCase):
         self.assertEqual(verdict, "PASS", note)
         self.assertEqual(fake.calls[1:3], ["void", "cash_flow"])
         self.assertTrue(fake.deleted)
+
+    def test_cash_flow_not_enabled_is_na_without_writing(self) -> None:
+        for func in (gl_cash_flow.gl_cash_flow_cycle, gl_cash_flow.gl_cash_flow_void):
+            fake = _FakeGl()
+            with mock.patch.object(gl_cash_flow, "_send", fake.send), mock.patch.object(
+                gl_cash_flow, "cash_flow_na", return_value="未启用"
+            ):
+                self.assertEqual(func(_ENV, CaseSpec("c", "c"), Step("custom")), ("N/A", "未启用"))
+            self.assertEqual(fake.calls, [])
 
     def test_closed_without_voucher_is_na(self) -> None:
         with mock.patch.object(gl_cash_flow, "run_guarded", return_value=""):

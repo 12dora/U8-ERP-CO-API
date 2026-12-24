@@ -79,6 +79,10 @@ class CoBridge:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
         return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}), signed=True)
 
+    def check_operations(self, payload: dict[str, Any]) -> dict[str, Any]:
+        # 写入操作的权限自检：同 meta，签名、不带口令、不登录 U8。
+        return self._roundtrip("POST", "/v1/perm/check_operations", body_bytes(payload), signed=True)
+
     def account_post(self, suffix: str, payload: dict[str, Any]) -> dict[str, Any]:
         # 测试账套维护写路由：必须使用专用 accountOps 密钥签名，不带 U8 操作员口令；同步预演放大读超时避免超时占锁。
         timeout = max(self._timeout, ACCOUNT_DRY_RUN_TIMEOUT) if payload.get("dry_run") is True else self._timeout

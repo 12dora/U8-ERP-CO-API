@@ -20,9 +20,10 @@ namespace U8Co
                 List<string> names = DomRows.Schema(dom);
                 RequireEdit(names);
                 Dictionary<string, string> row = RowMap();
-                FillTransfer(names, row, maker);
+                string vt = MetaFieldsVt.Stamp(conn, "transfer");
+                FillTransfer(names, row, maker, vt);
                 Overlay(names, row, fields, kind, "head");
-                FillTransfer(names, row, maker);
+                FillTransfer(names, row, maker, vt);
                 Put(names, row, "cOWhCode", StockMsg.Col(req, "cOWhCode"));
                 Put(names, row, "cIWhCode", StockMsg.Col(req, "cIWhCode"));
                 Put(names, row, "cTranRequestCode", StockMsg.Col(req, "cTVCode"));

@@ -7,7 +7,8 @@
 - 发货单生单表头 caddcode 同上；发货单生单表体另收表体扩展自定义项 cbdefineN（DispatchLists_extradefine），同蓝字发票表体。
 - 蓝字销售发票参照发货单：表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）同上；表体价税合计 isum 是非 0、
   绝对值不超过 1e12、最多 2 位小数且与行 quantity 同号的数值（不收字符串）。
-- 参照退货单的红字销售发票同样收表头 chdefineN、表体 cbdefineN（不收 isum）。
+  表头汇率 iexchrate 是大于 0 的有限数值（可以是数值字符串）；本位币只能是 1，由桥按来源币种判断。
+- 参照退货单的红字销售发票同样收表头 chdefineN、表体 cbdefineN（不收 isum、iexchrate）。
 键名不分大小写，与桥一致。列须在账套里存在。
 """
 
@@ -84,7 +85,7 @@ def _text(path: str, value: object) -> None:
 
 
 def _num(path: str, value: object) -> None:
-    # inum 可以是数值字符串。
+    # inum、iexchrate 可以是数值字符串。
     if type(value) is str:
         try:
             value = float(value.strip())
@@ -149,6 +150,15 @@ def check_invoice_head_pins(head: dict | None) -> None:
             _text(path, value)
         elif _bad_define(low, "h", False):
             raise _bad(path, path + " 不是有效的自定义项")
+
+
+def check_invoice_rate(head: dict | None) -> None:
+    """蓝字销售发票参照发货单的表头汇率 iexchrate：大于 0 的数值（可以是数值字符串），不重复；null 等于没给。"""
+    rates = [value for key, value in (head or {}).items() if key.lower() == "iexchrate"]
+    if len(rates) > 1:
+        raise _bad("head.iexchrate", "head.iexchrate 字段重复")
+    if rates and rates[0] is not None:
+        _num("head.iexchrate", rates[0])
 
 
 def _sum(path: str, value: object, negative: bool = False) -> None:

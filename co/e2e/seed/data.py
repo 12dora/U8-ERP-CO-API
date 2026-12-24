@@ -57,6 +57,17 @@ GL_BASE = {
     "cash_flow_item": "07",
 }
 BANK_FIXED = False
+# 本位币（账套的本位币名称）、造数用的外币（币种档案名称）、税率。
+DEFAULT_FX_CURRENCY = "美元"
+CURRENCY = "人民币"
+FX_CURRENCY = DEFAULT_FX_CURRENCY
+TAX_RATE = 13
+# 人员类别、在职状态、用工形式（人事字典的编码）。
+PERSON_TYPE = "101"
+EMPLOY_STATE = "10"
+EMPLOYMENT_FORM = "001"
+# 配了 seed.codes.position 时为 True；没配时货位编码按账套编码方案取（fit_position）。
+POSITION_FIXED = False
 # 回归的新增-修改-删除用例要用的编码：必须在账套里不存在。
 CYCLE_CODES = {
     "customer": ("C199901", "C199902", "C199903"),
@@ -72,11 +83,10 @@ CYCLE_CODES = {
 
 _CONFIGURABLE = (
     "SEED_DATE", "DEPARTMENT_CODES", "CUSTOMER_CLASS", "VENDOR_CLASS", "INVENTORY_CLASS_CODES", "RD", "SETTLE_STYLE",
-    "DISTRICT", "POSITION", "GL_BASE", "BANK_FIXED", "CYCLE_CODES",
+    "DISTRICT", "POSITION", "GL_BASE", "BANK_FIXED", "CYCLE_CODES", "CURRENCY", "FX_CURRENCY", "TAX_RATE",
+    "PERSON_TYPE", "EMPLOY_STATE", "EMPLOYMENT_FORM", "POSITION_FIXED",
 )
 _DEFAULTS = {name: globals()[name] for name in _CONFIGURABLE}
-
-CURRENCY = "人民币"
 
 
 @dataclass(frozen=True)
@@ -124,10 +134,6 @@ PURCHASE_PERSON = "SD00303"
 # 提交后操作员不是当前审批人（409 not_current_approver），再把待办改派给这个人员后同意。
 OPERATOR_PERSON = "SD00401"
 
-PERSON_TYPE = "101"
-EMPLOY_STATE = "10"
-EMPLOYMENT_FORM = "001"
-
 # ---- 仓库、存货 ----
 
 WH_PLAIN = ("06", "07")
@@ -137,7 +143,6 @@ UNIT = "01"
 INV_CLASS_TOP, INV_CLASS = INVENTORY_CLASS_CODES
 INV_TEMPLATE = "91010001"
 INV_TEMPLATE_NAME = "造数模板存货"
-TAX_RATE = 13
 
 # 存货变体：(编码, 名称, 复制后用 SQL 覆盖的标志)。模板本身是 bSale..bBomSub 全 1、bPropertyCheck=bInvBatch=0。
 _ALL_OFF = {"bSelf": 0, "bComsume": 0, "bProducing": 0, "bBomMain": 0, "bBomSub": 0, "bPropertyCheck": 0, "bInvBatch": 0}
@@ -344,16 +349,20 @@ BIZ_TYPES = _biz_types()
 
 DISTRICTS = (Arc("district_class", DISTRICT, {"name": "测试地区"}),)
 
-BANKS = (
-    Arc("aa_bank", "00001", {"name": "测试银行"}),
-    Arc(
-        "bank",
-        "001",
-        {"name": "测试人民币户", "account": "1000000001", "cbankcode": "00001", "ccurrencyname": CURRENCY},
-    ),
-)
+def _banks() -> tuple[Arc, ...]:
+    own = {"name": "测试" + CURRENCY + "户", "account": "1000000001", "cbankcode": "00001", "ccurrencyname": CURRENCY}
+    return (Arc("aa_bank", "00001", {"name": "测试银行"}), Arc("bank", "001", own))
 
-CURRENCIES = (Arc("currency", "美元", {"code": "USD", "caltype": 1, "precision": 4}),)
+
+def _currencies() -> tuple[Arc, ...]:
+    # 缺省外币没有时经接口新建；配置的别的外币要已在币种档案里（preflight 核对）。
+    fields = {"code": "USD", "caltype": 1, "precision": 4} if FX_CURRENCY == DEFAULT_FX_CURRENCY else {}
+    return (Arc("currency", FX_CURRENCY, fields),)
+
+
+BANKS = _banks()
+
+CURRENCIES = _currencies()
 
 # 不良品处理单（QM05 / QM06）表体的不良原因：原因码档案，所属类型 1（不良品原因）。用例按 iReasontype=1、01 优先挑。
 QM_REASON = "01"
@@ -433,7 +442,15 @@ def _derive(names: dict) -> None:
         SETTLE=(Arc("settle_style", SETTLE_STYLE, {"name": "现金"}),),
         DISTRICTS=(Arc("district_class", DISTRICT, {"name": "测试地区"}),),
         POSITIONS=_positions(),
+        BANKS=_banks(),
+        CURRENCIES=_currencies(),
     )
+
+
+def fit_position(width: int) -> None:
+    """没配 seed.codes.position 时，货位编码取账套货位编码方案第一级的长度。"""
+    if not POSITION_FIXED and width != len(POSITION):
+        configure({"POSITION": "1".rjust(width, "0")})
 
 
 def bank_account() -> str:

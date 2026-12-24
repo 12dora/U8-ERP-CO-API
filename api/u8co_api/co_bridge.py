@@ -137,6 +137,7 @@ _FIELDS_IGNORED = "u8_fields_ignored"
 # 桥体里的 field / hint 只在合法时透传，否则静默丢掉。
 _FIELD = re.compile(r"[A-Za-z0-9_.\-]{1,200}")
 _STEP_PATH = re.compile(r"[A-Za-z0-9/_.\-]{1,120}")
+_WARNING = re.compile(r"[a-z_]{1,64}")
 _HINT_MAX = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # 桥体里的 detail（对象）只给 4xx（401 除外）透传，序列化成 UTF-8 后超过这个字节数（32 KiB）就丢掉。
@@ -159,7 +160,7 @@ class _AfterSend(Exception):
     """The request bytes already left this process."""
 
 
-# 复合写入路径常量（唯一属主，co_compose / co_routes_compose / http 共用）：只有它透传 step、path、rolled_back。
+# 复合写入路径常量（唯一属主，co_compose / co_routes_compose / http 共用）：只有它透传 step、path、rolled_back、warnings。
 # 复合写入路由常量（唯一属主：COMPOSE_ROUTE 定义在纯标准库的 write_class.py，供 API 与 e2e 共用）。
 COMPOSE_BRIDGE_PATH = f"/v1/{COMPOSE_ROUTE}"
 COMPOSE_API_PATH = f"/v1/co/{COMPOSE_ROUTE}"
@@ -248,7 +249,7 @@ def _field(body: dict) -> str | None:
 
 
 def _attach_compose(error: ApiError, body: dict) -> None:
-    """透传复合写入桥错误里的 step、path、rolled_back；普通错误没有这些键时不动。"""
+    """透传复合写入桥错误里的 step、path、rolled_back、warnings；普通错误没有这些键时不动。"""
     step = body.get("step")
     if isinstance(step, int) and not isinstance(step, bool) and step >= 0:
         error.step = step
@@ -260,6 +261,9 @@ def _attach_compose(error: ApiError, body: dict) -> None:
         error.rolled_back = rolled_back
         if rolled_back and error.code == _OUTCOME_UNKNOWN and error.hint is None:
             error.hint = "该步骤返回结果未知，但外层组合事务已确认回滚、未写入且幂等键已释放"
+    warnings = body.get("warnings")
+    if isinstance(warnings, list):
+        error.warnings = [code for code in warnings if isinstance(code, str) and _WARNING.fullmatch(code)] or None
 
 
 def _hint(body: dict) -> str | None:

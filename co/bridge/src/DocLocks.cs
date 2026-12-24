@@ -55,7 +55,7 @@ namespace U8Co
 
         // 有 id 的路由锁 "<kind>:<id>"；新增锁 "new:<kind>"，同类单据的编号串行；
         // 生单的 id 是来源单据，锁来源 "<来源类型>:<id>"，并和新增一样锁 "new:<kind>"。
-        // 总账凭证锁 "gl:<年>:<期间>:<凭证类别>:<凭证号>"，新增锁 "new:gl:<凭证类别>"；档案锁 "arc:<档案>:<编码>"；列表不锁。
+        // 总账凭证锁 "gl:<年>:<期间>:<凭证类别>:<凭证号>"，新凭证编号锁 "new:gl"（GlLocks）；档案锁 "arc:<档案>:<编码>"；列表不锁。
         // 开了 serializeWrites 时，写入另持闸门键 "u8:write"，按账套时 "u8:write:<账套>"（WriteGate.KeyOf）。
         public static string[] KeysOf(WorkItem item)
         {
@@ -177,7 +177,7 @@ namespace U8Co
             {
                 return ArapProcCancelReq.LockKeys(item.Body);
             }
-            // 处理制单："arap:proc:<批次号>"、"new:gl:<类别>"、"arap:voucher:<AR|AP>"（ArapProcVoucherReq.LockKeys）。
+            // 处理制单："arap:proc:<批次号>"、"new:gl"、"arap:voucher:<AR|AP>"（ArapProcVoucherReq.LockKeys）。
             if (path == ArapProcVoucherReq.Path)
             {
                 return ArapProcVoucherReq.LockKeys(item.Body);
@@ -208,7 +208,7 @@ namespace U8Co
             {
                 return ArapAutoWriteoffReq.LockKeys(item.Body);
             }
-            // 制单：单据键、"new:gl:<类别>"（与总账新增共用，凭证编号串行）、"arap:voucher:<AR|AP>"；
+            // 制单：单据键、"new:gl"（与总账新增共用，凭证编号串行）、"arap:voucher:<AR|AP>"；
             // 取消制单只有 "arap:voucher:<AR|AP>"（ArapVoucherReq.LockKeys）。
             if (path == Requests.ArapVoucherPath || path == Requests.ArapVoucherDropPath)
             {
@@ -273,13 +273,12 @@ namespace U8Co
             {
                 return ArapBadReq.LockKeys(item.Body);
             }
-            // 期间损益结转、自定义转账："gl:transfer:<年度>-<期间>"、"gl:post"、"period:gl"、常见类别的 "new:gl:<类别>"
-            // （GlTransferReq.LockKeys）。
+            // 期间损益结转、自定义转账："gl:transfer:<年度>-<期间>"、"gl:post"、"period:gl"、"new:gl"（GlTransferReq.LockKeys）。
             if (GlTransferReq.IsPath(path))
             {
                 return GlTransferReq.LockKeys(item.Body);
             }
-            // 汇兑损益结转：同期间损益结转，另锁给定的非常见类别（GlFxReq.LockKeys）。
+            // 汇兑损益结转：同期间损益结转（GlFxReq.LockKeys）。
             if (GlFxReq.IsPath(path))
             {
                 return GlFxReq.LockKeys(item.Body);
@@ -313,8 +312,7 @@ namespace U8Co
             Dictionary<string, object> body = item.Body;
             if (path == Requests.GlRoot + "create")
             {
-                Dictionary<string, object> head = Requests.Field(body, "head") as Dictionary<string, object>;
-                return new string[] { "new:gl:" + Requests.KeyPart(Requests.Field(head, "sign")) };
+                return new string[] { GlLocks.New };
             }
             // 记账：全局 "gl:post" 加每张凭证的键（GlPostParse.LockKeys）。取消记账同一把 "gl:post"，
             // 带了 vouchers 时再加这些凭证的键（不带时范围在事务里才读到，靠 SQL 锁）。
@@ -322,17 +320,17 @@ namespace U8Co
             {
                 return GlPostParse.LockKeys(body, GlYear(item));
             }
-            // 红字冲销：原凭证的键、新凭证编号 "new:gl:<类别>" 和 "gl:post"（GlReverseReq.LockKeys）。
+            // 红字冲销：原凭证的键、新凭证编号 "new:gl" 和 "gl:post"（GlReverseReq.LockKeys）。
             if (path == GlReverseReq.Path)
             {
                 return GlReverseReq.LockKeys(body, GlYear(item));
             }
-            // 复制凭证：源凭证的键和新凭证编号 "new:gl:<目标类别>"（GlCopyReq.LockKeys）。
+            // 复制凭证：源凭证的键和新凭证编号 "new:gl"（GlCopyReq.LockKeys）。
             if (path == GlCopyReq.Path)
             {
                 return GlCopyReq.LockKeys(body, GlYear(item));
             }
-            // 凭证整理："gl:compact:<年度>-<期间>"、"gl:post"、"period:gl"、"gl:transfer:<年度>-<期间>"、"new:gl:<类别>"（GlCompactReq.LockKeys）。
+            // 凭证整理："gl:compact:<年度>-<期间>"、"gl:post"、"period:gl"、"gl:transfer:<年度>-<期间>"、"new:gl"（GlCompactReq.LockKeys）。
             if (path == GlCompactReq.Path)
             {
                 return GlCompactReq.LockKeys(body, GlYear(item));
@@ -340,7 +338,7 @@ namespace U8Co
             return OneVoucherKeys(item, path, body);
         }
 
-        // 单张凭证："gl:<年度>:<期间>:<类别>:<号>"。作废、取消作废、审核、取消审核、签字、取消签字、删除经 U8 应用服务时
+        // 单张凭证：GlLocks.Voucher。作废、取消作废、审核、取消审核、签字、取消签字、删除经 U8 应用服务时
         // （GlOpsSvc）检查后先放了 SQL 锁，另锁结账 "period:gl"、记账 / 取消记账 "gl:post"、本期整理 "gl:compact:<年度>-<期间>"；
         // 预演走 SQL 路径（GlOps.Run），只锁这张凭证，与迁移前一致。
         static string[] OneVoucherKeys(WorkItem item, string path, Dictionary<string, object> body)
@@ -350,8 +348,7 @@ namespace U8Co
                 return None;
             }
             string period = Requests.KeyPart(Requests.Field(body, "period"));
-            string one = "gl:" + GlYear(item) + ":" + period + ":" + Requests.KeyPart(Requests.Field(body, "sign"))
-                + ":" + Requests.KeyPart(Requests.Field(body, "no"));
+            string one = GlLocks.Voucher(GlYear(item), Requests.Field(body, "period"), Requests.Field(body, "sign"), Requests.Field(body, "no"));
             if (!GlOps.Known(path.Substring(Requests.GlRoot.Length)) || !GlStateConfig.ViaService || item.DryRun)
             {
                 return new string[] { one };

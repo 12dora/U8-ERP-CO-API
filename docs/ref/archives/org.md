@@ -7,7 +7,7 @@ archives: department, person, operator, role
 
 本页的档案共用 [档案通用操作](overview.md) 的路由和规则。部门、人员经 U8 EAI 写入；U8 操作员和角色只读，只列本账套有授权的。
 
-人员档案另有两条专用写入路由：设置或取消业务员、对应操作员。它们默认不随 `archives/update` 放行，只读账套上一律 403 `account_read_only`、不接受只读例外，见 [写入策略](overview.md#write-policy)。
+人员档案另有两条专用写入路由：设置或取消业务员、对应操作员。它们默认不随 `archives/update` 放行，只读账套上 403 `account_read_only`；业务员可用只读例外的 `open` 开放，对应操作员不能开放，见 [写入策略](overview.md#write-policy)。
 
 ## 读取与列表 {#read}
 

@@ -45,7 +45,7 @@ namespace U8Co
             Bad("compact order", delegate { GlCompactReq.Parse(Month(2026, 9, "voucher"), 2026); });
             Bad("compact year", delegate { GlCompactReq.Parse(Month(2025, 9, null), 2026); });
             string keys = string.Join("|", GlCompactReq.LockKeys(Month(null, 9, null), "2026"));
-            Expect("compact keys", keys == "gl:compact:2026-9|gl:post|period:gl|gl:transfer:2026-9|new:gl:转|new:gl:记|new:gl:收|new:gl:付");
+            Expect("compact keys", keys == "gl:compact:2026-9|gl:post|period:gl|gl:transfer:2026-9|new:gl");
         }
 
         static GlCompactSign Sign(int seq, int b, int count, int moved, int max)

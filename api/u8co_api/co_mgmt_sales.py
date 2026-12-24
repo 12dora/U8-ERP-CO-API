@@ -27,12 +27,11 @@ from u8co_api.co_mgmt_core import (
     masked_union,
     mdec,
     ratio,
-    rejected_field,
     report_failures,
     run_mgmt,
     serve,
 )
-from u8co_api.co_mgmt_sales_ic import ic_params, ic_totals_of, mark_rows, plan_partners
+from u8co_api.co_mgmt_sales_ic import ic_params, ic_refused, ic_totals_of, mark_rows, plan_partners
 from u8co_api.co_models_mgmt_reports import MgmtSalesIn
 
 SALES_PATH = MGMT_BRIDGE + "sales"
@@ -71,21 +70,17 @@ def sales_params(body: MgmtSalesIn, group_by: list[str] | None = None, top: int 
 
 
 def fetch_sales(run: MgmtRun, body: MgmtSalesIn, partners: dict[str, dict[str, str]]) -> tuple[dict, list[str]]:
-    """各账套的桥结果。带 ic_customers 的请求被旧桥拒绝（400 含未知字段）时，对这些账套去掉它重试一次，
+    """各账套的桥结果。带 ic_customers 的请求被旧桥拒绝时（见 ic_refused），对这些账套去掉它重试一次，
     该账套 ic_totals 为 null 并提醒先升级桥。"""
     params = sales_params(body)
     results = run_mgmt(
         run.request, body, SALES_PATH, lambda login: ic_params(params, partners.get(login.acc, {})), run.ok_accs
     )
-    old = [
-        acc
-        for acc, result in results.items()
-        if rejected_field(result) and "ic_customers" in ic_params(params, partners.get(acc, {}))
-    ]
+    old = [acc for acc, result in results.items() if ic_refused(result, ic_params(params, partners.get(acc, {})))]
     if not old:
         return results, []
     results.update(run_mgmt(run.request, body, SALES_PATH, lambda _login: dict(params), old))
-    return results, [f"账套 {acc} 的桥不认识 ic_customers（请先升级桥），ic_totals 不可用" for acc in old]
+    return results, [f"账套 {acc} 的桥版本过旧，不接受 ic_customers（请先升级桥），ic_totals 不可用" for acc in old]
 
 
 def compute_sales(run: MgmtRun, body: MgmtSalesIn, ic: bool = True) -> dict[str, Any]:
@@ -217,7 +212,7 @@ def _ic_rows(run: MgmtRun, body: MgmtSalesIn, bodies: dict[str, dict]) -> tuple[
     主查询只按客户分组且没有并入 others 的组时直接用；否则按客户补读一次（不分期间，取桥上限 500 组），
     避免内部客户被挤进 others 或被其他分组维度拆散后漏抵销。
     """
-    if list(body.group_by) == ["customer"] and not any(_has_others(found.get("others")) for found in bodies.values()):
+    if list(body.group_by) == ["customer"] and not any(has_others(found.get("others")) for found in bodies.values()):
         return {acc: (rows_of(found), found.get("others")) for acc, found in bodies.items()}, ""
     params = sales_params(body, ["customer"], _IC_TOP)
     extra: dict[str, FanResult] = run_mgmt(run.request, body, SALES_PATH, lambda _login: dict(params), bodies)
@@ -240,7 +235,7 @@ def _eliminate(acc: str, partners: dict[str, str], rows: list[dict], others: obj
         {"rule": "ic_sales", "seller": acc, "buyer": partners[code], "customer": code, "_sums": found}
         for code, found in sums.items()
     ]
-    hidden = _has_others(others)
+    hidden = has_others(others)
     missing = [
         f"账套 {acc} 的内部客户 {code}（代表账套 {company}）不在列出的组里，可能并在 others 中，合并数没有出具"
         for code, company in partners.items()
@@ -249,8 +244,9 @@ def _eliminate(acc: str, partners: dict[str, str], rows: list[dict], others: obj
     return elims, missing
 
 
-def _has_others(others: object) -> bool:
-    return isinstance(others, dict) and any(sums_of(others).values())
+def has_others(others: object) -> bool:
+    """top 之外是否还有组：桥只在有时给 others 对象。各组金额可能正负相抵为零，不按金额判断。"""
+    return isinstance(others, dict)
 
 
 def _public(item: dict) -> dict[str, Any]:

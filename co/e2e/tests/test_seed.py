@@ -277,7 +277,7 @@ class EmitTest(SeedCase):
         written = json.loads(self.target.read_text(encoding="utf-8"))
         example = support.sample_testdata()
         # ato.* 由造数步骤 ato（steps_docs_ato）写，不在这一步（test_seed_ato 核对）。
-        self.assertEqual(set(written), set(example) - {"ato"})
+        self.assertEqual(set(written), set(example) - {"ato", "readonly_exceptions"})
         for kind, node in example["archives"].items():
             self.assertEqual(set(written["archives"][kind]), set(node))
         self.assertEqual(set(written["stock"]), set(example["stock"]))
@@ -293,6 +293,11 @@ class EmitTest(SeedCase):
         written = json.loads(self.target.read_text(encoding="utf-8"))
         self.assertEqual(written["gl"]["bank_account"], "100201")
         self.assertEqual(written["gl"]["expense_account"], data.GL["expense_account"])
+
+    def test_domestic_bank_ranks_before_the_usual_prefix(self) -> None:
+        order = emit._BANK_SQL.split(" ORDER BY ")[1]
+        self.assertTrue(order.startswith("CASE WHEN ISNULL(cexch_name, N'') = N'' THEN 0 ELSE 1 END, "))
+        self.assertIn("N'1002%'", order)
 
     def test_lane_bank_account_is_kept_when_the_chart_has_none(self) -> None:
         self.target.write_text(json.dumps({"gl": {"bank_account": "100200"}}), encoding="utf-8")

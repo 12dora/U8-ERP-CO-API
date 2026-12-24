@@ -99,7 +99,7 @@ namespace U8Co
             {
                 input["head"] = heads[0];
             }
-            input["lines"] = Rows.FromDom(doms[1], 200);
+            input["lines"] = Rows.FromDom(doms[1], LineCap.Max);
             input["merge_details"] = QmMergeDom.Rows(doms[2]);
             DryRun.Set("input", input);
         }

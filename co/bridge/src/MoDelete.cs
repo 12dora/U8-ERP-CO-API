@@ -45,7 +45,7 @@ namespace U8Co
             PermContext perm = PermCheck.Of(ctx);
             PermRule rule = PermRegistry.ForKey(DeleteRule);
             PermCheck.RequireRule(perm, rule);
-            List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, RowsSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(ctx.Conn, RowsSql, new object[] { id });
             if (rows.Count == 0)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");

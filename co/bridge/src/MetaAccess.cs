@@ -39,7 +39,7 @@ namespace U8Co
             return Allowed(key, head, head ? HeadKeys : LineKeys, !head);
         }
 
-        // 销售发票参照发货单（蓝字）：表头另收 chdefineN，表体另收 isum、cbdefineN，不带自由项。
+        // 销售发票参照发货单（蓝字）：表头另收 chdefineN、iexchrate，表体另收 isum、cbdefineN，不带自由项。
         internal static bool MetaInvoice(string key, bool head)
         {
             return Allowed(key, head, head ? InvBlueHeadKeys : InvBlueLineKeys, false);

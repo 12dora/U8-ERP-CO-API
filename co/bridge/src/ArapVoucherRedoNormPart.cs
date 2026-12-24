@@ -83,10 +83,16 @@ namespace U8Co
         }
 
         // 一行记进它那一侧（借方 0、贷方 1）当前那张单据，返回单据下标；凑满这张就换下一张。支持蓝字（正）与红字（负）。
+        // 符号与该侧当前单据相反、或该侧已凑满的行是换了方向的对方分录（ArapVoucherOpposite），取负记进另一侧。
         static int Step(int[] at, decimal[] sum, RedoRow row, List<decimal> totals)
         {
             int side = row.Debit != 0 ? 0 : 1;
             decimal amount = side == 0 ? row.Debit : row.Credit;
+            if (at[side] >= totals.Count || !SameSign(amount, totals[at[side]]))
+            {
+                side = 1 - side;
+                amount = -amount;
+            }
             int bill = at[side];
             if (bill >= totals.Count || !SameSign(amount, totals[bill]))
             {

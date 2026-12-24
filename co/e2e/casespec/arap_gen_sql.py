@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+from co.e2e import subjects
 from co.e2e.casespec.pu_gen_sql import arr_src_sql, pinv_src_sql, qmin_src_sql
 from co.e2e.casespec.doc_list_sql import ar_list_sql, list_samples, so_list_sql, stock_pair_sql
 from co.e2e.casespec.arap_gen_readback_sql import core_read_samples
@@ -9,10 +11,7 @@ from co.e2e.casespec.arap_gen_readback_sql import core_read_samples
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
 _YEAR = "k.iyear = (SELECT MAX(x.iyear) FROM dbo.code AS x)"
 _PLAIN = "k.bdept = 0 AND k.bperson = 0 AND k.bcus = 0 AND k.bsup = 0 AND k.bitem = 0"
-# 没有历史手工单据时（新建的空账套）退回科目表：受控科目前缀，应收/应付单表体科目按前缀依次找不带辅助核算的末级科目。
-# 与造数 seed/steps_docs_arap 的取法一致。
-_CTL_PREFIX = {"AR": "1122", "AP": "2202"}
-_BILL_PREFIXES = {"AR": ("6001", "6051", "6301", "2241"), "AP": ("6401", "1403", "6602", "2241")}
+# 没有历史手工单据时（新建的空账套）按 subjects 的规则从科目表取，与造数 seed/steps_docs_arap 一致。
 
 
 def _top_km(col: str, frm: str, where: str) -> str:
@@ -45,10 +44,8 @@ def _first(primary: str, fallback: str, alias: str) -> str:
 
 
 def _bill_fallback(flag: str) -> str:
-    prefixes = _BILL_PREFIXES[flag]
-    likes = " OR ".join(f"k.ccode LIKE N'{p}%'" for p in prefixes)
-    rank = " ".join(f"WHEN k.ccode LIKE N'{p}%' THEN {n}" for n, p in enumerate(prefixes))
-    return _code_km(f"{_PLAIN} AND k.bbank = 0 AND ({likes})", f"CASE {rank} ELSE {len(prefixes)} END, k.ccode")
+    role = subjects.BILL_COUNTER[flag]
+    return _code_km(f"{_PLAIN} AND {role.filter('k')}", role.order("k"))
 
 
 def _cb_where(flag: str, vouch: str) -> str:
@@ -75,21 +72,18 @@ def _refs(flag: str, vouch: str, aux: str, bill: str) -> str:
     # 受控科目、银行科目、结算方式、应收/应付单表体科目，各取测试账套手工单据里最常用的一个；
     # 账套里还没有这类单据时按科目表、结算方式档案取（新建的空账套）。
     cb = _cb_where(flag, vouch)
-    rmb = " AND h.cexch_name = N'人民币'"
+    local = " AND h.cexch_name = " + HOME_SQL
     body = "  FROM dbo.Ap_CloseBills AS b\n  JOIN dbo.Ap_CloseBill AS h ON h.iID = b.iID\n"
     head = "  FROM dbo.Ap_CloseBill AS h\n"
     vouchs = "  FROM dbo.Ap_Vouchs AS b\n  JOIN dbo.Ap_Vouch AS h ON h.cLink = b.cLink\n"
     bill_where = f"h.cFlag = N'{flag}' AND h.cVouchType = N'{bill}' AND {_PLAIN}"
-    # 退路先取本系统受控（cother = AR / AP，同桥 ArapCoRefs）的科目；都不受控时照旧取前缀下第一个，
-    # 由用例第一步（arap_ctl）记 N/A。
-    ctl_fb = _code_km(
-        f"k.{aux} = 1 AND k.ccode LIKE N'{_CTL_PREFIX[flag]}%'",
-        f"CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(k.cother, N'')))) = N'{flag}' THEN 0 ELSE 1 END, k.ccode",
-    )
-    bank_fb = _code_km(f"k.bbank = 1 AND {_PLAIN}", "CASE WHEN k.ccode LIKE N'1002%' THEN 0 ELSE 1 END, k.ccode")
+    # 账套没有本系统受控（cother = AR / AP）的科目时照样取一个带往来辅助的，由用例第一步（arap_ctl）记 N/A。
+    ctl = subjects.CONTROL[flag]
+    ctl_fb = _code_km(ctl.filter("k"), ctl.order("k"))
+    bank_fb = _code_km(f"{subjects.BANK.filter('k')} AND {_PLAIN}", subjects.BANK.order("k"))
     return (
-        _first(_top_km("b.cKm", body, f"{cb}{rmb} AND b.iType = 0 AND k.{aux} = 1"), ctl_fb, "ctl")
-        + _first(_top_km("h.cCode", head, f"{cb}{rmb} AND k.bbank = 1"), bank_fb, "bank")
+        _first(_top_km("b.cKm", body, f"{cb}{local} AND b.iType = 0 AND k.{aux} = 1"), ctl_fb, "ctl")
+        + _first(_top_km("h.cCode", head, f"{cb}{local} AND k.bbank = 1"), bank_fb, "bank")
         + _settle(cb)
         + _first(_top_km("b.cCode", vouchs, bill_where), _bill_fallback(flag), "bill")
     )
@@ -141,7 +135,7 @@ def ap_master_sql() -> str:
 
 def arap_ctl_sql(flag: str, year: int) -> str:
     # 登录年度科目表里本系统受控（cother = AR / AP）的末级科目个数。0 表示账套没有使用应收 / 应付款管理。
-    if flag not in _CTL_PREFIX:
+    if flag not in subjects.CONTROL:
         raise ValueError("flag 只能是 AR 或 AP")
     if type(year) is not int or not 1000 <= year <= 9999:
         raise ValueError("年度不对")
@@ -344,5 +338,5 @@ def core_samples() -> list[tuple[str, str]]:
     rows.extend(("core-" + lead.replace("_", "-"), sql()) for lead, _names, _flags, sql in CORE_PACKS)
     rows.extend(list_samples())
     rows.extend(core_read_samples())
-    rows.extend(("core-arap-ctl-" + flag.lower(), arap_ctl_sql(flag, 2026)) for flag in _CTL_PREFIX)
+    rows.extend(("core-arap-ctl-" + flag.lower(), arap_ctl_sql(flag, 2026)) for flag in subjects.CONTROL)
     return rows

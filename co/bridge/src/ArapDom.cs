@@ -26,6 +26,10 @@ namespace U8Co
                 Put(dom, row, schema, "iRAmount", ArapReq.Money(input.Sum));
                 Put(dom, row, schema, "iRAmount_f", ArapReq.Money(input.SumF));
                 Put(dom, row, schema, "cOperator", operatorName ?? "");
+                if (input.PreviewCode.Length > 0)
+                {
+                    Put(dom, row, schema, "cVouchID", input.PreviewCode);
+                }
                 if (!spec.Close)
                 {
                     // 应收单借方（bd_c=True），应付单贷方；表体取反。

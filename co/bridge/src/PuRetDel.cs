@@ -73,7 +73,7 @@ namespace U8Co
         // 每行：iCorId 有值按到货单来源核对（到货拒收单按拒收核对，只认 iCorId），否则有 iPOsID 按订单来源核对；数量取绝对值。
         static List<RetKey> DeleteKeys(object conn, VoucherKind kind, int id)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
             List<RetKey> keys = new List<RetKey>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

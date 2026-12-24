@@ -111,7 +111,7 @@ namespace U8Co
             Tag(sb, "document_id", line.DocNo);
             Tag(sb, "document_date", line.DocDate);
             Tag(sb, "currency", line.Currency);
-            // 数量只有红字冲销（GlReverse）会是负数（与金额同号，单价仍为正）；新增、修改的数量都大于 0。
+            // 数量与金额同号（红字分录两者都是负数），单价仍为正。
             Tag(sb, "unit_price", line.Qty != 0 ? Dec(decimal.Round(amount / line.Qty, 6, MidpointRounding.AwayFromZero)) : "");
             sb.Append("<exchange_rate1/>");
             Tag(sb, "exchange_rate2", line.Rate > 0 ? Dec(line.Rate) : "");

@@ -25,13 +25,15 @@ namespace U8Co
         static void ApplyUpdate(WorkContext ctx, object[] doms, int id, Dictionary<string, string> headFields, List<PuOp> ops)
         {
             object headRow = OnlyRow(doms[0]);
+            // 只改币种不重算原有行，原币种也须按乘法折算。
+            CurrencyCalc.RequireMultiply(ctx.Conn, DomRows.Get(headRow, "cexch_name"));
             ApplyHead(doms[0], headRow, headFields);
             StampEdit(ctx, doms[0], headRow);
             PuDraft draft = new PuDraft();
             draft.Conn = ctx.Conn;
-            draft.Tax = TaxOf(headRow, headFields);
+            draft.Tax = TaxOf(ctx, headRow, headFields);
             draft.Arrive = ArriveOf(headRow, headFields);
-            draft.Exch = ExchOf(headRow, headFields);
+            draft.Fx = FxOf(ctx.Conn, headRow, headFields);
             draft.FlatChanged = PuFields.Contains(headFields, "nflat");
             // 已有订单上新增的行先跟订单表头已存的税率；表头税率为空（且请求没给）才取存货档案税率。
             draft.InvTax = !PuFields.Has(headFields, "itaxrate") && Clean(DomRows.Get(headRow, "itaxrate")).Length == 0;
@@ -132,7 +134,7 @@ namespace U8Co
                     ClearUnit(paint.Dom, paint.Row, paint.Schema);
                 }
             }
-            PuCalc.Apply(calc, draft.Exch);
+            PuCalc.Apply(calc, draft.Fx);
             WriteRow(paint.Dom, paint.Row, calc, paint.Schema);
             DomRows.Set(paint.Dom, paint.Row, "editprop", paint.Prop, paint.Schema);
         }
@@ -264,6 +266,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "不能删除全部明细");
             }
+            LineCap.RequireMerged(rows.Count - deletes + adds, rows.Count, LineCap.Max);
         }
 
         // 空的存货或辅计量当作没传，避免被当成修改或必填失败。

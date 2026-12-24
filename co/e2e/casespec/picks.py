@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e import account_values
 from co.e2e.casespec.assertutil import sql_cells
 from co.e2e.casespec.catalog import build_cases
 from co.e2e.casespec.env import Env
@@ -190,9 +191,17 @@ def _fill_loads(env: Env, bag: dict[str, str], wanted: set[str] | None) -> None:
             _put_id(bag, key, _cells(env, newest_sql(table, col, where), bag, (key,)))
 
 
+def _fill_account(env: Env, bag: dict[str, str]) -> None:
+    # 本位币、外币、缺省税率每次运行读一次，用例正文和挑单从 bag 取。
+    cells = _cells(env, account_values.read_sql(), bag, account_values.KEYS)
+    if cells:
+        bag.update(account_values.parse(cells[0]))
+
+
 def fill_bag(env: Env, names: tuple[str, ...] | None) -> dict[str, str]:
     wanted = need_keys(names)
     bag: dict[str, str] = {}
+    _fill_account(env, bag)
     _fill_named(env, bag, wanted, _id_queries(), _put_id)
     _fill_named(env, bag, wanted, _text_queries(), _put_text)
     _fill_qm(env, bag, wanted)

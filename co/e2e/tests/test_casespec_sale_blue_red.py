@@ -227,6 +227,21 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(status, "FAIL")
         self.assertIn("isaleoutid", detail)
 
+    def test_no_bank_anywhere_is_noted_not_failed(self) -> None:
+        sql = _sql()
+        sql.answers[1] = (sql.answers[1][0], ["ROW:91|XS1|XS1||3.0000\n"])
+        sql.answers[2] = (sql.answers[2][0], ["ROW:\n"])
+        status, detail = _run(_client(), sql)
+        self.assertEqual(status, "PASS", detail)
+        self.assertIn("开户银行核对不适用", detail)
+
+    def test_invoice_bank_without_source_bank_fails(self) -> None:
+        sql = _sql()
+        sql.answers[2] = (sql.answers[2][0], ["ROW:\n"])
+        status, detail = _run(_client(), sql)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("cBCode", detail)
+
     def test_missing_pick_is_na(self) -> None:
         client = _client()
         status, detail = _run(client, _Sql([("AS v\nFROM dbo.Warehouse AS w", [""])]))

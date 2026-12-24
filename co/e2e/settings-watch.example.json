@@ -20,6 +20,10 @@
     "sale-red-out"
   ],
   "kuma_push_url": "https://kuma.example.com/api/push/<推送令牌>",
+  "perm_check": {
+    "api_url": "https://u8co.example.com",
+    "token_file": "~/.config/u8co/watch/api-token"
+  },
   "watchdog_min": 120,
   "estimate_min": 90
 }

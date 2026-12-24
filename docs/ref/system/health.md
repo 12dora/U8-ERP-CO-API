@@ -42,7 +42,7 @@ API 返回 `ok`、`version`，以及桥报告了的下列字段；桥未报告�
 | `license_packs` | 只在 `leases` 时有内容（`tasklog` 时为 `{}`），形如 `{"XX":{"used":3,"limit":10,"modules":["PU","SA","ST"]}}`：包码、占点的租约数、总数（桥不知道时省略）和包内模块，最多 32 个包、每包 16 个模块 |
 | `write_policy` | 写入策略状态，见 [写入](../../guide/writes.md#policy)。没配策略文件时 `{"state":"off"}`；配了时 `{"state","version","loaded_at","freeze":{"global","accounts"},"window_open"}`，策略里有跨月检查时另有 `same_month`：`{"hash","rules"}`，`hash` 是 `sameMonth` 段规范 JSON（键排序、无空白）的 SHA-256 十六进制，桥与 API 对同一份文件相同，`rules` 是各行 `{acc,type,op,mode}`。`state` 为 `ok`、`invalid`（新内容无效，仍按上一份有效策略判定）、`missing`（没有可用策略，写入全拒）；`version`、`loaded_at`（UTC）是当前有效策略的，没有时为 null；`window_open` 是此刻能否写入（已计入 `denyDates`）。不影响健康检查的状态码 |
 | `read_only_accounts` | 桥的只读账套，这些账套的写路由一律 403 `account_read_only` |
-| `read_only_exceptions` | 桥的只读例外（`readOnlyExceptions`）的非机密摘要：账套、`operators` 或 `callers`、`type`（`archives`、`vouchers`、`workflow`、`arap`）、`op`，按类型另有 `archives`、`voucher`。命中的写入穿过只读闸门，见 [只读账套](../../guide/writes.md#read-only)。没配或旧版桥不报则省略 |
+| `read_only_exceptions` | 桥的只读例外（`readOnlyExceptions`）的非机密摘要，每项同配置：账套、`operators` 或 `callers`，以及 `open`（操作编号列表）；旧写法的项列 `type`、`op`，另有 `archives` 或 `voucher`。命中的写入穿过只读闸门，见 [只读账套](../../guide/writes.md#read-only)。没配或旧版桥不报则省略 |
 | `replicated_writes` | 默认关闭的写入的总开关（桥的 `enableReplicatedWrites`，缺省 `false`），见 [写入](../../guide/writes.md#enable-writes) |
 | `wedged_logins` | 「登录状态不是 0」自愈状态：`active` 有操作员此刻判为卡住；`count_24h` 近 24 小时判为卡住的次数；`last_at` 最近一次（UTC）；`recycles_24h` 换写线程次数；`restarts_24h` 因此请求重启进程的次数。不含操作员 |
 | `compat`、`compat_changes`、`compat_checked_at` | U8 兼容性自检摘要，见 [兼容性自检](compat.md)。`compat` 为 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 是与基线不同的条目总数；`compat_checked_at` 是最近一次服务器侧探测完成的时间（UTC）。只是告警，不影响状态码；不含账套信息 |

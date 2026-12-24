@@ -24,7 +24,7 @@ def template_sql() -> str:
         "class": data.INV_CLASS,
         "unit": data.UNIT,
         "group": data.UNIT_GROUP,
-        "tax": str(int(data.TAX_RATE)),
+        "tax": str(data.TAX_RATE),
     }
     for key, value in values.items():
         if data.SAFE_CODE.fullmatch(value) is None:

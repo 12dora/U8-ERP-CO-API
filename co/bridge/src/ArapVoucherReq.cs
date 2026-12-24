@@ -30,6 +30,8 @@ namespace U8Co
         public CashItemMap CashItems = new CashItemMap();
         // 销售发票收入科目改写（发票表体 AutoID → 科目编码，ArapVoucherIncome）；没给是空表。
         public Dictionary<int, string> Income = new Dictionary<int, string>();
+        // 对方分录换到借贷另一方、金额取负的科目（ArapVoucherOpposite）；没给是 null。
+        public OppositeSet Opposite;
         // 销售发票按行摘要（发票表体 AutoID → 摘要，ArapVoucherLineDigest）；没给是空表。
         public Dictionary<int, string> LineDigests = new Dictionary<int, string>();
         // 预演时先在同一事务里对未应收（应付）审核的发票做审核登记（ArapVoucherPreAudit），只能和 dry_run 一起用。
@@ -40,6 +42,9 @@ namespace U8Co
         public List<int> Simulated = new List<int>();
         // 凭证重做（arap/voucher/redo）：被重做凭证的外部业务号；往来明细 cPZid 是它的单据照常读（其余已制单的仍拒绝）。制单为空串。
         public string Redo = "";
+
+        // 给了只有桥自己拼分录才认的改写（U8 制单引擎不认），不走引擎。
+        public bool BridgeOnly { get { return Income.Count > 0 || Opposite != null; } }
 
         // 同一请求、另一个摘要（凭证重做按发票各自沿用现在的摘要，ArapVoucherRedoKeep）。其余字段共用。
         public VoucherAsk WithDigest(string digest)
@@ -53,11 +58,13 @@ namespace U8Co
     // arap/voucher/delete 的请求：按凭证的外部业务号（Ar_Detail / Ap_Detail.cPZid = GL_accvouch.coutno_id）取消制单。
     // 可选 type（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）：要求凭证只由该类发票原始行生成并返回 sources。
     // 可选 with_arap_unverify（须同时指定 type）：在同一事务里取消制单后对全部来源发票执行应收 / 应付弃审。
+    // 可选 ids（同制单的 ids，可以混合类型）：要求凭证恰好由这些单据生成（ArapVoucherDropSet）并返回 sources，不能和 with_arap_unverify 一起用。
     internal sealed class VoucherDropAsk
     {
         public string Flag;
         public string PzId;
         public string Kind = "";
+        public List<VoucherDocRef> Refs = new List<VoucherDocRef>();
         public bool WithUnverify;
     }
 
@@ -65,9 +72,10 @@ namespace U8Co
     // 制单：flag、type（sale_invoice / purchase_invoice / ar_receipt / ap_payment / ar_bill / ap_bill，另有退款单
     // ar_refund / ap_refund，须与 flag 同侧）、
     // id（单据主键），可选 sign、voucher_date、digest、cash_items（ArapCashItems）、income_accounts（ArapVoucherIncome，只收销售发票）、
+    // opposite_accounts（ArapVoucherOpposite，只收发票和应收应付单）、
     // line_digests（ArapVoucherLineDigest，只收销售发票）、
     // with_arap_verify（ArapVoucherPreAudit，只收发票，只能和 dry_run 一起用）。请求里的 date 是登录日期（公共字段），制单日期另用 voucher_date。
-    // 合并制单：ids = [{type, id}, …] 代替 id（两者只能给一个），2 到 20 张、type 都与顶层 type 相同、不重复。
+    // 合并制单：ids = [{type, id}, …] 代替 id（两者只能给一个），2 到 20 张、同侧（可混合类型）、顶层 type 须在其中、不重复。
     internal static class ArapVoucherReq
     {
         public const string Action = "arap_voucher";
@@ -75,16 +83,8 @@ namespace U8Co
         public const int DigestMax = 120;
         public const int MergeMax = 20;
         public const string UseEngineField = "use_engine";
-        static readonly string[] AskKeys = new string[] { "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
-            ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field, UseEngineField };
-        static readonly string[] DropKeys = new string[] { "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField };
         internal static readonly string[] DropKinds = ArapAuditSpec.Kinds;
         static readonly Regex PzId = new Regex("^(AR|AP)[0-9]{1,20}\\z", RegexOptions.CultureInvariant);
-
-        internal static string[] Fields(bool drop)
-        {
-            return (string[])(drop ? DropKeys : AskKeys).Clone();
-        }
 
         // 能制单的单据类型，应收、应付各一组；待制单清单 reports/arap_pending_vouchers 取同一份名单。
         internal static readonly string[] ArKinds = new string[] { "sale_invoice", "ar_receipt", "ar_bill", "ar_refund" };
@@ -129,6 +129,7 @@ namespace U8Co
             ask.No = no == null ? 0 : GlReq.IntIn(no, "no", 1, short.MaxValue);
             ask.CashItems = ArapCashItems.Parse(Requests.Field(body, "cash_items"));
             ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), ask.Kind, ask.Refs);
+            ask.Opposite = ArapVoucherOpposite.Parse(Requests.Field(body, ArapVoucherOpposite.Field), ask.Refs);
             ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), ask.Kind, ask.Refs);
             ask.WithVerify = ArapVoucherPreAudit.Parse(Requests.Field(body, ArapVoucherPreAudit.Field), ask.Kind, ask.Refs);
             ask.UseEngine = ParseUseEngine(Requests.Field(body, UseEngineField), ask);
@@ -150,14 +151,14 @@ namespace U8Co
             {
                 throw Bad("use_engine 不能和 with_arap_verify 一起用", UseEngineField);
             }
-            if (on && ask.Income.Count > 0)
+            if (on && ask.BridgeOnly)
             {
-                throw Bad("use_engine 不能和 income_accounts 一起用", UseEngineField);
+                throw Bad("use_engine 不能和 income_accounts、opposite_accounts 一起用", UseEngineField);
             }
             return on;
         }
 
-        // ids 是否混合了多种单据类型（用于拒绝跨表主键冲突的 income_accounts / line_digests）。
+        // ids 是否混合了多种单据类型（不同单据表的行主键可能相同，income_accounts / line_digests 据此限制）。
         internal static bool MixedKinds(List<VoucherDocRef> refs)
         {
             if (refs == null || refs.Count < 2)
@@ -193,15 +194,7 @@ namespace U8Co
             {
                 throw Bad("id 与 ids 只能给一个（一张单据用 id，合并制单用 ids）", "ids");
             }
-            if (topKind != null)
-            {
-                CheckKind(topKind, ask.Flag, "type");
-            }
-            ask.Refs = Refs(ids, ask.Flag);
-            if (topKind != null && !HasKind(ask.Refs, topKind))
-            {
-                throw Bad("合并制单的顶层 type 须出现在 ids 中", "type");
-            }
+            ask.Refs = MergedRefs(ids, topKind, ask.Flag);
             ask.Kind = topKind ?? ask.Refs[0].Kind;
             foreach (VoucherDocRef one in ask.Refs)
             {
@@ -210,7 +203,22 @@ namespace U8Co
             ask.Merge = true;
         }
 
-        static bool HasKind(List<VoucherDocRef> refs, string kind)
+        // ids 的单据引用；顶层 type 给了就须与 flag 同侧且出现在 ids 中（制单、取消制单共用）。
+        static List<VoucherDocRef> MergedRefs(object ids, string topKind, string flag)
+        {
+            if (topKind != null)
+            {
+                CheckKind(topKind, flag, "type");
+            }
+            List<VoucherDocRef> refs = Refs(ids, flag);
+            if (topKind != null && !HasKind(refs, topKind))
+            {
+                throw Bad("合并制单的顶层 type 须出现在 ids 中", "type");
+            }
+            return refs;
+        }
+
+        internal static bool HasKind(List<VoucherDocRef> refs, string kind)
         {
             foreach (VoucherDocRef one in refs)
             {
@@ -239,9 +247,32 @@ namespace U8Co
         public static VoucherDropAsk ParseDrop(Dictionary<string, object> body)
         {
             VoucherDropAsk ask = ParseDropTarget(body);
+            object ids = Requests.Field(body, "ids");
+            if (ids != null)
+            {
+                string topKind = DropTopKind(body);
+                ask.Refs = MergedRefs(ids, topKind, ask.Flag);
+                ask.Kind = topKind ?? ask.Refs[0].Kind;
+                if (DropWithUnverify(Requests.Field(body, ArapVoucherDrop.WithUnverifyField), ask.Kind))
+                {
+                    throw Bad("with_arap_unverify 不能和 ids 一起用", ArapVoucherDrop.WithUnverifyField);
+                }
+                return ask;
+            }
             ask.Kind = DropKind(Requests.Field(body, "type"), ask.Flag);
             ask.WithUnverify = DropWithUnverify(Requests.Field(body, ArapVoucherDrop.WithUnverifyField), ask.Kind);
             return ask;
+        }
+
+        // 取消制单带 ids 时的顶层 type：省略或 null 为 null，给了必须是字符串。
+        static string DropTopKind(Dictionary<string, object> body)
+        {
+            object raw = Requests.Field(body, "type");
+            if (raw != null && !(raw is string))
+            {
+                throw Bad("type 必须是字符串", "type");
+            }
+            return raw as string;
         }
 
         // 只校验 flag 与 pz_id（取消制单、凭证重做共用）；type、with_arap_unverify 另校。
@@ -300,7 +331,7 @@ namespace U8Co
             return on;
         }
 
-        // 制单：单据键 "<type>:<id>"、同类别凭证编号 "new:gl:<类别>"（与总账新增同一个键；没给 sign 时收、付、转都锁）、
+        // 制单：单据键 "<type>:<id>"、新凭证编号 "new:gl"（GlLocks.New，与总账新增同一个键）、
         // "arap:voucher:<AR|AP>"。取消制单：凭证和单据入队前查不到，只锁 "arap:voucher:<AR|AP>"。请求体不合法时（登录前已 400）返回空。
         public static string[] LockKeys(Dictionary<string, object> body, bool drop)
         {
@@ -316,11 +347,7 @@ namespace U8Co
                 {
                     keys.Add(one.Kind + ":" + one.Id.ToString(CultureInfo.InvariantCulture));
                 }
-                string[] signs = ask.Sign.Length > 0 ? new string[] { ask.Sign } : ArapVoucherRule.Signs;
-                foreach (string sign in signs)
-                {
-                    keys.Add("new:gl:" + sign);
-                }
+                keys.Add(GlLocks.New);
                 keys.Add("arap:voucher:" + ask.Flag);
                 return keys.ToArray();
             }

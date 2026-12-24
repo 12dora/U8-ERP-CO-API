@@ -76,7 +76,7 @@ def _body(run: _Run) -> tuple[str, str]:
         return "N/A", "账套里没有种子的客户、部门、业务员（只在有种子数据的账套跑）"
     km = run.cell(km_sql(run.env.today))
     if not km:
-        return "N/A", "科目表里找不到应收受控科目（1122 开头、带客户辅助的末级科目）"
+        return "N/A", "科目表里找不到带客户往来辅助核算的末级科目"
     docs = tuple(_receipt(run, km, amount) for amount in _AMOUNTS)
     codes = tuple(run.cell(code_sql(str(doc))) for doc in docs)
     if not all(codes):

@@ -5,12 +5,11 @@ using System.Globalization;
 namespace U8Co
 {
     // meta/fields 用哪张 U8 单据模板（VT）。与桥写单据时用的模板一致，且不建 COM：
-    // - fixed：桥写死的 ivtid（到货单、采购退货单 8169 见 PuArrDom / PuRetSave；采购发票专用 8163 见 PuInvBody；
-    //   无来源采购入库 27 见 StockDomPurIn；报检单、检验单 QmSpec.Vt）。该 VT 在本账套没有模板行时退到卡片缺省。
+    // - fixed：桥写死的模板号（质量单据，QmSpec.Vt）。该 VT 在本账套没有模板行时退到卡片缺省。
     // - com：桥写单据时经 COM 取缺省显示模板（销售类 getDefaltVTID 见 SoSave，采购订单、请购单 GetDefaultVTID 见
     //   PurchaseEditSave / PuAppSave）。这里改查 SQL：先操作员自选模板 Voucher_UserDefaultTemplate（UserName 先按操作员
     //   姓名、再按编码试，同 SoSave.Stamp 传给 getDefaltVTID 的取法；未经实测哪一种），再卡片缺省 vouchers.DEF_ID。
-    // - card：其余类型桥不设 ivtid（U8 组件按卡片缺省处理），直接取 vouchers.DEF_ID。
+    // - card：取卡片缺省 vouchers.DEF_ID；没有时用表里的 U8 出厂模板号（0 = 无）。桥自己写模板号的采购、库存单据用 Stamp 取。
     // 卡片号是 U8 的标准编号（vouchers.CardNumber），与账套无关。销售类用 Kinds 的 SaCard（销售发票按专用发票 07）。
     internal sealed class VtPick
     {
@@ -29,7 +28,7 @@ namespace U8Co
             + "WHERE CardNum=? AND UserName=? AND ISNULL(bPrint,0)=0";
         const string DefSql = "SELECT TOP 1 DEF_ID AS v FROM vouchers WHERE CardNumber=?";
 
-        // { 类型, 卡片号, 写死的 VT（0 = 无）, 取法 }。销售类的卡片号取 Kinds.SaCard，这里只写取法。
+        // { 类型, 卡片号, 模板号（fixed 为桥写死的，card 为出厂值；0 = 无）, 取法 }。销售类的卡片号取 Kinds.SaCard，这里只写取法。
         static readonly string[][] Table = new string[][]
         {
             new string[] { "sale_order", "", "0", Com },
@@ -44,28 +43,28 @@ namespace U8Co
             new string[] { SaleQuoteRead.KindName, "", "0", Com },
             new string[] { "purchase_order", "88", "0", Com },
             new string[] { "purchase_requisition", "27", "0", Com },
-            new string[] { "arrival", "26", "8169", Fixed },
-            new string[] { "purchase_return", "26", "8169", Fixed },
-            new string[] { "arrival_reject", "26", "8169", Fixed },
-            new string[] { "purchase_invoice", "25", "8163", Fixed },
+            new string[] { "arrival", "26", "8169", Card },
+            new string[] { "purchase_return", "26", "8169", Card },
+            new string[] { "arrival_reject", "26", "8169", Card },
+            new string[] { "purchase_invoice", "25", "8163", Card },
             // 采购结算单：卡片 99，本期只读，取卡片缺省。
             new string[] { PuSettleRead.KindName, "99", "0", Card },
-            new string[] { "purchase_in", "24", "27", Fixed },
-            new string[] { "other_in", "0301", "0", Card },
-            new string[] { "other_out", "0302", "0", Card },
-            new string[] { "sale_out", "0303", "0", Card },
-            new string[] { "transfer", "0304", "0", Card },
-            new string[] { "shape_change", "0305", "0", Card },
-            new string[] { "assembly", "0308", "0", Card },
-            new string[] { "disassembly", "0309", "0", Card },
-            new string[] { "stock_check", "0307", "0", Card },
-            new string[] { "transfer_request", "0324", "0", Card },
-            new string[] { MaterialApp.KindName, MaterialApp.Card, "0", Card },
-            // 货位调整单：卡片 0313（DEF_ID 113，与新增写的 VT_ID 一致）。
-            new string[] { "position_adjust", "0313", "0", Card },
+            new string[] { "purchase_in", "24", "27", Card },
+            new string[] { "other_in", "0301", "67", Card },
+            new string[] { "other_out", "0302", "85", Card },
+            new string[] { "sale_out", "0303", "87", Card },
+            new string[] { "transfer", "0304", "89", Card },
+            new string[] { "shape_change", "0305", "91", Card },
+            new string[] { "assembly", "0308", "31", Card },
+            new string[] { "disassembly", "0309", "33", Card },
+            new string[] { "stock_check", "0307", "29", Card },
+            new string[] { "transfer_request", "0324", "37", Card },
+            new string[] { MaterialApp.KindName, MaterialApp.Card, MaterialApp.VtId, Card },
+            // 货位调整单：卡片 0313。
+            new string[] { "position_adjust", "0313", "113", Card },
             new string[] { "stock_opening", "0319", "0", Card },
-            new string[] { "product_in", "0411", "0", Card },
-            new string[] { "material_out", "0412", "0", Card },
+            new string[] { "product_in", "0411", "63", Card },
+            new string[] { "material_out", "0412", "65", Card },
             // 出入库调整单只读：入库、出库调整同表，按入库调整单的卡片 0401 取缺省。
             new string[] { IaAdjustRead.KindName, "0401", "0", Card },
             new string[] { "production_order", "MO21", "0", Card },
@@ -84,7 +83,7 @@ namespace U8Co
             new string[] { "ar_refund", "AR49", "0", Card }
         };
 
-        // 纯查表：{ 卡片号, 写死的 VT, 取法 }；未登记的类型返回 null（该类型没有模板，字段只列名字）。
+        // 纯查表：{ 卡片号, 模板号, 取法 }；未登记的类型返回 null（该类型没有模板，字段只列名字）。
         internal static string[] Plan(VoucherKind kind)
         {
             QmSpec qm = QmSpec.Find(kind.Name);
@@ -134,19 +133,35 @@ namespace U8Co
             return pick;
         }
 
+        // 桥新增、生单时写到表头的模板号：同 meta/fields 的取法（写死的类型除外都是卡片缺省），取不到用出厂模板号。
+        internal static string Stamp(object conn, VoucherKind kind)
+        {
+            return Pick(conn, kind, null).VtId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        internal static string Stamp(object conn, string kindName)
+        {
+            return Stamp(conn, Kinds.Find(kindName));
+        }
+
         static List<KeyValuePair<int, string>> Candidates(object conn, string[] plan, string[] users)
         {
+            int user = plan[2] == Com ? UserDefaults(conn, plan[0], users) : 0;
+            return Order(plan, user, ParseVt(Rows.Scalar(conn, DefSql, new object[] { plan[0] })));
+        }
+
+        // 候选次序（纯函数）：写死的 → 操作员自选 → 卡片缺省 → 出厂模板。
+        internal static List<KeyValuePair<int, string>> Order(string[] plan, int user, int card)
+        {
             List<KeyValuePair<int, string>> list = new List<KeyValuePair<int, string>>();
-            int fixedVt = ParseVt(plan[1]);
-            if (fixedVt > 0)
+            int own = ParseVt(plan[1]);
+            if (plan[2] == Fixed)
             {
-                Add(list, fixedVt, "fixed");
+                Add(list, own, "fixed");
             }
-            if (plan[2] == Com)
-            {
-                Add(list, UserDefaults(conn, plan[0], users), "user_default");
-            }
-            Add(list, ParseVt(Rows.Scalar(conn, DefSql, new object[] { plan[0] })), "card_default");
+            Add(list, user, "user_default");
+            Add(list, card, "card_default");
+            Add(list, own, "fixed");
             return list;
         }
 

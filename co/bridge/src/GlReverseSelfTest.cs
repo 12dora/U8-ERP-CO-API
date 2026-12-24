@@ -57,7 +57,7 @@ namespace U8Co
         static void CheckKeys()
         {
             string[] keys = GlReverseReq.LockKeys(Body(), "2026");
-            Expect("keys", keys.Length == 3 && keys[0] == "gl:2026:12:转:9" && keys[1] == "new:gl:转" && keys[2] == "gl:post");
+            Expect("keys", keys.Length == 3 && keys[0] == "gl:2026:12:转:9" && keys[1] == GlLocks.New && keys[2] == "gl:post");
             Dictionary<string, object> body = Body();
             body["fiscal_year"] = 2025;
             Expect("keys year", GlReverseReq.LockKeys(body, "2026")[0] == "gl:2025:12:转:9");

@@ -54,7 +54,7 @@ class CoIaVoucherIn(CoAuth):
         None, description="per_bill（缺省）：一张单据一张凭证，最多 10 张；all：全部合成一张凭证，最多 100 张"
     )
     sign: StrictStr | None = Field(
-        None, min_length=1, max_length=2, description="凭证类别；省略取最近一张存货核算凭证的类别，没有时「转」"
+        None, min_length=1, max_length=2, description="凭证类别；省略取最近一张存货核算凭证的类别，没有时「转」或账套唯一的类别"
     )
     digest: StrictStr | None = Field(
         None, min_length=1, max_length=120, description="摘要，每行相同；省略取单据备注或单据类型名"

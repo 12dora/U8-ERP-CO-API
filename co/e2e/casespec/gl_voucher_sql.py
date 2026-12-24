@@ -108,6 +108,17 @@ def _cash_sign(year: str, key: GlKey) -> str:
     return _one(expr, "FROM dbo.GL_CashTable AS c WHERE " + _cash_where(year, key))
 
 
+def cash_flow_ready_sql(year: str, account: str) -> str:
+    # 两位 0 / 1：总账选项 bXJLL（缺省开，同桥）| 科目的现金流量标志 code.bCashItem（科目不存在记 ?）。
+    option = "(SELECT TOP (1) LTRIM(RTRIM(a.cValue)) FROM dbo.AccInformation AS a WHERE a.cSysID = N'GL' AND a.cName = N'bXJLL')"
+    flag = (
+        "(SELECT TOP (1) CONVERT(varchar(1), ISNULL(c.bCashItem, 0)) FROM dbo.code AS c"
+        f" WHERE c.iyear = {_year(year)} AND c.ccode = N'{safe_code(account)}')"
+    )
+    expr = f"CASE WHEN ISNULL(NULLIF({option}, N''), N'1') IN (N'1', N'true') THEN N'1' ELSE N'0' END"
+    return _one(f"{expr} + N'|' + ISNULL({flag}, N'?')", "")
+
+
 _GL_READ = {
     "rows": _rows,
     "void_rows": _void_rows,

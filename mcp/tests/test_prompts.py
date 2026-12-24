@@ -7,6 +7,7 @@ import re
 import unittest
 
 from u8co_mcp import mgmt, prompts
+from u8co_mcp.config import MAX_ACCOUNTS
 from u8co_mcp.protocol import Protocol
 from u8co_mcp.tools import route_names
 
@@ -141,7 +142,7 @@ class ContentTests(unittest.TestCase):
             ("business_analysis", dict(ARGS, period_from="0")),
             ("business_analysis", dict(ARGS, accounts="80a")),
             ("business_analysis", dict(ARGS, accounts=801)),
-            ("business_analysis", dict(ARGS, accounts=",".join(str(800 + i) for i in range(1, 10)))),
+            ("business_analysis", dict(ARGS, accounts=",".join(str(800 + i) for i in range(1, MAX_ACCOUNTS + 2)))),
         ]
         for name, args in bad:
             with self.subTest(name=name, args=args), self.assertRaises(prompts.PromptError):

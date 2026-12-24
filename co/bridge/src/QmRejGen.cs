@@ -73,7 +73,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", "U8 没有接收表体行");
             }
-            QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3], QmRejReq.LinesMax);
+            QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3]);
         }
 
         static void DryInput(QmRejJob job, object[] doms)

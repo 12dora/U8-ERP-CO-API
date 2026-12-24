@@ -4,27 +4,29 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 修改时改单号（保持原号）：未审核的销售出库单表头 ccode、发货单表头 cdlcode。删掉旧单据、重新生成之后，
-    // 调用方把新单据的单号改回旧单号（同 U8 客户端里手工改单号）。只有这两类、只在 vouchers/update 收；新增、生单、变更照旧拒绝。
-    // 调用 U8 之前：该单据的编号规则（VoucherNumber，卡片 0303 / 01）允许手工改动（完全手工编号，或「手工改动，重号时自动重取」），
+    // 修改时改单号（保持原号）：未审核的销售出库单表头 ccode、发货单表头 cdlcode、未复核的蓝字销售发票表头 csbvcode。删掉旧单据、重新生成之后，
+    // 调用方把新单据的单号改回旧单号（同 U8 客户端里手工改单号）。只有这三类、只在 vouchers/update 收；新增、生单、变更照旧拒绝。
+    // 调用 U8 之前：该单据的编号规则（VoucherNumber，卡片 0303 / 01，专用发票 07、普通发票 13）允许手工改动（完全手工编号，或「手工改动，重号时自动重取」），
     // 否则 409 code_auto_only；该单号没有被同表别的单据占用（单号列没有唯一索引，事务里带 UPDLOCK, HOLDLOCK 再查一次），
-    // 否则 409 code_taken。请求的单号等于现在的单号时什么都不查、不改。
+    // 否则 409 code_taken（销售发票的单号按发票类型唯一，另有往来明细等条件，见 CodeKeepInvoice）。请求的单号等于现在的单号时什么都不查、不改。
     // 写进 DOM：表头单号列；系统条码（表头 csysbarcode、表体 cbsysbarcode）里以「|」分隔、等于旧单号的那一段换成新单号，
     // 改了条码的行 editprop 标 M。提交之前回读：单号、条码与请求一致，单号仍只有本单一张，不符回滚 409（CodeKeepCheck）。
-    // U8 的 Update / Save 是否照存改过的单号和条码未经实测（docs/u8-notes.md「改单号」）。
+    // 实测与未实测的见 docs/u8-notes.md「改单号」。
     internal static partial class CodeKeep
     {
         internal const int MaxLength = 30;
         const string Bar = "csysbarcode";
         const string LineBar = "cbsysbarcode";
+        const int BarCodeAt = 3;
         const string RuleSql = "select convert(varchar(5), isnull(bAllowHandWork,0)) as hand,"
             + " convert(varchar(5), isnull(bRepeatReDo,0)) as redo from VoucherNumber where CardNumber=?";
 
-        // 类型、单号字段（小写）、编号规则卡片、表体行主键列、标题。SQL 见 CodeKeepCheck。
+        // 类型、单号字段（小写）、编号规则卡片（销售发票按发票类型在 Peek 里定）、表体行主键列、标题。SQL 见 CodeKeepCheck。
         static readonly string[][] Specs = new string[][]
         {
             new string[] { "sale_out", "ccode", "0303", "AutoID", "销售出库单" },
-            new string[] { "dispatch", "cdlcode", "01", "iDLsID", "发货单" }
+            new string[] { "dispatch", "cdlcode", "01", "iDLsID", "发货单" },
+            new string[] { "sale_invoice", "csbvcode", InvoiceCard26, "AutoID", "销售发票" }
         };
 
         static string[] SpecOf(VoucherKind kind)
@@ -104,6 +106,7 @@ namespace U8Co
             ask.Id = id;
             ask.Code = code;
             ask.Spec = SpecOf(kind);
+            ask.Card = ask.Spec[2];
             return ask;
         }
 
@@ -143,6 +146,7 @@ namespace U8Co
             }
             ask.Old = CoRows.Col(now, "code");
             ask.BarNow = CoRows.Col(now, "bar");
+            ReadInvoice(ask, now);
             ask.Same = string.Equals(ask.Old, ask.Code, StringComparison.Ordinal);
         }
 
@@ -164,8 +168,10 @@ namespace U8Co
             {
                 return;
             }
+            RefuseInvoice(conn, ask, false);
             RequireManual(conn, ask);
             RefuseTaken(conn, ask, TakenSql);
+            RefuseOrphans(conn, ask);
             RefuseUnissued(conn, ask);
             ask.HeadBar = Swap(ask.BarNow, ask.Old, ask.Code);
             ReadLineBars(conn, ask);
@@ -174,7 +180,7 @@ namespace U8Co
         // 编号规则：bAllowHandWork=1 完全手工编号，否则 bRepeatReDo=1 手工改动、重号时自动重取；两者都为 0 是完全自动。
         static void RequireManual(object conn, CodeKeepAsk ask)
         {
-            Dictionary<string, object> rule = Rows.One(conn, RuleSql, new object[] { ask.Spec[2] });
+            Dictionary<string, object> rule = Rows.One(conn, RuleSql, new object[] { ask.Card });
             if (rule == null)
             {
                 throw new BridgeException(409, "code_auto_only", "读不到" + ask.Spec[4] + "的编号规则，不能指定单号");
@@ -196,9 +202,15 @@ namespace U8Co
             string other = Rows.Scalar(conn, Sql(ask, which), new object[] { ask.Code, ask.Id });
             if (other != null)
             {
-                throw new BridgeException(409, "code_taken", ask.Spec[4] + "单号已被别的单据使用：" + ask.Code)
-                    .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
+                throw Taken(ask, "单号已被别的单据使用：");
             }
+            RefuseArTaken(conn, ask, which == LockSql);
+        }
+
+        static BridgeException Taken(CodeKeepAsk ask, string text)
+        {
+            return new BridgeException(409, "code_taken", ask.Spec[4] + text + ask.Code)
+                .WithField(FieldPath.Join(FieldPath.Side(true), ask.Spec[1]));
         }
 
         // 事务里、调用 U8 之前：带 UPDLOCK, HOLDLOCK 再查一次占用（销售出库单没有唯一索引，锁住该单号的范围），
@@ -209,8 +221,10 @@ namespace U8Co
             {
                 return;
             }
+            HoldInvoice(conn, ask);
+            RefuseInvoice(conn, ask, true);
             RefuseTaken(conn, ask, LockSql);
-            ask.History = HistoryText(conn, ask);
+            ask.History = HistoryText(conn, ask.Card);
             ask.Snap = Snapshot(conn, ask);
         }
 
@@ -219,8 +233,8 @@ namespace U8Co
             return ask != null && !ask.Same;
         }
 
-        // 条码里等于旧单号的那一段（按「|」分隔，跳过第一段）换成新单号：表头「||st32|单号」、表体「||st32|单号|行号」。
-        // 没有这一段（含条码为空）时 null：不改、不核对。
+        // 条码的单号段（按「|」分隔的第四段：表头「||st32|单号」、表体「||st32|单号|行号」）等于旧单号时换成新单号，前缀和行号不动。
+        // 没有这一段（含条码为空）或不等于旧单号时 null：不改、不核对。
         internal static string Swap(string bar, string old, string code)
         {
             if (string.IsNullOrEmpty(bar) || string.IsNullOrEmpty(old))
@@ -228,15 +242,12 @@ namespace U8Co
                 return null;
             }
             string[] parts = bar.Split('|');
-            for (int i = 1; i < parts.Length; i++)
+            if (parts.Length <= BarCodeAt || !string.Equals(parts[BarCodeAt], old, StringComparison.Ordinal))
             {
-                if (string.Equals(parts[i], old, StringComparison.Ordinal))
-                {
-                    parts[i] = code;
-                    return string.Join("|", parts);
-                }
+                return null;
             }
-            return null;
+            parts[BarCodeAt] = code;
+            return string.Join("|", parts);
         }
     }
 
@@ -249,6 +260,11 @@ namespace U8Co
         public string Old;
         public bool Same;
         public string[] Spec;
+        // 编号规则卡片；销售发票的发票类型（26 / 27）、是否红字、是否现结（只有销售发票读）。
+        public string Card;
+        public string InvoiceType;
+        public bool Red;
+        public bool Paid;
         public string HeadBar;
         // 改之前的表头条码；Lock 时的编号历史和各行快照；CodeKeep 标成 M 的行（只改条码的行）。
         public string BarNow;

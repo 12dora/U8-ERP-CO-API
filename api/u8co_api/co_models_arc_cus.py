@@ -26,7 +26,7 @@ def only_read_only_rule(op: str) -> str:
     """只读账套的说明：写入分类独立于 archives/update，要靠只读例外才穿过闸门。"""
     return (
         f"写入分类 (archives, {op})：放行 archives/update 不连带放行本路由；"
-        f"只读账套上仅当只读例外 type=archives、op={op} 且账套、操作员命中才穿过闸门"
+        f"只读账套上仅当只读例外开放了 archives/{op} 且账套、操作员（或调用系统）命中才穿过闸门"
     )
 
 

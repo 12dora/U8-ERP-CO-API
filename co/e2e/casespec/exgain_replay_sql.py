@@ -193,7 +193,7 @@ def exgain_replay_samples() -> list[tuple[str, str]]:
     return [
         ("exgain-replay-day", exgain_day_sql("2026-10-03")),
         ("exgain-replay-batches", exgain_batches_sql(day)),
-        ("exgain-replay-later", exgain_later_sql(day, "美元")),
+        ("exgain-replay-later", exgain_later_sql(day, "外币")),
         ("exgain-replay-rows", exgain_rows_sql(day, dws)),
         ("exgain-replay-balances", exgain_balances_sql(day, dws)),
         ("exgain-replay-left", exgain_left_sql(["SYRAR0000000001"])),

@@ -4,6 +4,8 @@ namespace U8Co
     // 期初单据等）。两道条件依次检查（含预演）：config.json 的 enableReplicatedWrites 为 true（缺省 false，否则
     // 403 feature_disabled），且账套在 testAccounts 里（否则 403 test_account_only）。
     // 登录前（Requests 的 Apply*）和入队后（各路由的 Run 开头）各查一次。
+    // 例外：只读账套的例外以 open 写法逐个写明了请求的全部操作时放行，不看这两道条件（ReadOnlyGate.OpenedByName；能写进 open 的
+    // 范围见 WriteOperations）。旧写法的例外不算。
     internal static class TestAccountGate
     {
         public const string Code = "test_account_only";
@@ -37,8 +39,13 @@ namespace U8Co
         }
 
         // 开关关闭（缺省）时 403 feature_disabled，消息为前缀加 text；开关打开但账套不在测试账套名单里时 403 test_account_only，消息用 text。
+        // 只读例外的 open 逐个写明了这个请求的操作时两者都不看。
         public static void Require(WorkItem item, string text)
         {
+            if (ReadOnlyGate.OpenedByName(item))
+            {
+                return;
+            }
             if (item == null || item.Config == null || !item.Config.EnableReplicatedWrites)
             {
                 throw new BridgeException(403, FeatureCode, FeaturePrefix + text).WithHint(FeatureHint);
@@ -60,7 +67,8 @@ namespace U8Co
         {
             bool on = cfg != null && cfg.EnableReplicatedWrites;
             return "enableReplicatedWrites（第二级写入总开关）: "
-                + (on ? "true（仍只对 testAccounts 里的账套开放）" : "false（第二级写入一律 403 feature_disabled）");
+                + (on ? "true（仍只对 testAccounts 里的账套开放）" : "false（第二级写入返回 403 feature_disabled）")
+                + "；只读账套 readOnlyExceptions 的 open 逐个写明的操作除外";
         }
     }
 }

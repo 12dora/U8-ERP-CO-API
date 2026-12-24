@@ -68,6 +68,10 @@ _ACCEPTS = (
     _gen("qm_product_inspect", {"cdepcode": "D01"}),
     _gen("qm_incoming_inspect", lines=[{"source_line_id": i, "quantity": 1} for i in range(1, 201)]),
     _chk(),
+    # 检验员可以不送（是否必输看单据模板，由桥判断）。
+    _chk({}),
+    _chk({"cDepCode": "D01"}),
+    _auth(type="qm_incoming_check", id=7, lines=_CHECK_LINE),
     _chk({"cCheckPersonCode": "P01"}, _line()),
     _chk({"ccheckpersoncode": "P01"}, _line(fDisQuantity=3)),
     _chk({"cCheckPersonCode": "P01"}, _line(fConQuantiy=1, fDisQuantity=0.5)),
@@ -102,12 +106,9 @@ _REJECTS = (
     _gen("qm_incoming_inspect", lines=[{"source_line_id": "1", "quantity": 1}]),
     _gen("qm_incoming_inspect", lines=[{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 2}]),
     _gen("qm_incoming_inspect", lines=[{"source_line_id": i, "quantity": 1} for i in range(1, VOUCHER_LINES_MAX + 2)]),
-    # 检验单：检验员必填
-    _chk({}),
-    _chk({"cDepCode": "D01"}),
+    # 检验单：检验员送了就不能是空串
     _chk({"cCheckPersonCode": ""}),
     _chk({"cCheckPersonCode": 5}),
-    _auth(type="qm_incoming_check", id=7, lines=_CHECK_LINE),
     # 检验单：来源、表头字段
     _chk(source_type="arrival"),
     _chk(kind="qm_product_check", source_type="qm_incoming_inspect"),

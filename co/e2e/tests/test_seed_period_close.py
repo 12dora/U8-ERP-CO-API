@@ -69,8 +69,8 @@ class PeriodCloseOrderTests(unittest.TestCase):
         self.assertIn("m.iperiod BETWEEN 1 AND 12", text)
 
     def test_target_is_the_month_before(self) -> None:
-        self.assertEqual(steps_period_close.target("2026-10-01"), (2026, 9))
-        self.assertEqual(steps_period_close.target("2026-01-31"), (2025, 12))
+        self.assertEqual(steps_period_close.target((2026, 10)), (2026, 9))
+        self.assertEqual(steps_period_close.target((2026, 1)), (2025, 12))
 
 
 class PeriodCloseRunTests(unittest.TestCase):

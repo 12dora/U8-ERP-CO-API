@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import NO_FOREIGN, fx_currency, home_fields, tax_rate
 from co.e2e.casespec import parity
 from co.e2e.casespec.assertutil import sql_cells
 from co.e2e.casespec.env import Env
@@ -157,14 +158,15 @@ def _guard(env: Env, spec: CaseSpec, body: Callable[[_Run], tuple[str, str]]) ->
 # ---- 销售出库：批号、货位、拆行 ----
 
 
-def _sale_order(run: _Run, parts: list[str], qty: int) -> int:
+def _sale_order(run: _Run, parts: list[str], qty: int, more: dict | None = None, price: int = 1) -> int:
+    # more：覆盖表头字段（如外币的币种、汇率、税率；表体税率随表头）。
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
         "cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "cBusType": "普通销售",
-        "cexch_name": "人民币", "iExchRate": 1, "iTaxRate": 13, "dDate": run.env.today, "cMemo": _MEMO,
+        **home_fields(run.env.bag), "dDate": run.env.today, "cMemo": _MEMO, **(more or {}),
     }
     pre = (date.fromisoformat(run.env.today) + timedelta(days=3)).isoformat()
-    line = {"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": 1, "iTaxRate": 13, "dPreDate": pre}
+    line = {"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": price, "iTaxRate": head["iTaxRate"], "dPreDate": pre}
     so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": [line]}, "新建销售订单")
     run.drop("sale_order", so)
     run.ok(_VERIFY, {"type": "sale_order", "id": so, "action": "verify"}, "审核销售订单")
@@ -290,13 +292,14 @@ def _refuse_body(run: _Run) -> tuple[str, str]:
 
 def _fx_order(run: _Run, tpl: list[str]) -> tuple[int, str, str]:
     ven, dep, person, pt, bus, tax, inv, price, mode, cur, wh = tpl
+    rate = float(_dec(tax)) if tax else tax_rate(run.env.bag)
     head = {
         "cVenCode": safe_lot(ven), "cDepCode": safe_lot(dep), "cPTCode": safe_lot(pt), "cBusType": bus,
-        "cexch_name": cur, "nflat": _FX_RATE, "iTaxRate": float(_dec(tax)), "dPODate": run.env.today, "cMemo": _MEMO,
+        "cexch_name": cur, "nflat": _FX_RATE, "iTaxRate": rate, "dPODate": run.env.today, "cMemo": _MEMO,
     }
     if person:
         head["cPersonCode"] = safe_lot(person)
-    line = {"cInvCode": safe_lot(inv), "iQuantity": 1, "iPerTaxRate": float(_dec(tax))}
+    line = {"cInvCode": safe_lot(inv), "iQuantity": 1, "iPerTaxRate": rate}
     line["iTaxPrice" if mode == "T" else "iUnitPrice"] = float(_dec(price))
     status, payload = run.send(_CREATE, {"type": "purchase_order", "head": head, "lines": [line]})
     if status == 409:
@@ -316,7 +319,10 @@ def _fx_body(run: _Run) -> tuple[str, str]:
     if found is not None:
         po, po_line, wh = int(found[0]), found[1], safe_lot(found[2])
     else:
-        tpl = run.pick(fx_template_sql(), 11)
+        fx = fx_currency(run.env.bag)
+        if not fx:
+            return "N/A", NO_FOREIGN
+        tpl = run.pick(fx_template_sql(fx), 11)
         if tpl is None:
             return "N/A", "本账套没有外币或采购订单模板"
         po, po_line, wh = _fx_order(run, tpl)
@@ -335,10 +341,10 @@ def _fx_body(run: _Run) -> tuple[str, str]:
     return "PASS", f"汇率 {rate}，本币 = 原币 × 汇率"
 
 
-def _red_request(parts: list[str], today: str) -> dict:
+def _red_request(parts: list[str], today: str, tax: int | float) -> dict:
     wh, ven, dep, inv, ptype = (safe_lot(part) for part in parts)
     head = {"cwhcode": wh, "cvencode": ven, "cdepcode": dep, "cptcode": ptype, "ddate": today, "cmemo": _MEMO, "red": True}
-    line = {"cinvcode": inv, "iquantity": 1, "iunitcost": 1, "itaxrate": 13}
+    line = {"cinvcode": inv, "iquantity": 1, "iunitcost": 1, "itaxrate": tax}
     return {"type": "purchase_in", "head": head, "lines": [line]}
 
 
@@ -348,7 +354,7 @@ def _red_body(run: _Run) -> tuple[str, str]:
         return "N/A", "测试账套挑不到有结存的外购存货"
     # 「普通业务必有订单」只拦蓝字，红字退库在选项打开时同样新建（同 U8 客户端），选项状态只记进结果。
     option = "必有订单打开" if run.cell(havepo_sql()) == "1" else "必有订单关闭"
-    status, payload = run.send(_CREATE, _red_request(parts, run.env.today))
+    status, payload = run.send(_CREATE, _red_request(parts, run.env.today, tax_rate(run.env.bag)))
     if status == 200 and _doc_id(payload):
         run.drop("purchase_in", _doc_id(payload))
     if status != 200 or not _doc_id(payload):

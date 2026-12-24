@@ -193,18 +193,16 @@ namespace U8Co
             return s != null && decimal.TryParse(s.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
         }
 
-        // 锁键：原凭证 "gl:<年度>:<期间>:<类别>:<凭证号>"，新凭证编号 "new:gl:<类别>"（与 gl/vouchers/create 互斥），
+        // 锁键：原凭证（GlLocks.Voucher），新凭证编号 "new:gl"（与 gl/vouchers/create 互斥），
         // 以及 "gl:post"（与记账、取消记账互斥：原凭证的记账状态在冲销过程中不能变）。
         public static string[] LockKeys(Dictionary<string, object> body, string loginYear)
         {
             object year = Requests.Field(body, "fiscal_year");
             string fiscal = year == null ? loginYear : Requests.KeyPart(year);
-            string sign = Requests.KeyPart(Requests.Field(body, "sign"));
             return new string[]
             {
-                "gl:" + fiscal + ":" + Requests.KeyPart(Requests.Field(body, "period")) + ":" + sign + ":"
-                    + Requests.KeyPart(Requests.Field(body, "no")),
-                "new:gl:" + sign,
+                GlLocks.Voucher(fiscal, Requests.Field(body, "period"), Requests.Field(body, "sign"), Requests.Field(body, "no")),
+                GlLocks.New,
                 "gl:post"
             };
         }

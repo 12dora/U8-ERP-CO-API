@@ -185,14 +185,15 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 - 首次运行：有时间戳的档案按水位、没有时间戳的按第一次整表比对，只记快照，不发 `created`（`backfill_events=true` 时发，只限状态库全新时就开着的档案，见「首次运行」）。
 - 编码扫描或整表比对一条都没读到、快照里却有档案时，按编码逐条调 `archives/get` 确认，规则同上文「删除」（同一个 `empty_scan_confirm_max` 上限，只认「档案不存在」的 404）；`archives/get` 只跑 SQL，不占点数。
 - 有时间戳的档案之间改名、改分类等任何列变了都会改 `ufts`，事件只带上面四项，要全部字段就按 `code` 调 `archives/get`。只改了 `ufts` 以外看不出差别的列也发 `modified`。若夜间任务或其他程序重写档案行，时间戳会变而事件字段不变，产生 `prev` 与 `curr` 相同的 `modified`；消费方应比较 `prev` / `curr`，勿把无字段变化的 `modified` 当作业务变更，或像档案缓存那样把同一批事件合成一次增量同步。
-- `exchange_rate` 只看操作员凭证年度的汇率（`archives/list` 缺省年度）；换年度要同时换凭证文件里的 `year`。
+- `account`、`exchange_rate` 按会计年度存放，列表只给登录年度的行（见 §5「操作员凭证文件」）。开了这两个档案之一（不写 `archives` 时缺省包含），凭证文件必须写 `year`，否则启动时按配置错误退出：换年时列表只剩新年度的行，与上一年度比对会发出实际没有发生的 `deleted`。换年度时改凭证文件里的 `year`，改之前先重置这两种档案的状态（见下）。
+- 换年度：状态库里 `account`、`exchange_rate` 的水位和快照只按（账套, 类型）记，不分年度。直接改 `year` 后，上一年度的汇率会发成 `deleted`，本年度较早录入的行可能低于旧水位而读不到。程序没有重置命令，按 §6 的「换年度重置」删掉状态库里这两种档案的行。
 - 数据权限（按客户、供应商、部门、存货等）过滤列表：看不到的档案不会有事件；权限收窄后原来看得到的会在编码扫描里当作 `deleted`。`operator`、`role` 只有账套主管能读，`fa_card` 数据量大，开之前先确认。
 
 ### 总账凭证
 
 `sources` 含 `gl` 时多一个类型 `gl_voucher`，读桥的 `gl/vouchers/digest`（只跑 SQL，不登录 U8、不占点数）。`GL_accvouch` 没有 rowversion，所以**每一轮**（`poll_interval_seconds`）都把扫描范围内的凭证摘要整轮读完，与快照逐张比对；每轮都是完整扫描，删除不必等 `delete_scan_minutes`。
 
-- 扫描范围：操作员凭证文件里那个年度的未结账期间（`GL_mend`），再加最近 `gl_closed_periods` 个已结账期间（缺省 1，看得到结账前一刻的改动）。期间 0（期初）不看。
+- 扫描范围：操作员凭证年度（见 §5「操作员凭证文件」）的未结账期间（`GL_mend`），再加最近 `gl_closed_periods` 个已结账期间（缺省 1，看得到结账前一刻的改动）。期间 0（期初）不看。
 - `id` 恒为 `0`；`code` 是 `<凭证类别字>-<凭证号>`（如 `记-12`）；年度、期间在 `prev` / `curr` 里。`ufts` 是链式指纹（上一次的指纹加这一次的状态取 sha256），当不透明值用：审核后弃审再审核，第二次 `audited` 的 `event_id` 也与第一次不同。
 
 | `kind` | 什么时候 |
@@ -238,7 +239,7 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 - 摘要整轮一批都没有、快照里却有要取消的批次时，逐批按最小 `Auto_ID` 用同一路由回读（最多 `empty_scan_confirm_max` 批），都读不到才发 `cancelled`，否则这一轮作废并报错。这个回读与摘要同一路由、同样的数据权限，挡得住账套或期间出错，挡不住操作员数据权限被收窄。
 - 数据权限按往来单位（必控）、部门、业务员过滤行：事件服务的操作员要有该侧**全部**往来单位的数据权限，否则一批只看到部分行，权限收窄还会被当作 `cancelled`。
 - 年度：每行的会计年度取桥给的 `fiscal_year`（期间小于登记月份时算下一年，例如年初对上年末单据做的红票对冲），桥未提供该字段时按登记日期的年份。
-- 跨年：桥只看操作员凭证文件那个年度及以前的期间（`GL_mend`）。日历进入新年度而凭证文件的 `year` 没换时，新年度的批次仍按 `Auto_ID` 发 `processed`，但不在摘要期间里，`vouchered`、`unvouchered`、`cancelled` 都看不到，滑出回看窗口后被静默去掉。换年度时同时换凭证文件里的 `year`（与总账凭证相同）。
+- 跨年：桥只看操作员凭证年度及以前的期间（`GL_mend`）。凭证文件写了 `year`、日历进入新年度而它没改时，新年度的批次仍按 `Auto_ID` 发 `processed`，但不在摘要期间里，`vouchered`、`unvouchered`、`cancelled` 都看不到，滑出回看窗口后被静默去掉。换年度时同时改凭证文件里的 `year`，或不写 `year`（与总账凭证相同）。
 - 看不到：同一轮之间来回变只见最终状态（如制单后又取消制单）；只改了凭证的总账字段（`cGLSign`、`iGLno_id`）而 `cPZid` 没变；未结账期间以外（更早期间）的原地修改。
 
 ### 首次运行
@@ -317,7 +318,7 @@ cp compose.example.yml compose.yml
 mkdir -p secrets config
 printf '%s' '<64 位小写十六进制>' > secrets/bridge.secret
 cat > secrets/operator-999.json <<'JSON'
-{"acc": "999", "year": "2026", "operator": "<只读操作员>", "password": "<口令>"}
+{"acc": "999", "operator": "<只读操作员>", "password": "<口令>"}
 JSON
 sudo chown 10001 secrets/* && sudo chmod 0600 secrets/*
 cp config.example.json config/config.json     # 按实际环境改
@@ -382,15 +383,16 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 | 键 | 缺省 | 说明 |
 | --- | --- | --- |
 | `state_path` | `/var/lib/u8co-events/state.sqlite3` | SQLite 状态库；目录 0700、文件 0600 |
-| `bridge.base_url` | 必填 | 桥地址，形如 `http://192.0.2.10:18089/u8co` |
+| `bridge.base_url` | 必填 | 桥地址，形如 `http://192.0.2.10:18089/u8co`：`http` 或 `https`，端口可省略，主机可以是 IPv6 字面量（`[2001:db8::10]`），路径为 `/u8co`；不能带账号口令、查询串和片段 |
 | `bridge.secret_file` | 必填 | 桥的共享密钥文件，必须 0600 或 0400 |
 | `bridge.timeout_seconds` | 60 | 单次桥调用超时，5–600 |
 | `accounts[].acc` | 必填 | 账套号，3 位数字 |
-| `accounts[].operator_file` | 必填 | 操作员凭证 JSON（`acc`、`year`、`operator`、`password`），必须 0600 |
+| `accounts[].operator_file` | 必填 | 操作员凭证 JSON（见下文「操作员凭证文件」），必须 0600 |
 | `accounts[].types` | 全部单据类型 | 要轮询的单据类型（票据不在这里，用 `sources` 的 `notes`） |
 | `accounts[].sources` | `["vouchers"]` | 开哪些数据源：`vouchers`（单据，类型见 `types`）、`arap_process`（应收应付处理，类型 `ar_process`、`ap_process`）、`archives`（基础档案，类型 `archive:<档案>`）、`gl`（总账凭证，类型 `gl_voucher`）、`notes`（应收应付票据，类型 `ar_note`、`ap_note`）。不含 `vouchers` 时不能写 `types`。每种类型在 `status` 里各占一行，延迟、扫描、水位倒退照常检查 |
 | `accounts[].archives` | 有时间戳的 30 种档案 | 开了 `archives` 时轮询哪些档案（`archives/list` 的档案名）。缺省是有时间戳、能按水位增量读的那些；没有时间戳的（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）按删除扫描的节奏整表比对，要写明才开，其中 `fa_card`、`operator`、`role` 数据量大或只有账套主管能读 |
 | `accounts[].restored_by_tests` | `false` | 该账套是测试账套，会被测试还原（数据库快照或备份）：水位倒退是预期的，健康检查只记警告、不报不健康 |
+| `timezone` | 本机时区 | 登录日期和缺省年度按哪个时区取今天：`+HH:MM` / `-HH:MM` 或 IANA 时区名（按日期取偏移，含夏令时；需要时区数据 tzdata）。无法识别时启动失败。容器的本机时区通常是 UTC，应设为 U8 服务器所在时区 |
 | `poll_interval_seconds` | 30 | 轮询间隔，5–3600 |
 | `page_limit` | 500 | 每页条数，1–500 |
 | `delete_scan_minutes` | 30 | 删除扫描间隔，0 表示不扫（不会有 `deleted` 事件） |
@@ -412,6 +414,17 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 
 只有路径可以用环境变量覆盖：`U8CO_EVENTS_STATE`（`state_path`）、`U8CO_EVENTS_SECRET_FILE`（`bridge.secret_file`）、`U8CO_EVENTS_REDIS_PASSWORD_FILE`（`redis.password_file`）。
 
+### 操作员凭证文件
+
+JSON 对象，权限 0600：
+
+| 键 | 说明 |
+| --- | --- |
+| `acc` | 必填。账套号，与 `accounts[].acc` 一致 |
+| `operator` | 必填。U8 操作员编码，1 到 20 个字符，不含空白、控制字符、单引号、双引号、分号、反斜杠 |
+| `password` | 必填。口令 |
+| `year` | 可选，4 位账套库年度。省略时每次请求按 `timezone` 取当年，登录日期为今天，跨年不用改文件；写了时按该年度登录，该年过去后登录日期为当年 12 月 31 日。`archives` 数据源开了 `account` 或 `exchange_rate` 时必填（见 §2） |
+
 ## 6. 运维
 
 - **积压。** `status` 里 `outbox_size` 持续增长说明 Redis 发不出去，看日志里的「发布失败」。达到 `outbox_high_water` 后轮询暂停，恢复后自动追上。
@@ -419,6 +432,23 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 - **某种单据报错。** 看 `status` 的 `last_error`；该类型的水位不前移，其他类型不受影响。删除扫描的失败单独记在 `scan_error`，增量轮询成功不会清掉它，下一次扫描成功才清；扫描超过 3 倍 `delete_scan_minutes` 没成功，健康检查也会报。`scan_error` 是「主键扫描没有返回任何单据」时看后半句：「仍能读取」或读取出错，查操作员的查询权限和账套；「超过逐张确认上限」，确认该类型单据确实都删了之后，临时调大 `empty_scan_confirm_max`（最大 500）让下一次扫描确认。
 - **水位倒退。** 桥返回的水位比已存的小，说明 U8 库被还原到较早的备份，或者凭证指向了别的库。服务不再信任增量：整轮读取全部单据，与快照重新对比（含删除），按对比结果发事件，再用新水位继续。整轮读取一张都没有而快照里有单据时（例如还原到这类单据还一张没有的时候），按上面「删除」一节同样逐张确认（同一个 `empty_scan_confirm_max` 上限、同样的规则）：都不存在才提交删除和新水位；否则这一轮作废、水位不动，`last_error` 写明「水位倒退后的整轮读取没有返回任何单据」和原因。这种确认按删除扫描的节奏做（每个账套、类型每 `delete_scan_minutes` 分钟最多一次，它为 0 时每 30 分钟一次；时刻只记在内存里，服务重启后先确认一次）：两次确认之间的每轮轮询照旧整轮读取、报同一个原因（后面注明上次确认的时间），但不调 `vouchers/load`，免得列表或权限问题持续期间每轮都登录 U8、占加密点数。`status` 里记下 `watermark_reset_at` 和「旧水位->新水位」，24 小时内健康检查报警。还原后单据的 `ufts` 可能与还原前用过的值重复，按 `event_id` 去重的消费方可能把个别事件当成重复，请人工核对该时段。应收应付处理、总账凭证没有 rowversion，按自增计数（`ident`）判断还原，判断出来后给之后的事件换指纹（见 §2 对应小节）；没有时间戳的档案按内容比对，不受还原影响。测试账套恢复备份后，先等一轮轮询（让服务看到还原）再继续测试，否则还原与重做落在同一个轮询间隔里，可能看不到变化。
 - **状态库丢失。** 状态库是新的（没有水位、快照、待发事件），而 Redis 里已经有该账套的流，多半是状态卷丢了：服务拒绝启动（`run` 和 `check` 都是退出码 4）。直接回填会丢掉上次水位之后的变化和发件箱里没发出的事件。确认接受后用 `u8co-events run --init`（或设 `allow_reseed=true`）启动一次，回填完成后去掉。
+- **换年度重置。** 改凭证文件的 `year` 时：停服务，执行下面的语句（账套号按实际替换，状态库路径同 `state_path`），改 `year`，再启动。启动后首轮按新年度重新记快照，不发 `created`、`deleted`；停服务期间这两种档案的变化没有事件，消费方按需重读。其他类型和发件箱不动。只轮询这两种档案时，清完后状态库为空，按下一条「状态库丢失」处理。
+
+  ```bash
+  docker compose stop u8co-events
+  docker compose run --rm -T --entrypoint python u8co-events - <<'PY'
+  import sqlite3
+  db = sqlite3.connect("/var/lib/u8co-events/state.sqlite3")
+  with db:
+      for name in ("account", "exchange_rate"):
+          key = ("801", "archive:" + name)
+          db.execute("DELETE FROM entity_snap WHERE account = ? AND type = ?", key)
+          db.execute("DELETE FROM type_state WHERE account = ? AND type = ?", key)
+          db.execute("DELETE FROM meta WHERE key = ?", ("backfill|%s|%s" % key,))
+  PY
+  docker compose up -d
+  ```
+
 - **重建。** 想从头来（比如换了账套）：停服务，删状态库文件（连同 `-wal`、`-shm`），再启动。会按 `backfill_events` 重新回填；此前未发出的事件会丢，先确认 `outbox_size` 为 0。
 - **操作员权限。** 事件服务的操作员须对要轮询的每种类型有查询功能权限，否则该类型每轮 403（`status` 的 `last_error`），水位不前移，其他类型不受影响。不需要的类型在 `accounts[].types` 中不写即可。部分类型要求的功能 id（满足其一即可；账套主管不受限）：
 

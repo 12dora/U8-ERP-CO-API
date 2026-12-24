@@ -1,4 +1,4 @@
-"""修改时改单号（keep_code：销售出库单 ccode、发货单 cdlcode）的登记、SQL 形状和回放核对。不连接服务器。"""
+"""修改时改单号（keep_code：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode）的登记、SQL 形状和回放核对。不连接服务器。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.keep_code_sql import (
     head_sql,
     history_sql,
+    invoice_ar_sql,
     keep_code_samples,
     line_bars_sql,
     lines_sql,
@@ -127,7 +128,7 @@ def _run(op, client: _Replay, sql: _Sql) -> tuple[str, str]:
 class RegistryTests(unittest.TestCase):
     def test_registered_once_with_ops_and_routes(self) -> None:
         specs = m.keep_code_cases()
-        self.assertEqual([spec.name for spec in specs], ["keep-code-sale-out", "keep-code-dispatch"])
+        self.assertEqual([spec.name for spec in specs], ["keep-code-sale-out", "keep-code-dispatch", "keep-code-sale-invoice"])
         for spec in specs:
             self.assertEqual(known_names().count(spec.name), 1)
             self.assertTrue(spec.requires_login)
@@ -152,6 +153,14 @@ class SqlTests(unittest.TestCase):
         self.assertIn("b.iSum", lines_sql("dispatch", "5"))
         self.assertIn("b.cbdlcode", out_source_code_sql("5"))
         self.assertIn("h.cDLCode NOT LIKE", other_code_sql("dispatch", "5"))
+        self.assertIn("CardNumber = N'07'", rule_sql("sale_invoice"))
+        self.assertIn("h.cChecker", head_sql("sale_invoice", "5"))
+        self.assertIn("m.cVouchType", other_code_sql("sale_invoice", "5"))
+        self.assertNotIn("cVouchType", other_code_sql("dispatch", "5"))
+        self.assertIn("CardNumber = N'13'", rule_sql("sale_invoice", "27"))
+        self.assertIn("CardNumber = N'13'", history_sql("sale_invoice", "27"))
+        self.assertIn("CardNumber = N'07'", history_sql("sale_invoice", "26"))
+        self.assertIn("d.cVouchID = h.cSBVCode", invoice_ar_sql("5"))
         with self.assertRaises(ValueError):
             head_sql("sale_return", "5")
         with self.assertRaises(ValueError):
@@ -199,6 +208,66 @@ class SaleOutReplayTests(unittest.TestCase):
         status, note = _run(m.keep_code_sale_out, client, _out_sql(heads=[_NEW] * 4 + [_KEPT, _KEPT, stale]))
         self.assertEqual(status, "FAIL", note)
         self.assertIn("原单号", note)
+
+
+
+def _inv_client() -> _Replay:
+    client = _out_client()
+    done = _ok(id=12, code="DEMO-001")
+    client.answers[_UPDATE][1] = U8CoError(409, "code_taken", "销售发票单号已被别的单据使用：DEMO-009")
+    client.answers[_UPDATE][3:6] = [done, done, done]
+    client.answers[_VERIFY] = [_ok() for _ in range(8)]
+    client.answers[_GEN] = [_ok(id=9, lines=1), _ok(id=11, lines=1), _ok(id=12, lines=1)]
+    return client
+
+
+def _inv_sql(ar: str = "ROW:1\n", rules: tuple[str, str] = ("ROW:0|1\n", "ROW:0|1\n")) -> _Sql:
+    return _Sql([
+        ("AS v\nFROM dbo.Warehouse AS w", [_PICK]),
+        ("MIN(d.iSOsID)", ["ROW:31\n"]),
+        ("MIN(x.iDLsID)", ["ROW:41\n"]),
+        ("FROM dbo.VoucherNumber", list(rules)),
+        ("dbo.Ar_Detail", [ar]),
+        ("AS h WHERE h.SBVID = 11", [_OLD]),
+        ("AS h WHERE h.SBVID <> 12", ["ROW:DEMO-009\n"]),
+        ("AS h WHERE h.SBVID = 12", [_NEW] * 4 + [_KEPT] * 4),
+        ("FROM dbo.VoucherHistory", [_HISTORY, _HISTORY]),
+        ("CONVERT(decimal(18,2)", [_LINES, _LINES]),
+        ("FROM dbo.SaleBillVouchs AS b", ["ROW:||SA02|DEMO-001|1\n"]),
+    ])
+
+
+class SaleInvoiceReplayTests(unittest.TestCase):
+    def test_pass_renames_then_reviews(self) -> None:
+        client = _inv_client()
+        status, note = _run(m.keep_code_sale_invoice, client, _inv_sql())
+        self.assertEqual(status, "PASS", note)
+        self.assertEqual(_sent(client, _UPDATE)[3]["head"], {"csbvcode": "DEMO-001"})
+        actions = [one["action"] for one in _sent(client, _VERIFY) if one["type"] == "sale_invoice"]
+        self.assertEqual(actions, ["verify", "arap_verify", "arap_unverify", "unverify"])
+        self.assertEqual([one["id"] for one in _sent(client, _DELETE)], [11, 12, 9, 1])
+
+    def test_ordinary_invoice_when_special_is_automatic(self) -> None:
+        client = _inv_client()
+        sql = _inv_sql(rules=("ROW:0|0\n", "ROW:1|0\n"))
+        status, note = _run(m.keep_code_sale_invoice, client, sql)
+        self.assertEqual(status, "PASS", note)
+        made = [one["head"] for one in _sent(client, _GEN) if one["type"] == "sale_invoice"]
+        self.assertEqual(made, [{"cvouchtype": "27"}, {"cvouchtype": "27"}])
+        self.assertEqual(["N'07'" in one for one in sql.queries if "dbo.VoucherNumber" in one], [True, False])
+
+    def test_reviewed_quantity_left_behind_is_not_a_failure(self) -> None:
+        client = _inv_client()
+        client.answers[_DELETE] = [_ok(deleted=True), U8CoError(409, "state_mismatch", "发票复核后又弃复")]
+        status, note = _run(m.keep_code_sale_invoice, client, _inv_sql())
+        self.assertEqual(status, "PASS", note)
+        self.assertIn("快照还原", note)
+
+    def test_missing_receivable_row_fails(self) -> None:
+        client = _inv_client()
+        status, note = _run(m.keep_code_sale_invoice, client, _inv_sql("ROW:0\n"))
+        self.assertEqual(status, "FAIL", note)
+        self.assertIn("往来明细", note)
 
 
 if __name__ == "__main__":

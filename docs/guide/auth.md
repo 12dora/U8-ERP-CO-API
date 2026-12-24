@@ -22,7 +22,7 @@ OpenAPI 里每个 `/v1/co` 操作带扩展字段 `x-u8co-access`，取值 `read`
 | 只读权限 | 标「读」的路由 | 写路由 403 `forbidden`「只读权限不能调用写操作」，不访问桥 |
 | 两个都没有 | 无 | 403 `forbidden`「无权使用 CO 接口」 |
 | 经营管理权限（信任项的 `mgmt_claim` 声明为 `true`，或 `scope` 含 `mgmt_scope`） | 经营管理查询 `/v1/co/mgmt/*`，公司间对账、多账套汇总、合并试算 `reports/intercompany_match`、`reports/aggregate`、`reports/consolidation`。写权限不代替它 | 403 `mgmt_forbidden`「无权查询经营管理数据」 |
-| 信任项写了 `perm_evaluate: true`，且令牌有读或写权限 | `perm/evaluate`（查别的操作员的权限，见 [权限查询](../ref/system/perm.md)）。桥上另按 `permEvaluateOperators` 校验 | 403 `forbidden`「无权查询其他操作员的权限」，不访问桥 |
+| 信任项写了 `perm_evaluate: true`，且令牌有读或写权限 | `perm/evaluate`（查别的操作员的权限，见 [权限查询](../ref/system/perm.md)），桥上另按 `permEvaluateOperators` 校验；`perm/check_operations`（写入操作的权限自检），桥上另须开启 `permCheckOperations` | 403 `forbidden`「无权查询其他操作员的权限」，不访问桥 |
 | 信任项写了 `stats: true`，且令牌有读或写权限 | `stats/usage`、`stats/candidates`（见 [调用统计](../ref/system/stats.md)）。写权限、经营管理权限都不代替它 | 403 `forbidden`「无权查询调用统计」 |
 | 信任项写了 `account_ops: true`，且令牌有读或写权限 | `accounts/copy`、`accounts/refresh`、`accounts/delete`、`accounts/cleanup`、`accounts/adopt`、`accounts/list`、`accounts/jobs/{id}`（见 [测试账套维护](accounts.md)）。读、写、经营管理、调用统计权限均不能代替它 | 403 `forbidden`「无权执行账套维护操作」 |
 

@@ -79,12 +79,12 @@ def make_client(claims: dict | None = None, auth: bool = True, **kw) -> TestClie
     return client
 
 
-def audit_line(out: str, endpoint: str) -> dict:
+def audit_line(out: str, endpoint: str, status: int = 200) -> dict:
     for line in out.splitlines():
         if not line.startswith("{"):
             continue
         payload = json.loads(line)
-        if payload.get("endpoint") == endpoint and payload.get("status") == 200:
+        if payload.get("endpoint") == endpoint and payload.get("status") == status:
             return payload
     raise AssertionError("missing audit line")
 

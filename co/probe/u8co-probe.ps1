@@ -2,7 +2,7 @@
 #Requires -PSEdition Core
 # 目录查询只读（SELECT）。可选的 U8 Login 会在 UFSystem 留下登录记录，不能说成完全不改库。
 # 不写注册表、不用 sa。脚本写出的文件只有本目录 results\u8co-probe-*.txt。
-# 读 U8 安装目录（-U8Home，缺省 D:\U8SOFT）下的文件必须显式带 -ReadU8Files。
+# 读 U8 安装目录（-U8Home，缺省 C:\U8SOFT）下的文件必须显式带 -ReadU8Files。
 # -DenyAccounts 里的账套（如正式账套）始终拒绝登录。其他账套必须出现在显式传入的 -TestAccountAllowlist 里。
 # 两个清单都写成逗号分隔的账套号，例如 -DenyAccounts 001,002。
 param(
@@ -13,7 +13,7 @@ param(
     [string]$Year = "",
     [string]$Date = "",
     [string]$Server = "127.0.0.1",
-    [string]$U8Home = "D:\U8SOFT",
+    [string]$U8Home = "C:\U8SOFT",
     [switch]$ReadU8Files
 )
 
@@ -345,6 +345,17 @@ function Write-SqlCatalog {
     } finally { Close-Com $ado }
 }
 
+# 先取 PATH 里的 sqlcmd，再按 ODBC 版本从新到旧找缺省安装位置；都没有返回空串。
+function Find-SqlCmd {
+    $found = Get-Command sqlcmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return [string]$found.Source }
+    foreach ($version in @("180", "170", "130", "110")) {
+        $path = "C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\$version\Tools\Binn\SQLCMD.EXE"
+        if ([System.IO.File]::Exists($path)) { return $path }
+    }
+    return ""
+}
+
 function Save-ProbeResult {
     $dir = Assert-UnderStaging (Join-Path $PSScriptRoot "results")
     [void][System.IO.Directory]::CreateDirectory($dir)
@@ -370,8 +381,8 @@ try {
     Add-ProbeLine "section=u8path"
     Write-U8InstallPath
     Add-ProbeLine "section=sql"
-    $sqlcmd = "C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE"
-    Add-ProbeLine ("sqlcmd=" + $sqlcmd + " exists=" + [System.IO.File]::Exists($sqlcmd) + " probe_uses=ADO-integrated")
+    $sqlcmd = Find-SqlCmd
+    Add-ProbeLine ("sqlcmd=" + $sqlcmd + " exists=" + ($sqlcmd -ne "") + " probe_uses=ADO-integrated")
     Add-ProbeLine "sql.note=只执行 SELECT。集成身份失败会写明，不会改用 sa。"
     Add-ProbeLine "account.note=UA_Account.iYear 是账套启用年度，不是当前会计年。登录请另传 -Year"
     Write-SqlCatalog

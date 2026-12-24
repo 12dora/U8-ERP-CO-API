@@ -139,8 +139,9 @@ namespace U8Co
 
         // 在来源行快照上叠入调用方给出的单价与税率，交给 StockGen.PoAmounts / Amounts 计算。
         // 保留来源/原行的 bTaxCost，不强行翻转；给出 iunitcost 时直接记下本币单价 _localUnitCost，避免汇率往返舍入漂移。
+        // fx 只在 allowUnitCost 时用到，其余可传 null。
         internal static Dictionary<string, object> Apply(Dictionary<string, object> src, Dictionary<string, object> raw,
-            decimal exch, bool allowUnitCost)
+            CurrencyCalc fx, bool allowUnitCost)
         {
             Dictionary<string, object> copy = new Dictionary<string, object>(src);
             if (raw == null)
@@ -167,9 +168,8 @@ namespace U8Co
             {
                 decimal unit;
                 StockUnits.Dec(Text(raw, "iunitcost"), out unit);
-                decimal rate = exch > 0m ? exch : 1m;
-                copy["iUnitPrice"] = StockUnits.Price(unit / rate);
-                copy["_localUnitCost"] = StockUnits.Price(unit);
+                copy["iUnitPrice"] = fx.PriceText(fx.ToForeign(unit));
+                copy["_localUnitCost"] = fx.PriceText(unit);
                 copy["_priceMode"] = "net";
             }
             return copy;

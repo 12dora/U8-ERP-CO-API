@@ -59,7 +59,7 @@ namespace U8Co
     }
 
     // 销售发货单与销售发票的立账字段（bcredit、dcreditstart、icreditdays、dgatheringdate）：全账套唯一的决策点。
-    // 依据来源（订单 / 发货单）的收付款协议 AA_Agreement.iLZYJ，与 U8 界面一致（2026 年手工单据逐条核对过）：
+    // 依据来源（订单 / 发货单）的收付款协议 AA_Agreement.iLZYJ，与 U8 界面一致：
     // 协议 iLZYJ=0（发货后N天 / 款到发货）：发货单立账，bcredit=1，立账日 = 发货日期 + iPLNum，账期 = dblZQNum，到期日 = 立账日 + 账期；
     //   发票 bcredit=0，保留抄来的三列（来源发货单没有到期日时按发货日期补算）；
     // 协议 iLZYJ=1（开票后N天）：发货单 bcredit=0、三列为空；发票 bcredit=1，立账日 = 发票日期 + iPLNum，账期、到期日同上；
@@ -162,7 +162,7 @@ namespace U8Co
         }
 
         // 表头取哪一张来源：存在蓝字来源时排除退货来源（蓝红混开顺序不影响表头立账）；
-        // 候选来源协议全相同取第一张（请求顺序），否则取 DLID 最大的一张（2026 年手工多来源发票，协议不同的 8/8 如此）。
+        // 候选来源协议全相同取第一张（请求顺序），否则取 DLID 最大的一张（同 U8 界面）。
         internal static int HeadIndex(List<CreditSource> sources)
         {
             bool blueOnly = HasBlue(sources);

@@ -141,17 +141,23 @@ namespace U8Co
             ComposePlan plan = new ComposePlan();
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
             ComposeGateMerge gate = new ComposeGateMerge();
-            for (int i = 0; i < rawSteps.Count; i++)
+            try
             {
-                ComposeStep step = ParseOneStep(cfg, env, rawSteps[i], i, names, gate);
-                plan.Steps.Add(step);
-                if (!string.IsNullOrEmpty(step.As))
+                for (int i = 0; i < rawSteps.Count; i++)
                 {
-                    names.Add(step.As);
+                    ComposeStep step = ParseOneStep(cfg, env, rawSteps[i], i, names, gate);
+                    plan.Steps.Add(step);
+                    if (!string.IsNullOrEmpty(step.As))
+                    {
+                        names.Add(step.As);
+                    }
                 }
             }
-            draft.Policy = gate.Policy;
-            draft.ReadOnlyMatch = gate.ReadOnlyMatch;
+            finally
+            {
+                draft.Policy = gate.Policy;
+                draft.ReadOnlyMatch = gate.ReadOnlyMatch;
+            }
             return plan;
         }
 
@@ -218,7 +224,7 @@ namespace U8Co
                 throw new BridgeException(400, ComposeRegistry.NotComposableCode,
                     ComposeRun.StepLabel(step.Index, step.ShortPath) + "不能参与组合：未登记");
             }
-            string refused = ComposeRegistry.Check(step.ShortPath, info.Type, info.Op, step.RawBody);
+            string refused = ComposeRegistry.Check(step.ShortPath, info.Type, info.Op, step.RawBody, env.Dry);
             if (refused != null)
             {
                 throw new BridgeException(400, ComposeRegistry.NotComposableCode,
@@ -229,7 +235,15 @@ namespace U8Co
                 ComposeGuard.CheckDryStep(step, info, step.RawBody);
             }
             AuditDraft stepDraft = StepDraft(env, step.FullPath);
-            step.PreInfo = WriteClassGate.Pre(cfg, gateBody, stepDraft, env.Acc, env.Operator);
+            try
+            {
+                step.PreInfo = WriteClassGate.Pre(cfg, gateBody, stepDraft, env.Acc, env.Operator);
+            }
+            catch (BridgeException)
+            {
+                gate.Refuse(stepDraft.Policy, stepDraft.ReadOnlyMatch);
+                throw;
+            }
             gate.Merge(stepDraft.Policy, stepDraft.ReadOnlyMatch);
         }
 
@@ -255,7 +269,7 @@ namespace U8Co
         static WorkItem TryParseSentinel(
             BridgeConfig cfg, Envelope env, string fullPath, Dictionary<string, object> sentinelBody, AuditDraft draft)
         {
-            Dictionary<string, object> injected = InjectEnvelope(sentinelBody, env);
+            Dictionary<string, object> injected = InjectEnvelope(sentinelBody, env, fullPath);
             AuditDraft stepDraft = StepDraft(env, fullPath);
             stepDraft.Ip = draft.Ip;
             stepDraft.Start = draft.Start;
@@ -264,7 +278,7 @@ namespace U8Co
 
         static WorkItem ParseOneStepItem(BridgeConfig cfg, Envelope env, ComposeStep step, string ip, DateTime start)
         {
-            Dictionary<string, object> injected = InjectEnvelope(step.RawBody, env);
+            Dictionary<string, object> injected = InjectEnvelope(step.RawBody, env, step.FullPath);
             AuditDraft stepDraft = StepDraft(env, step.FullPath);
             stepDraft.Ip = ip;
             stepDraft.Start = start;
@@ -289,7 +303,7 @@ namespace U8Co
         internal static WorkItem ParseResolvedStep(WorkItem outer, ComposeStep step, Dictionary<string, object> resolved)
         {
             Envelope env = EnvelopeFromOuter(outer);
-            Dictionary<string, object> injected = InjectEnvelope(resolved, env);
+            Dictionary<string, object> injected = InjectEnvelope(resolved, env, step.FullPath);
             AuditDraft stepDraft = StepDraft(env, step.FullPath);
             stepDraft.Ip = outer.ClientIp;
             stepDraft.Start = outer.Started;
@@ -361,7 +375,7 @@ namespace U8Co
             return item;
         }
 
-        static Dictionary<string, object> InjectEnvelope(Dictionary<string, object> stepBody, Envelope env)
+        static Dictionary<string, object> InjectEnvelope(Dictionary<string, object> stepBody, Envelope env, string fullPath)
         {
             Dictionary<string, object> map = new Dictionary<string, object>(stepBody.Count + 8);
             foreach (KeyValuePair<string, object> pair in stepBody)
@@ -380,6 +394,10 @@ namespace U8Co
             if (!string.IsNullOrEmpty(env.Trust))
             {
                 map[IdemReq.TrustField] = env.Trust;
+            }
+            if (env.Dry && ComposeRegistry.DryOnly(fullPath))
+            {
+                map[DryRunReq.Field] = true;
             }
             return map;
         }

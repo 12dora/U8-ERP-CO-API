@@ -24,7 +24,6 @@ EVAL = "/v1/perm/evaluate"
 ARC_LIST = "/v1/archives/list"
 NO_EVALUATOR = "本通道没有配置 account.perm_evaluator_file（权限核对的评估操作员）"
 _PAGE = 500
-_PAGES = 20
 
 
 class NoEvaluator(Exception):
@@ -66,7 +65,8 @@ def snapshot(env: Env, op: Operator) -> dict:
 def _pages(env: Env, op: Operator) -> list[dict] | None:
     found: list[dict] = []
     after = None
-    for _page in range(_PAGES):
+    seen: set = set()
+    while True:
         extra: dict = {"archive": "operator", "limit": _PAGE}
         if after not in (None, ""):
             extra["after"] = after
@@ -82,7 +82,9 @@ def _pages(env: Env, op: Operator) -> list[dict] | None:
         after = payload.get("next")
         if after in (None, ""):
             return found
-    raise ValueError(f"操作员超过 {_PAGE * _PAGES} 个，没有列完")
+        if after in seen:
+            raise ValueError(f"操作员列表的游标 {after} 重复，没有列完")
+        seen.add(after)
 
 
 def operators(env: Env, ev: Operator | None) -> list[dict]:

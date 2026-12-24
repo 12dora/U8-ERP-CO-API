@@ -29,6 +29,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+from co.e2e.account_values import tax_rate
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_other_docs_sql import sm_av_sql, sm_sql
@@ -196,7 +197,7 @@ def _shelf_run(run: _Run, parts: list[str]) -> tuple[str, str]:
     made = run.env.today
     want = ("E2ESL" + secrets.token_hex(4).upper(), made, _valid_until(made, int(parts[5]), parts[6]), parts[5], parts[6])
     head = {"cwhcode": wh, "cvencode": ven, "cdepcode": dep, "cptcode": ptype, "ddate": made, "cmemo": _MEMO}
-    line = {"cinvcode": inv, "iquantity": 1, "iunitcost": 1, "itaxrate": 13, "cbatch": want[0],
+    line = {"cinvcode": inv, "iquantity": 1, "iunitcost": 1, "itaxrate": tax_rate(run.env.bag), "cbatch": want[0],
             "dmadedate": made, "dvdate": want[2]}
     doc = run.made(_CREATE, {"type": "purchase_in", "head": head, "lines": [line]}, "新建保质期存货的无来源采购入库")
     run.drop("purchase_in", doc)

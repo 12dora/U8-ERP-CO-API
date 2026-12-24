@@ -2,13 +2,15 @@
 
 任何写入之前跑（__main__ 在 plan / run 之前）。不合时抛一条 SeedError，逐项写明哪里不同、该改 e2e 配置 seed 段的哪个键。
 编码方案取 GradeDef_Base（iYear = 0，CODINGRULE 每位是一级的长度，和桥算级次的口径一致）；账套里没有某个编码方案的行时
-不判断，交给 U8。科目按造数年度查 code 表，必须存在且是末级；现金流量项目查 fitemss98，必须存在且未关闭。
+不判断，交给 U8；货位编码没配时按账套货位编码方案第一级的长度取。科目按造数年度查 code 表，必须存在且是末级；
+现金流量项目查 fitemss98，必须存在且未关闭；本位币要和账套一致，配置的外币要在币种档案里。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.seed import data
 from co.e2e.seed.base import quoted
 from co.e2e.seed.context import SeedContext, SeedError
@@ -40,6 +42,8 @@ _CYCLE_KEYWORD = {
 }
 _GRADE_SQL = "SELECT KEYWORD AS kw, CODINGRULE AS coding_rule FROM GradeDef_Base WHERE iYear = 0 AND KEYWORD IN ({names})"
 _SUBJECT_SQL = "SELECT LTRIM(RTRIM(ccode)) AS code, bend AS leaf FROM code WHERE iyear = {year} AND ccode IN ({codes})"
+_HOME_SQL = "SELECT " + HOME_SQL + " AS name"
+_CURRENCY_SQL = "SELECT cexch_name AS name FROM foreigncurrency WHERE cexch_name IN ({names})"
 _CASH_SQL = (
     "SELECT LTRIM(RTRIM(citemcode)) AS code FROM fitemss98 WHERE ISNULL(bclose, 0) = 0 AND citemcode IN ({codes})"
 )
@@ -121,16 +125,31 @@ def cash_problems(rows: list[dict[str, str]], item: str) -> list[str]:
     return [f"现金流量项目 {item} 不存在或已关闭：设置 seed.gl.cash_flow_item"]
 
 
+def currency_problems(ctx: SeedContext) -> list[str]:
+    problems = []
+    rows = ctx.rows(_HOME_SQL)
+    home = rows[0].get("name", "").strip() if rows else ""
+    if home and home != data.CURRENCY:
+        problems.append(f"账套本位币是 {home}，造数用的是 {data.CURRENCY}：设置 seed.currency")
+    if data.FX_CURRENCY != data.DEFAULT_FX_CURRENCY and not ctx.rows(_CURRENCY_SQL.format(names=quoted([data.FX_CURRENCY]))):
+        problems.append(f"币种档案里没有 {data.FX_CURRENCY}：先在 U8 建这个币种，或改 seed.fx_currency")
+    return problems
+
+
+def fit_position(rules: dict[str, str]) -> None:
+    ends = levels(rules.get("positionclass", ""))
+    if ends:
+        data.fit_position(ends[0])
+
+
 def check(ctx: SeedContext) -> None:
     """只读核对；有不合的就抛 SeedError（一条消息列出全部），之前不写任何东西。"""
-    year = ctx.day[:4]
-    if not year.isdigit():
-        raise SeedError("日期不合法：" + ctx.day)
-    items = needs()
-    keywords = sorted({need.keyword for need in items})
+    year = ctx.fiscal()[0]
+    keywords = sorted({need.keyword for need in needs()})
     rows = ctx.rows(_GRADE_SQL.format(names=quoted(keywords)))
     rules = {row.get("kw", "").strip().lower(): row.get("coding_rule", "").strip() for row in rows}
-    problems = scheme_problems(rules, items)
+    fit_position(rules)
+    problems = scheme_problems(rules, needs()) + currency_problems(ctx)
     gl = subjects()
     problems += subject_problems(ctx.rows(_SUBJECT_SQL.format(year=year, codes=quoted([c for _k, c in gl]))), gl)
     cash = data.GL["cash_flow_item"]

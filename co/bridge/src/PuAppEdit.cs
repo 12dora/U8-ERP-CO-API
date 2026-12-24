@@ -250,6 +250,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
+            LineCap.RequireMerged(rows.Count - deletes + adds, rows.Count, LineCap.Max);
         }
 
         static PuOp FindOp(List<PuOp> ops, int id)

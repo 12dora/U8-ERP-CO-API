@@ -5,7 +5,8 @@ namespace U8Co
 {
     // 采购发票新 z:row 的属性：与 U8 自己加载出的发票同一套，值用 U8 的格式：
     // 布尔 True/False，bpayment 等整型 0，日期 yyyy-MM-dd，税率如 13。存货、入库行上的值由 SQL 取。
-    // 普通发票（02）按 U8 客户端录入的做法：idiscounttaxtype=1，表头表体税率 0，btaxcost=False，iVTid 8165；专用发票（01）iVTid 8163。
+    // 普通发票（02）按 U8 客户端录入的做法：idiscounttaxtype=1，表头表体税率 0，btaxcost=False，iVTid 固定 8165；
+    // 专用发票（01）的 iVTid 取卡片 25 的缺省模板（MetaFieldsVt.Stamp）。
     internal static partial class PuInv
     {
         static readonly string[] HeadFixed = new string[]
@@ -39,7 +40,7 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
-                Put(dom, row, schema, "ivtid", plain ? "8165" : "8163");
+                Put(dom, row, schema, "ivtid", plain ? "8165" : MetaFieldsVt.Stamp(job.Ctx.Conn, "purchase_invoice"));
                 Put(dom, row, schema, "idiscounttaxtype", plain ? "1" : "0");
                 Put(dom, row, schema, "cpbvbilltype", job.BillType);
                 Put(dom, row, schema, "cpbvcode", job.Code);

@@ -4,7 +4,7 @@
 qm01-create-delete：采购订单生成新到货单（要检验的存货，bGsp = 1、bInspect = 0）→ 审核 → 来料报检单（部分数量，
   U8 按选项自动审核，到货行 fInspectQuantity、bInspect 回写）→ 报检单单独审核 400 → 来料检验单（检验员取报检部门的人员，
   检验方案取该存货最近一张来料检验单的方案）→ 报检单行 FSUMCHECKQTY、BFLAG 回写 → 删检验单 → 删报检单（桥先弃审）→
-  计数回到 0、bInspect 回 0 → 弃审并删除到货单（补偿）。途中夹着拒绝路径：报检超出剩余 409、检验单缺检验员 400、
+  计数回到 0、bInspect 回 0 → 弃审并删除到货单（补偿）。途中夹着拒绝路径：报检超出剩余 409、
   检验超出报检数量 409、已有检验单的报检单删除 409。
 qm02-create-delete：已审核生产订单行 → 产品报检单（DeclaredQty +1）→ 产品检验单 → 已有检验单的报检单删除 409 →
   删检验单 → 删报检单 → DeclaredQty 回到原值。
@@ -103,12 +103,6 @@ def qmi_qm03(env: Env) -> dict:
     return _check(env, "qm_incoming_check", "qmi", "qmi_q1l", "qmi_t3")
 
 
-def qmi_qm03_noperson(env: Env) -> dict:
-    body = qmi_qm03(env)
-    body["head"].pop("cCheckPersonCode")
-    return body
-
-
 def qmi_qm03_over(env: Env) -> dict:
     # 报检 1 个，检验 2 个超出，桥应 409。
     body = qmi_qm03(env)
@@ -125,7 +119,6 @@ QMI_BUILDERS = {
     "qmi_qm01": qmi_qm01,
     "qmi_qm01_over": qmi_qm01_over,
     "qmi_qm03": qmi_qm03,
-    "qmi_qm03_noperson": qmi_qm03_noperson,
     "qmi_qm03_over": qmi_qm03_over,
     "qmp_qm02": qmp_qm02,
     "qmp_qm04": qmp_qm04,
@@ -172,7 +165,6 @@ def _qm01_tail_steps() -> tuple:
     # 来料检验单 → 回写 → 报检单删除 409 → 删检验单 → 删报检单 → 计数归零 → 弃审并删除到货单。
     check = _made("qm_incoming_check", ("lines", "1"), ("state.verified", "false"))
     return (
-        apply_step(_GEN, "qmi_qm03_noperson", _Q1, (), (400, "bad_request")),
         apply_step(_GEN, "qmi_qm03_over", _Q1, (), _CONFLICT),
         apply_step(_GEN, "qmi_qm03", _Q1, check),
         keep_step("qmi_qm03"),
@@ -189,7 +181,7 @@ def _qm01_tail_steps() -> tuple:
 
 
 def _qm01_case() -> CaseSpec:
-    title = "来料报检单、来料检验单新增与删除：到货 / 报检 / 检验回写，超量 409、缺检验员 400、有检验单删报检单 409"
+    title = "来料报检单、来料检验单新增与删除：到货 / 报检 / 检验回写，超量 409、有检验单删报检单 409"
     # 到货单动现存量口径（待入），按 tags.py 的保守约定带 stock；src 标签绑定挑中的采购订单，和别的到货生单互斥。
     tags = frozenset(
         (

@@ -119,7 +119,7 @@ namespace U8Co
             }
             if (opaqueArgs)
             {
-                // 拿带密句柄构造出来的对象可能装着它（CR-F P1-3）。
+                // 拿带密句柄构造出来的对象可能装着它。
                 ProbeGuard.Mark(obj);
             }
             Line line = ProbeOut.Begin(run, step, true);

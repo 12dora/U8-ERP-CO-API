@@ -29,7 +29,7 @@ from tests.test_readonly_exceptions import (
     _rules,
     _update,
 )
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, parse_exceptions
+from u8co_api.readonly_exceptions import allows, parse_exceptions
 
 
 def _fields(**over) -> dict:
@@ -233,7 +233,6 @@ def test_allows_matches_the_path_and_the_archive() -> None:
     assert allows(_rules(op="customer_address_add"), "co:archives/customer_address_delete", district) is False
     assert allows(rules, "co:archives/customer_fields/x", district) is False
     assert allows(rules, "co:vouchers/create", district) is False
-    assert allows(rules, "archives/create", district) is False
     assert allows(_rules(op="customer_fields"), "co:archives/customer_address", district) is False
     assert allows(_rules(op="create", archives=["district_class"]), "co:archives/customer_person", district) is False
 
@@ -296,16 +295,6 @@ def test_health_keeps_the_bridge_archives_key() -> None:
     assert data["read_only_exceptions"][0]["archives"] == ["district_class"]
 
 
-@pytest.mark.parametrize("op", ("create", "delete"))
-@pytest.mark.parametrize("archives", (None, ()))
-def test_rule_without_archives_never_covers_create_or_delete(op: str, archives: tuple | None) -> None:
-    # 解析器要求这两个 op 必须带 archives；对象被直接构造成没有时也不能放行。
-    rule = ReadOnlyException(("803",), ("op009",), "archives", op, archives)
-    payload = {"acc": "803", "operator": "op009", "archive": "district_class"}
-    assert rule.covers(payload) is False
-    assert allows((rule,), f"co:archives/{op}", payload) is False
-
-
 def _customer_create(**over) -> dict:
     fields = {"name": "示例客户", "abbrname": "示例客户", "sort_code": "C10", "spec_operator": "P900011"}
     body = _login(operator="op009", archive="customer", code="C900002", fields=fields)
@@ -338,23 +327,3 @@ def test_customer_update_and_delete_stay_refused_with_create_open() -> None:
     assert allows(rules, "co:archives/create", payload) is True
     assert allows(rules, "co:archives/update", payload) is False
     assert allows(rules, "co:archives/delete", payload) is False
-
-
-def test_forged_customer_delete_rule_never_covers() -> None:
-    # 解析器拒绝 delete + customer；对象被直接构造出来时也不能放行。
-    rule = ReadOnlyException(("803",), ("op009",), "archives", "delete", ("customer",))
-    payload = {"acc": "803", "operator": "op009", "archive": "customer"}
-    assert rule.covers(payload) is False
-    assert allows((rule,), "co:archives/delete", payload) is False
-
-
-@pytest.mark.parametrize("archives", (None, ("customer",)))
-def test_forged_customer_update_rule_never_covers(archives: tuple | None) -> None:
-    # 解析器不收 op=update；对象被直接构造出来时也不能放行 archives/update（客户 EAI 修改会清银行账号）。
-    rule = ReadOnlyException(("803",), ("op009",), "archives", "update", archives)
-    payload = {"acc": "803", "operator": "op009", "archive": "customer"}
-    assert rule.covers(payload) is False
-    assert allows((rule,), "co:archives/update", payload) is False
-    fake = FakeBridge()
-    _refused(_gated(fake, read_only_exceptions=(rule,)).post(_UPDATE, json=_update()))
-    assert fake.calls == []

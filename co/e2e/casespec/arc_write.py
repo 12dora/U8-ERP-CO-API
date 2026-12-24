@@ -109,7 +109,7 @@ def step_arc_sql(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     return judge_cell(cell, step.code)
 
 
-# E1 把它并入 runner._HANDLERS（已含总账的三个步骤）。
+# 由 runner._HANDLERS 一并分派（已含总账的三个步骤）。
 CORE_HANDLERS = dict(FIN_HANDLERS)
 CORE_HANDLERS.update({"core_arc": step_arc, "core_arcsql": step_arc_sql, "core_arcpick": step_arc_pick})
 CORE_HANDLERS.update(PPERSON_HANDLERS)

@@ -231,7 +231,7 @@ def test_new_responses_keep_bridge_fields() -> None:
 
 
 class _ArapBridge(FakeBridge):
-    """收付款单与生产订单按合同 A1/A3 的形状返回：state 代替 acc/verified_by/verified_at。"""
+    """收付款单与生产订单按约定的形状返回：state 代替 acc/verified_by/verified_at。"""
 
     def call(self, path: str, payload: dict) -> dict:
         body = super().call(path, payload)

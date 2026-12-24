@@ -181,7 +181,7 @@ namespace U8Co
                 return null;
             }
             ParityDoc doc = BaseDoc("sale_order", id, head, "cSOCode");
-            List<Dictionary<string, object>> rows = Rows.Query(conn, SoLinesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, SoLinesSql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 ParityLine line = ParseBaseLine(rows[i], "iSOsID");
@@ -208,7 +208,7 @@ namespace U8Co
             doc.IsRed = isRed;
             doc.ArchiveCusName = CoRows.Col(head, "arc_cusname").Trim();
             FillCredit(doc, head);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, DispLinesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, DispLinesSql, new object[] { id });
             HashSet<string> banks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < rows.Count; i++)
@@ -255,7 +255,7 @@ namespace U8Co
             doc.ExchName = CoRows.Col(head, "cexch_name").Trim();
             doc.TaxRate = CoRows.Col(head, "iTaxRate").Trim();
             FillCredit(doc, head);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, InvLinesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, InvLinesSql, new object[] { id });
             HashSet<int> seenDl = new HashSet<int>();
             HashSet<string> banks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);

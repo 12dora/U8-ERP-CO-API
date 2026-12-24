@@ -88,7 +88,7 @@ namespace U8Co
             return spec;
         }
 
-        // 各类型新增实际生效的行数上限：除生产订单（50）与采购手工结算（400，U8 选项上限）外统一走 LineCap.MaxLines。
+        // 各类型新增实际生效的行数上限：除生产订单（50）与采购手工结算（按 U8 选项，meta 报出厂值 400）外统一走 LineCap.MaxLines。
         static int CreateLinesMax(VoucherKind k)
         {
             if (k.Name == "production_order")

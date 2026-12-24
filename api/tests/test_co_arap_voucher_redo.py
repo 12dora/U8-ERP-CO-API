@@ -186,11 +186,12 @@ def test_redo_gate_refusal_keeps_the_read_only_view() -> None:
 
 
 def test_redo_repair_conflict_keeps_legacy_message_without_rebuild() -> None:
-    legacy = "请求参数无效：repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect"
+    legacy = "请求参数无效：repair 只补完上次中断的重做，不能同时给 digest、income_accounts、opposite_accounts、line_digests、expect"
     fake = FakeBridge()
     for extra in (
         {"digest": "销售"},
         {"income_accounts": {"101": "600101"}},
+        {"opposite_accounts": ["640101"]},
         {"line_digests": {"101": "销售"}},
         {"expect": {"rows_hash": _HASH}},
     ):

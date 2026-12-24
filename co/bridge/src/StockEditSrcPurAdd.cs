@@ -343,9 +343,10 @@ namespace U8Co
             {
                 exch = 1m;
             }
+            CurrencyCalc fx = CurrencyCalc.Of(run.Conn, DomRows.Get(run.HeadRow, "cExch_Name"), exch);
             string headRate = DomRows.Get(run.HeadRow, "iTaxRate").Trim();
-            Dictionary<string, object> priced = PuPriceOverride.Apply(arg.Src, arg.Line, exch, true);
-            Dictionary<string, string> amt = StockGen.Amounts(priced, arg.Qty, exch, headRate);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(arg.Src, arg.Line, fx, true);
+            Dictionary<string, string> amt = StockGen.Amounts(priced, arg.Qty, fx, headRate);
             foreach (KeyValuePair<string, string> kv in amt)
             {
                 StockDom.SetCell(run.Dom, arg.Row, kv.Key, kv.Value, run.Schema);

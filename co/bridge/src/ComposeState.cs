@@ -98,6 +98,23 @@ namespace U8Co
         public string Policy = "";
         public string ReadOnlyMatch = "";
 
+        // 被拒步骤的判定记为整笔的判定（审计）；只读判定本身拒绝时不保留之前步骤的命中种类。
+        public void Refuse(string stepPolicy, string stepMatch)
+        {
+            if (!string.IsNullOrEmpty(stepPolicy))
+            {
+                Policy = stepPolicy;
+            }
+            if (stepPolicy == ReadOnlyGate.Code)
+            {
+                ReadOnlyMatch = "";
+            }
+            else if (!string.IsNullOrEmpty(stepMatch) && string.IsNullOrEmpty(ReadOnlyMatch))
+            {
+                ReadOnlyMatch = stepMatch;
+            }
+        }
+
         public void Merge(string stepPolicy, string stepMatch)
         {
             if (stepPolicy == ReadOnlyGate.ExceptionCode)
@@ -122,12 +139,18 @@ namespace U8Co
                 return;
             }
             ComposeGateMerge gate = new ComposeGateMerge();
-            for (int i = 0; i < outer.Compose.Steps.Count; i++)
+            try
             {
-                PostGateStep(outer, outer.Compose.Steps[i], gate);
+                for (int i = 0; i < outer.Compose.Steps.Count; i++)
+                {
+                    PostGateStep(outer, outer.Compose.Steps[i], gate);
+                }
             }
-            outer.Policy = gate.Policy;
-            outer.ReadOnlyMatch = gate.ReadOnlyMatch;
+            finally
+            {
+                outer.Policy = gate.Policy;
+                outer.ReadOnlyMatch = gate.ReadOnlyMatch;
+            }
         }
 
         static void PostGateStep(WorkItem outer, ComposeStep step, ComposeGateMerge gate)
@@ -140,7 +163,15 @@ namespace U8Co
                     return;
                 }
                 WorkItem target = step.Item ?? SyntheticStepItem(outer, step);
-                WriteClassGate.Post(target);
+                try
+                {
+                    WriteClassGate.Post(target);
+                }
+                catch (BridgeException)
+                {
+                    gate.Refuse(target.Policy, target.ReadOnlyMatch);
+                    throw;
+                }
                 gate.Merge(target.Policy, target.ReadOnlyMatch);
             }
             catch (BridgeException ex)

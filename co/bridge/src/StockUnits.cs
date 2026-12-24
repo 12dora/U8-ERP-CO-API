@@ -87,6 +87,17 @@ namespace U8Co
             return Math.Round(value, 6, MidpointRounding.AwayFromZero);
         }
 
+        // 数量比较的唯一口径：差额按 6 位小数取整，差 0.000001 也算不同，只吸收 6 位以后的尾差。
+        public static bool QtyOver(decimal a, decimal b)
+        {
+            return Round6(a - b) > 0m;
+        }
+
+        public static bool QtySame(decimal a, decimal b)
+        {
+            return Round6(a - b) == 0m;
+        }
+
         public static string Money(decimal value)
         {
             return Round2(value).ToString("0.00", CultureInfo.InvariantCulture);

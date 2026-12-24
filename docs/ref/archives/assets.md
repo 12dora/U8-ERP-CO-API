@@ -305,7 +305,7 @@ POST fa/changes/create
 
 - 没有撤销：U8 的 EAI 不提供变动单删除。**删除变动单（`FA1606`）在 U8 客户端做**；计提减值准备（11）没有可用的转回（12 暂不支持），要撤销同样在客户端删除这张变动单；资产减少同样在客户端。
 - 功能权限 `FA1602`（变动单增加，与卡片新增 `FA1502` 独立）；数据权限：卡片全部版本的全部使用部门都在授权内（403）。
-- 写入策略归 `(fa_card, fa_change)`：放行卡片新增、撤销不连带放行本路由；只读账套 403 `account_read_only`，没有只读例外。支持预演（`validate`：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change`）和幂等键，预演 `detail.fa_change` 在带工作量信息时（7 改为工作量法、8）另有 `work_total`、`work_unit`、`work_done`。
+- 写入策略归 `(fa_card, fa_change)`：放行卡片新增、撤销不连带放行本路由；只读账套 403 `account_read_only`，可用只读例外的 `open` 写 `fa/changes/create` 开放。支持预演（`validate`：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change`）和幂等键，预演 `detail.fa_change` 在带工作量信息时（7 改为工作量法、8）另有 `work_total`、`work_unit`、`work_done`。
 
 <details markdown="1"><summary>U8 实现</summary>
 

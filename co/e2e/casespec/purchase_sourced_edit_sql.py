@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 
@@ -30,7 +31,7 @@ def pick_two_invs_sql() -> str:
         "  SELECT TOP 1 w.cWhCode FROM dbo.Warehouse AS w WHERE ISNULL(w.bWhPos, 0) = 0 ORDER BY w.cWhCode\n"
         "), ven AS (\n"
         "  SELECT TOP 1 v.cVenCode FROM dbo.Vendor AS v\n"
-        "  WHERE ISNULL(v.cVenExch_name, N'') IN (N'', N'人民币') AND (v.dEndDate IS NULL OR v.dEndDate > GETDATE())\n"
+        "  WHERE ISNULL(v.cVenExch_name, N'') IN (N'', " + HOME_SQL + ") AND (v.dEndDate IS NULL OR v.dEndDate > GETDATE())\n"
         "  ORDER BY v.cVenCode\n"
         "), dep AS (\n"
         "  SELECT TOP 1 d.cDepCode FROM dbo.Department AS d WHERE ISNULL(d.bDepEnd, 0) = 1 ORDER BY d.cDepCode\n"

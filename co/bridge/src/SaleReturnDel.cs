@@ -6,7 +6,7 @@ namespace U8Co
     // 退货单删除：VT 10 读入、每行 editprop=D、CoTrans 里带 UPDLOCK 记下原发货行（按 iCorID）和订单行的基准，
     // CO Delete 之后在同一事务里核对 U8 把回写退回去了：原行 iRetQuantity 与 fretqtywkp（表头 bneedbill=0）或
     // fretqtyykp（bneedbill=1）减退货数；订单行 fretquantity 减、iFHQuantity 加。不符 409 回滚，审计记前后值。
-    // 没有 iCorID 的旧退货行不核对原行。K12：挂着退货申请单行（irtnappid）的行另核对申请行 fretqty 退回（SaleGenApplyRet.cs）。
+    // 没有 iCorID 的旧退货行不核对原行。挂着退货申请单行（irtnappid）的行另核对申请行 fretqty 退回（SaleGenApplyRet.cs）。
     internal static partial class SaleGen
     {
         const string RedLinesSql = "select iDLsID, iCorID, iSOsID, isnull(irtnappid,0) as app, "
@@ -54,7 +54,7 @@ namespace U8Co
                 bool invoiced = CoRows.FlagOf(Rows.One(ctx.Conn, NeedBillSql, new object[] { id }), "bneedbill");
                 Dictionary<int, decimal[]> origs = new Dictionary<int, decimal[]>();
                 Dictionary<int, decimal[]> so = new Dictionary<int, decimal[]>();
-                // K12：参照退货申请单生成的行（irtnappid），核对申请行 fretqty 退回（SaleGenApplyRet.cs）。
+                // 参照退货申请单生成的行（irtnappid），核对申请行 fretqty 退回（SaleGenApplyRet.cs）。
                 Dictionary<int, decimal[]> apps = new Dictionary<int, decimal[]>();
                 ReadDeleteBase(ctx.Conn, id, invoiced, origs, so, apps);
                 object[] args = new object[] { doms[0], doms[1] };
@@ -84,7 +84,7 @@ namespace U8Co
         static void ReadDeleteBase(object conn, int id, bool invoiced, Dictionary<int, decimal[]> origs,
             Dictionary<int, decimal[]> so, Dictionary<int, decimal[]> apps)
         {
-            List<Dictionary<string, object>> lines = Rows.Query(conn, RedLinesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, RedLinesSql, new object[] { id });
             for (int i = 0; i < lines.Count; i++)
             {
                 decimal qty = PuInv.Num(CoRows.Col(lines[i], "qty"));

@@ -10,7 +10,7 @@ namespace U8Co
     // 避免同名属性的二义性），写入时按属性类型转换（short、byte、int? 等）。缺属性抛 503 u8_unavailable。
     internal static class GlFxDto
     {
-        // GetVouchDefualtValue 给的、U8 新增凭证时抄到结转凭证上的表头字段（X2：FrmVoucher.AddVoucher）。
+        // GetVouchDefualtValue 给的、U8 新增凭证时抄到结转凭证上的表头字段（FrmVoucher.AddVoucher）。
         internal static readonly string[] HeadCopy = new string[]
         {
             "isignseq", "csign", "ino_id", "iperiod", "iyear", "dbill_date", "cbill", "csigntext"

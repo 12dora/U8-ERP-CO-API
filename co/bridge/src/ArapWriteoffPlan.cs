@@ -152,6 +152,7 @@ namespace U8Co
             plan.ReceiptDate = CoRows.Col(head, "vdate");
             plan.Dw = CoRows.Col(head, "cDwCode");
             plan.Currency = Cur(head, local);
+            CurrencyCalc.RequireMultiply(conn, plan.Currency);
             plan.Targets = new List<WriteoffTarget>();
             if (CoRows.Col(head, "auditor").Length == 0)
             {

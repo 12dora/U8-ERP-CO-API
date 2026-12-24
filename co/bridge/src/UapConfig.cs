@@ -32,11 +32,11 @@ namespace U8Co
         internal const string Key = "uapReports";
 
         // 调用方没给的条件项：true 时用过滤定义里的 defaultvalue（没有缺省或是 OLE 空日期时为空串），false 时一律空串。
-        // 只此一处开关（commander 用实际数据核对后再定）。
+        // 只此一处开关。
         internal static readonly bool ApplyXmlDefaults = true;
 
         // 结果表复制方式：true = SELECT IDENTITY(int,1,1) … INTO；false = 先 SELECT * INTO 再 ALTER TABLE ADD IDENTITY。
-        // 两种都实现，commander 实测后定；SELECT INTO 失败（结果表自带标识列）时自动改用第二种。
+        // 两种都实现；SELECT INTO 失败（结果表自带标识列）时自动改用第二种。
         internal static readonly bool CopyBySelectInto = true;
 
         static readonly string[] Keys = new string[]

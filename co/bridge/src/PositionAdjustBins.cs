@@ -72,7 +72,7 @@ namespace U8Co
         // 审核、弃审前：库里的表体行。
         internal static List<BinLine> FromDb(object conn, int id)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
             List<BinLine> list = new List<BinLine>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

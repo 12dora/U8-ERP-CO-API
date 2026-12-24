@@ -24,7 +24,7 @@ namespace U8Co
                 }
                 if (bs != null)
                 {
-                    GateBs(bs, line, plan.Date);
+                    GateBs(bs, line, plan);
                     ven = SameVendor(ven, CoRows.Col(bs.Row, "cVenCode"));
                 }
                 if (rd != null && bs != null && !SameCode(rd.InvCode, bs.InvCode))
@@ -115,7 +115,7 @@ namespace U8Co
             }
         }
 
-        static void GateBs(ManBs bs, ManLine line, string date)
+        static void GateBs(ManBs bs, ManLine line, ManPlan plan)
         {
             Dictionary<string, object> row = bs.Row;
             if (CoRows.Col(row, "cBusType") != "普通采购")
@@ -130,11 +130,11 @@ namespace U8Co
             {
                 throw State(Where(line) + "现付发票不支持结算");
             }
-            if (!PuSettleManGate.IsRmb(CoRows.Col(row, "Exch")))
+            if (!PuSettleManGate.IsHome(CoRows.Col(row, "Exch"), plan.Home))
             {
-                throw State(Where(line) + "只支持人民币发票结算");
+                throw State(Where(line) + "只支持本位币发票结算");
             }
-            GateBill(bs, line, date);
+            GateBill(bs, line, plan.Date);
         }
 
         static void GateBill(ManBs bs, ManLine line, string date)

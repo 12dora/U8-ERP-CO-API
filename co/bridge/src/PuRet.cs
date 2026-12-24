@@ -210,7 +210,7 @@ namespace U8Co
 
         static List<RetLine> LoadLines(object conn, RetJob job, object[] lines)
         {
-            decimal exch = Rate(CoRows.Col(job.Src, "nflat"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Src, "cexch_name"), Rate(CoRows.Col(job.Src, "nflat")));
             string headRate = CoRows.Col(job.Src, "iTaxRate");
             List<RetLine> list = new List<RetLine>();
             for (int i = 0; i < lines.Length; i++)
@@ -237,7 +237,7 @@ namespace U8Co
                     throw new BridgeException(409, "state_mismatch", "来源行没有单价");
                 }
                 // 负数量：金额随之为负，单价仍为正。
-                line.Amt = StockGen.PoAmounts(line.Src, -line.Qty, exch, headRate);
+                line.Amt = StockGen.PoAmounts(line.Src, -line.Qty, fx, headRate);
                 list.Add(line);
             }
             return list;

@@ -83,7 +83,7 @@ namespace U8Co
 
         static Dictionary<int, Dictionary<string, object>> OutLineInfo(object conn, int dlid)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, OutLineSql, new object[] { dlid }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutLineSql, new object[] { dlid });
             Dictionary<int, Dictionary<string, object>> map = new Dictionary<int, Dictionary<string, object>>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
@@ -231,7 +231,7 @@ namespace U8Co
                 {
                     have = 0m;
                 }
-                if (have + 0.000001m < kv.Value)
+                if (StockUnits.QtyOver(kv.Value, have))
                 {
                     throw new BridgeException(409, "stock_shortage", Shortage(what, key, have, kv.Value));
                 }

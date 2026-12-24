@@ -36,7 +36,7 @@ class Caller:
     mgmt: bool = False
     # 令牌的 sub（去掉首尾空白，最多 200 字符）；没有时为空串。
     subject: str = ""
-    # 信任项的 perm_evaluate：可以调 perm/evaluate（查别的操作员的权限）。
+    # 信任项的 perm_evaluate：可以调 perm/evaluate、perm/check_operations（查别的操作员的权限）。
     perm_evaluate: bool = False
     # 信任项的 on_behalf_header：机器调用方代人调用时，审计的终端用户取 U8CO_USER_HEADER 头。
     on_behalf_header: bool = False

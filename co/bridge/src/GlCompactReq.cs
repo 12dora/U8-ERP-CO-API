@@ -117,7 +117,7 @@ namespace U8Co
         }
 
         // 锁键："gl:compact:<年度>-<期间>"，加记账 / 取消记账 / 红字冲销的 "gl:post"、结账的 "period:gl"、
-        // 结转的 "gl:transfer:<年度>-<期间>" 和常见类别的新凭证编号 "new:gl:<类别>"（与 gl/vouchers/create 互斥）。
+        // 结转的 "gl:transfer:<年度>-<期间>" 和新凭证编号 "new:gl"（GlLocks.New，与 gl/vouchers/create 互斥）。
         // 单张凭证的修改、删除按凭证键锁，不在这里：由写入串行（serializeWrites，RequireSerial）排开；整理前查 GL_mvcontrol。
         public static string[] LockKeys(Dictionary<string, object> body, string loginYear)
         {
@@ -129,10 +129,7 @@ namespace U8Co
             keys.Add("gl:post");
             keys.Add("period:gl");
             keys.Add("gl:transfer:" + month);
-            foreach (string sign in GlTransferReq.Signs)
-            {
-                keys.Add("new:gl:" + sign);
-            }
+            keys.Add(GlLocks.New);
             return keys.ToArray();
         }
     }

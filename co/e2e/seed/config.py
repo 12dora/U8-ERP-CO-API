@@ -1,4 +1,4 @@
-"""e2e 配置里可选的 seed 段：按测试账套的编码方案和科目表改造数用的编码、科目和日期。
+"""e2e 配置里可选的 seed 段：按测试账套改造数用的编码、科目、日期、币种、税率和人事字典值。
 
 没写 seed 段（或写了空对象）时造数和缺省完全一样。写了的键逐项校验，不认识的键拒绝。
 键和缺省值见 data.py 顶部的可覆盖值；改了哪些编码，造数前的预检（preflight.py）按账套的编码方案和科目表核对。
@@ -20,7 +20,8 @@ from co.e2e.settings_parse import ConfigError
 _CODE = re.compile(r"^[A-Za-z0-9]{1,20}\Z")
 _SUBJECT = re.compile(r"^\d{4,30}\Z")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
-_TOP = frozenset(("date", "codes", "cycle_codes", "gl"))
+_TOP = frozenset(("date", "codes", "cycle_codes", "gl", "currency", "fx_currency", "tax_rate", "person"))
+_PERSON_KEYS = frozenset(("employ_state", "person_type", "employment_form"))
 _CODE_KEYS = frozenset(
     ("departments", "customer_class", "vendor_class", "inventory_class", "rd_style", "settle_style", "district_class",
      "position")
@@ -31,7 +32,7 @@ _GL_KEYS = frozenset(("expense_account", "payable_account", "bank_account", "cas
 
 @dataclass(frozen=True)
 class SeedOverrides:
-    # 只存配置里写了的键（点分路径 → 值）；值是字符串或字符串元组。
+    # 只存配置里写了的键（点分路径 → 值）；值是字符串、字符串元组或税率数值。
     items: tuple[tuple[str, object], ...] = ()
 
     def get(self, key: str, default: object = None) -> object:
@@ -109,6 +110,33 @@ def _parse_gl(sec: dict, out: list) -> None:
         out.append(("gl." + key, value.strip()))
 
 
+def _currency(value: object, label: str) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if data.SAFE_CODE.fullmatch(text) is None:
+        raise ConfigError(f"配置项 {label} 必须是 1–30 个字符的币种名称")
+    return text
+
+
+def _rate(value: object) -> int | float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 100:
+        raise ConfigError("配置项 seed.tax_rate 必须是 0 到 100（不含 100）的数")
+    return int(value) if value == int(value) else value
+
+
+def _parse_money(raw: dict, out: list) -> None:
+    for key in ("currency", "fx_currency"):
+        if raw.get(key) is not None:
+            out.append((key, _currency(raw[key], "seed." + key)))
+    if raw.get("tax_rate") is not None:
+        out.append(("tax_rate", _rate(raw["tax_rate"])))
+
+
+def _parse_person(sec: dict, out: list) -> None:
+    sp.known(sec, _PERSON_KEYS, "配置项 seed.person")
+    for key, value in sec.items():
+        out.append(("person." + key, _code(value, "seed.person." + key)))
+
+
 def _object(data_: dict, key: str) -> dict:
     value = data_.get(key, {})
     if value is None:
@@ -131,6 +159,8 @@ def parse(raw: object) -> SeedOverrides:
     _parse_codes(_object(raw, "codes"), out)
     _parse_cycle(_object(raw, "cycle_codes"), out)
     _parse_gl(_object(raw, "gl"), out)
+    _parse_money(raw, out)
+    _parse_person(_object(raw, "person"), out)
     return SeedOverrides(tuple(out))
 
 
@@ -164,6 +194,12 @@ _SIMPLE = {
     "codes.settle_style": "SETTLE_STYLE",
     "codes.district_class": "DISTRICT",
     "codes.position": "POSITION",
+    "currency": "CURRENCY",
+    "fx_currency": "FX_CURRENCY",
+    "tax_rate": "TAX_RATE",
+    "person.person_type": "PERSON_TYPE",
+    "person.employ_state": "EMPLOY_STATE",
+    "person.employment_form": "EMPLOYMENT_FORM",
 }
 
 
@@ -181,6 +217,7 @@ def values(seed: SeedOverrides) -> dict:
         elif head == "gl":
             out["GL_BASE"][rest] = value
     out["BANK_FIXED"] = "gl.bank_account" in seed.keys()
+    out["POSITION_FIXED"] = "codes.position" in seed.keys()
     return out
 
 
@@ -193,6 +230,8 @@ def apply(seed: SeedOverrides | None) -> None:
         raise ConfigError("造数配置要在导入造数步骤之前应用，已导入：" + "、".join(loaded[:3]))
     merged = values(seed)
     problems = _consistency(merged["RD"], merged["INVENTORY_CLASS_CODES"])
+    if merged["FX_CURRENCY"] == merged["CURRENCY"]:
+        problems.append("seed.fx_currency 不能和本位币 seed.currency 相同")
     if problems:
         raise ConfigError("；".join(problems))
     data.configure(merged)

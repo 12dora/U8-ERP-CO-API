@@ -69,7 +69,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "已有其他检验单，不能删除");
             }
-            if (QmDoc.Verified(doc) && perm != null && !perm.HasAny(new string[] { spec.UnverifyAuth }))
+            if (QmDoc.Verified(doc) && perm != null && !perm.HasAny(PermRegistry.ForKey(spec.RuleKey("unverify")).Auths))
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核，没有弃审权限，不能删除");
             }
@@ -157,7 +157,7 @@ namespace U8Co
                 return rows;
             }
             string dep = CoRows.Col(doc, "CDEPCODE");
-            List<Dictionary<string, object>> lines = QmSql.Many(conn, InsLinesSql, 1000, id);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, InsLinesSql, new object[] { id });
             for (int i = 0; i < lines.Count; i++)
             {
                 Dictionary<string, object> row = new Dictionary<string, object>(lines[i], StringComparer.OrdinalIgnoreCase);

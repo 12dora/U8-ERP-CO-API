@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import home_fields, tax_rate
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_plus import _MEMO, _SALE_TAGS, _Fail, _NotApplicable, _Run
@@ -54,8 +55,8 @@ _DELETE = "/v1/vouchers/delete"
 _LOAD = "/v1/vouchers/load"
 _QTY = 2
 _LINES = 2
-# 订单每行 3 个、发货 2 个（部分）。含税单价 1.5、税率 13%：U8 界面 价税合计 = round(2 × 1.5, 2) = 3.00；
-# 按无税单价 1.327434 算是 2.65 + 0.34 = 2.99，差一分（行上 bsaleprice=0 时 U8 就这样算；桥按账套选项写 bsaleprice）。
+# 订单每行 3 个、发货 2 个（部分）。含税单价 1.5：U8 界面 价税合计 = round(2 × 1.5, 2) = 3.00；按无税单价算可能差一分
+# （例如税率 13% 时 2.65 + 0.34 = 2.99；行上 bsaleprice=0 时 U8 就这样算，桥按账套选项写 bsaleprice）。
 _SO_QTY = 3
 _PRICE = 1.5
 
@@ -128,10 +129,10 @@ def _order(run: _Run, parts: list[str]) -> int:
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
         "cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "cBusType": "普通销售",
-        "cexch_name": "人民币", "iExchRate": 1, "iTaxRate": 13, "dDate": run.env.today, "cMemo": _MEMO,
+        **home_fields(run.env.bag), "dDate": run.env.today, "cMemo": _MEMO,
     }
     pre = (date.fromisoformat(run.env.today) + timedelta(days=3)).isoformat()
-    line = {"cInvCode": inv, "iQuantity": _SO_QTY, "iTaxUnitPrice": _PRICE, "iTaxRate": 13, "dPreDate": pre}
+    line = {"cInvCode": inv, "iQuantity": _SO_QTY, "iTaxUnitPrice": _PRICE, "iTaxRate": tax_rate(run.env.bag), "dPreDate": pre}
     so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": [dict(line), dict(line)]}, "新建 2 行销售订单")
     run.drop("sale_order", so)
     run.ok(_VERIFY, {"type": "sale_order", "id": so, "action": "verify"}, "审核销售订单")

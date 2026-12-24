@@ -62,6 +62,12 @@ class DetailTests(unittest.TestCase):
             with self.subTest(status=status, detail=detail):
                 self.assertIsNone(error_from(status, {"code": "x", "message": "m", "detail": detail}).detail)
 
+    def test_failed_preview_keeps_the_number_warning(self) -> None:
+        body = {"ok": False, "code": "u8_rejected", "message": "m", "step": 1, "path": "vouchers/create", "rolled_back": True}
+        self.assertEqual(error_from(409, {**body, "warnings": ["number_may_skip", 7]}).warnings, ("number_may_skip",))
+        self.assertEqual(error_from(409, body).warnings, ())
+        self.assertEqual(error_from(409, {**body, "warnings": "number_may_skip"}).warnings, ())
+
 
 if __name__ == "__main__":
     unittest.main()

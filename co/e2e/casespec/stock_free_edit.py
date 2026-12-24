@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
+from co.e2e.account_values import tax_rate, taxed
 from co.e2e.casespec import flip_util as fu
 from co.e2e.casespec import qm_merged_in_sql as msq
 from co.e2e.casespec import sale_out_nosrc_update_sql as so_sql
@@ -92,22 +93,22 @@ def _test_red_pur_in(run: _Run, parts: list[str]) -> str:
         "type": "purchase_in",
         "head": {"red": True, "cwhcode": wh, "cvencode": ven, "cdepcode": dep, "cptcode": pt,
                  "ddate": run.env.today, "cmemo": "ST-REDPIN"},
-        "lines": [{"cinvcode": inv1, "iquantity": 1, "ioritaxcost": 11.3, "itaxrate": 13}],
+        "lines": [{"cinvcode": inv1, "iquantity": 1, "ioritaxcost": float(taxed(run.env.bag, 10)), "itaxrate": tax_rate(run.env.bag)}],
     }, "无来源新建红字采购入库")
     run.drop("purchase_in", doc)
     line1 = _line_id(run, "rdrecords01", doc)
     run.ok(_UPD, {"type": "purchase_in", "id": doc, "dry_run": True, "head": {"cmemo": "ST-REDPIN-DRY"},
                   "lines": [{"op": "update", "line_id": line1, "iquantity": 2}]}, "红字入库预演修改")
-    _expect(run.cell(q.rd01_red_state_sql(doc)) == f"1|1|{inv1}|-1.00|11.30|ST-REDPIN", "红字入库预演不应落库")
+    _expect(run.cell(q.rd01_red_state_sql(doc)) == f"1|1|{inv1}|-1.00|{taxed(run.env.bag, 10)}|ST-REDPIN", "红字入库预演不应落库")
     run.ok(_UPD, {
         "type": "purchase_in", "id": doc, "head": {"cmemo": "ST-REDPIN-改"},
         "lines": [
-            {"op": "update", "line_id": line1, "cinvcode": inv2, "iquantity": 2, "ioritaxcost": 22.6, "itaxrate": 13},
-            {"op": "add", "cinvcode": inv1, "iquantity": 1, "ioricost": 10, "itaxrate": 13},
+            {"op": "update", "line_id": line1, "cinvcode": inv2, "iquantity": 2, "ioritaxcost": float(taxed(run.env.bag, 20)), "itaxrate": tax_rate(run.env.bag)},
+            {"op": "add", "cinvcode": inv1, "iquantity": 1, "ioricost": 10, "itaxrate": tax_rate(run.env.bag)},
         ],
     }, "红字采购入库修改")
     got = run.cell(q.rd01_red_state_sql(doc))
-    want = f"1|2|{inv2}|-2.00|22.60|ST-REDPIN-改"
+    want = f"1|2|{inv2}|-2.00|{taxed(run.env.bag, 20)}|ST-REDPIN-改"
     _expect(got == want, f"红字采购入库修改后应为 {want}，实际 {got}")
     _refuse(run, {"type": "purchase_in", "id": doc,
                   "lines": [{"op": "update", "line_id": line1, "iquantity": avail2 + 50}]}, 409, "红字入库超库存加量")

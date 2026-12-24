@@ -75,6 +75,7 @@ namespace U8Co
                 }
             }
             Totals(plan);
+            LineCap.RequireMerged(plan.Input.Lines.Count, body.Count, LineCap.Max);
             return plan;
         }
 

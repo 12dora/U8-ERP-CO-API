@@ -57,3 +57,8 @@ class CoComposeOut(BaseModel):
     ok: bool = Field(description="是否全部提交成功")
     steps: list[CoComposeStepOut] = Field(description="各步骤结果，按请求顺序")
     dry_run: Literal["rollback"] | None = Field(None, description='预演标识（"rollback"）；正式写入省略')
+    warnings: list[str] | None = Field(
+        None,
+        description="预演的提醒码：number_may_skip（有新增、生单步骤占用了单号，U8 可能不退回）、locks_held（预演期间持有与正式写入"
+        "相同的锁）；正式写入省略",
+    )

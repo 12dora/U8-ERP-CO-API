@@ -276,16 +276,6 @@ namespace U8Co
             Expect("wiring spec cascade", Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.CascadeModeKey) >= 0
                 && Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.CascadeSnapshotKey) >= 0);
             Expect("wiring spec related", Array.IndexOf(VoucherSoDefines.Spec, VoucherSoDefines.RelatedVersionsKey) >= 0);
-            CheckReadOnlyTable();
-        }
-
-        static void CheckReadOnlyTable()
-        {
-            ReadOnlyVoucherOps.Row row = ReadOnlyVoucherOps.Find(VoucherSoDefines.Op);
-            Expect("wiring readonly table", row != null && ReadOnlyVoucherOps.Root + row.Op == VoucherSoDefines.Path
-                && row.Fixed && row.Kinds.Length == 1 && row.Kinds[0] == VoucherSoDefines.Kind);
-            Expect("wiring readonly ops", Array.IndexOf(ConfigRulesReadOnly.VoucherOps, VoucherSoDefines.Op) >= 0
-                && ConfigRulesReadOnly.VoucherOps.Length == ReadOnlyVoucherOps.Rows.Length);
         }
 
         static void Plan(string name, SoDefinesAsk ask, SoDefinesSnap snap, string set)

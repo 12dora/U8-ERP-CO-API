@@ -243,7 +243,7 @@ function Read-ConfigU8Home {
 }
 
 # 安装、卸载用：config.json 里已有 u8Home 时以它为准，重跑不必再给 -U8Home；显式给了不一致的值就拒绝。
-# 先只定运行目录、读 config.json，再做盘符保护：否则缺省的 D:\U8SOFT 会在读到真正的 u8Home 之前
+# 先只定运行目录、读 config.json，再做盘符保护：否则缺省的 U8 安装目录会在读到真正的 u8Home 之前
 # 就拒绝放在 D: 上的脚本目录或运行目录。
 function Initialize-BridgeStaging([string]$ScriptDir, [string]$RuntimeRoot, [string]$U8Home, [bool]$Explicit) {
     if ([string]::IsNullOrWhiteSpace($RuntimeRoot)) { $RuntimeRoot = Get-DefaultRuntimeRoot }

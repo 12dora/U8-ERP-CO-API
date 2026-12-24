@@ -61,7 +61,9 @@ _REJECTS = (
     (_GL + "create", _auth(head=_HEAD, lines=[_DEBIT, _CREDIT] * 101)),
     (_GL + "create", _auth(lines=_PAIR)),
     (_GL + "create", _create(_DEBIT, dict(_CREDIT, credit=2))),
-    (_GL + "create", _create(dict(_DEBIT, debit=-1), dict(_CREDIT, credit=-1))),
+    (_GL + "create", _create(dict(_DEBIT, debit=-1), _CREDIT)),
+    (_GL + "create", _create(_line(qty=-1), _CREDIT)),
+    (_GL + "create", _create(_line(qty=0), _CREDIT)),
     (_GL + "create", _create(_line(credit=1), _CREDIT)),
     (_GL + "create", _create({"account": "660202", "digest": "报销"}, _CREDIT)),
     (_GL + "create", _create(_line(debit=0), dict(_CREDIT, credit=0))),
@@ -159,3 +161,23 @@ def test_gl_arc_invalid_body_does_not_call(path: str, body: dict) -> None:
     assert denied.status_code == 400, denied.text
     assert denied.json()["error"]["code"] == "bad_request"
     assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (dict(_DEBIT, debit=-1, qty=-2), dict(_CREDIT, credit=-1)),
+        (_DEBIT, dict(_DEBIT, debit=-1)),
+        (dict(_DEBIT, debit=-5, credit=0, qty=-1), dict(_CREDIT, credit=-5, debit=0)),
+        (
+            dict(_DEBIT, debit=0, credit=-5, qty=-1),
+            dict(_DEBIT, debit=-5, cash_flow=[{"item": "07", "debit": 0, "credit": -5}]),
+        ),
+    ],
+)
+def test_gl_red_amounts_reach_the_bridge(lines: tuple) -> None:
+    """红字金额：合计为负数或 0 也转发给桥。"""
+    fake = FakeBridge()
+    made = _client(fake).post(_GL + "create", json=_create(*lines))
+    assert made.status_code == 200, made.text
+    assert len(fake.calls) == 1

@@ -36,11 +36,11 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "只支持修改普通采购的发票");
             }
             int sign = SignOf(ctx.Conn, id);
-            GateDelete(ctx.Conn, id, row);
+            GateDelete(ctx, id, row);
             string date;
             if (req.Head.TryGetValue("dpbvdate", out date))
             {
-                RequireOpen(ctx.Conn, date);
+                RequireOpen(ctx, date);
             }
             return EditSave(ctx, kind, id, req, new string[] { bill, billType }, sign);
         }
@@ -83,7 +83,7 @@ namespace U8Co
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 Dictionary<int, decimal> added = new Dictionary<int, decimal>();
                 Dictionary<int, decimal> addedPo = new Dictionary<int, decimal>();
-                PuEditShape shape = EditShape(doms[0], bills[1], sign);
+                PuEditShape shape = EditShape(ctx.Conn, doms[0], bills[1], sign);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
                     InvAddRun run = new InvAddRun();
@@ -112,16 +112,16 @@ namespace U8Co
         }
 
         // 行主键 id；汇率取表头 cexchrate；属性对照同生单（AmountNames），普通发票按 PriceSrc 改成税率 0、含税价；红字写负数量、负金额。
-        static PuEditShape EditShape(object head, string billType, int sign)
+        static PuEditShape EditShape(object conn, object head, string billType, int sign)
         {
-            decimal exch = Rate(PuEditMore.HeadText(head, "cexchrate"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, PuEditMore.HeadText(head, "cexch_name"), Rate(PuEditMore.HeadText(head, "cexchrate")));
             PuEditShape shape = new PuEditShape();
             shape.IdAttr = "id";
             shape.Sign = sign;
             shape.Amounts = delegate(object dom, object row, List<string> schema, decimal qty, Dictionary<string, object> raw)
             {
                 Dictionary<string, object> src = PriceSrc(PuEditMore.PriceOf(row, raw), billType);
-                Dictionary<string, string> amt = StockGen.PoAmounts(src, qty, exch);
+                Dictionary<string, string> amt = StockGen.PoAmounts(src, qty, fx);
                 PuEditMore.WriteAmounts(dom, row, schema, amt, AmountNames);
                 bool tax = billType != "02" && amt["btaxcost"] == "1";
                 StockDom.SetCell(dom, row, "btaxcost", tax ? "True" : "False", schema);

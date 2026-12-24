@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import re
 
-from co.e2e.casespec.arc_write_more_sql import safe_part
+from co.e2e.casespec.arc_write_more_sql import position_codes, safe_part
 
 _ALNUM = "NOT LIKE N'%[^0-9A-Za-z]%'"
 _CJK = re.compile(r"^[一-鿿]{1,400}\Z")
 _USER = re.compile(r"^[0-9A-Za-z_.-]{1,20}\Z")
-# 上级货位一级编码的候选（编码方案第一级 2 位）：从 ZZ 倒着挑，与 archive-position-write 的 Z0 起挑错开。
-_PARENTS = [f"Z{c}" for c in "ZYXWVUTSRQPNMLKJHGFEDCBA"]
+# 上级货位一级编码候选的末位：从 Z 倒着挑，与 archive-position-write 从 0 起挑错开。
+_PARENT_LAST = "ZYXWVUTSRQPNMLKJHGFEDCBA"
 # 采购类型、销售类型：表和编码列。
 TYPE_TABLE = {"purchase_type": ("PurchaseType", "cPTCode"), "sale_type": ("SaleType", "cSTCode")}
 
@@ -37,16 +37,12 @@ def _one(expr: str, frm: str = "") -> str:
 
 
 def pos_pick_sql() -> str:
-    """启用货位管理的仓库 | 空闲的一级货位编码（及其下没有任何货位）| 它的第一个二级编码。编码方案第一级要 2 位、有第二级。"""
-    values = ", ".join(f"({i}, N'{code}')" for i, code in enumerate(_PARENTS))
+    """启用货位管理的仓库 | 空闲的一级货位编码（及其下没有任何货位）| 它的第一个二级编码。编码方案要有第二级。"""
     return f"""SET NOCOUNT ON;
-SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + c.code + N'|' + c.code + REPLICATE(N'0', g.n2 - 1) + N'1' AS v
+SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + c.code + N'|' + c.code + REPLICATE(N'0', c.n2 - 1) + N'1' AS v
 FROM dbo.Warehouse AS w
-CROSS JOIN (VALUES {values}) AS c(n, code)
-CROSS JOIN (SELECT TOP (1) CONVERT(int, SUBSTRING(x.CODINGRULE, 2, 1)) AS n2 FROM dbo.GradeDef_Base AS x
-            WHERE x.KEYWORD = N'positionclass' AND x.iYear = 0 AND LEFT(x.CODINGRULE, 1) = N'2'
-              AND SUBSTRING(x.CODINGRULE, 2, 1) LIKE N'[1-9]') AS g
-WHERE w.bWhPos = 1 AND LTRIM(RTRIM(w.cWhCode)) {_ALNUM}
+CROSS JOIN {position_codes(_PARENT_LAST)} AS c
+WHERE w.bWhPos = 1 AND c.n2 > 0 AND LTRIM(RTRIM(w.cWhCode)) {_ALNUM}
   AND NOT EXISTS (SELECT 1 FROM dbo.Position AS p WHERE p.cPosCode LIKE c.code + N'%')
 ORDER BY c.n, w.cWhCode;
 """

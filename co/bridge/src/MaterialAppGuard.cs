@@ -141,7 +141,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, OutUsedSql, new object[] { RdId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutUsedSql, new object[] { RdId });
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     int id = CoRows.AsId(CoRows.Col(rows[i], "Line"));

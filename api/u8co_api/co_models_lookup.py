@@ -164,7 +164,7 @@ class MetaFieldsOut(BaseModel):
     card: Scalar = Field(None, description="单据：单据模板的卡片号")
     vt_source: Literal["fixed", "user_default", "card_default", "none"] | None = Field(
         None,
-        description="单据：模板从哪里来。fixed 桥写死的模板，user_default 操作员的缺省模板，"
+        description="单据：模板从哪里来。fixed 桥写死的模板，或卡片没有缺省模板时的 U8 出厂模板，user_default 操作员的缺省模板，"
         "card_default 该卡片的系统缺省模板（vouchers.DEF_ID），none 没有模板（label、type 都为 null）",
     )
     head: list[dict[str, Any]] | None = Field(

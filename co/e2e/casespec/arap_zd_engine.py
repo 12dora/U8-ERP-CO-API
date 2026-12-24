@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import home_currency
 from co.e2e.casespec import arap_zd_engine_sql as zq
 from co.e2e.casespec import bad_debt_sql as bq
 from co.e2e.casespec.model import CaseSpec, Step
@@ -157,7 +158,7 @@ def _body_engine_parity(run: _Run) -> tuple[str, str]:
 
 def _make_payment(run: _Run, sup: str, tpl: tuple[str, str, str, str], amount: float) -> tuple[int, str]:
     sscode, bank, ap_code, dept = tpl
-    head: dict = {"cDwCode": sup, "cSSCode": sscode, "cCode": bank, "dVouchDate": run.env.today, "cexch_name": "人民币", "iExchRate": 1}
+    head: dict = {"cDwCode": sup, "cSSCode": sscode, "cCode": bank, "dVouchDate": run.env.today, "cexch_name": home_currency(run.env.bag), "iExchRate": 1}
     if dept:
         head["cDeptCode"] = dept
     body = {"type": "ap_payment", "head": head, "lines": [{"iType": 0, "cKm": ap_code, "iAmt": amount, "iAmt_f": amount}]}
@@ -172,7 +173,7 @@ def _make_payment(run: _Run, sup: str, tpl: tuple[str, str, str, str], amount: f
 
 def _make_receipt(run: _Run, cus: str, tpl: tuple[str, str, str, str], amount: float) -> tuple[int, str]:
     sscode, bank, ar_code, dept = tpl
-    head: dict = {"cDwCode": cus, "cSSCode": sscode, "cCode": bank, "dVouchDate": run.env.today, "cexch_name": "人民币", "iExchRate": 1}
+    head: dict = {"cDwCode": cus, "cSSCode": sscode, "cCode": bank, "dVouchDate": run.env.today, "cexch_name": home_currency(run.env.bag), "iExchRate": 1}
     if dept:
         head["cDeptCode"] = dept
     body = {"type": "ar_receipt", "head": head, "lines": [{"iType": 0, "cKm": ar_code, "iAmt": amount, "iAmt_f": amount}]}

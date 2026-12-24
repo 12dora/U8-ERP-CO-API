@@ -21,7 +21,7 @@ archives:
 | `customer_contact`、`vendor_contact` | 客户、供应商联系人 | `<客户或供应商编码>:<联系人编码>`（20、30） | 读 增 改 删 | [客户与供应商](partners.md#contact) |
 | `customer_address` | 客户收货地址 | `<客户编码>:<地址编码>`（20、30） | 读（写用专用路由） | [客户与供应商](partners.md#customer-address) |
 | `customer_invoice_company` | 客户开票单位 | `<客户编码>:<开票单位编码>`（20、20） | 读（写用专用路由） | [客户与供应商](partners.md#invoice-company) |
-| `inventory`、`inventory_class` | 存货、存货分类 | 最长 30 | 读 增 改 删 | [存货与计量单位](inventory.md) |
+| `inventory`、`inventory_class` | 存货、存货分类 | 存货最长 60，分类最长 30 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `unit`、`unit_group` | 计量单位、计量单位组 | 最长 35 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `customer_inventory` | 客户存货对照 | `<客户编码>:<存货编码>`（20、60） | 读 增 改 删 | [存货与计量单位](inventory.md#customer-inventory) |
 | `department`、`person` | 部门、人员 | 最长 30 | 读 增 改 删 | [部门、人员与操作员](org.md) |
@@ -304,16 +304,20 @@ POST archives/resolve
 | `archives/customer_address_add` | `write:archive:customer:customer_address_add` | 可开放 | [客户与供应商](partners.md#customer-address-add) |
 | `archives/customer_address_delete` | `write:archive:customer:customer_address_delete` | 可开放 | [客户与供应商](partners.md#customer-address-delete) |
 | `archives/customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company` | `write:archive:customer:<路由名>` | 可开放 | [客户与供应商](partners.md#invoice-company) |
-| `archives/person_salesperson` | `write:archive:person:person_salesperson` | 不接受 | [部门、人员与操作员](org.md#person-salesperson) |
-| `archives/person_operator` | `write:archive:person:person_operator` | 不接受 | [部门、人员与操作员](org.md#person-operator) |
+| `archives/person_salesperson` | `write:archive:person:person_salesperson` | 可开放（`open`） | [部门、人员与操作员](org.md#person-salesperson) |
+| `archives/person_operator` | `write:archive:person:person_operator` | 不能开放（受控 SQL） | [部门、人员与操作员](org.md#person-operator) |
 
-配置了 `U8CO_READONLY_EXCEPTIONS` 时，仅当账套、操作员、路由 `archives/<op>` 同时命中例外才穿过只读闸门（仍受写入策略约束；预演同样必须是这条路由）。档案例外的 `op` 取值：
+档案写入的操作编号是 `archives/create:<档案>`、`archives/update:<档案>`、`archives/delete:<档案>`，专用路由是 `archives/<路由名>`，人员对应操作员另带 `#link` / `#unlink`。在只读例外的 `open` 里逐个写明后开放，仍受写入策略和 U8 权限约束：
 
-- 专用路由：`customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`。
-- `create`、`delete`：请求体的 `archive` 还须在例外的 `archives` 列表里。`create` 可列 `district_class`、`customer`；`delete` 只能列 `district_class`。地区分类新增和删除成对开放，新增错了可以删掉；客户只开放新增，不开放删除（新增不会触发修改时清空银行账号的副作用），新增错的客户用 `customer_fields` 写 `end_date` 停用；`archives/update` 的客户修改也不能开放。
-- 其他档案的新增和删除、`archives/update`、其他操作员或其他账套、不匹配的带键重发都不放行。命中例外时审计字段 `read_only_exception` 为 `true`，成功的 `outcome` 记 `read_only_exception`。
+```json
+[{"accounts": ["801"], "operators": ["op009"], "open": ["archives/create:district_class", "archives/delete:district_class", "archives/customer_fields"]}]
+```
 
-例：只读账套上 `{"op":"create","archives":["district_class"]}` 配上之后，同一账套同一操作员新增地区分类照常走 EAI，新增 `customer` 仍 403；要开放客户新增另配 `{"op":"create","archives":["customer"]}`，或与地区分类写在同一项 `["district_class","customer"]`。
+- 各档案、各操作互不连带；由受控 SQL 写入的、没有真实用例的不能开放，见[配置参考](../../configuration.md)「只读例外」。
+- `archives/update:customer` 经 EAI 修改客户时会清空银行账号等列，改客户字段优先开放 `archives/customer_fields`。
+- 新增错的地区分类用 `archives/delete:district_class` 删掉；新增错的客户用 `customer_fields` 写 `end_date` 停用。
+- 存货新增由桥检查「存货档案编辑」`AS009`。
+- 旧写法 `{"type":"archives","op":"create","archives":["district_class"]}` 照旧有效。
 
 <details markdown="1"><summary>U8 实现</summary>
 

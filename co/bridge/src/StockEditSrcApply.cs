@@ -79,6 +79,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
+            LineCap.RequireMerged(rows.Count - deletes + run.Adds.Count, rows.Count, LineCap.Max);
         }
 
         // 一行：删除返回 1，修改或新增返回 0。行内 400 的 field 由调用方补下标。

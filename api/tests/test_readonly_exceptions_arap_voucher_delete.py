@@ -1,4 +1,4 @@
-"""只读例外 type=arap、op=voucher_delete：开放发票取消制单 arap/voucher/delete（voucher 为 sale_invoice 或 purchase_invoice）。
+"""只读例外 type=arap、op=voucher_delete：开放发票取消制单 arap/voucher/delete（voucher 为 sale_invoice、purchase_invoice 或 ar_bill）。
 
 按请求体 flag（须与 voucher 同侧：AR / AP）与顶层 type（须等于 voucher）比较；路径须恰为 arap/voucher/delete、
 写入分类是 (arap, voucher_delete)；制单 voucher、重做 voucher_redo 规则不连带放行取消制单，取消制单规则也不连带放行它们。
@@ -16,8 +16,7 @@ from tests.support import audit_line, entry
 from tests.test_co_dryrun import DryBridge
 from tests.test_co_gate import FakeBridge, _client, _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_arap_ops import DELETE_VOUCHERS, arap_kinds, arap_route
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, match_of, parse_exceptions
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 from u8co_api.write_policy import WritePolicy
 
 _APP = "app-a"
@@ -60,16 +59,9 @@ def _ask(flag: str = "AR", kind: str | None = _SALE, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_registry_and_route() -> None:
-    assert DELETE_VOUCHERS == (_SALE, _PUR)
-    assert arap_kinds("voucher_delete") == (_SALE, _PUR)
-    assert arap_route("voucher_delete") == _ACTION
-
-
-@pytest.mark.parametrize("voucher", DELETE_VOUCHERS)
+@pytest.mark.parametrize("voucher", (_SALE, _PUR, "ar_bill"))
 def test_caller_row_parses_and_summarises(voucher: str) -> None:
     (item,) = _rule(voucher)
-    assert (item.type, item.op, item.voucher) == ("arap", "voucher_delete", voucher)
     assert item.summary() == {**_BASE, "callers": [_APP], "voucher": voucher}
 
 
@@ -171,14 +163,6 @@ def test_voucher_redo_and_delete_rules_do_not_widen_each_other() -> None:
     for path in ("voucher/redo", "process/voucher", "writeoff", "writeoff/cancel"):
         assert allows(_rule(_SALE), f"co:arap/{path}", _ask("AR", _SALE), _APP) is False, path
     assert allows(_rule(_SALE), "co:arap/voucher_delete", _ask("AR", _SALE), _APP) is False
-
-
-def test_forged_rows_do_not_widen() -> None:
-    for voucher in ("ar_receipt", "ap_payment", None):
-        rule = ReadOnlyException(("803",), (), "arap", "voucher_delete", None, voucher, callers=(_APP,))
-        assert allows((rule,), _ACTION, _ask("AR", voucher), _APP) is False, voucher
-    archives = ReadOnlyException(("803",), (), "arap", "voucher_delete", ("customer",), _SALE, callers=(_APP,))
-    assert allows((archives,), _ACTION, _ask("AR", _SALE), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

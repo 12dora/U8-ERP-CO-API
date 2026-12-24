@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace U8Co
 {
@@ -18,7 +19,7 @@ namespace U8Co
         // InvClass 是存货分类编码前缀过滤（按存货自己的分类编码），null 表示不过滤。
         public int ClassGrade;
         public string InvClass;
-        // 关联方客户编码（最多 20 个）：有时除分组结果外另给这些客户的合计 ic_totals（不受 top、group_by 影响）。
+        // 关联方客户编码（最多 MaxIcCustomers 个）：有时除分组结果外另给这些客户的合计 ic_totals（不受 top、group_by 影响）。
         public string[] IcCustomers = new string[0];
         // 只在内部使用：把这一遍限定在这些客户上（ic_totals 那一遍），null 表示不限。
         public string[] OnlyCustomers;
@@ -58,7 +59,8 @@ namespace U8Co
         internal const string RuleKey = "report:" + Name;
         internal const int DefaultTop = 200;
         internal const int MaxTop = 500;
-        internal const int MaxIcCustomers = 20;
+        // 每个客户在收入、成本两侧各占一个 SQL 参数，须远低于 SQL Server 的 2100 个参数上限。
+        internal const int MaxIcCustomers = 200;
         const int MaxText = 60;
 
         // 可选的分组维度（输出列的前缀）；输出顺序固定按这里。
@@ -113,14 +115,14 @@ namespace U8Co
             return raw == null ? null : Text(raw, "inv_class");
         }
 
-        // ic_customers：0 到 20 个客户编码（去重）；缺省空。
+        // ic_customers：0 到 MaxIcCustomers 个客户编码（去重）；缺省空。
         static string[] IcCustomers(object raw)
         {
             if (raw == null)
             {
                 return new string[0];
             }
-            const string message = "ic_customers 必须是不超过 20 个客户编码组成的数组";
+            string message = "ic_customers 必须是不超过 " + MaxIcCustomers.ToString(CultureInfo.InvariantCulture) + " 个客户编码组成的数组";
             IList list = raw as IList;
             if (list == null || list.Count > MaxIcCustomers)
             {

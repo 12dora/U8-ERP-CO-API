@@ -28,6 +28,7 @@ from co.client.u8co_client import (
     WORKFLOW_KINDS,
     derive_keys,
 )
+from co.client.u8co_cli_perm_check import run_perm_check
 from co.client.u8co_cli_stats import run_stats  # 调用统计（调 API 服务）
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_kinds import SOURCE_TYPES, whole_generate
@@ -449,6 +450,8 @@ def _with_dry(client: U8CoClient, parsed: argparse.Namespace) -> U8CoClient:
 def _run(parsed: argparse.Namespace) -> Any:
     if parsed.command == "stats":
         return run_stats(parsed)  # 调 API 服务，不连桥，不要账套和口令
+    if parsed.command == "perm-check":
+        return run_perm_check(parsed)  # 同上：调 API 服务
     if parsed.command == "accounts":
         from co.client.u8co_cli_accounts import run_accounts
 
@@ -482,7 +485,8 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     _reject_password_arg(args)
     try:
-        payload = _run(_parser().parse_args(args))
+        parsed = _parser().parse_args(args)
+        payload = _run(parsed)
     except U8CoError as exc:
         print(exc.describe(), file=sys.stderr)  # 有 field / hint 时一并显示
         return 1
@@ -490,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     _emit(payload)
-    return 0
+    return 1 if parsed.command == "perm-check" and payload["problems"] else 0  # 自检有问题：输出照常，退出码 1
 
 
 def _emit(payload: object) -> None:

@@ -37,6 +37,7 @@ namespace U8Co
                 if (first == null)
                 {
                     first = disp;
+                    want.Currency = CoRows.Col(disp, "cexch_name").Trim();
                 }
                 else
                 {

@@ -19,9 +19,10 @@ from pathlib import Path
 
 from co.client.u8co_client import U8CoClient
 from co.client.u8co_errors import U8CoError
+from co.e2e import settings_watch_perm
 from co.e2e.bridge_job import read_service_secret
 from co.e2e.settings import E2EConfig, lane_env, load_lane
-from co.e2e.settings_watch_conf import AccountWatch
+from co.e2e.settings_watch_conf import AccountWatch, PermCheckConf
 
 _ROOT = Path(__file__).resolve().parents[2]
 PAGE_ROWS = 500
@@ -98,6 +99,9 @@ class LiveOps:
             rows = page.get("rows")
             offset += len(rows) if isinstance(rows, list) and rows else PAGE_ROWS
         raise RuntimeError("明细页数超过上限")
+
+    def permissions(self, conf: PermCheckConf) -> dict:
+        return settings_watch_perm.fetch(conf)
 
     def lane_cfg(self, lane: str) -> E2EConfig:
         return load_lane(Path(lane))

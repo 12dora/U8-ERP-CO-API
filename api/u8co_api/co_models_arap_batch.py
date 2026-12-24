@@ -129,7 +129,7 @@ class CoArapProcVoucherIn(CoAuth):
         max_length=_VOUCHER_MAX,
         description="同一类处理的 1 到 50 个处理号（如 YCFAP000000000001），不能重复",
     )
-    sign: str | None = Field(None, min_length=1, max_length=2, description="凭证类别；省略为「转」")
+    sign: str | None = Field(None, min_length=1, max_length=2, description="凭证类别；省略按处理类型选（收 / 付 / 转，账套没有时用唯一的类别，有几个时 409）")
     voucher_date: str | None = Field(
         None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="制单日期；省略取各批次处理日期中最晚的"
     )

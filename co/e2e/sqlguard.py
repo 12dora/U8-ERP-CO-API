@@ -41,7 +41,7 @@ def _foreign_catalog(text: str) -> bool:
 
 
 def _protected_hit(text: str) -> bool:
-    # U8 安装目录（及其所在盘，缺省 D:\）按反斜杠和正斜杠两种写法都拒绝。
+    # U8 安装目录（与 e2e 目录不同盘时连同整盘）按反斜杠和正斜杠两种写法都拒绝。
     for item in conf().protected:
         top = item.rstrip("\\")
         tail = r"[\\/]" if len(top) == 2 else r"(?![A-Za-z0-9_.-])"

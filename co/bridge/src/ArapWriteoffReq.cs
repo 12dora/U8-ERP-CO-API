@@ -240,7 +240,7 @@ namespace U8Co
             return (int)value;
         }
 
-        // 金额大于 0、不超过 1000000000000、最多两位小数（原币 = 本币，本轮只做本币核销）。
+        // 金额大于 0、不超过 1000000000000、最多两位小数（原币 = 本币，只做本币核销）。
         static decimal Amount(object raw)
         {
             decimal value;

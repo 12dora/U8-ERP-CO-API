@@ -60,7 +60,7 @@ def denied_error(caller: Caller, action: str) -> ApiError:
     # 经营管理路由只认经营管理权限（co_access.MGMT）。
     if is_mgmt(action):
         return forbidden("无权查询经营管理数据", "mgmt_forbidden")
-    # perm/evaluate 只给信任项写了 perm_evaluate 的调用方。
+    # perm/evaluate、perm/check_operations 只给信任项写了 perm_evaluate 的调用方。
     if is_perm_evaluate(action):
         return forbidden("无权查询其他操作员的权限")
     return forbidden(_denied(caller))
@@ -87,14 +87,10 @@ def is_read_only_account(settings, acc: str) -> bool:
 
 def refuse_read_only(request, action: str, payload: dict) -> None:
     """只读账套（U8CO_READONLY_ACCOUNTS）的写路由 403 account_read_only：在访问桥和写入策略之前判定。
-    命中 U8CO_READONLY_EXCEPTIONS（路由 archives/<op>、vouchers/<op>、workflow/<op> 或 arap/writeoff、arap/voucher、
-    操作员、账套；archives 的 create、delete 另看请求体 archive，vouchers 另看请求体 type、action、生单来源，
-    workflow 另看请求体 type，arap 另看请求体 receipt.type 或 type；制单带 with_arap_verify 时它先做的应收审核还要命中
-    vouchers/arap_verify 例外）时放行，
-    审计 read_only_exception 为 true，成功时 outcome 也记该值；预演也必须是同一形状。callers 行按已验签令牌的
-    信任项 name（request.state.trust_name，不取自请求体；co_idem.caller_trust，与转给桥的 caller_trust 同一个值）比较；
-    审计 read_only_match 记命中的是 operator 还是 caller。
-    读路由、经营管理路由不受影响。所有写入口都调这一处。"""
+    请求执行的全部操作都命中 U8CO_READONLY_EXCEPTIONS（readonly_exceptions.match_of）时放行，预演也一样判定；
+    审计 read_only_exception 为 true，成功时 outcome 也记该值，read_only_match 记命中的是 operator 还是 caller。
+    callers 按已验签令牌的信任项 name 比较（request.state.trust_name，不取自请求体；co_idem.caller_trust，与转给桥的
+    caller_trust 同一个值）。读路由、经营管理路由不受影响。所有写入口都调这一处。"""
     if access_of(action) != WRITE:
         return
     settings = request.app.state.settings

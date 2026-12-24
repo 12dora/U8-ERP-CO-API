@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 物料清单修改（vouchers/update，type=bom，id=BomId）：U8API BomUpdate，登录子系统 BO。
-    // U8 的 ModifyBOM 不看状态（实测 B4），桥自己只改未审核（Status=1）、没进审批流的标准 BOM；
+    // U8 的 ModifyBOM 不看状态（实测），桥自己只改未审核（Status=1）、没进审批流的标准 BOM；
     // 按 U8 BomBase._AddBomDetails（差异模式）：没送的替代料、定位符会被删掉，所以每行都把现有的原样重送（保留），
     // 调用方在行上给了 substitutes / locators 才换（BomSubs）；子件、替代料按 DInvCode 重取物料（自由项丢失），
     // 分段损耗桥送不了，所以行上带分段损耗或自由项（读取里 client_only=1）的不改；自定义项、领料部门、辅计量只在送了时才写，

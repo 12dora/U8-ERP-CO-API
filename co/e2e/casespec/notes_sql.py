@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_plus_sql import safe_lot
-from co.e2e.casespec.arap_proc_sql import _HOME, _count, _day, _line, _money, _no_contract, _open_period, _row, safe_pz
+from co.e2e.casespec.arap_proc_sql import _count, _day, _line, _money, _no_contract, _open_period, _row, safe_pz
 from co.e2e.casespec.notes_util import FACE
 
 _NOTE = re.compile(r"^E2E[0-9]{6,40}\Z")
@@ -101,7 +102,7 @@ FROM p
 INNER JOIN dbo.PurBillVouch AS ph ON ph.cPBVCode = p.code AND ph.cPBVBillType = N'01'
 INNER JOIN dbo.PurBillVouchs AS pb ON pb.ID = p.line AND pb.PBVID = ph.PBVID
 WHERE ph.cVenCode = p.dw AND LTRIM(RTRIM(ISNULL(ph.cPBVVerifier, N''))) <> N'' AND ISNULL(ph.IsWfControlled, 0) = 0
-  AND ISNULL(ph.iNetLock, 0) = 0 AND ISNULL(ph.cexch_name, {_HOME}) = {_HOME} AND ph.dPBVDate <= '{text}'
+  AND ISNULL(ph.iNetLock, 0) = 0 AND ISNULL(ph.cexch_name, {HOME_SQL}) = {HOME_SQL} AND ph.dPBVDate <= '{text}'
   AND {_no_contract("Ap_Detail", "AP", "N'01'", "p.code")}
   AND {_open_period(text)}
 ORDER BY ph.PBVID DESC;
@@ -126,7 +127,7 @@ CROSS APPLY (SELECT TOP (1) a.cavailstart, a.cavailend FROM dbo.Ap_Note_AvailRan
   WHERE a.cNoteLink = n.cLink ORDER BY a.cavailstart) AS r
 WHERE n.cFlag = N'AR' AND n.cVouchType = N'50' AND ISNULL(n.bStartFlag, 0) = 0 AND ISNULL(n.bsubpackage, 0) <> 0
   AND n.iRAmount > 0 AND ISNULL(n.iChangeType, 0) = 0 AND ISNULL(n.cEndorser, N'') <> N''
-  AND ISNULL(NULLIF(n.cexch_name, N''), {_HOME}) = {_HOME}
+  AND ISNULL(NULLIF(n.cexch_name, N''), {HOME_SQL}) = {HOME_SQL}
   AND ISNULL(n.dSignDate, '19000101') <= '{text}' AND ISNULL(n.dReceiptDate, '19000101') <= '{text}'
   AND r.cavailend - r.cavailstart >= 199
   AND NOT EXISTS (SELECT 1 FROM dbo.AP_Note_Sub AS s WHERE s.cLink = n.cLink AND s.cProcStyle = N'9C')

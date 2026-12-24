@@ -19,6 +19,7 @@ from co.e2e.perf_reads_groups import (
     aging_query,
     gl_year,
     run_archives,
+    run_gl,
     run_lists,
     run_process,
 )
@@ -263,6 +264,13 @@ class GroupTests(unittest.TestCase):
         first, second = ctx.client.of("gl")
         self.assertEqual((first.fiscal_year, first.closed_periods, first.periods), (2026, 1, None))
         self.assertEqual((second.periods, second.after, second.closed_periods), ([8, 9], "9.1.1", None))
+
+    def test_gl_years_follow_the_account_year(self) -> None:
+        for base, years in ((0, {2026}), (2026, {2026}), (2024, {2024, 2026})):
+            ctx = _ctx()
+            ctx.base_year = base
+            run_gl(ctx)
+            self.assertEqual({query.fiscal_year for query in ctx.client.of("gl")}, years, base)
 
     def test_aging_matches_monthly_job(self) -> None:
         query = aging_query("ar", "2026-10-02")

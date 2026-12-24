@@ -134,7 +134,7 @@ namespace U8Co
                 Put(dom, row, schema, "iverifystate", "0");
                 Put(dom, row, schema, "iswfcontrolled", "0");
                 Put(dom, row, schema, "cmaker", maker);
-                Put(dom, row, schema, "vt_id", MaterialApp.VtId);
+                Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
                 Put(dom, row, schema, "csource", MaterialApp.MoSource);
                 Put(dom, row, schema, "imquantity", CoRows.Col(job.Src, "MoQty"));
                 Copy(dom, row, schema, "cmemo", MfgReq.Text(job.Head, "cmemo"));

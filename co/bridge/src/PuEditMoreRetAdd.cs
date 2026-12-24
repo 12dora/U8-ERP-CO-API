@@ -41,14 +41,15 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "无来源采购退货单修改不支持参照来源新增行");
             }
-            decimal exch = Rate(PuEditMore.HeadText(run.Head, "iexchrate"));
+            CurrencyCalc fx = CurrencyCalc.Of(run.Ctx.Conn, PuEditMore.HeadText(run.Head, "cexch_name"),
+                Rate(PuEditMore.HeadText(run.Head, "iexchrate")));
             string headRate = PuEditMore.HeadText(run.Head, "itaxrate");
             Dictionary<string, RetJob> cache = new Dictionary<string, RetJob>(StringComparer.Ordinal);
             int rowNo = run.StartRowNo;
             for (int i = 0; i < adds.Count; i++)
             {
                 RetJob job = MatchRetJob(run, adds[i].SourceLineId, arrIds, poIds, cache);
-                RetLine line = LoadRetAddLine(run.Ctx.Conn, job, adds[i], exch, headRate);
+                RetLine line = LoadRetAddLine(run.Ctx.Conn, job, adds[i], fx, headRate);
                 StampAddedRet(run, job, line, adds[i], rowNo);
                 rowNo++;
                 added.Add(KeyOf(job, line));
@@ -59,7 +60,7 @@ namespace U8Co
         static HashSet<int> LoadSrcSet(object conn, string sql, int retId)
         {
             HashSet<int> set = new HashSet<int>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { retId }, 200);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { retId });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "SrcId"));
@@ -116,7 +117,7 @@ namespace U8Co
             return job;
         }
 
-        static RetLine LoadRetAddLine(object conn, RetJob job, PuEditLine op, decimal exch, string headRate)
+        static RetLine LoadRetAddLine(object conn, RetJob job, PuEditLine op, CurrencyCalc fx, string headRate)
         {
             RetLine line = new RetLine();
             line.SrcLine = op.SourceLineId;
@@ -132,12 +133,12 @@ namespace U8Co
             }
             line.PoLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
             Units(line, false);
-            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, exch, false);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
             if (!PuPriceOverride.HasEffectivePrice(priced, ""))
             {
                 throw new BridgeException(409, "state_mismatch", "来源行没有单价");
             }
-            line.Amt = StockGen.PoAmounts(priced, -line.Qty, exch, headRate);
+            line.Amt = StockGen.PoAmounts(priced, -line.Qty, fx, headRate);
             return line;
         }
 

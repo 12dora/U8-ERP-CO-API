@@ -24,7 +24,7 @@ namespace U8Co
         public List<string> Types = new List<string>();
         // true：全部单据合成一张凭证（U8「合并制单」AllToOne）；false：一张单据一张凭证（OneToOne，缺省）。
         public bool All;
-        // 凭证类别；空串表示按账套最近一张存货核算凭证的类别，没有时「转」。
+        // 凭证类别；空串表示按账套最近一张存货核算凭证的类别，没有时按 GlSign 的缺省规则（首选「转」）。
         public string Sign = "";
         // 摘要；空串表示按单据取（单据备注，没有备注时单据类型名，同 U8）。
         public string Digest = "";
@@ -57,12 +57,6 @@ namespace U8Co
         // 存货核算凭证的外部业务号：年度 4 位 + IA + 13 位（Ap_CancelNo 的 PZ / IA 号，同 U8）。
         static readonly Regex PzRe = new Regex("^[0-9]{4}IA[0-9]{13}\\z", RegexOptions.CultureInvariant);
         static readonly Regex TypeRe = new Regex("^[0-9]{2,4}\\z", RegexOptions.CultureInvariant);
-        // 新凭证编号锁：没给 sign 时类别要登录后才知道，常见类别都锁（与期间损益结转同一份 GlTransferReq.Signs）；
-        // 登录后算出的缺省类别不在其中时 409，请用 sign 指定（IaVoucherPlan.Sign）。
-        internal static string[] Signs
-        {
-            get { return GlTransferReq.Signs; }
-        }
 
         // 登录前的字段名单（RequestsSpecs 的 ExtraSpecs）：dry_run、幂等键在字段校验前已取走。
         internal static readonly string[] Spec = new string[]
@@ -148,7 +142,7 @@ namespace U8Co
         }
 
         // 锁键："period:ia"（与存货核算记账、期末处理、月末结账串行）、"ia:voucher"（制单与取消制单串行），
-        // 制单另锁新凭证编号 "new:gl:<类别>"（与 gl/vouchers/create 互斥；没给 sign 时常见类别都锁）。请求体不合法时返回空。
+        // 制单另锁新凭证编号 "new:gl"（GlLocks.New，与 gl/vouchers/create 互斥）。请求体不合法时返回空。
         public static string[] LockKeys(string path, Dictionary<string, object> body)
         {
             try
@@ -161,11 +155,8 @@ namespace U8Co
                     ParseDrop(body);
                     return keys.ToArray();
                 }
-                IaVoucherAsk ask = Parse(body);
-                foreach (string sign in ask.Sign.Length > 0 ? new string[] { ask.Sign } : Signs)
-                {
-                    keys.Add("new:gl:" + sign);
-                }
+                Parse(body);
+                keys.Add(GlLocks.New);
                 return keys.ToArray();
             }
             catch (BridgeException)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 定位 pwsh：先 PATH，再 ~/.cache/u8co/pwsh-<版本>。
-# 缓存没有就从官方 GitHub release 下载 linux-x64 包，校验脚本里固定的 sha256。
+# 缓存没有就从官方 GitHub release 按架构下载对应包，校验脚本里固定的 sha256。
 # curl 使用环境里的 https_proxy / HTTPS_PROXY。不要依赖别的目录里解压好的副本。
 set -euo pipefail
 
@@ -9,8 +9,21 @@ ROOT=$(cd "$(dirname "$SOURCE")/../.." && pwd)
 METRICS="$ROOT/scripts/quality/ps-metrics.ps1"
 
 PWSH_VERSION=7.4.6
-PWSH_SHA256=6f6015203c47806c5cc444c19d8ed019695e610fbd948154264bf9ca8e157561
-PWSH_ASSET="powershell-${PWSH_VERSION}-linux-x64.tar.gz"
+case "$(uname -m)" in
+  x86_64|amd64)
+    PWSH_ARCH=linux-x64
+    PWSH_SHA256=6f6015203c47806c5cc444c19d8ed019695e610fbd948154264bf9ca8e157561
+    ;;
+  aarch64|arm64)
+    PWSH_ARCH=linux-arm64
+    PWSH_SHA256=c0159b03e85f44ae1e7697818a011558da6c813d0aae848bf5ac13bf435d8624
+    ;;
+  *)
+    echo "不支持的架构：$(uname -m)" >&2
+    exit 1
+    ;;
+esac
+PWSH_ASSET="powershell-${PWSH_VERSION}-${PWSH_ARCH}.tar.gz"
 PWSH_URL="https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/${PWSH_ASSET}"
 
 JSON=0
@@ -47,14 +60,14 @@ download_pwsh() {
   local tmp archive
   tmp=$(mktemp -d)
   archive="$tmp/$PWSH_ASSET"
-  echo "正在下载 PowerShell ${PWSH_VERSION}（linux-x64）到 ${dest}" >&2
+  echo "正在下载 PowerShell ${PWSH_VERSION}（${PWSH_ARCH}）到 ${dest}" >&2
   if ! curl -fsSL --retry 3 --retry-delay 2 -o "$archive" "$PWSH_URL"; then
     rm -rf "$tmp"
     cat >&2 <<EOF
 下载 PowerShell ${PWSH_VERSION} 失败。
 地址：${PWSH_URL}
 curl 会使用环境里的 https_proxy / HTTPS_PROXY。
-确认代理可用，或把官方 linux-x64 压缩包解压到 ${dest} 后再运行。
+确认代理可用，或把官方 ${PWSH_ARCH} 压缩包解压到 ${dest} 后再运行。
 EOF
     exit 1
   fi

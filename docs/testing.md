@@ -9,7 +9,7 @@
 | 在你自己的 U8 测试账套上手工验证（第 3 节） | 你的测试环境 | 是，只用测试账套 |
 | 自动回归 `co/e2e`（第 4 节） | 开发机经 SSH 驱动你的 U8 测试服务器 | 是，只用专用测试账套，结束时快照还原 |
 
-贡献者在自己的测试账套上，按第 3 节的公开步骤或第 4 节的自动回归验证改动（`CONTRIBUTING.md`）；开发中的日常验证只跑受影响的单元测试（第 1 节），自动回归在提交前 / 发版前跑一次；账套、操作员和数据由贡献者自行准备。自动回归需要的服务器条件较多（见 4.1），不具备时用第 3 节。
+贡献者在自己的测试账套上，按第 3 节的公开步骤或第 4 节的自动回归验证改动（`CONTRIBUTING.md`）；开发中的日常验证跑改动相关的单元测试（第 1 节），自动回归在提交前 / 发版前跑一次；账套、操作员和数据由贡献者自行准备。自动回归需要的服务器条件较多（见 4.1），不具备时用第 3 节。
 
 ## 1. 离线单元测试
 
@@ -17,25 +17,22 @@
 
 | 组件 | 命令 |
 | --- | --- |
-| API 服务 | 日常 `scripts/test-api.sh --affected`（选测见下）；发版前 / CI 全量 `cd api && uv run pytest -n auto` |
+| API 服务 | `cd api && uv run pytest -n auto` |
 | Python 客户端 | `uv run --no-project --python 3.12 --with cryptography python -m unittest discover -s co/client/tests -t .` |
 | MCP 服务 | `python3 -m unittest discover -s mcp/tests -t mcp`（只用标准库，Python 3.10 及以上） |
 | 事件服务 | `cd events && uv run pytest`（假桥、假 Redis） |
 | 桥 | Windows 上 `pwsh scripts/ci/build-cs.ps1`：编译并运行 `--selftest` |
 | 仓库脚本（公开前扫描） | `python3 -m unittest discover -s scripts/tests` |
 
-- API 测试数量多，日常开发用 `scripts/test-api.sh` 只跑受改动影响的用例，发版前跑全量（CI 也是全量）：
+- API 测试数量多，开发中可只跑改动相关的部分，提交前跑全量（CI 也是全量）：
 
   ```bash
-  scripts/test-api.sh --affected   # 开发中：相对 HEAD 的改动（含未提交、未跟踪）影响到的用例
-  scripts/test-api.sh --failed     # 修完后：只重跑上次失败的用例；可与 --affected 合用取并集
-  scripts/test-api.sh              # 发版前：全量，等价于 cd api && uv run pytest -n auto
+  cd api
+  uv run pytest tests/test_co_reports_work.py   # 指定文件；-k <关键字> 按名称筛选
+  uv run pytest --lf                            # 只重跑上次失败的用例
+  uv run pytest -n auto                         # 全量
   ```
 
-  - 「用例 → 执行过的源文件」映射由 coverage 记录，存在 `api/.testmap/`（已忽略）；映射缺失、只是部分映射或超过 24 小时（`TESTMAP_MAX_AGE_H`），全量运行会顺带重建；映射也可来自夜间刷新的共享库（`TESTMAP_STORE`）；本机和共享库都没有映射时 `--affected` 回退全量并提示 `scripts/test-api.sh --map`。
-  - `--list` 只打印选择，不运行；`-x` 等其余参数原样传给 pytest。
-  - 改到 `pyproject.toml`、`uv.lock`、选测工具与配置（`api/testmap.toml`）、应用构建代码（`u8co_api/main.py`、`co_routes.py` 的路由装配），选中超过全量的 60%，或映射只是部分映射时，自动回退全量并说明原因。
-  - 只看 `api/` 内的改动：被测试读取的 `mcp/u8co_mcp/routes.json`、`co/bridge/src/ArcCusCol.cs` 改了之后请跑全量。
 - 客户端测试单进程较慢，可改用 pytest 并行：`uv run --no-project --python 3.12 --with cryptography --with pytest --with pytest-xdist python -m pytest -q -n auto co/client/tests`。
 - API 测试中有一条核对 `mcp/u8co_mcp/routes.json` 与 API 路由表一致。
 - 协议测试向量在 API、客户端和桥的 `--selftest` 中各有一份，修改时三处须同步（`architecture.md`「桥协议」）。
@@ -259,8 +256,14 @@ $RUN co.e2e.session close --keep               # 核对无误后保留造数结�
 | `seed.codes` | 部门（5 个）、客户分类、供应商分类、存货分类（上下两级共 2 个）、收发类别（`rd_style`）、结算方式、地区分类、货位的编码 |
 | `seed.cycle_codes` | 「新增-修改-删除」用例使用的客户、供应商、部门、仓库、分类、人员、存货编码（各 3 个，账套里必须不存在） |
 | `seed.gl` | 费用科目 `expense_account`、应付科目 `payable_account`、银行科目 `bank_account`、现金流量项目 `cash_flow_item` |
+| `seed.currency` | 账套本位币名称，缺省 `人民币` |
+| `seed.fx_currency` | 外币单据用的币种名称，缺省 `美元`（没有时新建）；写别的币种时它要已在币种档案里 |
+| `seed.tax_rate` | 造数单据和存货的税率（数值，0 到 100 以内），缺省 `13` |
+| `seed.person` | 业务人员的人事字典值：在职状态 `employ_state`（缺省 `10`）、人员类别 `person_type`（`101`）、用工形式 `employment_form`（`001`） |
 
-**预检。** 写入之前，`seed` 先只读核对：每个编码的位数是否符合账套的编码方案（`GradeDef_Base`）、`seed.gl` 的科目在造数年度的科目表里存在且是末级、现金流量项目存在且未关闭。有不合的一次列出全部，并写明该改 `seed` 的哪个键；不通过时不写入任何数据。
+没写 `seed.codes.position` 时，货位编码按账套货位编码方案第一级的长度取（两位时为 `01`）。往来受控、银行等科目按科目档案的标志挑，标准科目编码（`1122`、`2202`、`1002` 等）只用来排序。回归用例用到的本位币、外币和缺省税率在每次运行时从账套读取，不需要配置。
+
+**预检。** 写入之前，`seed` 先只读核对：每个编码的位数是否符合账套的编码方案（`GradeDef_Base`）、`seed.gl` 的科目在造数年度的科目表里存在且是末级、现金流量项目存在且未关闭、本位币和账套一致、配置的别的外币已在币种档案里。有不合的一次列出全部，并写明该改 `seed` 的哪个键；不通过时不写入任何数据。
 
 不 `close --keep` 就 `close`，造的数据随快照还原一起消失；`close --keep` 之后快照已经删除，请 DBA 立刻做一次 `COPY_ONLY` 完整备份。
 
@@ -301,7 +304,7 @@ $RUN co.e2e.session close --keep               # 核对无误后保留造数结�
 
 ### 4.10 每日设置监视
 
-U8 里的设置（单据模板、参照视图的列、自定义项、选项、协议和银行档案）被人改了，桥的取值和生单可能随之变化。`python -m co.e2e.settings_watch` 每天夜里读一次正式账套的设置指纹，有变化就把生产当前的全部可复制设置数据（不只是变化的部分）复制到测试通道，重跑销售用例，把验证结果推给监控，通道随后还原；结构类的变化（视图、自定义项列）无法复制，报「需人工同步」并一直推 down，直到人工同步后执行 `settings_watch ack`。读生产用桥的只读 GET 路由（不用操作员口令），不影响生产写入。配置键、通道与正式账套的对应方法、systemd 定时器和监控的部署见 [`co/e2e/README.md`](../co/e2e/README.md)「每日设置监视」。
+U8 里的设置（单据模板、参照视图的列、自定义项、选项、协议和银行档案）被人改了，桥的取值和生单可能随之变化。`python -m co.e2e.settings_watch` 每天夜里读一次正式账套的设置指纹，有变化就把生产当前的全部可复制设置数据（不只是变化的部分）复制到测试通道，重跑销售用例，把验证结果推给监控，通道随后还原；结构类的变化（视图、自定义项列）无法复制，报「需人工同步」并一直推 down，直到人工同步后执行 `settings_watch ack`。读生产用桥的只读 GET 路由（不用操作员口令），不影响生产写入。配置了 `perm_check` 时每轮另调一次 `perm/check_operations`，已开放的写入操作有操作员不存在、已停用、缺 U8 功能权限，或一个操作员都没有检查到，就推 down。配置键、通道与正式账套的对应方法、systemd 定时器和监控的部署见 [`co/e2e/README.md`](../co/e2e/README.md)「每日设置监视」。
 
 ### 4.11 组合模式
 

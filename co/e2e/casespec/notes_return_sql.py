@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e import subjects
 from co.e2e.casespec.arap_proc_sql import _count, _day, _line, _money, _open_period, _row, safe_pz
 from co.e2e.casespec.notes_sql import _join, _text, _top, safe_note
 
@@ -48,7 +49,7 @@ def ap_setup_sql(day: str) -> str:
     """一行：<供应商>|<部门>|<业务员（可空）>|<应付票据科目>|<结算银行科目>。
 
     取最近一张付款单（49）的供应商（未停用）、部门（末级）、业务员（存在或为空）；应付票据科目取 day 所在年度基本科目 pjkm 的
-    应付一侧（cApCode），没有设置时取 2201 下编码最小的末级科目；银行科目取应收票据结算（9A）用得最多、在该年度是末级银行科目的，
+    应付一侧（cApCode），没有设置时按 subjects.NOTES_PAYABLE 取末级负债科目；银行科目取应收票据结算（9A）用得最多、在该年度是末级银行科目的，
     没有时取编码最小的末级银行科目；结算方式 301 是末级；day 所在期间应收、应付都未结账。
     """
     text, year, _month = _day(day)
@@ -62,7 +63,9 @@ CROSS APPLY (SELECT TOP (1) x.km FROM (
     SELECT 0 AS o, LTRIM(RTRIM(i.cApCode)) AS km FROM dbo.Ap_InputCode AS i
     WHERE i.cNote_f = N'pjkm' AND i.iyear = {year} AND ISNULL(i.cApCode, N'') <> N''
     UNION ALL
-    SELECT 1, LTRIM(RTRIM(a.ccode)) FROM dbo.code AS a WHERE a.iyear = {year} AND a.bend = 1 AND a.ccode LIKE N'2201%'
+    SELECT 1, p.km FROM (SELECT TOP (1) LTRIM(RTRIM(a.ccode)) AS km FROM dbo.code AS a
+      WHERE a.iyear = {year} AND a.bend = 1 AND {subjects.NOTES_PAYABLE.filter('a')}
+      ORDER BY {subjects.NOTES_PAYABLE.order('a')}) AS p
   ) AS x ORDER BY x.o, x.km) AS k
 CROSS APPLY (SELECT TOP (1) LTRIM(RTRIM(a.ccode)) AS code FROM dbo.code AS a
   WHERE a.iyear = {year} AND a.bend = 1 AND a.bbank = 1

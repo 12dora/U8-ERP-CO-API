@@ -213,7 +213,7 @@ type: purchase_in, other_in, other_out, product_in, material_out, sale_out
 | `409 period_closed` | 「库存已结账的月份不能取消货位」：单据日期所在会计期间库存已结账 |
 | `409 u8_rejected` | 货位结存会变为负数，整笔回滚：整单带 U8 原文，按行为「U8 拒绝取消该行货位（货位结存不允许为负）」；回读不一致「U8 取消货位的结果与请求不一致」 |
 | `504 outcome_unknown` | U8 结束了事务且结果无法核对，先读取单据核对 |
-| `403 account_read_only` | 只读账套；本路由没有只读例外 |
+| `403 account_read_only` | 只读账套，没有命中[只读例外](../../guide/writes.md#read-only) |
 
 - 功能权限「取消货位」`ST010813`，数据权限按单据仓库和涉及行的存货。写入分类 `(<type>, position_clear)`，规则键 `write:voucher:<type>:position_clear`；写入策略放行 `vouchers/update`、`delete` 不连带放行本路由，要单独配置。只读账套见 [只读账套](../../guide/writes.md#read-only)。
 

@@ -111,7 +111,7 @@ namespace U8Co
         static readonly int[] Unreadable = new int[] { 229, 208, 916, 4060 };
 
         // 看 ADO 连接的 Errors 里有没有上面的错误号（读不到错误集合时按其他错误处理）。
-        static bool SysUnreadable(object conn)
+        internal static bool SysUnreadable(object conn)
         {
             object errors = null;
             try

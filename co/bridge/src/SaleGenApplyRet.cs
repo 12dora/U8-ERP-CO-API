@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // K12 退货单 ← 退货申请单（vouchers/generate，type=sale_return，source_type=sale_return_apply，id 是申请单 ID，
+    // 退货单 ← 退货申请单（vouchers/generate，type=sale_return，source_type=sale_return_apply，id 是申请单 ID，
     // source_line_id 是申请单行 AutoID）。申请单须已审核、未关闭；所选行都挂着同一张蓝字发货单的行（iDLsID）。
     // 走参照发货单退货的同一条路（SaleReturnGen.cs）：来源换成该发货单、行换成申请行指的发货行，另在退货行上挂
     // irtnappid = 申请行 AutoID、crtnappcode = 申请单号（U8 的退货单就是这样指回申请单）。

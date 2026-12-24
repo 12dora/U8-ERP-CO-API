@@ -66,6 +66,17 @@ namespace U8Co
             DryRun.Set("voucher", voucher);
         }
 
+        // 预演组合（transactions 的 dry_run）里的制单步骤：分录已拼好并核对，不保存凭证，步骤结果与单独预演同形
+        // （detail.voucher）；外部业务号随外层回滚撤销。登记表只在预演组合里准入，这里再挡一次。
+        public static ApiResult StepResult(WorkContext ctx)
+        {
+            if (!DryRun.Active)
+            {
+                throw new BridgeException(500, "internal", "组合里的制单只能预演");
+            }
+            return ApiResult.Ok(DryRunRun.StepBody(DryRun.Current, ctx.Item, "voucher"));
+        }
+
         static List<object> Lines(VoucherPlan plan)
         {
             List<object> lines = GlDryRun.Lines(plan.Draft);

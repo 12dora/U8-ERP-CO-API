@@ -15,6 +15,8 @@ namespace U8Co
         public string Digest;
         // 收入科目改写（发票表体 AutoID → 科目编码，同制单的 income_accounts），只含调用方要改的行；没给的行沿用现在的科目。
         public Dictionary<int, string> Income = new Dictionary<int, string>();
+        // 列在借贷另一方的对方科目（同制单的 opposite_accounts）；null 时沿用原凭证的，rebuild 时不沿用。
+        public OppositeSet Opposite;
         // 按行摘要（发票表体 AutoID → 摘要，同制单的 line_digests），只含调用方要改的行；没给的行（不论给没给）沿用现在认得出的（ArapVoucherRedoKeep.LineDigests）。
         public Dictionary<int, string> LineDigests = new Dictionary<int, string>();
         // expect.rows_hash：预览时的凭证行摘要；与当前不同 409（null 表示不比较）。
@@ -61,6 +63,9 @@ namespace U8Co
             ask.Digest = ArapVoucherReq.Digest(Requests.Field(body, "digest"));
             ask.Income = ArapVoucherIncome.Parse(Requests.Field(body, ArapVoucherIncome.Field), kind);
             ask.LineDigests = ArapVoucherLineDigest.Parse(Requests.Field(body, ArapVoucherLineDigest.Field), kind);
+            VoucherDocRef source = new VoucherDocRef();
+            source.Kind = kind;
+            ask.Opposite = ArapVoucherOpposite.Parse(Requests.Field(body, ArapVoucherOpposite.Field), new List<VoucherDocRef> { source });
             ask.Rebuild = Rebuild(body);
             ParseExpect(ask, Requests.Field(body, ExpectField));
             ask.Repair = Repair(body, ask.Rebuild);
@@ -115,7 +120,7 @@ namespace U8Co
             }
             if (repair && HasEdits(body))
             {
-                throw BridgeException.BadField(RepairField, "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect");
+                throw BridgeException.BadField(RepairField, "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、opposite_accounts、line_digests、expect");
             }
             return repair;
         }
@@ -123,7 +128,8 @@ namespace U8Co
         static bool HasEdits(Dictionary<string, object> body)
         {
             return Requests.Field(body, "digest") != null || Requests.Field(body, ArapVoucherIncome.Field) != null
-                || Requests.Field(body, ArapVoucherLineDigest.Field) != null || Requests.Field(body, ExpectField) != null;
+                || Requests.Field(body, ArapVoucherLineDigest.Field) != null || Requests.Field(body, ExpectField) != null
+                || Requests.Field(body, ArapVoucherOpposite.Field) != null;
         }
 
         static void ParseExpect(VoucherRedoAsk ask, object value)
@@ -205,6 +211,7 @@ namespace U8Co
             ask.Digest = redo.Digest;
             ask.Income = new Dictionary<int, string>(redo.Income);
             ask.LineDigests = new Dictionary<int, string>(redo.LineDigests);
+            ask.Opposite = redo.Opposite;
             ask.Redo = redo.PzId;
             return ask;
         }

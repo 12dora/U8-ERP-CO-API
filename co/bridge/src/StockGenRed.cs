@@ -224,7 +224,7 @@ namespace U8Co
                 // U8 参照到货单生成的入库写 ipurarriveid（=到货单 ID），iarriveid 留空。
                 Put(dom, row, schema, "ipurarriveid", retId.ToString(CultureInfo.InvariantCulture));
                 Put(dom, row, schema, "bredvouch", "1");
-                Put(dom, row, schema, "vt_id", "27");
+                Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
                 Put(dom, row, schema, "cmaker", maker);
@@ -239,7 +239,7 @@ namespace U8Co
 
         static void FillRedBody(object conn, object dom, Dictionary<string, object> ret, List<RedIn> want)
         {
-            decimal exch = Rate(CoRows.Col(ret, "nflat"));
+            CurrencyCalc fx = FxOf(conn, ret);
             string headRate = CoRows.Col(ret, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < want.Count; i++)
@@ -249,8 +249,8 @@ namespace U8Co
                 {
                     StampRedLine(dom, row, schema, ret, want[i]);
                     // 负数量：金额随之为负，单价仍为正（同 PuRet）。
-                    Dictionary<string, object> priced = PuPriceOverride.Apply(want[i].Src, want[i].Raw, exch, true);
-                    PutAmounts(dom, row, schema, Amounts(priced, -want[i].Qty, exch, headRate));
+                    Dictionary<string, object> priced = PuPriceOverride.Apply(want[i].Src, want[i].Raw, fx, true);
+                    PutAmounts(dom, row, schema, Amounts(priced, -want[i].Qty, fx, headRate));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }
@@ -357,7 +357,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, UsedSql, new object[] { RdId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, UsedSql, new object[] { RdId });
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     int id = AsId(CoRows.Col(rows[i], "ArrLine"));

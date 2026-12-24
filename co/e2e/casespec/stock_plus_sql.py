@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.account_values import HOME_SQL, literal
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 _LOT = re.compile(r"^[0-9A-Za-z._-]{1,60}\Z")
@@ -52,10 +53,12 @@ def _open_dispatch() -> str:
 
 
 def _so_template() -> str:
-    # 客户、销售类型、部门、业务员取最近一张已审核的销售订单（同 sale_master），用例自己新建销售订单。
+    # 客户、销售类型、部门、业务员取最近一张已审核的本位币销售订单（同 sale_master），用例自己新建本位币销售订单：
+    # 外币客户的往来科目核算外币，不能用在本位币单据上。
     return f"""CROSS APPLY (
   SELECT TOP (1) m.cCusCode, m.cSTCode, m.cDepCode, m.cPersonCode FROM dbo.SO_SOMain AS m
   WHERE NOT {_blank("m.cVerifier")} AND m.dverifydate IS NOT NULL
+    AND m.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
     AND NOT {_blank("m.cCusCode")} AND NOT {_blank("m.cSTCode")}
     AND NOT {_blank("m.cDepCode")} AND NOT {_blank("m.cPersonCode")}
     AND LTRIM(RTRIM(m.cCusCode)) {_SAFE} AND LTRIM(RTRIM(m.cSTCode)) {_SAFE}
@@ -170,21 +173,21 @@ JOIN dbo.Inventory AS i ON i.cInvCode = d.cInvCode
 JOIN dbo.Warehouse AS w ON w.bWhPos = 0 AND ISNULL(w.bFreeze, 0) = 0
 WHERE {_po_open()}
   AND ISNULL(m.nflat, 1) <> 1
-  AND ISNULL(m.cexch_name, N'') NOT IN (N'', N'人民币')
+  AND ISNULL(m.cexch_name, N'') NOT IN (N'', {HOME_SQL})
   AND ISNULL(d.iQuantity, 0) - ISNULL(d.iReceivedQTY, 0) >= 1
 ORDER BY m.POID DESC, d.ID, w.cWhCode;
 """
 
 
-def fx_template_sql() -> str:
+def fx_template_sql(fx: str) -> str:
     # 没有外币订单时新建一张：取一张已审核普通采购订单的首行作模板（同 po_master，另要存货不需来料检验），
-    # 外币取币种档案里第一个非本币，仓库取不管货位的。
+    # 外币用本次运行读到的那个（account_values），仓库取不管货位的。
     # 供应商|部门|业务员|采购类型|业务类型|税率|存货|单价|T 含税 / U 无税|外币|仓库。
     return f"""SET NOCOUNT ON;
 SELECT TOP (1)
   N'ROW:' + LTRIM(RTRIM(m.cVenCode)) + N'|' + LTRIM(RTRIM(m.cDepCode)) + N'|'
   + LTRIM(RTRIM(ISNULL(m.cPersonCode, N''))) + N'|' + LTRIM(RTRIM(m.cPTCode)) + N'|' + LTRIM(RTRIM(m.cBusType)) + N'|'
-  + ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), m.iTaxRate)), N'13') + N'|'
+  + ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), m.iTaxRate)), N'') + N'|'
   + LTRIM(RTRIM(d.cInvCode)) + N'|'
   + CONVERT(varchar(40), CONVERT(decimal(18,6), CASE WHEN ISNULL(d.bTaxCost, 0) = 1 THEN d.iTaxPrice ELSE d.iUnitPrice END))
   + N'|' + CASE WHEN ISNULL(d.bTaxCost, 0) = 1 THEN N'T' ELSE N'U' END
@@ -193,10 +196,7 @@ FROM dbo.PO_Pomain AS m
 JOIN dbo.PO_Podetails AS d ON d.POID = m.POID
 JOIN dbo.Inventory AS i ON i.cInvCode = d.cInvCode
 JOIN dbo.Warehouse AS w ON w.bWhPos = 0 AND ISNULL(w.bFreeze, 0) = 0
-CROSS APPLY (
-  SELECT TOP (1) c.cexch_name FROM dbo.foreigncurrency AS c
-  WHERE c.cexch_name <> N'人民币' AND ISNULL(c.cexch_code, N'') <> N'RMB' ORDER BY c.i_id
-) AS f
+JOIN dbo.foreigncurrency AS f ON f.cexch_name = {literal(fx)}
 WHERE NOT {_blank("m.cVerifier")}
   AND m.cAuditDate IS NOT NULL
   AND m.cBusType = N'普通采购'
@@ -220,6 +220,31 @@ SELECT N'ROW:' + CASE WHEN EXISTS (
 """
 
 
+def _pin_source() -> str:
+    # 采购类型（pt，优先默认的）、最近一张普通采购入库单的本币供应商和部门（r）。
+    return f"""CROSS APPLY (
+  SELECT TOP (1) p.cPTCode FROM dbo.PurchaseType AS p
+  WHERE NOT {_blank("p.cPTCode")} AND LTRIM(RTRIM(p.cPTCode)) {_SAFE}
+  ORDER BY ISNULL(p.bDefault, 0) DESC, p.cPTCode
+) AS pt
+CROSS APPLY (
+  SELECT TOP (1) h.cVenCode, h.cDepCode FROM dbo.RdRecord01 AS h
+  JOIN dbo.Vendor AS v ON v.cVenCode = h.cVenCode
+  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, {HOME_SQL}) IN (N'', {HOME_SQL})
+    AND NOT {_blank("h.cDepCode")}
+    AND LTRIM(RTRIM(h.cVenCode)) {_SAFE} AND LTRIM(RTRIM(h.cDepCode)) {_SAFE}
+  ORDER BY h.ID DESC
+) AS r"""
+
+
+def _pin_inv() -> str:
+    # 不管货位、未冻结的仓库（w），不批次、不保质期、不需来料检验、无计量单位组、无自由项的存货（i）。
+    return f"""ISNULL(w.bWhPos, 0) = 0 AND ISNULL(w.bFreeze, 0) = 0
+  AND ISNULL(i.bPropertyCheck, 0) = 0 AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0
+  AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.iGroupType, 0) = 0 AND {_no_free("i")}
+  AND LTRIM(RTRIM(w.cWhCode)) {_SAFE} AND LTRIM(RTRIM(i.cInvCode)) {_SAFE} AND LEN(i.cInvCode) <= 60"""
+
+
 def red_pin_sql() -> str:
     # 红字退库：不管货位的仓库里可用量 >= 1 的外购存货（不批次、不保质期、不需来料检验、无计量单位组、无自由项），
     # 本币供应商和部门取最近一张普通采购入库单；采购类型优先默认的（账套可能没设默认，桥此时要求 cptcode）。
@@ -230,23 +255,8 @@ SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + LTRIM(RTRIM(r.cVenCode
   + LTRIM(RTRIM(r.cDepCode)) + N'|' + LTRIM(RTRIM(i.cInvCode)) + N'|' + LTRIM(RTRIM(pt.cPTCode)) AS v
 FROM dbo.Warehouse AS w
 JOIN dbo.Inventory AS i ON ISNULL(i.bPurchase, 0) = 1
-CROSS APPLY (
-  SELECT TOP (1) p.cPTCode FROM dbo.PurchaseType AS p
-  WHERE NOT {_blank("p.cPTCode")} AND LTRIM(RTRIM(p.cPTCode)) {_SAFE}
-  ORDER BY ISNULL(p.bDefault, 0) DESC, p.cPTCode
-) AS pt
-CROSS APPLY (
-  SELECT TOP (1) h.cVenCode, h.cDepCode FROM dbo.RdRecord01 AS h
-  JOIN dbo.Vendor AS v ON v.cVenCode = h.cVenCode
-  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, N'人民币') IN (N'', N'人民币')
-    AND NOT {_blank("h.cDepCode")}
-    AND LTRIM(RTRIM(h.cVenCode)) {_SAFE} AND LTRIM(RTRIM(h.cDepCode)) {_SAFE}
-  ORDER BY h.ID DESC
-) AS r
-WHERE ISNULL(w.bWhPos, 0) = 0 AND ISNULL(w.bFreeze, 0) = 0
-  AND ISNULL(i.bPropertyCheck, 0) = 0 AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0
-  AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.iGroupType, 0) = 0 AND {_no_free("i")}
-  AND LTRIM(RTRIM(w.cWhCode)) {_SAFE} AND LTRIM(RTRIM(i.cInvCode)) {_SAFE} AND LEN(i.cInvCode) <= 60
+{_pin_source()}
+WHERE {_pin_inv()}
   AND EXISTS (SELECT 1 FROM dbo.CurrentStock AS e WHERE e.cWhCode = w.cWhCode AND e.cInvCode = i.cInvCode)
   AND {stock} >= 1
 ORDER BY w.cWhCode, i.cInvCode;
@@ -320,9 +330,10 @@ def red_in_sql(doc: str) -> str:
 
 
 def stockplus_samples() -> list[tuple[str, str]]:
-    picks = (plain_line_sql, bin_split_sql, batch_sql, fx_po_sql, fx_template_sql, havepo_sql, red_pin_sql)
+    picks = (plain_line_sql, bin_split_sql, batch_sql, fx_po_sql, havepo_sql, red_pin_sql)
     rows = [("more-" + fn.__name__.removesuffix("_sql").replace("_", "-"), fn()) for fn in picks]
     rows += [
+        ("more-fx-template", fx_template_sql("外币")),
         ("more-out-qty", out_qty_sql("100")),
         ("more-so-line", so_line_sql("100")),
         ("more-disp-line", disp_line_sql("100")),

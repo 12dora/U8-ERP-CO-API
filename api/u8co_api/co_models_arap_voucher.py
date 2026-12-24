@@ -50,7 +50,8 @@ DELETE_HELP = (
     "按外部业务号 pz_id 删除应收（应付）制单或处理制单（含核销 9P；现结 XJ 仅测试账套）生成的凭证，并清掉单据 / 批次上的凭证号。"
     "凭证已记账、已审核、已出纳签字或期间已结账时 409。"
     "可选 type（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）核对凭证只由该类发票生成并返回 sources；"
-    "可选 with_arap_unverify（须同时给 type）在同一事务内连带对全部来源发票执行应收 / 应付弃审（任何拒绝整笔回滚）。"
+    "可选 ids（同制单的 ids，可混合类型）核对凭证恰好由这些单据生成并返回 sources；"
+    "可选 with_arap_unverify（须同时给 type，不能和 ids 一起用）在同一事务内连带对全部来源发票执行应收 / 应付弃审（任何拒绝整笔回滚）。"
 )
 
 CASH_ITEMS_HELP = (
@@ -93,7 +94,7 @@ INCOME_TYPES = frozenset({"sale_invoice", "purchase_invoice", "ar_bill", "ap_bil
 
 INCOME_ACCOUNTS_HELP = (
     "适用于销售发票、采购发票、应收单、应付单：按表体行改写收入 / 采购 / 对方科目 {表体行主键: "
-    "科目编码}，最多 200 行；科目须为末级、未封存。"
+    "科目编码}，最多 200 行；科目须为末级、未封存。一张销售发票加一张应收单合并时只收发票的行，其他混合类型不支持。"
 )
 VERIFY_FIRST_HELP = "仅发票，且须与 dry_run 一起用：预览尚未应收（应付）审核的发票会生成的凭证，审核随预演一并回滚。"
 
@@ -120,6 +121,37 @@ IncomeAccounts = Annotated[
     dict[StrictStr, StrictStr] | None,
     AfterValidator(check_income_accounts),
     Field(description=INCOME_ACCOUNTS_HELP, examples=[{"1000101": "600104"}]),
+]
+
+
+OPPOSITE_ACCOUNTS_MAX = 100
+OPPOSITE_ACCOUNTS_HELP = (
+    "适用于销售发票、采购发票、应收单、应付单：这些科目的对方分录记到借贷另一方、金额取负（贷 100 记成借 -100），"
+    "分录位置不变；往来分录不变。省略时按 U8 规则。本次凭证上没有对方分录的科目 400。"
+)
+
+
+def check_opposite_accounts(value: list[str] | None) -> list[str] | None:
+    """opposite_accounts 的形状（同桥 ArapVoucherOpposite.Parse）：不重复的科目编码，每个不含空白、不超过 40 位（去掉首尾空格）。"""
+    if value is None:
+        return None
+    if not 1 <= len(value) <= OPPOSITE_ACCOUNTS_MAX:
+        raise FieldValueError("opposite_accounts", f"opposite_accounts 必须是 1 到 {OPPOSITE_ACCOUNTS_MAX} 个科目编码")
+    out: list[str] = []
+    for index, account in enumerate(value):
+        code = _code(account, _ACCOUNT_MAX)
+        if code is None:
+            raise FieldValueError(f"opposite_accounts.{index}", "opposite_accounts 的每一项必须是不超过 40 位、不含空白的科目编码")
+        if code.upper() in (one.upper() for one in out):
+            raise FieldValueError(f"opposite_accounts.{index}", f"opposite_accounts 有重复的科目 {code}")
+        out.append(code)
+    return out
+
+
+OppositeAccounts = Annotated[
+    list[StrictStr] | None,
+    AfterValidator(check_opposite_accounts),
+    Field(description=OPPOSITE_ACCOUNTS_HELP, examples=[["660104"]]),
 ]
 
 
@@ -172,13 +204,38 @@ CashItems = Annotated[
 class ArapVoucherRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: VoucherDocType = Field(..., description="单据类型，须与 flag 同侧（允许同侧不同类型混合合并制单）")
-    id: int = Field(..., ge=1, le=_ID_MAX, description="单据主键")
+    id: StrictInt = Field(..., ge=1, le=_ID_MAX, description="单据主键")
+
+
+def top_type(top: object, listed: list) -> object:
+    """带 ids 而省略顶层 type 时取第一张单据的类型。"""
+    return top or (listed[0] if listed else None)
+
+
+def with_top_type(body: dict) -> dict:
+    """不经单路由模型校验的合并制单、取消制单请求体（组合写入里带 $ref 的步骤）：按 top_type 补顶层 type。"""
+    ids = body.get("ids")
+    if body.get("type") is not None or not isinstance(ids, list):
+        return body
+    found = top_type(None, [row.get("type") if isinstance(row, dict) else None for row in ids])
+    return body if found is None else {**body, "type": found}
+
+
+def merged_type(refs: list[ArapVoucherRef], top: str | None, flag: str) -> str:
+    """制单、取消制单的 ids：与 flag 同侧、不重复，顶层 type 给了须在其中；返回顶层 type，省略时取第一张的。"""
+    if any(ARAP_FLAG[ref.type] != flag for ref in refs):
+        raise ValueError("合并制单的各单据类型必须与 flag 同侧")
+    if top is not None and all(ref.type != top for ref in refs):
+        raise ValueError("顶层 type 须在 ids 中出现")
+    if len({(ref.type, ref.id) for ref in refs}) != len(refs):
+        raise ValueError("ids 有重复的单据")
+    return top_type(top, [ref.type for ref in refs])
 
 
 class CoArapVoucherIn(CoAuth):
     flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     type: VoucherDocType | None = Field(None, description="单据类型，须与 flag 同侧；用 ids 时可省略（取 ids 的）")
-    id: int | None = Field(
+    id: StrictInt | None = Field(
         None, ge=1, le=_ID_MAX, description="单据主键（发票 SBVID / PBVID、收付款单和退款单 iID、应收应付单 Auto_ID）；与 ids 二选一"
     )
     ids: list[ArapVoucherRef] | None = Field(
@@ -187,7 +244,7 @@ class CoArapVoucherIn(CoAuth):
         max_length=_MERGE_MAX,
         description="合并制单：同类型的 2 到 20 张单据 [{type, id}]，合成一张凭证；与 id 二选一",
     )
-    sign: str | None = Field(None, min_length=1, max_length=2, description="凭证类别；省略按规则选（收 / 付 / 转）")
+    sign: str | None = Field(None, min_length=1, max_length=2, description="凭证类别；省略按规则选（收 / 付 / 转，账套没有时用唯一的类别，有几个时 409）")
     voucher_date: str | None = Field(
         None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="制单日期；省略取单据日期（请求的 date 是登录日期）"
     )
@@ -201,6 +258,7 @@ class CoArapVoucherIn(CoAuth):
     )
     cash_items: CashItems = None
     income_accounts: IncomeAccounts = None
+    opposite_accounts: OppositeAccounts = None
     line_digests: LineDigests = None
     with_arap_verify: StrictBool | None = Field(None, description=VERIFY_FIRST_HELP)
     use_engine: StrictBool | None = Field(
@@ -215,7 +273,7 @@ class CoArapVoucherIn(CoAuth):
         if (self.id is None) == (self.ids is None):
             raise ValueError("id 与 ids 必须给且只给一个（一张单据用 id，合并制单用 ids）")
         if self.ids is not None:
-            self._merge_refs(self.ids)
+            self.type = merged_type(self.ids, self.type, self.flag)
         if self.type is None:
             raise ValueError("缺少 type")
         if ARAP_FLAG[self.type] != self.flag:
@@ -229,20 +287,28 @@ class CoArapVoucherIn(CoAuth):
     def _invoice_only(self) -> None:
         kinds = {ref.type for ref in self.ids} if self.ids is not None else {self.type}
         if len(kinds) > 1:
-            if self.income_accounts is not None:
-                raise FieldValueError("income_accounts", "混合类型合并制单不支持 income_accounts（不同单据表的表体行主键可能冲突）")
-            if self.line_digests is not None:
-                raise FieldValueError("line_digests", "混合类型合并制单不支持 line_digests（不同单据表的行主键可能冲突）")
+            self._check_mixed_rows()
         if self.income_accounts is not None and not (kinds & INCOME_TYPES):
             raise FieldValueError(
                 "income_accounts", "income_accounts 只用于销售发票、采购发票、应收单或应付单"
             )
+        if self.opposite_accounts is not None and not (kinds & INCOME_TYPES):
+            raise FieldValueError("opposite_accounts", "opposite_accounts 只用于销售发票、采购发票、应收单或应付单")
         if self.with_arap_verify:
             if not kinds.issubset(INVOICE_TYPES):
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只用于销售发票、采购发票")
             if not self.dry_run:
                 raise FieldValueError("with_arap_verify", "with_arap_verify 只能和 dry_run 一起用（预览未审核发票的凭证）")
         self._check_use_engine()
+
+    def _check_mixed_rows(self) -> None:
+        """混合类型的按行字段（同桥 ArapVoucherIncome / ArapVoucherLineDigest）：两张表的行主键可能相同，income_accounts 只在
+        一张销售发票加一张应收单时收（键由桥按发票的行核对），line_digests 不收。"""
+        pair = sorted(ref.type for ref in self.ids or []) == ["ar_bill", "sale_invoice"]
+        if self.income_accounts is not None and not pair:
+            raise FieldValueError("income_accounts", "混合类型合并制单只有一张销售发票加一张应收单时支持 income_accounts")
+        if self.line_digests is not None:
+            raise FieldValueError("line_digests", "混合类型合并制单不支持 line_digests（不同单据表的行主键可能冲突）")
 
     def _check_use_engine(self) -> None:
         if not self.use_engine:
@@ -251,18 +317,8 @@ class CoArapVoucherIn(CoAuth):
             raise FieldValueError("use_engine", "use_engine 只能和 dry_run 一起用（对照 U8 制单引擎预演分录）")
         if self.with_arap_verify:
             raise FieldValueError("use_engine", "use_engine 不能和 with_arap_verify 一起用")
-        if self.income_accounts is not None:
-            raise FieldValueError("use_engine", "use_engine 不能和 income_accounts 一起用")
-
-    def _merge_refs(self, refs: list[ArapVoucherRef]) -> None:
-        if any(ARAP_FLAG[ref.type] != self.flag for ref in refs):
-            raise ValueError("合并制单的各单据类型必须与 flag 同侧")
-        if self.type is not None and all(ref.type != self.type for ref in refs):
-            raise ValueError("顶层 type 须在 ids 中出现")
-        if len({(ref.type, ref.id) for ref in refs}) != len(refs):
-            raise ValueError("ids 有重复的单据")
-        if self.type is None:
-            self.type = refs[0].type
+        if self.income_accounts is not None or self.opposite_accounts is not None:
+            raise FieldValueError("use_engine", "use_engine 不能和 income_accounts、opposite_accounts 一起用")
 
     def audit_ref(self) -> str:
         refs = self.ids or []
@@ -338,13 +394,6 @@ class CoArapVoucherOut(BaseModel):
     )
 
 
-def _check_invoice_type(value: str) -> str:
-    if value not in INVOICE_TYPES:
-        raise ValueError("type 只能是 sale_invoice 或 purchase_invoice")
-    return value
-
-
-InvoiceDocType = Annotated[StrictStr, AfterValidator(_check_invoice_type)]
 UNVERIFY_WITH_DROP_HELP = (
     "仅与 type（sale_invoice / purchase_invoice）一起用：在同一事务内取消制单后对全部来源发票执行应收 / 应付弃审；"
     "任何拒绝整笔回滚，凭证与审核都保持原样。支持正式调用与预演（dry_run）。"
@@ -353,8 +402,8 @@ UNVERIFY_WITH_DROP_HELP = (
 
 class ArapVoucherDropSourceOut(BaseModel):
     model_config = _OUT
-    type: str = Field(description="来源单据类型（sale_invoice / purchase_invoice）")
-    id: int = Field(description="来源单据主键（SBVID / PBVID）")
+    type: str = Field(description="来源单据类型")
+    id: int = Field(description="来源单据主键（发票 SBVID / PBVID、收付款单 iID、应收应付单 Auto_ID）")
     code: str = Field(description="来源单据号")
     arap_verified: bool | None = Field(
         None, description="带 with_arap_unverify 时返回，false 表示已在同一事务内应收 / 应付弃审"
@@ -364,10 +413,16 @@ class ArapVoucherDropSourceOut(BaseModel):
 class CoArapVoucherDeleteIn(CoAuth):
     flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="外部业务号（AR… / AP…），前缀须与 flag 一致")
-    type: InvoiceDocType | None = Field(
+    type: StrictStr | None = Field(
         None,
         description="可选：限定凭证只由该类发票生成（sale_invoice 须 flag=AR，purchase_invoice 须 flag=AP）；"
-        "给出后核对来源并在响应返回 sources；只读账套开放取消制单时必填",
+        "给出后核对来源并在响应返回 sources；只读账套开放取消制单时必填。给 ids 时是其中一张单据的类型，可省略（取第一张的）",
+    )
+    ids: list[ArapVoucherRef] | None = Field(
+        None,
+        min_length=2,
+        max_length=_MERGE_MAX,
+        description="可选：合并制单的全部单据 [{type, id}]，2 到 20 张，可混合类型；凭证须恰好由它们生成，否则 409。响应返回 sources",
     )
     with_arap_unverify: StrictBool | None = Field(None, description=UNVERIFY_WITH_DROP_HELP)
     dry_run: DryRunFlag = False
@@ -376,6 +431,13 @@ class CoArapVoucherDeleteIn(CoAuth):
     def _same_flag(self) -> CoArapVoucherDeleteIn:
         if self.pz_id[:2] != self.flag:
             raise ValueError("pz_id 与 flag 不一致（AR 开头是应收、AP 开头是应付）")
+        if self.ids is not None:
+            self.type = merged_type(self.ids, self.type, self.flag)
+            if self.with_arap_unverify:
+                raise FieldValueError("with_arap_unverify", "with_arap_unverify 不能和 ids 一起用")
+            return self
+        if self.type is not None and self.type not in INVOICE_TYPES:
+            raise FieldValueError("type", "type 只能是 sale_invoice 或 purchase_invoice")
         if self.type is not None and ARAP_FLAG[self.type] != self.flag:
             raise FieldValueError("type", "type 与 flag 不一致（sale_invoice 须为 AR，purchase_invoice 须为 AP）")
         if self.with_arap_unverify and self.type is None:
@@ -397,5 +459,5 @@ class CoArapVoucherDeleteOut(BaseModel):
     deleted: bool = Field(description="凭证已删除")
     voucher: ArapVoucherKeyOut | None = Field(None, description="删掉的凭证")
     sources: list[ArapVoucherDropSourceOut] | None = Field(
-        None, description="请求带 type 时返回本凭证覆盖的全部来源发票；带 with_arap_unverify 时每项另含 arap_verified: false"
+        None, description="请求带 type 或 ids 时返回本凭证覆盖的全部来源单据；带 with_arap_unverify 时每项另含 arap_verified: false"
     )

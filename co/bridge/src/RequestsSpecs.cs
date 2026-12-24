@@ -489,7 +489,7 @@ namespace U8Co
         {
             // 领料申请单新增、修改：日期格式在登录前校验（MaterialApp.CheckRequest）。
             MaterialApp.CheckRequest(item, path);
-            // K12 退货申请单：新增、修改的表头表体在登录前校验（ReturnsApplyReq）。
+            // 退货申请单：新增、修改的表头表体在登录前校验（ReturnsApplyReq）。
             if (ReturnsApplyReq.Check(item, path))
             {
                 return;

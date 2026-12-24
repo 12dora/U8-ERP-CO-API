@@ -19,7 +19,6 @@ namespace U8Co
             CheckParse();
             CheckBad();
             CheckWiring();
-            CheckReadOnly();
             CheckDryRun();
             CheckPartition();
             CheckEntries();
@@ -76,7 +75,7 @@ namespace U8Co
             Bad("rd digest", "\"flag\":\"AR\"," + head + ",\"digest\":\"a\\u0001b\"", "digest");
             Bad("rd income key", "\"flag\":\"AR\"," + head + ",\"income_accounts\":{\"01\":\"6001\"}", "income_accounts.01");
             Bad("rd repair type", "\"flag\":\"AR\"," + head + ",\"repair\":\"yes\"", "repair");
-            string legacy = "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect";
+            string legacy = "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、opposite_accounts、line_digests、expect";
             BadMsg("rd repair digest", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"digest\":\"x\"", "repair", legacy);
             BadMsg("rd repair income", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"income_accounts\":{\"1\":\"6001\"}", "repair", legacy);
             BadMsg("rd repair expect", "\"flag\":\"AR\"," + head + ",\"repair\":true,\"expect\":{\"rows_hash\":\"" + HashA + "\"}", "repair", legacy);
@@ -101,29 +100,6 @@ namespace U8Co
             Expect("rd fields", fields != null && Array.IndexOf(fields, ArapVoucherRedoReq.RepairField) >= 0
                 && Array.IndexOf(fields, ArapVoucherRedoReq.RebuildField) >= 0
                 && Array.IndexOf(fields, ArapVoucherRedoReq.ExpectField) >= 0 && Array.IndexOf(fields, ArapVoucherIncome.Field) >= 0);
-        }
-
-        static void CheckReadOnly()
-        {
-            ReadOnlyExceptionRule rule = new ReadOnlyExceptionRule();
-            rule.Type = "arap";
-            rule.Op = ReadOnlyArapOps.VoucherRedo;
-            rule.Voucher = "sale_invoice";
-            string path = Requests.ArapVoucherRedoPath;
-            Expect("rd ro op", ReadOnlyArapOps.IsOp("voucher_redo") && ReadOnlyArapOps.PathOf("voucher_redo") == path
-                && ReadOnlyArapOps.KindsOf("voucher_redo").Length == 1 && ReadOnlyArapOps.IsKind("voucher_redo", "sale_invoice"));
-            Dictionary<string, object> ok = Body("\"flag\":\"AR\",\"type\":\"sale_invoice\",\"pz_id\":\"" + Pz + "\"");
-            Expect("rd ro covers", ReadOnlyArapOps.Covers(rule, path, "arap", "voucher_redo", ok));
-            Expect("rd ro ap", !ReadOnlyArapOps.Covers(rule, path, "arap", "voucher_redo", Body("\"flag\":\"AP\",\"type\":\"sale_invoice\"")));
-            Expect("rd ro type", !ReadOnlyArapOps.Covers(rule, path, "arap", "voucher_redo", Body("\"flag\":\"AR\"")));
-            Expect("rd ro path", !ReadOnlyArapOps.Covers(rule, Requests.ArapVoucherPath, "arap", "voucher_redo", ok)
-                && !ReadOnlyArapOps.Covers(rule, Requests.ArapVoucherDropPath, "arap", "voucher_redo", ok));
-            Expect("rd ro class", !ReadOnlyArapOps.Covers(rule, path, "arap", "voucher", ok));
-            rule.Op = ReadOnlyArapOps.Voucher;
-            Expect("rd ro voucher rule", !ReadOnlyArapOps.Covers(rule, path, "arap", "voucher_redo", ok));
-            rule.Op = ReadOnlyArapOps.VoucherRedo;
-            rule.Voucher = "ar_receipt";
-            Expect("rd ro kind", !ReadOnlyArapOps.Covers(rule, path, "arap", "voucher_redo", ok));
         }
 
         // 预演时原号修改的导入停在 DryRun.Stop（不建 COM、不连库）。

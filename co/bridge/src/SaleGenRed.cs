@@ -49,7 +49,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
-            CheckKeys(head, true, InvBlueHeadKeys, false);
+            CheckKeys(head, true, InvExtraHeadKeys, false);
             SaleCredit.CheckHeadDate(TextOf(head, "ddate"));
             RedJob job = new RedJob();
             job.Ctx = ctx;
@@ -156,7 +156,7 @@ namespace U8Co
         static List<RedLine> PlanRedOne(
             object conn, InvSource source, string dlCode, Dictionary<int, bool> seen, bool multi)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, RInvLineSql, new object[] { source.Id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, RInvLineSql, new object[] { source.Id });
             Dictionary<int, Dictionary<string, object>> body = new Dictionary<int, Dictionary<string, object>>();
             for (int i = 0; i < rows.Count; i++)
             {
@@ -330,7 +330,7 @@ namespace U8Co
         // 参照退货单生成的红字销售发票表头 / 表体白名单（收 chdefineN / cbdefineN，不收 isum）。
         internal static bool RedReturnInvoiceHead(string key)
         {
-            return Allowed(key, true, InvBlueHeadKeys, false);
+            return Allowed(key, true, InvExtraHeadKeys, false);
         }
 
         internal static bool RedReturnInvoiceLine(string key)

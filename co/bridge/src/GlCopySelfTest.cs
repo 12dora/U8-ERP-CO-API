@@ -62,10 +62,10 @@ namespace U8Co
         static void CheckKeys()
         {
             string[] keys = GlCopyReq.LockKeys(Body(), "2026");
-            Expect("keys", keys.Length == 2 && keys[0] == "gl:2026:12:转:9" && keys[1] == "new:gl:转");
+            Expect("keys", keys.Length == 2 && keys[0] == "gl:2026:12:转:9" && keys[1] == GlLocks.New);
             Dictionary<string, object> body = Body();
             body["sign_to"] = "付";
-            Expect("keys target", GlCopyReq.LockKeys(body, "2026")[1] == "new:gl:付");
+            Expect("keys target", GlCopyReq.LockKeys(body, "2026")[1] == GlLocks.New);
         }
 
         static List<Dictionary<string, object>> Source()

@@ -51,7 +51,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "发票号已存在");
             }
-            RequireOpen(ctx.Conn, job.Date);
+            RequireOpen(ctx, job.Date);
             return Save(job);
         }
 
@@ -81,7 +81,7 @@ namespace U8Co
         // 请求数量是正数，桥写负数：InvLine.Qty 为负，金额随之为负，单价仍为正。
         static List<InvLine> LoadRedLines(object conn, InvJob job, object[] lines)
         {
-            decimal exch = Rate(CoRows.Col(job.Rd, "ExchRate"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Rd, "cExch_Name"), Rate(CoRows.Col(job.Rd, "ExchRate")));
             List<InvLine> list = new List<InvLine>();
             for (int i = 0; i < lines.Length; i++)
             {
@@ -97,9 +97,9 @@ namespace U8Co
                 }
                 line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
                 line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, exch, false);
+                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, fx, false);
                 RequireRedLine(conn, line, priced, job.BillType, PuPriceOverride.HasPrice(raw, false));
-                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, exch);
+                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, fx);
                 list.Add(line);
             }
             return list;

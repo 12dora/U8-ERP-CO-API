@@ -260,9 +260,8 @@ namespace U8Co
         static Dictionary<string, object> Implied(string[] row, Dictionary<string, object> body)
         {
             object raw = Requests.Field(body, row[0]);
-            Dictionary<string, object> disp = raw as Dictionary<string, object>;
-            bool on = row[0] == SaleOutJointReq.DispatchKey ? disp != null : (raw is bool && (bool)raw);
-            if (!on)
+            Dictionary<string, object> disp = row[0] == SaleOutJointReq.DispatchKey ? raw as Dictionary<string, object> : null;
+            if (disp == null && !(raw is bool && (bool)raw))
             {
                 return null;
             }

@@ -57,11 +57,10 @@ def _sample_meta(gl_active: bool = True) -> dict:
                 "routes": [
                     {"route": "vouchers/create", "admitted": True, "types": ["sale_order", "other_out"], "ops": ["create"], "reason": "单事务"},
                     {"route": "vouchers/verify", "admitted": True, "types": ["sale_order", "dispatch"], "ops": ["verify", "unverify"], "reason": "单事务"},
-                    {"route": "vouchers/generate", "admitted": True, "types": ["dispatch", "sale_out"], "ops": ["generate"], "when": "sale_out_no_lines", "reason": "整单"},
+                    {"route": "vouchers/generate", "admitted": True, "when": "sale_out_no_lines", "with_lines": True, "types": ["dispatch", "sale_out"], "ops": ["generate"], "reason": "整单、按行"},
                     {"route": "gl/vouchers/void", "admitted": True, "when": "glStateViaService=false", "active": gl_active, "reason": "受控 SQL"},
                     {"route": "archives/create", "admitted": True, "types": ["project"], "reason": "受控 SQL"},
                     {"route": "sale-orders/verify", "admitted": False, "reason": "旧版路由"},
-                    {"route": "vouchers/generate", "admitted": False, "types": ["sale_out"], "when": "sale_out_with_lines", "reason": "带 lines 多段事务"},
                     {"route": "archives/create", "admitted": False, "when": "eai_archive", "reason": "EAI 自提交"},
                 ],
             }
@@ -113,7 +112,9 @@ class RegistryAndWrapTests(unittest.TestCase):
         self.assertTrue(reg.check("/v1/vouchers/create", {"type": "sale_order"})[0])
         self.assertTrue(reg.check("/v1/vouchers/verify", {"type": "sale_order", "action": "arap_verify"})[0])
         self.assertTrue(reg.check("/v1/vouchers/generate", {"type": "sale_out", "id": 1})[0])
-        self.assertFalse(reg.check("/v1/vouchers/generate", {"type": "sale_out", "id": 1, "lines": [{"id": 1}]})[0])
+        for extra in ({}, {"source_type": "sale_return"}):
+            fields = {"type": "sale_out", "id": 1, "lines": [{"source_line_id": 1, "quantity": 1}], **extra}
+            self.assertTrue(reg.check("/v1/vouchers/generate", fields)[0])
         self.assertTrue(reg.check("/v1/gl/vouchers/void", {})[0])
         self.assertTrue(reg.check("/v1/archives/create", {"archive": "project"})[0])
         self.assertFalse(reg.check("/v1/archives/create", {"archive": "customer"})[0])

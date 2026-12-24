@@ -26,6 +26,12 @@ namespace U8Co
             PermCheck.RequireRule(PermCheck.Of(ctx), rule);
             if (ArapZdRoute.ShouldUseForDocs(ctx.Conn, ctx.Item, ask))
             {
+                RefuseEngineMix(ask);
+                if (Compose.Active)
+                {
+                    // 引擎另开连接，看不到本组合未提交的单据，生成后也停不在提交之前。
+                    throw new BridgeException(400, ComposeRegistry.NotComposableCode, "由 U8 制单引擎生成的凭证不能在组合里预览");
+                }
                 return ArapZdRoute.RunDocs(ctx, ask, rule, GlState.LoginYear(ctx));
             }
             PreAudit pre = ArapVoucherPreAudit.Open(ctx, ask);
@@ -38,10 +44,23 @@ namespace U8Co
             {
                 ArapVoucherPreAudit.Close(pre);
             }
+            if (Compose.Active)
+            {
+                return ArapVoucherDry.StepResult(ctx);
+            }
             ArapVoucherSave.Save(ctx, plan);
             ArapVoucherSave.Identify(ctx, plan);
             Finish(ctx, plan);
             return Readback(ctx, plan);
+        }
+
+        // 引擎的来源记录按单号对回单据，发票与应收单可以同号，会对错分录：这一组合不交给引擎。
+        internal static void RefuseEngineMix(VoucherAsk ask)
+        {
+            if (ArapVoucherReq.HasKind(ask.Refs, "sale_invoice") && ArapVoucherReq.HasKind(ask.Refs, "ar_bill"))
+            {
+                throw ArapVoucherDoc.Refuse("销售发票与应收单不能经 U8 制单引擎合并制单（账套开启了合并选项、含现结发票或指定了 use_engine），请分别制单");
+            }
         }
 
         // pre 非空（只在预演）：读单据之前先在同一事务里对未审核的发票做审核登记（ArapVoucherPreAudit），随预演一起回滚。

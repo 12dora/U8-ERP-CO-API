@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fastapi.routing import APIRoute
 from u8co_api.co_access import ACCESS
 from u8co_api.co_catalog import PREFIX, catalog, mcp_excluded
+from u8co_api.co_models_ic import MAX_ACCOUNTS
 from u8co_api.main import AppDeps, create_app
 from u8co_api.openapi_export import offline_settings
 
@@ -33,6 +35,11 @@ def _bundled() -> list[dict]:
 
 
 _REGEN = "routes.json 过期：在 api 目录下运行 python -m u8co_api.co_catalog > ../mcp/u8co_mcp/routes.json 重新生成"
+
+
+def test_mcp_account_limit_matches_the_api() -> None:
+    source = (_ROUTES_JSON.parent / "config.py").read_text(encoding="utf-8")
+    assert re.findall(r"^MAX_ACCOUNTS = (\d+)$", source, re.MULTILINE) == [str(MAX_ACCOUNTS)]
 
 
 def test_routes_json_matches_the_registered_routes_and_access() -> None:
@@ -76,6 +83,7 @@ def test_fanout_routes_are_registered_but_not_in_the_mcp_catalog() -> None:
     # perm/evaluate、调用统计 stats/*、测试账套维护 accounts/*（读、写以外的级别）同样不进目录。
     other = {
         "perm/evaluate",
+        "perm/check_operations",
         "stats/usage",
         "stats/candidates",
         "accounts/copy",

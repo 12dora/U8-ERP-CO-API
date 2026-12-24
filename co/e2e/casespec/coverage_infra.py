@@ -51,12 +51,11 @@ INFRA = (
     "TestAccountRouteSelfTest.cs",  # 第二级写入总开关的路由矩阵自检，只在 --selftest 跑
     "ReadOnlyGate*.cs",  # 只读账套：所有写路由登录前、出队后都经过它
     "ReadOnlyException*.cs",  # 只读例外的用例(从 ReadOnlyGateSelfTest 拆出)
-    "ReadOnlyVoucherOps*.cs",  # 只读例外 type=vouchers 的 (op, voucher) 登记表：只读账套上的单据写都经过它
-    "ReadOnlyWorkflowOps.cs",  # 只读例外 type=workflow 的 (op, voucher)：只读账套上的审批同意 / 不同意经过它
-    "ReadOnlyArapOps.cs",  # 只读例外 type=arap 的 (op, voucher)：只读账套上的手工核销经过它
-    "ReadOnlyArapVoucherSelfTest.cs",  # 只读例外 type=arap op=voucher 的自检，只在 --selftest 跑
-    "ReadOnlyArapDeleteSelfTest.cs",  # 只读例外 type=arap op=voucher_delete 的自检，只在 --selftest 跑
-    "ReadOnlyTaxFixOpsSelfTest.cs",  # 只读例外 op=tax_fix / arap_verify 的自检，只在 --selftest 跑
+    "ReadOnlyRulesSelfTest.cs",  # 只读例外的写法与请求对照表，只在 --selftest 跑
+    "ReadOnlyOldForms.cs",  # 只读例外的旧写法 → 操作 id
+    "WriteOperation*.cs",  # 写入操作目录、请求 → 操作 id：只读账套上的写入都按它判定
+    "EmbeddedText.cs",  # 读内嵌资源（写入操作目录、权限登记）
+    "ArapMixedVoucherSelfTest.cs",  # 发票 + 应收单合并制单的闸门、解析与预演组合自检，只在 --selftest 跑
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
     "SqlRead.cs",

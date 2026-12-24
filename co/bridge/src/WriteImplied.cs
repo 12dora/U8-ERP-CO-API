@@ -3,10 +3,10 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 复合写入连带的写入：销售出库单复合修改（SaleOutJointImplied）与取消制单带 with_arap_unverify 时的应收 / 应付弃审。
-    // 写入策略（WriteClassGate.Decide）和只读例外（ReadOnlyGate.Joint）都按「单独发这几条请求」判定，与 API write_implied.implied 同一口径。
+    // 写入策略（WriteClassGate.Decide）、只读例外（经 WriteOperationIds）与跨月检查（DocMonthGate.Check）都按「单独发这几条请求」判定，
+    // 与 API write_implied.implied 同一口径。
     internal static class WriteImplied
     {
-        // 写入策略（WriteClassGate.Decide）、只读例外（ReadOnlyGate.Joint）与跨月检查（DocMonthGate.Check）都按「单独发这几条请求」判定。
         static readonly string[] KeepKeys = new string[] { "acc", "operator", "user", "date", "year", "pz_id" };
 
         internal static List<KeyValuePair<WriteRequestInfo, Dictionary<string, object>>> Of(
@@ -50,8 +50,7 @@ namespace U8Co
             dup.DryRun = info.DryRun;
             dup.Type = kind;
             dup.Op = "unverify";
-            dup.Path = ReadOnlyVoucherOps.Root
-                + ReadOnlyVoucherOps.RouteOf(ReadOnlyVoucherOps.Find(ReadOnlyVoucherOps.ArapUnverify));
+            dup.Path = SaleOutJointImplied.Verify;
             return new KeyValuePair<WriteRequestInfo, Dictionary<string, object>>(dup, one);
         }
     }

@@ -57,7 +57,7 @@ namespace U8Co
         {
             List<RedSlot> slots = new List<RedSlot>();
             object[] args = new object[] { d.Side, d.Ask.Type, d.Ask.Code, dw };
-            foreach (Dictionary<string, object> row in Rows.Query(conn, SlotText(d.Side), args, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, SlotText(d.Side), args))
             {
                 RedSlot s = new RedSlot();
                 s.Line = CoRows.AsId(CoRows.Col(row, "line"));
@@ -81,7 +81,7 @@ namespace U8Co
         {
             Dictionary<string, decimal[]> map = new Dictionary<string, decimal[]>(System.StringComparer.Ordinal);
             odd = 0;
-            foreach (Dictionary<string, object> row in Rows.Query(conn, RowsText(flag), new object[] { cancelNo, flag }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryAll(conn, RowsText(flag), new object[] { cancelNo, flag }))
             {
                 string key = ArapRedRule.Key(CoRows.Col(row, "t"), CoRows.Col(row, "c"), CoRows.AsId(CoRows.Col(row, "line")));
                 map[key] = new decimal[] { WriteoffSql.Num(CoRows.Col(row, "f")), WriteoffSql.Num(CoRows.Col(row, "n")) };

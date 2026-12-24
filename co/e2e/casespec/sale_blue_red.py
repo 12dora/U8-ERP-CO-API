@@ -87,7 +87,7 @@ def _red_cycle(run: _Run, red: int) -> None:
 
 
 def _red_out(run: _Run, red: int, out: OutBefore, when: str = "红冲后") -> None:
-    """已关联销售出库行的蓝字发票红冲（2026 年没有手工红冲的数据可比，以测试通道实测为准）：U8 不把出库关联带到红字行，
+    """已关联销售出库行的蓝字发票红冲（以测试账套实测为准）：U8 不把出库关联带到红字行，
     也不改出库行的已开票数量 fSettleQty（仍是蓝字发票开出的数量，红字发票存在与否都一样）；红字行关联值记进步骤说明。"""
     settled = Decimal(run.cell(out_settled_sql(out.line)))
     link = run.cell(red_link_sql(str(red))) if when == "红冲后" else ""
@@ -119,7 +119,7 @@ def _body(run: _Run) -> tuple[str, str]:
     _sale_out(run, dl, dline, [(_QTY, "", "")])
     out = read_out(run, str(dl), dline, _QTY)
     inv, line, vouch = _blue(run, dl, dline)
-    check_link(run, inv, out, _QTY, "蓝字发票")
+    bank_note = check_link(run, inv, out, _QTY, "蓝字发票")
     _refused(run, inv, line, _RED, "蓝字发票未复核时红冲")
     run.ok(_VERIFY, {"type": "sale_invoice", "id": inv, "action": "verify"}, "复核蓝字发票")
     run.unverify("sale_invoice", inv)
@@ -135,7 +135,7 @@ def _body(run: _Run) -> tuple[str, str]:
     _red_out(run, red, out)
     _red_cycle(run, red)
     _red_out(run, red, out, "删红字发票后")
-    return _finish(run, inv, f"蓝字发票 {inv} 行 {line} 红冲 {_RED} 个 → 红字发票 {red}，超量 409，复核、弃复、删除通过", out)
+    return _finish(run, inv, f"蓝字发票 {inv} 行 {line} 红冲 {_RED} 个 → 红字发票 {red}，超量 409，复核、弃复、删除通过{bank_note}", out)
 
 
 def sale_red_from_blue(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:

@@ -19,7 +19,7 @@ namespace U8Co
                 CheckConfig();
                 CheckRegistry();
                 ComposeSelfTestReq.Run();
-                ComposeSelfTestFix.Run();
+                ComposeSelfTestTran.Run();
             }
             finally
             {
@@ -193,10 +193,10 @@ namespace U8Co
             IdemMark.LostTran(shared);
             ExpectAll("active idem suppressed", ms.DocId == null, ms.DocCode == null, ms.SelfCommits == 0,
                 ms.Commits == 0, !ms.Wrote, !ms.Lost, fake.StateOf("cmp-act-1") == null);
-            // P3-5：组合激活时调用 IdemMark.Touched 不静默忽略，作废组合并保留幂等键。
+            // 组合激活时调用 IdemMark.Touched 不静默忽略，作废组合并保留幂等键。
             IdemMark.Touched();
             ExpectAll("active touched dooms", Compose.Current.Doomed, Compose.Current.TouchedSelfCommit, ms.SelfCommits == 1);
-            // P0-1 / P1-1：步骤提交点发现 @@TRANCOUNT=0：标 claimed（indeterminate，绝非 nonatomic）并抛 504。
+            // 步骤提交点发现 @@TRANCOUNT=0：标 claimed（indeterminate，绝非 nonatomic）并抛 504。
             setTc(0);
             bool got504 = false;
             try
@@ -352,7 +352,7 @@ namespace U8Co
             CheckRegistryBehaviors();
         }
 
-        // P2-5 不变量：每个已登记的 (route, type) 的 DryRunModes 必须是 rollback 或受控 SQL 校验集。
+        // 不变量：每个已登记的 (route, type) 的 DryRunModes 必须是 rollback 或在 DryValidateRoutes 里。
         static void CheckRegistryDryRunInvariant(List<ComposeEntry> admitted)
         {
             for (int i = 0; i < admitted.Count; i++)
@@ -393,7 +393,7 @@ namespace U8Co
                 for (int j = 0; j < excluded.Count; j++)
                 {
                     ComposeEntry e = excluded[j];
-                    if (a.Route != e.Route || e.Condition == "sale_out_with_lines" || e.Condition == "eai_archive")
+                    if (a.Route != e.Route || e.Condition == "eai_archive")
                     {
                         continue;
                     }
@@ -424,7 +424,9 @@ namespace U8Co
             Expect("sale_out gen whole admitted", ComposeRegistry.Check("vouchers/generate", "sale_out", "generate", Map("type", "sale_out")) == null);
             Dictionary<string, object> withLines = Map("type", "sale_out");
             withLines["lines"] = new object[] { Map("source_line_id", 1) };
-            Expect("sale_out gen lines refused", ComposeRegistry.Check("vouchers/generate", "sale_out", "generate", withLines) != null);
+            Expect("sale_out gen lines admitted", ComposeRegistry.Check("vouchers/generate", "sale_out", "generate", withLines) == null);
+            withLines["source_type"] = "sale_return";
+            Expect("red sale_out gen lines admitted", ComposeRegistry.Check("vouchers/generate", "sale_out", "generate", withLines) == null);
             Expect("cash_flow excluded", ComposeRegistry.Check("gl/vouchers/cash_flow", "gl", "cash_flow", new Dictionary<string, object>()) != null);
             Expect("legacy excluded", ComposeRegistry.Check("sale-orders/verify", "sale_order", "verify", new Dictionary<string, object>()) != null);
             Expect("auto writeoff excluded", ComposeRegistry.Check("arap/writeoff/auto", "arap", "writeoff", new Dictionary<string, object>()) != null);
@@ -448,6 +450,25 @@ namespace U8Co
             ExpectAll("meta compose", (int)meta["max_steps"] == 10, (int)meta["max_ms"] == 20000,
                 (int)meta["self_block_ms"] == 3000,
                 routes != null && routes.Count == ComposeRegistry.AdmittedEntries().Count + ComposeRegistry.ExcludedEntries().Count);
+            CheckGenerateMeta(routes);
+        }
+
+        // 销售出库生单在 meta 里只有一条准入项：when 保留旧值，with_lines 表示按行也准入；没有排除项。
+        static void CheckGenerateMeta(IList routes)
+        {
+            int found = 0;
+            for (int i = 0; i < routes.Count; i++)
+            {
+                Dictionary<string, object> row = (Dictionary<string, object>)routes[i];
+                string[] types = Requests.Field(row, "types") as string[];
+                if ((string)row["route"] != "vouchers/generate" || types == null || Array.IndexOf(types, "sale_out") < 0)
+                {
+                    continue;
+                }
+                found++;
+                ExpectAll("meta sale_out generate", (bool)row["admitted"], (string)row["when"] == "sale_out_no_lines", true.Equals(row["with_lines"]), !row.ContainsKey("active"));
+            }
+            Expect("meta sale_out generate once", found == 1);
         }
 
         internal static Dictionary<string, object> RefObj(string expr)

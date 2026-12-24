@@ -27,6 +27,9 @@ class ErrorDetail(BaseModel):
     step: int | None = Field(None, description="复合写入失败时的步骤下标（从 0 起）；非复合写入省略")
     path: str | None = Field(None, description="复合写入失败时的步骤路由；非复合写入省略")
     rolled_back: bool | None = Field(None, description="复合写入失败时是否已回滚；非复合写入省略")
+    warnings: list[str] | None = Field(
+        None, description="复合写入预演失败时的提醒码：number_may_skip（失败前可能已占用单号，U8 不退回）；没有时省略"
+    )
 
 
 class ErrorBody(BaseModel):

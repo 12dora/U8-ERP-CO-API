@@ -102,7 +102,7 @@ namespace U8Co
         static Dictionary<string, SrcRow> ReadRows(object conn, string sql, int id)
         {
             Dictionary<string, SrcRow> map = new Dictionary<string, SrcRow>(StringComparer.Ordinal);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { id });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 SrcRow row = new SrcRow();

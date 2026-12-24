@@ -39,7 +39,7 @@ namespace U8Co
 
         internal static bool DropPosOk(decimal before, decimal delta, decimal after)
         {
-            return Math.Abs(after - (before + delta)) <= 0.000001m;
+            return StockUnits.QtySame(after, before + delta);
         }
 
         internal static bool DropStockOk(decimal[] before, decimal[] after)
@@ -48,9 +48,9 @@ namespace U8Co
             {
                 return false;
             }
-            return Math.Abs(after[0] - before[0]) <= 0.000001m
-                && Math.Abs(after[1] - before[1]) <= 0.000001m
-                && Math.Abs(after[2] - before[2]) <= 0.000001m;
+            return StockUnits.QtySame(after[0], before[0])
+                && StockUnits.QtySame(after[1], before[1])
+                && StockUnits.QtySame(after[2], before[2]);
         }
 
         sealed class PosSnap

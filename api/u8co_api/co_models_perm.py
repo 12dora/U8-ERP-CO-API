@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from u8co_api.co_models import CoAuth, _operator_ok
+from u8co_api.co_models import CoAuth, OperatorCode
 
 _PASS = ConfigDict(extra="allow")
 
@@ -27,18 +27,11 @@ EVALUATE_HELP = (
 
 
 class PermEvaluateIn(CoAuth):
-    subject: str = Field(
+    subject: OperatorCode = Field(
         ...,
-        min_length=1,
-        max_length=20,
         description="要查询的 U8 操作员编码，1 到 20 个字符，不含空白、引号或分号",
         examples=["op002"],
     )
-
-    @field_validator("subject")
-    @classmethod
-    def _subject(cls, value: str) -> str:
-        return _operator_ok(value)
 
     def audit_ref(self) -> str:
         return self.subject

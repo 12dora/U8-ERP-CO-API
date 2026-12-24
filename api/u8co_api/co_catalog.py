@@ -2,7 +2,7 @@
 
 route 是去掉 /v1/co/ 的 API 路径（含 GET 的 health、meta），access 取自 co_access。
 多账套路由（FANOUT_ACTIONS）不进目录：MCP 服务只注入一个账套的登录，这些路由以后由专门的 MCP 工具提供。
-读、写以外级别的路由（perm/evaluate、stats/*）也不进目录。重新生成：
+读、写以外级别的路由（perm/evaluate、perm/check_operations、stats/*）也不进目录。重新生成：
     cd api && uv run --frozen python -m u8co_api.co_catalog > ../mcp/u8co_mcp/routes.json
 """
 

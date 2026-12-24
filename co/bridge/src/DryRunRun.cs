@@ -208,6 +208,19 @@ namespace U8Co
             return body;
         }
 
+        // 预演组合里 validate 模式步骤的结果：与单独预演同形，detail 只带本步的 key；docs 不回读，回滚由外层统一做。
+        internal static Dictionary<string, object> StepBody(DryRunState s, WorkItem item, string key)
+        {
+            Dictionary<string, object> detail = new Dictionary<string, object>();
+            detail[key] = s.Detail[key];
+            Dictionary<string, object> body = Head(item, DryRunModes.Validate);
+            body["docs"] = new List<object>();
+            body["detail"] = detail;
+            body["warnings"] = Warnings(DryRunModes.Validate, item.Action);
+            body["message"] = ValidateRolledBackText;
+            return body;
+        }
+
         static Dictionary<string, object> Head(WorkItem item, string mode)
         {
             Dictionary<string, object> body = new Dictionary<string, object>();
@@ -223,7 +236,22 @@ namespace U8Co
             return body;
         }
 
+        // 提醒码：U8 取过的单号可能不退回。
+        internal const string NumberMaySkip = "number_may_skip";
+
+        // 新增、生单在 U8 里取过单号，回滚不退。
+        internal static bool TakesNumber(string action)
+        {
+            return action == "create" || action == "generate";
+        }
+
         internal static List<object> Warnings(string mode, string action)
+        {
+            return Warnings(mode, TakesNumber(action));
+        }
+
+        // 组合预演（ComposeRun）按各步合并后的 takesNumber 调用。
+        internal static List<object> Warnings(string mode, bool takesNumber)
         {
             List<object> list = new List<object>();
             if (mode != DryRunModes.Rollback)
@@ -231,9 +259,9 @@ namespace U8Co
                 list.Add("validate_only");
                 return list;
             }
-            if (action == "create" || action == "generate")
+            if (takesNumber)
             {
-                list.Add("number_may_skip");
+                list.Add(NumberMaySkip);
             }
             list.Add("locks_held");
             return list;

@@ -276,6 +276,7 @@ namespace U8Co
             {
                 // 表头扩展自定义项 chdefineN、表体扩展自定义项 cbdefineN：保存前按列目录校验，保存后同一事务补写并回读（SalePins）。
                 SalePins pins = SalePins.ForInvoice(ctx.Conn, LoginDate(ctx), head, PinLines(plan));
+                pins.InvRate = want.Rate;
                 want.Pins = pins;
                 srcHead = LoadRef(ctx.Conn, InvRefHead, headId, "参照视图没有该发货单");
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, want.Vt, out sys, out co);
@@ -319,6 +320,11 @@ namespace U8Co
             DomRows.CopyInto(doms[0], row, srcRows[0],
                 SaleParityProfile.SkipCsvFor(ctx, SaleParityProfile.RouteInvoiceFromDispatch, true, InvHeadSkip));
             ApplyFields(doms[0], row, head, true, false, want.Pins);
+            if (want.Rate > 0m)
+            {
+                // 先于表体写进表头：各行 BodyCheck 按它算本币列（SaleInvRate）。
+                DomRows.Set(doms[0], row, SaleInvRate.Key, SaleInvRate.Text(want.Rate));
+            }
             string invDate = TextOf(head, "ddate");
             if (invDate.Length == 0)
             {
@@ -422,7 +428,10 @@ namespace U8Co
             public string SoCode;
             // 各来源发货单与立账有关的列（按请求顺序），SaleCredit 据此定发票的立账字段。
             public List<CreditSource> Credit = new List<CreditSource>();
-            // 蓝字发票的核对字段（表头 chdefineN、表体 cbdefineN 与价税合计）。
+            // 来源发货单的币种；请求给的汇率，0 为没给（照来源抄，SaleInvRate）。
+            public string Currency;
+            public decimal Rate;
+            // 蓝字发票的核对字段（表头 chdefineN、iexchrate，表体 cbdefineN 与价税合计）。
             public SalePins Pins;
         }
 

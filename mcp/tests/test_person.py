@@ -15,7 +15,7 @@ from unittest import mock
 from u8co_mcp import mgmt, person
 from u8co_mcp.app import App
 from u8co_mcp.auth import with_incoming
-from u8co_mcp.config import CONFIG_ENV, ConfigError, PersonProxyConfig, parse_config
+from u8co_mcp.config import CONFIG_ENV, MAX_ACCOUNTS, ConfigError, PersonProxyConfig, parse_config
 from u8co_mcp.http import TransportError
 from u8co_mcp.server import main
 
@@ -106,9 +106,10 @@ class ConfigTests(PersonCase):
         self.assertEqual(str(ctx.exception), "mgmt.person_proxy 已移到顶层 person_proxy")
 
     def test_proxy_accounts(self):
-        twelve = [f"{n:03d}" for n in range(801, 813)]
-        self.assertEqual(parse_config(self.config(proxy=self.proxy(accounts=twelve))).person_proxy.accounts, tuple(twelve))
-        for bad in ([], ["801", "801"], ["8010"], ["80a"], [801], "801", [*twelve, "813"]):
+        most = [f"{n:03d}" for n in range(801, 801 + MAX_ACCOUNTS)]
+        self.assertEqual(parse_config(self.config(proxy=self.proxy(accounts=most))).person_proxy.accounts, tuple(most))
+        over = [*most, f"{801 + MAX_ACCOUNTS}"]
+        for bad in ([], ["801", "801"], ["8010"], ["80a"], [801], "801", over):
             with self.subTest(accounts=bad):
                 self.assertBad(self.config(proxy=self.proxy(accounts=bad)), "person_proxy.accounts")
 

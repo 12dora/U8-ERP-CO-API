@@ -11,6 +11,7 @@ sale-quote-cycle：用 sale_master 的客户、销售类型、部门、业务员
 
 from __future__ import annotations
 
+from co.e2e.account_values import tax_rate, taxed
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.sale_quote_cycle_sql import order_link_sql, quote_lines_sql
@@ -48,7 +49,8 @@ def _create(run: _Run) -> int:
         raise _Fail("sale_master 主数据不完整")
     cus, st, dep, person, inv = (safe_lot(part.strip()) for part in parts[:5])
     head = {"cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "dDate": run.env.today, "cMemo": _MEMO}
-    line = {"cInvCode": inv, "iQuantity": 4, "iTaxUnitPrice": 113, "iTaxRate": 13}
+    price = float(taxed(run.env.bag, 100))
+    line = {"cInvCode": inv, "iQuantity": 4, "iTaxUnitPrice": price, "iTaxRate": tax_rate(run.env.bag)}
     quote = run.made(_CREATE, {"type": KIND, "head": head, "lines": [line, dict(line)]}, "新增销售报价单")
     run.drop(KIND, quote)
     loaded = run.ok(_LOAD, {"type": KIND, "id": quote}, "读取销售报价单")
@@ -63,7 +65,8 @@ def _update(run: _Run, quote: int) -> str:
     edits = [
         {"op": "update", "line_id": int(rows[0][0]), "iQuantity": 3},
         {"op": "delete", "line_id": int(rows[1][0])},
-        {"op": "add", "cInvCode": inv, "iQuantity": 2, "iTaxUnitPrice": 113, "iTaxRate": 13},
+        {"op": "add", "cInvCode": inv, "iQuantity": 2, "iTaxUnitPrice": float(taxed(run.env.bag, 100)),
+         "iTaxRate": tax_rate(run.env.bag)},
     ]
     run.ok(_UPDATE, {"type": KIND, "id": quote, "head": {"cMemo": _MEMO + "改"}, "lines": edits}, "修改销售报价单")
     after = _lines(run, quote)

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 物料清单（bom）写给 U8 的一行子件。新增按实测的 B2 缺省（与 U8 界面新增的 BOM 一致），
+    // 物料清单（bom）写给 U8 的一行子件。新增按实测的缺省（与 U8 界面新增的 BOM 一致），
     // 修改先按库里的现值打底（BomRead.RowOf），再叠调用方这次送来的字段（Apply）。
     // 标志不送 U8 会在 SaveBOM 里报 CheckStructureIntegrity，所以每行都要带全（docs/u8-notes.md「物料清单」）。
     internal sealed class BomRow

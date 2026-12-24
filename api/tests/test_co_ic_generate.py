@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 from tests.ic_fakes import IcBridge, ic_client, login
 from tests.support import audit_line, base_claims
+from u8co_api.readonly_exceptions import parse_exceptions
 
 _GEN = "/v1/co/intercompany/generate_buyer"
 _KEY = {"Idempotency-Key": "ic-801-0001"}
@@ -198,6 +201,32 @@ def test_read_only_caller_cannot_generate() -> None:
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "forbidden"
     assert fake.calls == []
+
+
+def test_read_only_buyer_follows_the_generate_exception() -> None:
+    raw = [{"accounts": ["801"], "operators": ["op001"], "type": "vouchers", "op": "generate", "voucher": "purchase_in"}]
+    rules = parse_exceptions(json.dumps(raw), ("801",))
+    fake = _orders()
+    ok = ic_client(fake, read_only_accounts=("801",), read_only_exceptions=rules).post(_GEN, json=_body())
+    assert ok.status_code == 200, ok.text
+    assert len(_generate_calls(fake)) == 1
+    for flags, body in (({}, _body()), ({"read_only_exceptions": rules}, _body(type="arrival"))):
+        fake = _orders()
+        denied = ic_client(fake, read_only_accounts=("801",), **flags).post(_GEN, json=body)
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["error"]["code"] == "account_read_only"
+        assert fake.calls == []
+
+
+def test_read_only_buyer_audits_the_error_of_a_refused_generation(capsys) -> None:
+    raw = [{"accounts": ["801"], "operators": ["op001"], "type": "vouchers", "op": "generate", "voucher": "purchase_in"}]
+    rules = parse_exceptions(json.dumps(raw), ("801",))
+    client = ic_client(_orders(), read_only_accounts=("801",), read_only_exceptions=rules)
+    for body, code in ((_body(dry_run=False), "idempotency_required"), (_body(po_id=2), "ic_no_open_po")):
+        res = client.post(_GEN, json=body)
+        assert res.json()["error"]["code"] == code
+        line = audit_line(capsys.readouterr().out, _GEN, res.status_code)
+        assert (line["outcome"], line["read_only_exception"], line["read_only_match"]) == (code, True, "operator")
 
 
 def test_seller_account_must_be_allowed_and_in_the_group() -> None:

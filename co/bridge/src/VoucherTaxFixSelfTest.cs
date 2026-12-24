@@ -141,7 +141,7 @@ namespace U8Co
         {
             TaxFixAsk ask = Ask(Pair(11, 1000.01m, 1000.00m), Pair(12, 100m, 100m));
             TaxFixPlan.Fill(ask, Rows(Row(11, "1000.0000", "130.0000", "1130.0000", "1000.0000", "130.0000", "1130.0000"),
-                Row(12, "100.0000", "13.0000", "113.0000", "100.0000", "13.0000", "113.0000")), 1m);
+                Row(12, "100.0000", "13.0000", "113.0000", "100.0000", "13.0000", "113.0000")), Fx(1m));
             TaxFixLine a = ask.Lines[0];
             Planned("plan rmb", a, 129.99m, 1000.01m, 129.99m);
             Expect("plan sum kept", a.Money + a.NewTax == a.Sum);
@@ -158,15 +158,20 @@ namespace U8Co
             Expect("plan repeat", !One(100.01m, 100m, 1m, "100.01", "12.99", "113", "100.01", "12.99", "113").Changes);
             TaxFixAsk repeat = Ask(Pair(11, 100.01m, 100m), Pair(12, 50.01m, 50m));
             TaxFixPlan.Fill(repeat, Rows(Row(11, "100.01", "12.99", "113", "100.01", "12.99", "113"),
-                Row(12, "50.01", "6.49", "56.5", "50.01", "6.49", "56.5")), 1m);
+                Row(12, "50.01", "6.49", "56.5", "50.01", "6.49", "56.5")), Fx(1m));
             Expect("plan repeat all", TaxFixPlan.Changing(repeat).Count == 0);
+        }
+
+        static CurrencyCalc Fx(decimal rate)
+        {
+            return new CurrencyCalc(rate, 6);
         }
 
         // 一行的计划：cols 同 Row。
         static TaxFixLine One(decimal money, decimal expect, decimal rate, params string[] cols)
         {
             TaxFixAsk ask = Ask(Pair(9, money, expect));
-            TaxFixPlan.Fill(ask, Rows(Row(9, cols)), rate);
+            TaxFixPlan.Fill(ask, Rows(Row(9, cols)), Fx(rate));
             return ask.Lines[0];
         }
 
@@ -196,7 +201,7 @@ namespace U8Co
             try
             {
                 TaxFixPlan.Fill(Ask(Pair(11, 1m, 99m), Pair(14, 0.5m, 2m)), Rows(Row(11, "100", "13", "113", "100", "13", "113"),
-                    Row(14, "1", "0", "1", "1", "0", "1")), 1m);
+                    Row(14, "1", "0", "1", "1", "0", "1")), Fx(1m));
                 Expect("expect all listed", false);
             }
             catch (BridgeException ex)
@@ -209,7 +214,7 @@ namespace U8Co
         static void CheckSame()
         {
             TaxFixAsk ask = Ask(Pair(11, 100.01m, 100m));
-            TaxFixPlan.Fill(ask, Rows(Row(11, "100", "13", "113", "100", "13", "113")), 1m);
+            TaxFixPlan.Fill(ask, Rows(Row(11, "100", "13", "113", "100", "13", "113")), Fx(1m));
             TaxFixLine line = ask.Lines[0];
             Expect("same ok", TaxFixPlan.Same(line, Row(11, "100.0100", "12.9900", "113.0000", "100.01", "12.99", "113")));
             Expect("same tax", !TaxFixPlan.Same(line, Row(11, "100.01", "13", "113", "100.01", "12.99", "113")));
@@ -222,7 +227,7 @@ namespace U8Co
         {
             TaxFixAsk ask = Ask(Pair(11, 100.01m, 100m), Pair(12, 50m, 50m));
             TaxFixPlan.Fill(ask, Rows(Row(11, "100", "13", "113", "100", "13", "113"),
-                Row(12, "50", "6.5", "56.5", "50", "6.5", "56.5")), 1m);
+                Row(12, "50", "6.5", "56.5", "50", "6.5", "56.5")), Fx(1m));
             ask.Id = 7;
             Dictionary<string, object> body = VoucherTaxFix.Body(ask, "INV0001", true);
             List<object> lines = (List<object>)body["lines"];
@@ -261,7 +266,6 @@ namespace U8Co
             Expect("wiring lock update", Array.IndexOf(DocLocks.KeysOf(Item("/u8co/v1/vouchers/update")), "sale_invoice:7") >= 0);
             Expect("wiring spec", VoucherTaxFix.Spec[0] == VoucherTaxFix.Path && VoucherTaxFix.Spec.Length == 4);
             CheckWiringPerm();
-            CheckWiringTable();
         }
 
         // 专用发票 26、普通发票 27 各自的「修改」功能 id，其它发票类型没有规则。
@@ -273,14 +277,6 @@ namespace U8Co
             Expect("wiring perm special", special.Auths.Length == 1 && special.Auths[0] == "SA03030202");
             Expect("wiring perm plain", plain.Auths.Length == 1 && plain.Auths[0] == "SA03030302");
             Expect("wiring perm other", PermRegistry.ForKey(VoucherTaxFix.RuleKey("28")) == null);
-        }
-
-        static void CheckWiringTable()
-        {
-            ReadOnlyVoucherOps.Row row = ReadOnlyVoucherOps.Find(VoucherTaxFix.Op);
-            Expect("wiring readonly row", row != null && row.Fixed && row.Kinds.Length == 1 && row.Kinds[0] == VoucherTaxFix.Kind);
-            Expect("wiring readonly path", ReadOnlyVoucherOps.Root + ReadOnlyVoucherOps.RouteOf(row) == VoucherTaxFix.Path);
-            Expect("wiring readonly operators only", Array.IndexOf(ConfigRulesReadOnly.CallerOps, VoucherTaxFix.Op) < 0);
         }
 
         static WorkItem Item(string path)
@@ -392,7 +388,7 @@ namespace U8Co
         {
             try
             {
-                TaxFixPlan.Fill(ask, rows, rate);
+                TaxFixPlan.Fill(ask, rows, Fx(rate));
             }
             catch (BridgeException ex)
             {

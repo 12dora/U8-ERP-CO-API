@@ -8,6 +8,8 @@ vouchers/load 只在主键扫描（或水位倒退后的整轮读取）一张都
 JSON 里显式写着 code=not_found、且不是「未知路径」。
 没带 code 的 404（反向代理、别的网关）、未知路径的 404 都不算删除的证据（见 DocumentNotFound）。
 操作员凭证文件是 JSON 对象：{"acc", "year", "operator", "password"}，权限必须是 0600。
+year 可省略，省略时每次请求按配置时区取当年；开了按会计年度存放的档案时必须写：换年时列表只剩新年度的行，
+与上一年度的快照比对会发出实际没有发生的 deleted。
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, tzinfo
 from typing import Any, Protocol
 
 from co.client.u8co_arap_proc_list import ProcDigestQuery, ProcListQuery
@@ -25,9 +27,19 @@ from co.client.u8co_errors import U8CoError, U8CoNotFound
 from co.client.u8co_gl_digest import GlDigestQuery
 from co.client.u8co_gl_arc import ArcQuery, VoucherQuery
 
-from u8co_events.config import NOTE_TYPES, Config, ConfigError, read_private, read_secret
+from u8co_events.config import (
+    NOTE_TYPES,
+    PER_YEAR_ARCHIVES,
+    AccountConf,
+    Config,
+    ConfigError,
+    read_private,
+    read_secret,
+)
+from u8co_events.zone import today_in
 
-_OPERATOR = re.compile(r"^[A-Za-z0-9_-]{1,20}\Z")
+# 同 API：1 到 20 个字符，不含任何 Unicode 空白、单引号、双引号、分号；另外不收控制字符和反斜杠。
+_OPERATOR = re.compile(r"^[^\s\x00-\x20\x7f-\x9f';\"\\]{1,20}\Z")
 _YEAR = re.compile(r"^\d{4}\Z")
 
 
@@ -143,6 +155,7 @@ class ProofClient(U8CoClient):
 @dataclass(frozen=True)
 class Operator:
     acc: str
+    # 空串表示凭证文件没写年度，按当年。
     year: str
     operator: str
     password: str = field(repr=False)
@@ -157,29 +170,50 @@ def load_operator(path: str, acc: str) -> Operator:
         raise ConfigError(f"操作员凭证文件 {path} 不是对象")
     if str(data.get("acc") or "") != acc:
         raise ConfigError(f"操作员凭证文件 {path} 的账套不是 {acc}")
-    year = str(data.get("year") or "")
+    year = _fixed_year(data.get("year"), path)
     code = str(data.get("operator") or "")
     password = data.get("password")
-    if _YEAR.fullmatch(year) is None:
-        raise ConfigError(f"操作员凭证文件 {path} 的年度必须是 4 位数字")
     if _OPERATOR.fullmatch(code) is None:
-        raise ConfigError(f"操作员凭证文件 {path} 的操作员编码含不安全字符")
+        raise ConfigError(f"操作员凭证文件 {path} 的操作员编码须为 1 到 20 个字符，不含空白、控制字符、引号、分号、反斜杠")
     if not isinstance(password, str) or password == "":
         raise ConfigError(f"操作员凭证文件 {path} 缺少口令")
     return Operator(acc, year, code, password)
 
 
-def login_date(year: str, today: date) -> str:
-    # 公共字段要一个日期。当年用今天，其他年度用该年最后一天，避免跨年度的日期被桥拒绝。
+def _fixed_year(value: object, path: str) -> str:
+    if value is None:
+        return ""
+    year = str(value)
+    if _YEAR.fullmatch(year) is None:
+        raise ConfigError(f"操作员凭证文件 {path} 的年度必须是 4 位数字")
+    return year
+
+
+def require_year(account: AccountConf, operator: Operator) -> None:
+    """没写 year 的账套不能开按会计年度存放的档案。"""
+    if operator.year or "archives" not in account.sources:
+        return
+    names = "、".join(name for name in account.archives if name in PER_YEAR_ARCHIVES)
+    if names:
+        raise ConfigError(
+            f"账套 {account.acc} 的档案 {names} 按会计年度存放：操作员凭证文件 {account.operator_file} 要写 year，"
+            "或在 accounts[].archives 里去掉它们（不写 archives 时缺省包含）"
+        )
+
+
+def login_period(year: str, today: date) -> tuple[str, str]:
+    """公共字段的（年度, 日期）。year 为空取当年；其他年度用该年最后一天，避免跨年度的日期被桥拒绝。"""
+    year = year or str(today.year)
     if str(today.year) == year:
-        return today.isoformat()
-    return f"{year}-12-31"
+        return year, today.isoformat()
+    return year, f"{year}-12-31"
 
 
 class BridgeLister:
-    def __init__(self, client: U8CoClient, operators: dict[str, Operator]) -> None:
+    def __init__(self, client: U8CoClient, operators: dict[str, Operator], zone: tzinfo | None = None) -> None:
         self._client = client
         self._operators = operators
+        self._zone = zone
 
     def list_page(self, acc: str, request: PageRequest) -> dict[str, Any]:
         call = self._call(acc)
@@ -198,15 +232,17 @@ class BridgeLister:
         return self._client.load_voucher(self._call(acc, doc_id), type_)
 
     def _note_fields(self, acc: str, type_: str, doc_id: int) -> dict[str, Any]:
-        op = self._operators[acc]
+        return {**self._common(acc), "type": type_, "id": doc_id}
+
+    def _common(self, acc: str) -> dict[str, Any]:
+        # 键顺序参与签名。
+        call = self._call(acc)
         return {
-            "acc": op.acc,
-            "year": op.year,
-            "operator": op.operator,
-            "password": op.password,
-            "date": login_date(op.year, date.today()),
-            "type": type_,
-            "id": doc_id,
+            "acc": call.acc,
+            "year": call.year,
+            "operator": call.operator,
+            "password": call.password,
+            "date": call.date,
         }
 
     # ---- 附加数据源（未接入的数据源先抛 NotImplementedError，轮询记进该类型的 last_error） ----
@@ -231,25 +267,19 @@ class BridgeLister:
         # 只发能证明「不存在」的读取路由；公共字段在前，路由字段在后（键顺序参与签名）。
         if "/u8co" + route not in _PROOF_PATHS:
             raise ValueError(f"{route} 不是确认用的读取路由")
-        call = self._call(acc)
-        body: dict[str, Any] = {
-            "acc": call.acc,
-            "year": call.year,
-            "operator": call.operator,
-            "password": call.password,
-            "date": call.date,
-        }
+        body = self._common(acc)
         body.update(fields)
         return self._client.call(route, body)
 
     def _call(self, acc: str, doc_id: int | None = None) -> U8Call:
         op = self._operators[acc]
+        year, day = login_period(op.year, today_in(self._zone))
         return U8Call(
             acc=op.acc,
-            year=op.year,
+            year=year,
             operator=op.operator,
             password=op.password,
-            date=login_date(op.year, date.today()),
+            date=day,
             doc_id=doc_id,
         )
 
@@ -261,4 +291,6 @@ def build_lister(cfg: Config) -> BridgeLister:
     except ValueError as exc:
         raise ConfigError(f"桥的地址或密钥不对：{exc}") from None
     operators = {account.acc: load_operator(account.operator_file, account.acc) for account in cfg.accounts}
-    return BridgeLister(client, operators)
+    for account in cfg.accounts:
+        require_year(account, operators[account.acc])
+    return BridgeLister(client, operators, cfg.timezone)

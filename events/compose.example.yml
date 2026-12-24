@@ -2,7 +2,7 @@
 # 在 events/ 目录下执行 docker compose up -d --build；构建上下文是仓库根目录。
 # 需要的本地文件（容器以 uid 10001 运行：chown 10001 并 chmod 0600 / 0400）：
 #   ./secrets/bridge.secret        一行 64 位小写十六进制，与桥的共享密钥相同
-#   ./secrets/operator-999.json    {"acc": "999", "year": "2026", "operator": "...", "password": "..."}
+#   ./secrets/operator-999.json    {"acc": "999", "operator": "...", "password": "..."}
 #   ./config/config.json           从 config.example.json 复制
 services:
   u8co-events:

@@ -120,7 +120,7 @@ class RunTests(unittest.TestCase):
     def test_missing_account_is_copied_then_read_back(self) -> None:
         server = FakeCodes()
         ctx = self._ctx(server)
-        self.assertEqual(_step().probe(ctx).missing, ("account:2202*:美元",))
+        self.assertEqual(_step().probe(ctx).missing, ("account:应付受控:美元",))
         self.assertEqual(_step().apply(ctx), (1, 0))
         self.assertEqual(len(server.inserts), 1)
         self.assertIn("N'220202'", server.inserts[0])

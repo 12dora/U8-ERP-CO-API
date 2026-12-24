@@ -1,7 +1,7 @@
 namespace U8Co
 {
     // 通用报表（UapEngine、UapAuth）调用的 U8 组件。报表组件的 GetSql 类型库写的是按引用，实测必须按值传（按引用传会坏），以实测为准。
-    // 报表组件只登记本仓库点名的几族（只读账套已验证的四族与 W1 对账用到的几族）；其余 ClassName 由调用方按目录选，不逐个核对。
+    // 报表组件只登记本仓库点名的几族（只读账套已验证的四族与对账用到的几族）；其余 ClassName 由调用方按目录选，不逐个核对。
     internal static class SigTableUap
     {
         const string Run = UapReq.RunPath;

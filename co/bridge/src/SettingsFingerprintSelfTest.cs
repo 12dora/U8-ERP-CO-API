@@ -233,7 +233,7 @@ namespace U8Co
             Expect("summary error item", (string)p1["error"] == "没有读取权限" && !p1.ContainsKey("hash") && !p1.ContainsKey("items"));
         }
 
-        // 明细响应的键集合是 W4b 消费的唯一契约（co/client/tests/fixtures/settings_fingerprint_detail.json 镜像同一份）。
+        // 明细响应的键集合是设置监视脚本消费的唯一契约（co/client/tests/fixtures/settings_fingerprint_detail.json 镜像同一份）。
         static void CheckDetailShape(Dictionary<string, object> body)
         {
             string[] keys = new string[]

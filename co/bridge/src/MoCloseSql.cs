@@ -38,7 +38,7 @@ namespace U8Co
                 GlSql.Exec(ctx.Conn, InsertSql, new object[] { ask.Date, ask.Id, lineId });
             }
             GlSql.Exec(ctx.Conn, ask.Closing ? CloseSql : OpenSql, new object[] { ask.Date, ask.User });
-            List<Dictionary<string, object>> flags = Rows.Query(ctx.Conn, ResultSql, new object[0], 5000);
+            List<Dictionary<string, object>> flags = LineCap.QueryLines(ctx.Conn, ResultSql, new object[0]);
             if (flags.Count != ask.Chosen.Count)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 没有处理全部明细");

@@ -107,7 +107,7 @@ namespace U8Co
         static List<int> LineIds(object conn, StockSnSpec spec, int id, int expected)
         {
             string sql = "select " + spec.BodyKey + " as k from " + spec.BodyTable + " where " + spec.BodyFk + "=? order by " + spec.BodyKey;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { id });
             List<int> ids = new List<int>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

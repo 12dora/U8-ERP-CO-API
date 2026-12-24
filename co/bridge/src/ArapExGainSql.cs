@@ -62,7 +62,7 @@ namespace U8Co
         const string DwFill = "INSERT INTO #exg_dw (cDwCode) VALUES (?)";
         const string NoFill = "INSERT INTO #exg_nos (cCancelNo) VALUES (?)";
 
-        // 币种：是否计算汇兑损益（bCal）、是否本位币（iotherused = -1）。
+        // 币种：折算方式（bCal，1 为本币 = 原币 × 汇率）、是否本位币（iotherused = -1）。
         const string CurrencySql = "select top 1 convert(varchar(10), isnull(bCal,0)) as cal,"
             + " convert(varchar(10), isnull(iotherused,0)) as home from foreigncurrency where cexch_name=?";
         // 调整汇率：exch iType=3，cdate 是不补零的期间号（同 U8 界面的取数，实测）。
@@ -76,7 +76,7 @@ namespace U8Co
         {
             Dictionary<int, string> map = new Dictionary<int, string>();
             map[50020] = "该期间已结账，不能处理汇兑损益{0}";
-            map[50021] = "该币种没有设置为计算汇兑损益（外币设置），请在 U8 里检查";
+            map[50021] = "该币种的折算方式不是乘法（本币 = 原币 × 汇率），接口不支持汇兑损益";
             map[50022] = "汇率必须大于 0";
             map[50023] = "按该汇率计算，没有需要调整的汇兑损益";
             map[50026] = "汇兑损益已制单，请先删除凭证{0}";
@@ -122,7 +122,7 @@ namespace U8Co
             }
         }
 
-        // 币种必须存在、不是本位币、设置为计算汇兑损益（bCal=1）；不符 409。
+        // 币种必须存在、不是本位币、按乘法折算（bCal=1）；不符 409。
         public static void CheckCurrency(object conn, string currency)
         {
             Dictionary<string, object> row = Rows.One(conn, CurrencySql, new object[] { currency });

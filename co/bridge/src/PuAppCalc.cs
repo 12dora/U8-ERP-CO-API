@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 请购单表体的单位与金额。CO 的 VoucherSave2 不算价，由桥填（同 PuCalc 的取整规则）。
+    // 请购单表体的单位与金额。CO 的 VoucherSave2 不算价，由桥填（取整见 CurrencyCalc）。
     // 币种固定本位币（WorkContext.HomeCurrency，一个请求只查一次）、汇率 1，本币列等于原币列。
     internal static class PuAppCalc
     {
@@ -80,9 +80,10 @@ namespace U8Co
                 return put;
             }
             decimal qty = PuCalc.Need(PuAppFields.Get(calc, "fquantity"), "数量不正确");
-            decimal rate = RateOf(ctx.Conn, calc);
+            decimal rate = RateOf(ctx, calc);
             decimal price = PuCalc.Need(priceText, "单价不正确");
-            Dictionary<string, decimal> v = tax ? FromTax(qty, price, rate / 100m) : FromNet(qty, price, rate / 100m);
+            CurrencyCalc home = new CurrencyCalc(1m, ctx.PriceDigits);
+            Dictionary<string, decimal> v = Lines(qty, price, tax, rate / 100m, home);
             for (int i = 0; i < Money.Length; i++)
             {
                 string text = PuCalc.Text(v[Money[i][0]]);
@@ -140,7 +141,7 @@ namespace U8Co
             return PuCalc.Tax(PuAppFields.Get(calc, "btaxcost"));
         }
 
-        static decimal RateOf(object conn, Dictionary<string, string> calc)
+        static decimal RateOf(WorkContext ctx, Dictionary<string, string> calc)
         {
             decimal rate;
             if (PuCalc.TryDec(PuAppFields.Get(calc, "ipertaxrate"), out rate))
@@ -148,57 +149,30 @@ namespace U8Co
                 return rate;
             }
             string inv = PuAppFields.Get(calc, "cinvcode").Trim();
-            if (inv.Length > 0 && PuCalc.TryDec(Rows.Scalar(conn, PuCalc.InvTaxSql, new object[] { inv }), out rate) && rate >= 0m && rate < 1000m)
+            if (inv.Length > 0 && PuCalc.TryDec(Rows.Scalar(ctx.Conn, PuCalc.InvTaxSql, new object[] { inv }), out rate) && rate >= 0m && rate < 1000m)
             {
                 return rate;
             }
-            return 13m;
+            return PuCalc.Need(ctx.PurchaseTaxRate, "税率不正确");
         }
 
-        static Dictionary<string, decimal> FromNet(decimal qty, decimal unit, decimal r)
+        static Dictionary<string, decimal> Lines(decimal qty, decimal price, bool tax, decimal r, CurrencyCalc home)
         {
             try
             {
-                unit = Round(unit, 6);
-                decimal money = Round(qty * unit, 2);
-                decimal tax = Round(money * r, 2);
-                return Pack(unit, Round(unit * (1m + r), 6), money, tax, money + tax);
+                PriceLine line = home.FromPrice(qty, home.Price(price), tax, r);
+                Dictionary<string, decimal> v = new Dictionary<string, decimal>();
+                v["unit"] = line.Unit;
+                v["taxprice"] = line.TaxPrice;
+                v["money"] = line.Net;
+                v["tax"] = line.Tax;
+                v["sum"] = line.Sum;
+                return v;
             }
             catch (OverflowException)
             {
                 throw new BridgeException(400, "bad_request", "数量或单价超出范围");
             }
-        }
-
-        static Dictionary<string, decimal> FromTax(decimal qty, decimal taxPrice, decimal r)
-        {
-            try
-            {
-                taxPrice = Round(taxPrice, 6);
-                decimal sum = Round(qty * taxPrice, 2);
-                decimal money = Round(sum / (1m + r), 2);
-                return Pack(Round(taxPrice / (1m + r), 6), taxPrice, money, sum - money, sum);
-            }
-            catch (OverflowException)
-            {
-                throw new BridgeException(400, "bad_request", "数量或单价超出范围");
-            }
-        }
-
-        static Dictionary<string, decimal> Pack(decimal unit, decimal taxPrice, decimal money, decimal tax, decimal sum)
-        {
-            Dictionary<string, decimal> v = new Dictionary<string, decimal>();
-            v["unit"] = unit;
-            v["taxprice"] = taxPrice;
-            v["money"] = money;
-            v["tax"] = tax;
-            v["sum"] = sum;
-            return v;
-        }
-
-        static decimal Round(decimal value, int digits)
-        {
-            return Math.Round(value, digits, MidpointRounding.AwayFromZero);
         }
 
         static bool Same(string a, string b)

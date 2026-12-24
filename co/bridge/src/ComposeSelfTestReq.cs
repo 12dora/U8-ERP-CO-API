@@ -15,6 +15,8 @@ namespace U8Co
             {
                 CheckShapeErrors();
                 CheckValidParseAndLocks();
+                CheckSaleOutLines("", "dispatch:1");
+                CheckSaleOutLines(",\"source_type\":\"sale_return\"", "sale_return:1");
                 CheckGatesAnd();
                 CheckQuotaSteps();
                 CheckErrorShapeAndTestSteps();
@@ -75,10 +77,6 @@ namespace U8Co
             {
                 ParseJson(cfg, "\"steps\":[{\"path\":\"gl/vouchers/cash_flow\",\"body\":{\"period\":1,\"sign\":\"记\",\"no\":1,\"lines\":[]}}]");
             });
-            ExpectCode("sale_out gen with lines", 400, ComposeRegistry.NotComposableCode, delegate
-            {
-                ParseJson(cfg, "\"steps\":[{\"path\":\"vouchers/generate\",\"body\":{\"type\":\"sale_out\",\"id\":1,\"lines\":[{\"source_line_id\":1,\"quantity\":1}]}}]");
-            });
             ExpectCode("read route", 400, ComposeRegistry.NotComposableCode, delegate
             {
                 ParseJson(cfg, "\"steps\":[{\"path\":\"vouchers/load\",\"body\":{\"type\":\"sale_order\",\"id\":1}}]");
@@ -111,6 +109,18 @@ namespace U8Co
                 IdemFlow.StateOf(503, ComposeRun.TimeCapCode) == null);
         }
 
+        // 按行销售出库（蓝字、红字）生单后用 $ref 审核：解析通过，来源单据和新增键都在并集锁里。
+        static void CheckSaleOutLines(string source, string sourceKey)
+        {
+            WorkItem item = ParseJson(Cfg(false), "\"steps\":["
+                + "{\"path\":\"vouchers/generate\",\"as\":\"rd\",\"body\":{\"type\":\"sale_out\",\"id\":1" + source
+                + ",\"lines\":[{\"source_line_id\":1,\"quantity\":1}]}},"
+                + "{\"path\":\"vouchers/verify\",\"body\":{\"type\":\"sale_out\",\"action\":\"verify\",\"id\":{\"$ref\":\"rd.id\"}}}]");
+            string[] keys = DocLocks.KeysOf(item);
+            ComposeSelfTest.ExpectAll("sale_out lines + verify " + sourceKey,
+                item.Compose.Steps.Count == 2, HasKey(keys, "new:sale_out"), HasKey(keys, sourceKey));
+        }
+
         static void CheckGatesAnd()
         {
             WritePolicy.ResetForTest();
@@ -128,6 +138,10 @@ namespace U8Co
                     ex != null, ex.Status == 403, ex.Code == "write_not_allowed",
                     ex.ComposeStep.HasValue && ex.ComposeStep.Value == 1,
                     ex.ComposePath == "vouchers/verify");
+                ExpectAudit("policy refusal audited", cfg,
+                    "\"steps\":[{\"path\":\"vouchers/delete\",\"body\":{\"type\":\"sale_order\",\"id\":1}},"
+                    + "{\"path\":\"vouchers/verify\",\"body\":{\"type\":\"sale_order\",\"id\":2,\"action\":\"verify\"}}]",
+                    "write_not_allowed", "");
             }
             finally
             {
@@ -143,7 +157,7 @@ namespace U8Co
             ReadOnlyExceptionRule rule = new ReadOnlyExceptionRule();
             rule.Accounts = new string[] { "801" };
             rule.Operators = new string[] { "op001" };
-            rule.Type = ConfigRulesReadOnly.TypeVouchers;
+            rule.Type = ReadOnlyOldForms.Vouchers;
             rule.Op = "verify";
             rule.Voucher = "sale_order";
             cfg.ReadOnlyExceptions = new ReadOnlyExceptionRule[] { rule };
@@ -154,6 +168,10 @@ namespace U8Co
             ComposeSelfTest.ExpectAll("readonly AND refuses step 1",
                 ex != null, ex.Status == 403, ex.Code == ReadOnlyGate.Code,
                 ex.ComposeStep.HasValue && ex.ComposeStep.Value == 1);
+            ExpectAudit("readonly refusal audited", cfg,
+                "\"steps\":[{\"path\":\"vouchers/verify\",\"body\":{\"type\":\"sale_order\",\"id\":1,\"action\":\"verify\"}},"
+                + "{\"path\":\"vouchers/delete\",\"body\":{\"type\":\"sale_order\",\"id\":2}}]",
+                ReadOnlyGate.Code, "");
             // 两步都命中例外 → 放行且 PostGate 通过。
             AuditDraft draft = new AuditDraft();
             draft.Path = ComposeReq.Path;
@@ -162,6 +180,23 @@ namespace U8Co
                 + "{\"path\":\"vouchers/verify\",\"body\":{\"type\":\"sale_order\",\"id\":2,\"action\":\"unverify\"}}]"), draft);
             WriteClassGate.Post(ok);
             ComposeSelfTest.ExpectAll("readonly AND allows both", ok != null, ok.Policy == ReadOnlyGate.ExceptionCode);
+            CheckQueuedRefusal(ok);
+        }
+
+        // 排队期间冻结生效：任务上记被拒步骤的判定。
+        static void CheckQueuedRefusal(WorkItem admitted)
+        {
+            WritePolicy.Apply("{\"version\":1,\"unlisted\":\"allow\",\"freeze\":{\"global\":true}}", DateTime.UtcNow);
+            try
+            {
+                ExpectCode("queued freeze", 503, "write_frozen", delegate { WriteClassGate.Post(admitted); });
+                ComposeSelfTest.ExpectAll("queued refusal audited",
+                    admitted.Policy == "write_frozen", admitted.ReadOnlyMatch == "operator");
+            }
+            finally
+            {
+                WritePolicy.ResetForTest();
+            }
         }
 
         static void CheckQuotaSteps()
@@ -241,6 +276,14 @@ namespace U8Co
             {
                 return ex;
             }
+        }
+
+        static void ExpectAudit(string name, BridgeConfig cfg, string extra, string policy, string match)
+        {
+            AuditDraft draft = new AuditDraft();
+            draft.Path = ComposeReq.Path;
+            ExpectCode(name, 403, policy, delegate { Requests.ForPath(cfg, ComposeReq.Path, BuildBytes("801", extra), draft); });
+            ComposeSelfTest.ExpectAll(name, draft.Policy == policy, (draft.ReadOnlyMatch ?? "") == match);
         }
 
         static byte[] BuildBytes(string acc, string extra)

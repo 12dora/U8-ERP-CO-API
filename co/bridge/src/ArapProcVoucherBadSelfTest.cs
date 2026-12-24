@@ -136,7 +136,7 @@ namespace U8Co
             Expect("bad pv pick", ArapProcVoucherBad.Pick(null, "9G", No) == "9G" && ArapProcVoucherBad.Pick("9G", "9G", No) == "9G");
             Status("bad pv pick mixed", 409, delegate { ArapProcVoucherBad.Pick("9F", "9G", No); });
             Expect("bad pv keys", string.Join(",", ArapProcVoucherReq.LockKeys(body))
-                == "arap:proc:" + No + ",arap:proc:HZAR0000000000014,new:gl:转,arap:voucher:AR,arap:bad:AR");
+                == "arap:proc:" + No + ",arap:proc:HZAR0000000000014,new:gl,arap:voucher:AR,arap:bad:AR");
             body["flag"] = "AP";
             Status("bad pv flag", 400, delegate { ArapProcVoucherReq.Parse(body); });
             body["flag"] = "AR";

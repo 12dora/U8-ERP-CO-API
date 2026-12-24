@@ -86,6 +86,8 @@ namespace U8Co
             ArcGlSelfTest.Run();
             VoucherLockSelfTest.Run();
             StockMiscSelfTest.Run();
+            // 币种折算、账套缺省税率与单价位数、单据模板候选（CurrencyCalcSelfTest）。
+            CurrencyCalcSelfTest.Run();
             QmSelfTest.Run();
             // 不良品处理单（QmRejSelfTest）。
             QmRejSelfTest.Run();
@@ -121,6 +123,8 @@ namespace U8Co
             SaleInvSourcesSelfTest.Run();
             // 蓝字发票表体价税合计 isum 与表头扩展自定义项 chdefineN（SaleInvSumSelfTest）。
             SaleInvSumSelfTest.Run();
+            // 蓝字发票表头汇率 iexchrate 与保存后本币核对（SaleInvRate）。
+            SaleInvRateSelfTest.Run();
             // 蓝字发票并入已开票退货单行与多来源退货单红字发票（SaleInvMixedSelfTest）。
             SaleInvMixedSelfTest.Run();
             // 发货单与销售发票的表头立账字段（SaleCreditSelfTest）。
@@ -138,7 +142,7 @@ namespace U8Co
             SaleDispPinsSelfTest.Run();
             SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
             SaleOutEditPinsSelfTest.Run();  // 销售出库单修改的表头扩展自定义项 chdefineN（rdrecord32_extradefine）
-            CodeKeepSelfTest.Run();  // 修改时改单号：销售出库单 ccode、发货单 cdlcode（CodeKeep）
+            CodeKeepSelfTest.Run();  // 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（CodeKeep）
             SaleOutJointSelfTest.Run();  // 销售出库单复合修改的 dispatch、reverify（SaleOutJointReq）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();
@@ -186,15 +190,20 @@ namespace U8Co
             ArapBadSelfTest.Run();
             // 凭证摘要 gl/vouchers/digest（GlDigestSelfTest）。
             GlDigestSelfTest.Run();
+            // 总账新增 / 修改请求：红字金额与数量符号（GlReqSelfTest）。
+            GlReqSelfTest.Run();
             // 应收 / 应付期初单据 openings/arap（OpeningsArapSelfTest）。
             OpeningsArapSelfTest.Run();
-            // 应收 / 应付制单、收入科目改写、按行摘要、数量、合并、U8 一致性、回写与凭证重做。
+            // 应收 / 应付制单、收入科目改写、反向列示、按行摘要、数量、合并、U8 一致性、回写与凭证重做。
             ArapVoucherSelfTest.Run();
             ArapVoucherIncomeSelfTest.Run();
+            ArapVoucherOppositeSelfTest.Run();
             ArapVoucherLineDigestSelfTest.Run();
             ArapVoucherRedoDigestSelfTest.Run();
             ArapVoucherQtySelfTest.Run();
             ArapVoucherMergeSelfTest.Run();
+            ArapMixedVoucherSelfTest.Run();
+            ArapPreviewCodeSelfTest.Run();
             ArapVoucherParitySelfTest.Run();
             ArapVoucherFillSelfTest.Run();
             ArapVoucherRedoSelfTest.Run();
@@ -244,6 +253,8 @@ namespace U8Co
             WriteGateSelfTest.Run();
             // 写入分类与两处策略检查、测试账套调用点登记表（WriteClassSelfTest）。
             WriteClassSelfTest.Run();
+            // 写入操作目录与请求 → 操作 id（WriteOperationsSelfTest）。
+            WriteOperationsSelfTest.Run();
             // 只读账套（ReadOnlyGateSelfTest）。
             ReadOnlyGateSelfTest.Run();
             // 客户专管业务员 archives/customer_person（ArcPersonSelfTest）。

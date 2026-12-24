@@ -18,7 +18,7 @@ namespace U8Co
         internal string OutDate;
     }
 
-    // 发货单 / 退货单生成的销售发票，出库单先于发票时的关联（与 U8 界面一致：蓝字 2026 年 1591 行、红字 2024–2026 年 26 张含退货行发票逐行核对，0 例外）：
+    // 发货单 / 退货单生成的销售发票，出库单先于发票时的关联（与 U8 界面一致，蓝字与含退货行的红字发票都核对过）：
     // 蓝字行（take > 0）匹配 iDLsID 相同且 iQuantity > 0 的出库行，红字退货行（take < 0）匹配 iDLsID 相同且 iQuantity < 0 的红字出库行；
     // 发票行 isaleoutid = 该出库行 AutoID，cbsaleout = 出库单号；没有匹配（含未出库或剩余不够）时显式清空行上 isaleoutid / cbsaleout（不保留 U8 从退货单抄来的原蓝字出库行）；
     // 发票表头 csaleout = 第一行的出库单号（蓝字或红字，第一行没关联就清空）；
@@ -345,7 +345,7 @@ namespace U8Co
         internal static Dictionary<int, decimal[]> CaptureDelete(object conn, int sbvid)
         {
             Dictionary<int, decimal[]> moves = new Dictionary<int, decimal[]>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, DelOutLinesSql, new object[] { sbvid }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, DelOutLinesSql, new object[] { sbvid });
             for (int i = 0; i < rows.Count; i++)
             {
                 int outId = CoRows.AsId(CoRows.Col(rows[i], "isaleoutid"));

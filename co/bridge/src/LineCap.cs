@@ -54,6 +54,37 @@ namespace U8Co
             _maxLines = value;
         }
 
+        // 处理批次、多张单据、权限行的读取：取全、不设上限（可能在组件保存之后执行，不能按条数拒绝）。
+        public static List<Dictionary<string, object>> QueryAll(object conn, string sql, object[] args)
+        {
+            return Rows.Query(conn, sql, args, int.MaxValue);
+        }
+
+        // 修改后的表体行数（原有 − 删除 + 新增），调用组件之前判：超过 limit 且比原有的多时 400。
+        public static void RequireMerged(int merged, int before, int limit)
+        {
+            if (merged > Math.Max(limit, before))
+            {
+                throw BridgeException.BadField("lines", "表体须为 1 到 " + limit.ToString(CultureInfo.InvariantCulture) + " 行");
+            }
+        }
+
+        // 读一张单据的全部明细行（闸门、下限、回退核对等内部用）：不按 maxLines 截断，超过 Max 行 409，不拿不完整的行继续处理。
+        public static List<Dictionary<string, object>> QueryLines(object conn, string sql, object[] args)
+        {
+            return RequireWhole(Rows.Query(conn, sql, args, Max + 1));
+        }
+
+        internal static List<Dictionary<string, object>> RequireWhole(List<Dictionary<string, object>> rows)
+        {
+            if (rows != null && rows.Count > Max)
+            {
+                throw new BridgeException(409, "state_mismatch",
+                    "单据明细超过 " + Max.ToString(CultureInfo.InvariantCulture) + " 行，请在 U8 客户端处理");
+            }
+            return rows;
+        }
+
         public static int LineCount(WorkItem item)
         {
             if (item == null)

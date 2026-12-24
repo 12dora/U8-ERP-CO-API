@@ -195,7 +195,7 @@ class ParityProfileWireAndToolTests(unittest.TestCase):
 
 
 class SettingsFingerprintContractTests(unittest.TestCase):
-    """明细响应的形状只有一份定义：fixtures/settings_fingerprint_detail.json。桥的源码、API 模型和 W4b 的解析都对着它测。"""
+    """明细响应的形状只有一份定义：fixtures/settings_fingerprint_detail.json。桥的源码、API 模型和 设置监视脚本 的解析都对着它测。"""
 
     _FIXTURE = Path(__file__).parent / "fixtures" / "settings_fingerprint_detail.json"
     _BRIDGE = Path(__file__).resolve().parents[2] / "bridge" / "src" / "SettingsFingerprintRoute.cs"

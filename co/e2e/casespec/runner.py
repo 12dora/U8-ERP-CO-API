@@ -39,7 +39,9 @@ from co.e2e.casespec.writeoff import HX_CLEANUP
 from co.e2e.casespec.writeoff_auto import HXA_CLEANUP
 from co.e2e.casespec.dry_suite import DRY_SUITE_CLEANUP
 from co.e2e.casespec.qm_update import QMU_CLEANUP
+from co.e2e.casespec.u8_allows import U8_ALLOWS_CLEANUP
 from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_CLEANUP
+from co.e2e.casespec.qm_wf_cycles import QM_WF_CYCLE_CLEANUP
 from co.e2e.casespec.picks import fill_bag, pick_failed
 from co.e2e.casespec.gate import GatedClient, stopped
 from co.e2e.casespec.sched import CaseCrashed, Interrupted, Rules, crash_text, default_rules, run_waves, split_wave0
@@ -76,6 +78,8 @@ _CLEANUP.update(HXA_CLEANUP)  # 自动核销：失败时补偿取消核销
 _CLEANUP.update(AV_CLEANUP)  # 应收制单：失败时尽力取消制单、弃审、弃复
 _CLEANUP.update(DRY_SUITE_CLEANUP)  # 为预演真建的单据、真做的核销和制单，失败时尽力撤回
 _CLEANUP.update(QMU_CLEANUP)  # 检验单修改：倒序删除（提交了审批的先撤回）
+_CLEANUP.update(U8_ALLOWS_CLEANUP)  # 检验单按模板必输：倒序删除
+_CLEANUP.update(QM_WF_CYCLE_CLEANUP)  # 来料检验单审批一轮：先撤销提交，再倒序删除
 _CLEANUP.update(COMPOSE_CHAIN_CLEANUP)  # 组合链路正例在步骤 1 后若 parity 失败，尽力弃审并删除已建单据
 _HANDLERS = {
     "health": step_health,

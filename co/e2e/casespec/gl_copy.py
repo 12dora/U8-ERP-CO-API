@@ -1,6 +1,7 @@
 """总账复制凭证（gl/vouchers/copy，桥 GlCopy 读源凭证分录，经 gl/vouchers/create 同一条路径（凭证导入）保存）。
 
-gl-voucher-copy：新建一张带现金流量的银行凭证 → 预演复制（copies 2，validate，不写）→ 复制 2 份 → 每份新凭证：未审核、未出纳签字、
+gl-voucher-copy：账套总账未启用「现金流量必须录项目」或测试银行科目不是现金流量科目时记 N/A；
+  否则新建一张带现金流量的银行凭证 → 预演复制（copies 2，validate，不写）→ 复制 2 份 → 每份新凭证：未审核、未出纳签字、
   未记账、未作废，制单人是本操作员，总账来源（source_system 空或 GL，没有 source_sign、source_no、blue_out_no，out_no 为空或是凭证导入编的总账号、不等于源凭证的），
   逐行科目、摘要、借贷、币种、辅助核算和现金流量项目与源凭证相同，GL_CashTable 行数与源凭证的现金流量条数相同、csign 已补
   → 作废并删除新凭证和源凭证。
@@ -19,10 +20,11 @@ from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.gl_post import _cell, _send, _want
 from co.e2e.casespec.gl_voucher_bodies import BANK_DATA, GL_BODIES, GL_DATA
-from co.e2e.casespec.gl_voucher_sql import GlKey, gl_key, gl_module_sql, gl_sql, parse_key
+from co.e2e.casespec.gl_voucher_sql import GlKey, cash_flow_ready_sql, gl_key, gl_module_sql, gl_sql, parse_key
 from co.e2e.casespec.model import CaseSpec, Step, call
 from co.e2e.casespec.sqlexec import run_guarded
 from co.e2e.testdata import SIGN_TRANSFER, gl_sign
+from co.e2e.testdata import value as td
 
 _ROOT = "/v1/gl/vouchers/"
 _COPY = _ROOT + "copy"
@@ -36,6 +38,17 @@ _ORIGIN_KEYS = ("source_sign", "source_no", "out_no", "blue_out_no")
 
 class _Fail(Exception):
     pass
+
+
+def cash_flow_na(env: Env, spec: CaseSpec) -> str:
+    """带现金流量的银行凭证的前提。不满足返回原因（记 N/A），满足返回空串；科目不存在不算，由新建凭证报错。"""
+    sql = cash_flow_ready_sql(env.today[:4], td("gl.bank_account"))
+    option, _sep, flag = first_cell(run_guarded(env, sql, spec.name)).partition("|")
+    if option == "0":
+        return "账套总账选项「现金流量必须录项目」(bXJLL) 未启用"
+    if flag == "0":
+        return "测试数据 gl.bank_account 不是现金流量科目 (code.bCashItem)"
+    return ""
 
 
 def _ident(key: GlKey) -> dict:
@@ -191,6 +204,9 @@ def _run(env: Env, body_name: str, check) -> str:
 
 def gl_copy_cycle(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     del step
+    reason = cash_flow_na(env, spec)
+    if reason:
+        return "N/A", reason
     try:
         return "PASS", _run(env, "create_bank", lambda src, made: _check_copies(env, spec, src, made))
     except _Fail as exc:

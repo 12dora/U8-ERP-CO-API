@@ -104,7 +104,7 @@ action: occur, recover, provision
 
 ## 汇兑损益 {#exchange-gain}
 
-按外币余额和调整汇率计算本币差额，登记汇兑损益（U8 应收（应付）款管理，处理方式 `9M`）。
+按外币余额和调整汇率计算本币差额，登记汇兑损益（U8 应收（应付）款管理，处理方式 `9M`）。调整后本币 = 外币余额 × 调整汇率。
 
 ```op
 POST arap/exchange_gain

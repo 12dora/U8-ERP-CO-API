@@ -17,6 +17,7 @@ namespace U8Co
         public const string Op = "tax_fix";
         public const string Path = "/u8co/v1/vouchers/" + Op;
         public const string Kind = "sale_invoice";
+        // 一次请求在一个事务里锁行、逐行更新，行数固定限制，不随 maxLines。
         public const int MaxLines = 200;
         // 登录前字段表（Requests.RouteSpecs）：路径加除公共字段外的顶层键。
         internal static readonly string[] Spec = new string[] { Path, "type", "id", "lines" };
@@ -144,7 +145,7 @@ namespace U8Co
             {
                 throw ArcReq.Bad("金额必须是绝对值不超过 1000000000000 的数", at);
             }
-            if (decimal.Round(amount, 2) != amount)
+            if (CurrencyCalc.Money(amount) != amount)
             {
                 throw ArcReq.Bad("金额最多两位小数", at);
             }

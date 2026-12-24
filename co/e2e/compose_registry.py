@@ -87,10 +87,6 @@ def _kind_key(short: str, type_name: str, fields: Mapping[str, Any]) -> str:
     return type_name
 
 
-def _has_lines(fields: Mapping[str, Any]) -> bool:
-    return fields.get("lines") is not None
-
-
 def _matches_list(allowed: object, value: str) -> bool:
     if allowed is None:
         return True
@@ -120,40 +116,35 @@ class ComposeRegistry:
             max_ms if isinstance(max_ms, int) and not isinstance(max_ms, bool) else 20000,
         )
 
-    def _match_excluded(self, entry: dict[str, Any], kind: str, fields: Mapping[str, Any]) -> str:
-        when = str(entry.get("when") or "")
-        if when == "sale_out_with_lines":
-            return str(entry.get("reason") or "已排除") if (kind == "sale_out" and _has_lines(fields)) else ""
-        if when == "eai_archive":
+    def _match_excluded(self, entry: dict[str, Any], kind: str) -> str:
+        if entry.get("when") == "eai_archive":
             return ""
         if _matches_list(entry.get("types"), kind):
             return str(entry.get("reason") or "已排除")
         return ""
 
-    def _excluded_reason(self, short: str, kind: str, fields: Mapping[str, Any]) -> str:
+    def _excluded_reason(self, short: str, kind: str) -> str:
         for entry in self.excluded:
             if entry.get("route") != short:
                 continue
-            reason = self._match_excluded(entry, kind, fields)
+            reason = self._match_excluded(entry, kind)
             if reason:
                 return reason
         return ""
 
-    def _admitted_match(self, short: str, kind: str, op: str, fields: Mapping[str, Any]) -> tuple[bool, str]:
+    def _admitted_match(self, short: str, kind: str, op: str) -> tuple[bool, str]:
         for entry in self.admitted:
             if entry.get("route") != short:
                 continue
             if not _matches_list(entry.get("types"), kind) or not _matches_list(entry.get("ops"), op):
                 continue
-            return self._admitted_state(entry, kind, fields)
+            return self._admitted_state(entry)
         return False, "未登记"
 
     @staticmethod
-    def _admitted_state(entry: dict[str, Any], kind: str, fields: Mapping[str, Any]) -> tuple[bool, str]:
+    def _admitted_state(entry: dict[str, Any]) -> tuple[bool, str]:
         if entry.get("active") is False:
             return False, str(entry.get("reason") or "当前配置未启用")
-        if entry.get("when") == "sale_out_no_lines" and kind == "sale_out" and _has_lines(fields):
-            return False, str(entry.get("reason") or "带 lines 不参与组合")
         return True, ""
 
     def check(self, route: str, fields: Mapping[str, Any]) -> tuple[bool, str, str, str]:
@@ -162,10 +153,10 @@ class ComposeRegistry:
             return False, "", "", "非写路由"
         short, type_name, op = classify_write(route, fields)
         kind = _kind_key(short, type_name, fields)
-        excluded = self._excluded_reason(short, kind, fields)
+        excluded = self._excluded_reason(short, kind)
         if excluded:
             return False, type_name, op, excluded
-        ok, reason = self._admitted_match(short, kind, op, fields)
+        ok, reason = self._admitted_match(short, kind, op)
         return ok, type_name, op, reason
 
 

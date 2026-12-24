@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec import parity
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
@@ -46,7 +47,7 @@ CROSS APPLY (
   ORDER BY CASE WHEN x.cWhCode = i.cDefWareHouse THEN 0 ELSE 1 END, x.cWhCode
 ) AS w
 WHERE ISNULL(h.cVerifier, N'') <> N'' AND ISNULL(h.cCloser, N'') = N'' AND ISNULL(d.cSCloser, N'') = N''
-  AND h.cBusType = N'普通销售' AND ISNULL(h.cexch_name, N'人民币') = N'人民币' AND d.iQuantity > 0
+  AND h.cBusType = N'普通销售' AND ISNULL(h.cexch_name, {HOME_SQL}) = {HOME_SQL} AND d.iQuantity > 0
   AND ISNULL(d.iFHQuantity, 0) >= 1
   AND {_PLAIN_INV}
 ORDER BY h.ID DESC, d.iSOsID;

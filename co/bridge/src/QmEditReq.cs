@@ -210,15 +210,16 @@ namespace U8Co
         }
 
         // CREASONCODE 是「让步接收原因」：通常只在有让步数量时填写。
-        // 改了数量且让步数量大于 0 时必须有原因（请求送了或单据上已有）。onlyWithConcession（其他检验单）：让步数量为 0 时不收原因，
-        // U8 审核时报「没有'让步接收数量'，'让步接收原因'不能填写！」，桥在调用前 400。con 是修改后的让步数量。
-        internal static void RequireReason(QmEditAsk ask, bool split, decimal con, string existing, bool onlyWithConcession)
+        // required（改了数量且单据模板设为必输）时，让步数量大于 0 必须有原因（请求送了或单据上已有）。
+        // onlyWithConcession（其他检验单）：让步数量为 0 时不收原因，U8 审核时报「没有'让步接收数量'，'让步接收原因'不能填写！」，
+        // 桥在调用前 400。con 是修改后的让步数量。
+        internal static void RequireReason(QmEditAsk ask, bool required, decimal con, string existing, bool onlyWithConcession)
         {
             if (onlyWithConcession && con <= 0m && ask.Has("creasoncode"))
             {
                 throw BridgeException.BadField("head.creasoncode", "没有让步接收数量时不能填写让步接收原因 creasoncode");
             }
-            if (split && con > 0m && !ask.Has("creasoncode") && (existing ?? "").Trim().Length == 0)
+            if (required && con > 0m && !ask.Has("creasoncode") && (existing ?? "").Trim().Length == 0)
             {
                 throw BridgeException.BadField("head.creasoncode", "有让步接收数量时必须指定让步接收原因 creasoncode");
             }

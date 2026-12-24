@@ -36,8 +36,8 @@ _AMOUNT = 12.34
 # 启用月份已结账的账套上字段只做格式校验（闸门在档案检查之前），挑不到时用占位值。
 _PLACEHOLDER = ("C001", "1122")
 _YMD = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
-# side → (模块简称, 单据类型, 往来单位, 受控科目前缀)。
-SIDE_TEXT = {"ar": ("应收", "ar_bill", "客户", "1122"), "ap": ("应付", "ap_bill", "供应商", "2202")}
+# side → (模块简称, 单据类型, 往来单位)。
+SIDE_TEXT = {"ar": ("应收", "ar_bill", "客户"), "ap": ("应付", "ap_bill", "供应商")}
 
 
 def side_state(env: Env, spec: CaseSpec, side: str) -> tuple[str, str]:
@@ -171,10 +171,10 @@ def _cleanup(env: Env, side: str, doc_id: int) -> None:
 def run_cycle(env: Env, spec: CaseSpec, side: str, start: str) -> tuple[str, str]:
     """一整轮（openings-arap-cycle 与 openings_live 共用）：挑往来单位和受控科目 → 预演新增 → 新增 → 审核 →
     SQL 回读期初形态 → 弃审 → 删除 → 回读已不存在。调用方先确认启用月份可以改期初（未结账或已临时打开）。"""
-    name, _kind, party, prefix = SIDE_TEXT[side]
+    name, _kind, party = SIDE_TEXT[side]
     picked = _pick(env, spec, start, side)
     if picked is None:
-        return "N/A", f"{start[:4]} 年没有可用的{party}或带{party}辅助核算的{name}受控末级科目（{prefix}）"
+        return "N/A", f"{start[:4]} 年没有可用的{party}或带{party}辅助核算的{name}受控末级科目"
     body = _create_body(*picked, side)
     status, payload = _send(env, dict(body, dry_run=True))
     if _not_test(status, payload):

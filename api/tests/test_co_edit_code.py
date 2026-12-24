@@ -1,4 +1,5 @@
-"""修改时改单号（vouchers/update，co_edit_code）：未审核的销售出库单 head.ccode、发货单 head.cdlcode。
+"""修改时改单号（vouchers/update，co_edit_code）：未审核的销售出库单 head.ccode、发货单 head.cdlcode、
+未复核蓝字销售发票 head.csbvcode。
 
 合法请求原样转给桥（含预演、与别的表头字段同改）；形状不对的 400 且不调桥；别的类型、生单仍按禁用名单拒绝；
 桥的 409 code_taken / code_auto_only 原样带 field 转出。编号规则、占用、回读由桥判断。不连接服务器。
@@ -23,7 +24,8 @@ def _update(kind: str, head: dict, **extra) -> dict:
     return _auth(type=kind, id=9, head=head, **extra)
 
 
-@pytest.mark.parametrize(("kind", "head"), (("sale_out", {"ccode": "DEMO-001"}), ("dispatch", {"cDLCode": "DEMO-002"})))
+@pytest.mark.parametrize(("kind", "head"), (("sale_out", {"ccode": "DEMO-001"}), ("dispatch", {"cDLCode": "DEMO-002"}),
+                                             ("sale_invoice", {"cSBVCode": "DEMO-003"})))
 def test_code_alone_is_forwarded(kind: str, head: dict) -> None:
     fake = FakeBridge()
     ok = _client(fake).post(_PATH, json=_update(kind, head))
@@ -52,6 +54,9 @@ def test_code_with_other_fields_and_preview_is_forwarded() -> None:
         ("sale_out", {"ccode": "DEMO|001"}, "head.ccode"),
         ("sale_out", {"ccode": "DEMO-001", "cCode": "DEMO-002"}, "head.ccode"),
         ("dispatch", {"cdlcode": True}, "head.cdlcode"),
+        ("sale_invoice", {"csbvcode": 1001}, "head.csbvcode"),
+        ("sale_invoice", {"csbvcode": "DEMO|001"}, "head.csbvcode"),
+        ("sale_invoice", {"csbvcode": "DEMO-001", "cSBVCode": "DEMO-002"}, "head.csbvcode"),
     ),
 )
 def test_bad_code_is_rejected_before_bridge(kind: str, head: dict, field: str) -> None:
@@ -70,6 +75,8 @@ def test_bad_code_is_rejected_before_bridge(kind: str, head: dict, field: str) -
         ("sale_return", {"cdlcode": "DEMO-001"}),
         ("dispatch", {"ccode": "DEMO-001", "cverifier": "op001"}),
         ("sale_out", {"ccode": "DEMO-001", "chandler": "op001"}),
+        ("dispatch", {"csbvcode": "DEMO-001", "cverifier": "op001"}),
+        ("sale_invoice", {"csbvcode": "DEMO-001", "cchecker": "op001"}),
     ),
 )
 def test_other_kinds_and_fields_stay_banned(kind: str, head: dict) -> None:
@@ -86,6 +93,8 @@ def test_generate_still_refuses_the_code() -> None:
     assert denied.status_code == 400, denied.text
     out = _auth(type="sale_out", id=9, head={"ccode": "DEMO-001"})
     assert _client(fake).post(_GEN, json=out).status_code == 400
+    invoice = _auth(type="sale_invoice", id=9, head={"csbvcode": "DEMO-001"}, lines=[{"source_line_id": 1, "quantity": 1}])
+    assert _client(fake).post(_GEN, json=invoice).status_code == 400
     assert fake.calls == []
 
 
@@ -104,12 +113,12 @@ def test_bridge_refusals_keep_code_and_field(code: str, message: str) -> None:
 
 
 def test_rest_keys_and_help() -> None:
-    assert KEEP_CODE == {"sale_out": "ccode", "dispatch": "cdlcode"}
+    assert KEEP_CODE == {"sale_out": "ccode", "dispatch": "cdlcode", "sale_invoice": "csbvcode"}
     assert keep_code_rest("sale_out", {"cCode": "DEMO-001", "cmemo": "文本A"}) == ["cmemo"]
     assert keep_code_rest("other_out", {"ccode": "DEMO-001"}) == ["ccode"]
     assert keep_code_rest("dispatch", None) == []
     assert "ccode" in KEEP_CODE_HELP and "code_taken" in KEEP_CODE_HELP
-    assert "cdlcode" in UPDATE_HEAD_HELP
+    assert "cdlcode" in UPDATE_HEAD_HELP and "csbvcode" in UPDATE_HEAD_HELP
 
 
 @pytest.mark.parametrize("key", ("cdlcode", "cDLCode", " CDLCODE"))

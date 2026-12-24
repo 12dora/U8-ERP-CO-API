@@ -14,7 +14,6 @@ namespace U8Co
             "cbatch", "cbmemo");
 
         // vt_id 取卡片 0313 的缺省显示模板 113。
-        const string AdjustVt = "113";
 
         static bool AdjustField(bool head, string low)
         {
@@ -50,9 +49,10 @@ namespace U8Co
                 List<string> names = DomRows.Schema(dom);
                 RequireEdit(names);
                 Dictionary<string, string> row = RowMap();
-                FillAdjust(kind, names, row, maker);
+                string vt = MetaFieldsVt.Stamp(conn, kind);
+                FillAdjust(kind, names, row, maker, vt);
                 Overlay(names, row, fields, kind, "head");
-                FillAdjust(kind, names, row, maker);
+                FillAdjust(kind, names, row, maker, vt);
                 PutMissing(names, row, "dDate", billDate ?? "");
                 if (CellOf(row, "dDate").Length == 0)
                 {
@@ -73,10 +73,11 @@ namespace U8Co
             }
         }
 
-        static void FillAdjust(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker)
+        static void FillAdjust(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker,
+            string vt)
         {
             Put(names, row, "editprop", "A");
-            Put(names, row, "vt_id", AdjustVt);
+            Put(names, row, "vt_id", vt);
             Put(names, row, "iverifystate", "0");
             Put(names, row, "iswfcontrolled", "0");
             Put(names, row, "cmaker", maker ?? "");

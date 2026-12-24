@@ -105,7 +105,7 @@ namespace U8Co
             input["fields"] = fields;
             if (job.Ask.Items != null)
             {
-                input["items"] = Rows.FromDom(doms[1], 500);
+                input["items"] = Rows.FromDom(doms[1], LineCap.Max);
             }
             DryRun.Set("input", input);
         }

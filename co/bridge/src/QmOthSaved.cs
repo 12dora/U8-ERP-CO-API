@@ -39,7 +39,7 @@ namespace U8Co
                 }
                 if (found.Count == 1)
                 {
-                    lines = QmSql.Many(conn, InsLinesSql, QmOthReq.LinesMax + 1, CoRows.AsId(CoRows.Col(found[0], "ID")));
+                    lines = LineCap.QueryLines(conn, InsLinesSql, new object[] { CoRows.AsId(CoRows.Col(found[0], "ID")) });
                 }
             }
             catch (Exception ex)

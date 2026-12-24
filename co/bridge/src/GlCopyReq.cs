@@ -60,17 +60,13 @@ namespace U8Co
             return ask;
         }
 
-        // 锁键：源凭证 "gl:<年度>:<期间>:<类别>:<凭证号>"（复制期间源凭证不能被改、删），新凭证编号 "new:gl:<目标类别>"（与 create 互斥）。
+        // 锁键：源凭证（GlLocks.Voucher，复制期间源凭证不能被改、删），新凭证编号 "new:gl"（与 create 互斥）。
         public static string[] LockKeys(Dictionary<string, object> body, string loginYear)
         {
-            string sign = Requests.KeyPart(Requests.Field(body, "sign"));
-            object to = Requests.Field(body, "sign_to");
-            string target = to == null ? sign : Requests.KeyPart(to);
             return new string[]
             {
-                "gl:" + loginYear + ":" + Requests.KeyPart(Requests.Field(body, "period")) + ":" + sign + ":"
-                    + Requests.KeyPart(Requests.Field(body, "no")),
-                "new:gl:" + target
+                GlLocks.Voucher(loginYear, Requests.Field(body, "period"), Requests.Field(body, "sign"), Requests.Field(body, "no")),
+                GlLocks.New
             };
         }
 

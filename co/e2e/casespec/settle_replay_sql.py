@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_misc_sql import safe_id
-from co.e2e.casespec.arap_proc_sql import _HOME, _day
+from co.e2e.casespec.arap_proc_sql import _day
 
 # 形态 → 条件（s 是按结算单汇总的行数：np 配对、nr 只有入库行、ni 只有发票行、inv 发票张数）。
 SHAPES = {
@@ -71,7 +72,7 @@ WHERE h.cSettleType = N'01' AND h.cBusType = N'普通采购' AND s.acc = 0 AND s
     AND g.iyear * 100 + g.iperiod < {month})
   AND NOT EXISTS (SELECT 1 FROM dbo.PurSettleVouchs AS l INNER JOIN dbo.PurBillVouchs AS b ON b.ID = l.iBsID
     INNER JOIN dbo.PurBillVouch AS p ON p.PBVID = b.PBVID
-    WHERE l.PSVID = h.PSVID AND (ISNULL(p.cexch_name, {_HOME}) <> {_HOME}
+    WHERE l.PSVID = h.PSVID AND (ISNULL(p.cexch_name, {HOME_SQL}) <> {HOME_SQL}
       OR EXISTS (SELECT 1 FROM dbo.Ap_Detail AS d WHERE d.cFlag = N'AP' AND d.cCoVouchType = p.cPBVBillType
         AND d.cCoVouchID = p.cPBVCode AND ISNULL(d.cProcStyle, N'') <> ISNULL(d.cVouchType, N''))))
   AND NOT EXISTS (SELECT 1 FROM dbo.PurSettleVouchs AS l INNER JOIN dbo.PurSettleVouchs AS o ON o.PSVID <> l.PSVID

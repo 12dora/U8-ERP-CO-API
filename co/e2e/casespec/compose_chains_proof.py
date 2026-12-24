@@ -1,4 +1,4 @@
-"""CRM 组合链路用例的公共调用、回滚证明（两轮 written_tables 校验和）与清理辅助。"""
+"""组合写入链路用例的公共调用、回滚证明（两轮 written_tables 校验和）与清理辅助。"""
 
 from __future__ import annotations
 

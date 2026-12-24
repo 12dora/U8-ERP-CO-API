@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
-from co.e2e.casespec.arap_proc_sql import _HOME
+from co.e2e import subjects
+from co.e2e.account_values import HOME_SQL, literal
+
 
 NULL_MARK = "__NULL__"
 
@@ -15,10 +17,10 @@ def _esc(text: str) -> str:
     return text.replace("'", "''")
 
 
-def masters_sql(year: int) -> str:
+def masters_sql(year: int, fx: str) -> str:
     """挑 2 客户、1 供应商、2 部门、结算方式、外币名、本/外币银行与应收/应付科目、收入科目。"""
     y = int(year)
-    fx_cur = f"(SELECT TOP 1 cexch_name FROM foreigncurrency WHERE ISNULL(iotherused,0)=0 AND cexch_name<>{_HOME} ORDER BY cexch_name)"
+    fx_cur = literal(fx)
     plain = "AND ISNULL(bperson,0)=0 AND ISNULL(bdept,0)=0 AND ISNULL(bitem,0)=0 AND ISNULL(cass_item,N'')=N''"
     return (
         "SET NOCOUNT ON;\nSELECT N'ROW:' + "
@@ -34,18 +36,19 @@ def masters_sql(year: int) -> str:
         "ISNULL((SELECT TOP 1 cSSCode FROM SettleStyle ORDER BY cSSCode),N'') + N'|' + "
         f"ISNULL({fx_cur},N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND (ISNULL(bbank,0)=1 OR ISNULL(bcash,0)=1) "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') + N'|' + "
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND (ISNULL(bbank,0)=1 OR ISNULL(bcash,0)=1) "
         f"AND ISNULL(cexch_name,N'')={fx_cur} {plain} ORDER BY ccode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND ISNULL(bcus,0)=1 "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} ORDER BY ccode),N'') + N'|' + "
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} ORDER BY ccode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND ISNULL(bcus,0)=1 "
         f"AND ISNULL(cexch_name,N'')={fx_cur} {plain} ORDER BY ccode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND ISNULL(bsup,0)=1 "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} ORDER BY ccode),N'') + N'|' + "
-        f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND ccode LIKE N'6%' "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') + N'|' + "
-        f"ISNULL({_HOME},N'人民币') AS v;\n"
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} ORDER BY ccode),N'') + N'|' + "
+        f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND {subjects.PROFIT_LOSS.filter('code')} "
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 "
+        f"ORDER BY {subjects.PROFIT_LOSS.order('code')}),N'') + N'|' + "
+        f"ISNULL({HOME_SQL},N'') AS v;\n"
     )
 
 
@@ -193,7 +196,7 @@ def pick_multiline_inv_sql(today: str) -> str:
         "FROM o INNER JOIN SaleBillVouch h ON h.cVouchType=o.t AND h.cSBVCode=o.c AND h.cCusCode=o.dw "
         "INNER JOIN Ar_Detail d1 ON d1.Auto_ID=o.a1 INNER JOIN Ar_Detail d2 ON d2.Auto_ID=o.a2 "
         "WHERE LTRIM(RTRIM(ISNULL(h.cVerifier,N'')))<>N'' AND ISNULL(h.iswfcontrolled,0)=0 "
-        f"AND ISNULL(h.cexch_name,N'') IN (N'',{_HOME}) AND ISNULL(h.iExchRate,1)=1 "
+        f"AND ISNULL(h.cexch_name,N'') IN (N'',{HOME_SQL}) AND ISNULL(h.iExchRate,1)=1 "
         f"AND h.dDate<=CAST(CONVERT(date, N'{day}', 23) AS datetime) ORDER BY h.SBVID DESC;\n"
     )
 
@@ -218,7 +221,7 @@ def pick_uniform_sale_inv_sql(today: str) -> str:
         "SELECT TOP 1 N'ROW:' + CONVERT(varchar(20), h.SBVID) + N'|' + RTRIM(h.cCusCode) + N'|' + o.dmax AS v "
         "FROM o INNER JOIN SaleBillVouch h ON h.cVouchType=o.t AND h.cSBVCode=o.c AND h.cCusCode=o.dw "
         "WHERE LTRIM(RTRIM(ISNULL(h.cVerifier,N'')))<>N'' AND ISNULL(h.iswfcontrolled,0)=0 "
-        f"AND ISNULL(h.cexch_name,N'') IN (N'',{_HOME}) AND ISNULL(h.iExchRate,1)=1 "
+        f"AND ISNULL(h.cexch_name,N'') IN (N'',{HOME_SQL}) AND ISNULL(h.iExchRate,1)=1 "
         f"AND h.dDate<=CAST(CONVERT(date, N'{day}', 23) AS datetime) ORDER BY h.SBVID DESC;\n"
     )
 

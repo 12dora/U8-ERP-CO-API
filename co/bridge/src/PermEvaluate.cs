@@ -15,7 +15,7 @@ namespace U8Co
         internal const string SubjectField = "subject";
         internal static readonly string[] Spec = new string[] { Path, SubjectField };
 
-        const string UserSql = "SELECT TOP 1 CONVERT(varchar(10), ISNULL(u.nState, 0)) AS s FROM UFSYSTEM..UA_User u"
+        internal const string UserSql = "SELECT TOP 1 CONVERT(varchar(10), ISNULL(u.nState, 0)) AS s FROM UFSYSTEM..UA_User u"
             + " WHERE u.cUser_Id=?";
 
         // 登录前和处理函数里各调一次，纯校验。规则同请求的 operator：1 到 20 个字符，不含空白、单引号、分号。

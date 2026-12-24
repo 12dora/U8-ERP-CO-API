@@ -145,7 +145,7 @@ namespace U8Co
         }
 
         // 写锁键（DocLocks）：记账一把全局键 "gl:post"（GL_mpostcond1、GL_Acc_Temp* 各年度共用，U8 回写 ibook 的 UPDATE
-        // 也不分年度），再加每张凭证的 "gl:<年>:<期>:<类别>:<号>"，与同一张凭证的审核、签字等串行。
+        // 也不分年度），再加每张凭证的键（GlLocks.Voucher），与同一张凭证的审核、签字等串行。
         // 登录前已校验过形状；这里不抛异常，取不到的项跳过。
         public static string[] LockKeys(Dictionary<string, object> body, string loginYear)
         {
@@ -153,7 +153,6 @@ namespace U8Co
             keys.Add("gl:post");
             object fiscal = Requests.Field(body, "fiscal_year");
             string year = fiscal == null ? loginYear : Requests.KeyPart(fiscal);
-            string period = Requests.KeyPart(Requests.Field(body, "period"));
             object[] list = Requests.Field(body, "vouchers") as object[];
             if (list == null)
             {
@@ -166,8 +165,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                string key = "gl:" + year + ":" + period + ":" + Requests.KeyPart(Requests.Field(map, "sign"))
-                    + ":" + Requests.KeyPart(Requests.Field(map, "no"));
+                string key = GlLocks.Voucher(year, Requests.Field(body, "period"), Requests.Field(map, "sign"), Requests.Field(map, "no"));
                 if (!keys.Contains(key))
                 {
                     keys.Add(key);

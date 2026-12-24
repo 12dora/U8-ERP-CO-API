@@ -19,6 +19,7 @@ from co.e2e.casespec.assertutil import first_cell, sql_cells
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.sqlexec import run_guarded
+from co.e2e import testdata
 
 _NAME = "archive-person-operator"
 _OP = "person_operator"
@@ -73,9 +74,16 @@ def _reply(payload: dict, state: _State, linked: bool) -> str:
     return ""
 
 
+def _free_persons() -> str:
+    # 测试数据配了在职状态编码就用它，和造数、人员档案用例一致。
+    if testdata.first_missing(("archives.person.employ_state",)):
+        return free_persons_sql()
+    return free_persons_sql(testdata.value("archives.person.employ_state"))
+
+
 def _pick(env: Env, spec: CaseSpec, state: _State) -> str:
     """挑两个自由人员和一个自由操作员；挑不到返回 SKIP 说明。"""
-    persons = [safe_person(item) for item in sql_cells(run_guarded(env, free_persons_sql(), spec.name))]
+    persons = [safe_person(item) for item in sql_cells(run_guarded(env, _free_persons(), spec.name))]
     if len(persons) < 2:
         return "SKIP:账套里没有两个在职且没有对应操作员的人员"
     state.person, state.other = persons

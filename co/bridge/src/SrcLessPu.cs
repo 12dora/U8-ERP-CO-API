@@ -39,9 +39,10 @@ namespace U8Co
             job.Dept = CoRows.Col(job.Po, "cDepCode");
             job.Date = Or(MfgReq.Text(head, "ddate"), ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
             job.Lines = new List<ArrLine>();
+            CurrencyCalc fx = CurrencyCalc.Of(ctx.Conn, ctx.HomeCurrency, 1m);
             for (int i = 0; i < lines.Length; i++)
             {
-                job.Lines.Add(FreeLine(ctx.Conn, lines[i] as Dictionary<string, object>, job.Red ? -1m : 1m, title));
+                job.Lines.Add(FreeLine(ctx.Conn, lines[i] as Dictionary<string, object>, job.Red ? -1m : 1m, title, fx));
             }
             return SaveFree(job);
         }
@@ -80,7 +81,8 @@ namespace U8Co
         }
 
         // sign：蓝字 1，红字 −1；Qty 和金额带符号（单价仍为正），后面的 DOM 直接写。
-        static ArrLine FreeLine(object conn, Dictionary<string, object> raw, decimal sign, string title)
+        static ArrLine FreeLine(object conn, Dictionary<string, object> raw, decimal sign, string title,
+            CurrencyCalc fx)
         {
             string inv = MfgReq.Text(raw, "cinvcode");
             Dictionary<string, object> src = Rows.One(conn, FreeInvSql, new object[] { inv });
@@ -96,7 +98,7 @@ namespace U8Co
             line.Qty = sign * SrcLessReq.Qty(raw);
             line.Src = src;
             FreeUnits(line, title);
-            line.Amt = StockGen.PoAmounts(FreePrice(raw, src), line.Qty, 1m, "");
+            line.Amt = StockGen.PoAmounts(FreePrice(raw, src), line.Qty, fx, "");
             line.Src["FreeWh"] = MfgReq.Text(raw, "cwhcode");
             return line;
         }
@@ -202,6 +204,7 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
+                Put(dom, row, schema, "ivtid", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
                 if (job.Red)
                 {
                     PutPairs(dom, row, schema, RedHead);
@@ -292,7 +295,7 @@ namespace U8Co
         // 单号与采购退货单共用卡片 26 的编号，按单号取行不分红蓝。
         static void RequireShape(object conn, ArrJob job)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, FreeShapeSql, new object[] { job.Code }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, FreeShapeSql, new object[] { job.Code });
             if (rows == null || rows.Count != job.Lines.Count)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 保存的明细行数与请求不符");

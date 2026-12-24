@@ -4,7 +4,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // --selftest 的退货申请单 sale_return_apply 部分：种类登记（K12 起可写）、写入的登录前校验与预演模式、列表列与 SQL 占位符、查找（存货、表头自定义项）、
+    // --selftest 的退货申请单 sale_return_apply 部分：种类登记（可写）、写入的登录前校验与预演模式、列表列与 SQL 占位符、查找（存货、表头自定义项）、
     // 读线程池、权限规则、模板卡片与单据追溯的节点和边。不连库。
     internal static class ReturnsApplySelfTest
     {
@@ -22,7 +22,7 @@ namespace U8Co
             Expect("ra kind", k != null);
             Expect("ra kind cols", All(k.HeadTable == "SA_ReturnsApplyMain", k.IdColumn == "ID", k.CodeColumn == "cCode",
                 k.BodyTable == "SA_ReturnsApplyDetail", k.BodyFk == "ID", k.LineIdColumn == "AutoID", k.Family == "sa"));
-            // K12：新增、修改、删除、审核走销售 CO（VT 34、卡片 SA31）；不开关闭，也不是生单的目标。
+            // 新增、修改、删除、审核走销售 CO（VT 34、卡片 SA31）；不开关闭，也不是生单的目标。
             Expect("ra writable", All(k.Creatable, k.Updatable, k.Deletable, k.Verifiable, !k.Closable, !k.Workflow,
                 k.Sources.Length == 0, k.SubId == "SA", k.SaVt == 34, k.SaCard == "SA31", k.VerifyDateColumn == "dverifydate"));
             VoucherKind ret = Kinds.Find("sale_return");

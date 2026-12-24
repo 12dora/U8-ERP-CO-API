@@ -65,7 +65,7 @@ namespace U8Co
                 }
                 after.Extra = QmEditLoad.Extra(conn, "QMREJECTVOUCHER", e.Id);
                 after.State = QmSql.One(conn, QmRejOps.DocSql, e.Id, e.Spec.VouchType);
-                after.Lines = QmSql.Many(conn, QmRejEditLoad.LinesSql, 500, e.Id);
+                after.Lines = LineCap.QueryLines(conn, QmRejEditLoad.LinesSql, new object[] { e.Id });
                 after.Flag = QmRejSrc.Flag(conn, e.Job.Ask.CheckId, e.MergeId);
                 after.Down = QmRejOps.Downstream(conn, e.Id, e.Code);
                 return after;

@@ -12,6 +12,7 @@ arrival-close-lines：两行采购订单 → 审核 → 参照两行生成到货
 
 from __future__ import annotations
 
+from co.e2e.account_values import home_currency, tax_rate
 from co.e2e.casespec import arrival_close_sql as q
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
@@ -138,10 +139,10 @@ def _two(run: _Run, query: str, what: str) -> tuple[int, int]:
 
 
 def _order2(run: _Run, seed: _Seed) -> tuple[int, int, int]:
-    """两行本币普通采购订单（各 1 个，无税单价 1、税率 13）→ 审核；返回（订单 id, 第一行 ID, 第二行 ID）。"""
+    """两行本币普通采购订单（各 1 个，无税单价 1、账套缺省税率）→ 审核；返回（订单 id, 第一行 ID, 第二行 ID）。"""
     head = {"cVenCode": seed.ven, "cDepCode": seed.dep, "cPTCode": seed.ptype, "cBusType": "普通采购",
-            "cexch_name": "人民币", "nflat": 1, "iTaxRate": 13, "dPODate": run.env.today, "cMemo": _MEMO}
-    line = {"cInvCode": seed.inv, "iQuantity": 1, "iUnitPrice": 1, "iPerTaxRate": 13}
+            "cexch_name": home_currency(run.env.bag), "nflat": 1, "iTaxRate": tax_rate(run.env.bag), "dPODate": run.env.today, "cMemo": _MEMO}
+    line = {"cInvCode": seed.inv, "iQuantity": 1, "iUnitPrice": 1, "iPerTaxRate": tax_rate(run.env.bag)}
     body = {"type": "purchase_order", "head": head, "lines": [line, dict(line)]}
     po = _made_verified(run, _CREATE, body, "新建两行采购订单")
     return (po, *_two(run, q.po_lines_sql(po), "采购订单行"))

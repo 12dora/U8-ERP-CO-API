@@ -140,7 +140,6 @@ def test_mixed_merge_and_extended_fields() -> None:
     )
     assert ok.status_code == 200, ok.text
     for extra in (
-        {"income_accounts": {"101": "600101"}},
         {"line_digests": {"101": "按行摘要"}},
         {"merge_options": {"unite_digest": True}},
     ):

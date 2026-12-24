@@ -239,7 +239,7 @@ namespace U8Co
         static RedMoves RedDeleteBase(object conn, int id)
         {
             RedMoves moves = new RedMoves();
-            List<Dictionary<string, object>> lines = Rows.Query(conn, RInvDelLinesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, RInvDelLinesSql, new object[] { id });
             for (int i = 0; i < lines.Count; i++)
             {
                 decimal qty = PuInv.Num(CoRows.Col(lines[i], "qty"));

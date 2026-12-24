@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 改单号（CodeKeep）的 SQL、DOM 写入和提交前回读。SQL 按类型写全表名、列名，调用方的值只进 ADO 参数。
+    // 改单号（CodeKeep）的 SQL、DOM 写入和提交前回读。SQL 按类型写全表名、列名，调用方的值只进 ADO 参数（销售发票的在 CodeKeepInvoice）。
     internal static partial class CodeKeep
     {
         // 各类型的 SQL（表名、列名写全，不拼接），按下标取：现在的单号和表头条码、别的单据占用、加锁查占用、表体条码。
@@ -42,21 +42,33 @@ namespace U8Co
 
         internal static string Sql(CodeKeepAsk ask, int which)
         {
-            return (ask.Kind.Name == "sale_out" ? SaleOutSql : DispatchSql)[which];
+            switch (ask.Kind.Name)
+            {
+                case "sale_out":
+                    return SaleOutSql[which];
+                case InvoiceName:
+                    return InvoiceSql[which];
+            }
+            return DispatchSql[which];
+        }
+
+        // 逐行读本单的全部明细，不设行数上限（漏读的行会留着原单号的条码）。
+        static void EachLine(object conn, CodeKeepAsk ask, int which, Action<Dictionary<string, object>> each)
+        {
+            Rows.Each(conn, Sql(ask, which), new object[] { ask.Id }, 45, each);
         }
 
         static void ReadLineBars(object conn, CodeKeepAsk ask)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, Sql(ask, LineBarSql), new object[] { ask.Id }, 1000);
-            for (int i = 0; rows != null && i < rows.Count; i++)
+            EachLine(conn, ask, LineBarSql, delegate(Dictionary<string, object> row)
             {
-                string bar = Swap(CoRows.Col(rows[i], "bar"), ask.Old, ask.Code);
-                string key = Key(CoRows.Col(rows[i], "k"));
+                string bar = Swap(CoRows.Col(row, "bar"), ask.Old, ask.Code);
+                string key = Key(CoRows.Col(row, "k"));
                 if (bar != null && key.Length > 0)
                 {
                     ask.LineBars[key] = bar;
                 }
-            }
+            });
         }
 
         // 行主键统一成整数文本（DOM 里可能是 "123" 或 "123.0"）。
@@ -188,6 +200,8 @@ namespace U8Co
                 Fail(item, "改单号 表头条码 " + bar + " 应为 " + ask.HeadBar, "U8 改单号后条码与单号不一致");
             }
             VerifyLines(conn, item, ask);
+            ReadInvoice(ask, now);
+            RefuseInvoice(conn, ask, false);
             RefuseTaken(conn, ask, TakenSql);
             VerifyKept(conn, item, ask);
         }
@@ -195,18 +209,17 @@ namespace U8Co
         // 每一行（含本次新增的行）的条码都不能再有原单号那一段；改了条码的行等于预期。
         static void VerifyLines(object conn, WorkItem item, CodeKeepAsk ask)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, Sql(ask, LineBarSql), new object[] { ask.Id }, 1000);
-            for (int i = 0; rows != null && i < rows.Count; i++)
+            EachLine(conn, ask, LineBarSql, delegate(Dictionary<string, object> row)
             {
-                string key = Key(CoRows.Col(rows[i], "k"));
+                string key = Key(CoRows.Col(row, "k"));
                 string want;
-                string got = CoRows.Col(rows[i], "bar");
+                string got = CoRows.Col(row, "bar");
                 bool listed = ask.LineBars.TryGetValue(key, out want);
                 if ((listed && !string.Equals(got, want, StringComparison.Ordinal)) || Swap(got, ask.Old, ask.Code) != null)
                 {
                     Fail(item, "改单号 行" + key + " 条码 " + got + " 应为 " + (want ?? "不含原单号"), "U8 改单号后条码与单号不一致");
                 }
-            }
+            });
         }
 
         static void Fail(WorkItem item, string note, string message)

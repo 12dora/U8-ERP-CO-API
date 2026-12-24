@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
 
 
@@ -46,7 +48,7 @@ JOIN dbo.DispatchLists AS d ON d.DLID = h.DLID
 JOIN dbo.Inventory AS i ON i.cInvCode = d.cInvCode
 JOIN dbo.Warehouse AS w ON w.cWhCode = d.cWhCode
 WHERE h.cVouchType = N'05' AND ISNULL(h.bReturnFlag, 0) = 0 AND h.cBusType = N'普通销售'
-  AND ISNULL(h.cexch_name, N'人民币') = N'人民币' AND ISNULL(w.bWhPos, 0) = 0
+  AND ISNULL(h.cexch_name, {HOME_SQL}) = {HOME_SQL} AND ISNULL(w.bWhPos, 0) = 0
   AND {_PLAIN_INV} AND {stocked}
   AND {_code("h.cCusCode")} AND {_code("h.cSTCode")} AND {_code("d.cWhCode")} AND {_code("d.cInvCode")}
 ORDER BY h.DLID DESC, d.iDLsID;
@@ -74,7 +76,7 @@ CROSS APPLY (
   SELECT TOP (1) t.cPTCode FROM dbo.PurchaseType AS t WHERE {_code("t.cPTCode")}
   ORDER BY ISNULL(t.bDefault, 0) DESC, t.cPTCode
 ) AS pt
-WHERE h.cBusType = N'普通采购' AND ISNULL(h.iBillType, 0) = 0 AND ISNULL(n.cVenExch_name, N'人民币') = N'人民币'
+WHERE h.cBusType = N'普通采购' AND ISNULL(h.iBillType, 0) = 0 AND ISNULL(n.cVenExch_name, {HOME_SQL}) = {HOME_SQL}
   AND ISNULL(i.bPurchase, 0) = 1 AND ISNULL(i.bPropertyCheck, 0) = 0 AND ISNULL(i.iGroupType, 0) <> 2
   AND {_code("h.cVenCode")} AND {_code("d.cInvCode")}
   AND LTRIM(RTRIM(ISNULL(d.cWhCode, N''))) {_SAFE}

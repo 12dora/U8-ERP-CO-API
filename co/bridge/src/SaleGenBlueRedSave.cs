@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 红冲蓝字销售发票的 DOM 与保存（K11）。
+    // 红冲蓝字销售发票的 DOM 与保存。
     // DOM：VT 1 / 3 的 CO 上 GetNegaVouchData(26|27, 头, 体, 蓝字 SBVID, err, true)，by-ref {0,1,2,3,4,5}；返回 false 或
     // 没有表头 409。表体按 autoid（= 蓝字行 AutoID）只留请求的行、顺序照 U8；随后同红字发票参照退货单：清主键、时间戳、
     // 审核与累计列，表头 sbvid=""、breturnflag=1、editprop=A；每行 iquantity=−qty、金额按比例、单行 BodyCheck、iSBVID=蓝字行、
@@ -232,7 +232,7 @@ namespace U8Co
         // 加锁重读蓝字行后再核一次剩余（计划时的剩余可能已被并发红冲用掉）。
         static void RefuseBlueRoom(BlueJob job)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(job.Ctx.Conn, BlueLineLockSql, new object[] { job.BlueId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(job.Ctx.Conn, BlueLineLockSql, new object[] { job.BlueId });
             Dictionary<int, decimal> left = new Dictionary<int, decimal>();
             for (int i = 0; i < rows.Count; i++)
             {
@@ -250,7 +250,7 @@ namespace U8Co
 
         static void RequireBlueRedSaved(object conn, BlueJob job, string before)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, BlueNewSql, new object[] { job.Code, job.Want.Vouch }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, BlueNewSql, new object[] { job.Code, job.Want.Vouch });
             Dictionary<int, decimal> got = new Dictionary<int, decimal>();
             decimal total = 0m;
             int pos = 0;

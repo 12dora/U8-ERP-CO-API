@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // K12 退货申请单（VT 34、卡片 SA31）写入的事务。VoucherCO_SA 对这张卡片的 Save、Delete、VerifyVouch 转给 .NET 的
+    // 退货申请单（VT 34、卡片 SA31）写入的事务。VoucherCO_SA 对这张卡片的 Save、Delete、VerifyVouch 转给 .NET 的
     // SaVoucherService.clsSaVoucherService（SaveVoucher / DeleteVoucher / VerifyVoucher / unVerifyVoucher），它在传入的
     // ADO 连接上自己 BeginTrans / Commit，不看 bManualTrans（实测：桥包 CoTrans 时 Save 报
     // 「SaveVoucher:无法在此会话中启动更多的事务。」）。所以 VT 34 的写都不包 CoTrans，按自行提交的组件处理：

@@ -20,6 +20,7 @@ namespace U8Co
     // 每个请求行恰有一条发票行且数量相同（6 位小数，同 QtyText），否则 409 u8_rejected 回滚；
     // 请求行给了价税合计 isum 时，同一次查询里的 iSum 与请求相差超过 0.005 也 409 u8_rejected 回滚；
     // 再把这些列写进 SaleBillVouchs_extradefine（有行 UPDATE、没有行 INSERT）并逐项回读。
+    // 请求给了汇率 iexchrate 时另核对各行本币列（SaleInvRate），表头 iExchRate 回读；
     // 表头扩展自定义项 chdefineN 写进 SaleBillVouch_extradefine（按 SBVID），同样回读。
     // 扩展自定义项从不进 DOM（DomOnly 在 FillInvLine 之前去掉）。
     // 发货单参照销售订单生单的表体扩展自定义项 cbdefineN（DispatchLists_extradefine）同一套：按 iSOsID 找本次保存的发货单行
@@ -123,7 +124,7 @@ namespace U8Co
         void AssignBySource(object conn, WorkItem item)
         {
             string[] m = Kind == Invoice ? InvoiceMatch : DispatchMatch;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, m[0], new object[] { HeadId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, m[0], new object[] { HeadId });
             Dictionary<int, int> autoBySrc = new Dictionary<int, int>();
             string problem = Match(rows, m, InvLines, autoBySrc);
             if (problem.Length > 0)
@@ -136,6 +137,10 @@ namespace U8Co
             {
                 CoRows.Note(item, "价税合计核对：" + sums);
                 throw new BridgeException(409, "u8_rejected", "保存后价税合计与请求不一致");
+            }
+            if (InvRate > 0m)
+            {
+                SaleInvRate.Check(conn, item, HeadId, InvRate);
             }
             for (int i = 0; i < Items.Count; i++)
             {

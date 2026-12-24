@@ -8,10 +8,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from decimal import Decimal
 
+from co.e2e import subjects
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.flow_pick_sql import plain_agreement_or_none
 from co.e2e.casespec.stock_plus_sql import safe_lot
 from co.e2e.casespec.arap_proc_sql import (
-    _HOME,
     _amount,
     _count,
     _day,
@@ -67,7 +68,7 @@ WHERE h.cVouchType = N'05'
   AND ISNULL(x.iQuantity, 0) > 0
   AND n.q - n.r >= 1
   AND (CASE WHEN n.s - (n.q - n.w) > 0 THEN n.q - n.w ELSE n.s END) - n.y >= 1
-  AND ISNULL(h.cexch_name, {_HOME}) = {_HOME} AND ISNULL(h.iExchRate, 1) = 1
+  AND ISNULL(h.cexch_name, {HOME_SQL}) = {HOME_SQL} AND ISNULL(h.iExchRate, 1) = 1
   AND {plain_agreement_or_none("h")}
   AND EXISTS (
   {blue}
@@ -192,7 +193,7 @@ SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(o.dw)) + N'|' + o.cur + N'|' + CONVERT(varc
 FROM (
   SELECT d.cDwCode AS dw, d.cexch_name AS cur, MAX(d.iExchRate) AS rate
   FROM dbo.{s['detail']} AS d
-  WHERE d.cFlag = N'{side}' AND d.cProcStyle = d.cVouchType AND d.cexch_name <> {_HOME} AND ISNULL(d.iExchRate, 0) > 0
+  WHERE d.cFlag = N'{side}' AND d.cProcStyle = d.cVouchType AND d.cexch_name <> {HOME_SQL} AND ISNULL(d.iExchRate, 0) > 0
     AND (d.cVouchType IN ({s['types']}) OR d.cVouchType LIKE N'{s['bill']}') AND d.dVouchDate <= '{text}'
   GROUP BY d.cDwCode, d.cexch_name
 ) AS o
@@ -256,13 +257,14 @@ def fx_rows_sql(side: str, nos: Sequence[str]) -> str:
 
 
 def pl_code_sql(day: str) -> str:
-    """一行：会计年度里 6603 开头、不带辅助核算的末级科目（名称含「汇兑」的优先）；没有时为空。"""
+    """一行：会计年度里不带辅助核算的损益类末级科目（subjects.FINANCE_EXPENSE 的顺序）；没有时为空。"""
     _text, year, _month = _day(day)
     inner = (
         f"SELECT TOP (1) LTRIM(RTRIM(c.ccode)) FROM dbo.code AS c WHERE c.iyear = {year} AND c.bend = 1"
-        " AND c.ccode LIKE N'6603%' AND ISNULL(c.bcus, 0) = 0 AND ISNULL(c.bsup, 0) = 0 AND ISNULL(c.bperson, 0) = 0"
+        f" AND {subjects.FINANCE_EXPENSE.filter('c')}"
+        " AND ISNULL(c.bcus, 0) = 0 AND ISNULL(c.bsup, 0) = 0 AND ISNULL(c.bperson, 0) = 0"
         " AND ISNULL(c.bdept, 0) = 0 AND ISNULL(c.bitem, 0) = 0"
-        " ORDER BY CASE WHEN c.ccode_name LIKE N'%汇兑%' THEN 0 ELSE 1 END, c.ccode"
+        f" ORDER BY {subjects.FINANCE_EXPENSE.order('c')}"
     )
     return _row(f"ISNULL(({inner}), N'')")
 
@@ -279,8 +281,8 @@ def arap_proc_more_samples() -> list[tuple[str, str]]:
         ("apx-ret-line", ret_line_sql(100)),
         ("apx-fx-pick-ar", fx_pick_sql("AR", day)),
         ("apx-fx-pick-ap", fx_pick_sql("AP", day)),
-        ("apx-fx-snap-ar", fx_snap_sql("AR", "C0001", "美元")),
-        ("apx-fx-snap-ap", fx_snap_sql("AP", "S0001", "美元")),
+        ("apx-fx-snap-ar", fx_snap_sql("AR", "C0001", "外币")),
+        ("apx-fx-snap-ap", fx_snap_sql("AP", "S0001", "外币")),
         ("apx-fx-rows", fx_rows_sql("AR", ("SYRAR0000000001",))),
         ("apx-pl-code", pl_code_sql(day)),
     ]

@@ -90,6 +90,12 @@ namespace U8Co
             InvHead want = Want(head);
             bool multi = ctx.Item != null && ctx.Item.GenSources != null;
             ShipLine[] plan = PlanInvoices(ctx.Conn, ctx.Item, sources, want, multi);
+            object rate = RawKey(head, SaleInvRate.Key);
+            if (rate != null)
+            {
+                want.Rate = SaleInvRate.Of(rate, want.Currency, ctx.HomeCurrency);
+                CurrencyCalc.RequireMultiply(ctx.Conn, want.Currency);
+            }
             return BuildInvoice(ctx, kind, sources, head, want, plan);
         }
 
@@ -351,7 +357,7 @@ namespace U8Co
         static Dictionary<int, Dictionary<string, object>> IndexBy(object conn, string sql, int sourceId, string column)
         {
             Dictionary<int, Dictionary<string, object>> body = new Dictionary<int, Dictionary<string, object>>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { sourceId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { sourceId });
             for (int i = 0; i < rows.Count; i++)
             {
                 int lineId = CoRows.AsId(CoRows.Col(rows[i], column));

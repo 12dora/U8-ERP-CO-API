@@ -26,7 +26,7 @@ namespace U8Co
             WorkItem item = ctx.Item;
             if (path == V + "generate" && item.Type != null && item.Type.Name == "sale_order" && SaleQuoteRead.Is(item.Source))
             {
-                PermCheck.Require(ctx, "SA03010124", "销售订单参照报价单");
+                PermCheck.Require(ctx, PermRegistry.DocGenKey("sale_order", SaleQuoteRead.KindName));
                 ApiResult made = SaleGen.OrderFromQuote(ctx, item.Type, item.Id,
                     item.Head ?? new Dictionary<string, object>(), item.Lines);
                 return PuAppRoutes.StampNewId(ctx, made);
@@ -42,18 +42,18 @@ namespace U8Co
         {
             if (path == V + "create")
             {
-                PermCheck.Require(ctx, "SA03000102", "销售报价单录入");
+                PermCheck.Require(ctx, PermRegistry.DocKey(SaleQuoteRead.KindName, "create"));
                 return PuAppRoutes.StampNewId(ctx, SaleQuoteCo.Create(ctx, item.Type, item.Head, item.Lines));
             }
             if (path == V + "update")
             {
-                PermCheck.Require(ctx, "SA03000102", "销售报价单修改");
+                PermCheck.Require(ctx, PermRegistry.DocKey(SaleQuoteRead.KindName, "update"));
                 return SaleQuoteCo.Update(ctx, item.Type, item.Id,
                     item.Head ?? new Dictionary<string, object>(), item.Lines ?? new object[0]);
             }
             if (path == V + "delete")
             {
-                PermCheck.Require(ctx, "SA03000108", "销售报价单删除");
+                PermCheck.Require(ctx, PermRegistry.DocKey(SaleQuoteRead.KindName, "delete"));
                 return SaleQuoteCo.Delete(ctx, item.Type, item.Id);
             }
             if (path == V + "verify")
@@ -111,7 +111,7 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "action 必须是 verify 或 unverify");
             }
             bool on = action == "verify";
-            PermCheck.Require(ctx, on ? "SA03000103" : "SA03000111", on ? "销售报价单审核" : "销售报价单弃审");
+            PermCheck.Require(ctx, PermRegistry.DocKey(SaleQuoteRead.KindName, action));
             GateVerify(ctx.Conn, State(ctx.Conn, kind, id), id, on);
             RunVerify(ctx, id, on);
             return Verified(ctx, kind, id, action);

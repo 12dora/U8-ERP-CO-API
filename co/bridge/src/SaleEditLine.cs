@@ -179,6 +179,8 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "不能删除全部明细");
             }
+            // before 传 0：订单保存后整单读回（SaleParity），修改后超过上限的一律在保存前拒绝。
+            LineCap.RequireMerged(existing - deletes + adds, 0, LineCap.Max);
             return ops;
         }
 

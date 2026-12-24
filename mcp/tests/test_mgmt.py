@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from u8co_mcp import mgmt
-from u8co_mcp.config import ConfigError, parse_config
+from u8co_mcp.config import MAX_ACCOUNTS, ConfigError, parse_config
 
 from tests.support import BASE, TOKEN_ENV, config_dict, make_app
 
@@ -40,7 +40,7 @@ class MgmtCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         self.passwords = {}
-        for acc in (f"{800 + i}" for i in range(1, 10)):
+        for acc in (f"{800 + i}" for i in range(1, MAX_ACCOUNTS + 2)):
             path = self.dir / f"pw-{acc}"
             path.write_text(f"pass-{acc}-secret\n", encoding="utf-8")
             os.chmod(path, 0o600)
@@ -83,7 +83,7 @@ class ConfigTests(MgmtCase):
         self.assertEqual(parse_config(config_dict(mgmt=self.section(scope="u8co.mgmt"))).mgmt.scope, "u8co.mgmt")
 
     def test_invalid_sections(self):
-        self.assertBad({"accounts": []}, "1 到 12")
+        self.assertBad({"accounts": []}, f"1 到 {MAX_ACCOUNTS}")
         self.assertBad(self.section(extra=1), "未知的键")
         self.assertBad(self.section(enabled="yes"), "enabled")
         self.assertBad(self.section(claim="bad claim"), "声明名")
@@ -166,7 +166,7 @@ class SchemaTests(MgmtCase):
             self.assertEqual(schema["required"], ["fiscal_year", "period_to"])
             self.assertFalse(schema["additionalProperties"])
             self.assertEqual(schema["properties"]["accounts"]["items"]["enum"], ["801", "802"])
-            self.assertEqual(schema["properties"]["accounts"]["maxItems"], mgmt.MAX_LOGINS)
+            self.assertEqual(schema["properties"]["accounts"]["maxItems"], MAX_ACCOUNTS)
             self.assertTrue(tool["annotations"]["readOnlyHint"])
             self.assertTrue(tool["description"].startswith("经营管理"))
         pnl_props = self.tool(app, "u8_mgmt_pnl")["inputSchema"]["properties"]
@@ -234,11 +234,9 @@ class CallTests(MgmtCase):
         self.assertEqual((body["side"], body["as_of"], body["buckets"]), ("ap", "2026-05-31", [30, 90]))
 
     def test_bad_arguments(self):
-        nine = tuple(f"{800 + i}" for i in range(1, mgmt.MAX_LOGINS + 2))
-        app, send = self.app(accs=nine)
+        app, send = self.app()
         cases = [
             ("u8_mgmt_pnl", {"fiscal_year": 2026, "period_from": 4, "period_to": 3}, "period_from"),
-            ("u8_mgmt_pnl", {"fiscal_year": 2026, "period_to": 3}, "accounts"),
             ("u8_mgmt_pnl", {"accounts": ["801", "801"], "fiscal_year": 2026, "period_to": 3}, "accounts"),
             (
                 "u8_mgmt_arap",
@@ -263,18 +261,16 @@ class CallTests(MgmtCase):
             self.assertEqual(error["code"], "bad_arguments", args)
         self.assertEqual(send.calls, [])
 
-    def test_eight_accounts_ok_nine_rejected(self):
-        eight = tuple(f"{800 + i}" for i in range(1, mgmt.MAX_LOGINS + 1))
-        app, send = self.app(accs=eight)
+    def test_account_limit_is_shared_by_config_and_tools(self):
+        most = tuple(f"{800 + i}" for i in range(1, MAX_ACCOUNTS + 1))
+        app, send = self.app(accs=most)
         send.add("POST", "/v1/co/mgmt/pnl")
         result = self.call(app, "u8_mgmt_pnl", {"fiscal_year": 2026, "period_to": 3})
         self.assertFalse(result["isError"], result)
-        self.assertEqual(len(send.calls[-1].body()["logins"]), mgmt.MAX_LOGINS)
-        nine = eight + (f"{800 + mgmt.MAX_LOGINS + 1}",)
-        app, send = self.app(accs=nine)
-        error = self.call(app, "u8_mgmt_pnl", {"fiscal_year": 2026, "period_to": 3})["structuredContent"]["error"]
-        self.assertEqual((error["code"], error.get("field")), ("bad_arguments", "accounts"))
-        self.assertEqual(send.calls, [])
+        self.assertEqual(len(send.calls[-1].body()["logins"]), MAX_ACCOUNTS)
+        over = (*most, f"{800 + MAX_ACCOUNTS + 1}")
+        with self.assertRaises(ConfigError):
+            parse_config(config_dict(mgmt=self.section(accs=over)))
 
     def test_password_scrubbed_from_api_errors(self):
         app, send = self.app()

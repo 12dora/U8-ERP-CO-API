@@ -21,6 +21,11 @@
   "resolve": {
     "ambiguous_q": "有限公司"
   },
+  "readonly_exceptions": {
+    "account": "803",
+    "year": "2026",
+    "caller": "app-a"
+  },
   "archives": {
     "customer": {
       "codes": ["C199901", "C199902", "C199903"],

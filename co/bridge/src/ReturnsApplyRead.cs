@@ -5,7 +5,7 @@ namespace U8Co
     // 退货申请单（销售管理，卡片 SA31，SA_ReturnsApplyMain / SA_ReturnsApplyDetail）：只读（vouchers/load、list、search），
     // 纯 SQL，读线程上跑。表头主键 ID、单号 cCode、日期 dDate；表体外键 ID、行主键 AutoID，数量为负数。
     // 表体 iDLsID 指原发货单行（DispatchLists.iDLsID）；下游退货单行的 irtnappid / crtnappcode 指申请单行和单号（已在测试账套核对）。
-    // K12 写入：销售 CO（VoucherCO_Sa，VoucherTypeSA 34 = ReturnsApplyVouch，卡片 SA31）新增（参照蓝字发货单行）、修改、删除、
+    // 写入：销售 CO（VoucherCO_Sa，VoucherTypeSA 34 = ReturnsApplyVouch，卡片 SA31）新增（参照蓝字发货单行）、修改、删除、
     // 审核、弃审，见 ReturnsApply*.cs、SaleGenApply.cs；退货单可参照已审核的退货申请单生成（SaleGenApplyRet.cs）。不开关闭。
     internal static class ReturnsApplyRead
     {

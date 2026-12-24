@@ -52,7 +52,7 @@ namespace U8Co
             }
             if (pins.Adds > 0)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, LineIdsSql, new object[] { id }, 5000);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LineIdsSql, new object[] { id });
                 for (int i = 0; i < rows.Count; i++)
                 {
                     pins.OldLines.Add(CoRows.AsId(CoRows.Col(rows[i], "iSOsID")));

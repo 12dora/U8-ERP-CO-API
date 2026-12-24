@@ -192,6 +192,18 @@ def test_bridge_compose_error_passes_step_path_and_rolled_back() -> None:
     assert rolled_504.hint is not None and "回滚" in rolled_504.hint
 
 
+def test_failed_preview_passes_the_number_warning() -> None:
+    body = {"ok": False, "code": "u8_rejected", "message": "U8 拒绝", "step": 1, "path": "vouchers/create", "rolled_back": True}
+    fake = FakeBridge()
+    fake.error = to_api_error(409, {**body, "warnings": ["number_may_skip", 7, "不是码"]}, bridge_path=COMPOSE_BRIDGE_PATH)
+    res = _client(fake).post(_URL, json=_req([_CREATE_SO]))
+    assert res.status_code == 409, res.text
+    assert res.json()["error"]["warnings"] == ["number_may_skip"]
+    for bad in (None, [], "number_may_skip", ["不是码"]):
+        assert to_api_error(409, {**body, "warnings": bad}, bridge_path=COMPOSE_BRIDGE_PATH).warnings is None
+    assert to_api_error(409, {**body, "warnings": ["number_may_skip"]}, bridge_path="/v1/vouchers/create").warnings is None
+
+
 def test_idempotency_get_preserves_compose_error_fields() -> None:
     class _IdemBridge(FakeBridge):
         def call(self, path: str, payload: dict) -> dict:

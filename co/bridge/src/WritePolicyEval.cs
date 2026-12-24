@@ -13,7 +13,7 @@ namespace U8Co
         public string Op;
         // U8 操作员编码（请求的 user）。
         public string Operator;
-        // 请求体的明细行数（新增、修改、生单）；没有明细为 0。
+        // 请求体的明细行数（新增、修改、生单、变更）；没有明细为 0。
         public int Lines;
         // 收付款类单据的金额（表头金额或表体金额合计）；其他类型为 null。
         public decimal? Amount;
@@ -21,6 +21,8 @@ namespace U8Co
         public bool AmountBad;
         public bool DryRun;
         public string Path;
+        // 只读例外判定的结果：请求的每个操作都由 open 写法的规则逐个写明（ReadOnlyGate.OpenedByName）。
+        public bool OpenedByName;
     }
 
     // 写入策略的判定（第 1 到 6 步，先失败的一步为准）。写预演（dry_run）同样判定。
@@ -30,7 +32,7 @@ namespace U8Co
         // 金额上限只对这些收付款类单据生效。
         public static readonly string[] AmountTypes = new string[] { "ar_receipt", "ap_payment", "ar_refund", "ap_refund" };
         // 行数上限只对这些操作生效。
-        static readonly string[] LineOps = new string[] { "create", "update", "generate" };
+        static readonly string[] LineOps = new string[] { "create", "update", "generate", VoucherChange.Op };
 
         // null 表示放行。未配置写入策略（off）时一律放行。
         public static BridgeException Check(WriteRequestInfo info, DateTime nowLocal)
@@ -89,7 +91,7 @@ namespace U8Co
             return CheckLimits(snap.Quota(info.Acc), info);
         }
 
-        // 第 6 步：行数上限（新增、修改、生单）；金额上限（只对收付款类单据，按绝对值比较；金额或汇率解析不了按超限拒绝）。
+        // 第 6 步：行数上限（新增、修改、生单、变更）；金额上限（只对收付款类单据，按绝对值比较；金额或汇率解析不了按超限拒绝）。
         static BridgeException CheckLimits(WriteQuotaLimits quota, WriteRequestInfo info)
         {
             if (quota.MaxLines > 0 && info.Lines > quota.MaxLines && Array.IndexOf(LineOps, info.Op) >= 0)

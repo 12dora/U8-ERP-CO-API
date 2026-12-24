@@ -153,7 +153,7 @@ namespace U8Co
 
         static List<ArrLine> LoadLines(object conn, ArrJob job, object[] lines)
         {
-            decimal exch = Rate(CoRows.Col(job.Po, "nflat"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Po, "cexch_name"), Rate(CoRows.Col(job.Po, "nflat")));
             string headRate = CoRows.Col(job.Po, "iTaxRate");
             List<ArrLine> list = new List<ArrLine>();
             for (int i = 0; i < lines.Length; i++)
@@ -174,12 +174,12 @@ namespace U8Co
                 line.PoQty = PuInv.Num(CoRows.Col(line.Src, "Qty"));
                 line.Arrived = PuInv.Num(CoRows.Col(line.Src, "Arrived"));
                 Units(line);
-                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, exch, false);
+                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, fx, false);
                 if (!PuPriceOverride.HasEffectivePrice(priced, ""))
                 {
                     throw new BridgeException(409, "state_mismatch", "订单行没有单价");
                 }
-                line.Amt = StockGen.PoAmounts(priced, line.Qty, exch, headRate);
+                line.Amt = StockGen.PoAmounts(priced, line.Qty, fx, headRate);
                 list.Add(line);
             }
             return list;

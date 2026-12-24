@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // EAI 档案写入前的校验：Transact 自己提交，能查的都在调用前查完，出错 400（请求不对）或 409（库里的状态不允许）。
-    // 功能权限：PermRegistry 里登记了「write:archive:<档案>:<操作>」的档案（货位、收发类别、本单位开户银行、计量单位、计量单位组、结算方式等，见 PermRegistryMore.ArchiveWriteRules）
+    // 功能权限：PermRegistry 里登记了「write:archive:<档案>:<操作>」的档案（货位、收发类别、本单位开户银行、计量单位、计量单位组、结算方式等，见 PermRegistryMore.ArchiveWriteRules；存货只登记新增）
     // 由桥先查，没登记的交给 U8。
     internal static class ArcGuard
     {

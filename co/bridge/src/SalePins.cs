@@ -68,7 +68,7 @@ namespace U8Co
         internal const string Invoice = "sale_invoice";
         internal const string SaleOut = "sale_out";
         // 固定字段 {类型, H 表头 / B 表体, 请求字段（小写）, 表, 列, A 纯标注（模板没有时桥可补写）/ C 只走组件计算}
-        // C：cunitid、inum 参与数量 / 换算率 / 金额计算；cgatheringplan 决定 U8 保存时生成的收付款计划和到期日。
+        // C：cunitid、inum 参与数量 / 换算率 / 金额计算，iexchrate（SaleInvRate）决定各行本币列；cgatheringplan 决定 U8 保存时生成的收付款计划和到期日。
         // 模板没有 C 字段时保存前 400，从不在 Save 之后用 SQL 补写。
         static readonly string[][] Spec = new string[][] {
             new string[] { Order, "H", "cgatheringplan", "SO_SOMain", "cGatheringPlan", "C" },
@@ -76,7 +76,8 @@ namespace U8Co
             new string[] { Order, "B", "cunitid", "SO_SODetails", "cUnitID", "C" },
             new string[] { Order, "B", "inum", "SO_SODetails", "iNum", "C" },
             new string[] { Order, "B", "cwhcode", "SO_SODetails", "cWhCode", "A" },
-            new string[] { Dispatch, "H", "caddcode", "DispatchList", "cAddCode", "A" }
+            new string[] { Dispatch, "H", "caddcode", "DispatchList", "cAddCode", "A" },
+            new string[] { Invoice, "H", SaleInvRate.Key, "SaleBillVouch", "iExchRate", "C" }
         };
 
         // 编号族 {类型, H / B, 请求字段前缀（小写）, 表, 列名前缀, 最大编号}：请求字段 = 前缀 + 编号（1 起，不带前导零），
@@ -108,6 +109,8 @@ namespace U8Co
         internal HashSet<int> OldLines = new HashSet<int>();
         // 销售发票：本次发票行关联的销售出库行（SaleOutLink），保存后同一事务记已开票数量。
         internal List<OutLink> Outs = new List<OutLink>();
+        // 蓝字销售发票：请求给的汇率，0 为没给；保存后核对各行本币列（SaleInvRate）。
+        internal decimal InvRate;
         // 蓝字混开发票：保存前在事务内加锁重读退货行余量、保存后提交前核对退货行回写（SaleGenInvRed）。
         internal StockCheck BeforeSave;
         internal FreshIdCheck AfterSave;

@@ -60,9 +60,9 @@ namespace U8Co
             Expect("iv month", All(month.Month == 9, month.Types.Count == 2, !month.All, month.Sign == "转",
                 month.Digest == "文本A", month.Date == "2026-09-30"));
             string keys = string.Join("|", IaVoucherReq.LockKeys(IaVoucherReq.Path, Body("{\"month\":9}")));
-            Expect("iv keys", keys == "period:ia|ia:voucher|new:gl:转|new:gl:记|new:gl:收|new:gl:付");
+            Expect("iv keys", keys == "period:ia|ia:voucher|new:gl");
             keys = string.Join("|", IaVoucherReq.LockKeys(IaVoucherReq.Path, Body("{\"month\":9,\"sign\":\"记\"}")));
-            Expect("iv keys sign", keys == "period:ia|ia:voucher|new:gl:记");
+            Expect("iv keys sign", keys == "period:ia|ia:voucher|new:gl");
             keys = string.Join("|", IaVoucherReq.LockKeys(IaVoucherReq.DropPath, Body("{\"pz_id\":\"2026IA0000000000001\"}")));
             Expect("iv drop keys", keys == "period:ia|ia:voucher");
             Expect("iv bad keys", IaVoucherReq.LockKeys(IaVoucherReq.Path, Body("{\"month\":0}")).Length == 0);

@@ -92,26 +92,22 @@ namespace U8Co
         static int AcctYear(object conn, string acc, int fallback)
         {
             Dictionary<string, object> row = Rows.One(conn, AcctYearSql, new object[] { acc });
-            int y;
-            if (row != null && int.TryParse(Values.Text(First(row)).Trim(), NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out y) && y > 1900)
-            {
-                return y;
-            }
-            return fallback;
+            return YearOr(row == null ? null : Values.Text(First(row)), fallback);
         }
 
         // 请求年度所在年度库的启用年度；没有年度库行、空值、读不出数字时退回请求年度。
         static int DbYear(object conn, string acc, int year)
         {
             Dictionary<string, object> row = Rows.One(conn, DbYearSql, new object[] { acc, year });
+            return YearOr(row == null ? null : Values.Text(First(row)), year);
+        }
+
+        // 查回的年度文本；空值、读不出数字时用 fallback。
+        internal static int YearOr(string text, int fallback)
+        {
             int y;
-            if (row != null && int.TryParse(Values.Text(First(row)).Trim(), NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out y) && y > 1900)
-            {
-                return y;
-            }
-            return year;
+            return text != null && int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out y) && y > 1900
+                ? y : fallback;
         }
 
         internal static object[] SupervisorArgs(PermContext p)

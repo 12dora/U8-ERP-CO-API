@@ -1,4 +1,4 @@
-"""组合链路用例的 SQL 回读（表头/表体存在性、最大主键、发货单备注）。均经 sqlguard。"""
+"""业务链路用例（组合写入、整条链）的 SQL 回读（表头/表体存在性、最大主键、发货单备注）。均经 sqlguard。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,18 @@ _TABLES: dict[str, tuple[str, str, str, str]] = {
     "dispatch": ("dbo.DispatchList", "DLID", "dbo.DispatchLists", "DLID"),
     "sale_invoice": ("dbo.SaleBillVouch", "SBVID", "dbo.SaleBillVouchs", "SBVID"),
     "other_out": ("dbo.RdRecord09", "ID", "dbo.rdrecords09", "ID"),
+    "sale_out": ("dbo.RdRecord32", "ID", "dbo.rdrecords32", "ID"),
+    "sale_return": ("dbo.DispatchList", "DLID", "dbo.DispatchLists", "DLID"),
+    "purchase_order": ("dbo.PO_Pomain", "POID", "dbo.PO_Podetails", "POID"),
+    "arrival": ("dbo.PU_ArrivalVouch", "ID", "dbo.PU_ArrivalVouchs", "ID"),
+    "purchase_return": ("dbo.PU_ArrivalVouch", "ID", "dbo.PU_ArrivalVouchs", "ID"),
+    "purchase_in": ("dbo.RdRecord01", "ID", "dbo.rdrecords01", "ID"),
+    "purchase_invoice": ("dbo.PurBillVouch", "PBVID", "dbo.PurBillVouchs", "PBVID"),
+    "purchase_settle": ("dbo.PurSettleVouch", "PSVID", "dbo.PurSettleVouchs", "PSVID"),
+    "ar_receipt": ("dbo.Ap_CloseBill", "iID", "dbo.Ap_CloseBills", "iID"),
+    "ap_payment": ("dbo.Ap_CloseBill", "iID", "dbo.Ap_CloseBills", "iID"),
+    # 应收单表体按 cLink 挂表头，主键查不到，存在性只看表头。
+    "ar_bill": ("dbo.Ap_Vouch", "Auto_ID", "dbo.Ap_Vouch", "Auto_ID"),
 }
 
 

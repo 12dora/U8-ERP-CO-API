@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from u8co_api.co_models_arap import VERIFY_ACTION_HELP, VoucherVerifyAction, check_verify_action
 from u8co_api.co_models_bom import CoBomComponent, check_bom_create
@@ -47,6 +47,10 @@ def _operator_ok(value: str) -> str:
     return value
 
 
+# 请求里的 U8 操作员编码（单个字段和列表项）只用这一个类型。
+OperatorCode = Annotated[str, StringConstraints(min_length=1, max_length=20), AfterValidator(_operator_ok)]
+
+
 class CoAuth(BaseModel):
     """账套、操作员和口令。日期与年度的缺省值在服务里填，不在模型里。"""
 
@@ -55,10 +59,8 @@ class CoAuth(BaseModel):
         json_schema_extra={"examples": [{"acc": "801", "operator": "op001"}]},
     )
     acc: str = Field(..., pattern=r"^\d{3}$", description="账套号，三位数字", examples=["801"])
-    operator: str = Field(
+    operator: OperatorCode = Field(
         ...,
-        min_length=1,
-        max_length=20,
         description="U8 操作员编码，1 到 20 个字符，不含空白、引号或分号",
         examples=["op001"],
     )
@@ -80,11 +82,6 @@ class CoAuth(BaseModel):
         pattern=r"^\d{4}-\d{2}-\d{2}$",
         description="登录日期，yyyy-MM-dd。缺省为 U8CO_TIMEZONE 时区的今天",
     )
-
-    @field_validator("operator")
-    @classmethod
-    def _operator(cls, value: str) -> str:
-        return _operator_ok(value)
 
 
 class CoVerifyIn(CoAuth):
@@ -127,7 +124,7 @@ class CoCreateIn(CoAuth):
         min_length=1,
         max_length=max(SETTLE_LINES_MAX, VOUCHER_LINES_MAX),
         description=(
-            f"明细，1 到 {VOUCHER_LINES_MAX} 行（可配置；生产订单 1 到 50 行，采购手工结算 1 到 {SETTLE_LINES_MAX} 行）；"
+            f"明细，1 到 {VOUCHER_LINES_MAX} 行（可配置；生产订单 1 到 50 行，采购手工结算按 U8 选项，出厂 400 行、最多 {SETTLE_LINES_MAX} 行）；"
             "行值为字符串、数字或布尔（serials 是字符串数组），各类型的行字段见接口页"
         ),
     )
@@ -141,7 +138,7 @@ class CoCreateIn(CoAuth):
         nested_lines(self.type, plain)  # 只有物料清单行的 substitutes、locators 可以是数组
         if self.type == "bom":
             check_bom_create(self.head, self.lines)
-        check_settle_create(self.type, self.head, self.lines)  # 采购手工结算 1..400 行，其余类型 1..VOUCHER_LINES_MAX 行
+        check_settle_create(self.type, self.head, self.lines)  # 采购手工结算 1..SETTLE_LINES_MAX 行，其余类型 1..VOUCHER_LINES_MAX 行
         check_srcless_create(self.type, self.head, plain)
         check_stmisc_lines(self.type, plain)
         check_qm_other_create(self.type, self.head, self.lines)

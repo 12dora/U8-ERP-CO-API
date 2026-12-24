@@ -34,6 +34,20 @@ namespace U8Co
             Expect("replicated describe", TestAccountGate.Describe(cfg).Contains("true") && TestAccountGate.Describe(null).Contains("false"));
             CheckValues();
             CheckWarning();
+            CheckOpened();
+        }
+
+        // 只读例外的 open 写明的操作不看开关与名单（ReadOnlyGate.OpenedByName）；没有写明的照旧拒绝。
+        static void CheckOpened()
+        {
+            WorkItem item = new WorkItem();
+            item.Config = new BridgeConfig();
+            item.Acc = "997";
+            item.WriteInfo = new WriteRequestInfo();
+            Action<WorkItem> require = delegate(WorkItem one) { TestAccountGate.Require(one, "x"); };
+            Expect("opened off", Outcome(require, item, "x") == TestAccountGate.FeatureCode);
+            item.WriteInfo.OpenedByName = true;
+            Expect("opened on", Outcome(require, item, "x") == null && !TestAccountGate.Allowed(item));
         }
 
         // 按 config.json 的读法（JavaScriptSerializer）解析：只收 JSON 布尔，null、字符串、数字都让服务拒绝启动。

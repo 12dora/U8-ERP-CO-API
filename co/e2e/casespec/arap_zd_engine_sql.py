@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+
 
 def acc_opt_get_sql(sys_id: str, name: str) -> str:
     """读取 AccInformation 选项当前 cValue。"""
@@ -148,7 +150,7 @@ JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID AND b.iType = 0
 JOIN dbo.code AS c ON c.iyear = {int(year)} AND c.ccode = h.cCode AND (ISNULL(c.bbank, 0) = 1 OR ISNULL(c.bcash, 0) = 1)
 WHERE h.cFlag = N'AP' AND h.cVouchType = N'49' AND ISNULL(h.cCheckMan, N'') <> N''
   AND ISNULL(h.cSSCode, N'') <> N'' AND ISNULL(b.cKm, N'') <> N''
-  AND h.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name = {HOME_SQL}
 ORDER BY h.iID DESC;
 """
 
@@ -163,7 +165,7 @@ JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID AND b.iType = 0
 JOIN dbo.code AS c ON c.iyear = {int(year)} AND c.ccode = h.cCode AND (ISNULL(c.bbank, 0) = 1 OR ISNULL(c.bcash, 0) = 1)
 WHERE h.cFlag = N'AR' AND h.cVouchType = N'48' AND ISNULL(h.cCheckMan, N'') <> N''
   AND ISNULL(h.cSSCode, N'') <> N'' AND ISNULL(b.cKm, N'') <> N''
-  AND h.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name = {HOME_SQL}
 ORDER BY h.iID DESC;
 """
 
@@ -207,7 +209,7 @@ LEFT JOIN dbo.GL_mend AS gm ON gm.iyear = g.iyear AND gm.iperiod = g.iperiod
 WHERE h.cVouchType = N'26' AND ISNULL(h.cVerifier, N'') <> N'' AND ISNULL(h.bReturnFlag, 0) = 0
   AND YEAR(h.dDate) = {int(year)} AND d.iPeriod > 0
   AND ISNULL(m.bflag, 0) = 0 AND ISNULL(m.bflag_AR, 0) = 0
-  AND h.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name = {HOME_SQL}
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cFlag = N'AR' AND x.cVouchID = h.cSBVCode AND x.cProcStyle = N'XJ')
   AND (
       (ISNULL(d.cPZid, N'') = N'' AND NOT EXISTS (SELECT 1 FROM dbo.GL_accvouch AS o WHERE o.coutbillsign = N'26' AND o.coutid = h.cSBVCode AND ISNULL(o.coutsysname, N'GL') IN (N'AR', N'GL')))
@@ -236,10 +238,10 @@ INSERT INTO dbo.Ar_Detail
 VALUES
     ({int(period)}, N'26', N'{inv_code}', CAST(CONVERT(date, N'{day}', 23) AS datetime),
      CAST(CONVERT(date, N'{day}', 23) AS datetime), N'{cus}', N'{bank}', 0, 0, 0, 0,
-     N'AR', N'现结', N'XJ', N'{cno}', 6, N'26', N'{inv_code}', N'{sscode}', N'人民币', 1, 0, 0),
+     N'AR', N'现结', N'XJ', N'{cno}', 6, N'26', N'{inv_code}', N'{sscode}', {HOME_SQL}, 1, 0, 0),
     ({int(period)}, N'48', N'{rec_code}', CAST(CONVERT(date, N'{day}', 23) AS datetime),
      CAST(CONVERT(date, N'{day}', 23) AS datetime), N'{cus}', N'{bank}', 0, {amount}, 0, {amount},
-     N'AR', N'现结', N'XJ', N'{cno}', 5, N'26', N'{inv_code}', N'{sscode}', N'人民币', 1, 0, 0);
+     N'AR', N'现结', N'XJ', N'{cno}', 5, N'26', N'{inv_code}', N'{sscode}', {HOME_SQL}, 1, 0, 0);
 SELECT N'ROW:' + N'{cno}' AS v;
 """
 
@@ -250,10 +252,10 @@ def ensure_sstyle_sql(year: int, sscode: str, bank: str) -> str:
     bk = bank.replace("'", "''")
     return f"""SET NOCOUNT ON;
 DECLARE @id int = 0;
-IF NOT EXISTS (SELECT 1 FROM dbo.Ap_SStyleCode WHERE iyear = {int(year)} AND cFlag = N'AR' AND cSettleStyle = N'{ss}' AND cexch_name = N'人民币')
+IF NOT EXISTS (SELECT 1 FROM dbo.Ap_SStyleCode WHERE iyear = {int(year)} AND cFlag = N'AR' AND cSettleStyle = N'{ss}' AND cexch_name = {HOME_SQL})
 BEGIN
     INSERT INTO dbo.Ap_SStyleCode (cSettleStyle, cexch_name, cCode, cFlag, iyear)
-    VALUES (N'{ss}', N'人民币', N'{bk}', N'AR', {int(year)});
+    VALUES (N'{ss}', {HOME_SQL}, N'{bk}', N'AR', {int(year)});
     SET @id = ISNULL(CONVERT(int, SCOPE_IDENTITY()), 0);
 END
 SELECT N'ROW:' + CONVERT(varchar(12), @id) AS v;
@@ -296,7 +298,7 @@ SELECT N'ROW:'
     + ISNULL((SELECT TOP 1 LTRIM(RTRIM(cValue)) FROM dbo.AccInformation WHERE cSysID = N'AR' AND cName = N'iBadAccDeal'), N'')
     + N'|' + ISNULL((SELECT TOP 1 CONVERT(varchar(6), ISNULL(iJtStyle, 0)) FROM dbo.Ar_BadPara WHERE iYear = {int(year)} ORDER BY autoid DESC), N'')
     + N'|' + ISNULL((SELECT TOP 1 ISNULL(cDyCode, N'') FROM dbo.Ar_BadPara WHERE iYear = {int(year)} ORDER BY autoid DESC), N'')
-    + N'|' + ISNULL((SELECT TOP 1 ISNULL(cArCode, N'') FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = N'人民币'), N'') AS v;
+    + N'|' + ISNULL((SELECT TOP 1 ISNULL(cArCode, N'') FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = {HOME_SQL}), N'') AS v;
 """
 
 
@@ -310,11 +312,11 @@ UPDATE dbo.AccInformation SET cValue = N'{bd}' WHERE cSysID = N'AR' AND cName = 
 IF N'{js}' <> N''
     UPDATE dbo.Ar_BadPara SET iJtStyle = {int(js)} WHERE iYear = {int(year)};
 IF N'{km}' = N''
-    DELETE FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = N'人民币';
-ELSE IF EXISTS (SELECT 1 FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = N'人民币')
-    UPDATE dbo.Ap_InputCode SET cArCode = N'{km}' WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = N'人民币';
+    DELETE FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = {HOME_SQL};
+ELSE IF EXISTS (SELECT 1 FROM dbo.Ap_InputCode WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = {HOME_SQL})
+    UPDATE dbo.Ap_InputCode SET cArCode = N'{km}' WHERE iYear = {int(year)} AND cFlag = N'R' AND cNote_f = N'hzrzkm' AND cArCodeName = {HOME_SQL};
 ELSE
-    INSERT INTO dbo.Ap_InputCode (cNum, cNote, iyear, cFlag, cNote_f, cArCodeName, cArCode) VALUES (N'99', N'', {int(year)}, N'R', N'hzrzkm', N'人民币', N'{km}');
+    INSERT INTO dbo.Ap_InputCode (cNum, cNote, iyear, cFlag, cNote_f, cArCodeName, cArCode) VALUES (N'99', N'', {int(year)}, N'R', N'hzrzkm', {HOME_SQL}, N'{km}');
 SELECT N'ROW:1' AS v;
 """
 
@@ -326,7 +328,7 @@ SELECT TOP (1) N'ROW:' + d.cDwCode + N'|' + d.cVouchType + N'|' + d.cVouchID + N
 FROM dbo.Ar_Detail AS d
 JOIN dbo.GL_mend AS m ON m.iyear = {int(year)} AND m.iperiod = d.iPeriod
 WHERE d.cFlag = N'AR' AND d.cProcStyle IN (N'R0', N'26', N'27') AND d.cProcStyle = d.cVouchType
-  AND d.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND d.cexch_name = {HOME_SQL}
   AND ISNULL(d.iDAmount, 0) >= 20 AND YEAR(d.dVouchDate) <= {int(year)}
   AND ISNULL(m.bflag, 0) = 0 AND ISNULL(m.bflag_AR, 0) = 0
 ORDER BY d.Auto_ID DESC;
@@ -343,7 +345,7 @@ INSERT INTO dbo.Ar_Detail
 VALUES
     ({int(period)}, N'{vtype}', N'{vid}', CAST(CONVERT(date, N'{day}', 23) AS datetime),
      CAST(CONVERT(date, N'{day}', 23) AS datetime), N'{cus}', N'{code}', 0, 20.00, 0, 20.00,
-     N'AR', N'直接转销9G测试', N'9G', N'{cno}', 0, N'{vtype}', N'{vid}', N'人民币', 1, 0, 0);
+     N'AR', N'直接转销9G测试', N'9G', N'{cno}', 0, N'{vtype}', N'{vid}', {HOME_SQL}, 1, 0, 0);
 SELECT N'ROW:1' AS v;
 """
 

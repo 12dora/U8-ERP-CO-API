@@ -227,6 +227,7 @@ namespace U8Co
             }
             plan.Local = WriteoffSql.LocalCurrency(conn);
             plan.Currency = ask.Currency.Length == 0 ? plan.Local : ask.Currency;
+            CurrencyCalc.RequireMultiply(conn, plan.Currency);
             plan.Home = string.Equals(plan.Currency, plan.Local, StringComparison.Ordinal);
             plan.Digest = ask.Digest.Length == 0 ? ArapBadRule.DefaultOccurDigest : ask.Digest;
             Refs(conn, ask, plan.Open.Date);

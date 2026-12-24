@@ -15,7 +15,7 @@ _FORBID = ConfigDict(extra="forbid")
 _ID_MAX = 2147483647
 _QTY_MAX = 1e12
 MAX_DAYS = 93
-MAX_ACCOUNTS = 8
+MAX_ACCOUNTS = 32
 # 公司间对账的发票模式：卖方 / 买方两边都是发票时按月、按单对账。
 # 霰弹豁免：与应收应付审核的发票名单是两条规则，只是现在值相同，不能互相引用
 IC_INVOICE_TYPES = frozenset({"sale_invoice", "purchase_invoice"})
@@ -28,7 +28,7 @@ _CODE = r"^[^\x00-\x1f\x7f]{1,60}$"
 MATCH_SUMMARY = "核对公司间往来"
 MATCH_HELP = (
     "把卖方账套的销售单据与买方账套的采购单据按公司间对照逐行配对（只读），找出单边存在的记录。"
-    "logins 给 2 到 8 个账套，必须含 seller.acc 和 buyer.acc；"
+    f"logins 给 2 到 {MAX_ACCOUNTS} 个账套，必须含 seller.acc 和 buyer.acc；"
     "日期区间最多 93 天。"
 )
 GENERATE_SUMMARY = "按卖方单据生成买方单据"

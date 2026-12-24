@@ -72,7 +72,7 @@ def _serials(kind: str, row: object) -> tuple[object, list[str] | None]:
 
 
 def _create_rows(kind: str, lines: object) -> list[dict[str, Any]]:
-    """新建的表体：采购手工结算（purchase_settle）固定 1 到 400 行，其余由桥按 maxLines 校验。库存单据行的 serials 原样带上。"""
+    """新建的表体：采购手工结算（purchase_settle）最多 SETTLE_LINES_MAX 行（账套选项由桥检查），其余由桥按 maxLines 校验。库存单据行的 serials 原样带上。"""
     cap: int | None = SETTLE_LINES_MAX if kind == "purchase_settle" else None
     if not isinstance(lines, (list, tuple)):
         return _rows(lines, cap, kind)

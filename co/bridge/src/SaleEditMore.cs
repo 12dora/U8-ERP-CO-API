@@ -94,7 +94,7 @@ namespace U8Co
             }
             if (head)
             {
-                // 发货单改单号 cdlcode（CodeKeep，Prepare 先拆出；变更不收）。
+                // 改单号：发货单 cdlcode、销售发票 csbvcode（CodeKeep，Prepare 先拆出；变更不收）。
                 return ArapReq.Span(low, "cdefine", 1, 16) || HeadExtra(kind, low) || CodeKeep.Is(kind, low);
             }
             if (kind.Name == "dispatch" && ArapReq.Span(low, "cfree", 1, 10))
@@ -148,7 +148,6 @@ namespace U8Co
             // 改日期：原日期、新日期所在月份的销售管理都须未结账（SalePeriodGate，U8 不查）。
             SalePeriodGate.RefuseMove(conn, ctx.Item.Acc, DocMonthDates.ById(conn, kind.Name, id), SalePeriodGate.HeadDate(plan.Head), "head.ddate");
             plan.Code = CoRows.Col(snap, "code");
-            CodeKeep.Gate(conn, plan.Keep);
             plan.Pins = PinsOf(conn, plan, extra, lines.Length);
             plan.Rows = ReadRows(conn, plan);
             plan.OverOrderControlled = !plan.Invoice && !plan.Red && OverOrderControlled(conn);
@@ -156,6 +155,7 @@ namespace U8Co
             {
                 RefuseAdvance(conn, plan);
             }
+            CodeKeep.Gate(conn, plan.Keep);
             ReadOps(plan, lines);
             ValidatePlan(conn, plan, lines, change);
             return plan;
@@ -225,7 +225,7 @@ namespace U8Co
             return SalePins.ForHeadEdit(conn, plan.Kind.Name, plan.Id, extra, other);
         }
 
-        // 发货单改单号 cdlcode（CodeKeep）从表头拆出；变更（已审核发货单）不收，400 同其他不能改的字段。
+        // 改单号（CodeKeep：发货单 cdlcode、销售发票 csbvcode）从表头拆出；变更（已审核发货单）不收，400 同其他不能改的字段。
         static CodeKeepAsk TakeCode(SaleEditPlan plan, Dictionary<string, object> head, out Dictionary<string, object> rest)
         {
             CodeKeepAsk keep = CodeKeep.Take(plan.Kind, plan.Id, head, out rest);
@@ -257,7 +257,7 @@ namespace U8Co
         static List<SaleEditRow> ReadRows(object conn, SaleEditPlan plan)
         {
             bool inv = plan.Invoice;
-            List<Dictionary<string, object>> found = Rows.Query(conn, inv ? InvLinesSql : DispLinesSql, new object[] { plan.Id }, 500);
+            List<Dictionary<string, object>> found = LineCap.QueryLines(conn, inv ? InvLinesSql : DispLinesSql, new object[] { plan.Id });
             List<SaleEditRow> rows = new List<SaleEditRow>();
             for (int i = 0; i < found.Count; i++)
             {
@@ -319,6 +319,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
+            LineCap.RequireMerged(plan.Rows.Count - deletes + adds.Count, plan.Rows.Count, LineCap.Max);
             plan.Rows.AddRange(adds);
         }
 
@@ -471,7 +472,7 @@ namespace U8Co
         internal ChangeAsk Change;
         // 发货单表头扩展自定义项（SalePins）；没有时 null。
         internal SalePins Pins;
-        // 发货单改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号，不调用 U8。
+        // 发货单、销售发票改单号（CodeKeep）；没有时 null。NoOp：只给了与现在相同的单号，不调用 U8。
         internal CodeKeepAsk Keep;
         internal bool NoOp;
         internal bool RedInvoice;

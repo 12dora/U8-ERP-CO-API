@@ -65,7 +65,7 @@ namespace U8Co
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 VoucherChange.StampHead(ctx, doms[0], ask);
                 Dictionary<int, decimal> added = new Dictionary<int, decimal>();
-                PuEditShape shape = EditShape(doms[0], 1);
+                PuEditShape shape = EditShape(ctx.Conn, doms[0], 1);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
                     ArrAddRun run = new ArrAddRun();
@@ -125,7 +125,7 @@ namespace U8Co
         static Dictionary<int, ArrFloor> ReadArrFloors(object conn, int id)
         {
             Dictionary<int, ArrFloor> map = new Dictionary<int, ArrFloor>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, ArrFloorSql, new object[] { id }, LineCap.Max + 1);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, ArrFloorSql, new object[] { id });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 ArrFloor f = new ArrFloor();
@@ -166,7 +166,7 @@ namespace U8Co
         // 保存后：核对落库数量不低于下游下限、有下游的行未被删除。
         static void RequireArrSavedFloors(object conn, int id, Dictionary<int, ArrFloor> floors)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, ArrSavedSql, new object[] { id }, LineCap.Max + 1);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, ArrSavedSql, new object[] { id });
             HashSet<int> now = new HashSet<int>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

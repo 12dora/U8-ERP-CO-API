@@ -384,7 +384,7 @@ U8 不让改已审核、已有下游单据的订单；本路由只改所请求�
 - 下游只改所请求的列，不写修改人、审核人等其他列，不碰表体、金额、数量、日期、状态、变更历史表和总账。
 - 下游单据上缺少所请求的列、列不是文本类型，或列宽放不下将收到的值时，400 `bad_request`（消息带单号），在任何写入之前（预演同样）。下游合计超过 200 张、一张单据超过 5000 行表体或 200 张不同来源订单时 409 `too_many_downstream`，什么都不写。
 - 响应：`changed` 为 true 表示订单表头改了；`current` 是写后（`changed: false` 时是当前）所请求各列的原值，空为 `null`；`ufts` 是订单行版本；`cascade` 只在请求了 `cascade` 时出现，`before` 是该单据写前所请求各列的原值。预演响应与正式响应同形（同样带 `changed`、`current`、`ufts` 及可选 `cascade`），另带 `dry_run: true` 和 `mode: "validate"`。
-- 写入策略的操作名 `so_defines`，要单独放行（放行 `update` 不连带），例如 `{"type":"sale_order","ops":["so_defines"]}`；功能权限为销售订单卡片的修改、变更按钮，数据权限按客户、部门、业务员、销售类型。只读账套须配只读例外 `{"type":"vouchers","op":"so_defines"}`，只能按操作员，不接受 `callers`，见[只读账套](../../guide/writes.md#read-only)。建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果。
+- 写入策略的操作名 `so_defines`，要单独放行（放行 `update` 不连带），例如 `{"type":"sale_order","ops":["so_defines"]}`；功能权限为销售订单卡片的修改、变更按钮，数据权限按客户、部门、业务员、销售类型。只读账套须配只读例外 `{"type":"vouchers","op":"so_defines"}`（或 `open` 写 `vouchers/so_defines:sale_order`），见[只读账套](../../guide/writes.md#read-only)。建议带 `Idempotency-Key`：同一个键重试原样拿到第一次的结果。
 - 命令行见[命令行](../../guide/cli.md)的 `voucher-so-defines`（每个 `--set` 键都要有对应的 `--expect`，`--expect key=` 表示当前为空；`--cascade` 可配 `--cascade-mode all_or_nothing` 及可选 `--cascade-snapshot <SHA256>`）；Python 客户端用 `voucher_so_defines(...)`。
 
 <details markdown="1"><summary>U8 实现</summary>

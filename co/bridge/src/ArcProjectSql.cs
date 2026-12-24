@@ -13,16 +13,13 @@ namespace U8Co
             + " WHERE f.citem_class=? AND f.ctable = N'fitemss' + f.citem_class"
             + " AND OBJECT_ID(N'dbo.' + f.ctable, N'U') IS NOT NULL"
             + " AND OBJECT_ID(N'dbo.' + f.ctable + N'class', N'U') IS NOT NULL";
-        // 项目结构（fitemstructure）里除标准栏目外的栏目或子表行（iSubItem<>0）：如现金流量项目的方向、项目管理的完工日期和子表。
-        // 这类大类的项目 U8 还要写别的值或别的表，桥不写。
-        const string StructSql = "SELECT TOP 1 cfield_name AS col FROM fitemstructure WHERE citem_class=?"
-            + " AND (ISNULL(iSubItem, 0) <> 0 OR cfield_name NOT IN"
-            + " (N'I_id', N'citemcode', N'citemname', N'bclose', N'citemccode', N'iotherused'))";
-        const string ExtraMsg = "该项目大类有额外栏目或子表，请在 U8 客户端维护";
-        // 兜底：除编码、名称、所属分类外，不允许为空、没有缺省值的列（自增、计算列、rowversion 除外）。
-        const string ExtraSql = "SELECT TOP 1 c.name AS col FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, N'U')"
+        // 项目结构（fitemstructure）里的子表行（iSubItem<>0）：这类大类的项目 U8 还要写别的表，桥不写。
+        const string SubSql = "SELECT TOP 1 cfield_name AS col FROM fitemstructure WHERE citem_class=?"
+            + " AND ISNULL(iSubItem, 0) <> 0";
+        // 桥不写的栏目里不允许为空、又没有缺省值的列（自增、计算列、rowversion 除外）：新增时没有值可填。
+        const string RequiredSql = "SELECT TOP 1 c.name AS col FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, N'U')"
             + " AND c.is_nullable = 0 AND c.is_identity = 0 AND c.is_computed = 0 AND c.default_object_id = 0"
-            + " AND c.system_type_id <> 189 AND c.name NOT IN (N'citemcode', N'citemname', N'citemccode')";
+            + " AND c.system_type_id <> 189 AND c.name NOT IN (N'citemcode', N'citemname', N'bclose', N'citemccode')";
         const string RowCols = "SELECT citemcode AS citemcode, citemname AS citemname, bclose AS bclose, citemccode AS citemccode FROM ";
 
         // 锁住大类（fitem 行）并返回项目表名；大类不存在或不可用 404。
@@ -37,18 +34,24 @@ namespace U8Co
             return ArcProject.Table(stored);
         }
 
-        // 新增、修改都查：表名是 LockClass 返回的 fitemss<大类>。
-        internal static void RequireNoExtra(object conn, string table)
+        // 新增、修改、删除都查：表名是 LockClass 返回的 fitemss<大类>。
+        internal static void RequireNoSubTable(object conn, string table)
         {
-            string cls = table.Substring("fitemss".Length);
-            string col = Rows.Scalar(conn, StructSql, new object[] { cls });
-            if (col == null)
-            {
-                col = Rows.Scalar(conn, ExtraSql, new object[] { "dbo." + table });
-            }
+            string col = Rows.Scalar(conn, SubSql, new object[] { table.Substring("fitemss".Length) });
             if (col != null)
             {
-                throw new BridgeException(409, "state_mismatch", ExtraMsg + "（" + col + "）");
+                throw new BridgeException(409, "state_mismatch", "该项目大类有子表，请在 U8 客户端维护（" + col + "）");
+            }
+        }
+
+        // 只在新增时查：已有的行这些列都有值。
+        internal static void RequireDefaults(object conn, string table)
+        {
+            string col = Rows.Scalar(conn, RequiredSql, new object[] { "dbo." + table });
+            if (col != null)
+            {
+                throw new BridgeException(409, "state_mismatch",
+                    "项目栏目 " + col + " 必填且没有缺省值，接口不写额外栏目，请在 U8 客户端新增");
             }
         }
 

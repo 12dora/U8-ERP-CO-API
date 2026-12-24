@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from co.e2e.account_values import tax_rate
 from co.e2e.casespec import sale_edit_more_sql as q
 from co.e2e.casespec.dispatch_add_sql import pick_sql
 from co.e2e.casespec.stock_plus import _dec, _dispatch, _Fail, _Run, _sale_order
@@ -55,12 +56,12 @@ def verify_doc(run: _Run, kind: str, doc: int) -> None:
 
 
 def so_two_lines(run: _Run, parts: list[str], qty: int) -> tuple[int, list[str]]:
-    """自建并审核 2 行销售订单（含税单价 100、税率 13%），返回 (SO ID, [iSOsID1, iSOsID2])。"""
+    """自建并审核 2 行销售订单（含税单价 100、账套缺省税率），返回 (SO ID, [iSOsID1, iSOsID2])。"""
     cus, st, dep, per, inv, _wh = parts
     head = {"cCusCode": cus, "cSTCode": st, "cDepCode": dep, "dDate": run.env.today}
     if per:
         head["cPersonCode"] = per
-    line = {"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": 100, "iTaxRate": 13}
+    line = {"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": 100, "iTaxRate": tax_rate(run.env.bag)}
     st0, p0 = run.send("/v1/vouchers/create", {"type": "sale_order", "head": head, "lines": [dict(line), dict(line)]})
     expect_ok(st0, p0, "自建两行销售订单")
     so = int(p0["id"])

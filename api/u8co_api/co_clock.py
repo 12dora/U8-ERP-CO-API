@@ -1,16 +1,16 @@
 """登录日期的时区。U8 按本地日期记账，缺省东八区（U8CO_TIMEZONE）。
 
-用固定偏移，不查 tzdata，slim 镜像里也能用。启动时由 main.create_app 设置一次。
+固定偏移不查 tzdata；IANA 时区名按日期取偏移（含夏令时）。启动时由 main.create_app 设置一次。
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
-_ZONE = [timezone(timedelta(hours=8))]
+_ZONE: list[tzinfo] = [timezone(timedelta(hours=8))]
 
 
-def set_zone(zone: timezone) -> None:
+def set_zone(zone: tzinfo) -> None:
     _ZONE[0] = zone
 
 

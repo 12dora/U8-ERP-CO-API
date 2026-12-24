@@ -30,7 +30,7 @@ namespace U8Co
     // 其他报检单（qm_other_inspect）vouchers/create、其他检验单（qm_other_check）vouchers/generate 的请求校验，
     // 登录前和处理函数里各一次，字段名不分大小写。其他报检单：表头 ddate、cinspectdepcode、cdefine1–16、chdefine11–16
     // （模板把某些自定义项设为必输时，缺了走模板 400）；表体 1 到 LineCap.MaxLines 行 {cinvcode, quantity, iteststyle?, cwhcode?}，
-    // 不收来源字段。其他检验单同来料检验单（QmReq，表头必须有 ccheckpersoncode，表体恰好 1 行）。
+    // 不收来源字段。其他检验单同来料检验单（QmReq，表体恰好 1 行）。
     internal static class QmOthReq
     {
         public static int LinesMax { get { return LineCap.MaxLines; } }

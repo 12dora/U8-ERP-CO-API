@@ -13,6 +13,55 @@ namespace U8Co
             CheckScaleStart();
             CheckComposeRefusal();
             CheckMeta();
+            CheckWhole();
+            CheckMerged();
+        }
+
+        // 修改后的行数：到上限放行；超过的拒绝，单据原有更多行时只许不增。
+        static void CheckMerged()
+        {
+            LineCap.RequireMerged(500, 1, 500);
+            LineCap.RequireMerged(502, 502, 500);
+            LineCap.RequireMerged(LineCap.Max, 1, LineCap.Max);
+            ExpectOver("merged over cap", 501, 500, 500);
+            ExpectOver("merged over before", 503, 502, 500);
+            ExpectOver("merged over max", LineCap.Max + 1, LineCap.Max, LineCap.Max);
+        }
+
+        static void ExpectOver(string name, int merged, int before, int limit)
+        {
+            try
+            {
+                LineCap.RequireMerged(merged, before, limit);
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name, ex.Status == 400 && ex.Message.Contains(limit.ToString()));
+                return;
+            }
+            Expect(name, false);
+        }
+
+        // 内部读明细行：Max 行放行，多一行 409。
+        static void CheckWhole()
+        {
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            for (int i = 0; i < LineCap.Max; i++)
+            {
+                rows.Add(null);
+            }
+            Expect("whole max", LineCap.RequireWhole(rows).Count == LineCap.Max && LineCap.RequireWhole(null) == null);
+            rows.Add(null);
+            try
+            {
+                LineCap.RequireWhole(rows);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("whole over", ex.Status == 409 && ex.Code == "state_mismatch");
+                return;
+            }
+            Expect("whole over", false);
         }
 
         static void CheckLoadBounds()

@@ -123,7 +123,7 @@ namespace U8Co
                 throw Rejected("U8 改变了事务层数（@@TRANCOUNT " + before + " → " + now + "）");
             }
             List<Dictionary<string, object>> rows = Rows.Query(conn, BodySql, new object[] { job.Pbvid },
-                PuSettleReq.LinesMax * 2 + 1) ?? new List<Dictionary<string, object>>();
+                LineCap.Max * 2 + 1) ?? new List<Dictionary<string, object>>();
             int psvid = OnlySettle(rows);
             if (Rows.Scalar(conn, DaySql, new object[] { psvid }) != job.Date)
             {

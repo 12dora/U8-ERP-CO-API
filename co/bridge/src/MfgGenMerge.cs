@@ -204,7 +204,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, MergeRdSql, new object[] { RdId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, MergeRdSql, new object[] { RdId });
                 Dictionary<int, decimal> src = new Dictionary<int, decimal>();
                 Dictionary<int, decimal> check = new Dictionary<int, decimal>();
                 Dictionary<int, decimal> mo = new Dictionary<int, decimal>();

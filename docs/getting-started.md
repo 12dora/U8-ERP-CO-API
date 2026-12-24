@@ -16,7 +16,7 @@
 | PowerShell | 7.4 以上。安装、卸载使用 64 位 `C:\Program Files\PowerShell\7\pwsh.exe` |
 | 服务账号 | LocalSystem。服务没有桌面，U8 若弹出交互对话框，工作线程会被卡住，由看门狗处理（[架构](architecture.md)「超时和看门狗」） |
 | 网络 | 桥监听一个 TCP 端口（缺省 18089），只对 API 服务主机开放。桥使用 HTTP，必须放在受信任的网段（[安全](../SECURITY.md)） |
-| 数据库 | 缺省使用 U8 登录给出的连接串，无需另建登录。使用专用 SQL 登录见 [配置参考](configuration.md)「sql.json」，不能是 `sa` |
+| 数据库 | 缺省使用 U8 登录给出的连接串，无需另建登录。使用专用 SQL 登录见 [配置参考](configuration.md)「sql.json」，不能是 `sa`。带幂等键的写请求另用一个独立的台账库，见 2.6 |
 | U8 服务 | U8 自身的服务须在运行。生产订单审核另需生产制造服务 `U8MPool` |
 | API 服务主机 | Python 3.12 以上（使用 [uv](https://docs.astral.sh/uv/)）或 Docker；能访问桥的端口和身份提供方的 JWKS |
 | 身份提供方 | 支持 client credentials 的 OIDC 提供方 |
@@ -120,6 +120,16 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 服务启动后也会在后台线程跑一次，不阻塞启动：结果写入审计日志（事件行 `"event":"signature_check"`，含摘要、计数和至多 30 条不通过的行）；`GET health` 带 `"signatures"`（`pending`、`ok`、`mismatch:<n>`，自检本身失败时为 `unknown`，不含细节）；完整报告在签名调用的 `meta` 的 `features.signatures` 中。
 
 生产订单审核加载 U8 API 框架的 .NET 程序集时，桥先查找 `u8Home\UFMOM\U8APIFramework`，再查找 `Interop`、`EAI` 等其余目录；每个实际加载的程序集按完整路径在审计日志中记一次 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。打补丁后据此确认使用的是哪一份程序集。
+
+### 2.6 幂等台账库
+
+带幂等键的写请求会在台账库（缺省 `U8CoLedger`，与账套库同一个 SQL Server 实例）记一行。安装时三选一：
+
+- 缺省：不用做任何事，桥第一次用到时建库建表。U8 登录给出的连接没有 `CREATE DATABASE` 权限时，由 DBA 先建库。
+- 用了 `sql.json`：由 DBA 先执行 [配置参考](configuration.md#idem-ledger) 中的建库脚本并授权。
+- 不用台账：在 `config.json` 写 `"idemLedger": ""` 后重启服务。
+
+台账库不可用时，带幂等键的写请求返回 503 `ledger_unavailable`、不执行，其他请求不受影响。
 
 ## 3. 安装 API 服务
 

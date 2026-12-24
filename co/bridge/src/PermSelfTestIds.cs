@@ -24,6 +24,8 @@ namespace U8Co
             Pins("po change", VoucherChange.RuleKey("purchase_order"), "PU0306", "PU0301");
             Pins("arrival change", VoucherChange.RuleKey("arrival"), "PU04200112", "PU04200107");
             Expect("change objs", SameObjs("dispatch") && SameObjs("sale_order") && SameObjs("purchase_order"));
+            Pins("purchase order", "voucher:purchase_order", "PU0301", "PU0302");
+            Pins("purchase order window", "voucher:purchase_order", "PU0310", "PU0302");
             Pins("sale invoice", "voucher:sale_invoice", "SA03030202", "SA03030204");
             Pins("stock opening", "report:opening_balance:stock", "ST000101", "ST0102");
             Pins("stock opening voucher", "voucher:stock_opening", "ST000101", "ST0102");
@@ -69,6 +71,7 @@ namespace U8Co
             Pins("trade class", "archive:trade_class", "AS050Q", "AS013Q");
             Pins("expense item", "archive:expense_item", "AS024Q", "AS050Q");
             Pins("expense item write", ArcGuard.RuleKey("expense_item", "delete"), "AS024", "AS024Q");
+            CheckInventoryCreate();
             Pins("rd style", "archive:rd_style", "AS016Q", "AS006Q");
             Pins("rd style write", ArcGuard.RuleKey("rd_style", "delete"), "AS016", "AS006");
             Pins("ar aging", "report:arap_aging:ar", "AR060301", "AR060202_01");
@@ -86,6 +89,34 @@ namespace U8Co
             // 固定资产卡片修改 FA1505（K122），放行卡片新增 FA1502、删除 FA1506 不连带。
             Pins("fa card update", ArcGuard.RuleKey(ArcFa.Name, "update"), "FA1505", "FA1502");
             Pins("fa card create not update", ArcGuard.RuleKey(ArcFa.Name, "create"), "FA1502", "FA1505");
+        }
+
+        // 存货新增只认「存货档案编辑」AS009：查询 AS009Q、删除 AS009D、批改 AS009M 都不放行，403 no_permission；
+        // 存货新增由桥检查功能权限。
+        static void CheckInventoryCreate()
+        {
+            string key = ArcGuard.RuleKey("inventory", "create");
+            string[] bad = new string[] { "AS009Q", "AS009D", "AS009M", "AS011" };
+            for (int i = 0; i < bad.Length; i++)
+            {
+                Pins("inventory create " + bad[i], key, "AS009", bad[i]);
+            }
+            PermRule rule = PermRegistry.ForKey(key);
+            PermContext yes = Ctx();
+            yes.Funcs.Add("AS009");
+            PermCheck.RequireRule(yes, rule);
+            bool denied = false;
+            PermContext no = Ctx();
+            no.Funcs.Add("AS009Q");
+            try
+            {
+                PermCheck.RequireRule(no, rule);
+            }
+            catch (BridgeException ex)
+            {
+                denied = ex.Status == 403 && ex.Code == "no_permission" && ex.Message == "没有存货档案新增权限";
+            }
+            Expect("inventory create denied", denied);
         }
 
         // 按角色分族的报表：每条键固定一个真实功能 id（持有放行），另取一个别的报表的 id 当错的（持有拒绝）；存货金额遮蔽 id。

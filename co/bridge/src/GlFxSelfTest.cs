@@ -80,12 +80,10 @@ namespace U8Co
         static void CheckLocks()
         {
             string keys = string.Join("|", GlFxReq.LockKeys(Body(2026, 9)));
-            Expect("keys", keys == "gl:transfer:2026-9|gl:post|period:gl|new:gl:转|new:gl:记|new:gl:收|new:gl:付");
-            string odd = string.Join("|", GlFxReq.LockKeys(With("sign", "汇")));
-            Expect("odd sign key", odd.EndsWith("|new:gl:付|new:gl:汇", StringComparison.Ordinal));
-            Expect("common sign once", GlFxReq.LockKeys(With("sign", "转")).Length == 7);
+            Expect("keys", keys == "gl:transfer:2026-9|gl:post|period:gl|new:gl");
             Expect("within", GlFxCheck.Within("2026-09-30", "2026-09-01", "2026-09-30")
                 && !GlFxCheck.Within("2026-10-01", "2026-09-01", "2026-09-30") && !GlFxCheck.Within("2026-09-15", "", ""));
+            Expect("sign same keys", string.Join("|", GlFxReq.LockKeys(With("sign", "汇"))) == keys);
         }
 
         static void CheckAccounts()

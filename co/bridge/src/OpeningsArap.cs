@@ -177,7 +177,7 @@ namespace U8Co
         // 不查单据月份是否结账（单据在启用日期之前，期初的闸门在 OpeningsArapGuard）。
         static void Check(object conn, ArapSpec spec, OpeningsArapAsk ask, ArapInput input, string start)
         {
-            ArapArch.Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", input.Currency, "币种");
+            ArapArch.Currency(conn, input.Currency);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ArapArch.Refs(conn, input.Head, "cdeptcode", "cperson", seen);
             ArapRefs.Party(conn, spec, ask.Partner, start);

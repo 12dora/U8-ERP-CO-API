@@ -3,14 +3,7 @@
 桥地址和密钥没有缺省值。缺任何一项时服务照常启动，/v1/co 返回 503 unavailable。
 账套白名单缺省为空，此时每个业务调用都返回 403 account_not_allowed。
 U8CO_READONLY_ACCOUNTS 列出只开放读取的账套（必须都在 U8CO_ACCOUNTS 里），这些账套的写路由一律 403 account_read_only。
-U8CO_READONLY_EXCEPTIONS 是 JSON 数组，按账套、操作员精确放行只读账套上的 archives/customer_person、customer_fields、
-customer_address、customer_address_add、customer_address_delete、customer_invoice_company_add、
-customer_invoice_company_delete、customer_invoice_company，archives/create、archives/delete 的 district_class，
-以及登记表里的单据 (op, 单据类型)：vouchers/head_fix、so_defines、tax_fix，销售订单的 create、update、close、verify，
-发货单的 verify 与参照销售订单 generate，销售发票的复核 verify，销售发票与采购发票的应收 / 应付审核 arap_verify 与弃审 arap_unverify，三类单据的 change，
-四张质量单据的 workflow/approve、disagree，收款单或付款单的手工核销 arap/writeoff，应收应付制单 arap/voucher，
-应收侧取消核销 arap/writeoff/cancel、应收凭证重做 arap/voucher/redo 与发票取消制单 arap/voucher/delete
-（见 readonly_exceptions、readonly_voucher_ops、readonly_workflow_ops、readonly_arap_ops）。
+U8CO_READONLY_EXCEPTIONS 是 JSON 数组，按账套、操作员或调用系统逐项开放只读账套上的写操作（见 readonly_exceptions）。
 可选的 U8CO_BRIDGE_ROUTES_FILE 让指定账套走另一个桥；这个文件有任何问题进程都起不来。
 调用统计的 U8CO_STATS_* 见 co_stats_config。
 可选的 U8CO_DOCS_URL 是文档站点根地址：设了时 /v1/openapi.json 的文档链接换成绝对地址（离线导出仍是相对地址）。
@@ -24,8 +17,9 @@ import os
 import re
 import stat
 from dataclasses import dataclass, field
-from datetime import timedelta, timezone
+from datetime import timedelta, timezone, tzinfo
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, parse_audit_dir, parse_retention
 from u8co_api.co_ic_map import IcMap, load_ic_map  # 公司间对照
@@ -147,15 +141,30 @@ def parse_read_only(raw: str, accounts: tuple[str, ...]) -> tuple[str, ...]:
     return found
 
 
-def parse_zone(raw: str) -> timezone:
+def zone_of(raw: str) -> tzinfo:
+    """解析时区写法，无法识别时抛 ValueError。IANA 时区按日期取偏移（含夏令时）。
+
+    与 events/u8co_events/zone.py、mcp/u8co_mcp/zone.py 三处镜像，共用 zone_vectors.json 核对。
+    """
     match = _OFFSET.fullmatch(raw)
     if match is None:
-        raise SystemExit(f"U8CO_TIMEZONE 必须写成 +HH:MM 或 -HH:MM: {raw!r}")
+        try:
+            return ZoneInfo(raw)
+        except (KeyError, ValueError, OSError):
+            raise ValueError(f"必须是 +HH:MM、-HH:MM 或 IANA 时区名（时区名需要时区数据 tzdata）: {raw!r}") from None
     sign, hours, minutes = match.groups()
     if int(hours) > 14 or int(minutes) > 59:
-        raise SystemExit(f"U8CO_TIMEZONE 超出范围: {raw!r}")
+        raise ValueError(f"的时区偏移超出范围: {raw!r}")
     delta = timedelta(hours=int(hours), minutes=int(minutes))
     return timezone(-delta if sign == "-" else delta)
+
+
+def parse_zone(raw: str) -> tzinfo:
+    """U8CO_TIMEZONE；写法不对时进程起不来。"""
+    try:
+        return zone_of(raw)
+    except ValueError as exc:
+        raise SystemExit(f"U8CO_TIMEZONE {exc}") from None
 
 
 def _audit_target(raw: str) -> str:
@@ -331,9 +340,7 @@ class Settings:
     accounts: tuple[str, ...] = ()
     # 只开放读取的账套（U8CO_READONLY_ACCOUNTS，U8CO_ACCOUNTS 的子集）。写路由在访问桥和写入策略之前 403。
     read_only_accounts: tuple[str, ...] = ()
-    # 只读例外（U8CO_READONLY_EXCEPTIONS）：命中的客户主数据写入、district_class 新增 / 删除、登记表里的 (单据 op, 单据类型)（readonly_voucher_ops）、
-    # 质量单据审批的 approve / disagree（readonly_workflow_ops）、
-    # 收付款单的手工核销 arap/writeoff、制单、取消核销、凭证重做、发票取消制单（readonly_arap_ops）穿过只读闸门，其余仍 403。
+    # 只读例外（U8CO_READONLY_EXCEPTIONS）：命中的写操作穿过只读闸门，其余仍 403。
     read_only_exceptions: tuple[ReadOnlyException, ...] = ()
     timezone: str = DEFAULT_TIMEZONE
     user_header: str = DEFAULT_USER_HEADER

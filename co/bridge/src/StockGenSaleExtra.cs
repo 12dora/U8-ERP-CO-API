@@ -59,7 +59,7 @@ namespace U8Co
         static void SettleOneOutExtras(OutExtraState st, int outId)
         {
             object conn = st.Job.Ctx.Conn;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, OutExtraRowsSql, new object[] { outId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutExtraRowsSql, new object[] { outId });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int autoId = CoRows.AsId(CoRows.Col(rows[i], "AutoID"));

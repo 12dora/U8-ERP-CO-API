@@ -183,7 +183,7 @@ namespace U8Co
             string[] so = MetaFieldsVt.Plan(Kinds.Find("sale_order"));
             Expect("vt so", so[0] == "17" && so[2] == MetaFieldsVt.Com);
             string[] arr = MetaFieldsVt.Plan(Kinds.Find("arrival"));
-            Expect("vt arrival", arr[0] == "26" && MetaFieldsVt.ParseVt(arr[1]) == 8169 && arr[2] == MetaFieldsVt.Fixed);
+            Expect("vt arrival", arr[0] == "26" && MetaFieldsVt.ParseVt(arr[1]) == 8169 && arr[2] == MetaFieldsVt.Card);
             string[] qm = MetaFieldsVt.Plan(Kinds.Find("qm_incoming_check"));
             Expect("vt qm", qm[0] == "QM03" && MetaFieldsVt.ParseVt(qm[1]) == 353);
             Expect("vt parse", MetaFieldsVt.ParseVt(" 95 ") == 95 && MetaFieldsVt.ParseVt(null) == 0 && MetaFieldsVt.ParseVt("-1") == 0);

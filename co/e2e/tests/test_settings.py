@@ -62,6 +62,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.foreign_probe, support.foreign_account())
         self.assertEqual(cfg.ssh_target, "u8co-ops@192.0.2.10")
 
+    def test_default_u8_home_is_the_installer_default(self) -> None:
+        cfg = from_dict(_without("server", "u8_home"))
+        self.assertEqual(cfg.protected, ("C:\\U8SOFT",))
+
     def test_required_keys(self) -> None:
         for section, key in (("server", "host"), ("account", "code"), ("account", "year"), ("account", "denied")):
             with self.assertRaises(ConfigError, msg=key):

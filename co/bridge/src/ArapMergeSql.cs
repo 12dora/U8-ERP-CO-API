@@ -71,7 +71,7 @@ namespace U8Co
         public static List<MergeLine> OpenLines(object conn, string flag, string type, string code, string dw)
         {
             List<MergeLine> lines = new List<MergeLine>();
-            foreach (Dictionary<string, object> r in Rows.Query(conn, OpenQuery(flag), new object[] { flag, type, code, dw }, 1001))
+            foreach (Dictionary<string, object> r in LineCap.QueryLines(conn, OpenQuery(flag), new object[] { flag, type, code, dw }))
             {
                 MergeLine line = new MergeLine();
                 line.Type = type;

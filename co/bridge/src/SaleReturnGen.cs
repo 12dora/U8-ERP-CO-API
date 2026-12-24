@@ -214,7 +214,7 @@ namespace U8Co
             internal List<RetLine> Lines;
             // 已开票退货（表头 bneedbill=1，回写原行 fretqtyykp）；否则未开票退货（bneedbill=0，回写 fretqtywkp）。
             internal bool Invoiced;
-            // K12 参照退货申请单生成时，响应的来源是申请单（RetEcho）；否则为空，来源是 SourceId 的发货单。
+            // 参照退货申请单生成时，响应的来源是申请单（RetEcho）；否则为空，来源是 SourceId 的发货单。
             internal string EchoKind;
             internal int EchoId;
         }
@@ -236,7 +236,7 @@ namespace U8Co
             internal decimal RoomI;
             // 事务里保存前读到的原行 fretqtywkp 或 fretqtyykp（按 Invoiced）。
             internal decimal AccBefore;
-            // K12 参照退货申请单：申请单行 AutoID、单号，事务里保存前读到的申请行 fretqty（SaleGenApplyRet.cs）。
+            // 参照退货申请单：申请单行 AutoID、单号，事务里保存前读到的申请行 fretqty（SaleGenApplyRet.cs）。
             internal int AppLine;
             internal string AppCode;
             internal decimal AppBefore;

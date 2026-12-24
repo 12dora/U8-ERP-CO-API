@@ -11,9 +11,9 @@ namespace U8Co
             VoucherKind kind = Kinds.Find("sale_out");
             Expect("kind", kind != null && kind.StType == "32" && kind.Creatable && kind.Deletable && kind.Updatable);
             Expect("still generate", kind.Sources != null && Array.IndexOf(kind.Sources, "dispatch") >= 0);
-            Expect("head 32", StockDom.BusType("32") == "普通销售" && StockDom.TemplateId("32") == "87");
-            Expect("head 09 kept", StockDom.BusType("09") == "其他出库" && StockDom.TemplateId("09") == "85");
-            Expect("head 08 kept", StockDom.BusType("08") == "其他入库" && StockDom.TemplateId("08") == "67");
+            Expect("head 32", StockDom.BusType("32") == "普通销售" && MetaFieldsVt.Plan(Kinds.Find("sale_out"))[1] == "87");
+            Expect("head 09 kept", StockDom.BusType("09") == "其他出库" && MetaFieldsVt.Plan(Kinds.Find("other_out"))[1] == "85");
+            Expect("head 08 kept", StockDom.BusType("08") == "其他入库" && MetaFieldsVt.Plan(Kinds.Find("other_in"))[1] == "67");
             CheckFields(kind);
             CheckRequests(kind);
             // 库存单据的序列号（StockSn*）。

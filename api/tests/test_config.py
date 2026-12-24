@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
+from u8co_api import co_clock
 from u8co_api.calllog import configure_audit
 from u8co_api.co_client import build_bridge
-from u8co_api.config import _private_enough, load_settings, parse_zone
+from u8co_api.config import _private_enough, load_settings, parse_zone, zone_of
 
 SECRET = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 BRIDGE = "http://192.0.2.10:18089/u8co"
@@ -155,6 +157,45 @@ def test_malformed_values_stop_the_process(env, name: str, value: str) -> None:
 def test_zone_offsets() -> None:
     assert parse_zone("+08:00").utcoffset(None) == timedelta(hours=8)
     assert parse_zone("-03:30").utcoffset(None) == -timedelta(hours=3, minutes=30)
+
+
+_ZONES = json.loads(
+    (Path(__file__).resolve().parents[2] / "co/client/tests/fixtures/zone_vectors.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", _ZONES["valid"], ids=lambda case: f"{case['zone']} {case['date']}")
+def test_zone_vectors(case: dict) -> None:
+    noon = datetime.fromisoformat(case["date"] + "T12:00:00").replace(tzinfo=parse_zone(case["zone"]))
+    assert noon.utcoffset() == timedelta(minutes=case["minutes"])
+
+
+@pytest.mark.parametrize("raw", _ZONES["invalid"])
+def test_zone_vectors_invalid(raw: str) -> None:
+    with pytest.raises(ValueError):
+        zone_of(raw)
+    with pytest.raises(SystemExit, match="U8CO_TIMEZONE"):
+        parse_zone(raw)
+
+
+def test_iana_zone_is_accepted(env) -> None:
+    env(U8CO_TIMEZONE="America/New_York")
+    assert load_settings().timezone == "America/New_York"
+
+
+@pytest.mark.parametrize(
+    ("instant", "expected"),
+    [("2026-07-01T04:30:00+00:00", "2026-07-01"), ("2026-01-01T04:30:00+00:00", "2025-12-31")],
+)
+def test_login_date_follows_daylight_saving(monkeypatch, instant: str, expected: str) -> None:
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(instant).astimezone(tz)
+
+    monkeypatch.setattr(co_clock, "datetime", Frozen)
+    monkeypatch.setattr(co_clock, "_ZONE", [parse_zone("America/New_York")])
+    assert co_clock.login_defaults() == (expected, expected[:4])
 
 
 def test_explicit_missing_trust_file_stops_the_process(env, tmp_path) -> None:

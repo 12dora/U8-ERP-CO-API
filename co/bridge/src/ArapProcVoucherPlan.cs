@@ -31,7 +31,7 @@ namespace U8Co
             {
                 ArapCashItems.Finish(conn, ask.CashItems);
             }
-            gl.Key.Sign = Sign(conn, ArapProcVoucherReq.SignOf(ask));
+            gl.Key.Sign = GlSign.Resolve(conn, ask.Sign, ArapProcVoucherReq.SignOf(ask));
             gl.Seq = GlState.SignSeq(conn, gl.Key.Sign);
             gl.OutSign = ArapProcVoucherReq.OutSign(ask.Style, ask.Flag);
             gl.Digest = lines[0].Line.Digest;
@@ -84,16 +84,6 @@ namespace U8Co
         static bool MergeOn(object conn, string flag)
         {
             return AccOption.Bool(conn, flag, "bYPzKMHB", true);
-        }
-
-        static string Sign(object conn, string sign)
-        {
-            string adjust = Rows.Scalar(conn, "select convert(varchar(4), isnull(iAdjustFlag,0)) from dsign where csign=?", new object[] { sign });
-            if (adjust == null || adjust.Trim() == "1")
-            {
-                throw ArapVoucherDoc.Refuse("凭证类别 " + sign + " 不存在或是调整期凭证类别，请用 sign 指定");
-            }
-            return sign;
         }
 
         // 预演（validate）：Prepare 提交之前把计划凭证交给 detail；提交钩子回滚（外部业务号的分配一并撤销），不调用凭证导入。

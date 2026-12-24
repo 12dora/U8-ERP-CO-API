@@ -6,6 +6,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+from co.e2e.account_values import tax_rate
 from co.e2e.casespec.assertutil import as_num, multiple_qty
 from co.e2e.casespec.env import Env
 from co.e2e.testdata import value as td
@@ -72,7 +73,7 @@ def _parts(text: str, count: int) -> list[str]:
     return [item.strip() for item in parts]
 
 
-def _sale_add(parts: list[str], today: str) -> dict:
+def _sale_add(parts: list[str], today: str, default: int | float) -> dict:
     inv, rate, price, tax, _pre = parts[4:]
     when = (date.fromisoformat(today) + timedelta(days=3)).isoformat()
     return {
@@ -80,7 +81,7 @@ def _sale_add(parts: list[str], today: str) -> dict:
         "cInvCode": _plain(inv, 60),
         "iQuantity": as_num(multiple_qty(rate)),
         "iTaxUnitPrice": as_num(price or "1"),
-        "iTaxRate": as_num(tax or "13"),
+        "iTaxRate": as_num(tax) if tax else default,
         "dPreDate": when,
     }
 
@@ -92,7 +93,7 @@ def sale_update(env: Env) -> dict:
         raise ValueError("主数据不完整")
     lines = [
         {"op": "update", "line_id": _bag_id(env, "so_line"), "iQuantity": _plus(env, "so_qty")},
-        _sale_add(parts, env.today),
+        _sale_add(parts, env.today, tax_rate(env.bag)),
     ]
     return {"type": "sale_order", "id": _focus(env), "head": {"cMemo": "CO桥回归改"}, "lines": lines}
 
@@ -149,7 +150,7 @@ def po_body(env: Env) -> dict:
         "cBusType": _plain(parts[4], 8),
         "cexch_name": _plain(parts[5], 8),
         "nflat": _number(parts[6], False),
-        "iTaxRate": _number(parts[7], True),
+        "iTaxRate": _number(parts[7], True) if parts[7] else tax_rate(env.bag),
         "dPODate": env.today,
         "cMemo": "CO桥回归",
     }

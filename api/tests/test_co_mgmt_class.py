@@ -19,8 +19,9 @@ from tests.test_co_mgmt_reports import (
     _sales,
     _srow,
 )
+from u8co_api.co_ic_core import FanResult
 from u8co_api.co_ic_map import parse_ic_map
-from u8co_api.co_mgmt_sales_ic import IC_CUSTOMERS_MAX, group_partners, ic_params, plan_partners
+from u8co_api.co_mgmt_sales_ic import IC_CUSTOMERS_MAX, group_partners, ic_params, ic_refused, plan_partners
 from u8co_api.errors import bad_request
 
 _KEYS = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
@@ -192,6 +193,13 @@ def test_old_bridge_without_ic_customers_is_retried_without_it() -> None:
     assert data["by_account"]["802"]["rows"][0]["ic_account"] == "801"
     assert any("ic_customers" in line and "802" in line for line in data["warnings"])
     assert ["ic_customers" in payload for payload in fake.sent(_B_SALES)] == [True, False]
+
+
+@pytest.mark.parametrize(("count", "refused"), [(21, True), (20, False)])
+def test_old_bridge_limit_of_ic_customers_is_recognised(count: int, refused: bool) -> None:
+    error = {"code": "bad_request", "message": "ic_customers 必须是不超过 20 个客户编码组成的数组"}
+    result = FanResult(False, 400, None, error)
+    assert ic_refused(result, {"ic_customers": [f"C{n}" for n in range(count)]}) is refused
 
 
 def test_other_bad_requests_are_not_retried() -> None:

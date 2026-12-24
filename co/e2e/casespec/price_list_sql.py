@@ -12,10 +12,11 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from co.e2e.account_values import HOME_SQL
+
 MARK = "e2e:price"
 _CODE = re.compile(r"^[0-9A-Za-z._-]{1,20}\Z")
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
-_HOME = "(SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)"
 TABLES = (("customer", "SA_CusUPrice", "AutoID"), ("inventory", "SA_InvUPrice", "AutoID"), ("vendor", "Ven_Inv_Price", "Autoid"))
 
 # 各表插入的列（顺序同临时表 #p 的列）。
@@ -49,7 +50,7 @@ def pick_sql() -> str:
     """一行：<客户>|<客户分类>|<存货>|<供应商>|<本位币>。编码都只含字母数字和 ._-；挑不全时没有行。"""
     return (
         "SET NOCOUNT ON;\n"
-        "SELECT TOP (1) N'ROW:' + c.code + N'|' + c.cls + N'|' + i.code + N'|' + v.code + N'|' + " + _HOME + " AS v\n"
+        "SELECT TOP (1) N'ROW:' + c.code + N'|' + c.cls + N'|' + i.code + N'|' + v.code + N'|' + " + HOME_SQL + " AS v\n"
         "FROM (SELECT TOP (1) LTRIM(RTRIM(x.cCusCode)) AS code, ISNULL(LTRIM(RTRIM(x.cCCCode)), N'') AS cls FROM dbo.Customer AS x\n"
         "  WHERE x.dEndDate IS NULL AND LTRIM(RTRIM(x.cCusCode)) " + _SAFE + " AND LEN(LTRIM(RTRIM(x.cCusCode))) <= 20\n"
         "    AND ISNULL(LTRIM(RTRIM(x.cCCCode)), N'') " + _SAFE + " AND LEN(ISNULL(x.cCCCode, N'')) <= 20\n"
@@ -61,7 +62,7 @@ def pick_sql() -> str:
         "CROSS JOIN (SELECT TOP (1) LTRIM(RTRIM(w.cVenCode)) AS code FROM dbo.Vendor AS w\n"
         "  WHERE w.dEndDate IS NULL AND LTRIM(RTRIM(w.cVenCode)) " + _SAFE + " AND LEN(LTRIM(RTRIM(w.cVenCode))) <= 20\n"
         "  ORDER BY w.cVenCode) AS v\n"
-        "WHERE " + _HOME + " IS NOT NULL;\n"
+        "WHERE " + HOME_SQL + " IS NOT NULL;\n"
     )
 
 
@@ -79,7 +80,7 @@ def _insert(table: str, key: str, cols: str) -> str:
 def _batch(fill: str, table: str, key: str, cols: str) -> str:
     return (
         "SET NOCOUNT ON;\nSET XACT_ABORT ON;\n"
-        f"DECLARE @home nvarchar(8) = {_HOME};\n"
+        f"DECLARE @home nvarchar(8) = {HOME_SQL};\n"
         "BEGIN TRY\n  BEGIN TRANSACTION;\n"
         + fill
         + _insert(table, key, cols)

@@ -11,7 +11,7 @@ from u8co_api import co_mgmt_cache
 from u8co_api.co_ic_map import parse_ic_map
 from u8co_api.co_mgmt_lines import parse_mgmt_lines
 from u8co_api.co_models_ic import MAX_ACCOUNTS
-from u8co_api.errors import ApiError, unavailable
+from u8co_api.errors import ApiError, bad_request, unavailable
 
 _PNL = "/v1/co/mgmt/pnl"
 _META = "/v1/co/mgmt/meta"
@@ -54,6 +54,8 @@ class MgmtFake:
         self.pnl = {"801": list(_ROWS_801), "802": list(_ROWS_802), "803": []}
         self.sales: dict[str, list[dict]] = {}
         self.sales_others: dict[str, dict] = {}
+        # False 表示旧桥：带 ic_customers 的请求因含未知字段被拒绝。
+        self.ic_supported = True
         self.fail: dict[tuple[str, str], ApiError] = {}
 
     def call(self, path: str, payload: dict) -> dict:
@@ -73,9 +75,25 @@ class MgmtFake:
                 for row in self.sales.get(acc, [])
                 if row.get("period", period) == period
             ]
+            if "ic_customers" in payload:
+                return self._ic_totals(acc, period, payload["ic_customers"])
+            # hidden 的行并在 others 里，按客户的列表里看不到。
+            listed = [row for row in rows if not row.get("hidden")]
             others = self.sales_others.get(acc) if period == 1 else None
-            return {"ok": True, "items": rows, "others": others}
+            return {"ok": True, "items": listed, "others": others}
         raise AssertionError(path)
+
+    def _ic_totals(self, acc: str, period: int, codes: list[str]) -> dict:
+        if not self.ic_supported:
+            raise bad_request("含未知字段", "bad_request")
+        rows = [
+            row
+            for row in self.sales.get(acc, [])
+            if row["customer_code"] in codes and row.get("period", period) == period
+        ]
+        keys = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
+        totals = {key: sum(row.get(key, 0) for row in rows) for key in keys}
+        return {"ok": True, "items": [], "others": None, "ic_totals": totals}
 
     def health(self) -> dict:
         return {"ok": True}
@@ -271,88 +289,22 @@ def test_consolidation_needs_the_ic_map_unless_turned_off() -> None:
     assert data["consolidated"] is None and [item["name"] for item in data["accounts"]] == ["801", "802"]
 
 
-_SALES_RULE = {
-    "rule": "rev_cogs",
-    "seller": "802",
-    "buyer": "801",
-    "revenue_source": "sales_to_customer",
-    "cost_source": "ia_to_customer",
-}
-
-
-def test_consolidation_eliminates_internal_sales_and_recomputes_ratios() -> None:
+def test_first_level_other_than_four_reads_leaf_subjects() -> None:
+    lines = parse_mgmt_lines(
+        {
+            "version": 1,
+            "first_level": 3,
+            "lines": [
+                {"id": "revenue", "name": "营业收入", "codes": {"*": ["501"]}, "sign": "income"},
+                {"id": "cogs", "name": "营业成本", "codes": {"*": ["541"]}, "sign": "expense"},
+            ],
+            "derived": [],
+        }
+    )
     fake = MgmtFake()
-    fake.sales["802"] = [
-        {"period": 1, "customer_code": "C900001", "revenue": 300, "cogs": 200},
-        {"period": 2, "customer_code": "C900001", "revenue": 100, "cogs": 50},
-        {"period": 1, "customer_code": "C900011", "revenue": 100, "cogs": 50},
-    ]
-    client = _mgmt_client(fake, ic_map=_map(_SALES_RULE))
-    data = client.post(_PNL, json=_pnl(("801", "802"))).json()
+    data = _mgmt_client(fake, mgmt_lines=lines).post(_PNL, json=_pnl(("801",))).json()
     assert data["complete"] is True
-    merged = _lines(data["consolidated"])
-    # 收入 1500 + 600 − 400，成本 900 + 250 − 250。
-    assert merged["revenue"]["total"] == 1700 and merged["revenue"]["periods"] == {"1": 1100, "2": 600}
-    assert merged["cogs"]["total"] == 900 and merged["gross_profit"]["total"] == 800
-    assert data["consolidated"]["ratios"]["gross_margin_pct"] == 47.06
-    (elim,) = data["eliminations"]
-    assert (elim["seller"], elim["buyer"], elim["customer"]) == ("802", "801", "C900001")
-    assert (elim["revenue"], elim["cogs"]) == (400, 250)
-    assert elim["periods"]["1"] == {"revenue": 300, "cogs": 200}
-    assert "未抵销存货中未实现的内部利润" in data["notes"]
-    sent = [payload for path, payload in fake.calls if path == _B_SALES]
-    assert [(item["acc"], item["period_from"], item["period_to"]) for item in sent] == [("802", 1, 1), ("802", 2, 2)]
-    assert all(item["group_by"] == ["customer"] and item["top"] == 500 for item in sent)
-
-
-def test_whole_line_sources_need_no_sales_call() -> None:
-    fake = MgmtFake()
-    rule = dict(_SALES_RULE, revenue_source="gl_revenue_all", cost_source="gl_cogs_all")
-    data = _mgmt_client(fake, ic_map=_map(rule)).post(_PNL, json=_pnl(("801", "802"))).json()
-    merged = _lines(data["consolidated"])
-    assert merged["revenue"]["total"] == 1500 and merged["cogs"]["total"] == 900
-    assert fake.count(_B_SALES) == 0
-
-
-def test_failed_period_stops_further_sales_reads() -> None:
-    fake = MgmtFake()
-    fake.fail[("802", _B_SALES)] = unavailable("CO 桥不可达")
-    data = _mgmt_client(fake, ic_map=_map(_SALES_RULE)).post(_PNL, json=_pnl(("801", "802"))).json()
-    assert data["consolidated"] is None
-    # 首期失败后不再读后面的期间。
-    assert fake.count(_B_SALES) == 1
-
-
-def test_failed_sales_read_withholds_the_consolidation() -> None:
-    fake = MgmtFake()
-    fake.fail[("802", _B_SALES)] = unavailable("CO 桥不可达")
-    data = _mgmt_client(fake, ic_map=_map(_SALES_RULE)).post(_PNL, json=_pnl(("801", "802"))).json()
-    assert data["consolidated"] is None and data["complete"] is False
-    assert any("销售统计读取失败" in item for item in data["warnings"])
-
-
-def test_sales_beyond_top_withhold_the_consolidation() -> None:
-    fake = MgmtFake()
-    fake.sales["802"] = [{"period": 1, "customer_code": "C900001", "revenue": 300, "cogs": 200}]
-    fake.sales_others["802"] = {"groups": 3, "qty": 2, "revenue": 50, "cogs": 0}
-    data = _mgmt_client(fake, ic_map=_map(_SALES_RULE)).post(_PNL, json=_pnl(("801", "802"))).json()
-    assert data["consolidated"] is None and data["complete"] is False
-    assert any("并入「其他」" in item for item in data["warnings"])
-    assert [payload["top"] for path, payload in fake.calls if path == _B_SALES] == [500, 500]
-
-
-def test_zero_others_keep_the_consolidation() -> None:
-    fake = MgmtFake()
-    fake.sales["802"] = [{"period": 1, "customer_code": "C900001", "revenue": 300, "cogs": 200}]
-    fake.sales_others["802"] = {"groups": 2, "qty": 0, "revenue": 0, "cogs": 0}
-    data = _mgmt_client(fake, ic_map=_map(_SALES_RULE)).post(_PNL, json=_pnl(("801", "802"))).json()
-    assert data["complete"] is True and data["consolidated"] is not None
-
-
-def test_group_without_rev_cogs_says_so() -> None:
-    data = _mgmt_client(MgmtFake()).post(_PNL, json=_pnl(("801", "802"))).json()
-    assert _lines(data["consolidated"])["revenue"]["total"] == 2100
-    assert any("rev_cogs" in item for item in data["notes"]) and data["eliminations"] == []
+    assert [payload["detail"] for path, payload in fake.calls if path == _B_PNL] == ["leaf"]
 
 
 def test_site_lines_ask_for_leaf_detail_only_where_needed() -> None:
@@ -402,14 +354,14 @@ def test_bad_requests_are_400(change: dict) -> None:
     assert reply.status_code == 400 and fake.calls == []
 
 
-def test_eight_logins_are_accepted() -> None:
-    eight = _accs(MAX_ACCOUNTS)
+def test_max_logins_are_accepted() -> None:
+    most = _accs(MAX_ACCOUNTS)
     fake = MgmtFake()
-    fake.meta.update({acc: _meta() for acc in eight})
-    fake.pnl.update({acc: [] for acc in eight})
-    reply = _mgmt_client(fake, co_accounts=eight).post(_PNL, json=_pnl(eight, consolidate=False))
+    fake.meta.update({acc: _meta() for acc in most})
+    fake.pnl.update({acc: [] for acc in most})
+    reply = _mgmt_client(fake, co_accounts=most).post(_PNL, json=_pnl(most, consolidate=False))
     assert reply.status_code == 200, reply.text
-    assert list(reply.json()["by_account"]) == list(eight)
+    assert list(reply.json()["by_account"]) == list(most)
 
 
 def test_meta_lists_each_account_without_caching() -> None:

@@ -48,12 +48,18 @@ class FakeAccount:
         self.rules = dict(MATCHING)
         self.subjects = {data.GL["expense_account"]: "1", data.GL["payable_account"]: "1"}
         self.cash = [data.GL["cash_flow_item"]]
+        self.home = data.CURRENCY
+        self.currencies: list[str] = []
         self.writes: list[str] = []
         self.posts: list[str] = []
 
     def sql(self, query: str) -> RemoteResult:
         if "FROM GradeDef_Base" in query:
             return RemoteResult(0, table(["kw", "coding_rule"], [[k, v] for k, v in self.rules.items()]))
+        if "iotherused = -1) AS name" in query:
+            return RemoteResult(0, table(["name"], [[self.home]]))
+        if "FROM foreigncurrency WHERE cexch_name IN" in query:
+            return RemoteResult(0, table(["name"], [[c] for c in self.currencies]))
         if "FROM code WHERE" in query:
             return RemoteResult(0, table(["code", "leaf"], [[k, v] for k, v in self.subjects.items()]))
         if "FROM fitemss98" in query:
@@ -96,6 +102,26 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(parsed.get("cycle_codes.department"), ("D9901", "D9902", "D9903"))
         self.assertEqual(parsed.get("gl.bank_account"), "100201")
 
+    def test_money_and_person_overrides(self) -> None:
+        seed = {
+            "currency": "港币",
+            "fx_currency": "欧元",
+            "tax_rate": 0,
+            "person": {"employ_state": "11", "person_type": "102", "employment_form": "002"},
+        }
+        values = config.values(from_dict(_sample(seed)).seed)
+        got = [values[name] for name in ("CURRENCY", "FX_CURRENCY", "TAX_RATE", "EMPLOY_STATE", "PERSON_TYPE")]
+        self.assertEqual(got, ["港币", "欧元", 0, "11", "102"])
+        try:
+            data.configure(values)
+            self.assertEqual(data.CUSTOMERS[0].fields["ccusexch_name"], "港币")
+            self.assertEqual(data.BANKS[1].fields["ccurrencyname"], "港币")
+            self.assertEqual((data.CURRENCIES[0].code, data.CURRENCIES[0].fields), ("欧元", {}))
+            self.assertEqual(data.PERSONS[0].fields["EmploymentForm"], "002")
+        finally:
+            data.configure(data.defaults())
+        self.assertEqual((data.CURRENCY, data.TAX_RATE, data.CURRENCIES[0].fields["code"]), ("人民币", 13, "USD"))
+
     def test_invalid_keys_and_values(self) -> None:
         bad = (
             {"dates": "2025-01-01"},
@@ -107,6 +133,10 @@ class ParseTest(unittest.TestCase):
             {"codes": {"departments": ["D1", "D2"]}},
             {"codes": {"departments": ["D1", "D1", "D3", "D4", "D5"]}},
             {"codes": {"customer_class": "C'1"}},
+            {"currency": "港'币"},
+            {"tax_rate": "13"},
+            {"tax_rate": 100},
+            {"person": {"rank": "1"}},
             {"gl": {"expense_account": "66A2"}},
             [],
         )
@@ -209,6 +239,26 @@ class PreflightTest(unittest.TestCase):
         with self.assertRaises(SeedError) as caught:
             preflight.check(self.ctx)
         self.assertIn("seed.gl.bank_account", str(caught.exception))
+
+    def test_currencies_must_match_the_account(self) -> None:
+        self.account.home = "港币"
+        data.configure(config.values(config.parse({"fx_currency": "欧元"})))
+        with self.assertRaises(SeedError) as caught:
+            preflight.check(self.ctx)
+        self.assertIn("seed.currency", str(caught.exception))
+        self.assertIn("seed.fx_currency", str(caught.exception))
+        self.account.home, self.account.currencies = "人民币", ["欧元"]
+        preflight.check(self.ctx)
+        self.assertEqual(self.account.writes, [])
+
+    def test_position_code_follows_the_coding_rule(self) -> None:
+        self.account.rules["positionclass"] = "32"
+        preflight.check(self.ctx)
+        self.assertEqual((data.POSITION, data.POSITIONS[0].code), ("001", "001"))
+        data.configure(config.values(config.parse({"codes": {"position": "01"}})))
+        with self.assertRaises(SeedError) as caught:
+            preflight.check(self.ctx)
+        self.assertIn("seed.codes.position", str(caught.exception))
 
     def test_levels(self) -> None:
         self.assertEqual(preflight.levels("22222"), [2, 4, 6, 8, 10])

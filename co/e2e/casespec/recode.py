@@ -21,6 +21,7 @@ import os
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import home_fields, tax_rate
 from co.e2e.casespec import recode_sql as q
 from co.e2e.casespec.dispatch_add_sql import pick_sql
 from co.e2e.casespec.dispatch_line_bdefine_sql import kind_of
@@ -106,10 +107,10 @@ def _two_line_so(run: _Run, parts: list[str]) -> int:
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
         "cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "cBusType": "普通销售",
-        "cexch_name": "人民币", "iExchRate": 1, "iTaxRate": 13, "dDate": run.env.today, "cMemo": _MEMO,
+        **home_fields(run.env.bag), "dDate": run.env.today, "cMemo": _MEMO,
     }
     pre = (date.fromisoformat(run.env.today) + timedelta(days=3)).isoformat()
-    line = {"cInvCode": inv, "iQuantity": 3, "iTaxUnitPrice": 1, "iTaxRate": 13, "dPreDate": pre}
+    line = {"cInvCode": inv, "iQuantity": 3, "iTaxUnitPrice": 1, "iTaxRate": tax_rate(run.env.bag), "dPreDate": pre}
     so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": [dict(line), dict(line)]}, "新建 2 行销售订单")
     run.drop("sale_order", so)
     _verify(run, "sale_order", so)

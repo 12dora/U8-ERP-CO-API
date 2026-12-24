@@ -35,11 +35,11 @@ def test_pairs_and_offsets_reach_the_bridge_unchanged() -> None:
     assert (sent["type"], sent["head"], sent["lines"]) == (_KIND, {"settle_date": "2026-09-30"}, lines)
 
 
-def test_up_to_400_lines_for_settle_only() -> None:
-    many = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 401)]
+def test_settle_lines_up_to_bridge_hard_cap() -> None:
+    many = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 2001)]
     fake = FakeBridge()
     assert _client(fake).post(_CREATE, json=_body(many)).status_code == 200
-    too_many = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 402)]
+    too_many = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 2002)]
     assert _client(fake).post(_CREATE, json=_body(too_many)).status_code == 400
     other_ok = _auth(type="other_in", head={"cwhcode": "01"}, lines=[{"cinvcode": "A", "iquantity": 1}] * 500)
     assert _client(fake).post(_CREATE, json=other_ok).status_code == 200

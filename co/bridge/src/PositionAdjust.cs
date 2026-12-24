@@ -46,30 +46,11 @@ namespace U8Co
             return StockCo.AdjustVerify(ctx, item.Type, item.Id, item.Action);
         }
 
-        // 功能权限（U8 授权目录 UA_Auth）：录入 ST010806（修改、删除没有单独的 id，同录入）、审核 ST010802、弃审 ST010803。
-        // 写路由每次现读权限（PermCheck.Of），任何 COM 调用之前。
+        // 功能权限（PermRegistryDocWrite）。写路由每次现读权限（PermCheck.Of），任何 COM 调用之前。
         static void RequireAuth(WorkContext ctx, string op, string action)
         {
-            if (op != "verify")
-            {
-                PermCheck.Require(ctx, "ST010806", "货位调整单" + WriteLabel(op));
-                return;
-            }
-            if (action == "unverify")
-            {
-                PermCheck.Require(ctx, "ST010803", "货位调整单弃审");
-                return;
-            }
-            PermCheck.Require(ctx, "ST010802", "货位调整单审核");
-        }
-
-        static string WriteLabel(string op)
-        {
-            if (op == "create")
-            {
-                return "录入";
-            }
-            return op == "update" ? "修改" : "删除";
+            string done = op != "verify" ? op : action == "unverify" ? "unverify" : "verify";
+            PermCheck.Require(ctx, PermRegistry.DocKey(KindName, done));
         }
 
         static string OpOf(string path)

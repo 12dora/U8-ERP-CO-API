@@ -67,7 +67,7 @@ SELECT TOP (1)
   + LTRIM(RTRIM(ISNULL(m.cBusType, N''))) + N'|'
   + LTRIM(RTRIM(ISNULL(m.cexch_name, N''))) + N'|'
   + ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), m.nflat)), N'1') + N'|'
-  + ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), m.iTaxRate)), N'13') + N'|'
+  + ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), m.iTaxRate)), N'') + N'|'
   + LTRIM(RTRIM(d.cInvCode)) + N'|'
   + CASE WHEN ISNULL(d.bTaxCost, 0) = 1
       THEN ISNULL(CONVERT(varchar(40), CONVERT(decimal(18,6), d.iTaxPrice)), N'')

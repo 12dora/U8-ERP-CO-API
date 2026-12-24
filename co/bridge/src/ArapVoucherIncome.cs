@@ -22,6 +22,7 @@ namespace U8Co
     // 该表体行拼出的收入（贷方）分录用给的科目，不查对方科目设置；税金、往来分录不改。科目照常校验（存在、末级、未封存、
     // 不核算外币，辅助项按科目要求从单据取，取不到 409 并点名该行）；本单内合并（ArapVoucherPlan.MergeOption，销售发票总合并）按改写后的科目分组。
     // 给的行不属于本次制单的发票 400（field income_accounts.<AutoID>）。不猜科目：没给的行照旧按 U8 规则取。
+    // 混合类型合并只收一张销售发票加一张应收单，键只认发票的表体行（两张表的行主键可能相同，Owns）。
     internal static class ArapVoucherIncome
     {
         public const string Field = "income_accounts";
@@ -52,9 +53,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField(Field, "income_accounts 必须是 {表体行主键: 科目编码} 对象");
             }
-            if (ArapVoucherReq.MixedKinds(refs))
+            if (ArapVoucherReq.MixedKinds(refs) && !InvoiceWithBill(refs))
             {
-                throw BridgeException.BadField(Field, "混合类型合并制单不支持 income_accounts（不同单据表的表体行主键可能冲突）");
+                throw BridgeException.BadField(Field, "混合类型合并制单只有一张销售发票加一张应收单时支持 income_accounts");
             }
             if (!AnySupports(kind, refs))
             {
@@ -84,6 +85,30 @@ namespace U8Co
                 map[line] = account;
             }
             return map;
+        }
+
+        static bool InvoiceWithBill(List<VoucherDocRef> refs)
+        {
+            return refs.Count == 2 && ArapVoucherReq.HasKind(refs, "sale_invoice") && ArapVoucherReq.HasKind(refs, "ar_bill");
+        }
+
+        // income_accounts 的键是不是这张单据的表体行主键：发票与应收单合并时只认发票。
+        static bool Owns(VoucherDoc doc)
+        {
+            return !ArapVoucherReq.MixedKinds(doc.Ask.Refs) || doc.DocKind == "sale_invoice";
+        }
+
+        // 给这一行指定的科目；没给，或键不属于这张单据时为 null。
+        internal static string Given(VoucherDoc doc, VoucherPart part)
+        {
+            string given = null;
+            int line;
+            if (Owns(doc) && part.BillLine.Length > 0
+                && int.TryParse(part.BillLine, NumberStyles.None, CultureInfo.InvariantCulture, out line))
+            {
+                doc.Ask.Income.TryGetValue(line, out given);
+            }
+            return given;
         }
 
         static bool AnySupports(string kind, List<VoucherDocRef> refs)
@@ -119,7 +144,7 @@ namespace U8Co
             return int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out id) ? id : 0;
         }
 
-        static string Code(string text)
+        internal static string Code(string text)
         {
             string code = text == null ? "" : text.Trim();
             if (code.Length == 0 || code.Length > AccountMax)
@@ -140,12 +165,7 @@ namespace U8Co
         // 没改写：按 U8 规则取，取不到 409（同原来）。改写：用给的科目；默认科目只为预览取，取不到为空。
         public static void Assign(object conn, VoucherDoc doc, int year, string column, OppKeys keys, VoucherPart part)
         {
-            string given = null;
-            int line;
-            if (part.BillLine.Length > 0 && int.TryParse(part.BillLine, NumberStyles.None, CultureInfo.InvariantCulture, out line))
-            {
-                doc.Ask.Income.TryGetValue(line, out given);
-            }
+            string given = Given(doc, part);
             if (given == null)
             {
                 part.Account = ArapVoucherAcct.Need(conn, doc.Flag, year, column, keys);
@@ -160,12 +180,7 @@ namespace U8Co
         // 应收单 / 应付单的对方分录科目：默认取表体 Ap_Vouchs.cCode，给了 income_accounts 时覆盖。
         public static void AssignBill(VoucherDoc doc, string defaultCode, VoucherPart part, int rowIndex)
         {
-            string given = null;
-            int line;
-            if (part.BillLine.Length > 0 && int.TryParse(part.BillLine, NumberStyles.None, CultureInfo.InvariantCulture, out line))
-            {
-                doc.Ask.Income.TryGetValue(line, out given);
-            }
+            string given = Given(doc, part);
             if (given == null)
             {
                 if (defaultCode.Length == 0)
@@ -220,7 +235,10 @@ namespace U8Co
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (VoucherDoc doc in docs)
             {
-                seen.UnionWith(doc.BodyLines);
+                if (Owns(doc))
+                {
+                    seen.UnionWith(doc.BodyLines);
+                }
             }
             foreach (int line in asked.Keys)
             {

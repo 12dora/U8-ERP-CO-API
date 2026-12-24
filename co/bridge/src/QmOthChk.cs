@@ -65,6 +65,7 @@ namespace U8Co
             job.Date = ask.Date.Length > 0 ? ask.Date : (ctx.Item.Date ?? "").Trim();
             job.Time = QmDom.Now();
             string person = ask.Get("ccheckpersoncode");
+            QmChkSrc.RequireChecker(conn, QmOthSpec.CheckAsk.Vt, person);
             job.PersonName = QmChkSrc.Person(conn, person);
             job.DepCode = ask.Get("cdepcode");
             if (job.DepCode.Length == 0)
@@ -73,16 +74,13 @@ namespace U8Co
             }
             if (job.DepCode.Length == 0)
             {
-                throw BridgeException.BadField("head.cdepcode", "必须指定检验部门 cdepcode（检验员 " + person + " 没有所属部门）");
+                string why = person.Length == 0 ? "没有检验员可取部门" : "检验员 " + person + " 没有所属部门";
+                throw BridgeException.BadField("head.cdepcode", "必须指定检验部门 cdepcode（" + why + "）");
             }
             job.DepName = QmSql.DeptName(conn, job.DepCode);
             job.InspectDepName = QmSql.DeptName(conn, CoRows.Col(job.Head, "CINSPECTDEPCODE"));
             job.Project = QmChkSrc.Project(conn, job);
-            job.ProjectLines = QmSql.Many(conn, QmSql.ProjectLinesSql, 500, CoRows.AsId(CoRows.Col(job.Project, "ID")));
-            if (job.ProjectLines.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "检验方案没有检验指标：" + CoRows.Col(job.Project, "CPROJECTCODE"));
-            }
+            job.ProjectLines = QmChkSrc.Indicators(conn, job.Project);
             job.TypeName = QmSql.CheckTypeName(conn, Or(CoRows.Col(job.Head, "CCHECKTYPECODE"), QmOthSpec.CheckType));
             job.Wf = false;
             job.Dt = ask.Dt > 0m ? ask.Dt : 1m;
@@ -152,7 +150,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", "U8 没有接收检验项目行");
             }
-            QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3], 500, QmOthReq.TplAsk(spec.CodeColumn));
+            QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3], QmOthReq.TplAsk(spec.CodeColumn));
         }
 
         // AddVoucherByRef 对某些其他报检单行会报「单据体行不存在！」。
@@ -191,7 +189,7 @@ namespace U8Co
             {
                 input["head"] = heads[0];
             }
-            input["lines"] = Rows.FromDom(doms[3], 500);
+            input["lines"] = Rows.FromDom(doms[3], LineCap.Max);
             DryRun.Set("input", input);
         }
 

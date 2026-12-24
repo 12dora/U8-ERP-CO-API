@@ -47,9 +47,10 @@ namespace U8Co
             {
                 RequireEdit(names);
                 Dictionary<string, string> row = RowMap();
-                FillHead(kind, names, row, maker);
+                string vt = MetaFieldsVt.Stamp(conn, kind);
+                FillHead(kind, names, row, maker, vt);
                 Overlay(names, row, fields, kind, "head");
-                FillHead(kind, names, row, maker);
+                FillHead(kind, names, row, maker, vt);
                 StockCall.AppendRow(dom, row);
                 object keep = dom;
                 dom = null;
@@ -174,7 +175,8 @@ namespace U8Co
             StockCall.AppendRow(dom, row);
         }
 
-        static void FillHead(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker)
+        static void FillHead(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker,
+            string vt)
         {
             bool inn = kind.StType == "08";
             Put(names, row, "editprop", "A");
@@ -182,7 +184,7 @@ namespace U8Co
             Put(names, row, "cbustype", BusType(kind.StType));
             Put(names, row, "csource", "库存");
             Put(names, row, "brdflag", inn ? "1" : "0");
-            Put(names, row, "vt_id", TemplateId(kind.StType));
+            Put(names, row, "vt_id", vt);
             Put(names, row, "iverifystate", "0");
             Put(names, row, "iswfcontrolled", "0");
             Put(names, row, "bredvouch", "0");
@@ -191,7 +193,6 @@ namespace U8Co
             Put(names, row, "ccode", "");
         }
 
-        // 销售出库单用 U8 的显示模版 87（卡片 0303，参照发货单生成的也是 87）。
         internal static string BusType(string st)
         {
             if (st == "32")
@@ -199,15 +200,6 @@ namespace U8Co
                 return "普通销售";
             }
             return st == "08" ? "其他入库" : "其他出库";
-        }
-
-        internal static string TemplateId(string st)
-        {
-            if (st == "32")
-            {
-                return "87";
-            }
-            return st == "08" ? "67" : "85";
         }
 
         // at：field 前缀，"head" 或 "lines.<下标>"。

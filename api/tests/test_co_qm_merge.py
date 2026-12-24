@@ -26,6 +26,7 @@ _ACCEPTS = (
     _merge(lines=[{"quantity": 3, "fDisQuantity": 1}, {"source_line_id": 12, "fConQuantiy": 0.5}]),
     _merge(lines=[{}, {"quantity": 2, "fRegQuantity": 2}]),
     _merge(merge_rules=[8]),
+    _merge(head={}),
 )
 
 _REJECTS = (
@@ -33,7 +34,7 @@ _REJECTS = (
     _merge([11, 11]),
     _merge([11, 0]),
     _merge(list(range(1, 22))),
-    _merge(head={}),
+    _merge(head={"cCheckPersonCode": ""}),
     _merge(head={"cCheckPersonCode": "P900001", "cWhCode": "01"}),
     _merge(id=7),
     _merge(lines=[{"quantity": 1}]),

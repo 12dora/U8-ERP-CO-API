@@ -48,7 +48,7 @@ namespace U8Co
             body.Remove("fiscal_year");
             Expect("year required", Code(GlTransferReq.PnlPath, body, false, 0) == "fiscal_year");
             string[] keys = GlTransferReq.LockKeys(Body(2025, 6));
-            Expect("keys", keys[0] == "gl:transfer:2025-6" && keys[1] == "gl:post" && Array.IndexOf(keys, "new:gl:转") > 0);
+            Expect("keys", keys[0] == "gl:transfer:2025-6" && keys[1] == "gl:post" && Array.IndexOf(keys, GlLocks.New) > 0);
             Expect("paths", GlTransferReq.IsPath(GlTransferReq.CustomPath) && !GlTransferReq.IsPath(Requests.GlRoot + "create")
                 && GlTransferReq.ActionOf(GlTransferReq.PnlPath) == "gl_transfer_pnl");
         }

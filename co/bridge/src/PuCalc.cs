@@ -4,22 +4,18 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购订单金额。PU 的 BodyCheck 不算价。单价 6 位、金额 2 位，四舍五入远离 0。
+    // 采购订单金额。PU 的 BodyCheck 不算价。折算与取整见 CurrencyCalc。
     // 含税：10000 × 1.13、税率 13 → 价税合计 11300、无税 10000.00、税额 1300.00、无税单价 1.000000。
     internal static class PuCalc
     {
         // 存货档案税率，采购订单（PurchaseEdit）和请购单（PuAppCalc）新行缺省税率共用。
         internal const string InvTaxSql = "select iTaxRate from Inventory where cInvCode=?";
 
-        public static void Apply(Dictionary<string, string> line, decimal exch)
+        public static void Apply(Dictionary<string, string> line, CurrencyCalc fx)
         {
             if (line == null)
             {
                 throw new BridgeException(500, "internal", "缺少表体行");
-            }
-            if (exch <= 0m)
-            {
-                throw new BridgeException(400, "bad_request", "汇率必须大于 0");
             }
             decimal qty = Need(Get(line, "iquantity"), "数量不正确");
             if (qty <= 0m)
@@ -39,14 +35,8 @@ namespace U8Co
             bool tax = Tax(Get(line, "btaxcost"));
             try
             {
-                if (tax)
-                {
-                    FillTax(line, qty, Need(Get(line, "itaxprice"), "单价不正确"), r, exch);
-                }
-                else
-                {
-                    FillNet(line, qty, Need(Get(line, "iunitprice"), "单价不正确"), r, exch);
-                }
+                Fill(line, fx.FromPrice(qty, fx.Price(PriceOf(line, tax)), tax, r), fx);
+                Put(line, "btaxcost", tax ? "1" : "0");
             }
             catch (OverflowException)
             {
@@ -54,52 +44,27 @@ namespace U8Co
             }
         }
 
-        static void FillTax(Dictionary<string, string> line, decimal qty, decimal taxPrice, decimal r, decimal exch)
+        static decimal PriceOf(Dictionary<string, string> line, bool tax)
         {
-            if (taxPrice < 0m)
+            decimal price = Need(Get(line, tax ? "itaxprice" : "iunitprice"), "单价不正确");
+            if (price < 0m)
             {
                 throw new BridgeException(400, "bad_request", "单价不正确");
             }
-            taxPrice = Round6(taxPrice);
-            decimal sum = Round2(qty * taxPrice);
-            decimal money = Round2(sum / (1m + r));
-            decimal tax = sum - money;
-            decimal unit = Round6(taxPrice / (1m + r));
-            Put(line, "btaxcost", "1");
-            Put(line, "itaxprice", Text(taxPrice));
-            Put(line, "iunitprice", Text(unit));
-            Put(line, "isum", Text(sum));
-            Put(line, "imoney", Text(money));
-            Put(line, "itax", Text(tax));
-            Native(line, unit, money, tax, sum, exch);
+            return price;
         }
 
-        static void FillNet(Dictionary<string, string> line, decimal qty, decimal unit, decimal r, decimal exch)
+        static void Fill(Dictionary<string, string> line, PriceLine calc, CurrencyCalc fx)
         {
-            if (unit < 0m)
-            {
-                throw new BridgeException(400, "bad_request", "单价不正确");
-            }
-            unit = Round6(unit);
-            decimal money = Round2(qty * unit);
-            decimal tax = Round2(money * r);
-            decimal sum = money + tax;
-            decimal taxPrice = Round6(unit * (1m + r));
-            Put(line, "btaxcost", "0");
-            Put(line, "iunitprice", Text(unit));
-            Put(line, "itaxprice", Text(taxPrice));
-            Put(line, "imoney", Text(money));
-            Put(line, "itax", Text(tax));
-            Put(line, "isum", Text(sum));
-            Native(line, unit, money, tax, sum, exch);
-        }
-
-        static void Native(Dictionary<string, string> line, decimal unit, decimal money, decimal tax, decimal sum, decimal exch)
-        {
-            Put(line, "inatunitprice", Text(Round6(unit * exch)));
-            Put(line, "inatmoney", Text(Round2(money * exch)));
-            Put(line, "inattax", Text(Round2(tax * exch)));
-            Put(line, "inatsum", Text(Round2(sum * exch)));
+            Put(line, "iunitprice", Text(calc.Unit));
+            Put(line, "itaxprice", Text(calc.TaxPrice));
+            Put(line, "imoney", Text(calc.Net));
+            Put(line, "itax", Text(calc.Tax));
+            Put(line, "isum", Text(calc.Sum));
+            Put(line, "inatunitprice", Text(fx.HomePrice(calc.Unit)));
+            Put(line, "inatmoney", Text(fx.HomeMoney(calc.Net)));
+            Put(line, "inattax", Text(fx.HomeMoney(calc.Tax)));
+            Put(line, "inatsum", Text(fx.HomeMoney(calc.Sum)));
         }
 
         public static bool Tax(string text)
@@ -158,11 +123,6 @@ namespace U8Co
         public static string Qty6(decimal value)
         {
             return Text(Round6(value));
-        }
-
-        static decimal Round2(decimal value)
-        {
-            return Math.Round(value, 2, MidpointRounding.AwayFromZero);
         }
 
         static decimal Round6(decimal value)

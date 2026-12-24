@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.gl_voucher_sql import GlKey
 
 
@@ -89,7 +90,7 @@ WHERE YEAR(h.dDate) = {int(year)}
   AND d.cFlag = N'AR' AND d.cProcStyle = d.cVouchType AND d.iPeriod > 0
   AND ISNULL(m.bflag, 0) = 0 AND ISNULL(m.bflag_AR, 0) = 0
   AND ISNULL(h.cexch_name, N'') <> N''
-  AND h.cexch_name <> (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name <> {HOME_SQL}
   AND ISNULL(h.iExchRate, 0) > 0
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cVouchType = h.cVouchType AND x.cVouchID = h.cSBVCode AND x.cProcStyle = N'XJ')
   AND (
@@ -144,7 +145,7 @@ JOIN dbo.Ar_Detail AS d ON d.cVouchType = h.cVouchType AND d.cVouchID = h.cSBVCo
 WHERE ISNULL(h.bReturnFlag, 0) = 1 AND ISNULL(h.bFirst, 0) = 0
   AND ISNULL(h.cChecker, N'') <> N'' AND ISNULL(h.cInvalider, N'') = N''
   AND d.cFlag = N'AR' AND ISNULL(d.cPZid, N'') LIKE N'AR%'
-  AND h.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name = """ + HOME_SQL + """
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cPZid = d.cPZid AND x.cVouchID <> h.cSBVCode)
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cVouchType = h.cVouchType AND x.cVouchID = h.cSBVCode AND x.cProcStyle = N'XJ')
 ORDER BY h.SBVID DESC;
@@ -195,7 +196,7 @@ FROM dbo.Ap_Vouch AS h
 WHERE h.cFlag = N'AR' AND h.cVouchType LIKE N'R%' AND h.cVouchType <> N'RZ'
   AND ISNULL(h.cCheckMan, N'') <> N''
   AND ISNULL(h.cexch_name, N'') <> N''
-  AND h.cexch_name <> (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name <> {HOME_SQL}
   AND ISNULL(h.iExchRate, 0) > 0
   AND ISNULL(h.iRAmount_f, 0) >= 10
   AND YEAR(h.dVouchDate) <= {int(year)}

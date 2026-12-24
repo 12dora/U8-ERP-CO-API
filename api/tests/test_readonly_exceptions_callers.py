@@ -1,6 +1,6 @@
 """只读例外的 callers 行：按调用系统（API 信任项 name）放行，代替 operators。
 
-callers 只能用于 type=vouchers 的 create / update / close / verify / generate / delete；operators 与 callers 恰好写一个。
+每一条例外都可以写 callers；operators 与 callers 恰好写一个。
 命中时任何操作员都放行（仍受信任项 operators.allow / deny 约束），路由、单据类型、来源规则与 operators 行相同；
 信任项 name 取自已验签令牌，不取自请求体。审计 read_only_match 记 operator 或 caller。假桥，不访问网络。
 """
@@ -13,10 +13,10 @@ import pytest
 from tests.support import audit_line, base_claims, entry
 from tests.test_co_dryrun import DryBridge
 from tests.test_co_gate import FakeBridge, _login
-from tests.test_readonly_exceptions import _ITEM, _RO, _exits, _gated, _refused
+from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
 from u8co_api.auth import Caller
 from u8co_api.co_idem import TRUST_FIELD, caller_tag, caller_trust, idempotency_fields
-from u8co_api.readonly_exceptions import CALLER_OPS, ReadOnlyException, allows, match_of, parse_exceptions
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 from u8co_api.trust import OperatorRule
 
 _APP = "app-a"
@@ -48,24 +48,9 @@ def _ask(voucher: str, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_caller_ops_are_the_non_fixed_registry_rows() -> None:
-    assert CALLER_OPS == {
-        "create",
-        "update",
-        "close",
-        "verify",
-        "arap_verify",
-        "arap_unverify",
-        "generate",
-        "generate_return",
-        "delete",
-        "change",
-    }
-
-
 def test_caller_row_parses_and_summarises() -> None:
     (item,) = _rule("create", "sale_order")
-    assert (item.callers, item.operators, item.op, item.voucher) == (("app-a",), (), "create", "sale_order")
+    assert (item.callers, item.operators) == (("app-a",), ())
     assert item.summary() == {**_BASE, "callers": ["app-a"], "op": "create", "voucher": "sale_order"}
     assert "operators" not in item.summary()
 
@@ -91,20 +76,6 @@ def test_callers_must_be_trust_names(name: str) -> None:
     _exits(raw, _RO, "信任项的 name")
 
 
-@pytest.mark.parametrize(
-    "item",
-    (
-        {**_ITEM, "callers": [_APP]},
-        {**_ITEM, "op": "create", "archives": ["customer"], "callers": [_APP]},
-        {**_BASE, "op": "head_fix", "callers": [_APP]},
-        {**_BASE, "op": "so_defines", "callers": [_APP]},
-    ),
-)
-def test_callers_are_refused_outside_the_voucher_rows(item: dict) -> None:
-    item = {key: value for key, value in item.items() if key != "operators"}
-    _exits(json.dumps([item]), _RO, "callers 只能用于 type=vouchers")
-
-
 def test_caller_rows_still_need_read_only_accounts_and_a_registry_pair() -> None:
     _exits(
         json.dumps([{**_BASE, "callers": [_APP], "op": "create", "voucher": "sale_order", "accounts": ["801"]}]),
@@ -118,7 +89,7 @@ def test_caller_rows_still_need_read_only_accounts_and_a_registry_pair() -> None
         "type=vouchers 时只能是",
     )
     _exits(
-        json.dumps([{**_BASE, "callers": [_APP], "op": "delete", "voucher": "purchase_order"}]),
+        json.dumps([{**_BASE, "callers": [_APP], "op": "delete", "voucher": "arrival"}]),
         _RO,
         "voucher 在 op=delete 时只能是",
     )
@@ -182,20 +153,6 @@ def test_operator_rows_do_not_match_on_trust_name() -> None:
     )
     assert match_of(rules, "co:vouchers/create", _ask("sale_order"), _APP) is None
     assert match_of(rules, "co:vouchers/create", _ask("sale_order", operator="op009"), None) == "operator"
-
-
-def test_forged_caller_rows_do_not_widen() -> None:
-    for type_, op, archives, voucher in (
-        ("archives", "customer_person", None, None),
-        ("vouchers", "head_fix", None, None),
-        ("vouchers", "so_defines", None, None),
-    ):
-        rule = ReadOnlyException(("803",), (), type_, op, archives, voucher, callers=(_APP,))
-        action = ("co:archives/" if type_ == "archives" else "co:vouchers/") + op
-        body = _ask("dispatch" if op == "head_fix" else "sale_order")
-        assert allows((rule,), action, body, _APP) is False, op
-    both = ReadOnlyException(("803",), ("op009",), "vouchers", "create", None, "sale_order", callers=(_APP,))
-    assert allows((both,), "co:vouchers/create", _ask("sale_order"), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

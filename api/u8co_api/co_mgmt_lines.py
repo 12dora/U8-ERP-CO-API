@@ -4,7 +4,8 @@
 没配置文件时用内置的通用定义：按 2007 新会计准则科目表的一级科目。现场的明细科目对照（例如把某个明细科目单列为
 一行）只写在现场的配置文件里，不进代码库。文件有任何问题进程都起不来（同 U8CO_IC_MAP_FILE）。
 
-文件格式：{"version": 1, "lines": [...], "derived": [...]}，不认识的键一律无效。
+文件格式：{"version": 1, "lines": [...], "derived": [...], "first_level": 4}，first_level 可省略，不认识的键一律无效。
+- first_level：账套的一级科目编码长度（1 到 10，缺省 4），资产负债表行定义同一规则。
 - lines[]：{"id", "name", "codes": {"*": ["6001"], "801": ["600111"]}, "sign": "income" | "expense"}。
   codes 的键是 "*"（缺省）或账套号；账套有自己的列表时整个替换缺省列表。科目按前缀匹配。
   income 取贷方减借方，expense 取借方减贷方。一行可以是另一行的「其中」（科目重叠），派生行只引用需要的行。
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,13 +26,18 @@ EXPENSE = "expense"
 REVENUE = "revenue"
 COGS = "cogs"
 DEFAULT_KEY = "*"
+FIRST_LEVEL_DEFAULT = 4
+_FIRST_LEVEL_MAX = 10
+# 桥 mgmt/pnl 的 prefix4 固定按科目前 4 位汇总。
+_PREFIX4_LENGTH = 4
 _LIMIT = 65536
 _MAX_LINES = 60
 _ID = re.compile(r"^[a-z][a-z0-9_]{0,39}\Z")
 _ACC = re.compile(r"^[0-9]{3}\Z")
 _SUBJECT = re.compile(r"^[0-9]{1,20}\Z")
 _NAME = re.compile(r"^[^\x00-\x1f\x7f]{1,40}\Z")
-_TOP_KEYS = frozenset(("version", "lines", "derived"))
+_TOP_REQUIRED = frozenset(("version", "lines", "derived"))
+_TOP_KEYS = _TOP_REQUIRED | {"first_level"}
 _LINE_KEYS = frozenset(("id", "name", "codes", "sign"))
 _DERIVED_REQUIRED = frozenset(("id", "name", "plus"))
 _DERIVED_KEYS = _DERIVED_REQUIRED | {"minus"}
@@ -63,10 +70,15 @@ class MgmtLines:
     derived: tuple[MgmtDerived, ...]
     # default 内置通用定义，file 现场配置文件。
     source: str = "default"
+    first_level: int = FIRST_LEVEL_DEFAULT
 
     def needs_leaf(self, acc: str) -> bool:
-        """该账套有超过 4 位的科目前缀时要按末级科目取数（只按一级科目汇总匹配不到明细前缀）。"""
-        return any(len(code) > 4 for line in self.lines for code in line.codes_for(acc))
+        """该账套有超过一级科目长度的前缀时要按末级科目取数（只按一级科目汇总匹配不到明细前缀）。"""
+        return has_sub_level_codes(self.lines, acc, self.first_level)
+
+    def detail(self, acc: str) -> str:
+        """桥 mgmt/pnl 的取数粒度：prefix4 只在一级科目是 4 位且没有更长的前缀时可用，否则取末级科目。"""
+        return "prefix4" if self.first_level == _PREFIX4_LENGTH and not self.needs_leaf(acc) else "leaf"
 
     def ids(self) -> list[str]:
         return [line.id for line in self.lines] + [item.id for item in self.derived]
@@ -76,6 +88,19 @@ class MgmtLines:
             if item.id == line_id:
                 return item.name
         return line_id
+
+
+def has_sub_level_codes(lines: Iterable[Any], acc: str, first_level: int) -> bool:
+    """行定义（利润表或资产负债表）里，账套 acc 是否有超过一级科目长度的前缀。"""
+    return any(len(code) > first_level for line in lines for code in line.codes_for(acc))
+
+
+def first_level_of(top: dict, fail: Callable[[str], SystemExit]) -> int:
+    """行定义文件顶层的 first_level，缺省 4。fail 是所在文件的启动错误。"""
+    value = top.get("first_level", FIRST_LEVEL_DEFAULT)
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= _FIRST_LEVEL_MAX:
+        raise fail(f"first_level 必须是 1 到 {_FIRST_LEVEL_MAX} 的整数")
+    return value
 
 
 def _line(line_id: str, name: str, codes: tuple[str, ...], sign: str) -> MgmtLine:
@@ -139,7 +164,7 @@ def _json(path: str) -> Any:
 
 def parse_mgmt_lines(data: object) -> MgmtLines:
     """校验已解析的 JSON（load_mgmt_lines 和测试共用）。"""
-    top = _keys("顶层", data, _TOP_KEYS, _TOP_KEYS)
+    top = _keys("顶层", data, _TOP_REQUIRED, _TOP_KEYS)
     if top["version"] != 1 or isinstance(top["version"], bool):
         raise _fail("version 只能是 1")
     raw_lines = top["lines"]
@@ -160,7 +185,7 @@ def parse_mgmt_lines(data: object) -> MgmtLines:
         found = _parse_derived(f"derived[{index}]", item, seen)
         seen.append(found.id)
         derived.append(found)
-    return MgmtLines(lines, tuple(derived), "file")
+    return MgmtLines(lines, tuple(derived), "file", first_level_of(top, _fail))
 
 
 def _keys(where: str, raw: object, required: frozenset[str], allowed: frozenset[str]) -> dict:

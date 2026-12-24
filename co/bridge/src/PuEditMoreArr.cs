@@ -40,7 +40,7 @@ namespace U8Co
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 Dictionary<int, decimal> added = new Dictionary<int, decimal>();
-                PuEditShape shape = EditShape(doms[0], 1);
+                PuEditShape shape = EditShape(ctx.Conn, doms[0], 1);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
                     ArrAddRun run = new ArrAddRun();
@@ -68,9 +68,9 @@ namespace U8Co
 
         // 到货单、退货单（sign −1）共用：行主键 autoid；金额按表头汇率、行上价格和税率（行上没有时用表头税率）重算，
         // 属性对照同生单（AmountNames）。退货单数量、金额为负，单价仍为正。实收 / 合格数量随数量改（PuEditMore.Follow）。
-        internal static PuEditShape EditShape(object head, int sign)
+        internal static PuEditShape EditShape(object conn, object head, int sign)
         {
-            decimal exch = Rate(PuEditMore.HeadText(head, "iexchrate"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, PuEditMore.HeadText(head, "cexch_name"), Rate(PuEditMore.HeadText(head, "iexchrate")));
             string headRate = PuEditMore.HeadText(head, "itaxrate");
             PuEditShape shape = new PuEditShape();
             shape.IdAttr = "autoid";
@@ -78,7 +78,7 @@ namespace U8Co
             shape.Follow = true;
             shape.Amounts = delegate(object dom, object row, List<string> schema, decimal qty, Dictionary<string, object> raw)
             {
-                Dictionary<string, string> amt = StockGen.PoAmounts(PuEditMore.PriceOf(row, raw), qty, exch, headRate);
+                Dictionary<string, string> amt = StockGen.PoAmounts(PuEditMore.PriceOf(row, raw), qty, fx, headRate);
                 PuEditMore.WriteAmounts(dom, row, schema, amt, AmountNames);
             };
             return shape;

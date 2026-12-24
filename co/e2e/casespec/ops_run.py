@@ -14,6 +14,7 @@ from co.e2e.casespec.gl_idem import IDEM_OPS
 from co.e2e.casespec.readonly import READ_OPS
 from co.e2e.casespec.arc_write_more import ARC_MORE_OPS
 from co.e2e.casespec.arc_project_delete import PROJ_OPS
+from co.e2e.casespec.u8_allows import U8_ALLOWS_OPS
 from co.e2e.casespec.report_detail import DETAIL_OPS
 from co.e2e.casespec.report_stock import STOCK_RPT_OPS
 from co.e2e.casespec.report_trace import TRACE_OPS
@@ -45,6 +46,8 @@ from co.e2e.casespec.writeoff_prepay_fx import ARAP_MORE_OPS
 from co.e2e.casespec.writeoff_line import WRITEOFF_LINE_OPS
 from co.e2e.casespec.writeoff_multi import WRITEOFF_MULTI_OPS
 from co.e2e.casespec.red_offset_multi import RED_MULTI_OPS
+from co.e2e.casespec.arap_voucher_bill import VOUCHER_BILL_OPS
+from co.e2e.casespec.ar_bill_voucher import AR_BILL_VOUCHER_OPS
 from co.e2e.casespec.arap_voucher_merge import VOUCHER_MERGE_OPS
 from co.e2e.casespec.arap_voucher_income import VOUCHER_INCOME_OPS
 from co.e2e.casespec.arap_voucher_digest import VOUCHER_DIGEST_OPS
@@ -126,6 +129,7 @@ from co.e2e.casespec.sale_blue_red import BLUE_RED_OPS
 from co.e2e.casespec.tax_fix import TAX_FIX_OPS
 from co.e2e.casespec.invoice_multi import INVOICE_MULTI_OPS
 from co.e2e.casespec.invoice_red_out_link import INVOICE_RED_OUT_LINK_OPS
+from co.e2e.casespec.invoice_rate import INVOICE_RATE_OPS
 from co.e2e.casespec.invoice_sum import INVOICE_SUM_OPS
 from co.e2e.casespec.invoice_credit import INVOICE_CREDIT_OPS
 from co.e2e.casespec.dispatch_credit import DISPATCH_CREDIT_OPS
@@ -141,6 +145,7 @@ from co.e2e.casespec.sale_out_joint_update import SALE_OUT_JOINT_OPS
 from co.e2e.casespec.keep_code import KEEP_CODE_OPS
 from co.e2e.casespec.gl_unpost import GL_UNPOST_OPS
 from co.e2e.casespec.write_policy import WRITE_POLICY_OPS
+from co.e2e.casespec.readonly_exception import READONLY_EXCEPTION_OPS
 from co.e2e.casespec.gl_reverse import GL_REVERSE_OPS
 from co.e2e.casespec.gl_copy import GL_COPY_OPS
 from co.e2e.casespec.gl_cash_flow import GL_CASH_FLOW_OPS
@@ -152,6 +157,10 @@ from co.e2e.casespec.arap_gl_edit import ARAP_GL_EDIT_OPS
 from co.e2e.casespec.arap_zd_engine import ARAP_ZD_ENGINE_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_OPS
+from co.e2e.casespec.compose_sale_out import COMPOSE_SALE_OUT_OPS
+from co.e2e.casespec.chain_purchase import CHAIN_PURCHASE_OPS
+from co.e2e.casespec.chain_sale import CHAIN_SALE_OPS
+from co.e2e.casespec.qm_wf_cycles import QM_WF_CYCLE_OPS
 from co.e2e.casespec.perm_check import PERM_OPS
 from co.e2e.casespec.perm_module_dep import PERM_MODULE_DEP_OPS
 from co.e2e.casespec.qm_workflow import QM_WF_OPS
@@ -244,6 +253,7 @@ _OPS.update(IDEM_OPS)
 # 档案写入（arc_write_more）。
 _OPS.update(ARC_MORE_OPS)
 _OPS.update(PROJ_OPS)
+_OPS.update(U8_ALLOWS_OPS)  # 总账红字、存货长编码、项目额外栏目、检验单模板必输
 # 明细账报表（report_detail）。
 _OPS.update(DETAIL_OPS)
 _OPS.update(TRACE_OPS)
@@ -295,8 +305,9 @@ _OPS.update(OPENINGS_LIVE_OPS)
 _OPS.update(IA_OPENING_OPS)
 # 有货位记录的销售出库删除（binned_sale_out）。
 _OPS.update(BINNED_SALE_OUT_OPS)
-# 应收合并制单（arap_voucher_merge）。
+# 应收合并制单（arap_voucher_merge）；外币发票 + 应收单合并制单（arap_voucher_bill）。
 _OPS.update(VOUCHER_MERGE_OPS)
+_OPS.update(VOUCHER_BILL_OPS)
 # 销售发票制单改写收入科目、预览未审核发票（arap_voucher_income）。
 _OPS.update(VOUCHER_INCOME_OPS)
 # 应收凭证重做（arap_voucher_redo）；应收凭证原地改正（arap_voucher_inplace）；发票取消制单连带弃审（arap_voucher_unaudit）。
@@ -411,6 +422,7 @@ _OPS.update(INVOICE_MULTI_OPS)
 _OPS.update(INVOICE_RED_OUT_LINK_OPS)
 # 蓝字销售发票指定价税合计 isum、表头 chdefine1（invoice_sum）；立账字段与应收审核（invoice_credit）。
 _OPS.update(INVOICE_SUM_OPS)
+_OPS.update(INVOICE_RATE_OPS)  # 蓝字销售发票指定汇率 iexchrate（invoice_rate）
 _OPS.update(INVOICE_CREDIT_OPS)
 _OPS.update(DISPATCH_CREDIT_OPS)  # 发货单参照订单生单的立账字段（dispatch_credit）
 _OPS.update(RETURN_CREDIT_OPS)  # 退货单参照发货单生单的立账字段（return_credit）
@@ -421,10 +433,12 @@ _OPS.update(DISPATCH_HDEFINE_OPS)
 # 销售出库单修改表头扩展自定义项 chdefine5–8 再审核、弃审（sale_out_hdefine_update）。
 _OPS.update(SALE_OUT_HDEFINE_OPS)
 _OPS.update(SALE_OUT_JOINT_OPS)  # 销售出库单复合修改（sale_out_joint_update）
-# 修改时改单号：销售出库单 ccode、发货单 cdlcode（keep_code）。
+# 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（keep_code）。
 _OPS.update(KEEP_CODE_OPS)
 # 写入策略：临时换本账套桥的策略文件，核对冻结、时段、白名单、操作员、行数、限额（write_policy）。
 _OPS.update(WRITE_POLICY_OPS)
+# 只读例外：在另一个配成只读、带例外的测试账套上核对放行与拒绝（readonly_exception）。
+_OPS.update(READONLY_EXCEPTION_OPS)
 # 临时改选项或造数据、跑完原样恢复的一组（flip）。
 _OPS.update(FLIP_OPS)
 # 供应商退款、客户退款的往返和列表（arap_refund）。
@@ -471,10 +485,16 @@ _OPS.update(COL_AUTH_OPS)
 # 模块级部门数据权限验证（perm_module_dep）。
 _OPS.update(PERM_MODULE_DEP_OPS)
 _OPS.update(COMPOSE_CHAIN_OPS)
+_OPS.update(COMPOSE_SALE_OUT_OPS)
+# 整条业务链（chain_sale、chain_purchase）；应收单单独制单（ar_bill_voucher）。
+_OPS.update(CHAIN_SALE_OPS)
+_OPS.update(CHAIN_PURCHASE_OPS)
+_OPS.update(AR_BILL_VOUCHER_OPS)
 # 销售发票数电号搜索、核销筛选、字段权限拒绝路径（taxno_search）。
 _OPS.update(TAXNO_OPS)
 # 审批流用例的收尾步骤：还有待办时继续同意，没有时核对已通过（qm_workflow）。
 _OPS.update(QM_WF_OPS)
+_OPS.update(QM_WF_CYCLE_OPS)  # 来料检验单、不良品处理单走一轮审批（qm_wf_cycles）
 _OPS.update(RPT_FIN_OPS)
 _OPS.update(RPT_CASH_FLOW_OPS)
 _OPS.update(RPT_CASHIER_OPS)

@@ -18,6 +18,8 @@ namespace U8Co
         public int? ComposeStep { get; private set; }
         public string ComposePath { get; private set; }
         public bool? RolledBack { get; private set; }
+        // 组合预演失败时的提醒码（number_may_skip），与成功响应的 warnings 同名；没有为 null。
+        public List<object> Warnings { get; private set; }
 
         public BridgeException(int status, string code, string message)
             : base(message ?? "")
@@ -61,6 +63,12 @@ namespace U8Co
             ComposeStep = step;
             ComposePath = path;
             RolledBack = rolledBack;
+            return this;
+        }
+
+        public BridgeException WithWarnings(List<object> warnings)
+        {
+            Warnings = warnings;
             return this;
         }
 
@@ -257,6 +265,10 @@ namespace U8Co
             if (ex.RolledBack.HasValue)
             {
                 body["rolled_back"] = ex.RolledBack.Value;
+            }
+            if (ex.Warnings != null)
+            {
+                body["warnings"] = ex.Warnings;
             }
         }
     }

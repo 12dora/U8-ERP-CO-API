@@ -72,6 +72,23 @@ namespace U8Co
             }
             entry["result"] = resultBody ?? new Dictionary<string, object>();
             rs.Outputs.Add(entry);
+            NoteNumber(rs);
+        }
+
+        // 当前步骤可能占用了单号时记下。失败的新增、生单不知道走到了哪里，同样按可能占用算（核对过没占的除外）。
+        static void NoteNumber(RunState rs)
+        {
+            WorkItem item = rs.CurStepItem;
+            rs.NumberMaySkip = rs.NumberMaySkip || (item != null && DryRunRun.TakesNumber(item.Action) && !item.NumberKept);
+        }
+
+        // 预演失败时也提醒已占用的单号：单号不随回滚退回。
+        static BridgeException WarnNumber(RunState rs, BridgeException bex)
+        {
+            NoteNumber(rs);
+            return rs.Outer.DryRun && rs.NumberMaySkip
+                ? bex.WithWarnings(new List<object> { DryRunRun.NumberMaySkip })
+                : bex;
         }
 
         static void RecordAudit(RunState rs, ComposeStep step, WorkItem stepItem, int status)
@@ -106,14 +123,15 @@ namespace U8Co
             return info == null || info.Op == null ? "" : info.Op;
         }
 
-        static Dictionary<string, object> BuildBody(List<object> outputs, bool dry)
+        static Dictionary<string, object> BuildBody(RunState rs)
         {
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
-            body["steps"] = outputs;
-            if (dry)
+            body["steps"] = rs.Outputs;
+            if (rs.Outer.DryRun)
             {
                 body["dry_run"] = DryRunModes.Rollback;
+                body["warnings"] = DryRunRun.Warnings(DryRunModes.Rollback, rs.NumberMaySkip);
             }
             return body;
         }
@@ -232,7 +250,7 @@ namespace U8Co
             }
         }
 
-        // P3-2：失守路径若组合自身 SPID 已被 KILL，请求连接已死，必须另开一条新鲜连接写 claimed；
+        // 失守路径若组合自身 SPID 已被 KILL，请求连接已死，必须另开一条新鲜连接写 claimed；
         // 否则若连接上仍有残留事务（transaction_id 已变或 @@TRANCOUNT >= 2），先安静回滚再写 claimed。
         static void CleanupAndClaimLost(WorkContext ctx, RunState rs)
         {

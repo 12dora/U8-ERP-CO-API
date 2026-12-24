@@ -348,7 +348,7 @@ namespace U8Co
         static Dictionary<int, decimal> SavedLineSums(object conn, int sbvid)
         {
             Dictionary<int, decimal> sums = new Dictionary<int, decimal>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, MixedSavedSumSql, new object[] { sbvid }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, MixedSavedSumSql, new object[] { sbvid });
             for (int i = 0; i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "iDLsID"));
@@ -408,7 +408,7 @@ namespace U8Co
 
         static void LockMixedDelete(object conn, int sbvid, MixedSnap snap)
         {
-            List<Dictionary<string, object>> lines = Rows.Query(conn, MixedDelLinesSql, new object[] { sbvid }, 500);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(conn, MixedDelLinesSql, new object[] { sbvid });
             if (lines.Count == 0)
             {
                 return;
@@ -454,7 +454,7 @@ namespace U8Co
             {
                 return;
             }
-            List<Dictionary<string, object>> all = Rows.Query(conn, MixedDelAllSoSql, new object[] { sbvid }, 500);
+            List<Dictionary<string, object>> all = LineCap.QueryLines(conn, MixedDelAllSoSql, new object[] { sbvid });
             for (int i = 0; i < all.Count; i++)
             {
                 int soLine = CoRows.AsId(CoRows.Col(all[i], "iSOsID"));

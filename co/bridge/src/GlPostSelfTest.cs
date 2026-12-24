@@ -34,6 +34,9 @@ namespace U8Co
             GlOpsSvcSelfTest.Run();
             // 总账凭证新增、修改经 U8 应用服务保存（GlSaveSvcSelfTest）。
             GlSaveSvcSelfTest.Run();
+            // 会计期间是否自然月、缺省凭证类别、凭证编号锁。
+            FiscalCalendarSelfTest.Run();
+            GlSignSelfTest.Run();
         }
 
         static Dictionary<string, object> Body(object vouchers)

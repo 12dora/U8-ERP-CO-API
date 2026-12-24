@@ -1,4 +1,4 @@
-"""CRM 组合写入链路用例的登记、分片、SQL 守卫、walk+parity 与正负例执行。不连服务器。"""
+"""组合写入链路用例的登记、分片、SQL 守卫、walk+parity 与正负例执行。不连服务器。"""
 
 from __future__ import annotations
 

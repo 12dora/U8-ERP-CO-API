@@ -6,14 +6,16 @@ openings_arap_samples() 进样例 SQL（samples.sample_sql），供离线测试�
 
 from __future__ import annotations
 
+from co.e2e import subjects
+
 _YMD = "N'[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]'"
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
 
 # side → (系统 cSysID / Ap_Vouch.cFlag, 启用日期参数名, GL_mend 结账标志列, 往来单位表, 单位编码列, 科目辅助核算列,
-#          受控科目前缀, 往来明细表)。同桥 ReportsOpening、ArapRefs。
+#          往来明细表)。同桥 ReportsOpening、ArapRefs。
 SIDES = {
-    "ar": ("AR", "dARStartDate", "bflag_AR", "dbo.Customer", "cCusCode", "bcus", "1122", "dbo.Ar_Detail"),
-    "ap": ("AP", "dAPStartDate", "bflag_AP", "dbo.Vendor", "cVenCode", "bsup", "2202", "dbo.Ap_Detail"),
+    "ar": ("AR", "dARStartDate", "bflag_AR", "dbo.Customer", "cCusCode", "bcus", "dbo.Ar_Detail"),
+    "ap": ("AP", "dAPStartDate", "bflag_AP", "dbo.Vendor", "cVenCode", "bsup", "dbo.Ap_Detail"),
 }
 
 
@@ -51,19 +53,21 @@ def state_sql(side: str) -> str:
 def pick_sql(side: str, year: int) -> str:
     """一行：<往来单位编码>|<受控末级科目>；没有可用的单位或科目时没有行。
 
-    启用年度受控前缀（1122 / 2202）下带往来辅助核算（bcus / bsup=1）、本系统受控（cother=AR / AP）的末级科目，
+    启用年度带往来辅助核算（bcus / bsup=1）、本系统受控（cother=AR / AP）的末级科目（顺序见 subjects.CONTROL），
     和编码最小的未停用客户 / 供应商（同桥 ArapRefs.Party、ArapRefs.Subject 的检查）。
     """
-    sys_id, _name, _flag, table, col, aux, prefix = _side(side)[:7]
+    sys_id, _name, _flag, table, col = _side(side)[:5]
+    role = subjects.CONTROL[sys_id]
     return (
         "SET NOCOUNT ON;\n"
         f"SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(c.{col})) + N'|' + km.code AS v\n"
         f"FROM {table} AS c\n"
         "CROSS JOIN (\n"
         "  SELECT TOP (1) LTRIM(RTRIM(k.ccode)) AS code FROM dbo.code AS k\n"
-        f"  WHERE k.iyear = {_year(year)} AND k.bend = 1 AND k.{aux} = 1 AND UPPER(ISNULL(k.cother, N'')) = N'{sys_id}'\n"
-        f"    AND k.ccode LIKE N'{prefix}%' AND LTRIM(RTRIM(k.ccode)) " + _SAFE + "\n"
-        "  ORDER BY k.ccode\n"
+        f"  WHERE k.iyear = {_year(year)} AND k.bend = 1 AND {role.filter('k')}"
+        f" AND UPPER(ISNULL(k.cother, N'')) = N'{sys_id}'\n"
+        "    AND LTRIM(RTRIM(k.ccode)) " + _SAFE + "\n"
+        f"  ORDER BY {role.order('k')}\n"
         ") AS km\n"
         f"WHERE c.dEndDate IS NULL AND LTRIM(RTRIM(c.{col})) " + _SAFE + f" AND LEN(LTRIM(RTRIM(c.{col}))) <= 20\n"
         f"ORDER BY c.{col};\n"
@@ -78,7 +82,7 @@ def doc_sql(side: str, doc_id: int) -> str:
     if type(doc_id) is not int or not 1 <= doc_id <= 2147483647:
         raise ValueError("单据主键不对")
     parts = _side(side)
-    sys_id, detail = parts[0], parts[7]
+    sys_id, detail = parts[0], parts[6]
     return (
         "SET NOCOUNT ON;\n"
         "SELECT N'ROW:' + CONVERT(nvarchar(1), CONVERT(int, ISNULL(h.bStartFlag, 0)))"

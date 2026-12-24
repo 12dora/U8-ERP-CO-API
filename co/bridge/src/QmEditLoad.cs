@@ -19,6 +19,11 @@ namespace U8Co
         {
             QmEditJob job = Load(Begin(ctx, ask, id, vouchType, vt, "QMCHECKVOUCHER"), ruleKey);
             QmEditGate.Check(ctx.Conn, job, id);
+            if (ask.Items != null)
+            {
+                // 项目多到回读不全的单据，在 U8 保存之前拒绝。
+                QmEditSaved.Items(ctx.Conn, id);
+            }
             job.Extra = Extra(ctx.Conn, job);
             job.LineState = LineState(ctx.Conn, job);
             CheckFields(ctx.Conn, job);
@@ -154,7 +159,8 @@ namespace U8Co
             }
             decimal[] split = ask.Split ? Split(job) : null;
             decimal con = split != null ? split[1] : QmSql.Dec(CoRows.Col(job.Doc, "FCONQUANTIY"));
-            QmEditReq.RequireReason(ask, split != null, con, CoRows.Col(job.Doc, "CREASONCODE"), QmOthSpec.IsCheck(ask.Kind));
+            bool reason = ReasonRequired(conn, job, split != null, con);
+            QmEditReq.RequireReason(ask, reason, con, CoRows.Col(job.Doc, "CREASONCODE"), QmOthSpec.IsCheck(ask.Kind));
             string conclusion = ask.Get("cchkconclusion");
             if (conclusion.Length == 0 && split != null)
             {
@@ -172,13 +178,20 @@ namespace U8Co
             Common(job);
         }
 
-        // 让步接收核准人（QmYield）：来料 / 产品检验单修改后让步数量大于 0 时必须有（请求或单据上已有）；送了编码桥写姓名，
+        // 改了数量、有让步数量且单据模板把让步接收原因设为必输时要求原因。
+        static bool ReasonRequired(object conn, QmEditJob job, bool split, decimal con)
+        {
+            return split && con > 0m && QmTplReq.Marks(conn, job.Vt, "CREASONCODE", "CREASONNAME");
+        }
+
+        // 让步接收核准人（QmYield）：来料 / 产品检验单修改后让步数量大于 0 时按 QmYield.Needed 必须有（请求或单据上已有）；送了编码桥写姓名，
         // 核准日期没送取请求的单据日期，再没有取登录日期。只送核准日期时只改日期。
         static void Yield(object conn, QmEditJob job, decimal con)
         {
             QmEditAsk ask = job.Ask;
             string code = ask.Get(QmYield.CodeKey);
-            QmYield.Require(code, CoRows.Col(job.Doc, "CYIELDERCODE"), con, !QmOthSpec.IsCheck(ask.Kind), "head." + QmYield.CodeKey);
+            bool approver = con > 0m && !QmOthSpec.IsCheck(ask.Kind) && QmYield.Needed(conn, job.Vt);
+            QmYield.Require(code, CoRows.Col(job.Doc, "CYIELDERCODE"), con, approver, "head." + QmYield.CodeKey);
             if (code.Length == 0 && !ask.Has(QmYield.DateKey))
             {
                 return;

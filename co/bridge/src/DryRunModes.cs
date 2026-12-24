@@ -118,7 +118,7 @@ namespace U8Co
             "dispatch create update delete verify generate",
             "sale_invoice create update delete verify generate",
             "sale_return create update delete verify generate",
-            // K12 退货申请单：销售 CO（VT 34）的保存、删除、审核转给 SaVoucherService 自行提交（ReturnsApplyTran），停在调用之前。
+            // 退货申请单：销售 CO（VT 34）的保存、删除、审核转给 SaVoucherService 自行提交（ReturnsApplyTran），停在调用之前。
             "sale_return_apply | create update delete verify",
             // 销售报价单：销售 CO（VT 21）的保存、删除、审核、关闭在请求连接的事务里（同销售订单），回滚。
             "sale_quote create update delete verify",

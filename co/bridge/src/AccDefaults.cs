@@ -1,7 +1,8 @@
 namespace U8Co
 {
-    // 账套自己的缺省值，不写死某一账套的档案编码：本位币、默认采购类型、销售报价是否含税。请求内用 WorkContext 上的缓存
-    // （HomeCurrency、DefaultPurchaseType、PurchaseTypeOr、SalePriceTaxed），一个请求只查一次。
+    // 账套自己的缺省值，不写死某一账套的档案编码：本位币、默认采购类型、销售报价是否含税、
+    // 采购缺省税率、存货单价小数位。请求内用 WorkContext 上的缓存
+    // （HomeCurrency、DefaultPurchaseType、PurchaseTypeOr、SalePriceTaxed、PurchaseTaxRate、PriceDigits），一个请求只查一次。
     internal static class AccDefaults
     {
         // 档案缺省值表（ArcKind.Defaults）里代表「本位币」的占位值，ArcTpl.Defaults 换成 Home(conn)。
@@ -32,6 +33,40 @@ namespace U8Co
                 return "1";
             }
             return value == "0" || string.Equals(value, "false", System.StringComparison.OrdinalIgnoreCase) ? "0" : "";
+        }
+
+        // 采购缺省税率（调用方和存货档案都没给时用）：采购选项「专用发票默认税率」PU.iDefaultZHBVRate，没有时取
+        // 「进项税率默认值」AA.iImpTaxRateDefault，再没有取 13。
+        public static string PurchaseTaxRate(object conn)
+        {
+            return TaxRateOf(AccOption.Text(conn, "PU", "iDefaultZHBVRate"), AccOption.Text(conn, "AA", "iImpTaxRateDefault"));
+        }
+
+        // 依次取第一个 0 到 1000（不含）之间的数；0 是有效税率。
+        internal static string TaxRateOf(params string[] options)
+        {
+            for (int i = 0; i < options.Length; i++)
+            {
+                decimal rate;
+                if (PuCalc.TryDec(options[i], out rate) && rate >= 0m && rate < 1000m)
+                {
+                    return PuCalc.Text(rate);
+                }
+            }
+            return "13";
+        }
+
+        // 存货单价小数位（AA.iStrsPriDecDgt）；没有这一项或不在 0 到 10 之间按 6 位。
+        public static int PriceDigits(object conn)
+        {
+            return PriceDigitsOf(AccOption.Int(conn, "AA", "iStrsPriDecDgt", -1));
+        }
+
+        internal const int DefaultPriceDigits = 6;
+
+        internal static int PriceDigitsOf(int option)
+        {
+            return option >= 0 && option <= 10 ? option : DefaultPriceDigits;
         }
     }
 }

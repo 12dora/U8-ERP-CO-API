@@ -58,7 +58,8 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "发票没有来源入库单，不能新增参照行");
             }
-            decimal exch = Rate(PuEditMore.HeadText(run.Head, "cexchrate"));
+            CurrencyCalc fx = CurrencyCalc.Of(run.Ctx.Conn, PuEditMore.HeadText(run.Head, "cexch_name"),
+                Rate(PuEditMore.HeadText(run.Head, "cexchrate")));
             string headRate = PuEditMore.HeadText(run.Head, "ipbvtaxrate");
             Dictionary<int, InvJob> jobs = new Dictionary<int, InvJob>();
             int rowNo = run.StartRowNo;
@@ -66,7 +67,7 @@ namespace U8Co
             {
                 int rdId = MatchInvRdId(run.Ctx.Conn, adds[i].SourceLineId, rdIds);
                 InvJob job = CachedInvJob(run, rdId, jobs);
-                InvLine line = LoadInvAddLine(run.Ctx.Conn, job, adds[i], exch, headRate, run.Sign);
+                InvLine line = LoadInvAddLine(run.Ctx.Conn, job, adds[i], fx, headRate, run.Sign);
                 StampAddedInv(run, job, line, adds[i], rowNo);
                 rowNo++;
                 AddPos(added, line.RdsId, adds[i].Qty);
@@ -82,7 +83,7 @@ namespace U8Co
         static HashSet<int> FindInvRdIds(object conn, int invId, object head)
         {
             HashSet<int> ids = new HashSet<int>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, RdIdsByInvSql, new object[] { invId }, 200);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, RdIdsByInvSql, new object[] { invId });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "RdId"));
@@ -137,7 +138,7 @@ namespace U8Co
             return job;
         }
 
-        static InvLine LoadInvAddLine(object conn, InvJob job, PuEditLine op, decimal exch, string headRate, int sign)
+        static InvLine LoadInvAddLine(object conn, InvJob job, PuEditLine op, CurrencyCalc fx, string headRate, int sign)
         {
             InvLine line = new InvLine();
             line.RdsId = op.SourceLineId;
@@ -149,7 +150,7 @@ namespace U8Co
             }
             line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
             line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, exch, false);
+            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
             bool hasOverride = PuPriceOverride.HasPrice(op.Raw, false);
             if (sign < 0)
             {
@@ -159,7 +160,7 @@ namespace U8Co
             {
                 RequireLine(conn, line, priced, job.BillType, hasOverride);
             }
-            line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, exch, headRate);
+            line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, fx, headRate);
             return line;
         }
 
@@ -190,7 +191,7 @@ namespace U8Co
         static PuEditCheck BilledCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops,
             Dictionary<int, decimal> added, Dictionary<int, decimal> addedPo, int sign)
         {
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, EditLinesSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(ctx.Conn, EditLinesSql, new object[] { id });
             Dictionary<int, decimal> rdDelta = PuEditMore.BySource(lines, "Id", "RdsId", drops, -sign);
             MergeSigned(rdDelta, added, sign);
             Dictionary<int, decimal> poDelta = PuEditMore.BySource(lines, "Id", "PoLine", drops, -sign);

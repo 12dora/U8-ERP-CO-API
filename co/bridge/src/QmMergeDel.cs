@@ -15,7 +15,6 @@ namespace U8Co
         const string SourcesSql = "select convert(varchar(20), m.INSPECTAUTOID) as src, convert(varchar(40), isnull(m.FQUANTITY,0)) as qty,"
             + " convert(varchar(40), isnull(b.FSUMCHECKQTY,0)) as used from QMMergeCheckDetail m"
             + " left join QMINSPECTVOUCHERS b on b.AUTOID=m.INSPECTAUTOID where m.ID=? order by m.AUTOID";
-        const int Cap = 500;
 
         // 删除前的快照；不是合并检验返回 null。
         internal static List<Dictionary<string, object>> Before(object conn, QmSpec spec, int id)
@@ -24,7 +23,7 @@ namespace U8Co
             {
                 return null;
             }
-            return QmSql.Many(conn, SourcesSql, Cap, id);
+            return LineCap.QueryLines(conn, SourcesSql, new object[] { id });
         }
 
         internal static bool IsMerged(List<Dictionary<string, object>> before)

@@ -130,7 +130,7 @@ namespace U8Co
             return ask;
         }
 
-        // 锁键："arap:proc:<批次号>"（与处理、取消处理共用）、"new:gl:<类别>"（与总账新增共用）、"arap:voucher:<AR|AP>"（与制单、取消制单共用）。
+        // 锁键："arap:proc:<批次号>"（与处理、取消处理共用）、"new:gl"（GlLocks.New，与总账新增共用）、"arap:voucher:<AR|AP>"（与制单、取消制单共用）。
         // 请求体不合法时（登录前已 400）返回空。
         public static string[] LockKeys(Dictionary<string, object> body)
         {
@@ -142,7 +142,7 @@ namespace U8Co
                 {
                     keys.Add("arap:proc:" + no);
                 }
-                keys.Add("new:gl:" + SignOf(ask));
+                keys.Add(GlLocks.New);
                 keys.Add("arap:voucher:" + ask.Flag);
                 // 坏账处理制单回写坏账准备参数行（计提 9F），与 arap/bad_debt 共用 "arap:bad:AR"。
                 if (ask.Bad)
@@ -160,7 +160,7 @@ namespace U8Co
         // 缺省凭证类别：应收票据结算（9A）、贴现（9D）借银行，用「收」；应付票据结算贷银行，用「付」（按同一规则推断）；
         // 其余（背书、退回、往来处理）用「转」（同 U8）。
         // 坏账处理一律「转」（三种共用 HZAR 前缀，登录前分不出；未经实测）；坏账收回借银行时可用 sign 指定「收」。
-        // 类别不存在时 ArapProcVoucherPlan 409，请调用方用 sign 指定。
+        // 返回的是首选名称，账套没有这个类别时由 GlSign.Resolve 定。
         public static string SignOf(ProcVoucherAsk ask)
         {
             if (ask.Sign.Length > 0)

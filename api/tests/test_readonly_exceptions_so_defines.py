@@ -24,7 +24,7 @@ from tests.test_readonly_exceptions import (
     _refused,
 )
 from u8co_api.config import load_settings
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, parse_exceptions
+from u8co_api.readonly_exceptions import allows, parse_exceptions
 
 _SO_DEFINES = "/v1/co/vouchers/so_defines"
 _HEAD_FIX = "/v1/co/vouchers/head_fix"
@@ -55,14 +55,13 @@ def _head_fix() -> dict:
 
 def test_so_defines_parses_and_summarises() -> None:
     (item,) = _rules()
-    assert (item.type, item.op, item.archives) == ("vouchers", "so_defines", None)
     assert item.summary() == _ITEM_SO
     assert "archives" not in item.summary()
 
 
 def test_both_voucher_ops_can_be_listed_together() -> None:
     rules = parse_exceptions(json.dumps([_ITEM_HEAD, _ITEM_SO]), _RO)
-    assert [(item.type, item.op) for item in rules] == [("vouchers", "head_fix"), ("vouchers", "so_defines")]
+    assert [item.summary() for item in rules] == [_ITEM_HEAD, _ITEM_SO]
 
 
 @pytest.mark.parametrize("op", ("Delete", "lock", "customer_person", "So_defines", "so_defines ", ""))
@@ -94,7 +93,7 @@ def test_load_settings_reads_so_defines(monkeypatch) -> None:
     monkeypatch.setenv("U8CO_READONLY_ACCOUNTS", "803")
     monkeypatch.setenv("U8CO_READONLY_EXCEPTIONS", json.dumps([_ITEM_SO]))
     (item,) = load_settings().read_only_exceptions
-    assert (item.type, item.op, item.archives) == ("vouchers", "so_defines", None)
+    assert item.ids == ("vouchers/so_defines:sale_order",)
 
 
 # ---- 闸门 ----
@@ -174,7 +173,6 @@ def test_allows_matches_the_exact_path_and_the_body_type() -> None:
         "co:vouchers/so_defines2",
         "co:archives/so_defines",
         "co:gl/vouchers/so_defines",
-        "vouchers/so_defines",
         "co:vouchers/",
         "",
     ):
@@ -186,17 +184,10 @@ def test_allows_matches_the_exact_path_and_the_body_type() -> None:
 
 
 def test_head_fix_also_checks_its_fixed_body_type() -> None:
-    # head_fix 与 so_defines 同在登记表里：请求体 type 须是它固定的 dispatch（与桥 ReadOnlyVoucherOps 一致）。
+    # 请求体 type 须是 head_fix 固定的 dispatch。
     rules = parse_exceptions(json.dumps([_ITEM_HEAD]), _RO)
     assert allows(rules, "co:vouchers/head_fix", {"acc": "803", "operator": "op009", "type": "dispatch"}) is True
     assert allows(rules, "co:vouchers/head_fix", {"acc": "803", "operator": "op009"}) is False
-
-
-def test_covers_rejects_a_hand_built_rule_with_the_wrong_type() -> None:
-    forged = ReadOnlyException(accounts=("803",), operators=("op009",), type="archives", op="so_defines")
-    assert forged.covers({"type": "sale_order"}) is False
-    stray = ReadOnlyException(accounts=("803",), operators=("op009",), type="vouchers", op="update")
-    assert stray.covers({"type": "sale_order"}) is False
 
 
 def test_wrong_body_type_never_reaches_the_gate() -> None:

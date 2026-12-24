@@ -206,7 +206,7 @@ class CoEditBaseIn(CoAuth):
         if check_mo_update(self.type, self.head, self.lines) or check_apply_update(self.type, self.head, self.lines):
             return self
         if self.head:
-            _blocked(keep_code_rest(self.type, self.head), self.type)  # 改单号：销售出库单 ccode、发货单 cdlcode（co_edit_code）
+            _blocked(keep_code_rest(self.type, self.head), self.type)  # 改单号：ccode / cdlcode / csbvcode（co_edit_code）
         check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单，发货单、销售出库单表头 chdefineN（co_edit_pins）
         check_quote_update(self.type, self.head, self.lines)  # 销售报价单的字段名单、日期、数量（co_sale_quote）
         if self.lines:

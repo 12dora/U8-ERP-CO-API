@@ -79,7 +79,7 @@ namespace U8Co
                     return after;
                 }
                 after.Extra = QmEditLoad.Extra(conn, job);
-                after.Items = job.Ask.Items == null ? null : QmSql.Many(conn, ItemsSql, 500, job.Id);
+                after.Items = job.Ask.Items == null ? null : Items(conn, job.Id);
                 after.LineState = job.Ask.Check ? QmEditLoad.LineState(conn, job) : "";
                 after.State = QmSql.One(conn, job.Ask.Check ? QmOthOps.ChkDocSql : QmOthOps.InsDocSql, job.Id, job.VouchType);
                 string count = "select count(*) from " + (job.Ask.Check ? "QMCHECKVOUCHERS" : "QMINSPECTVOUCHERS") + " where ID=?";
@@ -96,6 +96,12 @@ namespace U8Co
             {
                 AdoXml.Close(conn);
             }
+        }
+
+        // 检验单的全部检验项目（超过 LineCap.Max 行 409）；修改前（QmEditLoad）和回读共用。
+        internal static List<Dictionary<string, object>> Items(object conn, int id)
+        {
+            return LineCap.QueryLines(conn, ItemsSql, new object[] { id });
         }
 
         static List<string> Diff(QmEditJob job, After after)

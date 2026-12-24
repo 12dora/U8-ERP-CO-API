@@ -63,7 +63,7 @@ namespace U8Co
             + " WHERE object_id = OBJECT_ID(N'{T}') AND name = N'ix_co_idem_mark_created')"
             + " CREATE INDEX ix_co_idem_mark_created ON {T} (created_utc)";
 
-        // 主键三列都是二进制排序规则才算建好（早先按缺省排序规则建的表要先删掉重建，见 CHANGELOG）。
+        // 主键三列都是二进制排序规则才算建好；不符的旧表按 docs/configuration.md「幂等台账」迁移，保留原有的行。
         const string CollationSql = "SELECT COUNT(*) AS n FROM [{D}].sys.columns WHERE object_id = OBJECT_ID(N'{T}')"
             + " AND name IN (N'caller', N'acc', N'idem_key') AND collation_name = N'" + KeyCollation + "'";
 
@@ -84,7 +84,7 @@ namespace U8Co
         }
 
         // 建库要求登录有 CREATE DATABASE 权限（U8 登录对象给的连接通常是 sa）；没有时抛出，按台账不可用处理。
-        // 低权限登录（sql.json）由 DBA 先按 CHANGELOG 里的脚本建好库表并授权，这里只核对。
+        // 低权限登录（sql.json）由 DBA 先按 docs/configuration.md「幂等台账」的脚本建好库表并授权，这里只核对。
         public void Ensure(object conn)
         {
             GlSql.Exec(conn, Sql(CreateDbSql), new object[0]);
@@ -93,7 +93,7 @@ namespace U8Co
             string n = Rows.Scalar(conn, Sql(CollationSql), new object[0]);
             if (n == null || n.Trim() != "3")
             {
-                throw new IdemLedgerSchemaException("幂等台账表的主键列不是 " + KeyCollation + " 排序规则，需要删除重建");
+                throw new IdemLedgerSchemaException("幂等台账表的主键列不是 " + KeyCollation + " 排序规则，请按配置说明「幂等台账」迁移，不要删除旧表");
             }
         }
 

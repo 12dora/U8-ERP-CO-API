@@ -41,7 +41,7 @@ namespace U8Co
             ProcVoucherAsk gain = ArapProcVoucherReq.Parse(Body("{\"flag\":\"AR\",\"cancel_nos\":[\"SYRAR0000900003\"],\"pl_code\":\"660399\",\"sign\":\"转\"}"));
             Expect("pv 9M", gain.ExchangeGain && gain.PlCode == "660399" && gain.Sign == "转");
             string keys = string.Join("|", ArapProcVoucherReq.LockKeys(Body("{\"flag\":\"AP\",\"cancel_nos\":[\"BZAP1\",\"BZAP2\"]}")));
-            Expect("pv keys", keys == "arap:proc:BZAP1|arap:proc:BZAP2|new:gl:转|arap:voucher:AP");
+            Expect("pv keys", keys == "arap:proc:BZAP1|arap:proc:BZAP2|new:gl|arap:voucher:AP");
             Expect("pv bad keys", ArapProcVoucherReq.LockKeys(Body("{\"flag\":\"AP\",\"cancel_nos\":[]}")).Length == 0);
             Expect("pv spec", ArapProcVoucherReq.Spec[0] == ArapProcVoucherReq.Path && Array.IndexOf(ArapProcVoucherReq.Spec, "pl_code") > 0);
             Expect("pv spec date", Array.IndexOf(ArapProcVoucherReq.Spec, "date") < 0);

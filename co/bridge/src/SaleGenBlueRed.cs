@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 红冲蓝字销售发票（K11）：vouchers/generate type=sale_invoice、source_type=sale_invoice，id 是蓝字发票 SBVID。
+    // 红冲蓝字销售发票：vouchers/generate type=sale_invoice、source_type=sale_invoice，id 是蓝字发票 SBVID。
     // 蓝字发票必须 cVouchType 26 / 27、非红字、非期初、未作废、已复核、不是现结（bcashsale=1 或有现结单 SalePayVouch）；
     // 红字发票日期不早于蓝字发票日期、所在期间销售管理未结账（GL_mend.bflag_SA），客户未停用（Customer.dEndDate）。
     // 红字发票类型同蓝字（表头 cvouchtype 可省，给了必须相同），销售 CO 用 VT 1（红字专票）/ 3（红字普票）。
@@ -72,7 +72,7 @@ namespace U8Co
             job.Credit = BlueCreditSource(blue);
             job.Want = BlueWant(TextOf(head, "cvouchtype"), CoRows.Col(blue, "cVouchType"));
             BlueBookGate(ctx, blue, job.Date);
-            List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, BlueLineSql, new object[] { blueId }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(ctx.Conn, BlueLineSql, new object[] { blueId });
             job.Lines = PlanBlueLines(rows, lines);
             return BuildBlueRed(job);
         }

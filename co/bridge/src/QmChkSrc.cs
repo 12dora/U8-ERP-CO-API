@@ -31,7 +31,7 @@ namespace U8Co
     }
 
     // 检验单的来源：QM03 参照来料报检单（QM01）、QM04 参照产品报检单（QM02）。报检单必须已审核；
-    // 行 = 报检单行 AUTOID，剩余 = FQUANTITY − FSUMCHECKQTY。检验员（Person）、检验部门、检验方案（QMCHECKPROJECT，未停用）
+    // 行 = 报检单行 AUTOID，剩余 = FQUANTITY − FSUMCHECKQTY。给了的检验员（Person）、检验部门、检验方案（QMCHECKPROJECT，未停用）
     // 必须存在；方案缺省取同存货最近一张同类检验单的 PROJECTID（账套里没有存货与方案的对照表）。
     internal static class QmChkSrc
     {
@@ -62,23 +62,34 @@ namespace U8Co
             object conn = ctx.Conn;
             job.Date = ask.Date.Length > 0 ? ask.Date : (ctx.Item.Date ?? "").Trim();
             job.Time = QmDom.Now();
-            job.PersonName = Person(conn, ask.Get("ccheckpersoncode"));
+            string checker = ask.Get("ccheckpersoncode");
+            RequireChecker(conn, job.Spec.Vt, checker);
+            job.PersonName = Person(conn, checker);
             job.DepCode = Or(ask.Get("cdepcode"), CoRows.Col(job.Head, "CINSPECTDEPCODE"));
             job.DepName = QmSql.DeptName(conn, job.DepCode);
             job.InspectDepName = QmSql.DeptName(conn, CoRows.Col(job.Head, "CINSPECTDEPCODE"));
             job.Project = Project(conn, job);
-            job.ProjectLines = QmSql.Many(conn, QmSql.ProjectLinesSql, 500, CoRows.AsId(CoRows.Col(job.Project, "ID")));
-            if (job.ProjectLines.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "检验方案没有检验指标：" + CoRows.Col(job.Project, "CPROJECTCODE"));
-            }
+            job.ProjectLines = Indicators(conn, job.Project);
             job.TypeName = QmSql.CheckTypeName(conn, CoRows.Col(job.Head, "CCHECKTYPECODE"));
             job.Wf = QmSql.FlowOn(conn, job.Spec.VouchType);
             job.Dt = ask.Dt > 0m ? ask.Dt : 1m;
             job.Conclusion = Or(ask.Get("cchkconclusion"), QmMath.Conclusion(job.LineAsk.Dis));
-            // 有让步数量时来料 / 产品检验单要有让步接收核准人（模板必输）。
-            QmYield.Require(ask.Get(QmYield.CodeKey), "", job.LineAsk.Con, true, "head." + QmYield.CodeKey);
+            // 有让步数量时是否要给让步接收核准人，见 QmYield.Needed。
+            bool approver = job.LineAsk.Con > 0m && QmYield.Needed(conn, job.Spec.Vt);
+            QmYield.Require(ask.Get(QmYield.CodeKey), "", job.LineAsk.Con, approver, "head." + QmYield.CodeKey);
             job.Yield = QmYield.Resolve(conn, ask.Get(QmYield.CodeKey), ask.Get(QmYield.DateKey), job.Date, "head.");
+        }
+
+        // 检验方案的全部指标（超过 LineCap.Max 行 409，不拿不完整的方案生单）；没有指标 409。其他检验单生单同样用它。
+        internal static List<Dictionary<string, object>> Indicators(object conn, Dictionary<string, object> project)
+        {
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, QmSql.ProjectLinesSql,
+                new object[] { CoRows.AsId(CoRows.Col(project, "ID")) });
+            if (rows.Count == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "检验方案没有检验指标：" + CoRows.Col(project, "CPROJECTCODE"));
+            }
+            return rows;
         }
 
         static void Inspect(object conn, QmChkJob job)
@@ -102,8 +113,22 @@ namespace U8Co
             QmMath.RequireLeft(job.LineAsk.Qty, left, "报检单行 " + job.LineAsk.SourceLineId);
         }
 
+        // 检验员只在单据模板设为必输时要求。
+        internal static void RequireChecker(object conn, int vt, string code)
+        {
+            if (code.Length == 0 && QmTplReq.Marks(conn, vt, "CCHECKPERSONCODE", "CCHECKPERSONNAME"))
+            {
+                throw BridgeException.BadField("head.ccheckpersoncode", "必须指定检验员 ccheckpersoncode");
+            }
+        }
+
+        // 没给检验员时姓名为空。
         internal static string Person(object conn, string code)
         {
+            if (code.Length == 0)
+            {
+                return "";
+            }
             string name = Rows.Scalar(conn, QmSql.PersonSql, new object[] { code });
             if (name == null)
             {

@@ -8,13 +8,13 @@
   全数开专用发票，复核并应收审核。发票没有剩余可开数量，不会被发票生单、退货类挑单选中；
   和 ar_receipt2 一起给核销用例（同一客户、本币、已应收审核的发票行和有余额的收款单行）。
 表头摘要 cDigest 写标记，按它找；是否已制单看 Ap_CloseBill.cPzID。
-往来受控科目按会计年度在 code 里取：应收 1122 开头、带客户辅助的末级科目，应付 2202 开头、带供应商辅助的末级科目。
+往来受控科目按会计年度在 code 里取：带客户（应付为供应商）往来辅助的末级科目，顺序见 subjects.CONTROL。
 """
 
 from __future__ import annotations
 
-import re
 
+from co.e2e import subjects
 from co.e2e.seed import data
 from co.e2e.seed.base import quoted
 from co.e2e.seed.context import SeedContext, SeedError
@@ -39,30 +39,28 @@ from co.e2e.seed.steps_docs_sale import CUSTOMER, DL_LINES_SQL, INVOICE_TYPE, SO
 
 AMOUNT = 100
 SETTLE = data.SETTLE[0].code
-_YEAR = re.compile(r"^[0-9]{4}\Z")
 
-# 类型 → (cFlag, cVouchType, 科目前缀, 辅助核算列)
+# 类型 → (cFlag, cVouchType)
 SIDES = {
-    "ar_receipt": ("AR", "48", "1122", "bcus"),
-    "ap_payment": ("AP", "49", "2202", "bsup"),
+    "ar_receipt": ("AR", "48"),
+    "ap_payment": ("AP", "49"),
 }
 _FIND_SQL = (
     "SELECT iID AS id FROM Ap_CloseBill WHERE cFlag = N'{flag}' AND cVouchType = N'{vouch}'"
     " AND cDigest = {mark} ORDER BY iID"
 )
 _KM_SQL = (
-    "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code FROM code WHERE iyear = {year} AND bend = 1 AND {aux} = 1"
-    " AND ccode LIKE N'{prefix}%' ORDER BY ccode"
+    "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code FROM code WHERE iyear = {year} AND bend = 1 AND {where}"
+    " ORDER BY {order}"
 )
 _PZ_SQL = "SELECT COUNT(*) AS n FROM Ap_CloseBill WHERE iID = {id} AND ISNULL(cPzID, N'') <> N''"
 
-# 应收单 / 应付单：类型 → (cFlag, cVouchType, 往来单位, 同一侧收付款单类型)。表体科目按前缀依次找不带辅助核算的末级科目，
-# 与回归用例挑单的退路一致。
+# 应收单 / 应付单：类型 → (cFlag, cVouchType, 往来单位, 同一侧收付款单类型)。表体科目取不带辅助核算的末级科目
+# （subjects.BILL_COUNTER），与回归用例挑单的退路一致。
 BILLS = {
     "ar_bill": ("AR", "R0", data.CUSTOMERS[0].code, "ar_receipt"),
     "ap_bill": ("AP", "P0", data.VENDORS[0].code, "ap_payment"),
 }
-BILL_PREFIXES = {"ar_bill": ("6001", "6051", "6301", "2241"), "ap_bill": ("6401", "1403", "6602", "2241")}
 _BILL_FIND_SQL = (
     "SELECT Auto_ID AS id FROM Ap_Vouch WHERE cFlag = N'{flag}' AND cVouchType = N'{vouch}'"
     " AND cDigest = {mark} ORDER BY Auto_ID"
@@ -70,7 +68,7 @@ _BILL_FIND_SQL = (
 _PLAIN = "bdept = 0 AND bperson = 0 AND bcus = 0 AND bsup = 0 AND bitem = 0 AND bbank = 0"
 _BILL_KM_SQL = (
     "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code FROM code WHERE iyear = {year} AND bend = 1 AND " + _PLAIN
-    + " AND ({likes}) ORDER BY CASE {rank} ELSE {last} END, ccode"
+    + " AND {where} ORDER BY {order}"
 )
 
 # 核销用的销售链：发货、开票数量；发票复核、应收审核的状态。
@@ -115,22 +113,18 @@ def voucher_body(doc_id: int) -> dict:
     return {"flag": "AR", "type": "ar_receipt", "id": doc_id}
 
 
-def km_sql(kind: str, day: str) -> str:
-    year = day[:4]
-    if _YEAR.fullmatch(year) is None:
-        raise SeedError("日期不合法：" + day)
-    _flag, _vouch, prefix, aux = SIDES[kind]
-    return _KM_SQL.format(year=year, aux=aux, prefix=prefix)
+def _account_sql(sql: str, role: subjects.Role, year: int) -> str:
+    return sql.format(year=year, where=role.filter("code"), order=role.order("code"))
 
 
-def bill_km_sql(kind: str, day: str) -> str:
-    year = day[:4]
-    if _YEAR.fullmatch(year) is None:
-        raise SeedError("日期不合法：" + day)
-    prefixes = BILL_PREFIXES[kind]
-    likes = " OR ".join("ccode LIKE N'" + p + "%'" for p in prefixes)
-    rank = " ".join("WHEN ccode LIKE N'" + p + "%' THEN " + str(n) for n, p in enumerate(prefixes))
-    return _BILL_KM_SQL.format(year=year, likes=likes, rank=rank, last=len(prefixes))
+def km_sql(kind: str, year: int) -> str:
+    flag, _vouch = SIDES[kind]
+    return _account_sql(_KM_SQL, subjects.CONTROL[flag], year)
+
+
+def bill_km_sql(kind: str, year: int) -> str:
+    flag = BILLS[kind][0]
+    return _account_sql(_BILL_KM_SQL, subjects.BILL_COUNTER[flag], year)
 
 
 def bill_body(kind: str, day: str, ctl: str, km: str) -> dict:
@@ -164,7 +158,7 @@ def wo_invoice_body(dl_id: int, dl_line_id: int) -> dict:
 
 
 def _finder(kind: str):
-    flag, vouch, _prefix, _aux = SIDES[kind]
+    flag, vouch = SIDES[kind]
 
     def find(ctx: SeedContext) -> list[int]:
         return find_ids(ctx, _FIND_SQL.format(flag=flag, vouch=vouch, mark=quoted([marker(kind)])))
@@ -189,10 +183,10 @@ def _bill_finder(kind: str):
 
 
 def control_km(ctx: SeedContext, kind: str) -> str:
-    rows = ctx.rows(km_sql(kind, ctx.day))
+    rows = ctx.rows(km_sql(kind, ctx.fiscal()[0]))
     code = rows[0].get("code", "").strip() if rows else ""
     if not code:
-        raise SeedError(kind + "：科目表里找不到往来受控科目（" + SIDES[kind][2] + " 开头的末级科目）")
+        raise SeedError(kind + "：科目表里找不到往来受控科目（带往来辅助核算的末级科目）")
     return code
 
 
@@ -202,11 +196,10 @@ def _make(kind: str):
 
 
 def bill_km(ctx: SeedContext, kind: str) -> str:
-    rows = ctx.rows(bill_km_sql(kind, ctx.day))
+    rows = ctx.rows(bill_km_sql(kind, ctx.fiscal()[0]))
     code = rows[0].get("code", "").strip() if rows else ""
     if not code:
-        heads = "、".join(BILL_PREFIXES[kind])
-        raise SeedError(kind + "：科目表里找不到表体科目（" + heads + " 开头、不带辅助核算的末级科目）")
+        raise SeedError(kind + "：科目表里找不到表体科目（不带辅助核算的末级科目）")
     return code
 
 

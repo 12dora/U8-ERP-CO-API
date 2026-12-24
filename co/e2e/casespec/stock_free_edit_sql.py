@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 
@@ -38,7 +39,7 @@ def stock_free_pick_sql() -> str:
         "  ORDER BY a.cWhCode\n"
         "), ven AS (\n"
         "  SELECT TOP 1 cVenCode FROM dbo.Vendor\n"
-        "  WHERE ISNULL(cVenExch_name, N'') IN (N'', N'人民币') AND (dEndDate IS NULL OR dEndDate > GETDATE())\n"
+        "  WHERE ISNULL(cVenExch_name, N'') IN (N'', " + HOME_SQL + ") AND (dEndDate IS NULL OR dEndDate > GETDATE())\n"
         "  ORDER BY cVenCode\n"
         "), dep AS (\n"
         "  SELECT TOP 1 cDepCode FROM dbo.Department WHERE ISNULL(bDepEnd, 0) = 1 ORDER BY cDepCode\n"

@@ -152,9 +152,10 @@ namespace U8Co
                 List<string> names = DomRows.Schema(dom);
                 RequireEdit(names);
                 Dictionary<string, string> row = RowMap();
-                FillMisc(kind, names, row, maker);
+                string vt = MetaFieldsVt.Stamp(conn, kind);
+                FillMisc(kind, names, row, maker, vt);
                 Overlay(names, row, fields, kind, "head");
-                FillMisc(kind, names, row, maker);
+                FillMisc(kind, names, row, maker, vt);
                 MiscDefaults(conn, kind, names, row, billDate ?? "");
                 RequireMiscHead(kind, row);
                 Stamp(dom, DomRows.AddRow(dom), row);
@@ -168,11 +169,12 @@ namespace U8Co
             }
         }
 
-        // vt_id 见 MiscVt。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0。
-        static void FillMisc(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker)
+        // vt 是卡片缺省模板（MetaFieldsVt.Stamp）。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0。
+        static void FillMisc(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker,
+            string vt)
         {
             Put(names, row, "editprop", "A");
-            Put(names, row, "vt_id", MiscVt(kind.StType));
+            Put(names, row, "vt_id", vt);
             Put(names, row, "iverifystate", "0");
             Put(names, row, "iswfcontrolled", "0");
             Put(names, row, "cmaker", maker ?? "");
@@ -186,26 +188,6 @@ namespace U8Co
             {
                 Put(names, row, "checkvouchtype", "0");
             }
-        }
-
-        // vt_id 取 voucheritems 的缺省模板：15 → 91、13 → 31、14 → 33、62 → 37、18 → 29、
-        // 64 → 30718（卡片 0413 的 vouchers.DEF_ID）。
-        static string MiscVt(string st)
-        {
-            switch (st)
-            {
-                case "15":
-                    return "91";
-                case "13":
-                    return "31";
-                case "14":
-                    return "33";
-                case "62":
-                    return "37";
-                case MaterialApp.StType:
-                    return MaterialApp.VtId;
-            }
-            return "29";
         }
 
         // 日期缺省取登录日期；收发类别缺省按名称取末级类别（形态转换：转换出库 / 转换入库；盘点：盘盈入库 / 盘亏出库），

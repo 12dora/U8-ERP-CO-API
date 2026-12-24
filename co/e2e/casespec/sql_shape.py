@@ -12,6 +12,7 @@ _READ = {
     "dispatch": ("dbo.DispatchList", "DLID", "cVerifier", "dverifydate"),
     "rd09": ("dbo.RdRecord09", "ID", "cHandler", "dVeriDate"),
     "rd08": ("dbo.RdRecord08", "ID", "cHandler", "dVeriDate"),
+    "rd32": ("dbo.RdRecord32", "ID", "cHandler", "dVeriDate"),
     "po": ("dbo.PO_Pomain", "POID", "cVerifier", "cAuditDate"),
     "arrival": ("dbo.PU_ArrivalVouch", "ID", "cverifier", "cAuditDate"),
 }
@@ -24,6 +25,10 @@ _CODE = {
     "dispatch": ("dbo.DispatchList", "DLID", "cDLCode"),
     "sale_invoice": ("dbo.SaleBillVouch", "SBVID", "cSBVCode"),
 }
+
+
+# 来料 / 产品检验单、来料 / 产品不良品处理单。
+_WF_BIZ = ("QM03", "QM04", "QM05", "QM06")
 
 
 def _doc(doc_id: str) -> str:
@@ -39,7 +44,13 @@ def _oper(operator: str) -> str:
 
 
 def shape_qm04(doc_id: str, operator: str) -> str:
-    # 恰好改派当前节点 cUserID 最小的一条待办到测试操作员对应的人员。
+    return reassign_sql("QM04", doc_id, operator)
+
+
+def reassign_sql(biz: str, doc_id: str, operator: str) -> str:
+    # 恰好改派当前节点 cUserID 最小的一条待办到测试操作员对应的人员。biz 是审批流的业务对象。
+    if biz not in _WF_BIZ:
+        raise ValueError("没有接入审批流的业务对象")
     safe_id = _doc(doc_id)
     safe_op = _oper(operator)
     return f"""SET NOCOUNT ON;
@@ -53,14 +64,14 @@ UPDATE dbo.Table_Task
 SET cUserID = @person
 WHERE @person IS NOT NULL
   AND cVoucherID = @id
-  AND RTRIM(cVoucherType) = N'QM04'
+  AND RTRIM(cVoucherType) = N'{biz}'
   AND cTK_State = 0
   AND cTaskType IN (1, 4)
   AND cUserID = (
     SELECT TOP 1 cUserID
     FROM dbo.Table_Task
     WHERE cVoucherID = @id
-      AND RTRIM(cVoucherType) = N'QM04'
+      AND RTRIM(cVoucherType) = N'{biz}'
       AND cTK_State = 0
       AND cTaskType IN (1, 4)
     ORDER BY cUserID

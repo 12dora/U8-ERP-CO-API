@@ -39,6 +39,7 @@ namespace U8Co
             plan.Operator = ctx.OperatorName;
             plan.Local = WriteoffSql.LocalCurrency(conn);
             plan.Currency = ask.Currency.Length == 0 ? plan.Local : ask.Currency;
+            CurrencyCalc.RequireMultiply(conn, plan.Currency);
             plan.Home = string.Equals(plan.Currency, plan.Local, StringComparison.Ordinal);
             OpenDay(conn, plan, ArapWriteoff.Day(plan.Date), ctx.Item.Acc);
             string cus = TransferSql.PartnerName(conn, "AR", ask.Customer);

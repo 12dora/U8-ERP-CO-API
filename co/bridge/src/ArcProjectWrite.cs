@@ -8,13 +8,12 @@ namespace U8Co
     // 提交后在新连接上回读核对。删除见 ArcProjectDel（同一套锁和回读，另查引用）。
     // 可写字段只有 name（citemname）、bclose、citemccode（所属分类，须是末级）；编码不能改。
     // fitem.crule 是项目分类的编码规则（如 22 → 分类 01、0101），不约束项目编码（账上有 8 位项目编码），桥不检查。
-    // 新行的 iotherused 与 U8 客户端建的行一样留 NULL；有额外栏目或子表的大类（fitemstructure）一律 409，不写。
+    // 新行的 iotherused 与 U8 客户端建的行一样留 NULL；额外栏目不写（允许为空或有缺省值），必填又没有缺省值时不能新增；
+    // 有子表的大类（fitemstructure）一律 409。
     internal static class ArcProjectWrite
     {
         const int MaxName = 255;
         const int MaxClassCode = 22;
-        // 项目档案维护：「项目目录」AS029、「项目编辑」AS029M（按 U8 授权目录核对）。受控 SQL 不经 U8 组件，桥自己查。
-        static readonly string[] Auths = new string[] { "AS029", "AS029M" };
 
         // 登录前：字段值格式。新增必须有 name、citemccode；不收 template。
         internal static void Check(ArcReq req)
@@ -43,7 +42,7 @@ namespace U8Co
 
         public static ApiResult Create(WorkContext ctx, ArcReq req)
         {
-            Permit(ctx);
+            Permit(ctx, req);
             string item = ArcProject.Split(req.Code, "code")[1];
             object conn = ctx.Conn;
             string table;
@@ -54,7 +53,8 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 table = ArcProjectSql.LockClass(conn, req.Code);
-                ArcProjectSql.RequireNoExtra(conn, table);
+                ArcProjectSql.RequireNoSubTable(conn, table);
+                ArcProjectSql.RequireDefaults(conn, table);
                 ArcProjectSql.RequireLeaf(conn, table, req.Fields.Get("citemccode"));
                 if (ArcProjectSql.Lock(conn, table, item) != null)
                 {
@@ -81,7 +81,7 @@ namespace U8Co
 
         public static ApiResult Update(WorkContext ctx, ArcReq req)
         {
-            Permit(ctx);
+            Permit(ctx, req);
             string item = ArcProject.Split(req.Code, "code")[1];
             object conn = ctx.Conn;
             string table;
@@ -93,7 +93,7 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
                 table = ArcProjectSql.LockClass(conn, req.Code);
-                ArcProjectSql.RequireNoExtra(conn, table);
+                ArcProjectSql.RequireNoSubTable(conn, table);
                 Dictionary<string, object> row = ArcProjectSql.Lock(conn, table, item);
                 if (row == null)
                 {
@@ -170,12 +170,10 @@ namespace U8Co
             return ApiResult.Ok(ArcRead.Head(req));
         }
 
-        internal static void Permit(WorkContext ctx)
+        // 受控 SQL 不经 U8 组件，功能权限由桥查（PermRegistryDocWrite）。
+        internal static void Permit(WorkContext ctx, ArcReq req)
         {
-            if (!PermCheck.Of(ctx).HasAny(Auths))
-            {
-                throw new BridgeException(403, "no_permission", "没有项目档案维护权限");
-            }
+            PermCheck.Require(ctx, ArcGuard.RuleKey(req.Kind.Name, req.Op));
         }
 
         // 给了就必须非空白、不超长、不含控制字符（含换行、制表符）。

@@ -166,7 +166,7 @@ namespace U8Co
             return Make(StockGen.MetaHeadKey, StockGen.MetaLineKey, LineCap.MaxLines, Warehouse());
         }
 
-        // 质量单据（QmReq）：报检单表体 1 到 200 行，检验单恰好 1 行、表头必须有检验员；检验单表头 items 是数组
+        // 质量单据（QmReq）：报检单表体 1 到 200 行，检验单恰好 1 行（表头必输项看账套的单据模板，这里不列）；检验单表头 items 是数组
         // （每项 cchkitemcode、cchkguidecode、ccheckvalue、ctargetqjug），meta 里只列出字段名 items。
         static Dictionary<string, object> Quality(string target)
         {
@@ -192,8 +192,7 @@ namespace U8Co
                 return null;
             }
             return Make(delegate(string low) { return QmReq.HeadKey(spec, low); },
-                delegate(string low) { return QmReq.LineKey(spec, low); }, spec.Inspect ? LineCap.MaxLines : 1,
-                spec.Inspect ? None() : new string[] { "ccheckpersoncode" });
+                delegate(string low) { return QmReq.LineKey(spec, low); }, spec.Inspect ? LineCap.MaxLines : 1, None());
         }
 
         static Dictionary<string, object> Make(Func<string, bool> head, Func<string, bool> line, int linesMax, string[] required)

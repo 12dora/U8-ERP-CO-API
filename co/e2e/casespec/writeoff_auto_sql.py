@@ -5,6 +5,8 @@ HXA_PACKS 进挑单，hxa_samples() 进样例 SQL（接线在 wiring 汇总模�
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+
 # 已审核、本币、有未核销余额（≥ 2）的收款单行，和同一客户下已应收审核、本币、只有这一行余额不为 0（余额 ≥ 2）的销售发票：
 # 自动核销按整张单据的净额分配，只有一行时整张余额就是这一行的余额，限定这张收款单的这一行和这张发票时，先进先出的第一笔
 # 就落在这两行上、不超过这一行的余额。两边都不受审批流控制，日期不晚于今天，
@@ -32,7 +34,7 @@ WHERE o.v >= 2 AND b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0
   AND LEN(h.cDwCode) <= 12 AND h.cDwCode NOT LIKE N'%[^0-9A-Za-z._-]%'
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.cVerifier, N''))) <> N''
   AND ISNULL(h.IsWfControlled, 0) = 0 AND ISNULL(s.iswfcontrolled, 0) = 0
-  AND h.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
+  AND h.cexch_name = """ + HOME_SQL + """
   AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.iExchRate, 0) = 1
   AND h.dVouchDate <= CONVERT(date, GETDATE()) AND s.dDate <= CONVERT(date, GETDATE())
   AND NOT EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = YEAR(GETDATE()) AND m.iperiod = MONTH(GETDATE())

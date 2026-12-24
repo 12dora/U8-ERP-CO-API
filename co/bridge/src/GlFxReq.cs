@@ -133,18 +133,10 @@ namespace U8Co
             return true;
         }
 
-        // 锁键同期间损益结转（GlTransferReq.LockKeys）："gl:transfer:<年度>-<期间>"、"gl:post"、"period:gl"、
-        // 常见类别的 "new:gl:<类别>"；给了 sign 且不在常见类别里时另锁它。
+        // 锁键同期间损益结转（GlTransferReq.LockKeys）："gl:transfer:<年度>-<期间>"、"gl:post"、"period:gl"、"new:gl"。
         public static string[] LockKeys(Dictionary<string, object> body)
         {
-            List<string> keys = new List<string>(GlTransferReq.LockKeys(body));
-            string sign = Requests.Field(body, "sign") as string;
-            sign = sign == null ? "" : sign.Trim();
-            if (sign.Length > 0 && Array.IndexOf(GlTransferReq.Signs, sign) < 0)
-            {
-                keys.Add("new:gl:" + sign);
-            }
-            return keys.ToArray();
+            return GlTransferReq.LockKeys(body);
         }
     }
 }

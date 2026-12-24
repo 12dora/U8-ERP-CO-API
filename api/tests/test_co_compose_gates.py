@@ -11,7 +11,7 @@ from tests.support import audit_line as _audit_line
 from tests.test_co_gate import FakeBridge, _client
 from u8co_api.readonly_exceptions import parse_exceptions
 
-# ---- 1. P2-1 / P2-5：无 $ref 步骤走单路由模型校验与规范化 ----
+# ---- 1. 无 $ref 步骤走单路由模型校验与规范化 ----
 
 
 def test_ref_free_step_validates_with_route_model_and_prefixes_field() -> None:
@@ -58,9 +58,14 @@ def test_ref_free_arap_voucher_ids_fills_type_for_gate_and_forwarding() -> None:
     forwarded_body = fake.calls[0][1]["steps"][0]["body"]
     assert forwarded_body["type"] == "sale_invoice"
     assert "acc" not in forwarded_body and "dry_run" not in forwarded_body
+    # ids 带 $ref 的步骤不过单路由模型，顶层 type 同样补上。
+    ids = [{"type": "sale_invoice", "id": {"$ref": "inv.id"}}, {"type": "sale_invoice", "id": 13}]
+    ref = client.post(_URL, json=_req([{"path": "arap/voucher", "body": {"flag": "AR", "ids": ids}}]))
+    assert ref.status_code == 200, ref.text
+    assert fake.calls[1][1]["steps"][0]["body"] == {"flag": "AR", "ids": ids, "type": "sale_invoice"}
 
 
-# ---- 2. P3-1 / P3-2 / P3-3 / P3-5 与 CR-C2 §7 补齐 ----
+# ---- 2. 组合步骤的其余校验 ----
 
 
 def test_audit_lists_all_attempted_steps_even_on_early_refusal(tmp_path, capsys) -> None:

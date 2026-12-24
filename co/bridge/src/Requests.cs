@@ -61,10 +61,10 @@ namespace U8Co
             new string[] { WriteoffAutoPath, "flag", "partner", "date_to", "receipt", "targets", "max_amount", "dry_run", "include_prepay" },
             // 应收 / 应付制单、取消制单、凭证重做（RequestsArapVoucher、ArapVoucher、ArapVoucherDrop、ArapVoucherRedoReq）。
             new string[] { ArapVoucherPath, "flag", "type", "id", "ids", "sign", "voucher_date", "digest", "no", "cash_items",
-                ArapVoucherIncome.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field, ArapVoucherReq.UseEngineField },
-            new string[] { ArapVoucherDropPath, "flag", "pz_id", "type", ArapVoucherDrop.WithUnverifyField },
-            new string[] { ArapVoucherRedoPath, "flag", "type", "pz_id", "digest", ArapVoucherIncome.Field, ArapVoucherLineDigest.Field,
-                ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField, ArapVoucherRedoReq.RebuildField },
+                ArapVoucherIncome.Field, ArapVoucherOpposite.Field, ArapVoucherLineDigest.Field, ArapVoucherPreAudit.Field, ArapVoucherReq.UseEngineField },
+            new string[] { ArapVoucherDropPath, "flag", "pz_id", "type", "ids", ArapVoucherDrop.WithUnverifyField },
+            new string[] { ArapVoucherRedoPath, "flag", "type", "pz_id", "digest", ArapVoucherIncome.Field, ArapVoucherOpposite.Field,
+                ArapVoucherLineDigest.Field, ArapVoucherRedoReq.ExpectField, ArapVoucherRedoReq.RepairField, ArapVoucherRedoReq.RebuildField },
             // 名称解析（ArcResolveReq）、幂等结果查询（IdemGet）：只读。
             new string[] { ArcResolve.Path, "items", "limit", "include_disabled" },
             new string[] { IdemGet.Path, "route", IdemReq.KeyField, IdemReq.CallerField },
@@ -382,7 +382,7 @@ namespace U8Co
             }
         }
 
-        // 表头另收该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode，改单号），其余照禁写名单。
+        // 表头另收该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode，改单号），其余照禁写名单。
         static void FillUpdate(Dictionary<string, object> body, WorkItem item)
         {
             item.Head = Json.UpdateHead(body, item.Type);

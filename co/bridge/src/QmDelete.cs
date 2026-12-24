@@ -67,7 +67,7 @@ namespace U8Co
                 return;
             }
             QmDoc.RequireNoCheck(conn, id, "删除");
-            if (QmDoc.Verified(doc) && perm != null && !perm.HasAny(new string[] { spec.UnverifyAuth }))
+            if (QmDoc.Verified(doc) && perm != null && !perm.HasAny(PermRegistry.ForKey(spec.RuleKey("unverify")).Auths))
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核，没有弃审权限，不能删除");
             }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // K12 退货申请单（sale_return_apply）写入的分派与闸门。Dispatch.Handle 先问这里，返回 null 再走原来的路由表。
+    // 退货申请单（sale_return_apply）写入的分派与闸门。Dispatch.Handle 先问这里，返回 null 再走原来的路由表。
     // 新增 SaleGen.CreateApply（SaleGenApply.cs），修改、删除 ReturnsApplyEdit，审核 / 弃审在这里（VerifyVouch，VT 34）；
     // 退货单参照退货申请单生成（type=sale_return，source_type=sale_return_apply）走 SaleGen.ReturnFromApply。关闭不开放（400）。
     // VT 34 的保存、删除、审核由 U8 的 SaVoucherService 自行提交，桥不包 CoTrans（ReturnsApplyTran）。
@@ -30,7 +30,7 @@ namespace U8Co
             WorkItem item = ctx.Item;
             if (path == V + "generate" && SaleReturn.Is(item.Type) && ReturnsApplyRead.Is(item.Source))
             {
-                PermCheck.Require(ctx, "SA03020218", "退货单参照退货申请单");
+                PermCheck.Require(ctx, PermRegistry.DocGenKey("sale_return", ReturnsApplyRead.KindName));
                 ApiResult made = SaleGen.ReturnFromApply(ctx, item.Type, item.Id,
                     item.Head ?? new Dictionary<string, object>(), item.Lines ?? new object[0]);
                 return PuAppRoutes.StampNewId(ctx, made);
@@ -46,18 +46,18 @@ namespace U8Co
         {
             if (path == V + "create")
             {
-                PermCheck.Require(ctx, "SA03250101", "退货申请单录入");
+                PermCheck.Require(ctx, PermRegistry.DocKey(ReturnsApplyRead.KindName, "create"));
                 return PuAppRoutes.StampNewId(ctx, SaleGen.CreateApply(ctx, item.Type, item.Head, item.Lines));
             }
             if (path == V + "update")
             {
-                PermCheck.Require(ctx, "SA03250101", "退货申请单修改");
+                PermCheck.Require(ctx, PermRegistry.DocKey(ReturnsApplyRead.KindName, "update"));
                 return ReturnsApplyEdit.Update(ctx, item.Type, item.Id,
                     item.Head ?? new Dictionary<string, object>(), item.Lines ?? new object[0]);
             }
             if (path == V + "delete")
             {
-                PermCheck.Require(ctx, "SA03250110", "退货申请单删除");
+                PermCheck.Require(ctx, PermRegistry.DocKey(ReturnsApplyRead.KindName, "delete"));
                 return ReturnsApplyEdit.Delete(ctx, item.Type, item.Id);
             }
             if (path == V + "verify")
@@ -123,7 +123,7 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "action 必须是 verify 或 unverify");
             }
             bool on = action == "verify";
-            PermCheck.Require(ctx, on ? "SA03250102" : "SA03250103", on ? "退货申请单审核" : "退货申请单弃审");
+            PermCheck.Require(ctx, PermRegistry.DocKey(ReturnsApplyRead.KindName, action));
             Dictionary<string, object> snap = State(ctx.Conn, id);
             RefuseWorkflow(snap);
             if (on == Verified(snap))

@@ -159,10 +159,10 @@ def _money(value: Decimal) -> Decimal:
     return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
-def taxed_amounts(qty: int | str, taxed_price: int | str, rate: int = 13) -> dict:
-    """按数量 × 含税单价和税率算销售订单行的金额字段（原币、本币相同，人民币汇率 1），2 位小数。"""
+def taxed_amounts(qty: int | str, taxed_price: int | str, rate: int | float) -> dict:
+    """按数量 × 含税单价和税率算销售订单行的金额字段（原币、本币相同，本位币汇率 1），2 位小数。"""
     q, p = Decimal(str(qty)), Decimal(str(taxed_price))
-    factor = 1 + Decimal(rate) / 100
+    factor = 1 + Decimal(str(rate)) / 100
     total = _money(q * p)
     money = _money(total / factor)
     tax = total - money

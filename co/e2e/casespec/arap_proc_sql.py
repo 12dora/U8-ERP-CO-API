@@ -11,6 +11,7 @@ import re
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_plus_sql import safe_lot
 
 _INT_MAX = 2147483647
@@ -21,7 +22,6 @@ _CUR = re.compile(r"^[0-9A-Za-z一-鿿]{1,20}\Z")
 _STYLES = ("9I", "9J", "BZ", "9N", "9M")
 _SIDES = ("AR", "AP")
 _GL_COLS = ("ccus_id", "csup_id", "ccode")
-_HOME = "(SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)"
 _PROC_LIST = "N'9I', N'9J', N'BZ', N'9N', N'9M'"
 
 
@@ -123,7 +123,7 @@ def _sale_head_ok(alias: str, day: str) -> str:
     # 蓝字、已应收审核、不受审批流控制、本位币汇率 1、日期不晚于 day 的销售发票表头。
     return (
         f"LTRIM(RTRIM(ISNULL({alias}.cVerifier, N''))) <> N'' AND ISNULL({alias}.iswfcontrolled, 0) = 0"
-        f" AND ISNULL({alias}.bReturnFlag, 0) = 0 AND ISNULL({alias}.cexch_name, {_HOME}) = {_HOME}"
+        f" AND ISNULL({alias}.bReturnFlag, 0) = 0 AND ISNULL({alias}.cexch_name, {HOME_SQL}) = {HOME_SQL}"
         f" AND ISNULL({alias}.iExchRate, 1) = 1 AND {alias}.dDate <= '{day}'"
     )
 
@@ -163,7 +163,7 @@ WITH s AS (
   INNER JOIN dbo.PurBillVouch AS ph ON ph.cPBVCode = p.code AND ph.cPBVBillType = N'01'
   INNER JOIN dbo.PurBillVouchs AS pb ON pb.ID = p.line AND pb.PBVID = ph.PBVID
   WHERE ph.cVenCode = p.dw AND LTRIM(RTRIM(ISNULL(ph.cPBVVerifier, N''))) <> N'' AND ISNULL(ph.IsWfControlled, 0) = 0
-    AND ISNULL(ph.iNetLock, 0) = 0 AND ISNULL(ph.cexch_name, {_HOME}) = {_HOME} AND ph.dPBVDate <= '{text}'
+    AND ISNULL(ph.iNetLock, 0) = 0 AND ISNULL(ph.cexch_name, {HOME_SQL}) = {HOME_SQL} AND ph.dPBVDate <= '{text}'
     AND {_no_contract("Ap_Detail", "AP", "N'01'", "p.code")}
   ORDER BY ph.PBVID DESC
 )

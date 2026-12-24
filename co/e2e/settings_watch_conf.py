@@ -19,8 +19,9 @@ from co.e2e.settings_parse import ConfigError
 ENV_PATH = "U8CO_SETTINGS_WATCH_CONFIG"
 DEFAULT_PATH = "~/.config/u8co/settings-watch.json"
 
-_TOP_KEYS = frozenset(("accounts", "state_file", "cases", "kuma_push_url", "watchdog_min", "estimate_min"))
+_TOP_KEYS = frozenset(("accounts", "state_file", "cases", "kuma_push_url", "watchdog_min", "estimate_min", "perm_check"))
 _ACCOUNT_KEYS = frozenset(("bridge_url", "secret_file", "lanes"))
+_PERM_KEYS = frozenset(("api_url", "token_file"))
 _ACC = re.compile(r"^\d{3}\Z")
 _URL = re.compile(r"^https?://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[^\s?#]*)?\Z")
 
@@ -36,6 +37,14 @@ class AccountWatch:
 
 
 @dataclass(frozen=True)
+class PermCheckConf:
+    """操作员权限自检所调的 u8co-api 和访问令牌文件（信任项须有 perm_evaluate: true）。"""
+
+    api_url: str
+    token_file: str
+
+
+@dataclass(frozen=True)
 class WatchConf:
     accounts: tuple[AccountWatch, ...]
     state_file: str
@@ -44,6 +53,8 @@ class WatchConf:
     # 会话看门狗分钟数和预计用时；None 取各通道配置里的值。
     watchdog_min: int | None = None
     estimate_min: int | None = None
+    # 没配时不做操作员权限自检。
+    perm_check: PermCheckConf | None = None
 
 
 def config_path(flag: str = "") -> Path:
@@ -121,6 +132,18 @@ def _kuma(value: object) -> str:
     return value
 
 
+def _perm_check(value: object) -> PermCheckConf | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ConfigError("perm_check 必须是对象：{api_url, token_file}")
+    sp.known(value, _PERM_KEYS, "perm_check")
+    url = _text(value, "api_url", "perm_check")
+    if _URL.fullmatch(url) is None:
+        raise ConfigError("perm_check.api_url 必须是 http(s) 地址")
+    return PermCheckConf(url, _local(_text(value, "token_file", "perm_check")))
+
+
 def parse(data: object, known_names: tuple[str, ...]) -> WatchConf:
     if not isinstance(data, dict):
         raise ConfigError("监视配置必须是 JSON 对象")
@@ -135,6 +158,7 @@ def parse(data: object, known_names: tuple[str, ...]) -> WatchConf:
         kuma_push_url=_kuma(data.get("kuma_push_url")),
         watchdog_min=_minutes(data, "watchdog_min", 10, 120),
         estimate_min=_minutes(data, "estimate_min", 1, 240),
+        perm_check=_perm_check(data.get("perm_check")),
     )
 
 

@@ -13,7 +13,7 @@ namespace U8Co
 
         static readonly string[] HeadFixed = new string[]
         {
-            "id", "", "editprop", "A", "ibilltype", "1", "bnegative", "1", "idiscounttaxtype", "0", "ivtid", "8169",
+            "id", "", "editprop", "A", "ibilltype", "1", "bnegative", "1", "idiscounttaxtype", "0",
             "iverifystateex", "0", "iswfcontrolled", "0"
         };
 
@@ -67,6 +67,7 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
+                Put(dom, row, schema, "ivtid", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
                 if (job.Reject)
                 {
                     Put(dom, row, schema, "ibilltype", RejectBill);

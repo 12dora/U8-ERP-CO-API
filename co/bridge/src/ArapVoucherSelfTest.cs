@@ -37,7 +37,7 @@ namespace U8Co
             VoucherAsk mixed = ArapVoucherReq.Parse(Body(",\"ids\":[{\"type\":\"ar_receipt\",\"id\":7},{\"type\":\"ar_bill\",\"id\":3}]}"));
             Expect("av mixed ok", mixed.Merge && mixed.Refs.Count == 2 && mixed.Refs[1].Kind == "ar_bill");
             Bad("av top missing", ",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}]}", "type");
-            BadRaw("av mixed income", "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}],\"income_accounts\":{\"1\":\"6001\"}}", "income_accounts");
+            BadRaw("av mixed income", "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_receipt\",\"id\":2}],\"income_accounts\":{\"1\":\"6001\"}}", "income_accounts");
             BadRaw("av mixed line digest", "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":1},{\"type\":\"ar_bill\",\"id\":2}],\"line_digests\":{\"1\":\"x\"}}", "line_digests");
             CheckFcReadback();
         }
@@ -80,14 +80,12 @@ namespace U8Co
         static void CheckKeys(Dictionary<string, object> body)
         {
             string keys = string.Join("|", ArapVoucherReq.LockKeys(body, false));
-            Expect("av merge keys", keys.StartsWith("ar_receipt:7|ar_receipt:3|new:gl:", StringComparison.Ordinal)
-                && keys.EndsWith("|arap:voucher:AR", StringComparison.Ordinal));
-            Expect("av fields", Array.IndexOf(ArapVoucherReq.Fields(false), "ids") >= 0
-                && Array.IndexOf(ArapVoucherReq.Fields(false), "no") >= 0
-                && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherPath), "no") >= 0
-                && Array.IndexOf(ArapVoucherReq.Fields(true), "ids") < 0
-                && Array.IndexOf(ArapVoucherReq.Fields(true), "type") >= 0
-                && Array.IndexOf(ArapVoucherReq.Fields(true), ArapVoucherDrop.WithUnverifyField) >= 0);
+            Expect("av merge keys", keys == "ar_receipt:7|ar_receipt:3|new:gl|arap:voucher:AR");
+            string[] make = Requests.RouteFields(Requests.ArapVoucherPath);
+            string[] drop = Requests.RouteFields(Requests.ArapVoucherDropPath);
+            Expect("av fields", Array.IndexOf(make, "ids") >= 0 && Array.IndexOf(make, "no") >= 0
+                && Array.IndexOf(drop, "ids") >= 0 && Array.IndexOf(drop, "type") >= 0
+                && Array.IndexOf(drop, ArapVoucherDrop.WithUnverifyField) >= 0);
         }
 
         static void CheckBad()

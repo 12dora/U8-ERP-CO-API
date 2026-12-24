@@ -13,8 +13,9 @@
   quantity 传正数由桥取负；多来源 sources 同样受 allowMixedReturnInvoices 控制。
 - 蓝字发票与参照退货单红字发票的表头另收扩展自定义项 chdefineN（SaleBillVouch_extradefine），表体另收
   cbdefineN（SaleBillVouchs_extradefine），保存后同一事务回读；列须在账套里存在，没有扩展表或该列时 400。
+- 蓝字发票表头另收汇率 iexchrate：不给时照来源发货单，给了时 U8 按它算各行本币列，保存后回读核对；本位币只能是 1（桥判断）。
 - 蓝字发票表体另收价税合计 isum（原币含税，最多 2 位小数，蓝字行为正、红字退货行为负）：数量仍是 quantity，
-  U8 按价税合计反算单价、金额和税额；保存后回读 iSum 核对。红字发票（sale_return）、红冲（sale_invoice）不收 isum。
+  U8 按价税合计反算单价、金额和税额；保存后回读 iSum 核对。红字发票（sale_return）、红冲（sale_invoice）不收 isum、iexchrate。
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from u8co_api.co_gen_red_sale import check_red_sale_sources
 from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 from u8co_api.co_models import Cell
-from u8co_api.co_sale_pins import check_invoice_head_pins, check_invoice_line_pins
+from u8co_api.co_sale_pins import check_invoice_head_pins, check_invoice_line_pins, check_invoice_rate
 from u8co_api.config import allow_mixed_return_invoices
 from u8co_api.errors import ApiError
 
@@ -38,7 +39,8 @@ LINE_PINS_HELP = (
     "销售发票参照发货单（蓝字，可并入已开票退货行）的表体另可带表体扩展自定义项 cbdefineN"
     "（SaleBillVouchs_extradefine，列须在账套里存在；保存后回读核对）和价税合计 isum"
     "（原币含税，蓝字为正、红字退货行为负、最多 2 位小数；U8 按它反算单价、金额和税额，保存后回读核对）。发票数量仍是 quantity。"
-    "表头另可带表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）。参照退货单（source_type=sale_return）同样收 chdefineN / cbdefineN，不收 isum。"
+    "表头另可带表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）和汇率 iexchrate（外币，缺省照来源发货单；U8 按它算本币金额，保存后回读核对）。"
+    "参照退货单（source_type=sale_return）同样收 chdefineN / cbdefineN，不收 isum、iexchrate。"
 )
 SOURCES_HELP = (
     "销售发票参照多张发货单或退货单（用于 type=sale_invoice，source_type 省略、dispatch 或 sale_return），与 id、lines 互斥。\n\n"
@@ -109,6 +111,7 @@ def _check_dispatch_sources(
     row_check: Callable[[dict, set[int]], None],
 ) -> None:
     check_invoice_head_pins(head)
+    check_invoice_rate(head)
     seen: set[int] = set()
     all_rows: list[dict] = []
     for s_idx, one in enumerate(sources):
@@ -152,10 +155,11 @@ def check_invoice_sources(
 def check_invoice_lines(
     kind: str, source: str, lines: list[dict[str, Cell]] | None, head: dict | None = None
 ) -> None:
-    """单张形状：表头 chdefineN、表体 cbdefineN 与 isum，以及混开整单净额检查（红字、红冲由 co_gen_red_sale 校验）。"""
+    """单张形状：表头 chdefineN、iexchrate，表体 cbdefineN 与 isum，以及混开整单净额检查（红字、红冲由 co_gen_red_sale 校验）。"""
     if kind != "sale_invoice" or source != "dispatch":
         return
     check_invoice_head_pins(head)
+    check_invoice_rate(head)
     for index, row in enumerate(lines or []):
         check_invoice_line_pins(row, f"lines.{index}")
     if lines:

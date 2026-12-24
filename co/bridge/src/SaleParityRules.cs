@@ -10,7 +10,7 @@ namespace U8Co
     //     发票、退货单、红字发票、蓝冲红及无来源发货/退货/发票等于 SaleBank.Pick(来源, 首个未停用银行)；修改路径不跑 P03；
     // P04 名称：订单新增要求客户/存货/项目名称非空；发货单/退货单/发票要求等于来源（来源为空或客户改名时兼容参照视图当前档案名）；修改路径不跑 P04；
     // P05 含税报价：直接调用 SaleTaxFlag.Expected 属主决策（新增取账套选项，参照有值照抄，来源 NULL 取视图值 0 或账套选项）；
-    // P07 发票币种税率一致：蓝字发票币种与税率等于来源发货单。
+    // P07 发票币种税率一致：蓝字发票币种与税率等于来源发货单；汇率不比（开票月份的记账汇率可与发货单不同，SaleInvRate）。
     internal static partial class SaleParityRules
     {
         static readonly Dictionary<string, string> RuleTitles = new Dictionary<string, string>(StringComparer.Ordinal)

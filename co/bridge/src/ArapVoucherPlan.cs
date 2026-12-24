@@ -36,6 +36,7 @@ namespace U8Co
             }
             ArapVoucherIncome.CheckUsed(docs);
             ArapVoucherLineDigest.CheckUsed(docs);
+            ArapVoucherOpposite.CheckUsed(doc.Ask.Opposite);
             rows = Order(rows);
             Balance(rows);
             plan.Key.Sign = Sign(conn, doc.Ask.Sign, rows, doc.DocKind);
@@ -69,6 +70,7 @@ namespace U8Co
         {
             List<VoucherPart> parts = ArapVoucherBuild.Parts(conn, doc, year);
             List<VoucherRow> rows = ArapVoucherLines.Build(conn, doc, parts, year);
+            ArapVoucherOpposite.Apply(doc.Ask.Opposite, rows);
             string digest = ArapVoucherDigest.Of(conn, doc);
             Dictionary<int, string> given = doc.Ask.LineDigests;
             List<string> filter = doc.DigestLines.Count > 0 ? doc.DigestLines : doc.BodyLines;
@@ -103,7 +105,7 @@ namespace U8Co
             GlLine l = row.Line;
             string key = string.Join("\u0001", new string[]
             {
-                l.Account.ToUpperInvariant(), l.Debit != 0 ? "D" : "C", l.Dept, l.Person, l.Customer, l.Supplier, l.ItemClass, l.Item,
+                l.Account.ToUpperInvariant(), ArapVoucherOpposite.RuleDebit(row) ? "D" : "C", l.Dept, l.Person, l.Customer, l.Supplier, l.ItemClass, l.Item,
                 l.Settle, l.DocNo, l.DocDate, row.Op,
                 l.Currency ?? "", l.Rate.ToString("0.##########", CultureInfo.InvariantCulture)
             });
@@ -150,20 +152,20 @@ namespace U8Co
             first.Loose = first.Loose || row.Loose;
         }
 
-        // 借方在前，同方向保持原来的先后。借方红字（负数，退款单）也算借方。
+        // 借方在前，同方向保持原来的先后。借方红字（负数，退款单）也算借方；opposite_accounts 换了方向的分录排在换之前的位置。
         internal static List<VoucherRow> Order(List<VoucherRow> rows)
         {
             List<VoucherRow> ordered = new List<VoucherRow>();
             foreach (VoucherRow row in rows)
             {
-                if (row.Line.Debit != 0)
+                if (ArapVoucherOpposite.RuleDebit(row))
                 {
                     ordered.Add(row);
                 }
             }
             foreach (VoucherRow row in rows)
             {
-                if (row.Line.Debit == 0)
+                if (!ArapVoucherOpposite.RuleDebit(row))
                 {
                     ordered.Add(row);
                 }
@@ -218,12 +220,7 @@ namespace U8Co
                     }
                 }
             }
-            string adjust = Rows.Scalar(conn, "select convert(varchar(4), isnull(iAdjustFlag,0)) from dsign where csign=?", new object[] { sign });
-            if (adjust == null || adjust.Trim() == "1")
-            {
-                throw ArapVoucherDoc.Refuse("凭证类别 " + sign + " 不存在或是调整期凭证类别" + (asked.Length == 0 ? "，请用 sign 指定" : ""));
-            }
-            return sign;
+            return GlSign.Resolve(conn, asked, sign);
         }
 
         static string CashSign(string kind, decimal debit)

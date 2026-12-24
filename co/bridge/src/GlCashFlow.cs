@@ -10,7 +10,7 @@ namespace U8Co
     //   set objLogin → GetCashFlowColFromDB 取 U8 的集合 → 集合的 _IXmlSerializable.Save 得到结构和原有行 →
     //   按请求拼 rows（GlCashFlowXml）→ SaveCashFlowColFromXml(…, blnCheckCF=true)。
     // 组件认调用方事务（实测），全部放在桥自己的事务里；U8 自己核对现金流量合计与凭证金额，不符时抛错（409 u8_rejected）。
-    // U8 不查期间和记账：桥拒绝总账已结账月份（409 period_closed）和作废凭证，已审核、已记账的凭证照常改（D10）。
+    // U8 不查期间和记账：桥拒绝总账已结账月份（409 period_closed）和作废凭证，已审核、已记账的凭证照常改。
     // 保存后在同一事务里回读核对，再提交；预演（rollback）走到提交点由钩子回滚。
     internal static class GlCashFlow
     {

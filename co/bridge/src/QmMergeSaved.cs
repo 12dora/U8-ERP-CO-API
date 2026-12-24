@@ -94,7 +94,7 @@ namespace U8Co
                 if (back.Found.Count == 1)
                 {
                     int id = CoRows.AsId(CoRows.Col(back.Found[0], "ID"));
-                    back.Details = QmSql.Many(conn, DetailSql, QmMergeReq.Max + 1, id);
+                    back.Details = LineCap.QueryLines(conn, DetailSql, new object[] { id });
                     back.Items = (int)QmSql.Dec(QmSql.Scalar(conn, ItemsSql, id));
                 }
                 back.Used = QmMergeSrc.Used(conn, job.Merge);
@@ -120,7 +120,7 @@ namespace U8Co
             for (int i = 0; i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "ID"));
-                if (SameSources(job.Merge, QmSql.Many(conn, DetailSql, QmMergeReq.Max + 1, id)))
+                if (SameSources(job.Merge, LineCap.QueryLines(conn, DetailSql, new object[] { id })))
                 {
                     hits.Add(rows[i]);
                 }

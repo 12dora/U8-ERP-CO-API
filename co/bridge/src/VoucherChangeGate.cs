@@ -41,7 +41,7 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, linesSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(ctx.Conn, linesSql, new object[] { id });
             PermCheck.CheckVoucher(p, rule, head, lines);
         }
 
@@ -65,7 +65,7 @@ namespace U8Co
                 return;
             }
             string sql = CloseSqlOf(kind.Name);
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, LineCap.Max + 1);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 int lineId = CoRows.AsId(CoRows.Col(rows[i], "id"));
@@ -84,7 +84,7 @@ namespace U8Co
             string sql = kind.Name == "dispatch" ? DispCloseSql
                 : (kind.Name == "sale_order" ? SoCloseSql : PoCloseSql);
             string msg = kind.Name == "dispatch" ? TaxRateClosedMsg : RateClosedMsg;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 if (CoRows.Col(rows[i], "closer").Length > 0)

@@ -88,7 +88,7 @@ namespace U8Co
             }
             Dictionary<int, decimal> room = new Dictionary<int, decimal>();
             List<int> order = new List<int>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, QuoLinesSql, new object[] { sourceId }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, QuoLinesSql, new object[] { sourceId });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 int line = CoRows.AsId(CoRows.Col(rows[i], "AutoID"));

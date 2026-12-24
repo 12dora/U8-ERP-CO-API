@@ -26,7 +26,7 @@ COMPARE_DOC = (
 META_SUMMARY = "查询经营月结状态"
 META_HELP = (
     "按账套列出会计年度各期间的结账状态和数据水位，用来判断数据是否已定稿（只读）。logins "
-    "给 1 到 8 个账套；部分账套失败仍返回 200，失败的账套写进 warnings。"
+    f"给 1 到 {MAX_ACCOUNTS} 个账套；部分账套失败仍返回 200，失败的账套写进 warnings。"
 )
 PNL_SUMMARY = "查询经营利润表"
 PNL_HELP = (

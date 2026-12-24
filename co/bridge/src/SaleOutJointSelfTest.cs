@@ -145,11 +145,11 @@ namespace U8Co
         static void CheckReadOnly()
         {
             byte[] joint = JointBody(true);
-            ReadOnlyVoucherOpsSelfTest.ExpectAdmit("ro plain", Rules("update", "sale_out"), SaleOutJointImplied.Update, JointBody(false));
-            ReadOnlyVoucherOpsSelfTest.ExpectRefused("ro joint update only", Rules("update", "sale_out"), SaleOutJointImplied.Update, joint);
-            ReadOnlyVoucherOpsSelfTest.ExpectRefused("ro joint no verify",
+            ReadOnlyExceptionSelfTest.ExpectAdmitBody("ro plain", Rules("update", "sale_out"), SaleOutJointImplied.Update, JointBody(false));
+            ReadOnlyExceptionSelfTest.ExpectRefusedBody("ro joint update only", Rules("update", "sale_out"), SaleOutJointImplied.Update, joint);
+            ReadOnlyExceptionSelfTest.ExpectRefusedBody("ro joint no verify",
                 Rules("update", "sale_out", VoucherChange.Op, "dispatch"), SaleOutJointImplied.Update, joint);
-            ReadOnlyVoucherOpsSelfTest.ExpectAdmit("ro joint all",
+            ReadOnlyExceptionSelfTest.ExpectAdmitBody("ro joint all",
                 Rules("update", "sale_out", VoucherChange.Op, "dispatch", "verify", "sale_out"), SaleOutJointImplied.Update, joint);
         }
 

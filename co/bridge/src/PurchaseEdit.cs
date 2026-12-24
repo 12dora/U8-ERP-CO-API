@@ -160,7 +160,7 @@ namespace U8Co
                 DomRows.Set(dom, row, "cexch_name", ctx.HomeCurrency);
             }
             PutMissing(dom, row, fields, "nflat", "1");
-            PutMissing(dom, row, fields, "itaxrate", "13");
+            PutMissing(dom, row, fields, "itaxrate", ctx.PurchaseTaxRate);
             PutMissing(dom, row, fields, "dpodate", LoginDate(ctx));
             DomRows.Set(dom, row, "editprop", "A");
             DomRows.Set(dom, row, "cstate", "0");
@@ -229,18 +229,15 @@ namespace U8Co
             string date = Pick(fields, "dpodate", LoginDate(ctx));
             PuDraft draft = new PuDraft();
             draft.Conn = ctx.Conn;
-            draft.Tax = Pick(fields, "itaxrate", "13");
+            draft.Tax = Pick(fields, "itaxrate", ctx.PurchaseTaxRate);
             draft.InvTax = !PuFields.Has(fields, "itaxrate");
             draft.Arrive = Pick(fields, "darrivedate", date);
-            draft.Exch = PuCalc.Need(Pick(fields, "nflat", "1"), "汇率不正确");
-            if (draft.Exch <= 0m)
-            {
-                throw new BridgeException(400, "bad_request", "汇率必须大于 0");
-            }
+            draft.Fx = CurrencyCalc.Of(ctx.Conn, Pick(fields, "cexch_name", ctx.HomeCurrency),
+                PuCalc.Need(Pick(fields, "nflat", "1"), "汇率不正确"));
             return draft;
         }
 
-        static string TaxOf(object headRow, Dictionary<string, string> fields)
+        static string TaxOf(WorkContext ctx, object headRow, Dictionary<string, string> fields)
         {
             if (PuFields.Has(fields, "itaxrate"))
             {
@@ -249,7 +246,7 @@ namespace U8Co
             string tax = Clean(DomRows.Get(headRow, "itaxrate"));
             if (tax.Length == 0)
             {
-                return "13";
+                return ctx.PurchaseTaxRate;
             }
             return tax;
         }
@@ -263,19 +260,15 @@ namespace U8Co
             return Clean(DomRows.Get(headRow, "dpodate"));
         }
 
-        static decimal ExchOf(object headRow, Dictionary<string, string> fields)
+        static CurrencyCalc FxOf(object conn, object headRow, Dictionary<string, string> fields)
         {
             string text = PuFields.Has(fields, "nflat") ? fields["nflat"] : Clean(DomRows.Get(headRow, "nflat"));
             if (text == null || text.Trim().Length == 0)
             {
                 text = "1";
             }
-            decimal exch = PuCalc.Need(text, "汇率不正确");
-            if (exch <= 0m)
-            {
-                throw new BridgeException(400, "bad_request", "汇率必须大于 0");
-            }
-            return exch;
+            string currency = PuFields.Has(fields, "cexch_name") ? fields["cexch_name"] : Clean(DomRows.Get(headRow, "cexch_name"));
+            return CurrencyCalc.Of(conn, currency, PuCalc.Need(text, "汇率不正确"));
         }
 
         static void GateMutable(WorkContext ctx, VoucherKind kind, int id)

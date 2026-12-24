@@ -229,7 +229,7 @@ namespace U8Co
             fake.Tran = 1;
         }
 
-        // U8 已自行提交、台账却写不上：不能答成功，504 outcome_unknown（P1-4）。
+        // U8 已自行提交、台账却写不上：不能答成功，504 outcome_unknown。
         static void CheckMarkLost(IdemFakeLedger fake)
         {
             fake.Tran = 0;
@@ -283,7 +283,7 @@ namespace U8Co
             IdemMark.End();
         }
 
-        // 经 CoTrans 提交过之后的 4xx 不是「提交之前的拒绝」：claimed 不放掉（P0-3）。
+        // 经 CoTrans 提交过之后的 4xx 不是「提交之前的拒绝」：claimed 不放掉。
         static void CheckPostCommitRefusal(IdemFakeLedger fake)
         {
             fake.Tran = 1;

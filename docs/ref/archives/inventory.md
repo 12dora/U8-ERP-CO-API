@@ -94,6 +94,8 @@ archive: inventory
 {"ok": true, "archive": "inventory", "code": "I0002"}
 ```
 
+- 功能权限「存货档案编辑」`AS009`（U8 里新增和修改是同一个权限），没有 403 `no_permission`「没有存货档案新增权限」；预演同样检查。
+- 存货编码和 `template` 最长 60 个字符。
 - `template` 是已有存货编码：桥先按它读出全部表头，再用 `code`、`name`、`start_date` 和 `fields` 覆盖。必须有 `name`。
 - 成功后桥在新连接上核对调用方给的每个扩展标签都已落库；没写进去的返回 502 `u8_fields_ignored`，见 [扩展属性](#inventory-sub)。
 - 编码已存在 409「档案编码已存在」。

@@ -48,7 +48,7 @@ namespace U8Co
             return Echo(null, null, sourceName, sourceId);
         }
 
-        // idSql 非空时 AfterSave 按单号回查主键（退货单、红字发票等本轮未改的保存路径沿用）。
+        // idSql 非空时 AfterSave 按单号回查主键（退货单、红字发票等保存路径沿用）。
         static SaveEcho Echo(string idSql, string idColumn, string sourceName, int sourceId)
         {
             SaveEcho echo = new SaveEcho();

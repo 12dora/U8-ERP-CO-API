@@ -29,7 +29,7 @@ namespace U8Co
             + " case when b.CreateTime >= convert(datetime, ?, 121) then '1' else '0' end as fresh, b.CreateUser as maker"
             + " from bom_bom b join bom_parent p on p.BomId=b.BomId where p.ParentId=? and b.Version=? and b.BomType=1";
         // 删除闸门：生产订单、委外订单、组装 / 拆卸 / 形态转换单（AssemVouch）、配比出库单（MatchVouch 表头或表体）、调拨单的 BomId 指向它。
-        // U8 删除不查生产订单（实测 B6），其余几类没实测，桥一并拦住。
+        // U8 删除不查生产订单（实测），其余几类没实测，桥一并拦住。
         const string RefSql = "select (select count(*) from mom_orderdetail where BomId=?) as mo,"
             + " (select count(*) from OM_MODetails where BomId=?) as om, (select count(*) from AssemVouch where BomId=?) as assem,"
             + " (select count(*) from MatchVouch where BomId=?) + (select count(*) from MatchVouchs where Bomid=?) as matched,"

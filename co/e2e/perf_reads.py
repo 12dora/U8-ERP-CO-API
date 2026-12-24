@@ -149,8 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         print("配置错误：" + str(exc)[:300], file=sys.stderr)
         return 2
     probe = Probe(client, needles=[setup.call.password, setup.secret])
-    ctx = PerfCtx(probe, setup.call, setup.call.date, repeat=args.repeat)
     cfg = setup.cfg
+    ctx = PerfCtx(probe, setup.call, setup.call.date, repeat=args.repeat, base_year=int(cfg.year))
     meta = {
         "lane": cfg.lane or "-", "acc": cfg.account, "year": setup.call.year, "date": setup.call.date,
         "bridge": cfg.bridge_url, "groups": ",".join(groups), "repeat": args.repeat,

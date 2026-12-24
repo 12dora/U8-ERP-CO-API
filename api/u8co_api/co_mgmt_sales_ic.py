@@ -4,24 +4,26 @@
 与本次选了哪些账套无关：只查账套 B 的销售时，B 里代表账套 A 的客户照样标出。每个账套各自找自己所在的组，
 所以 consolidate=false 时跨组的多个账套也各自标注。
 
-ic_totals 的取法：把这些客户编码（最多 20 个）放进桥请求的 ic_customers，由桥多跑一遍只含这些客户、不分组的合计
+ic_totals 的取法：把这些客户编码（最多 200 个）放进桥请求的 ic_customers，由桥多跑一遍只含这些客户、不分组的合计
 （同一套期间、复核、分类过滤和数据权限），不受 top 影响，所以关联方客户落在 top 之外也算得准。
 没有走「按客户 top 500 再在这里相加」的办法：500 组以外的关联方客户会漏掉，漏了又看不出来。
 桥的这一遍要再扫一次发票和核算明细，所以只在 group_by 含 customer 时才要（ic_totals 是客户视角的数）；
 其他分组 ic_totals 为 null。被字段权限遮蔽的度量保持 null，不当 0。
-账套不在任何对照组里、对照里没有登记其他公司的客户编码、或桥太旧不认识 ic_customers 时 ic_totals 为 null。
+账套不在任何对照组里、对照里没有登记其他公司的客户编码、或桥太旧不接受 ic_customers 时 ic_totals 为 null。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from u8co_api.co_ic_core import IcGroup
-from u8co_api.co_mgmt_core import MgmtRun
+from u8co_api.co_ic_core import FanResult, IcGroup
+from u8co_api.co_mgmt_core import MgmtRun, rejected_field
 from u8co_api.errors import ApiError
 
 # 与桥的 ic_customers 上限一致。
-IC_CUSTOMERS_MAX = 20
+IC_CUSTOMERS_MAX = 200
+# 旧版桥的上限：超过时它以 400 拒绝。
+_OLD_BRIDGE_MAX = 20
 IC_MEASURES = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
 
 
@@ -47,7 +49,7 @@ def group_partners(run: MgmtRun, acc: str) -> dict[str, str]:
 
 
 def plan_partners(run: MgmtRun, accs: set[str] | list[str]) -> tuple[dict[str, dict[str, str]], list[str]]:
-    """各账套的关联方客户，以及超过桥上限（只能送前 20 个）的提醒。"""
+    """各账套的关联方客户，以及超过桥上限（只能送前 IC_CUSTOMERS_MAX 个）的提醒。"""
     partners = {acc: group_partners(run, acc) for acc in accs}
     warnings = [
         f"账套 {acc} 的关联方客户超过 {IC_CUSTOMERS_MAX} 个，ic_totals 只含前 {IC_CUSTOMERS_MAX} 个"
@@ -58,10 +60,21 @@ def plan_partners(run: MgmtRun, accs: set[str] | list[str]) -> tuple[dict[str, d
 
 
 def ic_params(params: dict[str, Any], partners: dict[str, str]) -> dict[str, Any]:
-    """桥请求参数：按客户分组且有关联方客户时加 ic_customers（前 20 个）。"""
+    """桥请求参数：按客户分组且有关联方客户时加 ic_customers（前 IC_CUSTOMERS_MAX 个）。"""
     if partners and "customer" in params.get("group_by", ()):
         return {**params, "ic_customers": list(partners)[:IC_CUSTOMERS_MAX]}
     return dict(params)
+
+
+def ic_refused(result: FanResult, sent: dict[str, Any]) -> bool:
+    """旧桥拒绝了带 ic_customers 的请求：不认识这个字段，或个数超过它的上限。"""
+    codes = sent.get("ic_customers")
+    if codes is None or result.ok:
+        return False
+    if rejected_field(result):
+        return True
+    message = str((result.error or {}).get("message"))
+    return len(codes) > _OLD_BRIDGE_MAX and result.status == 400 and "ic_customers" in message
 
 
 def mark_rows(rows: list[dict], partners: dict[str, str]) -> None:

@@ -118,6 +118,8 @@ namespace U8Co
             list.Add(Route(BridgeMeta.Path, new string[0]));
             // 兼容性自检状态（CompatRoute）：同 meta 不登录，只收可选的 detail。
             list.Add(Route(CompatRoute.StatusPath, new string[] { "detail" }));
+            // 操作员权限自检（PermCheckOps）：不登录，不带账套登录字段。
+            list.Add(Route(PermCheckOps.Path, PermCheckOps.Keys));
             return list;
         }
 

@@ -26,6 +26,9 @@ namespace U8Co
         // 按行摘要 line_digests 据此定这一行的摘要（ArapVoucherLineDigest.Of）。
         public List<string> Src = new List<string>();
         public bool Loose;
+        // 对方分录（发票的收入 / 采购、税金，应收应付单的表体科目）；Opposite：已换到借贷另一方（ArapVoucherOpposite）。
+        public bool Contra;
+        public bool Opposite;
         // 本单的整张摘要（调用方的 digest 或按单据取的，ArapVoucherDigest）；给了 line_digests 时行上的摘要可以不同。
         public string DocDigest = "";
     }
@@ -79,6 +82,7 @@ namespace U8Co
             row.CashItem = GlSql.Bit(acct, "bcashitem");
             row.Control = GlSql.Col(acct, "cother");
             row.Controlled = row.Control.Length > 0;
+            row.Contra = part.Kind == ArapVoucherBuild.OppPart;
             row.Marked = part.Kind == ArapVoucherBuild.DwPart || (part.Kind == ArapVoucherBuild.SettlePart && !cash);
             if (part.Aid.Length > 0)
             {
@@ -94,7 +98,7 @@ namespace U8Co
             }
             // 数量只给对方分录（发票的收入 / 采购行；税金行 Qty 本来就是 0），且最终科目有计量单位。
             bool measure = GlSql.Col(acct, "cmeasure").Trim().Length > 0;
-            line.Qty = measure && part.Kind == ArapVoucherBuild.OppPart ? part.Qty : 0;
+            line.Qty = measure && row.Contra ? part.Qty : 0;
             return row;
         }
 

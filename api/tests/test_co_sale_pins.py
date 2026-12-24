@@ -432,3 +432,43 @@ def test_invoice_head_pins_accept_valid_and_null() -> None:
     check_invoice_line_pins({"isum": None}, "lines.0")
     # 红字、红冲由 co_gen_red_sale 拒绝，这里不查。
     check_invoice_lines("sale_invoice", "sale_return", _inv_line(isum="x"), {"chdefine0": 1})
+
+
+# 蓝字发票：表头汇率 iexchrate；本位币只能是 1 由桥按来源币种判断。
+@pytest.mark.parametrize("value", [7.1357, "7.1357", 7, 1])
+def test_blue_invoice_rate_passes_through(value: object) -> None:
+    fake = FakeBridge()
+    client = _client(fake)
+    head = {"iExchRate": value, "ddate": "2026-02-10"}
+    lines = _inv_line(isum=1.5)
+    sources = [{"id": 1, "lines": _inv_line()}, {"id": 2, "lines": [{"source_line_id": 2, "quantity": 1}]}]
+    for body in (_auth(type="sale_invoice", id=9, head=head, lines=lines), _auth(type="sale_invoice", head=head, sources=sources)):
+        sent = client.post("/v1/co/vouchers/generate", json=body)
+        assert sent.status_code == 200, sent.text
+    assert [payload["head"].get("iExchRate") for _path, payload in fake.calls] == [value, value]
+
+
+@pytest.mark.parametrize("head", [
+    {"iexchrate": 0}, {"iexchrate": -7.1}, {"iexchrate": "x"}, {"iexchrate": ""}, {"iexchrate": True},
+    {"iexchrate": 7.1, "iExchRate": 7.1},
+])
+def test_blue_invoice_rejects_bad_rate(head: dict) -> None:
+    fake = FakeBridge()
+    client = _client(fake)
+    sources = [{"id": 1, "lines": _inv_line()}]
+    for body in (_auth(type="sale_invoice", id=9, head=head, lines=_inv_line()), _auth(type="sale_invoice", head=head, sources=sources)):
+        denied = client.post("/v1/co/vouchers/generate", json=body)
+        assert denied.status_code == 400, denied.text
+        assert denied.json()["error"]["field"] == "head.iexchrate"
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("source", ["sale_return", "sale_invoice"])
+def test_red_invoice_rejects_rate(source: str) -> None:
+    fake = FakeBridge()
+    body = _auth(type="sale_invoice", id=9, source_type=source, head={"iexchrate": 7.1}, lines=_inv_line())
+    denied = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert denied.status_code == 400, denied.text
+    assert fake.calls == []
+    with pytest.raises(ValueError, match="不能设置字段 iexchrate"):
+        check_red_sale_invoice({"iexchrate": 7.1}, None, allow_extra=source == "sale_return")

@@ -5,9 +5,9 @@ using System.Globalization;
 namespace U8Co
 {
     // 组合写入的准入与运行期安全护栏：
-    // P1-3（库存单据不能在同一组合里先写后改）、P1-4（按步骤子系统切换 U8 登录，保持同一 ctx.Conn/事务）、
-    // P2-4（拒绝长时步骤 WaitMs > HttpWaitMs）、P2-5（dry 组合逐步骤核对预演模式）、
-    // P2-7（禁止同一组合内同卡片二次独立连接自动编号新增库存单据）。
+    // 库存单据不能在同一组合里先写后改；按步骤子系统切换 U8 登录，保持同一 ctx.Conn / 事务；
+    // 拒绝长时步骤（WaitMs > HttpWaitMs）；预演组合逐步骤核对预演模式；
+    // 禁止同一组合内同卡片二次独立连接自动编号新增库存单据。
     internal static class ComposeGuard
     {
         public const string StUpdateAfterWriteMsg = "库存单据不能在同一组合里先写后改，请拆开调用";
@@ -15,7 +15,7 @@ namespace U8Co
         public static readonly string LargeLinesMsg = "超过 "
             + LineCap.ComposeMaxLines.ToString(CultureInfo.InvariantCulture) + " 行的单据不能参与组合写入";
 
-        // 入队前整份计划检查：P2-7（同卡片库存编号重复）与 P1-3（字面 id 的库存先写后改）。
+        // 入队前整份计划检查：同卡片库存编号重复，以及字面 id 的库存先写后改。
         public static void CheckParsePlan(ComposePlan plan)
         {
             if (plan == null)
@@ -81,7 +81,7 @@ namespace U8Co
             }
         }
 
-        // 运行期 P1-3：拒绝修改本组合前序步骤已新建或已写过的库存单据（含 sale_out 复合修改）。
+        // 运行期：拒绝修改本组合前序步骤已新建或已写过的库存单据（含 sale_out 复合修改）。
         public static void CheckRuntimeStUpdate(
             WorkItem stepItem, HashSet<string> createdLocks, HashSet<string> writtenDocLocks)
         {
@@ -132,7 +132,7 @@ namespace U8Co
             }
         }
 
-        // P2-5（解析期）：预演组合要求每一步的 DryRunModes 为 rollback 或受控 SQL 校验集。
+        // 解析期：预演组合要求每一步的 DryRunModes 为 rollback 或在 DryValidateRoutes 里。
         public static void CheckDryStep(ComposeStep step, WriteRequestInfo info, Dictionary<string, object> body)
         {
             string type = DryStepType(step.ShortPath, info, body);
@@ -170,13 +170,13 @@ namespace U8Co
             return val ?? "";
         }
 
-        // P2-5（运行期，解析带引用步骤之后复核）：以最终 WorkItem 查 DryRunModes.ModeOf。
+        // 运行期，解析带引用步骤之后复核：以最终 WorkItem 查 DryRunModes.ModeOf。
         public static void CheckDryItem(ComposeStep step, WorkItem item, Dictionary<string, object> body)
         {
             string mode = DryRunModes.ModeOf(item, body);
             bool ok = mode == DryRunModes.Rollback
                 || (mode == DryRunModes.Validate
-                    && Array.IndexOf(ComposeRegistry.ControlledSqlValidateRoutes, step.ShortPath) >= 0);
+                    && Array.IndexOf(ComposeRegistry.DryValidateRoutes, step.ShortPath) >= 0);
             if (!ok)
             {
                 throw new BridgeException(400, ComposeRegistry.NotComposableCode,
@@ -184,7 +184,7 @@ namespace U8Co
             }
         }
 
-        // P1-4：入队前为组合挑选初始登录子系统（支持首步含 $ref 时从字面分类字段推导）。
+        // 入队前为组合挑选初始登录子系统（支持首步含 $ref 时从字面分类字段推导）。
         public static string PickSubId(ComposePlan plan)
         {
             for (int i = 0; plan != null && i < plan.Steps.Count; i++)
@@ -198,7 +198,7 @@ namespace U8Co
             return "SA";
         }
 
-        // P1-4：若某步骤的子系统与当前会话子系统不同，照 StockOpening.WithLogin 方式临时切换 U8 登录并保持 ctx.Conn/事务不变。
+        // 若某步骤的子系统与当前会话子系统不同，照 StockOpening.WithLogin 方式临时切换 U8 登录并保持 ctx.Conn/事务不变。
         public static ApiResult WithStepSubLogin(WorkContext ctx, WorkItem outer, WorkItem stepItem, Func<ApiResult> run)
         {
             string curSub = WorkRun.SubOf(outer);
@@ -233,7 +233,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                // P3-10：在恢复外层会话之前用临时子系统会话的令牌擦除异常消息与 Detail。
+                // 在恢复外层会话之前用临时子系统会话的令牌擦除异常消息与 Detail。
                 Exception scrubbed = WorkContext.ScrubEx(ctx, ex);
                 if (!object.ReferenceEquals(scrubbed, ex))
                 {

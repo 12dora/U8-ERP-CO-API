@@ -31,6 +31,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "不能删除全部处理行，单据至少保留一行");
             }
+            LineCap.RequireMerged(lines.Count, rows.Count, LineCap.MaxLines);
             RequireDistinct(lines);
         }
 

@@ -117,7 +117,7 @@ namespace U8Co
         static HashSet<int> OrdersOf(object conn, int id)
         {
             HashSet<int> orders = new HashSet<int>();
-            List<Dictionary<string, object>> found = Rows.Query(conn, AddOrdersSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> found = LineCap.QueryLines(conn, AddOrdersSql, new object[] { id });
             for (int i = 0; i < found.Count; i++)
             {
                 orders.Add(CoRows.AsId(CoRows.Col(found[i], "id")));

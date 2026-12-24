@@ -60,9 +60,11 @@ namespace U8Co
             e.Ufts = CoRows.Col(head, "UFTS");
             e.Job = Source(ctx, spec, ask.Head, CoRows.AsId(CoRows.Col(head, "CHECKID")));
             QmRejReq.RequireExtraColumns(conn, ask.Head);
+            // 只改表头也读全部行：回读不全的单据在 U8 保存之前拒绝。
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
             if (ask.Ops.Count > 0)
             {
-                QmRejEditLines.Merge(conn, e, QmSql.Many(conn, LinesSql, 500, id));
+                QmRejEditLines.Merge(conn, e, rows);
                 QmRejSrc.RequireTotal(ask.Head.Total(), QmSql.Dec(CoRows.Col(head, "FSUMQUANTITY")), "本处理单的不良品数量");
                 RequireLinePerms(ctx, spec, doc, e);
             }

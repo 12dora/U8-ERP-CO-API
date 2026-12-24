@@ -5,8 +5,8 @@ from __future__ import annotations
 _INT32_MAX = 2147483647
 # 单据表体行数上限（与桥 LineCap.Default、API co_line_cap.DEFAULT_MAX_LINES 一致，同步测试锁死）。
 VOUCHER_LINES_MAX = 500
-# 采购手工结算表体行数上限（对应 U8 选项 PU.iSettleLoadRowCount，与桥 PuSettleManReq、API co_pu_settle_man 一致）。
-SETTLE_LINES_MAX = 400
+# 采购手工结算表体行数的硬上限（桥 LineCap.Max，与 API co_pu_settle_man 一致）；账套选项 PU.iSettleLoadRowCount 由桥检查。
+SETTLE_LINES_MAX = 2000
 
 # 与桥契约的 type 字段一致。原有名字的相对顺序不变。
 KIND_NAMES = (

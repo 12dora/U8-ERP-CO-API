@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e import subjects
 from co.e2e.casespec.stock_misc_sql import safe_id
 from co.e2e.casespec.stock_plus_sql import safe_lot
 
@@ -30,13 +31,14 @@ def _in(codes: tuple[str, ...]) -> str:
 
 
 def km_sql(day: str) -> str:
-    """应收受控科目：会计年度里 1122 开头、带客户辅助的末级科目（同种子 steps_docs_arap.km_sql）；没有时为空。"""
+    """应收受控科目：会计年度里带客户辅助的末级科目（subjects.CONTROL，同造数 steps_docs_arap.km_sql）；没有时为空。"""
     year = day[:4]
     if _YEAR.fullmatch(year) is None:
         raise ValueError("日期不合法")
+    role = subjects.CONTROL["AR"]
     inner = (
-        f"SELECT TOP (1) LTRIM(RTRIM(c.ccode)) FROM dbo.code AS c WHERE c.iyear = {year} AND c.bend = 1 AND c.bcus = 1"
-        " AND c.ccode LIKE N'1122%' ORDER BY c.ccode"
+        f"SELECT TOP (1) LTRIM(RTRIM(c.ccode)) FROM dbo.code AS c WHERE c.iyear = {year} AND c.bend = 1"
+        f" AND {role.filter('c')} ORDER BY {role.order('c')}"
     )
     return _one(f"ISNULL(({inner}), N'')")
 

@@ -19,7 +19,7 @@ import json
 import re
 
 from u8co_mcp.config import MgmtConfig, read_secret_file
-from u8co_mcp.mgmt_tools import MAX_LOGINS, START_OF_YEAR
+from u8co_mcp.mgmt_tools import START_OF_YEAR
 from u8co_mcp.mgmt_tools import tool_list as tool_list
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
@@ -176,8 +176,6 @@ def _accounts(mgmt: MgmtConfig, given: list[str] | None, granted: frozenset[str]
         accs = [item.acc for item in mgmt.accounts if granted is None or item.acc in granted]
         if not accs:
             raise MgmtArgsError("令牌没有配置里任何账套的权限", "accounts")
-        if len(accs) > MAX_LOGINS:
-            raise MgmtArgsError(f"配置了 {len(accs)} 个账套，一次最多查 {MAX_LOGINS} 个：用 accounts 指定", "accounts")
         return accs
     if len(set(given)) != len(given):
         raise MgmtArgsError("accounts 里的账套不能重复", "accounts")

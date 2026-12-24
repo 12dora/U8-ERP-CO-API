@@ -1,0 +1,14 @@
+{
+  "valid": [
+    {"zone": "+08:00", "date": "2026-07-15", "minutes": 480},
+    {"zone": "-03:30", "date": "2026-07-15", "minutes": -210},
+    {"zone": "+00:00", "date": "2026-07-15", "minutes": 0},
+    {"zone": "+14:00", "date": "2026-07-15", "minutes": 840},
+    {"zone": "Asia/Shanghai", "date": "2026-07-15", "minutes": 480},
+    {"zone": "America/New_York", "date": "2026-01-15", "minutes": -300},
+    {"zone": "America/New_York", "date": "2026-07-15", "minutes": -240},
+    {"zone": "Europe/Berlin", "date": "2026-01-15", "minutes": 60},
+    {"zone": "Europe/Berlin", "date": "2026-07-15", "minutes": 120}
+  ],
+  "invalid": ["", "+8:00", "08:00", "+15:00", "+08:60", "UTC+8", "Asia/Example", "../etc/localtime", "America"]
+}

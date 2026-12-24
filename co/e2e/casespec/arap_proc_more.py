@@ -34,6 +34,8 @@ _VERIFY = "/v1/vouchers/verify"
 _STEP = Decimal("0.000001")
 _ZERO = Decimal("0")
 _MISSING = "未知路径"
+# 侧 → 红票对冲的处理号前缀。
+_RED_PREFIX = {"AR": "HRAR", "AP": "HPAP"}
 # 侧 → 处理号前缀、应收单 / 应付单类型前缀、收付款单类型。
 _FX = {"AR": ("SYRAR", "R", "48"), "AP": ("SYPAP", "P", "49")}
 
@@ -63,10 +65,12 @@ def _red_invoice(run: _Run, dl: int, dl_line: int) -> tuple[int, int]:
     return ret, red
 
 
-def _offset(run: _Run, cus: str, red: list[str], blue: list[str], amount: Decimal) -> str:
+def _offset(run: _Run, who: tuple[str, str], red: list[str], blue: list[str], amount: Decimal) -> str:
+    """who：（flag, 往来单位）；red、blue：[单据类型代码, 单号, 行主键, …]。记下取消动作，返回处理号。"""
+    flag, partner = who
     body = {
-        "flag": "AR",
-        "partner": cus,
+        "flag": flag,
+        "partner": partner,
         "red": [{"type": red[0], "id": red[1], "line_id": int(red[2]), "amount": float(amount)}],
         "blue": [{"type": blue[0], "id": blue[1], "line_id": int(blue[2]), "amount": float(amount)}],
     }
@@ -78,9 +82,10 @@ def _offset(run: _Run, cus: str, red: list[str], blue: list[str], amount: Decima
     raw = payload.get("cancel_no")
     no = raw if isinstance(raw, str) else ""
     if no:
-        run.undo.append((CANCEL, {"flag": "AR", "cancel_no": no}, "取消红票对冲"))
-    if re.fullmatch(r"HRAR[0-9]{1,20}", no) is None:
-        raise _Fail(f"红票对冲的处理号应以 HRAR 开头，实际 {no[:30] or '空'}")
+        run.undo.append((CANCEL, {"flag": flag, "cancel_no": no}, "取消红票对冲"))
+    prefix = _RED_PREFIX[flag]
+    if re.fullmatch(prefix + r"[0-9]{1,20}", no) is None:
+        raise _Fail(f"红票对冲的处理号应以 {prefix} 开头，实际 {no[:30] or '空'}")
     return no
 
 
@@ -100,7 +105,7 @@ def red_offset_cycle(run: _Run) -> tuple[str, str]:
         raise _NotApplicable(f"客户 {src[2]} 没有余额不小于 {amount} 的蓝字发票行")
     snap = red_snap_sql(int(red[2]), int(blue[2]), src[2])
     before = nums(run, snap, 5, "对冲前")
-    no = _offset(run, src[2], red, blue, amount)
+    no = _offset(run, ("AR", src[2]), red, blue, amount)
     rows = nums(run, red_rows_sql(no, int(red[2]), int(blue[2])), 3, "9N 行")
     if rows != [Decimal(2), amount, -amount]:
         raise _Fail(f"9N 行（行数、红票借方、蓝票借方）应为 2、{amount}、{-amount}，实际 {rows}")
@@ -169,7 +174,7 @@ def _check_rows(run: _Run, side: str, nos: list[str], sums: dict[str, Decimal]) 
 def _voucher(run: _Run, nos: list[str]) -> str:
     pl = run.cell(pl_code_sql(run.env.today))
     if not pl:
-        raise _NotApplicable("科目表里没有 6603 开头、不带辅助核算的末级损益科目")
+        raise _NotApplicable("科目表里没有不带辅助核算的末级损益科目")
     pz = make_voucher(run, "AR", nos, {"pl_code": pl})
     check_gl(run, pz, "AR", "SY", [("ccode", pl, None, pl)])
     check_marks(run, nos, pz, True)
@@ -182,7 +187,7 @@ def exchange_gain_cycle(run: _Run, side: str) -> tuple[str, str]:
     if pick is None:
         raise _NotApplicable("挑不到有外币应收单 / 应付单余额的往来单位（造数 fx_ar_bill / fx_ap_bill，只在有种子数据的账套跑）")
     if side == "AR" and not run.cell(pl_code_sql(run.env.today)):
-        raise _NotApplicable("科目表里没有 6603 开头、不带辅助核算的末级损益科目")
+        raise _NotApplicable("科目表里没有不带辅助核算的末级损益科目")
     snap = fx_snap_sql(side, pick[0], pick[1])
     before = nums(run, snap, 6, "计算前")
     nos, sums = _batches(run, side, _calc(run, side, pick))

@@ -1,5 +1,5 @@
 """单据表体行数上限同步测试与校验：桥 LineCap.Default == API DEFAULT_MAX_LINES == 客户端 VOUCHER_LINES_MAX；
-采购手工结算桥 PuSettleReq.LinesMax == API LINES_MAX == 客户端 SETTLE_LINES_MAX == 400。
+采购手工结算 API LINES_MAX == 客户端 SETTLE_LINES_MAX == 桥 LineCap.Max（账套选项由桥检查，出厂值 400）。
 不连接桥，不访问网络。"""
 
 from __future__ import annotations
@@ -41,14 +41,71 @@ def test_line_cap_default_matches_bridge_and_client() -> None:
 
 
 def test_purchase_settle_cap_matches_bridge_and_client() -> None:
-    bridge = _REPO / "co" / "bridge" / "src" / "PuSettleReq.cs"
+    bridge = _REPO / "co" / "bridge" / "src" / "LineCap.cs"
     client = _REPO / "co" / "client" / "u8co_kinds.py"
     if not bridge.exists() or not client.exists():
         pytest.skip("没有桥或客户端源码")
-    m_bridge = re.search(r"LinesMax\s*=\s*(\d+);", bridge.read_text(encoding="utf-8"))
+    m_bridge = re.search(r"public const int Max\s*=\s*(\d+);", bridge.read_text(encoding="utf-8"))
     m_cli = re.search(r"SETTLE_LINES_MAX\s*=\s*(\d+)", client.read_text(encoding="utf-8"))
     assert m_bridge and m_cli
-    assert SETTLE_LINES_MAX == int(m_bridge.group(1)) == int(m_cli.group(1)) == 400
+    assert SETTLE_LINES_MAX == int(m_bridge.group(1)) == int(m_cli.group(1)) == 2000
+
+
+# 桥里按行数字面量（50 及以上）读库、但读的不是一张单据全部明细的地方；每个文件写明读的是什么、有几处。
+_FIXED_READS = {
+    "ArapCashItems.cs": (1, "现金流量项目来源设置"),
+    "ArapProcListSql.cs": (1, "期间状态"),
+    "ArapProcVoucherBad.cs": (2, "收款单审核行（多出一行即拒绝）、坏账参数"),
+    "ArapProcVoucherDrop.cs": (1, "去重后的处理方式与期间"),
+    "ArapProcVoucherNotes.cs": (1, "按处理号读票据处理行"),
+    "ArapVoucherAcct.cs": (2, "科目设置"),
+    "ArapZdSweep.cs": (1, "临时表清单"),
+    "BomSql.cs": (1, "一个母件的版本"),
+    "MoUpdateRestore.cs": (1, "生产订单子件"),
+    "PositionAdjust.cs": (1, "对外读取，带 truncated"),
+    "PuApp.cs": (1, "对外读取，带 truncated"),
+    "ReturnsApplyDom.cs": (1, "一个发货行的未完成退货申请"),
+    "SaleExtraRead.cs": (2, "表的列名"),
+    "SaleOutLink.cs": (1, "一个发货行的出库行"),
+    "SaleParityProfileSql.cs": (1, "表的列名"),
+    "SalePinsCheck.cs": (1, "扩展自定义项的列"),
+    "StockGenSale.cs": (1, "一张发货单的出库单"),
+    "StockGenSaleExtra.cs": (1, "扩展自定义项的列"),
+    "StockSnRead.cs": (1, "序列号"),
+}
+_DOC_FILES = re.compile(
+    r"(Arap|Bom|Material|Mfg|Mo|PositionAdjust|Pu|Returns|Sale|So|SrcLess|Stock|Voucher)[A-Za-z0-9]*\.cs"
+)
+
+
+def _literal_limits(text: str) -> list[int]:
+    """每个 Rows.Query(...) 的最后一个实参是数字字面量时取出；先去掉字符串内容，再按括号配对找到调用结尾。"""
+    code = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    limits = []
+    for call in re.finditer(r"\bRows\.Query\(", code):
+        depth, end = 1, call.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        last = re.search(r",\s*(\d+)\)$", code[call.start() : end])
+        if last:
+            limits.append(int(last.group(1)))
+    return limits
+
+
+def test_bridge_reads_document_lines_through_line_cap() -> None:
+    """读一张单据的全部明细只用 LineCap.QueryLines；另写行数字面量会漏行，新增时先看是不是这一类。"""
+    src = _REPO / "co" / "bridge" / "src"
+    if not src.exists():
+        pytest.skip("没有桥源码")
+    found: dict[str, int] = {}
+    for path in sorted(src.glob("*.cs")):
+        if not _DOC_FILES.fullmatch(path.name):
+            continue
+        count = sum(limit >= 50 for limit in _literal_limits(path.read_text(encoding="utf-8")))
+        if count:
+            found[path.name] = count
+    assert found == {name: count for name, (count, _) in _FIXED_READS.items()}
 
 
 def test_parse_max_lines_validates_strictly() -> None:

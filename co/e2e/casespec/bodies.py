@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from co.e2e.account_values import home_fields, tax_rate
 from co.e2e.casespec.assertutil import as_num, multiple_qty
 from co.e2e.casespec.env import Env
 
@@ -46,14 +47,14 @@ def other_out_body(env: Env) -> dict:
     }
 
 
-def _sale_line(parts: list[str], today: str) -> dict:
+def _sale_line(parts: list[str], today: str, default_tax: int | float) -> dict:
     # 模板订单的预发货日期早于今天时 U8 会拒绝（预发货日期不能小于订单日期），统一用今天之后三天。
     inv, rate, price, tax, _pre = parts[4:]
     return {
         "cInvCode": inv,
         "iQuantity": as_num(multiple_qty(rate)),
         "iTaxUnitPrice": as_num(price or "1"),
-        "iTaxRate": as_num(tax or "13"),
+        "iTaxRate": as_num(tax) if tax else default_tax,
         "dPreDate": (date.fromisoformat(today) + timedelta(days=3)).isoformat(),
     }
 
@@ -67,12 +68,10 @@ def sale_body(env: Env) -> dict:
         "cDepCode": parts[2],
         "cPersonCode": parts[3],
         "cBusType": "普通销售",
-        "cexch_name": "人民币",
-        "iExchRate": 1,
-        "iTaxRate": 13,
+        **home_fields(env.bag),
         "dDate": env.today,
     }
-    return {"type": "sale_order", "head": head, "lines": [_sale_line(parts, env.today)]}
+    return {"type": "sale_order", "head": head, "lines": [_sale_line(parts, env.today, tax_rate(env.bag))]}
 
 
 def protected_body(env: Env) -> dict:

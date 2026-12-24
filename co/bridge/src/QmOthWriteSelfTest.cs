@@ -107,8 +107,10 @@ namespace U8Co
             style["iteststyle"] = 4;
             Field("oth style", "lines.0.iteststyle", delegate { QmOthReq.Parse(null, new object[] { style }); });
             Field("oth no lines", "lines", delegate { QmOthReq.Parse(null, new object[0]); });
+            Dictionary<string, object> blank = new Dictionary<string, object>();
+            blank["ccheckpersoncode"] = "";
             Field("oth check person", "head.ccheckpersoncode",
-                delegate { QmReq.Parse(QmOthSpec.CheckAsk, null, new object[] { CheckLine(1, 1) }); });
+                delegate { QmReq.Parse(QmOthSpec.CheckAsk, blank, new object[] { CheckLine(1, 1) }); });
             Dictionary<string, object> person = new Dictionary<string, object>();
             person["ccheckpersoncode"] = "P01";
             Field("oth check one line", "lines",

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // U8 单据模板必输项（voucheritems.IsNull=1，按 VT 351–354）：DOM 填好之后、调用 U8 之前核对。桥推不出、调用方又没送的
+    // U8 单据模板必输项（voucheritems.IsNull=1，按单据的 VT）：DOM 填好之后、调用 U8 之前核对。桥推不出、调用方又没送的
     // 必输字段一次列全，400「缺少必输字段 A、B（U8 单据模板设置为必输）」。每次请求现读（一条小查询），不缓存。
     // skip 是桥在调用前才填的字段（检验单号 CCHECKCODE 在核对通过后才取号，免得 400 也占掉流水）。
     internal static class QmTplReq
@@ -16,13 +16,40 @@ namespace U8Co
                 return;
             }
             List<Dictionary<string, object>> head = Rows.FromDom(doms[0], 1);
-            List<Dictionary<string, object>> body = Rows.FromDom(doms[1], 500);
+            List<Dictionary<string, object>> body = Rows.FromDom(doms[1], LineCap.Max);
             List<string> missing = Missing(fields, head, body, skip);
             if (missing.Count > 0)
             {
                 throw new BridgeException(400, "bad_request",
                     "缺少必输字段 " + string.Join("、", missing.ToArray()) + "（U8 单据模板设置为必输）");
             }
+        }
+
+        // 表头栏目是否被模板设为必输；columns 是同一项的编码列和随编码写入的名称列，任一必输即算。
+        // 检验员、让步接收原因、让步接收核准人只在模板设为必输时由桥要求。
+        public static bool Marks(object conn, int vt, params string[] columns)
+        {
+            return Marked(QmSql.Required(conn, vt), columns);
+        }
+
+        internal static bool Marked(List<Dictionary<string, object>> fields, string[] columns)
+        {
+            for (int i = 0; fields != null && i < fields.Count; i++)
+            {
+                if (string.Equals(CoRows.Col(fields[i], "CardSection"), "B", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                string name = CoRows.Col(fields[i], "FieldName");
+                for (int j = 0; j < columns.Length; j++)
+                {
+                    if (QmSpec.Same(name, columns[j]))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         internal static List<string> Missing(List<Dictionary<string, object>> fields,

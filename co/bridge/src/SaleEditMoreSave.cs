@@ -74,8 +74,8 @@ namespace U8Co
         // （原有行 − 删除 + 新增）。
         static void RequireLines(object conn, WorkItem item, SaleEditPlan plan)
         {
-            List<Dictionary<string, object>> now = Rows.Query(conn, plan.Invoice ? InvLinesSql : DispLinesSql,
-                new object[] { plan.Id }, 500);
+            List<Dictionary<string, object>> now = LineCap.QueryLines(conn, plan.Invoice ? InvLinesSql : DispLinesSql,
+                new object[] { plan.Id });
             Dictionary<int, decimal> got = new Dictionary<int, decimal>();
             for (int i = 0; i < now.Count; i++)
             {

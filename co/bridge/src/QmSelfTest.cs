@@ -89,10 +89,25 @@ namespace U8Co
             QmAsk ask = QmReq.Parse(check, head, new object[] { line });
             ExpectDec("qm ask reg", 7.5m, ask.Lines[0].Reg);
             Expect("qm ask person", "P01", ask.Get("ccheckpersoncode"));
+            head["cCheckPersonCode"] = " ";
+            ExpectStatus("qm ask checker empty", 400, delegate { QmReq.Parse(check, head, new object[] { line }); });
             head.Remove("cCheckPersonCode");
-            ExpectStatus("qm ask checker", 400, delegate { QmReq.Parse(check, head, new object[] { line }); });
+            Expect("qm ask no checker", "", QmReq.Parse(check, head, new object[] { line }).Get("ccheckpersoncode"));
+            CheckMarks();
             ExpectStatus("qm ask chdefine inspect", 400,
                 delegate { QmReq.Parse(QmSpec.Find("qm_incoming_inspect"), head, new object[] { line }); });
+        }
+
+        // 模板必输判定：只看表头，编码列或名称列任一即算。
+        static void CheckMarks()
+        {
+            List<Dictionary<string, object>> fields = new List<Dictionary<string, object>>();
+            fields.Add(Field("cyieldername", "T"));
+            fields.Add(Field("CREASONCODE", "B"));
+            bool yield = QmTplReq.Marked(fields, new string[] { "CYIELDERCODE", "CYIELDERNAME" });
+            bool reason = QmTplReq.Marked(fields, new string[] { "CREASONCODE", "CREASONNAME" });
+            bool none = QmTplReq.Marked(null, new string[] { "CREASONCODE" });
+            Expect("qm marks", "True False False", yield + " " + reason + " " + none);
         }
 
         static Dictionary<string, object> Field(string name, string section)

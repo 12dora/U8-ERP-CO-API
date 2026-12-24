@@ -113,7 +113,7 @@ namespace U8Co
                 string[] pairs = new string[]
                 {
                     "editprop", "A", "id", "", "ccode", "", "cvouchtype", "11", "brdflag", "0", "cbustype", "领料",
-                    "csource", FreeSourceTitle, "vt_id", "65", "iverifystate", "0", "iswfcontrolled", "0", "bredvouch", "0"
+                    "csource", FreeSourceTitle, "vt_id", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind), "iverifystate", "0", "iswfcontrolled", "0", "bredvouch", "0"
                 };
                 for (int k = 0; k < pairs.Length; k += 2)
                 {

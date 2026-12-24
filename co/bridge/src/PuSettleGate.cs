@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace U8Co
 {
     // 采购结算单写入的登录后闸门（全是参数化 SQL，在任何 COM 调用之前）与数据权限的行。
     // 生单：发票存在、普通采购、非期初、蓝字、非现付、已采购复核、未结算（表头、表体 dSDate 和 PurSettleVouchs 都没有），
-    // 每行参照已审核的采购入库行（UpSoType 为 rd、RdsId 指向存在的 rdrecords01 行），1 到 400 行，
+    // 每行参照已审核的采购入库行（UpSoType 为 rd、RdsId 指向存在的 rdrecords01 行），行数不超过账套选项（PuSettleReq.CapOf），
     // 结算日期（U8 登录日期）不早于发票日期和入库日期、所在期间采购未结账。
     // 删除：结算单存在、普通采购、每行未经存货核算处理结算成本（bAccount）、关联发票未应付审核、结算日期所在期间采购未结账。
     // 「结算日期所在月以前的月份未结账」由 U8 自己判断（CheckSettle / bRdBVAutoSettle 的原文 409）。
@@ -33,7 +34,6 @@ namespace U8Co
             + " convert(varchar(20), b.PBVID) as PBVID, bh.cPBVVerifier"
             + " from PurSettleVouchs d left join PurBillVouchs b on b.ID=d.iBsID and d.iBsID<>0"
             + " left join PurBillVouch bh on bh.PBVID=b.PBVID where d.PSVID=? order by d.ID";
-        const string PeriodSql = "select convert(varchar(5), isnull(bflag_PU,0)) from GL_mend where iyear=? and iperiod=?";
         const string Settled = "发票已结算";
 
         // 先查功能权限（不泄露单据状态），闸门之后再按行查数据权限。
@@ -51,9 +51,9 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "发票不存在");
             }
             GateInvoice(head, date);
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, InvLinesSql, new object[] { pbvid },
-                PuSettleReq.LinesMax + 1);
-            GateCount(lines);
+            int max = PuSettleReq.CapOf(ctx.Conn);
+            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, InvLinesSql, new object[] { pbvid }, max + 1);
+            GateCount(lines, max);
             string ven = CoRows.Col(head, "cVenCode");
             for (int i = 0; i < lines.Count; i++)
             {
@@ -106,15 +106,15 @@ namespace U8Co
             PuInv.BillKey(CoRows.Col(head, "cPBVBillType"));
         }
 
-        static void GateCount(List<Dictionary<string, object>> lines)
+        static void GateCount(List<Dictionary<string, object>> lines, int max)
         {
             if (lines == null || lines.Count == 0)
             {
                 throw State("发票没有明细");
             }
-            if (lines.Count > PuSettleReq.LinesMax)
+            if (lines.Count > max)
             {
-                throw State("发票超过 400 行，请在 U8 客户端结算");
+                throw State("发票超过 " + max.ToString(CultureInfo.InvariantCulture) + " 行，请在 U8 客户端结算");
             }
         }
 
@@ -159,12 +159,8 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
             GateSettleHead(head);
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, SettleLinesSql, new object[] { psvid },
-                PuSettleReq.LinesMax + 1) ?? new List<Dictionary<string, object>>();
-            if (lines.Count > PuSettleReq.LinesMax)
-            {
-                throw State("结算单超过 400 行，请在 U8 客户端删除");
-            }
+            // 载入行数选项只管新做结算，不影响删除已有结算单。
+            List<Dictionary<string, object>> lines = LineCap.QueryLines(ctx.Conn, SettleLinesSql, new object[] { psvid });
             SettleDoc doc = new SettleDoc();
             doc.Psvid = psvid;
             doc.Head = head;
@@ -226,8 +222,7 @@ namespace U8Co
             {
                 throw State("结算日期 " + date + " 不在 U8 的会计期间里");
             }
-            string flag = Rows.Scalar(ctx.Conn, PeriodSql, new object[] { period[0], period[1] });
-            if (flag != null && flag.Trim() == "1")
+            if (PuInv.PeriodClosed(ctx.Conn, period))
             {
                 throw State("结算日期所在期间采购已结账");
             }

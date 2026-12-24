@@ -14,8 +14,7 @@ import pytest
 from tests.support import audit_line, entry
 from tests.test_co_gate import FakeBridge, _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_arap_ops import CANCEL_VOUCHERS, arap_kinds, arap_route
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, match_of, parse_exceptions
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 
 _APP = "app-a"
 _BASE = {"accounts": ["803"], "type": "arap", "op": "writeoff_cancel"}
@@ -41,17 +40,8 @@ def _ask(flag: str = "AR", **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_registry_and_route() -> None:
-    assert CANCEL_VOUCHERS == (_AR,)
-    assert arap_kinds("writeoff_cancel") == (_AR,)
-    assert arap_route("writeoff_cancel") == _ACTION
-    assert arap_route("writeoff") == "co:arap/writeoff"
-    assert arap_route("voucher") == "co:arap/voucher"
-
-
 def test_caller_row_parses_and_summarises() -> None:
     (item,) = _rule()
-    assert (item.type, item.op, item.voucher) == ("arap", "writeoff_cancel", _AR)
     assert (item.callers, item.operators) == ((_APP,), ())
     assert item.summary() == {**_BASE, "callers": [_APP], "voucher": _AR}
 
@@ -130,17 +120,6 @@ def test_writeoff_and_cancel_rules_do_not_widen_each_other() -> None:
     assert allows(writeoff, _ACTION, _ask(), _APP) is False
     receipt = {**_WHO, "receipt": {"type": _AR, "id": 5, "line_id": 7}, "items": []}
     assert allows(_rule(), "co:arap/writeoff", receipt, _APP) is False
-
-
-def test_forged_rows_do_not_widen() -> None:
-    for voucher in ("ap_payment", "sale_invoice", None):
-        rule = ReadOnlyException(("803",), (), "arap", "writeoff_cancel", None, voucher, callers=(_APP,))
-        assert allows((rule,), _ACTION, _ask(), _APP) is False, voucher
-        assert allows((rule,), _ACTION, _ask("AP"), _APP) is False, voucher
-    both = ReadOnlyException(("803",), ("op001",), "arap", "writeoff_cancel", None, _AR, callers=(_APP,))
-    assert allows((both,), _ACTION, _ask(), _APP) is False
-    archives = ReadOnlyException(("803",), (), "arap", "writeoff_cancel", ("customer",), _AR, callers=(_APP,))
-    assert allows((archives,), _ACTION, _ask(), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----

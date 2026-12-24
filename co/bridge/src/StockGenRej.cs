@@ -161,7 +161,7 @@ namespace U8Co
                 Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
                 Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
                 Copy(dom, row, schema, "cchkcode", CoRows.Col(job.Rej, "CCHECKCODE"));
-                Put(dom, row, schema, "vt_id", "27");
+                Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
                 Put(dom, row, schema, "cmaker", maker);
@@ -176,7 +176,7 @@ namespace U8Co
 
         static void FillRejBody(object conn, object dom, RejInJob job)
         {
-            decimal exch = Rate(CoRows.Col(job.Arr, "nflat"));
+            CurrencyCalc fx = FxOf(conn, job.Arr);
             string headRate = CoRows.Col(job.Arr, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < job.Lines.Count; i++)
@@ -185,7 +185,7 @@ namespace U8Co
                 try
                 {
                     StampRejLine(dom, row, schema, job, job.Lines[i]);
-                    PutAmounts(dom, row, schema, Amounts(job.Po, job.Lines[i].Qty, exch, headRate));
+                    PutAmounts(dom, row, schema, Amounts(job.Po, job.Lines[i].Qty, fx, headRate));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }

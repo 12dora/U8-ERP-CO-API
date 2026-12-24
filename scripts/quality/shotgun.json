@@ -1,7 +1,0 @@
-{
-  "scan_roots": ["api/u8co_api", "co/client", "mcp/u8co_mcp", "events/u8co_events"],
-  "test_substrings": ["/tests/"],
-  "exclude_substrings": ["/__pycache__/"],
-  "baseline": "scripts/quality/.shotgun-baseline.json",
-  "shotgun": {"registry": "shotgun-owners.json"}
-}

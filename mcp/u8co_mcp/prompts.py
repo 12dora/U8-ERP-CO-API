@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 
-from u8co_mcp.mgmt_tools import MAX_LOGINS
+from u8co_mcp.config import MAX_ACCOUNTS
+
 
 _ACCS = re.compile(r"[\s,]+")
 _ACC = re.compile(r"^[0-9]{3}\Z")
@@ -195,6 +196,6 @@ def _accounts(value: object) -> list[str]:
             raise PromptError("accounts 里的账套号必须是三位数字")
         if item not in found:
             found.append(item)
-    if len(found) > MAX_LOGINS:
-        raise PromptError(f"accounts 一次最多 {MAX_LOGINS} 个账套")
+    if len(found) > MAX_ACCOUNTS:
+        raise PromptError(f"accounts 一次最多 {MAX_ACCOUNTS} 个账套")
     return found

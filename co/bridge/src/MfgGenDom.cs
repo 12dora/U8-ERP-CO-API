@@ -59,7 +59,7 @@ namespace U8Co
             Put(dom, row, schema, "cpspcode", CoRows.Col(job.Src, "ProdCode"));
             Put(dom, row, schema, "imquantity", CoRows.Col(job.Src, "MoQty"));
             Put(dom, row, schema, "iproorderid", CoRows.Col(job.Src, "MoId"));
-            Put(dom, row, schema, "vt_id", "65");
+            Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
         }
 
         // csource 用来源类型的中文名：产品检验单 / 产品不良品处理单，与 U8 自己生成的单据一致。
@@ -69,7 +69,7 @@ namespace U8Co
             Put(dom, row, schema, "brdflag", "1");
             Put(dom, row, schema, "cbustype", "成品入库");
             Put(dom, row, schema, "csource", job.Source.Title);
-            Put(dom, row, schema, "vt_id", "63");
+            Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
         }
 
         static void FillBody(MfgJob job, object dom)

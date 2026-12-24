@@ -85,7 +85,7 @@ namespace U8Co
             Expect("pvn sign 9I", SignOf("{\"flag\":\"AR\",\"cancel_nos\":[\"YCFAP1\"]}") == "转");
             Expect("pvn sign given", SignOf("{\"flag\":\"AR\",\"cancel_nos\":[\"PJJAR1\"],\"sign\":\"转\"}") == "转");
             string keys = string.Join(",", ArapProcVoucherReq.LockKeys(Body("{\"flag\":\"AR\",\"cancel_nos\":[\"PJTAR1\"]}")));
-            Expect("pvn sign keys", keys == "arap:proc:PJTAR1,new:gl:收,arap:voucher:AR");
+            Expect("pvn sign keys", keys == "arap:proc:PJTAR1,new:gl,arap:voucher:AR");
         }
 
         static string SignOf(string json)

@@ -172,6 +172,14 @@ def test_internal_customer_hidden_in_others_withholds_the_consolidation() -> Non
     assert len(fake.sent(_B_SALES, "801")) == 4
 
 
+def test_offsetting_others_still_count_as_truncated() -> None:
+    others = {"groups": 2, "qty": 0, "revenue": 0, "revenue_tax_incl": 0, "cost_qty": 0, "cogs": 0}
+    fake = ReportFake({("801", _B_SALES): _sales([_srow("C900021", 1000, 600)], others), ("802", _B_SALES): _SALES_802})
+    data = _client_for(fake).post(_SALES, json=_periods(("801", "802"))).json()
+    assert data["consolidated"] is None and data["complete"] is False
+    assert any("C900001" in line and "others" in line for line in data["warnings"])
+
+
 def test_internal_customer_in_others_is_found_by_the_wide_read() -> None:
     others = {"qty": 3, "revenue": 300, "revenue_tax_incl": 339, "cost_qty": 3, "cogs": 200}
     top = _sales([_srow("C900021", 1000, 600, 10)], others)

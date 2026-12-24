@@ -10,6 +10,7 @@ import json
 import shutil
 from pathlib import Path
 
+from co.e2e import subjects
 from co.e2e.seed import data
 from co.e2e.seed.base import Probe, Step, existing_codes
 from co.e2e.seed.context import SeedContext, SeedError
@@ -56,19 +57,18 @@ def build() -> dict:
     }
 
 
-# 银行科目：账套科目表里 1002 下第一个末级科目（本币优先），造数时现查，不用通用占位值覆盖通道的配置。
+# 银行科目：账套科目表里的末级银行科目（先本位币户，再按 subjects.BANK 的顺序），造数时现查，不用通用占位值覆盖通道的配置。
 _BANK_SQL = (
-    "SELECT TOP (1) ccode AS code FROM code WHERE iyear = {year} AND bend = 1 AND ccode LIKE N'1002%'"
-    " ORDER BY CASE WHEN ISNULL(cexch_name, N'') = N'' THEN 0 ELSE 1 END, ccode"
+    "SELECT TOP (1) ccode AS code FROM code WHERE iyear = {year} AND bend = 1 AND "
+    + subjects.BANK.filter("code")
+    + " ORDER BY CASE WHEN ISNULL(cexch_name, N'') = N'' THEN 0 ELSE 1 END, "
+    + subjects.BANK.order("code")
 )
 
 
 def lane_bank_account(ctx: SeedContext) -> str:
     """测试账套里的银行科目；查不到时返回空串。"""
-    year = ctx.day[:4]
-    if not year.isdigit():
-        raise SeedError("日期不合法：" + ctx.day)
-    rows = ctx.rows(_BANK_SQL.format(year=year))
+    rows = ctx.rows(_BANK_SQL.format(year=ctx.fiscal()[0]))
     return rows[0].get("code", "").strip() if rows else ""
 
 

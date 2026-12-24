@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from co.e2e import subjects
 from co.e2e.casespec.arap_voucher_merge_sql import safe_pz
 from co.e2e.casespec.stock_misc_sql import safe_id
 from co.e2e.casespec.stock_plus_sql import _SAFE, _avail, _sale_inv, _so_template, _template_cols
@@ -70,12 +71,18 @@ def audited_sql(inv: str) -> str:
     return _one(expr)
 
 
-def account_sql(year: str, prefix: str, avoid: tuple[str, ...]) -> str:
-    """改写用的收入科目：会计年度里以 prefix 开头、末级、未封存、不核算外币、不在 avoid 里的第一个科目；辅助核算只允许
-    存货核算类项目（项目取发票行的存货，单据一定补得出），不带客户、供应商、部门、个人。没有时为空。"""
+def account_sql(year: str, default: str, avoid: tuple[str, ...]) -> str:
+    """改写用的收入科目：和默认收入科目 default 同科目类型、同余额方向的末级、未封存、不核算外币、不在 avoid 里的科目，
+    先取同一级科目下的，再取常用收入一级下的；辅助核算只允许存货核算类项目（项目取发票行的存货，单据一定补得出），
+    不带客户、供应商、部门、个人。没有时为空。"""
     if _YEAR.fullmatch(year or "") is None:
         raise ValueError("年度不合法")
+    main = safe_account(default)
     skip = ", ".join("N'" + safe_account(code) + "'" for code in avoid) or "N''"
+    same_top = (
+        "EXISTS (SELECT 1 FROM dbo.code AS p WHERE p.iyear = c.iyear AND p.igrade = 1"
+        f" AND N'{main}' LIKE LTRIM(RTRIM(p.ccode)) + N'%' AND c.ccode LIKE LTRIM(RTRIM(p.ccode)) + N'%')"
+    )
     inner = (
         f"SELECT TOP (1) LTRIM(RTRIM(c.ccode)) FROM dbo.code AS c WHERE c.iyear = {year} AND c.bend = 1"
         " AND ISNULL(c.bclose, 0) = 0 AND ISNULL(c.cexch_name, N'') = N'' AND ISNULL(c.bcus, 0) = 0 AND ISNULL(c.bsup, 0) = 0"
@@ -83,7 +90,10 @@ def account_sql(year: str, prefix: str, avoid: tuple[str, ...]) -> str:
         " AND ISNULL(c.bcash, 0) = 0 AND ISNULL(c.bbank, 0) = 0 AND ISNULL(c.bCashItem, 0) = 0"
         " AND (ISNULL(c.bitem, 0) = 0 OR EXISTS (SELECT 1 FROM dbo.fitem AS f WHERE f.citem_class = c.cass_item"
         " AND LTRIM(RTRIM(ISNULL(f.ctable, N''))) = N'inventory'))"
-        f" AND c.ccode LIKE N'{safe_account(prefix)}%' AND LTRIM(RTRIM(c.ccode)) NOT IN ({skip}) ORDER BY c.ccode"
+        f" AND EXISTS (SELECT 1 FROM dbo.code AS d WHERE d.iyear = c.iyear AND d.ccode = N'{main}'"
+        " AND d.cclass = c.cclass AND ISNULL(d.bproperty, 1) = ISNULL(c.bproperty, 1))"
+        f" AND LTRIM(RTRIM(c.ccode)) NOT IN ({skip})"
+        f" ORDER BY CASE WHEN {same_top} THEN 0 WHEN c.ccode LIKE N'{subjects.INCOME_USUAL}%' THEN 1 ELSE 2 END, c.ccode"
     )
     return _one(f"ISNULL(({inner}), N'')")
 

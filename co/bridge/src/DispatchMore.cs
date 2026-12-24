@@ -21,7 +21,7 @@ namespace U8Co
             StockOpening.Try,
             // 销售报价单：vouchers/create|update|delete|verify，以及销售订单参照报价单生成（SaleQuote）。
             SaleQuote.Try,
-            // K12 退货申请单：vouchers/create|update|delete|verify，以及退货单参照退货申请单生成（ReturnsApply）。
+            // 退货申请单：vouchers/create|update|delete|verify，以及退货单参照退货申请单生成（ReturnsApply）。
             ReturnsApply.Try
         };
 
@@ -29,6 +29,8 @@ namespace U8Co
         {
             // 写入策略 sameMonth（跨月检查）：所有写路由（含旁路由、应收审核）在处理函数之前判一次，读路由直接放过。
             DocMonthGate.Check(ctx);
+            // 会计期间不是自然月的账套：结果取决于期间的写入 409；组合写入在开事务之前按各步骤判一次。
+            FiscalCalendar.Check(ctx);
             for (int i = 0; i < Chain.Length; i++)
             {
                 ApiResult result = Chain[i](ctx, path);

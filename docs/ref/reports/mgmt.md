@@ -3,7 +3,7 @@ title: 经营分析
 summary: 面向经营者的汇总查询：利润表、资产负债表、销售与毛利、往来账期、资金存货、财务比率和运营指标，可跨账套合并。
 ---
 
-经营分析接口按账套调桥取数，再合并、算比率并缓存。一次请求可带 1 到 8 个账套。多个账套缺省合并，抵销公司间的内部交易。
+经营分析接口按账套调桥取数，再合并、算比率并缓存。一次请求可带 1 到 32 个账套。多个账套缺省合并，抵销公司间的内部交易。
 
 调用要令牌有经营管理权限（读、写权限不能代替），再按账套白名单和令牌的账套声明逐个检查，全有或全无。OpenAPI 中这些路由的 `x-u8co-access` 为 `mgmt`。本地 MCP 服务有对应的 `u8_mgmt_*` 工具，见 [MCP 服务](../../mcp.md)。
 
@@ -15,7 +15,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 
 | 项 | 规则 |
 | --- | --- |
-| `logins` | 1 到 8 个账套的登录，不重复。每项 `{acc, operator, password, year?, date?}` |
+| `logins` | 1 到 32 个账套的登录，不重复。每项 `{acc, operator, password, year?, date?}` |
 | 期间 | `fiscal_year` 2000 到 2099。`period_from` ≤ `period_to`，同一年度内，最多 12 个期间 |
 | `consolidate` | 只有 1 个账套时不合并。2 个及以上时缺省合并，写 `false` 不合并 |
 | 合并条件 | 配置了公司间对照且账套同组，否则 404 `ic_not_configured` 或 400 `ic_group_mismatch`。不合并时有对照则借用其中的公司名，没有也不报错 |
@@ -110,7 +110,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 - 关联方是公司间对照里本账套的客户编码（`as_customer`）所代表的、同一公司组内的其他账套，与本次请求选了哪些账套无关（只查一个账套时同样标出）。每个账套各自找自己所在的组，`consolidate: false` 时跨组的多个账套也各自标注。没有配置对照、账套不在任何组里时下面两项都是 null。
 - 按客户分组（`group_by` 含 `customer`）的每一行带 `ic_account`：该客户在本账套里代表的账套号，不是关联方则 null。
 - `by_account[acc].ic_totals`：只在 `group_by` 含 `customer` 时给，其他分组为 null。内容 `{qty, revenue, revenue_tax_incl, cost_qty, cogs}`，是所有关联方客户的合计，与 `top`、`group_by` 无关，期间、复核口径和 `inv_class` 过滤同主查询。关联方客户落在 `top` 之外或并进 `others` 时仍然准确。
-- 被字段权限遮蔽的度量保持 null，不当 0。关联方客户超过 20 个时只送前 20 个，`warnings` 提醒。
+- 被字段权限遮蔽的度量保持 null，不当 0。关联方客户超过 200 个时只送前 200 个，`warnings` 提醒。
 
 ## 资产负债表归行 {#bs-lines}
 
@@ -121,7 +121,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 - 生产成本、制造费用、劳务成本、工程施工归存货，研发支出归开发支出。
 - 未分配利润含本年利润、利润分配和全部损益科目，期末没有结转的本年损益也在其中，结转前报表照样平衡。
 
-行定义之外、有余额的科目按科目编码首位归入未归类行，报表照样平衡：
+行定义之外、有余额的科目按科目编码首位归入未归类行，报表照样平衡。缺省对应关系如下，可用行定义文件的 `unclassified` 改写（见[资产负债表行定义](../../configuration.md)）：
 
 | 首位 | 归入 |
 | --- | --- |
@@ -131,7 +131,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 | 3（共同类） | 按该科目自己的期末余额方向（期末为 0 时看期初）：借方归其他资产，贷方归其他负债。期初跟期末归同一行 |
 
 - 资产归非流动、负债归流动，偿债比率从严。未归类行只在两列有一列不为 0 时出现，排在本类最后。
-- 编码首位是其他数字的科目归不了类，没有计入各行，试算平衡时 `difference` = −（这些科目余额之和）。
+- 没有配置类别的首位（缺省为上表以外的数字）归不了类，没有计入各行，试算平衡时 `difference` = −（这些科目余额之和）。
 - 这些科目在 `warnings` 里列出，可在行定义文件里明确归类。
 
 ## 月结状态与数据水位 {#mgmt-meta}
@@ -208,7 +208,7 @@ POST mgmt/pnl
 
 - 缺省只含已记账凭证；不含作废凭证和期末结转本年利润的凭证（「结转销售成本」「结转制造费用」「汇兑损益」等不排除）。`include_unposted` 时含未记账。
 - 按利润表行定义把损益科目归行（前缀匹配），缺省为新会计准则一级科目，可由部署配置改（见[利润表行定义](../../configuration.md)）。收入类为贷减借，费用类为借减贷。派生行和比率按合计重算。
-- 合并：各账套相加，再按对照中 `rule: rev_cogs` 的规则，从营业收入、营业成本中减去卖方卖给买方的部分（按客户逐期间读卖方的销售统计）。卖方销售统计读不到，或某期客户超过 500 个、内部客户可能并在 `others` 里时，不出合并数（`consolidated: null`、`complete: false`）。没有适用规则时 `notes` 说明合并数含内部交易。
+- 合并：各账套相加，再按对照中 `rule: rev_cogs` 的规则，从营业收入、营业成本中减去卖方卖给买方的部分（按客户逐期间读卖方的销售统计）。某期客户超过 500 个、内部客户没有列出时，按该客户单独读取（桥请求带 `ic_customers`，取 `ic_totals`）。卖方销售统计读不到，或桥不认识 `ic_customers` 而内部客户可能并在 `others` 里时，不出合并数（`consolidated: null`、`complete: false`）。没有适用规则时 `notes` 说明合并数含内部交易。
 - 未实现的内部利润（买方存货中的内部毛利）不抵销，`notes` 固定说明。
 - 按部门拆分且部门数据权限打开时，聚合前去掉无权部门的分录。没有部门权限时部门名称为空、金额照常。
 
@@ -565,7 +565,7 @@ POST mgmt/ops
 | --- | --- | --- |
 | `mgmt/pnl` | `period_from`、`period_to`（必填）、`include_unposted`（缺省 `false`）、`detail`（`prefix4` 按科目前 4 位，缺省；`leaf` 按末级科目）、`dims`（`dept`、`item` 的子集）、`pl_accounts`（损益科目前缀，缺省 `["6"]`）、`profit_account`（本年利润，缺省 `4103`） | 损益科目按期间（× 科目 × 部门 / 项目）的借、贷发生额，`net_income` = 贷 − 借，`normal` 是科目的余额方向，`posted` 表示该组全部已记账。另给每期的总账结账状态、未记账凭证张数、是否已做期间损益结转。超过 2 万行 400 |
 | `mgmt/meta` | 只有 `fiscal_year` | 各模块（GL、SA、PU、ST、IA、AR、AP、FA）是否启用和启用日期；1 到 12 期各模块的结账状态、未记账凭证张数、是否已结转损益；数据水位 `watermarks`；登录操作员的权限指纹 `perm_fingerprint` |
-| `mgmt/sales` | `period_from`、`period_to`（必填）、`group_by`（`period`、`customer`、`inventory`、`inventory_class`、`person`、`department` 的子集，缺省 `["customer"]`，`[]` 只出合计）、`top`（1 到 500，缺省 200）、`include_unverified`、`class_grade`（1 到 9）、`inv_class`（1 到 60 个字符）、`ic_customers`（客户编码，最多 20 个，1 到 60 个字符，不含控制字符） | 收入、成本、毛利、毛利率按分组；按收入降序取前 `top` 组，其余并成 `others`，另有 `totals`。未启用销售管理时明细为空、`sa_enabled: false`。超过 2 万组 400 |
+| `mgmt/sales` | `period_from`、`period_to`（必填）、`group_by`（`period`、`customer`、`inventory`、`inventory_class`、`person`、`department` 的子集，缺省 `["customer"]`，`[]` 只出合计）、`top`（1 到 500，缺省 200）、`include_unverified`、`class_grade`（1 到 9）、`inv_class`（1 到 60 个字符）、`ic_customers`（客户编码，最多 200 个，1 到 60 个字符，不含控制字符） | 收入、成本、毛利、毛利率按分组；按收入降序取前 `top` 组，其余并成 `others`，另有 `totals`。未启用销售管理时明细为空、`sa_enabled: false`。超过 2 万组 400 |
 | `mgmt/arap_terms` | `side`（`ar` / `ap`）、`as_of`（缺省登录日期）、`accounts`（缺省应收 `1122`、应付 `2202`）、`buckets`（缺省 `[30,60,90,180]`）、`default_credit_days`、`top`（缺省 200） | 每个往来单位的余额、预收（付）、逾期、按到期日的账龄各段、未结票据，近 12 个月的单据张数和金额、已付和未付、信用期分布，回款（付款）天数的金额加权平均和中位数，以及 `max_overdue_days`、`oldest_overdue_date`。按余额绝对值降序取前 `top`，其余并成 `others` |
 | `mgmt/cash_stock` | `period`（必填）、`cash_accounts`（缺省 `1001`、`1002`、`1012`）、`notes_accounts`（缺省 `1121`）、`top`（缺省 200）、`purchase_source`（`auto` 缺省、`invoice`、`receipt`）、`include_unverified`、`class_grade`、`inv_class`、`sections`（`cash`、`notes`、`inventory`、`production`、`purchases` 的不重复子集，1 到 5 项，缺省五段全要） | 货币资金和应收票据科目的期末余额（末级科目，已记账）；未结应收票据（查询时点）；存货结存（存货核算汇总）；产成品入库按存货排行；采购按供应商排行。只算 `sections` 里的段，请求带了 `sections` 时响应回显它。只要 `production` 时不出 `closed` |
 
@@ -578,7 +578,7 @@ POST mgmt/ops
 - 资金存货：未结票据按本币余额 `iRAmount_Local` 不为 0、查询时点的数，不是期末数。产成品、采购缺省只计已审核（发票口径不论是否复核）。
 - 分类级次：取 `InventoryClass.iInvCGrade` 等于 `class_grade`、编码是存货分类编码前缀的那一行。
 - 存货分类：存货到分类的对应在桥里只算一次（对 `Inventory` 做一张存货 → 分类的派生表，明细按存货编码连它），不按发票行、核算明细行逐行匹配祖先分类。
-- `ic_totals`：API 把关联方客户编码（最多 20 个）放进桥请求的 `ic_customers`，桥多跑一遍只含这些客户、不分组的汇总（数据权限照挂）。`ic_totals` 只在传了 `ic_customers` 时才有。桥不认识 `ic_customers`（400「含未知字段」）时，API 对该账套去掉它重试一次，`ic_totals` 为 null，`warnings` 提醒先升级桥。
+- `ic_totals`：API 把关联方客户编码（最多 200 个）放进桥请求的 `ic_customers`，桥多跑一遍只含这些客户、不分组的汇总（数据权限照挂）。`ic_totals` 只在传了 `ic_customers` 时才有。旧版桥不认识 `ic_customers`（400「含未知字段」）或个数超过它的上限 20 时，API 对该账套去掉它重试一次，`ic_totals` 为 null，`warnings` 提醒先升级桥。
 - `sections`：桥不认识 `sections` 时（400 含未知字段），API 对该账套去掉 `sections` 重试一次、再筛出要的段，`warnings` 提醒先升级桥。此时桥按总账规则放行，没有总账权限的操作员（如车间）仍是 403。
 - 部署顺序：先升级桥，再升级 API。
 

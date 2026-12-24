@@ -7,7 +7,8 @@ from decimal import Decimal
 
 import pytest
 from tests.support import audit_line
-from tests.test_co_mgmt import _B_PNL, _SALES_RULE, MgmtFake, _lines, _map, _meta, _mgmt_client, _pnl, _row
+from tests.test_co_mgmt import _B_PNL, MgmtFake, _lines, _map, _meta, _mgmt_client, _pnl, _row
+from tests.test_co_mgmt_elim import _SALES_RULE
 from tests.test_co_mgmt_reports import _B_SALES, ReportFake, _client_for, _periods, _sales, _srow
 from u8co_api import co_mgmt_cache
 from u8co_api.co_mgmt_cache import TTL_CLOSED, TTL_OPEN

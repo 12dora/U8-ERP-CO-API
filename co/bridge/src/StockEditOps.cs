@@ -34,6 +34,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "不能删除全部明细");
             }
+            LineCap.RequireMerged(rows.Count - deletes + adds, rows.Count, LineCap.Max);
             return ops;
         }
 

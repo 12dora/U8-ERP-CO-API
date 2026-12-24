@@ -8,6 +8,7 @@ AR_PACKS 进挑单，has_ar / ar_sql 进 stash / pred 的回读，ar_samples() �
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.mo_close_sql import safe_id
 from co.e2e.casespec.stock_other_docs_sql import sm_av_sql
 
@@ -51,7 +52,7 @@ CROSS APPLY (
   SELECT TOP (1) t.cPTCode FROM dbo.PurchaseType AS t WHERE {_code("t.cPTCode")}
   ORDER BY ISNULL(t.bDefault, 0) DESC, t.cPTCode
 ) AS t
-WHERE ISNULL(v.cVenExch_name, N'人民币') = N'人民币' AND v.dEndDate IS NULL AND {_code("v.cVenCode")}
+WHERE ISNULL(v.cVenExch_name, {HOME_SQL}) = {HOME_SQL} AND v.dEndDate IS NULL AND {_code("v.cVenCode")}
   AND NOT EXISTS (
     SELECT 1 FROM dbo.AccInformation AS a
     WHERE a.cSysID = N'PU' AND a.cName = N'bPTHavePO' AND UPPER(LTRIM(RTRIM(ISNULL(a.cValue, N'')))) IN (N'TRUE', N'1')

@@ -10,6 +10,7 @@ session open（快照）→ 把所有可复制数据部分的当前全量行从�
 同步只为这一次验证，通道随后还原。结构类部分（视图、自定义项列）不能复制，报「需人工同步」，并留在待办里（之后每次都推 down）
 直到人工同步后执行 ack。有用例失败、步骤出错或有待办推 down，否则推 up。状态文件只在这一轮跑完后更新（通过或失败都更新）；
 出错不更新，下一轮重试。第一次运行只记录基线。
+配置了 perm_check 时每轮另做一次操作员权限自检（settings_watch_perm.py），操作员不存在、已停用、缺功能权限或没有检查到任何操作员时推 down。
 配置、映射方法和部署见 co/e2e/README.md「每日设置监视」。纯判断、同步计划和 SQL 生成分在 settings_watch_conf.py / settings_watch_plan.py / settings_watch_sync.py，
 外部动作在 settings_watch_ops.py（单元测试替换）。
 """
@@ -43,6 +44,7 @@ from co.e2e.settings_watch_conf import (
     save_state,
 )
 from co.e2e.settings_watch_ops import LiveOps, push
+from co.e2e.settings_watch_perm import verdict
 from co.e2e.settings_watch_plan import Change, Plan, build_plan
 from co.e2e.settings_watch_sync import Table, table_batches
 
@@ -329,6 +331,11 @@ def run(ctx: Ctx, state: dict, save: Callable[[dict], None], now: datetime) -> R
     if updated:
         save(state)
     status, message = finish(outcomes, len(ctx.wc.accounts) > 1)
+    if ctx.wc.perm_check is not None:
+        perm_status, text = verdict(ctx.ops, ctx.wc.perm_check)
+        # 推送消息有长度上限，出问题的写在前面。
+        message = f"{message}；{text}" if perm_status == "up" else f"{text}；{message}"
+        status = "down" if "down" in (status, perm_status) else "up"
     return Report(0 if status == "up" else 1, status, message, [message])
 
 

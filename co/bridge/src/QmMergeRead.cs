@@ -8,7 +8,6 @@ namespace U8Co
     // 只读 SQL，读线程池可用。
     internal static class QmMergeRead
     {
-        const int Cap = 500;
         const string Sql = "select convert(varchar(20), m.AUTOID) as AutoId, isnull(o.MoCode, isnull(m.SOURCECODE,'')) as MoCode,"
             + " convert(varchar(20), isnull(d.SortSeq,0)) as MoSeq, convert(varchar(20), isnull(m.SOURCEAUTOID,0)) as MoDId,"
             + " isnull(m.CINSPECTCODE,'') as InspectCode, convert(varchar(40), isnull(m.FREGQUANTITY,0)) as RegQty,"
@@ -23,7 +22,7 @@ namespace U8Co
             {
                 return;
             }
-            List<Dictionary<string, object>> rows = Rows.Query(conn, Sql, new object[] { id }, Cap);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, Sql, new object[] { id });
             List<object> list = new List<object>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

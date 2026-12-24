@@ -159,7 +159,7 @@ def _server(data: dict) -> dict:
         "ssh_user": user,
         "windows_principal": sp.principal(sp.text(sec, "windows_principal", "", "server")),
         "remote_root": sp.root_path(sp.text(sec, "remote_root", r"C:\ProgramData\U8Co\u8co-e2e", "server"), "server.remote_root"),
-        "u8_home": sp.win_path(sp.text(sec, "u8_home", r"D:\U8SOFT", "server"), "server.u8_home"),
+        "u8_home": sp.win_path(sp.text(sec, "u8_home", r"C:\U8SOFT", "server"), "server.u8_home"),
         "pwsh": sp.win_path(sp.text(sec, "pwsh", _PWSH, "server"), "server.pwsh"),
         "timezone": sp.timezone(sp.text(sec, "timezone", "Asia/Shanghai", "server")),
     }

@@ -35,6 +35,8 @@ namespace U8Co
             public bool StepAudited;
             public bool StepDetailMerged;
             public bool Committing;
+            // 有步骤让 U8 取过单号（预演的提醒 number_may_skip）。
+            public bool NumberMaySkip;
             public readonly List<object> Outputs = new List<object>();
             public readonly List<object> AuditSteps = new List<object>();
             public readonly Dictionary<string, Dictionary<string, object>> Named =
@@ -68,11 +70,11 @@ namespace U8Co
                 {
                     throw;
                 }
-                throw HandleFailure(ctx, rs, new BridgeException(500, "internal", "组合步骤意外提前结束预演"));
+                throw WarnNumber(rs, HandleFailure(ctx, rs, new BridgeException(500, "internal", "组合步骤意外提前结束预演")));
             }
             catch (Exception ex)
             {
-                throw HandleFailure(ctx, rs, ex);
+                throw WarnNumber(rs, HandleFailure(ctx, rs, ex));
             }
             finally
             {
@@ -96,7 +98,7 @@ namespace U8Co
             return rs;
         }
 
-        // P0-1(a)/(b)：外层 Begin 后立即执行强制开事务 DDL、要求 @@TRANCOUNT=1 并记录 transaction_id 哨兵，再启动自阻塞看门狗。
+        // 外层 Begin 后立即执行强制开事务 DDL、要求 @@TRANCOUNT=1 并记录 transaction_id 哨兵，再启动自阻塞看门狗。
         static void OpenOuterTran(WorkContext ctx, RunState rs)
         {
             OuterBegin(rs.Conn);
@@ -218,23 +220,23 @@ namespace U8Co
             }
             if (!step.HasRefs)
             {
-                CheckRuntimeRegistry(step, step.Item.WriteInfo, step.RawBody);
+                CheckRuntimeRegistry(step, step.Item.WriteInfo, step.RawBody, rs.Outer.DryRun);
                 ComposeGuard.CheckRuntimeStUpdate(step.Item, rs.CreatedLocks, rs.WrittenDocLocks);
                 return step.Item;
             }
             Dictionary<string, object> resolved = ComposeRef.ResolveBody(step.RawBody, rs.Named);
             WorkItem item = ComposeReq.ParseResolvedStep(rs.Outer, step, resolved);
-            CheckRuntimeRegistry(step, item.WriteInfo, resolved);
+            CheckRuntimeRegistry(step, item.WriteInfo, resolved, rs.Outer.DryRun);
             CheckRuntimeLocks(rs, item);
             ComposeGuard.CheckRuntimeStUpdate(item, rs.CreatedLocks, rs.WrittenDocLocks);
             return item;
         }
 
-        static void CheckRuntimeRegistry(ComposeStep step, WriteRequestInfo info, Dictionary<string, object> body)
+        static void CheckRuntimeRegistry(ComposeStep step, WriteRequestInfo info, Dictionary<string, object> body, bool dry)
         {
             string type = info == null ? "" : info.Type;
             string op = info == null ? "" : info.Op;
-            string refused = ComposeRegistry.Check(step.ShortPath, type, op, body);
+            string refused = ComposeRegistry.Check(step.ShortPath, type, op, body, dry);
             if (refused != null)
             {
                 throw new BridgeException(400, ComposeRegistry.NotComposableCode,
@@ -303,7 +305,7 @@ namespace U8Co
             rs.Committing = true;
             if (rs.Outer.DryRun)
             {
-                Dictionary<string, object> dryBody = BuildBody(rs.Outputs, true);
+                Dictionary<string, object> dryBody = BuildBody(rs);
                 DryRun.SetComposeBody(dryBody);
                 rs.Outer.TranAfter = TryTranCountText(rs.Conn);
                 OuterCommit(rs.Conn);
@@ -311,7 +313,7 @@ namespace U8Co
             }
             rs.Outer.TranAfter = TryTranCountText(rs.Conn);
             OuterCommit(rs.Conn);
-            return ApiResult.Ok(BuildBody(rs.Outputs, false));
+            return ApiResult.Ok(BuildBody(rs));
         }
 
         static BridgeException HandleFailure(WorkContext ctx, RunState rs, Exception ex)
@@ -368,7 +370,7 @@ namespace U8Co
 
         static BridgeException HandleCommitFailure(RunState rs, Exception raw, BridgeException bex)
         {
-            // P1-1：提交阶段 IdemMark.AtCommit（key_fenced/ledger_unavailable）和 DryRun 失败已回滚，原样透传。
+            // 提交阶段 IdemMark.AtCommit（key_fenced/ledger_unavailable）和 DryRun 失败已回滚，原样透传。
             if (raw is BridgeException)
             {
                 return bex;

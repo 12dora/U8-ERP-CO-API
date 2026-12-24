@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.mo_close_sql import safe_id
 from co.e2e.casespec.stock_plus_sql import _no_free, safe_lot
 from co.e2e.casespec.bom_qty_sql import safe_seq
@@ -124,7 +125,7 @@ CROSS APPLY (
 CROSS APPLY (
   SELECT TOP (1) h.cVenCode, h.cDepCode FROM dbo.RdRecord01 AS h
   JOIN dbo.Vendor AS v ON v.cVenCode = h.cVenCode
-  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, N'人民币') IN (N'', N'人民币')
+  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, {HOME_SQL}) IN (N'', {HOME_SQL})
     AND LTRIM(RTRIM(ISNULL(h.cDepCode, N''))) <> N''
     AND LTRIM(RTRIM(h.cVenCode)) {_SAFE} AND LTRIM(RTRIM(h.cDepCode)) {_SAFE}
   ORDER BY h.ID DESC

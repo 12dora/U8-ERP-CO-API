@@ -226,7 +226,7 @@ type: purchase_in
 
 - 需要来料检验的存货 `409` 该存货需来料检验，不能直接入库。
 - 每行可选覆盖单价与税率（`ioritaxcost`、`ioricost`、`iunitcost` 三者互斥；`itaxrate`）；不给时沿用采购订单行价格。
-- 外币订单：表头币种、汇率取订单的 `cexch_name`、`nflat`；本币单价、金额、税额、价税合计 = 原币 × 汇率（单价 6 位、金额 2 位）。
+- 外币订单：表头币种、汇率取订单的 `cexch_name`、`nflat`；本币 = 原币 × 汇率，规则见[金额与计量](../../guide/vouchers.md#amounts)。
 - 账套开启「普通业务必有订单」且订单已有到货单时，参照订单生成入库被 U8 拒绝（该操作会造成订单到货和入库同时存在），改为参照到货单。
 
 ### 参照来料检验单 {#generate-qm-incoming-check}
@@ -301,7 +301,7 @@ type: purchase_in
 - 参照到货单：表头 `csource=采购到货单`，`ipurarriveid` / `carvcode` / `darvdate` 指向到货单，`cordercode` 只在各行属于同一张订单时写；行 `iarrsid` 是到货行 `Autoid`，`iposid` / `cpoid` 取到货行的订单行，单价、税率取到货行。保存后核对到货行 `fValidInQuan` 加了本次数量（订单行 `iReceivedQTY` 只记审计）。
 - 红字入库：表头 `bredvouch=1`、`csource=采购到货单`（U8 库存来源枚举里没有「采购退货单」），`carvcode` / `ipurarriveid` 指向退货单，行 `iarrsid` 是退货行 `Autoid`，数量、金额为负。保存后核对退货行 `fValidInQuan` 减了本次数量（订单行 `iReceivedQTY` 只记审计）。
 - 参照不良品处理单：保存后核对每行已入库数加了本次数量、入库满额时 `BFLAG` 为 1。
-- 外币订单的原币按采购公式计算，本币 = 原币 × 汇率（`iSum = round(ioriSum × 汇率, 2)`、`iPrice = round(iOriMoney × 汇率, 2)`、`iTaxPrice = iSum − iPrice`；指定 `iunitcost` 时原样写入本币单价）。
+- 外币订单的原币按采购公式计算，本币按汇率算（`iSum = round(ioriSum × 汇率, 2)`、`iPrice = round(iOriMoney × 汇率, 2)`、`iTaxPrice = iSum − iPrice`；指定 `iunitcost` 时原样写入本币单价）。
 
 **序列号**
 

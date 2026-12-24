@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace U8Co
@@ -8,6 +9,8 @@ namespace U8Co
     // 开关关闭 → 403 feature_disabled（消息「第二级写入未开启：」加原文，账套在测试账套名单里也一样）；
     // 开关打开、账套不在名单里 → 403 test_account_only（消息为原文）；开关打开、账套在名单里 → 不再是这几种 403；
     // 只读账套（也在测试账套名单里）、开关关闭 → 403 account_read_only（只读检查先于第二级写入检查）。
+    // 只读账套的例外以 open 逐个写明请求的操作 → 开关关闭、不是测试账套也放行；换操作员仍 403 account_read_only；
+    // 目录里不能开放的操作写进 open 时配置无效。
     // WriteClassSelfTest.TestOnlySites 的每一行（取消制单 arap/voucher/delete 除外）都必须在下表里，新增调用点漏登会失败。
     // 取消制单只在登录后、读到处理凭证时才知道是不是第二级写入，登录前无从检查，由 ArapProcVoucherDrop 在事务里拦截。
     // 不连库、不建 COM、不登录。由 SelfTest.RunWritePolicy 调用。
@@ -144,8 +147,39 @@ namespace U8Co
             Expect(name + " not listed", other != null && other.Status == 403 && other.Code == TestAccountGate.Code
                 && other.Message == row[1] && other.Hint == TestAccountGate.Hint);
             Expect(name + " listed passes", !Gated(Refusal(row, Listed, true)));
+            CheckReadOnly(name, row);
+        }
+
+        static void CheckReadOnly(string name, string[] row)
+        {
             BridgeException ro = Refusal(row, ReadOnly, false);
             Expect(name + " read-only first", ro != null && ro.Code == ReadOnlyGate.Code);
+            if (!ComposeTestSteps.IsTestStepPath(row[0]))
+            {
+                CheckOpened(name, row);
+            }
+        }
+
+        static void CheckOpened(string name, string[] row)
+        {
+            string[] ids = WriteOperationIds.Of(row[0], Json.Parse(Encoding.UTF8.GetBytes("{" + row[2] + "}")));
+            BridgeConfig cfg = Cfg(false);
+            cfg.TestAccounts = new string[0];
+            Dictionary<string, object> rule = new Dictionary<string, object>();
+            rule["accounts"] = new object[] { ReadOnly };
+            rule["operators"] = new object[] { "op001" };
+            rule["open"] = ids;
+            if (!Array.TrueForAll(ids, WriteOperations.Openable))
+            {
+                ReadOnlyGateSelfTest.ExpectConfigError(name + " not openable", ReadOnlyGateSelfTest.ExMap(new object[] { rule }),
+                    cfg.ReadOnlyAccounts, "不能开放");
+                return;
+            }
+            cfg.ReadOnlyExceptions = ConfigRulesReadOnly.ReadOnlyExceptions(ReadOnlyGateSelfTest.ExMap(new object[] { rule }), cfg.ReadOnlyAccounts);
+            Expect(name + " opened by id", !Gated(Refusal(cfg, row, ReadOnly)));
+            cfg.ReadOnlyExceptions[0].Operators = new string[] { "op002" };
+            BridgeException other = Refusal(cfg, row, ReadOnly);
+            Expect(name + " opened other operator", other != null && other.Code == ReadOnlyGate.Code);
         }
 
         // 第二级写入与只读账套的拒绝码；其余（含路由在闸门之后的字段校验）不算拦截。
@@ -157,7 +191,11 @@ namespace U8Co
         // 经 Requests.ForPath 解析；放行时返回 null。组合测试步骤另核对不能作为独立路由调用。
         static BridgeException Refusal(string[] row, string acc, bool enabled)
         {
-            BridgeConfig cfg = Cfg(enabled);
+            return Refusal(Cfg(enabled), row, acc);
+        }
+
+        static BridgeException Refusal(BridgeConfig cfg, string[] row, string acc)
+        {
             bool stepOnly = ComposeTestSteps.IsTestStepPath(row[0]);
             if (stepOnly)
             {

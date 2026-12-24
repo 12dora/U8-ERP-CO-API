@@ -6,7 +6,7 @@ namespace U8Co
     // 物料清单审核 / 弃审（vouchers/verify）和删除（vouchers/delete），type=bom，id=BomId。
     // U8API BomAuditing / BomUnauditing / BomDelete，参数是（母件 PartId、1、版本号字符串），登录子系统 BO，不包 CoTrans。
     // 调用前按表头挡住：审批流控制的（IsWFControlled=1）409 workflow_enabled；审核只收 Status=1，弃审只收 Status=3；
-    // 删除只收 Status=1，且没有生产订单、委外订单、组装 / 拆卸 / 形态转换单、配比出库单、调拨单的 BomId 指向它（U8 不拦生产订单，实测 B6）。
+    // 删除只收 Status=1，且没有生产订单、委外订单、组装 / 拆卸 / 形态转换单、配比出库单、调拨单的 BomId 指向它（U8 不拦生产订单，实测）。
     // 弃审时 U8 不查生产订单是否在用（BOStateProcess 没有这道闸门），桥也不拦，交给 U8。
     // 调用后在新连接上回读状态 / 是否还在，到了目标才算成功。
     internal static class BomState

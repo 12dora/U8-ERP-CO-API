@@ -71,7 +71,7 @@ POST reports/intercompany_match
 
 ## 多账套汇总 {#aggregate}
 
-同一张只读报表在 1 到 8 个账套上各取一遍，再按对照合计。
+同一张只读报表在 1 到 32 个账套上各取一遍，再按对照合计。
 
 ```op
 POST reports/aggregate

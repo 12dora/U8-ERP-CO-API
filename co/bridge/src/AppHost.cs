@@ -70,6 +70,7 @@ namespace U8Co
             BridgeConfig cfg = BridgeConfig.Load();
             PermModuleOptions.Init();
             AccountCopyData.LoadEmbedded();
+            WriteOperations.Load();
             Paths.SetU8Home(cfg.U8Home);
             // 移动审批推送开关：之后才放行 U8.MA 程序集
             U8Resolve.SetMobilePush(cfg.MobilePush);
@@ -254,6 +255,7 @@ namespace U8Co
                 Console.WriteLine(ReadOnlyGate.Describe(cfg));
                 Console.WriteLine("permEvaluateOperators（可查询其他操作员权限的调用操作员）: "
                     + string.Join(",", cfg.PermEvaluateOperators));
+                Console.WriteLine(PermCheckOps.Describe(cfg));
                 Console.WriteLine(ConfigRulesTax.Describe(cfg));
                 Console.WriteLine(SaleParityConfig.Describe(cfg));
                 Console.WriteLine(SaleParityProfileConfig.Describe(cfg));

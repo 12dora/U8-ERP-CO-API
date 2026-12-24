@@ -1,4 +1,4 @@
-"""评审第一轮的加固：dry_run 严格布尔、写入遇网关错误页、脱敏、ca_file、代理、协议健壮性。"""
+"""加固：dry_run 严格布尔、写入遇网关错误页、脱敏、ca_file、代理、协议健壮性。"""
 
 from __future__ import annotations
 

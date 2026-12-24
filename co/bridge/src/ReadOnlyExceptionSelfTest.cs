@@ -9,17 +9,18 @@ namespace U8Co
     // 客户专用路由（ArcCustomerOps.Ops：customer_person / customer_fields / customer_address / customer_address_add /
     // customer_address_delete / customer_invoice_company_add / customer_invoice_company_delete / customer_invoice_company）各自只放行自己的路径；type=vouchers 的 op=head_fix（路径恰为 vouchers/head_fix、
     // 请求体 type=dispatch）和 op=so_defines（路径恰为 vouchers/so_defines、请求体 type=sale_order）互不放行
-    // （登记表 ReadOnlyVoucherOps 的其余 op 见 ReadOnlyVoucherOpsSelfTest），
+    // （其余 op 见 ReadOnlyRulesSelfTest），
     // archives 键不能用在它们和客户专用路由上；
-    // op=create / delete（ConfigRulesReadOnly.ArchiveOps）必须带 archives（每项须在该 op 的可开放集合里），
+    // op=create / delete 必须带 archives（每项须在该 op 的可开放集合里），
     // 只放行 archives/<op> 且请求体 archive 在规则里；archives 用在其它 op、未知档案类型启动即报错。
-    // update、其它档案的 create / delete 在只读账套上仍 403。客户新增（create + customer）见 ReadOnlyExceptionCustomerSelfTest。
+    // update、其它档案的 create / delete 在只读账套上仍 403。
     // 不连库、不建 COM、不登录。
     internal static class ReadOnlyExceptionSelfTest
     {
         const string Listed = ReadOnlyGateSelfTest.Listed;
         const string CreatePath = Requests.ArcRoot + "create";
         const string DeletePath = Requests.ArcRoot + "delete";
+        static readonly string[] ArchiveOps = new string[] { "create", "delete" };
 
         public static void Run()
         {
@@ -32,7 +33,6 @@ namespace U8Co
             CheckVoucherGate();
             CheckVoucherPost();
             CheckSoDefines();
-            ReadOnlyExceptionCustomerSelfTest.Run();
         }
 
         static void CheckConfig()
@@ -46,9 +46,9 @@ namespace U8Co
                 ExpectError("roex2 archives on " + ArcCustomerOps.Ops[i],
                     RuleOf(ArcCustomerOps.Ops[i], new object[] { ArcKindRwMore.District }), ro, "只能用于");
             }
-            for (int i = 0; i < ConfigRulesReadOnly.ArchiveOps.Length; i++)
+            for (int i = 0; i < ArchiveOps.Length; i++)
             {
-                CheckArchiveOp(ConfigRulesReadOnly.ArchiveOps[i], ro);
+                CheckArchiveOp(ArchiveOps[i], ro);
             }
             ExpectError("roex2 op update", RuleOf("update", null), ro, "customer_fields");
             ExpectError("roex2 op get", RuleOf("get", null), ro, "delete");
@@ -113,9 +113,9 @@ namespace U8Co
         // create / delete 规则的 archives 缺省或为空时不匹配任何请求（配置加载会拒绝，这里直接构造防御）。
         static void CheckEmptyArchives()
         {
-            for (int i = 0; i < ConfigRulesReadOnly.ArchiveOps.Length; i++)
+            for (int i = 0; i < ArchiveOps.Length; i++)
             {
-                string op = ConfigRulesReadOnly.ArchiveOps[i];
+                string op = ArchiveOps[i];
                 string path = Requests.ArcRoot + op;
                 string[][] variants = new string[][] { null, new string[0] };
                 for (int j = 0; j < variants.Length; j++)
@@ -219,9 +219,9 @@ namespace U8Co
                 ro, "只能用于");
             ExpectError("roex3 op update no voucher", VoucherRule("update", null), ro, "必须给出");
             ExpectError("roex3 op delete no voucher", VoucherRule("delete", null), ro, "必须给出");
-            Dictionary<string, object> delPo = VoucherRule("delete", null);
-            delPo["voucher"] = "purchase_order";
-            ExpectError("roex3 op delete purchase_order", delPo, ro, "目前只允许");
+            Dictionary<string, object> delArr = VoucherRule("delete", null);
+            delArr["voucher"] = "arrival";
+            ExpectError("roex3 op delete arrival", delArr, ro, "目前只允许");
             ExpectError("roex3 op lock", VoucherRule("lock", null), ro, VoucherHeadFix.Op);
             ExpectError("roex3 op archives op", VoucherRule(ArcCusAddr.Op, null), ro, VoucherHeadFix.Op);
             ExpectError("roex3 op create no voucher", VoucherRule("create", null), ro, "必须给出");
@@ -388,14 +388,14 @@ namespace U8Co
             return cfg;
         }
 
-        static void ExpectAdmitBody(string name, BridgeConfig cfg, string path, byte[] body)
+        internal static void ExpectAdmitBody(string name, BridgeConfig cfg, string path, byte[] body)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, path, body, draft);
             ReadOnlyGateSelfTest.Expect(name, code == "bad_request" && draft.Policy == ReadOnlyGate.ExceptionCode);
         }
 
-        static void ExpectRefusedBody(string name, BridgeConfig cfg, string path, byte[] body)
+        internal static void ExpectRefusedBody(string name, BridgeConfig cfg, string path, byte[] body)
         {
             AuditDraft draft = new AuditDraft();
             string code = ReadOnlyGateSelfTest.CodeWith(cfg, path, body, draft);
@@ -431,7 +431,7 @@ namespace U8Co
         static BridgeConfig Cfg()
         {
             List<string> ops = new List<string>(ArcCustomerOps.Ops);
-            ops.AddRange(ConfigRulesReadOnly.ArchiveOps);
+            ops.AddRange(ArchiveOps);
             return Cfg(ops.ToArray());
         }
 
@@ -446,7 +446,7 @@ namespace U8Co
                 rule.Operators = new string[] { "op009" };
                 rule.Type = "archives";
                 rule.Op = ops[i];
-                rule.Archives = Array.IndexOf(ConfigRulesReadOnly.ArchiveOps, ops[i]) >= 0
+                rule.Archives = Array.IndexOf(ArchiveOps, ops[i]) >= 0
                     ? new string[] { ArcKindRwMore.District } : null;
                 cfg.ReadOnlyExceptions[i] = rule;
             }

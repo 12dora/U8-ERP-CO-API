@@ -4,7 +4,7 @@
     "ssh_user": "u8co-ops",
     "windows_principal": "",
     "remote_root": "C:\\ProgramData\\U8Co\\u8co-e2e",
-    "u8_home": "D:\\U8SOFT",
+    "u8_home": "C:\\U8SOFT",
     "pwsh": "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
     "timezone": "Asia/Shanghai"
   },

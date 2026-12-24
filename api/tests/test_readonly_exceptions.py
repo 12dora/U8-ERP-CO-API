@@ -1,7 +1,7 @@
 """只读例外（U8CO_READONLY_EXCEPTIONS）：解析失败让进程起不来；路由、账套、操作员（create 另看 archive）命中才穿过闸门。
 type=archives：op 为 customer_person、customer_fields、customer_address、customer_address_add、customer_address_delete、
-create、delete（后两者须列 archives：create 可列 district_class、customer，delete 只有 district_class）；type=vouchers：op 只能是登记表里的（见
-test_readonly_exceptions_vouchers、test_readonly_exceptions_voucher_ops）。假桥，不访问网络。
+create、delete（后两者须列 archives：create 可列 district_class、customer，delete 只有 district_class）；type=vouchers 见
+test_readonly_exceptions_vouchers、test_readonly_exceptions_voucher_ops；全部写法与请求的对照见 test_readonly_exceptions_table。假桥，不访问网络。
 """
 
 from __future__ import annotations
@@ -146,7 +146,6 @@ def test_type_and_op_must_be_the_opened_pair(over: dict, text: str) -> None:
 @pytest.mark.parametrize("op", _CUSTOMER_OPS)
 def test_customer_ops_parse_without_archives(op: str) -> None:
     (item,) = _rules(op=op)
-    assert (item.type, item.op, item.archives) == ("archives", op, None)
     assert item.summary() == {**_SUMMARY, "op": op}
 
 
@@ -175,9 +174,9 @@ def test_archives_must_be_eligible(op: str, kind: str) -> None:
 
 def test_customer_is_eligible_for_create_only() -> None:
     (item,) = _rules(op="create", archives=["customer"])
-    assert (item.op, item.archives) == ("create", ("customer",))
+    assert item.summary()["archives"] == ["customer"]
     (both,) = _rules(op="create", archives=["district_class", "customer"])
-    assert both.archives == ("district_class", "customer")
+    assert both.summary()["archives"] == ["district_class", "customer"]
     # 客户不开放删除；update 不是可开放的 op（带不带 archives 都起不来）。
     _exits(_raw(op="delete", archives=["customer"]), _RO, "不能开放 op=delete")
     _exits(_raw(op="delete", archives=["district_class", "customer"]), _RO, "不能开放 op=delete")
@@ -188,7 +187,6 @@ def test_customer_is_eligible_for_create_only() -> None:
 @pytest.mark.parametrize("op", ("create", "delete"))
 def test_district_class_parses_and_summarises(op: str) -> None:
     (item,) = _rules(op=op, archives=["district_class"])
-    assert (item.type, item.op, item.archives) == ("archives", op, ("district_class",))
     assert item.summary() == {**_SUMMARY, "op": op, "archives": ["district_class"]}
 
 
@@ -221,14 +219,7 @@ def test_load_settings_reads_create_and_customer_rules(monkeypatch) -> None:
     ]
     monkeypatch.setenv("U8CO_READONLY_EXCEPTIONS", json.dumps(rules))
     loaded = load_settings().read_only_exceptions
-    assert [(item.op, item.archives) for item in loaded] == [
-        ("customer_fields", None),
-        ("customer_address", None),
-        ("customer_address_add", None),
-        ("customer_address_delete", None),
-        ("create", ("district_class",)),
-        ("delete", ("district_class",)),
-    ]
+    assert [item.summary() for item in loaded] == rules
 
 
 def test_load_settings_reads_the_env(monkeypatch) -> None:
@@ -239,7 +230,7 @@ def test_load_settings_reads_the_env(monkeypatch) -> None:
     loaded = load_settings()
     assert len(loaded.read_only_exceptions) == 1
     item = loaded.read_only_exceptions[0]
-    assert (item.type, item.op) == ("archives", "customer_person")
+    assert item.ids == ("archives/customer_person",)
     assert item.accounts == ("803",)
     assert item.operators == ("op009",)
     monkeypatch.delenv("U8CO_READONLY_EXCEPTIONS")

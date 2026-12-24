@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from co.e2e import account_values
 from co.e2e.casespec.mo_gen_ato_sql import mo_gen_samples
 from co.e2e.casespec.wiring import edit_samples
 from co.e2e.casespec.stock_plus_sql import stockplus_samples
@@ -16,6 +17,9 @@ from co.e2e.casespec.perm_check_sql import perm_samples
 from co.e2e.casespec.perm_module_dep_sql import perm_module_dep_samples
 from co.e2e.casespec.openings_pu_sql import openings_samples
 from co.e2e.casespec.periods_close_sql import periods_samples
+from co.e2e.casespec.arap_voucher_bill_sql import voucher_bill_samples
+from co.e2e.casespec.chain_sql import chain_samples
+from co.e2e.casespec.qm_wf_cycles import qm_wf_cycle_samples
 from co.e2e.casespec.arap_voucher_merge_sql import voucher_merge_samples
 from co.e2e.casespec.arap_voucher_income_sql import voucher_income_samples
 from co.e2e.casespec.arap_voucher_digest_sql import voucher_digest_samples
@@ -84,6 +88,7 @@ from co.e2e.casespec.voucher_change_sql import voucher_change_samples
 from co.e2e.casespec.recode_sql import recode_samples
 from co.e2e.casespec.invoice_multi_sql import invoice_multi_samples
 from co.e2e.casespec.invoice_red_out_link_sql import invoice_red_out_link_samples
+from co.e2e.casespec.invoice_rate_sql import invoice_rate_samples
 from co.e2e.casespec.invoice_sum_sql import invoice_sum_samples
 from co.e2e.casespec.invoice_credit_sql import invoice_credit_samples
 from co.e2e.casespec.dispatch_credit_sql import dispatch_credit_samples
@@ -185,8 +190,8 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(stock_opening_samples())  # stock_opening
     rows.extend(openings_live_samples())  # openings_live
     rows.extend(ia_opening_samples())  # ia_opening
-    rows.extend(binned_sale_out_samples())  # B4 binned_sale_out
-    rows.extend(voucher_merge_samples())  # arap_voucher_merge
+    rows.extend(binned_sale_out_samples())  # binned_sale_out
+    rows.extend(voucher_merge_samples() + voucher_bill_samples())  # arap_voucher_merge、arap_voucher_bill
     rows.extend(voucher_income_samples() + voucher_redo_samples() + voucher_inplace_samples() + voucher_unaudit_samples())  # arap_voucher_income、arap_voucher_redo、arap_voucher_inplace、arap_voucher_unaudit
     rows.extend(voucher_digest_samples())  # arap_voucher_digest
     rows.extend(arap_more_samples())  # writeoff_prepay_fx
@@ -221,9 +226,10 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(arrival_close_samples() + close_more_samples())  # arrival_close / close_more
     rows.extend(made_samples() + serials_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
-    rows.extend(dispatch_add_samples() + voucher_change_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_credit；dispatch_line_bdefine
+    rows.extend(dispatch_add_samples() + voucher_change_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
+    rows.extend(chain_samples() + qm_wf_cycle_samples())  # chain_sale / chain_purchase / ar_bill_voucher；qm_wf_cycles
     rows.extend(dispatch_hdefine_samples() + sale_out_hdefine_samples() + keep_code_samples() + sale_out_joint_samples())
     rows.extend(month_retry_samples())  # steps 跨月重发前回读单据日期  # dispatch_hdefine_update；sale_out_hdefine_update；keep_code
     rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + fa_change_types_samples() + fa_change_work_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate
@@ -234,4 +240,5 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(arc_probe_samples())  # arc_probe / operator_probe
     rows.extend(mo_probe_samples() + mo_gen_samples())  # mo_probe；ATO 生产订单参照销售订单生成（mo_gen_ato）
     rows.extend(flip_samples())  # flip（openings_pu_unpost、exch_floating、credit_flip、price_list、so_lock_other）
+    rows.append(("account-values", account_values.read_sql()))  # picks：本位币、外币、缺省税率
     return rows

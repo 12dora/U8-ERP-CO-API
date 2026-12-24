@@ -78,7 +78,7 @@ namespace U8Co
         static Dictionary<int, PoFloor> Floors(object conn, int id)
         {
             Dictionary<int, PoFloor> map = new Dictionary<int, PoFloor>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, FloorSql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, FloorSql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 PoFloor f = new PoFloor();
@@ -122,7 +122,7 @@ namespace U8Co
         // 保存后：数量变了的行不能低于下限（换算出的数量也算）。U8 已写入，失败由调用方回滚。
         internal static void RequireSavedFloors(object conn, int id, Dictionary<int, PoFloor> floors)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, SavedSql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, SavedSql, new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 PoFloor f;

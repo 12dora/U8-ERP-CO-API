@@ -21,7 +21,9 @@ from u8co_api.co_bridge import COMPOSE_ROUTE, clean_step_path, clip_message
 from u8co_api.co_dryrun import take as take_dry_run
 from u8co_api.co_idem import caller_trust, idempotency_fields
 from u8co_api.co_models import CoAuth
+from u8co_api.co_models_arap_voucher import CoArapVoucherDeleteIn, CoArapVoucherIn, with_top_type
 from u8co_api.co_models_compose import CoComposeIn, CoComposeOut, CoComposeStepIn
+from u8co_api.co_models_dry import DryRunOut
 from u8co_api.co_service import (
     allow_acc,
     attach_caller,
@@ -60,6 +62,8 @@ FORBIDDEN_STEP_KEYS = frozenset(
     }
 )
 _ENVELOPE_KEYS = tuple(CoAuth.model_fields)
+# 带 ids 时顶层 type 可省略的路由模型。
+_MERGE_MODELS = (CoArapVoucherIn, CoArapVoucherDeleteIn)
 
 
 @dataclass(frozen=True)
@@ -176,8 +180,8 @@ def _build_step_payloads(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not contains_any_ref(step.body):
         return _validate_ref_free(index, step, route, envelope)
-    gate_payload = _raw_gate_payload(envelope, step.body)
-    return gate_payload, step.body
+    body = with_top_type(step.body) if route.body_model in _MERGE_MODELS else step.body
+    return _raw_gate_payload(envelope, body), body
 
 
 def _validate_ref_free(
@@ -288,8 +292,10 @@ def _shape_step_result(path: str, raw: dict[str, Any], routes: dict[str, CoRoute
     route = routes.get(path)
     if route is None:
         return raw
+    # 预演组合里的制单步骤回的是预演结果（计划凭证在 detail），不是正式出参。
+    out_model = DryRunOut if raw.get("dry_run") is True else route.out_model
     try:
-        model = route.out_model.model_validate(raw)
+        model = out_model.model_validate(raw)
     except ValidationError:
         _LOG.warning("compose step %s result failed out_model validation; returning raw result", path)
         return raw

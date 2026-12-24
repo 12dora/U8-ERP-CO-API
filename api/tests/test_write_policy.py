@@ -188,6 +188,16 @@ def test_max_lines(tmp_path) -> None:
     assert len(fake.calls) == 2
 
 
+def test_max_lines_counts_change() -> None:
+    # 与桥 WritePolicySelfTest.CheckChangeLines 同一用例。
+    snap = parse(json.dumps({**_OPEN, "defaults": {"maxLines": 1}}), _FRIDAY)
+    lines = [{"op": "update", "id": 1}, {"op": "update", "id": 2}]
+    payload = {"acc": "803", "operator": "op001", "type": "arrival", "id": 1, "lines": lines}
+    error = decide(snap, classify("co:vouchers/change", payload), _FRIDAY)
+    assert (error.status, error.code, error.field) == (400, "write_limit", "lines")
+    assert error.detail == {"max": 1, "actual": 2}
+
+
 def test_max_amount_only_for_closebill_types() -> None:
     snap = parse(json.dumps({**_OPEN, "defaults": {"maxAmount": 1000}}), _FRIDAY)
     big = WriteInfo(acc="803", type="ar_receipt", op="create", operator="op001", amount=Decimal("-1000.01"))

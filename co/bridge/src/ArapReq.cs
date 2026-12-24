@@ -45,6 +45,8 @@ namespace U8Co
         public decimal SumF;
         // 账套本位币（WorkContext.HomeCurrency）。null 表示登录前、还不知道，与本位币有关的校验留到登录后。
         public string Home;
+        // 预演组合里的预览单号（ArapPreviewCode）；空串由 U8 取号。
+        public string PreviewCode = "";
     }
 
     internal static class ArapReq

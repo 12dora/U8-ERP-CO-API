@@ -108,3 +108,25 @@ def test_openapi_lists_item_kinds_for_writes() -> None:
     update = set(_enum(spec, "ArcUpdateIn", "archive"))
     assert set(_UPD) <= update
     assert "trade_class" not in update
+
+
+def _inventory(code: str, template: str) -> dict:
+    return _auth(archive="inventory", code=code, fields={"name": "存货甲"}, template=template)
+
+
+def test_inventory_code_and_template_up_to_60() -> None:
+    body = _inventory("A" * 60, "B" * 60)
+    with _Up() as server:
+        response = _wired(server.base_url).post(_ARC + "create", json=body)
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [_inventory("A" * 61, "B"), _inventory("A", "B" * 61), _auth(archive="customer", code="C1", fields={}, template="C" * 31)],
+)
+def test_inventory_code_over_limit(body: dict) -> None:
+    fake = FakeBridge()
+    denied = _client(fake).post(_ARC + "create", json=body)
+    assert denied.status_code == 400, denied.text
+    assert fake.calls == []

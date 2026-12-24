@@ -340,7 +340,7 @@ namespace U8Co
     sealed class PuDraft
     {
         public object Conn;
-        public decimal Exch;
+        public CurrencyCalc Fx;
         public string Tax;
         public string Arrive;
         public bool FlatChanged;

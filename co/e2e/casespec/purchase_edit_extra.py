@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
+from co.e2e.account_values import NO_FOREIGN, fx_currency, tax_rate
 from co.e2e.casespec import pu_settle_manual_sql as sm_sql
 from co.e2e.casespec import purchase_edit_extra_sql as mq
 from co.e2e.casespec import purchase_sourced_edit_sql as pq
@@ -56,7 +57,7 @@ def _test_over_po_cap(run: _Run) -> str:
     po = _made_verified(run, _CREATE, {
         "type": "purchase_order",
         "head": {"cvencode": ven, "cdepcode": dep, "cptcode": pt, "dpodate": run.env.today, "cmemo": "PU-CAP"},
-        "lines": [{"cinvcode": inv, "iquantity": 10, "iunitprice": 10, "ipertaxrate": 13}],
+        "lines": [{"cinvcode": inv, "iquantity": 10, "iunitprice": 10, "ipertaxrate": tax_rate(run.env.bag)}],
     }, "建容差采购订单 10")
     l1 = _line_id(run.cell(mq.po_first_line_sql(po)), "容差订单行")
     cap = (Decimal(10) * (Decimal(1) + excess)).quantize(Decimal("0.01")) if opt else Decimal(10)
@@ -89,8 +90,8 @@ def _test_red_invoice_add(run: _Run) -> str:
         "head": {"red": True, "cwhcode": wh, "cvencode": ven, "cdepcode": dep, "cptcode": pt,
                  "ddate": run.env.today, "cmemo": "PU-RED"},
         "lines": [
-            {"cinvcode": inv1, "iquantity": 3, "ioricost": 10, "itaxrate": 13},
-            {"cinvcode": inv2, "iquantity": 3, "ioricost": 12, "itaxrate": 13},
+            {"cinvcode": inv1, "iquantity": 3, "ioricost": 10, "itaxrate": tax_rate(run.env.bag)},
+            {"cinvcode": inv2, "iquantity": 3, "ioricost": 12, "itaxrate": tax_rate(run.env.bag)},
         ],
     }, "新建两行无来源红字采购入库")
     rp = run.pick(pq.rd01_two_lines_sql(pin), 2)
@@ -107,8 +108,8 @@ def _test_red_invoice_add(run: _Run) -> str:
                   "lines": [{"op": "add", "source_line_id": rl2, "ipbvquantity": 2}]}, "红字发票预演加行")
     _want_qty(run, pq.rd01_billed_sql(rl2), "0", "红字发票预演加行后入库行2 iSumBillQuantity")
     run.ok(_UPD, {"type": "purchase_invoice", "id": inv, "lines": [
-        {"op": "update", "line_id": il1, "ipbvquantity": 2, "ioricost": 15, "itaxrate": 13},
-        {"op": "add", "source_line_id": rl2, "ipbvquantity": 2, "ioricost": 14, "itaxrate": 13},
+        {"op": "update", "line_id": il1, "ipbvquantity": 2, "ioricost": 15, "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": rl2, "ipbvquantity": 2, "ioricost": 14, "itaxrate": tax_rate(run.env.bag)},
     ]}, "红字发票加量并新增行")
     _want_qty(run, pq.rd01_billed_sql(rl1), "-2", "红字发票修改后行1 iSumBillQuantity")
     _want_qty(run, pq.rd01_billed_sql(rl2), "-2", "红字发票新增行后行2 iSumBillQuantity")
@@ -158,15 +159,18 @@ def _qm_upd_body(run: _Run) -> tuple[str, str]:
 
 def _req_fx_body(run: _Run) -> tuple[str, str]:
     """自建未审核请购单并把新建行标为外币，验证仅改备注保留外币汇率与数量，改量/改价/换存货 409，随后删除。"""
-    seed = run.pick(mq.fx_req_seed_sql(), 4)
+    fx = fx_currency(run.env.bag)
+    if not fx:
+        raise _NotApplicable(NO_FOREIGN)
+    seed = run.pick(mq.fx_req_seed_sql(fx), 4)
     if seed is None:
-        raise _NotApplicable("账套缺少外币币种或可用外购存货/末级部门")
+        raise _NotApplicable("账套缺少可用外购存货/末级部门")
     dep, inv1, inv2, exch = safe_lot(seed[0]), safe_lot(seed[1]), safe_lot(seed[2]), seed[3].strip()
     old_memo, tag, rate = "REQ-FX-INIT", "REQ-FX-MEMO", "7.1000"
     doc = run.made(_CREATE, {
         "type": "purchase_requisition",
         "head": {"cdepcode": dep, "ddate": run.env.today, "cmemo": old_memo},
-        "lines": [{"cinvcode": inv1, "fquantity": 5, "ioricost": 10, "ipertaxrate": 13}],
+        "lines": [{"cinvcode": inv1, "fquantity": 5, "ioricost": 10, "ipertaxrate": tax_rate(run.env.bag)}],
     }, "新建请购单")
     run.drop("purchase_requisition", doc)
     lid = _line_id(run.cell(mq.req_first_line_sql(doc)), "请购单行")

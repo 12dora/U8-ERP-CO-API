@@ -24,7 +24,8 @@ namespace U8Co
         public int Year;
         public string Date = "";
         public string Sign = "";
-        public string DefaultSign = "转";
+        // 没给 Sign 时的首选类别（GlSign.Resolve）。
+        public string DefaultSign = ArapVoucherRule.Transfer;
         public string DefaultOutSign = "AR";
         public string Digest = "";
         public int FixedNo;

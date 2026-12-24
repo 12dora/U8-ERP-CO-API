@@ -176,7 +176,7 @@ namespace U8Co
 
             public void Before(object conn)
             {
-                List<Dictionary<string, object>> rows = Rows.Query(conn, MoRdSql, new object[] { RdId }, 500);
+                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, MoRdSql, new object[] { RdId });
                 Dictionary<int, decimal> qty = new Dictionary<int, decimal>();
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {

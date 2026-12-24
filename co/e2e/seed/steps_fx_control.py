@@ -1,14 +1,15 @@
-"""造数：应付的美元受控科目（fx_ap_control），排在外币单据（steps_docs_fx）之前。
+"""造数：应付的外币受控科目（fx_ap_control），排在外币单据（steps_docs_fx）之前。
 
-外币付款单、应付单的受控科目要与表头同币种（实测人民币受控科目报「第1行的科目与表头币种不一致」），steps_docs_fx.usd_control
-在 2202 下找币种为美元的末级科目。从系统模板复制来的科目表里应收一侧有美元户（1122 下），应付一侧没有，fx_ap_* 造不出来，
+外币付款单、应付单的受控科目要与表头同币种（实测本位币受控科目报「第1行的科目与表头币种不一致」），steps_docs_fx.fx_control
+找带供应商往来辅助、币种为外币的末级科目。从系统模板复制来的科目表里应收一侧有外币户，应付一侧没有，fx_ap_* 造不出来，
 ap-writeoff-fx 只能 N/A。会计科目写入接口不开放（ICode.Transact 实测报「未设置对象变量」），这一步用 SQL 补一条：
 
-- 来源：造数年度 2202 下带供应商辅助核算（bsup=1）、不是美元户的第一个末级科目（同 steps_docs_arap.control_km 的口径），
-  受控系统、辅助核算、方向等各列原样复制（列清单同 scripts/account/create-years.sql，不写自增列 i_id）。
-- 新科目：与来源同一上级、同一级次的下一个空编码（来源是一级科目时失败，请先在 U8 客户端建下级科目），名称「应付美元户」，
-  币种美元，末级。触发器 gl_v_code_InsteadTrigger 只改 iyear = 0 的行，这里写造数年度，不停触发器。
-- 幂等：已有美元户（usd_control 找得到）就跳过；写完再按 usd_control 回读。
+- 来源：造数年度带供应商辅助核算（bsup=1）、负债类、不是该外币的末级科目（顺序见 subjects.CONTROL，
+  同 steps_docs_arap.control_km），受控系统、辅助核算、方向等各列原样复制（列清单同 scripts/account/create-years.sql，
+  不写自增列 i_id）。
+- 新科目：与来源同一上级、同一级次的下一个空编码（来源是一级科目时失败，请先在 U8 客户端建下级科目），
+  名称「应付<外币>户」，币种为外币，末级。触发器 gl_v_code_InsteadTrigger 只改 iyear = 0 的行，这里写造数年度，不停触发器。
+- 幂等：已有外币户（fx_control 找得到）就跳过；写完再按 fx_control 回读。
 只在可造数通道的调试会话里执行，`close --keep` 留进基线；拼进 SQL 的编码都过 quoted / 数字校验。
 """
 
@@ -16,20 +17,24 @@ from __future__ import annotations
 
 import re
 
+from co.e2e import subjects
+from co.e2e.seed import data
 from co.e2e.seed.base import Probe, Step, quoted, remember
 from co.e2e.seed.context import SeedContext, SeedError
-from co.e2e.seed.steps_docs_fx import CURRENCY, period_of, usd_control
+from co.e2e.seed.steps_docs_fx import CURRENCY, fx_control
 
 NAME = "fx_ap_control"
 SIDE = "ap_payment"
-PREFIX = "2202"
-AP_USD_NAME = "应付美元户"
-AP_USD_ENGL = "AP USD"
+AP_FX_NAME = "应付" + CURRENCY + "户"
+AP_FX_ENGL = "AP USD" if CURRENCY == data.DEFAULT_FX_CURRENCY else "AP FX"
+_ROLE = subjects.CONTROL["AP"]
 _DIGITS = re.compile(r"^[0-9]{1,30}\Z")
 
 _SOURCE_SQL = (
-    "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code, igrade AS grade FROM code WHERE iyear = {year} AND bend = 1 AND bsup = 1"
-    " AND ccode LIKE N'" + PREFIX + "%' AND ISNULL(cexch_name, N'') <> {name} ORDER BY ccode"
+    "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code, igrade AS grade FROM code WHERE iyear = {year} AND bend = 1 AND "
+    + _ROLE.filter("code")
+    + " AND cclass = N'负债' AND ISNULL(cexch_name, N'') <> {name} ORDER BY "
+    + _ROLE.order("code")
 )
 _PARENT_SQL = (
     "SELECT TOP (1) LTRIM(RTRIM(ccode)) AS code FROM code WHERE iyear = {year} AND igrade = {grade}"
@@ -59,7 +64,7 @@ _OVERRIDE = {
 
 
 def _year(ctx: SeedContext) -> int:
-    return period_of(ctx.day)[0]
+    return ctx.fiscal()[0]
 
 
 def _select_list() -> str:
@@ -76,8 +81,8 @@ def insert_sql(year: int, source: str, code: str) -> str:
             raise SeedError("科目编码不合法：" + text)
     fill = {
         "code": "N'" + code + "'",
-        "cname": quoted([AP_USD_NAME]),
-        "ename": quoted([AP_USD_ENGL]),
+        "cname": quoted([AP_FX_NAME]),
+        "ename": quoted([AP_FX_ENGL]),
         "name": quoted([CURRENCY]),
         "year": str(year),
     }
@@ -107,7 +112,7 @@ def _source(ctx: SeedContext, year: int) -> tuple[str, int]:
     row = rows[0] if rows else {}
     code, grade = row.get("code", "").strip(), row.get("grade", "").strip()
     if _DIGITS.fullmatch(code) is None or not grade.isdigit():
-        raise SeedError(f"{year} 年科目表里找不到 {PREFIX} 下带供应商辅助核算的末级科目")
+        raise SeedError(f"{year} 年科目表里找不到带供应商辅助核算的负债类末级科目")
     if int(grade) < 2:
         raise SeedError(f"应付受控科目 {code} 是一级末级科目，先在 U8 客户端给它建下级科目，再跑 {NAME}")
     return code, int(grade)
@@ -126,22 +131,22 @@ def plan_code(ctx: SeedContext) -> tuple[str, str]:
 
 
 def _probe(ctx: SeedContext) -> Probe:
-    code = usd_control(ctx, SIDE)
+    code = fx_control(ctx, SIDE)
     if code:
         return Probe(("account:" + code,), ())
-    return Probe((), ("account:" + PREFIX + "*:" + CURRENCY,))
+    return Probe((), ("account:应付受控:" + CURRENCY,))
 
 
 def _apply(ctx: SeedContext) -> tuple[int, int]:
-    if usd_control(ctx, SIDE):
+    if fx_control(ctx, SIDE):
         return 0, 1
     source, code = plan_code(ctx)
     ctx.exec(insert_sql(_year(ctx), source, code))
-    got = usd_control(ctx, SIDE)
+    got = fx_control(ctx, SIDE)
     if got != code:
         raise SeedError(f"新增科目 {code}（复制 {source}）之后按币种{CURRENCY}回读到的应付受控科目是 {got or '空'}", saved=ctx.last_call)
     remember(ctx, "account", code)
     return 1, 0
 
 
-STEPS = (Step(NAME, "应付美元受控科目（" + PREFIX + " 下，SQL 复制同级科目；已有沿用）", _probe, _apply),)
+STEPS = (Step(NAME, "应付" + CURRENCY + "受控科目（SQL 复制同级科目；已有沿用）", _probe, _apply),)

@@ -19,6 +19,7 @@ namespace U8Co
             CheckMerge();
             CheckNamed();
             CheckUsed();
+            CheckInvoiceWithBill();
             CheckPreAuditOpen();
             CheckViewBills();
         }
@@ -29,7 +30,7 @@ namespace U8Co
             Expect("ai parse", ask.Income.Count == 2 && ask.Income[101] == "600104" && ask.Income[102] == "600102" && !ask.WithVerify);
             Expect("ai none", ArapVoucherReq.Parse(Body(Sale + "}")).Income.Count == 0
                 && ArapVoucherReq.Parse(Body(Sale + ",\"income_accounts\":null}")).Income.Count == 0);
-            string[] fields = ArapVoucherReq.Fields(false);
+            string[] fields = Requests.RouteFields(Requests.ArapVoucherPath);
             Expect("ai fields", Array.IndexOf(fields, ArapVoucherIncome.Field) >= 0 && Array.IndexOf(fields, ArapVoucherPreAudit.Field) >= 0);
             string merged = "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":5},"
                 + "{\"type\":\"sale_invoice\",\"id\":6}],\"income_accounts\":{\"7\":\"600104\"}}";
@@ -185,6 +186,52 @@ namespace U8Co
             both.Add(first);
             both.Add(second);
             ArapVoucherIncome.CheckUsed(both);
+        }
+
+        // 一张发票 + 一张应收单：键只认发票的表体行，应收单里主键相同的行不改写，也不算「属于发票」；其他混合 400。
+        static void CheckInvoiceWithBill()
+        {
+            const string Inv = "{\"type\":\"sale_invoice\",\"id\":5}";
+            const string Note = "{\"type\":\"ar_bill\",\"id\":5}";
+            const string Accounts = "],\"income_accounts\":{\"7\":\"600104\"}}";
+            const string Ar = "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[";
+            VoucherAsk ask = ArapVoucherReq.Parse(Body(Ar + Note + "," + Inv + Accounts));
+            Expect("ai mix parse", ask.Income.Count == 1 && ask.Income[7] == "600104");
+            Bad("ai mix two invoices", Ar + Inv + ",{\"type\":\"sale_invoice\",\"id\":6}," + Note + Accounts, "income_accounts");
+            Bad("ai mix two bills", Ar + Inv + "," + Note + ",{\"type\":\"ar_bill\",\"id\":6}" + Accounts, "income_accounts");
+            Bad("ai mix receipt", Ar + Inv + ",{\"type\":\"ar_receipt\",\"id\":5}" + Accounts, "income_accounts");
+            Bad("ai mix purchase", "{\"flag\":\"AP\",\"type\":\"purchase_invoice\",\"ids\":[{\"type\":\"purchase_invoice\",\"id\":5},"
+                + "{\"type\":\"ap_bill\",\"id\":5}" + Accounts, "income_accounts");
+            VoucherDoc bill = MixDoc(ask, "ar_bill", "7");
+            VoucherDoc invoice = MixDoc(ask, "sale_invoice", "8");
+            VoucherPart same = new VoucherPart();
+            same.BillLine = "7";
+            Expect("ai mix given", ArapVoucherIncome.Given(invoice, same) == "600104" && ArapVoucherIncome.Given(bill, same) == null);
+            ArapVoucherIncome.AssignBill(bill, "6601", same, 1);
+            Expect("ai mix bill kept", same.Account == "6601" && !same.Overridden);
+            List<VoucherDoc> docs = new List<VoucherDoc>();
+            docs.Add(bill);
+            docs.Add(invoice);
+            try
+            {
+                ArapVoucherIncome.CheckUsed(docs);
+                throw new InvalidOperationException("ai mix used");
+            }
+            catch (BridgeException ex)
+            {
+                Expect("ai mix used (" + ex.Field + ")", ex.Status == 400 && ex.Field == "income_accounts.7");
+            }
+            invoice.BodyLines.Add("7");
+            ArapVoucherIncome.CheckUsed(docs);
+        }
+
+        static VoucherDoc MixDoc(VoucherAsk ask, string kind, string line)
+        {
+            VoucherDoc doc = new VoucherDoc();
+            doc.Ask = ask;
+            doc.Kind = kind;
+            doc.BodyLines.Add(line);
+            return doc;
         }
 
         // 不是预演时 with_arap_verify 400（登录后的第二道检查，不碰 ctx）；没要求时不建组件。

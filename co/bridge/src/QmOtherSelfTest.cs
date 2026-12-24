@@ -12,7 +12,7 @@ namespace U8Co
             CheckList();
             CheckWiring();
             CheckTrace();
-            // 写入（K10b）：其他报检单新增、其他检验单生单 / 审核 / 删除。
+            // 写入：其他报检单新增、其他检验单生单 / 审核 / 删除。
             QmOthWriteSelfTest.Run();
         }
 

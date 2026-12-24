@@ -55,7 +55,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "发票号已存在");
             }
-            RequireOpen(ctx.Conn, job.Date);
+            RequireOpen(ctx, job.Date);
             return Save(job);
         }
 
@@ -85,7 +85,7 @@ namespace U8Co
 
         static List<InvLine> LoadLines(object conn, InvJob job, object[] lines)
         {
-            decimal exch = Rate(CoRows.Col(job.Rd, "ExchRate"));
+            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Rd, "cExch_Name"), Rate(CoRows.Col(job.Rd, "ExchRate")));
             List<InvLine> list = new List<InvLine>();
             for (int i = 0; i < lines.Length; i++)
             {
@@ -101,9 +101,9 @@ namespace U8Co
                 }
                 line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
                 line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, exch, false);
+                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, fx, false);
                 RequireLine(conn, line, priced, job.BillType, PuPriceOverride.HasPrice(raw, false));
-                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, exch);
+                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, fx);
                 list.Add(line);
             }
             return list;
@@ -169,16 +169,22 @@ namespace U8Co
             return plain;
         }
 
-        // GL_mend 按发票日期的年、月查采购结账标志；没有该期间的行不拦，交给 U8。
-        internal static void RequireOpen(object conn, string date)
+        // GL_mend 上该年度、期间的采购结账标志；没有该期间的行按未结账，交给 U8。采购结算（PuSettleGate）共用。
+        internal static bool PeriodClosed(object conn, int[] period)
+        {
+            string flag = Rows.Scalar(conn, PeriodSql, new object[] { period[0], period[1] });
+            return flag != null && flag.Trim() == "1";
+        }
+
+        // 发票日期所在的年、月采购已结账 409。
+        internal static void RequireOpen(WorkContext ctx, string date)
         {
             DateTime day;
             if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day))
             {
                 throw new BridgeException(400, "bad_request", "发票日期必须是 yyyy-MM-dd");
             }
-            string flag = Rows.Scalar(conn, PeriodSql, new object[] { day.Year, day.Month });
-            if (flag != null && flag.Trim() == "1")
+            if (PeriodClosed(ctx.Conn, new int[] { day.Year, day.Month }))
             {
                 throw new BridgeException(409, "state_mismatch", "发票日期所在期间采购已结账");
             }

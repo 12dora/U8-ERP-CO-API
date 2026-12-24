@@ -24,11 +24,13 @@ namespace U8Co
         public bool AllowMixedReturnInvoices;
         // 只读账套：名单里的账套只开放读取，WriteGate 的写路由一律 403 account_read_only（ReadOnlyGate）。缺省为空。
         public string[] ReadOnlyAccounts = new string[0];
-        // 只读账套的例外写入：与某条规则精确匹配（账套、操作员或调用系统、写入分类、路径与单据类型）的写入放行，其余仍 403。
-        // 可开放的路由与单据类型见 ConfigRulesReadOnly 与 ReadOnlyVoucherOps。缺省为空。
+        // 只读账套的例外写入：请求的每个操作都有规则（账套、操作员或调用系统、操作 id）命中的写入放行，其余仍 403。
+        // 写法见 ConfigRulesReadOnly，可开放的操作见 WriteOperations。缺省为空。
         public ReadOnlyExceptionRule[] ReadOnlyExceptions = new ReadOnlyExceptionRule[0];
         // 权限评估（perm/evaluate）：可以查询其他操作员权限的调用操作员编码。缺省为空，一个都不放行；账套主管不例外。
         public string[] PermEvaluateOperators = new string[0];
+        // 写入操作的权限自检（perm/check_operations，不要操作员口令）是否开放。缺省 false，一律 403 feature_disabled。
+        public bool PermCheckOperations;
         public string AuditLog;
         // 审计日志按日文件保留天数（0 不清理）。
         public int AuditLogRetentionDays = 30;
@@ -129,7 +131,7 @@ namespace U8Co
             // 只读账套的例外写入
             "readOnlyExceptions",
             // 权限评估的调用操作员
-            "permEvaluateOperators",
+            "permEvaluateOperators", PermCheckOps.ConfigKey,
             // 存货核算脚本超时
             "iaCommandSeconds",
             // 写入策略文件
@@ -220,8 +222,7 @@ namespace U8Co
             cfg.ReadOnlyAccounts = OptionalList(map, "readOnlyAccounts");
             ConfigRules.CheckReadOnlyAccounts(cfg.ReadOnlyAccounts);
             cfg.ReadOnlyExceptions = ConfigRulesReadOnly.ReadOnlyExceptions(map, cfg.ReadOnlyAccounts);
-            cfg.PermEvaluateOperators = OptionalList(map, "permEvaluateOperators");
-            ConfigRules.CheckPermEvaluateOperators(cfg.PermEvaluateOperators);
+            ConfigRules.LoadPerm(cfg, map);
             cfg.AuditLog = Paths.UnderRoot(OptionalString(map, "auditLog", Paths.DefaultAuditLog));
             cfg.U8Home = ConfigRules.CheckU8Home(OptionalString(map, "u8Home", Paths.DefaultU8Home));
             cfg.WritePolicyFile = WritePolicy.ResolvePath(map);
@@ -417,7 +418,7 @@ namespace U8Co
         }
 
         // 缺少这个键等于空数组。
-        static string[] OptionalList(Dictionary<string, object> map, string key)
+        internal static string[] OptionalList(Dictionary<string, object> map, string key)
         {
             if (!map.ContainsKey(key))
             {

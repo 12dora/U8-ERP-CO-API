@@ -24,11 +24,9 @@ GlState = Literal["all", "unaudited", "audited", "posted", "void"]
 
 
 def _one_side(debit: float | None, credit: float | None) -> None:
-    if (debit is None) == (credit is None):
-        raise ValueError("debit 和 credit 必须且只能给一个")
-    value = debit if debit is not None else credit
-    if value == 0:
-        raise ValueError("金额不能为 0")
+    """借贷只能有一方不为 0（负数是红字），另一方可省略或填 0；与桥一致。"""
+    if bool(debit) == bool(credit):
+        raise ValueError("debit 和 credit 必须且只能填一个不为 0 的金额")
 
 
 def _sum(values: list[float | None]) -> Decimal:
@@ -57,8 +55,8 @@ class GlKeyActIn(GlKeyIn):
 class GlCashFlowIn(BaseModel):
     model_config = _FORBID
     item: str = Field(..., min_length=1, max_length=20, description="现金流量项目编码，例如 07")
-    debit: Amount | None = Field(None, description="流入金额，须大于 0。与 credit 二选一")
-    credit: Amount | None = Field(None, description="流出金额，须大于 0。与 debit 二选一")
+    debit: Amount | None = Field(None, description="流入金额，不为 0，负数是红字。与 credit 二选一")
+    credit: Amount | None = Field(None, description="流出金额，不为 0，负数是红字。与 debit 二选一")
 
     @model_validator(mode="after")
     def _checked(self) -> GlCashFlowIn:
@@ -70,8 +68,8 @@ class GlLineIn(BaseModel):
     model_config = _FORBID
     account: str = Field(..., min_length=1, max_length=40, description="科目编码，必须是末级科目")
     digest: str = Field(..., min_length=1, max_length=120, description="摘要，最长 120 字")
-    debit: Amount | None = Field(None, description="借方金额（本币），须大于 0。与 credit 二选一")
-    credit: Amount | None = Field(None, description="贷方金额（本币），须大于 0。与 debit 二选一")
+    debit: Amount | None = Field(None, description="借方金额（本币），不为 0，负数是红字。与 credit 二选一")
+    credit: Amount | None = Field(None, description="贷方金额（本币），不为 0，负数是红字。与 debit 二选一")
     dept: str | None = Field(None, min_length=1, max_length=12, description="部门编码（辅助核算）")
     person: str | None = Field(None, min_length=1, max_length=20, description="人员编码（辅助核算）")
     customer: str | None = Field(None, min_length=1, max_length=20, description="客户编码（辅助核算）")
@@ -83,7 +81,7 @@ class GlLineIn(BaseModel):
     doc_date: str | None = Field(None, pattern=DATE, description="票据日期，yyyy-MM-dd")
     currency: str | None = Field(None, min_length=1, max_length=8, description="外币名称。省略为本币")
     rate: float | None = Field(None, gt=0, le=10**6, allow_inf_nan=False, strict=True, description="汇率")
-    qty: Amount | None = Field(None, description="数量，记在金额所在的一方")
+    qty: Amount | None = Field(None, description="数量，记在金额所在的一方，与金额同号")
     cash_flow: list[GlCashFlowIn] | None = Field(
         None,
         min_length=1,
@@ -94,6 +92,9 @@ class GlLineIn(BaseModel):
     @model_validator(mode="after")
     def _checked(self) -> GlLineIn:
         _one_side(self.debit, self.credit)
+        amount = self.debit or self.credit
+        if self.qty is not None and (self.qty == 0 or (self.qty < 0) != (amount < 0)):
+            raise ValueError("qty 不能为 0，且须与金额同号")
         return self
 
 
@@ -114,7 +115,7 @@ class GlCreateIn(CoAuth):
         ...,
         min_length=2,
         max_length=200,
-        description="分录，2 到 200 行。借方合计必须等于贷方合计且大于 0",
+        description="分录，2 到 200 行。借方合计必须等于贷方合计（红字凭证的合计可以是负数或 0）",
     )
     dry_run: DryRunFlag = False
 
@@ -122,7 +123,7 @@ class GlCreateIn(CoAuth):
     def _balanced(self) -> GlCreateIn:
         debit = _sum([line.debit for line in self.lines])
         credit = _sum([line.credit for line in self.lines])
-        if debit <= 0 or debit != credit:
+        if debit != credit:
             raise ValueError("借贷不平衡")
         # year 是账套库的起始年度，不是会计年度。会计年度取登录日期（缺省为配置时区的今天）的年份。
         _, login_year = login_defaults(self.date)

@@ -9,7 +9,6 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from u8co_api.co_ic_core import FanResult
 from u8co_api.co_ic_map import IcElim, IcGroup
 from u8co_api.co_mgmt_compare import pnl_diff, with_compare
 from u8co_api.co_mgmt_core import (
@@ -24,13 +23,13 @@ from u8co_api.co_mgmt_core import (
     serve,
 )
 from u8co_api.co_mgmt_lines import COGS, INCOME, REVENUE, MgmtLines
+from u8co_api.co_mgmt_pnl_sales import SALES_TOP, seller_sales
+from u8co_api.co_mgmt_sales import customer_of
 from u8co_api.co_models_mgmt import MgmtPnlIn
 
 PNL_PATH = MGMT_BRIDGE + "pnl"
-SALES_PATH = MGMT_BRIDGE + "sales"
 NOTE_UNREALIZED = "未抵销存货中未实现的内部利润"
 NOTE_NO_RULE = "公司组没有为所选账套配置收入成本抵销（rev_cogs），合并营业收入、营业成本含内部交易"
-_SALES_TOP = 500
 # 抵销额没有拆到期间时记在这个期间：只进合计。
 UNSPLIT = 0
 
@@ -47,7 +46,7 @@ def pnl_params(body: MgmtPnlIn, lines: MgmtLines, acc: str) -> dict[str, Any]:
         "period_from": body.period_from,
         "period_to": body.period_to,
         "include_unposted": body.include_unposted,
-        "detail": "leaf" if lines.needs_leaf(acc) else "prefix4",
+        "detail": lines.detail(acc),
     }
     if body.dims:
         params["dims"] = list(body.dims)
@@ -200,7 +199,7 @@ def consolidate_pnl(
     periods = list(range(body.period_from, body.period_to + 1))
     rules = [item for item in group.elim if item.rule == "rev_cogs" and item.seller in amounts and item.buyer in amounts]
     notes = [NOTE_UNREALIZED] + ([] if rules else [NOTE_NO_RULE])
-    sales = _seller_sales(run, body, rules)
+    sales = seller_sales(run, body, _internal_customers(group, rules))
     merged: Amounts = {line.id: {} for line in lines.lines}
     for found in amounts.values():
         for line_id, cells in found.items():
@@ -228,55 +227,17 @@ def _subtract(merged: Amounts, line_id: str, cells: dict[int, Decimal]) -> None:
         target[period] = target.get(period, ZERO) - value
 
 
-def _seller_sales(run: MgmtRun, body: MgmtPnlIn, rules: list[IcElim]) -> dict[str, FanResult]:
-    """卖方账套按客户的销售统计：逐期间各读一次（每期取 500 组），行上补期间，others 逐期相加；任一期失败即失败。"""
-    sellers = {rule.seller for rule in rules if _needs_sales(rule)}
-    if not sellers:
-        return {}
-    rows: dict[str, list[dict]] = {acc: [] for acc in sellers}
-    others: dict[str, dict[str, Decimal]] = {acc: {"revenue": ZERO, "cogs": ZERO} for acc in sellers}
-    failed: dict[str, FanResult] = {}
-    for period in range(body.period_from, body.period_to + 1):
-        if not sellers - set(failed):
-            break
-        params = {
-            "fiscal_year": body.fiscal_year,
-            "period_from": period,
-            "period_to": period,
-            "group_by": ["customer"],
-            "top": _SALES_TOP,
-        }
-        found = run_mgmt(run.request, body, SALES_PATH, lambda _login, p=params: dict(p), sellers - set(failed))
-        for acc, result in found.items():
-            if not result.ok:
-                failed[acc] = result
-                continue
-            rows[acc] += [dict(row, period=period) for row in _rows(result.body or {})]
-            extra = (result.body or {}).get("others")
-            if isinstance(extra, dict):
-                for key in ("revenue", "cogs"):
-                    others[acc][key] += dec(extra.get(key))
-    merged = {acc: FanResult(True, 200, {"items": rows[acc], "others": others[acc]}) for acc in sellers - set(failed)}
-    return {**merged, **failed}
-
-
 def _needs_sales(rule: IcElim) -> bool:
     return rule.revenue_source == "sales_to_customer" or rule.cost_source == "ia_to_customer"
 
 
-def _truncated(body: dict) -> bool:
-    """桥按收入取前 top 组，其余并成 others；某期 others 里有收入或成本时，内部客户那一期可能落在里面。"""
-    others = body.get("others")
-    if not isinstance(others, dict):
-        return False
-    return dec(others.get("revenue")) != ZERO or dec(others.get("cogs")) != ZERO
-
-
-def _customer(row: dict) -> str | None:
-    value = row.get("customer_code", row.get("customer"))
-    if isinstance(value, dict):
-        value = value.get("code")
-    return value if isinstance(value, str) else None
+def _internal_customers(group: IcGroup, rules: list[IcElim]) -> dict[str, list[str]]:
+    """卖方账套 → 按客户取数的规则里代表买方的客户编码（对照校验保证有编码）。"""
+    found: dict[str, list[str]] = {}
+    for rule in rules:
+        if _needs_sales(rule):
+            found.setdefault(rule.seller, []).append(str(group.customer_code(rule.seller, rule.buyer)))
+    return found
 
 
 def rev_cogs_amounts(group: IcGroup, rule: IcElim, amounts: dict[str, Amounts], sales: dict) -> tuple[dict | None, str]:
@@ -289,12 +250,13 @@ def rev_cogs_amounts(group: IcGroup, rule: IcElim, amounts: dict[str, Amounts], 
         if not result.ok:
             message = (result.error or {}).get("message")
             return None, f"账套 {rule.seller} 的销售统计读取失败（{message}），合并利润表没有出具"
-        if _truncated(result.body or {}):
+        if (result.body or {}).get("hidden"):
             return None, (
-                f"账套 {rule.seller} 的销售统计有期间超过 {_SALES_TOP} 个客户，其余并入「其他」，"
+                f"账套 {rule.seller} 的销售统计有期间超过 {SALES_TOP} 个客户，其余并入「其他」，"
+                f"而桥不支持按客户单独读取（请先升级桥），"
                 f"对账套 {rule.buyer} 的内部收入成本无法完整抵销，合并利润表没有出具"
             )
-        rows = [row for row in _rows(result.body or {}) if _customer(row) == code]
+        rows = [row for row in _rows(result.body or {}) if customer_of(row) == code]
     problem = ""
     if use_sales and not rows:
         problem = f"账套 {rule.seller} 的销售统计里没有客户 {code}（代表账套 {rule.buyer}），按 0 抵销"

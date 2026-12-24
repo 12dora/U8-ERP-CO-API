@@ -9,8 +9,8 @@ import re
 
 _SAFE = re.compile(r"^[0-9A-Za-z]{1,60}\Z")
 _ALNUM = "NOT LIKE N'%[^0-9A-Za-z]%'"
-# 货位一级编码的候选（编码方案第一级 2 位时）：Z0..Z9、ZA..ZZ，挑第一个空闲的。
-_POS_CANDIDATES = [f"Z{c}" for c in "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"]
+# 货位一级编码候选的末位，按这个顺序挑第一个空闲的。
+_POS_LAST = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 
 def safe_part(text: str) -> str:
@@ -19,17 +19,26 @@ def safe_part(text: str) -> str:
     return text
 
 
+def position_codes(last: str) -> str:
+    """货位一级编码候选的派生表：n（挑选顺序）、code（长度按账套编码方案第一级，前面补 Z，末位取自 last）、
+    n2（第二级长度，没有第二级为 0）。账套没有货位编码方案时没有行。"""
+    values = ", ".join(f"({i}, N'{char}')" for i, char in enumerate(last))
+    return f"""(SELECT v.n, REPLICATE(N'Z', g.n1 - 1) + v.ch AS code, g.n2 FROM (VALUES {values}) AS v(n, ch)
+  CROSS JOIN (SELECT TOP (1) CONVERT(int, LEFT(x.CODINGRULE, 1)) AS n1,
+      CASE WHEN SUBSTRING(x.CODINGRULE, 2, 1) LIKE N'[1-9]'
+        THEN CONVERT(int, SUBSTRING(x.CODINGRULE, 2, 1)) ELSE 0 END AS n2
+    FROM dbo.GradeDef_Base AS x
+    WHERE x.KEYWORD = N'positionclass' AND x.iYear = 0 AND LEFT(x.CODINGRULE, 1) LIKE N'[1-9]') AS g)"""
+
+
 def _position() -> str:
-    # 启用货位管理的仓库 + 空闲的一级货位编码；编码方案第一级不是 2 位时挑不出（N/A）。
-    values = ", ".join(f"({i}, N'{code}')" for i, code in enumerate(_POS_CANDIDATES))
+    # 启用货位管理的仓库 + 空闲的一级货位编码。
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + LTRIM(RTRIM(w.cWhCode)) + N'|' + c.code AS v
 FROM dbo.Warehouse AS w
-CROSS JOIN (VALUES {values}) AS c(n, code)
+CROSS JOIN {position_codes(_POS_LAST)} AS c
 WHERE w.bWhPos = 1 AND LTRIM(RTRIM(w.cWhCode)) {_ALNUM}
   AND NOT EXISTS (SELECT 1 FROM dbo.Position AS p WHERE p.cPosCode = c.code)
-  AND EXISTS (SELECT 1 FROM dbo.GradeDef_Base AS g
-              WHERE g.KEYWORD = N'positionclass' AND g.iYear = 0 AND LEFT(g.CODINGRULE, 1) = N'2')
 ORDER BY c.n, w.cWhCode;
 """
 

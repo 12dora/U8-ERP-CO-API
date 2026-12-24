@@ -200,7 +200,7 @@ namespace U8Co
         public string[] HoldWhen = new string[0];
     }
 
-    // 从写入策略（WritePolicy，W1）取本步骤要的设置，对 WritePolicySnapshot 的依赖只在这里。
+    // 从写入策略（WritePolicy）取本步骤要的设置，对 WritePolicySnapshot 的依赖只在这里。
     internal static class WriteLimits
     {
         // {每分钟, 每天}，0 为不限。策略不可用时不限（第 1 步已经拒绝写入）。

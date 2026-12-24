@@ -9,7 +9,7 @@ namespace U8Co
     {
         static readonly string[] HeadFixed = new string[]
         {
-            "id", "", "editprop", "A", "ibilltype", "0", "bnegative", "0", "idiscounttaxtype", "0", "ivtid", "8169",
+            "id", "", "editprop", "A", "ibilltype", "0", "bnegative", "0", "idiscounttaxtype", "0",
             "iverifystateex", "0", "iswfcontrolled", "0"
         };
 
@@ -35,6 +35,7 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
+                Put(dom, row, schema, "ivtid", MetaFieldsVt.Stamp(job.Ctx.Conn, "arrival"));
                 Put(dom, row, schema, "ddate", job.Date);
                 Put(dom, row, schema, "cvencode", CoRows.Col(po, "cVenCode"));
                 Copy(dom, row, schema, "cdepcode", job.Dept);

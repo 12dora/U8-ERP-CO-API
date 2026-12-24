@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from co.e2e import subjects
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.arap_edit_more import (
     _check,
     _run_guarded,
@@ -28,7 +30,6 @@ from co.e2e.casespec.arap_edit_more_sql import (
     set_acc_opt_sql,
     set_detail_dept_sql,
 )
-from co.e2e.casespec.arap_proc_sql import _HOME
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.flip_util import Undo, ok, refused, row, rowcount
 from co.e2e.casespec.model import CaseSpec, Step
@@ -72,11 +73,12 @@ def _ap_masters_sql(year: int) -> str:
         "ORDER BY cPersonCode),N'') + N'|' + "
         "ISNULL((SELECT TOP 1 cSSCode FROM SettleStyle ORDER BY cSSCode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND (ISNULL(bbank,0)=1 OR ISNULL(bcash,0)=1) "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') + N'|' + "
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') + N'|' + "
         f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND ISNULL(bsup,0)=1 "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} ORDER BY ccode),N'') + N'|' + "
-        f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND (ccode LIKE N'6%' OR ccode LIKE N'5%') "
-        f"AND ISNULL(cexch_name,N'') IN (N'',{_HOME}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 ORDER BY ccode),N'') AS v;\n"
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} ORDER BY ccode),N'') + N'|' + "
+        f"ISNULL((SELECT TOP 1 ccode FROM code WHERE iyear={y} AND bend=1 AND {subjects.EXPENSE_OR_COST.filter('code')} "
+        f"AND ISNULL(cexch_name,N'') IN (N'',{HOME_SQL}) {plain} AND ISNULL(bcus,0)=0 AND ISNULL(bsup,0)=0 "
+        f"ORDER BY {subjects.EXPENSE_OR_COST.order('code')}),N'') AS v;\n"
     )
 
 
@@ -104,7 +106,7 @@ def _pick_multiline_pur_inv_sql(today: str) -> str:
         "FROM o INNER JOIN PurBillVouch h ON h.cPBVBillType=o.t AND h.cPBVCode=o.c "
         "INNER JOIN Ap_Detail d1 ON d1.Auto_ID=o.a1 INNER JOIN Ap_Detail d2 ON d2.Auto_ID=o.a2 "
         "WHERE LTRIM(RTRIM(ISNULL(h.cPBVVerifier,N'')))<>N'' AND ISNULL(h.IsWfControlled,0)=0 AND ISNULL(h.iNetLock,0)=0 "
-        f"AND ISNULL(h.cexch_name,N'') IN (N'',{_HOME}) AND ISNULL(h.cExchRate,1)=1 "
+        f"AND ISNULL(h.cexch_name,N'') IN (N'',{HOME_SQL}) AND ISNULL(h.cExchRate,1)=1 "
         f"AND h.dPBVDate<=CAST(CONVERT(date, N'{day}', 23) AS datetime) ORDER BY h.PBVID DESC;\n"
     )
 
@@ -132,7 +134,7 @@ def _pick_uniform_pur_inv_sql(today: str) -> str:
         "SELECT TOP 1 N'ROW:' + CONVERT(varchar(20), h.PBVID) + N'|' + RTRIM(o.dw) + N'|' + o.dmax + N'|' + o.pmax AS v "
         "FROM o INNER JOIN PurBillVouch h ON h.cPBVBillType=o.t AND h.cPBVCode=o.c "
         "WHERE LTRIM(RTRIM(ISNULL(h.cPBVVerifier,N'')))<>N'' AND ISNULL(h.IsWfControlled,0)=0 AND ISNULL(h.iNetLock,0)=0 "
-        f"AND ISNULL(h.cexch_name,N'') IN (N'',{_HOME}) AND ISNULL(h.cExchRate,1)=1 "
+        f"AND ISNULL(h.cexch_name,N'') IN (N'',{HOME_SQL}) AND ISNULL(h.cExchRate,1)=1 "
         f"AND h.dPBVDate<=CAST(CONVERT(date, N'{day}', 23) AS datetime) "
         "ORDER BY CASE WHEN o.dmax<>N'' AND o.pmax<>N'' THEN 0 WHEN o.dmax<>N'' THEN 1 ELSE 2 END, h.PBVID DESC;\n"
     )

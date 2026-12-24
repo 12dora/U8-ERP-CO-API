@@ -21,7 +21,7 @@ namespace U8Co
             + " case when isnull(cSCloser,'')='' then '0' else '1' end as closed from DispatchLists with (updlock) where DLID=?";
         // 按来源行聚合（同基线）；wrong 为该来源行上数量为正的出库明细条数（红字方向相反，见 MadeOf）。
         const string MadeSql = "select convert(varchar(20), iDLsID) as line, convert(varchar(40), sum(isnull(iQuantity,0))) as qty,"
-            + " sum(case when isnull(iQuantity,0) > 0.000001 then 1 else 0 end) as wrong"
+            + " sum(case when round(isnull(iQuantity,0), 6) > 0 then 1 else 0 end) as wrong"
             + " from rdrecords32 where ID=? group by iDLsID";
         // 回读按来源行聚合的行数上限；超过时结果可能被截断，不能据此结算。
         const int MadeCap = 5000;
@@ -252,7 +252,7 @@ namespace U8Co
         static Dictionary<int, decimal[]> OpenLines(object conn, int dlid, int sign, bool lockRows)
         {
             string sql = lockRows ? OpenLinesLockSql : OpenLinesSql;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { dlid }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { dlid });
             Dictionary<int, decimal[]> map = new Dictionary<int, decimal[]>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {

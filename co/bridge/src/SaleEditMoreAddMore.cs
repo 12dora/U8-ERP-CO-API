@@ -50,8 +50,8 @@ namespace U8Co
         static HashSet<int> OwnSourcesOf(object conn, SaleEditPlan plan)
         {
             HashSet<int> set = new HashSet<int>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, plan.Invoice ? InvOwnSourcesSql : RetOwnSourcesSql,
-                new object[] { plan.Id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, plan.Invoice ? InvOwnSourcesSql : RetOwnSourcesSql,
+                new object[] { plan.Id });
             for (int i = 0; i < rows.Count; i++)
             {
                 int id = CoRows.AsId(CoRows.Col(rows[i], "dlid"));

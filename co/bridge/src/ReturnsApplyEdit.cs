@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // K12 退货申请单修改、删除（VT 34）。都只收未审核、未关闭、没有下游退货单的单据（ReturnsApply.RequireEditable）。
+    // 退货申请单修改、删除（VT 34）。都只收未审核、未关闭、没有下游退货单的单据（ReturnsApply.RequireEditable）。
     // 修改：GetVoucherData 读入，表头 editprop=M，改到的行 editprop=M（数量按绝对值：请求正数、桥写负数，金额同比例缩放后
     // 单行 BodyCheck），调用前重查原发货行可退数量，Save(头, 体, (short)1, "")，之后核对行数与行数量。只改已有行。
     // 删除：每行 editprop=D，Delete(头, 体)，之后新连接上确认表头已不在。保存、删除都由 U8 自行提交（ReturnsApplyTran）。
@@ -73,7 +73,7 @@ namespace U8Co
         static List<EditLine> Plan(object conn, int id, object[] lines)
         {
             Dictionary<int, Dictionary<string, object>> have = new Dictionary<int, Dictionary<string, object>>();
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql, new object[] { id }, 1000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 have[CoRows.AsId(CoRows.Col(rows[i], "AutoID"))] = rows[i];

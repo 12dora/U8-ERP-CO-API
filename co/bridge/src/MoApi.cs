@@ -45,7 +45,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "action 只能是 verify 或 unverify");
             }
-            List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, RowsSql, new object[] { id }, 500);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(ctx.Conn, RowsSql, new object[] { id });
             if (rows.Count == 0)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -264,7 +264,7 @@ namespace U8Co
             try
             {
                 conn = ctx.OpenFresh();
-                return Rows.Query(conn, RowsSql, new object[] { id }, 500);
+                return LineCap.QueryLines(conn, RowsSql, new object[] { id });
             }
             catch (Exception ex)
             {

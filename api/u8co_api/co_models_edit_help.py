@@ -10,7 +10,7 @@ UPDATE_TYPE_HELP = (
 )
 UPDATE_HEAD_HELP = (
     "要改的表头，只改列出的字段。值为字符串、数字或布尔，不能填主键、单号、审核人；"
-    "检验单的 items 是检验项目列表；扩展自定义项 chdefineN、改单号（销售出库单 ccode、发货单 cdlcode）见接口页"
+    "检验单的 items 是检验项目列表；扩展自定义项 chdefineN、改单号（销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode）见接口页"
 )
 UPDATE_LINES_HELP = (
     f"明细变更，0 到 {VOUCHER_LINES_MAX} 行。op 为 add、update 或 delete；add 不带 line_id，update、delete 要有不重复的 line_id。"

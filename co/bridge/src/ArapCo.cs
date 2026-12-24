@@ -92,6 +92,8 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "缺少单据日期");
             }
+            string history = ArapPreviewCode.Give(ctx, spec, input);
+            string stored = null;
             ArapRefs.Check(ctx.Conn, spec, input);
             ArapLineFx.ForCreate(ctx.Conn, spec, input);
             ArapBo bo = null;
@@ -114,10 +116,14 @@ namespace U8Co
                     }
                     return saved;
                 });
-                return Created(ctx, kind, spec, doms[0]);
+                stored = "";
+                ApiResult made = Created(ctx, kind, spec, doms[0]);
+                stored = CoRows.Col(made.Body, "code");
+                return made;
             }
             finally
             {
+                ArapPreviewCode.Settle(ctx, input, history, stored);
                 ComUtil.Final(doms[1]);
                 ComUtil.Final(doms[0]);
                 Close(bo);

@@ -60,7 +60,7 @@ namespace U8Co
             {
                 input["head"] = heads[0];
             }
-            input["lines"] = Rows.FromDom(doms[1], 200);
+            input["lines"] = Rows.FromDom(doms[1], LineCap.Max);
             DryRun.Set("input", input);
         }
 

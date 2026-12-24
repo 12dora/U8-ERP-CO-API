@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from co.e2e.account_values import other_tax_rate, rate_text, tax_rate, taxed
 from co.e2e.casespec import pu_settle_manual_sql as sm_sql
 from co.e2e.casespec import purchase_sourced_edit_sql as q
 from co.e2e.casespec.env import Env
@@ -54,11 +55,25 @@ def _want_qty(run: _Run, sql: str, want: str, what: str) -> None:
     _expect(got == want, f"{what} 应为 {want}，实际 {got}")
 
 
+def _gross(run: _Run, net: int) -> float:
+    return float(taxed(run.env.bag, net))
+
+
+def _arr_want(run: _Run, net: int, qty: int) -> str:
+    """到货类单据行的期望回读：含税单价|无税单价|税率|数量。"""
+    return f"{taxed(run.env.bag, net)}|{net}.00|{rate_text(run.env.bag)}|{qty}.00"
+
+
+def _in_want(run: _Run, net: int, qty: int) -> str:
+    """入库单、发票行的期望回读：无税单价|含税单价|税率|数量。"""
+    return f"{net}.00|{taxed(run.env.bag, net)}|{rate_text(run.env.bag)}|{qty}.00"
+
+
 def _po_two(run: _Run, seed: _TwoSeed, qty: int) -> tuple[int, int, int]:
     head = {"cvencode": seed.ven, "cdepcode": seed.dep, "cptcode": seed.ptype, "dpodate": run.env.today, "cmemo": "PU-SRC-PO"}
     lines = [
-        {"cinvcode": seed.inv1, "iquantity": qty, "iunitprice": 10, "ipertaxrate": 13},
-        {"cinvcode": seed.inv2, "iquantity": qty, "iunitprice": 10, "ipertaxrate": 13},
+        {"cinvcode": seed.inv1, "iquantity": qty, "iunitprice": 10, "ipertaxrate": tax_rate(run.env.bag)},
+        {"cinvcode": seed.inv2, "iquantity": qty, "iunitprice": 10, "ipertaxrate": tax_rate(run.env.bag)},
     ]
     po = _made_verified(run, _CREATE, {"type": "purchase_order", "head": head, "lines": lines}, "新建两行采购订单")
     parts = run.pick(q.po_two_lines_sql(po), 2)
@@ -83,47 +98,48 @@ def _gen_price_body(run: _Run) -> tuple[str, str]:
     po, l1, l2 = _po_two(run, seed, 5)
     # 冲突单价 400
     _refuse(run, _GEN, {"type": "arrival", "id": po, "head": {"cWhCode": seed.wh},
-                        "lines": [{"source_line_id": l1, "quantity": 2, "ioricost": 10, "ioritaxcost": 11.3}]},
+                        "lines": [{"source_line_id": l1, "quantity": 2, "ioricost": 10, "ioritaxcost": _gross(run, 10)}]},
             400, "到货单生单同时给含税和无税单价")
-    # 1. 到货单 ← 采购订单（覆盖含税单价 16.95，税率 13 → 无税 15）
+    # 1. 到货单 ← 采购订单（覆盖含税单价，按账套缺省税率折回无税 15）
     arr = _made_verified(run, _GEN, {"type": "arrival", "id": po, "head": {"cWhCode": seed.wh, "dDate": run.env.today},
-                                     "lines": [{"source_line_id": l1, "quantity": 2, "ioritaxcost": 16.95, "itaxrate": 13}]},
+                                     "lines": [{"source_line_id": l1, "quantity": 2, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)}]},
                          "到货单生单改价")
-    _want_cell(run, q.arr_line_price_sql(arr), "16.95|15.00|13|2.00", "到货单覆盖价格")
+    _want_cell(run, q.arr_line_price_sql(arr), _arr_want(run, 15, 2), "到货单覆盖价格")
     arr_line = _line_id(run.cell(sm_sql.arrival_line_sql(arr)), "到货单行")
-    # 2. 采购入库 ← 到货单（覆盖无税单价 iunitcost=20，税率 13 → 含税 22.60）
+    # 2. 采购入库 ← 到货单（覆盖无税单价 iunitcost=20，含税单价按缺省税率算）
     pin_arr = run.made(_GEN, {"type": "purchase_in", "id": arr, "source_type": "arrival",
                               "head": {"cWhCode": seed.wh, "dDate": run.env.today},
-                              "lines": [{"source_line_id": arr_line, "quantity": 2, "iunitcost": 20, "itaxrate": 13}]},
+                              "lines": [{"source_line_id": arr_line, "quantity": 2, "iunitcost": 20, "itaxrate": tax_rate(run.env.bag)}]},
                        "采购入库参照到货单改价")
     run.drop("purchase_in", pin_arr)
-    _want_cell(run, q.rd01_line_price_sql(pin_arr), "20.00|22.60|13|2.00", "到货入库覆盖价格")
+    _want_cell(run, q.rd01_line_price_sql(pin_arr), _in_want(run, 20, 2), "到货入库覆盖价格")
     run.settle(1)  # 删掉到货入库，腾空退货/后续
     # 3. 采购入库 ← 采购订单（用另建的 PO2，避免与到货单同订单冲突）
     po2, p2l1, _p2l2 = _po_two(run, seed, 5)
     pin_po = _made_verified(run, _GEN, {"type": "purchase_in", "id": po2, "source_type": "purchase_order",
                                         "head": {"cWhCode": seed.wh, "dDate": run.env.today},
-                                        "lines": [{"source_line_id": p2l1, "quantity": 2, "ioritaxcost": 18.08, "itaxrate": 13}]},
+                                        "lines": [{"source_line_id": p2l1, "quantity": 2, "ioritaxcost": _gross(run, 16), "itaxrate": tax_rate(run.env.bag)}]},
                             "采购入库参照订单改价")
-    _want_cell(run, q.rd01_line_price_sql(pin_po), "16.00|18.08|13|2.00", "订单入库覆盖价格")
+    _want_cell(run, q.rd01_line_price_sql(pin_po), _in_want(run, 16, 2), "订单入库覆盖价格")
     rd_line = _line_id(run.cell(sm_sql.rd_line_sql(pin_po)), "入库行")
     # 4. 采购发票 ← 采购入库（专票 01 改无税单价 25；普票 02 给税率 13 拒绝 400；普票 02 ioricost 生单+修改生效）
     _refuse(run, _GEN, {"type": "purchase_invoice", "id": pin_po,
                         "head": {"cPBVCode": _inv_code("PVP"), "cPBVBillType": "02", "dPBVDate": run.env.today},
-                        "lines": [{"source_line_id": rd_line, "quantity": 1, "ioricost": 25, "itaxrate": 13}]},
+                        "lines": [{"source_line_id": rd_line, "quantity": 1, "ioricost": 25,
+                                   "itaxrate": tax_rate(run.env.bag) or other_tax_rate(run.env.bag)}]},
             400, "普通采购发票税率非 0")
     inv = run.made(_GEN, {"type": "purchase_invoice", "id": pin_po,
                           "head": {"cPBVCode": _inv_code("PVS"), "cPBVBillType": "01", "dPBVDate": run.env.today},
-                          "lines": [{"source_line_id": rd_line, "quantity": 1, "ioricost": 25, "itaxrate": 13}]},
+                          "lines": [{"source_line_id": rd_line, "quantity": 1, "ioricost": 25, "itaxrate": tax_rate(run.env.bag)}]},
                    "专票生单改价")
     run.drop("purchase_invoice", inv)
-    _want_cell(run, q.inv_line_price_sql(inv), "25.00|28.25|13|1.00", "专票覆盖价格")
+    _want_cell(run, q.inv_line_price_sql(inv), _in_want(run, 25, 1), "专票覆盖价格")
     _plain_inv_override(run, pin_po, rd_line, p2l1)
     # 5. 单价互斥：iunitcost + iprice → 400
     _refuse(run, _CREATE, {"type": "purchase_in",
                            "head": {"red": True, "cwhcode": seed.wh, "cvencode": seed.ven, "cdepcode": seed.dep,
                                     "cptcode": seed.ptype, "ddate": run.env.today},
-                           "lines": [{"cinvcode": seed.inv1, "iquantity": 1, "iunitcost": 10, "iprice": 10, "itaxrate": 13}]},
+                           "lines": [{"cinvcode": seed.inv1, "iquantity": 1, "iunitcost": 10, "iprice": 10, "itaxrate": tax_rate(run.env.bag)}]},
             400, "采购入库同时给 iunitcost 与 iprice")
     return "PASS", f"生单改价通过：到货 {arr}、入库 {pin_arr}/{pin_po}、专票 {inv}、普票 02 生单/改价均生效"
 
@@ -158,16 +174,16 @@ def _edit_arrival(run: _Run, seed: _TwoSeed) -> None:
     al1 = _line_id(run.cell(sm_sql.arrival_line_sql(arr)), "到货行")
     # 预演改价加量不落库
     run.ok(_UPD, {"type": "arrival", "id": arr, "dry_run": True,
-                  "lines": [{"op": "update", "line_id": al1, "iquantity": 4, "ioritaxcost": 16.95}]}, "到货单预演改价加量")
+                  "lines": [{"op": "update", "line_id": al1, "iquantity": 4, "ioritaxcost": _gross(run, 15)}]}, "到货单预演改价加量")
     _want_qty(run, q.po_arr_qty_sql(l1), "2", "预演后订单累计到货")
     # 真实修改：加量 2→4、改含税单价 16.95、新增来源行 l2 数量 3
     run.ok(_UPD, {"type": "arrival", "id": arr, "lines": [
-        {"op": "update", "line_id": al1, "iquantity": 4, "ioritaxcost": 16.95, "itaxrate": 13},
-        {"op": "add", "source_line_id": l2, "iquantity": 3, "ioricost": 12, "itaxrate": 13},
+        {"op": "update", "line_id": al1, "iquantity": 4, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": l2, "iquantity": 3, "ioricost": 12, "itaxrate": tax_rate(run.env.bag)},
     ]}, "到货单改价加量并新增行")
-    _want_cell(run, q.arr_line_price_sql(arr), "16.95|15.00|13|4.00", "到货单修改后价格与数量")
-    _want_cell(run, q.po_arr_all_sql(l1), "4.00|4.00|67.80", "到货单修改后订单行1 iArrQTY/fPoArrQuantity/iArrMoney")
-    _want_cell(run, q.po_arr_all_sql(l2), "3.00|3.00|40.68", "到货单新增行后订单行2 iArrQTY/fPoArrQuantity/iArrMoney")
+    _want_cell(run, q.arr_line_price_sql(arr), _arr_want(run, 15, 4), "到货单修改后价格与数量")
+    _want_cell(run, q.po_arr_all_sql(l1), f"4.00|4.00|{4 * taxed(run.env.bag, 15)}", "到货单修改后订单行1 iArrQTY/fPoArrQuantity/iArrMoney")
+    _want_cell(run, q.po_arr_all_sql(l2), f"3.00|3.00|{3 * taxed(run.env.bag, 12)}", "到货单新增行后订单行2 iArrQTY/fPoArrQuantity/iArrMoney")
     # 超来源剩余 409（到货单修改由桥 PuPoCap 拦截）
     _refuse(run, _UPD, {"type": "arrival", "id": arr, "lines": [{"op": "update", "line_id": al1, "iquantity": 6}]},
             409, "到货单超订单剩余加量")
@@ -197,8 +213,8 @@ def _edit_return_and_invoice(run: _Run, seed: _TwoSeed) -> None:
                   "lines": [{"op": "update", "line_id": rd_a1, "iquantity": 4}]}, "到货入库预演加量")
     _want_qty(run, q.arr_valid_in_sql(al1), "2", "到货入库预演后 fValidInQuan 不变")
     run.ok(_UPD, {"type": "purchase_in", "id": pin_a, "lines": [
-        {"op": "update", "line_id": rd_a1, "iquantity": 4, "ioritaxcost": 16.95, "itaxrate": 13},
-        {"op": "add", "source_line_id": al2, "iquantity": 3, "iunitcost": 12, "itaxrate": 13},
+        {"op": "update", "line_id": rd_a1, "iquantity": 4, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": al2, "iquantity": 3, "iunitcost": 12, "itaxrate": tax_rate(run.env.bag)},
     ]}, "到货入库改价加量新增行")
     _want_qty(run, q.arr_valid_in_sql(al1), "4", "到货入库修改后行1 fValidInQuan")
     _want_qty(run, q.arr_valid_in_sql(al2), "3", "到货入库新增行后行2 fValidInQuan")
@@ -246,8 +262,8 @@ def _edit_ret_branch(run: _Run, seed: _TwoSeed, arr: int, lines: tuple[int, int]
                   "lines": [{"op": "update", "line_id": ret_l1, "iquantity": 2}]}, "退货单预演加量")
     _want_qty(run, q.arr_ret_qty_sql(al1), "1", "退货预演后 fRetQuantity 不变")
     run.ok(_UPD, {"type": "purchase_return", "id": ret, "lines": [
-        {"op": "update", "line_id": ret_l1, "iquantity": 2, "ioritaxcost": 16.95, "itaxrate": 13},
-        {"op": "add", "source_line_id": al2, "iquantity": 2, "ioricost": 12, "itaxrate": 13},
+        {"op": "update", "line_id": ret_l1, "iquantity": 2, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": al2, "iquantity": 2, "ioricost": 12, "itaxrate": tax_rate(run.env.bag)},
     ]}, "退货单改价加量新增行")
     _want_qty(run, q.arr_ret_qty_sql(al1), "2", "退货修改后行1 fRetQuantity")
     _want_qty(run, q.arr_ret_qty_sql(al2), "2", "退货新增行后行2 fRetQuantity")
@@ -270,10 +286,10 @@ def _edit_inv_branch(run: _Run, pin_a: int, rlines: tuple[int, int], plines: tup
                   "lines": [{"op": "update", "line_id": inv_l1, "ipbvquantity": 3}]}, "采购发票预演加量")
     _want_qty(run, q.rd01_billed_sql(rl1), "1", "发票预演后 iSumBillQuantity 不变")
     run.ok(_UPD, {"type": "purchase_invoice", "id": inv, "lines": [
-        {"op": "update", "line_id": inv_l1, "ipbvquantity": 3, "ioricost": 20, "itaxrate": 13},
-        {"op": "add", "source_line_id": rl2, "ipbvquantity": 2, "ioritaxcost": 16.95, "itaxrate": 13},
+        {"op": "update", "line_id": inv_l1, "ipbvquantity": 3, "ioricost": 20, "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": rl2, "ipbvquantity": 2, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)},
     ]}, "采购发票改价加量新增行")
-    _want_cell(run, q.inv_line_price_sql(inv), "20.00|22.60|13|3.00", "采购发票修改后价格与数量")
+    _want_cell(run, q.inv_line_price_sql(inv), _in_want(run, 20, 3), "采购发票修改后价格与数量")
     _want_qty(run, q.rd01_billed_sql(rl1), "3", "发票修改后入库行1累计开票")
     _want_qty(run, q.rd01_billed_sql(rl2), "2", "发票新增行后入库行2累计开票")
     _want_qty(run, q.po_inv_qty_sql(l1), "3", "发票修改后订单行1 iInvQTY")
@@ -298,10 +314,10 @@ def _edit_pin_po(run: _Run, seed: _TwoSeed) -> None:
                   "lines": [{"op": "update", "line_id": rl1, "iquantity": 4}]}, "订单入库预演加量")
     _want_qty(run, q.po_recv_qty_sql(l1), "2", "订单入库预演后 iReceivedQTY 不变")
     run.ok(_UPD, {"type": "purchase_in", "id": pin, "lines": [
-        {"op": "update", "line_id": rl1, "iquantity": 4, "ioricost": 20, "itaxrate": 13},
-        {"op": "add", "source_line_id": l2, "iquantity": 3, "ioritaxcost": 16.95, "itaxrate": 13},
+        {"op": "update", "line_id": rl1, "iquantity": 4, "ioricost": 20, "itaxrate": tax_rate(run.env.bag)},
+        {"op": "add", "source_line_id": l2, "iquantity": 3, "ioritaxcost": _gross(run, 15), "itaxrate": tax_rate(run.env.bag)},
     ]}, "订单入库改价加量新增行")
-    _want_cell(run, q.rd01_line_price_sql(pin), "20.00|22.60|13|4.00", "订单入库修改后价格与数量")
+    _want_cell(run, q.rd01_line_price_sql(pin), _in_want(run, 20, 4), "订单入库修改后价格与数量")
     _want_qty(run, q.po_recv_qty_sql(l1), "4", "订单入库修改后行1累计入库")
     _want_qty(run, q.po_recv_qty_sql(l2), "3", "订单入库新增行后行2累计入库")
     _refuse(run, _UPD, {"type": "purchase_in", "id": pin, "lines": [{"op": "update", "line_id": rl1, "iquantity": 6}]},

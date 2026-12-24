@@ -5,23 +5,29 @@
 未分配利润行含本年利润、利润分配和全部损益科目（前缀 "6"），期末尚未结转的本年损益也在其中，结转前报表照样平衡。
 现场的明细科目对照只写在现场的配置文件里，不进代码库。文件有任何问题进程都起不来（同 U8CO_MGMT_LINES_FILE）。
 
-文件格式：{"version": 1, "lines": [...]}，不认识的键一律无效，文件整体替换内置定义。
+文件格式：{"version": 1, "lines": [...], "first_level": 4, "unclassified": {...}}，后两项可省略，不认识的键一律无效，
+文件整体替换内置定义。first_level 见 co_mgmt_lines。
 - lines[]：{"id", "name", "group", "codes": {"*": ["1122"], "801": ["112201"]}, "sign": "debit" | "credit"}。
   group 是 current_asset、noncurrent_asset、current_liability、noncurrent_liability、equity 之一；
   资产类 sign 为 debit（借减贷），负债和所有者权益类为 credit（贷减借）。
   codes 的键是 "*"（缺省）或账套号；账套有自己的列表时整个替换缺省列表。科目按前缀匹配，同一账套里不同行的前缀不能重叠。
-必须有的行（比率按 id 取数）见 REQUIRED；合计行（current_assets 等）按 group 算，不在文件里。
+必须有的行（比率按 id 取数）见 REQUIRED，公司没有这类科目时前缀列表写 []。
+合计行（current_assets 等）按 group 算，不在文件里。
 
-行定义之外、有余额的科目按科目编码首位归入未归类行（UNCLASSIFIED，见 unclassified_for），报表照样平衡；
+行定义之外、有余额的科目按科目编码首位归入未归类行（UNCLASSIFIED，见 BsLines.unclassified_for），报表照样平衡；
 这几个 id 也保留，文件里不能用。
+- unclassified：科目编码首位（一位数字）→ asset、liability、equity 或 common（按余额方向归资产或负债）。
+  缺省为新会计准则科目表（DEFAULT_UNCLASSIFIED），写了就整个替换；没列出的首位不归类。
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from u8co_api.co_mgmt_lines import FIRST_LEVEL_DEFAULT, first_level_of, has_sub_level_codes
 
 DEBIT = "debit"
 CREDIT = "credit"
@@ -51,6 +57,11 @@ REQUIRED = {
     "advances_from_customers": CURRENT_LIABILITY,
     "retained": EQUITY,
 }
+# 未归类科目的类别；common 是共同类，按余额方向归资产或负债。
+COMMON = "common"
+UNCLASSIFIED_KINDS = ("asset", "liability", "equity", COMMON)
+# 科目编码首位 → 类别（新会计准则科目表的结构）。
+DEFAULT_UNCLASSIFIED = {"1": "asset", "2": "liability", "3": COMMON, "4": "equity", "5": "asset"}
 # 合计行：id → （名称, 加总的类或合计）。按顺序算。
 TOTALS = (
     ("current_assets", "流动资产合计", (CURRENT_ASSET,)),
@@ -70,9 +81,10 @@ _ID = re.compile(r"^[a-z][a-z0-9_]{0,39}\Z")
 _ACC = re.compile(r"^[0-9]{3}\Z")
 _SUBJECT = re.compile(r"^[0-9]{1,20}\Z")
 _NAME = re.compile(r"^[^\x00-\x1f\x7f]{1,40}\Z")
-_TOP_KEYS = frozenset(("version", "lines"))
+_TOP_REQUIRED = frozenset(("version", "lines"))
+_TOP_KEYS = _TOP_REQUIRED | {"first_level", "unclassified"}
+_HEAD = re.compile(r"^[0-9]\Z")
 _LINE_KEYS = frozenset(("id", "name", "group", "codes", "sign"))
-_FIRST_LEVEL = 4
 
 
 @dataclass(frozen=True, eq=False)
@@ -93,10 +105,12 @@ class BsLines:
     lines: tuple[BsLine, ...]
     # default 内置通用定义，file 现场配置文件。
     source: str = "default"
+    first_level: int = FIRST_LEVEL_DEFAULT
+    unclassified: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_UNCLASSIFIED))
 
     def needs_leaf(self, acc: str) -> bool:
         """该账套有超过一级科目长度的前缀时按末级科目取数，否则只取一级科目。"""
-        return any(len(code) > _FIRST_LEVEL for line in self.lines for code in line.codes_for(acc))
+        return has_sub_level_codes(self.lines, acc, self.first_level)
 
     def line_for(self, acc: str, code: str) -> BsLine | None:
         for line in self.lines:
@@ -104,26 +118,22 @@ class BsLines:
                 return line
         return None
 
+    def unclassified_for(self, code: str, opening: Any, closing: Any) -> BsLine | None:
+        """行定义之外的科目归入哪个未归类行（按科目编码首位，见 unclassified）。common 看自己的期末余额（借减贷，
+        期末为 0 或被遮蔽时看期初）：借方归资产、贷方归负债，期初跟期末同一行。没有类别的首位返回 None
+        （只列在 unmapped，差额见 difference）。资产归非流动、负债归流动，偿债比率从严。"""
+        kind = self.unclassified.get(code[:1], "")
+        if kind != COMMON:
+            return _KIND_LINES.get(kind)
+        basis = closing if closing else opening
+        return UNCLASSIFIED_LIABILITIES if basis is not None and basis < 0 else UNCLASSIFIED_ASSETS
+
 
 UNCLASSIFIED_ASSETS = BsLine("unclassified_assets", "其他资产（未归类）", NONCURRENT_ASSET, {}, DEBIT)
 UNCLASSIFIED_LIABILITIES = BsLine("unclassified_liabilities", "其他负债（未归类）", CURRENT_LIABILITY, {}, CREDIT)
 UNCLASSIFIED_EQUITY = BsLine("unclassified_equity", "其他权益（未归类）", EQUITY, {}, CREDIT)
 UNCLASSIFIED = (UNCLASSIFIED_ASSETS, UNCLASSIFIED_LIABILITIES, UNCLASSIFIED_EQUITY)
-_BY_HEAD = {"1": UNCLASSIFIED_ASSETS, "5": UNCLASSIFIED_ASSETS, "2": UNCLASSIFIED_LIABILITIES, "4": UNCLASSIFIED_EQUITY}
-_COMMON_HEAD = "3"
-
-
-def unclassified_for(code: str, opening: Any, closing: Any) -> BsLine | None:
-    """行定义之外的科目归入哪个未归类行（按科目编码首位，新会计准则科目表的结构）：1、5 资产，2 负债，4 权益；
-    3（共同类）看自己的期末余额（借减贷，期末为 0 或被遮蔽时看期初）：借方归资产、贷方归负债，期初跟期末同一行。
-    其他首位返回 None（只列在 unmapped，差额见 difference）。资产归非流动、负债归流动，偿债比率从严。"""
-    head = code[:1]
-    if head in _BY_HEAD:
-        return _BY_HEAD[head]
-    if head != _COMMON_HEAD:
-        return None
-    basis = closing if closing else opening
-    return UNCLASSIFIED_LIABILITIES if basis is not None and basis < 0 else UNCLASSIFIED_ASSETS
+_KIND_LINES = {"asset": UNCLASSIFIED_ASSETS, "liability": UNCLASSIFIED_LIABILITIES, "equity": UNCLASSIFIED_EQUITY}
 
 
 def _line(line_id: str, name: str, group: str, codes: tuple[str, ...]) -> BsLine:
@@ -206,7 +216,7 @@ def _json(path: str) -> Any:
 
 def parse_bs_lines(data: object) -> BsLines:
     """校验已解析的 JSON（load_bs_lines 和测试共用）。"""
-    top = _keys("顶层", data, _TOP_KEYS)
+    top = _keys("顶层", data, _TOP_REQUIRED, _TOP_KEYS)
     if top["version"] != 1 or isinstance(top["version"], bool):
         raise _fail("version 只能是 1")
     raw = top["lines"]
@@ -223,16 +233,30 @@ def parse_bs_lines(data: object) -> BsLines:
         if found.group != group:
             raise _fail(f"lines 里 {line_id} 的 group 必须是 {group}")
     _no_overlap(lines)
-    return BsLines(lines, "file")
+    return BsLines(lines, "file", first_level_of(top, _fail), _unclassified(top))
 
 
-def _keys(where: str, raw: object, keys: frozenset[str]) -> dict:
+def _unclassified(top: dict) -> dict[str, str]:
+    if "unclassified" not in top:
+        return dict(DEFAULT_UNCLASSIFIED)
+    raw = top["unclassified"]
+    if not isinstance(raw, dict):
+        raise _fail("unclassified 必须是对象（科目编码首位 → 类别）")
+    for head, kind in raw.items():
+        if _HEAD.fullmatch(head) is None:
+            raise _fail(f"unclassified 的键只能是一位数字: {head!r}")
+        if not isinstance(kind, str) or kind not in UNCLASSIFIED_KINDS:
+            raise _fail(f"unclassified.{head} 只能是 {'、'.join(UNCLASSIFIED_KINDS)} 之一")
+    return dict(raw)
+
+
+def _keys(where: str, raw: object, required: frozenset[str], allowed: frozenset[str]) -> dict:
     if not isinstance(raw, dict):
         raise _fail(f"{where} 必须是对象")
-    unknown = sorted(set(raw) - keys)
+    unknown = sorted(set(raw) - allowed)
     if unknown:
         raise _fail(f"{where} 有不认识的键: {', '.join(unknown)}")
-    absent = sorted(keys - set(raw))
+    absent = sorted(required - set(raw))
     if absent:
         raise _fail(f"{where} 缺少: {', '.join(absent)}")
     return raw
@@ -245,7 +269,7 @@ def _text(where: str, raw: object, pattern: re.Pattern[str], what: str) -> str:
 
 
 def _parse_line(where: str, raw: object) -> BsLine:
-    data = _keys(where, raw, _LINE_KEYS)
+    data = _keys(where, raw, _LINE_KEYS, _LINE_KEYS)
     line_id = _text(f"{where}.id", data["id"], _ID, "必须是小写字母开头的 1 到 40 个小写字母、数字或下划线")
     if line_id in _RESERVED:
         raise _fail(f"{where}.id {line_id} 是合计行或未归类行的 id，不能用作行 id")
@@ -255,18 +279,19 @@ def _parse_line(where: str, raw: object) -> BsLine:
         raise _fail(f"{where}.group 只能是 {'、'.join(GROUP_SIGN)} 之一")
     if data["sign"] != GROUP_SIGN[group]:
         raise _fail(f"{where}.sign 与 group 不符：{group} 只能是 {GROUP_SIGN[group]}")
-    return BsLine(line_id, name, group, _codes(f"{where}.codes", data["codes"]), data["sign"])
+    codes = _codes(f"{where}.codes", data["codes"], may_be_empty=line_id in REQUIRED)
+    return BsLine(line_id, name, group, codes, data["sign"])
 
 
-def _codes(where: str, raw: object) -> dict[str, tuple[str, ...]]:
+def _codes(where: str, raw: object, *, may_be_empty: bool) -> dict[str, tuple[str, ...]]:
     if not isinstance(raw, dict) or not raw:
         raise _fail(f"{where} 必须是非空对象（\"*\" 或账套号 → 科目前缀列表）")
     found: dict[str, tuple[str, ...]] = {}
     for key, codes in raw.items():
         if key != DEFAULT_KEY and _ACC.fullmatch(key) is None:
             raise _fail(f"{where} 的键只能是 \"*\" 或三位数字的账套号: {key!r}")
-        if not isinstance(codes, list) or not codes:
-            raise _fail(f"{where}.{key} 必须是非空的科目前缀列表")
+        if not isinstance(codes, list) or not (codes or may_be_empty):
+            raise _fail(f"{where}.{key} 必须是{'' if may_be_empty else '非空'}的科目前缀列表")
         items = tuple(_text(f"{where}.{key}", code, _SUBJECT, "里的科目前缀必须是 1 到 20 位数字") for code in codes)
         if len(set(items)) != len(items):
             raise _fail(f"{where}.{key} 有重复的科目前缀")

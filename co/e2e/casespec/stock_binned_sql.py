@@ -7,6 +7,7 @@ sale-out-batch-override 引用）。
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
@@ -64,7 +65,7 @@ def pin_pick_sql() -> str:
 CROSS APPLY (
   SELECT TOP (1) h.cVenCode, h.cDepCode FROM dbo.RdRecord01 AS h
   JOIN dbo.Vendor AS v ON v.cVenCode = h.cVenCode
-  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, N'人民币') IN (N'', N'人民币')
+  WHERE h.cBusType = N'普通采购' AND ISNULL(v.cVenExch_name, {HOME_SQL}) IN (N'', {HOME_SQL})
     AND NOT {_blank("h.cDepCode")}
     AND LTRIM(RTRIM(h.cVenCode)) {_SAFE} AND LTRIM(RTRIM(h.cDepCode)) {_SAFE}
   ORDER BY h.ID DESC

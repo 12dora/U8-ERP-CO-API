@@ -78,7 +78,7 @@ SELECT TOP (1)
   + LTRIM(RTRIM(m.cPersonCode)) + N'|' + d.cInvCode + N'|'
   + ISNULL(CONVERT(varchar(40), d.iInvExchRate), N'') + N'|'
   + ISNULL(CONVERT(varchar(40), d.iTaxUnitPrice), N'1') + N'|'
-  + ISNULL(CONVERT(varchar(40), d.iTaxRate), N'13') + N'|'
+  + ISNULL(CONVERT(varchar(40), d.iTaxRate), N'') + N'|'
   + ISNULL(CONVERT(varchar(10), d.dPreDate, 23), N'') AS v
 FROM dbo.SO_SOMain AS m
 JOIN dbo.SO_SODetails AS d ON d.ID = m.ID

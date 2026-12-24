@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+
 
 def mixed_sale_ref_sql() -> str:
     """挑一张已由 U8 制单的同存货正负混行蓝字销售发票，返回 SBVID|cPZid|cInvCode。"""
@@ -23,7 +25,7 @@ WHERE s.invs = 1 AND s.pos >= 1 AND s.neg >= 1 AND s.net_sum <> 0
   AND ISNULL(h.bReturnFlag, 0) = 0 AND ISNULL(h.bFirst, 0) = 0
   AND ISNULL(h.cChecker, N'') <> N'' AND ISNULL(h.cInvalider, N'') = N''
   AND d.cFlag = N'AR' AND ISNULL(d.cPZid, N'') LIKE N'AR%'
-  AND h.cexch_name = (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE iotherused = -1)
+  AND h.cexch_name = """ + HOME_SQL + """
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cPZid = d.cPZid AND x.cVouchID <> h.cSBVCode)
   AND NOT EXISTS (SELECT 1 FROM dbo.Ar_Detail AS x WHERE x.cVouchType = h.cVouchType AND x.cVouchID = h.cSBVCode AND x.cProcStyle = N'XJ')
 ORDER BY s.lines ASC, h.SBVID DESC;

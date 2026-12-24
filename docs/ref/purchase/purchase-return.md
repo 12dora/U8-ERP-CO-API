@@ -225,7 +225,7 @@ action: close, open
 
 - 表同到货单（`PU_ArrivalVouch` / `PU_ArrivalVouchs`），登录子系统 `PU`，组件 `VoucherCO_PU`。审核、弃审与到货单是同一组方法（`ConfirmArr` / `CancelconfirmArr`），`Init` 用红字参数。
 - 无来源新增：`Init` 用 `bPositive=false`、`sBillType="1"`（同参照到货单生成采购退货单），表头 `ibilltype=1`、`bnegative=1`、不写 `cpocode`，表体不写 `icorid` / `iposid` / `cordercode`。
-- 参照生单：表头 `iBillType=1`、`bNegative=1`、`iVTid=8169`；参照到货单时新行 `iCorId` 是原行 `Autoid`，有订单行时带 `iPOsID`、`cordercode`；参照订单时带 `iPOsID`、`cordercode`。单价取原到货行或订单行。
+- 参照生单：表头 `iBillType=1`、`bNegative=1`、`iVTid` 取卡片 26 的缺省模板（出厂 `8169`）；参照到货单时新行 `iCorId` 是原行 `Autoid`，有订单行时带 `iPOsID`、`cordercode`；参照订单时带 `iPOsID`、`cordercode`。单价取原到货行或订单行。
 - 可退数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读。
 - 生单回写核对：参照到货单时原到货行 `fRetQuantity` 加、订单行 `fPoRetQuantity` 加、`iArrQTY` 减本次数量；参照订单时订单行 `fPoRetQuantity` 加、`iArrQTY` 减。
 - 锁键：与到货单共用编号，两者的生单互相串行（`new:arrival`、`new:purchase_return`）。

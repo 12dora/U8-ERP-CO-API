@@ -5,9 +5,8 @@
 
 from __future__ import annotations
 
-from u8co_mcp.config import MgmtConfig
+from u8co_mcp.config import MAX_ACCOUNTS, MgmtConfig
 
-MAX_LOGINS = 8
 # 期间起点缺省为 1（年初）的工具：资产负债表和比率看期初到期末，不是单月
 START_OF_YEAR = frozenset({"u8_mgmt_bs", "u8_mgmt_ratios"})
 
@@ -23,9 +22,9 @@ def _base_props(mgmt: MgmtConfig) -> dict:
             "type": "array",
             "items": {"type": "string", "enum": accs},
             "minItems": 1,
-            "maxItems": MAX_LOGINS,
+            "maxItems": MAX_ACCOUNTS,
             "description": (
-                f"账套号，可选 {'、'.join(accs)}，一次最多 {MAX_LOGINS} 个、不能重复；"
+                f"账套号，可选 {'、'.join(accs)}，一次最多 {MAX_ACCOUNTS} 个、不能重复；"
                 "缺省为配置的账套中令牌有权限的全部账套"
             ),
         },

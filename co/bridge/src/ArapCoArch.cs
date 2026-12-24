@@ -10,7 +10,7 @@ namespace U8Co
         public static void Check(object conn, ArapSpec spec, ArapInput input)
         {
             RefuseClosed(conn, spec, input.Date);
-            Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", input.Currency, "币种");
+            Currency(conn, input.Currency);
             HashSet<string> curSeen = new HashSet<string>(StringComparer.Ordinal);
             curSeen.Add(input.Currency);
             for (int i = 0; i < input.Lines.Count; i++)
@@ -18,7 +18,7 @@ namespace U8Co
                 string lcur = input.Lines[i].Currency;
                 if (!string.IsNullOrEmpty(lcur) && curSeen.Add(lcur))
                 {
-                    Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", lcur, "币种");
+                    Currency(conn, lcur);
                 }
             }
             string settle = Text(input.Head, "csscode");
@@ -43,6 +43,13 @@ namespace U8Co
                     Item(conn, Text(f, "citem_class"), Text(f, "citemcode"), seen);
                 }
             }
+        }
+
+        // 币种存在，且按乘法折算（CurrencyCalc.RequireMultiply）。期初单据（OpeningsArap）共用。
+        internal static void Currency(object conn, string name)
+        {
+            Need(conn, "select top 1 cexch_name from foreigncurrency where cexch_name=?", name, "币种");
+            CurrencyCalc.RequireMultiply(conn, name);
         }
 
         // 年、月取单据日期（yyyy-MM-dd）。GL_mend 没有该月的行视为未结账。

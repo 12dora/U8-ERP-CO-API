@@ -96,7 +96,7 @@ def _step(name: str):
 
 class MoneyTest(unittest.TestCase):
     def test_live_line(self) -> None:
-        got = steps_docs_base.taxed_amounts(5, 10)
+        got = steps_docs_base.taxed_amounts(5, 10, 13)
         expected = {"iunitprice": 8.85, "imoney": 44.25, "itax": 5.75, "isum": 50.0, "itaxrate": 13}
         for key, value in expected.items():
             self.assertEqual(got[key], value, key)
@@ -105,7 +105,7 @@ class MoneyTest(unittest.TestCase):
 
     def test_sum_is_money_plus_tax(self) -> None:
         for qty, price in ((3, "9.99"), (7, "12.34"), (1, "0.01")):
-            got = steps_docs_base.taxed_amounts(qty, price)
+            got = steps_docs_base.taxed_amounts(qty, price, 13)
             total = Decimal(str(got["imoney"])) + Decimal(str(got["itax"]))
             self.assertEqual(total, Decimal(str(got["isum"])))
             self.assertEqual(Decimal(str(got["isum"])), (Decimal(qty) * Decimal(price)).quantize(Decimal("0.01")))
@@ -224,8 +224,6 @@ class BodyTest(unittest.TestCase):
         payment = steps_docs_arap.payment_body(DAY, "22020101")
         self.assertEqual(payment["head"]["cDwCode"], data.VENDORS[0].code)
         self.assertEqual(steps_docs_arap.voucher_body(5), {"flag": "AR", "type": "ar_receipt", "id": 5})
-        with self.assertRaises(SeedError):
-            steps_docs_arap.km_sql("ar_receipt", "bad")
 
 
 class SqlTextTest(unittest.TestCase):
@@ -239,7 +237,7 @@ class SqlTextTest(unittest.TestCase):
             steps_docs_mo.ALLOC_SQL.format(id=1),
             steps_docs_mo.PASS_INSPECT_SQL.format(id=1, qty=steps_docs_mo.PASS_QTY),
             steps_docs_qc.reassign_sql("QM04", 1, "op001"),
-            steps_docs_arap.km_sql("ap_payment", DAY),
+            steps_docs_arap.km_sql("ap_payment", 2026),
             steps_docs_sale.SO_LINES_SQL.format(id=1),
             steps_docs_purchase.RD01_LINES_SQL.format(id=1),
         ]

@@ -95,7 +95,7 @@ namespace U8Co
             string sql = SlotQuery(ArapBadRule.WholeDoc(d.Ask.Type));
             List<BadSlot> slots = new List<BadSlot>();
             object[] args = new object[] { d.Ask.Type, d.Ask.Id, customer };
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, args, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, sql, args))
             {
                 BadSlot s = new BadSlot();
                 s.Line = CoRows.AsId(CoRows.Col(row, "line"));

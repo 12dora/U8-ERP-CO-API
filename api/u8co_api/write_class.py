@@ -121,7 +121,7 @@ RULES: dict[str, tuple[str | None, str | dict[str, str]]] = {
 COMPOSE_ROUTE = "transactions"
 UNCLASSIFIED_WRITES = frozenset((COMPOSE_ROUTE,))
 
-# 写入分类器、只读例外与登记表在解析期读取的顶层字段（复合写入禁止在这些字段使用 $ref，见 write_gate_fields）。
+# 写入分类器与只读例外在解析期读取的顶层字段（复合写入禁止在这些字段使用 $ref，见 write_gate_fields）。
 CLASSIFY_FIELDS = frozenset(("type", "action", "archive", "flag", "kind", "source_type", "module", "side", "op"))
 
 # 固定资产卡片的新增、撤销、修改按类型 fa_card 分类（不归入 archives，与桥 WriteClass.cs 相同）。
@@ -144,7 +144,7 @@ _FLOAT = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", re
 
 @dataclass(frozen=True)
 class WriteInfo:
-    """一笔写请求的分类结果。lines 是新增、修改、生单的明细行数；amount 只对收付款类单据的新增、修改有值。"""
+    """一笔写请求的分类结果。lines 是新增、修改、生单、变更的明细行数；amount 只对收付款类单据的新增、修改有值。"""
 
     acc: str
     type: str

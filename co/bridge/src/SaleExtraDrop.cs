@@ -25,7 +25,7 @@ namespace U8Co
             SaleExtraDrop drop = new SaleExtraDrop();
             drop.Table = t;
             drop.Id = id;
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql(t), new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql(t), new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 int line = CoRows.AsId(CoRows.Col(rows[i], t[5]));
@@ -66,7 +66,7 @@ namespace U8Co
             {
                 return found;
             }
-            List<Dictionary<string, object>> rows = Rows.Query(conn, PresentLinesSql(t), new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, PresentLinesSql(t), new object[] { id });
             for (int i = 0; i < rows.Count; i++)
             {
                 int line = CoRows.AsId(CoRows.Col(rows[i], t[5]));

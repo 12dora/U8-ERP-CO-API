@@ -14,6 +14,7 @@ from u8co_api.co_models_arap_voucher import (
     ArapVoucherIncomeOut,
     IncomeAccounts,
     LineDigests,
+    OppositeAccounts,
     VoucherDocType,
 )
 from u8co_api.co_models_dry import DryRunFlag
@@ -47,12 +48,13 @@ class CoArapVoucherRedoIn(CoAuth):
     pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
     digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时每张发票沿用凭证现在的摘要")
     income_accounts: IncomeAccounts = None
+    opposite_accounts: OppositeAccounts = None
     line_digests: LineDigests = None
     expect: RedoExpect | None = Field(None, description="预览时的凭证行摘要，防止提交前凭证或重拼结果被改")
     repair: StrictBool | None = Field(
         None,
         description="true：只补完上次中断的重做（凭证正常时不做任何事），返回凭证现状；"
-        "不能与 digest、income_accounts、line_digests、expect、rebuild 同给",
+        "不能与 digest、income_accounts、opposite_accounts、line_digests、expect、rebuild 同给",
     )
     rebuild: StrictBool | None = Field(
         None,
@@ -70,12 +72,14 @@ class CoArapVoucherRedoIn(CoAuth):
             raise FieldValueError("type", f"type（{self.type}）与 flag（{self.flag}）不一致")
         if self.income_accounts is not None and self.type not in INCOME_TYPES:
             raise FieldValueError("income_accounts", "income_accounts 只用于销售发票、采购发票、应收单或应付单")
+        if self.opposite_accounts is not None and self.type not in INCOME_TYPES:
+            raise FieldValueError("opposite_accounts", "opposite_accounts 只用于销售发票、采购发票、应收单或应付单")
         if self.repair and self.rebuild:
             raise FieldValueError("repair", "repair 不能与 rebuild 同给")
-        edits = (self.digest, self.income_accounts, self.line_digests, self.expect)
+        edits = (self.digest, self.income_accounts, self.opposite_accounts, self.line_digests, self.expect)
         if self.repair and any(value is not None for value in edits):
             raise FieldValueError(
-                "repair", "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、line_digests、expect"
+                "repair", "repair 只补完上次中断的重做，不能同时给 digest、income_accounts、opposite_accounts、line_digests、expect"
             )
         self._check_rebuild_expect()
         return self

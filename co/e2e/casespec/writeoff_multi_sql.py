@@ -5,9 +5,10 @@ multi_samples() 进样例 SQL（samples.sample_sql），供离线测试过 SQL �
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL
+
 _INT_MAX = 2147483647
 _OPEN = "ISNULL(d.iDAmount_f, 0) - ISNULL(d.iCAmount_f, 0)"
-_HOME = "(SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)"
 
 
 def _id(value: int) -> int:
@@ -46,7 +47,7 @@ INNER JOIN dbo.Ap_CloseBills AS b ON b.iID = h.iID
 WHERE b.iRAmt_f >= inv.tot AND ISNULL(b.bPrePay, 0) = 0
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.cVerifier, N''))) <> N''
   AND ISNULL(h.IsWfControlled, 0) = 0 AND ISNULL(s.iswfcontrolled, 0) = 0
-  AND h.cexch_name = {_HOME} AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.iExchRate, 0) = 1
+  AND h.cexch_name = {HOME_SQL} AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.iExchRate, 0) = 1
   AND h.dVouchDate <= CONVERT(date, GETDATE()) AND s.dDate <= CONVERT(date, GETDATE())
   AND NOT EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = YEAR(GETDATE()) AND m.iperiod = MONTH(GETDATE())
     AND ISNULL(m.bflag_AR, 0) <> 0)

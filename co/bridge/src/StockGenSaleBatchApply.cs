@@ -136,7 +136,7 @@ namespace U8Co
                     return false;
                 }
                 OutSpec one = specs[0];
-                if (specs.Count != 1 || rows.Count != 1 || Math.Abs(rows[0].Qty - one.Qty) > 0.000001m
+                if (specs.Count != 1 || rows.Count != 1 || !StockUnits.QtySame(rows[0].Qty, one.Qty)
                     || (one.Batch.Length > 0 && !string.Equals(rows[0].Batch, one.Batch, StringComparison.OrdinalIgnoreCase)))
                 {
                     throw new BridgeException(409, "u8_rejected",
@@ -260,7 +260,7 @@ namespace U8Co
                 }
                 decimal have = DecOf(CoRows.Col(bins[0], "qty"));
                 return string.Equals(CoRows.Col(bins[0], "pos"), specs[0].Pos, StringComparison.OrdinalIgnoreCase)
-                    && Math.Abs(have - OutQty(rows[0].Qty, job.Sign)) <= 0.000001m
+                    && StockUnits.QtySame(have, OutQty(rows[0].Qty, job.Sign))
                     && string.Equals(CoRows.Col(bins[0], "batch"), rows[0].Batch, StringComparison.OrdinalIgnoreCase);
             }
 
@@ -308,7 +308,7 @@ namespace U8Co
         // 数量按出库方向（OutQty，红字取反），与请求的正数比较。
         static List<OutRow> ReadOutRows(object conn, int id, int sign)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, OutRowsSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutRowsSql, new object[] { id });
             List<OutRow> list = new List<OutRow>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
@@ -360,7 +360,7 @@ namespace U8Co
 
         static bool RowFits(OutRow row, OutSpec spec)
         {
-            if (Math.Abs(row.Qty - spec.Qty) > 0.000001m)
+            if (!StockUnits.QtySame(row.Qty, spec.Qty))
             {
                 return false;
             }

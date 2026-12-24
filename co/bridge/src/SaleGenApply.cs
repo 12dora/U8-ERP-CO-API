@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // K12 退货申请单新增（vouchers/create，type=sale_return_apply）：每行参照一条已审核、未关闭的蓝字发货单行。
+    // 退货申请单新增（vouchers/create，type=sale_return_apply）：每行参照一条已审核、未关闭的蓝字发货单行。
     // 销售 CO VT 34、卡片 SA31：GetDefaultVoucherDom 取模板，表头照第一条发货行所在发货单的参照视图（Sales_FHD_T）抄，
     // 表体照发货行参照视图（Sales_FHD_W）抄，数量写负数、金额按比例缩放（负）后单行 BodyCheck，挂原发货行（iDLsID、cDLCode、
     // iCorID，同 U8 申请单 iCorID = iDLsID），订单行由视图带过来。Save 由 U8 自行提交（ReturnsApplyTran）：调用前重查来源与

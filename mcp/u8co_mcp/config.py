@@ -16,7 +16,10 @@ import json
 import os
 import stat
 from dataclasses import dataclass
+from datetime import tzinfo
 from pathlib import Path
+
+from u8co_mcp.zone import zone_of
 
 CONFIG_ENV = "U8CO_MCP_CONFIG"
 PASSWORD_ENV = "U8CO_MCP_PASSWORD"
@@ -35,11 +38,13 @@ _TOP_KEYS = {
     "allow_insecure_http",
     "identities",
     "person_proxy",
+    "timezone",
 }
 _TOP_REQUIRED = {"base_url", "token"}
 MGMT_CLAIM_DEFAULT = "u8co_mgmt"
 MGMT_ACCOUNTS_CLAIM_DEFAULT = "u8co_accs"
-MGMT_MAX_ACCOUNTS = 12
+# 一次经营管理请求、mgmt.accounts、person_proxy.accounts 的账套上限（同 API 一次请求可带的账套数）。
+MAX_ACCOUNTS = 32
 USER_HEADER_DEFAULT = "X-U8co-User"
 
 
@@ -138,6 +143,8 @@ class Config:
     identities: tuple[U8Config, ...] = ()
     # 身份绑定服务，只用于 incoming 方式。
     person_proxy: PersonProxyConfig | None = None
+    # 缺省登录日期按哪个时区取今天；None 为本机时区。
+    timezone: tzinfo | None = None
 
 
 def config_path() -> Path:
@@ -191,7 +198,19 @@ def parse_config(data: object) -> Config:
         mgmt=mgmt,
         http=parse_http(data["http"]) if data.get("http") is not None else None,
         person_proxy=proxy,
+        timezone=_timezone(data.get("timezone")),
     )
+
+
+def _timezone(value: object) -> tzinfo | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ConfigError("timezone 必须是字符串")
+    try:
+        return zone_of(value.strip())
+    except ValueError as exc:
+        raise ConfigError(f"timezone {exc}") from None
 
 
 def _insecure(data: dict, token: TokenConfig) -> bool:

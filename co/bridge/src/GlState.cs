@@ -196,44 +196,16 @@ namespace U8Co
         }
 
         // U8 功能权限（只读 UFSYSTEM）：本人直接持有，或所属角色持有该功能或 admin。
-        // 与读路由共用 PermLoad 的判断（请求年度或年度库启用年度），
+        // 规则在 PermRegistryDocWrite，与读路由共用 PermLoad 的判断（请求年度或年度库启用年度），
         // 旧写法只认请求年度，这里是它的超集。凭证所在的会计年度不参与。写路由每次现读，不走权限缓存。
         public static void Permit(WorkContext ctx, string op)
         {
-            string code;
-            string name;
-            AuthOf(op, out code, out name);
             int year;
             if (ctx.Item.Year == null || !int.TryParse(ctx.Item.Year.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out year))
             {
                 throw GlReq.Bad("年度无效");
             }
-            PermCheck.Require(ctx, code, name);
-        }
-
-        static void AuthOf(string op, out string code, out string name)
-        {
-            switch (op)
-            {
-                case "delete":
-                    code = "GL0202";
-                    name = "凭证整理";
-                    return;
-                case "sign":
-                case "unsign":
-                    code = "GL0203";
-                    name = "出纳签字";
-                    return;
-                case "verify":
-                case "unverify":
-                    code = "GL0204";
-                    name = "审核凭证";
-                    return;
-                default:
-                    code = "GL0201";
-                    name = "填制凭证";
-                    return;
-            }
+            PermCheck.Require(ctx, PermRegistry.GlKeyOf(op));
         }
 
         public static bool HasCashLine(object conn, GlKey key)

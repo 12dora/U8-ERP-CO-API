@@ -125,13 +125,15 @@ namespace U8Co
                 {
                     ".//*[local-name()='zerocaption']"
                 });
-                string onHand = Column(caption, "现存");
-                string avail = Column(caption, "可用");
+                Cols cols = new Cols();
+                cols.OnHand = Column(caption, "现存");
+                cols.Avail = Column(caption, "可用");
+                cols.Forecast = Column(caption, "预计可用");
                 rows = ComUtil.Call(zero, "selectNodes", new object[]
                 {
                     ".//*[local-name()='row']"
                 });
-                return AppendRows(buf, rows, onHand, avail, left);
+                return AppendRows(buf, rows, cols, left);
             }
             finally
             {
@@ -140,7 +142,15 @@ namespace U8Co
             }
         }
 
-        static int AppendRows(StringBuilder buf, object rows, string onHand, string avail, int left)
+        // zeroout 行上要报的列（按 zerocaption 的中文标题找到的列名，没有为空）。
+        sealed class Cols
+        {
+            public string OnHand = "";
+            public string Avail = "";
+            public string Forecast = "";
+        }
+
+        static int AppendRows(StringBuilder buf, object rows, Cols cols, int left)
         {
             if (rows == null)
             {
@@ -157,7 +167,7 @@ namespace U8Co
                     {
                         buf.Append('；');
                     }
-                    buf.Append(Line(row, onHand, avail));
+                    buf.Append(Line(row, cols));
                     left = left - 1;
                 }
                 finally
@@ -168,7 +178,8 @@ namespace U8Co
             return left;
         }
 
-        // zerocaption 的属性名是列名，属性值是中文标题。标题里带「现存」或「可用」即可。
+        // zerocaption 的属性名是列名，属性值是中文标题（如 icurquantity「现存数量」、iavaquantity「可用数量」、
+        // iforquantity「预计可用数量」）。按属性顺序取第一个标题以 label 开头的列。
         static string Column(object caption, string label)
         {
             if (caption == null)
@@ -192,7 +203,7 @@ namespace U8Co
                         attr = ComUtil.Call(attrs, "item", new object[] { i });
                         string attrName = Values.Text(ComUtil.Get(attr, "nodeName"));
                         string text = Attr(caption, attrName);
-                        if (text.Length > 0 && text.IndexOf(label, StringComparison.Ordinal) >= 0)
+                        if (text.StartsWith(label, StringComparison.Ordinal))
                         {
                             return attrName;
                         }
@@ -214,13 +225,31 @@ namespace U8Co
             }
         }
 
-        static string Line(object row, string onHand, string avail)
+        // 审核时 U8 在 zeroout 行的「单据数量」(iquantity) 填 0，缺口看「预计可用数量」(现存 - 待出 + 待入，负数即短缺)：
+        // 只在非 0 时报单据数量，预计可用有列就报。
+        static string Line(object row, Cols cols)
         {
-            return "存货 " + Named(row, "cinvcode")
-                + " " + Named(row, "cinvname")
-                + " 现存 " + Named(row, onHand)
-                + " 可用 " + Named(row, avail)
-                + " 需要 " + Named(row, "iquantity");
+            StringBuilder line = new StringBuilder();
+            line.Append("存货 ").Append(Named(row, "cinvcode")).Append(' ').Append(Named(row, "cinvname"));
+            line.Append(" 现存 ").Append(Named(row, cols.OnHand));
+            line.Append(" 可用 ").Append(Named(row, cols.Avail));
+            if (cols.Forecast.Length > 0)
+            {
+                line.Append(" 预计可用 ").Append(Named(row, cols.Forecast));
+            }
+            string qty = Named(row, "iquantity");
+            if (qty.Length > 0 && !IsZero(qty))
+            {
+                line.Append(" 单据数量 ").Append(qty);
+            }
+            return line.ToString();
+        }
+
+        static bool IsZero(string text)
+        {
+            decimal value;
+            return decimal.TryParse(text, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out value) && value == 0m;
         }
 
         static string Named(object node, string want)

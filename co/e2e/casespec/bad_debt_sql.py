@@ -2,7 +2,7 @@
 
 读语句输出一行 ROW:<值>，多个值用 | 分隔。写语句只有三条，都只动 Ar_BadPara：
 - para_insert_sql：登录年度没有参数行时补一行（有别的年度的行就照最新一行抄，iYear 换成登录年度、计提比率 0.005、
-  计提方法固定 3、本年计提额 0、计提日期和凭证号为空；一行都没有就用科目表里 1231 下、6701 / 6702 下的末级科目新建），
+  计提方法固定 3、本年计提额 0、计提日期和凭证号为空；一行都没有就用科目表里的坏账准备、减值损失末级科目新建，取法见 subjects），
   回新行的 autoid（没有补就是 0）；
 - para_delete_sql：按 autoid 删掉补建的那一行（同时要求年度相同）；
 - para_restore_sql：计提取消后 U8 留下的列（iJtAmount、dJtDate、cCancelNo、cProcStyle）按处理前的值改回。
@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
+from co.e2e import subjects
 from co.e2e.casespec.stock_plus_sql import safe_lot
 from co.e2e.casespec.arap_proc_sql import _count, _day, _line, _money, _no_contract, _open_period, _row, _sale_head_ok, _sale_open
 
@@ -31,10 +32,14 @@ PARA_COLS = (
     "jt_style", "rate", "hz", "dy",
 )
 _LEAF = (
-    "SELECT TOP (1) LTRIM(RTRIM(c.ccode)) AS code FROM dbo.code AS c WHERE c.iyear = {y} AND c.bend = 1 AND ({like})"
+    "SELECT TOP (1) LTRIM(RTRIM(c.ccode)) AS code FROM dbo.code AS c WHERE c.iyear = {y} AND c.bend = 1 AND {where}"
     " AND ISNULL(c.bcus, 0) = 0 AND ISNULL(c.bsup, 0) = 0 AND ISNULL(c.bperson, 0) = 0 AND ISNULL(c.bdept, 0) = 0"
-    " AND ISNULL(c.bitem, 0) = 0 ORDER BY c.ccode"
+    " AND ISNULL(c.bitem, 0) = 0 ORDER BY {order}"
 )
+
+
+def _leaf(year: int, role: subjects.Role) -> str:
+    return _LEAF.format(y=year, where=role.filter("c"), order=role.order("c"))
 _PARA_INS = "INSERT INTO dbo.Ar_BadPara (iJtStyle, nJtRate, nQcYe, cHzCode, cDyCode, dJtDate, iJtAmount, iRemainAmount,"
 _PARA_INS += " cProcStyle, cCancelNo, iYear, FormatXML, DataXML)"
 
@@ -127,8 +132,8 @@ def para_sql(year: int) -> str:
 def para_insert_sql(year: int) -> str:
     """登录年度没有参数行时补一行；一行：<新行 autoid>（没补就是 0）。"""
     y = _year(year)
-    hz = _LEAF.format(y=y, like="c.ccode LIKE N'1231%'")
-    dy = _LEAF.format(y=y, like="c.ccode LIKE N'6701%' OR c.ccode LIKE N'6702%'")
+    hz = _leaf(y, subjects.BAD_DEBT_PROVISION)
+    dy = _leaf(y, subjects.IMPAIRMENT_LOSS)
     return f"""SET NOCOUNT ON;
 DECLARE @id int;
 SET @id = 0;

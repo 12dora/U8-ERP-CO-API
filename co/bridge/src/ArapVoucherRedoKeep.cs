@@ -56,7 +56,7 @@ namespace U8Co
             bool sale = doc.DocKind == "sale_invoice";
             OppKeys partner = ArapVoucherBuild.Partner(conn, doc, sale ? ArapVoucherBuild.SaleBizSql : ArapVoucherBuild.BuyBizSql);
             string taxCol = sale ? ArapVoucherAcct.SaleTax : ArapVoucherAcct.BuyTax;
-            foreach (Dictionary<string, object> row in Rows.Query(conn, ArapVoucherBuild.BodySql(sale), new object[] { doc.Id }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, ArapVoucherBuild.BodySql(sale), new object[] { doc.Id }))
             {
                 if (WriteoffSql.Num(CoRows.Col(row, "m")) != 0)
                 {
@@ -79,7 +79,7 @@ namespace U8Co
         {
             OppKeys partner = ArapVoucherBuild.Partner(conn, doc, null);
             string taxCol = doc.Flag == "AP" ? ArapVoucherAcct.BuyTax : ArapVoucherAcct.SaleTax;
-            foreach (Dictionary<string, object> row in Rows.Query(conn, ArapVoucherBuild.BillBodySql(), new object[] { doc.Id }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, ArapVoucherBuild.BillBodySql(), new object[] { doc.Id }))
             {
                 decimal taxed = WriteoffSql.Num(CoRows.Col(row, "t"));
                 string net = CoRows.Col(row, "n");

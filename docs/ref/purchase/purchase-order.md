@@ -76,7 +76,7 @@ type: purchase_order
 | `cptcode` | 采购类型，缺省取默认采购类型；没有默认时不写，由 U8 判断，U8 要求时 409 `u8_rejected` 带原文 |
 | `cbustype` | 业务类型，缺省「普通采购」 |
 | `cexch_name`、`nflat` | 币种、汇率，缺省本位币、汇率 1 |
-| `itaxrate` | 表头税率，缺省固定 13，请按账套需要自己给 |
+| `itaxrate` | 表头税率，缺省取采购选项「专用发票默认税率」`PU.iDefaultZHBVRate`，没有时取「进项税率默认值」`AA.iImpTaxRateDefault`，再没有取 13 |
 | `dpodate` | 订单日期，缺省登录日期 |
 | `darrivedate`（表头） | 只作各行计划到货日的缺省 |
 | `ipertaxrate`（行） | 行税率。不给时：请求表头给了 `itaxrate` 就跟表头，否则取存货档案 `iTaxRate`，档案没填仍跟表头；修改时新增的行同理 |

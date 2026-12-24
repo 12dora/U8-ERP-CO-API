@@ -43,7 +43,8 @@ namespace U8Co
             if (e.Ask.Ops.Count > 0)
             {
                 input["quantity"] = e.Job.Ask.Total();
-                input["lines"] = Rows.FromDom(body, QmRejReq.LinesMax * 2);
+                // 表体含删除行与新增行。
+                input["lines"] = Rows.FromDom(body, LineCap.Max * 2);
             }
             DryRun.Set("input", input);
         }

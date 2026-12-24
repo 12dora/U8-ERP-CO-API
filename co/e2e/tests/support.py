@@ -14,6 +14,8 @@ _HERE = Path(__file__).resolve().parents[1]
 
 def sample_dict() -> dict:
     data = json.loads((_HERE / "e2e.example.json").read_text(encoding="utf-8"))
+    # 测试按 U8 装在另一块盘的布局：整盘都在保护范围内。
+    data["server"]["u8_home"] = "D:\\U8SOFT"
     data["report"] = {"dir": "/nonexistent/u8co-test-reports"}
     data["testdata"] = {"file": "/nonexistent/u8co-testdata.json"}
     return data

@@ -63,7 +63,7 @@ namespace U8Co
             }
         }
 
-        const string LinesSql = "select convert(varchar(20), RdsID) as rds from InvPosition where RdID=? and cvouchtype=?";
+        const string LinesSql = "select distinct convert(varchar(20), RdsID) as rds from InvPosition where RdID=? and cvouchtype=?";
 
         // 单据在 InvPosition 里有记录的行（RdsID）。没有记录返回空集。
         public static HashSet<int> BinnedLines(object conn, VoucherKind kind, int id)
@@ -73,7 +73,7 @@ namespace U8Co
             {
                 return set;
             }
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LinesSql, new object[] { id, kind.StType }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id, kind.StType });
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 set.Add(CoRows.AsId(CoRows.Col(rows[i], "rds")));

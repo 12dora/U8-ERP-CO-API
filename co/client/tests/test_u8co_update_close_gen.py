@@ -327,12 +327,12 @@ class WireTests(unittest.TestCase):
         self.assertEqual(len(sent["lines"]), 501)
         sent_cl, _cap = self._send(lambda client: client.close_voucher(make_call(3), "sale_order", "open", list(range(1, 502))))
         self.assertEqual(len(sent_cl["line_ids"]), 501)
-        settle_400 = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 401)]
-        sent_s, _cap = self._send(lambda c: c.create_voucher(make_call(0), VoucherDraft("purchase_settle", {}, settle_400)))
-        self.assertEqual(len(sent_s["lines"]), 400)
+        settle_max = [{"in_line_id": i, "invoice_line_id": i, "quantity": 1} for i in range(1, 2001)]
+        sent_s, _cap = self._send(lambda c: c.create_voucher(make_call(0), VoucherDraft("purchase_settle", {}, settle_max)))
+        self.assertEqual(len(sent_s["lines"]), 2000)
         client = U8CoClient("http://127.0.0.1/u8co", SECRET, timeout=5)
         with self.assertRaises(ValueError):
-            client.create_voucher(make_call(0), VoucherDraft("purchase_settle", {}, settle_400 + [{"in_line_id": 401, "invoice_line_id": 401, "quantity": 1}]))
+            client.create_voucher(make_call(0), VoucherDraft("purchase_settle", {}, settle_max + [{"in_line_id": 2001, "invoice_line_id": 2001, "quantity": 1}]))
 
     def test_generate_dispatch_wire_body(self) -> None:
         draft = VoucherGen(

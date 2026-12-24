@@ -34,16 +34,16 @@ namespace U8Co
             new string[] { "CBWHCODE", "cbWhCode" }
         };
 
-        public static void Require(object conn, int vt, object head, object body, int maxLines)
+        public static void Require(object conn, int vt, object head, object body)
         {
             QmTplAsk ask = new QmTplAsk();
             ask.Skip = Skip;
-            Require(conn, vt, head, body, maxLines, ask);
+            Require(conn, vt, head, body, ask);
         }
 
         // 其他报检单、其他检验单（QmOthReq.TplAsk）：ask.Skip 是桥在核对之后才填的单号列（CINSPECTCODE / CCHECKCODE），
         // ask.Names 是调用方自己的「模板字段名 → 请求字段名」，先于共用表查（不良品处理单不带，提示不变）。
-        public static void Require(object conn, int vt, object head, object body, int maxLines, QmTplAsk ask)
+        public static void Require(object conn, int vt, object head, object body, QmTplAsk ask)
         {
             string skip = ask.Skip;
             string[][] extra = ask.Names;
@@ -52,7 +52,7 @@ namespace U8Co
             {
                 return;
             }
-            List<string> missing = QmTplReq.Missing(fields, Rows.FromDom(head, 1), Rows.FromDom(body, maxLines), skip);
+            List<string> missing = QmTplReq.Missing(fields, Rows.FromDom(head, 1), Rows.FromDom(body, LineCap.Max), skip);
             if (missing.Count > 0)
             {
                 throw Refuse(fields, missing, extra);

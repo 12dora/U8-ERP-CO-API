@@ -55,9 +55,9 @@ class _Sql:
         raise AssertionError("没有准备回答：" + query[:80])
 
 
-def _env(client: object) -> SimpleNamespace:
+def _env(client: object, **bag: str) -> SimpleNamespace:
     operator = SimpleNamespace(acc="801", year="2026", code="OP-001", password="pw")
-    return SimpleNamespace(client=client, operator=operator, year="2026", today="2026-09-28", bag={})
+    return SimpleNamespace(client=client, operator=operator, year="2026", today="2026-09-28", bag=bag)
 
 
 def _ok(**extra: object) -> dict:
@@ -66,9 +66,9 @@ def _ok(**extra: object) -> dict:
     return body
 
 
-def _run(op, client: _Replay, sql: _Sql) -> tuple[str, str]:
+def _run(op, client: _Replay, sql: _Sql, **bag: str) -> tuple[str, str]:
     with mock.patch.object(sp, "run_guarded", sql):
-        return op(_env(client), _SPEC, _STEP)
+        return op(_env(client, **bag), _SPEC, _STEP)
 
 
 class StockPlusCaseTests(unittest.TestCase):
@@ -211,9 +211,16 @@ class StockPlusCaseTests(unittest.TestCase):
         client = _Replay({"/v1/vouchers/create": [refused]})
         tpl = "ROW:V1|D1||01|普通采购|13.000000|I1|30.000000|U|美元|06\n"
         sql = _Sql([("nflat, 1) <> 1", [""]), ("foreigncurrency", [tpl])])
-        status, detail = _run(sp.pin_fx, client, sql)
+        status, detail = _run(sp.pin_fx, client, sql, fx_currency="美元")
         self.assertEqual(status, "N/A", detail)
         self.assertEqual(client.calls[0][1]["head"]["nflat"], 7.1)
+
+    def test_fx_without_foreign_currency_is_not_applicable(self) -> None:
+        client = _Replay({})
+        status, detail = _run(sp.pin_fx, client, _Sql([("nflat, 1) <> 1", [""])]))
+        self.assertEqual(status, "N/A", detail)
+        self.assertIn("账套没有可用的外币", detail)
+        self.assertEqual(client.calls, [])
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from co.e2e.account_values import NO_FOREIGN, fx_currency
 from co.e2e.casespec.arap_edit_more_sql import (
     acc_opt_sql,
     bill_lines_dw_sql,
@@ -65,7 +66,7 @@ def _year(env: Env) -> int:
 
 
 def _masters(env: Env, spec: CaseSpec) -> _Masters | None:
-    parts = row(env, spec, masters_sql(_year(env)))
+    parts = row(env, spec, masters_sql(_year(env), fx_currency(env.bag)))
     if len(parts) < 14:
         return None
     m = _Masters(*parts[:14])
@@ -178,8 +179,12 @@ def _mk_bill(env: Env, m: _Masters, dw: str, amt: float, dep: str = "") -> tuple
 
 def _run_edit_fx_partner(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
     m = _masters(env, spec)
-    if m is None or not (m.fx and m.bank_fx and m.ar_fx):
-        return "FAIL", "缺少外币或基础档案"
+    if m is None:
+        return "FAIL", "缺少基础档案"
+    if not m.fx:
+        return "N/A", NO_FOREIGN
+    if not (m.bank_fx and m.ar_fx):
+        return "N/A", f"科目表里没有核算{m.fx}的末级银行科目或应收受控科目"
     undos: list[tuple[str, Undo]] = []
 
     def body() -> tuple[str, str]:

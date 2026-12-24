@@ -52,7 +52,7 @@ namespace U8Co
             }
             req.Audited = (req.Joint.Reverify || req.Joint.Unverify) && StockMsg.Col(before, req.Kind.VerifierColumn).Length > 0;
             req.Date = TakeDate(ctx, req);
-            List<Dictionary<string, object>> mine = Rows.Query(ctx.Conn, LinesSql, new object[] { req.Id }, 1000);
+            List<Dictionary<string, object>> mine = LineCap.QueryLines(ctx.Conn, LinesSql, new object[] { req.Id });
             if (req.Joint.DispatchId > 0)
             {
                 RequireSource(ctx.Conn, req.Joint, mine);

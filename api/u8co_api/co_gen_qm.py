@@ -1,7 +1,7 @@
 """质量单据参照生单的专用校验：来料报检单、产品报检单、来料检验单、产品检验单。与桥 QmGen* 一致。
 
 报检单（QM01 / QM02）参照已审核的到货单或生产订单，明细 1 到 VOUCHER_LINES_MAX 行；
-检验单（QM03 / QM04）参照已审核的报检单，只能 1 行，表头必须有检验员 ccheckpersoncode，
+检验单（QM03 / QM04）参照已审核的报检单，只能 1 行；检验员 ccheckpersoncode 是否必输看账套的单据模板（桥判断）。
 可带检验项目 items（覆盖检验方案的缺省项目）。
 不良品处理单（QM05 / QM06）参照已审核、有不良数量的检验单，每行一种处理方式，
 各行 source_line_id 等于检验单 ID；合并检验的检验单由桥拒绝（409）。表头键不区分大小写，同名只能出现一次。
@@ -181,9 +181,9 @@ def _check_field(low: str, value: object) -> None:
 def _check_head(head: dict) -> None:
     for low, value in head.items():
         _check_field(low, value)
-    if "ccheckpersoncode" not in head:
-        raise ValueError("检验单表头必须有 cCheckPersonCode（检验员）")
-    _text("cCheckPersonCode", head["ccheckpersoncode"], True)
+    # 可以不送检验员，送了就不能是空串。
+    if "ccheckpersoncode" in head:
+        _text("cCheckPersonCode", head["ccheckpersoncode"], True)
 
 
 def check_head_only(head: dict | None) -> None:

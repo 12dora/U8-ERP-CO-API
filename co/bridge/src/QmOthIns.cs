@@ -82,7 +82,7 @@ namespace U8Co
                 {
                     return saved;
                 }
-                if (perm != null && !perm.HasAny(new string[] { spec.VerifyAuth }))
+                if (perm != null && !perm.HasAny(PermRegistry.ForKey(spec.RuleKey("verify")).Auths))
                 {
                     saved.Body["auto_verify_error"] = NoAuth;
                     return saved;
@@ -192,7 +192,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", "U8 没有接收表体行");
             }
-            QmRejTpl.Require(conn, job.Spec.Vt, doms[2], doms[3], QmOthReq.LinesMax, QmOthReq.TplAsk(job.Spec.CodeColumn));
+            QmRejTpl.Require(conn, job.Spec.Vt, doms[2], doms[3], QmOthReq.TplAsk(job.Spec.CodeColumn));
         }
 
         // 表头（不含单号，核对之后才取号）。制单人（报检人）是操作员姓名；检验类型 OTH；不写来源列。

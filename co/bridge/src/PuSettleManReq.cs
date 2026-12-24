@@ -8,7 +8,7 @@ namespace U8Co
     // 采购手工结算（vouchers/create，type=purchase_settle）的请求规则，登录前在 Requests.FillCreate（本文件末尾）里调用。
     // 写法与 U8 采购「手工结算」界面执行的 SQL 一致（实测核对），没有官方组件。第一级写入；
     // 桥不做的结算（委外、外币、费用分摊、同一发票行既对冲又配对等）由 PuSettleManRules / PuSettleManGate 拒绝。
-    // 表头只收 settle_date（可省，给了就替换本次的 U8 登录日期，同生单）；lines 1 到 400 行（PU.iSettleLoadRowCount），
+    // 表头只收 settle_date（可省，给了就替换本次的 U8 登录日期，同生单）；lines 最多 PU.iSettleLoadRowCount 行（缺省 400；登录前只拦 LineCap.Max，登录后按选项查），
     // 每行 in_line_id（采购入库行 rdrecords01.AutoID，0 或省略表示没有）、invoice_line_id（采购发票行 PurBillVouchs.ID，同上）、
     // quantity（带符号，红字为负）、amount（可省，结算金额 = 无税金额；缺省按发票行无税金额按数量比例）。
     // 两个 id 都有是入库与发票配对；只有入库行是红蓝入库对冲；只有发票行是红蓝发票对冲（两者的数量在同一存货上合计为 0，由闸门查）。
@@ -46,6 +46,11 @@ namespace U8Co
             }
         }
 
+        internal static BridgeException TooMany(int max)
+        {
+            return BridgeException.BadField("lines", "lines 必须是 1 到 " + max.ToString(CultureInfo.InvariantCulture) + " 行");
+        }
+
         static object[] RawLines(object raw)
         {
             ArrayList list = raw as ArrayList;
@@ -57,9 +62,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines", "lines 必须是 JSON 数组");
             }
-            if (list.Count < 1 || list.Count > PuSettleReq.LinesMax)
+            if (list.Count < 1 || list.Count > LineCap.Max)
             {
-                throw BridgeException.BadField("lines", "lines 必须是 1 到 400 行");
+                throw TooMany(LineCap.Max);
             }
             return list.ToArray();
         }
@@ -67,9 +72,9 @@ namespace U8Co
         // 入队后（PuSettleMan）再解析一次：登录前已校验过，这里不会再出错。
         internal static List<ManLine> Parse(object[] lines)
         {
-            if (lines == null || lines.Length < 1 || lines.Length > PuSettleReq.LinesMax)
+            if (lines == null || lines.Length < 1 || lines.Length > LineCap.Max)
             {
-                throw BridgeException.BadField("lines", "lines 必须是 1 到 400 行");
+                throw TooMany(LineCap.Max);
             }
             List<ManLine> list = new List<ManLine>();
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
@@ -219,7 +224,7 @@ namespace U8Co
             return new string[] { InKey, BillKey, QtyKey, AmountKey };
         }
 
-        // meta 的 writable.create：表头只收 settle_date（可省），表体 1 到 400 行，必填 quantity。
+        // meta 的 writable.create：表头只收 settle_date（可省），行数上限报出厂值 400（账套选项登录后才读得到），必填 quantity。
         internal static Dictionary<string, object> Meta()
         {
             Dictionary<string, object> spec = MetaWritable.Spec(PuSettleReq.HeadKey, LineKey, 1, PuSettleReq.LinesMax,
@@ -237,7 +242,7 @@ namespace U8Co
     internal static partial class Requests
     {
         // vouchers/create 的表头、表体（从 Requests.ApplyPayload 移来：文件行数上限）。采购手工结算走 PuSettleManReq.Fill
-        // （1 到 400 行、表头只收 settle_date），其余类型照旧：head 必须是对象、lines 1 到 200 行。
+        // （行数按账套选项、表头只收 settle_date），其余类型照旧：head 必须是对象、lines 1 到 200 行。
         static void FillCreate(Dictionary<string, object> body, WorkItem item, string path)
         {
             if (PuSettleManReq.Handles(item, path))

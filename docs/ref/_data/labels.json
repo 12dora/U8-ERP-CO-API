@@ -6927,6 +6927,11 @@
       "max_length": 255,
       "type": "string"
      },
+     "csbvcode": {
+      "label": "发票号",
+      "max_length": 30,
+      "type": "string"
+     },
      "ddate": {
       "label": "开票日期",
       "type": "date"

@@ -50,6 +50,7 @@ POST stock/current
 | `qty_available` | 按 U8 的可用量公式：整行冻结为 0，否则现存量 − 冻结量；待入、调拨待入、待出、调拨待出只在库存选项打开时计入 |
 | `qty_forecast_available` | 现存 − 冻结 + 预计入库合计 − 预计出库合计。本项目的口径，U8 没有同名数值 |
 
+- 现存量什么时候变由各账套的库存选项定：采购入库 `bPurchaseInCheck`、销售出库 `bSaleOutCheck`（「是否审核时改现存量」）为假时，单据一保存就改现存量，审核、弃审不再变；为真时审核才改（按选项名称，测试账套只实测了为假）。未审核的发货单计入 `qty_pending_out`、选项打开时从 `qty_available` 扣减，生成销售出库单后从待出转为实际出库。
 - `nonzero` 缺省 `false`；`true` 时只要现存量不为 0 的行。
 - 翻页：上一页响应的 `next` 填入 `after`；`limit` 1 到 500，缺省 100。
 - `inv_unit` 需要先升级桥，后升级 API：桥的行里没有 `inv_unit` 时，API 不拦也不补。

@@ -1,4 +1,4 @@
-"""CRM 组合写入链路用例（正例 + 负例，E1 §Q3 当前可组合的 8 条链路，共 16 条用例）。
+"""组合写入业务链路用例（正例 + 负例，当前可组合的 8 条链路，共 16 条用例）。
 
 复用既有正文构造器（bodies.sale_body / other_out_body、edit_close_gen_bodies.dispatch_gen / invoice_gen）与 needs 挑单：
 1. order：create sale_order → verify sale_order（$ref）

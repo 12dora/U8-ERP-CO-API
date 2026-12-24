@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from co.e2e.account_values import HOME_SQL
+
 _YEAR = re.compile(r"^20[0-9]{2}\Z")
 _DAY = re.compile(r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}\Z")
 _ID = re.compile(r"^(0|[1-9][0-9]{0,18})\Z")
@@ -137,7 +139,7 @@ WHERE o.v >= 2 AND b.iRAmt_f >= 2 AND ISNULL(b.bPrePay, 0) = 0
   AND LEN(h.cDwCode) <= 12 AND h.cDwCode NOT LIKE N'%[^0-9A-Za-z._-]%'
   AND LTRIM(RTRIM(ISNULL(h.cCheckMan, N''))) <> N'' AND LTRIM(RTRIM(ISNULL(s.cPBVVerifier, N''))) <> N''
   AND ISNULL(h.IsWfControlled, 0) = 0 AND ISNULL(s.IsWfControlled, 0) = 0
-  AND h.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
+  AND h.cexch_name = """ + HOME_SQL + """
   AND s.cexch_name = h.cexch_name AND ISNULL(h.iExchRate, 0) = 1 AND ISNULL(s.cExchRate, 0) = 1
   AND h.dVouchDate <= CONVERT(date, GETDATE()) AND s.dPBVDate <= CONVERT(date, GETDATE())
   AND NOT EXISTS (SELECT 1 FROM dbo.GL_mend AS m WHERE m.iyear = YEAR(GETDATE()) AND m.iperiod = MONTH(GETDATE())

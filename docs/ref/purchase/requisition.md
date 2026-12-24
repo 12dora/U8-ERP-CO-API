@@ -76,7 +76,7 @@ type: purchase_requisition
 | `lines[].drequirdate` | 需求日期，缺省单据日期 |
 | `lines[].darrivedate` | 建议订货日期，可省 |
 | `lines[].ioricost`、`ioritaxcost` | 原币无税单价、含税单价，可省；只能给一个，同给 400「单价和含税单价只能填一个」 |
-| `lines[].ipertaxrate` | 税率，缺省取存货档案，档案没有取 13 |
+| `lines[].ipertaxrate` | 税率，缺省取存货档案，档案没有取账套的采购缺省税率（同采购订单表头 `itaxrate`） |
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "purchase_requisition",

@@ -4,7 +4,7 @@ namespace U8Co
 {
     // 质量单据写路由（QmGen / QmDelete 用 ForKey 取）：write:<类型>:create|delete（检验单、其他报检单另有 update，QmEdit）；不良品处理单（QmRejOps）另有 verify|unverify|update。
     // 报检单不开放单独审核；来料、产品报检单开放单独弃审 write:<类型>:unverify。删除已审核的报检单前要有
-    // 弃审按钮权限（QmSpec.UnverifyAuth，QmDelete.Gate 直接查）。
+    // 弃审按钮权限（write:<类型>:unverify，QmDelete.Gate）。
     // 功能 id 见 QmSpec（UFMeta AA_FormButtonAuths 的卡片按钮）。数据权限按请求的每一行判断：供应商（来料必有）、部门、
     // 存货、仓库，列名是桥拼的行（QmInsSrc.PermRows / QmChkSrc.PermRows / QmDoc.PermRows），与读取规则的对象一致。
     // 未覆盖：U8 客户端对报检、检验按钮的记录级控制范围。

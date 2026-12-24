@@ -139,7 +139,7 @@ namespace U8Co
         {
             string sql = ReceiptLines.Replace("{remf}", Dec("b.iRAmt_f", 2)).Replace("{rem}", Dec("b.iRAmt", 2))
                 .Replace("{amtf}", Dec("b.iAmt_f", 2));
-            return Rows.Query(conn, sql, new object[] { id }, 501);
+            return LineCap.QueryLines(conn, sql, new object[] { id });
         }
 
         public static decimal ReceiptRemain(object conn, int line)
@@ -199,7 +199,7 @@ namespace U8Co
             string sql = "select convert(varchar(20), isnull(d.iBVid,0)) as line, " + Dec("sum(" + Open(flag, "_f") + ")", 2)
                 + " as v" + BalanceFrom(flag) + " group by isnull(d.iBVid,0)";
             SortedDictionary<int, decimal> map = new SortedDictionary<int, decimal>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { flag, type, code, dw }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, sql, new object[] { flag, type, code, dw }))
             {
                 map[CoRows.AsId(CoRows.Col(row, "line"))] = Num(CoRows.Col(row, "v"));
             }
@@ -212,7 +212,7 @@ namespace U8Co
             string sql = "select convert(varchar(20), d.iBVid) as line, " + Dec("sum(" + Open(flag, "_f") + ")", 2) + " as v"
                 + BalanceFrom(flag) + " group by d.iBVid having sum(" + Open(flag, "_f") + ")>0";
             Dictionary<int, decimal> map = new Dictionary<int, decimal>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { flag, type, code, dw }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, sql, new object[] { flag, type, code, dw }))
             {
                 map[CoRows.AsId(CoRows.Col(row, "line"))] = Num(CoRows.Col(row, "v"));
             }
@@ -305,7 +305,7 @@ namespace U8Co
                 + Dec("sum(isnull(d.iDAmount_f,0)+isnull(d.iCAmount_f,0))", 2) + " as v from " + Detail(flag)
                 + " d where d.cCancelNo=? and d.cProcStyle=N'9P' group by d.cCoVouchType, d.cCoVouchID, d.iBVid";
             Dictionary<string, decimal> map = new Dictionary<string, decimal>(StringComparer.Ordinal);
-            foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[] { cancelNo }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryAll(conn, sql, new object[] { cancelNo }))
             {
                 string key = AmountKey(CoRows.Col(row, "t"), CoRows.Col(row, "c"), CoRows.AsId(CoRows.Col(row, "l")));
                 map[key] = Num(CoRows.Col(row, "v"));
@@ -350,7 +350,7 @@ namespace U8Co
         public static List<Dictionary<string, string>> TargetRuleRows(object conn, string flag, string type, string code, string dw)
         {
             List<Dictionary<string, string>> list = new List<Dictionary<string, string>>();
-            foreach (Dictionary<string, object> row in Rows.Query(conn, TargetRuleRowsSql(flag), new object[] { flag, type, code, dw }, 1001))
+            foreach (Dictionary<string, object> row in LineCap.QueryLines(conn, TargetRuleRowsSql(flag), new object[] { flag, type, code, dw }))
             {
                 list.Add(RuleMap(row));
             }

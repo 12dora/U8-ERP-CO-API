@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from co.e2e.account_values import HOME_SQL, literal
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 
@@ -30,7 +31,7 @@ def pick_excess_sql() -> str:
         "), opt AS (\n"
         "  SELECT TOP 1 ISNULL(cValue, N'False') AS v FROM dbo.AccInformation WHERE cSysID = N'PU' AND cName = N'bOverPO'\n"
         "), wh AS (SELECT TOP 1 cWhCode FROM dbo.Warehouse WHERE ISNULL(bWhPos, 0) = 0 AND ISNULL(bFreeze, 0) = 0 ORDER BY cWhCode),\n"
-        "ven AS (SELECT TOP 1 cVenCode FROM dbo.Vendor WHERE ISNULL(cVenExch_name, N'') IN (N'', N'人民币')\n"
+        "ven AS (SELECT TOP 1 cVenCode FROM dbo.Vendor WHERE ISNULL(cVenExch_name, N'') IN (N'', " + HOME_SQL + ")\n"
         "        AND (dEndDate IS NULL OR dEndDate > GETDATE()) ORDER BY cVenCode),\n"
         "dep AS (SELECT TOP 1 cDepCode FROM dbo.Department WHERE ISNULL(bDepEnd, 0) = 1 ORDER BY cDepCode),\n"
         "pt AS (SELECT TOP 1 cPTCode FROM dbo.PurchaseType WHERE NULLIF(LTRIM(RTRIM(ISNULL(cRdCode, N''))), N'') IS NOT NULL\n"
@@ -59,7 +60,7 @@ def pick_stock_two_sql() -> str:
         "), ranked AS (SELECT cWhCode, cInvCode, ROW_NUMBER() OVER (PARTITION BY cWhCode ORDER BY cInvCode) AS rn FROM cand),\n"
         "pair AS (SELECT TOP 1 a.cWhCode, a.cInvCode AS inv1, b.cInvCode AS inv2\n"
         "         FROM ranked AS a JOIN ranked AS b ON b.cWhCode = a.cWhCode AND a.rn = 1 AND b.rn = 2 ORDER BY a.cWhCode),\n"
-        "ven AS (SELECT TOP 1 cVenCode FROM dbo.Vendor WHERE ISNULL(cVenExch_name, N'') IN (N'', N'人民币')\n"
+        "ven AS (SELECT TOP 1 cVenCode FROM dbo.Vendor WHERE ISNULL(cVenExch_name, N'') IN (N'', " + HOME_SQL + ")\n"
         "        AND (dEndDate IS NULL OR dEndDate > GETDATE()) ORDER BY cVenCode),\n"
         "dep AS (SELECT TOP 1 cDepCode FROM dbo.Department WHERE ISNULL(bDepEnd, 0) = 1 ORDER BY cDepCode),\n"
         "pt AS (SELECT TOP 1 cPTCode FROM dbo.PurchaseType WHERE NULLIF(LTRIM(RTRIM(ISNULL(cRdCode, N''))), N'') IS NOT NULL\n"
@@ -103,7 +104,7 @@ def qm03_levels_sql(check_id: int, arr_line: int, po_line: int) -> str:
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + expr + " AS v;\n"
 
 
-def fx_req_seed_sql() -> str:
+def fx_req_seed_sql(fx: str) -> str:
     """挑自建外币请购单所需主数据：dep|inv1|inv2|exch。"""
     return (
         "SET NOCOUNT ON;\n"
@@ -112,7 +113,7 @@ def fx_req_seed_sql() -> str:
         "  FROM dbo.Inventory WHERE ISNULL(bPurchase, 0) = 1 AND ISNULL(bInvBatch, 0) = 0\n"
         "    AND ISNULL(bInvQuality, 0) = 0 AND (dEDate IS NULL OR dEDate > GETDATE())\n"
         "), dep AS (SELECT TOP 1 cDepCode FROM dbo.Department WHERE ISNULL(bDepEnd, 0) = 1 ORDER BY cDepCode),\n"
-        "fx AS (SELECT TOP 1 cexch_name FROM dbo.foreigncurrency WHERE ISNULL(cexch_name, N'') NOT IN (N'', N'人民币') ORDER BY cexch_name)\n"
+        "fx AS (SELECT cexch_name FROM dbo.foreigncurrency WHERE cexch_name = " + literal(fx) + ")\n"
         "SELECT TOP 1 N'ROW:' + dep.cDepCode + N'|' + i1.cInvCode + N'|' + i2.cInvCode + N'|' + fx.cexch_name AS v\n"
         "FROM dep CROSS JOIN fx JOIN invs AS i1 ON i1.rn = 1 JOIN invs AS i2 ON i2.rn = 2;\n"
     )
@@ -156,7 +157,7 @@ def purchase_edit_extra_samples() -> list[tuple[str, str]]:
         ("pu-ex-stock2", pick_stock_two_sql()),
         ("pu-ex-qm03", qm03_pick_sql()),
         ("pu-ex-qm03-lvl", qm03_levels_sql(100, 200, 300)),
-        ("pu-ex-fx-seed", fx_req_seed_sql()),
+        ("pu-ex-fx-seed", fx_req_seed_sql("外币")),
         ("pu-ex-req-first", req_first_line_sql(100)),
         ("pu-ex-req-st", req_state_sql(100, 200)),
     ]

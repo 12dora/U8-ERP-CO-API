@@ -116,7 +116,7 @@ namespace U8Co
             Source(dispatch, "sale_order");
             // 无来源新增（SrcLess；SA.bMustSO_ptxs 打开时 409）。
             dispatch.Creatable = true;
-            // 存货调价单（InvPriceAdjustRead）只读；退货申请单（ReturnsApplyRead，K12 起可写，ReturnsApply）。
+            // 存货调价单（InvPriceAdjustRead）只读；退货申请单（读取 ReturnsApplyRead，写入 ReturnsApply）。
             // 销售报价单（SaleQuoteRead，可写，SaleQuote）。
             return new VoucherKind[] { sale, dispatch, SaleInvoice(), SaleReturnKind(), InvPriceAdjustRead.Kind(),
                 ReturnsApplyRead.Kind(), SaleQuoteRead.Kind() };
@@ -135,7 +135,7 @@ namespace U8Co
             kind.Updatable = true;
             kind.LineIdColumn = "iDLsID";
             kind.Creatable = true;
-            // K12：另可参照已审核的退货申请单（SaleGenApplyRet，source_line_id 是申请单行 AutoID）；
+            // 另可参照已审核的退货申请单（SaleGenApplyRet，source_line_id 是申请单行 AutoID）；
             // 参照销售订单只挂订单行（SaleReturnSo，source_line_id 是订单行 iSOsID）。
             Source(kind, "dispatch", ReturnsApplyRead.KindName, "sale_order");
             return kind;

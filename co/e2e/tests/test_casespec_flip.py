@@ -272,10 +272,16 @@ def _exch_sql(rows_after: list[str], mode: list[str] | None = None) -> _Sql:
     return _Sql([
         (_SET, [_rows("1"), _rows("1")]),
         ("iXchgRateStl", mode or [_rows("1|True"), _rows("1|True")]),
-        ("IS NOT NULL;", [_rows("美元")]),
         ("BETWEEN 1 AND 12", [_rows(*[f"{p}|{1 if p == 11 else 0}|{1 if p < 10 else 0}" for p in range(1, 13)])]),
         ("ORDER BY e.i_id", rows_after),
     ])
+
+
+def _run_fx(client: _Replay, sql: _Sql, currency: str = "美元") -> tuple[str, str]:
+    env = _env(client)
+    env.bag["fx_currency"] = currency
+    with mock.patch.object(util, "run_guarded", sql), mock.patch.object(lock, "run_guarded", sql):
+        return exch.exch_floating(env, _SPEC, _STEP)
 
 
 class ExchFloatingTests(unittest.TestCase):
@@ -297,7 +303,7 @@ class ExchFloatingTests(unittest.TestCase):
             {"ok": True, "deleted": True},
         ])
         sql = _exch_sql([_rows("77|5|6.543200"), "", ""])
-        status, detail = _run(exch.exch_floating, client, sql)
+        status, detail = _run_fx(client, sql)
         self.assertEqual(status, "PASS", detail)
         self.assertIn("'5'（日数）", detail)
         self.assertEqual(client.calls[1][1]["code"], "美元:2026:12:2026-12-05")
@@ -308,7 +314,7 @@ class ExchFloatingTests(unittest.TestCase):
     def test_create_failure_still_restores_option(self) -> None:
         client = _Replay([{"ok": True, "rate_mode": "floating"}, U8CoError(409, "u8_rejected", "导入失败")])
         sql = _exch_sql(["", ""])
-        status, detail = _run(exch.exch_floating, client, sql)
+        status, detail = _run_fx(client, sql)
         self.assertEqual(status, "FAIL")
         self.assertIn("导入失败", detail)
         self.assertEqual(sql.hits.count(_SET), 2)
@@ -319,10 +325,16 @@ class ExchFloatingTests(unittest.TestCase):
                           {"ok": True, "rate_mode": "floating", "fields": {"rate": 6.5432, "mode": "floating", "day": "2026-12-05"}},
                           {"ok": True, "deleted": True}])
         sql = _exch_sql([_rows("77|2026-12-05|6.543200"), "", ""], mode=[_rows("1|False")])
-        status, detail = _run(exch.exch_floating, client, sql)
+        status, detail = _run_fx(client, sql)
         self.assertEqual(status, "PASS", detail)
         self.assertNotIn(_SET, sql.hits)
         self.assertIn("本来就是浮动汇率", detail)
+
+    def test_no_foreign_currency_is_na(self) -> None:
+        client = _Replay([])
+        status, detail = _run_fx(client, _exch_sql([]), "")
+        self.assertEqual((status, detail), ("N/A", "账套没有可用的外币"))
+        self.assertEqual(client.calls, [])
 
     def test_no_option_row_is_na(self) -> None:
         client = _Replay([])

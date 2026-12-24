@@ -69,6 +69,7 @@ _CODE_MAX = {
     "exchange_rate": 27,
     # 原因码（桥 ArcReason.CodeMax，EAI 模板 Reason.xml 的编码 10）。
     "reason": 10,
+    "inventory": 60,  # Inventory.cInvCode
     FA_CARD: FA_CODE_MAX,
     "equipment": 30,  # 设备台账（EQ_EQData.cEQCode）
     # U8 操作员、角色（桥 ArcUa.CodeMax，UA_User.cUser_Id nvarchar(20)）。
@@ -205,6 +206,13 @@ def check_read_code(archive: str, code: str | None, label: str) -> None:
         raise ValueError(f"{label} 最长 {limit} 个字符")
 
 
+def _check_template(archive: str, template: str | None) -> None:
+    """模板是同一档案的已有编码，长度上限随档案，至少 30（桥 ArcReq.ParseCreate）。"""
+    limit = max(_CODE_DEFAULT, _CODE_MAX.get(archive, _CODE_DEFAULT))
+    if template is not None and len(template) > limit:
+        raise ValueError(f"template 最长 {limit} 个字符")
+
+
 def check_prefix(archive: str, prefix: str | None) -> None:
     """code_prefix 最长与该档案的编码相同（桥 ArcReq.ParseList）。"""
     limit = _CODE_MAX.get(archive, _CODE_DEFAULT)
@@ -229,8 +237,10 @@ class ArcCreateIn(ArcKeyIn):
         ...,
         description="EAI 标签名 → 值（字符串、数字或布尔）。null 表示不发送；未知标签 400",
     )
-    template: Code | None = Field(
+    template: str | None = Field(
         None,
+        pattern=rf"^{_TRIMMED}$",
+        max_length=60,
         description="模板档案编码。存货必填：以模板的表头为底，再用 code、name、start_date 和 fields 覆盖",
     )
     _op: ClassVar[str] = "create"
@@ -243,6 +253,7 @@ class ArcCreateIn(ArcKeyIn):
     @model_validator(mode="after")
     def _write(self) -> ArcCreateIn:
         check_create_fields(self.archive, self.code, self.fields, self.template, self.archive in _PAIR or self.archive == _EXCH)
+        _check_template(self.archive, self.template)
         return self
 
 

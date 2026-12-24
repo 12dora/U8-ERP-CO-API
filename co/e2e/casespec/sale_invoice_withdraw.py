@@ -7,7 +7,7 @@ sale-invoice-withdraw：沿用 ar-invoice-audit 的挑单 arv_inv（同一个 sr
 sale-invoice-delete-ar-reject：挑一张应收已审核的发票（sale_invoice_ar，同 sale-invoice-unverify-reject）直接删除：
   409 state_mismatch（桥在调用 U8 之前拒绝，不动单据）；启用审批流的发票是 409 workflow_enabled。
 
-只读例外 delete + sale_invoice 的放行与拒绝在桥自检（ReadOnlyVoucherOpsSelfTest）和 API 测试里核对；回归通道的账套可写。
+只读例外 delete + sale_invoice 的放行与拒绝在桥自检（ReadOnlyRulesSelfTest）和 API 测试里核对；回归通道的账套可写。
 """
 
 from __future__ import annotations

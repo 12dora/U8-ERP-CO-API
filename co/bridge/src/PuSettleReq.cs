@@ -13,8 +13,19 @@ namespace U8Co
         internal const string DateKey = "settle_date";
         internal const string GenerateRule = "write:purchase_settle:generate";
         internal const string DeleteRule = "write:purchase_settle:delete";
-        // U8 采购选项「结算单最多载入行数」（PU.iSettleLoadRowCount）的出厂值。
+        // U8 采购选项「结算单最多载入行数」（PU.iSettleLoadRowCount）的出厂值，读不到选项时用。
         internal const int LinesMax = 400;
+
+        // 本账套一张结算单最多的行数：PU.iSettleLoadRowCount，不超过 LineCap.Max（SQL 参数个数上限 2100）。
+        internal static int CapOf(object conn)
+        {
+            return CapOf(AccOption.Int(conn, "PU", "iSettleLoadRowCount", LinesMax));
+        }
+
+        internal static int CapOf(int option)
+        {
+            return option < 1 ? LinesMax : Math.Min(option, LineCap.Max);
+        }
 
         internal static bool Handles(VoucherKind kind)
         {

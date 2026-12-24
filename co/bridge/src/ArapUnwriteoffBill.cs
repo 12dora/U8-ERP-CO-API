@@ -111,7 +111,7 @@ namespace U8Co
             Dictionary<int, decimal[]> map = new Dictionary<int, decimal[]>();
             if (ids == null)
             {
-                foreach (Dictionary<string, object> row in Rows.Query(conn, sql, new object[0], 1001))
+                foreach (Dictionary<string, object> row in LineCap.QueryAll(conn, sql, new object[0]))
                 {
                     map[CoRows.AsId(CoRows.Col(row, "id"))] = Pair(row);
                 }

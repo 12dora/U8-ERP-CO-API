@@ -117,7 +117,7 @@ namespace U8Co
                 }
                 line.RetBefore = RoomNum(row, "r");
                 line.AccBefore = RoomNum(row, job.Invoiced ? "y" : "w");
-                // K12：参照退货申请单时带 UPDLOCK 记下申请行 fretqty 并重查可退数量。
+                // 参照退货申请单时带 UPDLOCK 记下申请行 fretqty 并重查可退数量。
                 LockApply(conn, line);
                 if (Linked(line))
                 {

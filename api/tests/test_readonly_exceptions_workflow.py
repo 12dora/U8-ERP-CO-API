@@ -13,13 +13,14 @@ import pytest
 from tests.support import audit_line, entry
 from tests.test_co_gate import FakeBridge, _login
 from tests.test_readonly_exceptions import _RO, _exits, _gated, _refused
-from u8co_api.readonly_exceptions import ReadOnlyException, allows, caller_allowed, match_of, parse_exceptions
-from u8co_api.readonly_workflow_ops import WORKFLOW_OPS, WORKFLOW_VOUCHERS
+from u8co_api.readonly_exceptions import allows, match_of, parse_exceptions
 
 _APP = "approval-app"
 _BASE = {"accounts": ["803"], "type": "workflow"}
 _WHO = {"acc": "803", "operator": "op001"}
 _QM = "qm_incoming_check"
+_OPS = ("approve", "disagree")
+_VOUCHERS = ("qm_incoming_check", "qm_product_check", "qm_incoming_reject", "qm_product_reject")
 _CLOSED = ("submit", "withdraw", "return", "abandon", "resubmit")
 
 
@@ -37,18 +38,10 @@ def _ask(voucher: str = _QM, **extra) -> dict:
 # ---- 解析 ----
 
 
-def test_workflow_registry_is_closed() -> None:
-    assert WORKFLOW_OPS == ("approve", "disagree")
-    assert WORKFLOW_VOUCHERS == ("qm_incoming_check", "qm_product_check", "qm_incoming_reject", "qm_product_reject")
-    assert all(caller_allowed("workflow", op) for op in WORKFLOW_OPS)
-    assert not any(caller_allowed("workflow", op) for op in _CLOSED)
-
-
-@pytest.mark.parametrize("op", WORKFLOW_OPS)
-@pytest.mark.parametrize("voucher", WORKFLOW_VOUCHERS)
+@pytest.mark.parametrize("op", _OPS)
+@pytest.mark.parametrize("voucher", _VOUCHERS)
 def test_caller_row_parses_and_summarises(op: str, voucher: str) -> None:
     (item,) = _rule(op, voucher)
-    assert (item.type, item.op, item.voucher, item.callers, item.operators) == ("workflow", op, voucher, (_APP,), ())
     assert item.summary() == {**_BASE, "callers": [_APP], "op": op, "voucher": voucher}
 
 
@@ -90,7 +83,7 @@ def test_invalid_rows_stop_the_process(over: dict, text: str) -> None:
 # ---- allows / match_of ----
 
 
-@pytest.mark.parametrize("op", WORKFLOW_OPS)
+@pytest.mark.parametrize("op", _OPS)
 def test_caller_row_admits_any_operator(op: str) -> None:
     rules = _rule(op)
     for operator in ("op001", "op002", "OP003"):
@@ -120,16 +113,6 @@ def test_wrong_voucher_account_or_caller_is_refused() -> None:
     assert allows(rules, "co:workflow/approve", {**_ask(), "acc": "801"}, _APP) is False
     for trust in ("tool", "Approval-App", "", None):
         assert allows(rules, "co:workflow/approve", _ask(), trust) is False, trust
-
-
-def test_forged_rows_do_not_widen() -> None:
-    for op, voucher in (("submit", _QM), ("return", _QM), ("approve", "sale_order"), ("approve", None)):
-        rule = ReadOnlyException(("803",), (), "workflow", op, None, voucher, callers=(_APP,))
-        assert allows((rule,), f"co:workflow/{op}", _ask(voucher or _QM), _APP) is False, (op, voucher)
-    both = ReadOnlyException(("803",), ("op001",), "workflow", "approve", None, _QM, callers=(_APP,))
-    assert allows((both,), "co:workflow/approve", _ask(), _APP) is False
-    archives = ReadOnlyException(("803",), (), "workflow", "approve", ("customer",), _QM, callers=(_APP,))
-    assert allows((archives,), "co:workflow/approve", _ask(), _APP) is False
 
 
 # ---- 闸门（走真实路由） ----
@@ -177,7 +160,7 @@ def test_other_trust_entry_is_refused_over_http() -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("op", WORKFLOW_OPS)
+@pytest.mark.parametrize("op", _OPS)
 def test_dry_run_passes_the_gate_like_a_real_call(op: str) -> None:
     fake = FakeBridge()
     client = _app(fake, _rule(op))

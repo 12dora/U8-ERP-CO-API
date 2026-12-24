@@ -120,7 +120,7 @@ namespace U8Co
             {
                 many[i] = "C" + i;
             }
-            Refused("ic 21", With(Body(1, 2, null), "ic_customers", many), "ic_customers");
+            Refused("ic over limit", With(Body(1, 2, null), "ic_customers", many), "ic_customers");
         }
 
         // 分类维度 + 级次 + 过滤：收入、成本两侧用同一个分类键，? 的顺序 = 文本里的先后。
@@ -195,6 +195,22 @@ namespace U8Co
                 (string)ps[3] == "C900001", (string)ps[4] == "C900002", (int)ps[5] == 2026, (string)ps[8] == "1001%",
                 (string)ps[9] == "C900001", (string)ps[10] == "C900002", sql.Contains("q.cCusCode IN (?, ?)"),
                 !sql.Contains("GROUP BY"), sql.Contains("ON 1 = 1")));
+            CheckIcLimit();
+        }
+
+        // 客户个数取上限时，参数个数仍低于 SQL Server 的 2100 个。
+        static void CheckIcLimit()
+        {
+            object[] most = new object[ReportsMgmtSalesReq.MaxIcCustomers];
+            for (int i = 0; i < most.Length; i++)
+            {
+                most[i] = "C" + i;
+            }
+            MgmtSalesArgs m = ReportsMgmtSalesReq.Parse(With(Body(1, 12, new object[] { "customer" }), "ic_customers", most));
+            List<object> ps = new List<object>();
+            string sql = ReportsMgmtSalesSql.Query(null, m.ForCustomers(m.IcCustomers), 2026,
+                ReportsMgmtSales.CalendarBounds(2026, 1, 12), ps);
+            Expect("ic limit", All(m.IcCustomers.Length == most.Length, Count(sql) == ps.Count, ps.Count < 2100));
         }
 
         static void CheckFill()

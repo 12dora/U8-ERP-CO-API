@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from co.e2e.account_values import home_currency, tax_rate
 from co.e2e.casespec import pu_settle_manual_sql as q
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
@@ -79,10 +80,10 @@ def _made_verified(run: _Run, route: str, body: dict, what: str) -> int:
 
 
 def _order(run: _Run, seed: _Seed, qty: int) -> tuple[int, int]:
-    """本币普通采购订单（无税单价 1、税率 13）→ 审核；返回（订单 id, 订单行 ID）。"""
+    """本币普通采购订单（无税单价 1、账套缺省税率）→ 审核；返回（订单 id, 订单行 ID）。"""
     head = {"cVenCode": seed.ven, "cDepCode": seed.dep, "cPTCode": seed.ptype, "cBusType": "普通采购",
-            "cexch_name": "人民币", "nflat": 1, "iTaxRate": 13, "dPODate": run.env.today, "cMemo": _MEMO}
-    line = {"cInvCode": seed.inv, "iQuantity": qty, "iUnitPrice": 1, "iPerTaxRate": 13}
+            "cexch_name": home_currency(run.env.bag), "nflat": 1, "iTaxRate": tax_rate(run.env.bag), "dPODate": run.env.today, "cMemo": _MEMO}
+    line = {"cInvCode": seed.inv, "iQuantity": qty, "iUnitPrice": 1, "iPerTaxRate": tax_rate(run.env.bag)}
     po = _made_verified(run, _CREATE, {"type": "purchase_order", "head": head, "lines": [line]}, "新建采购订单")
     return po, _line_id(run.cell(po_line_sql(str(po))), "订单行")
 
@@ -134,14 +135,18 @@ def _nosrc_in(run: _Run, seed: _Seed, qty: int) -> int:
             "ddate": run.env.today, "cmemo": _MEMO}
     if qty < 0:
         head["red"] = True
-    line = {"cinvcode": seed.inv, "iquantity": abs(qty), "iunitcost": 1, "itaxrate": 13}
+    line = {"cinvcode": seed.inv, "iquantity": abs(qty), "iunitcost": 1, "itaxrate": tax_rate(run.env.bag)}
     pin = run.made(_CREATE, {"type": "purchase_in", "head": head, "lines": [line]}, "新建采购入库单")
     run.drop("purchase_in", pin)
     return pin
 
 
 def _invoice(run: _Run, pin: int, rd_line: int, qty: int) -> int:
-    """参照采购入库生成专用发票（红字入库生成红字发票，数量送正数）→ 采购复核；返回发票第一行 ID。"""
+    return _invoice_doc(run, pin, rd_line, qty)[1]
+
+
+def _invoice_doc(run: _Run, pin: int, rd_line: int, qty: int) -> tuple[int, int]:
+    """参照采购入库生成专用发票（红字入库生成红字发票，数量送正数）→ 采购复核；返回（发票 id, 第一行 ID）。"""
     code = "SM" + datetime.now().strftime("%m%d%H%M%S%f")[:14]
     head = {"cPBVCode": code, "cPBVBillType": "01", "dPBVDate": run.env.today}
     body = {"type": "purchase_invoice", "id": pin, "head": head, "lines": [{"source_line_id": rd_line, "quantity": qty}]}
@@ -149,7 +154,7 @@ def _invoice(run: _Run, pin: int, rd_line: int, qty: int) -> int:
     run.drop("purchase_invoice", pbv)
     run.ok(_VERIFY, {"type": "purchase_invoice", "id": pbv, "action": "verify"}, "采购发票复核")
     run.unverify("purchase_invoice", pbv)
-    return _line_id(run.cell(q.bill_line_sql(pbv)), "发票行")
+    return pbv, _line_id(run.cell(q.bill_line_sql(pbv)), "发票行")
 
 
 def _line_id(text: str, what: str) -> int:

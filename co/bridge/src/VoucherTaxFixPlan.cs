@@ -86,7 +86,7 @@ namespace U8Co
         // 或按汇率算出的本币无税金额超出本币价税合计 400；有行要写时，请求的每一行 expect 都必须等于当前值，否则 409
         // expect_mismatch（一次列出全部不符的行）。所有行四列都已是目标值时不写、不看 expect：同一请求重发（含首次结果未知
         // 后的重试）得到 changed=false。
-        internal static void Fill(TaxFixAsk ask, Dictionary<int, Dictionary<string, object>> rows, decimal rate)
+        internal static void Fill(TaxFixAsk ask, Dictionary<int, Dictionary<string, object>> rows, CurrencyCalc fx)
         {
             for (int i = 0; i < ask.Lines.Count; i++)
             {
@@ -98,7 +98,7 @@ namespace U8Co
                 }
                 Read(line, row);
                 CheckRange(line, i);
-                Plan(line, rate);
+                Plan(line, fx);
                 CheckNatRange(line, i);
             }
             if (Changing(ask).Count > 0)
@@ -156,11 +156,11 @@ namespace U8Co
             }
         }
 
-        // 税额 = 价税合计 − 无税金额；本币无税金额 = 无税金额 × 汇率（2 位，四舍五入），本币税额 = 本币价税合计 − 本币无税金额。
-        internal static void Plan(TaxFixLine line, decimal rate)
+        // 税额 = 价税合计 − 无税金额；本币无税金额按币种折算方式由汇率算出（CurrencyCalc），本币税额 = 本币价税合计 − 本币无税金额。
+        internal static void Plan(TaxFixLine line, CurrencyCalc fx)
         {
             line.NewTax = line.Sum - line.Money;
-            line.NewNatMoney = rate == 1m ? line.Money : decimal.Round(line.Money * rate, 2, MidpointRounding.AwayFromZero);
+            line.NewNatMoney = fx.HomeMoney(line.Money);
             line.NewNatTax = line.NatSum - line.NewNatMoney;
             line.Changes = line.Money != line.OldMoney || line.NewTax != line.OldTax
                 || line.NewNatMoney != line.OldNatMoney || line.NewNatTax != line.OldNatTax;

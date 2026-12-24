@@ -29,6 +29,42 @@ def test_forwards_income_accounts_trimmed() -> None:
     assert sent["income_accounts"] == {"1000101": "600104", "1000102": "600102"}
 
 
+def _mix(*kinds: str) -> list[dict]:
+    return [{"type": kind, "id": at + 5} for at, kind in enumerate(kinds)]
+
+
+def test_invoice_with_bill_forwards_income_accounts() -> None:
+    for refs in (_mix("sale_invoice", "ar_bill"), _mix("ar_bill", "sale_invoice")):
+        sent = _send({"flag": "AR", "type": "sale_invoice", "ids": refs, "income_accounts": {"1000101": "600104"}})
+        assert (sent["ids"], sent["income_accounts"]) == (refs, {"1000101": "600104"})
+
+
+def test_forwards_opposite_accounts_trimmed() -> None:
+    """对方分录换方向的科目：单张、任意混合合并都原样转给桥。"""
+    note = {"flag": "AR", "type": "ar_bill", "id": 5}
+    mixed = {"flag": "AR", "type": "sale_invoice", "ids": _mix("sale_invoice", "ar_bill", "ar_bill")}
+    for body in (note, mixed, {"flag": "AP", "type": "ap_bill", "id": 5}):
+        assert _send({**body, "opposite_accounts": [" 660104 ", "640101"]})["opposite_accounts"] == ["660104", "640101"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "refs"),
+    (
+        ("AR", _mix("sale_invoice", "sale_invoice", "ar_bill")),
+        ("AR", _mix("sale_invoice", "ar_bill", "ar_bill")),
+        ("AR", _mix("sale_invoice", "ar_receipt")),
+        ("AR", _mix("ar_bill", "ar_receipt")),
+        ("AP", _mix("purchase_invoice", "ap_bill")),
+    ),
+)
+def test_other_mixtures_refuse_income_accounts(flag: str, refs: list[dict]) -> None:
+    fake = FakeBridge()
+    denied = _client(fake).post(_VOUCHER, json=_auth(flag=flag, ids=refs, income_accounts={"1": "6001"}))
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["field"] == "income_accounts"
+    assert fake.calls == []
+
+
 def test_merge_forwards_income_accounts() -> None:
     refs = [{"type": "sale_invoice", "id": 1000006}, {"type": "sale_invoice", "id": 1000007}]
     sent = _send({"flag": "AR", "ids": refs, "income_accounts": {"1000101": "600104"}})
@@ -100,6 +136,12 @@ def test_misused_fields_are_400_before_the_bridge(body: dict) -> None:
         ({**_SALE, "income_accounts": {"0": "6001"}}, "income_accounts.0"),
         ({**_SALE, "income_accounts": {"1": "60 01"}}, "income_accounts.1"),
         ({"flag": "AR", "type": "ar_receipt", "id": 5, "income_accounts": {"1": "6001"}}, "income_accounts"),
+        ({**_SALE, "opposite_accounts": []}, "opposite_accounts"),
+        ({**_SALE, "opposite_accounts": [str(i) for i in range(1, 102)]}, "opposite_accounts"),
+        ({**_SALE, "opposite_accounts": ["6601", "66 01"]}, "opposite_accounts.1"),
+        ({**_SALE, "opposite_accounts": ["6601", " 6601"]}, "opposite_accounts.1"),
+        ({"flag": "AR", "type": "ar_receipt", "id": 5, "opposite_accounts": ["6601"]}, "opposite_accounts"),
+        ({**_SALE, "opposite_accounts": ["6601"], "use_engine": True, "dry_run": True}, "use_engine"),
         ({**_SALE, "with_arap_verify": True}, "with_arap_verify"),
         ({"flag": "AR", "type": "ar_bill", "id": 5, "with_arap_verify": True, "dry_run": True}, "with_arap_verify"),
     ],

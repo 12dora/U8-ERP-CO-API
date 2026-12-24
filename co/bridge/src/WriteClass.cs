@@ -219,23 +219,14 @@ namespace U8Co
             return info;
         }
 
-        // 入队后的任务：请求体在 item.Body（旧版审核路由没有，用 item.Action）。
+        // 入队后的任务。
         public static WriteRequestInfo Of(WorkItem item)
         {
             if (item == null)
             {
                 return null;
             }
-            Dictionary<string, object> body = item.Body;
-            if (body == null)
-            {
-                body = new Dictionary<string, object>();
-                body["action"] = item.Action;
-                if (item.Type != null)
-                {
-                    body["type"] = item.Type.Name;
-                }
-            }
+            Dictionary<string, object> body = BodyOf(item);
             WriteRequestInfo info = Of(item.Path, body);
             if (info == null)
             {
@@ -245,6 +236,22 @@ namespace U8Co
             info.Operator = item.Operator;
             info.DryRun = DryOf(item.Path, body, item.DryRun);
             return info;
+        }
+
+        // 任务的请求体；旧版审核路由没有，按任务上的 action 与单据类型补。
+        internal static Dictionary<string, object> BodyOf(WorkItem item)
+        {
+            if (item.Body != null)
+            {
+                return item.Body;
+            }
+            Dictionary<string, object> body = new Dictionary<string, object>();
+            body["action"] = item.Action;
+            if (item.Type != null)
+            {
+                body["type"] = item.Type.Name;
+            }
+            return body;
         }
 
         // 自动核销的 dry_run 是它自己的试算参数（不经 DryRunReq），同样算预演。
@@ -276,7 +283,7 @@ namespace U8Co
             return "other";
         }
 
-        // 新增、修改、生单的表体行数（请求体 lines 数组；销售发票参照多张发货单是 sources 各张 lines 的合计）；其余为 0。
+        // 新增、修改、生单、变更的表体行数（请求体 lines 数组；销售发票参照多张发货单是 sources 各张 lines 的合计）；其余为 0。
         static int LinesOf(string op, Dictionary<string, object> body)
         {
             if (op != "create" && op != "update" && op != "generate" && op != VoucherChange.Op)
@@ -561,7 +568,7 @@ namespace U8Co
             return policy;
         }
 
-        // 主请求放行后，连带的写入（WriteClass.Implied：销售出库单复合修改、取消制单带 with_arap_unverify 时的应收 / 应付弃审）
+        // 主请求放行后，连带的写入（WriteImplied：销售出库单复合修改、取消制单带 with_arap_unverify 时的应收 / 应付弃审）
         // 逐条按单独发的请求判定。
         static BridgeException Decide(WriteRequestInfo info, Dictionary<string, object> body, out string policy)
         {

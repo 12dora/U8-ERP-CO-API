@@ -4,7 +4,7 @@
 读、写权限来自令牌里信任项配置的声明（缺省 u8co_read、u8co_write）或 scope，见 auth.py。
 MGMT（经营管理查询，/v1/co/mgmt/*）只认经营管理权限（信任项的 mgmt_claim / mgmt_scope），读、写权限都不代替它。
 多账套汇总、合并报表、公司间对账（reports/aggregate、consolidation、intercompany_match）按账套返回金额，同样归 MGMT。
-PERM_EVALUATE（perm/evaluate，查别的操作员的权限）只给信任项写了 perm_evaluate: true 的调用方，且令牌要有读或写权限。
+PERM_EVALUATE（perm/evaluate、perm/check_operations，查别的操作员的权限）只给信任项写了 perm_evaluate: true 的调用方，且令牌要有读或写权限。
 STATS（调用统计，/v1/co/stats/*）只给信任项写了 stats: true 的调用方，同样要有读或写权限；由 may_read_stats 判定。
 """
 
@@ -239,6 +239,7 @@ ACCESS = {
     # 当前操作员自己的有效权限（与桥过滤数据用的是同一份）；查别的操作员的权限另有一级。
     "co:perm/snapshot": READ,
     "co:perm/evaluate": PERM_EVALUATE,
+    "co:perm/check_operations": PERM_EVALUATE,  # 写入操作的权限自检
     # 调用统计（本服务自己的统计库，不访问桥）。
     "co:stats/usage": STATS,
     "co:stats/candidates": STATS,

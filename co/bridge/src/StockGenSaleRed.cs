@@ -29,7 +29,7 @@ namespace U8Co
         // cur / before 是 OpenLines 的第 4 项（原值）；符号错误（红字写成 +n）不会因取绝对值而被放过。
         static bool OutMoved(decimal[] cur, decimal[] before, decimal plus, int sign)
         {
-            return Math.Abs(cur[3] - before[3] - sign * plus) <= 0.000001m;
+            return StockUnits.QtySame(cur[3], before[3] + sign * plus);
         }
         // ===== 可调整块结束 =====
 

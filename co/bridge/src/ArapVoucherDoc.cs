@@ -94,7 +94,7 @@ namespace U8Co
             string rowsSql = XjRowsSql.Replace("{dm}", WriteoffSql.Dec("d.iDAmount", 2)).Replace("{cm}", WriteoffSql.Dec("d.iCAmount", 2))
                 .Replace("{dmf}", WriteoffSql.Dec("d.iDAmount_f", 2)).Replace("{cmf}", WriteoffSql.Dec("d.iCAmount_f", 2))
                 .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail);
-            doc.Rows = Rows.Query(conn, rowsSql, new object[] { doc.Flag, doc.XjCancelNo }, 1001);
+            doc.Rows = LineCap.QueryAll(conn, rowsSql, new object[] { doc.Flag, doc.XjCancelNo });
             doc.XjRowCount = doc.Rows.Count;
             PickXjCloseBill(doc);
         }
@@ -158,7 +158,7 @@ namespace U8Co
                 .Replace("{dmf}", WriteoffSql.Dec("d.iDAmount_f", 2)).Replace("{cmf}", WriteoffSql.Dec("d.iCAmount_f", 2))
                 .Replace("{rate}", WriteoffSql.Dec("d.iExchRate", 10)).Replace("{detail}", doc.Detail)
                 .Replace("{lock}", locked ? " with (UPDLOCK, HOLDLOCK)" : "").Replace("{proc}", procCond);
-            return Rows.Query(conn, sql, new object[] { doc.Flag, doc.VType, doc.Code }, 1001);
+            return LineCap.QueryLines(conn, sql, new object[] { doc.Flag, doc.VType, doc.Code });
         }
 
         internal const string CashSettledText = "现结发票请在 U8 客户端制单";
@@ -234,7 +234,7 @@ namespace U8Co
             return kind == "ar_receipt" || kind == "ap_payment" || ArapVoucherRule.IsRefund(kind);
         }
 
-        static Dictionary<string, object> Head(object conn, string kind, int id)
+        internal static Dictionary<string, object> Head(object conn, string kind, int id)
         {
             Dictionary<string, object> head = IsReceipt(kind)
                 ? WriteoffSql.Receipt(conn, id)
@@ -256,23 +256,33 @@ namespace U8Co
             return kind == "ap_payment" || kind == "ar_refund" ? new string[] { "49" } : WriteoffKind.Of(kind).Types;
         }
 
-        static void CheckHead(VoucherDoc doc)
+        // 表头确实是请求的单据类型：cVouchType 属于该类型，收付款单、应收应付单的 cFlag 等于 flag（同一张表按 id 读得到别类单据）。
+        // 制单（CheckHead）与按 ids 取消制单（ArapVoucherDropSet）共用。
+        internal static void CheckKind(string kind, string flag, Dictionary<string, object> head)
         {
-            string kind = doc.Kind;
-            if (Array.IndexOf(Types(kind), doc.VType) < 0)
+            if (Array.IndexOf(Types(kind), CoRows.Col(head, "vtype")) < 0)
             {
                 throw new BridgeException(400, "bad_request", "只支持销售发票 26 / 27、采购发票 01 / 02、收款单 48、付款单 49、应收单 R0、应付单 P0、"
                     + "供应商退款 48、客户退款 49");
             }
-            bool flagged = IsReceipt(kind) || kind == "ar_bill" || kind == "ap_bill";
-            if (flagged && CoRows.Col(doc.Head, "flag") != doc.Flag)
+            if (Flagged(kind) && CoRows.Col(head, "flag") != flag)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
+        }
+
+        static bool Flagged(string kind)
+        {
+            return IsReceipt(kind) || kind == "ar_bill" || kind == "ap_bill";
+        }
+
+        static void CheckHead(VoucherDoc doc)
+        {
+            CheckKind(doc.Kind, doc.Flag, doc.Head);
             if (CoRows.Col(doc.Head, "auditor").Length == 0)
             {
                 string side = doc.Flag == "AP" ? "应付" : "应收";
-                throw Refuse(IsReceipt(kind) || flagged ? "单据未审核" : "发票未" + side + "审核");
+                throw Refuse(Flagged(doc.Kind) ? "单据未审核" : "发票未" + side + "审核");
             }
         }
 

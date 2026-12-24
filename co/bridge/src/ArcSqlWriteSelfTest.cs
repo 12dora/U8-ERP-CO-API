@@ -14,6 +14,7 @@ namespace U8Co
             CheckAgreement();
             CheckPairEdit();
             CheckWiring();
+            CheckProjectRefs();
         }
 
         static void CheckCols()
@@ -76,6 +77,7 @@ namespace U8Co
         {
             ArcKind k = ArcKind.Find("inventory");
             Expect("inv extra pairs", k.Extra.Length == 2 * 99 && k.Extra[0] == k.Extra[1]);
+            CheckInventoryCode(k);
             ArcMap map = ArcMap.Fixed(new string[] { "fbuyexcess", "fBuyExcess" });
             map.Append(k.Extra);
             Expect("inv map", map.Canon("FInvOutUpLimit") == "finvoutuplimit" && map.Column("iwarrantyperiod") == "iwarrantyperiod");
@@ -84,6 +86,13 @@ namespace U8Co
             Expect("inv read only", k.Blocked("fMaterialCost") && k.Blocked("dInvCreateDatetime") && !k.Blocked("idrawtype"));
             Expect("inv read only map", map.Canon("fMaterialCost") == "fMaterialCost" && k.UpdSkipped("bX64") && k.TplSkipped("bX64"));
             return map;
+        }
+
+        // 编码长度同 Inventory.cInvCode。
+        static void CheckInventoryCode(ArcKind k)
+        {
+            Expect("inv code max", k.CodeMax == 60 && ArcReq.CheckCode(new string('A', 60), "code", k.CodeMax).Length == 60);
+            Rejects("inv code long", delegate { ArcReq.CheckCode(new string('A', 61), "code", k.CodeMax); });
         }
 
         static void CheckInventoryValues()
@@ -174,6 +183,15 @@ namespace U8Co
             Expect("define create dry", DryRunModes.Lookup("archives/create", "user_define", "archive_create", "") == "validate");
             Expect("define update rule", PermRegistry.ForKey(ArcGuard.RuleKey("user_define", "update")) != null);
             Expect("contra update rule", PermRegistry.ForKey(ArcGuard.RuleKey("customer_inventory", "update")) != null);
+        }
+
+        // 项目引用探查：有大类列按（大类, 编码），现金流量项目的引用表没有大类列时只按编码。
+        static void CheckProjectRefs()
+        {
+            Expect("project ref probe", ArcProjectUse.ProbeSql("[T]", "[citem_class]", "[citem_id]")
+                == "SELECT TOP 1 1 AS x FROM dbo.[T] WHERE [citem_class]=? AND [citem_id]=?");
+            Expect("cash ref probe", ArcProjectUse.ProbeSql("[GL_CashTable]", "", "[cCashItem]")
+                == "SELECT TOP 1 1 AS x FROM dbo.[GL_CashTable] WHERE [cCashItem]=?");
         }
 
         static void ColRejects(string name, ArcCol col, string value)

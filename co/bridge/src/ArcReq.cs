@@ -127,7 +127,8 @@ namespace U8Co
             string template = Text(body, "template");
             if (template != null)
             {
-                Template = CheckCode(template, "template");
+                // 模板是同一档案的已有编码，长度上限随档案。
+                Template = CheckCode(template, "template", Math.Max(MaxCode, Kind.CodeMax));
             }
             if (Kind.NeedTemplate && Template == null)
             {

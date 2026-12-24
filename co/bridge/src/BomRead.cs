@@ -9,7 +9,6 @@ namespace U8Co
     // 修改前的整行打底（RowOf）和写后回读也用这里的查询。
     internal static class BomRead
     {
-        const int LinesCap = 5000;
         const string HeadSql = "select convert(varchar(20), b.BomId) as bom_id, convert(varchar(10), b.BomType) as bom_type,"
             + " bp.InvCode as inv_code, i.cInvName as inv_name, i.cInvStd as inv_std, convert(varchar(20), p.ParentId) as part_id,"
             + " convert(varchar(10), b.Version) as version, b.VersionDesc as version_desc,"
@@ -73,7 +72,7 @@ namespace U8Co
 
         internal static List<Dictionary<string, object>> Lines(object conn, int id)
         {
-            List<Dictionary<string, object>> lines = Rows.Query(conn, LinesSql, new object[] { id }, LinesCap);
+            List<Dictionary<string, object>> lines = Rows.Query(conn, LinesSql, new object[] { id }, int.MaxValue);
             BomSubs.Attach(conn, id, lines);
             return lines;
         }

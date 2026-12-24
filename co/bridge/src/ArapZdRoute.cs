@@ -68,7 +68,7 @@ namespace U8Co
 
         // 判断单据制单（arap/voucher）是否应走 U8 制单引擎：
         // 1) dry_run 且显式指定 use_engine（对照预演）；
-        // 2) 合并制单（ids）且任一合并选项（bUnite* / iUniteDefine）开启且未传 with_arap_verify / income_accounts；
+        // 2) 合并制单（ids）且任一合并选项（bUnite* / iUniteDefine）开启且未传 with_arap_verify / income_accounts / opposite_accounts；
         // 3) 仅在测试账套上：含现结发票（XJ，按原口径 cVouchType / cVouchID 匹配）时走引擎；非测试账套不进引擎，保持原 409 文案。
         public static bool ShouldUseForDocs(object conn, WorkItem item, VoucherAsk ask)
         {
@@ -80,7 +80,7 @@ namespace U8Co
             {
                 return true;
             }
-            if (ask.Merge && ask.Income.Count == 0 && ArapZdBack.UniteOptionsOn(conn, ask.Flag))
+            if (ask.Merge && !ask.BridgeOnly && ArapZdBack.UniteOptionsOn(conn, ask.Flag))
             {
                 return true;
             }
@@ -126,7 +126,7 @@ namespace U8Co
             }
             bool routedDirect = (ask.Style == "9G" || ask.Style == "9H") && IsDirectWriteoff(conn, plan.Rows);
             string date = ArapProcVoucherLoad.Date(conn, ask, plan.Rows, loginYear);
-            ZdOutput output = ArapZdEngine.Generate(ctx, BuildProcReq(ask, plan.Rows, date, loginYear));
+            ZdOutput output = ArapZdEngine.Generate(ctx, BuildProcReq(conn, ask, plan.Rows, date, loginYear));
             RequireCleanTrans(conn);
             BindProcPlan(plan, output);
             GlCheck.Order(conn, plan.Gl.Key, date, false);
@@ -150,7 +150,7 @@ namespace U8Co
             }
         }
 
-        static ZdRequest BuildProcReq(ProcVoucherAsk ask, List<ProcVoucherRow> rows, string date, int year)
+        static ZdRequest BuildProcReq(object conn, ProcVoucherAsk ask, List<ProcVoucherRow> rows, string date, int year)
         {
             ZdRequest req = new ZdRequest();
             req.Flag = ask.Flag;
@@ -161,6 +161,7 @@ namespace U8Co
             req.DefaultOutSign = ArapProcVoucherReq.OutSign(ask.Style, ask.Flag);
             req.Digest = ask.Digest;
             req.CashItems = ask.CashItems;
+            string sign = GlSign.Tentative(conn, req.Sign, req.DefaultSign);
             for (int i = 0; i < ask.CancelNos.Count; i++)
             {
                 string no = ask.CancelNos[i];
@@ -171,7 +172,7 @@ namespace U8Co
                 item.VouchId = "";
                 item.ProcSign = req.DefaultOutSign;
                 item.Group = "1";
-                item.Sign = req.DefaultSign;
+                item.Sign = sign;
                 item.Date = date;
                 item.DwCode = FirstDw(rows, no);
                 req.Items.Add(item);

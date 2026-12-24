@@ -31,7 +31,6 @@ SEARCH_LIMIT = 200
 AGING_BUCKETS = (30, 60, 90, 180)
 AGING_LIMIT = 1000
 CREDIT_DAYS = 60
-GL_BASE_YEAR = 2024
 PROC_FLAGS = ("AR", "AP")
 # 事件服务处理记录增量的回退量（auto_id_lag 缺省值）。
 PROC_LAG = 500
@@ -50,6 +49,7 @@ class PerfCtx:
     call: U8Call
     today: str
     repeat: int = 1
+    base_year: int = 0  # 通道配置的账套年度（account.year），0 表示只查登录日期所在年度
     marks: dict[str, Any] = field(default_factory=dict)
     notes: dict[str, Any] = field(default_factory=dict)
 
@@ -171,7 +171,7 @@ def gl_year(ctx: PerfCtx, year: int) -> list[dict]:
 
 
 def run_gl(ctx: PerfCtx) -> None:
-    for year in sorted({GL_BASE_YEAR, ctx.year}):
+    for year in sorted({ctx.base_year or ctx.year, ctx.year}):
         gl_year(ctx, year)
 
 

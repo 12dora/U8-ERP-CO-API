@@ -99,7 +99,7 @@ namespace U8Co
                 ask.Chosen = Pick(rows, ask.LineIds, ask.Closing);
                 GateRows(ask);
                 CallProc(ctx, ask);
-                List<Dictionary<string, object>> after = Rows.Query(ctx.Conn, RowsSql, new object[] { ask.Id }, 5000);
+                List<Dictionary<string, object>> after = LineCap.QueryLines(ctx.Conn, RowsSql, new object[] { ask.Id });
                 Confirm(rows, after, ask);
                 DropTemp(ctx.Conn);
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -117,7 +117,7 @@ namespace U8Co
 
         static List<Dictionary<string, object>> LockRows(object conn, int id)
         {
-            List<Dictionary<string, object>> rows = Rows.Query(conn, LockSql, new object[] { id }, 5000);
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LockSql, new object[] { id });
             if (rows.Count == 0)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");

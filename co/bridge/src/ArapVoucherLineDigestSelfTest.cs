@@ -32,8 +32,7 @@ namespace U8Co
             Expect("ld parse", ask.LineDigests.Count == 2 && ask.LineDigests[101] == "销售示例客户甲存货A" && ask.LineDigests[102] == "B");
             Expect("ld none", ArapVoucherReq.Parse(Body(Sale + "}")).LineDigests.Count == 0
                 && ArapVoucherReq.Parse(Body(Sale + ",\"line_digests\":null}")).LineDigests.Count == 0);
-            Expect("ld fields", Array.IndexOf(ArapVoucherReq.Fields(false), ArapVoucherLineDigest.Field) >= 0
-                && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherPath), ArapVoucherLineDigest.Field) >= 0
+            Expect("ld fields", Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherPath), ArapVoucherLineDigest.Field) >= 0
                 && Array.IndexOf(Requests.RouteFields(Requests.ArapVoucherRedoPath), ArapVoucherLineDigest.Field) >= 0);
             string merged = "{\"flag\":\"AR\",\"type\":\"sale_invoice\",\"ids\":[{\"type\":\"sale_invoice\",\"id\":5},"
                 + "{\"type\":\"sale_invoice\",\"id\":6}],\"line_digests\":{\"7\":\"A\"}}";

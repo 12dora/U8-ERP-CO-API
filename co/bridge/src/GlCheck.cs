@@ -211,6 +211,10 @@ namespace U8Co
             }
             Exists(conn, seen, "SELECT TOP 1 'x' x FROM foreigncurrency WHERE cexch_name=?", line.Currency,
                 at + "币种 " + line.Currency + " 不存在");
+            if (seen.Add("bcal\n" + line.Currency))
+            {
+                CurrencyCalc.RequireMultiply(conn, line.Currency);
+            }
         }
 
         // 同一请求里同一个编码只查一次。键带上 SQL，避免不同档案的同名编码互相顶替。
