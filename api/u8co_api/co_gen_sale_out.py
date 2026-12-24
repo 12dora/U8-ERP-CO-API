@@ -2,6 +2,7 @@
 
 每行只收 source_line_id（发货单行 iDLsID）、quantity，另可带批号 cbatch、货位 cposition（字符串）。
 同一发货行可以列多次（按批号 / 货位拆行），（行、批号、货位）不能重复；是否批次存货、货位仓库、可用量由桥查。
+表头 ccode（只限参照发货单）的形状同改单号（co_edit_code）；code_to_head 列出接收最终单号的 chdefineN，与桥 StockGenSaleCode 一致。
 """
 
 from __future__ import annotations
@@ -9,8 +10,13 @@ from __future__ import annotations
 import math
 import re
 
+from u8co_api.co_edit_code import keep_code_rest
 from u8co_api.co_edit_pins import check_dispatch_head_pins, check_line_extra_pins
 from u8co_api.co_sale_pins import _HEAD_DEF, is_extra_define
+from u8co_api.errors import FieldValueError
+
+CODE_TO_HEAD = "code_to_head"
+CODE_TO_HEAD_MAX = 99
 
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12
@@ -75,6 +81,35 @@ def check_sale_out_head(head: dict | None) -> None:
                 raise ValueError("ddate 必须是 yyyy-MM-dd")
         elif not (low == "cmemo" or _HEAD_DEF.fullmatch(low) or is_extra_define(low, "h")):
             raise ValueError("不能设置字段 " + key)
+
+
+def check_code_to_head(kind: str, names: list[str] | None, head: dict | None) -> None:
+    """接收最终单号的表头扩展自定义项：只限销售出库单，chdefine1–99，不重复，也不能同时在 head 里。"""
+    if names is None:
+        return
+    if kind != "sale_out":
+        raise FieldValueError(CODE_TO_HEAD, "只有参照生成销售出库单可以给 " + CODE_TO_HEAD)
+    taken = {key.strip().lower() for key in head or {}}
+    seen: set[str] = set()
+    for index, name in enumerate(names):
+        path, low = f"{CODE_TO_HEAD}.{index}", name.strip().lower()
+        if not is_extra_define(low, "h"):
+            raise FieldValueError(path, CODE_TO_HEAD + " 只收表头扩展自定义项 chdefine1–chdefine99")
+        if low in seen:
+            raise FieldValueError(path, "字段重复 " + low)
+        if low in taken:
+            raise FieldValueError(path, f"{low} 不能同时在 head 和 {CODE_TO_HEAD} 里给出")
+        seen.add(low)
+
+
+def check_sale_out_gen(source: str, head: dict | None, lines: list[dict] | None) -> None:
+    """参照生成销售出库单：表头（另收单号 ccode，红字不收）和按行部分生成的明细（可省）。"""
+    rest = keep_code_rest("sale_out", head)
+    if source == "sale_return" and len(rest) < len(head or {}):
+        raise FieldValueError("head.ccode", "参照退货单生成红字销售出库单不支持指定单号")
+    check_sale_out_head({key: (head or {})[key] for key in rest})
+    if lines is not None:
+        check_sale_out(lines)
 
 
 def check_sale_out(lines: list[dict]) -> None:

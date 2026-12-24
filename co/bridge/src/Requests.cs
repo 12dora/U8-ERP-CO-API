@@ -26,7 +26,7 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/delete", "type", "id" },
             new string[] { "/u8co/v1/vouchers/close", "type", "id", "action", "line_ids" },
             new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", SaleInvSources.Field,
-                QmMergeReq.Field, QmMergeRules.Field },
+                QmMergeReq.Field, QmMergeRules.Field, StockGen.CodeToHeadField },
             // 历史发货单表头修正（VoucherHeadFix）。
             VoucherHeadFix.Spec,
             // 销售发票行税额拆分修正（VoucherTaxFix）。
@@ -401,8 +401,10 @@ namespace U8Co
         static void FillGenerate(Dictionary<string, object> body, WorkItem item)
         {
             bool invoice = IsKind(item, "purchase_invoice");
-            item.Head = Json.OptionalHead(body, invoice ? null : item.Type);
+            // 销售出库单表头另收单号 ccode，由 StockGen.ParseOutCode 按来源判断。
+            item.Head = IsKind(item, SalePins.SaleOut) ? Json.UpdateHead(body, item.Type) : Json.OptionalHead(body, invoice ? null : item.Type);
             item.Source = SourceFor(item.Type, body);
+            StockGen.ParseOutCode(body, item);
             SaleInvSources.CheckSource(item);
             if (QmMergeReq.Is(item) || body.ContainsKey(QmMergeRules.Field))
             {

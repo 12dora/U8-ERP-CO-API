@@ -89,7 +89,7 @@ namespace U8Co
             return RequireObject(body, key, kind, false);
         }
 
-        // keepCode：vouchers/update 的表头放行该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode），其余照禁写名单。
+        // keepCode：vouchers/update 和销售出库生单的表头放行该类型的单号字段（CodeKeep：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode），其余照禁写名单。
         static Dictionary<string, object> RequireObject(Dictionary<string, object> body, string key, VoucherKind kind, bool keepCode)
         {
             if (!body.ContainsKey(key) || !(body[key] is Dictionary<string, object>))
@@ -139,7 +139,7 @@ namespace U8Co
             return RequireObject(body, "head", kind);
         }
 
-        // vouchers/update 的表头：同 OptionalHead，另放行该类型的单号字段（CodeKeep）。
+        // vouchers/update（和销售出库生单）的表头：同 OptionalHead，另放行该类型的单号字段（CodeKeep）。
         public static Dictionary<string, object> UpdateHead(Dictionary<string, object> body, VoucherKind kind)
         {
             if (body == null || !body.ContainsKey("head"))

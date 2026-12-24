@@ -83,6 +83,13 @@ def qmu_qm03_split(env: Env) -> dict:
     return _update(env, "qm_incoming_check", _split3(env))
 
 
+def qmu_qm03_reject(env: Env) -> dict:
+    """不良 1、不填让步接收原因：没有让步数量时填了原因，U8 审核会拒绝。"""
+    head = _split3(env)
+    del head["cReasonCode"]
+    return _update(env, "qm_incoming_check", head)
+
+
 def qmu_qm03_split_dry(env: Env) -> dict:
     return _update(env, "qm_incoming_check", _split3(env), dry=True)
 
@@ -104,6 +111,7 @@ def qmu_qm04_touch(env: Env) -> dict:
 
 QMU_BUILDERS = {
     "qmu_qm03_split": qmu_qm03_split,
+    "qmu_qm03_reject": qmu_qm03_reject,
     "qmu_qm03_split_dry": qmu_qm03_split_dry,
     "qmu_qm03_touch": qmu_qm03_touch,
     "qmu_qm04_split": qmu_qm04_split,

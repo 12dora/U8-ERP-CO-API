@@ -14,7 +14,7 @@ qm-reject-bad-request：产品检验单预演生单，降级（流程 2）不给
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 
 from co.e2e.casespec.assertutil import first_cell, sql_cells
@@ -106,6 +106,14 @@ def pick(env: Env, spec: CaseSpec, flow: Flow) -> tuple[Pick | None, str]:
     qty = _number(parts[1].strip()) if len(parts) == 3 else None
     if qty is None or not parts[0].strip().isdigit() or not parts[2].strip():
         return None, f"挑不到造数的已审核 {flow.check_biz} 检验单（不良数量 ≥ 1、还没有处理单），先跑造数步骤 {flow.seed}"
+    base, why = choices(env, spec, flow)
+    if base is None:
+        return None, why
+    return replace(base, check=int(parts[0]), qty=qty, inv=parts[2].strip()), ""
+
+
+def choices(env: Env, spec: CaseSpec, flow: Flow) -> tuple[Pick | None, str]:
+    """不良原因、处理方式和模板必输项；检验单的三项留空，由调用方填。缺任何一样时返回 (None, N/A 说明)。"""
     reason = first_cell(run_guarded(env, reason_pick_sql(), spec.name)).strip()
     if not reason:
         return None, _NO_REASON
@@ -116,7 +124,7 @@ def pick(env: Env, spec: CaseSpec, flow: Flow) -> tuple[Pick | None, str]:
     fill, stuck = split_rows(sql_cells(run_guarded(env, tpl_required_sql(vt), spec.name)), vt, str(env.today or ""))
     if stuck:
         return None, stuck_text(vt, stuck)
-    return Pick(int(parts[0]), qty, parts[2].strip(), reason, dispose, tuple(sorted(fill.items()))), ""
+    return Pick(0, 0, "", reason, dispose, tuple(sorted(fill.items()))), ""
 
 
 def body(flow: Flow, picked: Pick, dry: bool = False, dim: bool = True) -> dict:

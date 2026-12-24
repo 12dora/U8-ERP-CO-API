@@ -748,6 +748,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 请求的单号与现在相同、别的都不改时不调用 U8，直接回读。
 - 实测（测试账套，普通发票 27）：`Save` 状态 1 照存改过的单号，表头、表体条码与写进 DOM 的一致，不推进 `VoucherHistory`；改号后复核、应收审核、制单、取消制单、弃审、弃复、删除都正常，往来明细和凭证按新单号登记。销售出库单（`Update`，规则为「手工改动，重号时自动重取」）同样照存单号和条码，不推进 `VoucherHistory`，改号后审核正常。
 - **未实测**：发货单在本节的测试账套上是完全自动编号，只测了 409 `code_auto_only`；专用发票（26）改单号，红字、现结发票，以及 U8 客户端在「修改」时能否改单号。
+- 生成时指定单号：销售出库参照发货单生成可以直接给 `ccode`。桥在 `MakeOutVouch` 之后、同一事务里用上面的同一套核对和条码规则改单号，与其他表头字段合成一次 `Update("32")`；DOM 由请求连接装载（`StockDomLoad`），不是 `Load("32")`。`code_to_head` 在 `Update` 核对之后写进 `rdrecord32_extradefine`。**未在测试账套实测**。
 - 断号：重新生成时 U8 已取了一个流水号，改回旧单号后这个流水号空着。U8 客户端里新增时直接输入旧单号不取流水号，没有断号。
 
 ### 存货核算记账与出入库调整单（20 / 21）
@@ -1221,6 +1222,8 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 | 退回后重新提交 | `SubmitResubmitMessage2(keySet + ReSubmit, token, ref err)` |
 
 `keySet` 是 `<KeySet><Key name="VoucherId" value="…"/><Key name="VoucherType" value="QM04"/><Key name="VoucherCode" value="…"/></KeySet>`，`token` 是登录对象的 `userToken`。审批代理和事务服务自己开连接和事务，不要再包桥的 ADO 事务。
+
+审批节点带终审插件时（待办 `Table_Task.InfoContainer` 的 `PluginId` 非空），U8 调 `clsQMFinalVerifyPI.DoAudition`，其不同意的 UPDATE 按 `UFTS` 比较，而审批服务已从键集合里去掉 `Ufts`，比较值为空、匹配 0 行，返回「更新审核标志失败！」。不带插件的节点走服务节点，不同意正常；结果取决于当前待办，与单据类型无关。桥不预先拦截，只在 U8 拒绝时附提示改用「退回」。
 
 审批引擎在 .NET 线程池里给 U8 移动端推送消息，所需程序集（`YonYou.U8.MA.*` 等，在 `U8AuditWebSite\bin` 和 `U8AuditWebSite\bin\Query`）在非 U8 进程里解析不到会结束进程。桥缺省拦下不推送；`config.json` 的 `mobilePush` 为 `true` 时从这两个目录加载、照常推送（见 `architecture.md`）。组件日志在 U8 安装目录的 `Workflow\Logs`。
 

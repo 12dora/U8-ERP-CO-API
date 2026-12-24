@@ -102,7 +102,7 @@ namespace U8Co
         {
             Groups("vouchers/create:sale_order", "u8:SA03010101");
             Groups("vouchers/generate:dispatch<-sale_order", "u8:SA03020101;u8:SA03020117");
-            Groups("vouchers/generate:sale_out<-sale_return", "bridge:SA03020204,SA03020301;u8:ASM0202;u8:ST02300301");
+            Groups("vouchers/generate:sale_out<-sale_return", "bridge:SA03020204,SA03020301;u8:ASM0202");
             Groups("vouchers/verify#arap_verify:sale_invoice", "bridge:AR050104");
             Groups("vouchers/close#close:sale_order", "bridge:SA03010102");
             Groups("vouchers/tax_fix:sale_invoice", "bridge:SA03030202;bridge:SA03030302");

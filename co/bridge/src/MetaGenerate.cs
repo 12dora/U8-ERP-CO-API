@@ -19,7 +19,7 @@ namespace U8Co
             {
                 return SaleGen.MetaRedInvoice();
             }
-            Dictionary<string, object> spec = Sales(target);
+            Dictionary<string, object> spec = Sales(target, source);
             if (spec == null)
             {
                 spec = Supply(target, source);
@@ -57,7 +57,7 @@ namespace U8Co
         }
 
         // SaleGen：发货单表体带自由项，销售发票不带；销售出库表头不收，表体可选按行部分生成（StockGen.SaleOutLines）。
-        static Dictionary<string, object> Sales(string target)
+        static Dictionary<string, object> Sales(string target, string source)
         {
             if (target == "dispatch")
             {
@@ -87,12 +87,12 @@ namespace U8Co
                 quote["required"] = MetaWritable.Required(new string[0], new string[0]);
                 return quote;
             }
-            // 销售出库（StockGen.SaleOutLines）：表头收 ddate、cmemo、cdefine1–16、chdefine1–99（StockGenSaleHead）；
+            // 销售出库（StockGen.SaleOutLines）：表头收 ddate、cmemo、cdefine1–16、chdefine1–99（StockGenSaleHead），参照发货单另收 ccode（StockGenSaleCode）；
             // lines 可选（0..LineCap.MaxLines 行，收 source_line_id、quantity，另收 cbatch、cposition 与表体扩展自定义项 cbdefine1–99，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
             if (target == "sale_out")
             {
                 Dictionary<string, object> spec = MetaWritable.Spec(
-                    StockGen.MetaSaleOutHead,
+                    delegate(string low) { return StockGen.MetaSaleOutHead(low, source == SaleReturn.KindName); },
                     delegate(string low) { return low == "cbatch" || low == "cposition" || SalePins.LineEditExtra("sale_out", low); },
                     0, LineCap.MaxLines, MetaWritable.Control());
                 spec["required"] = MetaWritable.Required(new string[0], new string[0]);

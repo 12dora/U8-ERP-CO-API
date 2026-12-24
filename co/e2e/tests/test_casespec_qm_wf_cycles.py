@@ -8,7 +8,7 @@ from unittest import mock
 
 from co.client.u8co_client import U8CoError
 from co.e2e.casespec import ops_run, runner
-from co.e2e.casespec import qm_reject, qm_wf_cycles as m
+from co.e2e.casespec import qm_reject, qm_update, qm_wf_cycles as m
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.coverage import select_changed
 from co.e2e.casespec.model import CaseSpec, Step
@@ -19,6 +19,8 @@ from co.e2e.tests import support
 
 _NAMES = ("wf-qm03-cycle", "wf-qm05-cycle", "wf-qm06-cycle")
 _CLEAN = "0|0|||||||0|0.0000"
+_PLUGGED = 'PluginId="DEMO.Plugin" />'
+_REFUSAL = "更新审核标志失败！"
 
 
 def setUpModule() -> None:
@@ -32,8 +34,8 @@ def tearDownModule() -> None:
 class _Flow:
     """假审批流：nodes 个环节；同意逐环节推进，弃审退回末环节，不同意在末环节结束。sticky：撤销后仍显示审批中。"""
 
-    def __init__(self, nodes: int = 1, ready: str = "1|1", sticky: bool = False, refuses: str = "") -> None:
-        self.nodes, self.ready, self.sticky, self.refuses = nodes, ready, sticky, refuses
+    def __init__(self, nodes: int = 1, ready: str = "1|1", sticky: bool = False, refuses: str = "", info: str = "-") -> None:
+        self.nodes, self.ready, self.sticky, self.refuses, self.info = nodes, ready, sticky, refuses, info
         self.status, self.node, self.doc = "not_submitted", 0, 0
         self.history: list[int] = []
         self.calls: list[str] = []
@@ -59,6 +61,14 @@ class _Flow:
             raise U8CoError(409, "already_submitted", "单据已提交")
         self.status, self.node = "in_approval", 0
         self.history.append(0)
+
+    def _return(self) -> None:
+        self.status = "returned"
+        self.history.append(6)
+
+    def _resubmit(self) -> None:
+        self.status, self.node = "in_approval", 0
+        self.history.append(8)
 
     def _approve(self) -> None:
         self._step(1, "approved")
@@ -88,6 +98,8 @@ class _Flow:
             return f"ROW:{self.ready}\n" if self.ready else ""
         if "UPDATE dbo.Table_Task" in query:
             return "ROW:1\n"
+        if "InfoContainer" in query:
+            return f"ROW:{self.info}\n" if self.info else ""
         if "OUTER APPLY" in query and "QMREJECTVOUCHERS" in query:
             return f"ROW:{_CLEAN}\n" if not self.doc else "ROW:1|1|71|QMDOC1|355|QM05||1|1|1.0000\n"
         raise AssertionError("没有准备回答：" + query[:120])
@@ -98,11 +110,18 @@ def _env(flow: _Flow) -> SimpleNamespace:
     return SimpleNamespace(client=flow, operator=operator, year="2026", today="2026-12-24", operator_name="张三", bag={"qmi_qm03": "61"}, focus="")
 
 
-def _reject(flow: _Flow, op: str = "wf_qm05_cycle") -> tuple[str, str]:
+def _op(flow: _Flow, op: str, choices: tuple | None = None) -> tuple[str, str]:
+    base = qm_reject.Pick(0, 0, "", "01", "Sys01")
     picked = qm_reject.Pick(31, 1, "I0001", "01", "Sys01")
+    step = Step("custom", sql_name=op, id_from="bag:qmi_qm03")
     with mock.patch.object(m, "run_guarded", flow.sql), mock.patch.object(qm_reject, "run_guarded", flow.sql), \
-            mock.patch.object(m, "pick", return_value=(picked, "")):
-        return m.QM_WF_CYCLE_OPS[op](_env(flow), CaseSpec("t", "t"), Step("custom"))
+            mock.patch.object(m, "pick", return_value=(picked, "")), \
+            mock.patch.object(m, "choices", return_value=choices or (base, "")):
+        return m.QM_WF_CYCLE_OPS[op](_env(flow), CaseSpec("t", "t"), step)
+
+
+def _reject(flow: _Flow) -> tuple[str, str]:
+    return _op(flow, "wf_qm06_cycle")
 
 
 class RegistryTests(unittest.TestCase):
@@ -139,16 +158,72 @@ class RoundTests(unittest.TestCase):
             self.assertEqual(flow.calls[-3:], ["abandon", "withdraw", "delete"])
             self.assertEqual((flow.status, flow.doc), ("not_submitted", 0))
 
-    def test_product_reject_expects_u8_to_refuse_disagree(self) -> None:
-        flow = _Flow(2, refuses="更新审核标志失败！")
-        status, detail = _reject(flow, "wf_qm06_cycle")
+    def test_plugged_node_expects_u8_to_refuse_disagree(self) -> None:
+        flow = _Flow(2, refuses=_REFUSAL, info=_PLUGGED)
+        status, detail = _reject(flow)
         self.assertEqual(status, "PASS", detail)
         self.assertEqual(flow.calls[-4:], ["disagree", "history", "withdraw", "delete"])
-        self.assertEqual((flow.history, flow.status, flow.doc), ([0, 1, 1, 7], "not_submitted", 0))
-        for other in (_Flow(), _Flow(refuses="没有权限")):
-            status, detail = _reject(other, "wf_qm06_cycle")
+        self.assertEqual((flow.history, flow.status, flow.doc), ([0, 6, 8, 1, 1, 7], "not_submitted", 0))
+        for other in (_Flow(info=_PLUGGED), _Flow(refuses="没有权限", info=_PLUGGED)):
+            status, detail = _reject(other)
             self.assertEqual((status, other.doc), ("FAIL", 0))
             self.assertIn("应由 U8 拒绝", detail)
+
+    def test_node_without_plugin_must_accept_disagree(self) -> None:
+        flow = _Flow(refuses=_REFUSAL)
+        status, detail = _reject(flow)
+        self.assertEqual(status, "FAIL")
+        self.assertIn(_REFUSAL, detail)
+
+    def test_missing_task_or_unknown_form_fails(self) -> None:
+        for info, needle in (("", "读不到当前待办"), ("PluginId:DEMO", "读不懂")):
+            flow = _Flow(info=info)
+            status, detail = _reject(flow)
+            self.assertEqual((status, flow.doc), ("FAIL", 0))
+            self.assertIn(needle, detail)
+            self.assertNotIn("disagree", flow.calls)
+
+    def test_plugin_id_forms(self) -> None:
+        for cell in ('PluginId="P1" />', "PluginId = 'P1'", 'PluginId" value="P1" />', "PluginId>P1</PluginId>",
+                     'PluginId">P1</Key>', "PluginId><![CDATA[P1]]></PluginId>"):
+            self.assertEqual(m.plugin_id(cell), "P1", cell)
+        for cell in ("-", 'PluginId="" />', 'PluginId" value="" />', "PluginId />", "PluginId></PluginId>"):
+            self.assertEqual(m.plugin_id(cell), "", cell)
+        for cell in ('PluginId" />', "PluginId&gt;P1"):
+            with self.assertRaises(qm_reject._Fail):
+                m.plugin_id(cell)
+
+    def test_own_check_is_approved_rejected_and_released(self) -> None:
+        flow = _Flow(2)
+        status, detail = _op(flow, "qm_wf_approve_check")
+        self.assertEqual((status, flow.status), ("PASS", "approved"), detail)
+        flow.status, flow.history = "not_submitted", []
+        status, detail = _op(flow, "qm_wf_own_reject")
+        self.assertEqual((status, flow.doc), ("PASS", 0), detail)
+        flow.status, flow.calls = "approved", []
+        status, detail = _op(flow, "qm_wf_release_check")
+        self.assertEqual((status, flow.calls), ("PASS", ["abandon", "withdraw"]), detail)
+
+    def test_own_case_is_ready_before_the_first_write(self) -> None:
+        spec = m.qm_wf_cycle_cases()[1]
+        names = [step.sql_name for step in spec.steps]
+        self.assertEqual(names[0], "qm_wf_own_ready")
+        order = ["qmu_qm03_reject", "qm_wf_approve_check", "qm_wf_own_reject", "qm_wf_release_check"]
+        self.assertEqual([name for name in names if name in order], order)
+        self.assertLessEqual(qm_update._tags(), spec.tags)
+        flow = _Flow(ready="0|1")
+        self.assertEqual(_op(flow, "qm_wf_own_ready")[0], "N/A")
+        self.assertEqual(_op(_Flow(), "qm_wf_own_ready", (None, "没有处理方式")), ("N/A", "没有处理方式"))
+        self.assertEqual(_op(_Flow(), "qm_wf_own_ready")[0], "PASS")
+        self.assertEqual(flow.calls, [])
+
+    def test_cleanup_abandons_the_check_before_withdrawing(self) -> None:
+        flow = _Flow()
+        flow.status = "approved"
+        with mock.patch.object(m, "_withdraw_then", return_value="已清理") as then:
+            self.assertEqual(m.QM_WF_CYCLE_CLEANUP["wf-qm05-cycle"](_env(flow), "wf-qm05-cycle"), "已清理")
+        self.assertEqual(flow.calls, ["abandon"])
+        then.assert_called_once()
 
     def test_incoming_check_round_uses_the_made_document(self) -> None:
         flow = _Flow(2)

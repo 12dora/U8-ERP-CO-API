@@ -33,7 +33,7 @@ namespace U8Co
             {
                 return;
             }
-            List<Dictionary<string, object>> rows = Rows.Query(conn, HistorySql, new object[] { ask.Card }, HistoryMax);
+            List<Dictionary<string, object>> rows = HistoryRows(conn, ask.Card);
             long issued;
             if (!Issued(rows, head, out issued) || serial > issued)
             {
@@ -102,7 +102,15 @@ namespace U8Co
         // 该卡片的编号历史，拼成「种子=流水号;」，只用于前后比较。
         static string HistoryText(object conn, string card)
         {
-            return HistoryText(Rows.Query(conn, HistorySql, new object[] { card }, HistoryMax));
+            return HistoryText(HistoryRows(conn, card));
+        }
+
+        // 全部编号历史，不设行数上限（少读一行就可能把取过的流水号当成没取过）。
+        static List<Dictionary<string, object>> HistoryRows(object conn, string card)
+        {
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            Rows.Each(conn, HistorySql, new object[] { card }, 45, rows.Add);
+            return rows;
         }
 
         // 同上，行数超过读取上限时为空串（只读到一部分，不能据此说没有变），供应收单预览单号（ArapPreviewCode）用。

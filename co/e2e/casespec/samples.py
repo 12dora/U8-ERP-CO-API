@@ -19,6 +19,7 @@ from co.e2e.casespec.openings_pu_sql import openings_samples
 from co.e2e.casespec.periods_close_sql import periods_samples
 from co.e2e.casespec.arap_voucher_bill_sql import voucher_bill_samples
 from co.e2e.casespec.chain_sql import chain_samples
+from co.e2e.casespec.compose_sale_out_code_sql import compose_sale_out_code_samples
 from co.e2e.casespec.qm_wf_cycles import qm_wf_cycle_samples
 from co.e2e.casespec.arap_voucher_merge_sql import voucher_merge_samples
 from co.e2e.casespec.arap_voucher_income_sql import voucher_income_samples
@@ -229,7 +230,7 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows.extend(dispatch_add_samples() + voucher_change_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine
     rows.extend(sale_out_nosrc_update_samples())  # sale_out_nosrc_update
     rows.extend(sale_out_nosrc_samples())  # sale_out_nosrc
-    rows.extend(chain_samples() + qm_wf_cycle_samples())  # chain_sale / chain_purchase / ar_bill_voucher；qm_wf_cycles
+    rows.extend(chain_samples() + qm_wf_cycle_samples() + compose_sale_out_code_samples())  # chain_sale / chain_purchase / ar_bill_voucher；qm_wf_cycles
     rows.extend(dispatch_hdefine_samples() + sale_out_hdefine_samples() + keep_code_samples() + sale_out_joint_samples())
     rows.extend(month_retry_samples())  # steps 跨月重发前回读单据日期  # dispatch_hdefine_update；sale_out_hdefine_update；keep_code
     rows.extend(arap_refund_samples() + refund_voucher_samples() + fa_eq_samples() + fa_change_samples() + fa_change_types_samples() + fa_change_work_samples() + estimate_samples())  # arap_refund；refund_voucher、fa_eq、fa_change、ia_estimate

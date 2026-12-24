@@ -22,6 +22,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | 文件 | 作用 |
 | --- | --- |
 | `run_e2e.py`、`flow.py`、`suite.py`、`engine.py` | 回归编排：预检、快照、看门狗、部署、跑用例、还原、报告 |
+| `ic_pair.py`、`ic_pair_api.py`、`ic_pair_lane.py`、`ic_pair_flow.py` | 公司间路由的两账套实测：起本机 API、切换两条通道、跑场景并退回（见「公司间路由」） |
 | `insession.py` | `run_e2e --in-session`：在打开的会话里跑用例，持通道独占锁，跳过准备、快照和还原 |
 | `session.py`、`session_*.py` | 调试会话：`open`、`status`、`deploy`、`call`、`sql`、`audit`、`reset`、`extend`、`close` |
 | `settings.py`、`settings_parse.py`、`e2e.example.json` | 读取并校验本机配置 `~/.config/u8co/e2e.json`（可用 `U8CO_E2E_CONFIG` 换一份；不认识的键直接报错），以及样例 |
@@ -72,7 +73,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | --- | --- |
 | `wf-qm04-cycle` | 产品检验单审批闭环 |
 | `wf-qm04-withdraw` | 提交后撤销 |
-| `wf-qm03-cycle` / `wf-qm05-cycle` / `wf-qm06-cycle` | 来料检验单、来料 / 产品不良品处理单走一轮审批（`qm_wf_cycles`，可选）：单据由用例自建；提交 → 重复提交 409 → 每个环节改派给操作员并同意，直到通过、核对审核人 → 弃审 → 不同意到不通过 → 核对历史 → 弃审并撤销 → 倒序删除。同意、不同意每次都真正执行，只有一个环节的审批流也一样。没有发布这类单据的审批流或操作员没有关联人员时 N/A（在建单之前判断），不良品处理单另需造数 `qmr_*` 的检验单。产品不良品处理单（QM06）的不同意由 U8 组件拒绝，用例核对拒绝且单据不变 |
+| `wf-qm03-cycle` / `wf-qm05-cycle` / `wf-qm06-cycle` | 来料检验单、来料 / 产品不良品处理单走一轮审批（`qm_wf_cycles`，可选）：提交 → 重复提交 409 → 退回、重新提交 → 每个环节改派给操作员并同意，直到通过、核对审核人 → 弃审 → 不同意到不通过 → 核对历史 → 弃审并撤销 → 倒序删除。同意、不同意每次都真正执行，只有一个环节的审批流也一样；环节带终审插件（待办 `InfoContainer` 的 `PluginId` 非空）时 U8 执行不了不同意，用例核对 409 且单据不变后撤销。来料检验单和 `wf-qm05-cycle` 的来源检验单由用例自建：后者改为不良 1、不合格，检验单先审批通过再生单，处理单删除后检验单弃审、撤销。`wf-qm06-cycle` 的产品检验单挑造数 `qmr_*` 的。没有发布所需的审批流（`wf-qm05-cycle` 要 QM03 和 QM05 两个）、操作员没有关联人员或缺挑单数据时 N/A（在建单之前判断） |
 | `wf-qm06-state` / `wf-qm03-state` | 读取审批状态 |
 | `wf-other-in-type` | 其他入库不走审批流，400 |
 | `stock-09-verify` / `stock-09-reverse` | 其他出库审核与弃审、弃审与重新审核（可选） |
@@ -280,6 +281,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `sale-out-trim-multi` / `sale-out-trim-compensate` / `dry-sale-out-lines` | 销售出库按行部分生单的单事务修整、回滚与预演（`sale_out_trim`）：multi 自建 3 行订单、两个仓库的发货单（A 2、B 1 / C 1）只出 A 1，同一事务内改数量、删行、整张删另一仓库的出库单，只返回保留的一张，累计出库 1 / 0 / 0，删除后回 0；compensate 在货位仓建发货单后用 SQL 给自建发货行写货位，按行出 1 时生成单有货位记录、修整拒绝，整笔事务回滚 → 409 `u8_rejected`「生成的销售出库单有货位记录…」，没有出库单、累计出库和货位存量回到生成前（504 记 FAIL；修整没失败或 MakeOutVouch 即被拒记 N/A）；dry-sale-out-lines 自建 2 行发货单（2、1）对第 1 行发 `dry_run: true` 按行出 1，断言预览含 1 张修整后的 `sale_out`（1 行数量 1）、无 `not_previewed`、库里无出库单且 `fOutQuantity` 保持 0 / 0。挑不到数据记 N/A |
 | `compose-sale-out-lines` / `compose-sale-out-lines-bin` / `compose-sale-out-lines-neg` | 销售出库按行生单参与组合写入（`compose_sale_out`）：自建订单、发货单，「按行出 1 → 审核」一个事务，核对出库单行、审核人、累计出库、现存量（bin 另核对货位记录与货位存量），「弃审 → 删除」一个事务后全部回到生成前；neg 在审核后接 `compose/fail`，两轮核对触及的表无残留，且出库单、累计出库、现存量、货位存量与生成前相同（只在测试通道跑）。挑不到数据记 N/A |
 | `compose-sale-out-lines-red` | 红字销售出库按行生单参与组合写入（`compose_sale_out`）：发货单 2 个全部出库并审核，退 2 个（未开票），参照退货单「按行只出 1 个 → 审核」一个事务，核对出库行 −1、退货行累计出库 −1、现存量 +1，「弃审 → 删除」一个事务后全部回到生成前 |
+| `compose-sale-out-recode` / `compose-sale-out-recode-neg` / `compose-sale-out-recode-refuse` | 按旧单号重新生成销售出库单（`compose_sale_out_code`）：已审核的出库单「弃审 → 删除 → 重新生成（`ccode` 为旧单号、`code_to_head`，同时给出库日期、备注和文本 / 数值 / 日期列的 `cdefineN`、`chdefineN`）→ 审核」一个事务，核对新主键、同单号、各字段和条码读回、审核人、累计出库、现存量，再「弃审 → 删除」回退；neg 在货位仓库重新生成时不给货位，审核一步被 U8 拒绝（挑不到货位仓库的存货时在审核后接 `compose/fail`），旧单逐字段与事务前相同；refuse 指定他单单号 409 `code_taken`、没有取过的流水号 409 `code_unissued`，旧单不变。编号规则为完全自动编号时 recode 核对 409 `code_auto_only`，refuse 记 N/A。挑不到数据记 N/A |
+| `compose-sale-out-code-to-head` | 销售出库生单只给 `code_to_head`（`compose_sale_out_code`）：预演表头里该列等于预演单号且不落库，正式生成（带幂等键）、重放同一张，库里该列等于单号，删除后回退。账套没有放得下单号的文本 `chdefineN` 记 N/A |
 | `gl-controlled-ar-option` / `gl-controlled-ap-option` | 总账选项 `bUseYSKM` / `bUseYFKM`（`gl_controlled`）：用只受应收（应付）控制的末级科目新建转账凭证，选项关时桥 400「…受控科目，总账凭证不能使用」，开时 U8 接受 200（回读该科目行 `bvalueedit`、`coutsysname`）；恢复时作废删除新建的凭证（结果不明时按摘要 + 当天 + 该科目找回），选项按原值逐字写回（NULL 仍为 NULL）并回读核对。选项行不是一行或挑不到科目记 N/A |
 | `purchase-in-red-nosrc` | 无来源红字采购入库（退库）：「普通业务必有订单」打开或关闭都新建（该选项只拦蓝字，同 U8 客户端），核对数量为负、可删除；结果里记选项状态 |
 
@@ -350,18 +353,35 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `chain-sale-return` | 订单到应收审核后退 1 个：退货单（已开票）→ 红字销售出库 → 红字发票 → 应收审核 → 与蓝字发票红票对冲 |
 | `chain-purchase-return` | 订单到应付审核后退 1 个：采购退货单 → 红字采购入库 → 红字采购发票 → 应付审核 → 与蓝字发票红票对冲 |
 
-### 公司间路由（不在自动回归里）
+### 公司间路由（ic_pair，不在自动回归里）
 
-`intercompany/generate_buyer` 和 `reports/intercompany_match` 只在 API 上，由 API 按公司间对照（`U8CO_IC_MAP_FILE`）分别调用各账套的桥；回归直接调一个桥，不经过 API，也没有第二个账套，所以没有用例。它们在桥上用到的路由各有用例：`reports/order_execution`（`report-order-execution`）、`vouchers/generate`（`chain-buy-sell`、`chain-purchase-pay` 的到货和入库）、`vouchers/search`、`vouchers/load_many`、`reports/stock_ledger`、`idempotency/get`。
+`intercompany/generate_buyer` 和 `reports/intercompany_match` 只在 API 上，由 API 按公司间对照分别调用两个账套的桥，回归的一条通道跑不了，另用命令 `co.e2e.ic_pair` 在两条测试通道上实测。改了公司间路由，或改了它们用到的桥路由（`reports/order_execution`、`vouchers/generate`、`vouchers/search`、`reports/stock_ledger`、`idempotency/get`）时跑一次。
 
-改了公司间路由时，在两个测试账套（下面用 `801` 卖方、`802` 买方）上经 API 核对，买方账套先按回归手册建快照：
+```bash
+U8CO_E2E_CONFIG=~/.config/u8co/lanes/801.json $E2E open      # 两条通道各开一个会话；桥源码有改动时各再 deploy
+U8CO_E2E_CONFIG=~/.config/u8co/lanes/802.json $E2E open
+uv run --no-project --python 3.12 --with cryptography python -m co.e2e.ic_pair \
+  --seller ~/.config/u8co/lanes/801.json --buyer ~/.config/u8co/lanes/802.json
+U8CO_E2E_CONFIG=~/.config/u8co/lanes/801.json $E2E close
+U8CO_E2E_CONFIG=~/.config/u8co/lanes/802.json $E2E close
+```
 
-1. 在对照里登记两个账套、互为客户和供应商的编码、一个存货。
-2. 卖方：建销售订单、发货单，生成并审核销售出库单，数量 2。买方：建并审核同一存货的采购订单，数量 2，供应商是卖方公司。
-3. `intercompany/generate_buyer`（`dry_run` 缺省 `true`）：`plan.po_id` 是第 2 步的订单，买方没有新单据。
-4. 带 `po_id`、`dry_run: false` 和 `Idempotency-Key` 正式生成 `purchase_in`；同一个键重发返回同一 `id`；换新键重发 409 `ic_no_open_po`。
-5. 读买方订单行累计入库为 2；审核入库单，`reports/intercompany_match`（`sale_out` 对 `purchase_in`，当天）的 `matched` 里有这一对，两个 `unmatched` 里没有它们。
-6. 倒序退回：买方弃审、删除入库单，累计入库回到 0，删除订单；卖方弃审、删除出库单、发货单、订单；再对账时这一对消失。
+命令不打开、不部署、不关闭、不还原会话。开始前核对：有正式桥保护配置（`U8CO_RELEASE_CONFIG` 或 `~/.config/u8co/release.json`；缺少或设为空串时拒绝运行）、两个账套不同、通道指纹不相撞、桥地址都不是正式桥、会话打开后桥密钥文件没有换、两个会话都可用（同 `--in-session`，看门狗至少还剩 `--estimate-min`（缺省 20）加 5 分钟）、业务时间护栏。运行期间持两条通道的独占锁。
+
+API 从当前检出起一个子进程，只监听 `127.0.0.1` 的空闲端口（监听套接字由本命令持有、子进程继承），两个账套按 `U8CO_BRIDGE_ROUTES_FILE` 各走自己的桥。对照（客户、供应商、存货）按挑到的数据为本次运行编造，两边的存货编码可以不同。令牌用本次生成的密钥签发，只含这两个账套。配置放在 0700 的临时目录，结束时停掉子进程并删除目录。
+
+步骤（数量都是 2，每步核对累计数）：
+
+1. 挑单：卖方取客户和可销售存货，买方取供应商和外购存货；两边本月都未结账。缺数据时写明缺什么，FAIL。
+2. 对账确认当天没有这组往来；有以前留下的单据时先 `session reset`。
+3. 卖方：销售订单 → 发货单 → 销售出库单，都审核。买方：采购订单并审核。
+4. `generate_buyer` 预演（不写 `dry_run`）：计划指向该订单，没有新单据。
+5. 带 `po_id`、`dry_run: false` 和 `Idempotency-Key` 正式生成 `purchase_in`，订单累计入库为 2；同一个键重发返回同一 `id`；换新键 409 `ic_no_open_po`。
+6. 审核入库单，`intercompany_match`（`sale_out` 对 `purchase_in`，当天）的 `matched` 里只有这一对，两个 `unmatched` 为空。
+7. 买方账套用到货单时，另建一张采购订单生成 `type: arrival`，累计到货为 2，再退回；不用到货单时记 N/A 并写明。
+8. 倒序退回买方、卖方的单据，每撤一步都回到原值；再对账时这一对消失。
+
+中途失败或中断时先停 API，再倒序撤回两边已建的单据；撤不掉的列在报告的 `left` 里，由快照还原清掉。报告 `report.json`、子进程日志 `api.log` 和每条 SQL 在卖方通道的 `<report.dir>/<时间>-ic-pair-<序号>-<随机>/`，口令、密钥和令牌都已擦掉。退出码 0 通过，1 失败或缺少前提。报告不作为发布门禁的依据。
 
 ### 权限核对
 
@@ -901,7 +921,7 @@ $RUN co.e2e.settings_watch ack [--acc 001]         # 人工同步完结构类变
 5. 推送：有用例失败、步骤出错或有需人工同步的部分推 down，消息写变化的部分（中文名）和失败用例；全部通过推 up「设置变化已验证：…」。
 6. 状态文件只在这一轮跑完后更新：验证通过、用例失败、只有需人工同步的部分都更新（同一个变化不会每天重跑）；步骤出错不更新，第二天重试。「需人工同步」的部分记在状态文件的 `manual` 里，之后每次运行（含无变化的）都推 down，直到有人手工同步后执行 `settings_watch ack`；不会因为推过一次就自动变回 up。
 
-**操作员权限自检。** 配置了 `perm_check` 时，每轮结束前调一次 `perm/check_operations`（只读，不登录 U8），检查只读例外已开放的写入操作。有操作员不存在、已停用或缺功能权限，一个操作员都没有检查到，或调用失败，都推 down，消息写账套、操作员和问题；处理后下一轮恢复。桥须开启 `permCheckOperations`。没有登记依据的操作不推，用 `perm-check` 命令查看。因业务时间被拒绝的一轮和 `--dry-run` 不检查。
+**操作员权限自检。** 配置了 `perm_check` 时，每轮结束前调 `perm/check_operations`（只读，不登录 U8）：缺省范围（只读例外已开放的写入操作）调一次，`perm_check.operators` 清单的每一项另调一次。按 `callers` 开放而信任项没有写 `operators.allow` 的操作，缺省范围查不到操作员，要写进清单才会检查。有操作员不存在、已停用或缺功能权限，清单里的操作编号没有登记依据（多半是写错了），所有调用合起来一个操作员都没有检查到，或任一次调用失败，都推 down，消息写账套、操作员和问题，同一处缺失只报一次；处理后下一轮恢复。全部通过时消息写检查的人数。桥须开启 `permCheckOperations`。缺省范围里没有登记依据的操作不推，用 `perm-check` 命令查看。因业务时间被拒绝的一轮和 `--dry-run` 不检查。
 
 **配置**（`~/.config/u8co/settings-watch.json`，或 `U8CO_SETTINGS_WATCH_CONFIG`、`--config`；样例 `settings-watch.example.json`，真实值只放这份本机文件，不进仓库）：
 
@@ -912,7 +932,8 @@ $RUN co.e2e.settings_watch ack [--acc 001]         # 人工同步完结构类变
 | `state_file` | 状态文件（记每个账套上次的各部分哈希、检查时间、结果、待人工同步的部分），原子写、0600 |
 | `cases` | 变化后要重跑的销售用例名（必须在登记表里；显式选用例时与 `run_e2e` 一样，登录类用例需要时自己加上） |
 | `kuma_push_url` | 可选。Uptime Kuma「推送」类监控的地址，运行结束推一次 `status=up|down&msg=…` |
-| `perm_check` | 可选，`{api_url, token_file}`：u8co-api 地址和访问令牌文件（0600，信任项须有 `perm_evaluate: true`；令牌由部署方更新）。配置后每轮另检查一次操作员权限，见下 |
+| `perm_check` | 可选，`{api_url, token_file, operators}`：u8co-api 地址和访问令牌文件（0600，信任项须有 `perm_evaluate: true`；令牌由部署方更新）。配置后每轮另检查一次操作员权限，见下 |
+| `perm_check.operators` | 可选，非空列表，每项 `{accounts, operator, operations}`：在这些账套（3 位账套号，须在该令牌可用范围内）上检查该操作员能否做这些操作（操作编号，写法见 `docs/ref/system/perm.md`，不要求已开放）。同一账套的同一操作员（不分大小写）只能写一项 |
 | `watchdog_min`、`estimate_min` | 可选。会话看门狗分钟数（10–120）和 `run_e2e --in-session` 的预计用时；缺省取通道配置 |
 
 **怎么确定哪条通道是哪个正式账套的副本。** 通道是测试账套（见「多条调试通道」），它的设置是否与某个正式账套一致，取决于它是怎么建的：由正式账套的备份引入，或用 `scripts/account/` 的脚本从某个源账套复制了配置（脚本里的 `RefDb`）。源账套就是它在监视配置里对应的账套。通道配置本身不记这层关系，所以由人在 `accounts.<账套号>.lanes` 里写。加载时核对两点：通道的测试账套不能就是被监视的账套；被监视的账套必须写在通道配置的 `account.denied` 里（测试工具从不碰它）。两个通道副本来自不同源账套时，分别写在各自的账套下。

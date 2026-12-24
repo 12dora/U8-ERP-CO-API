@@ -320,7 +320,7 @@ def conf() -> E2EConfig:
 
 
 def use(cfg: E2EConfig | None) -> None:
-    # 单元测试装一份内存配置；传 None 清掉，下次 conf() 重新读文件。
+    # 单元测试装一份内存配置，ic_pair 在两条通道之间切换；传 None 清掉，下次 conf() 重新读文件。
     _CURRENT.clear()
     if cfg is not None:
         _CURRENT.append(cfg)

@@ -72,7 +72,7 @@ from co.client.u8co_kinds import (
 )
 from co.client.u8co_idem import key_fields, with_key  # 幂等键
 from co.client.u8co_qm import qm_head  # 检验单表头的 items
-from co.client.u8co_sale_out_joint import joint_fields  # 销售出库单修改的 dispatch、reverify、unverify
+from co.client.u8co_sale_out_joint import code_fields, joint_fields  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_gl_arc import U8CoGlArcMixin
 from co.client.u8co_arc_cus import U8CoArcCusMixin  # 客户主数据专用写入：专管业务员、字段、收货地址（改、增、删）
 from co.client.u8co_arc_invoice import U8CoArcInvoiceMixin  # 客户开票单位新增、删除、设默认
@@ -147,12 +147,14 @@ class VoucherEdit:
 
 @dataclass(frozen=True)
 class VoucherGen:
-    """参照生单。kind 是目标单据，来源 id 在 U8Call.doc_id。销售出库不带 lines。"""
+    """参照生单。kind 是目标单据，来源 id 在 U8Call.doc_id。
+    code_to_head：只用于销售出库单，接收最终单号的表头扩展自定义项（chdefineN）。"""
 
     kind: str
     head: Any
     lines: Any
     source_type: str = ""
+    code_to_head: Any = None
 
 
 def _base(call: U8Call) -> dict[str, Any]:
@@ -295,6 +297,7 @@ class U8CoClient(
         lines = _gen_lines(draft.kind, draft.lines, draft.source_type)
         if lines is not None:
             fields["lines"] = lines
+        fields.update(code_fields(draft.kind, draft.code_to_head))
         return self.call("/v1/vouchers/generate", with_key(fields, idempotency_key))
 
     def workflow_state(self, call: U8Call, kind: str) -> dict[str, Any]:

@@ -35,12 +35,17 @@ class PermOps(FakeOps):
     def permissions(self, _conf) -> dict:
         if isinstance(self.answer, Exception):
             raise self.answer
-        return self.answer
+        return {"replies": self.answer if isinstance(self.answer, list) else [self.answer]}
+
+
+ENTRY = {"accounts": ["801"], "operator": "op001", "operations": ["vouchers/create:sale_order"]}
+NOTHING = {"ok": True, "year": 2026, "accounts": []}
 
 
 class PermWatchTests(unittest.TestCase):
-    def _run(self, answer):
-        return run(PermOps(answer), state_with(OLD), conf(perm_check=PERM))[0]
+    def _run(self, answer, *entries: dict):
+        settings = {**PERM, "operators": list(entries)} if entries else PERM
+        return run(PermOps(answer), state_with(OLD), conf(perm_check=settings))[0]
 
     def test_not_configured_means_no_call(self) -> None:
         report, _saved = run(PermOps(AssertionError("不应调用")), state_with(OLD))
@@ -51,7 +56,7 @@ class PermWatchTests(unittest.TestCase):
         answer["accounts"][0]["undeclared"] = ["workflow/approve:qm_incoming_check"]
         report = self._run(answer)
         self.assertEqual((report.code, report.status), (0, "up"))
-        self.assertEqual(report.message, "设置无变化；操作员权限无缺失")
+        self.assertEqual(report.message, "设置无变化；操作员权限无缺失（检查 2 人）")
 
     def test_missing_rights_push_down_first_in_the_message(self) -> None:
         report = self._run(reply(row("op001", missing("XX01", "XX02"), missing("XX01", "XX02"))))
@@ -68,8 +73,7 @@ class PermWatchTests(unittest.TestCase):
 
     def test_a_check_that_covered_nobody_is_down(self) -> None:
         unscoped = [{"accounts": ["801"], "caller": "app-a", "operations": ["vouchers/create:sale_order"]}]
-        nothing = {"ok": True, "year": 2026, "accounts": []}
-        for answer in (nothing, {**nothing, "unscoped": unscoped}):
+        for answer in (NOTHING, {**NOTHING, "unscoped": unscoped}):
             with self.subTest(answer=answer):
                 report = self._run(answer)
                 self.assertEqual((report.code, report.status), (1, "down"))
@@ -97,6 +101,95 @@ class PermWatchTests(unittest.TestCase):
         ):
             perm.fetch(settings)
         self.assertEqual(str(refused.exception), "u8co-api 返回 403 forbidden")
+
+    def test_listed_entries_count_when_the_default_scope_has_nobody(self) -> None:
+        report = self._run([NOTHING, reply(row("op001"))], ENTRY)
+        self.assertEqual((report.status, report.message), ("up", "设置无变化；操作员权限无缺失（检查 1 人）"))
+        nobody = self._run([NOTHING, NOTHING], ENTRY)
+        self.assertEqual(nobody.status, "down")
+        self.assertIn("没有检查任何操作员", nobody.message)
+
+    def test_operators_are_counted_once_across_calls_and_accounts(self) -> None:
+        default = reply(row("op001"), row("op002"))
+        default["accounts"].append({"acc": "802", "operators": [row("op001")]})
+        report = self._run([default, reply(row("OP001"))], ENTRY)
+        self.assertTrue(report.message.endswith("（检查 2 人）"))
+
+    def test_the_same_problem_from_two_calls_is_shown_once(self) -> None:
+        default = reply(row("op001", missing("XX01")))
+        listed = reply(row("OP001", missing("XX01"), missing("XX02")))
+        report = self._run([default, listed], ENTRY)
+        self.assertTrue(
+            report.message.startswith("操作员权限自检有问题：801 op001 缺 XX01（示例XX01）、XX02（示例XX02）；")
+        )
+        self.assertEqual(report.message.count("op001"), 1)
+        self.assertNotIn("OP001", report.message)
+
+    def test_a_stopped_operator_in_any_call_is_down(self) -> None:
+        for answer in ([reply(row("op001")), reply(row("op001", user="disabled"))], [reply(row("op001", user="disabled")), reply(row("op001"))]):
+            self.assertIn("801 op001 操作员已停用", self._run(answer, ENTRY).message)
+
+    def test_unknown_ids_in_the_list_are_down_but_not_in_the_default_scope(self) -> None:
+        default = reply(row("op001"))
+        default["accounts"][0]["undeclared"] = ["workflow/approve:qm_incoming_check"]
+        listed = reply(row("op001"))
+        listed["accounts"][0]["undeclared"] = ["vouchers/creat:sale_order"]
+        listed["accounts"].append({**listed["accounts"][0], "acc": "802"})
+        report = self._run([default, listed], ENTRY)
+        self.assertEqual((report.code, report.status), (1, "down"))
+        self.assertTrue(
+            report.message.startswith(
+                "操作员权限自检有问题：perm_check.operators[0] 的操作编号没有登记依据：vouchers/creat:sale_order；"
+            )
+        )
+        self.assertNotIn("qm_incoming_check", report.message)
+
+    def test_fetch_calls_the_default_scope_then_each_listed_entry(self) -> None:
+        second = {"accounts": ["801", "802"], "operator": "op002", "operations": ["archives/create:customer"]}
+        settings = conf(perm_check={**PERM, "operators": [ENTRY, second]}).perm_check
+        with (
+            mock.patch.object(perm, "resolve_api_token", return_value="t"),
+            mock.patch.object(perm, "check_operations", return_value=NOTHING) as call,
+        ):
+            self.assertEqual(perm.fetch(settings), {"replies": [NOTHING] * 3})
+        self.assertEqual(
+            [one.args[1] for one in call.call_args_list],
+            [
+                None,
+                {"accounts": ["801"], "operators": ["op001"], "operations": ["vouchers/create:sale_order"]},
+                {"accounts": ["801", "802"], "operators": ["op002"], "operations": ["archives/create:customer"]},
+            ],
+        )
+        refusal = U8CoError(403, "account_not_allowed", "x")
+        with (
+            mock.patch.object(perm, "resolve_api_token", return_value="t"),
+            mock.patch.object(perm, "check_operations", side_effect=[NOTHING, refusal]),
+            self.assertRaises(RuntimeError) as refused,
+        ):
+            perm.fetch(settings)
+        self.assertEqual(str(refused.exception), "u8co-api 返回 403 account_not_allowed（perm_check.operators[0]）")
+
+    def test_operator_list_is_optional_and_parsed_strictly(self) -> None:
+        self.assertEqual(conf(perm_check=PERM).perm_check.operators, ())
+        entry = conf(perm_check={**PERM, "operators": [ENTRY]}).perm_check.operators[0]
+        self.assertEqual((entry.accounts, entry.operator), (("801",), "op001"))
+        self.assertEqual(entry.operations, ("vouchers/create:sale_order",))
+        for bad, where in (
+            ([], "perm_check.operators "),
+            ({}, "perm_check.operators "),
+            (["op001"], "operators[0]"),
+            ([{**ENTRY, "extra": 1}], "operators[0]"),
+            ([{**ENTRY, "accounts": []}], "operators[0].accounts"),
+            ([{**ENTRY, "accounts": ["81"]}], "operators[0].accounts"),
+            ([{**ENTRY, "accounts": ["801", "801"]}], "operators[0].accounts"),
+            ([{**ENTRY, "operator": " "}], "operators[0] 缺少 operator"),
+            ([{**ENTRY, "operations": []}], "operators[0].operations"),
+            ([{**ENTRY, "operations": [""]}], "operators[0].operations"),
+            ([ENTRY, {**ENTRY, "operator": "OP001"}], "operators[1]"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ConfigError) as caught:
+                conf(perm_check={**PERM, "operators": bad})
+            self.assertIn(where, str(caught.exception))
 
     def test_bad_config_is_refused(self) -> None:
         for bad in ("x", {"api_url": "https://u8co.example.com"}, {**PERM, "token": "x"}, {**PERM, "api_url": "ftp://x"}):

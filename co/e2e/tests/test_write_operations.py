@@ -43,8 +43,6 @@ _KEPT = (
     "vouchers/head_fix:dispatch",
     "vouchers/so_defines:sale_order",
     "vouchers/tax_fix:sale_invoice",
-    "workflow/approve:qm_incoming_reject",
-    "workflow/approve:qm_product_reject",
     "workflow/disagree:qm_incoming_reject",
     "workflow/disagree:qm_product_check",
     "workflow/disagree:qm_product_reject",

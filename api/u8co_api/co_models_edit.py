@@ -18,7 +18,7 @@ from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
 from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
 from u8co_api.config import allow_mixed_return_invoices
-from u8co_api.co_gen_sale_out import check_sale_out, check_sale_out_head
+from u8co_api.co_gen_sale_out import CODE_TO_HEAD_MAX, check_code_to_head, check_sale_out_gen
 from u8co_api.co_gen_sale_return import check_apply_update
 from u8co_api.co_gen_mo import check_mo_gen
 from u8co_api.co_gen_transfer import check_transfer_gen
@@ -298,6 +298,9 @@ class CoGenerateIn(CoAuth):
     merge_rules: list[str | int] | None = Field(
         None, min_length=1, max_length=1, description=text.GENERATE_MERGE_RULES_HELP
     )
+    code_to_head: list[str] | None = Field(
+        None, min_length=1, max_length=CODE_TO_HEAD_MAX, description=text.GENERATE_CODE_TO_HEAD_HELP
+    )
     dry_run: DryRunFlag = False
 
     @field_validator("sources", mode="before")
@@ -320,6 +323,7 @@ class CoGenerateIn(CoAuth):
     def _checked(self) -> CoGenerateIn:
         source = source_of(self.type, self.source_type)
         nested_head(self.type, self.head)
+        check_code_to_head(self.type, self.code_to_head, self.head)  # 只限销售出库单（co_gen_sale_out）
         # 多来源 sources、缺 id、红字销售发票（参照退货单 / 红冲）先判（_shape_done）。
         if self._shape_done(source):
             return self
@@ -334,9 +338,7 @@ class CoGenerateIn(CoAuth):
             check_settle_gen(self.head, self.lines, self.year, self.date)  # 采购结算参照采购发票（co_gen_pu_settle）
             return self
         if self.type == "sale_out":
-            check_sale_out_head(self.head)
-            if self.lines is not None:
-                check_sale_out(self.lines)  # 另收 cbatch、cposition，可按批号 / 货位拆行（co_gen_sale_out）
+            check_sale_out_gen(source, self.head, self.lines)  # 表头另收 ccode；行另收 cbatch、cposition（co_gen_sale_out）
             return self
         if self.head and self.type not in ("purchase_invoice", "arrival"):
             _blocked(list(self.head), self.type)

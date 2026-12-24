@@ -48,9 +48,9 @@ namespace U8Co
         {
             OutExtraState st = new OutExtraState();
             st.Job = job;
-            st.RdCols = ExtraCatalog(conn, "rdrecords32_extradefine");
+            st.RdCols = ExtraCatalog(conn, "rdrecords32_extradefine", "cbdefine");
             st.DlCols = job.Sign > 0 && SaleExtraRead.Exists(conn, "DispatchLists_extradefine")
-                ? ExtraCatalog(conn, "DispatchLists_extradefine")
+                ? ExtraCatalog(conn, "DispatchLists_extradefine", "cbdefine")
                 : new Dictionary<string, SaleCol>(StringComparer.OrdinalIgnoreCase);
             st.Common = CommonExtras(st.DlCols, st.RdCols);
             return st;
@@ -251,14 +251,14 @@ namespace U8Co
             return SaleExtraRead.Clean(row == null ? "" : CoRows.Col(row, "v"), type);
         }
 
-        static Dictionary<string, SaleCol> ExtraCatalog(object conn, string table)
+        static Dictionary<string, SaleCol> ExtraCatalog(object conn, string table, string prefix)
         {
             Dictionary<string, SaleCol> map = new Dictionary<string, SaleCol>(StringComparer.OrdinalIgnoreCase);
             List<Dictionary<string, object>> rows = Rows.Query(conn, ExtraColsSql, new object[] { table }, 200);
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
                 string col = CoRows.Col(rows[i], "c").ToLowerInvariant();
-                if (SalePins.DefineNo(col, "cbdefine", 99) > 0)
+                if (SalePins.DefineNo(col, prefix, 99) > 0)
                 {
                     map[col] = SalePins.ColOf(rows[i]);
                 }

@@ -21,13 +21,17 @@ GENERATE_TYPE_HELP = "参照生单的目标类型，取值见枚举；各目标�
 GENERATE_ID_HELP = "来源单据主键，随目标和 source_type 而定（如发货单取销售订单 ID）；多来源用 sources 或 source_ids"
 GENERATE_SOURCE_HELP = "来源单据类型，省略时取该目标的缺省来源；各目标可选的来源见接口页"
 GENERATE_HEAD_HELP = (
-    "目标表头覆盖。值为字符串、数字或布尔，不能填主键、单号、审核人；"
+    "目标表头覆盖。值为字符串、数字或布尔，不能填主键、单号、审核人（参照发货单生成销售出库单可用 ccode 指定单号）；"
     "检验单的 items 是检验项目列表；各目标可填字段见接口页"
 )
 GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity，其余键随目标类型，见接口页"
 GENERATE_SOURCES_HELP = f"销售发票参照多张发货单，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥，各张须同客户、币种、汇率"
 GENERATE_SOURCE_IDS_HELP = "产品检验单合并检验：2 到 20 个报检单表体行 AUTOID，不重复；代替 id，lines 可省略"
 GENERATE_MERGE_RULES_HELP = "合并检验的合并规则编码，一项，只与 source_ids 一起给，缺省 [\"0\"]；各来源这一项须相同"
+GENERATE_CODE_TO_HEAD_HELP = (
+    "只用于销售出库单：接收最终单号的表头扩展自定义项（chdefine1–chdefine99，1 到 99 个，不重复，不能同时在 head 里）；"
+    "生成多张时各写自己的单号。列须是账套里有的文本列，放不下单号 409"
+)
 
 # 销售报价单与调拨申请单只能整单关闭或打开；其余可关闭类型支持整单或按行。
 CLOSE_TYPE_HELP = (

@@ -267,10 +267,10 @@ def _file_parts(path: str) -> tuple[object, object]:
     return data["head"], data["lines"]
 
 
-def _head_lines(path: str) -> dict[str, Any]:
+def _head_lines(path: str, more: tuple[str, ...] = ()) -> dict[str, Any]:
     data = _json_object(path)
-    if not set(data) <= {"head", "lines"}:
-        raise SystemExit("单据文件只能包含 head 和 lines")
+    if not set(data) <= {"head", "lines", *more}:
+        raise SystemExit("单据文件只能包含 " + "、".join(("head", "lines", *more)))
     return data
 
 
@@ -285,10 +285,10 @@ def _edit_draft(parsed: argparse.Namespace) -> VoucherEdit:
 
 
 def _gen_draft(parsed: argparse.Namespace) -> VoucherGen:
-    data = _head_lines(parsed.file)
+    data = _head_lines(parsed.file, ("code_to_head",) if parsed.type == "sale_out" else ())
     source = getattr(parsed, "source_type", "") or ""
     if whole_generate(parsed.type, source):
-        return VoucherGen(parsed.type, data.get("head"), data.get("lines"), source)
+        return VoucherGen(parsed.type, data.get("head"), data.get("lines"), source, data.get("code_to_head"))
     if "lines" not in data:
         raise SystemExit("generate 需要 lines")
     return VoucherGen(parsed.type, data.get("head"), data["lines"], source)

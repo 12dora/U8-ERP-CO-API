@@ -28,7 +28,7 @@ namespace U8Co
             public OutBatch Batch;
             // 请求行列表（含显式 cbdefineN）。
             public OutAsk Ask;
-            // 生单表头覆盖（ddate、cmemo、cdefine1–16、chdefine1–99，StockGenSaleHead）。
+            // 生单表头覆盖（ddate、cmemo、cdefine1–16、chdefine1–99，StockGenSaleHead；单号，StockGenSaleCode）。
             public OutHeadAsk Head;
             // 复制来源发货行扩展自定义项时，目标列类型或长度不兼容而跳过的项。
             public List<Dictionary<string, object>> SkippedExtras = new List<Dictionary<string, object>>();

@@ -21,7 +21,8 @@ DEFAULT_PATH = "~/.config/u8co/settings-watch.json"
 
 _TOP_KEYS = frozenset(("accounts", "state_file", "cases", "kuma_push_url", "watchdog_min", "estimate_min", "perm_check"))
 _ACCOUNT_KEYS = frozenset(("bridge_url", "secret_file", "lanes"))
-_PERM_KEYS = frozenset(("api_url", "token_file"))
+_PERM_KEYS = frozenset(("api_url", "token_file", "operators"))
+_PERM_OPERATOR_KEYS = frozenset(("accounts", "operator", "operations"))
 _ACC = re.compile(r"^\d{3}\Z")
 _URL = re.compile(r"^https?://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[^\s?#]*)?\Z")
 
@@ -37,11 +38,21 @@ class AccountWatch:
 
 
 @dataclass(frozen=True)
+class PermOperator:
+    """权限自检清单的一项：在这些账套上检查该操作员能否做这些操作。"""
+
+    accounts: tuple[str, ...]
+    operator: str
+    operations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PermCheckConf:
-    """操作员权限自检所调的 u8co-api 和访问令牌文件（信任项须有 perm_evaluate: true）。"""
+    """操作员权限自检所调的 u8co-api、访问令牌文件（信任项须有 perm_evaluate: true）和写明的操作员清单。"""
 
     api_url: str
     token_file: str
+    operators: tuple[PermOperator, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,16 +143,58 @@ def _kuma(value: object) -> str:
     return value
 
 
+def operator_key(code: str) -> str:
+    """比较操作员编码用的键：U8 的操作员编码不分大小写。"""
+    return code.lower()
+
+
+def _strings(sec: dict, key: str, where: str) -> tuple[str, ...]:
+    raw = sec.get(key)
+    if not isinstance(raw, list) or not raw or not all(isinstance(item, str) and item.strip() for item in raw):
+        raise ConfigError(f"{where}.{key} 必须是非空的字符串列表")
+    values = tuple(item.strip() for item in raw)
+    if len(set(values)) != len(values):
+        raise ConfigError(f"{where}.{key} 里有重复项")
+    return values
+
+
+def _perm_operator(value: object, where: str) -> PermOperator:
+    if not isinstance(value, dict):
+        raise ConfigError(f"{where} 必须是对象：{{accounts, operator, operations}}")
+    sp.known(value, _PERM_OPERATOR_KEYS, where)
+    accounts = _strings(value, "accounts", where)
+    if not all(_ACC.fullmatch(acc) for acc in accounts):
+        raise ConfigError(f"{where}.accounts 只能是 3 位账套号")
+    return PermOperator(accounts, _text(value, "operator", where), _strings(value, "operations", where))
+
+
+def _perm_operators(value: object) -> tuple[PermOperator, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not value:
+        raise ConfigError("perm_check.operators 必须是非空列表")
+    entries = tuple(_perm_operator(item, f"perm_check.operators[{index}]") for index, item in enumerate(value))
+    seen: set[tuple[str, str]] = set()
+    for index, entry in enumerate(entries):
+        for acc in entry.accounts:
+            key = (acc, operator_key(entry.operator))
+            if key in seen:
+                raise ConfigError(f"perm_check.operators[{index}] 与前面的项重复：账套 {acc} 的同一操作员只能写一项")
+            seen.add(key)
+    return entries
+
+
 def _perm_check(value: object) -> PermCheckConf | None:
     if value is None:
         return None
     if not isinstance(value, dict):
-        raise ConfigError("perm_check 必须是对象：{api_url, token_file}")
+        raise ConfigError("perm_check 必须是对象：{api_url, token_file, operators（可选）}")
     sp.known(value, _PERM_KEYS, "perm_check")
     url = _text(value, "api_url", "perm_check")
     if _URL.fullmatch(url) is None:
         raise ConfigError("perm_check.api_url 必须是 http(s) 地址")
-    return PermCheckConf(url, _local(_text(value, "token_file", "perm_check")))
+    token_file = _local(_text(value, "token_file", "perm_check"))
+    return PermCheckConf(url, token_file, _perm_operators(value.get("operators")))
 
 
 def parse(data: object, known_names: tuple[str, ...]) -> WatchConf:

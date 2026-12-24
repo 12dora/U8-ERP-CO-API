@@ -158,6 +158,7 @@ from co.e2e.casespec.arap_zd_engine import ARAP_ZD_ENGINE_OPS
 from co.e2e.casespec.col_auth import COL_AUTH_OPS
 from co.e2e.casespec.compose_chains import COMPOSE_CHAIN_OPS
 from co.e2e.casespec.compose_sale_out import COMPOSE_SALE_OUT_OPS
+from co.e2e.casespec.compose_sale_out_code import COMPOSE_SALE_OUT_CODE_OPS
 from co.e2e.casespec.chain_purchase import CHAIN_PURCHASE_OPS
 from co.e2e.casespec.chain_sale import CHAIN_SALE_OPS
 from co.e2e.casespec.qm_wf_cycles import QM_WF_CYCLE_OPS
@@ -486,6 +487,7 @@ _OPS.update(COL_AUTH_OPS)
 _OPS.update(PERM_MODULE_DEP_OPS)
 _OPS.update(COMPOSE_CHAIN_OPS)
 _OPS.update(COMPOSE_SALE_OUT_OPS)
+_OPS.update(COMPOSE_SALE_OUT_CODE_OPS)  # 销售出库生单的 ccode、code_to_head（compose_sale_out_code）
 # 整条业务链（chain_sale、chain_purchase）；应收单单独制单（ar_bill_voucher）。
 _OPS.update(CHAIN_SALE_OPS)
 _OPS.update(CHAIN_PURCHASE_OPS)

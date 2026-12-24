@@ -192,7 +192,7 @@ _BRIDGE = (
     ("SrcLess*.cs", SALE + PU + MFG + META + ("dry-sale-out-nosrc",)),
     ("StockGenSale*.cs", STOCK + SALE + ("compose-sale-out-",)),  # 销售出库参照发货单（含批量）
     ("StockSaleOut*.cs", STOCK + META + ("dry-sale-out-nosrc",)),  # 无来源销售出库单新增（名单也给 meta）
-    ("CodeKeep*.cs", STOCK + SALE + META + ("keep-code-",)),  # 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（名单也给 meta）
+    ("CodeKeep*.cs", STOCK + SALE + META + ("keep-code-", "compose-sale-out-recode")),  # 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（名单也给 meta）
     ("StockGenRed*.cs", STOCK + PU),  # 红字采购入库参照采购退货单
     ("StockGenArr*.cs", STOCK + PU),  # 蓝字采购入库参照到货单
     ("StockGenRej*.cs", STOCK + PU + QM),  # 蓝字采购入库参照来料不良品处理单

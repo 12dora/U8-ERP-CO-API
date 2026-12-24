@@ -1,7 +1,8 @@
 """修改时改单号（vouchers/update，co_edit_code）：未审核的销售出库单 head.ccode、发货单 head.cdlcode、
 未复核蓝字销售发票 head.csbvcode。
 
-合法请求原样转给桥（含预演、与别的表头字段同改）；形状不对的 400 且不调桥；别的类型、生单仍按禁用名单拒绝；
+合法请求原样转给桥（含预演、与别的表头字段同改）；形状不对的 400 且不调桥；别的类型、生单仍按禁用名单拒绝
+（参照发货单生成销售出库单收 ccode，见 test_co_gen_sale_out_code）；
 桥的 409 code_taken / code_auto_only 原样带 field 转出。编号规则、占用、回读由桥判断。不连接服务器。
 """
 
@@ -86,13 +87,11 @@ def test_other_kinds_and_fields_stay_banned(kind: str, head: dict) -> None:
     assert fake.calls == []
 
 
-def test_generate_still_refuses_the_code() -> None:
+def test_other_generates_still_refuse_the_code() -> None:
     fake = FakeBridge()
     body = _auth(type="dispatch", id=9, head={"cdlcode": "DEMO-001"}, lines=[{"source_line_id": 1, "quantity": 1}])
     denied = _client(fake).post(_GEN, json=body)
     assert denied.status_code == 400, denied.text
-    out = _auth(type="sale_out", id=9, head={"ccode": "DEMO-001"})
-    assert _client(fake).post(_GEN, json=out).status_code == 400
     invoice = _auth(type="sale_invoice", id=9, head={"csbvcode": "DEMO-001"}, lines=[{"source_line_id": 1, "quantity": 1}])
     assert _client(fake).post(_GEN, json=invoice).status_code == 400
     assert fake.calls == []

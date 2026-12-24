@@ -10943,6 +10943,11 @@
    "generate": {
     "dispatch": {
      "head": {
+      "ccode": {
+       "label": "出库单号",
+       "max_length": 30,
+       "type": "string"
+      },
       "cmemo": {
        "label": "备注",
        "max_length": 255,

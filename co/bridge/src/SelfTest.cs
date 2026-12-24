@@ -143,6 +143,7 @@ namespace U8Co
             SaleDispEditPinsSelfTest.Run();  // 发货单修改的表头扩展自定义项 chdefineN（SaleDispEditPinsSelfTest）
             SaleOutEditPinsSelfTest.Run();  // 销售出库单修改的表头扩展自定义项 chdefineN（rdrecord32_extradefine）
             CodeKeepSelfTest.Run();  // 修改时改单号：销售出库单 ccode、发货单 cdlcode、销售发票 csbvcode（CodeKeep）
+            StockGen.SaleCodeSelfTest();  // 销售出库生单的 ccode、code_to_head（StockGenSaleCode）
             SaleOutJointSelfTest.Run();  // 销售出库单复合修改的 dispatch、reverify（SaleOutJointReq）
             // 退货单参照销售订单、无来源退货单（SaleReturnSoSelfTest）。
             SaleReturnSoSelfTest.Run();

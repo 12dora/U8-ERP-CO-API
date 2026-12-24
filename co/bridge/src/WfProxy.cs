@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -9,6 +10,9 @@ namespace U8Co
     internal static class WfProxy
     {
         const string ProxyId = "UFIDA.U8.Audit.ServiceProxy.AuditServiceProxy";
+        // 审批节点带终审插件时，插件的不同意匹配不到单据行（docs/u8-notes.md「审批流」）。
+        const string PluginDisagreeText = "更新审核标志失败";
+        internal const string PluginDisagreeHint = "该审批节点带终审插件，U8 不能执行不同意，请改用退回";
 
         public static void EnsureFlow(WorkContext ctx, string biz)
         {
@@ -145,9 +149,24 @@ namespace U8Co
         {
             if (raw == null || raw.Length == 0) return "";
             string err = Attr(raw, "errMsg");
-            if (err.Length > 0) return err;
+            if (err.Length > 0) return Lines(err);
             if (raw.IndexOf("<", StringComparison.Ordinal) >= 0) return "";
             return raw.Trim();
+        }
+
+        // U8 的原文常带换行并把同一句重复几遍：逐行去空白、去重复，用「；」连成一行。
+        internal static string Lines(string text)
+        {
+            List<string> kept = new List<string>();
+            foreach (string part in text.Replace("&#xD;", "\r").Replace("&#xA;", "\n").Split('\r', '\n'))
+            {
+                string line = part.Trim();
+                if (line.Length > 0 && !kept.Contains(line))
+                {
+                    kept.Add(line);
+                }
+            }
+            return string.Join("；", kept.ToArray());
         }
 
         static bool ResultFailed(string raw)
@@ -184,7 +203,7 @@ namespace U8Co
             ctx.Item.Detail = text;
             if (!ok || failed)
             {
-                throw new BridgeException(409, "u8_rejected", text);
+                throw Refused(ctx.Item.Action, text);
             }
             return text;
         }
@@ -217,7 +236,18 @@ namespace U8Co
             string text = Scrub(Root(ex));
             if (text.Length == 0) text = "U8 拒绝了该操作";
             ctx.Item.Detail = text;
-            return new BridgeException(409, "u8_rejected", text);
+            return Refused(ctx.Item.Action, text);
+        }
+
+        // U8 拒绝审批动作的异常：错误码和原文不变，认得出原因的附处理提示。
+        internal static BridgeException Refused(string action, string text)
+        {
+            BridgeException refused = new BridgeException(409, "u8_rejected", text);
+            if (action == "disagree" && text.IndexOf(PluginDisagreeText, StringComparison.Ordinal) >= 0)
+            {
+                refused.WithHint(PluginDisagreeHint);
+            }
+            return refused;
         }
 
         // 异常文本里若带出令牌或连接串，不回给调用方。

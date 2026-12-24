@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 销售出库参照发货单 / 退货单生单时的表头字段覆盖（ddate、cmemo、cdefine1–16、chdefine1–99）。
+    // 销售出库参照发货单 / 退货单生单时的表头字段覆盖（ddate、cmemo、cdefine1–16、chdefine1–99），以及单号 ccode、code_to_head（StockGenSaleCode）。
     // 1. 解析阶段即校验白名单、ddate（trim + 库存未结账），以及 cdefine1–16 与 chdefine1–99（SalePins.ForHeadEdit，
     //    按 INFORMATION_SCHEMA 查列类型、长度与数值 / 日期范围，调用 U8 前 400）。
     // 2. 事务内对保留下来的每张无货位出库单经请求连接构造 DOM（StockDomLoad.Load）、Update("32") 写表头，
@@ -19,10 +19,14 @@ namespace U8Co
             public Dictionary<string, string> Dom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, object> PinFields = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
             public string Date;
+            // 指定的单号（ccode，没给为 null）；接收最终单号的 chdefineN 和它们的列目录（code_to_head）。
+            public CodeKeepAsk Keep;
+            public string[] CodeTo = new string[0];
+            public Dictionary<string, SaleCol> CodeCols;
 
             public bool Any
             {
-                get { return Dom.Count > 0 || PinFields.Count > 0; }
+                get { return Dom.Count > 0 || PinFields.Count > 0 || Keep != null || CodeTo.Length > 0; }
             }
         }
 
@@ -31,6 +35,7 @@ namespace U8Co
         static OutHeadAsk ParseOutHead(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head)
         {
             OutHeadAsk ask = new OutHeadAsk();
+            TakeOutCode(ctx, kind, ask, ref head);
             if (head == null || head.Count == 0)
             {
                 return ask;
@@ -95,10 +100,11 @@ namespace U8Co
             ask.Dom[low] = text;
         }
 
-        internal static bool MetaSaleOutHead(string low)
+        // meta：ccode 只在参照发货单（蓝字）时收。
+        internal static bool MetaSaleOutHead(string low, bool red)
         {
             string key = low == null ? "" : low.Trim().ToLowerInvariant();
-            return OutHeadAllowed(key) || SalePins.HeadEditExtra("sale_out", key);
+            return OutHeadAllowed(key) || (!red && CodeKeep.Is(Kinds.Find(SalePins.SaleOut), key)) || SalePins.HeadEditExtra("sale_out", key);
         }
 
         internal static bool OutHeadAllowed(string low)
@@ -140,28 +146,45 @@ namespace U8Co
             {
                 return;
             }
+            RefuseManyCodes(job.Head.Keep, kept.Count);
+            bool updated = false;
             for (int i = 0; i < kept.Count; i++)
             {
-                SalePins pins = job.Head.PinFields.Count > 0
-                    ? SalePins.ForHeadEdit(job.Ctx.Conn, job.Kind.Name, kept[i], job.Head.PinFields, true)
-                    : null;
-                if (job.Head.Dom.Count > 0)
-                {
-                    UpdateOutHeadOne(job, kept[i], co, pins);
-                }
-                else if (pins != null)
-                {
-                    pins.MarkDom(null, null);
-                }
-                if (pins != null)
-                {
-                    SalePins.Settle(job.Ctx.Conn, job.Ctx.Item, pins, kept[i], null);
-                }
+                updated = ApplyOutHeadOne(job, kept[i], co) || updated;
             }
-            if (job.Head.Dom.Count > 0)
+            if (updated)
             {
                 job.VerifyTargetAfterHead();
             }
+        }
+
+        // 一张出库单：表头 DOM 字段和单号同一次 Update，再写核对字段，最后写 code_to_head（单号已定）。返回是否调用了 Update。
+        static bool ApplyOutHeadOne(OutPart job, int id, object co)
+        {
+            object conn = job.Ctx.Conn;
+            SalePins pins = job.Head.PinFields.Count > 0
+                ? SalePins.ForHeadEdit(conn, job.Kind.Name, id, job.Head.PinFields, true)
+                : null;
+            if (job.Head.Keep != null)
+            {
+                job.Head.Keep.Id = id;
+                CodeKeep.Peek(conn, job.Head.Keep);
+            }
+            bool update = job.Head.Dom.Count > 0 || CodeKeep.Active(job.Head.Keep);
+            if (update)
+            {
+                UpdateOutHeadOne(job, id, co, pins);
+            }
+            else if (pins != null)
+            {
+                pins.MarkDom(null, null);
+            }
+            if (pins != null)
+            {
+                SalePins.Settle(conn, job.Ctx.Item, pins, id, null);
+            }
+            WriteCodeTo(job, id);
+            return update;
         }
 
         static void UpdateOutHeadOne(OutPart job, int id, object co, SalePins pins)
@@ -170,6 +193,8 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "生成的销售出库单已有货位记录，生单暂不支持同时覆盖表头字段");
             }
+            CodeKeepAsk keep = job.Head.Keep;
+            CodeKeep.Gate(job.Ctx.Conn, keep);
             StockLoaded loaded = new StockLoaded();
             object msg = Rows.NewDom();
             try
@@ -180,10 +205,14 @@ namespace U8Co
                     loaded.Pos = Rows.NewDom();
                 }
                 WriteOutHeadDom(loaded, job.Head.Dom, pins);
+                CodeKeep.ApplyDom(keep, loaded.Head, loaded.Body);
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(job.Kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, job.Ctx.Conn, msg), out refs);
-                StockCall.RunIn(job.Ctx, co, StockCall.AtFor("Update", args, refs, null));
+                StockAt at = StockCall.AtFor("Update", args, refs, null);
+                at.Before = CodeKeep.Before(keep, at.Before);
+                at.After = CodeKeep.After(job.Ctx.Item, keep, at.After);
+                StockCall.RunIn(job.Ctx, co, at);
                 RequireOutHeadFixed(job.Ctx.Conn, job.Ctx.Item, id, job.Head);
             }
             finally

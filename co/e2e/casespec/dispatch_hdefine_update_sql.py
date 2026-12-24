@@ -28,6 +28,11 @@ def cols_sql(table: str = TABLE, wanted: tuple[str, ...] = WANTED) -> str:
     table 只能是常量，wanted 须是合规的 chdefineN。"""
     if any(head_col(name) != name for name in wanted):
         raise ValueError("扩展自定义项列名不合法")
+    return catalog_sql(table, wanted)
+
+
+def catalog_sql(table: str, wanted: tuple[str, ...]) -> str:
+    """表里 wanted 中账套有的列，格式同 cols_sql。table、wanted 只能来自常量名单。"""
     chars = (
         "CASE WHEN c.max_length < 0 THEN -1 WHEN TYPE_NAME(c.system_type_id) IN (N'nchar', N'nvarchar') THEN c.max_length / 2"
         " WHEN TYPE_NAME(c.system_type_id) IN (N'char', N'varchar') THEN c.max_length ELSE 0 END"

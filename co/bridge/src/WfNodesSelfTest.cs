@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的审批节点部分：流程定义 XML 的节点名和移动审批标记（WfNodeXml）、待办上的两个字段（WfNodes.Fill）。
+    // --selftest 的审批节点部分：流程定义 XML 的节点名和移动审批标记（WfNodeXml）、待办上的两个字段（WfNodes.Fill）、U8 拒绝审批时的提示（WfProxy.Refused）。
     // 夹具照实测形状缩写，名称都是示例，不连库。
     internal static class WfNodesSelfTest
     {
@@ -41,6 +41,17 @@ namespace U8Co
             CheckFill();
             CheckDefinition();
             CheckLookup();
+            CheckRefused();
+        }
+
+        static void CheckRefused()
+        {
+            BridgeException plugged = WfProxy.Refused("disagree", "更新审核标志失败！");
+            Expect("refused disagree plugin", plugged.Status == 409 && plugged.Code == "u8_rejected"
+                && plugged.Message == "更新审核标志失败！" && plugged.Hint == WfProxy.PluginDisagreeHint);
+            Expect("refused disagree other", string.IsNullOrEmpty(WfProxy.Refused("disagree", "没有权限").Hint));
+            Expect("refused text one line", WfProxy.Lines("甲！&#xD;&#xA;甲！\r\n 乙 &#xA;") == "甲！；乙");
+            Expect("refused approve same text", string.IsNullOrEmpty(WfProxy.Refused("approve", "更新审核标志失败！").Hint));
         }
 
         static void CheckParse()

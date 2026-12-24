@@ -52,6 +52,8 @@ namespace U8Co
         public VoucherKind Source;
         // 销售发票参照多张发货单（SaleInvSources，请求体 sources）；单张的 id + lines 时为 null。
         public InvSource[] GenSources;
+        // 销售出库生单：接收最终单号的表头扩展自定义项（请求体 code_to_head，StockGenSaleCode）；没给为 null。
+        public string[] CodeToHead;
         // 入队时算好的单据锁键。取到任务的线程持有它们，跑完在 finally 里放掉。
         public string[] LockKeys;
         public bool KeysHeld;
