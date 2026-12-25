@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
 from unittest import mock
 
+from co.e2e import shard_assign
 from co.e2e.casespec import list_filters
 
 from co.e2e.casespec.list_filters import LIST_FILTER_OPS, list_filter_cases, source_pick_sql
@@ -14,12 +14,13 @@ from co.e2e.sqlguard import sql_block_reason
 
 
 class ListFilterCaseTests(unittest.TestCase):
+    @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
     def test_registry(self) -> None:
         self.assertFalse(sql_block_reason(source_pick_sql()))
         names = [spec.name for spec in list_filter_cases()]
         self.assertEqual(names, ["list-source-filter", "archive-read-batch-property"])
         self.assertEqual({spec.steps[0].sql_name for spec in list_filter_cases()}, set(LIST_FILTER_OPS))
-        shards = json.loads(Path(__file__).parents[1].joinpath("shards.json").read_text(encoding="utf-8"))
+        shards = json.loads(shard_assign.DEFAULT_FILE.read_text(encoding="utf-8"))
         for name in names:
             self.assertIn(name, json.dumps(shards))
 

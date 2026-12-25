@@ -3,7 +3,7 @@
 # 并把新的拼接处报出来（有新的变量表名要么加进这里，要么确认只是动态名字）。# 开头的行是注释，名字以空白分隔。
 # 质检参照视图（QmSpec / QmOthSpec / QmRejSpec / QmMergeDom 的 kind 规格）
 QM_QARRCHECKB QM_QARRCHECKT QM_QARRINSPECTB QM_QARRINSPECTT QM_QPROCHECKB QM_QPROCHECKT QM_QPROINSPECTB QM_QPROINSPECTT
-QM_QOthCheckB QM_QOthCheckT QM_QOthInspectB QM_QOthInspectT QM_QProCheckMergeDetailB
+QM_QOthCheckB QM_QOthCheckT QM_QOthInspectB QM_QOthInspectT QM_QProCheckMergeDetailB QM_QArrCheckMergeDetailB QM_MergeDetail4Rej QM_QPROMergeDetail4Rej
 # 自定义项扩展表（SaleExtraRead / SalePins / QmRejReq）
 SO_SODetails_extradefine SO_SOMain_extradefine DispatchList_extradefine DispatchLists_extradefine
 SaleBillVouch_extradefine SaleBillVouchs_extradefine QMREJECTVOUCHER_extradefine
@@ -31,3 +31,5 @@ ST_SNDetail_PUIN ST_SNDetail_OtherIN ST_SNDetail_OtherOut ST_SNDetail_PROIN ST_S
 V_ST_SNRdrecord01 V_ST_SNRdrecord08 V_ST_SNRdrecord09 V_ST_SNRdrecord10 V_ST_SNRdrecord11 V_ST_SNRdrecord32
 V_ST_SNRdrecords01 V_ST_SNRdrecords08 V_ST_SNRdrecords09 V_ST_SNRdrecords10 V_ST_SNRdrecords32 V_ST_SNRdreCords_MA
 V_ST_SNTransVouch V_ST_SNTransVouchs
+# 到货单、采购退货单、到货拒收单的读取视图（ViewRead）
+pu_ArrHead pu_arrbody

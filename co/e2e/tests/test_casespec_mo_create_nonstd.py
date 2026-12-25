@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
 
+from co.e2e import shard_assign
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.mo_create_nonstd import MON_BUILDERS, MON_CLEANUP, mon_cases, mon_comps, mon_mix, mon_new, mon_qm, mon_std
@@ -36,9 +36,10 @@ def _env() -> Env:
 
 
 class NonstdCaseTests(unittest.TestCase):
+    @unittest.skipUnless(shard_assign.DEFAULT_FILE.is_file(), "没有私有 shards.json")
     def test_registered_once_on_the_seed_lane_with_cleanup(self) -> None:
         names = known_names()
-        shards = json.loads((Path(__file__).parents[1] / "shards.json").read_text("utf-8"))
+        shards = json.loads(shard_assign.DEFAULT_FILE.read_text("utf-8"))
         self.assertEqual(tuple(spec.name for spec in mon_cases()), _NAMES)
         for name in _NAMES:
             self.assertEqual(names.count(name), 1, name)
