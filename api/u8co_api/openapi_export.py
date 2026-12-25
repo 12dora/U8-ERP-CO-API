@@ -15,14 +15,13 @@ import logging
 from pathlib import Path
 
 from u8co_api.co_routes import co_document
+from u8co_api.openapi_docs import HTTP_METHODS
 from u8co_api.openapi_document import describe, describe_with
 from u8co_api.config import Settings, parse_accounts
 from u8co_api.main import AppDeps, create_app
 
 PLACEHOLDER_SERVER = {"url": "https://u8co.example.com", "description": "示例地址，换成你的部署地址"}
 PLACEHOLDER_ACCOUNTS = "允许的账套以部署配置为准（环境变量 U8CO_ACCOUNTS）；名单为空时所有业务调用都返回 403。"
-
-_METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
 
 
 def offline_settings(accounts: tuple[str, ...] = ()) -> Settings:
@@ -55,7 +54,7 @@ def operations(document: dict) -> list[dict]:
     found: list[dict] = []
     for item in document.get("paths", {}).values():
         for method, operation in item.items():
-            if method in _METHODS and isinstance(operation, dict):
+            if method in HTTP_METHODS and isinstance(operation, dict):
                 found.append(operation)
     return found
 

@@ -18,7 +18,7 @@ import re
 import stat
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone, tzinfo
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 from zoneinfo import ZoneInfo
 
 from u8co_api.calllog_files import DEFAULT_RETENTION_DAYS, parse_audit_dir, parse_retention
@@ -27,8 +27,9 @@ from u8co_api.co_line_cap import parse_max_lines  # 单据表体行数上限校�
 from u8co_api.co_mgmt_bs_lines import DEFAULT_BS_LINES, BsLines, load_bs_lines  # 经营管理资产负债表行定义
 from u8co_api.co_mgmt_lines import DEFAULT_LINES, MgmtLines, load_mgmt_lines  # 经营管理利润表行定义
 from u8co_api.co_stats_config import StatsConfig, load_stats_config  # 调用统计
+from u8co_api.jwks import HTTP_SCHEMES
 from u8co_api.readonly_exceptions import ReadOnlyException, parse_exceptions
-from u8co_api.trust import TrustEntry, load_trust
+from u8co_api.trust import ENV_TRUE_VALUES, TrustEntry, load_trust
 
 _HEX_SECRET = re.compile(r"^[0-9a-f]{64}\Z")
 _ACCOUNT = re.compile(r"^[0-9]{3}\Z")
@@ -48,7 +49,7 @@ def _flag(name: str, default: bool) -> bool:
     raw = os.environ.get(name, "").strip().lower()
     if raw == "":
         return default
-    return raw in {"1", "true", "yes", "on"}
+    return raw in ENV_TRUE_VALUES
 
 
 def allow_mixed_return_invoices() -> bool:
@@ -74,13 +75,18 @@ def _co_int(name: str, default: int) -> int:
         return 0
 
 
+def bridge_url_problem(parts: SplitResult) -> str:
+    """CO 桥地址（去掉结尾 / 后拆分）不合规的原因，合规返回空串。端口由调用方另查。"""
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
+        return "base_url 必须以 http:// 或 https:// 开头并带主机名"
+    if parts.path != "/u8co" or parts.query or parts.fragment:
+        return "base_url 的路径必须是 /u8co，不能带查询串"
+    return ""
+
+
 def _url_ok(value: str) -> bool:
     parts = urlsplit(value.rstrip("/"))
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
-        return False
-    if parts.path != "/u8co" or parts.query or parts.fragment:
-        return False
-    return _port_ok(parts)
+    return not bridge_url_problem(parts) and _port_ok(parts)
 
 
 def _port_ok(parts) -> bool:
@@ -108,7 +114,7 @@ def _docs_url_ok(value: str, parts) -> bool:
     # 地址会写进每个操作的说明（单行），不能带空白、控制字符或账号口令；端口要合法。
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
         return False
-    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.query or parts.fragment:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname or parts.query or parts.fragment:
         return False
     if parts.username is not None or parts.password is not None:
         return False

@@ -254,6 +254,7 @@ namespace U8Co
             }
         }
 
+        // 霰弹豁免：发货单和退货单参照销售订单、销售发票参照发货单，照 U8 按本次数量 / 换算率重算件数；退货单参照发货单（ScaleNega）和改单（ScaleTo）按原行件数同比例。
         static void Scale(object dom, object row, decimal qty)
         {
             decimal source = Dec(DomRows.Get(row, "iquantity"));

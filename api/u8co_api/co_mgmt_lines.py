@@ -19,6 +19,7 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 INCOME = "income"
@@ -141,25 +142,54 @@ def _fail(message: str) -> SystemExit:
     return SystemExit(f"U8CO_MGMT_LINES_FILE: {message}")
 
 
-def load_mgmt_lines(path: str) -> MgmtLines:
-    """没设路径时用内置定义；设了就严格校验，任何问题都让进程起不来。"""
-    if not path:
-        return DEFAULT_LINES
-    return parse_mgmt_lines(_json(path))
-
-
-def _json(path: str) -> Any:
+def load_json_file(path: str, fail: Callable[[str], SystemExit]) -> Any:
+    """读行定义文件（利润表、资产负债表，最大 64 KiB）的 JSON；fail 是所在文件的启动错误。"""
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read(_LIMIT + 1)
     except (OSError, UnicodeDecodeError) as exc:
-        raise _fail("文件读不到") from exc
+        raise fail("文件读不到") from exc
     if len(text) > _LIMIT:
-        raise _fail("文件超过 64 KiB")
+        raise fail("文件超过 64 KiB")
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise _fail(f"不是合法的 JSON（第 {exc.lineno} 行）") from exc
+        raise fail(f"不是合法的 JSON（第 {exc.lineno} 行）") from exc
+
+
+def check_keys(
+    fail: Callable[[str], SystemExit], where: str, raw: object, required: frozenset[str], allowed: frozenset[str]
+) -> dict:
+    """配置文件里的对象：没有不认识的键，必填键齐全。"""
+    if not isinstance(raw, dict):
+        raise fail(f"{where} 必须是对象")
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise fail(f"{where} 有不认识的键: {', '.join(unknown)}")
+    absent = sorted(required - set(raw))
+    if absent:
+        raise fail(f"{where} 缺少: {', '.join(absent)}")
+    return raw
+
+
+def check_text_pattern(
+    fail: Callable[[str], SystemExit], where: str, raw: object, pattern: re.Pattern[str], what: str
+) -> str:
+    """配置文件里的字符串：整串符合 pattern。"""
+    if not isinstance(raw, str) or pattern.fullmatch(raw) is None:
+        raise fail(f"{where} {what}")
+    return raw
+
+
+_keys = partial(check_keys, _fail)
+_text = partial(check_text_pattern, _fail)
+
+
+def load_mgmt_lines(path: str) -> MgmtLines:
+    """没设路径时用内置定义；设了就严格校验，任何问题都让进程起不来。"""
+    if not path:
+        return DEFAULT_LINES
+    return parse_mgmt_lines(load_json_file(path, _fail))
 
 
 def parse_mgmt_lines(data: object) -> MgmtLines:
@@ -186,24 +216,6 @@ def parse_mgmt_lines(data: object) -> MgmtLines:
         seen.append(found.id)
         derived.append(found)
     return MgmtLines(lines, tuple(derived), "file", first_level_of(top, _fail))
-
-
-def _keys(where: str, raw: object, required: frozenset[str], allowed: frozenset[str]) -> dict:
-    if not isinstance(raw, dict):
-        raise _fail(f"{where} 必须是对象")
-    unknown = sorted(set(raw) - allowed)
-    if unknown:
-        raise _fail(f"{where} 有不认识的键: {', '.join(unknown)}")
-    absent = sorted(required - set(raw))
-    if absent:
-        raise _fail(f"{where} 缺少: {', '.join(absent)}")
-    return raw
-
-
-def _text(where: str, raw: object, pattern: re.Pattern[str], what: str) -> str:
-    if not isinstance(raw, str) or pattern.fullmatch(raw) is None:
-        raise _fail(f"{where} {what}")
-    return raw
 
 
 def _parse_line(where: str, raw: object) -> MgmtLine:

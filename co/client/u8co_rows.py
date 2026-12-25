@@ -52,6 +52,7 @@ def _rows(lines: object, most: int | None = None, kind: str = "") -> list[dict[s
 
 
 # 新增时明细行可带 serials（序列号字符串数组）的库存单据（与 API co_models_serials、桥 StockSnReq 一致；个数等细查在服务端）。
+# 霰弹豁免：新增可带序列号的库存单据类型，API 与客户端分包发布各存一份。
 SERIAL_CREATE_TYPES = ("purchase_in", "other_in", "other_out", "sale_out", "transfer", "material_out")
 
 

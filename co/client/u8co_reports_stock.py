@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _put_optional, _text, _ymd
-from co.client.u8co_reports import _code_prefix, _paging, _put_flag
+from co.client.u8co_reports import _code_prefix, _paging, _put_flag, put_date_range
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -84,13 +84,6 @@ class PriceListQuery:
     limit: int | None = None
 
 
-def _range(fields: dict[str, Any], low: str, high: str) -> None:
-    fields["date_from"] = _ymd(low, "date_from")
-    _put_optional(fields, "date_to", high and _ymd(high, "date_to"))
-    if high and low > high:
-        raise ValueError("date_from 不能晚于 date_to")
-
-
 def _word(fields: dict[str, Any], key: str, value: str) -> None:
     _put_optional(fields, key, value and _text(value, key, 60))
 
@@ -100,7 +93,7 @@ def stock_ledger_fields(call: U8Call, query: StockLedgerQuery) -> dict[str, Any]
     fields["inv"] = _text(query.inv, "存货编码 inv", 60)
     _word(fields, "wh", query.wh)
     _word(fields, "batch", query.batch)
-    _range(fields, query.date_from, query.date_to)
+    put_date_range(fields, query.date_from, query.date_to)
     _put_flag(fields, "include_unverified", query.include_unverified)
     _paging(fields, query.after, query.limit, 1000)
     return fields
@@ -108,7 +101,7 @@ def stock_ledger_fields(call: U8Call, query: StockLedgerQuery) -> dict[str, Any]
 
 def stock_summary_fields(call: U8Call, query: StockSummaryQuery) -> dict[str, Any]:
     fields = _common(call)
-    _range(fields, query.date_from, query.date_to)
+    put_date_range(fields, query.date_from, query.date_to)
     _word(fields, "wh", query.wh)
     _word(fields, "inv", query.inv)
     _put_optional(fields, "inv_class", query.inv_class and _code_prefix(query.inv_class, "inv_class"))

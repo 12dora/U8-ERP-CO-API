@@ -85,14 +85,14 @@ namespace U8Co
         static void CheckGates()
         {
             DateTime login = new DateTime(2026, 9, 15);
-            Expect("period ok", FaPeriod.Judge(login, "9", "2026-09-01", "0") == null && FaPeriod.Judge(login, " 9 ", null, null) == null);
-            Expect("period none", FaPeriod.Judge(login, null, null, null).IndexOf("没有启用", StringComparison.Ordinal) >= 0);
-            Expect("period month", FaPeriod.Judge(login, "8", "2026-08-01", "0").IndexOf("第 8 期", StringComparison.Ordinal) >= 0);
-            Expect("period year", FaPeriod.Judge(login, "9", "2025-09-01", "0") != null);
+            Expect("period ok", FaPeriod.Judge(login, "9", "2026-09-01", PeriodState.Open) == null && FaPeriod.Judge(login, " 9 ", null, PeriodState.Missing) == null);
+            Expect("period none", FaPeriod.Judge(login, null, null, PeriodState.Missing).IndexOf("没有启用", StringComparison.Ordinal) >= 0);
+            Expect("period month", FaPeriod.Judge(login, "8", "2026-08-01", PeriodState.Open).IndexOf("第 8 期", StringComparison.Ordinal) >= 0);
+            Expect("period year", FaPeriod.Judge(login, "9", "2025-09-01", PeriodState.Open) != null);
             // 只按登录日期的年月与固定资产当前期间比，请求的账套库年度（year）不参与。
-            Expect("period db year", FaPeriod.Judge(new DateTime(2026, 9, 1), "9", "2026-09-01", "0") == null
+            Expect("period db year", FaPeriod.Judge(new DateTime(2026, 9, 1), "9", "2026-09-01", PeriodState.Open) == null
                 && FaPeriod.Of(new DateTime(2026, 9, 1)).Year == 2026);
-            Expect("period closed", FaPeriod.Judge(login, "9", "2026-09-01", "1").IndexOf("已结账", StringComparison.Ordinal) >= 0);
+            Expect("period closed", FaPeriod.Judge(login, "9", "2026-09-01", PeriodState.Closed).IndexOf("已结账", StringComparison.Ordinal) >= 0);
             FaPeriod p = FaPeriod.Of(login);
             Expect("period span", p.First == "2026-09-01" && p.Last == "2026-09-30" && p.Label() == "2026 年第 9 期");
             Expect("undo ok", FaCardSql.UndoRefusal(Undo("2026-09-15", null, "0"), p) == null);

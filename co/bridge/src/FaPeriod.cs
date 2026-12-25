@@ -19,14 +19,13 @@ namespace U8Co
 
         const string OptSql = "SELECT cName AS n, CONVERT(nvarchar(40), cValue) AS v FROM AccInformation"
             + " WHERE cSysID=N'FA' AND cName IN (N'iLastPeriod', N'dWritableDate')";
-        const string MendSql = "SELECT CONVERT(varchar(10), CONVERT(int, ISNULL(bflag_FA, 0))) AS f FROM GL_mend WHERE iyear=? AND iperiod=?";
 
         // 读选项、结账标志并判断；不通过 409 state_mismatch。
         internal static FaPeriod Require(WorkContext ctx)
         {
             DateTime login = DateTime.ParseExact(ctx.Item.Date.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
             Dictionary<string, string> opts = Options(ctx);
-            string closed = Rows.Scalar(ctx.Conn, MendSql, new object[] { login.Year, login.Month });
+            PeriodState closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, login.Year, login.Month, false);
             string refusal = Judge(login, Opt(opts, "iLastPeriod"), Opt(opts, "dWritableDate"), closed);
             if (refusal != null)
             {
@@ -56,8 +55,7 @@ namespace U8Co
             {
                 throw ArcGuard.State("账套没有启用固定资产，或读不到固定资产的当前期间");
             }
-            string flag = Rows.Scalar(ctx.Conn, MendSql, new object[] { p.Year, p.Period });
-            closed = flag != null && flag.Trim() == "1";
+            closed = PeriodFlag.Read(ctx.Conn, PeriodFlag.FixedAsset, p.Year, p.Period, false) == PeriodState.Closed;
             return p;
         }
 
@@ -107,8 +105,8 @@ namespace U8Co
             return p;
         }
 
-        // 纯判断（自检覆盖）：返回拒绝原因，null 放行。lastPeriod、writable 是选项原文，closed 是结账标志（"1" 已结账，没有行为 null）。
-        internal static string Judge(DateTime login, string lastPeriod, string writable, string closed)
+        // 纯判断（自检覆盖）：返回拒绝原因，null 放行。lastPeriod、writable 是选项原文，closed 是结账状态（没有行 Missing 按未结账）。
+        internal static string Judge(DateTime login, string lastPeriod, string writable, PeriodState closed)
         {
             int period;
             if (lastPeriod == null || !int.TryParse(lastPeriod.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out period)
@@ -126,7 +124,7 @@ namespace U8Co
             {
                 return other;
             }
-            if (closed != null && closed.Trim() == "1")
+            if (closed == PeriodState.Closed)
             {
                 return "固定资产 " + Num(login.Year) + " 年第 " + Num(period) + " 期已结账";
             }

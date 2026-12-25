@@ -106,6 +106,7 @@ namespace U8Co
         }
 
         // 行上原数量 → 新数量（同号）：数量写准，金额、件数按比例。之后 BodyCheck 再按 U8 的规则算一遍。
+        // 霰弹豁免：改单保留原行正负号，比例取绝对值，件数按原行同比例；参照销售订单生成发货单、退货单和参照发货单开票（SaleGen.Scale）按换算率重算件数。
         static void ScaleTo(object body, object row, decimal qty, List<string> schema)
         {
             decimal full = PuInv.Num(DomRows.Get(row, "iquantity"));
@@ -126,26 +127,6 @@ namespace U8Co
                 decimal scaled = Math.Round(value * ratio, money ? 2 : 6, MidpointRounding.AwayFromZero);
                 DomRows.Set(body, row, Scaled[i], scaled.ToString(money ? "0.00" : "0.######",
                     CultureInfo.InvariantCulture), schema);
-            }
-        }
-
-        // 同退货单生单 ReturnMoney：单行 BodyCheck 先数量，再单价键。U8 拒绝只记审计，保留按比例算出的金额。
-        static void Money(WorkContext ctx, object co, object[] doms, object row)
-        {
-            string msg = SaleCalc.Check(co, doms[0], doms[1], row, "iquantity", false);
-            if (msg.Length > 0)
-            {
-                CoRows.Note(ctx.Item, "BodyCheck iquantity " + msg);
-            }
-            string price = DomRows.Get(row, "itaxunitprice").Trim().Length > 0 ? "itaxunitprice" : "iunitprice";
-            if (DomRows.Get(row, price).Trim().Length == 0)
-            {
-                return;
-            }
-            msg = SaleCalc.Check(co, doms[0], doms[1], row, price, false);
-            if (msg.Length > 0)
-            {
-                CoRows.Note(ctx.Item, "BodyCheck " + price + " " + msg);
             }
         }
 

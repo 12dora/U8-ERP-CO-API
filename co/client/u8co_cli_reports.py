@@ -17,11 +17,11 @@ from co.client.u8co_cli_reports_trace import add_commands as add_trace_commands
 from co.client.u8co_cli_reports_stock import HANDLERS as STOCK_HANDLERS
 from co.client.u8co_cli_reports_stock import add_commands as add_stock_commands
 from co.client.u8co_client import U8Call, U8CoClient
+from co.client.u8co_kinds import ARAP_SIDES
 from co.client.u8co_reports import (
     AGING_BASES,
     AGING_GROUPS,
     AUX_DIMS,
-    SIDES,
     ArapQuery,
     BomQuery,
     GlAuxQuery,
@@ -77,7 +77,7 @@ def _arap_commands(sub: Any) -> None:
     for name in ("report-arap-balance", "report-arap-aging"):
         cmd = sub.add_parser(name)
         _add_auth(cmd)
-        cmd.add_argument("--side", required=True, choices=SIDES)
+        cmd.add_argument("--side", required=True, choices=ARAP_SIDES)
         cmd.add_argument("--as-of", default="")
         cmd.add_argument("--account", action="append", metavar="PREFIX", help="控制科目前缀，可重复")
         cmd.add_argument("--exclude-account", action="append", metavar="PREFIX", help="排除的科目前缀，可重复")

@@ -5,14 +5,15 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import Field, model_validator
 
 from u8co_api.co_edit_code import refuse_change_code
 from u8co_api.co_models_edit import CoEditBaseIn
 
-CHANGE_KINDS = ("dispatch", "sale_order", "purchase_order", "arrival")
+ChangeKind = Literal["dispatch", "sale_order", "purchase_order", "arrival"]
+CHANGE_KINDS: tuple[str, ...] = get_args(ChangeKind)
 REASON_MAX = 120
 
 CHANGE_HELP = (
@@ -22,7 +23,7 @@ CHANGE_HELP = (
 
 
 class CoChangeIn(CoEditBaseIn):
-    type: Literal["dispatch", "sale_order", "purchase_order", "arrival"] = Field(  # type: ignore[assignment]
+    type: ChangeKind = Field(  # type: ignore[assignment]
         ...,
         description="单据类型：dispatch 发货单、sale_order 销售订单、purchase_order 采购订单、arrival 到货单",
     )

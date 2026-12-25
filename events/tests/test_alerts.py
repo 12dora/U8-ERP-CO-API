@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 import pytest
 from u8co_events.alerts import reseed_problem, type_problems
 from u8co_events.diff import Scope
-from u8co_events.state import Store, TypeStatus
+from u8co_events.state import Store
+from u8co_events.status import TypeStatus
 
 from fakes import make_config
 

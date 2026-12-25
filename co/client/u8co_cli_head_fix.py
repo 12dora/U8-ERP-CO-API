@@ -11,9 +11,11 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth, _json_object
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_head_fix import HEAD_FIX_KINDS, HeadFix
+from co.client.u8co_head_fix import HEAD_FIX_KINDS, HEAD_FIX_LIMIT, HeadFix
 
-_KEYS = ("addr_code", "person_code")
+
+def _flag(key: str, prefix: str = "") -> str:
+    return "--" + prefix + key.replace("_", "-")
 
 
 def add_commands(sub: Any) -> None:
@@ -21,20 +23,19 @@ def add_commands(sub: Any) -> None:
     _add_auth(fix)
     fix.add_argument("--type", required=True, choices=HEAD_FIX_KINDS)
     fix.add_argument("--id", required=True, type=int)
-    fix.add_argument("--addr-code", default=None)
-    fix.add_argument("--person-code", default=None)
-    fix.add_argument("--expect-addr-code", default=None)
-    fix.add_argument("--expect-person-code", default=None)
+    for prefix in ("", "expect-"):
+        for key in HEAD_FIX_LIMIT:
+            fix.add_argument(_flag(key, prefix), default=None)
     fix.add_argument("--undo-file", default=None)
 
 
 def _fix_from(parsed: argparse.Namespace) -> HeadFix:
     fields: dict[str, str] = {}
     expect: dict[str, str] = {}
-    for key in _KEYS:
+    for key in HEAD_FIX_LIMIT:
         new = getattr(parsed, key)
         old = getattr(parsed, "expect_" + key)
-        flag = "--" + key.replace("_", "-")
+        flag = _flag(key)
         if new is None:
             if old is not None:
                 raise SystemExit(f"给了 --expect-{flag[2:]} 就要同时给 {flag}")
@@ -44,7 +45,7 @@ def _fix_from(parsed: argparse.Namespace) -> HeadFix:
         fields[key] = new
         expect[key] = old
     if not fields:
-        raise SystemExit("至少给 --addr-code 或 --person-code 之一")
+        raise SystemExit(f"至少给 {' 或 '.join(map(_flag, HEAD_FIX_LIMIT))} 之一")
     undo = _json_object(parsed.undo_file) if parsed.undo_file else None
     return HeadFix(parsed.type, fields, expect, undo)
 

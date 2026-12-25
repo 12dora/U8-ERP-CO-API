@@ -12,7 +12,7 @@ from typing import Any
 
 from u8co_api.co_bridge import _AfterSend, to_api_error, transport_error
 from u8co_api.co_crypto import auth_headers, body_bytes, derive_keys, encrypt_password, fresh_signed
-from u8co_api.config import Settings
+from u8co_api.config import Settings, bridge_url_problem
 from u8co_api.errors import ApiError, bad_request, unavailable
 
 # 成功响应可能是整张单据或一页列表，最多读 8 MiB（与桥的上限一致）。错误响应仍只读 64 KiB。
@@ -233,10 +233,9 @@ def build_routes(settings: Settings) -> BridgeRoutes:
 
 def _base(base_url: str) -> urllib.parse.SplitResult:
     parts = urllib.parse.urlsplit(base_url.rstrip("/"))
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ValueError("base_url 必须以 http:// 或 https:// 开头并带主机名")
-    if parts.path != "/u8co" or parts.query or parts.fragment:
-        raise ValueError("base_url 的路径必须是 /u8co，不能带查询串")
+    problem = bridge_url_problem(parts)
+    if problem:
+        raise ValueError(problem)
     return parts
 
 

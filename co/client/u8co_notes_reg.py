@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from co.client.u8co_notes_proc import _serial
+from co.client.u8co_notes_proc import _serial, _text
 from co.client.u8co_gl_arc import _common
 from co.client.u8co_kinds import ARAP_FLAGS
 
@@ -81,14 +81,6 @@ def _partner(fields: dict[str, Any], ask: NoteRegistration) -> None:
     if getattr(ask, other) is not None:
         raise ValueError(f"{other} 只用于{'应付票据（flag AP）' if other == 'vendor' else '应收票据（flag AR）'}")
     fields[need] = _text(getattr(ask, need), need, 20)
-
-
-def _text(value: object, name: str, max_len: int) -> str:
-    if type(value) is not str or not value.strip() or len(value.strip()) > max_len:
-        raise ValueError(f"{name} 必须是 1 到 {max_len} 个字符的字符串")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        raise ValueError(f"{name} 不能含控制字符")
-    return value
 
 
 def _day(value: object, name: str) -> datetime.date:

@@ -28,14 +28,14 @@ from u8co_api.co_mgmt_core import (
     mdec,
     ratio,
     report_failures,
+    rows_of,
     run_mgmt,
     serve,
 )
-from u8co_api.co_mgmt_sales_ic import ic_params, ic_refused, ic_totals_of, mark_rows, plan_partners
+from u8co_api.co_mgmt_sales_ic import ROW_MEASURES, ic_params, ic_refused, ic_totals_of, mark_rows, plan_partners
 from u8co_api.co_models_mgmt_reports import MgmtSalesIn
 
 SALES_PATH = MGMT_BRIDGE + "sales"
-MEASURES = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
 # 只为找出内部客户而补读时每个账套取的组数（桥的上限）。
 _IC_TOP = 500
 NOTE_ITEM_IC = "按存货合并的行没有按客户拆分，含公司间内部销售；内部销售只从合计里去掉"
@@ -110,13 +110,6 @@ def compute_sales(run: MgmtRun, body: MgmtSalesIn, ic: bool = True) -> dict[str,
     return out
 
 
-def rows_of(body: dict) -> list[dict]:
-    raw = body.get("rows")
-    if raw is None:
-        raw = body.get("items")
-    return [row for row in raw or [] if isinstance(row, dict)]
-
-
 def customer_of(row: dict) -> str | None:
     value = row.get("customer_code", row.get("customer"))
     if isinstance(value, dict):
@@ -126,18 +119,18 @@ def customer_of(row: dict) -> str | None:
 
 def sums_of(item: dict | None) -> Sums:
     # 被遮蔽的度量是 None（mdec），不当 0。
-    return {key: mdec(item or {}, key) for key in MEASURES}
+    return {key: mdec(item or {}, key) for key in ROW_MEASURES}
 
 
 def add_sums(into: Sums, other: Sums, sign: int = 1) -> None:
-    for key in MEASURES:
+    for key in ROW_MEASURES:
         into[key] = madd(into.get(key, ZERO), other.get(key, ZERO), sign)
 
 
 def measures(sums: Sums) -> dict[str, Any]:
     """度量加毛利、毛利率（%，两位小数；收入为 0 时 null）。收入或成本被遮蔽时毛利、毛利率为 null。"""
     revenue, cogs = sums.get("revenue", ZERO), sums.get("cogs", ZERO)
-    out: dict[str, Any] = {key: sums.get(key, ZERO) for key in MEASURES}
+    out: dict[str, Any] = {key: sums.get(key, ZERO) for key in ROW_MEASURES}
     gross = None if revenue is None or cogs is None else revenue - cogs
     out["gross"] = gross
     out["gross_pct"] = None if gross is None or revenue is None else ratio(gross, revenue)
@@ -145,7 +138,7 @@ def measures(sums: Sums) -> dict[str, Any]:
 
 
 def _masked_names(totals: dict[str, Any]) -> list[str]:
-    return [key for key in (*MEASURES, "gross") if totals.get(key) is None] + (
+    return [key for key in (*ROW_MEASURES, "gross") if totals.get(key) is None] + (
         ["gross_pct"] if totals.get("gross") is None else []
     )
 

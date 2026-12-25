@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
-from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _qty, _text
+from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _text, check_qty
 from u8co_api.co_models_mo_comps import check_line, check_mix, has_components
 from u8co_api.co_models_mo_subs import check_allocations
 
@@ -64,7 +64,7 @@ def _check_line(row: dict, seen: set[int]) -> None:
     for key in _NOT_EMPTY:
         _not_empty(row, key)
     if _get(row, "qty") is not None:
-        _qty(_get(row, "qty"))
+        check_qty(_get(row, "qty"), "qty")
     if _get(row, "allocations") is not None:
         check_allocations(_get(row, "allocations"))
     _dates(row)

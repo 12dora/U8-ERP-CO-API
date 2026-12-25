@@ -8,8 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from co.client.u8co_gl_arc import _common, _int, _put_optional, _text, _ymd
-from co.client.u8co_reports import SIDES, _code_prefix, _fiscal, _paging, _prefixes, _put_flag
+from co.client.u8co_gl_arc import _common, _int, _put_optional, _text
+from co.client.u8co_kinds import ARAP_SIDES
+from co.client.u8co_reports import _code_prefix, _fiscal, _paging, _prefixes, _put_flag, put_date_range
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -66,22 +67,15 @@ def _partner(value: object) -> str | list[str]:
     return [_text(code, "往来单位编码 partner", 60) for code in value]
 
 
-def _dates(fields: dict[str, Any], low: str, high: str) -> None:
-    fields["date_from"] = _ymd(low, "date_from")
-    _put_optional(fields, "date_to", high and _ymd(high, "date_to"))
-    if high and low > high:
-        raise ValueError("date_from 不能晚于 date_to")
-
-
 def arap_detail_fields(call: U8Call, query: ArapDetailQuery) -> dict[str, Any]:
-    if query.side not in SIDES:
+    if query.side not in ARAP_SIDES:
         raise ValueError("side 只能是 ar 或 ap")
     if query.basis and query.basis not in DETAIL_BASES:
         raise ValueError("basis 目前只能是 register")
     fields = _common(call)
     fields["side"] = query.side
     fields["partner"] = _partner(query.partner)
-    _dates(fields, query.date_from, query.date_to)
+    put_date_range(fields, query.date_from, query.date_to)
     _put_optional(fields, "basis", query.basis)
     accounts = _prefixes(query.accounts, "accounts", 1)
     if accounts is not None:
@@ -108,7 +102,7 @@ def _gl_range(fields: dict[str, Any], query: GlDetailQuery) -> None:
         return
     if not query.date_to:
         raise ValueError("date_from 和 date_to 必须同时给出")
-    _dates(fields, query.date_from, query.date_to)
+    put_date_range(fields, query.date_from, query.date_to)
     if query.date_from[:4] != query.date_to[:4]:
         raise ValueError("date_from 和 date_to 必须在同一年度")
 

@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 from u8co_events import health, main, publisher
 from u8co_events.diff import Scope
 from u8co_events.readonly import ReadOnlyState
-from u8co_events.state import Store, TypeStatus
+from u8co_events.state import Store
+from u8co_events.status import TypeStatus
 
 from fakes_pub import BASE_CONF, FakeRedis, make_config, make_event
 

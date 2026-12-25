@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _int, _put_optional, _ymd
-from co.client.u8co_reports import SIDES, _buckets, _fiscal, _periods, _prefixes, _put_flag
+from co.client.u8co_kinds import ARAP_SIDES
+from co.client.u8co_reports import _buckets, _fiscal, _periods, _prefixes, _put_flag
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -85,7 +86,7 @@ def mgmt_sales_fields(call: U8Call, query: MgmtSalesQuery) -> dict[str, Any]:
 
 
 def mgmt_arap_fields(call: U8Call, query: MgmtArapQuery) -> dict[str, Any]:
-    if query.side not in SIDES:
+    if query.side not in ARAP_SIDES:
         raise ValueError("side 只能是 ar 或 ap")
     fields = _common(call)
     fields["side"] = query.side

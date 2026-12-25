@@ -144,7 +144,6 @@ namespace U8Co
         const string RunningSql = "select top 1 convert(varchar(20), f.ID) from WF_ActiveFlow f "
             + "where f.FlagCode=0 and RTRIM(f.VoucherId)=convert(varchar(20), ?) "
             + "and RTRIM(f.VoucherType) in (select o.cBizObjectId from AuditBizObjects o where o.srcTable=?)";
-        const string BizSql = "select top 1 o.cBizObjectId from AuditBizObjects o where o.srcTable=?";
 
         internal static void RefuseRunning(object conn, VoucherKind kind, int id, Dictionary<string, object> snap, string wfMessage)
         {
@@ -172,29 +171,13 @@ namespace U8Co
 
         static string Active(object conn, VoucherKind kind, int id)
         {
-            if (!HasBiz(conn, kind.HeadTable))
+            if (!WorkflowGate.HasObject(conn, kind.HeadTable, true))
             {
-                throw new BridgeException(409, "workflow_unknown", "AuditBizObjects 没有该单据表");
+                throw WorkflowGate.NoObject();
             }
             try
             {
                 return Rows.Scalar(conn, RunningSql, new object[] { id, kind.HeadTable });
-            }
-            catch (Exception ex)
-            {
-                if (CoRows.MissingTable(ex))
-                {
-                    throw new BridgeException(409, "workflow_unknown", "审批流表不可用");
-                }
-                throw;
-            }
-        }
-
-        static bool HasBiz(object conn, string table)
-        {
-            try
-            {
-                return Rows.Scalar(conn, BizSql, new object[] { table }) != null;
             }
             catch (Exception ex)
             {

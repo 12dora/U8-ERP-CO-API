@@ -10,8 +10,6 @@ namespace U8Co
     {
         const string LineCountSql = "select convert(varchar(20), count(*)) as n from InvPosition"
             + " where RdID=? and RdsID=? and cvouchtype=?";
-        const string ClosedSql = "select top 1 convert(varchar(10), iperiod) as p from GL_mend with (holdlock)"
-            + " where iyear=? and iperiod=? and isnull(bflag_ST,0)<>0";
 
         // 单据不存在 404；line 大于 0 时须是本单表体行（400）。Inventory 是本次涉及行的存货，Rows 是要清的货位记录行数。
         public static PosClearDoc Load(object conn, VoucherKind kind, int id, int line)
@@ -61,10 +59,11 @@ namespace U8Co
         }
 
         // date（yyyy-MM-dd）所在会计期间库存已结账（GL_mend.bflag_ST）。销售出库单改日期（StockEditSrc）也用它。
+        // GL_mend 没有该期间的行（Missing）按未结账。
         internal static bool Closed(object conn, string acc, string date)
         {
             int[] period = Period(conn, acc, date);
-            return Rows.Scalar(conn, ClosedSql, new object[] { period[0], period[1] }) != null;
+            return PeriodFlag.Read(conn, PeriodFlag.Stock, period[0], period[1], true) == PeriodState.Closed;
         }
 
         // 纯判断（自检覆盖）。

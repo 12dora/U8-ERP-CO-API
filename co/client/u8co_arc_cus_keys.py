@@ -22,6 +22,7 @@ _INT = re.compile(r"-?\d+")
 _POSTCODE = re.compile(r"[0-9a-z-]*")
 _TEXT = re.compile(r"(text|code)(!?)\((\d+)\)")
 _RANGE = re.compile(r"(num|int)\[(-?\d+),(-?\d*)([\])])(!?)")
+# 霰弹豁免：客户字段的无参数类型名单，API 与客户端分包发布各存一份，由 customer_fields.json 核对。
 _SIMPLE = ("date", "bit", "int", "num", "postcode")
 
 
@@ -191,6 +192,7 @@ def _check_date(value: object, label: str) -> None:
 
 
 def _check_bit(value: object, label: str) -> None:
+    # 霰弹豁免：客户布尔字段只收 0 / 1，API 与客户端分包发布各存一份，由 customer_fields.json 核对。
     if value not in ("0", "1"):
         raise ValueError(f"{label} 只能是 0 或 1")
 
@@ -258,6 +260,7 @@ def _check_expect(spec: FieldKey, value: object, label: str) -> None:
     kind = spec.kind
     if kind == "code":
         _check_code(FieldKey(spec.key, spec.column, "code", spec.limit), value, label)
+    # 霰弹豁免：expect 里按长度核对的文本类型，API 与客户端分包发布各存一份，由 customer_fields.json 核对。
     elif kind in ("text", "postcode"):
         if type(value) is not str or len(value) > spec.limit:
             raise ValueError(f"{label} 必须是不超过 {spec.limit} 个字符的字符串")

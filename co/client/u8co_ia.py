@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 IA_POST_ROUTE = "/v1/ia/post"
 IA_PERIOD_END_ROUTE = "/v1/ia/period_end"
+# 霰弹豁免：/v1/ia/post 自己的动作名单，与期初记账路由各自演进。
 IA_POST_ACTIONS = ("post", "unpost")
 IA_PERIOD_END_ACTIONS = ("run", "cancel")
 IA_UNCOSTED = ("refuse", "skip")

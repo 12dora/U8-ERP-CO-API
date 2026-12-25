@@ -15,7 +15,8 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_openings import OPENING_ARAP_ACTIONS, OPENING_ARAP_CREATE, OPENING_ARAP_SIDES, OPENING_POST_MODULES
+from co.client.u8co_kinds import ARAP_SIDES
+from co.client.u8co_openings import OPENING_ARAP_ACTIONS, OPENING_ARAP_CREATE, OPENING_POST_MODULES
 
 COMMAND = "openings-post"
 ARAP_COMMAND = "openings-arap"
@@ -40,7 +41,7 @@ def add_commands(sub: Any) -> None:
     cmd.add_argument("--unpost", action="store_true", help="取消期初记账（缺省是期初记账）")
     arap = sub.add_parser(ARAP_COMMAND)
     _add_auth(arap)
-    arap.add_argument("--side", required=True, choices=OPENING_ARAP_SIDES, help="ar 应收，ap 应付")
+    arap.add_argument("--side", required=True, choices=ARAP_SIDES, help="ar 应收，ap 应付")
     arap.add_argument("--action", required=True, choices=OPENING_ARAP_ACTIONS)
     arap.add_argument("--id", type=int, help="期初单据主键，delete、verify、unverify 必填")
     for name in OPENING_ARAP_CREATE:

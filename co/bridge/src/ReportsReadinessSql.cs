@@ -41,7 +41,8 @@ namespace U8Co
         internal const string ModulesSql = "SELECT RTRIM(cSub_Id) AS s FROM UFSYSTEM..UA_Account_sub"
             + " WHERE cAcc_Id=? AND iYear=9999 AND dSubSysUsed IS NOT NULL";
 
-        // 来料 / 产品检验单（QM03 / QM04）已发布并启用的审批流，与 AdoXml.WorkflowReleased 同一判断；
+        // 来料 / 产品检验单（QM03 / QM04）已发布并启用的审批流，条件同 WorkflowGate.Read。
+        // 霰弹豁免：这里按业务对象 QM03 / QM04 分别计数供体检列出，WorkflowGate 按单据表判断一张表是否启用。
         // 操作员是否对到了人员（审批人配置的是人员）。参数：操作员编码。
         internal const string WorkflowSql = "SELECT"
             + " (SELECT COUNT(*) FROM Table_WorkFlowRelease r JOIN AuditBizObjects o ON o.cBizObjectId=r.cBizObjectId"

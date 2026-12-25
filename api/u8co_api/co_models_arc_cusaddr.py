@@ -14,9 +14,11 @@ from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
 # 可改的键 → 列：code → cAddCode（nvarchar(30)），name → cDeliverAdd、unit → cDeliverUnit（nvarchar(255)），default → bDefault。
-FIELD_KEYS = ("code", "name", "unit", "default")
+# 除编码外的地址值键：修改时须给出当前值；新增可给的键、删除须给全的 expect 键也是这三个。
+# 霰弹豁免：收货地址的值键，API 与客户端分包发布各存一份。
+ADDRESS_VALUE_KEYS = ("name", "unit", "default")
+FIELD_KEYS = ("code", *ADDRESS_VALUE_KEYS)
 _TEXT_LIMIT = {"code": 30, "name": 255, "unit": 255}
-_NEEDS_EXPECT = ("name", "unit", "default")
 Address = Annotated[
     str,
     Field(min_length=1, max_length=30, description="要改的地址当前的编码（CusDeliverAdd.cAddCode），1 到 30 个字符", examples=["1"]),
@@ -34,7 +36,7 @@ def _check_code(value: object) -> None:
     check_text(value, "fields.code", _TEXT_LIMIT["code"])
 
 
-def _check_value(key: str, value: object, label: str) -> None:
+def check_address_value(key: str, value: object, label: str) -> None:
     if key == "default":
         if not isinstance(value, bool):
             raise ValueError(f"{label}.default 必须是布尔值")
@@ -54,11 +56,11 @@ def _check_fields(fields: dict[str, str | bool]) -> None:
         if key == "code":
             _check_code(value)
         else:
-            _check_value(key, value, "fields")
+            check_address_value(key, value, "fields")
 
 
 def _check_expect(fields: dict[str, str | bool], expect: dict[str, str | bool] | None) -> None:
-    wanted = [key for key in _NEEDS_EXPECT if key in fields]
+    wanted = [key for key in ADDRESS_VALUE_KEYS if key in fields]
     given = expect or {}
     missing = [key for key in wanted if key not in given]
     if missing:
@@ -67,7 +69,7 @@ def _check_expect(fields: dict[str, str | bool], expect: dict[str, str | bool] |
     if extra:
         raise ValueError(f"expect 有不在 fields 里的键: {', '.join(extra)}")
     for key, value in given.items():
-        _check_value(key, value, "expect")
+        check_address_value(key, value, "expect")
 
 
 class ArcCustomerAddressIn(CoAuth):

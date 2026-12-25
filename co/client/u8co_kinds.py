@@ -21,6 +21,9 @@ KIND_NAMES = (
 ARAP_KINDS = ("ar_receipt", "ap_payment", "ar_bill", "ap_bill")
 # 应收 / 应付子系统标志（也是登录子系统）：应收 AR、应付 AP。
 ARAP_FLAGS = ("AR", "AP")
+# 请求里 side 的取值：ar 应收、ap 应付。
+# 霰弹豁免：请求参数 side 的取值，与公司间对照的抵销对键名无关。
+ARAP_SIDES = ("ar", "ap")
 CREATABLE_KINDS = ("sale_order", "other_in", "other_out", "purchase_order", "transfer") + ARAP_KINDS
 # 无来源采购入库单可新增、修改。
 CREATABLE_KINDS = CREATABLE_KINDS + ("purchase_in",)
@@ -31,6 +34,7 @@ DELETABLE_KINDS = (
 ) + ARAP_KINDS
 UPDATABLE_KINDS = ("sale_order", "purchase_order", "other_in", "other_out", "transfer")
 UPDATABLE_KINDS = UPDATABLE_KINDS + ("purchase_in",)
+# 霰弹豁免：可关闭单据名单的起始两项（下面继续追加），不是订单执行表的类型。
 CLOSABLE_KINDS = ("sale_order", "purchase_order")
 GENERATABLE_KINDS = (
     "dispatch", "sale_out", "purchase_in", "sale_invoice", "material_out", "product_in", "purchase_invoice",

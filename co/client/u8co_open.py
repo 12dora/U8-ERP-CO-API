@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _put_optional, _text
-from co.client.u8co_reports import AUX_DIMS, SIDES, _code_prefix, _fiscal, _paging, _put_flag
+from co.client.u8co_kinds import ARAP_SIDES
+from co.client.u8co_reports import AUX_DIMS, _code_prefix, _fiscal, _paging, _put_flag
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -53,7 +54,7 @@ def _check_module(query: OpeningQuery) -> None:
         for name in fields:
             if name not in own and getattr(query, name) not in _EMPTY:
                 raise ValueError(f"{name} 不能和 module={query.module} 一起用")
-    if query.module == "arap" and query.side not in SIDES:
+    if query.module == "arap" and query.side not in ARAP_SIDES:
         raise ValueError("module=arap 时 side 只能是 ar 或 ap")
     if query.dim and query.dim not in AUX_DIMS:
         raise ValueError("dim 只能是 " + "、".join(AUX_DIMS))

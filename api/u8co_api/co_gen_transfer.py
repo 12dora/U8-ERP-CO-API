@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.co_line_ops import lowered_keys
 from u8co_api.co_stmisc import check_stmisc_qty
 
 _HEAD_KEYS = frozenset({"dtvdate", "cmemo", "codepcode", "cidepcode", "cpersoncode", "cordcode", "cirdcode"})
@@ -19,26 +20,15 @@ _ID_MAX = 2147483647
 
 
 def _head(head: dict | None) -> None:
-    for low, value in _lowered(head or {}).items():
+    for low, value in lowered_keys(head or {}).items():
         if low not in _HEAD_KEYS and _DEFINE.fullmatch(low) is None:
             raise ValueError("不能设置字段 " + low)
         if low == "dtvdate" and (not isinstance(value, str) or _DATE.fullmatch(value) is None):
             raise ValueError("dTVDate 必须是 yyyy-MM-dd")
 
 
-def _lowered(row: dict) -> dict:
-    # 键不分大小写：先按小写收拢（只差大小写的重复键拒绝），校验和取值都用它。
-    low: dict = {}
-    for key, value in row.items():
-        name = str(key).lower()
-        if name in low:
-            raise ValueError("字段重复 " + str(key))
-        low[name] = value
-    return low
-
-
 def _line(raw_row: dict, seen: set[int]) -> None:
-    row = _lowered(raw_row)
+    row = lowered_keys(raw_row)
     for key in row:
         if key not in _LINE_KEYS:
             raise ValueError("不能设置字段 " + key)

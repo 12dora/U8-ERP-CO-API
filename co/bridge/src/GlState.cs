@@ -82,14 +82,13 @@ namespace U8Co
 
         public static void PeriodOpen(object conn, int year, int period)
         {
-            string flag = Rows.Scalar(conn, "SELECT CONVERT(varchar(1), ISNULL(bflag,0)) f FROM GL_mend WHERE iyear=? AND iperiod=?",
-                new object[] { year, period });
-            if (flag == null)
+            PeriodState state = PeriodFlag.Read(conn, PeriodFlag.Ledger, year, period, false);
+            if (state == PeriodState.Missing)
             {
                 throw Refuse("总账没有 " + year.ToString(CultureInfo.InvariantCulture) + " 年第 "
                     + period.ToString(CultureInfo.InvariantCulture) + " 期");
             }
-            if (flag.Trim() != "0")
+            if (state == PeriodState.Closed)
             {
                 throw Refuse("该期间总账已结账");
             }

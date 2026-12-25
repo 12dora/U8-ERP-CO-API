@@ -8,13 +8,10 @@ replace_flag（布尔，缺省 false）、eff_begin / eff_end（yyyy-MM-dd，缺
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
 
-from u8co_api.co_models_mo import _date, _get, _only, _text
+from u8co_api.co_models_mo import _date, _get, _only, _text, check_qty
 
-_QTY_MAX = Decimal(10**12)
 ITEMS_MAX = 50
 _SUB_KEYS = ("inv_code", "sequence", "factor", "replace_flag", "eff_begin", "eff_end")
 
@@ -86,30 +83,3 @@ def check_int(value: object, key: str, top: int) -> int:
     if not 1 <= value <= top:
         raise ValueError(f"{key} 必须是 1 到 {top} 的整数")
     return value
-
-
-def _number(value: object, key: str) -> Decimal:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(key + " 必须是数")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(key + " 必须是有限数")
-    try:
-        return Decimal(str(value))
-    except InvalidOperation as exc:
-        raise ValueError(key + " 必须是数") from exc
-
-
-def check_qty(value: object, key: str) -> None:
-    qty = _number(value, key)
-    if qty <= 0 or qty > _QTY_MAX:
-        raise ValueError(key + " 必须大于 0 且不超过 1000000000000")
-    if qty != qty.quantize(Decimal("0.000001")):
-        raise ValueError(key + " 最多 6 位小数")
-
-
-def check_rate(value: object, key: str) -> None:
-    rate = _number(value, key)
-    if rate < 0 or rate >= 100:
-        raise ValueError(key + " 必须是 0 到小于 100 的数")
-    if rate != rate.quantize(Decimal("0.001")):
-        raise ValueError(key + " 最多 3 位小数")

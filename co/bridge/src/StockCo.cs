@@ -193,14 +193,14 @@ namespace U8Co
         internal static void Gate(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
             // 期初结存单（34）没有审批流，AuditBizObjects 里也没有 rdrecord34（已在测试账套核对），只看单据上的标志。
-            bool flow = !StockOpening.Handles(kind);
-            if (flow && !AdoXml.HasBizObject(conn, kind.HeadTable))
+            bool flagged = Values.Flag(StockMsg.Col(head, "iswfcontrolled"));
+            if (!StockOpening.Handles(kind))
             {
-                throw new BridgeException(409, "workflow_unknown", "AuditBizObjects 没有该单据表");
+                WorkflowGate.Require(conn, kind.HeadTable, flagged);
             }
-            if (Values.Flag(StockMsg.Col(head, "iswfcontrolled")) || (flow && AdoXml.WorkflowReleased(conn, kind.HeadTable)))
+            else if (flagged)
             {
-                throw new BridgeException(409, "workflow_enabled", "单据已启用审批流，本期不支持");
+                throw WorkflowGate.Enabled();
             }
         }
 

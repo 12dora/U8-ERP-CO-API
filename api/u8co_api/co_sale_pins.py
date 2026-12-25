@@ -75,7 +75,8 @@ def _number(value: object) -> bool:
     return type(value) is float and math.isfinite(value) and abs(value) <= _NUM_MAX
 
 
-def _text(path: str, value: object) -> None:
+def check_extra_value(path: str, value: object) -> None:
+    """扩展自定义项的值：字符串（去首尾空白后最长 120）或有限数值。"""
     if type(value) is str:
         if len(value.strip()) > _TEXT_MAX:
             raise _bad(path, path + " 超长：最多 120 个字符")
@@ -104,7 +105,7 @@ def _row(at: str, row: dict | None, codes: frozenset[str], extra: str, edit: boo
         if low in codes:
             _code(path, value, edit)
         elif _family(low, extra, at == "head"):
-            _text(path, value)
+            check_extra_value(path, value)
         elif low == "inum" and at != "head":
             _num(path, value)
         elif _bad_define(low, extra, at == "head"):
@@ -147,7 +148,7 @@ def check_invoice_head_pins(head: dict | None) -> None:
         low = key.lower()
         path = f"head.{low}"
         if _family(low, "h", False):
-            _text(path, value)
+            check_extra_value(path, value)
         elif _bad_define(low, "h", False):
             raise _bad(path, path + " 不是有效的自定义项")
 
@@ -181,6 +182,6 @@ def check_line_extra_pins(row: dict, at: str) -> None:
         low = key.lower()
         path = f"{at}.{low}"
         if _family(low, "b", False):
-            _text(path, value)
+            check_extra_value(path, value)
         elif _bad_define(low, "b", False):
             raise _bad(path, path + " 不是有效的自定义项")

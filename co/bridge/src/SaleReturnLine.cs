@@ -178,7 +178,7 @@ namespace U8Co
             }
             ScaleNega(doms[1], row, absQty, schema);
             SaleTaxFlag.Keep(ctx, doms[1], row, schema);
-            ReturnMoney(ctx, co, doms, row);
+            SaleCalc.RecalcScaled(ctx, co, doms, row);
         }
 
         internal sealed class RetLinkPin
@@ -221,6 +221,7 @@ namespace U8Co
 
         // 原行全数（GetNegaVouchData 为负，原蓝字行则为正）→ 本次 −qty：
         // ratio = -qty / full（负源为正比例，正源为负比例），金额、件数、未签收数同号转负（数量 6 位、金额 2 位）。
+        // 霰弹豁免：退货单参照发货单，来源行正负都可能，比例带符号，件数按来源行同比例；退货单参照销售订单走 SaleGen.Scale，按换算率重算件数；改单（ScaleTo）比例取绝对值。
         static void ScaleNega(object body, object row, decimal qty, List<string> schema)
         {
             decimal full = Dec(DomRows.Get(row, "iquantity"));
@@ -241,26 +242,6 @@ namespace U8Co
                 decimal scaled = Math.Round(value * ratio, places, MidpointRounding.AwayFromZero);
                 DomRows.Set(body, row, RetScaled[i], scaled.ToString(places == 2 ? "0.00" : "0.######",
                     CultureInfo.InvariantCulture), schema);
-            }
-        }
-
-        // 单行 BodyCheck：先数量，再单价键（有含税单价用它，否则无税单价）。U8 拒绝只记审计，保留按比例算出的金额。
-        static void ReturnMoney(WorkContext ctx, object co, object[] doms, object row)
-        {
-            string msg = SaleCalc.Check(co, doms[0], doms[1], row, "iquantity", false);
-            if (msg.Length > 0)
-            {
-                CoRows.Note(ctx.Item, "BodyCheck iquantity " + msg);
-            }
-            string price = DomRows.Get(row, "itaxunitprice").Trim().Length > 0 ? "itaxunitprice" : "iunitprice";
-            if (DomRows.Get(row, price).Trim().Length == 0)
-            {
-                return;
-            }
-            msg = SaleCalc.Check(co, doms[0], doms[1], row, price, false);
-            if (msg.Length > 0)
-            {
-                CoRows.Note(ctx.Item, "BodyCheck " + price + " " + msg);
             }
         }
 

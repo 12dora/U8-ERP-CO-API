@@ -7,29 +7,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from u8co_events.config import Config
-from u8co_events.state import Store, TypeStatus
+from u8co_events.state import Store
+from u8co_events.status import TypeStatus, parse_utc
 
 # 扫描超过间隔的这么多倍还没成功，算过期。
 SCAN_STALE_FACTOR = 3
 
 
-def _parse(ts: str | None) -> datetime | None:
-    if not ts:
-        return None
-    try:
-        got = datetime.fromisoformat(ts)
-    except ValueError:
-        return None
-    return got if got.tzinfo else got.replace(tzinfo=UTC)
-
-
 def _scan_stale(st: TypeStatus, now: datetime, cfg: Config) -> bool:
     if cfg.delete_scan_minutes <= 0 or st.watermark is None:
         return False
-    last = _parse(st.last_scan_at)
+    last = parse_utc(st.last_scan_at)
     if last is None:
         # 首次扫描紧跟着首轮回填；没扫成时 scan_error 会有值，这里不重复报。
         return False

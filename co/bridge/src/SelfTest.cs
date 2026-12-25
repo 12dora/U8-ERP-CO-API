@@ -281,6 +281,8 @@ namespace U8Co
             VoucherChangeSelfTest.Run();
             // 取消货位 vouchers/position_clear（StockPosClearSelfTest）。
             StockPosClearSelfTest.Run();
+            // 审批流闸门（WorkflowGateSelfTest）。
+            WorkflowGateSelfTest.Run();
             // 第二级写入路由矩阵：每条路由经 Requests.ForPath 的开关、测试账套、只读账套顺序（TestAccountRouteSelfTest）。
             TestAccountRouteSelfTest.Run();
             // 写入策略（WritePolicySelfTest）。

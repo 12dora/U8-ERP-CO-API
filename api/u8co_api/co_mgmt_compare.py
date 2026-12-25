@@ -23,7 +23,7 @@ from typing import Any
 
 from u8co_api.co_ic_aggregate import plain
 from u8co_api.co_mgmt_cache import MAX_TTL, NO_CACHE, TTL_OPEN
-from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, mdec, ratio
+from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, mdec, ratio, rows_of
 from u8co_api.co_models_mgmt import MgmtCompareIn
 from u8co_api.errors import ApiError
 
@@ -157,14 +157,7 @@ def sales_diff(body: Any, current: dict, previous: dict) -> dict[str, Any]:
     keys = (*(("qty",) if "qty" in now and "qty" in before else ()), *SALES_MEASURES)
     totals = {key: change(_cell(now, key), _cell(before, key)) for key in keys}
     group_by = list(body.group_by)
-    return {"totals": totals, "rows": _row_diff(group_by, _rows(current), _rows(previous)) if group_by else []}
-
-
-def _rows(found: dict) -> list[dict]:
-    raw = found.get("rows")
-    if raw is None:
-        raw = found.get("items")
-    return [row for row in raw or [] if isinstance(row, dict)]
+    return {"totals": totals, "rows": _row_diff(group_by, rows_of(current), rows_of(previous)) if group_by else []}
 
 
 def row_key(row: dict, group_by: Sequence[str]) -> tuple:

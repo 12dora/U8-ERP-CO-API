@@ -19,7 +19,7 @@ from typing import Any
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import KIND_NAMES, U8Call, U8CoClient
 from co.client.u8co_gl_arc import READ_ARCHIVES
-from co.client.u8co_lookup import FIELD_OPS, SEARCH_TEXT, FieldsTarget, SearchQuery
+from co.client.u8co_lookup import DEFINE_OPS, FIELD_OPS, SEARCH_TEXT, FieldsTarget, SearchQuery
 
 _BOOL_TEXT = {"true": True, "1": True, "false": False, "0": False}
 
@@ -88,7 +88,7 @@ def _flag(text: str | None) -> bool | None:
 def parse_defines(parsed: argparse.Namespace) -> dict[str, Any] | None:
     """--define / --define-like / --define-prefix defineN=值 → defines；一个都没给返回 None。同一个键只能给一次。"""
     defines: dict[str, Any] = {}
-    for op in ("eq", "like", "prefix"):
+    for op in DEFINE_OPS:
         for item in getattr(parsed, "define" if op == "eq" else f"define_{op}", None) or []:
             key, sep, value = item.partition("=")
             key = key.strip()

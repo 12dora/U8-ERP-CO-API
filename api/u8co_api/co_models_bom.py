@@ -7,9 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_bom_subs import check_int as _int
 from u8co_api.co_models_bom_subs import check_nested
-from u8co_api.co_models_bom_subs import check_qty as _qty
-from u8co_api.co_models_bom_subs import check_rate as _rate
 from u8co_api.co_models_mo import _date, _get, _only, _text
+from u8co_api.co_models_mo import check_qty as _qty
+from u8co_api.co_models_mo import check_rate as _rate
 
 _OUT = ConfigDict(extra="ignore")
 _SEQ_MAX = 99999

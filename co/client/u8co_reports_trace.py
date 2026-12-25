@@ -14,6 +14,7 @@ from co.client.u8co_reports import _paging, _put_flag
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
+# 霰弹豁免：订单执行表支持的订单类型，不是可关闭单据名单。
 ORDER_TYPES = ("sale_order", "purchase_order")
 TRACE_DIRECTIONS = ("both", "up", "down")
 # 与桥 ReportsTraceMap 的节点表一致。

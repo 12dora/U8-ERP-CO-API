@@ -6,11 +6,12 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr, model_validator
 
+from u8co_api.co_fa_write import number
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 
@@ -36,16 +37,6 @@ FA_CHANGE_HELP = (
 )
 
 
-def _plain(value: Any) -> Decimal | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return None
-    try:
-        number = Decimal(str(value).strip())
-    except InvalidOperation:
-        return None
-    return number if number.is_finite() else None
-
-
 def value_problem(kind: int, text: str) -> str:
     """支持的变动类型的 value 不合规时返回原因，合规返回空串。"""
     if kind in _CODE_TYPES:
@@ -63,8 +54,8 @@ def value_problem(kind: int, text: str) -> str:
 def work_problem(name: str, value: Any) -> str:
     """work_total（大于 0）、work_done（不小于 0）不合规时返回原因（同桥 FaChangeWork.Quantity），合规返回空串。"""
     zero_ok = name == "work_done"
-    number = _plain(value)
-    text = str(value).strip() if isinstance(value, str) else (None if number is None else format(number, "f"))
+    parsed = number(value)
+    text = str(value).strip() if isinstance(value, str) else (None if parsed is None else format(parsed, "f"))
     if text is not None and _AMOUNT.fullmatch(text) and (zero_ok or Decimal(text) > 0):
         return ""
     return f"{name} 必须是{'不小于 0' if zero_ok else '大于 0'} 的数，整数最多 12 位、最多 2 位小数"
@@ -123,7 +114,7 @@ class CoFaChangeIn(CoAuth):
     def _check_rate(self) -> None:
         if self.exchange_rate is None:
             return
-        rate = _plain(self.exchange_rate)
+        rate = number(self.exchange_rate)
         if rate is None or rate <= 0 or rate > 1000000:
             raise ValueError("exchange_rate 必须大于 0")
         if self.currency is None:

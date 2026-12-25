@@ -45,6 +45,17 @@ def check_ymd(value: str, label: str) -> str:
     return value
 
 
+def is_iso_day(value: object) -> bool:
+    """长度 10 且 date.fromisoformat 可解析（比 check_ymd 宽）。"""
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def check_text(value: str, label: str, limit: int, trimmed: bool = True) -> str:
     """文本值：不含控制字符、不超过 limit；trimmed 时首尾不能有空白。"""
     if len(value) > limit:

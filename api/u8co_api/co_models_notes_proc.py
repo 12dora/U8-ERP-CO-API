@@ -24,6 +24,7 @@ from u8co_api.co_models_gl import PASS, Scalar
 _AMOUNT_MAX = 1000000000000
 _SERIAL_MAX = 999999999999999
 _LINES_MAX = 50
+# 背书可冲的应付单据类型（与桥 NotesProcReq.ApTypes 同文）；不随并账、红票对冲的类型名单变化。
 _AP_TYPES = ("01", "02", "P0")
 # 各 op 专用的字段（其他 op 给了就 400，同桥的 Absent）。
 _OP_FIELDS = (

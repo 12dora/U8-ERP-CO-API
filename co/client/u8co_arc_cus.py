@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 ADDRESS_FIELD_LIMIT = {"code": 30, "name": 255, "unit": 255}
 ADDRESS_KEYS = (*ADDRESS_FIELD_LIMIT, "default")
 # 改这些键必须在 expect 里给出当前值（地址表没有行版本）。
+# 霰弹豁免：收货地址的值键，API 与客户端分包发布各存一份。
 ADDRESS_NEEDS_EXPECT = ("name", "unit", "default")
 # 新增可给的键：code 是 address 参数，不放进 fields。
 ADDRESS_ADD_KEYS = ADDRESS_NEEDS_EXPECT

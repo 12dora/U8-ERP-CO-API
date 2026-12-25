@@ -44,6 +44,7 @@ def timeout_value(value: object) -> float:
 def url_value(value: object, where: str, keep_slash: bool = False, insecure: bool = False) -> str:
     text = text_value(value, where)
     parts = urlsplit(text)
+    # 霰弹豁免：MCP 独立发布，不能引用 API 的协议名单。
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConfigError(f"{where} 必须是 http(s):// 开头的地址")
     if parts.username or parts.password or parts.query or parts.fragment:

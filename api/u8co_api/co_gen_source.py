@@ -80,9 +80,10 @@ SOURCES = {
 SOURCES.update(QM_SOURCES)
 _INVOICE_KEYS = frozenset({"cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo"})
 _ARRIVAL_KEYS = frozenset({"cwhcode", "ddate", "cmemo", "cdepcode"})
-_PLAIN_LINE = frozenset({"source_line_id", "quantity"})
+# 参照生单行的两个基本键：来源行和数量。
+REF_LINE_KEYS = frozenset({"source_line_id", "quantity"})
 _PRICE_KEYS = frozenset({"ioricost", "ioritaxcost", "itaxrate"})
-_PRICED_LINE = _PLAIN_LINE | _PRICE_KEYS
+_PRICED_LINE = REF_LINE_KEYS | _PRICE_KEYS
 _QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition"})
 # 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGenArr.ArrWarehouse 一致）与单价/税率覆盖。
 _ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | _PRICE_KEYS
@@ -147,7 +148,7 @@ def check_arrival(head: dict | None, lines: list[dict], *, allow_price: bool = T
     found = _string_fields(head or {}, _ARRIVAL_KEYS)
     if "ddate" in found and _DATE.fullmatch(found["ddate"]) is None:
         raise ValueError("dDate 必须是 yyyy-MM-dd")
-    allowed = _PRICED_LINE if allow_price else _PLAIN_LINE
+    allowed = _PRICED_LINE if allow_price else REF_LINE_KEYS
     for row in lines:
         _only(row, allowed)
 

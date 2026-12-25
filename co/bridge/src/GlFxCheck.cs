@@ -56,7 +56,6 @@ namespace U8Co
     {
         const string RangeSql = "SELECT CONVERT(varchar(10), dBegin, 23) b, CONVERT(varchar(10), dEnd, 23) e FROM UFSYSTEM..UA_Period"
             + " WHERE cAcc_Id=? AND iYear=? AND iId=?";
-        const string ClosedSql = "SELECT CONVERT(varchar(1), ISNULL(bflag,0)) f FROM GL_mend WHERE iyear=? AND iperiod=?";
         const string DoneSql = "SELECT TOP 1 csign + N'-' + CONVERT(varchar(12), ino_id) k FROM GL_accvouch"
             + " WHERE iyear=? AND iperiod=? AND coutsign=? AND ISNULL(iflag,0)<>1 ORDER BY csign, ino_id";
         const string FxCodeSql = "SELECT ccode, CONVERT(varchar(1), ISNULL(bend,0)) bend, ISNULL(cexch_name,'') cexch_name,"
@@ -127,12 +126,12 @@ namespace U8Co
 
         static void Open(object conn, GlFxAsk ask)
         {
-            string flag = Rows.Scalar(conn, ClosedSql, new object[] { ask.Year, ask.Period });
-            if (flag == null)
+            PeriodState state = PeriodFlag.Read(conn, PeriodFlag.Ledger, ask.Year, ask.Period, false);
+            if (state == PeriodState.Missing)
             {
                 throw GlState.Refuse("总账没有 " + GlTransferReq.Int(ask.Year) + " 年第 " + GlTransferReq.Int(ask.Period) + " 期");
             }
-            if (flag.Trim() != "0")
+            if (state == PeriodState.Closed)
             {
                 throw new BridgeException(409, "period_closed", "该期间总账已结账，不能结转汇兑损益");
             }

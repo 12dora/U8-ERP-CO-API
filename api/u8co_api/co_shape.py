@@ -23,9 +23,10 @@ from u8co_api.errors import bad_request
 
 _MAX_ENTRIES = 100
 _NAME = re.compile(r"[A-Za-z0-9_]+")
+# ?fields / ?compact 作用的响应顶层容器。
+TOP_CONTAINERS = ("head", "lines", "items", "fields")
 # 前缀按长度从长到短匹配，docs.head. 先于 head.。
-_PREFIXES = ("docs.head", "docs.lines", "head", "lines", "items", "fields")
-_TOP = ("head", "lines", "items", "fields")
+_PREFIXES = ("docs.head", "docs.lines", *TOP_CONTAINERS)
 # 批量读（load_many / get_many）的 items 行可能是错误条目 {id|code, error}：投影永远保留这几个键，
 # 免得失败被裁掉；compact 仍按空值规则处理。批量读的每项另带 masked_fields（字段权限遮蔽），同样保留。
 _ITEM_KEEP = frozenset({"id", "code", "error", "ok", "masked_fields"})
@@ -122,7 +123,7 @@ def shape(result: dict, fields: str | None, compact: bool) -> dict:
     if spec is None and not compact:
         return result
     out = dict(result)
-    for key in _TOP:
+    for key in TOP_CONTAINERS:
         if key in out:
             names = spec.names_for(key) if spec else None
             if key == "items" and names is not None:

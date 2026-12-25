@@ -6,15 +6,11 @@ add 必填 inv_code、qty。带 components 的行只能有 op、line_id、compon
 
 from __future__ import annotations
 
-import math
-from decimal import Decimal, InvalidOperation
-
-from u8co_api.co_models_mo import _date, _get, _only, _qty, _text
+from u8co_api.co_models_mo import _date, _get, _only, _text, check_qty, check_rate
 
 COMPS_MAX = 200
 _ID_MAX = 2147483647
 _SEQ_MAX = 99999
-_QTY_MAX = Decimal("1000000000000")
 MIX_TEXT = "子件增删改（components）不能与行字段、表头备注、替代料在同一请求中修改，请分两次提交"
 _LINE_KEYS = dict.fromkeys(("op", "line_id", "components"))
 _EDIT = ("qty", "wh_code", "comp_scrap", "wip_type", "base_qty_n", "base_qty_d", "remark")
@@ -98,12 +94,12 @@ def _ident(item: dict) -> None:
 def _fields(item: dict) -> int:
     """可改字段的校验；返回给了几项（null 不算）。"""
     if _get(item, "qty") is not None:
-        _qty(_get(item, "qty"))
+        check_qty(_get(item, "qty"), "qty")
     for key in ("base_qty_n", "base_qty_d"):
         if _get(item, key) is not None:
-            _positive(_get(item, key), key)
+            check_qty(_get(item, key), key)
     if _get(item, "comp_scrap") is not None:
-        _rate(_get(item, "comp_scrap"))
+        check_rate(_get(item, "comp_scrap"), "comp_scrap")
     if _get(item, "wip_type") is not None:
         _int(_get(item, "wip_type"), "wip_type", 1, 4)
     _text(item, "wh_code", 10, required=True)
@@ -125,30 +121,3 @@ def _dem_dates(item: dict) -> None:
 def _int(value: object, key: str, low: int, high: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise ValueError(f"{key} 必须是 {low} 到 {high} 的整数")
-
-
-def _number(value: object, key: str) -> Decimal:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(key + " 必须是数")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(key + " 必须是有限数")
-    try:
-        return Decimal(str(value))
-    except InvalidOperation as exc:
-        raise ValueError(key + " 必须是数") from exc
-
-
-def _positive(value: object, key: str) -> None:
-    number = _number(value, key)
-    if number <= 0 or number > _QTY_MAX:
-        raise ValueError(f"{key} 必须是大于 0 且不超过 1000000000000 的数")
-    if number != number.quantize(Decimal("0.000001")):
-        raise ValueError(key + " 最多 6 位小数")
-
-
-def _rate(value: object) -> None:
-    number = _number(value, "comp_scrap")
-    if number < 0 or number >= 100:
-        raise ValueError("comp_scrap 必须是 0 到小于 100 的数")
-    if number != number.quantize(Decimal("0.001")):
-        raise ValueError("comp_scrap 最多 3 位小数")

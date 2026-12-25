@@ -31,7 +31,8 @@ OTHER_NOTE = "还没有写进文档的接口。"
 ERROR_CODES = ("400", "401", "403", "404", "409", "429", "503", "504")
 ERROR_REF = "#/components/schemas/ErrorBody"
 DISC_FIELDS = ("type", "archive", "flag")
-_METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
+# OpenAPI 路径项里的 HTTP 方法键。
+HTTP_METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
 
 
 @functools.cache
@@ -47,7 +48,7 @@ def operations(document: dict) -> list[tuple[str, dict]]:
     found = []
     for path, item in (document.get("paths") or {}).items():
         for method, operation in item.items():
-            if method in _METHODS and isinstance(operation, dict):
+            if method in HTTP_METHODS and isinstance(operation, dict):
                 found.append((path, operation))
     return found
 

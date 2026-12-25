@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from u8co_api.co_edit_code import keep_code_rest
 from u8co_api.co_edit_dispatch_add import check_dispatch_adds
 from u8co_api.co_edit_qm import check_qm_update
-from u8co_api.co_gen_source import SourceType, lines_optional, source_of
+from u8co_api.co_gen_source import REF_LINE_KEYS, SourceType, lines_optional, source_of
 from u8co_api.co_gen_special import check_special
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
 from u8co_api.co_models_gen_row import check_gen_row, check_signed_gen_row
@@ -45,7 +45,6 @@ _ID_MAX = 2147483647
 # 发货单、退货单、销售发票（co_edit_dispatch_add.check_dispatch_adds）及到货单、采购退货单、采购发票、采购入库单可新增参照同一来源的行，不在这里。
 _NO_ADD = ("product_in", "arrival_reject")
 _SKIP_ADD = frozenset({"op"})
-_SKIP_GEN = frozenset({"source_line_id", "quantity"})
 UpdateType = Literal[
     "sale_order", "purchase_order", "other_in", "other_out", "transfer", "purchase_in", "purchase_requisition",
     "dispatch", "sale_return", "sale_invoice", "sale_out", "product_in", "material_out", "arrival",
@@ -165,7 +164,7 @@ def _check_rows(lines: list[dict[str, Cell]], kind: str) -> None:
 
 def _gen_row(row: dict[str, Cell], kind: str, seen: set[int], signed: bool = False) -> None:
     (check_signed_gen_row if signed else check_gen_row)(row, seen)
-    _fields(row, kind, _SKIP_GEN)
+    _fields(row, kind, REF_LINE_KEYS)
 
 
 def _need_lines(lines: list[dict[str, Cell]] | None, kind: str, signed: bool = False) -> None:

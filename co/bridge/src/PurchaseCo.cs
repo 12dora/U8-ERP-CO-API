@@ -137,32 +137,9 @@ namespace U8Co
         {
             if (CoRows.FlagOf(row, "wf"))
             {
-                throw new BridgeException(409, "workflow_enabled", "单据已启用审批流，本期不支持");
+                throw WorkflowGate.Enabled();
             }
-            string hit = FlowRelease(conn, kind.HeadTable);
-            if (hit != null)
-            {
-                throw new BridgeException(409, "workflow_enabled", "单据已启用审批流，本期不支持");
-            }
-        }
-
-        static string FlowRelease(object conn, string table)
-        {
-            string sql = "select top 1 r.cBizObjectId from Table_WorkFlowRelease r "
-                + "inner join AuditBizObjects o on o.cBizObjectId = r.cBizObjectId "
-                + "where r.Status = 0 and o.srcTable = ? and r.cBizEventId = o.cBizObjectId + '.Submit'";
-            try
-            {
-                return Rows.Scalar(conn, sql, new object[] { table });
-            }
-            catch (Exception ex)
-            {
-                if (CoRows.MissingTable(ex))
-                {
-                    throw new BridgeException(409, "workflow_unknown", "审批流表不可用");
-                }
-                throw;
-            }
+            WorkflowGate.RefuseReleased(conn, kind.HeadTable, true);
         }
 
         internal static void RefuseChild(object conn, VoucherKind kind, int id)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _int, _limit, _put_optional, _text, _ymd
+from co.client.u8co_kinds import ARAP_SIDES
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
     )
 
 AUX_DIMS = ("customer", "vendor", "dept", "person", "project")
-SIDES = ("ar", "ap")
 AGING_BASES = ("document", "due")
 AGING_GROUPS = ("partner", "person", "partner_person")
 
@@ -297,6 +297,14 @@ def _gl_aux_fields(call: U8Call, query: GlAuxQuery) -> dict[str, Any]:
     return fields
 
 
+def put_date_range(fields: dict[str, Any], low: str, high: str) -> None:
+    """date_from 必填、date_to 可省（yyyy-MM-dd），两者都给时起不晚于止。"""
+    fields["date_from"] = _ymd(low, "date_from")
+    _put_optional(fields, "date_to", high and _ymd(high, "date_to"))
+    if high and low > high:
+        raise ValueError("date_from 不能晚于 date_to")
+
+
 def _prefixes(values: object, label: str, low: int) -> list[str] | None:
     if values is None:
         return None
@@ -306,7 +314,7 @@ def _prefixes(values: object, label: str, low: int) -> list[str] | None:
 
 
 def _arap_fields(call: U8Call, query: ArapQuery) -> dict[str, Any]:
-    if query.side not in SIDES:
+    if query.side not in ARAP_SIDES:
         raise ValueError("side 只能是 ar 或 ap")
     fields = _common(call)
     fields["side"] = query.side

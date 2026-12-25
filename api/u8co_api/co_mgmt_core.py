@@ -201,6 +201,20 @@ def report_failures(results: dict[str, FanResult]) -> list[str]:
     return failures(results) if results else []
 
 
+def rows_of(body: dict) -> list[dict]:
+    """桥报表响应里的行：rows，没有时取 items。"""
+    raw = body.get("rows")
+    if raw is None:
+        raw = body.get("items")
+    return [row for row in raw or [] if isinstance(row, dict)]
+
+
+def ok_account(part: dict | None, acc: str) -> dict | None:
+    """一张报表结果里账套 acc 的条目；没有或失败为 None。"""
+    found = ((part or {}).get("by_account") or {}).get(acc)
+    return found if isinstance(found, dict) and found.get("ok") is True else None
+
+
 def mdec(item: dict, key: str) -> Decimal | None:
     """字段权限：桥把操作员无权查看的金额置为 null（键在、值为 null），这里保持 None，不当 0；键不在按 0。"""
     if key in item and item[key] is None:

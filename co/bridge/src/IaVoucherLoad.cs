@@ -389,11 +389,10 @@ namespace U8Co
             }
         }
 
+        // 没有该期间的行按未结账。
         internal static bool Closed(object conn, int year, int month)
         {
-            string flag = Rows.Scalar(conn, "select convert(varchar(4), isnull(bflag_IA,0)) from GL_mend where iyear=? and iperiod=?",
-                new object[] { year, month });
-            return flag != null && flag.Trim() != "0";
+            return PeriodFlag.Read(conn, PeriodFlag.Inventory, year, month, false) == PeriodState.Closed;
         }
 
         internal static string Int(int value)

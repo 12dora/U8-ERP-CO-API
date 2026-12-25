@@ -14,7 +14,6 @@ namespace U8Co
         const string Cols = "SELECT i_id, itype, cdate, nflat FROM exch";
         const string Where = " WHERE cexch_name=? AND iYear=? AND iperiod=?";
         const string CurSql = "SELECT CONVERT(varchar(12), iotherused) AS f FROM foreigncurrency WHERE cexch_name=?";
-        const string MendSql = "SELECT CONVERT(varchar(4), CONVERT(int, bflag)) AS f FROM GL_mend WHERE iyear=? AND iperiod=?";
         const string SetSql = "UPDATE exch SET nflat=CONVERT(float, ?) WHERE i_id=? AND cexch_name=? AND iYear=? AND iperiod=? AND itype=?";
         const string DelSql = "DELETE FROM exch WHERE i_id=? AND cexch_name=? AND iYear=? AND iperiod=? AND itype=?";
         const int MaxRows = 50;
@@ -69,8 +68,8 @@ namespace U8Co
             {
                 throw ArcGuard.State("币种 " + key.Currency + " 是本位币，没有汇率");
             }
-            Dictionary<string, object> mend = Rows.One(conn, MendSql, new object[] { key.Year, key.Period });
-            if (mend != null && (ArcRead.Cell(mend, "f") ?? "").Trim() == "1")
+            // 总账没有该期间的行时放行。
+            if (PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false) == PeriodState.Closed)
             {
                 string what = req.Op == "create" ? "新增" : req.Op == "delete" ? "删除" : "修改";
                 throw ArcGuard.State("总账 " + key.Year.ToString(CultureInfo.InvariantCulture) + " 年第 "

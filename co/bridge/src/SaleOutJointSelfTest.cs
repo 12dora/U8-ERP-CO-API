@@ -92,10 +92,12 @@ namespace U8Co
         {
             int[] p = new int[] { 2026, 8 };
             Expect("sa flag holdlock", SalePeriodGate.FlagSql.IndexOf("WITH (HOLDLOCK, ROWLOCK)", StringComparison.Ordinal) >= 0);
-            Expect("sa no period", SalePeriodGate.ClosedOf(null, "0"));
-            Expect("sa no row", SalePeriodGate.ClosedOf(p, null));
-            Expect("sa closed", SalePeriodGate.ClosedOf(p, "1"));
-            Expect("sa open", !SalePeriodGate.ClosedOf(p, "0"));
+            Expect("sa flag no lock", PeriodFlag.Sql(PeriodFlag.Sale, false)
+                == "select convert(varchar(10), isnull(bflag_SA,0)) from GL_mend where iyear=? and iperiod=?");
+            Expect("sa no period", SalePeriodGate.ClosedOf(null, PeriodState.Open));
+            Expect("sa no row", PeriodFlag.Of(null) == PeriodState.Missing && SalePeriodGate.ClosedOf(p, PeriodState.Missing));
+            Expect("sa closed", PeriodFlag.Of("1") == PeriodState.Closed && SalePeriodGate.ClosedOf(p, PeriodState.Closed));
+            Expect("sa open", PeriodFlag.Of(" 0 ") == PeriodState.Open && !SalePeriodGate.ClosedOf(p, PeriodState.Open));
             Dictionary<string, string> head = new Dictionary<string, string>();
             Expect("sa head none", SalePeriodGate.HeadDate(head) == null);
             head["DDate"] = "2026-02-03 00:00:00";

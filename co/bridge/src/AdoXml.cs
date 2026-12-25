@@ -153,21 +153,6 @@ namespace U8Co
             }
         }
 
-        public static bool HasBizObject(object conn, string srcTable)
-        {
-            string sql = "select top 1 cBizObjectId from AuditBizObjects with(nolock) where srcTable=?";
-            return RowOrUnknown(conn, sql, srcTable);
-        }
-
-        public static bool WorkflowReleased(object conn, string srcTable)
-        {
-            // 业务对象 ID 不写死，按 AuditBizObjects.srcTable 对到发布表。事件是对象 ID 加 .Submit。
-            string sql = "select top 1 r.cBizObjectId from Table_WorkFlowRelease r with(nolock) "
-                + "inner join AuditBizObjects o with(nolock) on o.cBizObjectId = r.cBizObjectId "
-                + "where r.Status = 0 and o.srcTable = ? and r.cBizEventId = o.cBizObjectId + '.Submit'";
-            return RowOrUnknown(conn, sql, srcTable);
-        }
-
         public static int QueryInt(object conn, string sql)
         {
             object rs = null;
@@ -189,22 +174,6 @@ namespace U8Co
                 ComUtil.ReleaseOne(field);
                 ComUtil.ReleaseOne(fields);
                 CloseRs(rs);
-            }
-        }
-
-        static bool RowOrUnknown(object conn, string sql, string srcTable)
-        {
-            try
-            {
-                return HasRow(conn, sql, "src", srcTable, AdVarWChar, 128);
-            }
-            catch (Exception ex)
-            {
-                if (MissingTable(ex))
-                {
-                    throw new BridgeException(409, "workflow_unknown", "审批流表不可用");
-                }
-                throw;
             }
         }
 
@@ -289,22 +258,6 @@ namespace U8Co
                 throw new BridgeException(500, "internal", "扩展字段含不允许的字符");
             }
             return trimmed;
-        }
-
-        static bool HasRow(object conn, string sql, string name, object value, int adoType, int size)
-        {
-            object cmd = null;
-            object rs = null;
-            try
-            {
-                rs = OpenQuery(conn, sql, Arg(name, value, adoType, size), out cmd);
-                return !Eof(rs);
-            }
-            finally
-            {
-                CloseRs(rs);
-                ComUtil.Final(cmd);
-            }
         }
 
         internal sealed class QueryArg
@@ -428,17 +381,6 @@ namespace U8Co
             {
             }
             ComUtil.Final(rs);
-        }
-
-        static bool MissingTable(Exception ex)
-        {
-            string text = ex == null ? "" : ex.ToString();
-            if (text.IndexOf("Invalid object name", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-            return text.IndexOf("对象名", StringComparison.Ordinal) >= 0
-                && text.IndexOf("无效", StringComparison.Ordinal) >= 0;
         }
     }
 }

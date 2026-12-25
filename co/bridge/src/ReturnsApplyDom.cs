@@ -53,6 +53,7 @@ namespace U8Co
         }
 
         // 行上数量写成 −qty，辅数量、金额按 ratio 缩放（ratio 可为负：从蓝字发货行取数时）。
+        // 霰弹豁免：退货申请单另写申请数量和申请件数，比例由调用方给，只写表体有的列；发货单、发票没有这两列。
         internal static void SetQty(object body, object row, decimal qty, decimal ratio, List<string> schema)
         {
             string neg = Text(-qty, 6);
@@ -81,6 +82,7 @@ namespace U8Co
 
         // 单行 BodyCheck：先数量，再单价键（有含税单价用它，否则无税单价）。数量 U8 拒绝 409 u8_rejected 原文带回；
         // 单价键拒绝只记审计，保留按比例算出的金额。
+        // 霰弹豁免：退货申请单的数量被 U8 拒绝要 409 返回调用方，SaleCalc.RecalcScaled 只记审计并保留按比例算出的金额。
         internal static void Recalc(WorkContext ctx, object co, object[] doms, object row)
         {
             string msg = SaleCalc.Check(co, doms[0], doms[1], row, "iquantity", false);

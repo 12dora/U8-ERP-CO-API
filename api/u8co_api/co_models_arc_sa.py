@@ -7,9 +7,10 @@ get、list 都按表列名返回；开票单位的编码是两段 <客户编码>
 
 from __future__ import annotations
 
-import datetime as dt
 import re
 from typing import Any
+
+from u8co_api.co_models_arc_cus import is_iso_day
 
 PAY_AGREEMENT = "pay_agreement"
 INVOICE_COMPANY = "customer_invoice_company"
@@ -44,16 +45,6 @@ def _whole(value: Any, limit: int) -> bool:
     return isinstance(value, str) and _WHOLE.fullmatch(value.strip()) is not None and abs(int(value)) <= limit
 
 
-def _day_ok(value: Any) -> bool:
-    if not isinstance(value, str) or len(value) != 10:
-        return False
-    try:
-        dt.date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
-
-
 def _agreement_field(tag: str, value: Any) -> str | None:
     """一个协议字段不合格时返回原因，合格返回 None。"""
     if tag == "cName":
@@ -63,7 +54,7 @@ def _agreement_field(tag: str, value: Any) -> str | None:
         return None if isinstance(value, str) and len(value.strip()) <= 255 else "cMemo 最长 255 个字符"
     if tag == "dEDate":
         day = value.strip() if isinstance(value, str) else None
-        return None if day is not None and (day == "" or _day_ok(day)) else "dEDate 必须是 yyyy-mm-dd 日期，空串清除停用日期"
+        return None if day is not None and (day == "" or is_iso_day(day)) else "dEDate 必须是 yyyy-mm-dd 日期，空串清除停用日期"
     limit = _DECIMAL_MAX if tag == "dblZQNum" else _INT_MAX
     return None if _whole(value, limit) else f"{tag} 必须是整数"
 

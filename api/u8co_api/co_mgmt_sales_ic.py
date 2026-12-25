@@ -24,7 +24,8 @@ from u8co_api.errors import ApiError
 IC_CUSTOMERS_MAX = 200
 # 旧版桥的上限：超过时它以 400 拒绝。
 _OLD_BRIDGE_MAX = 20
-IC_MEASURES = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
+# 销售统计行和关联方合计的度量。
+ROW_MEASURES = ("qty", "revenue", "revenue_tax_incl", "cost_qty", "cogs")
 
 
 def group_of_acc(run: MgmtRun, acc: str) -> IcGroup | None:
@@ -89,4 +90,4 @@ def ic_totals_of(found: dict) -> dict[str, Any] | None:
     raw = found.get("ic_totals")
     if not isinstance(raw, dict):
         return None
-    return {key: raw.get(key) for key in IC_MEASURES}
+    return {key: raw.get(key) for key in ROW_MEASURES}

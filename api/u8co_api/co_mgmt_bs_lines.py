@@ -22,12 +22,19 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
-from u8co_api.co_mgmt_lines import FIRST_LEVEL_DEFAULT, first_level_of, has_sub_level_codes
+from u8co_api.co_mgmt_lines import (
+    FIRST_LEVEL_DEFAULT,
+    check_keys,
+    check_text_pattern,
+    first_level_of,
+    has_sub_level_codes,
+    load_json_file,
+)
 
 DEBIT = "debit"
 CREDIT = "credit"
@@ -75,7 +82,6 @@ TOTALS = (
 )
 TOTAL_IDS = frozenset(item[0] for item in TOTALS)
 _RESERVED = TOTAL_IDS | {"unclassified_assets", "unclassified_liabilities", "unclassified_equity"}
-_LIMIT = 65536
 _MAX_LINES = 80
 _ID = re.compile(r"^[a-z][a-z0-9_]{0,39}\Z")
 _ACC = re.compile(r"^[0-9]{3}\Z")
@@ -193,25 +199,15 @@ def _fail(message: str) -> SystemExit:
     return SystemExit(f"U8CO_MGMT_BS_LINES_FILE: {message}")
 
 
+_keys = partial(check_keys, _fail)
+_text = partial(check_text_pattern, _fail)
+
+
 def load_bs_lines(path: str) -> BsLines:
     """没设路径时用内置定义；设了就严格校验，任何问题都让进程起不来。"""
     if not path:
         return DEFAULT_BS_LINES
-    return parse_bs_lines(_json(path))
-
-
-def _json(path: str) -> Any:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read(_LIMIT + 1)
-    except (OSError, UnicodeDecodeError) as exc:
-        raise _fail("文件读不到") from exc
-    if len(text) > _LIMIT:
-        raise _fail("文件超过 64 KiB")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise _fail(f"不是合法的 JSON（第 {exc.lineno} 行）") from exc
+    return parse_bs_lines(load_json_file(path, _fail))
 
 
 def parse_bs_lines(data: object) -> BsLines:
@@ -248,24 +244,6 @@ def _unclassified(top: dict) -> dict[str, str]:
         if not isinstance(kind, str) or kind not in UNCLASSIFIED_KINDS:
             raise _fail(f"unclassified.{head} 只能是 {'、'.join(UNCLASSIFIED_KINDS)} 之一")
     return dict(raw)
-
-
-def _keys(where: str, raw: object, required: frozenset[str], allowed: frozenset[str]) -> dict:
-    if not isinstance(raw, dict):
-        raise _fail(f"{where} 必须是对象")
-    unknown = sorted(set(raw) - allowed)
-    if unknown:
-        raise _fail(f"{where} 有不认识的键: {', '.join(unknown)}")
-    absent = sorted(required - set(raw))
-    if absent:
-        raise _fail(f"{where} 缺少: {', '.join(absent)}")
-    return raw
-
-
-def _text(where: str, raw: object, pattern: re.Pattern[str], what: str) -> str:
-    if not isinstance(raw, str) or pattern.fullmatch(raw) is None:
-        raise _fail(f"{where} {what}")
-    return raw
 
 
 def _parse_line(where: str, raw: object) -> BsLine:

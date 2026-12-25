@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from u8co_api.co_ic_core import FanResult
-from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, rejected_field, run_mgmt
-from u8co_api.co_mgmt_sales import MEASURES, SALES_PATH, customer_of, has_others, rows_of
+from u8co_api.co_mgmt_core import ZERO, MgmtRun, dec, rejected_field, rows_of, run_mgmt
+from u8co_api.co_mgmt_sales import SALES_PATH, customer_of, has_others
+from u8co_api.co_mgmt_sales_ic import ROW_MEASURES
 from u8co_api.co_models_mgmt import MgmtPnlIn
 
 SALES_TOP = 500
@@ -95,7 +96,7 @@ def _take_totals(found: _Found, acc: str, key: dict[str, Any], result: FanResult
     """单独读一个客户的结果：ic_totals 有发生额时记一行；桥不认识 ic_customers 或没给 ic_totals 时记 hidden。"""
     totals = (result.body or {}).get("ic_totals") if result.ok else None
     if isinstance(totals, dict):
-        if any(dec(totals.get(name)) != ZERO for name in MEASURES):
+        if any(dec(totals.get(name)) != ZERO for name in ROW_MEASURES):
             found.rows[acc].append({**totals, **key})
     elif result.ok or rejected_field(result):
         found.hidden.add(acc)

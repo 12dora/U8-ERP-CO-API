@@ -22,6 +22,7 @@ from co.client.u8co_kinds import WORKFLOW_KINDS
 
 from u8co_events.diff import Scope, Snapshot, payload_text
 from u8co_events.entities import EntityStoreMixin
+from u8co_events.status import TypeStatus, query_status
 
 SCHEMA_VERSION = "4"
 # 后加的列：第 2 版在 type_state 上，第 3 版在 snapshot 上（审批流字段），第 4 版在 outbox 上（entity_key）。
@@ -113,15 +114,6 @@ _OUTBOX = (
     "INSERT OR IGNORE INTO outbox (event_id, account, type, kind, doc_id, payload, created_at, entity_key) "
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
 )
-# 每个（账套, 类型）的快照数：单据在 snapshot，附加数据源在 entity_snap（readonly.py 用同一句）。
-STATUS_SQL = (
-    "SELECT t.account, t.type, t.watermark, "
-    "(SELECT COUNT(*) FROM snapshot s WHERE s.account = t.account AND s.type = t.type) + "
-    "(SELECT COUNT(*) FROM entity_snap e WHERE e.account = t.account AND e.type = t.type), "
-    "t.last_poll_at, t.last_ok_at, t.last_scan_at, t.last_error, t.scan_error, "
-    "t.watermark_reset_at, t.watermark_reset "
-    "FROM type_state t ORDER BY t.account, t.type"
-)
 _SNAP_COLS = "id, code, ufts, verified, closed, red, verifier, closer, wf_known, wf_state, current_auditor"
 # SQLite 单条语句的参数个数有上限，IN 列表分批查。
 _CHUNK = 500
@@ -138,23 +130,6 @@ class OutboxRow:
     payload: str
     # 实体键（单据为 id 的十进制，附加数据源为文本键）；第 4 版之前进发件箱的为 None。
     entity_key: str | None = None
-
-
-@dataclass(frozen=True)
-class TypeStatus:
-    account: str
-    type: str
-    watermark: str | None
-    snapshots: int
-    last_poll_at: str | None
-    last_ok_at: str | None
-    last_scan_at: str | None
-    last_error: str | None
-    # 最近一次删除扫描失败的原因；扫描成功后清空（增量轮询成功不清它）。
-    scan_error: str | None = None
-    # 最近一次发现水位倒退（库被还原等）的时间和「旧水位->新水位」，不自动清除。
-    watermark_reset_at: str | None = None
-    watermark_reset: str | None = None
 
 
 @dataclass(frozen=True)
@@ -271,13 +246,8 @@ class Store(EntityStoreMixin):
         return int(self._db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0])
 
     def status(self, pairs: Collection[tuple[str, str]] | None = None) -> list[TypeStatus]:
-        """每个（账套, 类型）的状态。pairs 给了就只返回这些（配置里去掉的类型留下的旧行不算）。"""
-        rows = self._db.execute(STATUS_SQL).fetchall()
-        result = [TypeStatus(r[0], r[1], r[2], int(r[3]), *r[4:11]) for r in rows]
-        if pairs is None:
-            return result
-        wanted = set(pairs)
-        return [st for st in result if (st.account, st.type) in wanted]
+        """每个（账套, 类型）的状态，见 query_status。"""
+        return query_status(self._db, pairs)
 
     def is_fresh(self) -> bool:
         """全新（或丢失后重建）的状态库：没有任何水位、快照（含附加数据源的）和待发事件。

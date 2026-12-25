@@ -76,7 +76,8 @@ _ENV = {
     "mgmt_claim": "U8CO_OIDC_MGMT_CLAIM",
     "mgmt_scope": "U8CO_OIDC_MGMT_SCOPE",
 }
-_TRUE = frozenset({"1", "true", "yes", "on"})
+# 环境变量与信任项里表示「开」的写法。
+ENV_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _ACCOUNT = re.compile(r"[0-9]{3}\Z")
 
 
@@ -179,7 +180,7 @@ def _from_env(env: Mapping[str, str]) -> tuple[TrustEntry, ...]:
     if isinstance(item.get("algorithms"), str):
         item["algorithms"] = [part.strip() for part in str(item["algorithms"]).split(",") if part.strip()]
     if "allow_insecure_http" in item:
-        item["allow_insecure_http"] = str(item["allow_insecure_http"]).lower() in _TRUE
+        item["allow_insecure_http"] = str(item["allow_insecure_http"]).lower() in ENV_TRUE_VALUES
     return (parse_entry(item),)
 
 

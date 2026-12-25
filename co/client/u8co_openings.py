@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from co.client.u8co_kinds import ARAP_SIDES
+
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 OPENINGS_ROUTE = "/v1/openings/post"
 OPENING_POST_MODULES = ("pu", "ia")
+# 霰弹豁免：/v1/openings/post 自己的动作名单，与存货记账路由各自演进。
 OPENING_POST_ACTIONS = ("post", "unpost")
 OPENINGS_ARAP_ROUTE = "/v1/openings/arap"
-OPENING_ARAP_SIDES = ("ar", "ap")
 OPENING_ARAP_ACTIONS = ("create", "delete", "verify", "unverify")
 # create 收的字段（请求里按这个顺序）；前三个必填。
 OPENING_ARAP_CREATE = ("partner", "amount", "account", "department", "person", "digest", "currency", "exch_rate")
@@ -55,7 +57,7 @@ def openings_arap_fields(
     call: U8Call, side: str, action: str, doc_id: int | None, create: dict[str, Any]
 ) -> dict[str, Any]:
     # 键顺序：公共字段、side、action，然后 id（delete / verify / unverify）或 create 的字段。值为 None 的字段不发。
-    if side not in OPENING_ARAP_SIDES:
+    if side not in ARAP_SIDES:
         raise ValueError("side 只能是 ar 或 ap")
     if action not in OPENING_ARAP_ACTIONS:
         raise ValueError("action 只能是 " + "、".join(OPENING_ARAP_ACTIONS))

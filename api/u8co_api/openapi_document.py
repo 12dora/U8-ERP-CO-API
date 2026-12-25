@@ -13,9 +13,8 @@ from fastapi.openapi.utils import get_openapi
 
 from u8co_api.co_dryrun import document as document_dry_run
 from u8co_api.openapi_docs import apply as document_docs
-from u8co_api.openapi_docs import set_base
+from u8co_api.openapi_docs import HTTP_METHODS, set_base
 
-_METHODS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
 _REF = "#/components/schemas/"
 # 整份文档的说明：只写入口，通用约定（认证、错误码、重试、写入分级、预演、幂等）在文档站「入门」模块
 # （externalDocs），各操作的细则在各自的文档页（说明末行「文档：」）。{accounts} 换成账套一行。
@@ -73,7 +72,7 @@ def assemble(title: str, version: str, openapi_version: str, routes: list) -> di
 def _stamp_security(paths: dict) -> None:
     for item in paths.values():
         for method, operation in item.items():
-            if method in _METHODS and isinstance(operation, dict):
+            if method in HTTP_METHODS and isinstance(operation, dict):
                 operation["security"] = [{"bearerAuth": []}]
 
 

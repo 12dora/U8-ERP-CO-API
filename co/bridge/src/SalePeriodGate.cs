@@ -11,8 +11,8 @@ namespace U8Co
     // 税额拆分修正不经 U8 组件，同样按有意控制拒绝。
     internal static class SalePeriodGate
     {
-        // 加 HOLDLOCK, ROWLOCK 将该期间 GL_mend 行的共享锁保持到事务结束，避免检查后、提交前并发销售结账改掉标志。
-        internal const string FlagSql = "select convert(varchar(10), isnull(bflag_SA,0)) from GL_mend WITH (HOLDLOCK, ROWLOCK) where iyear=? and iperiod=?";
+        // 本闸门实际执行的语句（自检核对锁提示）：该期间 GL_mend 行的共享锁保持到事务结束。
+        internal static readonly string FlagSql = PeriodFlag.Sql(PeriodFlag.Sale, true);
 
         // 单据留在原月份的销售管理结账检查（如销售发票税额拆分修正）：date 为 yyyy-MM-dd，为空、不是有效日期、查不到会计期间或
         // 该期间销售管理已结账一律 409 period_closed，field 为调用方给的路径。
@@ -65,17 +65,18 @@ namespace U8Co
             return null;
         }
 
-        // 纯判断（自检覆盖）：期间查不到（null）或 GL_mend 没有行（flag null）按已结账；否则看标志是否非 0。
-        internal static bool ClosedOf(int[] period, string flag)
+        // 纯判断（自检覆盖）：期间查不到（null）或 GL_mend 没有该期间的行（Missing）按已结账。
+        internal static bool ClosedOf(int[] period, PeriodState state)
         {
-            return period == null || flag == null || flag.Trim() != "0";
+            return period == null || state != PeriodState.Open;
         }
 
         static bool Closed(object conn, string acc, string date)
         {
             int[] period = WriteoffSql.PeriodOf(conn, acc, date);
-            string flag = period == null ? null : Rows.Scalar(conn, FlagSql, new object[] { period[0], period[1] });
-            return ClosedOf(period, flag);
+            PeriodState state = period == null ? PeriodState.Missing
+                : PeriodFlag.ReadBy(conn, FlagSql, period[0], period[1]);
+            return ClosedOf(period, state);
         }
     }
 }

@@ -26,7 +26,6 @@ namespace U8Co
             + " left join Inventory i on i.cInvCode=r.cInvCode where r.AutoID=? and r.ID=?";
         const string SettledSql = "select top 1 convert(varchar(20), s.iRdsID) from PurSettleVouchs s where s.iRdsID=?";
         const string CodeSql = "select top 1 convert(varchar(20), PBVID) from PurBillVouch where cPBVCode=? and cPBVBillType=?";
-        const string PeriodSql = "select convert(varchar(5), isnull(bflag_PU,0)) from GL_mend where iyear=? and iperiod=?";
 
         public static ApiResult Generate(WorkContext ctx, VoucherKind kind, int rdId,
             Dictionary<string, object> head, object[] lines)
@@ -172,8 +171,7 @@ namespace U8Co
         // GL_mend 上该年度、期间的采购结账标志；没有该期间的行按未结账，交给 U8。采购结算（PuSettleGate）共用。
         internal static bool PeriodClosed(object conn, int[] period)
         {
-            string flag = Rows.Scalar(conn, PeriodSql, new object[] { period[0], period[1] });
-            return flag != null && flag.Trim() == "1";
+            return PeriodFlag.Read(conn, PeriodFlag.Purchase, period[0], period[1], false) == PeriodState.Closed;
         }
 
         // 发票日期所在的年、月采购已结账 409。

@@ -10,6 +10,7 @@ import math
 from decimal import Decimal, InvalidOperation
 
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.co_line_ops import lowered_keys
 from u8co_api.co_models_mo import _text
 
 _HEAD_LEN = {"mo_type": 2, "mo_code": 30, "remark": 255}
@@ -30,19 +31,9 @@ def check_mo_gen(head: dict | None, lines: list | None) -> None:
         _line(row, seen)
 
 
-def _lowered(row: dict) -> dict:
-    found: dict = {}
-    for key, value in row.items():
-        name = str(key).lower()
-        if name in found:
-            raise ValueError("字段重复 " + str(key))
-        found[name] = value
-    return found
-
-
 def _head(head: dict | None) -> None:
     raw = head or {}
-    found = _lowered(raw)
+    found = lowered_keys(raw)
     for key in raw:
         if str(key).lower() not in _HEAD_LEN:
             raise ValueError("不能设置字段 " + str(key))
@@ -90,7 +81,7 @@ def _quantity(value: object) -> None:
 def _line(raw: object, seen: set[int]) -> None:
     if not isinstance(raw, dict):
         raise ValueError("lines 的每一行必须是对象")
-    row = _lowered(raw)
+    row = lowered_keys(raw)
     for key in raw:
         if str(key).lower() not in _LINE_KEYS:
             raise ValueError("不能设置字段 " + str(key))

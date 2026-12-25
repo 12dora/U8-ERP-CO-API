@@ -7,14 +7,14 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_reports import SIDES
+from co.client.u8co_kinds import ARAP_SIDES
 from co.client.u8co_reports_detail import DETAIL_BASES, ArapDetailQuery, GlDetailQuery
 
 
 def add_commands(sub: Any) -> None:
     arap = sub.add_parser("report-arap-detail")
     _add_auth(arap)
-    arap.add_argument("--side", required=True, choices=SIDES)
+    arap.add_argument("--side", required=True, choices=ARAP_SIDES)
     arap.add_argument("--partner", required=True, action="append", metavar="CODE", help="往来单位编码，可重复")
     arap.add_argument("--date-from", required=True)
     arap.add_argument("--date-to", default="")

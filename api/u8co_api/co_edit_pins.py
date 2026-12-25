@@ -12,11 +12,10 @@
 
 from __future__ import annotations
 
-import math
 import re
 
 from u8co_api.co_doctext import section
-from u8co_api.co_sale_pins import check_sale_order_pins
+from u8co_api.co_sale_pins import check_extra_value, check_sale_order_pins, is_extra_define
 from u8co_api.errors import FieldValueError
 
 DISPATCH_EDIT_PINS_HELP = section(
@@ -41,28 +40,9 @@ SALE_OUT_EDIT_PINS_HELP = section(
     ),
 )
 
-_TEXT_MAX = 120
-_NUM_MAX = 10**12
-_HEAD_EXTRA = re.compile(r"^chdefine([1-9]|[1-9][0-9])$")
+# 修改路径连不带编号的 chdefine / cbdefine 也按无效自定义项拒绝；新增、生单路径（co_sale_pins）只认带编号的。
 _LOOKS_EXTRA = re.compile(r"^chdefine\d*$")
-_BODY_EXTRA = re.compile(r"^cbdefine([1-9]|[1-9][0-9])$")
 _LOOKS_BODY_EXTRA = re.compile(r"^cbdefine\d*$")
-
-
-def _number(value: object) -> bool:
-    # 先比范围再看是否有限：JSON 的大整数转浮点会 OverflowError。
-    if type(value) is int:
-        return abs(value) <= _NUM_MAX
-    return type(value) is float and math.isfinite(value) and abs(value) <= _NUM_MAX
-
-
-def _value(path: str, value: object) -> None:
-    if type(value) is str:
-        if len(value.strip()) > _TEXT_MAX:
-            raise FieldValueError(path, path + " 超长：最多 120 个字符")
-        return
-    if not _number(value):
-        raise FieldValueError(path, path + " 必须是字符串或数值")
 
 
 def check_dispatch_head_pins(head: dict | None) -> None:
@@ -72,10 +52,10 @@ def check_dispatch_head_pins(head: dict | None) -> None:
         if _LOOKS_EXTRA.fullmatch(low) is None:
             continue
         path = f"head.{low}"
-        if _HEAD_EXTRA.fullmatch(low) is None:
+        if not is_extra_define(low, "h"):
             raise FieldValueError(path, path + " 不是有效的自定义项")
         if value is not None:
-            _value(path, value)
+            check_extra_value(path, value)
 
 
 def check_line_extra_pins(row: dict | None, index: int) -> None:
@@ -85,10 +65,10 @@ def check_line_extra_pins(row: dict | None, index: int) -> None:
         if _LOOKS_BODY_EXTRA.fullmatch(low) is None:
             continue
         path = f"lines.{index}.{low}"
-        if _BODY_EXTRA.fullmatch(low) is None:
+        if not is_extra_define(low, "b"):
             raise FieldValueError(path, path + " 不是有效的自定义项")
         if value is not None:
-            _value(path, value)
+            check_extra_value(path, value)
 
 
 def check_update_pins(kind: str, head: dict | None, lines: list[dict] | None) -> None:

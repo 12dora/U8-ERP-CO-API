@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 from u8co_events.config import Config
 from u8co_events.readonly import ReadOnlyState
-from u8co_events.state import TypeStatus
+from u8co_events.status import TypeStatus, parse_utc
 
 log = logging.getLogger("u8co_events")
 
@@ -40,18 +40,8 @@ class StateView(Protocol):
     def outbox_size(self) -> int: ...
 
 
-def _parse(ts: str | None) -> datetime | None:
-    if not ts:
-        return None
-    try:
-        got = datetime.fromisoformat(ts)
-    except ValueError:
-        return None
-    return got if got.tzinfo else got.replace(tzinfo=UTC)
-
-
 def _age(ts: str | None, now: datetime) -> float | None:
-    got = _parse(ts)
+    got = parse_utc(ts)
     return None if got is None else max(0.0, (now - got).total_seconds())
 
 

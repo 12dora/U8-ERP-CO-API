@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
+from u8co_api.co_mgmt_lines import check_keys
 from u8co_api.errors import ApiError, bad_request
 
 _LIMIT = 262144
@@ -25,6 +27,7 @@ _INV_KEYS = frozenset(("id", "codes", "match"))
 _GL_KEYS = frozenset(("logical", "codes"))
 _ELIM_KEYS = frozenset(("rule", "pairs"))
 _REV_COGS_KEYS = frozenset(("rule", "seller", "buyer", "revenue_source", "cost_source"))
+# 霰弹豁免：公司间对照里往来抵销对的键名，不是请求的 side 取值。
 _PAIR_KEYS = frozenset(("ar", "ap"))
 MATCH_CODE = "code"
 MATCH_QTY_DATE = "qty_date"
@@ -39,6 +42,9 @@ COST_SOURCES = ("ia_to_customer", "gl_cogs_all")
 
 def _fail(message: str) -> SystemExit:
     return SystemExit(f"U8CO_IC_MAP_FILE: {message}")
+
+
+_keys = partial(check_keys, _fail)
 
 
 @dataclass(frozen=True, eq=False)
@@ -201,18 +207,6 @@ def _distinct_groups(groups: tuple[IcGroup, ...]) -> None:
         if again:
             raise _fail(f"账套 {again[0]} 出现在多个组里")
         accs.update(group.accounts)
-
-
-def _keys(where: str, raw: object, required: frozenset[str], allowed: frozenset[str]) -> dict:
-    if not isinstance(raw, dict):
-        raise _fail(f"{where} 必须是对象")
-    unknown = sorted(set(raw) - allowed)
-    if unknown:
-        raise _fail(f"{where} 有不认识的键: {', '.join(unknown)}")
-    absent = sorted(required - set(raw))
-    if absent:
-        raise _fail(f"{where} 缺少: {', '.join(absent)}")
-    return raw
 
 
 def _group(where: str, raw: object) -> IcGroup:

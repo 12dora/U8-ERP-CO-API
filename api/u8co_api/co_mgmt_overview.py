@@ -15,7 +15,7 @@ from typing import Any
 
 from u8co_api.co_mgmt_arap import SIDE_NAME, compute_arap
 from u8co_api.co_mgmt_cash import compute_cash_stock, section
-from u8co_api.co_mgmt_core import MASKED, MgmtRun, serve
+from u8co_api.co_mgmt_core import MASKED, MgmtRun, ok_account, serve
 from u8co_api.co_mgmt_lines import COGS, REVENUE
 from u8co_api.co_mgmt_pnl import compute_pnl
 from u8co_api.co_models_mgmt import MgmtPnlIn
@@ -93,11 +93,6 @@ def compute_overview(run: MgmtRun, body: MgmtOverviewIn) -> dict[str, Any]:
     if run.consolidating and complete:
         out["consolidated"] = _consolidated_kpis(parts)
     return out
-
-
-def _ok(part: dict | None, acc: str) -> dict | None:
-    found = ((part or {}).get("by_account") or {}).get(acc)
-    return found if isinstance(found, dict) and found.get("ok") is True else None
 
 
 def _line_total(view: dict, line_id: str) -> Any:
@@ -187,7 +182,7 @@ def _missing(views: dict[str, dict | None], acc: str, parts: dict[str, dict], fa
 
 
 def _account_kpis(acc: str, parts: dict[str, dict], failed: dict[str, ApiError]) -> dict[str, Any]:
-    views = {name: _ok(parts.get(name), acc) for name in PART_NAME}
+    views = {name: ok_account(parts.get(name), acc) for name in PART_NAME}
     kpis = {**pnl_kpis(views["pnl"]), **cash_kpis(views["cash_stock"]), **arap_kpis(views["arap"])}
     missing = _missing(views, acc, parts, failed)
     out: dict[str, Any] = {"ok": True, "kpis": _shape(kpis)}

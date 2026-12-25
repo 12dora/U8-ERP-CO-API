@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from u8co_api.errors import FieldValueError
 
 SERIALS_KEY = "serials"
+# 霰弹豁免：新增可带序列号的库存单据类型，API 与客户端分包发布各存一份。
 SERIAL_CREATE_TYPES = ("purchase_in", "other_in", "other_out", "sale_out", "transfer", "material_out")
 SN_MAX = 60
 QTY_MAX = 100000  # 一行序列号个数上限；超过的数量不展开比对，直接按不合法拒绝

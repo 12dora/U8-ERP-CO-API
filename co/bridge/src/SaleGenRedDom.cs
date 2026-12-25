@@ -244,6 +244,7 @@ namespace U8Co
         }
 
         // 行上原有数量（负的退货全数）→ −qty；金额、辅数量按 qty / |原数量| 同比例，符号跟原值（金额 2 位、辅数量 6 位）。
+        // 霰弹豁免：红字发票数量固定写负数，比例按来源数量的绝对值，金额符号跟来源行；SaleGen.Scale 的比例带来源行符号。
         static void RedScale(object dom, object row, decimal qty)
         {
             decimal full = Math.Abs(Dec(DomRows.Get(row, "iquantity")));

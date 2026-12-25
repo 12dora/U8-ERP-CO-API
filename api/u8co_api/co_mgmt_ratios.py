@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from u8co_api.co_mgmt_bs import MASKED_REASON, Val, compute_bs, diff, quotient, solvency
-from u8co_api.co_mgmt_core import MASKED, MgmtRun, dec, money, serve
+from u8co_api.co_mgmt_core import MASKED, MgmtRun, dec, money, ok_account, serve
 from u8co_api.co_mgmt_lines import COGS, REVENUE
 from u8co_api.co_mgmt_pnl import compute_pnl
 from u8co_api.co_models_mgmt import MgmtPnlIn
@@ -102,7 +102,7 @@ def compute_ratios(run: MgmtRun, body: MgmtRatiosIn) -> dict[str, Any]:
     for acc in run.accs:
         if acc not in run.ok_accs:
             continue
-        views = {name: _ok(parts.get(name), acc) for name in PART_NAME}
+        views = {name: ok_account(parts.get(name), acc) for name in PART_NAME}
         if all(view is None for view in views.values()):
             by_account[acc] = _failure(parts, acc)
             continue
@@ -124,11 +124,6 @@ def compute_ratios(run: MgmtRun, body: MgmtRatiosIn) -> dict[str, Any]:
         ready = all(isinstance(view, dict) for view in found.values())
         out["consolidated"] = ratios_view(found["bs"], found["pnl"], days) if ready else None
     return out
-
-
-def _ok(part: dict | None, acc: str) -> dict | None:
-    found = ((part or {}).get("by_account") or {}).get(acc)
-    return found if isinstance(found, dict) and found.get("ok") is True else None
 
 
 def _failure(parts: dict[str, dict], acc: str) -> dict[str, Any]:

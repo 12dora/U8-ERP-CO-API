@@ -194,6 +194,27 @@ namespace U8Co
             }
         }
 
+        // 按比例缩放过的行（退货单生单、生单单据改数量）：先数量，再单价键（有含税单价用它，否则无税单价）。
+        // U8 拒绝只记审计，保留按比例算出的金额。
+        public static void RecalcScaled(WorkContext ctx, object co, object[] doms, object row)
+        {
+            string msg = Check(co, doms[0], doms[1], row, "iquantity", false);
+            if (msg.Length > 0)
+            {
+                CoRows.Note(ctx.Item, "BodyCheck iquantity " + msg);
+            }
+            string price = DomRows.Get(row, "itaxunitprice").Trim().Length > 0 ? "itaxunitprice" : "iunitprice";
+            if (DomRows.Get(row, price).Trim().Length == 0)
+            {
+                return;
+            }
+            msg = Check(co, doms[0], doms[1], row, price, false);
+            if (msg.Length > 0)
+            {
+                CoRows.Note(ctx.Item, "BodyCheck " + price + " " + msg);
+            }
+        }
+
         // strict 为假时，U8 返回非空则保留调用前的行，不抛错。不释放调用方持有的 row。
         public static string Check(object co, object headDom, object bodyDom, object row, string key, bool strict)
         {

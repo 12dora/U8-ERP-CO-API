@@ -12,6 +12,7 @@ import math
 import re
 
 from u8co_api.co_doctext import section
+from u8co_api.co_gen_source import REF_LINE_KEYS
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 
 KIND = "sale_return_apply"
@@ -92,7 +93,7 @@ def check_return_apply_create(kind: str, head: dict | None, lines: list[dict]) -
         _strict_id(row, "source_line_id", seen)
         _quantity(row.get("quantity"), "quantity")
         for key in row:
-            if key not in ("source_line_id", "quantity") and not _allowed(key, _CREATE_LINE, 22, 37):
+            if key not in REF_LINE_KEYS and not _allowed(key, _CREATE_LINE, 22, 37):
                 raise ValueError("不能设置字段 " + key)
 
 

@@ -18,12 +18,10 @@ from pydantic import BaseModel
 
 from u8co_api.co_dryrun import dry_response, is_dry
 from u8co_api.co_service import run_call
-from u8co_api.co_shape import parse_fields, shape
+from u8co_api.co_shape import TOP_CONTAINERS, parse_fields, shape
 from u8co_api.co_stats_capture import note_failure, note_reply, note_request
 from u8co_api.errors import ApiError, bad_request
 from u8co_api.http import UnicodeJSONResponse
-
-_CONTAINERS = ("head", "lines", "items", "fields")
 
 FIELDS_QUERY = Query(
     None,
@@ -82,7 +80,7 @@ def _check_shapeable(route, view: View) -> None:
 def shapeable(out_model: type) -> bool:
     """出参的 head / lines / items / fields 里没有带必填字段的模型时才能裁剪。"""
     fields = getattr(out_model, "model_fields", {})
-    return not any(_has_required(fields[name].annotation) for name in _CONTAINERS if name in fields)
+    return not any(_has_required(fields[name].annotation) for name in TOP_CONTAINERS if name in fields)
 
 
 def _has_required(annotation: object) -> bool:

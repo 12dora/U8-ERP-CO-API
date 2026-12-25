@@ -13,18 +13,18 @@ fRegQuantity、fConQuantiy、fDisQuantity、cDefine1–16、chDefine11–16 和 
 from __future__ import annotations
 
 from u8co_api.co_gen_qm import (
+    QM_SPLIT_KEYS,
     REJECT_KINDS,
     YIELD_CODE,
     YIELD_DATE,
     _date,
     _define,
-    _lowered,
     _number,
     _reject_head,
     _text,
     check_items,
 )
-from u8co_api.co_line_ops import LINE_CONTROL_KEYS
+from u8co_api.co_line_ops import LINE_CONTROL_KEYS, lowered_keys
 
 QM_EDIT_CHECKS = ("qm_incoming_check", "qm_product_check", "qm_other_check")
 QM_EDIT_INSPECT = "qm_other_inspect"
@@ -40,7 +40,6 @@ _REJECT_ADD_NEED = ("quantity", "cscrapdiscode", "creasoncode")
 _REJECT_OPS = ("add", "update", "delete")
 _ID_MAX = 2147483647
 _TEXT_NEED = ("ccheckpersoncode", "cchkconclusion", "creasoncode", YIELD_CODE)
-_SPLIT = ("fregquantity", "fconquantiy", "fdisquantity")
 
 
 def _check_field(low: str, value: object) -> None:
@@ -50,7 +49,7 @@ def _check_field(low: str, value: object) -> None:
         _date(value)
     elif low in _TEXT_NEED:
         _text(low, value, True)
-    elif low in _SPLIT:
+    elif low in QM_SPLIT_KEYS:
         _number(low, value, False)
     elif low == "items":
         check_items(value)
@@ -102,7 +101,7 @@ def _reject_line_id(row: dict, seen: set[int]) -> None:
 def _reject_op(raw: object, seen: set[int]) -> None:
     if not isinstance(raw, dict):
         raise ValueError("表体行必须是对象")
-    row = _lowered(raw)
+    row = lowered_keys(raw)
     op = row.get("op")
     if op not in _REJECT_OPS:
         raise ValueError("op 只能是 add、update 或 delete")
@@ -125,7 +124,7 @@ def _check_reject(head: dict | None, lines: list | None) -> None:
     if not head and not lines:
         raise ValueError("没有要修改的内容")
     if head:
-        _reject_head(_lowered(head))
+        _reject_head(lowered_keys(head))
     seen: set[int] = set()
     for raw in lines or ():
         _reject_op(raw, seen)
@@ -143,7 +142,7 @@ def check_qm_update(kind: str, head: dict | None, lines: list | None) -> bool:
     if not head:
         raise ValueError("没有要修改的内容")
     field = _inspect_field if kind == QM_EDIT_INSPECT else _check_field
-    for low, value in _lowered(head).items():
+    for low, value in lowered_keys(head).items():
         field(low, value)
     return True
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 
+from u8co_api.co_line_ops import lowered_keys
 from u8co_api.co_sale_pins import check_invoice_head_pins, check_line_extra_pins, is_extra_define
 
 _ID_MAX = 2147483647
@@ -30,16 +31,6 @@ _LINE_KEYS = frozenset({"source_line_id", "quantity", "cmemo"})
 def _define(low: str, first: int, last: int) -> bool:
     match = _NUMBERED.fullmatch(low)
     return match is not None and first <= int(match.group(1)) <= last
-
-
-def _lowered(row: dict) -> dict:
-    found: dict = {}
-    for key, value in row.items():
-        low = key.lower()
-        if low in found:
-            raise ValueError("字段重复 " + key)
-        found[low] = value
-    return found
 
 
 def _head_field(low: str, value: object, allow_extra: bool) -> None:
@@ -61,14 +52,14 @@ def _head_field(low: str, value: object, allow_extra: bool) -> None:
 def _check_head(head: dict | None, allow_extra: bool) -> None:
     if allow_extra:
         check_invoice_head_pins(head)
-    for low, value in _lowered(head or {}).items():
+    for low, value in lowered_keys(head or {}).items():
         _head_field(low, value, allow_extra)
 
 
 def _line(row: dict, seen: set[int], allow_extra: bool, at: str) -> None:
     if allow_extra:
         check_line_extra_pins(row, at)
-    found = _lowered(row)
+    found = lowered_keys(row)
     for key in found:
         ok = key in _LINE_KEYS or _define(key, 22, 37) or (allow_extra and is_extra_define(key, "b"))
         if not ok:

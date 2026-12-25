@@ -193,6 +193,7 @@ def body_bytes(call: U8Call, password_enc: str) -> bytes:
     return _encode(_auth_fields(call), password_enc)
 
 
+# 霰弹豁免：客户端独立发布，不能引用 API 的协议名单。
 HTTP_SCHEMES = ("http", "https")
 
 
@@ -213,8 +214,10 @@ class U8CoClient(
         # long_timeout：存货核算记账、期末处理和经过存货核算的月末结账的超时（u8co_ia.is_long_call），不小于 timeout。
         parts = urllib.parse.urlsplit(base_url.rstrip("/"))
         if not is_http_url(parts):
+            # 霰弹豁免：客户端独立发布，桥地址的拒绝原文与 API 一致各存一份。
             raise ValueError("base_url 必须以 http:// 或 https:// 开头并带主机名")
         if parts.path != "/u8co" or parts.query or parts.fragment:
+            # 霰弹豁免：客户端独立发布，桥地址的拒绝原文与 API 一致各存一份。
             raise ValueError("base_url 的路径必须是 /u8co，不能带查询串")
         self._parts = parts
         self._timeout = timeout
@@ -279,6 +282,7 @@ class U8CoClient(
         return self.call("/v1/vouchers/update", fields)
 
     def close_voucher(self, call: U8Call, kind: str, action: str, line_ids: object = None) -> dict[str, Any]:
+        # 霰弹豁免：单据的关闭、打开动作，不是总账余额表的列。
         if action not in ("close", "open"):
             raise ValueError("action 必须是 close 或 open")
         fields = _typed(call, kind, _CLOSABLE)

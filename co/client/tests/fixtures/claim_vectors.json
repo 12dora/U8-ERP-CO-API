@@ -1,0 +1,35 @@
+{
+  "mgmt_claim": "u8co_mgmt",
+  "mgmt_scope": "u8co_mgmt_read",
+  "accounts_claim": "u8co_accounts",
+  "scopes": [
+    [{}, []],
+    [{"scope": "u8co_read u8co_write"}, ["u8co_read", "u8co_write"]],
+    [{"scp": ["u8co_read", 7, null]}, ["u8co_read"]],
+    [{"scope": ["a"], "scp": "b  c"}, ["a", "b", "c"]],
+    [{"scope": 1, "scp": {"a": 1}}, []]
+  ],
+  "mgmt": [
+    [{"u8co_mgmt": true}, true],
+    [{"u8co_mgmt": "true"}, false],
+    [{"u8co_mgmt": 1}, false],
+    [{"scope": "u8co_read u8co_mgmt_read"}, true],
+    [{"scp": ["u8co_mgmt_read"]}, true],
+    [{"scope": "u8co_read"}, false],
+    [{}, false]
+  ],
+  "accounts": [
+    ["001, 002 003", ["001", "002", "003"]],
+    [["001", "002"], ["001", "002"]],
+    [["001", "2", "0003", 4, "abc"], ["001"]],
+    ["001,1,abc", ["001"]],
+    ["", []],
+    [[], []]
+  ],
+  "account_payloads": [
+    {"payload": {}, "api": [], "mcp": null},
+    {"payload": {"u8co_accounts": null}, "api": [], "mcp": null},
+    {"payload": {"u8co_accounts": 801}, "api": [], "mcp": null},
+    {"payload": {"u8co_accounts": []}, "api": [], "mcp": []}
+  ]
+}

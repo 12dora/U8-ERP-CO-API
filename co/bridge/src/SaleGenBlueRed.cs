@@ -28,8 +28,6 @@ namespace U8Co
         internal const string BlueLineSql = BlueLineCols + " where b.SBVID=? order by b.irowno, b.AutoID";
         internal const string BlueLineLockSql = BlueLineCols + " with (updlock, holdlock) where b.SBVID=? order by b.irowno, b.AutoID";
         const string BlueCusSql = "select convert(varchar(10), dEndDate, 23) as ended from Customer where cCusCode=?";
-        const string BlueSaClosedSql = "select top 1 convert(varchar(10), iperiod) from GL_mend where iyear=? and iperiod=? "
-            + "and isnull(bflag_SA,0)<>0";
 
         // Dispatch.GenerateSa 用：来源类型是销售发票时走红冲。
         internal static bool FromBlue(WorkItem item)
@@ -180,7 +178,9 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.ddate", "日期不在会计期间内");
             }
-            if (Rows.Scalar(ctx.Conn, BlueSaClosedSql, new object[] { period[0], period[1] }) != null)
+            // GL_mend 没有该期间的行（Missing）时放行，交给 U8。读取不持锁：单独调用时事务在保存时才开；
+            // 组合写入时外层事务已经打开，检查之后、提交之前另有人结账，这里拦不住。
+            if (PeriodFlag.Read(ctx.Conn, PeriodFlag.Sale, period[0], period[1], false) == PeriodState.Closed)
             {
                 throw new BridgeException(409, "state_mismatch", "销售管理该月已结账");
             }

@@ -17,7 +17,6 @@ namespace U8Co
         // 凭证内控（U8 VoucherOptionDao.IsStartupLog）：开了以后 U8 不允许整理凭证号。
         const string StartupLogSql = "SELECT TOP 1 CONVERT(varchar(1), bStartupLog) b FROM VariationBillOptions"
             + " WHERE BillTypeName=N'gl_accvouch' AND bStartupLog=1";
-        const string MonthSql = "SELECT CONVERT(varchar(1), ISNULL(bflag,0)) f FROM GL_mend WHERE iyear=? AND iperiod=?";
         const string PlanHead = "WITH p AS (SELECT isignseq, MAX(ino_id) mx FROM GL_accvouch WHERE iyear=? AND iperiod=? AND ibook=1"
             + " GROUP BY isignseq), u AS (SELECT a.isignseq, a.ino_id, ISNULL(p.mx,0) b, ROW_NUMBER() OVER (PARTITION BY a.isignseq ORDER BY ";
         const string PlanTail = ") rn FROM GL_accvouch a LEFT JOIN p ON p.isignseq=a.isignseq"
@@ -62,13 +61,13 @@ namespace U8Co
 
         static void Month(object conn, GlCompactAsk ask)
         {
-            string flag = Rows.Scalar(conn, MonthSql, new object[] { ask.Year, ask.Period });
-            if (flag == null)
+            PeriodState state = PeriodFlag.Read(conn, PeriodFlag.Ledger, ask.Year, ask.Period, false);
+            if (state == PeriodState.Missing)
             {
                 throw GlState.Refuse("总账没有 " + ask.Year.ToString(CultureInfo.InvariantCulture) + " 年第 "
                     + ask.Period.ToString(CultureInfo.InvariantCulture) + " 期");
             }
-            if (flag.Trim() != "0")
+            if (state == PeriodState.Closed)
             {
                 throw new BridgeException(409, PeriodCode, "该期间总账已结账，不能整理凭证");
             }

@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 import re
 
+from u8co_api.co_line_ops import lowered_keys
+
 
 INSPECT_KINDS = ("qm_incoming_inspect", "qm_product_inspect")
 # 其他检验单（QM15）参照其他报检单（QM11）生单，请求规则同来料检验单。
@@ -42,8 +44,9 @@ _CHECK_TEXT = frozenset({"ccheckpersoncode", "cdepcode", "project_code", "cchkco
 # 让步接收核准人（人员编码）与核准日期，检验单生单和修改都收（桥 QmYield）。
 YIELD_CODE, YIELD_DATE = "cyieldercode", "dyielddate"
 _INSPECT_LINE = frozenset({"source_line_id", "quantity", "cwhcode"})
-_SPLIT = ("fregquantity", "fconquantiy", "fdisquantity")
-_CHECK_LINE = frozenset({"source_line_id", "quantity"} | set(_SPLIT))
+# 检验结果的让步接收、合格、不合格数量（fconquantiy 是 U8 的列名写法）。
+QM_SPLIT_KEYS = ("fregquantity", "fconquantiy", "fdisquantity")
+_CHECK_LINE = frozenset({"source_line_id", "quantity"} | set(QM_SPLIT_KEYS))
 _ITEM_KEYS = frozenset({"cchkitemcode", "cchkguidecode", "ccheckvalue", "ctargetqjug"})
 _ITEM_NEED = ("cchkitemcode", "cchkguidecode")
 _REJECT_LINE = frozenset(
@@ -54,16 +57,6 @@ _REJECT_CODES = ("cdiminvcode", "cbwhcode")
 
 _VERDICTS = frozenset({"合格", "不合格"})
 _EPS = 1e-9
-
-
-def _lowered(row: dict) -> dict:
-    found: dict = {}
-    for key, value in row.items():
-        low = key.lower()
-        if low in found:
-            raise ValueError("字段重复 " + key)
-        found[low] = value
-    return found
 
 
 def _in_span(pattern: re.Pattern[str], low: str, first: int, last: int) -> bool:
@@ -127,7 +120,7 @@ def _inspect_head(head: dict) -> None:
 def _inspect_lines(lines: list[dict]) -> None:
     seen: set[int] = set()
     for raw in lines:
-        row = _lowered(raw)
+        row = lowered_keys(raw)
         for key in row:
             if key not in _INSPECT_LINE:
                 raise ValueError("不能设置字段 " + key)
@@ -140,7 +133,7 @@ def _inspect_lines(lines: list[dict]) -> None:
 def _item(raw: object, seen: set[tuple[str, str]]) -> None:
     if not isinstance(raw, dict):
         raise ValueError("items 的每一项必须是对象")
-    row = _lowered(raw)
+    row = lowered_keys(raw)
     for key in row:
         if key not in _ITEM_KEYS:
             raise ValueError("items 不能设置字段 " + key)
@@ -188,13 +181,13 @@ def _check_head(head: dict) -> None:
 
 def check_head_only(head: dict | None) -> None:
     """检验单表头（合并检验 co_gen_qm_merge 同样用它）。"""
-    _check_head(_lowered(head or {}))
+    _check_head(lowered_keys(head or {}))
 
 
 def _check_line(lines: list[dict]) -> None:
     if len(lines) != 1:
         raise ValueError("检验单只能有 1 行")
-    row = _lowered(lines[0])
+    row = lowered_keys(lines[0])
     for key in row:
         if key not in _CHECK_LINE:
             raise ValueError("不能设置字段 " + key)
@@ -205,7 +198,7 @@ def _check_line(lines: list[dict]) -> None:
 def check_split(row: dict) -> None:
     """quantity 大于 0；合格、让步、不良之和等于 quantity（合格省略时取差额）。row 的键已是小写。"""
     qty = _number("quantity", row.get("quantity"), True)
-    parts = [_number(key, row[key], False) for key in _SPLIT[1:] if key in row]
+    parts = [_number(key, row[key], False) for key in QM_SPLIT_KEYS[1:] if key in row]
     reg = _number("fRegQuantity", row["fregquantity"], False) if "fregquantity" in row else qty - sum(parts)
     if reg < -_EPS or abs(reg + sum(parts) - qty) > _EPS * max(1.0, qty):
         raise ValueError("合格、让步、不良数量之和必须等于 quantity")
@@ -213,7 +206,7 @@ def check_split(row: dict) -> None:
 
 def check_parts(row: dict) -> None:
     """没给 quantity 时（合并检验取整行剩余）：给出的合格、让步、不良数量都必须是不小于 0 的数。"""
-    for key in _SPLIT:
+    for key in QM_SPLIT_KEYS:
         if key in row:
             _number(key, row[key], False)
 
@@ -227,7 +220,7 @@ def _reject_head(head: dict) -> None:
 
 
 def _reject_line(raw: dict, source_id: int | None) -> None:
-    row = _lowered(raw)
+    row = lowered_keys(raw)
     for key in row:
         if key not in _REJECT_LINE:
             raise ValueError("不能设置字段 " + key)
@@ -247,7 +240,7 @@ _OTHER_LINE = frozenset({"cinvcode", "quantity", "iteststyle", "cwhcode"})
 
 
 def _other_line(raw: dict) -> None:
-    row = _lowered(raw)
+    row = lowered_keys(raw)
     for key in row:
         if key not in _OTHER_LINE:
             raise ValueError("不能设置字段 " + key)
@@ -264,7 +257,7 @@ def check_qm_other_create(kind: str, head: dict | None, lines: list[dict] | None
     """其他报检单无来源新增：表头 dDate、cInspectDepCode、cDefine1–16、chDefine11–16；明细 cInvCode、quantity 等。其他类型不管。"""
     if kind != OTHER_INSPECT:
         return
-    for low, value in _lowered(head or {}).items():
+    for low, value in lowered_keys(head or {}).items():
         if low == "ddate":
             _date(value)
         elif low in _OTHER_HEAD:
@@ -282,7 +275,7 @@ def check_qm_gen(kind: str, head: dict | None, lines: list[dict] | None, source_
     head 的值可能含 items 列表，其余值不能嵌套。"""
     if not lines:
         raise ValueError("必须指定明细")
-    found = _lowered(head or {})
+    found = lowered_keys(head or {})
     if kind in REJECT_KINDS:
         _reject_head(found)
         for raw in lines:

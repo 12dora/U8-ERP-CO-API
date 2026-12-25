@@ -177,7 +177,7 @@ namespace U8Co
             return flags;
         }
 
-        // 把非价格字段写进 DOM，再统一交给 SaleCalc 重算（旧的纯改数量路径保留原比例缩放 + Money）。
+        // 把非价格字段写进 DOM，再统一交给 SaleCalc 重算（旧的纯改数量路径保留原比例缩放 + RecalcScaled）。
         static void ApplyLineFieldsAndCalc(WorkContext ctx, object co, object[] doms, object node, SaleEditRow row, List<string> schema)
         {
             foreach (KeyValuePair<string, string> pair in row.Fields)
@@ -197,7 +197,7 @@ namespace U8Co
             if (qtyMoved && !priced)
             {
                 ScaleTo(doms[1], node, row.New, schema);
-                Money(ctx, co, doms, node);
+                SaleCalc.RecalcScaled(ctx, co, doms, node);
                 CaptureExpect(node, row);
                 return;
             }

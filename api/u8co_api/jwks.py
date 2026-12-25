@@ -23,6 +23,8 @@ from jwt.algorithms import ECAlgorithm, RSAAlgorithm
 from u8co_api.errors import ApiError, unauthorized, unavailable
 
 _MAX_BODY = 256 * 1024
+# 霰弹豁免：API 内的 HTTP 协议名单在这里，客户端与 MCP 分包发布各自保留。
+HTTP_SCHEMES = ("http", "https")
 _READERS = {"RSA": RSAAlgorithm, "EC": ECAlgorithm}
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -225,7 +227,7 @@ _OPENER = urllib.request.build_opener(_HttpsRedirectOnly)
 
 
 def fetch_json(url: str) -> dict:
-    if not url or urlsplit(url).scheme not in {"http", "https"}:
+    if not url or urlsplit(url).scheme not in HTTP_SCHEMES:
         raise unavailable("认证服务未配置")
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:

@@ -6,14 +6,12 @@ import datetime as dt
 
 from u8co_mcp.app_errors import local_failure
 from u8co_mcp.config import Config, U8Config, read_password
-
-FORBIDDEN_BODY_KEYS = ("acc", "operator", "password", "password_enc")
-
+from u8co_mcp.describe import AUTH_KEYS
 
 def login_body(config: Config | None, body: dict, today: dt.date, secrets, who: U8Config | None = None) -> dict:
     """在调用者给的 body 上并入登录；body 里不许带登录字段。who 是选定的身份，缺省 u8 段。
     读到的口令记入 secrets，供错误文本脱敏。"""
-    bad = sorted(k for k in body if str(k).lower() in FORBIDDEN_BODY_KEYS)
+    bad = sorted(k for k in body if str(k).lower() in AUTH_KEYS)
     if bad:
         raise local_failure("bad_arguments", f"body 不能带 {', '.join(bad)}：账套、操作员和口令由本服务注入")
     assert config is not None

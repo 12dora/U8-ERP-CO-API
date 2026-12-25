@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from co.client.u8co_gl_arc import _int
 from co.client.u8co_kinds import ARAP_FLAGS
 
 if TYPE_CHECKING:
@@ -52,12 +53,6 @@ def _flag(flag: object) -> str:
     if flag not in ARAP_FLAGS:
         raise ValueError("flag 只能是 AR 或 AP")
     return str(flag)
-
-
-def _int(value: object, name: str, low: int, high: int) -> int:
-    if type(value) is not int or not low <= value <= high:
-        raise ValueError(f"{name} 必须是 {low} 到 {high} 的整数")
-    return value
 
 
 def _bool(fields: dict[str, Any], name: str, value: object) -> None:

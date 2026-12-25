@@ -17,11 +17,15 @@ CANDIDATES_SUMMARY = "列出专用接口候选报表"
 CANDIDATES_HELP = "列出时间窗内日均调用多或 p95 耗时高的通用报表（reports/uap/run），供决定是否改做专用接口；只列出，不改动。"
 
 
+# 调用统计允许的分组维度。
+StatsGroup = Literal["endpoint", "report", "caller", "account"]
+
+
 class StatsUsageQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     from_: str | None = Field(None, alias="from", max_length=13, description="起始时间。" + _HOUR_HELP)
     to: str | None = Field(None, max_length=13, description="结束时间。" + _HOUR_HELP)
-    group_by: Literal["endpoint", "report", "caller", "account"] = Field("endpoint", description="分组维度")
+    group_by: StatsGroup = Field("endpoint", description="分组维度")
     endpoint: str | None = Field(None, max_length=200, description="只看这个接口，如 co:vouchers/load")
     report: str | None = Field(None, max_length=200, description="只看这张通用报表（报表 id）")
 

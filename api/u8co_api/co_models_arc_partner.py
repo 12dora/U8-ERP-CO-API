@@ -6,8 +6,9 @@ fields 用桥的固定标签表（ArcPartner），不是 RsXml；库里的状态
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Any
+
+from u8co_api.co_models_arc_cus import is_iso_day
 
 CUSTOMER_BANK = "customer_bank"
 VENDOR_BANK = "vendor_bank"
@@ -131,19 +132,9 @@ def _check_contact(fields: dict[str, Any], creating: bool) -> None:
             raise ValueError("marriage 只能是 " + "、".join(_MARRIAGE))
         if tag == "be_main_linker" and value not in _FLAG:
             raise ValueError("be_main_linker 必须是布尔或 0 / 1")
-        if tag == "birthday" and not _is_date(value):
+        if tag == "birthday" and not is_iso_day(value):
             raise ValueError("birthday 必须是 yyyy-mm-dd")
         if tag in _CONTACT_TEXT:
             _text(tag, value, _CONTACT_TEXT[tag], tag == "name")
         if tag == "name" and isinstance(value, str) and value.strip() != value:
             raise ValueError("name 前后不能有空格")
-
-
-def _is_date(value: Any) -> bool:
-    if not isinstance(value, str) or len(value) != 10:
-        return False
-    try:
-        dt.date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True

@@ -21,6 +21,7 @@ _SAMPLE = 50
 _STOCK_KEYS = ("qty", "qty_available")
 _ARAP_KEYS = ("debit", "credit", "balance")
 _AGING_KEYS = ("balance", "prepaid", "overdue")
+# 霰弹豁免：总账余额表的期初、期末列，不是单据的关闭、打开动作。
 GL_NET = ("open", "close")
 GL_FLOW = ("period_debit", "period_credit", "ytd_debit", "ytd_credit")
 

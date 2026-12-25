@@ -52,7 +52,7 @@ def _check_line(row: dict) -> None:
             raise ValueError("缺少字段 " + key)
     for key, limit in _LINE_TEXT.items():
         _text(row, key, limit, required=key in _REQUIRED)
-    _qty(_get(row, "qty"))
+    check_qty(_get(row, "qty"), "qty")
     start = _date(_get(row, "start_date"), "start_date")
     due = _date(_get(row, "due_date"), "due_date")
     if due < start:
@@ -92,19 +92,33 @@ def _is_control(char: str) -> bool:
     return char != " " and unicodedata.category(char)[0] == "C"
 
 
-def _qty(value: object) -> None:
+def _number(value: object, key: str) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError("qty 必须是数")
+        raise ValueError(key + " 必须是数")
     if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError("qty 必须是有限数")
+        raise ValueError(key + " 必须是有限数")
     try:
-        qty = Decimal(str(value))
+        return Decimal(str(value))
     except InvalidOperation as exc:
-        raise ValueError("qty 必须是数") from exc
+        raise ValueError(key + " 必须是数") from exc
+
+
+def check_qty(value: object, key: str) -> None:
+    """生产订单、物料清单的数量与用量：大于 0、不超过 1e12、最多 6 位小数。"""
+    qty = _number(value, key)
     if qty <= 0 or qty > _QTY_MAX:
-        raise ValueError("qty 必须大于 0 且不超过 1000000000000")
+        raise ValueError(key + " 必须大于 0 且不超过 1000000000000")
     if qty != qty.quantize(Decimal("0.000001")):
-        raise ValueError("qty 最多 6 位小数")
+        raise ValueError(key + " 最多 6 位小数")
+
+
+def check_rate(value: object, key: str) -> None:
+    """损耗率：0 到小于 100、最多 3 位小数。"""
+    rate = _number(value, key)
+    if rate < 0 or rate >= 100:
+        raise ValueError(key + " 必须是 0 到小于 100 的数")
+    if rate != rate.quantize(Decimal("0.001")):
+        raise ValueError(key + " 最多 3 位小数")
 
 
 def _date(value: object, key: str) -> dt.date:

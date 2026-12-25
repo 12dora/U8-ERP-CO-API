@@ -54,10 +54,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.cwhcode", "必须指定仓库");
             }
-            if (AdoXml.WorkflowReleased(conn, "RdRecord01"))
-            {
-                throw new BridgeException(409, "workflow_enabled", "单据已启用审批流，本期不支持");
-            }
+            WorkflowGate.RefuseReleased(conn, "RdRecord01", false);
             HeadInfo info = new HeadInfo();
             Dictionary<string, object> ven = Vendor(ctx, CoRows.Col(head, "cvencode"));
             info.Exch = ctx.HomeCurrency;

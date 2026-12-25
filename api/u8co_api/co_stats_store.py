@@ -10,11 +10,13 @@ import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import get_args
 
+from u8co_api.co_models_stats import StatsGroup
 from u8co_api.co_stats_bucket import HIST_COLUMNS, KEY_COLUMNS, SUM_COLUMNS, Bucket
 
 TABLE = "usage_hourly"
-GROUPS = ("endpoint", "report", "caller", "account")
+GROUPS = get_args(StatsGroup)
 # 等另一个写事务的最长时间（秒）。只在后台落库线程和统计查询里等，不占业务请求。
 BUSY_SECONDS = 5.0
 _VALUE_COLUMNS = SUM_COLUMNS + ("max_ms",) + HIST_COLUMNS

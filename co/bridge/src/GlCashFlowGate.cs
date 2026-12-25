@@ -19,7 +19,6 @@ namespace U8Co
             + " ISNULL(v.citem_class,'') icls, ISNULL(v.citem_id,'') item, CONVERT(varchar(12), v.isignseq) seq"
             + " FROM GL_accvouch v LEFT JOIN code c ON c.iyear=v.iyear AND c.ccode=v.ccode"
             + " WHERE v.iyear=? AND v.iperiod=? AND v.csign=? AND v.ino_id=? ORDER BY v.inid";
-        const string MendSql = "SELECT CONVERT(varchar(1), ISNULL(bflag,0)) f FROM GL_mend WHERE iyear=? AND iperiod=?";
         const string ItemSql = "SELECT ISNULL(citemname,'') n FROM fitemss98 WHERE citemcode=? AND ISNULL(bclose,0)=0";
         const string CashSql = "SELECT inid, ISNULL(cCashItem,'') item, CONVERT(varchar(40), ISNULL(md,0)) md,"
             + " CONVERT(varchar(40), ISNULL(mc,0)) mc FROM GL_CashTable"
@@ -66,12 +65,12 @@ namespace U8Co
         // 总账月末结账后报表已定稿，不再改现金流量（U8 组件自己不查期间）。
         internal static void Period(object conn, GlKey key)
         {
-            string flag = Rows.Scalar(conn, MendSql, new object[] { key.Year, key.Period });
-            if (flag == null)
+            PeriodState state = PeriodFlag.Read(conn, PeriodFlag.Ledger, key.Year, key.Period, false);
+            if (state == PeriodState.Missing)
             {
                 throw GlState.Refuse("总账没有 " + Int(key.Year) + " 年第 " + Int(key.Period) + " 期");
             }
-            if (flag.Trim() != "0")
+            if (state == PeriodState.Closed)
             {
                 throw new BridgeException(409, PeriodCode, ClosedText);
             }

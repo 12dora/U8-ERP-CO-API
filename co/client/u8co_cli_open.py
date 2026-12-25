@@ -9,17 +9,17 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_kinds import KIND_NAMES
+from co.client.u8co_kinds import ARAP_SIDES, KIND_NAMES
 from co.client.u8co_open import OPENING_MODULES, OpeningQuery
 from co.client.u8co_gl_arc import GlKey
-from co.client.u8co_reports import AUX_DIMS, SIDES
+from co.client.u8co_reports import AUX_DIMS
 
 
 def add_commands(sub: Any) -> None:
     opening = sub.add_parser("report-opening-balance")
     _add_auth(opening)
     opening.add_argument("--module", required=True, choices=OPENING_MODULES)
-    opening.add_argument("--side", default="", choices=("", *SIDES), help="module=arap 时必填")
+    opening.add_argument("--side", default="", choices=("", *ARAP_SIDES), help="module=arap 时必填")
     opening.add_argument("--fiscal-year", type=int, help="只用于 module=gl")
     opening.add_argument("--wh", default="")
     opening.add_argument("--inv", default="")
