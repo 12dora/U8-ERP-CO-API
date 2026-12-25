@@ -122,7 +122,7 @@ GET /v1/co/stats/candidates?days=30&min_daily_calls=20&min_p95_ms=2000
 | 字段 | 说明 |
 | --- | --- |
 | `state` | `ok`、`disabled`（未启用）、`degraded`（最近一次落库或清理失败） |
-| `last_flush` | 最近一次落库时间（UTC），还没有时为 `null`（在 `/v1/co/health` 的 `stats` 里省略） |
-| `last_error` | 失败的简短原因，恢复后为 `null`（在 `/v1/co/health` 的 `stats` 里省略） |
-| `pending_keys` | 内存里还没落库的组数 |
+| `last_flush` | 最近一次落库时间（UTC）；尚未落库时为 `null`（`/v1/co/health` 的 `stats` 里省略该键） |
+| `last_error` | 失败的简短原因；正常时为 `null`（`/v1/co/health` 的 `stats` 里省略该键） |
+| `pending_keys` | 内存里未落库的组数 |
 | `dropped` | 进程启动以来丢弃的调用次数 |

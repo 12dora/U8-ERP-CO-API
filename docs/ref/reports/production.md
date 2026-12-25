@@ -3,7 +3,13 @@ title: 生产、成本与质量报表
 summary: 物料清单、生产订单、产成品入库、检验统计，以及成本核算的单位成本、期间数据和成本明细。
 ---
 
-本页报表分三组：生产类（`bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`production_daily`）、质量统计（`qm_indicators`、`qm_pass_rate`）和成本类（`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip`）。所有报表只查数据库，不调用 U8 组件，也不写数据。公共参数、翻页和金额格式见 [报表通用参数](overview.md)。
+本页报表分三组，所有报表只查数据库，不调用 U8 组件，也不写数据：
+
+- 生产类：`bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`production_daily`。
+- 质量统计：`qm_indicators`、`qm_pass_rate`。
+- 成本类：`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip`。
+
+公共参数、翻页和金额格式见 [报表通用参数](overview.md)。
 
 各组的共同约定写在下面三个小节。每张报表的权限写在卡片末尾，字段权限均不遮蔽（只有数量或没有对应的字段权限对象）。
 
@@ -14,7 +20,9 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 - 数量是六位小数，单位是存货主计量单位（`unit`）。吨、万件等换算以及完工率、单耗、差异都由调用方算。
 - `date_from` 必填，`date_to` 缺省为 `date`，早于 `date_from` 时返回 400 `bad_request`。
 - 数据权限按存货逐行过滤，只统计有权限的行（比单据级「表体有一行放行就保留」更严）。受控而没有授权的对象使结果为空，不报错。
-- 数据权限对象：`production_daily` 同产成品入库单（部门、仓库、存货必需；客户、供应商、业务员、收发类别可空）；`mo_progress`、`mo_consumption`、`mo_lines` 同生产订单（存货必需；部门、仓库可空）。
+- 数据权限对象：
+  - `production_daily` 同产成品入库单（部门、仓库、存货必需；客户、供应商、业务员、收发类别可空）。
+  - `mo_progress`、`mo_consumption`、`mo_lines` 同生产订单（存货必需；部门、仓库可空）。
 
 ### 质量统计报表 {#qm-common}
 
@@ -22,7 +30,8 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 
 - 缺省只算已审核；`include_unverified` 为 true 时连未审核的一起算。
 - `date_from` 必填，`date_to` 缺省为 `date`，两端含当天，`date_from` 晚于 `date_to` 时返回 400。
-- `inv`、`vendor` 各 1 到 20 个编码（每个 1 到 60 个字符），`inv_class` 是存货分类编码前缀（含下级）。`vendor` 和 `group_by=vendor` 只能和 `kind=incoming` 一起用，否则返回 400。
+- `inv`、`vendor` 各 1 到 20 个编码（每个 1 到 60 个字符），`inv_class` 是存货分类编码前缀（含下级）。
+- `vendor` 和 `group_by=vendor` 只能和 `kind=incoming` 一起用，否则返回 400。
 - 数量和统计值（均值、标准差）是六位小数。比率不在响应里，由调用方自己算。
 - 数据权限按检验单表头：来料按供应商（可空）和存货（必需），产品按存货。有功能权限但数据权限受限时，只统计授权范围内的检验单，不返回 403。操作员没有对应 `kind` 的功能权限时返回 403。
 
@@ -32,7 +41,8 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 
 - 金额是本币两位小数，数量六位小数，单位成本六位小数（元 / 主计量单位），日期 `yyyy-MM-dd`，期间 `yyyy-MM`。
 - 响应里值为 null 的顶层字段不出现，明细里的 null 照常给出。
-- `cost_unit` 按期间范围取，`ca_inputs` 每张表按 `limit` 截断（`count` 是全部行数），`cost_finished`、`cost_wip` 键集翻页。数据权限条件加在清单行上，行变少照常返回 200。
+- `cost_unit` 按期间范围取；`ca_inputs` 每张表按 `limit` 截断（`count` 是全部行数）；`cost_finished`、`cost_wip` 键集翻页。
+- 数据权限条件加在清单行上，行变少照常返回 200。
 - 成本要素编码：0 材料费用、1 人工费用、2 辅助费用、3 制造费用、4 其他费用、6 委外加工费、9 共耗费用。响应里的 `element_names` 给出出现过的要素编码对应的名称。
 
 `cost_finished`、`cost_wip` 的行都带下列公共列。`by=item` 另有 `item_code`、`item_name`（成本项目）。
@@ -46,7 +56,7 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 | `inv_code`、`inv_name`、`unit` | 产品存货、产品主计量单位 |
 | `mo_code`、`mo_line` | 生产订单号、行号；没有订单时 `mo_line` 为 null |
 | `element` | 成本要素编码 |
-| `item_code`、`item_name` | 成本项目，仅 `by=item`。材料要素（0）的成本项目是子件物料：取子件的存货编码和名称，废品回收行名称为「废品回收」。其他要素的名称取当期成本项目，当期没有时取该年度的成本项目定义，都没有时为 null |
+| `item_code`、`item_name` | 成本项目，仅 `by=item`。材料要素（0）的成本项目是子件物料：取子件的存货编码和名称，废品回收行名称为「废品回收」。<br>其他要素的名称取当期成本项目，当期没有时取该年度的成本项目定义，都没有时为 null |
 
 ## 物料清单 {#bom}
 
@@ -339,7 +349,9 @@ POST reports/qm_pass_rate
 ```
 
 - 按分组键排序。一张检验单只有一个月份、一个供应商、一个存货，分组不会重复计数。分组超过 20000 个返回 400 `bad_request`。
-- 建议比率（调用方算）：批次合格率 = `pass_docs ÷ (docs − undecided_docs)`，未判定单不进分母；数量合格率 = `(reg_qty + con_qty) ÷ qty`。
+- 建议比率（调用方算）：
+  - 批次合格率 = `pass_docs ÷ (docs − undecided_docs)`，未判定单不进分母。
+  - 数量合格率 = `(reg_qty + con_qty) ÷ qty`。
 - 来料检验单常整批只记合格数量，数量合格率接近 100%；批次合格率受个别不合格单影响，两者可能差很多。
 
 **权限**：功能权限 来料 `QM040101_01`、产品 `QM040301_01`（按 `kind` 选）；数据权限见 [质量统计报表](#qm-common)。
@@ -448,10 +460,14 @@ POST reports/ca_inputs
 
 - 解析不到的编码不输出。期初行（期间 YYYY00）不在 1 到 12 期里，不返回。
 - 读哪张表要有对应录入窗体的功能权限。指定的表缺权限返回 403；没带 `tables` 时只读有权限的表，其余列在 `skipped`，一张都读不了仍返回 403。
-- 费用、约当、分配项目等表是会计人员每期录入或取数的结果。`work_hours`、`product_qty` 由成本计算汇总生成，该期间还没计算时为空或不是最新，对照 `status.calculated_through`。
+- 费用、约当、分配项目等表是会计人员每期录入或取数的结果。
+- `work_hours`、`product_qty` 由成本计算汇总生成，该期间未计算时为空或不是最新，对照 `status.calculated_through`。
 - 本接口只读，不写入、不触发成本计算。
 
-**权限**：功能权限按所读的表（人工费用 `CA0303`、折旧费用 `CA0304`、制造费用 `CA0305`、工时统计与工时日报 `CA0308`、完工产品产量统计 `CA0309`、在产品约当 `CA0314`、自定义分配项目 `CA0315`），所读的每张表都要有；数据权限：存货（可空），按成本核算对象解析出的存货过滤，解析不到存货的行和只有成本中心的表（人工、制造、折旧费用）不过滤。
+**权限**：
+
+- 功能权限按所读的表，所读的每张表都要有：人工费用 `CA0303`、折旧费用 `CA0304`、制造费用 `CA0305`、工时统计与工时日报 `CA0308`、完工产品产量统计 `CA0309`、在产品约当 `CA0314`、自定义分配项目 `CA0315`。
+- 数据权限：存货（可空），按成本核算对象解析出的存货过滤。解析不到存货的行和只有成本中心的表（人工、制造、折旧费用）不过滤。
 
 ## 完工产品成本明细 {#cost_finished}
 
@@ -497,7 +513,7 @@ POST reports/cost_finished
 - 缺省只列完工数量不为 0 或完工成本四舍五入到分不为 0 的行；`include_zero=true` 列出全部成本行。
 - `totals.fin_qty` 每个期间、成本核算对象、批号计一次；产品的计量单位不同时仅供核对。
 - 合计只在第一页返回：带 `after` 的请求不返回 `totals`、`element_names`。一次最多 3 个会计期间，超过返回 400。
-- 还没做成本计算的期间没有行；成本计算的期初行不返回。
+- 未做成本计算的期间没有行；成本计算的期初行不返回。
 
 **权限**：功能权限 `CA0512_01`；数据权限：存货（成本核算对象的产品，必需），子件物料不另行过滤。
 
@@ -554,7 +570,16 @@ POST reports/cost_wip
 
 <details markdown="1"><summary>U8 实现</summary>
 
-**登录子系统**：`bom` 登录 SA；`production_daily` 登录 ST；`mo_progress`、`mo_consumption` 同生产订单的 `vouchers/load`；`mo_lines` 登录 MO；`qm_indicators`、`qm_pass_rate` 同对应 `kind` 的检验单列表（来料检验单、产品检验单）；`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` 登录 GL。
+**登录子系统**：
+
+| 报表 | 子系统 |
+| --- | --- |
+| `bom` | SA |
+| `production_daily` | ST |
+| `mo_progress`、`mo_consumption` | 同生产订单的 `vouchers/load` |
+| `mo_lines` | MO |
+| `qm_indicators`、`qm_pass_rate` | 同对应 `kind` 的检验单列表（来料检验单、产品检验单） |
+| `cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | GL |
 
 **bom**：只取主 BOM（`BomType=1`）当天有效的已审核版本；子件取当天有效的。
 
@@ -566,12 +591,46 @@ POST reports/cost_wip
 
 **mo_lines**：`date_field=create` 取 `mom_order.CreateDate`，`start` 取 `mom_morder.StartDate`；订单行主键 `MoDId`；`issued_qty` 取 `mom_moallocate.IssQty`，副产品不计。
 
-**qm_indicators / qm_pass_rate**：读检验单 `QMCHECKVOUCHER` 加 `QMCHECKVOUCHERS`；来料检验单 QM03，产品检验单 QM04，其他检验单 QM15。已审核判断是 `CVERIFIER` 非空；数据权限对象来料为供应商 `CVENCODE`、存货 `CINVCODE`。指标编码 `QMCHECKGUIDE.CCHKGUIDECODE`；检验值列 `CCHECKVALUE`；单项判定 `CTARGETQJUG`；计量单位 `CGUIDEUNIT`；结论 `CCHKCONCLUSION`；数量列 `FQUANTITY`（报检）、`FREGQUANTITY`（合格）、`FCONQUANTIY`（让步）、`FDISQUANTITY`（不合格）；日期 `DDATE`。
+**qm_indicators / qm_pass_rate**
 
-**cost_unit**：来源成本核算的单位成本表 `Caq_UnitAmo` 和成本核算对象 `Caq_CoBase`；同一产品在几个成本中心各有一行时按产品号合并。要素名称取 `Ca_AmoTypeName`。`qty` 取成本核算生产订单成本行 `CA_AmoCt` 上每张订单每期的完工数量 `iFinqua`（同一订单各行相同，取最大），按产品合计。默认截止期间取最近一个成本核算已结账的期间（`GL_mend.bflag_CA` = 1），不晚于登录月份（会计年度不是登录年度时不晚于 12 月）。
+- 读检验单 `QMCHECKVOUCHER` 加 `QMCHECKVOUCHERS`；来料检验单 QM03，产品检验单 QM04，其他检验单 QM15。
+- 已审核判断是 `CVERIFIER` 非空；数据权限对象来料为供应商 `CVENCODE`、存货 `CINVCODE`。
+- 指标编码 `QMCHECKGUIDE.CCHKGUIDECODE`；检验值列 `CCHECKVALUE`；单项判定 `CTARGETQJUG`；计量单位 `CGUIDEUNIT`；结论 `CCHKCONCLUSION`。
+- 数量列 `FQUANTITY`（报检）、`FREGQUANTITY`（合格）、`FCONQUANTIY`（让步）、`FDISQUANTITY`（不合格）；日期 `DDATE`。
 
-**ca_inputs**：表名对应 U8 表：`work_hours` `CA_TimSt`、`daily_hours` `CA_DayTiS`（日期取 `UFSYSTEM..UA_Period` 的期间起止，读不到时按自然月）、`labor` `CA_DirMA`、`overhead` `CA_ManCt`、`depreciation` `CA_DepCs`、`wip_fixed` `CA_OnPQu`、`wip_variable` `CA_OnPCE`、`distr_input` `CA_DistrInput`、`product_qty` `CA_ComPS`。`wip_fixed` 的成本核算对象是基础对象（产品 × 成本中心，没有生产订单），`cPPID` 为 -1 的行是缺省系数行。`status.calculated_through` 取 `CA_CBSys.iCalculate`，`status.closed` 取 `GL_mend.bflag_CA`。成本核算对象来自 `Caq_CoReal`（`cPPID` = `iRealCOID`；`wip_fixed` 的 `cPPID` 是基础对象，来自 `Caq_CoBase.iBaseCOID`），成本中心名称取 `CA_CostCenter`，成本项目取 `CA_CostCD` 里该年度制造费用要素（成本要素 3）的项目。
+**cost_unit**
 
-**cost_finished / cost_wip**：来源 `CA_AmoCt`、成本核算对象 `Caq_CoReal`；在产数量与工时取 `CA_EnMOP`；成本计算的期初行为 `CA_AmoCt.bQC` = 1；在产品专用材料剩余盘点表为 `CA_EnMOM`。成本项目名称取当期成本项目 `Ca_CostExpDetail_Period`，没有时取 `CA_CostCD`。`cost_finished` 的权限功能点 `CA0512_01`，`cost_wip` 为 `CA0513_01`。
+- 来源成本核算的单位成本表 `Caq_UnitAmo` 和成本核算对象 `Caq_CoBase`；同一产品在几个成本中心各有一行时按产品号合并。要素名称取 `Ca_AmoTypeName`。
+- `qty` 取成本核算生产订单成本行 `CA_AmoCt` 上每张订单每期的完工数量 `iFinqua`（同一订单各行相同，取最大），按产品合计。
+- 默认截止期间取最近一个成本核算已结账的期间（`GL_mend.bflag_CA` = 1），不晚于登录月份（会计年度不是登录年度时不晚于 12 月）。
+
+**ca_inputs**
+
+`tables` 表名对应的 U8 表：
+
+| 表名 | U8 表 |
+| --- | --- |
+| `work_hours` | `CA_TimSt` |
+| `daily_hours` | `CA_DayTiS`（日期取 `UFSYSTEM..UA_Period` 的期间起止，读不到时按自然月） |
+| `labor` | `CA_DirMA` |
+| `overhead` | `CA_ManCt` |
+| `depreciation` | `CA_DepCs` |
+| `wip_fixed` | `CA_OnPQu` |
+| `wip_variable` | `CA_OnPCE` |
+| `distr_input` | `CA_DistrInput` |
+| `product_qty` | `CA_ComPS` |
+
+- `wip_fixed` 的成本核算对象是基础对象（产品 × 成本中心，没有生产订单），`cPPID` 为 -1 的行是缺省系数行。
+- `status.calculated_through` 取 `CA_CBSys.iCalculate`，`status.closed` 取 `GL_mend.bflag_CA`。
+- 成本核算对象来自 `Caq_CoReal`（`cPPID` = `iRealCOID`；`wip_fixed` 的 `cPPID` 是基础对象，来自 `Caq_CoBase.iBaseCOID`）。
+- 成本中心名称取 `CA_CostCenter`，成本项目取 `CA_CostCD` 里该年度制造费用要素（成本要素 3）的项目。
+
+**cost_finished / cost_wip**
+
+- 来源 `CA_AmoCt`、成本核算对象 `Caq_CoReal`；在产数量与工时取 `CA_EnMOP`。
+- 成本计算的期初行为 `CA_AmoCt.bQC` = 1；在产品专用材料剩余盘点表为 `CA_EnMOM`。
+- 成本项目名称取当期成本项目 `Ca_CostExpDetail_Period`，没有时取 `CA_CostCD`。
+- 权限功能点：`cost_finished` 为 `CA0512_01`，`cost_wip` 为 `CA0513_01`。
+
 
 </details>

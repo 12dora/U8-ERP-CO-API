@@ -96,14 +96,14 @@ summary: 所有只读报表共用的登录参数、会计期间、翻页、金�
 | `options` | GL |
 | `order_execution` | 销售订单 SA，采购订单 PU |
 | `doc_trace` | 同起点单据的 `vouchers/load` |
-| `stock_ledger`、`stock_summary`、`position_stock`、`batch_stock` | ST |
+| `stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_forecast` | ST |
 | `price_list` | `kind=vendor` 为 PU，其余 SA |
 | `opening_balance` | `module=stock` 为 ST，`module=arap` 按 `side` 为 AR 或 AP，`module=gl` 为 GL |
 | `qm_indicators`、`qm_pass_rate` | 同 `kind` 对应的检验单列表（来料检验单、产品检验单） |
 | `production_daily`、`stock_age` | ST |
 | `mo_progress`、`mo_consumption` | 同生产订单的 `vouchers/load` |
 | `purchase_analysis`、`arrival_otif` | PU |
-| `open_orders`、`sales_price_history`、`customer_churn`、`dispatch_match`、`sales_otif` | SA |
+| `open_orders`、`sales_price_history`、`customer_churn`、`dispatch_match`、`sales_otif`、`sales_margin` | SA |
 | `mo_lines` | MO |
 | `receipts_payments`、`notes_due` | 按 `side`：AR 或 AP |
 | `cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | GL |

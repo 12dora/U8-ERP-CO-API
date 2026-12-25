@@ -8,7 +8,7 @@ types: transfer, transfer_request
 
 调拨申请单（`transfer_request`）是调拨前的申请和核准，审核只写审核人，不生成调拨单。已审核的申请单可用 [参照生单](#generate) 生成调拨单。
 
-调拨单不做关闭、打开；调拨申请单（`transfer_request`）支持整单关闭、打开（`vouchers/close`，`USERPCO.VoucherCO.VouchClose` / `VouchOpen`，未审核也可关闭；实测 U8 `VouchLineClose` 对调拨申请单返回「对象不支持该属性或方法」，故不支持 `line_ids`）。登录子系统为库存（`ST`）。通用规则见 [单据通用规则](../../guide/vouchers.md)；生成的出入库单见 [其他入库单与其他出库单](other-in-out.md)。
+调拨单不支持关闭、打开；调拨申请单支持整单[关闭与打开](#close)。登录子系统为库存（`ST`）。通用规则见 [单据通用规则](../../guide/vouchers.md)；生成的出入库单见 [其他入库单与其他出库单](other-in-out.md)。
 
 ## 读取 {#load}
 
@@ -116,7 +116,7 @@ type: transfer, transfer_request
 | 审批中 | `409 workflow_enabled` |
 | 调拨申请单已关闭、已被调拨单参照，或累计调拨数量不为 0 | `409 state_mismatch` |
 | 参照申请单生成的调拨单 | `409`，不能修改，删除后重新生成 |
-| 行上换存货 | 支持原位修改 `cinvcode`（组件实测；按统一校验检查存在、未停用、非劳务、非序列号、非保质期及批次规则，自动清空旧批次、日期与辅计量/换算率并重算） |
+| 行上换存货 | 可原位修改 `cinvcode`：按存在、未停用、非劳务、非序列号、非保质期及批次规则校验，清空旧批次、日期与辅计量 / 换算率并重算 |
 
 - 修改申请单时只调小申请数量，也按整行复核核准数量；修改已有行时核准数量只在送了才改。
 - 已录入序列号的调拨单不能修改（`409 state_mismatch`）。
@@ -212,7 +212,7 @@ type: transfer
 
 ## 关闭与打开 {#close}
 
-整单关闭或打开调拨申请单（`transfer_request`）。调拨单不支持关闭；调拨申请单不支持按行关闭（带 `line_ids` 返回 400，组件实测 U8 `VouchLineClose` 返回「对象不支持该属性或方法」）。
+整单关闭或打开调拨申请单（`transfer_request`）。调拨单不支持关闭；调拨申请单不支持按行关闭（带 `line_ids` 返回 400）。
 
 ```op
 POST vouchers/close
@@ -231,18 +231,20 @@ action: close, open
  "closed": true, "closed_by": "演示", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 未审核调拨申请单也可关闭（组件实测 U8 `VouchClose` 允许）；未审核单据受审批流控制时 409 `workflow_enabled`；打开时表头与各行均未关闭返回 409。
+- 未审核调拨申请单也可关闭。
+- 未审核单据受审批流控制时 409 `workflow_enabled`。
+- 打开时表头与各行均未关闭返回 409。
 - 功能权限：`ST01130104`。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 调拨单、调拨申请单走库存业务组件 `USERPCO.VoucherCO`。调拨单审核用 12 参 `Verify`；调拨申请单与形态转换单、盘点单同一组方法：`Insert` 13 参、`Update` 12 参、`Delete` / `UnVerify` 9 参，调拨申请单审核为 9 参 `Verify`，只写审核人，都在请求连接的事务里。
 - 调拨申请单（表 `ST_AppTransVouch` / `ST_AppTransVouchs`）单号按 U8 编号规则取（`sVouchType` 62，卡片 0324），空白模板取视图 `transrequestm` / `transrequestd`。核准数量 U8 审核不写；参照生成调拨单按核准数量算，核准为 0 的行不能参照。
-- 参照生单走 `USERPCO` 的 `Insert("12")`（同调拨单新增，`vt_id=89`、`csource=1`）：表头仓库、部门、业务员、收发类别取自申请单，`ctranrequestcode` 写申请单号；表体 `itrids` 是申请单行 `autoID`，存货、批号、自由项、保质期、辅计量照申请单行，件数按换算率重算。
+- 参照生单走 `USERPCO` 的 `Insert("12")`（同调拨单新增，`vt_id` 取卡片 0304 的缺省模板、未设置时 89，`csource=1`）：表头仓库、部门、业务员、收发类别取自申请单，`ctranrequestcode` 写申请单号；表体 `itrids` 是申请单行 `autoID`，存货、批号、自由项、保质期、辅计量照申请单行，件数按换算率重算。
 - 调拨申请单弃审的下游判断：调拨单行 `TransVouchs.iTRIds` 指向申请单行。
 - 可生单数量 = 核准数量 `iTvChkQuantity` − 累计调拨 `iTvSumQuantity`。
 - 提交前在同一事务里核对：新调拨单各行都带 `iTRIds`，申请单行 `iTvSumQuantity` 加了本次数量；不符回滚 `409 u8_rejected`。申请单行（`cBCloser`）关闭状态、可生单数量在事务里加锁再查一次。
-- U8 按存货超额比例 `fInExcess` 控制超额调拨，接口的口径更严：核准数量减累计调拨。
+- 接口的可生单数量按核准数量减累计调拨控制，不按存货超额比例 `fInExcess` 放宽。
 
 **序列号**
 

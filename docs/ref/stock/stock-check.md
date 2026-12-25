@@ -97,6 +97,8 @@ POST vouchers/update
 type: stock_check
 ```
 
+<!-- fields update -->
+
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "stock_check", "id": 1000123,
  "head": {"ccvmemo": "复核调整"},
@@ -108,10 +110,12 @@ type: stock_check
 ```
 
 - 只改未审核的盘点单；已审核 409 `state_mismatch`「单据已审核」。
-- 表头不能更换盘点仓库 `cwhcode`（实测 U8 `Update` 改仓库不会重算各行账面数量），变更时 409 `state_mismatch`「盘点单修改不能更换仓库，请删除后按新仓库重建」。
+- 表头不能更换盘点仓库 `cwhcode`，变更时 409 `state_mismatch`「盘点单修改不能更换仓库，请删除后按新仓库重建」。
 - 修改实盘数量 `icvcquantity` 或实盘件数后，接口按 `实盘 − 账面` 重算 `iAdInQuantity` / `iAdOutQuantity`（及件数）；新增行或已有行改批号 `ccvbatch` / 自由项 `cfree1`–`cfree10`（且请求未显式给 `icvquantity`）时，接口按 `CurrentStock` 重算该行账面数量。
 - 合并后的表体行若存在「存货 + 批号 + 自由项」重复返回 400。
-- 保存后、提交前接口通过 SQL 聚合只核对本次修改和新增的行（无行数截断）：实盘非空行核对 `iAdInQuantity - iAdOutQuantity = iCVCQuantity - iCVQuantity`（均不小于 0）；U8 客户端盘点进行中实盘为空（`iCVCQuantity IS NULL`）的行按 U8 语义保留、不误报；不符回滚并 409 `u8_rejected`。预演为 `rollback` 模式。
+- 保存后、提交前只核对本次修改和新增的行：实盘非空的行须满足 `iAdInQuantity - iAdOutQuantity = iCVCQuantity - iCVQuantity`（盘盈、盘亏数量均不小于 0）；不符回滚并返回 409 `u8_rejected`。
+- U8 客户端盘点进行中、实盘为空（`iCVCQuantity IS NULL`）的行保留原样，不参与核对。
+- 预演是 `rollback` 模式。
 
 ## 删除 {#delete}
 

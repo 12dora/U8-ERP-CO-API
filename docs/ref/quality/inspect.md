@@ -91,7 +91,14 @@ type: qm_other_inspect
 {"ok": true, "type": "qm_other_inspect", "id": 1000123, "code": "0000000123", "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-15"}}
 ```
 
-字段名不分大小写。表体行数上限随桥 `maxLines`（缺省 500），`cInvCode`、`quantity` 必填。`cDefine1`–`cDefine16` 是表头自定义项，`chDefine11`–`chDefine16` 是扩展自定义项。`dDate` 缺省取登录日期；`cInspectDepCode` 省略时取本操作员最近一张其他报检单的报检部门；`iTestStyle`（0 到 3 的整数）省略取存货档案的检验方式，档案为空取 3。
+字段名不分大小写。表体行数上限随桥 `maxLines`（缺省 500），`cInvCode`、`quantity` 必填。
+
+| 表头字段 | 规则 |
+| --- | --- |
+| `cDefine1`–`cDefine16`、`chDefine11`–`chDefine16` | 表头自定义项、扩展自定义项 |
+| `dDate` | 缺省登录日期 |
+| `cInspectDepCode` | 省略时取本操作员最近一张其他报检单的报检部门 |
+| `iTestStyle` | 0 到 3 的整数；省略取存货档案的检验方式，档案为空取 3 |
 
 - 不收来源字段（`source_line_id`、`CSOURCE*` 都是 400）。存货、仓库、部门不存在 400。
 - 存货有换算（`iGroupType` 不为 0）时，接口按存货的库存计量单位带辅计量和件数：`FNUM` = 数量 / 换算率，按账套件数小数位四舍五入。
@@ -122,7 +129,7 @@ type: qm_other_inspect
 - 只收 `head`；非空 `lines` 是 400「质量单据修改只收表头 head（检验项目放在 head.items），不收 lines」；字段名不分大小写，名单外 400「不能设置字段 x」。
 - 表体数量、仓库不开放修改。`cinspectdepcode` 不能是空串，报检部门不存在 400。
 - 已审核 409 `state_mismatch`：先用[弃审](#verify)，接口不自动弃审。已有其他检验单 409。
-- `lines` 是修改后的表体行数。修改不写修改人。通用规则见 [修改](../../guide/vouchers.md#update)。
+- 响应的 `lines` 是修改后的表体行数。修改不写修改人。通用规则见 [修改](../../guide/vouchers.md#update)。
 
 ## 删除 {#delete}
 
@@ -145,9 +152,10 @@ type: qm_incoming_inspect, qm_product_inspect, qm_other_inspect
 | --- | --- | --- |
 | 来料、产品报检单 | 任一行已检验（`FSUMCHECKQTY > 0`）或有检验单引用 | `409 state_mismatch` 已有检验单，不能删除 |
 | 其他报检单 | 已有其他检验单（`INSPECTID` 指向本单或行 `BFLAG=1`） | `409 state_mismatch` 已有其他检验单，不能删除 |
-| 已审核的报检单 | 没有弃审权限 | `409` |
+| 已审核的报检单 | 没有弃审权限 | `409 state_mismatch` 单据已审核，没有弃审权限，不能删除 |
 
-- 已审核的先由接口弃审，响应带 `unverified: true`。弃审后删除未成功（U8 拒绝、回读不符、任何异常）一律返回 `504 outcome_unknown`，不是 409：单据已由已审核变为未审核。消息末尾注明「报检单已弃审且未删除；接口无法重新审核，请在 U8 客户端处理或再次调用删除」。其他报检单可用[审核](#verify)重新审核。
+- 已审核的报检单由接口先弃审，响应带 `unverified: true`。
+- 弃审后删除未成功（U8 拒绝、回读不符、任何异常）一律返回 `504 outcome_unknown`：单据已变为未审核。消息末尾注明「报检单已弃审且未删除；接口无法重新审核，请在 U8 客户端处理或再次调用删除」。其他报检单可用[审核](#verify)重新审核。
 - 删除回退来源累计报检数：到货行 `fInspectQuantity` 回 0、`bInspect` 回 0；生产订单行 `DeclaredQty` 减本次数量。
 - 删除由 U8 自行提交。调用异常且回读不清时 `504 outcome_unknown`：先[读取](#load)核对再决定是否重发。响应另带 `code`（被删单号）。
 
@@ -177,7 +185,7 @@ action: verify, unverify
 | `qm_product_inspect` | `400 bad_request` 产品报检单只支持弃审（`action=unverify`）：审核由 U8 在保存时按选项自动完成 | 同上 |
 | `qm_other_inspect` | 用于补审新增后没有自动审核的单据（`auto_verify_error`） | 要求还没有其他检验单 |
 
-- 报检单只在保存时按质量选项自动审核（来料 `bArrInspectAutoVerify`、产品 `bProInspectAutoVerify`），U8 组件的审核对未审核的报检单无效。选项关闭的账套里，经本服务生成的报检单是未审核的，不能用来生成检验单。
+- 来料、产品报检单只在保存时按质量选项自动审核（来料 `bArrInspectAutoVerify`、产品 `bProInspectAutoVerify`），接口不能补审。选项关闭的账套里，经本服务生成的报检单是未审核的，不能用来生成检验单。
 - 来料、产品报检单弃审的拒绝：未审核 `409 state_mismatch`（来料「来料报检单未审核」、产品「单据未审核」）；已生成检验单（行累计检验数量大于 0 或有检验单关联）`409 state_mismatch`（来料「已生成检验单，不能弃审」、产品「已有检验单，不能弃审」）。
 - 来料报检单弃审不退回到货行的已报检数量（`fInspectQuantity`），删除报检单时才退回。弃审后接口不能再审核，也不能修改，只能删除或在 U8 客户端处理。
 - 其他报检单弃审时若已有其他检验单：`409 state_mismatch` 已有其他检验单，不能弃审。
@@ -228,21 +236,23 @@ type: qm_incoming_inspect, qm_product_inspect
 
 | 操作 | 来料报检单 | 产品报检单 | 其他报检单 |
 | --- | --- | --- | --- |
+| 参照生单 | `QM02010103` | `QM02020103` | — |
 | 弃审 | `QM02010107` | `QM02020107` | `QM02060107` |
 | 新增 | — | — | `QM02060103` |
 | 修改 | — | — | `QM02060103`（与新增同一 id） |
-| 删除 | — | — | `QM02060104`（删除已审核的另要弃审权限） |
+| 删除 | `QM02010104`（已审核另需 `QM02010107`） | `QM02020104`（已审核另需 `QM02020107`） | `QM02060104`（已审核另需 `QM02060107`） |
 | 审核 | — | — | `QM02060105`（保存后补审核同） |
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 来料、产品报检单的读取用 SQL；其他报检单同。质量单据读取登录子系统 `SA`，写入走 U8 质量管理组件，登录子系统 `QM`。
+- 读取用 SQL，登录子系统 `SA`；写入走 U8 质量管理组件，登录子系统 `QM`。
 - 其他报检单（QM11，VT 361）新增走 `UFQMCo.clsOtherInspectVoucherCO`（基于 VO 的接口，同不良品处理单）；检验类型写 `OTH`，制单人（报检人）是操作员姓名，单号按 U8 编号规则取（卡片 QM11），取了不退。保存由 U8 自己提交，不在桥的事务里。
 - VO 接口的 `AddVoucher` 不按质量选项 `bOtherInspectAutoVerify` 审核。选项为真时桥在保存后接着 `GetTheVoucher` + `AuditVoucher`（同 U8 客户端保存即审核），只在操作员有 `QM02060105` 时做。
 - 其他报检单保存后在新连接上按单号（U8 换了号时按调用前最大主键之后、本操作员建的唯一一张）找新单，核对制单人和表体（存货、数量）；对不上或读不到 `504 outcome_unknown`。
-- 其他报检单的审核、弃审用同一组件的 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），由 U8 自己提交；受审批流控制（`IsWfControlled=1`）或已提交审批（`iVerifyStateNew` 非 0）409 `workflow_enabled`（其他报检单的 `IsWfControlled` 恒为 0，实际不会触发）。调用后在新连接上回读审核人（`CVERIFIER`），回读失败或调用异常且状态未到 `504 outcome_unknown`。U8 本身不拦已审核的其他报检单的修改，这些闸门由桥做。
+- 其他报检单的审核、弃审用同一组件的 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），由 U8 自己提交。调用后在新连接上回读审核人 `CVERIFIER`，回读失败或调用异常且状态未到 `504 outcome_unknown`。
+- 受审批流控制（`IsWfControlled=1`）或已提交审批 409 `workflow_enabled`。U8 本身不拦已审核的其他报检单的修改，该闸门由桥做。
 - 其他报检单修改经 VO 的 `UpdateVoucher`，U8 自行提交，`dry_run` 只做校验（模式 `validate`）。调用后在新连接上回读：`ufts` 已变、请求的每个字段都读到才算成功；`ufts` 未变 `409 u8_rejected`（U8 原文）；`ufts` 已变但有不符，或 U8 报错，`504 outcome_unknown`（已修改，不要重投，先用 `idempotency/get` 或回读核对）。
-- 来料、产品报检单不能修改：U8 组件对这两类的修改接口在测试账套上无法写入。
+- 来料、产品报检单不能修改：U8 组件对这两类的修改不能写入。
 - 来料、产品报检单弃审走 `VoucherOperate(…, "unconfirm", …)`（同删除前的弃审，U8 自己提交，预演只做校验）；U8 不拒绝重复弃审，由桥在调用前核对。回读同删除。
 - 来料、产品报检单的删除走 `VoucherOperate` 的 `delete`，传入从视图读出的整张单据（空白 DOM 会被 U8 拒绝）；其他报检单 `GetTheVoucher` 载入后 `DelVoucher`，已审核的先 `UnAuditVoucher`。桥先在单据锁下查完条件，调用后在新连接上确认表头已不在。
 - 报检单生单在桥的事务里：U8 先回写来源累计数再校验，校验失败时已加上的来源累计数随事务回滚。

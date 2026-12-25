@@ -25,6 +25,7 @@ namespace U8Co
             if (inv)
             {
                 DropAttrs(bag.Doms[1], row);
+                RenewNames(bag, row, SentCode(clean, "cinvcode"));
             }
             else
             {
@@ -53,6 +54,27 @@ namespace U8Co
             if (!keepPreDate)
             {
                 clean.Remove("dPreDate");
+            }
+        }
+
+        const string InvNameSql = "select cInvName from Inventory where cInvCode=?";
+
+        // 存货名称随存货走。修改时 U8 按行上原样存 cInvName（实测：不改存成原存货的，清空存成空；新增行才由 U8 补），所以按档案写。
+        // 项目就是原存货的（项目大类「存货核算」，项目编码 = 存货编码）一并换成新存货；另指定了项目的留下。
+        static void RenewNames(EditBag bag, object row, string inv)
+        {
+            string name = Values.Text(Rows.Scalar(bag.Ctx.Conn, InvNameSql, new object[] { inv })).Trim();
+            if (name.Length == 0)
+            {
+                return;
+            }
+            string item = DomRows.Get(row, "citemcode").Trim();
+            bool follows = item.Length > 0 && string.Equals(item, DomRows.Get(row, "cinvcode").Trim(), StringComparison.OrdinalIgnoreCase);
+            DomRows.Set(bag.Doms[1], row, "cinvname", name);
+            if (follows)
+            {
+                DomRows.Set(bag.Doms[1], row, "citemcode", inv);
+                DomRows.Set(bag.Doms[1], row, "citemname", name);
             }
         }
 

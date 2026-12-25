@@ -83,13 +83,12 @@ type: other_in, other_out
 {"ok": true, "type": "other_in", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-- 字段表没有必填标记：接口只核对字段名单和行数上限（随桥 `maxLines`，缺省 500），不预先核对必填项，缺少 U8 要求的内容（如仓库、存货、数量）时由 U8 拒绝，`409 u8_rejected` 带 U8 原文。
+- 字段表没有必填标记：接口只核对字段名单和行数上限（随桥 `maxLines`，缺省 500）。缺少 U8 要求的内容（如仓库、存货、数量）时由 U8 拒绝，`409 u8_rejected` 带 U8 原文。
 - 金额、辅数量由接口计算；有计量单位组的存货还要带辅计量，缺了 U8 拒绝。见 [金额](../../guide/vouchers.md#amounts)。
 - 新增、修改用同一份字段名单；不在名单内的字段 400「不能设置字段 x」。
 - 表头、表体的写入规则见 [新增](../../guide/vouchers.md#create)。
 - 行可带序列号 `serials`（个数等于数量）：入库的序列号不能已在库，出库的序列号须在该仓库在库，否则 `409 u8_rejected`。见[序列号](../../guide/vouchers.md#serials)。
-
-- 只读账套：只读例外 `{"type": "vouchers", "op": "create", "voucher": "other_out"}`（`operators` 或 `callers`）开放其他出库单新增和预演，不连带开放审核、修改、删除，也不开放其他入库单。见[只读账套](../../guide/writes.md#read-only)。
+- 只读账套按操作编号 `vouchers/create:other_out` 开放其他出库单新增，见[只读账套](../../guide/writes.md#read-only)。
 
 ## 修改 {#update}
 
@@ -124,12 +123,14 @@ type: other_in, other_out
 | 审批中 | `409 workflow_enabled` |
 | 来源不是库存（调拨生成的单据） | `409`「调拨生成的单据不能修改」 |
 | 形态转换单、组装单、拆卸单、盘点单生成的单据 | `409`，来源不是库存 |
-| 行上换存货 | 支持原位修改 `cinvcode`（组件实测；按统一校验检查存在、未停用、非劳务、非序列号及批次/保质期规则，自动清空旧批次、日期与辅计量/换算率并重算；有货位记录的行 `409`） |
-| 已有行改 `cposition` | 支持修改、重新指定或改为空串 `""` 清空；新货位须属于本仓库且为末级（非货位仓填货位 400）；拆成多条货位记录（> 1 条）的行 `409`「该行已指定多个货位，请先取消货位（vouchers/position_clear）后再重新指定」 |
+| 行上换存货 | 可原位修改 `cinvcode`；有货位记录的行 `409` |
+| 已有行改 `cposition` | 可修改、重新指定或用空串 `""` 清空；新货位须属于本仓库且为末级（非货位仓填货位 400） |
+| 一行拆成多条货位记录 | `409`「该行已指定多个货位，请先取消货位（vouchers/position_clear）后再重新指定」 |
 
+- 换存货按存在、未停用、非劳务、非序列号及批次 / 保质期规则校验，清空旧批次、日期与辅计量 / 换算率并重算。
 - 新增行可带货位。单据有货位记录时不能换仓库。
-- 已有行改 `cposition` 后，U8 `Update` 同步更新 `InvPosition` 与 `InvPositionSum`（其他出库单改到无库存的空货位会被 U8 拒绝 409 `u8_rejected`「不允许零出库」）；接口在提交前按本单在 `InvPosition` 中拥有的行回读核对（含同一请求内 `op=add` 写入同货位的新行），不符回滚 409 `u8_rejected`。
-- 有货位记录的行（货位台账有该行或行上货位非空）不能删，只能改 `cposition`、`cbmemo` 和表体自定义项，其余 `409`（实测有货位时缩减数量会被 U8 拒绝，请先取消货位再改数量或单价）。
+- 改 `cposition` 时 U8 同步更新货位台账；其他出库单改到无库存的货位返回 409 `u8_rejected`「不允许零出库」。提交前按本单的货位记录回读核对，不符回滚并返回 409 `u8_rejected`。
+- 有货位记录的行（货位台账有该行或行上货位非空）不能删，只能改 `cposition`、`cbmemo` 和表体自定义项，其余 `409`。改数量或单价请先[取消货位](position-adjust.md#position-clear)。
 - 已录入序列号的单据不能修改（`409 state_mismatch`）。
 - 行操作、`line_id`、行数上限（缺省 500，随桥 `maxLines` 配置）见 [行操作](../../guide/vouchers.md#lines)。
 
@@ -178,7 +179,7 @@ action: verify, unverify
 - 已处于目标状态 `409 state_mismatch`。判定与回读规则见 [审核](../../guide/vouchers.md#verify)。
 - 调拨单、形态转换单、组装单、拆卸单、盘点单生成的单据不能单独弃审：`409`「该单据由形态转换单生成，不能弃审」，组装单、拆卸单、盘点单同样。
 - 仓库启用货位管理时，没有货位的单据 U8 拒绝审核，原文带回。
-- 只读账套：只读例外 `{"type": "vouchers", "op": "verify", "voucher": "other_out"}` 同时开放其他出库单的审核和弃审，不连带开放新增。见[只读账套](../../guide/writes.md#read-only)。
+- 只读账套按操作编号 `vouchers/verify#verify:other_out`、`vouchers/verify#unverify:other_out` 分别开放，见[只读账套](../../guide/writes.md#read-only)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

@@ -145,7 +145,7 @@ namespace U8Co
                     {
                         throw;
                     }
-                    throw new BridgeException(ex.Status, ex.Code, "发票（id " + id.ToString(CultureInfo.InvariantCulture) + "）：" + ex.Message);
+                    throw new BridgeException(ex.Status, ex.Code, "单据（id " + id.ToString(CultureInfo.InvariantCulture) + "）：" + ex.Message);
                 }
             }
             return docs;
@@ -159,17 +159,18 @@ namespace U8Co
             {
                 throw ArapVoucherRedoView.Stale(work.Hash);
             }
+            ArapVoucherRedoCheck.NotCash(work);
             work.Plan = Plan(conn, work);
             work.After = ArapVoucherRedoRows.FromPlan(work.Plan);
             string broken = ArapVoucherRedoCheck.Invariant(conn, work);
             if (broken != null)
             {
-                throw ArapVoucherDoc.Refuse("按发票重拼的凭证" + broken + "，不能重做，请在 U8 客户端修改");
+                throw ArapVoucherDoc.Refuse("按单据重拼的凭证" + broken + "，不能重做，请在 U8 客户端修改");
             }
             string lost = ArapVoucherRedoNorm.Reproduces(work.Plan, work.After);
             if (lost != null)
             {
-                throw ArapVoucherDoc.Refuse("按发票重拼的凭证导入后无法按发票补回来源列（" + lost + "），不能重做，请在 U8 客户端修改");
+                throw ArapVoucherDoc.Refuse("按单据重拼的凭证导入后无法补回来源列（" + lost + "），不能重做，请在 U8 客户端修改");
             }
             work.HandEdited = ArapVoucherRedoRows.Marked(work.Before, work.Ask.PzId, work.Ask.Flag);
             work.AfterHash = ArapVoucherRedoRows.Hash(work.After, work.Digits);
@@ -187,7 +188,7 @@ namespace U8Co
 
         // 按发票拼分录：收入科目 = 调用方给的 + 没给的沿用现在的（认不出的进 reset_lines）；摘要没给时每张发票沿用自己现在的；
         // 按行摘要 = 调用方给的 + 没给的行沿用认得出的（不论给没给 line_digests，ArapVoucherRedoKeep.LineDigests；沿用不了、退回整张摘要的
-        // 行进 reset_digest_lines）；没给 opposite_accounts 时对方分录的列示方向沿用现在的（ArapVoucherOpposite.Keep）。每张发票现在的整张摘要按 ArapVoucherRedoKeep.Wholes 认。没给 digest 时往来、销项税分录保留现在的摘要
+        // 行进 reset_digest_lines）；没给 opposite_accounts 时对方分录的列示方向沿用现在的（ArapVoucherOpposite.Keep）。每张发票现在的整张摘要按 ArapVoucherRedoKeep.Wholes 认（读前像时已认好）。没给 digest 时往来、销项税分录保留现在的摘要
         // （ArapVoucherRedoKeep.KeepRowDigests），给了时按规则取。
         // 类别、日期沿用原凭证（ask 里已带），凭证键、外部业务号、附单据数沿用原凭证。
         static VoucherPlan Plan(object conn, RedoWork work)
@@ -206,11 +207,9 @@ namespace U8Co
             {
                 ask.Income = ArapVoucherRedoKeep.Overrides(work.Ask.Income, work.Current, work.Pooled, work.Lines, work.Reset);
             }
-            Dictionary<int, string> recognized = ArapVoucherRedoKeep.CurrentDigests(work);
-            List<string> wholes = ArapVoucherRedoKeep.Wholes(work, recognized);
-            List<string> digests = work.Ask.Digest.Length > 0 ? null : wholes;
+            List<string> digests = work.Ask.Digest.Length > 0 ? null : work.Wholes;
             ask.Opposite = work.Ask.Opposite ?? ArapVoucherOpposite.Keep(work.Before, work.Ask.Kind);
-            ask.LineDigests = ArapVoucherRedoKeep.LineDigests(work.Ask.LineDigests, work, recognized, wholes);
+            ask.LineDigests = ArapVoucherRedoKeep.LineDigests(work.Ask.LineDigests, work, work.Recognized, work.Wholes);
             for (int i = 0; i < work.Docs.Count; i++)
             {
                 work.Docs[i].Ask = digests == null ? ask : ask.WithDigest(digests[i]);

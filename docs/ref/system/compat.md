@@ -11,7 +11,7 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 
 | 路由 | 登录 | 权限 | 作用 |
 | --- | --- | --- | --- |
-| `compat/status` | 不登录 | 读 | 最近一次自检的结果，不跑探测 |
+| `compat/status` | 不登录 | 读 | 返回最近一次自检结果，不触发探测 |
 | `compat/check` | 登录一次 | 读；操作员须是该账套的账套主管，否则 403 `no_permission` | 立即做一次自检，含这次登录的账套库的结构探测 |
 
 ## 响应 {#response}
@@ -20,14 +20,31 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 
 | 字段 | 说明 |
 | --- | --- |
-| `summary` | `pending`（服务器侧探测还没跑完）、`unknown`（探测失败）、`drift`（任一范围或账套库与基线不同，或 COM 签名自检不通过）、`no_baseline`（还没有基线）、`ok`。按这个顺序取第一个成立的 |
-| `checked_at` | 最近一次服务器侧探测完成的时间（UTC）；还没有为 `null` |
-| `baseline` | `{"accepted_at","note"}`；还没有基线为 `null` |
-| `sections` | 服务器侧五个范围，每项 `name`、`status`、`items`（当前条数）、`changes`（与基线不同的条数）、`error`（探测失败的原因，没有为 `null`）：`signatures`（COM 签名自检，没有基线也会判 `drift`）、`components`（桥用到的 COM 组件所在文件的版本、大小、修改时间、SHA-256）、`assemblies`（桥加载的 .NET 程序集和原生 DLL，同样的指纹）、`eai`（桥读取的 EAI 报文文件）、`patches`（Windows 已装程序里的用友产品及版本，范围由桥配置 `compatPatchVendors` 决定） |
+| `summary` | `pending`（服务器侧探测尚未完成）、`unknown`（探测失败）、`drift`（任一范围或账套库与基线不同，或 COM 签名自检不通过）、`no_baseline`（还没有基线）、`ok`。按这个顺序取第一个成立的 |
+| `checked_at` | 最近一次服务器侧探测完成的时间（UTC）；尚无时为 `null` |
+| `baseline` | `{"accepted_at","note"}`；没有基线时为 `null` |
+| `sections` | 服务器侧五个范围，见下 |
 | `databases` | 已探测过的账套库，每项 `key`（`UFDATA_<账套>_<年度>`、`UFSystem`）、`acc`、`year`、`checked_at`、`status`、`objects`（探测到的表、视图、存储过程、函数个数）、`changes`、`error` |
-| `changes` | 差异明细，按范围、键排序，最多 200 条：`scope`（范围名，账套库为 `db:<库名>`）、`key`、`change`（`added`、`removed`、`changed`）、`before`、`after`。`changes_truncated` 为 `true` 表示桥还有更多（服务器范围的标志，沿用桥的值，与调用方看得到几条无关；收窄后看到的条数可以少于 200，也可能没有被截掉的） |
-| `inventory` | 只在 `detail: true` 时给：`{范围: {键: 当前值}}`；探测失败（如库登录没有 VIEW DEFINITION 权限）或还没跑的范围值为 `null` |
-| `inventory_truncated` | 只在 `detail: true` 且桥因响应超过 8 MiB（UTF-8）省略了清单时给，值为 `true`：先省略所有账套库的清单，这时 `inventory` 只含服务器范围的各段；仍超时服务器范围的清单也省略，`inventory` 为 `{}`。省略清单后仍超（其余字段本身过大）时回 500 `internal`，不返回超限的响应体 |
+| `changes` | 差异明细，见下 |
+| `inventory` | 只在 `detail: true` 时给：`{范围: {键: 当前值}}`；探测失败（如库登录没有 VIEW DEFINITION 权限）或未执行的范围值为 `null` |
+| `inventory_truncated` | 只在 `detail: true` 且响应超过 8 MiB、省略了清单时给，值为 `true`，见下 |
+
+`sections` 每项含 `name`、`status`、`items`（当前条数）、`changes`（与基线不同的条数）、`error`（探测失败的原因，没有为 `null`）。五个范围：
+
+| `name` | 内容 |
+| --- | --- |
+| `signatures` | COM 签名自检，没有基线也会判 `drift` |
+| `components` | 桥用到的 COM 组件所在文件的版本、大小、修改时间、SHA-256 |
+| `assemblies` | 桥加载的 .NET 程序集和原生 DLL，同样的指纹 |
+| `eai` | 桥读取的 EAI 报文文件 |
+| `patches` | Windows 已装程序里的用友产品及版本，范围由桥配置 `compatPatchVendors` 决定 |
+
+`changes`：
+
+- 按范围、键排序，最多 200 条：`scope`（范围名，账套库为 `db:<库名>`）、`key`、`change`（`added`、`removed`、`changed`）、`before`、`after`。
+- `changes_truncated` 为 `true` 表示桥还有更多。它是桥的服务器范围标志，与调用方看得到几条无关（收窄后看到的条数可以少于 200）。
+
+清单超限：响应超过 8 MiB（UTF-8）时先省略所有账套库的清单；仍超时服务器范围的清单也省略，`inventory` 为 `{}`；省略清单后仍超限返回 500 `internal`。
 
 范围和账套库的 `status`：
 
@@ -36,7 +53,7 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 | `ok` | 与基线一致 |
 | `drift` | 有差异 |
 | `new` | 基线里没有这个范围或账套库，不算差异，也不使 `summary` 变 `drift` |
-| `unknown` | 探测失败或还没跑 |
+| `unknown` | 探测失败或尚未执行 |
 
 基线里有而现在没有的条目是 `removed`。响应不含连接串和口令。
 
@@ -79,7 +96,7 @@ POST compat/status
 - 同 `meta`：要签名，**不带** `acc`、`year`、`operator`、`password`（带了 400）。请求体是 `{}` 或 `{"detail": true}`（必须是 JSON 布尔）。
 - 不登录 U8，不占许可点数。任何有读权限的调用方都能调，信任项的 `operators` 限制不适用。
 - API 配了按账套分流的桥（`U8CO_BRIDGE_ROUTES_FILE`）时只查缺省桥，分流桥各自的摘要看 [`/v1/co/health` 的 `routes`](health.md#health-fields)。
-- 服务器侧探测在桥启动时和每隔 `compatIntervalMinutes` 分钟各跑一次；账套库结构在每个账套库当天第一次业务登录时顺带探测。
+- 服务器侧探测在桥启动时和每隔 `compatIntervalMinutes` 分钟各跑一次；账套库结构在每个账套库当日第一次业务登录时一并探测。
 - 桥不可达 503 `unavailable`（传输中断也按它处理，只读可直接重试）；桥版本没有这条路由时 404。
 
 ## 检查 {#check}
@@ -114,7 +131,7 @@ POST compat/check
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 结构探测只读系统目录：桥引用的对象的列（类型、长度、可空）、存储过程和函数的参数与定义指纹。每个账套库每天在第一次业务登录时顺带探测一次，`compat/check` 立即探测。探测失败的常见原因是库登录没有 VIEW DEFINITION 权限。
+- 结构探测只读系统目录：桥引用的对象的列（类型、长度、可空）、存储过程和函数的参数与定义指纹。每个账套库每天在第一次业务登录时探测一次，`compat/check` 立即探测。探测失败的常见原因是库登录没有 VIEW DEFINITION 权限。
 - `eai` 范围读取的 EAI 报文文件在 U8 安装目录的 `EAI\XML\RsXml`。
 - `signatures` 范围是 COM 签名自检（`--check-signatures`），没有基线也会判 `drift`。
 

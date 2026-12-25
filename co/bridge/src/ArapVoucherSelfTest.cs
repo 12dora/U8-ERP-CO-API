@@ -186,13 +186,13 @@ namespace U8Co
             ExpectDropRefuse("avd pur receipt", "purchase_invoice", new List<Dictionary<string, object>> { SrcRow("AP", "49", "P1", "0", "1") }, 409);
         }
 
-        // 重做复用共享来源核对：零行留待 IdsFromSources 报「没有发票引用该凭证」，表头缺失留待凭证闸门后再报 404。
+        // 重做复用共享来源核对：零行留待 IdsFromSources 报「没有单据引用该凭证」，表头缺失留待凭证闸门后再报 404。
         static void CheckRedoSourceCompat()
         {
             List<InvoiceSource> empty = ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice", new List<Dictionary<string, object>>(), true);
             Expect("avd redo empty deferred", empty.Count == 0);
             string emptyMsg = CatchIds(empty, 409);
-            Expect("avd redo empty msg", emptyMsg != null && emptyMsg.Contains("没有发票引用该凭证"));
+            Expect("avd redo empty msg", emptyMsg != null && emptyMsg.Contains("没有单据引用该凭证"));
             List<InvoiceSource> missing = ArapVoucherRedoCheck.CheckInvoiceRows("sale_invoice",
                 new List<Dictionary<string, object>> { SrcRow("AR", "26", "INV1", "0", "1") }, true);
             Expect("avd redo missing deferred", missing.Count == 1 && missing[0].Id == 0);

@@ -33,6 +33,10 @@ namespace U8Co
         public List<int> ResetDigests = new List<int>();
         // 各发票的整张摘要是不是最后才按第一条往来分录猜的（ArapVoucherRedoKeep.Wholes）：猜的时认出的按行摘要全部保留。
         public List<bool> WholeGuessed = new List<bool>();
+        // 现在认得出的按行摘要、拼分录沿用的整张摘要，以及响应里各单据现在的整张摘要（判断不出为 null）。读前像时算一次（ArapVoucherRedoView.Current）。
+        public Dictionary<int, string> Recognized = new Dictionary<int, string>();
+        public List<string> Wholes = new List<string>();
+        public List<string> BillDigests = new List<string>();
         // 后像的行摘要：预演是拼出的分录，正式重做是回读的分录，repair 同前像。
         public string AfterHash = "";
         // 账套数量小数位（iStrsQuanDecDgt），比较数量的容差用。
@@ -70,6 +74,10 @@ namespace U8Co
             + "convert(varchar(40), convert(decimal(28,2), sum(isnull(iNatTax,0)))) as t from Ap_Vouchs "
             + "where cLink=(select h.cLink from Ap_Vouch h where h.Auto_ID=?)";
 
+        // 单据在凭证上的第一条分录号：来源单据的先后只按它排（跨月检查 DocMonthDates 同用）；零额、抵消为 0 的行没有分录
+        // （ino_id 为 0），不参与。
+        internal const string FirstEntry = "min(case when d.ino_id>0 then d.ino_id else 32767 end)";
+
         // 一次查询核对凭证只由指定发票类型（sale_invoice / purchase_invoice）的本方原始行生成并带出每张发票主键与单号
         // （同时核对另一张往来明细表无行）。取消制单（ArapVoucherDrop）与凭证重做（SaleOnly / InvoiceIds）共用。
         internal static string InvoiceRowsSql(string kind)
@@ -84,7 +92,7 @@ namespace U8Co
             return "select N'own' as src, isnull(d.cFlag,N'') as f, isnull(d.cProcStyle,N'') as ps, "
                 + "isnull(d.cVouchType,N'') as t, isnull(d.cVouchID,N'') as c, "
                 + "convert(varchar(20), isnull(h." + idCol + ",0)) as id, "
-                + "convert(varchar(12), min(isnull(d.ino_id,0))) as e "
+                + "convert(varchar(12), " + FirstEntry + ") as e "
                 + "from " + own + " d left join " + head + " h on h." + codeCol + "=d.cVouchID and h." + typeCol + "=d.cVouchType "
                 + "where d.cPZid=? group by isnull(d.cFlag,N''), isnull(d.cProcStyle,N''), isnull(d.cVouchType,N''), "
                 + "isnull(d.cVouchID,N''), isnull(h." + idCol + ",0) "
@@ -124,7 +132,7 @@ namespace U8Co
             return "select N'own' as src, isnull(d.cFlag,N'') as f, isnull(d.cProcStyle,N'') as ps, "
                 + "isnull(d.cVouchType,N'') as t, isnull(d.cVouchID,N'') as c, "
                 + "convert(varchar(20), isnull(h." + idCol + ",0)) as id, "
-                + "convert(varchar(12), min(isnull(d.ino_id,0))) as e "
+                + "convert(varchar(12), " + FirstEntry + ") as e "
                 + "from " + own + " d left join " + head + " h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag "
                 + "where d.cPZid=? group by isnull(d.cFlag,N''), isnull(d.cProcStyle,N''), isnull(d.cVouchType,N''), "
                 + "isnull(d.cVouchID,N''), isnull(h." + idCol + ",0) "
@@ -150,15 +158,15 @@ namespace U8Co
                     InvoiceSource src = sources[i];
                     if (src.Id <= 0)
                     {
-                        throw new BridgeException(404, "not_found", "凭证引用的销售发票 " + src.Code + " 不存在");
+                        throw new BridgeException(404, "not_found", "凭证引用的单据 " + src.Code + " 不存在");
                     }
                     ids.Add(src.Id);
                 }
             }
             if (ids.Count == 0 || ids.Count > ArapVoucherReq.MergeMax)
             {
-                throw ArapVoucherDoc.Refuse(ids.Count == 0 ? "没有发票引用该凭证，不能按单据重做"
-                    : "凭证引用的发票超过 " + ArapVoucherReq.MergeMax.ToString(CultureInfo.InvariantCulture) + " 张，请在 U8 客户端修改");
+                throw ArapVoucherDoc.Refuse(ids.Count == 0 ? "没有单据引用该凭证，不能重做"
+                    : "凭证引用的单据超过 " + ArapVoucherReq.MergeMax.ToString(CultureInfo.InvariantCulture) + " 张，请在 U8 客户端修改");
             }
             return ids;
         }
@@ -328,6 +336,15 @@ namespace U8Co
                 + "，请在 U8 客户端修改";
         }
 
+        // 收付款单、退款单的凭证有现金 / 银行科目分录时不重做：结算行没有分录号，现金流量项目也不在分录里，重拼后无法核对是否与原凭证一致。
+        internal static void NotCash(RedoWork work)
+        {
+            if (ArapVoucherDoc.IsReceipt(work.Kind) && work.Before.Exists(delegate(RedoRow row) { return row.Cash; }))
+            {
+                throw ArapVoucherDoc.Refuse("现金或银行结算的收付款单、退款单不支持原号重做，请取消制单后重新制单");
+            }
+        }
+
         // 不变量，不符返回原因（发票合计从库里读，其余见 Check）。
         public static string Invariant(object conn, RedoWork work)
         {
@@ -367,9 +384,9 @@ namespace U8Co
             List<int> beforeBills = ArapVoucherRedoNorm.Partition(before, totals);
             if (beforeBills == null)
             {
-                return "原凭证分录与发票往来金额对不上";
+                return "原凭证分录与单据往来金额对不上";
             }
-            string beforeBad = ArapVoucherRedoNorm.Receivables(before, beforeBills, plan.Docs, false);
+            string beforeBad = ArapVoucherRedoNorm.Receivables(before, beforeBills, plan.Docs);
             if (beforeBad != null)
             {
                 return "原凭证往来分录不符（" + beforeBad + "）";
@@ -377,13 +394,9 @@ namespace U8Co
             List<int> afterBills = ArapVoucherRedoNorm.Partition(after, totals);
             if (afterBills == null)
             {
-                return "分录按发票往来金额切分不开";
+                return "分录按单据往来金额切分不开";
             }
-            List<RedoRow> tagged = plan.Controls.Count > 0
-                ? ArapVoucherRedoNorm.WithControlMap(after, plan.Controls)
-                : ArapVoucherRedoNorm.WithControl(after, new List<int>(plan.Controls.Keys),
-                    plan.Doc != null && !string.IsNullOrEmpty(plan.Doc.Flag) ? plan.Doc.Flag : "AR");
-            string afterBad = ArapVoucherRedoNorm.Receivables(tagged, afterBills, plan.Docs, true);
+            string afterBad = ArapVoucherRedoNorm.Receivables(ArapVoucherRedoNorm.WithControlMap(after, plan.Controls), afterBills, plan.Docs);
             return afterBad == null ? null : "往来分录不符（" + afterBad + "）";
         }
 
@@ -471,12 +484,12 @@ namespace U8Co
         {
             if (got[0] != want[0])
             {
-                return "发票 " + doc.Code + " 的收入合计 " + ArapVoucherRedoRows.Money(got[0]) + " 与发票本币无税金额 "
+                return "单据 " + doc.Code + (doc.Flag == "AP" ? " 的采购合计 " : " 的收入合计 ") + ArapVoucherRedoRows.Money(got[0]) + " 与表体本币无税金额 "
                     + ArapVoucherRedoRows.Money(want[0]) + " 不符";
             }
             if (got[1] != want[1])
             {
-                return "发票 " + doc.Code + " 的税额合计 " + ArapVoucherRedoRows.Money(got[1]) + " 与发票本币税额 "
+                return "单据 " + doc.Code + " 的税额合计 " + ArapVoucherRedoRows.Money(got[1]) + " 与表体本币税额 "
                     + ArapVoucherRedoRows.Money(want[1]) + " 不符";
             }
             return null;

@@ -116,7 +116,12 @@ POST vouchers/update
 type: ar_bill, ap_bill
 ```
 
-可写字段与新增字段相同（含表头 `cDwCode`、`cexch_name`、`iExchRate` 与表体行 `cexch_name`、`iExchRate`；改表头 `cDwCode` 时接口同步全部未删除表体行的 `cDwCode` 并在提交前回读核对，改表头币种或汇率时重算保留行）。以应收单为例：
+可写字段与新增字段相同，含表头和表体行的 `cexch_name`、`iExchRate` 以及表头 `cDwCode`。
+
+- 改表头 `cDwCode` 时，接口同步全部未删除表体行的 `cDwCode`，提交前回读核对。
+- 改表头币种或汇率时，重算保留行。
+
+以应收单为例：
 
 <!-- fields update ar_bill -->
 

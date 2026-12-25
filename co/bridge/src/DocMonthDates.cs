@@ -23,37 +23,37 @@ namespace U8Co
         internal const string RedoSql = "select convert(varchar(20), s.SBVID) as i, convert(varchar(10), s.dDate, 23) as d"
             + " from Ar_Detail d join SaleBillVouch s on " + RedoJoin
             + " where " + RedoWhere + " and d.cVouchType in (N'26',N'27')"
-            + " group by s.SBVID, s.dDate order by min(isnull(d.ino_id,0)), s.SBVID";
+            + " group by s.SBVID, s.dDate order by " + ArapVoucherRedoCheck.FirstEntry + ", s.SBVID";
         internal const string PurWhere = "d.cPZid=? and d.cFlag=N'AP' and d.cProcStyle=d.cVouchType";
         internal const string PurJoin = "p.cPBVCode=d.cVouchID and p.cPBVBillType=d.cVouchType";
         internal const string PurSql = "select convert(varchar(20), p.PBVID) as i, convert(varchar(10), p.dPBVDate, 23) as d"
             + " from Ap_Detail d join PurBillVouch p on " + PurJoin
             + " where " + PurWhere + " and d.cVouchType in (N'01',N'02')"
-            + " group by p.PBVID, p.dPBVDate order by min(isnull(d.ino_id,0)), p.PBVID";
+            + " group by p.PBVID, p.dPBVDate order by " + ArapVoucherRedoCheck.FirstEntry + ", p.PBVID";
         internal const string ArBillSql = "select convert(varchar(20), h.Auto_ID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ar_Detail d join Ap_Vouch h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + RedoWhere + " and d.cVouchType=N'R0'"
-            + " group by h.Auto_ID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.Auto_ID";
+            + " group by h.Auto_ID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.Auto_ID";
         internal const string ApBillSql = "select convert(varchar(20), h.Auto_ID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ap_Detail d join Ap_Vouch h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + PurWhere + " and d.cVouchType=N'P0'"
-            + " group by h.Auto_ID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.Auto_ID";
+            + " group by h.Auto_ID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.Auto_ID";
         internal const string ArReceiptSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ar_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + RedoWhere + " and d.cVouchType=N'48'"
-            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+            + " group by h.iID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.iID";
         internal const string ArRefundSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ar_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + RedoWhere + " and d.cVouchType=N'49'"
-            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+            + " group by h.iID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.iID";
         internal const string ApPaymentSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ap_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + PurWhere + " and d.cVouchType=N'49'"
-            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+            + " group by h.iID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.iID";
         internal const string ApRefundSql = "select convert(varchar(20), h.iID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ap_Detail d join Ap_CloseBill h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"
             + " where " + PurWhere + " and d.cVouchType=N'48'"
-            + " group by h.iID, h.dVouchDate order by min(isnull(d.ino_id,0)), h.iID";
+            + " group by h.iID, h.dVouchDate order by " + ArapVoucherRedoCheck.FirstEntry + ", h.iID";
 
         // {表头表, 日期列, 主键列}；不在名单或列表元数据缺列时为 null。
         public static string[] Meta(string type)

@@ -11,7 +11,9 @@ summary: 收款单、付款单对发票和应收应付单手工核销、取消�
 | [`arap/writeoff/cancel`](#cancel) | 按核销号整批取消一次核销 |
 | [`arap/writeoff/auto`](#auto) | 对一个往来单位按规则配对，一次核掉多行 |
 
-发票可以整张核销，也可以按行核销（`line_id`，一行即 U8 核销界面里的一个发货单行）。整张核销的金额由 U8 按表体行先后（行主键升序）冲有余额的行；按行核销的金额落在所给的行，只在应收（应付）选项「核销方式」为按行核销的账套上可用，可先用 [`reports/options`](../reports/system.md#options) 的 `writeoff_by_line` 查。
+发票可以整张核销，也可以按行核销（`line_id`，一行即 U8 核销界面里的一个发货单行）。
+
+整张核销的金额由 U8 按表体行先后（行主键升序）冲有余额的行；按行核销的金额落在所给的行，只在应收（应付）选项「核销方式」为按行核销的账套上可用，可先用 [`reports/options`](../reports/system.md#options) 的 `writeoff_by_line` 查。
 
 核销得到的处理号（`cancel_no`）形如 `HXAR…` / `HXAP…`，可用 [`reports/arap_writeoffs`](../reports/arap.md) 查询，制单见 [制单](voucher.md)。
 
@@ -46,9 +48,11 @@ POST arap/writeoff
 | `receipt.type` | `ar_receipt`（收款单）、`ar_refund`（客户退款单）、`ap_payment`（付款单）或 `ap_refund`（供应商退款单）。退款单用于核销红字发票或红字应收应付单，`items[].amount` 仍填正数 |
 | `receipt.id` | 收付款单主键（`iID`） |
 | `receipt.line_id` | 收付款单表体行主键（`ID`）。只有一行有未核销余额时可省略，否则 400「请指定 receipt.line_id」 |
-| `items` | 1 到 50 项。应收侧（`ar_receipt` / `ar_refund`）只能核销 `sale_invoice`、`ar_bill`，应付侧（`ap_payment` / `ap_refund`）只能核销 `purchase_invoice`、`ap_bill`，否则 400；同一单据行（或同一张单据的整张项）不能重复；同一张发票不能既有整张项又有按行项（400） |
+| `items` | 1 到 50 项。应收侧（`ar_receipt` / `ar_refund`）只能核销 `sale_invoice`、`ar_bill`，应付侧（`ap_payment` / `ap_refund`）只能核销 `purchase_invoice`、`ap_bill`，否则 400 |
+| `items` 不能重复 | 同一单据行（或同一张单据的整张项）不能重复；同一张发票不能既有整张项又有按行项（400） |
 | `items[].id` | 销售发票 `SBVID`、采购发票 `PBVID`、应收单 / 应付单 `Auto_ID` |
-| `items[].line_id` | 可选。发票表体行主键（销售发票 `AutoID`、采购发票 `ID`，即往来明细的 `iBVid`），须属于该发票（否则 400「明细行不存在」），金额落在该行、不超过该行未核销余额。同一张发票可以给多行，各一项。省略即按整张核销。应收单、应付单按整单核销，带了 400 |
+| `items[].line_id` | 可选，发票表体行主键（销售发票 `AutoID`、采购发票 `ID`，即往来明细的 `iBVid`）；省略即按整张核销。应收单、应付单按整单核销，带了 400 |
+| 按行项的条件 | 行须属于该发票（否则 400「明细行不存在」），金额不超过该行未核销余额；同一张发票可给多行，各一项 |
 | `items[].amount` | 本次核销金额（原币），大于 0、不超过 1000000000000、最多两位小数 |
 | `date` | 公共字段，登录日期即核销日期（缺省今天） |
 
@@ -83,7 +87,7 @@ POST arap/writeoff
 
 **预收 / 预付行**（`bPrePay=1`，即新增时 `iType=1` 的行）同样可以核销。
 
-**前置检查**（以 `AR` / `AP` 登录时 U8 的核销不查日期、期间和锁，这些由接口在事务里带锁读单据后检查）：
+**前置检查**（接口在事务里带锁读单据后检查）：
 
 | 检查 | 失败时 |
 | --- | --- |
@@ -134,11 +138,12 @@ flag: AR, AP
 | 项 | 说明 |
 | --- | --- |
 | 请求 | `flag` 是登录子系统。`cancel_no` 是 `arap/writeoff` 返回的核销号，或 U8 里核销的 `cCancelNo`：`HXAR` / `HXAP` 后接 1 到 20 位数字，前缀要与 `flag` 一致，否则 400。 |
-| 响应 | 支持单张收付款单 / 退款单对发票、应收应付单的 `9P` 核销批次（同币种同汇率、同一会计期间、不含合同、非收付款单对冲）。`amount` 是加回的金额，`remaining` 是取消后的未核销余额。取消始终删除该批次 `9P` 行（实测 `bAR2Cancel` / `bAP2Cancel` 为发票回写效率开关，不是保留线索）。 |
+| 支持的批次 | 单张收付款单 / 退款单对发票、应收应付单的 `9P` 核销批次（同币种同汇率、同一会计期间、不含合同、非收付款单对冲） |
+| 响应 | `amount` 是加回的金额，`remaining` 是取消后的未核销余额。该批次的 `9P` 行删除，不保留 |
 | 外币 | 外币核销同样能取消：原币、本币分开按核销行加回，与单据自己的汇率无关。 |
 | 权限 | 「其他处理 → 取消操作」应收 `AR0807`、应付 `AP0807`；数据权限同核销。 |
 | 幂等 | 支持 [幂等键](../../guide/writes.md#idempotency)；收到 504 先用 `idempotency/get` 查，或用 `reports/arap_detail`（带 `include_writeoff`）查该核销号是否还在。 |
-| 只读账套 | 默认 403；配置只读例外 `op=writeoff_cancel`（`voucher` 为 `ar_receipt`）后可开放，只限应收侧（`flag` 为 `AR`），付款核销的取消不能开放，见 [只读例外](#read-only)。 |
+| 只读账套 | 默认 403；只读例外只能开放应收侧（`flag=AR`），见 [只读例外](#read-only) |
 
 **取消条件**（接口在事务里带锁读出该核销号的往来明细后检查）：
 
@@ -200,10 +205,17 @@ flag: AR, AP
 | 项 | 说明 |
 | --- | --- |
 | 收付款单一侧 | 该往来单位下已审核、币种汇率有效（本位币汇率 1，外币汇率大于 0）、不受审批流控制、单据日期不晚于 `date_to`、行余额大于 0 的收付款单 / 退款单行，按单据日期、`iID`、行 `ID` 排序。预收 / 预付行只在 `include_prepay: true` 时参加。 |
-| 单据一侧 | 该往来单位下整张有未核销余额的单据（蓝字收付款单配正余额单据，退款单配负余额红字单据），类型为销售发票 `26` / `27`、应收单 `R0`（应付：采购发票 `01` / `02`、应付单 `P0`），已审核、币种汇率有效、不受审批流控制、采购发票没有网络锁、单据日期不晚于 `date_to`，按单据日期、单号排序。配对按整张余额分配。 |
-| 先进先出与规则位 | 仅在同币种、同方向（蓝字 / 退款红字）且满足账套 `iHxRule` 位掩码（AR 1–63：1 部门、2 业务员、4 合同、8 订单、16 项目、32 发货单，6 个单比特已实测、组合掩码由单比特探针推断；AP 1–31：1 部门、2 业务员、4 合同、8 订单、16 项目，单比特与组合掩码 31 均已实测，AP 不含 bit 32 发货单）的候选之间按先进先出配对；多行单据在启用规则位上各行值不一致、或收付款单往来明细余额落在表头往来单位以外其他单位名下（如并账后）时，手工核销 409 拒绝，自动核销跳过该候选并在响应 `skipped` 中报告（不中止其余候选）。手工核销在 `iHxRule != 0` 时同样按该掩码键校验并在不符时 409 拒绝。单据汇率不比，按收付款单汇率核销，汇兑差额留给期末汇兑损益。 |
+| 单据一侧 | 该往来单位下整张有未核销余额的单据：蓝字收付款单配正余额单据，退款单配负余额红字单据 |
+| 单据条件 | 销售发票 `26` / `27`、应收单 `R0`（应付：采购发票 `01` / `02`、应付单 `P0`）；已审核、币种汇率有效、不受审批流控制、采购发票没有网络锁、单据日期不晚于 `date_to` |
+| 单据顺序 | 按单据日期、单号排序；按整张余额分配 |
+| 先进先出 | 在同币种、同方向（蓝字 / 退款红字）且满足账套 `iHxRule` 条件的候选之间按先进先出配对 |
+| `iHxRule` 位 | 1 部门、2 业务员、4 合同、8 订单、16 项目、32 发货单（仅应收）。应收 1 到 63，应付 1 到 31；应收的组合掩码未在 U8 V18.0 上逐一验证 |
+| 不符合规则 | 多行单据在启用的规则位上各行值不一致，或收付款单往来明细余额在表头以外的往来单位名下（如并账后）：手工核销 409，自动核销跳过该候选、列在响应 `skipped` 中 |
+| 手工核销 | `iHxRule != 0` 时按同样的条件校验，不符 409 |
+| 汇率 | 单据汇率不参与配对，按收付款单汇率核销，汇兑差额留给期末汇兑损益 |
 | 数量上限 | 一次最多 20 行收付款单、200 行单据，超出 409，请用 `receipt`、`targets` 或 `date_to` 缩小范围。 |
-| 未知规则位 | 应收账套 `iHxRule` 含超出 `1..63` 的未知条件、应付账套 `iHxRule` 含超出 `1..31`（含 bit 32 及更高位，返回「应付账套核销规则 iHxRule=… 含 U8 应付不支持的条件」）的未支持条件时 409。应付选项 `bAPAutoCancelWithHxRule`（应付付款申请单自动核销未按核销规则核销）仅针对付款申请单自动核销，桥不走该流程且自动核销始终按 `iHxRule` 校验并经 `cLsCancel.Save` 写入，不因此选项拒绝。 |
+| 未知规则位 | 应收 `iHxRule` 超出 1 到 63、应付超出 1 到 31（含 32 及更高位）时 409 |
+| 付款申请单 | 应付选项 `bAPAutoCancelWithHxRule` 只作用于付款申请单自动核销，本接口不走该流程，始终按 `iHxRule` 校验 |
 
 **执行**
 
@@ -234,15 +246,18 @@ flag: AR, AP
 
 只读账套上核销和取消核销默认 403 `account_read_only`。配置只读例外后可开放，规则见 [只读账套](../../guide/writes.md#read-only) 和 [配置](../../configuration.md)。
 
-| 接口 | 例外 |
-| --- | --- |
-| `arap/writeoff` | `{"type":"arap","op":"writeoff","voucher":"ar_receipt"}`（或 `ap_payment`），按 `operators` 或 `callers` |
-| `arap/writeoff/cancel` | `{"type":"arap","op":"writeoff_cancel","voucher":"ar_receipt"}`，只开放应收侧，按 `operators` 或 `callers` |
-| `arap/writeoff/auto` | 只能用 `open`：`arap/writeoff/auto:AR`、`arap/writeoff/auto:AP` |
+| 接口 | 旧写法（按 `operators` 或 `callers`） | `open` |
+| --- | --- | --- |
+| `arap/writeoff` | `{"type":"arap","op":"writeoff","voucher":"ar_receipt"}`（或 `ap_payment`） | `arap/writeoff:ar_receipt`、`:ap_payment`、`:ar_refund`；`ap_refund` 不能开放 |
+| `arap/writeoff/cancel` | `{"type":"arap","op":"writeoff_cancel","voucher":"ar_receipt"}`，只开放应收侧 | `arap/writeoff/cancel:AR` |
+| `arap/writeoff/auto` | 不支持 | `arap/writeoff/auto:AR`、`:AP` |
 
-- 路径必须恰好是 `arap/writeoff`，请求体 `receipt.type` 须等于 `voucher`（区分大小写）。收款单与付款单各写一项、互不连带；预演和带键重发同样判定。
-- 写入策略另需放行 `{"type":"arap","ops":["writeoff"]}`。
-- 取消核销只开放应收侧：请求体 `flag` 必须是 `AR`，`AP`（付款核销的取消）或缺 `flag` 仍 403；`voucher` 只能写 `ar_receipt`，写 `ap_payment` 启动失败。`writeoff_cancel` 项不连带放行核销，`writeoff` 项也不连带放行取消核销；发票取消制单另由 `voucher_delete` 开放，取消处理等其它取消路由仍不能开放。预演和带键重发同样判定。写入策略另需放行 `{"type":"arap","ops":["writeoff_cancel"]}`（取消核销有自己的写入分类，不再归入 `other`）。
+| 项 | 说明 |
+| --- | --- |
+| 请求匹配 | 路径须恰好是对应接口，`receipt.type` 须等于所开放的类型（区分大小写）。收款单与付款单各写一项、互不连带；预演和带键重发同样判定 |
+| 写入策略 | 另需放行 `{"type":"arap","ops":["writeoff"]}`；取消核销另需 `{"type":"arap","ops":["writeoff_cancel"]}` |
+| 取消核销 | 请求体 `flag` 须是 `AR`，`AP` 或缺 `flag` 仍 403；旧写法 `voucher` 只能写 `ar_receipt`，写 `ap_payment` 启动失败 |
+| 互不连带 | `writeoff_cancel` 与 `writeoff` 互不连带。发票取消制单另由 `voucher_delete` 开放；取消处理等其他取消路由不能开放 |
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -253,16 +268,15 @@ flag: AR, AP
 - 预收 / 预付行核销时报文带 `bprepay="1"`。U8 在这种行上核销时可能另插 `Ap_CloseBills` 行：接口核对余额时按行主键重读该行，再加上 `Save` 新插行（本收付款单上行主键大于调用前最大值的行）的余额。
 - 余额口径与 U8 相同：`Ar_Detail` / `Ap_Detail` 上 `cCoVouchType`、`cCoVouchID` 是该单据，`cDwCode` 是往来单位，`iBVid` 是行，`iFlag<3`（`NULL` 不算），应收取借方减贷方，应付取贷方减借方。
 - 往来单位取原始往来明细的 `cDwCode`；已应收审核指有原始往来明细行；已审核指收付款单 `cCheckMan`；该行未核销余额是 `iRAmt_f`。
-- 会计期间按 `UFSYSTEM..UA_Period`（`dBegin` ≤ 日期 ≤ `dEnd`）定，不一定是自然月；结账看 `GL_mend.bflag_AR` / `bflag_AP`；启用日期看 `AccInformation` 的 `dARStartDate` / `dAPStartDate`。
+- 会计期间按 `UFSYSTEM..UA_Period`（`dBegin` ≤ 日期 ≤ `dEnd`）定；会计期间不是自然月的账套整笔拒绝，见 [限制](../../limitations.md)。结账看 `GL_mend.bflag_AR` / `bflag_AP`；启用日期看 `AccInformation` 的 `dARStartDate` / `dAPStartDate`。
 - U8 写入 `Ar_Detail` / `Ap_Detail` 的 `9P` 行（同一个新核销号 `cCancelNo`，`HXAR…` / `HXAP…`；每个单据行一条，另有收付款单的冲减行），并更新收付款单行余额、发票累计核销、应收应付单余额。
 - 提交前核对：收付款单该行余额减少了合计；每张单据的合计余额正好减少了它的金额且没有一行变成负数（原本为负、没动的行不算；U8 分摊出错时合计可能仍对得上，逐行检查是安全网）；本收付款单上新写的核销行只有一个核销号。提交后在新连接上回读本核销号的核销行，每张单据的合计和逐行金额、收付款单冲减合计都对得上才算成功。
 - 接口不查 `Locked_by_Other`（`LockVouch` 表），见 [限制](../../limitations.md)。
 - 锁键：收付款单、每张单据，另加 `arap:writeoff:AR` / `arap:writeoff:AP`（同一侧的核销串行）。
-- 兼容：`items` 每张单据一项、`remaining` 为整张单据余额、`line_id` 不回显请求的行。升级顺序：先升级桥，再让调用方改发整张项（不带 `line_id`）；旧桥对多行有余额的发票回 400「请指定 line_id」。
 
 **取消核销 `arap/writeoff/cancel`**
 
-- U8 没有可调用的取消组件，接口执行与 U8 界面相同的 SQL（`9P` 分支，实测核对），在请求连接上的一个事务里完成，提交前核对每个余额精确回到核销前。
+- U8 没有可调用的取消组件，接口执行与 U8 界面相同的 SQL（`9P` 分支），在请求连接上的一个事务里完成，提交前核对每个余额精确回到核销前。
 - 读该核销号的往来明细：条件 `cProcStyle=N'9P'`、`cCancelNo`、`cFlag`，走 U8 索引 `INDEX_Ar_Detail_HXZD` / `INDEX_Ap_Detail_HXZD`，只锁这一批。
 - 没有制单指 `cPZid` 为空；没有合同指 `cContractID`；核销行的期间 `iPeriod`，年度按核销登记日期在 `UA_Period` 上所在的年度。
 - Sign 行：`cProcStyle` 为 `26`、`27`、`R0`、`48`、`49`、`01`、`02`、`P0` 或等于该行单据类型（`cVouchType`，如期初 `50`）的行；本批之后指 `Auto_ID` 更大、核销号不同。

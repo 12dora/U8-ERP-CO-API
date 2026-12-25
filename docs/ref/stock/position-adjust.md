@@ -147,7 +147,7 @@ type: position_adjust
 ```
 
 - 只删未审核的单据，已审核 `409`「单据已审核」。
-- 万一有货位台账，先清货位再删除（同其他库存单据）。提交前确认表头、表体都已不在，否则回滚 `409 u8_rejected`。
+- 若存在货位台账，接口先清货位再删除（同其他库存单据）。提交前确认表头、表体都已删除，否则回滚并返回 `409 u8_rejected`。
 
 ## 审核与弃审 {#verify}
 
@@ -215,12 +215,13 @@ type: purchase_in, other_in, other_out, product_in, material_out, sale_out
 | `504 outcome_unknown` | U8 结束了事务且结果无法核对，先读取单据核对 |
 | `403 account_read_only` | 只读账套，没有命中[只读例外](../../guide/writes.md#read-only) |
 
-- 功能权限「取消货位」`ST010813`，数据权限按单据仓库和涉及行的存货。写入分类 `(<type>, position_clear)`，规则键 `write:voucher:<type>:position_clear`；写入策略放行 `vouchers/update`、`delete` 不连带放行本路由，要单独配置。只读账套见 [只读账套](../../guide/writes.md#read-only)。
+- 功能权限「取消货位」`ST010813`，数据权限按单据仓库和涉及行的存货。
+- 写入分类 `(<type>, position_clear)`，规则键 `write:voucher:<type>:position_clear`。写入策略放行 `vouchers/update`、`delete` 不连带放行本路由，要单独配置。只读账套见 [只读账套](../../guide/writes.md#read-only)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 命令行 `position-clear --type other_out --id N [--line-id M]`，可加 `--dry-run`、`--idempotency-key`。
-- 货位调整单（表 `AdjustPVouch` / `AdjustPVouchs`，卡片 0313）新增走 `USERPCO.VoucherCO.Insert("19")`，空白模板取视图 `AdjustPM` / `AdjustPD`，`VT_ID` 113，单号按卡片 0313 的编号规则取。审核、弃审用 9 参 `Verify` / `UnVerify`，不生单。
+- 货位调整单（表 `AdjustPVouch` / `AdjustPVouchs`，卡片 0313）新增走 `USERPCO.VoucherCO.Insert("19")`，空白模板取视图 `AdjustPM` / `AdjustPD`，`VT_ID` 取卡片 0313 的缺省模板（未设置时 113），单号按卡片 0313 的编号规则取。审核、弃审用 9 参 `Verify` / `UnVerify`，不生单。
 - 保存后、提交前在同一事务里回读：新主键能读到，表头仓库、表体行数和逐行的存货、调出货位、调入货位、批号、数量与请求一致，还没有货位台账，涉及的货位结存没有变；不符回滚 `409 u8_rejected`。修改同样回读整张单据（逐行不看行号，另核对自由项）。
 - 审核时 U8 写货位台账 `InvPosition`（`cvouchtype=19`，每行一出、一入两条）并改货位结存 `InvPositionSum`，弃审退回。结存按 `InvPositionSum` 合计。
 - 删除前如有货位台账，先 `ClearPosition`，再以 `bList=true` 删除。

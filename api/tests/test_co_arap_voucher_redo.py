@@ -11,6 +11,7 @@ from tests.test_co_core_routes import _auth, _sealed, _Up, _wired
 from tests.test_co_update_close_gen import _spec
 from u8co_api.co_access import ACCESS, WRITE
 from u8co_api.co_bridge import to_api_error
+from u8co_api.co_models_arap_voucher_redo import ArapVoucherRedoBillOut
 from u8co_api.write_class import RULES, classify
 
 _PATH = "/v1/co/arap/voucher/redo"
@@ -58,10 +59,20 @@ def test_redo_omits_optional_fields_and_keeps_bridge_extras() -> None:
     # v2：发票行、现在的收入科目、认不出的行。
     assert body["bills"][0]["lines"][0] == {"id": 101, "inv_code": "A", "inv_name": "存货甲", "amount": 100}
     assert body["current_accounts"] == {"101": "600101"}
+    assert body["bills"][0]["digest"] == "销售"
     assert (body["reset_lines"], body["repaired"], body["needs_repair"]) == ([], False, False)
     assert body["reset_digest_lines"] == []
     # 桥多给的字段不丢。
     assert body["memo"] == "x"
+
+
+@pytest.mark.parametrize("digest", ("销售", None))
+def test_redo_bill_model_carries_the_current_whole_digest(digest: str | None) -> None:
+    # 判断不出时桥给 null，模型照收。
+    field = ArapVoucherRedoBillOut.model_fields["digest"]
+    assert field.description
+    bill = ArapVoucherRedoBillOut.model_validate({"type": "sale_invoice", "id": 1, "digest": digest})
+    assert bill.model_dump()["digest"] == digest
 
 
 def test_redo_repair_forwards_alone_and_returns_the_current_state() -> None:
@@ -164,7 +175,7 @@ def test_redo_is_a_write_route_with_its_own_class() -> None:
 
 def test_redo_is_in_openapi() -> None:
     made = _spec()["paths"][_PATH]["post"]
-    assert made["summary"] == "重做应收凭证"
+    assert made["summary"] == "重做应收应付凭证"
     assert made["operationId"] == "coArapVoucherRedo"
 
 

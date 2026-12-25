@@ -190,14 +190,17 @@ action: close, open
  "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 省略 `line_ids` 为整单（`CloseApp` / `OpenApp`，组件实测只写 / 清表头 `PU_AppVouch.cCloser` 与 `dCloseDate`/`dCloseTime`，不改表体 `cbcloser`，响应保持 `lines: []`），带 `line_ids` 为按行（`CloseAppItems` / `OpenAppItems`，响应 `lines` 返回全部表体行的关闭状态）。
-- 关闭要求已审核（组件实测 U8 `CloseApp` 拒绝未审核请购单「…尚未审核，关闭失败！」），表头或所选行已关闭再关 409。整单打开要求表头已关闭（组件实测表头未关闭时 `OpenApp` 拒绝「单据…已经被删除或者尚未关闭，不能打开！」），按行打开要求所选行已关闭，否则 409「单据未关闭」。
+- 省略 `line_ids` 为整单操作：只写表头关闭状态，不改表体行的关闭状态，响应 `lines` 为空数组。
+- 传 `line_ids` 为按行操作：响应 `lines` 返回全部表体行的关闭状态。
+- 关闭要求已审核；表头或所选行已关闭时再关返回 409。
+- 整单打开要求表头已关闭，按行打开要求所选行已关闭，否则 409「单据未关闭」。
 - 通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 表 `PU_AppVouch` / `PU_AppVouchs`，卡片 27，登录子系统 `PU`。新增走 `VoucherCO_PU.VoucherSave2`（状态 2），修改状态 1，单号由 `GetVoucherNO(头, "27", …)` 取。
-- 审核、弃审是 `VoucherCO_PU` 的 `ConfirmApp` / `CancelconfirmApp`，状态列 `cVerifier`、`cAuditDate`。整单关闭、打开走 `CloseApp` / `OpenApp`，按行走 `CloseAppItems` / `OpenAppItems`。
+- 审核、弃审是 `VoucherCO_PU` 的 `ConfirmApp` / `CancelconfirmApp`，状态列 `cVerifier`、`cAuditDate`。
+- 整单关闭、打开走 `CloseApp` / `OpenApp`，只写 / 清表头 `cCloser`、`dCloseDate`、`dCloseTime`；按行走 `CloseAppItems` / `OpenAppItems`。
 - 价税：币种取 `foreigncurrency.iotherused = -1`，接口补原币和本币的单价、金额、税额、价税合计（`fmoney` 是本币价税合计），`bTaxCost` 按所给单价写 1 或 0。
 - 修改、删除、弃审在事务里调用 U8 之前再查一遍下游（锁住请购行），查到就回滚并 409。
 

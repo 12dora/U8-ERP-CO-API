@@ -22,8 +22,20 @@ RETRYABLE_CODES = frozenset(
         "u8_license_hold",
         "ledger_unavailable",  # 幂等台账不可用：执行之前拒绝，或写台账失败已回滚，没有写入
         "compose_time_cap",  # 复合写入超时已回滚，没有写入
+        # 账套维护等待数据库锁超时、死锁：事务已回滚，没有写入
+        "lock_timeout",
+        "deadlock",
     }
 )
+
+# 4xx（401 除外）以外也带结构化 detail 的码：结果未定（标量），档案已保存但 U8 没写某些列（列出这些列）。
+_DETAIL_CODES = frozenset({"outcome_unknown", "u8_fields_ignored"})
+
+
+def carries_detail(status: int, code: str) -> bool:
+    """这个错误响应是否带桥给的结构化 detail。"""
+    return (400 <= status < 500 and status != 401) or code in _DETAIL_CODES
+
 
 _WAIT = "稍后重试（见 Retry-After）"
 _NO_PERMISSION = "当前操作员（令牌）没有这项权限"

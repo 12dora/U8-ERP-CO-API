@@ -27,7 +27,7 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 | `report` | 路由名：`meta`、`pnl`、`sales`、`arap`、`cash_stock`、`overview`、`bs`、`ratios`、`ops` |
 | `fiscal_year`、`period_from`、`period_to` | 请求的年度和期间 |
 | `complete` | 全部账套都读到时为 true |
-| `accounts` | `[{acc, name, close}]`：`name` 取公司间对照里的名称，没有时为账套号。`close` 是所选期间各模块的结账状态，字段同 [`mgmt/meta`](#mgmt-meta) 的 `periods`，该账套没有读取结账状态时为 null |
+| `accounts` | `[{acc, name, close}]`：`name` 取公司间对照里的名称，没有时为账套号。`close` 是所选期间各模块的结账状态，字段同 [`mgmt/meta`](#mgmt-meta) 的 `periods`；没有读取该账套结账状态时为 null |
 | `by_account` | 账套号 → 成功时 `{ok: true, …}`，失败时 `{ok: false, status, error}`。账套超时时 `status` 为 504、错误码 `timeout` |
 | `consolidated` | 合并数。不合并或有账套失败时为 null |
 | `eliminations` | 合并时做的抵销，每项带 `rule`，其余字段随规则而定（见各报表） |
@@ -45,14 +45,14 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 | 路由 | `mgmt/meta` |
 | --- | --- |
 | `meta`、`pnl`、`bs`、`ratios`；`cash_stock` 含 `cash`、`notes`、`inventory`、`purchases` 任一段或缺省 | 必须。读不到的账套不往下算，`by_account[acc].ok` 为 false |
-| `sales`、`arap`、`overview` | 可选。meta 因功能权限不足读不到的账套照样出报表，`accounts[].close` 为 null，结果不缓存。因其他原因（不可达、超时等）失败的账套不往下算 |
+| `sales`、`arap`、`overview` | 可选。因功能权限不足读不到 `mgmt/meta` 的账套仍出报表，`accounts[].close` 为 null，结果不缓存。因其他原因（不可达、超时等）失败的账套不再计算 |
 | `cash_stock` 且 `sections` 只有 `production`；`ops` | 不读 |
 
 缓存：
 
 - 所选期间在每个账套都已总账结账时缓存 6 小时，否则 60 秒。
 - 某账套的 meta 没有权限指纹或没有金额水位时只缓存 60 秒。结果不完整、有账套 meta 读取失败时不缓存。
-- 操作员的权限变化即换缓存键。`ops` 固定缓存 60 秒（见[运营指标](#mgmt-ops)）。
+- 权限指纹变化即换缓存键（指纹取自桥的权限快照，受 `permCacheSeconds` 影响）。`ops` 固定缓存 60 秒（见[运营指标](#mgmt-ops)）。
 
 ## 对比期间 {#compare}
 
@@ -65,11 +65,17 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 
 对比年度早于 2000 同样 400。
 
-- 取数：用同一组登录再读一次本期成功的账套，登录的 `year` 改为对比年度，`date` 改为对比期间截止期间的自然月末，其余参数不变（`mgmt/sales` 对比期间不送 `ic_customers`）。不读对比期间的 `mgmt/meta`，结账状态不影响对比。
+- 取数：用同一组登录，把本期成功的账套再读一次。登录的 `year` 改为对比年度，`date` 改为对比期间末期的自然月末，其余参数不变（`mgmt/sales` 对比期间不送 `ic_customers`）。
+- 不读对比期间的 `mgmt/meta`，结账状态不影响对比。
 - 合并：本期出了合并数时对比期间同样合并、抵销，合并数的对比是两次合并数之差。
-- 响应：本期成功的每个账套和 `consolidated` 另有 `compare`：`{basis, fiscal_year, period_from, period_to, …}`，各项为 `{current, previous, delta, delta_pct}`。`delta` = 本期 − 对比期；`delta_pct` = `delta` ÷ |对比期| × 100，两位小数。对比期为 0 或任一侧为 null（被字段权限遮蔽）时 `delta_pct` 为 null。
+- 响应：本期成功的每个账套和 `consolidated` 另有 `compare`：`{basis, fiscal_year, period_from, period_to, …}`，各项为 `{current, previous, delta, delta_pct}`。
+  - `delta` = 本期 − 对比期。
+  - `delta_pct` = `delta` ÷ |对比期| × 100，两位小数。对比期为 0 或任一侧为 null（被字段权限遮蔽）时为 null。
 - `pnl` 的 `compare`：`lines`（行 id → 期间合计 `total` 的对比）、`ratios`（`gross_margin_pct`、`net_margin_pct` 的对比，`delta` 为百分点）。
-- `sales` 的 `compare`：`totals`（`qty`（两侧都有时）、`revenue`、`cogs`、`gross`）和 `rows`。`rows` 按分组键对齐（合并行另加 `acc`，按存货合并的行用对照的存货 id），行带分组的编码和名称。按各自返回的组（`top` 之内）对齐，只在一侧出现的组另一侧记 0。`qty` 只在按存货分组时比较。
+- `sales` 的 `compare`：`totals`（`qty`（两侧都有时）、`revenue`、`cogs`、`gross`）和 `rows`，行带分组的编码和名称。
+  - `rows` 按分组键对齐：合并行另加 `acc`，按存货合并的行用对照的存货 id。
+  - 按两侧各自返回的组（`top` 之内）对齐，只在一侧出现的组另一侧记 0。
+  - `qty` 只在按存货分组时比较。
 - 对比期间读不到（如没有该年度的账套库）的账套 `compare` 为 null 并写进 `warnings`。合并数的对比期间没有出具时 `consolidated.compare` 为 null，`warnings` 附原因。本期结果和 `complete` 不受影响，但这样的结果不缓存。
 - `compare` 是缓存键的一部分。对比期间在上一年度时最多缓存 60 秒，因为本期的水位和权限指纹反映不了上一年度库的改动。
 
@@ -95,8 +101,8 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 | 参数或维度 | 行为 |
 | --- | --- |
 | `class_grade`（1 到 9） | 分类维度往上取到该级次的祖先分类（同一存货最多取一行，不会让明细翻倍）。存货的分类比该级次浅时保持自己的分类。缺省取存货自己的分类 |
-| `group_by` 含 `inventory_class` | 行带 `inventory_class_code`、`inventory_class_name`。存货没有分类时 `inventory_class_code` 为 null，不是空串。收入和成本用同一个分类键，只有成本、没有收入的分类也列出。可与其他维度任意组合，输出顺序固定为 `period`、`customer`、`inventory`、`inventory_class`、`person`、`department` |
-| `inv_class`（编码前缀，含下级） | 只统计存货自己的分类编码以它开头的行（不是往上取到 `class_grade` 之后的分类），收入行和成本行一起过滤。`class_grade` 只影响分类维度，不影响这个过滤。前缀比 `class_grade` 更深时照样有效。`mgmt/cash_stock` 的 `inv_class` 只过滤产量（排行和合计），不影响资金、存货、采购 |
+| `group_by` 含 `inventory_class` | 行带 `inventory_class_code`、`inventory_class_name`，存货没有分类时 `inventory_class_code` 为 null（不是空串）。收入和成本用同一个分类键，只有成本的分类也列出。可与其他维度任意组合，输出顺序固定为 `period`、`customer`、`inventory`、`inventory_class`、`person`、`department` |
+| `inv_class`（编码前缀，含下级） | 只统计存货自己的分类编码以它开头的行（不是往上取到 `class_grade` 之后的分类），收入行和成本行一起过滤。`class_grade` 只影响分类维度，不影响这个过滤。前缀比 `class_grade` 更深时同样有效。`mgmt/cash_stock` 的 `inv_class` 只过滤产量（排行和合计），不影响资金、存货、采购 |
 | `group_by` 含 `inventory` | 每行另有 `inventory_unit`（主计量单位名）和 `inventory_class_code`（同 `class_grade` 的取法）。多个存货的计量单位不同时，按分类汇总的 `qty` 是不同单位的数量直接相加，调用方要按存货核对单位 |
 | `mgmt/cash_stock` 的 `production.items` | 每项有 `unit`、`class_code`、`class_name`，仍是一个存货一行。合并时 `consolidated.production.items[].by_account[acc]` 带各账套自己的 `class_code`、`class_name` |
 
@@ -109,8 +115,11 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 
 - 关联方是公司间对照里本账套的客户编码（`as_customer`）所代表的、同一公司组内的其他账套，与本次请求选了哪些账套无关（只查一个账套时同样标出）。每个账套各自找自己所在的组，`consolidate: false` 时跨组的多个账套也各自标注。没有配置对照、账套不在任何组里时下面两项都是 null。
 - 按客户分组（`group_by` 含 `customer`）的每一行带 `ic_account`：该客户在本账套里代表的账套号，不是关联方则 null。
-- `by_account[acc].ic_totals`：只在 `group_by` 含 `customer` 时给，其他分组为 null。内容 `{qty, revenue, revenue_tax_incl, cost_qty, cogs}`，是所有关联方客户的合计，与 `top`、`group_by` 无关，期间、复核口径和 `inv_class` 过滤同主查询。关联方客户落在 `top` 之外或并进 `others` 时仍然准确。
-- 被字段权限遮蔽的度量保持 null，不当 0。关联方客户超过 200 个时只送前 200 个，`warnings` 提醒。
+- `by_account[acc].ic_totals`：只在 `group_by` 含 `customer` 时给，其他分组为 null。
+  - 内容为 `{qty, revenue, revenue_tax_incl, cost_qty, cogs}`，是所有关联方客户的合计。
+  - 与 `top`、`group_by` 无关；期间、复核口径和 `inv_class` 过滤同主查询。关联方客户落在 `top` 之外或并进 `others` 时仍然准确。
+- 被字段权限遮蔽的度量保持 null，不当 0。
+- 关联方客户超过 200 个时只送前 200 个，`warnings` 提醒。
 
 ## 资产负债表归行 {#bs-lines}
 
@@ -119,9 +128,9 @@ summary: 面向经营者的汇总查询：利润表、资产负债表、销售�
 - 科目按前缀落到一行，同一账套里一个科目只能落在一行。
 - 资产类为借减贷，负债和所有者权益类为贷减借。备抵科目（坏账准备、累计折旧、减值准备、累计摊销）在所抵减的资产行里。
 - 生产成本、制造费用、劳务成本、工程施工归存货，研发支出归开发支出。
-- 未分配利润含本年利润、利润分配和全部损益科目，期末没有结转的本年损益也在其中，结转前报表照样平衡。
+- 未分配利润含本年利润、利润分配和全部损益科目，期末未结转的本年损益也在其中，结转前报表同样平衡。
 
-行定义之外、有余额的科目按科目编码首位归入未归类行，报表照样平衡。缺省对应关系如下，可用行定义文件的 `unclassified` 改写（见[资产负债表行定义](../../configuration.md)）：
+行定义之外、有余额的科目按科目编码首位归入未归类行，报表仍平衡。缺省对应关系如下，可用行定义文件的 `unclassified` 改写（见[资产负债表行定义](../../configuration.md)）：
 
 | 首位 | 归入 |
 | --- | --- |
@@ -208,7 +217,10 @@ POST mgmt/pnl
 
 - 缺省只含已记账凭证；不含作废凭证和期末结转本年利润的凭证（「结转销售成本」「结转制造费用」「汇兑损益」等不排除）。`include_unposted` 时含未记账。
 - 按利润表行定义把损益科目归行（前缀匹配），缺省为新会计准则一级科目，可由部署配置改（见[利润表行定义](../../configuration.md)）。收入类为贷减借，费用类为借减贷。派生行和比率按合计重算。
-- 合并：各账套相加，再按对照中 `rule: rev_cogs` 的规则，从营业收入、营业成本中减去卖方卖给买方的部分（按客户逐期间读卖方的销售统计）。某期客户超过 500 个、内部客户没有列出时，按该客户单独读取（桥请求带 `ic_customers`，取 `ic_totals`）。卖方销售统计读不到，或桥不认识 `ic_customers` 而内部客户可能并在 `others` 里时，不出合并数（`consolidated: null`、`complete: false`）。没有适用规则时 `notes` 说明合并数含内部交易。
+- 合并：各账套相加，再按对照中 `rule: rev_cogs` 的规则，从营业收入、营业成本中减去卖方卖给买方的部分（按客户逐期间读卖方的销售统计）。
+  - 某期客户超过 500 个、内部客户没有列出时，按该客户单独读取（桥请求带 `ic_customers`，取 `ic_totals`）。
+  - 卖方销售统计读不到，或桥不认识 `ic_customers` 而内部客户可能并在 `others` 里时，不出合并数（`consolidated: null`、`complete: false`）。
+  - 没有适用规则时 `notes` 说明合并数含内部交易。
 - 未实现的内部利润（买方存货中的内部毛利）不抵销，`notes` 固定说明。
 - 按部门拆分且部门数据权限打开时，聚合前去掉无权部门的分录。没有部门权限时部门名称为空、金额照常。
 
@@ -229,12 +241,23 @@ POST mgmt/sales
 | 列 | 含义 |
 | --- | --- |
 | `sa_enabled` | 是否启用销售管理。未启用时明细为空、为 false，`warnings` 提醒 |
-| `items[]` | 按收入从高到低取前 `top` 组。分组键按 `group_by` 的顺序：`period`；`customer_code` 与 `customer_name`；`inventory_code`、`inventory_name`（另有 `inventory_spec`、`inventory_unit`、`inventory_class_code`）；`inventory_class_code` 与 `inventory_class_name`；`person_code`、`person_name`；`department_code`、`department_name`。按客户分组的行另有 `ic_account` |
+| `items[]` | 按收入从高到低取前 `top` 组，分组键见下。按客户分组的行另有 `ic_account` |
 | 度量（每行、`others`、`totals`） | `qty`（数量）、`revenue`（不含税收入）、`revenue_tax_incl`（含税收入）、`cost_qty`（成本数量）、`cogs`（销售成本）、`gross`（毛利）、`gross_pct`（毛利率，百分比，两位小数，收入为 0 时 null） |
 | `others` | `top` 之外各组合并的一行，另有 `groups`（组数）。没有剩余时为 null |
 | `totals` | 全部组的合计，另有 `groups` |
 | `ic_totals`、`concentration` | 见[存货分类与关联方合计](#ic-totals)、[销售集中度](#concentration) |
 | `compare` | 见[对比期间](#compare) |
+
+`items[]` 的分组键按 `group_by` 的顺序：
+
+| 分组维度 | 返回字段 |
+| --- | --- |
+| 期间 | `period` |
+| 客户 | `customer_code`、`customer_name` |
+| 存货 | `inventory_code`、`inventory_name`，另有 `inventory_spec`、`inventory_unit`、`inventory_class_code` |
+| 存货分类 | `inventory_class_code`、`inventory_class_name` |
+| 业务员 | `person_code`、`person_name` |
+| 部门 | `department_code`、`department_name` |
 
 合并数：`totals`、`rows`（各行同上）、`unmapped`、`concentration`。
 
@@ -276,12 +299,25 @@ POST mgmt/arap
 
 | 列 | 含义 |
 | --- | --- |
-| `partners[]` | 按余额绝对值取前 `top` 个单位：`code`、`name`、`balance`、`prepaid`（未核销预收付）、`overdue`、`aging`（按到期日的账龄各段）、`open_notes`（未结票据）、`terms`（近 12 个月信用期分布）、`invoice_count`、`invoice_amount`、`paid_amount`、`unpaid_amount`、`collection_days_avg`、`collection_days_median`（回款或付款天数，金额加权的平均数与中位数）、`max_overdue_days`、`oldest_overdue_date` |
+| `partners[]` | 按余额绝对值取前 `top` 个单位，字段见下 |
 | `aging_net`、`overdue_net` | 按单位把 `prepaid` 先进先出冲抵最老账龄段后的净额，分段同 `aging`。`aging`、`overdue` 不变 |
 | `others`、`totals` | 其余单位合并的一行、全部单位合计。`others`、`totals` 的 `max_overdue_days`、`oldest_overdue_date` 取成员最大值及该成员的 `oldest_overdue_date` |
 | `dso_days`、`dpo_days` | 周转天数。DSO（应收）/ DPO（应付）= 期末余额 × 天数 ÷ 近 12 个月单据金额。余额小于等于 0 时为 null |
 | `as_of`、`buckets` | 实际使用的截止日期和账龄分段。`buckets` 是 `{key, from, to}` 数组：第一项 `not_due`（`from` 为 null、`to` 为 0），然后每个区间，最后一项 `to` 为 null。`aging` 与它一一对应 |
 | `missing_sides` | `side` 为 `both` 且只有一边因权限读不到时：`{ar|ap: "no_permission"}` |
+
+`partners[]` 每项：
+
+| 字段 | 含义 |
+| --- | --- |
+| `code`、`name`、`balance`、`overdue` | 单位编码、名称、余额、逾期额 |
+| `prepaid` | 未核销预收付 |
+| `aging` | 按到期日的账龄各段 |
+| `open_notes` | 未结票据 |
+| `terms` | 近 12 个月信用期分布 |
+| `invoice_count`、`invoice_amount`、`paid_amount`、`unpaid_amount` | 发票张数和金额 |
+| `collection_days_avg`、`collection_days_median` | 回款或付款天数，金额加权的平均数与中位数 |
+| `max_overdue_days`、`oldest_overdue_date` | 最长逾期天数、最早逾期日 |
 
 ```json 请求
 {"logins": [{"acc": "801", "operator": "op001", "password": "…"}], "fiscal_year": 2026, "period_from": 1, "period_to": 8,
@@ -300,10 +336,16 @@ POST mgmt/arap
 ```
 
 - 账龄按到期日（单据日期 + 信用天数，没有时用 `default_credit_days`）。首次回款日期按核销（`9P`）登记日期，只看原始单据行、金额为正的单据。
-- `aging`、`overdue` 是毛额：未核销的收款、付款单列在 `prepaid`。逾期以净额为准，合计的净额是各单位净额之和，不跨单位冲抵。未核销金额超过账龄合计 10% 的账套见 `warnings`。
-- `max_overdue_days`、`oldest_overdue_date`：最长逾期那笔的到期日（与账龄起算日相同），只看核销后净余额大于 0 的原单，按往来单位、原单类型、原单号分开合计，不给单据号。无逾期未核销项时为 null。
-- 余额、预收付、逾期都为 0 且近 12 个月没有单据的单位不列。没有启用应收（应付）款管理的账套 `partners` 为空（见 `warnings`）。`as_of` 晚于今天时取今天（按 `U8CO_TIMEZONE`）。
-- 合并：去掉往来单位是本次所选其他公司的余额与单据金额（`rule: ic_arap`，按对照的 `as_customer` / `as_vendor`）。DSO、DPO 按抵销后的余额和外部单据金额重算，合并后的回款天数不重算。内部单位可能并在 `others` 里时只提醒。`side: "both"` 只有一边因权限读不到时，该账套仍给出另一边，`complete` 为 false、不合并。
+- `aging`、`overdue` 是毛额：未核销的收款、付款单列在 `prepaid`。逾期以净额为准，合计的净额是各单位净额之和，不跨单位冲抵。
+- 未核销金额超过账龄合计 10% 的账套见 `warnings`。
+- `max_overdue_days`、`oldest_overdue_date`：最长逾期那笔的到期日（与账龄起算日相同），无逾期未核销项时为 null。只看核销后净余额大于 0 的原单，按往来单位、原单类型、原单号分开合计，不给单据号。
+- 余额、预收付、逾期都为 0 且近 12 个月没有单据的单位不列。
+- 没有启用应收（应付）款管理的账套 `partners` 为空（见 `warnings`）。
+- `as_of` 晚于今天时取今天（按 `U8CO_TIMEZONE`）。
+- 合并：去掉往来单位是本次所选其他公司的余额与单据金额（`rule: ic_arap`，按对照的 `as_customer` / `as_vendor`）。
+  - DSO、DPO 按抵销后的余额和外部单据金额重算；合并后的回款天数不重算。
+  - 内部单位可能并在 `others` 里时只提醒。
+  - `side: "both"` 只有一边因权限读不到时，该账套仍给出另一边，`complete` 为 false、不合并。
 
 **权限**：经营管理令牌；账套功能权限同账龄分析（`AR060201_01`、`AR060301` 或账龄视图，应付同理），按往来单位过滤。不要总账权限。
 
@@ -374,7 +416,7 @@ POST mgmt/overview
 | `kpis.cash`、`inventory_value`、`notes_receivable` | 期末货币资金、存货金额、应收票据，同[资金与存货](#mgmt-cash-stock)，取 `period_to` |
 | `kpis.ar_balance`、`ar_overdue`、`ap_balance`、`ap_overdue` | 应收、应付余额和逾期（冲抵未核销收付款后的净额，`overdue_net`） |
 | `kpis.dso_days`、`dpo_days` | 同[应收应付与账期](#mgmt-arap) |
-| `missing`、`missing_reasons` | 读不到的部分名（利润表、资金与存货、应收应付；应收应付只有一边因权限读不到时是「应收」或「应付」），以及部分名 → 原因码（`no_permission` 是操作员没有权限，其余是读取故障）。客户端据此区分「无权限查看」和「暂时读不到」 |
+| `missing`、`missing_reasons` | `missing`：读不到的部分名（利润表、资金与存货、应收应付；应收应付只有一边因权限读不到时是「应收」或「应付」）。`missing_reasons`：部分名 → 原因码，`no_permission` 是操作员没有权限，其余是读取故障 |
 | `masked_fields` | 被字段权限置空的指标名 |
 
 ```json 请求
@@ -389,7 +431,8 @@ POST mgmt/overview
  "warnings": []}
 ```
 
-- 由利润表、资金存货、往来三部分组成。某一部分读取失败时该账套的指标不完整，`warnings` 说明。三部分都失败才抛错：有部分因故障失败时报故障，三部分都是权限不足才是 403 `no_permission`。
+- 由利润表、资金存货、往来三部分组成。某一部分读取失败时该账套的指标不完整，`warnings` 说明。
+- 三部分都失败才报错：有部分因故障失败时报故障，三部分都是权限不足时为 403 `no_permission`。
 - 合并口径同各报表：内部收入成本、内部往来抵销，未实现内部利润不抵销。
 - `as_of` 缺省为 `period_to` 的自然月末（晚于今天时取今天）。
 
@@ -437,8 +480,13 @@ POST mgmt/bs
 - 字段权限把余额置为 null 时，期初或期末有遮蔽的那一列，全部行、合计、`difference` 和 `balanced` 都为 null，比率随之为 null，字段名列在 `masked_fields`。
 - 合并：各账套各行相加，再按对照的往来单位抵销内部往来（`rule: ic_arap`，同[应收应付与账期](#mgmt-arap)）：往来单位是本次所选其他公司的余额，从合并的应收账款、应付账款中减去。
 - 取数日：期初按 `period_from` 前一日，期末按 `period_to` 的自然月末（晚于今天时取今天），各读一次。
-- `eliminations` 每项同[应收应付与账期](#mgmt-arap)的抵销项（`rule`、`side`、`acc`、`company`、`partner`、`balance`、`overdue`、`overdue_net`、`invoice_amount`），另有 `column`（`opening` / `closing`）、`as_of`、`line`（`accounts_receivable` 或 `accounts_payable`）。
-- 合并时内部应收与内部应付不相等写进 `warnings`，差额留在合并数的 `difference`。有账套没有读到 `mgmt/meta` 时不合并。任一账套的往来读不到时不出合并数（`consolidated: null`、`complete: false`）。`consolidated.unmapped` 每项带 `acc`。不抵销长期股权投资与子公司所有者权益，也不抵销存货中未实现的内部利润，`notes` 固定说明。
+- `eliminations` 每项同[应收应付与账期](#mgmt-arap)的抵销项（`rule`、`side`、`acc`、`company`、`partner`、`balance`、`overdue`、`overdue_net`、`invoice_amount`），另有：
+  - `column`（`opening` / `closing`）、`as_of`；
+  - `line`（`accounts_receivable` 或 `accounts_payable`）。
+- 合并时内部应收与内部应付不相等写进 `warnings`，差额留在合并数的 `difference`。
+- 有账套没有读到 `mgmt/meta` 时不合并。任一账套的往来读不到时不出合并数（`consolidated: null`、`complete: false`）。
+- `consolidated.unmapped` 每项带 `acc`。
+- 不抵销长期股权投资与子公司所有者权益，也不抵销存货中未实现的内部利润，`notes` 固定说明。
 
 **权限**：经营管理令牌；账套功能权限同[科目余额表](gl.md#gl_balance)（`GL030301`、`GL0305`、`GL030101` 之一）；往来抵销另读应收、应付账期。
 
@@ -458,7 +506,7 @@ POST mgmt/ratios
 | --- | --- |
 | `days` | `period_from` 月初到 `period_to` 月末的自然日数 |
 | `ratios` | 按组分的比率，见下表 |
-| `inputs` | 计算用到的原始数：`revenue`、`cogs`、`gross_profit`、`net_profit`，`avg_total_assets`、`avg_total_equity`、`avg_inventory`、`avg_receivables`、`avg_payables`，期末的 `cash`、`inventory`、`current_assets`、`current_liabilities`、`total_assets`、`total_liabilities`、`total_equity` |
+| `inputs` | 计算用到的原始数：<br>发生额 `revenue`、`cogs`、`gross_profit`、`net_profit`；<br>平均数 `avg_total_assets`、`avg_total_equity`、`avg_inventory`、`avg_receivables`、`avg_payables`；<br>期末 `cash`、`inventory`、`current_assets`、`current_liabilities`、`total_assets`、`total_liabilities`、`total_equity` |
 | `missing` | 比率为 null 时的原因码 |
 | `masked_fields` | 有遮蔽时给出，是资产负债表和利润表两部分的并集 |
 
@@ -466,8 +514,9 @@ POST mgmt/ratios
 | --- | --- |
 | `liquidity` | `current_ratio`、`quick_ratio`、`cash_ratio`（期末） |
 | `leverage` | `debt_to_asset`、`debt_to_equity`、`equity_ratio`（期末） |
-| `profitability` | `gross_margin_pct`、`net_margin_pct`、`roa_pct` = 净利润 × 365 ÷ `days` ÷ 平均总资产 × 100、`roe_pct`（分母为平均所有者权益） |
-| `efficiency` | `inventory_days` = 平均存货 ÷ 营业成本 × `days`；`receivable_days` = 平均（应收票据 + 应收账款）÷ 营业收入 × `days`；`payable_days` = 平均（应付票据 + 应付账款）÷ 营业成本 × `days`；`cash_cycle_days` = 存货天数 + 应收天数 − 应付天数；`asset_turnover` = 营业收入 × 365 ÷ `days` ÷ 平均总资产 |
+| `profitability` | `gross_margin_pct`、`net_margin_pct`；`roa_pct` = 净利润 × 365 ÷ `days` ÷ 平均总资产 × 100；`roe_pct`（分母为平均所有者权益） |
+| `efficiency`（存货、应收、应付） | `inventory_days` = 平均存货 ÷ 营业成本 × `days`<br>`receivable_days` = 平均（应收票据 + 应收账款）÷ 营业收入 × `days`<br>`payable_days` = 平均（应付票据 + 应付账款）÷ 营业成本 × `days` |
+| `efficiency`（周期、周转） | `cash_cycle_days` = 存货天数 + 应收天数 − 应付天数<br>`asset_turnover` = 营业收入 × 365 ÷ `days` ÷ 平均总资产 |
 
 `missing` 的原因码：
 
@@ -515,7 +564,7 @@ POST mgmt/ops
 | 段 | 输出 |
 | --- | --- |
 | `window` | 期间窗口 `date_from`、`date_to`（每个账套） |
-| `inventory` | `total_amount`、`idle_amount`、`idle_pct`、`total_items`、`idle_items`、`buckets`（库龄分段：`from_days`、`to_days`、`items`、`amount`）、`top_idle`（呆滞存货中金额最大的 10 个：`inv_code`、`inv_name`、`unit`、`qty`、`age_days`、`last_in`、`last_out`、`amount`）、`as_of`、`cost_month`、`truncated`。无存货核算金额权限时金额为 null、`top_idle` 按库龄排序 |
+| `inventory` | 金额与件数：`total_amount`、`idle_amount`、`idle_pct`、`total_items`、`idle_items`<br>`buckets`（库龄分段）：`from_days`、`to_days`、`items`、`amount`<br>`top_idle`（呆滞存货中金额最大的 10 个）：`inv_code`、`inv_name`、`unit`、`qty`、`age_days`、`last_in`、`last_out`、`amount`<br>`as_of`、`cost_month`、`truncated`<br>无存货核算金额权限时金额为 null、`top_idle` 按库龄排序 |
 | `production` | `output`：`months`（`month`、`qty`、`docs`）、`qty`、`docs`、`truncated`；`mo`：`mo_lines`、`completed_lines`（合格入库不少于订单数量的行）、`qty`、`qualified_in`、`completion_pct`、`truncated` |
 | `quality` | `incoming` 来料、`product` 产品各一份：`docs`、`pass_docs`、`fail_docs`、`undecided_docs`、`concession_docs`、`qty`、`reg_qty`、`con_qty`、`dis_qty`、`pass_pct` |
 | `purchase_delivery` | `lines`、`arrived_lines`、`on_time`、`late`、`open_overdue`、`not_due`、`overdue_total`、`on_time_pct`、`as_of` |
@@ -547,48 +596,83 @@ POST mgmt/ops
  "warnings": ["801 quality.product: 读取失败（no_permission）"], "cache": {"hit": false, "age_s": 0}}
 ```
 
-- 百分比为百分数，两位小数：`idle_pct` = 呆滞金额 ÷ 库存金额；`completion_pct` = 合格入库合计 ÷ 订单数量合计；`pass_pct` = 合格单 ÷（合格单 + 不合格单），让步按合格、未判定单不进分母；`on_time_pct` = 准时 ÷ 已到货（已发货）行；`otif_pct` = 足量且准时 ÷ 已发货行。分母为 0 或金额被字段权限置空时为 null。
+- 百分比为百分数，两位小数。分母为 0 或金额被字段权限置空时为 null。
+  - `idle_pct` = 呆滞金额 ÷ 库存金额
+  - `completion_pct` = 合格入库合计 ÷ 订单数量合计
+  - `pass_pct` = 合格单 ÷（合格单 + 不合格单），让步按合格，未判定单不进分母
+  - `on_time_pct` = 准时 ÷ 已到货（已发货）行
+  - `otif_pct` = 足量且准时 ÷ 已发货行
 - 期间窗口是 `period_from` 的月初到 `period_to` 的月末。每次读取都带 `year` = `fiscal_year`，登录日期（`date`）不变，库龄和逾期按它计算。`idle_days` 为 30 到 1095，缺省 180。
-- 一次请求每个账套最多 8 次读取（`production`、`quality` 各两次）。账套多或调用方超时时间短时，用 `sections` 只要需要的段。结果固定缓存 60 秒（权限变化最多 60 秒后生效），不完整的结果不缓存。
-- 失败：一段读取失败时该账套的这一段为 null，`warnings` 记 `<账套> <段>: 原因（错误码）`。`production`、`quality` 由两次读取组成，其中一次失败只缺那一部分（`mo`、`output`、`incoming`、`product` 为 null，提醒写 `<账套> <段>.<部分>: …`）。账套至少一段成功就算成功，一段都没有成功时按失败账套处理（`complete` 为 false、不合并）。
-- 合并：各段的计数、数量、金额按账套相加，百分比按相加后的分子分母重算，库龄分段按相同的 `from_days`、`to_days` 相加，`top_idle`、`top_customers` 并列各账套的行（带 `acc`）重新取前 10。不做公司间抵销，`notes` 说明。有账套缺某一段时，合并数不含该段（对应键为 null，`warnings` 说明）。入库单张数按存货分别计，仅供参考。
+- 一次请求每个账套最多 8 次读取（`production`、`quality` 各两次）。账套较多或调用方超时时间较短时，可用 `sections` 指定要查询的指标，减少读取次数。
+- 完整结果缓存 60 秒，不完整的不缓存。权限变更还受桥的 `permCacheSeconds` 影响：桥仍按旧权限时生成的结果可再缓存 60 秒。
+- 失败：
+  - 一段读取失败时该账套的这一段为 null，`warnings` 记 `<账套> <段>: 原因（错误码）`。
+  - `production`、`quality` 由两次读取组成，其中一次失败只缺那一部分（`mo`、`output`、`incoming`、`product` 为 null，提醒写 `<账套> <段>.<部分>: …`）。
+  - 账套至少一段成功就算成功；一段都没有成功时按失败账套处理（`complete` 为 false、不合并）。
+- 合并：
+  - 各段的计数、数量、金额按账套相加，百分比按相加后的分子分母重算，库龄分段按相同的 `from_days`、`to_days` 相加。
+  - `top_idle`、`top_customers` 并列各账套的行（带 `acc`）后重新取前 10。
+  - 不做公司间抵销，`notes` 说明。
+  - 有账套缺某一段时，合并数不含该段（对应键为 null，`warnings` 说明）。
+  - 入库单张数按存货分别计，仅供参考。
 
 **权限**：经营管理令牌；每段按所读报表自己的功能权限和数据权限过滤（`stock_age` 的金额另要存货核算金额权限），不要总账权限。
 
 <details markdown="1"><summary>U8 实现</summary>
 
-桥的 `reports/mgmt/*` 是单账套聚合报表，只查数据库（读线程池），不翻页。它们不是 API 路由，没有操作卡，直接调用桥的客户端才可使用。API 的 `/v1/co/mgmt/*` 按账套调桥，参数与下表不同（如 `mgmt/pnl` 不收 `detail`，取数粒度由利润表行定义决定）。
+桥的 `reports/mgmt/*` 是单账套聚合报表，只查数据库（读线程池），不翻页。它们不是 API 路由，没有操作卡，只供直接调用桥的客户端使用。
 
-公共：`fiscal_year` 2000 到 2099，缺省登录年度。`pnl`、`meta`、`cash_stock` 登录 `GL`（`cash_stock` 的 `sections` 只有 `production` 时登录 `ST`），`sales` 登录 `SA`，`arap_terms` 按 `side` 登录 `AR` / `AP`。科目前缀参数每项只含字母、数字、`.`、`-`，最多 10 项。
+API 的 `/v1/co/mgmt/*` 按账套调桥，参数与下表不同（如 `mgmt/pnl` 不收 `detail`，取数粒度由利润表行定义决定）。
+
+公共参数与登录：
+
+- `fiscal_year` 2000 到 2099，缺省登录年度。
+- 登录子系统：`pnl`、`meta`、`cash_stock` 为 `GL`（`cash_stock` 的 `sections` 只有 `production` 时为 `ST`），`sales` 为 `SA`，`arap_terms` 按 `side` 为 `AR` / `AP`。
+- 科目前缀参数每项只含字母、数字、`.`、`-`，最多 10 项。
 
 | 桥报表 | 参数 | 内容 |
 | --- | --- | --- |
 | `mgmt/pnl` | `period_from`、`period_to`（必填）、`include_unposted`（缺省 `false`）、`detail`（`prefix4` 按科目前 4 位，缺省；`leaf` 按末级科目）、`dims`（`dept`、`item` 的子集）、`pl_accounts`（损益科目前缀，缺省 `["6"]`）、`profit_account`（本年利润，缺省 `4103`） | 损益科目按期间（× 科目 × 部门 / 项目）的借、贷发生额，`net_income` = 贷 − 借，`normal` 是科目的余额方向，`posted` 表示该组全部已记账。另给每期的总账结账状态、未记账凭证张数、是否已做期间损益结转。超过 2 万行 400 |
 | `mgmt/meta` | 只有 `fiscal_year` | 各模块（GL、SA、PU、ST、IA、AR、AP、FA）是否启用和启用日期；1 到 12 期各模块的结账状态、未记账凭证张数、是否已结转损益；数据水位 `watermarks`；登录操作员的权限指纹 `perm_fingerprint` |
-| `mgmt/sales` | `period_from`、`period_to`（必填）、`group_by`（`period`、`customer`、`inventory`、`inventory_class`、`person`、`department` 的子集，缺省 `["customer"]`，`[]` 只出合计）、`top`（1 到 500，缺省 200）、`include_unverified`、`class_grade`（1 到 9）、`inv_class`（1 到 60 个字符）、`ic_customers`（客户编码，最多 200 个，1 到 60 个字符，不含控制字符） | 收入、成本、毛利、毛利率按分组；按收入降序取前 `top` 组，其余并成 `others`，另有 `totals`。未启用销售管理时明细为空、`sa_enabled: false`。超过 2 万组 400 |
-| `mgmt/arap_terms` | `side`（`ar` / `ap`）、`as_of`（缺省登录日期）、`accounts`（缺省应收 `1122`、应付 `2202`）、`buckets`（缺省 `[30,60,90,180]`）、`default_credit_days`、`top`（缺省 200） | 每个往来单位的余额、预收（付）、逾期、按到期日的账龄各段、未结票据，近 12 个月的单据张数和金额、已付和未付、信用期分布，回款（付款）天数的金额加权平均和中位数，以及 `max_overdue_days`、`oldest_overdue_date`。按余额绝对值降序取前 `top`，其余并成 `others` |
-| `mgmt/cash_stock` | `period`（必填）、`cash_accounts`（缺省 `1001`、`1002`、`1012`）、`notes_accounts`（缺省 `1121`）、`top`（缺省 200）、`purchase_source`（`auto` 缺省、`invoice`、`receipt`）、`include_unverified`、`class_grade`、`inv_class`、`sections`（`cash`、`notes`、`inventory`、`production`、`purchases` 的不重复子集，1 到 5 项，缺省五段全要） | 货币资金和应收票据科目的期末余额（末级科目，已记账）；未结应收票据（查询时点）；存货结存（存货核算汇总）；产成品入库按存货排行；采购按供应商排行。只算 `sections` 里的段，请求带了 `sections` 时响应回显它。只要 `production` 时不出 `closed` |
+| `mgmt/sales` | `period_from`、`period_to`（必填）<br>`group_by`：`period`、`customer`、`inventory`、`inventory_class`、`person`、`department` 的子集，缺省 `["customer"]`，`[]` 只出合计<br>`top`（1 到 500，缺省 200）、`include_unverified`<br>`class_grade`（1 到 9）、`inv_class`（1 到 60 个字符）<br>`ic_customers`（客户编码，最多 200 个，各 1 到 60 个字符，不含控制字符） | 收入、成本、毛利、毛利率按分组；按收入降序取前 `top` 组，其余并成 `others`，另有 `totals`。未启用销售管理时明细为空、`sa_enabled: false`。超过 2 万组 400 |
+| `mgmt/arap_terms` | `side`（`ar` / `ap`）、`as_of`（缺省登录日期）、`accounts`（缺省应收 `1122`、应付 `2202`）、`buckets`（缺省 `[30,60,90,180]`）、`default_credit_days`、`top`（缺省 200） | 每个往来单位一行，按余额绝对值降序取前 `top`，其余并成 `others`：<br>余额、预收（付）、逾期、到期日账龄各段、未结票据；<br>近 12 个月单据张数和金额、已付和未付、信用期分布；<br>回款（付款）天数的金额加权平均和中位数；<br>`max_overdue_days`、`oldest_overdue_date` |
+| `mgmt/cash_stock` | `period`（必填）<br>`cash_accounts`（缺省 `1001`、`1002`、`1012`）、`notes_accounts`（缺省 `1121`）<br>`top`（缺省 200）、`purchase_source`（`auto` 缺省、`invoice`、`receipt`）<br>`include_unverified`、`class_grade`、`inv_class`<br>`sections`：`cash`、`notes`、`inventory`、`production`、`purchases` 的不重复子集，1 到 5 项，缺省五段全要 | 货币资金和应收票据科目的期末余额（末级科目，已记账）；未结应收票据（查询时点）；存货结存（存货核算汇总）；产成品入库按存货排行；采购按供应商排行。<br>只算 `sections` 里的段，请求带了 `sections` 时响应回显。只要 `production` 时不出 `closed` |
 
 口径：
 
 - 利润表：发生额取凭证（`GL_accvouch`），排除整张期间损益结转凭证（`coutsign` 为「期间损益」，或凭证里有本年利润科目、其余分录全是 `code.cclass`「损益」类科目）。作废凭证不计。`prefix4` 假定一级科目为 4 位编码。
-- 销售：收入取销售发票（非期初，发票日期在期间内），缺省只计已复核（`cChecker`；`cVerifier` 是应收审核人），本币不含税 `iNatMoney`、含税 `iNatSum`。成本取存货核算明细中 `bSale=1`、出库方向的行，金额 `iAOutPrice`（入库方向的成本调整不计入）。明细上没有业务员、部门时取销售出库单表头的。
+- 销售：
+  - 收入取销售发票（非期初，发票日期在期间内），缺省只计已复核（`cChecker`；`cVerifier` 是应收审核人），本币不含税 `iNatMoney`、含税 `iNatSum`。
+  - 成本取存货核算明细中 `bSale=1`、出库方向的行，金额 `iAOutPrice`（入库方向的成本调整不计入）。明细上没有业务员、部门时取销售出库单表头的。
 - 期间：销售和资金存货按 U8 会计期间（`UFSYSTEM..UA_Period`）定起止日期，读不到系统库或期间不连续时按自然月。`period_source` 为 `u8` 或 `calendar`，读不到时另有提醒。
-- 往来：账龄按到期日（单据日期 + 信用天数，没有时用 `default_credit_days`）。首次回款日期按核销（`9P`）登记日期，只看原始单据行、金额为正的单据。未结票据：`AP_Note` 余额 `iRAmount` 不为 0（结算、贴现、背书、退回会减到 0）、签发日期不晚于 `as_of`，按当前状态。往来单位取 `cDwCode`，为空时取 `cEndorser`。`max_overdue_days` 的 `oldest_overdue_date` 与账龄起算日相同，只看核销后净余额大于 0 的原单，按往来单位、原单类型、原单号分开合计。
+- 往来：
+  - 账龄按到期日（单据日期 + 信用天数，没有时用 `default_credit_days`）。首次回款日期按核销（`9P`）登记日期，只看原始单据行、金额为正的单据。
+  - 未结票据：`AP_Note` 余额 `iRAmount` 不为 0（结算、贴现、背书、退回会减到 0）、签发日期不晚于 `as_of`，按当前状态。往来单位取 `cDwCode`，为空时取 `cEndorser`。
+  - `max_overdue_days` 的 `oldest_overdue_date` 与账龄起算日相同，只看核销后净余额大于 0 的原单，按往来单位、原单类型、原单号分开合计。
 - 资金存货：未结票据按本币余额 `iRAmount_Local` 不为 0、查询时点的数，不是期末数。产成品、采购缺省只计已审核（发票口径不论是否复核）。
 - 分类级次：取 `InventoryClass.iInvCGrade` 等于 `class_grade`、编码是存货分类编码前缀的那一行。
-- 存货分类：存货到分类的对应在桥里只算一次（对 `Inventory` 做一张存货 → 分类的派生表，明细按存货编码连它），不按发票行、核算明细行逐行匹配祖先分类。
-- `ic_totals`：API 把关联方客户编码（最多 200 个）放进桥请求的 `ic_customers`，桥多跑一遍只含这些客户、不分组的汇总（数据权限照挂）。`ic_totals` 只在传了 `ic_customers` 时才有。旧版桥不认识 `ic_customers`（400「含未知字段」）或个数超过它的上限 20 时，API 对该账套去掉它重试一次，`ic_totals` 为 null，`warnings` 提醒先升级桥。
-- `sections`：桥不认识 `sections` 时（400 含未知字段），API 对该账套去掉 `sections` 重试一次、再筛出要的段，`warnings` 提醒先升级桥。此时桥按总账规则放行，没有总账权限的操作员（如车间）仍是 403。
-- 部署顺序：先升级桥，再升级 API。
+- 存货分类：存货到分类的对应每次只算一次，再按存货编码连到明细。
+- `ic_totals`：API 把关联方客户编码（最多 200 个）放进桥请求的 `ic_customers`，桥另做一次只含这些客户、不分组的汇总（同样应用数据权限）。`ic_totals` 只在传了 `ic_customers` 时返回。
+- 桥版本不支持 `ic_customers`（400「含未知字段」）或个数超过桥的上限时，API 对该账套去掉它重试一次，`ic_totals` 为 null，`warnings` 提示桥版本过旧。
+- 桥版本不支持 `sections`（400 含未知字段）时，API 对该账套去掉 `sections` 重试一次、再筛出要的段，并在 `warnings` 提示。此时桥按总账规则放行，没有总账权限的操作员仍是 403。
 
-权限规则键（`PermRegistry`）：`cash_stock` 随 `sections` 选规则：`report:mgmt/cash_stock` 与 `report:mgmt/cash_stock#production`，按请求体选。只要 `production` 时用产成品入库单的查询权限（`ASM0301`，同 `vouchers/search` 查 `product_in` 用的那个）。请求里有任何别的段一律走总账权限，`sections` 不合法回 400。产量段的数据权限对象与 `voucher:product_in` 完全相同，存货按表体行逐行过滤（汇总行数据，比单据级「有一行放行即保留」更严）。`sales`、`arap_terms` 本来就不要总账权限，总账 id 只用在 `pnl`、`meta`、`cash_stock`（含 `cash`、`notes`、`inventory`、`purchases` 段）。
+权限规则键（`PermRegistry`）：
+
+- `cash_stock` 按请求体的 `sections` 选规则：`report:mgmt/cash_stock#production` 或 `report:mgmt/cash_stock`。
+- 只要 `production` 时用产成品入库单的查询权限（`ASM0301`，同 `vouchers/search` 查 `product_in` 用的权限）。请求里有任何别的段一律走总账权限。`sections` 不合法回 400。
+- 产量段的数据权限对象与 `voucher:product_in` 相同，存货按表体行逐行过滤（比单据级「有一行放行即保留」更严）。
+- `sales`、`arap_terms` 不要求总账权限。总账权限只用于 `pnl`、`meta`、`cash_stock`（含 `cash`、`notes`、`inventory`、`purchases` 段）。
 
 API 层：
 
 - `mgmt/ops`：各账套并行，每个账套的各段依次读取，只查数据库。没有数据水位，缓存键为路由、调用方、各账套登录（含口令）的 HMAC 和全部参数，响应的 `cache` 给出 `hit`、`age_s`。
-- 缓存：进程内，最多 256 项。键为路由、调用方（「信任项:客户端:sub」）、各账套「账套、操作员、口令、年度、日期」的 HMAC（进程内随机密钥）、全部参数和各账套 `mgmt/meta` 的数据水位（meta 每次都读，开销很小；水位含登录操作员的权限指纹 `perm_fingerprint`，权限变化即换键）。
-- `mgmt/arap` 的 `as_of` 缺省为 `period_to` 的自然月末，晚于今天时取今天，按 `U8CO_TIMEZONE`。净额：未核销的收款（付款）按先进先出冲抵该单位最早的账龄段，得到 `aging_net`、`overdue_net`（`aging`、`overdue` 不变）。DSO / DPO 的天数按往来报表的统计窗口，缺省 365，合并时取最后一个账套的窗口。
+- 缓存：进程内，最多 256 项。
+  - 键：路由、调用方（「信任项:客户端:sub」）、各账套「账套、操作员、口令、年度、日期」的 HMAC（进程内随机密钥）、全部参数和各账套 `mgmt/meta` 的数据水位。
+  - meta 每次都读；水位含登录操作员的权限指纹 `perm_fingerprint`，指纹变化即换键。
+- `mgmt/arap` 的 `as_of` 缺省为 `period_to` 的自然月末，晚于今天时取今天，按 `U8CO_TIMEZONE`。
+  - 净额：未核销的收款（付款）按先进先出冲抵该单位最早的账龄段，得到 `aging_net`、`overdue_net`（`aging`、`overdue` 不变）。
+  - DSO / DPO 的天数按往来报表的统计窗口，缺省 365，合并时取最后一个账套的窗口。
+
 - 利润表比率：毛利率、净利率；存货周转、偿债和杠杆比率见 `mgmt/ratios`。
 - 审计：每个请求一行，`mgmt` 字段记 `report`、`fiscal_year`、`periods`、`consolidate`、`cache_hit`。
 

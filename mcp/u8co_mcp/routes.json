@@ -10,7 +10,7 @@
 {"route": "arap/transfer", "access": "write", "summary": "冲抵应收应付"},
 {"route": "arap/voucher", "access": "write", "summary": "生成往来凭证"},
 {"route": "arap/voucher/delete", "access": "write", "summary": "取消应收 / 应付制单"},
-{"route": "arap/voucher/redo", "access": "write", "summary": "重做应收凭证"},
+{"route": "arap/voucher/redo", "access": "write", "summary": "重做应收应付凭证"},
 {"route": "arap/writeoff", "access": "write", "summary": "应收 / 应付核销"},
 {"route": "arap/writeoff/auto", "access": "write", "summary": "应收 / 应付自动核销"},
 {"route": "arap/writeoff/cancel", "access": "write", "summary": "取消应收 / 应付核销"},

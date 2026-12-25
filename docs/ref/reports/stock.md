@@ -3,9 +3,14 @@ title: 库存与存货核算报表
 summary: 库存台账、收发存、货位与批次存量、库龄、库存展望，以及存货核算的流水账、明细账、发出商品和检查。
 ---
 
-库存报表（`stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_age`、`stock_forecast`）读数据库中的收发记录和现存量。存货核算报表（`ia_*`）读已记账的存货核算账表。所有报表只查数据库，不调用 U8 组件，也不写数据。公共参数、翻页和金额格式见 [报表通用参数](overview.md)。
+库存报表（`stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_age`、`stock_forecast`）读数据库中的收发记录和现存量。存货核算报表（`ia_*`）读已记账的存货核算账表。
 
-`stock_ledger` 与 `stock_summary` 共用同一份收发记录，来源是七类单据的表头和表体：采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库、库存期初。调拨、盘点、形态转换在 U8 里生成其他入库或其他出库，不另算。
+所有报表只查数据库，不调用 U8 组件，也不写数据。公共参数、翻页和金额格式见 [报表通用参数](overview.md)。
+
+`stock_ledger` 与 `stock_summary` 共用同一份收发记录，来源是七类单据的表头和表体：
+
+- 采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库、库存期初。
+- 调拨、盘点、形态转换在 U8 里生成其他入库或其他出库，不另算。
 
 - 缺省只算已审核单据，此时按（仓库、存货）合计与现存量一致；`include_unverified` 为 true 时连未审核的一起算（期初也含）。
 - 数量按单据原数：红字入库是负的入库，红字出库是负的出库。
@@ -29,7 +34,7 @@ summary: 库存台账、收发存、货位与批次存量、库龄、库存展�
 | `ia_ledger` | 没有所查存货的权限返回 403；仓库（可空），没有权限的仓库不列示，也不计入期初、合计和结存 | 同上 |
 | `ia_en_summary` | 存货、仓库、客户（均必需） | 同上；金额被遮时 `nonzero` 只按数量判断 |
 
-字段权限遮蔽时，金额和单价为 null，响应带 `masked_fields`，数量照给。规则见 [U8 权限](../../guide/permissions.md)。
+字段权限遮蔽时，金额和单价为 null，响应带 `masked_fields`，数量仍返回。规则见 [U8 权限](../../guide/permissions.md)。
 
 ## 库存台账 {#stock_ledger}
 
@@ -121,15 +126,16 @@ POST reports/stock_summary
 ```
 
 - 按存货、仓库编码排序。数量来自已审核的收发记录；`date_to` 为今天时 `closing` 等于现存量。
-- `nonzero` 与金额：带 `include_amount` 时，只调金额、不动数量的行（如存货核算的调整单）也会被 `nonzero` 去掉。要与存货核算金额合计一致，传 `false`。
-- 金额与数量是两个口径（数量来自已审核收发记录，金额来自存货核算记账）。整月已记账时两者对得上；数量以 `opening`、`in_qty`、`out_qty`、`closing` 为准。
-- 没有存货核算查询权限时，`amount_basis` 为 `month` 的响应里四项金额为 null，带 `masked_fields: ["amount"]`，不返回 403。
+- 带 `include_amount` 时，只调金额、不动数量的行（如存货核算的调整单）也会被 `nonzero` 去掉。要与存货核算金额合计一致，传 `nonzero: false`。
+- 金额与数量是两个口径：数量来自已审核收发记录，金额来自存货核算记账。整月已记账时两者对得上；数量以 `opening`、`in_qty`、`out_qty`、`closing` 为准。
+- 没有存货核算查询权限时不返回 403：`amount_basis` 为 `month` 的响应里四项金额为 null，带 `masked_fields: ["amount"]`。
 
 **金额口径**
 
 整月、区间内每个月都已记账、起始月期初有数据时，`amount_basis` 为 `month`，每项给出四项金额（本币，两位小数）：
 
-- `closing_amt` 取末月结存金额；`opening_amt` 取起始月上一个月的结存金额；`in_amt`、`out_amt` 是区间各月入库、出库金额之和。`opening_amt + in_amt − out_amt = closing_amt`。
+- `closing_amt` 取末月结存金额；`opening_amt` 取起始月上一个月的结存金额。
+- `in_amt`、`out_amt` 是区间各月入库、出库金额之和。`opening_amt + in_amt − out_amt = closing_amt`。
 - 起始月为 1 月、或存货核算年中启用而上一个月没有数据时，`opening_amt` 取同年的年初结转行，两者之间不能有别的月份。
 - 存货核算里没有这个存货（仓库）的行，四项金额为 0。
 - 金额只含操作员有数据权限的仓库、存货（与数量同一规则）；`by_wh=false` 时只加有权限的仓库。
@@ -139,7 +145,7 @@ POST reports/stock_summary
 | `amount_basis` | `amount_reason` | 情形 |
 | --- | --- | --- |
 | `partial` | `range` | 区间不是整月（缺省的 `date_to` 是登录日期，一般不是月末） |
-| `partial` | `unbooked` | 区间内有月份存货核算尚未记账 |
+| `partial` | `unbooked` | 区间内有月份存货核算未记账 |
 | `partial` | `no_base` | 没有期初月份的数据（起始月上一个月和年初结转行都没有） |
 | `no_wh` | null | 存货核算不按仓库记账（区间内有仓库为空的行），而 `by_wh=true` 或带了 `wh`。`by_wh=false` 且不带 `wh` 时可取每个存货的金额 |
 
@@ -280,9 +286,14 @@ POST reports/stock_age
 - 现存量：按存货、仓库合并批次，数量不为 0 的行。负库存照列，金额为负。
 - 库龄 = 登录日期 − 最后一次已审核入库的日期。入库包括采购入库、其他入库、产成品入库、库存期初。红字不算。调拨、盘点、形态转换在 U8 里生成其他入库或出库，所以调入也刷新入库日期。
 - 没有入库记录的行 `age_days` 为 null，分段归最后一段。`by_wh=false` 时取各仓里最近一次入库。
-- 呆滞：最后一次已审核出库（其他出库、材料出库、销售出库，红字不算）至今不少于 `idle_days` 天。从没出过库的按最后入库算，刚入库的不算呆滞。入库也没有记录的算呆滞。
-- 金额 = `qty` × 成本月份的结存单价。成本月份是不晚于登录月份的最近一个已记账的存货核算月份。该月（存货，仓库）数量为 0 时用该存货各仓合计的单价；仍没有则 `unit_cost`、`amount` 为 null。
-- 分段、呆滞和总计的 `amount` 只加有成本的行；某组有行却一行也没有成本时，该组 `amount` 为 null。`by_wh=false` 时 `unit_cost` 是加权单价。
+- 呆滞：最后一次已审核出库（其他出库、材料出库、销售出库，红字不算）至今不少于 `idle_days` 天。
+  - 从没出过库的按最后入库日期算，刚入库的不算呆滞。
+  - 入库也没有记录的算呆滞。
+- 金额 = `qty` × 成本月份的结存单价。
+  - 成本月份是不晚于登录月份的最近一个已记账的存货核算月份。
+  - 该月（存货，仓库）数量为 0 时用该存货各仓合计的单价；仍没有则 `unit_cost`、`amount` 为 null。
+- 分段、呆滞和总计的 `amount` 只加有成本的行；某组有行却一行也没有成本时，该组 `amount` 为 null。
+- `by_wh=false` 时 `unit_cost` 是加权单价。
 
 **权限**：功能权限 `ST020205_01`、`ST020204_01` 任一；数据权限按仓库、存货；字段权限：金额另需存货核算查询权限 `IA3011_01`。
 
@@ -343,11 +354,20 @@ POST reports/stock_forecast
 **口径**
 
 - 现存量取现存量表：整行冻结的不算，其余扣冻结量；`include_frozen` 为 true 时取整表数量。
-- 预计入库：采购订单未到货 = 数量 − 累计到货与累计入库中较大的，日期取到货日期；到货单未入库 = 数量 − 拒收 − 合格入库 − 不合格入库，日期取到货单日期；生产订单未入库 = 数量 − 合格入库累计，日期取完工日期。
-- 预计出库：销售订单未发货 = 数量 − 累计发货，日期取预发货日期；发货单未出库 = 数量 − 累计出库，日期取发货日期；生产订单子件未领 = 计划用量 − 已领数量（副产品不算），日期取子件需求开始日期。
-- 订单行的累计到货、累计发货在到货单、发货单上继续往下走，所以每一段数量只算一次。已关闭的单据和行不算；采购订单、到货单、发货单还要已审核。
-- 销售订单是否只算已审核取决于库存选项「是否包含未审核销售订单」：为假（缺省）时只算已审核（`sale_order_checked` 为 true），为真时连未审核的也算（为 false）。生产订单取决于「库存展望是否检查生产订单状态」：为真时只算已审核（`mo_state_checked` 为 true），为假时只排除已关闭的。
-- 不含调拨在途、委外、进口订单和需求预留。可用量与 `stock/current` 的 `qty_forecast_available`（用现存量表上的待入、待出累计列）不是同一个数。
+- 预计入库（日期取括号内）：
+  - 采购订单未到货 = 数量 − 累计到货与累计入库中较大的（到货日期）。
+  - 到货单未入库 = 数量 − 拒收 − 合格入库 − 不合格入库（到货单日期）。
+  - 生产订单未入库 = 数量 − 合格入库累计（完工日期）。
+- 预计出库（日期取括号内）：
+  - 销售订单未发货 = 数量 − 累计发货（预发货日期）。
+  - 发货单未出库 = 数量 − 累计出库（发货日期）。
+  - 生产订单子件未领 = 计划用量 − 已领数量，副产品不算（子件需求开始日期）。
+- 订单行的累计到货、累计发货在到货单、发货单上继续往下走，每一段数量只算一次。
+- 已关闭的单据和行不算；采购订单、到货单、发货单还要已审核。
+- 销售订单是否只算已审核，取决于库存选项「是否包含未审核销售订单」：为假（缺省）时只算已审核（`sale_order_checked` 为 true），为真时连未审核的也算（为 false）。
+- 生产订单取决于库存选项「库存展望是否检查生产订单状态」：为真时只算已审核（`mo_state_checked` 为 true），为假时只排除已关闭的。
+- 不含调拨在途、委外、进口订单和需求预留。
+- 可用量与 `stock/current` 的 `qty_forecast_available`（用现存量表上的待入、待出累计列）不是同一个数。
 
 **权限**：功能权限 `ST020303_01`；数据权限按仓库（没有仓库的预计收发放行）、存货，在按仓库合并之前就过滤，所以 `by_wh=false` 时的各行、合计和 `timeline` 明细同样只含有权限的仓库；没有字段权限遮蔽的金额。
 
@@ -437,7 +457,7 @@ POST reports/ia_ledger
 ```
 
 - 存货不存在返回 404 `not_found`。
-- `opening` 含年初结存，由年初结存（期间 0 的期初结存单；期初暂估单已含在结存里，不重复累计）加之前各期间的收发得出。
+- `opening` 含年初结存：年初结存加之前各期间的收发。年初结存取期间 0 的期初结存单（期初暂估单已含在结存里，不重复累计）。
 - 结存逐行累计收入减发出。入库调整、出库调整只有金额。
 
 **权限**：功能权限 存货明细账查询 `IA3002_01`；数据权限、字段权限见 [存货核算账表](#ia)。
@@ -487,7 +507,7 @@ POST reports/ia_en_summary
 
 ## 存货核算检查 {#ia_anomalies}
 
-列出暂估未回冲的采购入库行和存货核算还没记账的库存单据行。
+列出暂估未回冲的采购入库行和存货核算未记账的库存单据行。
 
 ```op
 POST reports/ia_anomalies
@@ -527,31 +547,57 @@ POST reports/ia_anomalies
  "unbooked": {"count": 0, "items": []}}
 ```
 
-- `unbilled`：已审核的采购入库单行，不含库存期初，入库日期在期末及以前，入库数量不等于已开票数量。采购发票还没到的正常入库也在其中。按 `order` 排序，再按日期、单号。
-- 红字入库未开红字发票时 `residual_qty`、`est_amount` 为负数，照实计入合计，排在最后。
-- `billed_qty` 是查询时的当前开票状态，不是期末当天的：查过去的期间时，期末之后才开的发票已经算进去。
-- `unbooked`：已审核、非库存期初、日期在本期、数量不为 0 的单据行，在存货核算明细里找不到。数量为 0 的行、不参与成本核算的仓库的单据存货核算不记，不算。本期存货核算还没做单据记账时，本期单据都会列出。出库单红字行数量为负，照实给出。按日期从早到晚。
+- `unbilled`：已审核的采购入库单行，不含库存期初，入库日期在期末及以前，入库数量不等于已开票数量。
+  - 采购发票未到的正常入库也在其中。按 `order` 排序，再按日期、单号。
+  - 红字入库未开红字发票时 `residual_qty`、`est_amount` 为负数，照实计入合计，排在最后。
+  - `billed_qty` 是查询时的当前开票状态，不是期末当天的：查过去的期间时，期末之后才开的发票已经算进去。
+- `unbooked`：已审核、非库存期初、日期在本期、数量不为 0 的单据行，在存货核算明细里找不到。按日期从早到晚。
+  - 数量为 0 的行、不参与成本核算的仓库的单据，存货核算不记账，不算。
+  - 本期存货核算未做单据记账时，本期单据都会列出。
+  - 出库单红字行数量为负。
+
 
 **权限**：功能权限 `IA3017_01`、`IA3011_01` 任一；数据权限：供应商（可空）、存货（必需）、仓库（可空），两张清单都按，`count`、`est_amount` 只含有权限的行；字段权限：只对 `unbilled` 段生效（金额）。
 
 <details markdown="1"><summary>U8 实现</summary>
 
-**登录子系统**：`stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_age` 登录 ST；`ia_journal`、`ia_ledger`、`ia_en_summary`、`ia_anomalies` 登录 IA（`ia_anomalies` 同 `ia/post`）。
+**登录子系统**：
 
-**stock_ledger / stock_summary**：七类单据为采购入库 01、其他入库 08、其他出库 09、产成品入库 10、材料出库 11、销售出库 32、库存期初 34，读表头 + 表体（`RdRecord*` / `rdrecords*`）。已审核的判断是表头 `cHandler` 非空。已审核时按（仓库、存货）合计与现存量 `CurrentStock.iQuantity` 一致。`stock_ledger` 按日期、表体 `AutoID` 排序。
+- `stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_age`、`stock_forecast` 登录 ST。
+- `ia_journal`、`ia_ledger`、`ia_en_summary`、`ia_anomalies` 登录 IA（`ia_anomalies` 同 `ia/post`）。
 
-**stock_summary 金额**：取自 `IA_Summary`。`closing_amt` = 末月 `iMoney`；`opening_amt` = 起始月上一个月的 `iMoney`，回退行为年初结转行 `iMonth=0`；`in_amt`、`out_amt` = 区间各月 `iIMoney`、`iOMoney` 之和。已记账判断为各月 `iPeriod=1`。没有存货核算查询权限的功能点是 `IA3011_01`。
+**stock_ledger / stock_summary**
+
+- 七类单据为采购入库 01、其他入库 08、其他出库 09、产成品入库 10、材料出库 11、销售出库 32、库存期初 34，读表头 + 表体（`RdRecord*` / `rdrecords*`）。
+- 已审核的判断是表头 `cHandler` 非空。已审核时按（仓库、存货）合计与现存量 `CurrentStock.iQuantity` 一致。
+- `stock_ledger` 按日期、表体 `AutoID` 排序。
+
+**stock_summary 金额**：取自 `IA_Summary`。
+
+- `closing_amt` = 末月 `iMoney`；`opening_amt` = 起始月上一个月的 `iMoney`，回退行为年初结转行 `iMonth=0`。
+- `in_amt`、`out_amt` = 区间各月 `iIMoney`、`iOMoney` 之和。
+- 已记账判断为各月 `iPeriod=1`。
+- 金额需要的存货核算查询权限功能点是 `IA3011_01`。
 
 **position_stock**：来源 `InvPositionSum`，按其主键翻页。
 
 **batch_stock**：来源 `CurrentStock`，只取有批号的行；`rows` 是合并的 `CurrentStock` 行数。
 
-**stock_age**：现存量取 `CurrentStock`，`CurrentStock.dMdate` 是空的，不用。入库类型 01、08、10、34，出库类型 09、11、32。成本月份 = 不晚于登录月份的最近一个已记账（`IA_Summary.iPeriod=1`）的存货核算月份；单价 = 该月（存货，仓库）的 `iMoney / iNum`。
+**stock_age**
+
+- 现存量取 `CurrentStock`；`CurrentStock.dMdate` 是空的，不用。
+- 入库类型 01、08、10、34，出库类型 09、11、32。
+- 成本月份 = 不晚于登录月份的最近一个已记账（`IA_Summary.iPeriod=1`）的存货核算月份；单价 = 该月（存货，仓库）的 `iMoney / iNum`。
 
 **ia_journal / ia_ledger**：只含 `IA_Subsidiary` 里已记账的记录。年初结存为期间 0 的期初结存单。
 
 **ia_en_summary**：来源发出商品账 `IA_EnSubsidiary`；`in` 是借方，`out` 是贷方；`sale_costing` 是存货核算选项「销售成本核算方式」（`AccInformation` 的 IA `bSaleType`）。年初余额为期间 0 的行的借方列。
 
-**ia_anomalies**：暂估未回冲取已审核（`cHandler` 非空）、非库存期初（`bIsSTQc` = 1 排除）的采购入库单行，已开票数量为 `iSumBillQuantity`（空按 0），单价为 `iUnitCost`。未记账判断：`IA_Subsidiary.ID` 是单据行 `AutoID`，单据类型前缀对得上；销售出库在存货核算里的类型是 3201；不参与成本核算的仓库是 `Warehouse.bInCost` = 0。
+**ia_anomalies**
+
+- 暂估未回冲：已审核（`cHandler` 非空）、非库存期初（`bIsSTQc` = 1 排除）的采购入库单行，已开票数量为 `iSumBillQuantity`（空按 0），单价为 `iUnitCost`。
+- 未记账判断：`IA_Subsidiary.ID` 是单据行 `AutoID`，单据类型前缀对得上；销售出库在存货核算里的类型是 3201。
+- 不参与成本核算的仓库是 `Warehouse.bInCost` = 0。
+
 
 </details>

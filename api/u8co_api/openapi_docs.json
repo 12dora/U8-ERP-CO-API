@@ -65,7 +65,7 @@
       "target": "802"
      },
      "page": "guide/accounts.html",
-     "purpose": "为此前经 U8 系统管理等其他途径建立的测试账套一次性写入桥标记表（dbo.u8co_test_account），之后方可刷新或删除。",
+     "purpose": "执行时：",
      "values": []
     }
    ],
@@ -81,7 +81,7 @@
       "job_id": "copy_802_20261215120000_abcd1234"
      },
      "page": "guide/accounts.html",
-     "purpose": "按失败或中断的账套维护任务 id 精确清理该任务记录已创建的残留产物（数据库、临时备份文件与 UFSystem 目标行注册），即使未及写入标记也可安全回收，未记录的产物绝不删除。",
+     "purpose": "按任务 id 清理失败或中断的账套维护任务留下的产物：数据库、临时备份文件与 UFSystem 目标行注册。",
      "values": []
     }
    ],
@@ -115,7 +115,7 @@
       "target": "802"
      },
      "page": "guide/accounts.html",
-     "purpose": "删除带标记测试账套在 UFSystem 中的目标行注册与对应的两个数据库；若目标因维护任务中途失败尚未写入标记，可按该目标最近一次失败或中断任务登记的产物定向清理。",
+     "purpose": "目标因维护任务中途失败、尚未写入标记时，按该目标最近一次失败或中断任务登记的产物清理。",
      "values": []
     }
    ],
@@ -160,7 +160,7 @@
       "target": "802"
      },
      "page": "guide/accounts.html",
-     "purpose": "按目标账套标记中记录的来源重新备份还原并刷新目标账套，同时保留 accountOps.keepOperators 与请求 keep_operators 在目标账套上的 UA_HoldAuth 权限行。",
+     "purpose": "保留 accountOps.keepOperators 与请求 keep_operators 在目标账套上的 UA_HoldAuth 权限行。",
      "values": []
     }
    ],
@@ -568,7 +568,7 @@
       "type": "sale_invoice"
      },
      "page": "ref/arap/voucher.html",
-     "purpose": "按原单据重新拼一张应收应付生成的凭证，原号保存：凭证号、制单日期、凭证类别、附单据数和外部业务号（coutno_id）都不变，单据上的凭证号不用改。",
+     "purpose": "支持全部 8 类 AR/AP 单据，往来按科目分成几条分录的凭证同样支持。",
      "values": [
       "sale_invoice",
       "purchase_invoice",
@@ -3721,7 +3721,7 @@
       "sign": "转"
      },
      "page": "ref/gl/vouchers.html",
-     "purpose": "把一张已记账的凭证整张或按指定分录（entries）复制为红字凭证（金额取负），同 U8 凭证界面的「冲销凭证」。",
+     "purpose": "支持用 entries 部分冲销、用 allow_repeat: true 多次冲销。",
      "values": []
     }
    ],
@@ -3988,7 +3988,7 @@
       "period": 9
      },
      "page": "ref/period/ia.html",
-     "purpose": "按全月平均法计算各结存键的出库单价并给本月出库单据定成本，或取消期末处理。",
+     "purpose": "按账套计价方式做期末处理（给本月出库单据定成本并标记汇总表），或取消期末处理。",
      "values": []
     }
    ],
@@ -4218,6 +4218,10 @@
       "op-meta-fields-inventory_price_adjust",
       "op-meta-fields-sale_return_apply",
       "op-meta-fields-sale_quote",
+      "op-meta-fields-arrival_reject",
+      "op-meta-fields-assembly",
+      "op-meta-fields-disassembly",
+      "op-meta-fields-material_app",
       "op-meta-fields-customer",
       "op-meta-fields-vendor",
       "op-meta-fields-inventory",
@@ -4256,7 +4260,8 @@
       "op-meta-fields-customer_contact",
       "op-meta-fields-vendor_contact",
       "op-meta-fields-reason",
-      "op-meta-fields-equipment"
+      "op-meta-fields-equipment",
+      "op-meta-fields-expense_item"
      ],
      "example": {
       "acc": "801",
@@ -4310,6 +4315,10 @@
       "inventory_price_adjust",
       "sale_return_apply",
       "sale_quote",
+      "arrival_reject",
+      "assembly",
+      "disassembly",
+      "material_app",
       "customer",
       "vendor",
       "inventory",
@@ -4348,7 +4357,8 @@
       "customer_contact",
       "vendor_contact",
       "reason",
-      "equipment"
+      "equipment",
+      "expense_item"
      ]
     }
    ],
@@ -4372,7 +4382,7 @@
       "route": "invoice_from_dispatch"
      },
      "page": "ref/system/meta.html",
-     "purpose": "在服务器端按 SQL 统计窗口内手工单据的参照视图与目标表各列关系计数（SAME / DIFF / TARGET_NULL / SOURCE_NULL / BOTH_NULL，规整 null ≡ 0 ≡ ''），并按 copy（非双空样本 ≥ 30 且 SAME ≥ 99%，手工照搬）、own（非双空样本 ≥ 30 且 SAME ≤ 1%，手工几乎从不照搬，桥不照搬）、mixed（其余，照旧照搬）、unknown（样本 < 30）分类，生成单据画像 JSON。",
+     "purpose": "skipped 列出画像生效后桥不再复制的列（已排除受保护的列），供确认画像的人核对。",
      "values": []
     }
    ],
@@ -4385,7 +4395,7 @@
     {
      "anchor": "op-meta-settings_fingerprint",
      "page": "ref/system/meta.html",
-     "purpose": "返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；detail=1 分页拉取单块全列明细，用于变更比对和把设置同步到测试通道。",
+     "purpose": "返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；detail=1 分页拉取单块全列明细，用于比对变更和同步设置。",
      "values": []
     }
    ],
@@ -4439,7 +4449,11 @@
       "op-meta-view-ia_adjust",
       "op-meta-view-inventory_price_adjust",
       "op-meta-view-sale_return_apply",
-      "op-meta-view-sale_quote"
+      "op-meta-view-sale_quote",
+      "op-meta-view-arrival_reject",
+      "op-meta-view-assembly",
+      "op-meta-view-disassembly",
+      "op-meta-view-material_app"
      ],
      "example": {
       "acc": "801",
@@ -4491,7 +4505,11 @@
       "ia_adjust",
       "inventory_price_adjust",
       "sale_return_apply",
-      "sale_quote"
+      "sale_quote",
+      "arrival_reject",
+      "assembly",
+      "disassembly",
+      "material_app"
      ]
     }
    ],
@@ -5802,7 +5820,7 @@
       "period": 9
      },
      "page": "ref/reports/stock.html",
-     "purpose": "列出暂估未回冲的采购入库行和存货核算还没记账的库存单据行。",
+     "purpose": "列出暂估未回冲的采购入库行和存货核算未记账的库存单据行。",
      "values": []
     }
    ],
@@ -10477,7 +10495,7 @@
       "type": "arrival"
      },
      "page": "ref/purchase/arrival.html",
-     "purpose": "修改未审核到货单，支持改价、改税率、增减数量（不超过采购订单行上限）、删行（至少留一行），以及参照本单已有行所引用的任一张采购订单新增行（op: \"add\"，带 source_line_id 和 iquantity，可选 ioricost / ioritaxcost / itaxrate / cwhcode / cbmemo / cdefine22–cdefine37，本币按本单表头汇率与税率计算）。",
+     "purpose": "修改未审核到货单的单价、税率、数量和表体行。",
      "values": [
       "arrival"
      ]
@@ -10523,7 +10541,7 @@
       "type": "purchase_return"
      },
      "page": "ref/purchase/purchase-return.html",
-     "purpose": "修改未审核采购退货单，支持改价（ioricost / ioritaxcost，互斥）、改税率（itaxrate）、增减数量（不超过来源剩余可退数量）、删行（至少留一行），以及参照本单已有行引用的任一张到货单或采购订单新增行（op: \"add\"，带 source_line_id 和正数 iquantity，按本单表头汇率与税率计算）。",
+     "purpose": "修改未审核采购退货单的单价、税率、数量和表体行。",
      "values": [
       "purchase_return"
      ]
@@ -10547,7 +10565,7 @@
       "type": "purchase_invoice"
      },
      "page": "ref/purchase/purchase-invoice.html",
-     "purpose": "修改未复核采购发票，支持改价（ioricost / ioritaxcost，互斥；普通发票 02 两者均生效）、改税率（itaxrate；普通发票 02 须为 0）、增减数量（不超过来源入库行可开票剩余）、删行（至少留一行），以及参照本单已有行引用的任一张已审核入库单新增行（op: \"add\"，带 source_line_id 和正数 ipbvquantity，按本单表头汇率与税率计算）。",
+     "purpose": "修改未复核采购发票的单价、税率、数量和表体行。",
      "values": [
       "purchase_invoice"
      ]
@@ -10572,7 +10590,7 @@
       "type": "purchase_in"
      },
      "page": "ref/stock/purchase-in.html",
-     "purpose": "修改未审核的采购入库单。",
+     "purpose": "修改未审核的采购入库单，可改的内容按单据来源区分。",
      "values": [
       "purchase_in"
      ]
@@ -10598,7 +10616,7 @@
       "type": "sale_out"
      },
      "page": "ref/stock/sale-out.html",
-     "purpose": "修改未审核的销售出库单（来源为发货单的，带 reverify 时也可以是已审核的）。",
+     "purpose": "修改未审核的销售出库单（来源为发货单的，带 reverify 或 unverify 时也可以是已审核的）。",
      "values": [
       "sale_out"
      ]
@@ -10623,7 +10641,7 @@
       "type": "material_out"
      },
      "page": "ref/stock/material-out.html",
-     "purpose": "修改未审核的材料出库单。",
+     "purpose": "来源为库存的单据：",
      "values": [
       "material_out"
      ]

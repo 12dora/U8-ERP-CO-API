@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from tests.test_co_gate import FakeBridge, _client, _login
-from u8co_api.co_bridge import to_api_error, transport_error
+from u8co_api.co_bridge import _RETRY_AFTER, to_api_error, transport_error
 from u8co_api.co_models import ErrorBody, ErrorDetail
 from u8co_api.errors import (
     BRIDGE_NOT_FOUND_HINT,
@@ -33,6 +33,8 @@ _RETRYABLE = (
     "compose_time_cap",
     "u8_license_hold",
     "ledger_unavailable",
+    "lock_timeout",
+    "deadlock",
 )
 _NOT_RETRYABLE = (
     "outcome_unknown",
@@ -64,6 +66,10 @@ def _error(fake: FakeBridge, error: ApiError) -> dict:
 
 def test_retryable_table_is_exact() -> None:
     assert frozenset(_RETRYABLE) == RETRYABLE_CODES
+
+
+def test_codes_with_retry_after_are_retryable() -> None:
+    assert _RETRY_AFTER.keys() <= RETRYABLE_CODES
 
 
 @pytest.mark.parametrize("code", _RETRYABLE)

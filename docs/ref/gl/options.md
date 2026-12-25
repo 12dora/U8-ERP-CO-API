@@ -24,7 +24,10 @@ POST gl/options
 ```
 
 - `items` 为 1 到 30 项 `{选项名: 值}`，选项名同 `reports/options` 返回的 `name`。响应的 `items` 是回读的值：布尔型 bool，整数型 int，其余字符串。
-- 值按选项类型：布尔只收 `true` / `false`（或字符串 `"True"` / `"False"`）；Long、Integer、byte 只收 int32 范围的整数；其余是 0 到 50 个字母、数字、汉字、空格、点、连字符或下划线。不合类型 400 `bad_request`，`field` 为 `items.<选项名>`。
+- 值按选项类型校验，不合类型 400 `bad_request`，`field` 为 `items.<选项名>`：
+    - 布尔：只收 `true` / `false`（或字符串 `"True"` / `"False"`）；
+    - Long、Integer、byte：只收 int32 范围的整数；
+    - 其余：0 到 50 个字母、数字、汉字、空格、点、连字符或下划线。
 - U8 每次整份保存，库里存成 `1` / `0` 的布尔选项会规整成 `True` / `False`（同 U8 界面）。
 - 功能权限 `GL010802`。预演是 `validate` 模式，`detail.options.items` 是每项的 `type`、`before`（U8 字典里的原值）和 `after`。
 
@@ -43,7 +46,7 @@ POST gl/options
 <details markdown="1"><summary>U8 实现</summary>
 
 - 选项来自 `AccInformation`（`cSysID=GL`，`bEnable=1` 的行）；`bcdefineass*` 存在 `AccInformation_Year`，登录年度必须有这一行；选项名是 `AccInformation.cName`。
-- 写入照 U8 界面：总账 .NET 组件 `UFIDA.U8.GL.Dal.AccInformationDao` 取当前的整份选项字典（`GetVoucherControlsParameters`），改请求里的项，整份交给 `SaveOptions`（它自己提交）。
+- 写入方式同 U8 界面：总账 .NET 组件 `UFIDA.U8.GL.Dal.AccInformationDao` 取当前的整份选项字典（`GetVoucherControlsParameters`），改请求里的项，整份交给 `SaveOptions`（它自己提交）。
 - U8 的组件把值拼进 SQL、也不看 `bEnable`，所以桥在调用前检查选项名和值。
 - 账套打开「打印设置按客户端保存」（`bPrnSaveInClient`）时，U8 按工作站另存打印设置；桥以本机名作工作站，效果同在桥所在机器上运行的 U8 客户端保存。
 - 锁 `gl:options`（两次修改串行）。写入策略里归 (`gl`, `options`)。

@@ -26,6 +26,9 @@
 
 - [快速开始（第一次调用）](docs/guide/quickstart.md): 取令牌、健康检查、登录检查、读一张单据、预演新增
 - [请求约定](docs/guide/conventions.md): 两个入口、公共参数、响应裁剪、翻页与增量
+- [认证](docs/guide/auth.md): 访问令牌与权限声明
+- [U8 权限](docs/guide/permissions.md): 功能权限、数据权限与字段权限
+- [测试账套维护](docs/guide/accounts.md): 复制、刷新、删除与收编测试账套
 - [写入：幂等、预演与开关](docs/guide/writes.md): 幂等键、预演、默认关闭的写入、只读账套
 - [错误码](docs/guide/errors.md): 错误体结构、全部错误码、重试规则
 - [单据通用规则](docs/guide/vouchers.md): 读取、列表、新增、修改、删除、审核、关闭、生单的通用规则

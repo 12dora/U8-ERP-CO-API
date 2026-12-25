@@ -57,7 +57,7 @@ POST reports/arap_aging
 | 列 | 含义 |
 | --- | --- |
 | `side`、`as_of` | 回显：`ar` / `ap`；截止日期 |
-| `basis`、`group_by`、`buckets` | 回显口径。`buckets[]` 为 `{key, from, to}`：第一项 `not_due`（账龄 ≤ 0），其后每个区间一项（`key` 形如 `1-30`、`31-60`），最后一项没有上限（`91+`）；共请求的区间数 + 2 项 |
+| `basis`、`group_by`、`buckets` | 回显口径。`buckets[]` 为 `{key, from, to}`：第一项 `not_due`（账龄 ≤ 0），其后每个区间一项（`key` 形如 `1-30`、`31-60`），最后一项没有上限（`91+`）；项数 = 请求的区间数 + 2 |
 | `default_credit_days` | 请求给了才回显 |
 | `items[].partner`、`items[].name` | `group_by=partner` 或 `partner_person` 的分组键 |
 | `items[].person_code`、`items[].person_name`、`items[].person_source` | `group_by=person` 或 `partner_person` 的分组键。`person_source`：`document` 全部取自单据，`customer` / `vendor` 全部取自档案，`mixed` 两者都有。业务员为空的一组三项都是 null |
@@ -87,18 +87,25 @@ POST reports/arap_aging
 
 | 规则 | 说明 |
 | --- | --- |
-| 到期日（`basis=due`） | 取明细行的收款（付款）日期。没有时，信用期不为 0 的取信用起算日（没有则单据日期）加信用期，不加 `default_credit_days`。信用期为 0 或空的取起算日加 `default_credit_days`；该值为 0 时与不给相同 |
+| 到期日（`basis=due`） | 取明细行的收款（付款）日期 |
+| 到期日的推算 | 没有收款日期时：信用期不为 0 的取信用起算日（没有则单据日期）加信用期，不加 `default_credit_days`；信用期为 0 或空的取起算日加 `default_credit_days`，该值为 0 与不给相同 |
 | 无信用期的客户（供应商） | 信用期为 0 且未填收款日期时，到期日落在单据日期，`overdue` 等于全部余额。此时用 `default_credit_days`（如 30）按统一账期算逾期 |
 | 业务员 | 取原单据明细上的业务员（只看原单自己的行，核销行不用）；原单没有时取客户（供应商）档案的专管业务员；都没有时归入业务员为空的一组。未核销的收付款单本身就是原单，按自己的业务员归组 |
-| 最长逾期 | 只让核销后净余额仍大于 0 的原单参与，按往来单位、原单类型、原单号合计，同号不同类型分开；不给单据号。若有 `others` / `totals`，这两项取成员最大值及该成员的 `oldest_overdue_date` |
+| 最长逾期 | 只算核销后净余额仍大于 0 的原单，按往来单位、原单类型、原单号合计，同号不同类型分开；不给单据号。若有 `others` / `totals`，这两项取成员最大值及该成员的 `oldest_overdue_date` |
 
 - 排序按分组键，业务员为空的一组在最前。`after` 只能用同一 `group_by` 的上一页 `next`，混用 400。
 - 账龄天数 = `as_of` − 起算日期。应收先把核销分摊回原单据再算账龄，应付按明细行算。坏账收回等处理行与其他行一样计入余额和账龄。
 - 逾期是毛额：`overdue` 只合计单据逾期的部分，未核销收付款不冲抵，单列在 `prepaid`。一个单位可能 `overdue` 大于 0 而 `balance` 小于等于 0。
 - 按业务员分组时，单据有业务员而收付款单没有的单位会拆成两行（业务员一行正的逾期，空业务员一行负的余额）。
-- 不带 `overdue_only` 时各分组方式的 `balance`、`prepaid` 合计相同；`nonzero` 去掉余额和预收付都为 0 的行（区间内可能正负相抵），所以各区间和 `overdue` 的合计在不同分组下可能略有出入。未与 U8 客户端账龄表逐项核对的情形：坏账收回行、下述业务员权限选项关闭时。
+- 不带 `overdue_only` 时各分组方式的 `balance`、`prepaid` 合计相同。`nonzero` 去掉余额和预收付都为 0 的行（区间内可能正负相抵），所以各区间和 `overdue` 的合计在不同分组下可能略有出入。
+- 以下情形未在 U8 V18.0 上与客户端账龄表逐项核对：坏账收回行、下述业务员权限选项关闭时。
 
-**权限**：功能权限应收账龄分析 `AR060301` 或 UAP 报表视图「查询:应收账龄分析」`AR[__]bdfd5d21-763b-4d7b-a6ae-eb3abb026f91_001_01` 任一（应付 `AP060301` / `AP[__]5d20e375-da98-4d59-a5a5-345d9123f2d0_002_01`）。
+**权限**（功能权限，任一）：
+
+| 报表 | 应收 | 应付 |
+| --- | --- | --- |
+| 账龄分析 | `AR060301` | `AP060301` |
+| UAP 报表视图「查询:应收账龄分析」（应付同理） | `AR[__]bdfd5d21-763b-4d7b-a6ae-eb3abb026f91_001_01` | `AP[__]5d20e375-da98-4d59-a5a5-345d9123f2d0_002_01` |
 
 **数据权限（客户、供应商）**：按明细的往来单位过滤，不看应收 / 应付选项的「启用客户（供应商）权限」开关，只要该对象受控就过滤。
 
@@ -211,7 +218,10 @@ flag: AR, AP
 - 包括本服务 [`arap/writeoff`](../arap/writeoff.md) 和 U8 客户端做的核销。按登记日期降序、核销号降序。
 - 找不到的收付款单或单据不报 404，结果为空。
 - 金额是原币、两位小数：应收取被核销单据一侧的贷方减借方，应付取借方减贷方，与取消核销加回的金额相同。
-- `cancellable` 与 `arap/writeoff/cancel` 用同一套判断，顺序和消息相同：超过 500 行、不是一张收付款单对单据的核销、已制单、涉及合同、外币、跨期间、收付款单或单据找不到、采购发票被网络锁定、期间已结账、之后还有其他处理、应收一侧账套里有未审核的收款单。
+- `cancellable` 与 `arap/writeoff/cancel` 用同一套判断，顺序和消息相同：
+  - 超过 500 行、不是单张收付款单对单据的核销、已制单、涉及合同；
+  - 币种或汇率不一致、跨期间、收付款单或单据不存在、采购发票被网络锁定；
+  - 期间已结账、之后存在其他处理、应收侧账套有未审核的收款单。
 - 判断不加锁，是查询时刻的快照；取消时服务在事务里带锁重查。
 
 **权限**：功能权限应收核销明细表 `AR060107`、手工核销 `AR050201`、选择收款 `AR0503`、取消操作 `AR0807` 任一（应付 `AP060107`、`AP050201`、`AP0503`、`AP0807`）；数据权限按客户或供应商，越权的批次不列。
@@ -240,7 +250,7 @@ flag: AR, AP
 | `items[].code` | 单号或处理号 |
 | `items[].partner` | 往来单位编码；涉及多个时为 null |
 | `items[].reg_date`、`items[].period` | 登记日期、期间（计提坏账为计提月份） |
-| `items[].amount` | 本币，两位小数。单据按自身方向记（红字为负，收付款单、退款单按单据金额记正数）；批次取借方、贷方两列正数合计中较大的一个（全为负数时取负数合计），汇兑损益是往来余额调整额（应收借减贷、应付贷减借），计提坏账是计提额 |
+| `items[].amount` | 本币，两位小数。取法见下 |
 | `items[].voucherable` | 能否用本服务制单 |
 | `items[].route` | 能时为 [`arap/voucher`](../arap/voucher.md) 或 [`arap/process/voucher`](../arap/process.md)，不能时 null |
 | `items[].reason` | 不能制单的原因，能时 null |
@@ -258,13 +268,32 @@ flag: AR, AP
  "next": null}
 ```
 
-**单据类型对应**：应收销售发票 `26` / `27` → `sale_invoice`，应收单 `R0` → `ar_bill`，收款单 `48` → `ar_receipt`，退款 `49` → `ar_refund`。应付采购发票 `01` / `02` → `purchase_invoice`，应付单 `P0` → `ap_bill`，付款单 `49` → `ap_payment`，退款 `48` → `ap_refund`。只列审核登记（期间大于 0）的单据。
+**单据类型对应**（只列审核登记、期间大于 0 的单据）：
+
+| 侧 | 单据类型代码 → `kind` |
+| --- | --- |
+| 应收 | 销售发票 `26` / `27` → `sale_invoice`；应收单 `R0` → `ar_bill`；收款单 `48` → `ar_receipt`；退款 `49` → `ar_refund` |
+| 应付 | 采购发票 `01` / `02` → `purchase_invoice`；应付单 `P0` → `ap_bill`；付款单 `49` → `ap_payment`；退款 `48` → `ap_refund` |
+
+**`amount` 的取法**：
+
+- 单据按自身方向记：红字为负，收付款单、退款单按单据金额记正数。
+- 批次取借方、贷方两列正数合计中较大的一个（全为负数时取负数合计）。
+- 汇兑损益批次是往来余额调整额（应收借减贷、应付贷减借）；计提坏账是计提额。
 
 **不能制单的情况**：
 
-- 单据范围：核销批次；单据类型、处理类型或处理号不在两个制单接口范围内；只对测试账套开放的处理（汇兑损益、坏账处理、应付票据）。
-- 单据状态：外币单据；红字单据（退款单除外）；现结发票；已用于坏账收回的收款单；部分行已制单。
-- 期间与数据：登记期间应收（应付）已结账；计提坏账金额为 0 或参数行异常；票据处理记录缺失或不完整（含有贴现利息、没有银行科目）等。
+- 单据范围：
+  - 单据类型、处理类型或处理号不在两个制单接口范围内；
+  - 账套关闭核销制单选项（`bHXNeedZd`）时的核销批次；
+  - 只对测试账套开放的处理（汇兑损益、坏账处理、应付票据）。
+- 单据状态：
+  - 缺少有效汇率的外币单据；汇兑损益、核销（`9P`）、坏账（`9G`）以外的外币处理批次；
+  - 非测试账套上的现结发票；已用于坏账收回的收款单；部分行已制单。
+- 期间与数据：
+  - 登记期间应收（应付）已结账；
+  - 计提坏账金额为 0 或参数行异常；
+  - 票据处理记录缺失或不完整（含有贴现利息、没有银行科目）等。
 
 判断与制单接口读单据时的检查一致，只读不加锁，是查询时刻的快照。
 
@@ -272,7 +301,8 @@ flag: AR, AP
 - 按登记日期、类别（单据、处理、核销）、单据类型与单号（批次是批次号与处理类型）升序。
 - 处理批次按处理号前缀归应收或应付一侧：应收冲应付在 `flag=AR`，应付冲应收在 `flag=AP`。
 - `partner` 过滤时，整张单据（整批）里有该单位就列出，金额仍是整张的；此时不列计提坏账。
-- `voucherable` 不检查制单日期：`voucher_date`（缺省单据日期或最晚的处理日期）须在登录年度内，该期间总账和应收（应付）未结账。分录的科目、辅助核算、现金流量项目、凭证类别和重复凭证检查在制单时进行；汇兑损益制单另需 `pl_code`。
+- `voucherable` 不检查制单日期：`voucher_date`（缺省单据日期或最晚的处理日期）须在登录年度内，该期间总账和应收（应付）未结账。
+- 分录的科目、辅助核算、现金流量项目、凭证类别和重复凭证检查在制单时进行；汇兑损益制单另需 `pl_code`。
 
 **权限**：功能权限应收生成凭证列表查询 `AR0402`（应付 `AP0402`）；数据权限按客户或供应商，部门、业务员有值时一并检查，整张单据（整批）在本侧往来明细上的行都有权限才列出和计数。
 
@@ -377,8 +407,9 @@ POST reports/customer_credit
 - 信用检查点为「保存」时各项都含未审核单据；为「审核」时只含已审核的，订单和发货单改用 U8 的已审核累计列。
 - 订单一项按「信用余额控制用余额表」打开时的口径；关闭时的 U8 算法未覆盖。
 - U8 的信用检查按信用单位合并同一 `credit_company` 下全部客户的占用；本报表按客户逐个列出，需要时自行相加。
-- 本报表是实时口径。经 `vouchers/create` 保存销售订单时的信用检查（超额 409「信用检查不通过」）依赖信用余额表：余额表未重算时 U8 只拿本单金额与额度比较，不计已有的未开票发货单，两者结果会不一致。
-- 未与 U8 客户端「信用余额表」逐项核对。
+- 本报表是实时口径。经 `vouchers/create` 保存销售订单时的信用检查（超额 409「信用检查不通过」）依赖信用余额表：
+  - 余额表未重算时，U8 只拿本单金额与额度比较，不计已有的未开票发货单，两者结果会不一致。
+- 未在 U8 V18.0 上与客户端「信用余额表」逐项核对。
 
 **权限**：功能权限信用余额表 `SA040410_01`；数据权限按客户。
 
@@ -387,35 +418,46 @@ POST reports/customer_credit
 **arap_balance、arap_detail、arap_aging**：数据源为应收明细 `Ar_Detail` / 应付明细 `Ap_Detail`，日期口径为登记日期；桥登录子系统按 `side` 取 AR 或 AP。
 
 **arap_aging**
-- 到期日取明细行的收款（付款）日期 `dGatheringDate`；没有时，信用期 `iCreditPeriod` 不为 0 的取信用起算日 `dCreditStart`（没有取单据日期）加信用期；信用期为 0 或空的取起算日加 `default_credit_days`。
+
+- 到期日取明细行的收款（付款）日期 `dGatheringDate`。没有时：
+  - 信用期 `iCreditPeriod` 不为 0：信用起算日 `dCreditStart`（没有取单据日期）加信用期。
+  - 信用期为 0 或空：起算日加 `default_credit_days`。
 - 业务员取原单据明细上的 `cPerson`，原单没有时取客户档案专管业务员 `cCusPPerson`（供应商 `cVenPPerson`）。
 - 业务员权限开关为 `AccInformation.PersonAuthCtrl`。
 - 坏账收回行的处理方式 `cProcStyle=9H`。
 
 **arap_detail**
+
 - 核销行 `cProcStyle=9P`。
 - `doc_type` 取 `cVouchType`。
 - 登录子系统按 `side` 为 AR 或 AP。
 
 **arap_writeoffs**
-- 核销号为 `Ar_Detail` / `Ap_Detail` 的 `cCancelNo`，`cProcStyle=9P`，前缀 `HXAR` / `HXAP`；收付款单 id 为 `Ap_CloseBill.iID`，行 id 取自自身冲减行的 `iCoClosesID`（`Ap_CloseBills.ID`）。
-- 过滤字段对应：`partner` → `cDwCode`；`receipt_code` → `cVouchID`；`target_code` → `cCoVouchID`（不含收付款单自身的冲减行）；日期 → `dRegDate`；期间 → `iPeriod`；年度在 `UFSYSTEM..UA_Period` 上按登记日期查（找不到取日期的年份）。
+
+- 核销号为 `Ar_Detail` / `Ap_Detail` 的 `cCancelNo`，`cProcStyle=9P`，前缀 `HXAR` / `HXAP`。
+- 收付款单 id 为 `Ap_CloseBill.iID`，行 id 取自自身冲减行的 `iCoClosesID`（`Ap_CloseBills.ID`）。
+- 过滤字段对应：`partner` → `cDwCode`；`receipt_code` → `cVouchID`；`target_code` → `cCoVouchID`（不含收付款单自身的冲减行）；日期 → `dRegDate`；期间 → `iPeriod`。
+- 年度在 `UFSYSTEM..UA_Period` 上按登记日期查，找不到取日期的年份。
 - `target.id` 为 `SBVID`、`PBVID` 或 `Ap_Vouch.Auto_ID`；`targets[].line_id` 为发票行 `iBVid`；`vouch_type` 为 `cCoVouchType` 原值。
 - 核销人 `cOperator`（U8 里是姓名）。凭证取自 `cPZid`、`cGLSign`、`iGLno_id`、`dPZDate`。
 - 应收金额取 `iCAmount_f`，应付取 `iDAmount_f`。
 - 登录子系统按 `flag` 为 AR 或 AP。
 
+
 **arap_pending_vouchers**
+
 - 未制单按往来明细 `cPZid` 为空（NULL）认定。
 - 数据权限取 `cDwCode`、部门、业务员。
 - 登录子系统按 `flag` 为 AR 或 AP。
 
 **notes_due**
+
 - 来源是票据表 `AP_Note`（`cFlag` 分 AR / AP），金额取本币列 `iAmount_Local`、`iRAmount_Local`。
 - 状态取最近一次处理记录（`AP_Note_Sub`，按处理日期、主键取最后一条）：贴现 `9D`、背书 `9E`、退回 `9C`、结算 `9A`。
 - 往来单位编码列 `cDwCode`；登录子系统按 `side` 为 AR 或 AP。
 
 **customer_credit**
+
 - 口径与 U8 信用余额表一致（`Sa_saleCreReport` 及 `CreditSoForReport`、`CreditDLForReport`、`CreditBillForReport`、视图 `Ap_CreditDetail`）。
 - `ar` 取应收明细 `iFlag<2`，检查点为保存时另加未审核的应收单、收款单。
 - 检查点为销售选项 `bCrCheckWhen`，审核时订单和发货单用已审核累计列（`fVeriDispQty`、`fVeriBillQty` 等）；余额表选项为 `bUseBanlaceTable`；公式为 `cCrCheckFunction`。

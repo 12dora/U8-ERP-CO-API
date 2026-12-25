@@ -24,7 +24,7 @@ summary: 用 U8 自己的报表组件运行登记在报表库里的通用报表�
 | 只读账套 | 只开放 `uapReports.readonlyVerifiedFamilies` 里的报表组件，其他回 403 `report_not_verified`。目录的 `readonly_verified` 标出可运行的报表。详见[只读账套](../../guide/writes.md#read-only) |
 | 翻页 | 按行序键集翻页，`limit` 1 到 1000，缺省 200；一页超过约 6 MB 时提前截断并给 `next`。`total` 是结果总行数，`next` 不透明。翻页可以只带 `after` |
 | 结果缓存 | 同一账套、年度、操作员、报表、视图和条件在 `uapReports.cacheMinutes`（缺省 10 分钟）内重复运行时复用结果，`cache_hit` 为 `true`，`expires_at`（UTC）为失效时刻 |
-| 护栏 | 同一调用方在同一账套上同时只跑一个请求（含翻页）。报表组件每分钟最多运行 `uapReports.ratePerMinute`（缺省 6）次，缓存命中和翻页不计 |
+| 护栏 | 同一调用方在同一账套上同时仅允许执行一个请求（含翻页）。报表组件每分钟最多运行 `uapReports.ratePerMinute`（缺省 6）次，缓存命中和翻页不计 |
 | 超时 | 一次运行超过 `uapReports.timeBudgetSeconds`（缺省 60 秒）时丢弃结果，504 `report_timeout`，请缩小过滤范围 |
 
 过滤项（`describe` 的 `filters`）：
@@ -200,7 +200,7 @@ MCP 工具 `u8_report_uap`：参数 `action`（`catalog`、`describe`、`run`）
 | 403 | `feature_disabled` | 接口未启用 |
 | 403 | `report_not_verified` | 只读账套不开放该报表 |
 | 404 | `report_not_found` | 没有这张报表 |
-| 409、422 | `report_not_runnable` | 该报表不能通过接口运行 |
+| 422 | `report_not_runnable` | 该报表不能通过接口运行 |
 | 429 | `rate_limited` | 超过每分钟运行次数，带 `Retry-After` |
 | 503 | `u8_license_full` | 许可点数已满，带 `Retry-After` |
 | 503 | `unavailable` | 没有收到桥的结果，可以重试 |
@@ -212,10 +212,14 @@ MCP 工具 `u8_report_uap`：参数 `action`（`catalog`、`describe`、`run`）
 <details markdown="1"><summary>U8 实现</summary>
 
 - 报表登记在 UFMeta 的 `UAP_Report`。组件为 COM 报表组件，数据源不是临时表的报表、.NET 组件不可运行。
-- 登录子系统：`catalog`、`describe` 用 SA。`run` 在报表自己的子系统（`UAP_Report.SubID`）上运行组件：报表标识形如 `SA[__]…` 时按前缀登录，没有这种前缀或属于稀缺产品包时先用 SA 登录，再按 `SubID` 另开一次登录、用完即关。
+- 登录子系统：`catalog`、`describe` 用 SA。`run` 在报表自己的子系统（`UAP_Report.SubID`）上运行组件：
+  - 报表标识形如 `SA[__]…` 时按前缀登录。
+  - 没有这种前缀或属于稀缺产品包时先用 SA 登录，再按 `SubID` 另开一次登录、用完即关。
 - 稀缺产品包（`uapReports.scarcePacks`，缺省 `HK`，即成本管理 CA）只在运行组件时登录、用完即注销。翻页和缓存命中只读桥的结果表，用 SA 登录，不占该产品包。
-- 功能权限前缀按视图、再按报表取自 UFMeta 的 `UAP_ReportView_AuthId`，没有时取账套库 `Rpt_GlbDef_Base`。字段权限用 U8 的字段权限组件取视图对操作员不可见的列。视图序号为 77 时，持有前缀 + `01` 也算有视图权限（同 U8 的视图权限检查）。
-- 只读账套开放前，已在测试通道核对运行前后账套库的版本号、索引更新计数和用户表总数都不变。`verify_readonly` 返回这三项的前后值。
+- 功能权限前缀按视图、再按报表取自 UFMeta 的 `UAP_ReportView_AuthId`，没有时取账套库 `Rpt_GlbDef_Base`。
+- 字段权限用 U8 的字段权限组件取视图对操作员不可见的列。
+- 视图序号为 77 时，持有前缀 + `01` 也算有视图权限（同 U8 的视图权限检查）。
+- `verify_readonly` 返回运行前后账套库的版本号、索引更新计数和用户表总数三项值，用于核对运行不改动账套库。
 - 组件结果复制到桥自己的 tempdb 表，按行序键集翻页。组件结果表有标识列时按它排序复制，否则行序是组件结果表的扫描顺序。组件生成的临时表在复制后立即删除。
 - 多页结果的最后一页送出、到期或桥重启后，桥删除自己的结果表。一页就能读完的结果留到到期。
 - 翻页游标校验：`report`、`view`、`filters` 与第一页比较，`verify_readonly` 不参与比较。

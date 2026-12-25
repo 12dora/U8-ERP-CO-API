@@ -113,6 +113,13 @@ def test_api_error_detail_ignores_detail_on_5xx() -> None:
     assert "detail" not in api_error_detail(error)
 
 
+def test_ignored_archive_fields_reach_the_caller() -> None:
+    detail = {"fields": {"bbatchproperty1": {"sent": "1", "stored": "0"}}}
+    body = {"ok": False, "code": "u8_fields_ignored", "message": "档案已保存", "detail": detail}
+    error = to_api_error(502, body)
+    assert (error.status, api_error_detail(error)["detail"]) == (502, detail)
+
+
 def test_idempotency_lookup_translates_detail_too() -> None:
     stored = {"ok": True, "found": True, "state": "error", "status": 409, "response": _BODY}
     out = translate(stored)

@@ -10,6 +10,8 @@ import re
 
 from co.e2e.casespec.arap_voucher_income_sql import safe_account
 from co.e2e.casespec.arap_voucher_merge_sql import safe_pz
+from co.e2e.casespec.stock_misc_sql import safe_id
+from co.e2e.casespec.stock_plus_sql import _SAFE, _avail, _sale_inv
 
 _DIGEST = re.compile(r"^[^'\x00-\x1f]{1,60}\Z")
 # 按外部业务号找凭证的键（同桥：GL_accvouch.coutno_id）。
@@ -144,6 +146,83 @@ def other_pick_sql() -> str:
     return _one(f"ISNULL(({inner}), N'')")
 
 
+def split_pick_sql() -> str:
+    """一张往来明细分在两个科目上的现有本位币销售发票：它的客户、销售类型、部门、业务员，和两个科目上各一个可销售存货
+    （不管批次，无换算或固定换算；仓库不管货位），可用量存货 A 至少 2、存货 B 至少 1。一行：客户|销售类型|部门|业务员|存货 A|仓库 A|存货 B|仓库 B；没有时无行。"""
+    have = _avail("c.cWhCode = w.cWhCode AND c.cInvCode = i.cInvCode AND ISNULL(c.cBatch, N'') = N''")
+    head = (("cCusCode", "cus"), ("cSTCode", "st"), ("cDepCode", "dep"), ("cPersonCode", "person"))
+    cols = ", ".join(f"LTRIM(RTRIM(h.{col})) AS {name}" for col, name in head)
+    safe = " AND ".join(f"LTRIM(RTRIM(ISNULL(h.{col}, N''))) <> N'' AND LTRIM(RTRIM(h.{col})) {_SAFE}" for col, _name in head)
+    return f"""SET NOCOUNT ON;
+WITH x AS (
+  SELECT h.SBVID AS id, LTRIM(RTRIM(d.cCode)) AS acc, {cols},
+    LTRIM(RTRIM(i.cInvCode)) AS inv, LTRIM(RTRIM(w.cWhCode)) AS wh, {have} AS qty
+  FROM dbo.Ar_Detail AS d
+  JOIN dbo.SaleBillVouch AS h ON h.cSBVCode = d.cVouchID AND h.cVouchType = d.cVouchType
+  JOIN dbo.SaleBillVouchs AS b ON b.SBVID = h.SBVID AND b.AutoID = d.iBVid
+  JOIN dbo.Inventory AS i ON i.cInvCode = b.cInvCode
+  JOIN dbo.Warehouse AS w ON ISNULL(w.bWhPos, 0) = 0
+    AND EXISTS (SELECT 1 FROM dbo.CurrentStock AS e WHERE e.cWhCode = w.cWhCode AND e.cInvCode = i.cInvCode)
+  WHERE d.cFlag = N'AR' AND d.cVouchType IN (N'26', N'27') AND d.cProcStyle = d.cVouchType
+    AND h.cexch_name = (SELECT TOP (1) f.cexch_name FROM dbo.foreigncurrency AS f WHERE f.iotherused = -1)
+    AND {safe}
+    AND {_sale_inv(0, "0, 1")}
+    AND {have} >= 1
+)
+SELECT TOP (1) N'ROW:' + a.cus + N'|' + a.st + N'|' + a.dep + N'|' + a.person + N'|' + a.inv + N'|' + a.wh
+  + N'|' + b.inv + N'|' + b.wh AS v
+FROM x AS a JOIN x AS b ON b.id = a.id AND b.acc <> a.acc AND b.inv <> a.inv AND a.qty >= 2
+ORDER BY a.id DESC, a.inv, a.wh, b.inv, b.wh;
+"""
+
+
+def receivables_sql(inv: str) -> str:
+    """发票原始往来明细的往来科目个数。"""
+    expr = "CONVERT(varchar(12), COUNT(DISTINCT d.cCode))"
+    frm = (
+        "FROM dbo.Ar_Detail AS d INNER JOIN dbo.SaleBillVouch AS h ON d.cVouchType = h.cVouchType AND d.cVouchID = h.cSBVCode\n"
+        f"WHERE h.SBVID = {safe_id(inv)} AND d.cProcStyle = d.cVouchType"
+    )
+    return _one(expr, frm)
+
+
+def split_state_sql(pz: str) -> str:
+    """不符的原始往来明细行数|它们指向的分录数|科目数。相符：ino_id 指向本凭证同科目的分录、来源单据号是该发票、isignseq 是凭证期间。"""
+    safe = safe_pz(pz)
+    expr = (
+        "CONVERT(varchar(12), SUM(CASE WHEN g.inid IS NULL THEN 1 ELSE 0 END)) + N'|'"
+        " + CONVERT(varchar(12), COUNT(DISTINCT g.inid)) + N'|' + CONVERT(varchar(12), COUNT(DISTINCT g.ccode))"
+    )
+    frm = (
+        "FROM dbo.Ar_Detail AS d LEFT JOIN dbo.GL_accvouch AS g ON g.coutno_id = d.cPZid AND g.inid = d.ino_id"
+        " AND g.ccode = d.cCode AND g.coutid = d.cVouchID AND g.iperiod = d.isignseq\n"
+        f"WHERE d.cPZid = N'{safe}' AND d.cProcStyle = d.cVouchType"
+    )
+    return _one(expr, frm)
+
+
+def line_items_sql(inv: str) -> str:
+    """发票每一行（按 AutoID）：AutoID|存货。"""
+    expr = "CONVERT(varchar(20), b.AutoID) + N'|' + LTRIM(RTRIM(b.cInvCode))"
+    return _one(expr, f"FROM dbo.SaleBillVouchs AS b WHERE b.SBVID = {safe_id(inv)} ORDER BY b.AutoID")
+
+
+def detail_entries_sql(pz: str) -> str:
+    """每行原始往来明细（按 Auto_ID）和它指向的分录：发票行 AutoID|分录号|明细科目|分录科目|明细借方金额|分录借方金额。
+    没有分录号或指不到分录时对应项为空。"""
+    expr = (
+        "CONVERT(varchar(20), ISNULL(d.iBVid, 0)) + N'|' + ISNULL(CONVERT(varchar(12), d.ino_id), N'')"
+        " + N'|' + LTRIM(RTRIM(ISNULL(d.cCode, N''))) + N'|' + LTRIM(RTRIM(ISNULL(g.ccode, N'')))"
+        " + N'|' + CONVERT(varchar(40), CONVERT(decimal(28,2), ISNULL(d.iDAmount, 0)))"
+        " + N'|' + ISNULL(CONVERT(varchar(40), CONVERT(decimal(28,2), g.md)), N'')"
+    )
+    frm = (
+        "FROM dbo.Ar_Detail AS d LEFT JOIN dbo.GL_accvouch AS g ON g.coutno_id = d.cPZid AND g.inid = d.ino_id\n"
+        f"WHERE d.cPZid = N'{safe_pz(pz)}' AND d.cProcStyle = d.cVouchType ORDER BY d.Auto_ID"
+    )
+    return _one(expr, frm)
+
+
 def voucher_redo_samples() -> list[tuple[str, str]]:
     pz = "AR0000000000001"
     return [
@@ -154,4 +233,9 @@ def voucher_redo_samples() -> list[tuple[str, str]]:
         ("avr-digest", digest_sql(pz, "CO桥回归重做")),
         ("avr-account-rows", account_rows_sql(pz, "600101")),
         ("avr-other-pick", other_pick_sql()),
+        ("avr-split-pick", split_pick_sql()),
+        ("avr-receivables", receivables_sql("100")),
+        ("avr-split-state", split_state_sql(pz)),
+        ("avr-line-items", line_items_sql("100")),
+        ("avr-detail-entries", detail_entries_sql(pz)),
     ]

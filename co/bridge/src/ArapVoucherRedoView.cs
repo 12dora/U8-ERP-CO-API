@@ -6,7 +6,8 @@ namespace U8Co
 {
     // 凭证重做的响应（预演同一形状，另有 dry_run、mode）：
     // {ok, acc, flag, type, pz_id, voucher:{year, period, sign, no, num, date, pz_id},
-    //  bills:[{type, id, code, vouch_type, lines:[{id, inv_code, inv_name, amount}]}], current_accounts:{行 id: 科目},
+    //  bills:[{type, id, code, vouch_type, digest, lines:[{id, inv_code, inv_name, amount}]}], current_accounts:{行 id: 科目},
+    //  （digest 是该单据现在的整张摘要，判断不出为 null），
     //  pooled_accounts:[{lines:[行 id], accounts:[科目]}]（金额、数量相同、落在几个科目上的行，分不出哪行是哪个科目），
     //  before:[行], after:[行], rows_hash（前像）, after_hash（后像）, hand_edited, reset_lines:[行 id], reset_digest_lines:[行 id],
     //  repaired, needs_repair,
@@ -52,7 +53,7 @@ namespace U8Co
         static void Fill(Dictionary<string, object> body, RedoWork work)
         {
             body["voucher"] = Voucher(work);
-            body["bills"] = ArapVoucherRedoKeep.BillsView(work.Docs, work.Lines);
+            body["bills"] = ArapVoucherRedoKeep.BillsView(work.Docs, work.Lines, work.BillDigests);
             body["current_accounts"] = ArapVoucherRedoKeep.CurrentView(work.Current, work.Pooled);
             body["pooled_accounts"] = ArapVoucherRedoKeep.PooledView(work.Current, work.Pooled);
             body["before"] = ArapVoucherRedoRows.View(work.Before);
@@ -96,7 +97,7 @@ namespace U8Co
             work.AfterHash = work.Hash;
         }
 
-        // 账套数量小数位、前像、行摘要、各发票的收入行和认得出的现在的科目（重做的 Build 与只读视图同用）。
+        // 账套数量小数位、前像、行摘要、各发票的收入行、认得出的现在的科目和摘要（重做的 Build 与只读视图同用）。
         public static void Current(object conn, RedoWork work)
         {
             work.Digits = IaEstimateLoad.Digits(conn, "iStrsQuanDecDgt");
@@ -106,6 +107,8 @@ namespace U8Co
             RedoCurrent found = ArapVoucherRedoKeep.Find(work.Ruled, work.Docs, work.Lines, work.Taxes);
             work.Current = found.Map;
             work.Pooled = found.Pooled;
+            work.Recognized = ArapVoucherRedoKeep.CurrentDigests(work);
+            work.Wholes = ArapVoucherRedoKeep.Wholes(work, work.Recognized);
         }
 
         // 凭证闸门的 409：detail 补上只读视图。读不出视图（没有数据权限、发票读不到等）时原样返回拒绝。

@@ -101,21 +101,24 @@ POST reports/arrival_otif
 ```
 
 - 订单范围：已审核订单的行。已关闭且从未到货的行视为作废，不统计；关闭但到过货的行照常统计。
-- 首次到货取已审核到货单与已审核采购入库单里最早的日期。多数订单行直接入库、不开到货单，只看到货单会把几乎所有行算成未到货，所以取较早者。准时与延迟只比日期。
-- `overdue[].arrived_qty` 是订单行上记录的到货累计，含未审核单据，仅供参考：大于 0 说明有单据还没审核。
+- 首次到货取已审核到货单与已审核采购入库单里最早的日期（订单行可以不开到货单直接入库）。准时与延迟只比日期。
+- `overdue[].arrived_qty` 是订单行上记录的到货累计，含未审核单据，仅供参考：大于 0 说明有单据未审核。
 - `groups` 按订单行数从多到少；`overdue` 按计划日从早到晚。
-- 建议比率（调用方算）：准时率 = `on_time ÷ arrived_lines`；到货及时率 = `on_time ÷ (lines − not_due)`。部分账套的计划日等于订单日期（未维护到货日期），此时几乎所有行都是 `late`，是数据没有维护计划日。
+- 建议比率（调用方算）：准时率 = `on_time ÷ arrived_lines`；到货及时率 = `on_time ÷ (lines − not_due)`。
+- 订单没有维护到货日期时计划日等于订单日期，这类行多数会记为 `late`。
 
 **权限**：功能权限 `PU050314_01`；数据权限：供应商、存货（都必须放行），加在明细行上；没有字段遮蔽。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 **purchase_analysis**
+
 - 发票取 `PurBillVouch(s)`，不含期初发票（`bFirst=1`）；日期取开票日期 `dPBVDate`；`amount` = Σ`iMoney`，`amount_tax` = Σ`iSum`（本币列）。
 - 入库单取 `RdRecord01` / `rdrecords01`，已审核（`cHandler` 非空）、非期初（`bpufirst=0`）；日期取入库日期 `dDate`；`amount` = Σ`iPrice`。
 - 数据权限列：供应商 `cVenCode`、存货 `cInvCode`。
 
 **arrival_otif**
+
 - 订单：`PO_Pomain.cVerifier` 非空；计划到货日 `PO_Podetails.dArriveDate`；关闭判断为订单 `cState=2`、表头或行有关闭人。
 - 到货单行 `PU_ArrivalVouchs.iPOsID`（数量大于 0，已审核）与采购入库单行 `rdrecords01.iPOsID`（数量大于 0，经手人非空）取最早日期。
 - `overdue[].arrived_qty` 取 `iArrQTY` 与 `iReceivedQTY + freceivedqty` 中较大者。

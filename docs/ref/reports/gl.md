@@ -17,7 +17,9 @@ POST reports/gl_balance
 
 <!-- params -->
 
-**输出**：`{"ok", "fiscal_year", "period_from", "period_to", "include_unposted", "items", "next"}`，其中 `fiscal_year`、`period_from`、`period_to`、`include_unposted` 回显查询条件。`items` 按科目编码排序，每项：
+**输出**：`{"ok", "fiscal_year", "period_from", "period_to", "include_unposted", "items", "next"}`，其中 `fiscal_year`、`period_from`、`period_to`、`include_unposted` 回显查询条件。
+
+`items` 按科目编码排序，每项：
 
 | 列 | 含义 |
 | --- | --- |
@@ -135,7 +137,8 @@ POST reports/gl_detail
 ```
 
 - 期间（`period_from`、`period_to`）与日期（`date_from`、`date_to`）二选一；用日期时两个都要给，且在同一年度。
-- 期初规则同 `gl_balance`：按末级科目合计，不带辅助核算的取科目总账，带辅助核算的取辅助总账，所以辅助项条件对期初同样生效。按日期查询时，起始期间里 `date_from` 之前的凭证也计入期初。
+- 期初规则同 `gl_balance`：按末级科目合计，不带辅助核算的取科目总账，带辅助核算的取辅助总账，所以辅助项条件对期初同样生效。
+- 按日期查询时，起始期间里 `date_from` 之前的凭证也计入期初。
 - 不带辅助项条件、按期间查询时，期初、合计、期末与同期 `gl_balance` 的该科目一致。
 - 科目在该年度不存在：`404 not_found`。
 
@@ -202,9 +205,12 @@ POST reports/bank_diary
 - 科目按科目档案里的银行、现金属性认定，与编码无关：`bank_diary` 查银行科目，`cash_diary` 查现金科目。
 - `code` 在该年度不存在、或没有所需属性：`400 bad_request`（`field` 为 `code`）。`include_sub=false` 时 `code` 须是末级科目，否则 400。
 - 只返回分录，不返回日小计、月计、累计行。
-- `cashier_signed_only` 为 true 时合计和余额按列出的分录累计，期初不受影响。`include_adjust` 为 true 时期间大于 12 的记录计入合计和余额，期末余额会与总账余额不同。
+- `cashier_signed_only` 为 true 时合计和余额按列出的分录累计，期初不受影响。
+- `include_adjust` 为 true 时期间大于 12 的记录计入合计和余额，期末余额会与总账余额不同。
 - 期初规则同 [`gl_detail`](#gl_detail)。同一末级科目、同一区间和记账范围下（不用 `cashier_signed_only`、`include_adjust`），期初、合计、期末和分录与 `gl_detail` 一致。
-- 科目受控时，操作员对 `code` 没有权限、且（`include_sub` 为 true 时）对其下带该属性的末级科目也都没有权限，返回 `403 no_permission`，科目是否存在、名称和属性都不返回。
+- 科目受控时，以下情形返回 `403 no_permission`，科目是否存在、名称和属性都不返回：
+  - 操作员对 `code` 没有权限；且
+  - `include_sub` 为 true 时，对其下带该属性的末级科目也都没有权限。
 
 **权限**：功能权限 `GL040301`；数据权限同 [`gl_detail`](#gl_detail)；字段权限不遮蔽。
 
@@ -297,7 +303,10 @@ POST reports/receipts_payments
 
 <!-- params -->
 
-**输出**：`{"ok", "side", "date_from", "date_to", "group_by", "include_unverified", "order", "items", "count", "truncated", "totals"}`。`order` 是截取 `limit` 时的排序依据：`amount`；字段权限遮蔽金额时为 `docs`（按单据数排序）。`items` 每项先是分组键（按 `group_by` 的顺序），再是度量：
+**输出**：`{"ok", "side", "date_from", "date_to", "group_by", "include_unverified", "order", "items", "count", "truncated", "totals"}`。
+
+- `order` 是截取 `limit` 时的排序依据：`amount`；字段权限遮蔽金额时为 `docs`（按单据数排序）。
+- `items` 每项先是分组键（按 `group_by` 的顺序），再是度量：
 
 | 列 | 含义 |
 | --- | --- |
@@ -326,9 +335,15 @@ POST reports/receipts_payments
 
 - 金额取本币，日期取单据日期；期初单据不算。名称取各自档案：编码没填时编码和名称都是 `null`，档案已删时只有名称为 `null`。
 - 只有退款的分组 `amount` 为 0。
-- 排序：先按 `amount` 从大到小（同额按分组键）截断到 `limit`，再排输出顺序。`group_by` 含 `day` 或 `month` 时按日期（按 `group_by` 里的先后），同日期按 `amount` 从大到小；否则按 `amount` 从大到小。
+- 排序：先按 `amount` 从大到小（同额按分组键）截断到 `limit`，再排输出顺序。
+  - `group_by` 含 `day` 或 `month` 时按日期（按 `group_by` 里的先后），同日期按 `amount` 从大到小。
+  - 否则按 `amount` 从大到小。
 
-**权限**：功能权限 收款单查询 `AR0601031`（`side=ap` 为付款单查询 `AP0601031`）；数据权限：往来单位（必需）、部门（可空）、业务员（可空），加在单据表头；字段权限生效。
+**权限**：
+
+- 功能权限：收款单查询 `AR0601031`（`side=ap` 为付款单查询 `AP0601031`）。
+- 数据权限：往来单位（必需）、部门（可空）、业务员（可空），加在单据表头。
+- 字段权限生效。
 
 ## 现金流量统计 {#cash_flow}
 
@@ -363,10 +378,12 @@ POST reports/cash_flow
  "unassigned": {"vouchers": 0, "amount": 0}}
 ```
 
-- 项目挂在对方科目分录上：流入类金额 = 贷方 − 借方，流出类 = 借方 − 贷方，所以正常收入、支出都是正数，冲销、红字和汇兑调整为负；项目不在档案里时按贷方 − 借方。
+- 项目挂在对方科目分录上：流入类金额 = 贷方 − 借方，流出类 = 借方 − 贷方；项目不在档案里时按贷方 − 借方。正常收入、支出都是正数，冲销、红字和汇兑调整为负。
 - 只汇总凭证上已指定的项目，不推算「现金及现金等价物净增加额」，也不按流入、流出分类小计；需要时按 `class_code`、`direction` 自行相加。
-- `unassigned`：范围内现金和银行科目（科目档案勾选「现金科目」或「银行科目」的末级科目）分录借贷净额不为 0、却没指定任何现金流量项目的凭证。`vouchers` 是张数，`amount` 是每张凭证净额的绝对值之和；这些科目之间互转（净额为 0）的不计。哪些科目算现金和银行科目以账套科目档案为准。
-- 本报表是按凭证项目的直接汇总（UFO 报表定义不在数据库里），未与 U8 客户端「现金流量统计表」逐项核对。
+- `unassigned`：范围内现金和银行科目分录借贷净额不为 0、却没指定任何现金流量项目的凭证。
+  - `vouchers` 是张数，`amount` 是每张凭证净额的绝对值之和；这些科目之间互转（净额为 0）的不计。
+  - 现金和银行科目指科目档案勾选「现金科目」或「银行科目」的末级科目。
+- 本报表是按凭证项目的直接汇总，不取 UFO 报表定义。数值未在 U8 V18.0 上与客户端「现金流量统计表」逐项核对。
 
 **权限**：功能权限 `GL1302`、`GL1301` 任一；无数据权限过滤。
 
@@ -408,7 +425,7 @@ POST reports/cash_flow_detail
 
 - 一行是一条分录上的一个现金流量项目指定；作废凭证不列。
 - 相同的 `fiscal_year`、期间和 `include_unposted` 下，按 `item` 和 `period` 对 `amount` 求和，等于 [`cash_flow`](#cash_flow) 的 `items[].periods`。受科目数据权限限制时只含可查询科目的分录，合计可能小于 `cash_flow`。
-- 未与 U8 客户端「现金流量明细表」逐项核对。
+- 未在 U8 V18.0 上与客户端「现金流量明细表」逐项核对。
 
 **权限**：功能权限 `GL1301`；数据权限：总账选项「明细账查询权限控制到科目」打开时按分录科目过滤，关闭时不过滤；字段权限不遮蔽。
 
@@ -468,7 +485,7 @@ POST reports/opening_balance
 | `opening_year` | 库存、往来是启用年度，总账是 `fiscal_year` |
 | `posted` | 期初是否已记账（已记账的期初在 U8 里不能再改） |
 | `items`、`next` | 数据行与翻页游标 |
-| `fiscal_year`、`period`、`dim`、`trial` | 仅 `module=gl`：会计年度、取期初的期间、辅助项维度（按科目时为 `null`）、试算平衡（见下） |
+| `fiscal_year`、`period`、`dim`、`trial` | 仅 `module=gl`：会计年度、取期初的期间、辅助项维度（按科目时为 `null`）、试算平衡（见下表） |
 
 各模块的 `items`：
 
@@ -476,8 +493,14 @@ POST reports/opening_balance
 | --- | --- |
 | `stock`：库存期初单，按仓库、存货、批号汇总 | `wh_code`、`wh_name`、`inv_code`、`inv_name`、`inv_std`、`batch`（空为 `null`）、`qty`、`qty_aux`（件数）、`amount`（表体金额合计）、`lines`（表体行数）、`unverified_lines`（表头未审核的行数） |
 | `arap`：期初应收单或应付单，按往来单位、科目汇总 | `partner_code`、`partner_name`、`account`、`account_name`、`debit`、`credit`、`balance_dir`、`balance_debit`、`balance_credit`、`docs`、`unverified_docs` |
-| `gl`，按科目 | `code`、`name`、`grade`、`leaf`、`natural_dir`、`open_dir`、`open_debit`、`open_credit`、`pre_debit`、`pre_credit`（期初期间之前各期的借贷发生，即启用年度的「累计借方 / 贷方」）；响应 `period` 给出期初期间；第一页另有 `trial`：`debit`、`credit`、`difference`、`balanced`（末级科目期初借贷合计及试算平衡） |
+| `gl`，按科目 | `code`、`name`、`grade`、`leaf`、`natural_dir`、`open_dir`、`open_debit`、`open_credit`、`pre_debit`、`pre_credit` |
 | `gl`，按辅助项（`dim`） | `code`、`name`、`dim_code`、`dim_name`、`project_class`、`open_dir`、`open_debit`、`open_credit`；没有 `trial` |
+
+`module=gl` 按科目时的补充字段：
+
+- `pre_debit`、`pre_credit`：期初期间之前各期的借贷发生，即启用年度的「累计借方 / 贷方」。
+- 响应的 `period` 给出期初期间。
+- 第一页另有 `trial`：`debit`、`credit`、`difference`、`balanced`（末级科目期初借贷合计及试算平衡）。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "module": "arap", "side": "ar"}
@@ -496,7 +519,14 @@ POST reports/opening_balance
 - `arap` 只含期初应收单、应付单（只有表头，金额为表头本币金额）；期初发票、期初收付款单、期初票据不在范围内。
 - `gl` 的期初是期初期间那一行的期初余额：启用年度是启用月份，其余年度是 1 月。
 
-**权限**：功能权限：路由接受下列任一 id，再按 `module`（和 `side`、`dim`）要求对应的一组：库存 `ST000101` 或 `ST020107_01`，应收 `AR0306` 或 `AR060201_01`，应付 `AP0306` 或 `AP060201_01`，总账 `GL010303`、`GL010304` 或 `GL030301`。数据权限：库存按仓库、存货，往来按客户或供应商，总账同 [`gl_balance`](#gl_balance)、[`gl_aux_balance`](#gl_aux_balance)。
+**权限**：
+
+- 功能权限：路由接受下列任一 id，再按 `module`（和 `side`、`dim`）要求对应的一组。
+  - 库存 `ST000101` 或 `ST020107_01`
+  - 应收 `AR0306` 或 `AR060201_01`
+  - 应付 `AP0306` 或 `AP060201_01`
+  - 总账 `GL010303`、`GL010304` 或 `GL030301`
+- 数据权限：库存按仓库、存货，往来按客户或供应商，总账同 [`gl_balance`](#gl_balance)、[`gl_aux_balance`](#gl_aux_balance)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -506,7 +536,20 @@ POST reports/opening_balance
 
 **funds_daily**：登录子系统 GL。
 
-**receipts_payments**：来源是收付款单表 `Ap_CloseBill`。应收收款单 = `cFlag` 为 AR 且单据类型 48，客户退款 = AR 且 49；应付付款单 = AP 且 49，供应商退款 = AP 且 48。金额取本币列 `iAmount`，日期取 `dVouchDate`。缺省只含已审核（`cCheckMan` 非空）、非期初（`bStartFlag` = 1 的不算）。数据权限条件加在单据表头。
+**receipts_payments**
+
+- 来源是收付款单表 `Ap_CloseBill`：
+
+| 单据 | `cFlag` | 单据类型 |
+| --- | --- | --- |
+| 应收收款单 | AR | 48 |
+| 客户退款 | AR | 49 |
+| 应付付款单 | AP | 49 |
+| 供应商退款 | AP | 48 |
+
+- 金额取本币列 `iAmount`，日期取 `dVouchDate`。
+- 缺省只含已审核（`cCheckMan` 非空）、非期初（`bStartFlag` = 1 的不算）。数据权限条件加在单据表头。
+
 
 **cash_flow / cash_flow_detail / cash_flow_vouchers**：来源是凭证的现金流量表 `GL_CashTable`，项目档案 `fitemss98`。登录子系统 GL。
 

@@ -57,18 +57,45 @@ namespace U8Co
 
         // 往来明细上的往来行（iFlag 0）：金额在借方（应收）或贷方（应付），明细行自己的部门、业务员作辅助核算来源。
         // 方向跟明细的列走、金额带符号：红字单据与退款单的负数登记行照记红字分录（同 U8）。
-        static VoucherPart AddDw(List<VoucherPart> parts, VoucherDoc doc, Dictionary<string, object> row)
+        static void AddDw(List<VoucherPart> parts, VoucherDoc doc, Dictionary<string, object> row)
+        {
+            VoucherPart part = DetailLine(doc, row);
+            ApplyFx(part, doc, WriteoffSql.Num(CoRows.Col(row, part.Debit ? "dmf" : "cmf")));
+            AttachDwSrc(part, doc, row);
+            AddNonZero(parts, part);
+        }
+
+        // 一行往来明细拼出的分录行（科目、方向、本币金额、辅助核算来源；金额为 0 的不出分录）：制单拼分录与凭证重做认明细行
+        // （ArapVoucherRedoMap）只用这一处取法。收付款单按 iFlag 分往来行 0、结算行 6，票据登记行 3 不出分录、返回 null；
+        // 其余单据都是往来行。
+        internal static VoucherPart DetailLine(VoucherDoc doc, Dictionary<string, object> row)
+        {
+            string flag = CoRows.Col(row, "iflag");
+            if (!ArapVoucherDoc.IsReceipt(doc.DocKind) || flag == "0")
+            {
+                return DwLine(doc, row);
+            }
+            if (flag == "3")
+            {
+                return null;
+            }
+            if (flag != "6")
+            {
+                throw ArapVoucherDoc.Refuse("往来明细有无法识别的行（iFlag=" + flag + "），请在 U8 客户端制单");
+            }
+            return SettleLine(doc, row);
+        }
+
+        static VoucherPart DwLine(VoucherDoc doc, Dictionary<string, object> row)
         {
             decimal dm = WriteoffSql.Num(CoRows.Col(row, "dm"));
             decimal cm = WriteoffSql.Num(CoRows.Col(row, "cm"));
             bool debit = dm != 0;
-            VoucherPart part = Part(parts, CoRows.Col(row, "cCode"), debit, debit ? dm : cm, DwPart);
+            VoucherPart part = Line(CoRows.Col(row, "cCode"), debit, debit ? dm : cm, DwPart);
             part.Aid = CoRows.Col(row, "aid");
-            ApplyFx(part, doc, debit ? WriteoffSql.Num(CoRows.Col(row, "dmf")) : WriteoffSql.Num(CoRows.Col(row, "cmf")));
             part.Ctx = doc.HeadCtx().With(CoRows.Col(row, "cDeptCode"), CoRows.Col(row, "cPerson"),
                 CoRows.Col(row, "cItem_Class"), CoRows.Col(row, "cItemCode"), CoRows.Col(row, "cInvCode"));
             part.Ctx.Dw = CoRows.Col(row, "cDwCode").Length > 0 ? CoRows.Col(row, "cDwCode") : doc.Dw;
-            AttachDwSrc(part, doc, row);
             return part;
         }
 
@@ -124,16 +151,28 @@ namespace U8Co
 
         static VoucherPart Part(List<VoucherPart> parts, string account, bool debit, decimal amount, string kind)
         {
+            VoucherPart part = Line(account, debit, amount, kind);
+            AddNonZero(parts, part);
+            return part;
+        }
+
+        static VoucherPart Line(string account, bool debit, decimal amount, string kind)
+        {
             VoucherPart part = new VoucherPart();
             part.Account = account;
             part.Debit = debit;
             part.Amount = decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
             part.Kind = kind;
+            return part;
+        }
+
+        // 金额为 0 的行不出分录。
+        static void AddNonZero(List<VoucherPart> parts, VoucherPart part)
+        {
             if (part.Amount != 0)
             {
                 parts.Add(part);
             }
-            return part;
         }
 
         static List<VoucherPart> Invoice(object conn, VoucherDoc doc, int year, bool sale)
@@ -226,24 +265,17 @@ namespace U8Co
             List<VoucherPart> dw = new List<VoucherPart>();
             foreach (Dictionary<string, object> row in doc.Rows)
             {
-                string flag = CoRows.Col(row, "iflag");
-                if (flag == "0")
+                VoucherPart part = DetailLine(doc, row);
+                if (part == null)
+                {
+                    continue;
+                }
+                if (part.Kind == DwPart)
                 {
                     AddDw(dw, doc, row);
                     continue;
                 }
-                if (flag == "3")
-                {
-                    continue;
-                }
-                if (flag != "6")
-                {
-                    throw ArapVoucherDoc.Refuse("往来明细有无法识别的行（iFlag=" + flag + "），请在 U8 客户端制单");
-                }
-                VoucherPart part = AddSettle(settle, doc, row);
-                part.Aid = CoRows.Col(row, "aid");
-                part.Ctx = doc.HeadCtx().With(CoRows.Col(row, "cDeptCode"), CoRows.Col(row, "cPerson"),
-                    CoRows.Col(row, "cItem_Class"), CoRows.Col(row, "cItemCode"), "");
+                AddSettle(settle, doc, row, part);
                 part.Settle = CoRows.Col(row, "cSSCode");
                 part.DocNo = doc.NoteNo.Trim();
                 part.DocDate = doc.VDate;
@@ -266,12 +298,20 @@ namespace U8Co
 
         // 结算行（iFlag 6）按借贷差定方向、金额取正：收付款单与原来相同；退款单的负数登记行翻到对方、记正数
         // （供应商退款借银行、客户退款贷银行，同 U8）。
-        static VoucherPart AddSettle(List<VoucherPart> settle, VoucherDoc doc, Dictionary<string, object> row)
+        static void AddSettle(List<VoucherPart> settle, VoucherDoc doc, Dictionary<string, object> row, VoucherPart part)
+        {
+            decimal netF = WriteoffSql.Num(CoRows.Col(row, "dmf")) - WriteoffSql.Num(CoRows.Col(row, "cmf"));
+            ApplyFx(part, doc, Math.Abs(netF));
+            AddNonZero(settle, part);
+        }
+
+        static VoucherPart SettleLine(VoucherDoc doc, Dictionary<string, object> row)
         {
             decimal net = WriteoffSql.Num(CoRows.Col(row, "dm")) - WriteoffSql.Num(CoRows.Col(row, "cm"));
-            decimal netF = WriteoffSql.Num(CoRows.Col(row, "dmf")) - WriteoffSql.Num(CoRows.Col(row, "cmf"));
-            VoucherPart part = Part(settle, CoRows.Col(row, "cCode"), net > 0, Math.Abs(net), SettlePart);
-            ApplyFx(part, doc, Math.Abs(netF));
+            VoucherPart part = Line(CoRows.Col(row, "cCode"), net > 0, Math.Abs(net), SettlePart);
+            part.Aid = CoRows.Col(row, "aid");
+            part.Ctx = doc.HeadCtx().With(CoRows.Col(row, "cDeptCode"), CoRows.Col(row, "cPerson"),
+                CoRows.Col(row, "cItem_Class"), CoRows.Col(row, "cItemCode"), "");
             return part;
         }
 

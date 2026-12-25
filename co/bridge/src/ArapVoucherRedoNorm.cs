@@ -9,7 +9,7 @@ namespace U8Co
     // coutaccset / ioutyear / doutdate 清空、ccodecontrol 空、bvalueedit 等改 1、bvouchmoneyhold 1、ctext 空串、删 GL_CodeRemark），
     // 这里全部按制单写回，另把往来明细 isignseq 写成凭证的会计期间（同制单 MarkSql）。只按持久的东西算（凭证当前的行、引用本凭证的
     // 单据和往来明细、科目的受控系统），不用导入前的映像：进程在导入和补回之间中断时，下一次重做（ArapVoucherRedoFind.Stripped）
-    // 照样补得回来。切分、往来分录核对与明细映射在 ArapVoucherRedoNormPart.cs。调用方包在 CoTrans 里。
+    // 照样补得回来。切分、往来分录核对在 ArapVoucherRedoNormPart.cs，明细行对分录的规则在 ArapVoucherRedoMap.cs。调用方包在 CoTrans 里。
     internal static partial class ArapVoucherRedoNorm
     {
         internal const string SourceSql = "select convert(varchar(12), count(*)) from GL_accvouch" + GlState.KeyWhere
@@ -18,8 +18,9 @@ namespace U8Co
             + "or doutdate is null or isnull(bvouchAddordele,0)<>1)";
         internal const string OutIdSql = "select convert(varchar(6), inid) as inid, isnull(coutid,N'') as coutid from GL_accvouch"
             + GlState.KeyWhere + " order by GL_accvouch.inid";
-        internal const string AimSql = "select convert(varchar(12), count(*)) from Ar_Detail d where d.cPZid=? "
-            + "and d.cProcStyle=d.cVouchType and not exists (select 1 from GL_accvouch g where g.iyear=? and g.iperiod=? and g.csign=? "
+        // 指向本凭证同科目分录的往来明细行和它的分录号。
+        internal const string AimSql = "select convert(varchar(20), d.Auto_ID) as aid, convert(varchar(12), d.ino_id) as ino "
+            + "from Ar_Detail d where d.cPZid=? and d.cProcStyle=d.cVouchType and exists (select 1 from GL_accvouch g where g.iyear=? and g.iperiod=? and g.csign=? "
             + "and g.ino_id=? and g.inid=d.ino_id and g.ccode=d.cCode)";
         internal const string RemarkGapSql = "select convert(varchar(12), abs((select count(*) from GL_accvouch where iyear=? and iperiod=? "
             + "and csign=? and ino_id=?) - (select count(*) from GL_CodeRemark where iyear=? and iPeriod=? and csign=? and iNo_id=?)))";
@@ -41,7 +42,7 @@ namespace U8Co
         {
             List<RedoRow> rows = ArapVoucherRedoRows.Read(conn, work.Key);
             VoucherPlan shell = Shell(conn, work, rows);
-            string wrong = Receivables(rows, shell.Bills, work.Docs);
+            string wrong = Paired(shell, rows);
             if (wrong != null)
             {
                 throw ArapVoucherDoc.Refuse("凭证 " + work.Key.Text() + " 的往来分录与单据的往来明细对不上（" + wrong + "），请在 U8 客户端核对该凭证");
@@ -76,11 +77,11 @@ namespace U8Co
                     shell.Controls[i + 1] = rows[i].Other;
                 }
             }
-            Entries(shell, rows);
             return shell;
         }
 
-        // 补回后的核对（事务里、新连接回读同用）：来源列都是本凭证的、每行来源单据号是它所属单据、往来明细指向本凭证同科目的行、
+        // 补回后的核对（事务里、新连接回读同用）：来源列都是本凭证的、每行来源单据号是它所属单据、往来明细指向 shell 里它对应的那条同科目分录
+        // （没有分录的行除外，见 Paired）、
         // 往来明细 isignseq 是凭证期间、GL_CodeRemark 每行一条。不符返回原因。
         public static string Problem(object conn, VoucherPlan shell, string acc)
         {
@@ -95,7 +96,7 @@ namespace U8Co
             {
                 return ids;
             }
-            if (Count(conn, SideSql(AimSql, flag), GlSql.With(new object[] { shell.PzId }, key)) != 0)
+            if (!Aimed(shell, Rows.Query(conn, SideSql(AimSql, flag), GlSql.With(new object[] { shell.PzId }, key), shell.RowCount() + 1)))
             {
                 return "往来明细没有指向本凭证的往来分录";
             }
@@ -104,6 +105,29 @@ namespace U8Co
                 return "往来明细的 isignseq 不是凭证期间";
             }
             return Count(conn, RemarkGapSql, GlSql.With(key, key)) == 0 ? null : "GL_CodeRemark 与分录行数不一致";
+        }
+
+        // found：AimSql 的行。shell 里有分录号的明细行都指向那条分录。
+        internal static bool Aimed(VoucherPlan shell, List<Dictionary<string, object>> found)
+        {
+            Dictionary<string, int> at = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (Dictionary<string, object> row in found)
+            {
+                at[CoRows.Col(row, "aid")] = CoRows.AsId(CoRows.Col(row, "ino"));
+            }
+            for (int bill = 0; bill < shell.Docs.Count; bill++)
+            {
+                foreach (Dictionary<string, object> row in shell.Docs[bill].Rows)
+                {
+                    int want = shell.EntryOf(bill, row);
+                    int got;
+                    if (want > 0 && (!at.TryGetValue(CoRows.Col(row, "aid"), out got) || got != want))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         static string OutIds(object conn, VoucherPlan shell)

@@ -72,9 +72,10 @@ def _template_cols() -> str:
         " + LTRIM(RTRIM(t.cPersonCode)) + N'|' + LTRIM(RTRIM(i.cInvCode)) + N'|' + LTRIM(RTRIM(w.cWhCode))"
 
 
-def _sale_inv(batch: int) -> str:
+def _sale_inv(batch: int, groups: str = "0") -> str:
+    # groups：允许的计量单位组类型（0 无换算，1 固定换算）。
     return f"""ISNULL(i.bSale, 0) = 1 AND ISNULL(i.bInvBatch, 0) = {batch} AND ISNULL(i.bInvQuality, 0) = 0
-  AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.bService, 0) = 0 AND ISNULL(i.iGroupType, 0) = 0 AND {_no_free("i")}
+  AND ISNULL(i.bSerial, 0) = 0 AND ISNULL(i.bService, 0) = 0 AND ISNULL(i.iGroupType, 0) IN ({groups}) AND {_no_free("i")}
   AND LTRIM(RTRIM(i.cInvCode)) {_SAFE} AND LEN(i.cInvCode) <= 60 AND LTRIM(RTRIM(w.cWhCode)) {_SAFE}
   AND ISNULL(w.bFreeze, 0) = 0"""
 

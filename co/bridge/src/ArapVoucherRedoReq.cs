@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace U8Co
 {
     // arap/voucher/redo（凭证重做）的请求：按外部业务号 pz_id（Ar_Detail.cPZid = GL_accvouch.coutno_id）找到凭证，
-    // 按单据重拼分录、原号保存。目前只收应收销售发票生成的凭证（flag = AR、type = sale_invoice）。
+    // 按单据重拼分录、原号保存。收全部 8 类应收应付单据生成的凭证（type，flag 为其所属一侧）。
     internal sealed class VoucherRedoAsk
     {
         public string Flag;

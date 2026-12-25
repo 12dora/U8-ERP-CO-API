@@ -152,9 +152,15 @@ archive: expense_item
 
 ## 币种 {#currency}
 
-币种的编码是币种名称（最长 8），`fields` 的 `code` 是币种符号（最长 4）。不收 `template`（400）。功能权限 `AS028M`（外币设置），没有 403 `no_permission`。
+币种的编码是币种名称（最长 8），`fields` 的 `code` 是币种符号（最长 4）。不收 `template`（400）。功能权限 `AS028M`（外币设置），缺少时 403 `no_permission`。
 
-约束：`code`（币种符号）新增必填，不能修改；`caltype`（折算方式）0 / 1，缺省 1；`precision`（小数位数）0 到 10，缺省 5；`error`（最大误差）缺省 0.00001；`id`、`otherused`、`name` 不能写。
+| 字段 | 约束 |
+| --- | --- |
+| `code` | 币种符号，新增必填，不能修改 |
+| `caltype` | 折算方式，0 / 1，缺省 1 |
+| `precision` | 小数位数，0 到 10，缺省 5 |
+| `error` | 最大误差，缺省 0.00001 |
+| `id`、`otherused`、`name` | 不能写 |
 
 ### 新增 {#currency-create}
 
@@ -176,7 +182,9 @@ archive: currency
 {"ok": true, "archive": "currency", "code": "美元"}
 ```
 
-- 币种符号已被别的币种使用时 409。组件自己提交，桥在调用前查完门槛，调用后在新连接上回读（另核对符号、折算方式、小数位数、最大误差）；回读查不到或不一致 504 `outcome_unknown`。组件缺 `Transact` 成员时 503 `com_unavailable`（重试无效）。
+- 币种符号已被别的币种使用时 409。
+- U8 组件自行提交；调用后在新连接上回读符号、折算方式、小数位数、最大误差，查不到或不一致 504 `outcome_unknown`。
+- U8 组件不可用时 503 `com_unavailable`（重试无效）。
 
 ### 修改 {#currency-update}
 
@@ -197,7 +205,8 @@ archive: currency
 ```
 
 - 只改给出的列（`caltype`、`precision`、`error`），不能改名称和币种符号。
-- 本位币一律 409；其他系统已使用的 409。只在币种没有任何引用时允许；被客户、供应商、汇率、科目、本单位开户银行、凭证、销售订单、采购订单、发货单、销售发票、采购发票、收付款单、应收应付单、往来明细、到货单、报价单、委外订单、采购入库单引用时 409 `state_mismatch`。
+- 本位币一律 409；其他系统已使用的币种 409。
+- 只在币种没有任何引用时允许。下列引用返回 409 `state_mismatch`：客户、供应商、汇率、科目、本单位开户银行、凭证、销售订单、采购订单、发货单、销售发票、采购发票、收付款单、应收应付单、往来明细、到货单、报价单、委外订单、采购入库单。
 - 编码按库的排序规则比较（不分大小写、全角半角）；撞上唯一键时 409 `state_mismatch`。
 
 ### 删除 {#currency-delete}
@@ -229,7 +238,7 @@ archive: currency
 | `<币种>:<年度>:<期间>:<日>` | 一天的浮动汇率，日写成 `yyyy-mm-dd` |
 | `<币种>:<yyyy-mm-dd>` | 只用于 `get`：返回 U8 给该日期单据带出的汇率；写入 400 |
 
-功能权限 `AS028M`，没有 403。
+功能权限 `AS028M`，缺少时 403 `no_permission`。账套任一年度的会计期间不是自然月时，汇率写入返回 409 `state_mismatch`「账套的会计期间不是自然月，接口不支持该写入」。
 
 ### 读取 {#exchange-rate-get}
 
@@ -251,7 +260,9 @@ archive: exchange_rate
 ```
 
 - `fields`：`currency`、`year`、`period`（月份）、`day`（浮动汇率的日期，固定汇率没有）、`rate`（记账汇率或当日浮动汇率）、`adjust_rate`（调整汇率，未录入时没有）、`mode`（`fixed` / `floating`）、`code`。
-- 按日期读取：固定汇率取日期所在年月的记账汇率（期间按自然月换算；会计期间不按自然月划分的账套，月初月末可能落到相邻期间，请以 U8 单据带出的汇率为准）；浮动汇率取当日汇率，当日没有 404「该日期没有汇率」，不向前找。响应另带 `rate_mode`，`fields.code` 是命中项的编码。
+- 按日期读取固定汇率：取日期所在年月的记账汇率，期间按自然月换算。会计期间不是自然月的账套，月初月末可能落到相邻期间，以 U8 单据带出的汇率为准。
+- 按日期读取浮动汇率：取当日汇率，当日没有返回 404「该日期没有汇率」，不向前查找。
+- 按日期读取的响应另带 `rate_mode`，`fields.code` 是命中项的编码。
 - 单据上的汇率可能从来源单据带出或被手工修改，以单据为准。外币付款先用本接口取汇率，再把 `rate` 作为单据的汇率。
 
 ### 列表 {#exchange-rate-list}
@@ -297,10 +308,13 @@ archive: exchange_rate
 {"ok": true, "archive": "exchange_rate", "code": "美元:2026:9"}
 ```
 
-- 固定汇率 `fields` 收 `rate`（记账汇率）和 `adjust_rate`（调整汇率）；浮动汇率只收 `rate`（给 `adjust_rate` 400）。汇率必须大于 0、不超过 1000000000（400）；不收 `template`，其他标签 400「未知字段 x」。
-- 新增时 `rate`、`adjust_rate` 必须恰好给一个（400）；编码的年度必须是登录日期的年份（U8 把汇率写进登录年度，400）；浮动汇率的日必须在编码的年度、期间（自然月）里（400）。
-- 同一（币种、年度、期间、类型[、日]）已有汇率时 409 `state_mismatch`，请用修改（U8 对重复导入回成功但不改汇率）。
-- 导入自行提交；调用后在新连接上回读：恰好一行且汇率一致才成功（浮动汇率按实际的日期改写响应的 `code`）；有行但不唯一或汇率不符 504 `outcome_unknown`；没有行时按 U8 应答（拒绝 409 `u8_rejected`，说成功 504）。
+- 固定汇率 `fields` 收 `rate`（记账汇率）和 `adjust_rate`（调整汇率）；浮动汇率只收 `rate`（给 `adjust_rate` 400）。
+- 汇率必须大于 0、不超过 1000000000（400）。不收 `template`，其他标签 400「未知字段 x」。
+- 新增时 `rate`、`adjust_rate` 必须恰好给一个（400）。
+- 编码的年度必须是登录日期的年份（400）；浮动汇率的日必须在编码的年度、期间（自然月）里（400）。
+- 同一（币种、年度、期间、类型[、日]）已有汇率时 409 `state_mismatch`，请用修改。
+- U8 自行提交。调用后在新连接上回读，恰好一行且汇率一致才成功（浮动汇率按实际日期改写响应的 `code`）；有行但不唯一或汇率不符 504 `outcome_unknown`。
+- 未读到新行时按 U8 应答处理：U8 拒绝返回 409 `u8_rejected`，U8 返回成功但未写入返回 504 `outcome_unknown`。
 
 ### 修改 {#exchange-rate-update}
 
@@ -409,7 +423,7 @@ archive: settle_style
 
 ## 凭证类别 {#voucher-sign}
 
-编码是类别字（最长 2）。不收 `template`（400）。功能权限 `AS026`，没有 403。
+编码是类别字（最长 2）。不收 `template`（400）。功能权限 `AS026`，缺少时 403 `no_permission`。
 
 ### 新增 {#voucher-sign-create}
 
@@ -475,7 +489,7 @@ archive: voucher_sign
 
 ## 本单位开户银行 {#bank}
 
-功能权限 `AS013`（新增、修改、删除），没有 403 `no_permission`。
+功能权限 `AS013`（新增、修改、删除），缺少时 403 `no_permission`。
 
 ### 新增 {#bank-create}
 
@@ -497,7 +511,8 @@ archive: bank
 {"ok": true, "archive": "bank", "code": "1"}
 ```
 
-- 必须有 `name`、`account`（银行账号）、`cbankcode`（所属银行，须在银行档案里）、`ccurrencyname`（币种名称，须存在）；`flag`（暂封）缺省 0。缺项或不存在 400，在调用 U8 前按合并后的整条记录（模板、当前值、`fields`、缺省值）检查。
+- 必须有 `name`、`account`（银行账号）、`cbankcode`（所属银行，须在银行档案里）、`ccurrencyname`（币种名称，须存在）；`flag`（暂封）缺省 0。
+- 缺项或不存在返回 400；检查对象是合并后的整条记录（模板、当前值、`fields`、缺省值）。
 - 所属银行设了企业账号定长时，账号长度必须等于设定值，否则 400「银行账号要求定长（N位）」。
 - 可选 `template`（已有开户银行编码），不复制账号、账户名称、客户编号、开户日期、签约标志。
 
@@ -607,9 +622,11 @@ archive: aa_bank
 
 ## 收付款协议 {#pay-agreement}
 
-收付款协议 `pay_agreement`（表 `AA_Agreement`）的条款（立账依据、结算方式、账期、月结日、信用期等）都在本表的列上，没有子表；`get` 的 `fields` 就是表列，`name` 是协议名称 `cName`。同一份协议既给客户（应收）也给供应商（应付），没有销售 / 采购标志。`dEDate`（停用日期）不空且不晚于登录日期表示已停用，`archives/resolve` 缺省不返回已停用的协议。
+收付款协议 `pay_agreement`（表 `AA_Agreement`）没有子表，`get` 的 `fields` 就是表列（立账依据、结算方式、账期、月结日、信用期等），`name` 是协议名称 `cName`。
 
-写入是受控 SQL，不收 `template`。功能权限 `AS60202`（协议档案表单的按钮 id），没有 403 `no_permission`；不按记录过滤。预演 `rollback`。
+- 同一份协议既用于客户（应收）也用于供应商（应付），没有销售 / 采购标志。
+- `dEDate`（停用日期）不空且不晚于登录日期表示已停用，`archives/resolve` 缺省不返回已停用的协议。
+- 写入走受控 SQL，不收 `template`。功能权限 `AS60202`，缺少时 403 `no_permission`；不按记录过滤。预演 `rollback`。
 
 ### 新增 {#pay-agreement-create}
 
@@ -631,9 +648,19 @@ archive: pay_agreement
 {"ok": true, "archive": "pay_agreement", "code": "Z01"}
 ```
 
-- `fields` 的键就是表列名（不分大小写），可写列见上方字段表。`cName` 新增必填，1 到 60 个字符，不能全是空白；`cMemo` 最长 255，不存 NULL（没给或清空都是空串）；`dEDate` 是 `yyyy-mm-dd`，空串清除；条款列（`iLZYJ` 等）是 32 位整数，`dblZQNum` 是整数（最多 18 位）。
-- 条款列新增时没给的写 0，不能清为 NULL；含义以 U8 收付款协议档案界面为准，桥只校验类型，不检查条款之间的组合。其他键 400：制单日期 `dtDate`、制单人 `cMaker` 由桥按登录日期和操作员写，`ufts` 由库维护，都不能写。
-- 编码最长 10；已存在 409「档案编码已存在」（按库的排序规则，不分大小写）。新增的回滚用 `archives/delete`。
+- `fields` 的键就是表列名（不分大小写），可写列见上方字段表。
+
+| 列 | 规则 |
+| --- | --- |
+| `cName` | 新增必填，1 到 60 个字符，不能全是空白 |
+| `cMemo` | 最长 255；没给或清空都是空串 |
+| `dEDate` | `yyyy-mm-dd`，空串清除 |
+| `iLZYJ` 等条款列 | 32 位整数；新增时没给写 0，不能清为 NULL |
+| `dblZQNum` | 整数，最多 18 位 |
+
+- 条款列的含义以 U8 收付款协议档案界面为准；接口只校验类型，不校验条款之间的组合。
+- 其他键 400。制单日期 `dtDate`、制单人 `cMaker` 按登录日期和操作员写入，`ufts` 由库维护，都不能写。
+- 编码最长 10；已存在 409「档案编码已存在」（按库的排序规则，不分大小写）。撤销新增用 `archives/delete`。
 
 ### 修改 {#pay-agreement-update}
 
@@ -673,20 +700,25 @@ archive: pay_agreement
 ```
 
 - 协议不存在 404。被客户、供应商档案或单据的协议栏引用时 409 `state_mismatch`「收付款协议已被使用（表名），不能删除」。
-- 删除要探几十张表，大账套上要几百毫秒到几秒，比其他档案写入慢。栏多于 500 个时不删，500。
-- 回滚：删除的按原值重新新增（制单日期、制单人按当前登录重写）。
+- 删除需逐表检查引用，比其他档案写入慢。要检查的协议栏多于 500 个时不删，返回 500。
+- 撤销删除：按原值重新新增（制单日期、制单人按当前登录写入）。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 读取表：`code`（科目）、`foreigncurrency`、`exch`、`SettleStyle`、`dsign`、`Bank`、`AA_Bank`、`AA_Agreement`。科目按年度存，`exchange_rate` 的 `get`（按日期）和固定汇率口径同 U8 单据取汇率的逻辑。
 - EAI 对照文件与根标签：币种 `CurrencyXmlRs.xml`（EAI 报文发成 `<name>`），凭证类别 `DsignXmlRs.xml`（`<type>`），开户银行 `BankXmlRs.xml`（`bank`），结算方式 `BalanceTypeXmlRs.xml`（`balancetype`），银行档案 `AA_BankXmlRs.xml`（`aa_bank`）；汇率经 U8 EAI 分发器 `U8Distribute.iDistribute.ProcessEx`（根标签 `currencyrate`）。
 - 币种、凭证类别新增走各自的 EAI 导入组件（总账登录），修改、删除走受控 SQL（EAI 组件只提供新增，按 `AS` 登录）：一个事务里锁住要改的行、重查门槛、写，提交后在新连接上回读，不一致 504 `outcome_unknown`。
-- 凭证类别新增时排序号在桥里串行计算，新增后核对排序号不重复（重复只记审计）。EAI 组件不可用时新增也可走受控 SQL（桥的 `ArcSign.SqlOnly` / `SqlWhenNoTransact` 开关）。
+- 凭证类别新增时排序号在桥里串行计算，新增后核对排序号不重复（重复只记审计）。EAI 组件不可用时新增也可走受控 SQL。
 - 汇率修改、删除走受控 SQL：一个事务里锁住该编码下的汇率行、过门槛、逐行写、事务内复查，提交后在新连接上回读。预演新增停在调用之前（`validate`）。
 - 汇率行 `exch`：`itype` 2 是记账汇率，3 是调整汇率，1 是浮动汇率，浮动汇率的日期在 `cdate`。
 - 读取表的主键列：科目 `ccode`、币种 `cexch_name`、结算方式 `cSSCode`、凭证类别 `csign`、开户银行 `cBCode`、银行档案 `cBankCode`、收付款协议 `cCode`。
 - 开户银行修改发整条记录（`proc=diffedit`）。
-- 收付款协议：一个事务里 `UPDLOCK, HOLDLOCK` 锁住编码（挡住并发的同号新增、修改），写完在事务内读回核对，提交后在新连接上再读回核对，不符 504 `outcome_unknown`（先 `get` 核对，不要直接重发）。删除先查引用：账套库里带协议栏的 `dbo` 表从数据库目录现取（目录查询在事务之前，逐表探一行在事务里）。协议栏：客户的 `cCusSAProtocol`、`cCusExProtocol`、`cCusOtherProtocol`、`cCusCMProtocol`、`cCusImAgentProtocol`，供应商的 `cVenPUOMProtocol`、`cVenIMProtocol`、`cVenCMProtocol`、`cVenOtherProtocol`，单据和往来明细上的 `cGatheringPlan`（销售订单、发货单、发票、报价单、应收应付单及明细、合同、出口单据等）、执行单上的 `cGatheringPlanCode`；它们在档案、对照表、申请单、采购和委外单据、入库单、到货单、供应商资格审批及其历史表里同名列都算。变更日志（`*_Log`）、导入暂存（`*_import`）、备份表（名字含 `bak`）和 U8 临时表不查。剩余窗口：单据上自定义项等存了协议编码的列不查，查完引用到提交之间其他连接新写入的引用看不到。
-- 收付款协议的读取功能权限登记 `AS60201`（协议档案菜单，取自 U8 功能持有日志，授权目录未核对）和 `AS60202`，持有其一的操作员能读。
+- 收付款协议写入：一个事务里 `UPDLOCK, HOLDLOCK` 锁住编码，写完在事务内读回核对，提交后在新连接上再读回核对，不符 504 `outcome_unknown`（先 `get` 核对，不要直接重发）。
+- 收付款协议删除先查引用：账套库里带协议栏的 `dbo` 表从数据库目录现取（目录查询在事务之前，逐表探一行在事务里）。协议栏名：
+  - 客户：`cCusSAProtocol`、`cCusExProtocol`、`cCusOtherProtocol`、`cCusCMProtocol`、`cCusImAgentProtocol`。
+  - 供应商：`cVenPUOMProtocol`、`cVenIMProtocol`、`cVenCMProtocol`、`cVenOtherProtocol`。
+  - 单据和往来明细：`cGatheringPlan`，执行单 `cGatheringPlanCode`。
+- 不查变更日志（`*_Log`）、导入暂存（`*_import`）、备份表（名字含 `bak`）和 U8 临时表。自定义项等列里存的协议编码不查；查完引用到提交之间其他连接新写入的引用查不到。
+- 收付款协议读取功能权限接受 `AS60201` 或 `AS60202`。
 
 </details>

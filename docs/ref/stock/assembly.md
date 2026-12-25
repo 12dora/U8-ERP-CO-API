@@ -133,7 +133,7 @@ type: shape_change, assembly, disassembly
 
 - 已审核或有下游 `409 state_mismatch`；审批中 `409 workflow_enabled`。
 - 不能修改已有行的存货编码（`400`「不能修改存货编码，请删除该行后新增」）。
-- 修改后按整单再核一次：形态转换每组仍须有转换前和转换后的行；组装、拆卸仍须恰好一行套件、至少一行散件，表头配套件随套件行更新。
+- 修改后按整单再校验一次：形态转换每组仍须有转换前和转换后的行；组装、拆卸仍须恰好一行套件、至少一行散件，表头配套件随套件行更新。
 - 行操作见 [行操作](../../guide/vouchers.md#lines)。
 
 ## 删除 {#delete}
@@ -183,8 +183,12 @@ action: verify, unverify
 <details markdown="1"><summary>U8 实现</summary>
 
 - 形态转换单、组装单、拆卸单、调拨申请单、盘点单都走库存业务组件 `USERPCO.VoucherCO`，与调拨单同一组方法：`Insert` 13 参、`Update` 12 参、`Delete` / `UnVerify` 9 参，审核同调拨单（12 参 `Verify`），都在请求连接的事务里。
-- 表 `AssemVouch` / `AssemVouchs`，按 `cVouchType` 分类型：形态转换 15（卡片 0305、模板 91、视图 `AssemM` / `AssemD`）、组装 13（卡片 0308、模板 31、视图 `groupvouchm` / `groupvouchd`）、拆卸 14（卡片 0309、模板 33、视图 `sepvouchm` / `sepvouchd`）；用一种类型读到另一种按不存在处理。单号按 U8 编号规则各自取。组装、拆卸的视图不带组号列，`igroupno` 不写。
-- 审核同形态转换单（12 参 `Verify`，测试账套已核对组装、拆卸都生成两张其他出入库单），读取权限分别是 `ST010501`、`ST010301`、`ST010401`。
+- 表 `AssemVouch` / `AssemVouchs`，按 `cVouchType` 分类型，模板 `vt_id` 取各卡片的缺省模板：
+  - 形态转换 15：卡片 0305（未设置时 91），视图 `AssemM` / `AssemD`。
+  - 组装 13：卡片 0308（未设置时 31），视图 `groupvouchm` / `groupvouchd`。
+  - 拆卸 14：卡片 0309（未设置时 33），视图 `sepvouchm` / `sepvouchd`。
+- 用一种类型读到另一种按不存在处理。单号按 U8 编号规则各自取。组装、拆卸的视图不带组号列，`igroupno` 不写。
+- 形态转换、组装、拆卸的读取权限分别是 `ST010501`、`ST010301`、`ST010401`。
 - 备注、批号用各表自己的列名（`cavmemo`、`cavbatch`），不做 `cmemo` 别名。
 
 </details>

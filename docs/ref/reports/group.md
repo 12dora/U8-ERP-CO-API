@@ -40,7 +40,8 @@ POST reports/intercompany_match
 | `seller`、`buyer` | `acc`、`type`、`partner`（卖方侧为买方公司在卖方账套里的客户编码，买方侧为卖方公司在买方账套里的供应商编码） |
 | `clip_date` | 只比对到这一天（两边最后一笔日期中较早的）。有一边没有数据时为 null |
 | `window_days` | 第二轮配对的日期差 |
-| `matched` | 配上的。逐行：`seller`、`buyer`（`acc`、`type`、`id`、`code`、`date`、`line_id`、`inv_code`、`qty`、`amount`，数量和金额为字符串）、`inv_id`、`qty`（字符串）、`pass`（`exact` 或 `window`）、`days`（买方日期减卖方日期）。按月：`month`、`seller_amount`、`buyer_amount`、`diff`、`seller_docs`、`buyer_docs` |
+| `matched`（逐行） | 配上的：`seller`、`buyer`（`acc`、`type`、`id`、`code`、`date`、`line_id`、`inv_code`、`qty`、`amount`，数量和金额为字符串）、`inv_id`、`qty`（字符串）、`pass`（`exact` 或 `window`）、`days`（买方日期减卖方日期） |
+| `matched`（按月） | `month`、`seller_amount`、`buyer_amount`、`diff`、`seller_docs`、`buyer_docs` |
 | `unmatched_seller`、`unmatched_buyer` | 没配上的明细（逐行，另有 `inv_id`、`reason`）或月份（按月，`reason` 为 `amount_differs`） |
 | `rates` | `seller`、`buyer`：配上的条数除以该方 `clip_date` 前的条数，没有数据为 null，四位小数 |
 | `clipped` | `seller`、`buyer`：晚于 `clip_date`、没参与比对的条数 |
@@ -110,7 +111,8 @@ POST reports/aggregate
  "unmapped": [], "warnings": ["账套 802 读取失败，不计入合计"]}
 ```
 
-- `report` 限 `stock_current`、`arap_balance`、`arap_aging`、`gl_balance`，`params` 的规则同该报表（见[科目余额表](gl.md#gl_balance)、[往来余额](arap.md#arap_balance)、[账龄分析](arap.md#arap_aging)）。`params` 不能含 `acc`、`operator`、`password`、`year`、`date`、`after`、`limit`。
+- `report` 限 `stock_current`、`arap_balance`、`arap_aging`、`gl_balance`，`params` 的规则同该报表（见[科目余额表](gl.md#gl_balance)、[往来余额](arap.md#arap_balance)、[账龄分析](arap.md#arap_aging)）。
+- `params` 不能含 `acc`、`operator`、`password`、`year`、`date`、`after`、`limit`。
 - 接口自动读完全部页，每个账套最多 2 万行，超出 422 `ic_too_many_rows`。
 - 合计只按对照。对照之外的存货、往来单位和末级科目不相加，计数列在 `unmapped`。
 - 部分账套失败时仍返回 200。失败的账套不计入合计，`warnings` 说明。
@@ -182,6 +184,8 @@ type: purchase_in, arrival
 | `id`、`code`、`state`、`lines` | 买方单据主键、编号、审核状态 `{verified, verifier, verified_at}`、保存后的明细行数（正式生成时） |
 | `plan` | 生成计划：`buyer_acc`、`seller_acc`、`vendor`（供应商编码）、`po_id`、`po_code`、`lines`（`buyer_inv_code`、`seller_inv_codes`、`quantity`（字符串）、`source_line_id`） |
 
+`lines` 每项为 `{inv_code, quantity, seller_id?}`：`inv_code` 是卖方账套的存货编码，`quantity` 大于 0，`seller_id` 是卖方单据 id（只用于计划和审计）。1 到 200 行。
+
 预演响应是[预演响应](../../guide/writes.md#dry-run)另加 `plan`。
 
 ```json 请求
@@ -195,7 +199,9 @@ type: purchase_in, arrival
    "lines": [{"buyer_inv_code": "I0002", "seller_inv_codes": ["I0001"], "quantity": "10", "source_line_id": 1}]}}
 ```
 
-- `dry_run` 缺省为 `true`，与其他写接口不同：只出计划和预演。正式生成须写 `false`，并必须带 `Idempotency-Key`，否则 400 `idempotency_required`（见[幂等键](../../guide/writes.md#idempotency)、[预演](../../guide/writes.md#dry-run)）。
+- `dry_run` 缺省为 `true`，与其他写接口不同：只出计划和预演。见[预演](../../guide/writes.md#dry-run)。
+- 正式生成须写 `false`，并必须带 `Idempotency-Key`，否则 400 `idempotency_required`（见[幂等键](../../guide/writes.md#idempotency)）。
+
 - 供应商取对照的 `as_vendor[买方][卖方]`，缺失时 409 `ic_party_unmapped`。卖方存货换成买方编码，缺对照时 409 `ic_inventory_unmapped`（`detail.codes`）。`other_in` 返回 400：公司间采购须参照订单。
 - 选订单：买方账套中该供应商、未关闭、剩余数量足够的公司间采购订单（入库看已入库，到货看已到货）。给了 `po_id` 只看这一张，否则取能覆盖全部存货和数量的 id 最小的一张，数量按订单行顺序分配。选不到时 409 `ic_no_open_po`。
 - 预演和正式生成各自选订单：不给 `po_id` 时两次之间订单余量变化可能选到不同订单。要锁定，把预演响应的 `plan.po_id` 作为正式请求的 `po_id`。

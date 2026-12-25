@@ -2,7 +2,7 @@
 
 sale-order-change-shipped-fields：2 行订单（各 3 个）→ 发货单发第 1 行 2 个（审核）→ 先把第 1 行变更为 1 个 → 409 u8_rejected
   「发货」、订单不变 → 一次变更：第 1 行数量 2（= 已发货）、含税单价 +1（不写 cbdefine5：删除订单不清扩展表），表头换另一个业务员和部门
-  （挑不到跳过），第 2 行换成同计量单位的存货 B → 200，仍已审核、有变更人，逐项回读；发货单行（存货、数量、单价）不变。
+  （挑不到跳过），第 2 行换成同计量单位的存货 B → 200，仍已审核、有变更人，逐项回读，存货名称与项目随存货；发货单行（存货、数量、单价）不变。
 sale-order-change-inv-shipped：订单 1 行 3 个、已全部发货（发货单已审核）→ 变更订单行存货 → 409 u8_rejected（U8 的
   「已经生成发货单，不可以修改存货及其属性」），订单、发货单不变；说明里记「u8 refused: 原文」。
 recode-chain：订单 A 3 个 → 发货单（表头日期、发货地址、备注，行 cbdefine5）审核 → 出库单审核 → 删除已审核出库单 409
@@ -103,6 +103,16 @@ def _stock(run: _Run, wh: str, inv: str) -> Decimal:
     return _num(run.cell(q.stock_sql(wh, inv)))
 
 
+def _names_follow(run: _Run, so: int, had: str, dl: int | None = None) -> None:
+    """换存货后行上的存货名称与项目（存货核算大类）随存货：带项目的行数不变，编码、名称都是新存货的；从订单生成的发货单同样。"""
+    now = run.cell(q.project_lines_sql(str(so)))
+    if now != had:
+        raise _Fail(f"订单带项目的行数应仍为 {had}，实际 {now}")
+    for kind, doc in (("sale_order", so), ("dispatch", dl)):
+        if doc is not None and (bad := run.cell(q.stale_names_sql(kind, str(doc)))) != "0":
+            raise _Fail(f"{kind} {doc} 有 {bad} 行的存货名称或项目不是行上存货的")
+
+
 def _two_line_so(run: _Run, parts: list[str]) -> int:
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
@@ -143,6 +153,7 @@ def _so_fields_body(run: _Run) -> tuple[str, str]:
     _refused(status, payload, "u8_rejected", "发货", "低于已发货数量的变更")
     _unchanged(run, "sale_order", so, 6)
     body, alt = _fields_change(run, so, rows, parts)
+    had = run.cell(q.project_lines_sql(str(so)))
     status, payload = run.send(_CHANGE, body)
     if status != 200:
         raise _Fail(f"变更已发货订单应 200，实际 {_brief(status, payload)}")
@@ -155,6 +166,7 @@ def _so_fields_body(run: _Run) -> tuple[str, str]:
     seen = [(row[1], _num(row[2]), _num(row[3])) for row in got]
     if seen != want:
         raise _Fail(f"订单行 存货|数量|含税单价 应为 {want}，实际 {seen}")
+    _names_follow(run, so, had)
     dl_after = _rows(run, q.dl_lines_sql(str(dl)), q.DL_LINE_COLS, "发货单行")
     if dl_after != dl_before:
         raise _Fail(f"订单变更后发货单行变了：{dl_before} → {dl_after}")
@@ -204,6 +216,7 @@ def _chain_first(run: _Run, parts: list[str]) -> dict:
     seen["ext"] = (ext[0], run.cell(q.ext_val_sql(_DL_EXT, old[0], ext[0] == "date"))) if ext else None
     out = _sale_out(run, dl, old[0], [(3, "", "")])
     _verify(run, "sale_out", out)
+    seen["projects"] = run.cell(q.project_lines_sql(str(so)))
     seen["delta"] = _stock(run, wh, inv_a) - seen["stock"][0]
     status, payload = run.send(_DELETE, {"type": "sale_out", "id": out})
     _refused(status, payload, "state_mismatch", "已审核", "删除已审核的销售出库单")
@@ -273,6 +286,7 @@ def _chain_body(run: _Run) -> tuple[str, str]:
     seen = _chain_first(run, parts)
     dl, out = _chain_second(run, parts, seen)
     _chain_check(run, parts, seen, dl, out)
+    _names_follow(run, seen["so"], seen["projects"], dl)
     _chain_stock(run, parts, seen)
     ext = "cbdefine5 照抄" if seen["ext"] else "账套没有 cbdefine5"
     return "PASS", (f"订单 {seen['so']} {parts[4]}→{parts[6]}：发货单 {seen['dl']}→{dl}、出库单 {seen['out']}→{out}，"

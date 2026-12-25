@@ -18,6 +18,13 @@ namespace U8Co
         public string Customer = "";
         public string Supplier = "";
         public string Item = "";
+        // 部门、个人辅助项（认往来明细行用，不进行摘要和响应）。
+        public string Dept = "";
+        public string Person = "";
+        // 科目核算的项目大类、大类档案是否存货（项目取哪一个见 ArapVoucherLines.ItemOf），科目是否现金 / 银行（ArapVoucherLines.Marks）。
+        public string ItemClass = "";
+        public bool ItemByStock;
+        public bool Cash;
         // 凭证行原始单据号 coutid（U8 客户端改过的是「单号 分录号」，插入的行为空）。
         public string BillCode = "";
         // 只在前像上有：制单系统、外部业务号、科目的受控系统 code.cother、附单据数。
@@ -41,7 +48,10 @@ namespace U8Co
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nd_s,0))) as nd_s, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nc_s,0))) as nc_s, isnull(g.ccus_id,N'') as ccus_id, "
             + "isnull(g.csup_id,N'') as csup_id, isnull(g.citem_id,N'') as citem_id, isnull(g.coutid,N'') as coutid, isnull(g.coutsysname,N'') as outsys, "
-            + "isnull(g.coutno_id,N'') as outno, isnull(c.cother,N'') as cother, convert(varchar(12), isnull(g.idoc,0)) as idoc "
+            + "isnull(g.coutno_id,N'') as outno, isnull(c.cother,N'') as cother, convert(varchar(12), isnull(g.idoc,0)) as idoc, "
+            + "isnull(g.cdept_id,N'') as cdept_id, isnull(g.cperson_id,N'') as cperson_id, isnull(c.cass_item,N'') as itemcls, "
+            + "case when exists (select 1 from fitem f where f.citem_class=c.cass_item and ltrim(rtrim(f.ctable))=N'inventory') "
+            + "then '1' else '0' end as bystock, convert(int, isnull(c.bcash,0)) as bcash, convert(int, isnull(c.bbank,0)) as bbank "
             + "from GL_accvouch g left join code c on c.iyear=g.iyear and c.ccode=g.ccode "
             + "where g.iyear=? and g.iperiod=? and g.csign=? and g.ino_id=? order by g.inid";
 
@@ -70,6 +80,11 @@ namespace U8Co
             row.Customer = CoRows.Col(raw, "ccus_id");
             row.Supplier = CoRows.Col(raw, "csup_id");
             row.Item = CoRows.Col(raw, "citem_id");
+            row.Dept = CoRows.Col(raw, "cdept_id");
+            row.Person = CoRows.Col(raw, "cperson_id");
+            row.ItemClass = CoRows.Col(raw, "itemcls");
+            row.ItemByStock = CoRows.Col(raw, "bystock") == "1";
+            row.Cash = GlSql.Bit(raw, "bcash") || GlSql.Bit(raw, "bbank");
             row.BillCode = CoRows.Col(raw, "coutid");
             row.OutSys = CoRows.Col(raw, "outsys");
             row.OutNo = CoRows.Col(raw, "outno");
@@ -84,22 +99,32 @@ namespace U8Co
             List<RedoRow> rows = new List<RedoRow>();
             for (int i = 0; i < plan.Draft.Lines.Count; i++)
             {
-                GlLine line = plan.Draft.Lines[i];
-                RedoRow row = new RedoRow();
+                RedoRow row = FromLine(plan.Draft.Lines[i]);
                 row.Entry = i + 1;
-                row.Account = line.Account ?? "";
                 row.Name = i < plan.Names.Count ? plan.Names[i] ?? "" : "";
-                row.Digest = line.Digest ?? "";
-                row.Debit = line.Debit;
-                row.Credit = line.Credit;
-                row.Qty = line.Qty;
-                row.Customer = line.Customer ?? "";
-                row.Supplier = line.Supplier ?? "";
-                row.Item = line.Item ?? "";
                 row.BillCode = i < plan.Bills.Count ? plan.Docs[plan.Bills[i]].Code : "";
                 rows.Add(row);
             }
             return rows;
+        }
+
+        // 拼好的一行分录上的科目、摘要、金额、数量和辅助项。
+        static RedoRow FromLine(GlLine line)
+        {
+            RedoRow row = new RedoRow();
+            row.Account = line.Account ?? "";
+            row.Digest = line.Digest ?? "";
+            row.Debit = line.Debit;
+            row.Credit = line.Credit;
+            row.Qty = line.Qty;
+            row.Customer = line.Customer ?? "";
+            row.Supplier = line.Supplier ?? "";
+            row.Item = line.Item ?? "";
+            row.Dept = line.Dept ?? "";
+            row.Person = line.Person ?? "";
+            row.ItemClass = line.ItemClass ?? "";
+            row.ItemByStock = line.ItemByStock;
+            return row;
         }
 
         // rows_hash：逐行「分录号、科目、摘要、借、贷、数量、客户、项目、来源单据号」的 SHA-256（小写十六进制）。

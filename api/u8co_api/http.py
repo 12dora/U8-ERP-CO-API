@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from u8co_api.co_bridge import COMPOSE_API_PATH, clean_step_path
-from u8co_api.errors import ApiError, FieldValueError, default_hint, is_retryable
+from u8co_api.errors import ApiError, FieldValueError, carries_detail, default_hint, is_retryable
 
 _AUTH = {"WWW-Authenticate": "Bearer"}
 _SEGMENT = re.compile(r"[A-Za-z0-9_\-]+")
@@ -70,9 +70,9 @@ def error_detail(status: int, code: str, message: str, field: str | None = None,
 
 
 def api_error_detail(exc: ApiError) -> dict:
-    """ApiError 对应的 error 内容，含桥给的结构化 detail（只用于 4xx（401 除外）和 outcome_unknown）。"""
+    """ApiError 对应的 error 内容，含桥给的结构化 detail（哪些错误带见 errors.carries_detail）。"""
     detail = _detail(exc.status, exc.code, exc.message, exc.field, exc.hint)
-    if exc.detail and ((400 <= exc.status < 500 and exc.status != 401) or exc.code == "outcome_unknown"):
+    if exc.detail and carries_detail(exc.status, exc.code):
         detail["detail"] = exc.detail
     if exc.step is not None:
         detail["step"] = exc.step

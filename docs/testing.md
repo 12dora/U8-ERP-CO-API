@@ -212,7 +212,7 @@ $RUN co.e2e.multi --lane main=~/.config/u8co/e2e.json --lane lane2=~/.config/u8c
 - 合并报告写在第一条 `--lane` 的报告目录下；只有每条通道都 PASS（或 N/A）、每个 `rollback_verified` 为 true、且登记表里每条用例至少在一条通道有结果时，结论才是 PASS。`multi` 不接受 `--in-session`。
 - 同一台服务器上同时跑几条通道时，两个桥的 `cleanOrphanTasks` 都保持缺省的 `false`；各通道的快照共用一块盘，按每条通道各 2 GiB 以上留余量；U8 并发登录许可要够用。
 
-`account.sparse_samples: true`（需要 `lane`）用于账套较小、本来就缺某些单据的通道：必需挑单挑不到时记 N/A 而不是 SKIP。只放过「挑单查询正常但没有结果」；挑单出错、缺测试数据键、登录失败照旧 SKIP 或 FAIL。
+`account.sparse_samples: true`（需要 `lane`）用于账套较小、本来就缺某些单据的通道：必需挑单挑不到时记 N/A 而不是 SKIP。只放过「挑单查询正常但没有结果」；挑单出错、缺测试数据键、登录失败仍记 SKIP 或 FAIL。
 
 **正式桥保护与发布。** 把正式服务器与正式桥的常规 e2e 配置写成 `~/.config/u8co/release.json`（可用环境变量 `U8CO_RELEASE_CONFIG` 覆盖；缺省文件不存在时不生效，显式设为空串禁用保护，显式设为不存在路径或格式错误时直接报错）后，凡是与正式桥同服务器（含主机别名与解析地址）且服务名、桥目录、端口、`remote_root` 或 `task_prefix` 任一相同（或服务名与桥目录同时相同）的配置，都会被 `run_e2e`、`multi`、`session`、`comprobe build` 等入口拒绝。部署正式桥只能凭多通道门禁报告（`overall == "PASS"`、每条通道 `rollback_verified` 为 true、当前桥源码哈希与门禁部署时一致）执行，并会先持独占锁确认远端空闲（忽略 `business_hours`）：
 
@@ -227,7 +227,7 @@ $RUN co.e2e.release --gate <合并 report.json>             # 校验通过后部
 $RUN co.e2e.pool list                                    # 查看各类通道的本机状态（idle / session / busy），不连 SSH
 eval "$($RUN co.e2e.pool open --class main)"             # 顺序挑第一条空闲通道执行 session open 并导出 U8CO_E2E_CONFIG
 $RUN co.e2e.session call v1/login-check                  # 后续命令直接沿用该环境变量
-$RUN co.e2e.session close                                # 收工照旧用 session close 还原并释放通道
+$RUN co.e2e.session close                                # 结束时用 session close 还原并释放通道
 ```
 
 没有空闲通道时立即以退出码 `3` 退出，不排队等待。

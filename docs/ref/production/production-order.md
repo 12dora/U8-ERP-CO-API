@@ -8,7 +8,7 @@ types: production_order
 
 读取、列表和关闭登录 U8 子系统 `SA`，审核、新增、修改、删除登录 `MO`。U8 生产制造服务（`U8MPool`）没在运行时，写入返回 503 `u8_unavailable`。
 
-修改子件数量和替代料的两条路径（`allocations`、`components`）默认关闭，见[写入开关](../../guide/writes.md#enable-writes)。
+修改子件替代料（`allocations`）和子件增删改（`components`）两条路径默认关闭，见[写入开关](../../guide/writes.md#enable-writes)。
 
 ## 读取 {#load}
 
@@ -80,7 +80,7 @@ type: production_order
 
 | 位置 | 字段 | 规则 |
 | --- | --- | --- |
-| 表头 | `mo_code` | 最长 30，省略则 U8 按单据编号规则（MO21）自动编号；已存在 409 `state_mismatch`「生产订单号已存在：x」。单号叫 `mo_code` 是因为 `code` 在全局禁写名单里 |
+| 表头 | `mo_code` | 最长 30，省略则 U8 按单据编号规则（MO21）自动编号；已存在 409 `state_mismatch`「生产订单号已存在：x」 |
 | 表头 | `remark` | 最长 255。作各行备注 `DRemark` 的缺省 |
 | 表体 | `inv_code` | 存货存在、是自制件、在开工日期未停用，否则 400 |
 | 表体 | `qty` | 大于 0、不超过 1000000000000、最多 6 位小数的 JSON 数；另按账套存货数量小数位检查，多出的小数 400「第 n 行：qty 最多 d 位小数（U8 存货数量小数位）」 |
@@ -113,9 +113,9 @@ type: production_order
 
 | 情形 | 错误 |
 | --- | --- |
-| U8 拒绝（`InvokeApi` 返回 false） | 409 `u8_rejected`，原文取第一行（去掉 .NET 异常类型名和堆栈） |
-| 生产制造服务没起 | 503 `u8_unavailable` |
-| 调用中途异常或 IPC 错误，或 U8 返回成功却没有 `MoId`，而回读对不上 | 504 `outcome_unknown`；不要重投，先按列表核对 |
+| U8 拒绝 | 409 `u8_rejected`，原文取第一行（去掉 .NET 异常类型名和堆栈） |
+| 生产制造服务未启动 | 503 `u8_unavailable` |
+| 调用中途异常或 IPC 错误，或 U8 返回成功却没有 `MoId`，且回读不一致 | 504 `outcome_unknown`；不要重投，先按列表核对 |
 
 通用规则见[新增](../../guide/vouchers.md#create)。
 
@@ -154,10 +154,10 @@ type: production_order
 | `mo_code` | 与 U8 生产订单（MO21）单据编号设置一致：完全自动编号时不能指定（400「该账套生产订单号为自动编号，不能指定 mo_code」），完全手工编号时必须指定（400「该账套生产订单号为手工编号，必须指定 mo_code」），其余可省；已存在 409「生产订单号已存在：x」 |
 
 - 全部行生成一张生产订单。选配过的行按选配结果展开子件，未选配的按标准物料清单；U8 写来自订单标记、需求跟踪、已生产量和 ATO 净需求。
-- 生产制造选项「允许超计划下达」打开时，与 U8 界面一样不按可生单数量拦，已全部下达的行也可再生成。
+- 生产制造选项「允许超计划下达」打开时，与 U8 界面一样不受可生单数量限制，已全部下达的行也可再生成。
 - 功能权限「生产订单生成」的保存 `MO05001M`；存货和生产部门在数据权限内（403）。销售订单行不在 U8 的生产订单生成列表里时，受数据权限控制的操作员 403（销售部门、生产订单类别、工厂），否则 409。
 - 响应的 `details` 每行另有 `source_line_id`、`cust_bom`。全部生成但 U8 后续步骤异常时 200 并带 `warnings`。
-- U8 逐行提交：一行都没生成时按 U8 的原因 409（数据权限 403）；调用异常、只生成了部分行或回读对不上时 504 `outcome_unknown`（消息列出已生成的生产订单号和 `MoDId`），不要重发，先用[列表](#list)核对。通用规则见[参照生单](../../guide/vouchers.md#generate)。
+- U8 逐行提交：一行都没生成时按 U8 的原因 409（数据权限 403）；调用异常、只生成了部分行或回读不一致时 504 `outcome_unknown`（消息列出已生成的生产订单号和 `MoDId`），不要重发，先用[列表](#list)核对。通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 修改 {#update}
 
@@ -207,7 +207,8 @@ off: partial
 - 已审核的订单按 U8 客户端「变更」直接修改，不弃审，改后仍为已审核。请求值与现值完全相同时不调用 U8，`changed` 为 0。
 - U8 修改会换新全部子件的 `AllocateId`；响应 `changed` 是本次改动的行数（含只改了替代料的行）。
 - 功能权限生产订单输入卡片「修改」`MO02001M`；每行的存货、部门、仓库须在数据权限内（403）。
-- 保存后接口回读核对行、数量、日期、备注、自定义项和每行子件，不符 504 `outcome_unknown`，请到 U8 客户端核对用料，不要重投；U8 报错且数据未变时 409 `u8_rejected`（原文第一行），生产制造服务未启动 503 `u8_unavailable`。通用规则见[修改](../../guide/vouchers.md#update)。
+- 保存后接口回读核对行、数量、日期、备注、自定义项和每行子件，不符 504 `outcome_unknown`，请到 U8 客户端核对用料，不要重投。
+- U8 报错且数据未变时 409 `u8_rejected`（原文第一行），生产制造服务未启动 503 `u8_unavailable`。通用规则见[修改](../../guide/vouchers.md#update)。
 
 改了数量的行，子件数量按 U8 的用量算法重算：
 
@@ -216,11 +217,15 @@ off: partial
 | 系数 | `1 + 子件损耗率/100`；变动用量且非返工订单时再除以 `1 − 母件损耗率/100` |
 | 子件数量 | 变动用量 = 新行数量 × 基本用量分子 / 分母 × 系数；固定用量不随行数量变；按存货数量小数位四舍五入。手工调过数量的子件同样重算；没改数量的行子件原样重送 |
 | 辅计量 | 有换算率的子件按辅用量计算，件数 = 未舍入数量 / 换算率（按件数小数位）。主用量须等于辅用量 × 换算率，或等于其按存货数量小数位四舍五入的值 |
-| 拒绝 | 只等于舍入值时，U8 按存货的「BOM 展开单位」走主计量或辅计量算法，接口读不到该设置，两条都算，新数量和件数都相同才修改，否则 409「按主计量和辅计量算出的新数量不同（取决于存货的 BOM 展开单位）」；两者都不等 409「辅计量用量与主用量不一致」；有换算率却没有辅用量、母件损耗率不小于 100 的子件也 409 |
+| 主辅用量只差舍入 | 主用量只等于辅用量 × 换算率的舍入值时，U8 按存货的「BOM 展开单位」走主计量或辅计量算法，接口读不到该设置：两条都算，新数量和件数都相同才修改，否则 409「按主计量和辅计量算出的新数量不同（取决于存货的 BOM 展开单位）」 |
+| 其他拒绝 | 主辅用量两种都不相等 409「辅计量用量与主用量不一致」；有换算率却没有辅用量、母件损耗率不小于 100 的子件也 409 |
 
 ### 替代料（allocations，默认关闭） {#allocations}
 
-行上可带 `allocations`（1 到 200 项）改子件的替代料。带了 `allocations` 的请求（含预演）默认关闭，只对测试账套开放：开关未开 403 `feature_disabled`，账套不在名单 403 `test_account_only`，见[写入开关](../../guide/writes.md#enable-writes)。
+行上可带 `allocations`（1 到 200 项）改子件的替代料。
+
+- 带 `allocations` 的请求（含预演）默认关闭，只对测试账套开放：开关未开 403 `feature_disabled`，账套不在名单 403 `test_account_only`，见[写入开关](../../guide/writes.md#enable-writes)。只读账套不能用 `open` 放行。
+- 替代料由受控 SQL 写入；U8 客户端的显示和「用替代料出库」未在 U8 V18.0 上验证。
 
 | 项 | 规则 |
 | --- | --- |
@@ -234,7 +239,11 @@ off: partial
 
 ### 子件增删改（components，默认关闭） {#components}
 
-行上带 `components` 时，整个请求改走 U8 生产订单卡片子件页同一套组件，可改、增、删子件。带了 `components` 的请求（含预演）默认关闭，只对测试账套开放，错误同上，见[写入开关](../../guide/writes.md#enable-writes)。
+行上带 `components` 时，整个请求改走 U8 生产订单卡片子件页同一套组件，可改、增、删子件。
+
+- 带 `components` 的请求（含预演）默认关闭，只对测试账套开放，错误同上，见[写入开关](../../guide/writes.md#enable-writes)。
+- 只读账套可在 `readOnlyExceptions` 的 `open` 写明 `vouchers/update:production_order+components` 放行，此时不要求上述开关与测试账套名单，见[只读账套](../../guide/writes.md#read-only)。
+- 修改子件（`op: update`）和已审核订单的子件保存未在 U8 V18.0 上验证。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "production_order", "id": 1000300,
@@ -378,24 +387,40 @@ action: close, open
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 表：`mom_order`（表头）、`mom_orderdetail`（行）、`mom_moallocate`（子件）、`mom_moallocatesub`（替代料）。表头没有备注列。
-- 新增走 U8 API 框架的 `MOrderAdd`（与审核同一个 `U8ApiComBroker`，登录子系统 `MO`），U8 自己提交，不在接口的事务里。新订单制单人是操作员编码；展开子件走存储过程 `Usp_MO_GenAllocate`。
-- 新增的结果确认：新 `MoId` 取自 U8 返回的实体，接口在新连接上确认这张订单存在且制单人是本操作员。拿不到 `MoId` 时，接口取「调用前的最大 `MoId` 之后、本操作员建的」订单逐张比对：只有恰好一张有相同存货，且行数、每行行号、存货、数量（按存货数量小数位）、部门、类别、仓库、备注、开工和完工日期都相同、创建时间不早于调用前的数据库时间（带了 `mo_code` 再比单号），才按成功返回；有多张、没有或对不上都是 504 `outcome_unknown`（U8 返回了成功时消息是「U8 已返回成功但回读不到新生产订单，结果未知」）。
-- 表 `mom_order`（表头）、`mom_orderdetail`（行）、`mom_moallocate`（子件）、`mom_moallocatesub`（替代料）、`mom_motype`（订单类别）、`mom_parameter`（选项，如 `RlsOverPlanFlag` 允许超计划下达）。行状态 `Status`：1、2 未审核，3 已审核，4 关闭。
-- 修改的闸门列：`CollectiveFlag`、`IsWFControlled`、`DeclaredQty`、子件 `IssQty`、`FVFlag`（变动用量）、`MoClass`（返工）、`AuxBaseQtyN`（辅用量）；材料出库行 `rdrecords11.iMPoIds` 指向子件，产成品入库行 `rdrecords10.iMPoIds` 指向订单行；子件被引用的表含分段损耗、缺料明细、子件历史、领料申请、调拨申请、配比出库、报废、`mps_*`、`PAllocateId`。
-- 删除子件的检查：`rdrecords11.iMPoIds` 或 U8 `GetSTFlag`（材料出库），`GetSTApplyFlag`（领料申请），`QmFlag`（质检标记）。
-- 新增的订单类别固定 `DMoClass=1`，不收 `DOrderType` / `DOrderCode` / `DOrderSeq`；自制件判断列 `bSelf`；参照生单的剩余数量是 `iQuantity - HandToTKeepQty - iMoQuantity - fomquantity`，销售订单主键 `SO_SOMain.ID`。
-- 关闭、打开：U8 没有关闭 / 打开的 API，接口按 U8 界面的做法在请求连接的事务里调用 `Usp_MO_Close` / `Usp_MO_UnClose`（`@v_closeflag=0`，不关闭在制订单）。
-- 审核、弃审走 U8 API 框架，登录子系统 `MO`；删除是 `MOrderDelete`。
-- 参照销售订单：U8 组件「生产订单生成」，U8 逐行提交。
-- 修改走 U8 API：`MOrderLoad` 取出整张订单（表头、行、全部子件），在加载出的实体上修改，再以新的 `U8EnvContext` / `U8ApiComBroker` 调用 `MOrderUpdate` 交回（登录子系统 `MO`，U8 自行提交，不在接口的事务里）。`MOrderUpdate` 按行号（`DSortSeq`）对行，并删除每一行的全部子件、按送去的子件重插（`AllocateId` 全部换新）：不送子件即清空用料，所以接口总是重送加载出的全部子件；`MOrderUpdate` 不读表头 `remark` 以外的字段。
-- 调用前接口在请求连接上记下全部行和子件，把每个子件要写回的快照值和旧 `AllocateId` 写进审计事件 `mo_update_snapshot`。U8 加载出的行数、行号、子件数、子件（行号、存货、用量、仓库、自由项）与库里不符时不调用 `MOrderUpdate`，409「…，未修改」。用量、数量和换算率按快照原值写回实体（Load 时按精度舍入过）。
-- 写回子件列：U8 重插子件时丢失 `OpComponentId`、`VirOpComponentIds`、`cSubSysBarCode`、`SoDId`、`UpperMoQty`（变为 0 / NULL），接口在自己的事务里写回快照原值（`UpperMoQty` 是展开时的母件数量，U8 客户端改数量时也不动它）：`UPDLOCK` 重读本单子件，确认子件确已重插（现有 `AllocateId` 都不在快照里），按（行、行号、存货）为每个快照子件对上恰好一行，要写的列须仍是 U8 重建后的缺省或已等于快照值（否则可能有人在 U8 客户端改过，不覆盖）；任何失败回滚并 504（U8 的修改已提交，按审计事件手工恢复）。
-- 写回替代料：`MOrderUpdate` 不带替代料，重插子件后 `mom_moallocatesub` 为空。调用前接口按旧 `AllocateId` 读出全部替代料，随 `mo_update_snapshot` 记入审计；在上一步的同一事务里把它们原样插到对上的新子件（优先级、替代存货、替代系数、生效 / 失效日期、是否替换、自定义项；替代系数不随行数量缩放），新子件上已有相同的不动、已有不同的不覆盖（504）；插入后在事务里重读核对行数和全部列，不符回滚并 504。请求里给了替代料的子件，目标是请求的替代料：新子件上没有就插入请求的，仍是快照的先删再插。
-- 改写材料出库关联：`MOrderUpdate` 不改出库行 `rdrecords11.iMPoIds`（仍指向旧 `AllocateId`，已领量随重插带到同一子件的新行），接口按 U8 客户端变更后的结果补齐。调用前把全部引用行写进审计事件 `mo_update_refs`（表、`AutoID`、出库单 `ID`、旧 `AllocateId`、子件的行 / 行号 / 存货、数量）；U8 提交后在自己的事务里 `UPDLOCK` 读现有子件，按（行、行号、存货）把旧 `AllocateId` 对到唯一一行新子件，按 `AutoID` 改写 `iMPoIds`，再核对每一行都指向同一存货的新子件、旧 id 不再被引用、新子件已领量等于旧值且不超过需求，全部通过才提交，旧→新对照写进审计事件 `mo_update_remap`。对不上或核对失败回滚并 504 `outcome_unknown`（U8 的修改已提交），消息带修复办法：按两条审计事件修正出库行的子件关联，或到 U8 客户端核对。
-- 只改替代料时：接口在请求连接的事务里 `UPDLOCK, HOLDLOCK` 锁住要改的子件（须仍是读取时的 `AllocateId`、行、行号、存货，否则 409），锁读现有替代料，删除后按请求插入（主键 `newid()`），同一事务里重读核对行数和全部列等于请求才提交（不符回滚 500）。预演走同一事务，提交前回滚；行字段和替代料一起改时照常调用 U8，写回替代料时被替换的子件用请求的替代料代替快照。调用方给的替代料是复现 U8 保存 SQL 的写入，所以默认关闭。
-- 修改的核对（新连接）：行数不变，每行存货不变、数量 / 件数 / 日期 / 备注 / 自定义项等于请求，每行子件数不变，每个子件数量、件数、`UpperMoQty` 等于目标，其余受保护的列不变，替代料行数等于目标（替代料的内容已在写回事务里核对；给了替代料的子件回读时再比全部列）。响应模型 `CoUpdateOut`。
-- 子件增删改（`components`）用 `UFSoft.U8.U8M.BFDispatcher.MOMExecutor`：装载整张订单（未审核 `BFMOrder_LoadData`，已审核 `BFMOrder_LoadAuditData`，每行并入子件和替代料），在数据集上只改请求涉及的子件，再保存（未审核 `BFMomProcess_HMOSaveWithDocNoPara`，已审核 `BFMomProcess_AuditdMoSave`，状态保持已审核）。U8 自行提交，不在接口的事务里，不改写材料出库引用。回读核对（新连接）：没动的子件 `AllocateId` 和全部列不变，修改的子件目标列等于请求，删除的不在了，新增的按（行、行号、存货）恰好出现一个新 `AllocateId`。
-- 实测状态：固定用量（`FVFlag=2`）、带子件损耗率的子件改数量后，U8 写入的数量等于上述算法；已审核订单改后仍为已审核；领料后修改时已领量带到新子件。尚未验证：Load 的数量精度是否就是 `iStrsQuanDecDgt`；主用量与辅用量 × 换算率严格相等时辅计量子件改数量的写入；小数位多于件数精度的子件换算率写回；替代料写回与替换（U8 客户端显示和「用替代料出库」是否认 SQL 插入的替代料）。`components` 路径的保存尚未在测试账套实测（见 [U8 行为说明](../../u8-notes.md)）。
+**表与状态**
+
+- `mom_order`（表头，没有备注列）、`mom_orderdetail`（行）、`mom_moallocate`（子件）、`mom_moallocatesub`（替代料）、`mom_motype`（订单类别）、`mom_parameter`（选项，如 `RlsOverPlanFlag` 允许超计划下达）。
+- 行状态 `Status`：1、2 未审核，3 已审核，4 关闭。
+- 修改的闸门列：`CollectiveFlag`、`IsWFControlled`、`DeclaredQty`、子件 `IssQty`、`FVFlag`（变动用量）、`MoClass`（返工）、`AuxBaseQtyN`（辅用量）。材料出库行 `rdrecords11.iMPoIds` 指向子件，产成品入库行 `rdrecords10.iMPoIds` 指向订单行。
+- 删除子件的检查：`rdrecords11.iMPoIds` 或 U8 `GetSTFlag`（材料出库）、`GetSTApplyFlag`（领料申请）、`QmFlag`（质检标记）。
+
+**调用**
+
+- 新增走 U8 API 框架的 `MOrderAdd`，审核、弃审同一框架，删除是 `MOrderDelete`；都登录子系统 `MO`，U8 自行提交，不在接口的事务里。新订单制单人是操作员编码，订单类别固定 `DMoClass=1`。
+- 关闭、打开：U8 没有对应 API，接口在请求连接的事务里调用 `Usp_MO_Close` / `Usp_MO_UnClose`（`@v_closeflag=0`，不关闭在制订单）。
+- 参照销售订单：U8 组件「生产订单生成」，逐行提交；剩余数量是 `iQuantity - HandToTKeepQty - iMoQuantity - fomquantity`。
+- 子件增删改（`components`）：`MOMExecutor` 装载整张订单后只改请求涉及的子件再保存，已审核订单保持已审核；U8 自行提交，不改写材料出库引用。
+
+**新增的结果确认**
+
+新 `MoId` 取自 U8 返回的实体并回读确认。拿不到时，只有本操作员在本次调用后建的订单中恰好一张与请求逐项一致才按成功返回，否则 504 `outcome_unknown`。
+
+**修改（`MOrderUpdate`）**
+
+`MOrderUpdate` 按行号对行，删除每行全部子件后按送去的子件重插（`AllocateId` 全部换新），接口因此总是重送全部子件。U8 提交后，接口在自己的事务里补齐三项，任一项失败回滚该事务并 504 `outcome_unknown`（U8 的修改已提交）：
+
+| 补齐内容 | 做法 | 恢复依据（审计事件） |
+| --- | --- | --- |
+| U8 重插时丢失的子件列（`OpComponentId`、`VirOpComponentIds`、`cSubSysBarCode`、`SoDId`、`UpperMoQty`） | 写回调用前的原值；该列已被他人改过时不覆盖 | `mo_update_snapshot` |
+| 替代料（重插后为空） | 插回原替代料；请求给了替代料的子件插请求值 | `mo_update_snapshot` |
+| 材料出库行 `rdrecords11.iMPoIds`（仍指向旧 `AllocateId`） | 按（行、行号、存货）改指新子件并核对已领量 | `mo_update_refs`、`mo_update_remap` |
+
+恢复办法：按上述审计事件修正子件列、替代料和出库行的子件关联，或到 U8 客户端核对。
+
+U8 装载出的行数、子件与库里不符时不调用 `MOrderUpdate`，409「…，未修改」。
+
+**只改替代料**
+
+接口在请求连接的事务里锁住子件，删除后按请求插入替代料并回读核对；子件已变化 409。预演走同一事务，提交前回滚。
 
 </details>

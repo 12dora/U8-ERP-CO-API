@@ -8,6 +8,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 - 标「写」的路由都可以带[幂等键](#idempotency)和[预演](#dry-run)。
 - 预演和幂等键不能同时用。
 - `sale-orders/verify`、`dispatches/verify` 两条专用审核路由不支持预演，请改用 `vouchers/verify`。
+- 销售单据写入成功后，响应可能带[写后提醒](#parity-warnings) `parity_warnings`。
 
 ## 幂等键 {#idempotency}
 
@@ -27,7 +28,11 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 **记录的定位**是 `caller` + 账套 + 路由 + 键：不同调用方、账套、路由用同一个键互不影响。直接调桥不带 `caller` 时一律记为 `direct`，这些调用方共用一个命名空间；多个直接调用方并存时各自带不同的 `caller`，或给键加前缀。
 
-**内容摘要**是除 `password_enc`、`date`、`idempotency_key`、`caller` 以外的整个请求体（含 `year`、`operator`）按键排序的规范 JSON 的 SHA-256。口令每次加密都不同，登录日期只决定登录上下文（API 缺省填当天，过零点重发也算同一请求），所以都不参与比较；单据自己的日期在 `head` 里，照常参与。
+**内容摘要**：对请求体（含 `year`、`operator`）按键排序得到规范 JSON，取 SHA-256。
+
+- 不参与比较的字段：`password_enc`、`date`、`idempotency_key`、`caller`。
+- 口令每次加密的结果不同；`date` 只决定登录上下文（API 缺省填当天，过零点重发仍算同一请求）。
+- 单据自己的日期在 `head` 里，参与比较。
 
 同一个键再次到达时：
 
@@ -35,13 +40,19 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | --- | --- |
 | 内容摘要不同 | 409 `idempotency_mismatch`，不执行 |
 | 第一次已成功 | 校验本次登录后原样返回第一次的 HTTP 状态和响应体，不再调用业务组件 |
-| 第一次结果未知（500、504 `outcome_unknown`、除下一行以外的 503，或服务在执行中中断） | 同样校验登录后原样返回，不再调用 U8。先用 `load`、`list`、`gl/vouchers/load`、`archives/get` 核对 |
-| 第一次以 4xx 结束（字段不合法、单据不存在、`state_mismatch`、`workflow_enabled`、`u8_rejected`、登录失败、无权限、`busy` 等），或 503 `busy_timeout`、`stopping`、`u8_license_full`、`u8_license_hold`、`ia_timeout`，以及写入策略拒绝的码（503 `write_policy_unavailable`、`write_frozen`、`write_window`，429 `write_quota`） | 不占用键，记录删除；修正后可用同一个键重发，照常执行 |
+| 第一次结果未知（500、504 `outcome_unknown`、除下一行以外的 503，或服务在执行中中断） | 同样校验登录后按原状态码和响应体返回（中断或记录缺少有效响应时 504），不再调用 U8。先用 `load`、`list`、`gl/vouchers/load`、`archives/get` 核对 |
+| 第一次以 4xx 结束，或以「保证未执行」的 503 结束（见下） | 不占用键，记录删除；修正后可用同一个键重发，照常执行 |
 | 第一次还在执行（同一进程） | 等第一次的结果，最多 75 秒：成功或结果未知则校验登录后同样返回；第一次没占用键则本次接着执行；仍在执行则 504 `outcome_unknown`。不会同时发起第二次 U8 调用 |
 
 要点：
 
-- 4xx 都发生在 U8 提交之前（提交之后的错误一律是 504 `outcome_unknown` 或 500），所以不保存。5xx 只有保证未执行的码（`busy`、`busy_timeout`、`stopping`、`u8_license_full`、`u8_license_hold`、`ia_timeout`、`write_policy_unavailable`、`write_frozen`、`write_window`）删除记录，其余 5xx（含 `com_unavailable`）按结果未知保存。
+- 不占用键的结果：
+  - 全部 4xx，如字段不合法、单据不存在、`state_mismatch`、`workflow_enabled`、`u8_rejected`、登录失败、无权限、`busy`。
+  - 503 `busy_timeout`、`stopping`、`u8_license_full`、`u8_license_hold`、`ia_timeout`、`ledger_unavailable`、`compose_time_cap`。
+  - 写入策略的 503 `write_policy_unavailable`、`write_frozen`、`write_window` 和 429 `write_quota`。
+  - 组合写入明确返回 `rolled_back: true` 的失败，状态码是 504 时也一样。
+- 4xx 都发生在 U8 提交之前（提交之后的错误一律是 504 `outcome_unknown` 或 500，销售报价单审核回读不符除外），所以不保存。
+- 其余 5xx（含 `com_unavailable`）按结果未知保存。
 - **重放不绕过登录**：返回存下的响应之前，桥用本次的账套、年度、操作员、口令和登录日期确认能登录 U8（登录缓存命中即通过，否则在写线程池上做一次只登录的任务，同 `login-check`）。口令错误照常 422 `login_failed`。
 - 非新建类写入重放时同样原样返回第一次的响应：例如审核成功后用同一个键重发，得到第一次的 200，而不是 409「已审核」。
 - 桥直接返回的重放响应带头 `Idempotent-Replayed: true`；API 不转发这个头，响应体与第一次相同。第一次超过 75 秒仍在执行时先回 504，任务结束后桥记下真实结果，之后的重发拿到真实结果。
@@ -54,14 +65,14 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 ## 预演 {#dry-run}
 
-写路由的请求体可以带 `dry_run: true`：桥照常登录、检查、加锁，走到写库那一步为止，不写入，返回「如果真做会是什么结果」。不带或 `false` 是正常写入（API 只在 `true` 时才把这个键转给桥）。用于在真正写入前核对字段、编码和金额，尤其适合 AI 代理。
+写路由的请求体可以带 `dry_run: true`：桥照常登录、检查、加锁，走到写库那一步为止，不写入，返回「正式写入会是什么结果」。不带或 `false` 是正常写入（API 只在 `true` 时才把这个键转给桥）。用于在真正写入前核对字段、编码和金额，尤其适合 AI 代理。
 
 ### 模式 {#dry-run-modes}
 
 | 模式 | 做法 | 能说明什么 |
 | --- | --- | --- |
 | `rollback` | 桥在自己的事务里真的调用 U8 业务组件或执行 SQL，在同一连接上读出事务里的新单据（或改后的单据），然后回滚 | 高：U8 自己的校验、编号、金额计算都跑过了，返回的 `docs` 就是 U8 会存下的样子 |
-| `validate` | U8 组件自己提交、桥的事务管不住（凭证导入、档案导入、U8 API 框架、审批服务等）。桥把调用组件之前的全部检查照做，停在调用之前 | 中：桥的检查都过了，但 U8 组件保存时自己的检查（必输项、结构完整性等）没有跑，真做时仍可能被拒绝 |
+| `validate` | U8 组件自己提交、桥的事务管不住（凭证导入、档案导入、U8 API 框架、审批服务等）。桥把调用组件之前的全部检查照做，停在调用之前 | 中：桥的检查都过了，但 U8 组件保存时自己的检查（必输项、结构完整性等）没有跑，正式写入时仍可能被拒绝 |
 | `plan` | 只出配对计划。仅 `arap/writeoff/auto` | 响应带 `mode: "plan"` |
 
 ### 各路由的模式 {#dry-run-routes}
@@ -74,11 +85,11 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `gl/transfer/custom` | — | 全部：停在凭证导入之前，分录在 `detail.transfer` |
 | `gl/transfer/fx` | — | 全部：U8 组件算完停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `gl/options` | — | 全部 |
-| `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）：新增、修改、删除。<br>币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）：修改、删除。<br>客户存货对照、固定资产卡片、自定义项（`customer_inventory`、`fa_card`、`user_define`）：修改 | 其余走 EAI 的档案（含原因码 `reason`）。<br>币种、凭证类别、汇率、供应商联系人：新增。<br>客户联系人（`customer_contact`） |
-| `archives/customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company` | — | 全部（SQL，不走 EAI） |
+| `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）：新增、修改、删除。<br>币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）：修改、删除。<br>客户存货对照、固定资产卡片、自定义项（`customer_inventory`、`fa_card`、`user_define`）：修改 | 不在左列的组合，见下面的「档案的 `validate` 清单」 |
+| `archives/customer_*` 专用路由（清单见下） | — | 全部（SQL，不走 EAI） |
 | `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix` | — | 全部（SQL，不走单据修改） |
 | `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
-| `vouchers/change` | 全部（发货单、销售订单、采购订单） | — |
+| `vouchers/change` | 全部（发货单、销售订单、采购订单、蓝字到货单） | — |
 | `archives/person_salesperson` | — | 全部：停在人员档案 EAI 修改之前，响应带 `archive`、`code`、`salesperson`、`changed` |
 | `archives/person_operator` | 全部：真实写入并回读，提交前回滚 | — |
 | `workflow/*` 写操作 | — | `submit`、`withdraw`、`approve`、`disagree`、`return`、`abandon`、`resubmit` |
@@ -89,9 +100,17 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `periods/close` | `close`、`reopen`（含 `through`；预演不调用 U8 应用服务，总账也只在事务里改标志后回滚） | — |
 | `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel` | — |
 | `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers` |
-| `ia/estimate_cost` | 全部：事务里真写、回读，提交前回滚 | — |
+| `ia/estimate_cost` | 全部：事务里实际写入、回读，提交前回滚 | — |
 | `fa/changes/create` | — | 全部：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本（有工作量信息时另带 `work_total`、`work_unit`、`work_done`） |
 | `arap/writeoff/auto` | — | —（`plan`） |
+
+档案的 `validate` 清单：
+
+- `archives/create`、`update`、`delete` 中走 EAI 的档案（含原因码 `reason`）。
+- 币种、凭证类别、汇率、供应商联系人的新增。
+- 客户联系人（`customer_contact`）。
+
+`archives/customer_*` 专用路由是指 `archives/` 下的 `customer_person`、`customer_fields`、`customer_address`、`customer_address_add`、`customer_address_delete`、`customer_invoice_company_add`、`customer_invoice_company_delete`、`customer_invoice_company`。
 
 `vouchers/*` 的 `validate` 清单：
 
@@ -141,19 +160,43 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `route`、`type`、`action` | 预演的路由（不带前缀）、单据类型、操作 |
 | `docs` | 受影响单据在事务里的样子，最多 10 张：先是请求的 `type` / `id` 那张（生单时是**来源单据**），之后是新单据和其他受影响单据。见下 |
 | `detail` | 各路由的补充和提醒，见[下表](#dry-run-detail)；没有内容时不出现 |
-| `warnings` | `number_may_skip`：`rollback` 的新增、生单，U8 在预演中取过的单号可能不退回，真做时号码可能跳一个。`validate_only`：`validate` 模式，U8 保存时自己的检查没有跑。`locks_held`：`rollback` 总有，预演期间持有与真写相同的锁 |
-| `message` | 中文说明，程序不要按文字判断。`rollback`「预演完成，已回滚，没有写入」；停在组件之前的 `validate`「预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入」；在桥事务里算完再停的 `validate`（如 `arap/voucher`）「预演完成（校验模式），已回滚，没有写入」；没有改动「预演完成：没有需要写入的改动」 |
+| `warnings` | 字符串数组，取值见下 |
+| `parity_warnings` | 对象数组，见[写后提醒](#parity-warnings) |
+| `message` | 中文说明，程序不要按文字判断，取值见下 |
+
+`warnings` 的取值：
+
+- `number_may_skip`：`rollback` 的新增、生单。U8 在预演中取过的单号可能不退回，正式写入时号码可能跳一个。
+- `validate_only`：`validate` 模式，U8 保存时自己的检查没有跑。
+- `locks_held`：`rollback` 总有，预演期间持有与正式写入相同的锁。
+
+`message` 的取值：
+
+| 情况 | `message` |
+| --- | --- |
+| `rollback` | 「预演完成，已回滚，没有写入」 |
+| 停在组件之前的 `validate` | 「预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入」 |
+| 在桥事务里算完再停的 `validate`（如 `arap/voucher`） | 「预演完成（校验模式），已回滚，没有写入」 |
+| 没有改动 | 「预演完成：没有需要写入的改动」 |
 
 `docs` 的每一项：
 
 - `state` 是 `exists`（新建、修改、审核后的样子）、`deleted`（事务里已删，没有 `head`、`lines`）或 `no_permission`（操作员读不了这张单据，只有 `type`、`id`、`state`）。
-- `head`、`lines` 是表头表、表体表的整行（`SELECT *`），列名小写，去掉空值和二进制列（`ufts` 等）。数字是 JSON 数字，日期时间为 0 点时写成 `yyyy-MM-dd`、否则 `yyyy-MM-ddTHH:mm:ss`，字符串去掉右侧空格。这与 `vouchers/load`（U8 行集、值为字符串）的写法不同。
+- `head`、`lines` 是表头表、表体表的整行（`SELECT *`）：
+  - 列名小写，去掉空值和二进制列（`ufts` 等）。
+  - 数字是 JSON 数字；日期时间为 0 点时写成 `yyyy-MM-dd`，否则 `yyyy-MM-ddTHH:mm:ss`；字符串去掉右侧空格。
+  - 写法与 `vouchers/load`（U8 行集、值为字符串）不同。
 - 每张最多 200 行，`lines_total` 是实际行数。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true`。
-- 每份映像先按同类型 `vouchers/load` 的读取规则处理：操作员没有该单据类型的读取功能权限、或该单据不在其数据权限内时，只给 `type`、`id` 和 `state: "no_permission"`；能读的按字段权限遮蔽（被遮的字段为 `null`，映像上另有 `masked_fields`）；账套主管不受限。
+- 每份映像按同类型 `vouchers/load` 的读取规则处理（账套主管不受限）：
+  - 操作员没有该单据类型的读取功能权限，或单据不在其数据权限内：只给 `type`、`id` 和 `state: "no_permission"`。
+  - 能读的按字段权限遮蔽：被遮的字段为 `null`，映像上另有 `masked_fields`。
 
-`validate` 模式不产生新单据，新增、生单的 `docs` 是空数组；对已有单据的操作 `docs` 可能带上它当前已提交的样子（`state: "exists"`）。`rollback` 模式下没有需要写入的改动（例如再锁定一张已由本人锁定的销售订单）时，`detail.no_change` 为 `true`，`docs` 是单据当前的样子。
+`docs` 与模式的关系：
 
-预演中途失败是正常的错误响应，与真做时相同（例如 409 `u8_rejected` 带 U8 原文、400 带 `field`），事务照常回滚。
+- `validate` 模式不产生新单据：新增、生单的 `docs` 是空数组；对已有单据的操作，`docs` 可能带它当前已提交的样子（`state: "exists"`）。
+- `rollback` 模式下没有需要写入的改动（如锁定一张已由本人锁定的销售订单）：`detail.no_change` 为 `true`，`docs` 是单据当前的样子。
+
+预演中途失败是正常的错误响应，与正式写入时相同（例如 409 `u8_rejected` 带 U8 原文、400 带 `field`），事务照常回滚。
 
 ### detail 的键 {#dry-run-detail}
 
@@ -162,19 +205,19 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `stopped_before` | `validate` | 停在了哪个组件调用之前，如凭证导入、总账记账、U8 API 框架、质量检验或审批服务的入口（具体名称见页末「U8 实现」） |
 | `gl` | 总账作废、审核、签字、删除等；`arap/voucher/delete` | 操作后（事务里）的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`、`lines`、`state` |
 | `voucher` | 总账 `create` / `update` / `copy`；`arap/voucher` | 将要保存的凭证：`op`、`iyear`、`iperiod`、`csign`、`ino_id`（修改时）、`date`、`maker`、`attachments`、`lines`、`lines_total` |
-| `post` | 总账 `post` | `iyear`、`iperiod`、`poster`、`vouchers`（`[{csign, ino_id}]`）、`first_posting_checks: "not_run"`（年度首张凭证的期初对账只有真做才执行） |
+| `post` | 总账 `post` | `iyear`、`iperiod`、`poster`、`vouchers`（`[{csign, ino_id}]`）、`first_posting_checks: "not_run"`（年度首张凭证的期初对账只有正式写入才执行） |
 | `transfer` | `gl/transfer/*` | 将要生成的结转分录 |
 | `archive` | 档案写入 | `archive`、`code`、`op`；`rollback` 另有 `after`（事务里写后的记录）或删除时的 `deleted: true` |
-| `writeoff`、`writeoff_cancel` | `arap/writeoff`、`arap/writeoff/cancel` | 与真做成功的响应同形（去掉 `ok`） |
-| `opening` | `openings/post` | 与真做成功的响应同形（去掉 `ok`）：`module`、`action`、`posted`（操作后的状态）、`opening_year`、`start_date`；存货核算另有 `counts` |
+| `writeoff`、`writeoff_cancel` | `arap/writeoff`、`arap/writeoff/cancel` | 与正式写入成功的响应同形（去掉 `ok`） |
+| `opening` | `openings/post` | 与正式写入成功的响应同形（去掉 `ok`）：`module`、`action`、`posted`（操作后的状态）、`opening_year`、`start_date`；存货核算另有 `counts` |
 | `periods` | `periods/close` | 会结账（取消结账）的期间 `[{module, fiscal_year, period}]`，按执行顺序；`through` 时可能是空数组；库存那几项带 `stock_rows` |
 | `stock_rows` | `periods/close`（单个库存） | 库存快照会写入（取消结账：会删掉）的行数 `{account, accounts, v, vs, check}` |
-| `counts` | `ia/post`、`ia/period_end` | 存货核算脚本在事务里算出的诊断计数，同真做成功的 `counts` |
-| `vouchers`、`skipped` | `ia/voucher` | 将要生成的凭证（同真做响应的 `vouchers`，没有 `no`、`num`；分录带 `bill_type`、`bill_code`）和按月份选时跳过的单据；另有 `sign`、`voucher_date` |
+| `counts` | `ia/post`、`ia/period_end` | 存货核算脚本在事务里算出的诊断计数，同正式写入成功的 `counts` |
+| `vouchers`、`skipped` | `ia/voucher` | 将要生成的凭证（同正式写入响应的 `vouchers`，没有 `no`、`num`；分录带 `bill_type`、`bill_code`）和按月份选时跳过的单据；另有 `sign`、`voucher_date` |
 | `ia_counts` | `periods/close`（存货核算有数据的月份） | 存货核算月末结账（取消结账）脚本的诊断计数 |
 | `workflow` | 审批流写操作 | `action`、`code`（单号）、`state_before`（调用前的审批状态） |
 | `input` | 生产订单、物料清单、检验单生单的 `validate` | 桥规范化后的输入 |
-| `unverify_first` | 质量单据删除 | `true`：已审核的报检单，真做时先弃审再删（两步都由 U8 提交） |
+| `unverify_first` | 质量单据删除 | `true`：已审核的报检单，正式写入时先弃审再删（两步都由 U8 提交） |
 | `no_change` | 任意 | 没有需要写入的改动 |
 | `truncated` | 任意 | 映像太大，去掉了 `lines` |
 | `new_id_unknown` | 库存单据新增 | 新单据的主键没取到，`docs` 里没有这张新单 |
@@ -186,21 +229,28 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 ### 规则 {#dry-run-rules}
 
-- **从不提交。** `rollback` 模式在提交点检查本连接上的事务还在；U8 组件已自行提交时返回 504 `outcome_unknown`「预演时 U8 组件已自行提交，写入可能已生效，请核对」，审计记 `dry_run_self_commit`。
-- 处理函数开了事务却既没走到提交点、也没停在组件之前就返回时，504 `outcome_unknown`「预演没有走到提交点，无法确认没有写入，请核对」，审计记 `dry_run_no_commit`。两者都按真写的 504 先核对。
-- **主映像读不出。** 提交点读 `docs` 失败时回滚，返回 500 `internal`（经 API 是 502「内部错误」），审计记 `dry_run_preview_failed`；没有写入，可以重发。附加信息读不出不算失败（见 `generated_unknown`、`preview_error`）。
-- **锁、写闸门、登录与真写相同。** 预演按单据加锁、进全局写闸门（`serializeWrites`），同样可能 429 `busy` / 503 `busy_timeout`，期间别的写入要等它；用调用方的操作员登录 U8、占许可点数，功能权限、数据权限照常检查。
-- **写入分级同样适用。** [默认关闭的写入](#enable-writes)的预演同样要求开关打开（否则 403 `feature_disabled`）且账套在 `testAccounts` 里（否则 403 `test_account_only`）；只读账套上的预演同样 403 `account_read_only`。
+- **不提交。** `rollback` 模式在提交点检查本连接上的事务还在；U8 组件已自行提交时返回 504 `outcome_unknown`「预演时 U8 组件已自行提交，写入可能已生效，请核对」，审计记 `dry_run_self_commit`。
+- 处理函数开了事务却既没走到提交点、也没停在组件之前就返回时，504 `outcome_unknown`「预演没有走到提交点，无法确认没有写入，请核对」，审计记 `dry_run_no_commit`。两者都按正式写入的 504 先核对。
+- **主映像读不出。** 提交点读 `docs` 失败时回滚，返回 500 `internal`（经 API 是 502「内部错误」），审计记 `dry_run_preview_failed`。没有写入，可以重发。
+- 附加信息读不出不算失败（见 `generated_unknown`、`preview_error`）。
+- **锁、写闸门、登录与正式写入相同。**
+  - 预演按单据加锁、进全局写闸门（`serializeWrites`），同样可能 429 `busy` / 503 `busy_timeout`；预演期间别的写入要等它。
+  - 用调用方的操作员登录 U8、占许可点数，功能权限、数据权限照常检查。
+- **写入分级同样适用。**
+  - [默认关闭的写入](#enable-writes)的预演同样要求开关打开（否则 403 `feature_disabled`）且账套在 `testAccounts` 里（否则 403 `test_account_only`）。
+  - 只读账套上的预演同样 403 `account_read_only`。
 - **不能带幂等键。**
-- **审计。** 桥的审计行 `outcome` 为 `dry_run`（失败时是错误码），另有 `dry_run` 字段（`rollback` / `validate`）。API 的审计行有布尔字段 `dry_run`（预演，包括失败的预演，为 `true`）；`action`、`status` 与真写相同。
+- **审计。**
+  - 桥的审计行 `outcome` 为 `dry_run`（失败时是错误码），另有 `dry_run` 字段（`rollback` / `validate`）。
+  - API 的审计行有布尔字段 `dry_run`（预演为 `true`，含失败的预演）；`action`、`status` 与正式写入相同。
 - **不产生事件。** 事件服务只看已提交的数据。
 - 读路由收到 `dry_run` 是 400（未知字段）。
 
-预演与真做之间单据可能被他人修改，预演通过不保证真做成功；`validate` 模式只说明桥的检查通过了。
+预演与正式写入分属两个事务，其间单据可能被他人修改，以正式写入的响应为准；`validate` 模式只说明桥的检查通过了。
 
 ## 默认关闭的写入 {#enable-writes}
 
-接口页上标「默认关闭」的写入，没有可调用的 U8 组件，或改的是跨模块的期初、结账状态。桥执行的是与 U8 界面相同的 SQL（已在测试账套上与 U8 界面执行的 SQL 实测核对），所以叫复现写入（replicated writes）。
+接口页上标「默认关闭」的写入，没有可调用的 U8 组件，或改的是跨模块的期初、结账状态。桥执行的是与 U8 界面相同的 SQL，所以叫复现写入（replicated writes）。
 
 桥在登录 U8 之前（含预演）依次检查：
 
@@ -221,8 +271,25 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 | 范围 | 路由 |
 | --- | --- |
-| 整条路由 | `openings/post`、`openings/arap`、`periods/close`、`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`、`arap/exchange_gain`、`arap/exchange_gain/cancel`、`arap/bad_debt`、`gl/vouchers/unpost`、`gl/transfer/pnl`、`gl/transfer/custom`、`gl/transfer/fx`、`gl/vouchers/compact`、`gl/options` |
-| 部分操作 | 应付票据：`notes/create`、`notes/delete`（生成付款单）、`notes/process`（结算、退回）。<br>`arap/process/cancel` 取消坏账、应付票据处理，`arap/process/voucher` 给汇兑损益、坏账、应付票据处理制单（核销 `9P` 经 U8 制单引擎升为第一级写入，不在此列）。<br>`arap/voucher` 现结发票（`XJ`）制单。<br>`arap/voucher/delete` 删汇兑损益、坏账、应付票据处理和现结发票（`XJ`）生成的凭证。<br>`stock_opening`（库存期初结存单）的新增、修改、审核、删除。<br>`production_order`（生产订单）的修改只有带 `allocations`（替代料）或 `components`（子件增删改）的部分，不带的修改是常规写入 |
+| 整条路由 | 见下面的「整条路由」清单 |
+| 部分操作 | 见下面的「部分操作」清单 |
+
+整条路由：
+
+- 期初与结账：`openings/post`、`openings/arap`、`periods/close`。
+- 存货核算：`ia/post`、`ia/period_end`、`ia/voucher`、`ia/voucher/delete`、`ia/estimate_cost`。
+- 应收应付：`arap/exchange_gain`、`arap/exchange_gain/cancel`、`arap/bad_debt`。
+- 总账：`gl/vouchers/unpost`、`gl/vouchers/compact`、`gl/transfer/pnl`、`gl/transfer/custom`、`gl/transfer/fx`、`gl/options`。
+
+部分操作：
+
+- 应付票据：`notes/create`、`notes/delete`（生成付款单）、`notes/process`（结算、退回）。
+- `arap/process/cancel`：取消坏账、应付票据处理。
+- `arap/process/voucher`：给汇兑损益、坏账、应付票据处理制单。核销 `9P` 经 U8 制单引擎，属常规写入，不在此列。
+- `arap/voucher`：现结发票（`XJ`）制单。
+- `arap/voucher/delete`：删汇兑损益、坏账、应付票据处理和现结发票（`XJ`）生成的凭证。
+- `stock_opening`（库存期初结存单）的新增、修改、审核、删除。
+- `production_order`（生产订单）的修改：只有带 `allocations`（替代料）或 `components`（子件增删改）的部分；不带的修改是常规写入。
 
 采购手工结算是常规写入，不在此列。
 
@@ -234,21 +301,35 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 - 检查在登录 U8 之前，独立于写入策略和默认关闭的写入开关：策略放行全部、账套在 `testAccounts` 里，都不能解除只读。
 - 只读账套上需要查询以前的结果时，用读路由 `idempotency/get`。
 
-**只读例外**按账套、调用身份（操作员 `operators`，或已验签令牌的信任项 `name` 在 `callers` 里）和操作编号逐个放行写入，账套仍留在只读名单里。API 用 `U8CO_READONLY_EXCEPTIONS`，桥用 `readOnlyExceptions`，两边同一份内容：
+**只读例外**逐个放行写入，账套仍留在只读名单里。
+
+- 匹配条件：账套、调用身份和操作编号。调用身份是操作员（`operators`），或已验签令牌的信任项 `name`（`callers`）。
+- API 用 `U8CO_READONLY_EXCEPTIONS`，桥用 `readOnlyExceptions`，两边同一份内容：
 
 ```json
 [{"accounts": ["801"], "callers": ["app-a"], "open": ["vouchers/create:sale_order", "vouchers/generate:dispatch<-sale_order"]}]
 ```
 
-- 操作编号是 `<路由>[#<action>][:<类型>][<-<来源>]`。能开放的只有由 U8 组件完成且有真实回归用例的操作，以及旧写法原来就能开放的操作；写了别的编号，桥和 API 都起不来并说明原因。编号写法、旧写法（`type`、`op`、`voucher`、`archives`）和配置校验见[配置参考](../configuration.md)「只读例外」。
-- 一个请求执行的全部操作都要放行，否则整笔 403 `account_read_only`：包括连带的写入（如销售出库单修改带 `dispatch`、`reverify`，取消制单带 `with_arap_unverify`）、合并制单的每种单据类型、组合写入的每一步。制单带 `with_arap_verify: true` 只在预演时放行，并另需该类型的 `vouchers/verify#arap_verify`。
-- 审核与弃审、关闭与打开、不同的生单来源、新增与删除是不同的操作，互不连带。编号不分字段：放行 `vouchers/update:<类型>` 就放行该类型允许的全部修改。
-- 默认关闭的写入里能写进 `open` 的，由 `open` 写明后在该账套上放行，不要求开关和测试账套名单；旧写法不会打开它们。
+- 操作编号是 `<路由>[#<action>][:<类型>][<-<来源>]`。
+  - 能开放的只有两类：由 U8 组件完成且有真实回归用例的操作，以及操作目录标为 `kept` 的操作。写了别的编号，桥和 API 都起不来并说明原因。
+  - 编号写法、`type` / `op` / `voucher` / `archives` 写法和配置校验见[配置参考](../configuration.md)「只读例外」。
+- 一个请求执行的全部操作都要放行，否则整笔 403 `account_read_only`。包括：
+  - 连带的写入（如销售出库单修改带 `dispatch`、`reverify`，取消制单带 `with_arap_unverify`）。
+  - 合并制单的每种单据类型。
+  - 组合写入的每一步。
+- 制单带 `with_arap_verify: true` 只在预演时放行，并另需该类型的 `vouchers/verify#arap_verify`。
+- 审核与弃审、关闭与打开、不同的生单来源、新增与删除是不同的操作，互不连带。
+- 编号不分字段：放行 `vouchers/update:<类型>` 就放行该类型允许的全部修改。
+- 默认关闭的写入里能写进 `open` 的，由 `open` 写明后在该账套上放行，不要求开关和测试账套名单；`type` / `op` 写法不会打开它们。
 - 只读例外放行的写入，之后仍要过写入策略和 U8 权限。
 
 ## 写入策略 {#policy}
 
-配置了写入策略（API `U8CO_WRITE_POLICY_FILE`，桥 `writePolicyFile`）时，写路由在登录 U8 之前还要过策略：按账套、单据类型、操作放行，另有冻结、时段、操作员、行数和金额上限，以及桥上的写入限额和许可点数保护。配置和判定顺序见 [配置参考](../configuration.md)。
+配置了写入策略（API `U8CO_WRITE_POLICY_FILE`，桥 `writePolicyFile`）时，写路由在登录 U8 之前还要过策略。
+
+- 按账套、单据类型、操作放行。
+- 另有冻结、时段、操作员、行数和金额上限，以及桥上的写入限额和许可点数保护。
+- 配置和判定顺序见 [配置参考](../configuration.md)。
 
 | HTTP | code | 含义 |
 | --- | --- | --- |
@@ -260,9 +341,38 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | 400 | `write_limit` | 行数（`field=lines`）或金额超过上限，`detail` 带 `max`、`actual` |
 | 429 | `write_quota` | 账套写入限额已满（仅桥），`detail.retry_after_seconds` 是建议等待秒数 |
 | 503 | `u8_license_hold` | 本进程的 U8 登录已达上限（仅桥） |
-| 409 | `cross_month` | 策略的跨月检查（`sameMonth`）：登录日期与单据日期不在同一个月，`detail` 带 `type`、`op`、`doc_date`、`login_date`。桥在登录之后、执行之前判定，API 只按请求体 `head` 的日期提前拒绝（不带幂等键时）；`head` 日期不是 `yyyy-MM-dd` 时 400 |
+| 409 | `cross_month` | 策略的跨月检查（`sameMonth`）：登录日期与单据日期不在同一个月，`detail` 带 `type`、`op`、`doc_date`、`login_date`（判定位置见下） |
 
 这些写入都没有执行，重试规则见 [错误码](errors.md#retry)。[健康检查](../ref/system/health.md) 的 `write_policy` 显示策略状态。
+
+`cross_month` 的判定：
+
+- 桥在登录之后、执行之前判定。
+- API 只按请求体 `head` 的日期提前拒绝（不带幂等键时）；`head` 日期不是 `yyyy-MM-dd` 时 400。
+
+## 写后提醒 parity_warnings {#parity-warnings}
+
+销售订单（`sale_order`）、发货单（`dispatch`）、退货单（`sale_return`）、销售发票（`sale_invoice`）保存时，桥核对单据内容。`parity_warnings` 是响应里的提醒列表：**带它的响应是成功响应，单据已经保存**（预演则照常没有写入）。
+
+| 来源 | 出现条件 | `rule` |
+| --- | --- | --- |
+| [写后一致性校验](vouchers.md#parity) | 桥配置 `parity` 中该账套为 `warn` 模式，且有规则不符 | `P01`–`P05`、`P07` |
+| 单据画像 | 桥配置了该账套的 `parityProfile`，发货单或销售发票与画像不符 | `profile_copy`、`profile_own`、`profile_new_column`；画像检查本身出错时为 `profile_error` |
+
+- 每项是 `{rule, column, row, expected, actual}`，`row` 为 `"head"` 或明细行主键。
+- 没有提醒时不返回该键。它是对象数组，与字符串数组 `warnings` 分开。
+- 预演带一致性校验的提醒，不做画像检查。
+- 修改类请求只校验 `P01`，不做画像检查。
+- 组合写入的提醒在对应步骤的 `result` 里。
+- 默认的 `enforce` 模式不给提醒：规则不符时整笔回滚，返回 409 [`parity_violation`](errors.md)。
+
+收到后：
+
+- 不要重发写请求。
+- 按 `expected`、`actual` 核对单据和来源单据；需要更正时在 U8 客户端处理或另行修改单据。
+- `profile_error` 只说明画像检查没有完成。
+
+配置见[配置参考](../configuration.md)的「写后一致性校验」「单据画像」。
 
 ## 组合写入（原子事务） {#compose}
 
@@ -270,11 +380,13 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 POST transactions
 ```
 
-桥路由 `POST /u8co/v1/transactions`（API 对应 `POST /v1/co/transactions`）允许把多步已登记的写路由放进同一个数据库事务里顺序执行：全部成功则一次提交，任一步失败则整笔回滚。所有既有写路由保持独立可调、行为完全不变，组合写入只是额外的可选入口。
+桥路由 `POST /u8co/v1/transactions`（API 对应 `POST /v1/co/transactions`）允许把多步已登记的写路由放进同一个数据库事务里顺序执行：全部成功则一次提交，任一步失败则整笔回滚。各写路由仍可单独调用。
 
 ### 请求与步骤引用 {#compose-request}
 
-公共信封（`acc`、`year`、`operator`、`date`、可选 `dry_run`、`idempotency_key`、`caller`；桥侧另含由 API 加密注入的 `password_enc`）只在顶层提供一次，步骤数组 `steps` 至少 1 步、不超过 `composeMaxSteps`（缺省 10，上限 20）：
+公共信封字段只在顶层提供一次：`acc`、`year`、`operator`、`date`、可选的 `dry_run`、`idempotency_key`、`caller`（桥侧另含由 API 加密注入的 `password_enc`）。
+
+步骤数组 `steps` 至少 1 步，不超过 `composeMaxSteps`（缺省 10，上限 20）：
 
 ```json
 {
@@ -293,12 +405,23 @@ POST transactions
 - `path`：写路由短路径（不带 `/u8co/v1/` 或 `/v1/co/` 前缀），不能为 `transactions`（禁止嵌套）。测试账套探针步骤 `compose/probe` 与 `compose/fail` 仅在桥侧可用，API 不对外开放。
 - `body`：该步骤自己的请求体，不能再包含信封字段（`acc`、`year`、`operator`、`date`、`password`、`password_enc`、`idempotency_key`、`caller`、`caller_trust`）或 `dry_run`，否则 400。
 - `as`：可选步骤名，匹配 `[a-z][a-z0-9_]{0,31}` 且在同一请求内唯一。
-- **引用 `{"$ref": "<as>.<path>"}`**：在执行该步之前，按点分路径、数组下标 `[n]` 和数组元素选择器 `[field=value]` 从前面命名为 `<as>` 的步骤响应体中取值替换（与该步单独调用时的响应 JSON 相同）。选择器 `[field=value]` 选中数组中第一个标量字段 `field` 字符串值等于 `value` 的元素（`value` 可为双引号字符串 `"..."` 或纯数字，例如 `disp.lines[source_line_id=101].line_id`），无匹配时返回 400 `compose_ref`。前向引用、未知步骤名、字段缺失、下标越界或目标不是标量（`null`、对象、数组）均返回 400 `compose_ref` 并回滚。分类字段（`type`、`action`、`flag`、`kind`、`source_type`、`archive`、`module`、`side`、`op`、`with_arap_unverify`、`with_arap_verify`、`reverify`、`unverify`、`receipt.type`、`ids[].type` 以及顶层 `lines`/`dispatch`）禁止使用 `$ref`，解析期直接 400。
+- **引用 `{"$ref": "<as>.<path>"}`**：执行该步之前，从前面名为 `<as>` 的步骤响应体中取值替换（与该步单独调用时的响应相同）。
+  - 路径用点分字段、数组下标 `[n]` 和元素选择器 `[field=value]`，例如 `disp.lines[source_line_id=101].line_id`。
+  - 选择器选中数组中第一个标量字段 `field` 等于 `value` 的元素；`value` 是双引号字符串或纯数字。
+  - 前向引用、未知步骤名、字段缺失、下标越界、选择器无匹配、目标不是标量（`null`、对象、数组）：400 `compose_ref` 并回滚。
+  - 分类字段禁止 `$ref`（解析期 400）：
+    - `type`、`action`、`flag`、`kind`、`source_type`、`archive`、`module`、`side`、`op`。
+    - `with_arap_unverify`、`with_arap_verify`、`reverify`、`unverify`、`receipt.type`、`ids[].type`。
+    - 顶层 `lines` / `dispatch`。
 
 ### 响应与错误 {#compose-response}
 
-- **成功（HTTP 200）**：`{"ok": true, "steps": [{"path": "...", "as": "...", "result": { ...单路由原样响应... }}, ...]}`；仅当 `dry_run: true` 时附加 `"dry_run": "rollback"` 和 `warnings`（`locks_held`；有新增、生单步骤占用了单号时另有 `number_may_skip`）。
-- **失败**：保留失败步骤（或组合校验）的 HTTP 状态码、`code` 和 `message`，附加 `step`（0 起下标）、`path`，事务确认已回滚时带 `"rolled_back": true`，预演失败前可能已占用单号时带 `"warnings": ["number_may_skip"]`（已完成的或失败的那一步是新增、生单；应收单的预览单号核对过没有占号时不带）；**`rolled_back: true` 优先于错误码**（即使步骤自身报 504 `outcome_unknown`，只要外层组合事务完好并确认已回滚即带 `"rolled_back": true`，表示未写入且幂等键与配额均已释放）；事务已断开、嵌套层级异常或回滚失败返回 504 `outcome_unknown`（不带 `rolled_back`）。
+- **成功（HTTP 200）**：`{"ok": true, "steps": [{"path": "...", "as": "...", "result": { ...单路由原样响应... }}, ...]}`。
+  - 仅当 `dry_run: true` 时附加 `"dry_run": "rollback"` 和 `warnings`（`locks_held`；有新增、生单步骤占用了单号时另有 `number_may_skip`）。
+- **失败**：保留失败步骤（或组合校验）的 HTTP 状态码、`code` 和 `message`，附加 `step`（0 起下标）和 `path`。
+  - 确认已回滚时带 `"rolled_back": true`：没有写入，幂等键与配额已释放。**它优先于错误码**，步骤自身报 504 `outcome_unknown` 时也一样。
+  - 事务已断开、嵌套层级异常或回滚失败：504 `outcome_unknown`，不带 `rolled_back`。
+  - 预演失败前可能已占用单号时带 `"warnings": ["number_may_skip"]`（已完成或失败的步骤是新增、生单；应收单预览单号核对过没有占号时不带）。
 
 | HTTP | code | 含义 |
 | --- | --- | --- |
@@ -312,17 +435,47 @@ POST transactions
 
 ### 闸门、登记表、预演与幂等 {#compose-gates}
 
-- **删除后按旧单号重新生成**：销售出库单的 `verify`（弃审）→ `delete` → `generate` → `verify` 可以放在同一个组合里。生成之后同一组合里不能再修改这张出库单，所以旧单号写在生成步骤的 `head.ccode`，日期、备注、自定义项也在这一步给出；要把单号同时写进表头扩展自定义项时用 `code_to_head`。见[指定单号](../ref/stock/sale-out.md#generate-code)。
-- **闸门取与（AND）与子系统登录**：每一步都各自通过只读账套/只读例外、写入策略（入队前与入队后）、跨月检查（`sameMonth`）、功能权限与数据权限、单据一致性和业务校验；任一步被拒即整笔拒绝或回滚。注：无引用步骤的入队后写入策略复核在任务进入工作线程时统一执行一次，组合运行中（≤30 秒）新开启的冻结不中断已开始执行的步骤。若某步所需 U8 子系统与当前会话不同，桥在保持同一数据库连接与事务的前提下为该步临时切换对应子系统的 U8 登录并在该步结束后恢复（同时擦除临时会话令牌）。
-- **事务完整性与自阻塞保护**：外层开启事务后立即执行建临时表语句强制进入 SQL 事务（要求 `@@TRANCOUNT=1`）并记录 `transaction_id` 哨兵（桥 SQL 登录需具备 `VIEW SERVER STATE` 以读取 `sys.dm_tran_current_transaction` 及看门狗会话视图）；每步提交点、每步结束后及最终提交前均核对 `@@TRANCOUNT=1` 与 `transaction_id`，任何归零、残留嵌套事务（`@@TRANCOUNT ≥ 2`）或标识变化立即停止后续步骤、先安静回滚可能残留的事务再记台账 `claimed`（不宣称 `rolled_back`，不记 `nonatomic`）并返回 504 `outcome_unknown`（且事务失守始终优先于看门狗自杀自身会话分支）。组合运行期间后台以独立长连接 SQL 会话约每秒检测：仅当当前步骤单调耗时超过 `composeSelfBlockMs`（缺省 3000 毫秒）、组合自身 SQL 会话无运行中请求且已空闲超过该阈值（正在执行 SQL 的健康慢步骤绝不中止）、且本机本桥进程（`host_process_id` 与 `host_name` 均匹配，排除 `u8co-*` 内部连接）有会话被本组合 SPID 阻塞超过该阈值，并在 `KILL` 前复核组合 `login_time`、空闲状态与目标阻塞关系后才动作（每轮至多中止一个会话）——若此刻进程内无其他读写或后台 SQL 任务运行，则中止该被阻塞会话（即步骤内 U8 组件另开的连接）；否则只中止组合自身会话（由 SQL Server 回滚本组合，绝不碰其他请求的会话）。两种处置在事务未失守时均返回 409 `compose_self_block`（`rolled_back: true`，释键退配额）。注意：看门狗无法区分「U8 组件在自有未阻塞连接上正常慢查询」与「自阻塞」，两者均以 `composeSelfBlockMs` 为上限。看门狗在组合启动时即于后台线程完成 `VIEW SERVER STATE` / `ALTER ANY CONNECTION` 权限检查与首次探活查询（不占 STA 线程），无法启动、缺权限、首次查询失败或后续连续查询失败时记一条 `compose_self_block_unavailable` 审计事件后停用，后续单次偶发查询失败重连重试，组合照常执行。
-- **单据锁与配额**：入队时一次性取得全部无引用步骤与带引用步骤静态锁键（由 `DocLocks` 统一推导）的并集加上全局写闸门键，避免死锁；带引用步骤在运行期核对所需单据锁是否已持有或属于本事务前序新建单据。写入限额（桥 `WriteQuota`）与 API 频率限制均按步骤数 N 计 N 次（API 在全部校验与闸门通过后才补扣；N 超过账套限额或 API 每分钟上限时直接返回不可重试的 400）；许可点数保护不变。
-- **登记表与安全限制**：桥内 `ComposeRegistry` 是准入与排除清单的唯一属主，经 `meta` 的 `features.compose`（`{max_steps, max_ms, self_block_ms, routes}`）公开。仅支持在桥的请求连接单事务内完成的路由/类型；U8 自提交（EAI、U8API、UFQMCo/VO、审批流服务、总账应用服务等）、多段事务（制单（预演除外）/重做、月末结账）、长时操作（`ia/post`、`ia/period_end` 已移入排除清单，`openings/post` 的 `module=ia` 于解析期拒绝）、`gl/vouchers/cash_flow`、旧版审核路由和 `arap/writeoff/auto` 均拒绝并说明原因；总账凭证状态操作仅在 `glStateViaService=false` 时允许。在库存组件完成事务内读取改造前，解析期与运行期主动拒绝在同一组合内对前序步骤新建或写过的库存单据执行 `vouchers/update`（含销售出库复合修改），并拒绝同一组合内多次自动编号新增同卡片库存单据；销售出库生单（蓝字、红字，整单或带 `lines`）可以参与组合，「生单 → 审核」可行，日期、备注、批号、货位在生单时一并给出，「生单 → 修改 → 审核」仍按前述规则 400；`meta` 里该项的 `with_lines: true` 表示按行也准入，`when: sale_out_no_lines` 是为只认 `when` 的旧调用方保留的声明，不影响校验；其余 U8 组件另开连接读取本组合已加锁行（如来源单据或现存量）的情形由上述自阻塞看门狗兜底回滚并返回 409 `compose_self_block`。
-- **预演、幂等与审计**：`dry_run` 仅在顶层生效，要求每一步的预演模式为 `rollback`，或是受控 SQL 的 `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix`，或是 `arap/voucher`（只能预演，登记表里 `when` 为 `dry_run`、`active` 为 `false`；该步结果同单独预演，计划凭证在 `detail.voucher`，见[预览未落库单据的凭证](../ref/arap/voucher.md#preview-compose)），全部步骤在同一个外层事务里执行完后统一回滚（响应带 `"dry_run": "rollback"`），与幂等键互斥。幂等键只在组合顶层记一次（外层真正提交时随事务写入 `executed`），单步不单独记台账；提交阶段因台账不可用或已封存回滚时原样透传 503/409；503 `compose_time_cap`、409 `compose_self_block` 及确认已回滚的 504 均不占键。审计记一条 `op="compose"` 的桥审计行，附 `steps: [{path, type, op, status, ms}]`（HTTP 侧 75 秒放弃后若工作线程最终结束仍补记这一条）。
+- **闸门**：每一步各自通过只读账套 / 只读例外、写入策略、跨月检查（`sameMonth`）、功能与数据权限和单据校验，任一步被拒即整笔拒绝或回滚。无引用步骤的写入策略在任务开始时统一复核一次，运行中（不超过 30 秒）新开启的冻结不中断已开始的组合。
+- **单据锁与配额**：
+  - 入队时一次取得全部步骤的单据锁和全局写闸门；带引用的步骤运行时只能用已持有或本组合新建的单据，否则 409 `compose_lock`。
+  - 写入限额和 API 频率限制按步骤数计；步骤数超过账套限额或 API 每分钟上限时返回 400。
+- **可组合的路由**：清单见 `meta` 的 `features.compose`（`{max_steps, max_ms, self_block_ms, routes}`）。只支持能在桥的单个事务内完成的路由和类型，下列返回 400 `not_composable`：
+  - U8 自行提交的组件（EAI、U8API、质量组件、审批流、总账应用服务等）；总账凭证状态操作仅在 `glStateViaService=false` 时可组合；
+  - 多段事务：制单（预演除外）、凭证重做、月末结账；
+  - 长时操作 `ia/post`、`ia/period_end`，`openings/post` 的 `module=ia`；
+  - `gl/vouchers/cash_flow`、专用审核路由、`arap/writeoff/auto`。
+- **库存单据**：
+  - 不支持在同一组合里对前面步骤新建或写过的库存单据再执行 `vouchers/update`（含销售出库复合修改），也不支持多次自动编号新增同一种库存单据。
+  - 销售出库生单（蓝字、红字，整单或带 `lines`）可以组合，「生单 → 审核」可行；日期、备注、批号、货位在生单时一并给出。
+  - `meta` 里该项的 `with_lines: true` 表示按行也可组合；`when: sale_out_no_lines` 只是声明，不影响校验。
+- **删除后按旧单号重新生成**：销售出库单的弃审 → `delete` → `generate` → `verify` 可以放在同一组合。
+  - 旧单号写在生成步骤的 `head.ccode`，日期、备注、自定义项也在这一步给出；要同时写进表头扩展自定义项时用 `code_to_head`。
+  - 见[指定单号](../ref/stock/sale-out.md#generate-code)。
+- **自阻塞**：步骤里 U8 组件另开的连接读取本组合已加锁的行时，会被本事务阻塞。
+  - 阻塞超过 `composeSelfBlockMs`（缺省 3000 毫秒）时桥中止并整笔回滚，返回 409 `compose_self_block`，改为单独调用。
+  - 该值是自阻塞检测阈值：组合连接正在执行 SQL，或没有本机本桥进程的会话被本组合阻塞时，看门狗不中止。
+- **预演**：`dry_run` 只写在顶层，不能带幂等键。
+  - 每一步须是 `rollback` 模式，或是 `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix`、`arap/voucher`。
+  - `arap/voucher` 在组合里只能预演，计划凭证在 `detail.voucher`，见[预览未落库单据的凭证](../ref/arap/voucher.md#preview-compose)。
+  - 全部步骤执行完后统一回滚，响应带 `"dry_run": "rollback"`。
+- **幂等**：幂等键只在组合顶层记一次；503 `compose_time_cap`、409 `compose_self_block` 和确认已回滚的 504 不占用键。提交时台账不可用或键已封存则整笔回滚，返回台账的 503 / 409。
+- **运维要求**：
+  - 桥的 SQL 登录需要 `VIEW SERVER STATE`（读事务标识和会话视图）和 `ALTER ANY CONNECTION`（看门狗中止会话）。
+  - 看门狗无法启动或缺权限时停用，审计事件 `compose_self_block_unavailable`，组合照常执行。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 预演的权威模式表在桥的 `DryRunModes`。
 - `rollback` 模式在提交点检查本连接上的事务还在（`@@TRANCOUNT` ≥ 1）。
-- `detail.stopped_before` 的取值举例：`U8FAGHttpPool voucher/SaveVoucher`（总账凭证新增、修改、复制，`glSaveViaService=false` 时为 `U8PzInsert.Transact`）、`U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy`。
+- `detail.stopped_before` 的取值举例：
+  - `U8FAGHttpPool voucher/SaveVoucher`（总账凭证新增、修改、复制；`glSaveViaService=false` 时为 `U8PzInsert.Transact`）。
+  - `U8PzInsert.Transact`、`GlPostTx.VouchPostAll`、`U8API MOrderAdd`、`UFQMCo.VoucherOperate(add)`、`AuditServiceProxy`。
+
+- 组合事务：开启后建临时表使连接进入 SQL 事务并记录 `transaction_id`。每步提交点、每步结束和最终提交前核对 `@@TRANCOUNT` 为 1 且标识不变；不符时停止后续步骤、回滚残留事务，台账记 `claimed`，返回 504 `outcome_unknown`。
+- 自阻塞看门狗：独立连接约每秒检测。当前步骤超过 `composeSelfBlockMs`、组合会话空闲超过该值、且本机本桥进程有会话被本组合阻塞超过该值时动作：进程内没有其他任务时中止被阻塞的会话，否则只中止组合自身的会话。
+- 中止前桥再次核对组合会话的登录时间和空闲状态、目标会话所属主机和进程及两者的阻塞关系，条件不再成立时不中止。
+- `meta` 的 `features.compose.routes` 中 `arap/voucher` 的 `when` 为 `dry_run`、`active` 为 `false`。`active` 表示能否正式写入，该步骤仍可用于组合预演。
+- 可组合路由清单的唯一属主是 `ComposeRegistry`。
+- 审计记一条 `op="compose"` 的桥审计行，附 `steps: [{path, type, op, status, ms}]`；超过 75 秒后工作线程最终结束时仍补记。
 
 </details>

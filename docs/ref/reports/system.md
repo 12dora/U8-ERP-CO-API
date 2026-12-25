@@ -29,7 +29,10 @@ POST reports/options
 | `visible`、`enabled` | 界面是否显示、是否可用 |
 | `redacted` | 口令、密钥类选项为 `true`，此时 `value`、`default` 为 `null` |
 
-`sys_id` 为 `AR`、`AP` 时另给 `writeoff_by_line`：核销方式（应收 `iGatherVertStyle`、应付 `iDealVertStyle`）为 3（按行核销）时为 `true`，[`arap/writeoff`](../arap/writeoff.md#writeoff) 的 `line_id` 按行落账；`false` 时只收与按行先后分摊相同的按行项。按当前选项，不受 `fiscal_year`、`names` 影响。
+`sys_id` 为 `AR`、`AP` 时另给 `writeoff_by_line`，按当前选项取值，不受 `fiscal_year`、`names` 影响：
+
+- `true`：核销方式（应收 `iGatherVertStyle`、应付 `iDealVertStyle`）为 3（按行核销），[`arap/writeoff`](../arap/writeoff.md#writeoff) 的 `line_id` 按行落账。
+- `false`：只收与按行先后分摊相同的按行项。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "sys_id": "GL", "names": ["bExampleOption"]}
@@ -97,7 +100,7 @@ POST reports/close_check
 | `checks[].count` | 挡着结账的单据张数（0 也列出） |
 | `checks[].samples` | 最多 5 个示例单号，按单号排序 |
 
-`checks` 只列还没结账的模块相关的检查项；模块全部结账时为空数组。
+`checks` 只列未结账模块相关的检查项；模块全部结账时为空数组。
 
 | `module` | `item` | 内容 |
 | --- | --- | --- |
@@ -107,8 +110,8 @@ POST reports/close_check
 | ST | `unverified_purchase_in`、`unverified_product_in`、`unverified_material_out`、`unverified_sale_out`、`unverified_other_in`、`unverified_other_out` | 本期未审核的采购入库、产成品入库、材料出库、销售出库、其他入库、其他出库单 |
 | GL | `unposted_vouchers` | 本期未记账的凭证（作废的不算，`samples` 如「记-0001」） |
 | GL | `pl_not_transferred` | 本期没有期间损益结转凭证时，借贷还不平的损益类末级科目个数（`samples` 是科目编码）；已有结转凭证时为 0 |
-| IA | `unbooked_ia` | 本期已审核、存货核算还没记账的库存单据（口径同 [`ia_anomalies`](stock.md#ia_anomalies) 的 `unbooked`，不含不参与成本核算的仓库，按单据算） |
-| AR、AP | `unvouchered_ar`、`unvouchered_ap` | 本期审核登记、还没制单的应收、应付单据（单据类型加单号算一张；`samples` 是单号） |
+| IA | `unbooked_ia` | 本期已审核、存货核算未记账的库存单据（口径同 [`ia_anomalies`](stock.md#ia_anomalies) 的 `unbooked`，不含不参与成本核算的仓库，按单据算） |
+| AR、AP | `unvouchered_ar`、`unvouchered_ap` | 本期审核登记、未制单的应收、应付单据（单据类型加单号算一张；`samples` 是单号） |
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "fiscal_year": 2026, "period": 1}
@@ -139,7 +142,9 @@ POST reports/account_readiness
 
 <!-- params -->
 
-十项检查只读目录、配置表和小表，不扫单据表，正式账套上也可运行。补齐流程见 [部署](../../getting-started.md)。除公共字段和 `as_of` 外，其他字段（含 `fiscal_year`、`after`、`limit`）一律 `400 bad_request`。
+十项检查只读目录、配置表和小表，不扫单据表，正式账套上也可运行。补齐流程见 [部署](../../getting-started.md)。
+
+请求只收公共字段和 `as_of`，其他字段（含 `fiscal_year`、`after`、`limit`）一律 `400 bad_request`。
 
 **输出**：登录和权限通过即返回 200，问题都在 `checks` 里，不报 409。
 
@@ -174,24 +179,42 @@ POST reports/account_readiness
 
 示例只列三项；实际 `checks` 总是十项，顺序同下表。
 
-| `id` | 查什么 | 不通过时 |
+| `id` | 查什么 |
+| --- | --- |
+| [`patches`](../../getting-started.md#patches) | 账套库有补丁记录表，审批流表有补丁加的 `signatureid` 列；补丁记录条数与系统库比较 |
+| [`years`](../../getting-started.md#years) | 本账套未删除的年度覆盖 `as_of` 和服务器当天；`detail` 给出已建年度范围 |
+| [`calendar`](../../getting-started.md#calendar) | 系统工作日历的最后一天 |
+| [`yearly_config`](../../getting-started.md#yearly_config) | 按年度的配置表（现金流量取数、应收应付科目、结算方式科目、科目编码级次、年度选项等）在每个已建年度的行数 |
+| [`pu_opening`](../../getting-started.md#pu_opening) | 采购管理启用日期与启用年度的期初记账标志，同 [`opening_balance`](gl.md#opening_balance) |
+| [`vendor_extradefine`](../../getting-started.md#vendor_extradefine) | 账套库有供应商自定义项表 `Vendor_extradefine` |
+| [`modules`](../../getting-started.md#modules) | SA、PU、ST、AR、AP、GL、QM、MO、BO 都有启用日期；IA 可选 |
+| [`prior_gl_close`](../../getting-started.md#prior_gl_close) | 同记账闸门：取 `as_of` 与服务器当天中较晚那天的年、月，查该年 1 到 12 期第一个未结账期间，以及上年度和更早年度的未结账月份 |
+| [`workflow`](../../getting-started.md#workflow) | 来料检验单（QM03）、产品检验单（QM04）各有启用的审批流；登录操作员在 U8 中对应了人员 |
+| [`defaults`](../../getting-started.md#defaults) | 本位币、缺省采购类型、末级收发类别收和发各至少一个、单据编号规则 |
+
+各项不通过的情形和修法：
+
+| `id` | `fail` / `warn` | 修法 |
 | --- | --- | --- |
-| [`patches`](../../getting-started.md#patches) | 账套库有补丁记录表，审批流表有补丁加的 `signatureid` 列；补丁记录条数与系统库比较 | `fail`：没有补丁表，或账套库 0 条而系统库有。<br>`warn`：缺 `signatureid` 列，或账套库条数少于系统库（可能没重放完；系统库也记录只改系统库的补丁）。<br>修：用 U8 的 `DBEnginSys.exe -all` 只勾本账套重放补丁 |
-| [`years`](../../getting-started.md#years) | 本账套未删除的年度覆盖 `as_of` 和服务器当天；`detail` 给出已建年度范围 | `fail`：任一日期不在已建年度内。修：在系统管理建立年度账 |
-| [`calendar`](../../getting-started.md#calendar) | 系统工作日历的最后一天 | `fail`：表不存在、没有日子，或早于 `as_of` 或当天；`warn`：离当天不到 30 天。修：在基础档案延长工作日历 |
-| [`yearly_config`](../../getting-started.md#yearly_config) | 按年度的配置表（现金流量取数、应收应付科目、结算方式科目、科目编码级次、年度选项等）在每个已建年度的行数 | `fail`：起始年度有行、之后某个不晚于 `as_of` 和服务器当年的年度为 0（`detail` 列出「表 年度」）。<br>`warn`：为 0 的只有更晚的年度。只有一个年度时 `ok`。<br>修法见表后 |
-| [`pu_opening`](../../getting-started.md#pu_opening) | 采购管理启用日期与启用年度的期初记账标志，同 [`opening_balance`](gl.md#opening_balance) | `fail`：没有启用日期，或期初未记账。修：`openings/post`，参数 `{"module":"pu","action":"post"}`，见 [期初记账](../period/openings.md) |
-| [`vendor_extradefine`](../../getting-started.md#vendor_extradefine) | 账套库有供应商自定义项表 `Vendor_extradefine` | `fail`：没有这张表时供应商档案写入失败。修：建空表 `Vendor_extradefine`（主键 `cVenCode`，先备份） |
-| [`modules`](../../getting-started.md#modules) | SA、PU、ST、AR、AP、GL、QM、MO、BO 都有启用日期；IA 可选 | `fail`：必需的子系统没启用；`warn`：只缺 IA。修：在系统管理或企业应用平台启用子系统（没有 API） |
-| [`prior_gl_close`](../../getting-started.md#prior_gl_close) | 同记账闸门：取 `as_of` 与服务器当天中较晚的那天的年、月，查该年 1 到 12 期第一个未结账期间，以及上年度和更早年度的未结账月份 | `fail`：第一个未结账期间早于上月（`detail` 如「本年 1–9 期总账未结账，本月凭证不能记账」）、本月已结账，或本月是 1 月而上年度有未结账月份。<br>`warn`：只差上月没结账（月初的正常时间差），或本月能记账、但更早年度还有未结账月份，或没有该年度记录。<br>修法见表后 |
-| [`workflow`](../../getting-started.md#workflow) | 来料检验单（QM03）、产品检验单（QM04）各有启用的审批流；登录操作员在 U8 中对应了人员 | `fail`：缺任一项。修：在 U8 审批流设计器发布；在 U8 中为操作员关联人员 |
-| [`defaults`](../../getting-started.md#defaults) | 本位币、缺省采购类型、末级收发类别收和发各至少一个、单据编号规则 | `fail`：没有本位币；`warn`：缺其余任一项。修：用档案接口 `currency`、`purchase_type`、`rd_style` 补；编号规则用 U8 单据编号设置 |
+| `patches` | `fail`：没有补丁表，或账套库 0 条而系统库有。<br>`warn`：缺 `signatureid` 列，或账套库条数少于系统库（可能没重放完；系统库也记录只改系统库的补丁） | 用 U8 的 `DBEnginSys.exe -all` 只勾本账套重放补丁 |
+| `years` | `fail`：任一日期不在已建年度内 | 在系统管理建立年度账 |
+| `calendar` | `fail`：表不存在、没有日子，或早于 `as_of` 或当天。<br>`warn`：离当天不到 30 天 | 在基础档案延长工作日历 |
+| `yearly_config` | `fail`：起始年度有行、之后某个不晚于 `as_of` 和服务器当年的年度为 0（`detail` 列出「表 年度」）。<br>`warn`：为 0 的只有更晚的年度。只有一个年度时 `ok` | 见表后 |
+| `pu_opening` | `fail`：没有启用日期，或期初未记账 | `openings/post`，参数 `{"module":"pu","action":"post"}`，见 [期初记账](../period/openings.md) |
+| `vendor_extradefine` | `fail`：没有这张表时供应商档案写入失败 | 建空表 `Vendor_extradefine`（主键 `cVenCode`，先备份） |
+| `modules` | `fail`：必需的子系统没启用。<br>`warn`：只缺 IA | 在系统管理或企业应用平台启用子系统（没有 API） |
+| `prior_gl_close` | `fail`：第一个未结账期间早于上月（`detail` 如「本年 1–9 期总账未结账，本月凭证不能记账」）、本月已结账，或本月是 1 月而上年度有未结账月份。<br>`warn`：只差上月没结账（月初的正常时间差），或本月能记账但更早年度还有未结账月份，或没有该年度记录 | 见表后 |
+| `workflow` | `fail`：缺任一项 | 在 U8 审批流设计器发布；在 U8 中为操作员关联人员 |
+| `defaults` | `fail`：没有本位币。<br>`warn`：缺其余任一项 | 用档案接口 `currency`、`purchase_type`、`rd_style` 补；编号规则用 U8 单据编号设置 |
 
 - `prior_gl_close` 的修法：按顺序在 U8 里结账，或在测试账套上用 `periods/close` 的 `through` 逐月结到上月（`fix_hint` 给出具体的 `fiscal_year`、`period`）。
 - `yearly_config` 的修法：建立年度账会拷贝科目编码、级次和年度选项；应收应付科目、现金流量取数、结算方式科目在 U8 对应设置中补齐。
-- `date` 不在任何已建年度内时 U8 登录失败（`422 login_failed`「不存在的年度」），到不了体检。此时用已有年度中的一天登录（例如起始年度的最后一天），体检仍按服务器当天检查缺的年度。
+- `date` 不在任何已建年度内时 U8 登录失败（`422 login_failed`「不存在的年度」），到不了体检。
+  - 此时用已有年度中的一天登录（例如起始年度的最后一天），体检仍按服务器当天检查缺的年度。
 - `ok` 只说明这十项条件具备，不保证所有写操作都能成功。
-- 读系统库的三项（`patches` 的系统库条数、`years`、`modules`）读不到时该项为 `unknown`，`fix_hint` 提示给桥的 SQL 登录授予系统库的 `SELECT`。其他项查询出错同样只让该项 `unknown`。
+- 读系统库的三项（`patches` 的系统库条数、`years`、`modules`）读不到时该项为 `unknown`，`fix_hint` 提示给桥的 SQL 登录授予系统库的 `SELECT`。
+- 其他项查询出错同样只让该项 `unknown`。
+
 - 整个体检约十几条小查询，与其他报表共用 75 秒的期限。
 
 **权限**：账套主管，或有总账「结账」`GL1512`、「凭证整理」`GL0202` 的操作员；没有时 `403 no_permission`。不按记录过滤。

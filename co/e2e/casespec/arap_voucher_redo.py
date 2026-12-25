@@ -55,10 +55,10 @@ def _redo_body(pz: str, **extra) -> dict:
     return {"flag": "AR", "type": "sale_invoice", "pz_id": pz, **extra}
 
 
-def _made(run: _Run, inv: int) -> tuple[str, dict]:
+def _made(run: _Run, inv: int, **extra: object) -> tuple[str, dict]:
     run.ok(_VERIFY, {"type": "sale_invoice", "id": inv, "action": "arap_verify"}, "应收审核")
     run.undo.append((_VERIFY, {"type": "sale_invoice", "id": inv, "action": "arap_unverify"}, "应收弃审"))
-    made = run.ok(_VOUCHER, {"flag": "AR", "type": "sale_invoice", "id": inv}, "制单")
+    made = run.ok(_VOUCHER, {"flag": "AR", "type": "sale_invoice", "id": inv, **extra}, "制单")
     pz = str(made.get("pz_id") or "")
     if not pz.startswith("AR"):
         raise _Fail("制单响应没有外部业务号")
@@ -179,9 +179,9 @@ def _kept_at(payload: dict, line: str, target: str) -> bool:
     return False
 
 
-def _repair_noop(run: _Run, pz: str) -> str:
+def _repair_noop(run: _Run, pz: str, kind: str = "sale_invoice") -> str:
     before = run.cell(state_sql(pz))
-    payload = run.ok(_REDO, _redo_body(pz, repair=True), "repair（正常凭证）")
+    payload = run.ok(_REDO, _redo_body(pz, type=kind, repair=True), "repair（正常凭证）")
     if run.cell(state_sql(pz)) != before:
         raise _Fail("正常凭证上 repair 不应改动任何东西")
     if payload.get("repaired") is not False or payload.get("after") != payload.get("before"):

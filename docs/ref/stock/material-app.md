@@ -6,7 +6,7 @@ types: material_app
 
 领料申请单（`material_app`）记录领料前的申请，登录子系统为库存（`ST`）。可以无来源录入，也可以参照已审核的生产订单按子件生成。审核只写审核人，不生成其他单据；已审核的申请单可[参照生成材料出库单](material-out.md#generate-app)。
 
-表头没有仓库，仓库 `cwhcode` 在每一行上。已关闭（表头或任一行）、已有材料出库单参照的申请单不能修改、删除、弃审；参照生产订单生成的申请单不能修改。支持整单与按行关闭、打开（`vouchers/close`，`USERPCO.VoucherCO.VouchClose` / `VouchOpen` 与 `VouchLineClose` / `VouchLineOpen`，`line_ids` 为 `AutoID`，未审核申请单也可关闭）。通用规则见[单据通用规则](../../guide/vouchers.md)。
+表头没有仓库，仓库 `cwhcode` 在每一行上。已关闭（表头或任一行）、已有材料出库单参照的申请单不能修改、删除、弃审；参照生产订单生成的申请单不能修改。支持整单与按行[关闭与打开](#close)。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -211,13 +211,15 @@ action: close, open
  "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 未审核领料申请单也可关闭（组件实测 U8 `VouchClose` / `VouchLineClose` 允许）；未审核单据受审批流控制时 409 `workflow_enabled`；整单打开时表头与各行均未关闭返回 409。
+- 未审核领料申请单也可关闭。
+- 未审核单据受审批流控制时 409 `workflow_enabled`。
+- 整单打开时表头与各行均未关闭返回 409。
 - 功能权限：`ST011903`。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 读写走库存业务组件 `USERPCO.VoucherCO`，单据类型短码 `64`（卡片 `0413`；传卡片号时 `Load` 返回 false、`Insert` 报「未设置对象变量」）：`Insert` 13 参、`Update` 12 参、`Verify` / `UnVerify` / `Delete` 9 参，都在请求连接的事务里。审核只写 `cHandler` / `dVeriDate`。
-- 表 `MaterialAppVouch` / `MaterialAppVouchs`，空白模板取视图 `materialappm` / `materialappd`，`vt_id` 30718（卡片 0413 的缺省模板）。单号按 U8 编号规则取（`USCOMMON.PublicSub.GetBillRuleXml("64")` + `UFBillComponent.GetNumber`）。
+- 表 `MaterialAppVouch` / `MaterialAppVouchs`，空白模板取视图 `materialappm` / `materialappd`，`vt_id` 取卡片 0413 的缺省模板（未设置时 30718）。单号按 U8 编号规则取（`USCOMMON.PublicSub.GetBillRuleXml("64")` + `UFBillComponent.GetNumber`）。
 - 参照生产订单：表头 `csource=生产订单`、`imquantity` 为订单行数量；表体 `impoids` / `ipesodid` 为子件 `AllocateId`，`cmocode`、`imoseq`、`iopseq`、`invcode`、`ipesotype=7`。U8 保存时累加 `mom_moallocate.RequisitionQty`，删除时退回。
 - 下游判断：表头 `cCloser`、行 `cBCloser`；行累计出库 `fOutQuantity`；材料出库行 `rdrecords11.iMaIDs` 指向申请单行 `AutoID`。
 - 关闭、打开：`VoucherCO` 的 `VouchClose` / `VouchOpen`（整单）与 `VouchLineClose` / `VouchLineOpen`（按行），短码 `64`。

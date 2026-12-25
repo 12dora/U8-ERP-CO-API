@@ -50,15 +50,17 @@ POST stock/current
 | `qty_available` | 按 U8 的可用量公式：整行冻结为 0，否则现存量 − 冻结量；待入、调拨待入、待出、调拨待出只在库存选项打开时计入 |
 | `qty_forecast_available` | 现存 − 冻结 + 预计入库合计 − 预计出库合计。本项目的口径，U8 没有同名数值 |
 
-- 现存量什么时候变由各账套的库存选项定：采购入库 `bPurchaseInCheck`、销售出库 `bSaleOutCheck`（「是否审核时改现存量」）为假时，单据一保存就改现存量，审核、弃审不再变；为真时审核才改（按选项名称，测试账套只实测了为假）。未审核的发货单计入 `qty_pending_out`、选项打开时从 `qty_available` 扣减，生成销售出库单后从待出转为实际出库。
+- 现存量的变动时点由库存选项「是否审核时改现存量」决定（采购入库 `bPurchaseInCheck`、销售出库 `bSaleOutCheck`）：
+  - 为假：单据保存时改现存量，审核、弃审不再变。
+  - 为真：审核时改现存量（未在 U8 V18.0 上验证）。
+- 未审核的发货单计入 `qty_pending_out`，相应库存选项打开时从 `qty_available` 扣减；生成销售出库单后从待出转为实际出库。
 - `nonzero` 缺省 `false`；`true` 时只要现存量不为 0 的行。
 - 翻页：上一页响应的 `next` 填入 `after`；`limit` 1 到 500，缺省 100。
-- `inv_unit` 需要先升级桥，后升级 API：桥的行里没有 `inv_unit` 时，API 不拦也不补。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 数据来自 `CurrentStock`，按 `AutoID` 排序分页；仓库名取 `Warehouse`，存货名、规格取 `Inventory`，主计量单位名取 `Inventory.cComUnitCode` → `ComputationUnit.cComUnitName`（与经营管理报表同一个连接）。
-- 可用量公式是 U8 的 `ST_GetStockFormula`：整行冻结（`bStopFlag` 或 `bGSPStop`）为 0，否则 `iQuantity − fStopQuantity`；待入、调拨待入、待出、调拨待出只在库存选项 `bNormalOn*`（非批次）/ `bBatchOn*`（批次）为 True 时计入。已在测试账套上与 U8 的 `prc_SCM_GetCurrentStockForVouch` 的 `iavaqty` 核对。
+- 可用量公式是 U8 的 `ST_GetStockFormula`：整行冻结（`bStopFlag` 或 `bGSPStop`）为 0，否则 `iQuantity − fStopQuantity`；待入、调拨待入、待出、调拨待出只在库存选项 `bNormalOn*`（非批次）/ `bBatchOn*`（批次）为 True 时计入。
 - 直连桥时另可用 `changed_since`（`ufts` 大于该值的行，取上一轮第一页的 `watermark`）；经 API 不开放。
 
 </details>

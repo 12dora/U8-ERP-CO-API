@@ -5,7 +5,7 @@ summary: 返回某个 U8 操作员的有效权限快照，供下游按人员过�
 
 `perm/snapshot` 和 `perm/evaluate` 给出读路由过滤用的同一份权限快照（同一个 60 秒缓存），供下游按人员过滤，例如审批应用的档案选择。
 
-- 只跑 SQL，走读线程池。
+- 只执行只读查询，不调用 U8 组件。
 - 响应不含口令和档案名称。
 - 权限的含义和读路由的过滤规则见 [U8 权限](../../guide/permissions.md)。
 
@@ -62,7 +62,8 @@ POST perm/evaluate
 ```
 
 - `subject`：被查询的操作员编码，1 到 20 个字符，不含空白、单引号、分号；不合法 400。
-- 只允许桥 `config.json` 的 `permEvaluateOperators` 里的调用操作员（不分大小写）。缺省为空，即一律 403 `no_permission`「该操作员不能查询其他操作员的权限」；账套主管不因主管身份放行。名单在登录前和处理时各查一次。正式账套建议名单留空。
+- 只允许桥 `config.json` 的 `permEvaluateOperators` 里的调用操作员（不分大小写）；账套主管不因主管身份放行。
+- 名单缺省为空，即一律 403 `no_permission`「该操作员不能查询其他操作员的权限」。正式账套建议名单留空。
 - `subject` 不存在或已停用时 404 `not_found`「操作员不存在或已停用」。
 - API 的访问级别是 `perm_evaluate`：只有信任项设了 `perm_evaluate: true`、令牌又有读或写权限的调用方能调，否则 403 `forbidden`「无权查询其他操作员的权限」，不访问桥，见 [认证与令牌](../../guide/auth.md#access-levels)。
 - 它不是写路由，不受写入策略和只读账套限制，不带 `caller`。`perm/evaluate` 不在 MCP 路由目录里。
@@ -119,25 +120,32 @@ POST perm/check_operations
 - `unscoped`：没有操作员可查的操作。带 `caller` 的是该信任项没有配 `operators.allow`（或全部被 `deny` 排除），不带的是没有例外开放它；在请求里给 `operators` 再查。
 - 权限齐全不代表单据一定能写：数据权限、字段权限、单据状态和审批人不在检查范围。
 - 不要操作员口令，不登录 U8，不占许可点数。桥需要已有的数据库连接（`sql.json`，或启动后至少有过一次 U8 登录），否则 503 `unavailable`。
-- 访问级别与 `perm/evaluate` 相同（`perm_evaluate`），不看桥的 `permEvaluateOperators`。桥须把 `permCheckOperations` 设为 `true`，缺省关闭，关闭时 403 `feature_disabled`。账套不在调用方可用范围时 403 `account_not_allowed`。不在 MCP 路由目录里。
-- 命令行：`perm-check [--acc …] [--operator …] [--operation …] [--year …]`，地址和令牌同 `stats`。输出另带 `problems`：不存在、已停用、缺权限的操作员，或一个操作员都没有检查；不为空时退出码为 1。每日巡检见 [测试](../../testing.md)「每日设置监视」。
+- 访问级别与 `perm/evaluate` 相同（`perm_evaluate`），不看桥的 `permEvaluateOperators`。
+- 桥须把 `permCheckOperations` 设为 `true`，缺省关闭，关闭时 403 `feature_disabled`。账套不在调用方可用范围时 403 `account_not_allowed`。
+- 不在 MCP 路由目录里。
+- 命令行：`perm-check [--acc …] [--operator …] [--operation …] [--year …]`，地址和令牌同 `stats`。
+- 命令行输出另带 `problems`：不存在、已停用、缺权限的操作员，或一个操作员都没有检查；不为空时退出码为 1。每日巡检见 [测试](../../testing.md)「每日设置监视」。
 
 ## 响应字段 {#response}
 
 以下是 `perm/snapshot` 和 `perm/evaluate` 的响应字段。
 
-
 | 字段 | 说明 |
 | --- | --- |
 | `supervisor` | 是否账套主管。为 `true` 时数据权限全部不受限 |
 | `gl_subj_ctl` | 总账选项「明细账查询权限控制到科目」是否打开（等同 `module_options.GL.code`；账套主管同样返回真实选项值） |
-| `module_options` | 各模块已核对并参与门控的记录级数据权限选项 `{模块: {对象: bool}}`（`SA.user` 已对 `bMaker` 取反，`QM` 已与主开关 `bAuthControl` 做与；未在 U8 客户端核对的选项如 `FA.bControlByDept`、`GL.bPZFZCtlFZ` 暂不参与门控，不在此输出），模块和对象均按序数排序 |
+| `module_options` | 各模块参与过滤的记录级数据权限选项 `{模块: {对象: bool}}`，模块和对象均按序数排序，见下 |
 | `acct_year` | 账套的建账年度，只供参考，不参与权限判断 |
-| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、账套级数据权限开关已打开的对象（`AA_BusObject_base`，含读取不用的 `user`、`gzauth`，不随模块选项关闭而移除）、数据权限管理员的对象，都按序数排序 |
+| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、账套级数据权限开关已打开的对象、数据权限管理员的对象，都按序数排序。`objects_on` 含读取不用的 `user`、`gzauth`，不随模块选项关闭而移除 |
 | `data` | 账套级口径下每个读取会用到的对象一项：客户、供应商、部门、人员、仓库、存货、会计科目 `code`、项目 `fitem`、销售类型、采购类型、收发类别、凭证类别 `dsign`（`user`、`gzauth`、货位不给） |
 | `columns` | 字段权限：`{对象 id: [拒绝查看的字段]}`，字段名照 U8 字段权限里的写法原样给出（去空格），只列至少有一个字段的对象，对象和字段都按序数排序；账套主管、没有字段权限时为 `{}` |
 | `ttl_s` | 缓存有效秒数 |
 | `fingerprint` | 权限指纹，见下 |
+
+`module_options` 说明：
+
+- `SA.user` 已对 `bMaker` 取反，`QM` 已与主开关 `bAuthControl` 做与。
+- 只输出参与过滤的选项；`FA.bControlByDept`、`GL.bPZFZCtlFZ` 不参与过滤，不输出。
 
 `data` 的每一项：
 
@@ -150,16 +158,23 @@ POST perm/check_operations
 
 指纹：
 
-- `fingerprint` 是 `{columns, data, functions, module_options, supervisor}` 规范 JSON（键按序数排序、数组已排序）的 SHA-256，不含账套、操作员、角色和口令；权限或模块选项变更时指纹随之变化（首次升级纳入 `module_options` 时，所有操作员的指纹会变化一次，下游按指纹建的缓存随之失效一次）。
-- 下游按（账套、操作员、指纹）缓存，`ttl_s` 秒内有效。读路由每次查缓存前会执行一次轻量的 `AccInformation` 选项读取以感知模块选项变化；账套开关（`AA_BusObject_base`）变更仍受 `ttl_s` 约束。
+- `fingerprint` 是 `{columns, data, functions, module_options, supervisor}` 规范 JSON（键按序数排序、数组已排序）的 SHA-256，不含账套、操作员、角色和口令；权限或模块选项变更时指纹随之变化。
+- 下游按（账套、操作员、指纹）缓存，`ttl_s` 秒内有效。模块选项变化在下一次读取时生效；账套级数据权限开关的变更最迟 `ttl_s` 秒后生效。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - `subject` 的存在与停用判断：`UFSYSTEM..UA_User` 里不存在，或 `nState` 不为 0。
+- `objects_on` 取自 `AA_BusObject_base`；读路由每次查缓存前读一次 `AccInformation` 的模块选项。
 - 建账年度取自 `UFSYSTEM..UA_Account.iYear`；字段权限取自 `AA_ColumnAuth.cFld`。
-- `perm/check_operations` 在桥上是 `POST /u8co/v1/perm/check_operations`，四个字段中除 `year` 外必填，一次最多 32 个账套、200 个操作员、600 个操作编号，三者乘积不超过 8000（响应约 8 MB 以内），账套数乘操作员数不超过 1000；API 每个账套调一次桥，超过上限时按操作员分批。只读 `UFSYSTEM` 的 `UA_User`、`UA_AccountDatabase`、`UA_HoldAuth`、`UA_Role` 和名称表 `UA_Auth_lang`。
-- 操作编号与功能权限的对应在 `co/bridge/res/write-perm-catalog.json`：桥检查的引用 `PermRegistry` 的规则键，交给 U8 组件的写明功能编码及其在 `UFMeta..AA_FormButtonAuths` 里的窗体和按钮；只对一种子类型需要的写 `subtype`（专用发票与普通发票；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限），编号不分子类型，缺任一组都列出。
+- `perm/check_operations` 在桥上是 `POST /u8co/v1/perm/check_operations`，四个字段中除 `year` 外必填。
+  - 一次最多 32 个账套、200 个操作员、600 个操作编号，三者乘积不超过 8000（响应约 8 MB 以内），账套数乘操作员数不超过 1000。
+  - API 每个账套调一次桥，超过上限时按操作员分批。
+  - 只读 `UFSYSTEM` 的 `UA_User`、`UA_AccountDatabase`、`UA_HoldAuth`、`UA_Role` 和名称表 `UA_Auth_lang`。
+- 操作编号与功能权限的对应在 `co/bridge/res/write-perm-catalog.json`：
+  - 桥检查的引用 `PermRegistry` 的规则键；交给 U8 组件的写明功能编码及其在 `UFMeta..AA_FormButtonAuths` 里的窗体和按钮。
+  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，缺任一组都列出。
 - 审计行 `detail` 只记 `subject`、功能 id 个数、受控对象个数、编码个数、字段权限的对象-字段对数（`columns=`）和指纹，不记编码和字段清单。
+
 - `perm/evaluate` 的 `subject` 不登录 U8，年度窗口同调用方，不进权限缓存。
 - `permEvaluateOperators` 在桥配置里，见 [配置参考](../../configuration.md)。
 

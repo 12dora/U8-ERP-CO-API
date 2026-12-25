@@ -6,7 +6,7 @@ types: stock_opening
 
 期初结存单（`stock_opening`，U8 单据类型 34）是库存管理的期初数据，一张单据只有一行存货。U8 的库存期初没有记账，只有审核、弃审。
 
-读取、列表、搜索照常开放。新增、修改、删除、审核、弃审默认关闭，开启后也只对配置为测试账套的账套开放，见 [默认关闭的写入](../../guide/writes.md#enable-writes)。
+读取、列表、搜索始终开放。新增、修改、删除、审核、弃审默认关闭，开启后对测试账套开放，见[默认关闭的写入](../../guide/writes.md#enable-writes)。只读账套可按操作编号经 `open` 逐项放行，见[只读账套](../../guide/writes.md#read-only)。
 
 | 状态 | 响应 |
 | --- | --- |
@@ -14,6 +14,8 @@ types: stock_opening
 | 账套不在测试账套名单 | `403 test_account_only`「期初结存单只对配置为测试账套的账套开放」 |
 
 以上检查在登录 U8 之前进行。期初记账见 [期初记账](../period/openings.md)。
+
+账套任一年度的会计期间不是自然月时，本页所有写入返回 409 `state_mismatch`「账套的会计期间不是自然月，接口不支持该写入」。
 
 ## 读取 {#load}
 
@@ -111,12 +113,14 @@ type: stock_opening
 
 ## 修改 {#update}
 
-修改一张未审核的期初结存单。默认关闭（同新增，须开启第二级写入且账套在 `testAccounts` 里）。
+修改一张未审核的期初结存单。默认关闭。
 
 ```op
 POST vouchers/update
 type: stock_opening
 ```
+
+<!-- fields update -->
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "stock_opening", "id": 1000123,
@@ -127,11 +131,14 @@ type: stock_opening
 {"ok": true, "type": "stock_opening", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 前置闸门同新增 / 删除：库存启用的第一个月已月结 `409 u8_rejected`；存货核算已期初记账 `409 state_mismatch`；已审核 409。
-- 表头不能更换仓库 `cwhcode`（实测 U8 `Update` 换期初结存单仓库会报 ADO BOF/EOF 错误），变更时 `409 state_mismatch`「期初结存单修改不能更换仓库，请删除后按新仓库重新录入」。
-- 支持修改已有行的数量 `iquantity`、单价 `iunitcost`、金额 `iprice`、货位 `cposition`（改写或改为空串 `""` 清空）等字段；修改数量或单价时接口重算金额。通过 `op=add` 新增的行执行与新增相同的存货、批次、小数位、仓库与货位校验（400）。多行单据支持 `op=delete` 删除部分行，删除全部明细行拒绝 400「不能删除全部明细」（单行期初单如需删除请走 `vouchers/delete`）。
-- 有货位记录的期初行修改货位外字段（如数量）会被拒绝 409；期初结存单不支持 `vouchers/position_clear`，请先将 `cposition` 修改为空串 `""` 清空货位后再改数量，或在 U8 客户端修改。
-- 已有行修改 `cposition` 后，接口在提交前按本单拥有的 `InvPosition` 行回读核对，不符回滚 409 `u8_rejected`。预演为 `rollback` 模式。
+- 库存启用的第一个月已月结：409 `u8_rejected`；存货核算已期初记账：409 `state_mismatch`；单据已审核：409。
+- 表头不能更换仓库 `cwhcode`，变更时 409 `state_mismatch`「期初结存单修改不能更换仓库，请删除后按新仓库重新录入」。
+- 已有行可改数量 `iquantity`、单价 `iunitcost`、金额 `iprice`、货位 `cposition`（改写或用空串 `""` 清空）等字段；改数量或单价时接口重算金额。
+- 新增行（`op: "add"`）执行与新增相同的存货、批次、小数位、仓库与货位校验（400）。
+- 多行单据可用 `op: "delete"` 删除部分行；删除全部明细行返回 400「不能删除全部明细」，整张删除用 `vouchers/delete`。
+- 有货位记录的行只改货位外字段（如数量）返回 409。本单据不支持 `vouchers/position_clear`：先把 `cposition` 改为空串 `""` 清空货位后再改数量，或在 U8 客户端修改。
+- 改 `cposition` 后提交前按本单的货位记录回读核对，不符回滚并返回 409 `u8_rejected`。
+- 预演是 `rollback` 模式。
 
 ## 删除 {#delete}
 
@@ -182,7 +189,7 @@ action: verify, unverify
 - 表 `rdrecord34` / `rdrecords34`，卡片 0319。
 - 新增走 U8 的 EAI 导入（`U8Distribute.iDistribute.ProcessEx`，报文根 `storeqc`），不走 `USERPCO.VoucherCO.Insert`（无界面调用时 U8 报「在对应所需名称或序数的集合中，未找到项目」）。U8 的期初结存单一张一行，所以请求的每一行建成一张单据。
 - EAI 导入由 U8 自己提交，不在请求的事务里。
-- 登录日期：新增、删除、审核、弃审都以库存启用日（第一个库存期间的第一天）登录 U8，不用请求的 `date`（期初日可能落在没有会计期间的年度）。请求的 `date` 与启用日不同时，接口为本请求另登录一次，用完即关，不进登录缓存；请求连接和事务不变。
+- 登录日期：新增、修改、删除、审核、弃审都以库存启用日（第一个库存期间的第一天）登录 U8，不用请求的 `date`（期初日可能落在没有会计期间的年度）。请求的 `date` 与启用日不同时，接口为本请求另登录一次，用完即关，不进登录缓存。
 - 单据日期取 `AccInformation` 的 `dSTStartDate` 减一天。
 - 审核走 `USERPCO.VoucherCO`；审核后接口在同一事务里把审核日期写成单据日期（U8 写的是登录日期）。
 

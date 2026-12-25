@@ -53,7 +53,7 @@ POST reports/fa_changes
 
 - U8 每做一次变动，卡片新增一个版本；变动单记录变动前后的值和两个版本号（`opt_id` 是变动后版本）。
 - `fiscal_year` 按变动日期的年份过滤，缺省登录年度。
-- 没有固定资产的账套返回空列表。会计期间不按自然月划分的账套未实测。
+- 没有固定资产的账套返回空列表。会计期间不按自然月划分的账套未在 U8 V18.0 上验证。
 
 **权限**：功能权限 变动单查看 `FA1603`；数据权限见 [数据权限](#data-permission)。
 
@@ -107,9 +107,20 @@ POST reports/fa_depreciation
 
 <details markdown="1"><summary>U8 实现</summary>
 
-**fa_changes**：数据来自变动单表 `fa_Vouchers`，部门明细 `fa_Vouchers_Detail`；每次变动在卡片表 `fa_Cards` 新增一行。`fiscal_year` 按变动日期 `dTransdate` 的年份，`period` 对应 `iTransPeriod`，`change_type` 对应 `iVoucherType`（1 到 99，如 `1` 原值增加、`11` 计提减值准备），`opt_id` 对应 `lOptID`，`effective` 对应 `bAct`。登录子系统 SA。
+**fa_changes**
 
-**fa_depreciation**：U8 折旧表 `fa_DeprTransactions` 一张卡片一年一行、十二个月各一列，这里按该年度已计提的期间（`fa_DeprList`）展开。`fiscal_year` 对应折旧表的 `iyear`，`amount` 取 `dblDepr<期间>`，`accumulated` 取 `dblDeprT<期间>`，`asset_num` 取 `sDeprAssetNum`。登录子系统 SA。
+- 数据来自变动单表 `fa_Vouchers`，部门明细 `fa_Vouchers_Detail`；每次变动在卡片表 `fa_Cards` 新增一行。
+- `fiscal_year` 按变动日期 `dTransdate` 的年份，`period` 对应 `iTransPeriod`。
+- `change_type` 对应 `iVoucherType`（1 到 99，如 `1` 原值增加、`11` 计提减值准备）。
+- `opt_id` 对应 `lOptID`，`effective` 对应 `bAct`。
+- 登录子系统 SA。
+
+**fa_depreciation**
+
+- U8 折旧表 `fa_DeprTransactions` 一张卡片一年一行、十二个月各一列，这里按该年度已计提的期间（`fa_DeprList`）展开。
+- `fiscal_year` 对应折旧表的 `iyear`，`amount` 取 `dblDepr<期间>`，`accumulated` 取 `dblDeprT<期间>`，`asset_num` 取 `sDeprAssetNum`。
+- 登录子系统 SA。
+
 
 **数据权限**：卡片使用部门取 `fa_DeptScale`。
 

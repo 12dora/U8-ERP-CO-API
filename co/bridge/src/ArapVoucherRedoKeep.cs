@@ -317,8 +317,8 @@ namespace U8Co
             return string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
-        // 响应的 bills：[{type, id, code, vouch_type, lines:[{id, inv_code, inv_name, amount}]}]。
-        public static List<object> BillsView(List<VoucherDoc> docs, List<RedoLine> lines)
+        // 响应的 bills：[{type, id, code, vouch_type, digest, lines:[{id, inv_code, inv_name, amount}]}]；digests 按单据顺序。
+        public static List<object> BillsView(List<VoucherDoc> docs, List<RedoLine> lines, List<string> digests)
         {
             List<object> bills = new List<object>();
             for (int bill = 0; bill < docs.Count; bill++)
@@ -328,6 +328,7 @@ namespace U8Co
                 one["id"] = docs[bill].Id;
                 one["code"] = docs[bill].Code;
                 one["vouch_type"] = docs[bill].VType;
+                one["digest"] = bill < digests.Count ? digests[bill] : null;
                 List<object> rows = new List<object>();
                 foreach (RedoLine line in lines)
                 {

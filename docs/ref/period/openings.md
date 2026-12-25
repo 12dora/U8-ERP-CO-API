@@ -20,7 +20,7 @@ action: post, unpost
 
 `module` 取其他值 400（`field` 为 `module`，`hint` 列出支持的模块）；`action` 取其他值 400（`field` 为 `action`）。
 
-预演是 `rollback` 模式：检查、改标志、再读都在事务里做，然后回滚，结果在 `detail.opening`（`posted` 为操作后会是的状态；存货核算另带 `counts`），审计 action 为 `opening_post` 或 `opening_unpost`。
+预演是 `rollback` 模式：结果在 `detail.opening`（`posted` 为操作后应有的状态；存货核算另带 `counts`）。审计 action 为 `opening_post` 或 `opening_unpost`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "module": "pu", "action": "post"}
@@ -32,13 +32,13 @@ action: post, unpost
 
 - `posted` 是操作后第 0 期的标志；`opening_year` 是启用年度，`start_date` 是启用日期。
 - 改完在同一事务里再读第 0 期，不是目标状态则回滚，409 `u8_rejected`。
-- 提交后在新连接上回读，读不出或不对是 504 `outcome_unknown`（已提交）。先用 `reports/opening_balance` 核对，不要直接重投。
+- 提交后在新连接上回读，读不出或不对是 504 `outcome_unknown`（已提交）。先在 U8 客户端核对第 0 期记账状态，不要直接重投。
 
 ### 采购管理（module=pu） {#pu}
 
 登录子系统 PU。功能权限 `PU0206`（记账与取消记账同一个 id，账套主管放行），缺少时 403 `no_permission`。
 
-采购期初记账只是一个标志，与 U8 界面执行的 SQL 一致：记账把启用年度中启用月份之前各期（含第 0 期）的采购结账标志置 1，取消记账改回 0。启用年度、启用月份由采购管理启用日期算出。
+采购期初记账只改标志（同 U8 界面）：记账把启用年度中启用月份之前各期（含第 0 期）的采购结账标志置 1，取消记账改回 0。启用年度、启用月份由采购管理启用日期算出。
 
 闸门（均为 409 `state_mismatch`）：
 
@@ -68,7 +68,7 @@ action: post, unpost
 
 | 操作 | 行为 |
 | --- | --- |
-| `post` | 从库存期初结存单取已审核的行汇总成第 0 期期初，再置标志。启用年度已有结账月份照样可以记账；没有已审核的期初结存单也能记账（期初为 0） |
+| `post` | 从库存期初结存单取已审核的行汇总成第 0 期期初，再置标志。启用年度已有结账月份时仍可记账；没有已审核的期初结存单也能记账（期初为 0） |
 | `unpost` | 只删启用年度第 0 期的期初明细和汇总，清第 0 期标志。**不是** U8 的「取消开账」（删除整个年度数据并清启用日期），接口不做 |
 | 超时 | 脚本超时 503 `ia_timeout`（已回滚）。等待时间同存货核算长任务（`iaCommandSeconds` 加 60 秒） |
 
@@ -96,10 +96,17 @@ action: post, unpost
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 采购：改的是 `GL_mend` 的 `bflag_PU`（启用日期 `AccInformation.dPUStartDate`；启用月份之前各期含第 0 期；`unpost` 时查 `bflag_IA=1` 和 `PurBillVouch` 发票）；闸门在请求连接的一个事务里以 `UPDLOCK, HOLDLOCK` 读 `GL_mend` 该年度各期。锁键 `opening:pu`，受全局写闸门约束。
-- 存货核算：对应 U8 存货核算「期初余额」的「记账」（从库存期初结存单取数、汇总、置标志）和「恢复」，脚本 `co/bridge/sql/ia/qc_keep.sql`、`qc_recover.sql` 在请求事务里整批执行。锁键 `opening:ia`，受全局写闸门约束。
+- 采购（锁键 `opening:pu`，受全局写闸门约束）：
+  - 改的是 `GL_mend` 的 `bflag_PU`（启用日期 `AccInformation.dPUStartDate`；启用月份之前各期含第 0 期）。
+  - `unpost` 时查 `bflag_IA=1` 和 `PurBillVouch` 发票。
+  - 闸门在请求连接的一个事务里以 `UPDLOCK, HOLDLOCK` 读 `GL_mend` 该年度各期。
+- 存货核算（锁键 `opening:ia`，受全局写闸门约束）：对应 U8 存货核算「期初余额」的「记账」（从库存期初结存单取数、汇总、置标志）和「恢复」，脚本 `co/bridge/sql/ia/qc_keep.sql`、`qc_recover.sql` 在请求事务里整批执行。
 - 存货核算：启用日期是 `dIAStartDate`。
-- `post`：取已审核（`cHandler` 非空）的期初结存单行（排除应税劳务存货和直运业务），写 `IA_Subsidiary` 第 0 期（`iMonth=0`、`cVouType='34'`；金额取 `iPrice`，为空取 `round(数量 × iUnitCost, 2)`，都没有记 0），按核算方式（按仓库 / 按存货 / 按部门，含自由项、批次）汇总写 `IA_Summary` 第 0 期；然后置 `bQCInput=True` 和启用月份之前各期 `bflag_IA=1`，写年度开账标志和历史设置表。
+- `post`：取已审核（`cHandler` 非空）的期初结存单行（排除应税劳务存货和直运业务）：
+  - 写 `IA_Subsidiary` 第 0 期（`iMonth=0`、`cVouType='34'`）；金额取 `iPrice`，为空取 `round(数量 × iUnitCost, 2)`，都没有记 0。
+  - 按核算方式（按仓库 / 按存货 / 按部门，含自由项、批次）汇总写 `IA_Summary` 第 0 期。
+  - 置 `bQCInput=True` 和启用月份之前各期 `bflag_IA=1`，写年度开账标志和历史设置表。
+
 - `unpost`：删启用年度第 0 期的期初明细和汇总，清第 0 期标志和上述收尾数据。
 - 先进先出 / 后进先出：接口不写计价辅助表 `IA_ValuationAss`。
 

@@ -3,7 +3,7 @@ title: 幂等记录查询
 summary: 按幂等键查第一次写请求的结果、判定是否已在 U8 执行，用于结果未知时核对。
 ---
 
-写路由带幂等键后，桥会记下第一次请求的结果。收到 504 `outcome_unknown` 或连接中断后，先查第一次的结果，再决定是否重发。幂等键的规则见 [写入](../../guide/writes.md#idempotency)。
+带幂等键的写请求，桥记录第一次请求的结果。收到 504 `outcome_unknown` 或连接中断后，先查第一次的结果，再决定是否重发。幂等键的规则见 [写入](../../guide/writes.md#idempotency)。
 
 ## 查询 {#get}
 
@@ -33,7 +33,7 @@ POST idempotency/get
 | `state` | `ok`（第一次成功）、`outcome_unknown`（结果未知，要按业务内容核对）、`in_flight`（第一次还在执行） |
 | `status` | 第一次请求的 HTTP 状态。经 API 时是 API 会返回的状态（桥的 500 对应 502 等） |
 | `created_utc` | 第一次请求到达的时间（UTC） |
-| `response` | 第一次的响应体，`in_flight` 时没有。经 API 时非 2xx 的响应换成 API 错误体 `{"error":{…}}`，码和状态的对应见 [错误码](../../guide/errors.md) |
+| `response` | 第一次的响应体，`in_flight` 时没有。经 API 时非 2xx 的响应换成 API 错误体 `{"error":{…}}`，见 [错误码](../../guide/errors.md) |
 
 - 读路由；登录照常校验，不调用业务组件、不进写闸门、不加单据锁。只读账套上写路由一律被拒绝，但仍可用本接口查询以前的结果。
 - 记录绑定操作员和调用方：只有第一次请求的 U8 操作员（去空格、不分大小写）和同一信任项、同一客户端查得到，其他人（即使同一令牌、同一账套）得到 `found: false`。
@@ -82,13 +82,37 @@ POST idempotency/status
 
 | `state` | 含义 |
 | --- | --- |
-| `executed` | 已执行：带单据种类、主键、编号（知道时）和 `doc_exists`（单据现在是否还在） |
+| `executed` | 已执行 |
 | `not_executed` | 没有执行，且键已封存（`fenced: true`）：之后带这个键的写请求一律 409 `key_fenced`、不执行，可换新键重发 |
 | `in_flight` | 原请求还在执行，稍后再查 |
-| `indeterminate` | 无法判定，`reason` 说明原因（如 `nonatomic` 自行提交的路由开始执行过）；按业务内容人工核对 |
+| `indeterminate` | 无法判定，`reason` 说明原因；按业务内容人工核对 |
 
-- 带幂等键的写请求在桥的台账（与账套库同一实例上的独立库，建库、权限和关闭方法见 [配置参考](../../configuration.md#idem-ledger)）记一行，与 U8 单据同一事务提交或回滚；U8 组件自行提交的路由先占位，结果明确后再改。
-- 台账没有记录时按 `route` 查当时的幂等记录：成功记录答 `executed`（`source: file`），结果未知或中断答 `indeterminate`；两者都没有才封存并答 `not_executed`。台账上线前发出的键应先用[查询](#get)核对。
+响应字段（除 `ok`、`state` 外，没有值的省略）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `reason` | `indeterminate` 的原因，见下表 |
+| `source` | `executed` 的依据：`ledger` 台账行；`file` 只有当时的幂等记录 |
+| `fenced` | `not_executed` 时为 `true` |
+| `atomic` | `executed` 时：`true` 表示台账行与单据在同一事务里提交 |
+| `doc_kind`、`doc_id`、`doc_code` | `executed` 时的单据种类、主键、编号（知道时） |
+| `doc_exists` | 单据现在是否还在；种类不认识或查不了时省略 |
+| `body_sha` | 原请求业务内容的摘要 |
+| `route` | 执行时的路径（如 `/v1/co/vouchers/create`） |
+| `created_at` | 台账行的写入时间（UTC） |
+| `status`、`response` | 当时的成功记录仍保留时：原请求的 HTTP 状态和成功响应 |
+
+| `reason` | 含义 |
+| --- | --- |
+| `nonatomic` | 开始执行过、结果不明（如 U8 组件自行提交的路由） |
+| `ledger_unavailable` | 台账不可用 |
+| `store_unavailable` | 幂等记录读不了 |
+| `outcome_unknown` | 当时结果未知 |
+| `orphaned` | 执行中服务中断 |
+| `fence_broken` | 已封存又出现执行记录，需人工核对 |
+
+- 带幂等键的写请求在桥的台账记一行，与 U8 单据同一事务提交或回滚；U8 组件自行提交的路由先占位，结果明确后再改。台账是与账套库同一实例上的独立库，建库、权限和关闭方法见 [配置参考](../../configuration.md#idem-ledger)。
+- 台账没有记录时按 `route` 查当时的幂等记录：成功记录答 `executed`（`source: file`），结果未知或中断答 `indeterminate`；两者都没有才封存并答 `not_executed`。台账启用前发出的键应先用[查询](#get)核对。
 - 按调用方和账套区分，不按操作员：同一调用方换了操作员也查得到。
 - 与同键写请求互斥：判定期间到达的写请求等判定结束（不超过它的截止时间，超时 503）。
 - 台账行保留 `idemLedgerKeepDays` 天（缺省 180）。

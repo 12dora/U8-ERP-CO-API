@@ -240,7 +240,8 @@ archive: district_class
 {"ok": true, "archive": "district_class", "code": "01"}
 ```
 
-- 编码最长 12，按编码方案（例如 `2222`）分级，长度不落在某一级末尾 400；第 2 级起上级必须存在（400），上级是末级且已被使用时 409。下级新增后上级的末级标志由 U8 维护。
+- 编码最长 12，按编码方案（例如 `2222`）分级，长度不落在某一级末尾 400。
+- 第 2 级起上级必须存在（400）；上级是末级且已被使用时 409。下级新增后上级的末级标志由 U8 维护。
 
 ### 修改 {#district-class-update}
 
@@ -399,10 +400,25 @@ archive: customer_contact, vendor_contact
 ```
 
 - `code` 的第二段必须留空，否则 400。响应的 `code` 是 `<客户编码>:<U8 编的号>`，之后修改、删除用它。
-- 必填 `name`，前后不能有空格；长度按列宽（`name` 50，`title`、`bp`、`postcode`、`charge_person`、`self_define1`–`3` 20，`native`、`direct_leader` 30，`web` 50，`memo` 240，`self_define4`–`6` 60、`7`–`10` 120，其余 100 到 255），超长 400。`sex` 取男 / 女 / 不详，`birthday` 为 YYYY-MM-DD，`marriage` 取已婚 / 未婚 / 离异 / 不详。
+- 必填 `name`，前后不能有空格。
+- `sex` 取男 / 女 / 不详，`birthday` 为 YYYY-MM-DD，`marriage` 取已婚 / 未婚 / 离异 / 不详。
+- 长度按列宽，超长 400：
+
+| 字段 | 最长 |
+| --- | --- |
+| `name`、`web` | 50 |
+| `title`、`bp`、`postcode`、`charge_person`、`self_define1`–`3` | 20 |
+| `native`、`direct_leader` | 30 |
+| `self_define4`–`6` | 60 |
+| `self_define7`–`10` | 120 |
+| `memo` | 240 |
+| 其余 | 100 到 255 |
+
 - 客户联系人没给性别、婚姻状况按「不详」；供应商联系人没给就不发。供应商联系人没有 `position`、`favorite`，列宽相同，字段见上方字段表。
 - 主要联系人 `be_main_linker`：供应商每家至多一个，已有其他主要联系人时新增或改成主要 409（先把原来的改掉）。
-- 调用后桥在新连接上按（客户、名称、调用前没有）找新行：恰好一行且字段一致才成功；有新行但不唯一或字段不符 504 `outcome_unknown`，消息带新行编码，不要重发以免重复；一行都没有时按 U8 应答（拒绝 409，说成功 504）。
+- 调用后回读新行：恰好一行且字段一致才成功。
+- 有新行但不唯一或字段不符返回 504 `outcome_unknown`，消息带新行编码；不要重发，以免重复。
+- 未读到新行时按 U8 应答处理：U8 拒绝返回 409，U8 返回成功但未写入返回 504。
 
 ### 修改 {#contact-update}
 
@@ -538,16 +554,29 @@ POST archives/customer_address_delete
 ```
 
 - `expect` 必填，键恰为 `name`、`unit`、`default`，是这一行当前的名称、收货单位（NULL 按空串）、默认标志，缺项或多键 400。
-- 拒绝条件按顺序：404 `address_not_found`；409 `state_mismatch`（`expect` 不符，消息列出字段）；409 `address_is_default`（这一行是默认且客户还有其它地址，先用 [修改收货地址](#customer-address-edit) 把默认移到别处；只剩这一行时允许删除）；409 `address_in_use`（任何单据或档案引用了该客户的这个编码）。
+- 拒绝条件按顺序：
+  1. 404 `address_not_found`。
+  2. 409 `state_mismatch`：`expect` 不符，消息列出字段。
+  3. 409 `address_is_default`：这一行是默认且客户还有其它地址，先用[修改收货地址](#customer-address-edit)把默认移到别处；只剩这一行时允许删除。
+  4. 409 `address_in_use`：任何单据或档案引用了该客户的这个编码。
 - 其它错误：404 `not_found`；400 缺少或多出 `expect` 的键；504 `outcome_unknown`。
 
 ## 客户开票单位 {#invoice-company}
 
 客户开票单位 `customer_invoice_company` 的通用路由只读，读取见 [读取与列表](#read)；新增、删除、设默认用三条专用路由。一个客户可以有几个开票单位，开票单位本身也是客户档案。
 
-读取要点：`fields.bdefault` 为 1 的是默认开票单位；`name` 是开票单位编码（不是名称，`name_like` 也按这个编码匹配），`class_code` 是客户。用 `list` 加 `code_prefix`（如 `C900001:`）取一个客户的全部开票单位；开票单位的名称用 `get` 读该编码的客户档案。客户档案本身的读取不带开票单位。表上没有「同客户同开票单位」唯一约束，有重复时 `get` 只返回其中一条。
+读取要点：
 
-三条路由共用 `code` 写成 `<客户编码>:<开票单位编码>`（两段最长 20、首尾没有空白）。`expect.bdefault`（布尔）是这一行当前的默认标志，删除、设默认必填，不符 409 `state_mismatch`（`detail.current.bdefault` 给当前值）；`expect.customer_ufts` 是客户当前 `ufts`（档案 `get` 返回），可选，不符同样 409。开票单位必须是已有的客户档案（已停用的也可以），否则 409 `invoice_company_invalid`；不要求有自身那一行。
+- `fields.bdefault` 为 1 的是默认开票单位；`name` 是开票单位编码（`name_like` 也按这个编码匹配），`class_code` 是客户。
+- 用 `list` 加 `code_prefix`（如 `C900001:`）取一个客户的全部开票单位；名称用 `get` 读该编码的客户档案。
+- 客户档案本身的读取不带开票单位。同客户同开票单位有重复行时 `get` 只返回其中一条。
+
+三条路由的参数：
+
+- `code` 写成 `<客户编码>:<开票单位编码>`（两段最长 20、首尾没有空白）。
+- `expect.bdefault`（布尔）是这一行当前的默认标志，删除、设默认必填；不符 409 `state_mismatch`（`detail.current.bdefault` 给当前值）。
+- `expect.customer_ufts` 是客户当前 `ufts`（档案 `get` 返回），可选，不符同样 409。
+- 开票单位须是已有的客户档案（已停用的也可以），否则 409 `invoice_company_invalid`；不要求有自身那一行。
 
 共同规则：
 
@@ -675,7 +704,7 @@ POST archives/customer_fields
 - `fields` 至少一项，键只收下表的键（全小写，区分大小写），其它键 400。`expect` 可选，强烈建议带上：键须在 `fields` 里，值是调用方认为的当前值；空串表示当前为空；日期按 `yyyy-MM-dd`；档案编码类的键不分大小写，其余逐字比较。
 - 请求值全部已等于当前值时成功返回 `changed: false`，不写库。`before`、`after` 只含请求 `fields` 里的键，空值是空串。预演 `validate`：事务里跑完全部检查后回滚。
 - 客户档案读取不按字段权限遮蔽，`detail.current` 与 `archives/get` 返回的数据相同。功能权限 `AS011`；记录级客户权限同档案读取。
-- 不在下表的列不进这条路由：U8 维护的期末与往来统计、助记码、版本与审计列、默认开票单位（用 [开票单位](#invoice-company)）、部门与专管业务员（用 [专管业务员](#customer-person)）、可修订项（`bShop` / `bOnGPinStore`，实测 U8 EAI 要求配套门店字段否则拒绝）。
+- 不在下表的列不进这条路由：U8 维护的期末与往来统计、助记码、版本与审计列、默认开票单位（用 [开票单位](#invoice-company)）、部门与专管业务员（用 [专管业务员](#customer-person)）、可修订项（`bShop` / `bOnGPinStore`，需配套门店字段）。
 
 取值写法：
 
@@ -727,12 +756,12 @@ POST archives/customer_fields
 | `commission_rate`、`insure_rate` | 数值 0–100（含 0，不含 100）：佣金率、保险费率 |
 | `home_branch` | 0/1：国内分公司。为 0 时分公司地址、电话必须为空：请求造成「`home_branch` 为 0 且地址或电话非空」的新状态时 409 `home_branch_off`（先清空地址、电话，或同时把 `home_branch` 设为 1；库里已有的组合原样保留） |
 | `branch_addr`、`branch_phone`、`branch_person` | 文本 255、100、50（分公司地址、电话、联系人） |
-| `cprimaryven` | 编码 20，供应商 `vendor`（只查存在，与实测 U8 EAI 一致，不拦截已停用供应商）；不存在 409 `cprimaryven_invalid` |
+| `cprimaryven` | 编码 20，供应商 `vendor`（只查存在，不拦截已停用供应商）；不存在 409 `cprimaryven_invalid` |
 | `licence_date`、`business_date` | 0/1：是否管理营业执照有效期、经营许可证有效期 |
 | `licence_sdate`、`licence_edate` | 日期：营业执照起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
 | `business_sdate`、`business_edate` | 日期：经营许可证起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
 | `gsp_sdate`、`gsp_edate` | 日期：GSP 认证起始日、到期日；两者均非空时起始日不得晚于到期日（400） |
-| `licence_adays`、`business_adays`、`gsp_adays` | 整数 0 到 32767（空串清空）：营业执照、经营许可证、GSP 预警天数 |
+| `licence_adays`、`business_adays`、`gsp_adays` | 整数，不小于 0（空串清空）：营业执照、经营许可证、GSP 预警天数 |
 | `licence_no`、`business_no` | 文本 120：营业执照号、经营许可证号 |
 | `licence_range`、`business_range` | 文本 255：营业执照经营范围、经营许可证范围 |
 | `cus_licence_no` | 文本 20：客户证照号 |
@@ -810,7 +839,7 @@ POST archives/customer_fields
     | `ccusexprotocol` | `cCusExProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
     | `ccusotherprotocol` | `cCusOtherProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
     | `ccuscmprotocol` | `cCusCMProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
-    | `ccusimagentprotocol` | `cCusImAgentProtocol`（均 `AA_Agreement`，协议用途列 `iLZYJ`） | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
+    | `ccusimagentprotocol` | `cCusImAgentProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
     | `end_date` | `dEndDate` |  |
     | `seed_date` | `dCusDevDate` |  |
     | `self_define1`…`16` | `cCusDefine1`…`16` | 设置表 `UserDef_Base`：`bInput`、`bCheckVal`、`iDataSource`；档案 `UserDefine`；`bArchive` 自动建档只对 U8 界面录入生效 |
@@ -842,11 +871,23 @@ POST archives/customer_fields
     | `branch_addr` | `cBranchAddr` |  |
     | `branch_phone` | `cBranchPhone` |  |
     | `branch_person` | `cBranchPerson` |  |
+    | `cprimaryven` | `cPrimaryVen` | 参照 `Vendor` |
+    | `licence_date` | `bLicenceDate` |  |
+    | `licence_sdate`、`licence_edate` | `dLicenceSDate`、`dLicenceEDate` |  |
+    | `licence_adays` | `iLicenceADays` |  |
+    | `licence_no`、`licence_range` | `cLicenceNo`、`cLicenceRange` |  |
+    | `business_date` | `bBusinessDate` |  |
+    | `business_sdate`、`business_edate` | `dBusinessSDate`、`dBusinessEDate` |  |
+    | `business_adays` | `iBusinessADays` |  |
+    | `business_no`、`business_range` | `cCusBusinessNo`、`cCusBusinessRange` |  |
+    | `cus_licence_no` | `cCusLicenceNo` |  |
+    | `gsp_auth_no`、`gsp_auth_range` | `cCusGSPAuthNo`、`cCusGSPAuthRange` |  |
+    | `gsp_sdate`、`gsp_edate` | `dCusGSPSDate`、`dCusGSPEDate` |  |
+    | `gsp_adays` | `iCusGSPADays` |  |
 
 - `customer_address`：`CusDeliverAdd` 没有行版本，事务内先 `UPDLOCK, ROWLOCK` 锁住该客户的全部地址行，校验后 `UPDATE`，写后回读该客户全部地址行，不符回滚并返回 504。引用检查：桥在运行时从 `INFORMATION_SCHEMA.COLUMNS` 找出所有带 `cAddCode` 列（不分大小写）的基表（`CusDeliverAdd` 自己除外），表有客户列（`cCusCode`）时按「客户 + 旧编码」查，没有客户列时只按旧编码查（保守）；表名和列名只取自 `INFORMATION_SCHEMA`，加方括号引用，值走参数。
 - `customer_address_add`：锁 `UPDLOCK, HOLDLOCK, ROWLOCK`；新行只写 `cAddCode`、`cDeliverAdd`、`cDeliverUnit`、`bDefault` 并生成行 GUID（`cCusAddressGUID` 取 `NEWID()`，`id` 自增），英文地址、联系人等其余列留 NULL。
 - `customer_invoice_company*`：表 `sa_invoicecustomers` 只有自增列作主键，没有行版本，也没有（客户，开票单位）唯一约束。事务内先 `UPDLOCK` 锁客户行，再锁住该客户的全部开票单位行，判重、核对 `expect`、写入，同事务回读整个客户的开票单位行，不符回滚并返回 504。U8 客户 EAI 的修改会按单据重写整张开票单位表（缺子表时只留一条自身默认行并删掉其余），所以不经 `archives/update`。
-- `customer_fields` 的升级顺序：先升级桥，后升级 API（桥不认识的键回 400「未知字段」）。
 - 锁键：客户专用路由 `arc:customer:<客户编码>`（开票单位取编码第一段）、`arc:write`。
 - 写入分类：`(archives, <路由名>)`。
 

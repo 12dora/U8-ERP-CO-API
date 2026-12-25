@@ -9,6 +9,8 @@ from unittest import mock
 from co.client.u8co_client import U8CoError
 
 from co.e2e.casespec import arap_voucher_redo as avr
+from co.e2e.casespec import arap_voucher_redo_receipt as avc
+from co.e2e.casespec import arap_voucher_redo_split as avs
 from co.e2e.casespec import ops_run
 from co.e2e.casespec import stock_plus as sp
 from co.e2e.casespec.arap_voucher_redo_sql import digest_sql, key_sql, parity_sql, voucher_redo_samples
@@ -286,6 +288,192 @@ class VoucherRedoTests(unittest.TestCase):
         status, detail = _run(client, _Sql([]), avr.voucher_redo_bad)
         self.assertEqual(status, "PASS", detail)
         self.assertEqual([fields["flag"] for _route, fields in client.calls], ["AP", "AR", "AR", "AR", "AR"])
+
+
+_A, _B = avs._LINE_DIGESTS
+_WHOLE = "销售 示例客户"
+
+
+def _owed_rows(tax: str) -> list[dict]:
+    return [
+        {"entry": 1, "inid": 1, "account": "112201", "digest": _A, "debit": 130.0, "credit": 0, "bill_code": "SV1"},
+        {"entry": 2, "inid": 2, "account": "112202", "digest": _B, "debit": 200.0, "credit": 0, "bill_code": "SV1"},
+        {"entry": 3, "inid": 3, "account": "600101", "digest": _A, "debit": 0, "credit": 115.04, "bill_code": "SV1"},
+        {"entry": 4, "inid": 4, "account": "600101", "digest": _B, "debit": 0, "credit": 176.99, "bill_code": "SV1"},
+        {"entry": 5, "inid": 5, "account": "222101", "digest": tax, "debit": 0, "credit": 37.97, "bill_code": "SV1"},
+    ]
+
+
+def _view(before: str, after: str) -> dict:
+    return {"ok": True, "pz_id": _PZ, "voucher": {"no": 5, "date": "2026-09-28"}, "rows_hash": _H1,
+            "bills": [{"digest": before}], "before": _owed_rows(before), "after": _owed_rows(after)}
+
+
+def _split_client(write: dict | None = None) -> _Replay:
+    made = {"ok": True, "pz_id": _PZ, "voucher": {"no": 5, "date": "2026-09-28"}, "lines": _owed_rows(_WHOLE)}
+    kept = _view(avr._DIGEST, avr._DIGEST)
+    repair = {"ok": True, "repaired": False, "rows_hash": _H2, "after_hash": _H2, "before": kept["before"], "after": kept["before"]}
+    return _Replay({
+        "/v1/vouchers/create": [{"ok": True, "id": 11}, {"ok": True, "id": 12}, {"ok": True, "id": 13}],
+        "/v1/vouchers/generate": [{"ok": True, "id": 21}, {"ok": True, "id": 22}, {"ok": True, "id": 23}, {"ok": True, "id": _INV}],
+        "/v1/vouchers/verify": [{"ok": True}] * 16,
+        "/v1/vouchers/delete": [{"ok": True, "deleted": True}] * 7,
+        "/v1/arap/voucher": [made],
+        _REDO: [_view(_WHOLE, _WHOLE), write or _view(_WHOLE, avr._DIGEST), repair, kept],
+        "/v1/arap/voucher/delete": [{"ok": True, "deleted": True}],
+    })
+
+
+_DETAILS = "ROW:301|1|112201|112201|100.00|130.00\nROW:302|2|112202|112202|200.00|200.00\nROW:303|1|112201|112201|30.00|130.00\n"
+
+
+def _split_sql(accounts: str = "2", state: str = "0|2|2", details: str = _DETAILS) -> _Sql:
+    return _Sql([
+        ("WITH x AS", ["ROW:C900001|01|D901|P900001|INV001|01|INV002|02\n"]),
+        ("SO_SODetails", ["ROW:1001\n", "ROW:1002\n", "ROW:1003\n"]),
+        ("DispatchLists", ["ROW:2001\n", "ROW:2002\n", "ROW:2003\n"]),
+        ("ORDER BY b.AutoID", ["ROW:301|INV001\nROW:302|INV002\nROW:303|INV001\n"]),
+        ("ORDER BY d.Auto_ID", [details]),
+        ("COUNT(DISTINCT d.cCode)", [f"ROW:{accounts}\n"]),
+        ("COUNT(DISTINCT g.ccode)", [f"ROW:{state}\n"]),
+        ("MAX(g.ino_id)", [_KEY] * 2),
+        ("ISNULL(SUM(g.md), 0)", [_TOTALS] * 2),
+        ("CHECKSUM_AGG", ["ROW:1|3|7|41\n"] * 2),
+        ("bCusSupInput", ["ROW:0\n"]),
+        ("d.cPZid = N'", ["ROW:0\n"]),
+    ])
+
+
+class VoucherRedoSplitTests(unittest.TestCase):
+    def test_registered_with_tags(self) -> None:
+        cases = avs.voucher_redo_split_cases()
+        self.assertEqual([case.name for case in cases], ["ar-voucher-redo-split"])
+        self.assertEqual(known_names().count("ar-voucher-redo-split"), 1)
+        self.assertTrue(ops_run.has_op(cases[0].steps[0].sql_name))
+        self.assertIn(_REDO, cases[0].routes)
+        self.assertIn("new:sale_invoice", auto_tags(cases[0]))
+
+    def test_split_redo_keeps_line_digests(self) -> None:
+        client = _split_client()
+        status, detail = _run(client, _split_sql(), avs.voucher_redo_split)
+        self.assertEqual(status, "PASS", detail)
+        sent = [fields for route, fields in client.calls if route == _REDO]
+        self.assertEqual([body.get("dry_run") for body in sent], [True, None, None, True])
+        self.assertEqual((sent[1]["digest"], sent[1]["expect"]), (avr._DIGEST, {"rows_hash": _H1}))
+        made = next(fields for route, fields in client.calls if route == "/v1/arap/voucher")
+        self.assertEqual(made["line_digests"], {"301": _A, "302": _B, "303": _A})
+        orders = [fields["lines"][0] for route, fields in client.calls if route == "/v1/vouchers/create"]
+        self.assertEqual([(line["cInvCode"], line["iTaxUnitPrice"]) for line in orders], [("INV001", 100), ("INV002", 200), ("INV001", 30)])
+
+    def test_detail_on_the_wrong_entry_fails(self) -> None:
+        wrong = _DETAILS.replace("ROW:303|1|112201|112201", "ROW:303|2|112201|112202")
+        status, detail = _run(_split_client(), _split_sql(details=wrong), avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("发票行 303", detail)
+
+    def test_entry_amount_mismatch_fails(self) -> None:
+        wrong = _DETAILS.replace("|30.00|", "|20.00|")
+        status, detail = _run(_split_client(), _split_sql(details=wrong), avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("合计 120.00", detail)
+
+    def test_lines_not_interleaved_fails(self) -> None:
+        sql = _split_sql()
+        for key, rows in sql.answers:
+            if key == "ORDER BY b.AutoID":
+                rows[0] = "ROW:301|INV001\nROW:302|INV001\nROW:303|INV002\n"
+        status, detail = _run(_split_client(), sql, avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("A / B / A", detail)
+
+    def test_lost_line_digest_fails(self) -> None:
+        write = _view(_WHOLE, avr._DIGEST)
+        write["after"][0]["digest"] = avr._DIGEST
+        status, detail = _run(_split_client(write), _split_sql(), avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("第 1 行摘要", detail)
+
+    def test_missing_whole_digest_fails(self) -> None:
+        write = _view(_WHOLE, avr._DIGEST)
+        write["bills"] = [{"digest": None}]
+        status, detail = _run(_split_client(write), _split_sql(), avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("bills[0].digest", detail)
+
+    def test_detail_pointing_elsewhere_fails(self) -> None:
+        status, detail = _run(_split_client(), _split_sql(state="1|1|1"), avs.voucher_redo_split)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("1|1|1", detail)
+
+    def test_unsplit_account_is_na(self) -> None:
+        status, detail = _run(_split_client(), _split_sql(accounts="1"), avs.voucher_redo_split)
+        self.assertEqual(status, "N/A", detail)
+
+    def test_no_sample_is_na(self) -> None:
+        status, detail = _run(_Replay({}), _Sql([("WITH x AS", [""])]), avs.voucher_redo_split)
+        self.assertEqual(status, "N/A", detail)
+
+
+_NOT_CASH = U8CoError(409, "state_mismatch", "现金或银行结算的收付款单、退款单不支持原号重做，请取消制单后重新制单")
+
+
+def _receipt_client(made: object = None, redo: list | None = None) -> _Replay:
+    voucher = {"ok": True, "pz_id": _PZ, "voucher": {"no": 5, "date": "2026-09-28"}, "lines": []}
+    return _Replay({
+        "/v1/vouchers/create": [{"ok": True, "id": 11}],
+        "/v1/vouchers/verify": [{"ok": True}] * 2,
+        "/v1/vouchers/delete": [{"ok": True, "deleted": True}],
+        "/v1/arap/voucher": [made or voucher],
+        _REDO: redo or [_NOT_CASH, _NOT_CASH],
+        "/v1/arap/voucher/delete": [{"ok": True, "deleted": True}],
+    })
+
+
+def _receipt_sql() -> _Sql:
+    return _Sql([
+        ("MAX(g.ino_id)", [_KEY] * 2),
+        ("ISNULL(SUM(g.md), 0)", [_TOTALS] * 2),
+        ("CHECKSUM_AGG", ["ROW:1|3|7|41\n"] * 2),
+        ("d.cPZid = N'", ["ROW:0\n"]),
+    ])
+
+
+def _run_receipt(client: _Replay, sql: _Sql) -> tuple[str, str]:
+    env = _env(client)
+    env.bag["ar_master"] = "C900001|D901|P900001|112201|100201|1|600101"
+    with mock.patch.object(sp, "run_guarded", sql):
+        return avc.voucher_redo_receipt(env, _SPEC, _STEP)
+
+
+class VoucherRedoReceiptTests(unittest.TestCase):
+    def test_registered_with_tags(self) -> None:
+        cases = avc.voucher_redo_receipt_cases()
+        self.assertEqual([case.name for case in cases], ["arap-voucher-redo-receipt"])
+        self.assertEqual(known_names().count("arap-voucher-redo-receipt"), 1)
+        self.assertTrue(all(ops_run.has_op(step.sql_name) for step in cases[0].steps))
+        self.assertIn(_REDO, cases[0].routes)
+        self.assertTrue({"gl", "new:gl:收", "new:ar_receipt"} <= auto_tags(cases[0]))
+
+    def test_refused_and_cleaned_up(self) -> None:
+        client = _receipt_client()
+        status, detail = _run_receipt(client, _receipt_sql())
+        self.assertEqual(status, "PASS", detail)
+        sent = [fields for route, fields in client.calls if route == _REDO]
+        self.assertEqual([body["type"] for body in sent], ["ar_receipt"] * 2)
+        self.assertEqual([route for route, _fields in client.calls[-3:]],
+                         ["/v1/arap/voucher/delete", "/v1/vouchers/verify", "/v1/vouchers/delete"])
+
+    def test_accepted_redo_fails(self) -> None:
+        client = _receipt_client(redo=[{"ok": True}])
+        status, detail = _run_receipt(client, _receipt_sql())
+        self.assertEqual(status, "FAIL")
+        self.assertIn("409", detail)
+        self.assertEqual(client.calls[-1][0], "/v1/vouchers/delete")
+
+    def test_unknown_cash_flow_item_is_na(self) -> None:
+        refused = U8CoError(409, "state_mismatch", "科目 112201 的现金流量项目无法按数据来源唯一确定，请用 cash_items 指定，或在 U8 客户端制单")
+        status, detail = _run_receipt(_receipt_client(refused), _receipt_sql())
+        self.assertEqual(status, "N/A", detail)
 
 
 if __name__ == "__main__":

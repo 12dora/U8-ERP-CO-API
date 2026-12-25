@@ -43,8 +43,18 @@ types: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_rejec
 | 路由 | 响应 |
 | --- | --- |
 | `history` | `{"ok":true,"type","id","code","history":[…]}`。每项 `action`（U8 动作编号）、`action_name`（`submit`、`agree`、`disagree`、`reject`、`withdraw`、`return`、`abandon`、`resubmit`，其他为 `other`）、`task`、`opinion`、`person`、`operator`、`name`、`at` |
-| `tasks` | `{"ok":true,"operator","person","tasks":[…],"other_count"}`。每项 `task_id`、`type`、`biz`（U8 业务对象，如 `QM04`）、`id`、`code`、`task_type`、`activity_id`、`from`（上一处理人）、`created_at`（待办到达时间）、`title`（待办标题，即 U8 消息中心显示的那一句）、`piid`（同 `wf.instance.piid`）、`node_name`、`mobile`（同 `wf.pending`）。`other_count` 是业务对象无法映射到已知类型的待办条数。操作员没有关联人员时返回空列表 |
+| `tasks` | `{"ok":true,"operator","person","tasks":[…],"other_count"}`，待办项见下表。`other_count` 是业务对象无法映射到已知类型的待办条数；操作员没有关联人员时返回空列表 |
 | 审批动作 | `{"ok":true,"type","id","code","action","u8_message","wf"}`，`wf` 是动作之后重新读到的状态。接口清理了本次审批留下的 U8 孤儿任务行时多一个 `orphan_tasks_cleaned`（行数，只在大于 0 时出现） |
+
+`tasks` 每项：
+
+| 键 | 说明 |
+| --- | --- |
+| `task_id`、`type`、`id`、`code`、`task_type`、`activity_id` | 待办、单据类型、单据主键与单号、任务类型、节点 |
+| `biz` | U8 业务对象，如 `QM04` |
+| `from`、`created_at` | 上一处理人、待办到达时间 |
+| `title` | 待办标题，即 U8 消息中心显示的那一句 |
+| `piid`、`node_name`、`mobile` | 同 `wf.instance.piid`、`wf.pending` |
 
 ## 错误 {#errors}
 
@@ -64,7 +74,7 @@ types: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_rejec
 
 给即时通讯或待办系统建待办：订阅事件服务的 `workflow` 事件（见 [事件](../../events.md)）得知哪张单据的审批状态或当前审核人变了，再用 `workflow/state` 的 `pending`（每个待办人的 `person`、`operator`、`task_id`）决定给谁建、撤哪条。某个操作员自己的待办清单用 [`workflow/tasks`](#tasks)。
 
-审批引擎会尝试向 U8 移动端推送消息：缺省拦下；桥配置 `config.json` 设 `"mobilePush": true` 后照常推送（见 [配置](../../configuration.md)）。这个开关只管经本接口审批时是否推送，与待办上的 `mobile`（节点在 U8 里是否配了移动审批）无关。
+审批引擎会尝试向 U8 移动端推送消息：缺省不推送，桥配置 `config.json` 设 `"mobilePush": true` 时推送（见 [配置](../../configuration.md)）。这个开关只管经本接口审批时是否推送，与待办上的 `mobile`（节点在 U8 里是否配了移动审批）无关。
 
 ## 查询审批状态 {#state}
 
@@ -108,7 +118,7 @@ type: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject
 
 ```json 响应
 {"ok": true, "type": "qm_incoming_check", "id": 1000123, "code": "0000000123",
- "history": [{"action": 1, "action_name": "submit", "task": "1000900", "opinion": "", "person": "P001", "operator": "op001", "name": "操作员甲", "at": "2026-01-16 09:30:00"}]}
+ "history": [{"action": 0, "action_name": "submit", "task": "1000900", "opinion": "", "person": "P001", "operator": "op001", "name": "操作员甲", "at": "2026-01-16 09:30:00"}]}
 ```
 
 ## 查询待办 {#tasks}
@@ -220,7 +230,8 @@ type: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject
  "wf": {"controlled": true, "status": "in_approval", "verify_state": 1, "verify_state_new": 1}}
 ```
 
-- 在末节点不同意时，流程以「不通过」结束（`status` 为 `not_approved`）。
+- 末节点不带终审插件时，在末节点不同意，流程以「不通过」结束（`status` 为 `not_approved`）。
+- 审批节点带终审插件时（如产品不良品处理单 QM06），U8 拒绝不同意：409 `u8_rejected`「更新审核标志失败！」，单据不变，响应 `hint` 提示改用[退回提交人](#return)。
 
 ## 退回提交人 {#return}
 
@@ -292,10 +303,6 @@ type: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 审批动作经 U8 的审批服务，U8 自行提交，不在桥的事务里。返回成功（或调用异常）后桥在新连接上回读审批状态；既不是目标状态也不是原状态时 `504 outcome_unknown`。
-- 回读仍是原状态且调用异常时按 U8 拒绝 `409` 返回。
-- 桥清理本次审批留下的 U8 孤儿任务行，数量在响应 `orphan_tasks_cleaned`。
-- `pending[].node_name`、`mobile` 取自实例所跑版本的已发布流程定义。
-- 审批引擎向 U8 移动端的推送缺省被拦下，`mobilePush` 开关在桥的 `config.json`。
+- 审批动作经 U8 的审批服务，U8 自行提交，不在桥的事务里；结果确认见[错误](#errors)。
 
 </details>

@@ -6,7 +6,7 @@ types: dispatch
 
 发货单（`dispatch`，蓝字）通常参照[销售订单](sale-order.md)生成，也可在账套允许时无来源新增。它是[销售发票](sale-invoice.md)和销售出库单的来源。红字发货单是[退货单](sale-return.md)，与发货单同表，两个类型互不通用。
 
-行主键 `line_id` 和生单时的 `source_line_id` 是 `DispatchLists.iDLsID`，发货单主键是 `DispatchList.DLID`。支持整单与按行关闭、打开（`vouchers/close`，要求已审核、蓝字非期初，`OrderClose` vt 9）。读取按操作员的数据权限过滤。通用规则见[单据通用规则](../../guide/vouchers.md)。
+行主键 `line_id` 和生单时的 `source_line_id` 是 `DispatchLists.iDLsID`，发货单主键是 `DispatchList.DLID`。支持整单与按行[关闭、打开](#close)。读取按操作员的数据权限过滤。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -31,7 +31,7 @@ type: dispatch
 ```
 
 - 读到红字发货单（退货单）400 `bad_request`，`detail.reason` 为 `type_mismatch`、`detail.type` 为 `sale_return`，请改用[退货单](sale-return.md)。
-- 表头、表体另带扩展自定义项列（小写，表头 `chdefineN`、表体 `cbdefineN`）；账套没有扩展表时不加。预演的 `docs` 同。
+- 表头、表体另带扩展自定义项列（小写，表头 `chdefineN`、表体 `cbdefineN`）；账套没有扩展表时不加。预演响应的 `docs` 同样带这些列。
 - 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
 
 ## 列表 {#list}
@@ -110,11 +110,21 @@ type: dispatch
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 生单来的发货单可增减数量（是否限制不超过来源订单行 `iQuantity − iFHQuantity` 镜像 U8 销售选项 `SA.bOverOrder`「有无超订单发货控制」，修改与变更口径一致：选项开时超额返回 409「超过可生单数量」，选项关时不限上限），并可修改表头 `cgatheringplan`（同时重算立账字段；发货单已开票时 409 拒绝）、`itaxrate`（自动级联至全部未删明细行；若行单独传 `itaxrate` 须与最终表头税率一致，否则 400）以及表体定价字段：每行最多指定一个定价驱动键（`itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，多选 400），另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 走 U8 `BodyCheck` 重算（含 `iquotedprice` 与单改税率再锚定）。已开票明细行（`iSettleQuantity ≠ 0`）禁止修改任何价格 / 税率 / 折扣字段及表头 `itaxrate`（409 `state_mismatch`「第 N 行已开票，不能改单价」）。客户 `ccuscode`、业务类型 `cbustype`、存货 `cinvcode` 和来源行关联不能改（400）。通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
+- 客户 `ccuscode`、业务类型 `cbustype`、存货 `cinvcode` 和来源行关联不能改（400）。通用规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。
+- 数量可增减。账套销售选项 `SA.bOverOrder`（有无超订单发货控制）开启时，超过来源订单行可发数量 409「超过可生单数量」；关闭时不限上限。
+- 表头 `cgatheringplan`：同时重算立账字段；发货单已开票时 409。
+- 表头 `itaxrate`：级联至全部未删行；行上单独传 `itaxrate` 须与最终表头税率一致，否则 400。
+- 表体定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`（多个 400），另可配 `iquotedprice`、`itaxrate`，由接口调用 U8 重算金额。
+- 已开票的行（`iSettleQuantity ≠ 0`）不能改价格、税率、折扣字段，也不能改表头 `itaxrate`（409 `state_mismatch`「第 N 行已开票，不能改单价」）。
+- 表体 `cfree1`–`cfree10` 须是存货启用的自由项，否则 400。
+- 修改或[变更](#change)后的表体行数超过 2000 行且多于原行数时返回 400（`field` 为 `lines`）。
+
 ### 拒绝条件与扩展自定义项 {#update-rules}
 
 - 拒绝：非蓝字 400「仅支持蓝字发货单」，`cVouchType` 不是 05 400「仅支持发货单类型 05」，期初 400「不支持期初发货单」；已关闭 409；已被销售出库或销售发票引用 409「单据已有下游单据」。
-- 表头扩展自定义项 `chdefine1`–`chdefine99`：列须在账套里存在（没有 400「账套没有扩展自定义项 chdefineN」，`field` 为 `head.chdefineN`）。值是字符串（最长 120 个字符且不超过列宽）或有限数字；空串等于没给（不写、不清空），JSON `null` 不接受；请求里除此之外没有别的修改时 400「没有要修改的内容」。规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)。
+- 表头扩展自定义项 `chdefine1`–`chdefine99`：列须在账套里存在，否则 400「账套没有扩展自定义项 chdefineN」（`field` 为 `head.chdefineN`）。规则见[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)。
+  - 值是字符串（最长 120 个字符且不超过列宽）或有限数字；空串等于没给（不写、不清空），不接受 JSON `null`。
+  - 请求里没有其他修改时 400「没有要修改的内容」。
 - 回写核对：订单行 `iFHQuantity` 与 `iFHMoney`、改价或新增行的原币 / 本币金额拆分与请求的定价键；扩展自定义项保存后回读，不符回滚 409 `u8_rejected`。
 
 ### 新增行 {#update-add}
@@ -122,8 +132,9 @@ type: dispatch
 发货单可带 `op: add` 的行，新增参照来源销售订单的行（退货单、销售发票也支持 `op: add`，见对应接口页）。
 
 - 新增行必填 `source_line_id`（订单行 `iSOsID`）、`iquantity`（大于 0）、`cwhcode`，可选 `cbatch`、`cmemo`、`itaxunitprice`、`iunitprice`、`isum`、`itaxrate`、`kl`、`kl2`、`idiscount`、`iquotedprice`、`cfree1`–`cfree10`（存货须启用该自由项）、`cdefine22`–`cdefine37`；不能带 `line_id`，同一订单行不能加两次。
-- 订单行必须属于本发货单已有行的来源订单（400「只能新增本发货单来源销售订单的行」），客户相同；订单已审核、订单和行未关闭（409）。
-- 当账套销售选项 `SA.bOverOrder` 开启时，本次修改后该订单行的数量差不能超过 `iQuantity − iFHQuantity`（409「超过可生单数量」），事务里加锁再核一次；选项关闭时不设数量上限。发货单仍要求未审核、没有下游；已有行同样按同一规则增减。
+- 订单行必须属于本发货单已有行的来源订单（400「只能新增本发货单来源销售订单的行」），客户相同；订单已审核，订单和行未关闭（409）。
+- 数量上限同已有行：`SA.bOverOrder` 开启时超过订单行可发数量 409「超过可生单数量」（事务里加锁再核一次），关闭时不限。
+- 发货单本身仍须未审核、没有下游。
 - 保存后按订单行和数量匹配新行、核对订单行累计发货数与累计发货金额 `iFHMoney` 以及新行原币 / 本币金额，不符 409 并回滚。预演是 `rollback` 模式。
 
 ### 改单号 {#update-code}
@@ -142,7 +153,7 @@ type: dispatch
 - 单号末尾的流水号大于该日期（种子）在编号历史里已取到的流水号，或找不到对应的编号历史：409 `code_unissued`。末尾不是流水号位数数字，或总长与定长编号规则不同的单号（自动编号不会取到）不按流水号检查。
 - 其余拒绝条件同上：已审核 409 `state_mismatch`，已关闭、已有下游 409。变更（`vouchers/change`）、生单、新增不收 `cdlcode`。
 - 保存后在同一事务里回读，不符回滚 409 `u8_rejected`：单号等于请求；系统条码（表头 `csysbarcode`、表体 `cbsysbarcode`）里没有原单号那一段；单号只有本单一张；编号历史没有变；只改条码的行数量、金额、仓库、批号没有变。预演是 `rollback` 模式。
-- 尚未在测试账套实测，见 [U8 行为说明](../../u8-notes.md)「改单号」。
+- 发货单改单号未在 U8 V18.0 上验证。
 
 ## 删除 {#delete}
 
@@ -234,11 +245,13 @@ type: dispatch
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- `lines` 必填，行数上限随桥 `maxLines`（缺省 500）；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。行另可覆写定价字段（每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，统一经 `SaleCalc` 重算金额，不传时沿用订单行价格）。
+- `lines` 必填，行数上限随桥 `maxLines`（缺省 500）；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。
+- 行上可覆写定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，由接口重算金额；不传时沿用订单行价格。
 - 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
 - 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
 - 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于没给，`null` 不接受，形状不对 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
-- 表体扩展自定义项由接口按来源订单行 `iSOsID` 找到本次保存的发货单行，核对行数等于请求行数、每个请求行恰有一条发货单行且数量相同（否则回滚 409 `u8_rejected`「U8 保存的明细与请求不一致」），再写入并逐项回读。U8 生单是否自己把订单行的 `cbdefineN` 抄到发货单行的扩展表未经验证（见 [U8 行为说明](../../u8-notes.md)），需要时在请求里明确给出。
+- 表体扩展自定义项由接口按来源订单行 `iSOsID` 找到本次保存的发货单行后写入并逐项回读。保存的行与请求不一致（行数不等、某个请求行不是恰有一条数量相同的发货单行）时回滚并 409 `u8_rejected`「U8 保存的明细与请求不一致」。
+- 接口不保证订单行的 `cbdefineN` 带到发货单行，需要时在请求里给出。
 - 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 变更已审核发货单 {#change}
@@ -262,9 +275,10 @@ type: dispatch
  "state": {"verified": true, "verifier": "op001", "verified_at": "2026-01-16"}, "lines": 1}
 ```
 
-- 改表头 `ddate`（修改、变更同样，退货单、销售发票的修改也是）：原日期或新日期所在月份销售管理已结账、或日期不在任何会计期间里 `409 period_closed`（`field` 为 `head.ddate`）。U8 自己不查（测试账套实测：已审核发货单变更、未审核发货单修改都能把日期改进、改出销售已结账的月份）。
-- 与修改的不同：不查下游单据；数量可以增减，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；已有下游出库单时改仓库 `cwhcode` 由 U8 拒绝（「已经出库，不可以修改存货及其属性」）。
-- 可写字段同修改：含表体价格 / 税率 / 折扣、表头 `cgatheringplan`、`itaxrate`、`cdepcode`、`cpersoncode` 以及表头扩展自定义项 `chdefine1`–`chdefine99`，校验与回读核对同修改。已有销售出库单或销售发票时，变更表头部门 `cdepcode`、业务员 `cpersoncode` 和表体价格由 U8 接受，但 U8 只更新 `DispatchList` / `DispatchLists`（及回写 `SO_SODetails.iFHMoney`），不连带修改已生成的出库单与发票；若需同步更新下游业务员与往来明细，改用[修正历史发货单表头](#head-fix)。
+- 改表头 `ddate`：原日期或新日期所在月份销售管理已结账，或日期不在任何会计期间里，`409 period_closed`（`field` 为 `head.ddate`）。修改、变更以及退货单、销售发票的修改同此。
+- 与修改的不同：不查下游单据。数量可以增减，低于已出库数量由 U8 拒绝（409 `u8_rejected`，U8 原文）；已有下游出库单时改仓库 `cwhcode` 由 U8 拒绝（「已经出库，不可以修改存货及其属性」）。
+- 可写字段、校验与回读核对同修改。
+- 已有销售出库单或销售发票时，U8 接受变更表头 `cdepcode`、`cpersoncode` 和表体价格，但只更新发货单（及订单行 `iFHMoney`），不改已生成的出库单与发票。需要同步下游业务员与往来明细时用[修正历史发货单表头](#head-fix)。
 - `reason` 可选，1 到 120 字，写入变更原因 `cChangeMemo`。
 - 单号 `cdlcode` 不收（改单号只在[修改](#update-code)里），400「不能修改字段 cdlcode」，`field` 为 `head.cdlcode`。
 - 功能权限：发货单变更 `SA03020113`；写入策略的操作名 `change`，规则键 `write:voucher:dispatch:change`，要单独放行。拒绝条件和通用规则见[变更](../../guide/vouchers.md#change)。
@@ -299,7 +313,7 @@ type: dispatch
           "person_code": {"rdrecord32": [900000002], "Ar_Detail": [501, 502, 503, 504]}}}
 ```
 
-U8 客户端不让改这类发货单的收货地址和业务员（`vouchers/update` 同样被拒）。本路由专门修正历史数据里的这两个描述列：只改描述列，不改金额、数量、日期、部门、单据状态、审核人，不动总账。
+U8 客户端不允许修改这类发货单的收货地址和业务员（`vouchers/update` 同样拒绝）。本路由只改这两个描述列，不改金额、数量、日期、部门、单据状态、审核人，不动总账。
 
 参数规则：
 
@@ -352,7 +366,7 @@ U8 客户端不让改这类发货单的收货地址和业务员（`vouchers/upda
 ```
 
 - 带 `undo` 时发货单表头照常（核对 `expect`、写、回读），下游只恢复 `undo` 列出的行和字段，不再做 shared / differs / already_new 判断，也不碰别的行。`undo` 里每一行当前必须等于本次 `expect` 里该字段的值，否则 409 `state_mismatch`，消息写表名和主键，整笔回滚；列出的行必须属于这张发货单，否则 409 `undo_foreign`。
-- 不带 `undo` 的反向调用只是再做一次发现，不保证恰好改回：例如合并发票的另一张发货单已经是新值时，正向更新了发票，不带 `undo` 的反向调用会因为「其他来源发货单还不是旧值」而跳过它；出库单本来就是新值（`already_new`）时，也可能被当作可改的行改走。只有带 `undo` 才保证每一行恰好回到原值。
+- 不带 `undo` 的反向调用按规则重新匹配下游，不能保证精确还原：例如合并发票的另一张来源发货单已是新值时，反向调用会跳过该发票；正向为 `already_new` 的出库单也可能被改掉。只有带 `undo` 才保证每一行回到原值。
 - 回滚调用在审计日志里有标记。响应的 `downstream` 列出实际恢复了什么，响应的 `undo` 是再次回滚用的。
 
 ### 权限与策略 {#head-fix-policy}
@@ -383,7 +397,7 @@ action: close, open
  "closed": false, "closed_by": "", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 只收蓝字非期初发货单（`bReturnFlag=0`、`cVouchType=05`、`bFirst=0`）；关闭要求已审核（组件实测 U8 拒绝未审核发货单「单据未审核！」）；整单打开要求表头已关闭。
+- 只收蓝字非期初发货单（`bReturnFlag=0`、`cVouchType=05`、`bFirst=0`）；关闭要求已审核（409「单据未审核」）；整单打开要求表头已关闭。
 - 功能权限：`SA03020105`（关闭）、`SA03020106`（打开）。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
@@ -396,13 +410,22 @@ action: close, open
 
 `VoucherCO_Sa` VT 9、卡片 01 的 `GetDefaultVoucherDom` 模板，表体不写 `isosid`，`Save(…, 0)`。新增另锁 `new:dispatch`（与退货单、先开票发票共用编号）。
 
-**权限与策略**
+**关闭与打开**
 
-受控 SQL，不走单据修改，不走 `EditMore` / `SaleEditMore`。写入顺序：`DispatchList` 按 `DLID` 更新（行上 `UPDLOCK, ROWLOCK`）；下游 `rdrecord32`（销售出库单）、`SaleBillVouch`（销售发票）；改业务员时更新发票自己的 `Ar_Detail` 行：`cVouchType` 等于发票的 `cVouchType`、`cVouchID` 等于发票号（`cSBVCode`）、`cPerson` 等于旧值的行（覆盖发票行本身和 `9M`、`9N`、`BZ`、`9J` 等调整行）。`DispatchList` 与 `SaleBillVouch` 上的触发器只对审核、复核列起反应。收货地址是否存在的检查带 `UPDLOCK, HOLDLOCK`，校验到写入之间地址不会被删。永远不碰 `cShipAddress`、`SO_SOMain`、各 `…History` 表、`GL_accvouch`、`Ar_Sum`、`Ap_CloseBill*`。
+走 `OrderClose`，单据类型 9。
+
+**修正历史发货单表头**
+
+受控 SQL，不走单据修改。
+
+- 写入顺序：`DispatchList` 按 `DLID` 更新（行上 `UPDLOCK, ROWLOCK`）；下游 `rdrecord32`（销售出库单）、`SaleBillVouch`（销售发票）。
+- 改业务员时另更新发票自己的 `Ar_Detail` 行：`cVouchType` 等于发票的 `cVouchType`、`cVouchID` 等于发票号（`cSBVCode`）、`cPerson` 等于旧值（含发票行本身和 `9M`、`9N`、`BZ`、`9J` 等调整行）。
+- 收货地址存在性检查带 `UPDLOCK, HOLDLOCK`，校验到写入之间地址不会被删。
+- 从不写 `cShipAddress`、`SO_SOMain`、各 `…History` 表、`GL_accvouch`、`Ar_Sum`、`Ap_CloseBill*`。
 
 业务员有效期按发货单日期判断：`dPInValidDate` 为空或不早于单据日期；不看 `dPValidDate`（U8 不按它限制单据，历史单据常早于后补的有效期起），两列为空按有效。
 
-回滚覆盖的五类情形：只有一张出库单和一张发票、都只由它供货；发票合并多张发货单（发票被跳过，回滚时把被跳过的发票列进 `undo` 得 409）；合并发票的另一张发货单已是新值（发票被更新，带 `undo` 的反向调用恢复）；出库单已是新值（记 `already_new`，反向调用不碰它）；地址原本是 NULL（补填后用 `addr_code` 空串清回，NULL 严格还原）。反向调用之后发货单、出库单、发票、往来明细每一列（行版本列除外）与正向调用前一致。见 [U8 行为说明](../../u8-notes.md)「已审核发货单的表头修正」。
+见 [U8 行为说明](../../u8-notes.md)「已审核发货单的表头修正」。
 
 **修改（补充）**
 

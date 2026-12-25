@@ -83,6 +83,7 @@ namespace U8Co
             row.Control = GlSql.Col(acct, "cother");
             row.Controlled = row.Control.Length > 0;
             row.Contra = part.Kind == ArapVoucherBuild.OppPart;
+            // 往来行都回写明细 ino_id，结算行在现金 / 银行科目上时不写（同 U8）。
             row.Marked = part.Kind == ArapVoucherBuild.DwPart || (part.Kind == ArapVoucherBuild.SettlePart && !cash);
             if (part.Aid.Length > 0)
             {
@@ -223,13 +224,20 @@ namespace U8Co
         {
             string table = Rows.Scalar(conn, "select isnull(ctable,N'') from fitem where citem_class=?", new object[] { cls }) ?? "";
             line.ItemClass = cls;
-            if (table.Trim().Equals("inventory", StringComparison.OrdinalIgnoreCase))
+            line.ItemByStock = table.Trim().Equals("inventory", StringComparison.OrdinalIgnoreCase);
+            line.Item = Need(ItemOf(cls, line.ItemByStock, ctx), line.ItemByStock
+                ? name + " 核算存货项目，单据行没有存货"
+                : name + " 核算项目（大类 " + cls + "），单据没有该大类的项目");
+        }
+
+        // 核算项目的科目从单据行取的项目：大类档案是存货时取存货编码，其余取单据行上同一大类的项目；取不到为空。
+        internal static string ItemOf(string cls, bool byStock, VoucherCtx ctx)
+        {
+            if (byStock)
             {
-                line.Item = Need(ctx.Inventory, name + " 核算存货项目，单据行没有存货");
-                return;
+                return ctx.Inventory;
             }
-            bool same = ctx.ItemClass.Equals(cls, StringComparison.OrdinalIgnoreCase);
-            line.Item = Need(same ? ctx.ItemCode : "", name + " 核算项目（大类 " + cls + "），单据没有该大类的项目");
+            return ctx.ItemClass.Equals(cls, StringComparison.OrdinalIgnoreCase) ? ctx.ItemCode : "";
         }
 
         static string PersonDept(object conn, string person)

@@ -32,7 +32,7 @@ type: inventory_price_adjust
 
 - `head`、`lines` 是表的原列，另加 `dep_name`、`inv_name`、`inv_std`。
 - `state.verified` 按审核人 `cverifier` 非空，`verified_at` 是审核日期 `dverifydate`（未审核为空串）。
-- 列名按 U8 数据字典，尚未用实际数据核对，使用前先核对。返回结构见[读取](../../guide/vouchers.md#load)。
+- 列名取自 U8 数据字典，未在 U8 V18.0 上用实际数据验证，使用前请核对。返回结构见[读取](../../guide/vouchers.md#load)。
 
 ## 列表 {#list}
 
@@ -57,7 +57,8 @@ type: inventory_price_adjust
  "next": null, "watermark": "1234567"}
 ```
 
-- `doc_date` 是 `ddate`，`verifier` 是 `cverifier`，`verified_at` 是 `dverifydate`；没有往来单位、仓库、`closed`、`red`（对应筛选 400）；附加列 `memo`。增量按表头。
+- `doc_date` 是 `ddate`，`verifier` 是 `cverifier`，`verified_at` 是 `dverifydate`；附加列 `memo`。增量按表头。
+- 没有往来单位、仓库、`closed`、`red`，用这些筛选返回 400。
 - [查询](../../guide/vouchers.md#search)按部门、业务员、存货查找，不支持表头自定义项。过滤、增量和续读见[列表](../../guide/vouchers.md#list)。
 
 <details markdown="1"><summary>U8 实现</summary>

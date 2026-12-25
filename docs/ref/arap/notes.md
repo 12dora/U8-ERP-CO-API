@@ -4,7 +4,9 @@ summary: 应收票据、应付票据的列表、读取、登记、删除，以�
 types: ar_note, ap_note
 ---
 
-对应 U8 应收（应付）款管理的「票据管理」。票据类型 `ar_note`（应收票据）、`ap_note`（应付票据）。登记票据同时生成一张收款单（应付票据为付款单）；结算、贴现、背书、退回写票据处理行和往来明细，不制单。制单用 [`arap/process/voucher`](voucher.md#process-voucher)，取消用 [`arap/process/cancel`](process.md#process-cancel)，处理号前缀见 [处理号一览](process.md#process-codes)。
+对应 U8 应收（应付）款管理的「票据管理」。票据类型 `ar_note`（应收票据）、`ap_note`（应付票据）。
+
+登记票据同时生成一张收款单（应付票据为付款单）；结算、贴现、背书、退回写票据处理行和往来明细，不制单。制单用 [`arap/process/voucher`](voucher.md#process-voucher)，取消用 [`arap/process/cancel`](process.md#process-cancel)，处理号前缀见 [处理号一览](process.md#process-codes)。
 
 应收票据可直接使用。应付票据的登记、删除、结算、退回默认关闭，见 [写入开关](../../guide/writes.md#enable-writes)；应付票据只收结算和退回。
 
@@ -124,7 +126,9 @@ off: partial
 | --- | --- |
 | 必填 | `note_no`（不能已存在）、`settle_code`（结算方式即票据类型，如 301 银行承兑、302 商业承兑，末级）、`amount`（本位币票面金额）、`sign_date`、`receipt_date`（= 收款单日期）、`expire_date`、往来单位、`dept`（末级）、`receiver` |
 | 可选 | `drawer`（出票人，缺省为往来单位名称）、`drawer_bank`（也写到收款单）、`person`、`receive_bank`、`receive_account`、`km`、`digest`（缺省「票据登记」）、`note_km` |
-| 分包票据 | `sub_start`、`sub_end` 成对给出，1 到 15 位正整数，`sub_end` 不小于 `sub_start`，每个号 0.01 元，`(sub_end − sub_start + 1)` 必须等于 `amount × 100`；都不给为非分包票据。不符 400 `bad_request`（`field` 为 `sub_end`），如「子票区间与金额不符：区间 N 张 = X.XX 元，票面 Y.YY（每张子票 0.01 元）」。另写分包标志、子票区间和一行整段可用区间（金额 = 票面） |
+| 分包票据 | `sub_start`、`sub_end` 成对给出（都不给为非分包票据）：1 到 15 位正整数，`sub_end` 不小于 `sub_start`，每个号 0.01 元 |
+| 分包区间金额 | `(sub_end − sub_start + 1)` 须等于 `amount × 100`，否则 400 `bad_request`（`field` 为 `sub_end`），如「子票区间与金额不符：区间 N 张 = X.XX 元，票面 Y.YY（每张子票 0.01 元）」 |
+| 分包写入 | 另写分包标志、子票区间和一行整段可用区间（金额 = 票面） |
 | 日期 | 签发、收票日期不晚于登录日期；到期日、收票日期不早于签发日期；收票日期在会计期间内、不早于启用日期、所在期间应收（应付）未结账 |
 | 权限 | 「票据录入」`AR0504`（应付 `AP0504`）；数据权限按客户（供应商）、部门、业务员 |
 
@@ -204,7 +208,7 @@ off: partial
 | `amount` 省略 | 背书取 `ap_lines` 合计，其余取票据余额，分包票据取第一段可用区间。可以部分处理，退回除外。分包票据的 `sub_start` / `sub_end` 成对给出，同时给 `amount` 时须一致 |
 | 校验 | 某个 `op` 不用的专用字段给了就 400。贴现净额 = 金额 + `interest` − `expense`，须大于 0；背书的 `ap_lines` 合计须等于背书金额 |
 | 日期 | 处理日期就是登录日期，须在应收（背书另查应付）未结账的期间内，不早于签发、收票日期；登记生成的收款单须已审核 |
-| 应付票据 | `flag=AP`（默认关闭）只收 `settle`、`return`；贴现、背书 400「U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）」（U8 `UA_Auth` 实测 `AP2402` 无贴现 / 背书节点） |
+| 应付票据 | `flag=AP`（默认关闭）只收 `settle`、`return`；贴现、背书 400「U8 应付票据没有贴现、背书功能，只支持结算（settle）、退回（return）」 |
 
 **功能权限**（都另收「票据录入」`AR0504` / `AP0504`；数据权限按票据的客户、供应商、部门、业务员，背书另按每张应付单据）
 
@@ -225,7 +229,7 @@ off: partial
 | `sub_start`、`sub_end`、`digest` | 子票区间、摘要 |
 | `bank_code`、`bank_name` | 结算、贴现 |
 | `net`、`expense`、`interest`、`rate` | 贴现 |
-| `vendor`、`ap_rows` | 背书；`ap_rows` 每张应付单据行的 `amount`、`remaining` |
+| `vendor`、`ap_rows` | 背书；`ap_rows` 每张应付单据行：`type`、`id`（单据号）、`doc_id`（单据主键）、`line_id`（发票行，整单为 `null`）、`amount`、`remaining` |
 | `r0_id`、`r0_code`（应付为 `p0_id`、`p0_code`） | 退回生成的应收单（应付单） |
 
 **退回**：把票据（分包票据须是剩下的全部可用区间）退还客户（应付票据退还供应商），并生成一张应收单（`R0`；应付为应付单 `P0`）重新挂上应收（应付）款。
@@ -248,7 +252,7 @@ off: partial
 | 409 `u8_rejected` | U8 拒绝保存应收单 |
 | 504 `outcome_unknown` | 提交后回读不符 |
 
-- 预演（`dry_run`）为 `rollback` 模式。退回时 U8 取过的应收单号、主键计数不退，真做时跳号。
+- 预演（`dry_run`）为 `rollback` 模式。退回时 U8 取过的应收单号、主键计数不退，正式执行时跳号。
 
 <details markdown="1"><summary>U8 实现</summary>
 

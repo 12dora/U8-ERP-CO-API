@@ -5,7 +5,7 @@ types:
 archives: inventory, inventory_class, unit, unit_group, customer_inventory
 ---
 
-本页的档案共用 [档案通用操作](overview.md) 的路由和规则。存货、存货分类、计量单位、计量单位组、客户存货对照都经 U8 EAI 写入（客户存货对照和自定义项档案的修改例外，由桥直接改表）。
+本页的档案共用 [档案通用操作](overview.md) 的路由和规则。存货、存货分类、计量单位、计量单位组、客户存货对照都经 U8 EAI 写入；客户存货对照的修改例外，走受控 SQL。
 
 ## 读取与列表 {#read}
 
@@ -15,7 +15,7 @@ archives: inventory, inventory_class, unit, unit_group, customer_inventory
 | `inventory_class` | 分类编码 | 无 | 支持 | EAI 标签 |
 | `unit` | 计量单位编码 `cComunitCode`，1 到 35 个字符 | 计量单位组 | 支持 | 表列名 |
 | `unit_group` | 计量单位组编码 `cGroupCode`，1 到 35 个字符 | 无 | 支持 | 表列名 |
-| `customer_inventory` | `<客户编码>:<存货编码>`（20、60） | 客户 | 支持 | 表列名；读取权限 `AS1204Q`，按客户和存货的记录权限（`get` 分别判断两段） |
+| `customer_inventory` | `<客户编码>:<存货编码>`（20、60） | 客户 | 支持 | 表列名；读取权限 `AS1204Q` 或 `AS1204E`，按客户和存货的记录权限（`get` 分别判断两段） |
 
 按编码读取一条存货、存货分类、计量单位、计量单位组或客户存货对照档案。
 
@@ -147,8 +147,12 @@ archive: inventory
 - `get` 的 `fields` 返回全部 113 个扩展属性（其中 78 个可写，35 个只读），值都是字符串，值为 NULL 的不返回。
 - 可写的扩展标签就在 [新增](#inventory-create) 的字段表里，含成组的批次属性（`bbatchproperty1`–`10`）、可控自由项范围（`bcontrolfreerange1`–`10`）和各类价格自由项（`bpurpricefree1`–`10` 等）。
 - 扩展标签只发调用方给出的，不从 `template`、不从当前值带。
-- 值按列类型校验：bit 收布尔或 0 / 1，整数、smallint（-32768 到 32767）收十进制整数，浮点收十进制小数，不收空串，不符 400。浮点值最多 15 位有效数字，超过 400。
-- 批次档案标志 `bbatchcreate` 和批次属性只在存货启用批次管理时写入，`iexpiratdatecalcu` 只在启用保质期管理时写入。U8 的存货 EAI 对不认的标签、被别的列压住的值不报错、只是不写（例如 `bbatchcreate` 为 0 时批次属性恒为 0）。
+- 值按列类型校验，不收空串，不符返回 400：
+  - bit 收布尔或 0 / 1。
+  - 整数、smallint（-32768 到 32767）收十进制整数。
+  - 浮点收十进制小数，最多 15 位有效数字。
+- 批次档案标志 `bbatchcreate` 和批次属性只在存货启用批次管理时写入，`iexpiratdatecalcu` 只在启用保质期管理时写入。
+- U8 的存货 EAI 对不认的标签、被其他列压住的值不报错也不写入（例如 `bbatchcreate` 为 0 时批次属性恒为 0）。
 
 只读的扩展属性共 35 个（含 8 个标准成本列和部分 U8 内部控制列），写入 400「不能设置字段 x」；完整名单见页末「U8 实现」或 `meta` 的 `archives`。
 
@@ -159,7 +163,7 @@ archive: inventory
  "detail": {"fields": {"bbatchproperty1": {"sent": 1, "stored": 0}}}}}
 ```
 
-存货本身已经保存：新增的不要重发，用 `get` 核对，要回滚就 `archives/delete`。桥的审计记下这次不符。
+此时存货已经保存：新增请求不要重发，用 `get` 核对；需要撤销时调用 `archives/delete`。
 
 ## 存货分类 {#inventory-class}
 
@@ -252,7 +256,8 @@ archive: unit
 
 - 编码 `cComunitCode`，最长 35；必填 `name`、`group_code`（计量单位组必须存在）。`SerialNum` 缺省取组里最大序号 + 1。
 - 无换算组的单位都是主计量单位，不能给 `changerate`、`main_flag=0`（400），桥补 `main_flag=1`。
-- 固定 / 浮动换算组：组里还没有主计量单位时新单位就是主计量单位（`main_flag=1`、`changerate=1`，给了别的值 400）；已有主计量单位时新单位只能是辅计量单位，`changerate` 必填且大于 0，`main_flag=1` 400。
+- 固定 / 浮动换算组，组里还没有主计量单位：新单位即主计量单位（`main_flag=1`、`changerate=1`，给了别的值 400）。
+- 固定 / 浮动换算组，组里已有主计量单位：新单位只能是辅计量单位，`changerate` 必填且大于 0；给 `main_flag=1` 返回 400。
 - 可选 `template`（已有计量单位编码），不复制主计量单位标志、序号、条码、对应存货。
 
 ### 修改 {#unit-update}
@@ -407,7 +412,10 @@ archive: customer_inventory
 {"ok": true, "archive": "customer_inventory", "code": "C900001:I0001"}
 ```
 
-- `fields` 只收 `ccusinvcode`（最长 40）、`ccusinvname`（最长 100）、`iteststyle`、`idtmethod`、`idtstyle`、`idtlevel`（smallint）、`fdtrate`、`fdtnum`（小数）、`cdtunit`（最长 35）、`cdtaql`（最长 20）、`boutinvdt`（布尔）、`crulecode`（最长 20）；编码两段（`ccuscode`、`cinvcode`）不能改，其他标签 400。
+- `fields` 只收下列标签，其他标签（含编码两段 `ccuscode`、`cinvcode`）400：
+  - 文本：`ccusinvcode`（最长 40）、`ccusinvname`（最长 100）、`cdtunit`（最长 35）、`cdtaql`（最长 20）、`crulecode`（最长 20）。
+  - smallint：`iteststyle`、`idtmethod`、`idtstyle`、`idtlevel`。
+  - 小数：`fdtrate`、`fdtnum`；布尔：`boutinvdt`。
 - 文本、数值列可空，传空串清为 NULL；`ccusinvname` 和 `boutinvdt` 不能清。
 - 同一（客户、存货）有几条客户存货编码不同的对照时 409，请在 U8 客户端改。预演 `rollback`。
 

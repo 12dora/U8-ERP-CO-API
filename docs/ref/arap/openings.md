@@ -5,7 +5,7 @@ summary: 应收、应付期初单据的新增、删除、审核与弃审。
 
 对应 U8 应收款管理、应付款管理「期初余额」中期初单据的录入（菜单 `AR0306` / `AP0306`）。期初单据是应收单 `R0` / 应付单 `P0`，只有表头（没有表体行），单据日期为模块启用日期的前一天。
 
-本接口默认关闭，见 [写入开关](../../guide/writes.md#enable-writes)。普通的 `vouchers/*` 路由照旧拒绝期初单据，期初记账见 [期初记账](../period/openings.md)。
+本接口默认关闭，见 [写入开关](../../guide/writes.md#enable-writes)。`vouchers/*` 路由不处理期初单据；期初记账见 [期初记账](../period/openings.md)。
 
 ## 期初单据 {#openings-arap}
 
@@ -68,7 +68,7 @@ action: create, delete, verify, unverify
 
 - 期初单据是 `Ap_Vouch` 中 `bStartFlag=1` 的行，`Ap_Vouchs` 无行；主键 `Ap_Vouch.Auto_ID`。
 - 新增、审核、弃审、删除走与 `ar_bill` / `ap_bill` 相同的 U8 组件（UFAPBO）。
-- 期初形态：U8 的期初单据在往来明细中是第 0 期，登记和审核日期为启用日前一天。接口在同一事务里审核成功后把本单的审核行改成这一形态，并把 `Ap_Vouch.dVerifyDate` 改为启用日前一天；弃审时先把本单审核行改回登录月，再由 U8 组件照常弃审。
+- 期初形态：U8 的期初单据在往来明细中是第 0 期，登记和审核日期为启用日前一天。接口在同一事务里审核成功后把本单的审核行改成这一形态，并把 `Ap_Vouch.dVerifyDate` 改为启用日前一天；弃审时先把本单审核行改回登录月，再由 U8 组件弃审。
 - 新增保存后在同一事务里核对 `bStartFlag` 已写入，否则回滚 409。
 - 启用月份结账标志：`GL_mend` 启用年度、启用月份的 `bflag_AR` / `bflag_AP` 为 1。
 - 锁键与 `ar_bill` / `ap_bill` 相同（新增 `new:<类型>`，其余 `<类型>:<id>`），受全局写闸门约束。

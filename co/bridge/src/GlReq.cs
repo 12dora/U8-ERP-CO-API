@@ -38,6 +38,8 @@ namespace U8Co
         public string Supplier;
         public string ItemClass;
         public string Item;
+        // 项目大类的档案是存货：项目取存货编码（ArapVoucherLines.ItemOf）。
+        public bool ItemByStock;
         public string Settle;
         public string DocNo;
         public string DocDate;

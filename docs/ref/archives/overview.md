@@ -5,7 +5,7 @@ types:
 archives:
 ---
 
-基础档案（客户、存货、部门等）共用一组路由 `archives/get`、`list`、`get_many`、`create`、`update`、`delete`、`resolve`，用请求体的 `archive` 区分档案。接口登录 U8 的 `AS` 子系统（币种、凭证类别新增例外，见 [财务档案](finance.md)）。`archive` 不在下表时返回 400「未知档案类型 x」。
+基础档案（客户、存货、部门等）共用一组路由 `archives/get`、`list`、`get_many`、`create`、`update`、`delete`、`resolve`，用请求体的 `archive` 区分档案。接口登录 U8 的 `AS` 子系统（币种、凭证类别、汇率的新增按 `GL` 登录，见[财务档案](finance.md)）。`archive` 不在下表时返回 400「未知档案类型 x」。
 
 各档案的编码写法、可写字段和特有规则见各档案页：[客户与供应商](partners.md)、[存货与计量单位](inventory.md)、[部门、人员与操作员](org.md)、[仓库、货位与收发类别](warehouse.md)、[财务档案](finance.md)、[其他档案](other.md)、[固定资产与设备](assets.md)。本页只写所有档案共用的规则；通用请求参数见 [请求约定](../../guide/conventions.md#common-params)。
 
@@ -92,7 +92,8 @@ POST archives/list
 ```
 
 - 翻页：`limit` 1 到 500（缺省 100）；响应的 `next` 原样放进下一次请求的 `after`，最后一页的响应没有 `next` 键（API 丢弃 null；直连桥是 `null`，见[翻页](../../guide/conventions.md#paging)）。
-- 增量：`changed_since` 取上一轮第一页响应的 `watermark`，只返回 `ufts` 更大的档案。没有 rowversion 的档案（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）列表不带 `ufts`、`watermark`，带 `changed_since` 400，需要增量时整轮重读。
+- 增量：`changed_since` 取上一轮第一页响应的 `watermark`，只返回 `ufts` 更大的档案。
+- 没有 rowversion 的档案（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）：列表不带 `ufts`、`watermark`，带 `changed_since` 400，需要增量时整轮重读。
 - `keys_only: true`（任何档案都可用）时每项只有 `code`、`ufts`，整轮的编码集合可用来发现被删的档案。
 - 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`、`customer_inventory`）和 `project`：`code_prefix` 按整串匹配，例如 `C900001:` 只列这个客户的收货地址；`class_code` 是第一段；按（第一段，第二段）排序，`next` / `after` 是整串编码。
 - 只给特定档案的参数：`project_class`（`project`）、`currency`、`fiscal_year`（`exchange_rate`）、`type_code`、`dept_code`、`include_disposed`（`fa_card`），其余档案传这些参数无效。
@@ -102,7 +103,7 @@ POST archives/list
 | 键 | 适用 | 说明 |
 | --- | --- | --- |
 | `code`、`name`、`class_code`、`ufts` | 全部 | 编码、名称、分类（或所属上级）、rowversion。没有分类的档案省略 `class_code`，各档案的 `class_code` 含义见各档案页 |
-| `end_date`、`disabled` | `customer`、`vendor`、`warehouse`、`department`、`person`、`inventory` | 停用日期 `yyyy-mm-dd` 和是否已停用（已填停用日期即为 `true`，不与当天比较）；未填时省略 |
+| `end_date`、`disabled` | `customer`、`vendor`、`warehouse`、`department`、`person`、`inventory` | `end_date` 是停用日期 `yyyy-mm-dd`，未填时省略；`disabled` 在填了停用日期时为 `true`（不与当天比较），否则为 `false` |
 | `bin_managed` | `warehouse` | 启用货位管理 |
 | `leaf` | `position`、`account` | 末级货位、末级科目 |
 | `batch_managed`、`shelf_life_managed` | `inventory` | 批次管理、保质期管理 |
@@ -111,7 +112,10 @@ POST archives/list
 
 整行的标志（上表中除 `code`、`ufts` 外的键）`keys_only` 时不给；列值为空按 `false`。
 
-已知限制：两段编码里某一段本身带前导或尾随空格的记录仍出现在 `list` 里（编码原样带空格），但 `get` 取不到（400）；它若是一页的最后一行，下一页请求会 400，用 `code_prefix` 或 `name_like` 缩小范围跳过它。
+已知限制：两段编码里某一段带前导或尾随空格的记录：
+
+- 仍出现在 `list` 里（编码原样带空格），但 `get` 返回 400。
+- 它是一页的最后一行时，下一页请求返回 400；用 `code_prefix` 或 `name_like` 缩小范围跳过。
 
 ## 批量读取 {#get-many}
 
@@ -160,7 +164,9 @@ POST archives/create
 - `fields` 的键是 EAI 标签（不分大小写，发送时换成 U8 对照表的写法），值是字符串、数字或布尔，`null` 表示不发送。各档案可写的标签见各档案页。
 - 未知标签 400「未知字段 x」；编码、建档人、变更人、日期、统计类标签（例如客户的应收余额、最后交易日）400「不能设置字段 x」。
 - 新增必须有 `name`；各档案另有必填项见各档案页（存货必须带 `template`）。编码已存在 409「档案编码已存在」。
-- U8 自己提交。U8 拒绝时 409 `u8_rejected`，`message` 是 U8 原文；原文含「不可为空」时后面加「（U8 档案设置为必输）」，要在 `fields` 里给出该字段。U8 说成功但回读对不上，或应答无法识别，504 `outcome_unknown`，先 `get` 核对再决定是否重试。EAI 对照文件读不到或格式不对 503 `u8_unavailable`。
+- 写入由 U8 自行提交。U8 拒绝时 409 `u8_rejected`，`message` 是 U8 原文；原文含「不可为空」时后面加「（U8 档案设置为必输）」，要在 `fields` 里给出该字段。
+- U8 返回成功但回读不一致，或应答无法解析时返回 504 `outcome_unknown`：先调用 `archives/get` 核对，再决定是否重试。
+- EAI 对照文件读不到或格式不对返回 503 `u8_unavailable`。
 - 写入可带幂等键和 `dry_run`，见 [幂等键](../../guide/writes.md#idempotency)、[预演](../../guide/writes.md#dry-run)：经 EAI 的写入预演停在调用 U8 之前（`validate`），受控 SQL 的写入在事务内跑完检查后回滚（`rollback`）。
 
 ## 修改 {#update}
@@ -257,10 +263,15 @@ POST archives/resolve
 | `candidates` | 命中那一档的前 `limit` 个，`none` 时为空数组。每个候选有 `code`、`name`、`match`，有值时另带 `abbr`、`spec`（存货规格 `cInvStd`）、`unit`（存货主计量单位 `cComUnitCode`）、`class_code`（分类）、`disabled` |
 | `more` | 命中那一档超过 `limit` 个 |
 
-- `items[].archive` 只收单段编码、支持 `list` 的档案类型；两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`）以及 `exchange_rate`、`fa_card`、`equipment` 不收，400。费用项目（`expense_item`）只按编码、名称匹配。
+- `items[].archive` 只收单段编码、支持 `list` 的档案类型。
+- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`）以及 `exchange_rate`、`fa_card`、`equipment` 返回 400。
+- 费用项目（`expense_item`）只按编码、名称匹配。
 - `q` 去掉前后空白后 1 到 100 个字符；`include_disabled` 为 `true` 时停用的记录参加匹配，候选标 `disabled: true`。
 - 权限同该档案的 `list`：功能权限按每一项的档案类型查，记录级数据权限照样过滤，越权的记录不会出现在候选里；任何一项的档案没有功能权限，整个请求 403 `no_permission`。
-- 停用的判断：客户、供应商 `dEndDate`、存货 `dEDate`、部门 `dDepEndDate`、仓库 `dWhEndDate`、收付款协议 `dEDate` 不晚于登录日期；会计科目 `bclose = 1`（科目另外只取末级 `bend = 1`）；项目 `bclose = 1`；操作员已停用。没有这类列的档案不排除。会计科目按登录日期的年份（会计年度）查，同 `archives/list`。
+- 停用的判断（没有这类列的档案不排除）：
+  - 客户、供应商 `dEndDate`，存货 `dEDate`，部门 `dDepEndDate`，仓库 `dWhEndDate`，收付款协议 `dEDate` 不晚于登录日期。
+  - 会计科目、项目 `bclose = 1`；操作员已停用。
+- 会计科目只取末级（`bend = 1`），按登录日期的年份（会计年度）查，同 `archives/list`。
 - 写单据时某个字段该查哪个档案，看 `meta` 的 `field_refs` 和 `gl_field_refs`（[请求约定](../../guide/conventions.md)）。
 
 ## 读取权限 {#read-permissions}
@@ -273,21 +284,26 @@ POST archives/resolve
 | `bank` | `AS013Q` 或 `AS013` | 无 |
 | `rd_style` | `AS016Q` 或 `AS016` | 收发类别 |
 | `trade_class` | `AS050Q` 或 `AS050` | 无 |
+| `district_class` | `AS001` | 无 |
+| `user_define` | `AS025Q` 或 `AS025` | 无 |
+| `reason` | 登录即可 | 无 |
+| `equipment` | `EQ0020201` | 无 |
 | `expense_item` | `AS024Q` 或 `AS024` | 无 |
-| `customer_inventory` | `AS1204Q` | 客户和存货（`get` 分别判断两段） |
+| `customer_inventory` | `AS1204Q` 或 `AS1204E` | 客户和存货（`get` 分别判断两段） |
 | `customer_invoice_company` | `AS011Q` 或 `AS011` | 客户（开票单位也按客户判断，两段都要有权限） |
 | `customer_bank` | `AS011Q` 或 `AS011` | 客户（编码第一段） |
 | `vendor_bank` | `AS005Q` 或 `AS005` | 供应商（编码第一段） |
 | `customer_contact` | `CS020202`、`AS011Q` 或 `AS011` | 客户（编码第一段） |
 | `vendor_contact` | `AS020302`、`AS005Q` 或 `AS005` | 供应商（编码第一段） |
 | `pay_agreement` | `AS60201` 或 `AS60202` | 无 |
-| `purchase_type`、`sale_type` | 无 | 采购类型、销售类型 |
-| `customer_address` | 无 | 客户 |
+| `purchase_type` | `AS007Q` 或 `AS007` | 采购类型 |
+| `sale_type` | `AS012` | 销售类型 |
+| `customer_address` | `AS011Q` 或 `AS011` | 客户 |
 | `currency`、`exchange_rate` | `AS028M` | 无 |
 | `fa_card` | `FA1501` 或 `FA1505` | 使用部门，见 [固定资产与设备](assets.md#fa-card) |
 | `operator`、`role`、`aa_bank` | 只有请求年度的账套主管（单独判定，不看 `admin` 授权行），否则 403 `no_permission` | 无 |
 
-地区分类、行业、银行档案、自定义项档案不受记录级控制。客户、供应商银行账户和开户银行（`bank`）的写入要填所属银行编码（`bank_code`，取自银行档案）；非账套主管读不到银行档案，需向账套主管要编码。
+客户、供应商银行账户和开户银行（`bank`）的写入要填所属银行编码（`bank_code`，取自银行档案）；非账套主管读不到银行档案，需向账套主管要编码。
 
 ## 写入策略、权限与只读账套 {#write-policy}
 
@@ -315,9 +331,8 @@ POST archives/resolve
 
 - 各档案、各操作互不连带；由受控 SQL 写入的、没有真实用例的不能开放，见[配置参考](../../configuration.md)「只读例外」。
 - `archives/update:customer` 经 EAI 修改客户时会清空银行账号等列，改客户字段优先开放 `archives/customer_fields`。
-- 新增错的地区分类用 `archives/delete:district_class` 删掉；新增错的客户用 `customer_fields` 写 `end_date` 停用。
+- 误新增的地区分类用 `archives/delete:district_class` 删除；误新增的客户用 `customer_fields` 写 `end_date` 停用。
 - 存货新增由桥检查「存货档案编辑」`AS009`。
-- 旧写法 `{"type":"archives","op":"create","archives":["district_class"]}` 照旧有效。
 
 <details markdown="1"><summary>U8 实现</summary>
 

@@ -1,4 +1,4 @@
-"""应收凭证重做（arap/voucher/redo）：按发票重拼一张销售发票生成的凭证，原号保存。校验规则与桥的 ArapVoucherRedoReq 一致。"""
+"""凭证重做（arap/voucher/redo）：按来源单据重拼应收应付生成的凭证，原号保存。校验规则与桥的 ArapVoucherRedoReq 一致。"""
 
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ from u8co_api.errors import FieldValueError
 
 _OUT = ConfigDict(extra="allow")
 
-REDO_SUMMARY = "重做应收凭证"
+REDO_SUMMARY = "重做应收应付凭证"
 REDO_HELP = (
-    "按发票重新生成销售发票的凭证并原号保存：凭证号、外部业务号不变，只改给的摘要、发票行收入科目和发票行摘要，没给的沿用凭证现在的，"
-    "数量取发票；rebuild: true 按当前制单规则整张重拼（不沿用原科目、摘要、辅助项和附单据数，允许合并原逐行拆分的往来行，"
+    "按来源单据重新生成凭证并原号保存，支持 8 类应收应付单据（现金、银行结算的收付款单和退款单除外）。凭证号、制单日期、外部业务号不变；只改请求给出的摘要、收入或对方科目和按行摘要，"
+    "其余沿用原凭证，数量取自单据。rebuild: true 按当前制单规则整张重拼（不沿用原科目、摘要、辅助项和附单据数，允许合并原逐行拆分的往来行，"
     "正式提交须带 expect.rows_hash 与 expect.after_hash）。"
-    "U8 里手工改过的会被覆盖（hand_edited）；先 dry_run 看前后对比，提交时用 expect.rows_hash 防止期间被改。"
+    "在 U8 客户端手工修改过的内容会被覆盖（见 hand_edited）。建议先 dry_run 核对前后分录，提交时带 expect.rows_hash，避免覆盖预览后的改动。"
     "收到 504 outcome_unknown 时先核对凭证，再用 repair: true 补完。"
 )
 
@@ -46,7 +46,7 @@ class CoArapVoucherRedoIn(CoAuth):
     flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     type: VoucherDocType = Field(..., description="凭证来源单据类型（须与 flag 同侧）")
     pz_id: str = Field(..., pattern=r"^(AR|AP)[0-9]{1,20}$", description="凭证的外部业务号（往来明细 cPZid = 凭证 coutno_id）")
-    digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时每张发票沿用凭证现在的摘要")
+    digest: str | None = Field(None, max_length=120, description="整张凭证的新摘要；省略时各单据沿用现在的摘要")
     income_accounts: IncomeAccounts = None
     opposite_accounts: OppositeAccounts = None
     line_digests: LineDigests = None
@@ -59,7 +59,7 @@ class CoArapVoucherRedoIn(CoAuth):
     rebuild: StrictBool | None = Field(
         None,
         description="true：按当前制单规则整张重拼（跳过沿用原凭证收入科目、摘要和附单据数，部门/业务员等辅助项同样按当前规则重置），"
-        "往来分录改为按来源发票校验合计（允许合并原逐行拆分的往来行）；正式提交必须带 expect.rows_hash 和 expect.after_hash"
+        "往来分录改为按来源单据校验合计（允许合并原逐行拆分的往来行）；正式提交必须带 expect.rows_hash 和 expect.after_hash"
         "（先 dry_run 预览），不能与 repair 同给",
     )
     dry_run: DryRunFlag = False
@@ -121,13 +121,14 @@ class ArapVoucherRedoRowOut(BaseModel):
     credit: float = Field(description="贷方金额")
     qty: float = Field(description="数量（没有数量核算的科目为 0）")
     customer: str | None = Field(None, description="客户")
+    supplier: str | None = Field(None, description="供应商")
     item: str | None = Field(None, description="项目")
     bill_code: str | None = Field(None, description="来源单据号（凭证行 coutid）")
 
 
 class ArapVoucherRedoLineOut(BaseModel):
     model_config = _OUT
-    id: int = Field(description="发票表体行 AutoID（income_accounts 的键）")
+    id: int = Field(description="表体行主键（income_accounts、line_digests 的键）")
     inv_code: str = Field(description="存货编码")
     inv_name: str | None = Field(None, description="存货名称")
     amount: float = Field(description="本币无税金额")
@@ -136,15 +137,16 @@ class ArapVoucherRedoLineOut(BaseModel):
 class ArapVoucherRedoBillOut(BaseModel):
     model_config = _OUT
     type: str = Field(description="单据类型 sale_invoice")
-    id: int = Field(description="发票主键")
-    code: str | None = Field(None, description="发票号")
-    vouch_type: str | None = Field(None, description="U8 单据类型代码（26 / 27）")
-    lines: list[ArapVoucherRedoLineOut] = Field(default_factory=list, description="有收入分录的发票行")
+    id: int = Field(description="单据主键")
+    code: str | None = Field(None, description="单据号")
+    vouch_type: str | None = Field(None, description="U8 单据类型代码，如 26、R0、48")
+    digest: str | None = Field(None, description="该单据现在（重做前）的整张摘要；无法确定时为 null")
+    lines: list[ArapVoucherRedoLineOut] = Field(default_factory=list, description="有收入或对方分录的表体行")
 
 
 class ArapVoucherRedoPoolOut(BaseModel):
     model_config = _OUT
-    lines: list[int] = Field(description="这几行发票行（金额、数量相同）")
+    lines: list[int] = Field(description="金额、数量相同的表体行")
     accounts: list[str] = Field(description="这几行合起来所在的收入科目（每行一个，按科目排序），分不出哪行是哪个科目")
 
 
@@ -156,13 +158,13 @@ class CoArapVoucherRedoOut(BaseModel):
     type: str = Field(description="sale_invoice")
     pz_id: str = Field(description="外部业务号（不变）")
     voucher: ArapVoucherRedoKeyOut
-    bills: list[ArapVoucherRedoBillOut] | None = Field(None, description="凭证引用的发票和各自的收入行（按往来分录的顺序）")
+    bills: list[ArapVoucherRedoBillOut] | None = Field(None, description="凭证的来源单据及其表体行（按往来分录的顺序）")
     current_accounts: dict[str, str] | None = Field(
-        None, description="认得出的发票行现在的收入科目 {发票行 id: 科目}（全部发票，不含 pooled_accounts 的行）；没给的行重做时沿用它"
+        None, description="可确定的表体行现用科目 {行主键: 科目}（全部单据，不含 pooled_accounts 的行）；重做时未指定的行沿用"
     )
     pooled_accounts: list[ArapVoucherRedoPoolOut] | None = Field(
         None,
-        description="金额、数量相同、落在几个科目上的发票行（不在 current_accounts 里）；都不给时重做按表体顺序配对沿用（凭证不变），"
+        description="金额、数量相同、分在几个科目上、无法逐行确定的表体行（不在 current_accounts 里）；都不指定时沿用原分录，"
         "给了其中一行时其余各行按 U8 科目设置取（列进 reset_lines）",
     )
     before: list[ArapVoucherRedoRowOut] = Field(description="重做前的凭证分录")
@@ -170,11 +172,11 @@ class CoArapVoucherRedoOut(BaseModel):
     hand_edited: bool = Field(description="凭证有 U8 客户端修改的痕迹（来源单据号为空或「单号 分录号」、来源列不是本凭证的）；重做会覆盖")
     rows_hash: str = Field(description="重做前分录的摘要，提交时放进 expect.rows_hash")
     after_hash: str | None = Field(None, description="重做后分录的摘要（预演按拼出的分录算，正式重做按回读，repair 同 rows_hash）")
-    reset_lines: list[int] | None = Field(None, description="没给、也认不出现在科目的发票行，按 U8 科目设置取")
+    reset_lines: list[int] | None = Field(None, description="未指定且无法确定现用科目的行，按 U8 科目设置取")
     reset_digest_lines: list[int] | None = Field(
-        None, description="没给 line_digests、现在的按行摘要又认不出的发票行，摘要退回整张摘要（凭证本来就没有按行摘要时为空）"
+        None, description="未指定 line_digests 且无法确定现有按行摘要的行，改用整张摘要（凭证没有按行摘要时为空）"
     )
     repaired: bool | None = Field(None, description="本次先补完了上次中断的重做（已提交）")
     needs_repair: bool | None = Field(None, description="预演时发现上次重做中断，正式提交时会先补完")
     rebuild: bool | None = Field(None, description="请求带 rebuild: true 时返回 true")
-    income_lines: list[ArapVoucherIncomeOut] | None = Field(None, description="每行发票表体的收入分录（默认科目、实际科目、分录号）")
+    income_lines: list[ArapVoucherIncomeOut] | None = Field(None, description="各表体行的收入或对方分录（默认科目、实际科目、分录号）")

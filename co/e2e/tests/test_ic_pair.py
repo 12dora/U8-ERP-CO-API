@@ -373,7 +373,7 @@ class LaneTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(ic_pair_lane, "make_remote") as remote, \
                 mock.patch.object(ic_pair.signal, "signal"):
-            code = ic_pair.main(["--seller", self.config("802"), "--buyer", self.config("803")])
+            code = ic_pair.main(["--seller", self.config("802"), "--buyer", self.config("803"), "--allow-daytime"])
         self.assertEqual(code, 1)
         self.assertIn("卖方 802：没有打开的会话", out.getvalue())
         self.assertIn("买方 803：没有打开的会话", out.getvalue())

@@ -103,6 +103,24 @@ def stock_sql(wh: str, inv: str) -> str:
 SO_LINE_COLS = 6
 
 
+def stale_names_sql(kind: str, doc: str) -> str:
+    """单据行里名称没跟存货走的行数：返回「行数」或「行数：存的名称/项目编码/项目名称」（取一行）。存货名称应是档案上的；项目大类取存货档案的（fitem.ctable = inventory），项目编码、名称也应是行上存货的。"""
+    table, key = {"sale_order": ("SO_SODetails", "ID"), "dispatch": ("DispatchLists", "DLID")}[kind]
+    frm = (
+        f"FROM dbo.{table} AS d JOIN dbo.Inventory AS i ON i.cInvCode = d.cInvCode"
+        " LEFT JOIN dbo.fitem AS f ON f.citem_class = d.cItem_class AND f.ctable = N'inventory'"
+        f" WHERE d.{key} = {safe_id(doc)} AND (ISNULL(d.cInvName, N'') <> i.cInvName OR (f.citem_class IS NOT NULL"
+        " AND (ISNULL(d.cItemCode, N'') <> d.cInvCode OR ISNULL(d.cItemName, N'') <> i.cInvName)))"
+    )
+    shown = "ISNULL(MIN(ISNULL(d.cInvName, N'') + N'/' + ISNULL(d.cItemCode, N'') + N'/' + ISNULL(d.cItemName, N'')), N'')"
+    return _one(f"CONVERT(varchar(10), COUNT(*)) + CASE WHEN COUNT(*) = 0 THEN N'' ELSE N'：' + {shown} END", frm)
+
+
+def project_lines_sql(so: str) -> str:
+    """订单带项目的行数。"""
+    return _one("CONVERT(varchar(10), COUNT(*))", f"FROM dbo.SO_SODetails WHERE ID = {safe_id(so)} AND ISNULL(cItemCode, N'') <> N''")
+
+
 def so_lines_sql(so: str) -> str:
     """订单每一行：iSOsID|存货|数量|含税单价|累计发货 iFHQuantity|累计出库 foutquantity（按 iSOsID）。"""
     expr = (

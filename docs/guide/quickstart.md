@@ -79,7 +79,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d
 
 ## 5. 预演新增
 
-加 `dry_run: true`：桥照常登录、检查、加锁，走到写库为止，不写入，回滚后返回「如果真做会是什么结果」。需要令牌带写权限。`create.json`：
+加 `dry_run: true`：桥照常登录、检查、加锁，走到写库为止，不写入，回滚后返回「正式写入会是什么结果」。需要令牌带写权限。`create.json`：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "dry_run": true,

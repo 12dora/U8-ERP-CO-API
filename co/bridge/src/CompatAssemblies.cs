@@ -10,7 +10,7 @@ namespace U8Co
     {
         public string File;
         public string[] Dirs;
-        // 本机 DLL：本进程已经加载的用加载的那个文件；否则同 LicenseUfpa 的加载顺序：先按 LoadLibraryEx 的标准搜索顺序
+        // 本机 DLL 同 LicenseUfpa 的加载顺序：先按 LoadLibraryEx 的标准搜索顺序
         // （程序目录、系统目录、Windows 目录、当前目录、PATH），再按 Dirs。
         public bool Native;
     }

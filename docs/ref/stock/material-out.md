@@ -6,7 +6,7 @@ types: material_out
 
 材料出库单记录生产领料出库，登录子系统为库存（`ST`）。参照生产订单生成时按子件领料；也可参照已审核的[领料申请单](material-app.md)生成，见[参照生单（来源：领料申请单）](#generate-app)；库存选项「领料必有订单」关闭的账套还可以无来源新增。
 
-参照生产订单生成的单据只能缩减数量；无来源（来源为库存）的材料出库单在「领料必有订单」关闭时可自由修改，规则见[修改](#update)。已指定货位的单据可[取消货位](position-adjust.md#position-clear)。通用规则见[单据通用规则](../../guide/vouchers.md)。
+可改的内容按来源区分，见[修改](#update)。已指定货位的单据可[取消货位](position-adjust.md#position-clear)。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -93,9 +93,17 @@ type: material_out
 
 修改未审核的材料出库单。规则按来源区分：
 
-- **来源为库存（无来源）**：库存选项「领料必有订单」（`ST.ballowAddnewVouch`）关闭时可自由修改，支持改表头（`cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`、`cmemo`、`cdefine1`–`cdefine16`）、增减数量、新增行（`op: "add"`）、删行与原位换存货（组件实测；无货位记录的行，按统一校验检查存在、未停用、非劳务、非序列号、非保质期及批次规则，并清空旧批次、日期与辅计量）；选项打开时 `409 state_mismatch`。表体没有生产订单子件关联，不回写子件已领量。
-- **来源为生产订单**：只能缩减——不能新增行，数量只能减少（`400` 修改只能减少数量），至少留一行；可改表头 `cmemo`、`cdefine1`–`cdefine16` 与表体 `iquantity`、`cbmemo`、`cdefine22`–`cdefine37`；保存后核对子件已领量按数量差变化。
+- **来源为库存（无来源）**：见下。
+- **来源为生产订单**：只能缩减。不能新增行，数量只能减少（`400` 修改只能减少数量），至少留一行。可改表头 `cmemo`、`cdefine1`–`cdefine16` 与表体 `iquantity`、`cbmemo`、`cdefine22`–`cdefine37`。
 - **来源为领料申请单**：不能修改（`409 state_mismatch`「只能修改来源为生产订单的单据」），要改请删除后重新生成。
+
+来源为库存的单据：
+
+- 库存选项「领料必有订单」（`ST.ballowAddnewVouch`）打开时返回 `409 state_mismatch`。
+- 可改表头 `cwhcode`、`crdcode`、`cdepcode`、`cpersoncode`、`ddate`、`cmemo`、`cdefine1`–`cdefine16`。
+- 可增减数量、新增行（`op: "add"`）、删行。
+- 无货位记录的行可原位换存货：按存在、未停用、非劳务、非序列号、非保质期及批次规则校验，并清空旧批次、日期与辅计量。
+- 没有生产订单子件关联，不回写子件已领量。
 
 ```op
 POST vouchers/update
@@ -136,8 +144,10 @@ type: material_out
 {"ok": true, "type": "material_out", "id": 1000123, "deleted": true}
 ```
 
-- 只删来源为生产订单、产品检验单或产品不良品处理单、且对应订单行仍为审核状态的单据；来源为库存的无来源单据、参照领料申请单生成的单据也可删。
-- U8 回退已领量；参照领料申请单的另回退申请单行的累计出库数量。有货位记录时，接口先让 U8 清除该单据的货位记录再删除；只清货位见[取消货位](position-adjust.md#position-clear)。有序列号的单据先让 U8 删除它的序列号（退回在库）。
+- 只删来源为生产订单（对应订单行须仍为审核状态）、领料申请单或库存的单据。
+- U8 回退已领量；参照领料申请单的另回退申请单行的累计出库数量。
+- 有货位记录时，接口先让 U8 清除该单据的货位记录再删除；只清货位见[取消货位](position-adjust.md#position-clear)。
+- 有序列号的单据，接口先让 U8 删除它的序列号（退回在库）。
 - 通用规则见[删除](../../guide/vouchers.md#delete)。
 
 ## 审核与弃审 {#verify}
@@ -223,7 +233,9 @@ type: material_out
 | 项 | 规则 |
 | --- | --- |
 | 来源 | 领料申请单（`id` 是申请单 `ID`），须已审核（`409` 领料申请单未审核）、未关闭（`409` 领料申请单已关闭）；已启用审批流 `409 workflow_enabled` |
-| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是申请单行 `autoid`（取自领料申请单的[读取](material-app.md#load)响应），行已关闭 `409` 领料申请单行已关闭；行来自生产订单子件时订单行须仍为审核状态（`409` 生产订单已关闭 / 未审核）；收 `source_line_id`、`quantity`、`cbatch`、`cbmemo`、`cposition`，不给 `cbatch` 取申请单行的批号；自由项、辅计量单位随申请单行 |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是申请单行 `autoid`（见领料申请单[读取](material-app.md#load)） |
+| 行字段 | 收 `source_line_id`、`quantity`、`cbatch`、`cbmemo`、`cposition`；`cbatch` 缺省取申请单行批号；自由项、辅计量单位随申请单行 |
+| 行状态 | 行已关闭 `409` 领料申请单行已关闭；行来自生产订单子件时订单行须仍为审核状态（`409` 生产订单已关闭 / 未审核） |
 | 可生单数量 | 申请数量减累计出库数量，超过 `409` 超过可生单数量；库存选项「允许超领料申请出库」打开时不限 |
 | 表头 | `cwhcode`、`crdcode` 必填（规则同参照生产订单）；`cdepcode` 缺省取申请单部门 |
 
@@ -233,10 +245,13 @@ type: material_out
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 无来源新增走 `USERPCO.Insert("11")`：`csource=库存`、业务类型「领料」、`vt_id` 65，表体不写 `iMPoIds`。
+- 无来源新增走 `USERPCO.Insert("11")`：`csource=库存`、业务类型「领料」、`vt_id` 取卡片 0412 的缺省模板（未设置时 65），表体不写 `iMPoIds`。
 - 接口只写表体 `cPosition`，货位台账 `InvPosition` 由 U8 保存时写；删除时先清货位再删。
 - 修改回写核对：子件 `IssQty`（保存前先锁来源行读累计数，保存后按每行数量差核对）。金额按库存单据算法：单价 × 数量。
-- 参照领料申请单走 `USERPCO.Insert("11")`：表头 `csource=领料申请单`、`cbuscode` 为申请单号（所有行来自同一生产订单行时另写 `cmpocode`、`iproorderid`、`cpspcode`、`imquantity`）；表体 `imaids` 是申请单行 `AutoID`，`corufts` 是申请单表头 `ufts`（不写时 U8 报「记录已经被其他人员删除或更新」）；`applydid` / `applycode` 属于补料申请，不写。申请单行带子件时另写 `impoids` 等订单关联。U8 回写 `MaterialAppVouchs.fOutQuantity`（子件行另回写 `mom_moallocate.IssQty`），删除时退回；桥在事务里加锁重读申请单行（`updlock, holdlock`）并核对回写、新行的 `iMaIDs`，删除时核对 `fOutQuantity` 退回。材料出库单删除另持 `new:material_out` 锁，与生单串行。
+- 参照领料申请单走 `USERPCO.Insert("11")`：表头 `csource=领料申请单`、`cbuscode` 为申请单号；所有行来自同一生产订单行时另写 `cmpocode`、`iproorderid`、`cpspcode`、`imquantity`。
+- 表体 `imaids` 是申请单行 `AutoID`，`corufts` 是申请单表头 `ufts`；`applydid` / `applycode` 属于补料申请，不写。申请单行带子件时另写 `impoids` 等订单关联。
+- U8 回写 `MaterialAppVouchs.fOutQuantity`（子件行另回写 `mom_moallocate.IssQty`），删除时退回；接口核对回写与新行的 `iMaIDs`。
+- 材料出库单删除另持 `new:material_out` 锁，与生单串行。
 
 **序列号**
 

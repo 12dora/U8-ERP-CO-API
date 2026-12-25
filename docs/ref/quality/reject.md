@@ -236,10 +236,16 @@ type: qm_incoming_reject, qm_product_reject
 - 生单走 U8 质量管理组件 `clsArrRejectCO`（来料）/ `clsProRejectCO`（产品）的 `AddVoucher`，登录子系统 `QM`；单据模板 VT 355 / 356。
 - 合并检验的检验单不能参照生单：U8 无界面调用不按合并明细登记不良品处理标记。
 - 保存后在新连接上按检验单查找新单，核对单号、制单人、表体行数和检验单 `BREJFLAG=1`（U8 保存后置 1）。
-- 表体字段：每行 `editprop="A"`、`FQUANTITY`、`IDISPOSEFLOW`（处理流程）、`CSCRAPDISCODE` + `CSCRAPDISNAME`（`QMSCRAPDISPOSE`）、`CREASONCODE` + `CREASONNAME`（`Reason`，质量管理类 `iReasontype=1`；U8 核对的是名称）、`CINVCODE`；处理流程 2（降级）另写 `CDIMINVCODE`、`FDIMQUANTITY`。U8 参照生单不带部门和计量列，桥按 U8 客户端的结果补：`CDEPCODE` = 检验单所属报检单的部门（读不到用检验单 `CINSPECTDEPCODE`）；检验单有辅计量时 `FNUM` = 数量 / 检验单 `FCHANGRATE`（按件数小数位 `iNumDecDgt`）；降级行 `CDIMUNITID` 取处理后存货的库存单位（`cSTComUnitCode`，没有时主计量单位），`FDIMCHANGRATE` 取 `ComputationUnit.iChangRate`，`FDIMNUM` = 处理后数量 / 换算率，处理后存货无换算（`iGroupType=0`）时不写这三列；有辅计量而不送时 U8 报「降级后存货必须输入降级后件数!」等。多行处置时其余行由 U8 留下的那一行复制，去掉 `AUTOID`、`IROWNO`、`CBSYSBARCODE`、`UFTS`。
-- 修改经 U8 质量管理组件的 `GetTheVoucher` + `UpdateVoucher`，由 U8 自行提交；`dry_run` 只做校验（模式 `validate`，`detail.input` 带要写的表头字段、合并后的处理数量和交给 U8 的表体）。调用后在新连接上回读：`ufts` 已变、请求的表头字段都读到、仍未审核、`BREJFLAG` 仍为 1（合并检验的处理单看所属合并明细，否则看检验单）、表体与改完的处理行一致（按不良原因 + 处理方式对行）、删除的行已不在、没有出现下游单据，才算成功。`ufts` 未变 `409 u8_rejected`（U8 原文）或 `504`；`ufts` 已变但有不符，或 U8 报错，`504 outcome_unknown`（已修改，先回读核对，不要重投）。
+- 生单表体字段：处理流程、处理方式（`QMSCRAPDISPOSE`）、不良原因（`Reason`，质量管理类 `iReasontype=1`，U8 按名称核对）、存货；处理流程 2（降级）另写处理后存货与数量。
+- U8 参照生单不带部门和计量列，桥按 U8 客户端的结果补齐：
+  - `CDEPCODE` 取检验单所属报检单的部门（读不到用检验单 `CINSPECTDEPCODE`）。
+  - 检验单有辅计量时 `FNUM` = 数量 / 检验单 `FCHANGRATE`（按件数小数位 `iNumDecDgt`）。
+  - 降级行 `CDIMUNITID` 取处理后存货的库存单位（没有时主计量单位），`FDIMNUM` = 处理后数量 / 换算率；处理后存货无换算（`iGroupType=0`）时不写辅计量三列。
+- 修改经 U8 质量管理组件的 `GetTheVoucher` + `UpdateVoucher`，由 U8 自行提交；`dry_run` 只做校验（模式 `validate`，`detail.input` 带要写的表头字段、合并后的处理数量和交给 U8 的表体）。
+- 修改结果确认：回读到 `ufts` 已变且表头字段、表体、检验单标记与请求一致才算成功。`ufts` 未变：U8 报错时 `409 u8_rejected`（原文），否则 `504`；`ufts` 已变但有不符或 U8 报错 `504 outcome_unknown`（已修改，先回读核对，不要重投）。
 - 审核、弃审用 U8 质量管理组件的 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），由 U8 自己提交（不在桥的事务里）。调用后在新连接上回读审核人（`CVERIFIER`）。
-- 删除：`GetTheVoucher` 载入后 `DelVoucher`；桥在新连接上核对表头、表体已不在且 `BREJFLAG` 已回 0。下游判断的表和列：出入库单 `rdrecords01/08/09/10/11/32/34.iRejectIds`、报废单 `ScrapVouchs.iRejectIds`、到货单 `PU_ArrivalVouchs.irejectautoid`、报检单行 `QMINSPECTVOUCHERS.REJECTAUTOID`、报检单 `QMINSPECTVOUCHER.REJECTID`、领料申请单行 `MaterialAppVouchs.crejectcode`。
+- 删除：`GetTheVoucher` 载入后 `DelVoucher`；桥在新连接上核对表头、表体已不在且 `BREJFLAG` 已回 0。
+- 下游判断的表和列：出入库单 `rdrecords01/08/09/10/11/32/34.iRejectIds`、报废单 `ScrapVouchs.iRejectIds`、到货单 `PU_ArrivalVouchs.irejectautoid`、报检单行 `QMINSPECTVOUCHERS.REJECTAUTOID`、报检单 `QMINSPECTVOUCHER.REJECTID`、领料申请单行 `MaterialAppVouchs.crejectcode`。
 - 参照生单、修改的预演在 U8 参照带入、必输项核对之后、取号之前停止。
 - 列名对照：检验单状态判断用 `cbcloser`（到货行）、`CloseUser`（生产订单行）、`CHECKID`（处理单指向检验单）、`BREJFLAG`（检验单已生成处理单标记）、`BMERGECHECKFLAG`（合并检验）；待处理不良品数量是表头 `FSUMQUANTITY`；扩展自定义项列在 `QMREJECTVOUCHER_extradefine`。
 

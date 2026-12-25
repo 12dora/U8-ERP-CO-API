@@ -5,8 +5,9 @@ using System.Text;
 namespace U8Co
 {
     // --selftest 的凭证重做（arap/voucher/redo）：请求校验与锁键（含 repair）、路由登记（写入分类、预演模式、策略词表、权限、只读例外）、
-    // 预演不调用导入、补回时的分录归属（单张也核对金额）与往来明细对应、补回 / 中断识别的语句、不变量（往来分录变了、发票合计不符）、
-    // 「改过」的判断与行摘要。沿用现在的科目 / 摘要、中断状态的识别、往来分录核对、导入前能否补回见 ArapVoucherRedoKeepSelfTest。
+    // 预演不调用导入、补回时的分录归属（单张也核对金额）、补回 / 中断识别的语句、不变量（往来分录变了、发票合计不符）、
+    // 「改过」的判断与行摘要。沿用现在的科目 / 摘要、中断状态的识别、往来分录核对、导入前能否补回见 ArapVoucherRedoKeepSelfTest，
+    // 往来明细对应见 ArapVoucherRedoSplitSelfTest、ArapVoucherRedoPairSelfTest。
     // 不连库、不建 COM。
     internal static class ArapVoucherRedoSelfTest
     {
@@ -21,11 +22,12 @@ namespace U8Co
             CheckWiring();
             CheckDryRun();
             CheckPartition();
-            CheckEntries();
             CheckSql();
             CheckInvariant();
             CheckRebuild();
             CheckEdited();
+            ArapVoucherRedoSplitSelfTest.Run();
+            ArapVoucherRedoPairSelfTest.Run();
         }
 
         static void CheckParse()
@@ -156,21 +158,6 @@ namespace U8Co
                 && ArapVoucherRedoNorm.Partition(Rows(new decimal[] { 113, 226, -114, -199, -26 }), two) == null);
         }
 
-        // 往来明细 → 本发票往来行的分录号：一行往来时全部指向它。
-        static void CheckEntries()
-        {
-            VoucherPlan shell = new VoucherPlan();
-            shell.Docs.Add(Doc(1, "SV001", new string[] { "11", "12" }, 113m));
-            shell.Docs.Add(Doc(2, "SV002", new string[] { "21" }, 226m));
-            shell.Bills = new List<int> { 0, 1, 0, 0, 1, 1 };
-            shell.Controlled.Add(1);
-            shell.Controlled.Add(2);
-            ArapVoucherRedoNorm.Entries(shell);
-            Expect("rd entries", shell.Entries.Count == 3 && shell.Entries["11"] == 1 && shell.Entries["12"] == 1 && shell.Entries["21"] == 2);
-            List<decimal> totals = ArapVoucherRedoNorm.Totals(shell.Docs);
-            Expect("rd totals", totals.Count == 2 && totals[0] == 113m && totals[1] == 226m);
-        }
-
         // 补回与中断识别的语句：来源列按制单写、受控系统按 Role；中断状态按往来明细的凭证键找、来源列被导入器改掉。
         static void CheckSql()
         {
@@ -275,7 +262,7 @@ namespace U8Co
             work.Ask = rebuildAsk;
             work.After[0].Customer = "C900002";
             string badAfter = ArapVoucherRedoCheck.Check(work, sums);
-            Expect("rd rebuild bad after cus", badAfter != null && badAfter.StartsWith("往来分录不符（发票", StringComparison.Ordinal));
+            Expect("rd rebuild bad after cus", badAfter != null && badAfter.StartsWith("往来分录不符（单据", StringComparison.Ordinal));
             work = UnmergedWork();
             work.Ask = rebuildAsk;
             work.Before[0].Debit = 60m;

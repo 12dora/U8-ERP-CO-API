@@ -1,6 +1,8 @@
 # 快速开始
 
-本文从零完成一套部署：在 U8 应用服务器上安装桥，在 Linux 主机上启动 API 服务，用客户端核对连通，然后在测试账套上走完一次「预演 → 正式新增 → 读回」。最后一节说明如何把一个新账套准备到可用状态，账套体检（`reports/account_readiness`）的每个检查项都链接到那里。
+本文从零完成一套部署：在 U8 应用服务器上安装桥，在 Linux 主机上启动 API 服务，用客户端核对连通，然后在测试账套上走完一次「预演 → 正式新增 → 读回」。
+
+最后一节说明如何把一个新账套准备到可用状态，账套体检（`reports/account_readiness`）的每个检查项都链接到那里。
 
 示例中的地址、账套和档案都是占位：U8 应用服务器 `198.51.100.10`，桥 `192.0.2.10:18089`，API 服务主机 `192.0.2.20`，测试账套 `801`（年度 2026），操作员 `op001`。换成你自己的值。**不要在正式账套上执行本文的写入步骤。**
 
@@ -37,8 +39,10 @@
 .\out\u8co-bridge.exe --check-signatures
 ```
 
-- `build.ps1` 打印实际执行的 `csc.exe` 命令：平台 x86，源文件 UTF-8（`/codepage:65001`），有编译错误即失败，警告不算错误。成功后把同目录的 `u8co-bridge.exe.config` 复制到 `out\`。缺少这份配置的程序不要用于 U8 调用。
-- `--selftest` 核对协议测试向量并运行桥内部各模块的自检，退出码 0 为通过、1 为失败；不连 U8，不读密钥（[测试](testing.md)「桥的自检」）。U8 不在 `C:\U8SOFT` 时加 `--u8-home <U8 安装目录>`，自检会顺带核对该目录下的 EAI 字段对照表；没有 U8 的机器上这几项跳过。
+- `build.ps1` 打印实际执行的 `csc.exe` 命令：平台 x86，源文件 UTF-8（`/codepage:65001`），有编译错误即失败，警告不算错误。成功后把同目录的 `u8co-bridge.exe.config` 复制到 `out\`。
+  缺少这份配置的程序不要用于 U8 调用。
+- `--selftest` 核对协议测试向量并运行桥内部各模块的自检，退出码 0 为通过、1 为失败；不连 U8，不读密钥（[测试](testing.md)「桥的自检」）。
+  U8 不在 `C:\U8SOFT` 时加 `--u8-home <U8 安装目录>`，自检会顺带核对该目录下的 EAI 字段对照表；没有 U8 的机器上这几项跳过。
 - `--check-signatures` 核对本机 U8 组件的注册和方法签名（见 2.5），不需要配置文件。安装前先跑一次，确认 U8 组件已注册且与桥的调用方式一致。
 
 ### 2.2 安装
@@ -52,8 +56,17 @@
 
 参数见 [配置参考](configuration.md)「安装脚本参数」。脚本可重复执行，依次完成：
 
-1. 核对 `<root>` 的每一级上级目录（从盘符根到直接上级）：不能是重解析点，所有者必须是 SYSTEM、Administrators 或 TrustedInstaller；除这三者和 CREATOR OWNER 外，任何账户都不能删除、改名（删除子项）、改权限或改所有者；允许其他账户在上级中新建（盘符根和 `%ProgramData%` 缺省即如此）。不满足时脚本停止，服务启动和 `--check-config` 同样拒绝。然后创建 `<root>` 并立即收紧 ACL：去掉继承，只给 SYSTEM 和 Administrators 完全控制，所有者设为 Administrators。本次新建的上级目录（例如首次安装时的 `%ProgramData%\U8Co`）同样处理；它们的所有者只能是上述三者或当前管理员账号，否则视为被他人抢先创建，脚本停止。完成后再核对一遍上级目录和 `<root>` 中已有对象的所有者。
-2. 同名服务已存在时，其可执行文件必须正是 `<root>\bin\u8co-bridge.exe`，否则脚本停止，不停、不改、不删其他服务。服务在运行时先停止，再把 `out\u8co-bridge.exe` 和 `out\u8co-bridge.exe.config` 复制到 `<root>\bin\`。
+1. 核对 `<root>` 的每一级上级目录（从盘符根到直接上级），不满足时脚本停止，服务启动和 `--check-config` 同样拒绝：
+   - 不能是重解析点；所有者必须是 SYSTEM、Administrators 或 TrustedInstaller。
+   - 除这三者和 CREATOR OWNER 外，任何账户都不能删除、改名（删除子项）、改权限或改所有者。
+   - 允许其他账户在上级中新建（盘符根和 `%ProgramData%` 缺省即如此）。
+
+   然后创建 `<root>` 并收紧 ACL：去掉继承，只给 SYSTEM 和 Administrators 完全控制，所有者设为 Administrators。
+   - 本次新建的上级目录（如首次安装时的 `%ProgramData%\U8Co`）同样处理。
+   - 新建上级目录的所有者只能是上述三者或当前管理员账号，否则视为被他人抢先创建，脚本停止。
+   - 完成后再核对一遍上级目录和 `<root>` 中已有对象的所有者。
+2. 同名服务已存在时，其可执行文件必须正是 `<root>\bin\u8co-bridge.exe`，否则脚本停止，不停、不改、不删其他服务。
+   服务在运行时先停止，再把 `out\u8co-bridge.exe` 和 `out\u8co-bridge.exe.config` 复制到 `<root>\bin\`。
 3. 没有 `config.json` 时按参数写入；已有文件不覆盖。
 4. 没有 `secret.hex` 时生成 32 字节随机密钥；已有文件不改内容。
 5. 执行 `u8co-bridge.exe --check-config`，失败则不启动服务。
@@ -62,13 +75,18 @@
 8. 登记服务（LocalSystem，自动启动），失败后 60 秒重启、一天重置计数；然后启动并做健康检查。
 9. 执行 `u8co-bridge.exe --check-signatures`，打印摘要和不通过的功能。不通过不算安装失败。
 
-使用自定义 `-Root`（例如 `D:\Apps\U8Co\u8co`）时，事先建好上级目录并收紧权限。在系统盘以外新建的目录通常从盘符根继承了 Authenticated Users 的「修改」权限，会被第 1 步拒绝：去掉继承，只保留 SYSTEM、Administrators 完全控制和 Users 读取。
+使用自定义 `-Root`（例如 `D:\Apps\U8Co\u8co`）时，事先建好上级目录并收紧权限。
+在系统盘以外新建的目录通常从盘符根继承了 Authenticated Users 的「修改」权限，会被第 1 步拒绝：去掉继承，只保留 SYSTEM、Administrators 完全控制和 Users 读取。
 
 防火墙：同名规则的分组不是 `U8Co` 时脚本停止，不修改它；无分组的同名规则只在同名服务确认是本桥时删除重建；同名服务不存在（例如被手工删除）时脚本停止，此时文件和配置已写好，确认该规则无用后执行 `Remove-NetFirewallRule -Name <服务名>` 再重跑。
 
 日志写在脚本目录的 `results\u8co-install-*.log`，屏幕上先打印回滚步骤。脚本不打印密钥。账套白名单为空时给出警告：服务能启动，但所有账套都被拒绝。
 
-脚本拒绝写入 `u8Home` 之下的路径；U8 装在非系统盘时，整块盘都拒绝写入。已有 `config.json` 时先读取它（读取前同样核对上级目录和 `<root>` 中对象的所有者），按其中的 `u8Home` 保护，不必再给 `-U8Home`；给出的值与之不一致时脚本停止。配置样例见 `co/bridge/config.example.json`。
+脚本拒绝写入 `u8Home` 之下的路径；U8 装在非系统盘时，整块盘都拒绝写入。
+
+已有 `config.json` 时先读取它（读取前同样核对上级目录和 `<root>` 中对象的所有者），按其中的 `u8Home` 保护，不必再给 `-U8Home`；给出的值与之不一致时脚本停止。
+
+配置样例见 `co/bridge/config.example.json`。
 
 ### 2.3 分发密钥
 
@@ -93,7 +111,9 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 & "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --console
 ```
 
-前台运行同样需要 urlacl、配置和密钥，并须先停止服务（同一端口只能有一个进程监听）。前台运行使用当前管理员身份，服务使用 LocalSystem。首次安装后两种方式各做一次 `login-check`：只有服务方式失败时，多半是 LocalSystem 无法创建某个 U8 组件，503 `com_unavailable` 的 `message` 和 `<root>\unhandled.log` 会给出原因。
+前台运行同样需要 urlacl、配置和密钥，并须先停止服务（同一端口只能有一个进程监听）。前台运行使用当前管理员身份，服务使用 LocalSystem。
+
+首次安装后两种方式各做一次 `login-check`：只有服务方式失败时，多半是 LocalSystem 无法创建某个 U8 组件，503 `com_unavailable` 的 `message` 和 `<root>\unhandled.log` 会给出原因。
 
 ### 2.5 签名自检
 
@@ -104,9 +124,15 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 & "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --check-signatures --strict   # 有不通过时退出码 2
 ```
 
-对桥用到的每个 ProgID，从注册表查 CLSID、`TypeLib` 和 `Version`，找到 `HKCR\TypeLib\{guid}\{ver}\0\win32` 登记的类型库（没有时用 `InprocServer32` 登记的组件文件本身），以 `LoadTypeLibEx(REGKIND_NONE)` 读出该类所有非事件接口的成员，与桥内置的期望表（`co/bridge/src/SigTable.cs`）比较实参个数、可选尾参数和按引用下标。只读：不创建对象、不登录 U8、不写注册表；不需要 `config.json`，也不需要停止服务。
+对桥用到的每个 ProgID，从注册表查 CLSID、`TypeLib` 和 `Version`，找到 `HKCR\TypeLib\{guid}\{ver}\0\win32` 登记的类型库（没有时用 `InprocServer32` 登记的组件文件本身），以 `LoadTypeLibEx(REGKIND_NONE)` 读出该类所有非事件接口的成员，与桥内置的期望表（`co/bridge/src/SigTable.cs`）比较实参个数、可选尾参数和按引用下标。
 
-输出一行 JSON（非 ASCII 字符写成 `\uXXXX`）：`summary` 为 `ok` 或 `mismatch:<n>`（n 为不通过的功能个数）；`counts` 为各状态的行数；`features` 按功能（`login`、`sa`、`pu`、`st`、`arap`、`gl-write`、`arc-write`、`wf`、`mo` 等）给出 `status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
+只读：不创建对象、不登录 U8、不写注册表；不需要 `config.json`，也不需要停止服务。
+
+输出一行 JSON（非 ASCII 字符写成 `\uXXXX`）：
+
+- `summary`：`ok` 或 `mismatch:<n>`（n 为不通过的功能个数）。
+- `counts`：各状态的行数。
+- `features`：按功能（`login`、`sa`、`pu`、`st`、`arap`、`gl-write`、`arc-write`、`wf`、`mo` 等）给出 `status`、受影响的 `routes`，以及不通过或带提示的行（`progid`、`member`、`status`、`detail`、`note`）。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -115,11 +141,19 @@ $CLI login-check --base-url http://192.0.2.10:18089/u8co --acc 801 --year 2026 -
 | `missing` | ProgID 未注册、没有登记服务器，或组件文件不存在 |
 | `unknown` | 读不到类型库（.NET 组件通常没有类型库，只确认注册），或读取过程中出错 |
 
-类型库为按引用、桥按值传递的槽位不算问题（VB6 会自行转换，只是桥不读写回值）。运行时行为与类型库声明不一致、以实测为准的几处（采购 `Delete`、采购 `GetDefaultVTID`、调拨 `Verify` 第 9 个参数、销售 `VerifyVouch`、销售 `BodyCheck`）只在 `note` 中提示。
+类型库为按引用、桥按值传递的槽位不算问题（VB6 会自行转换，只是桥不读写回值）。
 
-服务启动后也会在后台线程跑一次，不阻塞启动：结果写入审计日志（事件行 `"event":"signature_check"`，含摘要、计数和至多 30 条不通过的行）；`GET health` 带 `"signatures"`（`pending`、`ok`、`mismatch:<n>`，自检本身失败时为 `unknown`，不含细节）；完整报告在签名调用的 `meta` 的 `features.signatures` 中。
+运行时行为与类型库声明不一致、以实际行为为准的几处（采购 `Delete`、采购 `GetDefaultVTID`、调拨 `Verify` 第 9 个参数、销售 `VerifyVouch`、销售 `BodyCheck`）只在 `note` 中提示。
 
-生产订单审核加载 U8 API 框架的 .NET 程序集时，桥先查找 `u8Home\UFMOM\U8APIFramework`，再查找 `Interop`、`EAI` 等其余目录；每个实际加载的程序集按完整路径在审计日志中记一次 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。打补丁后据此确认使用的是哪一份程序集。
+服务启动后在后台线程跑一次自检，不阻塞启动：
+
+- 审计日志写事件行 `"event":"signature_check"`，含摘要、计数和至多 30 条不通过的行。
+- `GET health` 带 `"signatures"`（`pending`、`ok`、`mismatch:<n>`，自检本身失败时为 `unknown`，不含细节）。
+- 完整报告在签名调用的 `meta` 的 `features.signatures` 中。
+
+生产订单审核加载 U8 API 框架的 .NET 程序集时，桥先查找 `u8Home\UFMOM\U8APIFramework`，再查找 `Interop`、`EAI` 等其余目录；
+
+每个实际加载的程序集按完整路径在审计日志中记一次 `"event":"assembly_loaded"`（`name`、`path`、`version`、`file_version`）。打补丁后据此确认使用的是哪一份程序集。
 
 ### 2.6 幂等台账库
 
@@ -177,7 +211,9 @@ export U8CO_TRUST_FILE=/etc/u8co/u8co-trust.json
 uv run u8co-api
 ```
 
-`u8co-api` 按 `U8CO_API_HOST`、`U8CO_API_PORT`（缺省 `0.0.0.0:8080`）启动 uvicorn。也可以直接执行 `uvicorn --factory u8co_api.main:create_app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 100`。
+`u8co-api` 按 `U8CO_API_HOST`、`U8CO_API_PORT`（缺省 `0.0.0.0:8080`）启动 uvicorn。
+
+也可以直接执行 `uvicorn --factory u8co_api.main:create_app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 100`。
 
 **Docker Compose：**
 
@@ -192,7 +228,10 @@ cp trust.example.json config/u8co-trust.json   # 按实际环境修改
 docker compose up -d --build
 ```
 
-- 镜像以 uid 10001 运行，密钥文件须让 uid 10001 可读（`chown 10001`、`chmod 0400`）。普通文件的权限宽于 0600（属组或其他用户有任何权限，包括 `0440`、`0640`、`0644`）时，服务拒绝使用该文件，按未配置处理并记一条警告，`/v1/co/*` 全部 503。挂在 `/run/secrets/` 下的 docker secrets（或同一路径下的 Kubernetes Secret 卷）不检查权限。启动后看 `/healthz` 的 `configured` 是否为 `true`。
+- 镜像以 uid 10001 运行，密钥文件须让 uid 10001 可读（`chown 10001`、`chmod 0400`）。
+  - 普通文件的权限宽于 0600（属组或其他用户有任何权限，包括 `0440`、`0640`、`0644`）时，服务拒绝使用该文件，按未配置处理并记一条警告，`/v1/co/*` 全部 503。
+  - 挂在 `/run/secrets/` 下的 docker secrets（或同一路径下的 Kubernetes Secret 卷）不检查权限。
+  - 启动后看 `/healthz` 的 `configured` 是否为 `true`。
 - 样例 compose 只把端口绑定在本机，根文件系统只读，去掉全部 capability。
 - 镜像带健康检查（`python -m u8co_api.healthcheck`，请求 `/healthz`）。
 - 构建需要代理时，使用 Docker 的代理设置或临时的 `--build-arg HTTP_PROXY=…`，不要把代理写进 Dockerfile 或镜像。
@@ -210,17 +249,34 @@ cat > config/u8co-bridge-routes.json <<'EOF'
 EOF
 ```
 
-然后在 compose 中挂载分流文件和该密钥（`compose.example.yml` 中有注释掉的样例），`.env` 的 `U8CO_ACCOUNTS` 加上 `802`。每个分流桥使用自己的共享密钥（与该桥实例的 `secret.hex` 相同）；路由中的账套还须在 `U8CO_ACCOUNTS`、令牌的账套声明（如有）和该桥的 `allowedAccounts` 中。文件格式和校验规则见 [配置参考](configuration.md)「按账套分流的桥」。启动后用 `/v1/co/health` 查看 `routes` 中每个分流桥的 `ok`。
+然后在 compose 中挂载分流文件和该密钥（`compose.example.yml` 中有注释掉的样例），`.env` 的 `U8CO_ACCOUNTS` 加上 `802`。
 
-**停止：** 进程停止时会等待正在执行的请求：uvicorn 使用 `--timeout-graceful-shutdown 100`，compose 的 `stop_grace_period` 也是 100 秒；桥对普通请求最多等 75 秒，足够一次请求完成。强行终止进程时，已送出的写请求结果未知，调用方看到连接断开。
+每个分流桥使用自己的共享密钥（与该桥实例的 `secret.hex` 相同）；路由中的账套还须在 `U8CO_ACCOUNTS`、令牌的账套声明（如有）和该桥的 `allowedAccounts` 中。文件格式和校验规则见 [配置参考](configuration.md)「按账套分流的桥」。
 
-长时操作例外（`ia/post`、`ia/period_end`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）：桥对它们等待 `iaCommandSeconds` + 60 秒（缺省 960 秒），API 读桥使用 `U8CO_BRIDGE_LONG_TIMEOUT`（缺省 1000 秒）。要让停机等这类请求完成，把 `U8CO_SHUTDOWN_GRACE`（缺省 100 秒）和 compose 的 `stop_grace_period` 一并调到不小于 `U8CO_BRIDGE_LONG_TIMEOUT`；否则停服务前先确认没有这类请求在执行。API 前面有反向代理或负载均衡时，这几条路径的读超时也要大于 `U8CO_BRIDGE_LONG_TIMEOUT`。
+启动后用 `/v1/co/health` 查看 `routes` 中每个分流桥的 `ok`。
 
-**启动检查：** 环境变量格式错误、信任文件或分流文件有问题、`U8CO_READONLY_ACCOUNTS` 不在 `U8CO_ACCOUNTS` 中时进程启动失败；桥地址或密钥文件缺失、不合法、权限过宽，或超时、并发、限流变量不是整数时进程照常启动，`/healthz` 返回 `"configured": false`、`/v1/co/*` 返回 503 `unavailable`，启动日志列出有问题的变量名。规则见 [配置参考](configuration.md)「API 服务」。
+**停止：** 进程停止时会等待正在执行的请求：uvicorn 使用 `--timeout-graceful-shutdown 100`，compose 的 `stop_grace_period` 也是 100 秒；桥对普通请求最多等 75 秒，足够一次请求完成。
+
+强行终止进程时，已送出的写请求结果未知，调用方看到连接断开。
+
+长时操作例外（`ia/post`、`ia/period_end`、`module` 为 `ia` 的 `openings/post`，以及 `module` 为 `ia` 或 `through` 为 `true` 的 `periods/close`）：桥对它们等待 `iaCommandSeconds` + 60 秒（缺省 960 秒），API 读桥使用 `U8CO_BRIDGE_LONG_TIMEOUT`（缺省 1000 秒）。
+
+要让停机等这类请求完成，把 `U8CO_SHUTDOWN_GRACE`（缺省 100 秒）和 compose 的 `stop_grace_period` 一并调到不小于 `U8CO_BRIDGE_LONG_TIMEOUT`；否则停服务前先确认没有这类请求在执行。
+
+API 前面有反向代理或负载均衡时，这几条路径的读超时也要大于 `U8CO_BRIDGE_LONG_TIMEOUT`。
+
+**启动检查：**
+
+- 进程启动失败：环境变量格式错误、信任文件或分流文件有问题、`U8CO_READONLY_ACCOUNTS` 不在 `U8CO_ACCOUNTS` 中。
+- 进程照常启动，但 `/healthz` 返回 `"configured": false`、`/v1/co/*` 返回 503 `unavailable`：桥地址或密钥文件缺失、不合法、权限过宽，或超时、并发、限流变量不是整数。启动日志列出有问题的变量名。
+
+规则见 [配置参考](configuration.md)「API 服务」。
 
 ### 3.4 OIDC
 
-API 服务按信任配置离线校验 Bearer JWT：`iss`、`aud` 须恰好命中一个信任项，头部须有 `kid`，算法缺省只收 RS256（永远不接受 HS），公钥取自 `jwks_url` 或发现文档，`exp` / `nbf` 的时钟偏差为 `U8CO_JWT_LEEWAY`（缺省 60 秒）。完整规则见 [配置参考](configuration.md)「OIDC 信任配置」和 [安全](../SECURITY.md)。
+API 服务按信任配置离线校验 Bearer JWT：`iss`、`aud` 须恰好命中一个信任项，头部须有 `kid`，算法缺省只收 RS256（永远不接受 HS），公钥取自 `jwks_url` 或发现文档，`exp` / `nbf` 的时钟偏差为 `U8CO_JWT_LEEWAY`（缺省 60 秒）。
+
+完整规则见 [配置参考](configuration.md)「OIDC 信任配置」和 [安全](../SECURITY.md)。
 
 权限（每个信任项可分别设置）：
 
@@ -229,7 +285,9 @@ API 服务按信任配置离线校验 Bearer JWT：`iss`、`aud` 须恰好命中
 | 布尔声明（缺省） | `u8co_write: true` | `u8co_read: true` |
 | scope | `scope` / `scp` 含 `write_scope` | `scope` / `scp` 含 `read_scope` |
 
-声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。只读权限只能调用读路由。经营管理查询和公司间接口另需经营管理权限（`mgmt_claim` 或 `mgmt_scope`），`perm/evaluate` 另需信任项写明 `perm_evaluate: true`（[读写分级](guide/auth.md#access-levels)）。
+声明值必须是 JSON 布尔 `true`，字符串 `"true"` 不算。
+
+只读权限只能调用读路由。经营管理查询和公司间接口另需经营管理权限（`mgmt_claim` 或 `mgmt_scope`），`perm/evaluate` 另需信任项写明 `perm_evaluate: true`（[读写分级](guide/auth.md#access-levels)）。
 
 可选的 `accounts_claim` 和 `accounts` 限制令牌可用的账套，见 [配置参考](configuration.md)「OIDC 信任配置」。
 
@@ -294,18 +352,18 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | --- | --- |
 | `health` | 无 |
 | `login-check` | 无 |
-| `sale-order` / `dispatch` | `--id` `--action verify\|unverify`（专用审核路由，保留；推荐用 `verify`） |
+| `sale-order` / `dispatch` | `--id` `--action verify\|unverify`（专用审核路由；推荐用 `verify`） |
 | `load` | `--type` `--id` |
 | `verify` | `--type` `--id` `--action verify\|unverify`；采购发票、销售发票另可用 `--action arap_verify\|arap_unverify`（应收审核、应付审核，见 [销售发票](ref/sales/sale-invoice.md#verify)、[采购发票](ref/purchase/purchase-invoice.md#verify)） |
 | `create` | `--type`，以及 `--head-json` 和 `--lines-json`，或 `--file`。可新增的类型见 [支持总览](guide/matrix.md)。`stock_opening`（期初结存单）每行建一张单据，响应 `docs` 逐张列出，属复现写入（第 6 节） |
 | `update` | `--type` `--id` `--file`。可修改的类型和限制见 [修改](guide/vouchers.md#update) |
 | `delete` | `--type` `--id` |
-| `close` | `--type` `--id` `--action close\|open`，可选 `--line-ids`（逗号分隔的行主键）。类型为 `sale_order`、`purchase_order`、`purchase_requisition`（只能整单）、`production_order`、`arrival` |
+| `close` | `--type` `--id` `--action close\|open`，可选 `--line-ids`（逗号分隔的行主键）。可关闭的类型见[关闭与打开](guide/vouchers.md#close)；`sale_quote`、`transfer_request` 只能整单 |
 | `generate` | `--type` `--id` `--file`，可选 `--source-type`。`--type` 是目标单据，`--id` 是来源单据 |
 | `lock` | `--type` `--id` `--action lock\|unlock`。类型只能是 `sale_order` |
-| `voucher-head-fix` | `--type dispatch` `--id`，以及 `--addr-code` / `--person-code`（至少一个），给了哪个就要同时给对应的 `--expect-addr-code` / `--expect-person-code`（当前值，空串表示当前为空；`--addr-code ""` 清空地址）。修正已审核发货单的收货地址编码和业务员，并按规则同步下游出库单、发票和应收明细的业务员；回滚是字段与 expect 对调、并带上正向响应的 `undo`（见 [发货单](ref/sales/dispatch.md#head-fix)）。写命令，可加 `--dry-run`、`--idempotency-key` |
+| `voucher-head-fix` | `--type dispatch` `--id`，以及 `--addr-code` / `--person-code`（至少一个），给了哪个就要同时给对应的 `--expect-addr-code` / `--expect-person-code`（当前值，空串表示当前为空；`--addr-code ""` 清空地址）。<br>修正已审核发货单的收货地址编码和业务员，并按规则同步下游出库单、发票和应收明细的业务员；<br>回滚是字段与 expect 对调、并带上正向响应的 `undo`（见 [发货单](ref/sales/dispatch.md#head-fix)）。<br>写命令，可加 `--dry-run`、`--idempotency-key` |
 | `openings-post` | `--module pu\|ia`，可选 `--unpost`。期初记账或取消（`openings/post`）；存货核算的登录日期须在其启用年度。复现写入 |
-| `openings-arap` | `--side ar\|ap --action create\|delete\|verify\|unverify`。`create` 加 `--partner`、`--amount`（负数为反方向余额）、`--account`，可选 `--department`、`--person`、`--digest`、`--currency`、`--exch-rate`；其余动作加 `--id`。应收应付期初单据（`openings/arap`）。复现写入 |
+| `openings-arap` | `--side ar\|ap --action create\|delete\|verify\|unverify`。<br>`create` 加 `--partner`、`--amount`（负数为反方向余额）、`--account`，可选 `--department`、`--person`、`--digest`、`--currency`、`--exch-rate`；其余动作加 `--id`。<br>应收应付期初单据（`openings/arap`）。复现写入 |
 | `periods-close` | `--fiscal-year Y --period P`，加 `--module pu\|sa\|st\|ia\|ar\|ap\|gl`（可选 `--reopen` 取消结账）或 `--through`（各已启用模块逐月结到该期）。月末结账（`periods/close`）。复现写入 |
 | `ia-post` | `--fiscal-year Y --period P`，可选 `--unpost`（恢复记账）、`--on-uncosted refuse\|skip`（只用于记账）。存货核算正常单据记账。复现写入 |
 | `ia-period-end` | `--fiscal-year Y --period P`，可选 `--cancel`。存货核算期末处理或取消。复现写入 |
@@ -318,19 +376,19 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `gl-update` | `--period` `--sign` `--no` `--file`，整张替换 |
 | `gl-list` | `--period-from` `--period-to`，可选 `--sign` `--date-from` `--date-to` `--maker` `--state all\|unaudited\|audited\|posted\|void` `--after` `--limit`（最多 200） |
 | `arc-get` / `arc-delete` | `--archive` `--code`。档案种类、可写性和复合编码的写法见下文 |
-| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。`user_define`、`customer_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），`pay_agreement` 的 `fields` 键是表列名（`cName` 等）。`fa_card` 的修改只收 `name`、`spec`、`location`、`keeper`，文件可再带 `expect`（要改的字段修改前的值）：`{"fields":{"name":"新名称"},"expect":{"name":"旧名称"}}` |
+| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。<br>`user_define`、`customer_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），<br>`pay_agreement` 的 `fields` 键是表列名（`cName` 等）。<br>`fa_card` 的修改只收[可直改字段](ref/archives/assets.md#fa-card)（共 12 个，如 `name`、`spec`、`location`、`keeper`），文件可再带 `expect`（要改的字段修改前的值）：`{"fields":{"name":"新名称"},"expect":{"name":"旧名称"}}` |
 | `arc-customer-person` | `--code` `--person`，可选 `--expect`。只改客户专管业务员；条件满足时一并改分管部门并同步 `Customer_Auth`。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-fields` | `--code` `--file`，文件 `{"fields":{"abbrname":"…","contact":"…"},"expect":{...}}`（键为 `customer_fields` 白名单，见 API 参考；`expect` 可选，建议带上）。只改请求里列出的客户列。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address` | `--code` `--address` `--file`，文件 `{"fields":{"code","name","unit","default"},"expect":{...}}`（改 `name` / `unit` / `default` 时 `expect` 必填）。只改客户已有收货地址。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-add` | `--code` `--address` `--file`，文件 `{"fields":{"name","unit","default"}}`（`name` 必填）。给客户新增一个收货地址；同编码内容一致的重放不写库。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address-delete` | `--code` `--address` `--file`，文件 `{"expect":{"name","unit","default"}}`（三项必填）。删除客户的一个收货地址（用于回滚新增）；被单据引用、或是默认地址且还有其它地址时被拒。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-person-operator` | `--person` `--user`（被对应的操作员，不是登录用的 `--operator`）`--action link\|unlink`。建立或解除人员与操作员的对应（只写账套库的对应表；已有对应要先解除）。写命令，可加 `--dry-run`、`--idempotency-key` |
-| `arc-person-salesperson` | `--code` `--salesperson true\|false`，可选 `--dept` `--valid-date` `--expect true\|false`（`--dept`、`--valid-date` 只在设为业务员时给）。设置或取消人员的业务员身份（取消时 U8 删除业务员档案，已在总账辅助核算中使用的人员被拒）。写命令，可加 `--dry-run`、`--idempotency-key` |
-| `arc-list` | `--archive`，可选 `--code-prefix` `--name-like` `--changed-since` `--after` `--limit`（最多 500）；`project` 另可 `--project-class`；`exchange_rate` 另可 `--currency`（币种名称）、`--fiscal-year`（省略时取登录日期的年份）；`fa_card` 另可 `--type-code` `--dept-code` `--include-disposed` |
+| `arc-person-salesperson` | `--code` `--salesperson true\|false`，可选 `--dept` `--valid-date` `--expect true\|false`（`--dept`、`--valid-date` 只在设为业务员时给）。<br>设置或取消人员的业务员身份（取消时 U8 删除业务员档案，已在总账辅助核算中使用的人员被拒）。<br>写命令，可加 `--dry-run`、`--idempotency-key` |
+| `arc-list` | `--archive`，可选 `--code-prefix` `--name-like` `--changed-since` `--after` `--limit`（最多 500）；<br>`project` 另可 `--project-class`；<br>`exchange_rate` 另可 `--currency`（币种名称）、`--fiscal-year`（省略时取登录日期的年份）；<br>`fa_card` 另可 `--type-code` `--dept-code` `--include-disposed` |
 | `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
 | `stock` | 可选 `--wh` `--inv` `--batch` `--after` `--limit`（最多 500） |
 | `meta-fields` | `--type <类型>`（可选 `--op create\|update\|generate`，`generate` 需 `--source <来源类型>`）、`--archive <档案>`、`--gl` 三选一 |
-| `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` `--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
+| `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` <br>`--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）<br>`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
 | `arc-get-many` | `--archive` `--codes C900001,C900002`（1 到 20 个） |
 | `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（[按显示模板读取](guide/vouchers.md#view)） |
@@ -345,10 +403,15 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 
 档案（`--archive`）：
 
-- 只读：`account`、`trade_class`、`customer_address`、`customer_invoice_company`、`fa_card`、`operator`、`role`。
+- 只读：`account`、`trade_class`、`operator`、`role`；`customer_address`、`customer_invoice_company` 经 `archives/*` 只读，写入用专用路由。
+- `fa_card` 可新增、修改可直改字段、撤销本期新增；`equipment` 只能读和新增。
 - 可写（`template` 不适用）：`currency`、`voucher_sign`、`exchange_rate`（`fields` 接受 `rate`、`adjust_rate`）、`reason`（编码最长 10，`fields` 接受 `name`、`Reasontype`、`ReasonMemo`）、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`。
-- 其余档案（客户、供应商、存货、部门、人员、仓库及分类，`position`、`unit`、`unit_group`、`settle_style`、`rd_style`、`purchase_type`、`sale_type`、`district_class`、`aa_bank`、`project`、`user_define`、`customer_inventory`、`pay_agreement` 等）可新增、修改、删除；`project` 被单据、凭证引用时桥拒绝删除。
-- 复合编码：`project` 写 `<项目大类>:<项目编码>`；`customer_address`、`user_define`、`customer_inventory` 写 `<第一段>:<第二段>`；`exchange_rate` 写 `<币种>:<年度>:<期间>[:<日>]`（如 `美元:2026:1`），`arc-get` 另接受 `<币种>:<yyyy-mm-dd>`，返回该日单据会使用的汇率；银行账户、联系人写 `<客户或供应商编码>:<银行账号或联系人编码>`，新增联系人写 `<客户或供应商编码>:`，由 U8 自动编号。
+- 其余档案（客户、供应商、存货、部门、人员、仓库及分类，`position`、`unit`、`unit_group`、`settle_style`、`rd_style`、`purchase_type`、`sale_type`、`district_class`、`bank`、`aa_bank`、`expense_item`、`project`、`user_define`、`customer_inventory`、`pay_agreement` 等）可新增、修改、删除；`project` 被单据、凭证引用时桥拒绝删除。
+- 复合编码：
+  - `project` 写 `<项目大类>:<项目编码>`；
+  - `customer_address`、`user_define`、`customer_inventory` 写 `<第一段>:<第二段>`；
+  - `exchange_rate` 写 `<币种>:<年度>:<期间>[:<日>]`（如 `美元:2026:1`），`arc-get` 另接受 `<币种>:<yyyy-mm-dd>`，返回该日单据会使用的汇率；
+  - 银行账户、联系人写 `<客户或供应商编码>:<银行账号或联系人编码>`，新增联系人写 `<客户或供应商编码>:`，由 U8 自动编号。
 
 完整的档案清单和字段见 [档案总表](ref/archives/overview.md#kinds) 和各档案页。
 
@@ -358,7 +421,10 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 - 生单的 `lines` 是 `{source_line_id, quantity}`；销售出库的 `lines` 可省略（即整张发货单生成）；`head` 可省略（生产订单须带 head.mo_type）。
 - `--source-type`：`purchase_in` 可取 `purchase_order`（缺省）或 `qm_incoming_check` 等；`production_order` 只取 `sale_order`（ATO 模型行）。其他目标见 [参照生单](guide/vouchers.md#generate) 和各单据页。
 
-写命令（`create`、`update`、`delete`、`verify`、`close`、`generate`、`lock`、审批动作、凭证写操作、档案写操作、`openings-*`、`periods-close`、`ia-*`）可加 `--dry-run` 做预演：能回滚的操作真实执行后回滚，不写入，响应带 `mode`、`docs`、`warnings`。专用审核命令 `sale-order`、`dispatch` 不支持预演，改用 `verify`。
+写命令（`create`、`update`、`delete`、`verify`、`close`、`generate`、`lock`、审批动作、凭证写操作、档案写操作、`openings-*`、`periods-close`、`ia-*`）可加 `--dry-run` 做预演：
+
+- 能回滚的操作真实执行后回滚，不写入，响应带 `mode`、`docs`、`warnings`。
+- 专用审核命令 `sale-order`、`dispatch` 不支持预演，改用 `verify`。
 
 全部写命令（含两条专用审核命令）可加 `--idempotency-key <键>`（1 到 128 个可见 ASCII 字符）：超时或断线后用同一个键重发，U8 中只执行一次。`--dry-run` 与 `--idempotency-key` 不能同时使用。
 
@@ -381,7 +447,7 @@ doc = client.load_voucher(call, "sale_order")
 | 方法 | 作用 |
 | --- | --- |
 | `health`、`login_check` | 健康检查、登录检查 |
-| `verify_sale_order`、`verify_dispatch` | 两条专用审核路由（保留，推荐 `vouchers/verify`） |
+| `verify_sale_order`、`verify_dispatch` | 两条专用审核路由（推荐 `vouchers/verify`） |
 | `load_voucher`、`verify_voucher`、`delete_voucher` | 读取、审核、删除 |
 | `create_voucher(call, VoucherDraft)` | 新增。期初结存单每行建一张单据，返回的 `docs` 逐张给出 `id`、`code`、`line`、`wh`、`inv`、`qty` |
 | `update_voucher(call, VoucherEdit)` | 修改 |
@@ -390,15 +456,15 @@ doc = client.load_voucher(call, "sale_order")
 | `position_clear(call, kind, line_id=None)` | 取消库存单据整张或一行已指定的货位（`call.doc_id` 是单据 id，`line_id` 是表体行主键）。命令行 `position-clear --type other_out --id N [--line-id M]` |
 | `voucher_head_fix(call, HeadFix(kind, fields, expect))` | 已审核发货单表头修正（`call.doc_id` 是发货单 id；`fields` 键 `addr_code`、`person_code`，`expect` 给当前值；回滚时带正向响应的 `undo`） |
 | `voucher_tax_fix(call, TaxFix(kind, lines))` | 销售发票行税额拆分修正（`call.doc_id` 是发票 id；`kind` 为 `sale_invoice`，`lines` 是 `TaxFixLine(id, imoney, expect)` 的元组：发票行主键、新无税金额、当前无税金额） |
-| `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False))` | 销售订单表头自定义项写入（`call.doc_id` 是订单主键；`fields` 为 `cdefine1`–`cdefine16` 的键值，`expect` 的键须与 `fields` 完全一致，`None` 或空串表示当前为空，`empty_values` 给出额外按「空」处理的标记，`cascade=True` 同时写下游单据表头；409 `state_mismatch` 时 `U8CoStateMismatch.current` 是当前原值）。命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=文本A --expect cdefine1=` |
+| `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False, cascade_mode=None, cascade_snapshot=None))` | 销售订单表头自定义项写入（`call.doc_id` 是订单主键；`fields` 为 `cdefine1`–`cdefine16` 的键值，`expect` 的键须与 `fields` 完全一致，`None` 或空串表示当前为空，<br>`empty_values` 给出额外按「空」处理的标记，<br>`cascade=True` 同时写下游单据表头；<br>409 `state_mismatch` 时 `U8CoStateMismatch.current` 是当前原值；`cascade_mode`、`cascade_snapshot` 见[销售订单](ref/sales/sale-order.md)）。<br>命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=文本A --expect cdefine1=`，连带另用 `--cascade`、`--cascade-mode`、`--cascade-snapshot` |
 | `generate_voucher(call, VoucherGen)` | 参照生单 |
 | `post_openings(call, module="pu", action="post")` | 期初记账（`action="unpost"` 取消） |
-| `openings_arap(call, side, action, doc_id=None, **create)` | 应收（`side="ar"`）/ 应付（`"ap"`）期初单据：`action="create"` 时以关键字给出 `partner`、`amount`、`account`（可选 `department`、`person`、`digest`、`currency`、`exch_rate`）；`delete`、`verify`、`unverify` 只给 `doc_id`。字段组合不对时本地抛出 `ValueError` |
+| `openings_arap(call, side, action, doc_id=None, **create)` | 应收（`side="ar"`）/ 应付（`"ap"`）期初单据：`action="create"` 时以关键字给出 `partner`、`amount`、`account`（可选 `department`、`person`、`digest`、`currency`、`exch_rate`）；<br>`delete`、`verify`、`unverify` 只给 `doc_id`。字段组合不对时本地抛出 `ValueError` |
 | `close_period(call, PeriodClose(module, fiscal_year, period, action="close", through=False))` | 月末结账（`action="reopen"` 取消；`through=True` 时 `module` 写空串）。`PeriodClose` 在 `co.client.u8co_periods` |
 | `ia_post(call, IaMonth(fiscal_year, period, action, on_uncosted=""))`、`ia_period_end(call, IaMonth(fiscal_year, period, action))` | 存货核算记账（`post` / `unpost`，`on_uncosted` 为 `refuse` / `skip` 或空串）、期末处理（`run` / `cancel`）。`IaMonth` 在 `co.client.u8co_ia` |
 | `ia_voucher(call, IaVoucherAsk(ids=((type, id), …) 或 month=M, types=(), merge="", sign="", digest="", voucher_date=""))`、`ia_voucher_delete(call, pz_id)` | 存货核算制单（`merge` 为 `per_bill` / `all` 或空串）、取消制单。`IaVoucherAsk` 在 `co.client.u8co_ia_voucher` |
-| `ia_estimate_cost(call, lines, expect=())` | 存货核算暂估成本录入（第二级写入）：`lines` 是 `IaEstimateLine(inbound_line, unit_cost, amount=None)` 的列表（`co.client.u8co_ia_estimate`），`expect` 是改前的值；命令行 `ia-estimate-cost --line LINE=COST[:AMOUNT] --expect LINE=COST:AMOUNT` |
-| `fa_change_create(call, FaChangeAsk(change_type, reason, card="" 或 asset_no="", value="", site_after="", handler="", currency="", exchange_rate=None, work_total=None, work_unit="", work_done=None))` | 固定资产变动单新增。`value` 随 `change_type`：1 原值增加、2 原值减少、11 计提减值准备是金额；4 使用状况、7 折旧方法、10 类别是变动后的编码；5 累计折旧是变动后的累计折旧；6 使用年限是变动后的月数；8 工作总量是变动后的工作总量；9 净残值是变动后的净残值金额。7 改为按工作量计提的方法时要给 `work_total`、`work_unit`（`work_done` 缺省 0）。3、12、13 桥回 409。`FaChangeAsk` 在 `co.client.u8co_fa_change`；命令行 `fa-change` |
+| `ia_estimate_cost(call, lines, expect=())` | 存货核算暂估成本录入（第二级写入）：`lines` 是 `IaEstimateLine(inbound_line, unit_cost, amount=None)` 的列表（`co.client.u8co_ia_estimate`），<br>`expect` 是改前的值；命令行 `ia-estimate-cost --line LINE=COST[:AMOUNT] --expect LINE=COST:AMOUNT` |
+| `fa_change_create(call, FaChangeAsk(change_type, reason, card="" 或 asset_no="", value="", site_after="", handler="", currency="", exchange_rate=None, work_total=None, work_unit="", work_done=None))` | 固定资产变动单新增。<br>`value` 随 `change_type`：1 原值增加、2 原值减少、11 计提减值准备是金额；4 使用状况、7 折旧方法、10 类别是变动后的编码；5 累计折旧是变动后的累计折旧；6 使用年限是变动后的月数；8 工作总量是变动后的工作总量；9 净残值是变动后的净残值金额。<br>7 改为按工作量计提的方法时要给 `work_total`、`work_unit`（`work_done` 缺省 0）。3、12、13 桥回 409。<br>`FaChangeAsk` 在 `co.client.u8co_fa_change`；命令行 `fa-change` |
 | `workflow_state`、`workflow_history`、`workflow_tasks`、`workflow_submit`、`workflow_withdraw`、`workflow_approve`、`workflow_disagree`、`workflow_return`、`workflow_abandon`、`workflow_resubmit` | 审批流 |
 | `gl_load`、`gl_list(GlQuery)`、`gl_create(GlDraft)`、`gl_update(GlKey, GlDraft)`、`gl_op` | 总账凭证。`gl_op` 的动作为 `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete` |
 | `gl_digest(GlDigestQuery)` | 总账凭证摘要：按期间返回每张凭证的指纹 |
@@ -413,13 +479,27 @@ doc = client.load_voucher(call, "sale_order")
 | `dry()` | 返回预演用的副本：其写调用都带 `dry_run: true`，读调用原样发出，原客户端不受影响。专用审核路由和带幂等键的调用在本地拒绝（`ValueError`）。例：`client.dry().create_voucher(call, draft)` |
 | `call(route, fields)` | 发送任意签名 POST。`fields` 中的 `password` 换成 `password_enc`，键顺序保持调用方给出的顺序 |
 
-请求正文的键顺序固定：先是公共字段 `acc`、`year`、`operator`、`password_enc`、`date`，再是 `type`、`id`（或凭证键 `period`、`sign`、`no`，或档案的 `archive`、`code`），最后是 `head`、`lines`、`action`、`line_ids`、`fields`、`template`。可选字段为空时不发送。成功响应最多 8 MiB，错误响应最多 64 KiB，超出时为 `bad_response`。
+- 请求正文的键顺序固定：先是公共字段 `acc`、`year`、`operator`、`password_enc`、`date`，再是 `type`、`id`（或凭证键 `period`、`sign`、`no`，或档案的 `archive`、`code`），最后是 `head`、`lines`、`action`、`line_ids`、`fields`、`template`。
+- 可选字段为空时不发送。
+- 成功响应最多 8 MiB，错误响应最多 64 KiB，超出时为 `bad_response`。
 
 ### 4.4 错误
 
-所有错误都是 `U8CoError`（`co/client/u8co_errors.py`），带 `status`、`code`、`message`、`field`（出错字段路径）、`hint`（桥给出的提示；桥未给出时为空串）和 `detail`（桥在 4xx 上给出的结构化补充，如存货核算记账拒绝时的 `uncosted`、`uncosted_total`；没有时为 `None`）；`describe()` 把它们拼成一段可读文字。常见错误码有对应子类，如 `U8CoStateMismatch`、`U8CoRejected`、`U8CoLoginFailed`、`U8CoBusy`；审批流的 `not_submitted`、`already_submitted`、`not_current_approver`、`workflow_disabled` 和 `stock_shortage` 各有子类；存货核算脚本超时（503 `ia_timeout`，已回滚）为 `U8CoIaTimeout`。未识别的错误码仍是 `U8CoError`，保留原 code 和 message。
+所有错误都是 `U8CoError`（`co/client/u8co_errors.py`），`describe()` 把各属性拼成一段可读文字：
 
-读取超时缺省 90 秒，比桥的 75 秒长，以便先收到桥给出的结果。存货核算记账、期末处理和经过存货核算的月末结账（`module=ia` 或 `through`）改用 `long_timeout`（缺省 1000 秒，不小于 `timeout`）。
+| 属性 | 说明 |
+| --- | --- |
+| `status`、`code`、`message` | HTTP 状态、错误码、说明 |
+| `field` | 出错字段路径 |
+| `hint` | 桥给出的提示；未给出时为空串 |
+| `detail` | 桥在 4xx 上给出的结构化补充（如存货核算记账拒绝时的 `uncosted`、`uncosted_total`）；没有时为 `None` |
+
+- 常见错误码有对应子类，如 `U8CoStateMismatch`、`U8CoRejected`、`U8CoLoginFailed`、`U8CoBusy`。
+- 审批流的 `not_submitted`、`already_submitted`、`not_current_approver`、`workflow_disabled` 和 `stock_shortage` 各有子类。
+- 存货核算脚本超时（503 `ia_timeout`，已回滚）为 `U8CoIaTimeout`。
+- 未识别的错误码仍是 `U8CoError`，保留原 code 和 message。
+
+读取超时缺省 90 秒，比桥的 75 秒长，以便先收到桥给出的结果。存货核算记账、期末处理、期初记账（`openings/post` 的 `module=ia`）和经过存货核算的月末结账（`module=ia` 或 `through`）改用 `long_timeout`（缺省 1000 秒，不小于 `timeout`）。
 
 客户端自身产生的错误码：
 
@@ -611,7 +691,9 @@ claude mcp add u8co --scope user -- u8co-mcp
 $CLI report-account-readiness --acc 801 --year 2026 --operator op001 --date 2026-12-31
 ```
 
-或经 API `POST /v1/co/reports/account_readiness`，请求体只有公共字段，可选 `as_of`（`yyyy-MM-dd`，检查年度和日历时使用的日期，缺省为登录日期）。功能权限：账套主管，或有总账「结账」`GL1512`、「凭证整理」`GL0202` 的操作员。响应：
+或经 API `POST /v1/co/reports/account_readiness`，请求体只有公共字段，可选 `as_of`（`yyyy-MM-dd`，检查年度和日历时使用的日期，缺省为登录日期）。
+
+功能权限：账套主管，或有总账「结账」`GL1512`、「凭证整理」`GL0202` 的操作员。响应：
 
 ```json
 {"ok": true, "overall": "fail", "as_of": "2026-12-31", "server_today": "2026-06-15", "acc": "801",
@@ -619,7 +701,9 @@ $CLI report-account-readiness --acc 801 --year 2026 --operator op001 --date 2026
              "detail": "…", "fix_hint": "…", "docs_anchor": "getting-started.md#calendar", "safe": true}]}
 ```
 
-`status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [账套体检](ref/reports/system.md#account_readiness)。
+`status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。
+
+`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [账套体检](ref/reports/system.md#account_readiness)。
 
 | 检查项（按响应 `checks` 的顺序） | 小节 |
 | --- | --- |
@@ -657,7 +741,9 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 
 建立新年度后，之前年度的总账月份如果没有结账，今年的凭证不能记账（`gl/vouchers/post` 拒绝）。只有启用年度且各月都未结时为 `ok`；有后续年度而之前年度仍有未结月份时为 `fail`。
 
-**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）把之前的月份逐月结账。测试账套在开启复现写入后也可以用 `periods/close`（`{"action":"close","through":true,"fiscal_year":<本年>,"period":<上月>}`）一次结到上月；条件和限制见 [月末结账](ref/period/close.md#close)。
+**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）把之前的月份逐月结账。
+
+测试账套在开启复现写入后也可以用 `periods/close`（`{"action":"close","through":true,"fiscal_year":<本年>,"period":<上月>}`）一次结到上月；条件和限制见 [月末结账](ref/period/close.md#close)。
 
 <a id="calendar"></a>
 ### 工作日历（`calendar`）
@@ -723,11 +809,17 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 2. 备份 `<root>\bin\u8co-bridge.exe` 和 `u8co-bridge.exe.config`（例如复制为同目录的 `.prev`）。
 3. 重新执行 `install.ps1`（`-Root` 和 `-ServiceName` 与原安装相同）。它会停止服务、替换程序、检查配置、启动并做健康检查，同时改写服务的 binPath。`config.json`、`secret.hex`、`sql.json` 和日志保持不变。
 4. 查看 [变更日志](../CHANGELOG.md) 中有无新的配置键或行为变化。
-5. 核对防火墙入站规则：脚本只管理规则名等于服务名、分组为 `U8Co` 的规则；名称不同的其他规则不会被接管或删除，仍按原端口和远程地址放行。用 `Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Group -ne 'U8Co' }` 查找，确认后 `Remove-NetFirewallRule -Name '<规则名>'`。
+5. 核对防火墙入站规则：脚本只管理规则名等于服务名、分组为 `U8Co` 的规则；名称不同的其他规则不会被接管或删除，仍按原端口和远程地址放行。
+
+   用 `Get-NetFirewallRule -Direction Inbound | Where-Object { $_.Group -ne 'U8Co' }` 查找，确认后 `Remove-NetFirewallRule -Name '<规则名>'`。
 
 健康检查失败时回滚：停止服务，把两份 `.prev` 复制回去，启动服务。
 
-停止服务最多约 90 秒：桥在 `OnStop` 中等待工作线程 65 秒，仍有 COM 调用未返回时在 `unhandled.log` 记一行并自行结束进程，90 秒兜底同样如此（[架构](architecture.md)「超时和看门狗」）。服务已显示「已停止」而替换程序时仍提示文件被占用，说明旧进程尚未退出：用 `Get-CimInstance Win32_Process` 找到 `ExecutablePath` 正好是 `<root>\bin\u8co-bridge.exe` 的进程，按进程号结束，确认退出后再替换文件、启动服务。不要按进程名结束（同一台机器上可能有其他运行目录的桥）。
+停止服务最多约 90 秒：桥在 `OnStop` 中等待工作线程 65 秒，仍有 COM 调用未返回时在 `unhandled.log` 记一行并自行结束进程，90 秒兜底同样如此（[架构](architecture.md)「超时和看门狗」）。
+
+服务已显示「已停止」而替换程序时仍提示文件被占用，说明旧进程尚未退出：用 `Get-CimInstance Win32_Process` 找到 `ExecutablePath` 正好是 `<root>\bin\u8co-bridge.exe` 的进程，按进程号结束，确认退出后再替换文件、启动服务。
+
+不要按进程名结束（同一台机器上可能有其他运行目录的桥）。
 
 ### 8.2 升级 API 服务
 
@@ -739,9 +831,15 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```
 
-`-Root`、`-ServiceName` 须与安装时相同。脚本停止并删除服务、`bin\` 中的程序和配置、urlacl、防火墙规则（只删除分组为 `U8Co` 的同名规则），日志写在 `results\u8co-uninstall-*.log`。`config.json`、`secret.hex`、`sql.json` 和审计日志保留，以免重新安装后调用方的密钥对不上。
+`-Root`、`-ServiceName` 须与安装时相同。脚本停止并删除服务、`bin\` 中的程序和配置、urlacl、防火墙规则（只删除分组为 `U8Co` 的同名规则），日志写在 `results\u8co-uninstall-*.log`。
 
-安全检查与安装相同：读取 `config.json` 前核对 `<root>` 的上级目录和其中对象的所有者，不满足时停止（按不可信的 `listenPrefix` 删除 urlacl 可能删掉其他程序的保留）；`<root>` 中有对象的所有者不是 SYSTEM 或 Administrators 时停止，错误信息给出核对后把所有者改回 Administrators 的 `icacls` 命令；同名服务的可执行文件不是 `<root>\bin\u8co-bridge.exe` 时停止，不删除。
+`config.json`、`secret.hex`、`sql.json` 和审计日志保留，以免重新安装后调用方的密钥对不上。
+
+安全检查与安装相同：
+
+- 读取 `config.json` 前核对 `<root>` 的上级目录和其中对象的所有者，不满足时停止（按不可信的 `listenPrefix` 删除 urlacl 可能删掉其他程序的保留）；
+- `<root>` 中有对象的所有者不是 SYSTEM 或 Administrators 时停止，错误信息给出核对后把所有者改回 Administrators 的 `icacls` 命令；
+- 同名服务的可执行文件不是 `<root>\bin\u8co-bridge.exe` 时停止，不删除。
 
 确认不再使用、审计日志已经转存之后，可以手工删除整个运行目录。只删除解析后仍是该目录的路径：
 

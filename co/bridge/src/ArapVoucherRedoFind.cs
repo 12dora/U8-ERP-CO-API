@@ -90,7 +90,7 @@ namespace U8Co
         // 不算；导入总账的凭证分不开，靠金额和往来分录核对挡住（见类注释）。
         internal static bool IsStripped(List<Dictionary<string, object>> rows, string date)
         {
-            if (rows.Count == 0 || rows.Count > 200)
+            if (rows.Count == 0 || rows.Count > ArapVoucherPlan.MaxEntries)
             {
                 return false;
             }

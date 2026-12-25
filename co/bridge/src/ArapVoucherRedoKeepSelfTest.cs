@@ -323,7 +323,10 @@ namespace U8Co
             rows = new List<RedoRow> { Row(1, "1122", 13m, 0m, "", ""), Row(2, "1122", 100m, 0m, "", ""), Row(3, "6001", 0m, 113m, "", "") };
             rows[0].Customer = "C900001";
             rows[1].Customer = "C900001";
-            Expect("rk receivables order", ArapVoucherRedoNorm.Receivables(rows, bills, docs) != null);
+            VoucherPlan shell = new VoucherPlan();
+            shell.Docs = docs;
+            shell.Bills = bills;
+            Expect("rk receivables order", ArapVoucherRedoNorm.Paired(shell, rows) != null);
         }
 
         // 导入前：拼好的分录按补回的算法还原得出同样的归属、通过往来分录核对、还原得出同样的明细对应；往来行的客户不是发票往来

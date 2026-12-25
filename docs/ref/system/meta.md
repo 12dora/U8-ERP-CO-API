@@ -11,7 +11,7 @@ summary: 查询单据类型、可写字段、档案标签，以及本账套单�
 | `meta/fields` | 是 | 本账套单据模板里的中文名、类型、必填、枚举，是 `meta` 可写字段的子集 |
 | `meta/view` | 是 | 一个单据类型的全部显示模板，以及每张模板上看得见的表头字段和表体列 |
 | `meta/settings_fingerprint` | 否 | 本账套 U8 销售/应收应付设置与参照视图的分块 SHA-256 指纹；`detail=1` 分页拉全列明细（运维读取，需信任项 `stats: true`） |
-| `meta/parity_profile` | 是 | 服务器端按 SQL 统计窗口内手工单据的复制列关系并分类（`copy` / `own` / `mixed` / `unknown`），输出单据画像 |
+| `meta/parity_profile` | 是 | 统计窗口内手工单据各列的复制关系并分类（`copy` / `own` / `mixed` / `unknown`），输出单据画像 |
 
 字段名以 `meta` 为准，API 请求模型里的 `Literal` 只是便利。接口页上的可写字段表由 `meta` 生成。
 
@@ -24,7 +24,7 @@ GET meta
 ```
 
 - API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMAC 签名，请求体为空或 `{}`，其他字段 400「含未知字段」。客户端命令：`meta`（不读口令）。
-- **不带** `acc`、`year`、`operator`、`password`、`password_enc`、`date`。桥不登录 U8、不进工作队列，不调用 COM；内容由桥按自己的校验表生成，API 不另存。
+- **不带** `acc`、`year`、`operator`、`password`、`password_enc`、`date`。桥不登录 U8、不进工作队列；内容由桥按自己的校验表生成。
 - 缓存：桥在所有档案标签都读到后缓存到进程结束；API 在进程内缓存成功结果 60 秒，失败不缓存。缓存过期时同时到达的请求只调一次桥，其余等待（最多 100 秒，超时 503 `unavailable`）。
 - 桥返回 504 `outcome_unknown` 时 API 改报 503 `unavailable`（只读，可直接重试）。
 
@@ -47,18 +47,28 @@ GET meta
 | 字段 | 说明 |
 | --- | --- |
 | `version` | 元数据格式版本，现为 `"1"` |
-| `revision` | 除 `features` 外全部内容的规范 JSON（键按序数排序）的 SHA-256，十六进制小写。内容不变则不变，可用来判断是否需要重新生成调用方的字段表 |
+| `revision` | 除 `features`、`read_only_accounts`、`read_only_exceptions` 外全部内容的规范 JSON（键按序数排序）的 SHA-256，十六进制小写。可用来判断是否需要重新生成调用方的字段表 |
 | `complete` | 档案标签是否全部读到。某个档案的 EAI 字段定义读不到时为 `false`，该档案 `tags`、`writable` 为 null，另带 `tags_error` |
 | `kinds` | 单据类型，见[下表](#meta-kinds) |
 | `archives` | 档案类型，每项的字段见[下表](#meta-archives) |
-| `gl` | 总账凭证：`head`、`line`、`cash_flow` 字段名，`required_head`、`required_line`，`lines_min` 2、`lines_max` 200、`cash_flow_max` 50 |
+| `gl` | 总账凭证：`head`、`line`、`cash_flow` 字段名，`required_head`、`required_line`，`lines_min` 2、`lines_max` 200、`cash_flow_max` 50、`post_max`（一次记账最多的凭证张数） |
 | `list_kinds` | `vouchers/list` 支持的类型 |
-| `routes` | 桥的全部路由（取自分派表，另加 `login-check` 和 `meta`），按路径排序：`path`、`keys`（请求体允许的顶层字段，含公共字段；为 null 表示分派表和字段表不一致，应当报告）、`optional`（`keys` 之外的可选字段：写路由的 `idempotency_key`、`caller` 和 `dry_run`；两条专用审核路由没有 `dry_run`；`arap/writeoff/auto` 的 `dry_run` 在 `keys` 里） |
+| `routes` | 桥的全部路由，按路径排序，见下 |
 | `field_refs` | 写字段名（小写）到档案类型的映射，例如 `ccuscode` → `customer`、`cinvcode` → `inventory`、`cwhcode` / `cowhcode` / `ciwhcode` → `warehouse`。用于把名称解析成编码时选档案 |
+| `field_refs_notes` | `field_refs` 的补充说明（档案取决于单据的字段） |
 | `gl_field_refs` | 总账分录键到档案类型：`account` → `account`、`dept` → `department`、`person` → `person`、`customer` → `customer`、`supplier` → `vendor`、`item` → `project`、`settle` → `settle_style`、`currency` → `currency`、`sign` → `voucher_sign` |
 | `dry_run_routes` | 单据路由以外的写路由的预演模式，例如 `{"gl/vouchers/create": "validate", "archives/create": {"project": "rollback", "*": "validate"}, "arap/writeoff": "rollback"}`；值是模式名，或按档案类型分的对象（`*` 为其余类型）。不在表里的路由不支持预演，见 [写入](../../guide/writes.md#dry-run) |
-| `dry_run_routes_notes` | 依赖账套选项的预演模式补充说明（类似 `field_refs_notes`），例如说明按仓库核算、全月平均法等常规设置以外的 `ia/post`、`ia/period_end`、`periods/close` 运行时返回 `validate` |
-| `features` | 运行时自检结果（例如 COM 签名自检 `signatures`），可能随时变化，不计入 `revision` |
+| `dry_run_routes_notes` | 依赖账套选项的预演模式补充说明，例如[常规五项核算设置](../period/ia.md#scope)以外的 `ia/post`、`ia/period_end`、`periods/close` 预演返回 `validate` |
+| `features` | 运行时自检结果（例如 COM 签名自检 `signatures`），可能随时变化 |
+| `read_only_accounts`、`read_only_exceptions` | 桥的只读账套和只读例外摘要，见 [健康检查](health.md#health-fields) |
+
+`routes` 每项（除分派表里的路由外，另含 `login-check`、`meta`、`compat/status`、`perm/check_operations`）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `path` | 桥路径 |
+| `keys` | 请求体允许的顶层字段，含公共字段；为 null 表示分派表和字段表不一致，应当报告 |
+| `optional` | `keys` 之外的可选字段：写路由的 `idempotency_key`、`caller` 和 `dry_run`。两条专用审核路由没有 `dry_run`；`arap/writeoff/auto` 的 `dry_run` 在 `keys` 里 |
 
 ### archives 每项 {#meta-archives}
 
@@ -79,11 +89,23 @@ GET meta
 | --- | --- |
 | `name`、`title`、`family`、`sub_id`、`verify_sub` | 类型名、标题、所属族、登录子系统 |
 | `tables` | `head`、`id`、`code`、`body`、`body_fk`、`line_id`、`verifier`、`verify_date` |
-| `ops` | 布尔值：`create`、`update`、`delete`、`verify`、`close`、`workflow`、`generate`、`lock`（只有销售订单为 true）、`arap_verify` / `arap_unverify`（能做应收应付审核、弃审的类型）、`writeoff`、`writeoff_cancel`、`writeoff_auto`（参与核销的收付款单、发票、应收应付单）、`arap_voucher`（能制单的六种类型） |
+| `ops` | 各操作是否支持（布尔值），见下 |
 | `sources` | 生单来源，第一个是缺省 |
 | `blocked` | 任何写操作都不能填的字段（小写）：全局名单加该类型的主键、单号、审核人、审核日期列 |
 | `dry_run` | 该类型各写操作的预演模式，如 `{"create": "rollback", "verify": "rollback", "generate": {"sale_order": "rollback"}}`（`generate` 按来源类型分）；不支持预演的组合不出现 |
 | `writable` | 可写字段，见下 |
+
+`ops` 的键：
+
+| 键 | 说明 |
+| --- | --- |
+| `create`、`update`、`delete`、`verify`、`close`、`workflow`、`generate` | 对应操作 |
+| `lock` | 只有销售订单为 true |
+| `arap_verify`、`arap_unverify` | 能做应收应付审核、弃审的类型 |
+| `writeoff`、`writeoff_cancel`、`writeoff_auto` | 参与核销的收付款单、发票、应收应付单 |
+| `arap_merge` | 可并账的单据（发票、应收单、应付单） |
+| `arap_transfer` | 可参与应收冲应付 / 应付冲应收的单据 |
+| `arap_voucher` | 支持制单的单据（发票、应收应付单、收付款单、退款单，共八种） |
 
 `writable`：
 
@@ -91,7 +113,7 @@ GET meta
 - 每个操作 `{"head","lines","required","lines_min","lines_max","line_control"}`。`head` / `lines` 为 null 表示该操作不收表头 / 表体（如 `sale_out` 生单）；否则是 `{"exact":[…],"spans":[{"prefix","from","to"}]}`：`exact` 逐个列出的字段（小写），`spans` 是 `cdefine`、`cfree` 的编号区间，例如 `{"prefix":"cdefine","from":22,"to":37}`。字段名不分大小写。
 - `required`：`{"head":[…],"lines":[…]}`，登录前检查的必填字段。U8 自己要求的字段（例如销售订单的客户）不在这里，缺了由 U8 拒绝。
 - `line_control`：表体控制字段。修改是 `op`、`line_id`（物料清单是 `op`、`sort_seq`，`sort_seq` 也是新增行可写的字段）；生单是 `source_line_id`、`quantity`（必带）。
-- `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在 DOM 外补写），否则 400；按本账套筛过的名单用[字段标签](#fields)。
+- `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在模板外补写），否则 400；按本账套筛过的名单用[字段标签](#fields)。
 
 ## 字段标签 {#fields}
 
@@ -99,8 +121,8 @@ GET meta
 
 ```op
 POST meta/fields
-type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote
-archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment
+type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app
+archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment, expense_item
 ```
 
 <!-- params -->
@@ -133,37 +155,48 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 | 响应键 | 说明 |
 | --- | --- |
 | `head`、`lines` 每项的 `name` | 桥对该类型、该操作接受的可写字段，与 `meta` 的 `kinds[].writable` 同源（自定义项、自由项区间已展开成 `cdefine1`…`cdefine16` 等） |
-| `label`、`type` | 标签和类型。类型为 `bool`、`string`、`int`、`decimal`、`date`，模板标为枚举的字符串字段是 `enum`；不认识的类型按 `string`。模板里没有、仍照样列出的字段（不筛的操作，以及桥在模板外补写的字段、桥自己处理的请求键）两者为 null |
+| `label`、`type` | 标签和类型。类型为 `bool`、`string`、`int`、`decimal`、`date`，模板标为枚举的字符串字段是 `enum`；其他类型按 `string`。模板里没有但仍列出的字段（不筛的操作、桥在模板外补写的字段、桥自己处理的请求键）两者为 null |
 | `enum` | 模板标为枚举、账套枚举定义里有取值的字段都带（`code`、`name`，按顺序）；非字符串的枚举字段 `type` 保留原类型 |
 | `required`、`max_length` | `required`：模板设为必输，或桥自己要求（`meta` 的 `required`）；`max_length` 有才给 |
 | `line_control` | 修改、生单时表体的控制字段（`op`、`line_id`、`sort_seq`、`source_line_id`、`quantity`），与 `lines` 分开列出，结构相同、标签固定；新增时为空数组 |
 | `fields_revision` | 返回的字段列表的 SHA-256，模板改了就变 |
 | `vt_source`、`vt_id`、`card` | 用的是哪种模板：`fixed`（桥固定的模板号）、`user_default`（操作员的缺省模板）、`card_default`（系统缺省模板）、`none`（没有模板；此时 `vt_id` 为 null、标签全为 null）。`card` 是 U8 的卡片号 |
 
-本账套写不成的字段不列出，所以按本账套筛过的名单是 `writable` 的子集：
+本账套不能写入的字段不列出，因此按本账套筛过的名单是 `writable` 的子集：
 
 1. 写入时把字段放进 U8 单据模板、模板里没有就 400 的操作：销售订单新增和修改、销售类（发货单、退货单、销售发票）无来源新增的表头和表体、销售类生单的表头。本账套模板里没有、桥也不在模板外补写的字段不列出。
-2. 落库核对字段（桥按列目录校验、在模板外补写）要求该列在本账套存在才列出：销售订单表头 `caddcode`、`cdefine1`–`16`，表体 `cwhcode`、`cbdefineN`；发货单参照订单生单表头 `caddcode`、`cdefine1`–`16`、`chdefineN`，表体 `cbdefineN`；蓝字销售发票参照发货单生单表体 `cbdefineN`。生单表体也按此筛（与模板无关，取不到模板行时同样筛）；参与计算的 `cgatheringplan`、`cunitid`、`inum` 还须在模板里。
+2. 落库核对字段（桥按列目录校验、在模板外补写）在本账套有该列时才列出：
+    - 销售订单：表头 `caddcode`、`cdefine1`–`16`，表体 `cwhcode`、`cbdefineN`；
+    - 发货单参照订单生单：表头 `caddcode`、`cdefine1`–`16`、`chdefineN`，表体 `cbdefineN`；
+    - 蓝字销售发票参照发货单生单：表体 `cbdefineN`。
+
+    生单表体也按此筛（与模板无关，取不到模板行时同样筛）；参与计算的 `cgatheringplan`、`cunitid`、`inum` 还须在模板里。
 3. 桥自己处理、不进模板的请求键（无来源销售发票的 `cvouchtype`，生单表头的 `cwhcode`、`invoiced`）照常列出；生单的 `cvouchtype` 会写进表头，须在模板里。
 
-其余操作照 `writable` 全列；取不到模板行（`vt_source` 为 `none`）时不做第 1 项。模板取自 `voucheritems`，个别 U8 组件行集里有、模板里没有的字段（如销售订单表体 `ccomunitcode`）此时不列出，仍可照 `writable` 送。
+其余操作列出全部 `writable`；取不到模板行（`vt_source` 为 `none`）时不做第 1 项。个别模板里没有的字段（如销售订单表体 `ccomunitcode`）不列出，仍可按 `writable` 提交。
 
 ### 档案与总账凭证的响应 {#fields-archive}
 
 | 对象 | 响应 | 说明 |
 | --- | --- | --- |
-| 档案 | `{"ok", "archive", "fields": [...], "fields_revision"}` | 字段名是 `meta` 的 `archives[].writable` 标签；`label` 先取标签，再取表列，最后取 U8 列字典，取不到为 null；`type` 为 null，没有枚举；`required` 是桥新增时要求的标签（名称，以及开户银行的账号、所属银行、币种，计量单位组的类型，货位的仓库，计量单位的计量单位组，客户和供应商银行账户的开户行，项目的项目大类）。只读档案 `fields` 为空数组 |
+| 档案 | `{"ok", "archive", "fields": [...], "fields_revision"}` | 见下「档案字段」 |
 | 总账凭证 | `{"ok", "gl": true, "head", "lines", "cash_flow", "fields_revision"}` | 字段名同 `meta` 的 `gl`（分录的 `cash_flow` 类型为 `array`）。标签固定：凭证类别、日期、附件数；科目、摘要、借方、贷方、部门、人员、客户、供应商、项目大类、项目、结算方式、票据号、票据日期、币种、汇率、数量、现金流量；现金流量里的流量项目、借、贷。必填同 `gl.required_head` / `required_line` |
 
-单据的标签全部现查，只有总账凭证的标签是固定的。
+档案字段：
+
+- 字段名是 `meta` 的 `archives[].writable` 标签；`label` 依次取 EAI 标签、表列、U8 列字典，取不到为 null。
+- `type` 为 null，没有枚举。只读档案 `fields` 为空数组。
+- `required` 是桥新增时要求的标签：名称；开户银行的账号、所属银行、币种；计量单位组的类型；货位的仓库；计量单位的计量单位组；客户和供应商银行账户的开户行；项目的项目大类。
+
+单据的标签实时查询，总账凭证的标签固定。
 
 ## 显示模板结构 {#view}
 
-不读单据，给出一个单据类型（U8 卡片）的全部显示模板，以及每张模板上看得见的表头字段和表体列，取法、顺序和标签与 `vouchers/view` 相同。调用方可以事先知道 `vouchers/view` 在各张模板下会给哪些字段，或按模板做界面。
+不读单据，给出一个单据类型（U8 卡片）的全部显示模板，以及每张模板上看得见的表头字段和表体列，取法、顺序和标签与 `vouchers/view` 相同。调用方可以据此得知 `vouchers/view` 在各张模板下返回哪些字段，或按模板做界面。
 
 ```op
 POST meta/view
-type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote
+type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app
 ```
 
 <!-- params -->
@@ -198,25 +231,42 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
 <details markdown="1"><summary>U8 实现</summary>
 
 - `meta` 的 `archives` 里，`rs_file` 是 U8 安装目录下 EAI 字段定义文件（RsXml）的文件名；没有 RsXml 的只读档案 `tags` 为 null。
-- `meta` 只读进程内的表和 U8 安装目录下的 RsXml，不调用 COM；RsXml 按文件缓存，U8 安装变更后要重启桥。`u8co-bridge.exe --dump-meta` 把 `meta` 里与账套无关的静态部分输出成确定的 JSON（供文档生成器使用，不登录 U8、不读运行目录，档案字段表读 `--u8-home` 指向的 U8 安装目录的 RsXml）。
-- `meta/fields` 的**模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：`fixed`（桥固定的模板号，只有质量单据）、`user_default`（经 U8 组件取缺省显示模板的类型：销售类、采购订单、请购单，先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找）、`card_default`（该卡片号的缺省模板 `vouchers.DEF_ID`）；卡片没有缺省模板时用 U8 出厂模板号，也报 `fixed`。桥新增、生单采购和库存单据写入的模板号同此取法，普通采购发票固定 `8165`。
+- `meta` 只读进程内的表和 U8 安装目录下的 RsXml，不调用 COM；RsXml 按文件缓存，U8 安装变更后要重启桥。
+- `u8co-bridge.exe --dump-meta` 把 `meta` 里与账套无关的静态部分输出成确定的 JSON（供文档生成器使用）。不登录 U8、不读运行目录，档案字段表读 `--u8-home` 指向的 U8 安装目录的 RsXml。
+- `meta/fields` 的**模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：
+  1. `fixed`：桥固定的模板号，只有质量单据。
+  2. `user_default`：经 U8 组件取缺省显示模板的类型（销售类、采购订单、请购单），先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找。
+  3. `card_default`：该卡片号的缺省模板 `vouchers.DEF_ID`；卡片没有缺省模板时用 U8 出厂模板号，也报 `fixed`。
+- 桥新增、生单采购和库存单据写入的模板号同此取法，普通采购发票固定 `8165`。
 - `meta/fields` 的档案标签：`label` 取 U8 列字典 `AA_ColumnDic_base.cCaption`；枚举取值来自 `AA_Enum`。
 - `meta/fields` 的标签来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）。
-- `meta/view` 的模板：`vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（即使它的模式不是 0，`vouchers/view` 也用它兜底）。`vt_name` 取 `vouchertemplates_lang`（简体中文）。产品检验单（`QM04`）在示例账套上有三张显示模板，四张打印模板不出现。
-- `meta/view` 的字段：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`；标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`。`enum`：模板标为枚举且 `AA_Enum`（zh-CN）有取值。`meta/view` 只查数据库，不调用 U8 组件。
+- `meta/view` 的模板：
+  - `vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。
+  - 不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。
+  - 卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（即使它的模式不是 0，`vouchers/view` 也用它兜底）。
+  - `vt_name` 取 `vouchertemplates_lang`（简体中文）。
+- `meta/view` 的字段：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`；标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`。
+- `enum`：模板标为枚举且 `AA_Enum`（zh-CN）有取值。`meta/view` 只查数据库，不调用 U8 组件。
+
 
 </details>
 
 ## 账套设置指纹 {#settings-fingerprint}
 
-返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；`detail=1` 分页拉取单块全列明细，用于变更比对和把设置同步到测试通道。
+返回账套 U8 销售/应收应付设置与参照视图的各分块规范 SHA-256 指纹；`detail=1` 分页拉取单块全列明细，用于比对变更和同步设置。
 
 ```op
 GET meta/settings_fingerprint
 ```
 
-- API：`GET /v1/co/meta/settings_fingerprint?acc=801`（摘要按普通读权限，只读账套允许调用）。桥：`GET /u8co/v1/meta/settings_fingerprint?acc=801`，HMAC 签名覆盖含查询串的完整 `RawUrl`；不需要操作员口令，不登录 U8、不占许可点数。客户端命令：`settings-fingerprint --acc 801 [--detail --part aa-agreement --offset 0 --limit 500]`。
-- 摘要模式（缺省）：返回 12 个固定分块（`sales-ref-views`、`sales-extradefine-cols`、`sales-voucher-templates`、`sales-voucher-template-texts`、`sales-voucher-defaults`、`sa-voucher-field-config`、`sa-refer-fill-config`、`sa-voucher-cell-check`、`sa-field-exch`、`acc-options`、`aa-agreement`、`bank`）的规范有序行转储 SHA-256 哈希和条目数。某分块读取失败时该项只有 `part`、`label` 和简短中文 `error`（没有 `hash`），其余分块照常返回；响应里不含服务器的错误原文。
+- API：`GET /v1/co/meta/settings_fingerprint?acc=801`（摘要按普通读权限，只读账套允许调用）。
+- 桥：`GET /u8co/v1/meta/settings_fingerprint?acc=801`，HMAC 签名覆盖含查询串的完整 `RawUrl`；不需要操作员口令，不登录 U8、不占许可点数。
+- 客户端命令：`settings-fingerprint --acc 801 [--detail --part aa-agreement --offset 0 --limit 500]`。
+- 摘要模式（缺省）：返回 12 个固定分块的规范有序行转储 SHA-256 哈希和条目数。分块为：
+    - `sales-ref-views`、`sales-extradefine-cols`、`sales-voucher-templates`、`sales-voucher-template-texts`、`sales-voucher-defaults`
+    - `sa-voucher-field-config`、`sa-refer-fill-config`、`sa-voucher-cell-check`、`sa-field-exch`
+    - `acc-options`、`aa-agreement`、`bank`
+- 某分块读取失败时该项只有 `part`、`label` 和简短中文 `error`（没有 `hash`），其余分块正常返回；响应里不含服务器的错误原文。
 - 明细模式：`detail=1&part=<分块标识>[&offset=0&limit=500]`（`limit` 上限 1000）是运维读取：API 只放行信任项写了 `stats: true`（且令牌有读或写权限）的调用方，否则 403 `forbidden`。返回该分块的全部列和行：
 
 | 字段 | 含义 |
@@ -226,7 +276,7 @@ GET meta/settings_fingerprint
 | `key` | 主键列（没有主键时为分块声明的自然键） |
 | `scope` | 复制范围 `[{column, values}]`：先删这些列同时取这些值的行再插入；`column` 与 `columns` 同一写法；无限定为空数组 |
 | `replace` | 复制方式：`scope`、`key`（按键替换）、`table`（整表替换）；不可复制为空串 |
-| `copyable` | 行能否整行复制到测试通道；结构分块（视图列、自定义项列）、开户银行（只含编码与停用标志）为 `false` |
+| `copyable` | 行能否整行复制；结构分块（视图列、自定义项列）、开户银行（只含编码与停用标志）为 `false` |
 | `table`、`db`、`identity` | 底层表名（结构分块为空串）、所在库（`data` 为账套库）、标识列名（没有为空串，复制时需要 `IDENTITY_INSERT`） |
 | `hash`、`items`、`total`、`offset`、`limit`、`has_more` | 该分块全量行的 SHA-256、总行数、分页信息 |
 
@@ -242,7 +292,18 @@ GET meta/settings_fingerprint
 
 ## 单据画像 {#parity-profile}
 
-在服务器端按 SQL 统计窗口内手工单据的参照视图与目标表各列关系计数（`SAME` / `DIFF` / `TARGET_NULL` / `SOURCE_NULL` / `BOTH_NULL`，规整 `null ≡ 0 ≡ ''`），并按 `copy`（非双空样本 ≥ 30 且 `SAME ≥ 99%`，手工照搬）、`own`（非双空样本 ≥ 30 且 `SAME ≤ 1%`，手工几乎从不照搬，桥不照搬）、`mixed`（其余，照旧照搬）、`unknown`（样本 < 30）分类，生成单据画像 JSON。`skipped` 列出画像生效后会停止照搬的列（已排除受保护的列），供确认画像的人核对。
+统计窗口内手工单据的参照视图与目标表各列关系计数（`SAME` / `DIFF` / `TARGET_NULL` / `SOURCE_NULL` / `BOTH_NULL`，`null`、`0`、`''` 视为相同），按下表分类，生成单据画像 JSON。
+
+| 分类 | 条件（非双空样本） | 桥是否复制该列 |
+| --- | --- | --- |
+| `copy` | 样本 ≥ 30 且 `SAME ≥ 99%` | 复制 |
+| `own` | 样本 ≥ 30 且 `SAME ≤ 1%` | 不复制 |
+| `mixed` | 其余 | 复制 |
+| `unknown` | 样本 < 30 | 复制 |
+
+受保护的列总是复制，见 [配置参考](../../configuration.md) 的 `parityProfile`。
+
+`skipped` 列出画像生效后桥不再复制的列（已排除受保护的列），供确认画像的人核对。
 
 ```op
 POST meta/parity_profile

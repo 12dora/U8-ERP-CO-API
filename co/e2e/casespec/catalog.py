@@ -55,6 +55,8 @@ from co.e2e.casespec.arap_voucher_merge import voucher_merge_cases
 from co.e2e.casespec.arap_voucher_income import voucher_income_cases
 from co.e2e.casespec.arap_voucher_digest import voucher_digest_cases
 from co.e2e.casespec.arap_voucher_redo import voucher_redo_cases
+from co.e2e.casespec.arap_voucher_redo_receipt import voucher_redo_receipt_cases
+from co.e2e.casespec.arap_voucher_redo_split import voucher_redo_split_cases
 from co.e2e.casespec.arap_voucher_inplace import voucher_inplace_cases
 from co.e2e.casespec.arap_voucher_unaudit import voucher_unaudit_cases
 from co.e2e.casespec.arc_exch import exch_cases
@@ -242,7 +244,7 @@ def build_cases(bag: dict) -> list[CaseSpec]:
     later += av_cases()  # 应收制单、取消制单（取消制单自己清理，失败时 AV_CLEANUP 补偿）
     # 应收合并制单（自建两张收款单；外币发票 + 应收单）；应收单单独制单；销售发票制单改写收入科目（自建订单、两张发货单、发票）；应收凭证重做（同样自建发票、制单）：
     # 都自己取消制单、弃审、删除清理。
-    later += voucher_merge_cases() + voucher_bill_cases() + ar_bill_voucher_cases() + voucher_income_cases() + voucher_redo_cases() + voucher_inplace_cases() + voucher_digest_cases() + voucher_unaudit_cases()
+    later += voucher_merge_cases() + voucher_bill_cases() + ar_bill_voucher_cases() + voucher_income_cases() + voucher_redo_cases() + voucher_redo_split_cases() + voucher_redo_receipt_cases() + voucher_inplace_cases() + voucher_digest_cases() + voucher_unaudit_cases()
     later += openings_cases()  # 采购期初记账（预演、已记账时 409、坏 module）
     later += periods_cases()  # 月末结账（预演逐月结账、顺序拒绝、坏 module；非测试账套 N/A）
     later += ia_cases()  # 存货核算（预演记账、预演期末处理、坏 action；非测试账套 N/A）

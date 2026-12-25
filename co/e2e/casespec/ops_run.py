@@ -52,6 +52,8 @@ from co.e2e.casespec.arap_voucher_merge import VOUCHER_MERGE_OPS
 from co.e2e.casespec.arap_voucher_income import VOUCHER_INCOME_OPS
 from co.e2e.casespec.arap_voucher_digest import VOUCHER_DIGEST_OPS
 from co.e2e.casespec.arap_voucher_redo import VOUCHER_REDO_OPS
+from co.e2e.casespec.arap_voucher_redo_receipt import VOUCHER_REDO_RECEIPT_OPS
+from co.e2e.casespec.arap_voucher_redo_split import VOUCHER_REDO_SPLIT_OPS
 from co.e2e.casespec.arap_voucher_inplace import VOUCHER_INPLACE_OPS
 from co.e2e.casespec.arap_voucher_unaudit import VOUCHER_UNAUDIT_OPS
 from co.e2e.casespec.arc_exch import EXCH_OPS
@@ -313,6 +315,8 @@ _OPS.update(VOUCHER_BILL_OPS)
 _OPS.update(VOUCHER_INCOME_OPS)
 # 应收凭证重做（arap_voucher_redo）；应收凭证原地改正（arap_voucher_inplace）；发票取消制单连带弃审（arap_voucher_unaudit）。
 _OPS.update(VOUCHER_REDO_OPS)
+_OPS.update(VOUCHER_REDO_SPLIT_OPS)
+_OPS.update(VOUCHER_REDO_RECEIPT_OPS)
 _OPS.update(VOUCHER_INPLACE_OPS)
 _OPS.update(VOUCHER_UNAUDIT_OPS)
 # 销售发票按行摘要（制单、重做，arap_voucher_digest）。

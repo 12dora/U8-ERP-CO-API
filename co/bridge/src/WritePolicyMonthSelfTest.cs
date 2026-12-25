@@ -333,6 +333,12 @@ namespace U8Co
                 && DocMonthDates.VoucherSourcesSql("ap_payment") == DocMonthDates.ApPaymentSql
                 && DocMonthDates.VoucherSourcesSql("ar_refund") == DocMonthDates.ArRefundSql
                 && DocMonthDates.VoucherSourcesSql("ap_refund") == DocMonthDates.ApRefundSql);
+            // 来源单据的先后与重做同一个取法：没有分录的行（ino_id 0）不参与。
+            foreach (string type in new string[] { "sale_invoice", "purchase_invoice", "ar_bill", "ap_bill", "ar_receipt", "ar_refund", "ap_payment", "ap_refund" })
+            {
+                Expect("voucher sources order " + type, DocMonthDates.VoucherSourcesSql(type).Contains(" order by " + ArapVoucherRedoCheck.FirstEntry + ", ")
+                    && ArapVoucherRedoCheck.SourceRowsSql(type).Contains(ArapVoucherRedoCheck.FirstEntry));
+            }
             Expect("voucher sources unknown", DocMonthDates.VoucherSourcesSql("sale_order") == null);
         }
 

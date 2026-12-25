@@ -52,7 +52,7 @@ archive: department, person, operator, role
  "watermark": "1234567"}
 ```
 
-- 列表项的键、翻页和增量见 [列表](overview.md#list)。`operator`、`role` 的 `ufts`、`watermark` 为 `null`，整轮重读。
+- 列表项的键、翻页和增量见 [列表](overview.md#list)。`operator`、`role` 的列表不带 `ufts`、`watermark`，整轮重读。
 
 批量读取同一类部门、人员、操作员或角色档案的 1 到 20 条。
 
@@ -203,7 +203,11 @@ archive: person
 
 ## 操作员与角色 {#operator-role}
 
-`operator`（U8 操作员）、`role`（角色）只读，数据在 U8 系统库。只列本账套有授权的：操作员本人或所属角色在本账套、请求年度或年度库启用年度有任一授权；角色本身有这样的授权。系统管理员（`admin`）不列；不在范围内的编码 `get` 404。
+`operator`（U8 操作员）、`role`（角色）只读，数据在 U8 系统库。只列本账套有授权的：
+
+- 操作员：本人或所属角色在本账套的请求年度或年度库启用年度有任一授权。
+- 角色：本身有这样的授权。
+- 系统管理员（`admin`）不列；不在范围内的编码 `get` 404。
 
 只有请求年度的账套主管能读，否则 403 `no_permission`。`get` 的 `fields` 与 `list` 的每一项相同；`name_like` 按姓名或角色名称匹配；口令、口令日期、邮箱、手机、系统用户名等列不读。
 
@@ -239,8 +243,16 @@ POST archives/person_salesperson
 {"ok": true, "archive": "person", "code": "P901", "salesperson": true, "changed": true}
 ```
 
-- `salesperson` 必填：`true` 设为业务员，`false` 取消。`dept`（业务部门编码，最长 12，须是已有的末级部门，省略时取人员档案的部门）、`valid_date`（业务员有效日期 `yyyy-MM-dd`，年份不早于 1900，省略时 U8 取登录日期）只在 `salesperson` 为 `true` 时给，取消时给了 400。`expect` 可选，是调用方认为的当前是否业务员，省略则不校验。
-- 当前已是请求的状态时成功返回 `changed: false`，不调用 U8，预演同样如此。取消业务员时 U8 同时删除业务员档案行；人员已在总账辅助核算（人员往来）中使用时 U8 拒绝，409 `u8_rejected`（消息为 U8 原文）。
+| 字段 | 规则 |
+| --- | --- |
+| `salesperson` | 必填：`true` 设为业务员，`false` 取消 |
+| `dept` | 业务部门编码，最长 12，须是已有的末级部门；省略时取人员档案的部门 |
+| `valid_date` | 业务员有效日期 `yyyy-MM-dd`，年份不早于 1900；省略时 U8 取登录日期 |
+| `expect` | 可选，调用方认为的当前是否业务员；省略则不校验 |
+
+- `dept`、`valid_date` 只在 `salesperson` 为 `true` 时给，取消时给了 400。
+- 当前已是请求的状态时返回 `changed: false`，不调用 U8（预演同样）。
+- 取消业务员时 U8 同时删除业务员档案行；人员已在总账辅助核算（人员往来）中使用时 U8 拒绝，409 `u8_rejected`（U8 原文）。
 - 设为业务员要有业务部门：没有可用部门 409 `dept_required`，部门不存在或不是末级 409 `dept_invalid`。
 - 功能权限「设置业务员」`AS020T`（放行「人员档案编辑」`AS020` 不连带）；数据权限：人员，设为业务员时业务部门另按部门数据权限判断。
 - 预演 `validate`：校验完停在 U8 之前，响应 `{"ok": true, "dry_run": true, "mode": "validate", "archive", "code", "salesperson", "changed"}`。
@@ -272,11 +284,14 @@ POST archives/person_operator
 {"ok": true, "person": "P901", "user": "op002", "linked": true}
 ```
 
-- 请求里的 `operator` 是登录用的操作员，所以被对应的操作员键名叫 `user`（最长 20）。`person` 是人员编码。`action` 为 `link` 建立对应，`unlink` 解除。响应的 `person`、`user` 是库里存的写法，`linked` 是处理后的状态。在 `archives/list` 的 `operator` 里能看到对应的人员（`person_code`）。
-- 一个人员只对应一个操作员，一个操作员只对应一个人员。已有对应的人员或操作员再 `link` 一律 409 `state_mismatch`，不自动替换，先 `unlink` 再 `link`；`error.detail.current` 给现有的对应（`user` 或 `person`，空串表示没有）。
-- `link`：人员须在人员档案里（404）；操作员须在系统库里、不是系统管理员 `admin`（404）、未停用（否则 409）。账套的人事参数打开「离职人员停用操作员」时 U8 会停用离职人员的操作员，桥不写系统库，所以这种账套上不在职的人员 409，不对应。
-- `unlink`：这一对须正是现有的对应，否则 409（人员没有对应，或对应的是别的操作员）；操作员已从系统库删除时也能解除。撤销就是反向的 `action`。
-- 功能权限「对应操作员」`AS020R`（放行 `AS020`、`AS020T` 不连带）；数据权限：人员，以及人员所在部门的部门数据权限。预演 `rollback`：真实写入并回读，提交前回滚，库不变。
+- `person` 是人员编码，`user` 是被对应的操作员编码（最长 20；`operator` 是登录操作员）。`action` 为 `link` 建立对应，`unlink` 解除。
+- 响应的 `person`、`user` 是库里存的写法，`linked` 是处理后的状态。`archives/list` 的 `operator` 项带对应的人员（`person_code`）。
+- 一个人员只对应一个操作员，反之亦然。已有对应时 `link` 返回 409 `state_mismatch`，须先 `unlink`；`error.detail.current` 给现有的对应（`user` 或 `person`，空串表示没有）。
+- `link`：人员须在人员档案里（404）；操作员须在系统库里且不是 `admin`（404），未停用（否则 409）。
+- 账套人事参数「离职人员停用操作员」打开时，不在职的人员不能对应（409）。
+- `unlink`：这一对须正是现有的对应，否则 409；操作员已从系统库删除时也能解除。
+- 功能权限「对应操作员」`AS020R`（放行 `AS020`、`AS020T` 不连带）；数据权限：人员，以及人员所在部门的部门数据权限。
+- 预演 `rollback`：写入并回读后在提交前回滚。
 
 | 状态码 | 含义 |
 | --- | --- |

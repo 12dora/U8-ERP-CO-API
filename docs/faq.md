@@ -26,11 +26,11 @@ U8。每次请求都以调用方给出的操作员登录，U8 按该操作员的
 
 ### 为什么返回 504 `outcome_unknown`？
 
-请求已交给 U8 执行，但在时限内没有拿到确定的结果：桥等了 75 秒任务仍在执行，或 U8 自行提交后回读失败，或网络在请求送出后中断。写操作可能已经生效。带了幂等键的先用 `idempotency/get` 查询；否则用 `vouchers/load`、`vouchers/list`、`gl/vouchers/load`、`archives/get` 核对，再决定是否重试。
+请求已交给 U8 执行，但在时限内没有拿到确定的结果：桥等了 75 秒任务仍在执行（`ia/post`、`ia/period_end`、`openings/post` 的 `module=ia`、存货核算月末结账等长时操作为 `iaCommandSeconds` + 60 秒，通用报表运行为其时间预算 + 75 秒），或 U8 自行提交后回读失败，或网络在请求送出后中断。写操作可能已经生效。带了幂等键的先用 `idempotency/get` 查询；否则用 `vouchers/load`、`vouchers/list`、`gl/vouchers/load`、`archives/get` 核对，再决定是否重试。
 
 ### 审核返回 409 `state_mismatch`，可以重试吗？
 
-先看 `message`。调用前单据已是目标状态，说明无需再做；提交后回读对不上，说明事务已提交，不要把同一次审核再发一遍，到 U8 中查看实际状态。
+先看 `message`。调用前单据已是目标状态，说明无需再做。提交后回读对不上时返回 504 `outcome_unknown`（销售报价单仍为 409）：事务已经提交，先读取单据核对，不要直接重发。
 
 ### 为什么返回 422 `login_failed`？
 

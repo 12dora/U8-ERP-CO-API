@@ -6,7 +6,7 @@ types: sale_quote
 
 销售报价单（`sale_quote`）记录向客户的报价，审核后可由[销售订单](sale-order.md#generate-quote)参照生成，订单行回写报价单行的累计订货数量。
 
-行主键 `line_id` 是 `SA_QuoDetails.AutoID`，主键是 `SA_QuoMain.ID`。读取按操作员的数据权限（客户、部门、业务员、销售类型、存货）过滤。支持整单关闭、打开（`vouchers/close`，`OrderClose` vt 21，表体无关闭列故不支持 `line_ids`，未审核报价单也可关闭）。通用规则见[单据通用规则](../../guide/vouchers.md)。
+行主键 `line_id` 是 `SA_QuoDetails.AutoID`，主键是 `SA_QuoMain.ID`。读取按操作员的数据权限（客户、部门、业务员、销售类型、存货）过滤。只支持整单[关闭、打开](#close)，不支持变更。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
@@ -112,7 +112,8 @@ type: sale_quote
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 2}
 ```
 
-- 只改未审核、未关闭、没有销售订单参照的报价单：已审核 409 `state_mismatch`「单据已审核」，有订单参照 409「销售报价单已有销售订单参照，请先删除销售订单」，在审批中 409 `workflow_enabled`。U8 销售报价单卡片（`SA_16voucher`）没有「变更」按钮、`SA_QuoMain` 没有 `cChanger` / `cChangeMemo` 列，因此不接入 `vouchers/change`（400）；已审核报价单须先弃审再修改。
+- 只改未审核、未关闭、没有销售订单参照的报价单：已审核 409 `state_mismatch`「单据已审核」，有订单参照 409「销售报价单已有销售订单参照，请先删除销售订单」，在审批中 409 `workflow_enabled`。
+- 不支持变更（`vouchers/change` 返回 400）；已审核的报价单须先弃审再修改。
 - 字段名单同新增；`add` 行必填 `cinvcode`、`iquantity`（大于 0）。改了数量、件数、换算率、单价或税率的行由接口调用 U8 重算金额；只给 `inum` 时按件数重算数量。不能删光明细（400）。
 - 已有行不能换存货、计量单位或单位组（`cinvcode`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode` 与原行不同时 400），请删除该行后新增。
 - 表头改了币种 `cexch_name` 或汇率 `iexchrate`：各行按原数量和单价由接口调用 U8 重算本币金额。
@@ -164,6 +165,7 @@ action: verify, unverify
 - 弃审要求未关闭、没有销售订单参照（409「销售报价单已有销售订单参照，请先删除销售订单」）。
 - 功能权限：审核 `SA03000103`，弃审 `SA03000111`。审核后可用[销售订单参照生单](sale-order.md#generate-quote)。
 - 新增、修改、删除、审核在同一事务里完成，U8 拒绝时回滚并 409 `u8_rejected`；预演见[预演](../../guide/writes.md#dry-run)。
+- 审核、弃审提交后回读审核人不符：409 `state_mismatch`。事务已经提交，先读取单据核对，不要直接重发。
 
 ## 关闭与打开 {#close}
 
@@ -186,14 +188,20 @@ action: close, open
  "closed": true, "closed_by": "演示", "closed_at": "", "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 未审核报价单也可关闭（组件实测 U8 `OrderClose` vt 21 允许）；未审核单据审批在途时 409 `workflow_enabled`；打开要求表头已关闭。
+- 未审核的报价单也可关闭；未审核单据审批在途时 409 `workflow_enabled`。打开要求表头已关闭。
 - 功能权限：`SA03000104`（关闭）、`SA03000112`（打开）。响应 `lines` 随表头 `closed` 返回。支持 `dry_run` 与组合写入；通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 **组件**
 
-销售 CO `VoucherCO_Sa.ClsVoucherCO_SA`，`Init` 的单据类型取类型库枚举 `VoucherTypeSA.SAQuo`（21），卡片 16。新增：`GetDefaultVoucherDom` 取模板，`getDefaltVTID` 取显示模板，逐行 `BodyCheck` 重算价税，`GetVoucherNO` 取号写入 `cCode`（不给号时 `Save` 报「未设置对象变量」，接口 409「没有生成报价单号」），`Save(头, 体, 0, "")`；新单主键只认 `Save` 给出的值。修改：`GetVoucherData` 读入，`Save` 状态 1。删除：每行 `editprop=D` 后 `Delete`。审核、弃审：`VerifyVouch(表头, 布尔)`。这几项都遵从 `bManualTrans`，在请求连接的事务里。
+- 销售 CO `VoucherCO_Sa.ClsVoucherCO_SA`，`Init` 单据类型 `VoucherTypeSA.SAQuo`（21），卡片 16；各操作遵从 `bManualTrans`，在请求连接的事务里。
+- 新增：`GetDefaultVoucherDom` 取模板，逐行 `BodyCheck` 重算价税，`GetVoucherNO` 取号写入 `cCode`（取不到号时 409「没有生成报价单号」），`Save`。
+- 修改：`GetVoucherData` 读入，`Save` 状态 1。删除：每行 `editprop=D` 后 `Delete`。审核、弃审：`VerifyVouch`。
+
+**关闭与打开**
+
+关闭、打开走 `OrderClose`，单据类型 21。
 
 **读取与列表**
 

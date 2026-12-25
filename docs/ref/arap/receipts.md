@@ -139,7 +139,12 @@ POST vouchers/update
 type: ar_receipt, ap_payment, ar_refund, ap_refund
 ```
 
-可写字段与新增字段相同（含往来单位 `cDwCode`、币种 `cexch_name`、汇率 `iExchRate` 及开户行、合同、订单、阶段编码等扩展字段；改表头 `cDwCode` 时接口同步更新未显式指定 `cCusVen` 的表体行，换币种或汇率时重算未显式给金额的保留行）。以收款单为例：
+可写字段与新增字段相同，含往来单位 `cDwCode`、币种 `cexch_name`、汇率 `iExchRate`，以及开户行、合同、订单、阶段编码等扩展字段。
+
+- 改表头 `cDwCode` 时，接口同步更新未显式指定 `cCusVen` 的表体行。
+- 换币种或汇率时，重算未显式给金额的保留行。
+
+以收款单为例：
 
 <!-- fields update ar_receipt -->
 
@@ -221,7 +226,7 @@ action: verify, unverify
 - 新增、修改、删除、审核、弃审走 UFAPBO 的 `clsCloseBill`：修改以 `SaveVouch(…, IsAdd=false)` 保存，在桥的事务里；审核走 `Sign`、弃审走 `CancelSign`。
 - 审核成功的判定：U8 返回成功，桥在本连接提交后 `@@TRANCOUNT` 为 0，并在新连接上读到审核人等于登录操作员姓名。
 - 退款单：U8 审核时把退款登记成负数往来明细（`iFlag` 0 往来行、6 结算行、3 票据登记行）。
-- 票据登记生成的收款单标记 `cSrcFlag='C'`、`cCoVouchType='50'`。弃审条件：票据号与来源号一致、来源票据的 `iCloseID` 指向本单（分包票据的收款单票据号是「票据号-起-止」，起止须与票据的子票区间一致）、票据不是期初、没有处理记录（`AP_Note_Sub`）、余额等于票面、没换票；不满足 409 `state_mismatch`，如「票据 X 已有处理记录（结算、贴现、背书等），不能弃审其收款单」。其余弃审条件照旧。
+- 票据登记生成的收款单标记 `cSrcFlag='C'`、`cCoVouchType='50'`。弃审条件：票据号与来源号一致、来源票据的 `iCloseID` 指向本单（分包票据的收款单票据号是「票据号-起-止」，起止须与票据的子票区间一致）、票据不是期初、没有处理记录（`AP_Note_Sub`）、余额等于票面、没换票；不满足 409 `state_mismatch`，如「票据 X 已有处理记录（结算、贴现、背书等），不能弃审其收款单」。已生成凭证、已核销、期间已结账等其他弃审条件同样适用。
 - 表头会计期间 `iPeriod` 随单据日期所在月份。
 
 </details>

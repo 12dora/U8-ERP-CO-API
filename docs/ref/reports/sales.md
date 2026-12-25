@@ -5,7 +5,14 @@ summary: 在手订单、价格历史、客户变动、准时交付、销售毛�
 
 销售报表只读数据库，不调用 U8 组件，单账套。
 
-多数报表不翻页：`open_orders`、`sales_price_history` 用 `limit` 截断，`count` 是返回行数，`truncated` 为 true 表示还有没返回的行；`customer_churn` 每张名单各取前 `limit` 个，`counts` 是全部个数；`sales_otif` 的分组和逾期明细各有上限。`dispatch_match`、`price_list`、`order_execution` 翻页。通用规则见 [报表通用参数](overview.md)。
+多数报表不翻页：
+
+- `open_orders`、`sales_price_history` 用 `limit` 截断，`count` 是返回行数，`truncated` 为 true 表示还有没返回的行。
+- `customer_churn` 每张名单各取前 `limit` 个，`counts` 是全部个数。
+- `sales_otif` 的分组和逾期明细各有上限。
+- `dispatch_match`、`price_list`、`order_execution` 翻页。
+
+通用规则见 [报表通用参数](overview.md)。
 
 金额是本币两位小数，数量是存货主计量单位、六位小数，单价六位小数。
 
@@ -112,7 +119,8 @@ POST reports/customer_churn
 | 列 | 含义 |
 | --- | --- |
 | `new`、`lost`、`declining` | 三张名单，各取前 `limit` 个。每项列见下 |
-| `new[].customer_code`、`customer_name` 等 | 三张名单每项相同：`customer_code`、`customer_name`、`person_name`（该客户最后一张发票上的业务员）、`first_date`、`last_date`（到 `date_to` 为止第一张、最后一张发票日期）、`revenue_current`、`revenue_baseline`（两个窗口的无税本币收入）、`months_current`、`months_baseline`（窗口里有发票的自然月个数） |
+| `new[].*`、`lost[].*`、`declining[].*`（客户） | 三张名单列相同：`customer_code`、`customer_name`、`person_name`（该客户最后一张发票上的业务员）、`first_date`、`last_date`（到 `date_to` 为止第一张、最后一张发票日期） |
+| `new[].*`、`lost[].*`、`declining[].*`（收入） | `revenue_current`、`revenue_baseline`（两个窗口的无税本币收入）、`months_current`、`months_baseline`（窗口里有发票的自然月个数） |
 | `order` | 名单排序：`revenue` 按下述收入或降幅从大到小；`code` 按客户编码（字段权限遮蔽金额时） |
 | `counts` | `{new, lost, declining, active}`：前三项是各名单全部个数，`active` 是当前窗口有发票的客户数 |
 | `windows` | 实际使用的 `{current_from, current_to, baseline_from, baseline_to}`。基线起日 = `date_from` 减 `lookback_months` 个月 |
@@ -137,7 +145,8 @@ POST reports/customer_churn
 - 收入 = 已复核、非期初销售发票的无税本币金额，红字为负，与 [`mgmt/sales`](mgmt.md#mgmt-sales) 一致。
 - `new`：当前窗口有发票且 `revenue_current` 大于 0，`date_from` 之前从没有过发票；按 `revenue_current` 从大到小。
 - `lost`：基线窗口收入为正，当前窗口没有任何发票；按 `revenue_baseline` 从大到小。
-- `declining`：两个窗口都有发票，基线收入为正，且当前月均收入 < 基线月均收入 × (100 − `decline_pct`) ÷ 100；按月均收入下降额从大到小。月均 = 窗口收入 ÷ 窗口月数（窗口恰好是整月时取整数月，否则按天数 ÷ 30.4375）。
+- `declining`：两个窗口都有发票，基线收入为正，且当前月均收入 < 基线月均收入 × (100 − `decline_pct`) ÷ 100；按月均收入下降额从大到小。
+- 月均 = 窗口收入 ÷ 窗口月数。窗口恰好是整月时取整数月，否则按天数 ÷ 30.4375。
 
 窗口内有发票的客户超过 20000 个时 400，请缩短日期范围或回看月数。
 
@@ -195,9 +204,11 @@ POST reports/sales_otif
 
 - 订单范围：已审核订单里数量大于 0 的行。已关闭（表头或订单行有关闭人）且从未发货的行视为作废，不统计；关闭但发过货的行照常统计。
 - 首次发货日是符合条件的单据里最早的日期，只比日期。红字、退货行不算发货。
-- `overdue[].shipped_qty` 含未审核单据，仅供参考：大于 0 说明有单据还没审核。
+- `overdue[].shipped_qty` 含未审核单据，仅供参考：大于 0 说明有单据未审核。
 - `groups` 按订单行数从多到少；`overdue` 按预发货日期从早到晚。
-- 建议比率（调用方算）：准时率 = `on_time ÷ shipped_lines`。OTIF 有两种口径：`in_full_on_time ÷ (lines − not_due)` 把逾期未发的行也算进分母；`in_full_on_time ÷ shipped_lines` 只看已发货的行（[`mgmt/ops`](mgmt.md#mgmt-ops) 的 `otif_pct` 用这一种）。
+- 建议比率（调用方算）：准时率 = `on_time ÷ shipped_lines`。OTIF 有两种口径：
+  - `in_full_on_time ÷ (lines − not_due)`：逾期未发的行也算进分母。
+  - `in_full_on_time ÷ shipped_lines`：只看已发货的行（[`mgmt/ops`](mgmt.md#mgmt-ops) 的 `otif_pct` 用这一种）。
 
 **权限**：功能权限 `SA030105_01`；数据权限同 `open_orders` 的对象（客户、部门、业务员、销售类型、存货），加在订单行上；没有字段遮蔽。
 
@@ -247,20 +258,27 @@ POST reports/sales_margin
 ```
 
 - 缺省只含销售已复核的发票；`include_unverified` 为 true 时连未复核的一起算。期初发票不算，红字发票是负数、照实相加。
-- 毛利只用取到成本的行算：看 `complete` 和 `uncosted_lines`，不要拿 `amount` 直接减 `cogs`。
+- 毛利只用取到成本的行算：看 `complete` 和 `uncosted_lines`，不能用 `amount` 直接减 `cogs`。
 - 分组结果超过 20000 组返回 400 `bad_request`，请用 `group_by`、`customer`、`inv` 等缩小范围。
 - 字段权限会遮金额时按分组键排序，不按收入排。
-- 没有符合的发票行时（包括 `group_by` 为空）返回 `count`、`groups` 为 0，`items` 为空，`totals` 全为 0。金额按两位小数取整，`uncosted_amount` 取取整后的 `amount` 减 `costed_amount`，两者之和恒等于 `amount`。
+- 没有符合的发票行时（包括 `group_by` 为空）返回 `count`、`groups` 为 0，`items` 为空，`totals` 全为 0。
+- 金额按两位小数取整；`uncosted_amount` 取取整后的 `amount` 减 `costed_amount`，两者之和恒等于 `amount`。
 
 **口径**
 
 - 收入：发票表体的无税本币金额（含税另给），按发票日期取，已复核、非期初。
-- 成本：发票行 → 发货单行 → 该发货单行生成的销售出库单行 → 存货核算明细账的销售成本行（单据类型 32、3201，销售成本标志），金额取明细账的出库金额，数量取出库数量。发票行成本 = 开票数量 × 该发货单行全部出库行的成本合计 ÷ 数量合计，同一发货单行开几张发票、分几次出库都按单价分摊。
+- 成本：
+  - 取数链：发票行 → 发货单行 → 该发货单行生成的销售出库单行 → 存货核算明细账的销售成本行（单据类型 32、3201，销售成本标志）。金额取明细账的出库金额，数量取出库数量。
+  - 发票行成本 = 开票数量 × 该发货单行全部出库行的成本合计 ÷ 数量合计。同一发货单行开几张发票、分几次出库都按单价分摊。
 - 取不到成本的发票行：没有发货单、没有出库单、出库行未记账（没有核算明细行）、出库数量合计为 0。这些行的收入计入 `amount`、`uncosted_amount`，不进毛利。
 - 不用发票行自己的 `icostsum`、`icostquantity`。成本结转方式为销售发票、成本行不挂在出库单行上的账套，成本取不到。
 - 与 [经营管理销售分析](mgmt.md#mgmt-sales) 的成本口径不同：它按存货核算会计期间取销售成本，本报表按发票日期取，同一区间两者一般不相等。
 
-**权限**：功能权限 `SA040504_01`，或销售发票的查询、列表权限（同经营管理销售分析）任一；数据权限按客户、存货，业务员、部门可空；字段权限：收入、成本分别按销售发票、销售出库单的字段权限对象遮蔽，金额一并置空。
+**权限**：
+
+- 功能权限：`SA040504_01`，或销售发票的查询、列表权限（同经营管理销售分析）任一。
+- 数据权限：客户、存货，业务员、部门可空。
+- 字段权限：收入、成本分别按销售发票、销售出库单的字段权限对象遮蔽，金额一并置空。
 
 ## 发货单开票收款勾对 {#dispatch_match}
 
@@ -356,7 +374,10 @@ POST reports/price_list
 - 按表主键排序。
 - 查哪种价格表，操作员就要有对应的一组功能权限，缺了 403（如「没有客户价格表查询权限」）。
 
-**权限**：功能权限：路由接受任一：客户价格 `SA0312030101`、存货价格 `SA0312020101`、供应商存货价格 `PU060105` / `PU060106`；处理时再按 `kind` 要求对应的一组。数据权限：客户、供应商（可空）、存货。
+**权限**：
+
+- 功能权限：路由接受任一：客户价格 `SA0312030101`、存货价格 `SA0312020101`、供应商存货价格 `PU060105` / `PU060106`；处理时再按 `kind` 要求对应的一组。
+- 数据权限：客户、供应商（可空）、存货。
 
 ## 订单执行 {#order_execution}
 
@@ -424,11 +445,14 @@ type: sale_order, purchase_order
 | `next` / `after` | `{订单 id, 行 id}` 游标 | `{订单日期, 订单 id, 行 id}` 的不透明游标，原样放回 `after`；下一页严格接在上一页最后一行之后，不重读前面的页 |
 | 游标有效范围 | 只对产生它的 `order` 有效，换了 `order` 要从头读 | 同左 |
 | 错误 | 游标错误 400，`field` 为 `after` | 同左；游标里的日期须在 1753-01-01 到 9999-12-31 23:59:59.997 内，否则也是 400 |
-| `order_applied` | 总是 `true`（`asc` 不转给桥） | `true` 按请求排序；`false` 表示服务端尚未支持 `desc`：列表是最旧在前，`next` 是 `asc` 游标，继续读时不要带 `order` |
+| `order_applied` | 总是 `true`（`asc` 不转给桥） | `true` 按请求排序；`false` 表示桥版本不支持 `desc`：列表是最旧在前，`next` 是 `asc` 游标，继续读时不要带 `order` |
 
 `order` 不是 `asc` / `desc`：400，`field` 为 `order`。没给 `order` 时响应没有 `order_applied`。
 
-**权限**：功能权限销售订单 `SA03010104` / `SA03010201` 或采购订单 `PU0310`，再按 `type` 要求对应类型；数据权限同该订单类型的 [`vouchers/list`](../../guide/vouchers.md#list)：记录级条件（客户、供应商、部门、业务员、销售 / 采购类型、表体存货）加在订单表头上，整张订单要么全列要么不列。
+**权限**：
+
+- 功能权限：销售订单 `SA03010104` / `SA03010201` 或采购订单 `PU0310`，再按 `type` 要求对应类型。
+- 数据权限同该订单类型的 [`vouchers/list`](../../guide/vouchers.md#list)：记录级条件（客户、供应商、部门、业务员、销售 / 采购类型、表体存货）加在订单表头上，整张订单要么全列要么不列。
 
 ## 单据追溯 {#doc_trace}
 
@@ -459,8 +483,10 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | --- | --- |
 | 销售 | 销售报价单 → 销售订单 → 发货单 → 销售出库单、销售发票 → 收款单；发货单 → 退货单 → 销售出库单（红字）、销售发票（红字）。没有原发货行的退货单、没有发货行的发票直接挂订单行 |
 | 退货申请 | 发货单（蓝字）→ 退货申请单 → 退货单 |
-| 采购 | 请购单 → 采购订单 → 到货单 → 来料报检单 → 来料检验单 → 采购入库单 → 采购发票 → 付款单；来料检验单 → 来料不良品处理单 → 采购入库单；到货单 → 采购退货单 → 采购入库单（红字）。没有检验单的入库挂到货单，没有到货单的入库、没有入库行的发票挂订单行 |
-| 生产 | 物料清单 → 生产订单 → 材料出库单、产成品入库单、产品报检单 → 产品检验单 → 产品不良品处理单 → 产成品入库单；产品检验单 → 产成品入库单 |
+| 采购主链 | 请购单 → 采购订单 → 到货单 → 来料报检单 → 来料检验单 → 采购入库单 → 采购发票 → 付款单 |
+| 采购分支 | 来料检验单 → 来料不良品处理单 → 采购入库单；到货单 → 采购退货单 → 采购入库单（红字）。没有检验单的入库挂到货单；没有到货单的入库、没有入库行的发票挂订单行 |
+| 生产 | 物料清单 → 生产订单 → 材料出库单、产成品入库单、产品报检单 |
+| 产品质检 | 产品报检单 → 产品检验单 → 产品不良品处理单 → 产成品入库单；产品检验单 → 产成品入库单 |
 | 其他质检 | 其他报检单 → 其他检验单（两者都没有出入库来源） |
 | 收付款 | 销售发票 → 收款单、采购发票 → 付款单，按核销记录关联。核销应收单 / 应付单、预收预付、红票对冲不在图里 |
 
@@ -487,33 +513,47 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 
 <details markdown="1"><summary>U8 实现</summary>
 
-**登录子系统**：`open_orders`、`sales_price_history`、`customer_churn`、`sales_otif`、`dispatch_match` 为 SA；`price_list` 的 `kind=vendor` 为 PU，其余 SA；`order_execution` 销售订单 SA、采购订单 PU；`doc_trace` 同起点单据的 `vouchers/load`。
+**登录子系统**：
+
+- `open_orders`、`sales_price_history`、`customer_churn`、`sales_otif`、`sales_margin`、`dispatch_match` 为 SA。
+- `price_list` 的 `kind=vendor` 为 PU，其余 SA。
+- `order_execution` 销售订单 SA、采购订单 PU。
+- `doc_trace` 同起点单据的 `vouchers/load`。
 
 **open_orders**
+
 - 在手行：订单表头 `cCloser` 和订单行 `cSCloser` 都为空。
 - 余量列：`ship` 为 `iFHQuantity`，`out` 为 `foutquantity`，`invoice` 为 `iKPQuantity`；`open_amount` 用 `iNatSum` ÷ `iQuantity`；预发货日期 `dPreDate`。
 - 数据权限列：表头 `cCusCode`、`cDepCode`、`cPersonCode`、`cSTCode`，表体 `cInvCode`。
 
 **sales_price_history**
+
 - 取销售发票表体，金额列 `iNatMoney`（无税）、`iNatSum`（价税合计）；复核人 `cChecker`；排除期初发票 `bFirst`。
 - 数据权限列：`cCusCode`、`cInvCode`。
 
 **customer_churn**
+
 - 收入口径同 `mgmt/sales`：已复核（`cChecker` 非空）、非期初销售发票表体的 `iNatMoney`。
 - 数据权限列：`cCusCode`（必需）、`cPersonCode`（可空）。
 
 **sales_otif**
+
 - 订单范围：`SO_SOMain.cVerifier` 非空；预发货日期 `SO_SODetails.dPreDate`；已关闭判断 `cCloser`、`cSCloser`。
 - `basis=ship`：发货单行 `DispatchLists.iSOsID` 挂订单行，已审核（`cVerifier` 非空）、非退货（`bReturnFlag`）、非期初（`bFirst`）、数量大于 0。
 - `basis=out`：销售出库单行已审核（`cHandler` 非空）、数量大于 0、来源发货单不是退货单，经 `rdrecords32.iDLsID` 挂到订单行。
 - `shipped_qty` 取订单行累计列：`ship` 为 `iFHQuantity`，`out` 为 `foutquantity`。
 
 **dispatch_match**
+
 - 发退货单 `DLID`、行 `iDLsID`；开票、回款按发货行的销售发票行合计。
 - 表头关闭人非空为已关闭。
 
 **price_list**
-- 表：`kind=customer` 为 `SA_CusUPrice`（`iInvSCost` 报价、`iCusDisRate` 折扣率、`iInvNowCost` 现价、`fcusminprice` 最低售价），`inventory` 为 `SA_InvUPrice`（`iUPrice1`–`10` 无税价、`ISalePrice1`–`10` 含税价），`vendor` 为 `Ven_Inv_Price`。
+
+- 表：
+  - `kind=customer`：`SA_CusUPrice`（`iInvSCost` 报价、`iCusDisRate` 折扣率、`iInvNowCost` 现价、`fcusminprice` 最低售价）。
+  - `kind=inventory`：`SA_InvUPrice`（`iUPrice1`–`10` 无税价、`ISalePrice1`–`10` 含税价）。
+  - `kind=vendor`：`Ven_Inv_Price`。
 - 日期过滤：生效日期不晚于、失效日期为空或不早于 `as_of`。
 
 **order_execution**
@@ -528,9 +568,11 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 
 - 采购入库：直接参照订单入库记在 `iReceivedQTY`，经到货单（及来料检验）入库记在 `freceivedqty`。
 - 采购订单表头 `cState=2` 也算关闭。销售 `due_date` 为 `dPreDate`，采购为计划到货日期。
-- `desc` 续读条件：`(日期 <= D AND (日期 < D OR 订单 id < H OR (订单 id = H AND 行 id < L))) OR 日期 IS NULL`，等价于 `日期 < D OR 日期 IS NULL OR (日期 = D AND (订单 id, 行 id) 在游标之后)`。游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，按 datetime 全精度比较。
-- `日期 <= D` 是可用日期索引的区间条件，是否 seek 由优化器决定；没有日期索引时每页要扫一遍筛选后的行再取前 N 行。keyset 翻页，不用 OFFSET。
-- 升级顺序：先升级桥，后升级 API。`order=desc` 而桥不认识它（400，`field` 为 `order`，消息「含未知字段」/「不能设置字段」）时，API 去掉 `order` 重试一次，响应带 `order_applied: false`。
+- `desc` 续读条件（游标：日期 D、订单 id H、行 id L）：`(日期 <= D AND (日期 < D OR 订单 id < H OR (订单 id = H AND 行 id < L))) OR 日期 IS NULL`。
+- 游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，按 datetime 全精度比较。
+- keyset 翻页，不用 OFFSET。没有日期索引时每页要扫描筛选后的全部行再取前 N 行。
+- 请求 `order=desc` 而桥返回 400 且 `field` 为 `order` 时，API 去掉 `order` 重试一次，响应带 `order_applied: false`。
+
 
 **doc_trace 关联列**
 
@@ -538,8 +580,11 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | --- | --- |
 | 销售 | 销售报价单 → 销售订单（订单行 `iQuoID` = 报价单行）→ 发货单（发货行 `iSOsID`）→ 销售出库单（`iDLsID`）、销售发票（`iDLsID`）→ 收款单；发货单 → 退货单（退货行 `iCorID` = 原发货行）→ 销售出库单（红字）、销售发票（红字） |
 | 退货申请 | 发货单 → 退货申请单（申请行 `iDLsID` = 发货行）→ 退货单（退货行 `irtnappid` = 申请行 `AutoID` 且 `crtnappcode` = 申请单号） |
-| 采购 | 请购单 → 采购订单（`iAppIds`）→ 到货单（`iPOsID`）→ 来料报检单（`SOURCEAUTOID`，只认 `CSOURCE=到货单`）→ 来料检验单（`INSPECTAUTOID`）→ 采购入库单（`iCheckIdBaks`，不含参照不良品处理单的）→ 采购发票（`RdsId`）→ 付款单；来料检验单 → 来料不良品处理单（`CHECKID`）→ 采购入库单（`iRejectIds`）；到货单 → 采购退货单（`iCorId`）→ 采购入库单（红字）；没有检验单的入库挂到货单（`iArrsId`） |
-| 生产 | 物料清单 → 生产订单（`BomId`）→ 材料出库单（`iMPoIds` = 子件 `AllocateId`）、产成品入库单（`iMPoIds` = 订单行）、产品报检单（`SOURCEAUTOID`，只认 `CSOURCE=生产订单`）→ 产品检验单 → 产品不良品处理单（`CHECKID`）→ 产成品入库单（`iRejectIds`）；产品检验单 → 产成品入库单（`iCheckIdBaks`，不含参照不良品处理单的行） |
+| 采购主链 | 请购单 → 采购订单（`iAppIds`）→ 到货单（`iPOsID`）→ 来料报检单（`SOURCEAUTOID`，只认 `CSOURCE=到货单`）→ 来料检验单（`INSPECTAUTOID`）→ 采购入库单（`iCheckIdBaks`，不含参照不良品处理单的）→ 采购发票（`RdsId`）→ 付款单 |
+| 采购分支 | 来料检验单 → 来料不良品处理单（`CHECKID`）→ 采购入库单（`iRejectIds`）；到货单 → 采购退货单（`iCorId`）→ 采购入库单（红字）；没有检验单的入库挂到货单（`iArrsId`） |
+| 生产 | 物料清单 → 生产订单（`BomId`）→ 材料出库单（`iMPoIds` = 子件 `AllocateId`）、产成品入库单（`iMPoIds` = 订单行）、产品报检单（`SOURCEAUTOID`，只认 `CSOURCE=生产订单`） |
+| 产品质检 | 产品报检单 → 产品检验单 → 产品不良品处理单（`CHECKID`）→ 产成品入库单（`iRejectIds`）；产品检验单 → 产成品入库单（`iCheckIdBaks`，不含参照不良品处理单的行） |
+
 | 其他质检 | 其他报检单 → 其他检验单（检验单 `INSPECTAUTOID` = 报检单表体 `AUTOID`） |
 | 收付款 | 核销明细（`Ar_Detail` / `Ap_Detail` 中收款单 48 / 付款单 49 核销发票的行，`cProcStyle=9P`） |
 
