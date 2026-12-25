@@ -25,6 +25,8 @@ class LaneResult:
     report_name: str = ""
     planned: int = 0
     note: str = ""
+    # 续跑（multi_resume）沿用的结果：旧合并报告的目录名；本次跑的为空。
+    reused_from: str = ""
 
 
 def tests_of(result: LaneResult) -> list[dict]:
@@ -49,6 +51,13 @@ def _names_with(result: LaneResult, status: str) -> list[str]:
     return [str(item.get("case") or item.get("name")) for item in tests_of(result) if item.get("status") == status]
 
 
+def _run_reasons(result: LaneResult, want: str) -> list[str]:
+    """本次跑的通道看退出码和判定；沿用的结果没有本次的退出码，只逐条看用例和还原。"""
+    overall = (result.report or {}).get("overall")
+    reasons = [f"通道 {result.label} 退出码 {result.exit_code}"] if result.exit_code != 0 else []
+    return reasons + ([f"通道 {result.label} 判定 {overall}"] if overall != want else [])
+
+
 def lane_reasons(result: LaneResult, dry_run: bool) -> list[str]:
     tag = f"通道 {result.label}"
     if result.report is None:
@@ -58,11 +67,8 @@ def lane_reasons(result: LaneResult, dry_run: bool) -> list[str]:
     if result.report.get("mode") == "in-session":
         # 会话内运行（run_e2e --in-session）没有自己还原、没有核对指纹，不能当完整回归的证据。
         reasons.append(f"{tag} 是会话内运行的报告（mode in-session），不能作为完整回归的证据")
-    if result.exit_code != 0:
-        reasons.append(f"{tag} 退出码 {result.exit_code}")
-    overall = result.report.get("overall")
-    if overall != ("DRY-RUN" if dry_run else "PASS"):
-        reasons.append(f"{tag} 判定 {overall}")
+    if not result.reused_from:
+        reasons.extend(_run_reasons(result, "DRY-RUN" if dry_run else "PASS"))
     if dry_run:
         return reasons
     skipped = _names_with(result, "SKIP")
@@ -98,7 +104,11 @@ def lane_warnings(results: list[LaneResult], default_lane: str, owners: Mapping[
 
 
 def executed(results: list[LaneResult]) -> dict[str, list[str]]:
-    return {res.label: [str(item["case"]) for item in tests_of(res) if item.get("case")] for res in results}
+    # 续跑时同一条通道可以有两份结果（沿用的和本次跑的），要并起来。
+    out: dict[str, list[str]] = {}
+    for res in results:
+        out.setdefault(res.label, []).extend(str(item["case"]) for item in tests_of(res) if item.get("case"))
+    return out
 
 
 def lane_row(result: LaneResult) -> dict:
@@ -106,6 +116,10 @@ def lane_row(result: LaneResult) -> dict:
     row = {"lane": result.label, "account": result.account, "exit_code": result.exit_code, "overall": report.get("overall") or ""}
     row.update(rollback_verified=report.get("rollback_verified") is True, counts=counts(tests_of(result)), planned=result.planned)
     row.update(wall_ms=result.wall_ms, report=result.report_name, tolerated=tolerated_count(report))
+    if result.reused_from:
+        # 后台表差异见原通道报告，这里没有数。
+        row.pop("tolerated")
+        row["reused_from"] = result.reused_from
     return row
 
 
@@ -137,8 +151,8 @@ def spread(tests: list[dict], skip: set[str]) -> dict[str, dict[str, str]]:
 
 
 def _build_identity(results: list[LaneResult]) -> tuple[str, str, bool]:
-    """汇总各通道的 git_sha 和 bridge_source_hash；不一致时返回 differ=True。"""
-    reports = [res.report for res in results if res.report is not None]
+    """汇总本次跑的各通道的 git_sha 和 bridge_source_hash；不一致时返回 differ=True。沿用的结果由 multi_resume 核对。"""
+    reports = [res.report for res in results if res.report is not None and not res.reused_from]
     if not reports:
         return "", "", False
     shas = {str(item.get("git_sha") or "") for item in reports}
@@ -191,7 +205,7 @@ def _lane_table(rows: list[dict]) -> list[str]:
     ]
     for row in rows:
         num = row["counts"]
-        tail = [str(row["rollback_verified"]).lower(), fmt_ms(row["wall_ms"]), row["report"]]
+        tail = [str(row["rollback_verified"]).lower(), fmt_ms(row["wall_ms"]), row["report"] + ("（沿用）" if row.get("reused_from") else "")]
         cells = [row["lane"], row["account"], row["exit_code"], row["overall"] or "（无报告）", *[num[key] for key in STATUSES], *tail]
         lines.append("| " + " | ".join(_cell(item) for item in cells) + " |")
     return lines
@@ -216,6 +230,13 @@ def completeness_line(report: dict) -> str:
     return f"完整性：登记表 {report.get('catalog_size')} 条用例全部有结果"
 
 
+def _resumed_lines(report: dict) -> list[str]:
+    if not report.get("resumed_from"):
+        return []
+    count = sum(1 for item in report.get("tests") or [] if item.get("reused"))
+    return [f"续跑：沿用 {report['resumed_from']} 的 {count} 条结果，其余为本次重跑"]
+
+
 def _spread_lines(report: dict) -> list[str]:
     # 第 0 波以外在几条通道都跑的用例（everywhere），各通道结果并排，便于看出哪个账套的选项不同。
     rows = report.get("spread") or {}
@@ -232,7 +253,7 @@ def _bullets(title: str, items: list[str]) -> list[str]:
 
 
 def render_markdown(report: dict) -> str:
-    lines = ["# u8co 多通道分片回归", "", f"结论：{report.get('overall')}", completeness_line(report)]
+    lines = ["# u8co 多通道分片回归", "", f"结论：{report.get('overall')}", completeness_line(report), *_resumed_lines(report)]
     lines.append("说明：合并结论为 PASS 即可作完整回归结论；重算分片表后，建议另在一条通道上串行跑一次全量。")
     lines.extend(["", "## 通道"])
     lines.extend(_lane_table(list(report.get("lanes") or [])))

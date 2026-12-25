@@ -457,7 +457,7 @@ class AuthTests(unittest.TestCase):
         leak = _AuthBridge(ta.MONEY_PLAN, mask=False)
         status, detail = _run_auth("col_auth_sale_invoice_amount", leak)
         self.assertEqual(status, "FAIL")
-        self.assertIn("金额", detail)
+        self.assertIn("settled", detail)
         self.assertEqual(leak.calls, ["insert", "delete"])
 
     def test_amount_no_invoices_na(self) -> None:

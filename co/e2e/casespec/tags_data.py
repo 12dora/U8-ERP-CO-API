@@ -115,12 +115,16 @@ ARC_LINKS = {
     "unit": ("unit_group",),
     "unit_group": ("unit",),
     "customer_inventory": ("customer", "inventory"),
+    "vendor_inventory": ("vendor", "inventory"),
     "customer_address": ("customer",),
     "customer_invoice_company": ("customer",),
     "pay_agreement": ("customer",),
     "purchase_type": ("rd_style",),
     "sale_type": ("rd_style",),
     "position": ("warehouse",),
+    "voucher_rd_style": ("rd_style",),
+    "warehouse_inventory": ("warehouse", "inventory"),
+    "inventory_position": ("inventory", "position"),
     "person": ("department",),
     "currency": ("exchange_rate",),
 }
@@ -230,6 +234,8 @@ SIMPLE_STEPS = {"audit": ("audit",), "health": ("meta",), "badsig": ("meta",), "
 CORE_LISTS = frozenset(("list_filter", "list_keys", "list_page", "list_mark", "list_since"))
 CUSTOM_FIXED = {
     "meta": ("meta",),
+    "meta_accounts": ("meta",),
+    "meta_user_defines": ("meta",),
     "stock_since": ("stock-read",),
     "stock_moves": ("stock-read",),
     "arc_more_project": ("arc:project",),

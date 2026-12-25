@@ -187,6 +187,26 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual((sent["acc"], sent["operator"]), ("999", "OP-001"))
         self.assertEqual(set(sent), {"acc", "year", "operator", "password", "date"})
 
+    def test_detail_counts_recorded_and_drifting_items(self) -> None:
+        reply = _reply("drift", eai="drift")
+        reply["sections"][3]["changes"] = 2
+        reply["recorded"] = 41
+        status, detail, _client = _run(reply)
+        self.assertEqual(status, "PASS", detail)
+        self.assertIn("自动记录 41 条，差异 2 条", detail)
+        self.assertNotIn("自动记录", _run(_reply())[1])
+
+    def test_signature_failure_names_the_rows(self) -> None:
+        reply = _reply("drift", signatures="drift")
+        reply["changes"] = [
+            {"scope": "eai", "key": "Dir.xml", "change": "changed"},
+            {"scope": "signatures", "key": "st|Demo.Component|Save", "change": "added", "after": "missing"},
+        ]
+        status, detail, _client = _run(reply)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("st|Demo.Component|Save missing", detail)
+        self.assertNotIn("Dir.xml", detail)
+
     def test_no_baseline_and_pending_pass(self) -> None:
         self.assertEqual(_run(_reply("no_baseline", signatures="new", components="new"))[0], "PASS")
         self.assertEqual(_run(_reply("pending", signatures="unknown"))[0], "PASS")
@@ -218,6 +238,8 @@ class ReplayTests(unittest.TestCase):
             {**good, "sections": [{"name": "signatures"}]},
             {**good, "sections": [s for s in good["sections"] if s["name"] != "signatures"]},
             {**good, "databases": {}},
+            {**good, "recorded": -1},
+            {**good, "recorded": "3"},
         )
         for payload in broken:
             with self.subTest(payload=payload):

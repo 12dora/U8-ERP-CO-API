@@ -11,6 +11,7 @@ import re
 
 from co.e2e.casespec.arc_cus_sql import lit
 from co.e2e.casespec.arc_cus_person_sql import NIL
+from co.e2e.casespec.row_snapshot_sql import RowPart, rows_snapshot_sql
 
 _ID = re.compile(r"^[1-9][0-9]{0,18}\Z")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
@@ -120,28 +121,10 @@ def columns_sql() -> str:
     )
 
 
-def _part(tag: str, where: str) -> str:
+def row_part(tag: str, where: str) -> RowPart:
+    """一张表的快照行，给连带下游的快照（so_defines_cascade_sql）复用。"""
     table, key = TABLES[tag]
-    plain = ", ".join(f"N'{name.lower()}'" for name in PLAIN)
-    name = "m.value(N'local-name(.)', N'nvarchar(128)')"
-    text = "REPLACE(REPLACE(REPLACE(m.value(N'.', N'nvarchar(200)'), NCHAR(9), N'\\t'), NCHAR(13), N'\\r'), NCHAR(10), N'\\n')"
-    return (
-        f"SELECT N'ROW:{tag}' + NCHAR(9) + n.value(N'(rowkey)[1]', N'nvarchar(40)') + NCHAR(9) + {name} + NCHAR(9) + CASE\n"
-        f"  WHEN m.value(N'(@*:nil)[1]', N'nvarchar(5)') = N'true' THEN N'{NIL}'\n"
-        f"  WHEN LOWER({name}) IN ({plain}) THEN {text}\n"
-        "  ELSE N'h:' + CONVERT(nvarchar(64), HASHBYTES('SHA2_256', m.value(N'.', N'nvarchar(max)')), 2)\n"
-        "END AS v\n"
-        f"FROM (SELECT (SELECT t.{key} AS rowkey, t.* FROM dbo.{table} AS t WHERE {where} "
-        "ORDER BY t." + key + " FOR XML RAW(N'r'), ELEMENTS XSINIL, TYPE) AS x) AS s\n"
-        "CROSS APPLY x.nodes(N'/r') AS q(n)\n"
-        "CROSS APPLY n.nodes(N'*') AS c(m)\n"
-        f"WHERE {name} <> N'rowkey'"
-    )
-
-
-def part_sql(tag: str, where: str) -> str:
-    """一张表的逐列快照片段（格式见 snapshot_sql），给连带下游的快照（so_defines_cascade_sql）复用。"""
-    return _part(tag, where)
+    return RowPart(tag, table, key, where)
 
 
 def snapshot_sql(so_id: str) -> str:
@@ -154,12 +137,12 @@ def snapshot_sql(so_id: str) -> str:
     dispatch = f"SELECT l.DLID FROM dbo.DispatchLists AS l WHERE l.iSOsID IN ({lines})"
     invoice = f"SELECT b.SBVID FROM dbo.SaleBillVouchs AS b WHERE b.iSOsID IN ({lines})"
     parts = (
-        _part("SO", f"t.ID = {one}"),
-        _part("SD", f"t.ID = {one}"),
-        _part("DL", f"t.DLID IN ({dispatch})"),
-        _part("SB", f"t.SBVID IN ({invoice})"),
+        row_part("SO", f"t.ID = {one}"),
+        row_part("SD", f"t.ID = {one}"),
+        row_part("DL", f"t.DLID IN ({dispatch})"),
+        row_part("SB", f"t.SBVID IN ({invoice})"),
     )
-    return "SET NOCOUNT ON;\nSET QUOTED_IDENTIFIER ON;\n" + "\nUNION ALL\n".join(parts) + ";\n"
+    return rows_snapshot_sql(parts, PLAIN, NIL)
 
 
 def writable(col: str) -> bool:

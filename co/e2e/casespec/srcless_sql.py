@@ -109,14 +109,10 @@ def _mo_where(inspect: bool) -> str:
     return f"(ISNULL(d.QcFlag, 0) = 0 OR NOT ({quality})) AND d.Qty - ISNULL(d.QualifiedInQty, 0) >= 2"
 
 
-def mo_pick_sql(inspect: bool) -> str:
-    # 已审核未关闭、不走审批流的生产订单行：MoId|MoDId|入库仓|合格入库数量。
+def _mo_lines(inspect: bool) -> str:
+    # 已审核未关闭、不走审批流的生产订单行 d、存货 i、入库仓 w。
     # 入库仓：订单行仓库，否则存货默认仓，否则该存货最近一张产成品入库的仓库；只要非货位仓。
-    return f"""SET NOCOUNT ON;
-SELECT TOP (1)
-  N'ROW:' + CONVERT(varchar(20), d.MoId) + N'|' + CONVERT(varchar(20), d.MoDId) + N'|' + LTRIM(RTRIM(w.cWhCode)) + N'|'
-  + CONVERT(varchar(40), CONVERT(decimal(28, 6), ISNULL(d.QualifiedInQty, 0))) AS v
-FROM dbo.mom_orderdetail AS d
+    return f"""FROM dbo.mom_orderdetail AS d
 JOIN dbo.Inventory AS i ON i.cInvCode = d.InvCode
 OUTER APPLY (
   SELECT TOP (1) r.cWhCode FROM dbo.rdrecords10 AS b JOIN dbo.rdrecord10 AS r ON r.ID = b.ID
@@ -127,7 +123,29 @@ JOIN dbo.Warehouse AS w
 WHERE d.Status = 3 AND ISNULL(d.IsWFControlled, 0) = 0 AND ISNULL(w.bWhPos, 0) = 0
   AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0
   AND {_mo_where(inspect)} AND {_code("w.cWhCode")}
-ORDER BY d.MoDId DESC;
+"""
+
+
+def mo_pick_sql(inspect: bool) -> str:
+    """一条生产订单行：MoId|MoDId|入库仓|合格入库数量。"""
+    return f"""SET NOCOUNT ON;
+SELECT TOP (1)
+  N'ROW:' + CONVERT(varchar(20), d.MoId) + N'|' + CONVERT(varchar(20), d.MoDId) + N'|' + LTRIM(RTRIM(w.cWhCode)) + N'|'
+  + CONVERT(varchar(40), CONVERT(decimal(28, 6), ISNULL(d.QualifiedInQty, 0))) AS v
+{_mo_lines(inspect)}ORDER BY d.MoDId DESC;
+"""
+
+
+def two_mo_lines_sql() -> str:
+    """两张订单各一条不需检验的行，同一入库仓：MoId|MoDId|MoId|MoDId|仓库。"""
+    ids = " + N'|' + ".join(f"CONVERT(varchar(20), {col})" for col in ("x.MoId", "x.MoDId", "y.MoId", "y.MoDId"))
+    return f"""SET NOCOUNT ON;
+WITH c AS (
+  SELECT TOP (200) d.MoId, d.MoDId, LTRIM(RTRIM(w.cWhCode)) AS wh
+  {_mo_lines(False)}  AND ISNULL(i.bSerial, 0) = 0 ORDER BY d.MoDId DESC
+)
+SELECT TOP (1) N'ROW:' + {ids} + N'|' + x.wh AS v
+FROM c AS x JOIN c AS y ON y.wh = x.wh AND y.MoId < x.MoId ORDER BY x.MoDId DESC, y.MoDId DESC;
 """
 
 

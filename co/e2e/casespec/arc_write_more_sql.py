@@ -79,6 +79,35 @@ ORDER BY c.code, i.code;
 """
 
 
+def contra_twin_sql(customer: str, inventory: str, *, add: bool) -> str:
+    """同一（客户、存货）的第二条对照（客户存货编码 u8co-e2e-2）：API 只能管一条，用 SQL 插入、删掉。输出这一对的条数。"""
+    where = f"cCusCode = N'{safe_part(customer)}' AND cInvCode = N'{safe_part(inventory)}'"
+    change = (
+        "INSERT INTO dbo.CusInvContrapose (cCIGUID, cCusCode, cInvCode, cCusInvCode, cCusInvName, bOutInvDT)\n"
+        f"VALUES (NEWID(), N'{customer}', N'{inventory}', N'u8co-e2e-2', N'u8co e2e', 0);\n"
+        if add
+        else f"DELETE FROM dbo.CusInvContrapose WHERE {where} AND cCusInvCode = N'u8co-e2e-2';\n"
+    )
+    return "SET NOCOUNT ON;\n" + change + f"SELECT N'ROW:' + CONVERT(varchar(12), COUNT(*)) AS v FROM dbo.CusInvContrapose WHERE {where};\n"
+
+
+def _supply() -> str:
+    # 还没有对照的（货物供应商, 可采购的存货），供应类型 1（采购）。输出 供应商|存货|1|另一供应类型：
+    # 供应商有国外属性为 3，有委外属性为 2，都没有为 0；优先挑有另一供应类型的供应商。
+    return f"""SET NOCOUNT ON;
+SELECT TOP (1) N'ROW:' + v.code + N'|' + i.code + N'|1|' + v.other AS v
+FROM (SELECT TOP (20) LTRIM(RTRIM(cVenCode)) AS code,
+             CASE WHEN bVenOverseas = 1 THEN N'3' WHEN bProxyForeign = 1 THEN N'2' ELSE N'0' END AS other
+      FROM dbo.Vendor
+      WHERE bVenCargo = 1 AND dEndDate IS NULL AND LTRIM(RTRIM(cVenCode)) {_ALNUM}
+      ORDER BY CASE WHEN bVenOverseas = 1 OR bProxyForeign = 1 THEN 0 ELSE 1 END, cVenCode) AS v
+CROSS JOIN (SELECT TOP (20) LTRIM(RTRIM(cInvCode)) AS code FROM dbo.Inventory
+      WHERE bPurchase = 1 AND dEDate IS NULL AND LTRIM(RTRIM(cInvCode)) {_ALNUM} ORDER BY cInvCode) AS i
+WHERE NOT EXISTS (SELECT 1 FROM dbo.VenAndInv AS x WHERE x.CVenCode = v.code AND x.cInvCode = i.code)
+ORDER BY v.other DESC, v.code, i.code;
+"""
+
+
 def _guard() -> str:
     # 删除闸门：有下级的货位（桥先 409），已被存货使用的计量单位（桥先 409）。输出 货位|计量单位。
     return f"""SET NOCOUNT ON;
@@ -214,6 +243,7 @@ _PICKS = {
     "unit": _unit,
     "user_define": _define,
     "customer_inventory": _contra,
+    "vendor_inventory": _supply,
     "guard": _guard,
     "guard_style": _guard_style,
     "guard_agreement": _guard_agreement,

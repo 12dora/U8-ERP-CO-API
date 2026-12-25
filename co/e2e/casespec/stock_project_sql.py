@@ -100,8 +100,33 @@ SELECT N'ROW:' + {style(1)} + N'|' + {style(0)} + N'|'
 """
 
 
+_RED_TABLES = {"other_in": "rdrecords08", "other_out": "rdrecords09"}
+
+
+def cost_sql(kind: str, doc: object) -> str:
+    """单据首行的单价|金额。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        "SELECT TOP 1 N'ROW:' + CONVERT(varchar(40), CONVERT(decimal(28, 6), iUnitCost)) + N'|'\n"
+        "  + CONVERT(varchar(40), CONVERT(decimal(28, 6), iPrice)) AS v\n"
+        f"FROM dbo.{_RED_TABLES[kind]} WHERE ID = {int(str(doc))} ORDER BY AutoID;"
+    )
+
+
+def negate_cost_sql(kind: str, doc: object) -> str:
+    """把自建红字单据的单价改成负数，金额按数量 × 单价。"""
+    return (
+        "SET NOCOUNT ON;\n"
+        f"UPDATE dbo.{_RED_TABLES[kind]} SET iUnitCost = -3, iPrice = iQuantity * 3\n"
+        f"WHERE ID = {int(str(doc))} AND iQuantity < 0;\n"
+        "SELECT N'ROW:' + CONVERT(varchar(10), @@ROWCOUNT) AS v;"
+    )
+
+
 def stock_project_samples() -> list[tuple[str, str]]:
     return [
+        ("stock_red_cost", cost_sql("other_in", 1)),
+        ("stock_red_cost_negate", negate_cost_sql("other_out", 1)),
         ("stock-project-classes", project_classes_sql()),
         ("stock-project-items", projects_sql("fitemss00")),
         ("stock-project-lines", lines_sql("09", 100)),

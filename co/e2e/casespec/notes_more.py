@@ -43,38 +43,45 @@ _SPAN = 100
 # ---- 背书 ----
 
 
-def _endorse_body(no: str, pick: list[str], amount: Decimal) -> dict:
-    vendor, code, line = pick
+def _endorse_body(no: str, pick: tuple[str, str, str, str], amount: Decimal) -> dict:
+    bill_type, vendor, code, line = pick
     return {
         "flag": "AR", "op": "endorse", "note": no, "amount": float(amount), "vendor": vendor,
-        "ap_lines": [{"type": "01", "id": code, "line_id": int(line), "amount": float(amount)}],
+        "ap_lines": [{"type": bill_type, "id": code, "line_id": int(line), "amount": float(amount)}],
     }
 
 
-def _check_endorse(run: _Run, pno: str, no: str, vendor: str, customer: str) -> None:
+def _check_endorse(run: _Run, pno: str, no: str, pick: tuple[str, str, str, str], customer: str) -> None:
+    bill_type, vendor = pick[:2]
     sub = row(run, sub_sql(pno), 9, "处理行")
     expect(sub, {0: "1", 1: "9E", 2: money(FACE), 3: money(ZERO), 5: vendor, 6: "0"}, f"处理行 {pno}")
     detail = row(run, detail_sql(pno), 12, "往来明细")
     want = {
         0: "1", 1: "1", 2: money(ZERO), 3: money(FACE), 5: no, 6: customer,
-        7: "1", 8: money(FACE), 9: money(ZERO), 10: vendor, 11: "01",
+        7: "1", 8: money(FACE), 9: money(ZERO), 10: vendor, 11: bill_type,
     }
     expect(detail, want, f"往来明细 {pno}")
 
 
-def endorse_cycle(run: _Run) -> tuple[str, str]:
-    b = base(run)
+def _special_pick(run: _Run) -> tuple[str, str, str, str]:
     pick = run.pick(ap_pick_sql(run.env.today), 3)
     if pick is None:
         raise _NotApplicable(f"挑不到已审核、本位币、余额 >= {FACE}、没有合同的采购专用发票行")
-    vendor, code, line = pick
+    return "01", pick[0], pick[1], pick[2]
+
+
+def endorse_cycle(run: _Run, pick: tuple[str, str, str, str] | None = None) -> tuple[str, str]:
+    """pick：（采购发票类型, 供应商, 发票号, 行主键）；省略时挑账套里的专用发票。"""
+    b = base(run)
+    pick = pick or _special_pick(run)
+    _bill_type, vendor, code, line = pick
     snap = ap_snap_sql(int(line), vendor)
     before = nums(run, snap, 3, "背书前")
     no, receipt = register(run, b, "04")
     verify_receipt(run, no, receipt)
     refuse_partial(run, _endorse_body(no, pick, ONE), "PJBAR")
     pno = process(run, _endorse_body(no, pick, FACE), "PJBAR")
-    _check_endorse(run, pno, no, vendor, b.customer)
+    _check_endorse(run, pno, no, pick, b.customer)
     got = nums(run, snap, 3, "背书后")
     if got != [before[0] + FACE, before[1] - FACE, before[2] + 1]:
         raise _Fail(f"背书后（发票行累计、余额、9E 行数）应为 {before[0] + FACE}、{before[1] - FACE}、{before[2] + 1}，实际 {got}")

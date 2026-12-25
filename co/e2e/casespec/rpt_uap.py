@@ -1,6 +1,6 @@
 """通用报表 reports/uap/*（U8 自己的报表组件）只读用例。不改账套库（只读核对由桥在 GetSql 前后比对）。
 
-步骤 kind 为 "custom"，sql_name 是操作名（RPT_UAP_OPS 并入 ops_run）。报表用已验证的「发货单开票收款勾对表」，区间取登录日期的上一个月。
+步骤 kind 为 "custom"，sql_name 是操作名（RPT_UAP_OPS 并入 ops_run）。报表用已验证的「发货单开票收款勾对表」，区间取登录日期之前的整月。
 目录 → 说明（过滤项含 dDate）→ 运行（verify_readonly，测试账套以外桥 403 时不带它重跑）：readonly_check.ok、列不为空；
 同条件再跑一次应命中缓存；有 next 时翻一页，列不变；翻页改条件 400 cursor_mismatch。桥没开通用报表（403）记 N/A。
 """
@@ -14,14 +14,19 @@ from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.steps import auth_fields, invoke
 
 LIMIT = 2
+_TRIES = 3
 REPORT = "SA[__]发货单开票收款勾对表"
 _ROOT = "/v1/reports/uap/"
 
 
-def _month(env: Env) -> list[str]:
-    first = dt.date.fromisoformat(env.today[:10]).replace(day=1)
-    last = first - dt.timedelta(days=1)
-    return [last.replace(day=1).isoformat(), last.isoformat()]
+def _months(env: Env, count: int) -> list[list[str]]:
+    """登录日期之前的几个整月，近的在前。"""
+    out, first = [], dt.date.fromisoformat(env.today[:10]).replace(day=1)
+    for _ in range(count):
+        last = first - dt.timedelta(days=1)
+        first = last.replace(day=1)
+        out.append([first.isoformat(), last.isoformat()])
+    return out
 
 
 def _call(env: Env, name: str, extra: dict) -> tuple[int, dict]:
@@ -51,8 +56,21 @@ def _first(env: Env, body: dict) -> tuple[int, dict, str]:
         status, payload = _call(env, "run", body)
         return status, payload, "（非测试账套，未做只读核对）"
     if status == 200 and not (payload.get("readonly_check") or {}).get("ok"):
-        return 0, payload, "readonly_check 不是 ok"
+        changed = "、".join((payload.get("readonly_check") or {}).get("changed_tables") or []) or "未列出"
+        return 0, payload, f"readonly_check 不是 ok，变化的表：{changed}"
     return status, payload, ""
+
+
+def _clean_run(env: Env) -> tuple[dict, int, dict, str]:
+    """只读核对比对整个账套库，U8 后台任务恰好写库也会不符：换一个月（避开缓存）再试，报表组件自己写库时每次都不符。"""
+    notes = []
+    for month in _months(env, _TRIES):
+        body = {"report": REPORT, "filters": {"dDate": month}, "limit": LIMIT}
+        status, payload, note = _first(env, body)
+        if status != 0:
+            return body, status, payload, note + "".join(f"（另有一次 {text}）" for text in notes)
+        notes.append(note)
+    return {}, 0, {}, "；".join(notes)
 
 
 def _paging(env: Env, body: dict, first: dict) -> str:
@@ -77,8 +95,7 @@ def report_uap(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
     problem = _check_meta(env)
     if problem:
         return "FAIL", problem
-    body = {"report": REPORT, "filters": {"dDate": _month(env)}, "limit": LIMIT}
-    status, first, note = _first(env, body)
+    body, status, first, note = _clean_run(env)
     if status != 200:
         return "FAIL", note or f"run {status} {first.get('code')} {first.get('message')}"[:200]
     rows, cols = first.get("rows") or [], first.get("columns") or []

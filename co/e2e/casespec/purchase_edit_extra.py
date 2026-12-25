@@ -158,14 +158,14 @@ def _qm_upd_body(run: _Run) -> tuple[str, str]:
 
 
 def _req_fx_body(run: _Run) -> tuple[str, str]:
-    """自建未审核请购单并把新建行标为外币，验证仅改备注保留外币汇率与数量，改量/改价/换存货 409，随后删除。"""
+    """自建未审核请购单并把新建行标为外币，验证仅改备注保留外币汇率与数量，改数量保留币种与汇率，随后删除。"""
     fx = fx_currency(run.env.bag)
     if not fx:
         raise _NotApplicable(NO_FOREIGN)
     seed = run.pick(mq.fx_req_seed_sql(fx), 4)
     if seed is None:
         raise _NotApplicable("账套缺少可用外购存货/末级部门")
-    dep, inv1, inv2, exch = safe_lot(seed[0]), safe_lot(seed[1]), safe_lot(seed[2]), seed[3].strip()
+    dep, inv1, exch = safe_lot(seed[0]), safe_lot(seed[1]), seed[3].strip()
     old_memo, tag, rate = "REQ-FX-INIT", "REQ-FX-MEMO", "7.1000"
     doc = run.made(_CREATE, {
         "type": "purchase_requisition",
@@ -180,17 +180,11 @@ def _req_fx_body(run: _Run) -> tuple[str, str]:
     _expect(run.cell(mq.req_state_sql(doc, lid)) == f"{old_memo}|{exch}|{rate}|5.00", "预演不应改动外币请购单")
     run.ok(_UPD, {"type": "purchase_requisition", "id": doc, "head": {"cmemo": tag}}, "外币请购单改备注")
     _expect(run.cell(mq.req_state_sql(doc, lid)) == f"{tag}|{exch}|{rate}|5.00", "改备注应保留外币币种、汇率与数量")
-    _refuse(run, _UPD, {"type": "purchase_requisition", "id": doc,
-                        "lines": [{"op": "update", "line_id": lid, "fquantity": 6}]},
-            409, "外币请购单改数量")
-    _refuse(run, _UPD, {"type": "purchase_requisition", "id": doc,
-                        "lines": [{"op": "update", "line_id": lid, "ioricost": 99}]},
-            409, "外币请购单改单价")
-    _refuse(run, _UPD, {"type": "purchase_requisition", "id": doc,
-                        "lines": [{"op": "update", "line_id": lid, "cinvcode": inv2}]},
-            409, "外币请购单换存货")
+    run.ok(_UPD, {"type": "purchase_requisition", "id": doc,
+                  "lines": [{"op": "update", "line_id": lid, "fquantity": 6}]}, "外币请购单改数量")
+    _expect(run.cell(mq.req_state_sql(doc, lid)) == f"{tag}|{exch}|{rate}|6.00", "改数量应保留外币币种与汇率")
     run.settle(1)
-    return "PASS", f"自建外币请购单 {doc} 仅改备注保留 {exch}/{rate}，改量/改价/换料均 409，已删"
+    return "PASS", f"自建外币请购单 {doc} 改备注、改数量保留 {exch}/{rate}，已删"
 
 
 def purchase_cap_and_red_inv(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
@@ -234,7 +228,7 @@ def purchase_edit_extra_cases() -> list[CaseSpec]:
         ),
         CaseSpec(
             CASE_REQ_FX,
-            "外币请购单修改：自建外币行仅改备注保留汇率与数量，改量/改价/换存货 409",
+            "外币请购单修改：自建外币行改备注、改数量，币种与汇率不变",
             (), (Step("custom", sql_name="purchase_req_fx_memo", id_from="none"),),
             True, optional=True,
             tags=frozenset(("new:purchase_requisition", "w:purchase_requisition")),

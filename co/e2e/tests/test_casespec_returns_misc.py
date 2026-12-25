@@ -66,6 +66,7 @@ _NAMES = (
     "archive-read-customer-address",
     "archive-read-user-define",
     "archive-read-customer-inventory",
+    "archive-read-vendor-inventory",
     "archive-read-pay-agreement",
     "archive-read-customer-invoice-company",
     "archive-read-exchange-rate",

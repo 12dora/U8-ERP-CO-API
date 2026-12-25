@@ -164,7 +164,8 @@ class ProductInMergedTests(unittest.TestCase):
 
     def test_nothing_to_pick_is_na_without_calls(self) -> None:
         client = _Replay()
-        status, _detail = _run(client, _Sql([("ORDER BY q.ID DESC, m.AUTOID", [""])]))
+        with mock.patch("co.e2e.casespec.qm_chain._not_ready", return_value="账套没有发布 QM04 的审批流"):
+            status, _detail = _run(client, _Sql([("ORDER BY q.ID DESC, m.AUTOID", [""])]))
         self.assertEqual(status, "N/A")
         self.assertEqual(client.calls, [])
 

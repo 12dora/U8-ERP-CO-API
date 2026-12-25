@@ -39,8 +39,8 @@ from co.e2e.casespec.qm_reject import (
     _send,
     _send_made,
     choices,
-    pick,
     state,
+    with_pick,
 )
 from co.e2e.casespec.qm_update import (
     _NEEDS_QMI,
@@ -186,8 +186,9 @@ def _refused(at: Target) -> None:
 
 
 def _history_is(at: Target, *numbers: str) -> None:
+    """审批历史的最后几步。单据删除后 U8 会重用主键，历史里可能还有同号旧单的记录，只比本单的步数。"""
     actions, want = history_actions(_act(at, "history")), ",".join(numbers)
-    if actions != want:
+    if ("," + actions)[-len(want) - 1:] != "," + want:
         raise _Fail(f"{at.biz} 审批历史应为 {want}，实际 {actions}")
 
 
@@ -358,10 +359,9 @@ def _own_reject_case() -> CaseSpec:
 
 def wf_qm06_cycle(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
     why = _not_ready(env, spec, PRODUCT.biz)
-    picked, missing = (None, why) if why else pick(env, spec, PRODUCT)
-    if picked is None:
-        return "N/A", missing
-    return _judged(lambda: _reject_cycle(env, spec, PRODUCT, picked))
+    if why:
+        return "N/A", why
+    return with_pick(env, spec, PRODUCT, lambda picked: _judged(lambda: _reject_cycle(env, spec, PRODUCT, picked)))
 
 
 def _product_case() -> CaseSpec:

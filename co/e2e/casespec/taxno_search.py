@@ -25,7 +25,7 @@ KIND = "sale_invoice"
 PAGE = 50
 PAGES = 20
 SETTLED_DENY = "该单据类型不支持按 settled 搜索"
-MONEY_DENY = "无权按核销状态筛选：缺少金额字段权限"
+MONEY_DENY = "无权按 settled 筛选：缺少字段查看权限"
 
 
 def _search(env: Env, **body: object) -> tuple[int, dict]:
@@ -91,7 +91,7 @@ def _settled_page(env: Env, want: bool) -> tuple[str, str]:
     status, payload = _search(env, type=KIND, settled=want, limit=PAGE)
     if status == 403:
         if MONEY_DENY not in str(payload.get("message") or ""):
-            return "FAIL", "核销筛选 403 的消息不是无权按核销状态筛选"
+            return "FAIL", "核销筛选 403 的消息不是无权按 settled 筛选"
         return "N/A", "测试操作员无权按核销状态筛选"
     if status != 200:
         return "FAIL", f"settled={flag} {status} {payload.get('code')}"[:240]

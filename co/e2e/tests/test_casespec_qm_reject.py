@@ -8,7 +8,7 @@ from unittest import mock
 
 from co.client.u8co_client import U8CoError
 
-from co.e2e.casespec import ops_run
+from co.e2e.casespec import ops_run, qm_chain
 from co.e2e.casespec import qm_reject as qr
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.coverage import select_changed
@@ -234,8 +234,13 @@ class CycleTests(unittest.TestCase):
         self.assertIn("504", detail)
         self.assertEqual([route.rsplit("/", 1)[1] for route, _f in client.calls], ["generate", "generate"])
 
-    def test_missing_seed_or_reason_is_na(self) -> None:
-        for picks, word in (({"check": ""}, "qmr_"), ({"reason": ""}, "不良原因"), ({"dispose": ""}, "QMSCRAPDISPOSE")):
+    def test_missing_seed_builds_its_own_check(self) -> None:
+        with mock.patch.object(qm_chain, "with_made_check", return_value=("PASS", "自建")) as made:
+            self.assertEqual(_run(qr.qm_incoming_reject_cycle, _client(), _sql([], check="")), ("PASS", "自建"))
+        self.assertIs(made.call_args.args[2], qr.INCOMING)
+
+    def test_missing_reason_is_na(self) -> None:
+        for picks, word in (({"reason": ""}, "不良原因"), ({"dispose": ""}, "QMSCRAPDISPOSE")):
             with self.subTest(word=word):
                 client = _client()
                 status, detail = _run(qr.qm_incoming_reject_cycle, client, _sql([], **picks))

@@ -41,8 +41,9 @@ def _need(run: _Run, flow: Flow) -> Pick:
     return base
 
 
-def _inspect(run: _Run, kind: str, source: tuple[str, str], fill: dict[str, str]) -> str:
-    request: dict = {"type": kind, "id": int(source[0]), "lines": [{"source_line_id": int(source[1]), "quantity": 1}]}
+def inspected(run: _Run, kind: str, source: tuple[str, str], fill: dict[str, str], qty: int = 1) -> tuple[int, str]:
+    """参照到货行 / 生产订单行报检 qty 个（按选项自动审核）；返回报检单 ID、表体 AUTOID。"""
+    request: dict = {"type": kind, "id": int(source[0]), "lines": [{"source_line_id": int(source[1]), "quantity": qty}]}
     if fill:
         request["head"] = merge_head({}, fill)
     payload = run.ok(_GEN, request, "生成报检单")
@@ -50,7 +51,11 @@ def _inspect(run: _Run, kind: str, source: tuple[str, str], fill: dict[str, str]
     run.drop(kind, doc)
     if not (payload.get("state") or {}).get("verified"):
         raise _NotApplicable("报检单没有按选项自动审核，不能参照生成检验单")
-    return run.cell(line_sql(str(doc)))
+    return doc, run.cell(line_sql(str(doc)))
+
+
+def _inspect(run: _Run, kind: str, source: tuple[str, str], fill: dict[str, str]) -> str:
+    return inspected(run, kind, source, fill)[1]
 
 
 def _head(run: _Run, project: str, person: str, vt: int, defines: str) -> dict:
@@ -80,8 +85,11 @@ def _approved(run: _Run, kind: str, biz: str, doc: int) -> None:
     """提交并同意到通过；清理栈依次记下撤销提交、弃审。"""
     at = Target(run.env, run.spec, kind, biz, doc)
     run.undo.append((_WF + "withdraw", {"type": kind, "id": doc}, "撤销提交"))
-    _act(at, "submit", "in_approval")
-    _agree(at)
+    try:
+        _act(at, "submit", "in_approval")
+        _agree(at)
+    except _RejectFail as exc:  # _guard 只认 stock_plus 的 _Fail
+        raise _Fail(str(exc)) from exc
     run.undo.append((_WF + "abandon", {"type": kind, "id": doc}, "弃审"))
 
 
@@ -160,10 +168,10 @@ def _product_body(run: _Run) -> tuple[str, str]:
     return _checked(run, PRODUCT, base, lines, head)
 
 
-def arrive(run: _Run, parts: list[str]) -> tuple[str, str]:
-    """参照采购订单行（qmi_src_sql 的一行）到货 2 个并审核；返回到货单 ID、到货行 Autoid。"""
+def arrive(run: _Run, parts: list[str], qty: int = 2) -> tuple[str, str]:
+    """参照采购订单行（订单 ID、行 ID、仓库）到货 qty 个并审核；返回到货单 ID、到货行 Autoid。"""
     request = {"type": "arrival", "id": int(safe_id(parts[0])), "head": {"cWhCode": safe_lot(parts[2])},
-               "lines": [{"source_line_id": int(safe_id(parts[1])), "quantity": 2}]}
+               "lines": [{"source_line_id": int(safe_id(parts[1])), "quantity": qty}]}
     arrival = run.made(_GEN, request, "采购订单生成到货单")
     run.drop("arrival", arrival)
     run.ok(_VERIFY, {"type": "arrival", "id": arrival, "action": "verify"}, "审核到货单")

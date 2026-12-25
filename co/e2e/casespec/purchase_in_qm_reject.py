@@ -4,7 +4,7 @@
 → 审核（受审批流控制时处理单不能直接审核，记 N/A 并清理）→ 回读处理单行（处理后数量、BFLAG=0）→ 部分数量 409「须一次入库全部」、
 超量 409「超过可生单数量」→ 全部数量生成采购入库 200 → 回读入库行（1 行、数量 = 处理后数量、cSource = 来料不良品处理单、iRejectIds 挂回
 处理单行）和处理单行 BFLAG=1 → 再生单 409「已入库完毕」→ 删除采购入库 200，入库行没有了、BFLAG 回到 0 → 弃审并删除处理单，检验单 BREJFLAG 回到 0。
-挑不到造数的检验单、不良原因、流程 2 的处理方式、仓库时记 N/A（同 qm_reject）。中途失败时尽力删除新单（先入库单，后处理单；快照还原兜底）。
+挑不到造数的检验单时现建一条检验链（qm_chain）；缺不良原因、流程 2 的处理方式、仓库时记 N/A（同 qm_reject）。中途失败时尽力删除新单（先入库单，后处理单；快照还原兜底）。
 步骤 kind 为 "custom"，sql_name 是操作名（PURCHASE_IN_QM_REJECT_OPS 并入 ops_run）。
 """
 
@@ -30,7 +30,7 @@ from co.e2e.casespec.qm_reject import (
     _send,
     _send_made,
     _verify,
-    pick,
+    with_pick,
     state,
 )
 from co.e2e.casespec.qm_reject_sql import reject_in_state_sql, reject_line_sql, reject_wh_sql
@@ -167,9 +167,10 @@ def _drop(run: Run) -> str:
 
 
 def run_case(env: Env, spec: CaseSpec) -> tuple[str, str]:
-    picked, why = pick(env, spec, _FLOW)
-    if picked is None:
-        return "N/A", why
+    return with_pick(env, spec, _FLOW, lambda picked: _run_case(env, spec, picked))
+
+
+def _run_case(env: Env, spec: CaseSpec, picked: Pick) -> tuple[str, str]:
     wh = first_cell(run_guarded(env, reject_wh_sql(picked.inv), spec.name)).strip()
     if not wh:
         return "N/A", f"挑不到存货 {picked.inv} 可入库的仓库（未冻结、不管货位）"

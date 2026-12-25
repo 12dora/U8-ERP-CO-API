@@ -75,7 +75,7 @@ def _refused(run: _Run, body: dict, status: int, what: str) -> None:
     if got == 200:
         doc = payload.get("id")
         if type(doc) is int and doc > 0:
-            run.drop(_CHECK, doc)
+            run.drop(body["type"], doc)
         raise _Fail(what + "没有被拒绝")
     if got != status:
         raise _Fail(f"{what}应 {status}，实际 {got} {payload.get('message')}"[:240])

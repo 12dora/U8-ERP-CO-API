@@ -114,10 +114,10 @@ class SrclessTests(unittest.TestCase):
             self.assertEqual(_spec(name).data, (), name)
 
     def test_open_option_runs_the_happy_path(self) -> None:
-        answers = [{"ok": True, "id": 7, "dispatch_id": 70}, {"ok": True}, {"ok": True, "deleted": True}]
+        answers = [{"ok": True, "id": 7}, {"ok": True}, {"ok": True, "deleted": True}]
         client = _Replay(answers + [U8CoError(404, "not_found", "单据不存在")])
         spec = _spec("sale-invoice-advance")
-        with _rows("FALSE|C1|XS|10|INV1|0.00", "70", ""):
+        with _rows("FALSE|C1|XS|10|INV1|0.00", ""):
             got = sl.srcless_create(_env(client), spec, spec.steps[0])
         self.assertEqual(got[0], "PASS", got)
         self.assertNotIn("itaxunitprice", client.calls[0][1]["lines"][0])

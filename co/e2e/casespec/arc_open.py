@@ -143,10 +143,25 @@ def _project_cycle(env: Env, spec: CaseSpec, key: dict, picked: tuple[str, str, 
         row = _item_row(env, spec, cls, item, column)
         if bad or not row.startswith(want):
             return bad or f"库里 {row or '没有行'} 期望 {want}"
-    bad = _delete(env, key)
+    bad = _extra_write(env, spec, key, cls, column) or _delete(env, key)
     if bad:
         return bad
     return "删除后库里仍有项目行" if _item_row(env, spec, cls, item, column) else ""
+
+
+def _extra_write(env: Env, spec: CaseSpec, key: dict, cls: str, column: str) -> str:
+    """按列类型给额外栏目写一个值，经 get 读回。"""
+    kind = _cell(env, spec, (
+        "SELECT N'ROW:' + TYPE_NAME(system_type_id) AS v FROM sys.columns"
+        f" WHERE object_id = OBJECT_ID(N'dbo.fitemss{cls}') AND name = N'{column}'"
+    ))
+    value = "2000-01-31" if "date" in kind else "1"
+    bad = _update(env, key, {column: value})
+    if bad:
+        return bad
+    status, payload = _send(env, "get", key)
+    got = str(payload.get("fields", {}).get(column, ""))
+    return _expect(status, payload, 200, "读回") or ("" if got.startswith(value) else f"额外栏目 {column} 读回 {got}")
 
 
 def _sub_refused(env: Env, spec: CaseSpec) -> tuple[str, str]:

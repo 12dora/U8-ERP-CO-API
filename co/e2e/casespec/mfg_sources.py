@@ -23,6 +23,7 @@ from decimal import Decimal
 from co.e2e.casespec import mfg_sources_sql as sql
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
+from co.e2e.casespec.qm_chain import pick_or_make_checks
 from co.e2e.casespec.stock_plus import _dec, _Fail, _guard, _NotApplicable, _Run
 from co.e2e.casespec.stock_project import _projects, _refused, _want_project
 from co.e2e.testdata import MATERIAL_OUT_RD, PRODUCT_IN_RD
@@ -70,6 +71,14 @@ class _Doc:
 
 def _need(run: _Run, query: str, count: int, what: str) -> list[str]:
     parts = run.pick(query, count)
+    if parts is None:
+        raise _NotApplicable(_NO_ROOM + what)
+    return parts
+
+
+def _need_checks(run: _Run, what: str) -> list[str]:
+    """两张产品检验单；挑不到时现建（qm_chain）。"""
+    parts = pick_or_make_checks(run, sql.two_checks_sql(), 5, False)
     if parts is None:
         raise _NotApplicable(_NO_ROOM + what)
     return parts
@@ -220,7 +229,7 @@ def _substitute(run: _Run) -> tuple[str, str]:
 
 
 def _multi_check(run: _Run) -> tuple[str, str]:
-    ck1, mo1, ck2, mo2, wh = _need(run, sql.two_checks_sql(), 5, "两张可入库到同一仓库的产品检验单")
+    ck1, mo1, ck2, mo2, wh = _need_checks(run, "两张可入库到同一仓库的产品检验单")
     doc = _Doc("product_in", "qm_product_check", sql.received_sql((ck1, ck2), (mo1, mo2)), wh)
     base = doc.read(run)
     made = _make(run, doc, ((ck1, ck1, 2), (ck2, ck2, 2)))
@@ -256,7 +265,7 @@ def _over_receipt(run: _Run) -> tuple[str, str]:
 
 
 def _in_return(run: _Run) -> tuple[str, str]:
-    check, line, _check2, _line2, wh = _need(run, sql.two_checks_sql(), 5, "剩余足够的产品检验单")
+    check, line, _check2, _line2, wh = _need_checks(run, "剩余足够的产品检验单")
     doc = _Doc("product_in", "qm_product_check", sql.received_sql((check,), (line,)), wh)
     start = doc.read(run)
     blue = _make(run, doc, ((check, check, 2),))

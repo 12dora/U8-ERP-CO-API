@@ -1,5 +1,5 @@
 """库存待实测用例（stock_binned）的登记、SQL 形状和回放核对；以及 sale-out-batch-override 批次属性、
-sale-red-invoice 开票数量时点与 iVTid、sale-invoice-advance 发货单生成时点的附加断言。不连接服务器。
+sale-red-invoice 开票数量时点与 iVTid 的附加断言。不连接服务器。
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from unittest import mock
 from co.client.u8co_client import U8CoError
 
 from co.e2e.casespec import ops_run
-from co.e2e.casespec import srcless as sl
 from co.e2e.casespec import stock_plus as sp
 from co.e2e.casespec import stock_binned as sb
 from co.e2e.casespec.catalog import known_names
@@ -349,28 +348,6 @@ class RedInvoiceTimingTests(unittest.TestCase):
         query = edit_sql("rs_vt", "100", {})
         self.assertIn("h.SBVID = 100", query)
         self.assertEqual(sql_block_reason(query), "")
-
-
-class AdvanceInvoiceTimingTests(unittest.TestCase):
-    def test_no_dispatch_after_save_fails(self) -> None:
-        answers = [_ok(id=7), _ok(), _ok(deleted=True), U8CoError(404, "not_found", "单据不存在")]
-        client = SimpleNamespace(calls=[])
-
-        def call(route: str, fields: dict) -> dict:
-            client.calls.append(route)
-            got = answers.pop(0)
-            if isinstance(got, U8CoError):
-                raise got
-            return got
-
-        client.call = call
-        replies = iter(["ROW:FALSE|C1|XS|10|INV1|0.00", "", ""])
-        spec = next(case for case in sl.srcless_cases() if case.name == "sale-invoice-advance")
-        with mock.patch.object(sl, "run_guarded", side_effect=lambda *_a: next(replies)):
-            got = sl.srcless_create(_env(client), spec, spec.steps[0])
-        self.assertEqual(got[0], "FAIL")
-        self.assertIn("复核前", got[1])
-        self.assertIn("/v1/vouchers/delete", client.calls)
 
 
 if __name__ == "__main__":

@@ -113,6 +113,7 @@ _BRIDGE = (
     ("LoadMany*.cs", BATCH),  # 批量读单
     ("GenDefines*.cs", PU + STOCK),  # 到货单、采购发票、入库生单的自定义项
     ("StockBins.cs", ("transfer-", "assem-positions", "stock-check-positions")),  # 调拨、转换、盘点行上的货位
+    ("StockScrap.cs", ("scrap-",)),  # 不合格品记录单、处理单
     ("GenSource*.cs", SALE + PU + MFG + STOCK),  # 多来源生单 sources 的解析、上限与锁键
     ("SrcLock.cs", PU + MFG + STOCK),  # 来源行加锁的固定顺序（PuSrcLock、MfgSrcLock 共用）
     ("ListSince.cs", LIST + ("read-columns",)),  # 列表增量覆盖的其他行版本
@@ -178,6 +179,7 @@ _BRIDGE = (
     ("Pu*.cs", PU),  # 含 Purchase*、PuApp*（请购单）、PuSession、PuInvRed（红字采购发票）
     ("Stock*.cs", STOCK),
     ("ListPositionMoves.cs", LIST + ("stock-position-moves",)),  # 货位流水
+    ("ListSn*.cs", ("stock-serial",)),  # 序列号状态、单据历史
     ("PositionMovesSelfTest.cs", ("stock-position-moves", "stock-current-")),  # 货位流水、现存量增量、positions 自检
     ("List*.cs", LIST + SEARCH),  # 单据搜索复用列表的类型表和 SQL
     ("ReportsArapWriteoff*.cs", REPORT + ARAP),  # 核销记录查询，ar-writeoff 用例里核对
@@ -239,6 +241,7 @@ _CLIENT = (
     ("co/client/u8co_reports*.py", REPORT),
     ("co/client/u8co_meta.py", META),
     ("co/client/u8co_compat.py", COMPAT),  # compat_status、compat_check（e2e 直接拼正文）
+    ("co/client/u8co_arc_names.py", ARC),
     ("co/client/u8co_gl_arc.py", GL + ARC + LIST + REPORT),  # 报表复用它的参数校验
     ("co/client/u8co_partner.py", ARC),  # 银行账户、联系人的档案名
     ("co/client/u8co_assist.py", DRY + RESOLVE + IDEM),  # client.dry()、resolve、idempotency_get（e2e 直接拼正文，不经它们）

@@ -60,8 +60,8 @@ _EPS = Decimal("0.000001")
 # ---- 造母件、子件、物料清单 ----
 
 
-def _aux_child(run: _Run, made: Made, template: str) -> tuple[str, str]:
-    """新建固定换算组、主计量、辅计量单位和挂这个组的新子件。返回（子件, 辅计量单位）。"""
+def made_unit_group(run: _Run, made: Made, rate: str) -> tuple[str, str, str]:
+    """新建固定换算组、主计量和换算率为 rate 的辅计量单位。返回（组, 主计量, 辅计量）。"""
     group = run.cell(arc_more_pick_sql("unit_group"))
     if not group:
         raise _Fail("挑不到空闲的计量单位组编码")
@@ -69,7 +69,13 @@ def _aux_child(run: _Run, made: Made, template: str) -> tuple[str, str]:
     tail = f"{secrets.randbelow(10**8):08d}"
     main, aux = "ZY" + tail, "ZX" + tail
     made_archive(run, made, "unit", main, {"name": "e2e主" + tail[-4:], "group_code": group})
-    made_archive(run, made, "unit", aux, {"name": "e2e辅" + tail[-4:], "group_code": group, "changerate": float(_RATE)})
+    made_archive(run, made, "unit", aux, {"name": "e2e辅" + tail[-4:], "group_code": group, "changerate": float(rate)})
+    return group, main, aux
+
+
+def _aux_child(run: _Run, made: Made, template: str) -> tuple[str, str]:
+    """新建挂固定换算组的子件。返回（子件, 辅计量单位）。"""
+    group, main, aux = made_unit_group(run, made, _RATE)
     child = made_inventory(run, made, template, "9195", _CHILD_FLAGS)
     if run.cell(inv_units_sql(child, group, main, aux)) != "1":
         raise _Fail(f"新子件 {child} 挂计量单位组 {group} 没改到 1 行")

@@ -21,7 +21,7 @@ _ALIVE = "(i.dEDate IS NULL OR i.dEDate > DATEADD(day, 1, CONVERT(date, GETDATE(
 _PART = "EXISTS (SELECT 1 FROM dbo.bas_part AS bp WHERE bp.InvCode = i.cInvCode AND COALESCE(" + ", ".join(
     f"NULLIF(bp.Free{n}, N'')" for n in range(1, 11)
 ) + ") IS NULL)"
-_FLAG = re.compile(r"^(b[A-Za-z]{2,30}|iMassDate|cMassUnit)\Z")
+_FLAG = re.compile(r"^(b[A-Za-z]{2,30}[0-9]{0,2}|iMassDate|cMassUnit)\Z")
 _RATE = re.compile(r"^[0-9]{1,6}(\.[0-9]{1,6})?\Z")
 
 

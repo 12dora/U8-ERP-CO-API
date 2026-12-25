@@ -12,7 +12,8 @@ from co.client.u8co_arap_proc_list import ProcDigestQuery, ProcListQuery
 from co.client.u8co_client import U8Call
 from co.client.u8co_gl_digest import GlDigestQuery
 from co.client.u8co_kinds import KIND_NAMES, NOTE_KINDS
-from co.client.u8co_gl_arc import READ_ARCHIVES, ArcQuery, VoucherQuery
+from co.client.u8co_arc_names import READ_ARCHIVES
+from co.client.u8co_gl_arc import ArcQuery, VoucherQuery
 from co.client.u8co_lookup import SearchQuery
 from co.client.u8co_reports import ArapQuery
 from co.e2e.perf_reads_probe import Probe, params_text, walk

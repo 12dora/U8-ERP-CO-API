@@ -205,9 +205,11 @@ def _custom_tags(step: Step, needs: tuple[str, ...]) -> set[str]:
         return _arc_tags((fields.get("archive", ""),), "arc-read:")
     if op == "voucher_list":
         return {"list:" + fields.get("type", "")}
-    if op in ("arc_more_cycle", "arc_more_guard", "arc_more_sub_ignored", "arc_more_alias_dup"):
+    if op in ("arc_more_cycle", "arc_more_guard", "arc_more_sub_ignored", "arc_more_alias_dup", "arc_more_twin"):
         names = fields.get("archives", "position,unit").split(",") if op == "arc_more_guard" else ()
         return _arc_tags(names or (fields.get("archive", ""),), "arc:")
+    if op == "arc_contrast_cycle":
+        return _arc_tags((fields.get("archive", ""),), "arc:")
     if step.route.startswith(VOUCHER):
         # 带单据路由的自定义步骤（拒绝调用、无来源新建等）：按路由和 fields 的 type 推。
         return _voucher_tags(step, needs)

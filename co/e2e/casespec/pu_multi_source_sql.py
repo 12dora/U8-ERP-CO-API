@@ -101,7 +101,7 @@ def check_pair_sql() -> str:
         " AND w.dWhEndDate IS NULL ORDER BY w.cWhCode) AS wh\n"
         "WHERE " + ready.format("q1") + " AND " + ready.format("q2")
         + "\n AND h1.cVenCode = h2.cVenCode AND h1.cexch_name = h2.cexch_name AND h1.iExchRate = h2.iExchRate"
-        " AND h1.cBusType = h2.cBusType\nORDER BY q1.ID DESC, q2.ID DESC"
+        " AND h1.cBusType = h2.cBusType AND s1.iPOsID <> s2.iPOsID\nORDER BY q1.ID DESC, q2.ID DESC"
     )
     cols = ("q1.ID", "q2.ID", "s1.iPOsID", "s2.iPOsID")
     expr = " + N'|' + ".join(f"CONVERT(varchar(20), {col})" for col in cols) + " + N'|' + wh.cWhCode"

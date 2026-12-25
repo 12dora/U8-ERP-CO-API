@@ -14,6 +14,7 @@ qm-reject-bad-request：产品检验单预演生单，降级（流程 2）不给
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 
@@ -100,16 +101,32 @@ def _number(raw: str) -> int | float | None:
     return int(value) if value == value.to_integral_value() else float(value)
 
 
+# 只有这种缺数才由 with_pick 现建检验链。
+_NO_SEED = "挑不到造数的"
+
+
 def pick(env: Env, spec: CaseSpec, flow: Flow) -> tuple[Pick | None, str]:
     """挑造数的检验单、不良原因和处理方式；挑不到时返回 (None, N/A 说明)。"""
     parts = first_cell(run_guarded(env, check_pick_sql(flow.check_biz), spec.name)).split("|")
     qty = _number(parts[1].strip()) if len(parts) == 3 else None
     if qty is None or not parts[0].strip().isdigit() or not parts[2].strip():
-        return None, f"挑不到造数的已审核 {flow.check_biz} 检验单（不良数量 ≥ 1、还没有处理单），先跑造数步骤 {flow.seed}"
+        return None, _NO_SEED + f"已审核 {flow.check_biz} 检验单（不良数量 ≥ 1、还没有处理单），先跑造数步骤 {flow.seed}"
     base, why = choices(env, spec, flow)
     if base is None:
         return None, why
     return replace(base, check=int(parts[0]), qty=qty, inv=parts[2].strip()), ""
+
+
+def with_pick(env: Env, spec: CaseSpec, flow: Flow, body: Callable[[Pick], tuple[str, str]]) -> tuple[str, str]:
+    """用造数的检验单跑 body；账套没有造数时现建一条检验链，跑完倒序清理。"""
+    picked, why = pick(env, spec, flow)
+    if picked is not None:
+        return body(picked)
+    if not why.startswith(_NO_SEED):
+        return "N/A", why
+    from co.e2e.casespec.qm_chain import with_made_check  # qm_chain 引用本模块
+
+    return with_made_check(env, spec, flow, body)
 
 
 def choices(env: Env, spec: CaseSpec, flow: Flow) -> tuple[Pick | None, str]:
@@ -254,10 +271,7 @@ def _cleanup(env: Env, flow: Flow, made: list[int]) -> str:
     return "；".join(_drop(env, flow, doc) for doc in made)
 
 
-def run_cycle(env: Env, spec: CaseSpec, flow: Flow) -> tuple[str, str]:
-    picked, why = pick(env, spec, flow)
-    if picked is None:
-        return "N/A", why
+def _run_cycle(env: Env, spec: CaseSpec, flow: Flow, picked: Pick) -> tuple[str, str]:
     made: list[int] = []
     try:
         return "PASS", _cycle(env, spec, flow, picked, made)
@@ -265,6 +279,10 @@ def run_cycle(env: Env, spec: CaseSpec, flow: Flow) -> tuple[str, str]:
         # 断言失败、回读 SQL 失败、中断、网络超时等任何异常，都先尽力清掉新单再记 FAIL。
         tail = _cleanup(env, flow, made)
         return "FAIL", (str(exc) + ("；" + tail if tail else ""))[:240]
+
+
+def run_cycle(env: Env, spec: CaseSpec, flow: Flow) -> tuple[str, str]:
+    return with_pick(env, spec, flow, lambda picked: _run_cycle(env, spec, flow, picked))
 
 
 def qm_incoming_reject_cycle(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
@@ -276,9 +294,10 @@ def qm_product_reject_cycle(env: Env, spec: CaseSpec, _step: Step) -> tuple[str,
 
 
 def qm_reject_bad_request(env: Env, spec: CaseSpec, _step: Step) -> tuple[str, str]:
-    picked, why = pick(env, spec, PRODUCT)
-    if picked is None:
-        return "N/A", why
+    return with_pick(env, spec, PRODUCT, lambda picked: _bad_request(env, picked))
+
+
+def _bad_request(env: Env, picked: Pick) -> tuple[str, str]:
     status, payload = _send(env, GEN, body(PRODUCT, picked, dry=True, dim=False))
     if status == 400 and payload.get("code") == "bad_request" and "cdiminvcode" in str(payload.get("message")):
         return "PASS", f"降级处理方式 {picked.dispose} 不给 cdiminvcode：400 bad_request"

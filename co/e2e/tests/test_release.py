@@ -141,6 +141,17 @@ class VerifyGateTests(unittest.TestCase):
         check = release.verify_gate(_gate(), _HASH, _OTHER_SHA, dirty=False)
         self.assertIn("允许继续", check.note)
 
+    def test_resumed_gate_noted_and_rollback_still_required(self) -> None:
+        doc = _gate(resumed_from="multi-20261001-010000-00-abcdef")
+        doc["lanes"].append({"lane": "main", "overall": "REUSED", "rollback_verified": True, "reused_from": "multi-20261001-010000-00-abcdef"})
+        self.assertIn("multi-20261001-010000-00-abcdef", release.verify_gate(doc, _HASH, _SHA, False).note)
+        both = release.verify_gate(doc, _HASH, _OTHER_SHA, False).note
+        self.assertIn("续跑", both)
+        self.assertIn("允许继续", both)
+        doc["lanes"][-1]["rollback_verified"] = False
+        with self.assertRaises(RuntimeError):
+            release.verify_gate(doc, _HASH, _SHA, False)
+
     def test_kit_dirty_uses_kitpack_roots_single_owner(self) -> None:
         self.assertFalse(hasattr(release, "KIT_PATHS"))
         done = subprocess.CompletedProcess(["git"], 0, b" M co/bridge/src/Program.cs\0", b"")

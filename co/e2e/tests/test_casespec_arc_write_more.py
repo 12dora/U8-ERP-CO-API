@@ -10,11 +10,11 @@ from co.client.u8co_client import U8CoError
 
 from co.e2e.casespec import ops_run
 from co.e2e.casespec.catalog import known_names
-from co.e2e.casespec.arc_write_more import arc_more_alias_dup, arc_more_cases, arc_more_cycle, arc_more_guard
+from co.e2e.casespec.arc_write_more import arc_more_alias_dup, arc_more_cases, arc_more_cycle, arc_more_guard, arc_more_twin
 from co.e2e.casespec.arc_inv_sub import arc_more_sub_ignored
 from co.e2e.casespec.arc_project_delete import NAME as PROJ_NAME
 from co.e2e.casespec.arc_project_delete import arc_more_project, proj_cases
-from co.e2e.casespec.arc_write_more_sql import ARC_MORE_PICKS, arc_more_pick_sql, safe_part
+from co.e2e.casespec.arc_write_more_sql import ARC_MORE_PICKS, arc_more_pick_sql, contra_twin_sql, safe_part
 from co.e2e.casespec.runner import _HANDLERS
 from co.e2e.sqlguard import sql_block_reason
 from co.e2e.tests import support
@@ -24,6 +24,7 @@ _NAMES = (
     "archive-unit-write",
     "archive-user-define-write",
     "archive-customer-inventory-write",
+    "archive-vendor-inventory-write",
     "archive-unit-group-write",
     "archive-settle-style-write",
     "archive-rd-style-write",
@@ -36,6 +37,7 @@ _NAMES = (
     "archive-rw8-delete-guard",
     "archive-inventory-sub-ignored",
     "archive-user-define-alias-dup",
+    "archive-customer-inventory-twin",
     "archive-pay-agreement-delete-guard",
     "archive-pay-agreement-delete-guard-doc",
 )
@@ -94,8 +96,9 @@ class ArcMoreCaseTests(unittest.TestCase):
 
     def test_titles_say_which_kinds_use_sql(self) -> None:
         titles = {spec.name: spec.title for spec in arc_more_cases()}
-        for name in ("archive-user-define-write", "archive-customer-inventory-write"):
-            self.assertTrue(titles[name].endswith("（新增、删除走 EAI，修改走受控 SQL）"), titles[name])
+        self.assertTrue(titles["archive-user-define-write"].endswith("（新增、删除走 EAI，修改走受控 SQL）"))
+        for name in ("archive-customer-inventory-write", "archive-vendor-inventory-write"):
+            self.assertTrue(titles[name].endswith("（新增走 EAI，修改、删除走受控 SQL）"), titles[name])
         self.assertTrue(titles["archive-pay-agreement-write"].endswith("（受控 SQL）"))
         self.assertIn("修改", titles["archive-unit-write"])
 
@@ -144,6 +147,25 @@ class ArcMoreReplayTests(unittest.TestCase):
         self.assertIn("已补偿删除 C001:1001", detail)
         self.assertEqual(client.calls[0][1]["code"], "C001:1001")
         self.assertEqual(client.calls[-1][0], "/v1/archives/delete")
+
+    def test_supply_delete_keeps_the_other_supply_type(self) -> None:
+        client = _Replay(
+            {
+                "/v1/archives/create": [{"ok": True}, {"ok": True}],
+                "/v1/archives/update": [{"ok": True}],
+                "/v1/archives/delete": [{"ok": True, "deleted": True}, {"ok": True, "deleted": True}],
+                _GET: [
+                    {"ok": True, "fields": {"cVenInvName": "u8co e2e 对照"}},
+                    {"ok": True, "fields": {"cVenInvName": "u8co e2e 对照改"}},
+                    _NOT_FOUND,
+                    {"ok": True, "fields": {}},
+                ],
+            }
+        )
+        status, detail = _run(arc_more_cycle, "archive-vendor-inventory-write", client, "ROW:S001|1001|1|3\n")
+        self.assertEqual(status, "PASS", detail)
+        self.assertEqual([client.calls[0][1]["code"], client.calls[1][1]["code"]], ["S001:1001:3", "S001:1001:1"])
+        self.assertEqual(client.calls[-1][1]["code"], "S001:1001:3")
 
     def test_user_define_update_is_read_back(self) -> None:
         client = _Replay(
@@ -224,6 +246,29 @@ class ArcMoreReplayTests(unittest.TestCase):
             status, detail = arc_more_alias_dup(_env(client), spec, spec.steps[0])
         self.assertEqual(status, "FAIL")
         self.assertIn("改成重复的代码", detail)
+
+    def _twin(self, first_delete: object) -> tuple[str, str, list[str]]:
+        client = _Replay({"/v1/archives/create": [{"ok": True}], "/v1/archives/delete": [first_delete, {"ok": True, "deleted": True}]})
+        spec = _spec("archive-customer-inventory-twin")
+        sql: list[str] = []
+
+        def answer(_env_: object, query: str, _label: str) -> str:
+            sql.append(query)
+            return ("ROW:C001|I001\n", "ROW:2\n", "ROW:1\n")[len(sql) - 1]
+
+        with mock.patch("co.e2e.casespec.arc_write_more.run_guarded", side_effect=answer):
+            status, detail = arc_more_twin(_env(client), spec, spec.steps[0])
+        return status, detail, sql
+
+    def test_twin_delete_is_refused(self) -> None:
+        status, detail, sql = self._twin(U8CoError(409, "state_mismatch", "对应 2 条记录"))
+        self.assertEqual(status, "PASS", detail)
+        self.assertEqual([sql_block_reason(query) for query in sql], ["", "", ""])
+        status, detail, sql = self._twin({"ok": True, "deleted": True})
+        self.assertEqual(status, "FAIL", detail)
+        self.assertEqual(len(sql), 3)
+        with self.assertRaises(ValueError):
+            contra_twin_sql("C'1", "I001", add=True)
 
     def test_sub_ignored_expects_502_and_deletes(self) -> None:
         ignored = U8CoError(502, "u8_fields_ignored", "档案已保存，但 U8 未写入以下字段：bbatchproperty1")

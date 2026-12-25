@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from co.e2e.casespec.stock_misc_sql import safe_id
 
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
@@ -79,6 +81,24 @@ def levels_sql(check: str, autoid: str, modid: str) -> str:
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + expr + " AS v;\n"
 
 
+def pair_sql(check: str) -> str:
+    """一张合并检验单的前两个来源：来源 AUTOID|订单行 MoDId|来源 AUTOID|订单行 MoDId。"""
+    cells = " + N'|' + ".join(f"CONVERT(varchar(20), {col})" for col in ("a.AUTOID", "a.SOURCEAUTOID", "b.AUTOID", "b.SOURCEAUTOID"))
+    return (
+        f"SET NOCOUNT ON;\nSELECT TOP (1) N'ROW:' + {cells} AS v FROM dbo.QMMergeCheckDetail AS a"
+        f" JOIN dbo.QMMergeCheckDetail AS b ON b.ID = a.ID AND b.AUTOID > a.AUTOID WHERE a.ID = {safe_id(check)}"
+        " ORDER BY a.AUTOID, b.AUTOID;\n"
+    )
+
+
+def pair_levels_sql(check: str, sources: Sequence[str], lines: Sequence[str]) -> str:
+    """各来源累计入库 FSUMQUANTITY、检验单累计入库 FsumQuantity、各订单行合格入库 QualifiedInQty，依次用 | 隔开。"""
+    cells = [_qty(f"(SELECT MAX(m.FSUMQUANTITY) FROM dbo.QMMergeCheckDetail AS m WHERE m.AUTOID = {safe_id(one)})") for one in sources]
+    cells.append(_qty(f"(SELECT MAX(q.FsumQuantity) FROM dbo.QMCHECKVOUCHER AS q WHERE q.ID = {safe_id(check)})"))
+    cells += [_qty(f"(SELECT MAX(d.QualifiedInQty) FROM dbo.mom_orderdetail AS d WHERE d.MoDId = {safe_id(one)})") for one in lines]
+    return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + " + N'|' + ".join(cells) + " AS v;\n"
+
+
 def line_sql(doc: str) -> str:
     """产成品入库单：行数|imergecheckautoid|iMPoIds|cmocode|iCheckIdBaks|表头 cMPoCode。"""
     expr = (
@@ -98,6 +118,8 @@ def qm_merged_samples() -> list[tuple[str, str]]:
     return [
         ("qm-merged-pick", merged_pick_sql()),
         ("qm-merged-levels", levels_sql("100", "200", "300")),
+        ("qm-merged-pair", pair_sql("100")),
+        ("qm-merged-pair-levels", pair_levels_sql("100", ("200", "201"), ("300", "301"))),
         ("qm-merged-line", line_sql("100")),
         ("qm-merged-gone", gone_sql("100")),
     ]

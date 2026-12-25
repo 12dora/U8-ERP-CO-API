@@ -6,7 +6,7 @@
    时加行 30 看 U8 是否自动填辅计量单位（桥不送辅计量）。SQL 核对用量原样写入、FVFlag=1、子件生效日期 = 版本生效日期；
    vouchers/load 读出的用量与 SQL 相同。CreateUser 是不是操作员编码（文档待实测）只记进 detail。
 2. 只送行（不带 head）改行 10 的用量和损耗率：表头版本说明、母件损耗率、生效日期保持原值（桥总是送表头）。
-   行 30 若带辅计量，先改它的用量应 409「带辅计量」。
+   行 30 若带辅计量，先改它的用量：用量照写，辅计量单位不变。
 3. 只改表头 eff_date：版本生效日期和各行子件生效日期都跟到新日期，用量不变。
 4. 删除并回读三张表没有残留。任何一步失败都先删掉新建的版本（删不掉留给快照还原）。
 固定用量（FVFlag≠1）的行 API 造不出来（新增固定送变动用量），不在本用例。detail 记 iStrsQuanDecDgt 和观测到的值。
@@ -199,16 +199,19 @@ def _created(env: Env, spec: CaseSpec, made: str, aux: str) -> tuple[list[str], 
     return notes, filled
 
 
-def _aux_refused(env: Env, made: str) -> str:
+def _aux_changed(env: Env, spec: CaseSpec, made: str) -> str:
     body = {"type": _KIND, "id": int(made), "lines": [{"op": "update", "sort_seq": _AUX_SEQ, "base_qty_n": 2}]}
     status, payload = _send(env, _UPDATE, body)
-    if (status, payload.get("code")) != (409, "state_mismatch") or "辅计量" not in str(payload.get("message") or ""):
-        raise _Fail("辅计量行改用量应 409「带辅计量」，实际 " + _brief(status, payload))
-    return "辅计量行改用量 409"
+    if status != 200:
+        raise _Fail("辅计量行改用量应成功，实际 " + _brief(status, payload))
+    row = _line(env, spec, made, _AUX_SEQ)
+    if _dec(row[0], "用量分子") != 2 or not row[4]:
+        raise _Fail(f"辅计量行改用量后回读 用量 {row[0]}、辅计量单位 {row[4] or '空'}")
+    return "辅计量行改用量成功"
 
 
 def _edit_lines(env: Env, spec: CaseSpec, made: str, aux_filled: bool, count: int) -> list[str]:
-    notes = [_aux_refused(env, made)] if aux_filled else []
+    notes = [_aux_changed(env, spec, made)] if aux_filled else []
     change = {"op": "update", "sort_seq": 10, "base_qty_n": float(_QTY_N2), "comp_scrap": float(_SCRAP2)}
     status, payload = _send(env, _UPDATE, {"type": _KIND, "id": int(made), "lines": [change]})
     if status != 200:

@@ -185,11 +185,19 @@ class CatalogTagTest(unittest.TestCase):
                 "openings-arap-live-cycle-ap",
                 "stock-opening-live-cycle",
                 "openings-ia-post-live",
+                # 不合格品记录单：临时打开 ST.bScrapCheck。
+                "scrap-record-verify-check-on",
+                # 补料：临时打开 ST.bComplementMustApply。
+                "material-out-supplement-apply",
                 # 来源库存销售出库单换仓库选项翻转：临时改 SA.dSaleStartDate / ST.bSAcreat / ST.bCanModifySaleoutWh。
                 "sale-out-nosrc-wh-flip",
+                # 请购单按销售订单行需求跟踪：临时改存货档案；生成采购订单取价：临时打开 PU 取价选项。
+                "purchase-requisition-currency-link",
+                "purchase-order-from-requisition-price",
                 "archive-exchange-rate-floating",
                 "report-customer-credit-flip",
                 # 销售发票字段权限：临时改测试操作员本人的 07/cDefine10、07/iNatSum。
+                "sale-invoice-advance-cycle",
                 "col-auth-mask-sale-invoice-taxno",
                 "col-auth-mask-sale-invoice-amount",
                 # 记录级数据权限：临时打开账套部门开关和模块选项，期间整个账套的数据权限都变了。
@@ -198,6 +206,12 @@ class CatalogTagTest(unittest.TestCase):
                 "col-auth-mask-sale-out",
                 "col-auth-mask-purchase-in",
                 "col-auth-mgmt-cogs",
+                "col-auth-mask-list-keys",
+                "col-auth-mask-list-filters",
+                # 写路由权限：临时打开账套仓库、货位数据权限开关和库存选项，临时加测试操作员的权限行。
+                "perm-write-positions",
+                "perm-write-project-field",
+                "perm-write-mixed-preview",
                 # 写入策略：临时换整个桥的策略文件，期间别的写入也会被拒。
                 "wp-health",
                 "wp-deny-unlisted-type",
@@ -209,6 +223,8 @@ class CatalogTagTest(unittest.TestCase):
                 "wp-same-month",
                 "wp-tier2-still-test-only",
                 "wp-quota-minute",
+                # 兼容性自检演练：临时改通道账套库的结构。
+                "compat-drift",
                 # 非五项核算设置存货核算 U8 组件：临时改仓库计价方式并操作整月存货核算状态。
                 "ia-post-u8-engine-moving",
                 "ia-post-u8-engine-fifo",

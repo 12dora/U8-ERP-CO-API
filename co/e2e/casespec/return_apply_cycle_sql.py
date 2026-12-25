@@ -10,6 +10,11 @@ from co.e2e.casespec.stock_misc_sql import safe_id
 
 # 申请 2、改成 1、再退 1：未开票可退和可申请数量都至少 2。
 _ROOM_MIN = 2
+# 发货行 d 上各退货申请行尚未退的数量（已关闭的同样占用）。
+_PENDING = (
+    "ISNULL((SELECT SUM(ABS(ISNULL(a.iQuantity, 0)) - ABS(ISNULL(a.fretqty, 0))) FROM dbo.SA_ReturnsApplyDetail AS a"
+    " WHERE a.iDLsID = d.iDLsID), 0)"
+)
 
 
 def _one(expr: str, frm: str) -> str:
@@ -25,10 +30,6 @@ def pick_sql() -> str:
 
     可申请 = 数量 − |累计退货| − 其他申请行未退的数量；未开票可退 = 数量 − 开票数量 − 未开票退货。一行：DLID|iDLsID|iSOsID。
     """
-    pending = (
-        "ISNULL((SELECT SUM(ABS(ISNULL(a.iQuantity, 0)) - ABS(ISNULL(a.fretqty, 0))) FROM dbo.SA_ReturnsApplyDetail AS a"
-        " WHERE a.iDLsID = d.iDLsID), 0)"
-    )
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + CONVERT(varchar(20), d.DLID) + N'|' + CONVERT(varchar(20), d.iDLsID) + N'|'
   + CONVERT(varchar(20), ISNULL(d.iSOsID, 0)) AS v
@@ -37,11 +38,17 @@ JOIN dbo.DispatchList AS h ON h.DLID = d.DLID
 WHERE ISNULL(h.bReturnFlag, 0) = 0 AND h.cVouchType = N'05' AND ISNULL(h.bFirst, 0) = 0
   AND ISNULL(h.cVerifier, N'') <> N'' AND ISNULL(h.cCloser, N'') = N'' AND ISNULL(d.cSCloser, N'') = N''
   AND ISNULL(h.iswfcontrolled, 0) = 0 AND ISNULL(d.cWhCode, N'') <> N''
-  AND ISNULL(d.iQuantity, 0) - ABS(ISNULL(d.iRetQuantity, 0)) - {pending} >= {_ROOM_MIN}
+  AND ISNULL(d.iQuantity, 0) - ABS(ISNULL(d.iRetQuantity, 0)) - {_PENDING} >= {_ROOM_MIN}
   AND ISNULL(d.iQuantity, 0) - ISNULL(d.iSettleQuantity, 0) - ISNULL(d.fretqtywkp, 0) >= {_ROOM_MIN}
   AND {plain_agreement_or_none("h")}
 ORDER BY h.DLID DESC, d.iDLsID;
 """
+
+
+def room_sql(dl_line: str) -> str:
+    """发货行的可申请数量。"""
+    expr = _qty("d.iQuantity - ABS(ISNULL(d.iRetQuantity, 0)) - " + _PENDING)
+    return _one(expr, f"FROM dbo.DispatchLists AS d WHERE d.iDLsID = {safe_id(dl_line)}")
 
 
 def cum_sql(dl_line: str) -> str:
@@ -72,7 +79,7 @@ def link_sql(return_id: str, apply_id: str) -> str:
 
 
 def ret_line_sql(return_id: str, apply_id: str) -> str:
-    """退货单上第一条指回该申请单的行：iDLsID（irtnappid > 0 的退货行，用于验证改数量、删行 409）。"""
+    """退货单上第一条指回该申请单的行：iDLsID（irtnappid > 0 的退货行，改数量、删行用）。"""
     frm = (
         "FROM dbo.DispatchLists AS x JOIN dbo.SA_ReturnsApplyDetail AS a ON a.AutoID = x.irtnappid"
         f" WHERE x.DLID = {safe_id(return_id)} AND a.ID = {safe_id(apply_id)} ORDER BY x.iDLsID"
@@ -87,4 +94,5 @@ def return_apply_cycle_samples() -> list[tuple[str, str]]:
         ("k12-lines", apply_lines_sql("100")),
         ("k12-link", link_sql("100", "101")),
         ("k12-ret-line", ret_line_sql("100", "101")),
+        ("k12-room", room_sql("100")),
     ]

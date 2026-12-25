@@ -6,7 +6,7 @@ product-in-merged-check：挑一张可入库的合并检验产品检验单里的
   是来源 AUTOID、iMPoIds / cmocode 是该来源的订单行、iCheckIdBaks 是检验单、表头 cMPoCode 为空）、来源累计入库数、
   检验单累计入库数、订单行合格入库量各 +1 → 审核 → 弃审 → 删除 → 单据不在、三处都回到生成前。
 
-挑不到数据记 N/A（只有启用了合并检验的账套才有）；清理按建的倒序（_guard），清理失败记 FAIL。
+挑不到时现建一张合并检验单（qm_chain），建不了记 N/A；清理按建的倒序（_guard），清理失败记 FAIL。
 步骤 kind 为 "custom"，sql_name 是操作名（QM_MERGED_OPS 并入 ops_run）。
 """
 
@@ -20,6 +20,7 @@ from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.stock_misc_sql import safe_id
 from co.e2e.casespec.stock_plus import _dec, _Fail, _guard, _Run
 from co.e2e.casespec.stock_plus_sql import safe_lot
+from co.e2e.casespec.qm_chain import pick_or_make_checks
 from co.e2e.casespec.qm_merged_in_sql import gone_sql, levels_sql, line_sql, merged_pick_sql
 from co.e2e.testdata import PRODUCT_IN_RD
 from co.e2e.testdata import value as td
@@ -93,7 +94,7 @@ def _line_problem(got: str, pick: _Pick) -> str:
 
 
 def _case_body(run: _Run) -> tuple[str, str]:
-    parts = run.pick(merged_pick_sql(), 6)
+    parts = pick_or_make_checks(run, merged_pick_sql(), 6, True)
     if parts is None:
         return "N/A", "测试账套挑不到可入库的合并检验产品检验单（来源剩余 >= 1、订单行已审核且入库 1 个后不满额）"
     pick = _Pick(parts)

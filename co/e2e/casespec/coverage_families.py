@@ -20,7 +20,7 @@ SALE = (
     "load-dispatch",
     "list-sale-", "chain-sale-", "chain-buy-sell",  # chain-：整条业务链
 )
-PU = ("po-", "chain-purchase-", "chain-buy-sell", "arrival-", "purchase-", "load-purchase", "load-arrival", "list-purchase-", "qm01-")  # qm01 参照到货单；chain- 整条业务链
+PU = ("po-", "chain-purchase-", "chain-buy-sell", "arrival-", "purchase-", "load-purchase", "load-arrival", "list-purchase-", "qm01-", "vendor-price-")  # qm01 参照到货单；chain- 整条业务链
 STOCK = (
     "stock-",
     "other-",
@@ -30,6 +30,7 @@ STOCK = (
     "sale-out-",
     "product-in-",
     "material-out-",
+    "shelf-",
     "binned-",
     "create-protected",
     "load-purchase_in",
@@ -46,7 +47,7 @@ STOCK = (
     "shape-change-",  # 形态转换单（调拨申请单 transfer-、盘点单 stock- 已在上面）
     "assembly-",  # 组装单
     "disassembly-",  # 拆卸单
-    "material-app-", "chain-",  # 领料申请单（同走 StockMisc）；整条业务链（都有出入库）
+    "scrap-", "material-app-", "chain-",  # 不合格品单据、领料申请单（同走 StockMisc）；整条业务链（都有出入库）
 )
 ARAP = ("ar-", "ap-", "arap-", "load-ar-", "load-ap-", "list-ar-", "list-ap-", "report-arap-", "chain-")  # 含 list-ap-refund；整条业务链都到应收应付
 ARAP += ("refund-voucher-",)  # 供应商退款制单（客户退款 ar-refund-voucher- 已在 ar- 里）
@@ -62,7 +63,7 @@ QM += ("qm11-", "qm15-", "qm-incoming-inspect-", "qm-product-check-")  # 其他�
 WF = ("wf-", "opinion-too-long")
 REPORT = ("report-",)
 LIST = ("list-", "stock-current-")
-META = ("meta-fields",)
+META = ("meta-fields", "meta-accounts")
 IDEM = ("idempotency-",)
 AUDIT = ("account-foreign",)
 # U8 兼容性自检（compat/status、compat/check）：桥的自检引擎、签名自检。

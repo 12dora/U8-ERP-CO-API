@@ -5,16 +5,20 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from co.e2e.casespec.stock_misc_sql import safe_id
 
+_VALUE = re.compile(r"^[A-Za-z0-9]{0,10}\Z")
 _SAFE = "NOT LIKE N'%[^0-9A-Za-z._-]%'"
 _PLAIN = (
     "ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0 AND ISNULL(i.bSerial, 0) = 0"
     " AND ISNULL(i.iGroupType, 0) = 0 AND "
     + " AND ".join(f"ISNULL(i.bFree{n}, 0) = 0" for n in range(1, 11))
 )
+# 检验单入库只核对主数量，固定换算率的计量单位组也可以用。
+_PLAIN_IN = _PLAIN.replace("ISNULL(i.iGroupType, 0) = 0", "ISNULL(i.iGroupType, 0) <> 2")
 _WH = "ISNULL(w.bWhPos, 0) = 0 AND ISNULL(w.bFreeze, 0) = 0 AND LTRIM(RTRIM(w.cWhCode)) " + _SAFE
 
 
@@ -69,6 +73,20 @@ def one_alloc_sql() -> str:
     )
 
 
+def self_made_sql() -> str:
+    """无来源产成品入库用的自制存货，取自生产订单行：仓库|存货|订单部门。"""
+    cells = (_text("w.cWhCode"), _text("d.InvCode"), _text("d.MDeptCode"))
+    return f"""SET NOCOUNT ON;
+{_row(cells)}FROM dbo.mom_orderdetail AS d
+JOIN dbo.Inventory AS i ON i.cInvCode = d.InvCode
+JOIN dbo.CurrentStock AS k ON k.cInvCode = d.InvCode
+JOIN dbo.Warehouse AS w ON w.cWhCode = k.cWhCode
+WHERE ISNULL(i.bSelf, 0) = 1 AND i.dEDate IS NULL AND ISNULL(k.iQuantity, 0) >= 1 AND {_PLAIN} AND {_WH}
+  AND LTRIM(RTRIM(d.InvCode)) {_SAFE} AND LTRIM(RTRIM(ISNULL(d.MDeptCode, N''))) {_SAFE} AND ISNULL(d.MDeptCode, N'') <> N''
+ORDER BY d.MoDId DESC, w.cWhCode;
+"""
+
+
 def substitute_sql() -> str:
     # 未领料、没有替代料的领用子件，加一个有现存量 >= 4、允许做 BOM 子件、不是该订单行母件和子件的存货：
     # MoId|MoDId|AllocateId|子件行号|子件存货|替代存货|仓库。
@@ -104,7 +122,7 @@ def line_status_sql(line: str) -> str:
 
 def _checks(room: int) -> str:
     # 已审核、未入库完毕、来源生产订单的非合并检验单；订单行离满额还差 room 以上，入库不会让 U8 自动关闭订单行。
-    # 仓库取该存货入过库的、不管货位的一个。
+    # 仓库取该存货入过库的、不管货位的一个；从没入过库的不限；有负结存的仓库不取，否则弃审、退回会被 U8 拒绝。
     return f"""SET NOCOUNT ON;
 WITH c AS (
   SELECT TOP (200) q.ID, d.MoDId, d.MoId, w.cWhCode AS wh,
@@ -112,12 +130,14 @@ WITH c AS (
   FROM dbo.QMCHECKVOUCHER AS q
   JOIN dbo.mom_orderdetail AS d ON d.MoDId = q.SOURCEAUTOID
   JOIN dbo.Inventory AS i ON i.cInvCode = q.CINVCODE
-  JOIN (SELECT DISTINCT b.cInvCode, r.cWhCode FROM dbo.rdrecords10 AS b JOIN dbo.rdrecord10 AS r ON r.ID = b.ID)
-    AS h ON h.cInvCode = q.CINVCODE
-  JOIN dbo.Warehouse AS w ON w.cWhCode = h.cWhCode
+  OUTER APPLY (SELECT COUNT(*) AS n FROM dbo.rdrecords10 AS b WHERE b.cInvCode = q.CINVCODE) AS h
+  JOIN dbo.Warehouse AS w ON h.n = 0 OR EXISTS (
+    SELECT 1 FROM dbo.rdrecords10 AS b JOIN dbo.rdrecord10 AS r ON r.ID = b.ID
+    WHERE b.cInvCode = q.CINVCODE AND r.cWhCode = w.cWhCode)
   WHERE q.CVOUCHTYPE = N'QM04' AND q.CSOURCE = N'生产订单' AND ISNULL(q.CVERIFIER, N'') <> N''
     AND ISNULL(q.BPROINFLAG, 0) = 0 AND ISNULL(q.BMERGECHECKFLAG, 0) = 0 AND ISNULL(q.CBATCH, N'') = N''
-    AND d.Status = 3 AND ISNULL(d.Qty, 0) - ISNULL(d.QualifiedInQty, 0) > {int(room)} AND {_PLAIN} AND {_WH}
+    AND d.Status = 3 AND ISNULL(d.Qty, 0) - ISNULL(d.QualifiedInQty, 0) > {int(room)} AND {_PLAIN_IN} AND {_WH}
+    AND NOT EXISTS (SELECT 1 FROM dbo.CurrentStock AS k WHERE k.cInvCode = q.CINVCODE AND k.cWhCode = w.cWhCode AND k.iQuantity < 0)
   ORDER BY q.ID DESC, w.cWhCode
 )
 """
@@ -149,10 +169,42 @@ def issued_sql(allocs: Sequence[str]) -> str:
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + _level("IssQty", "mom_moallocate", "AllocateId", allocs) + " AS v;\n"
 
 
+def replenished_sql(allocs: Sequence[str]) -> str:
+    """各子件的补料数量 ReplenishQty，依次用 | 隔开。"""
+    return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + _level("ReplenishQty", "mom_moallocate", "AllocateId", allocs) + " AS v;\n"
+
+
+_SUPPLEMENT_OPT = "cSysID = N'ST' AND cName = N'bComplementMustApply'"
+_OPT_TEXT = "ISNULL(LTRIM(RTRIM(CONVERT(nvarchar(20), cValue))), N'')"
+
+
+def supplement_option_sql() -> str:
+    """库存选项「生产补料必有补料申请单」：<行数>|<值>。"""
+    return (
+        f"SET NOCOUNT ON;\nSELECT N'ROW:' + CONVERT(varchar(4), COUNT(*)) + N'|' + ISNULL(MAX({_OPT_TEXT}), N'') AS v"
+        f" FROM dbo.AccInformation WHERE {_SUPPLEMENT_OPT};\n"
+    )
+
+
+def supplement_option_set_sql(new: str, old: str) -> str:
+    """把选项从 old 改成 new（只改值等于 old 的那一行）：<改动行数>。"""
+    if _VALUE.fullmatch(new) is None or _VALUE.fullmatch(old) is None:
+        raise ValueError("选项值只能是 10 个以内的字母数字")
+    return (
+        f"SET NOCOUNT ON;\nUPDATE dbo.AccInformation SET cValue = N'{new}' WHERE {_SUPPLEMENT_OPT} AND {_OPT_TEXT} = N'{old}';\n"
+        "SELECT N'ROW:' + CONVERT(varchar(12), @@ROWCOUNT) AS v;\n"
+    )
+
+
 def received_sql(checks: Sequence[str], lines: Sequence[str]) -> str:
     """各检验单的累计入库 FsumQuantity，再是各订单行的合格入库 QualifiedInQty。"""
     expr = _level("FsumQuantity", "QMCHECKVOUCHER", "ID", checks) + " + N'|' + "
     return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + expr + _level("QualifiedInQty", "mom_orderdetail", "MoDId", lines) + " AS v;\n"
+
+
+def qualified_sql(lines: Sequence[str]) -> str:
+    """各订单行的合格入库数量 QualifiedInQty，依次用 | 隔开。"""
+    return "SET NOCOUNT ON;\nSELECT N'ROW:' + " + _level("QualifiedInQty", "mom_orderdetail", "MoDId", lines) + " AS v;\n"
 
 
 def out_doc_sql(doc: str) -> str:
@@ -209,6 +261,11 @@ def mfg_sources_samples() -> list[tuple[str, str]]:
         ("mfg-substitute", substitute_sql()),
         ("mfg-two-checks", two_checks_sql()),
         ("mfg-over-check", over_check_sql()),
+        ("mfg-self-made", self_made_sql()),
+        ("mfg-supplement-option", supplement_option_sql()),
+        ("mfg-supplement-option-set", supplement_option_set_sql("True", "False")),
+        ("mfg-qualified", qualified_sql(("300", "400"))),
+        ("mfg-replenished", replenished_sql(("100", "200"))),
         ("mfg-issued", issued_sql(("100", "200"))),
         ("mfg-received", received_sql(("100", "200"), ("300", "400"))),
         ("mfg-out-doc", out_doc_sql("100")),

@@ -22,7 +22,7 @@ def safe_prefix(raw: str) -> str:
 
 
 def serial_pick_sql() -> str:
-    """账套启用序列号管理时：序列号管理的简单存货（无辅计量、自由项、批次、保质期）| 不管货位的仓库 | 部门 |
+    """账套启用序列号管理时：序列号管理的简单存货（无辅计量、自由项、批次、保质期）| 不管货位、启用序列号管理的仓库 | 部门 |
     其他入库、其他出库的末级收发类别。账套没启用或没有这样的存货返回空。"""
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + i.cInvCode + N'|' + w.cWhCode + N'|' + d.cDepCode + N'|' + ri.cRdCode + N'|' + ro.cRdCode AS v
@@ -36,7 +36,7 @@ WHERE EXISTS (SELECT 1 FROM dbo.AccInformation AS a WHERE a.cSysID = N'ST' AND a
   AND ISNULL(i.bSerial, 0) = 1 AND ISNULL(i.iGroupType, 0) = 0 AND {_no_free("i")}
   AND ISNULL(i.bInvBatch, 0) = 0 AND ISNULL(i.bInvQuality, 0) = 0
   AND (i.dEDate IS NULL OR i.dEDate > GETDATE()) AND i.cInvCode {_SAFE} AND LEN(i.cInvCode) <= 20
-  AND ISNULL(w.bWhPos, 0) = 0 AND ISNULL(w.bFreeze, 0) = 0 AND w.cWhCode {_SAFE}
+  AND ISNULL(w.bWhPos, 0) = 0 AND ISNULL(w.bFreeze, 0) = 0 AND ISNULL(w.bControlSerial, 0) = 1 AND w.cWhCode {_SAFE}
   AND (w.dWhEndDate IS NULL OR w.dWhEndDate > GETDATE())
   AND ISNULL(d.bDepEnd, 1) = 1 AND d.cDepCode {_SAFE}
   AND ri.bRdFlag = 1 AND ri.bRdEnd = 1 AND ri.cRdCode {_SAFE}

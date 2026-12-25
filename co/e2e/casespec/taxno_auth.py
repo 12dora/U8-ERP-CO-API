@@ -3,7 +3,7 @@
 col-auth-mask-sale-invoice-taxno：07/<数电号列> 不可见（列名取 testdata taxno.tax_invoice_no_field，未配置记 N/A）。
   按数电号搜索不靠隐藏列命中；已知发票的 tax_invoice_no 为 null 且列进 masked_fields；数电号列是表头自定义项
   cDefineN 时 defines.defineN 筛选 403（别名遮蔽由桥离线测试 CheckDefinesMask 覆盖）。
-col-auth-mask-sale-invoice-amount：07/iNatSum 不可见。settled 筛选 403「无权按核销状态筛选：缺少金额字段权限」；
+col-auth-mask-sale-invoice-amount：07/iNatSum 不可见。settled 筛选 403「无权按 settled 筛选：缺少字段查看权限」；
   无筛选搜索的 amount、open_amount、settled 均为 null。
 
 独占。复用 col_auth 的前提核对（桥权限缓存已关闭）/插入/删除（含中断后仍发出的收尾 DELETE）。按单号找不到用于核对的发票时记 N/A，不记 PASS。
@@ -25,7 +25,7 @@ ROUTE = "/v1/vouchers/search"
 KIND = "sale_invoice"
 PAGE = 50
 PAGES = 20
-MONEY_DENY = "无权按核销状态筛选：缺少金额字段权限"
+MONEY_DENY = "无权按 settled 筛选：缺少字段查看权限"
 MONEY_PLAN = ca.Plan("07", ("iNatSum",), KIND)
 _COLUMN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _HEAD_DEFINE = re.compile(r"cdefine(\d{1,2})", re.IGNORECASE)
@@ -63,7 +63,7 @@ def define_alias(field: str) -> str:
 
 
 def define_deny(alias: str) -> str:
-    return f"无权按表头自定义项 {alias} 搜索"
+    return f"无权按 defines.{alias} 筛选：缺少字段查看权限"
 
 
 def tax_plan(field: str) -> ca.Plan:
@@ -296,7 +296,7 @@ def _money_check(env: Env) -> str:
     status, payload = _ask(env, type=KIND, settled=False, limit=PAGE)
     message = str(payload.get("message") or "")
     if status != 403 or payload.get("code") != "no_permission" or MONEY_DENY not in message:
-        raise Fail("核销筛选应得 403「无权按核销状态筛选：缺少金额字段权限」")
+        raise Fail("核销筛选应得 403「无权按 settled 筛选：缺少字段查看权限」")
     status, payload = _ask(env, type=KIND, limit=PAGE)
     if status != 200:
         raise Fail(f"销售发票搜索 {status} {payload.get('code')}"[:240])

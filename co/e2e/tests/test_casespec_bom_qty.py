@@ -195,19 +195,19 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(status, "PASS", detail)
         self.assertIn("CreateUser=张三（不是操作员编码）", detail)
 
-    def test_aux_candidate_filled_expects_409_before_edit(self) -> None:
-        refused = U8CoError(409, "state_mismatch", "第 30 行带辅计量，用量请在 U8 客户端修改")
-        client = _client(**{"/v1/vouchers/update": [refused, _ok(), _ok()]})
+    def test_aux_candidate_filled_changes_its_quantity_first(self) -> None:
+        client = _client(**{"/v1/vouchers/update": [_ok(), _ok(), _ok()]})
         sql = _sql(aux=["C001", "A001"], line30=f"1.000000|1.000000|0|1|BOX|{_EFF1}")
+        next(rows for key, rows in sql.answers if key == _LINE30 and rows).append(f"ROW:2.000000|1.000000|0|1|BOX|{_EFF1}\n")
         status, detail = _run(client, sql)
         self.assertEqual(status, "PASS", detail)
         self.assertIn("辅计量候选 A001：U8 填了辅计量单位 BOX", detail)
-        self.assertIn("辅计量行改用量 409", detail)
+        self.assertIn("辅计量行改用量成功", detail)
         created = client.bodies("/v1/vouchers/create")[0]
         self.assertEqual([line["inv_code"] for line in created["lines"]], ["C001", "C002", "A001"])
         self.assertEqual(client.bodies("/v1/vouchers/update")[0]["lines"][0]["sort_seq"], 30)
 
-    def test_aux_candidate_not_filled_skips_refusal(self) -> None:
+    def test_aux_candidate_not_filled_skips_its_edit(self) -> None:
         client = _client()
         status, detail = _run(client, _sql(aux=["A001"]))
         self.assertEqual(status, "PASS", detail)

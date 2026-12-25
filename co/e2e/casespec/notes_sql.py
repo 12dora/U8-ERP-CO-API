@@ -266,7 +266,7 @@ def ap_snap_sql(line: int, vendor: str) -> str:
         _money(f"(SELECT y.iOriTotal FROM dbo.PurBillVouchs AS y WHERE y.ID = {ref})"),
         _money(
             "(SELECT SUM(ISNULL(d.iCAmount_f, 0) - ISNULL(d.iDAmount_f, 0)) FROM dbo.Ap_Detail AS d"
-            f" WHERE d.cFlag = N'AP' AND d.cCoVouchType IN (N'01', N'02') AND d.iBVid = {ref}"
+            f" WHERE d.cFlag = N'AP' AND d.cCoVouchType IN (N'01', N'02', N'03') AND d.iBVid = {ref}"
             f" AND d.cDwCode = N'{ven}' AND d.iFlag < 3)"
         ),
         _count("SELECT COUNT(*) FROM dbo.Ap_Detail WHERE cProcStyle = N'9E'"),

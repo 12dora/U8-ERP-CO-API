@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from co.e2e import daytime, shard_assign
+from co.e2e import daytime, multi_resume, shard_assign
 from co.e2e import lane as lanes
 from co.e2e.casespec.catalog import known_names
 from co.e2e.multi_report import LaneResult, exit_code, merge, warn_owners, write_merged
@@ -90,6 +90,7 @@ class MultiRun:
     default_lane: str = ""
     owners: dict[str, str] = field(default_factory=dict)
     known_na: dict[str, dict[str, str]] = field(default_factory=dict)
+    resume: multi_resume.Resume | None = None
 
 
 def _say(text: str) -> None:
@@ -397,6 +398,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="按分片表把用例分到几条通道同时跑，合并报告；结论为 PASS 即可作完整回归结论。")
     parser.add_argument("--lane", action="append", default=[], metavar="通道名=配置文件", help="可重复；名须在分片表里，类里的线可不给")
     parser.add_argument("--assign", default=None, metavar="文件", help="分片表（缺省仓库 shards.json，没有则用样例）")
+    parser.add_argument("--resume", default=None, metavar="目录", help="续跑：沿用这份合并报告里仍有效的结果，只跑其余用例，合成一份报告")
     parser.add_argument(daytime.FLAG, action="store_true", help="配置了 business_hours 时仍在业务时间内运行")
     parser.add_argument("--watchdog-min", type=int, default=None, help="原样传给每条通道的 run_e2e")
     parser.add_argument("--force-deploy", action="store_true", help="原样传给每条通道的 run_e2e")
@@ -414,7 +416,15 @@ def prepare(args: argparse.Namespace, opts: Options, stamp: str) -> MultiRun:
     catalog = known_names()
     assign_file = shard_assign.default_table(args.assign)
     planned, default_lane, owners, known_na = plan_cases(assign_file, [lane.label for lane in items], catalog)
-    problem = daytime_refusal(items, opts)
+    resume = None
+    if args.resume is not None:
+        tail = [name for names in shard_assign.load(assign_file).tail.values() for name in names]
+        resume = multi_resume.prepare(Path(args.resume), items, planned, catalog, tail)
+    if resume is not None:
+        # 没有用例要跑的通道不启动。
+        planned = resume.run
+    active = [lane for lane in items if planned[lane.label]]
+    problem = daytime_refusal(active, opts)
     if problem:
         raise UsageError(problem)
     try:
@@ -422,8 +432,8 @@ def prepare(args: argparse.Namespace, opts: Options, stamp: str) -> MultiRun:
         out = unique_report_dir(items[0].report_root, "multi-" + stamp)
     except (OSError, RuntimeError) as exc:
         raise UsageError("建不了合并报告目录：" + type(exc).__name__) from None
-    children = [Child(lane, planned[lane.label], lane.report_root / (out.name + ".log")) for lane in items]
-    return MultiRun(children, catalog, opts, out, default_lane, owners, known_na)
+    children = [Child(lane, planned[lane.label], lane.report_root / (out.name + ".log")) for lane in active]
+    return MultiRun(children, catalog, opts, out, default_lane, owners, known_na, resume)
 
 
 def _install(forward: Forwarder) -> dict:
@@ -434,7 +444,16 @@ def _install(forward: Forwarder) -> dict:
     return {sig: signal.signal(sig, handler) for sig, handler in wanted.items()}
 
 
+def merged_report(run: MultiRun) -> dict:
+    kept = run.resume.kept if run.resume else []
+    results = [*(collect(child) for child in run.children), *kept]
+    report = merge(results, run.catalog, run.opts.dry_run, run.default_lane, warn_owners(run.owners, run.known_na))
+    return multi_resume.finish(report, run.resume) if run.resume else report
+
+
 def execute(run: MultiRun) -> int:
+    for text in run.resume.notes if run.resume else []:
+        _say(text)
     forward = Forwarder(run.children)
     previous = _install(forward)
     try:
@@ -448,7 +467,7 @@ def execute(run: MultiRun) -> int:
     finally:
         for sig, old in previous.items():
             signal.signal(sig, old)
-    report = merge([collect(child) for child in run.children], run.catalog, run.opts.dry_run, run.default_lane, warn_owners(run.owners, run.known_na))
+    report = merged_report(run)
     write_merged(report, run.out)
     for text in report["warnings"]:
         _say("警告：" + text)
@@ -471,9 +490,13 @@ def main(argv: list[str] | None = None) -> int:
         args.dry_run, args.allow_daytime, args.watchdog_min, args.force_deploy,
         args.compose or args.compose_negative, args.compose_negative, args.compose_row_cap,
     )
+    problem = multi_resume.flag_problem(opts) if args.resume is not None else ""
+    if problem:
+        print(problem)
+        return 2
     try:
         run = prepare(args, opts, time.strftime("%Y%m%d-%H%M%S"))
-    except UsageError as exc:
+    except (UsageError, multi_resume.ResumeError) as exc:
         print(exc)
         return 2
     return execute(run)

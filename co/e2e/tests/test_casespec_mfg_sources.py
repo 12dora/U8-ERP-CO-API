@@ -177,7 +177,8 @@ class ReplayTests(unittest.TestCase):
 
     def test_nothing_to_pick_is_na(self) -> None:
         api = _Api()
-        status, _detail = _run("product_in_multi_check", api, {"JOIN c AS y": [""]})
+        with mock.patch("co.e2e.casespec.qm_chain._not_ready", return_value="账套没有发布 QM04 的审批流"):
+            status, _detail = _run("product_in_multi_check", api, {"JOIN c AS y": [""]})
         self.assertEqual((status, api.calls), ("N/A", []))
 
 

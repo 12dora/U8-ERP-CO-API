@@ -19,7 +19,7 @@ import datetime as dt
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
-from co.e2e.casespec.arc_write_more_sql import arc_more_pick_sql, safe_part
+from co.e2e.casespec.arc_write_more_sql import arc_more_pick_sql, contra_twin_sql, safe_part
 from co.e2e.casespec.arc_inv_sub import ARC_MORE_SUB_OPS
 from co.e2e.casespec.sqlexec import run_guarded
 from co.e2e.casespec.steps import auth_fields, invoke
@@ -32,6 +32,7 @@ _COLUMN = {
     "unit": "cComUnitName",
     "user_define": "cAlias",
     "customer_inventory": "cCusInvName",
+    "vendor_inventory": "cVenInvName",
     "unit_group": "cGroupName",
     "settle_style": "cSSName",
     "rd_style": "cRdName",
@@ -46,6 +47,7 @@ _TITLES = (
     ("unit", "计量单位"),
     ("user_define", "自定义项档案"),
     ("customer_inventory", "客户存货对照"),
+    ("vendor_inventory", "供应商存货对照"),
     ("unit_group", "计量单位组"),
     ("settle_style", "结算方式"),
     ("rd_style", "收发类别"),
@@ -67,8 +69,8 @@ _LABEL = {
 }
 
 
-# 新增、删除走 EAI，修改走桥的受控 SQL 的两类，和全程受控 SQL 的协议：只影响用例标题。
-_SQL_EDIT = ("user_define", "customer_inventory")
+# 修改走桥的受控 SQL 的几类（两种存货对照的删除也是），和全程受控 SQL 的协议：只影响用例标题。
+_SQL_EDIT = ("user_define", "customer_inventory", "vendor_inventory")
 
 
 def _send(env: Env, op: str, extra: dict) -> tuple[int, dict]:
@@ -121,6 +123,9 @@ def _plan(archive: str, picked: list[str]) -> tuple[str, dict, dict]:
         return stamp, made, changed
     if archive == "user_define":
         return picked[0] + ":" + stamp, {"alias": "ZA"}, {"alias": "ZB"}
+    if archive == "vendor_inventory":
+        made = {"cveninvname": _NAME + " 对照", "cveninvcode": stamp, "fmaxsuppnum": 100}
+        return ":".join(picked[:3]), made, {"cveninvname": _NAME + " 对照改", "fminsuppnum": 5}
     made = {"ccusinvname": _NAME + " 对照", "ccusinvcode": stamp}
     return picked[0] + ":" + picked[1], made, {"ccusinvname": _NAME + " 对照改"}
 
@@ -181,13 +186,39 @@ def _cleanup(env: Env, archive: str, code: str) -> str:
     return f"补偿删除 {code} 返回 {status}，留给快照还原"
 
 
+def _sibling(archive: str, picked: list[str]) -> str:
+    """供应商存货对照：同一供应商、存货另一供应类型的编码；供应商只能用一种时为空串。"""
+    if archive != "vendor_inventory" or picked[3:] in ([], ["0"]):
+        return ""
+    return ":".join([*picked[:2], picked[3]])
+
+
+def _kept_cycle(env: Env, codes: tuple[str, str], bodies: tuple[dict, dict]) -> str:
+    """删除 codes[0] 后，另一供应类型的 codes[1] 还在。"""
+    key = {"archive": "vendor_inventory", "code": codes[1]}
+    status, payload = _send(env, "create", dict(key, fields=bodies[0]))
+    bad = _expect(status, payload, 200, "新增另一供应类型")
+    if bad:
+        return bad
+    bad = _cycle_problem(env, "vendor_inventory", codes[0], bodies)
+    if not bad:
+        status, payload = _send(env, "get", key)
+        bad = _expect(status, payload, 200, "删除后读取另一供应类型")
+    status, payload = _send(env, "delete", key)
+    return bad or _expect(status, payload, 200, "删除另一供应类型")
+
+
 def arc_more_cycle(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     archive = dict(step.fields)["archive"]
     picked = _pick(env, spec, archive)
     if not picked:
         return "N/A", "测试账套里挑不到依赖档案或空闲编码"
     code, made, changed = _plan(archive, picked)
-    problem = _cycle_problem(env, archive, code, (made, changed))
+    sibling = _sibling(archive, picked)
+    if sibling:
+        problem = _kept_cycle(env, (code, sibling), (made, changed))
+    else:
+        problem = _cycle_problem(env, archive, code, (made, changed))
     if problem:
         return "FAIL", (_cleanup(env, archive, code) + "；" + problem)[:240]
     return "PASS", f"{archive} {code}"
@@ -210,10 +241,43 @@ def arc_more_guard(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     return "PASS", "、".join(f"{archive} {code}" for archive, code in zip(archives, picked, strict=True)) + " 删除被拒"
 
 
-# 标题的说明：自定义项档案、客户存货对照新增删除走 EAI、修改走受控 SQL；收付款协议全程受控 SQL。
+def _twin_problem(env: Env, spec: CaseSpec, picked: list[str]) -> str:
+    """建一条对照，SQL 再插第二条：删除应 409 且两条都在；删掉第二条后删除成功。"""
+    key = {"archive": "customer_inventory", "code": ":".join(picked)}
+    status, payload = _send(env, "create", dict(key, fields={"ccusinvname": _NAME, "ccusinvcode": "u8co-e2e-1"}))
+    bad = _expect(status, payload, 200, "新增")
+    if bad:
+        return bad
+    try:
+        if first_cell(run_guarded(env, contra_twin_sql(*picked, add=True), spec.name)) != "2":
+            return "没有造出两条对照"
+        status, payload = _send(env, "delete", key)
+        if (status, payload.get("code")) != (409, "state_mismatch"):
+            return f"有两条对照时删除应 409 state_mismatch，实际 {status} {payload.get('code')}"
+    finally:
+        left = first_cell(run_guarded(env, contra_twin_sql(*picked, add=False), spec.name))
+    if left != "1":
+        return f"删除被拒后应还有原来的一条对照，实际 {left}"
+    status, payload = _send(env, "delete", key)
+    return _expect(status, payload, 200, "只剩一条时删除")
+
+
+def arc_more_twin(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
+    archive = dict(step.fields)["archive"]
+    picked = _pick(env, spec, archive)
+    if not picked:
+        return "N/A", "测试账套里挑不到没有对照的客户和存货"
+    problem = _twin_problem(env, spec, picked)
+    if problem:
+        return "FAIL", (_cleanup(env, archive, ":".join(picked)) + "；" + problem)[:240]
+    return "PASS", ":".join(picked) + " 有两条对照时拒绝删除"
+
+
+# 标题的说明：自定义项档案新增删除走 EAI、修改走受控 SQL；存货对照只有新增走 EAI；收付款协议全程受控 SQL。
 _WHAT = {
     "user_define": "档案新增读取修改删除（新增、删除走 EAI，修改走受控 SQL）",
-    "customer_inventory": "档案新增读取修改删除（新增、删除走 EAI，修改走受控 SQL）",
+    "customer_inventory": "档案新增读取修改删除（新增走 EAI，修改、删除走受控 SQL）",
+    "vendor_inventory": "档案新增读取修改删除（新增走 EAI，修改、删除走受控 SQL）",
     "pay_agreement": "档案新增读取修改删除（受控 SQL）",
 }
 def arc_more_alias_dup(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
@@ -248,7 +312,8 @@ def arc_more_alias_dup(env: Env, spec: CaseSpec, step: Step) -> tuple[str, str]:
     return "PASS", f"user_define {keys[1]['code']}：代码重复被拒，档案值不变"
 
 
-ARC_MORE_OPS = {"arc_more_cycle": arc_more_cycle, "arc_more_guard": arc_more_guard, "arc_more_alias_dup": arc_more_alias_dup, **ARC_MORE_SUB_OPS}
+ARC_MORE_OPS = {"arc_more_cycle": arc_more_cycle, "arc_more_guard": arc_more_guard, "arc_more_alias_dup": arc_more_alias_dup,
+                "arc_more_twin": arc_more_twin, **ARC_MORE_SUB_OPS}
 
 
 def _custom(op: str, fields: tuple = ()) -> Step:
@@ -284,6 +349,9 @@ def arc_more_cases() -> list[CaseSpec]:
     dup = _custom("arc_more_alias_dup", (("archive", "user_define"),))
     title_dup = "自定义项档案的代码在同一自定义项下不能重复（修改成已有代码 409）"
     rows.append(CaseSpec("archive-user-define-alias-dup", title_dup, (), (dup,), True, routes=_CYCLE_ROUTES))
+    twin = _custom("arc_more_twin", (("archive", "customer_inventory"),))
+    title_twin = "同一客户、存货有两条对照时删除 409，一条也不删"
+    rows.append(CaseSpec("archive-customer-inventory-twin", title_twin, (), (twin,), True, routes=(_ROUTE + "create", _ROUTE + "delete")))
     guard_sa = _custom("arc_more_guard", (("pick", "guard_agreement"), ("archives", "pay_agreement")))
     title_sa = "已被客户档案销售协议栏引用的收付款协议不能删除"
     rows.append(CaseSpec("archive-pay-agreement-delete-guard", title_sa, (), (guard_sa,), True, routes=_GUARD_ROUTES))

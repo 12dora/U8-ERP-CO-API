@@ -31,7 +31,7 @@ from co.e2e.casespec.qm_reject import (
     _Fail,
     _send,
     _send_made,
-    pick,
+    with_pick,
     state,
 )
 from co.e2e.casespec.qm_reject import body as gen_body
@@ -154,9 +154,10 @@ def _cycle(run: Run) -> str:
 
 
 def run_update(env: Env, spec: CaseSpec, flow: Flow) -> tuple[str, str]:
-    picked, why = pick(env, spec, flow)
-    if picked is None:
-        return "N/A", why
+    return with_pick(env, spec, flow, lambda picked: _run_update(env, spec, flow, picked))
+
+
+def _run_update(env: Env, spec: CaseSpec, flow: Flow, picked: Pick) -> tuple[str, str]:
     other = first_cell(run_guarded(env, dispose_pick_sql(0 if flow.flow == 2 else 2), spec.name)).strip()
     if not other:
         return "N/A", "QMSCRAPDISPOSE 里没有第二种处理流程的处理方式，拆不出两行"

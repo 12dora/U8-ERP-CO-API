@@ -13,6 +13,7 @@ from co.e2e.casespec.env import Env
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.doc_list import ids_of, items_of
 from co.e2e.casespec.compat import COMPAT_OPS
+from co.e2e.casespec.compat_drift import COMPAT_DRIFT_OPS
 from co.e2e.casespec.readiness import READY_OPS, expect_ready, readiness_cases
 from co.e2e.casespec.operator_probe import ua_probe_step
 from co.e2e.casespec.steps import auth_fields, invoke
@@ -24,9 +25,9 @@ _RED_LIST = {"dispatch": False, "arrival": False, "sale_return": True, "purchase
 # 其余多类档案也在这里跑同一套「列 5 行再读一个」（不改库）；两列主键的编码是 <第一段>:<第二段>。
 RO6_ARCHIVES = (
     "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank",
-    "customer_address", "user_define", "customer_inventory", "pay_agreement", "customer_invoice_company",
+    "customer_address", "user_define", "customer_inventory", "vendor_inventory", "pay_agreement", "customer_invoice_company",
 )
-PAIR_ARCHIVES = ("customer_address", "user_define", "customer_inventory", "customer_invoice_company")
+PAIR_ARCHIVES = ("customer_address", "user_define", "customer_inventory", "vendor_inventory", "customer_invoice_company")
 # 汇率：列登录年度的前 5 项再读第一项，按第一项的币种、年度（currency、fiscal_year）再列一次，
 # 另按日期（<币种>:<该月 15 日>）读一次，固定汇率时应命中同一项。
 EXCH = "exchange_rate"
@@ -379,8 +380,9 @@ def voucher_list(env: Env, _spec: CaseSpec, step: Step) -> tuple[str, str]:
 READ_OPS = {"meta": meta, "report": report, "archive_read": archive_read, "voucher_list": voucher_list}
 # 账套体检（readiness）。
 READ_OPS.update(READY_OPS)
-# 兼容性自检（compat）。
+# 兼容性自检（compat、compat-drift）。
 READ_OPS.update(COMPAT_OPS)
+READ_OPS.update(COMPAT_DRIFT_OPS)
 
 
 def _custom(op: str, fields: tuple = ()) -> Step:

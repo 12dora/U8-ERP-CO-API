@@ -30,6 +30,12 @@ WHERE i1.cInvCode <> i2.cInvCode
 ORDER BY c.cCusCode
 """
 
+# 可直接采购、无批号、序列号、自由项等管理的存货。
+PLAIN_PURCHASE = (
+    "bPurchase=1 AND ISNULL(bSelf,0)=0 AND ISNULL(bPropertyCheck,0)=0 AND ISNULL(bInvBatch,0)=0 AND ISNULL(bSerial,0)=0"
+    " AND ISNULL(bFree1,0)=0 AND ISNULL(bATOModel,0)=0 AND ISNULL(bCheckItem,0)=0 AND ISNULL(bInvModel,0)=0"
+)
+
 PU_SEED_SQL = """
 SELECT TOP 1
   N'ROW:' + CONVERT(nvarchar(60), v.cVenCode) + N'|'
@@ -44,14 +50,12 @@ CROSS JOIN (SELECT TOP 1 cPTCode FROM dbo.PurchaseType ORDER BY bDefault DESC, c
 CROSS JOIN (SELECT TOP 1 cWhCode FROM dbo.Warehouse WHERE ISNULL(bWhPos,0)=0 ORDER BY cWhCode) AS w
 CROSS JOIN (
   SELECT TOP 1 cInvCode FROM dbo.Inventory
-  WHERE bPurchase=1 AND ISNULL(bSelf,0)=0 AND ISNULL(bPropertyCheck,0)=0 AND ISNULL(bInvBatch,0)=0 AND ISNULL(bSerial,0)=0
-    AND ISNULL(bFree1,0)=0 AND ISNULL(bATOModel,0)=0 AND ISNULL(bCheckItem,0)=0 AND ISNULL(bInvModel,0)=0
+  WHERE """ + PLAIN_PURCHASE + """
   ORDER BY cInvCode
 ) AS i1
 CROSS JOIN (
   SELECT TOP 1 cInvCode FROM dbo.Inventory
-  WHERE bPurchase=1 AND ISNULL(bSelf,0)=0 AND ISNULL(bPropertyCheck,0)=0 AND ISNULL(bInvBatch,0)=0 AND ISNULL(bSerial,0)=0
-    AND ISNULL(bFree1,0)=0 AND ISNULL(bATOModel,0)=0 AND ISNULL(bCheckItem,0)=0 AND ISNULL(bInvModel,0)=0
+  WHERE """ + PLAIN_PURCHASE + """
   ORDER BY cInvCode DESC
 ) AS i2
 WHERE i1.cInvCode <> i2.cInvCode
@@ -72,14 +76,12 @@ CROSS JOIN (SELECT TOP 1 cWhCode FROM dbo.Warehouse WHERE ISNULL(bWhPos,0)=0 ORD
 CROSS JOIN (SELECT TOP 1 cWhCode FROM dbo.Warehouse WHERE ISNULL(bWhPos,0)=0 ORDER BY cWhCode DESC) AS w2
 CROSS JOIN (
   SELECT TOP 1 cInvCode FROM dbo.Inventory
-  WHERE bPurchase=1 AND ISNULL(bSelf,0)=0 AND ISNULL(bPropertyCheck,0)=0 AND ISNULL(bInvBatch,0)=0 AND ISNULL(bSerial,0)=0
-    AND ISNULL(bFree1,0)=0 AND ISNULL(bATOModel,0)=0 AND ISNULL(bCheckItem,0)=0 AND ISNULL(bInvModel,0)=0
+  WHERE """ + PLAIN_PURCHASE + """
   ORDER BY cInvCode
 ) AS i1
 CROSS JOIN (
   SELECT TOP 1 cInvCode FROM dbo.Inventory
-  WHERE bPurchase=1 AND ISNULL(bSelf,0)=0 AND ISNULL(bPropertyCheck,0)=0 AND ISNULL(bInvBatch,0)=0 AND ISNULL(bSerial,0)=0
-    AND ISNULL(bFree1,0)=0 AND ISNULL(bATOModel,0)=0 AND ISNULL(bCheckItem,0)=0 AND ISNULL(bInvModel,0)=0
+  WHERE """ + PLAIN_PURCHASE + """
   ORDER BY cInvCode DESC
 ) AS i2
 WHERE w1.cWhCode <> w2.cWhCode AND i1.cInvCode <> i2.cInvCode

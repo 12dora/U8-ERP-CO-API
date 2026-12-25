@@ -123,7 +123,7 @@ class ReadTests(unittest.TestCase):
         replay = _Replay()
         self.assertEqual(_run(replay, "return_apply_write_refused")[0], "PASS")
         routes = [route for route, _body in replay.calls]
-        self.assertEqual(routes, ["/v1/vouchers/close", "/v1/vouchers/generate"])
+        self.assertEqual(routes, ["/v1/vouchers/generate"])
         replay.refuse = (200, {"ok": True})
         self.assertEqual(_run(replay, "return_apply_write_refused")[0], "FAIL")
 

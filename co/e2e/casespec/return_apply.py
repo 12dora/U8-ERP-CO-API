@@ -4,8 +4,8 @@ list-sale-return-apply：取一页列表 → 行有 line_count、quantity 不为
   按单号找回首行。没有退货申请单记 N/A（多数账套没有退货申请单）。
 load-sale-return-apply：读取列表首行：单号一致、表体行数等于 line_count、每行数量不为正、state.verified / closed 与列表一致；
   再从它做单据追溯（上下各 1 跳）：起点在图里，表体挂着原发货单行（iDLsID）时有发货单 → 退货申请单的边。没有单据记 N/A。
-sale-return-apply-write-refused：关闭一张不存在的退货申请单、以退货申请单为目标生单，桥在登录前回 400（类型不支持），
-  不碰账套（新增、修改、删除、审核另见 return_apply_cycle）。
+sale-return-apply-write-refused：以退货申请单为目标生单，桥在登录前回 400（类型不支持），不碰账套
+  （新增、修改、删除、审核、关闭另见 return_apply_cycle）。
 
 这三条只读，不改账套。步骤 kind 为 "custom"，sql_name 是操作名（RETURN_APPLY_OPS 并入 ops_run）。
 """
@@ -21,7 +21,6 @@ KIND = "sale_return_apply"
 _LIST = "/v1/vouchers/list"
 _LOAD = "/v1/vouchers/load"
 _SEARCH = "/v1/vouchers/search"
-_CLOSE = "/v1/vouchers/close"
 _GEN = "/v1/vouchers/generate"
 _TRACE = "/v1/reports/doc_trace"
 _PAGE = 20
@@ -135,14 +134,11 @@ def load_read(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
 
 
 def write_refused(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
-    calls = ((_CLOSE, {"action": "close"}), (_GEN, {"lines": [{"source_line_id": 1, "quantity": 1}]}))
-    for route, extra in calls:
-        body = {"type": KIND, "id": _MISSING_ID}
-        body.update(extra)
-        status, payload = send(env, route, body)
-        if status != 400 or payload.get("code") != "bad_request":
-            return "FAIL", f"{route} 应 400 bad_request，实际 {status} {payload.get('code')} {payload.get('message')}"[:200]
-    return "PASS", "关闭、以退货申请单为目标生单都在登录前 400"
+    body = {"type": KIND, "id": _MISSING_ID, "lines": [{"source_line_id": 1, "quantity": 1}]}
+    status, payload = send(env, _GEN, body)
+    if status != 400 or payload.get("code") != "bad_request":
+        return "FAIL", f"{_GEN} 应 400 bad_request，实际 {status} {payload.get('code')} {payload.get('message')}"[:200]
+    return "PASS", "以退货申请单为目标生单在登录前 400"
 
 
 RETURN_APPLY_OPS = {
@@ -162,6 +158,6 @@ def return_apply_cases() -> list[CaseSpec]:
     return [
         case("list-sale-return-apply", "退货申请单列表、keys_only 与按单号搜索", "return_apply_list", (_LIST, _SEARCH)),
         case("load-sale-return-apply", "退货申请单读取（表体、状态）与单据追溯", "return_apply_load", (_LIST, _LOAD, _TRACE)),
-        case("sale-return-apply-write-refused", "退货申请单关闭、作为生单目标在登录前 400", "return_apply_write_refused",
-             (_CLOSE, _GEN)),
+        case("sale-return-apply-write-refused", "退货申请单作为生单目标在登录前 400", "return_apply_write_refused",
+             (_GEN,)),
     ] + return_apply_cycle_cases()

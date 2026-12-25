@@ -11,6 +11,7 @@ import re
 
 from co.e2e.casespec.arc_cus_sql import lit
 from co.e2e.casespec.arc_cus_person_sql import NIL
+from co.e2e.casespec.row_snapshot_sql import RowPart, rows_snapshot_sql
 
 _ID = re.compile(r"^[1-9][0-9]{0,18}\Z")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
@@ -272,23 +273,9 @@ def other_dept_person_sql(dlid: str) -> str:
     )
 
 
-def _part(tag: str, where: str) -> str:
+def _part(tag: str, where: str) -> RowPart:
     table, key, _cols = TABLES[tag]
-    plain = ", ".join(f"N'{name.lower()}'" for name in PLAIN)
-    name = "m.value(N'local-name(.)', N'nvarchar(128)')"
-    text = "REPLACE(REPLACE(REPLACE(m.value(N'.', N'nvarchar(200)'), NCHAR(9), N'\\t'), NCHAR(13), N'\\r'), NCHAR(10), N'\\n')"
-    return (
-        f"SELECT N'ROW:{tag}' + NCHAR(9) + n.value(N'(rowkey)[1]', N'nvarchar(40)') + NCHAR(9) + {name} + NCHAR(9) + CASE\n"
-        f"  WHEN m.value(N'(@*:nil)[1]', N'nvarchar(5)') = N'true' THEN N'{NIL}'\n"
-        f"  WHEN LOWER({name}) IN ({plain}) THEN {text}\n"
-        "  ELSE N'h:' + CONVERT(nvarchar(64), HASHBYTES('SHA2_256', m.value(N'.', N'nvarchar(max)')), 2)\n"
-        "END AS v\n"
-        f"FROM (SELECT (SELECT t.{key} AS rowkey, t.* FROM dbo.{table} AS t WHERE {where} "
-        "ORDER BY t." + key + " FOR XML RAW(N'r'), ELEMENTS XSINIL, TYPE) AS x) AS s\n"
-        "CROSS APPLY x.nodes(N'/r') AS q(n)\n"
-        "CROSS APPLY n.nodes(N'*') AS c(m)\n"
-        f"WHERE {name} <> N'rowkey'"
-    )
+    return RowPart(tag, table, key, where)
 
 
 def snapshot_sql(dlid: str) -> str:
@@ -317,7 +304,7 @@ def snapshot_sql(dlid: str) -> str:
         _part("AR", ar_where),
         _part("SO", so_where),
     )
-    return "SET NOCOUNT ON;\nSET QUOTED_IDENTIFIER ON;\n" + "\nUNION ALL\n".join(parts) + ";\n"
+    return rows_snapshot_sql(parts, PLAIN, NIL)
 
 
 def reset_sql(tag: str, key: str, cols: dict[str, str]) -> str:

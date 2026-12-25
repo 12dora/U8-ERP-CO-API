@@ -101,7 +101,7 @@ def se_mo_upd(env: Env) -> dict:
 
 
 def se_mo_add(env: Env) -> dict:
-    # 新增行：400「该单据类型修改不能新增行」。
+    # 新增行没有 source_line_id：400。
     line = {"op": "add", "iQuantity": 1}
     return {"type": "material_out", "id": _focus(env), "lines": [line]}
 

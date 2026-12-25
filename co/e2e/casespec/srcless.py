@@ -3,7 +3,7 @@
 步骤 kind 为 "custom"，sql_name 是操作名（SRCLESS_OPS 并入 ops_run）。
 无来源发货单、先开票销售发票、无来源到货单、无来源采购退货单、无来源材料出库单：挑单 SQL 同时读出账套选项。选项禁止时（测试账套
 SA.bMustSO_ptxs、PU.bPTHavePO、ST.ballowAddnewVouch「领料必有订单」打开）断言 409 state_mismatch、消息带选项名；
-选项放开时自动走成功路径：新建 → 读取 → 删除 → 读取 404（先开票另核 U8 生成的发货单，删除发票后应一并没有）。
+选项放开时自动走成功路径：新建 → 读取 → 删除 → 读取 404（先开票另核删除后没有 SBVID 指回发票的发货单；复核时生成发货单见 sale-invoice-advance-cycle）。
 无来源退货单（红字发货单）不受 SA.bMustSO_ptxs 限制，同样新建、读取、删除（挑单同发货单）；读取的形态须是红字、类型 05、
 1 行数量 −1、不挂发货行和订单行。
 无来源采购退货单（红字到货单）不受 PU.bPTHavePO 限制：不论选项开关都应新建成功，随后读取、删除。e2e 从不改账套选项。挑不到主数据记 N/A。无来源到货单另带挑出的末级部门和采购类型（U8 要部门，账套可能没有默认采购类型）。
@@ -116,18 +116,6 @@ def _drop(env: Env, kind: str, made: int) -> str:
     return "" if status == 404 else "删除后仍能读取"
 
 
-def _invoice_problem(env: Env, spec: CaseSpec, made: int, payload: dict) -> str:
-    # 先开票：U8 生成的发货单应指回本发票；响应的 dispatch_id 有值时必须与之一致。
-    # 本用例不复核，保存后（复核前）就要读到 SBVID 指回本发票的发货单，即 U8 在保存时生成。
-    dl = _made_dispatch(env, spec, made)
-    if not dl:
-        return "保存后（复核前）没有 SBVID 指回本发票的发货单"
-    given = payload.get("dispatch_id")
-    if given is not None and given != dl:
-        return f"dispatch_id {given} 与 SBVID 回读 {dl} 不一致"
-    return ""
-
-
 def _leftover(env: Env, spec: CaseSpec, made: int) -> str:
     # 先开票：删除发票后 U8 生成的发货单还在（桥应已回滚并 409，这里兜底）就删掉它再报。
     left = _made_dispatch(env, spec, made)
@@ -166,11 +154,11 @@ def _happy(env: Env, spec: CaseSpec, kind: str, reply: tuple[int, dict]) -> tupl
     if not made:
         return "FAIL", f"期望 200，得到 {status} {payload.get('code')} {payload.get('message')}"[:240]
     loaded = 0
+    problem = ""
     bad_parity = ""
     try:
         parity.note_created(env, _CREATE, {"type": kind}, status, payload)
         bad_parity = parity.verdict(env, auth_fields)
-        problem = _invoice_problem(env, spec, made, payload) if kind == "sale_invoice" else ""
         loaded, body = _send(env, _LOAD, {"type": kind, "id": made})
     finally:
         gone = _drop(env, kind, made)
@@ -255,7 +243,7 @@ SRCLESS_OPS = {
 _CREATES = (
     ("dispatch", "dispatch-nosrc", "无来源发货单：选项禁止时 409，放开时新建后删除",
      ("opt:bMustSO_ptxs", "new:dispatch", "new:sale_return", "w:dispatch")),
-    ("sale_invoice", "sale-invoice-advance", "先开票销售发票：选项禁止时 409，放开时新建（U8 生成发货单）后删除",
+    ("sale_invoice", "sale-invoice-advance", "先开票销售发票：选项禁止时 409，放开时新建后删除",
      ("opt:bMustSO_ptxs", "new:sale_invoice", "new:dispatch", "new:sale_return", "w:sale_invoice", "w:dispatch")),
     ("sale_return", "sale-return-create-free", "无来源退货单（红字发货单）：新建后读取、删除",
      ("new:dispatch", "new:sale_return", "w:sale_return")),

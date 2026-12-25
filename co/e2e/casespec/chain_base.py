@@ -107,16 +107,22 @@ class Chain:
                 self.vouchers.append(str(extra["pz_id"]))
         return ""
 
+    def step_back(self) -> str:
+        """只撤回最近一步并核对回到这一步之前的值；返回说明同 _undo_to。"""
+        mark = self.marks.pop()
+        note = self._undo_to(mark.depth)
+        if not note:
+            names = {key.split(".", 1)[0] for key in mark.before}
+            self.watches = [item for item in self.watches if item.name in names]
+            self.last = self._read(self.watches)
+            self._same(f"撤回「{mark.title}」后", mark.before, self.last)
+        return note
+
     def unwind(self) -> str:
         """逐步撤回并核对；返回附在结果后面的说明（全部撤回时为空串）。"""
         note = ""
         while self.marks and not note:
-            mark = self.marks.pop()
-            note = self._undo_to(mark.depth)
-            if not note:
-                names = {key.split(".", 1)[0] for key in mark.before}
-                self.watches = [item for item in self.watches if item.name in names]
-                self._same(f"撤回「{mark.title}」后", mark.before, self._read(self.watches))
+            note = self.step_back()
         for kind, doc in self.gone:
             if self.run.cell(doc_exists_sql(kind, doc)) != "0|0":
                 raise _Fail(f"删除后 {kind} {doc} 仍有残留")

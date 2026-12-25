@@ -28,7 +28,7 @@ CREATE = "/v1/vouchers/create"
 UPDATE = "/v1/vouchers/update"
 LOAD = "/v1/vouchers/load"
 DELETE = "/v1/vouchers/delete"
-_SUB_KEYS = ("sequence", "inv_code", "factor", "replace_flag", "eff_begin", "eff_end", "defines")
+_SUB_KEYS = ("sequence", "inv_code", "factor", "replace_flag", "eff_begin", "eff_end", "defines", *(f"free{n}" for n in range(1, 11)))
 
 
 @dataclass

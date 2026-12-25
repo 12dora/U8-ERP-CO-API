@@ -17,10 +17,10 @@ def _qty(expr: str) -> str:
     return f"CONVERT(varchar(40), CONVERT(decimal(18,4), ISNULL({expr}, 0)))"
 
 
-def _open(alias: str) -> str:
+def _open(alias: str, least: int) -> str:
     return (
         f"{alias}.Status = 3 AND {alias}.CloseDate IS NULL AND {alias}.QcFlag = 1"
-        f" AND ISNULL({alias}.Qty, 0) - ISNULL({alias}.DeclaredQty, 0) >= 1"
+        f" AND ISNULL({alias}.Qty, 0) - ISNULL({alias}.DeclaredQty, 0) >= {int(least)}"
     )
 
 
@@ -29,8 +29,8 @@ def _same_free() -> str:
     return " AND ".join(f"ISNULL(a.Free{i}, N'') = ISNULL(b.Free{i}, N'')" for i in range(1, 11))
 
 
-def pick_sql() -> str:
-    # 两条已审核、未关闭、要检验、剩余可报检 >= 1 的生产订单行：同一存货、同一辅计量单位、同自由项（合并检验的缺省依据），
+def pick_sql(least: int = 1) -> str:
+    # 两条已审核、未关闭、要检验、剩余可报检 >= least 的生产订单行：同一存货、同一辅计量单位、同自由项（合并检验的缺省依据），
     # 存货不管批次；该存货有可用的产品检验方案，第一条行的生产部门里有在职人员（检验员）。
     # 订单 A MoId|行 A MoDId|订单 B MoId|行 B MoDId|检验方案编码|检验员编码。
     return f"""SET NOCOUNT ON;
@@ -42,7 +42,7 @@ JOIN dbo.mom_orderdetail AS b
 JOIN dbo.Inventory AS i ON i.cInvCode = a.InvCode
 {_scheme("QM04", "a.InvCode")}
 {_checker("a.MDeptCode")}
-WHERE {_open("a")} AND {_open("b")} AND ISNULL(i.bInvBatch, 0) = 0 AND {_same_free()}
+WHERE {_open("a", least)} AND {_open("b", least)} AND ISNULL(i.bInvBatch, 0) = 0 AND {_same_free()}
 ORDER BY a.MoDId DESC, b.MoDId DESC;
 """
 

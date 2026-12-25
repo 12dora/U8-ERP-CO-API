@@ -144,7 +144,8 @@ def _guard(env: Env, spec: CaseSpec, body: Callable[[_Run], tuple[str, str]]) ->
         result = ("N/A", str(exc)[:240])
     except (_Fail, KeyError, RuntimeError, ValueError) as exc:
         result = ("FAIL", str(exc)[:240])
-    left = run.cleanup()
+    finally:  # 上面没接住的异常也要撤回已建单据
+        left = run.cleanup()
     notes = [result[1]] if result[0] == "FAIL" else []
     if result[0] == "PASS" and run.parity_bad:
         notes.append(run.parity_bad[0])
@@ -160,14 +161,19 @@ def _guard(env: Env, spec: CaseSpec, body: Callable[[_Run], tuple[str, str]]) ->
 
 def _sale_order(run: _Run, parts: list[str], qty: int, more: dict | None = None, price: int = 1) -> int:
     # more：覆盖表头字段（如外币的币种、汇率、税率；表体税率随表头）。
+    return _sale_order_lines(run, parts, [(qty, price)], more)
+
+
+def _sale_order_lines(run: _Run, parts: list[str], rows: list[tuple[int, int]], more: dict | None = None) -> int:
+    """新建并审核一张销售订单，每行同一存货，rows 是各行的（数量，含税单价）。"""
     cus, st, dep, person, inv = (safe_lot(part) for part in parts[:5])
     head = {
         "cCusCode": cus, "cSTCode": st, "cDepCode": dep, "cPersonCode": person, "cBusType": "普通销售",
         **home_fields(run.env.bag), "dDate": run.env.today, "cMemo": _MEMO, **(more or {}),
     }
     pre = (date.fromisoformat(run.env.today) + timedelta(days=3)).isoformat()
-    line = {"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": price, "iTaxRate": head["iTaxRate"], "dPreDate": pre}
-    so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": [line]}, "新建销售订单")
+    lines = [{"cInvCode": inv, "iQuantity": qty, "iTaxUnitPrice": price, "iTaxRate": head["iTaxRate"], "dPreDate": pre} for qty, price in rows]
+    so = run.made(_CREATE, {"type": "sale_order", "head": head, "lines": lines}, "新建销售订单")
     run.drop("sale_order", so)
     run.ok(_VERIFY, {"type": "sale_order", "id": so, "action": "verify"}, "审核销售订单")
     run.unverify("sale_order", so)

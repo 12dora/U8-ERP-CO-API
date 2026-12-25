@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from co.e2e.casespec.arc_cus_sql import lit
 from co.e2e.casespec.arc_cus_person_sql import NIL
-from co.e2e.casespec.so_defines_sql import _id, part_sql
+from co.e2e.casespec.row_snapshot_sql import rows_snapshot_sql
+from co.e2e.casespec.so_defines_sql import PLAIN, _id, row_part
 
 # 快照标签 → 响应 cascade[].type。
 DOWN_TYPES = {"DL": "dispatch", "RD": "sale_out", "SB": "sale_invoice"}
@@ -104,10 +105,10 @@ def cascade_pick_sql(kind: str, skip: tuple[str, ...] = ()) -> str:
 def cascade_snapshot_sql(so_id: str) -> str:
     """订单表头、订单行和三类下游表头的逐列快照（格式同 so_defines_sql.snapshot_sql；RD 是销售出库单表头）。"""
     one = _id(so_id)
-    parts = [part_sql("SO", f"t.ID = {one}"), part_sql("SD", f"t.ID = {one}")]
+    parts = [row_part("SO", f"t.ID = {one}"), row_part("SD", f"t.ID = {one}")]
     for tag, (_table, key) in _DOWN.items():
-        parts.append(part_sql(tag, f"t.{key} IN ({_ids(tag, one)})"))
-    return "SET NOCOUNT ON;\nSET QUOTED_IDENTIFIER ON;\n" + "\nUNION ALL\n".join(parts) + ";\n"
+        parts.append(row_part(tag, f"t.{key} IN ({_ids(tag, one)})"))
+    return rows_snapshot_sql(parts, PLAIN, NIL)
 
 
 def mixed_sql(so_id: str) -> str:

@@ -115,7 +115,7 @@ def _op(flow: _Flow, op: str, choices: tuple | None = None) -> tuple[str, str]:
     picked = qm_reject.Pick(31, 1, "I0001", "01", "Sys01")
     step = Step("custom", sql_name=op, id_from="bag:qmi_qm03")
     with mock.patch.object(m, "run_guarded", flow.sql), mock.patch.object(qm_reject, "run_guarded", flow.sql), \
-            mock.patch.object(m, "pick", return_value=(picked, "")), \
+            mock.patch.object(qm_reject, "pick", return_value=(picked, "")), \
             mock.patch.object(m, "choices", return_value=choices or (base, "")):
         return m.QM_WF_CYCLE_OPS[op](_env(flow), CaseSpec("t", "t"), step)
 

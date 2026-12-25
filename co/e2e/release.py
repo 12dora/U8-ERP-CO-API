@@ -62,12 +62,12 @@ def load_gate(path: Path) -> dict:
     return data
 
 
-def kit_dirty(root: Path | None = None) -> bool:
-    """检查工作区在桥套件路径下是否有未提交改动（含未跟踪文件）；git 不可用时保守返回 True。"""
+def kit_dirty(root: Path | None = None, paths: tuple[str, ...] = KIT_ROOTS) -> bool:
+    """检查工作区在给定路径（缺省桥套件）下是否有未提交改动（含未跟踪文件）；git 不可用时保守返回 True。"""
     base = root or repo_root()
     try:
         done = subprocess.run(
-            ["git", "-C", str(base), "status", "--porcelain", "-z", "--untracked-files=all", "--", *KIT_ROOTS],
+            ["git", "-C", str(base), "status", "--porcelain", "-z", "--untracked-files=all", "--", *paths],
             check=False,
             capture_output=True,
             timeout=15,
@@ -117,6 +117,11 @@ def _check_shape(report: dict) -> int:
     return _check_lanes(report)
 
 
+def _resumed_note(report: dict) -> str:
+    source = report.get("resumed_from")
+    return f"注意：门禁报告是续跑合成的，部分结果沿用自 {source}\n" if source else ""
+
+
 def verify_gate(report: dict, current_hash: str, head_sha: str, dirty: bool) -> GateCheck:
     lane_count = _check_shape(report)
     gate_hash = str(report.get("bridge_source_hash") or "").strip()
@@ -129,15 +134,15 @@ def verify_gate(report: dict, current_hash: str, head_sha: str, dirty: bool) -> 
             f"当前桥源码哈希与门禁报告不一致（门禁 {gate_hash[:12]}，当前 {current_hash[:12]}）"
         )
     gate_sha = str(report.get("git_sha") or "").strip()
-    note = ""
+    note = _resumed_note(report)
     if gate_sha != head_sha:
         if dirty:
             raise RuntimeError("门禁 git_sha 与当前 HEAD 不同，且桥套件文件有未提交改动")
-        note = (
+        note += (
             f"注意：当前 HEAD（{head_sha[:7] or '无'}）与门禁提交（{gate_sha[:7] or '无'}）不同，"
             "桥源码哈希一致且套件工作区干净，允许继续"
         )
-    return GateCheck(lane_count, gate_sha, head_sha, gate_hash, note)
+    return GateCheck(lane_count, gate_sha, head_sha, gate_hash, note.strip())
 
 
 def _stamp(cfg: E2EConfig) -> str:
