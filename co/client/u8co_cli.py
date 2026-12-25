@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+from dataclasses import replace
 from typing import Any
 
 from co.client.u8co_client import (
@@ -41,6 +42,7 @@ _ACC = re.compile(r"^\d{3}\Z")
 _YEAR = re.compile(r"^\d{4}\Z")
 _FILE_LIMIT = 512 * 1024
 # arap_verify / arap_unverify 只对采购发票、销售发票有效，客户端库再按类型校验。
+OVERWRITE_HELP = "供应商存货调价单：价格已存在时确认覆盖"
 _ACTIONS = ("verify", "unverify", "arap_verify", "arap_unverify")
 _BASE_HELP = "桥地址，例如 http://192.0.2.10:18089/u8co；缺省取 U8CO_BASE_URL 或客户端配置"
 
@@ -115,12 +117,14 @@ def _voucher_commands(sub: Any) -> None:
     verify = sub.add_parser("verify")
     _add_auth(verify)
     _doc_args(verify, VERIFIABLE_KINDS, action=True)
+    verify.add_argument("--overwrite", action="store_true", help=OVERWRITE_HELP)
     create = sub.add_parser("create")
     _add_auth(create)
     create.add_argument("--type", required=True, choices=CREATABLE_KINDS)
     create.add_argument("--head-json")
     create.add_argument("--lines-json")
     create.add_argument("--file")
+    create.add_argument("--overwrite", action="store_true", help=OVERWRITE_HELP)
     add_key_arg(create)
 
 
@@ -130,6 +134,7 @@ def _edit_commands(sub: Any) -> None:
     update.add_argument("--type", required=True, choices=UPDATABLE_KINDS)
     update.add_argument("--id", required=True, type=int)
     update.add_argument("--file", required=True)
+    update.add_argument("--overwrite", action="store_true", help=OVERWRITE_HELP)
     close = sub.add_parser("close")
     _add_auth(close)
     close.add_argument("--type", required=True, choices=CLOSABLE_KINDS)
@@ -337,11 +342,11 @@ def _cmd_load(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> d
 
 
 def _cmd_verify(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
-    return client.verify_voucher(call, parsed.type)
+    return client.verify_voucher(call, parsed.type, parsed.overwrite or None)
 
 
 def _cmd_create(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
-    return client.create_voucher(call, _draft(parsed), **key_kwargs(parsed))
+    return client.create_voucher(call, replace(_draft(parsed), overwrite=parsed.overwrite or None), **key_kwargs(parsed))
 
 
 def _cmd_delete(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
@@ -349,7 +354,7 @@ def _cmd_delete(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) ->
 
 
 def _cmd_update(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
-    return client.update_voucher(call, _edit_draft(parsed))
+    return client.update_voucher(call, replace(_edit_draft(parsed), overwrite=parsed.overwrite or None))
 
 
 def _cmd_close(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:

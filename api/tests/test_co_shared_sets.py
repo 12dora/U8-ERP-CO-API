@@ -16,7 +16,7 @@ from u8co_api.co_models_change import CHANGE_KINDS, CoChangeIn
 from u8co_api.co_models_head_fix import _LIMIT, HEAD_FIX_KEYS
 from u8co_api.co_models_lookup import _DEFINE_OPS
 from u8co_api.co_models_mgmt_ops import OPS_SECTIONS, OpsSection
-from u8co_api.co_models_notes_proc import _AP_OPS, _AP_TYPES
+from u8co_api.co_models_notes_proc import _AP_OPS, AP_BILL_TYPES
 from u8co_api.co_models_openings import _CREATE_ONLY
 from u8co_api.co_srcless import SRCLESS_CREATE
 from u8co_api.co_stats_store import GROUPS
@@ -34,7 +34,7 @@ def test_kind_sets() -> None:
         "change": CHANGE_KINDS,
         "define_ops": _DEFINE_OPS,
         "mgmt_ops_sections": OPS_SECTIONS,
-        "ap_note_types": _AP_TYPES,
+        "ap_note_types": AP_BILL_TYPES,
         "ap_note_ops": _AP_OPS,
         "opening_arap_create": _CREATE_ONLY,
         "srcless_create": SRCLESS_CREATE,

@@ -17,7 +17,7 @@ namespace U8Co
         public static ApiResult Run(WorkContext ctx)
         {
             Dictionary<string, object> body = ctx == null || ctx.Item == null ? null : ctx.Item.Body;
-            VoucherSearchArgs args = VoucherSearchArgs.Parse(body, ctx);
+            VoucherSearchArgs args = VoucherSearchArgs.Parse(body);
             List<object> ps = new List<object>();
             string sql = VoucherSearchSql.Build(args, ps, ctx);
             List<Dictionary<string, object>> rows = Rows.Query(ctx.Conn, sql, ps.ToArray(), args.Limit + 1);

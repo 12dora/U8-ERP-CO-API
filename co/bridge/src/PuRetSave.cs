@@ -8,8 +8,6 @@ namespace U8Co
     // 表体数量、件数、金额写负数，参照到货单时 icorid = 原行 Autoid，有订单行时带 iposid / cordercode / corufts。
     internal static partial class PuRet
     {
-        const string IdByCodeSql = "select convert(varchar(20), ID) from PU_ArrivalVouch where cCode=? and iBillType=1";
-        const string RejIdByCodeSql = "select convert(varchar(20), ID) from PU_ArrivalVouch where cCode=? and iBillType=2";
 
         static readonly string[] HeadFixed = new string[]
         {
@@ -120,7 +118,8 @@ namespace U8Co
             Put(dom, row, schema, "cinvcode", CoRows.Col(src, "cInvCode"));
             Copy(dom, row, schema, "cwhcode", Or(job.Wh, CoRows.Col(src, "SrcWh")));
             Put(dom, row, schema, "iquantity", (-line.Qty).ToString("0.######", CultureInfo.InvariantCulture));
-            PutUnit(dom, row, schema, line);
+            line.Aux.Put(dom, row, schema, -1);
+            PuSrcFree.Put(dom, row, schema, src);
             if (!job.FromPo)
             {
                 Put(dom, row, schema, "icorid", line.SrcLine.ToString(CultureInfo.InvariantCulture));
@@ -138,32 +137,20 @@ namespace U8Co
             Put(dom, row, schema, "ivouchrowno", no);
         }
 
-        // 没有辅计量时 inum 写 0；有时写 cunitid、iinvexchrate 和 inum = round(−数量 / 换算率, 6)。
-        static void PutUnit(object dom, object row, List<string> schema, RetLine line)
-        {
-            if (line.Rate <= 0m)
-            {
-                Put(dom, row, schema, "inum", "0");
-                return;
-            }
-            Put(dom, row, schema, "cunitid", line.Unit);
-            Put(dom, row, schema, "iinvexchrate", StockUnits.Price(line.Rate));
-            Put(dom, row, schema, "inum", StockUnits.Price(-line.Qty / line.Rate));
-        }
-
-        // VoucherSave2(h, b, 2, curId) 引用 {3}。保存前在事务里重读可退数量和回写基准；保存后按 Checks 核对回写。
+        // VoucherSave2(h, b, 2, curId) 引用 {3}。保存前在事务里锁住来源行、重读可退数量；保存后按 PuMoves 核对回写。
         static int SaveTran(RetJob job, object co, object[] doms)
         {
             WorkContext ctx = job.Ctx;
-            List<RetSnap> snaps = Plan(KeysOf(job));
+            PuEditCheck check = PuMoves.Of(job.Kind, null, doms[1]).Check(ctx.Item, job.Kind.Title,
+                delegate(object conn) { ReadLeft(conn, job); });
             bool open = false;
             try
             {
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                ReadLeft(ctx.Conn, job);
-                ReadBefore(ctx.Conn, snaps);
+                check.Before(ctx.Conn);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, job.Kind.Name);
                 object[] args = new object[] { doms[0], doms[1], (short)2, "" };
                 object ret = ComUtil.CallRef(co, "VoucherSave2", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -173,13 +160,13 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireWritten(conn, ctx.Item, snaps, 1); },
-                    job.Kind.Title + " " + job.Code);
-                int id = CoRows.AsId(args[3]);
-                DocMark.Created(ctx.Conn, job.Kind.Name, id, job.Reject ? RejIdByCodeSql : IdByCodeSql, new object[] { job.Code });
+                SavedAsk saved = SavedVoucher.Confirm(ctx, job.Kind.Name, args[3], doms[0], max);
+                job.Code = saved.SavedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { check.After(conn); }, job.Kind.Title + " " + job.Code);
+                DocMark.Created(ctx.Conn, job.Kind, saved.Id, saved.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -188,59 +175,19 @@ namespace U8Co
             }
         }
 
-        static List<RetKey> KeysOf(RetJob job)
-        {
-            List<RetKey> keys = new List<RetKey>();
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                RetKey key = new RetKey();
-                key.Source = job.Reject ? RejectKind : job.Source.Name;
-                key.Src = job.Lines[i].SrcLine;
-                key.Po = job.Lines[i].PoLine;
-                key.Qty = job.Lines[i].Qty;
-                keys.Add(key);
-            }
-            return keys;
-        }
-
-        // 已提交。新主键先认 curId，读不到再按单号在新连接上找；都失败是 504。
+        // 已提交。主键在提交前已认定（SavedVoucher）；回读失败是 504。
         static ApiResult AfterSaved(RetJob job, int id)
         {
             WorkContext ctx = job.Ctx;
             try
             {
-                if (id <= 0)
-                {
-                    id = IdByCode(ctx, job.Reject ? RejIdByCodeSql : IdByCodeSql, job.Code);
-                }
-                if (id > 0)
-                {
-                    return EditMsg.Saved(ctx, job.Kind, id, job.Source, job.SourceId);
-                }
+                return GenSources.WithIds(ctx.Item, EditMsg.Saved(ctx, job.Kind, id, job.Source, job.Sources[0].Id));
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-            }
-            string text = "已保存但未能确定单据标识，单号 " + job.Code;
-            if (id > 0)
-            {
+                string text = "已保存但未能确定单据标识，单号 " + job.Code;
                 text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
-            throw new BridgeException(504, "outcome_unknown", text);
-        }
-
-        static int IdByCode(WorkContext ctx, string sql, string code)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, sql, new object[] { code }));
-            }
-            finally
-            {
-                AdoXml.Close(conn);
+                throw EditMsg.Lost(ctx, ex, text);
             }
         }
 

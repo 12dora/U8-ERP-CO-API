@@ -108,6 +108,7 @@ class ReportPriceListIn(CoAuth):
     customer: Word | None = Field(None, description="客户编码，只能和 kind=customer 一起用。连同该客户所属分类的价格")
     vendor: Word | None = Field(None, description="供应商编码，只能和 kind=vendor 一起用")
     inv: Word | None = Field(None, description="存货编码等于")
+    currency: Word | None = Field(None, description="币种名称等于")
     as_of: str | None = Field(
         None,
         pattern=DATE,

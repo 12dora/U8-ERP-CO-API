@@ -214,18 +214,19 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
-            // 32 / 11：来源库存的销售出库单、材料出库单，只经 StockEditSrc 闸门后进来；34：期初结存单，只经 StockOpening 闸门后进来。
+            // 32 / 11 / 10：来源库存的销售出库单、材料出库单、产成品入库单，只经 StockEditSrc 闸门后进来；34：期初结存单，只经 StockOpening 闸门后进来。
             string st = kind.StType;
-            if (st != "08" && st != "09" && st != "11" && st != "12" && st != "01" && st != "32" && st != "34")
+            if (st != "08" && st != "09" && st != "10" && st != "11" && st != "12" && st != "01" && st != "32" && st != "34")
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
         }
 
-        // 按其他入出库的行口径（iQuantity / iNum、单位成本与金额）改的类型：08、09、34，以及来源库存的 11、32。
+        // 按其他入出库的行口径（iQuantity / iNum、单位成本与金额）改的类型：08、09、34，以及来源库存的 10、11、32。
         static bool EightLike(VoucherKind kind)
         {
-            return kind.StType == "08" || kind.StType == "09" || kind.StType == "11" || kind.StType == "32" || kind.StType == "34";
+            string st = kind.StType;
+            return st == "08" || st == "09" || st == "10" || st == "11" || st == "32" || st == "34";
         }
 
         static string LineCol(VoucherKind kind)
@@ -433,13 +434,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+                throw EditMsg.Lost(ctx, ex, Unknown(id, code));
             }
         }
 

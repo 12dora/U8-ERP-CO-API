@@ -177,7 +177,7 @@ namespace U8Co
             return InvoiceOnly(conn, "sale_invoice", drop.PzId, true);
         }
 
-        // 共享来源核对：引用该凭证的全部往来明细都必须是 kind 对应一侧发票（销售 26/27 AR、采购 01/02 AP）的原始行，
+        // 共享来源核对：引用该凭证的全部往来明细都必须是 kind 对应一侧发票（销售 26/27 AR、采购 01/02/03 AP）的原始行，
         // 另一张往来明细表无行；取消制单（redo=false）另要求至少 1 张且表头存在。返回按往来分录号排序的来源发票列表。
         public static List<InvoiceSource> InvoiceOnly(object conn, string kind, string pzId, bool redo)
         {
@@ -189,8 +189,7 @@ namespace U8Co
         {
             public string Kind;
             public string Side;
-            public string T1;
-            public string T2;
+            public string[] Types;
             public string Label;
             public bool Redo;
         }
@@ -203,29 +202,28 @@ namespace U8Co
             switch (kind)
             {
                 case "sale_invoice":
-                    return FillSpec(s, "AR", "26", "27", "销售发票");
+                    return FillSpec(s, "AR", new string[] { "26", "27" }, "销售发票");
                 case "purchase_invoice":
-                    return FillSpec(s, "AP", "01", "02", "采购发票");
+                    return FillSpec(s, "AP", PuBillType.List(), "采购发票");
                 case "ar_bill":
-                    return FillSpec(s, "AR", "R0", "R0", "应收单");
+                    return FillSpec(s, "AR", new string[] { "R0" }, "应收单");
                 case "ap_bill":
-                    return FillSpec(s, "AP", "P0", "P0", "应付单");
+                    return FillSpec(s, "AP", new string[] { "P0" }, "应付单");
                 case "ar_receipt":
-                    return FillSpec(s, "AR", "48", "48", "收款单");
+                    return FillSpec(s, "AR", new string[] { "48" }, "收款单");
                 case "ar_refund":
-                    return FillSpec(s, "AR", "49", "49", "客户退款单");
+                    return FillSpec(s, "AR", new string[] { "49" }, "客户退款单");
                 case "ap_payment":
-                    return FillSpec(s, "AP", "49", "49", "付款单");
+                    return FillSpec(s, "AP", new string[] { "49" }, "付款单");
                 default:
-                    return FillSpec(s, "AP", "48", "48", "供应商退款单");
+                    return FillSpec(s, "AP", new string[] { "48" }, "供应商退款单");
             }
         }
 
-        static KindSpec FillSpec(KindSpec s, string side, string t1, string t2, string label)
+        static KindSpec FillSpec(KindSpec s, string side, string[] types, string label)
         {
             s.Side = side;
-            s.T1 = t1;
-            s.T2 = t2;
+            s.Types = types;
             s.Label = label;
             return s;
         }
@@ -262,7 +260,7 @@ namespace U8Co
         static void ValidateInvoiceType(KindSpec s, Dictionary<string, object> row)
         {
             string t = CoRows.Col(row, "t");
-            if (CoRows.Col(row, "src") != "own" || (t != s.T1 && t != s.T2))
+            if (CoRows.Col(row, "src") != "own" || Array.IndexOf(s.Types, t) < 0)
             {
                 throw RefuseSource(s, t, false);
             }

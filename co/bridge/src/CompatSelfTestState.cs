@@ -6,7 +6,7 @@ using System.Web.Script.Serialization;
 namespace U8Co
 {
     // 兼容性自检离线自检（状态与边界）：账套库归属、文件形状与时间、失败范围保留上次清单、健康检查转义、响应字节上限、
-    // 语句预算、探测认领、排队过期、列序、命令行运行目录、组件无法确定、连接串交接。只调纯函数，不连库、不读写文件。
+    // 语句预算、探测认领、排队过期、命令行运行目录、组件无法确定、连接串交接。只调纯函数，不连库、不读写文件。
     internal static class CompatSelfTestState
     {
         public static void Run()
@@ -26,16 +26,13 @@ namespace U8Co
         // 账套库条目除 UFSystem 外必须带账套号；UFSystem 读回用规范名，输出 acc、year 都为 null。
         static void CheckOwnership()
         {
-            string text = "{\"format\":1,\"sections\":{},\"databases\":{"
-                + "\"UFDATA_801_2024\":{\"acc\":\"801\",\"year\":2024,\"items\":{\"T1\":\"table\"}},"
-                + "\"UFDATA_802_2024\":{\"year\":2024,\"items\":{\"T1\":\"table\"}},"
-                + "\"UFDATA_803_2024\":{\"acc\":null,\"items\":{}},"
-                + "\"ufsystem\":{\"acc\":\"999\",\"year\":2024,\"items\":{\"UA_Account\":\"table\"}}}}";
+            string text = CompatSelfTest.StateText("",
+                "\"UFDATA_801_2024\":{\"acc\":\"801\",\"year\":2024,\"items\":{\"T1\":{\"kind\":\"table\"}},\"watched\":[]},"
+                + "\"ufsystem\":{\"acc\":\"999\",\"year\":2024,\"items\":{\"UA_Account\":{\"kind\":\"table\"}},\"watched\":[]}");
             string error;
-            string warning;
-            CompatInventory inv = CompatJson.Parse("latest.json", text, false, out error, out warning);
-            True("own kept", inv != null && inv.Databases.Count == 2 && inv.Dropped == 2 && warning == null);
-            True("own error", error != null && error.Contains("2"));
+            string note;
+            CompatInventory inv = CompatJson.Parse(text, false, false, out error, out note);
+            True("own kept", inv != null && inv.Databases.Count == 2 && error == null && note == null);
             CompatScope sys = inv.Databases["UFSYSTEM"];
             True("own system", sys.Name == "UFSystem" && sys.Acc == null && sys.Year == 0);
             Dictionary<string, object> map = CompatSelfTest.Map(CompatJson.Serialize(inv, false));
@@ -44,78 +41,84 @@ namespace U8Co
             True("own system out", sysMap["acc"] == null && sysMap["year"] == null);
             Dictionary<string, object> acc = (Dictionary<string, object>)dbs["UFDATA_801_2024"];
             True("own acc out", (string)acc["acc"] == "801" && (int)acc["year"] == 2024);
+            CompatSelfTest.BadState("own no acc", CompatSelfTest.StateText("",
+                "\"UFDATA_802_2024\":{\"year\":2024,\"items\":{},\"watched\":[]}"));
         }
 
         static void CheckFileShape()
         {
+            string head = "{\"format\":2,\"accepted_at\":\"2026-01-03T00:00:00Z\",";
             string error;
-            string warning;
-            True("shape empty", CompatJson.Parse("baseline.json", "{}", true, out error, out warning) == null
-                && error == null && warning != null);
-            True("shape no accepted", CompatJson.Parse("baseline.json", "{\"format\":1,\"sections\":{}}", true, out error,
-                out warning) == null && error != null);
-            True("shape baseline empty", CompatJson.Parse("baseline.json",
-                "{\"format\":1,\"accepted_at\":\"2026-01-03T00:00:00Z\",\"sections\":{}}", true, out error, out warning) == null
-                && error != null);
-            True("shape baseline ok", CompatJson.Parse("baseline.json",
-                "{\"format\":1,\"accepted_at\":\"2026-01-03T00:00:00Z\",\"sections\":{\"eai\":{\"items\":{}}}}", true,
-                out error, out warning) != null && error == null);
-            CheckFileShapeLatest();
-        }
-
-        // latest.json 缺结构、不是 JSON，以及时间戳格式。
-        static void CheckFileShapeLatest()
-        {
-            string error;
-            string warning;
-            True("shape latest version only", CompatJson.Parse("latest.json", "{\"format\":1}", false, out error,
-                out warning) == null && error != null);
-            True("shape not json", CompatJson.Parse("latest.json", "{", false, out error, out warning) == null && error != null);
+            string note;
+            True("shape empty", CompatJson.Parse("{}", true, false, out error, out note) == null && error == null && note != null);
+            BadBaseline("shape no accepted", "{\"format\":2,\"id\":\"b\",\"sections\":{\"eai\":{\"items\":{}}}}");
+            BadBaseline("shape no id", head + "\"sections\":{\"eai\":{\"items\":{}}}}");
+            BadBaseline("shape baseline empty", head + "\"id\":\"b\",\"sections\":{}}");
+            True("shape baseline ok", CompatJson.Parse(head + "\"id\":\"b\",\"sections\":{\"eai\":{\"items\":{}}}}", true, false,
+                out error, out note) != null && error == null);
+            CompatSelfTest.BadState("shape state version only", "{\"format\":2}");
+            CompatSelfTest.BadState("shape state empty", "{}");
+            CompatSelfTest.BadState("shape not json", "{");
             True("time valid", CompatTime.Valid("2026-01-02T03:04:05Z") && !CompatTime.Valid("2026-01-02T03:04:05")
                 && !CompatTime.Valid("\"x") && !CompatTime.Valid(null));
         }
 
-        static void CheckMerge()
+        static void BadBaseline(string name, string text)
         {
-            CompatInventory inv = new CompatInventory();
-            CompatScope noAcc = CompatSelfTest.Scope("UFDATA_801_2024", CompatSelfTest.Items("T1", "table"));
-            True("merge no acc", !CompatState.Merge(inv, noAcc) && inv.Databases.Count == 0);
-            CompatScope nameless = CompatDbProbe.Nameless("801", 2024);
-            True("merge nameless", !CompatState.Merge(inv, nameless));
-            CompatScope sys = CompatSelfTest.Scope("ufsystem", CompatSelfTest.Items("UA_Account", "table"));
-            sys.Acc = "801";
-            sys.Year = 2024;
-            True("merge system", CompatState.Merge(inv, sys) && sys.Name == "UFSystem" && sys.Acc == null && sys.Year == 0);
-            CompatScope good = CompatSelfTest.Scope("UFDATA_801_2024", CompatSelfTest.Items("T1", "table"));
-            good.Acc = "801";
-            CompatState.Merge(inv, good);
-            CompatScope failed = CompatScope.Failed("ufdata_801_2024", "探测超时");
-            failed.Acc = "801";
-            True("merge failed", CompatState.Merge(inv, failed) && failed.Previous == good && failed.Name == "UFDATA_801_2024"
-                && inv.Databases.Count == 2);
-            CompatScope again = CompatScope.Failed("UFDATA_801_2024", "上一轮仍未结束");
-            again.Acc = "801";
-            CompatState.Merge(inv, again);
-            True("merge failed twice", again.Previous == good && again.Good == good);
+            string error;
+            string note;
+            True(name, CompatJson.Parse(text, true, false, out error, out note) == null && error != null);
         }
 
-        // 整轮失败：各节 unknown、时间是这次尝试的，差异仍按上次成功的清单算；latest.json 有问题时 summary unknown。
+        static void CheckMerge()
+        {
+            CompatInventory inv = CompatInventory.NewState();
+            CompatScope noAcc = CompatSelfTest.Scope("UFDATA_801_2024", CompatSelfTest.DbItems("T1", "table"));
+            True("merge no acc", !CompatState.Merge(inv, noAcc) && inv.Databases.Count == 0);
+            True("merge nameless", !CompatState.Merge(inv, CompatDbProbe.Nameless("801", 2024)));
+            CompatScope sys = CompatSelfTest.Scope("ufsystem", CompatSelfTest.DbItems("UA_Account", "table"));
+            sys.Acc = "801";
+            sys.Year = 2024;
+            True("merge system", CompatState.Merge(inv, sys));
+            CompatScope mine = inv.Databases["UFSystem"];
+            True("merge system owner", mine.Name == "UFSystem" && mine.Acc == null && mine.Year == 0 && sys.Acc == "801");
+            CheckMergeFailed(inv);
+        }
+
+        static void CheckMergeFailed(CompatInventory inv)
+        {
+            CompatScope good = CompatSelfTest.Scope("UFDATA_801_2024", CompatSelfTest.DbItems("T1", "table"));
+            good.Acc = "801";
+            CompatState.Merge(inv, good);
+            for (int i = 0; i < 2; i++)
+            {
+                CompatScope failed = CompatScope.Failed("ufdata_801_2024", "探测超时" + i);
+                failed.Acc = "801";
+                True("merge failed", CompatState.Merge(inv, failed) && inv.Databases.Count == 2);
+                CompatScope mine = inv.Databases["UFDATA_801_2024"];
+                True("merge failed keeps", mine.Name == "UFDATA_801_2024" && mine.Error == "探测超时" + i && mine.Current == null
+                    && mine.Items.Count == 1 && mine.CheckedAt == good.CheckedAt && failed.Items == null);
+            }
+        }
+
+        // 整轮失败：差异按上次成功的清单算，已有的 drift 还在；上次没有差异的记 unknown；文件有问题时 summary unknown。
         static void CheckFailedScope()
         {
-            CompatInventory baseline = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "1"));
-            CompatInventory latest = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "2"));
-            CompatScope failed = CompatScope.Failed("signatures", "探测超时");
-            failed.CheckedAt = "2026-01-05T00:00:00Z";
-            failed.Follow(latest.Sections["signatures"]);
-            latest.Sections["signatures"] = failed;
+            CompatInventory baseline = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "ok"));
+            CompatInventory latest = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "missing"));
+            latest.Sections["signatures"] = CompatScope.Failed("signatures", "探测超时").After(latest.Sections["signatures"]);
             CompatEval eval = CompatDiff.Evaluate(CompatSelfTest.Input(latest, baseline));
-            True("failed unknown", eval.Summary == "unknown" && eval.Sections[0].Status == "unknown"
-                && eval.Sections[0].Changes == 1 && eval.Sections[0].Scope.CheckedAt == "2026-01-05T00:00:00Z");
+            True("failed keeps drift", eval.Summary == "drift" && eval.Sections[0].Status == "drift"
+                && eval.Sections[0].Changes == 1 && eval.Sections[0].Error == "探测超时");
             Dictionary<string, object> inventory = CompatView.Inventory(eval);
             True("failed inventory null", inventory.ContainsKey("signatures") && inventory["signatures"] == null);
-            CompatEvalInput input = CompatSelfTest.Input(CompatSelfTest.Inventory(CompatSelfTest.Items("k", "1")), baseline);
-            input.LatestError = "latest.json 无法读取（InvalidDataException）";
-            Same("latest error", "unknown", CompatDiff.Evaluate(input).Summary);
+            latest.Sections["signatures"] = CompatScope.Failed("signatures", "上一轮仍未结束").After(baseline.Sections["signatures"]);
+            eval = CompatDiff.Evaluate(CompatSelfTest.Input(latest, baseline));
+            True("failed unknown", eval.Summary == "unknown" && eval.Sections[0].Status == "unknown" && eval.Changes.Count == 0);
+            CompatEvalInput input = CompatSelfTest.Input(CompatSelfTest.Inventory(CompatSelfTest.Items("k", "ok")), baseline);
+            input.StoreError = "state.json 无法读取（InvalidDataException）";
+            eval = CompatDiff.Evaluate(input);
+            True("store error", eval.Summary == "unknown" && eval.Sections[0].Error == input.StoreError);
             List<string> names = CompatServer.Names(new string[0]);
             True("round names", names.Count == 4 && !names.Contains("patches") && CompatServer.Names(new string[] { "a" }).Count == 5);
         }
@@ -137,7 +140,7 @@ namespace U8Co
             body["ok"] = true;
             Dictionary<string, object> inventory = new Dictionary<string, object>();
             inventory["eai"] = CompatSelfTest.Items("a", "b");
-            inventory["db:UFDATA_801_2024"] = CompatSelfTest.Items("T1", new string('文', 300));
+            inventory["db:UFDATA_801_2024"] = CompatSelfTest.DbItems("T1", new string('文', 300));
             body["inventory"] = inventory;
             int chars = new JavaScriptSerializer().Serialize(body).Length;
             string text = CompatRoute.Serialize(body, chars + 10);
@@ -204,9 +207,6 @@ namespace U8Co
 
         static void CheckSmall()
         {
-            Same("column ordinal", "#3 int(4,10,0) null", CompatDbProbe.ColumnText(3, "int(4,10,0) null"));
-            True("column reorder diff", CompatDiff.Diff("db:X", CompatSelfTest.Items("T.a", CompatDbProbe.ColumnText(1, "int")),
-                CompatSelfTest.Items("T.a", CompatDbProbe.ColumnText(2, "int"))).Count == 1);
             BridgeArgs a = BridgeArgs.Parse(new string[] { "--compat-accept" });
             True("cli root required", a != null && CompatCli.RootProblem(a) != null);
             a = BridgeArgs.Parse(new string[] { "--check-compat", "--root", "C:\\a\\b" });
@@ -225,11 +225,6 @@ namespace U8Co
         static void True(string name, bool ok)
         {
             CompatSelfTest.True(name, ok);
-        }
-
-        static void Same(string name, string want, string got)
-        {
-            CompatSelfTest.Same(name, want, got);
         }
     }
 }

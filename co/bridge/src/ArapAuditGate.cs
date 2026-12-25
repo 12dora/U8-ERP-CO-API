@@ -55,7 +55,8 @@ namespace U8Co
             string type = CoRows.Col(head, "vtype");
             if (System.Array.IndexOf(spec.Types, type) < 0)
             {
-                throw new BridgeException(400, "bad_request", "只支持专用发票和普通发票");
+                throw new BridgeException(400, "bad_request",
+                    spec.Kind == "purchase_invoice" ? "只支持专用发票、普通发票和运费发票" : "只支持专用发票和普通发票");
             }
             return type;
         }

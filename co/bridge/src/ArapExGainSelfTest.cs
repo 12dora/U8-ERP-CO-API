@@ -207,7 +207,7 @@ namespace U8Co
             Has("exgain rule create", create, "SET @flip = CASE WHEN @flag = N'AR' THEN 0 ELSE 1 END;",
                 "CASE WHEN v.bd_c = @flip THEN -t.amt ELSE t.amt END",
                 "SET iDAmount = iAmount WHERE cVouchType IN (N'26', N'27') OR cVouchType LIKE N'R[0-9]';",
-                "SET iCAmount = iAmount WHERE cVouchType IN (N'01', N'02') OR cVouchType LIKE N'P[0-9]';",
+                "SET iCAmount = iAmount WHERE cVouchType IN (N'01', N'02', N'03') OR cVouchType LIKE N'P[0-9]';",
                 "ORDER BY iDiffAmount DESC, rid", "ISNULL(ID, 0) <= 0");
             Has("exgain rule cancel", cancel, "IJE = -(iDAmount + iCAmount)",
                 "WHERE (cFlag = N'AR' AND bd_c = 0) OR (cFlag = N'AP' AND bd_c = 1);", "AR_RZDetail", "THROW 50035", Diff);

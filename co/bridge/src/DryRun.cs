@@ -25,6 +25,9 @@ namespace U8Co
         public string Mode;
         public readonly List<VoucherKind> RefKinds = new List<VoucherKind>();
         public readonly List<int> RefIds = new List<int>();
+        // 修改时新增行参照的来源单据：有一张读不了时，本单的映像也不给内容（DryRunPreview）。
+        public readonly List<VoucherKind> SourceKinds = new List<VoucherKind>();
+        public readonly List<int> SourceIds = new List<int>();
         public readonly Dictionary<string, object> Detail = new Dictionary<string, object>();
         // 预演结束后的结果：DryRunDone（成功）或 BridgeException（U8 自行提交、回读失败）。非空之后不能再开事务或提交。
         public Exception Final;
@@ -85,6 +88,19 @@ namespace U8Co
         public static void Touched(VoucherKind kind, int id)
         {
             Created(kind, id);
+        }
+
+        // 修改时新增行参照的来源单据；同时按 Touched 登记。
+        public static void Source(VoucherKind kind, int id)
+        {
+            DryRunState s = _cur;
+            if (s == null || kind == null || id <= 0)
+            {
+                return;
+            }
+            s.Add(kind, id);
+            s.SourceKinds.Add(kind);
+            s.SourceIds.Add(id);
         }
 
         // 处理函数给响应 detail 的补充（总账后像、核销号、计划凭证、校验后的输入等）。

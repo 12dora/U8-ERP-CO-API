@@ -8,7 +8,7 @@ namespace U8Co
     // 读不了的单据只给类型和 id，不给内容；规则缺失或权限快照取不到一律按读不了处理（失败即拒绝）。
     internal static class PermRead
     {
-        const string LoadPath = "/u8co/v1/vouchers/load";
+        internal const string LoadPath = "/u8co/v1/vouchers/load";
         public const string Denied = "no_permission";
 
         static PermRule RuleOf(VoucherKind kind)
@@ -62,7 +62,7 @@ namespace U8Co
             return doc;
         }
 
-        // 表头、表体、合并检验的 merge_sources 按 vouchers/load 同一范围遮字段，masked_fields 标在单据映像上。
+        // 顶层单号、表头、表体、合并检验的 merge_sources 按 vouchers/load 同一范围遮字段，masked_fields 标在单据映像上。
         internal static int Mask(PermContext p, WorkItem request, VoucherKind kind, Dictionary<string, object> doc)
         {
             WorkItem asLoad = new WorkItem();
@@ -72,7 +72,7 @@ namespace U8Co
             asLoad.Config = request == null ? null : request.Config;
             Dictionary<string, object> body = new Dictionary<string, object>();
             object part;
-            foreach (string name in new string[] { "head", "lines", QmMergeRead.Key })
+            foreach (string name in new string[] { "code", "head", "lines", QmMergeRead.Key })
             {
                 if (doc.TryGetValue(name, out part))
                 {
@@ -80,9 +80,16 @@ namespace U8Co
                 }
             }
             int n = PermMask.Mask(p, LoadPath, PermColumnMap.Plan(asLoad), body);
-            if (n > 0 && body.TryGetValue(PermMask.Key, out part))
+            if (n > 0)
             {
-                doc[PermMask.Key] = part;
+                // 表头、表体就地置空；单号是标量，连同 masked_fields 写回。
+                foreach (string name in new string[] { "code", PermMask.Key })
+                {
+                    if (body.TryGetValue(name, out part))
+                    {
+                        doc[name] = part;
+                    }
+                }
             }
             return n;
         }

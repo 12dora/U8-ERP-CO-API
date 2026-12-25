@@ -1,4 +1,4 @@
-"""材料出库、产成品入库参照生单的行数、红字（表头 red）与替代料（行 cinvcode）校验，以及修改时的行数量范围。与桥 MfgReq 一致。"""
+"""材料出库、产成品入库参照生单的行数、红字（表头 red）与替代料（行 cinvcode、free1–free10）校验，以及修改时的行数量范围。与桥 MfgReq 一致。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.co_models_bom_subs import FREE_KEYS, check_free
 from u8co_api.co_models_gen_row import RowValueError, check_at, distinct_keys
 from u8co_api.co_models_mo import check_qty_bounds
 from u8co_api.errors import FieldValueError
@@ -21,8 +22,11 @@ PRODUCT_CHECK_LINES = 20
 _RED = frozenset(
     {("material_out", "production_order"), ("product_in", "production_order"), ("product_in", "qm_product_check")}
 )
-# 行上可带 cinvcode（子件的替代料）的（目标, 来源）。
+# 表头可带 biscomplement（true 为补料）的（目标, 来源）。
+_SUPPLEMENT = frozenset({("material_out", "production_order")})
+# 行上可带 cinvcode、free1–free10（子件的替代料及其自由项）的（目标, 来源）。
 _SUBSTITUTE = frozenset({("material_out", "production_order")})
+_SUBSTITUTE_KEYS = frozenset({"cinvcode", *FREE_KEYS})
 
 
 def check_red(head: dict | None, allowed: bool = True) -> bool:
@@ -38,6 +42,13 @@ def check_red(head: dict | None, allowed: bool = True) -> bool:
 
 def _check_head(kind: str, source: str, head: dict | None) -> None:
     check_red(head, (kind, source) in _RED)
+    for key, value in (head or {}).items():
+        if key.lower() != "biscomplement":
+            continue
+        if (kind, source) not in _SUPPLEMENT:
+            raise ValueError("不能设置字段 " + key)
+        if type(value) is not bool:
+            raise ValueError("biscomplement 必须是布尔")
 
 
 def _check_count(kind: str, source: str, lines: list[dict]) -> None:
@@ -47,10 +58,24 @@ def _check_count(kind: str, source: str, lines: list[dict]) -> None:
         raise ValueError(f"明细必须是 1 到 {VOUCHER_LINES_MAX} 行")
 
 
+def _check_free(name: str, value: object) -> None:
+    try:
+        check_free({name: value})
+    except ValueError as exc:
+        raise RowValueError(name, str(exc)) from exc
+
+
 def _check_row(kind: str, source: str, row: dict) -> None:
-    name = next((key for key in row if key.lower() == "cinvcode"), None)
-    if name is not None and (kind, source) not in _SUBSTITUTE:
-        raise RowValueError(name, "不能设置字段 cinvcode")
+    names = [key for key in row if key.lower() in _SUBSTITUTE_KEYS]
+    if not names:
+        return
+    if (kind, source) not in _SUBSTITUTE:
+        raise RowValueError(names[0], "不能设置字段 " + names[0].lower())
+    frees = [name for name in names if name.lower() != "cinvcode"]
+    for name in frees:
+        _check_free(name, row[name])
+    if frees and not any(str(row[name]).strip() for name in names if name not in frees):
+        raise RowValueError("cinvcode", "给出自由项时必须同时给出 cinvcode")
 
 
 def check_mfg_gen(kind: str, source: str, head: dict | None, lines: list[dict]) -> None:

@@ -69,11 +69,18 @@ def _check_sum(row: dict, total: Decimal, field: str) -> None:
         raise FieldValueError(field, f"各货位数量合计 {total.normalize():f} 与明细行数量 {line.normalize():f} 不一致")
 
 
+def _check_serials(row: dict, value: object, field: str) -> None:
+    """一行多个货位时分不清哪个序列号在哪个货位；修改的行（有 op）只有一个货位、或在清空序列号时可以同用。"""
+    serials = _find(row, "serials")
+    if serials is None or _find(row, "op") is not None and (serials == [] or isinstance(value, list) and len(value) == 1):
+        return
+    raise FieldValueError(field, "填 serials 的行不能填 positions" if _find(row, "op") is None else "填 serials 的行只能给一个货位")
+
+
 def _check(row: dict, value: object, field: str) -> None:
     if _find(row, "cposition") is not None:
         raise FieldValueError(field, "positions 与 cposition 只能给一个")
-    if _find(row, "serials") is not None:
-        raise FieldValueError(field, "填 serials 的行不能填 positions")
+    _check_serials(row, value, field)
     if not isinstance(value, list) or not 1 <= len(value) <= POSITIONS_MAX:
         raise FieldValueError(field, f"positions 必须是 1 到 {POSITIONS_MAX} 项的数组")
     items = [_item(item, f"{field}.{index}") for index, item in enumerate(value)]

@@ -8,30 +8,23 @@ namespace U8Co
     // VoucherCO_PU.Init(2, …, "0", …)：sBillType 必须是 "0"，
     // 空串时 U8 跳过订单回写（PU_CheckPOByArr 的临时表是空的）。空白 DOM 同采购发票取 GetVoucherDataById(…, 0, …)，
     // GetVoucherNO(ah, "26") 取号，VoucherSave2 在 CoTrans 里保存；U8 回写 PO_Podetails.iArrQTY / fPoArrQuantity / iArrMoney，
-    // 提交前在同一事务里核对 iArrQTY。删除沿用 PurchaseEdit.Delete（U8 回退 iArrQTY，已实测）。
+    // 提交前在同一事务里核对累计到货数量、金额和件数。删除沿用 PurchaseEdit.Delete（U8 回退 iArrQTY，已实测）。
     internal static partial class PuArr
     {
         static readonly string PoSql = "select m.cPOID, m.cVerifier, m.cCloser, m.cVenCode, m.cDepCode, m.cPersonCode, m.cPTCode,"
             + " m.cBusType, m.cexch_name, convert(varchar(40), convert(decimal(28,10), isnull(m.nflat,1))) as nflat,"
             + " convert(varchar(40), isnull(m.iTaxRate,0)) as iTaxRate, convert(varchar(30), convert(money, m.ufts), 2) as PoUfts, m.cMemo" + GenDefines.HeadCols("m")
             + " from PO_Pomain m where m.POID=?";
-        static readonly string LineSql = "select d.cInvCode, convert(varchar(40), isnull(d.iQuantity,0)) as Qty,"
+        static readonly string LineSql = "select d.cInvCode, convert(varchar(40), isnull(d.iQuantity,0)) as SrcQty,"
             + " convert(varchar(40), isnull(d.iArrQTY,0)) as Arrived, d.cbCloser,"
             + " convert(varchar(5), isnull(d.bTaxCost,0)) as bTaxCost, convert(varchar(40), d.iTaxPrice) as iTaxPrice,"
             + " convert(varchar(40), d.iUnitPrice) as iUnitPrice, convert(varchar(40), d.iPerTaxRate) as iPerTaxRate,"
             + " convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck, i.cDefWareHouse,"
-            + " d.cUnitID, convert(varchar(40), d.iNum) as PoNum, convert(varchar(5), isnull(i.iGroupType,0)) as GroupType,"
+            + " d.cUnitID, convert(varchar(40), d.iNum) as SrcNum, convert(varchar(5), isnull(i.iGroupType,0)) as GroupType,"
             + " convert(varchar(40), c.iChangRate) as ChangRate,"
-            + " case when isnull(d.cFree1,N'')+isnull(d.cFree2,N'')+isnull(d.cFree3,N'')+isnull(d.cFree4,N'')+isnull(d.cFree5,N'')+isnull(d.cFree6,N'')+isnull(d.cFree7,N'')+isnull(d.cFree8,N'')+isnull(d.cFree9,N'')+isnull(d.cFree10,N'')<>N'' then '1' else '0' end as HasFree, d.cbMemo" + GenDefines.LineCols("d")
+            + " d.cbMemo" + PuSrcFree.Cols("d") + GenDefines.LineCols("d")
             + " from PO_Podetails d left join Inventory i on i.cInvCode=d.cInvCode"
             + " left join ComputationUnit c on c.cComunitCode=d.cUnitID where d.ID=? and d.POID=?";
-        const string ArrivedSql = "select convert(varchar(40), isnull(iArrQTY,0)) from PO_Podetails where ID=?";
-        const string PoArrQtySql = "select convert(varchar(40), isnull(fPoArrQuantity,0)) from PO_Podetails where ID=?";
-        const string PoArrMoneySql = "select convert(varchar(40), isnull(iArrMoney,0)) from PO_Podetails where ID=?";
-        const string ArrWbSql = "select convert(varchar(40), isnull(iArrQTY,0)) as iArrQTY,"
-            + " convert(varchar(40), isnull(fPoArrQuantity,0)) as fPoArrQuantity,"
-            + " convert(varchar(40), isnull(iArrMoney,0)) as iArrMoney from PO_Podetails where ID=?";
-        const string IdByCodeSql = "select convert(varchar(20), ID) from PU_ArrivalVouch where cCode=?";
         static readonly string[] HeadKeys = new string[] { "cwhcode", "ddate", "cmemo", "cdepcode" };
         // 参照采购订单时表头另收的 U8 界面可填字段（退货单、拒收单不收）。
         static readonly string[] GenHeadKeys = new string[] { "cpersoncode", "cptcode", "cpaycode", "csccode", RateKey, ExchKey };
@@ -43,16 +36,16 @@ namespace U8Co
             return Array.IndexOf(HeadKeys, low) >= 0 || Array.IndexOf(GenHeadKeys, low) >= 0 || GenDefines.HeadKey(low);
         }
 
-        // 登录前校验：表头收 HeadKeys、GenHeadKeys、cdefine1–16；表体收 source_line_id、quantity 及可选单价税率覆盖、cwhcode、cbmemo、cdefine22–37。
+        // 登录前校验：表头收 HeadKeys、GenHeadKeys、cdefine1–16；表体收 source_line_id、quantity 及可选件数、单价税率覆盖、cwhcode、cbmemo、cdefine22–37。
         public static void CheckGenerate(Dictionary<string, object> head, object[] lines)
         {
             CheckGenerate(null, head, GenSources.Of(null, 0, lines), true);
         }
 
-        // 退货单 / 到货拒收单生单校验（不收单价覆盖）。
-        internal static void CheckPlainGenerate(Dictionary<string, object> head, object[] lines)
+        // 退货单 / 到货拒收单生单校验（不收单价覆盖），单张与多张来源同一条路径。
+        internal static void CheckPlainGenerate(WorkItem item, Dictionary<string, object> head, object[] lines)
         {
-            CheckGenerate(null, head, GenSources.Of(null, 0, lines), false);
+            CheckGenerate(item, head, GenSources.Of(item, 0, lines), false);
         }
 
         // 参照采购订单生成到货单：单张与多张来源（item.GenSources）逐张校验。
@@ -83,7 +76,7 @@ namespace U8Co
             {
                 try
                 {
-                    Dictionary<string, object> line = priced ? PuInvReq.GenLineOf(lines[i], true) : PuInvReq.LineOf(lines[i]);
+                    Dictionary<string, object> line = priced ? PuInvReq.GenLineOf(lines[i], true) : PuInvReq.RedLineOf(lines[i]);
                     if (!seen.Add(MfgReq.LineId(line)))
                     {
                         throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
@@ -215,9 +208,9 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "state_mismatch", "单据已关闭");
                 }
-                line.PoQty = PuInv.Num(CoRows.Col(line.Src, "Qty"));
+                line.PoQty = PuInv.Num(CoRows.Col(line.Src, "SrcQty"));
                 line.Arrived = PuInv.Num(CoRows.Col(line.Src, "Arrived"));
-                Units(line);
+                line.Aux = AuxOf(line.Src, line.Qty, raw, i);
                 Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, fx, false);
                 if (!PuPriceOverride.HasEffectivePrice(priced, ""))
                 {
@@ -228,33 +221,16 @@ namespace U8Co
             }
         }
 
-        // 辅计量：固定换算（iGroupType=1）取订单行 cUnitID，换算率取 ComputationUnit.iChangRate，没有时用订单 iQuantity / iNum；
-        // 无换算（0）不写辅计量。浮动换算（2）和带自由项的订单行不支持。
-        static void Units(ArrLine line)
+        // 辅计量见 PuSrcUnit；400 的 field 补上行下标。
+        static PuSrcUnit AuxOf(Dictionary<string, object> src, decimal qty, Dictionary<string, object> raw, int index)
         {
-            Dictionary<string, object> src = line.Src;
-            string group = CoRows.Col(src, "GroupType");
-            if (group == "2" || CoRows.Col(src, "HasFree") == "1")
+            try
             {
-                throw new BridgeException(409, "state_mismatch", "暂不支持浮动换算率/自由项的到货生单");
+                return PuSrcUnit.OfSource(src, qty, raw);
             }
-            line.Unit = "";
-            line.Rate = 0m;
-            string unit = CoRows.Col(src, "cUnitID");
-            if (group != "1" || unit.Length == 0)
+            catch (BridgeException ex)
             {
-                return;
-            }
-            decimal rate = PuInv.Num(CoRows.Col(src, "ChangRate"));
-            decimal poNum = PuInv.Num(CoRows.Col(src, "PoNum"));
-            if (rate <= 0m && poNum > 0m)
-            {
-                rate = line.PoQty / poNum;
-            }
-            if (rate > 0m)
-            {
-                line.Unit = unit;
-                line.Rate = rate;
+                throw FieldPath.Index(ex, "lines", index);
             }
         }
 
@@ -287,7 +263,7 @@ namespace U8Co
         }
 
         // VoucherSave2(h, b, 2, curId) 引用 {3}。保存前加锁重读累计数作基准（超订单上限交给 U8 校验并透传原文）；
-        // 保存后核对 iArrQTY / fPoArrQuantity / iArrMoney。
+        // 保存后按 ArrivedCheck 核对。
         static int SaveTran(ArrJob job, object co, object[] doms)
         {
             WorkContext ctx = job.Ctx;
@@ -297,7 +273,9 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                ReadArrived(ctx.Conn, job);
+                PuEditCheck check = ArrivedCheck(ctx, job.Kind, null, doms[1], null);
+                check.Before(ctx.Conn);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, job.Kind.Name);
                 object[] args = new object[] { doms[0], doms[1], (short)2, "" };
                 object ret = ComUtil.CallRef(co, "VoucherSave2", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -307,12 +285,13 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireArrived(conn, job); }, "到货单 " + job.Code);
-                int id = CoRows.AsId(args[3]);
-                DocMark.Created(ctx.Conn, "arrival", id, IdByCodeSql, new object[] { job.Code });
+                SavedAsk saved = SavedVoucher.Confirm(ctx, job.Kind.Name, args[3], doms[0], max);
+                job.Code = saved.SavedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { check.After(conn); }, "到货单 " + job.Code);
+                DocMark.Created(ctx.Conn, job.Kind, saved.Id, saved.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -321,82 +300,20 @@ namespace U8Co
             }
         }
 
-        static void ReadArrived(object conn, ArrJob job)
-        {
-            PuSrcLock locks = new PuSrcLock();
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                locks.Add(PuSrcLock.Order, job.Lines[i].PoLine);
-            }
-            locks.Take(conn);
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                ArrLine line = job.Lines[i];
-                Dictionary<string, object> wb = Rows.One(conn, ArrWbSql, new object[] { line.PoLine });
-                line.Arrived = PuInv.Num(CoRows.Col(wb, "iArrQTY"));
-                line.PoArrQty = PuInv.Num(CoRows.Col(wb, "fPoArrQuantity"));
-                line.ArrMoney = PuInv.Num(CoRows.Col(wb, "iArrMoney"));
-            }
-        }
-
-        static void RequireArrived(object conn, ArrJob job)
-        {
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                ArrLine line = job.Lines[i];
-                Dictionary<string, object> wb = Rows.One(conn, ArrWbSql, new object[] { line.PoLine });
-                decimal nowArr = PuInv.Num(CoRows.Col(wb, "iArrQTY"));
-                decimal nowPoArr = PuInv.Num(CoRows.Col(wb, "fPoArrQuantity"));
-                decimal nowMoney = PuInv.Num(CoRows.Col(wb, "iArrMoney"));
-                decimal addMoney = PuInv.Num(line.Amt["iorisum"]);
-                if (!StockUnits.QtySame(nowArr - line.Arrived, line.Qty)
-                    || !StockUnits.QtySame(nowPoArr - line.PoArrQty, line.Qty)
-                    || !StockUnits.QtySame(nowMoney - line.ArrMoney, addMoney))
-                {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有按预期回写采购订单累计到货数量或金额");
-                }
-            }
-        }
-
-        // 已提交。新主键先认 curId，读不到再按单号在新连接上找；都失败是 504。
+        // 已提交。主键在提交前已认定（SavedVoucher）；回读失败是 504。
         static ApiResult AfterSaved(ArrJob job, int id)
         {
             WorkContext ctx = job.Ctx;
             try
             {
-                if (id <= 0)
-                {
-                    id = IdByCode(ctx, job.Code);
-                }
-                if (id > 0)
-                {
-                    return GenSources.WithIds(ctx.Item,
-                        EditMsg.Saved(ctx, job.Kind, id, Kinds.Find("purchase_order"), job.Sources[0].Id));
-                }
+                return GenSources.WithIds(ctx.Item,
+                    EditMsg.Saved(ctx, job.Kind, id, Kinds.Find("purchase_order"), job.Sources[0].Id));
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-            }
-            string text = "已保存但未能确定单据标识，单号 " + job.Code;
-            if (id > 0)
-            {
+                string text = "已保存但未能确定单据标识，单号 " + job.Code;
                 text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
-            throw new BridgeException(504, "outcome_unknown", text);
-        }
-
-        static int IdByCode(WorkContext ctx, string code)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, IdByCodeSql, new object[] { code }));
-            }
-            finally
-            {
-                AdoXml.Close(conn);
+                throw EditMsg.Lost(ctx, ex, text);
             }
         }
 
@@ -435,10 +352,7 @@ namespace U8Co
             public decimal Qty;
             public decimal PoQty;
             public decimal Arrived;
-            public decimal PoArrQty;
-            public decimal ArrMoney;
-            public string Unit;
-            public decimal Rate;
+            public PuSrcUnit Aux;
             public Dictionary<string, object> Raw;
             public Dictionary<string, object> Src;
             public Dictionary<string, string> Amt;

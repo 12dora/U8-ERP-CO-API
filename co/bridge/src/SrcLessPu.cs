@@ -16,7 +16,7 @@ namespace U8Co
             + " convert(varchar(5), isnull(h.bNegative,0)) as Neg, convert(varchar(20), isnull(s.iCorId,0)) as CorId,"
             + " convert(varchar(20), isnull(s.iPOsID,0)) as PoLine, convert(varchar(40), isnull(s.iQuantity,0)) as Qty,"
             + " convert(varchar(5), isnull(s.bGsp,0)) as Gsp"
-            + " from PU_ArrivalVouch h inner join PU_ArrivalVouchs s on s.ID=h.ID where h.cCode=?";
+            + " from PU_ArrivalVouch h inner join PU_ArrivalVouchs s on s.ID=h.ID where h.ID=?";
         static readonly string[] RedHead = new string[] { "ibilltype", "1", "bnegative", "1" };
         const string FreeVenSql = "select cVenCode, cVenExch_name, cVenPerson, cVenDepart from Vendor where cVenCode=?";
         const string FreeInvSql = "select cInvCode, convert(varchar(40), isnull(iTaxRate,0)) as iTaxRate,"
@@ -42,7 +42,7 @@ namespace U8Co
             CurrencyCalc fx = CurrencyCalc.Of(ctx.Conn, ctx.HomeCurrency, 1m);
             for (int i = 0; i < lines.Length; i++)
             {
-                job.Lines.Add(FreeLine(ctx.Conn, lines[i] as Dictionary<string, object>, job.Red ? -1m : 1m, title, fx));
+                job.Lines.Add(FreeLine(ctx.Conn, lines[i] as Dictionary<string, object>, job.Red ? -1m : 1m, fx, i));
             }
             return SaveFree(job);
         }
@@ -81,8 +81,19 @@ namespace U8Co
         }
 
         // sign：蓝字 1，红字 −1；Qty 和金额带符号（单价仍为正），后面的 DOM 直接写。
-        static ArrLine FreeLine(object conn, Dictionary<string, object> raw, decimal sign, string title,
-            CurrencyCalc fx)
+        static ArrLine FreeLine(object conn, Dictionary<string, object> raw, decimal sign, CurrencyCalc fx, int index)
+        {
+            try
+            {
+                return FreeLine(conn, raw, sign, fx);
+            }
+            catch (BridgeException ex)
+            {
+                throw FieldPath.Index(ex, "lines", index);
+            }
+        }
+
+        static ArrLine FreeLine(object conn, Dictionary<string, object> raw, decimal sign, CurrencyCalc fx)
         {
             string inv = MfgReq.Text(raw, "cinvcode");
             Dictionary<string, object> src = Rows.One(conn, FreeInvSql, new object[] { inv });
@@ -97,9 +108,10 @@ namespace U8Co
             ArrLine line = new ArrLine();
             line.Qty = sign * SrcLessReq.Qty(raw);
             line.Src = src;
-            FreeUnits(line, title);
+            line.Aux = PuSrcUnit.OfItem(conn, src, Math.Abs(line.Qty), raw);
             line.Amt = StockGen.PoAmounts(FreePrice(raw, src), line.Qty, fx, "");
             line.Src["FreeWh"] = MfgReq.Text(raw, "cwhcode");
+            line.Raw = raw;
             return line;
         }
 
@@ -134,25 +146,6 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "单价和税率必须是不小于 0 的数");
             }
             return text;
-        }
-
-        // 固定换算（1）用存货的采购默认单位；浮动换算（2）不支持；无换算不写辅计量。
-        static void FreeUnits(ArrLine line, string title)
-        {
-            string group = CoRows.Col(line.Src, "GroupType");
-            line.Unit = "";
-            line.Rate = 0m;
-            if (group == "2")
-            {
-                throw new BridgeException(409, "state_mismatch", "暂不支持浮动换算率存货的无来源" + title);
-            }
-            decimal rate = PuInv.Num(CoRows.Col(line.Src, "ChangRate"));
-            string unit = CoRows.Col(line.Src, "cUnitID");
-            if (group == "1" && unit.Length > 0 && rate > 0m)
-            {
-                line.Unit = unit;
-                line.Rate = rate;
-            }
         }
 
         static ApiResult SaveFree(ArrJob job)
@@ -245,7 +238,8 @@ namespace U8Co
                     Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "cInvCode"));
                     Copy(dom, row, schema, "cwhcode", Or(CoRows.Col(line.Src, "FreeWh"), CoRows.Col(line.Src, "cDefWareHouse")));
                     Put(dom, row, schema, "iquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
-                    PutUnit(dom, row, schema, line);
+                    line.Aux.Put(dom, row, schema, job.Red ? -1 : 1);
+                    PuSrcFree.Put(dom, row, schema, line.Raw);
                     // 红字（采购退货）不是待检入库，bgsp 恒 0，同有来源的采购退货生成。
                     Put(dom, row, schema, "bgsp", !job.Red && CoRows.Col(line.Src, "PropCheck") == "1" ? "1" : "0");
                     Put(dom, row, schema, "binspect", "0");
@@ -269,6 +263,7 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, job.Kind.Name);
                 object[] args = new object[] { doms[0], doms[1], (short)2, "" };
                 object ret = ComUtil.CallRef(co, "VoucherSave2", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -278,12 +273,13 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireShape(conn, job); }, job.Kind.Title + " " + job.Code);
-                int id = CoRows.AsId(args[3]);
-                DocMark.Created(ctx.Conn, job.Kind.Name, id, IdByCodeSql, new object[] { job.Code });
+                SavedAsk saved = SavedVoucher.Confirm(ctx, job.Kind.Name, args[3], doms[0], max);
+                job.Code = saved.SavedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { RequireShape(conn, job, saved.Id); }, job.Kind.Title + " " + job.Code);
+                DocMark.Created(ctx.Conn, job.Kind, saved.Id, saved.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -292,10 +288,10 @@ namespace U8Co
             }
         }
 
-        // 单号与采购退货单共用卡片 26 的编号，按单号取行不分红蓝。
-        static void RequireShape(object conn, ArrJob job)
+        // 按认定的主键取行。
+        static void RequireShape(object conn, ArrJob job, int id)
         {
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, FreeShapeSql, new object[] { job.Code });
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, FreeShapeSql, new object[] { id });
             if (rows == null || rows.Count != job.Lines.Count)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 保存的明细行数与请求不符");
@@ -333,25 +329,14 @@ namespace U8Co
             WorkContext ctx = job.Ctx;
             try
             {
-                if (id <= 0)
-                {
-                    id = IdByCode(ctx, job.Code);
-                }
-                if (id > 0)
-                {
-                    return EditMsg.Saved(ctx, job.Kind, id, null, 0);
-                }
+                return EditMsg.Saved(ctx, job.Kind, id, null, 0);
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-            }
-            string text = "已保存但未能确定单据标识，单号 " + job.Code;
-            if (id > 0)
-            {
+                string text = "已保存但未能确定单据标识，单号 " + job.Code;
                 text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
+                throw EditMsg.Lost(ctx, ex, text);
             }
-            throw new BridgeException(504, "outcome_unknown", text);
         }
     }
 }

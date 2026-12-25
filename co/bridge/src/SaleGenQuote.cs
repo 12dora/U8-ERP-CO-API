@@ -133,7 +133,7 @@ namespace U8Co
                     throw BridgeException.BadField("lines." + i + ".source_line_id", "明细行不在该销售报价单中");
                 }
                 decimal qty = QtyOf(RawKey(map, "quantity"));
-                if (qty > left + 0.000001m)
+                if (StockUnits.QtyOver(qty, left))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可订货数量（lines." + i + " 还可订 "
                         + QtyText(left < 0m ? 0m : left) + "）");

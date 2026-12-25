@@ -6,17 +6,19 @@ namespace U8Co
 {
     // 请购单（PU_AppVouch / PU_AppVouchs，卡片 27）可写字段。名字照 U8 视图 pu_AppHead / pu_AppBody。
     // 表体数量是 fquantity；单价只收原币 ioricost（无税）或 ioritaxcost（含税），本币和金额由桥算（PuAppCalc）。
+    // 币种 cexch_name、汇率 iexchrate 在行上；需求跟踪 sotype、sodid 见 PuAppLink。
     internal static class PuAppFields
     {
         internal const string HeadExact = "ddate,cdepcode,cpersoncode,cbustype,cmemo";
-        internal const string LineExact = "cinvcode,fquantity,drequirdate,darrivedate,cvencode,ioricost,ioritaxcost,ipertaxrate,cbmemo";
+        const string Numbers = "sotype,sodid,iexchrate";
+        internal const string LineExact = "cinvcode,fquantity,drequirdate,darrivedate,cvencode,ioricost,ioritaxcost,ipertaxrate,cbmemo,cexch_name,iexchrate,sotype,sodid";
         internal static readonly string[] RequiredLines = new string[] { "cinvcode", "fquantity" };
         internal const string Bus = "普通采购";
         const decimal QtyMax = 1000000000000m;
 
         public static Dictionary<string, string> Head(Dictionary<string, object> raw)
         {
-            Dictionary<string, string> head = Map(raw, true, false, "表头必须是对象");
+            Dictionary<string, string> head = Map(raw, true, false, Allowed);
             CheckHead(head);
             return head;
         }
@@ -32,7 +34,7 @@ namespace U8Co
             {
                 try
                 {
-                    Dictionary<string, string> line = Map(lines[i], false, false, "表体行必须是对象");
+                    Dictionary<string, string> line = Map(lines[i], false, false, Allowed);
                     CheckLine(line, true);
                     list.Add(line);
                 }
@@ -141,6 +143,20 @@ namespace U8Co
                 Date(Get(line, "darrivedate"), "建议订货日期不正确", "lines.darrivedate");
             }
             CheckPrice(line);
+            CheckCurrency(line);
+            PuAppLink.Check(line);
+        }
+
+        static void CheckCurrency(Dictionary<string, string> line)
+        {
+            if (line.ContainsKey("cexch_name") && !Has(line, "cexch_name"))
+            {
+                throw BridgeException.BadField("lines.cexch_name", "币种不能为空");
+            }
+            if (line.ContainsKey("iexchrate") && PuCalc.Need(Get(line, "iexchrate"), "汇率不正确") <= 0m)
+            {
+                throw BridgeException.BadField("lines.iexchrate", "汇率必须大于 0");
+            }
         }
 
         static void CheckPrice(Dictionary<string, string> line)
@@ -162,7 +178,7 @@ namespace U8Co
             }
         }
 
-        static void NonNeg(Dictionary<string, string> line, string key, string message)
+        internal static void NonNeg(Dictionary<string, string> line, string key, string message)
         {
             if (!line.ContainsKey(key))
             {
@@ -175,7 +191,7 @@ namespace U8Co
             }
         }
 
-        static void Date(string text, string message, string field)
+        internal static void Date(string text, string message, string field)
         {
             DateTime at;
             if (!DateTime.TryParseExact((text ?? "").Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out at))
@@ -203,7 +219,7 @@ namespace U8Co
                 {
                     throw BridgeException.BadField("lines.line_id", "新增行不能带 line_id");
                 }
-                item.Fields = Map(map, false, true, "表体行必须是对象");
+                item.Fields = Map(map, false, true, Allowed);
                 CheckLine(item.Fields, true);
                 return item;
             }
@@ -212,7 +228,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.line_id", "明细行不存在");
             }
-            item.Fields = Map(map, false, true, "表体行必须是对象");
+            item.Fields = Map(map, false, true, Allowed);
             CheckOp(item);
             return item;
         }
@@ -234,12 +250,13 @@ namespace U8Co
             CheckLine(item.Fields, false);
         }
 
-        static Dictionary<string, string> Map(object raw, bool head, bool lineOp, string label)
+        // 一段表头或一行表体：allowed(小写字段名, 是否表头) 之外的字段 400；lineOp 为 true 时跳过 op、line_id。供应商存货调价单也用它。
+        internal static Dictionary<string, string> Map(object raw, bool head, bool lineOp, Func<string, bool, bool> allowed)
         {
             Dictionary<string, object> map = raw as Dictionary<string, object>;
             if (map == null)
             {
-                throw BridgeException.BadField(FieldPath.Side(head), label);
+                throw BridgeException.BadField(FieldPath.Side(head), head ? "表头必须是对象" : "表体行必须是对象");
             }
             Dictionary<string, string> clean = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, object> pair in map)
@@ -249,7 +266,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                if (!Allowed(lower, head))
+                if (!allowed(lower, head))
                 {
                     throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(head), pair.Key), "不能设置字段 " + pair.Key)
                         .WithHint(FieldPath.WritableHint);
@@ -258,6 +275,7 @@ namespace U8Co
                 {
                     throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(head), pair.Key), "字段重复 " + pair.Key);
                 }
+                RefuseBool(pair.Value, head, pair.Key, Numbers);
                 clean[lower] = Cell(pair.Value);
             }
             return clean;
@@ -267,6 +285,15 @@ namespace U8Co
         static bool BlankCode(string lower, object value)
         {
             return lower == "cinvcode" && Values.Text(value).Trim().Length == 0;
+        }
+
+        // numbers 里的数值字段不收布尔：Cell 把 true 换成 1，会指到标识为 1 的行或当成汇率 1。
+        internal static void RefuseBool(object value, bool head, string key, string numbers)
+        {
+            if (value is bool && Listed((key ?? "").ToLowerInvariant(), numbers))
+            {
+                throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(head), key), key + " 必须是数字");
+            }
         }
 
         static string Cell(object value)
@@ -287,7 +314,7 @@ namespace U8Co
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 
-        static object Pick(Dictionary<string, object> map, string name)
+        internal static object Pick(Dictionary<string, object> map, string name)
         {
             foreach (KeyValuePair<string, object> pair in map)
             {
@@ -299,12 +326,12 @@ namespace U8Co
             return null;
         }
 
-        static bool Listed(string key, string csv)
+        internal static bool Listed(string key, string csv)
         {
             return ("," + csv + ",").IndexOf("," + key + ",", StringComparison.Ordinal) >= 0;
         }
 
-        static bool Span(string key, string prefix, int from, int to)
+        internal static bool Span(string key, string prefix, int from, int to)
         {
             if (key.Length <= prefix.Length || !key.StartsWith(prefix, StringComparison.Ordinal))
             {

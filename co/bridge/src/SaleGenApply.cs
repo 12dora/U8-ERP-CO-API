@@ -13,8 +13,6 @@ namespace U8Co
         const string AppSrcSql = "select h.DLID, h.cDLCode, h.cCusCode, h.cexch_name, h.cVerifier, h.cCloser, h.cVouchType, "
             + "h.bReturnFlag, h.bFirst, d.cSCloser from DispatchLists d inner join DispatchList h on h.DLID=d.DLID where d.iDLsID=?";
         const string AppReasonSql = "select top 1 cReasonCode from Reason where cReasonCode=?";
-        const string AppCodeSql = "select top 1 ID from SA_ReturnsApplyMain where cCode=? order by ID desc";
-        const string AppNoSql = "select cCode from SA_ReturnsApplyMain where ID=?";
         const string AppSavedSql = "select count(*) as n, sum(case when iQuantity >= 0 then 1 else 0 end) as pos, "
             + "convert(varchar(40), isnull(sum(-iQuantity),0)) as back from SA_ReturnsApplyDetail where ID=?";
         internal const string AppHeadSkip = SaStamp.Cols + ",id,dlid,ccode,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,ddate,"
@@ -42,7 +40,7 @@ namespace U8Co
                 DropAll(doms[1]);
                 for (int i = 0; i < plan.Count; i++)
                 {
-                    FillAppLine(ctx, co, doms, plan[i], i);
+                    FillAppLine(ctx, co, doms, plan[i]);
                 }
                 id = SaveApply(ctx, co, doms, plan, out code);
             }
@@ -60,31 +58,56 @@ namespace U8Co
             string party = null;
             for (int i = 0; i < lines.Length; i++)
             {
-                Dictionary<string, object> map = (Dictionary<string, object>)lines[i];
-                int lineId = ReturnsApplyReq.IdOf(map, "source_line_id", i);
-                Dictionary<string, object> src = Rows.One(conn, AppSrcSql, new object[] { lineId });
-                if (src == null)
-                {
-                    throw BridgeException.BadField("lines." + i + ".source_line_id", "明细行不存在");
-                }
-                RequireAppSource(src);
-                string key = CoRows.Col(src, "cCusCode") + "|" + CoRows.Col(src, "cexch_name");
-                if (party != null && party != key)
-                {
-                    throw new BridgeException(400, "bad_request", "参照的发货单行必须是同一客户、同一币种");
-                }
-                party = key;
-                ApplyPlanLine line = new ApplyPlanLine();
-                line.LineId = lineId;
-                line.DlId = CoRows.AsId(CoRows.Col(src, "DLID"));
-                line.DlCode = CoRows.Col(src, "cDLCode");
-                line.Qty = ReturnsApplyReq.Qty(map, "quantity", i);
-                line.Fields = map;
-                ReturnsApplyDom.RequireRoom(conn, lineId, null, line.Qty);
-                RequireReason(conn, TextOf(map, "creasoncode"), i);
+                ApplyPlanLine line = PlanAppLine(conn, (Dictionary<string, object>)lines[i], i);
+                party = RequireSameParty(party, line.Party);
+                line.RowNo = i + 1;
+                ReturnsApplyDom.RequireRoom(conn, line.LineId, null, line.Qty);
                 plan.Add(line);
             }
             return plan;
+        }
+
+        // 一条参照发货单行的申请行（新增、修改加行共用）：来源通过门槛、原因码存在；可申请数量由调用方核对。
+        internal static ApplyPlanLine PlanAppLine(object conn, Dictionary<string, object> map, int at)
+        {
+            int lineId = ReturnsApplyReq.IdOf(map, "source_line_id", at);
+            Dictionary<string, object> src = Rows.One(conn, AppSrcSql, new object[] { lineId });
+            if (src == null)
+            {
+                throw BridgeException.BadField("lines." + at + ".source_line_id", "明细行不存在");
+            }
+            RequireAppSource(src);
+            ApplyPlanLine line = new ApplyPlanLine();
+            line.At = at;
+            line.LineId = lineId;
+            line.Party = CoRows.Col(src, "cCusCode") + "|" + CoRows.Col(src, "cexch_name");
+            line.DlId = CoRows.AsId(CoRows.Col(src, "DLID"));
+            line.DlCode = CoRows.Col(src, "cDLCode");
+            line.Qty = ReturnsApplyReq.Qty(map, "quantity", at);
+            line.Fields = map;
+            RequireReason(conn, TextOf(map, "creasoncode"), at);
+            return line;
+        }
+
+        // 一张申请单上的行同一客户、同一币种；party 为 null 时以本行为准。
+        internal static string RequireSameParty(string party, string next)
+        {
+            if (party != null && !Same(party, next))
+            {
+                throw new BridgeException(400, "bad_request", "参照的发货单行必须是同一客户、同一币种");
+            }
+            return next;
+        }
+
+        // 调用前重查来源发货单行（表头、行仍已审核、未关闭）。
+        internal static void RequireAppSourceOpen(object conn, int lineId)
+        {
+            Dictionary<string, object> src = Rows.One(conn, AppSrcSql, new object[] { lineId });
+            if (src == null)
+            {
+                throw new BridgeException(409, "state_mismatch", "原发货单行不存在");
+            }
+            RequireAppSource(src);
         }
 
         // 来源：蓝字（bReturnFlag=0、cVouchType 05）、非期初、已审核、整单和行都未关闭。
@@ -140,8 +163,10 @@ namespace U8Co
             SoSave.Stamp(ctx, sys, doms[0], ReturnsApplyRead.Card);
         }
 
-        static void FillAppLine(WorkContext ctx, object co, object[] doms, ApplyPlanLine line, int index)
+        // 在表体末尾按发货行参照视图加一行（editprop=A）。
+        internal static void FillAppLine(WorkContext ctx, object co, object[] doms, ApplyPlanLine line)
         {
+            int index = DomRows.RowsOf(doms[1]).Count;
             object src = null;
             try
             {
@@ -158,7 +183,7 @@ namespace U8Co
                 ReturnsApplyDom.SetQty(doms[1], At(doms[1], index), line.Qty, full == 0m ? 0m : -line.Qty / full, schema);
                 SaleTaxFlag.Keep(ctx, doms[1], At(doms[1], index), schema);
                 ReturnsApplyDom.Recalc(ctx, co, doms, At(doms[1], index));
-                PinAppLine(doms[1], At(doms[1], index), line, index, schema);
+                PinAppLine(doms[1], At(doms[1], index), line, schema);
             }
             finally
             {
@@ -167,13 +192,13 @@ namespace U8Co
         }
 
         // 调用方字段（仓库、备注、原因码、自定义项）必须在模板 schema 里；再挂原发货行、行号、editprop=A。
-        static void PinAppLine(object body, object row, ApplyPlanLine line, int index, List<string> schema)
+        static void PinAppLine(object body, object row, ApplyPlanLine line, List<string> schema)
         {
             foreach (string key in line.Fields.Keys)
             {
                 if (!Meta(key) && !ReturnsApplyDom.Has(schema, key))
                 {
-                    throw BridgeException.BadField("lines." + index + "." + key, "未知字段 " + key);
+                    throw BridgeException.BadField("lines." + line.At + "." + key, "未知字段 " + key);
                 }
             }
             ApplyFields(body, row, line.Fields, false);
@@ -181,11 +206,11 @@ namespace U8Co
             DomRows.Set(body, row, "idlsid", dl, schema);
             DomRows.Set(body, row, "icorid", dl, schema);
             DomRows.Set(body, row, "cdlcode", line.DlCode, schema);
-            DomRows.Set(body, row, "irowno", Id(index + 1), schema);
+            DomRows.Set(body, row, "irowno", Id(line.RowNo), schema);
             DomRows.Set(body, row, "editprop", "A", schema);
             if (DomRows.Get(row, "cwhcode").Trim().Length == 0)
             {
-                throw BridgeException.BadField("lines." + index + ".cwhcode", "必须指定仓库");
+                throw BridgeException.BadField("lines." + line.At + ".cwhcode", "必须指定仓库");
             }
         }
 
@@ -198,6 +223,7 @@ namespace U8Co
             // 预演停在取号之前：GetVoucherNO 会占用单据号。
             DryRun.Stop(ctx, ReturnsApplyTran.What + " Save");
             // GetVoucherNO 不给号时交给 Save（按 U8 的编号规则），保存后按主键回读单号。
+            int max = SavedVoucher.MaxBefore(ctx.Conn, ReturnsApplyRead.KindName);
             string no = SoSave.VoucherNo(co, doms, ctx.Item, "cCode");
             if (no.Length > 0)
             {
@@ -207,8 +233,9 @@ namespace U8Co
             int id = 0;
             StockCall.AfterCheck(ctx, delegate(object conn)
             {
-                id = AppNewId(conn, args[3], doms[0], no);
-                no = (Rows.Scalar(conn, AppNoSql, new object[] { id }) ?? no).Trim();
+                SavedAsk saved = SavedVoucher.Confirm(ctx, ReturnsApplyRead.KindName, args[3], doms[0], max);
+                id = saved.Id;
+                no = saved.SavedCode;
                 RequireAppSaved(conn, ctx.Item, id, plan);
             }, "退货申请单 " + no);
             savedCode = no;
@@ -222,12 +249,7 @@ namespace U8Co
             Dictionary<int, decimal> sum = new Dictionary<int, decimal>();
             for (int i = 0; i < plan.Count; i++)
             {
-                Dictionary<string, object> src = Rows.One(conn, AppSrcSql, new object[] { plan[i].LineId });
-                if (src == null)
-                {
-                    throw new BridgeException(409, "state_mismatch", "原发货单行不存在");
-                }
-                RequireAppSource(src);
+                RequireAppSourceOpen(conn, plan[i].LineId);
                 decimal had;
                 sum.TryGetValue(plan[i].LineId, out had);
                 sum[plan[i].LineId] = had + plan[i].Qty;
@@ -236,25 +258,6 @@ namespace U8Co
             {
                 ReturnsApplyDom.RequireRoom(conn, pair.Key, null, pair.Value);
             }
-        }
-
-        // 新主键：Save 的 vNewID，其次表头 ID，再按单号找（Save 已自行提交，找不到经 StockCall.AfterCheck 报 504）。
-        static int AppNewId(object conn, object newId, object head, string no)
-        {
-            int id = CoRows.AsId(newId);
-            if (id <= 0)
-            {
-                id = CoRows.AsId(SoDom.Attr(head, "ID"));
-            }
-            if (id <= 0 && no.Length > 0)
-            {
-                id = CoRows.AsId(Rows.Scalar(conn, AppCodeSql, new object[] { no }));
-            }
-            if (id <= 0)
-            {
-                throw new BridgeException(409, "u8_rejected", "U8 没有返回退货申请单主键");
-            }
-            return id;
         }
 
         static void RequireAppSaved(object conn, WorkItem item, int id, List<ApplyPlanLine> plan)
@@ -268,7 +271,7 @@ namespace U8Co
             decimal n = row == null ? 0m : PuInv.Num(CoRows.Col(row, "n"));
             decimal pos = row == null ? 0m : PuInv.Num(CoRows.Col(row, "pos"));
             decimal back = row == null ? 0m : PuInv.Num(CoRows.Col(row, "back"));
-            if (n == plan.Count && pos == 0m && Near(back, want))
+            if (n == plan.Count && pos == 0m && StockUnits.QtySame(back, want))
             {
                 return;
             }
@@ -276,8 +279,11 @@ namespace U8Co
             throw new BridgeException(409, "u8_rejected", "U8 保存的退货申请单行与请求不一致");
         }
 
-        sealed class ApplyPlanLine
+        internal sealed class ApplyPlanLine
         {
+            internal int At;
+            internal int RowNo;
+            internal string Party;
             internal int LineId;
             internal int DlId;
             internal string DlCode;

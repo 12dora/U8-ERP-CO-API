@@ -47,6 +47,9 @@ namespace U8Co
             map.Add("shape_change", new string[] { "h.cVouchType=N'15'", "0305" });
             map.Add("assembly", new string[] { "h.cVouchType=N'13'", "0308" });
             map.Add("disassembly", new string[] { "h.cVouchType=N'14'", "0309" });
+            // ScrapVouch 放不合格品记录单、处理单。
+            map.Add(StockScrap.RecordName, new string[] { "h.cVouchType=N'45'", "0314" });
+            map.Add(StockScrap.DisposalName, new string[] { "h.cVouchType=N'46'", "0315" });
             return map;
         }
 

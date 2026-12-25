@@ -27,6 +27,11 @@ namespace U8Co
         // 登录前预检：update 与 change 统一走这里，只检查净增加量 > 0 的来源行。
         static void CheckRoom(object conn, SaleEditPlan plan)
         {
+            if (plan.Flush)
+            {
+                CheckBlueRoom(conn, plan, false);
+                return;
+            }
             if (plan.Invoice)
             {
                 CheckInvoiceRoom(conn, plan);
@@ -44,7 +49,7 @@ namespace U8Co
         {
             foreach (KeyValuePair<int, decimal> kv in NetDeltas(plan, false, true))
             {
-                if (kv.Value <= Eps)
+                if (!StockUnits.QtyOver(kv.Value, 0m))
                 {
                     continue;
                 }
@@ -55,7 +60,7 @@ namespace U8Co
                     continue;
                 }
                 decimal left = PuInv.Num(CoRows.Col(row, "q")) - PuInv.Num(CoRows.Col(row, "fh"));
-                if (kv.Value > left + Eps)
+                if (StockUnits.QtyOver(kv.Value, left))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }
@@ -67,18 +72,40 @@ namespace U8Co
             bool invoiced = CoRows.FlagOf(Rows.One(conn, NeedBillEditSql, new object[] { plan.Id }), "b");
             foreach (KeyValuePair<int, decimal> kv in NetDeltas(plan, true, false))
             {
-                if (kv.Value <= Eps)
+                if (!StockUnits.QtyOver(kv.Value, 0m))
                 {
                     continue;
                 }
                 Dictionary<string, object> row = Rows.One(conn, DispRoomSql, new object[] { kv.Key });
                 RequireOpenSrc(row, "原发货单行不存在", "原发货单已关闭");
-                if (kv.Value > SaleGen.ReturnRoom(row, invoiced) + Eps)
+                if (StockUnits.QtyOver(kv.Value, SaleGen.ReturnRoom(row, invoiced)))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可退货数量");
                 }
             }
             CheckReturnSoOnlyRoom(conn, plan);
+            CheckReturnApplyRoom(conn, plan);
+        }
+
+        // 挂退货申请单行的行增加退货数量时，按申请行合计核对申请单的余量（减少、删除不限）。
+        static void CheckReturnApplyRoom(object conn, SaleEditPlan plan)
+        {
+            Dictionary<int, decimal> deltas = new Dictionary<int, decimal>();
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                SaleEditRow r = plan.Rows[i];
+                if (r.App > 0)
+                {
+                    AddDelta(deltas, r.App, Math.Abs(r.New) - Math.Abs(r.Old));
+                }
+            }
+            foreach (KeyValuePair<int, decimal> kv in deltas)
+            {
+                if (StockUnits.QtyOver(kv.Value, 0m))
+                {
+                    SaleGen.RequireApplyRoom(conn, kv.Key, kv.Value);
+                }
+            }
         }
 
         // 只挂订单行（iCorID=0, iSOsID>0）的退货行：可退余量 = 订单行累计发货数量 iFHQuantity。
@@ -96,13 +123,13 @@ namespace U8Co
             }
             foreach (KeyValuePair<int, decimal> kv in deltas)
             {
-                if (kv.Value <= Eps)
+                if (!StockUnits.QtyOver(kv.Value, 0m))
                 {
                     continue;
                 }
                 Dictionary<string, object> row = Rows.One(conn, SoRoomSql, new object[] { kv.Key });
                 RequireOpenSrc(row, "销售订单行不存在", "销售订单已关闭");
-                if (kv.Value > PuInv.Num(CoRows.Col(row, "fh")) + Eps)
+                if (StockUnits.QtyOver(kv.Value, PuInv.Num(CoRows.Col(row, "fh"))))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可退货数量（订单行累计发货数量）");
                 }
@@ -127,7 +154,7 @@ namespace U8Co
             }
             foreach (KeyValuePair<int, decimal> kv in deltas)
             {
-                if (kv.Value <= Eps)
+                if (!StockUnits.QtyOver(kv.Value, 0m))
                 {
                     continue;
                 }
@@ -136,7 +163,7 @@ namespace U8Co
                 RequireOpenSrc(row, red ? "退货单行不存在" : "发货单行不存在", red ? "退货单已关闭" : "发货单已关闭");
                 decimal remain = Math.Abs(SaleGen.InvoiceRemain(red,
                     PuInv.Num(CoRows.Col(row, "q")), PuInv.Num(CoRows.Col(row, "s")), PuInv.Num(CoRows.Col(row, "w"))));
-                if (kv.Value > remain + Eps)
+                if (StockUnits.QtyOver(kv.Value, remain))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }
@@ -146,6 +173,11 @@ namespace U8Co
         // 事务内 UPDLOCK 复核（紧接 SaleGen.EditBase 之后，update 与 change 统一走这里）：防止并发修改 / 生单超额。
         static void RecheckRoom(object conn, SaleEditPlan plan, SaleEditBack back)
         {
+            if (plan.Flush)
+            {
+                CheckBlueRoom(conn, plan, true);
+                return;
+            }
             if (plan.Invoice)
             {
                 RecheckInvoiceRoom(back);
@@ -164,13 +196,13 @@ namespace U8Co
             foreach (KeyValuePair<int, decimal[]> kv in back.So)
             {
                 decimal[] slot = kv.Value;
-                if (slot[2] <= Eps)
+                if (!StockUnits.QtyOver(slot[2], 0m))
                 {
                     continue;
                 }
                 Dictionary<string, object> row = Rows.One(conn, SoRoomSql, new object[] { kv.Key });
                 RequireOpenSrc(row, "销售订单行不存在", "销售订单已关闭");
-                if (plan.OverOrderControlled && slot[1] + slot[2] > PuInv.Num(CoRows.Col(row, "q")) + Eps)
+                if (plan.OverOrderControlled && StockUnits.QtyOver(slot[1] + slot[2], PuInv.Num(CoRows.Col(row, "q"))))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }
@@ -182,18 +214,19 @@ namespace U8Co
             foreach (KeyValuePair<int, decimal[]> kv in back.Orig)
             {
                 // Orig 槽 [2] 是变化量（增加退货时为正）。
-                if (kv.Value[2] <= Eps)
+                if (!StockUnits.QtyOver(kv.Value[2], 0m))
                 {
                     continue;
                 }
                 Dictionary<string, object> row = Rows.One(conn, DispRoomSql, new object[] { kv.Key });
                 RequireOpenSrc(row, "原发货单行不存在", "原发货单已关闭");
-                if (kv.Value[2] > SaleGen.ReturnRoom(row, back.Invoiced) + Eps)
+                if (StockUnits.QtyOver(kv.Value[2], SaleGen.ReturnRoom(row, back.Invoiced)))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可退货数量");
                 }
             }
             CheckReturnSoOnlyRoom(conn, plan);
+            CheckReturnApplyRoom(conn, plan);
         }
 
         // 按来源行本身的方向（b[0] < 0 为退货行）判可开票剩余，兼容蓝红混开发票。
@@ -204,12 +237,12 @@ namespace U8Co
                 decimal[] b = kv.Value;
                 bool red = b[0] < 0m;
                 decimal inc = red ? -b[5] : b[5];
-                if (inc <= Eps)
+                if (!StockUnits.QtyOver(inc, 0m))
                 {
                     continue;
                 }
                 decimal remain = Math.Abs(SaleGen.InvoiceRemain(red, b[0], b[1], b[2]));
-                if (inc > remain + Eps)
+                if (StockUnits.QtyOver(inc, remain))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }

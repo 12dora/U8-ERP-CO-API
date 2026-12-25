@@ -98,8 +98,16 @@ namespace U8Co
             Expect("unbilled settle", lines.EndsWith("AND r.iQuantity-ISNULL(r.iSQuantity,0)<>0", StringComparison.Ordinal));
             Expect("ia shares definition", Has(ReportsAcctIaSql.Unbilled, ReportsPuUnbilledSql.Lines(
                 ReportsPuUnbilledSql.Audited, ReportsPuUnbilledSql.BilledQty, " AND h.dDate<CONVERT(date, ?, 23)")));
+            InspectSql();
+        }
+
+        static void InspectSql()
+        {
             string merged = ReportsPuInspectSql.Lines("product", "receipt");
             Expect("merged qty", Has(merged, "CASE WHEN c.BMERGECHECKFLAG=1 THEN g.qty") && Has(merged, "g.qty IS NOT NULL"));
+            string incoming = ReportsPuInspectSql.Lines("incoming", "receipt");
+            Expect("incoming merged qty", Has(incoming, "CASE WHEN c.BMERGECHECKFLAG=1 THEN g.qty") && Has(incoming, "g.qty IS NOT NULL")
+                && Has(incoming, "s.Autoid=m.SOURCEAUTOID") && Has(incoming, "ISNULL(m.BPUINFLAG,0)=0"));
             string[] kinds = new string[] { "incoming", "product" };
             string[] stages = new string[] { "declare", "check", "receipt" };
             for (int i = 0; i < kinds.Length; i++)

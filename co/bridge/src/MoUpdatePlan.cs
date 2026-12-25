@@ -12,26 +12,37 @@ namespace U8Co
         {
             MoPlan plan = new MoPlan();
             Dictionary<int, MoEdit> edits = Index(ask, snap);
+            List<MoLineRow> named = Named(ask, snap);
+            plan.HeadDefines = Over(snap.HeadDefines, ask.HeadDefines);
+            plan.HeadChanges = MoCreateFields.Changed(MoCreateFields.Head, snap.HeadDefines, plan.HeadDefines);
+            plan.Changed = plan.HeadChanges.Count > 0;
             for (int i = 0; i < snap.Lines.Count; i++)
             {
                 MoLineRow row = snap.Lines[i];
                 MoEdit edit;
                 edits.TryGetValue(row.MoDId, out edit);
                 MoTarget target = Target(row, edit, ask.HeadRemark, snap.QtyDigits);
+                target.Named = named.Contains(row);
                 plan.Lines.Add(target);
                 plan.Allocs[row.MoDId] = AllocTargets(snap.AllocsOf(row.MoDId), ask.Subs);
                 plan.Changed = plan.Changed || target.Touched;
                 plan.SubsChanged = plan.SubsChanged || SubsChanged(plan.Allocs[row.MoDId]);
             }
+            MoUpdateLines.Plan(plan, ask);
             return plan;
         }
 
-        // 请求点到的行过闸门（MoUpdateSql.LineGate），返回是否已审核；未审核和已审核在 U8 里是两套装载 / 保存，不能一起改。
+        // 请求点到的行过闸门（MoUpdateSql.LineGate），新增行时全部行过 OrderGate；返回是否已审核；未审核和已审核在 U8 里是两套装载 / 保存，不能一起改。
         public static bool Gate(MoPlan plan)
         {
-            int audited = -1;
+            // 新增行走未审核保存。
+            int audited = plan.Added.Count > 0 ? 0 : -1;
             for (int i = 0; i < plan.Lines.Count; i++)
             {
+                if (plan.Added.Count > 0)
+                {
+                    MoUpdateSql.OrderGate(plan.Lines[i].Row);
+                }
                 if (!plan.Lines[i].Named)
                 {
                     continue;
@@ -70,27 +81,28 @@ namespace U8Co
             t.Qty = row.Qty;
             t.Start = row.Start;
             t.Due = row.Due;
-            t.Remark = row.Remark;
+            t.Remark = headRemark ?? row.Remark;
             t.MoType = row.MoType;
             t.Dept = row.Dept;
             t.Wh = row.Wh;
-            t.Named = edit != null || headRemark != null;
-            t.Defines = new Dictionary<string, string>(row.Defines, StringComparer.Ordinal);
-            if (headRemark != null)
-            {
-                t.Remark = headRemark;
-            }
+            t.Defines = Over(row.Defines, edit == null ? null : edit.Defines);
             if (edit != null)
             {
                 Apply(t, edit, digits);
+                t.Deleted = edit.Deleted;
             }
             if (string.CompareOrdinal(t.Due, t.Start) < 0)
             {
                 throw Bad(row, "due_date 不能早于 start_date");
             }
-            t.Touched = t.QtyChanged || t.Start != row.Start || t.Due != row.Due || t.Remark != row.Remark
-                || RefsChanged(t) || DefinesChanged(t, row);
+            t.DefineChanges = MoCreateFields.Changed(MoCreateFields.LineDefines, row.Defines, t.Defines);
+            t.Touched = t.Deleted || t.QtyChanged || TextsChanged(t) || t.DefineChanges.Count > 0;
             return t;
+        }
+
+        static bool TextsChanged(MoTarget t)
+        {
+            return t.Start != t.Row.Start || t.Due != t.Row.Due || t.Remark != t.Row.Remark || RefsChanged(t);
         }
 
         // inv_code 只用于核对。
@@ -98,7 +110,7 @@ namespace U8Co
         {
             if (edit.InvCode != null && MoAllocRow.Norm(edit.InvCode) != MoAllocRow.Norm(row.InvCode))
             {
-                throw Bad(row, "不能修改存货编码（U8 不允许换行上的存货），请删除订单后重新新增");
+                throw Bad(row, "不能修改存货编码（U8 不允许换行上的存货），请删除该行后新增一行");
             }
         }
 
@@ -121,10 +133,20 @@ namespace U8Co
             t.MoType = edit.MoType ?? t.MoType;
             t.Dept = edit.Dept ?? t.Dept;
             t.Wh = edit.Wh ?? t.Wh;
-            foreach (KeyValuePair<string, string> kv in edit.Defines)
+        }
+
+        // 现值上叠本次给的值。
+        static Dictionary<string, string> Over(Dictionary<string, string> now, Dictionary<string, string> given)
+        {
+            Dictionary<string, string> all = new Dictionary<string, string>(now, StringComparer.Ordinal);
+            if (given != null)
             {
-                t.Defines[kv.Key] = kv.Value;
+                foreach (KeyValuePair<string, string> kv in given)
+                {
+                    all[kv.Key] = kv.Value;
+                }
             }
+            return all;
         }
 
         static bool RefsChanged(MoTarget t)
@@ -132,18 +154,27 @@ namespace U8Co
             return t.MoType != t.Row.MoType || t.Dept != t.Row.Dept || t.Wh != t.Row.Wh;
         }
 
-        static bool DefinesChanged(MoTarget t, MoLineRow row)
+        // 请求涉及的行（要过闸门、查权限）：行改动点到的行；表头备注落在每一行上，涉及全部行。
+        // 只改表头自定义项时按订单的可改状态取行：有未审核的行取未审核的，否则取已审核的，都没有取全部（由闸门说明原因）。
+        public static List<MoLineRow> Named(MoUpdateAsk ask, MoSnap snap)
         {
-            foreach (KeyValuePair<string, string> kv in t.Defines)
+            if (ask.HeadRemark != null)
             {
-                string old;
-                row.Defines.TryGetValue(kv.Key, out old);
-                if ((old ?? "") != (kv.Value ?? ""))
-                {
-                    return true;
-                }
+                return snap.Lines;
             }
-            return false;
+            if (ask.Edits.Count > 0 || !ask.HasHead)
+            {
+                return snap.Lines.FindAll(delegate(MoLineRow line)
+                {
+                    return ask.Edits.Exists(delegate(MoEdit e) { return e.LineId == line.MoDId; });
+                });
+            }
+            List<MoLineRow> open = snap.Lines.FindAll(delegate(MoLineRow line) { return line.Status == "1" || line.Status == "2"; });
+            if (open.Count == 0)
+            {
+                open = snap.Lines.FindAll(delegate(MoLineRow line) { return line.Status == "3"; });
+            }
+            return open.Count > 0 ? open : snap.Lines;
         }
 
         static bool SubsChanged(List<MoAllocTarget> allocs)
@@ -188,8 +219,13 @@ namespace U8Co
     internal sealed class MoPlan
     {
         public List<MoTarget> Lines = new List<MoTarget>();
+        // 新增的行（已排行号）。
+        public List<MoLine> Added = new List<MoLine>();
         // 行 MoDId → 该行全部子件的目标（顺序同快照）。
         public Dictionary<int, List<MoAllocTarget>> Allocs = new Dictionary<int, List<MoAllocTarget>>();
+        // 表头自定义项的目标值，和其中与现值不同的。
+        public Dictionary<string, string> HeadDefines = new Dictionary<string, string>(StringComparer.Ordinal);
+        public List<MoField> HeadChanges = new List<MoField>();
         public bool Changed;
         // 有子件的替代料要换（调用方给的与现有的不同）。
         public bool SubsChanged;
@@ -207,9 +243,11 @@ namespace U8Co
         public string Dept;
         public string Wh;
         public Dictionary<string, string> Defines;
+        public List<MoField> DefineChanges;
         // 请求点到的行（要过闸门）；Touched：字段真的变了。
         public bool Named;
         public bool Touched;
+        public bool Deleted;
     }
 
     internal sealed class MoAllocTarget

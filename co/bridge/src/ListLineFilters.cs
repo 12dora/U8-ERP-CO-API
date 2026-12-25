@@ -25,6 +25,7 @@ namespace U8Co
             new string[] { "arrival_reject", "PU_ArrivalVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "purchase_invoice", "PurBillVouchs d", "d.PBVID", "d.cInvCode" },
             new string[] { "purchase_requisition", "PU_AppVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { PuPriceReq.KindName, "PU_PriceJustDetail d", "d.id", "d.cinvcode" },
             new string[] { "purchase_in", "rdrecords01 d", "d.ID", "d.cInvCode" },
             new string[] { "other_in", "rdrecords08 d", "d.ID", "d.cInvCode" },
             new string[] { "other_out", "rdrecords09 d", "d.ID", "d.cInvCode" },
@@ -38,6 +39,8 @@ namespace U8Co
             new string[] { "assembly", "AssemVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "disassembly", "AssemVouchs d", "d.ID", "d.cInvCode" },
             new string[] { "stock_check", "CheckVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { StockScrap.RecordName, "ScrapVouchs d", "d.ID", "d.cInvCode" },
+            new string[] { StockScrap.DisposalName, "ScrapVouchs d", "d.ID", "d.cInvCode" },
             // 货位调整单：按调整行的存货。
             new string[] { "position_adjust", "AdjustPVouchs d", "d.ID", "d.cInvCode" },
             new string[] { MaterialApp.KindName, "MaterialAppVouchs d", "d.ID", "d.cInvCode" },

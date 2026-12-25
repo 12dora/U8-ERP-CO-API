@@ -4,24 +4,26 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 无来源新增（vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、采购发票、材料出库单的字段名单和登录后、调用 U8 之前的校验。
+    // 无来源新增（vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、采购发票、材料出库单、产成品入库单的字段名单和登录后、调用 U8 之前的校验。
     // 名单同时给 meta（MetaWritable 的钩子）。字段名不分大小写；值只能是字符串、数字或布尔。
     internal static class SrcLessReq
     {
         const decimal QtyMax = 1000000000000m;
         // 销售：表头同销售订单的常用列（不含预发货日期），另收送货地址文本 cshipaddress（发货单、发票表有此列，销售订单没有）
-        // 和 cvouchtype（仅发票，26 专票 / 27 普票）。
+        // 、cvouchtype（仅发票，26 专票 / 27 普票）和 red（仅发票，true 为红字，数量传正数）。
         const string SaHead = "ccuscode,cstcode,cdepcode,cpersoncode,cexch_name,iexchrate,itaxrate,ddate,cmemo,"
             + "cshipaddress,csccode,cpaycode";
+        // 只有销售发票收的表头字段。
+        const string InvHead = "cvouchtype,red";
         const string SaLine = "cwhcode,cinvcode,iquantity,inum,cunitid,iquotedprice,iunitprice,itaxunitprice,itaxrate,"
             + "kl,kl2,cbatch,cmemo";
         const string PuHead = "cvencode,cdepcode,cpersoncode,cptcode,ddate,cmemo";
-        const string PuLine = "cwhcode,cinvcode,iquantity,ioricost,ioritaxcost,itaxrate";
-        const string InvLine = "cinvcode,ipbvquantity,ioricost,ioritaxcost,itaxrate,cbmemo";
-        const string StLine = "cinvcode,iquantity,cbatch,cposition,cbmemo";
+        const string PuLine = "cwhcode,cinvcode,iquantity,inum,cunitid,ioricost,ioritaxcost,itaxrate";
+        const string InvLine = "cinvcode,ipbvquantity,ioricost,ioritaxcost,iorisum,itaxrate,cbmemo";
+        const string StLine = "cinvcode,iquantity,cbatch,cposition,cbmemo,dmadedate,dvdate";
 
         static readonly string[] FreeKinds = new string[] { "dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return",
-            "material_out", PuInvoice };
+            "material_out", "product_in", PuInvoice };
         const string PuInvoice = "purchase_invoice";
 
         public static bool Handles(VoucherKind kind)
@@ -41,12 +43,18 @@ namespace U8Co
             return name == "arrival" || name == "purchase_return";
         }
 
+        // 材料出库单（领料、退料）与产成品入库单（入库、退回）共用同一份无来源名单，表头 red 为红字。
+        internal static bool IsSt(string name)
+        {
+            return name == "material_out" || name == "product_in";
+        }
+
         public static bool HeadAllowed(VoucherKind kind, string low)
         {
             string name = kind == null ? "" : kind.Name;
             if (IsSa(name))
             {
-                return Listed(low, SaHead) || Span(low, "cdefine", 1, 16) || (name == "sale_invoice" && low == "cvouchtype");
+                return Listed(low, SaHead) || Span(low, "cdefine", 1, 16) || (name == "sale_invoice" && Listed(low, InvHead));
             }
             if (IsPu(name))
             {
@@ -56,7 +64,7 @@ namespace U8Co
             {
                 return PuInvReq.FreeHeadKey(low);
             }
-            return name == "material_out" && (MfgReq.HeadKey(low) || low == "red");
+            return IsSt(name) && (MfgReq.HeadKey(low) || low == "red");
         }
 
         public static bool LineAllowed(VoucherKind kind, string low)
@@ -68,16 +76,17 @@ namespace U8Co
             }
             if (IsPu(name))
             {
-                return Listed(low, PuLine);
+                return Listed(low, PuLine) || PuSrcFree.Key(low);
             }
-            if (name == PuInvoice)
-            {
-                return Listed(low, InvLine) || GenDefines.LineKey(low);
-            }
-            return name == "material_out" && (Listed(low, StLine) || StockProject.IsKey(low));
+            return name == PuInvoice ? Listed(low, InvLine) || GenDefines.LineKey(low) : StLineAllowed(name, low);
         }
 
-        // 必填：销售要客户、销售类型，行要仓库；到货单、采购退货单要供应商；材料出库要仓库和收发类别（缺收发类别先由 Check 报「必须指定收发类别」）。行一律要存货和数量。
+        static bool StLineAllowed(string name, string low)
+        {
+            return IsSt(name) && (Listed(low, StLine) || StockProject.IsKey(low));
+        }
+
+        // 必填：销售要客户、销售类型，行要仓库；到货单、采购退货单要供应商；材料出库、产成品入库要仓库和收发类别（缺收发类别先由 Check 报「必须指定收发类别」）。行一律要存货和数量。
         public static string[] RequiredHead(VoucherKind kind)
         {
             string name = kind == null ? "" : kind.Name;
@@ -93,7 +102,7 @@ namespace U8Co
             {
                 return new string[] { "cvencode", "cpbvcode" };
             }
-            return name == "material_out" ? new string[] { "cwhcode", "crdcode" } : null;
+            return IsSt(name) ? new string[] { "cwhcode", "crdcode" } : null;
         }
 
         public static string[] RequiredLine(VoucherKind kind)
@@ -106,7 +115,8 @@ namespace U8Co
             {
                 return new string[] { "cwhcode", "cinvcode", "iquantity" };
             }
-            return new string[] { "cinvcode", QtyKey(kind) };
+            // 采购发票的数量另查（CheckInvLine）：运费发票按价税合计录入时可以不填。
+            return kind.Name == PuInvoice ? new string[] { "cinvcode" } : new string[] { "cinvcode", QtyKey(kind) };
         }
 
         public static Func<string, bool>[] MetaRule(VoucherKind kind)
@@ -123,8 +133,8 @@ namespace U8Co
         public static string[] MetaNames()
         {
             List<string> all = new List<string>();
-            all.AddRange(MetaFields.Csv(SaHead + ",cvouchtype," + SaLine + "," + PuHead + "," + PuLine + "," + StLine + "," + InvLine));
-            all.AddRange(new string[] { "cwhcode", "crdcode", "cbmemo" });
+            all.AddRange(MetaFields.Csv(SaHead + "," + InvHead + "," + SaLine + "," + PuHead + "," + PuLine + "," + StLine + "," + InvLine));
+            all.AddRange(new string[] { "cwhcode", "crdcode", "cbmemo", PuInv.TaxKindKey });
             return all.ToArray();
         }
 
@@ -153,7 +163,7 @@ namespace U8Co
             {
                 try
                 {
-                    CheckLine(kind, lines[i]);
+                    CheckLine(kind, head, lines[i]);
                 }
                 catch (BridgeException ex)
                 {
@@ -173,7 +183,7 @@ namespace U8Co
             }
         }
 
-        static void CheckLine(VoucherKind kind, object raw)
+        static void CheckLine(VoucherKind kind, Dictionary<string, object> head, object raw)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
@@ -181,13 +191,30 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "表体行不是对象");
             }
             CheckSide(kind, line, false);
-            RequireAll(line, RequiredLine(kind));
-            Qty(kind, line);
             if (kind.Name == PuInvoice)
             {
-                PuPriceOverride.Check(line, false);
-                GenDefines.Check(line, "lines");
+                CheckInvLine(kind, line, PuInvReq.BillType(head));
+                return;
             }
+            RequireAll(line, RequiredLine(kind));
+            Qty(kind, line);
+            if (IsPu(kind.Name))
+            {
+                PuSrcUnit.CheckNum(line);
+            }
+        }
+
+        static void CheckInvLine(VoucherKind kind, Dictionary<string, object> line, string billType)
+        {
+            bool bare = PuInv.QtyOptional(billType, line);
+            RequireAll(line, bare ? RequiredLine(kind) : new string[] { "cinvcode", QtyKey(kind) });
+            if (!bare)
+            {
+                Qty(kind, line);
+            }
+            PuPriceOverride.Check(line, false);
+            PuInv.CheckFeeLine(line, billType);
+            GenDefines.Check(line, "lines");
         }
 
         // 发票类型：26 专用发票（缺省）、27 普通发票。
@@ -280,12 +307,12 @@ namespace U8Co
             }
         }
 
-        // 材料出库没有缺省收发类别：先于通用必填报「必须指定收发类别」（同生单）。
+        // 材料出库、产成品入库没有缺省收发类别：先于通用必填报「必须指定收发类别」（同生单）。
         static void NeedRd(VoucherKind kind, Dictionary<string, object> head)
         {
-            if (kind.Name == "material_out")
+            if (IsSt(kind.Name))
             {
-                MfgReq.NeedRd(head, false);
+                MfgReq.NeedRd(head, kind.Name == "product_in");
             }
         }
 

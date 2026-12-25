@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 兼容性自检离线自检（发布与归属）：账套库只和同一归属比较与沿用、发布顺序与截止时刻、文件必有结构与嵌套时间、
-    // 恢复标志沿用、被放弃子线程时的任务去向、入队时清过期、响应超限报错、--check-compat 先去掉账套库部分。
+    // 被放弃子线程时的任务去向、入队时清过期、响应超限报错、--check-compat 先去掉账套库部分。
     // 只调纯函数，不连库、不读写文件。
     internal static class CompatSelfTestFix
     {
@@ -14,7 +14,6 @@ namespace U8Co
             CheckOwnerMerge();
             CheckRoundOrder();
             CheckNestedShape();
-            CheckRecovery();
             CheckDeferral();
             CheckAdmission();
             CheckTooLarge();
@@ -23,7 +22,7 @@ namespace U8Co
 
         static CompatScope Db(string name, string acc, string value)
         {
-            CompatScope scope = CompatSelfTest.Scope(name, CompatSelfTest.Items("T1", value));
+            CompatScope scope = CompatSelfTest.Scope(name, CompatSelfTest.DbItems("T1", value));
             scope.Acc = acc;
             scope.Year = 2024;
             return scope;
@@ -32,9 +31,9 @@ namespace U8Co
         // 基线与当前账套号不同：按基线里没有（new），不出差异，基线的值不外露。
         static void CheckOwnerDiff()
         {
-            CompatInventory baseline = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "1"));
+            CompatInventory baseline = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "ok"));
             baseline.Databases["UFDATA_801_2024"] = Db("UFDATA_801_2024", "801", "a");
-            CompatInventory latest = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "1"));
+            CompatInventory latest = CompatSelfTest.Inventory(CompatSelfTest.Items("k", "ok"));
             latest.Databases["UFDATA_801_2024"] = Db("UFDATA_801_2024", "802", "b");
             CompatEval eval = CompatDiff.Evaluate(CompatSelfTest.Input(latest, baseline));
             True("owner other new", eval.Databases[0].Status == "new" && eval.Databases[0].Changes == 0
@@ -46,29 +45,34 @@ namespace U8Co
                 && !CompatScope.SameOwner(Db("X", null, "a"), Db("X", null, "a")));
         }
 
-        // 失败的一份只接同一归属的旧清单；接受基线时用最近一次成功的，旧基线只沿用同一归属的。
+        // 失败的一份只接同一归属的旧清单；接受基线时用最近一次成功的，没有的沿用同一归属的旧参照并列出。
         static void CheckOwnerMerge()
         {
-            CompatInventory inv = new CompatInventory();
-            CompatState.Merge(inv, Db("UFDATA_801_2024", "801", "a"));
-            CompatScope failed = CompatScope.Failed("UFDATA_801_2024", "探测超时");
-            failed.Acc = "802";
-            True("owner merge other", CompatState.Merge(inv, failed) && failed.Previous == null
-                && inv.Databases["UFDATA_801_2024"] == failed);
+            CompatInventory state = CompatInventory.NewState();
+            CompatState.Merge(state, Db("UFDATA_801_2024", "801", "a"));
             CompatScope mine = CompatScope.Failed("UFDATA_801_2024", "探测超时");
             mine.Acc = "801";
-            mine.Year = 2024;
-            mine.Previous = Db("UFDATA_801_2024", null, "a");
-            CompatScope kept = CompatState.Acceptable(mine, null);
-            True("accept previous", kept != null && kept.Acc == "801" && kept.Year == 2024
-                && CompatJson.Canon(kept.Items["T1"]) == "\"a\"");
+            True("owner merge same", CompatState.Merge(state, mine) && Kind(state.Databases["UFDATA_801_2024"]) == "a");
+            CompatAccept accept = new CompatAccept(state, null, "x");
+            True("accept previous", Kind(accept.Baseline.Databases["UFDATA_801_2024"]) == "a"
+                && accept.Baseline.Databases["UFDATA_801_2024"].Error == null && accept.Kept.Count == 0);
+            CompatScope failed = CompatScope.Failed("UFDATA_801_2024", "探测超时");
+            failed.Acc = "802";
+            True("owner merge other", CompatState.Merge(state, failed) && state.Databases["UFDATA_801_2024"].Items == null);
             CompatInventory baseline = new CompatInventory();
+            baseline.Id = "b1";
             baseline.Databases["UFDATA_801_2024"] = Db("UFDATA_801_2024", "801", "z");
-            True("accept other owner", CompatState.Acceptable(failed, baseline) == null);
+            accept = new CompatAccept(state, baseline, "x");
+            True("accept other owner", accept.Baseline.Databases.Count == 0 && accept.Unread[0] == "db:UFDATA_801_2024");
             baseline.Databases["UFDATA_801_2024"] = Db("UFDATA_801_2024", "802", "z");
-            CompatScope plain = CompatScope.Failed("UFDATA_801_2024", "探测超时");
-            plain.Acc = "802";
-            True("accept same owner", CompatState.Acceptable(plain, baseline) == baseline.Databases["UFDATA_801_2024"]);
+            accept = new CompatAccept(state, baseline, "x");
+            True("accept same owner", Kind(accept.Baseline.Databases["UFDATA_801_2024"]) == "z"
+                && accept.Kept[0] == "db:UFDATA_801_2024");
+        }
+
+        static string Kind(CompatScope scope)
+        {
+            return (string)((CompatParts)scope.Items["T1"])[CompatParts.Kind];
         }
 
         // 发布顺序：比已发布的旧的丢掉；过了截止时刻的什么都不发布。
@@ -83,35 +87,20 @@ namespace U8Co
 
         static void CheckNestedShape()
         {
-            Bad("shape mtime", "{\"format\":1,\"sections\":{\"eai\":{\"items\":{\"a.xml\":{\"size\":1,\"mtime_utc\":\"x\"}}}}}");
-            Bad("shape absolute", "{\"format\":1,\"sections\":{\"signatures\":{\"absolute\":\"yes\",\"items\":{}}}}");
-            Bad("shape previous time", "{\"format\":1,\"sections\":{\"eai\":{\"items\":{},"
-                + "\"previous\":{\"checked_at\":\"yesterday\",\"items\":{}}}}}");
+            Bad("shape mtime", "\"eai\":{\"items\":{\"a.xml\":{\"size\":1,\"mtime_utc\":\"x\"}}}", "");
+            Bad("shape no content", "\"eai\":{}", "");
+            Bad("shape object", "", "\"UFDATA_801_2024\":{\"acc\":\"801\",\"items\":{\"T1\":\"table\"},\"watched\":[]}");
+            Bad("shape part", "", "\"UFDATA_801_2024\":{\"acc\":\"801\",\"items\":{\"T1\":{\"kind\":1}},\"watched\":[]}");
             string error;
-            string warning;
-            CompatInventory ok = CompatJson.Parse("latest.json", "{\"format\":1,\"sections\":{\"eai\":{\"absolute\":false,"
-                + "\"items\":{\"a.xml\":{\"size\":1,\"mtime_utc\":\"2026-01-02T03:04:05Z\"}}}}}", false, out error, out warning);
+            string note;
+            CompatInventory ok = CompatJson.Parse(CompatSelfTest.StateText("\"eai\":{\"items\":{\"a.xml\":{\"size\":1,"
+                + "\"mtime_utc\":\"2026-01-02T03:04:05Z\"}}}", ""), false, false, out error, out note);
             True("shape nested ok", ok != null && error == null);
         }
 
-        static void Bad(string name, string json)
+        static void Bad(string name, string sections, string databases)
         {
-            string error;
-            string warning;
-            True(name, CompatJson.Parse("latest.json", json, false, out error, out warning) == null && error != null);
-        }
-
-        // 带恢复标志的那份还没写出就被新一份取代：标志沿用；没有标志的不会凭空带上。
-        static void CheckRecovery()
-        {
-            CompatOutbox.Clear();
-            CompatOutbox.Save(new CompatInventory(), true);
-            CompatOutbox.Save(new CompatInventory(), false);
-            True("recovery carried", CompatOutbox.PendingClears);
-            CompatOutbox.Clear();
-            CompatOutbox.Save(new CompatInventory(), false);
-            True("recovery none", !CompatOutbox.PendingClears);
-            CompatOutbox.Clear();
+            CompatSelfTest.BadState(name, CompatSelfTest.StateText(sections, databases));
         }
 
         static void CheckDeferral()
@@ -167,13 +156,12 @@ namespace U8Co
         // --check-compat：账套库部分有问题（年度不是整数、缺账套号）也不影响服务器侧。
         static void CheckServerOnly()
         {
-            string text = "{\"format\":1,\"sections\":{\"eai\":{\"items\":{}}},\"databases\":{"
-                + "\"UFDATA_801_2024\":{\"acc\":\"801\",\"year\":\"2024\"},\"UFDATA_802_2024\":{\"items\":{}}}}";
+            string text = CompatSelfTest.StateText("\"eai\":{\"items\":{}}",
+                "\"UFDATA_801_2024\":{\"acc\":\"801\",\"year\":\"2024\"},\"UFDATA_802_2024\":{\"items\":{},\"watched\":[]}");
+            CompatSelfTest.BadState("server only full", text);
             string error;
-            string warning;
-            True("server only full", CompatJson.Parse("latest.json", text, false, out error, out warning) == null
-                && error != null);
-            CompatInventory inv = CompatJson.Parse("latest.json", text, false, true, out error, out warning);
+            string note;
+            CompatInventory inv = CompatJson.Parse(text, false, true, out error, out note);
             True("server only", inv != null && error == null && inv.Databases.Count == 0 && inv.Sections.ContainsKey("eai"));
         }
 

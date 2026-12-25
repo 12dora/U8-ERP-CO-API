@@ -43,7 +43,7 @@ namespace U8Co
                 {
                     throw new BridgeException(500, "internal", "项目删除后仍能查到，已回滚");
                 }
-                ArcDryRun.Project(conn, req, table, item);
+                ArcDryRun.Project(conn, req, table, item, null);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 CoTrans.Commit(conn);
                 open = false;
@@ -94,6 +94,7 @@ namespace U8Co
     // 现金流量项目（大类 98）另有只记项目编码、不带大类列的引用：现金流量的 cCashItem 列（GL_CashTable 等）和
     // 现金流量项目数据来源 GL_CashItemDataSource 的 cItemCode，按编码探一行。
     // 表名、列名来自数据库目录并经 QUOTENAME，不来自请求；编码和大类只进 ? 参数。
+    // 项目分类的引用表少，探查带 HOLDLOCK 到提交，查完之后别的连接写不进对该分类的引用。
     // 另查项目子表 fitemss<大类>sub（有就按 citemcode 探一行）。未覆盖：子表的 citemcode 是否就是父项目编码
     // （有子项目栏目的大类已被 RequireNoSubTable 拦下）；其他列名的项目引用（如 cCItem_Class / cCItemCode 这类对方项目列）不查。
     internal static class ArcProjectUse
@@ -112,7 +113,28 @@ namespace U8Co
             + Catalog + UserTables + " AND (LOWER(c.name) = N'ccashitem'"
             + " OR (LOWER(c.name) = N'citemcode' AND t.name LIKE N'GL[_]CashItemDataSource%')) ORDER BY t.name, c.name";
         const string SubSql = "SELECT CASE WHEN OBJECT_ID(?, N'U') IS NULL THEN N'0' ELSE N'1' END AS s";
+        // 引用分类编码的表（自定义转账定义等）：同时有项目大类列和分类编码列。
+        const string CategoryRefSql = "SELECT QUOTENAME(t.name) AS tbl, QUOTENAME(c.name) AS col, QUOTENAME(k.name) AS cls, t.name AS title"
+            + Catalog + " JOIN sys.columns k ON k.object_id=t.object_id" + UserTables
+            + " AND LOWER(c.name) = N'citemccode' AND LOWER(k.name) IN (N'citem_class', N'citemclass')"
+            + " AND k.system_type_id IN (167, 175, 231, 239) ORDER BY t.name, c.name";
         const int MaxTables = 2000;
+
+        // 项目分类删除前的引用检查（分类下的项目另查，见 ArcProjectCat）。
+        internal static void RequireCategory(WorkContext ctx, string cls, string code)
+        {
+            List<Dictionary<string, object>> refs = Rows.Query(ctx.Conn, CategoryRefSql, null, MaxTables + 1);
+            RequireComplete(ctx, refs);
+            for (int i = 0; i < refs.Count; i++)
+            {
+                string table = ArcRead.Cell(refs[i], "tbl") + " WITH (HOLDLOCK)";
+                string sql = ProbeSql(table, ArcRead.Cell(refs[i], "cls"), ArcRead.Cell(refs[i], "col"));
+                if (Rows.One(ctx.Conn, sql, new object[] { cls, code }) != null)
+                {
+                    throw new BridgeException(409, "state_mismatch", "项目分类已被使用（" + ArcRead.Cell(refs[i], "title") + "），不能删除");
+                }
+            }
+        }
 
         // table 是 LockClass 返回的 fitemss<大类>，大类取表名后缀（已按 fitem 校验）。
         internal static void Require(WorkContext ctx, string table, string item)
@@ -137,7 +159,6 @@ namespace U8Co
             }
         }
 
-        // 目录里的引用表多于 MaxTables 时看不全，不删（500，细节进审计），宁可拒绝也不漏查。
         static List<Dictionary<string, object>> References(WorkContext ctx, string cls)
         {
             List<Dictionary<string, object>> refs = Rows.Query(ctx.Conn, RefSql, null, MaxTables + 1);
@@ -145,12 +166,18 @@ namespace U8Co
             {
                 refs.AddRange(Rows.Query(ctx.Conn, CashRefSql, null, MaxTables + 1));
             }
+            RequireComplete(ctx, refs);
+            return refs;
+        }
+
+        // 目录里的引用表多于 MaxTables 时看不全，不删（500，细节进审计），宁可拒绝也不漏查。
+        static void RequireComplete(WorkContext ctx, List<Dictionary<string, object>> refs)
+        {
             if (refs.Count > MaxTables)
             {
                 CoRows.Note(ctx.Item, "项目删除：引用表多于 " + MaxTables + " 张，无法查全引用");
                 throw new BridgeException(500, "internal", "内部错误");
             }
-            return refs;
         }
 
         // 没有大类列的引用表（classColumn 为空）只按项目编码查。

@@ -12,7 +12,7 @@ namespace U8Co
     //   选不到模板行（Rows 为空）时不做模板筛。
     // - 核对字段筛（HeadPin / LinePin，SalePins 的单据类型）：核对字段的列须在账套里存在（SalePins.Check 保存前按
     //   INFORMATION_SCHEMA 查，没有就 400），按列目录筛，与模板无关（不看 Rows 是否为空）。发货单参照订单生单的表头和表体
-    //   （DispatchList / DispatchLists_extradefine）、蓝字发票参照发货单生单的表体（SaleBillVouchs_extradefine）也在这里筛。
+    //   （DispatchList / DispatchLists_extradefine）、销售发票生单（参照发货单、退货单、红冲）的表头和表体（SaleBillVouch / SaleBillVouchs_extradefine）也在这里筛。
     // 留下的字段：核对字段列存在（只走组件计算的 C 字段另须在模板里，MarkDom；纯标注的 A 字段模板没有时由桥在 Save 之后补写）；
     // 其余字段在模板里，或是桥自己处理的请求键（ApiKeys），或该侧不做模板筛。其余操作照旧全列。
     // 模板行取自 voucheritems，写入时的 DOM 是 U8 组件给的行集，两者个别字段可能不同（例如视图里有、该 VT 没有的列），
@@ -32,10 +32,10 @@ namespace U8Co
         const string ColSql = "SELECT LOWER(TABLE_NAME) AS t, LOWER(COLUMN_NAME) AS c FROM INFORMATION_SCHEMA.COLUMNS"
             + " WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME IN ({0})";
         const int MaxCols = 20000;
-        // 无来源销售发票的 cvouchtype 不进 DOM（FreeMap 跳过，桥按它另写表头）。生单表头：cwhcode 只是发货行仓库的缺省值
+        // 无来源销售发票的 cvouchtype、red 不进 DOM（FreeMap 跳过，桥按它们另写表头）。生单表头：cwhcode 只是发货行仓库的缺省值
         // （skipWh），invoiced 只决定退货单 bneedbill，都不写进 DOM。生单的 cvouchtype 照常经 ApplyFields 写进表头，
         // 须在模板里（标准模板都有），不算请求键。
-        static readonly string[] FreeApiKeys = new string[] { "cvouchtype" };
+        static readonly string[] FreeApiKeys = new string[] { "cvouchtype", "red" };
         static readonly string[] GenApiKeys = new string[] { "cwhcode", "invoiced" };
         static readonly string[] GenTargets = new string[] { "dispatch", "sale_return", "sale_invoice", "sale_order" };
 
@@ -72,7 +72,7 @@ namespace U8Co
             return null;
         }
 
-        // 生单：表头做模板筛；核对字段只有发货单参照订单和蓝字发票参照发货单带（表头、表体，SaleGen.Build、SalePinsInv）。
+        // 生单：表头做模板筛；核对字段只有发货单参照订单和销售发票（参照发货单、参照退货单、红冲）带（表头、表体，SaleGen.Build、SalePinsInv）。
         static KeepScope Generate(MetaFieldsAsk ask)
         {
             if (Array.IndexOf(GenTargets, ask.Kind.Name) < 0)
@@ -94,7 +94,7 @@ namespace U8Co
                 s.HeadPin = SalePins.Dispatch;
                 s.LinePin = SalePins.Dispatch;
             }
-            if (ask.Kind.Name == SalePins.Invoice && (source == SalePins.Dispatch || source == SaleReturn.KindName))
+            if (ask.Kind.Name == SalePins.Invoice && (source == SalePins.Dispatch || source == SaleReturn.KindName || source == SaleGen.BlueSourceName))
             {
                 s.HeadPin = SalePins.Invoice;
                 s.LinePin = SalePins.Invoice;

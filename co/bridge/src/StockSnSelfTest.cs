@@ -10,7 +10,9 @@ namespace U8Co
         public static void Run()
         {
             CheckSpecs();
-            CheckStrip();
+            CheckTake();
+            CheckTakeGenerate();
+            CheckNested();
             CheckRefused();
             CheckAttach();
             CheckMeta();
@@ -29,49 +31,98 @@ namespace U8Co
             Expect("transfer spec", tr.Transfer && tr.Detail == "ST_SNDetail_Tran" && tr.BodyTable == "TransVouchs");
         }
 
-        static void CheckStrip()
+        static void CheckTake()
         {
             Dictionary<string, object> first = Map("cInvCode", "A", "iQuantity", 2, "Serials", new object[] { " S1 ", "S2" });
             Dictionary<string, object> second = Map("cInvCode", "B", "iQuantity", 1);
-            StockSnPlan plan = StockSnReq.Strip(Body(new object[] { first, second }), Kinds.Find("other_in"));
-            Expect("plan", plan != null && plan.Count == 2 && plan.Lines.Length == 2 && plan.Lines[1] == null);
+            StockSnPlan plan = StockSnReq.Take(Item("other_in", "create", first, second));
+            Expect("plan", plan != null && plan.Lines.Length == 2 && plan.Lines[1] == null && plan.Paths[0] == "lines.0.serials");
             Expect("trimmed", plan.Lines[0][0] == "S1" && plan.Lines[0][1] == "S2");
             Expect("removed", !first.ContainsKey("Serials") && first.Count == 2);
-            Expect("none", StockSnReq.Strip(Body(new object[] { Map("cInvCode", "A", "iQuantity", 1) }), Kinds.Find("other_in")) == null);
+            Expect("none", StockSnReq.Take(Item("other_in", "create", Map("cInvCode", "A", "iQuantity", 1))) == null);
             Dictionary<string, object> tr = Map("cInvCode", "A", "iTVQuantity", "1", "serials", new ArrayList { "T1" });
-            Expect("transfer qty", StockSnReq.Strip(Body(new object[] { tr }), Kinds.Find("transfer")).Count == 1);
+            Expect("transfer qty", StockSnReq.Take(Item("transfer", "create", tr)).Lines[0].Length == 1);
+            Dictionary<string, object> red = Map("cInvCode", "A", "iQuantity", -2, "serials", new object[] { "S1", "S2" });
+            Expect("red qty", StockSnReq.Take(Item("other_out", "create", red)).Lines[0].Length == 2);
+        }
+
+        // 生单：数量取 quantity，多来源的行按来源顺序相接。
+        static void CheckTakeGenerate()
+        {
+            string[] names = { "purchase_in", "product_in", "material_out", "sale_out", "transfer" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                Dictionary<string, object> row = Map("source_line_id", 1, "quantity", 1, "serials", new object[] { "S1" });
+                Expect("generate " + names[i], StockSnReq.Take(Item(names[i], "generate", row)).Lines[0][0] == "S1");
+            }
+            WorkItem item = Item("product_in", "generate");
+            item.GenSources = new GenSource[] { Source(1, Map("source_line_id", 1, "quantity", 3)),
+                Source(2, Map("source_line_id", 2, "quantity", 1, "serials", new object[] { "S9" })) };
+            StockSnPlan plan = StockSnReq.Take(item);
+            Expect("sources", plan.Lines.Length == 2 && plan.Lines[0] == null && plan.Lines[1][0] == "S9"
+                && plan.Paths[1] == "sources.1.lines.0.serials");
+        }
+
+        static GenSource Source(int id, Dictionary<string, object> line)
+        {
+            GenSource source = new GenSource();
+            source.Id = id;
+            source.Lines = new object[] { line };
+            return source;
+        }
+
+        // 数组只在登记的单据明细行放行。
+        static void CheckNested()
+        {
+            object[] list = new object[] { "S1" };
+            Expect("nested", NestedFields.Allowed(Kinds.Find("transfer"), false, "Serials", list)
+                && NestedFields.Allowed(Kinds.Find("product_in"), false, "serials", list));
+            Expect("nested refused", !NestedFields.Allowed(Kinds.Find("transfer"), true, "serials", list)
+                && !NestedFields.Allowed(Kinds.Find("dispatch"), false, "serials", list));
         }
 
         static void CheckRefused()
         {
-            VoucherKind oin = Kinds.Find("other_in");
-            Refused("count", oin, Map("cInvCode", "A", "iQuantity", 2, "serials", new object[] { "S1" }), null);
-            Refused("fraction", oin, Map("cInvCode", "A", "iQuantity", 1.5m, "serials", new object[] { "S1" }), null);
-            Refused("empty", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[0]), null);
-            Refused("not text", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { 5 }), null);
-            Refused("blank", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { " " }), null);
-            Refused("control", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S\u00071" }), null);
-            Refused("huge", oin, Map("cInvCode", "A", "iQuantity", "1000000", "serials", new object[] { "S1" }), null);
-            Refused("long", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { new string('x', StockSn.MaxLength + 1) }), null);
-            Refused("dup", oin, Map("cInvCode", "A", "iQuantity", 2, "serials", new object[] { "S1", "s1" }), null);
-            Refused("product_in", Kinds.Find("product_in"), Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S1" }), null);
-            Refused("red", Kinds.Find("purchase_in"), Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S1" }),
-                Map("red", true));
+            string oin = "other_in";
+            Refused("count", oin, Map("cInvCode", "A", "iQuantity", 2, "serials", new object[] { "S1" }));
+            Refused("fraction", oin, Map("cInvCode", "A", "iQuantity", 1.5m, "serials", new object[] { "S1" }));
+            Refused("empty", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[0]));
+            Refused("not text", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { 5 }));
+            Refused("blank", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { " " }));
+            Refused("control", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S\u00071" }));
+            Refused("huge", oin, Map("cInvCode", "A", "iQuantity", "1000000", "serials", new object[] { "S1" }));
+            Refused("long", oin, Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { new string('x', StockSn.MaxLength + 1) }));
+            Refused("dup", oin, Map("cInvCode", "A", "iQuantity", 2, "serials", new object[] { "S1", "s1" }));
+            Dictionary<string, object> line = Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S1" });
+            RefusedAt("change", Item("purchase_in", "change", line));
+            RefusedAt("kind", Item("shape_change", "create", Map("cInvCode", "A", "iQuantity", 1, "serials", new object[] { "S1" })));
         }
 
         static void CheckMeta()
         {
-            string[] names = { "purchase_in", "other_in", "other_out", "material_out", "sale_out", "transfer" };
+            string[] names = { "purchase_in", "other_in", "other_out", "product_in", "material_out", "sale_out", "transfer" };
             for (int i = 0; i < names.Length; i++)
             {
-                Dictionary<string, object> spec = MetaWritable.Of(Kinds.Find(names[i]))["create"] as Dictionary<string, object>;
-                Dictionary<string, object> lines = spec == null ? null : spec["lines"] as Dictionary<string, object>;
-                string[] exact = lines == null ? null : lines["exact"] as string[];
-                Expect("meta " + names[i], exact != null && Array.IndexOf(exact, StockSn.Key) >= 0);
+                Expect("meta " + names[i], InMeta(names[i], "create") && InMeta(names[i], "update"));
+            }
+            Expect("meta product_in update", InMeta("product_in", "update"));
+            foreach (string source in Kinds.Find("product_in").Sources)
+            {
+                Dictionary<string, object> gen = MetaWritable.Generate(Kinds.Find("product_in"), source);
+                Expect("meta generate " + source, gen == null
+                    || Array.IndexOf((string[])((Dictionary<string, object>)gen["lines"])["exact"], StockSn.Key) >= 0);
             }
             Dictionary<string, object> plain = Map("lines", Map("exact", new string[] { "cInvCode" }));
-            StockSnReq.Meta(Kinds.Find("product_in"), plain);
-            Expect("meta product_in", ((string[])((Dictionary<string, object>)plain["lines"])["exact"]).Length == 1);
+            StockSnReq.Meta(Kinds.Find("dispatch"), plain);
+            Expect("meta dispatch", ((string[])((Dictionary<string, object>)plain["lines"])["exact"]).Length == 1);
+        }
+
+        static bool InMeta(string kind, string action)
+        {
+            Dictionary<string, object> spec = MetaWritable.Of(Kinds.Find(kind))[action] as Dictionary<string, object>;
+            Dictionary<string, object> lines = spec == null ? null : spec["lines"] as Dictionary<string, object>;
+            string[] exact = lines == null ? null : lines["exact"] as string[];
+            return exact != null && Array.IndexOf(exact, StockSn.Key) >= 0;
         }
 
         static void CheckAttach()
@@ -91,16 +142,16 @@ namespace U8Co
                 && !item.ContainsKey("position"));
         }
 
-        static void Refused(string name, VoucherKind kind, Dictionary<string, object> line, Dictionary<string, object> head)
+        static void Refused(string name, string kind, Dictionary<string, object> line)
         {
-            Dictionary<string, object> body = Body(new object[] { line });
-            if (head != null)
-            {
-                body["head"] = head;
-            }
+            RefusedAt(name, Item(kind, "create", line));
+        }
+
+        static void RefusedAt(string name, WorkItem item)
+        {
             try
             {
-                StockSnReq.Strip(body, kind);
+                StockSnReq.Take(item);
             }
             catch (BridgeException ex)
             {
@@ -110,11 +161,13 @@ namespace U8Co
             throw new InvalidOperationException("stock sn " + name);
         }
 
-        static Dictionary<string, object> Body(object[] lines)
+        static WorkItem Item(string kind, string action, params object[] lines)
         {
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["lines"] = lines;
-            return body;
+            WorkItem item = new WorkItem();
+            item.Type = Kinds.Find(kind);
+            item.Path = "/u8co/v1/vouchers/" + action;
+            item.Lines = lines;
+            return item;
         }
 
         static Dictionary<string, object> Map(params object[] pairs)

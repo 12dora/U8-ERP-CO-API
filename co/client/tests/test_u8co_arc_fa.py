@@ -8,7 +8,8 @@ import unittest
 from co.client.tests.test_u8co_update_close_gen import _AUTH, _argv
 from co.client.tests import test_u8co_gl_arc as gl_arc
 from co.client.u8co_cli import _parser
-from co.client.u8co_gl_arc import FA_ARCHIVE, READ_ARCHIVES, RO6_ARCHIVES, ArcQuery, ArcRecord
+from co.client.u8co_arc_names import FA_ARCHIVE, READ_ARCHIVES, RO6_ARCHIVES
+from co.client.u8co_gl_arc import ArcQuery, ArcRecord
 
 
 class FaWireTests(unittest.TestCase):

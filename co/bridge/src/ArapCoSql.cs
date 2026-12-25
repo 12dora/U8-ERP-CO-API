@@ -86,18 +86,6 @@ namespace U8Co
                 + " and (isnull(b.iRAmt,0)<>isnull(b.iAmt,0) or isnull(b.iRAmt_f,0)<>isnull(b.iAmt_f,0))) as line_settled";
         }
 
-        public static int IdByCode(object conn, VoucherKind kind, ArapSpec spec, string code)
-        {
-            string sql = "select " + CoRows.Ident(kind.IdColumn) + " as id from " + CoRows.Ident(kind.HeadTable)
-                + " where cFlag=? and cVouchType=? and " + CoRows.Ident(kind.CodeColumn) + "=?";
-            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { spec.Flag, spec.VouchType, code }, 2);
-            if (rows.Count != 1)
-            {
-                return 0;
-            }
-            return CoRows.AsId(CoRows.Col(rows[0], "id"));
-        }
-
         // 删除后的回读：表头和表体都不应再有。
         public static bool Left(object conn, VoucherKind kind, ArapSpec spec, ArapDoc doc)
         {

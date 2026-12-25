@@ -141,26 +141,6 @@ namespace U8Co
             return target;
         }
 
-        public static int LastLine(object conn, VoucherKind kind, int id)
-        {
-            List<int> all = LinesAfter(conn, kind, id, 0);
-            return all.Count == 0 ? 0 : all[all.Count - 1];
-        }
-
-        // 行主键大于 after 的明细行，按主键排序（U8 按表体 DOM 的次序分配主键）。
-        public static List<int> LinesAfter(object conn, VoucherKind kind, int id, int after)
-        {
-            string key = kind.LineIdColumn;
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, "select " + key + " as k from " + kind.BodyTable
-                + " where " + kind.BodyFk + "=? and " + key + ">? order by " + key, new object[] { id, after });
-            List<int> lines = new List<int>();
-            for (int i = 0; rows != null && i < rows.Count; i++)
-            {
-                lines.Add(CoRows.AsId(CoRows.Col(rows[i], "k")));
-            }
-            return lines;
-        }
-
         static string Text(decimal value)
         {
             return value.ToString("0.######", CultureInfo.InvariantCulture);

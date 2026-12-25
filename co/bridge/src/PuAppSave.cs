@@ -71,9 +71,9 @@ namespace U8Co
             });
         }
 
-        delegate object CoStep();
+        internal delegate object CoStep();
 
-        static void RunTran(WorkContext ctx, string name, CoStep step)
+        internal static void RunTran(WorkContext ctx, string name, CoStep step)
         {
             bool open = false;
             try
@@ -99,8 +99,8 @@ namespace U8Co
             }
         }
 
-        // 新增：GetVoucherNO(头, "27", err, no) 取号，再 VoucherSave2(头, 体, 2, curId)。返回新 ID，0 表示要按单号找。
-        static int CreateTran(WorkContext ctx, object co, object[] doms, out string code)
+        // 新增：GetVoucherNO(头, "27", err, no) 取号，再 VoucherSave2(头, 体, 2, curId)。提交前认定新单（SavedVoucher）。
+        static int CreateTran(WorkContext ctx, object co, object[] doms, List<Dictionary<string, string>> body, out string code)
         {
             bool open = false;
             code = "";
@@ -109,13 +109,17 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                code = Allocate(co, doms, ctx.Item);
-                int id = Save(co, doms, (short)2, "", ctx.Item);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, "purchase_requisition");
+                Allocate(co, doms, Card, ctx.Item);
+                PuAppLink.Recheck(ctx.Conn, body);
+                int slot = Save(co, doms, (short)2, "", ctx.Item);
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
-                DocMark.Created(ctx.Conn, "purchase_requisition", id, code);
+                SavedAsk saved = SavedVoucher.Confirm(ctx, "purchase_requisition", slot, doms[0], max);
+                code = saved.SavedCode;
+                DocMark.Created(ctx.Conn, "purchase_requisition", saved.Id, code);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -125,19 +129,20 @@ namespace U8Co
         }
 
         // 修改：VoucherSave2(头, 体, 1, id)。
-        static void UpdateTran(WorkContext ctx, object co, object[] doms, int id)
+        static void UpdateTran(WorkContext ctx, object co, object[] doms, int id, List<PuOp> ops)
         {
             RunTran(ctx, "VoucherSave2", delegate
             {
                 RefuseChildLocked(ctx.Conn, id, "update");
+                PuAppLink.Recheck(ctx.Conn, ops);
                 Save(co, doms, (short)1, id.ToString(CultureInfo.InvariantCulture), ctx.Item);
                 return null;
             });
         }
 
-        static string Allocate(object co, object[] doms, WorkItem item)
+        internal static string Allocate(object co, object[] doms, string card, WorkItem item)
         {
-            object[] args = new object[] { doms[0], Card, "", "" };
+            object[] args = new object[] { doms[0], card, "", "" };
             object ret = ComUtil.CallRef(co, "GetVoucherNO", args, new int[] { 0, 1, 2, 3 });
             CoRows.Swap(doms, 0, args[0]);
             string err = Values.Text(args[2]).Trim();
@@ -187,19 +192,12 @@ namespace U8Co
             return CardVtid;
         }
 
-        // 已提交。新主键先认 curId，读不到按单号在新连接上找；都失败或回读失败一律 504。
+        // 已提交。主键在提交前已认定（SavedVoucher）；回读失败是 504。
         static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, string code)
         {
             try
             {
-                if (id <= 0)
-                {
-                    id = IdByCode(ctx, code);
-                }
-                if (id > 0)
-                {
-                    return Saved(ctx, kind, id);
-                }
+                return Saved(ctx, kind, id);
             }
             catch (Exception ex)
             {
@@ -210,10 +208,7 @@ namespace U8Co
             {
                 text = text + "，单号 " + code;
             }
-            if (id > 0)
-            {
-                text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
+            text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
             throw new BridgeException(504, "outcome_unknown", text);
         }
 
@@ -239,25 +234,6 @@ namespace U8Co
                 body["state"] = CoRows.StateOf(row);
                 body["lines"] = CoRows.AsId(count);
                 return ApiResult.Ok(body);
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
-        static int IdByCode(WorkContext ctx, string code)
-        {
-            if (code == null || code.Trim().Length == 0)
-            {
-                return 0;
-            }
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, "select convert(varchar(20), ID) from PU_AppVouch where cCode=?",
-                    new object[] { code.Trim() }));
             }
             finally
             {

@@ -229,6 +229,8 @@ namespace U8Co
             Pins("sale_return close", VoucherCloseSpec.PermKey("sale_return", "close"), "SA03020205", "SA03020206");
             Pins("sale_return open", VoucherCloseSpec.PermKey("sale_return", "open"), "SA03020206", "SA03020205");
             Pins("sale_quote close", VoucherCloseSpec.PermKey(SaleQuoteRead.KindName, "close"), "SA03000104", "SA03000112");
+            Pins("sale_return_apply close", VoucherCloseSpec.PermKey("sale_return_apply", "close"), "SA03250105", "SA03250106");
+            Pins("sale_return_apply open", VoucherCloseSpec.PermKey("sale_return_apply", "open"), "SA03250106", "SA03250105");
             Pins("sale_quote open", VoucherCloseSpec.PermKey(SaleQuoteRead.KindName, "open"), "SA03000112", "SA03000104");
             Pins("purchase_return close", VoucherCloseSpec.PermKey("purchase_return", "close"), "PU04200203", "PU04200201");
             Pins("purchase_return open", VoucherCloseSpec.PermKey("purchase_return", "open"), "PU04200203", "PU04200202");

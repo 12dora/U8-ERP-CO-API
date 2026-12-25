@@ -5,10 +5,11 @@ using System.Globalization;
 namespace U8Co
 {
     // 采购入库单（01）无来源：空模板 zpurrkdhead / zpurrkdtail，cSource=库存，业务类型普通采购，本币。
-    // CO 的 Insert / Update 不算价税（u8-notes §4），桥按采购公式补原币、本币各列；汇率固定 1。
+    // CO 的 Insert / Update 不算价税（u8-notes §4），桥按采购公式补原币、本币各列；新增汇率固定 1，修改用单据表头的币种和汇率。
     internal static partial class StockDom
     {
         const string PurBusType = "普通采购";
+        const string PurFxSql = "select cExch_Name, convert(varchar(40), convert(decimal(28,10), iExchRate)) as rate from RdRecord01 where ID=?";
 
         static readonly HashSet<string> PurHeadNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -99,7 +100,20 @@ namespace U8Co
             Put(names, row, "ccode", "");
         }
 
-        static object PurBody(object conn, VoucherKind kind, object[] lines)
+        sealed class PurRun
+        {
+            public VoucherKind Kind;
+            public CurrencyCalc Fx;
+            public bool Red;
+        }
+
+        // 红字退库的表体：保质期日期不由请求必填，按结存带（StockLotDates）。
+        internal static object RedPurBody(object conn, VoucherKind kind, object[] lines)
+        {
+            return PurBody(conn, kind, lines, true);
+        }
+
+        static object PurBody(object conn, VoucherKind kind, object[] lines, bool red)
         {
             RequireLines(lines);
             List<string> names;
@@ -107,11 +121,14 @@ namespace U8Co
             try
             {
                 RequireEdit(names);
-                CurrencyCalc fx = PurFx(conn);
+                PurRun run = new PurRun();
+                run.Kind = kind;
+                run.Fx = PurFx(conn);
+                run.Red = red;
                 for (int i = 0; i < lines.Length; i++)
                 {
                     Dictionary<string, string> row = PurRow(names, i + 1);
-                    PurLine(conn, names, row, lines[i], kind, fx);
+                    PurLine(conn, names, row, lines[i], run);
                     StockCall.AppendRow(dom, row);
                 }
                 object keep = dom;
@@ -124,10 +141,23 @@ namespace U8Co
             }
         }
 
-        // 本单固定本币、汇率 1，只取账套的单价位数。
+        // 新增的单据固定本币、汇率 1，只取账套的单价位数。
         static CurrencyCalc PurFx(object conn)
         {
             return CurrencyCalc.Of(conn, null, 1m);
+        }
+
+        // 修改：行所属入库单表头的币种和汇率（修改不改这两项）；没有汇率按 1。
+        static CurrencyCalc PurFxOf(object conn, object row)
+        {
+            Dictionary<string, object> head = Rows.One(conn, PurFxSql, new object[] { DomRows.IntOf(row, "ID") });
+            if (head == null)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已被修改，请重新读取");
+            }
+            decimal rate;
+            bool given = StockUnits.Dec(CoRows.Col(head, "rate"), out rate) && rate > 0m;
+            return CurrencyCalc.Of(conn, CoRows.Col(head, "cExch_Name"), given ? rate : 1m);
         }
 
         static Dictionary<string, string> PurRow(List<string> names, int rowNo)
@@ -140,20 +170,18 @@ namespace U8Co
             return row;
         }
 
-        static void PurLine(object conn, List<string> names, Dictionary<string, string> row, object raw, VoucherKind kind,
-            CurrencyCalc fx)
+        static void PurLine(object conn, List<string> names, Dictionary<string, string> row, object raw, PurRun run)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
             {
                 throw new BridgeException(400, "bad_request", "表体行不是对象");
             }
-            StockPurIn.InvInfo inv = StockPurIn.CheckLine(conn, line);
-            Overlay(names, row, line, kind, "lines");
+            StockPurIn.InvInfo inv = StockPurIn.CheckLine(conn, line, run.Red);
+            Overlay(names, row, line, run.Kind, "lines");
             Put(names, row, "editprop", "A");
-            PurDefaults(names, row, inv);
-            PurPrice price = PurPriceOf(delegate(string name) { return CellOf(row, name); }, line, false);
-            Dictionary<string, string> amt = PurAmounts(price, fx);
+            PurDefaults(names, row, inv, run.Red);
+            Dictionary<string, string> amt = PurAmounts(delegate(string name) { return CellOf(row, name); }, line, false, run.Fx);
             if (amt != null)
             {
                 foreach (KeyValuePair<string, string> kv in amt)
@@ -164,14 +192,14 @@ namespace U8Co
             StockUnits.Apply(conn, names, row, "iQuantity", "iNum", false);
         }
 
-        static void PurDefaults(List<string> names, Dictionary<string, string> row, StockPurIn.InvInfo inv)
+        static void PurDefaults(List<string> names, Dictionary<string, string> row, StockPurIn.InvInfo inv, bool red)
         {
             if (inv == null)
             {
                 return;
             }
             PutMissing(names, row, "itaxrate", inv.TaxRate);
-            if (inv.Quality)
+            if (inv.Quality && !red)
             {
                 PutMissing(names, row, "imassdate", inv.MassDate);
                 PutMissing(names, row, "cmassunit", inv.MassUnit);
@@ -191,19 +219,31 @@ namespace U8Co
             {
                 SetCell(dom, row, "iTaxRate", inv.TaxRate, schema);
             }
+            ShelfDefaults(dom, row, inv, schema);
+            Dictionary<string, string> amt = PurAmounts(delegate(string name) { return DomRows.Get(row, name); }, fields, true,
+                PurFxOf(conn, row));
+            if (amt == null)
+            {
+                return;
+            }
+            foreach (KeyValuePair<string, string> kv in amt)
+            {
+                SetCell(dom, row, kv.Key, kv.Value, schema);
+            }
+        }
+
+        // 入库方向：保质期存货的保质期和单位缺省取存货档案。
+        internal static void PurShelfDefaults(object conn, object dom, object row, List<string> schema)
+        {
+            ShelfDefaults(dom, row, StockPurIn.InvOf(conn, DomRows.Get(row, "cInvCode")), schema);
+        }
+
+        static void ShelfDefaults(object dom, object row, StockPurIn.InvInfo inv, List<string> schema)
+        {
             if (inv != null && inv.Quality)
             {
                 PurDomMissing(dom, row, "iMassDate", inv.MassDate, schema);
                 PurDomMissing(dom, row, "cMassUnit", inv.MassUnit, schema);
-            }
-            PurPrice price = PurPriceOf(delegate(string name) { return DomRows.Get(row, name); }, fields, true);
-            if (price == null)
-            {
-                return;
-            }
-            foreach (KeyValuePair<string, string> kv in PurAmounts(price, PurFx(conn)))
-            {
-                SetCell(dom, row, kv.Key, kv.Value, schema);
             }
         }
 
@@ -224,7 +264,7 @@ namespace U8Co
 
         // 单价口径：本次送了含税单价用含税；送了无税单价用无税；只送了金额按金额反算；
         // 都没送时（修改改数量或税率）沿用行上的 btaxcost 口径。没有单价则不算。
-        static PurPrice PurPriceOf(Func<string, string> get, Dictionary<string, object> sent, bool keep)
+        static PurPrice PurPriceOf(Func<string, string> get, Dictionary<string, object> sent, bool keep, CurrencyCalc fx)
         {
             PurPrice p = new PurPrice();
             if (!StockUnits.Dec(get("iQuantity"), out p.Qty) || p.Qty == 0m)
@@ -232,7 +272,13 @@ namespace U8Co
                 return null;
             }
             bool hasRate = StockUnits.Dec(get("iTaxRate"), out p.RatePct);
-            p.Mode = PurModeOf(get, sent, keep);
+            p.RatePct = StockUnits.TaxRate(p.RatePct);
+            p.Mode = PurModeOf(sent);
+            if (p.Mode == 0 && keep)
+            {
+                p.Mode = PurKeptMode(get, fx);
+                p.HomeUnit = get("iUnitCost");
+            }
             if (keep)
             {
                 p.HasKeepTax = true;
@@ -249,7 +295,7 @@ namespace U8Co
             return p;
         }
 
-        static int PurModeOf(Func<string, string> get, Dictionary<string, object> sent, bool keep)
+        static int PurModeOf(Dictionary<string, object> sent)
         {
             if (StockPurIn.Given(sent, "ioritaxcost"))
             {
@@ -267,7 +313,18 @@ namespace U8Co
             {
                 return 3;
             }
-            return keep ? (Values.Flag(get("bTaxCost")) ? 1 : 2) : 0;
+            return 0;
+        }
+
+        // 沿用行上的口径：含税取原币含税单价；无税取无税单价，汇率不是 1 且行上有原币单价时以原币为准，避免本币单价往返折算。
+        static int PurKeptMode(Func<string, string> get, CurrencyCalc fx)
+        {
+            if (Values.Flag(get("bTaxCost")))
+            {
+                return 1;
+            }
+            decimal own;
+            return fx.Rate != 1m && StockUnits.Dec(get("iOriCost"), out own) ? 4 : 2;
         }
 
         static bool PurPriceValue(Func<string, string> get, PurPrice p)
@@ -290,27 +347,50 @@ namespace U8Co
             return true;
         }
 
-        // 采购公式（u8-notes §4 采购）见 CurrencyCalc.FromPrice；只给金额时按金额反算单价，金额照给定值。本币 = 原币（汇率 1）。
-        static Dictionary<string, string> PurAmounts(PurPrice p, CurrencyCalc fx)
+        // 一行的税率、单价和金额（原币、本币），键是表体列名；没有数量或单价时 null。get 读行上现值，sent 是本次请求的字段，
+        // keep 为修改已有行。数量为负（红字）时金额为负、单价为正。
+        internal static Dictionary<string, string> PurAmounts(Func<string, string> get, Dictionary<string, object> sent, bool keep,
+            CurrencyCalc fx)
         {
+            PurPrice p = PurPriceOf(get, sent, keep, fx);
             if (p == null)
             {
                 return null;
             }
             decimal r = p.RatePct / 100m;
-            if (p.Mode != 3)
+            if (p.Mode == 3)
             {
-                return PurCells(p, fx.FromPrice(p.Qty, p.Value, p.Mode == 1, r), fx);
+                // 给的是本币无税金额：红字也填正数。本币照给定值，原币折算。
+                decimal net = p.Qty < 0m ? -Math.Abs(p.Value) : p.Value;
+                return PurCells(p, fx, PurOfMoney(fx, fx.ToForeign(net), p.Qty, r), PurOfMoney(fx, net, p.Qty, r));
             }
-            PriceLine line = new PriceLine();
-            line.Unit = fx.Price(p.Value / p.Qty);
-            line.Net = CurrencyCalc.Money(p.Value);
-            line.Sum = line.Net + CurrencyCalc.Money(line.Net * r);
-            line.TaxPrice = fx.Price(line.Unit * (1m + r));
-            return PurCells(p, line, fx);
+            decimal price = p.Mode == 2 && fx.Rate != 1m ? fx.Price(fx.ToForeign(p.Value)) : p.Value;
+            PriceLine line = fx.FromPrice(p.Qty, price, p.Mode == 1, r);
+            PriceLine home = fx.HomeOf(line);
+            home.Unit = p.Mode == 2 ? p.Value : PurHomeUnit(p, fx, line.Unit);
+            return PurCells(p, fx, line, home);
         }
 
-        static Dictionary<string, string> PurCells(PurPrice p, PriceLine line, CurrencyCalc fx)
+        // 本次没给单价时，行上本币单价折成原币仍是这个原币单价就照留（原币单价按小数位舍入过，反算会有差）；其余按汇率折算。
+        static decimal PurHomeUnit(PurPrice p, CurrencyCalc fx, decimal foreign)
+        {
+            decimal now;
+            bool kept = StockUnits.Dec(p.HomeUnit, out now) && fx.Price(fx.ToForeign(now)) == fx.Price(foreign);
+            return kept ? now : fx.ToHome(foreign);
+        }
+
+        // 只给金额时按金额反算单价，金额照给定值；其余按采购公式（CurrencyCalc.FromPrice）。
+        static PriceLine PurOfMoney(CurrencyCalc fx, decimal net, decimal qty, decimal r)
+        {
+            PriceLine line = new PriceLine();
+            line.Unit = fx.Price(net / qty);
+            line.Net = CurrencyCalc.Money(net);
+            line.Sum = line.Net + CurrencyCalc.Money(line.Net * r);
+            line.TaxPrice = fx.Price(line.Unit * (1m + r));
+            return line;
+        }
+
+        static Dictionary<string, string> PurCells(PurPrice p, CurrencyCalc fx, PriceLine line, PriceLine home)
         {
             Dictionary<string, string> amt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             amt["iTaxRate"] = p.RatePct.ToString("0.####", CultureInfo.InvariantCulture);
@@ -320,10 +400,10 @@ namespace U8Co
             amt["iOriMoney"] = StockUnits.Money(line.Net);
             amt["iOriTaxPrice"] = StockUnits.Money(line.Tax);
             amt["ioriSum"] = StockUnits.Money(line.Sum);
-            amt["iUnitCost"] = fx.PriceText(line.Unit);
-            amt["iPrice"] = StockUnits.Money(line.Net);
-            amt["iTaxPrice"] = StockUnits.Money(line.Tax);
-            amt["iSum"] = StockUnits.Money(line.Sum);
+            amt["iUnitCost"] = fx.PriceText(home.Unit);
+            amt["iPrice"] = StockUnits.Money(home.Net);
+            amt["iTaxPrice"] = StockUnits.Money(home.Tax);
+            amt["iSum"] = StockUnits.Money(home.Sum);
             return amt;
         }
 
@@ -334,6 +414,8 @@ namespace U8Co
             public decimal Value;
             // 1 含税单价，2 无税单价，3 无税金额，4 原币无税单价。
             public int Mode;
+            // 沿用行上单价口径时行上现有的本币单价；本次给了单价为 null。
+            public string HomeUnit;
             public bool HasKeepTax;
             public bool KeepTax;
         }

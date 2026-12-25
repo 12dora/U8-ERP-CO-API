@@ -32,6 +32,8 @@ namespace U8Co
         // 空串表示取登录日期；AllDates 为 true 时不按日期过滤。
         public string AsOf = "";
         public bool AllDates;
+        // 价格表的币种名称，空串不过滤。
+        public string Currency = "";
     }
 
     internal static class ReportsStockReq
@@ -60,7 +62,7 @@ namespace U8Co
             }
             if (name == "price_list")
             {
-                return (Requests.Field(body, "kind") as string) == "vendor" ? "PU" : "SA";
+                return ReportsPrice.IsVendor(body) ? "PU" : "SA";
             }
             return "ST";
         }
@@ -155,6 +157,7 @@ namespace U8Co
                 throw GlReq.Bad("只有 kind=vendor 才能带 vendor", "vendor");
             }
             s.Inv = OptText(body, "inv", 60);
+            s.Currency = OptText(body, "currency", 60);
             s.AsOf = GlReq.OptDate(GlReq.Field(body, "as_of"), "as_of");
             s.AllDates = OptBool(body, "all_dates", false);
             if (s.AllDates && s.AsOf.Length > 0)

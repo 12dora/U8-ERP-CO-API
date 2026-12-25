@@ -163,7 +163,7 @@ namespace U8Co
             }
         }
 
-        // 存货存在；批次管理的必须带批号，非批次管理的不能带；保质期管理的本期不收（复用 CheckOutInv）。货位照仓库设置。
+        // 存货存在；批次管理的必须带批号，非批次管理的不能带（复用 CheckOutInv）。货位照仓库设置。
         static void CheckSaleAdd(object conn, string wh, bool pos, Dictionary<string, object> line)
         {
             string inv = CoRows.Col(line, "cinvcode");
@@ -172,7 +172,7 @@ namespace U8Co
                 // StockEdit.CheckAdd 报「表体行缺少存货」。
                 return;
             }
-            CheckOutInv(conn, inv, line, "无来源销售出库");
+            CheckOutInv(conn, inv, line);
             StockPurInPos.CheckLine(conn, wh, pos, line, true);
         }
     }

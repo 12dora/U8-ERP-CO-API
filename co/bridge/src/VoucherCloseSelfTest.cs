@@ -143,6 +143,27 @@ namespace U8Co
             Refused("req head miss", "409 U8 返回成功但表头关闭状态不符", delegate { VoucherCloseRun.VerifyClosers(Spec("purchase_requisition"), "close", null, "", open2, open2); });
             // 按行：核对所选行达目标且未选行不变。
             CheckReachedAndUntouched();
+            CheckReturnsApply();
+        }
+
+        // 退货申请单：按审核人判断已审核；按行操作后表头随行。
+        static void CheckReturnsApply()
+        {
+            VoucherCloseSpec spec = Spec("sale_return_apply");
+            Dictionary<int, string> open2 = Lines(31, "", 32, "");
+            Dictionary<int, string> half = Lines(31, "", 32, "演示");
+            Dictionary<int, string> first = Lines(31, "演示", 32, "");
+            Dictionary<int, string> shut2 = Lines(31, "演示", 32, "演示");
+            VoucherClose.Gate(spec, "close", Head("演示", "", ""), open2, null);
+            Refused("ra unverified", "409 单据未审核", delegate { VoucherClose.Gate(spec, "close", Head("", "", ""), open2, null); });
+            int[] one = new int[] { 31 };
+            const string want = "409 U8 返回成功但表头关闭状态与各行不符";
+            VoucherCloseRun.VerifyClosers(spec, "close", one, "", open2, first);
+            VoucherCloseRun.VerifyClosers(spec, "close", one, "演示", half, shut2);
+            Refused("ra last close", want, delegate { VoucherCloseRun.VerifyClosers(spec, "close", one, "", half, shut2); });
+            VoucherCloseRun.VerifyClosers(spec, "open", one, "", shut2, half);
+            Refused("ra reopen", want, delegate { VoucherCloseRun.VerifyClosers(spec, "open", one, "演示", shut2, half); });
+            VoucherCloseRun.VerifyClosers(Spec("dispatch"), "close", one, "", half, shut2);
         }
 
         static void CheckReachedAndUntouched()
@@ -210,7 +231,7 @@ namespace U8Co
         static void CheckWiring()
         {
             string[] all = VoucherCloseSpec.AllClosableTypes();
-            Expect("closable count", all.Length == 11);
+            Expect("closable count", all.Length == 12);
             foreach (VoucherKind k in Kinds.All())
             {
                 bool want = VoucherCloseSpec.IsClosable(k.Name);

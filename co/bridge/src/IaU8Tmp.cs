@@ -13,6 +13,7 @@ namespace U8Co
         public const string TmpBusyMsg = "U8 存货核算结果暂存表（ca_tmpresult2）有未清理的记录，请稍后重试或在 U8 客户端处理";
 
         const string CountTmpSql = "SELECT COUNT(*) c FROM ca_tmpresult2";
+        // SQL 豁免：U8 的结果暂存表没有会话列，只能整表清；写入前已确认表是空的。
         const string ClearTmpSql = "DELETE FROM ca_tmpresult2";
         const string ReadTmpSql = "SELECT cFuncID, ErrMsg, ErrAt, ErrLevel, ErrSubLevel, ErrParams, cInvCode FROM ca_tmpresult2";
 

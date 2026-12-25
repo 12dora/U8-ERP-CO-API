@@ -32,6 +32,7 @@ DELETE FROM IA_Summary_Item WHERE iYear=@y AND iMonth=0;
 DELETE FROM IA_Subsidiary_Item WHERE iYear=@y AND iMonth=0;
 DELETE FROM IA_Subsidiary WHERE iYear=@y AND iMonth=0;
 DELETE FROM IA_Summary WHERE iYear=@y AND iMonth=0;
+-- SQL 豁免：U8 客户端恢复期初记账时，对这两张期初表也是不带条件整表删除。
 DELETE FROM IA_Subsidiary_QC_Item;
 DELETE FROM IA_Subsidiary_QC;
 -- IA_sp_QCAss 写的先进先出期初批次（cInVouType='34'）。

@@ -62,7 +62,7 @@ namespace U8Co
                     continue;
                 }
                 decimal rem = one.Qty - one.Settled;
-                if (take > 0m ? rem >= take : rem <= take)
+                if (!(take > 0m ? StockUnits.QtyOver(take, rem) : StockUnits.QtyOver(rem, take)))
                 {
                     one.Take = take;
                     return one;

@@ -20,10 +20,10 @@ namespace U8Co
                 DryInsert(ctx, at.Args);
                 return;
             }
-            // 调拨单、形态转换单、组装拆卸单、盘点单审核（12 参 Verify）：字典里是审核生成的其他出入库单。
+            // 调拨单、形态转换单、组装拆卸单、盘点单审核（12 参 Verify）：审核生成的其他出入库单取 at.Made 或字典。
             if (at.Method == "Verify" && at.Args.Length == 12)
             {
-                DryGenerated(ctx, at.Args[11]);
+                DryGenerated(ctx, at);
             }
         }
 
@@ -61,12 +61,12 @@ namespace U8Co
             DryRun.Created(kind, id);
         }
 
-        static void DryGenerated(WorkContext ctx, object dict)
+        static void DryGenerated(WorkContext ctx, StockAt at)
         {
             List<Dictionary<string, object>> made;
             try
             {
-                made = Generated(ctx, dict);
+                made = at.Made == null ? Generated(ctx, at.Args[11]) : Generated(at.Made);
             }
             catch (Exception ex)
             {

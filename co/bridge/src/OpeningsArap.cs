@@ -61,8 +61,7 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", "U8 单据模板没有期初标志 bStartFlag");
                 }
                 ArapDom.FillHead(doms[0], spec, input, ctx.Session.OperatorName);
-                Save(ctx, bo, kind, spec, doms);
-                ApiResult result = ArapCo.Created(ctx, kind, spec, doms[0]);
+                ApiResult result = ArapCo.Created(ctx, kind, spec, Save(ctx, bo, kind, spec, doms));
                 result.Body["start_date"] = start;
                 result.Body["date"] = input.Date;
                 return result;
@@ -76,39 +75,30 @@ namespace U8Co
         }
 
         // 表体 DOM 只有模板 schema、没有行：只存表头。保存后在本事务里核对 bStartFlag 已写入，否则回滚。
-        static void Save(WorkContext ctx, ArapBo bo, VoucherKind kind, ArapSpec spec, object[] doms)
+        static SavedAsk Save(WorkContext ctx, ArapBo bo, VoucherKind kind, ArapSpec spec, object[] doms)
         {
+            SavedAsk saved = null;
             ArapCo.InTrans(ctx, "SaveVouch", delegate(out string m)
             {
-                if (!bo.Save(doms, out m))
+                saved = ArapCo.SaveNew(ctx, bo, kind, doms, out m);
+                if (saved == null)
                 {
                     return false;
                 }
-                if (!SavedAsOpening(ctx, kind, spec, doms[0]))
+                if (!SavedAsOpening(ctx, kind, spec, saved.Id))
                 {
                     m = "U8 保存的单据没有期初标志，已回滚";
                     return false;
                 }
-                ArapCo.MarkNew(ctx, kind, spec, doms[0]);
                 return true;
             });
+            return saved;
         }
 
-        // 主键取表头 DOM，缺了按单号找；都找不到时不在这里拦（提交后的回读会报 504）。
-        static bool SavedAsOpening(WorkContext ctx, VoucherKind kind, ArapSpec spec, object headDom)
+        // 读不到时不在这里拦（提交后的回读会报 504）。
+        static bool SavedAsOpening(WorkContext ctx, VoucherKind kind, ArapSpec spec, int id)
         {
-            List<Dictionary<string, object>> rows = Rows.FromDom(headDom, 1);
-            if (rows == null || rows.Count == 0)
-            {
-                return true;
-            }
-            int id = CoRows.AsId(CoRows.Col(rows[0], kind.IdColumn));
-            string code = CoRows.Col(rows[0], kind.CodeColumn);
-            if (id <= 0 && code.Length > 0)
-            {
-                id = ArapSql.IdByCode(ctx.Conn, kind, spec, code);
-            }
-            ArapDoc doc = id > 0 ? ArapSql.Head(ctx.Conn, kind, spec, id) : null;
+            ArapDoc doc = ArapSql.Head(ctx.Conn, kind, spec, id);
             return doc == null || doc.Flag("start_flag");
         }
 

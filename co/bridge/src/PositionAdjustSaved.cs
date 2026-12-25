@@ -4,13 +4,12 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 货位调整单新增、修改的提交前回读（StockAt.Before / After，在请求连接的事务里）。Insert("19") 的 DOM 写法是
-    // 推断的，所以保存后、提交前核对：单据能读到（新增读 Insert 回的 vouchid，读不到按单号找；修改按原主键）、表头仓库是请求的仓库、
+    // 推断的，所以保存后、提交前核对：单据能读到（新增读已认定的新主键；修改按原主键）、表头仓库是请求的仓库、
     // 表体行数和逐行（不看行号，按行配对）的存货、调出货位、调入货位、批号、自由项、数量都与请求（修改为改完的整张单据）一致、还没有货位台账
     // （U8 审核时才写）、涉及的货位结存没有变。任何一项不符就抛出、整笔回滚（409 u8_rejected），不留下与请求不一致的单据。
     internal sealed class PositionAdjustSaved
     {
         const string HeadSql = "select convert(varchar(20), Id) as id, cWhCode as wh from AdjustPVouch where Id=?";
-        const string CodeSql = "select convert(varchar(20), Id) as id from AdjustPVouch where cVouchCode=?";
 
         readonly WorkContext ctx;
         readonly StockAt at;
@@ -71,17 +70,11 @@ namespace U8Co
             }
         }
 
-        // 新增：Insert 引用槽 6 回的新主键，读不到时按单号找（同 StockCo.Inserted 的退路）；修改：原主键。
+        // 新增：已认定并写回引用槽 6 的新主键（SavedVoucher.Track）；修改：原主键。
         int SavedId(object conn)
         {
             int id = known > 0 ? known : StockCall.NewId(ctx, at.Args[6]);
             Dictionary<string, object> head = id > 0 ? Rows.One(conn, HeadSql, new object[] { id }) : null;
-            if (head == null && known == 0)
-            {
-                Dictionary<string, object> byCode = Rows.One(conn, CodeSql, new object[] { code });
-                id = byCode == null ? 0 : CoRows.AsId(CoRows.Col(byCode, "id"));
-                head = id > 0 ? Rows.One(conn, HeadSql, new object[] { id }) : null;
-            }
             if (head == null)
             {
                 throw Mismatch("保存后读不到单据（单号 " + code + "）");

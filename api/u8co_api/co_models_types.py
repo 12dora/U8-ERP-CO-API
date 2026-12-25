@@ -43,12 +43,14 @@ VoucherType = Literal[
     "arrival_reject",
     # 来料报检单（QM01）、产品报检单（QM02），只读
     "qm_incoming_inspect", "qm_product_inspect",
-    # 物料清单（标准 BOM，U8API BOM）
+    # 物料清单（标准 BOM 和替代 BOM，U8API BOM）
     "bom",
     # 形态转换单、调拨申请单、盘点单（USERPCO.VoucherCO）
     "shape_change", "transfer_request", "stock_check",
     # 组装单、拆卸单（同形态转换单的表，U8 单据类型 13 / 14）
     "assembly", "disassembly",
+    # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
+    "scrap_record", "scrap_disposal",
     # 期初结存单（库存期初，U8 单据类型 34）
     "stock_opening",
     # 其他报检单（QM11）、其他检验单（QM15），无来源、没有审批流，只读
@@ -65,6 +67,8 @@ VoucherType = Literal[
     "material_app",
     # 销售报价单（销售管理卡片 16）
     "sale_quote",
+    # 供应商存货调价单
+    "vendor_price_adjust",
 ]
 VerifyType = Literal[
     "sale_order",
@@ -100,6 +104,8 @@ VerifyType = Literal[
     "shape_change", "transfer_request", "stock_check",
     # 组装单、拆卸单（审核生成其他出入库单）
     "assembly", "disassembly",
+    # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
+    "scrap_record", "scrap_disposal",
     # 期初结存单只有审核、弃审，没有记账
     "stock_opening",
     # 不良品处理单（未受审批流控制时）
@@ -116,6 +122,8 @@ VerifyType = Literal[
     "material_app",
     # 销售报价单（销售管理卡片 16）
     "sale_quote",
+    # 供应商存货调价单
+    "vendor_price_adjust",
 ]
 CreateType = Literal[
     "sale_order",
@@ -143,7 +151,9 @@ CreateType = Literal[
     "stock_check",
     # 组装单、拆卸单
     "assembly", "disassembly",
-    # 无来源发货单、无来源退货单、先开票销售发票、无来源到货单、无来源采购退货单、无来源材料出库单（co_srcless）
+    # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
+    "scrap_record", "scrap_disposal",
+    # 无来源发货单、无来源退货单、先开票销售发票、无来源到货单、无来源采购退货单、无来源材料出库单、产成品入库单（co_srcless）
     "dispatch",
     "sale_return",
     "sale_invoice",
@@ -151,6 +161,7 @@ CreateType = Literal[
     "purchase_return",
     "purchase_invoice",
     "material_out",
+    "product_in",
     # 期初结存单（日期由桥固定为库存启用日前一天）
     "stock_opening",
     # 货位调整单（所有账套可写）
@@ -165,6 +176,8 @@ CreateType = Literal[
     "material_app",
     # 销售报价单（销售管理卡片 16）
     "sale_quote",
+    # 供应商存货调价单
+    "vendor_price_adjust",
 ]
 DeleteType = Literal[
     "sale_order",
@@ -206,6 +219,8 @@ DeleteType = Literal[
     "stock_check",
     # 组装单、拆卸单（未审核）
     "assembly", "disassembly",
+    # 不合格品记录单、不合格品处理单（同表 ScrapVouch，U8 单据类型 45 / 46）
+    "scrap_record", "scrap_disposal",
     # 期初结存单（未审核，存货核算尚未期初记账）
     "stock_opening",
     # 不良品处理单（未审核、无下游）
@@ -222,5 +237,7 @@ DeleteType = Literal[
     "material_app",
     # 销售报价单（销售管理卡片 16）
     "sale_quote",
+    # 供应商存货调价单
+    "vendor_price_adjust",
 ]
 

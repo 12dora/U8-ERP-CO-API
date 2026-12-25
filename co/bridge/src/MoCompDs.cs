@@ -73,7 +73,8 @@ namespace U8Co
             }
         }
 
-        public static void Apply(DataSet ds, MoCompRun run, WorkItem item)
+        // parts：写完各列后由 U8 按自由项取物料（MoOrderU8.Parts）。
+        public static void Apply(DataSet ds, MoCompRun run, WorkItem item, Action parts)
         {
             DataTable t = ds.Tables[Allocs];
             int temp = 0;
@@ -84,7 +85,7 @@ namespace U8Co
                 if (op.IsAdd)
                 {
                     temp--;
-                    MoCompRow.Add(t, op, temp, item);
+                    op.Data = MoCompRow.Add(t, op, temp, item);
                     continue;
                 }
                 DataRow row = Find(t, op.Before.AllocateId);
@@ -96,8 +97,10 @@ namespace U8Co
                 else
                 {
                     MoCompRow.Update(row, op);
+                    op.Data = row;
                 }
             }
+            parts();
             Expect(ds, run, subs);
             CoRows.Note(item, "MoComp 改动后 " + Counts(ds));
         }
@@ -115,12 +118,19 @@ namespace U8Co
             throw new BridgeException(409, "u8_rejected", "U8 装载的生产订单里没有子件 " + Num(allocateId) + "，未保存");
         }
 
-        // 行字段修改后、保存前：行和子件一行不多一行不少，否则不保存。
-        internal static void ExpectKept(DataSet ds)
+        // 行字段修改后、保存前：增删的行数等于计划，子件只随删掉的行删，否则不保存。
+        internal static void ExpectLines(DataSet ds, MoPlan plan)
         {
             int[] lines = States(ds.Tables[Lines]);
             int[] allocs = States(ds.Tables[Allocs]);
-            if (lines[2] + lines[3] + allocs[2] + allocs[3] > 0)
+            int gone = 0;
+            int comps = 0;
+            foreach (MoTarget t in plan.Lines)
+            {
+                gone += t.Deleted ? 1 : 0;
+                comps += t.Deleted ? plan.Allocs[t.Row.MoDId].Count : 0;
+            }
+            if (lines[2] != plan.Added.Count || lines[3] != gone || allocs[2] > 0 || allocs[3] > comps)
             {
                 throw new BridgeException(500, "internal", "生产订单数据集的改动与计划不符，未保存（" + Counts(ds) + "）");
             }
@@ -146,16 +156,15 @@ namespace U8Co
             return n;
         }
 
-        // 行状态必须与计划一致：表头、行不变，子件 改 / 增 / 删 = 计划数，替代料只有随子件删掉的行。
+        // 行状态必须与计划一致：表头不增删、行不变，子件 改 / 增 / 删 = 计划数，替代料只有随子件删掉的行。
         internal static void Expect(DataSet ds, MoCompRun run, int subs)
         {
             int[] a = States(ds.Tables[Allocs]);
             bool ok = a[1] == run.CountOf(MoCompEdit.Update) && a[2] == run.CountOf(MoCompEdit.Add)
                 && a[3] == run.CountOf(MoCompEdit.Delete);
-            for (int i = 0; i < 2 && ok; i++)
-            {
-                ok = !ds.Tables.Contains(Tables[i]) || ds.Tables[Tables[i]].GetChanges() == null;
-            }
+            // 表头行：业务对象改子件时会把它标为已修改（保存前 Pack 也改它），只要求没有增删。
+            int[] order = ds.Tables.Contains(Order) ? States(ds.Tables[Order]) : new int[4];
+            ok = ok && order[2] == 0 && order[3] == 0 && (!ds.Tables.Contains(Lines) || ds.Tables[Lines].GetChanges() == null);
             if (!ok || !SubsOk(ds, subs))
             {
                 throw new BridgeException(500, "internal", "子件数据集的改动与计划不符，未保存（" + Counts(ds) + "）");
@@ -184,7 +193,7 @@ namespace U8Co
         public static void Update(DataRow row, MoCompOp op)
         {
             MoCompEdit e = op.Edit;
-            if (e.HasQty)
+            if (e.HasQty || op.QtySet)
             {
                 Set(row, "Qty", op.Qty);
             }
@@ -209,6 +218,7 @@ namespace U8Co
                 Set(row, "WIPType", op.Wip);
             }
             Texts(row, e);
+            MoCompExtra.Write(row, op);
         }
 
         static void Texts(DataRow row, MoCompEdit e)
@@ -232,7 +242,7 @@ namespace U8Co
         }
 
         // 新增行：先填缺省（U8 账套里子件行的常见值），再填请求的值；仍为空的非空列按类型补 0 / false / 空串并记 note。
-        public static void Add(DataTable t, MoCompOp op, int temp, WorkItem item)
+        public static DataRow Add(DataTable t, MoCompOp op, int temp, WorkItem item)
         {
             DataRow row = t.NewRow();
             Defaults(row);
@@ -253,12 +263,14 @@ namespace U8Co
             Set(row, "Remark", op.Remark);
             Set(row, "StartDemDate", Date(op.StartDem));
             Set(row, "EndDemDate", Date(op.EndDem));
+            MoCompExtra.Write(row, op);
             string filled = FillRequired(row);
             if (filled.Length > 0)
             {
                 CoRows.Note(item, "MoComp 新增子件补缺省列：" + filled);
             }
             t.Rows.Add(row);
+            return row;
         }
 
         // 账套数据里全部子件行一致的值（OpSeq 0000、变动用量、领用、普通件、无需求跟踪、累计量 0、各标志 0）。表里没有的列跳过。

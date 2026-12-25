@@ -4,28 +4,30 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 有来源的采购入库单（采购订单、采购到货单）修改时新增参照来源的行（op=add）。
-    // source_line_id 是采购订单行（PO_Podetails.ID）或到货单行（PU_ArrivalVouchs.Autoid），来源单据的核对见 StockEditSrcPurHead；
-    // iquantity 必填大于 0，可带单价/税率覆盖（PuPriceOverride）、批号、货位、备注与自定义项 22–37。
+    // 有来源的采购入库单（采购订单、采购到货单、采购退货单的红字）修改时新增参照来源的行（规则表和公共步骤见 StockEditSrcAdd）。
+    // source_line_id 是采购订单行（PO_Podetails.ID）或到货单、退货单行（PU_ArrivalVouchs.Autoid），来源单据的核对见 StockEditSrcPurHead；
+    // iquantity 必填大于 0，可带单价/税率覆盖（PuPriceOverride）、批号、生产与失效日期、保质期、货位、备注与自定义项 22–37。
+    // 保质期存货：订单来源必须给生产、失效日期（保质期缺省取档案）；到货单、退货单来源见 StampArrShelf。
     // 新增行的汇率与缺省税率取目标采购入库单表头。
     internal static partial class StockEditSrc
     {
-        const string PurAddPoLineSql = "select d.ID, d.cInvCode, convert(varchar(40), isnull(d.iQuantity,0)) as iQuantity,"
+        static readonly string PurAddPoLineSql = "select d.ID, d.cInvCode, convert(varchar(40), isnull(d.iQuantity,0)) as iQuantity,"
             + " convert(varchar(40), isnull(d.iReceivedQTY,0)) as iReceivedQTY,"
             + " convert(varchar(40), d.iUnitPrice) as iUnitPrice, convert(varchar(40), d.iTaxPrice) as iTaxPrice,"
             + " convert(varchar(40), d.iPerTaxRate) as iPerTaxRate, convert(varchar(5), isnull(d.bTaxCost,0)) as bTaxCost,"
-            + " d.cbCloser, convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck,"
+            + " d.cbCloser, " + StockUnits.SourceUnitCols("d") + ","
+            + " convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck,"
             + " convert(varchar(5), isnull(i.bInvBatch,0)) as InvBatch,"
             + " convert(varchar(5), isnull(i.bInvQuality,0)) as InvQuality,"
             + " d.cFree1 as cfree1, d.cFree2 as cfree2, d.cFree3 as cfree3, d.cFree4 as cfree4, d.cFree5 as cfree5,"
             + " d.cFree6 as cfree6, d.cFree7 as cfree7, d.cFree8 as cfree8, d.cFree9 as cfree9, d.cFree10 as cfree10"
             + " from PO_Podetails d left join Inventory i on i.cInvCode=d.cInvCode where d.ID=? and d.POID=?";
-        const string PurAddArrLineSql = "select convert(varchar(20), s.Autoid) as LineId, s.cInvCode,"
-            + " convert(varchar(40), isnull(s.iQuantity,0) - isnull(s.fRefuseQuantity,0) - isnull(s.fValidInQuan,0) - isnull(s.fInValidInQuan,0)) as SrcLeft,"
+        static readonly string PurAddArrLineSql = "select convert(varchar(20), s.Autoid) as LineId, s.cInvCode,"
             + " s.cbcloser as LineCloser, s.cBatch as SrcBatch,"
             + " convert(varchar(5), isnull(s.bGsp,0)) as bGsp, convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck,"
             + " convert(varchar(5), isnull(i.bInvBatch,0)) as InvBatch,"
             + " convert(varchar(5), isnull(i.bInvQuality,0)) as InvQuality,"
+            + " " + StockUnits.SourceUnitCols("s") + ","
             + " convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost, convert(varchar(40), s.iOriTaxCost) as iTaxPrice,"
             + " convert(varchar(40), s.iOriCost) as iUnitPrice, convert(varchar(40), s.iTaxRate) as iPerTaxRate,"
             + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID,"
@@ -47,75 +49,27 @@ namespace U8Co
             "dmadedate", "dvdate", "imassdate", "cmassunit", "cexpirationdate", "dexpirationdate", "iexpiratdatecalcu"
         };
 
-        sealed class SrcAddPlan
+        static readonly string[] PurAddShelf = new string[] { "dmadedate", "dvdate", "imassdate", "cmassunit" };
+
+        // 新增行另收的保质期字段。
+        // 新增行可带的批次日期键：采购入库按入库方向收，材料出库只用来指明结存里的哪一组。
+        static bool AddShelfKey(VoucherKind kind, string low)
         {
-            public string LinkCol;
-            public int SourceLineId;
-            public int PoLineId;
-            public decimal Qty;
+            return (kind.Name == "purchase_in" && Array.IndexOf(PurAddShelf, low) >= 0)
+                || (kind.Name == "material_out" && StockLotDates.StatedKey(low));
         }
 
-        static bool CanAddPurLine(EditReq req)
+        // 请求给的批次日期写进行，没给的保质期、单位取存货档案。
+        static void StampPurShelf(LineRun run, object row, Dictionary<string, object> line)
         {
-            return req.Kind != null && req.Kind.Name == "purchase_in"
-                && (req.Source == "采购订单" || req.Source == "采购到货单");
+            CopyCols(run.Dom, row, line, PurAddShelf, run.Schema);
+            StockDom.PurShelfDefaults(run.Conn, run.Dom, row, run.Schema);
         }
 
-        static void AddPurLine(LineRun run, List<object> rows, Dictionary<string, object> line, HashSet<int> seenAdd)
+        static void AddFromPo(LineRun run, List<object> rows, Dictionary<string, object> line, decimal qty)
         {
-            if (!CanAddPurLine(run.Req))
-            {
-                throw BridgeException.BadField("lines.op", "该单据类型修改不能新增行");
-            }
-            if (rows.Count == 0)
-            {
-                throw new BridgeException(400, "bad_request", "没有可复制的明细行");
-            }
-            CheckPurAddKeys(line);
+            int poLineId = SourceLineOf(line);
             StockPurIn.CheckPrices(line);
-            int srcLineId = CoRows.AsId(Raw(line, "source_line_id"));
-            if (srcLineId <= 0)
-            {
-                throw BridgeException.BadField("lines.source_line_id", "新增行必须指定 source_line_id");
-            }
-            if (!seenAdd.Add(srcLineId))
-            {
-                throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
-            }
-            decimal qty;
-            if (!StockUnits.Dec(Values.Text(Raw(line, "iquantity")).Trim(), out qty) || qty <= 0m)
-            {
-                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
-            }
-            StockUnits.RequireSix(qty, "lines.iquantity", "iquantity");
-            string wh = DomRows.Get(run.HeadRow, "cWhCode").Trim();
-            bool pos = wh.Length > 0 && StockPurInPos.WhPos(run.Conn, wh);
-            StockPurInPos.CheckLine(run.Conn, wh, pos, line, true);
-            if (run.Req.Source == "采购订单")
-            {
-                AddFromPo(run, rows, line, srcLineId, qty);
-                return;
-            }
-            AddFromArr(run, rows, line, srcLineId, qty);
-        }
-
-        static void CheckPurAddKeys(Dictionary<string, object> line)
-        {
-            foreach (KeyValuePair<string, object> kv in line)
-            {
-                string low = kv.Key == null ? "" : kv.Key.Trim().ToLowerInvariant();
-                if (low == "op" || low == "source_line_id" || low == "cbatch" || low == "cposition"
-                    || SrcField(Kinds.Find("purchase_in"), false, low))
-                {
-                    continue;
-                }
-                throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key)
-                    .WithHint(FieldPath.WritableHint);
-            }
-        }
-
-        static void AddFromPo(LineRun run, List<object> rows, Dictionary<string, object> line, int poLineId, decimal qty)
-        {
             Dictionary<string, object> po = MatchPoHead(run, rows, poLineId);
             int poid = CoRows.AsId(CoRows.Col(po, "POID"));
             Dictionary<string, object> src = Rows.One(run.Conn, PurAddPoLineSql, new object[] { poLineId, poid });
@@ -131,8 +85,9 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "该存货需来料检验，不能直接入库");
             }
-            CheckAddBatch(src, CoRows.Col(line, "cbatch"), true);
-            object row = ClonePurRow(run, rows[0]);
+            StockInvSwap.CheckLot(ErrorInv(run, "purchase_order", poid, src), CoRows.Col(src, "InvBatch") == "1",
+                CoRows.Col(src, "InvQuality") == "1", line, true);
+            object row = CloneAddRow(run, rows[0]);
             try
             {
                 StampPoAdd(run, MakeArg(row, po, src, line, poLineId, qty));
@@ -141,23 +96,7 @@ namespace U8Co
             {
                 ComUtil.ReleaseOne(row);
             }
-            SrcAddPlan plan = new SrcAddPlan();
-            plan.LinkCol = "iPOsID";
-            plan.SourceLineId = poLineId;
-            plan.Qty = qty;
-            run.Adds.Add(plan);
-        }
-
-        static void CheckAddBatch(Dictionary<string, object> src, string effectiveBatch, bool refuseQuality)
-        {
-            string inv = CoRows.Col(src, "cInvCode");
-            bool batch = CoRows.Col(src, "InvBatch") == "1";
-            bool quality = CoRows.Col(src, "InvQuality") == "1";
-            if (refuseQuality && quality)
-            {
-                throw new BridgeException(409, "state_mismatch", "存货 " + inv + " 启用保质期管理，订单来源采购入库修改新增行暂不支持");
-            }
-            StockInvSwap.CheckBatch(inv, batch, quality, effectiveBatch);
+            run.Adds.Add(new SrcNewLine(qty).To("iPOsID", poLineId));
         }
 
         static void StampPoAdd(LineRun run, PurAddArg arg)
@@ -172,48 +111,72 @@ namespace U8Co
             StockDom.SetCell(dom, arg.Row, "cPOID", CoRows.Col(arg.Head, "cPOID"), schema);
             CopyCols(dom, arg.Row, arg.Src, PurAddFreeCols, schema);
             StampPurAmounts(run, arg);
-            StampPurExtras(run, arg.Row, arg.Line, "");
-            FinishPurAdd(run, arg.Row);
+            StampExtras(run, arg.Row, arg.Line, "");
+            StampPurShelf(run, arg.Row, arg.Line);
+            FinishAdd(run, arg.Row, arg.Src);
         }
 
-        static void AddFromArr(LineRun run, List<object> rows, Dictionary<string, object> line, int arrLineId, decimal qty)
+        static void AddFromArr(LineRun run, List<object> rows, Dictionary<string, object> line, decimal qty)
         {
+            AddArrLine(run, rows, line, qty);
+        }
+
+        // 参照采购退货单的红字：请求数量为正，写成负数；退货行的数量和剩余都是负数。
+        static void AddFromRet(LineRun run, List<object> rows, Dictionary<string, object> line, decimal qty)
+        {
+            AddArrLine(run, rows, line, -qty);
+        }
+
+        // 到货单行、退货单行同表（PU_ArrivalVouchs）；qty 带符号，负数是参照退货单。
+        static void AddArrLine(LineRun run, List<object> rows, Dictionary<string, object> line, decimal qty)
+        {
+            int arrLineId = SourceLineOf(line);
+            StockPurIn.CheckPrices(line);
             Dictionary<string, object> arr = MatchArrHead(run, rows, arrLineId);
             int arrId = CoRows.AsId(CoRows.Col(arr, "ArrId"));
             Dictionary<string, object> src = Rows.One(run.Conn, PurAddArrLineSql, new object[] { arrLineId, arrId });
-            if (src == null)
-            {
-                throw BridgeException.BadField("lines.source_line_id", "来源到货单行不存在");
-            }
-            if (CoRows.Col(src, "LineCloser").Length > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "到货单行已关闭");
-            }
-            if (CoRows.Col(src, "bGsp") == "1" || CoRows.Col(src, "PropCheck") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "到货单的存货需要来料检验，请先报检、检验后参照检验单入库");
-            }
+            RequireArrLine(src, qty < 0m);
             string lot = CoRows.Col(line, "cbatch");
-            CheckAddBatch(src, lot.Length > 0 ? lot : CoRows.Col(src, "SrcBatch"), false);
-            if (qty > Dec(CoRows.Col(src, "SrcLeft")))
-            {
-                throw new BridgeException(409, "state_mismatch", "超过可生单数量");
-            }
-            object row = ClonePurRow(run, rows[0]);
+            string named = ErrorInv(run, qty < 0m ? "purchase_return" : "arrival", arrId, src);
+            StockInvSwap.CheckBatch(named, CoRows.Col(src, "InvBatch") == "1",
+                CoRows.Col(src, "InvQuality") == "1", lot.Length > 0 ? lot : CoRows.Col(src, "SrcBatch"));
+            object row = CloneAddRow(run, rows[0]);
             try
             {
-                StampArrAdd(run, MakeArg(row, arr, src, line, arrLineId, qty));
+                PurAddArg arg = MakeArg(row, arr, src, line, arrLineId, qty);
+                arg.Hidden = named.Length == 0;
+                StampArrAdd(run, arg);
             }
             finally
             {
                 ComUtil.ReleaseOne(row);
             }
-            SrcAddPlan plan = new SrcAddPlan();
-            plan.LinkCol = "iArrsId";
-            plan.SourceLineId = arrLineId;
-            plan.PoLineId = CoRows.AsId(CoRows.Col(src, "PoLine"));
-            plan.Qty = qty;
-            run.Adds.Add(plan);
+            run.Adds.Add(new SrcNewLine(qty).To("iArrsId", arrLineId).To("iPOsID", CoRows.AsId(CoRows.Col(src, "PoLine"))));
+        }
+
+        // 报错里用的来源行存货编码。操作员读不了来源单据时为空串（StockInvSwap.NameOf）：正式写入不因此拒绝，报错不带来源的内容。
+        static string ErrorInv(LineRun run, string kindName, int id, Dictionary<string, object> src)
+        {
+            bool seen = PermRead.CanRead(run.Conn, PermCheck.Of(run.Ctx), Kinds.Find(kindName), id);
+            return seen ? CoRows.Col(src, "cInvCode") : "";
+        }
+
+        // 退货单行退的是已到货的货，不按来料检验拒绝（同生单）。剩余数量按本单全部改动合计，在事务里核对（SrcGuard.CheckCaps）。
+        internal static void RequireArrLine(Dictionary<string, object> src, bool red)
+        {
+            string name = red ? "采购退货单" : "到货单";
+            if (src == null)
+            {
+                throw BridgeException.BadField("lines.source_line_id", "来源" + name + "行不存在");
+            }
+            if (CoRows.Col(src, "LineCloser").Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", name + "行已关闭");
+            }
+            if (!red && (CoRows.Col(src, "bGsp") == "1" || CoRows.Col(src, "PropCheck") == "1"))
+            {
+                throw new BridgeException(409, "state_mismatch", "到货单的存货需要来料检验，请先报检、检验后参照检验单入库");
+            }
         }
 
         static void StampArrAdd(LineRun run, PurAddArg arg)
@@ -229,11 +192,32 @@ namespace U8Co
             SetNonEmpty(dom, arg.Row, "dBarvDate", CoRows.Col(arg.Head, "ArrDate"), schema);
             SetNonEmpty(dom, arg.Row, "iPOsID", CoRows.Col(arg.Src, "PoLine"), schema);
             SetNonEmpty(dom, arg.Row, "cPOID", CoRows.Col(arg.Src, "cPOID"), schema);
-            CopyCols(dom, arg.Row, arg.Src, PurAddArrCopy, schema);
             CopyCols(dom, arg.Row, arg.Src, PurAddFreeCols, schema);
             StampPurAmounts(run, arg);
-            StampPurExtras(run, arg.Row, arg.Line, CoRows.Col(arg.Src, "SrcBatch"));
-            FinishPurAdd(run, arg.Row);
+            StampExtras(run, arg.Row, arg.Line, CoRows.Col(arg.Src, "SrcBatch"));
+            StampArrShelf(run, arg);
+            FinishAdd(run, arg.Row, arg.Src);
+        }
+
+        // 保质期各列：到货单来源沿用来源行，请求给了用请求的。退货单来源是出库方向，按结存带日期（StockLotDates）：
+        // 请求给的日期用来在结存里挑，没给时来源行的日期只作优先。
+        static void StampArrShelf(LineRun run, PurAddArg arg)
+        {
+            if (arg.Qty > 0m)
+            {
+                CopyCols(run.Dom, arg.Row, arg.Src, PurAddArrCopy, run.Schema);
+                StampPurShelf(run, arg.Row, arg.Line);
+                return;
+            }
+            bool stated = CoRows.Col(arg.Line, "dmadedate").Length > 0 || CoRows.Col(arg.Line, "dvdate").Length > 0;
+            string[] kept = Array.FindAll(PurAddArrCopy, delegate(string name)
+            {
+                return !StockLotDates.LotDate(name) || (!stated && StockLotDates.SameLot(CoRows.Col(arg.Src, "SrcBatch"), CoRows.Col(arg.Line, "cbatch")));
+            });
+            CopyCols(run.Dom, arg.Row, arg.Src, kept, run.Schema);
+            CopyCols(run.Dom, arg.Row, arg.Line, PurAddShelf, run.Schema);
+            StockLotDates.AddedRed(run.Conn, run.Dom, arg.Row, DomRows.Get(run.HeadRow, "cWhCode").Trim(),
+                stated ? LotFill.Stated : LotFill.Carried, arg.Hidden);
         }
 
         static void CopyCols(object dom, object row, Dictionary<string, object> src, string[] cols, List<string> schema)
@@ -288,118 +272,8 @@ namespace U8Co
             public Dictionary<string, object> Line;
             public int LineId;
             public decimal Qty;
-        }
-
-        static void StampPurExtras(LineRun run, object row, Dictionary<string, object> line, string fallbackBatch)
-        {
-            string batch = CoRows.Col(line, "cbatch");
-            SetNonEmpty(run.Dom, row, "cBatch", batch.Length > 0 ? batch : fallbackBatch, run.Schema);
-            SetNonEmpty(run.Dom, row, "cPosition", CoRows.Col(line, "cposition"), run.Schema);
-            SetNonEmpty(run.Dom, row, "cbMemo", CoRows.Col(line, "cbmemo"), run.Schema);
-            StockProject.Put(run.Dom, row, run.Project.Resolve(line, row, run.At), run.Schema);
-            for (int n = 22; n <= 37; n++)
-            {
-                string key = "cdefine" + n.ToString(CultureInfo.InvariantCulture);
-                if (Sent(line, key))
-                {
-                    StockDom.SetCell(run.Dom, row, Canonical(run.Schema, key) ?? key, CellOf(key, Raw(line, key), "lines"), run.Schema);
-                }
-            }
-        }
-
-        static void FinishPurAdd(LineRun run, object row)
-        {
-            StockUnits.UnitJob job = new StockUnits.UnitJob();
-            job.QtyName = "iQuantity";
-            job.NumName = "iNum";
-            job.Force = true;
-            job.Schema = run.Schema;
-            StockUnits.ApplyDom(run.Conn, run.Dom, row, job);
-            run.Req.PosEdit.Add(run.Dom, row, run.Schema, run.Bins, run.BinsAt);
-        }
-
-        static object ClonePurRow(LineRun run, object seed)
-        {
-            object parent = null;
-            object copy = null;
-            try
-            {
-                parent = ComUtil.Get(seed, "parentNode");
-                if (parent == null || parent is DBNull)
-                {
-                    throw new BridgeException(500, "internal", "模板没有行");
-                }
-                copy = ComUtil.Call(seed, "cloneNode", new object[] { true });
-                if (copy == null || copy is DBNull)
-                {
-                    throw new BridgeException(500, "internal", "模板没有行");
-                }
-                ComUtil.Call(parent, "appendChild", new object[] { copy });
-            }
-            finally
-            {
-                ComUtil.Final(copy);
-                ComUtil.ReleaseOne(parent);
-            }
-            List<object> all = DomRows.RowsOf(run.Dom);
-            if (all.Count == 0)
-            {
-                throw new BridgeException(500, "internal", "模板没有行");
-            }
-            object added = all[all.Count - 1];
-            all[all.Count - 1] = null;
-            Release(all);
-            StripAddedRow(added);
-            run.NextRow = run.NextRow + 1;
-            StockDom.SetCell(run.Dom, added, "id", run.Req.Id.ToString(CultureInfo.InvariantCulture), run.Schema);
-            StockDom.SetCell(run.Dom, added, "autoid", "", run.Schema);
-            StockDom.SetCell(run.Dom, added, "bcosting", "1", run.Schema);
-            StockDom.SetCell(run.Dom, added, "irowno", run.NextRow.ToString(CultureInfo.InvariantCulture), run.Schema);
-            StockDom.SetCell(run.Dom, added, "editprop", "A", run.Schema);
-            return added;
-        }
-
-        static void StripAddedRow(object row)
-        {
-            object attrs = null;
-            try
-            {
-                attrs = ComUtil.Get(row, "attributes");
-                if (attrs == null)
-                {
-                    return;
-                }
-                int n = Convert.ToInt32(ComUtil.Get(attrs, "length"));
-                List<string> drop = new List<string>();
-                for (int i = 0; i < n; i++)
-                {
-                    object attr = ComUtil.Call(attrs, "item", new object[] { i });
-                    try
-                    {
-                        drop.Add(Values.Text(ComUtil.Get(attr, "nodeName")));
-                    }
-                    finally
-                    {
-                        ComUtil.ReleaseOne(attr);
-                    }
-                }
-                for (int i = 0; i < drop.Count; i++)
-                {
-                    ComUtil.Call(row, "removeAttribute", new object[] { drop[i] });
-                }
-            }
-            finally
-            {
-                ComUtil.ReleaseOne(attrs);
-            }
-        }
-
-        static void SetNonEmpty(object dom, object row, string name, string value, List<string> schema)
-        {
-            if (value != null && value.Length > 0)
-            {
-                StockDom.SetCell(dom, row, name, value, schema);
-            }
+            // 来源单据操作员读不了：报错不带来源行的存货、批号。
+            public bool Hidden;
         }
     }
 }

@@ -20,13 +20,13 @@ namespace U8Co
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["create"] = k.Creatable ? StockPosReq.Meta(k.Name, Create(k), false) : null;
-            d["update"] = k.Updatable ? StockPosReq.Meta(k.Name, Update(k), true) : null;
+            d["update"] = k.Updatable ? StockPosReq.Meta(k.Name, StockSnReq.Meta(k, Update(k)), true) : null;
             Dictionary<string, object> gen = new Dictionary<string, object>();
             if (k.Sources != null)
             {
                 for (int i = 0; i < k.Sources.Length; i++)
                 {
-                    gen[k.Sources[i]] = StockPosReq.Meta(k.Name, MetaGenerate.Of(k.Name, k.Sources[i]), false);
+                    gen[k.Sources[i]] = Generate(k, k.Sources[i]);
                 }
             }
             d["generate"] = gen;
@@ -49,8 +49,13 @@ namespace U8Co
             Dictionary<string, object> spec = Spec(rule[0], rule[1], 1, max, new string[0]);
             spec["required"] = Required(CreateHead(k), CreateLine(k));
             StockCo.RedMeta(k, spec);  // 无来源采购入库表头另收布尔 red（红字退库）
-            StockSnReq.Meta(k, spec);  // 六类库存单据明细行另收 serials（序列号数组）
-            return spec;
+            return StockSnReq.Meta(k, spec);  // 库存单据明细行另收 serials（序列号数组）
+        }
+
+        // 一个来源类型的生单字段：另加 serials、positions。
+        internal static Dictionary<string, object> Generate(VoucherKind k, string source)
+        {
+            return StockPosReq.Meta(k.Name, StockSnReq.Meta(k, MetaGenerate.Of(k.Name, source)), false);
         }
 
         static Dictionary<string, object> Update(VoucherKind k)
@@ -121,11 +126,11 @@ namespace U8Co
             return spec;
         }
 
-        // 生产订单修改：表头只收 remark；行按 line_id 定位（op 只能 update），最多 50 行（MoUpdateReq）。
+        // 生产订单修改：表头收 remark 和自定义项；行是改行与新增行字段的并集，最多 50 行（MoUpdateReq）。
         static Dictionary<string, object> MoUpdateMeta()
         {
             Dictionary<string, object> spec = Spec(MetaFields.InList(MoUpdateReq.HeadNames()),
-                MetaFields.InList(MoUpdateReq.LineNames()), 0, MoCreateReq.LinesMax, UpdateControl);
+                MetaFields.InList(MoUpdateReq.MetaLineNames()), 0, MoCreateReq.LinesMax, UpdateControl);
             spec["required"] = Required(new string[0], new string[0]);
             return spec;
         }
@@ -181,6 +186,12 @@ namespace U8Co
                 return Pair(
                     delegate(string low) { return PuAppFields.Allowed(low, true); },
                     delegate(string low) { return PuAppFields.Allowed(low, false); });
+            }
+            if (PuPriceReq.Is(k))
+            {
+                return Pair(
+                    delegate(string low) { return PuPriceReq.Allowed(low, true); },
+                    delegate(string low) { return PuPriceReq.Allowed(low, false); });
             }
             // 无来源新增（发货单、先开票销售发票、到货单、材料出库单）：SrcLessReq 的名单。
             return SrcLessReq.MetaRule(k);

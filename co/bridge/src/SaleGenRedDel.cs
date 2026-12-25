@@ -4,14 +4,14 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 红字销售发票的复核、弃复、删除与形态判定。只放行参照退货单生成的红字发票：表头 iDisp=1、没有发货单反指本发票
-    // （DispatchList.SBVID，先开票），且每一行都指向退货单（bReturnFlag=1、cVouchType 05）的行。其余红字发票
-    // （先开票、蓝字发货单上的 0 数量红票）400「仅支持蓝字销售发票和参照退货单生成的红字销售发票」；
-    // 参照退货单的未复核红字发票支持修改（SaleEditMoreGate），红冲蓝字发票的修改仍拒绝（400）。
+    // 红字销售发票的复核、弃复、删除与形态判定（RedShape），三类：参照退货单生成（表头 iDisp=1、没有发货单反指本发票、
+    // 每一行都指向退货单行）；红冲蓝字；先开票红字（iDisp=0，U8 按发票生成退货单）。其余（iDisp=1 又没有退货单来源，
+    // 例如蓝字发货单上的 0 数量红票）400。三类未复核时都支持修改（SaleEditMoreGate）。
     // 删除：VT 1 / 3 读入、每行 editprop=D、CoTrans 里带 UPDLOCK 记退货行 iSettleQuantity 与订单行 iKPQuantity 基准，
     // CO Delete 之后同一事务核对二者按发票数量退回（退货行 +qty 回到 0 方向，订单行 +qty），不符 409 回滚。
     // 红冲蓝字发票生成的红字发票（每一行 iSBVID 都指向蓝字发票行，SaleGenBlueRed）同样放行复核、弃复、删除；
     // 其回写未实测，删除只核对单据已删除，不核对退货行 / 订单行累计；蓝字发票所挂发货行与订单行累计的前后值同生单记审计。
+    // 先开票红字的删除同先开票蓝字（SrcLessSaDel）：核对 U8 生成的退货单也已删除。
     // 分类见 RedShape：形如参照退货单生成的红字发票按退货单处理（核对回写），不走红冲蓝字的删除。
     internal static partial class SaleGen
     {
@@ -57,20 +57,24 @@ namespace U8Co
         // SaleInvoice.Verify 用：红字发票过闸后，复核 / 弃复的 VT 由蓝字的 0 / 2 换成红字的 1 / 3。
         internal static int RedVerifyVt(object conn, int id, int blueVt)
         {
-            RequireRedFromReturn(conn, id);
+            RedKindOf(conn, id);
             return blueVt + 1;
         }
 
         // SaleEdit.DeleteInvoice 用：审批流、复核、应收审核已在调用方挡过。
         internal static ApiResult DeleteRedInvoice(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> snap)
         {
-            bool fromBlue = RequireRedFromReturn(ctx.Conn, id);
+            int shape = RedKindOf(ctx.Conn, id);
             if (Rows.Scalar(ctx.Conn, RInvStaleSql, new object[] { id }) != null)
             {
                 throw new BridgeException(409, "state_mismatch",
                     "发票复核后又弃复，U8 未回退退货单的已复核开票数量，删除后累计开票数无法回退，请在 U8 客户端处理");
             }
             int vt = RedVt(CoRows.Col(snap, "vouch_type"));
+            if (shape == RedAdvance)
+            {
+                return SrcLessSaDel.Delete(ctx, kind, id, vt);
+            }
             object sys = null;
             object co = null;
             object[] doms = new object[2];
@@ -90,7 +94,7 @@ namespace U8Co
                 {
                     DomRows.Set(doms[1], rows[i], "editprop", "D");
                 }
-                RedDeleteTran(ctx, co, doms, id, fromBlue);
+                RedDeleteTran(ctx, co, doms, id, shape == RedFromBlue);
                 return SaleOrderCo.Gone(ctx, kind, id);
             }
             finally
@@ -99,8 +103,8 @@ namespace U8Co
             }
         }
 
-        // 返回 true 表示红冲蓝字发票生成的红字发票（每行 iSBVID 指向蓝字发票行）。
-        internal static bool RequireRedFromReturn(object conn, int id)
+        // 返回 RedFromReturn / RedFromBlue / RedAdvance；其余形态 400。
+        internal static int RedKindOf(object conn, int id)
         {
             Dictionary<string, object> shape = Rows.One(conn, RInvShapeSql, new object[] { id });
             if (shape == null)
@@ -111,20 +115,23 @@ namespace U8Co
                 PuInv.Num(CoRows.Col(shape, "blue")), PuInv.Num(CoRows.Col(shape, "disp")), PuInv.Num(CoRows.Col(shape, "back")));
             if (kind < 0)
             {
-                throw new BridgeException(400, "bad_request", "仅支持蓝字销售发票和参照退货单生成的红字销售发票");
+                throw new BridgeException(400, "bad_request", RedShapeMsg);
             }
-            return kind == RedFromBlue;
+            return kind;
         }
 
         internal const int RedFromReturn = 0;
         internal const int RedFromBlue = 1;
+        internal const int RedAdvance = 2;
+        const string RedShapeMsg = "红字销售发票只支持参照退货单、红冲蓝字发票和先开票的";
 
         // 红字发票分类（不连库，自检可调）：n 行数、r 指向退货单行的行数、blue 的 iSBVID 指向蓝字行的行数、disp 表头 iDisp、
-        // back 反指本发票的发货单数。参照退货单生成的（iDisp=1、无反指、每行都指向退货单行）优先按退货单处理（核对回写）；
-        // 否则每行都指向蓝字行的按红冲蓝字（实测：U8 保存红冲时行上可能挂着它自己生成的退货单行，r 也等于 n）；其余 −1。
+        // back 反指本发票的发货单数。只有部分行指向蓝字行的先判 −1；参照退货单生成的（iDisp=1、无反指、每行都指向退货单行）优先按退货单处理（核对回写）；
+        // 否则每行都指向蓝字行的按红冲蓝字（实测：U8 保存红冲时行上可能挂着它自己生成的退货单行，r 也等于 n）；
+        // iDisp=0、没有一行指向蓝字行，且还没有生成退货单（行上没有退货单行）或每行都挂着它生成的退货单行的按先开票；其余 −1。
         internal static int RedShape(decimal n, decimal r, decimal blue, decimal disp, decimal back)
         {
-            if (n <= 0m)
+            if (n <= 0m || (blue > 0m && blue < n))
             {
                 return -1;
             }
@@ -132,10 +139,20 @@ namespace U8Co
             {
                 return RedFromReturn;
             }
-            return blue == n ? RedFromBlue : -1;
+            if (blue == n)
+            {
+                return RedFromBlue;
+            }
+            return AdvanceShape(n, r, disp, back) ? RedAdvance : -1;
         }
 
-        // 26 → VT 1，27 → VT 3（未经实测，类型库序号推断）。
+        // 先开票：还没有生成退货单，或每行都挂着它生成的退货单行。
+        static bool AdvanceShape(decimal n, decimal r, decimal disp, decimal back)
+        {
+            return disp == 0m && r == (back > 0m ? n : 0m);
+        }
+
+        // 26 → VT 1，27 → VT 3（实测）。
         internal static int RedVt(string text)
         {
             decimal n;
@@ -163,8 +180,8 @@ namespace U8Co
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 RedMoves moves = fromBlue ? new RedMoves() : RedDeleteBase(ctx.Conn, id);
                 Dictionary<int, decimal[]> outMoves = fromBlue ? null : SaleOutLink.CaptureDelete(ctx.Conn, id);
-                SaleExtraDrop drop = fromBlue ? null : SaleExtraDrop.CaptureIfPresent(ctx.Conn, "sale_invoice", id);
-                int blueId = fromBlue ? CoRows.AsId(Rows.Scalar(ctx.Conn, RedBlueIdSql, new object[] { id })) : 0;
+                SaleExtraDrop drop = SaleExtraDrop.CaptureIfPresent(ctx.Conn, "sale_invoice", id);
+                int blueId = fromBlue ? BlueIdOf(ctx.Conn, id) : 0;
                 string before = BlueSnapNote(ctx.Conn, blueId);
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
@@ -179,6 +196,7 @@ namespace U8Co
                 }
                 StockCall.AfterCheck(ctx, delegate(object conn)
                 {
+                    SrcLessSaDel.RequireGone(conn, id);
                     RequireRedMoved(conn, ctx.Item, moves);
                     SaleOutLink.VerifyDelete(conn, ctx.Item, id, outMoves);
                     NoteBlueDelete(conn, ctx.Item, blueId, before);
@@ -194,7 +212,7 @@ namespace U8Co
             }
         }
 
-        static void DropRedExtra(object conn, WorkItem item, SaleExtraDrop drop)
+        internal static void DropRedExtra(object conn, WorkItem item, SaleExtraDrop drop)
         {
             if (drop == null)
             {

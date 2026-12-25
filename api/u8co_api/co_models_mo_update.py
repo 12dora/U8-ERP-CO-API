@@ -9,18 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 from u8co_api.co_models_mo import CoMoCreatedLine, _date, _get, _only, _text, check_qty
 from u8co_api.co_models_mo_comps import check_line, check_mix, has_components
-from u8co_api.co_models_mo_subs import check_allocations
+from u8co_api.co_models_mo_create import check_line as check_new_line
+from u8co_api.co_models_mo_subs import BODY_DEFINES, HEAD_DEFINES, check_allocations, check_defines
 
 LINES_MAX = 50
 _ID_MAX = 2147483647
-_HEAD = {"remark": 255}
-# 行上可改的文本字段和最大长度；qty 另查。自定义项只收文本型（Define22–25 是 nvarchar(60)，Define28–33 是 nvarchar(120)）。
+_HEAD = {"remark": 255, **{f"define{n}": 0 for n in HEAD_DEFINES}}
+# 行上可改的文本字段和最大长度；qty 和自定义项另查。
 _LINE_TEXT = {
     "start_date": 10, "due_date": 10, "remark": 255, "mo_type": 20, "dept_code": 12, "wh_code": 10, "inv_code": 60
 }
-_DEFINES = {f"define{n}": 60 for n in (22, 23, 24, 25)} | {f"define{n}": 120 for n in range(28, 34)}
 _LINE_KEYS = {
-    "op": 0, "line_id": 0, "qty": 0, "allocations": 0, "components": 0, **_LINE_TEXT, **_DEFINES
+    "op": 0, "line_id": 0, "qty": 0, "allocations": 0, "components": 0, **_LINE_TEXT,
+    **{f"define{n}": 0 for n in BODY_DEFINES},
 }
 
 
@@ -31,6 +32,7 @@ def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> b
     head = head or {}
     _only(head, _HEAD)
     _text(head, "remark", 255, required=False)
+    check_defines(head, HEAD_DEFINES, clear=True)
     rows = lines or []
     if not rows and all(value is None for value in head.values()):
         raise ValueError("没有要修改的内容")
@@ -46,10 +48,15 @@ def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> b
 
 def _check_line(row: dict, seen: set[int]) -> None:
     op = _get(row, "op")
-    if op in ("add", "delete"):
-        raise ValueError("生产订单修改暂不能新增或删除行，请在 U8 客户端修改")
+    if op == "add":
+        _added(row)
+        return
+    if op == "delete":
+        _only(row, {"op": 0, "line_id": 0})
+        _line_id(_get(row, "line_id"), seen)
+        return
     if op != "update":
-        raise ValueError("op 只能是 update")
+        raise ValueError("op 只能是 add、update 或 delete")
     if _get(row, "components") is not None:
         _line_id(_get(row, "line_id"), seen)
         check_line(row)
@@ -58,8 +65,9 @@ def _check_line(row: dict, seen: set[int]) -> None:
     _line_id(_get(row, "line_id"), seen)
     if not any(value is not None for key, value in row.items() if key.lower() not in LINE_CONTROL_KEYS):
         raise ValueError("修改行至少再改一个字段")
-    for key, limit in {**_LINE_TEXT, **_DEFINES}.items():
+    for key, limit in _LINE_TEXT.items():
         _text(row, key, limit, required=False)
+    check_defines(row, BODY_DEFINES, clear=True)
     # 其余文本字段送空串表示清空；存货只用于核对。
     _not_empty(row, "inv_code")
     if _get(row, "qty") is not None:
@@ -67,6 +75,13 @@ def _check_line(row: dict, seen: set[int]) -> None:
     if _get(row, "allocations") is not None:
         check_allocations(_get(row, "allocations"))
     _dates(row)
+
+
+def _added(row: dict) -> None:
+    """新增行：字段同新增生产订单，不收 components（U8 按物料清单展开）。"""
+    if _get(row, "components") is not None:
+        raise ValueError("新增订单行不收 components，请保存后再修改子件")
+    check_new_line({key: value for key, value in row.items() if key.lower() != "op"})
 
 
 def _dates(row: dict) -> None:
@@ -101,7 +116,7 @@ class CoMoSubsChanged(BaseModel):
     sort_seq: int = Field(description="子件行号")
     inv_code: str = Field(description="子件存货编码")
     substitutes: list[dict[str, Any]] = Field(
-        description="替代料：sequence、inv_code、factor、replace_flag、eff_begin、eff_end，自定义项有值时 defines"
+        description="替代料：sequence、inv_code、factor、replace_flag、eff_begin、eff_end，有值的自由项 free1–free10，自定义项有值时 defines"
     )
 
 
@@ -115,7 +130,7 @@ class CoMoUpdateOut(BaseModel):
     )
     changed: int | None = Field(
         None,
-        description="生产订单修改：本次改动的行数（含只改了替代料的行；0 表示请求与现值相同，没有写入）。其它类型省略",
+        description="生产订单修改：本次改动的行数（含新增、删除的行和只改了替代料的行，改了表头自定义项时为全部行；0 表示请求与现值相同，没有写入）。其它类型省略",
     )
     allocations: list[CoMoSubsChanged] | None = Field(
         None, description="生产订单修改：替代料改了的子件及回读的替代料（形状同读取）。没改替代料或其它类型省略"

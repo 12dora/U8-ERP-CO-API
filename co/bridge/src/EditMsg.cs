@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -42,7 +43,20 @@ namespace U8Co
             }
         }
 
-        // 类型不符的 504：detail.reason=type_mismatch、detail.id。调用方必须原样抛出（不改写成别的 504）。
+        // 写入已提交、回读出错时要抛出的异常：回读本身给出的 504（如类型不符，带 detail）原样返回，其他改成 504 outcome_unknown，
+        // message 说明已保存的单据。
+        internal static BridgeException Lost(WorkContext ctx, Exception ex, string message)
+        {
+            BridgeException bridge = ex as BridgeException;
+            if (bridge != null && bridge.Code == "outcome_unknown")
+            {
+                return bridge;
+            }
+            CoRows.Note(ctx.Item, "Saved " + ex.Message);
+            return new BridgeException(504, "outcome_unknown", message);
+        }
+
+        // 类型不符的 504：detail.reason=type_mismatch、detail.id。调用方经 Lost 原样抛出。
         internal static BridgeException Mismatch(BridgeException wrong, int id)
         {
             Dictionary<string, object> detail = new Dictionary<string, object>();

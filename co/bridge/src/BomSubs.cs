@@ -11,6 +11,10 @@ namespace U8Co
     {
         public int Seq = 1;
         public string InvCode = "";
+        // 自由项（BomFree）。
+        public string[] Free = BomFree.None();
+        // 物料 bas_part.PartId；BomSubs.Resolve 填，经业务对象保存时按它对上已有的替代料。
+        public int PartId;
         public decimal Factor = 1m;
         public int Replace;
         public string EffBeg = "";
@@ -20,13 +24,14 @@ namespace U8Co
 
         public bool SameAs(BomSub want)
         {
-            return Seq == want.Seq && string.Equals(InvCode.Trim(), want.InvCode.Trim(), StringComparison.OrdinalIgnoreCase)
-                && Factor == want.Factor && Replace == want.Replace && EffBeg == want.EffBeg && EffEnd == want.EffEnd;
+            return Seq == want.Seq && BomFree.Same(InvCode, Free, want.InvCode, want.Free)
+                && Factor == want.Factor && Replace == want.Replace && (want.EffBeg.Length == 0 || EffBeg == want.EffBeg)
+                && EffEnd == want.EffEnd;
         }
     }
 
-    // 子件行上的替代料和定位符（bom_opcomponentloc）：读、补缺省、查存货、写后核对。送给 U8 在 BomCom。
-    // U8 BomBase._AddBomDetails：差异更新时替代料按物料（DInvCode）对上已有行、定位符按 DLoc 对上，没送的都删掉，
+    // 子件行上的替代料和定位符（bom_opcomponentloc）：读、补缺省、查存货、写后核对。送给 U8 在 BomCom、BomBe。
+    // 修改时替代料按物料对上已有行、定位符按内容对上，目标里没有的都删掉，
     // 所以修改时桥把库里现有的原样重送（保留）；调用方在行上给了 substitutes / locators 才换成给的（空数组为清空）。
     // 替代料的表体自定义项（Define22–37）桥不送：按物料对上的已有替代料保留原值，新加的为空。
     internal static class BomSubs
@@ -37,7 +42,7 @@ namespace U8Co
         static readonly string SubsSql = "select convert(varchar(20), s.OpComponentId) as line_id,"
             + " convert(varchar(10), s.Sequence) as seq, sp.InvCode as inv_code, convert(varchar(40), s.Factor) as factor,"
             + " convert(varchar(10), isnull(s.ReplaceFlag,0)) as replace_flag, convert(varchar(10), s.EffBegDate, 23) as eff_begin,"
-            + " convert(varchar(10), s.EffEndDate, 23) as eff_end" + DefineCols()
+            + " convert(varchar(10), s.EffEndDate, 23) as eff_end" + BomFree.Cols("sp") + DefineCols()
             + " from bom_opcomponentsub s join bom_opcomponent c on c.OpComponentId=s.OpComponentId"
             + " join bas_part sp on sp.PartId=s.PartId where c.BomId=? order by s.OpComponentId, s.Sequence, s.ComponentSubId";
         const string LocsSql = "select convert(varchar(20), l.OpComponentId) as line_id, convert(varchar(10), l.SortSeq) as sort_seq,"
@@ -98,6 +103,7 @@ namespace U8Co
                 CoRows.Col(row, "factor"), CoRows.Col(row, "replace_flag"), CoRows.Col(row, "eff_begin"), CoRows.Col(row, "eff_end")
             };
             Dictionary<string, object> item = SubstituteRows.Item(BomSql.Int(CoRows.Col(row, "seq")), CoRows.Col(row, "inv_code"), cells);
+            BomFree.Out(BomFree.Of(row), item);
             SubstituteRows.AddDefines(item, delegate(string n) { return CoRows.Col(row, "define" + n); });
             return item;
         }
@@ -121,6 +127,7 @@ namespace U8Co
                 BomSub sub = new BomSub();
                 sub.Seq = Convert.ToInt32(item["sequence"], CultureInfo.InvariantCulture);
                 sub.InvCode = Values.Text(item["inv_code"]);
+                sub.Free = BomFree.Of(item);
                 sub.Factor = Convert.ToDecimal(item["factor"], CultureInfo.InvariantCulture);
                 sub.Replace = Values.Flag(item["replace_flag"]) ? 1 : 0;
                 sub.EffBeg = Values.Text(item["eff_begin"]);
@@ -205,11 +212,24 @@ namespace U8Co
 
         static void CheckRow(object conn, BomAsk ask, BomRow row, string today, Dictionary<string, int> parts)
         {
-            SubstituteCheck.Parts(conn, row.Subs, new string[] { row.InvCode, ask.InvCode }, today, parts,
-                "第 " + BomReq.Num(row.Seq) + " 行");
+            string[] others = new string[] { BomFree.Key(row.InvCode, row.Free), BomFree.Key(ask.InvCode, ask.Free) };
+            SubstituteCheck.Parts(conn, row.Subs, others, today, parts, "第 " + BomReq.Num(row.Seq) + " 行");
         }
 
-        // 写后核对：替代料按存货对上（同一行里不重复），优先级、系数、替换标志、起止日期都相同；定位符集合相同。
+        // 每条替代料的物料主键（存货加自由项）。
+        internal static void Resolve(object conn, List<BomRow> rows)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                for (int k = 0; k < rows[i].Subs.Count; k++)
+                {
+                    BomSub sub = rows[i].Subs[k];
+                    sub.PartId = BomSql.PartId(conn, sub.InvCode, sub.Free);
+                }
+            }
+        }
+
+        // 写后核对：替代料按物料（存货加自由项）对上（同一行里不重复），优先级、系数、替换标志、起止日期都相同；定位符集合相同。
         internal static bool Same(BomRow got, BomRow want)
         {
             if (got.Subs.Count != want.Subs.Count || !SameLocs(got.Locs, want.Locs))
@@ -220,7 +240,7 @@ namespace U8Co
             {
                 BomSub hit = got.Subs.Find(delegate(BomSub s)
                 {
-                    return string.Equals(s.InvCode.Trim(), want.Subs[i].InvCode.Trim(), StringComparison.OrdinalIgnoreCase);
+                    return BomFree.Same(s.InvCode, s.Free, want.Subs[i].InvCode, want.Subs[i].Free);
                 });
                 if (hit == null || !hit.SameAs(want.Subs[i]))
                 {

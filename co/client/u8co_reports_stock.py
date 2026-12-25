@@ -82,6 +82,7 @@ class PriceListQuery:
     all_dates: bool | None = None
     after: str = ""
     limit: int | None = None
+    currency: str = ""
 
 
 def _word(fields: dict[str, Any], key: str, value: str) -> None:
@@ -153,6 +154,7 @@ def price_list_fields(call: U8Call, query: PriceListQuery) -> dict[str, Any]:
     _word(fields, "customer", query.customer)
     _word(fields, "vendor", query.vendor)
     _word(fields, "inv", query.inv)
+    _word(fields, "currency", query.currency)
     _put_optional(fields, "as_of", query.as_of and _ymd(query.as_of, "as_of"))
     _put_flag(fields, "all_dates", query.all_dates)
     _paging(fields, query.after, query.limit, 1000)

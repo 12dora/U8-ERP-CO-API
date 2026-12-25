@@ -19,6 +19,8 @@ namespace U8Co
             StockProjectSelfTest.Run();
             // 库存单据的序列号（StockSn*）。
             StockSnSelfTest.Run();
+            StockSnEditSelfTest.Run();
+            StockSnSaveSelfTest.Run();
         }
 
         static void CheckFields(VoucherKind kind)

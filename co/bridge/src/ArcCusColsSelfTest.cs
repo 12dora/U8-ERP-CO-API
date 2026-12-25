@@ -167,7 +167,7 @@ namespace U8Co
             SizeOk("digits int", ArcCusCols.Of("self_define11"), Rule(3, 0, true, 0), "12");
             Expect("cap", ArcCusDefine.Cap(60, 0) == 60 && ArcCusDefine.Cap(60, 10) == 10 && ArcCusDefine.Cap(0, 10) == 10
                 && ArcCusDefine.Cap(5, 10) == 5);
-            Expect("setting sql", ArcCusDefine.SettingSql.IndexOf("FROM UserDef_Base WHERE cClass=N'客户' AND cDicDbName=?", StringComparison.Ordinal) > 0
+            Expect("setting sql", ArcCusDefine.SettingSql.IndexOf("FROM UserDef_Base WHERE cClass=? AND cDicDbName=?", StringComparison.Ordinal) > 0
                 && ArcCusDefine.ArchiveSql.IndexOf("FROM UserDefine WHERE cID=? AND cValue=?", StringComparison.Ordinal) > 0);
             string[] used = new string[] { "bCheckVal", "iDataSource", "cRelArchive", "bInput", "bFixLength" };
             for (int i = 0; i < used.Length; i++)

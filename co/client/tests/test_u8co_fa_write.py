@@ -12,7 +12,8 @@ from co.client.u8co_cli import _parser
 from co.client.u8co_client import VoucherDraft
 from co.client.u8co_fa_write import EQ_ARCHIVE, NO_UPDATE_TEXT
 from co.client.u8co_kinds import CREATABLE_KINDS, KIND_NAMES
-from co.client.u8co_gl_arc import DELETE_ARCHIVES, FA_ARCHIVE, READ_ARCHIVES, UPDATE_ARCHIVES, WRITE_ARCHIVES, ArcQuery, ArcRecord
+from co.client.u8co_arc_names import DELETE_ARCHIVES, FA_ARCHIVE, READ_ARCHIVES, UPDATE_ARCHIVES, WRITE_ARCHIVES
+from co.client.u8co_gl_arc import ArcQuery, ArcRecord
 
 
 class FaKindTests(unittest.TestCase):

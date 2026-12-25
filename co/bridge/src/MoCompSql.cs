@@ -13,11 +13,15 @@ namespace U8Co
         public const string AppText = "子件已有领料申请，不能删除";
 
         // today：登录日期（停用日期按它判断）。新增项的 PartId 写进 op.PartId。
-        public static void Check(object conn, MoCompRun run, string today)
+        public static void Check(object conn, MoCompRun run, MoSnap snap, string today)
         {
             for (int i = 0; i < run.Ops.Count; i++)
             {
                 One(conn, run.Ops[i], today);
+                if (!run.Ops[i].IsDelete)
+                {
+                    MoCompExtra.Check(conn, run.Ops[i], snap);
+                }
             }
         }
 
@@ -52,7 +56,7 @@ namespace U8Co
             }
         }
 
-        static void Refs(object conn, int allocateId)
+        internal static void Refs(object conn, int allocateId)
         {
             string n = Rows.Scalar(conn, OutSql, new object[] { allocateId });
             if (MoUpdateSql.Int(n) > 0)

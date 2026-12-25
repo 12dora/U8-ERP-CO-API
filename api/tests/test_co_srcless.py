@@ -13,8 +13,11 @@ _SA_LINE = {"cWhCode": "01", "cInvCode": "A001", "iQuantity": 2, "iTaxUnitPrice"
 _BODIES = {
     "dispatch": (_SA_HEAD, _SA_LINE),
     "sale_return": (dict(_SA_HEAD, cMemo="退货"), _SA_LINE),
-    "sale_invoice": (dict(_SA_HEAD, cVouchType="27"), _SA_LINE),
-    "arrival": ({"cVenCode": "V001", "cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1, "iOriTaxCost": 5}),
+    "sale_invoice": (dict(_SA_HEAD, cVouchType="27", red=True), _SA_LINE),
+    "arrival": (
+        {"cVenCode": "V001", "cMemo": "m"},
+        {"cInvCode": "A001", "iQuantity": 1, "iOriTaxCost": 5, "cUnitID": "0102", "iNum": 0.5, "cFree1": "文本A"},
+    ),
     "purchase_return": ({"cVenCode": "V001", "cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1, "iOriTaxCost": 5}),
     "purchase_invoice": (
         {"cVenCode": "V001", "cPBVCode": "X1", "red": True, "cexch_name": "美元", "cExchRate": 7.1, "cDefine1": "文本A"},
@@ -79,9 +82,13 @@ def test_invoice_create_returns_generated_dispatch() -> None:
         ("sale_return", dict(_SA_HEAD, bReturnFlag=1), _SA_LINE),
         ("sale_return", _SA_HEAD, dict(_SA_LINE, iQuantity=-2)),
         ("sale_invoice", dict(_SA_HEAD, cVouchType="28"), _SA_LINE),
+        ("sale_invoice", dict(_SA_HEAD, red="1"), _SA_LINE),
+        ("dispatch", dict(_SA_HEAD, red=True), _SA_LINE),
         ("sale_invoice", _SA_HEAD, dict(_SA_LINE, iDLsID=5)),
         ("arrival", {"cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1}),
         ("arrival", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": 1, "iPOsID": 3}),
+        ("arrival", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": 1, "iNum": 0}),
+        ("purchase_return", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": 1, "cFree11": "x"}),
         ("purchase_return", {"cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1}),
         ("purchase_invoice", {"cVenCode": "V001"}, {"cInvCode": "A001", "iPBVQuantity": 1}),
         ("purchase_invoice", {"cPBVCode": "X1"}, {"cInvCode": "A001", "iPBVQuantity": 1}),
@@ -101,6 +108,56 @@ def test_invoice_create_returns_generated_dispatch() -> None:
 def test_srcless_create_rejects_bad_body_before_bridge(kind: str, head: dict, line: dict) -> None:
     fake = FakeBridge()
     refused = _client(fake).post(_CREATE, json=_auth(type=kind, head=head, lines=[line]))
+    assert refused.status_code == 400, refused.text
+    assert fake.calls == []
+
+
+_FEE_HEAD = {"cVenCode": "V001", "cPBVCode": "X1", "cPBVBillType": "03"}
+_FEE_LINE = {"cInvCode": "A001", "iOriSum": "1000.33"}
+
+
+@pytest.mark.parametrize(
+    ("head", "line"),
+    (
+        (_FEE_HEAD, _FEE_LINE),
+        (dict(_FEE_HEAD, iDiscountTaxType=0, red=True), dict(_FEE_LINE, iPBVQuantity=2, iTaxRate=9)),
+        (_FEE_HEAD, {"cInvCode": "A001", "iPBVQuantity": 1, "iOriTaxCost": 5}),
+        (dict(_FEE_HEAD, iPBVTaxRate=99.9), _FEE_LINE),
+        (dict(_FEE_HEAD, cPBVBillType="01", iPBVTaxRate=110), {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5}),
+    ),
+)
+def test_freight_invoice_create_forwards(head: dict, line: dict) -> None:
+    fake = FakeBridge()
+    made = _client(fake).post(_CREATE, json=_auth(type="purchase_invoice", head=head, lines=[line]))
+    assert made.status_code == 200, made.text
+    sent = fake.calls[-1][1]
+    assert (sent["head"], sent["lines"]) == (head, [line])
+
+
+@pytest.mark.parametrize(
+    ("head", "line"),
+    (
+        (dict(_FEE_HEAD, cPBVBillType="01"), dict(_FEE_LINE, iPBVQuantity=1)),
+        (dict(_FEE_HEAD, cPBVBillType="01", iDiscountTaxType=1), {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5}),
+        (dict(_FEE_HEAD, cPBVBillType="01"), {"cInvCode": "A001", "iOriCost": 5}),
+        (dict(_FEE_HEAD, iDiscountTaxType=2), _FEE_LINE),
+        (_FEE_HEAD, dict(_FEE_LINE, iOriSum="1.001")),
+        (_FEE_HEAD, dict(_FEE_LINE, iOriSum=0)),
+        (_FEE_HEAD, dict(_FEE_LINE, iOriCost=1)),
+        (_FEE_HEAD, dict(_FEE_LINE, iTaxRate=100)),
+        (_FEE_HEAD, dict(_FEE_LINE, iTaxRate="99.99999")),
+        (dict(_FEE_HEAD, iPBVTaxRate="99.99995"), _FEE_LINE),
+        (dict(_FEE_HEAD, iPBVTaxRate=110), {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 100}),
+        (dict(_FEE_HEAD, iPBVTaxRate=100), _FEE_LINE),
+        (_FEE_HEAD, {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5, "iOriSum": ""}),
+        (_FEE_HEAD, {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5, "iOriSum": None}),
+        (dict(_FEE_HEAD, cPBVBillType="01"), {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5, "iOriSum": None}),
+        (_FEE_HEAD, {"cInvCode": "A001", "iOriTaxCost": 5}),
+    ),
+)
+def test_freight_invoice_create_refuses(head: dict, line: dict) -> None:
+    fake = FakeBridge()
+    refused = _client(fake).post(_CREATE, json=_auth(type="purchase_invoice", head=head, lines=[line]))
     assert refused.status_code == 400, refused.text
     assert fake.calls == []
 
@@ -162,3 +219,12 @@ def test_other_stock_create_forwards_red_quantity_and_project(kind: str) -> None
     made = _client(fake).post(_CREATE, json=_auth(type=kind, head={"cwhcode": "W01"}, lines=lines))
     assert made.status_code == 200, made.text
     assert fake.calls[-1][1]["lines"] == lines
+
+
+def test_material_out_create_accepts_lot_dates_on_lines() -> None:
+    fake = FakeBridge()
+    head, line = _BODIES["material_out"]
+    dated = dict(line, cBatch="B1", dMadeDate="2026-01-01", dVDate="2026-02-01")
+    made = _client(fake).post(_CREATE, json=_auth(type="material_out", head=head, lines=[dated]))
+    assert made.status_code == 200, made.text
+    assert fake.calls[-1][1]["lines"] == [dated]

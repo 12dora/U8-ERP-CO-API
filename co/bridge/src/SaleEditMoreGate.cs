@@ -61,11 +61,7 @@ namespace U8Co
             }
             if (CoRows.FlagOf(snap, "red"))
             {
-                bool fromBlue = SaleGen.RequireRedFromReturn(conn, id);
-                if (fromBlue)
-                {
-                    throw new BridgeException(400, "bad_request", "红冲蓝字发票暂不支持修改，请删除后重新红冲");
-                }
+                snap["red_kind"] = SaleGen.RedKindOf(conn, id);
                 if (Rows.Scalar(conn, SaleGen.RInvStaleSql, new object[] { id }) != null)
                 {
                     throw new BridgeException(409, "state_mismatch",

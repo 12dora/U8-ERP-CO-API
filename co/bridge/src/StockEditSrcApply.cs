@@ -32,6 +32,7 @@ namespace U8Co
                 }
                 rows = DomRows.RowsOf(loaded.Body);
                 LineRun run = new LineRun();
+                run.Ctx = ctx;
                 run.Conn = conn;
                 run.Project = new StockProject(ctx);
                 run.Req = req;
@@ -40,7 +41,7 @@ namespace U8Co
                 run.Dom = loaded.Body;
                 run.Schema = DomRows.Schema(loaded.Body);
                 run.Plan = new Dictionary<string, decimal>(StringComparer.Ordinal);
-                run.Adds = req.Adds ?? new List<SrcAddPlan>();
+                run.Adds = req.Adds ?? new List<SrcNewLine>();
                 run.Positions = ctx.Item.Positions;
                 req.PosEdit = new StockPosEdit(req.Kind, req.Id, req.Bins);
                 run.NextRow = StockEdit.MaxRowNo(rows, "irowno");
@@ -62,7 +63,7 @@ namespace U8Co
         {
             int deletes = 0;
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            HashSet<int> seenAdd = new HashSet<int>();
+            HashSet<string> seenAdd = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < run.Req.Lines.Length; i++)
             {
                 Dictionary<string, object> line = run.Req.Lines[i] as Dictionary<string, object>;
@@ -87,16 +88,17 @@ namespace U8Co
             }
             LineCap.RequireMerged(rows.Count - deletes + run.Adds.Count, rows.Count, LineCap.Max);
             SyncOrderCode(run);
+            SyncMfgHead(run);
         }
 
         // 一行：删除返回 1，修改或新增返回 0。行内 400 的 field 由调用方补下标。
         static int ApplyLine(LineRun run, List<object> rows, Dictionary<string, object> line,
-            HashSet<string> seen, HashSet<int> seenAdd)
+            HashSet<string> seen, HashSet<string> seenAdd)
         {
             string op = OpOf(line);
             if (op == "add")
             {
-                AddPurLine(run, rows, line, seenAdd);
+                AddSourcedLine(run, rows, line, seenAdd);
                 return 0;
             }
             object row = Find(rows, CoRows.AsId(Raw(line, "line_id")));
@@ -109,6 +111,10 @@ namespace U8Co
                 throw BridgeException.BadField("lines.line_id", "明细行重复");
             }
             Dictionary<string, object> fields = FieldsOf(line);
+            if (run.Req.QtyLocked && op == "update")
+            {
+                fields = DropSameQty(run.Req.Kind, DomRows.Get(row, "iQuantity"), fields);
+            }
             StockPosGuard.RefuseBinnedEdit(run.Req.Kind, StockPosGuard.Binned(run.Req.Bins, row, LineCol), op, fields, run.Bins != null);
             if (op == "delete")
             {
@@ -122,7 +128,7 @@ namespace U8Co
             return 0;
         }
 
-        // op 不分大小写，缺省为 update；add 只对有来源采购入库放行（AddPurLine 校验），其他 400。
+        // op 不分大小写，缺省为 update；add 按规则表 AddRules 放行，其他 400。
         static string OpOf(Dictionary<string, object> line)
         {
             string op = Values.Text(Raw(line, "op")).Trim().ToLowerInvariant();
@@ -137,13 +143,33 @@ namespace U8Co
             return op;
         }
 
-        // 不良品处理单来源的产成品入库单：U8 实测拒绝改数量（入库数量合计必须等于降级后数量），删行同样拒绝。
+        // 不良品处理单来源的入库单：产成品入库 U8 实测拒绝改数量（入库数量合计必须等于降级后数量），删行同样拒绝。
         static void RefuseLocked(EditReq req)
         {
             if (req.QtyLocked)
             {
                 throw BridgeException.BadField("lines.iquantity", "参照不良品处理单的入库单不能改数量");
             }
+        }
+
+        // 数量锁定的单据：请求的数量（正数）与行上现值相同时去掉该字段，不同时原样返回，由 RefuseLocked 拒绝。
+        internal static Dictionary<string, object> DropSameQty(VoucherKind kind, string now, Dictionary<string, object> fields)
+        {
+            decimal have;
+            if (!Sent(fields, "iquantity") || !StockUnits.Dec(now, out have)
+                || !StockUnits.QtySame(EditQty(kind, Values.Text(Raw(fields, "iquantity"))), Math.Abs(have)))
+            {
+                return fields;
+            }
+            Dictionary<string, object> rest = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, object> kv in fields)
+            {
+                if (!Same(kv.Key, "iquantity"))
+                {
+                    rest[kv.Key] = kv.Value;
+                }
+            }
+            return rest;
         }
 
         static void UpdateLine(LineRun run, object row, Dictionary<string, object> fields)
@@ -164,6 +190,7 @@ namespace U8Co
                 next = NewQty(run.Req, row, fields);
                 fields = WithQty(fields, next);
             }
+            Dictionary<string, string> before = qty ? StockUnits.Before(row) : null;
             StockDom.SetCell(run.Dom, row, "editprop", "M", run.Schema);
             Dictionary<string, string> project = run.Project.Resolve(fields, row, run.At);
             WriteFields(run.Req.Kind, run.Dom, row, false, fields, run.Schema);
@@ -171,7 +198,7 @@ namespace U8Co
             if (qty)
             {
                 run.Plan[RowKey(row)] = next;
-                Reprice(run, row, fields);
+                Reprice(run, row, fields, before);
                 return;
             }
             if (StockDom.PurType(run.Req.Kind) && StockDom.PurRepriced(fields))
@@ -191,16 +218,11 @@ namespace U8Co
         }
 
         // 请求的数量必须大于 0；原数量为负的行（红字）写成负数，请求按绝对值。可以增加数量：有来源剩余上限的类型按剩余核对，材料出库的超领由 U8 判断。
-        // 不良品处理单来源的产成品入库单不能改数量。
+        // 不良品处理单来源的入库单不能改数量。
         static decimal NewQty(EditReq req, object row, Dictionary<string, object> fields)
         {
             RefuseLocked(req);
-            decimal next;
-            if (!StockUnits.Dec(Values.Text(Raw(fields, "iquantity")).Trim(), out next) || next <= 0m)
-            {
-                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
-            }
-            MfgReq.RequireEditQty(req.Kind, next, "lines.iquantity");
+            decimal next = EditQty(req.Kind, Values.Text(Raw(fields, "iquantity")));
             decimal prev;
             if (!StockUnits.Dec(DomRows.Get(row, "iQuantity"), out prev))
             {
@@ -209,15 +231,33 @@ namespace U8Co
             return prev < 0m ? -next : next;
         }
 
-        // 数量变了：辅数量按换算率重算；采购入库按行上单价口径重算税价（StockDom.PurTouch），
+        // 请求的数量：材料出库、产成品入库按原数核对范围和小数位（超过 6 位小数 400），其他类型取整到 6 位小数。
+        internal static decimal EditQty(VoucherKind kind, string text)
+        {
+            decimal qty;
+            if (!StockUnits.Dec(text, out qty) || qty <= 0m)
+            {
+                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
+            }
+            MfgReq.RequireEditQty(kind, qty, "lines.iquantity");
+            qty = StockUnits.AskQty(qty);
+            if (qty <= 0m)
+            {
+                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
+            }
+            return qty;
+        }
+
+        // 数量变了：辅数量重算（浮动换算按 before 的原数量与原件数折算，其余按换算率）；采购入库按行上单价口径重算税价（StockDom.PurTouch），
         // 其他库存单据有单位成本就 iPrice = round(数量 × iUnitCost, 2)（同 08/09 修改）。
-        static void Reprice(LineRun run, object row, Dictionary<string, object> fields)
+        static void Reprice(LineRun run, object row, Dictionary<string, object> fields, Dictionary<string, string> before)
         {
             StockUnits.UnitJob job = new StockUnits.UnitJob();
             job.QtyName = "iQuantity";
             job.NumName = "iNum";
             job.Force = true;
             job.Schema = run.Schema;
+            job.Before = before;
             StockUnits.ApplyDom(run.Conn, run.Dom, row, job);
             if (StockDom.PurType(run.Req.Kind))
             {
@@ -373,6 +413,7 @@ namespace U8Co
 
         sealed class LineRun
         {
+            public WorkContext Ctx;
             public object Conn;
             public StockProject Project;
             // 当前行的字段前缀 lines.<i>。
@@ -383,7 +424,7 @@ namespace U8Co
             public object Dom;
             public List<string> Schema;
             public Dictionary<string, decimal> Plan;
-            public List<SrcAddPlan> Adds;
+            public List<SrcNewLine> Adds;
             public int NextRow;
             public StockPosPlan Positions;
             // 当前行的 positions 和它的字段路径。

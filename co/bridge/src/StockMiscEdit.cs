@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的修改（StockMisc 分派），
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、不合格品记录单（45）和处理单（46）的修改（StockMisc 分派），
     // 货位调整单（19）同路径（PositionAdjust 分派）。
     // 同调拨：Load 之后改 editprop，再调 12 参 Update。行操作解析、克隆新行、换算辅数量沿用 StockEdit 的函数；
     // 新行的单号列（cAVCode / cTVCode / cVouchCode）取自表头，数量改了且行上有单价时重算金额，形态转换改完按整单复核成组，
@@ -53,12 +53,14 @@ namespace U8Co
                 EditJob job = JobOf(ctx, kind, id, loaded);
                 job.Head = head;
                 job.Lines = lines;
+                job.Lots = new StockLotEdit(job.Conn, kind, false, job.DomH, LineCol(kind));
                 StockBins.Around(job.Conn, kind, job.DomH, job.DomB, delegate { MiscApply(job); });
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
                 PositionAdjustEdit.Guard(ctx, kind, id, loaded, at);
+                job.Lots.Fill(job.DomH, job.DomB);
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, kind, id, loaded.Head);
             }
@@ -96,6 +98,7 @@ namespace U8Co
                 OpRun run = OpOf(job.Conn, job.Kind, job.DomB, false, rows.Count == 0 ? null : rows[0], NextRow(rows));
                 run.Schema = bodyNames;
                 run.Today = job.Today;
+                run.Lots = job.Lots;
                 run.TvCode = DomRows.Get(heads[0], job.Kind.CodeColumn).Trim();
                 run.Wh = DomRows.Get(heads[0], "cWhCode").Trim();
                 EachOp(run, ops, MiscOp);
@@ -134,6 +137,7 @@ namespace U8Co
                 StockDom.SetCell(run.Dom, op.Target, "editprop", "D", run.Schema);
                 return;
             }
+            StockDom.RefuseBoolQty(run.Kind, op.Fields);
             if (op.Op == "update")
             {
                 MiscUpdateLine(run, op);
@@ -154,6 +158,7 @@ namespace U8Co
             {
                 StockDom.MiscQtyOk(Text(op.Fields, qtyLow), run.Kind.StType == "18");
             }
+            run.Before = StockUnits.Before(op.Target);
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
             bool changed = AuxChanged(op.Target, op.Fields);
             bool qtyChanged = QtyChanged(op.Target, op.Fields, qtyLow);
@@ -162,6 +167,7 @@ namespace U8Co
             {
                 StockDom.SetCell(run.Dom, op.Target, "iCVQuantity", "", run.Schema);
             }
+            run.Lots.Rekey(run.Dom, op.Target, op.Fields, run.Schema);
             if (swapped)
             {
                 StockInvSwap.ClearInvCells(run.Dom, op.Target, run.Schema, StockDom.MiscNum(run.Kind));
@@ -219,6 +225,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有可复制的明细行");
             }
+            run.Before = null;
             object row = AppendClone(run.Dom, run.Seed);
             try
             {
@@ -240,8 +247,9 @@ namespace U8Co
         static void MiscBlankNew(OpRun run, object row)
         {
             KeepOnly(row, !StockMisc.Assem(run.Kind.StType));
-            // 领料申请单表体没有单号列。
-            if (run.TvCode != null && run.TvCode.Length > 0 && !MaterialApp.Handles(run.Kind))
+            // 领料申请单、不合格品单据的表体没有单号列。
+            bool noCode = MaterialApp.Handles(run.Kind) || StockScrap.Is(run.Kind.StType);
+            if (!noCode && run.TvCode != null && run.TvCode.Length > 0)
             {
                 StockDom.SetCell(run.Dom, row, run.Kind.CodeColumn, run.TvCode, run.Schema);
             }
@@ -281,6 +289,11 @@ namespace U8Co
             {
                 StockDom.TouchCheckRow(run.Conn, run.Dom, row, run.Schema, run.Wh, added);
                 ApplyQty(run, row, "iCVQuantity", "iCVNum", added || NeedNum(fields, "icvquantity", "icvnum", changed));
+                return;
+            }
+            if (StockScrap.Is(run.Kind.StType))
+            {
+                StockUnits.FixPriceSent(run.Dom, row, Sent(fields, "iprice"), Sent(fields, "iunitcost"), Sent(fields, "iquantity"), run.Schema);
                 return;
             }
             decimal value;

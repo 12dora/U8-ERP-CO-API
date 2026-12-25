@@ -6,7 +6,7 @@ import datetime as dt
 import re
 from typing import Annotated, Any, ClassVar
 
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, ValidationInfo, field_validator, model_validator
 
 from u8co_api.co_fa_write import refuse_archive_op
 from u8co_api.co_models import CoAuth
@@ -29,24 +29,29 @@ from u8co_api.co_models_arc_names import (
     WriteArchiveName,
 )
 from u8co_api.co_models_arc_checks import check_create_fields, check_update_fields
-from u8co_api.co_models_arc_partner import PARTNER_CODE_MAX, PARTNER_NO_UFTS, PARTNER_OPEN, PARTNER_PAIR
-from u8co_api.co_models_arc_sa import SA_CODE_MAX, SA_NO_UFTS, SA_PAIR
+from u8co_api.co_models_arc_pair import PAIR, check_pair
+from u8co_api.co_models_arc_partner import PARTNER_CODE_MAX, PARTNER_NO_UFTS
+from u8co_api.co_models_arc_sa import SA_CODE_MAX, SA_NO_UFTS
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.co_models_gl import PASS, Scalar
 
 _TAG = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+# 项目档案的额外栏目按列名给出，可以是中文：1 到 60 个字符，首尾没有空格，不含控制字符。
+_COLUMN = re.compile(r"[^\s\x00-\x1f\x7f](?:[^\x00-\x1f\x7f]{0,58}[^\s\x00-\x1f\x7f])?")
 _FIELDS_MAX = 300
 # 没有 rowversion 的只读档案，列表不支持 changed_since。
-_NO_UFTS = frozenset({"voucher_sign", "project", "customer_address", FA_CARD, "operator", "role"}) | PARTNER_NO_UFTS | SA_NO_UFTS
+_NO_UFTS = frozenset({"voucher_sign", "project", "project_category", "customer_address", FA_CARD, "operator", "role"}) | PARTNER_NO_UFTS | SA_NO_UFTS
 _PROJECT = "project"
+_CATEGORY = "project_category"
 # 以桥为准（ArcRoutes.CheckCode / ArcKindRo / ArcProject）：编码不含控制字符（\x00–\x1f、\x7f、\uFFFE、\uFFFF），
 # 首尾不能有空白，中间可以有空格。可写档案最长 30；只读档案 account 40、unit / unit_group 35、project 63，
 # 按表列长度（position 20、rd_style 5、purchase_type / sale_type 2、district_class / trade_class 12、aa_bank 5、expense_item 50），
-# 结算方式 3、币种（名称）8 也按表列长度，其余 30。
+# 结算方式 3、币种（名称）8 也按表列长度，发运方式 2、付款条件 3、单据业务类型 4 同样，其余 30。
 _CTRL = "\\x00-\\x1f\\x7f\\uFFFE\\uFFFF"
 # 首尾不是空白（pydantic 的 Rust 正则不支持环视，长度另用 max_length 限制）。
 _TRIMMED = rf"[^\s{_CTRL}](?:[^{_CTRL}]*[^\s{_CTRL}])?"
 _PROJECT_CODE = re.compile(rf"[0-9A-Za-z]{{1,2}}:(?=.{{1,60}}$){_TRIMMED}")
+_CATEGORY_CODE = re.compile(rf"[0-9A-Za-z]{{1,2}}:(?=.{{1,22}}$){_TRIMMED}")
 _CODE_MAX = {
     "account": 40,
     "unit": 35,
@@ -54,6 +59,7 @@ _CODE_MAX = {
     "settle_style": 3,
     "currency": 8,
     "project": 63,
+    "project_category": 25,
     "bank": 3,
     "position": 20,
     "rd_style": 5,
@@ -62,10 +68,17 @@ _CODE_MAX = {
     "district_class": 12,
     "trade_class": 12,
     "expense_item": 50,
+    "shipping_choice": 2,
+    "pay_condition": 3,
+    "voucher_rd_style": 4,
+    # 两段都转义，按两倍列长计（桥 ArcPair.Apply）。
+    "warehouse_inventory": 141,
+    "inventory_position": 161,
     "aa_bank": 5,
     "customer_address": 51,
     "user_define": 411,
     "customer_inventory": 81,
+    "vendor_inventory": 83,
     "exchange_rate": 27,
     # 原因码（桥 ArcReason.CodeMax，EAI 模板 Reason.xml 的编码 10）。
     "reason": 10,
@@ -78,14 +91,6 @@ _CODE_MAX = {
     "role": 20,
     **PARTNER_CODE_MAX,
     **SA_CODE_MAX,
-}
-# 两列主键的档案（桥 ArcPair）：编码 "<第一段>:<第二段>"，按第一个冒号拆开，两段各自的最大长度和写法。
-_PAIR = {
-    "customer_address": (20, 30, "<客户编码>:<地址编码>"),
-    "user_define": (10, 400, "<自定义项号>:<档案值>"),
-    "customer_inventory": (20, 60, "<客户编码>:<存货编码>"),
-    **PARTNER_PAIR,
-    **SA_PAIR,
 }
 # 汇率（桥 ArcExch / ExchKey）：币种 1 到 8 个字符，年度四位，期间 1 到 12，日（浮动汇率的 exch.cdate 原文）最长 10。
 _EXCH = "exchange_rate"
@@ -112,12 +117,13 @@ FieldValue = (
 Ufts = Annotated[str, Field(pattern=r"^\d{1,19}$", description="rowversion 的十进制字符串")]
 
 
-def check_fields(fields: dict[str, Any]) -> dict[str, Any]:
+def check_fields(fields: dict[str, Any], archive: str = "") -> dict[str, Any]:
     """校验标签名，并去掉值为 null 的标签（null 表示不发送）。"""
     if len(fields) > _FIELDS_MAX:
         raise ValueError("fields 最多 300 项")
+    pattern = _COLUMN if archive == _PROJECT else _TAG
     for tag in fields:
-        if _TAG.fullmatch(tag) is None:
+        if pattern.fullmatch(tag) is None:
             raise ValueError("字段名无效 " + tag)
     return {tag: value for tag, value in fields.items() if value is not None}
 
@@ -157,17 +163,6 @@ class ArcKeyIn(ArcKeyBase):
         return refuse_archive_op(data, cls._op)  # 固定资产卡片、设备台账不支持的操作，与桥同文
 
 
-def _check_pair(archive: str, code: str, label: str) -> None:
-    """两列主键：按第一个冒号拆成两段，每段 1 到该列长度个字符，首尾没有空白（桥 ArcPair.Split）。"""
-    first_max, second_max, form = _PAIR[archive]
-    first, sep, second = code.partition(":")
-    # 客户联系人新增的第二段可以为空（U8 自动编号，桥 ArcPair.OpenSecond）；其他操作由 check_partner_write 和桥再拒绝。
-    low = 0 if archive in PARTNER_OPEN else 1
-    for part, limit, least in ((first, first_max, 1), (second, second_max, low)):
-        if sep != ":" or not least <= len(part) <= limit or part.strip() != part:
-            raise ValueError(f"{label} 必须写成 {form}，两段长度分别不超过 {first_max} 和 {second_max}，前后不能有空格")
-
-
 def _exch_date(text: str) -> bool:
     if _EXCH_DATE.fullmatch(text) is None:
         return False
@@ -196,8 +191,12 @@ def check_read_code(archive: str, code: str | None, label: str) -> None:
         if _PROJECT_CODE.fullmatch(code) is None:
             raise ValueError(f"{label} 必须写成 <项目大类>:<项目编码>")
         return
-    if archive in _PAIR:
-        _check_pair(archive, code, label)
+    if archive == _CATEGORY:
+        if _CATEGORY_CODE.fullmatch(code) is None:
+            raise ValueError(f"{label} 必须写成 <项目大类>:<分类编码>，分类编码 1 到 22 个字符")
+        return
+    if archive in PAIR:
+        check_pair(archive, code, label)
         return
     if archive == _EXCH:
         check_exch_code(code, label, label == "code")
@@ -236,7 +235,8 @@ class ArcCreateIn(ArcKeyIn):
     code: ReadCode
     fields: dict[str, FieldValue] = Field(
         ...,
-        description="EAI 标签名 → 值（字符串、数字或布尔）。null 表示不发送；未知标签 400",
+        description="EAI 标签名 → 值（字符串、数字或布尔）。null 表示不发送；未知标签 400。"
+        "project 另可按列名写项目大类的额外栏目",
     )
     template: str | None = Field(
         None,
@@ -248,12 +248,12 @@ class ArcCreateIn(ArcKeyIn):
 
     @field_validator("fields")
     @classmethod
-    def _fields(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return check_fields(value)
+    def _fields(cls, value: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
+        return check_fields(value, info.data.get("archive", ""))
 
     @model_validator(mode="after")
     def _write(self) -> ArcCreateIn:
-        check_create_fields(self.archive, self.code, self.fields, self.template, self.archive in _PAIR or self.archive == _EXCH)
+        check_create_fields(self.archive, self.code, self.fields, self.template, self.archive in PAIR or self.archive == _EXCH)
         _check_template(self.archive, self.template)
         return self
 
@@ -269,8 +269,8 @@ class ArcUpdateIn(ArcKeyIn, FaUpdateExpect):
 
     @field_validator("fields")
     @classmethod
-    def _fields(cls, value: dict[str, Any]) -> dict[str, Any]:
-        kept = check_fields(value)
+    def _fields(cls, value: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
+        kept = check_fields(value, info.data.get("archive", ""))
         if not kept:
             raise ValueError("没有要修改的内容")
         return kept
@@ -301,7 +301,7 @@ class ArcListIn(CoAuth, FaListFilters):
     project_class: str | None = Field(
         None,
         pattern=r"^[0-9A-Za-z]{1,2}$",
-        description="只给 project：只列这个项目大类。省略时列出全部项目大类",
+        description="只给 project、project_category：只列这个项目大类。省略时列出全部项目大类",
     )
     currency: str | None = Field(
         None,
@@ -317,8 +317,8 @@ class ArcListIn(CoAuth, FaListFilters):
     def _read_only(self) -> ArcListIn:
         check_read_code(self.archive, self.after, "after")
         check_prefix(self.archive, self.code_prefix)
-        if self.project_class is not None and self.archive != _PROJECT:
-            raise ValueError("只有 project 支持 project_class")
+        if self.project_class is not None and self.archive not in (_PROJECT, _CATEGORY):
+            raise ValueError("只有 project、project_category 支持 project_class")
         if (self.currency is not None or self.fiscal_year is not None) and self.archive != _EXCH:
             raise ValueError("只有 exchange_rate 支持 currency、fiscal_year")
         check_fa_filters(self.archive, (self.type_code, self.dept_code, self.include_disposed))

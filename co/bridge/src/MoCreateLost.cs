@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 
 namespace U8Co
 {
@@ -20,31 +19,15 @@ namespace U8Co
             + " convert(varchar(10), d.SortSeq) as SortSeq, d.InvCode, convert(varchar(40), d.Qty) as Qty,"
             + " convert(varchar(10), d.MoClass) as MoClass, d.MDeptCode, t.MotypeCode, d.WhCode, d.Remark,"
             + " convert(varchar(10), m.StartDate, 23) as StartDate, convert(varchar(10), m.DueDate, 23) as DueDate"
-            + Columns("o", MoCreateFields.Head) + Columns("d", MoCreateFields.Line)
+            + MoCreateFields.Columns("o", MoCreateFields.Head) + MoCreateFields.Columns("d", MoCreateFields.Line)
             + " from mom_order o join mom_orderdetail d on d.MoId=o.MoId"
             + " left join mom_motype t on t.MoTypeId=d.MoTypeId"
             + " left join mom_morder m on m.MoDId=d.MoDId"
             + " where o.MoId > ? and o.CreateUser = ?"
             + " order by o.MoId, d.SortSeq, d.MoDId";
         static readonly string CompSql = "select convert(varchar(10), d.SortSeq) as line, convert(varchar(10), a.SortSeq) as seq, a.InvCode,"
-            + " convert(varchar(40), a.Qty) as Qty" + Columns("a", MoCreateFields.Comp)
+            + " convert(varchar(40), a.Qty) as Qty" + MoCreateFields.Columns("a", MoCreateFields.Comp)
             + " from mom_moallocate a join mom_orderdetail d on d.MoDId=a.MoDId where d.MoId=? order by d.SortSeq, a.SortSeq";
-
-        static string Columns(string table, MoField[] fields)
-        {
-            StringBuilder sql = new StringBuilder();
-            foreach (MoField f in fields)
-            {
-                if (f.Column.Length > 0)
-                {
-                    string col = table + "." + f.Column;
-                    sql.Append(", ").Append(f.IsDate ? "convert(varchar(23), " + col + ", 121)"
-                        : f.Kind == "f" ? "convert(varchar(30), " + col + ", 3)" : "convert(nvarchar(255), " + col + ")")
-                        .Append(" as ").Append(f.Column);
-                }
-            }
-            return sql.ToString();
-        }
 
         // loose 返回同存货的候选张数（行太多时按有候选算），调用方据此区分「多半没建成」和「结果未知」。
         public static int Find(object conn, MoCreateAsk ask, string user, out int loose)
@@ -116,23 +99,10 @@ namespace U8Co
             return true;
         }
 
-        // 按字段类型比：数按值，日期按 style 121 的文本（只有日期的补零点），文本、整数按编码比。
+        // 按 MoField.Canon 统一后比，文本不分大小写。
         static bool SameCell(MoField f, string got, object value)
         {
-            string want = Convert.ToString(value, CultureInfo.InvariantCulture);
-            if (f.IsDate)
-            {
-                return got == (want.Length == 10 ? want + " 00:00:00.000" : want);
-            }
-            if (f.Kind == "f")
-            {
-                return got.Length > 0 && MoSubs.Canon(got, "f") == MoSubs.Canon(want, "f");
-            }
-            if (f.Kind == "q" || f.Kind == "r")
-            {
-                return got.Length > 0 && MoSubs.Canon(got, "n") == MoSubs.Canon(want, "n");
-            }
-            return SameCode(got, want);
+            return SameCode(f.Canon(got), f.Canon(value));
         }
 
         static Dictionary<int, List<Dictionary<string, object>>> Group(List<Dictionary<string, object>> rows, List<int> order)
@@ -187,6 +157,14 @@ namespace U8Co
                 }
             }
             return true;
+        }
+
+        // 已确定是同一行时核对全部字段；没有对应列的（物料清单版本、标识）由 U8 赋值时检查，这里跳过。
+        internal static bool SameLine(Dictionary<string, object> row, MoLine line, int digits)
+        {
+            MoCells cells = new MoCells();
+            cells.Items.AddRange(line.Cells.Items.FindAll(delegate(KeyValuePair<MoField, object> c) { return c.Key.Column.Length > 0; }));
+            return SameKeys(row, line) && SameCells(row, cells) && SameValues(row, line, digits);
         }
 
         // 编码类（库的排序规则不分大小写，这里同样不分）。

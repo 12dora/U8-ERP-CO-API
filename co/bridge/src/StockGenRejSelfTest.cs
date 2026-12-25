@@ -9,6 +9,7 @@ namespace U8Co
         public static void Run()
         {
             CheckSource();
+            CheckRecheck();
             CheckAccepted();
             CheckRefused();
             LineCapSelfTest.Run();
@@ -28,15 +29,41 @@ namespace U8Co
             Expect("rej pro mo", "True", (RejSrc.Product.HeadSql.IndexOf("MoDId", StringComparison.Ordinal) > 0).ToString());
         }
 
+        // 加锁后的重查：已入库完毕、处理后数量变了、剩余不够都是 409。
+        static void CheckRecheck()
+        {
+            Expect("rej open", "0", Recheck("0", "3.000000", 3m, 3m));
+            Expect("rej done", "409", Recheck("1", "3", 3m, 3m));
+            Expect("rej base", "409", Recheck("0", "2", 3m, 3m));
+            Expect("rej left", "409", Recheck("0", "3", 3m, 0m));
+        }
+
+        static string Recheck(string done, string now, decimal qty, decimal left)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["Done"] = done;
+            row["BaseQty"] = now;
+            try
+            {
+                RejSrc.RequireOpen(row, qty);
+                RejSrc.RequireAll(qty, left);
+                return "0";
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status.ToString();
+            }
+        }
+
         static void CheckAccepted()
         {
-            StockGen.CheckRej(Head("01"), new object[] { Line(11, 3m), Line(12, 5m) });
+            Check(Head("01"), new object[] { Line(11, 3m), Line(12, 5m) });
             Dictionary<string, object> head = Head("01");
             head["ddate"] = "2026-10-02";
             head["cmemo"] = "文本A";
             head["cdefine1"] = "DEMO-001";
             object[] many = Many(LineCap.Default);
-            StockGen.CheckRej(head, many);
+            Check(head, many);
         }
 
         static void CheckRefused()
@@ -55,6 +82,11 @@ namespace U8Co
             Refused("rej negative qty", Head("01"), new object[] { Line(1, -1m) });
             Refused("rej line wh", Head("01"), new object[] { With(Line(1, 1m), "cwhcode", "02") });
             Refused("rej line po", Head("01"), new object[] { With(Line(1, 1m), "iposid", 5) });
+        }
+
+        static void Check(Dictionary<string, object> head, object[] lines)
+        {
+            StockGen.CheckRej(null, head, GenSources.Of(null, 7, lines));
         }
 
         static object[] Many(int count)
@@ -92,7 +124,7 @@ namespace U8Co
         {
             try
             {
-                StockGen.CheckRej(head, lines);
+                Check(head, lines);
             }
             catch (BridgeException ex)
             {

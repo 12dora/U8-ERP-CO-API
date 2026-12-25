@@ -5,8 +5,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.co_models_bom_subs import FREE_KEYS, check_free, check_nested
 from u8co_api.co_models_bom_subs import check_int as _int
-from u8co_api.co_models_bom_subs import check_nested
 from u8co_api.co_models_mo import _date, _get, _only, _text
 from u8co_api.co_models_mo import check_qty as _qty
 from u8co_api.co_models_mo import check_rate as _rate
@@ -15,9 +15,14 @@ _OUT = ConfigDict(extra="ignore")
 _SEQ_MAX = 99999
 _INT_MAX = 2147483647
 LINES_MAX = VOUCHER_LINES_MAX
-# 表头：新增必须有母件 inv_code；version 省略时取最大版本加版本增量；eff_date 缺省为登录日期。修改只收后三个。
-_CREATE_HEAD = ("inv_code", "version", "version_desc", "eff_date", "parent_scrap")
-_EDIT_HEAD = ("version_desc", "eff_date", "parent_scrap")
+# 表头：新增必须有母件 inv_code。bom_type 缺省 1（标准 BOM）：version 省略时取最大版本加版本增量，
+# eff_date 缺省为登录日期；2（替代 BOM）用 ident_code 区分，没有版本字段。修改时清单类型由桥按库里的清单核对。
+_ALTERNATE = 2
+_STANDARD_ONLY = ("version", "version_desc", "eff_date")
+_ALTERNATE_ONLY = ("ident_code", "ident_desc")
+_CREATE_HEAD = ("inv_code", "bom_type", *_STANDARD_ONLY, *_ALTERNATE_ONLY, "parent_scrap", *FREE_KEYS)
+_EDIT_HEAD = ("version_desc", "eff_date", "ident_desc", "parent_scrap")
+_IDENT_MAX = 20
 # 明细字符串字段和最大长度；数值字段另查。
 _TEXT = {"inv_code": 60, "op_seq": 4, "wh_code": 10, "remark": 255}
 _ADD_KEYS = (
@@ -34,6 +39,7 @@ _ADD_KEYS = (
     "mutex_rule",
     "substitutes",
     "locators",
+    *FREE_KEYS,
 )
 _EDIT_KEYS = (
     "op_seq",
@@ -56,6 +62,8 @@ def check_bom_create(head: dict, lines: list[dict]) -> None:
     _text(head, "inv_code", 60, required=True)
     if _get(head, "inv_code") is None:
         raise ValueError("缺少字段 inv_code")
+    _check_type(head)
+    check_free(head)
     if _get(head, "version") is not None:
         _int(_get(head, "version"), "version", _INT_MAX)
     _check_head(head)
@@ -76,8 +84,21 @@ def check_bom_update(head: dict | None, lines: list[dict] | None) -> None:
         _edit_row(row, keyed, added)
 
 
+def _check_type(head: dict) -> None:
+    kind = _get(head, "bom_type")
+    alternate = kind is not None and _int(kind, "bom_type", _ALTERNATE) == _ALTERNATE
+    for key in _STANDARD_ONLY if alternate else _ALTERNATE_ONLY:
+        if _get(head, key) is not None:
+            raise ValueError(("替代 BOM" if alternate else "标准 BOM") + "没有 " + key)
+    if alternate:
+        _text(head, "ident_code", _IDENT_MAX, required=True)
+        if _get(head, "ident_code") is None:
+            raise ValueError("缺少字段 ident_code")
+
+
 def _check_head(head: dict) -> None:
     _text(head, "version_desc", 255, required=False)
+    _text(head, "ident_desc", 60, required=False)
     if _get(head, "eff_date") is not None:
         _date(_get(head, "eff_date"), "eff_date")
     if _get(head, "parent_scrap") is not None:
@@ -90,6 +111,7 @@ def _add_row(row: dict, seqs: set[int]) -> None:
         raise ValueError("缺少字段 inv_code")
     if _get(row, "base_qty_n") is None:
         raise ValueError("缺少字段 base_qty_n")
+    check_free(row)
     if _get(row, "sort_seq") is not None:
         seq = _int(_get(row, "sort_seq"), "sort_seq", _SEQ_MAX)
         if seq in seqs:

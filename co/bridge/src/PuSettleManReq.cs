@@ -250,8 +250,6 @@ namespace U8Co
                 PuSettleManReq.Fill(body, item);
                 return;
             }
-            // 库存单据行上的 serials 先取走（StockSnReq），其余字段照常校验。
-            item.Serials = StockSnReq.Strip(body, item.Type);
             // 采购发票的单号列 cPBVCode 是请求给的税务发票号，不走通用禁写名单，由 SrcLessReq 按白名单校验。
             item.Head = Json.RequireObject(body, "head", IsKind(item, "purchase_invoice") ? null : item.Type);
             item.Lines = Json.RequireLines(body, item.Type);

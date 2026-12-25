@@ -44,21 +44,28 @@ namespace U8Co
             }
         }
 
-        public static ApiResult Verify(WorkContext ctx, VoucherKind kind, int id, string action)
+        // 审核、弃审前的表头：操作名、单据存在、状态与审批流都在调 U8 之前核对。
+        static Dictionary<string, object> VerifyHead(object conn, VoucherKind kind, int id, string action)
         {
-            RequireSt(kind);
             if (action != "verify" && action != "unverify")
             {
                 throw new BridgeException(400, "bad_request", "action 只能是 verify 或 unverify");
             }
-            bool undo = action == "unverify";
-            Dictionary<string, object> before = ReadHead(ctx.Conn, kind, id, false, undo);
+            Dictionary<string, object> before = ReadHead(conn, kind, id, false, action == "unverify");
             if (before == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
             RefuseBefore(before, action, kind);
-            Gate(ctx.Conn, kind, before);
+            Gate(conn, kind, before);
+            return before;
+        }
+
+        public static ApiResult Verify(WorkContext ctx, VoucherKind kind, int id, string action)
+        {
+            RequireSt(kind);
+            bool undo = action == "unverify";
+            Dictionary<string, object> before = VerifyHead(ctx.Conn, kind, id, action);
             string ufts = StockCall.Ufts(ctx.Conn, kind, id);
             object co = null;
             object msg = null;
@@ -86,7 +93,9 @@ namespace U8Co
                     string method = action == "verify" ? "Verify" : "UnVerify";
                     object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                     // 期初结存审核：提交前把 dVeriDate 改成单据日期（StockOpening.WithCheck，其余类型原样）。
-                    StockCall.RunAt(ctx, co, StockOpening.WithCheck(StockCall.AtFor(method, args, refs, ufts), kind, id, undo));
+                    StockAt at = StockOpening.WithCheck(StockCall.AtFor(method, args, refs, ufts), kind, id, undo);
+                    StockPosGuard.HoldMade(at, kind, StockMsg.Col(before, kind.CodeColumn));
+                    StockCall.RunAt(ctx, co, at);
                 }
                 Dictionary<string, object> after = Reread(ctx, kind, id);
                 RefuseAfter(after, action, ctx.Session.OperatorName, kind);
@@ -113,7 +122,6 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持新增");
             }
-            StockSnSave.Precheck(ctx, kind, lines);  // 序列号预检在取单号之前
             object co = null;
             object domH = null;
             object domB = null;
@@ -125,20 +133,19 @@ namespace U8Co
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
                 domH = StockDom.BuildHead(ctx, kind, head, maker, billDate);
                 domB = StockDom.BuildBody(ctx.Conn, kind, lines);
+                StockLotDates.Body(ctx.Conn, kind, false, domH, domB);
                 StockBins.CheckNew(ctx.Conn, kind, domH, domB);
                 StockProject.Stamp(ctx, domB, lines);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadSeeds(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadSeeds(domH), domB);
                 string codeAttr = kind.StType == "12" ? "cTVCode" : "cCode";
                 StockDom.SetHeadValue(domH, codeAttr, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                // 明细行带 serials 时同一事务里经 U8 序列号组件保存（StockSnSave）。
-                StockAt at = StockSnSave.Wrap(ctx, kind, lines, StockCall.AtFor("Insert", args, refs, null));
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                return Inserted(ctx, kind, code, args[6]);
+                return InsertNew(ctx, co, kind,
+                    StockCall.NewLines(ctx, co, kind, StockCall.AtFor("Insert", args, refs, null)), domH);
             }
             finally
             {
@@ -180,10 +187,9 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
-                GuardUndo(at, kind, before, id);
+                GuardUndo(ctx, at, kind, before, id);
                 // 有货位记录时事务里先 ClearPosition 再以 bList=true 删除（u8-notes §8）。
-                StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
-                StockCall.RunAt(ctx, co, at);
+                StockPosGuard.RunDelete(ctx, co, at, kind, id);
                 if (Reread(ctx, kind, id) != null)
                 {
                     throw CommitReadback.Mismatch("单据仍在");
@@ -268,19 +274,15 @@ namespace U8Co
             return st == "08" || st == "09" || st == "32" || StockDom.PurType(kind);
         }
 
-        static ApiResult Inserted(WorkContext ctx, VoucherKind kind, string code, object rawId)
+        // 新增的统一执行：提交前认定新单（SavedVoucher.Track），提交后按认定的主键在新连接上回读。
+        static ApiResult InsertNew(WorkContext ctx, object co, VoucherKind kind, StockAt at, object domH)
         {
-            int newId;
+            SavedAsk saved = SavedVoucher.Track(at, ctx.Item, kind, domH);
+            StockCall.RunAt(ctx, co, at);
             Dictionary<string, object> after;
             try
             {
-                newId = StockCall.NewId(ctx, rawId);
-                after = newId > 0 ? Reread(ctx, kind, newId) : null;
-                if (after == null)
-                {
-                    newId = IdByCode(ctx, kind, code);
-                    after = newId > 0 ? Reread(ctx, kind, newId) : null;
-                }
+                after = Reread(ctx, kind, saved.Id);
             }
             catch (BridgeException)
             {
@@ -290,13 +292,13 @@ namespace U8Co
             {
                 // 单据已经提交；回读失败时结果未知，不能报成普通错误让调用方重试。
                 CoRows.Note(ctx.Item, "Inserted " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
+                throw new BridgeException(504, "outcome_unknown", Unknown(saved));
             }
             if (after == null)
             {
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
+                throw new BridgeException(504, "outcome_unknown", Unknown(saved));
             }
-            return StockMsg.Created(kind, newId, after);
+            return StockMsg.Created(kind, saved.Id, after);
         }
 
         // 编号种子取模板落定后的表头，含 cBusType、cSource、cVouchType。
@@ -310,41 +312,10 @@ namespace U8Co
             return rows[0];
         }
 
-        static int IdByCode(WorkContext ctx, VoucherKind kind, string code)
+        static string Unknown(SavedAsk saved)
         {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                // 形态转换、组装、拆卸同表，按单号找时只认本类型的 cVouchType（单据类型是常量短码）。
-                string sql = "select " + kind.IdColumn + " from " + kind.HeadTable + " where " + kind.CodeColumn + "=?"
-                    + (StockMisc.Assem(kind.StType) ? " and cVouchType=N'" + kind.StType + "'" : "");
-                List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { no }, 2);
-                if (rows == null || rows.Count != 1)
-                {
-                    return 0;
-                }
-                return CoRows.AsId(CoRows.Col(rows[0], kind.IdColumn));
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
-        static string Unknown(string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return "已保存但未能确定单据标识";
-            }
-            return "已保存但未能确定单据标识，单号 " + no;
+            return "已保存但提交后未能读回单据，单号 " + saved.SavedCode + "，标识 "
+                + saved.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         internal static Dictionary<string, object> ReadHead(object conn, VoucherKind kind, int id, bool source, bool booked)
@@ -447,7 +418,7 @@ namespace U8Co
 
         static void RefuseBuy(object conn, VoucherKind kind, int id, Dictionary<string, object> before)
         {
-            // 来源采购到货单的（参照到货单生成的蓝字、参照采购退货单生成的红字）删除时核对到货行 fValidInQuan 退回（GuardArrUndo）。
+            // 来源采购到货单的（参照到货单生成的蓝字、参照采购退货单生成的红字）删除时核对来源累计数退回（StockEditSrc.GuardUndo）。
             ExpectSource(before, "只能删除来源为采购订单、来料检验单、来料不良品处理单、采购到货单或库存的单据",
                 "采购订单", "来料检验单", RejSrc.Incoming.Title, "采购到货单", "库存");
             StockPurIn.RefuseDeleteState(conn, id, before);
@@ -483,7 +454,7 @@ namespace U8Co
             catch (Exception ex)
             {
                 CoRows.Note(ctx.Item, "generated " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", "审核已完成但未能读出调拨生成的单据");
+                throw new BridgeException(504, "outcome_unknown", "审核已完成，但未能读取生成的单据，请核对");
             }
         }
 

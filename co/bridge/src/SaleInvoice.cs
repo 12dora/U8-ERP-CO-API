@@ -50,7 +50,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "workflow_enabled", "单据已启用审批流，不能直接审核");
             }
-            // 红字发票（bReturnFlag=1）只放行参照退货单生成的（先开票等其余红票 400），VT 换成红字的 1 / 3（SaleGenRedDel）。
+            // 红字发票（bReturnFlag=1）放行参照退货单、红冲蓝字、先开票三类（其余 400），VT 换成红字的 1 / 3（SaleGenRedDel）。
             if (CoRows.FlagOf(snap, "red"))
             {
                 vt = SaleGen.RedVerifyVt(ctx.Conn, id, vt);
@@ -77,7 +77,7 @@ namespace U8Co
             {
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, vt, out sys, out co);
                 dom = AdoXml.LoadDom(ctx.Conn, VerifySql, id);
-                return Finish(ctx.Conn, co, ref dom, ctx.Item, action);
+                return Finish(ctx.Conn, co, ref dom, ctx.Item, id, action);
             }
             finally
             {
@@ -88,7 +88,7 @@ namespace U8Co
             }
         }
 
-        static string Finish(object conn, object co, ref object dom, WorkItem item, string action)
+        static string Finish(object conn, object co, ref object dom, WorkItem item, int id, string action)
         {
             bool open = false;
             try
@@ -96,7 +96,12 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 item.TranBefore = CoTrans.Count(conn);
-                object[] args = new object[] { dom, action == "verify" };
+                bool verify = action == "verify";
+                if (!verify)
+                {
+                    DocMark.MadeByInvoice(conn, id);
+                }
+                object[] args = new object[] { dom, verify };
                 object ret = ComUtil.CallRef(co, "VerifyVouch", args, new int[] { 0, 1 });
                 KeepDom(ref dom, args[0]);
                 item.TranAfter = CoTrans.Count(conn);
@@ -107,6 +112,10 @@ namespace U8Co
                     CoTrans.Rollback(conn);
                     open = false;
                     return msg;
+                }
+                if (verify)
+                {
+                    DocMark.MadeByInvoice(conn, id);
                 }
                 CoTrans.CommitSeen(conn);
                 open = false;

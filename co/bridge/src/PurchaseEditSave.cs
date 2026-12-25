@@ -6,57 +6,30 @@ namespace U8Co
 {
     internal static partial class PurchaseEdit
     {
-        static int CreateTran(WorkContext ctx, VoucherKind kind, object co, object[] doms)
+        static SavedAsk CreateTran(WorkContext ctx, VoucherKind kind, object co, object[] doms)
         {
             bool open = false;
-            string code = "";
             try
             {
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                code = Allocate(co, doms, ctx.Item);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, kind.Name);
+                Allocate(co, doms, ctx.Item);
                 object head = OnlyRow(doms[0]);
                 DomRows.Set(doms[0], head, "cmaker", Maker(ctx));
-                int id = Save(co, doms, (short)2, "", ctx.Item);
+                int slot = Save(co, doms, (short)2, "", ctx.Item);
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
-                DocMark.Created(ctx.Conn, kind, id, code);
+                SavedAsk saved = SavedVoucher.Confirm(ctx, kind.Name, slot, doms[0], max);
+                DocMark.Created(ctx.Conn, kind, saved.Id, saved.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                if (id <= 0)
-                {
-                    id = IdAfterCommit(ctx, kind, code);
-                }
-                return id;
+                return saved;
             }
             catch (Exception)
             {
                 CoRows.CatchTran(ctx.Conn, ctx.Item, open);
                 throw;
-            }
-        }
-
-        // CommitSeen 之后按单号回读失败必须是 504，调用方重试会再生成一张采购订单。
-        static int IdAfterCommit(WorkContext ctx, VoucherKind kind, string code)
-        {
-            try
-            {
-                int id = IdByCode(ctx.Conn, kind, code);
-                if (id <= 0)
-                {
-                    throw new BridgeException(504, "outcome_unknown", Unknown(code));
-                }
-                return id;
-            }
-            catch (Exception ex)
-            {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
             }
         }
 
@@ -80,7 +53,8 @@ namespace U8Co
             }
         }
 
-        static void DeleteTran(WorkContext ctx, object co, object[] doms)
+        // check：来源累计数的核对（到货单），没有时传 null。
+        static void DeleteTran(WorkContext ctx, object co, object[] doms, PuEditCheck check)
         {
             bool open = false;
             try
@@ -88,6 +62,10 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
+                if (check != null)
+                {
+                    check.Before(ctx.Conn);
+                }
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
                 CoRows.Swap(doms, 0, args[0]);
@@ -98,6 +76,10 @@ namespace U8Co
                 if (msg.Length > 0)
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
+                }
+                if (check != null)
+                {
+                    StockCall.AfterCheck(ctx, delegate(object conn) { check.After(conn); }, check.Label);
                 }
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
@@ -178,22 +160,6 @@ namespace U8Co
             }
         }
 
-        static int IdByCode(object conn, VoucherKind kind, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            string sql = "select " + kind.IdColumn + " from " + kind.HeadTable + " where " + kind.CodeColumn + "=?";
-            Dictionary<string, object> row = Rows.One(conn, sql, new object[] { no });
-            if (row == null)
-            {
-                return 0;
-            }
-            return AsInt(Cell(row, kind.IdColumn));
-        }
-
         static ApiResult Gone(WorkContext ctx, VoucherKind kind, int id)
         {
             object conn = null;
@@ -241,13 +207,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+                throw EditMsg.Lost(ctx, ex, Unknown(id, code));
             }
         }
 

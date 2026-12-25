@@ -10,6 +10,8 @@ namespace U8Co
     {
         const string ExistsSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.{0}', N'U') IS NULL THEN '0' ELSE '1' END AS ok";
 
+        const string LockHint = " WITH (UPDLOCK, HOLDLOCK)";
+
         internal static ApiResult MergeLoad(object conn, VoucherKind kind, int id, ApiResult result)
         {
             Merge(conn, kind, id, result == null || result.Body == null ? null : result.Body["lines"] as IList);
@@ -24,7 +26,7 @@ namespace U8Co
             {
                 return;
             }
-            Attach(lines, Rows.Query(conn, Sql(spec), new object[] { id }, 100000), spec.BodyKey);
+            Attach(lines, LineCap.QueryAll(conn, Sql(spec), new object[] { id }), spec.BodyKey);
         }
 
         static bool Exists(object conn, StockSnSpec spec)
@@ -42,6 +44,75 @@ namespace U8Co
             }
             string n = Rows.Scalar(conn, "SELECT count(*) FROM " + spec.Detail + " WHERE iVouchID=?", new object[] { id });
             return CoRows.AsId(n);
+        }
+
+        // 修改事务里读序列号之前调：按表头、表体、序列号明细（Old）的固定次序加更新锁并留到事务结束，读到之后别的会话换不了序列号
+        // （换序列号要改表体的 iInvSNCount，个数和表头 ufts 都可能不变，核对不出来）。count 里取列，锁到数据行而不只是索引。
+        internal static void Lock(object conn, VoucherKind kind, StockSnSpec spec, int id)
+        {
+            foreach (string sql in LockSql(kind, spec))
+            {
+                Rows.Scalar(conn, sql, new object[] { id });
+            }
+        }
+
+        internal static string[] LockSql(VoucherKind kind, StockSnSpec spec)
+        {
+            return new string[]
+            {
+                "SELECT count(nullif(cMaker,N'')) FROM " + kind.HeadTable + LockHint + " WHERE " + kind.IdColumn + "=?",
+                "SELECT count(nullif(cInvCode,N'')) FROM " + spec.BodyTable + LockHint + " WHERE " + spec.BodyFk + "=?"
+            };
+        }
+
+        // 单据的仓库（调拨单为调出 / 调入），用来判断修改有没有换仓库。
+        internal static string Warehouse(object conn, VoucherKind kind, StockSnSpec spec, int id)
+        {
+            string cols = spec.Transfer ? "isnull(cOWhCode,N'')+N'/'+isnull(cIWhCode,N'')" : "isnull(cWhCode,N'')";
+            string wh = Rows.Scalar(conn, "SELECT " + cols + " FROM " + kind.HeadTable + " WHERE " + kind.IdColumn + "=?", new object[] { id });
+            return (wh ?? "").Trim().ToUpperInvariant();
+        }
+
+        // 单据现有的序列号，按明细表主键排序；连同要原样写回的列。明细行加更新锁留到事务结束。读到的个数须与总数一致，不能少写回。
+        internal static List<StockSnOld> Old(object conn, StockSnSpec spec, int id)
+        {
+            int count = Count(conn, spec, id);
+            if (count == 0)
+            {
+                return new List<StockSnOld>();
+            }
+            List<string> cols = new List<string>(spec.Transfer ? new string[] { "cOutPosition", "cINPosition" } : new string[] { "cPosition" });
+            cols.Add("csnmemo");
+            for (int n = 1; n <= 10; n++)
+            {
+                cols.Add("cSNDefine" + n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            string sql = "SELECT iVouchsID AS line_id, cInvSN AS sn, " + string.Join(", ", cols.ToArray()) + " FROM " + spec.Detail
+                + LockHint + " WHERE iVouchID=? ORDER BY AutoID";
+            List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, count + 1);
+            if (rows.Count != count)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据的序列号正在变化，请重新读取后再改");
+            }
+            return rows.ConvertAll(delegate(Dictionary<string, object> row) { return OldOf(row, cols); });
+        }
+
+        // 写回的列原样保留，包括空白和空串；NULL 不写回（查询结果里没有这一列）。
+        internal static StockSnOld OldOf(Dictionary<string, object> row, List<string> cols)
+        {
+            StockSnOld old = new StockSnOld();
+            old.Line = CoRows.AsId(CoRows.Col(row, "line_id"));
+            old.Sn = Values.Text(MfgReq.Raw(row, "sn"));
+            old.Cells = new Dictionary<string, string>();
+            foreach (string col in cols)
+            {
+                object value = MfgReq.Raw(row, col);
+                if (value != null)
+                {
+                    old.Cells[col] = Values.Text(value);
+                }
+            }
+            return old;
         }
 
         static string Sql(StockSnSpec spec)

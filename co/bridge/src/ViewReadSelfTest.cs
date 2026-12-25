@@ -9,7 +9,8 @@ namespace U8Co
         {
             "purchase_order", "arrival", "purchase_return", "arrival_reject", "purchase_requisition",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out",
-            "transfer", "shape_change", "assembly", "disassembly", "transfer_request", "stock_check", "material_app"
+            "transfer", "shape_change", "assembly", "disassembly", "transfer_request", "stock_check", "material_app",
+            "scrap_record", "scrap_disposal"
         };
         static readonly string[] Others = new string[]
         {

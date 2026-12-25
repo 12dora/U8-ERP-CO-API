@@ -19,7 +19,7 @@ _LOT_KEYS = frozenset({
     "coutposcode", "cinposcode", "dmadedate", "ddisdate", "imassdate", "cmassunit",
     "iexpiratdatecalcu", "cexpirationdate", "dexpirationdate",
 })
-_LINE_KEYS = frozenset({"source_line_id", "quantity", "cbmemo"}) | _LOT_KEYS
+_LINE_KEYS = frozenset({"source_line_id", "quantity", "cbmemo", "serials"}) | _LOT_KEYS
 _DEFINE = re.compile(r"cdefine([1-9]|1[0-6])")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _ID_MAX = 2147483647

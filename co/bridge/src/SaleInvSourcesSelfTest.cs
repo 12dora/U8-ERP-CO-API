@@ -196,9 +196,9 @@ namespace U8Co
         {
             Expect("inv head bdefine refused", !SaleGen.MetaInvoice("cbdefine1", true) && SaleGen.MetaInvoice("chdefine1", true));
             Expect("inv line isum", SaleGen.MetaInvoice("isum", false) && !SaleGen.MetaInvoice("isum", true));
-            Expect("red line isum refused", !SaleGen.RedInvoiceLine("isum") && !SaleGen.RedInvoiceHead("isum"));
+            Expect("red line isum", SaleGen.RedInvoiceLine("isum") && !SaleGen.RedInvoiceHead("isum"));
             Expect("inv line price refused", !SaleGen.MetaInvoice("itaxunitprice", false) && !SaleGen.MetaInvoice("imoney", false));
-            Expect("red line bdefine refused", !SaleGen.RedInvoiceLine("cbdefine1") && !SaleGen.RedInvoiceLine("cbdefine4"));
+            Expect("red line bdefine", SaleGen.RedInvoiceLine("cbdefine1") && !SaleGen.RedInvoiceLine("cbdefine04"));
             Expect("red line memo", SaleGen.RedInvoiceLine("cmemo") && SaleGen.RedInvoiceLine("cdefine22"));
             Expect("inv line memo", SaleGen.MetaInvoice("cmemo", false) && SaleGen.MetaInvoice("cdefine22", false));
             Expect("inv key", SalePins.KeyOf("SaleBillVouchs_extradefine") == "AutoID");

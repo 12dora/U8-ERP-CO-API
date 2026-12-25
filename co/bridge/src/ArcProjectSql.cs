@@ -21,15 +21,14 @@ namespace U8Co
         // 与 ArcProject 的可用大类同一条件，另要求分类表 fitemss<大类>class 存在。
         const string ClassSql = "SELECT f.citem_class AS cls FROM fitem f WITH (UPDLOCK, HOLDLOCK)"
             + " WHERE f.citem_class=? AND f.ctable = N'fitemss' + f.citem_class"
-            + " AND OBJECT_ID(N'dbo.' + f.ctable, N'U') IS NOT NULL"
-            + " AND OBJECT_ID(N'dbo.' + f.ctable + N'class', N'U') IS NOT NULL";
+            + " AND OBJECT_ID(N'dbo.' + f.ctable, N'U') IS NOT NULL" + ArcProject.HasCategory;
         // 项目结构（fitemstructure）里的子表行（iSubItem<>0）：这类大类的项目 U8 还要写别的表，桥不写。
         const string SubSql = "SELECT TOP 1 cfield_name AS col FROM fitemstructure WHERE citem_class=?"
             + " AND ISNULL(iSubItem, 0) <> 0";
-        // 桥不写的栏目里不允许为空、又没有缺省值的列（自增、计算列、rowversion 除外）：新增时没有值可填。
-        const string RequiredSql = "SELECT TOP 1 c.name AS col FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, N'U')"
+        // 不允许为空、又没有缺省值的列（自增、计算列、rowversion 除外）：新增时调用方必须给值。
+        const string RequiredSql = "SELECT c.name AS col FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, N'U')"
             + " AND c.is_nullable = 0 AND c.is_identity = 0 AND c.is_computed = 0 AND c.default_object_id = 0"
-            + " AND c.system_type_id <> 189 AND c.name NOT IN (N'citemcode', N'citemname', N'bclose', N'citemccode')";
+            + " AND c.system_type_id <> 189 AND c.name NOT IN (N'citemcode', N'bclose')";
         // 项目行的锁：档案修改、单据引用（Find）共用。
         const string RowLock = " WITH (UPDLOCK, HOLDLOCK)";
         // 单据引用项目时的共享锁：引用之间兼容，挡住项目档案的修改、删除直到提交。
@@ -59,13 +58,16 @@ namespace U8Co
         }
 
         // 只在新增时查：已有的行这些列都有值。
-        internal static void RequireDefaults(object conn, string table)
+        internal static void RequireDefaults(object conn, string table, List<ArcProjectCell> cells)
         {
-            string col = Rows.Scalar(conn, RequiredSql, new object[] { "dbo." + table });
-            if (col != null)
+            List<Dictionary<string, object>> rows = Rows.Query(conn, RequiredSql, new object[] { "dbo." + table }, 500);
+            for (int i = 0; i < rows.Count; i++)
             {
-                throw new BridgeException(409, "state_mismatch",
-                    "项目栏目 " + col + " 必填且没有缺省值，接口不写额外栏目，请在 U8 客户端新增");
+                string col = CoRows.Col(rows[i], "col");
+                if (!ArcProjectCols.Has(cells, col))
+                {
+                    throw new BridgeException(409, "state_mismatch", "项目栏目 " + col + " 必填且没有缺省值，请在 fields 里给出");
+                }
             }
         }
 
@@ -104,38 +106,77 @@ namespace U8Co
             GlSql.Exec(conn, "DELETE FROM " + table + " WHERE citemcode=?", new object[] { item });
         }
 
-        internal static void Insert(object conn, string table, string item, ArcBag fields)
+        internal static void Insert(object conn, string table, string item, List<ArcProjectCell> cells)
         {
-            string sql = "INSERT INTO " + table + " (citemcode, citemname, bclose, citemccode) VALUES (?, ?, ?, ?)";
-            object[] args = new object[] { item, fields.Get("name"), Bit(fields.Get("bclose")), fields.Get("citemccode") };
-            GlSql.Exec(conn, sql, args);
+            StringBuilder cols = new StringBuilder("citemcode");
+            StringBuilder marks = new StringBuilder("?");
+            List<object> args = new List<object>();
+            args.Add(item);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                cols.Append(", ").Append(ArcColType.Quote(cells[i].Def.Col.Column));
+                marks.Append(", ").Append(ArcColType.Placeholder(cells[i].Def));
+                args.Add(cells[i].Value);
+            }
+            GlSql.Exec(conn, "INSERT INTO " + table + " (" + cols + ") VALUES (" + marks + ")", args.ToArray());
         }
 
-        // 只改调用方给的列；列名来自固定标签表（ArcKind.SqlMap）。
-        internal static void Update(object conn, string table, string item, ArcReq req)
+        // 只改调用方给的列；列名来自固定标签表或项目结构（ArcProjectCols）。
+        internal static void Update(object conn, string table, string item, List<ArcProjectCell> cells)
         {
             StringBuilder sql = new StringBuilder("UPDATE ").Append(table).Append(" SET ");
             List<object> args = new List<object>();
-            IList<string> tags = req.Fields.Tags;
-            for (int i = 0; i < tags.Count; i++)
+            for (int i = 0; i < cells.Count; i++)
             {
-                string column = req.Map.Column(tags[i]);
                 if (i > 0)
                 {
                     sql.Append(", ");
                 }
-                sql.Append(column).Append("=?");
-                string value = req.Fields.Get(tags[i]);
-                args.Add(column == "bclose" ? (object)Bit(value) : value);
+                sql.Append(ArcColType.Quote(cells[i].Def.Col.Column)).Append('=').Append(ArcColType.Placeholder(cells[i].Def));
+                args.Add(cells[i].Value);
             }
             sql.Append(" WHERE citemcode=?");
             args.Add(item);
             GlSql.Exec(conn, sql.ToString(), args.ToArray());
         }
 
-        static int Bit(string value)
+        // 回读写过的列：第 i 个单元别名 c<i>。
+        internal static Dictionary<string, object> ReadCells(object conn, string table, string item, List<ArcProjectCell> cells)
         {
-            return value == "1" ? 1 : 0;
+            StringBuilder sql = new StringBuilder("SELECT citemcode AS citemcode");
+            for (int i = 0; i < cells.Count; i++)
+            {
+                sql.Append(", ").Append(ArcColType.Quote(cells[i].Def.Col.Column)).Append(" AS c")
+                    .Append(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return Rows.One(conn, sql.Append(" FROM ").Append(table).Append(" WHERE citemcode=?").ToString(), new object[] { item });
+        }
+
+        // 提交前在事务里回读写过的列，与写入值不一致就抛出（调用方回滚）。
+        internal static void RequireStored(object conn, string table, string item, List<ArcProjectCell> cells)
+        {
+            Dictionary<string, object> row = ReadCells(conn, table, item, cells);
+            string wrong = row == null ? "citemcode" : Mismatch(row, cells);
+            if (wrong != null)
+            {
+                throw new BridgeException(409, "state_mismatch", "项目栏目 " + wrong + " 保存后的值与写入值不一致，已回滚");
+            }
+        }
+
+        // 读回的值与写入值不一致时返回列名，一致返回 null。
+        internal static string Mismatch(Dictionary<string, object> row, List<ArcProjectCell> cells)
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                ArcCusCol col = cells[i].Def.Col;
+                string raw = ArcRead.Cell(row, "c" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    ?? (col.Column == "bclose" ? "0" : "");
+                if (!ArcColType.Same(cells[i].Def, raw, cells[i].Value ?? ""))
+                {
+                    return col.Column;
+                }
+            }
+            return null;
         }
 
         // 按大类 + 项目编码取项目（单据行引用）；大类或项目不存在 400。at 是错误字段的前缀。

@@ -31,7 +31,7 @@ namespace U8Co
             try
             {
                 ctx.PuInitType = plan.PtCode;
-                PuInv.Open(ctx, 4, PuInv.BillKey("01"), true, out info, out co);
+                PuInv.Open(ctx, 4, PuBillType.Key("01"), true, out info, out co);
                 int psvid = Tran(ctx, kind, co, lines, plan.Date);
                 return Saved(ctx, kind, psvid, lines.Count);
             }

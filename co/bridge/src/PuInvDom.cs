@@ -8,25 +8,9 @@ namespace U8Co
     internal static partial class PuInv
     {
         const string BilledSql = "select convert(varchar(40), isnull(iSumBillQuantity,0)) from rdrecords01 where AutoID=?";
-        const string IdByCodeSql = "select convert(varchar(20), PBVID) from PurBillVouch where cPBVCode=? and cPBVBillType=?";
-
-        // 01 → purbill（专用），02 → ppurbill（普通）；其他发票类型不支持。
-        internal static string BillKey(string billType)
-        {
-            string type = billType == null ? "" : billType.Trim();
-            if (type == "01")
-            {
-                return "purbill";
-            }
-            if (type == "02")
-            {
-                return "ppurbill";
-            }
-            throw new BridgeException(409, "state_mismatch", "只支持采购专用发票和普通发票");
-        }
 
         // Info_PU.Init(login, "普通采购", pt) 引用 {0}；VoucherCO_PU.Init(vt, login, conn, info, true, bill, "普通采购", 0, "", pt)
-        // 引用 {1..7}；pt 是采购类型编码（PuSession.InitType）；bOutTrans=true，事务由桥管。发票 vt 4 + purbill/ppurbill，到货单 vt 2 + "0"。
+        // 引用 {1..7}；pt 是采购类型编码（PuSession.InitType）；bOutTrans=true，事务由桥管。发票 vt 4 + PuBillType.Key，到货单 vt 2 + "0"。
         internal static void Open(WorkContext ctx, int vt, string bill, out object info, out object co)
         {
             Open(ctx, vt, bill, true, out info, out co);
@@ -72,7 +56,7 @@ namespace U8Co
             try
             {
                 ctx.PuInitType = PuGenHead.Pick(job.Head, "cptcode", CoRows.Col(job.Rd, "cPTCode"));
-                Open(ctx, 4, BillKey(job.BillType), job.Red ? RedGenPositive : true, out info, out co);
+                Open(ctx, 4, PuBillType.Key(job.BillType), job.Red ? RedGenPositive : true, out info, out co);
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
                 ReadBlank(co, doms, ctx.Item);
@@ -120,6 +104,7 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 ReadBilled(ctx.Conn, job);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, job.Kind.Name);
                 object[] args = new object[] { doms[0], doms[1], (short)2, "" };
                 object ret = ComUtil.CallRef(co, "VoucherSave2", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -129,12 +114,13 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireBilled(conn, job); }, "发票号 " + job.Code);
-                int id = CoRows.AsId(args[3]);
-                DocMark.Created(ctx.Conn, "purchase_invoice", id, IdByCodeSql, new object[] { job.Code, job.BillType });
+                SavedAsk saved = SavedVoucher.ConfirmInvoice(ctx, job.BillType, args[3], doms[0], max);
+                job.Code = saved.SavedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { RequireBilled(conn, job, saved.Id); }, "发票号 " + job.Code);
+                DocMark.Created(ctx.Conn, job.Kind, saved.Id, saved.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -176,11 +162,11 @@ namespace U8Co
         }
 
         // U8 没把本次数量加到 iSumBillQuantity / PO_Podetails.iInvQTY 就不提交，免得留下删不回去的发票。
-        static void RequireBilled(object conn, InvJob job)
+        static void RequireBilled(object conn, InvJob job, int id)
         {
             if (job.Source == null)
             {
-                RequireFree(conn, job);
+                RequireFree(conn, job, id);
                 return;
             }
             for (int i = 0; i < job.Lines.Count; i++)
@@ -207,44 +193,19 @@ namespace U8Co
             }
         }
 
-        // 已提交。新主键先认 curId，读不到再按发票号 + 类型在新连接上找；都失败是 504。
+        // 已提交。主键在提交前已认定（SavedVoucher）；回读失败是 504。
         static ApiResult AfterSaved(InvJob job, int id)
         {
             WorkContext ctx = job.Ctx;
             try
             {
-                if (id <= 0)
-                {
-                    id = IdByCode(ctx, job);
-                }
-                if (id > 0)
-                {
-                    return EditMsg.Saved(ctx, job.Kind, id, job.Source, job.RdId);
-                }
+                return EditMsg.Saved(ctx, job.Kind, id, job.Source, job.RdId);
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-            }
-            string text = "已保存但未能确定单据标识，发票号 " + job.Code;
-            if (id > 0)
-            {
+                string text = "已保存但未能确定单据标识，发票号 " + job.Code;
                 text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
-            throw new BridgeException(504, "outcome_unknown", text);
-        }
-
-        static int IdByCode(WorkContext ctx, InvJob job)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, IdByCodeSql, new object[] { job.Code, job.BillType }));
-            }
-            finally
-            {
-                AdoXml.Close(conn);
+                throw EditMsg.Lost(ctx, ex, text);
             }
         }
 

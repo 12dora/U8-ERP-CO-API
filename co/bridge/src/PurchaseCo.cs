@@ -271,7 +271,7 @@ namespace U8Co
             return ret;
         }
 
-        static ApiResult Fresh(WorkContext ctx, VoucherKind kind, int id, string action)
+        internal static ApiResult Fresh(WorkContext ctx, VoucherKind kind, int id, string action)
         {
             object conn = null;
             try

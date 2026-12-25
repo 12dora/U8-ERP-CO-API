@@ -26,7 +26,7 @@ namespace U8Co
 
     // arap/merge（并账）在登录前的校验（400）。字段 flag（AR / AP，也是登录子系统）、from、to、lines、digest；
     // 并账日期就是登录日期 date。lines[] 是 {type, id, line_id?, amount?}：type 是 U8 单据类型（应收 26 / 27 / R0，
-    // 应付 01 / 02 / P0），id 是单据号，line_id 是发票行主键（= 往来明细 iBVid），应收单 / 应付单按整单不带 line_id；
+    // 应付 01 / 02 / 03 / P0），id 是单据号，line_id 是发票行主键（= 往来明细 iBVid），应收单 / 应付单按整单不带 line_id；
     // amount 是原币正数，省略即并入该单据（行）在 from 名下的全部余额。处理在 ArapMerge。
     internal static class ArapMergeReq
     {
@@ -41,7 +41,7 @@ namespace U8Co
         const decimal AmountMax = 1000000000000m;
         static readonly string[] LineKeys = new string[] { "type", "id", "line_id", "amount" };
         static readonly string[] ArTypes = new string[] { "26", "27", "R0" };
-        static readonly string[] ApTypes = new string[] { "01", "02", "P0" };
+        static readonly string[] ApTypes = PuBillType.WithApBill();
 
         // meta 的 ops.arap_merge：能并账的四种类型。
         public static bool Handles(VoucherKind kind)
@@ -164,7 +164,7 @@ namespace U8Co
             line.Type = ArapWriteoffReq.Text(map, "type");
             if (Array.IndexOf(TypesOf(flag), line.Type) < 0)
             {
-                throw Bad(flag == "AP" ? "type 只能是 01、02、P0（采购发票、应付单）" : "type 只能是 26、27、R0（销售发票、应收单）", "type");
+                throw Bad(flag == "AP" ? "type 只能是 01、02、03、P0（采购发票、应付单）" : "type 只能是 26、27、R0（销售发票、应收单）", "type");
             }
             string code = ArapWriteoffReq.Text(map, "id").Trim();
             if (code.Length == 0 || code.Length > 30)

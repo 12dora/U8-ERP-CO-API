@@ -32,6 +32,8 @@ namespace U8Co
             public OutHeadAsk Head;
             // 复制来源发货行扩展自定义项时，目标列类型或长度不兼容而跳过的项。
             public List<Dictionary<string, object>> SkippedExtras = new List<Dictionary<string, object>>();
+            // 出库单 → 从发货单带来、改单据前清掉的序列号（StockGenSaleSn）。
+            public readonly Dictionary<int, StockSnEditPlan> Serials = new Dictionary<int, StockSnEditPlan>();
             Dictionary<int, decimal> target;
             List<TrimPlan> plans;
             object trimCo;
@@ -42,6 +44,7 @@ namespace U8Co
                 trimCo = co;
                 try
                 {
+                    LiftSerials(this);
                     List<int> kept = NeedTrim(MadeOf(Ctx.Conn, Made, Sign)) ? TrimIn() : Untrimmed();
                     if (Batch != null)
                     {
@@ -50,6 +53,7 @@ namespace U8Co
                     }
                     ApplyOutHeadIn(this, kept, co);
                     SettleOutLineExtras(this, kept);
+                    SaveSerials(this, kept);
                     return kept;
                 }
                 finally
@@ -303,9 +307,10 @@ namespace U8Co
                     StockDom.SetCell(dom, row, "editprop", "", names);
                     return "";
                 }
+                StockUnits.UnitJob job = new StockUnits.UnitJob();
+                job.Before = StockUnits.Before(row);
                 StockDom.SetCell(dom, row, "iQuantity", StockUnits.Price(OutQty(take, Sign)), names);
                 StockDom.SetCell(dom, row, "editprop", "M", names);
-                StockUnits.UnitJob job = new StockUnits.UnitJob();
                 job.QtyName = "iQuantity";
                 job.NumName = "iNum";
                 job.Force = true;

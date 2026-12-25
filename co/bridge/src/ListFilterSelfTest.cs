@@ -48,7 +48,9 @@ namespace U8Co
             sql = List("arrival", Map("source_type", "purchase_order", "source_code", "P001"), new List<object>());
             Expect("source type cond", sql.Contains("ISNULL(x.iBillType,0)=0"));
             sql = List("production_order", Map("source_type", "bom", "source_id", 2), new List<object>());
-            Expect("source node cond", sql.Contains("WHERE h.BomId = ? AND h.BomType=1)"));
+            Expect("source node cond", sql.Contains("WHERE h.BomId = ? AND h.BomType IN (1, 2))"));
+            Expect("bom list standard by default", List("bom", Map("code", "P1"), ps).Contains(" AND h.BomType = 1"));
+            Expect("bom list alternate", List("bom", Map("bom_type", 2), ps).Contains(" AND h.BomType = 2"));
             Dictionary<string, object> body = Map("type", "material_out", "source_type", "production_order",
                 "source_id", 3);
             sql = VoucherSearchSql.Build(VoucherSearchArgs.Parse(body), new List<object>(), null);
@@ -100,6 +102,8 @@ namespace U8Co
             Refused("bad id", "purchase_in", Map("source_type", "arrival", "source_id", "1"), "source_id");
             Refused("no inventory", "ar_bill", Map("inventory", "M1"), null);
             Refused("no place", "bom", Map("dep_code", "D901"), null);
+            Refused("bom type range", "bom", Map("bom_type", 3), null);
+            Refused("bom type kind", "sale_order", Map("bom_type", 1), null);
         }
 
         static void Trace()

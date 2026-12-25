@@ -9,7 +9,7 @@ namespace U8Co
     // 没有表头 409。表体按 autoid（= 蓝字行 AutoID）只留请求的行、顺序照 U8；随后同红字发票参照退货单：清主键、时间戳、
     // 审核与累计列，表头 sbvid=""、breturnflag=1、editprop=A；每行 iquantity=−qty、金额按比例、单行 BodyCheck、iSBVID=蓝字行、
     // editprop=A。idisp、dlid、idlsid、isosid 照 U8 给的（不自己挂发货单行）。
-    // 保存：CoTrans 里 UPDLOCK 重读蓝字行剩余 → GetVoucherNO → Save(h, b, 0, newId) → 提交前（StockCall.AfterCheck）只核对
+    // 保存：CoTrans 里 UPDLOCK 重读蓝字行剩余 → GetVoucherNO → Save(h, b, 0, newId) → 按 Save 给的主键认新单 → 提交前（StockCall.AfterCheck）只核对
     // 红字发票行：行数、全是负数量、合计、每行 iSBVID 指向的蓝字行与数量。蓝字行所挂发货行的 iSettleQuantity / fVeriBillQty、
     // 订单行 iKPQuantity、U8 是否另生成发货单（DispatchList.SBVID）只记审计（「红冲回写」），暂不核对。
     internal static partial class SaleGen
@@ -17,9 +17,9 @@ namespace U8Co
         // 红字行 iSBVID 写蓝字行 AutoID（剩余与「已全部红冲」靠它）。BlueLinkRequired：保存后没留住就 409 回滚。
         static readonly bool BluePinLink = true;
         static readonly bool BlueLinkRequired = true;
-        const string BlueNewSql = "select b.AutoID, isnull(b.iSBVID,0) as link, convert(varchar(40), -isnull(b.iQuantity,0)) as qty "
+        internal const string BlueNewSql = "select b.AutoID, isnull(b.iSBVID,0) as link, convert(varchar(40), -isnull(b.iQuantity,0)) as qty "
             + "from SaleBillVouchs b inner join SaleBillVouch h on h.SBVID=b.SBVID "
-            + "where h.cSBVCode=? and h.cVouchType=? and h.bReturnFlag=1";
+            + "where h.SBVID=? and h.cVouchType=? and h.bReturnFlag=1";
         // 回写快照：蓝字行所挂发货行的累计开票 / 已复核开票、订单行累计开票（合计）。
         internal const string BlueSnapSql = "select "
             + "convert(varchar(40), isnull((select sum(l.iSettleQuantity) from DispatchLists l where l.iDLsID in "
@@ -31,9 +31,7 @@ namespace U8Co
         // 新红字发票表头 iDisp、U8 是否生成了反指它的发货单。
         internal const string BlueNewHeadSql = "select isnull(h.iDisp,0) as disp, "
             + "(select count(*) from DispatchList d where d.SBVID=h.SBVID) as made from SaleBillVouch h "
-            + "where h.cSBVCode=? and h.cVouchType=? and h.bReturnFlag=1";
-        const string BlueIdByCodeSql = "select top 1 SBVID from SaleBillVouch "
-            + "where cSBVCode=? and isnull(bReturnFlag,0)=1 order by SBVID desc";
+            + "where h.SBVID=? and h.bReturnFlag=1";
 
         static ApiResult BuildBlueRed(BlueJob job)
         {
@@ -43,13 +41,14 @@ namespace U8Co
             object[] doms = new object[2];
             try
             {
+                job.Pins = BluePins(job);
                 SaSession.OpenSa(ctx.Conn, ctx.Session.Login, job.Want.Vt, out sys, out co);
                 BlueNegaDoms(job, co, doms);
                 BlueHeadFill(job, sys, doms);
                 BlueFillLines(job, co, doms);
                 string code;
                 int id = SaveBlueRed(job, co, doms, out code);
-                return AfterSave(ctx, job.Kind, id, code, Echo(InvIdSql, "SBVID", BlueSourceName, job.BlueId));
+                return AfterSave(ctx, job.Kind, id, code, Echo(BlueSourceName, job.BlueId));
             }
             finally
             {
@@ -122,7 +121,7 @@ namespace U8Co
             DropExtra(doms[0]);
             object row = OneRow(doms[0]);
             ClearAttrs(doms[0], row, RInvHeadClear, DomRows.Schema(doms[0]));
-            ApplyFields(doms[0], row, job.Head, true);
+            ApplyFields(doms[0], row, job.Head, true, false, job.Pins);
             DomRows.Set(doms[0], row, "ddate", job.Date);
             BlueCredit(job, doms[0], row);
             SaleBank.Fill(job.Ctx.Conn, doms[0], row);
@@ -149,8 +148,13 @@ namespace U8Co
                 {
                     CoRows.Note(job.Ctx.Item, "BodyCheck " + msg);
                 }
+                ShipLine want = new ShipLine();
+                want.LineId = line.LineId;
+                want.Qty = -line.Qty;
+                want.Sum = line.Sum;
+                ApplySum(job.Ctx, co, doms, At(doms[1], i), want);
                 object row = At(doms[1], i);
-                ApplyFields(doms[1], row, line.Fields, false);
+                ApplyFields(doms[1], row, InvLineDom(line.Fields), false);
                 if (BluePinLink)
                 {
                     DomRows.Set(doms[1], row, "isbvid", Id(line.LineId), schema);
@@ -170,8 +174,10 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                RefuseBlueRoom(job);
+                // 加锁重读蓝字行后再核一次剩余（计划时的剩余可能已被并发红冲用掉）。
+                RequireBlueRoom(ctx.Conn, job.BlueId, BlueNeed(job.Lines), true);
                 string before = BlueSnap(ctx.Conn, job.BlueId);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, "sale_invoice");
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cSBVCode");
                 if (no.Length == 0)
                 {
@@ -179,8 +185,6 @@ namespace U8Co
                 }
                 SoDom.SetAttr(doms[0], "cSBVCode", no);
                 SoDom.SetAttr(doms[0], "sbvid", "");
-                savedCode = no;
-                job.Code = no;
                 object[] args = new object[] { doms[0], doms[1], (short)0, "" };
                 object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -190,8 +194,12 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireBlueRedSaved(conn, job, before); }, "红字发票 " + no);
-                int id = ResolveBlueRedId(ctx, args[3], doms[0], no);
+                SavedAsk saved = SavedVoucher.Confirm(ctx, "sale_invoice", args[3], doms[0], max);
+                int id = saved.Id;
+                savedCode = saved.SavedCode;
+                no = savedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { RequireBlueRedSaved(conn, job, id, before); }, "红字发票 " + no);
+                SalePins.Settle(ctx.Conn, ctx.Item, job.Pins, id, no);
                 SaleParity.EnforceAfter(ctx, "sale_invoice", id, "红字发票 " + no, false);
                 DocMark.Created(ctx.Conn, "sale_invoice", id, no);
                 CoTrans.CommitSeen(ctx.Conn);
@@ -205,52 +213,40 @@ namespace U8Co
             }
         }
 
-        // 红字发票主键：先认 Save 的 vNewID、再认 DOM 的 sbvid；仍为 0 时在同一事务里按单号查回，读不到就 409 回滚。
-        static int ResolveBlueRedId(WorkContext ctx, object rawId, object headDom, string no)
+        static Dictionary<int, decimal> BlueNeed(List<BlueLine> lines)
         {
-            int id = CoRows.AsId(rawId);
-            if (id <= 0)
+            Dictionary<int, decimal> need = new Dictionary<int, decimal>();
+            for (int i = 0; i < lines.Count; i++)
             {
-                id = CoRows.AsId(SoDom.Attr(headDom, "sbvid"));
+                need[lines[i].LineId] = lines[i].Qty;
             }
-            if (id > 0)
-            {
-                return id;
-            }
-            int found = 0;
-            StockCall.AfterCheck(ctx, delegate(object conn)
-            {
-                found = CoRows.AsId(Rows.Scalar(conn, BlueIdByCodeSql, new object[] { no }));
-                if (found <= 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", "保存后未能读回红字发票主键，已回滚");
-                }
-            }, "红字发票 " + no);
-            return found;
+            return need;
         }
 
-        // 加锁重读蓝字行后再核一次剩余（计划时的剩余可能已被并发红冲用掉）。
-        static void RefuseBlueRoom(BlueJob job)
+        // 请求给了扩展自定义项或 isum 时按蓝字行逐行核对并补写（SalePins.ForBlueRed），否则 null。
+        static SalePins BluePins(BlueJob job)
         {
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(job.Ctx.Conn, BlueLineLockSql, new object[] { job.BlueId });
-            Dictionary<int, decimal> left = new Dictionary<int, decimal>();
-            for (int i = 0; i < rows.Count; i++)
+            Dictionary<string, object>[] fields = new Dictionary<string, object>[job.Lines.Count];
+            List<InvPinLine> lines = new List<InvPinLine>();
+            bool sums = false;
+            for (int i = 0; i < fields.Length; i++)
             {
-                left[CoRows.AsId(CoRows.Col(rows[i], "AutoID"))] = BlueLeft(rows[i]);
+                BlueLine line = job.Lines[i];
+                fields[i] = line.Fields;
+                sums = sums || line.Sum != 0m;
+                InvPinLine one = new InvPinLine();
+                one.SrcLine = line.LineId;
+                one.Qty = -line.Qty;
+                one.Sum = line.Sum;
+                one.Fields = line.Fields;
+                lines.Add(one);
             }
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                decimal room;
-                if (!left.TryGetValue(job.Lines[i].LineId, out room) || job.Lines[i].Qty > room + 0.000001m)
-                {
-                    throw new BridgeException(409, "state_mismatch", "超过可生单数量");
-                }
-            }
+            return NeedsRedPins(job.Head, fields, sums) ? SalePins.ForBlueRed(job.Ctx.Conn, job.Date, job.Head, lines) : null;
         }
 
-        static void RequireBlueRedSaved(object conn, BlueJob job, string before)
+        static void RequireBlueRedSaved(object conn, BlueJob job, int id, string before)
         {
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, BlueNewSql, new object[] { job.Code, job.Want.Vouch });
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, BlueNewSql, new object[] { id, job.Want.Vouch });
             Dictionary<int, decimal> got = new Dictionary<int, decimal>();
             decimal total = 0m;
             int pos = 0;
@@ -264,11 +260,11 @@ namespace U8Co
                 got.TryGetValue(link, out sum);
                 got[link] = sum + qty;
             }
-            NoteBlueMoves(conn, job, before);
+            NoteBlueMoves(conn, job, id, before);
             string bad = BlueMismatch(job.Lines, rows.Count, pos, total, got, BlueLinkRequired);
             if (bad.Length > 0)
             {
-                NoteBack(job.Ctx.Item, "新发票 " + job.Code + " " + bad);
+                NoteBack(job.Ctx.Item, "新发票 " + Id(id) + " " + bad);
                 throw new BridgeException(409, "u8_rejected", "U8 保存的红字发票行与请求不一致");
             }
         }
@@ -282,7 +278,7 @@ namespace U8Co
             {
                 want = want + plan[i].Qty;
             }
-            if (count != plan.Count || nonNegative != 0 || !Near(total, want))
+            if (count != plan.Count || nonNegative != 0 || !StockUnits.QtySame(total, want))
             {
                 return "行数 " + Id(count) + " 非负行 " + Id(nonNegative) + " 合计 " + Num(total) + "/" + Num(want);
             }
@@ -293,7 +289,7 @@ namespace U8Co
             for (int i = 0; i < plan.Count; i++)
             {
                 decimal got;
-                if (!byLink.TryGetValue(plan[i].LineId, out got) || !Near(got, plan[i].Qty))
+                if (!byLink.TryGetValue(plan[i].LineId, out got) || !StockUnits.QtySame(got, plan[i].Qty))
                 {
                     return "蓝字行 " + Id(plan[i].LineId) + " 的红字行没有 iSBVID 关联或数量不符";
                 }
@@ -313,12 +309,12 @@ namespace U8Co
         }
 
         // 只记审计：发货行累计开票 / 已复核开票 / 订单行累计开票 前→后，新发票 iDisp、U8 生成的发货单数。读失败不影响保存。
-        static void NoteBlueMoves(object conn, BlueJob job, string before)
+        static void NoteBlueMoves(object conn, BlueJob job, int id, string before)
         {
             try
             {
                 string after = BlueSnap(conn, job.BlueId);
-                Dictionary<string, object> head = Rows.One(conn, BlueNewHeadSql, new object[] { job.Code, job.Want.Vouch });
+                Dictionary<string, object> head = Rows.One(conn, BlueNewHeadSql, new object[] { id });
                 string shape = head == null ? "?" : CoRows.Col(head, "disp") + "/" + CoRows.Col(head, "made");
                 CoRows.Note(job.Ctx.Item, "红冲回写 st/vb/kp " + before + "→" + after + " idisp/发货单 " + shape);
             }

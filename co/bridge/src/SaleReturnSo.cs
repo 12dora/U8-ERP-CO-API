@@ -37,9 +37,10 @@ namespace U8Co
             job.DlCode = "";
             string soCode = OpenOrder(ctx.Conn, sourceId);
             job.Lines = PlanReturn(ctx.Conn, sourceId, lines, true);
+            RequireDistinct(job.Lines);
             for (int i = 0; i < job.Lines.Count; i++)
             {
-                if (job.Lines[i].Qty > job.Lines[i].RoomU)
+                if (StockUnits.QtyOver(job.Lines[i].Qty, job.Lines[i].RoomU))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可退货数量（订单行累计发货数量）");
                 }
@@ -110,7 +111,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
-            if (line.Qty > SoRoom(row))
+            if (StockUnits.QtyOver(line.Qty, SoRoom(row)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可退货数量（订单行累计发货数量）");
             }

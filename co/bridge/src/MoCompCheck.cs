@@ -130,6 +130,10 @@ namespace U8Co
             Check(bad, who, "用量", op.BaseN == b.BaseN && op.BaseD == b.BaseD);
             Check(bad, who, "损耗率", op.Scrap == b.CompScrap);
             Check(bad, who, "领料方式", op.Wip == MoUpdateSql.Int(b.Get("WIPType")));
+            foreach (string what in MoCompExtra.Diff(op, b))
+            {
+                Check(bad, who, what, false);
+            }
         }
 
         static void Check(List<string> bad, string who, string what, bool ok)

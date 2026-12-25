@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 要写入多货位的一行。Line 为 0 表示本次新增的行，保存后按 Order（本次第几个新增行）找回主键。
+    // 要写入多货位的一行。Order 大于 0 表示本次第几个新增行，保存后由 StockNewRows 找回主键 Line。
     internal sealed class StockPosTarget
     {
         public string At;
@@ -57,6 +57,7 @@ namespace U8Co
                     ComUtil.ReleaseOne(rows[i]);
                 }
             }
+            List<StockBodyLine> sent = StockNewRows.Sent(body, StockSn.Find(kind), false);
             StockCheck inner = at.After;
             at.After = delegate(object conn)
             {
@@ -65,7 +66,7 @@ namespace U8Co
                     inner(conn);
                 }
                 RequireTran(ctx, at.Method);
-                edit.SaveNew(ctx, co, StockCall.NewId(ctx, at.Args[6]), 0);
+                edit.SaveNew(ctx, co, StockCall.NewId(ctx, at.Args[6]), sent, new HashSet<int>());
             };
             return at;
         }
@@ -79,10 +80,11 @@ namespace U8Co
             }
             StockCheck before = at.Before;
             StockCheck after = at.After;
-            int last = 0;
+            List<StockBodyLine> sent = StockNewRows.Sent(at.Args[2], StockSn.Find(edit.Kind), true);
+            HashSet<int> had = null;
             at.Before = delegate(object conn)
             {
-                last = StockPosTemp.LastLine(conn, edit.Kind, edit.Id);
+                had = edit.Keys(conn);
                 edit.SaveOld(ctx, co);
                 if (before != null)
                 {
@@ -97,7 +99,7 @@ namespace U8Co
                 }
                 RequireTran(ctx, at.Method);
                 edit.SaveLate(ctx, co);
-                edit.SaveNew(ctx, co, edit.Id, last);
+                edit.SaveNew(ctx, co, edit.Id, sent, had);
                 edit.ConfirmOld(conn);
             };
             return at;
@@ -193,7 +195,7 @@ namespace U8Co
             binned = bins;
         }
 
-        // 本次新增的一行（带不带 positions 都要登记，用来对上保存后的行序）。
+        // 本次新增的一行（带不带 positions 都要登记，用来核对行数）。
         public void Add(object dom, object row, List<string> names, StockPosRec[] recs, string at)
         {
             added++;
@@ -265,8 +267,14 @@ namespace U8Co
             }
         }
 
-        // after：保存之前本单最大的行主键（新增单据为 0），比它大的就是本次新增的行。
-        public void SaveNew(WorkContext ctx, object co, int id, int after)
+        // 单据现有明细行的主键。
+        public HashSet<int> Keys(object conn)
+        {
+            return new HashSet<int>(StockNewRows.Saved(conn, StockSn.Find(Kind), Id).ConvertAll(delegate(StockBodyLine l) { return l.Line; }));
+        }
+
+        // sent：待保存表体里新增的行，与登记次序相同；had：保存之前已有的行主键（新增单据为空集）。
+        public void SaveNew(WorkContext ctx, object co, int id, List<StockBodyLine> sent, HashSet<int> had)
         {
             List<StockPosTarget> list = Targets.FindAll(delegate(StockPosTarget t) { return t.Order > 0; });
             if (list.Count == 0)
@@ -277,16 +285,21 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", "未能确定新单主键，货位没有保存");
             }
-            List<int> lines = StockPosTemp.LinesAfter(ctx.Conn, Kind, id, after);
-            if (lines.Count != added)
-            {
-                throw new BridgeException(409, "u8_rejected", "保存后的明细行数与请求不符，货位没有保存");
-            }
-            for (int i = 0; i < list.Count; i++)
-            {
-                list[i].Line = lines[list[i].Order - 1];
-            }
+            Locate(list, added, sent, StockNewRows.Saved(ctx.Conn, StockSn.Find(Kind), id).FindAll(delegate(StockBodyLine l) { return !had.Contains(l.Line); }));
             Save(ctx, co, id, list, true);
+        }
+
+        // 新增行保存后的主键（StockNewRows）；added 是登记的新增行数，行数不符不保存。
+        internal static void Locate(List<StockPosTarget> list, int added, List<StockBodyLine> sent, List<StockBodyLine> fresh)
+        {
+            if (sent.Count != added || fresh.Count != added)
+            {
+                throw new BridgeException(409, "state_mismatch", "保存后的明细行数与请求不符，货位没有保存");
+            }
+            foreach (StockPosTarget target in list)
+            {
+                target.Line = StockNewRows.KeyOf(sent, fresh, target.Order - 1, target.At);
+            }
         }
 
         void Save(WorkContext ctx, object co, int id, List<StockPosTarget> list, bool fresh)

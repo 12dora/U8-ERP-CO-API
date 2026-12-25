@@ -4,7 +4,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、不合格品记录单（45）和处理单（46）的写路由分派和共用闸门。Dispatch.Handle 先问这里，
     // 返回 null 再走原来的路由表。读取仍走 VoucherRead → StockCo.Load，这里只在读取前挡住 AssemVouch 里别的单据类型。
     // 登录前的闸门（Creatable / Deletable / Updatable、字段拦截）照常在 Requests 里做。
     internal static class StockMisc
@@ -22,13 +22,25 @@ namespace U8Co
                 return false;
             }
             string st = kind.StType;
-            return Assem(st) || st == "62" || st == "18" || st == MaterialApp.StType;
+            return Assem(st) || st == "62" || st == "18" || st == MaterialApp.StType || StockScrap.Is(st);
         }
 
         // AssemVouch 里的三种单据：形态转换 15、组装 13、拆卸 14（按 cVouchType 区分）。
         internal static bool Assem(string st)
         {
             return st == "15" || st == "13" || st == "14";
+        }
+
+        // 与别的单据类型同表、按表头 cVouchType 区分的：AssemVouch 的三种、ScrapVouch 的两种。
+        internal static bool SharesTable(string st)
+        {
+            return Assem(st) || StockScrap.Is(st);
+        }
+
+        // 审核时会生成其他出入库单（Makers 里登记）。
+        internal static bool MakesVouch(string st)
+        {
+            return MakerOf(st) != null;
         }
 
         // 组装单、拆卸单：行类型是套件 / 散件（形态转换是转换前 / 转换后）。
@@ -110,12 +122,12 @@ namespace U8Co
             return CoRows.AsId(n) > 0;
         }
 
-        // 预检表头（货位调整单的修改也用：只要单号、审核人、审批流标志）。AssemVouch 的三种单据只认本类型的 cVouchType，
+        // 预检表头（货位调整单的修改也用：只要单号、审核人、审批流标志）。同表的单据（SharesTable）只认本类型的 cVouchType，
         // 别的类型当作不存在。
         internal static Dictionary<string, object> Head(object conn, VoucherKind kind, int id)
         {
             Dictionary<string, object> row = Rows.One(conn, HeadSql(kind), new object[] { id });
-            if (row != null && Assem(kind.StType) && StockMsg.Col(row, "cVouchType") != kind.StType)
+            if (row != null && SharesTable(kind.StType) && StockMsg.Col(row, "cVouchType") != kind.StType)
             {
                 return null;
             }
@@ -126,7 +138,7 @@ namespace U8Co
         {
             string sql = "select " + kind.CodeColumn + ", " + kind.VerifierColumn + ", " + kind.VerifyDateColumn
                 + ", iswfcontrolled, csource";
-            if (Assem(kind.StType))
+            if (SharesTable(kind.StType))
             {
                 sql = sql + ", cVouchType";
             }
@@ -182,80 +194,111 @@ namespace U8Co
             }
         }
 
-        // 弃审前：形态转换单、组装单、拆卸单、盘点单审核生成的其他出入库单若已审核，U8 弃审会失败，先说清楚
+        // 弃审前：形态转换单、组装单、拆卸单、盘点单、不合格品记录单审核生成的其他出入库单若已审核，U8 弃审会失败，先说清楚
         // （08/09 本身也不能单独弃审）。生成的单据按表头 cBusCode = 来源单号、cSource / cBusType 认。
         internal static void RefuseUndo(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
             RefuseEdit(kind, head);
-            if (kind.StType == "62" || MaterialApp.Handles(kind))
+            if (!MakesVouch(kind.StType))
             {
                 return;
             }
-            string code = StockMsg.Col(head, kind.CodeColumn);
-            string filter = MadeFilter(kind.StType);
-            string one = " r.ID from {0} r where " + filter
-                + " and r.cBusCode=? and nullif(ltrim(rtrim(r.cHandler)), N'') is not null";
-            string sql = "select top 1" + string.Format(one, "RdRecord08")
-                + " union all select top 1" + string.Format(one, "RdRecord09");
-            if (Rows.One(conn, sql, new object[] { code, code }) != null)
+            RefuseVerified(Made(conn, kind, StockMsg.Col(head, kind.CodeColumn), false));
+        }
+
+        // 弃审前和弃审事务里（锁住生成单之后）都用。
+        internal static void RefuseVerified(List<StockMade> docs)
+        {
+            if (docs.Exists(delegate(StockMade made) { return made.Verified; }))
             {
                 throw new BridgeException(409, "state_mismatch", "生成的其他出入库单已审核，请先弃审");
             }
         }
 
-        // 形态转换单、组装单、拆卸单审核生成的其他出入库单主键（made 是 other_in 或 other_out，code 是来源单号）。
-        internal static List<int> MadeIds(object conn, VoucherKind kind, VoucherKind made, string code)
+        // 来源单据（单号 code）审核生成的其他出入库单，只查该来源会生成的类型（StockMaker.Types）。
+        // locked：在事务里按主键逐张加更新锁再读审核人，之后到事务结束别的会话不能审核或修改它们。
+        internal static List<StockMade> Made(object conn, VoucherKind kind, string code, bool locked)
         {
-            List<int> ids = new List<int>();
-            string sql = "select r.ID from " + made.HeadTable + " r where " + MadeFilter(kind.StType) + " and r.cBusCode=?";
-            List<Dictionary<string, object>> rows = LineCap.QueryAll(conn, sql, new object[] { code });
-            for (int i = 0; rows != null && i < rows.Count; i++)
+            List<StockMade> docs = new List<StockMade>();
+            foreach (string name in MadeTypes(kind.StType))
             {
-                ids.Add(CoRows.AsId(CoRows.Col(rows[i], "ID")));
+                VoucherKind made = Kinds.Find(name);
+                string ids = "select r.ID from " + made.HeadTable + " r where " + MadeFilter(kind.StType) + " and r.cBusCode=?";
+                string one = "select r." + made.VerifierColumn + " from " + made.HeadTable + " r"
+                    + (locked ? " with (UPDLOCK, ROWLOCK)" : "") + " where r.ID=?";
+                foreach (Dictionary<string, object> row in LineCap.QueryAll(conn, ids, new object[] { code }))
+                {
+                    int id = CoRows.AsId(CoRows.Col(row, "ID"));
+                    Dictionary<string, object> head = Rows.One(conn, one, new object[] { id });
+                    if (head != null)
+                    {
+                        docs.Add(new StockMade(made, id, StockMsg.Col(head, made.VerifierColumn).Length > 0));
+                    }
+                }
             }
-            return ids;
+            return docs;
         }
 
-        // 08/09 由哪种单据审核生成的唯一认法，按此顺序判断：{ 来源单据短码, 名称, cSource 模式, cBusType 模式… }。
-        // 模式是 LIKE 写法（「X%」前缀，「%X%」包含）。MadeBy、弃审前检查、单据追溯和来源单据筛选共用。
+        // 08/09 由哪种单据审核生成的唯一认法，按此顺序判断。MadeBy、弃审、单据追溯、来源单据筛选和排程锁键共用。
         internal const string TransferSt = "12";
+        const string OutName = "other_out";
+        const string InName = "other_in";
+        static readonly string[] Both = new string[] { OutName, InName };
 
-        static readonly string[][] Makers = new string[][]
+        static readonly StockMaker[] Makers = new StockMaker[]
         {
-            new string[] { TransferSt, "调拨单", "%调拨%", "%调拨%" },
-            new string[] { "15", "形态转换单", "%形态转换%", "%转换%" },
-            new string[] { "13", "组装单", "组装%", "组装%" },
-            new string[] { "14", "拆卸单", "拆卸%", "拆卸%" },
-            new string[] { "18", "盘点单", "%盘点%", "%盘盈%", "%盘亏%" }
+            new StockMaker(TransferSt, "调拨单", Both, "%调拨%", "%调拨%"),
+            new StockMaker("15", "形态转换单", Both, "%形态转换%", "%转换%"),
+            new StockMaker("13", "组装单", Both, "组装%", "组装%"),
+            new StockMaker("14", "拆卸单", Both, "拆卸%", "拆卸%"),
+            new StockMaker("18", "盘点单", Both, "%盘点%", "%盘盈%", "%盘亏%"),
+            new StockMaker(StockScrap.RecordSt, StockScrap.RecordTitle, new string[] { OutName }, "不合格品%", "不合格品%")
         };
+
+        static StockMaker MakerOf(string st)
+        {
+            return Array.Find(Makers, delegate(StockMaker m) { return m.St == st; });
+        }
+
+        // 该来源单据审核会生成的单据类型；不生单的类型为空。
+        internal static string[] MadeTypes(string st)
+        {
+            StockMaker maker = MakerOf(st);
+            return maker == null ? new string[0] : maker.Types;
+        }
+
+        // 排程锁键 "made:<生成类型>"：来源单据弃审会删除生成单，但生成单主键入队前查不到；
+        // 弃审来源单据、写入其他出入库单都持这把键，两者串行。其余请求为空。
+        internal static string[] MadeLocks(WorkItem item)
+        {
+            if (item.Type == null || !WriteGate.IsWrite(item.Path))
+            {
+                return new string[0];
+            }
+            string name = item.Type.Name;
+            string[] types = Array.IndexOf(Both, name) >= 0 ? new string[] { name }
+                : item.Path == V + "verify" && item.Action == "unverify" && item.Type.Family == "st" ? MadeTypes(item.Type.StType)
+                : new string[0];
+            return Array.ConvertAll(types, delegate(string type) { return "made:" + type; });
+        }
 
         // 生成的 08/09 的来源条件（别名 r）。
         internal static string MadeFilter(string st)
         {
-            string[] maker = Array.Find(Makers, delegate(string[] m) { return m[0] == st; });
-            StringBuilder sql = new StringBuilder("(r.cSource like N'").Append(maker[2]).Append('\'');
-            for (int i = 3; i < maker.Length; i++)
+            StockMaker maker = MakerOf(st);
+            StringBuilder sql = new StringBuilder("(r.cSource like N'").Append(maker.Source).Append('\'');
+            foreach (string bus in maker.BusTypes)
             {
-                sql.Append(" or r.cBusType like N'").Append(maker[i]).Append('\'');
+                sql.Append(" or r.cBusType like N'").Append(bus).Append('\'');
             }
             return sql.Append(')').ToString();
         }
 
-        static bool Matches(string[] maker, Dictionary<string, object> head)
+        static bool Matches(StockMaker maker, Dictionary<string, object> head)
         {
-            if (Like(StockMsg.Col(head, "cSource"), maker[2]))
-            {
-                return true;
-            }
             string bus = StockMsg.Col(head, "cBusType");
-            for (int i = 3; i < maker.Length; i++)
-            {
-                if (Like(bus, maker[i]))
-                {
-                    return true;
-                }
-            }
-            return false;
+            return Like(StockMsg.Col(head, "cSource"), maker.Source)
+                || Array.Exists(maker.BusTypes, delegate(string pattern) { return Like(bus, pattern); });
         }
 
         static bool Like(string text, string pattern)
@@ -269,14 +312,14 @@ namespace U8Co
                 : text.StartsWith(part, StringComparison.Ordinal);
         }
 
-        // 读取前：AssemVouch 里的 id 若不是本类型（形态转换、组装、拆卸互相），按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
+        // 读取前：同表的 id 若不是本类型，按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
         internal static void RefuseOtherAssem(object conn, VoucherKind kind, int id)
         {
-            if (!Assem(kind.StType))
+            if (!SharesTable(kind.StType))
             {
                 return;
             }
-            string type = Rows.Scalar(conn, "select cVouchType from AssemVouch where ID=?", new object[] { id });
+            string type = Rows.Scalar(conn, "select cVouchType from " + kind.HeadTable + " where ID=?", new object[] { id });
             if (type != null && type.Trim() != kind.StType)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -290,8 +333,11 @@ namespace U8Co
             {
                 return "";
             }
-            string[] maker = Array.Find(Makers, delegate(string[] m) { return Matches(m, head); });
-            return maker == null ? "" : maker[1];
+            StockMaker maker = Array.Find(Makers, delegate(StockMaker m)
+            {
+                return Array.IndexOf(m.Types, kind.Name) >= 0 && Matches(m, head);
+            });
+            return maker == null ? "" : maker.Title;
         }
 
         static int Count(Dictionary<string, object> row, string name)
@@ -310,6 +356,10 @@ namespace U8Co
             {
                 return (string[])MaterialApp.RequiredHead.Clone();
             }
+            if (StockScrap.Is(kind.StType))
+            {
+                return new string[] { "coutwhcode" };
+            }
             return kind.StType == "18" ? new string[] { "cwhcode" } : new string[0];
         }
 
@@ -327,7 +377,7 @@ namespace U8Co
             {
                 return (string[])MaterialApp.RequiredLine.Clone();
             }
-            return new string[] { "cinvcode", "icvcquantity" };
+            return new string[] { "cinvcode", StockScrap.Is(kind.StType) ? "iquantity" : "icvcquantity" };
         }
     }
 }

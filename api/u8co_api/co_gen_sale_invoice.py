@@ -3,7 +3,7 @@
 与桥 GenSources、SaleGenInvPlan、SaleGenInvRed、SaleGenRed、SalePinsInv 一致。
 
 - sources（形状与通用限制见 co_gen_sources）：单张的 id + lines 是 n = 1 的同一条路径。用于参照发货单（source_type 省略或 dispatch，
-  可并入已开票退货单 bReturnFlag=1 且 bneedbill=1）或参照多张退货单单独开红票（source_type=sale_return）；红冲不收。
+  可并入已开票退货单 bReturnFlag=1 且 bneedbill=1）或参照多张退货单单独开红票（source_type=sale_return）；红冲只收单张。
 - 蓝字发票（source_type 省略或 dispatch）：同一客户、业务类型、币种、汇率、表头税率，每张非期初、已审核、未关闭；
   蓝字行 quantity 为正、红字退货行 quantity 为负（未开票退货 bneedbill=0 返回 400 return_not_billable），
   绝对值不超过各行带符号可开票余量；并入退货行时须开启桥的 allowMixedReturnInvoices 开关（缺省关闭），
@@ -14,7 +14,7 @@
   cbdefineN（SaleBillVouchs_extradefine），保存后同一事务回读；列须在账套里存在，没有扩展表或该列时 400。
 - 蓝字发票表头另收汇率 iexchrate：不给时照来源发货单，给了时 U8 按它算各行本币列，保存后回读核对；本位币只能是 1（桥判断）。
 - 蓝字发票表体另收价税合计 isum（原币含税，最多 2 位小数，蓝字行为正、红字退货行为负）：数量仍是 quantity，
-  U8 按价税合计反算单价、金额和税额；保存后回读 iSum 核对。红字发票（sale_return）、红冲（sale_invoice）不收 isum、iexchrate。
+  U8 按价税合计反算单价、金额和税额；保存后回读 iSum 核对。参照退货单的红字发票（sale_return）不收 isum；红冲（sale_invoice）收，小于 0；两者都不收 iexchrate。
 """
 
 from __future__ import annotations

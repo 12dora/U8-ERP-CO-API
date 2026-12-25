@@ -42,18 +42,10 @@ namespace U8Co
             FillLine(ctx, doms, fill, line, rowNo - 1);
         }
 
-        // 新单的主键已由保存时认定（SoSave.SaveDispatch / SaveInvoice → SavedVoucher），AfterSave 不再按单号回查。
+        // 响应里的来源单据。新单的主键、单号由保存时认定（SavedVoucher）。
         static SaveEcho Echo(string sourceName, int sourceId)
         {
-            return Echo(null, null, sourceName, sourceId);
-        }
-
-        // idSql 非空时 AfterSave 按单号回查主键（退货单、红字发票等保存路径沿用）。
-        static SaveEcho Echo(string idSql, string idColumn, string sourceName, int sourceId)
-        {
             SaveEcho echo = new SaveEcho();
-            echo.IdSql = idSql;
-            echo.IdColumn = idColumn;
             echo.SourceName = sourceName;
             echo.SourceId = sourceId;
             return echo;
@@ -82,8 +74,6 @@ namespace U8Co
 
         sealed class SaveEcho
         {
-            internal string IdSql;
-            internal string IdColumn;
             internal string SourceName;
             internal int SourceId;
         }

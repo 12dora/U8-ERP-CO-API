@@ -27,8 +27,9 @@ _MORE = (
     "ap_bill",
 )
 _ARAP = ("ar_receipt", "ap_payment", "ar_bill", "ap_bill")
-# 销售出库单、材料出库单来源库存的可新增行；发货单、退货单、销售发票、到货单、采购退货单、采购发票可新增参照来源的行；由桥按来源判断。
-_CAN_ADD = _ARAP + ("sale_out", "dispatch", "sale_return", "sale_invoice", "material_out", "arrival", "purchase_return", "purchase_invoice")
+# 销售出库单、材料出库单来源库存的可新增行；产成品入库单无来源、参照生产订单或产品检验单的可新增行；发货单、退货单、销售发票、到货单、采购退货单、采购发票可新增参照来源的行；由桥按来源判断。
+_CAN_ADD = _ARAP + ("sale_out", "dispatch", "sale_return", "sale_invoice", "product_in", "material_out", "arrival",
+                     "purchase_return", "purchase_invoice")
 _NO_ADD = tuple(kind for kind in _MORE if kind not in _CAN_ADD)
 _EDIT = [{"op": "update", "line_id": 7, "iQuantity": 3, "cMemo": "改"}, {"op": "delete", "line_id": 8}]
 _BANNED = {
@@ -100,6 +101,22 @@ def test_purchase_sourced_update_accepts_added_lines() -> None:
         done = _client(fake).post(_UPDATE, json=_update(kind, lines=lines))
         assert done.status_code == 200, (kind, done.text)
         assert fake.calls[-1][1]["lines"] == lines
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"op": "add", "cInvCode": "A", "iQuantity": 1},  # 无来源
+        {"op": "add", "source_line_id": 12, "iQuantity": 1, "cBatch": "B001"},  # 生产订单、普通检验
+        {"op": "add", "source_id": 5, "source_line_id": 12, "iQuantity": 1},  # 合并检验
+    ],
+)
+def test_product_in_added_lines_reach_the_bridge(line: dict) -> None:
+    # 能不能加由桥按单据的来源决定，API 不看来源。
+    fake = FakeBridge()
+    done = _client(fake).post(_UPDATE, json=_update("product_in", lines=[line]))
+    assert done.status_code == 200, done.text
+    assert fake.calls[-1][1]["lines"] == [line]
 
 
 def test_sale_out_added_and_deleted_lines_reach_the_bridge() -> None:

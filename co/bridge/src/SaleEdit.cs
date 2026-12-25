@@ -196,7 +196,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已在应收系统审核");
             }
-            // 红字发票（bReturnFlag=1）只放行参照退货单生成的，删除与回写核对在 SaleGenRedDel；修改照旧拒绝。
+            // 红字发票（bReturnFlag=1）的形态判定、删除与回写核对在 SaleGenRedDel。
             if (CoRows.FlagOf(snap, "red"))
             {
                 return SaleGen.DeleteRedInvoice(ctx, kind, id, snap);
@@ -313,13 +313,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+                throw EditMsg.Lost(ctx, ex, Unknown(id, code));
             }
         }
 

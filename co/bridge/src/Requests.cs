@@ -19,10 +19,10 @@ namespace U8Co
         static readonly string[][] RouteSpecs = new string[][]
         {
             new string[] { "/u8co/v1/vouchers/load", "type", "id" },
-            new string[] { "/u8co/v1/vouchers/verify", "type", "id", "action" },
-            new string[] { "/u8co/v1/vouchers/create", "type", "head", "lines" },
+            new string[] { "/u8co/v1/vouchers/verify", "type", "id", "action", PuPriceReq.OverwriteKey },
+            new string[] { "/u8co/v1/vouchers/create", "type", "head", "lines", PuPriceReq.OverwriteKey },
             new string[] { "/u8co/v1/vouchers/update", "type", "id", "head", "lines", SaleOutJointReq.DispatchKey, SaleOutJointReq.ReverifyKey,
-                SaleOutJointReq.UnverifyKey },
+                SaleOutJointReq.UnverifyKey, PuPriceReq.OverwriteKey },
             new string[] { "/u8co/v1/vouchers/delete", "type", "id" },
             new string[] { "/u8co/v1/vouchers/close", "type", "id", "action", "line_ids" },
             new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", GenSources.Field,
@@ -296,6 +296,7 @@ namespace U8Co
             draft.Action = item.Action ?? "";
             ApplyOpinion(body, item, path);
             ApplyPayload(body, item, path);
+            item.Serials = StockSnReq.Take(item);
             item.Positions = StockPosReq.Take(item);
             LineCap.ScaleStart(item);
             // 预演模式按路由、类型（档案）、action、生单来源查表，不支持的组合登录前 400。
@@ -356,6 +357,8 @@ namespace U8Co
 
         static void ApplyPayload(Dictionary<string, object> body, WorkItem item, string path)
         {
+            // overwrite 只有供应商存货调价单收（PuPriceReq），别的类型带了 400；运行时从 Body 再取。
+            PuPriceReq.Overwrite(body, item.Type);
             if (path == "/u8co/v1/vouchers/create")
             {
                 FillCreate(body, item, path); // 移到 PuSettleManReq.cs（采购手工结算另有规则）

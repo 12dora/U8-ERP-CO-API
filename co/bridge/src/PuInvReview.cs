@@ -6,7 +6,7 @@ namespace U8Co
 {
     // 采购发票复核 / 取消复核（采购管理的「复核」，写 cVerifier、cAuditDate、cAuditTime、iverifystateex）。
     // 不是应付款管理的审核（cPBVVerifier、Ap_Detail），那一步见 ArapAudit（action arap_verify / arap_unverify）。
-    // 与删除同一 Init（vt 4，purbill / ppurbill），SetVerifyMode(true)，GetVoucherDataById(h, b, "", pbvid, "") 引用 {0,1,4}；
+    // 与删除同一 Init（vt 4，PuBillType.Key），SetVerifyMode(true)，GetVoucherDataById(h, b, "", pbvid, "") 引用 {0,1,4}；
     // 复核 ConfirmBill(h, false) 引用 {1}，取消复核 CancelconfirmBill(h)；返回空为成功，都在 CoTrans 里（测试账套实测可回滚）。
     internal static partial class PuInv
     {
@@ -24,7 +24,7 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            string bill = BillKey(CoRows.Col(row, "cPBVBillType"));
+            string bill = PuBillType.Key(CoRows.Col(row, "cPBVBillType"));
             if (CoRows.Col(row, "cBusType") != "普通采购")
             {
                 throw new BridgeException(409, "state_mismatch", "只支持复核普通采购的发票");

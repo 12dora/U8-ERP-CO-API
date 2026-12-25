@@ -93,6 +93,10 @@ namespace U8Co
             all.AddRange(SigTableGlCashFlow.Rows());
             // 非五项设置的存货核算前向组件（SigTableIa）。
             all.AddRange(SigTableIa.Rows());
+            // 无界面制单引擎（SigTableArapZd）。
+            all.AddRange(SigTableArapZd.Rows());
+            // EAI 分发表转给的组件（SigTableEai）。
+            all.AddRange(SigTableEai.Rows());
             // 票据登记、删除（NotesReg）不再调用 NoteManageAR：NoteSave 无界面时在桥里挂起（测试账套实测），
             // 票据行由桥照 U8 写 AP_Note，收款单仍走上面的 UFAPBO clsCloseBill，没有另外的签名要核对。
             return all.ToArray();
@@ -114,6 +118,7 @@ namespace U8Co
                 Need("login", All, Login, "ShareString", "get 0"),
                 Need("login", All, Login, "UfDbName", "get 0"),
                 Need("login", All, Login, "userToken", "get 0"),
+                Need("login", All, Login, "cEmployeeId", "get 0"),
             };
         }
 
@@ -152,6 +157,8 @@ namespace U8Co
             return new SigNeed[]
             {
                 Need("pu", PuRoutes, "Info_PU.ClsS_Infor", "Init", "callref 3 ref=0"),
+                // PuSession 的备用初始化（InitBySysInfo）取系统信息。
+                Need("pu", PuRoutes, "Info_PU.ClsS_Infor", "Information", "get 0"),
                 Need("pu", PuRoutes, PuCo, "Init", "callref 10 ref=1,2,3,4,5,6,7 tail=0"),
                 Need("pu", PuRoutes, PuCo, "InitBySysInfo", "callref 8 ref=1,2,3,4,5,6,7 tail=0"),
                 Need("pu", PuRoutes, PuCo, "bOutTrans", "set 1 tail=0"),
@@ -175,6 +182,16 @@ namespace U8Co
                 Need("pu", V + "close", PuCo, "CloseArrItems", "callref 4 ref=2 tail=0"),
                 Need("pu", V + "close", PuCo, "OpenArrItems", "callref 4 ref=2 tail=0"),
                 Need("pu", V + "create", PuCo, "GetDefaultVTID", "call 2 tail=0 measured"),
+                // 参照请购单生单取价（PuAppGenCost）：表体 DOM 与 sErr 按引用。
+                Need("pu", V + "generate", PuCo, "DoGetCost", "callref 4 ref=2,3 tail=0 measured"),
+                // 供应商存货调价单（PuPrice，VT 15）：保存、价格检查、审核、弃审。
+                Need("pu", V + "create", PuCo, "GetVoucherData", "callref 3 ref=0,1 tail=2 measured"),
+                Need("pu", V + "create," + V + "update", PuCo, "VoucherSave", "callref 4 ref=3 tail=4 measured"),
+                Need("pu", V + "create," + V + "update," + V + "verify", PuCo, "VerifyVenAndInvPrice", "callref 2 ref=0,1 tail=0 measured"),
+                Need("pu", V + "verify", PuCo, "VerifyVenAndInvPriceForUpdate", "callref 2 ref=0,1 tail=0 measured"),
+                Need("pu", V + "verify", PuCo, "UpdatePriceJust", "call 2 tail=0 measured"),
+                Need("pu", V + "verify", PuCo, "ConfirmVenInvPrice", "call 2 tail=0 measured"),
+                Need("pu", V + "verify", PuCo, "CancelConfirmVenInvPrice", "call 1 tail=0 measured"),
                 // 请购单审核 / 弃审、整单关闭 / 打开（PuApp）。
                 Need("pu", V + "verify", PuCo, "ConfirmApp", "callref 2 ref=1 tail=0"),
                 Need("pu", V + "verify", PuCo, "CancelconfirmApp", "call 2 tail=0"),
@@ -221,11 +238,11 @@ namespace U8Co
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "InitBill", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "GetNumber", "call 2"),
                 Need("st", V + "verify", "Scripting.Dictionary", "", "create 0"),
-                // 序列号（StockSnSave、StockSnDom、StockSnDel，测试账套实测）：新增时 Init / Load / Save，删除前 Save_Batch("del")。
-                Need("st", V + "create," + V + "delete", StockSnSave.ProgId, "Init", "callref 3 ref=0,1,2 tail=0 measured"),
-                Need("st", V + "create", StockSnSave.ProgId, "Load", "callref 8 ref=0,1,2,3,4,5,6,7 tail=1 measured"),
-                Need("st", V + "create", StockSnSave.ProgId, "Save", "callref 8 ref=0,1,2,3,4,5,6,7 tail=0 measured"),
-                Need("st", V + "delete", StockSnSave.ProgId, "Save_Batch", "callref 7 ref=0,1,2,3,4,5,6 tail=1 measured"),
+                // 序列号（StockSnSave、StockSnDom、StockSnDel、StockSnEdit，测试账套实测）：新增、生单、修改时 Init / Load / Save，修改、删除前和发货单带来序列号的销售出库生单 Save_Batch("del")。
+                Need("st", V + "create," + V + "generate," + V + "update," + V + "delete", StockSnSave.ProgId, "Init", "callref 3 ref=0,1,2 tail=0 measured"),
+                Need("st", V + "create," + V + "generate," + V + "update", StockSnSave.ProgId, "Load", "callref 8 ref=0,1,2,3,4,5,6,7 tail=1 measured"),
+                Need("st", V + "create," + V + "generate," + V + "update", StockSnSave.ProgId, "Save", "callref 8 ref=0,1,2,3,4,5,6,7 tail=0 measured"),
+                Need("st", V + "generate," + V + "update," + V + "delete", StockSnSave.ProgId, "Save_Batch", "callref 7 ref=0,1,2,3,4,5,6 tail=1 measured"),
             };
         }
 
@@ -258,6 +275,10 @@ namespace U8Co
                 Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "Transact", "callref 2 ref=1"),
                 Need("gl-write", GlWrite(), "U8PzInsert.clsPZInsert", "ToEAICon", "set 1"),
                 Need("arc-write", ArcWrite, "U8SrvTrans.IClsCommon", "Transact", "callref 2 ref=1 tail=0"),
+                // 批次档案修改（ArcBatchWrite），与 U8 批次档案界面相同的调用。
+                Need("arc-batch-write", "/u8co/v1/archives/update", "U8SrvTrans.IClsCommon", "InitNew", "callref 1 ref=0 tail=0"),
+                Need("arc-batch-write", "/u8co/v1/archives/update", "U8SrvTrans.IClsCommon", "SetbConvertStr", "callref 1 ref=0 tail=0"),
+                Need("arc-batch-write", "/u8co/v1/archives/update", "U8SrvTrans.IClsCommon", "Modify", "callref 3 ref=0,1,2 tail=0"),
                 // 币种、凭证类别的新增（ArcGl）：U8PZInsert.dll 里的 EAI 组件，不设 ToEAICon，只调 Transact。
                 Need("arc-gl-write", "/u8co/v1/archives/create", "U8PzInsert.ICurrency", "Transact", "callref 2 ref=1 measured"),
                 Need("arc-gl-write", "/u8co/v1/archives/create", "U8PzInsert.IDsign", "Transact", "callref 2 ref=1 measured"),
@@ -406,6 +427,9 @@ namespace U8Co
                 list.Add(Need("qm-reject", V + "delete", cos[i], "DelVoucher", "callref 2 ref=0,1 measured"));
             }
             list.Add(Need("qm-reject", all, "UFQMVOCom.clsVoucherVO", "InitByXml", "call 2 measured"));
+            list.Add(Need("qm-reject", all, "UFQMVOCom.clsVoucherVO", "domHead", "get 0"));
+            list.Add(Need("qm-reject", all, "UFQMVOCom.clsVoucherVO", "domBody", "get 0"));
+            list.Add(Need("qm-reject", all, "UFQMVOCom.clsVoucherVO", "RowCount", "get 0"));
             return list.ToArray();
         }
 

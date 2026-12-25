@@ -36,6 +36,9 @@ namespace U8Co
                         Graded(conn, req, bag);
                     }
                     break;
+                default:
+                    ArcContraGuard.Check(conn, req);
+                    break;
             }
         }
 

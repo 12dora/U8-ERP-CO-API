@@ -71,7 +71,7 @@ namespace U8Co
             link.Settled = settled;
             decimal[] slot = EnsureOutSlot(snap, link.AutoId, CoRows.Col(locked, "code"), settled);
             decimal next = slot[0] + slot[1] + link.Take;
-            if ((link.Take > 0m && next > qty + 0.000001m) || (link.Take < 0m && next < qty - 0.000001m))
+            if ((link.Take > 0m && StockUnits.QtyOver(next, qty)) || (link.Take < 0m && StockUnits.QtyOver(qty, next)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过销售出库单 " + link.Code + " 的可开票数量");
             }

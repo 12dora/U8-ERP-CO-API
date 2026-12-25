@@ -85,7 +85,7 @@ namespace U8Co
 
         // 不走通用 EAI 的几类：币种、凭证类别（ArcGl：新增走 U8PzInsert 的 EAI 组件，修改、删除走受控 SQL）、
         // 客户和供应商的银行账户、联系人（ArcPartner）、固定资产卡片和设备台账（U8 官方 EAI 经分发器）、
-        // 汇率（新增走 EAI 分发器，修改、删除走受控 SQL，ArcExchWrite）、收付款协议和自定义项档案、客户存货对照的修改（受控 SQL，ArcKindWrites）。
+        // 汇率（新增走 EAI 分发器，修改、删除走受控 SQL，ArcExchWrite）、批次属性（ArcBatchWrite）、项目分类（ArcProjectCat）、收付款协议、自定义项档案和存货对照的修改、存货对照的删除（受控 SQL，ArcKindWrites）。
         // 不归这里的返回 null。
         static ApiResult WriteSpecial(WorkContext ctx, ArcReq req)
         {
@@ -105,6 +105,14 @@ namespace U8Co
             if (ArcExch.Is(req.Kind))
             {
                 return ArcExchWrite.Write(ctx, req);
+            }
+            if (ArcProjectCat.Is(req.Kind))
+            {
+                return ArcProjectCat.Write(ctx, req);
+            }
+            if (ArcBatch.Is(req.Kind))
+            {
+                return ArcBatchWrite.Update(ctx, req);
             }
             return ArcKindWrites.Write(ctx, req);
         }

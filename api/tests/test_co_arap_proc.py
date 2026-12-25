@@ -168,6 +168,23 @@ def test_transfer_accepts_split_lines_and_bills() -> None:
     assert len(fake.calls[-1][1]["ar_lines"]) == 3
 
 
+def test_freight_invoice_is_an_ap_document() -> None:
+    line, red = ({"type": "03", "id": code, "amount": 5} for code in ("YF0000001", "YF0000002"))
+    bodies = (
+        (_TRANSFER, _with(_TRANSFER_BODY, ap_lines=[line])),
+        (_TRANSFER, _with(_TRANSFER_BODY, flag="AP", ap_lines=[line])),
+        (_MERGE, _with(_MERGE_BODY, flag="AP", lines=[line])),
+        (_RED, _with(_RED_BODY, flag="AP", red=[red], blue=[line])),
+    )
+    for path, body in bodies:
+        fake = _ProcBridge()
+        made = _client(fake).post(path, json=body)
+        assert made.status_code == 200, (path, made.text)
+        assert fake.calls
+    denied = _client(FakeBridge()).post(_MERGE, json=_with(_MERGE_BODY, lines=[line]))
+    assert denied.status_code == 400
+
+
 @pytest.mark.parametrize("side", ["ar_lines", "ap_lines"])
 def test_transfer_refuses_receipts_and_payments(side: str) -> None:
     fake = FakeBridge()

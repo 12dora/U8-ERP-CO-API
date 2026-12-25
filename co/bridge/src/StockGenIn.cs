@@ -95,7 +95,7 @@ namespace U8Co
             Copy(dom, row, schema, "cbatch", line.Batch);
             Copy(dom, row, schema, "cposition", line.Pos);
             Copy(dom, row, schema, "cbmemo", line.Memo);
-            ApplyQty(conn, dom, row, schema);
+            StockUnits.ApplySource(conn, dom, row, line.Src, schema);
         }
 
         // 用采购单价公式按本次数量重算，不把订单金额再乘一遍。StockEditSrcPurAdd 修改新增行复用。
@@ -110,14 +110,14 @@ namespace U8Co
             {
                 ratePct = Num(headRate);
             }
+            ratePct = StockUnits.TaxRate(ratePct);
             decimal r = ratePct / 100m;
             if (r == -1m)
             {
                 throw new BridgeException(400, "bad_request", "税率无效");
             }
             PriceLine line = fx.FromPrice(qty, Num(CoRows.Col(src, byTax ? "iTaxPrice" : "iUnitPrice")), byTax, r);
-            decimal localMoney = fx.HomeMoney(line.Net);
-            decimal localSum = fx.HomeMoney(line.Sum);
+            PriceLine home = fx.HomeOf(line);
             string localUnit = CoRows.Col(src, "_localUnitCost");
             Dictionary<string, string> amt = new Dictionary<string, string>();
             amt["itaxrate"] = ratePct.ToString("0.####", CultureInfo.InvariantCulture);
@@ -128,9 +128,9 @@ namespace U8Co
             amt["ioritaxprice"] = StockUnits.Money(line.Tax);
             amt["iorisum"] = StockUnits.Money(line.Sum);
             amt["iunitcost"] = localUnit.Length > 0 ? localUnit : fx.PriceText(fx.ToHome(line.Unit));
-            amt["iprice"] = StockUnits.Money(localMoney);
-            amt["itaxprice"] = StockUnits.Money(localSum - localMoney);
-            amt["isum"] = StockUnits.Money(localSum);
+            amt["iprice"] = StockUnits.Money(home.Net);
+            amt["itaxprice"] = StockUnits.Money(home.Tax);
+            amt["isum"] = StockUnits.Money(home.Sum);
             return amt;
         }
 
@@ -370,11 +370,6 @@ namespace U8Co
                 return value;
             }
             return fallback ?? "";
-        }
-
-        static string Unknown(string code)
-        {
-            return Unknown(0, code);
         }
 
         static string Unknown(int id, string code)

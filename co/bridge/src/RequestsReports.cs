@@ -64,7 +64,7 @@ namespace U8Co
             new string[] { ReportRoot + "customer_credit", "customer", "controlled_only", "after", "limit" },
             new string[]
             {
-                ReportRoot + "price_list", "kind", "customer", "vendor", "inv", "as_of", "all_dates", "after", "limit"
+                ReportRoot + "price_list", "kind", "customer", "vendor", "inv", "currency", "as_of", "all_dates", "after", "limit"
             },
             // 期初余额（ReportsOpeningReq）：各 module 能带哪些字段在那里再查。
             new string[]

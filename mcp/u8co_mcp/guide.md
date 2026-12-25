@@ -25,4 +25,4 @@
 - 批量：vouchers/load_many（ids 最多 20，COM 读取的类型最多 5）、archives/get_many（codes 最多 20）；单项失败写在该项的 error 里；fields 投影时每项仍保留 id / code / error。
 - u8_read 缺省 compact=true（去掉空值）。fields 只取需要的字段，如 fields=head.ccode,lines.cinvcode。
 - 列表翻页：上一页的 next 作下次 body 的 after。meta 很大，查结构用 u8_describe。
-- 兼容性自检：compat/status 不登录，body 只可带 detail=true；compat/check 立即检查本账套，操作员须是账套主管。
+- 兼容性自检：compat/status 不登录，body 只可带 detail=true；compat/check 查本账套，须账套主管；drift 为差异。

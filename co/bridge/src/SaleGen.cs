@@ -12,7 +12,6 @@ namespace U8Co
         const string BodySql = "select iSOsID, iQuantity, iFHQuantity, cSCloser, iRowNo from SO_SODetails where ID=?";
         const string RefHead = "select * from sale_RefSOVouch_T where id=?";
         const string RefBody = "select * from sale_RefSOVouch_B where isosid=?";
-        const string IdSql = "select top 1 DLID from DispatchList where cDLCode=? order by DLID desc";
         internal const string HeadSkip = SaStamp.Cols + ",id,dlid,cdlcode,ufts,cmaker,cverifier,dverifydate,ivtid,cvouchtype,ddate,"
             + "editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode";
         internal const string BodySkip = "autoid,dlid,idlsid,id,editprop,ufts,corufts,cbsysbarcode,ifhquantity,ifhnum,"
@@ -24,7 +23,7 @@ namespace U8Co
         // 发货单表头的 caddcode、cdefine1–16 和 chdefineN 是核对字段，保存后回读（SalePins）。
         const string HeadKeys = "ddate,cmemo,cwhcode,cdepcode,cpersoncode,cshipaddress,caddcode," + HeadExtra;
         // 表体扩展自定义项 cbdefineN（DispatchLists_extradefine）不进 DOM，SalePins 保存后补写并回读；另收单价 / 税率 / 折扣覆盖（BodyCheck 重算）。
-        const string LineKeys = "cwhcode,cbatch,cmemo," + SaleEditMore.PriceCsv + "," + LineExtra;
+        const string LineKeys = "cwhcode,cbatch,dmadedate,dvdate,cmemo," + SaleEditMore.PriceCsv + "," + LineExtra;
         const string InvHeadKeys = "cvouchtype,ddate,cmemo";
         const string InvLineKeys = "cmemo";
         // 参照退货单的红字发票表体另收表体扩展自定义项 cbdefineN（SaleBillVouchs_extradefine），不收 isum。
@@ -38,7 +37,6 @@ namespace U8Co
             + "isnull(iSettleQuantity,0) as iSettleQuantity, isnull(fretqtywkp,0) as fretqtywkp from DispatchLists where DLID=?";
         const string InvRefHead = "select * from Sales_FHD_T where dlid=?";
         const string InvRefBody = "select * from Sales_FHD_W where idlsid=?";
-        const string InvIdSql = "select top 1 SBVID from SaleBillVouch where cSBVCode=? order by SBVID desc";
         internal const string InvHeadSkip = SaStamp.Cols + ",sbvid,csbvcode,dlid,cdlcode,ufts,cmaker,cverifier,cchecker,dverifydate,ivtid,"
             + "cvouchtype,ddate,editprop,cmemo,ccloser,iswfcontrolled,iverifystate,corufts,csocode,bfirst,cinvalider";
         internal const string InvBodySkip = "autoid,sbvid,dlid,editprop,ufts,corufts,cbsysbarcode,isettlequantity,isettlenum,"
@@ -123,9 +121,7 @@ namespace U8Co
                 string code;
                 int id = red != null ? SaveReturn(red, co, doms, out code)
                     : SoSave.SaveDispatch(ctx, co, doms, fill.Pins, out code);
-                // 发货单：主键、单号已由 SoSave.SaveDispatch（SavedVoucher）按 Save 给的主键认定，不按单号回查；退货单沿用原来的回查。
-                SaveEcho echo = red != null ? Echo(IdSql, "DLID", "sale_order", sourceId) : Echo("sale_order", sourceId);
-                return AfterSave(ctx, kind, id, code, echo);
+                return AfterSave(ctx, kind, id, code, Echo("sale_order", sourceId));
             }
             finally
             {
@@ -235,22 +231,28 @@ namespace U8Co
                     throw BridgeException.BadField("lines.cwhcode", "必须指定仓库");
                 }
                 DomRows.Set(doms[1], row, "cwhcode", wh);
+                StockLotDates.Shipment(ctx.Conn, doms[1], row, wh, line.Fields);
                 DomRows.Set(doms[1], row, "isosid", line.LineId.ToString(CultureInfo.InvariantCulture));
-                if (code.Length > 0)
-                {
-                    DomRows.Set(doms[1], row, "csocode", code);
-                    DomRows.Set(doms[1], row, "cordercode", code);
-                }
-                if (orderNo.Length > 0)
-                {
-                    DomRows.Set(doms[1], row, "iorderrowno", orderNo);
-                }
+                MarkOrder(doms[1], row, code, orderNo);
                 DomRows.Set(doms[1], row, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
                 DomRows.Set(doms[1], row, "editprop", "A");
             }
             finally
             {
                 ComUtil.Final(src);
+            }
+        }
+
+        static void MarkOrder(object dom, object row, string code, string orderNo)
+        {
+            if (code.Length > 0)
+            {
+                DomRows.Set(dom, row, "csocode", code);
+                DomRows.Set(dom, row, "cordercode", code);
+            }
+            if (orderNo.Length > 0)
+            {
+                DomRows.Set(dom, row, "iorderrowno", orderNo);
             }
         }
 
@@ -338,7 +340,7 @@ namespace U8Co
             }
             decimal qty = QtyOf(RawKey(map, "quantity"));
             decimal left = Remain(src, "iFHQuantity");
-            if (qty > left)
+            if (StockUnits.QtyOver(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -445,7 +447,7 @@ namespace U8Co
 
         static bool SkipField(string key, bool head, bool skipWh)
         {
-            if (!head && Meta(key))
+            if (!head && (Meta(key) || StockLotDates.StatedKey(key)))
             {
                 return true;
             }
@@ -488,10 +490,10 @@ namespace U8Co
             return Listed(mark, listed) && SalePins.DefineNo(lower, prefix, 99) > 0;
         }
 
-        // 红冲蓝字销售发票表体的白名单（不收扩展自定义项）。
+        // 红冲蓝字销售发票表体的白名单（同蓝字：收 isum、扩展自定义项）。
         internal static bool RedInvoiceLine(string key)
         {
-            return Allowed(key, false, InvLineKeys, false);
+            return Allowed(key, false, InvBlueLineKeys, false);
         }
 
         static bool Listed(string key, string csv)

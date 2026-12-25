@@ -35,7 +35,7 @@ namespace U8Co
             try
             {
                 ctx.PuInitType = CoRows.Col(job.Head, "cPTCode");
-                PuInv.Open(ctx, 4, PuInv.BillKey(CoRows.Col(job.Head, "cPBVBillType")), true, out info, out co);
+                PuInv.Open(ctx, 4, PuBillType.Key(CoRows.Col(job.Head, "cPBVBillType")), true, out info, out co);
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
                 PurchaseCo.ReadPu(co, doms, pbvid, ctx.Item);

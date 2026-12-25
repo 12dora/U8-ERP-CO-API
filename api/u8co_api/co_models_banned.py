@@ -32,6 +32,8 @@ BANNED = {
     "material_app": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     # 货位调整单（主键、单号、审核人、审核日期）。
     "position_adjust": _ban("Id", "cVouchCode", "chandler", "dVeriDate"),
+    # 不合格品记录单（主键、单号、审核人、审核日期）；处理单同表，见文件末尾。
+    "scrap_record": _ban("Id", "cSpCode", "cVerifyPerson", "dVerifyDate"),
     "dispatch": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),
     "sale_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     "purchase_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
@@ -45,6 +47,8 @@ BANNED = {
     "purchase_return": _ban("ID", "cCode", "cverifier", "cAuditDate"),
     # 退货单，表头表体另走 check_sale_return 白名单。
     "sale_return": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),
+    # 供应商存货调价单。
+    "vendor_price_adjust": _ban("id", "ccode", "cverifier", "dverifydate"),
     # 请购单。
     "purchase_requisition": _ban("ID", "cCode", "cVerifier", "cAuditDate"),
     # 应收应付修改。与桥 Json.Blocked 一致（Kinds 的主键、单号、审核人、审核日期）。
@@ -58,3 +62,4 @@ BANNED = {
 }
 # 组装单、拆卸单同形态转换单（同表 AssemVouch）；到货拒收单同采购退货单（同表 PU_ArrivalVouch）。
 BANNED.update(assembly=BANNED["shape_change"], disassembly=BANNED["shape_change"], arrival_reject=BANNED["arrival"])
+BANNED["scrap_disposal"] = BANNED["scrap_record"]

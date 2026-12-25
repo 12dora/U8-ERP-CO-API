@@ -1,6 +1,7 @@
 """C# 源码读取：把 co/bridge/src/*.cs 里的字符串常量读成 SQL 片段，并报告表名不在常量里的拼接处。
 
-由 scripts/gen-compat-refs.py 使用（cs_literals 给生成器，concat_sites 给测试）。
+记号读取 tokens 由本文件和 SQL 门禁（scripts/quality/sql）共用；cs_literals 和按结构取常量的 call_args / initializer_rows /
+assigned 给 scripts/gen-compat-refs.py，concat_sites 给测试和门禁，constants 给兼容性覆盖测试。
 """
 
 from __future__ import annotations
@@ -8,85 +9,44 @@ from __future__ import annotations
 import re
 
 
-def _skip_char(text: str, i: int) -> int:
-    """C# 字符常量 'x'、'\\n'、'\\u0041'：返回结束引号之后的位置。"""
-    j = i + 1
-    while j < len(text) and text[j] != "'":
-        j += 2 if text[j] == "\\" else 1
-    return j + 1
+_TOKEN = re.compile(
+    r"""(?P<skip>\s+|//[^\n]*|/\*.*?(?:\*/|\Z)|\#[^\n]*)|(?P<verb>@"(?:[^"]|"")*"?)|(?P<str>"(?:[^"\\\n]|\\.)*"?)"""
+    r"""|(?P<chr>'(?:[^'\\]|\\.)*'?)|(?P<num>\d[\w.]*)|(?P<word>@?[^\W\d]\w*)|(?P<op>\+\+|--|=>|[-+*/|&=!<>]=|&&|\|\||\?\?|.)""",
+    re.S,
+)
+_ESCAPE = re.compile(r"\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{1,4}|.)", re.S)
+_ESCAPED = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
+_KINDS = {"verb": "s", "str": "s", "chr": "c", "num": "n", "word": "i", "op": "p"}
 
 
-def _read_regular(text: str, i: int) -> tuple[str, int]:
-    """普通字符串 "..."（i 指向开引号）：返回内容和结束引号之后的位置。转义只保留被转义的字符本身。"""
-    out = []
-    j = i + 1
-    while j < len(text) and text[j] != '"' and text[j] != "\n":
-        if text[j] == "\\" and j + 1 < len(text):
-            out.append(" ")
-            j += 2
+def _unescape(match: re.Match) -> str:
+    body = match.group(1)
+    if len(body) > 1:
+        return chr(int(body[1:], 16))
+    return _ESCAPED.get(body, body)
+
+
+def tokens(text: str) -> list[tuple[str, str, int, int]]:
+    """C# 源码的记号（种类, 文本, 位置, 行号），不含空白、注释和 # 指令行。种类：s 字符串（文本是转义后的内容）、c 字符常量、
+    n 数字、i 标识符和关键字、p 运算符和标点。"""
+    found = []
+    line, seen = 1, 0
+    for match in _TOKEN.finditer(text):
+        name = match.lastgroup
+        if name == "skip":
             continue
-        out.append(text[j])
-        j += 1
-    return "".join(out), j + 1
-
-
-def _read_verbatim(text: str, i: int) -> tuple[str, int]:
-    """逐字字符串 @"..."（i 指向 @）：两个双引号是一个双引号。"""
-    out = []
-    j = i + 2
-    while j < len(text):
-        if text[j] == '"':
-            if j + 1 < len(text) and text[j + 1] == '"':
-                out.append('"')
-                j += 2
-                continue
-            return "".join(out), j + 1
-        out.append(text[j])
-        j += 1
-    return "".join(out), j
-
-
-def _skip_comment(text: str, i: int) -> int:
-    """// 或 /* */ 注释：返回注释之后的位置；不是注释返回 i。"""
-    if text.startswith("//", i):
-        end = text.find("\n", i)
-        return len(text) if end < 0 else end
-    if text.startswith("/*", i):
-        end = text.find("*/", i + 2)
-        return len(text) if end < 0 else end + 2
-    return i
-
-
-def _read_literal(text: str, i: int) -> tuple[str, int]:
-    """i 指向 " 或 @"：读一个字符串常量。"""
-    return _read_verbatim(text, i) if text[i] == "@" else _read_regular(text, i)
-
-
-def _skip_blank(text: str, i: int) -> int:
-    """跳过空白和注释。"""
-    while i < len(text):
-        if text[i].isspace():
-            i += 1
-            continue
-        after = _skip_comment(text, i)
-        if after == i:
-            break
-        i = after
-    return i
-
-
-def _after_plus(text: str, i: int) -> int:
-    """i 之后（跳过空白和注释）若是 +，返回 + 之后下一个有效字符的位置；否则返回 -1。"""
-    j = _skip_blank(text, i)
-    if j >= len(text) or text[j] != "+":
-        return -1
-    return _skip_blank(text, j + 1)
-
-
-def _next_concat(text: str, i: int) -> int:
-    """i 之后若是 + 再接字符串常量，返回那个常量的起点；否则返回 -1。"""
-    j = _after_plus(text, i)
-    return j if j >= 0 and (text.startswith('"', j) or text.startswith('@"', j)) else -1
+        start = match.start()
+        line += text.count("\n", seen, start)
+        seen = start
+        body = match.group()
+        if name == "verb":
+            body = body[2:-1].replace('""', '"')
+        elif name in ("str", "chr"):
+            body = _ESCAPE.sub(_unescape, body[1:-1]) if "\\" in body else body[1:-1]
+        elif name == "word":
+            body = body.lstrip("@")
+        found.append((_KINDS[name], body, start, line))
+    return found
 
 
 _OBJECT_WORDS = r"(?:FROM|JOIN|INTO|UPDATE|USING|APPLY|EXEC|EXECUTE|TABLE)"
@@ -95,96 +55,199 @@ _OBJECT_KEYWORD_END = re.compile(r"\b" + _OBJECT_WORDS + r"\s*\Z", re.I)
 _FORMAT_SITE = re.compile(
     r"\b(?:" + _OBJECT_WORDS + r"|DELETE|MERGE)\s+(?:(?:\[\w+\]|\w+)?\.)*\[?\{\d+\}(?!\]?[A-Za-z.\[{])", re.I
 )
-_NAME_LITERAL = re.compile(r'"((?:\[\w+\]|\w+)(?:\.(?:\[\w+\]|\w*))*)"')
+_NAME = re.compile(r"(?:\[\w+\]|\w+)(?:\.(?:\[\w+\]|\w*))*")
 
 
-def _alternatives(text: str, i: int, body: str) -> list[str]:
-    """body 以 FROM / JOIN 等结尾、之后是 + (c ? "A" : "B") 这样的括号表达式时，括号里是对象名的常量：每个备选拼在 body 之后成一段。"""
-    j = _after_plus(text, i)
-    if j < 0 or not text.startswith("(", j) or not _OBJECT_KEYWORD_END.search(body):
-        return []
-    depth, k = 0, j
-    while k < len(text):
-        if text[k] == '"':
-            k = _read_regular(text, k)[1]
+def _joined(toks: list) -> list[tuple[str, int, int]]:
+    """每组由 + 直接相连的字符串常量：（拼好的内容, 第一个记号的下标, 之后第一个记号的下标）。"""
+    found, i = [], 0
+    while i < len(toks):
+        if toks[i][0] != "s":
+            i += 1
             continue
-        depth += (text[k] == "(") - (text[k] == ")")
-        k += 1
+        start, body = i, toks[i][1]
+        i += 1
+        while _is(toks, i, "+") and i + 1 < len(toks) and toks[i + 1][0] == "s":
+            body += toks[i + 1][1]
+            i += 2
+        found.append((body, start, i))
+    return found
+
+
+def _is(toks: list, i: int, *marks: str) -> bool:
+    """从 i 起依次是这些标点或名字。"""
+    return [t[1] for t in toks[i:i + len(marks)] if t[0] != "s"] == list(marks)
+
+
+def _alternatives(toks: list, i: int, body: str) -> list[str]:
+    """body 以 FROM / JOIN 等结尾、之后是 + (c ? "A" : "B") 这样的括号表达式时，括号里是对象名的常量：每个备选拼在 body 之后成一段。"""
+    if not _is(toks, i, "+", "(") or not _OBJECT_KEYWORD_END.search(body):
+        return []
+    found, depth = [], 0
+    for kind, text, _, _ in toks[i + 1:]:
+        if kind == "s" and _NAME.fullmatch(text):
+            found.append(body + " " + text)
+        depth += (kind == "p") * ((text == "(") - (text == ")"))
         if depth == 0:
             break
-    return [body + " " + m.group(1) for m in _NAME_LITERAL.finditer(text[j:k])]
-
-
-def _after_append(text: str, i: int) -> int:
-    """i 之后若是 ).Append( （StringBuilder 链式调用），返回实参的起点；否则返回 -1。"""
-    for token in (")", ".", "Append", "("):
-        i = _skip_blank(text, i)
-        if not text.startswith(token, i):
-            return -1
-        i += len(token)
-    return _skip_blank(text, i)
+    return found
 
 
 def concat_sites(text: str) -> list[tuple[int, str]]:
     """C# 源码里表名不在字符串常量里的 SQL 拼接处（行号, 片段）：「对象关键字结尾的常量」之后接 + 非常量或 ).Append(非常量)，
     以及常量里对象位置上的 {0} 占位符（string.Format 模板）。这些地方扫不到表名，变量的值若只以裸常量出现或由代码拼出来，
-    要列进 EXTRA_OBJECTS。供测试把新出现的拼接处报给评审。"""
+    要在 scripts/compat_registries.py 里有规则或列进 compat-extra-objects.txt。
+    供测试把新出现的拼接处报给评审。"""
+    toks = tokens(text)
     sites = []
-    i = 0
-    while i < len(text):
-        after = _skip_comment(text, i)
-        if after != i:
-            i = after
+    for body, start, i in _joined(toks):
+        for match in _FORMAT_SITE.finditer(body):
+            sites.append((toks[start][3], " ".join(body[match.start():match.end() + 40].split())))
+        if not _OBJECT_KEYWORD_END.search(body):
             continue
-        ch = text[i]
-        if ch == '"' or (ch == "@" and text.startswith('@"', i)):
-            start = i
-            body, i = _read_literal(text, i)
-            while True:
-                nxt = _next_concat(text, i)
-                if nxt < 0:
-                    break
-                more, i = _read_literal(text, nxt)
-                body += more
-            for match in _FORMAT_SITE.finditer(body):
-                snippet = " ".join(body[match.start():match.end() + 40].split())
-                sites.append((text.count("\n", 0, start) + 1, snippet))
-            if _OBJECT_KEYWORD_END.search(body):
-                j = _after_plus(text, i)
-                if j < 0:
-                    j = _after_append(text, i)
-                if j >= 0 and not text.startswith('"', j) and not text.startswith('@"', j):
-                    sites.append((text.count("\n", 0, j) + 1, " ".join(text[j:j + 60].split())))
-        elif ch == "'":
-            i = _skip_char(text, i)
-        else:
-            i += 1
+        after = i + 1 if _is(toks, i, "+") else i + 4 if _is(toks, i, ")", ".", "Append", "(") else len(toks)
+        if after < len(toks) and toks[after][0] != "s":
+            sites.append((toks[after][3], " ".join(text[toks[after][2]:toks[after][2] + 60].split())))
     return sites
 
 
 def cs_literals(text: str) -> list[str]:
     """C# 源码里可能含库对象名的字符串常量的内容（跳过注释和字符常量）。
     "…" + "…" 这样直接相连的常量先拼成一个（SQL 常被拆在多行里）。"""
-    found = []
-    i = 0
-    while i < len(text):
-        after = _skip_comment(text, i)
-        if after != i:
-            i = after
+    toks = tokens(text)
+    return [part for body, _, i in _joined(toks) for part in [body, *_alternatives(toks, i, body)]]
+
+
+_OPEN = {"(": ")", "{": "}", "[": "]"}
+_CLOSE = frozenset(_OPEN.values())
+
+
+def _mark(tok: tuple) -> str:
+    return tok[1] if tok[0] == "p" else ""
+
+
+def group(toks: list, i: int) -> tuple[list[list], int]:
+    """i 指向开括号：返回按顶层逗号分开的各项（记号列表）和配对闭括号的下标。"""
+    items: list[list] = [[]]
+    depth = 0
+    for j in range(i, len(toks)):
+        mark = _mark(toks[j])
+        depth += (mark in _OPEN) - (mark in _CLOSE)
+        if depth == 0:
+            return [item for item in items if item], j
+        if depth == 1 and mark == ",":
+            items.append([])
+        elif j > i:
+            items[-1].append(toks[j])
+    return [item for item in items if item], len(toks) - 1
+
+
+def _words(toks: list, name: str) -> list[int]:
+    """名字（正则，整词匹配）出现的下标。"""
+    found = re.compile(name)
+    return [i for i, t in enumerate(toks) if t[0] == "i" and found.fullmatch(t[1])]
+
+
+def strings(item: list) -> list[str]:
+    return [t[1] for t in item if t[0] == "s"]
+
+
+def call_args(toks: list, name: str) -> list[list[list]]:
+    """每一处 name(…) 调用（含 new name(…)）的实参列表。"""
+    return [group(toks, i + 1)[0] for i in _words(toks, name) if i + 1 < len(toks) and _mark(toks[i + 1]) == "("]
+
+
+def _initializer(toks: list, i: int) -> int | None:
+    """toks[i] 是一个名字：它定义的花括号初始化块（或方法体）开括号的下标；先遇到分号或多出的闭括号时没有。"""
+    depth = 0
+    for j in range(i + 1, len(toks)):
+        mark = _mark(toks[j])
+        if mark == "{" and depth == 0:
+            return j
+        depth += (mark in ("(", "[")) - (mark in (")", "]"))
+        if depth < 0 or (depth == 0 and mark in (";", "}")):
+            return None
+    return None
+
+
+def initializer_rows(toks: list, name: str) -> list[list[list]]:
+    """name 的初始化块里最内层的花括号行（没有内层时就是块本身），每行是各项的记号列表。"""
+    rows = []
+    for i in _words(toks, name):
+        start = _initializer(toks, i)
+        if start is None:
             continue
-        ch = text[i]
-        if ch == '"' or (ch == "@" and text.startswith('@"', i)):
-            body, i = _read_literal(text, i)
-            while True:
-                nxt = _next_concat(text, i)
-                if nxt < 0:
-                    break
-                more, i = _read_literal(text, nxt)
-                body += more
-            found.append(body)
-            found.extend(_alternatives(text, i, body))
-        elif ch == "'":
-            i = _skip_char(text, i)
-        else:
+        end = group(toks, start)[1]
+        opens: list[int] = []
+        nested = [False]
+        for j in range(start, end + 1):
+            if _mark(toks[j]) == "{":
+                nested[-1] = True
+                opens.append(j)
+                nested.append(False)
+            elif _mark(toks[j]) == "}":
+                first = opens.pop()
+                if not nested.pop():
+                    rows.append(group(toks, first)[0])
+    return rows
+
+
+def assigned(toks: list, name: str) -> list[str]:
+    """name = … 右边（到同层的逗号、分号或闭括号为止）的字符串常量；右边是 条件 ? 甲 : 乙 时不取条件里的常量。"""
+    found = []
+    for i in _words(toks, name):
+        if i + 1 >= len(toks) or _mark(toks[i + 1]) != "=":
+            continue
+        depth, values = 0, []
+        for tok in toks[i + 2:]:
+            mark = _mark(tok)
+            depth += (mark in _OPEN) - (mark in _CLOSE)
+            if depth < 0 or (depth == 0 and mark in (",", ";")):
+                break
+            if depth == 0 and mark == "?":
+                values = []
+            elif tok[0] == "s":
+                values.append(tok[1])
+        found += values
+    return found
+
+
+def _term(parts: list, i: int, local: dict, outer: dict) -> tuple[str | None, int]:
+    """常量表达式里从 i 起的一项（字符串、本处常量名、类.常量名）：返回值和项的记号个数。"""
+    if parts[i][0] == "s":
+        return parts[i][1], 1
+    if i + 2 < len(parts) and _mark(parts[i + 1]) == ".":
+        return outer.get(parts[i][1] + "." + parts[i + 2][1]), 3
+    return local.get(parts[i][1]), 1
+
+
+def _value(parts: list, local: dict, outer: dict) -> str | None:
+    """以 + 相连的常量表达式的值；有一项取不到就是 None。"""
+    found, i = [], 0
+    while i < len(parts):
+        if _mark(parts[i]) == "+":
             i += 1
+            continue
+        value, used = _term(parts, i, local, outer)
+        if value is None:
+            return None
+        found.append(value)
+        i += used
+    return "".join(found)
+
+
+def constants(toks: list, outer: dict[str, str] | None = None) -> dict[str, str]:
+    """const string 名 = …; 的名字和值（值是字符串、其他常量以 + 相连）。outer 给出 "类.常量名" 的值。"""
+    raw = {}
+    for i, tok in enumerate(toks):
+        if tok[1] != "const" or i + 3 >= len(toks) or toks[i + 1][1] != "string" or _mark(toks[i + 3]) != "=":
+            continue
+        end = next(j for j in range(i + 4, len(toks)) if _mark(toks[j]) in (";", ","))
+        raw[toks[i + 2][1]] = toks[i + 4:end]
+    found: dict[str, str] = {}
+    for _ in range(3):
+        for name, parts in raw.items():
+            value = _value(parts, found, outer or {})
+            if value is not None:
+                found[name] = value
     return found

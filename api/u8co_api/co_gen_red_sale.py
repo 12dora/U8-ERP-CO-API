@@ -9,7 +9,7 @@ type=sale_invoice、source_type=sale_return：
   另可带 cMemo、cDefine22–37、表体扩展自定义项 cbdefine1–99（不收 isum）。
 
 type=sale_invoice、source_type=sale_invoice（红冲蓝字发票）：
-- 仅单张 id + 可选 lines，不收 chdefineN、cbdefineN、isum。
+- 仅单张 id + 可选 lines；表头另收 chdefine1–99，表体另收 cbdefine1–99 和价税合计 isum（小于 0，不收汇率）。
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import math
 import re
 
 from u8co_api.co_line_ops import lowered_keys
-from u8co_api.co_sale_pins import check_invoice_head_pins, check_line_extra_pins, is_extra_define
+from u8co_api.co_sale_pins import check_invoice_head_pins, check_line_extra_pins, check_line_sum, is_extra_define
 
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12
@@ -33,8 +33,8 @@ def _define(low: str, first: int, last: int) -> bool:
     return match is not None and first <= int(match.group(1)) <= last
 
 
-def _head_field(low: str, value: object, allow_extra: bool) -> None:
-    if allow_extra and is_extra_define(low, "h"):
+def _head_field(low: str, value: object) -> None:
+    if is_extra_define(low, "h"):
         return
     if low == "cvouchtype":
         if value not in ("26", "27", 26, 27) or type(value) is bool:
@@ -49,21 +49,21 @@ def _head_field(low: str, value: object, allow_extra: bool) -> None:
         raise ValueError("不能设置字段 " + low)
 
 
-def _check_head(head: dict | None, allow_extra: bool) -> None:
-    if allow_extra:
-        check_invoice_head_pins(head)
+def _check_head(head: dict | None) -> None:
+    check_invoice_head_pins(head)
     for low, value in lowered_keys(head or {}).items():
-        _head_field(low, value, allow_extra)
+        _head_field(low, value)
 
 
-def _line(row: dict, seen: set[int], allow_extra: bool, at: str) -> None:
-    if allow_extra:
-        check_line_extra_pins(row, at)
+def _line(row: dict, seen: set[int], flush: bool, at: str) -> None:
+    check_line_extra_pins(row, at)
     found = lowered_keys(row)
     for key in found:
-        ok = key in _LINE_KEYS or _define(key, 22, 37) or (allow_extra and is_extra_define(key, "b"))
+        ok = key in _LINE_KEYS or _define(key, 22, 37) or is_extra_define(key, "b") or (flush and key == "isum")
         if not ok:
             raise ValueError("不能设置字段 " + key)
+    if found.get("isum") is not None:
+        check_line_sum(f"{at}.isum", found["isum"], negative=True)
     raw = found.get("source_line_id")
     if type(raw) is not int or raw < 1 or raw > _ID_MAX:
         raise ValueError("source_line_id 无效")
@@ -75,22 +75,22 @@ def _line(row: dict, seen: set[int], allow_extra: bool, at: str) -> None:
         raise ValueError("数量无效")
 
 
-def check_red_sale_invoice(head: dict | None, lines: list[dict] | None, allow_extra: bool = False) -> None:
-    """表头白名单；lines 省略表示整单，给了就不能是空列表。参照退货单时 allow_extra=True 放行 chdefineN / cbdefineN。"""
-    _check_head(head, allow_extra)
+def check_red_sale_invoice(head: dict | None, lines: list[dict] | None, flush: bool = False) -> None:
+    """表头白名单；lines 省略表示整单，给了就不能是空列表。红冲蓝字发票时 flush=True，表体另收 isum。"""
+    _check_head(head)
     if lines is None:
         return
     if not lines:
         raise ValueError("lines 不能是空列表；整单生成请省略 lines")
     seen: set[int] = set()
     for index, row in enumerate(lines):
-        _line(row, seen, allow_extra, f"lines.{index}")
+        _line(row, seen, flush, f"lines.{index}")
 
 
 def check_red_sale_sources(head: dict | None, sources: list) -> None:
     """多张退货单合开红字销售发票（source_type=sale_return + sources）：正数 quantity，收 chdefineN / cbdefineN，不收 isum。"""
-    _check_head(head, True)
+    _check_head(head)
     seen: set[int] = set()
     for s_idx, one in enumerate(sources):
         for l_idx, row in enumerate(one.lines):
-            _line(row, seen, True, f"sources.{s_idx}.lines.{l_idx}")
+            _line(row, seen, False, f"sources.{s_idx}.lines.{l_idx}")

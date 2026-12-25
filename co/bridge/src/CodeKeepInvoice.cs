@@ -9,7 +9,7 @@ namespace U8Co
     // 应收审核才写入；本发票已有这样的行时 409（改号后对不上），新单号已在往来明细里时 409 code_taken。两个单号在事务里都锁住键范围，保存后再查。
     // 总账里引用这两个单号、往来明细却没有回写的凭证（上次制单结果不明留下的，ArapVoucherDoc.NoOrphan）409。
     // 发票本身在事务里带锁重读：单号、类型、复核、应收审核、红字、现结与调用前不同时 409。
-    // 发货单行、出库单行与发票用主键关联（SaleBillVouchs.iDLsID、isaleoutid），不带发票号；先开票的发票在 RefuseAdvance 拒绝。
+    // 发货单行、出库单行与发票用主键关联（SaleBillVouchs.iDLsID、isaleoutid），不带发票号；先开票已生成发货单的在 SaleEditMore.TakeSources 拒绝。
     // 现结单 SalePayVouch 按 SBVID 关联，U8 是否另存发票号未核实，现结发票 409。红字发票 400，被红冲的蓝字发票由
     // SaleEdit.GateEditInvoice 拒绝。数电票号列（taxInvoiceNoFields）是另一个号码，不随单号改。
     internal static partial class CodeKeep

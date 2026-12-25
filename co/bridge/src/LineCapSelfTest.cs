@@ -152,6 +152,33 @@ namespace U8Co
             Dictionary<string, object> gen = (Dictionary<string, object>)MetaWritable.Of(Kinds.Find("purchase_in"))["generate"];
             Dictionary<string, object> rej = (Dictionary<string, object>)gen[RejSrc.Incoming.Source];
             Expect("meta purchase_in rej max", (int)rej["lines_max"] == LineCap.MaxLines);
+            CheckCheckMeta();
+        }
+
+        // 检验单的行数上限取合并来源上限和 maxLines 的较小值。
+        static void CheckCheckMeta()
+        {
+            int saved = LineCap.MaxLines;
+            try
+            {
+                LineCap.SetForTest(10);
+                ExpectCheckMax("purchase_in", "qm_incoming_check", 10);
+                ExpectCheckMax("product_in", "qm_product_check", 10);
+                LineCap.SetForTest(300);
+                ExpectCheckMax("purchase_in", "qm_incoming_check", MfgReq.CheckLinesMax);
+                ExpectCheckMax("product_in", "qm_product_check", MfgReq.CheckLinesMax);
+            }
+            finally
+            {
+                LineCap.SetForTest(saved);
+            }
+        }
+
+        static void ExpectCheckMax(string kindName, string source, int expected)
+        {
+            Dictionary<string, object> gen = (Dictionary<string, object>)MetaWritable.Of(Kinds.Find(kindName))["generate"];
+            Dictionary<string, object> spec = (Dictionary<string, object>)gen[source];
+            Expect("meta " + kindName + " " + source + " max", (int)spec["lines_max"] == expected);
         }
 
         static void ExpectMetaMax(string kindName, string op, int expected)

@@ -143,6 +143,8 @@ namespace U8Co
             AddAll(map, ArRows());
             // 请购单（ListKindsPuApp.cs）。
             AddAll(map, PuAppRows());
+            // 供应商存货调价单（ListKindsPuPrice.cs）。
+            AddAll(map, PuPriceRows());
             // 物料清单（ListKindsBom.cs）。
             AddAll(map, BomRows());
             // 形态转换单、调拨申请单、盘点单（ListKindsStMisc.cs）。

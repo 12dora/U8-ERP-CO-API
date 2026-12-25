@@ -6,12 +6,12 @@ namespace U8Co
 {
     // 货位调整单（19）的字段白名单和新增模板。空模板同形态转换单：视图 AdjustPM / AdjustPD where 1=2（MiscBlank）。
     // 表头只有一个仓库（同一仓库内调货位）；每行调出货位 cbposcode、调入货位 caposcode、数量 iquantity。
-    // 批号、自由项照写，货位档案和结存的核对在 PositionAdjustBins。件数按换算率补（StockUnits），不收调用方的 inum。
+    // 批号、自由项照写，保质期日期按调出货位结存带（StockLotDates），货位档案和结存的核对在 PositionAdjustBins。件数按换算率补（StockUnits），不收调用方的 inum。
     internal static partial class StockDom
     {
         static readonly HashSet<string> PaHeadNames = Names("cwhcode", "ddate", "cdepcode", "cpersoncode", "cmemo");
         static readonly HashSet<string> PaBodyNames = Names("cinvcode", "cbposcode", "caposcode", "iquantity", "cassunit",
-            "cbatch", "cbmemo");
+            "cbatch", "cbmemo", "dmadedate", "ddisdate");
 
         // vt_id 取卡片 0313 的缺省显示模板 113。
 
@@ -127,6 +127,7 @@ namespace U8Co
             Put(names, row, "editprop", "A");
             Put(names, row, "autoid", "");
             Put(names, row, "irowno", rowNo.ToString(CultureInfo.InvariantCulture));
+            RefuseBoolQty(kind, line);
             Overlay(names, row, line, kind, at);
             Put(names, row, "editprop", "A");
             RequireAdjustCells(row, at);

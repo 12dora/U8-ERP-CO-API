@@ -32,11 +32,11 @@ namespace U8Co
             }
             if (eight && !StockOpening.Handles(kind))
             {
+                StockSnEdit.RefuseMade(ctx, kind, id, StockMisc.MadeBy(kind, before));
                 RefuseSource(kind, before, head, lines);
             }
             bool red = PurCheck(ctx, kind, id, before, head, lines) || StockCo.IsReturnOut(ctx.Conn, kind, id);
             StockCo.Gate(ctx.Conn, kind, before);
-            StockSnDel.RefuseEdit(ctx.Conn, kind, id);
             return Save(ctx, kind, id, head, lines, red);
         }
 
@@ -48,10 +48,10 @@ namespace U8Co
             {
                 return false;
             }
-            bool red = StockPurIn.RefuseEdit(ctx, kind, id, before);
-            StockPurIn.CheckEdit(ctx, head, lines, red);
+            StockPurIn.EditState edit = StockPurIn.RefuseEdit(ctx, kind, id, before);
+            StockPurIn.CheckEdit(ctx, head, lines, edit);
             StockPurInPos.CheckEdit(ctx.Conn, id, head, lines);
-            return red;
+            return edit.Red;
         }
 
         static ApiResult Save(WorkContext ctx, VoucherKind kind, int id,
@@ -76,7 +76,9 @@ namespace U8Co
                 job.Head = head;
                 job.Lines = lines;
                 job.Red = red;
+                job.Lots = new StockLotEdit(job.Conn, kind, red, job.DomH, LineCol(kind));
                 StockBins.Around(job.Conn, kind, job.DomH, job.DomB, delegate { Apply(job); });
+                job.Lots.Fill(job.DomH, job.DomB);
                 if (red && StockDom.PurType(kind))
                 {
                     StockGen.CheckRedInDom(ctx.Conn, loaded.Head, loaded.Body);
@@ -94,7 +96,8 @@ namespace U8Co
                 {
                     SaleOutWhRule.WrapMove(at, ctx.Item, id, job.OldWh, job.Wh, loaded.Body);
                 }
-                StockCall.RunAt(ctx, co, StockPosLines.WrapEdit(ctx, co, job.PosEdit, at));
+                StockSnEdit.Run(ctx, kind, id, StockPosLines.WrapEdit(ctx, co, job.PosEdit, at),
+                    delegate(StockAt all) { StockCall.RunAt(ctx, co, all); });
                 return AfterSaved(ctx, kind, id, loaded.Head);
             }
             finally
@@ -142,6 +145,7 @@ namespace U8Co
                 run.Schema = bodyNames;
                 run.Bins = job.Bins;
                 run.Red = job.Red;
+                run.Lots = job.Lots;
                 run.Project = job.Project;
                 run.Generated = Generated(kind, heads[0]);
                 run.Today = job.Today;
@@ -184,10 +188,12 @@ namespace U8Co
             CheckLineInv(run, op.Target, op.Fields, swapped);
             StockPosChange posChange = CheckLinePosition(run, op);
             CheckUpdate(run.Kind, op.Fields, run.Eight);
+            run.Before = StockUnits.Before(op.Target);
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
             bool changed = AuxChanged(op.Target, op.Fields);
             bool qtyChanged = QtyChanged(op.Target, op.Fields, QtyName(run));
             bool costChanged = CostChanged(op.Target, op.Fields);
+            run.Lots.Rekey(run.Dom, op.Target, op.Fields, run.Schema);
             ClearOnChange(run, op.Target, op.Fields, swapped, changed);
             Dictionary<string, string> project = run.Project.Resolve(op.Fields, op.Target, run.At);
             StockDom.WriteAll(run.Dom, op.Target, run.Kind, false, op.Fields, run.Schema);
@@ -226,7 +232,7 @@ namespace U8Co
             }
             if (StockDom.PurType(run.Kind))
             {
-                StockPurIn.CheckChangedLine(run.Conn, DomRows.Get(row, "cInvCode"), fields);
+                StockPurIn.CheckChangedLine(run.Conn, DomRows.Get(row, "cInvCode"), fields, run.Red);
             }
         }
 
@@ -285,6 +291,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "没有可复制的明细行");
             }
+            run.Before = null;
             object row = AppendClone(run.Dom, run.Seed);
             try
             {
@@ -408,6 +415,7 @@ namespace U8Co
             job.NumName = numName;
             job.Force = force;
             job.Schema = run.Schema;
+            job.Before = run.Before;
             StockUnits.ApplyDom(run.Conn, run.Dom, row, job);
         }
 

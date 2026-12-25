@@ -15,11 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from u8co_api.co_gen_mfg import mfg_sources
 from u8co_api.co_gen_order import check_order_sources
 from u8co_api.co_gen_purchase import check_invoice_sources
-from u8co_api.co_gen_purchase_sources import check_arrival_sources, check_purchase_in_sources
+from u8co_api.co_gen_purchase_sources import check_arrival_sources, check_purchase_in_sources, check_return_sources
 from u8co_api.co_gen_sale_invoice import check_sale_sources
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 from u8co_api.co_models_nested import LineCell, nested_lines
 from u8co_api.co_models_positions import without_positions
+from u8co_api.co_models_serials import check_gen_serials
 from u8co_api.config import allow_mixed_return_invoices
 from u8co_api.errors import FieldValueError
 
@@ -63,6 +64,8 @@ SOURCE_TITLES = {
     "arrival": "到货单",
     "purchase_requisition": "请购单",
     "qm_incoming_check": "来料检验单",
+    "purchase_return": "采购退货单",
+    "qm_incoming_reject": "来料不良品处理单",
     "production_order": "生产订单",
     "qm_product_check": "产品检验单",
     "qm_product_reject": "产品不良品处理单",
@@ -87,10 +90,14 @@ GEN_SOURCE_TARGETS: dict[str, GenTarget] = {
     ),
     "purchase_in": GenTarget(
         title="采购入库单",
-        sources=("purchase_order", "arrival", "qm_incoming_check"),
+        sources=("purchase_order", "arrival", "qm_incoming_check", "purchase_return", "qm_incoming_reject"),
         check=check_purchase_in_sources,
     ),
     "arrival": GenTarget(title="到货单", sources=("purchase_order",), check=check_arrival_sources),
+    # 采购退货单参照多张蓝字到货单或多张采购订单；到货拒收单只参照蓝字到货单。数量都是正数。
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_source），两张表分别开放
+    "purchase_return": GenTarget(title="采购退货单", sources=("arrival", "purchase_order"), check=check_return_sources),
+    "arrival_reject": GenTarget(title="到货拒收单", sources=("arrival",), check=check_return_sources),
     "purchase_order": GenTarget(title="采购订单", sources=("purchase_requisition",), check=check_order_sources),
     "material_out": GenTarget(title="材料出库单", sources=("production_order",), check=mfg_sources("material_out")),
     "product_in": GenTarget(
@@ -139,6 +146,7 @@ def check_gen_sources(
         seen.add(one.id)
         nested_lines(kind, one.lines)
         without_positions(kind, one.lines, f"sources.{at}.lines")
+        check_gen_serials(kind, one.lines, f"sources.{at}.lines")
     if sum(len(one.lines) for one in sources) > VOUCHER_LINES_MAX:
         raise ValueError(f"各来源合计的明细必须是 1 到 {VOUCHER_LINES_MAX} 行")
     target.check(source, plain[2] if len(plain) > 2 else None, sources, row_check)

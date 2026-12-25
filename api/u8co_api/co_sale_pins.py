@@ -137,7 +137,7 @@ def check_invoice_line_pins(row: dict, at: str) -> None:
     if sums and row[sums[0]] is not None:
         qty = row.get("quantity")
         negative = type(qty) in (int, float) and qty < 0
-        _sum(f"{at}.isum", row[sums[0]], negative)
+        check_line_sum(f"{at}.isum", row[sums[0]], negative)
 
 
 def check_invoice_head_pins(head: dict | None) -> None:
@@ -162,7 +162,7 @@ def check_invoice_rate(head: dict | None) -> None:
         _num("head.iexchrate", rates[0])
 
 
-def _sum(path: str, value: object, negative: bool = False) -> None:
+def check_line_sum(path: str, value: object, negative: bool = False) -> None:
     # 价税合计只收 JSON 数值；符号须与行 quantity 一致，最多 2 位小数按十进制文本判断（1.005 是 3 位）。
     msg = " 必须是小于 0 且绝对值不超过 1e12 的数值" if negative else " 必须是大于 0 且不超过 1e12 的数值"
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not _number(value):

@@ -171,9 +171,10 @@ namespace U8Co
             ExpectPlan("stock_age", Body(null, null), "", "0303");
             ExpectPlan("sales_margin", Body(null, null), "", "0303");
             ExpectPlan("sales_margin", Body(null, null), "", "07");
+            ExpectPlan("dispatch_match", Body(null, null), "", "01");
             string[] plain = new string[]
             {
-                "mo_lines", "mo_allocations", "material_check", "dispatch_match",
+                "mo_lines", "mo_allocations", "material_check",
                 "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "sales_otif", "notes_due",
                 "cash_flow", "cash_flow_detail", "cash_flow_vouchers", "close_check", "cost_unit", "ca_inputs", "cost_finished", "cost_wip",
                 "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options", "stock_forecast", "inspection_pending"

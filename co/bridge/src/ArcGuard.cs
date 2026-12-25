@@ -22,7 +22,7 @@ namespace U8Co
             }
             PermContext p = PermCheck.Of(ctx);
             PermCheck.RequireRule(p, rule);
-            // 客户存货对照另按客户、存货的数据权限判断编码的两段（与读取的 ArcPair.Obj1 / Obj2 一致）。
+            // 客户（供应商）存货对照另按客户（供应商）、存货的数据权限判断编码的两段（与读取的 ArcPair.Obj1 / Obj2 一致）。
             ArcPair pair = ArcPair.Of(req.Kind);
             if (pair == null)
             {
@@ -51,6 +51,7 @@ namespace U8Co
                     break;
                 case ArcPairWrite.Define:
                 case ArcPairWrite.Contra:
+                case ArcPairWrite.VenContra:
                     ArcPairWrite.Check(conn, req);
                     break;
                 default:

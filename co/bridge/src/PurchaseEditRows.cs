@@ -233,11 +233,6 @@ namespace U8Co
             return date;
         }
 
-        static string Unknown(string code)
-        {
-            return Unknown(0, code);
-        }
-
         static string Unknown(int id, string code)
         {
             string msg = "已保存但未能确定单据标识";

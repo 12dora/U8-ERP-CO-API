@@ -33,11 +33,12 @@ declare -a FILES=()
 
 usage() {
   cat <<'EOF'
-用法: scripts/quality/pwsh.sh [--json] [--smell] [-- 文件...]
+用法: scripts/quality/pwsh.sh [--json] [--smell] [--locate] [-- 文件...]
 
   不带文件参数时扫描整个仓库的 *.ps1。
   -- 后面是显式文件列表；列表为空就什么都不查（退出码 0）。
   --json    把度量打成 JSON，退出码 0（只要 pwsh 跑起来）
+  --locate  只打印可用的 pwsh 路径（没有就下载）
   --smell   只报告解析错误和圈复杂度。文件长度和函数长度由 sizes.py 报。
 EOF
 }
@@ -106,6 +107,7 @@ locate_pwsh() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --json) JSON=1 ;;
+    --locate) locate_pwsh; exit 0 ;;
     --smell) SMELL=1 ;;
     --) EXPLICIT=1; shift; FILES+=("$@"); break ;;
     -h|--help) usage; exit 0 ;;

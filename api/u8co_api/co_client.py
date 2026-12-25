@@ -79,6 +79,10 @@ class CoBridge:
         # 兼容性自检状态：同 meta，签名、不带账套和口令、不登录 U8；请求体只有可选的 detail。
         return self._roundtrip("POST", "/v1/compat/status", body_bytes({"detail": True} if detail else {}), signed=True)
 
+    def account_sets(self, accounts: list[str]) -> dict[str, Any]:
+        # 账套清单：同 meta，签名、不带口令、不登录 U8。
+        return self._roundtrip("POST", "/v1/meta/accounts", body_bytes({"accounts": accounts}), signed=True)
+
     def check_operations(self, payload: dict[str, Any]) -> dict[str, Any]:
         # 写入操作的权限自检：同 meta，签名、不带口令、不登录 U8。
         return self._roundtrip("POST", "/v1/perm/check_operations", body_bytes(payload), signed=True)

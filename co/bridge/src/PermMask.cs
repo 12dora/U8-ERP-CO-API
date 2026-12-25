@@ -17,12 +17,13 @@ namespace U8Co
         {
             public readonly HashSet<string> Denied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public bool Group;
+            public bool ColumnValues;
         }
 
         public static void Apply(WorkContext ctx, ApiResult result)
         {
             if (ctx == null || ctx.Item == null || result == null || result.Status != 200 || result.Body == null
-                || !PermRegistry.IsRead(ctx.Item.Path))
+                || !PermRegistry.IsRead(ctx.Item.Path) || Unlimited(ctx.Perm))
             {
                 return;
             }
@@ -42,7 +43,7 @@ namespace U8Co
         // 否则行的先后和取舍泄露金额高低。读路由以外、主管、没有字段权限的操作员为 false。
         public static bool WillMaskAmounts(WorkContext ctx)
         {
-            if (ctx == null || ctx.Item == null || !PermRegistry.IsRead(ctx.Item.Path))
+            if (ctx == null || ctx.Item == null || !PermRegistry.IsRead(ctx.Item.Path) || Unlimited(ctx.Perm))
             {
                 return false;
             }
@@ -50,9 +51,15 @@ namespace U8Co
             return plan.Count > 0 && WillMaskAmounts(PermCheck.Of(ctx), plan);
         }
 
+        // 闸门已取到权限快照，且是主管或没有拒绝字段：不用建遮蔽范围。
+        internal static bool Unlimited(PermContext p)
+        {
+            return p != null && (p.Supervisor || p.Columns.Count == 0);
+        }
+
         internal static bool WillMaskAmounts(PermContext p, List<ColScope> plan)
         {
-            if (p == null || p.Supervisor || p.Columns.Count == 0 || plan == null)
+            if (p == null || Unlimited(p) || plan == null)
             {
                 return false;
             }
@@ -67,10 +74,24 @@ namespace U8Co
             return false;
         }
 
+        // names（响应键或物理列）里有没有在这个范围下看不见的：查询条件落在这样的列上时拒绝（PermFilter）。
+        internal static bool Hides(PermContext p, ColScope scope, IList<string> names)
+        {
+            Rule rule = RuleOf(p, scope);
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (Denied(rule, names[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // 返回置空的字段名个数（去重）。load_many 的每个条目另带自己的 masked_fields，信封上是并集。
         internal static int Mask(PermContext p, string path, List<ColScope> plan, Dictionary<string, object> body)
         {
-            if (p == null || p.Supervisor || p.Columns.Count == 0 || body == null || plan == null)
+            if (p == null || Unlimited(p) || body == null || plan == null)
             {
                 return 0;
             }
@@ -107,6 +128,11 @@ namespace U8Co
 
         static void Scope(PermContext p, ColScope scope, bool many, Dictionary<string, object> body, HashSet<string> hit)
         {
+            if (scope.ByType)
+            {
+                ByType(p, scope, body, hit);
+                return;
+            }
             Rule rule = RuleOf(p, scope);
             if (rule.Denied.Count == 0)
             {
@@ -130,6 +156,30 @@ namespace U8Co
             }
         }
 
+        // 一行一张单据的数组：每行按自己的类型取规则（同一类型只算一次）。
+        static void ByType(PermContext p, ColScope scope, Dictionary<string, object> body, HashSet<string> hit)
+        {
+            object part;
+            IEnumerable rows = body.TryGetValue(scope.Section, out part) ? part as IEnumerable : null;
+            if (rows == null)
+            {
+                return;
+            }
+            Dictionary<string, Rule> rules = new Dictionary<string, Rule>(StringComparer.Ordinal);
+            foreach (object one in rows)
+            {
+                IDictionary row = one as IDictionary;
+                string type = row == null ? "" : row["type"] as string ?? "";
+                Rule rule;
+                if (!rules.TryGetValue(type, out rule))
+                {
+                    rule = RuleOf(p, PermColumnKeys.Row(type));
+                    rules[type] = rule;
+                }
+                Walk(row, rule, hit);
+            }
+        }
+
         // keys 为 null（类型没有登记对象）：全部对象的拒绝字段逐个比对，不展开金额组；否则这些对象的并集，有金额字段被拒绝时展开金额组。
         // 范围的 Strict 里的对象（报表自己的字段权限对象）：拒绝的是栏目标题（未发货金额、价税合计、Price1……），对不上响应里的键，
         // 所以只要有任何拒绝就按金额组处理。
@@ -137,6 +187,7 @@ namespace U8Co
         {
             string[] keys = scope.Keys;
             Rule rule = new Rule();
+            rule.ColumnValues = scope.ColumnValues;
             if (keys == null)
             {
                 foreach (HashSet<string> set in p.Columns.Values)
@@ -200,7 +251,8 @@ namespace U8Co
             for (int i = 0; i < items.Count; i++)
             {
                 IDictionary item = items[i] as IDictionary;
-                if (item == null)
+                // 没读到的条目只有 id 和 error（code、message 是错误码和原因），没有单据字段。
+                if (item == null || item.Contains("error"))
                 {
                     continue;
                 }
@@ -220,25 +272,7 @@ namespace U8Co
             IDictionary map = node as IDictionary;
             if (map != null)
             {
-                List<object> keys = new List<object>();
-                foreach (object key in map.Keys)
-                {
-                    keys.Add(key);
-                }
-                for (int i = 0; i < keys.Count; i++)
-                {
-                    object value = map[keys[i]];
-                    string name = keys[i] as string;
-                    if (Nested(value))
-                    {
-                        Walk(value, rule, hit);
-                    }
-                    else if (Denied(rule, name))
-                    {
-                        map[keys[i]] = null;
-                        hit.Add(name);
-                    }
-                }
+                WalkMap(map, rule, hit);
                 return;
             }
             IEnumerable list = node as IEnumerable;
@@ -251,6 +285,30 @@ namespace U8Co
                 if (Nested(item))
                 {
                     Walk(item, rule, hit);
+                }
+            }
+        }
+
+        static void WalkMap(IDictionary map, Rule rule, HashSet<string> hit)
+        {
+            bool hidden = rule.ColumnValues && map.Contains("column") && Denied(rule, map["column"] as string);
+            List<object> keys = new List<object>();
+            foreach (object key in map.Keys)
+            {
+                keys.Add(key);
+            }
+            for (int i = 0; i < keys.Count; i++)
+            {
+                object value = map[keys[i]];
+                string name = keys[i] as string;
+                if (Nested(value))
+                {
+                    Walk(value, rule, hit);
+                }
+                else if (Denied(rule, name) || (hidden && (name == "expected" || name == "actual")))
+                {
+                    map[keys[i]] = null;
+                    hit.Add(name);
                 }
             }
         }

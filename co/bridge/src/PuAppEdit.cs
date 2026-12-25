@@ -17,6 +17,7 @@ namespace U8Co
         {
             Dictionary<string, string> headFields = PuAppFields.Head(head ?? new Dictionary<string, object>());
             List<Dictionary<string, string>> body = PuAppFields.CreateLines(lines);
+            PuAppLink.Resolve(ctx, body);
             object info = null;
             object co = null;
             object[] doms = new object[2];
@@ -36,7 +37,7 @@ namespace U8Co
                     Soft(doms[1], row, paint.Schema, "ivouchrowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                 }
                 string code;
-                int id = CreateTran(ctx, co, doms, out code);
+                int id = CreateTran(ctx, co, doms, body, out code);
                 return AfterSaved(ctx, kind, id, code);
             }
             finally
@@ -54,6 +55,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines", "没有要修改的内容");
             }
             Gate(ctx, kind, id, "update");
+            PuAppLink.Resolve(ctx, ops);
             object info = null;
             object co = null;
             object[] doms = new object[2];
@@ -65,7 +67,7 @@ namespace U8Co
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 ApplyUpdate(ctx, doms, id, headFields, ops);
-                UpdateTran(ctx, co, doms, id);
+                UpdateTran(ctx, co, doms, id, ops);
                 return AfterSaved(ctx, kind, id, "");
             }
             finally
@@ -183,45 +185,44 @@ namespace U8Co
             return paint;
         }
 
-        // 一行：调用方字段 → 单位 → 金额 → 币种（新增行）→ editprop。source 为 null 表示新增行。
+        // 一行：调用方字段 → 单位 → 币种 → 金额 → editprop。source 为 null 表示新增行。
         static void PaintLine(AppPaint paint, object row, object source, Dictionary<string, string> fields)
         {
             object conn = paint.Conn;
             object dom = paint.Dom;
             List<string> schema = paint.Schema;
             bool adding = source == null;
-            if (!adding && (PuAppCalc.Touched(fields) || fields.ContainsKey("cinvcode")))
-            {
-                PuAppCalc.RequireLocal(paint.Ctx, source);
-            }
             Dictionary<string, string> calc = PuAppCalc.FromRow(source);
             Dictionary<string, string> units = PuAppCalc.Units(conn, calc, fields, adding);
-            foreach (KeyValuePair<string, string> pair in fields)
-            {
-                calc[pair.Key] = pair.Value;
-            }
+            Dictionary<string, string> money = PuAppCalc.Currency(paint.Ctx, calc, fields, adding);
+            Merge(calc, fields);
+            Merge(calc, money);
             Caller(dom, row, schema, fields, "lines");
             Dictionary<string, string> put = PuAppCalc.Prices(paint.Ctx, calc, fields, adding);
-            if (adding)
+            Merge(put, money);
+            if (adding && !PuAppFields.Has(fields, "drequirdate"))
             {
-                PuAppCalc.Currencies(paint.Ctx, put);
-                if (!PuAppFields.Has(fields, "drequirdate"))
-                {
-                    put["drequirdate"] = paint.Date;
-                }
+                put["drequirdate"] = paint.Date;
             }
-            foreach (KeyValuePair<string, string> pair in units)
-            {
-                put[pair.Key] = pair.Value;
-            }
+            Merge(put, units);
+            Merge(put, PuAppLink.Cleared(fields));
             foreach (KeyValuePair<string, string> pair in put)
             {
                 Soft(dom, row, schema, pair.Key, pair.Value.Length == 0 ? null : pair.Value);
             }
+            PuAppLink.PaintStyle(conn, dom, row, schema);
             DomRows.Set(dom, row, "editprop", adding ? "A" : "M", schema);
         }
 
-        static void CheckOps(List<object> rows, List<PuOp> ops)
+        static void Merge(Dictionary<string, string> to, Dictionary<string, string> from)
+        {
+            foreach (KeyValuePair<string, string> pair in from)
+            {
+                to[pair.Key] = pair.Value;
+            }
+        }
+
+        internal static void CheckOps(List<object> rows, List<PuOp> ops)
         {
             int deletes = 0;
             int adds = 0;
@@ -253,7 +254,7 @@ namespace U8Co
             LineCap.RequireMerged(rows.Count - deletes + adds, rows.Count, LineCap.Max);
         }
 
-        static PuOp FindOp(List<PuOp> ops, int id)
+        internal static PuOp FindOp(List<PuOp> ops, int id)
         {
             for (int i = 0; id > 0 && i < ops.Count; i++)
             {
@@ -278,13 +279,13 @@ namespace U8Co
         }
 
         // 表体行主键是 autoid（id 是表头外键）。
-        static int LineId(object row)
+        internal static int LineId(object row)
         {
             return CoRows.AsId(DomRows.Get(row, "autoid"));
         }
 
         // 调用方字段：名字必须在 schema 里。
-        static void Caller(object dom, object row, List<string> schema, Dictionary<string, string> fields, string at)
+        internal static void Caller(object dom, object row, List<string> schema, Dictionary<string, string> fields, string at)
         {
             foreach (KeyValuePair<string, string> pair in fields)
             {
@@ -297,7 +298,7 @@ namespace U8Co
         }
 
         // 桥自己补的字段：schema 里没有就不设。
-        static void Soft(object dom, object row, List<string> schema, string name, string value)
+        internal static void Soft(object dom, object row, List<string> schema, string name, string value)
         {
             if (InSchema(schema, name))
             {
@@ -317,7 +318,7 @@ namespace U8Co
             return false;
         }
 
-        static string Maker(WorkContext ctx)
+        internal static string Maker(WorkContext ctx)
         {
             string name = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
             if (name.Length == 0 && ctx.Item != null && ctx.Item.Operator != null)
@@ -327,7 +328,7 @@ namespace U8Co
             return name;
         }
 
-        static string LoginDate(WorkContext ctx)
+        internal static string LoginDate(WorkContext ctx)
         {
             string date = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
             if (date.Length == 0)

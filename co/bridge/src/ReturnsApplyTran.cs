@@ -9,6 +9,7 @@ namespace U8Co
     // 「SaveVoucher:无法在此会话中启动更多的事务。」）。所以 VT 34 的写都不包 CoTrans，按自行提交的组件处理：
     // 检查都在调用前做完（不能跨调用持锁），调用前 DryRun.Stop；调用抛错、调用后连接上仍有事务都 504 outcome_unknown；
     // U8 返回非空串 409 u8_rejected（组件已回滚）；之后的核对经 StockCall.AfterCheck（事务已结束，核对失败一律 504）。
+    // 关闭 / 打开（OrderClose）不自行提交，不经这里（VoucherCloseRun 的事务）。
     internal static class ReturnsApplyTran
     {
         internal const string What = "销售 CO 退货申请单（SaVoucherService 自行提交）";

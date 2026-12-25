@@ -25,6 +25,8 @@ namespace U8Co
                 one.Line = spec.Line;
                 one.At = spec.At;
                 one.Batch = spec.Batch;
+                one.Made = spec.Made;
+                one.Valid = spec.Valid;
                 one.Pos = spec.Bins[i].Pos;
                 one.Qty = Math.Abs(spec.Bins[i].Qty);
                 list.Add(one);
@@ -62,25 +64,35 @@ namespace U8Co
         static Dictionary<int, List<StockPosTarget>> BinTargets(OutPart job, List<int> kept)
         {
             Dictionary<int, List<StockPosTarget>> targets = new Dictionary<int, List<StockPosTarget>>();
+            foreach (KeyValuePair<OutSpec, OutRow> kv in RowsOf(job, kept, delegate(OutSpec s) { return s.Bins != null; }))
+            {
+                if (!targets.ContainsKey(kv.Value.Id))
+                {
+                    targets[kv.Value.Id] = new List<StockPosTarget>();
+                }
+                targets[kv.Value.Id].Add(StockPosTemp.Load(job.Ctx.Conn, job.Kind, CoRows.AsId(kv.Value.Auto), kv.Key.Bins,
+                    job.Ctx.Item.Positions.Paths[kv.Key.At]));
+            }
+            return targets;
+        }
+
+        // 挑中的请求行各自对应的出库行（positions、serials 共用）。
+        static List<KeyValuePair<OutSpec, OutRow>> RowsOf(OutPart job, List<int> kept, Predicate<OutSpec> wanted)
+        {
             List<OutRow> rows = new List<OutRow>();
             for (int i = 0; i < kept.Count; i++)
             {
                 rows.AddRange(ReadOutRows(job.Ctx.Conn, kept[i], job.Sign));
             }
+            List<KeyValuePair<OutSpec, OutRow>> found = new List<KeyValuePair<OutSpec, OutRow>>();
             foreach (List<OutSpec> specs in job.Ask.ByLine.Values)
             {
-                foreach (OutSpec spec in specs.FindAll(delegate(OutSpec s) { return s.Bins != null; }))
+                foreach (OutSpec spec in specs.FindAll(wanted))
                 {
-                    OutRow row = OnlyRow(rows, spec);
-                    if (!targets.ContainsKey(row.Id))
-                    {
-                        targets[row.Id] = new List<StockPosTarget>();
-                    }
-                    targets[row.Id].Add(StockPosTemp.Load(job.Ctx.Conn, job.Kind, CoRows.AsId(row.Auto), spec.Bins,
-                        job.Ctx.Item.Positions.Paths[spec.At]));
+                    found.Add(new KeyValuePair<OutSpec, OutRow>(spec, OnlyRow(rows, spec)));
                 }
             }
-            return targets;
+            return found;
         }
 
         static OutRow OnlyRow(List<OutRow> rows, OutSpec spec)
@@ -88,7 +100,7 @@ namespace U8Co
             List<OutRow> found = rows.FindAll(delegate(OutRow r) { return CoRows.AsId(r.Line) == spec.Line && RowFits(r, spec); });
             if (found.Count != 1)
             {
-                throw new BridgeException(409, "u8_rejected", "发货行 " + spec.Line + " 没有唯一对应的出库行，不能指定多个货位，已回滚");
+                throw new BridgeException(409, "u8_rejected", "发货行 " + spec.Line + " 没有唯一对应的出库行，不能指定多个货位或序列号，已回滚");
             }
             return found[0];
         }

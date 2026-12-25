@@ -49,7 +49,7 @@ namespace U8Co
                 PermCheck.RequireRule(perm, compRule);
             }
             MoCreateSql.Validate(ctx.Conn, ask);
-            List<Dictionary<string, object>> rows = PermRows(ask);
+            List<Dictionary<string, object>> rows = PermRows(ask.Lines);
             MoDelete.CheckRows(perm, rule, rows);
             MoDelete.CheckRows(perm, compRule, rows);
             MoCreateSql.Mark(ctx.Conn, ask);
@@ -74,10 +74,10 @@ namespace U8Co
         }
 
         // 数据权限按请求里的存货、部门、仓库判断（列名与 PermRegistry 的生产订单对象一致）；供应仓库、子件的存货和仓库各算一行。
-        static List<Dictionary<string, object>> PermRows(MoCreateAsk ask)
+        internal static List<Dictionary<string, object>> PermRows(List<MoLine> lines)
         {
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
-            foreach (MoLine line in ask.Lines)
+            foreach (MoLine line in lines)
             {
                 rows.Add(PermRow(line.InvCode, line.Dept, line.Wh));
                 if (line.Cells.Has("supply_wh_code"))

@@ -58,6 +58,7 @@ DECLARE @acc nvarchar(3) = SUBSTRING(N'$(TargetDb)', 8, 3);
 BEGIN TRANSACTION;
 
 -- 3.1 检验方案
+-- SQL 豁免：目标是没有业务单据的空测试账套（开头已检查），这里就是整表换成源账套的内容。
 DELETE FROM [$(TargetDb)].dbo.QMCHECKPROJECTS;
 DELETE FROM [$(TargetDb)].dbo.QMCHECKPROJECT;
 DELETE FROM [$(TargetDb)].dbo.QMCHECKGUIDE;
@@ -123,6 +124,7 @@ SELECT
 FROM [$(RefDb)].dbo.QMCHECKPROJECTS;
 
 -- 3.2 审批流设计和发布
+-- SQL 豁免：目标是没有业务单据的空测试账套（开头已检查），这里就是整表换成源账套的内容。
 DELETE FROM [$(TargetDb)].dbo.table_workflow_openHistory;
 DELETE FROM [$(TargetDb)].dbo.Table_Workflow_StandardTime;
 DELETE FROM [$(TargetDb)].dbo.Table_WorkFlow_ReturnRelease;

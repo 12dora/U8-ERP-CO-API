@@ -12,6 +12,8 @@ namespace U8Co
             PurchaseInvoice(),
             PurchaseIn(),
             Arrival(),
+            PurchaseReturn(),
+            ArrivalReject(),
             MaterialOut(),
             ProductIn()
         };
@@ -77,12 +79,12 @@ namespace U8Co
             return target;
         }
 
-        // 采购入库单参照采购订单、到货单或来料检验单（每张检验单 1 行）。
+        // 采购入库单参照采购订单、到货单、来料检验单、采购退货单（红字）或来料不良品处理单。
         static GenSourceTarget PurchaseIn()
         {
             GenSourceTarget target = new GenSourceTarget();
             target.Kind = "purchase_in";
-            target.Sources = new string[] { "purchase_order", "arrival", "qm_incoming_check" };
+            target.Sources = new string[] { "purchase_order", "arrival", "qm_incoming_check", "purchase_return", "qm_incoming_reject" };
             return target;
         }
 
@@ -96,10 +98,39 @@ namespace U8Co
             return target;
         }
 
-        // 到货单与采购退货单、到货拒收单同表同编号，另锁 "new:purchase_return"（见 DocLocks.GenerateKeys）。
+        // 采购退货单参照蓝字到货单或采购订单，数量传正数（PuRet）。
+        static GenSourceTarget PurchaseReturn()
+        {
+            GenSourceTarget target = new GenSourceTarget();
+            target.Kind = "purchase_return";
+            target.Sources = new string[] { "arrival", "purchase_order" };
+            target.Keys = RedKeys;
+            return target;
+        }
+
+        // 到货拒收单只参照蓝字到货单，数量传正数（PuRet）。
+        static GenSourceTarget ArrivalReject()
+        {
+            GenSourceTarget target = new GenSourceTarget();
+            target.Kind = "arrival_reject";
+            target.Sources = new string[] { "arrival" };
+            target.Keys = RedKeys;
+            return target;
+        }
+
+        // 到货单与采购退货单、到货拒收单同表、共用卡片 26 的编号：三种生单都持 "new:arrival" 和 "new:purchase_return"，相互串行；
+        // 订单行、到货行另在事务里加行锁重读。
         static string[] ArrivalKeys(string source, GenSource one)
         {
             return new string[] { source + ":" + one.Id.ToString(CultureInfo.InvariantCulture), "new:purchase_return" };
+        }
+
+        static string[] RedKeys(string source, GenSource one)
+        {
+            return new string[]
+            {
+                source + ":" + one.Id.ToString(CultureInfo.InvariantCulture), "new:arrival", "new:purchase_return"
+            };
         }
 
         // 含负数量的发货来源可能是退货单：同 VoucherHeadFix.LockKeys 锁 "dispatch:<DLID>" 与 "sale_return:<DLID>"。

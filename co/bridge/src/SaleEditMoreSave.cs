@@ -95,6 +95,7 @@ namespace U8Co
                 }
             }
             RequireAdded(item, plan, now);
+            RequireBlueLinks(item, plan, now);
             if (got.Count != want)
             {
                 CoRows.Note(item, "回写核对 本单行数 " + got.Count.ToString(CultureInfo.InvariantCulture)
@@ -159,14 +160,8 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
                 string no = code == null ? "" : code.Trim();
-                throw new BridgeException(504, "outcome_unknown", "已保存但回读失败，单号 " + no
+                throw EditMsg.Lost(ctx, ex, "已保存但回读失败，单号 " + no
                     + "，标识 " + id.ToString(CultureInfo.InvariantCulture));
             }
         }

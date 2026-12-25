@@ -43,6 +43,7 @@ namespace U8Co
             new string[] { SaleQuoteRead.KindName, "", "0", Com },
             new string[] { "purchase_order", "88", "0", Com },
             new string[] { "purchase_requisition", "27", "0", Com },
+            new string[] { PuPriceReq.KindName, PuPrice.Card, "30963", Card },
             new string[] { "arrival", "26", "8169", Card },
             new string[] { "purchase_return", "26", "8169", Card },
             new string[] { "arrival_reject", "26", "8169", Card },
@@ -60,6 +61,9 @@ namespace U8Co
             new string[] { "stock_check", "0307", "29", Card },
             new string[] { "transfer_request", "0324", "37", Card },
             new string[] { MaterialApp.KindName, MaterialApp.Card, MaterialApp.VtId, Card },
+            // 不合格品记录单 0314、处理单 0315。
+            new string[] { StockScrap.RecordName, "0314", "8002", Card },
+            new string[] { StockScrap.DisposalName, "0315", "8004", Card },
             // 货位调整单：卡片 0313。
             new string[] { "position_adjust", "0313", "113", Card },
             new string[] { "stock_opening", "0319", "0", Card },
@@ -142,6 +146,13 @@ namespace U8Co
         internal static string Stamp(object conn, string kindName)
         {
             return Stamp(conn, Kinds.Find(kindName));
+        }
+
+        // 没有自己类型名的卡片：取卡片缺省模板，卡片没有时用出厂值 own。
+        internal static string CardDefault(object conn, string card, string own)
+        {
+            int found = ParseVt(Rows.Scalar(conn, DefSql, new object[] { card }));
+            return found > 0 ? found.ToString(CultureInfo.InvariantCulture) : own;
         }
 
         static List<KeyValuePair<int, string>> Candidates(object conn, string[] plan, string[] users)

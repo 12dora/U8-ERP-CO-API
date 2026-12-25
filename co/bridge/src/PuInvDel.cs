@@ -31,7 +31,7 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            string bill = BillKey(CoRows.Col(row, "cPBVBillType"));
+            string bill = PuBillType.Key(CoRows.Col(row, "cPBVBillType"));
             if (CoRows.Col(row, "cBusType") != "普通采购")
             {
                 throw new BridgeException(409, "state_mismatch", "只支持删除普通采购的发票");

@@ -69,7 +69,6 @@ _FIXED_READS = {
     "SalePinsCheck.cs": (1, "扩展自定义项的列"),
     "StockGenSale.cs": (1, "一张发货单的出库单"),
     "StockGenSaleExtra.cs": (1, "扩展自定义项的列"),
-    "StockSnRead.cs": (1, "序列号"),
 }
 _DOC_FILES = re.compile(
     r"(Arap|Bom|Material|Mfg|Mo|PositionAdjust|Pu|Returns|Sale|So|SrcLess|Stock|Voucher)[A-Za-z0-9]*\.cs"

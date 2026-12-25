@@ -77,7 +77,7 @@ namespace U8Co
             Locate(ctx, plan, saver, before);
             if (plan.BillId <= 0 || plan.BillCode.Length == 0)
             {
-                return "U8 保存了退回生成的" + bill + "，但按主键、单号都找不到唯一的一张";
+                return "U8 保存了退回生成的" + bill + "，但找不到唯一的一张";
             }
             if (plan.BillCode.Length > CodeMax)
             {
@@ -92,20 +92,14 @@ namespace U8Co
             return null;
         }
 
-        // 新单的主键和单号：先取 SaveVouch 写回表头 DOM 的（同 ArapCo.Created），缺了按单号找，再缺按保存前的最大主键兜底（事务内）。
+        // 新单的主键和单号：先取 SaveVouch 写回表头 DOM 的，缺了按保存前的最大主键兜底（事务内）。
         static void Locate(WorkContext ctx, NotesProcPlan plan, NotesProcReturnBo saver, int before)
         {
             int id = 0;
-            string code = "";
             List<Dictionary<string, object>> rows = Rows.FromDom(saver.Head, 1);
             if (rows != null && rows.Count > 0)
             {
                 id = CoRows.AsId(CoRows.Col(rows[0], saver.Kind.IdColumn));
-                code = CoRows.Col(rows[0], saver.Kind.CodeColumn).Trim();
-            }
-            if (id <= 0 && code.Length > 0)
-            {
-                id = ArapSql.IdByCode(ctx.Conn, saver.Kind, saver.Spec, code);
             }
             if (id <= 0)
             {

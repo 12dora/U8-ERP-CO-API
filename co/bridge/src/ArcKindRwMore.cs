@@ -1,6 +1,7 @@
 namespace U8Co
 {
     // 计量单位组、结算方式、收发类别、采购类型、销售类型、地区分类、银行档案改为可写，走 EAI。
+    // 发运方式、付款条件、单据类型与收发类别对照、仓库存货对照、存货货位对照同一条路（新增、修改、删除走 EAI）。
     // get、list 仍按表列名返回（RoRead），新增、修改、删除的字段是 RsXml 的 EAI 标签；调用 U8 之前的校验在 ArcMoreGuard、
     // 删除前的下级与引用检查在 ArcRefs。EAI 目录（Dir.xml）里这七个根标签都是 in="y"，Distribute.xml 指向 U8SrvTrans.IclsCommon。
     // 币种不在这里：Distribute.xml 指向 U8PzInsert.icurrency，实测按 clsPZInsert 的写法（先设 ToEAICon）报 DISP_E_UNKNOWNNAME；
@@ -18,6 +19,11 @@ namespace U8Co
         internal const string District = "district_class";
         internal const string AaBank = "aa_bank";
         internal const string ExpenseItem = "expense_item";
+        internal const string Shipping = "shipping_choice";
+        internal const string PayCondition = "pay_condition";
+        internal const string VoucherRd = "voucher_rd_style";
+        internal const string WhInv = "warehouse_inventory";
+        internal const string InvPos = "inventory_position";
 
         // 计量单位组 UnitGroupXmlRs.xml：换算类型 type（0 无换算、1 固定、2 浮动）新增必填，组里有单位后不能改（ArcMoreGuard）。
         internal static ArcKind UnitGroupKind(ArcKind k)
@@ -89,6 +95,50 @@ namespace U8Co
             ArcKindRw.Eai(k, "expenseitem", "ExpenseItemXmlRs.xml");
             k.Resend = new string[] { "name", "cexpccode" };
             return k;
+        }
+
+        // 发运方式 ShippingChoiceXmlRs.xml。字段表的 roottag 写的是 code，EAI 目录（Dir.xml、Distribute.xml）的根标签是 shippingchoice。
+        internal static ArcKind ShippingKind(ArcKind k)
+        {
+            ArcKindRw.Eai(k, "shippingchoice", "ShippingChoiceXmlRs.xml");
+            k.Resend = new string[] { "name" };
+            return k;
+        }
+
+        // 付款条件 PayConditionXmlRs.xml：信用天数 creditdays 在表里非空，新增缺省 0。名称由 U8 按信用天数和优惠条件生成
+        // （如 2/10,n/30），调用方给的名称 U8 不用，所以 name 不可写。
+        internal static ArcKind PayConditionKind(ArcKind k)
+        {
+            ArcKindRw.Eai(k, "paycondition", "PayConditionXmlRs.xml");
+            k.NameTag = null;
+            k.Block = new string[] { "name" };
+            k.Defaults = new string[] { "creditdays", "0" };
+            return k;
+        }
+
+        // 单据类型与收发类别对照 VouchRdContraposeXmlRs.xml：编码是单据业务类型 cvbtid，收发类别是 cvrrcode、cvrscode。
+        internal static ArcKind VoucherRdKind(ArcKind k)
+        {
+            Contrast(k, "vouchrdcontrapose", "VouchRdContraposeXmlRs.xml", new string[] { "cvbtid" });
+            k.NoUpdate = true;
+            return k;
+        }
+
+        // 存货货位对照 InvPosContraposeXmlRs.xml：编码 "<存货编码>:<货位编码>"，优先顺序 iprior 同一存货内唯一（U8 的唯一索引）。
+        internal static ArcKind InvPosKind(ArcKind k)
+        {
+            Contrast(k, "invposcontrapose", "InvPosContraposeXmlRs.xml", new string[] { "cinvcode", "cposcode" });
+            k.NoUpdate = true;
+            return k;
+        }
+
+        // 对照表没有名称和编码标签：编码按 codeTags 发送，不能在 fields 里改。
+        static void Contrast(ArcKind k, string root, string file, string[] codeTags)
+        {
+            ArcKindRw.Eai(k, root, file);
+            k.CodeTags = codeTags;
+            k.Block = codeTags;
+            k.NameTag = null;
         }
 
         static void Graded(ArcKind k, string keyword, string rankTag, string endTag)

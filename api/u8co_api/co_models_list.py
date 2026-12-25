@@ -42,6 +42,9 @@ class CoListFilter(BaseModel):
     maker: Word | None = Field(None, description="制单人")
     verified: bool | None = Field(None, description="true 只要已审核，false 只要未审核")
     closed: bool | None = Field(None, description="true 只要已关闭，false 只要未关闭")
+    bom_type: Annotated[int, Field(strict=True, ge=1, le=2)] | None = Field(
+        None, description="物料清单：1 标准 BOM（缺省），2 替代 BOM。其它类型不收"
+    )
     red: bool | None = Field(None, description="true 只要红字，false 只要蓝字")
 
     @model_validator(mode="after")

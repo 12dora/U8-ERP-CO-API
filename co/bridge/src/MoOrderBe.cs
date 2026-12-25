@@ -31,9 +31,13 @@ namespace U8Co
             return new MoOrderBe(MoU8Refl.Unwrap(delegate { return make.Invoke(new object[] { ds }); }));
         }
 
-        // 把计划里有改动的行写进业务对象。
+        // 把计划里有改动的表头自定义项和行写进业务对象。
         public void Apply(MoPlan plan)
         {
+            if (plan.HeadChanges.Count > 0)
+            {
+                Defines(_order, plan.HeadChanges, plan.HeadDefines);
+            }
             Dictionary<int, object> lines = Lines();
             for (int i = 0; i < plan.Lines.Count; i++)
             {
@@ -48,8 +52,46 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", "U8 装载的生产订单里没有第 "
                         + t.Row.SortSeq.ToString(CultureInfo.InvariantCulture) + " 行，未保存");
                 }
-                Line(line, t);
+                if (t.Deleted)
+                {
+                    Call(line, "Delete", new object[0]);
+                }
+                else
+                {
+                    Line(line, t);
+                }
             }
+            plan.Added.ForEach(delegate(MoLine line) { MoOrderBeLine.Add(_order, line); });
+        }
+
+        // 子件自由项变了：SetPartId 按存货 + 自由项取物料（改 ComponentId，去掉与原清单子件的对应），记下 PartId 供回读核对。
+        // SetPartId 会按换算率重算件数，所以最后再写一次辅计量。
+        public void Parts(MoCompRun run)
+        {
+            Dictionary<int, object> lines = Lines();
+            foreach (MoCompOp op in run.Ops)
+            {
+                if (!op.FreeChanged)
+                {
+                    continue;
+                }
+                object comp = Comp(lines[op.Line.MoDId], Convert.ToInt32(op.Data["AllocateId"], CultureInfo.InvariantCulture));
+                Call(comp, "SetPartId", new object[] { op.InvCode, op.Frees });
+                op.PartId = Convert.ToInt32(Get(comp, "ComponentId"), CultureInfo.InvariantCulture);
+                MoCompExtra.Write(op.Data, op);
+            }
+        }
+
+        static object Comp(object line, int allocateId)
+        {
+            foreach (object comp in (IEnumerable)Get(line, "MoAllocates"))
+            {
+                if (Convert.ToInt32(Get(comp, "AllocateId"), CultureInfo.InvariantCulture) == allocateId)
+                {
+                    return comp;
+                }
+            }
+            throw new BridgeException(409, "u8_rejected", "U8 装载的生产订单里没有子件 " + MoCompPlan.Num(allocateId) + "，未保存");
         }
 
         // 保存前的收尾，同 U8 客户端：结构检查，Pack 写表头修改人、修改时间和次数。
@@ -85,14 +127,17 @@ namespace U8Co
             Text(line, "WhCode", t.Wh, old.Wh);
             Text(line, "MDeptCode", t.Dept, old.Dept);
             Text(line, "Remark", t.Remark, old.Remark);
-            object defines = Get(line, "UserDefinedItem");
-            foreach (KeyValuePair<string, string> kv in t.Defines)
+            Defines(line, t.DefineChanges, t.Defines);
+        }
+
+        // 自定义项（表头、行同一个方法）；空串写 NULL。
+        internal static void Defines(object owner, List<MoField> changes, Dictionary<string, string> values)
+        {
+            object defines = Get(owner, "UserDefinedItem");
+            foreach (MoField f in changes)
             {
-                if (kv.Value != old.Defines[kv.Key])
-                {
-                    int n = int.Parse(kv.Key.Substring("define".Length), CultureInfo.InvariantCulture);
-                    Call(defines, "SetDefineProperty", new object[] { n, kv.Value });
-                }
+                int n = int.Parse(f.Key.Substring("define".Length), CultureInfo.InvariantCulture);
+                Call(defines, "SetDefineProperty", new object[] { n, f.Typed(values[f.Key]) });
             }
         }
 
@@ -134,20 +179,49 @@ namespace U8Co
             Set(line, name, now);
         }
 
-        static object Get(object target, string name)
+        // 以下反射读写 BomBe 也用。
+        internal static object Get(object target, string name)
         {
             PropertyInfo p = Prop(target, name);
             return MoU8Refl.Unwrap(delegate { return p.GetValue(target, null); });
         }
 
-        static void Set(object target, string name, object value)
+        // 枚举属性收整数。
+        internal static void Set(object target, string name, object value)
         {
             PropertyInfo p = Prop(target, name);
+            value = p.PropertyType.IsEnum ? Enum.ToObject(p.PropertyType, value) : value;
             MoU8Refl.Unwrap(delegate { p.SetValue(target, value, null); return null; });
         }
 
+        internal static object Item(object rows, int index)
+        {
+            PropertyInfo p = Indexer(rows);
+            return MoU8Refl.Unwrap(delegate { return p.GetValue(rows, new object[] { index }); });
+        }
+
+        internal static void SetItem(object rows, int index, object value)
+        {
+            PropertyInfo p = Indexer(rows);
+            MoU8Refl.Unwrap(delegate { p.SetValue(rows, value, new object[] { index }); return null; });
+        }
+
+        static PropertyInfo Indexer(object rows)
+        {
+            for (Type t = rows.GetType(); t != null; t = t.BaseType)
+            {
+                PropertyInfo p = t.GetProperty("Item", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null,
+                    null, new Type[] { typeof(int) }, null);
+                if (p != null)
+                {
+                    return p;
+                }
+            }
+            throw MoU8Refl.Missing(rows.GetType().Name + "[int]");
+        }
+
         // 子类重新声明的同名属性取最靠近子类的一个。
-        static PropertyInfo Prop(object target, string name)
+        internal static PropertyInfo Prop(object target, string name)
         {
             const BindingFlags own = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
             for (Type t = target.GetType(); t != null; t = t.BaseType)
@@ -161,10 +235,10 @@ namespace U8Co
             throw MoU8Refl.Missing(target.GetType().Name + "." + name);
         }
 
-        static void Call(object target, string name, object[] args)
+        internal static object Call(object target, string name, object[] args)
         {
             MethodInfo m = Find(target.GetType(), name, args);
-            MoU8Refl.Unwrap(delegate { return m.Invoke(target, args); });
+            return MoU8Refl.Unwrap(delegate { return m.Invoke(target, args); });
         }
 
         // 按名字和参数个数找；有重载时取实参类型对得上的。

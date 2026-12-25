@@ -326,7 +326,7 @@ namespace U8Co
                 && DocMonthDates.RedoSql.Contains(" where " + DocMonthDates.RedoWhere + " and d.cVouchType in (N'26',N'27')"));
             Expect("drop pur sql", purRows.Contains("h.cPBVCode=d.cVouchID and h.cPBVBillType=d.cVouchType")
                 && DocMonthDates.VoucherSourcesSql("purchase_invoice") == DocMonthDates.PurSql
-                && DocMonthDates.PurSql.Contains(" where " + DocMonthDates.PurWhere + " and d.cVouchType in (N'01',N'02')"));
+                && DocMonthDates.PurSql.Contains(" where " + DocMonthDates.PurWhere + " and d.cVouchType in (" + PuBillType.SqlIn + ")"));
             Expect("voucher sources bill", DocMonthDates.VoucherSourcesSql("ar_bill") == DocMonthDates.ArBillSql
                 && DocMonthDates.VoucherSourcesSql("ap_bill") == DocMonthDates.ApBillSql);
             Expect("voucher sources receipt", DocMonthDates.VoucherSourcesSql("ar_receipt") == DocMonthDates.ArReceiptSql

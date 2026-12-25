@@ -70,7 +70,7 @@ namespace U8Co
             }
             if (PurType(kind))
             {
-                return PurBody(conn, kind, lines);
+                return PurBody(conn, kind, lines, false);
             }
             string view = OtherBody(kind);
             RequireLines(lines);
@@ -103,10 +103,10 @@ namespace U8Co
             return view;
         }
 
-        // 其他入库、其他出库，以及无来源销售出库单（32，StockSaleOut）、无来源材料出库单修改（11，StockEditSrcMat）。
+        // 其他入库、其他出库，以及无来源销售出库单（32，StockSaleOut）、无来源材料出库单、产成品入库单修改（11、10，StockEditSrcMat）。
         static bool OtherType(VoucherKind kind)
         {
-            return kind.StType == "08" || kind.StType == "09" || kind.StType == "11" || kind.StType == "32";
+            return kind.StType == "08" || kind.StType == "09" || kind.StType == "10" || kind.StType == "11" || kind.StType == "32";
         }
 
         // 其他入库、其他出库的行数量可正可负（负数为红字）。

@@ -82,7 +82,13 @@ namespace U8Co
             {
                 return true;
             }
-            return kind != PuRet.RejectKind && PuPriceOverride.IsKey(low, false);
+            return kind != PuRet.RejectKind && IsPrice(kind, low);
+        }
+
+        // 价格字段；采购发票另收价税合计 iorisum（只用于运费发票，PuInv.CheckFeeEdit 核对）。
+        static bool IsPrice(string kind, string low)
+        {
+            return PuPriceOverride.IsKey(low, false) || (kind == "purchase_invoice" && low == PuInv.SumKey);
         }
 
         static bool AddAllowed(string kind, string low)
@@ -91,7 +97,7 @@ namespace U8Co
             {
                 return true;
             }
-            return (kind == "arrival" || kind == "purchase_return") && low == "cwhcode";
+            return (kind == "arrival" || kind == "purchase_return") && (low == "cwhcode" || low == PuSrcUnit.NumKey);
         }
 
         internal static string QtyName(string kind)
@@ -212,6 +218,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines." + req.QtyName, "新增行必须填写数量 " + req.QtyName);
             }
             PuPriceOverride.Check(map, false);
+            PuSrcUnit.CheckNum(map);
             return line;
         }
 
@@ -236,7 +243,11 @@ namespace U8Co
                     line.Qty = Qty(kv.Key, kv.Value);
                     continue;
                 }
-                if (PuPriceOverride.IsKey(low, false))
+                if (low == PuSrcUnit.NumKey)
+                {
+                    continue;
+                }
+                if (IsPrice(req.Kind, low))
                 {
                     line.HasPrice = true;
                     continue;
@@ -270,7 +281,7 @@ namespace U8Co
                     line.Qty = Qty(kv.Key, kv.Value);
                     continue;
                 }
-                if (PuPriceOverride.IsKey(low, false))
+                if (IsPrice(req.Kind, low))
                 {
                     line.HasPrice = true;
                     continue;

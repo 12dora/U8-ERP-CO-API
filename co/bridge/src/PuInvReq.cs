@@ -32,10 +32,10 @@ namespace U8Co
             return Array.IndexOf(HeadKeys, low) >= 0 || GenDefines.HeadKey(low) || (fromPo && low == RedKey);
         }
 
-        // 无来源新增：另收供应商、币种和 red。
+        // 无来源新增：另收供应商、币种、扣税类别（运费发票）和 red。
         internal static bool FreeHeadKey(string low)
         {
-            return low == "cvencode" || low == "cexch_name" || HeadKey(low, true);
+            return low == "cvencode" || low == "cexch_name" || low == PuInv.TaxKindKey || HeadKey(low, true);
         }
 
         // 单张的 id + lines 是一个来源；multi 为 true 时出错字段写成 sources.<i>.lines.<j>.x。
@@ -76,6 +76,10 @@ namespace U8Co
                 }
             }
             CheckBasics(head);
+            if (BillType(head) == PuBillType.Freight)
+            {
+                throw BridgeException.BadField("head.cpbvbilltype", "运费发票没有来源单据，请用新增 vouchers/create");
+            }
         }
 
         // 税率、汇率、自定义项也收数字，red 是布尔（StockCo.RedHead 核对）。
@@ -96,7 +100,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.cpbvcode", "发票号不能超过 30 个字符");
             }
-            BillType(head);
+            PuInv.CheckTaxKind(head, BillType(head));
             string date = Text(head, "dpbvdate");
             DateTime day;
             if (date.Length > 0 && !DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
@@ -109,8 +113,9 @@ namespace U8Co
                 throw BridgeException.BadField("head.cpbvmemo", "备注不能超过 255 个字符");
             }
             PuGenHead.Check(head, RateKey, ExchKey);
+            PuInv.CheckFeeHeadRate(head, BillType(head));
             decimal rate;
-            if (BillType(head) == "02" && StockUnits.Dec(Text(head, RateKey), out rate) && rate != 0m)
+            if (BillType(head) == PuBillType.Plain && StockUnits.Dec(Text(head, RateKey), out rate) && rate != 0m)
             {
                 throw BridgeException.BadField("head." + RateKey, "普通发票税率必须为 0");
             }
@@ -140,17 +145,24 @@ namespace U8Co
             }
         }
 
-        internal static Dictionary<string, object> LineOf(object raw)
+        // 采购退货单、到货拒收单生单表体行：source_line_id、quantity，另收件数 inum。
+        internal static Dictionary<string, object> RedLineOf(object raw)
         {
-            return LineOf(raw, null);
+            Dictionary<string, object> line = LineOf(raw, delegate(string low) { return low == PuSrcUnit.NumKey; });
+            PuSrcUnit.CheckNum(line);
+            return line;
         }
 
         // 到货单、采购发票生单表体行：在 source_line_id、quantity 之外另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）、
-        // cbmemo、cdefine22–37；到货单（warehouse）另收仓库 cwhcode。
-        internal static Dictionary<string, object> GenLineOf(object raw, bool warehouse)
+        // cbmemo、cdefine22–37；到货单（arrival）另收仓库 cwhcode、件数 inum。
+        internal static Dictionary<string, object> GenLineOf(object raw, bool arrival)
         {
-            Dictionary<string, object> line = LineOf(raw, delegate(string low) { return GenLineKey(low, warehouse); });
+            Dictionary<string, object> line = LineOf(raw, delegate(string low) { return GenLineKey(low, arrival); });
             PuPriceOverride.Check(line, false);
+            if (arrival)
+            {
+                PuSrcUnit.CheckNum(line);
+            }
             if (Text(line, "cbmemo").Length > 255)
             {
                 throw BridgeException.BadField("lines.cbmemo", "备注不能超过 255 个字符");
@@ -159,10 +171,10 @@ namespace U8Co
             return line;
         }
 
-        internal static bool GenLineKey(string low, bool warehouse)
+        internal static bool GenLineKey(string low, bool arrival)
         {
             return low == "source_line_id" || low == "quantity" || PuPriceOverride.IsKey(low, false) || low == "cbmemo"
-                || GenDefines.LineKey(low) || (warehouse && low == "cwhcode");
+                || GenDefines.LineKey(low) || (arrival && (low == "cwhcode" || low == PuSrcUnit.NumKey));
         }
 
         // 数量；负数只用于红字入库单并入蓝字发票（是否允许按 GenSourceTargets 的声明在解析时已核对），其余规则同 MfgReq.LineQty。
@@ -196,17 +208,17 @@ namespace U8Co
             return line;
         }
 
-        // 01 专用发票、02 普通发票，缺省 01。
+        // 01 专用发票、02 普通发票、03 运费发票（只能新增），缺省 01。
         internal static string BillType(Dictionary<string, object> head)
         {
             string type = Text(head, "cpbvbilltype");
             if (type.Length == 0)
             {
-                return "01";
+                return PuBillType.Special;
             }
-            if (type != "01" && type != "02")
+            if (!PuBillType.Is(type))
             {
-                throw BridgeException.BadField("head.cpbvbilltype", "cPBVBillType 只能是 01 或 02");
+                throw BridgeException.BadField("head.cpbvbilltype", "cPBVBillType 只能是 01、02 或 03");
             }
             return type;
         }

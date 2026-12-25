@@ -18,6 +18,10 @@ namespace U8Co
         const string PaExtra = "h.cMemo AS memo, h.csource AS source, h.dnmaketime AS created_at, "
             + "h.dnmodifytime AS modified_at";
 
+        // 不合格品单据：仓库是 cOutWhCode；source 是记录单来源（手工录入为「库存」）。
+        const string SpExtra = "h.cORdCode AS out_rd_code, h.cMemo AS memo, h.cSource AS source, h.dnmaketime AS created_at, "
+            + "h.dnmodifytime AS modified_at";
+
         static string[][] StMiscRows()
         {
             return new string[][]
@@ -48,6 +52,15 @@ namespace U8Co
                     null, null, "h.cWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
                     "h.chandler", "h.dVeriDate", null, null, null, null,
                     "ufts", null, null, null, null, PaExtra, null },
+                // 不合格品记录单、处理单：同表 ScrapVouch，按 cVouchType 分开；表体没有 rowversion，增量只按表头 ufts。
+                new string[] { StockScrap.RecordName, "ScrapVouch", "Id", "h.cSpCode", "h.dDate",
+                    "h.cCusCode", "h.cVenCode", "h.cOutWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
+                    "h.cVerifyPerson", "h.dVerifyDate", null, null, null, null,
+                    "ufts", null, null, null, "h.cVouchType = N'45'", SpExtra, null },
+                new string[] { StockScrap.DisposalName, "ScrapVouch", "Id", "h.cSpCode", "h.dDate",
+                    "h.cCusCode", "h.cVenCode", "h.cOutWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
+                    "h.cVerifyPerson", "h.dVerifyDate", null, null, null, null,
+                    "ufts", null, null, null, "h.cVouchType = N'46'", SpExtra, null },
                 new string[] { MaterialApp.KindName, "MaterialAppVouch", "ID", "h.cCode", "h.dDate",
                     null, null, null, "h.cDepCode", "h.cPersonCode", "h.cMaker",
                     "h.cHandler", "h.dVeriDate", "h.cCloser", null, null, null,

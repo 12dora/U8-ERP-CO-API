@@ -14,7 +14,7 @@ namespace U8Co
             + " bPropertyCheck, bPurchase from Inventory where cInvCode=?";
         const string StateSql = "select cSource, convert(varchar(5), isnull(bredvouch,0)) as red,"
             + " case when isnull(bpufirst,0)=1 or isnull(bIsSTQc,0)=1 or isnull(biafirst,0)=1 then '1' else '0' end as pufirst,"
-            + " cExch_Name, convert(varchar(40), iExchRate) as exchrate from RdRecord01 where ID=?";
+            + " cExch_Name from RdRecord01 where ID=?";
 
         internal sealed class HeadInfo
         {
@@ -22,6 +22,14 @@ namespace U8Co
             public string PtCode;
             public string RdCode;
             public string TaxRate;
+        }
+
+        // 修改前读到的单据状态。
+        internal sealed class EditState
+        {
+            public bool Red;
+            // 单据是外币。
+            public bool Foreign;
         }
 
         internal sealed class InvInfo
@@ -56,7 +64,7 @@ namespace U8Co
             }
             WorkflowGate.RefuseReleased(conn, "RdRecord01", false);
             HeadInfo info = new HeadInfo();
-            Dictionary<string, object> ven = Vendor(ctx, CoRows.Col(head, "cvencode"));
+            Dictionary<string, object> ven = Vendor(ctx, CoRows.Col(head, "cvencode"), false);
             info.Exch = ctx.HomeCurrency;
             info.TaxRate = CoRows.Col(ven, "iVenTaxRate");
             Dictionary<string, object> pt = PurchaseType(conn, CoRows.Col(head, "cptcode"), false);
@@ -91,8 +99,8 @@ namespace U8Co
             return rd;
         }
 
-        // 供应商必填且存在；只收本币（本位币，ctx.HomeCurrency）供应商。
-        static Dictionary<string, object> Vendor(WorkContext ctx, string code)
+        // 供应商必填且存在；本币单据只收本币（本位币，ctx.HomeCurrency）供应商，外币单据不限供应商的币种。
+        static Dictionary<string, object> Vendor(WorkContext ctx, string code, bool foreign)
         {
             if (code.Length == 0)
             {
@@ -104,7 +112,7 @@ namespace U8Co
                 throw BridgeException.BadField("head.cvencode", "供应商不存在：" + code);
             }
             string exch = CoRows.Col(ven, "cVenExch_name");
-            if (exch.Length > 0 && exch != ctx.HomeCurrency)
+            if (!foreign && exch.Length > 0 && exch != ctx.HomeCurrency)
             {
                 throw new BridgeException(409, "state_mismatch", "外币供应商的采购入库单本期不支持");
             }
@@ -132,7 +140,7 @@ namespace U8Co
             return pt;
         }
 
-        public static InvInfo CheckLine(object conn, Dictionary<string, object> line)
+        public static InvInfo CheckLine(object conn, Dictionary<string, object> line, bool red)
         {
             string inv = CoRows.Col(line, "cinvcode");
             if (inv.Length == 0)
@@ -150,7 +158,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.cinvcode", "存货不存在：" + inv);
             }
-            RefuseInv(row, line, inv);
+            RefuseInv(row, line, inv, red);
             return InfoOf(row);
         }
 
@@ -175,7 +183,7 @@ namespace U8Co
             return info;
         }
 
-        static void RefuseInv(Dictionary<string, object> row, Dictionary<string, object> line, string inv)
+        static void RefuseInv(Dictionary<string, object> row, Dictionary<string, object> line, string inv, bool red)
         {
             if (CoRows.FlagOf(row, "bPropertyCheck"))
             {
@@ -185,13 +193,13 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "存货 " + inv + " 不是外购属性");
             }
-            RefuseLot(row, line, inv);
+            RefuseLot(row, line, inv, !red);
         }
 
         // 批次、保质期：统一委托 StockInvSwap.CheckLot（唯一属主）。
-        static void RefuseLot(Dictionary<string, object> row, Dictionary<string, object> line, string inv)
+        static void RefuseLot(Dictionary<string, object> row, Dictionary<string, object> line, string inv, bool needDates)
         {
-            StockInvSwap.CheckLot(inv, CoRows.FlagOf(row, "bInvBatch"), CoRows.FlagOf(row, "bInvQuality"), line, true);
+            StockInvSwap.CheckLot(inv, CoRows.FlagOf(row, "bInvBatch"), CoRows.FlagOf(row, "bInvQuality"), line, needDates);
         }
 
         // 含税单价、原币/本币无税单价、无税金额互斥校验与数值校验统一交 PuPriceOverride（单一属主）。
@@ -200,8 +208,8 @@ namespace U8Co
             PuPriceOverride.Check(line, true, true);
         }
 
-        // 修改：来源库存（蓝字或红字退库）、非期初、未记账、无发票和结算；返回是否红字。
-        public static bool RefuseEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before)
+        // 修改：来源库存（蓝字或红字退库）、非期初、未记账、无发票和结算。
+        public static EditState RefuseEdit(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before)
         {
             object conn = ctx.Conn;
             Dictionary<string, object> state = Rows.One(conn, StateSql, new object[] { id });
@@ -213,7 +221,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "只能修改来源为库存的单据");
             }
-            RefuseEditState(ctx, state, true);
+            RefuseFirst(state);
             if (StockMsg.Col(before, "cbaccounter").Length > 0)
             {
                 throw new BridgeException(409, "state_mismatch", "单据已记账，不能修改");
@@ -222,53 +230,46 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已有下游单据");
             }
-            return CoRows.FlagOf(state, "red");
+            EditState edit = new EditState();
+            string exch = CoRows.Col(state, "cExch_Name");
+            edit.Red = CoRows.FlagOf(state, "red");
+            edit.Foreign = exch.Length > 0 && exch != ctx.HomeCurrency;
+            return edit;
         }
 
-        // 有来源（采购订单 / 来料检验单 / 采购到货单）的采购入库单修改（StockEditSrc）：红字、期初、外币拒绝；
-        // 来源、记账、下游由 StockCo.RefuseDelete 查。
-        internal static void RefuseSourcedEdit(WorkContext ctx, int id)
+        // 有来源的采购入库单修改（StockEditSrc）：期初拒绝；来源、记账、下游由 StockCo.RefuseDelete 查。返回是否红字。
+        internal static bool RefuseSourcedEdit(WorkContext ctx, int id)
         {
             Dictionary<string, object> state = Rows.One(ctx.Conn, StateSql, new object[] { id });
             if (state == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            RefuseEditState(ctx, state, false);
+            RefuseFirst(state);
+            return CoRows.FlagOf(state, "red");
         }
 
-        static void RefuseEditState(WorkContext ctx, Dictionary<string, object> state, bool allowRed)
+        internal static bool IsRed(object conn, int id)
         {
-            if (!allowRed && CoRows.FlagOf(state, "red"))
-            {
-                throw new BridgeException(409, "state_mismatch", "红字采购入库单不支持修改");
-            }
+            Dictionary<string, object> state = Rows.One(conn, StateSql, new object[] { id });
+            return state != null && CoRows.FlagOf(state, "red");
+        }
+
+        static void RefuseFirst(Dictionary<string, object> state)
+        {
             if (CoRows.FlagOf(state, "pufirst"))
             {
                 throw new BridgeException(409, "state_mismatch", "期初采购入库单不支持修改");
             }
-            RefuseForeign(ctx.HomeCurrency, state);
-        }
-
-        // 重算税价按本币、汇率 1（StockDomPurIn.PurCells），U8 里录的外币单不改。
-        static void RefuseForeign(string home, Dictionary<string, object> state)
-        {
-            string exch = CoRows.Col(state, "cExch_Name");
-            decimal rate;
-            bool one = !StockUnits.Dec(CoRows.Col(state, "exchrate"), out rate) || rate == 1m;
-            if ((exch.Length > 0 && exch != home) || !one)
-            {
-                throw new BridgeException(409, "state_mismatch", "外币采购入库单不支持修改");
-            }
         }
 
         // 修改的请求体：表头换供应商或采购类型要重新核对；新增行按新增规则核对（红字不拦普通业务必有订单）；改行核单价键和批号。
-        public static void CheckEdit(WorkContext ctx, Dictionary<string, object> head, object[] lines, bool red)
+        public static void CheckEdit(WorkContext ctx, Dictionary<string, object> head, object[] lines, EditState edit)
         {
             object conn = ctx.Conn;
             if (head != null && Sent(head, "cvencode"))
             {
-                Vendor(ctx, CoRows.Col(head, "cvencode"));
+                Vendor(ctx, CoRows.Col(head, "cvencode"), edit.Foreign);
             }
             if (head != null && Sent(head, "cptcode"))
             {
@@ -284,7 +285,7 @@ namespace U8Co
             }
             for (int i = 0; i < lines.Length; i++)
             {
-                CheckEditLine(conn, lines[i] as Dictionary<string, object>, red);
+                CheckEditLine(conn, lines[i] as Dictionary<string, object>, edit.Red);
             }
         }
 
@@ -301,7 +302,7 @@ namespace U8Co
                 {
                     StockPurInPos.RefuseHavePo(conn);
                 }
-                CheckLine(conn, line);
+                CheckLine(conn, line, red);
                 return;
             }
             if (op != "update")
@@ -333,7 +334,7 @@ namespace U8Co
         }
 
         // 改已有行（未换存货时）：按行上存货核对批号、日期；换存货时由 StockInvSwap 统一核对。
-        public static void CheckChangedLine(object conn, string inv, Dictionary<string, object> fields)
+        public static void CheckChangedLine(object conn, string inv, Dictionary<string, object> fields, bool red)
         {
             bool lot = Sent(fields, "cbatch");
             bool dates = Sent(fields, "dmadedate") || Sent(fields, "dvdate");
@@ -351,7 +352,7 @@ namespace U8Co
             {
                 ChangedLot(CoRows.FlagOf(row, "bInvBatch") || quality, CoRows.Col(fields, "cbatch"), inv);
             }
-            if (quality)
+            if (quality && !red)
             {
                 ChangedDates(fields, inv);
             }

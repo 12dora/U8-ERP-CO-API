@@ -210,14 +210,14 @@ namespace U8Co
             if (!allowMixed)
             {
                 decimal blueQty = QtyOf(value);
-                if (blueQty > remain)
+                if (StockUnits.QtyOver(blueQty, remain))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }
                 return blueQty;
             }
             decimal qty = SignedQtyOf(value, isReturn, field);
-            if (!WithinRemain(isReturn, RoundQty(qty), remain))
+            if (!WithinRemain(isReturn, qty, remain))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -227,7 +227,7 @@ namespace U8Co
         static decimal SignedQtyOf(object value, bool isReturn, string field)
         {
             decimal qty;
-            if (!TryDec(Text(value), out qty) || qty == 0m || RoundQty(qty) == 0m)
+            if (!StockUnits.AskQty(Text(value), out qty) || qty == 0m)
             {
                 throw BridgeException.BadField(field, "数量必须是非 0 数值");
             }

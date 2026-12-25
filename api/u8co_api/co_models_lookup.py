@@ -11,7 +11,7 @@ import datetime as dt
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, TypeAdapter, BaseModel, Field, StrictBool, ValidationInfo, field_validator, model_validator
+from pydantic import AfterValidator, TypeAdapter, BaseModel, ConfigDict, Field, StrictBool, ValidationInfo, field_validator, model_validator
 
 from u8co_api.co_gen_source import SourceType
 from u8co_api.co_models import CoAuth, VoucherType
@@ -84,8 +84,8 @@ DefineSpec = Annotated[str | dict[str, Any], AfterValidator(_define_spec)]
 
 FIELDS_SUMMARY = "查询字段标签"
 FIELDS_HELP = (
-    "返回单据、档案或总账凭证的可写字段及标签，要登录（各账套的单据模板不同）。"
-    "type、archive、gl 三选一；单据的 op 为 create（缺省）、update 或 generate，generate 要给 source。"
+    "返回单据、档案或总账凭证的可写字段及标签，以及本账套的自定义项设置，要登录（各账套的单据模板不同）。"
+    "type、archive、gl、user_defines 只能给一个；单据的 op 为 create（缺省）、update 或 generate，generate 要给 source。"
 )
 
 SEARCH_SUMMARY = "查询单据"
@@ -129,17 +129,30 @@ def _real_date(value: str | None) -> str | None:
 
 
 class MetaFieldsIn(CoAuth):
+    model_config = ConfigDict(serialize_by_alias=True)
+
     type: VoucherType | None = Field(None, description="单据类型（与 vouchers/load 相同）。与 archive、gl 三选一")
     archive: ReadArchiveName | None = Field(None, description="档案类型。与 type、gl 三选一")
     gl: Literal[True] | None = Field(None, description="true 表示总账凭证。与 type、archive 三选一")
+    user_defines: Literal[True] | None = Field(None, description="true 表示自定义项设置。与 type、archive、gl 只能给一个")
+    define_class: str | None = Field(
+        None,
+        alias="class",
+        min_length=1,
+        max_length=12,
+        description="只给 user_defines：U8 的自定义项类别名（如 单据头），省略时列全部类别",
+    )
+    values: StrictBool | None = Field(None, description="只给 user_defines：为 true 时各项带档案值（需要自定义项档案查询权限）")
     op: FieldsOp | None = Field(None, description="单据的操作：create（缺省）、update 或 generate。只能和 type 一起给")
     source: SourceType | None = Field(None, description="来源单据类型。op 为 generate 时必填，其它情况不能给")
 
     @model_validator(mode="after")
     def _one_target(self) -> MetaFieldsIn:
-        chosen = [name for name in ("type", "archive", "gl") if getattr(self, name) is not None]
+        chosen = [name for name in ("type", "archive", "gl", "user_defines") if getattr(self, name) is not None]
         if len(chosen) != 1:
-            raise ValueError("type、archive、gl 必须且只能给一个")
+            raise ValueError("type、archive、gl、user_defines 必须且只能给一个")
+        if self.user_defines is None and (self.define_class is not None or self.values is not None):
+            raise ValueError("class、values 只能和 user_defines 一起给")
         if self.type is None and (self.op is not None or self.source is not None):
             raise ValueError("op、source 只能和 type 一起给")
         if (self.op == "generate") != (self.source is not None):
@@ -150,6 +163,8 @@ class MetaFieldsIn(CoAuth):
         if self.type is not None:
             op = self.op or "create"
             return f"{self.type}:{op}" + (f":{self.source}" if self.source else "")
+        if self.user_defines:
+            return "user_defines"
         return f"archive:{self.archive}" if self.archive is not None else "gl"
 
 
@@ -178,6 +193,9 @@ class MetaFieldsOut(BaseModel):
         None, description="档案的字段：name、label、type（总是 null）、required"
     )
     fields_revision: Scalar = Field(None, description="返回的字段列表的 SHA-256（十六进制）")
+    user_defines: list[dict[str, Any]] | None = Field(
+        None, description="自定义项设置：id、class、item、field、title、type、长度与校验、取值来源；values 为档案值"
+    )
 
 
 class VoucherSearchIn(CoAuth):
@@ -340,7 +358,8 @@ class VoucherParityOut(BaseModel):
     type: Scalar = Field(None, description="单据类型")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="每张单据的校验结果：{id, code, version, violations: [{rule, column, row, expected, actual}], warnings: [...]}",
+        description="每张单据的校验结果：{id, code, version, violations: [{rule, column, row, expected, actual}], warnings: [...]}；"
+        "无权查看的单号和违规项的 expected、actual 为 null，字段名列在 masked_fields",
     )
     missing: list[int] | None = Field(
         None,

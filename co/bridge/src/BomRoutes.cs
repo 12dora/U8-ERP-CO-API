@@ -4,7 +4,7 @@ namespace U8Co
 {
     // 物料清单（type=bom）的写路由分派和登录前校验。Dispatch.Handle 先问这里，返回 null 再走原来的路由表。
     // 读取不在这里：VoucherRead 直接调 BomRead.Load（纯 SQL，读线程）。关闭、生单在登录前就被 Kinds 的开关挡住。
-    // 写路由都走 U8API（BomCom），与生产订单一样在 U8Resolve 里调用，登录子系统用 BO（Kinds.VerifySub）。
+    // 写路由走 U8API（BomCom）或业务对象（BomU8），与生产订单一样在 U8Resolve 里调用，登录子系统用 BO（Kinds.VerifySub）。
     internal static class BomRoutes
     {
         internal const string KindName = "bom";

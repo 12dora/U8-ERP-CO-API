@@ -50,7 +50,7 @@ namespace U8Co
             foreach (KeyValuePair<string, object> pair in map)
             {
                 string low = pair.Key == null ? "" : pair.Key.ToLowerInvariant();
-                if (head && low == "cvouchtype")
+                if (head && (low == "cvouchtype" || low == "red"))
                 {
                     continue;
                 }

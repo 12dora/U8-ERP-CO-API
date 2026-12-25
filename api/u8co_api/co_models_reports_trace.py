@@ -66,6 +66,8 @@ TraceKind = Literal[
     "disassembly",
     "position_adjust",
     "stock_check",
+    "scrap_record",
+    "scrap_disposal",
 ]
 TRACE_KINDS = get_args(TraceKind)
 

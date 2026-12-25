@@ -80,6 +80,10 @@ namespace U8Co
             {
                 return PuApp.Load(ctx, kind, id);
             }
+            if (PuPriceReq.Is(kind))
+            {
+                return PuPrice.Load(ctx, kind, id);
+            }
             if (kind.Name == BomRoutes.KindName)
             {
                 return BomRead.Load(ctx, kind, id);

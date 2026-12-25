@@ -3,13 +3,14 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 物料清单修改（vouchers/update，type=bom，id=BomId）：U8API BomUpdate，登录子系统 BO。
-    // U8 的 ModifyBOM 不看状态（实测），桥自己只改未审核（Status=1）、没进审批流的标准 BOM；
-    // 按 U8 BomBase._AddBomDetails（差异模式）：没送的替代料、定位符会被删掉，所以每行都把现有的原样重送（保留），
-    // 调用方在行上给了 substitutes / locators 才换（BomSubs）；子件、替代料按 DInvCode 重取物料（自由项丢失），
-    // 分段损耗桥送不了，所以行上带分段损耗或自由项（读取里 client_only=1）的不改；自定义项、领料部门、辅计量只在送了时才写，
-    // 没送保留原值，可以改，但辅计量行的辅用量不随主用量重算，这类行不改用量。
-    // 读出现有全部行和标志，叠上调用方的 add / update / delete（BomMerge），以 UpdateByDiff=true 送全部行。
+    // 物料清单修改（vouchers/update，type=bom，id=BomId）：BomU8（业务对象，写法同 U8 API 的 BomUpdate 差异更新），登录子系统 BO。
+    // U8 保存时不看状态（实测），桥自己只改未审核（Status=1）、没进审批流的清单；
+    // 目标是整张清单，目标里没有的行、替代料、定位符会被删掉，所以每行都带上现有的（保留），
+    // 调用方在行上给了 substitutes / locators 才换（BomSubs）；子件、替代料按 DInvCode 和自由项重取物料，
+    // 所以自由项一并重送（BomFree）；分段损耗 U8 不处理，原样保留；自定义项、领料部门、辅计量只在送了时才写，没送保留原值，
+    // 改主用量时 U8 按计量单位组重算辅用量或换算率。
+    // 读出现有全部行和标志，叠上调用方的 add / update / delete（BomMerge），写全部行。
+    // 读清单之前先记下各行的版本，U8 事务内装载后再核对，期间别处改过的 409，不保存（BomStamp）。
     // 调用后在新连接上回读，表头（版本说明、生效日期、母件损耗率）和每行送给 U8 的全部字段、替代料、定位符与要写的一致才算成功；
     // 不一致时 IPC 错误 503、调用异常 504、U8 返回成功却不一致 409。
     internal static class BomEdit
@@ -21,10 +22,10 @@ namespace U8Co
             PermContext perm = PermCheck.Of(ctx);
             PermRule rule = PermRegistry.ForKey(BomRoutes.UpdateRule);
             PermCheck.RequireRule(perm, rule);
+            ask.Stamp = BomStamp.Read(ctx.Conn, id);
             Dictionary<string, object> before = BomRead.Head(ctx.Conn, id);
             BomState.Open(before, "修改");
             List<Dictionary<string, object>> current = BomRead.Lines(ctx.Conn, id);
-            Plain(current, ask);
             MoDelete.CheckRows(perm, rule, BomRoutes.ParentRows(CoRows.Col(before, "inv_code")));
             BomMerge.Merge(ask, before, current);
             if (ask.EffDate != CoRows.Col(before, "eff_date"))
@@ -36,39 +37,6 @@ namespace U8Co
             Exception lost = BomCom.Save(ctx, ask, true);
             Confirm(ctx, id, ask, lost);
             return BomOut.Saved(ctx, kind, id, "修改");
-        }
-
-        static void Plain(List<Dictionary<string, object>> lines, BomAsk ask)
-        {
-            HashSet<int> qty = QtyChanged(ask);
-            for (int i = 0; i < lines.Count; i++)
-            {
-                string seq = CoRows.Col(lines[i], "sort_seq");
-                if (CoRows.Col(lines[i], "client_only") == "1")
-                {
-                    throw new BridgeException(409, "state_mismatch", "第 " + seq
-                        + " 行带分段损耗或自由项（子件或替代料），请在 U8 客户端修改");
-                }
-                if (CoRows.Col(lines[i], "aux_unit").Trim().Length > 0 && qty.Contains(BomSql.Int(seq)))
-                {
-                    throw new BridgeException(409, "state_mismatch", "第 " + seq + " 行带辅计量，用量请在 U8 客户端修改");
-                }
-            }
-        }
-
-        // update 里改了 base_qty_n / base_qty_d 的行号。
-        static HashSet<int> QtyChanged(BomAsk ask)
-        {
-            HashSet<int> seqs = new HashSet<int>();
-            for (int i = 0; i < ask.Changes.Count; i++)
-            {
-                BomChange change = ask.Changes[i];
-                if (change.Op == "update" && (change.Fields.ContainsKey("base_qty_n") || change.Fields.ContainsKey("base_qty_d")))
-                {
-                    seqs.Add(change.Seq);
-                }
-            }
-            return seqs;
         }
 
         // 要查的行：新增的行和改了字段的行（存货、仓库、选配母件闸门按新增同一套规则查），没动的现有行不查。
@@ -117,10 +85,11 @@ namespace U8Co
             }
         }
 
-        // 回读与要写的整套状态比对（BomSelfTest 也用）：表头三项，行数，每行 BomRow.SameAs。
+        // 回读与要写的整套状态比对（BomSelfTest 也用）：表头（两类清单各自没有的项两边都是空），行数，每行 BomRow.SameAs。
         internal static bool Same(Dictionary<string, object> head, List<Dictionary<string, object>> lines, BomAsk ask)
         {
             if (CoRows.Col(head, "eff_date") != ask.EffDate || CoRows.Col(head, "version_desc").Trim() != ask.VersionDesc.Trim()
+                || CoRows.Col(head, "ident_desc").Trim() != ask.IdentDesc.Trim()
                 || BomSql.Dec(CoRows.Col(head, "parent_scrap")) != ask.ParentScrap || lines.Count != ask.Rows.Count)
             {
                 return false;

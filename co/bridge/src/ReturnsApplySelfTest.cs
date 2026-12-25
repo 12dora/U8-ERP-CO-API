@@ -22,8 +22,8 @@ namespace U8Co
             Expect("ra kind", k != null);
             Expect("ra kind cols", All(k.HeadTable == "SA_ReturnsApplyMain", k.IdColumn == "ID", k.CodeColumn == "cCode",
                 k.BodyTable == "SA_ReturnsApplyDetail", k.BodyFk == "ID", k.LineIdColumn == "AutoID", k.Family == "sa"));
-            // 新增、修改、删除、审核走销售 CO（VT 34、卡片 SA31）；不开关闭，也不是生单的目标。
-            Expect("ra writable", All(k.Creatable, k.Updatable, k.Deletable, k.Verifiable, !k.Closable, !k.Workflow,
+            // 新增、修改、删除、审核、关闭走销售 CO（VT 34、卡片 SA31）；不是生单的目标。
+            Expect("ra writable", All(k.Creatable, k.Updatable, k.Deletable, k.Verifiable, k.Closable, !k.Workflow,
                 k.Sources.Length == 0, k.SubId == "SA", k.SaVt == 34, k.SaCard == "SA31", k.VerifyDateColumn == "dverifydate"));
             VoucherKind ret = Kinds.Find("sale_return");
             Expect("ra return source", Array.IndexOf(ret.Sources, ReturnsApplyRead.KindName) > 0 && ret.GenerateFrom == "dispatch");
@@ -40,7 +40,13 @@ namespace U8Co
             Expect("ra create qty", !ReqOk(create, "{\"source_line_id\":7,\"quantity\":\"2\"}"));
             Expect("ra create field", !ReqOk(create, "{\"source_line_id\":7,\"quantity\":2,\"cinvcode\":\"A\"}"));
             Expect("ra update ok", ReqOk(update, "{\"op\":\"update\",\"line_id\":3,\"iquantity\":1.5}"));
-            Expect("ra update add", !ReqOk(update, "{\"op\":\"add\",\"cinvcode\":\"A\"}"));
+            Expect("ra update add", ReqOk(update, "{\"op\":\"add\",\"source_line_id\":7,\"iquantity\":1,\"cwhcode\":\"01\"}"));
+            Expect("ra update add no source", !ReqOk(update, "{\"op\":\"add\",\"iquantity\":1}"));
+            Expect("ra update add no qty", !ReqOk(update, "{\"op\":\"add\",\"source_line_id\":7}"));
+            Expect("ra update add field", !ReqOk(update, "{\"op\":\"add\",\"source_line_id\":7,\"iquantity\":1,\"cinvcode\":\"A\"}"));
+            Expect("ra update delete", ReqOk(update, "{\"op\":\"delete\",\"line_id\":3}"));
+            Expect("ra update delete field", !ReqOk(update, "{\"op\":\"delete\",\"line_id\":3,\"iquantity\":1}"));
+            Expect("ra update op", !ReqOk(update, "{\"op\":\"remove\",\"line_id\":3}"));
             Expect("ra update empty", !ReqOk(update, "{\"op\":\"update\",\"line_id\":3}"));
             Expect("ra head", ReturnsApplyReq.HeadAllowed("cDefine16", true) && !ReturnsApplyReq.HeadAllowed("cCusCode", true)
                 && !ReturnsApplyReq.HeadAllowed("cDepCode", false));
@@ -51,6 +57,10 @@ namespace U8Co
                 Expect("ra dry " + ops[i], DryRunModes.Lookup("vouchers/" + ops[i], ReturnsApplyRead.KindName, ops[i], "")
                     == "validate");
             }
+            Expect("ra dry close", DryRunModes.Lookup("vouchers/close", ReturnsApplyRead.KindName, "close", "") == "rollback");
+            VoucherCloseSpec close = VoucherCloseSpec.Find(ReturnsApplyRead.KindName);
+            Expect("ra close spec", All(close.Engine == CloseEngine.SaOrder, close.Vt == 34, close.RowClose,
+                close.RequireVerified, close.HeadDateCol.Length == 0, close.BodyCloserCol == "cSCloser"));
             Expect("ra dry gen", DryRunModes.Lookup("vouchers/generate", "sale_return", "generate", ReturnsApplyRead.KindName)
                 == "rollback");
         }

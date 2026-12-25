@@ -137,14 +137,14 @@ def test_null_pin_values_are_accepted() -> None:
     check_invoice_lines("sale_invoice", "dispatch", [{"source_line_id": 1, "quantity": 1, "cbdefine4": None}])
 
 
-def test_red_flush_invoice_rejects_line_pins() -> None:
+def test_red_flush_invoice_rejects_bad_line_pins() -> None:
     fake = FakeBridge()
     client = _client(fake)
     body = _auth(
         type="sale_invoice",
         id=9,
         source_type="sale_invoice",
-        lines=[{"source_line_id": 1, "quantity": 1, "cbdefine4": "文本A"}],
+        lines=[{"source_line_id": 1, "quantity": 1, "cbdefine04": "文本A"}],
     )
     denied = client.post("/v1/co/vouchers/generate", json=body)
     assert denied.status_code == 400, denied.text
@@ -365,7 +365,7 @@ def test_blue_invoice_sources_reject_bad_isum() -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("source", ["sale_return", "sale_invoice"])
+@pytest.mark.parametrize("source", ["sale_return"])
 def test_red_invoice_rejects_isum(source: str) -> None:
     fake = FakeBridge()
     client = _client(fake)
@@ -376,19 +376,18 @@ def test_red_invoice_rejects_isum(source: str) -> None:
     assert denied.json()["error"]["code"] == "bad_request"
     assert fake.calls == []
     with pytest.raises(ValueError, match="不能设置字段 isum"):
-        check_red_sale_invoice(None, _inv_line(isum=1.5), allow_extra=source == "sale_return")
+        check_red_sale_invoice(None, _inv_line(isum=1.5), flush=source == "sale_invoice")
 
 
-def test_red_flush_invoice_rejects_head_define() -> None:
+def test_red_flush_invoice_takes_defines_and_negative_isum() -> None:
     fake = FakeBridge()
-    client = _client(fake)
-    base = {"type": "sale_invoice", "id": 9, "source_type": "sale_invoice"}
-    denied = client.post("/v1/co/vouchers/generate", json=_auth(**base, head={"chdefine1": "文本A"}))
-    assert denied.status_code == 400, denied.text
-    assert denied.json()["error"]["code"] == "bad_request"
-    assert fake.calls == []
-    with pytest.raises(ValueError, match="不能设置字段 chdefine1"):
-        check_red_sale_invoice({"chdefine1": "文本A"}, None)
+    line = _inv_line(isum=-1.5, cbdefine2="文本B")
+    body = _auth(type="sale_invoice", id=9, source_type="sale_invoice", head={"chdefine1": "文本A"}, lines=line)
+    sent = _client(fake).post("/v1/co/vouchers/generate", json=body)
+    assert sent.status_code == 200, sent.text
+    assert fake.calls[0][1]["lines"] == line
+    with pytest.raises(ValueError, match="小于 0"):
+        check_red_sale_invoice(None, _inv_line(isum=1.5), flush=True)
 
 
 _BAD_HEADS = (
@@ -472,4 +471,4 @@ def test_red_invoice_rejects_rate(source: str) -> None:
     assert denied.status_code == 400, denied.text
     assert fake.calls == []
     with pytest.raises(ValueError, match="不能设置字段 iexchrate"):
-        check_red_sale_invoice({"iexchrate": 7.1}, None, allow_extra=source == "sale_return")
+        check_red_sale_invoice({"iexchrate": 7.1}, None, flush=source == "sale_invoice")

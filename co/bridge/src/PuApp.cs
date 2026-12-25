@@ -118,7 +118,7 @@ namespace U8Co
             return row;
         }
 
-        static void GateVerify(Dictionary<string, object> row, string op)
+        internal static void GateVerify(Dictionary<string, object> row, string op)
         {
             bool verified = Verified(row);
             if (op == "unverify" && !verified)
@@ -175,7 +175,7 @@ namespace U8Co
             return CoRows.Col(row, "verifier").Length > 0;
         }
 
-        static void Release(object info, object co, object[] doms)
+        internal static void Release(object info, object co, object[] doms)
         {
             ComUtil.Final(doms[1]);
             ComUtil.Final(doms[0]);

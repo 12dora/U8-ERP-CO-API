@@ -10,15 +10,14 @@ namespace U8Co
     internal static class MoUpdateSql
     {
         const int AllocsMax = 100000;
-        const string LinesSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId, convert(varchar(10), d.SortSeq) as SortSeq,"
-            + " d.InvCode, convert(varchar(40), d.Qty) as Qty, convert(varchar(40), d.MrpQty) as MrpQty,"
-            + " convert(varchar(10), d.MoClass) as MoClass, d.AuxUnitCode, convert(varchar(40), d.ChangeRate) as ChangeRate,"
-            + " convert(varchar(40), d.AuxQty) as AuxQty,"
+        static readonly string LinesSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId, convert(varchar(10), d.SortSeq) as SortSeq,"
+            + " d.InvCode, convert(varchar(40), d.Qty) as Qty,"
+            + " convert(varchar(10), d.MoClass) as MoClass,"
             + " convert(varchar(10), d.Status) as Status, convert(varchar(10), isnull(d.IsWFControlled,0)) as wf,"
             + " convert(varchar(10), isnull(d.CollectiveFlag,0)) as cf,"
             + " d.Remark, d.MDeptCode, d.WhCode, t.MotypeCode, d.RelsUser, convert(varchar(10), d.RelsDate, 23) as RelsDate,"
-            + " convert(varchar(10), m.StartDate, 23) as StartDate, convert(varchar(10), m.DueDate, 23) as DueDate,"
-            + " d.Define22, d.Define23, d.Define24, d.Define25, d.Define28, d.Define29, d.Define30, d.Define31, d.Define32, d.Define33"
+            + " convert(varchar(10), m.StartDate, 23) as StartDate, convert(varchar(10), m.DueDate, 23) as DueDate"
+            + MoCreateFields.Columns("o", MoCreateFields.Head) + MoCreateFields.Columns("d", MoCreateFields.Line)
             + " from mom_order o join mom_orderdetail d on d.MoId=o.MoId left join mom_morder m on m.MoDId=d.MoDId"
             + " left join mom_motype t on t.MoTypeId=d.MoTypeId"
             + " where o.MoId=? order by d.SortSeq, d.MoDId";
@@ -42,6 +41,10 @@ namespace U8Co
             for (int i = 0; i < rows.Count; i++)
             {
                 snap.Lines.Add(MoLineRow.Of(rows[i]));
+            }
+            if (rows.Count > 0)
+            {
+                snap.HeadDefines = MoCreateFields.Texts(rows[0], MoCreateFields.Head);
             }
             snap.Code = rows.Count > 0 ? CoRows.Col(rows[0], "MoCode") : "";
             List<Dictionary<string, object>> allocs = Rows.Query(conn, AllocSql, new object[] { id }, AllocsMax);
@@ -80,10 +83,7 @@ namespace U8Co
         // 集合订单（保存时 U8 会连带改父子订单）和受审批流控制的订单不改。
         internal static void LineGate(MoLineRow line)
         {
-            if (line.Cf != "0")
-            {
-                throw new BridgeException(409, "state_mismatch", "集合生产订单请在 U8 客户端修改");
-            }
+            NotCollective(line);
             if (line.Status == "4")
             {
                 throw new BridgeException(409, "state_mismatch", "生产订单已关闭，请先打开再修改");
@@ -92,6 +92,26 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "生产订单状态不允许修改");
             }
+            NotFlow(line);
+        }
+
+        // 新增行时整张订单都要过的闸门，与点到哪些行无关；其他行已审核、已关闭不影响新增。
+        internal static void OrderGate(MoLineRow line)
+        {
+            NotCollective(line);
+            NotFlow(line);
+        }
+
+        static void NotCollective(MoLineRow line)
+        {
+            if (line.Cf != "0")
+            {
+                throw new BridgeException(409, "state_mismatch", "集合生产订单请在 U8 客户端修改");
+            }
+        }
+
+        static void NotFlow(MoLineRow line)
+        {
             if (line.Wf == "1")
             {
                 throw new BridgeException(409, "workflow_enabled", "生产订单受审批流控制，本期不支持修改");
@@ -123,6 +143,8 @@ namespace U8Co
     internal sealed class MoSnap
     {
         public string Code = "";
+        // 表头自定义项 define1–define16。
+        public Dictionary<string, string> HeadDefines = new Dictionary<string, string>(StringComparer.Ordinal);
         public List<MoLineRow> Lines = new List<MoLineRow>();
         public List<MoAllocRow> Allocs = new List<MoAllocRow>();
         public int QtyDigits = 6;
@@ -217,11 +239,7 @@ namespace U8Co
             line.Remark = CoRows.Col(row, "Remark");
             line.Start = CoRows.Col(row, "StartDate");
             line.Due = CoRows.Col(row, "DueDate");
-            for (int i = 0; i < MoUpdateReq.Defines.Length; i++)
-            {
-                string key = MoUpdateReq.Defines[i];
-                line.Defines[key] = CoRows.Col(row, key);
-            }
+            line.Defines = MoCreateFields.Texts(row, MoCreateFields.LineDefines);
             return line;
         }
     }

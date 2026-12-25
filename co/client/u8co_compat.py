@@ -1,7 +1,7 @@
 """U8 兼容性自检 compat/status、compat/check。混入 U8CoClient。
 
 status 同 meta：要签名，不带账套和口令，桥不登录 U8；check 是普通的读路由，登录一次，操作员须是账套主管。
-桥只告警，差异不会拦任何读写。
+桥只告警，差异不会拦任何读写。响应的 summary 只按调用方可见的账套库和服务器范围计算；recorded 是接受基线后自动记录的条目数。
 """
 
 from __future__ import annotations

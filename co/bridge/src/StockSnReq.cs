@@ -5,29 +5,33 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // vouchers/create 明细行上的 serials（序列号字符串数组）：解析前从行里取走，按行下标存进 WorkItem.Serials，
-    // 其余字段照常校验。只做不查库的检查（形状、个数等于数量、请求内不重复）；账套选项、存货档案、在库状态在
-    // StockSnSave 的事务里查。修改、生单的行带 serials 仍由 Json.CheckMap 按「值只能是字符串、数字或布尔」拒绝。
+    // 库存单据明细行上的 serials（序列号字符串数组）：vouchers/create、generate（含 sources）、update 的行都收，解析时从行里取走，
+    // 存进 WorkItem.Serials。这里只做不查库的检查（形状、个数等于数量、行内不重复）；账套选项、存货档案、各行之间不重复在
+    // StockSnCheck 查，写入在 StockSnSave。数组由 NestedFields 放行，只登记 StockSn 的七类单据。
+    // 修改的行给保存后的全部序列号，空数组为清空，没带为不改（StockSnEdit）。
     internal sealed class StockSnPlan
     {
-        // 与请求明细行一一对应；没带 serials 的行为 null。
+        // 与请求明细行一一对应（多来源时按来源顺序相接）；没带 serials 的行为 null。
         public string[][] Lines;
-        public int Count;
+        // 各行 serials 的字段路径：lines.<i>.serials，多张来源时 sources.<i>.lines.<j>.serials。
+        public string[] Paths;
     }
 
     internal static class StockSnReq
     {
-        public static StockSnPlan Strip(Dictionary<string, object> body, VoucherKind kind)
+        const string CreatePath = "/u8co/v1/vouchers/create";
+        const string GeneratePath = "/u8co/v1/vouchers/generate";
+        internal const string UpdatePath = "/u8co/v1/vouchers/update";
+
+        // 没有任何一行带 serials 时返回 null，请求原样。
+        public static StockSnPlan Take(WorkItem item)
         {
-            IList rows = body == null || !body.ContainsKey("lines") ? null : body["lines"] as IList;
-            if (rows == null)
-            {
-                return null;
-            }
+            object[] rows = GenSources.AllLines(item);
             StockSnPlan plan = new StockSnPlan();
-            plan.Lines = new string[rows.Count][];
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < rows.Count; i++)
+            plan.Lines = new string[rows.Length][];
+            plan.Paths = new string[rows.Length];
+            bool any = false;
+            for (int i = 0; i < rows.Length; i++)
             {
                 Dictionary<string, object> row = rows[i] as Dictionary<string, object>;
                 string key = StockSn.KeyOf(row);
@@ -37,49 +41,75 @@ namespace U8Co
                 }
                 object raw = row[key];
                 row.Remove(key);
-                string at = FieldPath.Join(FieldPath.Item("lines", i), StockSn.Key);
-                Refuse(kind, body, at);
-                string[] list = Parse(raw, at);
-                CheckQty(kind, row, list.Length, at);
-                Unique(seen, MfgReq.Text(row, "cinvcode"), list, at);
-                plan.Lines[i] = list;
-                plan.Count += list.Length;
+                string at = FieldPath.Join(GenSources.RowPath(item, i), StockSn.Key);
+                if (StockSn.Find(item.Type) == null || (item.Path != CreatePath && item.Path != GeneratePath && item.Path != UpdatePath))
+                {
+                    throw BridgeException.BadField(at, "serials 只用于库存单据的新增、生单和修改");
+                }
+                plan.Lines[i] = item.Path == UpdatePath ? OneEdit(item, row, raw, at) : One(item, row, raw, at);
+                plan.Paths[i] = at;
+                any = true;
             }
-            return plan.Count == 0 ? null : plan;
+            return any ? plan : null;
         }
 
-        // 能新增且登记了序列号明细表的六类（产成品入库单只能生单）；红字采购入库（表头 red=true）不收序列号。
-        static readonly string[] Creatable = new string[] { "01", "08", "09", "11", "12", "32" };
-
-        static void Refuse(VoucherKind kind, Dictionary<string, object> body, string at)
+        static string[] One(WorkItem item, Dictionary<string, object> row, object raw, string at)
         {
-            if (StockSn.Find(kind) == null || Array.IndexOf(Creatable, kind.StType) < 0)
-            {
-                throw BridgeException.BadField(at, "该单据类型新增时不能填 serials");
-            }
-            Dictionary<string, object> head = body.ContainsKey("head") ? body["head"] as Dictionary<string, object> : null;
-            if ((kind.StType == "01" || kind.StType == "11") && head != null && StockCo.RedHead(head))
-            {
-                throw BridgeException.BadField(at, "红字" + kind.Title + "不能填 serials");
-            }
+            string[] list = Parse(raw, at);
+            CheckQty(QtyName(item), row, list.Length, at);
+            Unique(new HashSet<string>(StringComparer.OrdinalIgnoreCase), "", list, at);
+            return list;
         }
 
-        // meta：六类可带序列号的库存单据，新增的表体 exact 名单加上 serials（MetaFields 的字段全集里没有这个键）。
-        internal static void Meta(VoucherKind kind, Dictionary<string, object> spec)
+        // 修改：空数组为清空；已有的行没送数量时个数由 StockSnEditPlan 按保存后的数量核对。
+        static string[] OneEdit(WorkItem item, Dictionary<string, object> row, object raw, string at)
         {
-            if (StockSn.Find(kind) == null || Array.IndexOf(Creatable, kind.StType) < 0 || spec == null)
+            string op = OpOf(row);
+            if (op == "delete")
             {
-                return;
+                throw BridgeException.BadField(at, "删除的行不能填 serials");
+            }
+            IList items = raw as IList;
+            if (items != null && items.Count == 0)
+            {
+                return new string[0];
+            }
+            if (op == "add" || MfgReq.Raw(row, QtyName(item)) != null)
+            {
+                return One(item, row, raw, at);
+            }
+            string[] list = Parse(raw, at);
+            Unique(new HashSet<string>(StringComparer.OrdinalIgnoreCase), "", list, at);
+            return list;
+        }
+
+        // 修改的行操作，小写。
+        internal static string OpOf(Dictionary<string, object> row)
+        {
+            return row == null ? "" : Values.Text(MfgReq.Raw(row, "op")).Trim().ToLowerInvariant();
+        }
+
+        static string QtyName(WorkItem item)
+        {
+            return item.Path == GeneratePath ? "quantity" : item.Type.StType == "12" ? "itvquantity" : "iquantity";
+        }
+
+        // meta：登记了序列号明细表的单据，表体 exact 名单加上 serials（MetaFields 的字段全集里没有这个键）。返回 spec 本身。
+        internal static Dictionary<string, object> Meta(VoucherKind kind, Dictionary<string, object> spec)
+        {
+            if (StockSn.Find(kind) == null || spec == null)
+            {
+                return spec;
             }
             Dictionary<string, object> lines = spec.ContainsKey("lines") ? spec["lines"] as Dictionary<string, object> : null;
             string[] exact = lines == null ? null : lines["exact"] as string[];
-            if (exact == null || Array.IndexOf(exact, StockSn.Key) >= 0)
+            if (exact != null && Array.IndexOf(exact, StockSn.Key) < 0)
             {
-                return;
+                List<string> all = new List<string>(exact);
+                all.Add(StockSn.Key);
+                lines["exact"] = all.ToArray();
             }
-            List<string> all = new List<string>(exact);
-            all.Add(StockSn.Key);
-            lines["exact"] = all.ToArray();
+            return spec;
         }
 
         // 纯函数（--selftest 用）：非空字符串数组，每项去首尾空白后 1 到 MaxLength 个字符、不含控制字符。
@@ -127,16 +157,16 @@ namespace U8Co
         // 一行序列号个数上限（与 API QTY_MAX 一致）。
         internal const int QtyMax = 100000;
 
-        // 序列号一个一件：个数等于该行主计量数量（调拨单 iTVQuantity，其余 iQuantity），数量须是正整数。
-        internal static void CheckQty(VoucherKind kind, Dictionary<string, object> row, int count, string at)
+        // 序列号一个一件：个数等于该行主计量数量的绝对值（其他出入库、参照生单的红字行数量是负数），数量须是非 0 整数。
+        internal static void CheckQty(string name, Dictionary<string, object> row, int count, string at)
         {
-            string name = kind != null && kind.StType == "12" ? "itvquantity" : "iquantity";
             decimal qty;
-            if (!StockUnits.Dec(Values.Text(MfgReq.Raw(row, name)), out qty) || qty <= 0m || qty > QtyMax
-                || qty != decimal.Truncate(qty))
+            bool ok = StockUnits.Dec(Values.Text(MfgReq.Raw(row, name)), out qty);
+            qty = Math.Abs(qty);
+            if (!ok || qty == 0m || qty > QtyMax || qty != decimal.Truncate(qty))
             {
                 throw BridgeException.BadField(at, "填 serials 的行数量 " + name + " 必须是 1 到 "
-                    + QtyMax.ToString(CultureInfo.InvariantCulture) + " 的整数");
+                    + QtyMax.ToString(CultureInfo.InvariantCulture) + " 的整数（红字按绝对值）");
             }
             if (qty != count)
             {
@@ -145,12 +175,27 @@ namespace U8Co
             }
         }
 
-        // 同一存货的序列号在整张请求里不能重复（从严，不分大小写）。
-        static void Unique(HashSet<string> seen, string inv, string[] list, string at)
+        // 一个序列号的键：存货加序列号（比较时不分大小写）。
+        internal static string Mark(string inv, string sn)
+        {
+            return inv + "\u0001" + sn;
+        }
+
+        // 只登记，不检查：单据上原有的序列号。
+        internal static void Seen(HashSet<string> seen, string inv, string[] list)
         {
             for (int k = 0; k < list.Length; k++)
             {
-                if (!seen.Add(inv + "\u0001" + list[k]))
+                seen.Add(Mark(inv, list[k]));
+            }
+        }
+
+        // 同一存货的序列号不能重复（从严，不分大小写）。
+        internal static void Unique(HashSet<string> seen, string inv, string[] list, string at)
+        {
+            for (int k = 0; k < list.Length; k++)
+            {
+                if (!seen.Add(Mark(inv, list[k])))
                 {
                     throw BridgeException.BadField(at, "序列号重复：" + list[k]);
                 }

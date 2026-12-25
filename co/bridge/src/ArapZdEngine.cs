@@ -30,12 +30,14 @@ namespace U8Co
         internal const string LockedText = "单据正在 U8 中制单，请稍后重试";
         internal const string MissingTempText = "U8 制单引擎未生成完整的回写映射暂存表（TmpZD1 / TmpZD2），已中止制单";
 
+        // SQL 豁免：TmpZD1 是 U8 制单组件运行时建的暂存表，不在库结构快照里。
         const string Tmp1Cols = "isnull(cmergeno,N'') as m, isnull(cTableName,N'') as tbl, "
             + "isnull(convert(nvarchar(130), iBillno_id),N'') as bid, isnull(cprocstyle,N'') as ps, "
             + "isnull(ccancelno,N'') as cno, convert(varchar(10), isnull(iLink,0)) as ilink, "
             + "isnull(ccode,N'') as ccode, isnull(ccodecontrol,N'') as ctl, "
             + "isnull(coutbillsign,N'') as bt, isnull(coutid,N'') as oid";
 
+        // SQL 豁免：TmpZD2 是 U8 制单组件运行时建的暂存表，不在库结构快照里。
         const string Tmp2Cols = "isnull(convert(nvarchar(40), cMergeno),N'') as m, "
             + "convert(varchar(12), isnull(t_inid,0)) as inid";
 
@@ -113,6 +115,7 @@ namespace U8Co
                     args[i] = ids[start + i];
                 }
                 args[count] = workstation;
+                // SQL 豁免：占用标记，U8 客户端也用 NOLOCK 读；别的会话未提交的占用也要算占用。
                 string sql = "select top 1 isnull(cWorkStation,N'') from LockVouch with(nolock) "
                     + "where cVouchType=N'ZD' and ID in " + inList + " and isnull(cWorkStation,N'')<>?";
                 if (Rows.Scalar(conn, sql, args) != null)
@@ -228,6 +231,7 @@ namespace U8Co
             List<Dictionary<string, object>> wbRows = Rows.Query(conn, wbSql, null, ArapVoucherPlan.MaxEntries + 1);
             ArapZdNorm.CheckRowCount(wbRows);
             List<Dictionary<string, object>> tmp1 = QueryTemp(conn, com.Tmp1,
+                // SQL 豁免：iPos 是 TmpZD1 的列（见 Tmp1Cols）。
                 "select " + Tmp1Cols + " from " + com.Tmp1 + " order by iPos", ArapZdNorm.Tmp1Cap + 1, wbRows.Count > 0);
             List<Dictionary<string, object>> tmp2 = QueryTemp(conn, com.Tmp2,
                 "select " + Tmp2Cols + " from " + com.Tmp2, ArapVoucherPlan.MaxEntries + 1, wbRows.Count > 0);
@@ -319,7 +323,7 @@ namespace U8Co
             }
             try
             {
-                ComUtil.Call(ufdb, "CloseDatabase", new object[0]);
+                ComUtil.Call(ufdb, "oClose", new object[0]);
             }
             catch (Exception)
             {

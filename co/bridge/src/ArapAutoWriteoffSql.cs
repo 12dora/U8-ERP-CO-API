@@ -68,7 +68,7 @@ namespace U8Co
         public static List<Dictionary<string, object>> Targets(object conn, AutoWriteoffAsk ask, string local, int top)
         {
             List<object> args = new List<object>();
-            string types = ask.Flag == "AP" ? "N'01',N'02',N'P0'" : "N'26',N'27',N'R0'";
+            string types = ask.Flag == "AP" ? PuBillType.SqlIn + ",N'P0'" : "N'26',N'27',N'R0'";
             string open = ask.Flag == "AP" ? "isnull(d.iCAmount_f,0)-isnull(d.iDAmount_f,0)"
                 : "isnull(d.iDAmount_f,0)-isnull(d.iCAmount_f,0)";
             string having = SignHaving(ask.ReceiptKind);
@@ -176,7 +176,7 @@ namespace U8Co
                         "N'26',N'27'", "isnull(h.iswfcontrolled,0)=0 and (case when o.v>0 then o.lp else o.ln end)>0" };
                 case "purchase_invoice":
                     return new string[] { "PBVID", "PurBillVouch", "cPBVCode", "cPBVBillType", "dPBVDate", "cPBVVerifier",
-                        "cExchRate", "", "N'01',N'02'",
+                        "cExchRate", "", PuBillType.SqlIn,
                         "isnull(h.IsWfControlled,0)=0 and isnull(h.iNetLock,0)=0 and (case when o.v>0 then o.lp else o.ln end)>0" };
             }
             // 应收单、应付单（Ap_Vouch）按整单核销：往来明细 iBVid 为 0。

@@ -1,7 +1,7 @@
 """生产订单修改明细行上的 components（子件增删改）。与桥 MoCompReq 一致，字段名不分大小写。
 
 每项 op = add / update / delete。update、delete 按 allocate_id（mom_moallocate.AllocateId）定位，inv_code 可作核对值；
-add 必填 inv_code、qty。带 components 的行只能有 op、line_id、components，整个请求不能再改行字段、表头备注或替代料。
+add 必填 inv_code、qty。带 components 的行只能有 op、line_id、components，整个请求不能再改行字段、表头字段或替代料。
 """
 
 from __future__ import annotations
@@ -11,11 +11,16 @@ from u8co_api.co_models_mo import _date, _get, _only, _text, check_qty, check_ra
 COMPS_MAX = 200
 _ID_MAX = 2147483647
 _SEQ_MAX = 99999
-MIX_TEXT = "子件增删改（components）不能与行字段、表头备注、替代料在同一请求中修改，请分两次提交"
+MIX_TEXT = "子件增删改（components）不能与行字段、表头字段、替代料在同一请求中修改，请分两次提交"
 _LINE_KEYS = dict.fromkeys(("op", "line_id", "components"))
 _EDIT = ("qty", "wh_code", "comp_scrap", "wip_type", "base_qty_n", "base_qty_d", "remark")
-_UPDATE_KEYS = dict.fromkeys(("op", "allocate_id", "inv_code", *_EDIT, "start_dem_date", "end_dem_date"))
-_ADD_KEYS = dict.fromkeys(("op", "inv_code", "sort_seq", *_EDIT))
+# 新增、修改共用的辅计量数量字段。
+AUX_QTY = ("change_rate", "aux_qty")
+# 批号、自由项、辅计量：修改时文本送空串表示清空。
+_EXTRA_TEXT = {"lot_no": 60, "aux_unit_code": 35, **{f"free{n}": 20 for n in range(1, 11)}}
+_EXTRA = (*_EXTRA_TEXT, *AUX_QTY)
+_UPDATE_KEYS = dict.fromkeys(("op", "allocate_id", "inv_code", *_EDIT, *_EXTRA, "start_dem_date", "end_dem_date"))
+_ADD_KEYS = dict.fromkeys(("op", "inv_code", "sort_seq", *_EDIT, *_EXTRA))
 _DELETE_KEYS = dict.fromkeys(("op", "allocate_id", "inv_code"))
 
 
@@ -24,8 +29,8 @@ def has_components(lines: list[dict] | None) -> bool:
 
 
 def check_mix(head: dict, lines: list[dict]) -> None:
-    """带 components 时：表头没有备注，每行都带 components，allocate_id 跨行不重复。"""
-    if _get(head, "remark") is not None:
+    """带 components 时：表头没有字段，每行都带 components，allocate_id 跨行不重复。"""
+    if any(value is not None for value in head.values()):
         raise ValueError(MIX_TEXT)
     seen: set[int] = set()
     for row in lines:
@@ -81,6 +86,29 @@ def _add(item: dict) -> None:
     if (_get(item, "base_qty_n") is None) != (_get(item, "base_qty_d") is None):
         raise ValueError("base_qty_n、base_qty_d 要么都给，要么都不给")
     _fields(item)
+    if not _filled(item, "aux_unit_code"):
+        _no_aux(item)
+
+
+def _filled(item: dict, key: str) -> bool:
+    value = _get(item, key)
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _no_aux(item: dict) -> None:
+    for key in AUX_QTY:
+        if _get(item, key) is not None:
+            raise ValueError(f"{key} 须与 aux_unit_code 同时给出")
+
+
+def _extra(item: dict) -> None:
+    for key, limit in _EXTRA_TEXT.items():
+        _text(item, key, limit, required=False)
+    for key in AUX_QTY:
+        if _get(item, key) is not None:
+            check_qty(_get(item, key), key)
+    if _get(item, "aux_unit_code") is not None and not _filled(item, "aux_unit_code"):
+        _no_aux(item)
 
 
 def _ident(item: dict) -> None:
@@ -105,7 +133,8 @@ def _fields(item: dict) -> int:
     _text(item, "wh_code", 10, required=True)
     _text(item, "remark", 255, required=False)
     _dem_dates(item)
-    keys = (*_EDIT, "start_dem_date", "end_dem_date")
+    _extra(item)
+    keys = (*_EDIT, *_EXTRA, "start_dem_date", "end_dem_date")
     return sum(1 for key in keys if _get(item, key) is not None)
 
 

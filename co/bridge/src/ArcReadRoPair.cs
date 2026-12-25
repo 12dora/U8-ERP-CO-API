@@ -20,6 +20,11 @@ namespace U8Co
         // 第二段可以为空（"<第一列>:"）：客户、供应商联系人新增时编码由 U8 自动编号（ArcPartnerContact、ArcVenContact），
         // 其余操作由调用方再拒绝空段。
         public bool OpenSecond;
+        // 第三段（可空）：U8 的唯一键还有一个小整数列时用，编码 "<第一列>:<第二列>:<1 到 Max3>"，按最后一个冒号拆出；三段才唯一定位一行。
+        public string Col3;
+        public int Max3;
+        // 第一段可能含冒号的对照：各段按批次档案编码的写法转义（ArcBatch.Escape）。
+        public bool Escaped;
 
         // 列长度取自 U8 表定义（nvarchar 的字符数）。
         static readonly Dictionary<string, ArcPair> Specs = Build();
@@ -39,6 +44,25 @@ namespace U8Co
             contra.Obj1 = PermObj.Customer;
             contra.Obj2 = PermObj.Inventory;
             map.Add("customer_inventory", contra);
+            // 供应商存货对照 VenAndInv：U8 的唯一索引是 (CVenCode, cInvCode, iSuppProperty)，供应类型 1 采购、2 委外、3 进口
+            // （按供应商的货物、委外、国外属性限定，实测；与供应商存货价格表的供应类型取值不同）。同一供应商、存货按供应类型可以各有一条，编码因此带第三段。
+            ArcPair supply = Spec("CVenCode", 20, "cInvCode", 60, "<供应商编码>:<存货编码>:<供应类型>");
+            supply.Obj1 = PermObj.Vendor;
+            supply.Obj2 = PermObj.Inventory;
+            supply.Col3 = "iSuppProperty";
+            supply.Max3 = 3;
+            map.Add("vendor_inventory", supply);
+            // 仓库存货对照 WhInvContrapose：主键 (cWhCode, cInvCode)。
+            ArcPair warehouse = Spec("cWhCode", 10, "cInvCode", 60, "<仓库编码>:<存货编码>");
+            warehouse.Obj1 = PermObj.Warehouse;
+            warehouse.Obj2 = PermObj.Inventory;
+            warehouse.Escaped = true;
+            map.Add(ArcKindRwMore.WhInv, warehouse);
+            // 存货货位对照 InvPosContrapose：唯一索引 (cInvCode, cPosCode)；货位不按记录权限过滤（同货位档案）。
+            ArcPair position = Spec("cInvCode", 60, "cPosCode", 20, "<存货编码>:<货位编码>");
+            position.Obj1 = PermObj.Inventory;
+            position.Escaped = true;
+            map.Add(ArcKindRwMore.InvPos, position);
             // 客户开票单位 sa_invoicecustomers：主键 (ccuscode, cinvoicecompany)，表列 nvarchar(20)，即客户编码长度；
             // 开票单位也是客户，两段都按客户的数据权限过滤。
             ArcPair invoice = Spec("ccuscode", 20, "cinvoicecompany", 20, "<客户编码>:<开票单位编码>");
@@ -91,18 +115,23 @@ namespace U8Co
             return Specs.TryGetValue(name, out p) ? p : null;
         }
 
-        // ArcKindRo 建档案时调用：主键、分类列取第一列，编码整串最长 Max1 + 1 + Max2。
+        // ArcKindRo 建档案时调用：主键、分类列取第一列，编码整串最长 Max1 + 1 + Max2（转义的段按两倍计）。
         internal static ArcKind Apply(ArcKind k)
         {
             ArcPair p = Specs[k.Name];
             k.Key = p.Col1;
             k.ClassCol = p.Col1;
-            k.CodeMax = p.Max1 + 1 + p.Max2;
+            k.CodeMax = (p.Escaped ? 2 : 1) * (p.Max1 + p.Max2) + 1 + (p.Col3 == null ? 0 : 2);
             return k;
         }
 
-        // "<第一列>:<第二列>" → { 第一列, 第二列 }；两段都要 1 到各自长度个字符、前后没有空格。
+        // "<第一列>:<第二列>" → { 第一列, 第二列 }；两段都要 1 到各自长度个字符、前后没有空格。有第三段的返回三项。
         internal string[] Split(string code, string label)
+        {
+            return Escaped ? Unescape(code, label) : Cut(code, label);
+        }
+
+        string[] Cut(string code, string label)
         {
             int at = code == null ? -1 : code.IndexOf(':');
             if (at < 1 || (at == code.Length - 1 && !OpenSecond))
@@ -111,20 +140,52 @@ namespace U8Co
             }
             string first = code.Substring(0, at);
             string second = code.Substring(at + 1);
+            string third = Col3 == null ? null : Third(ref second, label);
             if (!Part(first, Max1) || (second.Length > 0 && !Part(second, Max2)))
             {
-                throw ArcReq.Bad(label + " 必须写成 " + Format + "，两段长度分别不超过 "
-                    + Max1.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 和 "
-                    + Max2.ToString(System.Globalization.CultureInfo.InvariantCulture) + "，前后不能有空格", FieldPath.Clean(label));
+                throw BadParts(label);
             }
-            return new string[] { first, second };
+            return third == null ? new string[] { first, second } : new string[] { first, second, third };
+        }
+
+        // 按未转义的冒号拆成两段并还原。
+        string[] Unescape(string code, string label)
+        {
+            List<string> parts = ArcBatch.Segments(code);
+            if (parts == null || parts.Count != 2 || !Part(parts[0], Max1) || !Part(parts[1], Max2))
+            {
+                throw BadParts(label);
+            }
+            return parts.ToArray();
+        }
+
+        BridgeException BadParts(string label)
+        {
+            return ArcReq.Bad(label + " 必须写成 " + Format + "，两段长度分别不超过 "
+                + Max1.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 和 "
+                + Max2.ToString(System.Globalization.CultureInfo.InvariantCulture) + "，前后不能有空格"
+                + (Escaped ? "，段内的冒号写成 \\:，反斜杠写成 \\\\" : ""), FieldPath.Clean(label));
+        }
+
+        // 从 "<第二列>:<1 到 Max3>" 里拆出第三段，second 留下第二列的值。
+        string Third(ref string second, string label)
+        {
+            int last = second.LastIndexOf(':');
+            string third = last < 1 ? "" : second.Substring(last + 1);
+            if (third.Length != 1 || third[0] < '1' || third[0] - '0' > Max3)
+            {
+                throw ArcReq.Bad(label + " 必须写成 " + Format + "，最后一段是 1 到 "
+                    + Max3.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 的整数", FieldPath.Clean(label));
+            }
+            second = second.Substring(0, last);
+            return third;
         }
 
         // 按编码定位一行的条件和参数（ArcRead.Row / Exists，可写档案的新增、修改、删除与回读）：两列主键按两段，其余按 Key。
         internal static string KeyWhere(ArcKind kind)
         {
             ArcPair p = Of(kind);
-            return p == null ? kind.Key + "=?" : p.Col1 + "=? AND " + p.Col2 + "=?";
+            return p == null ? kind.Key + "=?" : p.Where("");
         }
 
         internal static object[] KeyArgs(ArcKind kind, string code)
@@ -134,8 +195,17 @@ namespace U8Co
             {
                 return new object[] { code };
             }
-            string[] parts = p.Split(code, "code");
-            return new object[] { parts[0], parts[1] };
+            return p.Args(code);
+        }
+
+        string Where(string alias)
+        {
+            return alias + Col1 + "=? AND " + alias + Col2 + "=?" + (Col3 == null ? "" : " AND " + alias + Col3 + "=?");
+        }
+
+        object[] Args(string code)
+        {
+            return Array.ConvertAll<string, object>(Split(code, "code"), delegate(string part) { return part; });
         }
 
         static bool Part(string text, int max)
@@ -145,7 +215,11 @@ namespace U8Co
 
         string CodeExpr()
         {
-            return "(h." + Col1 + " + ':' + h." + Col2 + ")";
+            if (Escaped)
+            {
+                return "(" + ArcBatch.EscapeSql("h." + Col1) + " + ':' + " + ArcBatch.EscapeSql("h." + Col2) + ")";
+            }
+            return "(h." + Col1 + " + ':' + h." + Col2 + (Col3 == null ? "" : " + ':' + CONVERT(varchar(6), h." + Col3 + ")") + ")";
         }
 
         public static ApiResult Get(WorkContext ctx, ArcReq req)
@@ -158,8 +232,8 @@ namespace U8Co
             {
                 sql.Append(", CONVERT(varchar(20), CONVERT(bigint, h.").Append(k.Ts).Append(")) AS ").Append(ArcReadRo.UftsAlias);
             }
-            sql.Append(" FROM ").Append(k.Table).Append(" h WHERE h.").Append(p.Col1).Append("=? AND h.").Append(p.Col2).Append("=?");
-            Dictionary<string, object> row = Rows.One(ctx.Conn, sql.ToString(), new object[] { parts[0], parts[1] });
+            sql.Append(" FROM ").Append(k.Table).Append(" h WHERE ").Append(p.Where("h."));
+            Dictionary<string, object> row = Rows.One(ctx.Conn, sql.ToString(), p.Args(req.Code));
             if (row == null)
             {
                 throw new BridgeException(404, "not_found", "档案不存在");
@@ -215,13 +289,17 @@ namespace U8Co
             {
                 ArcRead.AddFilter(sql, args, " AND h." + k.Ts + " > CONVERT(binary(8), CONVERT(bigint, ?))", req.Since);
             }
-            // 数据权限：客户收货地址按客户，客户存货对照按客户和存货。
+            // 数据权限：客户收货地址按客户，客户、供应商存货对照按往来单位和存货。
             PermHook.Where(sql, args, ctx, "h");
             sql.Append(" ORDER BY h.").Append(p.Col1).Append(", h.").Append(p.Col2);
+            if (p.Col3 != null)
+            {
+                sql.Append(", h.").Append(p.Col3);
+            }
             return sql.ToString();
         }
 
-        // after 拆成两段，与 ORDER BY (第一列, 第二列) 同序：第一列更大，或第一列相同而第二列更大。
+        // after 拆成两段（或三段），与 ORDER BY 同序：第一列更大，或第一列相同而第二列更大，或前两列相同而第三列更大。
         void AddAfter(StringBuilder sql, List<object> args, string after)
         {
             if (string.IsNullOrEmpty(after))
@@ -229,10 +307,16 @@ namespace U8Co
                 return;
             }
             string[] parts = Split(after, "after");
-            sql.Append(" AND (h.").Append(Col1).Append(" > ? OR (h.").Append(Col1).Append(" = ? AND h.").Append(Col2).Append(" > ?))");
+            sql.Append(" AND (h.").Append(Col1).Append(" > ? OR (h.").Append(Col1).Append(" = ? AND h.").Append(Col2).Append(" > ?)");
             args.Add(parts[0]);
             args.Add(parts[0]);
             args.Add(parts[1]);
+            if (Col3 != null)
+            {
+                sql.Append(" OR (").Append(Where("h.").Replace(Col3 + "=?", Col3 + " > ?")).Append(")");
+                args.AddRange(parts);
+            }
+            sql.Append(")");
         }
     }
 }

@@ -55,7 +55,7 @@ namespace U8Co
             MoUpdateSubsReq.Resolve(ctx.Conn, ask, before, ctx.Item.Date ?? "");
             MoPlan plan = MoUpdatePlan.Build(ask, before);
             bool audited = MoUpdatePlan.Gate(plan);
-            CheckRefs(ctx, perm, rule, plan);
+            CheckRefs(ctx, perm, rule, plan, before);
             MoDry.UpdateInput(plan);
             if (!plan.Changed && !plan.SubsChanged)
             {
@@ -75,10 +75,7 @@ namespace U8Co
         // 请求点到的已审核行要「变更」权限；带 allocations 的行按子件修改查，对象另加子件（存货、仓库）和请求的替代存货。
         static void Perms(PermContext perm, MoUpdateAsk ask, MoSnap before)
         {
-            List<MoLineRow> named = before.Lines.FindAll(delegate(MoLineRow line)
-            {
-                return ask.HeadRemark != null || ask.Edits.Exists(delegate(MoEdit e) { return e.LineId == line.MoDId; });
-            });
+            List<MoLineRow> named = MoUpdatePlan.Named(ask, before);
             MoComp.Require(perm, named, false, RowsOf(named));
             List<MoLineRow> edited = new List<MoLineRow>();
             List<Dictionary<string, object>> comps = new List<Dictionary<string, object>>();
@@ -111,22 +108,23 @@ namespace U8Co
             using (MoU8Ctx u8 = MoU8Ctx.Open(ctx.Session.Token))
             {
                 MoOrderU8 bf = MoOrderU8.Bind(u8, ctx.Item);
+                MoUpdateLines.StGates(bf, plan);
                 DataSet ds = bf.Load(id, audited);
                 bf.Edit(ds, plan);
                 foreach (MoAllocTarget t in MoUpdateSubs.Pairs(plan).Values)
                 {
                     MoSubsDs.Replace(ds, t);
                 }
-                MoCompDs.ExpectKept(ds);
+                MoCompDs.ExpectLines(ds, plan);
                 DryRun.Stop(ctx, audited ? "U8 BFMomProcess_AuditdMoSave" : "U8 BFMomProcess_HMOSaveWithDocNoPara");
                 return bf.Save(ds, audited);
             }
         }
 
-        // 换了的类别、部门、仓库：档案检查同新增，并查操作员对新部门、新仓库的数据权限。
-        static void CheckRefs(WorkContext ctx, PermContext perm, PermRule rule, MoPlan plan)
+        // 增删的行（MoUpdateLines）；换了的类别、部门、仓库：档案检查同新增，并查操作员对新部门、新仓库的数据权限。
+        static void CheckRefs(WorkContext ctx, PermContext perm, PermRule rule, MoPlan plan, MoSnap before)
         {
-            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            List<Dictionary<string, object>> rows = MoUpdateLines.Check(ctx.Conn, plan, before);
             for (int i = 0; i < plan.Lines.Count; i++)
             {
                 MoTarget t = plan.Lines[i];

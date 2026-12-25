@@ -18,6 +18,12 @@ namespace U8Co
         // inv_code、define22…（MoSubs.MaskAliases）。
         public readonly List<string[]> Aliases = new List<string[]>();
 
+        // Section 是一行一张单据的数组（追溯的节点）：每行按自己 type 的单据类型遮（PermColumnKeys.Row），不看 Keys。
+        public bool ByType;
+
+        // 响应里的 expected、actual 是同一对象 column 所指物理列的值（一致性校验的违规项）：该列看不见时一并置空。
+        public bool ColumnValues;
+
         public ColScope(string section, string[] keys)
         {
             Section = section ?? "";
@@ -73,14 +79,29 @@ namespace U8Co
             "iAVPCost", "iAVPPrice", "iArrMoney", "iArrNatMoney", "iInvMoney", "iOriTotal", "iTotal", "iFHMoney",
             "iKPMoney", "iExchSum", "iMoneySum", "iAOutPrice", "iAInPrice", "iProcessCost", "iProcessFee", "iMaterialFee",
             "iSettleCost", "iNatInvMoney", "iOriInvMoney", "iClaim", "fcusminprice", "iAmount", "iAmount_f",
-            "iRAmount");
+            // 收付款单及退款：本币、原币、余额、不计汇率金额。
+            "iRAmount", "iRAmount_f", "iAmt", "iAmt_f", "iRAmt", "iRAmt_f", "iNotRateAmount", "iNotRateAmount_f", "ifaresettled_f",
+            // 采购单据、调价单。
+            "fUnitPrice", "fTaxPrice", "fMoney", "fconmoney", "fconorimoney", "iBargain", "iReceivedMoney", "iNatArrMoney",
+            "iInvMPCost", "inattaxprice", "iExMoney", "iNLostMoney", "mNLostTax", "fretmoney", "iZbjMoney", "iOriZbjMoney",
+            "iNoRateZbjMoney", "iOriNoRateZbjMoney", "ijustprice", "ijusttaxprice", "iSVACost", "iSVAPrice", "iSVCost",
+            "iSVPrice", "iSVExpense", "fexcise", "fimostfee", "ProcessFee", "MaterialFee",
+            // 销售单据。
+            "iSettlePrice", "iSettleNum", "icostsum", "dblPreExchMomey", "dblPreMomey", "fappretwkpsum", "fappretykpsum", "fEnSettleSum",
+            "fLastSettleSum", "fretsum", "fretsumykp", "fsumpaymoney", "fVeriBillSum", "fVeriRetSum", "fVeriDispSum",
+            "fPurBillSum", "fPurSum", "fbooksum", "fbooknatsum", "fgbooksum", "fgbooknatsum", "fpasum", "ftaxpasum",
+            "fnatpasum", "fnattaxpasum", "fretailapportionamount", "fretailrealamount", "fretailsettleamount",
+            // 库存单据、盘点、出入库调整。
+            "fACost", "impcost", "isTax", "iShareMaterialFee", "iSMaterialFee", "iSProcessFee", "iJhdj", "iJhJe", "iSjDJ",
+            "iSjJe", "iJVPrice", "ijvpricedif", "fInvPriceDif", "fLbrPriceDif", "fManuFixPriceDif", "fManuVarPriceDif",
+            "fOmCostDif");
 
         // 桥自己起的金额别名（列表、报表的汇总列）。只在有字段权限对象的范围里起作用。
         static readonly HashSet<string> Alias = Set(
             "amount", "amt", "nat_amount", "amount_tax_incl", "total_amount", "total_amount_tax_incl", "cogs", "gross",
             "gross_pct", "in_price", "price", "unit_price", "unit_cost", "cost", "amount_tax", "unit_price_tax", "est_amount",
             "open_amount", "refund_amount", "net_amount", "revenue_current", "revenue_baseline", "settled", "costed_amount",
-            "uncosted_amount");
+            "uncosted_amount", "open_receipt", "amount_fc");
 
         // 报表对象的中文列名 → 物理列名（如 pu[__]入库明细表）。没有对上的中文名不起作用（响应里没有这个键）。
         static readonly Dictionary<string, string> Titles = BuildTitles();
@@ -94,6 +115,8 @@ namespace U8Co
             map["arrival_reject"] = Arrival;
             map["purchase_order"] = Order;
             map["purchase_requisition"] = Order;
+            // 供应商存货调价单（卡片 pu03）。
+            map[PuPriceReq.KindName] = new string[] { PuPrice.Card };
             map["other_in"] = new string[] { "0301" };
             map["other_out"] = new string[] { "0302" };
             map["sale_out"] = SaleOut;
@@ -102,6 +125,8 @@ namespace U8Co
             map["shape_change"] = new string[] { "0305" };
             map["assembly"] = new string[] { "0308" };
             map["disassembly"] = new string[] { "0309" };
+            map[StockScrap.RecordName] = new string[] { "0314" };
+            map[StockScrap.DisposalName] = new string[] { "0315" };
             map["product_in"] = new string[] { "0411" };
             map["material_out"] = new string[] { "0412" };
             map[MaterialApp.KindName] = new string[] { MaterialApp.Card };
@@ -300,13 +325,19 @@ namespace U8Co
                 || path.StartsWith(Requests.ArcRoot, StringComparison.Ordinal);
         }
 
-        // 报表：分族报表见 PermColumnReports；订单执行按订单类型；销售分析的成本按销售出库；资金存货只遮采购段与存货段；期初只遮库存期初。
+        // 报表：分族报表见 PermColumnReports；订单执行按订单类型；追溯的每个节点是一张单据，按自己的单据类型；销售分析的成本按销售出库；资金存货只遮采购段与存货段；期初只遮库存期初。
         static void ReportPlan(WorkItem item, string name, List<ColScope> plan)
         {
             // 分族报表（销售、采购、收付款、库存金额）：范围见 PermColumnReports。
             ColScope scope = PermColumnReports.ScopeOf(item, name);
             if (scope != null)
             {
+                plan.Add(scope);
+            }
+            else if (name == ReportsTraceReq.TraceName)
+            {
+                scope = new ColScope("nodes", NoObject);
+                scope.ByType = true;
                 plan.Add(scope);
             }
             else if (name == ReportsTraceReq.ExecName)
@@ -353,15 +384,47 @@ namespace U8Co
             }
         }
 
+        // 响应里有列表键名的路由。
+        static readonly string[] ListKeyed = new string[]
+        {
+            Requests.ListPath, VoucherSearch.Path, LoadMany.Path, PermRead.LoadPath, SaleParityRoute.Path
+        };
+
+        // 发票读取的 state 里应收、应付审核的键（ArapAuditSql.StateOf）：{ 单据类型, 审核人列, 审核日期列 }，列同 ArapAuditSql 的 StateSql。
+        internal static readonly string[][] ArapAuditColumns = new string[][]
+        {
+            new string[] { "sale_invoice", "cVerifier", "dArverifydate" },
+            new string[] { "purchase_invoice", "cPBVVerifier", "dverifydate" }
+        };
+
+        static void BindArapAudit(ColScope scope, string type)
+        {
+            foreach (string[] row in ArapAuditColumns)
+            {
+                if (row[0] == type)
+                {
+                    scope.Alias(row[1], "arap_verifier");
+                    scope.Alias(row[2], "arap_verified_at");
+                }
+            }
+        }
+
         static ColScope ScopeOfType(WorkItem item, string type)
         {
             ColScope scope = new ColScope("", KeysOfType(type));
             BindTax(scope, item, type);
             BindPosition(scope, type);
+            BindArapAudit(scope, type);
+            scope.ColumnValues = item.Path == SaleParityRoute.Path;
+            // 读取：表头、表体是物理列名，顶层 code 和 state 的审核人、审核日期是通用键名，与列表同一份对应。
+            if (Array.IndexOf(ListKeyed, item.Path) >= 0)
+            {
+                PermColumnKeys.List(scope, type);
+            }
             if (type == "production_order" || type == BomRoutes.KindName)
             {
                 // 生产订单子件、物料清单子件行的替代料用通用键名（形状同 SubstituteRows），按对应的子件列遮（MoSubs.MaskAliases）：
-                // 存货 InvCode → inv_code（物料清单行的子件编码同名，一并遮），Define22–37 → define22…。
+                // 存货 InvCode → inv_code、Free1–10 → free1…（物料清单行的子件同名，一并遮），Define22–37 → define22…。
                 for (int i = 0; i < MoSubs.MaskAliases.Length; i++)
                 {
                     scope.Alias(MoSubs.MaskAliases[i][0], MoSubs.MaskAliases[i][1]);

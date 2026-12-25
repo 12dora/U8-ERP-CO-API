@@ -1,7 +1,8 @@
 """命令行：字段标签 meta-fields、单据搜索 search、批量读取 load-many / arc-get-many、按显示模板读取 voucher-view、
 显示模板结构 meta-view。由 u8co_cli_assist 并入。
 
-meta-fields (--type sale_order [--op create|update|generate] [--source <来源类型>] | --archive customer | --gl)
+meta-fields (--type sale_order [--op create|update|generate] [--source <来源类型>] | --archive customer | --gl
+             | --user-defines [--class 单据头] [--values])
 search --type sale_order [--code-like X] [--partner C900001] [--date-from 2026-09-01] [--verified true] [--settled true] [--after N] [--limit 50]
        [--define define1=DEMO-001] [--define-like define10=示例] [--define-prefix define2=DEMO-]
        （表头文本自定义项，可重复，最多 4 个键）
@@ -18,7 +19,7 @@ from typing import Any
 
 from co.client.u8co_cli import _add_auth
 from co.client.u8co_client import KIND_NAMES, U8Call, U8CoClient
-from co.client.u8co_gl_arc import READ_ARCHIVES
+from co.client.u8co_arc_names import READ_ARCHIVES
 from co.client.u8co_lookup import DEFINE_OPS, FIELD_OPS, SEARCH_TEXT, FieldsTarget, SearchQuery
 
 _BOOL_TEXT = {"true": True, "1": True, "false": False, "0": False}
@@ -31,6 +32,9 @@ def add_commands(sub: Any) -> None:
     target.add_argument("--type", choices=KIND_NAMES)
     target.add_argument("--archive", choices=READ_ARCHIVES)
     target.add_argument("--gl", action="store_true")
+    target.add_argument("--user-defines", action="store_true")
+    fields.add_argument("--class", dest="define_class", default="", help="只给 --user-defines：自定义项类别名")
+    fields.add_argument("--values", action="store_true", help="只给 --user-defines：带档案值")
     fields.add_argument("--op", choices=FIELD_OPS, default="")
     fields.add_argument("--source", choices=KIND_NAMES, default="")
     _search_command(sub)
@@ -111,7 +115,10 @@ def search_query(parsed: argparse.Namespace) -> SearchQuery:
 
 
 def _cmd_fields(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
-    target = FieldsTarget(parsed.type or "", parsed.archive or "", parsed.gl, parsed.op, parsed.source)
+    target = FieldsTarget(
+        parsed.type or "", parsed.archive or "", parsed.gl, parsed.op, parsed.source,
+        parsed.user_defines, parsed.define_class, parsed.values,
+    )
     return client.meta_fields(call, target)
 
 

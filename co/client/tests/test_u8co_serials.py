@@ -4,10 +4,23 @@ from __future__ import annotations
 
 import unittest
 
-from co.client.u8co_rows import _create_rows
+from co.client.u8co_rows import _create_rows, _present_lines, _rows
 
 
 class SerialRowsTests(unittest.TestCase):
+    def test_generate_rows_keep_serials(self) -> None:
+        row = {"source_line_id": 1, "quantity": 1, "serials": ["SN1"]}
+        for kind in ("product_in", "transfer"):
+            self.assertEqual(_rows([row], kind=kind)[0]["serials"], ["SN1"])
+        with self.assertRaises(ValueError):
+            _rows([row], kind="dispatch")
+
+    def test_update_rows_can_clear(self) -> None:
+        rows = [{"op": "update", "line_id": 1, "serials": []}, {"op": "update", "line_id": 2, "serials": ["SN1"]}]
+        self.assertEqual(_present_lines(rows, "product_in"), rows)
+        with self.assertRaises(ValueError):
+            _present_lines(rows, "dispatch")
+
     def test_stock_create_keeps_serials(self) -> None:
         rows = _create_rows("other_in", [{"cInvCode": "I0001", "iQuantity": 2, "serials": ["SN1", "SN2"]}, {"cInvCode": "I0002"}])
         self.assertEqual(rows[0]["serials"], ["SN1", "SN2"])

@@ -4,19 +4,21 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购入库参照来料检验单（QM03），可多张（GenSources）：每张检验单 1 行，id 与该行的 source_line_id 都是检验单 ID。表头取到货单，单价取采购订单行，
-    // 行上带检验单关联（icheckidbaks、iarrsid、ccheckcode、corufts）。U8 在 Insert("01") 里回写
-    // QMCHECKVOUCHER.FsumQuantity、到货行 fValidInQuan、订单行 freceivedqty，提交前核对（StockEditSrc.GuardNew）。属性按测试账套上的实测结果写。
+    // 采购入库参照来料检验单（QM03），可多张（GenSources）。普通检验单 1 行，id 与该行的 source_line_id 都是检验单 ID；
+    // 合并检验的一个合并来源一行，source_line_id 是来源 AUTOID（QmMergeIn），到货行、订单行、数量、自由项取该来源自己的。
+    // 表头取到货单，单价取采购订单行。
+    // 行上带检验单关联（icheckidbaks、iarrsid、ccheckcode、corufts，合并检验另有 imergecheckautoid）。U8 在 Insert("01") 里回写
+    // QMCHECKVOUCHER.FsumQuantity（合并检验另有 QMMergeCheckDetail.FSUMQUANTITY）、到货行 fValidInQuan、订单行 freceivedqty，提交前核对（StockEditSrc.GuardNew）。属性按测试账套上的实测结果写。
     // 行上可带货位 cposition，生单前核对（CheckGenPositions）：只写表体 cPosition，货位 DOM 传空，
     // InvPosition 由 U8 写（同无来源采购入库，StockPurInPos；写入时点已在测试账套核对）。
     internal static partial class StockGen
     {
         const string QmInSource = "来料检验单";
-        const string QmSql = "select q.CCHECKCODE, q.CVERIFIER, q.CSOURCE, q.CINVCODE, q.CBATCH, q.CCHECKPERSONCODE,"
+        static readonly string QmSql = "select " + StockUnits.SourceUnitCols("q", "CUNITID", "FQUANTITY", "FNUM") + ", q.CCHECKCODE, q.CVERIFIER, q.CSOURCE, q.CINVCODE, q.CBATCH, q.CCHECKPERSONCODE,"
             + " convert(varchar(10), q.DDATE, 23) as CheckDate, convert(varchar(20), q.SOURCEAUTOID) as ArrLine,"
             + " convert(varchar(40), isnull(q.FREGQUANTITY,0)) as RegQty, convert(varchar(40), isnull(q.FCONQUANTIY,0)) as ConQty,"
             + " convert(varchar(40), isnull(q.FsumQuantity,0)) as SumQty, convert(varchar(5), isnull(q.BMERGECHECKFLAG,0)) as Merged,"
-            + " convert(varchar(30), convert(money, q.ufts), 2) as QmUfts"
+            + " convert(varchar(30), convert(money, q.ufts), 2) as QmUfts" + QmMergeIn.FreeColumns("q")
             + " from QMCHECKVOUCHER q where q.ID=? and q.CVOUCHTYPE='QM03'";
         const string ArrSql = "select h.cCode as ArrCode, convert(varchar(10), h.dDate, 23) as ArrDate, h.cVenCode, h.cDepCode,"
             + " h.cPersonCode, h.cPTCode, h.cBusType, h.cexch_name,"
@@ -36,10 +38,12 @@ namespace U8Co
             List<string> codes = new List<string>();
             GenSources.Each(ctx.Item, sources, delegate(GenSource one)
             {
-                QmIn job = LoadQm(ctx.Conn, one.Id, one.Lines[0]);
-                PuGenSame.Of((jobs.Count == 0 ? job : jobs[0]).Arr).Require(PuGenSame.Of(job.Arr), PuGenSame.FirstSource);
-                jobs.Add(job);
-                codes.Add(job.Pos);
+                foreach (QmIn job in LoadQm(ctx.Conn, one))
+                {
+                    PuGenSame.Of((jobs.Count == 0 ? job : jobs[0]).Arr).Require(PuGenSame.Of(job.Arr), PuGenSame.FirstSource);
+                    jobs.Add(job);
+                    codes.Add(job.Pos);
+                }
             });
             CheckGenPositions(ctx, Text(head, "cwhcode"), codes);
             return InsertQm(ctx, kind, head, jobs);
@@ -79,28 +83,67 @@ namespace U8Co
             return Amounts(src, qty, fx, headRate ?? "");
         }
 
-        static QmIn LoadQm(object conn, int checkId, object raw)
+        static List<QmIn> LoadQm(object conn, GenSource source)
         {
-            Dictionary<string, object> line = MfgReq.LineOf(raw, true);
-            QmIn job = new QmIn();
-            job.Id = MfgReq.LineId(line);
-            job.Qty = MfgReq.LineQty(line);
-            if (job.Id != checkId)
-            {
-                throw new BridgeException(400, "bad_request", "明细行不存在");
-            }
-            job.Qm = Rows.One(conn, QmSql, new object[] { checkId });
-            if (job.Qm == null)
+            Dictionary<string, object> qm = Rows.One(conn, QmSql, new object[] { source.Id });
+            if (qm == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            RequireQm(job.Qm);
+            bool merged = CoRows.Col(qm, "Merged") == "1";
+            RequireAsk(source, qm, merged);
+            List<QmIn> jobs = new List<QmIn>();
+            for (int i = 0; i < source.Lines.Length; i++)
+            {
+                try
+                {
+                    QmIn job = AskQm(source, source.Lines[i], qm, merged);
+                    LoadQmMerge(conn, job);
+                    LoadQmArrival(conn, job);
+                    jobs.Add(job);
+                }
+                catch (BridgeException ex)
+                {
+                    throw FieldPath.Index(ex, "lines", i);
+                }
+            }
+            return jobs;
+        }
+
+        static QmIn AskQm(GenSource source, object raw, Dictionary<string, object> qm, bool merged)
+        {
+            Dictionary<string, object> line = MfgReq.LineOf(raw, true);
+            int lineId = MfgReq.LineId(line);
+            QmIn job = new QmIn();
+            job.Id = source.Id;
+            job.MergeId = merged ? lineId : 0;
+            job.Qty = MfgReq.LineQty(line);
+            job.Qm = new Dictionary<string, object>(qm);
+            job.Batch = Or(Text(line, "cbatch"), CoRows.Col(qm, "CBATCH"));
+            job.Memo = Text(line, "cbmemo");
+            job.Pos = Text(line, "cposition");
+            return job;
+        }
+
+        // 合并来源：到货行、各数量、自由项以该来源为准，其余仍取检验单表头。
+        static void LoadQmMerge(object conn, QmIn job)
+        {
+            if (job.MergeId > 0)
+            {
+                Dictionary<string, object> src = QmMergeIn.Load(conn, job.MergeId, job.Id, QmMergeIn.PurchaseDone, false);
+                QmMergeIn.Overlay(job.Qm, src);
+                job.Qm["ArrLine"] = CoRows.Col(src, "SourceLine");
+            }
             decimal left = Num(CoRows.Col(job.Qm, "RegQty")) + Num(CoRows.Col(job.Qm, "ConQty"))
                 - Num(CoRows.Col(job.Qm, "SumQty"));
             if (StockUnits.QtyOver(job.Qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
+        }
+
+        static void LoadQmArrival(object conn, QmIn job)
+        {
             job.Arr = Rows.One(conn, ArrSql, new object[] { AsId(CoRows.Col(job.Qm, "ArrLine")) });
             if (job.Arr == null)
             {
@@ -116,23 +159,33 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "检验单没有对应的采购订单行");
             }
-            job.Batch = Or(Text(line, "cbatch"), CoRows.Col(job.Qm, "CBATCH"));
-            job.Memo = Text(line, "cbmemo");
-            job.Pos = Text(line, "cposition");
-            return job;
         }
 
-        static void RequireQm(Dictionary<string, object> qm)
+        // 普通检验单先核对请求（1 行、行 ID 即检验单 ID），再核对单据状态。
+        internal static void RequireAsk(GenSource source, Dictionary<string, object> qm, bool merged)
+        {
+            if (!merged)
+            {
+                if (source.Lines.Length != 1)
+                {
+                    throw BridgeException.BadField("lines", "非合并检验的检验单只能有 1 行");
+                }
+                if (MfgReq.LineId(MfgReq.LineOf(source.Lines[0], true)) != source.Id)
+                {
+                    throw new BridgeException(400, "bad_request", "明细行不存在");
+                }
+            }
+            RequireQm(qm, merged);
+        }
+
+        // 合并检验的表头 SOURCEAUTOID 只是其中一个来源，到货行按合并来源取。
+        static void RequireQm(Dictionary<string, object> qm, bool merged)
         {
             if (CoRows.Col(qm, "CVERIFIER").Length == 0)
             {
                 throw new BridgeException(409, "state_mismatch", "单据未审核");
             }
-            if (CoRows.Col(qm, "Merged") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "合并检验的检验单暂不支持生单");
-            }
-            if (CoRows.Col(qm, "CSOURCE") != "到货单" || AsId(CoRows.Col(qm, "ArrLine")) <= 0)
+            if (CoRows.Col(qm, "CSOURCE") != "到货单" || (!merged && AsId(CoRows.Col(qm, "ArrLine")) <= 0))
             {
                 throw new BridgeException(409, "state_mismatch", "检验单来源不是到货单");
             }
@@ -158,7 +211,7 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
@@ -168,10 +221,9 @@ namespace U8Co
                 }
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
                 StockEditSrc.GuardNew(ctx, at, QmInSource, QmLinks(jobs));
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                int newId = Confirmed(ctx, kind, code, args[6]);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
                 return GenSources.WithIds(ctx.Item,
-                    AfterSaved(ctx, kind, newId, code, Kinds.Find("qm_incoming_check"), jobs[0].Id));
+                    AfterSaved(ctx, kind, saved.Id, saved.SavedCode, Kinds.Find("qm_incoming_check"), jobs[0].Id));
             }
             finally
             {
@@ -188,7 +240,7 @@ namespace U8Co
             List<SrcNewLine> links = new List<SrcNewLine>();
             for (int i = 0; i < jobs.Count; i++)
             {
-                links.Add(new SrcNewLine(jobs[i].Qty).To("iCheckIdBaks", jobs[i].Id)
+                links.Add(new SrcNewLine(jobs[i].Qty).To("iCheckIdBaks", jobs[i].Id).To("imergecheckautoid", jobs[i].MergeId)
                     .To("iArrsId", AsId(CoRows.Col(jobs[i].Qm, "ArrLine"))).To("iPOsID", AsId(CoRows.Col(jobs[i].Arr, "PoLine"))));
             }
             return links;
@@ -221,7 +273,7 @@ namespace U8Co
                 string arrCode = SameArr(jobs, "ArrCode");
                 Copy(dom, row, schema, "carvcode", arrCode);
                 Copy(dom, row, schema, "darvdate", arrCode.Length == 0 ? "" : CoRows.Col(arr, "ArrDate"));
-                Copy(dom, row, schema, "cchkcode", jobs.Count == 1 ? CoRows.Col(jobs[0].Qm, "CCHECKCODE") : "");
+                Copy(dom, row, schema, "cchkcode", SameQm(jobs));
                 Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
@@ -233,6 +285,13 @@ namespace U8Co
             {
                 ComUtil.ReleaseOne(row);
             }
+        }
+
+        // 各行同一张检验单时返回检验单号（合并检验多行仍是一张），否则空。
+        static string SameQm(List<QmIn> jobs)
+        {
+            bool same = jobs.TrueForAll(delegate(QmIn job) { return job.Id == jobs[0].Id; });
+            return same ? CoRows.Col(jobs[0].Qm, "CCHECKCODE") : "";
         }
 
         // 各张检验单同一订单 / 同一到货单时返回该号，否则空：U8 界面合并多张检验单入库时，表头订单号、到货单号只在各行相同时写，
@@ -281,17 +340,28 @@ namespace U8Co
                 Put(dom, row, schema, "corufts", CoRows.Col(qm, "QmUfts"));
                 Copy(dom, row, schema, "dcheckdate", CoRows.Col(qm, "CheckDate"));
                 Copy(dom, row, schema, "ccheckpersoncode", CoRows.Col(qm, "CCHECKPERSONCODE"));
-                Put(dom, row, schema, "imergecheckautoid", "-1");
+                Put(dom, row, schema, "imergecheckautoid",
+                    job.MergeId > 0 ? job.MergeId.ToString(CultureInfo.InvariantCulture) : "-1");
+                CopyFrees(dom, row, schema, qm);
                 Put(dom, row, schema, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
                 PutAmounts(dom, row, schema, amt);
                 Copy(dom, row, schema, "cbatch", job.Batch);
                 Copy(dom, row, schema, "cposition", job.Pos);
                 Copy(dom, row, schema, "cbmemo", job.Memo);
-                ApplyQty(conn, dom, row, schema);
+                StockUnits.ApplySource(conn, dom, row, qm, schema);
             }
             finally
             {
                 ComUtil.ReleaseOne(row);
+            }
+        }
+
+        static void CopyFrees(object dom, object row, List<string> schema, Dictionary<string, object> src)
+        {
+            for (int i = 1; i <= 10; i++)
+            {
+                string name = "cfree" + i.ToString(CultureInfo.InvariantCulture);
+                Copy(dom, row, schema, name, CoRows.Col(src, name));
             }
         }
 
@@ -308,54 +378,11 @@ namespace U8Co
             }
         }
 
-        // 删除来源为来料检验单的采购入库：U8 回退 FsumQuantity 未经实测，所以在同一事务里核对，没退就回滚。
-        internal static void GuardQmUndo(StockAt at, int rdId)
-        {
-            QmUndo undo = new QmUndo();
-            undo.RdId = rdId;
-            at.Before = undo.Before;
-            at.After = undo.After;
-        }
-
-        sealed class QmUndo
-        {
-            const string UsedSql = "select convert(varchar(20), r.iCheckIdBaks) as CheckId,"
-                + " convert(varchar(40), sum(isnull(r.iQuantity,0))) as Qty from rdrecords01 r"
-                + " where r.ID=? and isnull(r.iCheckIdBaks,0)<>0 group by r.iCheckIdBaks";
-            const string SumSql = "select convert(varchar(40), isnull(FsumQuantity,0)) from QMCHECKVOUCHER where ID=?";
-
-            public int RdId;
-            readonly List<int> _ids = new List<int>();
-            readonly List<decimal> _expect = new List<decimal>();
-
-            public void Before(object conn)
-            {
-                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, UsedSql, new object[] { RdId });
-                for (int i = 0; rows != null && i < rows.Count; i++)
-                {
-                    int id = AsId(CoRows.Col(rows[i], "CheckId"));
-                    decimal sum = Num(Rows.Scalar(conn, SumSql, new object[] { id }));
-                    _ids.Add(id);
-                    _expect.Add(sum - Num(CoRows.Col(rows[i], "Qty")));
-                }
-            }
-
-            public void After(object conn)
-            {
-                for (int i = 0; i < _ids.Count; i++)
-                {
-                    decimal now = Num(Rows.Scalar(conn, SumSql, new object[] { _ids[i] }));
-                    if (!StockUnits.QtySame(now, _expect[i]))
-                    {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有回退来料检验单累计入库数量");
-                    }
-                }
-            }
-        }
-
         sealed class QmIn
         {
             public int Id;
+            // 合并来源 QMMergeCheckDetail.AUTOID；普通检验单是 0。
+            public int MergeId;
             public decimal Qty;
             public string Batch;
             public string Memo;

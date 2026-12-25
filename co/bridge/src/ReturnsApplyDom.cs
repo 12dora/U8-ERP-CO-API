@@ -14,14 +14,13 @@ namespace U8Co
             "imoney", "itax", "isum", "inatmoney", "inattax", "inatsum", "idiscount", "inatdiscount"
         };
 
-        // 原发货行可申请数量 = |iQuantity| − |iRetQuantity| − 其他未关闭申请行尚未退货的数量（|iQuantity| − |fretqty|）。
+        // 原发货行可申请数量 = |iQuantity| − |iRetQuantity| − 其他申请行尚未退货的数量（|iQuantity| − |fretqty|）。
+        // 已关闭的申请行、申请单同样占用（同 U8 保存时的校验）。
         // except 是要排除的申请行（修改时为本次改数量的各行，新增为空）。SaVoucherService 自行提交、不能跨调用持锁，所以不加锁读。
         const string DlSql = "select convert(varchar(40), isnull(iQuantity,0)) as q, convert(varchar(40), isnull(iRetQuantity,0)) as r "
             + "from DispatchLists where iDLsID=?";
         const string PendSql = "select a.AutoID as id, convert(varchar(40), isnull(a.iQuantity,0)) as q, "
-            + "convert(varchar(40), isnull(a.fretqty,0)) as f from SA_ReturnsApplyDetail a "
-            + "inner join SA_ReturnsApplyMain m on m.ID=a.ID "
-            + "where a.iDLsID=? and isnull(m.cCloser,'')='' and isnull(a.cSCloser,'')=''";
+            + "convert(varchar(40), isnull(a.fretqty,0)) as f from SA_ReturnsApplyDetail a where a.iDLsID=?";
 
         internal static decimal Room(object conn, int dlLine, ICollection<int> except)
         {
@@ -46,7 +45,7 @@ namespace U8Co
         // qty 是同一发货行在本次请求里的合计。
         internal static void RequireRoom(object conn, int dlLine, ICollection<int> except, decimal qty)
         {
-            if (qty > Room(conn, dlLine, except) + 0.000001m)
+            if (StockUnits.QtyOver(qty, Room(conn, dlLine, except)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可退货数量");
             }

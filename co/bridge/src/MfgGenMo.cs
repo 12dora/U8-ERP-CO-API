@@ -62,7 +62,7 @@ namespace U8Co
             }
         }
 
-        // 产成品行参照生产订单：impoids 是订单行 MoDId；应入库数量写订单数量。辅计量由 ApplyQty 按存货补。
+        // 产成品行参照生产订单：impoids 是订单行 MoDId；应入库数量写订单数量。辅计量取存货的库存辅计量（来源没有这一列）。
         static void MoLine(MfgJob job, MfgLine line, object dom, object row, List<string> schema)
         {
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "ProdCode"));
@@ -70,11 +70,11 @@ namespace U8Co
             Put(dom, row, schema, "impoids", CoRows.Col(line.Src, "MoDId"));
         }
 
-        // MfgGen.Delete 的来源核对：材料出库收生产订单、无来源（库存）、领料申请单，产成品入库收产品检验单、产品不良品处理单、生产订单。
+        // MfgGen.Delete 的来源核对：材料出库收生产订单、无来源（库存）、领料申请单，产成品入库收产品检验单、产品不良品处理单、生产订单、无来源（库存）。
         static void RequireDelSource(VoucherKind kind, string have, string source)
         {
             bool ok = kind.Name == "product_in"
-                ? IsRejectSource(have) || have == MoSourceTitle
+                ? IsRejectSource(have) || have == MoSourceTitle || have == FreeSourceTitle
                 : have == AppSourceTitle || have == FreeSourceTitle;
             if (!ok && have != source)
             {

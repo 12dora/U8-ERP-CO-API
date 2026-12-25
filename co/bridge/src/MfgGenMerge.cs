@@ -10,12 +10,6 @@ namespace U8Co
     // docs/u8-notes.md），提交前与删除时在同一事务里核对（MfgGenGuard），对不上回滚 409。
     internal static partial class MfgGen
     {
-        const string MergeHint = "合并检验的检验单 source_line_id 是合并来源 AUTOID，见 vouchers/load 的 merge_sources";
-        const string MergeSql = "select convert(varchar(20), m.AUTOID) as MergeId, convert(varchar(20), m.SOURCEAUTOID) as MoDId,"
-            + " convert(varchar(40), isnull(m.FREGQUANTITY,0)) as RegQty, convert(varchar(40), isnull(m.FCONQUANTIY,0)) as ConQty,"
-            + " convert(varchar(40), isnull(m.FSUMQUANTITY,0)) as SumQty, convert(varchar(5), isnull(m.BPROINFLAG,0)) as InDone"
-            + " from QMMergeCheckDetail m where m.AUTOID=? and m.ID=?";
-
         static void LoadMerged(MfgJob job, GenSource source, Dictionary<string, object> check)
         {
             for (int i = 0; i < source.Lines.Length; i++)
@@ -31,23 +25,15 @@ namespace U8Co
             }
         }
 
-        // 行来源 = 检验单表头（存货、检验单号、检验员、检验日期）叠上该来源的订单行和合并明细（MoDId、各数量）。
+        // 行来源 = 检验单表头（存货、检验单号、检验员、检验日期）叠上该来源的订单行和合并明细（QmMergeIn：订单行、各数量）。
         static MfgLine MergeLine(MfgJob job, int checkId, Dictionary<string, object> check, object raw)
         {
             object conn = job.Ctx.Conn;
             Dictionary<string, object> line = MfgReq.LineOf(raw, true);
             int id = MfgReq.LineId(line);
             decimal qty = MfgReq.LineQty(line);
-            Dictionary<string, object> src = Rows.One(conn, MergeSql, new object[] { id, checkId });
-            if (src == null)
-            {
-                throw BridgeException.BadField("lines.source_line_id", "明细行不存在").WithHint(MergeHint);
-            }
-            if (!job.Red && CoRows.Col(src, "InDone") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "该合并来源已入库完毕");
-            }
-            Dictionary<string, object> mo = Rows.One(conn, DetailSql, new object[] { CoRows.AsId(CoRows.Col(src, "MoDId")) });
+            Dictionary<string, object> src = QmMergeIn.Load(conn, id, checkId, QmMergeIn.ProductDone, job.Red);
+            Dictionary<string, object> mo = Rows.One(conn, DetailSql, new object[] { CoRows.AsId(CoRows.Col(src, "SourceLine")) });
             if (mo == null)
             {
                 throw new BridgeException(409, "state_mismatch", "合并来源对应的生产订单不存在");
@@ -59,19 +45,12 @@ namespace U8Co
             }
             RequireLeft(job.Capped, qty, Num(src, "RegQty") + Num(src, "ConQty") - Num(src, "SumQty"));
             Dictionary<string, object> all = new Dictionary<string, object>(check);
-            Overlay(all, mo);
-            Overlay(all, src);
+            QmMergeIn.Overlay(all, mo);
+            QmMergeIn.Overlay(all, src);
+            all["MoDId"] = CoRows.Col(src, "SourceLine");
             MfgLine item = NewLine(line, id, qty, all);
             item.Merged = true;
             return item;
-        }
-
-        static void Overlay(Dictionary<string, object> into, Dictionary<string, object> from)
-        {
-            foreach (KeyValuePair<string, object> kv in from)
-            {
-                into[kv.Key] = kv.Value;
-            }
         }
     }
 }

@@ -236,8 +236,9 @@ namespace U8Co
         }
 
         // Insert 不自动编号（空 cCode 时 U8 报「单据号不能为零、空、空串」），按 U8 编号规则取号，见 BillNo。
-        public static string NewCode(WorkContext ctx, object co, VoucherKind kind, Dictionary<string, object> head)
+        public static string NewCode(WorkContext ctx, object co, VoucherKind kind, Dictionary<string, object> head, object body)
         {
+            StockSnSave.Precheck(ctx, kind, body);
             StockPosCheck.Plan(ctx, CoRows.Col(head, "cwhcode"));
             object usLogin = ComUtil.Get(co, "Login");
             try

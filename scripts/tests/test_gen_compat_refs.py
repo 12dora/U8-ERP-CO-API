@@ -6,6 +6,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "gen-compat-refs.py"
@@ -13,6 +14,7 @@ _SPEC = importlib.util.spec_from_file_location("gen_compat_refs", SCRIPT)
 assert _SPEC is not None and _SPEC.loader is not None
 gen = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(gen)
+compat_registries = sys.modules["compat_registries"]
 
 
 class RepoFileTest(unittest.TestCase):
@@ -28,6 +30,8 @@ class RepoFileTest(unittest.TestCase):
         lines = gen.OUT.read_bytes().decode("ascii").split("\n")
         self.assertEqual(lines[-1], "")
         names = lines[:-1]
+        self.assertIn("fitemss%", names)
+        self.assertIn("%_extradefine", names)
         self.assertEqual(names, sorted(names, key=str.lower))
         self.assertEqual(len({n.lower() for n in names}), len(names))
         self.assertIn("UA_Account", names)
@@ -42,8 +46,8 @@ class RepoFileTest(unittest.TestCase):
 
 
 # 已知的表名不在字符串常量里的拼接处（文件名: 个数）：「SQL 对象关键字结尾的常量」接 + 非常量或 .Append(非常量)，以及对象位置上的
-# {0} 格式串占位符。表名在变量里（kind.HeadTable、spec.Detail 等），变量的值要么在别处的 SQL 里出现过，要么是裸常量或拼出来的名字
-# 并已列进 EXTRA_OBJECTS。某个文件的个数超过这里的值时 ConcatSitesTest 失败：评审新的拼接处，确认它的表名来源已被覆盖，
+# {0} 格式串占位符。表名在变量里（kind.HeadTable、spec.Detail 等），变量的值要么在别处的 SQL 里出现过，要么在登记处
+# （scripts/compat_registries.py 的规则），要么是拼出来的名字并已由 compat-extra-objects.txt 的模式覆盖。某个文件的个数超过这里的值时 ConcatSitesTest 失败：评审新的拼接处，确认它的表名来源已被覆盖，
 # 再更新这张表。个数减少只打印提示，不失败。
 KNOWN_CONCAT_SITES = {
     # 账套维护：tempdb 临时表与目标库里桥自己的标记表（AccountSql.MarkerTable），都不是 U8 对象。
@@ -54,16 +58,18 @@ KNOWN_CONCAT_SITES = {
     "SaleParitySql.cs": 1, "SaleParityProfileSql.cs": 3,
     # 设置指纹：表名来自 SettingsFingerprintParts 的 Table(...) 常量登记，经 Q() 加方括号。
     "SettingsFingerprintParts.cs": 1,
+    # 保质期批次日期：结存表是 CurrentStock / InvPositionSum 两个常量。
+    "StockLotKey.cs": 1,
     # 库存单据读取：视图名来自 VoucherKind 常量。
     "StockDomLoad.cs": 2,
-    "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 8,
+    "ArapAuditKm.cs": 2, "ArapAuditSql.cs": 5, "ArapAutoWriteoffSql.cs": 2, "ArapCoArch.cs": 1, "ArapCoSql.cs": 7,
     "ArapEdit.cs": 4, "ArapExGainSql.cs": 1, "ArapProcCancelSql.cs": 1, "ArapProcVoucherBack.cs": 4,
     "ArapTransferSql.cs": 6, "ArapUnwriteoffBill.cs": 1, "ArapUnwriteoffSql.cs": 1, "ArapVoucher.cs": 1,
     "ArapVoucherBack.cs": 7, "ArapVoucherDoc.cs": 1, "ArapVoucherDrop.cs": 2, "ArapVoucherNo.cs": 1,
     "ArapWriteoffSql.cs": 8, "ArcCusAddrRefs.cs": 1, "ArcCusRefs.cs": 1, "ArcExch.cs": 1, "ArcFa.cs": 1,
     "ArcGlRefs.cs": 1, "ArcPairEdit.cs": 3, "ArcPartnerBank.cs": 1, "ArcPartnerBankSql.cs": 6, "ArcPartnerRun.cs": 1,
-    "ArcProject.cs": 2, "ArcProjectDel.cs": 1, "ArcProjectSql.cs": 5, "ArcProjectWrite.cs": 1, "ArcRead.cs": 5,
-    "ArcReadRo.cs": 2, "ArcReadRoPair.cs": 2, "ArcRefs.cs": 2, "ArcResolveSql.cs": 1, "CoRows.cs": 1, "DocMark.cs": 1,
+    "ArcColType.cs": 1, "ArcProject.cs": 2, "ArcProjectCat.cs": 9, "ArcProjectDel.cs": 1, "ArcProjectSql.cs": 6, "ArcProjectWrite.cs": 1, "ArcRead.cs": 5,
+    "ArcReadRo.cs": 2, "ArcReadRoPair.cs": 2, "ArcRefs.cs": 2, "ArcResolveSql.cs": 1, "BomStamp.cs": 1, "CoRows.cs": 1,
     "DryRunPreview.cs": 2, "EditMsg.cs": 1, "FaCardEdit.cs": 1, "FaCardSql.cs": 1, "GlUnpostCheck.cs": 1,
     "GlUnpostSql.cs": 5,
     # 关闭 / 打开：表头、表体表名来自 Kinds 登记表（kind.HeadTable / BodyTable），经 CoRows.Ident 校验。
@@ -74,9 +80,11 @@ KNOWN_CONCAT_SITES = {
     "IdemLedgerSql.cs": 1,
     # 跨月检查按主键读表头日期（DocMonthDates.ById）：表名、日期列、主键列来自 ListKinds 的常量行。
     "DocMonthDates.cs": 1,
+    # 序列号单据历史：明细表、表头表名来自 ListSnSources.Stock 的常量行。
+    "ListSnHistory.cs": 2,
     "ListSql.cs": 3, "ListStock.cs": 1, "MfgGen.cs": 2, "MfgGenDel.cs": 1, "MoUpdateRefs.cs": 1,
     "NotesRead.cs": 1, "NotesUndoSql.cs": 1, "OpeningsArap.cs": 2, "PeriodCloseChecks.cs": 8, "PeriodStockSql.cs": 2,
-    "PermClass.cs": 2, "PermHook.cs": 1, "PermSql.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 1, "PurchaseEditSave.cs": 1,
+    "PermClass.cs": 2, "PermHook.cs": 1, "PermSql.cs": 1, "PuMoves.cs": 1, "PuSession.cs": 1, "PurchaseEdit.cs": 1,
     "QmDom.cs": 2, "QmEditLoad.cs": 1, "QmEditSaved.cs": 2, "QmOthDel.cs": 2, "QmRead.cs": 2, "QmRejOps.cs": 1,
     "QmRejSrc.cs": 4, "QmSql.cs": 1, "QmWfEdit.cs": 1, "RejSrc.cs": 2, "ReportsAcctCheckSql.cs": 4,
     "ReportsAcctIaSql.cs": 2, "ReportsArapWriteoffPageSql.cs": 2, "ReportsArapWriteoffSql.cs": 2, "ReportsAux.cs": 1,
@@ -84,44 +92,45 @@ KNOWN_CONCAT_SITES = {
     "ReportsOpeningGl.cs": 1, "ReportsReadinessSql.cs": 3, "ReportsStockSql.cs": 2, "Rows.cs": 1,
     "SaleExtraDrop.cs": 6, "SaleExtraRead.cs": 4, "SaleInvoice.cs": 3, "SalePinsSave.cs": 4, "SavedVoucher.cs": 3,
     "SqlRead.cs": 4,
-    "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 3, "StockCoDown.cs": 3, "StockDom.cs": 1,
-    "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcSale.cs": 2, "StockGen.cs": 3, "StockGenSale.cs": 2,
-    "StockMisc.cs": 3, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "StockSnRead.cs": 2,
-    "StockSnSave.cs": 4, "UapRun.cs": 1, "UapTable.cs": 12,
+    "StockCall.cs": 1, "StockCallGen.cs": 1, "StockCo.cs": 2, "StockCoDown.cs": 3, "StockDom.cs": 1,
+    "StockEditSrc.cs": 1, "StockEditSrcCheck.cs": 2, "StockEditSrcMat.cs": 1, "StockEditSrcSale.cs": 2, "StockGen.cs": 1, "StockGenSale.cs": 2,
+    "StockMisc.cs": 4, "StockNewRows.cs": 1, "StockPosClearSql.cs": 3, "StockPosGuard.cs": 1, "StockSnRead.cs": 6,
+    "StockSnSave.cs": 3, "UapRun.cs": 1, "UapTable.cs": 12,
     "VoucherAttach.cs": 2, "VoucherHeadFixDown.cs": 1, "VoucherScope.cs": 1, "VoucherSearchSql.cs": 1,
     "VoucherSoDefinesDown.cs": 2, "VoucherSoDefinesLinks.cs": 2, "VoucherViewSql.cs": 2, "WfSql.cs": 1,
     # 表名来自单据类型登记（Kinds、ListKinds、MfgSrcLock / PuSrcLock 的常量）、质检规格的视图常量，或本连接的临时表 #u8co_positions。
     "ListLineFilters.cs": 1, "ListSince.cs": 2, "ListSourceFilter.cs": 2, "QmMergeRead.cs": 1,
-    "ReportsTraceMapStock.cs": 2, "SrcLock.cs": 1, "StockPosCheck.cs": 1, "StockPosTemp.cs": 10,
+    "ReportsTraceMapStock.cs": 2, "SrcLock.cs": 1, "StockPosCheck.cs": 1, "StockPosTemp.cs": 9,
     "StockPurInRed.cs": 3, "ViewRead.cs": 1, "WorkflowGate.cs": 2,
 }
 
-# EXTRA_OBJECTS 里允许不以整串常量出现的名字：代码按 <表头表>_extradefine 拼出来（QmEditLoad.Extra），要求表头表名常量仍在源码里。
-BUILT_EXTRADEFINE = ("QMCHECKVOUCHER_extradefine", "QMINSPECTVOUCHER_extradefine")
+def extras() -> list[tuple[str, str]]:
+    return gen.extra_entries(gen.EXTRA_FILE.read_text(encoding="utf-8"))
 
 
 class ExtraObjectsTest(unittest.TestCase):
-    def test_extras_are_real_literals(self) -> None:
-        """EXTRA_OBJECTS 里每一项都还以整串字符串常量出现在桥的源码或 SQL 里；找不到就是过期了，删掉它。
-        BUILT_EXTRADEFINE 里的拼接名改查它的表头表名常量。"""
+    def test_extras_have_reasons_and_are_real(self) -> None:
+        """每一项写了原因；名字（模式取 % 以外的部分）还以字符串常量出现在桥的源码里，找不到就是过期了。"""
         literals = set()
-        for path in sorted((gen.BRIDGE / "src").glob("*.cs")):
-            if "SelfTest" not in path.name:
-                literals.update(lit.lower() for lit in gen.cs_literals(path.read_text(encoding="utf-8-sig")))
-        for path in sorted((gen.BRIDGE / "sql").rglob("*.sql")):
-            literals.update(token.lower() for token in gen._TOKEN.findall(gen.sql_text(path.read_text(encoding="utf-8-sig"))))
-        stale = [name for name in gen.EXTRA_OBJECTS if name not in BUILT_EXTRADEFINE and name.lower() not in literals]
-        self.assertEqual(stale, [], "EXTRA_OBJECTS 里的名字在桥的源码和 SQL 里已找不到，删掉：" + ", ".join(stale))
-        for name in BUILT_EXTRADEFINE:
-            self.assertIn(name, gen.EXTRA_OBJECTS)
-            self.assertTrue(name.endswith("_extradefine"), name)
-            self.assertIn(name[: -len("_extradefine")].lower(), literals, name + " 的表头表名常量已找不到")
+        for path in gen.cs_sources(gen.BRIDGE):
+            literals.update(lit.lower() for lit in gen.cs_literals(path.read_text(encoding="utf-8-sig")))
+        for name, reason in extras():
+            self.assertTrue(reason, name + " 没有写原因")
+            core = name.replace("%", "").lower()
+            self.assertGreaterEqual(len(core), 3, name)
+            self.assertTrue(gen._IDENT.match(core), name)
+            found = core in literals if "%" in name else any(core in lit for lit in literals)
+            self.assertTrue(found, name + " 在桥的源码里已找不到")
 
-    def test_extras_are_listed_once_and_not_redundant(self) -> None:
+    def test_extras_are_listed_once_and_not_automatic(self) -> None:
         lowered = [name.lower() for name in gen.EXTRA_OBJECTS]
-        self.assertEqual(len(lowered), len(set(lowered)), "EXTRA_OBJECTS 有重复项")
-        for name in gen.EXTRA_OBJECTS:
-            self.assertTrue(gen._IDENT.match(name), name)
+        self.assertEqual(len(lowered), len(set(lowered)), "清单有重复项")
+        automatic = {name.lower() for name in gen.collect(gen.BRIDGE, ())}
+        self.assertEqual([name for name in lowered if name in automatic], [], "能自动取到的名字不写进清单")
+
+    def test_entry_format(self) -> None:
+        text = "# 说明\n\nabc%   # 原因\nTbl_A\n"
+        self.assertEqual(gen.extra_entries(text), [("abc%", "原因"), ("Tbl_A", "")])
 
     def test_collect_adds_extras(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,6 +143,50 @@ class ExtraObjectsTest(unittest.TestCase):
         names = {n.lower() for n in gen.OUT.read_text(encoding="ascii").split("\n")}
         for name in gen.EXTRA_OBJECTS:
             self.assertIn(name.lower(), names)
+
+
+class RegistryTest(unittest.TestCase):
+    """登记处的裸常量按结构规则取。"""
+
+    def test_every_rule_finds_names(self) -> None:
+        toks = {path.name: gen.tokens(path.read_text(encoding="utf-8-sig")) for path in gen.cs_sources(gen.BRIDGE)}
+        for rule in gen.RULES:
+            found = [x for name, items in toks.items() if fnmatchcase(name, rule.files)
+                     for x in compat_registries.names(rule, items)]
+            self.assertTrue(found, "规则取不到任何名字，登记处的写法变了：" + rule.files + " " + rule.name)
+
+    def test_rule_shapes(self) -> None:
+        cases = (
+            (("args", "Ro", (1,)), 'x = Ro("unit", "Tbl_A", "cCode"); y = Wrap(Ro("b", "Tbl_B", "c"));', ["Tbl_A", "Tbl_B"]),
+            (("args", "Make", (1,)), 'Make("k", new string[] { "Tbl_A", "Tbl_B" }, 3)', ["Tbl_A", "Tbl_B"]),
+            (("rows", "Refs", (0,)), 'string[][] Refs = new string[][] { new string[] { "Tbl_A", "Id" } }; int n = Refs.Length;',
+             ["Tbl_A"]),
+            (("rows", "Map", (1,)), 'Dictionary<string, string> Map = new Dictionary<string, string> { { "01", "Tbl_A" } };',
+             ["Tbl_A"]),
+            (("rows", "Allowed", ()), 'HashSet<string> Allowed = new HashSet<string>(Comparer) { "Tbl_A", "Tbl_B" };',
+             ["Tbl_A", "Tbl_B"]),
+            (("rows", r"\w+Rows", (1,)), 'static string[][] PuRows() { return new string[][] { new string[] { "k", "Tbl_A" } }; }'
+             ' void F() { AddAll(map, PuRows()); if (x) { y = "no"; } }', ["Tbl_A"]),
+            (("assigned", "HeadView|BodyView", ()), 's.HeadView = a ? "Tbl_A" : "Tbl_B"; if (s.BodyView == "no") { }'
+             ' s.BodyView = kind == "x" ? "Tbl_C" : null;', ["Tbl_A", "Tbl_B", "Tbl_C"]),
+        )
+        for (kind, name, take), text, expected in cases:
+            rule = compat_registries.Rule("*", kind, name, take)
+            self.assertEqual(compat_registries.names(rule, gen.tokens(text)), expected, text)
+
+    def test_flat_rows_take_by_step(self) -> None:
+        text = 'string[] Refs = new string[] { "标题", "Tbl_A", "cCode", "标题", "Tbl_B", "cCode" };'
+        rule = compat_registries.Rule("*", "rows", "Refs", (1,), 3)
+        self.assertEqual(compat_registries.names(rule, gen.tokens(text)), ["Tbl_A", "Tbl_B"])
+
+    def test_registry_and_private_sources_reach_the_list(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "src").mkdir()
+            (Path(tmp) / "private").mkdir()
+            (Path(tmp) / "sql").mkdir()
+            (Path(tmp) / "src" / "Kinds.cs").write_text('Fill(k, "Tbl_Head", "ID", "cCode", "Tbl_Body", "ID");', encoding="utf-8")
+            (Path(tmp) / "private" / "P.cs").write_text('q = "SELECT 1 FROM Tbl_Private";', encoding="utf-8")
+            self.assertEqual(gen.collect(Path(tmp), ()), ["Tbl_Body", "Tbl_Head", "Tbl_Private"])
 
 
 class ConcatSitesTest(unittest.TestCase):
@@ -164,9 +217,7 @@ class ConcatSitesTest(unittest.TestCase):
     def test_no_new_concatenation_sites(self) -> None:
         """某个文件的变量拼接处（表名不在字符串常量里）比 KNOWN_CONCAT_SITES 多时失败：核对表名来源，再更新那张表。"""
         found, report = {}, []
-        for path in sorted((gen.BRIDGE / "src").glob("*.cs")):
-            if "SelfTest" in path.name:
-                continue
+        for path in gen.cs_sources(gen.BRIDGE):
             sites = gen.concat_sites(path.read_text(encoding="utf-8-sig"))
             found[path.name] = len(sites)
             if len(sites) > KNOWN_CONCAT_SITES.get(path.name, 0):

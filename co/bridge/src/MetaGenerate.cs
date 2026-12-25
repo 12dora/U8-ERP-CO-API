@@ -14,7 +14,7 @@ namespace U8Co
             {
                 return SaleGen.MetaRedReturnInvoice();
             }
-            // 红冲蓝字销售发票：lines 可省，不收扩展自定义项（SaleGen.BlueRedInvoice）。
+            // 红冲蓝字销售发票：lines 可省，另收表头 chdefineN、表体 cbdefineN 和 isum（SaleGen.BlueRedInvoice）。
             if (target == "sale_invoice" && source == SaleGen.BlueSourceName)
             {
                 return SaleGen.MetaRedInvoice();
@@ -94,12 +94,13 @@ namespace U8Co
                 return quote;
             }
             // 销售出库（StockGen.SaleOutLines）：表头收 ddate、cmemo、cdefine1–16、chdefine1–99（StockGenSaleHead），参照发货单另收 ccode（StockGenSaleCode）；
-            // lines 可选（0..LineCap.MaxLines 行，收 source_line_id、quantity，另收 cbatch、cposition 与表体扩展自定义项 cbdefine1–99，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
+            // lines 可选（0..LineCap.MaxLines 行，收 source_line_id、quantity，另收 cbatch、cposition、dmadedate、dvdate 与表体扩展自定义项 cbdefine1–99，同一发货行可按批号 / 货位拆成多行），不带 lines 整张发货单生成。
             if (target == "sale_out")
             {
                 Dictionary<string, object> spec = MetaWritable.Spec(
                     delegate(string low) { return StockGen.MetaSaleOutHead(low, source == SaleReturn.KindName); },
-                    delegate(string low) { return low == "cbatch" || low == "cposition" || SalePins.LineEditExtra("sale_out", low); },
+                    delegate(string low) { return low == "cbatch" || low == "cposition" || low == "dmadedate" || low == "dvdate"
+                        || SalePins.LineEditExtra("sale_out", low); },
                     0, LineCap.MaxLines, MetaWritable.Control());
                 spec["required"] = MetaWritable.Required(new string[0], new string[0]);
                 return spec;
@@ -112,7 +113,7 @@ namespace U8Co
         {
             // 参照来料检验单的采购入库、材料出库、产成品入库表体另收货位 cposition（MfgReq.LineOf 的 pos）。
             Func<string, bool> posLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, true); });
-            Func<string, bool> puLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.LineOf(row); });
+            Func<string, bool> puLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.RedLineOf(row); });
             if (target == "purchase_in")
             {
                 return PurchaseIn(source, posLine);
@@ -162,27 +163,31 @@ namespace U8Co
             return spec;
         }
 
-        // 材料出库、产成品入库（MfgReq）：行数上限按每张来源；可退回的来源表头另收 red，参照生产订单的材料出库行另收替代料 cinvcode。
+        // 材料出库、产成品入库（MfgReq）：行数上限按每张来源；可退回的来源表头另收 red，可补料的另收 biscomplement，参照生产订单的材料出库行另收替代料 cinvcode、free1–free10，材料出库行另收 dmadedate、dvdate（MfgReq.MoreKeys）。
         static Dictionary<string, object> Mfg(string target, string source, Func<string, bool> posLine)
         {
-            bool sub = MfgReq.AllowsSub(target, source);
+            Predicate<string> more = MfgReq.MoreKeys(target, source);
             Dictionary<string, object> spec = Make(MfgReq.HeadKey,
-                delegate(string low) { return posLine(low) || (sub && low == "cinvcode"); },
+                delegate(string low) { return posLine(low) || (more != null && more(low)); },
                 MfgReq.MaxLines(target, source), new string[] { "cwhcode", "crdcode" });
             if (MfgReq.AllowsRed(target, source))
             {
                 StockCo.RedMeta(spec);
             }
+            if (MfgReq.AllowsSupplement(target, source))
+            {
+                StockCo.ControlMeta(spec, MfgReq.SupplementKey);
+            }
             return spec;
         }
 
-        // 采购入库：参照来料检验单表体 1 行、参照来料不良品处理单 1 到 LineCap.MaxLines 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
+        // 采购入库：参照来料检验单表体 1 到 MfgReq.CheckLinesLimit() 行（合并检验一个来源一行）、参照来料不良品处理单 1 到 LineCap.MaxLines 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
         // 仓库取表头或各行一致的 cwhcode（StockGenArr）；参照采购退货单的红字入库（StockGenRed）与参照采购订单同一套字段。
         static Dictionary<string, object> PurchaseIn(string source, Func<string, bool> posLine)
         {
             if (source == "qm_incoming_check")
             {
-                return Make(StockGen.MetaHeadKey, posLine, 1, Warehouse());
+                return Make(StockGen.MetaHeadKey, posLine, MfgReq.CheckLinesLimit(), Warehouse());
             }
             if (source == RejSrc.Incoming.Source)
             {

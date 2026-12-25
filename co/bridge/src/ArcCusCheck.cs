@@ -56,7 +56,7 @@ namespace U8Co
             }
             if (col.Special == ArcCusCol.SpDefine)
             {
-                return ArcCusDefine.Check(conn, col, wanted);
+                return ArcCusDefine.Check(conn, col, wanted, "客户");
             }
             return wanted;
         }

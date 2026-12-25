@@ -76,7 +76,7 @@ namespace U8Co
             return ask;
         }
 
-        static MoLine Line(object raw, int seq, string remark)
+        internal static MoLine Line(object raw, int seq, string remark)
         {
             Dictionary<string, object> row = raw as Dictionary<string, object>;
             if (row == null)
@@ -132,7 +132,7 @@ namespace U8Co
 
         static void Need(MoCells cells, string key, string other)
         {
-            if (cells.Has(key) && !cells.Has(other))
+            if (cells.Has(key) && (!cells.Has(other) || "".Equals(cells.Get(other))))
             {
                 throw BridgeException.BadField(key, key + " 须与 " + other + " 同时给出");
             }
@@ -196,11 +196,16 @@ namespace U8Co
             return BomReq.Date(map, key);
         }
 
+        internal static bool InRange(decimal qty)
+        {
+            return qty > 0m && qty <= QtyMax;
+        }
+
         // 数量是大于 0、不超过 1000000000000、最多 6 位小数的 JSON 数（mom_orderdetail.Qty 是 6 位小数）。
         internal static decimal Qty(object value)
         {
             decimal qty;
-            if (!TryNum(value, out qty) || qty <= 0m || qty > QtyMax)
+            if (!TryNum(value, out qty) || !InRange(qty))
             {
                 throw BridgeException.BadField("qty", "qty 必须是大于 0 且不超过 1000000000000 的数");
             }

@@ -5,25 +5,23 @@ using System.Globalization;
 namespace U8Co
 {
     // 无来源发货单（VT 9 卡片 01）、无来源退货单（VT 10 卡片 03，breturnflag=1，请求的正数量写进 DOM 取负）、
-    // 先开票销售发票（26：VT 0 卡片 07；27：VT 2 卡片 13）。
+    // 先开票销售发票（26：VT 0 卡片 07；27：VT 2 卡片 13；红字 VT 1 / 3，breturnflag=1，请求的正数量写进 DOM 取负）。
     // 同销售订单新增：GetDefaultVoucherDom 模板 → 调用方字段 → 单行 BodyCheck 算价税 → getDefaltVTID + 制单人 →
-    // GetVoucherNO + Save(…, 0) 在 CoTrans 里（SoSave.SaveFreeDispatch / SaveInvoice），退货单提交前核对保存结果（ReturnCheck）。
+    // GetVoucherNO + Save(…, 0) 在 CoTrans 里（SoSave.SaveFreeDispatch / SaveFreeInvoice），退货单、红字发票提交前核对保存结果（ReturnCheck、RedInvoiceCheck）。
     // 表头不写 isosid / idlsid。
-    // 发票表头 idisp=0（先开票）：实测 U8 把 iDisp=0 当先开票，并按发票生成发货单（DispatchList.SBVID 指回发票）。
-    // 未覆盖：发货单在发票保存时还是复核时生成；保存后读不到就不返回 dispatch_id，不报错。
+    // 发票表头 idisp=0（先开票）：实测 U8 在发票复核时生成已审核的发货单 / 退货单（DispatchList.SBVID 指回发票），弃复时删掉。
+    // 保存后一般还没有发货单，读不到就不返回 dispatch_id，不报错。
     internal static class SrcLessSa
     {
-        const string DlByCodeSql = "select convert(varchar(20), DLID) from DispatchList where cDLCode=?";
-        const string InvByCodeSql = "select convert(varchar(20), SBVID) from SaleBillVouch where cSBVCode=?";
         const string MadeDlSql = "select top 2 convert(varchar(20), DLID) as DLID from DispatchList where SBVID=?";
 
         public static ApiResult Create(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, object[] lines)
         {
             bool invoice = kind.Name == "sale_invoice";
-            bool red = SaleReturn.Is(kind);
+            bool red = SaleReturn.Is(kind) || (invoice && StockCo.RedHead(head));
             string type = invoice ? SrcLessReq.InvoiceType(head) : "05";
             string card;
-            int vt = VtOf(kind, type, out card);
+            int vt = VtOf(kind, type, red, out card);
             object sys = null;
             object co = null;
             object[] doms = new object[2];
@@ -51,7 +49,7 @@ namespace U8Co
                 {
                     SoDom.SetAttr(doms[0], "csource", fixedHead["csource"]);
                 }
-                id = invoice ? SoSave.SaveInvoice(ctx, co, doms, out code)
+                id = invoice ? SoSave.SaveFreeInvoice(ctx, co, doms, red ? RedInvoiceCheck(ctx.Item, type, lines) : null, out code)
                     : SoSave.SaveFreeDispatch(ctx, co, doms, kind.Name, red ? ReturnCheck(ctx.Item, lines) : null, out code);
             }
             finally
@@ -61,8 +59,8 @@ namespace U8Co
             return Saved(ctx, kind, id, code);
         }
 
-        // 发货单、退货单按类型的 VT 与卡片；发票按 cVouchType：26 专票 VT 0 卡片 07，27 普票 VT 2 卡片 13。
-        static int VtOf(VoucherKind kind, string type, out string card)
+        // 发货单、退货单按类型的 VT 与卡片；发票按 cVouchType：26 专票 VT 0 卡片 07，27 普票 VT 2 卡片 13，红字 VT 1 / 3。
+        static int VtOf(VoucherKind kind, string type, bool red, out string card)
         {
             if (kind.Name != "sale_invoice")
             {
@@ -70,7 +68,7 @@ namespace U8Co
                 return kind.SaVt;
             }
             card = type == "27" ? "13" : "07";
-            return type == "27" ? 2 : 0;
+            return red ? SaleGen.RedVt(type) : (type == "27" ? 2 : 0);
         }
 
         // 无来源销售单据表头补齐（卡片 01/03/07/13 在 sa_voucherfieldconfig 中无新增缺省，直接调用属主）：
@@ -124,7 +122,7 @@ namespace U8Co
             return login.Length > 0 ? login : DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
-        // 退货单：请求的数量、件数是正数，写进 DOM 时取负，BodyCheck 按负数量算出负金额。
+        // 退货单、红字发票：请求的数量、件数是正数，写进 DOM 时取负，BodyCheck 按负数量算出负金额。
         static void Negate(object body)
         {
             List<object> rows = DomRows.RowsOf(body);
@@ -137,15 +135,28 @@ namespace U8Co
 
         // 退货单提交前核对 U8 保存的结果（SaleGen.RequireNewLines）：红字、类型 05、行数与请求一致、每行负数量、
         // 退货合计等于请求数量之和、不挂发货行和订单行。不符 409 回滚。
-        static FreshCheck ReturnCheck(WorkItem item, object[] lines)
+        static FreshIdCheck ReturnCheck(WorkItem item, object[] lines)
+        {
+            decimal[] want = WantLines(lines);
+            return delegate(object conn, int id, string code) { SaleGen.RequireNewLines(conn, item, id, want, true); };
+        }
+
+        // 红字发票：红字、发票类型 type、行数与请求一致、每行负数量、合计等于请求数量之和（SaleGen.RequireRedLines）。不符 409 回滚。
+        static FreshIdCheck RedInvoiceCheck(WorkItem item, string type, object[] lines)
+        {
+            decimal[] want = WantLines(lines);
+            return delegate(object conn, int id, string code) { SaleGen.RequireRedLines(conn, item, id, type, want); };
+        }
+
+        // { 行数, 请求数量之和 }。
+        static decimal[] WantLines(object[] lines)
         {
             decimal sum = 0m;
             for (int i = 0; i < lines.Length; i++)
             {
                 sum = sum + SrcLessReq.Qty(lines[i] as Dictionary<string, object>);
             }
-            decimal[] want = new decimal[] { lines.Length, sum };
-            return delegate(object conn, string code) { SaleGen.RequireNewLines(conn, item, code, want, true); };
+            return new decimal[] { lines.Length, sum };
         }
 
         static void NegateCell(object body, object row, string col)
@@ -175,7 +186,7 @@ namespace U8Co
 
         const string CusDeptSql = "select cCusDepart from Customer where cCusCode=?";
 
-        // 业务类型只收普通销售（选项 bMustSO_ptxs 管的就是它）；发货单、发票蓝字，退货单 breturnflag=1；
+        // 业务类型只收普通销售（选项 bMustSO_ptxs 管的就是它）；发货单蓝字，退货单和 red=true 的发票 breturnflag=1；
         // 发票 idisp=0 表示先开票，sbvid 由 SaveInvoice 写空串。
         // 发票 csource 必须是「销售」：模板不带、列无缺省，留空时 U8 读单（USSAServer clsvouchload 加 cSource=N'销售'）、
         // 复核取数视图 SaleBillVouchZT 都过滤掉它，报「单据不存在或者已经被删除或者没有权限！」。Create 在 Stamp 后再写一次。
@@ -204,35 +215,23 @@ namespace U8Co
             return map;
         }
 
-        // 已提交：先认 Save 的新主键，读不到按单号在新连接上找；都失败或回读出错是 504。
+        // 已提交。主键在提交前已认定（SavedVoucher）；回读出错是 504。
         static ApiResult Saved(WorkContext ctx, VoucherKind kind, int id, string code)
         {
             try
             {
-                if (id <= 0)
+                ApiResult result = EditMsg.Saved(ctx, kind, id, null, 0);
+                if (kind.Name == "sale_invoice" && result != null && result.Body != null)
                 {
-                    id = FreshInt(ctx, kind.Name == "sale_invoice" ? InvByCodeSql : DlByCodeSql, code);
+                    AddDispatch(ctx, result.Body, id);
                 }
-                if (id > 0)
-                {
-                    ApiResult result = EditMsg.Saved(ctx, kind, id, null, 0);
-                    if (kind.Name == "sale_invoice" && result != null && result.Body != null)
-                    {
-                        AddDispatch(ctx, result.Body, id);
-                    }
-                    return result;
-                }
+                return result;
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "SrcLessSa " + ex.Message);
+                throw EditMsg.Lost(ctx, ex, "已保存但未能确定单据标识，单号 " + (code ?? "") + "，标识 "
+                + id.ToString(CultureInfo.InvariantCulture));
             }
-            string text = "已保存但未能确定单据标识，单号 " + (code ?? "");
-            if (id > 0)
-            {
-                text = text + "，标识 " + id.ToString(CultureInfo.InvariantCulture);
-            }
-            throw new BridgeException(504, "outcome_unknown", text);
         }
 
         // 先开票：U8 生成的发货单（SBVID 指回本发票）。恰好一张才返回 dispatch_id。
@@ -249,25 +248,6 @@ namespace U8Co
                 {
                     body["dispatch_id"] = CoRows.AsId(CoRows.Col(rows[0], "DLID"));
                 }
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
-        static int FreshInt(WorkContext ctx, string sql, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return CoRows.AsId(Rows.Scalar(conn, sql, new object[] { no }));
             }
             finally
             {

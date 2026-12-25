@@ -161,6 +161,7 @@ class SourceFilterTests(unittest.TestCase):
         self.assertEqual(parse_filters(["source_type=arrival", "source_id=7"]), {"source_type": "arrival", "source_id": 7})
         with self.assertRaises(SystemExit):
             parse_filters(["source_id=a"])
+        self.assertEqual(parse_filters(["bom_type=2"]), {"bom_type": 2})
 
 
 class BatchTests(unittest.TestCase):

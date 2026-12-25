@@ -12,7 +12,7 @@ namespace U8Co
         // 列名、类型：n 数值（含标志、整数），按数值比；d 日期，按 style 121 转成文本比；空串为文本，按原文比。
         static readonly string[][] Cols = new string[][]
         {
-            new string[] { "OpComponentId", "n" }, new string[] { "VirOpComponentIds", "" },
+            new string[] { "ComponentId", "n" }, new string[] { "OpComponentId", "n" }, new string[] { "VirOpComponentIds", "" },
             new string[] { "OpSeq", "" }, new string[] { "WIPType", "n" },
             new string[] { "FVFlag", "n" }, new string[] { "CompScrap", "n" }, new string[] { "ParentScrap", "n" },
             new string[] { "BaseQtyN", "n" }, new string[] { "BaseQtyD", "n" }, new string[] { "AuxBaseQtyN", "n" },

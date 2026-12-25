@@ -64,10 +64,11 @@ namespace U8Co
 
         static bool Fits(List<RetLine> lines, bool invoiced)
         {
+            Dictionary<int, decimal> totals = TotalsBySource(lines);
             for (int i = 0; i < lines.Count; i++)
             {
                 decimal room = invoiced ? lines[i].RoomI : lines[i].RoomU;
-                if (lines[i].Qty > room)
+                if (StockUnits.QtyOver(totals[lines[i].LineId], room))
                 {
                     return false;
                 }

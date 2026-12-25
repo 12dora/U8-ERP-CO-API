@@ -21,9 +21,8 @@ namespace U8Co
         const string DispLinesSql = "select iDLsID as id, isnull(iSOsID,0) as so, isnull(iCorID,0) as orig, cInvCode as inv, "
             + "isnull(irtnappid,0) as app, isnull(iRowNo,0) as rowno, convert(varchar(40), isnull(iSettleQuantity,0)) as settled, "
             + "convert(varchar(40), isnull(iQuantity,0)) as q, convert(varchar(40), isnull(iSum,0)) as s from DispatchLists where DLID=?";
-        const string AppLineMsg = "参照退货申请单生成的退货行暂不支持修改数量或删除，请删除退货单后重新生成";
         const string InvLinesSql = "select AutoID as id, isnull(iDLsID,0) as dl, isnull(iSOsID,0) as so, cInvCode as inv, "
-            + "isnull(isaleoutid,0) as outid, convert(varchar(40), isnull(iQuantity,0)) as q, "
+            + "isnull(isaleoutid,0) as outid, isnull(iSBVID,0) as blue, convert(varchar(40), isnull(iQuantity,0)) as q, "
             + "convert(varchar(40), isnull(iSum,0)) as s from SaleBillVouchs where SBVID=?";
 
         internal static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
@@ -153,7 +152,8 @@ namespace U8Co
             plan.OverOrderControlled = !plan.Invoice && !plan.Red && OverOrderControlled(conn);
             if (plan.Invoice)
             {
-                RefuseAdvance(conn, plan);
+                TakeSources(conn, plan);
+                CheckBlueDate(conn, plan);
             }
             CodeKeep.Gate(conn, plan.Keep);
             ReadOps(plan, lines);
@@ -244,6 +244,8 @@ namespace U8Co
                 Dictionary<string, object> snap = SaleEdit.GateEditInvoice(conn, plan.Kind, plan.Id);
                 plan.RedInvoice = CoRows.FlagOf(snap, "red");
                 plan.Vt = SaleEdit.InvoiceEditVtOf(snap);
+                plan.Flush = plan.RedInvoice && CoRows.AsId(snap["red_kind"]) == SaleGen.RedFromBlue;
+                plan.BlueId = plan.Flush ? SaleGen.BlueIdOf(conn, plan.Id) : 0;
                 return snap;
             }
             plan.Vt = SaSession.SaVt(plan.Kind);
@@ -269,6 +271,7 @@ namespace U8Co
                 row.App = inv ? 0 : CoRows.AsId(CoRows.Col(found[i], "app"));
                 row.RowNo = inv ? (i + 1) : CoRows.AsId(CoRows.Col(found[i], "rowno"));
                 row.Settled = inv ? 0m : PuInv.Num(CoRows.Col(found[i], "settled"));
+                row.BlueLine = inv ? CoRows.AsId(CoRows.Col(found[i], "blue")) : 0;
                 row.OutId = inv ? CoRows.AsId(CoRows.Col(found[i], "outid")) : 0;
                 row.Old = PuInv.Num(CoRows.Col(found[i], "q"));
                 row.New = row.Old;
@@ -302,7 +305,6 @@ namespace U8Co
                     SaleEditRow row = PickRow(map, byId, seen);
                     if (op == "delete")
                     {
-                        RefuseAppLine(row);
                         row.Deleted = true;
                         row.New = 0m;
                         deletes = deletes + 1;
@@ -358,32 +360,15 @@ namespace U8Co
                 fields.Remove("iquantity");
                 row.Qty = true;
                 row.New = NewQty(plan, row, qty);
-                if (row.New != row.Old)
-                {
-                    RefuseAppLine(row);
-                }
             }
             row.Touched = true;
             row.Fields = Texts(fields);
         }
 
-        // 挂着退货申请单行（irtnappid）的退货行：U8 修改时申请行 fretqty 怎么回写未实测，改数量、删行都 409（未经实测）。
-        static void RefuseAppLine(SaleEditRow row)
-        {
-            if (row.App > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", AppLineMsg);
-            }
-        }
-
         // 退货单与红字销售发票行是负数：请求写正数，写回负数。可增加数量（上限为来源剩余，CheckRoom / RecheckRoom 把关）。
         internal static decimal NewQty(SaleEditPlan plan, SaleEditRow row, object value)
         {
-            decimal qty;
-            if (!StockUnits.Dec(Cell(value), out qty) || qty <= 0m)
-            {
-                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
-            }
+            decimal qty = AskQty(value);
             return plan.RowNeg(row) ? -qty : qty;
         }
 
@@ -476,6 +461,11 @@ namespace U8Co
         internal CodeKeepAsk Keep;
         internal bool NoOp;
         internal bool RedInvoice;
+        // 红冲蓝字生成的红字发票，BlueId 是蓝字发票。
+        internal bool Flush;
+        internal int BlueId;
+        // 先开票、红冲的发票：没有外部发货单来源（TakeSources）。
+        internal bool NoDispatch;
         internal bool OverOrderControlled;
         internal List<OutLink> AddOuts = new List<OutLink>();
         internal List<int> AddSrcLines = new List<int>();
@@ -522,6 +512,8 @@ namespace U8Co
         // 发货单行已开票数量 iSettleQuantity；发票行已关联出库行 AutoID（isaleoutid）。
         internal decimal Settled;
         internal int OutId;
+        // 红冲生成的红字发票行所指的蓝字行 iSBVID。
+        internal int BlueLine;
         internal OutLink OutLink;
         internal string Inv;
         internal decimal Old;

@@ -14,24 +14,27 @@ from tests.test_co_core_routes import _auth, _sealed, _Up, _wired
 from tests.test_co_update_close_gen import _enum, _spec
 
 _ARC = "/v1/co/archives/"
-_ITEM_KINDS = ("position", "unit", "user_define", "customer_inventory")
+_ITEM_KINDS = ("position", "unit", "user_define", "customer_inventory", "vendor_inventory")
 _UPD = {
     "position": {"barcode": "B1"},
     "unit": {"barcode": "B1"},
     "user_define": {"alias": "KD", "barcode": "B1"},
     "customer_inventory": {"ccusinvname": "客户叫法", "boutinvdt": True, "fdtrate": 0.5},
+    "vendor_inventory": {"cveninvname": "供方叫法", "fquota": 20},
 }
 _CODES = {
     "position": "ZZ01",
     "unit": "ZZ260928",
     "user_define": "1002:" + "快" * 400,
     "customer_inventory": "C" * 20 + ":" + "9" * 60,
+    "vendor_inventory": "S" * 20 + ":" + "9" * 60 + ":3",
 }
 _NEW = {
     "position": {"name": "测试货位", "warehouse_code": "01"},
     "unit": {"name": "测试单位", "group_code": "02", "changerate": 25},
     "user_define": {"alias": "KD"},
     "customer_inventory": {"ccusinvname": "客户叫法", "ccusinvcode": "X-1"},
+    "vendor_inventory": {"cveninvcode": "X-1"},
 }
 
 _FORWARD = (
@@ -69,6 +72,9 @@ _REJECTS = (
     (_ARC + "delete", _auth(archive="customer_inventory", code="C001:" + "9" * 61)),
     (_ARC + "create", _auth(archive="user_define", code="1" * 11 + ":x", fields={"alias": "x"})),
     (_ARC + "delete", _auth(archive="customer_inventory", code="C001: 01")),
+    (_ARC + "delete", _auth(archive="vendor_inventory", code="S001:01")),
+    (_ARC + "delete", _auth(archive="vendor_inventory", code="S001:01:4")),
+    (_ARC + "update", _auth(archive="vendor_inventory", code="S001:01:1", fields={"isuppproperty": 2})),
     # 自定义项档案、客户存货对照的修改只收可改的标签：编码两段和未知标签不转给桥。
     (_ARC + "update", _auth(archive="user_define", code="1002:快递", fields={"value": "x"})),
     (_ARC + "update", _auth(archive="user_define", code="1002:快递", fields={"id": "1003"})),

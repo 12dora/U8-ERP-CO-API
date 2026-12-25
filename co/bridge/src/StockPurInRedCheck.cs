@@ -6,13 +6,12 @@ namespace U8Co
 {
     // 红字采购入库（退库，库存是出的方向）的预检，调用 U8 之前、只查不写，与销售出库的批号 / 货位预检
     // 共用同一套可用量 SQL（StockGenSaleBatchCheck）：
-    // 批次存货必须填批号，保质期管理的存货暂不支持红字（409）；每行在表头仓库里的可用量（按批号、自由项；批号为空即非批次）
+    // 批次存货必须填批号（保质期日期按结存带，StockLotDates）；每行在表头仓库里的可用量（按批号、自由项；批号为空即非批次）
     // 不够 409 stock_shortage；填了货位的行，货位上该存货（批号、自由项）的结存不够 409 stock_shortage。多行按同一键合计。
     // 货位仓库必须填货位、货位存在且末级，由 StockPurInPos.CheckCreate 先查。
     internal static partial class StockGen
     {
-        const string RedInvSql = "select convert(varchar(5), isnull(bInvBatch,0)) as batch,"
-            + " convert(varchar(5), isnull(bInvQuality,0)) as quality from Inventory where cInvCode=?";
+        const string RedInvSql = "select convert(varchar(5), isnull(bInvBatch,0)) as batch from Inventory where cInvCode=?";
 
         // 一行多货位的行表体 cPosition 为空，货位结存由 U8 指定货位时检查（不够整单回滚）。
         // 红字采购入库修改：按修改后的整张表体（所有非 D 行，含原有、改量、换料及新增行）对照生效仓库跑完整 CheckRedIn。
@@ -124,10 +123,6 @@ namespace U8Co
             if (row == null)
             {
                 return;
-            }
-            if (CoRows.FlagOf(row, "quality"))
-            {
-                throw new BridgeException(409, "state_mismatch", "存货 " + inv + " 启用保质期管理，桥暂不支持红字采购入库");
             }
             if (CoRows.FlagOf(row, "batch") && CoRows.Col(line, "cbatch").Length == 0)
             {

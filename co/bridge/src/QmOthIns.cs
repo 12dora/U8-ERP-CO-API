@@ -19,7 +19,7 @@ namespace U8Co
     // 其他报检单新增（vouchers/create，无来源）：UFQMCo.clsOtherInspectVoucherCO 的 VO 接口（同不良品处理单生单）。
     // 空白表头表体各一行交给 VO → AddNewVoucher → 改 domHead / domBody 交回 → 核对模板必输 → 取号 → AddVoucher。
     // AddVoucher 在 U8 自己的连接上提交（同族组件实测），请求连接的事务回滚不了：不包 CoTrans，预演（校验模式）在取号之前停，
-    // 保存后在新连接上按单号（U8 换了号时按调用前 max(ID) 之后、本操作员建的唯一一张）找新单并核对表体。
+    // 保存后在新连接上在调用前 max(ID) 之后、本操作员建的单据里先按单号、再取唯一一张（U8 换了号时）找新单并核对表体。
     // 不写任何来源列（CSOURCE*）。QM.bOtherInspectAutoVerify 开着时保存后由桥补审核（AutoVerify），状态从回读取。
     internal static class QmOthIns
     {

@@ -140,10 +140,9 @@ namespace U8Co
         static void GateBill(ManBs bs, ManLine line, string date)
         {
             Dictionary<string, object> row = bs.Row;
-            string type = CoRows.Col(row, "cPBVBillType");
-            if (type != "01" && type != "02")
+            if (!PuBillType.Settles(CoRows.Col(row, "cPBVBillType")))
             {
-                throw State(Where(line) + "只支持采购专用发票和普通发票");
+                throw State(Where(line) + "只支持采购专用发票和普通发票，运费发票的费用结算请在 U8 客户端处理");
             }
             if (CoRows.Col(row, "cVerifier").Length == 0)
             {

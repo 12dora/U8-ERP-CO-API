@@ -165,7 +165,7 @@ namespace U8Co
             return value.ToString(CultureInfo.InvariantCulture);
         }
 
-        static bool AllDigits(string text)
+        internal static bool AllDigits(string text)
         {
             for (int i = 0; i < text.Length; i++)
             {

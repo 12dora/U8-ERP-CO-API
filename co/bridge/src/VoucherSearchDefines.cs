@@ -40,8 +40,12 @@ namespace U8Co
             "transfer", "transfer_request", "shape_change", "stock_check", "assembly", "disassembly",
             // 货位调整单：AdjustPVouch 有 cDefine1–16。
             "position_adjust",
+            // 供应商存货调价单：PU_PriceJustMain 有 cdefine1–16。
+            PuPriceReq.KindName,
             // 领料申请单：MaterialAppVouch 有 cDefine1–16（sys.columns 核对）。
             MaterialApp.KindName,
+            // 不合格品记录单、处理单：ScrapVouch 有 cDefine1–16。
+            StockScrap.RecordName, StockScrap.DisposalName,
             "qm_incoming_inspect", "qm_product_inspect", "qm_incoming_check", "qm_product_check",
             "qm_incoming_reject", "qm_product_reject", "qm_other_inspect", "qm_other_check",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill",
@@ -60,13 +64,8 @@ namespace U8Co
             return kind != null && Kinds.Contains(kind[ListKind.Name]);
         }
 
-        // 缺省或 null 返回 null。ctx 有权限快照时，被拒绝的 cDefineN 不能当筛选条件（403，不静默丢掉）。
+        // 缺省或 null 返回 null。字段权限拒绝的 defineN 由 PermFilter 在处理函数之前 403。
         public static List<DefineMatch> Parse(Dictionary<string, object> body, ListKind kind)
-        {
-            return Parse(body, kind, null);
-        }
-
-        public static List<DefineMatch> Parse(Dictionary<string, object> body, ListKind kind, WorkContext ctx)
         {
             object raw = Requests.Field(body, Field);
             if (raw == null)
@@ -93,27 +92,7 @@ namespace U8Co
                 ParseSpec(match, pair.Value);
                 list.Add(match);
             }
-            RefuseDenied(list, kind, ctx);
             return list;
-        }
-
-        // 操作员无权看该类型的 cDefineN 时，按它筛选是旁路，403。登录前解析没有 ctx，读线程再拦一次。
-        static void RefuseDenied(List<DefineMatch> list, ListKind kind, WorkContext ctx)
-        {
-            if (list == null || kind == null || ctx == null)
-            {
-                return;
-            }
-            string type = kind[ListKind.Name];
-            for (int i = 0; i < list.Count; i++)
-            {
-                DefineMatch match = list[i];
-                string col = "cDefine" + match.Number.ToString(CultureInfo.InvariantCulture);
-                if (PermColumnMap.FieldDenied(ctx.Perm, type, col))
-                {
-                    throw new BridgeException(403, "no_permission", "无权按表头自定义项 " + KeyOf(match.Number) + " 搜索");
-                }
-            }
         }
 
         // define1 … define16 中的文本列。只收规范写法（键恰好等于 "define" + 编号）：不收前导零（define01）、
@@ -237,10 +216,9 @@ namespace U8Co
                 + ", NCHAR(12288), N' '), NCHAR(160), N' ')))";
         }
 
-        // SELECT 里另加各条件列（去空格，空串为 NULL），别名 def_defineN。无权列在拼 SQL 前 403，仍 SELECT 再遮。
-        public static void AppendSelect(StringBuilder sb, List<DefineMatch> list, ListKind kind, WorkContext ctx)
+        // SELECT 里另加各条件列（去空格，空串为 NULL），别名 def_defineN。
+        public static void AppendSelect(StringBuilder sb, List<DefineMatch> list)
         {
-            RefuseDenied(list, kind, ctx);
             if (list == null)
             {
                 return;
@@ -252,11 +230,9 @@ namespace U8Co
             }
         }
 
-        // WHERE 条件，与其他条件 AND。无权的 defineN 条件 403，不静默忽略。
-        public static void AppendWhere(StringBuilder sb, List<DefineMatch> list, List<object> ps, ListKind kind,
-            WorkContext ctx)
+        // WHERE 条件，与其他条件 AND。
+        public static void AppendWhere(StringBuilder sb, List<DefineMatch> list, List<object> ps)
         {
-            RefuseDenied(list, kind, ctx);
             if (list == null)
             {
                 return;
@@ -270,7 +246,7 @@ namespace U8Co
         }
 
         // 每条另加 defines：{"define1": 值或 null}，只含请求里的键。items 与 rows 按下标一一对应（ListRoutes.Page）。
-        // 无权的 defineN 仍挂上，读路由结束时 PermMask 按 cDefineN 置空（select then mask）。
+        // 读路由结束时 PermMask 按 cDefineN 置空（select then mask）。
         public static void Attach(Dictionary<string, object> result, List<Dictionary<string, object>> rows,
             List<DefineMatch> list, WorkContext ctx)
         {

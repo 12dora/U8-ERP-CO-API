@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 删除先开票销售发票（有发货单 DispatchList.SBVID 指回本发票）：同蓝字发票删除（每行 editprop=D，Delete(头, 体) 引用 {0,1}），
+    // 删除先开票销售发票（蓝字：有发货单 DispatchList.SBVID 指回本发票；红字：SaleGen.RedAdvance）：同蓝字发票删除（每行 editprop=D，Delete(头, 体) 引用 {0,1}），
     // 但在同一事务里核对 U8 把它按发票生成的发货单也删掉了；还在就回滚，409。未覆盖：U8 删除发票时是否连带删除发货单。
     internal static class SrcLessSaDel
     {
@@ -60,6 +60,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
+                SaleExtraDrop drop = SaleExtraDrop.CaptureIfPresent(conn, "sale_invoice", id);
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
                 CoRows.Swap(doms, 0, args[0]);
@@ -72,6 +73,7 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 StockCall.AfterCheck(ctx, delegate(object c) { RequireGone(c, id); }, "先开票发票 " + id);
+                SaleGen.DropRedExtra(conn, ctx.Item, drop);
                 CoTrans.CommitSeen(conn);
                 open = false;
             }
@@ -82,7 +84,8 @@ namespace U8Co
             }
         }
 
-        static void RequireGone(object conn, int id)
+        // 红冲蓝字发票的删除也用它（SaleGenRedDel）。
+        internal static void RequireGone(object conn, int id)
         {
             if (Rows.Scalar(conn, MadeDlSql, new object[] { id }) != null)
             {

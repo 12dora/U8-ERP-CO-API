@@ -4,12 +4,9 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 采购退货单的读取/审核入口辅助与删除。删除只删未审核、没有下游（报检、入库）的退货单；
-    // Delete 在 CoTrans 里执行，提交前按 Checks 核对来源行的回写已减回。
+    // Delete 在 CoTrans 里执行，提交前按 PuMoves 核对来源行的回写已减回。
     internal static partial class PuRet
     {
-        const string LinesSql = "select convert(varchar(20), isnull(s.iCorId,0)) as CorId, convert(varchar(20), isnull(s.iPOsID,0)) as PoLine,"
-            + " convert(varchar(40), isnull(s.iQuantity,0)) as Qty from PU_ArrivalVouchs s where s.ID=?";
-
         // 审核、修改、删除前核对类型（读取的核对在 VoucherScope）：purchase_return 只认 iBillType=1、arrival_reject 只认 iBillType=2
         // 的到货单（HeadRow 的 bill_type）。
         internal static void RequireRed(VoucherKind kind, Dictionary<string, object> row)
@@ -29,7 +26,7 @@ namespace U8Co
             Gate(ctx, kind, id);
             // 预演：登记来源到货单 / 采购订单（退货累计回退）。
             DocMark.Upstream(ctx.Conn, kind, id);
-            List<RetSnap> snaps = Plan(DeleteKeys(ctx.Conn, kind, id));
+            PuMoves moves = PuMoves.Of(kind, PuMoves.Saved(ctx.Conn, id), null);
             object info = null;
             object co = null;
             object[] doms = new object[2];
@@ -41,7 +38,7 @@ namespace U8Co
                 doms[1] = Rows.NewDom();
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
-                DeleteTran(ctx, kind, co, doms, snaps);
+                DeleteTran(ctx, kind, co, doms, moves.Check(ctx.Item, "删除" + kind.Title, null));
                 return Gone(ctx, kind, id);
             }
             finally
@@ -70,47 +67,8 @@ namespace U8Co
             PurchaseCo.RefuseArrival(ctx.Conn, id, true);
         }
 
-        // 每行：iCorId 有值按到货单来源核对（到货拒收单按拒收核对，只认 iCorId），否则有 iPOsID 按订单来源核对；数量取绝对值。
-        static List<RetKey> DeleteKeys(object conn, VoucherKind kind, int id)
-        {
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, LinesSql, new object[] { id });
-            List<RetKey> keys = new List<RetKey>();
-            for (int i = 0; rows != null && i < rows.Count; i++)
-            {
-                RetKey key = new RetKey();
-                int cor = CoRows.AsId(CoRows.Col(rows[i], "CorId"));
-                key.Po = CoRows.AsId(CoRows.Col(rows[i], "PoLine"));
-                key.Source = SourceOf(kind, cor);
-                key.Src = SrcOf(kind, cor, key.Po);
-                key.Qty = Math.Abs(PuInv.Num(CoRows.Col(rows[i], "Qty")));
-                keys.Add(key);
-            }
-            return keys;
-        }
-
-        // 核对键的来源类型：到货拒收单 reject，退货单按 iCorId 有无分到货单 / 订单。
-        static string SourceOf(VoucherKind kind, int cor)
-        {
-            if (Reject(kind))
-            {
-                return RejectKind;
-            }
-            return cor > 0 ? "arrival" : "purchase_order";
-        }
-
-        // 核对键的来源行：到货拒收单只认 iCorId（到货单行 Autoid），没有就不核对，不拿 iPOsID 顶替；
-        // 退货单 iCorId 没有时按订单行 iPOsID。
-        static int SrcOf(VoucherKind kind, int cor, int po)
-        {
-            if (Reject(kind))
-            {
-                return cor;
-            }
-            return cor > 0 ? cor : po;
-        }
-
         // Delete(h, b) 引用 {0,1}：返回空为成功。
-        static void DeleteTran(WorkContext ctx, VoucherKind kind, object co, object[] doms, List<RetSnap> snaps)
+        static void DeleteTran(WorkContext ctx, VoucherKind kind, object co, object[] doms, PuEditCheck check)
         {
             bool open = false;
             try
@@ -118,8 +76,7 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                LockSnaps(ctx.Conn, snaps);
-                ReadBefore(ctx.Conn, snaps);
+                check.Before(ctx.Conn);
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
                 CoRows.Swap(doms, 0, args[0]);
@@ -131,7 +88,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireWritten(conn, ctx.Item, snaps, -1); }, "删除" + kind.Title);
+                StockCall.AfterCheck(ctx, delegate(object conn) { check.After(conn); }, "删除" + kind.Title);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
             }

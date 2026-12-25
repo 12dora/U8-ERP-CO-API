@@ -56,6 +56,11 @@ namespace U8Co
             + " isnull(s.CDIMBATCH,'') as DimBatch from QMREJECTVOUCHERS s where s.AUTOID=? and s.ID=?";
         const string FlagSql = "select convert(varchar(5), isnull(BFLAG,0)) from QMREJECTVOUCHERS where AUTOID=?";
 
+        // 处理后数量的取法同 Line。
+        const string NowSql = "select convert(varchar(40), isnull(FDIMQUANTITY, isnull(FQUANTITY,0))) as BaseQty,"
+            + " convert(varchar(5), isnull(BFLAG,0)) as Done from QMREJECTVOUCHERS where AUTOID=?";
+        const string DoneText = "不良品处理单已入库完毕";
+
         // 表头：已审核（审批流单据须审批完成）。来源单据（生产订单 / 到货单）由各去向自己核对。
         internal static Dictionary<string, object> Head(object conn, RejKind kind, int rejectId)
         {
@@ -93,7 +98,7 @@ namespace U8Co
             }
             if (CoRows.Col(body, "Done") == "1")
             {
-                throw new BridgeException(409, "state_mismatch", "不良品处理单已入库完毕");
+                throw new BridgeException(409, "state_mismatch", DoneText);
             }
             Dictionary<string, object> src = new Dictionary<string, object>(rej);
             foreach (KeyValuePair<string, object> kv in body)
@@ -110,7 +115,11 @@ namespace U8Co
         // 数量：不超过剩余的处理后数量，且必须一次入库全部（实测 U8 不接受部分入库：「存货…入库数量合计必须等于降级后数量」）。
         internal static void CheckQty(object conn, RejKind kind, Dictionary<string, object> src, int lineId, decimal qty)
         {
-            decimal left = MfgGen.Num(CoRows.Col(src, "BaseQty")) - Used(conn, kind, lineId);
+            RequireAll(qty, MfgGen.Num(CoRows.Col(src, "BaseQty")) - Used(conn, kind, lineId));
+        }
+
+        internal static void RequireAll(decimal qty, decimal left)
+        {
             if (StockUnits.QtyOver(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
@@ -120,6 +129,28 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch",
                     "参照不良品处理单须一次入库全部处理后数量，本行应为 " + MfgGen.Dec(left));
             }
+        }
+
+        // 事务里重查一行：读来源之后没有入库完毕，处理后数量没有变。row 是 NowSql 的结果。
+        internal static void RequireOpen(Dictionary<string, object> row, decimal baseQty)
+        {
+            if (row == null)
+            {
+                throw new BridgeException(409, "state_mismatch", "来源明细不存在，请重新读取");
+            }
+            if (CoRows.Col(row, "Done") == "1")
+            {
+                throw new BridgeException(409, "state_mismatch", DoneText);
+            }
+            if (!StockUnits.QtySame(MfgGen.Num(CoRows.Col(row, "BaseQty")), baseQty))
+            {
+                throw new BridgeException(409, "state_mismatch", "不良品处理单的处理后数量已变，请重新读取");
+            }
+        }
+
+        internal static Dictionary<string, object> Now(object conn, int lineId)
+        {
+            return Rows.One(conn, NowSql, new object[] { lineId });
         }
 
         internal static decimal Used(object conn, RejKind kind, int lineId)
@@ -150,9 +181,12 @@ namespace U8Co
             _base = baseQty;
         }
 
+        // 调用方已给处理单行加锁（PuSrcLock / MfgSrcLock）；读来源到加锁之间可能有别的入库，重查标记、处理后数量和剩余。
         public void Before(object conn)
         {
+            RejSrc.RequireOpen(RejSrc.Now(conn, _lineId), _base);
             _used = RejSrc.Used(conn, _kind, _lineId);
+            RejSrc.RequireAll(_qty, _base - _used);
         }
 
         // 返回保存后的已入库数量，给 CheckFlag。

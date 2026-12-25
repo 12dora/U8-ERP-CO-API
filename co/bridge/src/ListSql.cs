@@ -58,6 +58,39 @@ namespace U8Co
             return keys.ToArray();
         }
 
+        // { 物理列, 响应键 }：公共列和附加列的表达式读了哪些列（APPLY 给出的列追到子查询里）。字段权限按物理列登记，响应用通用键名。
+        // id、verified、closed、red、ufts 是主键、状态和行版本，不是单据字段，不在内。
+        internal static List<string[]> ColumnKeys(ListKind kind)
+        {
+            Dictionary<string, string> applied = PermColumnSql.Applied(kind[ListKind.Apply]);
+            List<string[]> pairs = new List<string[]>();
+            for (int i = 0; i < CommonCols.Length; i++)
+            {
+                AddColumns(pairs, applied, kind[CommonCols[i]], CommonKeys[i]);
+            }
+            foreach (string[] item in PermColumnSql.Items(kind[ListKind.Extra]))
+            {
+                AddColumns(pairs, applied, item[0], item[1]);
+            }
+            return pairs;
+        }
+
+        static void AddColumns(List<string[]> pairs, Dictionary<string, string> applied, string expr, string key)
+        {
+            foreach (string[] one in PermColumnSql.Refs(expr))
+            {
+                string inner;
+                if (applied.TryGetValue(one[0] + "." + one[1], out inner))
+                {
+                    AddColumns(pairs, new Dictionary<string, string>(), inner, key);
+                }
+                else
+                {
+                    pairs.Add(new string[] { one[1], key });
+                }
+            }
+        }
+
         // 校验 filter 对象；返回只含非 null 键的副本。该类型没有对应列的键 400。
         public static Dictionary<string, object> CheckFilters(ListKind kind, Dictionary<string, object> filter)
         {
@@ -89,6 +122,10 @@ namespace U8Co
             {
                 RequireColumn((at >= 0 && kind.Has(TextCols[at])) || ListLineFilters.Column(kind, key) != null, key);
                 return ListArgs.OptText(filter, key, label);
+            }
+            if (key == ListBomType.Key)
+            {
+                return ListBomType.Parse(kind, filter);
             }
             if (Array.IndexOf(DateKeys, key) >= 0)
             {
@@ -268,6 +305,7 @@ namespace U8Co
                     sb.Append(" AND ").Append(FlagWhere(FlagSql(kind, FlagKeys[i]), (bool)value));
                 }
             }
+            ListBomType.Append(sb, kind, filters);
             ListLineFilters.Append(sb, kind, filters, ps);
             ListSourceFilter.Append(sb, kind, filters, ps, ctx);
         }

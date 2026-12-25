@@ -65,6 +65,7 @@ KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("purchase_return",) + ARAP_KINDS 
 DELETABLE_KINDS += ("purchase_return",)
 GENERATABLE_KINDS += ("purchase_return",)
 VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("purchase_return",) + ARAP_KINDS
+# 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
 GENERATE_SOURCES["purchase_return"] = ("arrival", "purchase_order")
 SOURCE_TYPES += ("arrival",)
 # 采购订单参照请购单。
@@ -104,7 +105,7 @@ KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + INSPECT_KINDS + ARAP_KINDS  # 应�
 # 生产订单可新增（U8API MOrderAdd，U8 按标准 BOM 展开子件）和删除（MOrderDelete）；修改见下文。
 CREATABLE_KINDS += ("production_order",)
 DELETABLE_KINDS += ("production_order",)
-# 物料清单（bom，只含标准 BOM）可读、列表、新增版本、修改（按 sort_seq 定位行）、删除、审核（U8API BOM）。
+# 物料清单（bom，标准 BOM 和替代 BOM）可读、列表、新增、修改（按 sort_seq 定位行）、删除、审核（U8API BOM）。
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("bom",) + ARAP_KINDS  # 应收应付仍在最后
 CREATABLE_KINDS += ("bom",)
 DELETABLE_KINDS += ("bom",)
@@ -135,7 +136,7 @@ VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + STOCK_MISC_KINDS + ARA
 # 无来源新增——发货单、退货单（红字发货单，数量传正数）、先开票销售发票（U8 另生成发货单）、到货单、采购退货单（红字到货单，不受「普通业务必有订单」限制）、
 # 采购发票（表头 red=True 为红字，红字不受同一选项限制）、材料出库单（账套打开「必有订单」一类选项时桥 409）；
 # 产成品入库另可参照生产订单（id 是 MoId，source_line_id 是 MoDId）。
-SRCLESS_CREATE_KINDS = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out",
+SRCLESS_CREATE_KINDS = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out", "product_in",
                         "purchase_invoice")
 CREATABLE_KINDS += SRCLESS_CREATE_KINDS
 GENERATE_SOURCES["product_in"] = GENERATE_SOURCES["product_in"] + ("production_order",)
@@ -227,12 +228,13 @@ CREATABLE_KINDS += ("sale_out",)
 # 退货申请单（销售管理，卡片 SA31，SA_ReturnsApplyMain）读取、列表、查找、单据追溯；事件服务按表头 ufts 轮询（写入见下）。
 RETURN_APPLY_KINDS = ("sale_return_apply",)
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + RETURN_APPLY_KINDS + ARAP_KINDS  # 应收应付仍在最后
-# 退货申请单可新增（每行参照已审核的蓝字发货单行）、修改（只改已有行）、删除、审核 / 弃审（销售 CO，VT 34）；
-# 退货单另可参照已审核的退货申请单生单（source_line_id 是申请单行 AutoID）。不能关闭。
+# 退货申请单可新增（每行参照已审核的蓝字发货单行）、修改（改、加、删行）、删除、审核 / 弃审、关闭 / 打开（销售 CO，VT 34）；
+# 退货单另可参照已审核的退货申请单生单（source_line_id 是申请单行 AutoID）。
 CREATABLE_KINDS += RETURN_APPLY_KINDS
 DELETABLE_KINDS += RETURN_APPLY_KINDS
 UPDATABLE_KINDS += RETURN_APPLY_KINDS
 VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + RETURN_APPLY_KINDS)
+CLOSABLE_KINDS += RETURN_APPLY_KINDS
 GENERATE_SOURCES["sale_return"] += ("sale_return_apply",)
 SOURCE_TYPES += ("sale_return_apply",)
 # 退货单另可只挂订单行参照销售订单（id 是 SO_SOMain.ID，source_line_id 是 iSOsID）。
@@ -267,6 +269,14 @@ GENERATABLE_KINDS += MATERIAL_APP_KINDS
 GENERATE_SOURCES["material_app"] = ("production_order",)
 GENERATE_SOURCES["material_out"] = ("production_order", "material_app")
 SOURCE_TYPES += MATERIAL_APP_KINDS
+# 不合格品记录单、处理单（库存卡片 0314 / 0315，同表 ScrapVouch）：可读、列表、新增、修改、删除、审核、弃审；
+# 记录单审核生成其他出库单，处理单审核不生单。不能关闭、不能参照生单（U8 两种单据之间没有关联列）。
+SCRAP_KINDS = ("scrap_record", "scrap_disposal")
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + SCRAP_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += SCRAP_KINDS
+DELETABLE_KINDS += SCRAP_KINDS
+UPDATABLE_KINDS += SCRAP_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + SCRAP_KINDS)
 # 销售报价单（销售管理卡片 16，SA_QuoMain）：读取、列表、查找、新增、修改（行可增删改）、删除、审核 / 弃审、整单关闭与打开。
 # 销售订单可参照已审核的报价单生单（source_line_id 是报价单行 AutoID），不带 lines 按各行可订货数量整单生成。
 QUOTE_KINDS = ("sale_quote",)
@@ -279,6 +289,13 @@ GENERATABLE_KINDS += ("sale_order",)
 GENERATE_SOURCES["sale_order"] = ("sale_quote",)
 SOURCE_TYPES += ("sale_quote",)
 WHOLE_GENERATE += (("sale_order", "sale_quote"),)
+# 供应商存货调价单（采购管理卡片 pu03）：审核时写供应商存货价格表；新增、修改、审核可带 overwrite。
+PRICE_ADJUST_KINDS = ("vendor_price_adjust",)
+KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + PRICE_ADJUST_KINDS + ARAP_KINDS  # 应收应付仍在最后
+CREATABLE_KINDS += PRICE_ADJUST_KINDS
+DELETABLE_KINDS += PRICE_ADJUST_KINDS
+UPDATABLE_KINDS += PRICE_ADJUST_KINDS
+VERIFIABLE_KINDS = tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS + PRICE_ADJUST_KINDS)
 
 _ALL_KINDS = frozenset(KIND_NAMES)
 # 应收 / 应付票据（AP_Note）只是列表类型：vouchers/list 收，vouchers/load 和写路由都不收（单张读取走 notes/get）。
@@ -333,3 +350,14 @@ def check_line_ids(values: object) -> list[int]:
     for item in values:
         seen.append(_one_line_id(item, seen))
     return seen
+
+
+def overwrite_fields(kind: str, overwrite: object) -> dict[str, bool]:
+    """供应商存货调价单的 overwrite（价格已存在时确认覆盖）；None 不带，别的类型不收。"""
+    if overwrite is None:
+        return {}
+    if kind not in PRICE_ADJUST_KINDS:
+        raise ValueError("只有供应商存货调价单收 overwrite")
+    if type(overwrite) is not bool:
+        raise ValueError("overwrite 必须是布尔")
+    return {"overwrite": overwrite}

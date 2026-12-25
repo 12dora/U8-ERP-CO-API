@@ -74,6 +74,7 @@ def _sales_commands(sub: Any) -> None:
     price.add_argument("--customer", default="")
     price.add_argument("--vendor", default="")
     price.add_argument("--inv", default="")
+    price.add_argument("--currency", default="", help="币种名称")
     price.add_argument("--as-of", default="")
     price.add_argument("--all-dates", action="store_true", help="不按日期过滤")
     _page(price)
@@ -227,6 +228,7 @@ def _cmd_price(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> 
         all_dates=_true(parsed.all_dates),
         after=parsed.after,
         limit=parsed.limit,
+        currency=parsed.currency,
     )
     return client.report_price_list(call, query)
 

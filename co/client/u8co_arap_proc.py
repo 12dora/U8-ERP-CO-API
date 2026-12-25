@@ -42,7 +42,7 @@ _CANCEL_NO = re.compile(r"^[A-Z]{4,5}[0-9]{1,20}\Z")
 @dataclass(frozen=True)
 class ArapTransfer:
     """应收冲应付（flag=AR）/ 应付冲应收（flag=AP）。ar_lines、ap_lines 各 1 到 50 项 {type, id, line_id?, amount}：
-    应收一侧 26 / 27 / R0 / 48，应付一侧 01 / 02 / P0 / 49；id 是单据号，amount 是原币正数，两侧合计必须相等。
+    应收一侧 26 / 27 / R0 / 48，应付一侧 01 / 02 / 03 / P0 / 49；id 是单据号，amount 是原币正数，两侧合计必须相等。
     currency 缺省本位币；digest 缺省用 U8 的摘要。"""
 
     flag: str
@@ -57,7 +57,7 @@ class ArapTransfer:
 @dataclass(frozen=True)
 class ArapMerge:
     """并账：把 lines 里单据（行）在 source 名下的余额并到 target。lines 1 到 50 项 {type, id, line_id?, amount?}，
-    应收 26 / 27 / R0，应付 01 / 02 / P0；amount 省略即并入全部余额。请求里是 from、to。"""
+    应收 26 / 27 / R0，应付 01 / 02 / 03 / P0；amount 省略即并入全部余额。请求里是 from、to。"""
 
     flag: str
     source: str

@@ -1,7 +1,8 @@
 """物料清单（type=bom）明细行上的替代料（substitutes）和定位符（locators），以及物料清单校验共用的数值检查。
 
 与桥 BomSubReq 一致：替代料每项 inv_code 必填，sequence（1 到 10000，缺省 1）、factor（大于 0，缺省 1）、
-replace_flag（布尔，缺省 false）、eff_begin / eff_end（yyyy-MM-dd，缺省取子件行的起止日期）可省，同一行里存货不重复；
+replace_flag（布尔，缺省 false）、eff_begin / eff_end（yyyy-MM-dd，缺省取子件行的起止日期）、自由项 free1–free10 可省，
+同一行里物料（存货加自由项）不重复；
 定位符每项 loc 必填（最长 255），同一行里不重复；各最多 50 项，空数组表示清空。
 替代料每项的校验（check_subs）与生产订单子件的替代料共用（co_models_mo_subs，另收 defines）。
 """
@@ -13,6 +14,9 @@ from collections.abc import Callable
 from u8co_api.co_models_mo import _date, _get, _only, _text, check_qty
 
 ITEMS_MAX = 50
+# 自由项：U8 按「存货编码 + 十个自由项」认物料。
+FREE_KEYS = tuple(f"free{n}" for n in range(1, 11))
+_FREE_MAX = 20
 _SUB_KEYS = ("inv_code", "sequence", "factor", "replace_flag", "eff_begin", "eff_end")
 
 
@@ -35,9 +39,19 @@ def check_nested(row: dict) -> None:
             names.add(loc.strip())
 
 
+def check_free(row: dict) -> None:
+    for key in FREE_KEYS:
+        _text(row, key, _FREE_MAX, required=False)
+
+
+def _part_key(row: dict) -> tuple[str, ...]:
+    """物料的比较键：存货编码加自由项，不分大小写。"""
+    return tuple(str(_get(row, key) or "").strip().lower() for key in ("inv_code", *FREE_KEYS))
+
+
 def check_subs(value: object, defines: Callable[[object], None] | None = None) -> None:
-    """一组替代料（最多 50 项，存货不重复）；defines 给出时每项另收 defines 并用它细查。"""
-    seen: set[str] = set()
+    """一组替代料（最多 50 项，物料不重复）；defines 给出时每项另收 defines 并用它细查。"""
+    seen: set[tuple[str, ...]] = set()
     for item in _items(value, "substitutes"):
         _sub(item, seen, defines)
 
@@ -52,17 +66,19 @@ def _items(value: object, key: str) -> list[dict]:
     return value
 
 
-def _sub(item: dict, seen: set[str], defines: Callable[[object], None] | None) -> None:
-    _only(item, dict.fromkeys(_SUB_KEYS + (("defines",) if defines else ())))
+def _sub(item: dict, seen: set[tuple[str, ...]], defines: Callable[[object], None] | None) -> None:
+    _only(item, dict.fromkeys(_SUB_KEYS + FREE_KEYS + (("defines",) if defines else ())))
     if defines is not None and _get(item, "defines") is not None:
         defines(_get(item, "defines"))
     _text(item, "inv_code", 60, required=True)
     code = _get(item, "inv_code")
     if not isinstance(code, str) or not code.strip():
         raise ValueError("缺少字段 inv_code")
-    if code.strip().lower() in seen:
+    check_free(item)
+    part = _part_key(item)
+    if part in seen:
         raise ValueError("替代料存货重复：" + code.strip())
-    seen.add(code.strip().lower())
+    seen.add(part)
     if _get(item, "sequence") is not None:
         check_int(_get(item, "sequence"), "sequence", 10000)
     if _get(item, "factor") is not None:

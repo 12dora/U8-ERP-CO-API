@@ -33,10 +33,12 @@ from u8co_api.co_models_banned import BANNED as _BANNED
 from u8co_api.co_models_dry import PARITY_WARNINGS_HELP, DryRunFlag, ParityWarning
 from u8co_api import co_models_edit_help as text
 from u8co_api.co_models_positions import without_positions
+from u8co_api.co_models_serials import check_gen_serials, check_update_serials
 from u8co_api.co_models_mo_update import check_mo_update
 from u8co_api.co_models_wf import MASKED_FIELDS_HELP, CoLoadState, CoMergeSource
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
+from u8co_api.co_vendor_price import OverwriteFlag, check_overwrite, check_vendor_price_update
 from u8co_api.co_edit_pins import check_update_pins
 from u8co_api.co_sale_out_joint import SALE_OUT_JOINT_HELP, SaleOutJointDispatch, check_sale_out_joint
 from u8co_api.co_stmisc import check_stmisc_lines
@@ -44,9 +46,9 @@ from u8co_api.co_stmisc import check_stmisc_lines
 _OUT = ConfigDict(extra="ignore")
 _ID_MAX = 2147483647
 # 生单来的单据中，仅 _NO_ADD 名单不能新增行；只改未审核的单据，见 docs/guide/vouchers.md#update。
-# 销售出库单、材料出库单不在这里拒绝新增行——来源库存的可增删行，有来源的由桥按来源决定。
+# 销售出库单、材料出库单、产成品入库单不在这里拒绝新增行——来源库存的可增删行，有来源的由桥按来源决定。
 # 发货单、退货单、销售发票（co_edit_dispatch_add.check_dispatch_adds）及到货单、采购退货单、采购发票、采购入库单可新增参照同一来源的行，不在这里。
-_NO_ADD = ("product_in", "arrival_reject")
+_NO_ADD = ("arrival_reject",)
 _SKIP_ADD = frozenset({"op"})
 UpdateType = Literal[
     "sale_order", "purchase_order", "other_in", "other_out", "transfer", "purchase_in", "purchase_requisition",
@@ -57,18 +59,22 @@ UpdateType = Literal[
     "ap_refund", "ar_refund", "bom",
     # 生产订单（同 U8 生产订单卡片的保存）
     "production_order",
-    # 形态转换单、调拨申请单、盘点单、期初结存单；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）；
+    # 形态转换单、调拨申请单、盘点单、期初结存单；货位调整单（未审核，行可增删改）；退货申请单（改、加、删行）；
     # 组装单、拆卸单（同形态转换单，改完按整单复核套件 / 散件）
     "shape_change", "transfer_request", "stock_check", "stock_opening", "position_adjust", "sale_return_apply", "assembly", "disassembly",
+    # 不合格品记录单、处理单（未审核，行可增删改）
+    "scrap_record", "scrap_disposal",
     # 领料申请单（未审核、未关闭、没有材料出库）；销售报价单（未审核，行可增删改）
     "material_app", "sale_quote",
+    # 供应商存货调价单（未审核，行可增删改）
+    "vendor_price_adjust",
     # 检验单、其他报检单（QmEdit，只收 head）
     "qm_incoming_check", "qm_product_check", "qm_other_check", "qm_other_inspect",
     # 不良品处理单（QmRejEdit：表头日期与自定义项，处理行可增删改）
     "qm_incoming_reject", "qm_product_reject",
 ]
 CloseType = Literal[
-    "sale_order", "dispatch", "sale_return", "sale_quote",
+    "sale_order", "dispatch", "sale_return", "sale_return_apply", "sale_quote",
     "purchase_order", "arrival", "purchase_return", "purchase_requisition",
     "material_app", "transfer_request", "production_order",
 ]
@@ -205,19 +211,21 @@ class CoEditBaseIn(CoAuth):
             raise ValueError("没有要修改的内容")
         _distinct_rows(self.lines)
         without_positions(self.type, self.lines)
+        check_update_serials(self.type, self.lines)
         nested_cells(self.type, self.head, self.lines)  # 检验单 head.items、物料清单行的替代料 / 定位符可以是列表
         if check_qm_update(self.type, self.head, self.lines):  # 质量单据（不良品处理单另收处理行）
             return self
         if self.type == "bom":
             check_bom_update(self.head, self.lines)
             return self
-        # 生产订单走自己的名单；退货申请单只改已有行（co_return_apply）
+        # 生产订单走自己的名单；退货申请单走自己的名单（co_return_apply）
         if check_mo_update(self.type, self.head, self.lines) or check_apply_update(self.type, self.head, self.lines):
             return self
         if self.head:
             _blocked(keep_code_rest(self.type, self.head), self.type)  # 改单号：ccode / cdlcode / csbvcode（co_edit_code）
         check_update_pins(self.type, self.head, self.lines)  # 落库核对字段的形状：销售订单，发货单、销售出库单表头 chdefineN（co_edit_pins）
         check_quote_update(self.type, self.head, self.lines)  # 销售报价单的字段名单、日期、数量（co_sale_quote）
+        check_vendor_price_update(self.type, self.head, self.lines)  # 供应商存货调价单（co_vendor_price）
         if self.lines:
             _check_rows(self.lines, self.type)
             check_dispatch_adds(self.type, self.lines)  # 发货单新增行
@@ -233,8 +241,11 @@ class CoUpdateIn(CoEditBaseIn):
         None, description="只用于销售出库单：已审核的出库单同一事务里先弃审、改完不再审核（留给仓库），与 reverify 互斥"
     )
 
+    overwrite: OverwriteFlag = None
+
     @model_validator(mode="after")
     def _joint(self) -> CoUpdateIn:
+        check_overwrite(self.type, self.overwrite)
         check_sale_out_joint(self.type, self.dispatch, self.reverify, self.unverify)  # 销售出库单的复合修改（co_sale_out_joint）
         return self
 
@@ -334,6 +345,7 @@ class CoGenerateIn(CoAuth):
         source = source_of(self.type, self.source_type)
         nested_cells(self.type, self.head, self.lines)
         without_positions(self.type, self.lines)
+        check_gen_serials(self.type, self.lines)
         check_code_to_head(self.type, self.code_to_head, self.head)  # 只限销售出库单（co_gen_sale_out）
         # 多来源 sources、缺 id、红字销售发票（参照退货单 / 红冲）先判（_shape_done）。
         if self._shape_done(source):
@@ -380,9 +392,9 @@ class CoGenerateIn(CoAuth):
             return True
         if self.id is None:
             raise ValueError("缺少 id")
-        # 红字销售发票参照退货单（收扩展自定义项），lines 可省略（co_gen_red_sale）；红冲蓝字发票不收扩展自定义项。
+        # 红字销售发票参照退货单或红冲蓝字发票（另收 isum），lines 可省略（co_gen_red_sale）。
         if self.type == "sale_invoice" and source in ("sale_return", "sale_invoice"):
-            check_red_sale_invoice(self.head, self.lines, allow_extra=source == "sale_return")
+            check_red_sale_invoice(self.head, self.lines, flush=source == "sale_invoice")
             return True
         return False
 
@@ -395,7 +407,9 @@ class CoEditOut(BaseModel):
     code: str = Field(description="单据编号")
     state: CoDocState = Field(description="审核状态")
     lines: int = Field(description="保存后的明细行数")
-    version: int | None = Field(None, description="物料清单：版本号。其它类型省略")
+    version: int | None = Field(None, description="物料清单：版本号。替代 BOM 和其它类型省略")
+    bom_type: int | None = Field(None, description="替代 BOM：2。标准 BOM 和其它类型省略")
+    ident_code: str | None = Field(None, description="替代 BOM：替代标识。其它省略")
     components: list[CoBomComponent] | None = Field(
         None, description="物料清单：保存后的每行子件（主键、行号、存货、用量分子分母）。其它类型省略"
     )

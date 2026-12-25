@@ -10,23 +10,28 @@ namespace U8Co
     internal static partial class MfgGen
     {
         const string OverText = "超过可生单数量";
+        // 检验单、合并检验来源的可入库数量：合格 + 让步接收。生单、修改共用。
+        internal const string CheckCap = "isnull(FREGQUANTITY,0)+isnull(FCONQUANTIY,0)";
         const string LevelIss = "select convert(varchar(40), isnull(IssQty,0)) as Now, convert(varchar(40), isnull(Qty,0)) as Cap"
+            + " from mom_moallocate with (updlock, holdlock) where AllocateId=?";
+        const string LevelRep = "select convert(varchar(40), isnull(ReplenishQty,0)) as Now, '0' as Cap"
             + " from mom_moallocate with (updlock, holdlock) where AllocateId=?";
         const string LevelMo = "select convert(varchar(40), isnull(QualifiedInQty,0)) as Now, convert(varchar(40), isnull(Qty,0)) as Cap"
             + " from mom_orderdetail with (updlock, holdlock) where MoDId=?";
         const string LevelCheck = "select convert(varchar(40), isnull(FsumQuantity,0)) as Now,"
-            + " convert(varchar(40), isnull(FREGQUANTITY,0)+isnull(FCONQUANTIY,0)) as Cap"
+            + " convert(varchar(40), " + CheckCap + ") as Cap"
             + " from QMCHECKVOUCHER with (updlock, holdlock) where ID=?";
         const string LevelMerge = "select convert(varchar(40), isnull(FSUMQUANTITY,0)) as Now,"
-            + " convert(varchar(40), isnull(FREGQUANTITY,0)+isnull(FCONQUANTIY,0)) as Cap"
+            + " convert(varchar(40), " + CheckCap + ") as Cap"
             + " from QMMergeCheckDetail with (updlock, holdlock) where AUTOID=?";
         // 删除：本单各行的来源行。合并来源只认确实属于该检验单的 imergecheckautoid（非合并行是 -1 或 0）。
         const string InRowSql = "select convert(varchar(20), b.iMPoIds) as MoDId, convert(varchar(20), b.iCheckIdBaks) as CheckId,"
             + " convert(varchar(20), m.AUTOID) as MergeId, convert(varchar(40), isnull(b.iQuantity,0)) as Qty from rdrecords10 b"
             + " left join QMMergeCheckDetail m on m.AUTOID=b.imergecheckautoid and m.ID=b.iCheckIdBaks and b.imergecheckautoid>0"
             + " where b.ID=?";
-        const string OutRowSql = "select convert(varchar(20), b.iMPoIds) as AllocateId, convert(varchar(40), isnull(b.iQuantity,0)) as Qty"
-            + " from rdrecords11 b join mom_moallocate a on a.AllocateId=b.iMPoIds where b.ID=?";
+        const string OutRowSql = "select convert(varchar(20), b.iMPoIds) as AllocateId, convert(varchar(40), isnull(b.iQuantity,0)) as Qty,"
+            + " convert(varchar(5), isnull(h.bIsComplement,0)) as Supplement"
+            + " from rdrecords11 b join rdrecord11 h on h.ID=b.ID join mom_moallocate a on a.AllocateId=b.iMPoIds where b.ID=?";
 
         // true：产成品入库不按来源剩余拦，由 U8 判断。
         internal static bool OverAllowed(object conn)
@@ -46,6 +51,7 @@ namespace U8Co
         {
             LevelGuard guard = new LevelGuard();
             MfgLevel iss = guard.Level(MfgSrcLock.Component, LevelIss, "生产订单子件已领数量", false);
+            MfgLevel rep = guard.Level(MfgSrcLock.Component, LevelRep, "生产订单子件补料数量", false);
             SubGuard subs = new SubGuard(job);
             for (int i = 0; i < job.Lines.Count; i++)
             {
@@ -53,6 +59,7 @@ namespace U8Co
                 if (line.Sub == null)
                 {
                     iss.Plus(line.Id, job.Sign * line.Qty);
+                    rep.Plus(job.Supplement ? line.Id : 0, job.Sign * line.Qty);
                     continue;
                 }
                 guard.Locks.Add(MfgSrcLock.Component, line.Id);
@@ -133,13 +140,9 @@ namespace U8Co
             {
                 foreach (KeyValuePair<int, decimal> kv in _add)
                 {
-                    Dictionary<string, object> row = Rows.One(conn, Sql, new object[] { kv.Key });
+                    Dictionary<string, object> row = SrcLock.SourceRow(conn, Sql, kv.Key, must);
                     if (row == null)
                     {
-                        if (must)
-                        {
-                            throw new BridgeException(409, "state_mismatch", "来源明细不存在，请重新读取");
-                        }
                         continue;
                     }
                     decimal now = Num(row, "Now");
@@ -225,6 +228,7 @@ namespace U8Co
             public RejReverse Reject;
             readonly LevelGuard _guard = new LevelGuard();
             MfgLevel _iss;
+            MfgLevel _rep;
             MfgLevel _mo;
             MfgLevel _sum;
             MfgLevel _merge;
@@ -232,6 +236,7 @@ namespace U8Co
             public void Before(object conn)
             {
                 _iss = _guard.Level(MfgSrcLock.Component, LevelIss, "生产订单子件已领数量", false);
+                _rep = _guard.Level(MfgSrcLock.Component, LevelRep, "生产订单子件补料数量", false);
                 _mo = _guard.Level(MfgSrcLock.Order, LevelMo, "生产订单合格入库数量", false);
                 _sum = _guard.Level(MfgSrcLock.Check, LevelCheck, "检验单累计入库数量", false);
                 _merge = _guard.Level(MfgSrcLock.Merge, LevelMerge, "合并来源累计入库数量", false);
@@ -252,7 +257,9 @@ namespace U8Co
             {
                 if (Outbound)
                 {
-                    _iss.Plus(CoRows.AsId(CoRows.Col(row, "AllocateId")), qty);
+                    int alloc = CoRows.AsId(CoRows.Col(row, "AllocateId"));
+                    _iss.Plus(alloc, qty);
+                    _rep.Plus(CoRows.FlagOf(row, "Supplement") ? alloc : 0, qty);
                     return;
                 }
                 _mo.Plus(CoRows.AsId(CoRows.Col(row, "MoDId")), qty);

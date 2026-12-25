@@ -227,7 +227,7 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
             decimal qty = QtyOf(RawKey(map, "quantity"));
-            if (qty > RedLeft(src))
+            if (StockUnits.QtyOver(qty, RedLeft(src)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -317,7 +317,7 @@ namespace U8Co
             return false;
         }
 
-        // 红冲蓝字发票（source_type=sale_invoice）：表头不收 chdefineN，表体不收 cbdefineN、isum，lines 可为 0 行。
+        // 红冲蓝字发票（source_type=sale_invoice）：表头收 chdefineN，表体收 cbdefineN、isum（负数），lines 可为 0 行。
         internal static Dictionary<string, object> MetaRedInvoice()
         {
             Dictionary<string, object> spec = MetaWritable.Spec(
@@ -360,8 +360,6 @@ namespace U8Co
             internal SalePins Pins;
             internal List<OutLink> Outs = new List<OutLink>();
             internal List<RedLine> Lines;
-            // 新发票号（取号后填）。
-            internal string Code;
         }
 
         sealed class RedLine

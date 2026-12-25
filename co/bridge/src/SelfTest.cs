@@ -83,6 +83,7 @@ namespace U8Co
             MoUpdateSelfTest.Run();
             // 生产订单子件增删改（MoCompSelfTest）。
             MoCompSelfTest.Run();
+            MoFieldsSelfTest.Run();
             BomSelfTest.Run();
             ArcGlSelfTest.Run();
             VoucherLockSelfTest.Run();
@@ -94,12 +95,16 @@ namespace U8Co
             QmRejSelfTest.Run();
             // 采购入库参照来料不良品处理单（StockGenRejSelfTest）。
             StockGenRejSelfTest.Run();
+            StockDomPurInSelfTest.Run();
             // 红字销售出库参照退货单（StockGenSaleRedSelfTest）与事务内库存 DOM 装载（StockDomLoadSelfTest）。
             StockGen.SaleRedSelfTest();
             StockDomLoadSelfTest.Run();
             ArcPartnerSelfTest.Run();
             // 原因码档案（ArcReasonSelfTest）。
             ArcReasonSelfTest.Run();
+            // 发运方式、付款条件、对照表档案（ArcContraSelfTest）；账套清单、自定义项设置读取（MetaAccountsSelfTest）。
+            ArcContraSelfTest.Run();
+            MetaAccountsSelfTest.Run();
             // 受控 SQL 档案写入：列校验、存货 Inventory_Sub 扩展标签、收付款协议、自定义项和客户存货对照的修改（ArcSqlWriteSelfTest）。
             ArcSqlWriteSelfTest.Run();
             // 档案列表 keys_only、end_date / disabled（ArcListExtraSelfTest）。
@@ -118,6 +123,10 @@ namespace U8Co
             // 单据与经营管理报表（RunVouchersAndReports）。
             RunVouchersAndReports();
             SrcLessSelfTest.Run();
+            // 到货单、采购退货单、到货拒收单新行的辅计量和自由项（PuSrcUnitSelfTest）。
+            PuSrcUnitSelfTest.Run();
+            // 到货单、采购退货单、到货拒收单的来源回写计划（PuMovesSelfTest）。
+            PuMovesSelfTest.Run();
             // 销售订单、发货单生单的核对字段与扩展自定义项（SalePinsSelfTest）。
             SalePinsSelfTest.Run();
             // 销售发票参照多张发货单（sources）与蓝字发票表体扩展自定义项 cbdefineN（SaleInvSourcesSelfTest）。
@@ -126,8 +135,14 @@ namespace U8Co
             GenSourcesSelfTest.Run();
             // 采购发票、到货单生单（PuInvSelfTest）。
             PuInvSelfTest.Run();
+            // 请购单的行币种与销售订单行跟踪（PuAppSelfTest）。
+            PuAppSelfTest.Run();
+            // 运费发票（PuInvFeeSelfTest）。
+            PuInvFeeSelfTest.Run();
             // 采购订单参照请购单（PuAppGenSelfTest）。
             PuAppGenSelfTest.Run();
+            // 供应商存货调价单（PuPriceSelfTest）。
+            PuPriceSelfTest.Run();
             // 采购入库单、到货单参照多张来源（PuGenSourcesSelfTest）。
             PuGenSourcesSelfTest.Run();
             MfgGenSelfTest.Run();
@@ -170,10 +185,14 @@ namespace U8Co
             VoucherSearchSelfTest.Run();
             ListFilterSelfTest.Run();
             ArcBatchSelfTest.Run();
+            ArcColTypeSelfTest.Run();
+            ArcProjectCatSelfTest.Run();
             // order 为 desc 的降序分页（vouchers/search、order_execution）、stock/current 的 inv_unit（DescPagingSelfTest）。
             DescPagingSelfTest.Run();
             // 货位流水 stock/position_moves、现存量增量与读取的 positions（PositionMovesSelfTest）。
             PositionMovesSelfTest.Run();
+            // 序列号状态与单据历史 stock/serials、stock/serial_history（ListSnSelfTest）。
+            ListSnSelfTest.Run();
             // 账龄分析 {INNER} 的 ? 顺序、default_credit_days（ReportsAgingSelfTest）。
             ReportsAgingSelfTest.Run();
             LoadManySelfTest.Run();

@@ -12,13 +12,13 @@ namespace U8Co
     internal static class ArapVoucherDrop
     {
         internal const string WithUnverifyField = "with_arap_unverify";
-        static readonly string[] BillTypes = new string[] { "26", "27", "01", "02", "48", "49", "R0", "P0" };
+        static readonly string[] BillTypes = new string[] { "26", "27", "01", "02", "03", "48", "49", "R0", "P0" };
         // 凭证来源单据类型除 BillTypes 外另认 50（票据处理 PJ）、9F / 9G / 9H（坏账 JT，含 28/29 发票与 R1-R9/P1-P9）与 9P（核销 HX）；
         // 现结 XJ 仅测试账套放行（非测试账套在查找阶段保持 HEAD 原拒绝文案）；OnlyOriginal 认 BillTypes 原始行与测试账套 XJ，
         // 其余处理凭证由 ArapProcVoucherDrop.Owns 判定。
         static readonly string[] FindTypes = new string[]
         {
-            "26", "27", "28", "29", "01", "02", "48", "49",
+            "26", "27", "28", "29", "01", "02", "03", "48", "49",
             "R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9",
             "P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
             "50", "9F", "9G", "9H", "9P"

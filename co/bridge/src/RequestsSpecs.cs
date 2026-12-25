@@ -93,11 +93,13 @@ namespace U8Co
             new string[] { LoadMany.Path, "type", "ids" },
             new string[] { SaleParityRoute.Path, "type", "ids" },
             new string[] { ArcGetMany.Path, "archive", "codes" },
-            // 字段说明（MetaFieldsReq）：type / archive / gl 三选一；单据画像（SaleParityProfileRoute）。
-            new string[] { MetaFieldsReq.Path, "type", "archive", "gl", "op", "source" },
+            // 字段说明（MetaFieldsReq）：type / archive / gl / user_defines 四选一；单据画像（SaleParityProfileRoute）。
+            new string[] { MetaFieldsReq.Path, "type", "archive", "gl", "op", "source", "user_defines", "class", "values" },
             SaleParityProfileRoute.Spec,
             new string[] { StockPath, "wh", "inv", "batch", "nonzero", "changed_since", "after", "limit" },
             ListPositionMoves.Spec,
+            ListSn.StateSpec,
+            ListSn.HistorySpec,
             // 期初记账 / 取消记账（OpeningPostReq）：dry_run、幂等键在字段校验前已取走。
             new string[] { OpeningPostReq.Path, "module", "action" },
             // 应收 / 应付期初单据（OpeningsArapReq）：dry_run、幂等键同上。
@@ -521,7 +523,7 @@ namespace U8Co
             // 采购退货单（PuRet）：同到货单的表头表体规则。
             else if (PuRet.Red(kind))
             {
-                PuRet.CheckGenerate(item.Head, item.Lines);
+                PuRet.CheckGenerate(item, item.Head, item.Lines);
             }
             // 采购入库参照来料检验单、参照到货单（StockGen.CheckGenerateIn）。
             else if (kind.Name == "purchase_in")

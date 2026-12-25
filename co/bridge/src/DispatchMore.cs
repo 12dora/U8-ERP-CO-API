@@ -10,6 +10,8 @@ namespace U8Co
         {
             // 请购单：vouchers/verify|create|update|delete|close（读取在 VoucherRead）。
             PuAppRoutes.Try,
+            // 供应商存货调价单：vouchers/verify|create|update|delete（读取在 VoucherRead）。
+            PuPrice.Try,
             // 物料清单（type=bom）：vouchers/verify|create|update|delete（读取在 VoucherRead）。
             BomRoutes.Try,
             // 形态转换单、调拨申请单、盘点单：vouchers/verify|create|update|delete（读取仍在 VoucherRead）。

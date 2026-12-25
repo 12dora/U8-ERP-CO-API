@@ -64,7 +64,6 @@ namespace U8Co
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
                 VoucherChange.StampHead(ctx, doms[0], ask);
-                Dictionary<int, decimal> added = new Dictionary<int, decimal>();
                 PuEditShape shape = EditShape(ctx.Conn, doms[0], 1);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
@@ -76,10 +75,10 @@ namespace U8Co
                     run.Req = req;
                     run.Schema = schema;
                     run.StartRowNo = startNo;
-                    added = ApplyArrAdds(run);
+                    ApplyArrAdds(run);
                 };
-                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, shape);
-                PuEditCheck arrCheck = ArrivedCheck(ctx, id, drops, added, doms[1]);
+                PuEditMore.ApplyLines(doms[1], req, shape);
+                PuEditCheck arrCheck = EditedCheck(ctx, kind, id, doms[1]);
                 PuEditCheck floorCheck = ArrFloorCheck(id, req);
                 PuEditCheck keptCheck = ArrKeptCheck(kind, id);
                 string label = "到货单变更（" + id.ToString(CultureInfo.InvariantCulture) + "）";

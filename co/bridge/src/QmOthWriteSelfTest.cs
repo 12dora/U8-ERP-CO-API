@@ -193,8 +193,33 @@ namespace U8Co
             saved.Add(Row("CINVCODE", "B02", "qty", "1.500000"));
             saved.Add(Row("CINVCODE", "A01", "qty", "2"));
             True("oth covers", QmOthSaved.Covers(job, saved));
+            // 同一操作员的其他单据：只认表体相同的；两张都相同时都返回，由 Judge 报 504。
+            List<List<Dictionary<string, object>>> bodies = new List<List<Dictionary<string, object>>>();
+            bodies.Add(new List<Dictionary<string, object>> { Row("CINVCODE", "C03", "qty", "1") });
+            bodies.Add(saved);
+            True("oth match one", QmOthSaved.Matching(job, bodies).Count == 1 && QmOthSaved.Matching(job, bodies)[0] == 1);
+            bodies.Add(saved);
+            True("oth match two", QmOthSaved.Matching(job, bodies).Count == 2);
             saved[0]["qty"] = "1";
             True("oth covers qty", !QmOthSaved.Covers(job, saved));
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>
+            {
+                Row("ID", "7", "line_id", "1"), Row("ID", "7", "line_id", "2"), Row("ID", "9", "line_id", "3")
+            };
+            List<List<Dictionary<string, object>>> split = QmOthSaved.Bodies(rows);
+            True("oth bodies", split.Count == 2 && split[0].Count == 2 && CoRows.Col(split[1][0], "ID") == "9");
+            // 有候选单据没有表体（正在被删除）：不能把剩下的那张认成新单。
+            rows.Add(Row("ID", "11", "code", "0000000011", "line_id", null));
+            bool refused = false;
+            try
+            {
+                QmOthSaved.Bodies(rows);
+            }
+            catch (InvalidOperationException)
+            {
+                refused = true;
+            }
+            True("oth body gone", refused);
         }
 
         static Dictionary<string, object> Line(string inv, object qty)

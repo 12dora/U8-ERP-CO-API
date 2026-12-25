@@ -129,6 +129,7 @@ namespace U8Co
             "purchase_return create update delete verify generate",
             "arrival_reject update delete verify generate",
             "purchase_requisition create update delete verify",
+            "vendor_price_adjust create update delete verify",
             // 采购结算单：自动结算（bRdBVAutoSettle）、删除都在请求连接的事务里（测试账套实测可回滚）；
             // 手工结算（PuSettleMan）是请求连接上的 SQL，同样在事务里。
             "purchase_settle create delete generate",
@@ -137,7 +138,7 @@ namespace U8Co
             "other_out create update delete verify",
             // 期初结存新增走 EAI 导入（自行提交），停在 ProcessEx 之前；删除、审核在请求连接的事务里。
             "stock_opening update delete verify | create",
-            "product_in update delete verify generate",
+            "product_in create update delete verify generate",
             "material_out create update delete verify generate",
             "sale_out create update delete verify generate",
             "transfer create update delete verify generate",
@@ -148,6 +149,8 @@ namespace U8Co
             // 领料申请单：USERPCO 在请求连接的事务里，同调拨申请单；参照生产订单生单同材料出库（MfgGen）。
             "material_app create update delete verify generate",
             "stock_check create update delete verify",
+            "scrap_record create update delete verify",
+            "scrap_disposal create update delete verify",
             // 货位调整单：USERPCO 在请求连接的事务里，同形态转换单。
             "position_adjust create update delete verify",
             // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停；关闭 / 打开由 VoucherCloseSpec 派生为 rollback。
@@ -258,6 +261,7 @@ namespace U8Co
             Add(list, "archives/" + ArcPersonOperator.Op, Any, Any, Any, Rollback);
             string[] ops = new string[] { "archives/create", "archives/update", "archives/delete" };
             AddMany(list, ops, "project", Any, Rollback);
+            AddMany(list, ops, "project_category", Any, Rollback);
             AddMany(list, ops, "customer_bank", Any, Rollback);
             AddMany(list, ops, "vendor_bank", Any, Rollback);
             string[] sqlOps = new string[] { "archives/update", "archives/delete" };
@@ -266,10 +270,11 @@ namespace U8Co
             // 汇率、供应商联系人：新增走 EAI 分发器（validate），修改、删除是受控 SQL。
             AddMany(list, sqlOps, "exchange_rate", Any, Rollback);
             AddMany(list, sqlOps, "vendor_contact", Any, Rollback);
-            // 收付款协议（新增、修改、删除）、自定义项档案和客户存货对照的修改：受控 SQL。
+            // 收付款协议（新增、修改、删除）、自定义项档案和客户、供应商存货对照的修改、两种存货对照的删除：受控 SQL。
             AddMany(list, ops, "pay_agreement", Any, Rollback);
             AddMany(list, new string[] { "archives/update" }, "user_define", Any, Rollback);
-            AddMany(list, new string[] { "archives/update" }, "customer_inventory", Any, Rollback);
+            AddMany(list, sqlOps, ArcPairWrite.Contra, Any, Rollback);
+            AddMany(list, sqlOps, ArcPairWrite.VenContra, Any, Rollback);
             // 固定资产卡片修改（FaCardEdit）：受控 SQL 照常写、回读，提交钩子回滚；新增、撤销新增走 EAI（下面的 validate）。
             AddMany(list, new string[] { "archives/update" }, "fa_card", Any, Rollback);
             AddMany(list, ops, Any, Any, Validate);

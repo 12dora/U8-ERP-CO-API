@@ -3,8 +3,8 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购入库参照来料不良品处理单（QM05）：id 是不良品处理单 ID，lines 的 source_line_id 是它的表体 AUTOID（QMREJECTVOUCHERS），
-    // 同一张不良品处理单的 1 到 LineCap.MaxLines 行生成一张入库单。只接处理流程为 2（降级 / 让步接收，见 RejSrc）的行，数量须等于该行剩余的
+    // 采购入库参照来料不良品处理单（QM05），可多张（GenSources，合单条件见 PuGenSame）：id 是不良品处理单 ID，lines 的 source_line_id 是它的表体 AUTOID（QMREJECTVOUCHERS），
+    // 同一张不良品处理单的 1 到 LineCap.MaxLines 行可生成一张入库单。只接处理流程为 2（降级 / 让步接收，见 RejSrc）的行，数量须等于该行剩余的
     // 处理后数量（FDIMQUANTITY，U8 不接受部分入库），入库存货取处理后存货。USERPCO VoucherCO.Insert("01")，csource=来料不良品处理单，
     // 表体 irejectids / crejectcode / icheckidbaks / iarrsid / iposid 挂不良品处理单、检验单、到货行和订单行，单价取采购订单行。
     // 来源规则与产成品入库参照产品不良品处理单共用（RejSrc）。
@@ -13,8 +13,8 @@ namespace U8Co
         public static ApiResult PurchaseInRej(WorkContext ctx, VoucherKind kind, int rejectId,
             Dictionary<string, object> head, object[] lines)
         {
-            CheckRej(head, lines);
-            RejInJob job = LoadRej(ctx.Conn, rejectId, head, lines);
+            CheckRej(ctx.Item, head, GenSources.Of(ctx.Item, rejectId, lines));
+            RejInJob job = LoadRej(ctx, head, GenSources.Of(ctx.Item, rejectId, lines));
             List<string> codes = new List<string>();
             for (int i = 0; i < job.Lines.Count; i++)
             {
@@ -25,18 +25,51 @@ namespace U8Co
         }
 
         // 登录前校验：表头同参照来料检验单（必须有仓库），表体 1 到 LineCap.MaxLines 行，只收 source_line_id、quantity、cbatch、cbmemo、cposition。
-        internal static void CheckRej(Dictionary<string, object> head, object[] lines)
+        internal static void CheckRej(WorkItem item, Dictionary<string, object> head, GenSource[] sources)
         {
             CheckInHead(head);
-            MfgReq.CheckLines(lines, LineCap.MaxLines);
+            GenSources.Each(item, sources, delegate(GenSource one) { MfgReq.CheckLines(one.Lines, LineCap.MaxLines); });
         }
 
-        static RejInJob LoadRej(object conn, int rejectId, Dictionary<string, object> head, object[] lines)
+        static RejInJob LoadRej(WorkContext ctx, Dictionary<string, object> head, GenSource[] sources)
         {
             RejInJob job = new RejInJob();
-            job.RejectId = rejectId;
+            job.Sources = sources;
             job.Head = head;
             job.Wh = Text(head, "cwhcode");
+            GenSources.Each(ctx.Item, sources, delegate(GenSource one)
+            {
+                RejInDoc doc = LoadRejDoc(ctx.Conn, one.Id);
+                SameOf(job.Lines.Count == 0 ? doc : job.Lines[0].Doc).Require(SameOf(doc), PuGenSame.FirstSource);
+                for (int i = 0; i < one.Lines.Length; i++)
+                {
+                    try
+                    {
+                        job.Lines.Add(RejInLineOf(ctx.Conn, doc, one.Id, one.Lines[i]));
+                    }
+                    catch (BridgeException ex)
+                    {
+                        throw FieldPath.Index(ex, "lines", i);
+                    }
+                }
+            });
+            return job;
+        }
+
+        static PuGenSame SameOf(RejInDoc doc)
+        {
+            return PuGenSame.Of(RejVendor(doc), CoRows.Col(doc.Arr, "cexch_name"), CoRows.Col(doc.Arr, "nflat"), CoRows.Col(doc.Arr, "cBusType"));
+        }
+
+        static string RejVendor(RejInDoc doc)
+        {
+            return Or(CoRows.Col(doc.Rej, "CVENCODE"), CoRows.Col(doc.Arr, "cVenCode"));
+        }
+
+        // 一张处理单和它的到货行、订单行。
+        static RejInDoc LoadRejDoc(object conn, int rejectId)
+        {
+            RejInDoc job = new RejInDoc();
             job.Rej = RejSrc.Head(conn, RejSrc.Incoming, rejectId);
             if (CoRows.Col(job.Rej, "CSOURCE") != "到货单" || AsId(CoRows.Col(job.Rej, "ArrLine")) <= 0)
             {
@@ -57,24 +90,15 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "不良品处理单没有对应的采购订单行");
             }
-            for (int i = 0; i < lines.Length; i++)
-            {
-                try
-                {
-                    job.Lines.Add(RejInLineOf(conn, job.Rej, rejectId, lines[i]));
-                }
-                catch (BridgeException ex)
-                {
-                    throw FieldPath.Index(ex, "lines", i);
-                }
-            }
             return job;
         }
 
-        static RejInLine RejInLineOf(object conn, Dictionary<string, object> rej, int rejectId, object raw)
+        static RejInLine RejInLineOf(object conn, RejInDoc doc, int rejectId, object raw)
         {
+            Dictionary<string, object> rej = doc.Rej;
             Dictionary<string, object> line = MfgReq.LineOf(raw, true);
             RejInLine item = new RejInLine();
+            item.Doc = doc;
             item.Id = MfgReq.LineId(line);
             item.Qty = MfgReq.LineQty(line);
             item.Src = RejSrc.Line(conn, rej, rejectId, item.Id);
@@ -110,7 +134,7 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
@@ -118,10 +142,9 @@ namespace U8Co
                 RejInGuard guard = new RejInGuard(job.Lines);
                 at.Before = guard.Before;
                 at.After = guard.After;
-                DryRun.Touched(source, job.RejectId);
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, source, job.RejectId);
+                GenSources.Touched(source, job.Sources);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
+                return GenSources.WithIds(ctx.Item, AfterSaved(ctx, kind, saved.Id, saved.SavedCode, source, job.Sources[0].Id));
             }
             finally
             {
@@ -133,11 +156,13 @@ namespace U8Co
             }
         }
 
-        // 表头：供应商取不良品处理单，部门、业务类型、币种、税率取到货单，订单号、到货单号取来源链。
+        // 表头：供应商取不良品处理单，部门、业务类型、币种、税率取到货单（多张时取第一张）；
+        // 订单号、到货单号、检验单号只在各行相同时写（同参照多张来料检验单）。
         static void StampRejHead(WorkContext ctx, object dom, RejInJob job)
         {
             Dictionary<string, object> head = job.Head;
-            Dictionary<string, object> arr = job.Arr;
+            RejInDoc doc = job.Lines[0].Doc;
+            Dictionary<string, object> arr = doc.Arr;
             string date = Or(Text(head, "ddate"), ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
             string maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
             object row = DomRows.AddRow(dom);
@@ -151,17 +176,18 @@ namespace U8Co
                 Put(dom, row, schema, "crdcode", StockPurIn.GenRd(ctx.Conn, head, CoRows.Col(arr, "cPTCode")));
                 Copy(dom, row, schema, "cdepcode", Or(Text(head, "cdepcode"), CoRows.Col(arr, "cDepCode")));
                 Copy(dom, row, schema, "cpersoncode", Or(Text(head, "cpersoncode"), CoRows.Col(arr, "cPersonCode")));
-                Copy(dom, row, schema, "cvencode", Or(CoRows.Col(job.Rej, "CVENCODE"), CoRows.Col(arr, "cVenCode")));
+                Copy(dom, row, schema, "cvencode", RejVendor(doc));
                 Copy(dom, row, schema, "cptcode", CoRows.Col(arr, "cPTCode"));
                 Copy(dom, row, schema, "cbustype", CoRows.Col(arr, "cBusType"));
                 Copy(dom, row, schema, "cexch_name", CoRows.Col(arr, "cexch_name"));
                 Put(dom, row, schema, "iexchrate", Rate(CoRows.Col(arr, "nflat")).ToString("0.##########", CultureInfo.InvariantCulture));
                 Copy(dom, row, schema, "itaxrate", CoRows.Col(arr, "iTaxRate"));
                 Put(dom, row, schema, "csource", RejSrc.Incoming.Title);
-                Put(dom, row, schema, "cordercode", CoRows.Col(arr, "cPOID"));
-                Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
-                Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
-                Copy(dom, row, schema, "cchkcode", CoRows.Col(job.Rej, "CCHECKCODE"));
+                string arrCode = OnePo(job.Lines.ConvertAll(delegate(RejInLine one) { return CoRows.Col(one.Doc.Arr, "ArrCode"); }));
+                Copy(dom, row, schema, "cordercode", OnePo(job.Lines.ConvertAll(delegate(RejInLine one) { return CoRows.Col(one.Doc.Arr, "cPOID"); })));
+                Copy(dom, row, schema, "carvcode", arrCode);
+                Copy(dom, row, schema, "darvdate", arrCode.Length == 0 ? "" : CoRows.Col(arr, "ArrDate"));
+                Copy(dom, row, schema, "cchkcode", OnePo(job.Lines.ConvertAll(delegate(RejInLine one) { return CoRows.Col(one.Doc.Rej, "CCHECKCODE"); })));
                 Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
@@ -177,16 +203,22 @@ namespace U8Co
 
         static void FillRejBody(object conn, object dom, RejInJob job)
         {
-            CurrencyCalc fx = FxOf(conn, job.Arr);
-            string headRate = CoRows.Col(job.Arr, "iTaxRate");
+            CurrencyCalc fx = FxOf(conn, job.Lines[0].Doc.Arr);
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 object row = DomRows.AddRow(dom);
                 try
                 {
-                    StampRejLine(dom, row, schema, job, job.Lines[i]);
-                    PutAmounts(dom, row, schema, Amounts(job.Po, job.Lines[i].Qty, fx, headRate));
+                    RejInDoc doc = job.Lines[i].Doc;
+                    StampRejLine(dom, row, schema, job.Lines[i]);
+                    if (job.Sources.Length > 1)
+                    {
+                        // 表头到货单号可能为空，行上写明各自的到货单。
+                        Put(dom, row, schema, "cbarvcode", CoRows.Col(doc.Arr, "ArrCode"));
+                        Copy(dom, row, schema, "dbarvdate", CoRows.Col(doc.Arr, "ArrDate"));
+                    }
+                    PutAmounts(dom, row, schema, Amounts(doc.Po, job.Lines[i].Qty, fx, CoRows.Col(doc.Arr, "iTaxRate")));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }
@@ -198,9 +230,10 @@ namespace U8Co
         }
 
         // 行上照 U8 自己生成的入库行写 irejectids（表体 AUTOID）、crejectcode、检验单、到货行、订单行。
-        static void StampRejLine(object dom, object row, List<string> schema, RejInJob job, RejInLine line)
+        static void StampRejLine(object dom, object row, List<string> schema, RejInLine line)
         {
-            Dictionary<string, object> rej = job.Rej;
+            Dictionary<string, object> rej = line.Doc.Rej;
+            Dictionary<string, object> arr = line.Doc.Arr;
             string qty = line.Qty.ToString("0.######", CultureInfo.InvariantCulture);
             Put(dom, row, schema, "autoid", "");
             Put(dom, row, schema, "id", "");
@@ -208,8 +241,8 @@ namespace U8Co
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "InvCode"));
             Put(dom, row, schema, "iquantity", qty);
             Put(dom, row, schema, "inquantity", qty);
-            Put(dom, row, schema, "iposid", CoRows.Col(job.Arr, "PoLine"));
-            Put(dom, row, schema, "cpoid", CoRows.Col(job.Arr, "cPOID"));
+            Put(dom, row, schema, "iposid", CoRows.Col(arr, "PoLine"));
+            Put(dom, row, schema, "cpoid", CoRows.Col(arr, "cPOID"));
             Put(dom, row, schema, "iarrsid", CoRows.Col(rej, "ArrLine"));
             Put(dom, row, schema, "irejectids", line.Id.ToString(CultureInfo.InvariantCulture));
             Put(dom, row, schema, "crejectcode", CoRows.Col(rej, "CREJECTCODE"));
@@ -226,25 +259,34 @@ namespace U8Co
         internal static void GuardRejUndo(StockAt at, int rdId)
         {
             RejReverse undo = new RejReverse(RejSrc.Incoming, rdId);
-            at.Before = undo.Before;
+            at.Before = delegate(object conn)
+            {
+                undo.Before(conn);
+                new PuSrcLock().Add(PuSrcLock.Reject, undo.Lines).Take(conn);
+            };
             at.After = undo.After;
         }
 
-        // Insert 前后在同一事务里逐行核对（RejLineGuard）：已入库数量加了本次数量，入库满额时不良品处理单行 BFLAG 为 1。
+        // Insert 前后在同一事务里先锁来源行，再逐行核对（RejLineGuard）：剩余没有变，已入库数量加了本次数量，入库满额时不良品处理单行 BFLAG 为 1。
         sealed class RejInGuard
         {
             readonly List<RejLineGuard> _lines = new List<RejLineGuard>();
+            readonly PuSrcLock _locks = new PuSrcLock();
 
             public RejInGuard(List<RejInLine> lines)
             {
                 for (int i = 0; i < lines.Count; i++)
                 {
+                    _locks.Add(PuSrcLock.Reject, lines[i].Id);
+                    _locks.Add(PuSrcLock.Arrival, AsId(CoRows.Col(lines[i].Doc.Rej, "ArrLine")));
+                    _locks.Add(PuSrcLock.Order, AsId(CoRows.Col(lines[i].Doc.Arr, "PoLine")));
                     _lines.Add(new RejLineGuard(RejSrc.Incoming, lines[i].Id, lines[i].Qty, Num(CoRows.Col(lines[i].Src, "BaseQty"))));
                 }
             }
 
             public void Before(object conn)
             {
+                _locks.Take(conn);
                 for (int i = 0; i < _lines.Count; i++)
                 {
                     _lines[i].Before(conn);
@@ -262,17 +304,23 @@ namespace U8Co
 
         sealed class RejInJob
         {
-            public int RejectId;
+            public GenSource[] Sources;
             public string Wh;
             public Dictionary<string, object> Head;
+            // 各张处理单的行依次接续。
+            public readonly List<RejInLine> Lines = new List<RejInLine>();
+        }
+
+        sealed class RejInDoc
+        {
             public Dictionary<string, object> Rej;
             public Dictionary<string, object> Arr;
             public Dictionary<string, object> Po;
-            public readonly List<RejInLine> Lines = new List<RejInLine>();
         }
 
         sealed class RejInLine
         {
+            public RejInDoc Doc;
             public int Id;
             public decimal Qty;
             public string Batch;

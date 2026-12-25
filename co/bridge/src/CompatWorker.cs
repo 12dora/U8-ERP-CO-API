@@ -7,8 +7,9 @@ using System.Threading;
 namespace U8Co
 {
     // 兼容性自检的后台线程 u8co-compat（STA、低优先级，AppHost.Start 起）：启动时和每隔 compatIntervalMinutes 分钟跑一轮
-    // 服务器侧探测（0 只在启动时跑）；两次看计时之间至多处理 2 个账套库探测任务，每分钟看一次 baseline.json 有没有换，
-    // 并写出 CompatOutbox 里积压的审计与 latest.json。不碰 STA 线程池和看门狗的槽位；每次探测在自己的子线程上跑，
+    // 服务器侧探测（0 只在启动时跑）；两次看计时之间至多处理 2 个账套库探测任务，每分钟看一次 baseline.json 有没有换、
+    // 读不了的文件能不能读了，
+    // 并写出 CompatOutbox 里积压的审计与 state.json。不碰 STA 线程池和看门狗的槽位；每次探测在自己的子线程上跑，
     // 超过 120 秒这一轮记 unknown，子线程没结束前同一范围的下一轮直接记 unknown（上一轮仍未结束）。
     // 账套库探测（compatDailyDb）：写线程每次真实登录成功后（StaExec.Open，不看 authCacheSeconds）调 NoteLogin，
     // 这个库今天还没探测才入队；入队只做内存操作，不拖慢请求。派出时认领（CompatClaims，与 compat/check 共用），
@@ -133,7 +134,7 @@ namespace U8Co
         {
             try
             {
-                CompatState.Load(true, false);
+                CompatState.Load(true, false, _vendors);
                 Seed();
             }
             catch (Exception)
@@ -172,7 +173,7 @@ namespace U8Co
                 DateTime now = DateTime.UtcNow;
                 if (now >= nextBaseline)
                 {
-                    CompatState.ReloadBaselineIfChanged();
+                    CompatState.Refresh();
                     nextBaseline = now.AddMilliseconds(BaselineCheckMs);
                 }
                 if (now >= next)
@@ -273,7 +274,8 @@ namespace U8Co
             }
             catch (Exception)
             {
-                run.Release();
+                run.Leave();
+                run.Leave();
                 throw;
             }
             if (!done)
@@ -281,10 +283,17 @@ namespace U8Co
                 _dbStraggler = thread;
                 _dbStragglerKey = job.Key;
             }
-            if (!_stopping)
+            try
             {
-                List<CompatScope> scopes = done ? run.Scopes : null;
-                Publish(job, scopes ?? Failed(job, "探测超时"), watch.ElapsedMilliseconds);
+                if (!_stopping)
+                {
+                    List<CompatScope> scopes = done ? run.Scopes : null;
+                    Publish(job, scopes ?? Failed(job, "探测超时"), watch.ElapsedMilliseconds);
+                }
+            }
+            finally
+            {
+                run.Leave();
             }
         }
 

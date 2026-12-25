@@ -8,6 +8,24 @@ namespace U8Co
     // 至少一行散件（组装时出库、拆卸时入库）。表头配套件 caccpcode 是套件的存货编码：不给时取套件行，给了要与套件行一致。
     internal static partial class StockDom
     {
+        // 数量给布尔值时拒绝（写进单元格后会变成 1 / 0，要在写之前查）。其余规则见 MiscQtyOk。
+        internal static void RefuseBoolQty(VoucherKind kind, Dictionary<string, object> line)
+        {
+            foreach (KeyValuePair<string, object> pair in line)
+            {
+                if (pair.Value is bool && (Same(pair.Key, MiscQty(kind)) || Same(pair.Key, "iCVQuantity")
+                    || Same(pair.Key, "iTvChkQuantity")))
+                {
+                    MiscQtyOk("", kind.StType == "18");
+                }
+            }
+        }
+
+        static bool Same(string key, string column)
+        {
+            return string.Equals(key, column, StringComparison.OrdinalIgnoreCase);
+        }
+
         // 形态转换按组（CheckGroups），组装、拆卸按套件 / 散件（CheckKits）。每项：bavtype、igroupno、cinvcode。
         internal static void CheckAssem(string st, List<string[]> pairs)
         {

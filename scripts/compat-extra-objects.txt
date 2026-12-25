@@ -1,35 +1,6 @@
-# 表名 / 视图名在 C# 里以裸常量出现、之后才被拼进 SQL（"… FROM " + kind.HeadTable 一类），对象位置扫不到，在这里列出。
-# 每一项都按库里的真实对象核对过；scripts/tests/test_gen_compat_refs.py 检查它们仍以字符串常量出现在桥的源码里（过期就删），
-# 并把新的拼接处报出来（有新的变量表名要么加进这里，要么确认只是动态名字）。# 开头的行是注释，名字以空白分隔。
-# 质检参照视图（QmSpec / QmOthSpec / QmRejSpec / QmMergeDom 的 kind 规格）
-QM_QARRCHECKB QM_QARRCHECKT QM_QARRINSPECTB QM_QARRINSPECTT QM_QPROCHECKB QM_QPROCHECKT QM_QPROINSPECTB QM_QPROINSPECTT
-QM_QOthCheckB QM_QOthCheckT QM_QOthInspectB QM_QOthInspectT QM_QProCheckMergeDetailB QM_QArrCheckMergeDetailB QM_MergeDetail4Rej QM_QPROMergeDetail4Rej
-# 自定义项扩展表（SaleExtraRead / SalePins / QmRejReq）
-SO_SODetails_extradefine SO_SOMain_extradefine DispatchList_extradefine DispatchLists_extradefine
-SaleBillVouch_extradefine SaleBillVouchs_extradefine QMREJECTVOUCHER_extradefine
-# 质检单修改的扩展自定义项表（QmEditLoad.Extra 按 <表头表>_extradefine 拼出来）
-QMCHECKVOUCHER_extradefine QMINSPECTVOUCHER_extradefine
-# 生产订单子件被引用的表（MoUpdateRefs）
-mom_moallocatescrap mom_moallocateShortDetail mom_moallocatehistory MaterialOut_SubTable MaterialRecordOutList
-mom_replenishapplydtl mps_demand mps_refonlinedata mps_schedule mps_schedule_closedcomp mps_ssr_reserve mps_substitute
-CJTM_RefOnlineData CJTM_ZJYL_occupyRes hy_dz_scdd_moallocate SR_ServiceItems mom_orderdetail_ref
-ScrapVouchs TransVouchsHistory MaterialAppVouchsHistory RdRecords11History qt_modetails qt_modetailses ST_SNDetail_MaOut
-# 出入库单据头 / 体视图（StockDomFields）
-zpurrkdhead zpurrkdtail KCOtherInH KCOtherInB KCOtherOutH KCOtherOutB RecordInQ RecordInSQ RecordOutQ RecordOutSQ
-kcsaleouth kcsaleoutb transm TransD transrequestm transrequestd AdjustPM AdjustPD AssemM AssemD checkm checkd KCQCHead KCQCBody
-AssemVouchs CheckVouchs
-# 成本核算表（ReportsCaInputsDef）
-CA_TimSt CA_DayTiS CA_DirMA CA_ManCt CA_DepCs CA_OnPQu CA_OnPCE CA_DistrInput CA_ComPS
-# 年度配置表（ReportsReadinessSql）
-AP_CtrlCodeSet Ap_SStyleCode
-# 档案参照表（ArcCusCol / ArcKind / ArcRefs / ArcGlRefs / PermRegistryMore）
-CustomerClass DistrictClass TradeClass EX_Nation EX_Port ShippingChoice VendorClass CusInvContrapose Inventory_Sub
-v_aa_hr_hi_person v_BOM_BomParent CustomerBank VendorBank MaterialAppVouch SA_SettleVouchs
-GL_bfreq GL_VouchDraft dsigns Bank
-# 序列号明细表与序列号组件用的单据视图（StockSn 的登记，StockSnRead / StockSnSave / StockSnDel 拼进 SQL）
-ST_SNDetail_PUIN ST_SNDetail_OtherIN ST_SNDetail_OtherOut ST_SNDetail_PROIN ST_SNDetail_SaleOut ST_SNDetail_Tran
-V_ST_SNRdrecord01 V_ST_SNRdrecord08 V_ST_SNRdrecord09 V_ST_SNRdrecord10 V_ST_SNRdrecord11 V_ST_SNRdrecord32
-V_ST_SNRdrecords01 V_ST_SNRdrecords08 V_ST_SNRdrecords09 V_ST_SNRdrecords10 V_ST_SNRdrecords32 V_ST_SNRdreCords_MA
-V_ST_SNTransVouch V_ST_SNTransVouchs
-# 到货单、采购退货单、到货拒收单的读取视图（ViewRead）
-pu_ArrHead pu_arrbody
+# 引用清单里不能从源码自动取得的条目，一行一项：名字或模式，# 之后写原因。只有 # 开头的行是说明。
+# 含 % 的行是名字模式（只有 % 是通配符，_ 按字面），用于名字由数据决定的一族对象。
+# 能按 SQL 对象位置或 scripts/compat_registries.py 的规则取到的名字不写在这里（scripts/tests 检查）。
+fitemss%             # 项目大类的项目表，桥按大类编码拼 "fitemss" + 大类
+%_extradefine        # 单据扩展自定义项表，桥按 <表名> + "_extradefine" 拼
+v_aa_hr_hi_person    # 人员档案的 EAI 根标签同名视图，只以根标签和模板文件名出现

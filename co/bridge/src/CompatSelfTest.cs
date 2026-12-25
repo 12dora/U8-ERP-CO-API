@@ -25,13 +25,16 @@ namespace U8Co
             CompatSelfTestMore.Run();
             CompatSelfTestState.Run();
             CompatSelfTestFix.Run();
+            CompatSelfTestWatch.Run();
+            CompatSelfTestProbe.Run();
+            CompatSelfTestStore.Run();
         }
 
         static void CheckDiff()
         {
-            SortedDictionary<string, object> before = Items("a", "1", "b", "2", "c", "3");
-            SortedDictionary<string, object> after = Items("a", "1", "b", "9", "d", "4");
-            List<CompatChange> list = CompatDiff.Diff("eai", before, after);
+            SortedDictionary<string, object> before = DbItems("a", "1", "b", "2", "c", "3");
+            SortedDictionary<string, object> after = DbItems("a", "1", "b", "9", "d", "4");
+            List<CompatChange> list = Diff("db:X", before, after);
             True("diff count", list.Count == 3);
             Same("diff changed", "b changed", list[0].Key + " " + list[0].Change);
             Same("diff removed", "c removed", list[1].Key + " " + list[1].Change);
@@ -48,9 +51,9 @@ namespace U8Co
             x["f.xml"] = probed;
             SortedDictionary<string, object> y = CompatScope.NewItems();
             y["f.xml"] = loaded;
-            True("diff canon", CompatDiff.Diff("eai", y, x).Count == 0);
+            True("diff canon", Diff("eai", y, x).Count == 0);
             loaded["size"] = 11;
-            True("diff nested", CompatDiff.Diff("eai", y, x).Count == 1);
+            True("diff nested", Diff("eai", y, x).Count == 1);
         }
 
         static void CheckStatus()
@@ -58,18 +61,17 @@ namespace U8Co
             CompatScope cur = Scope("components", Items("k", "v"));
             CompatScope same = Scope("components", Items("k", "v"));
             Same("status unknown", "unknown", CompatDiff.ScopeStatus(same, CompatScope.Failed("components", "x"), 0));
-            Same("status unknown null", "unknown", CompatDiff.ScopeStatus(same, null, 0));
+            Same("status failed drift", "drift", CompatDiff.ScopeStatus(same, CompatScope.Failed("components", "x"), 1));
             Same("status new", "new", CompatDiff.ScopeStatus(null, cur, 0));
             Same("status ok", "ok", CompatDiff.ScopeStatus(same, cur, 0));
             Same("status drift", "drift", CompatDiff.ScopeStatus(same, cur, 1));
-            cur.Absolute = true;
-            Same("status absolute", "drift", CompatDiff.ScopeStatus(null, cur, 0));
         }
 
         static void CheckSummary()
         {
             Same("summary pending", "pending", CompatDiff.Summary(false, true, true, true));
-            Same("summary unknown", "unknown", CompatDiff.Summary(true, true, true, true));
+            Same("summary failed drift", "drift", CompatDiff.Summary(true, true, true, true));
+            Same("summary unknown", "unknown", CompatDiff.Summary(true, true, true, false));
             Same("summary drift", "drift", CompatDiff.Summary(true, false, false, true));
             Same("summary no_baseline", "no_baseline", CompatDiff.Summary(true, false, false, false));
             Same("summary ok", "ok", CompatDiff.Summary(true, false, true, false));
@@ -78,7 +80,7 @@ namespace U8Co
         static void CheckEvaluate()
         {
             CompatInventory latest = Inventory(Items("x|ADODB.Connection|", "ok"));
-            CompatScope db = Scope("UFDATA_801_2024", Items("T1", "table"));
+            CompatScope db = Scope("UFDATA_801_2024", DbItems("T1", "table"));
             db.Acc = "801";
             latest.Databases["UFDATA_801_2024"] = db;
             CompatEvalInput input = Input(latest, null);
@@ -90,33 +92,33 @@ namespace U8Co
             CompatEval eval = CompatDiff.Evaluate(input);
             Same("eval ok", "ok", eval.Summary);
             Same("eval db new", "new", eval.Databases[0].Status);
-            CompatScope before = Scope("UFDATA_801_2024", Items("T1", "view"));
+            CompatScope before = Scope("UFDATA_801_2024", DbItems("T1", "view"));
             before.Acc = "801";
             baseline.Databases["UFDATA_801_2024"] = before;
             eval = CompatDiff.Evaluate(input);
             Same("eval db drift", "drift", eval.Summary);
             Same("eval change scope", "db:UFDATA_801_2024", eval.Changes[0].Scope);
             baseline.Databases.Clear();
-            latest.Sections["signatures"].Absolute = true;
+            latest.Sections["signatures"] = Scope("signatures", Items("x|ADODB.Connection|", "mismatch"));
             Same("eval absolute", "drift", CompatDiff.Evaluate(input).Summary);
-            latest.Sections["signatures"].Absolute = false;
+            Same("eval absolute no baseline", "drift", CompatDiff.Evaluate(Input(latest, null)).Summary);
+            latest.Sections["signatures"] = Scope("signatures", Items("x|ADODB.Connection|", "ok"));
             latest.Sections["eai"] = CompatScope.Failed("eai", "探测出错 IOException");
             Same("eval section error", "unknown", CompatDiff.Evaluate(input).Summary);
             latest.Sections.Remove("eai");
-            input.BaselineError = "baseline.json 无法读取";
+            input.StoreError = "baseline.json 无法读取";
             Same("eval baseline corrupt", "unknown", CompatDiff.Evaluate(input).Summary);
         }
 
         static void CheckKeyTable()
         {
-            string v1 = CompatRefs.VersionOf("AA\nBB\n");
-            True("refs version", v1.Length == 16 && v1 == CompatRefs.VersionOf("AA\nBB\n") && v1 != CompatRefs.VersionOf("AA\n"));
-            string names = CompatProbeRun.KeyTable(",AB,CD,AB,X-Y,", false);
+            string names = CompatDbProbe.KeyTable(",AB,CD,AB,X-Y,", false);
             True("keys names", names != null && names.Contains("(N'AB'),(N'CD');") && !names.Contains("X-Y")
                 && names.StartsWith(CompatDbSql.NameKeys, StringComparison.Ordinal));
-            string ids = CompatProbeRun.KeyTable(",12,34,1x,", true);
+            string ids = CompatDbProbe.KeyTable(",12,34,1x,", true);
+            True("keys pattern", CompatDbProbe.KeyTable(",ABC%,", false).Contains("(N'ABC%');"));
             True("keys ids", ids != null && ids.Contains("(12),(34);") && !ids.Contains("1x"));
-            True("keys none", CompatProbeRun.KeyTable(",,x'y,", false) == null && CompatProbeRun.KeyTable(",a,", true) == null);
+            True("keys none", CompatDbProbe.KeyTable(",,x'y,", false) == null && CompatDbProbe.KeyTable(",a,", true) == null);
         }
 
         static void CheckRefs()
@@ -126,6 +128,9 @@ namespace U8Co
             True("refs has UA_Account", Array.IndexOf(names, "UA_Account") >= 0);
             string[] parsed = CompatRefs.Parse("Tbl_A\r\nab\n9abc\nbad-name\ntbl_a\n\nTbl_B\n");
             Same("refs parse", "Tbl_A,Tbl_B", string.Join(",", parsed));
+            Same("refs patterns", "abc%,%_xyz", string.Join(",", CompatRefs.Parse("abc%\n%_xyz\na%\n%\n")));
+            True("refs split", !Array.Exists(names, CompatNames.IsPattern)
+                && Array.TrueForAll(CompatRefs.Patterns(), CompatNames.IsPattern));
             List<string> values = new List<string>();
             for (int i = 0; i < 50; i++)
             {
@@ -194,22 +199,24 @@ namespace U8Co
 
         static void CheckView()
         {
+            // signatures 里不是 ok 的行都是差异。
             SortedDictionary<string, object> many = CompatScope.NewItems();
             for (int i = 0; i < 250; i++)
             {
-                many["k" + i.ToString("000")] = "v";
+                many["k" + i.ToString("000")] = "missing";
             }
             CompatInventory latest = Inventory(many);
-            latest.Databases["UFDATA_801_2024"] = Scope("UFDATA_801_2024", Items("T1", "table", "T1.c", "int(4,10,0) null"));
+            latest.Databases["UFDATA_801_2024"] = Scope("UFDATA_801_2024", DbItems("T1", "table", "T1.c", "int(4,10,0) null"));
             latest.Databases["UFDATA_801_2024"].Acc = "801";
             latest.Databases["UFDATA_801_2024"].Year = 2024;
             CompatInventory baseline = Inventory(CompatScope.NewItems());
             baseline.AcceptedAt = "2026-01-01T00:00:00Z";
             CompatEval eval = CompatDiff.Evaluate(Input(latest, baseline));
-            Dictionary<string, object> body = Map(new JavaScriptSerializer().Serialize(CompatView.Status(eval, latest, baseline, true)));
+            Dictionary<string, object> body = Map(new JavaScriptSerializer().Serialize(CompatSnapshot.Build(eval, latest, baseline, 0).Status(true)));
             string[] keys = new string[]
             {
-                "ok", "summary", "checked_at", "baseline", "sections", "databases", "changes", "changes_truncated", "inventory"
+                "ok", "summary", "checked_at", "baseline", "sections", "databases", "changes", "changes_truncated", "recorded",
+                "inventory"
             };
             for (int i = 0; i < keys.Length; i++)
             {
@@ -222,7 +229,7 @@ namespace U8Co
             Dictionary<string, object> sec = (Dictionary<string, object>)((object[])body["sections"])[0];
             True("view section", (string)sec["name"] == "signatures" && (int)sec["items"] == 250 && (int)sec["changes"] == 250);
             True("view inventory", ((Dictionary<string, object>)body["inventory"]).ContainsKey("db:UFDATA_801_2024"));
-            True("view no detail", !CompatView.Status(eval, latest, null, false).ContainsKey("inventory"));
+            True("view no detail", !CompatSnapshot.Build(eval, latest, null, 0).Status(false).ContainsKey("inventory"));
         }
 
         static void CheckQueue()
@@ -266,13 +273,47 @@ namespace U8Co
             return items;
         }
 
+        // 账套库的条目：键写成输出的样子（T1、T1.a、P1(params)、V1#body），拆成对象和各项。
+        internal static SortedDictionary<string, object> DbItems(params string[] pairs)
+        {
+            SortedDictionary<string, object> items = CompatScope.NewItems();
+            for (int i = 0; i + 1 < pairs.Length; i += 2)
+            {
+                int cut = pairs[i].IndexOfAny(new char[] { '.', '(', '#' });
+                string name = cut < 0 ? pairs[i] : pairs[i].Substring(0, cut);
+                object parts;
+                if (!items.TryGetValue(name, out parts))
+                {
+                    parts = new CompatParts();
+                    items[name] = parts;
+                }
+                ((CompatParts)parts)[cut < 0 ? CompatParts.Kind : pairs[i].Substring(cut)] = pairs[i + 1];
+            }
+            return items;
+        }
+
         internal static CompatScope Scope(string name, SortedDictionary<string, object> items)
         {
             CompatScope scope = new CompatScope();
             scope.Name = name;
             scope.Items = items;
             scope.CheckedAt = "2026-01-02T03:04:05Z";
+            if (items != null)
+            {
+                scope.Watched = CompatNames.Set(items.Keys);
+            }
             return scope;
+        }
+
+        // 两边监控的名单相同时的差异。
+        internal static List<CompatChange> Diff(string scope, SortedDictionary<string, object> before,
+            SortedDictionary<string, object> after)
+        {
+            CompatScope a = Scope("X", before);
+            CompatScope b = Scope("X", after);
+            a.Watched = CompatNames.Set(a.Watched, b.Watched);
+            b.Watched = a.Watched;
+            return new CompatWatch(scope, a, b, new string[0]).Run().Changes;
         }
 
         internal static CompatInventory Inventory(SortedDictionary<string, object> signatures)
@@ -299,6 +340,20 @@ namespace U8Co
             job.ConnString = "x";
             job.EnqueuedUtc = DateTime.UtcNow;
             return job;
+        }
+
+        // state.json 的文本：sections、databases 里的内容照给的写。
+        internal static string StateText(string sections, string databases)
+        {
+            return "{\"format\":2,\"sections\":{" + sections + "},\"databases\":{" + databases
+                + "},\"recorded\":{\"baseline\":null,\"sections\":{}}}";
+        }
+
+        internal static void BadState(string name, string text)
+        {
+            string error;
+            string note;
+            True(name, CompatJson.Parse(text, false, false, out error, out note) == null && error != null && note == null);
         }
 
         static void Throws(string name, string json)

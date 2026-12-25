@@ -1,6 +1,6 @@
 """命令行：U8 兼容性自检 compat status、compat check。由 u8co_cli_assist 并入。
 
-compat status [--detail]：最近一次自检的结果，不要账套和口令
+compat status [--detail]：最近一次自检的结果（summary、recorded、各范围与账套库的状态和差异），不要账套和口令
 compat check --acc 801 --year 2026 --operator op001 --date 2026-09-27：立即自检，登录一次（须是账套主管）
 """
 

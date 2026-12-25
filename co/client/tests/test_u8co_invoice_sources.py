@@ -100,7 +100,7 @@ class InvoiceSourcesTests(unittest.TestCase):
         self.assertEqual((sent["type"], sent["source_type"]), ("purchase_in", "arrival"))
         self.assertEqual(sent["sources"], _SOURCES)
         self.assertEqual(invoice_body(_call(), InvoiceSources(_SOURCES, kind="arrival"))["type"], "arrival")
-        for kind, source in (("arrival", "dispatch"), ("purchase_in", "purchase_return"), ("dispatch", "")):
+        for kind, source in (("arrival", "dispatch"), ("purchase_in", "production_order"), ("dispatch", "")):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
                 invoice_body(_call(), InvoiceSources(_SOURCES, None, source, kind))
 

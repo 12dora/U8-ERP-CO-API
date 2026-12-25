@@ -19,7 +19,7 @@ namespace U8Co
         static readonly string[] BodyFixed = new string[]
         {
             "editprop", "A", "id", "", "pbvid", "", "cbaccounter", "", "ioritotal", "0", "itotal", "0",
-            "bexbill", "False", "isPayment", "0", "isSettle", "0", "bcosting", "False",
+            "isPayment", "0", "isSettle", "0", "bcosting", "False",
             "brettax", "0", "bgift", "0"
         };
 
@@ -33,7 +33,7 @@ namespace U8Co
         static void StampHead(InvJob job, object dom)
         {
             Dictionary<string, object> rd = job.Rd;
-            bool plain = job.BillType == "02";
+            bool plain = job.BillType == PuBillType.Plain;
             Dictionary<string, object> head = job.Head;
             string maker = job.Ctx.Session.OperatorName == null ? "" : job.Ctx.Session.OperatorName.Trim();
             object row = DomRows.AddRow(dom);
@@ -41,8 +41,8 @@ namespace U8Co
             {
                 List<string> schema = DomRows.Schema(dom);
                 PutPairs(dom, row, schema, HeadFixed);
-                Put(dom, row, schema, "ivtid", plain ? "8165" : MetaFieldsVt.Stamp(job.Ctx.Conn, "purchase_invoice"));
-                Put(dom, row, schema, "idiscounttaxtype", plain ? "1" : "0");
+                Put(dom, row, schema, "ivtid", PuBillType.Template(job.Ctx.Conn, job.BillType));
+                Put(dom, row, schema, "idiscounttaxtype", TaxKind(job));
                 Put(dom, row, schema, "cpbvbilltype", job.BillType);
                 Put(dom, row, schema, "cpbvcode", job.Code);
                 Put(dom, row, schema, "dpbvdate", job.Date);
@@ -78,6 +78,16 @@ namespace U8Co
             }
         }
 
+        // 扣税类别：专用 0 应税外加，普通 1 应税内含，运费按请求、缺省 1。
+        static string TaxKind(InvJob job)
+        {
+            if (job.BillType == PuBillType.Freight)
+            {
+                return TaxInside(PuInvReq.Text(job.Head, TaxKindKey)) ? "1" : "0";
+            }
+            return job.BillType == PuBillType.Plain ? "1" : "0";
+        }
+
         static void FillBody(InvJob job, object dom)
         {
             List<string> schema = DomRows.Schema(dom);
@@ -103,16 +113,21 @@ namespace U8Co
             {
                 Put(dom, row, schema, AmountNames[k], line.Amt[AmountNames[k + 1]]);
             }
-            bool tax = job.BillType != "02" && line.Amt["btaxcost"] == "1";
+            bool tax = job.BillType != PuBillType.Plain && line.Amt["btaxcost"] == "1";
             Put(dom, row, schema, "btaxcost", tax ? "True" : "False");
             Put(dom, row, schema, "cinvcode", CoRows.Col(src, "cInvCode"));
-            Put(dom, row, schema, "ipbvquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
+            if (line.Qty != 0m)
+            {
+                Put(dom, row, schema, "ipbvquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
+            }
             decimal rate = Num(CoRows.Col(src, "InvRate"));
             Put(dom, row, schema, "iinvexchrate", rate.ToString("0.######", CultureInfo.InvariantCulture));
             Put(dom, row, schema, "inum", rate > 0m ? StockUnits.Price(line.Qty / rate) : "0");
             Put(dom, row, schema, "igrouptype", Or(CoRows.Col(src, "GroupType"), "0"));
             Copy(dom, row, schema, "cgroupcode", CoRows.Col(src, "cGroupCode"));
             Copy(dom, row, schema, "ccomunitcode", CoRows.Col(src, "cComUnitCode"));
+            // 客户端参照存货时费用标志 bExBill 取存货的「应税劳务」属性，三种发票相同。
+            Put(dom, row, schema, "bexbill", Bool(CoRows.Col(src, "Service")));
             Put(dom, row, schema, "bservice", Bool(CoRows.Col(src, "Service")));
             Put(dom, row, schema, "binvbatch", Bool(CoRows.Col(src, "InvBatch")));
             Put(dom, row, schema, "binvtype", Bool(CoRows.Col(src, "InvType")));

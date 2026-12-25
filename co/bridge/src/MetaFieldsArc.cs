@@ -39,8 +39,11 @@ namespace U8Co
             new string[] { "customer_address", "CusDeliverAddRef" },
             new string[] { "user_define", "Userdefine", "UserdefineRef" },
             new string[] { "customer_inventory", "CusInvContrapose", "CusInvContraposeRef" },
+            new string[] { "vendor_inventory", "VenAndInv", "VenAndInvRef" },
             new string[] { "exchange_rate", "exch", "exchRef" },
             new string[] { "reason", "Reason", "ReasonRef" },
+            new string[] { "shipping_choice", "ShippingChoice", "ShippingChoiceRef" },
+            new string[] { "pay_condition", "PayCondition", "PayConditionRef" },
             new string[] { "account", "code", "codeRef" },
             new string[] { "project", "FItemRef" },
             new string[] { "bank", "Bank", "BankRef" },
@@ -68,7 +71,8 @@ namespace U8Co
             new string[] { ArcPartner.CustomerBank, "branch" },
             new string[] { ArcPartner.VendorBank, "branch" },
             new string[] { ArcKindRo.Project, "citemccode" },
-            new string[] { ArcReason.Name, ArcReason.TypeTag }
+            new string[] { ArcReason.Name, ArcReason.TypeTag },
+            new string[] { ArcKindRwMore.InvPos, "iprior" }
         };
 
         internal static Dictionary<string, object> Build(WorkContext ctx, ArcKind kind)
@@ -113,16 +117,12 @@ namespace U8Co
             {
                 return new string[0];
             }
-            if (kind.SqlMap != null)
-            {
-                return new List<string>(kind.SqlMap.Tags).ToArray();
-            }
-            if (string.IsNullOrEmpty(kind.RsFile))
+            if (kind.SqlMap == null && string.IsNullOrEmpty(kind.RsFile))
             {
                 return new string[0];
             }
             List<string> list = new List<string>();
-            IList<string> tags = ArcMap.Of(kind).Tags;
+            IList<string> tags = (kind.SqlMap ?? ArcMap.Of(kind)).Tags;
             for (int i = 0; i < tags.Count; i++)
             {
                 if (!kind.Blocked(tags[i]))

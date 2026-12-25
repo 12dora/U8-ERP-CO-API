@@ -7,12 +7,13 @@ namespace U8Co
 {
     // 库结构探测的引用清单：被引用的库对象名（表、视图、存储过程、函数；内嵌资源 res/compat-refs.txt，由 scripts/gen-compat-refs.py
     // 从源码生成，不手工维护）。多收的名字无害：探测只保留在库里真实存在的对象。
+    // 含 % 的一行是名字模式（如 abc%、%_xyz，只有 % 是通配符），用于名字由用户的设置决定的一族表。
     internal static class CompatRefs
     {
         public const string Resource = "res/compat-refs.txt";
         static readonly object Gate = new object();
         static string[] _names;
-        static string _version;
+        static string[] _patterns;
 
         public static string[] Names()
         {
@@ -23,14 +24,19 @@ namespace U8Co
             }
         }
 
-        // 引用清单的版本：清单原文 SHA-256 的前 16 位十六进制。账套库快照记下它，清单变了（桥升级）就当天重探。
-        public static string Version()
+        public static string[] Patterns()
         {
             lock (Gate)
             {
                 Ensure();
-                return _version;
+                return _patterns;
             }
+        }
+
+        // 现在监控的全部名字和名字模式。
+        public static HashSet<string> Watched()
+        {
+            return CompatNames.Set(Names(), Patterns());
         }
 
         static void Ensure()
@@ -39,14 +45,9 @@ namespace U8Co
             {
                 return;
             }
-            string text = Load();
-            _version = VersionOf(text);
-            _names = Parse(text);
-        }
-
-        internal static string VersionOf(string text)
-        {
-            return Crypto.Hex(Crypto.Sha256(Encoding.UTF8.GetBytes(text ?? ""))).Substring(0, 16);
+            string[] lines = Parse(Load());
+            _patterns = Array.FindAll(lines, CompatNames.IsPattern);
+            _names = Array.FindAll(lines, delegate(string line) { return !CompatNames.IsPattern(line); });
         }
 
         static string Load()
@@ -62,16 +63,16 @@ namespace U8Co
             }
         }
 
-        // 一行一个；空行和不是 ASCII 标识符的行跳过，按不区分大小写去重。
+        // 一行一个；空行和不是 ASCII 标识符（模式去掉 % 后）的行跳过，按不区分大小写去重。
         internal static string[] Parse(string text)
         {
             List<string> names = new List<string>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> seen = CompatNames.Set();
             string[] lines = (text ?? "").Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
                 string name = lines[i].Trim();
-                if (Ident(name) && seen.Add(name))
+                if (Ident(name.Replace("%", "")) && seen.Add(name))
                 {
                     names.Add(name);
                 }

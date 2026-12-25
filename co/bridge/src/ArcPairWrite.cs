@@ -3,16 +3,18 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 两列主键可写档案的新增校验（修改、删除没有额外条件，存在与否由 ArcWrite 查）。
+    // 两列主键可写档案的新增校验（修改、删除没有额外条件；存在与否由写入方查）。
     // 自定义项档案：自定义项号要在 UserDef_Base 里、设成「需要建档」（bArchive=1）、不取自其他档案（cRelArchive 为空），
-    // 档案值不超过使用长度 iLength（定长 bFixLength=1 时必须等长）。客户存货对照：客户、存货都要存在。
+    // 档案值不超过使用长度 iLength（定长 bFixLength=1 时必须等长）。客户存货对照：客户、存货都要存在；供应商存货对照：供应商、存货都要存在。
     internal static class ArcPairWrite
     {
         internal const string Define = "user_define";
         internal const string Contra = "customer_inventory";
+        internal const string VenContra = "vendor_inventory";
         const string DefSql = "SELECT bArchive AS arc, iLength AS len, bFixLength AS fix, ISNULL(cRelArchive, N'') AS rel"
             + " FROM UserDef_Base WHERE cID=?";
         const string CusSql = "SELECT cCusCode FROM Customer WHERE cCusCode=?";
+        const string VenSql = "SELECT cVenCode FROM Vendor WHERE cVenCode=?";
         const string InvSql = "SELECT cInvCode FROM Inventory WHERE cInvCode=?";
 
         public static void Check(object conn, ArcReq req)
@@ -29,9 +31,10 @@ namespace U8Co
                 CheckDefine(conn, first, second);
                 return;
             }
-            if (Rows.Scalar(conn, CusSql, new object[] { first }) == null)
+            bool vendor = req.Kind.Name == VenContra;
+            if (Rows.Scalar(conn, vendor ? VenSql : CusSql, new object[] { first }) == null)
             {
-                throw ArcReq.Bad("客户 " + first + " 不存在");
+                throw ArcReq.Bad((vendor ? "供应商 " : "客户 ") + first + " 不存在");
             }
             if (Rows.Scalar(conn, InvSql, new object[] { second }) == null)
             {

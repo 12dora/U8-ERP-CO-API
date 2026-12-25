@@ -6,11 +6,11 @@ namespace U8Co
 {
     // 命令行（两种都必须用 --root 指定运行目录）：
     // --check-compat [--strict] 在前台跑一轮服务器侧探测（不登录、不探测账套库），只对照 <运行目录>\compat 下基线的服务器侧各节
-    // （不看 latest.json 里的账套库快照），打印与 compat/status 相同形状的 JSON（纯 ASCII），不写任何文件；
+    // 连同 state.json 里的自动记录（两份文件的账套库部分都不看），打印与 compat/status 相同形状的 JSON（纯 ASCII），不写任何文件；
     // --strict 时 summary 不是 ok 退出码 2。
     // 读文件时先去掉账套库部分再校验，账套库部分的问题不影响它。
-    // --compat-accept [--note <备注>]：在本进程跑一轮服务器侧探测，账套库取 latest.json 里各库最近一次成功的快照，写 baseline.json，
-    // 打印各范围的条数，审计 compat_accepted；服务器侧探测失败时拒绝（退出码 1）。运行中的服务一分钟内读到新基线。
+    // --compat-accept [--note <备注>]：在本进程跑一轮服务器侧探测，账套库取 state.json 里各库最近一次成功的快照，写 baseline.json
+    // （内容见 CompatAccept），打印各范围的条数和没读到的条目，读不了的 state.json 改名留存，审计 compat_accepted；服务器侧探测失败时拒绝（退出码 1）。运行中的服务一分钟内读到新基线。
     // 有 config.json 时按它的 u8Home、compatPatchVendors、auditLog；--u8-home 优先。
     internal static class CompatCli
     {
@@ -41,7 +41,7 @@ namespace U8Co
                 Console.Error.WriteLine(problem);
                 return 1;
             }
-            CompatState.Load(false, !accept);
+            CompatState.Load(false, !accept, vendors);
             CompatRound round = CompatServer.Round(vendors, CompatRun.ProbeLimitMs + 5000);
             if (round == null)
             {
@@ -121,29 +121,23 @@ namespace U8Co
                 Console.Error.WriteLine("服务器侧探测失败，不接受基线：" + problem);
                 return 1;
             }
-            CompatInventory inv = CompatState.NewBaseline(note);
-            string error = null;
-            try
+            CompatAccept accept = CompatState.Accept(note);
+            problem = CompatStore.Write(accept.Baseline, true);
+            if (problem != null)
             {
-                if (!CompatStore.Write(CompatStore.BaselineName, inv, true))
-                {
-                    error = "运行目录不可写";
-                }
-            }
-            catch (Exception ex)
-            {
-                error = ex.GetType().Name;
-            }
-            if (error != null)
-            {
-                Console.Error.WriteLine("baseline.json 写入失败：" + error);
+                Console.Error.WriteLine(problem);
                 return 1;
             }
-            Dictionary<string, object> evt = CompatAudit.Accepted(inv);
+            Dictionary<string, object> evt = CompatAudit.Accepted(accept);
             AuditEvent.Write("compat_accepted", evt);
             evt["ok"] = true;
-            evt["accepted_at"] = inv.AcceptedAt;
+            evt["accepted_at"] = accept.Baseline.AcceptedAt;
             Console.WriteLine(SigReport.AsciiJson(evt));
+            problem = CompatState.StateError == null ? null : CompatStore.SetAside();
+            if (problem != null)
+            {
+                Console.Error.WriteLine("注意：" + problem + "，自检在它能读之前不自动记录");
+            }
             if (SigCheck.HealthSummary() != "ok")
             {
                 Console.Error.WriteLine("注意：COM 签名自检仍报 " + SigCheck.HealthSummary() + "，接受基线后 signatures 仍为 drift");

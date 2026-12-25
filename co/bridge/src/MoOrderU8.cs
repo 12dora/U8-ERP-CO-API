@@ -92,14 +92,17 @@ namespace U8Co
             Step("DataObjectReBuilder.MergeWithExclude", _n.Merge, new object[] { part, ds, exclude });
         }
 
-        public bool StFlag(int allocateId)
+        // U8 卡片删除子件前的检查：有材料出库（GetSTFlag）或领料申请（GetSTApplyFlag）就不删。
+        public void RequireNoIssue(int allocateId)
         {
-            return Flag("BFMomProcess_GetSTFlag", _n.StFlag, allocateId);
-        }
-
-        public bool StApplyFlag(int allocateId)
-        {
-            return Flag("BFMomProcess_GetSTApplyFlag", _n.StApply, allocateId);
+            if (Flag("BFMomProcess_GetSTFlag", _n.StFlag, allocateId))
+            {
+                throw new BridgeException(409, "state_mismatch", MoCompSql.OutText);
+            }
+            if (Flag("BFMomProcess_GetSTApplyFlag", _n.StApply, allocateId))
+            {
+                throw new BridgeException(409, "state_mismatch", MoCompSql.AppText);
+            }
         }
 
         bool Flag(string name, MethodInfo m, int allocateId)
@@ -114,6 +117,15 @@ namespace U8Co
         public void Edit(DataSet ds, MoPlan plan)
         {
             Before("MOrder 赋值", delegate { MoOrderBe.Open(ds).Apply(plan); });
+        }
+
+        // 自由项变了的子件由业务对象取物料（检查同 U8 子件页）。
+        public void Parts(DataSet ds, MoCompRun run)
+        {
+            if (run.Ops.Exists(delegate(MoCompOp op) { return op.FreeChanged; }))
+            {
+                Before("子件 SetPartId", delegate { MoOrderBe.Open(ds).Parts(run); });
+            }
         }
 
         void Before(string name, Action step)

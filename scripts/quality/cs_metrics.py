@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# co/**/*.cs：文件非空非注释行，以及 lizard 的函数 NLOC、圈复杂度、参数个数。
+# co/**/*.cs 和 scripts/quality/sql/*.cs：文件非空非注释行，以及 lizard 的函数 NLOC、圈复杂度、参数个数。
 # 没有基线。函数度量固定用 lizard 1.17.13，不把 lizard 装进本仓库。
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LIZARD_VERSION = "1.17.13"
+GATE = Path("scripts/quality/sql")
 LIMIT_FILE = 500
 LIMIT_NLOC = 60
 LIMIT_CCN = 10
@@ -122,7 +123,7 @@ def _under_co(path: Path) -> bool:
         rel = path.resolve().relative_to(ROOT)
     except ValueError:
         return False
-    return bool(rel.parts) and rel.parts[0] == "co"
+    return rel.parts[:1] == ("co",) or rel.parts[:3] == GATE.parts
 
 
 def iter_files(selected: list[Path] | None) -> list[Path]:
@@ -133,11 +134,9 @@ def iter_files(selected: list[Path] | None) -> list[Path]:
             if candidate.is_file() and _under_co(candidate):
                 picked.append(candidate)
         return picked
-    root = ROOT / "co"
-    if not root.is_dir():
-        return []
     return [
         path
+        for root in (ROOT / "co", ROOT / GATE)
         for path in root.rglob("*.cs")
         if path.is_file() and not any(part in SKIP_DIRS for part in path.relative_to(ROOT).parts)
     ]

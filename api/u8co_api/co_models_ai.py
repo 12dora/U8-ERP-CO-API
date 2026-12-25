@@ -38,6 +38,8 @@ ResolveArchive = Literal[
     "district_class",
     "trade_class",
     "expense_item",
+    "shipping_choice",
+    "pay_condition",
     "aa_bank",
     "pay_agreement",
     "operator",

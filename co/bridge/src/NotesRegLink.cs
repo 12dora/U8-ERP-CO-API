@@ -32,12 +32,12 @@ namespace U8Co
                 ArapCo.InTrans(ctx, "NoteInsert+SaveVouch", delegate(out string m)
                 {
                     note = AddNote(ctx, plan);
-                    if (!saver.Save(doms, out m))
+                    SavedAsk saved = ArapCo.SaveNew(ctx, saver, kind, doms, out m);
+                    if (saved == null)
                     {
                         return false;
                     }
-                    receipt = NewId(ctx, kind, spec, doms[0]);
-                    DocMark.Created(ctx.Conn, kind, receipt, "");
+                    receipt = saved.Id;
                     m = NotesRegSql.Tie(ctx.Conn, plan, note, receipt);
                     DryRun.Set("note_id", note);
                     return m.Length == 0;
@@ -67,23 +67,6 @@ namespace U8Co
                 throw new BridgeException(409, "u8_rejected", "写入票据后没有按票据号读到唯一的一张，已回滚");
             }
             CoRows.Note(ctx.Item, "AP_Note " + id.ToString(CultureInfo.InvariantCulture));
-            return id;
-        }
-
-        // SaveVouch 把新 iID、单号写回表头 DOM；没有主键时按单号在本连接（事务内）找。
-        static int NewId(WorkContext ctx, VoucherKind kind, ArapSpec spec, object headDom)
-        {
-            List<Dictionary<string, object>> rows = Rows.FromDom(headDom, 1);
-            if (rows == null || rows.Count == 0)
-            {
-                return 0;
-            }
-            int id = CoRows.AsId(CoRows.Col(rows[0], kind.IdColumn));
-            string code = CoRows.Col(rows[0], kind.CodeColumn);
-            if (id <= 0 && code.Length > 0)
-            {
-                id = ArapSql.IdByCode(ctx.Conn, kind, spec, code);
-            }
             return id;
         }
 

@@ -17,6 +17,8 @@ namespace U8Co
         const string ClassSql = "SELECT TOP (101) f.citem_class AS cls FROM fitem f"
             + " WHERE f.ctable = N'fitemss' + f.citem_class AND OBJECT_ID(N'dbo.' + f.ctable, N'U') IS NOT NULL";
         const string CodeExpr = "(u.cls + ':' + u.citemcode)";
+        // 项目分类另要求分类表 fitemss<大类>class 存在。
+        internal const string HasCategory = " AND OBJECT_ID(N'dbo.' + f.ctable + N'class', N'U') IS NOT NULL";
 
         public static ApiResult Get(WorkContext ctx, ArcReq req)
         {
@@ -86,8 +88,18 @@ namespace U8Co
         // 可用的大类（按编码排序）；给了 cls 只查这一个。数据库里的值再按标识符规则校验一遍才拼表名。
         internal static List<string> Classes(object conn, string cls)
         {
+            return Query(conn, cls, ClassSql);
+        }
+
+        // 有分类表的大类。
+        internal static List<string> CategoryClasses(object conn, string cls)
+        {
+            return Query(conn, cls, ClassSql + HasCategory);
+        }
+
+        static List<string> Query(object conn, string cls, string sql)
+        {
             List<object> args = new List<object>();
-            string sql = ClassSql;
             if (cls != null)
             {
                 sql += " AND f.citem_class=?";

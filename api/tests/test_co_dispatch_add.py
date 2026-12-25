@@ -96,7 +96,7 @@ def test_return_and_invoice_accept_sourced_add() -> None:
         CoUpdateIn.model_validate(_auth(type="sale_invoice", id=9, lines=[_ADD]))
 
 
-@pytest.mark.parametrize("kind", ("product_in", "arrival_reject"))
+@pytest.mark.parametrize("kind", ("arrival_reject",))
 def test_other_generated_kinds_still_refuse_add(kind: str) -> None:
     with pytest.raises(ValidationError, match="不能新增行"):
         CoUpdateIn.model_validate(_auth(type=kind, id=9, lines=[_ADD]))

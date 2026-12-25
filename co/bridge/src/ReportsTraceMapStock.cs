@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 单据追溯的库存、结算、领料部分。调拨、形态转换、组装、拆卸、盘点审核时生成其他出入库单，
+    // 单据追溯的库存、结算、领料部分。调拨、形态转换、组装、拆卸、盘点、不合格品记录审核时生成其他出入库单，
     // 按生成单据表头的来源和 cBusCode（来源单号）认，来源条件同 StockMisc 的下游判断。
     internal static class ReportsTraceMapStock
     {
@@ -10,7 +10,8 @@ namespace U8Co
         internal static readonly string[] ListNodes = new string[]
         {
             "arrival_reject", PuSettleRead.KindName, "transfer", "transfer_request", MaterialApp.KindName,
-            "other_in", "other_out", "shape_change", "assembly", "disassembly", "position_adjust", "stock_check"
+            "other_in", "other_out", "shape_change", "assembly", "disassembly", "position_adjust", "stock_check",
+            StockScrap.RecordName, StockScrap.DisposalName
         };
 
         // { 来源类型, 表头, 单号列, 库存单据短码 }：生成单据的来源条件按短码取 StockMisc.MadeFilter。
@@ -20,7 +21,8 @@ namespace U8Co
             new string[] { "shape_change", "AssemVouch", "cAVCode", "15" },
             new string[] { "assembly", "AssemVouch", "cAVCode", "13" },
             new string[] { "disassembly", "AssemVouch", "cAVCode", "14" },
-            new string[] { "stock_check", "CheckVouch", "cCVCode", "18" }
+            new string[] { "stock_check", "CheckVouch", "cCVCode", "18" },
+            new string[] { StockScrap.RecordName, "ScrapVouch", "cSpCode", StockScrap.RecordSt }
         };
 
         // { 生成的类型, 表头, 表体 }
@@ -34,9 +36,13 @@ namespace U8Co
         {
             for (int i = 0; i < Generators.Length; i++)
             {
+                string[] types = StockMisc.MadeTypes(Generators[i][3]);
                 for (int j = 0; j < Generated.Length; j++)
                 {
-                    all.Add(Generate(Generators[i], Generated[j]));
+                    if (System.Array.IndexOf(types, Generated[j][0]) >= 0)
+                    {
+                        all.Add(Generate(Generators[i], Generated[j]));
+                    }
                 }
             }
             all.Add(ReportsTraceMap.E("transfer_request", "transfer", "u.ID", "d.ID",
@@ -57,8 +63,8 @@ namespace U8Co
             string st = from[3];
             string source = from[1] + " u JOIN " + to[1] + " r ON r.cBusCode=u." + from[2] + " AND " + StockMisc.MadeFilter(st)
                 + " JOIN " + to[2] + " d ON d.ID=r.ID";
-            // 形态转换、组装、拆卸同表，按 cVouchType 分开。
-            string cond = from[1] == "AssemVouch" ? " AND u.cVouchType=N'" + st + "'" : "";
+            // 同表的来源单据按 cVouchType 分开。
+            string cond = StockMisc.SharesTable(st) ? " AND u.cVouchType=N'" + st + "'" : "";
             return ReportsTraceMap.E(from[0], to[0], "u.ID", "d.ID", source, cond);
         }
     }

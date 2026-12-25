@@ -6,6 +6,7 @@ namespace U8Co
     // 采购退货单（红字到货单）：同 PU_ArrivalVouch / PU_ArrivalVouchs，iBillType=1、bNegative=1，数量金额为负。
     // 与蓝字到货单同一个 CO 单据类型（vt 2、卡片 26、iVTid 8169），只是 Init 的 bPositive / sBillType 不同（见 RedInit）。
     // 参照原蓝字到货单行（缺省，iCorId = 原行 Autoid）或采购订单行（iPOsID）生成；读取、审核、删除走 PurchaseCo / PuRetDel。
+    // 可参照多张同类来源（GenSources），合单条件见 PuGenSame。
     // 到货拒收单（arrival_reject）同表 iBillType=2：只参照蓝字到货单行，Init 的 sBillType 是 "2"，U8 回写来源行的拒收数量。
     internal static partial class PuRet
     {
@@ -41,16 +42,13 @@ namespace U8Co
             + " m.cBusType, m.cexch_name, convert(varchar(40), convert(decimal(28,10), isnull(m.nflat,1))) as nflat,"
             + " convert(varchar(40), isnull(m.iTaxRate,0)) as iTaxRate, m.cPOID as PoCode"
             + " from PO_Pomain m where m.POID=?";
-        const string FreeOf = "case when isnull({0}.cFree1,N'')+isnull({0}.cFree2,N'')+isnull({0}.cFree3,N'')+isnull({0}.cFree4,N'')"
-            + "+isnull({0}.cFree5,N'')+isnull({0}.cFree6,N'')+isnull({0}.cFree7,N'')+isnull({0}.cFree8,N'')+isnull({0}.cFree9,N'')"
-            + "+isnull({0}.cFree10,N'')<>N'' then '1' else '0' end as HasFree";
         static readonly string ArrLineSql = "select s.cInvCode, convert(varchar(40), " + ArrLeftExpr + ") as SrcLeft,"
             + " convert(varchar(40), " + RejLeftExpr + ") as RejLeft,"
             + " s.cbcloser as LineCloser, s.cWhCode as SrcWh, convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost,"
             + " convert(varchar(40), s.iOriTaxCost) as iTaxPrice, convert(varchar(40), s.iOriCost) as iUnitPrice,"
             + " convert(varchar(40), s.iTaxRate) as iPerTaxRate, s.cUnitID, convert(varchar(40), s.iinvexchrate) as ChangRate,"
             + " convert(varchar(40), isnull(s.iQuantity,0)) as SrcQty, convert(varchar(40), s.iNum) as SrcNum,"
-            + " convert(varchar(5), isnull(i.iGroupType,0)) as GroupType, " + string.Format(FreeOf, "s") + ","
+            + " convert(varchar(5), isnull(i.iGroupType,0)) as GroupType" + PuSrcFree.Cols("s") + ","
             + " convert(varchar(20), isnull(s.iPOsID,0)) as PoLine, s.cordercode as OrderCode, s.cBatch as SrcBatch,"
             + " convert(varchar(30), convert(money, m.ufts), 2) as PoUfts,"
             + " convert(varchar(30), convert(money, a.ufts), 2) as ArrUfts"
@@ -62,7 +60,7 @@ namespace U8Co
             + " convert(varchar(40), d.iTaxPrice) as iTaxPrice, convert(varchar(40), d.iUnitPrice) as iUnitPrice,"
             + " convert(varchar(40), d.iPerTaxRate) as iPerTaxRate, d.cUnitID, convert(varchar(40), c.iChangRate) as ChangRate,"
             + " convert(varchar(40), isnull(d.iQuantity,0)) as SrcQty, convert(varchar(40), d.iNum) as SrcNum,"
-            + " convert(varchar(5), isnull(i.iGroupType,0)) as GroupType, " + string.Format(FreeOf, "d") + ","
+            + " convert(varchar(5), isnull(i.iGroupType,0)) as GroupType" + PuSrcFree.Cols("d") + ","
             + " convert(varchar(20), d.ID) as PoLine, m.cPOID as OrderCode, N'' as SrcBatch,"
             + " convert(varchar(30), convert(money, m.ufts), 2) as PoUfts"
             + " from PO_Podetails d inner join PO_Pomain m on m.POID=d.POID left join Inventory i on i.cInvCode=d.cInvCode"
@@ -149,20 +147,21 @@ namespace U8Co
             return generate ? GenBill : OpBill;
         }
 
-        // 登录前校验：表头只收 cWhCode、dDate、cMemo、cDepCode；表体 1 到 200 行，只收 source_line_id、quantity。
-        public static void CheckGenerate(Dictionary<string, object> head, object[] lines)
+        // 登录前校验：表头只收 cWhCode、dDate、cMemo、cDepCode；表体行收 source_line_id、quantity、inum（PuInvReq.RedLineOf）。
+        public static void CheckGenerate(WorkItem item, Dictionary<string, object> head, object[] lines)
         {
-            PuArr.CheckPlainGenerate(head, lines);
+            PuArr.CheckPlainGenerate(item, head, lines);
         }
 
         public static ApiResult Generate(WorkContext ctx, VoucherKind kind, int sourceId,
             Dictionary<string, object> head, object[] lines)
         {
-            CheckGenerate(head, lines);
+            CheckGenerate(ctx.Item, head, lines);
             RetJob job = new RetJob();
             job.Ctx = ctx;
             job.Kind = kind;
-            job.SourceId = sourceId;
+            job.Sources = GenSources.Of(ctx.Item, sourceId, lines);
+            job.Lines = new List<RetLine>();
             job.FromPo = ctx.Item.Source != null && ctx.Item.Source.Name == "purchase_order";
             job.Reject = Reject(kind);
             if (job.Reject && job.FromPo)
@@ -170,21 +169,41 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "到货拒收单只能参照到货单");
             }
             job.Source = Kinds.Find(job.FromPo ? "purchase_order" : "arrival");
-            job.Src = LoadHead(ctx.Conn, job);
+            GenSources.Each(ctx.Item, job.Sources, delegate(GenSource one) { AddSource(ctx.Conn, job, one); });
             // 到货单（含退货单）审批流已发布：生成的单据要走审批，暂不支持。
             PurchaseCo.RefuseFlow(ctx.Conn, kind, new Dictionary<string, object>());
             job.Wh = MfgReq.Text(head, "cwhcode");
             job.Memo = MfgReq.Text(head, "cmemo");
             job.Dept = Or(MfgReq.Text(head, "cdepcode"), CoRows.Col(job.Src, "cDepCode"));
             job.Date = Or(MfgReq.Text(head, "ddate"), ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
-            job.Lines = LoadLines(ctx.Conn, job, lines);
             return Save(job);
         }
 
-        // 来源须已审核、未关闭、普通采购；到货单来源还须是蓝字（iBillType=0）。
-        static Dictionary<string, object> LoadHead(object conn, RetJob job)
+        // 一张来源单据：须与第一张同供应商、币种、汇率、业务类型（PuGenSame）；表头照第一张抄，缺省税率取各行自己的来源。
+        static void AddSource(object conn, RetJob job, GenSource one)
         {
-            Dictionary<string, object> src = Rows.One(conn, job.FromPo ? PoHeadSql : ArrHeadSql, new object[] { job.SourceId });
+            Dictionary<string, object> src = LoadHead(conn, job, one.Id);
+            job.Src = job.Src ?? src;
+            PuGenSame.Of(job.Src).Require(PuGenSame.Of(src), PuGenSame.FirstSource);
+            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(src, "cexch_name"), Rate(CoRows.Col(src, "nflat")));
+            string headRate = CoRows.Col(src, "iTaxRate");
+            for (int i = 0; i < one.Lines.Length; i++)
+            {
+                try
+                {
+                    job.Lines.Add(LoadLine(conn, job, one, i, fx, headRate));
+                }
+                catch (BridgeException ex)
+                {
+                    throw FieldPath.Index(ex, "lines", i);
+                }
+            }
+        }
+
+        // 来源须已审核、未关闭、普通采购；到货单来源还须是蓝字（iBillType=0）。
+        static Dictionary<string, object> LoadHead(object conn, RetJob job, int sourceId)
+        {
+            Dictionary<string, object> src = Rows.One(conn, job.FromPo ? PoHeadSql : ArrHeadSql, new object[] { sourceId });
             if (src == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -208,39 +227,32 @@ namespace U8Co
             return src;
         }
 
-        static List<RetLine> LoadLines(object conn, RetJob job, object[] lines)
+        static RetLine LoadLine(object conn, RetJob job, GenSource one, int index, CurrencyCalc fx, string headRate)
         {
-            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Src, "cexch_name"), Rate(CoRows.Col(job.Src, "nflat")));
-            string headRate = CoRows.Col(job.Src, "iTaxRate");
-            List<RetLine> list = new List<RetLine>();
-            for (int i = 0; i < lines.Length; i++)
+            Dictionary<string, object> raw = PuInvReq.RedLineOf(one.Lines[index]);
+            RetLine line = new RetLine();
+            line.SrcLine = MfgReq.LineId(raw);
+            line.Qty = MfgReq.LineQty(raw);
+            line.Src = Rows.One(conn, job.FromPo ? PoLineSql : ArrLineSql, new object[] { line.SrcLine, one.Id });
+            if (line.Src == null)
             {
-                Dictionary<string, object> raw = PuInvReq.LineOf(lines[i]);
-                RetLine line = new RetLine();
-                line.SrcLine = MfgReq.LineId(raw);
-                line.Qty = MfgReq.LineQty(raw);
-                line.Src = Rows.One(conn, job.FromPo ? PoLineSql : ArrLineSql, new object[] { line.SrcLine, job.SourceId });
-                if (line.Src == null)
-                {
-                    throw new BridgeException(400, "bad_request", "明细行不存在");
-                }
-                if (CoRows.Col(line.Src, "LineCloser").Length > 0)
-                {
-                    throw new BridgeException(409, "state_mismatch", "单据已关闭");
-                }
-                line.PoLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
-                line.Left = PuInv.Num(CoRows.Col(line.Src, job.Reject ? "RejLeft" : "SrcLeft"));
-                RequireLeft(job, line);
-                Units(line, job.Reject);
-                if (CoRows.Col(line.Src, CoRows.FlagOf(line.Src, "bTaxCost") ? "iTaxPrice" : "iUnitPrice").Length == 0)
-                {
-                    throw new BridgeException(409, "state_mismatch", "来源行没有单价");
-                }
-                // 负数量：金额随之为负，单价仍为正。
-                line.Amt = StockGen.PoAmounts(line.Src, -line.Qty, fx, headRate);
-                list.Add(line);
+                throw BridgeException.BadField("lines.source_line_id", "明细行不存在");
             }
-            return list;
+            if (CoRows.Col(line.Src, "LineCloser").Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已关闭");
+            }
+            line.PoLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
+            line.Left = PuInv.Num(CoRows.Col(line.Src, job.Reject ? "RejLeft" : "SrcLeft"));
+            RequireLeft(job, line);
+            line.Aux = PuSrcUnit.OfSource(line.Src, line.Qty, raw);
+            if (CoRows.Col(line.Src, CoRows.FlagOf(line.Src, "bTaxCost") ? "iTaxPrice" : "iUnitPrice").Length == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "来源行没有单价");
+            }
+            // 负数量：金额随之为负，单价仍为正。
+            line.Amt = StockGen.PoAmounts(line.Src, -line.Qty, fx, headRate);
+            return line;
         }
 
         // 不允许超量退货：退货数量不超过来源行的可退数量（到货单：iQuantity − fRetQuantity；订单：PoLeftExpr）；
@@ -253,7 +265,7 @@ namespace U8Co
             }
         }
 
-        // 事务里加锁重读可退数量再核一次：来源行按来源口径；有订单行时，同一订单行上本单退货合计
+        // 来源行加锁后（PuMoves）重读可退数量再核一次：来源行按来源口径；有订单行时，同一订单行上本单退货合计
         // 还不能超过订单行净到货（iArrQTY），挡住参照到货单与参照订单两条路对同一订单行超退。
         static void ReadLeft(object conn, RetJob job)
         {
@@ -281,36 +293,6 @@ namespace U8Co
             }
         }
 
-        // 辅计量同蓝字到货单：固定换算（iGroupType=1）写来源行 cUnitID 和换算率（没有换算率时用 数量 / 件数）；
-        // 无换算不写；浮动换算和带自由项的来源行不支持。
-        static void Units(RetLine line, bool reject)
-        {
-            Dictionary<string, object> src = line.Src;
-            string group = CoRows.Col(src, "GroupType");
-            if (group == "2" || CoRows.Col(src, "HasFree") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "暂不支持浮动换算率/自由项的" + (reject ? "拒收" : "退货") + "生单");
-            }
-            line.Unit = "";
-            line.Rate = 0m;
-            string unit = CoRows.Col(src, "cUnitID");
-            if (group != "1" || unit.Length == 0)
-            {
-                return;
-            }
-            decimal rate = PuInv.Num(CoRows.Col(src, "ChangRate"));
-            decimal num = PuInv.Num(CoRows.Col(src, "SrcNum"));
-            if (rate <= 0m && num != 0m)
-            {
-                rate = PuInv.Num(CoRows.Col(src, "SrcQty")) / num;
-            }
-            if (rate > 0m)
-            {
-                line.Unit = unit;
-                line.Rate = rate;
-            }
-        }
-
         static decimal Rate(string text)
         {
             decimal rate = PuInv.Num(text);
@@ -329,7 +311,7 @@ namespace U8Co
             public VoucherKind Source;
             public bool FromPo;
             public bool Reject;
-            public int SourceId;
+            public GenSource[] Sources;
             public string Code;
             public string Wh;
             public string Memo;
@@ -345,8 +327,7 @@ namespace U8Co
             public int PoLine;
             public decimal Qty;
             public decimal Left;
-            public string Unit;
-            public decimal Rate;
+            public PuSrcUnit Aux;
             public Dictionary<string, object> Src;
             public Dictionary<string, string> Amt;
         }

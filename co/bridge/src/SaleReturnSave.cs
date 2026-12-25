@@ -5,7 +5,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 退货单保存：CoTrans 里带 UPDLOCK 重读原发货行（按选定的未开票 / 已开票规则再查可退数量）与订单行作基准，
-    // GetVoucherNO 取号、Save(h, b, 0, newId)，提交前在同一事务里核对（XE 跟踪实测 U8 在保存里回写）：
+    // GetVoucherNO 取号、Save(h, b, 0, newId)，按 Save 给的主键认定新单（SavedVoucher），提交前在同一事务里核对（XE 跟踪实测 U8 在保存里回写）：
     // 新单行数与负数量合计；原行 iRetQuantity +qty、fretqtywkp（未开票）或 fretqtyykp（已开票）+qty；
     // 挂订单时订单行 fretquantity +qty、iFHQuantity −qty（挂发货行与只挂订单行的都如此）。
     // 不符 409 回滚，审计 detail 记基准与实际值。
@@ -14,15 +14,13 @@ namespace U8Co
         const string NewLinesSql = "select count(*) as n, sum(case when x.iQuantity >= 0 then 1 else 0 end) as pos, "
             + "convert(varchar(40), isnull(sum(-x.iQuantity),0)) as back, sum(case when isnull(x.iCorID,0)<>0 "
             + "or isnull(x.iSOsID,0)<>0 or isnull(xh.cVouchType,'')<>'05' then 1 else 0 end) as odd from DispatchLists x "
-            + "inner join DispatchList xh on xh.DLID=x.DLID where xh.cDLCode=? and xh.bReturnFlag=1";
+            + "inner join DispatchList xh on xh.DLID=x.DLID where xh.DLID=? and xh.bReturnFlag=1";
         const string RetLockSql = "select " + RetRoomCols + " from DispatchLists d with (updlock, holdlock) where d.iDLsID=?";
         const string RetNowSql = "select " + RetRoomCols + " from DispatchLists d where d.iDLsID=?";
         const string SoLockSql = "select convert(varchar(40), isnull(fretquantity,0)) as ret, "
             + "convert(varchar(40), isnull(iFHQuantity,0)) as fh from SO_SODetails with (updlock, holdlock) where iSOsID=?";
         const string SoNowSql = "select convert(varchar(40), isnull(fretquantity,0)) as ret, "
             + "convert(varchar(40), isnull(iFHQuantity,0)) as fh from SO_SODetails where iSOsID=?";
-        const string RetIdByCodeSql = "select top 1 DLID from DispatchList "
-            + "where cDLCode=? and isnull(bReturnFlag,0)=1 order by DLID desc";
 
         static int SaveReturn(RetJob job, object co, object[] doms, out string savedCode)
         {
@@ -37,14 +35,13 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 Dictionary<int, decimal[]> so = ReadReturnBase(ctx.Conn, job);
+                int max = SavedVoucher.MaxBefore(ctx.Conn, SaleReturn.KindName);
                 string no = SoSave.VoucherNo(co, doms, ctx.Item, "cDLCode");
                 if (no.Length == 0)
                 {
                     throw new BridgeException(409, "u8_rejected", "没有生成退货单号");
                 }
                 SoDom.SetAttr(doms[0], "cDLCode", no);
-                savedCode = no;
-                job.Code = no;
                 object[] args = new object[] { doms[0], doms[1], (short)0, "" };
                 object ret = ComUtil.CallRef(co, "Save", args, new int[] { 3 });
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
@@ -54,13 +51,16 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireReturned(conn, job, so); }, "退货单 " + no);
-                int id = ResolveReturnId(ctx, args[3], doms[0], no);
-                SaleParity.EnforceAfter(ctx, "sale_return", id, "退货单 " + no, false);
-                DocMark.Created(ctx.Conn, "sale_return", id, no);
+                SavedAsk saved = SavedVoucher.Confirm(ctx, SaleReturn.KindName, args[3], doms[0], max);
+                job.NewId = saved.Id;
+                savedCode = saved.SavedCode;
+                string label = "退货单 " + savedCode;
+                StockCall.AfterCheck(ctx, delegate(object conn) { RequireReturned(conn, job, so); }, label);
+                SaleParity.EnforceAfter(ctx, SaleReturn.KindName, saved.Id, label, false);
+                DocMark.Created(ctx.Conn, SaleReturn.KindName, saved.Id, savedCode);
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
-                return id;
+                return saved.Id;
             }
             catch (Exception)
             {
@@ -69,34 +69,11 @@ namespace U8Co
             }
         }
 
-        // 退货单主键：先认 Save 的 vNewID、再认 DOM 的 DLID；仍为 0 时在同一事务里按单号查回，读不到就 409 回滚（绝不静默跳过写后校验）。
-        static int ResolveReturnId(WorkContext ctx, object rawId, object headDom, string no)
-        {
-            int id = CoRows.AsId(rawId);
-            if (id <= 0)
-            {
-                id = CoRows.AsId(SoDom.Attr(headDom, "DLID"));
-            }
-            if (id > 0)
-            {
-                return id;
-            }
-            int found = 0;
-            StockCall.AfterCheck(ctx, delegate(object conn)
-            {
-                found = CoRows.AsId(Rows.Scalar(conn, RetIdByCodeSql, new object[] { no }));
-                if (found <= 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", "保存后未能读回退货单主键，已回滚");
-                }
-            }, "退货单 " + no);
-            return found;
-        }
-
         // 返回 订单行 → {fretquantity 基准, iFHQuantity 基准, 本次退货合计}。同一订单行可能来自多条发货行。
         static Dictionary<int, decimal[]> ReadReturnBase(object conn, RetJob job)
         {
             Dictionary<int, decimal[]> so = new Dictionary<int, decimal[]>();
+            Dictionary<int, decimal> totals = TotalsBySource(job.Lines);
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 RetLine line = job.Lines[i];
@@ -111,7 +88,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "state_mismatch", "明细行不存在");
                 }
-                if (line.Qty > Room(row, job.Invoiced))
+                if (StockUnits.QtyOver(totals[line.LineId], Room(row, job.Invoiced)))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可退货数量");
                 }
@@ -157,6 +134,7 @@ namespace U8Co
         static void RequireReturned(object conn, RetJob job, Dictionary<int, decimal[]> so)
         {
             RequireNewLines(conn, job);
+            Dictionary<int, decimal> totals = TotalsBySource(job.Lines);
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 RetLine line = job.Lines[i];
@@ -164,8 +142,14 @@ namespace U8Co
                 {
                     continue;
                 }
-                RequireOrig(conn, job.Ctx.Item, line.LineId, new decimal[] { line.RetBefore, line.AccBefore, line.Qty },
-                    job.Invoiced);
+                // 原发货行按来源合计核对一次，申请行逐行核对。
+                decimal total;
+                if (totals.TryGetValue(line.LineId, out total))
+                {
+                    RequireOrig(conn, job.Ctx.Item, line.LineId, new decimal[] { line.RetBefore, line.AccBefore, total },
+                        job.Invoiced);
+                    totals.Remove(line.LineId);
+                }
                 RequireApplied(conn, job, line);
             }
             RequireSo(conn, job.Ctx.Item, so, 1m);
@@ -178,23 +162,23 @@ namespace U8Co
             {
                 want = want + job.Lines[i].Qty;
             }
-            RequireNewLines(conn, job.Ctx.Item, job.Code, new decimal[] { job.Lines.Count, want }, false);
+            RequireNewLines(conn, job.Ctx.Item, job.NewId, new decimal[] { job.Lines.Count, want }, false);
         }
 
-        // 新单（按单号，bReturnFlag=1）：行数 want[0]、每行负数量、退货合计 want[1]。
+        // 新单（按认定的主键，bReturnFlag=1）：行数 want[0]、每行负数量、退货合计 want[1]。
         // sourceless（无来源退货单，SrcLessSa）另要单据类型 05、每行不挂发货行（iCorID）和订单行（iSOsID）。
-        internal static void RequireNewLines(object conn, WorkItem item, string code, decimal[] want, bool sourceless)
+        internal static void RequireNewLines(object conn, WorkItem item, int id, decimal[] want, bool sourceless)
         {
-            Dictionary<string, object> row = Rows.One(conn, NewLinesSql, new object[] { code });
+            Dictionary<string, object> row = Rows.One(conn, NewLinesSql, new object[] { id });
             decimal n = PuInv.Num(CoRows.Col(row, "n"));
             decimal pos = PuInv.Num(CoRows.Col(row, "pos"));
             decimal back = PuInv.Num(CoRows.Col(row, "back"));
             decimal odd = sourceless ? PuInv.Num(CoRows.Col(row, "odd")) : 0m;
-            if (n == want[0] && pos == 0m && odd == 0m && Near(back, want[1]))
+            if (n == want[0] && pos == 0m && odd == 0m && StockUnits.QtySame(back, want[1]))
             {
                 return;
             }
-            NoteBack(item, "新单 " + code + " 行数 " + Num(n) + "/" + Num(want[0]) + " 非负行 " + Num(pos)
+            NoteBack(item, "新单 " + Id(id) + " 行数 " + Num(n) + "/" + Num(want[0]) + " 非负行 " + Num(pos)
                 + " 带来源或类型不符行 " + Num(odd) + " 退货合计 " + Num(back) + "/" + Num(want[1]));
             throw new BridgeException(409, "u8_rejected", "U8 保存的退货单行与请求不一致");
         }
@@ -205,7 +189,7 @@ namespace U8Co
             Dictionary<string, object> row = Rows.One(conn, RetNowSql, new object[] { lineId });
             decimal r = row == null ? 0m : RoomNum(row, "r");
             decimal acc = row == null ? 0m : RoomNum(row, invoiced ? "y" : "w");
-            if (Near(r, base0[0] + base0[2]) && Near(acc, base0[1] + base0[2]))
+            if (StockUnits.QtySame(r, base0[0] + base0[2]) && StockUnits.QtySame(acc, base0[1] + base0[2]))
             {
                 return;
             }
@@ -223,7 +207,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, SoNowSql, new object[] { pair.Key });
                 decimal ret = row == null ? 0m : PuInv.Num(CoRows.Col(row, "ret"));
                 decimal fh = row == null ? 0m : PuInv.Num(CoRows.Col(row, "fh"));
-                if (Near(ret, slot[0] + sign * slot[2]) && Near(fh, slot[1] - sign * slot[2]))
+                if (StockUnits.QtySame(ret, slot[0] + sign * slot[2]) && StockUnits.QtySame(fh, slot[1] - sign * slot[2]))
                 {
                     continue;
                 }
@@ -236,11 +220,6 @@ namespace U8Co
         static void NoteBack(WorkItem item, string text)
         {
             CoRows.Note(item, "回写核对 " + text);
-        }
-
-        static bool Near(decimal a, decimal b)
-        {
-            return Math.Abs(a - b) <= 0.000001m;
         }
 
         static string Num(decimal value)

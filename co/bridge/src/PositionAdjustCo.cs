@@ -28,10 +28,11 @@ namespace U8Co
                 string wh = StockMsg.Col(seeds, "cWhCode");
                 List<BinLine> want = PositionAdjustBins.FromDom(rows);
                 PositionAdjustBins.CheckNew(ctx.Conn, wh, want);
+                StockLotDates.Body(ctx.Conn, kind, false, domH, domB);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, seeds);
+                string code = StockCall.NewCode(ctx, co, kind, seeds, domB);
                 StockDom.SetHeadValue(domH, kind.CodeColumn, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
@@ -39,8 +40,7 @@ namespace U8Co
                 PositionAdjustSaved saved = new PositionAdjustSaved(ctx, at, wh, code, want);
                 at.Before = saved.Before;
                 at.After = saved.After;
-                StockCall.RunAt(ctx, co, at);
-                return Inserted(ctx, kind, code, args[6]);
+                return InsertNew(ctx, co, kind, at, domH);
             }
             finally
             {
@@ -116,10 +116,9 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
-                // 提交前在本连接上确认表头、表体都已删掉（ClearOnDelete 包在它外面，先清货位、后核对货位台账）。
+                // 提交前在本连接上确认表头、表体都已删掉（RunDelete 包在它外面，先清货位、后核对货位台账）。
                 at.After = delegate(object conn) { RequireGone(conn, kind, id); };
-                StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
-                StockCall.RunAt(ctx, co, at);
+                StockPosGuard.RunDelete(ctx, co, at, kind, id);
                 if (Reread(ctx, kind, id) != null)
                 {
                     throw CommitReadback.Mismatch("单据仍在");

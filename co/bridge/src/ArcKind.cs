@@ -60,6 +60,8 @@ namespace U8Co
         // 修改被拒时的说明（固定资产卡片改做变动单、设备台账只能新增），null 用通用说明。
         public string NoUpdateText;
         public ArcMap SqlMap;
+        // 字段表之外的字段名也收，登录后由写入方按账套的栏目定义校验（项目档案的额外栏目）。
+        public bool OpenFields;
         // 新增必须给出的名称标签；null 表示名称就是编码的一部分（自定义项档案的档案值）。
         public string NameTag = "name";
         // 两列主键的可写档案（ArcPair）：EAI 报文里不发 code，按这两个标签发编码的两段（如自定义项的 id、value）。

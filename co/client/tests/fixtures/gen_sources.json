@@ -18,13 +18,25 @@
     "signed_single": true
   },
   "purchase_in": {
-    "sources": ["purchase_order", "arrival", "qm_incoming_check"],
+    "sources": ["purchase_order", "arrival", "qm_incoming_check", "purchase_return", "qm_incoming_reject"],
     "gated": [],
     "signed": [],
     "signed_single": true
   },
   "arrival": {
     "sources": ["purchase_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "purchase_return": {
+    "sources": ["arrival", "purchase_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "arrival_reject": {
+    "sources": ["arrival"],
     "gated": [],
     "signed": [],
     "signed_single": true

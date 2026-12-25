@@ -5,26 +5,33 @@ using System.Globalization;
 namespace U8Co
 {
     // 物料清单（vouchers/create、vouchers/update，type=bom）的登录前校验。字段名不分大小写，存进 BomChange 时转小写。
-    // 新增：表头 inv_code 必填（母件），version、version_desc、eff_date、parent_scrap 可省；明细 1 到 LineCap.MaxLines 行，
+    // 新增：表头 inv_code 必填（母件），version、version_desc、eff_date、parent_scrap 可省；替代 BOM 给 bom_type 2 和 ident_code（必填）、ident_desc，不收版本字段；明细 1 到 LineCap.MaxLines 行，
     // inv_code、base_qty_n 必填，base_qty_d（缺省 1）、comp_scrap（0）、wip_type（3 领用）、wh_code、remark、
     // op_seq（"0000"）、sort_seq（按 10、20… 往后排）、optional（选配，布尔）、mutex_rule（1–4，仅选配）可省。
-    // 修改：表头只收 version_desc、eff_date、parent_scrap；明细按 sort_seq 定位：update 至少再改一个字段、不能改存货，
+    // 母件、子件、替代料都可带自由项 free1–free10（BomFree）。
+    // 修改：表头只收 version_desc、eff_date（标准）或 ident_desc（替代）、parent_scrap；明细按 sort_seq 定位：update 至少再改一个字段、不能改存货，
     // delete 只能有 op 和 sort_seq，add 同新增的行。optional、mutex_rule 未送则保持现值；已是选配的行可只改 mutex_rule。
     // 新增、修改的行都可带 substitutes（替代料）、locators（定位符）数组（BomSubReq）：修改时没带保留现有的，带了整组替换。
-    internal static class BomReq
+    internal static partial class BomReq
     {
         public static int LinesMax { get { return LineCap.MaxLines; } }
         const decimal QtyMax = 1000000000000m;
         const int SeqMax = 99999;
         static readonly string[] CreateHead = new string[]
         {
-            "inv_code", "version", "version_desc", "eff_date", "parent_scrap"
+            "inv_code", "version", "version_desc", "eff_date", "parent_scrap", TypeKey, "ident_code", "ident_desc",
+            "free1", "free2", "free3", "free4", "free5", "free6", "free7", "free8", "free9", "free10"
         };
-        static readonly string[] EditHead = new string[] { "version_desc", "eff_date", "parent_scrap" };
+        static readonly string[] EditHead = new string[] { "version_desc", "eff_date", "parent_scrap", "ident_desc" };
+        internal const string TypeKey = "bom_type";
+        // 只属于一类清单的表头字段。
+        internal static readonly string[] StandardOnly = new string[] { "version", "version_desc", "eff_date" };
+        internal static readonly string[] AlternateOnly = new string[] { "ident_code", "ident_desc" };
         static readonly string[] AddKeys = new string[]
         {
             "sort_seq", "op_seq", "inv_code", "base_qty_n", "base_qty_d", "comp_scrap", "wip_type", "wh_code", "remark",
-            "optional", "mutex_rule", BomSubs.SubsKey, BomSubs.LocsKey
+            "optional", "mutex_rule", BomSubs.SubsKey, BomSubs.LocsKey,
+            "free1", "free2", "free3", "free4", "free5", "free6", "free7", "free8", "free9", "free10"
         };
         static readonly string[] EditKeys = new string[]
         {
@@ -63,6 +70,8 @@ namespace U8Co
                 {
                     ask.Version = Int(version, "version", 1, int.MaxValue);
                 }
+                ask.Free = BomFree.Parse(head);
+                ReadType(ask, head);
                 ReadHead(ask, head);
             }
             catch (BridgeException ex)
@@ -123,23 +132,6 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
             return ask;
-        }
-
-        static void ReadHead(BomAsk ask, Dictionary<string, object> head)
-        {
-            if (MfgReq.Raw(head, "version_desc") != null)
-            {
-                ask.Head["version_desc"] = Str(head, "version_desc", 255, false);
-            }
-            if (MfgReq.Raw(head, "eff_date") != null)
-            {
-                ask.Head["eff_date"] = Date(head, "eff_date");
-            }
-            object scrap = MfgReq.Raw(head, "parent_scrap");
-            if (scrap != null)
-            {
-                ask.Head["parent_scrap"] = Rate(scrap, "parent_scrap");
-            }
         }
 
         static BomChange EditLine(Dictionary<string, object> row, HashSet<int> keyed, HashSet<int> added)
@@ -277,7 +269,7 @@ namespace U8Co
             {
                 return BomSubReq.Parse(key, value);
             }
-            return Typed(row, key, value);
+            return BomFree.Owns(key) ? Str(row, key, BomFree.TextMax, false) : Typed(row, key, value);
         }
 
         static object Typed(Dictionary<string, object> row, string key, object value)

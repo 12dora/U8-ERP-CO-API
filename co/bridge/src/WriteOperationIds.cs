@@ -292,7 +292,7 @@ namespace U8Co
         }
 
         // 生产订单新增、修改：任一行带 allocations / components（键不分大小写，值不为 null）时按子件编号计；
-        // 新增时它代替整单编号，修改时请求还写行字段或表头（MoFields）就再加整单编号。
+        // 新增时它代替整单编号，修改时请求还写行字段、增删行或写表头（MoFields）就再加整单编号。
         // 整行是引用时看不到它带了哪些键，另记读不懂的编号。
         static List<string> MoKinds(string route, Dictionary<string, object> map)
         {
@@ -331,12 +331,20 @@ namespace U8Co
             }
             for (int i = 0; lines != null && i < lines.Count; i++)
             {
-                if (HasValue(lines[i] as Dictionary<string, object>, MoOther))
+                Dictionary<string, object> row = lines[i] as Dictionary<string, object>;
+                if (HasValue(row, MoOther) || Structural(row))
                 {
                     return true;
                 }
             }
             return false;
+        }
+
+        // op 不是 update 的行增删订单行，按整单编号算，不看行上还有没有别的字段。
+        static bool Structural(Dictionary<string, object> row)
+        {
+            object op = MfgReq.Raw(row, "op");
+            return op != null && !"update".Equals(op);
         }
 
         static bool HasValue(Dictionary<string, object> map, string[] except)

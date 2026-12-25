@@ -158,7 +158,7 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 StockDom.SetHeadValue(domH, "cTVCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
@@ -167,9 +167,8 @@ namespace U8Co
                 at.Before = guard.Before;
                 at.After = guard.After;
                 DryRun.Touched(Kinds.Find("transfer_request"), reqId);
-                StockCall.RunAt(ctx, co, at);
-                int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, Kinds.Find("transfer_request"), reqId);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
+                return AfterSaved(ctx, kind, saved.Id, saved.SavedCode, Kinds.Find("transfer_request"), reqId);
             }
             finally
             {

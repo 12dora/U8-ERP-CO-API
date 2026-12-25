@@ -5,11 +5,11 @@ using System.Globalization;
 namespace U8Co
 {
     // 生单来的库存单据修改：销售出库（32，来源发货单；来源库存的转 StockEdit.Update，见 StockEditSrcSale）、
-    // 产成品入库（10，产品检验单含合并检验 / 生产订单 / 产品不良品处理单）、
+    // 产成品入库（10，产品检验单含合并检验 / 生产订单 / 产品不良品处理单；来源库存的转 StockEdit.Update，见 StockEditSrcMat）、
     // 材料出库（11，生产订单；来源库存且未开领料必有订单时转 StockEdit.Update，见 StockEditSrcMat）、
-    // 有来源的采购入库（01，采购订单 / 来料检验单 / 采购到货单；来源库存的蓝红字走 StockEdit）。
-    // 只收未审核单据，闸门照该类型的删除。来源生产订单的材料出库可增减数量、不新增行；不良品处理单来源的产成品入库锁数量；
-    // 有来源采购入库可改单价与税率、加量，订单与到货来源支持参照本单已有来源新增行；产成品入库与发货单销售出库可加量。
+    // 有来源的采购入库（01，采购订单 / 来料检验单 / 采购到货单，含参照采购退货单的红字 / 来料不良品处理单；来源库存的蓝红字走 StockEdit）。
+    // 只收未审核单据，闸门照该类型的删除。不良品处理单来源的入库锁数量；
+    // 有来源采购入库可改单价与税率；除锁数量的以外都可加量；可新增行的来源见 StockEditSrcAdd 的规则表。
     // 事务里先带 UPDLOCK 读来源累计数和本单各行，保存后按实际变化核对来源累计数（StockEditSrcCheck），不符回滚 409。
     internal static partial class StockEditSrc
     {
@@ -53,17 +53,18 @@ namespace U8Co
                 return stockRoute;
             }
             bool blockedOps = lineExtras.Count > 0 || keep != null || joint.Active;
-            Gate(ctx, kind, id, GateView(kind, before, joint), source, HeadCustomOnly(kind, head, lines, extra, blockedOps));
+            string checkSource = Gate(ctx, kind, id, GateView(kind, before, joint), source, HeadCustomOnly(kind, head, lines, extra, blockedOps));
             CodeKeep.Gate(ctx.Conn, keep);
             EditReq req = new EditReq();
             req.Kind = kind;
             req.Id = id;
-            req.Source = source;
+            req.Source = checkSource;
             req.Head = head;
             req.Lines = lines;
-            req.QtyLocked = kind.Name == "product_in" && MfgGen.IsRejectSource(source);
+            req.QtyLocked = source == RejSrc.Product.Title || source == RejSrc.Incoming.Title;
             req.Keep = keep;
             req.Joint = joint;
+            req.Mfg = MfgContext(ctx, kind, id, source);
             PrepJoint(ctx, req, before);
             req.Pins = PinsOf(ctx, req, extra, lineExtras);
             return Save(ctx, req);
@@ -78,10 +79,10 @@ namespace U8Co
                 // 来源库存（以及其他来源的拒绝口径）保持原有的修改路径。
                 return StockEdit.Update(ctx, kind, id, head, lines);
             }
-            if (kind.Name == "material_out" && source == "库存")
+            if (SrcLessReq.IsSt(kind.Name) && source == "库存")
             {
-                // 无来源材料出库单：未开「领料必有订单」时走 StockEdit 自由修改（StockEditSrcMat）。
-                return MaterialOutStock(ctx, kind, id, before, head, lines);
+                // 无来源材料出库单、产成品入库单：走 StockEdit 自由修改（StockEditSrcMat）。
+                return FreeStock(ctx, kind, id, before, head, lines);
             }
             if (kind.Name == "sale_out" && source != "发货单")
             {
@@ -99,7 +100,8 @@ namespace U8Co
             {
                 return null;
             }
-            bool other = req.Head.Count > 0 || HasNonEmptyDomLines(req.Lines) || CodeKeep.Active(req.Keep) || req.Date != null;
+            bool other = req.Head.Count > 0 || HasNonEmptyDomLines(req.Lines) || CodeKeep.Active(req.Keep) || req.Date != null
+                || ctx.Item.Serials != null;
             return SalePins.ForSaleOutEdit(ctx.Conn, req.Id, extra, lineExtras, other);
         }
 
@@ -174,7 +176,7 @@ namespace U8Co
             return kept;
         }
 
-        // true：该字段在修改时可写。采购入库按单据来源分两套：meta 给来源库存那一套（更宽），
+        // true：该字段在修改时可写。采购入库、材料出库、产成品入库按单据来源分两套：meta 给来源库存那一套（更宽），
         // 有来源的单据在运行时只收下面这一套，名单外 400。
         internal static bool MetaAllowed(VoucherKind kind, bool head, string lowerField)
         {
@@ -182,7 +184,7 @@ namespace U8Co
             {
                 return false;
             }
-            if (kind.Name == "purchase_in" || kind.Name == "material_out")
+            if (kind.Name == "purchase_in" || SrcLessReq.IsSt(kind.Name))
             {
                 return StockDom.MetaAllowed(kind, head, lowerField);
             }
@@ -194,10 +196,10 @@ namespace U8Co
             return SrcField(kind, head, lowerField);
         }
 
-        // 采购入库单来源不是采购订单、来料检验单、采购到货单（来源库存等）：走原有的 StockEdit 修改路径。
+        // 采购入库单的来源不在回写核对表里（来源库存等）：走原有的 StockEdit 修改路径。
         static bool PurchaseFromStock(VoucherKind kind, string source)
         {
-            return kind.Name == "purchase_in" && source != "采购订单" && source != "来料检验单" && source != "采购到货单";
+            return kind.Name == "purchase_in" && ChecksOf(kind.Name, source).Count == 0;
         }
 
         static bool OtherChange(Dictionary<string, object> head, object[] lines, Dictionary<string, object> extra,
@@ -249,14 +251,14 @@ namespace U8Co
             }
         }
 
-        // 闸门：未审核、非红字非期初、未记账，再按类型走删除的来源和下游闸门，最后查审批流。
-        static void Gate(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before, string source,
+        // 闸门：未审核、非期初、未记账，再按类型走删除的来源和下游闸门，最后查审批流。
+        // 返回回写核对用的来源（EditReq.Source）：红字采购入库单是「来源/红字」，其余就是表头 cSource。
+        static string Gate(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before, string source,
             bool headCustomOnly)
         {
             object conn = ctx.Conn;
             RefuseDone(kind, before);
             RefuseState(conn, kind, id);
-            StockSnDel.RefuseEdit(conn, kind, id);
             if (kind.Name == "product_in" || kind.Name == "material_out")
             {
                 MfgGen.RefuseEdit(conn, kind, id, source);
@@ -265,11 +267,14 @@ namespace U8Co
             {
                 StockCo.RefuseDelete(conn, kind, id, before, headCustomOnly);
             }
-            if (kind.Name == "purchase_in")
-            {
-                StockPurIn.RefuseSourcedEdit(ctx, id);
-            }
+            bool red = kind.Name == "purchase_in" && StockPurIn.RefuseSourcedEdit(ctx, id);
             StockCo.Gate(conn, kind, before);
+            string checkSource = CheckSource(source, red);
+            if (red && ChecksOf(kind.Name, checkSource).Count == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "来源为" + source + "的红字采购入库单不支持修改");
+            }
+            return checkSource;
         }
 
         // 已审核（审核人列非空）、已记账的不能修改。
@@ -293,8 +298,8 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            // 材料出库、产成品入库的红字按行上的符号改（StockEditSrcApply.NewQty）。
-            bool signed = kind.Name == "material_out" || kind.Name == "product_in";
+            // 材料出库、产成品入库、采购入库的红字按行上的符号改（StockEditSrcApply.NewQty）。
+            bool signed = kind.Name != "sale_out";
             if (!signed && CoRows.FlagOf(state, "red"))
             {
                 throw new BridgeException(409, "state_mismatch", "红字单据不支持修改");
@@ -323,7 +328,7 @@ namespace U8Co
                 }
                 msg = Rows.NewDom();
                 req.Bins = StockPosGuard.BinnedLines(ctx.Conn, req.Kind, req.Id);
-                req.Adds = new List<SrcAddPlan>();
+                req.Adds = new List<SrcNewLine>();
                 Dictionary<string, decimal> plan = Apply(ctx, req, loaded);
                 CodeKeep.ApplyDom(req.Keep, loaded.Head, loaded.Body);
                 int[] refs;
@@ -334,15 +339,17 @@ namespace U8Co
                 at.Before = CodeKeep.Before(req.Keep, guard.Before);
                 at.After = CodeKeep.After(ctx.Item, req.Keep, AfterOf(ctx, req, guard));
                 SaleOutWhRule.WrapMove(at, ctx.Item, req.Id, req.OldWh, req.NewWh, loaded.Body);
-                at = StockPosLines.WrapEdit(ctx, co, req.PosEdit, at);
-                if (req.Joint != null && req.Joint.Active)
+                StockSnEdit.Run(ctx, req.Kind, req.Id, StockPosLines.WrapEdit(ctx, co, req.PosEdit, at), delegate(StockAt all)
                 {
-                    RunJoint(ctx, co, req, at, loaded.Head);
-                }
-                else
-                {
-                    StockCall.RunAt(ctx, co, at);
-                }
+                    if (req.Joint != null && req.Joint.Active)
+                    {
+                        RunJoint(ctx, co, req, all, loaded.Head);
+                    }
+                    else
+                    {
+                        StockCall.RunAt(ctx, co, all);
+                    }
+                });
                 return AfterSaved(ctx, req.Kind, req.Id);
             }
             finally
@@ -360,6 +367,14 @@ namespace U8Co
         {
             StockCheck after = guard.After;
             WorkItem item = ctx.Item;
+            if (IsRed(req.Source))
+            {
+                return delegate(object conn)
+                {
+                    guard.After(conn);
+                    StockCo.RequireRedInTran(conn, item, req.Kind, req.Id);
+                };
+            }
             if (req.Pins == null && req.Date == null)
             {
                 return after;
@@ -381,14 +396,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown",
-                    "已保存但未能回读单据，标识 " + id.ToString(CultureInfo.InvariantCulture));
+                throw EditMsg.Lost(ctx, ex, "已保存但未能回读单据，标识 " + id.ToString(CultureInfo.InvariantCulture));
             }
         }
 
@@ -396,10 +404,11 @@ namespace U8Co
         {
             public VoucherKind Kind;
             public int Id;
+            // 回写核对表的来源（Gate 的返回值）。
             public string Source;
             public Dictionary<string, object> Head;
             public object[] Lines;
-            // 产品不良品处理单来源的产成品入库：U8 只收一次入库全部处理后数量，数量不能改。
+            // 不良品处理单来源的产成品入库、采购入库：U8 只收一次入库全部处理后数量，数量不能改（给了与现在相同的数量当作没给）。
             public bool QtyLocked;
             public HashSet<int> Bins;
             // 带 positions 的行（StockPosLines）。
@@ -417,8 +426,10 @@ namespace U8Co
             public string NewWh;
             // 发货单新日期（dispatch.ddate 与现日期不同；不改为 null），在出库单之前那一步改。
             public string DispDate;
-            // 有来源采购入库修改新增的行（StockEditSrcPurAdd），交给 SrcGuard 核对剩余和回写。
-            public List<SrcAddPlan> Adds;
+            // 修改新增的行（StockEditSrcAdd），交给 SrcGuard 核对剩余和回写。
+            public List<SrcNewLine> Adds;
+            // 材料出库、产成品入库新增行的来源上下文（MfgGenAdd）；其他类型 null。
+            public MfgGen.MfgAddCtx Mfg;
         }
     }
 }

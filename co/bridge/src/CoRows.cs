@@ -69,6 +69,10 @@ namespace U8Co
             {
                 return "cSource as source, cBusType as bus_type";
             }
+            if (PuPriceReq.Is(kind))
+            {
+                return "cAuditTime as verify_sys, iswfcontrolled as wf";
+            }
             // 形态转换单、调拨申请单、盘点单（StockMisc）、货位调整单：修改后的回读（EditMsg.Saved）。
             if (StockMisc.Handles(kind) || PositionAdjust.Handles(kind))
             {

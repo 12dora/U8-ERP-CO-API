@@ -13,12 +13,15 @@ namespace U8Co
         public int Seq;
         public string OpSeq = "0000";
         public string InvCode = "";
+        // 子件物料的自由项（BomFree）；修改时取库里的现值，存货和自由项都不能改。
+        public string[] Free = BomFree.None();
         public decimal QtyN;
         public decimal QtyD = 1m;
         public decimal Scrap;
         public int Wip = 3;
         public string Wh = "";
         public string Remark = "";
+        // 空串：不送，由 U8 取缺省（替代 BOM 的新行是系统最小日期）。
         public string EffBeg = "";
         public string EffEnd = EndDate;
         public int FvFlag = 1;
@@ -61,6 +64,12 @@ namespace U8Co
                 Mutex = (int)value;
                 return;
             }
+            if (BomFree.Owns(key))
+            {
+                Free = (string[])Free.Clone();
+                Free[int.Parse(key.Substring(4), CultureInfo.InvariantCulture) - 1] = (string)value;
+                return;
+            }
             if (key == BomSubs.SubsKey || key == BomSubs.LocsKey)
             {
                 SetList(key, value);
@@ -83,6 +92,7 @@ namespace U8Co
                 BomSub copy = new BomSub();
                 copy.Seq = sub.Seq;
                 copy.InvCode = sub.InvCode;
+                copy.Free = sub.Free;
                 copy.Factor = sub.Factor;
                 copy.Replace = sub.Replace;
                 copy.EffBeg = sub.EffBeg;
@@ -119,16 +129,22 @@ namespace U8Co
 
         // 写后回读核对：回读行（BomRead.RowOf）与要写的行逐项相同——桥送给 U8 的每个字段都要对上
         // （DCompScrapFlag 除外：U8 的 _AddBomDetails 不读它），替代料、定位符也要相同。编码去空格、存货和仓库不分大小写。
+        // 要写的生效日期为空表示交给 U8 取缺省，不比。
         public bool SameAs(BomRow want)
         {
             return Seq == want.Seq && SameText(want) && QtyN == want.QtyN && QtyD == want.QtyD && Scrap == want.Scrap
-                && Wip == want.Wip && EffBeg == want.EffBeg && EffEnd == want.EffEnd && SameFlags(want) && BomSubs.Same(this, want);
+                && Wip == want.Wip && SameDates(want) && SameFlags(want) && BomSubs.Same(this, want);
+        }
+
+        bool SameDates(BomRow want)
+        {
+            return (want.EffBeg.Length == 0 || EffBeg == want.EffBeg) && EffEnd == want.EffEnd;
         }
 
         bool SameText(BomRow want)
         {
             return OpSeq.Trim() == want.OpSeq.Trim()
-                && string.Equals(InvCode.Trim(), want.InvCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                && BomFree.Same(InvCode, Free, want.InvCode, want.Free)
                 && string.Equals(Wh.Trim(), want.Wh.Trim(), StringComparison.OrdinalIgnoreCase)
                 && Remark.Trim() == want.Remark.Trim();
         }
@@ -168,7 +184,19 @@ namespace U8Co
     // 一次新增或修改。登录前由 BomReq 填请求部分；登录后由 BomSql / BomEdit 填母件、版本和最终要写的行。
     internal sealed class BomAsk
     {
+        public const int Standard = 1;
+        public const int Alternate = 2;
+        // bom_bom.BomType：1 标准 BOM（按版本号区分），2 替代 BOM（按替代标识区分，没有版本号和版本生效日期）。
+        public int Type = Standard;
+        public string Ident = "";
+        public string IdentDesc = "";
+        // 修改时的 bom_bom.BomId。
+        public int BomId;
+        // 修改：读清单之前取的行版本（BomStamp）。
+        public List<string> Stamp = new List<string>();
         public string InvCode = "";
+        // 母件物料的自由项。
+        public string[] Free = BomFree.None();
         // 0：新增时按该母件的最大版本加版本增量（mom_parameter.VersionIncrement，读不到按 10）。
         public int Version;
         public Dictionary<string, object> Head = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -188,6 +216,12 @@ namespace U8Co
         public string VersionText
         {
             get { return Version.ToString(CultureInfo.InvariantCulture); }
+        }
+
+        // 报错用：版本号或替代标识。
+        public string Name
+        {
+            get { return Type == Alternate ? Ident : VersionText; }
         }
 
         public string HeadText(string key)

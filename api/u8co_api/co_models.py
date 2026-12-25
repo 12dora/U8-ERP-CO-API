@@ -36,6 +36,7 @@ from u8co_api.co_pu_settle_man import LINES_MAX as SETTLE_LINES_MAX
 from u8co_api.co_pu_settle_man import check_settle_create
 from u8co_api.co_return_apply import check_return_apply_create
 from u8co_api.co_sale_quote import check_quote_create
+from u8co_api.co_vendor_price import OverwriteFlag, check_overwrite, check_vendor_price_create
 from u8co_api.co_sale_pins import check_sale_order_pins
 from u8co_api.co_srcless import check_srcless_create
 from u8co_api.co_stmisc import check_stmisc_lines
@@ -118,11 +119,13 @@ class CoVoucherVerifyIn(CoAuth):
     type: VerifyType = Field(..., description=VERIFY_TYPE_HELP)
     id: int = Field(..., gt=0, le=_ID_MAX, description="单据主键，1 到 2147483647")
     action: VoucherVerifyAction = Field(..., description=VERIFY_ACTION_HELP)
+    overwrite: OverwriteFlag = None
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
     def _arap_checked(self) -> CoVoucherVerifyIn:
         check_verify_action(self.type, self.action)
+        check_overwrite(self.type, self.overwrite)
         check_qm_verify(self.type, self.action)  # 报检单只收 unverify
         return self
 
@@ -139,6 +142,7 @@ class CoCreateIn(CoAuth):
             "行值为字符串、数字或布尔（serials 是字符串数组，positions 是货位对象数组），各类型的行字段见接口页"
         ),
     )
+    overwrite: OverwriteFlag = None
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
@@ -148,7 +152,7 @@ class CoCreateIn(CoAuth):
         if self.type == "production_order":
             check_mo_create(self.head, self.lines)
         rows = without_positions(self.type, self.lines)  # 入出库单行的 positions（一行多个货位），查过后不参与下面的检查
-        plain = without_serials(self.type, rows, self.head)  # 库存单据行的 serials（co_models_serials）查过后不参与下面的检查
+        plain = without_serials(self.type, rows)  # 库存单据行的 serials（co_models_serials）查过后不参与下面的检查
         nested_lines(self.type, plain)  # 只有物料清单行的 substitutes、locators 可以是数组
         if self.type == "bom":
             check_bom_create(self.head, self.lines)
@@ -160,6 +164,8 @@ class CoCreateIn(CoAuth):
         check_qm_other_create(self.type, self.head, self.lines)
         check_return_apply_create(self.type, self.head, self.lines)  # 退货申请单参照蓝字发货单行
         check_quote_create(self.type, self.head, self.lines)  # 销售报价单（co_sale_quote）
+        check_overwrite(self.type, self.overwrite)
+        check_vendor_price_create(self.type, self.head, self.lines)  # 供应商存货调价单（co_vendor_price）
         if self.type == "sale_order":
             check_sale_order_pins(self.head, self.lines)  # 落库核对字段的形状（co_sale_pins）
         return self
@@ -211,6 +217,13 @@ class CoVerifyState(BaseModel):
     verified: bool | None = Field(None, description="是否已审核。生产订单为全部明细都已审核")
 
 
+class CoPriceEffect(BaseModel):
+    model_config = _OUT
+    line_id: int = Field(description="调价单明细行主键")
+    price_id: int = Field(description="供应商存货价格行 id；deleted 为已删除的行")
+    effect: Literal["added", "updated", "deleted"] = Field(description="added 新增，updated 变价，deleted 删除")
+
+
 class CoVoucherVerifyOut(CoVerifyOut):
     type: str = Field(description="单据类型")
     action: VoucherVerifyAction = Field(description=VERIFY_ACTION_HELP)
@@ -237,6 +250,18 @@ class CoVoucherVerifyOut(CoVerifyOut):
         None,
         description="货位调整单：涉及的每个货位结存（wh、pos、inv、batch）审核或弃审前后的数量 before、after。其它类型省略",
     )
+    prices: list[CoPriceEffect] | None = Field(
+        None,
+        description="供应商存货调价单审核：每个明细行对价格表的结果。其它类型和弃审省略",
+    )
+    ended_price_ids: list[int] | None = Field(
+        None,
+        description="供应商存货调价单审核：被自动结束（写入失效日期）的旧价格行 id。其它类型和弃审省略",
+    )
+    prices_kept: bool | None = Field(
+        None,
+        description="供应商存货调价单弃审：true，价格表保持审核后的内容。其它类型和审核省略",
+    )
 
 
 class CoCreateOut(BaseModel):
@@ -255,7 +280,9 @@ class CoCreateOut(BaseModel):
         None, description="生产订单：有行没有展开子件、或 U8 换算后的数量与请求不同时的提示；期初结存单：传入的日期未采用时的提示。没有则省略"
     )
     parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)
-    version: int | None = Field(None, description="物料清单：新版本号。其它类型省略")
+    version: int | None = Field(None, description="物料清单：新版本号。替代 BOM 和其它类型省略")
+    bom_type: int | None = Field(None, description="替代 BOM：2。标准 BOM 和其它类型省略")
+    ident_code: str | None = Field(None, description="替代 BOM：替代标识。其它省略")
     components: list[CoBomComponent] | None = Field(
         None, description="物料清单：保存后的每行子件（主键、行号、存货、用量分子分母）。其它类型省略"
     )

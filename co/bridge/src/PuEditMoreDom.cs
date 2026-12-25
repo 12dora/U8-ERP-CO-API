@@ -269,7 +269,8 @@ namespace U8Co
             string newNum = null;
             if (rate > 0m && Named(schema, "inum") != null)
             {
-                newNum = StockUnits.Price(signed / rate);
+                StockUnits.UnitAsk ask = new StockUnits.UnitAsk { Qty = newQty, SrcQty = Convert.ToString(wasQty, CultureInfo.InvariantCulture), SrcNum = wasNum };
+                newNum = StockUnits.CountOf(DomRows.Get(row, "igrouptype"), ask, DomRows.Get(row, "iinvexchrate"));
                 DomRows.Set(body, row, Named(schema, "inum"), newNum, schema);
             }
             if (shape.Follow)
@@ -399,8 +400,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown",
+                throw EditMsg.Lost(ctx, ex,
                     "已保存但回读失败，需要人工核对：标识 " + id.ToString(CultureInfo.InvariantCulture));
             }
         }

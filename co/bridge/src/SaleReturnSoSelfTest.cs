@@ -12,6 +12,25 @@ namespace U8Co
             CheckKind();
             CheckFree();
             CheckRoom();
+            CheckWriteLocks();
+            Expect("ret shared source", SaleGen.CheckSharedSource());
+        }
+
+        // 修改、删除与生单串行。
+        static void CheckWriteLocks()
+        {
+            string[] paths = new string[] { "/u8co/v1/vouchers/update", "/u8co/v1/vouchers/delete" };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                WorkItem item = new WorkItem();
+                item.Path = paths[i];
+                item.Type = Kinds.Find(SaleReturn.KindName);
+                item.HasId = true;
+                item.Id = 7;
+                string[] keys = DocLocks.KeysOf(item);
+                Expect("ret write locks", Array.IndexOf(keys, "sale_return:7") >= 0
+                    && Array.IndexOf(keys, "new:sale_return") >= 0);
+            }
         }
 
         static void CheckKind()
@@ -75,6 +94,35 @@ namespace U8Co
             {
                 throw new InvalidOperationException("sale_return_so " + name);
             }
+        }
+    }
+
+    internal static partial class SaleGen
+    {
+        // --selftest：两个退货申请行挂同一发货行，可退数量按发货行合计；直接生单仍拒绝重复行。
+        internal static bool CheckSharedSource()
+        {
+            List<RetLine> lines = new List<RetLine>();
+            for (int i = 0; i < 2; i++)
+            {
+                RetLine line = new RetLine();
+                line.LineId = 7;
+                line.Qty = 2.5m;
+                line.RoomU = 5m;
+                lines.Add(line);
+            }
+            bool refused = false;
+            try
+            {
+                RequireDistinct(lines);
+            }
+            catch (BridgeException)
+            {
+                refused = true;
+            }
+            bool fits = Fits(lines, false);
+            lines[1].Qty = 2.500001m;
+            return refused && fits && !Fits(lines, false) && BySource(lines)[7].Count == 2;
         }
     }
 }

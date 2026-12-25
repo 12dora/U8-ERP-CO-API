@@ -50,6 +50,7 @@ from co.client.u8co_errors import (
     parse_payload,
 )
 from co.client.u8co_kinds import (
+    overwrite_fields,
     CLOSABLE_KINDS,
     CREATABLE_KINDS,
     DELETABLE_KINDS,
@@ -134,6 +135,7 @@ class VoucherDraft:
     kind: str
     head: Any
     lines: Any
+    overwrite: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,7 @@ class VoucherEdit:
     head: Any
     lines: Any
     extra: Any = None
+    overwrite: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -255,10 +258,11 @@ class U8CoClient(
     def load_voucher(self, call: U8Call, kind: str) -> dict[str, Any]:
         return self.call("/v1/vouchers/load", _typed(call, kind, _ALL_KINDS))
 
-    def verify_voucher(self, call: U8Call, kind: str) -> dict[str, Any]:
+    def verify_voucher(self, call: U8Call, kind: str, overwrite: bool | None = None) -> dict[str, Any]:
         require_verify(call.doc_id, call.action, kind)
         fields = _typed(call, kind, _VERIFIABLE)
         fields["action"] = call.action
+        fields.update(overwrite_fields(kind, overwrite))
         return self.call("/v1/vouchers/verify", fields)
 
     def create_voucher(self, call: U8Call, draft: VoucherDraft, idempotency_key: str | None = None) -> dict[str, Any]:
@@ -267,6 +271,7 @@ class U8CoClient(
         fields["type"] = draft.kind
         fields["head"] = _row(draft.head)
         fields["lines"] = _create_rows(draft.kind, draft.lines)
+        fields.update(overwrite_fields(draft.kind, draft.overwrite))
         return self.call("/v1/vouchers/create", with_key(fields, idempotency_key))
 
     def delete_voucher(self, call: U8Call, kind: str) -> dict[str, Any]:
@@ -280,6 +285,7 @@ class U8CoClient(
             raise ValueError("没有要修改的内容")
         fields.update({key: value for key, value in (("head", head), ("lines", lines)) if value is not None})
         fields.update(joint_fields(draft.kind, draft.extra))  # 销售出库单的 dispatch、reverify、unverify
+        fields.update(overwrite_fields(draft.kind, draft.overwrite))
         return self.call("/v1/vouchers/update", fields)
 
     def close_voucher(self, call: U8Call, kind: str, action: str, line_ids: object = None) -> dict[str, Any]:

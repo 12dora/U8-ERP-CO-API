@@ -35,7 +35,7 @@ namespace U8Co
                         new string[] { "h.SBVID=?", "h.cSBVCode=? and h.cVouchType=?" },
                         "select convert(varchar(20), b.AutoID) from SaleBillVouchs b where b.AutoID=? and b.SBVID=?");
                 case "purchase_invoice":
-                    return Make(new string[] { name, "采购发票", "AP" }, new string[] { "01", "02" },
+                    return Make(new string[] { name, "采购发票", "AP" }, PuBillType.List(),
                         "select convert(varchar(20), h.PBVID) as id, h.cPBVCode as code, h.cPBVBillType as vtype, "
                         + "convert(varchar(10), h.dPBVDate, 23) as vdate, h.cexch_name as cur, "
                         + WriteoffSql.Dec("h.cExchRate", 10) + " as rate, h.cPBVVerifier as auditor, "

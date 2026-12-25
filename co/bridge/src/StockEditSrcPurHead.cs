@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 采购入库单修改新增行（StockEditSrcPurAdd）的来源单据。本单已引用的订单 / 到货单直接接受；还没有引用的，
-    // 须已审核、未关闭，并与本单表头同供应商、币种、汇率、业务类型（PuGenSame）。订单来源的表头订单号不改；到货单来源见 ClearOneArrival、SyncOrderCode。
+    // 须已审核、未关闭，并与本单表头同供应商、币种、汇率、业务类型（PuGenSame）。
+    // 采购退货单不论是否已引用，都按生单的条件核对（StockGen.LoadRet）。订单来源的表头订单号不改；到货单来源见 ClearOneArrival、SyncOrderCode。
     internal static partial class StockEditSrc
     {
         const string PurAddPoOfLineSql = "select convert(varchar(20), d.POID) as POID, p.cPOID, p.cVerifier as Verifier,"
@@ -33,34 +34,41 @@ namespace U8Co
             }
             if (!refs.Contains(CoRows.AsId(CoRows.Col(po, "POID"))))
             {
-                RequireNewSource(run, po, "来源采购订单 " + CoRows.Col(po, "cPOID"));
+                RequireNewSource(run, po, "来源采购订单");
             }
-            DocMark.Touched("purchase_order", CoRows.AsId(CoRows.Col(po, "POID")));
+            DocMark.Source("purchase_order", CoRows.AsId(CoRows.Col(po, "POID")));
             return po;
         }
 
         static Dictionary<string, object> MatchArrHead(LineRun run, List<object> rows, int arrLineId)
         {
+            bool red = IsRed(run.Req.Source);
+            string name = red ? "采购退货单" : "到货单";
             HashSet<int> refs = CollectArrRefs(run, rows);
             if (refs.Count == 0)
             {
-                throw new BridgeException(409, "state_mismatch", "无法确定本单来源到货单");
+                throw new BridgeException(409, "state_mismatch", "无法确定本单来源" + name);
             }
             Dictionary<string, object> arr = Rows.One(run.Conn, PurAddArrOfLineSql, new object[] { arrLineId });
             if (arr == null)
             {
-                throw BridgeException.BadField("lines.source_line_id", "来源到货单行不存在");
+                throw BridgeException.BadField("lines.source_line_id", "来源" + name + "行不存在");
             }
-            if (!refs.Contains(CoRows.AsId(CoRows.Col(arr, "ArrId"))))
+            int arrId = CoRows.AsId(CoRows.Col(arr, "ArrId"));
+            if (red)
             {
-                if (CoRows.Col(arr, "BillType") != "0")
+                StockGen.LoadRet(run.Conn, arrId);
+            }
+            if (!refs.Contains(arrId))
+            {
+                if (!red && CoRows.Col(arr, "BillType") != "0")
                 {
                     throw new BridgeException(409, "state_mismatch", "来源须为蓝字到货单");
                 }
-                RequireNewSource(run, arr, "来源到货单 " + CoRows.Col(arr, "ArrCode"));
+                RequireNewSource(run, arr, "来源" + name);
                 ClearOneArrival(run);
             }
-            DocMark.Touched("arrival", CoRows.AsId(CoRows.Col(arr, "ArrId")));
+            DocMark.Source(red ? "purchase_return" : "arrival", arrId);
             return arr;
         }
 
@@ -72,11 +80,11 @@ namespace U8Co
             ClearHead(run, "ipurarriveid");
         }
 
-        // 到货单来源新增行后的表头订单号：按修改后保留的行取，各行不再是同一张订单时为空（StockGen.OnePo，与参照到货单生成同一规则）；
+        // 到货单、退货单来源新增行后的表头订单号：按修改后保留的行取，各行不再是同一张订单时为空（StockGen.OnePo，与参照到货单生成同一规则）；
         // 原来为空的不补。
         static void SyncOrderCode(LineRun run)
         {
-            if (run.Adds.Count == 0 || run.Req.Source != "采购到货单")
+            if (run.Adds.Count == 0 || (run.Req.Source != "采购到货单" && run.Req.Source != RedArrival))
             {
                 return;
             }
@@ -116,11 +124,11 @@ namespace U8Co
         {
             if (CoRows.Col(source, "Verifier").Length == 0)
             {
-                throw new BridgeException(409, "state_mismatch", name + " 未审核");
+                throw new BridgeException(409, "state_mismatch", name + "未审核");
             }
             if (CoRows.Col(source, "Closer").Length > 0)
             {
-                throw new BridgeException(409, "state_mismatch", name + " 已关闭");
+                throw new BridgeException(409, "state_mismatch", name + "已关闭");
             }
             PuGenSame.Of(DomRows.Get(run.HeadRow, "cVenCode"), DomRows.Get(run.HeadRow, "cExch_Name"),
                 DomRows.Get(run.HeadRow, "iExchRate"), DomRows.Get(run.HeadRow, "cBusType"))

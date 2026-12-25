@@ -3,7 +3,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 计量单位组、结算方式等七类档案和原因码删除前的检查：有下级（分级档案）、被档案或单据引用，桥在调用 U8 之前 409。
+    // 计量单位组、结算方式等七类档案、发运方式、付款条件和原因码删除前的检查：有下级（分级档案）、被档案或单据引用，桥在调用 U8 之前 409。
     // 引用表只列主要的档案和单据（表名列名是常量），U8 自己的 ArchIsUsed 可能还会拒绝更多，原文 409 带回。
     // 未覆盖：客户 / 供应商银行账户的 cBank 是银行档案编码。
     internal static class ArcRefs
@@ -48,6 +48,19 @@ namespace U8Co
             {
                 "本单位开户银行", "Bank", "cBankCode", "客户档案", "Customer", "cCusBankCode", "供应商档案", "Vendor", "cVenBankCode",
                 "客户银行账户", "CustomerBank", "cBank", "供应商银行账户", "VendorBank", "cBank", "人员档案", "hr_hi_person", "cPsnBankCode"
+            };
+            map[ArcKindRwMore.Shipping] = new string[]
+            {
+                "客户档案", "Customer", "cCusOType", "销售订单", "SO_SOMain", "cSCCode", "发货单", "DispatchList", "cSCCode",
+                "销售发票", "SaleBillVouch", "cSCCode", "报价单", "SA_QuoMain", "cSCCode", "采购订单", "PO_Pomain", "cSCCode",
+                "到货单", "PU_ArrivalVouch", "cSCCode", "委外订单", "OM_MOMain", "cSCCode"
+            };
+            map[ArcKindRwMore.PayCondition] = new string[]
+            {
+                "客户档案", "Customer", "cCusPayCond", "供应商档案", "Vendor", "cVenPayCond", "销售订单", "SO_SOMain", "cPayCode",
+                "发货单", "DispatchList", "cPayCode", "销售发票", "SaleBillVouch", "cPayCode", "报价单", "SA_QuoMain", "cPayCode",
+                "采购订单", "PO_Pomain", "cPayCode", "到货单", "PU_ArrivalVouch", "cPayCode", "采购发票", "PurBillVouch", "cPayCode",
+                "委外订单", "OM_MOMain", "cPayCode"
             };
             // 原因码（ArcReason）：不良品处理单、检验单、报检单的不良 / 退货原因，发货单、销售发票、退货申请、销售结算的原因
             // （U8 表结构中列名为 CREASONCODE / cReasonCode / CRETURNREASONCODE 的业务表，不含 History 表；生产、车间的 ReasonCode 未核实，不列）。

@@ -36,13 +36,12 @@ namespace U8Co
         internal static void CheckGenerateIn(WorkItem item)
         {
             string source = item.Source == null ? "" : item.Source.Name ?? "";
+            GenSource[] sources = GenSources.Of(item, item.Id, item.Lines);
             if (source == RejSrc.Incoming.Source)
             {
-                CheckRej(item.Head, item.Lines);
-                return;
+                CheckRej(item, item.Head, sources);
             }
-            GenSource[] sources = GenSources.Of(item, item.Id, item.Lines);
-            if (source == "qm_incoming_check")
+            else if (source == "qm_incoming_check")
             {
                 CheckQm(item, item.Head, sources);
             }
@@ -58,20 +57,36 @@ namespace U8Co
                 && item.Source != null && item.Source.Name == ArrSourceName;
         }
 
-        // 登录前校验：表头见 CheckInHead；每张检验单恰好 1 行，只收 source_line_id（即检验单 id）、quantity、cbatch、cbmemo、cposition。
+        // 登录前校验：表头见 CheckInHead；普通检验单 1 行，合并检验一个合并来源一行（登录后再核对），只收 source_line_id、quantity、cbatch、cbmemo、cposition。
         internal static void CheckQm(WorkItem item, Dictionary<string, object> head, GenSource[] sources)
         {
             CheckInHead(head);
             GenSources.Each(item, sources, delegate(GenSource one)
             {
-                if (one.Lines == null || one.Lines.Length != 1)
+                if (one.Lines == null || one.Lines.Length < 1 || one.Lines.Length > MfgReq.CheckLinesMax)
                 {
-                    throw new BridgeException(400, "bad_request", "参照来料检验单只能有 1 行");
+                    throw BridgeException.BadField("lines", "参照来料检验单的表体须为 1 到 "
+                        + MfgReq.CheckLinesMax.ToString(CultureInfo.InvariantCulture) + " 行");
                 }
-                Dictionary<string, object> line = MfgReq.LineOf(one.Lines[0], true);
+                for (int i = 0; i < one.Lines.Length; i++)
+                {
+                    CheckQmLine(one.Lines[i], i);
+                }
+            });
+        }
+
+        static void CheckQmLine(object raw, int index)
+        {
+            try
+            {
+                Dictionary<string, object> line = MfgReq.LineOf(raw, true);
                 MfgReq.LineId(line);
                 MfgReq.LineQty(line);
-            });
+            }
+            catch (BridgeException ex)
+            {
+                throw FieldPath.Index(ex, "lines", index);
+            }
         }
 
         // 登录前校验：表头同参照采购订单的白名单，单据日期 yyyy-MM-dd；每张到货单的表体行数以内

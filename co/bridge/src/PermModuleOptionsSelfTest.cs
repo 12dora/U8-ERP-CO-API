@@ -246,11 +246,11 @@ namespace U8Co
         {
             CheckModGroup(PermModuleOptions.ST, "purchase_in", "other_in", "other_out", "product_in", "material_out",
                 "sale_out", "stock_opening", "transfer", "shape_change", "assembly", "disassembly",
-                "transfer_request", "stock_check", "position_adjust", "material_app");
+                "transfer_request", "stock_check", "position_adjust", "material_app", "scrap_record", "scrap_disposal");
             CheckModGroup(PermModuleOptions.SA, "sale_order", "dispatch", "sale_invoice", "sale_return",
                 "sale_return_apply", "sale_quote", "inventory_price_adjust");
             CheckModGroup(PermModuleOptions.PU, "purchase_order", "arrival", "purchase_invoice", "purchase_return",
-                "arrival_reject", "purchase_requisition", "purchase_settle");
+                "arrival_reject", "purchase_requisition", "purchase_settle", "vendor_price_adjust");
             CheckModGroup(PermModuleOptions.AR, "ar_receipt", "ar_bill", "ar_refund", "ar_note");
             CheckModGroup(PermModuleOptions.AP, "ap_payment", "ap_bill", "ap_refund", "ap_note");
             CheckModGroup(PermModuleOptions.IA, "ia_adjust");

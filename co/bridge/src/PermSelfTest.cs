@@ -25,6 +25,9 @@ namespace U8Co
             PermCacheSelfTest.Run();
             // 字段权限（PermColumnSelfTest）。
             PermColumnSelfTest.Run();
+            // 物理列与响应通用键名的对应（PermColumnKeysSelfTest）。
+            PermColumnKeysSelfTest.Run();
+            PermFilterSelfTest.Run();
             PermReadSelfTest.Run();
             // 按分类授权的对象（存货、客户、供应商）：展开与实时条件（PermClassSelfTest）。
             PermClassSelfTest.Run();

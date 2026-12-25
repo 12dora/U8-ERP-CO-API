@@ -169,6 +169,8 @@ namespace U8Co
             Expect("tpl name mo define", MetaFieldsDoc.TplName("production_order", "define22", true) == "DDefine_22");
             Expect("tpl name mo dept", MetaFieldsDoc.TplName("production_order", "dept_code", true) == "DMDeptCode");
             Expect("tpl name mo free", MetaFieldsDoc.TplName("production_order", "free2", true) == "DInvFree_2");
+            Expect("tpl name bom line free", MetaFieldsDoc.TplName(BomRoutes.KindName, "free2", true) == "DInvFree_2");
+            Expect("tpl name bom head free", MetaFieldsDoc.TplName(BomRoutes.KindName, "free10", false) == "InvFree_10");
             Expect("tpl name mo lot", MetaFieldsDoc.TplName("production_order", "mo_lot", true) == "DMoLotCode");
             Expect("tpl name mo head", MetaFieldsDoc.TplName("production_order", "mo_code", false) == "mocode");
             Expect("tpl name bom eff", MetaFieldsDoc.TplName(BomRoutes.KindName, "eff_date", false) == "VersionEffDate");
@@ -230,6 +232,9 @@ namespace U8Co
             VoucherKind dispatch = Kinds.Find("dispatch");
             Expect("srcless csccode", SrcLessReq.HeadAllowed(dispatch, "csccode") && !SrcLessReq.HeadAllowed(dispatch, "cscode"));
             Expect("srcless shipaddress", SrcLessReq.HeadAllowed(dispatch, "cshipaddress"));
+            VoucherKind invoice = Kinds.Find("purchase_invoice");
+            Dictionary<string, object> free = MetaFields.Side(delegate(string low) { return SrcLessReq.HeadAllowed(invoice, low); });
+            Expect("srcless tax kind", Array.IndexOf((string[])free["exact"], PuInv.TaxKindKey) >= 0);
             string[] stock = new string[] { "other_in", "other_out" };
             for (int i = 0; i < stock.Length; i++)
             {
@@ -251,9 +256,7 @@ namespace U8Co
             KeepScope gen = MetaFieldsKeep.Of(Ask("dispatch", "generate", "sale_order"));
             Expect("keep gen tpl head only", gen.HeadTpl && !gen.LinesTpl);
             Expect("keep gen pins both", gen.HeadPin == SalePins.Dispatch && gen.LinePin == SalePins.Dispatch);
-            KeepScope inv = MetaFieldsKeep.Of(Ask("sale_invoice", "generate", "dispatch"));
-            Expect("keep inv pins", inv.HeadTpl && !inv.LinesTpl && inv.HeadPin == SalePins.Invoice);
-            Expect("keep inv line pin kind", inv.LinePin == SalePins.Invoice);
+            CheckKeepInvoice();
             KeepScope ret = MetaFieldsKeep.Of(Ask("sale_return", "generate", "sale_order"));
             Expect("keep ret no pins", ret.HeadPin == null && ret.LinePin == null);
             Expect("keep edit more off", MetaFieldsKeep.Of(Ask("dispatch", "update", null)) == null);
@@ -262,6 +265,16 @@ namespace U8Co
             CheckKeepQuote();
             CheckKeepRule(so.ApiKeys, free.ApiKeys, gen.ApiKeys);
             CheckKeepGenLines();
+        }
+
+        // 销售发票参照发货单、参照蓝字发票：表头表体都按发票的核对字段筛。
+        static void CheckKeepInvoice()
+        {
+            KeepScope inv = MetaFieldsKeep.Of(Ask("sale_invoice", "generate", "dispatch"));
+            Expect("keep inv pins", inv.HeadTpl && !inv.LinesTpl && inv.HeadPin == SalePins.Invoice);
+            Expect("keep inv line pin kind", inv.LinePin == SalePins.Invoice);
+            KeepScope flush = MetaFieldsKeep.Of(Ask("sale_invoice", "generate", "sale_invoice"));
+            Expect("keep flush pins", flush.HeadTpl && flush.HeadPin == SalePins.Invoice && flush.LinePin == SalePins.Invoice);
         }
 
         // 销售报价单新增 / 修改、销售订单参照报价单生单：表头、表体都做模板筛，没有核对字段和请求键。
@@ -295,6 +308,7 @@ namespace U8Co
             Expect("keep gen wh", MetaFieldsKeep.Keep(SalePins.Dispatch, gen, "cwhcode", false, false, cols));
             Expect("gen vouchtype needs tpl", !MetaFieldsKeep.Keep(null, gen, "cvouchtype", false, false, cols));
             Expect("keep free vouchtype", MetaFieldsKeep.Keep(null, free, "cvouchtype", false, false, cols));
+            Expect("keep free red", MetaFieldsKeep.Keep(null, free, "red", false, false, cols));
             Expect("drop free not in tpl", !MetaFieldsKeep.Keep(null, free, "cmemo", false, false, cols));
         }
 

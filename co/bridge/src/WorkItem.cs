@@ -44,7 +44,7 @@ namespace U8Co
         public string Opinion;
         public Dictionary<string, object> Head;
         public object[] Lines;
-        // vouchers/create 明细行上的序列号（StockSnReq.Strip 从 Lines 里取走），没有为 null。
+        // 库存单据新增、生单、修改明细行上的序列号（StockSnReq.Take 从行里取走），没有为 null。
         public StockSnPlan Serials;
         // 库存单据明细行上的多货位（StockPosReq.Take 从行里取走），没有为 null。
         public StockPosPlan Positions;

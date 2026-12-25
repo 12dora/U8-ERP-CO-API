@@ -25,12 +25,17 @@ _DECIMAL_MAX = 999999999999999999
 # fields 的标签就是表列名（不分大小写）；条款列都是整数（dblZQNum 是 decimal(18,0)）。
 _TERMS = ("iLZYJ", "iLZFS", "iMon", "iDay1", "iDay2", "iDay3", "iLZJZ", "iPLNum", "iZQ", "iGDSZR1", "iGDSZR2", "iGDSZR3")
 _AGREEMENT_TAGS = {tag.lower(): tag for tag in ("cName", "cMemo", *_TERMS, "dblZQNum", "dEDate")}
-# 自定义项档案、客户存货对照的修改只收这些标签（编码两段不能改，桥 ArcPairEdit）。
+# 自定义项档案、客户和供应商存货对照的修改只收这些标签（编码两段不能改，桥 ArcPairEdit）。
 _EDIT_TAGS = {
     "user_define": ("alias", "barcode"),
     "customer_inventory": (
         "ccusinvcode", "ccusinvname", "iteststyle", "idtmethod", "fdtrate", "fdtnum", "cdtunit", "idtstyle",
         "idtlevel", "cdtaql", "boutinvdt", "crulecode",
+    ),
+    "vendor_inventory": (
+        "cquanlity", "fquota", "fadvdate", "cdepcode", "cpersoncode", "cveninvcode", "cveninvname", "iteststyle",
+        "idtmethod", "fdtrate", "fdtnum", "cdtunit", "idtstyle", "iqtmethod", "fmaxsuppnum", "fminsuppnum", "idtlevel",
+        "cdtaql", "fsupplybatch", "ftotalquota", "ffinishrateup", "ftopcost", "crulecode",
     ),
 }
 _WHOLE = re.compile(r"[+-]?\d{1,19}")

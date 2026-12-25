@@ -62,15 +62,22 @@ namespace U8Co
                 row.Remove(key);
                 string at = FieldPath.Join(GenSources.RowPath(item, i), StockPosRead.Key);
                 plan.Paths[i] = at;
-                if (item.Serials != null && item.Serials.Lines[i] != null)
-                {
-                    // 序列号自己记货位，一行多个货位时分不清哪个在哪里。
-                    throw BridgeException.BadField(at, "填 serials 的行不能填 positions");
-                }
                 plan.Lines[i] = One(row, raw, at);
+                RefuseSerials(item, i, plan.Lines[i], at);
                 any = true;
             }
             return any ? plan : null;
+        }
+
+        // 序列号自己记货位，一行多个货位时分不清哪个在哪里。新增、生单只有一个货位时用 cposition。
+        static void RefuseSerials(WorkItem item, int index, StockPosRec[] recs, string at)
+        {
+            string[] serials = item.Serials == null ? null : item.Serials.Lines[index];
+            bool edit = item.Path == StockSnReq.UpdatePath;
+            if (serials != null && serials.Length > 0 && !(edit && recs.Length == 1))
+            {
+                throw BridgeException.BadField(at, edit ? "填 serials 的行只能给一个货位" : "填 serials 的行不能填 positions");
+            }
         }
 
         // 新增、生单的行把第一个货位放进 cposition，供现有的必填和档案检查使用；写入前由 StockPosLines 从表体取走。

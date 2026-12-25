@@ -180,7 +180,7 @@ namespace U8Co
                     continue;
                 }
                 if (line != null && Sent(line, "iquantity")
-                    && StockUnits.Dec(Values.Text(Raw(line, "iquantity")).Trim(), out qty))
+                    && StockUnits.AskQty(Values.Text(Raw(line, "iquantity")).Trim(), out qty))
                 {
                     map[CoRows.AsId(Raw(line, "line_id"))] = qty;
                 }

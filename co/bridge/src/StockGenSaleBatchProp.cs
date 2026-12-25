@@ -7,8 +7,8 @@ namespace U8Co
 {
     // 销售出库改批号时的批次属性（未经实测）：换了批号的行（含克隆行）先清掉跟批号走的列
     // （批次属性 cBatchProperty1..10、生产日期、失效日期、保质期、有效期推算），再按批次属性档案 AA_BatchProperty
-    // （存货、批号、自由项）填新批号的属性；档案里没有该批号就留空。保质期管理的存货不能指定批号（预检已拒绝），
-    // 所以日期类列清空即可。提交前核对：指定了批号的发货行，其出库行的批次属性与档案一致（propok）。
+    // （存货、批号、自由项）填新批号的属性；档案里没有该批号就留空。保质期存货的日期类列之后按结存带
+    // （StockLotDates）。提交前核对：指定了批号的发货行，其出库行的批次属性与档案一致（propok）。
     internal static partial class StockGen
     {
         const int LotPropCount = 10;
@@ -23,10 +23,7 @@ namespace U8Co
             {
                 cols.Add("cBatchProperty" + i.ToString(CultureInfo.InvariantCulture));
             }
-            cols.AddRange(new string[]
-            {
-                "dMadeDate", "dVDate", "iMassDate", "cMassUnit", "cExpirationdate", "dExpirationdate", "iExpiratDateCalcu"
-            });
+            cols.AddRange(StockLotDates.Columns());
             return cols.ToArray();
         }
 

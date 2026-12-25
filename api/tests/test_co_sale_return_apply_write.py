@@ -42,14 +42,26 @@ def test_create_refuses_duplicate_source() -> None:
         CoCreateIn.model_validate(_auth(type=_KIND, head={}, lines=[_LINE, dict(_LINE)]))
 
 
-def test_update_only_edits_existing_lines() -> None:
+def test_update_adds_and_deletes_lines() -> None:
+    lines = [
+        {"op": "add", "source_line_id": 7, "iQuantity": 1, "cWhCode": "01", "cDefine22": "文本A"},
+        {"op": "delete", "line_id": 5},
+    ]
+    assert CoUpdateIn.model_validate(_auth(type=_KIND, id=3, lines=lines)).lines == lines
+
+
+def test_update_checks_line_fields() -> None:
     ok = CoUpdateIn.model_validate(
         _auth(type=_KIND, id=3, head={"cMemo": "改"}, lines=[{"op": "update", "line_id": 5, "iQuantity": 1.5}])
     )
     assert ok.lines == [{"op": "update", "line_id": 5, "iQuantity": 1.5}]
     for row in (
+        {"op": "add", "source_line_id": 7},
         {"op": "add", "source_line_id": 7, "quantity": 1},
-        {"op": "delete", "line_id": 5},
+        {"op": "add", "iQuantity": 1},
+        {"op": "add", "source_line_id": 7, "iQuantity": 1, "cInvCode": "A001"},
+        {"op": "delete", "line_id": 5, "iQuantity": 1},
+        {"op": "remove", "line_id": 5},
         {"op": "update", "line_id": 5},
         {"op": "update", "line_id": 5, "cInvCode": "A001"},
         {"op": "update", "line_id": 5, "iQuantity": -1},

@@ -3,13 +3,20 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 物料清单的 U8API 调用（U8ApiComBroker，AppType BOM，登录子系统 BO）。与生产订单同一套 Env / Broker，
+    // U8API 定位一张清单的三个参数：母件物料、清单类型、版本号（标准）或替代标识（替代）。
+    internal sealed class BomKey
+    {
+        public int PartId;
+        public int Type;
+        public string Code;
+    }
+
+    // 物料清单的 U8API 调用（修改和替代 BOM 的新增除外，见 BomU8）（U8ApiComBroker，AppType BOM，登录子系统 BO）。与生产订单同一套 Env / Broker，
     // API 自己开 TransactionScope 提交，不包 CoTrans。见 docs/u8-notes.md「物料清单」。
     // 审核 / 弃审 / 删除（BomAuditing / BomUnauditing / BomDelete）：AssignNormalValue partid（bas_part.PartId，整数）、
-    // bomtype（1）、versionoridencode（版本号的字符串）。
-    // 新增 / 修改（BomAdd / BomUpdate）：Connect 之后 GetExtBoEntity("extbo")，NewItem 建表头、GetSubEntity("Bom_Component")
+    // bomtype（1 标准、2 替代）、versionoridencode（版本号的字符串，或替代标识）。
+    // 新增（BomAdd）：Connect 之后 GetExtBoEntity("extbo")，NewItem 建表头、GetSubEntity("Bom_Component")
     // 建行，行上 GetSubEntity("Bom_ComponentSubs" / "Bom_ComponentLoc") 建替代料、定位符，SetValue 填字段。
-    // 修改带 UpdateByDiff=true 并送全部行：没送的行号、替代料、定位符会被删掉，不带 UpdateByDiff 则整表替换。
     // 调用前（建对象、Connect、填实体）出错照常报；InvokeApi 开始后的非桥异常和 IPC 错误返回给调用方按库确认。
     internal static class BomCom
     {
@@ -17,28 +24,32 @@ namespace U8Co
         internal const string UnauditUrl = "U8API/BOM/BomUnauditing";
         internal const string DeleteUrl = "U8API/BOM/BomDelete";
         const string AddUrl = "U8API/BOM/BomAdd";
-        const string UpdateUrl = "U8API/BOM/BomUpdate";
 
         delegate void Filler(Com com);
 
-        internal static Exception Triple(WorkContext ctx, string url, int partId, string version)
+        internal static Exception Triple(WorkContext ctx, string url, BomKey key)
         {
-            BomDry.TripleInput(partId, version);
+            BomDry.TripleInput(key);
             return Run(ctx, url, delegate(Com com)
             {
-                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "partid", partId });
-                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "bomtype", 1 });
-                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "versionoridencode", version });
+                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "partid", key.PartId });
+                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "bomtype", key.Type });
+                ComUtil.Call(com.Broker, "AssignNormalValue", new object[] { "versionoridencode", key.Code });
             });
         }
 
         internal static Exception Save(WorkContext ctx, BomAsk ask, bool update)
         {
             BomDry.SaveInput(ask, update);
-            return Run(ctx, update ? UpdateUrl : AddUrl, delegate(Com com)
+            if (update || ask.Type == BomAsk.Alternate)
+            {
+                BomSubs.Resolve(ctx.Conn, ask.Rows);
+                return BomU8.Save(ctx, ask, update);
+            }
+            return Run(ctx, AddUrl, delegate(Com com)
             {
                 com.Ext = ComUtil.Call(com.Broker, "GetExtBoEntity", new object[] { "extbo" });
-                Fill(com, ask, update);
+                Fill(com, ask);
             });
         }
 
@@ -110,19 +121,16 @@ namespace U8Co
             return null;
         }
 
-        static void Fill(Com com, BomAsk ask, bool update)
+        static void Fill(Com com, BomAsk ask)
         {
             object head = com.Keep(ComUtil.Call(com.Ext, "NewItem", new object[0]));
-            Put(head, "BomType", 1);
+            Put(head, "BomType", ask.Type);
             Put(head, "InvCode", ask.InvCode);
+            PutFree(head, "InvFree_", ask.Free);
             Put(head, "Version", ask.Version);
             Put(head, "VersionDesc", ask.VersionDesc);
             Put(head, "VersionEffDate", ask.EffDate);
             Put(head, "ParentScrap", ask.ParentScrap);
-            if (update)
-            {
-                Put(head, "UpdateByDiff", true);
-            }
             object body = com.Keep(ComUtil.Call(head, "GetSubEntity", new object[] { "Bom_Component" }));
             for (int i = 0; i < ask.Rows.Count; i++)
             {
@@ -137,6 +145,7 @@ namespace U8Co
             Put(item, "DSortSeq", row.Seq);
             Put(item, "DOpSeq", row.OpSeq);
             Put(item, "DInvCode", row.InvCode);
+            PutFree(item, "DInvFree_", row.Free);
             Put(item, "DBaseQtyN", row.QtyN);
             Put(item, "DBaseQtyD", row.QtyD);
             Put(item, "DCompScrap", row.Scrap);
@@ -154,7 +163,7 @@ namespace U8Co
             FillFlags(item, row);
         }
 
-        // 不送这些标志 SaveBOM 报 CheckStructureIntegrity（实测）。分段损耗（DCompScrapFlag）桥不支持，恒为 0。
+        // 不送这些标志 SaveBOM 报 CheckStructureIntegrity（实测）。DCompScrapFlag 恒为 0：U8 不读它，已有的分段损耗原样保留。
         // 名字照 U8 BomBase._AddBomDetails 的拼写（DCostWIPRel）。
         static void FillFlags(object item, BomRow row)
         {
@@ -170,8 +179,7 @@ namespace U8Co
             Put(item, "DCostWIPRel", row.CostWip);
         }
 
-        // 替代料（Bom_ComponentSubs）、定位符（Bom_ComponentLoc）：每行送全部（差异更新时没送的被 U8 删掉，
-        // 替代料按物料对上、定位符按 DLoc 对上）；一条都没有时不建子实体，U8 按空处理。DInvFree 不送（不带自由项的物料）。
+        // 替代料（Bom_ComponentSubs）、定位符（Bom_ComponentLoc）：一条都没有时不建子实体，U8 按空处理。
         static void FillSubs(Com com, object item, BomRow row)
         {
             if (row.Subs.Count > 0)
@@ -183,6 +191,7 @@ namespace U8Co
                     object one = com.Keep(ComUtil.Call(subs, "NewItem", new object[0]));
                     Put(one, "DSequence", sub.Seq);
                     Put(one, "DInvCode", sub.InvCode);
+                    PutFree(one, "DInvFree_", sub.Free);
                     Put(one, "DFactor", sub.Factor);
                     Put(one, "DReplaceFlag", sub.Replace);
                     Put(one, "DEffBegDate", sub.EffBeg);
@@ -196,6 +205,18 @@ namespace U8Co
                 {
                     object one = com.Keep(ComUtil.Call(locs, "NewItem", new object[0]));
                     Put(one, "DLoc", row.Locs[i]);
+                }
+            }
+        }
+
+        // 自由项：U8 按存货加自由项重取物料，有值的必须带上，否则会换成不带自由项的物料。
+        static void PutFree(object item, string prefix, string[] free)
+        {
+            for (int i = 0; i < free.Length; i++)
+            {
+                if (free[i].Length > 0)
+                {
+                    Put(item, prefix + BomReq.Num(i + 1), free[i]);
                 }
             }
         }

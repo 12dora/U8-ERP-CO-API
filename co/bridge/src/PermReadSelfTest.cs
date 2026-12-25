@@ -33,6 +33,13 @@ namespace U8Co
             List<string> masked = doc[PermMask.Key] as List<string>;
             Expect("mask money", n == 2 && line["iprice"] == null && line["iunitcost"] == null && head["iprice"] == null);
             Expect("mask keeps", (string)line["iquantity"] == "-2" && (string)head["ccode"] == "XS01" && (int)doc["id"] == 7);
+            PermContext number = Context();
+            number.Columns["0303"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "cCode" };
+            Dictionary<string, object> hidden = Doc();
+            hidden["code"] = "XS01";
+            PermRead.Mask(number, null, kind, hidden);
+            Expect("mask code", hidden["code"] == null && ((Dictionary<string, object>)hidden["head"])["ccode"] == null
+                && (string)hidden["state"] == "exists" && ((List<string>)hidden[PermMask.Key]).Contains("code"));
             Expect("mask names", masked != null && string.Join(",", masked.ToArray()) == "iprice,iunitcost");
         }
 

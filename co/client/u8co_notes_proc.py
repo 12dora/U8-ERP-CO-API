@@ -29,14 +29,14 @@ AP_NOTE_OPS = ("settle", "return")
 _ID_MAX = 2147483647
 _SERIAL_MAX = 999999999999999
 _AMOUNT_MAX = 1000000000000
-_AP_TYPES = ("01", "02", "P0")
+_AP_TYPES = ("01", "02", "03", "P0")
 
 
 @dataclass(frozen=True)
 class NoteProcess:
     """一次票据处理。note 是票据号（字符串）或票据主键 Auto_ID（整数）；amount 省略时背书取 ap_lines 合计，其余取票据余额。
     sub_start / sub_end 是分包票据的子票区间（成对，每个号 0.01 元）。结算、贴现须给 bank_code；贴现另收 expense、
-    interest（金额，≥0）和 rate（%）；背书须给 vendor 和 ap_lines（1 到 50 项 {type, id, line_id?, amount}，01 / 02 / P0）；
+    interest（金额，≥0）和 rate（%）；背书须给 vendor 和 ap_lines（1 到 50 项 {type, id, line_id?, amount}，01 / 02 / 03 / P0）；
     退回只收公共字段（note、amount、sub_start / sub_end、digest）。flag 为 AP 时是应付票据，只收 settle、return。"""
 
     op: str
@@ -121,7 +121,7 @@ def _endorse(fields: dict[str, Any], ask: NoteProcess) -> None:
     fields["vendor"] = _text(ask.vendor, "vendor", 20)
     lines = _lines(ask.ap_lines, "ap_lines")
     if any(line["type"] not in _AP_TYPES for line in lines):
-        raise ValueError("ap_lines[].type 只能是 01、02、P0（付款单 49 不支持背书）")
+        raise ValueError("ap_lines[].type 只能是 01、02、03、P0（付款单 49 不支持背书）")
     total = sum((Decimal(str(line["amount"])) for line in lines), Decimal(0))
     if ask.amount is not None and Decimal(str(ask.amount)) != total:
         raise ValueError("ap_lines 的金额合计必须等于背书金额 amount")

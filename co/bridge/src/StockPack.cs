@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace U8Co
 {
     // Load 换回的表头、表体、货位 DOM。
@@ -33,5 +35,7 @@ namespace U8Co
         public int ConnAt;
         public StockCheck Before;
         public StockCheck After;
+        // After 里按库认定的审核生成单；null 时读 Verify 的字典（StockCall.Generated）。
+        public List<StockMade> Made;
     }
 }

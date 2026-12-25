@@ -34,10 +34,10 @@ namespace U8Co
             return (bool)value;
         }
 
-        // meta：采购入库、材料出库、采购发票新增（及发票参照订单生单）的表头 exact 名单加上 red（MetaFields 的字段全集里没有这个控制键）。
+        // meta：采购入库、材料出库、产成品入库、采购发票新增（及发票参照订单生单）的表头 exact 名单加上 red（MetaFields 的字段全集里没有这个控制键）。
         internal static void RedMeta(VoucherKind kind, Dictionary<string, object> spec)
         {
-            if (kind != null && (kind.Name == "purchase_in" || kind.Name == "material_out" || kind.Name == "purchase_invoice"))
+            if (kind != null && (kind.Name == "purchase_in" || SrcLessReq.IsSt(kind.Name) || kind.Name == "purchase_invoice"))
             {
                 RedMeta(spec);
             }
@@ -45,18 +45,24 @@ namespace U8Co
 
         internal static void RedMeta(Dictionary<string, object> spec)
         {
+            ControlMeta(spec, RedKey);
+        }
+
+        // 表头 exact 名单加上字段全集里没有的控制键。
+        internal static void ControlMeta(Dictionary<string, object> spec, string key)
+        {
             if (spec == null)
             {
                 return;
             }
             Dictionary<string, object> head = spec.ContainsKey("head") ? spec["head"] as Dictionary<string, object> : null;
             string[] exact = head == null ? null : head["exact"] as string[];
-            if (exact == null || Array.IndexOf(exact, RedKey) >= 0)
+            if (exact == null || Array.IndexOf(exact, key) >= 0)
             {
                 return;
             }
             List<string> all = new List<string>(exact);
-            all.Add(RedKey);
+            all.Add(key);
             head["exact"] = all.ToArray();
         }
 
@@ -95,19 +101,20 @@ namespace U8Co
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
                 domH = StockDom.BuildHead(ctx, kind, head, maker, billDate);
                 StockDom.SetHeadValue(domH, "bredvouch", "1");
-                domB = StockDom.BuildBody(ctx.Conn, kind, lines);
+                domB = StockDom.RedPurBody(ctx.Conn, kind, lines);
+                StockLotDates.Body(ctx.Conn, kind, true, domH, domB);
                 StockProject.Stamp(ctx, domB, lines);
                 NegateBody(domB);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadSeeds(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadSeeds(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 args[10] = true;
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, StockCall.AtFor("Insert", args, refs, null)));
-                ApiResult made = Inserted(ctx, kind, code, args[6]);
+                ApiResult made = InsertNew(ctx, co, kind,
+                    StockCall.NewLines(ctx, co, kind, StockCall.AtFor("Insert", args, refs, null)), domH);
                 ConfirmRed(ctx, made);
                 return made;
             }
@@ -136,10 +143,10 @@ namespace U8Co
             return Rows.One(conn, string.Format(CultureInfo.InvariantCulture, RedStateSql, kind.HeadTable, kind.BodyTable), new object[] { id });
         }
 
-        // 退料的材料出库单：表头不标 bredvouch，按每行数量都为负认。
+        // 退料的材料出库单、退回的产成品入库单：表头不标 bredvouch，按每行数量都为负认。
         internal static bool IsReturnOut(object conn, VoucherKind kind, int id)
         {
-            return kind.Name == "material_out" && RedOk(kind, RedState(conn, kind, id));
+            return SrcLessReq.IsSt(kind.Name) && RedOk(kind, RedState(conn, kind, id));
         }
 
         // 修改事务内提交前核对仍是红字、每行数量为负、件数和金额不为正（StockAt.After）；不符回滚 409，U8 已自行提交时由 AfterCheck 转 504。

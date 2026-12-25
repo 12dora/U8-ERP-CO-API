@@ -25,6 +25,11 @@ namespace U8Co
             {
                 ctx.PuInitType = PuFields.Get(headFields, "cptcode").Trim();
                 PuSession.Open(ctx, 1, false, out info, out co);
+                if (PuAppGen.AnyLookup(plan))
+                {
+                    LookUpCost(ctx, co, headFields, plan);
+                    PuAppGen.RequirePrices(ctx, sources, plan);
+                }
                 BlankDoms(ctx, co, doms, headFields, body);
                 SavedAsk done = GenerateTran(ctx, kind, co, doms, sources, plan);
                 ApiResult saved = AfterSaved(ctx, kind, done.Id, done.SavedCode, Kinds.Find(PuAppGen.SourceName), sources[0].Id);
@@ -52,8 +57,7 @@ namespace U8Co
                 int slot = Save(co, doms, (short)2, "", ctx.Item);
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
                 // 主键和单号在提交前认定：号被占用时 U8 会换号，不能按取到的号回查。
-                SavedAsk ask = SavedVoucher.Ask(kind.Name, slot, doms[0], "poid", max);
-                ask.Id = SavedVoucher.Settle(ctx.Conn, ctx.Item, ask);
+                SavedAsk ask = SavedVoucher.Confirm(ctx, kind.Name, slot, doms[0], max);
                 StockCall.AfterCheck(ctx, delegate(object conn) { PuAppGen.RequireReceived(conn, plan); }, "采购订单 " + ask.SavedCode);
                 DocMark.Created(ctx.Conn, kind, ask.Id, ask.SavedCode);
                 CoTrans.CommitSeen(ctx.Conn);

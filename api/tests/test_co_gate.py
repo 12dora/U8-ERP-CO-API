@@ -187,6 +187,16 @@ def _moves(_payload: dict) -> dict:
     return {"ok": True, "items": [row], "next": None, "watermark": "25131155"}
 
 
+def _serials(_payload: dict) -> dict:
+    row = {"id": 40, "sn": "SN0001", "inv_code": "INV0001", "state": "2", "state_name": "在库"}
+    return {"ok": True, "items": [row], "next": None}
+
+
+def _serial_history(_payload: dict) -> dict:
+    row = {"source": "ST_SNDetail_OtherIN", "doc_type": "other_in", "doc_id": "5", "inv_code": "INV0001"}
+    return {"ok": True, "items": [row]}
+
+
 def _locked(payload: dict) -> dict:
     locking = payload["action"] == "lock"
     return {
@@ -228,6 +238,8 @@ _BUILDERS = {
     "/v1/vouchers/list": _voucher_listed,
     "/v1/stock/current": _stock,
     "/v1/stock/position_moves": _moves,
+    "/v1/stock/serials": _serials,
+    "/v1/stock/serial_history": _serial_history,
     "/v1/health": lambda _payload: {"ok": True, "version": "test"},
     "/v1/login-check": _login_out,
     "/v1/sale-orders/verify": _verified,

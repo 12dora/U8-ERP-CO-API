@@ -89,6 +89,8 @@ namespace U8Co
             Expect("arrival refused", SrcLess.OptionWhy("arrival", false, allOn) != null);
             Expect("blue purchase_invoice refused", SrcLess.OptionWhy("purchase_invoice", false, allOn) != null);
             Expect("red purchase_invoice not refused", SrcLess.OptionWhy("purchase_invoice", true, allOn) == null);
+            Expect("blue sale_invoice refused", SrcLess.OptionWhy("sale_invoice", false, allOn) != null);
+            Expect("red sale_invoice not refused", SrcLess.OptionWhy("sale_invoice", true, allOn) == null);
             Expect("purchase_return not refused", SrcLess.OptionWhy("purchase_return", false, allOn) == null);
             Expect("sale_return not refused", SrcLess.OptionWhy("sale_return", false, allOn) == null);
         }
@@ -162,7 +164,7 @@ namespace U8Co
 
         static void CheckKinds()
         {
-            string[] names = new string[] { "dispatch", "sale_invoice", "arrival", "purchase_return", "material_out" };
+            string[] names = new string[] { "dispatch", "sale_invoice", "arrival", "purchase_return", "material_out", "product_in" };
             for (int i = 0; i < names.Length; i++)
             {
                 VoucherKind kind = Kinds.Find(names[i]);
@@ -173,8 +175,20 @@ namespace U8Co
             VoucherKind product = Kinds.Find("product_in");
             Expect("product_in from mo", product != null && Array.IndexOf(product.Sources, "production_order") >= 0
                 && product.GenerateFrom == "qm_product_check");
+            CheckLocks();
+        }
+
+        static void CheckLocks()
+        {
             string[] invoice = SrcLess.CreateLocks("sale_invoice");
-            Expect("invoice locks", invoice.Length == 2 && invoice[1] == "new:dispatch");
+            Expect("invoice locks", invoice.Length == 1 && invoice[0] == "new:sale_invoice");
+            WorkItem verify = new WorkItem();
+            verify.Path = "/u8co/v1/vouchers/verify";
+            verify.Type = Kinds.Find("sale_invoice");
+            verify.Id = 7;
+            verify.HasId = true;
+            string[] check = DocLocks.DocKeys(verify);
+            Expect("invoice verify locks", check.Length == 2 && check[0] == "sale_invoice:7" && check[1] == "new:dispatch");
             Expect("arrival locks", SrcLess.CreateLocks("arrival")[1] == "new:purchase_return");
             string[] ret = SrcLess.CreateLocks("purchase_return");
             Expect("return locks", ret.Length == 2 && ret[0] == "new:arrival" && ret[1] == "new:purchase_return");
@@ -187,6 +201,8 @@ namespace U8Co
             VoucherKind invoice = Kinds.Find("sale_invoice");
             Expect("sa head", SrcLessReq.HeadAllowed(dispatch, "ccuscode") && SrcLessReq.HeadAllowed(dispatch, "cdefine16"));
             Expect("sa no sosid", !SrcLessReq.LineAllowed(dispatch, "isosid") && !SrcLessReq.LineAllowed(invoice, "idlsid"));
+            Expect("invoice red", SrcLessReq.HeadAllowed(invoice, "red") && !SrcLessReq.HeadAllowed(dispatch, "red"));
+            Expect("red inv head", SrcLessSa.FixedHead(true, "27", true)["breturnflag"] == "1");
             Expect("invoice type", SrcLessReq.HeadAllowed(invoice, "cvouchtype") && !SrcLessReq.HeadAllowed(dispatch, "cvouchtype"));
             Expect("no cdefine01", !SrcLessReq.HeadAllowed(dispatch, "cdefine01"));
             Expect("pu no poid", !SrcLessReq.LineAllowed(Kinds.Find("arrival"), "iposid"));
@@ -194,7 +210,18 @@ namespace U8Co
             Expect("return same list", SrcLessReq.HeadAllowed(ret, "cvencode") && SrcLessReq.LineAllowed(ret, "ioritaxcost")
                 && !SrcLessReq.LineAllowed(ret, "iposid") && !SrcLessReq.LineAllowed(ret, "icorid")
                 && SrcLessReq.RequiredHead(ret)[0] == "cvencode");
+            CheckStFields();
+        }
+
+        static void CheckStFields()
+        {
             Expect("st no mpoids", !SrcLessReq.LineAllowed(Kinds.Find("material_out"), "impoids"));
+            VoucherKind product = Kinds.Find("product_in");
+            Expect("product free list", SrcLessReq.HeadAllowed(product, "red") && SrcLessReq.LineAllowed(product, "cposition")
+                && !SrcLessReq.LineAllowed(product, "impoids"));
+            Expect("product free option", SrcLess.OptionWhy("product_in", false, delegate(string a, string b) { return true; }) == null);
+            Expect("free names", MfgGen.FreeName(product) == "无来源产成品入库"
+                && MfgGen.FreeName(Kinds.Find("material_out")) == "无来源材料出库");
             Expect("st cposition", SrcLessReq.LineAllowed(Kinds.Find("material_out"), "cposition"));
             Expect("mfg cposition", MfgReq.LineOf(Map("source_line_id", 1, "cPosition", "01"), true).Count == 2);
             bool qm = false;

@@ -111,18 +111,12 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
                 string text = "U8 已提交，回读销售报价单失败，需要人工核对：ID " + id.ToString(CultureInfo.InvariantCulture);
                 if (code != null && code.Trim().Length > 0)
                 {
                     text += "，单号 " + code.Trim();
                 }
-                throw new BridgeException(504, "outcome_unknown", text);
+                throw EditMsg.Lost(ctx, ex, text);
             }
         }
 

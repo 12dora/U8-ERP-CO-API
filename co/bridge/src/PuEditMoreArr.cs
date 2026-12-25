@@ -8,12 +8,6 @@ namespace U8Co
     // StockGen.PoAmounts 重算，保存后在同一事务里核对每个订单行的 iArrQTY 恰好减少了本单该行数量的减少量。
     internal static partial class PuArr
     {
-        const string EditLinesSql = "select convert(varchar(20), Autoid) as Autoid, convert(varchar(20), isnull(iPOsID,0)) as PoLine,"
-            + " convert(varchar(40), isnull(iOriSum,0)) as OriSum from PU_ArrivalVouchs where ID=?";
-        const string ArrivedLockSql = "select convert(varchar(40), isnull(iArrQTY,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
-        const string PoArrQtyLockSql = "select convert(varchar(40), isnull(fPoArrQuantity,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
-        const string PoArrMoneyLockSql = "select convert(varchar(40), isnull(iArrMoney,0)) from PO_Podetails with (updlock, holdlock) where ID=?";
-
         internal static ApiResult EditUpdate(WorkContext ctx, VoucherKind kind, int id, PuEditReq req)
         {
             Dictionary<string, object> row = CoRows.HeadRow(ctx.Conn, kind, id);
@@ -39,7 +33,6 @@ namespace U8Co
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
                 PuEditMore.ApplyHead(ctx, doms[0], req.Head);
-                Dictionary<int, decimal> added = new Dictionary<int, decimal>();
                 PuEditShape shape = EditShape(ctx.Conn, doms[0], 1);
                 shape.AddLines = delegate(object body, List<string> schema, int startNo)
                 {
@@ -51,10 +44,10 @@ namespace U8Co
                     run.Req = req;
                     run.Schema = schema;
                     run.StartRowNo = startNo;
-                    added = ApplyArrAdds(run);
+                    ApplyArrAdds(run);
                 };
-                Dictionary<int, decimal> drops = PuEditMore.ApplyLines(doms[1], req, shape);
-                PuEditMore.SaveTran(ctx, co, doms, id, ArrivedCheck(ctx, id, drops, added, doms[1]));
+                PuEditMore.ApplyLines(doms[1], req, shape);
+                PuEditMore.SaveTran(ctx, co, doms, id, EditedCheck(ctx, kind, id, doms[1]));
                 return PuEditMore.AfterSaved(ctx, kind, id);
             }
             finally

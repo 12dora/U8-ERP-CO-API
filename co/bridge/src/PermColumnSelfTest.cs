@@ -103,6 +103,7 @@ namespace U8Co
         {
             PermContext p = Ctx();
             Deny(p, "0303", "iUnitCost");
+            Deny(p, "0303", "cCode");
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = true;
             body["type"] = "sale_out";
@@ -111,7 +112,8 @@ namespace U8Co
             Run(p, Item(LoadMany.Path, "sale_out"), body);
             Dictionary<string, object> first = (Dictionary<string, object>)((List<object>)body["items"])[0];
             Expect("many line", Line(first, 0)["iUnitCost"] == null && first.ContainsKey(PermMask.Key));
-            Expect("many failed", !failed.ContainsKey(PermMask.Key));
+            Expect("many failed", !failed.ContainsKey(PermMask.Key)
+                && (string)((Dictionary<string, object>)failed["error"])["code"] == "not_found");
             Expect("many envelope", ((List<string>)body[PermMask.Key]).Contains("iPrice"));
         }
 

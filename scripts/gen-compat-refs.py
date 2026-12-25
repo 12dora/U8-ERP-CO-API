@@ -2,7 +2,9 @@
 """生成桥兼容性自检的引用清单 co/bridge/res/compat-refs.txt。
 
 只收被桥的 SQL 引用的数据库对象名（表、视图、存储过程、函数），不收列名、别名等其他标识符。SQL 来自
-co/bridge/src/*.cs 的字符串常量（由 scripts/compat_cs.py 读出；相邻的 "…" + "…" 先拼成一个再扫描）和 co/bridge/sql/**/*.sql（去掉注释）。
+co/bridge/{src,private}/*.cs 的字符串常量（由 scripts/compat_cs.py 读出；相邻的 "…" + "…" 先拼成一个再扫描）和
+co/bridge/sql/**/*.sql（去掉注释）。登记表、规格对象里的裸表名按 scripts/compat_registries.py 的结构规则取。
+扫不到的名字和按模式监控的一族表（含 % 的行）列在 scripts/compat-extra-objects.txt。
 对象名取自对象位置：FROM / JOIN / INTO / UPDATE / DELETE / MERGE / USING / EXEC(UTE) / APPLY 之后（含 FROM a x, b y
 这样的逗号清单和 WITH (NOLOCK) 提示）、TRUNCATE|DROP|ALTER|CREATE TABLE 之后、OBJECT_ID('…') 的字符串、dbo.fn( 形式的函数调用；
 [name]、dbo.X、db..X、UFSystem..X 都只留最后一段对象名。临时表（#x）、表变量（@t）、CTE 名（WITH x AS ( / , x AS (）、
@@ -26,7 +28,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compat_cs import concat_sites, cs_literals  # noqa: E402, F401  (concat_sites 供测试经 gen 访问)
+from compat_cs import concat_sites, cs_literals, tokens  # noqa: E402, F401  (concat_sites 供测试经 gen 访问)
+from compat_registries import RULES, registry_names  # noqa: E402, F401
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / "co" / "bridge"
@@ -279,21 +282,43 @@ def identifiers(chunks: list[str]) -> set[str]:
     return {name for name in names if name.lower() not in ctes}
 
 
-# 拼接进 SQL 的表名 / 视图名单列在 scripts/compat-extra-objects.txt（说明见文件开头）。
+# 扫不到的名字和模式行，格式见 scripts/compat-extra-objects.txt 开头。
 EXTRA_FILE = Path(__file__).resolve().with_name("compat-extra-objects.txt")
-_EXTRA_LINES = EXTRA_FILE.read_text(encoding="utf-8").splitlines()
-EXTRA_OBJECTS = tuple(name for line in _EXTRA_LINES if not line.lstrip().startswith("#") for name in line.split())
+
+
+def extra_entries(text: str) -> list[tuple[str, str]]:
+    """（名字或模式, 原因）。一行一项，# 之后是原因；只有 # 开头的行是说明。"""
+    found = []
+    for line in text.splitlines():
+        name, _, reason = line.partition("#")
+        if name.strip():
+            found.append((name.strip(), reason.strip()))
+    return found
+
+
+EXTRA_OBJECTS = tuple(name for name, _ in extra_entries(EXTRA_FILE.read_text(encoding="utf-8")))
+
+
+def cs_sources(bridge: Path) -> list[Path]:
+    found = [path for folder in ("src", "private") for path in (bridge / folder).glob("*.cs")]
+    return sorted(path for path in found if "SelfTest" not in path.name)
+
+
+def file_names(path: Path) -> tuple[set[str], set[str]]:
+    """一个 C# 文件引用的库对象名（SQL 对象位置和登记处）和它 DROP 的表。"""
+    text = path.read_text(encoding="utf-8-sig")
+    chunks = cs_literals(text)
+    registered = (_object("", name) for name in registry_names(path.name, tokens(text)))
+    return identifiers(chunks) | {name for name in registered if name is not None}, dropped(chunks)
 
 
 def collect(bridge: Path, extras: tuple[str, ...] | list[str] = EXTRA_OBJECTS) -> list[str]:
     names = set(extras)
     drops: set[str] = set()
-    for path in sorted((bridge / "src").glob("*.cs")):
-        if "SelfTest" in path.name:
-            continue
-        chunks = cs_literals(path.read_text(encoding="utf-8-sig"))
-        names |= identifiers(chunks)
-        drops |= dropped(chunks)
+    for path in cs_sources(bridge):
+        found, removed = file_names(path)
+        names |= found
+        drops |= removed
     for path in sorted((bridge / "sql").rglob("*.sql")):
         chunks = [sql_text(path.read_text(encoding="utf-8-sig"))]
         names |= identifiers(chunks)

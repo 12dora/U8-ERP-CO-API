@@ -13,12 +13,13 @@
 SET NOCOUNT ON;
 
 DECLARE @flag nvarchar(4), @reg nvarchar(10), @by_date int, @bad nvarchar(30), @msg nvarchar(200), @cnt int;
-DECLARE @vpat nvarchar(10), @inv1 nvarchar(4), @inv2 nvarchar(4), @pay nvarchar(4), @skipped int;
+DECLARE @vpat nvarchar(10), @inv1 nvarchar(4), @inv2 nvarchar(4), @inv3 nvarchar(4), @pay nvarchar(4), @skipped int;
 SELECT @flag = flag, @reg = reg_date, @by_date = by_date FROM #exg_args;
 IF ISNULL(@flag, N'') NOT IN (N'AR', N'AP') THROW 50001, N'9M flag must be AR or AP', 1;
 SET @vpat = CASE WHEN @flag = N'AR' THEN N'R[0-9]' ELSE N'P[0-9]' END;
 SET @inv1 = CASE WHEN @flag = N'AR' THEN N'26' ELSE N'01' END;
 SET @inv2 = CASE WHEN @flag = N'AR' THEN N'27' ELSE N'02' END;
+SET @inv3 = CASE WHEN @flag = N'AR' THEN N'27' ELSE N'03' END;
 SET @pay = CASE WHEN @flag = N'AR' THEN N'48' ELSE N'49' END;
 SET @skipped = 0;
 
@@ -44,10 +45,10 @@ INSERT INTO #exg_odd (cCancelNo)
 SELECT n.cCancelNo FROM #exg_nos n
 WHERE (@flag = N'AR' AND EXISTS (SELECT 1 FROM Ar_Detail d WHERE d.cProcStyle = N'9M' AND d.cCancelNo = n.cCancelNo
         AND NOT (ISNULL(d.cFlag, N'') = @flag
-                 AND (ISNULL(d.cCoVouchType, N'') IN (@inv1, @inv2, @pay) OR ISNULL(d.cCoVouchType, N'') LIKE @vpat))))
+                 AND (ISNULL(d.cCoVouchType, N'') IN (@inv1, @inv2, @inv3, @pay) OR ISNULL(d.cCoVouchType, N'') LIKE @vpat))))
    OR (@flag = N'AP' AND EXISTS (SELECT 1 FROM Ap_Detail d WHERE d.cProcStyle = N'9M' AND d.cCancelNo = n.cCancelNo
         AND NOT (ISNULL(d.cFlag, N'') = @flag
-                 AND (ISNULL(d.cCoVouchType, N'') IN (@inv1, @inv2, @pay) OR ISNULL(d.cCoVouchType, N'') LIKE @vpat))));
+                 AND (ISNULL(d.cCoVouchType, N'') IN (@inv1, @inv2, @inv3, @pay) OR ISNULL(d.cCoVouchType, N'') LIKE @vpat))));
 IF @flag = N'AR' AND OBJECT_ID(N'AR_RZDetail') IS NOT NULL
   INSERT INTO #exg_odd (cCancelNo)
   SELECT n.cCancelNo FROM #exg_nos n
@@ -113,7 +114,7 @@ END
 
 -- 带锁快照里再核一次类型（防御）。
 SELECT TOP 1 @bad = cCancelNo FROM #CancelHdsy
-WHERE NOT (ISNULL(cFlag, N'') = @flag AND (ISNULL(cCoVouchType, N'') IN (@inv1, @inv2, @pay) OR ISNULL(cCoVouchType, N'') LIKE @vpat))
+WHERE NOT (ISNULL(cFlag, N'') = @flag AND (ISNULL(cCoVouchType, N'') IN (@inv1, @inv2, @inv3, @pay) OR ISNULL(cCoVouchType, N'') LIKE @vpat))
 ORDER BY cCancelNo;
 IF @bad IS NOT NULL
 BEGIN

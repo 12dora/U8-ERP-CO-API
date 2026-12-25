@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 调拨审核生成的其他出入库主键。
+    // 审核生成的其他出入库主键（调拨单、形态转换单、组装单、拆卸单、盘点单、不合格品记录单）。
     internal static partial class StockCall
     {
 
@@ -28,10 +28,21 @@ namespace U8Co
             }
             if (count > 0 && outs.Count == 0 && inns.Count == 0)
             {
-                throw new BridgeException(504, "outcome_unknown", "审核已完成但未能读出调拨生成的单据");
+                throw new BridgeException(504, "outcome_unknown", "审核已完成，但未能读取生成的单据，请核对");
             }
             AddGenerated(list, "other_out", outs);
             AddGenerated(list, "other_in", inns);
+            return list;
+        }
+
+        // 已按库认定的生成单。
+        internal static List<Dictionary<string, object>> Generated(List<StockMade> docs)
+        {
+            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
+            foreach (StockMade made in docs)
+            {
+                AddGenerated(list, made.Kind.Name, new List<int> { made.Id });
+            }
             return list;
         }
 

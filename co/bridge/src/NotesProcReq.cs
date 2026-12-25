@@ -53,7 +53,7 @@ namespace U8Co
             "vendor", "ap_lines", "digest"
         };
         static readonly string[] Ops = new string[] { "settle", "discount", "endorse", "return" };
-        static readonly string[] ApTypes = new string[] { "01", "02", "P0" };
+        static readonly string[] ApTypes = PuBillType.WithApBill();
 
         public static bool IsPath(string path)
         {
@@ -194,7 +194,7 @@ namespace U8Co
             }
         }
 
-        // 背书：vendor（被背书的供应商）、ap_lines（要冲的应付单据 01 / 02 / P0，同转账的写法）；合计必须等于背书金额。
+        // 背书：vendor（被背书的供应商）、ap_lines（要冲的应付单据 01 / 02 / 03 / P0，同转账的写法）；合计必须等于背书金额。
         static void Endorse(NotesProcAsk ask, Dictionary<string, object> body)
         {
             object vendor = Requests.Field(body, "vendor");

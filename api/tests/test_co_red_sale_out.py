@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from tests.test_co_core_routes import _auth
 from tests.test_co_gate import FakeBridge, _client
+from u8co_api.co_gen_sale_out import check_sale_out
 from u8co_api.co_gen_source import SOURCES, source_of
 
 _GEN = "/v1/co/vouchers/generate"
@@ -59,3 +60,10 @@ def test_red_sale_out_generate_rejects_before_the_bridge(body: dict) -> None:
     denied = _client(fake).post(_GEN, json=body)
     assert denied.status_code == 400, denied.text
     assert fake.calls == []
+
+
+def test_sale_out_lines_split_by_lot_dates() -> None:
+    line = {"source_line_id": 1, "quantity": 1, "cbatch": "B1", "dmadedate": "2026-01-01", "dvdate": "2026-02-01"}
+    check_sale_out([line, {**line, "dmadedate": "2026-03-01", "dvdate": "2026-04-01"}])
+    with pytest.raises(ValueError):
+        check_sale_out([line, dict(line)])

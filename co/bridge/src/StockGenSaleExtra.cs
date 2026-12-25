@@ -13,8 +13,6 @@ namespace U8Co
         const string ExtraColsSql = "SELECT LOWER(COLUMN_NAME) AS c, DATA_TYPE AS ty, "
             + "CHARACTER_MAXIMUM_LENGTH AS len, NUMERIC_PRECISION AS prec, NUMERIC_SCALE AS sc "
             + "FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=?";
-        const string OutExtraRowsSql = "SELECT AutoID, ISNULL(iDLsID,0) AS dl, ISNULL(cBatch,'') AS batch, "
-            + "ISNULL(cPosition,'') AS pos FROM rdrecords32 WHERE ID=? ORDER BY AutoID";
         const string DispExtraRowSql = "SELECT * FROM [DispatchLists_extradefine] WHERE [iDLsID]=?";
 
         sealed class OutExtraState
@@ -59,17 +57,17 @@ namespace U8Co
         static void SettleOneOutExtras(OutExtraState st, int outId)
         {
             object conn = st.Job.Ctx.Conn;
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutExtraRowsSql, new object[] { outId });
-            for (int i = 0; rows != null && i < rows.Count; i++)
+            List<OutRow> rows = ReadOutRows(conn, outId, st.Job.Sign);
+            for (int i = 0; i < rows.Count; i++)
             {
-                int autoId = CoRows.AsId(CoRows.Col(rows[i], "AutoID"));
-                int dlLine = CoRows.AsId(CoRows.Col(rows[i], "dl"));
+                int autoId = CoRows.AsId(rows[i].Auto);
+                int dlLine = CoRows.AsId(rows[i].Line);
                 Dictionary<string, string> want = BuildWantedExtras(st, rows[i], autoId, dlLine);
                 ApplyAndVerifyOutRowExtras(st, autoId, want);
             }
         }
 
-        static Dictionary<string, string> BuildWantedExtras(OutExtraState st, Dictionary<string, object> rdRow, int autoId, int dlLine)
+        static Dictionary<string, string> BuildWantedExtras(OutExtraState st, OutRow rdRow, int autoId, int dlLine)
         {
             Dictionary<string, string> want = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             OverlayExplicitExtras(st, rdRow, dlLine, want);
@@ -168,9 +166,9 @@ namespace U8Co
             job.SkippedExtras.Add(item);
         }
 
-        static void OverlayExplicitExtras(OutExtraState st, Dictionary<string, object> rdRow, int dlLine, Dictionary<string, string> want)
+        static void OverlayExplicitExtras(OutExtraState st, OutRow rdRow, int dlLine, Dictionary<string, string> want)
         {
-            OutSpec matched = MatchOutSpec(st.Job.Ask, dlLine, CoRows.Col(rdRow, "batch"), CoRows.Col(rdRow, "pos"));
+            OutSpec matched = MatchOutSpec(st.Job.Ask, dlLine, rdRow);
             if (matched == null || matched.Extra == null)
             {
                 return;
@@ -327,7 +325,8 @@ namespace U8Co
                 : Convert.ToString(value, CultureInfo.InvariantCulture).Trim();
         }
 
-        static OutSpec MatchOutSpec(OutAsk ask, int dlLine, string batch, string pos)
+        // 一个发货行拆成多行时，出库行按数量、批号、货位、日期对应请求行（RowFits）；对不上唯一一行而请求带了扩展自定义项时 409。
+        static OutSpec MatchOutSpec(OutAsk ask, int dlLine, OutRow row)
         {
             List<OutSpec> specs;
             if (ask == null || !ask.ByLine.TryGetValue(dlLine, out specs) || specs.Count == 0)
@@ -338,16 +337,17 @@ namespace U8Co
             {
                 return specs[0];
             }
-            for (int i = 0; i < specs.Count; i++)
+            List<OutSpec> fits = specs.FindAll(delegate(OutSpec one) { return RowFits(row, one); });
+            if (fits.Count == 1)
             {
-                bool sameB = specs[i].Batch.Length == 0 || string.Equals(specs[i].Batch, batch, StringComparison.OrdinalIgnoreCase);
-                bool sameP = specs[i].Pos.Length == 0 || string.Equals(specs[i].Pos, pos, StringComparison.OrdinalIgnoreCase);
-                if (sameB && sameP)
-                {
-                    return specs[i];
-                }
+                return fits[0];
             }
-            return specs[0];
+            if (!specs.Exists(delegate(OutSpec one) { return one.Extra != null; }))
+            {
+                return null;
+            }
+            throw new BridgeException(409, "u8_rejected", "发货行 " + dlLine.ToString(CultureInfo.InvariantCulture)
+                + " 拆出的出库行与请求行不能一一对应，不能分别写扩展自定义项，已回滚");
         }
 
         static bool HasExplicitExtras(OutAsk ask)

@@ -58,6 +58,7 @@ namespace U8Co
             OutAsk ask = job.Whole ? null : ParseOut(job.Before, lines, ctx.Item.Positions);
             job.Ask = ask;
             CheckGenOutExtras(ctx.Conn, ask);
+            CheckOutSerials(ctx, sourceId, ask);
             job.Want = job.Whole ? Remaining(job.Before) : ask.Want;
             RefuseRed(ctx.Conn, job, ask);
             if (ask != null && ask.Any)

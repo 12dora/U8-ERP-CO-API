@@ -22,9 +22,13 @@ namespace U8Co
         const string RetOfInvoice = "select distinct top 10 convert(varchar(20), h.DLID) as id from DispatchList h "
             + "inner join DispatchLists d on d.DLID=h.DLID inner join SaleBillVouchs b on b.iDLsID=d.iDLsID "
             + "where b.SBVID=? and isnull(h.bReturnFlag,0)=1";
-        // 先开票发票：U8 按发票生成的发货单指回发票（DispatchList.SBVID）。
+        // 先开票发票：U8 按发票生成的发货单（红字发票为退货单）指回发票（DispatchList.SBVID）。
         const string AdvanceDlOfInvoice = "select distinct top 10 convert(varchar(20), DLID) as id from DispatchList "
-            + "where SBVID=?";
+            + "where SBVID=? and isnull(bReturnFlag,0)=0";
+        const string AdvanceRetOfInvoice = "select distinct top 10 convert(varchar(20), DLID) as id from DispatchList "
+            + "where SBVID=? and isnull(bReturnFlag,0)=1";
+        internal static readonly string[] MadeByInvoice = new string[] { "dispatch", AdvanceDlOfInvoice,
+            "sale_return", AdvanceRetOfInvoice };
         // 参照报价单生成的销售订单：订单行 iQuoID 指报价单行，U8 回写报价单累计订货数量。
         const string QuoOfOrder = "select distinct top 10 convert(varchar(20), q.ID) as id from SA_QuoDetails q "
             + "inner join SO_SODetails s on s.iQuoID=q.AutoID where s.ID=?";
@@ -49,7 +53,7 @@ namespace U8Co
             map["dispatch"] = new string[] { "sale_order", SoOfDispatch };
             map["sale_return"] = new string[] { "dispatch", DispatchOfReturn, "sale_order", SoOfDispatch };
             map["sale_invoice"] = new string[] { "dispatch", DlOfInvoice, "sale_return", RetOfInvoice,
-                "dispatch", AdvanceDlOfInvoice, "sale_order", SoOfInvoice };
+                "dispatch", AdvanceDlOfInvoice, "sale_return", AdvanceRetOfInvoice, "sale_order", SoOfInvoice };
             map["sale_order"] = new string[] { SaleQuoteRead.KindName, QuoOfOrder };
             map["purchase_order"] = new string[] { "purchase_requisition", AppOfOrder };
             map["arrival"] = new string[] { "purchase_order", PoOfArrival };
@@ -66,6 +70,17 @@ namespace U8Co
             {
                 return;
             }
+            TouchLinks(conn, links, id);
+        }
+
+        // 销售发票复核之后、弃复之前登记 U8 按先开票发票生成的发货单、退货单；其他发票查不到，不登记。
+        internal static void TouchMade(object conn, int invoiceId)
+        {
+            TouchLinks(conn, MadeByInvoice, invoiceId);
+        }
+
+        static void TouchLinks(object conn, string[] links, int id)
+        {
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i + 1 < links.Length && seen.Count < MaxDocs; i += 2)
             {

@@ -14,6 +14,7 @@ namespace U8Co
             CheckSources();
             CheckRed();
             CheckSubstitute();
+            CheckPickSub();
             CheckLocks();
             CheckMeta();
             CheckHeadSource();
@@ -21,6 +22,59 @@ namespace U8Co
             CheckRedHead();
             CheckSubGuard();
             CheckRedRows();
+            CheckSupplement();
+            CheckAdded();
+        }
+
+        // 补料只收参照生产订单的材料出库，值只能是布尔；选项打开时拒绝。
+        static void CheckSupplement()
+        {
+            Dictionary<string, object> head = Head();
+            head["bIsComplement"] = true;
+            object[] lines = new object[] { Line(5) };
+            MfgReq.CheckGenerate(Out, head, lines, "production_order");
+            Refused("supplement app", "head.bIsComplement", delegate { MfgReq.CheckGenerate(Out, head, lines, "material_app"); });
+            Refused("supplement in", "head.bIsComplement", delegate { MfgReq.CheckGenerate(In, head, lines, "production_order"); });
+            head["bIsComplement"] = 1;
+            Refused("supplement type", "head.biscomplement", delegate { MfgReq.CheckGenerate(Out, head, lines, "production_order"); });
+            Expect("supplement option", MfgGen.SupplementWhy(true, true) != null && MfgGen.SupplementWhy(true, false) == null
+                && MfgGen.SupplementWhy(false, true) == null);
+        }
+
+        // 修改时新增来源行：规则表、行上的键、换成生单行、表头来源列。
+        static void CheckAdded()
+        {
+            Expect("add rules", StockEditSrc.CanAdd("product_in", "生产订单") && StockEditSrc.CanAdd("product_in", "产品检验单")
+                && StockEditSrc.CanAdd("material_out", "生产订单") && StockEditSrc.CanAdd("purchase_in", "采购订单")
+                && !StockEditSrc.CanAdd("product_in", "产品不良品处理单") && !StockEditSrc.CanAdd("purchase_in", "来料检验单"));
+            Dictionary<string, object> line = new Dictionary<string, object>();
+            line["source_line_id"] = 5;
+            line["cBatch"] = "B001";
+            line["source_id"] = 7;
+            StockEditSrc.CheckAddKeys(In, line, true);
+            Refused("add source_id", "lines.source_id", delegate { StockEditSrc.CheckAddKeys(Out, line, false); });
+            Dictionary<string, object> gen = MfgGen.GenLine(line, 5, 2m);
+            Expect("add gen line", gen.Count == 3 && MfgReq.LineId(gen) == 5 && MfgReq.LineQty(gen) == 2m && MfgReq.Text(gen, "cbatch") == "B001");
+            Expect("add check id", MfgGen.CheckOf(line, 5) == 7 && MfgGen.CheckOf(new Dictionary<string, object>(), 5) == 5);
+            Dictionary<string, object> bad = new Dictionary<string, object>();
+            bad["Source_ID"] = 0;
+            Refused("add check id bad", "lines.source_id", delegate { MfgGen.CheckOf(bad, 5); });
+            CheckHeadDiff();
+            Expect("add head in", MfgGen.HeadCells(new Dictionary<string, object>(), false).Count == 1);
+            Expect("add head out", MfgGen.HeadCells(new Dictionary<string, object>(), true)["cMPoCode"] == "");
+        }
+
+        // 来源没变的列不写；多张订单删到一张时补上订单号等，新增另一张时清空。
+        static void CheckHeadDiff()
+        {
+            List<MfgGen.MfgLine> two = new List<MfgGen.MfgLine> { Row("1", "M1", "P1", "10"), Row("2", "M2", "P2", "5") };
+            List<MfgGen.MfgLine> last = two.GetRange(1, 1);
+            Dictionary<string, string> cells = MfgGen.HeadDiff(two, last, true);
+            Expect("head filled", cells.Count == 4 && cells["cMPoCode"] == "M2" && cells["cPsPcode"] == "P2" && cells["iMQuantity"] == "5"
+                && cells["iProOrderId"] == "2");
+            cells = MfgGen.HeadDiff(last, two, true);
+            Expect("head cleared", cells["cMPoCode"] == "" && cells["cPsPcode"] == "" && cells["iMQuantity"] == "" && cells["iProOrderId"] == "1");
+            Expect("head same", MfgGen.HeadDiff(last, last, true).Count == 0 && MfgGen.HeadDiff(last, new List<MfgGen.MfgLine>(), true).Count == 0);
         }
 
         static void CheckSources()
@@ -65,6 +119,57 @@ namespace U8Co
             MfgReq.CheckGenerate(Out, Head(), lines, "production_order");
             Refused("sub app", "lines.0.cInvCode", delegate { MfgReq.CheckGenerate(Out, Head(), lines, "material_app"); });
             Refused("sub in", "lines.0.cInvCode", delegate { MfgReq.CheckGenerate(In, Head(), lines, "production_order"); });
+            Expect("sub no free", MfgReq.SubFree(line) == null);
+            line["Free2"] = "B";
+            MfgReq.CheckGenerate(Out, Head(), lines, "production_order");
+            Expect("sub free", string.Join("|", MfgReq.SubFree(line)) == "|B||||||||");
+            Refused("sub free app", null, delegate { MfgReq.CheckGenerate(Out, Head(), lines, "material_app"); });
+            line["Free2"] = 1;
+            Refused("sub free text", "lines.0.free2", delegate { MfgReq.CheckGenerate(Out, Head(), lines, "production_order"); });
+            line["Free2"] = "";
+            Expect("sub free blank", MfgReq.SubFree(line) != null);
+            line.Remove("cInvCode");
+            Refused("sub free alone", "lines.0.cinvcode", delegate { MfgReq.CheckGenerate(Out, Head(), lines, "production_order"); });
+        }
+
+        // 同一存货的替代料按自由项认；没给自由项时只对应一种物料才认。
+        static void CheckPickSub()
+        {
+            List<Dictionary<string, object>> one = new List<Dictionary<string, object>> { SubPart("1", "A", "") };
+            List<Dictionary<string, object>> two = new List<Dictionary<string, object>> { SubPart("1", "A", "X"), SubPart("2", "A", "Y") };
+            string[] none = BomFree.None();
+            Expect("pick only", Picked(null, null, one) == "1" && Picked(Free("a", ""), null, one) == "1");
+            Expect("pick free", Picked(Free("A", "y"), null, two) == "2" && Picked(Free("A", "Y"), none, two) == "2");
+            Expect("pick own", Picked(null, none, new List<Dictionary<string, object>>()) == "" && Picked(none, none, two) == "");
+            Refused("pick two", "lines.free2", delegate { Picked(null, null, two); });
+            Refused("pick own or sub", "lines.free1", delegate { Picked(null, none, one); });
+            Refused("pick partial", "lines.cinvcode", delegate { Picked(Free("A", ""), null, two); });
+            Refused("pick none", "lines.cinvcode", delegate { Picked(null, null, new List<Dictionary<string, object>>()); });
+            Refused("pick repeated", "lines.cinvcode", delegate { Picked(null, null,
+                new List<Dictionary<string, object>> { SubPart("1", "A", ""), SubPart("2", "A", "") }); });
+        }
+
+        static string Picked(string[] free, string[] own, List<Dictionary<string, object>> subs)
+        {
+            Dictionary<string, object> sub = MfgGen.PickSub("I0002", free, own, subs);
+            return sub == null ? "" : CoRows.Col(sub, "SubId");
+        }
+
+        static string[] Free(string first, string second)
+        {
+            string[] free = BomFree.None();
+            free[0] = first;
+            free[1] = second;
+            return free;
+        }
+
+        static Dictionary<string, object> SubPart(string id, string first, string second)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["SubId"] = id;
+            row["free1"] = first;
+            row["free2"] = second;
+            return row;
         }
 
         static void CheckLocks()
@@ -126,6 +231,11 @@ namespace U8Co
             MfgReq.RequireEditQty(Out, 1.000001m, "lines.iquantity");
             MfgReq.RequireEditQty(Kinds.Find("sale_out"), 1.0000001m, "lines.iquantity");
             Refused("edit six", "lines.iquantity", delegate { MfgReq.RequireEditQty(In, 1.0000001m, "lines.iquantity"); });
+            Refused("edit raw six", "lines.iquantity", delegate { StockEditSrc.EditQty(Out, "1.0000006"); });
+            Refused("edit raw six in", "lines.iquantity", delegate { StockEditSrc.EditQty(In, "1.0000006"); });
+            Refused("edit raw zero", "lines.iquantity", delegate { StockEditSrc.EditQty(Kinds.Find("sale_out"), "0.0000001"); });
+            Expect("edit raw", StockEditSrc.EditQty(Out, " 1.000001 ") == 1.000001m
+                && StockEditSrc.EditQty(Kinds.Find("sale_out"), "1.0000006") == 1.000001m);
             Refused("edit max", "lines.iquantity", delegate { MfgReq.RequireEditQty(Out, 1000000000001m, "lines.iquantity"); });
         }
 
@@ -146,14 +256,15 @@ namespace U8Co
                 row[wrong[i]] = wrong[i + 1];
                 Expect("sub wrong " + wrong[i], !MfgGen.SubLinked(row, line));
             }
-            MfgGen.RequireSubQty(SubRow(), line);
-            foreach (string key in new string[] { "Iss", "Qty" })
+            MfgGen.RequireSubQty(SubRow(), line, false);
+            MfgGen.RequireSubQty(SubRow(), line, true);
+            foreach (string key in new string[] { "Iss", "Qty", "Rep" })
             {
                 row = SubRow();
                 row[key] = "1.99";
                 try
                 {
-                    MfgGen.RequireSubQty(row, line);
+                    MfgGen.RequireSubQty(row, line, true);
                 }
                 catch (BridgeException ex)
                 {
@@ -171,7 +282,7 @@ namespace U8Co
         static Dictionary<string, object> SubRow()
         {
             Dictionary<string, object> row = new Dictionary<string, object>();
-            string[] pairs = new string[] { "Swap", "1", "OwnSub", "1", "Inv", "i0002", "Qty", "2.0000", "AllocateId", "12", "MoDId", "21", "AllocInv", "I0002", "Iss", "2" };
+            string[] pairs = new string[] { "Swap", "1", "OwnSub", "1", "Inv", "i0002", "Qty", "2.0000", "AllocateId", "12", "MoDId", "21", "AllocInv", "I0002", "Iss", "2", "Rep", "2" };
             for (int i = 0; i < pairs.Length; i += 2)
             {
                 row[pairs[i]] = pairs[i + 1];
@@ -203,6 +314,10 @@ namespace U8Co
         {
             Expect("red kinds", MfgReq.AllowsRed("product_in", "qm_product_check") && !MfgReq.AllowsRed("product_in", "qm_product_reject"));
             Expect("sub kinds", MfgReq.AllowsSub("material_out", "production_order") && !MfgReq.AllowsSub("material_out", "material_app"));
+            Predicate<string> mo = MfgReq.MoreKeys("material_out", "production_order");
+            Predicate<string> app = MfgReq.MoreKeys("material_out", "material_app");
+            Expect("line dates", mo("dmadedate") && mo("free1") && app("dvdate") && !app("cinvcode")
+                && MfgReq.MoreKeys("product_in", "production_order") == null);
             Expect("substituted qty", MfgGen.SubstitutedQty(10m, 2m) == 5m && MfgGen.SubstitutedQty(1m, 3m) == 0.333334m);
         }
 

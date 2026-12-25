@@ -6,9 +6,9 @@
 --   #exg_dw (cDwCode)：只处理这些往来单位；空表 = 全部。
 --   #ap_SaleBillVouchHXdata (autoid, iexchsum, imoneysum)：本段填好后桥调 U8 的 clsWrite2Bill.UpdateBillForAR（同一连接），
 --   再执行第二段 exgain_persist.sql 写入往来明细（U8 的顺序：余额回写 → UpdateBillForAR → 采购发票 → 写明细）。
--- 只做以下单据类型：应收 26 / 27 / R0–R9 / 48，应付 01 / 02 / P0–P9 / 49。应收侧的付款单 49、应付侧的收款单 48
+-- 只做以下单据类型：应收 26 / 27 / R0–R9 / 48，应付 01 / 02 / 03 / P0–P9 / 49。应收侧的付款单 49、应付侧的收款单 48
 -- （U8 对它们的金额取反写法没有实测）、RZ / 进出口 / 代理 / 合同类不做，不进差额表。
--- 表头登记（没有发票行，行号 0）的发票 26 / 27 / 01 / 02 整张跳过（取消时 U8 的发票回写对不上行），清单作为第一个结果集返回。
+-- 表头登记（没有发票行，行号 0）的发票 26 / 27 / 01 / 02 / 03 整张跳过（取消时 U8 的发票回写对不上行），清单作为第一个结果集返回。
 -- 拒绝时 THROW 50001–50099（中文由桥按编号给出）；最后一个结果集是 k、n 计数。
 SET NOCOUNT ON;
 
@@ -129,7 +129,7 @@ BEGIN
   FROM Ap_Detail a
   INNER JOIN Vendor ON a.cDwCode = Vendor.cVenCode
   WHERE a.iFlag <= 2 AND a.cFlag = N'AP' AND a.cexch_name = @cexch
-    AND (a.cCoVouchType IN (N'01', N'02', N'49') OR a.cCoVouchType LIKE N'P[0-9]')
+    AND (a.cCoVouchType IN (N'01', N'02', N'03', N'49') OR a.cCoVouchType LIKE N'P[0-9]')
     AND EXISTS (SELECT 1 FROM Ap_VouchType_base t WHERE t.cTypeCode = a.cCoVouchType AND t.LocaleID = N'zh-CN')
     AND (NOT EXISTS (SELECT 1 FROM #exg_dw) OR a.cDwCode IN (SELECT cDwCode FROM #exg_dw))
   GROUP BY a.cDwCode, a.cFlag, a.cCoVouchType, a.cCoVouchID, a.cexch_name,
@@ -143,7 +143,7 @@ UPDATE #Hdsy SET iRAmount = ROUND(iRAmount, 2);
 IF OBJECT_ID(N'tempdb..#exg_skip') IS NOT NULL DROP TABLE #exg_skip;
 CREATE TABLE #exg_skip (cDwCode nvarchar(40), vtype nvarchar(10), vid nvarchar(60));
 INSERT INTO #exg_skip (cDwCode, vtype, vid)
-SELECT DISTINCT cDwCode, vtype, vid FROM #Hdsy WHERE vtype IN (N'26', N'27', N'01', N'02') AND ISNULL(ID, 0) <= 0;
+SELECT DISTINCT cDwCode, vtype, vid FROM #Hdsy WHERE vtype IN (N'26', N'27', N'01', N'02', N'03') AND ISNULL(ID, 0) <= 0;
 SET @skipped = @@ROWCOUNT;
 DELETE h FROM #Hdsy h
 INNER JOIN #exg_skip s ON s.cDwCode = h.cDwCode AND s.vtype = h.vtype AND s.vid = h.vid;
@@ -243,7 +243,7 @@ FROM #Hdsy h
 INNER JOIN #Num n ON n.cDwCode = h.cDwCode AND n.vtype = h.vtype AND n.vid = h.vid
 ORDER BY h.cDwCode, h.vtype, h.vid;
 
--- 借贷方向：应收 48 记贷方、26 / 27 / R* 记借方；应付 49 记借方、01 / 02 / P* 记贷方。
+-- 借贷方向：应收 48 记贷方、26 / 27 / R* 记借方；应付 49 记借方、01 / 02 / 03 / P* 记贷方。
 IF @flag = N'AR'
 BEGIN
   UPDATE #HdsyNew SET iCAmount = iAmount WHERE cVouchType = N'48';
@@ -252,7 +252,7 @@ END
 ELSE
 BEGIN
   UPDATE #HdsyNew SET iDAmount = iAmount WHERE cVouchType = N'49';
-  UPDATE #HdsyNew SET iCAmount = iAmount WHERE cVouchType IN (N'01', N'02') OR cVouchType LIKE N'P[0-9]';
+  UPDATE #HdsyNew SET iCAmount = iAmount WHERE cVouchType IN (N'01', N'02', N'03') OR cVouchType LIKE N'P[0-9]';
 END
 
 -- 应收单 / 应付单表头的本币余额（原币余额不动）。按单据自己的方向（Ap_Vouch.bd_c）定符号，与取消（exgain_cancel.sql）互逆：
@@ -301,15 +301,15 @@ IF @flag = N'AR'
 -- 采购发票：U8 这里直接改累计（iTotal −= 差额），不调 UpdateBillForAP。每个发票行都要改到，否则回滚（50033）。
 IF @flag = N'AP'
 BEGIN
-  SELECT @want = COUNT(DISTINCT ID) FROM #HdsyNew WHERE cVouchType IN (N'01', N'02');
+  SELECT @want = COUNT(DISTINCT ID) FROM #HdsyNew WHERE cVouchType IN (N'01', N'02', N'03');
   UPDATE p SET iTotal = ISNULL(p.iTotal, 0) - t.amt
   FROM PurBillVouchs p
-  INNER JOIN (SELECT ID, SUM(iAmount) AS amt FROM #HdsyNew WHERE cVouchType IN (N'01', N'02') GROUP BY ID) t ON p.ID = t.ID;
+  INNER JOIN (SELECT ID, SUM(iAmount) AS amt FROM #HdsyNew WHERE cVouchType IN (N'01', N'02', N'03') GROUP BY ID) t ON p.ID = t.ID;
   SET @got = @@ROWCOUNT;
   IF @got <> @want
   BEGIN
     SELECT TOP 1 @bad = h.cVouchType + N' ' + h.cVouchID FROM #HdsyNew h
-    WHERE h.cVouchType IN (N'01', N'02') AND NOT EXISTS (SELECT 1 FROM PurBillVouchs p WHERE p.ID = h.ID)
+    WHERE h.cVouchType IN (N'01', N'02', N'03') AND NOT EXISTS (SELECT 1 FROM PurBillVouchs p WHERE p.ID = h.ID)
     ORDER BY h.cVouchType, h.cVouchID;
     SET @msg = N'PurBillVouchs remainder rows ' + CONVERT(nvarchar(12), @got) + N'/' + CONVERT(nvarchar(12), @want)
       + N': ' + ISNULL(@bad, N'');

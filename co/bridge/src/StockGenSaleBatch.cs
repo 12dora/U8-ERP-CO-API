@@ -11,6 +11,7 @@ namespace U8Co
     {
         const int BatchMax = 60;
         const int PosMax = 20;
+        const int DateMax = 10;
 
         sealed class OutSpec
         {
@@ -20,6 +21,13 @@ namespace U8Co
             public decimal Qty;
             public string Batch;
             public string Pos;
+            // 请求指明的生产、失效日期（保质期存货的批号有多组日期时用）。
+            public string Made = "";
+            public string Valid = "";
+            public bool Dated
+            {
+                get { return Made.Length > 0 || Valid.Length > 0; }
+            }
             // 本行分到多个货位（positions）；这时 Pos 为空，单据改好之后写货位（StockGenSaleBins）。
             public StockPosRec[] Bins;
             // 请求行显式指定的扩展自定义项 cbdefine1–99（优先于来源发货行复制的值）。
@@ -36,7 +44,7 @@ namespace U8Co
             public bool Any;
         }
 
-        // 每行只收 source_line_id、quantity、cbatch、cposition；行要属于该发货单、未关闭，合计数量不超过 iQuantity − fOutQuantity。
+        // 每行只收 source_line_id、quantity、cbatch、cposition、dmadedate、dvdate；行要属于该发货单、未关闭，合计数量不超过 iQuantity − fOutQuantity。
         static OutAsk ParseOut(Dictionary<int, decimal[]> open, object[] lines)
         {
             return ParseOut(open, lines, null);
@@ -56,7 +64,7 @@ namespace U8Co
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i) + ".source_line_id", "明细行不存在");
                 }
-                if (!seen.Add(spec.Line.ToString(CultureInfo.InvariantCulture) + "\u0001" + spec.Batch + "\u0001" + spec.Pos))
+                if (!seen.Add(spec.Line.ToString(CultureInfo.InvariantCulture) + "\u0001" + spec.Batch + "\u0001" + spec.Pos + "\u0001" + spec.Made + "\u0001" + spec.Valid))
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i) + ".source_line_id", "明细行重复");
                 }
@@ -86,7 +94,7 @@ namespace U8Co
             decimal sum;
             ask.Want.TryGetValue(spec.Line, out sum);
             ask.Want[spec.Line] = sum + spec.Qty;
-            ask.Any = ask.Any || spec.Batch.Length > 0 || spec.Pos.Length > 0 || spec.Bins != null || list.Count > 1;
+            ask.Any = ask.Any || spec.Batch.Length > 0 || spec.Pos.Length > 0 || spec.Bins != null || spec.Dated || list.Count > 1;
         }
 
         static OutSpec OutSpecOf(object raw)
@@ -102,6 +110,8 @@ namespace U8Co
             spec.Qty = MfgReq.LineQty(line);
             spec.Batch = OutText(line, "cbatch", BatchMax);
             spec.Pos = OutText(line, "cposition", PosMax);
+            spec.Made = OutText(line, "dmadedate", DateMax);
+            spec.Valid = OutText(line, "dvdate", DateMax);
             spec.Extra = extra.Count > 0 ? extra : null;
             return spec;
         }
@@ -117,7 +127,8 @@ namespace U8Co
                     TakeOutExtra(extra, low, kv.Key, kv.Value);
                     continue;
                 }
-                if (low != "source_line_id" && low != "quantity" && low != "cbatch" && low != "cposition")
+                if (low != "source_line_id" && low != "quantity" && low != "cbatch" && low != "cposition" && low != "dmadedate"
+                    && low != "dvdate")
                 {
                     throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key);
                 }

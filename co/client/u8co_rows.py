@@ -20,7 +20,8 @@ POSITION_KINDS = ("purchase_in", "other_in", "other_out", "product_in", "materia
 NESTED_LINES = {
     "bom": ("substitutes", "locators"),
     "production_order": ("allocations", "components"),
-    **{kind: ("positions",) for kind in POSITION_KINDS},
+    **{kind: ("positions", "serials") for kind in POSITION_KINDS},
+    "transfer": ("serials",),
 }
 # 数组项里还能再嵌的层数（allocations → substitutes → defines）；其余登记字段的项只收标量。
 _DEEP = {"allocations": 2}
@@ -33,11 +34,22 @@ def _row(row: object, nested: tuple[str, ...] = (), depth: int = 0) -> dict[str,
     for key, value in row.items():
         if type(key) is not str or key == "":
             raise ValueError("字段名必须是非空字符串")
+        if key.lower() == "serials" and "serials" in nested and value in ([], ()) and "op" in row:
+            clean[key] = []  # 修改的行：空数组为清空该行的序列号
+            continue
         clean[key] = _cell(key, value, nested, depth)
     return clean
 
 
+def _serial_list(value: object) -> list[str]:
+    if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, str) for v in value):
+        raise ValueError("serials 必须是非空的字符串数组")
+    return list(value)
+
+
 def _cell(key: str, value: object, nested: tuple[str, ...], depth: int) -> Any:
+    if type(value) in (list, tuple) and key.lower() in nested and key.lower() == "serials":
+        return _serial_list(value)
     if type(value) in (list, tuple) and (key.lower() in nested or depth > 0):
         deep = _DEEP.get(key.lower(), 0) if depth == 0 else depth - 1
         return [_row(item, (), deep) for item in value]
@@ -72,10 +84,7 @@ def _serials(kind: str, row: object) -> tuple[object, list[str] | None]:
     if not keys:
         return row, None
     key = keys[0]
-    value = row[key]
-    if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, str) for v in value):
-        raise ValueError("serials 必须是非空的字符串数组")
-    return {k: v for k, v in row.items() if k != key}, list(value)
+    return {k: v for k, v in row.items() if k != key}, _serial_list(row[key])
 
 
 def _create_rows(kind: str, lines: object) -> list[dict[str, Any]]:

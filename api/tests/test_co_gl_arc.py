@@ -118,6 +118,18 @@ _FORWARD = (
             "after", "limit",
         ),
     ),
+    (
+        "/v1/co/stock/serials",
+        "/v1/stock/serials",
+        _auth(sn_prefix="SN", inv="INV0001", wh="01", position="A1", batch="B1", state=2, after=20, limit=100),
+        _sealed("sn_prefix", "inv", "wh", "position", "batch", "state", "after", "limit"),
+    ),
+    (
+        "/v1/co/stock/serial_history",
+        "/v1/stock/serial_history",
+        _auth(sn="SN0001", inv="INV0001", after="2" * 41, limit=100),
+        _sealed("sn", "inv", "after", "limit"),
+    ),
     _doc("load", _auth(type="ar_bill", id=5), "id"),
     _doc("create", _auth(type="ar_receipt", head={"cDwCode": "C1"}, lines=[{"iAmt": 1}]), "head", "lines"),
     _doc("verify", _auth(type="ap_payment", id=5, action="verify"), "id", "action"),

@@ -5,8 +5,8 @@ using System.Globalization;
 namespace U8Co
 {
     // 采购订单参照请购单生成：一张或多张请购单的行换成 PurchaseEdit 新增用的表头、表体字段。
-    // 供应商由调用方给出；单价由调用方给出，没给时只在采购选项「订单参照请购生单携带价格」打开时取请购单行的原币单价。
-    // 表头部门、业务员、采购类型、备注缺省取第一张请购单；行上的自由项、自定义项、项目、需求跟踪、备注取请购单行。
+    // 供应商由调用方给出；单价由调用方给出，没给时按采购选项取请购单行的原币单价或由 U8 取价（PuAppGenCost.cs）。
+    // 表头部门、业务员、采购类型、备注、自定义项缺省取第一张请购单；行上的自由项、自定义项、项目、需求跟踪、备注取请购单行。
     // 可参照的条件与 U8 参照列表（视图 copyapplist）一致：已审核、未关闭、没有合同数量、业务流程允许订单参照请购单。
     // 超请购数量由 U8 按采购选项 bOverAPP 判断。保存见 PurchaseEditGen.cs，取数见 PuAppGenSql.cs。
     internal static partial class PuAppGen
@@ -97,9 +97,31 @@ namespace U8Co
             {
                 Default(head, name, CoRows.Col(first, name));
             }
+            FillDefines(head, first);
             if (!PuFields.Has(head, "cdepcode"))
             {
                 throw BridgeException.BadField("head.cdepcode", "必须填写部门");
+            }
+        }
+
+        // 表头自定义项 cdefine1–16：调用方给了的为准（空串即留空），没给的取请购单表头。
+        static void FillDefines(Dictionary<string, string> head, Dictionary<string, object> first)
+        {
+            foreach (KeyValuePair<string, string> pair in GenDefines.Pick(null, first, 1, 16))
+            {
+                Default(head, pair.Key, pair.Value);
+            }
+            List<string> blank = new List<string>();
+            foreach (KeyValuePair<string, string> pair in head)
+            {
+                if (GenDefines.HeadKey(pair.Key.ToLowerInvariant()) && pair.Value.Length == 0)
+                {
+                    blank.Add(pair.Key);
+                }
+            }
+            foreach (string name in blank)
+            {
+                head.Remove(name);
             }
         }
 
@@ -171,9 +193,9 @@ namespace U8Co
             {
                 FillPrice(to, row);
             }
-            if (!PuFields.Has(to, "itaxprice") && !PuFields.Has(to, "iunitprice"))
+            if (!line.Lookup)
             {
-                throw BridgeException.BadField("lines.iunitprice", NoPrice);
+                RequirePrice(to, NoPrice);
             }
             to["iappids"] = line.AutoId.ToString(CultureInfo.InvariantCulture);
             to["csource"] = "app";
@@ -197,34 +219,14 @@ namespace U8Co
             to["cunitid"] = unit;
             if (group == "2")
             {
-                FillFloat(line);
-            }
-        }
-
-        static void FillFloat(PuAppGenLine line)
-        {
-            Dictionary<string, string> to = line.Fields;
-            decimal num = PuInv.Num(CoRows.Col(line.Row, "Num"));
-            decimal qty = PuInv.Num(CoRows.Col(line.Row, "Qty"));
-            if (PuFields.Has(to, "inum"))
-            {
-                num = PuInv.Num(PuFields.Get(to, "inum"));
-                qty = line.Qty;
-            }
-            else if (num > 0m && qty > 0m)
-            {
-                to["inum"] = PuCalc.Qty6(line.Qty * num / qty);
-            }
-            if (num > 0m && qty > 0m)
-            {
-                to["iinvexchrate"] = PuCalc.Qty6(qty / num);
+                PuFields.FillFloat(to, line.Qty, PuInv.Num(CoRows.Col(line.Row, "Qty")), PuInv.Num(CoRows.Col(line.Row, "Num")));
             }
         }
 
         // 请购单行的原币单价，口径按行上的 bTaxCost（含税 / 无税）；调用方给了任一单价时不取。
         static void FillPrice(Dictionary<string, string> to, Dictionary<string, object> row)
         {
-            if (PuFields.Has(to, "itaxprice") || PuFields.Has(to, "iunitprice"))
+            if (HasPrice(to))
             {
                 return;
             }
@@ -237,6 +239,19 @@ namespace U8Co
             else if (net.Length > 0)
             {
                 to["iunitprice"] = net;
+            }
+        }
+
+        internal static bool HasPrice(Dictionary<string, string> fields)
+        {
+            return PuFields.Has(fields, "itaxprice") || PuFields.Has(fields, "iunitprice");
+        }
+
+        static void RequirePrice(Dictionary<string, string> fields, string why)
+        {
+            if (!HasPrice(fields))
+            {
+                throw BridgeException.BadField("lines.iunitprice", why);
             }
         }
 
@@ -262,6 +277,9 @@ namespace U8Co
         public decimal Received;
         public Dictionary<string, string> Fields;
         public Dictionary<string, object> Row;
+        // 调用方没给单价且要由 U8 取价；调用方给了行税率时取价不改税率。
+        public bool Lookup;
+        public bool OwnTax;
 
         // 请购单行没有币种时按本位币。
         public string Currency(string home)

@@ -64,6 +64,13 @@ namespace U8Co
             }
         }
 
+        // 新增、生单的 Insert 之后、提交之前按请求行写入的内容：序列号 serials（StockSnSave）、多货位 positions（StockPosLines）。
+        // 表体 DOM 的行与请求行同序；请求都没带时原样返回 at。
+        internal static StockAt NewLines(WorkContext ctx, object co, VoucherKind kind, StockAt at)
+        {
+            return StockPosLines.WrapNew(ctx, co, kind, StockSnSave.WrapNew(ctx, kind, at));
+        }
+
         internal static void RequireOpen(WorkContext ctx, object conn, string before, bool ok, string method)
         {
             string after;

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购退货单修改（PuEditMoreRet）：参照本单已有来源（蓝字到货单或采购订单）新增行，以及事务内可退数量核对。
+    // 采购退货单修改（PuEditMoreRet）：参照蓝字到货单或采购订单新增行（可以是本单还没有引用的单据），以及事务内可退数量核对。
     internal static partial class PuRet
     {
         const string RetSrcArrsSql = "select distinct convert(varchar(20), p.ID) as SrcId from PU_ArrivalVouchs s"
@@ -26,14 +26,13 @@ namespace U8Co
             public int StartRowNo;
         }
 
-        // 追加参照本单已有任一来源的新增行，汇率与缺省税率取目标退货单表头。
-        static List<RetKey> ApplyRetAdds(RetAddRun run)
+        // 追加参照来源的新增行：本单还没引用的来源须与本单来源同类，并与本单表头同供应商、币种、汇率、业务类型（PuGenSame）；汇率与缺省税率取目标退货单表头。
+        static void ApplyRetAdds(RetAddRun run)
         {
-            List<RetKey> added = new List<RetKey>();
             List<PuEditLine> adds = PuEditMore.AddOpsOf(run.Req.Lines);
             if (adds.Count == 0)
             {
-                return added;
+                return;
             }
             HashSet<int> arrIds = LoadSrcSet(run.Ctx.Conn, RetSrcArrsSql, run.RetId);
             HashSet<int> poIds = LoadSrcSet(run.Ctx.Conn, RetSrcPosSql, run.RetId);
@@ -52,9 +51,7 @@ namespace U8Co
                 RetLine line = LoadRetAddLine(run.Ctx.Conn, job, adds[i], fx, headRate);
                 StampAddedRet(run, job, line, adds[i], rowNo);
                 rowNo++;
-                added.Add(KeyOf(job, line));
             }
-            return added;
         }
 
         static HashSet<int> LoadSrcSet(object conn, string sql, int retId)
@@ -72,34 +69,36 @@ namespace U8Co
             return set;
         }
 
-        static int LookupSrcId(object conn, string sql, int srcLineId, HashSet<int> allowed)
-        {
-            if (allowed.Count == 0)
-            {
-                return 0;
-            }
-            int id = CoRows.AsId(Rows.Scalar(conn, sql, new object[] { srcLineId }));
-            return id > 0 && allowed.Contains(id) ? id : 0;
-        }
-
+        // source_line_id 是到货行 Autoid 还是订单行 ID：先看属于本单已有来源的哪一类；都不是时按本单来源的类型找另一张单据，
+        // 本单两类来源都有时无从判断，不收。
         static RetJob MatchRetJob(RetAddRun run, int srcLineId, HashSet<int> arrIds, HashSet<int> poIds,
             Dictionary<string, RetJob> cache)
         {
-            int srcId = LookupSrcId(run.Ctx.Conn, ArrIdOfLineSql, srcLineId, arrIds);
-            bool fromPo = srcId <= 0;
-            if (fromPo)
-            {
-                srcId = LookupSrcId(run.Ctx.Conn, PoIdOfRetLineSql, srcLineId, poIds);
-            }
-            if (srcId <= 0)
+            int arr = arrIds.Count == 0 ? 0 : CoRows.AsId(Rows.Scalar(run.Ctx.Conn, ArrIdOfLineSql, new object[] { srcLineId }));
+            int po = poIds.Count == 0 ? 0 : CoRows.AsId(Rows.Scalar(run.Ctx.Conn, PoIdOfRetLineSql, new object[] { srcLineId }));
+            bool known = arrIds.Contains(arr) || poIds.Contains(po);
+            bool fromPo = !arrIds.Contains(arr) && po > 0;
+            int srcId = fromPo ? po : arr;
+            if (srcId <= 0 || (!known && arrIds.Count > 0 && poIds.Count > 0))
             {
                 throw BridgeException.BadField("lines.source_line_id", "来源明细行不存在或不属于本单来源单据");
             }
+            return CachedRetJob(run, srcId, fromPo, known, cache);
+        }
+
+        // 来源单据的表头每张只取一次；不是本单已有来源的，表头条件须与本单一致。
+        static RetJob CachedRetJob(RetAddRun run, int srcId, bool fromPo, bool known, Dictionary<string, RetJob> cache)
+        {
             string key = (fromPo ? "P:" : "A:") + srcId.ToString(CultureInfo.InvariantCulture);
             RetJob job;
             if (!cache.TryGetValue(key, out job))
             {
                 job = MakeRetAddJob(run.Ctx, run.Kind, srcId, fromPo);
+                if (!known)
+                {
+                    PuArr.HeadOf(run.Head).Require(PuGenSame.Of(job.Src), PuGenSame.ThisDoc);
+                }
+                DocMark.Source(fromPo ? "purchase_order" : "arrival", srcId);
                 cache[key] = job;
             }
             return job;
@@ -110,10 +109,10 @@ namespace U8Co
             RetJob job = new RetJob();
             job.Ctx = ctx;
             job.Kind = kind;
-            job.SourceId = srcId;
+            job.Sources = GenSources.Of(null, srcId, null);
             job.FromPo = fromPo;
             job.Reject = false;
-            job.Src = LoadHead(ctx.Conn, job);
+            job.Src = LoadHead(ctx.Conn, job, srcId);
             return job;
         }
 
@@ -122,7 +121,7 @@ namespace U8Co
             RetLine line = new RetLine();
             line.SrcLine = op.SourceLineId;
             line.Qty = op.Qty;
-            line.Src = Rows.One(conn, job.FromPo ? PoLineSql : ArrLineSql, new object[] { line.SrcLine, job.SourceId });
+            line.Src = Rows.One(conn, job.FromPo ? PoLineSql : ArrLineSql, new object[] { line.SrcLine, job.Sources[0].Id });
             if (line.Src == null)
             {
                 throw BridgeException.BadField("lines.source_line_id", "来源明细行不存在或不属于本单来源单据");
@@ -132,7 +131,7 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
             line.PoLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
-            Units(line, false);
+            line.Aux = PuSrcUnit.OfSource(line.Src, line.Qty, op.Raw);
             Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
             if (!PuPriceOverride.HasEffectivePrice(priced, ""))
             {
@@ -159,61 +158,27 @@ namespace U8Co
             }
         }
 
-        static RetKey KeyOf(RetJob job, RetLine line)
+        // 退货量净增加的来源行不能超过可退数量（到货拒收单：可拒收数量），退货单的订单行不能超过净到货 iArrQTY。来源行已由 PuMoves 锁住。
+        static void CheckRetCaps(object conn, VoucherKind kind, PuMoves moves)
         {
-            RetKey key = new RetKey();
-            key.Source = job.FromPo ? "purchase_order" : "arrival";
-            key.Src = line.SrcLine;
-            key.Po = line.PoLine;
-            // drops 口径是减少量为正，新增行是增加量，所以记为负值，与方向 −1 相乘即得 +Qty。
-            key.Qty = -line.Qty;
-            return key;
-        }
-
-        // 事务内加锁检查：退货量净增加的来源行不能超过可退数量（或到货拒收的可拒收数量），订单行不能超过净到货 iArrQTY。
-        static void CheckRetCaps(object conn, VoucherKind kind, List<RetKey> keys)
-        {
-            Dictionary<int, decimal> arrInc = new Dictionary<int, decimal>();
-            Dictionary<int, decimal> poInc = new Dictionary<int, decimal>();
-            for (int i = 0; i < keys.Count; i++)
+            RequireCap(conn, moves.NetQty(true), Reject(kind) ? RejLeftSql : ArrLeftSql, Reject(kind) ? "超过可拒收数量" : "超过可退货数量");
+            if (!Reject(kind))
             {
-                decimal inc = -keys[i].Qty;
-                if (keys[i].Source == "arrival" || keys[i].Source == RejectKind)
-                {
-                    AddTo(arrInc, keys[i].Src, inc);
-                }
-                if (keys[i].Po > 0 && keys[i].Source != RejectKind)
-                {
-                    AddTo(poInc, keys[i].Po, inc);
-                }
+                RequireCap(conn, moves.NetQty(false), PoLeftSql, "超过采购订单行可退货数量");
             }
-            string arrSql = Reject(kind) ? RejLeftSql : ArrLeftSql;
-            string arrMsg = Reject(kind) ? "超过可拒收数量" : "超过可退货数量";
-            RequireCap(conn, arrInc, arrSql, arrMsg);
-            RequireCap(conn, poInc, PoLeftSql, "超过采购订单行可退货数量");
         }
 
-        static void AddTo(Dictionary<int, decimal> map, int key, decimal delta)
+        // net 是单据数量的净增加，红字行为负：多退时小于 0。
+        static void RequireCap(object conn, Dictionary<int, decimal> net, string sql, string msg)
         {
-            if (key <= 0)
+            foreach (KeyValuePair<int, decimal> kv in net)
             {
-                return;
-            }
-            decimal sum;
-            map.TryGetValue(key, out sum);
-            map[key] = sum + delta;
-        }
-
-        static void RequireCap(object conn, Dictionary<int, decimal> inc, string sql, string msg)
-        {
-            foreach (KeyValuePair<int, decimal> kv in inc)
-            {
-                if (kv.Value <= 0m)
+                if (kv.Value >= 0m)
                 {
                     continue;
                 }
                 decimal left = PuInv.Num(Rows.Scalar(conn, sql, new object[] { kv.Key }));
-                if (StockUnits.QtyOver(kv.Value, left))
+                if (StockUnits.QtyOver(-kv.Value, left))
                 {
                     throw new BridgeException(409, "state_mismatch", msg);
                 }

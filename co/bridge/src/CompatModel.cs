@@ -4,9 +4,91 @@ using System.Globalization;
 
 namespace U8Co
 {
+    // 兼容性自检里名字（条目键、对象名、库名、节名、文件名、ProgID）的唯一比较规则：不区分大小写，显示用原来的写法。
+    internal static class CompatNames
+    {
+        public static readonly StringComparer Comparer = StringComparer.OrdinalIgnoreCase;
+
+        public static HashSet<string> Set(params IEnumerable<string>[] lists)
+        {
+            HashSet<string> set = new HashSet<string>(Comparer);
+            for (int i = 0; i < lists.Length; i++)
+            {
+                set.UnionWith(lists[i]);
+            }
+            return set;
+        }
+
+        public static bool IsPattern(string line)
+        {
+            return line.IndexOf('%') >= 0;
+        }
+
+        // 名单里写了这个名字，或有名字模式匹配它。
+        public static bool Covers(IEnumerable<string> lines, string name)
+        {
+            foreach (string line in lines)
+            {
+                if (IsPattern(line) ? Like(name, line) : Comparer.Equals(line, name))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 名字是否匹配模式：% 是任意长度，其余按原字符比。
+        internal static bool Like(string name, string pattern)
+        {
+            string[] parts = pattern.Split('%');
+            string first = parts[0];
+            string last = parts[parts.Length - 1];
+            if (name.Length < first.Length + last.Length || !name.StartsWith(first, StringComparison.OrdinalIgnoreCase)
+                || !name.EndsWith(last, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            int at = first.Length;
+            int end = name.Length - last.Length;
+            for (int i = 1; i < parts.Length - 1; i++)
+            {
+                int found = name.IndexOf(parts[i], at, end - at, StringComparison.OrdinalIgnoreCase);
+                if (found < 0)
+                {
+                    return false;
+                }
+                at = found + parts[i].Length;
+            }
+            return true;
+        }
+    }
+
+    // 账套库里一个对象的全部内容，键是这一项相对对象名的写法：kind、.<列>、(params)、#body、#deps、#trigger.<触发器>。
+    // 对象名是目录里的原名，单独作范围条目的键，不从拼好的键里拆。
+    internal sealed class CompatParts : SortedDictionary<string, object>
+    {
+        public const string Kind = "kind";
+        public const string Params = "(params)";
+        public const string Body = "#body";
+        public const string Deps = "#deps";
+
+        public CompatParts()
+            : base(CompatNames.Comparer)
+        {
+        }
+
+        // 输出用的键：对象本身为对象名，其余是对象名后接这一项的写法。对象名里有分隔符的写成 [名字]（] 写两个），
+        // 所以不同对象的键不会相同。
+        public static string KeyOf(string obj, string part)
+        {
+            string name = obj.IndexOfAny(new char[] { '.', '(', '#', '[' }) < 0 ? obj : "[" + obj.Replace("]", "]]") + "]";
+            return part == Kind ? name : name + part;
+        }
+    }
+
     // 兼容性自检的一个范围：服务器侧的一节（CompatSections.Names）或一个账套库（Name 为库名，如 UFDATA_801_2024、UFSystem）。
-    // Items 为 null 表示这一轮没有结果（探测失败或没跑），Error 是原因，CheckedAt 是这次尝试的时间，Previous 是最近一次成功的那份
-    // （差异照它算，状态仍是 unknown）。值是字符串或对象（文件事实，见 CompatFacts）。发布后不再修改。
+    // Items、CheckedAt 是最近一次成功的探测（没有为 null）；Error 是最近一次探测失败的原因，成功为 null。
+    // 服务器侧各节的值是字符串或文件事实（CompatFacts），账套库的值是 CompatParts。发布后不再修改，变动先 Copy。
     internal sealed class CompatScope
     {
         public string Name;
@@ -16,15 +98,12 @@ namespace U8Co
         // 只对账套库：探测时登录的账套号、年度。UFSystem 是全服务器的，两项都为空（Year 为 0）。
         public string Acc;
         public int Year;
-        // 只对账套库：探测时用的引用清单版本（CompatRefs.Version）；旧文件里没有为 null。
-        public string Refs;
-        // 只对 signatures：SigCheck 自己报了不匹配或缺失（不看基线）。
-        public bool Absolute;
-        public CompatScope Previous;
+        // 只对账套库：这一份监控的对象名和名字模式（CompatRefs），在库里不存在的也在内。
+        public HashSet<string> Watched = CompatNames.Set();
 
         public static SortedDictionary<string, object> NewItems()
         {
-            return new SortedDictionary<string, object>(StringComparer.Ordinal);
+            return new SortedDictionary<string, object>(CompatNames.Comparer);
         }
 
         public static CompatScope Failed(string name, string error)
@@ -32,23 +111,72 @@ namespace U8Co
             CompatScope scope = new CompatScope();
             scope.Name = name;
             scope.Error = error;
-            scope.CheckedAt = CompatTime.Now();
             return scope;
         }
 
-        // 有结果的这一份；这一轮失败时为最近一次成功的那份，都没有为 null。
-        public CompatScope Good
+        // 最近一次探测的内容；最近一次失败为 null。
+        public SortedDictionary<string, object> Current
         {
-            get { return Items != null ? this : Previous; }
+            get { return Error == null ? Items : null; }
         }
 
-        // 失败的一份接上同名的旧范围：保留最近一次成功的清单。
-        public void Follow(CompatScope old)
+        // 条目数；账套库按对象里的各项计。
+        public int Size
         {
-            if (Items == null && old != null)
+            get
             {
-                Previous = old.Good;
+                int n = 0;
+                if (Items != null)
+                {
+                    foreach (object value in Items.Values)
+                    {
+                        CompatParts parts = value as CompatParts;
+                        n += parts == null ? 1 : parts.Count;
+                    }
+                }
+                return n;
             }
+        }
+
+        public CompatScope Copy()
+        {
+            return (CompatScope)MemberwiseClone();
+        }
+
+        // 同一个范围的另一份内容，没有错误。
+        public CompatScope With(SortedDictionary<string, object> items, HashSet<string> watched)
+        {
+            CompatScope scope = Copy();
+            scope.Items = items;
+            scope.Watched = watched;
+            scope.Error = null;
+            return scope;
+        }
+
+        // 新的一份接在旧的一份后面：失败的保留最近一次成功的内容；单独没读到的条目沿用上次读到的内容。
+        // 所以偶发的失败不产生差异，也不掩盖已有的差异。
+        public CompatScope After(CompatScope old)
+        {
+            if (old == null || old.Items == null)
+            {
+                return this;
+            }
+            CompatScope next = Copy();
+            if (Items == null)
+            {
+                next.Items = old.Items;
+                next.Watched = old.Watched;
+                next.CheckedAt = old.CheckedAt;
+                return next;
+            }
+            next.Items = NewItems();
+            foreach (KeyValuePair<string, object> pair in Items)
+            {
+                object known;
+                next.Items[pair.Key] = CompatFacts.Unread(pair.Value) && old.Items.TryGetValue(pair.Key, out known)
+                    ? CompatFacts.Carry(pair.Value, known) : pair.Value;
+            }
+            return next;
         }
 
         // 两份账套库范围是不是同一个归属：UFSystem 不属于任何账套；普通库的账套号必须相同（都非空）。
@@ -66,40 +194,39 @@ namespace U8Co
             return !string.IsNullOrEmpty(a.Acc) && string.Equals(a.Acc, b.Acc, StringComparison.Ordinal);
         }
 
-        // 库名是不是系统库 UFSystem（不区分大小写）；它是全服务器的，不属于任何账套。
+        // 库名是不是系统库 UFSystem；它是全服务器的，不属于任何账套。
         public static bool IsSystemDb(string name)
         {
-            return string.Equals(name, CompatDbProbe.UfSystem, StringComparison.OrdinalIgnoreCase);
+            return CompatNames.Comparer.Equals(name, CompatDbProbe.UfSystem);
         }
     }
 
-    // latest.json / baseline.json 的内容。CheckedAt 是最近一次服务器侧探测（成功或失败）的时间；后三项只有基线有。
-    // Dropped 是读文件时因为缺少账套号而丢掉的账套库个数。发布后不再修改，变动先 Copy。
+    // baseline.json 或 state.json 的内容，也用作其中自动记录的那部分（Recorded）。CheckedAt 是最近一次各节都成功的服务器侧
+    // 探测的时间。Id：基线自己的编号；在 Recorded 上是它所补充的那份基线的编号。AcceptedAt、Note、BridgeVersion 只有基线有，
+    // Recorded 只有 state.json 有。发布后不再修改，变动先 Copy。
     internal sealed class CompatInventory
     {
+        public string Id;
         public string CheckedAt;
-        public Dictionary<string, CompatScope> Sections = new Dictionary<string, CompatScope>(StringComparer.Ordinal);
-        public Dictionary<string, CompatScope> Databases = new Dictionary<string, CompatScope>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, CompatScope> Sections = new Dictionary<string, CompatScope>(CompatNames.Comparer);
+        public Dictionary<string, CompatScope> Databases = new Dictionary<string, CompatScope>(CompatNames.Comparer);
         public string AcceptedAt;
         public string Note;
         public string BridgeVersion;
-        public int Dropped;
+        public CompatInventory Recorded;
+
+        public static CompatInventory NewState()
+        {
+            CompatInventory state = new CompatInventory();
+            state.Recorded = new CompatInventory();
+            return state;
+        }
 
         public CompatInventory Copy()
         {
-            CompatInventory inv = new CompatInventory();
-            inv.CheckedAt = CheckedAt;
-            inv.AcceptedAt = AcceptedAt;
-            inv.Note = Note;
-            inv.BridgeVersion = BridgeVersion;
-            foreach (KeyValuePair<string, CompatScope> pair in Sections)
-            {
-                inv.Sections[pair.Key] = pair.Value;
-            }
-            foreach (KeyValuePair<string, CompatScope> pair in Databases)
-            {
-                inv.Databases[pair.Key] = pair.Value;
-            }
+            CompatInventory inv = (CompatInventory)MemberwiseClone();
+            inv.Sections = new Dictionary<string, CompatScope>(Sections, CompatNames.Comparer);
+            inv.Databases = new Dictionary<string, CompatScope>(Databases, CompatNames.Comparer);
             return inv;
         }
     }

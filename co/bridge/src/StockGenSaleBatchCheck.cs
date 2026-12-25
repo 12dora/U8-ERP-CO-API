@@ -61,11 +61,7 @@ namespace U8Co
             Dictionary<string, object[]> args = new Dictionary<string, object[]>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<int, List<OutSpec>> kv in ask.ByLine)
             {
-                Dictionary<string, object> row;
-                if (!info.TryGetValue(kv.Key, out row))
-                {
-                    throw new BridgeException(400, "bad_request", "明细行不存在");
-                }
+                Dictionary<string, object> row = NeedOutLine(info, kv.Key, kv.Value[0].At);
                 bool split = kv.Value.Count > 1;
                 for (int i = 0; i < kv.Value.Count; i++)
                 {
@@ -89,6 +85,17 @@ namespace U8Co
                 EnoughStock(conn, batchNeed, args, CurStockSql, "批号");
                 EnoughStock(conn, posNeed, args, PosStockSql, "货位");
             }
+        }
+
+        // 请求第 at 行指到的来源行；来源单据上已没有这一行时 400。
+        internal static Dictionary<string, object> NeedOutLine(Dictionary<int, Dictionary<string, object>> info, int line, int at)
+        {
+            Dictionary<string, object> row;
+            if (!info.TryGetValue(line, out row))
+            {
+                throw BridgeException.BadField(FieldPath.Item("lines", at) + ".source_line_id", "明细行不存在");
+            }
+            return row;
         }
 
         static Dictionary<int, Dictionary<string, object>> OutLineInfo(object conn, int dlid)
@@ -147,9 +154,10 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "存货 " + inv + " 未启用批次管理，不能填批号 cbatch");
             }
-            if (spec.Batch.Length > 0 && CoRows.FlagOf(row, "quality"))
+            if (spec.Dated && (spec.Batch.Length == 0 || !CoRows.FlagOf(row, "quality")))
             {
-                throw new BridgeException(409, "state_mismatch", "存货 " + inv + " 启用保质期管理，桥暂不支持出库时指定批号");
+                throw BridgeException.BadField("lines.dmadedate",
+                    "生产日期、失效日期只用于保质期管理的存货，且须与批号 cbatch 一起给：" + inv);
             }
         }
 

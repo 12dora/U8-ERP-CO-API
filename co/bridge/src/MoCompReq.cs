@@ -8,18 +8,19 @@ namespace U8Co
     // 生产订单修改里的子件增删改（lines[i].components，每项 op = add / update / delete）的登录前校验，字段名不分大小写。
     // 子件按 allocate_id（mom_moallocate.AllocateId）定位：这条路径走 U8 生产订单卡片同一套 BF 保存，没动的子件保留 AllocateId。
     // update：allocate_id 必填，inv_code 可作核对值（与子件当前存货不同 409），另至少改 qty（> 0）、wh_code、comp_scrap、wip_type、
-    //         base_qty_n、base_qty_d、remark、start_dem_date、end_dem_date 中的一项（不给的保留）。
+    //         base_qty_n、base_qty_d、remark、start_dem_date、end_dem_date、批号、自由项、辅计量（MoCreateFields.CompEdit）中的一项
+    //         （不给的保留）；lot_no、free1–free10、aux_unit_code 送空串表示清空，清空计量单位时件数、换算率一起清空。
     // add：inv_code、qty 必填；sort_seq（缺省为该行子件最大行号 + 10）、wh_code、comp_scrap（0）、wip_type（3 领用）、
-    //      base_qty_n / base_qty_d（要么都给，要么都不给；缺省为子件数量 / 行数量）、remark 可省。
+    //      base_qty_n / base_qty_d（要么都给，要么都不给；缺省为子件数量 / 行数量）、remark、批号、自由项、辅计量可省。
     // delete：allocate_id 必填，inv_code 可作核对值。
-    // 带 components 的行只能有 op（update）、line_id、components；同一请求里不能再改行字段、表头备注或替代料（分两次提交）。
+    // 带 components 的行只能有 op（update）、line_id、components；同一请求里不能再改行字段、表头字段或替代料（分两次提交）。
     // wip_type 只收 1–4：5 在 U8 保存时会生成 / 删除集合生产订单，不在本接口范围。
     // 替代料不在这里（allocations 仍按原路径）。
     internal static class MoCompReq
     {
         public const string Key = "components";
         public const int CompsMax = 200;
-        public const string MixText = "子件增删改（components）不能与行字段、表头备注、替代料在同一请求中修改，请分两次提交";
+        public const string MixText = "子件增删改（components）不能与行字段、表头字段、替代料在同一请求中修改，请分两次提交";
         const int SeqMax = 99999;
         static readonly string[] LineKeys = new string[] { "op", "line_id", Key };
         static readonly string[] UpdateKeys = new string[]
@@ -31,6 +32,7 @@ namespace U8Co
         {
             "op", "inv_code", "qty", "sort_seq", "wh_code", "comp_scrap", "wip_type", "base_qty_n", "base_qty_d", "remark"
         };
+        static readonly string[] Extra = MoCreateFields.Names(MoCreateFields.CompEdit);
         static readonly string[] DeleteKeys = new string[] { "op", "allocate_id", "inv_code" };
 
         // meta 用：子件项可写字段（不含 op）。
@@ -39,6 +41,7 @@ namespace U8Co
             List<string> all = new List<string>(UpdateKeys);
             all.Remove("op");
             all.Add("sort_seq");
+            all.AddRange(Extra);
             return all.ToArray();
         }
 
@@ -85,7 +88,7 @@ namespace U8Co
             {
                 return;
             }
-            if (ask.HeadRemark != null)
+            if (ask.HasHead || ask.Adds.Count > 0)
             {
                 throw new BridgeException(400, "bad_request", MixText);
             }
@@ -120,12 +123,12 @@ namespace U8Co
             edit.Op = op ?? "";
             if (op == MoCompEdit.Add)
             {
-                BomReq.Only(item, AddKeys);
+                BomReq.Only(item, With(AddKeys));
                 Add(item, edit);
             }
             else if (op == MoCompEdit.Update)
             {
-                BomReq.Only(item, UpdateKeys);
+                BomReq.Only(item, With(UpdateKeys));
                 edit.AllocateId = Id(item);
                 edit.InvCode = Opt(item, "inv_code", 60);
                 if (Fields(item, edit) == 0)
@@ -144,6 +147,25 @@ namespace U8Co
                 throw BridgeException.BadField("op", "op 只能是 add、update 或 delete");
             }
             return edit;
+        }
+
+        static string[] With(string[] keys)
+        {
+            List<string> all = new List<string>(keys);
+            all.AddRange(Extra);
+            return all.ToArray();
+        }
+
+        // 批号、自由项、辅计量；新增时空串不算给，换算率、件数须带计量单位。
+        static int Cells(Dictionary<string, object> item, MoCompEdit edit)
+        {
+            bool add = edit.Op == MoCompEdit.Add;
+            edit.Cells = MoCreateFields.Read(item, MoCreateFields.CompEdit, !add);
+            if (add || (edit.Cells.Has("aux_unit_code") && edit.Cells.Text("aux_unit_code").Length == 0))
+            {
+                MoCreateReq.CheckAux(edit.Cells);
+            }
+            return edit.Cells.Items.Count;
         }
 
         static void Add(Dictionary<string, object> item, MoCompEdit edit)
@@ -187,7 +209,7 @@ namespace U8Co
                 edit.BaseD = BomReq.Qty(MfgReq.Raw(item, "base_qty_d"), "base_qty_d");
                 n++;
             }
-            return n + Others(item, edit);
+            return n + Others(item, edit) + Cells(item, edit);
         }
 
         static int Others(Dictionary<string, object> item, MoCompEdit edit)
@@ -312,5 +334,7 @@ namespace U8Co
         public string Remark;
         public string StartDem;
         public string EndDem;
+        // 批号、自由项、辅计量（MoCreateFields.CompEdit）里给了的字段；修改时空串表示清空。
+        public MoCells Cells = new MoCells();
     }
 }

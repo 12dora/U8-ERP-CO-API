@@ -18,7 +18,7 @@ from u8co_api.co_sale_quote import check_quote_gen
 def _check_purchase_in(source: str, head: dict | None, lines: list[dict]) -> None:
     if source == "arrival":
         check_arrival_in(head, lines)
-    elif source == "purchase_order":
+    elif source in ("purchase_order", "purchase_return"):
         check_order_in(head, lines)
 
 

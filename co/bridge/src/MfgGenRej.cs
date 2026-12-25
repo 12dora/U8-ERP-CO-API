@@ -42,7 +42,7 @@ namespace U8Co
             decimal qty = MfgReq.LineQty(line);
             Dictionary<string, object> src = RejSrc.Line(conn, rej, rejectId, id);
             RejSrc.CheckQty(conn, RejSrc.Product, src, id, qty);
-            Overlay(src, detail);
+            QmMergeIn.Overlay(src, detail);
             MfgLine item = NewLine(line, id, qty, src);
             if (item.Batch.Length == 0)
             {

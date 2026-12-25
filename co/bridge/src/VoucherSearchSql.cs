@@ -49,7 +49,7 @@ namespace U8Co
                 sb.Append(", ").Append(DescPaging.DateSql(kind[ListKind.Date])).Append(" AS ").Append(CursorDate);
             }
             AppendPartnerName(sb, kind);
-            VoucherSearchDefines.AppendSelect(sb, args.Defines, kind, ctx);
+            VoucherSearchDefines.AppendSelect(sb, args.Defines);
             sb.Append(" FROM ").Append(kind[ListKind.Head]).Append(" h").Append(ListSql.ApplyOf(kind, ctx, ps));
             AppendJoins(sb, kind);
             sb.Append(" WHERE ");
@@ -131,8 +131,8 @@ namespace U8Co
             {
                 AppendPartner(sb, kind, args.Partner, ps);
             }
-            VoucherSearchDefines.AppendWhere(sb, args.Defines, ps, kind, ctx);
-            AppendSettled(sb, kind, args, ctx);
+            VoucherSearchDefines.AppendWhere(sb, args.Defines, ps);
+            AppendSettled(sb, kind, args);
         }
 
         // sale_invoice 在账套配置了数电号列、且操作员看得见该列时，单号包含同时匹配 U8 单号和该列（同一模式两个 ?）。
@@ -167,15 +167,11 @@ namespace U8Co
             return name == "sale_invoice" || name == "ar_bill" || name == "ap_bill";
         }
 
-        static void AppendSettled(StringBuilder sb, ListKind kind, VoucherSearchArgs args, WorkContext ctx)
+        static void AppendSettled(StringBuilder sb, ListKind kind, VoucherSearchArgs args)
         {
             if (args.Settled == null)
             {
                 return;
-            }
-            if (PermMask.WillMaskAmounts(ctx))
-            {
-                throw new BridgeException(403, "no_permission", "无权按核销状态筛选：缺少金额字段权限");
             }
             string expr = SettledSql(kind);
             sb.Append(" AND ").Append(expr);

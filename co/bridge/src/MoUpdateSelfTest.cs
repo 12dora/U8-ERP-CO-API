@@ -23,7 +23,8 @@ namespace U8Co
             MoUpdateAsk ask = MoUpdateReq.Parse(Head("说明"), new object[] { Edit(7, "qty", 2) });
             Expect("mo upd parse", ask.HeadRemark == "说明" && ask.Edits.Count == 1 && ask.Edits[0].HasQty && ask.Edits[0].Qty == 2m);
             ExpectBad("mo upd add", Head(null), new object[] { Row("add", 0, "qty", 1) });
-            ExpectBad("mo upd delete", Head(null), new object[] { Row("delete", 7, null, null) });
+            Expect("mo upd delete", MoUpdateReq.Parse(Head(null), new object[] { Row("delete", 7, null, null) }).Edits[0].Deleted);
+            ExpectBad("mo upd delete fields", Head(null), new object[] { Row("delete", 7, "qty", 1) });
             ExpectBad("mo upd dup", Head(null), new object[] { Edit(7, "qty", 1), Edit(7, "remark", "x") });
             MoEdit clear = MoUpdateReq.Parse(Head(null), new object[] { Edit(7, "remark", "") }).Edits[0];
             Expect("mo upd clear remark", clear.Remark == "" && clear.Wh == null && clear.Start == null);

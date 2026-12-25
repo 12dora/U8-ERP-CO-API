@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace U8Co
 {
     // PermRegistry 的生产、质检、应收应付、档案、总账、现存量、报表各行。
@@ -114,17 +116,15 @@ namespace U8Co
             return new PermRule("archive:" + name, title + "查询", auths, objs);
         }
 
-        // 档案：基础档案（ArchiveBaseRules）加只读档案（ArchiveRoRules），再加档案写入（ArchiveWriteRules）。
+        // 档案：基础档案（ArchiveBaseRules）、只读档案（ArchiveRoRules）、档案写入（ArchiveWriteRules），
+        // 再加发运方式等对照与小档案的读写（ArchiveSmallRules）。
         static PermRule[] ArchiveRules()
         {
-            PermRule[] head = ArchiveBaseRules();
-            PermRule[] tail = ArchiveRoRules();
-            PermRule[] write = ArchiveWriteRules();
-            PermRule[] all = new PermRule[head.Length + tail.Length + write.Length];
-            head.CopyTo(all, 0);
-            tail.CopyTo(all, head.Length);
-            write.CopyTo(all, head.Length + tail.Length);
-            return all;
+            List<PermRule> all = new List<PermRule>(ArchiveBaseRules());
+            all.AddRange(ArchiveRoRules());
+            all.AddRange(ArchiveWriteRules());
+            all.AddRange(ArchiveSmallRules());
+            return all.ToArray();
         }
 
         // 档案写入（写路由，ArcGuard.Permit 按「write:archive:<档案>:<操作>」取）。id 取自 UFMeta 的 AA_FormButtonAuths：
@@ -138,6 +138,7 @@ namespace U8Co
         static PermRule[] ArchiveWriteRules()
         {
             PermObj[] contra = new PermObj[] { PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode") };
+            PermObj[] supply = new PermObj[] { PermObj.H(PermObj.Vendor, "CVenCode"), PermObj.H(PermObj.Inventory, "cInvCode") };
             return new PermRule[]
             {
                 WriteRule("inventory", "create", "存货档案新增", A("AS009")),
@@ -168,6 +169,10 @@ namespace U8Co
                 WriteRule("customer_inventory", "create", "客户存货对照新增", A("AS1204A"), contra),
                 WriteRule("customer_inventory", "update", "客户存货对照修改", A("AS1204E"), contra),
                 WriteRule("customer_inventory", "delete", "客户存货对照删除", A("AS1204D"), contra),
+                // 供应商存货对照：U8 只有「编辑」AS120101 一个维护权限，增、改、删都用它。
+                WriteRule("vendor_inventory", "create", "供应商存货对照新增", A("AS120101"), supply),
+                WriteRule("vendor_inventory", "update", "供应商存货对照修改", A("AS120101"), supply),
+                WriteRule("vendor_inventory", "delete", "供应商存货对照删除", A("AS120101"), supply),
                 // 总账基础档案：外币设置 GL_frmWBSZ 的 Add / Delete 是 AS028M（「外币编辑」，没有 Modify 按钮，修改按同一 id）；
                 // 凭证类别 GL_frmPZLB 的 Add / Modify / Delete 都是 AS026。会计科目仍只读。
                 WriteRule("currency", "create", "币种新增", A("AS028M")),
@@ -217,7 +222,8 @@ namespace U8Co
                 // 本单位开户银行：「本单位开户银行查询」AS013Q、「本单位开户银行编辑」AS013（按 U8 授权目录核对；
                 // 原先登记的 AS016Q 是「收发类别查询」）。
                 Arc("bank", "开户银行", A("AS013Q", "AS013")),
-                Arc("project", "项目档案", A("AS029Q", "AS029M"), PermObj.P("cls", "citemcode"))
+                Arc("project", "项目档案", A("AS029Q", "AS029M"), PermObj.P("cls", "citemcode")),
+                Arc("project_category", "项目分类", A("AS029Q", "AS029M"))
             };
         }
 
@@ -261,6 +267,8 @@ namespace U8Co
                 Arc("user_define", "自定义项档案", A("AS025Q", "AS025")),
                 Arc("customer_inventory", "客户存货对照", A("AS1204Q", "AS1204E"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
+                Arc("vendor_inventory", "供应商存货对照", A("AS120102", "AS120101"),
+                    PermObj.H(PermObj.Vendor, "CVenCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 批次档案（ArcBatch）：「批次档案查询」AS703Q；按存货记录权限。上级 AS703 是权限树的目录节点，
                 // U8 按功能码逐个判断、不沿父节点展开，持有它不带查询。
                 Arc(ArcBatch.Name, "批次档案", A("AS703Q"), PermObj.H(PermObj.Inventory, "cInvCode")),
@@ -313,6 +321,11 @@ namespace U8Co
                 RM(PermModuleOptions.GL, "gl", "凭证查询", A("GL0202", "GL0201"), PermObj.Gl()),
                 RM(PermModuleOptions.ST, "stock", "现存量查询", A("ST020107_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
+                // 序列号单据历史：功能权限同现存量。本规则过滤库存、质量单据的行：perm_in_wh 在调拨单上是调入仓库（空值按
+                // 无权处理），其他单据上是本行仓库。发货单、发票、拣货单、生产订单的行按各自单据的规则（ListSnSources）。
+                RM(PermModuleOptions.ST, "stock_serial_history", "现存量查询", A("ST020107_01"),
+                    PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Warehouse, "perm_in_wh"),
+                    PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 没带 type 的待办只列操作员自己的任务，登录成功即可。
                 R("tasks", "审批任务", A()),
                 // 月末结账状态：总账「结账」GL1512、「反结账」GL1520，另收余额表、明细账的查询（已去掉「凭证整理」GL0202）。
@@ -352,11 +365,12 @@ namespace U8Co
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 信用余额表：UAP 报表 SA040410 视图 01（上级 SA040410 不进授权表，已去掉）。按客户过滤。
                 RM(PermModuleOptions.SA, "report:customer_credit", "信用余额表", A("SA040410_01"), PermObj.H(PermObj.Customer, "cCusCode")),
-                // 价格表：闸门收三种价格表的 id 之一，处理函数再按 kind 要求对应的 id（ReportsPrice）。
-                // 客户、供应商按可空列处理（存货价格表、按客户分类的行没有客户）。
-                RM(PermModuleOptions.SA, "report:price_list", "价格表", PriceAuths(),
-                    PermObj.Opt(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Vendor, "cVenCode"),
-                    PermObj.H(PermObj.Inventory, "cInvCode"))
+                // 客户、存货价格表：闸门收两种价格表的 id 之一，处理函数再按 kind 要求对应的 id（ReportsPrice）。
+                // 客户按可空列处理（存货价格表、按客户分类的行没有客户）。
+                RM(PermModuleOptions.SA, ReportsPrice.SaleRuleKey, "价格表", SalePriceAuths(),
+                    PermObj.Opt(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
+                RM(PermModuleOptions.PU, ReportsPrice.VendorRuleKey, "供应商存货价格表", ReportsPrice.VendorAuths,
+                    PermObj.H(PermObj.Vendor, "cVenCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
             };
         }
 
@@ -396,15 +410,13 @@ namespace U8Co
             };
         }
 
-        static string[] PriceAuths()
+        static string[] SalePriceAuths()
         {
             string[] a = ReportsPrice.CustomerAuths;
             string[] b = ReportsPrice.InventoryAuths;
-            string[] c = ReportsPrice.VendorAuths;
-            string[] all = new string[a.Length + b.Length + c.Length];
+            string[] all = new string[a.Length + b.Length];
             a.CopyTo(all, 0);
             b.CopyTo(all, a.Length);
-            c.CopyTo(all, a.Length + b.Length);
             return all;
         }
 

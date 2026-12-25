@@ -1,4 +1,6 @@
-"""货位流水 stock/position_moves 的查询条件和正文。是不是库存单据类型由桥判断。"""
+"""货位流水 stock/position_moves、序列号 stock/serials 和 stock/serial_history 的查询条件和正文。
+是不是库存单据类型由桥判断。
+"""
 
 from __future__ import annotations
 
@@ -29,12 +31,61 @@ class StockMovesQuery:
     limit: int | None = None
 
 
+@dataclass(frozen=True)
+class StockSerialsQuery:
+    sn: str = ""
+    sn_prefix: str = ""
+    inv: str = ""
+    wh: str = ""
+    # 货位编码前缀，含下级货位。
+    position: str = ""
+    batch: str = ""
+    # U8 序列号状态 0 到 15。
+    state: int | None = None
+    after: int | None = None
+    limit: int | None = None
+
+
+@dataclass(frozen=True)
+class StockSerialHistoryQuery:
+    sn: str
+    inv: str = ""
+    # 上一页响应的 next。
+    after: str = ""
+    limit: int | None = None
+
+
 class U8CoStockMixin:
     def call(self, route: str, fields: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
     def stock_position_moves(self, call: U8Call, query: StockMovesQuery) -> dict[str, Any]:
         return self.call("/v1/stock/position_moves", _moves_fields(call, query))
+
+    def stock_serials(self, call: U8Call, query: StockSerialsQuery) -> dict[str, Any]:
+        return self.call("/v1/stock/serials", _serials_fields(call, query))
+
+    def stock_serial_history(self, call: U8Call, query: StockSerialHistoryQuery) -> dict[str, Any]:
+        fields = _common(call)
+        fields["sn"] = _text(query.sn, "sn", 60)
+        _put_optional(fields, "inv", query.inv and _text(query.inv, "inv", 60))
+        _put_optional(fields, "after", query.after and _text(query.after, "after", 60))
+        _put_optional(fields, "limit", _limit(query.limit, 500))
+        return self.call("/v1/stock/serial_history", fields)
+
+
+def _serials_fields(call: U8Call, query: StockSerialsQuery) -> dict[str, Any]:
+    if query.sn and query.sn_prefix:
+        raise ValueError("sn 和 sn_prefix 只能给一个")
+    fields = _common(call)
+    for name in ("sn", "sn_prefix", "inv", "wh", "batch"):
+        value = getattr(query, name)
+        _put_optional(fields, name, value and _text(value, name, 60))
+    _put_optional(fields, "position", query.position and _position_prefix(query.position))
+    _put_optional(fields, "state", None if query.state is None else _int(query.state, "state", 0, 15))
+    _put_optional(fields, "after", None if query.after is None else _after(query.after))
+    _put_optional(fields, "limit", _limit(query.limit, 500))
+    return fields
 
 
 def _moves_fields(call: U8Call, query: StockMovesQuery) -> dict[str, Any]:

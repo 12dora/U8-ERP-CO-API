@@ -7,7 +7,8 @@ import unittest
 from co.client.tests.test_u8co_update_close_gen import _AUTH, _argv
 from co.client.tests import test_u8co_gl_arc as gl_arc
 from co.client.u8co_cli import _parser
-from co.client.u8co_gl_arc import DELETE_ARCHIVES, READ_ARCHIVES, REASON_ARCHIVE, UPDATE_ARCHIVES, WRITE_ARCHIVES, ArcRecord
+from co.client.u8co_arc_names import DELETE_ARCHIVES, READ_ARCHIVES, REASON_ARCHIVE, UPDATE_ARCHIVES, WRITE_ARCHIVES
+from co.client.u8co_gl_arc import ArcRecord
 
 _NEW = {"name": "检测指标不合格", "Reasontype": 1}
 

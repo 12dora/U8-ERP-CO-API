@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -8,53 +7,70 @@ using System.Web.Script.Serialization;
 namespace U8Co
 {
     // CompatInventory 与 JSON 对象（JavaScriptSerializer 的字典）互转。读文件时形状不对一律抛 InvalidDataException：
-    // format 必须是 1，时间（含文件事实里的 mtime_utc、previous 的 checked_at）都必须是 yyyy-MM-ddTHH:mm:ssZ，absolute 必须是布尔；
-    // 两种文件都必须有 sections，基线还必须有 accepted_at，且 sections 不能为空。
-    // 账套库条目除 UFSystem（不区分大小写，读回后用规范名）外都必须带账套号，没有的丢掉并计入 Dropped。
+    // format 必须是整数，时间（含文件事实里的 mtime_utc）都必须是 yyyy-MM-ddTHH:mm:ssZ；两种文件都必须有 sections，
+    // 基线还必须有 id、accepted_at，且 sections 不能为空；state.json 还必须有 recorded（自动记录的部分，
+    // baseline 是它所补充的基线的 id，有记录时必须有；各范围都必须有 items）。
+    // 账套库条目除 UFSystem（读回后用规范名）外都必须带账套号。
     internal static class CompatJson
     {
-        public const int Format = 1;
+        // 条目的内容、写法变了就加一：不同格式的文件互相不能比较，按没有这个文件处理。
+        public const int Format = 2;
         const int MaxJson = 256 * 1024 * 1024;
 
-        // 解析文件文本。空对象 {} 按没有文件处理（warning 说明）；形状不对返回 null，error 为原因；
-        // 丢了缺少账套号的库时返回清单，error 也有值（这份文件的状态记 unknown）。
-        public static CompatInventory Parse(string name, string text, bool baseline, out string error, out string warning)
+        // 解析 baseline.json 或 state.json 的文本。形状不对返回 null，error 为原因；别的格式、空的基线 {} 按没有文件处理，note 说明。
+        // serverOnly：先去掉账套库部分再校验，那部分的问题不影响服务器侧（--check-compat）。
+        public static CompatInventory Parse(string text, bool baseline, bool serverOnly, out string error, out string note)
         {
-            return Parse(name, text, baseline, false, out error, out warning);
-        }
-
-        // serverOnly：先去掉 databases 再校验，账套库部分的问题不影响服务器侧（--check-compat）。
-        public static CompatInventory Parse(string name, string text, bool baseline, bool serverOnly, out string error,
-            out string warning)
-        {
+            string name = baseline ? CompatStore.BaselineName : CompatStore.StateName;
             error = null;
-            warning = null;
+            note = null;
             try
             {
                 JavaScriptSerializer ser = new JavaScriptSerializer();
                 ser.MaxJsonLength = MaxJson;
                 Dictionary<string, object> map = ser.DeserializeObject(text) as Dictionary<string, object>;
-                if (map != null && map.Count == 0)
+                note = NotUsable(name, map, baseline);
+                if (note != null)
                 {
-                    warning = name + " 是空对象，按没有这个文件处理";
                     return null;
                 }
                 if (serverOnly && map != null)
                 {
                     map.Remove("databases");
+                    DropDatabases(map);
                 }
-                CompatInventory inv = FromMap(map, baseline);
-                if (inv.Dropped > 0)
-                {
-                    error = name + " 有 " + inv.Dropped.ToString(CultureInfo.InvariantCulture) + " 个账套库缺少账套号，已忽略";
-                }
-                return inv;
+                return FromMap(map, baseline);
             }
             catch (Exception ex)
             {
                 error = name + " 无法读取（" + ex.GetType().Name + "）";
                 return null;
             }
+        }
+
+        static void DropDatabases(Dictionary<string, object> map)
+        {
+            object recorded;
+            if (map.TryGetValue("recorded", out recorded) && recorded is Dictionary<string, object>)
+            {
+                ((Dictionary<string, object>)recorded).Remove("databases");
+            }
+        }
+
+        static string NotUsable(string name, Dictionary<string, object> map, bool baseline)
+        {
+            if (baseline && map != null && map.Count == 0)
+            {
+                return name + " 是空对象，按没有这个文件处理";
+            }
+            object format;
+            if (map == null || !map.TryGetValue("format", out format) || !(format is int) || (int)format == Format)
+            {
+                return null;
+            }
+            string text = name + " 的格式（" + ((int)format).ToString(CultureInfo.InvariantCulture) + "）与这一版自检（"
+                + Format.ToString(CultureInfo.InvariantCulture) + "）不同，";
+            return text + (baseline ? "不能比较：核对当前环境后用 --compat-accept 重新接受基线" : "按没有这个文件处理");
         }
 
         public static string Serialize(CompatInventory inv, bool baseline)
@@ -64,20 +80,33 @@ namespace U8Co
             return ser.Serialize(ToMap(inv, baseline));
         }
 
-        public static Dictionary<string, object> ToMap(CompatInventory inv, bool baseline)
+        static Dictionary<string, object> ToMap(CompatInventory inv, bool baseline)
         {
             Dictionary<string, object> map = new Dictionary<string, object>();
             map["format"] = Format;
             if (baseline)
             {
+                map["id"] = inv.Id;
                 map["accepted_at"] = inv.AcceptedAt;
                 map["note"] = inv.Note ?? "";
-                map["bridge_version"] = inv.BridgeVersion ?? AppInfo.Version;
+                map["bridge_version"] = inv.BridgeVersion;
             }
             map["checked_at"] = inv.CheckedAt;
+            AddScopes(map, inv);
+            if (!baseline)
+            {
+                Dictionary<string, object> recorded = new Dictionary<string, object>();
+                recorded["baseline"] = inv.Recorded.Id;
+                AddScopes(recorded, inv.Recorded);
+                map["recorded"] = recorded;
+            }
+            return map;
+        }
+
+        static void AddScopes(Dictionary<string, object> map, CompatInventory inv)
+        {
             map["sections"] = ScopesMap(inv.Sections, false);
             map["databases"] = ScopesMap(inv.Databases, true);
-            return map;
         }
 
         static Dictionary<string, object> ScopesMap(Dictionary<string, CompatScope> scopes, bool db)
@@ -97,23 +126,14 @@ namespace U8Co
             Dictionary<string, object> map = new Dictionary<string, object>();
             map["checked_at"] = scope.CheckedAt;
             map["error"] = scope.Error;
+            map["items"] = scope.Items;
             if (db)
             {
+                List<string> watched = new List<string>(scope.Watched);
+                watched.Sort(StringComparer.Ordinal);
                 map["acc"] = Acc(scope);
                 map["year"] = Year(scope);
-                map["refs"] = scope.Refs;
-            }
-            else
-            {
-                map["absolute"] = scope.Absolute;
-            }
-            map["items"] = scope.Items;
-            if (scope.Items == null && scope.Previous != null)
-            {
-                Dictionary<string, object> prev = new Dictionary<string, object>();
-                prev["checked_at"] = scope.Previous.CheckedAt;
-                prev["items"] = scope.Previous.Items;
-                map["previous"] = prev;
+                map["watched"] = watched;
             }
             return map;
         }
@@ -129,112 +149,108 @@ namespace U8Co
             return CompatScope.IsSystemDb(scope.Name) || scope.Year <= 0 ? null : (object)scope.Year;
         }
 
-        public static CompatInventory FromMap(Dictionary<string, object> map, bool baseline)
+        static CompatInventory FromMap(Dictionary<string, object> map, bool baseline)
         {
-            if (map == null)
-            {
-                throw new InvalidDataException("不是 JSON 对象");
-            }
             object format;
-            if (!map.TryGetValue("format", out format) || !(format is int) || (int)format != Format)
+            if (map == null || !map.TryGetValue("format", out format) || !(format is int))
             {
-                throw new InvalidDataException("format 无效");
+                throw new InvalidDataException("不是 JSON 对象，或 format 无效");
             }
-            CompatInventory inv = new CompatInventory();
+            CompatInventory inv = Scopes(map);
             inv.CheckedAt = Time(map, "checked_at");
+            if (!baseline)
+            {
+                Dictionary<string, object> recorded = Object(map, "recorded");
+                Require(recorded != null, "缺少 recorded");
+                inv.Recorded = Scopes(recorded);
+                inv.Recorded.Id = Text(recorded, "baseline");
+                CheckRecorded(inv.Recorded);
+                return inv;
+            }
+            inv.Id = Text(map, "id");
             inv.AcceptedAt = Time(map, "accepted_at");
             inv.Note = Text(map, "note");
             inv.BridgeVersion = Text(map, "bridge_version");
-            Dictionary<string, object> sections = Object(map, "sections");
-            Require(inv, sections, baseline);
-            ReadSections(sections, inv);
-            ReadDatabases(Object(map, "databases"), inv);
+            // 没有服务器侧各节的基线没有可比的东西。
+            Require(!string.IsNullOrEmpty(inv.Id) && inv.AcceptedAt != null && inv.Sections.Count > 0,
+                "基线缺少 id、accepted_at，或 sections 为空");
             return inv;
         }
 
-        // 写入方总会写的结构：sections；基线另有 accepted_at，sections 不为空（没有服务器侧各节的基线没有可比的东西）。
-        static void Require(CompatInventory inv, Dictionary<string, object> sections, bool baseline)
+        // 不知道属于哪份基线、或没有内容的记录不能用，也不能当成没有记录：那样会把 U8 的变化重新记成参照。
+        static void CheckRecorded(CompatInventory recorded)
         {
-            if (sections == null)
+            List<CompatScope> scopes = new List<CompatScope>(recorded.Sections.Values);
+            scopes.AddRange(recorded.Databases.Values);
+            Require(scopes.Count == 0 || !string.IsNullOrEmpty(recorded.Id), "recorded 缺少 baseline");
+            Require(scopes.TrueForAll(delegate(CompatScope scope) { return scope.Items != null; }), "recorded 的范围缺少 items");
+        }
+
+        static void Require(bool ok, string problem)
+        {
+            if (!ok)
             {
-                throw new InvalidDataException("缺少 sections");
-            }
-            if (baseline && (inv.AcceptedAt == null || sections.Count == 0))
-            {
-                throw new InvalidDataException("基线缺少 accepted_at，或 sections 为空");
+                throw new InvalidDataException(problem);
             }
         }
 
-        static void ReadSections(Dictionary<string, object> map, CompatInventory inv)
+        static CompatInventory Scopes(Dictionary<string, object> map)
         {
-            if (map == null)
+            CompatInventory inv = new CompatInventory();
+            Dictionary<string, object> sections = Object(map, "sections");
+            Require(sections != null, "缺少 sections");
+            foreach (string name in sections.Keys)
             {
-                return;
+                inv.Sections[name] = Common(name, sections, false);
             }
-            foreach (KeyValuePair<string, object> pair in map)
+            Dictionary<string, object> databases = Object(map, "databases") ?? new Dictionary<string, object>();
+            foreach (string name in databases.Keys)
             {
-                Dictionary<string, object> raw = Scope(pair);
-                CompatScope scope = Common(pair.Key, raw);
-                scope.Absolute = Flag(raw, "absolute");
-                inv.Sections[pair.Key] = scope;
-            }
-        }
-
-        static void ReadDatabases(Dictionary<string, object> map, CompatInventory inv)
-        {
-            if (map == null)
-            {
-                return;
-            }
-            foreach (KeyValuePair<string, object> pair in map)
-            {
-                Dictionary<string, object> raw = Scope(pair);
-                bool system = CompatScope.IsSystemDb(pair.Key);
-                CompatScope scope = Common(system ? CompatDbProbe.UfSystem : pair.Key, raw);
-                scope.Acc = system ? null : Text(raw, "acc");
-                if (!system && string.IsNullOrEmpty(scope.Acc))
-                {
-                    inv.Dropped++;
-                    continue;
-                }
-                scope.Year = system ? 0 : YearOf(raw);
-                scope.Refs = Text(raw, "refs");
+                CompatScope scope = Database(name, databases);
                 inv.Databases[scope.Name] = scope;
             }
+            return inv;
         }
 
-        static Dictionary<string, object> Scope(KeyValuePair<string, object> pair)
+        static CompatScope Database(string name, Dictionary<string, object> map)
         {
-            Dictionary<string, object> raw = pair.Value as Dictionary<string, object>;
-            if (raw == null)
+            bool system = CompatScope.IsSystemDb(name);
+            CompatScope scope = Common(name, map, true);
+            Dictionary<string, object> raw = Object(map, name);
+            scope.Name = system ? CompatDbProbe.UfSystem : name;
+            scope.Acc = system ? null : Text(raw, "acc");
+            scope.Year = system ? 0 : YearOf(raw);
+            Require(system || !string.IsNullOrEmpty(scope.Acc), "账套库 " + name + " 缺少账套号");
+            if (scope.Items != null)
             {
-                throw new InvalidDataException("范围 " + pair.Key + " 不是对象");
+                object watched;
+                raw.TryGetValue("watched", out watched);
+                scope.Watched = CompatNames.Set(Names("watched", watched));
             }
-            return raw;
+            return scope;
         }
 
-        static CompatScope Common(string name, Dictionary<string, object> raw)
+        static CompatScope Common(string name, Dictionary<string, object> map, bool db)
         {
+            Dictionary<string, object> raw = Object(map, name);
+            Require(raw != null, "范围 " + name + " 不是对象");
             CompatScope scope = new CompatScope();
             scope.Name = name;
             scope.CheckedAt = Time(raw, "checked_at");
             scope.Error = Text(raw, "error");
-            scope.Items = Items(raw);
-            Dictionary<string, object> prev = Object(raw, "previous");
-            if (prev == null)
-            {
-                return scope;
-            }
-            // 有当前清单时 previous 不用，但同样校验。
-            CompatScope old = new CompatScope();
-            old.Name = name;
-            old.CheckedAt = Time(prev, "checked_at");
-            old.Items = Items(prev);
-            if (scope.Items == null && old.Items != null)
-            {
-                scope.Previous = old;
-            }
+            scope.Items = Items(raw, db);
+            Require(scope.Items != null || scope.Error != null, "范围 " + name + " 没有内容");
             return scope;
+        }
+
+        static List<string> Names(string key, object value)
+        {
+            object[] list = value as object[];
+            if (list == null || Array.Exists(list, delegate(object one) { return !(one is string); }))
+            {
+                throw new InvalidDataException(key + " 不是名字列表");
+            }
+            return new List<string>(Array.ConvertAll<object, string>(list, delegate(object one) { return (string)one; }));
         }
 
         static int YearOf(Dictionary<string, object> raw)
@@ -251,7 +267,7 @@ namespace U8Co
             return (int)value;
         }
 
-        static SortedDictionary<string, object> Items(Dictionary<string, object> raw)
+        static SortedDictionary<string, object> Items(Dictionary<string, object> raw, bool db)
         {
             Dictionary<string, object> map = Object(raw, "items");
             if (map == null)
@@ -261,18 +277,33 @@ namespace U8Co
             SortedDictionary<string, object> items = CompatScope.NewItems();
             foreach (KeyValuePair<string, object> pair in map)
             {
-                if (!(pair.Value is string) && !(pair.Value is Dictionary<string, object>))
-                {
-                    throw new InvalidDataException("条目 " + pair.Key + " 的值无效");
-                }
-                Dictionary<string, object> facts = pair.Value as Dictionary<string, object>;
-                if (facts != null)
-                {
-                    Time(facts, "mtime_utc");
-                }
-                items[pair.Key] = pair.Value;
+                items[pair.Key] = db ? Parts(pair.Key, Object(map, pair.Key)) : Value(pair.Key, pair.Value);
             }
             return items;
+        }
+
+        static CompatParts Parts(string name, Dictionary<string, object> map)
+        {
+            Require(map != null, "对象 " + name + " 没有内容");
+            CompatParts parts = new CompatParts();
+            foreach (KeyValuePair<string, object> pair in map)
+            {
+                parts[pair.Key] = Value(name + pair.Key, pair.Value);
+            }
+            return parts;
+        }
+
+        // 文本，或对象（文件事实、依赖的定义）。
+        static object Value(string key, object value)
+        {
+            Dictionary<string, object> map = value as Dictionary<string, object>;
+            Require(map != null || value is string, "条目 " + key + " 的值无效");
+            if (map == null)
+            {
+                return value;
+            }
+            Time(map, "mtime_utc");
+            return new Dictionary<string, object>(map, CompatNames.Comparer);
         }
 
         static string Time(Dictionary<string, object> map, string key)
@@ -283,21 +314,6 @@ namespace U8Co
                 throw new InvalidDataException(key + " 不是 UTC 时间");
             }
             return text;
-        }
-
-        // 没有这个键为 false；有就必须是布尔。
-        static bool Flag(Dictionary<string, object> map, string key)
-        {
-            object value;
-            if (!map.TryGetValue(key, out value))
-            {
-                return false;
-            }
-            if (!(value is bool))
-            {
-                throw new InvalidDataException(key + " 不是布尔");
-            }
-            return (bool)value;
         }
 
         static string Text(Dictionary<string, object> map, string key)
@@ -328,50 +344,6 @@ namespace U8Co
                 throw new InvalidDataException(key + " 不是对象");
             }
             return obj;
-        }
-
-        // 比较用的规范文本：对象按键排序，数字一律按十进制不变区域格式（文件里读回的 int 与探测得到的 long 相同）。
-        public static string Canon(object value)
-        {
-            if (value == null)
-            {
-                return "null";
-            }
-            string text = value as string;
-            if (text != null)
-            {
-                return "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
-            }
-            if (value is bool)
-            {
-                return (bool)value ? "true" : "false";
-            }
-            IDictionary dict = value as IDictionary;
-            if (dict != null)
-            {
-                return CanonDict(dict);
-            }
-            if (value is int || value is long || value is decimal || value is double)
-            {
-                return Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
-            }
-            return "\"" + Convert.ToString(value, CultureInfo.InvariantCulture) + "\"";
-        }
-
-        static string CanonDict(IDictionary dict)
-        {
-            List<string> keys = new List<string>();
-            foreach (object key in dict.Keys)
-            {
-                keys.Add(Convert.ToString(key, CultureInfo.InvariantCulture));
-            }
-            keys.Sort(StringComparer.Ordinal);
-            List<string> parts = new List<string>(keys.Count);
-            for (int i = 0; i < keys.Count; i++)
-            {
-                parts.Add(Canon(keys[i]) + ":" + Canon(dict[keys[i]]));
-            }
-            return "{" + string.Join(",", parts.ToArray()) + "}";
         }
     }
 }

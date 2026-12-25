@@ -75,7 +75,7 @@ namespace U8Co
         }
 
         // 常见类型：应收 26/27 销售发票、R0 应收单、48 收款单、49 付款单（退款）；
-        // 应付 01/02 采购发票、P0 应付单、49 付款单、48 收款单（退款）。
+        // 应付 01/02/03 采购发票、P0 应付单、49 付款单、48 收款单（退款）。
         static Dictionary<string, string> BuildTypes(string side)
         {
             Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -88,8 +88,10 @@ namespace U8Co
                 map.Add("R0", "应收单");
                 return map;
             }
-            map.Add("01", "采购专用发票");
-            map.Add("02", "采购普通发票");
+            foreach (string type in PuBillType.List())
+            {
+                map.Add(type, PuBillType.Title(type));
+            }
             map.Add("P0", "应付单");
             return map;
         }

@@ -30,6 +30,8 @@ namespace U8Co
             PermContext p = PermCheck.Of(ctx);
             ctx.PermRule = rule;
             PermCheck.RequireRule(p, rule);
+            // 字段权限：筛选、排序、翻页值落在无权查看的列上时拒绝。
+            PermFilter.Check(p, ctx.Item);
         }
 
         // 找不到规则时重跑该路由的请求校验（纯校验，登录前已跑过一次），不合法的输入保持 400。

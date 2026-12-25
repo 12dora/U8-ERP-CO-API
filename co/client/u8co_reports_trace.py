@@ -60,6 +60,8 @@ TRACE_KINDS = (
     "disassembly",
     "position_adjust",
     "stock_check",
+    "scrap_record",
+    "scrap_disposal",
 )
 _ID_MAX = 2147483647
 

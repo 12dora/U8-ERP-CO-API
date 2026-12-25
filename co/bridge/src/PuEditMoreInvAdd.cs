@@ -17,7 +17,7 @@ namespace U8Co
         // 校验普通发票税率（不能改非 0 税率）。
         static void CheckPlainEditTax(PuEditReq req, string billType)
         {
-            if (billType != "02")
+            if (billType != PuBillType.Plain)
             {
                 return;
             }
@@ -26,6 +26,26 @@ namespace U8Co
                 if (req.Lines[i].Op == "update" || req.Lines[i].Op == "add")
                 {
                     PuPriceOverride.RequirePlainTax(req.Lines[i].Raw, billType);
+                }
+            }
+        }
+
+        // 价税合计 iorisum 只用于运费发票；运费发票没有来源单据，不能参照入库行加行。
+        static void CheckFeeEdit(PuEditReq req, string billType)
+        {
+            for (int i = 0; i < req.Lines.Count; i++)
+            {
+                try
+                {
+                    if (req.Lines[i].Op == "add" && billType == PuBillType.Freight)
+                    {
+                        throw BridgeException.BadField("lines.op", "运费发票没有来源单据，修改时不能新增行");
+                    }
+                    CheckFeeLine(req.Lines[i].Raw, billType);
+                }
+                catch (BridgeException ex)
+                {
+                    throw FieldPath.Index(ex, "lines", i);
                 }
             }
         }
@@ -130,7 +150,7 @@ namespace U8Co
             {
                 RequireSame(HeadAsSource(run), job.Rd, "lines.source_line_id", PuGenSame.ThisDoc);
             }
-            DocMark.Touched("purchase_in", rdId);
+            DocMark.Source("purchase_in", rdId);
             cache[rdId] = job;
             return job;
         }

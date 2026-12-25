@@ -39,6 +39,7 @@ from u8co_api.co_routes_ia_voucher import IA_VOUCHER_ROUTES  # 存货核算制�
 from u8co_api.co_routes_ic import IC_WRITE_ROUTES  # 按卖方单据生成买方单据
 from u8co_api.co_routes_idem_status import IDEM_STATUS_ROUTES  # 幂等键执行判定（幂等台账）
 from u8co_api.co_routes_lookup import LOOKUP_ROUTES  # 字段标签、单据查询、批量读取
+from u8co_api.co_routes_meta_accounts import META_ACCOUNTS_ACTION, register_meta_accounts  # 账套清单
 from u8co_api.co_routes_mgmt import MGMT_ROUTES  # 经营管理查询（多账套，经营管理权限）
 from u8co_api.co_routes_notes_proc import NOTES_PROC_ROUTES  # 票据处理
 from u8co_api.co_routes_notes_read import NOTES_READ_ROUTES  # 票据读取
@@ -115,8 +116,9 @@ def _co_router() -> APIRouter:
     router = APIRouter(default_response_class=UnicodeJSONResponse)
     for route in POST_ROUTES:
         _add_post(router, route)
-    # 字段元数据与账套设置指纹（GET，不传口令、不登录 U8）。
+    # 字段元数据、账套清单与账套设置指纹（GET，不传口令、不登录 U8）。
     register_meta(router, _ERRORS, co_slot(META_ACTION))
+    register_meta_accounts(router, _ERRORS, co_slot(META_ACCOUNTS_ACTION))
     register_settings_fingerprint(router, _ERRORS, co_slot(SETTINGS_FP_ACTION))
     router.add_api_route(
         "/v1/co/health",

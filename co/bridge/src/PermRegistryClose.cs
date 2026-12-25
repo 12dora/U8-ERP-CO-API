@@ -6,7 +6,7 @@ namespace U8Co
     // 销售订单 SA03010102（关闭）/ SA03010119（打开）；采购订单 PU0304 / PU0330；
     // 到货单 PU04200103（关闭与打开共用）；请购单 PU04100104 / PU04100122；
     // 发货单 SA03020105 / SA03020106；退货单 SA03020205 / SA03020206；
-    // 销售报价单 SA03000104 / SA03000112；采购退货单 PU04200203；
+    // 销售报价单 SA03000104 / SA03000112；退货申请单 SA03250105 / SA03250106；采购退货单 PU04200203；
     // 领料申请单 ST011903；调拨申请单 ST01130104（后三类在 UA_Auth 中无独立打开 id，关闭与打开共用）。
     internal static partial class PermRegistry
     {
@@ -26,6 +26,8 @@ namespace U8Co
                 CloseOne(PermModuleOptions.SA, "dispatch", "open", "发货单打开", "SA03020106"),
                 CloseOne(PermModuleOptions.SA, "sale_return", "close", "退货单关闭", "SA03020205"),
                 CloseOne(PermModuleOptions.SA, "sale_return", "open", "退货单打开", "SA03020206"),
+                CloseOne(PermModuleOptions.SA, ReturnsApplyRead.KindName, "close", "退货申请单关闭", "SA03250105"),
+                CloseOne(PermModuleOptions.SA, ReturnsApplyRead.KindName, "open", "退货申请单打开", "SA03250106"),
                 CloseOne(PermModuleOptions.SA, SaleQuoteRead.KindName, "close", "销售报价单关闭", "SA03000104"),
                 CloseOne(PermModuleOptions.SA, SaleQuoteRead.KindName, "open", "销售报价单打开", "SA03000112"),
                 CloseOne(PermModuleOptions.PU, "purchase_return", "close", "采购退货单关闭", "PU04200203"),

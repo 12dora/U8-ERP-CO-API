@@ -7,82 +7,33 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from co.client.u8co_fa_write import (  # 固定资产卡片、设备台账
-    EQ_ARCHIVE,
-    EQ_CODE_LIMIT,
-    FA_DELETE_ARCHIVES,
-    FA_UPDATE_ARCHIVES,
-    FA_WRITE_ARCHIVES,
-    NO_TEMPLATE_ARCHIVES,
-    NO_UPDATE_TEXT,
+from co.client.u8co_arc_names import (
+    ARCHIVES,
+    DELETE_ARCHIVES,
+    EXCH_ARCHIVE,
+    FA_ARCHIVE,
+    GL_ARCHIVES,
+    PAIR_ARCHIVES,
+    READ_ARCHIVES,
+    SA_WRITE_ARCHIVES,
+    UPDATE_ARCHIVES,
+    WRITE_ARCHIVES,
+    _CODE_LIMIT,
+    pair_form_error,
 )
+from co.client.u8co_fa_write import FA_UPDATE_ARCHIVES, NO_TEMPLATE_ARCHIVES, NO_UPDATE_TEXT  # 固定资产卡片、设备台账
 from co.client.u8co_idem import with_key  # 幂等键
 from co.client.u8co_kinds import _LIST_KINDS  # 单据类型加票据
-from co.client.u8co_partner import PARTNER_ARCHIVES, PARTNER_CODE_LIMIT, PARTNER_WRITE_ARCHIVES  # 客户、供应商子档案
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 GL_OPS = ("void", "unvoid", "verify", "unverify", "sign", "unsign", "delete")
 GL_STATES = ("all", "unaudited", "audited", "posted", "void")
-ARCHIVES = (
-    "customer", "vendor", "inventory", "department", "person", "warehouse",
-    "customer_class", "vendor_class", "inventory_class",
-)
-# 读取列表（READ_ARCHIVES 的一部分）：只有 trade_class、customer_address、customer_invoice_company 只能 arc-get、arc-list；
-# 其余（货位、收发类别、采购 / 销售类型、地区分类、费用项目、银行档案、自定义项、客户存货对照、收付款协议）也可写，见 WRITE_ARCHIVES。
-# 两列主键的（PAIR_ARCHIVES）编码写成 <第一段>:<第二段>；project 的编码写成 <项目大类>:<项目编码>。
-RO6_ARCHIVES = (
-    "position", "rd_style", "purchase_type", "sale_type", "district_class", "trade_class", "expense_item", "aa_bank",
-    "customer_address", "user_define", "customer_inventory", "pay_agreement", "customer_invoice_company",
-)
-PAIR_ARCHIVES = ("customer_address", "user_define", "customer_inventory", "customer_invoice_company", *PARTNER_ARCHIVES)
-# 汇率：编码 <币种>:<年度>:<期间>[:<日>]，arc-get 也收 <币种>:<yyyy-mm-dd>；arc-list 可按 currency、fiscal_year 过滤。
-# 可写：fields 收 rate（记账汇率或浮动汇率）、adjust_rate（调整汇率），细的校验在 API 和桥。
-EXCH_ARCHIVE = "exchange_rate"
-# 固定资产卡片：编码是卡片编号（最长 20）；arc-list 可按 type_code（含下级类别）、dept_code、include_disposed 过滤。
-FA_ARCHIVE = "fa_card"
-# U8 操作员、角色：编码最长 20，只列本账套有授权的，只有账套主管能读。
-UA_ARCHIVES = ("operator", "role")
-# 原因码：走 EAI，可新增、修改、删除，get、list 按 EAI 标签返回；fields 收 name、Reasontype（新增必填）、ReasonMemo。
-REASON_ARCHIVE = "reason"
-READ_ARCHIVES = (
-    *ARCHIVES,
-    REASON_ARCHIVE,
-    "account", "unit", "unit_group", "settle_style", "voucher_sign", "currency", "bank", "project",
-    EXCH_ARCHIVE,
-    FA_ARCHIVE,
-    *UA_ARCHIVES,
-    *RO6_ARCHIVES, *PARTNER_ARCHIVES,
-    EQ_ARCHIVE,
-    "batch_property",  # 批次档案，只读，编码 <存货编码>:<批号>[:<自由项>…]
-)
-# 编码（含 after、code_prefix）的最大长度，其余 60。细的校验（每类长度、两段各自长度）在 API 和桥。
-_CODE_LIMIT = {
-    "project": 63, "customer_address": 51, "user_define": 411, "customer_inventory": 81, EXCH_ARCHIVE: 27,
-    FA_ARCHIVE: 20, "customer_invoice_company": 41, "pay_agreement": 10,
-    "operator": 20, "role": 20, **PARTNER_CODE_LIMIT, EQ_ARCHIVE: EQ_CODE_LIMIT, "batch_property": 771,
-}
-# 开户银行可新增、修改、删除；项目走受控 SQL，可新增、修改，没有被引用的项目可以删除。
-# 货位、计量单位、自定义项档案、客户存货对照走 EAI 新增、删除（两列主键的不收 template）；
-# 前两类 EAI 修改，后两类 U8 的 EAI 不提供修改，由桥用受控 SQL 改非主键列（自定义项只改 alias、barcode，客户存货对照不改编码两段）。
-EAI_ITEM_ARCHIVES = ("position", "unit", "user_define", "customer_inventory")
-# 收付款协议：受控 SQL 新增、修改、删除，fields 的标签是表列名（cName 必填）。
-SA_WRITE_ARCHIVES = ("pay_agreement",)
-# 之后又走 EAI、可新增、修改、删除的七类。
-EAI_CLASS_ARCHIVES = ("unit_group", "settle_style", "rd_style", "purchase_type", "sale_type", "district_class", "aa_bank", "expense_item")
-# 币种（fields 的 code 是币种符号）、凭证类别（新增要 type_name，修改只收 type_name）。会计科目仍只读。
-GL_ARCHIVES = ("currency", "voucher_sign")
-# 新增走 EAI、修改删除由桥直接改表的几类：币种、凭证类别，子档案，汇率。
-_SQL_ARCHIVES = (*GL_ARCHIVES, *PARTNER_WRITE_ARCHIVES, EXCH_ARCHIVE, *SA_WRITE_ARCHIVES)
-_WRITABLE = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE)
-WRITE_ARCHIVES = (*_WRITABLE, *FA_WRITE_ARCHIVES)
-UPDATE_ARCHIVES = (*_WRITABLE, *FA_UPDATE_ARCHIVES)
-DELETE_ARCHIVES = (*_WRITABLE, *FA_DELETE_ARCHIVES)
 _PROJECT_CLASS = re.compile(r"^[0-9A-Za-z]{1,2}\Z")
 # 单据列表里取布尔值、整数值的过滤键。
 BOOL_FILTERS = ("verified", "closed", "red")
-INT_FILTERS = ("source_id",)  # 其余过滤键都是字符串
+INT_FILTERS = ("source_id", "bom_type")  # 其余过滤键都是字符串
 
 _INT32_MAX = 2147483647
 _YMD = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
@@ -389,8 +340,9 @@ def _arc_keyed(
 
 def _arc_code(archive: str, code: object, label: str) -> str:
     text = _text(code, label, _CODE_LIMIT.get(archive, 60))
-    if archive in PAIR_ARCHIVES and ":" not in text:
-        raise ValueError(f"{label} 必须写成 <第一段>:<第二段>")
+    form = pair_form_error(archive, text)
+    if form:
+        raise ValueError(f"{label} 必须写成 {form}")
     if archive == EXCH_ARCHIVE and ":" not in text:
         raise ValueError(f"{label} 必须写成 <币种>:<年度>:<期间>[:<日>] 或 <币种>:<yyyy-mm-dd>")
     return text
@@ -464,8 +416,8 @@ def _fa_filters(fields: dict[str, Any], query: ArcQuery) -> None:
 
 
 def _project_class(query: ArcQuery) -> str:
-    if query.archive != "project":
-        raise ValueError("只有 project 支持 project_class")
+    if query.archive not in ("project", "project_category"):
+        raise ValueError("只有 project、project_category 支持 project_class")
     if _PROJECT_CLASS.match(query.project_class) is None:
         raise ValueError("project_class 必须是 1 到 2 位字母或数字")
     return query.project_class

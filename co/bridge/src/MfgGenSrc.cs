@@ -8,14 +8,14 @@ namespace U8Co
     internal static partial class MfgGen
     {
         const string MoSql = "select MoCode from mom_order where MoId=?";
-        const string AllocSql = "select convert(varchar(20), a.AllocateId) as AllocateId,"
+        static readonly string AllocSql = "select convert(varchar(20), a.AllocateId) as AllocateId,"
             + " convert(varchar(20), a.MoDId) as MoDId, a.InvCode, convert(varchar(40), a.Qty) as Qty, a.OpSeq,"
             + " convert(varchar(10), isnull(a.WIPType,0)) as WIPType, convert(varchar(5), isnull(a.ByproductFlag,0)) as Byproduct,"
             + " convert(varchar(20), d.SortSeq) as MoSeq, d.InvCode as ProdCode, convert(varchar(40), d.Qty) as MoQty,"
             + " convert(varchar(20), o.MoId) as MoId, o.MoCode, d.MDeptCode, convert(varchar(10), d.Status) as Status"
-            + " from mom_moallocate a join mom_orderdetail d on d.MoDId=a.MoDId join mom_order o on o.MoId=d.MoId"
+            + BomFree.Cols("a") + " from mom_moallocate a join mom_orderdetail d on d.MoDId=a.MoDId join mom_order o on o.MoId=d.MoId"
             + " where a.AllocateId=? and d.MoId=?";
-        const string CheckSql = "select c.CCHECKCODE, c.CVERIFIER, c.CSOURCE, convert(varchar(20), c.SOURCEAUTOID) as MoDId,"
+        static readonly string CheckSql = "select " + StockUnits.SourceUnitCols("c", "CUNITID", "FQUANTITY", "FNUM") + ", c.CCHECKCODE, c.CVERIFIER, c.CSOURCE, convert(varchar(20), c.SOURCEAUTOID) as MoDId,"
             + " c.CINVCODE, convert(varchar(40), isnull(c.FREGQUANTITY,0)) as RegQty,"
             + " convert(varchar(40), isnull(c.FCONQUANTIY,0)) as ConQty, convert(varchar(40), isnull(c.FsumQuantity,0)) as SumQty,"
             + " convert(varchar(5), isnull(c.BPROINFLAG,0)) as InDone, convert(varchar(5), isnull(c.BMERGECHECKFLAG,0)) as Merged,"
@@ -24,9 +24,6 @@ namespace U8Co
         const string DetailSql = "select convert(varchar(20), o.MoId) as MoId, o.MoCode, convert(varchar(20), d.SortSeq) as MoSeq,"
             + " d.InvCode as ProdCode, d.MDeptCode, convert(varchar(10), d.Status) as Status"
             + " from mom_orderdetail d join mom_order o on o.MoId=d.MoId where d.MoDId=?";
-        const string SubSql = "select convert(varchar(40), s.MoallocateSubId) as SubId, p.InvCode, convert(varchar(40), isnull(s.Factor,0)) as Factor"
-            + " from mom_moallocatesub s join bas_part p on p.PartId=s.PartId join mom_moallocate a on a.AllocateId=s.AllocateId"
-            + " where s.AllocateId=? and p.InvCode=? and a.StartDemDate>=s.EffBegDate and a.StartDemDate<=s.EffEndDate";
         const string WhSql = "select cWhCode from Warehouse where cWhCode=?";
         const string RdSql = "select convert(varchar(5), isnull(bRdFlag,0)) as flag, convert(varchar(5), isnull(bRdEnd,0)) as leaf"
             + " from Rd_Style where cRdCode=?";
@@ -116,7 +113,7 @@ namespace U8Co
         static MfgLine AllocLine(MfgJob job, int moId, object raw)
         {
             object conn = job.Ctx.Conn;
-            Dictionary<string, object> line = MfgReq.LineOf(raw, true, true);
+            Dictionary<string, object> line = MfgReq.LineOf(raw, true, MfgReq.MoOutKey);
             int id = MfgReq.LineId(line);
             decimal qty = MfgReq.LineQty(line);
             Dictionary<string, object> src = Rows.One(conn, AllocSql, new object[] { id, moId });
@@ -130,41 +127,8 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "该子件不是领料方式，不能参照生成");
             }
             MfgLine item = NewLine(line, id, qty, src);
-            TakeSub(job, item, MfgReq.Text(line, "cinvcode"));
+            TakeSub(job, item, line);
             return item;
-        }
-
-        // 行上指定出库存货：与子件相同时照常；不同则必须是该子件的替代料（mom_moallocatesub），
-        // 且子件的开始需用日期在替代的有效期内（同 U8 取替代料的条件）。退料不走替代：U8 替代出库时已给替代料建了自己的子件行。
-        static void TakeSub(MfgJob job, MfgLine line, string inv)
-        {
-            if (inv.Length == 0 || string.Equals(inv, CoRows.Col(line.Src, "InvCode"), System.StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-            if (job.Red)
-            {
-                throw BridgeException.BadField("lines.cinvcode", "红字材料出库不能指定替代料，请参照替代料自己的子件行退料");
-            }
-            Dictionary<string, object> sub = Rows.One(job.Ctx.Conn, SubSql, new object[] { line.Id, inv });
-            if (sub == null)
-            {
-                throw BridgeException.BadField("lines.cinvcode", "存货 " + inv + " 不是该子件的有效替代料");
-            }
-            decimal factor = Num(sub, "Factor");
-            if (factor <= 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", "替代料 " + inv + " 的替代比例未设置");
-            }
-            line.Sub = CoRows.Col(sub, "SubId");
-            line.Replaced = SubstitutedQty(line.Qty, factor);
-            line.Src["InvCode"] = CoRows.Col(sub, "InvCode");
-        }
-
-        // 被替代的子件数量 = 出库数量 ÷ 替代比例，6 位小数向上取：U8 要求出库数量不超过「被替代数量 × 比例」。
-        internal static decimal SubstitutedQty(decimal qty, decimal factor)
-        {
-            return decimal.Ceiling(qty / factor * 1000000m) / 1000000m;
         }
 
         static void LoadCheck(MfgJob job, GenSource source)
@@ -199,7 +163,7 @@ namespace U8Co
             }
             RequireReleased(CoRows.Col(detail, "Status"));
             RequireLeft(job.Capped, qty, Num(check, "RegQty") + Num(check, "ConQty") - Num(check, "SumQty"));
-            Overlay(check, detail);
+            QmMergeIn.Overlay(check, detail);
             job.Lines.Add(NewLine(line, id, qty, check));
         }
 
@@ -241,6 +205,8 @@ namespace U8Co
             item.Id = id;
             item.Qty = qty;
             item.Batch = MfgReq.Text(line, "cbatch");
+            item.Made = MfgReq.Text(line, "dmadedate");
+            item.Valid = MfgReq.Text(line, "dvdate");
             item.Pos = MfgReq.Text(line, "cposition");
             item.Memo = MfgReq.Text(line, "cbmemo");
             item.Src = src;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）。
+# 代码异味门禁：Ruff（Python）、文件与函数长度、PowerShell AST、C#（lizard）、SQL（ScriptDom 解析并对照库结构快照）。
 # 任一失败则以非 0 退出。没有基线，超限就是失败。仓库带有霰弹工具（api/tools/quality_gates）时另查跨文件重复。
-# 已有 uv 缓存和 pwsh 时不再访问网络。
+# 已有 uv 缓存、pwsh 和 ScriptDom 时不再访问网络。
 set -euo pipefail
 
 SOURCE=$(readlink -f "${BASH_SOURCE[0]}")
@@ -17,7 +17,7 @@ usage() {
 用法: scripts/check-quality.sh [--changed]
 
   检查 Python 异味（Ruff）、文件 / 函数长度、PowerShell 的解析和圈复杂度，
-  以及 co/**/*.cs 的文件行数和 lizard 函数度量；
+  co/**/*.cs 的文件行数和 lizard 函数度量，以及源码里 SQL 的语法、对象、列和危险写法；
   仓库带有霰弹工具时另查生产 Python 的跨文件重复。
   --changed    只检查相对 HEAD 有改动的文件（含未跟踪文件）
 EOF
@@ -78,17 +78,24 @@ is_vendored() {
   [[ "$1" == api/tools/testmap/* || "$1" == api/tools/quality_gates/* ]]
 }
 
-# 与 ruff.toml 的 include 一致：api/、co/、events/、mcp/ 下的 Python，以及泄露扫描脚本、文档站点脚本和它们的测试。
+# 与 ruff.toml 的 include 一致：api/、co/、events/、mcp/ 下的 Python，以及 scripts/ 里的泄露扫描、文档站点、SQL 门禁脚本和测试。
 is_app_py() {
   [[ "$1" == *.py ]] || return 1
   is_vendored "$1" && return 1
   [[ "$1" == api/* || "$1" == co/* || "$1" == events/* || "$1" == mcp/* ]] && return 0
-  [[ "$1" == scripts/scan-public.py || "$1" == scripts/docs/*.py || "$1" == scripts/tests/* ]]
+  [[ "$1" == scripts/scan-public.py || "$1" == scripts/docs/*.py || "$1" == scripts/tests/* \
+    || "$1" == scripts/compat_cs.py || "$1" == scripts/quality/sql/*.py ]]
 }
 
-# 与 cs_metrics.py 一致：co/ 下的 C#（co/bridge 等）。各项检查都按目录遍历，缺少的目录直接跳过。
+# 与 cs_metrics.py 一致：co/ 下的 C#（co/bridge 等）和 SQL 门禁自己的 C#。各项检查都按目录遍历，缺少的目录直接跳过。
 is_co_cs() {
-  [[ "$1" == co/*.cs ]]
+  [[ "$1" == co/*.cs || "$1" == scripts/quality/sql/*.cs ]]
+}
+
+# SQL 段会受影响的文件：带 SQL 的源码、门禁本身和库结构快照。
+is_sql_source() {
+  [[ "$1" == co/* || "$1" == api/* || "$1" == events/* || "$1" == mcp/* ]] && [[ "$1" == *.cs || "$1" == *.py || "$1" == *.sql ]] && return 0
+  [[ "$1" == *.sql || "$1" == scripts/compat* || "$1" == scripts/quality/sql/* || "$1" == internal/sql-schema/* ]]
 }
 
 # 霰弹门禁的扫描范围（与 scripts/quality/shotgun.json 的 scan_roots 一致；测试目录不参与）。
@@ -109,6 +116,7 @@ declare -a SIZE_ARGS=()
 declare -a PS_FILES=()
 declare -a CS_FILES=()
 SHOTGUN_CHANGED=0
+SQL_CHANGED=0
 if [[ "$CHANGED" -eq 1 ]]; then
   SIZE_ARGS=(--subset)
   for file in "${CHANGED_FILES[@]}"; do
@@ -122,6 +130,9 @@ if [[ "$CHANGED" -eq 1 ]]; then
     if is_co_cs "$file"; then
       CS_FILES+=("$file")
     fi
+    if is_sql_source "$file"; then
+      SQL_CHANGED=1
+    fi
     if is_shotgun_py "$file"; then
       SHOTGUN_CHANGED=1
     fi
@@ -132,6 +143,7 @@ ruff_status=0
 size_status=0
 ps_status=0
 cs_status=0
+sql_status=0
 shotgun_status=0
 
 format_ruff() {
@@ -265,6 +277,26 @@ else
   cs_status=$?
 fi
 
+echo "======== SQL ========"
+run_sql() {
+  if [[ "$CHANGED" -eq 1 && "$SQL_CHANGED" -eq 0 ]]; then
+    echo "sql SKIP 没有带 SQL 的改动"
+    return 0
+  fi
+  # 别名、临时表和常量会跨文件引用，所以有改动就查全部。
+  local status=0
+  python3 "$ROOT/scripts/quality/sql/check_sql.py" || status=1
+  # 表名不在字符串常量里的拼接处：新出现的要评审（与 co/bridge/res/compat-refs.txt 的覆盖有关）。
+  (cd "$ROOT" && python3 -m unittest -q scripts.tests.test_gen_compat_refs.ConcatSitesTest) || status=1
+  return "$status"
+}
+
+if run_sql; then
+  sql_status=0
+else
+  sql_status=$?
+fi
+
 echo "======== 霰弹 ========"
 run_shotgun() {
   if [[ "$CHANGED" -eq 1 && "$SHOTGUN_CHANGED" -eq 0 ]]; then
@@ -300,8 +332,9 @@ echo "Ruff        $(label "$ruff_status")"
 echo "体积        $(label "$size_status")"
 echo "PowerShell  $(label "$ps_status")"
 echo "C#          $(label "$cs_status")"
+echo "SQL         $(label "$sql_status")"
 echo "霰弹        $(label "$shotgun_status")"
-if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$shotgun_status" -eq 0 ]]; then
+if [[ "$ruff_status" -eq 0 && "$size_status" -eq 0 && "$ps_status" -eq 0 && "$cs_status" -eq 0 && "$sql_status" -eq 0 && "$shotgun_status" -eq 0 ]]; then
   echo "通过"
   exit 0
 fi

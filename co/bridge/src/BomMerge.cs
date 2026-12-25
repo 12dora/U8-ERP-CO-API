@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 物料清单要写给 U8 的整套行：新增按缺省建行；修改把调用方的 add / update / delete 叠到库里的现有行上。
-    // 修改走 UpdateByDiff=true，没送的行号会被 U8 删掉（实测），所以这里算出的是修改后的全部行，每行带全标志、
+    // 修改时目标里没有的行号会被删掉（BomBe.Fill），所以这里算出的是修改后的全部行，每行带全标志、
     // 现有的替代料和定位符（调用方给了的换成给的）。
     internal static class BomMerge
     {
@@ -29,7 +29,12 @@ namespace U8Co
         internal static void Merge(BomAsk ask, Dictionary<string, object> head, List<Dictionary<string, object>> lines)
         {
             string oldEff = CoRows.Col(head, "eff_date");
+            HeadKeys(ask, BomSql.Int(CoRows.Col(head, "bom_type")));
+            ask.BomId = CoRows.AsId(CoRows.Col(head, "bom_id"));
+            ask.Ident = CoRows.Col(head, "ident_code");
+            ask.IdentDesc = ask.HeadText("ident_desc") ?? CoRows.Col(head, "ident_desc");
             ask.InvCode = CoRows.Col(head, "inv_code");
+            ask.Free = BomFree.Of(head);
             ask.Version = BomSql.Int(CoRows.Col(head, "version"));
             ask.PartId = CoRows.AsId(CoRows.Col(head, "part_id"));
             ask.VersionDesc = ask.HeadText("version_desc") ?? CoRows.Col(head, "version_desc");
@@ -56,6 +61,18 @@ namespace U8Co
             BomSubs.Settle(rows);
             Sort(rows);
             ask.Rows = rows;
+        }
+
+        // 标准 BOM 改版本说明和版本生效日期，替代 BOM 改标识说明，互不通用（400）。
+        static void HeadKeys(BomAsk ask, int type)
+        {
+            ask.Type = type == BomAsk.Alternate ? BomAsk.Alternate : BomAsk.Standard;
+            string[] foreign = ask.Type == BomAsk.Alternate ? BomReq.StandardOnly : BomReq.AlternateOnly;
+            string key = Array.Find(foreign, delegate(string name) { return ask.Head.ContainsKey(name); });
+            if (key != null)
+            {
+                throw FieldPath.Under(BomReq.WrongType(key, ask.Type), "head");
+            }
         }
 
         static void Edit(BomAsk ask, List<BomRow> rows)

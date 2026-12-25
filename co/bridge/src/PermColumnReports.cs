@@ -11,6 +11,7 @@ namespace U8Co
     // 没有字段权限对象的报表不登记，不遮：质量统计、生产三张（只有数量）、采购时效、到期票据、现金流量、月末检查（没有金额）；
     // 完工产品成本 cost_unit（U8 没有成本核算的字段权限对象，账套库 AA_BusObject_base 里没有 CA 对象）。
     // 报表自己的对象（Strict）上的拒绝是栏目标题（未发货金额、价税合计、Price1……），对不上响应的键，任何拒绝都按金额组处理。
+    // 报表不是单据：只遮金额和单价，通用键名（wh_code、due_date……）和累计、相减得到的数量照给；单据类响应见 PermColumnKeys。
     // 金额别名见 PermColumnMap.Alias；金额按金额组一起遮，已遮掉的数不能从同行的其他金额反推。
     internal static class PermColumnReports
     {
@@ -38,6 +39,8 @@ namespace U8Co
             {
                 case "open_orders":
                     return new ColScope("", Join(SaleOrder, OrderExec), OrderExec);
+                case ReportsSaReq.DispatchMatch:
+                    return new ColScope("", PermColumnMap.KeysOfType("dispatch"));
                 case "sales_price_history":
                     return new ColScope("", SaleInvoice);
                 case "customer_churn":

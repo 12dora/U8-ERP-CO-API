@@ -146,7 +146,7 @@ namespace U8Co
             all.Add(N("production_order", "mom_order.MoId", "h.MoCode", "h.CreateDate", MoState, ""));
             all.Add(N("material_out", "rdrecord11.ID", "h.cCode", "h.dDate", State(null, "h.cHandler"), ""));
             all.Add(N("product_in", "rdrecord10.ID", "h.cCode", "h.dDate", State(null, "h.cHandler"), ""));
-            all.Add(N("bom", "bom_bom.BomId", BomCode, "h.VersionEffDate", BomState, " AND h.BomType=1"));
+            all.Add(N("bom", "bom_bom.BomId", BomCode, "h.VersionEffDate", BomState, " AND h.BomType IN (1, 2)"));
             for (int i = 0; i < ReportsTraceMapStock.ListNodes.Length; i++)
             {
                 all.Add(FromList(ReportsTraceMapStock.ListNodes[i]));
@@ -295,7 +295,7 @@ namespace U8Co
             all.Add(E("purchase_invoice", "ap_payment", "u.PBVID", "d.iID",
                 "Ap_Detail a JOIN PurBillVouch u ON u.cPBVCode=a.cCoVouchID AND u.cPBVBillType=a.cCoVouchType"
                 + " JOIN Ap_CloseBill d ON d.cVouchID=a.cVouchID",
-                " AND a.cVouchType=N'49' AND a.cCoVouchType IN (N'01', N'02') AND a.cProcStyle=N'9P'"
+                " AND a.cVouchType=N'49' AND a.cCoVouchType IN (" + PuBillType.SqlIn + ") AND a.cProcStyle=N'9P'"
                 + " AND d.cFlag=N'AP' AND d.cVouchType=N'49'"));
         }
 

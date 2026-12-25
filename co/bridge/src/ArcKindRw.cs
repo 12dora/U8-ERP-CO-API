@@ -1,7 +1,7 @@
 namespace U8Co
 {
     // 货位、计量单位、自定义项档案、客户存货对照改为可写，走 EAI（U8SrvTrans.IClsCommon，与九类档案同一条路）；
-    // 自定义项档案、客户存货对照的 EAI 不提供修改，修改走受控 SQL（ArcPairEdit）。
+    // 自定义项档案、客户和供应商存货对照的 EAI 不提供修改，修改走受控 SQL（ArcPairEdit）；两种存货对照的删除也走受控 SQL。
     // get、list 仍按表列名返回（RoRead），新增、修改、删除的字段是 RsXml 的 EAI 标签。调用 U8 之前的校验在 ArcGuard。
     // EAI 目录（EAI\XML\Operation\Dir.xml）里这四个根标签都是 in="y"，Distribute.xml 指向 U8SrvTrans.IclsCommon。
     internal static class ArcKindRw
@@ -51,6 +51,17 @@ namespace U8Co
             k.CodeTags = new string[] { "ccuscode", "cinvcode" };
             k.Block = new string[] { "ccuscode", "cinvcode" };
             k.NameTag = "ccusinvname";
+            return k;
+        }
+
+        // 供应商存货对照 VenAndInvXmlRs.xml：编码 "<供应商编码>:<存货编码>:<供应类型>" 拆成 cvencode、cinvcode、isuppproperty 发送；
+        // 供应商存货名称 cveninvname 在 U8 里可空，新增不要求。
+        internal static ArcKind VenContra(ArcKind k)
+        {
+            Eai(k, "venandinv", "VenAndInvXmlRs.xml");
+            k.CodeTags = new string[] { "cvencode", "cinvcode", "isuppproperty" };
+            k.Block = new string[] { "cvencode", "cinvcode", "isuppproperty" };
+            k.NameTag = null;
             return k;
         }
 

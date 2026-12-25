@@ -107,17 +107,14 @@ namespace U8Co
                 ArapDom.FillHead(doms[0], spec, input, ctx.Session.OperatorName);
                 ArapDom.FillBody(doms[1], spec, input);
                 ArapBo saver = bo;
+                SavedAsk saved = null;
                 InTrans(ctx, "SaveVouch", delegate(out string m)
                 {
-                    bool saved = saver.Save(doms, out m);
-                    if (saved)
-                    {
-                        MarkNew(ctx, kind, spec, doms[0]);
-                    }
-                    return saved;
+                    saved = SaveNew(ctx, saver, kind, doms, out m);
+                    return saved != null;
                 });
                 stored = "";
-                ApiResult made = Created(ctx, kind, spec, doms[0]);
+                ApiResult made = Created(ctx, kind, spec, saved);
                 stored = CoRows.Col(made.Body, "code");
                 return made;
             }
@@ -342,23 +339,29 @@ namespace U8Co
             return ApiResult.Ok(body);
         }
 
-        // SaveVouch 把新 iID / Auto_ID 与 cVouchID 写回表头 DOM；先按主键、再按单号在新连接上回读。
-        internal static ApiResult Created(WorkContext ctx, VoucherKind kind, ArapSpec spec, object headDom)
+        // 事务里：SaveVouch 新增并认定新单（SaveVouch 把新 iID / Auto_ID 写回表头 DOM，SavedVoucher 按主键读回单号），登记预演。
+        // U8 拒绝时返回 null，原文在 m。
+        internal static SavedAsk SaveNew(WorkContext ctx, ArapBo bo, VoucherKind kind, object[] doms, out string m)
         {
-            int id = 0;
-            string code = "";
+            int max = SavedVoucher.MaxBefore(ctx.Conn, kind.Name);
+            if (!bo.Save(doms, out m))
+            {
+                return null;
+            }
+            SavedAsk saved = SavedVoucher.Confirm(ctx, kind.Name, 0, doms[0], max);
+            DocMark.Created(ctx.Conn, kind, saved.Id, saved.SavedCode);
+            return saved;
+        }
+
+        // 已提交：按认定的主键在新连接上回读。
+        internal static ApiResult Created(WorkContext ctx, VoucherKind kind, ArapSpec spec, SavedAsk saved)
+        {
             try
             {
-                List<Dictionary<string, object>> rows = Rows.FromDom(headDom, 1);
-                if (rows != null && rows.Count > 0)
-                {
-                    id = CoRows.AsId(CoRows.Col(rows[0], kind.IdColumn));
-                    code = CoRows.Col(rows[0], kind.CodeColumn);
-                }
-                ArapDoc doc = FindNew(ctx, kind, spec, id, code);
+                ArapDoc doc = FreshHead(ctx, kind, spec, saved.Id);
                 if (doc == null)
                 {
-                    throw new BridgeException(504, "outcome_unknown", ArapMsg.Unknown(id, code));
+                    throw new BridgeException(504, "outcome_unknown", ArapMsg.Unknown(saved.Id, saved.SavedCode));
                 }
                 return ArapMsg.Created(kind, doc);
             }
@@ -371,53 +374,17 @@ namespace U8Co
                 }
                 // 单据已经提交；回读失败时结果未知，不能让调用方再投一次。
                 CoRows.Note(ctx.Item, "created " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", ArapMsg.Unknown(id, code));
+                throw new BridgeException(504, "outcome_unknown", ArapMsg.Unknown(saved.Id, saved.SavedCode));
             }
         }
 
-        // 预演：SaveVouch 成功后、提交前登记新单。主键取表头 DOM，缺了按单号在本连接（事务内）找。
-        internal static void MarkNew(WorkContext ctx, VoucherKind kind, ArapSpec spec, object headDom)
-        {
-            if (!DryRun.Active)
-            {
-                return;
-            }
-            int id = 0;
-            try
-            {
-                List<Dictionary<string, object>> rows = Rows.FromDom(headDom, 1);
-                string code = "";
-                if (rows != null && rows.Count > 0)
-                {
-                    id = CoRows.AsId(CoRows.Col(rows[0], kind.IdColumn));
-                    code = CoRows.Col(rows[0], kind.CodeColumn);
-                }
-                if (id <= 0 && code.Length > 0)
-                {
-                    id = ArapSql.IdByCode(ctx.Conn, kind, spec, code);
-                }
-            }
-            catch (Exception ex)
-            {
-                // 这里没有提交；失败只影响预演回读哪几张单，不影响写入本身。
-                CoRows.Note(ctx.Item, "dry_run id " + ex.Message);
-            }
-            DocMark.Created(ctx.Conn, kind, id, "");
-        }
-
-        static ArapDoc FindNew(WorkContext ctx, VoucherKind kind, ArapSpec spec, int id, string code)
+        static ArapDoc FreshHead(WorkContext ctx, VoucherKind kind, ArapSpec spec, int id)
         {
             object conn = null;
             try
             {
                 conn = ctx.OpenFresh();
-                ArapDoc doc = id > 0 ? ArapSql.Head(conn, kind, spec, id) : null;
-                if (doc != null || code.Length == 0)
-                {
-                    return doc;
-                }
-                int found = ArapSql.IdByCode(conn, kind, spec, code);
-                return found > 0 ? ArapSql.Head(conn, kind, spec, found) : null;
+                return ArapSql.Head(conn, kind, spec, id);
             }
             finally
             {

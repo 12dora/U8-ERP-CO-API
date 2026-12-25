@@ -2,8 +2,9 @@
 
 新增：每行参照一条已审核、未关闭的蓝字发货单行（source_line_id = 发货单行 iDLsID），quantity 填正数（桥写负数）；
 表头只收 dDate（yyyy-MM-dd）、cMemo、cDepCode、cPersonCode、cDefine1–16，表体另收 cWhCode、cMemo、cReasonCode、cDefine22–37。
-修改：只改已有行（op=update，line_id 是申请单行 AutoID），可改 iQuantity（正数）、cMemo、cReasonCode、cDefine22–37；
-表头只收 dDate、cMemo、cDefine1–16。不能新增、删除行。
+修改：表头只收 dDate、cMemo、cDefine1–16；表体 op=update 改已有行（line_id 是申请单行 AutoID；iQuantity 正数、cMemo、
+cReasonCode、cDefine22–37），op=add 参照蓝字发货单行加行（source_line_id、iQuantity，可带字段同新增），
+op=delete 删行（只给 line_id）。
 """
 
 from __future__ import annotations
@@ -29,7 +30,9 @@ CREATE_HELP = section(
 APPLY_UPDATE_HELP = section(
     "退货申请单",
     (
-        "只改已有行（op=update，line_id 是 AutoID）：iQuantity 填正数、cMemo、cReasonCode、cDefine22–37",
+        "op=update 改已有行（line_id 是 AutoID）：iQuantity 填正数、cMemo、cReasonCode、cDefine22–37",
+        "op=add 参照蓝字发货单行加行：source_line_id、iQuantity（正数），可带 cWhCode、cMemo、cReasonCode、cDefine22–37",
+        "op=delete 删行（只给 line_id），至少保留一行",
         "表头只收 dDate、cMemo、cDefine1–16",
         "只改未审核、没有退货单的申请单",
     ),
@@ -97,11 +100,20 @@ def check_return_apply_create(kind: str, head: dict | None, lines: list[dict]) -
                 raise ValueError("不能设置字段 " + key)
 
 
-def _edit_row(row: dict, seen: set[int]) -> None:
-    if row.get("op") != "update":
-        raise ValueError("退货申请单修改只能改已有行（op=update），不能新增或删除行")
+def _edit_row(row: dict, seen: set[int], added: set[int]) -> None:
+    op = row.get("op")
+    if op == "add":
+        _add_row(row, added)
+        return
+    # 霰弹豁免：退货申请单与物料清单各自的行操作名单，互不影响
+    if op not in ("update", "delete"):
+        raise ValueError("op 必须是 add、update 或 delete")
     _strict_id(row, "line_id", seen)
     fields = [key for key in row if key not in LINE_CONTROL_KEYS]
+    if op == "delete":
+        if fields:
+            raise ValueError("删除行只带 op 和 line_id")
+        return
     if not fields:
         raise ValueError("修改行至少再改一个字段")
     for key in fields:
@@ -111,12 +123,27 @@ def _edit_row(row: dict, seen: set[int]) -> None:
             _quantity(row[key], key)
 
 
+def _add_row(row: dict, added: set[int]) -> None:
+    if "source_line_id" not in row:
+        raise ValueError("新增行要参照蓝字发货单行（source_line_id）")
+    _strict_id(row, "source_line_id", added)
+    quantity = None
+    for key, value in row.items():
+        low = key.lower()
+        if low == "iquantity":
+            quantity = value
+        elif key not in ("op", "source_line_id") and not _allowed(key, _CREATE_LINE, 22, 37):
+            raise ValueError("不能设置字段 " + key)
+    _quantity(quantity, "iQuantity")
+
+
 def check_apply_update(kind: str, head: dict | None, lines: list[dict] | None) -> bool:
     """退货申请单返回 True（已按自己的名单校验完）；其它类型返回 False。"""
     if kind != KIND:
         return False
     _check_head(head, _EDIT_HEAD)
     seen: set[int] = set()
+    added: set[int] = set()
     for row in lines or []:
-        _edit_row(row, seen)
+        _edit_row(row, seen, added)
     return True

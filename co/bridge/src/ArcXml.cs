@@ -46,8 +46,10 @@ namespace U8Co
                 return;
             }
             object[] parts = ArcPair.KeyArgs(req.Kind, req.Code);
-            Tag(sb, names[0], (string)parts[0]);
-            Tag(sb, names[1], (string)parts[1]);
+            for (int i = 0; i < names.Length; i++)
+            {
+                Tag(sb, names[i], (string)parts[i]);
+            }
         }
 
         // 每列只发一个标签：调用方用了别名标签的列，丢掉模板/补发的标签；其余按先到先得。
@@ -172,7 +174,7 @@ namespace U8Co
             }
         }
 
-        static void Tag(StringBuilder sb, string tag, string value)
+        internal static void Tag(StringBuilder sb, string tag, string value)
         {
             sb.Append('<').Append(tag).Append('>');
             for (int i = 0; i < value.Length; i++)

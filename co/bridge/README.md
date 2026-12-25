@@ -36,7 +36,7 @@
 | `Perm*` | 操作员的功能、记录和字段权限 |
 | `Idem*`、`DryRun*` | 幂等键、写预演 |
 | `Sig*` | COM 签名自检（`--check-signatures`） |
-| `Compat*` | 兼容性自检（`--check-compat`、`--compat-accept`、`compat/status`、`compat/check`）；库结构探测的引用清单 `res/compat-refs.txt` 由 `scripts/gen-compat-refs.py` 生成，改了桥的 SQL 要重新生成 |
+| `Compat*` | 兼容性自检（`--check-compat`、`--compat-accept`、`compat/status`、`compat/check`）；库结构探测的引用清单 `res/compat-refs.txt` 由 `scripts/gen-compat-refs.py` 生成，改了桥的 SQL 要重新生成（扫不到的名字和名字模式在 `scripts/compat-extra-objects.txt`） |
 | `U8Session`、`U8Resolve`、`ComUtil`、`CoTrans`、`AdoCreds`、`AdoXml`、`DomRows*`、`Rows*`、`CoRows`、`SqlRead`、`BillNo` | 登录、程序集解析、晚绑定调用、事务、DOM 和 SQL 工具、单号 |
 | `Requests*`、`Kinds`、`Json`、`ApiResult`、`EditMsg`、`Meta*` | 请求解析、单据类型表、JSON、响应、元数据 |
 | `Sale*`、`So*`、`Sa*`、`Dispatch*` | 销售：订单、发货、发票、审核、生单 |

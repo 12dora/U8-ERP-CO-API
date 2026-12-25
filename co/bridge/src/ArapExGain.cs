@@ -256,7 +256,7 @@ namespace U8Co
             result.Total = script.Counts.TryGetValue("total", out total) ? WriteoffSql.Num(total) : 0m;
         }
 
-        // 一个处理号：type 是 U8 单据类型代码（26 / 27 / R0 / 48、01 / 02 / P0 / 49），id 是单号，
+        // 一个处理号：type 是 U8 单据类型代码（26 / 27 / R0 / 48、01 / 02 / 03 / P0 / 49），id 是单号，
         // diff 是本币差额 = 借方 − 贷方（往来科目方向，借正贷负）；total 是全部处理行的同口径合计。
         internal static Dictionary<string, object> Batch(Dictionary<string, object> row)
         {

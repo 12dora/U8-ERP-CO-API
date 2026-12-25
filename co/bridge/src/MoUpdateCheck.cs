@@ -4,7 +4,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 生产订单修改后的回读核对（新连接上的 MoSnap 对 MoPlan）：
-    // 行数不变；每行存货、状态不变，请求能改的字段等于目标；子件按 AllocateId 一个不多一个不少，MoUpdateCols 名单里的列不变
+    // 增删的行同请求（MoUpdateLines.Diff）；其余每行存货、状态不变，请求能改的字段等于目标；子件按 AllocateId 一个不多一个不少，MoUpdateCols 名单里的列不变
     // （改了开工 / 完工日期的行不比需求日期），已领数量不变，替代料等于目标；没改数量的行子件数量也不变。
     // 改了数量的行，件数和变动用量子件的数量由 U8 重算，以回读为准，不另算一遍；固定用量子件的数量不变。
     // 列出全部不符项；调用方据此报 504 outcome_unknown，不能让用料悄悄丢掉。
@@ -17,13 +17,15 @@ namespace U8Co
         public static List<string> Diff(MoPlan plan, MoSnap after)
         {
             List<string> bad = new List<string>();
-            if (after.Lines.Count != plan.Lines.Count)
-            {
-                bad.Add("行数 " + N(plan.Lines.Count) + " → " + N(after.Lines.Count));
-            }
+            MoUpdateLines.Diff(plan, after, bad);
+            DefineDiff(MoCreateFields.Head, plan.HeadDefines, after.HeadDefines, "表头 ", bad);
             for (int i = 0; i < plan.Lines.Count; i++)
             {
                 MoTarget t = plan.Lines[i];
+                if (t.Deleted)
+                {
+                    continue;
+                }
                 MoLineRow row = after.LineById(t.Row.MoDId);
                 if (row == null)
                 {
@@ -47,11 +49,14 @@ namespace U8Co
             Check(bad, t.QtyChanged || SameNumber(row.AuxQty, t.Row.AuxQty), at + "件数变成 " + row.AuxQty);
             Check(bad, Same(row.MoType, t.MoType) && Same(row.Dept, t.Dept) && Same(row.Wh, t.Wh), at + "类别、部门或仓库与请求不符");
             Check(bad, row.Remark == t.Remark, at + "备注与请求不符");
-            foreach (KeyValuePair<string, string> kv in t.Defines)
+            DefineDiff(MoCreateFields.LineDefines, t.Defines, row.Defines, at, bad);
+        }
+
+        static void DefineDiff(MoField[] fields, Dictionary<string, string> want, Dictionary<string, string> got, string at, List<string> bad)
+        {
+            foreach (MoField f in MoCreateFields.Changed(fields, want, got))
             {
-                string now;
-                row.Defines.TryGetValue(kv.Key, out now);
-                Check(bad, (now ?? "") == (kv.Value ?? ""), at + kv.Key + " 与请求不符");
+                bad.Add(at + f.Key + " 与请求不符");
             }
         }
 
@@ -193,10 +198,14 @@ namespace U8Co
             return state;
         }
 
-        // 改了字段或改了子件替代料的行数。
+        // 改了字段或改了子件替代料的行数；改了表头自定义项时为全部行。
         static int Changed(MoPlan plan)
         {
-            int n = 0;
+            if (plan.HeadChanges.Count > 0)
+            {
+                return plan.Lines.Count + plan.Added.Count;
+            }
+            int n = plan.Added.Count;
             for (int i = 0; i < plan.Lines.Count; i++)
             {
                 if (plan.Lines[i].Touched || SubsTouched(plan.Allocs[plan.Lines[i].Row.MoDId]))

@@ -146,6 +146,9 @@ namespace U8Co
             AddAll(all, Csv(ArapReq.VouchHead));
             AddAll(all, Csv(ArapReq.VouchLine));
             AddAll(all, new string[] { "source_line_id", "quantity" });
+            // 供应商存货调价单。
+            AddAll(all, Csv(PuPriceReq.HeadExact));
+            AddAll(all, Csv(PuPriceReq.LineExact));
             // 请购单。
             AddAll(all, Csv(PuAppFields.HeadExact));
             AddAll(all, Csv(PuAppFields.LineExact));

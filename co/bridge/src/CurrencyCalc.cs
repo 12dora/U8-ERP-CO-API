@@ -32,6 +32,15 @@ namespace U8Co
             return new CurrencyCalc(rate, AccDefaults.PriceDigits(conn));
         }
 
+        // 调用方给的币种名须在币种档案里：部分组件保存时不核对（请购单，实测）。
+        public static void RequireKnown(object conn, string currency, string field)
+        {
+            if (Rows.One(conn, ModeSql, new object[] { (currency ?? "").Trim() }) == null)
+            {
+                throw BridgeException.BadField(field, "币种不存在：" + currency);
+            }
+        }
+
         // 外币按除法折算时 409。写入前读取或校验单据币种的地方各调一次。
         public static void RequireMultiply(object conn, string currency)
         {
@@ -81,6 +90,17 @@ namespace U8Co
             return Price(ToHome(foreign));
         }
 
+        // 一行的本币单价与金额：单价、无税金额、价税合计各自折算；税额取价税合计与无税金额之差（PriceLine.Tax），三列相加一致。
+        public PriceLine HomeOf(PriceLine line)
+        {
+            PriceLine home = new PriceLine();
+            home.Unit = HomePrice(line.Unit);
+            home.TaxPrice = HomePrice(line.TaxPrice);
+            home.Net = HomeMoney(line.Net);
+            home.Sum = HomeMoney(line.Sum);
+            return home;
+        }
+
         public static decimal Money(decimal value)
         {
             return Math.Round(value, MoneyDigits, MidpointRounding.AwayFromZero);
@@ -91,11 +111,16 @@ namespace U8Co
             return Math.Round(value, PriceDigits, MidpointRounding.AwayFromZero);
         }
 
-        // 采购类单据一行的单价、金额公式，新增、生单、修改共用。price 是口径单价：byTax 时为含税单价，否则为无税单价；r 是税率（0.13）。
         // 口径单价先取到账套单价位数再乘数量，写入的单价与金额才一致。按 6 位的账套，来源单价第 6 位以后的部分仍参与算金额。
+        decimal Driving(decimal price)
+        {
+            return PriceDigits == AccDefaults.DefaultPriceDigits ? price : Price(price);
+        }
+
+        // 采购类单据一行的单价、金额公式，新增、生单、修改共用。price 是口径单价：byTax 时为含税单价，否则为无税单价；r 是税率（0.13）。
         public PriceLine FromPrice(decimal qty, decimal price, bool byTax, decimal r)
         {
-            decimal driving = PriceDigits == AccDefaults.DefaultPriceDigits ? price : Price(price);
+            decimal driving = Driving(price);
             PriceLine line = new PriceLine();
             if (byTax)
             {
@@ -111,6 +136,47 @@ namespace U8Co
                 line.Sum = line.Net + Money(line.Net * r);
                 line.TaxPrice = Price(driving * (1m + r));
             }
+            return line;
+        }
+
+        // 以下四个用于运费发票：r 是税率，inside 为应税内含（税额 = 价税合计 × 税率）。没给的单价由金额除数量得出，数量为 0 时为 0。
+        // 与采购组件 BodyCheck 的结果一致（实测）。
+        public PriceLine FromSum(decimal qty, decimal sum, decimal r, bool inside)
+        {
+            PriceLine line = new PriceLine();
+            line.Sum = Money(sum);
+            line.Net = inside ? line.Sum - Money(line.Sum * r) : Money(line.Sum / (1m + r));
+            return Derive(line, qty);
+        }
+
+        public PriceLine FromNet(decimal qty, decimal net, decimal r, bool inside)
+        {
+            PriceLine line = new PriceLine();
+            line.Net = Money(net);
+            line.Sum = inside ? Money(line.Net / (1m - r)) : line.Net + Money(line.Net * r);
+            return Derive(line, qty);
+        }
+
+        public PriceLine FromTaxPrice(decimal qty, decimal price, decimal r, bool inside)
+        {
+            decimal driving = Driving(price);
+            PriceLine line = FromSum(qty, qty * driving, r, inside);
+            line.TaxPrice = driving;
+            return line;
+        }
+
+        public PriceLine FromNetPrice(decimal qty, decimal price, decimal r, bool inside)
+        {
+            decimal driving = Driving(price);
+            PriceLine line = FromNet(qty, qty * driving, r, inside);
+            line.Unit = driving;
+            return line;
+        }
+
+        PriceLine Derive(PriceLine line, decimal qty)
+        {
+            line.TaxPrice = qty == 0m ? 0m : Price(line.Sum / qty);
+            line.Unit = qty == 0m ? 0m : Price(line.Net / qty);
             return line;
         }
 

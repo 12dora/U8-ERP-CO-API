@@ -52,6 +52,8 @@ _READS = (
     ("/v1/co/vouchers/list", _auth(type="ar_receipt")),
     ("/v1/co/stock/current", _auth()),
     ("/v1/co/stock/position_moves", _auth()),
+    ("/v1/co/stock/serials", _auth()),
+    ("/v1/co/stock/serial_history", _auth(sn="SN0001")),
     ("/v1/co/workflow/state", _auth(**_QM)),
     ("/v1/co/workflow/history", _auth(**_QM)),
     ("/v1/co/workflow/tasks", _auth()),
@@ -264,10 +266,12 @@ _WRITES = (
 )
 
 # 不经 bridge.call 的读路由：健康检查、字段元数据（GET），兼容性自检状态（不登录，test_co_compat 单独测）。
-# 设置指纹（GET，走 bridge.settings_fingerprint）、单据画像（有专用桥调用和假桥）在 test_co_parity_profile 单独测。
+# 设置指纹（GET，走 bridge.settings_fingerprint）、单据画像（有专用桥调用和假桥）在 test_co_parity_profile 单独测；
+# 账套清单（GET，走 bridge.account_sets）在 test_co_contrast_archives 单独测。
 _GET_ACTIONS = {
     "co:health",
     "co:meta",
+    "co:meta/accounts",
     "co:compat/status",
     "co:meta/settings_fingerprint",
     "co:meta/parity_profile",

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from u8co_api.co_models_gen_row import RowValueError
+from u8co_api.co_models_gen_row import RowValueError, check_at
 from u8co_api.co_gen_purchase import PRICE_KEYS
 from u8co_api.co_gen_qm import QM_SOURCES
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
+from u8co_api.errors import FieldValueError
 
 SourceType = Literal[
     "sale_order",
@@ -56,6 +57,7 @@ SOURCES = {
     "purchase_order": ("purchase_requisition",),
     "arrival": ("purchase_order",),
     # 红字采购入库参照采购退货单（purchase_return）；蓝字采购入库参照到货单（arrival，lines 可省）。
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject", "purchase_return", "arrival"),
     # 红字销售发票参照退货单（sale_return）；红冲蓝字销售发票（sale_invoice）。
     "sale_invoice": ("dispatch", "sale_return", "sale_invoice"),
@@ -68,6 +70,7 @@ SOURCES = {
     # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
     "purchase_invoice": ("purchase_in", "purchase_order"),
     # 采购退货单参照原蓝字到货单（缺省）或采购订单。
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
     "purchase_return": ("arrival", "purchase_order"),
     # 到货拒收单只参照已审核的蓝字到货单（数量为正的拒收数量）。
     "arrival_reject": ("arrival",),
@@ -88,11 +91,12 @@ SOURCES = {
 SOURCES.update(QM_SOURCES)
 # 出入库单表体的项目：大类和编码须同时填写（成对、存在、未关闭与权限由桥 StockProject 核对）。
 STOCK_PROJECT_KEYS = frozenset({"citem_class", "citemcode"})
-_QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition", "positions"}) | STOCK_PROJECT_KEYS
+_QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition", "positions", "serials"}) | STOCK_PROJECT_KEYS
 # 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）与单价/税率覆盖。
 _ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | PRICE_KEYS
-# 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致。
-QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 1), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}
+# 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致；
+# 来料检验单只有合并检验可多行（一个合并来源一行，由桥查库核对）。
+QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 20), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}
 
 
 def source_of(kind: str, source: str | None) -> str:
@@ -110,15 +114,17 @@ def _only(row: dict, allowed: frozenset[str]) -> None:
             raise RowValueError(key, "不能设置字段 " + key)
 
 
-def check_qm_in(head: dict | None, lines: list[dict], source: str = "qm_incoming_check") -> None:
-    """采购入库参照来料检验单（1 行）或来料不良品处理单（1 到 200 行）：表头要有 cWhCode。"""
+def check_qm_in(head: dict | None, lines: list[dict], source: str = "qm_incoming_check", path: str = "lines") -> None:
+    """采购入库参照来料检验单或来料不良品处理单（行数上限见 QM_IN_LINES）：表头要有 cWhCode。
+
+    path 是这张来源的表体在请求里的字段路径。"""
     title, most = QM_IN_LINES[source]
     if not any(key.lower() == "cwhcode" for key in head or {}):
         raise ValueError(f"参照{title}时表头必须有 cWhCode")
     if not 1 <= len(lines) <= most:
-        raise ValueError(f"参照{title}只能有 1 行" if most == 1 else f"参照{title}的表体须为 1 到 {most} 行")
-    for row in lines:
-        _only(row, _QM_LINE)
+        raise FieldValueError(path, f"参照{title}的表体须为 1 到 {most} 行")
+    for at, row in enumerate(lines):
+        check_at(f"{path}.{at}", lambda one: _only(one, _QM_LINE), row)
 
 
 def lines_optional(kind: str, source: str) -> bool:
@@ -164,7 +170,7 @@ def check_arrival_in(head: dict | None, lines: list[dict]) -> None:
 
 
 def check_order_in(head: dict | None, lines: list[dict]) -> None:
-    """采购入库参照采购订单：行上给的仓库须与表头相同；表头仓库必填由桥核对。"""
+    """采购入库参照采购订单、采购退货单：行上给的仓库须与表头相同；表头仓库必填由桥核对。"""
     warehouse = OneWarehouse(head)
     for row in lines:
         warehouse.take(row)

@@ -28,8 +28,10 @@ _MAX_SOURCES = 200
 MULTI_SOURCES = {
     "sale_invoice": ("dispatch", "sale_return"),
     "purchase_invoice": ("purchase_in", "purchase_order"),
-    "purchase_in": ("purchase_order", "arrival", "qm_incoming_check"),
+    "purchase_in": ("purchase_order", "arrival", "qm_incoming_check", "purchase_return", "qm_incoming_reject"),
     "arrival": ("purchase_order",),
+    "purchase_return": ("arrival", "purchase_order"),
+    "arrival_reject": ("arrival",),
     "material_out": ("production_order",),
     "product_in": ("qm_product_check", "qm_product_reject", "production_order"),
     "purchase_order": ("purchase_requisition",),

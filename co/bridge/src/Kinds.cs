@@ -181,7 +181,8 @@ namespace U8Co
             // 采购结算单（PuSettleRead）：读取，参照采购发票自动结算（PuSettleGen），删除（PuSettleDel）；手工结算（PuSettleMan）。
             return new VoucherKind[]
             {
-                order, arrival, PurchaseInvoice(), PurchaseReturn(), ArrivalReject(), PurchaseRequisition(), PuSettleRead.Kind()
+                order, arrival, PurchaseInvoice(), PurchaseReturn(), ArrivalReject(), PurchaseRequisition(), PuSettleRead.Kind(),
+                PuPriceReq.Kind()
             };
         }
 
@@ -227,7 +228,7 @@ namespace U8Co
             return kind;
         }
 
-        // 读取走 SQL；参照采购入库生成、删除、复核走 PU 模板 vt 4，sBillType 按 cPBVBillType 用 purbill / ppurbill（PuInv）。
+        // 读取走 SQL；参照采购入库生成、新增、删除、复核走 PU 模板 vt 4，sBillType 按 cPBVBillType 取（PuBillType.Key）。
         static VoucherKind PurchaseInvoice()
         {
             VoucherKind kind = Blank("purchase_invoice", "采购发票", "pu", "PU");
@@ -267,6 +268,9 @@ namespace U8Co
                 StockMiscKind("stock_check", "盘点单", "18"),
                 // 领料申请单（MaterialApp*.cs）：同走 USERPCO.VoucherCO，单据类型短码 64（卡片 0413）。
                 MaterialApp.Kind(),
+                // 不合格品记录单、不合格品处理单（StockScrap.cs）。
+                StockScrap.AllKinds()[0],
+                StockScrap.AllKinds()[1],
                 // 货位调整单（PositionAdjust*.cs、StockDomAdjust.cs）。
                 PositionAdjustKind()
             };
@@ -345,7 +349,7 @@ namespace U8Co
             return kind;
         }
 
-        // 物料清单（只收标准 BOM，BomType=1）：读取、列表走 SQL，登录用 SA；新增、修改、删除、审核走 U8API（BomRoutes），
+        // 物料清单（标准 BOM 和替代 BOM，BomType 1 / 2）：读取、列表走 SQL，登录用 SA；新增、修改、删除、审核走 U8 组件（BomRoutes），
         // 登录用 BO。表头没有单号列，响应的 code 是母件存货编码（bom_parent → bas_part），另给 version。
         static VoucherKind Bom()
         {
@@ -485,7 +489,8 @@ namespace U8Co
             else if (kind.Name == "product_in")
             {
                 kind.Deletable = true;
-                kind.Updatable = true;
+                // 新增是无来源的（SrcLess，csource=库存）。
+                kind.Updatable = kind.Creatable = true;
                 // 另可参照生产订单（MfgGenMo，id 是 MoId，source_line_id 是 MoDId）。
                 Source(kind, "qm_product_check", "qm_product_reject", "production_order");
             }
@@ -566,7 +571,7 @@ namespace U8Co
             return kind;
         }
 
-        static VoucherKind Blank(string name, string title, string family, string subId)
+        internal static VoucherKind Blank(string name, string title, string family, string subId)
         {
             VoucherKind kind = new VoucherKind();
             kind.Name = name;
@@ -585,7 +590,7 @@ namespace U8Co
             return kind;
         }
 
-        static void Fill(VoucherKind kind, string head, string id, string code, string body, string fk)
+        internal static void Fill(VoucherKind kind, string head, string id, string code, string body, string fk)
         {
             kind.HeadTable = head;
             kind.IdColumn = id;
@@ -594,7 +599,7 @@ namespace U8Co
             kind.BodyFk = fk;
         }
 
-        static void Mark(VoucherKind kind, string verifier, string verifiedAt)
+        internal static void Mark(VoucherKind kind, string verifier, string verifiedAt)
         {
             kind.VerifierColumn = verifier;
             kind.VerifyDateColumn = verifiedAt;

@@ -26,8 +26,8 @@ namespace U8Co
                 ctx.PuInitType = PuFields.Get(headFields, "cptcode").Trim();
                 PuSession.Open(ctx, 1, false, out info, out co);
                 BlankDoms(ctx, co, doms, headFields, body);
-                int id = CreateTran(ctx, kind, co, doms);
-                return AfterSaved(ctx, kind, id, doms[0]);
+                SavedAsk saved = CreateTran(ctx, kind, co, doms);
+                return AfterSaved(ctx, kind, saved.Id, saved.SavedCode, null, 0);
             }
             finally
             {
@@ -139,7 +139,7 @@ namespace U8Co
                 doms[1] = Rows.NewDom();
                 PurchaseCo.ReadPu(co, doms, id, ctx.Item);
                 CoRows.RequireHead(doms[0], kind.IdColumn, id);
-                DeleteTran(ctx, co, doms);
+                DeleteTran(ctx, co, doms, kind.Name == "arrival" ? PuArr.DeletedCheck(ctx, kind, id) : null);
                 return Gone(ctx, kind, id);
             }
             finally

@@ -7,8 +7,9 @@ namespace U8Co
 {
     // 替代料数组的登录前校验（物料清单行的 substitutes、生产订单子件的 substitutes 共用）。字段名不分大小写。
     // 每项：inv_code 必填；sequence（优先级 1 到 10000，缺省 1）、factor（替代系数，大于 0、最多 6 位小数，缺省 1）、
-    // replace_flag（布尔，缺省 false）、eff_begin / eff_end（yyyy-MM-dd）可省。同一组里存货不能重复（U8 1011809）。
-    // 最多 50 项；空数组表示清空。withDefines：每项另收 defines（define22–define37，类型按 SubstituteRows.Defines）。
+    // replace_flag（布尔，缺省 false）、eff_begin / eff_end（yyyy-MM-dd）、自由项 free1–free10 可省。同一组里物料不能重复
+    // （U8 1011809），存货相同而自由项不同的算两种物料。最多 50 项；空数组表示清空。
+    // withDefines（生产订单）：每项另收 defines（define22–define37，类型按 SubstituteRows.Defines）。
     internal static class SubstituteReq
     {
         public const int ItemsMax = 50;
@@ -41,7 +42,7 @@ namespace U8Co
                         throw new BridgeException(400, "bad_request", key + " 的每一项必须是对象");
                     }
                     BomSub sub = Sub(item, withDefines);
-                    if (!seen.Add(sub.InvCode))
+                    if (!seen.Add(BomFree.Key(sub.InvCode, sub.Free)))
                     {
                         throw BridgeException.BadField("inv_code", "替代料存货重复：" + sub.InvCode);
                     }
@@ -58,6 +59,7 @@ namespace U8Co
         static BomSub Sub(Dictionary<string, object> item, bool withDefines)
         {
             List<string> keys = new List<string>(SubKeys);
+            keys.AddRange(BomFree.Names());
             if (withDefines)
             {
                 keys.Add(DefinesKey);
@@ -65,6 +67,7 @@ namespace U8Co
             BomReq.Only(item, keys.ToArray());
             BomSub sub = new BomSub();
             sub.InvCode = BomReq.Str(item, "inv_code", 60, true);
+            sub.Free = BomFree.Parse(item);
             object seq = MfgReq.Raw(item, "sequence");
             if (seq != null)
             {
@@ -194,8 +197,8 @@ namespace U8Co
         }
     }
 
-    // 替代料存货的库内规则（物料清单、生产订单共用，400）：存在、允许做 BOM 子件、未停用、有不带自由项的物料（BomSql.PartOf，
-    // 同子件规则）；不能是所在子件本身（U8 1011014）、不能是母件本身（U8 1020017）。at 是消息前缀（「第 n 行」「子件 X（行号 n）」）。
+    // 替代料存货的库内规则（物料清单、生产订单共用，400）：存在、允许做 BOM 子件、未停用、有所给自由项的物料（BomSql.PartOf，
+    // 同子件规则；没给自由项即不带自由项的物料）；不能是所在子件本身（U8 1011014）、不能是母件本身（U8 1020017）。at 是消息前缀（「第 n 行」「子件 X（行号 n）」）。
     // parts 是存货 → PartId 的缓存（同一存货只查一次）。返回与 subs 一一对应的 PartId。
     internal static class SubstituteCheck
     {
@@ -205,7 +208,7 @@ namespace U8Co
             List<int> ids = new List<int>();
             for (int k = 0; k < subs.Count; k++)
             {
-                string inv = subs[k].InvCode;
+                string inv = BomFree.Key(subs[k].InvCode, subs[k].Free);
                 if (string.Equals(inv, selfAndParent[0], StringComparison.OrdinalIgnoreCase))
                 {
                     throw BomSql.Bad(at + "：替代料不能是子件本身");
@@ -216,7 +219,7 @@ namespace U8Co
                 }
                 if (!parts.ContainsKey(inv))
                 {
-                    parts[inv] = PartOf(conn, inv, today, at);
+                    parts[inv] = PartOf(conn, subs[k], today, at);
                 }
                 ids.Add(parts[inv]);
             }
@@ -224,11 +227,11 @@ namespace U8Co
         }
 
         // 子件规则的 400 前面标上「<at>替代料」。
-        static int PartOf(object conn, string inv, string today, string at)
+        static int PartOf(object conn, BomSub sub, string today, string at)
         {
             try
             {
-                return BomSql.PartOf(conn, inv, false, today);
+                return BomSql.PartOf(conn, sub.InvCode, sub.Free, today);
             }
             catch (BridgeException ex)
             {

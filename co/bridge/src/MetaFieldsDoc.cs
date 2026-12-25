@@ -74,7 +74,7 @@ namespace U8Co
             Dictionary<string, object> spec;
             if (ask.Op == "generate")
             {
-                spec = StockPosReq.Meta(ask.Kind.Name, MetaGenerate.Of(ask.Kind.Name, ask.Source.Name), false);
+                spec = MetaWritable.Generate(ask.Kind, ask.Source.Name);
             }
             else
             {
@@ -255,9 +255,9 @@ namespace U8Co
             {
                 return alias;
             }
-            if (body && kind == "production_order" && name.StartsWith("free", StringComparison.Ordinal))
+            if (name.StartsWith("free", StringComparison.Ordinal))
             {
-                return "DInvFree_" + name.Substring(4);
+                return (body ? "DInvFree_" : "InvFree_") + name.Substring(4);
             }
             string flat = Flat(name);
             return body ? "D" + flat : flat;

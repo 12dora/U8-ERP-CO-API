@@ -1,9 +1,10 @@
 """兼容性自检回复按调用方的账套授权收窄：桥是服务器范围的，账套库的信息只给有权使用该账套的调用方。
 
-服务器范围的各段（sections、summary、checked_at、baseline）任何有读权限的调用方都能看；
+服务器范围的各段（sections、checked_at、baseline、recorded）任何有读权限的调用方都能看；
 账套库（databases）、账套库范围的差异（scope 为 db:<库名>）和 inventory 里的账套库清单，只保留 acc 在调用方授权账套里的库。
 UFSystem（服务器范围的系统库，键按不分大小写认）只给至少被授权一个账套的调用方，桥附在它上面的 acc、year（最近一次探测它的登录）一律清成 null；
 其余每个库都必须有明确的 acc 且在授权账套里，缺 acc 的一律不给。
+summary 只按调用方看得到的内容计算：桥的 drift 全部来自看不到的账套库时，按其余结果给出。
 """
 
 from __future__ import annotations
@@ -61,8 +62,30 @@ def _scope_visible(scope: object, keys: frozenset[str], accounts: frozenset[str]
     return bool(accounts) if _is_system(name) else name in keys
 
 
+def _rows(reply: dict[str, Any], key: str) -> list[dict]:
+    value = reply.get(key)
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _differs(row: dict) -> bool:
+    return row.get("status") == "drift"
+
+
+def _summary_of(reply: dict[str, Any], seen: dict[str, Any]) -> Any:
+    """桥的 summary 是 drift 而差异只在看不到的账套库时，按桥的次序取下一个：unknown、no_baseline、ok。"""
+    summary = reply.get("summary")
+    hidden = sum(map(_differs, _rows(reply, "databases"))) > sum(map(_differs, _rows(seen, "databases")))
+    shown = seen.get("changes") or any(map(_differs, _rows(seen, "sections") + _rows(seen, "databases")))
+    if summary != "drift" or not hidden or shown:
+        return summary
+    # 账套库探测失败不算 unknown；范围上的原因另含自检文件读写不了（基线不能比较时不会有账套库差异）。
+    if any(item.get("status") == "unknown" or item.get("error") for item in _rows(reply, "sections")):
+        return "unknown"
+    return "no_baseline" if reply.get("baseline") is None else "ok"
+
+
 def narrow(reply: dict[str, Any], accounts: frozenset[str]) -> dict[str, Any]:
-    """只保留 accounts 里账套的库信息。summary、changes_truncated 保持桥的值（桥最多给 200 条差异，被截断就仍是 true）。"""
+    """只保留 accounts 里账套的库信息，summary 按留下的内容给。changes_truncated 保持桥的值（桥最多给 200 条差异）。"""
     keys = _visible_keys(reply.get("databases"), accounts)
     out = dict(reply)
     if "databases" in reply:
@@ -76,4 +99,6 @@ def narrow(reply: dict[str, Any], accounts: frozenset[str]) -> dict[str, Any]:
     inventory = reply.get("inventory")
     if isinstance(inventory, dict):
         out["inventory"] = {scope: item for scope, item in inventory.items() if _scope_visible(scope, keys, accounts)}
+    if "summary" in reply:
+        out["summary"] = _summary_of(reply, out)
     return out

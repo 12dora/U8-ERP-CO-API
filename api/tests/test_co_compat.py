@@ -217,7 +217,7 @@ def test_status_shows_only_the_databases_of_granted_accounts() -> None:
     assert [item["key"] for item in body["databases"]] == ["UFDATA_803_2024", "UFSystem"]
     assert [item["key"] for item in body["changes"]] == ["示例补丁", "T_B", "T_S"]
     assert set(body["inventory"]) == {"signatures", "db:UFDATA_803_2024", "db:UFSystem"}
-    # 服务器范围的各段和摘要不受影响
+    # 服务器范围的各段不受影响；看得到的库或服务器范围有差异时仍是 drift
     assert body["summary"] == "drift" and body["sections"] == _REPLY["sections"]
 
 
@@ -294,6 +294,54 @@ def test_null_inventory_scopes_for_a_visible_database_and_a_failed_section_pass(
     body = reply.json()
     assert body["inventory"] == {"signatures": None, "db:UFDATA_803_2024": None, "patches": {}}
     assert body["inventory_truncated"] is True
+
+
+def _hidden_drift(**over: object) -> WideBridge:
+    """差异只在 801 账套库，其余都没有差异。"""
+    bridge = WideBridge()
+    bridge.reply.update(
+        baseline={"accepted_at": "2026-01-01T00:00:00Z", "note": ""},
+        sections=[{"name": "signatures", "status": "ok", "items": 3, "changes": 0, "error": None}],
+        databases=[_db("801", "UFDATA_801_2024"), dict(_db("803", "UFDATA_803_2024"), status="ok", changes=0)],
+        changes=[{"scope": "db:UFDATA_801_2024", "key": "T_A", "change": "added", "before": None, "after": 1}],
+    )
+    bridge.reply.update(over)
+    return bridge
+
+
+def _summary(bridge: FakeBridge, *accounts: str) -> str:
+    return _scoped(bridge, list(accounts), ("801", "803")).post(_STATUS, json={}).json()["summary"]
+
+
+def test_status_summary_does_not_show_a_change_in_an_account_set_the_caller_cannot_see() -> None:
+    assert _summary(_hidden_drift(), "803") == "ok"
+    assert _summary(_hidden_drift()) == "ok"
+    assert _summary(_hidden_drift(), "801") == "drift"
+    assert _summary(_hidden_drift(baseline=None), "803") == "no_baseline"
+    failed = _hidden_drift()
+    failed.reply["sections"][0].update(status="unknown", error="探测出错")
+    assert _summary(failed, "803") == "unknown"
+    unreadable = _hidden_drift()
+    unreadable.reply["sections"][0]["error"] = "compat 下的文件读写不了"
+    assert _summary(unreadable, "803") == "unknown"
+    probe = _hidden_drift()
+    probe.reply["databases"][1].update(status="unknown", error="探测出错")
+    assert _summary(probe, "803") == "ok"
+
+
+def test_status_summary_stays_drift_for_a_server_side_difference() -> None:
+    bridge = _hidden_drift()
+    bridge.reply["sections"][0].update(status="drift", changes=1)
+    assert _summary(bridge, "803") == "drift"
+    pending = _hidden_drift()
+    pending.reply["summary"] = "pending"
+    assert _summary(pending, "803") == "pending"
+
+
+def test_status_passes_the_recorded_count() -> None:
+    assert _summary(_hidden_drift(recorded=7), "803") == "ok"
+    body = _scoped(_hidden_drift(recorded=7), ["803"]).post(_STATUS, json={}).json()
+    assert body["recorded"] == 7
 
 
 def test_status_keeps_the_bridges_truncation_flag() -> None:

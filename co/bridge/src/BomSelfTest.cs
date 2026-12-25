@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 
 namespace U8Co
 {
@@ -19,6 +20,10 @@ namespace U8Co
             CheckNested();
             CheckSubsKeep();
             CheckSubsRefused();
+            CheckAlternate();
+            CheckAlternateEdit();
+            CheckAlternateRefused();
+            CheckFree();
         }
 
         static void CheckCreate()
@@ -62,6 +67,7 @@ namespace U8Co
             Dictionary<string, object> head = Head();
             head["parent_scrap"] = "2.000";
             Expect("bom same all", BomEdit.Same(head, after, ask));
+            CheckStamp();
             Expect("bom same line scrap", !BomEdit.Same(head, Current(), ask));
             Expect("bom same parent scrap", !BomEdit.Same(Head(), after, ask));
             after[0]["optional_flag"] = "0";
@@ -72,6 +78,48 @@ namespace U8Co
             after[0]["mutex_rule"] = "1";
             after[1]["cost_wip_rel"] = "1";
             Expect("bom same flags", !BomEdit.Same(head, after, ask));
+        }
+
+        // U8 事务内装载的数据集与修改前记下的行版本比对：别处加了行或改过任何一行就不保存。
+        static void CheckStamp()
+        {
+            DataSet ds = new DataSet();
+            string[][] tables = new string[][]
+            {
+                new string[] { "StandardBom", "BomId" }, new string[] { "BomParent", "BomId" }, new string[] { "BomComponents", "OpComponentId" },
+                new string[] { "ComponentOption", "OptionsId" }, new string[] { "ComponentLocs", "LocationId" },
+                new string[] { "ComponentSubstitutes", "ComponentSubId" }
+            };
+            foreach (string[] t in tables)
+            {
+                DataTable table = ds.Tables.Add(t[0]);
+                table.Columns.Add(t[1], typeof(int));
+                table.Columns.Add("Ufts", typeof(byte[]));
+                table.Rows.Add(7, new byte[] { 0, 0, 0, 0, 0, 0, 1, 2 });
+            }
+            List<string> before = BomStamp.Of(ds);
+            Expect("bom stamp text", before.Count == 6 && before.Contains("BomComponents|7|258"));
+            BomStamp.Require(ds, before);
+            DataTable subs = ds.Tables["ComponentSubstitutes"];
+            subs.Rows.Add(8, new byte[] { 0, 0, 0, 0, 0, 0, 1, 3 });
+            Expect("bom stamp added", Stale(ds, before));
+            subs.Rows.RemoveAt(1);
+            Expect("bom stamp same", !Stale(ds, before));
+            ds.Tables["BomComponents"].Rows[0]["Ufts"] = new byte[] { 0, 0, 0, 0, 0, 0, 1, 4 };
+            Expect("bom stamp changed", Stale(ds, before));
+        }
+
+        static bool Stale(DataSet ds, List<string> before)
+        {
+            try
+            {
+                BomStamp.Require(ds, before);
+                return false;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Message == BomStamp.Stale;
+            }
         }
 
         static void CheckCreateReadback()
@@ -272,6 +320,89 @@ namespace U8Co
                     "substitutes", new object[] { Map("inv_code", "S1", "eff_begin", "2027-01-01", "eff_end", "2026-12-31") })));
                 ask.EffDate = "2026-09-28";
                 BomMerge.Build(ask);
+            });
+        }
+
+        // 替代 BOM：没有版本号和生效日期，新行的生效日期交给 U8（回读不比）；修改保留标识，可改标识说明。
+        static void CheckAlternate()
+        {
+            BomAsk ask = BomReq.ParseCreate(Map("inv_code", "P1", "bom_type", 2, "ident_code", "ALT1", "ident_desc", "a"),
+                Lines(Map("inv_code", "C1", "base_qty_n", 1, "substitutes", new object[] { Map("inv_code", "S1") })));
+            List<BomRow> rows = BomMerge.Build(ask);
+            Expect("bom alt create", ask.Type == 2 && ask.Ident == "ALT1" && ask.Name == "ALT1"
+                && rows[0].EffBeg.Length == 0 && rows[0].Subs[0].EffBeg.Length == 0);
+            List<Dictionary<string, object>> back = new List<Dictionary<string, object>>();
+            back.Add(Map("sort_seq", "10", "inv_code", "C1", "base_qty_n", "1", "base_qty_d", "1", "eff_beg", "2000-01-01",
+                "substitutes", new List<object> { SubLine("S1", 1, 1m, false, "2000-01-01", BomRow.EndDate) }));
+            Expect("bom alt readback", BomRead.RowOf(back[0]).SameAs(rows[0]));
+        }
+
+        static void CheckAlternateEdit()
+        {
+            BomAsk edit = BomReq.ParseUpdate(Map("ident_desc", "b"), null);
+            BomMerge.Merge(edit, AltHead("a"), Current());
+            Expect("bom alt merge", edit.Type == 2 && edit.BomId == 7 && edit.Ident == "ALT1" && edit.IdentDesc == "b"
+                && edit.EffDate.Length == 0 && edit.Rows[0].EffBeg == "2026-01-01");
+            Expect("bom alt same", BomEdit.Same(AltHead("b"), Current(), edit) && !BomEdit.Same(AltHead("a"), Current(), edit));
+            BomKey key = BomState.KeyOf(AltHead("a"));
+            Expect("bom alt key", key.Type == 2 && key.Code == "ALT1" && key.PartId == 1000000021);
+            Dictionary<string, object> std = Head();
+            std["bom_type"] = "1";
+            Expect("bom std key", BomState.KeyOf(std).Type == 1 && BomState.KeyOf(std).Code == "40");
+        }
+
+        static Dictionary<string, object> AltHead(string desc)
+        {
+            return Map("bom_id", "7", "bom_type", "2", "inv_code", "P1", "part_id", "1000000021", "ident_code", "ALT1",
+                "ident_desc", desc, "parent_scrap", "0.000");
+        }
+
+        static void CheckAlternateRefused()
+        {
+            object[] one = Lines(Map("inv_code", "C1", "base_qty_n", 1));
+            Refused("bom alt no ident", delegate { BomReq.ParseCreate(Map("inv_code", "P1", "bom_type", 2), one); });
+            Refused("bom alt version", delegate
+            {
+                BomReq.ParseCreate(Map("inv_code", "P1", "bom_type", 2, "ident_code", "ALT1", "eff_date", "2026-01-01"), one);
+            });
+            Refused("bom std ident", delegate { BomReq.ParseCreate(Map("inv_code", "P1", "ident_code", "ALT1"), one); });
+            Refused("bom type range", delegate { BomReq.ParseCreate(Map("inv_code", "P1", "bom_type", 3), one); });
+            Refused("bom alt edit version", delegate
+            {
+                BomMerge.Merge(BomReq.ParseUpdate(Map("version_desc", "x"), null), AltHead("a"), Current());
+            });
+            Refused("bom std edit ident", delegate
+            {
+                BomMerge.Merge(BomReq.ParseUpdate(Map("ident_desc", "x"), null), Head(), Current());
+            });
+        }
+
+        // 自由项：现有行和替代料的自由项原样重送、参与核对；同一存货不同自由项是两种物料；修改行不能改自由项。
+        static void CheckFree()
+        {
+            List<Dictionary<string, object>> current = Current();
+            current[0]["free1"] = "文本A";
+            Dictionary<string, object> sub = SubLine("S1", 1, 1m, false, "2026-01-01", BomRow.EndDate);
+            sub["free2"] = "文本B";
+            current[0]["substitutes"] = new List<object> { sub };
+            BomAsk keep = BomReq.ParseUpdate(null, Lines(Map("op", "update", "sort_seq", 10, "base_qty_n", 1)));
+            BomMerge.Merge(keep, Head(), current);
+            Expect("bom free kept", keep.Rows[0].Free[0] == "文本A" && keep.Rows[0].Subs[0].Free[1] == "文本B"
+                && BomEdit.Same(Head(), current, keep));
+            sub["free2"] = "文本A";
+            Expect("bom sub free lost", !BomEdit.Same(Head(), current, keep));
+            sub["free2"] = "文本B";
+            current[0].Remove("free1");
+            Expect("bom free lost", !BomEdit.Same(Head(), current, keep));
+            BomAsk add = BomReq.ParseCreate(Map("inv_code", "P1", "free1", "文本A"), Lines(Map("inv_code", "C1", "base_qty_n", 1,
+                "free10", "文本B", "substitutes", new object[] { Map("inv_code", "S1"), Map("inv_code", "S1", "free1", "文本A") })));
+            BomRow row = BomMerge.Build(add)[0];
+            Expect("bom free add", add.Free[0] == "文本A" && row.Free[9] == "文本B" && row.Subs[1].Free[0] == "文本A");
+            Expect("bom free key", BomFree.Key("P1", BomFree.None()) == "P1" && BomFree.Same("p1", row.Free, "P1", row.Free)
+                && !BomFree.Same("P1", row.Free, "P1", BomFree.None()));
+            Refused("bom edit free", delegate
+            {
+                BomReq.ParseUpdate(null, Lines(Map("op", "update", "sort_seq", 10, "free1", "文本A")));
             });
         }
 

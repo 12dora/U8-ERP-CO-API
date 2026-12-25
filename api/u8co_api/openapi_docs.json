@@ -9,7 +9,7 @@
    "name": "单据通用"
   },
   {
-   "description": "档案通用操作、客户与供应商、存货与计量单位、部门、人员与操作员、仓库、货位与收发类别、财务档案、其他档案、固定资产与设备。",
+   "description": "档案通用操作、客户与供应商、存货与计量单位、部门、人员与操作员、仓库、货位与收发类别、财务档案、其他档案、对照表、发运方式与付款条件、固定资产与设备。",
    "name": "基础档案"
   },
   {
@@ -17,11 +17,11 @@
    "name": "销售"
   },
   {
-   "description": "请购单、采购订单、到货单、到货拒收单、采购退货单、采购发票、采购结算。",
+   "description": "请购单、供应商存货调价单、采购订单、到货单、到货拒收单、采购退货单、采购发票、采购结算。",
    "name": "采购"
   },
   {
-   "description": "采购入库单、销售出库单、材料出库单、领料申请单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、货位调整、库存期初、出入库调整单、现存量、货位流水。",
+   "description": "采购入库单、销售出库单、材料出库单、领料申请单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、不合格品记录单与处理单、货位调整、库存期初、出入库调整单、现存量、货位流水、序列号查询。",
    "name": "库存"
   },
   {
@@ -917,6 +917,26 @@
      ]
     },
     {
+     "anchor": "op-archives-create-vendor_inventory",
+     "example": {
+      "acc": "801",
+      "archive": "vendor_inventory",
+      "code": "S900001:I0001:1",
+      "fields": {
+       "cveninvcode": "VI-001",
+       "cveninvname": "示例供应商存货名称",
+       "fmaxsuppnum": 100
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "新增供应商存货对照。",
+     "values": [
+      "vendor_inventory"
+     ]
+    },
+    {
      "anchor": "op-archives-create-department",
      "example": {
       "acc": "801",
@@ -1183,6 +1203,24 @@
      ]
     },
     {
+     "anchor": "op-archives-create-project_category",
+     "example": {
+      "acc": "801",
+      "archive": "project_category",
+      "code": "98:0101",
+      "fields": {
+       "name": "示例下级"
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/other.html",
+     "purpose": "新增一个末级分类；上级分类改为非末级。",
+     "values": [
+      "project_category"
+     ]
+    },
+    {
      "anchor": "op-archives-create-reason",
      "example": {
       "acc": "801",
@@ -1241,6 +1279,35 @@
      "values": [
       "purchase_type",
       "sale_type"
+     ]
+    },
+    {
+     "anchor": "op-archives-create-shipping_choice",
+     "anchors": [
+      "op-archives-create-shipping_choice",
+      "op-archives-create-pay_condition",
+      "op-archives-create-voucher_rd_style",
+      "op-archives-create-inventory_position"
+     ],
+     "example": {
+      "acc": "801",
+      "archive": "pay_condition",
+      "code": "001",
+      "fields": {
+       "creditdays": 30,
+       "discountdays1": 10,
+       "discountrate1": 2
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/contrast.html",
+     "purpose": "新增发运方式、付款条件或对照记录。",
+     "values": [
+      "shipping_choice",
+      "pay_condition",
+      "voucher_rd_style",
+      "inventory_position"
      ]
     },
     {
@@ -1678,6 +1745,21 @@
      ]
     },
     {
+     "anchor": "op-archives-delete-vendor_inventory",
+     "example": {
+      "acc": "801",
+      "archive": "vendor_inventory",
+      "code": "S900001:I0001:1",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "删除供应商存货对照。",
+     "values": [
+      "vendor_inventory"
+     ]
+    },
+    {
      "anchor": "op-archives-delete-department",
      "example": {
       "acc": "801",
@@ -1888,6 +1970,21 @@
      ]
     },
     {
+     "anchor": "op-archives-delete-project_category",
+     "example": {
+      "acc": "801",
+      "archive": "project_category",
+      "code": "98:0101",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/other.html",
+     "purpose": "删除分类。",
+     "values": [
+      "project_category"
+     ]
+    },
+    {
      "anchor": "op-archives-delete-reason",
      "example": {
       "acc": "801",
@@ -1935,6 +2032,30 @@
      "values": [
       "purchase_type",
       "sale_type"
+     ]
+    },
+    {
+     "anchor": "op-archives-delete-shipping_choice",
+     "anchors": [
+      "op-archives-delete-shipping_choice",
+      "op-archives-delete-pay_condition",
+      "op-archives-delete-voucher_rd_style",
+      "op-archives-delete-inventory_position"
+     ],
+     "example": {
+      "acc": "801",
+      "archive": "inventory_position",
+      "code": "INV001:P01",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/contrast.html",
+     "purpose": "删除发运方式、付款条件或对照记录。",
+     "values": [
+      "shipping_choice",
+      "pay_condition",
+      "voucher_rd_style",
+      "inventory_position"
      ]
     },
     {
@@ -2019,7 +2140,8 @@
       "op-archives-get-inventory_class",
       "op-archives-get-unit",
       "op-archives-get-unit_group",
-      "op-archives-get-customer_inventory"
+      "op-archives-get-customer_inventory",
+      "op-archives-get-vendor_inventory"
      ],
      "example": {
       "acc": "801",
@@ -2029,13 +2151,14 @@
       "password": "…"
      },
      "page": "ref/archives/inventory.html",
-     "purpose": "按编码读取一条存货、存货分类、计量单位、计量单位组或客户存货对照档案。",
+     "purpose": "按编码读取一条存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案。",
      "values": [
       "inventory",
       "inventory_class",
       "unit",
       "unit_group",
-      "customer_inventory"
+      "customer_inventory",
+      "vendor_inventory"
      ]
     },
     {
@@ -2173,6 +2296,47 @@
      ]
     },
     {
+     "anchor": "op-archives-get-project_category",
+     "example": {
+      "acc": "801",
+      "archive": "project_category",
+      "code": "98:01",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/other.html",
+     "purpose": "读取一个项目分类。",
+     "values": [
+      "project_category"
+     ]
+    },
+    {
+     "anchor": "op-archives-get-shipping_choice",
+     "anchors": [
+      "op-archives-get-shipping_choice",
+      "op-archives-get-pay_condition",
+      "op-archives-get-voucher_rd_style",
+      "op-archives-get-warehouse_inventory",
+      "op-archives-get-inventory_position"
+     ],
+     "example": {
+      "acc": "801",
+      "archive": "warehouse_inventory",
+      "code": "W01:INV001",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/contrast.html",
+     "purpose": "按编码读取一条发运方式、付款条件或对照记录。",
+     "values": [
+      "shipping_choice",
+      "pay_condition",
+      "voucher_rd_style",
+      "warehouse_inventory",
+      "inventory_position"
+     ]
+    },
+    {
      "anchor": "op-archives-get-fa_card",
      "anchors": [
       "op-archives-get-fa_card",
@@ -2265,7 +2429,8 @@
       "op-archives-get_many-inventory_class",
       "op-archives-get_many-unit",
       "op-archives-get_many-unit_group",
-      "op-archives-get_many-customer_inventory"
+      "op-archives-get_many-customer_inventory",
+      "op-archives-get_many-vendor_inventory"
      ],
      "example": {
       "acc": "801",
@@ -2278,13 +2443,14 @@
       "password": "…"
      },
      "page": "ref/archives/inventory.html",
-     "purpose": "批量读取同一类存货、存货分类、计量单位、计量单位组或客户存货对照档案的 1 到 20 条。",
+     "purpose": "批量读取同一类存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案的 1 到 20 条。",
      "values": [
       "inventory",
       "inventory_class",
       "unit",
       "unit_group",
-      "customer_inventory"
+      "customer_inventory",
+      "vendor_inventory"
      ]
     },
     {
@@ -2514,7 +2680,8 @@
       "op-archives-list-inventory_class",
       "op-archives-list-unit",
       "op-archives-list-unit_group",
-      "op-archives-list-customer_inventory"
+      "op-archives-list-customer_inventory",
+      "op-archives-list-vendor_inventory"
      ],
      "example": {
       "acc": "801",
@@ -2524,13 +2691,14 @@
       "password": "…"
      },
      "page": "ref/archives/inventory.html",
-     "purpose": "按编码排序分页列出存货、存货分类、计量单位、计量单位组或客户存货对照档案，可按前缀、名称、增量过滤。",
+     "purpose": "按编码排序分页列出存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案，可按前缀、名称、增量过滤。",
      "values": [
       "inventory",
       "inventory_class",
       "unit",
       "unit_group",
-      "customer_inventory"
+      "customer_inventory",
+      "vendor_inventory"
      ]
     },
     {
@@ -2669,6 +2837,47 @@
       "user_define",
       "purchase_type",
       "sale_type"
+     ]
+    },
+    {
+     "anchor": "op-archives-list-project_category",
+     "example": {
+      "acc": "801",
+      "archive": "project_category",
+      "operator": "op001",
+      "password": "…",
+      "project_class": "98"
+     },
+     "page": "ref/archives/other.html",
+     "purpose": "分页列出项目分类。",
+     "values": [
+      "project_category"
+     ]
+    },
+    {
+     "anchor": "op-archives-list-shipping_choice",
+     "anchors": [
+      "op-archives-list-shipping_choice",
+      "op-archives-list-pay_condition",
+      "op-archives-list-voucher_rd_style",
+      "op-archives-list-warehouse_inventory",
+      "op-archives-list-inventory_position"
+     ],
+     "example": {
+      "acc": "801",
+      "archive": "warehouse_inventory",
+      "code_prefix": "W01:",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/contrast.html",
+     "purpose": "按编码排序分页列出发运方式、付款条件或对照记录。",
+     "values": [
+      "shipping_choice",
+      "pay_condition",
+      "voucher_rd_style",
+      "warehouse_inventory",
+      "inventory_position"
      ]
     },
     {
@@ -2992,6 +3201,44 @@
      ]
     },
     {
+     "anchor": "op-archives-update-vendor_inventory",
+     "example": {
+      "acc": "801",
+      "archive": "vendor_inventory",
+      "code": "S900001:I0001:1",
+      "fields": {
+       "cdtaql": "",
+       "cveninvname": "示例供应商存货名称乙",
+       "fquota": 40
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "修改供应商存货对照，只改 fields 里列出的标签。",
+     "values": [
+      "vendor_inventory"
+     ]
+    },
+    {
+     "anchor": "op-archives-update-batch_property",
+     "example": {
+      "acc": "801",
+      "archive": "batch_property",
+      "code": "I0001:DEMO-001",
+      "fields": {
+       "cBatchProperty6": "文本B"
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "修改批次属性（经 U8 的档案组件，与 U8「批次档案」界面相同；修改记录按账套的日志设置写）。",
+     "values": [
+      "batch_property"
+     ]
+    },
+    {
      "anchor": "op-archives-update-department",
      "example": {
       "acc": "801",
@@ -3246,6 +3493,24 @@
      ]
     },
     {
+     "anchor": "op-archives-update-project_category",
+     "example": {
+      "acc": "801",
+      "archive": "project_category",
+      "code": "98:0101",
+      "fields": {
+       "name": "示例下级乙"
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/other.html",
+     "purpose": "修改分类名称。",
+     "values": [
+      "project_category"
+     ]
+    },
+    {
      "anchor": "op-archives-update-reason",
      "example": {
       "acc": "801",
@@ -3303,6 +3568,29 @@
      "values": [
       "purchase_type",
       "sale_type"
+     ]
+    },
+    {
+     "anchor": "op-archives-update-shipping_choice",
+     "anchors": [
+      "op-archives-update-shipping_choice",
+      "op-archives-update-pay_condition"
+     ],
+     "example": {
+      "acc": "801",
+      "archive": "pay_condition",
+      "code": "001",
+      "fields": {
+       "creditdays": 45
+      },
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/contrast.html",
+     "purpose": "修改发运方式或付款条件，只改 fields 里列出的标签，其余当前值由桥补发。",
+     "values": [
+      "shipping_choice",
+      "pay_condition"
      ]
     },
     {
@@ -4219,6 +4507,19 @@
    "module": "系统",
    "page": "ref/system/meta.html"
   },
+  "meta/accounts": {
+   "anchor": "op-meta-accounts",
+   "cards": [
+    {
+     "anchor": "op-meta-accounts",
+     "page": "ref/system/meta.html",
+     "purpose": "列出调用方可用的账套，用来给用户选账套、按会计期间取日期范围。",
+     "values": []
+    }
+   ],
+   "module": "系统",
+   "page": "ref/system/meta.html"
+  },
   "meta/fields": {
    "anchor": "op-meta-fields-sale_order",
    "cards": [
@@ -4271,6 +4572,9 @@
       "op-meta-fields-assembly",
       "op-meta-fields-disassembly",
       "op-meta-fields-material_app",
+      "op-meta-fields-scrap_record",
+      "op-meta-fields-scrap_disposal",
+      "op-meta-fields-vendor_price_adjust",
       "op-meta-fields-customer",
       "op-meta-fields-vendor",
       "op-meta-fields-inventory",
@@ -4288,6 +4592,7 @@
       "op-meta-fields-currency",
       "op-meta-fields-bank",
       "op-meta-fields-project",
+      "op-meta-fields-project_category",
       "op-meta-fields-position",
       "op-meta-fields-rd_style",
       "op-meta-fields-purchase_type",
@@ -4300,6 +4605,7 @@
       "op-meta-fields-pay_agreement",
       "op-meta-fields-user_define",
       "op-meta-fields-customer_inventory",
+      "op-meta-fields-vendor_inventory",
       "op-meta-fields-exchange_rate",
       "op-meta-fields-fa_card",
       "op-meta-fields-operator",
@@ -4311,7 +4617,12 @@
       "op-meta-fields-reason",
       "op-meta-fields-equipment",
       "op-meta-fields-expense_item",
-      "op-meta-fields-batch_property"
+      "op-meta-fields-batch_property",
+      "op-meta-fields-shipping_choice",
+      "op-meta-fields-pay_condition",
+      "op-meta-fields-voucher_rd_style",
+      "op-meta-fields-warehouse_inventory",
+      "op-meta-fields-inventory_position"
      ],
      "example": {
       "acc": "801",
@@ -4369,6 +4680,9 @@
       "assembly",
       "disassembly",
       "material_app",
+      "scrap_record",
+      "scrap_disposal",
+      "vendor_price_adjust",
       "customer",
       "vendor",
       "inventory",
@@ -4386,6 +4700,7 @@
       "currency",
       "bank",
       "project",
+      "project_category",
       "position",
       "rd_style",
       "purchase_type",
@@ -4398,6 +4713,7 @@
       "pay_agreement",
       "user_define",
       "customer_inventory",
+      "vendor_inventory",
       "exchange_rate",
       "fa_card",
       "operator",
@@ -4409,7 +4725,12 @@
       "reason",
       "equipment",
       "expense_item",
-      "batch_property"
+      "batch_property",
+      "shipping_choice",
+      "pay_condition",
+      "voucher_rd_style",
+      "warehouse_inventory",
+      "inventory_position"
      ]
     }
    ],
@@ -4504,7 +4825,10 @@
       "op-meta-view-arrival_reject",
       "op-meta-view-assembly",
       "op-meta-view-disassembly",
-      "op-meta-view-material_app"
+      "op-meta-view-material_app",
+      "op-meta-view-scrap_record",
+      "op-meta-view-scrap_disposal",
+      "op-meta-view-vendor_price_adjust"
      ],
      "example": {
       "acc": "801",
@@ -4560,7 +4884,10 @@
       "arrival_reject",
       "assembly",
       "disassembly",
-      "material_app"
+      "material_app",
+      "scrap_record",
+      "scrap_disposal",
+      "vendor_price_adjust"
      ]
     }
    ],
@@ -5693,7 +6020,9 @@
       "op-reports-doc_trace-assembly",
       "op-reports-doc_trace-disassembly",
       "op-reports-doc_trace-position_adjust",
-      "op-reports-doc_trace-stock_check"
+      "op-reports-doc_trace-stock_check",
+      "op-reports-doc_trace-scrap_record",
+      "op-reports-doc_trace-scrap_disposal"
      ],
      "example": {
       "acc": "801",
@@ -5747,7 +6076,9 @@
       "assembly",
       "disassembly",
       "position_adjust",
-      "stock_check"
+      "stock_check",
+      "scrap_record",
+      "scrap_disposal"
      ]
     }
    ],
@@ -6804,6 +7135,48 @@
    "module": "库存",
    "page": "ref/stock/position-moves.html"
   },
+  "stock/serial_history": {
+   "anchor": "op-stock-serial_history",
+   "cards": [
+    {
+     "anchor": "op-stock-serial_history",
+     "example": {
+      "acc": "801",
+      "inv": "I0001",
+      "limit": 100,
+      "operator": "op001",
+      "password": "…",
+      "sn": "DEMO-001"
+     },
+     "page": "ref/stock/serials.html",
+     "purpose": "列出一个序列号经过的单据，按单据日期、单据类别、单据主键、行主键排列，分页读取。",
+     "values": []
+    }
+   ],
+   "module": "库存",
+   "page": "ref/stock/serials.html"
+  },
+  "stock/serials": {
+   "anchor": "op-stock-serials",
+   "cards": [
+    {
+     "anchor": "op-stock-serials",
+     "example": {
+      "acc": "801",
+      "limit": 100,
+      "operator": "op001",
+      "password": "…",
+      "sn_prefix": "DEMO-",
+      "state": 2
+     },
+     "page": "ref/stock/serials.html",
+     "purpose": "按主键分页读取序列号的当前状态，一行是一个存货的一个序列号。",
+     "values": []
+    }
+   ],
+   "module": "库存",
+   "page": "ref/stock/serials.html"
+  },
   "transactions": {
    "anchor": "op-transactions",
    "cards": [
@@ -7045,6 +7418,25 @@
      "purpose": "关闭或打开退货单，整单或按行（line_ids 为 DispatchLists.iDLsID）。",
      "values": [
       "sale_return"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-close-sale_return_apply",
+     "example": {
+      "acc": "801",
+      "action": "close",
+      "id": 1000341,
+      "line_ids": [
+       1000677
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "sale_return_apply"
+     },
+     "page": "ref/sales/sale-return-apply.html",
+     "purpose": "关闭或打开退货申请单，整单或按行（line_ids 为 SA_ReturnsApplyDetail.AutoID）。",
+     "values": [
+      "sale_return_apply"
      ]
     },
     {
@@ -7365,7 +7757,7 @@
       "type": "sale_invoice"
      },
      "page": "ref/sales/sale-invoice.html",
-     "purpose": "先开票：无来源新增一张未复核的蓝字销售发票，U8 按发票同时生成发货单。",
+     "purpose": "先开票：无来源新增一张未复核的销售发票；复核时 U8 按发票生成已审核的发货单（红字发票生成退货单），弃复时删除。",
      "values": [
       "sale_invoice"
      ]
@@ -7393,6 +7785,38 @@
      "purpose": "新增一张未审核的请购单。",
      "values": [
       "purchase_requisition"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-create-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "head": {
+       "ddate": "2026-01-15",
+       "isupplytype": 1
+      },
+      "lines": [
+       {
+        "cinvcode": "I0001",
+        "cvencode": "S900001",
+        "fminquantity": 100,
+        "itaxrate": 13,
+        "itaxunitprice": 11.3
+       },
+       {
+        "ipriceid": 3000789,
+        "itaxunitprice": 12.43,
+        "operationtype": 1
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "新增一张未审核的调价单，价格表要到审核时才变。",
+     "values": [
+      "vendor_price_adjust"
      ]
     },
     {
@@ -7631,6 +8055,31 @@
      ]
     },
     {
+     "anchor": "op-vouchers-create-product_in",
+     "example": {
+      "acc": "801",
+      "head": {
+       "crdcode": "101",
+       "cwhcode": "W01"
+      },
+      "lines": [
+       {
+        "cbatch": "B001",
+        "cinvcode": "I0001",
+        "iquantity": 10
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "product_in"
+     },
+     "page": "ref/stock/product-in.html",
+     "purpose": "无来源新增一张未审核的产成品入库单（来源为库存，业务类型「成品入库」）。",
+     "values": [
+      "product_in"
+     ]
+    },
+    {
      "anchor": "op-vouchers-create-other_in",
      "anchors": [
       "op-vouchers-create-other_in",
@@ -7757,6 +8206,56 @@
      ]
     },
     {
+     "anchor": "op-vouchers-create-scrap_record",
+     "example": {
+      "acc": "801",
+      "head": {
+       "cordcode": "202",
+       "coutwhcode": "W01"
+      },
+      "lines": [
+       {
+        "cinvcode": "I0001",
+        "iquantity": 2
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "新增一张未审核的不合格品记录单。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-create-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "head": {
+       "cordcode": "202",
+       "coutwhcode": "W01"
+      },
+      "lines": [
+       {
+        "cdealmode": "文本A",
+        "cinvcode": "I0001",
+        "ddealdate": "2026-01-16",
+        "iquantity": 2
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "新增一张未审核的不合格品处理单。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-create-position_adjust",
      "example": {
       "acc": "801",
@@ -7843,7 +8342,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "为一个母件新建一个标准 BOM 版本。",
+     "purpose": "为一个母件新建一个标准 BOM 版本或一张替代 BOM。",
      "values": [
       "bom"
      ]
@@ -8095,6 +8594,21 @@
      ]
     },
     {
+     "anchor": "op-vouchers-delete-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "删除未审核的调价单，不影响价格表。",
+     "values": [
+      "vendor_price_adjust"
+     ]
+    },
+    {
      "anchor": "op-vouchers-delete-purchase_order",
      "example": {
       "acc": "801",
@@ -8337,6 +8851,36 @@
      ]
     },
     {
+     "anchor": "op-vouchers-delete-scrap_record",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "删除一张未审核的不合格品记录单。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-delete-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "删除一张未审核的不合格品处理单。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-delete-position_adjust",
      "example": {
       "acc": "801",
@@ -8376,7 +8920,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "删除一个未审核的标准 BOM 版本。",
+     "purpose": "删除一张未审核的物料清单。",
      "values": [
       "bom"
      ]
@@ -9305,6 +9849,25 @@
      ]
     },
     {
+     "anchor": "op-vouchers-list-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "filter": {
+       "date_from": "2026-01-01",
+       "verified": false
+      },
+      "limit": 100,
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "按条件分页列出调价单表头。",
+     "values": [
+      "vendor_price_adjust"
+     ]
+    },
+    {
      "anchor": "op-vouchers-list-purchase_order",
      "example": {
       "acc": "801",
@@ -9579,6 +10142,44 @@
      ]
     },
     {
+     "anchor": "op-vouchers-list-scrap_record",
+     "example": {
+      "acc": "801",
+      "filter": {
+       "verified": true,
+       "wh_code": "W01"
+      },
+      "limit": 50,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "按条件分页列出不合格品记录单。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-list-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "filter": {
+       "verified": true,
+       "wh_code": "W01"
+      },
+      "limit": 50,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "按条件分页列出不合格品处理单。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-list-position_adjust",
      "example": {
       "acc": "801",
@@ -9645,7 +10246,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "按条件分页列出标准 BOM 版本。",
+     "purpose": "按条件分页列出标准 BOM 版本或替代 BOM。",
      "values": [
       "bom"
      ]
@@ -9944,6 +10545,21 @@
      ]
     },
     {
+     "anchor": "op-vouchers-load-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "按主键读取表头、表体和审核状态。",
+     "values": [
+      "vendor_price_adjust"
+     ]
+    },
+    {
      "anchor": "op-vouchers-load-purchase_order",
      "example": {
       "acc": "801",
@@ -10186,6 +10802,36 @@
      ]
     },
     {
+     "anchor": "op-vouchers-load-scrap_record",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "按主键读取一张不合格品记录单。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-load-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "按主键读取一张不合格品处理单。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-load-position_adjust",
      "example": {
       "acc": "801",
@@ -10240,7 +10886,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "按 BomId 读取一个标准 BOM 版本。",
+     "purpose": "按 BomId 读取一张标准 BOM 或替代 BOM。",
      "values": [
       "bom"
      ]
@@ -10708,6 +11354,12 @@
         "iquantity": 1,
         "line_id": 1000677,
         "op": "update"
+       },
+       {
+        "cwhcode": "W01",
+        "iquantity": 1,
+        "op": "add",
+        "source_line_id": 1000655
        }
       ],
       "operator": "op001",
@@ -10715,7 +11367,7 @@
       "type": "sale_return_apply"
      },
      "page": "ref/sales/sale-return-apply.html",
-     "purpose": "修改未审核退货申请单：只能改已有行。",
+     "purpose": "修改未审核退货申请单：改、加、删行。",
      "values": [
       "sale_return_apply"
      ]
@@ -10740,7 +11392,7 @@
       "type": "sale_invoice"
      },
      "page": "ref/sales/sale-invoice.html",
-     "purpose": "修改未复核、应收未审核的蓝字或参照退货单生成的红字销售发票：改表头、改开票数量或单价/价税合计/税率/折扣、删行，或新增参照同一来源单据的行。",
+     "purpose": "修改未复核、应收未审核的销售发票（蓝字；参照退货单、红冲蓝字、先开票的红字）：改表头、改开票数量或单价/价税合计/税率/折扣、删行，或新增参照同一来源单据的行。",
      "values": [
       "sale_invoice"
      ]
@@ -10765,6 +11417,32 @@
      "purpose": "修改未审核请购单的表头和表体，行可新增、修改、删除。",
      "values": [
       "purchase_requisition"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-update-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "itaxunitprice": 10.17,
+        "line_id": 2000456,
+        "op": "update"
+       },
+       {
+        "line_id": 2000457,
+        "op": "delete"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "修改未审核的调价单，行可增、改、删。",
+     "values": [
+      "vendor_price_adjust"
      ]
     },
     {
@@ -11010,7 +11688,7 @@
       "type": "product_in"
      },
      "page": "ref/stock/product-in.html",
-     "purpose": "修改未审核的产成品入库单，支持改备注、项目、自定义项、增减数量与删行（至少留一行），不能新增行。",
+     "purpose": "修改未审核的产成品入库单，支持改备注、项目、自定义项、增减数量、新增来源行与删行（至少留一行）。",
      "values": [
       "product_in"
      ]
@@ -11136,6 +11814,60 @@
      ]
     },
     {
+     "anchor": "op-vouchers-update-scrap_record",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "iquantity": 3,
+        "line_id": 1000456,
+        "op": "update"
+       },
+       {
+        "cinvcode": "I0002",
+        "iquantity": 1,
+        "op": "add"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "修改一张未审核的不合格品记录单，行可增、删、改。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-update-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "id": 1000123,
+      "lines": [
+       {
+        "iquantity": 3,
+        "line_id": 1000456,
+        "op": "update"
+       },
+       {
+        "cinvcode": "I0002",
+        "iquantity": 1,
+        "op": "add"
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "修改一张未审核的不合格品处理单，行可增、删、改。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-update-position_adjust",
      "example": {
       "acc": "801",
@@ -11197,7 +11929,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "修改未审核标准 BOM 的表头和明细行，按 sort_seq 定位行。",
+     "purpose": "修改未审核物料清单的表头和明细行，按 sort_seq 定位行。",
      "values": [
       "bom"
      ]
@@ -11220,7 +11952,7 @@
       "type": "production_order"
      },
      "page": "ref/production/production-order.html",
-     "purpose": "修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和文本型自定义项。",
+     "purpose": "修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和自定义项，表头备注和自定义项；未审核的订单还可新增、删除订单行。",
      "values": [
       "production_order"
      ]
@@ -11513,6 +12245,22 @@
      ]
     },
     {
+     "anchor": "op-vouchers-verify-vendor_price_adjust",
+     "example": {
+      "acc": "801",
+      "action": "verify",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "vendor_price_adjust"
+     },
+     "page": "ref/purchase/vendor-price-adjust.html",
+     "purpose": "审核把各行写进供应商存货价格表；弃审只把单据退回未审核，价格表不变。",
+     "values": [
+      "vendor_price_adjust"
+     ]
+    },
+    {
      "anchor": "op-vouchers-verify-purchase_order",
      "example": {
       "acc": "801",
@@ -11754,6 +12502,38 @@
      ]
     },
     {
+     "anchor": "op-vouchers-verify-scrap_record",
+     "example": {
+      "acc": "801",
+      "action": "verify",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_record"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "审核或弃审一张不合格品记录单。",
+     "values": [
+      "scrap_record"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-verify-scrap_disposal",
+     "example": {
+      "acc": "801",
+      "action": "verify",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "scrap_disposal"
+     },
+     "page": "ref/stock/scrap.html",
+     "purpose": "审核或弃审一张不合格品处理单。",
+     "values": [
+      "scrap_disposal"
+     ]
+    },
+    {
      "anchor": "op-vouchers-verify-position_adjust",
      "example": {
       "acc": "801",
@@ -11796,7 +12576,7 @@
       "type": "bom"
      },
      "page": "ref/production/bom.html",
-     "purpose": "审核或弃审标准 BOM 版本。",
+     "purpose": "审核或弃审物料清单。",
      "values": [
       "bom"
      ]

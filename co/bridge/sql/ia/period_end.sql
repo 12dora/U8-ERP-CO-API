@@ -303,23 +303,28 @@ IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealAccount: '
 SET @errmsg = NULL;
 EXEC IA_sp_PerdealRedCostJustInfo @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT;
 IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealRedCostJustInfo: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
+-- 判断存在和读表分成两层 IF：写在一个条件里时，表不存在整条语句就编译失败。
 IF EXISTS (SELECT 1 FROM sysobjects WHERE name=N'Ia_PerdealRedCostJustInfo' AND xtype=N'U')
-  AND EXISTS (SELECT TOP 1 AutoID FROM Ia_PerdealRedCostJustInfo WHERE bCreate=1)
 BEGIN
-  SET @errmsg = NULL;
-  EXEC IA_sp_PerdealRedCostJustVouch @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT, 0, NULL;
-  IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealRedCostJustVouch: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
+  IF EXISTS (SELECT TOP 1 AutoID FROM Ia_PerdealRedCostJustInfo WHERE bCreate=1)
+  BEGIN
+    SET @errmsg = NULL;
+    EXEC IA_sp_PerdealRedCostJustVouch @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT, 0, NULL;
+    IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealRedCostJustVouch: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
+  END
 END
 
 SET @errmsg = NULL;
 EXEC IA_sp_PerdealJustInfo @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT;
 IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealJustInfo: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
 IF EXISTS (SELECT 1 FROM sysobjects WHERE name=N'Ia_PerdealJustInfo' AND xtype=N'U')
-  AND EXISTS (SELECT TOP 1 AutoID FROM Ia_PerdealJustInfo WHERE bCreate=1)
 BEGIN
-  SET @errmsg = NULL;
-  EXEC IA_sp_PerdealJustVouch @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT, 0, NULL;
-  IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealJustVouch: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
+  IF EXISTS (SELECT TOP 1 AutoID FROM Ia_PerdealJustInfo WHERE bCreate=1)
+  BEGIN
+    SET @errmsg = NULL;
+    EXEC IA_sp_PerdealJustVouch @cDate, @cEDate, @y, @m, @cAccounter, 1, @errmsg OUTPUT, 0, NULL;
+    IF NULLIF(LTRIM(@errmsg),N'') IS NOT NULL BEGIN SET @raise = N'PerdealJustVouch: ' + ISNULL(@errmsg, N''); THROW 50000, @raise, 1; END
+  END
 END
 
 SET @errmsg = NULL;

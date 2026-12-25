@@ -17,6 +17,7 @@ namespace U8Co
             CheckMatches();
             CheckSql();
             CheckMeta();
+            CheckLocate();
         }
 
         static void CheckMeta()
@@ -70,6 +71,14 @@ namespace U8Co
             serials.Serials = new StockSnPlan();
             serials.Serials.Lines = new string[][] { new string[] { "S1" } };
             Refused("pos serials", "lines.0.positions", delegate { StockPosReq.Take(serials); });
+            serials.Path = StockSnReq.UpdatePath;
+            serials.Lines = new object[] { Row("op", "update", "positions", Bins("P1", 1)) };
+            True("pos serials one bin on update", StockPosReq.Take(serials).At(0).Length == 1);
+            serials.Lines = new object[] { Row("op", "update", "positions", Bins("P1", 1, "P2", 1)) };
+            Refused("pos serials many bins on update", "lines.0.positions", delegate { StockPosReq.Take(serials); });
+            serials.Serials.Lines[0] = new string[0];
+            serials.Lines = new object[] { Row("op", "update", "positions", Bins("P1", 1, "P2", 1)) };
+            True("pos cleared serials", StockPosReq.Take(serials).At(0).Length == 2);
             Bad("empty", Row("positions", new ArrayList()), "lines.0.positions");
             Bad("repeat", Row("positions", Bins("P1", 2, "p1", 3)), "lines.0.positions.1.cposcode");
             Bad("zero", Row("positions", Bins("P1", 0)), "lines.0.positions.0.iquantity");
@@ -142,6 +151,46 @@ namespace U8Co
                 True("pos sql " + kind.Name, sql.IndexOf("FROM " + kind.BodyTable + " b", StringComparison.Ordinal) > 0
                     && sql.Split('?').Length == 7 && columns == 41);
             }
+        }
+
+        // 新增行按行号对应，与主键次序无关；对不上或行数不符 409。
+        static void CheckLocate()
+        {
+            StockPosTarget target = Target(2m, "", Bins("P1", 1, "P2", 1));
+            target.Order = 2;
+            List<StockPosTarget> list = new List<StockPosTarget> { target };
+            List<StockBodyLine> sent = new List<StockBodyLine> { NewRow(0, 2), NewRow(0, 1) };
+            List<StockBodyLine> fresh = new List<StockBodyLine> { NewRow(21, 2), NewRow(22, 1) };
+            StockPosEdit.Locate(list, 2, sent, fresh);
+            True("pos new row by row number", target.Line == 22);
+            fresh[1].RowNo = 2;
+            Mismatch("pos new row ambiguous", "x", delegate { StockPosEdit.Locate(list, 2, sent, fresh); });
+            fresh.RemoveAt(1);
+            Mismatch("pos new row count", null, delegate { StockPosEdit.Locate(list, 2, sent, fresh); });
+        }
+
+        static StockBodyLine NewRow(int line, int rowNo)
+        {
+            StockBodyLine row = new StockBodyLine();
+            row.Line = line;
+            row.RowNo = rowNo;
+            row.Inv = "A";
+            row.Sources = new string[0];
+            return row;
+        }
+
+        static void Mismatch(string name, string field, Action act)
+        {
+            try
+            {
+                act();
+            }
+            catch (BridgeException ex)
+            {
+                True(name, ex.Status == 409 && ex.Code == "state_mismatch" && ex.Field == field);
+                return;
+            }
+            throw new Exception(name);
         }
 
         static GenSource Source(Dictionary<string, object> row)

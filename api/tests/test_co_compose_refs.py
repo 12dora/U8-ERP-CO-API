@@ -276,6 +276,8 @@ def test_bridge_ado_open_only_in_allowed_owners() -> None:
                 # 制单引擎遗留清扫：后台线程按本桥账套库与 tempdb 各开独立连接，只删本实例标签的旧锁与临时表。
                 "ArapZdSweep.cs:SweepAll",
                 "ArapZdSweep.cs:SweepOneSql",
+                # 账套清单：只读系统库，不登录 U8，不参与组合写入。
+                "MetaAccounts.cs:Read",
             },
             "new SqlConnection(",
         ),

@@ -51,6 +51,12 @@ from u8co_api.co_models_list import (
     CoVoucherListIn,
     CoVoucherListOut,
 )
+from u8co_api.co_models_sn_list import (  # 序列号状态、单据历史
+    CoStockSerialHistoryIn,
+    CoStockSerialHistoryOut,
+    CoStockSerialsIn,
+    CoStockSerialsOut,
+)
 from u8co_api.co_table import TAG_READ, CoRoute
 
 TAG_GL = "总账凭证"
@@ -272,6 +278,28 @@ _LIST_ROUTES = (
         "列出货位收发记录，可按仓库、货位、存货、批号、来源单据、日期过滤，可按 changed_since 增量读取。",
         "coStockPositionMoves",
         "co:stock/position_moves",
+        TAG_STOCK,
+    ),
+    CoRoute(
+        "/v1/co/stock/serials",
+        "/v1/stock/serials",
+        CoStockSerialsIn,
+        CoStockSerialsOut,
+        "序列号状态",
+        "列出序列号的当前状态，可按序列号（整串或前缀）、存货、仓库、货位、批号、状态过滤。",
+        "coStockSerials",
+        "co:stock/serials",
+        TAG_STOCK,
+    ),
+    CoRoute(
+        "/v1/co/stock/serial_history",
+        "/v1/stock/serial_history",
+        CoStockSerialHistoryIn,
+        CoStockSerialHistoryOut,
+        "序列号单据历史",
+        "列出一个序列号经过的单据。",
+        "coStockSerialHistory",
+        "co:stock/serial_history",
         TAG_STOCK,
     ),
 )

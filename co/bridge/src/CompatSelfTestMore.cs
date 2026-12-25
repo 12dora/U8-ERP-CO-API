@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using System.Web.Script.Serialization;
 
 namespace U8Co
 {
@@ -15,6 +14,7 @@ namespace U8Co
             CheckSignatureKeys();
             CheckPatches();
             CheckDbFormat();
+            CheckFlat();
             CheckJson();
             CheckDeclared();
             CheckStatusBody();
@@ -32,25 +32,18 @@ namespace U8Co
             True("sig keys", items.Count == 4 && (string)items["qm|P.A|Save"] == "ok"
                 && (string)items["qm|P.A|Save|call 2"] == "mismatch" && (string)items["qm|P.A|Save|call 2#2"] == "ok"
                 && (string)items["ado|ADODB.Command|"] == "missing");
-            True("sig absolute", CompatSections.FromSignatures(entries).Absolute);
+            CompatScope sig = CompatSections.FromSignatures(entries);
+            True("sig absolute", new CompatWatch("signatures", null, sig, new string[0]).Run().Changes.Count == 2
+                && new CompatWatch("signatures", sig, sig, new string[0]).Run().Changes.Count == 2);
         }
 
         static void CheckPatches()
         {
             string[] vendors = new string[] { "用友", "yonyou" };
-            True("patch match publisher", CompatPatches.Matches(vendors, "YonYou Network", "U8 补丁"));
-            True("patch match name", CompatPatches.Matches(vendors, "", "用友U8+ 补丁 DEMO-001"));
-            True("patch no match", !CompatPatches.Matches(vendors, "Other Inc", "Editor"));
-            List<CompatPatchRow> rows = new List<CompatPatchRow>();
-            rows.Add(Row("U8 补丁甲", "1.0", "20260101"));
-            rows.Add(Row("U8 补丁甲", "1.0", "20260101"));
-            rows.Add(Row("U8 补丁乙", "1.0", "20260101"));
-            rows.Add(Row("U8 补丁乙", "2.0", "20260201"));
-            SortedDictionary<string, object> items = CompatPatches.Items(rows);
-            True("patch keys", items.Count == 3 && items.ContainsKey("U8 补丁甲") && items.ContainsKey("U8 补丁乙|1.0")
-                && items.ContainsKey("U8 补丁乙|2.0"));
-            Dictionary<string, object> v = (Dictionary<string, object>)items["U8 补丁乙|2.0"];
-            True("patch value", v.Count == 2 && (string)v["version"] == "2.0" && (string)v["installed"] == "20260201");
+            True("patch match publisher", CompatPatches.Relevant(vendors, CompatPatches.Row("U8 补丁", "YonYou Network", "1", "")));
+            True("patch match name", CompatPatches.Relevant(vendors, CompatPatches.Row("用友U8+ 补丁 DEMO-001", "", "1", "")));
+            True("patch no match", !CompatPatches.Relevant(vendors, CompatPatches.Row("Editor", "Other Inc", "1", ""))
+                && !CompatPatches.Relevant(vendors, null) && !CompatPatches.Relevant(new string[0], null));
         }
 
         static void CheckDbFormat()
@@ -62,16 +55,39 @@ namespace U8Co
             True("kind other", CompatDbProbe.KindName("TR") == null);
             Same("param", "@cAcc nvarchar(6,0,0)", CompatDbProbe.ParamText("@cAcc", "nvarchar(6,0,0)"));
             Same("param return", "(return) int(4,10,0)", CompatDbProbe.ParamText("", "int(4,10,0)"));
-            Same("body encrypted", "encrypted", CompatDbProbe.BodyHash(null));
-            Same("body hash", Crypto.Hex(Crypto.Sha256(Encoding.UTF8.GetBytes("SELECT 1"))), CompatDbProbe.BodyHash("SELECT 1"));
-            True("body len", CompatDbProbe.BodyHash("x").Length == 64);
+            Same("body encrypted", "encrypted 2026-01-01 00:00:00.000", CompatDbProbe.BodyText(Row("enc", "1", "mod",
+                "2026-01-01 00:00:00.000")));
+            True("body hidden", CompatDbProbe.BodyText(Row("enc", null, "mod", "2026-01-01 00:00:00.000")) == null);
+            string hash = Crypto.Hex(Crypto.Sha256(Encoding.UTF8.GetBytes("SELECT 1\nFROM T")));
+            Same("body hash", hash, CompatDbProbe.BodyText(Row("def", "SELECT 1\nFROM T")));
+            Same("body newline", hash, CompatDbProbe.BodyText(Row("def", "\r\n SELECT 1\r\nFROM T  \r\n")));
+            Same("body newline cr", hash, CompatDbProbe.BodyText(Row("def", "SELECT 1\rFROM T")));
+            True("body inner blank", hash != CompatDbProbe.BodyText(Row("def", "SELECT 1\n FROM T")));
             True("sql prefix", CompatDbProbe.Sql(CompatDbSql.Objects, "UFSystem.").Contains("FROM UFSystem.sys.objects o")
                 && CompatDbProbe.Sql(CompatDbSql.Objects, "").Contains("FROM sys.objects o"));
             True("sql read only", ReadOnly(CompatDbSql.Columns) && ReadOnly(CompatDbSql.Params) && ReadOnly(CompatDbSql.Bodies)
-                && ReadOnly(CompatDbSql.Objects));
-            SortedDictionary<string, object> items = CompatSelfTest.Items("T1", "table", "T1.a", "x", "P1", "proc",
-                "P1(params)", "", "P1#body", "encrypted");
-            True("objects count", CompatView.Objects(items) == 2 && CompatView.Objects(null) == 0);
+                && ReadOnly(CompatDbSql.Objects) && ReadOnly(CompatDbSql.ObjectsLike) && ReadOnly(CompatDbSql.Deps)
+                && ReadOnly(CompatDbSql.Triggers));
+        }
+
+        static void CheckFlat()
+        {
+            CompatScope db = CompatSelfTest.Scope("UFDATA_801_2024", CompatSelfTest.DbItems("T1", "table", "T1.a", "x",
+                "P1", "proc", "P1(params)", "", "P1#body", "encrypted"));
+            True("objects count", CompatView.Count(db) == 2 && db.Size == 5 && CompatView.Count(CompatScope.Failed("X", "x")) == 0);
+            Dictionary<string, object> flat = CompatView.Flat(db.Items);
+            True("objects flat", flat.Count == 5 && (string)flat["T1"] == "table" && (string)flat["T1.a"] == "x"
+                && (string)flat["P1(params)"] == "" && flat.ContainsKey("P1#body"));
+        }
+
+        static Dictionary<string, object> Row(params string[] pairs)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            for (int i = 0; i + 1 < pairs.Length; i += 2)
+            {
+                row[pairs[i]] = pairs[i + 1];
+            }
+            return row;
         }
 
         static bool ReadOnly(string sql)
@@ -85,53 +101,50 @@ namespace U8Co
         static void CheckJson()
         {
             CompatInventory inv = new CompatInventory();
+            inv.Id = "b1";
             inv.CheckedAt = "2026-01-02T03:04:05Z";
             inv.AcceptedAt = "2026-01-03T00:00:00Z";
             inv.Note = "文本A";
-            CompatScope sec = new CompatScope();
-            sec.Name = "eai";
-            sec.Items = CompatScope.NewItems();
+            inv.BridgeVersion = AppInfo.Version;
+            SortedDictionary<string, object> files = CompatScope.NewItems();
             Dictionary<string, object> facts = new Dictionary<string, object>();
             facts["size"] = 12L;
             facts["sha256"] = "00";
-            sec.Items["CustomerXmlRs.xml"] = facts;
-            inv.Sections["eai"] = sec;
+            files["CustomerXmlRs.xml"] = facts;
+            inv.Sections["eai"] = CompatSelfTest.Scope("eai", files);
             CompatScope db = CompatScope.Failed("UFDATA_801_2024", "缺少 VIEW DEFINITION 权限");
             db.Acc = "801";
             db.Year = 2024;
             inv.Databases["UFDATA_801_2024"] = db;
-            JavaScriptSerializer ser = new JavaScriptSerializer();
-            string text = ser.Serialize(CompatJson.ToMap(inv, true));
-            CompatInventory back = CompatJson.FromMap((Dictionary<string, object>)ser.DeserializeObject(text), true);
-            True("json sections", CompatDiff.Diff("eai", back.Sections["eai"].Items, sec.Items).Count == 0);
+            string text = CompatJson.Serialize(inv, true);
+            string error;
+            string note;
+            CompatInventory back = CompatJson.Parse(text, true, false, out error, out note);
+            True("json sections", CompatSelfTest.Diff("eai", back.Sections["eai"].Items, files).Count == 0);
             CompatScope dbBack = back.Databases["ufdata_801_2024"];
             True("json db", dbBack.Items == null && dbBack.Year == 2024 && dbBack.Acc == "801" && dbBack.Error == db.Error);
-            True("json baseline", back.AcceptedAt == inv.AcceptedAt && back.Note == "文本A" && back.BridgeVersion == AppInfo.Version);
+            True("json baseline", back.Id == "b1" && back.AcceptedAt == inv.AcceptedAt && back.Note == "文本A"
+                && back.BridgeVersion == AppInfo.Version);
             True("json no secrets", text.IndexOf("conn", StringComparison.OrdinalIgnoreCase) < 0);
-            BadJson("json bad items", "{\"format\":1,\"sections\":{\"eai\":{\"items\":[1]}}}");
-            BadJson("json bad value", "{\"format\":1,\"sections\":{\"eai\":{\"items\":{\"a\":1}}}}");
-            BadJson("json bad scope", "{\"format\":1,\"sections\":{},\"databases\":{\"x\":3}}");
-            BadJson("json no format", "{\"sections\":{}}");
-            BadJson("json bad format", "{\"format\":2,\"sections\":{}}");
-            BadJson("json bad time", "{\"format\":1,\"sections\":{},\"checked_at\":\"2026-01-02 03:04:05\"}");
-            BadJson("json bad scope time", "{\"format\":1,\"sections\":{\"eai\":{\"checked_at\":\"yesterday\",\"items\":{}}}}");
-            BadJson("json bad year",
-                "{\"format\":1,\"sections\":{},\"databases\":{\"UFDATA_801_2024\":{\"acc\":\"801\",\"year\":\"2024\"}}}");
+            string dbHead = "\"UFDATA_801_2024\":{\"acc\":\"801\",\"items\":{}";
+            BadJson("json no watched", "", dbHead + "}");
+            BadJson("json bad watched", "", dbHead + ",\"watched\":[1]}");
+            BadJson("json bad items", "\"eai\":{\"items\":[1]}", "");
+            BadJson("json bad value", "\"eai\":{\"items\":{\"a\":1}}", "");
+            BadJson("json bad scope", "", "\"x\":3");
+            BadJson("json bad scope time", "\"eai\":{\"checked_at\":\"yesterday\",\"items\":{}}", "");
+            BadJson("json bad year", "", dbHead + ",\"watched\":[],\"year\":\"2024\"}");
+            CompatSelfTest.BadState("json no format", "{\"sections\":{}}");
+            CompatSelfTest.BadState("json no recorded", "{\"format\":2,\"sections\":{}}");
+            CompatSelfTest.BadState("json bad time", CompatSelfTest.StateText("", "").Replace("\"format\"",
+                "\"checked_at\":\"2026-01-02 03:04:05\",\"format\""));
             True("local date", CompatTime.LocalDate("2026-01-02T03:04:05Z") != DateTime.MinValue
                 && CompatTime.LocalDate("bad") == DateTime.MinValue && CompatTime.LocalDate(null) == DateTime.MinValue);
         }
 
-        static void BadJson(string name, string json)
+        static void BadJson(string name, string sections, string databases)
         {
-            try
-            {
-                CompatJson.FromMap(CompatSelfTest.Map(json), false);
-            }
-            catch (InvalidDataException)
-            {
-                return;
-            }
-            throw new InvalidOperationException("compat " + name);
+            CompatSelfTest.BadState(name, CompatSelfTest.StateText(sections, databases));
         }
 
         // 登记的程序集与报文文件：不重复、扩展名正确；RsXml 名单来自档案表，按不区分大小写排序。
@@ -211,15 +224,6 @@ namespace U8Co
             e.Need = need;
             e.Status = status;
             return e;
-        }
-
-        static CompatPatchRow Row(string name, string version, string installed)
-        {
-            CompatPatchRow row = new CompatPatchRow();
-            row.Name = name;
-            row.Version = version;
-            row.Installed = installed;
-            return row;
         }
 
         static void True(string name, bool ok)

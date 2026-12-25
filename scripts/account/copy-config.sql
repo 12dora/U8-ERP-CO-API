@@ -201,10 +201,12 @@ FROM [$(RefDb)].dbo.HR_CT803 AS s
 WHERE NOT EXISTS (SELECT 1 FROM [$(TargetDb)].dbo.HR_CT803 AS t WHERE t.ccodeID = s.ccodeID);
 
 -- 3.7 行业分类 TradeClass、生产订单类别 mom_motype（不写时间戳列；MoTypeId 不是自增列）
+-- SQL 豁免：目标是没有业务单据的空测试账套（开头已检查），这里就是整表换成源账套的内容。
 DELETE FROM [$(TargetDb)].dbo.TradeClass;
 INSERT INTO [$(TargetDb)].dbo.TradeClass (cTradeCCode, cTradeCName, iTradeCGrade, bTradeCEnd)
 SELECT cTradeCCode, cTradeCName, iTradeCGrade, bTradeCEnd FROM [$(RefDb)].dbo.TradeClass;
 
+-- SQL 豁免：目标是没有业务单据的空测试账套（开头已检查），这里就是整表换成源账套的内容。
 DELETE FROM [$(TargetDb)].dbo.mom_motype;
 INSERT INTO [$(TargetDb)].dbo.mom_motype (MoTypeId, MotypeCode, Description, PlanFlag)
 SELECT MoTypeId, MotypeCode, Description, PlanFlag FROM [$(RefDb)].dbo.mom_motype;

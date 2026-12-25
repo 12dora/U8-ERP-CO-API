@@ -7,8 +7,8 @@ namespace U8Co
     // 红字采购入库单参照采购退货单（红字到货单，PU_ArrivalVouch.iBillType=1）：USERPCO Insert("01")，表头 bredvouch=1、
     // csource=采购到货单（ST.VouchSource 枚举里没有「采购退货单」），行数量为负，行上带 iarrsid = 退货单行 Autoid。
     // U8 的待入库视图（pu_v_preparestockbyarrforst）对退货行按 iQuantity − fValidInQuan − fInValidInQuan（负数）算可入库，
-    // 所以保存后退货行 fValidInQuan 应按本次负数量移动（蓝字参照到货单的入库 fValidInQuan = 累计入库，已对照）；
-    // 提交前在同一事务里核对。订单行 iReceivedQTY 只记审计。
+    // 保存后退货行 fValidInQuan 按本次负数量移动，提交前在同一事务里核对（StockEditSrc.GuardNew）。
+    // 可参照多张退货单（GenSources），合单条件见 PuGenSame；表头单号的写法同参照多张到货单（StockGenArr）。
     internal static partial class StockGen
     {
         // ===== 可调整：参照采购退货单生成红字入库，只改这一块 =====
@@ -26,17 +26,15 @@ namespace U8Co
         const string RetLeftExpr = "isnull(s.iQuantity,0) - isnull(s.fValidInQuan,0) - isnull(s.fInValidInQuan,0)";
         static readonly string RetLineSql = "select s.cInvCode, convert(varchar(40), isnull(s.iQuantity,0)) as SrcQty,"
             + " convert(varchar(40), " + RetLeftExpr + ") as SrcLeft, s.cbcloser as LineCloser, s.cBatch as SrcBatch,"
+            + " " + StockUnits.SourceUnitCols("s") + ","
             + " convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost, convert(varchar(40), s.iOriTaxCost) as iTaxPrice,"
             + " convert(varchar(40), s.iOriCost) as iUnitPrice, convert(varchar(40), s.iTaxRate) as iPerTaxRate,"
-            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID"
+            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID,"
+            + ArrCopySql
             + " from PU_ArrivalVouchs s left join PO_Podetails d on d.ID=s.iPOsID left join PO_Pomain p on p.POID=d.POID"
             + " where s.Autoid=? and s.ID=?";
-        static readonly string RetInLeftSql = "select convert(varchar(40), " + RetLeftExpr
-            + ") from PU_ArrivalVouchs s with (updlock, holdlock) where s.Autoid=?";
-        const string RetInSql = "select convert(varchar(40), isnull(fValidInQuan,0)) from PU_ArrivalVouchs where Autoid=?";
-        const string PoRecvSql = "select convert(varchar(40), isnull(iReceivedQTY,0)) from PO_Podetails where ID=?";
 
-        // 表头同参照采购订单的白名单，必须有仓库；表体 1 到 200 行，source_line_id 是退货单行 Autoid，quantity 填正数（桥写负数）。
+        // 表头同参照采购订单的白名单，必须有仓库；每张退货单 1 到 LineCap.MaxLines 行，source_line_id 是退货单行 Autoid，quantity 填正数（桥写负数）。
         public static ApiResult PurchaseInReturn(WorkContext ctx, VoucherKind kind, int retId,
             Dictionary<string, object> head, object[] lines)
         {
@@ -49,8 +47,15 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "必须指定仓库");
             }
-            Dictionary<string, object> ret = LoadRet(ctx.Conn, retId);
-            List<RedIn> want = LoadRetLines(ctx.Conn, retId, lines);
+            GenSource[] sources = GenSources.Of(ctx.Item, retId, lines);
+            OneWarehouse(ctx.Item, head, sources);
+            List<RedIn> want = new List<RedIn>();
+            GenSources.Each(ctx.Item, sources, delegate(GenSource one)
+            {
+                Dictionary<string, object> ret = LoadRet(ctx.Conn, one.Id);
+                PuGenSame.Of(want.Count == 0 ? ret : want[0].Ret).Require(PuGenSame.Of(ret), PuGenSame.FirstSource);
+                LoadRetLines(ctx, one, ret, want);
+            });
             List<string> codes = new List<string>();
             for (int i = 0; i < want.Count; i++)
             {
@@ -58,11 +63,11 @@ namespace U8Co
             }
             // 红字入库从货位出：货位仓同样每行必须指定货位（不按原蓝字入库行自动带出，调用方给）。
             CheckGenPositions(ctx, Text(head, "cwhcode"), codes);
-            return InsertRed(ctx, kind, retId, head, ret, want);
+            return InsertRed(ctx, kind, head, sources, want);
         }
 
-        // 来源须是采购退货单（iBillType=1）、已审核、未关闭、普通采购、不在审批流里。
-        static Dictionary<string, object> LoadRet(object conn, int retId)
+        // 来源须是采购退货单（iBillType=1）、已审核、未关闭、普通采购、不在审批流里。生单和修改新增行（StockEditSrc.MatchArrHead）共用。
+        internal static Dictionary<string, object> LoadRet(object conn, int retId)
         {
             Dictionary<string, object> ret = Rows.One(conn, RetHeadSql, new object[] { retId });
             if (ret == null)
@@ -92,24 +97,24 @@ namespace U8Co
             return ret;
         }
 
-        static List<RedIn> LoadRetLines(object conn, int retId, object[] lines)
+        static void LoadRetLines(WorkContext ctx, GenSource source, Dictionary<string, object> ret, List<RedIn> list)
         {
+            object[] lines = source.Lines;
             if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
                 throw new BridgeException(400, "bad_request", LineCap.BodyRange(1));
             }
             HashSet<int> seen = new HashSet<int>();
-            List<RedIn> list = new List<RedIn>();
-            for (int i = 0; i < lines.Length; i++)
+            GenSources.EachLine(ctx.Item, lines, delegate(object raw)
             {
-                RedIn item = RetLine(conn, retId, lines[i]);
+                RedIn item = RetLine(ctx.Conn, source.Id, raw);
                 if (!seen.Add(item.LineId))
                 {
                     throw new BridgeException(400, "bad_request", "来源明细重复");
                 }
+                item.Ret = ret;
                 list.Add(item);
-            }
-            return list;
+            });
         }
 
         static RedIn RetLine(object conn, int retId, object raw)
@@ -155,9 +160,10 @@ namespace U8Co
             }
         }
 
-        static ApiResult InsertRed(WorkContext ctx, VoucherKind kind, int retId, Dictionary<string, object> head,
-            Dictionary<string, object> ret, List<RedIn> want)
+        static ApiResult InsertRed(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, GenSource[] sources,
+            List<RedIn> want)
         {
+            VoucherKind source = Kinds.Find("purchase_return");
             object co = null;
             object domH = null;
             object domB = null;
@@ -167,24 +173,23 @@ namespace U8Co
             {
                 domH = Blank(ctx.Conn, true);
                 domB = Blank(ctx.Conn, false);
-                StampRedHead(ctx, domH, head, ret, retId);
-                FillRedBody(ctx.Conn, domB, ret, want);
+                StampRedHead(ctx, domH, head, sources, want);
+                FillRedBody(ctx.Conn, domB, want);
+                StockLotDates.Carried(ctx.Conn, kind, domH, domB,
+                    Array.Exists(sources, delegate(GenSource s) { return !PermRead.CanRead(ctx.Conn, PermCheck.Of(ctx), source, s.Id); }));
                 StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
-                RedGuard guard = new RedGuard(ctx, want);
-                at.Before = guard.Before;
-                at.After = guard.After;
-                DryRun.Touched(Kinds.Find("purchase_return"), retId);
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, Kinds.Find("purchase_return"), retId);
+                StockEditSrc.GuardNew(ctx, at, StockEditSrc.RedArrival, RedLinks(want));
+                GenSources.Touched(source, sources);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
+                return GenSources.WithIds(ctx.Item, AfterSaved(ctx, kind, saved.Id, saved.SavedCode, source, sources[0].Id));
             }
             finally
             {
@@ -196,9 +201,17 @@ namespace U8Co
             }
         }
 
-        static void StampRedHead(WorkContext ctx, object dom, Dictionary<string, object> head,
-            Dictionary<string, object> ret, int retId)
+        static List<SrcNewLine> RedLinks(List<RedIn> want)
         {
+            return want.ConvertAll(delegate(RedIn line)
+            {
+                return new SrcNewLine(-line.Qty).To("iArrsId", line.LineId).To("iPOsID", AsId(CoRows.Col(line.Src, "PoLine")));
+            });
+        }
+
+        static void StampRedHead(WorkContext ctx, object dom, Dictionary<string, object> head, GenSource[] sources, List<RedIn> want)
+        {
+            Dictionary<string, object> ret = want[0].Ret;
             string date = Or(Text(head, "ddate"), ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
             string maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
             object row = DomRows.AddRow(dom);
@@ -219,11 +232,7 @@ namespace U8Co
                 Put(dom, row, schema, "iexchrate", Rate(CoRows.Col(ret, "nflat")).ToString("0.##########", CultureInfo.InvariantCulture));
                 Copy(dom, row, schema, "itaxrate", CoRows.Col(ret, "iTaxRate"));
                 Put(dom, row, schema, "csource", RedInSource);
-                Copy(dom, row, schema, "cordercode", CoRows.Col(ret, "PoCode"));
-                Put(dom, row, schema, "carvcode", CoRows.Col(ret, "ArrCode"));
-                Copy(dom, row, schema, "darvdate", CoRows.Col(ret, "ArrDate"));
-                // U8 参照到货单生成的入库写 ipurarriveid（=到货单 ID），iarriveid 留空。
-                Put(dom, row, schema, "ipurarriveid", retId.ToString(CultureInfo.InvariantCulture));
+                StampRedSource(dom, row, schema, sources, want);
                 Put(dom, row, schema, "bredvouch", "1");
                 Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
@@ -238,22 +247,38 @@ namespace U8Co
             }
         }
 
-        static void FillRedBody(object conn, object dom, Dictionary<string, object> ret, List<RedIn> want)
+        // 来源单号：一张退货单时写它的号、日期和主键（U8 参照到货单生成的入库写 ipurarriveid，iarriveid 留空）；
+        // 多张时留空，由各行的 cbarvcode / iarrsid 指明，订单号只在各行同一订单时写。
+        static void StampRedSource(object dom, object row, List<string> schema, GenSource[] sources, List<RedIn> want)
         {
-            CurrencyCalc fx = FxOf(conn, ret);
-            string headRate = CoRows.Col(ret, "iTaxRate");
+            if (sources.Length > 1)
+            {
+                Copy(dom, row, schema, "cordercode", OnePo(want.ConvertAll(delegate(RedIn one) { return CoRows.Col(one.Src, "cPOID"); })));
+                return;
+            }
+            Dictionary<string, object> ret = want[0].Ret;
+            Copy(dom, row, schema, "cordercode", CoRows.Col(ret, "PoCode"));
+            Put(dom, row, schema, "carvcode", CoRows.Col(ret, "ArrCode"));
+            Copy(dom, row, schema, "darvdate", CoRows.Col(ret, "ArrDate"));
+            Put(dom, row, schema, "ipurarriveid", sources[0].Id.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // 各张退货单的币种、汇率相同（PuGenSame），行税率缺省取各自的退货单。
+        static void FillRedBody(object conn, object dom, List<RedIn> want)
+        {
+            CurrencyCalc fx = FxOf(conn, want[0].Ret);
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < want.Count; i++)
             {
                 object row = DomRows.AddRow(dom);
                 try
                 {
-                    StampRedLine(dom, row, schema, ret, want[i]);
+                    StampRedLine(dom, row, schema, want[i]);
                     // 负数量：金额随之为负，单价仍为正（同 PuRet）。
                     Dictionary<string, object> priced = PuPriceOverride.Apply(want[i].Src, want[i].Raw, fx, true);
-                    PutAmounts(dom, row, schema, Amounts(priced, -want[i].Qty, fx, headRate));
+                    PutAmounts(dom, row, schema, Amounts(priced, -want[i].Qty, fx, CoRows.Col(want[i].Ret, "iTaxRate")));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
-                    ApplyQty(conn, dom, row, schema);
+                    StockUnits.ApplySource(conn, dom, row, want[i].Src, schema);
                 }
                 finally
                 {
@@ -262,8 +287,9 @@ namespace U8Co
             }
         }
 
-        static void StampRedLine(object dom, object row, List<string> schema, Dictionary<string, object> ret, RedIn line)
+        static void StampRedLine(object dom, object row, List<string> schema, RedIn line)
         {
+            Dictionary<string, object> ret = line.Ret;
             Dictionary<string, object> src = line.Src;
             string qty = (-line.Qty).ToString("0.######", CultureInfo.InvariantCulture);
             Put(dom, row, schema, "autoid", "");
@@ -284,99 +310,12 @@ namespace U8Co
             Copy(dom, row, schema, "cbatch", line.Batch);
             Copy(dom, row, schema, "cposition", line.Pos);
             Copy(dom, row, schema, "cbmemo", line.Memo);
-        }
-
-        // Insert 前在同一事务里加锁重读可入库数量并记下 fValidInQuan、订单行 iReceivedQTY；提交前核对 fValidInQuan 移动了 −数量。
-        sealed class RedGuard
-        {
-            readonly WorkContext _ctx;
-            readonly List<RedIn> _lines;
-            readonly List<decimal> _valid = new List<decimal>();
-            readonly List<decimal> _recv = new List<decimal>();
-
-            public RedGuard(WorkContext ctx, List<RedIn> lines)
+            bool sameLot = StockLotDates.SameLot(CoRows.Col(src, "SrcBatch"), line.Batch);
+            for (int i = 0; i < ArrCopyCols.Length; i++)
             {
-                _ctx = ctx;
-                _lines = lines;
-            }
-
-            public void Before(object conn)
-            {
-                for (int i = 0; i < _lines.Count; i++)
+                if (sameLot || !StockLotDates.LotDate(ArrCopyCols[i]))
                 {
-                    RedIn line = _lines[i];
-                    RequireRetLeft(line, Num(Rows.Scalar(conn, RetInLeftSql, new object[] { line.LineId })));
-                    _valid.Add(Num(Rows.Scalar(conn, RetInSql, new object[] { line.LineId })));
-                    _recv.Add(PoRecv(conn, line));
-                }
-            }
-
-            public void After(object conn)
-            {
-                for (int i = 0; i < _lines.Count; i++)
-                {
-                    RedIn line = _lines[i];
-                    decimal now = Num(Rows.Scalar(conn, RetInSql, new object[] { line.LineId }));
-                    // 未覆盖：订单行累计入库是否也减去本次数量，先只记审计。
-                    CoRows.Note(_ctx.Item, "退货行 " + line.LineId.ToString(CultureInfo.InvariantCulture)
-                        + " iReceivedQTY " + _recv[i].ToString(CultureInfo.InvariantCulture)
-                        + "→" + PoRecv(conn, line).ToString(CultureInfo.InvariantCulture));
-                    if (!StockUnits.QtySame(_valid[i] - now, line.Qty))
-                    {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有回写采购退货单累计入库数量");
-                    }
-                }
-            }
-
-            static decimal PoRecv(object conn, RedIn line)
-            {
-                int po = AsId(CoRows.Col(line.Src, "PoLine"));
-                return po > 0 ? Num(Rows.Scalar(conn, PoRecvSql, new object[] { po })) : 0m;
-            }
-        }
-
-        // 删除来源为采购到货单的采购入库（参照到货单生成的蓝字、参照采购退货单生成的红字，StockCo.RefuseBuy 都放行）：
-        // 在同一事务里核对到货 / 退货行 fValidInQuan（删后 = 删前 − 本单该行入库数量，红字为负所以是加回），没退就回滚。
-        // 红字删除回写已在测试账套核对；蓝字路径尚未核对。由 StockCo.Delete 接入。
-        internal static void GuardArrUndo(StockAt at, int rdId)
-        {
-            ArrUndo undo = new ArrUndo();
-            undo.RdId = rdId;
-            at.Before = undo.Before;
-            at.After = undo.After;
-        }
-
-        sealed class ArrUndo
-        {
-            const string UsedSql = "select convert(varchar(20), r.iArrsId) as ArrLine,"
-                + " convert(varchar(40), sum(isnull(r.iQuantity,0))) as Qty from rdrecords01 r"
-                + " where r.ID=? and isnull(r.iArrsId,0)<>0 group by r.iArrsId";
-
-            public int RdId;
-            readonly List<int> _ids = new List<int>();
-            readonly List<decimal> _expect = new List<decimal>();
-
-            public void Before(object conn)
-            {
-                List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, UsedSql, new object[] { RdId });
-                for (int i = 0; rows != null && i < rows.Count; i++)
-                {
-                    int id = AsId(CoRows.Col(rows[i], "ArrLine"));
-                    decimal valid = Num(Rows.Scalar(conn, RetInSql, new object[] { id }));
-                    _ids.Add(id);
-                    _expect.Add(valid - Num(CoRows.Col(rows[i], "Qty")));
-                }
-            }
-
-            public void After(object conn)
-            {
-                for (int i = 0; i < _ids.Count; i++)
-                {
-                    decimal now = Num(Rows.Scalar(conn, RetInSql, new object[] { _ids[i] }));
-                    if (!StockUnits.QtySame(now, _expect[i]))
-                    {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有回退到货单累计入库数量");
-                    }
+                    Copy(dom, row, schema, ArrCopyCols[i], CoRows.Col(src, ArrCopyCols[i]));
                 }
             }
         }
@@ -388,6 +327,8 @@ namespace U8Co
             public string Batch;
             public string Memo;
             public string Pos;
+            // 所属退货单表头。
+            public Dictionary<string, object> Ret;
             public Dictionary<string, object> Src;
             public Dictionary<string, object> Raw;
         }

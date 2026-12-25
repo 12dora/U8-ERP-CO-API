@@ -24,9 +24,24 @@ namespace U8Co
             return row == null ? 0 : CoRows.AsId(CoRows.Col(row, "n"));
         }
 
+        // 在自己的事务里删除一张库存单据：清货位、清序列号、Delete、核对，一起提交或回滚。
+        public static void RunDelete(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
+        {
+            ClearBins(ctx, co, at, kind, id);
+            StockSnDel.Run(ctx, at, kind, id, delegate { StockCall.RunAt(ctx, co, at); });
+        }
+
+        // 在调用方的事务里删除时用（StockGenSalePart），调用方随后 RunIn。
+        public static void ClearOnDelete(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
+        {
+            ClearBins(ctx, co, at, kind, id);
+            StockSnDel.Wrap(ctx, at, kind, id);
+        }
+
         // 库存删除（StockCo.Delete）：Before 里有货位记录就 ClearPosition 并把 Delete 的 bList 改成 true，
         // 没有货位记录照旧 bList=false；After 里确认货位记录和表头都已没有。采购入库另查发票、结算。原有 Before / After 照常执行。
-        public static void ClearOnDelete(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
+        // 有序列号明细的另经 U8 序列号组件删掉（StockSnDel），否则 Delete 会卡在模态界面。
+        static void ClearBins(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
         {
             DelClear clear = new DelClear();
             clear.Ctx = ctx;
@@ -38,12 +53,29 @@ namespace U8Co
             clear.InnerAfter = at.After;
             at.Before = clear.Before;
             at.After = clear.After;
-            // 有序列号明细的先经 U8 序列号组件删掉（StockSnDel），否则 Delete 会卡在模态界面。
-            StockSnDel.Wrap(ctx, at, kind, id);
         }
 
-        // 形态转换单、组装单、拆卸单、盘点单弃审：U8 删除生成的 08/09 前不清货位，有货位记录就报「已经指定了货位」；
-        // 在同一事务里先按删除 08/09 的做法清掉（调拨单弃审由 U8 自己处理）。
+        // 会生单的来源单据弃审（在其事务里，组件调用之前）：锁住审核生成的其他出入库单，登记预演映像。其他调用原样。
+        // 调拨单只用这一步：生成单已审核的拒绝、货位记录的清除都由 U8 自己处理。
+        internal static void HoldMade(StockAt at, VoucherKind kind, string code)
+        {
+            if (at.Method != "UnVerify" || !StockMisc.MakesVouch(kind.StType))
+            {
+                return;
+            }
+            StockCheck inner = at.Before;
+            at.Before = delegate(object conn)
+            {
+                if (inner != null)
+                {
+                    inner(conn);
+                }
+                LockMade(conn, kind, code);
+            };
+        }
+
+        // 形态转换单、组装单、拆卸单、盘点单、不合格品记录单弃审：同 HoldMade，并在锁住之后复核生成单仍未审核；
+        // U8 删除生成的 08/09 前不清货位，有货位记录就报「已经指定了货位」，先按删除 08/09 的做法清掉。
         internal static void ClearMade(WorkContext ctx, object co, StockAt at, VoucherKind kind, string code)
         {
             StockCheck inner = at.Before;
@@ -53,18 +85,26 @@ namespace U8Co
                 {
                     inner(conn);
                 }
-                foreach (string name in new string[] { "other_out", "other_in" })
+                List<StockMade> docs = LockMade(conn, kind, code);
+                StockMisc.RefuseVerified(docs);
+                foreach (StockMade made in docs)
                 {
-                    VoucherKind made = Kinds.Find(name);
-                    foreach (int id in StockMisc.MadeIds(conn, kind, made, code))
+                    if (Count(conn, made.Kind, made.Id) > 0)
                     {
-                        if (Count(conn, made, id) > 0)
-                        {
-                            Clear(ctx, co, made, id);
-                        }
+                        Clear(ctx, co, made.Kind, made.Id);
                     }
                 }
             };
+        }
+
+        static List<StockMade> LockMade(object conn, VoucherKind kind, string code)
+        {
+            List<StockMade> docs = StockMisc.Made(conn, kind, code, true);
+            foreach (StockMade made in docs)
+            {
+                DryRun.Touched(made.Kind, made.Id);
+            }
+            return docs;
         }
 
         // USERPCO ClearPosition("<RdID>", err, "<类型短码>", conn)，by-ref {1,2,3}。返回 false 或 err 非空即 409。
@@ -220,7 +260,7 @@ namespace U8Co
             return rds;
         }
 
-        static int LinePosCount(object conn, int id, string stType, int rds)
+        internal static int LinePosCount(object conn, int id, string stType, int rds)
         {
             Dictionary<string, object> row = Rows.One(conn, LinePosCountSql, new object[] { id, stType, rds });
             return row == null ? 0 : CoRows.AsId(CoRows.Col(row, "n"));

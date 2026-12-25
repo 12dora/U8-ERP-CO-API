@@ -17,6 +17,7 @@ namespace U8Co
             + " from ComputationUnit u join ComputationGroup g on g.cGroupCode=u.cGroupCode where u.cComunitCode=?";
         const string DeptSql = "select convert(varchar(10), isnull(bDepEnd,0)) as leaf from Department where cDepCode=?";
         const string WhSql = "select convert(varchar(10), dWhEndDate, 23) as ended from Warehouse where cWhCode=?";
+        const string FactorySql = "select count(*) as n from Factory where cFactoryCode=?";
         const string CodeSql = "select count(*) as n from mom_order where MoCode=?";
         // 调用前的最大 MoId 和数据库时间在同一个查询里取，拿不到新 MoId 时 MoCreateLost 按两者找。
         const string MarkSql = "select convert(varchar(20), isnull(max(MoId),0)) as n, convert(varchar(23), getdate(), 121) as t"
@@ -41,14 +42,20 @@ namespace U8Co
             ask.QtyDigits = Digits(conn);
             for (int i = 0; i < ask.Lines.Count; i++)
             {
-                MoLine line = ask.Lines[i];
-                CheckQty(line, ask.QtyDigits);
-                CheckInv(conn, line);
-                CheckRefs(conn, line);
-                CheckAux(conn, line, ask.QtyDigits);
-                CheckWh(conn, line, line.Cells.Text("supply_wh_code"));
-                CheckComps(conn, line, ask.QtyDigits);
+                CheckLine(conn, ask.Lines[i], ask.QtyDigits);
             }
+        }
+
+        // 一行的全部检查（新增订单、修改时新增行共用）。
+        internal static void CheckLine(object conn, MoLine line, int digits)
+        {
+            CheckQty(line, digits);
+            CheckInv(conn, line);
+            CheckRefs(conn, line);
+            CheckAux(conn, line, digits);
+            CheckWh(conn, line, line.Cells.Text("supply_wh_code"));
+            CheckPlan(conn, line, digits);
+            CheckComps(conn, line, digits);
         }
 
         // 行的辅计量：U8 按 aux_qty × 换算率重算数量，对不上时会悄悄改掉 qty，所以先核对。
@@ -66,6 +73,17 @@ namespace U8Co
                 throw Bad(line, "计量单位不存在：" + unit);
             }
             AuxFits(line, CoRows.Col(row, "kind") == "2", MoCreateSql.Dec(CoRows.Col(row, "rate")), digits);
+        }
+
+        // 修改子件的自由项（清空的不查）。
+        internal static void CheckFrees(object conn, MoLine line, string inv, MoCells cells)
+        {
+            Dictionary<string, object> row = Rows.One(conn, InvSql, new object[] { inv });
+            if (row == null)
+            {
+                throw Bad(line, "子件存货不存在：" + inv);
+            }
+            Frees(line, row, inv, cells);
         }
 
         internal static void AuxFits(MoLine line, bool floating, decimal unitRate, int digits)
@@ -87,6 +105,34 @@ namespace U8Co
             }
         }
 
+        // 计划数量的小数位和工厂。
+        static void CheckPlan(object conn, MoLine line, int digits)
+        {
+            object mrp = line.Cells.Get("mrp_qty");
+            if (mrp != null && decimal.Round((decimal)mrp, digits) != (decimal)mrp)
+            {
+                throw Bad(line, "mrp_qty 最多 " + BomReq.Num(digits) + " 位小数（U8 存货数量小数位）");
+            }
+            CheckFactory(conn, line, line.Cells.Text("factory_code"));
+        }
+
+        // 账套没启用多工厂时 U8 不读工厂编码、也不报错，所以拒绝；编码须在工厂档案里。
+        static void CheckFactory(object conn, MoLine line, string factory)
+        {
+            if (factory.Length == 0)
+            {
+                return;
+            }
+            if (!AccOption.Bool(conn, "AA", "MultiFactoryEnabled", false))
+            {
+                throw Bad(line, "账套没有启用多工厂，不能给 factory_code");
+            }
+            if (Count(conn, FactorySql, factory) == 0)
+            {
+                throw Bad(line, "工厂不存在：" + factory);
+            }
+        }
+
         // 子件存货是否能做子件、与母件相同、供应方式等由 U8 判断；这里只查编码存在、未停用和数量小数位。
         static void CheckComps(object conn, MoLine line, int digits)
         {
@@ -104,6 +150,7 @@ namespace U8Co
                 NotEnded(line, row, "存货 " + comp.InvCode);
                 Frees(line, row, comp.InvCode, comp.Cells);
                 CheckWh(conn, line, comp.Cells.Text("wh_code"));
+                CheckFactory(conn, line, comp.Cells.Text("factory_code"));
             }
         }
 
@@ -164,7 +211,7 @@ namespace U8Co
             for (int i = 1; i <= 10; i++)
             {
                 string n = BomReq.Num(i);
-                if (cells.Has("free" + n) && CoRows.Col(row, "f" + n) != "1")
+                if (cells.Text("free" + n).Length > 0 && CoRows.Col(row, "f" + n) != "1")
                 {
                     throw Bad(line, "存货 " + inv + " 没有启用自由项 free" + n);
                 }

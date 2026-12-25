@@ -10,9 +10,8 @@ namespace U8Co
     {
         public CompatEval Eval;
         public CompatInventory Latest;
-        public CompatInventory Baseline;
-        public bool ServerDone;
-        public string ServerError;
+        // 接受基线之后自动记录的条目数。
+        public int Recorded;
         public string Summary;
         public string Health;
         object _baseline;
@@ -23,18 +22,16 @@ namespace U8Co
 
         public static CompatSnapshot Empty()
         {
-            return Build(new CompatEval(), new CompatInventory(), null, false, null);
+            return Build(new CompatEval(), new CompatInventory(), null, 0);
         }
 
-        public static CompatSnapshot Build(CompatEval eval, CompatInventory latest, CompatInventory baseline, bool serverDone,
-            string serverError)
+        public static CompatSnapshot Build(CompatEval eval, CompatInventory latest, CompatInventory baseline,
+            int recorded)
         {
             CompatSnapshot s = new CompatSnapshot();
             s.Eval = eval;
             s.Latest = latest;
-            s.Baseline = baseline;
-            s.ServerDone = serverDone;
-            s.ServerError = serverError;
+            s.Recorded = recorded;
             s.Summary = eval.Summary;
             s.Health = HealthOf(eval, latest.CheckedAt);
             s._baseline = CompatView.BaselineOf(baseline);
@@ -65,6 +62,7 @@ namespace U8Co
             body["databases"] = _databases;
             body["changes"] = _changes;
             body["changes_truncated"] = _truncated;
+            body["recorded"] = Recorded;
             if (detail)
             {
                 body["inventory"] = CompatView.Inventory(Eval);

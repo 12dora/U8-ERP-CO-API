@@ -12,7 +12,7 @@ namespace U8Co
     }
 
     // 采购订单可写字段。表头 darrivedate 只作为表体计划到货日的缺省，不写进订单头。
-    internal static class PuFields
+    internal static partial class PuFields
     {
         internal const string HeadExact = "cvencode,cdepcode,cpersoncode,cptcode,cbustype,cexch_name,nflat,itaxrate,dpodate,cmemo,darrivedate";
         internal const string LineExact = "cinvcode,iquantity,iunitprice,itaxprice,ipertaxrate,darrivedate,cbmemo,cunitid,inum";

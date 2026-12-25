@@ -244,6 +244,7 @@ namespace U8Co
         // 键的写法未在客户端核对，单号和主键两种都查。
         public static string LockedBy(object conn, string type, string code, int id)
         {
+            // SQL 豁免：占用标记，U8 客户端也用 NOLOCK 读；别的会话未提交的占用也要算占用。
             string sql = "select top 1 isnull(cWorkStation,N'') as ws from LockVouch with (NOLOCK) "
                 + "where cVouchType=? and (ID=? or ID=?)";
             string key = id.ToString(System.Globalization.CultureInfo.InvariantCulture);

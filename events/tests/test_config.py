@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 from co.client.u8co_kinds import KIND_NAMES
-from co.client.u8co_gl_arc import READ_ARCHIVES
+from co.client.u8co_arc_names import READ_ARCHIVES
 from u8co_events.config import (
     ARCHIVE_PREFIX,
     DEFAULT_ARCHIVES,

@@ -55,7 +55,7 @@ namespace U8Co
         }
 
         // 删除时核对 U8 回退来源单据的累计数量 / 标记：来料检验单、来料不良品处理单、到货单、调拨申请单（没退就回滚）。
-        static void GuardUndo(StockAt at, VoucherKind kind, Dictionary<string, object> before, int id)
+        static void GuardUndo(WorkContext ctx, StockAt at, VoucherKind kind, Dictionary<string, object> before, int id)
         {
             if (kind.StType == "12")
             {
@@ -68,17 +68,13 @@ namespace U8Co
             {
                 return;
             }
-            if (source == "来料检验单")
-            {
-                StockGen.GuardQmUndo(at, id);
-            }
-            else if (source == RejSrc.Incoming.Title)
+            if (source == RejSrc.Incoming.Title)
             {
                 StockGen.GuardRejUndo(at, id);
             }
-            else if (source == "采购到货单")
+            else if (source == "来料检验单" || source == "采购到货单")
             {
-                StockGen.GuardArrUndo(at, id);
+                StockEditSrc.GuardUndo(ctx, at, kind, id, StockEditSrc.CheckSource(source, StockPurIn.IsRed(ctx.Conn, id)));
             }
         }
     }

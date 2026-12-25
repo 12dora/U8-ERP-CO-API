@@ -10,7 +10,6 @@ namespace U8Co
     // 未覆盖：VoucherSave 状态 1 带 A 行是否按新行数量加订单行 iFHQuantity（核对同修改：SaleGen.EditCheck）。
     internal static partial class SaleEditMore
     {
-        const decimal Eps = 0.000001m;
         const string AddCusSql = "select cCusCode as cus from DispatchList where DLID=?";
         const string AddOrdersSql = "select distinct d.ID as id from SO_SODetails d "
             + "inner join DispatchLists x on x.iSOsID=d.iSOsID where x.DLID=?";
@@ -39,11 +38,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines.iquantity", "新增行必须填数量");
             }
             fields.Remove("iquantity");
-            decimal value;
-            if (!StockUnits.Dec(Cell(qty), out value) || value <= 0m)
-            {
-                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
-            }
+            decimal value = AskQty(qty);
             row.New = plan.Neg ? -value : value;
             row.Qty = true;
             row.Fields = Texts(fields);
@@ -53,6 +48,17 @@ namespace U8Co
                 throw BridgeException.BadField("lines.cwhcode", "必须指定仓库");
             }
             return row;
+        }
+
+        // 请求的数量（正数）：修改行和新增行共用。
+        static decimal AskQty(object value)
+        {
+            decimal qty;
+            if (!StockUnits.AskQty(Cell(value), out qty) || qty <= 0m)
+            {
+                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
+            }
+            return qty;
         }
 
         static int AddSource(SaleEditPlan plan, Dictionary<string, object> map, List<SaleEditRow> adds)
@@ -92,6 +98,10 @@ namespace U8Co
             if (adds.Count == 0)
             {
                 return;
+            }
+            if (plan.NoDispatch)
+            {
+                throw FieldPath.Index(new BridgeException(400, "bad_request", "先开票、红冲的发票不能新增行"), "lines", adds[0].At);
             }
             if (plan.Kind.Name != "dispatch")
             {
@@ -176,7 +186,7 @@ namespace U8Co
                     delta = delta + row.New - row.Old;
                 }
             }
-            if (delta > left + Eps)
+            if (StockUnits.QtyOver(delta, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -197,7 +207,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "state_mismatch", "销售订单行不存在");
                 }
-                if (plan.OverOrderControlled && slot[1] + slot[2] > adds[i].SoQty + Eps)
+                if (plan.OverOrderControlled && StockUnits.QtyOver(slot[1] + slot[2], adds[i].SoQty))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }

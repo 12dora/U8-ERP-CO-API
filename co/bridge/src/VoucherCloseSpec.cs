@@ -19,6 +19,8 @@ namespace U8Co
         public bool RowClose;
         public bool RequireVerified;
         public bool VerifyDateRequired;
+        // 按行关闭、打开后表头随行：全部行关闭时表头关闭，否则打开。
+        public bool HeadFollowsRows;
         public bool WholeOpenRequiresHeadClosed;
         public bool WholeWritesLines;
         public bool WholeEmptyLines;
@@ -92,6 +94,7 @@ namespace U8Co
                 SaOrder(),
                 Sa("dispatch", 9, true, true, "sa_blue"),
                 Sa("sale_return", 10, true, true, "sa_red"),
+                SaReturnsApply(),
                 SaQuote(),
                 PuOrder(),
                 PuArrival("arrival", false, "pu_blue"),
@@ -140,6 +143,17 @@ namespace U8Co
             s.LineOrder = "";
             s.ShapeRule = shape;
             s.Vt = vt;
+            return s;
+        }
+
+        // 退货申请单表头只有关闭人列，没有关闭日期列；是否已审核按审核人判断（同申请单的读取、审核、生单）。
+        static VoucherCloseSpec SaReturnsApply()
+        {
+            VoucherCloseSpec s = Sa(ReturnsApplyRead.KindName, ReturnsApplyRead.SaVt, true, true, "");
+            s.HeadDateCol = "";
+            s.HeadSysCol = "";
+            s.VerifyDateRequired = false;
+            s.HeadFollowsRows = true;
             return s;
         }
 

@@ -17,6 +17,10 @@ namespace U8Co
         internal int MaxBefore = -1;
         // 兜底时收窄：表头 DOM 上的制单人（属性名取自 ListKinds 的制单人列），空串不收窄。
         internal string Maker = "";
+        // 保存的表头 DOM 是红字（breturnflag）：蓝字、红字共用一个类型的单据（销售发票）按它核对保存结果。
+        internal bool Red;
+        // 请求的采购发票类型（PuBillType）：三种发票同一个类型名，按它核对保存结果；其他单据为空串。
+        internal string BillType = "";
         // 认定后：库里该主键的单号。
         internal string SavedCode = "";
     }
@@ -36,13 +40,18 @@ namespace U8Co
         // 蓝字销售发票（cVouchType 专用 26、普通 27，bReturnFlag 为 0 或空）。sale_invoice 的列表定义同时列红蓝，没有类型条件。
         internal const string BlueInvoice = "h.cVouchType IN (N'26', N'27') AND ISNULL(h.bReturnFlag, 0) = 0";
 
-        // 只用于保存核对的类型条件（别名 h）：列表定义里该类型不分（列表要同时列出两种），而走这里的保存路径只新建其中一种。
-        static readonly Dictionary<string, string> SaveConds = BuildSaveConds();
+        // 红字销售发票（先开票的红字发票，cVouchType 同蓝字）。
+        internal const string RedInvoice = "h.cVouchType IN (N'26', N'27') AND ISNULL(h.bReturnFlag, 0) = 1";
 
-        static Dictionary<string, string> BuildSaveConds()
+        const string PurchaseInvoice = "purchase_invoice";
+
+        // 只用于保存核对的类型条件（别名 h），{ 蓝字, 红字 }：列表定义里该类型不分（列表要同时列出两种），保存时按表头红蓝取其一。
+        static readonly Dictionary<string, string[]> SaveConds = BuildSaveConds();
+
+        static Dictionary<string, string[]> BuildSaveConds()
         {
-            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
-            map["sale_invoice"] = BlueInvoice;
+            Dictionary<string, string[]> map = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            map["sale_invoice"] = new string[] { BlueInvoice, RedInvoice };
             return map;
         }
 
@@ -92,6 +101,7 @@ namespace U8Co
             ask.Source = ask.Id > 0 ? source : "";
             ask.MaxBefore = maxBefore;
             ask.Maker = MakerOf(ListKinds.Find(ask.KindName), head);
+            ask.Red = head != null && Values.Flag(DomAttr(head, "breturnflag"));
             return ask;
         }
 
@@ -103,6 +113,55 @@ namespace U8Co
             StockCall.AfterCheck(conn, item, delegate(object c) { id = Resolve(c, ask); }, "新单 " + ask.KindName);
             CoRows.Note(item, Note(ask, id));
             return id;
+        }
+
+        // 保存调用之后、提交之前认新单：主键属性取类型的主键列。返回值带认定的主键（Id）和库里的单号（SavedCode）。
+        internal static SavedAsk Confirm(WorkContext ctx, string kindName, object slot, object head, int maxBefore)
+        {
+            VoucherKind kind = Kinds.Find(kindName);
+            SavedAsk ask = Ask(kindName, slot, head, kind == null ? "" : kind.IdColumn, maxBefore);
+            ask.Id = Settle(ctx.Conn, ctx.Item, ask);
+            return ask;
+        }
+
+        // 采购发票：另按请求的发票类型核对新单，兜底查询也只找这一种。
+        internal static SavedAsk ConfirmInvoice(WorkContext ctx, string billType, object slot, object head, int maxBefore)
+        {
+            SavedAsk ask = Ask(PurchaseInvoice, slot, head, Kinds.Find(PurchaseInvoice).IdColumn, maxBefore);
+            ask.BillType = billType;
+            ask.Id = Settle(ctx.Conn, ctx.Item, ask);
+            return ask;
+        }
+
+        // 把认新单接到库存 Insert（USERPCO.VoucherCO，新主键槽是第 7 个参数）的事务里：调用前取最大主键，保存后、at 原有核对之前
+        // 认定新单，主键写回参数槽，后面的核对、预演、幂等登记都用它。返回值在 at 执行之后带认定的主键（Id）和库里的单号（SavedCode）。
+        internal static SavedAsk Track(StockAt at, WorkItem item, VoucherKind kind, object domH)
+        {
+            SavedAsk done = new SavedAsk();
+            StockCheck before = at.Before;
+            StockCheck after = at.After;
+            int max = -1;
+            at.Before = delegate(object conn)
+            {
+                max = MaxBefore(conn, kind.Name);
+                if (before != null)
+                {
+                    before(conn);
+                }
+            };
+            at.After = delegate(object conn)
+            {
+                SavedAsk ask = Ask(kind.Name, at.Args[6], domH, kind.IdColumn, max);
+                done.Id = Settle(conn, item, ask);
+                done.SavedCode = ask.SavedCode;
+                at.Args[6] = done.Id;
+                IdemMark.Result(kind.Name, done.Id, done.SavedCode);
+                if (after != null)
+                {
+                    after(conn);
+                }
+            };
+            return done;
         }
 
         // 审计：「新单 <类型> <主键> <单号>（主键来自 slot|dom|fallback）」。
@@ -128,7 +187,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "u8_rejected", "U8 保存后未能确定新单据的标识");
             }
-            Dictionary<string, object> row = Rows.One(conn, ReadSql(kind), new object[] { id });
+            Dictionary<string, object> row = Rows.One(conn, ReadSql(kind, ask), new object[] { id });
             if (row == null)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 保存后读不到新单据（标识 " + Id(id) + "）");
@@ -210,9 +269,9 @@ namespace U8Co
         }
 
         // 一行：单号（code）、是否属于本类型（own，类型没有任何条件时恒为 1）。
-        internal static string ReadSql(ListKind kind)
+        internal static string ReadSql(ListKind kind, SavedAsk ask)
         {
-            return "SELECT CONVERT(nvarchar(60), " + kind[ListKind.Code] + ") AS code, CASE WHEN " + TypeCond(kind)
+            return "SELECT CONVERT(nvarchar(60), " + kind[ListKind.Code] + ") AS code, CASE WHEN " + TypeCond(kind, ask)
                 + " THEN 1 ELSE 0 END AS own FROM " + kind[ListKind.Head] + " h WHERE h." + kind[ListKind.Id] + "=?";
         }
 
@@ -221,7 +280,7 @@ namespace U8Co
         {
             string id = "h." + kind[ListKind.Id];
             string sql = "SELECT TOP 2 CONVERT(varchar(20), " + id + ") AS id FROM " + kind[ListKind.Head] + " h WITH (READPAST) WHERE "
-                + id + ">? AND " + TypeCond(kind);
+                + id + ">? AND " + TypeCond(kind, ask);
             if (ask.Maker.Length > 0 && kind.Has(ListKind.Maker))
             {
                 sql = sql + " AND " + kind[ListKind.Maker] + "=?";
@@ -230,16 +289,24 @@ namespace U8Co
             return sql + " ORDER BY " + id;
         }
 
-        // 本类型条件：列表定义的同表类型条件，与 SaveConds 里保存核对专用的条件同时成立；都没有时 1=1。
-        internal static string TypeCond(ListKind kind)
+        // 本类型条件：列表定义的同表类型条件、SaveConds 里保存核对专用的条件、采购发票的发票类型同时成立；都没有时 1=1。
+        internal static string TypeCond(ListKind kind, SavedAsk ask)
         {
-            string cond = kind.Has(ListKind.Cond) ? "(" + kind[ListKind.Cond] + ")" : "";
-            string extra;
+            List<string> conds = new List<string>();
+            if (kind.Has(ListKind.Cond))
+            {
+                conds.Add("(" + kind[ListKind.Cond] + ")");
+            }
+            string[] extra;
             if (SaveConds.TryGetValue(kind[ListKind.Name], out extra))
             {
-                cond = cond.Length > 0 ? cond + " AND (" + extra + ")" : "(" + extra + ")";
+                conds.Add("(" + extra[ask.Red ? 1 : 0] + ")");
             }
-            return cond.Length > 0 ? cond : "1=1";
+            if (PuBillType.Is(ask.BillType))
+            {
+                conds.Add("h.cPBVBillType = N'" + ask.BillType + "'");
+            }
+            return conds.Count > 0 ? string.Join(" AND ", conds.ToArray()) : "1=1";
         }
 
         // 制单人：表头 DOM 上与本类型制单人列（ListKinds，去掉别名 h.）同名的属性；类型没有制单人列或读不到时空串。

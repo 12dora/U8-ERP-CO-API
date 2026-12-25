@@ -5,10 +5,10 @@ namespace U8Co
 {
     // 退货申请单（sale_return_apply）写入的分派与闸门。Dispatch.Handle 先问这里，返回 null 再走原来的路由表。
     // 新增 SaleGen.CreateApply（SaleGenApply.cs），修改、删除 ReturnsApplyEdit，审核 / 弃审在这里（VerifyVouch，VT 34）；
-    // 退货单参照退货申请单生成（type=sale_return，source_type=sale_return_apply）走 SaleGen.ReturnFromApply。关闭不开放（400）。
-    // VT 34 的保存、删除、审核由 U8 的 SaVoucherService 自行提交，桥不包 CoTrans（ReturnsApplyTran）。
+    // 退货单参照退货申请单生成（type=sale_return，source_type=sale_return_apply）走 SaleGen.ReturnFromApply。
+    // 关闭 / 打开走统一入口 VoucherClose（ReturnsApplyClose）。VT 34 的保存、删除、审核由 U8 的 SaVoucherService 自行提交，桥不包 CoTrans（ReturnsApplyTran）。
     // 功能权限（U8 授权目录 UA_Auth）：录入 SA03250101（修改同录入）、审核 SA03250102、弃审 SA03250103、删除 SA03250110；
-    // 退货单参照退货申请单 SA03020218。写路由每次现读权限（PermCheck.Require），任何 COM 调用之前。
+    // 关闭 SA03250105、打开 SA03250106、退货单参照退货申请单 SA03020218。写路由每次现读权限（PermCheck.Require），任何 COM 调用之前。
     internal static class ReturnsApply
     {
         const string V = "/u8co/v1/vouchers/";

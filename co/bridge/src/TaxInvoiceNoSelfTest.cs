@@ -145,17 +145,26 @@ namespace U8Co
         {
             PermContext denyMoney = Perm();
             Deny(denyMoney, "07", fld);
+            Refused403("tax settled 403 " + fld, denyMoney, "sale_invoice", "settled", false, "settled");
+        }
+
+        // 查询条件落在无权查看的字段上：PermFilter 在处理函数之前拒绝。
+        static void Refused403(string name, PermContext perm, string type, string key, object value, string field)
+        {
+            WorkItem item = ListItem();
+            item.Path = VoucherSearch.Path;
+            item.Body["type"] = type;
+            item.Body[key] = value;
             try
             {
-                Search("sale_invoice", "settled", false, Ctx(denyMoney), new List<object>());
+                PermFilter.Check(perm, item);
             }
             catch (BridgeException ex)
             {
-                Expect("tax settled 403 " + fld, ex.Status == 403 && ex.Code == "no_permission"
-                    && ex.Message.IndexOf("无权按核销状态筛选", StringComparison.Ordinal) >= 0);
+                Expect(name, ex.Status == 403 && ex.Code == "no_permission" && ex.Field == field);
                 return;
             }
-            throw new InvalidOperationException("tax settled 403 " + fld);
+            throw new InvalidOperationException(name);
         }
 
         static void CheckMask()
@@ -214,14 +223,14 @@ namespace U8Co
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["type"] = type;
             body[key] = value;
-            return VoucherSearchSql.Build(VoucherSearchArgs.Parse(body, ctx), ps, ctx);
+            return VoucherSearchSql.Build(VoucherSearchArgs.Parse(body), ps, ctx);
         }
 
         static void CheckDefinesPerm()
         {
             PermContext deny = Perm();
             Deny(deny, "07", "B;" + Col);
-            Defines403("sale_invoice", "define14", Ctx(deny), "define14");
+            Defines403("sale_invoice", "define14", deny);
             Deny(deny, "07", "cdefine1");
             List<object> ok = new List<object>();
             string sql = SearchDefines("sale_invoice", "define8", "DEMO-001", Ctx(deny), ok);
@@ -229,7 +238,7 @@ namespace U8Co
                 && Count(sql, '?') == ok.Count);
             PermContext so = Perm();
             Deny(so, "17", Col);
-            Defines403("sale_order", "define14", Ctx(so), "define14");
+            Defines403("sale_order", "define14", so);
             CheckDefinesMask();
         }
 
@@ -262,19 +271,11 @@ namespace U8Co
             Expect("tax define attach", attached["define14"] == null);
         }
 
-        static void Defines403(string type, string key, WorkContext ctx, string part)
+        static void Defines403(string type, string key, PermContext perm)
         {
-            try
-            {
-                SearchDefines(type, key, "DEMO-001", ctx, new List<object>());
-            }
-            catch (BridgeException ex)
-            {
-                Expect("tax define 403 " + type + " " + key, ex.Status == 403 && ex.Code == "no_permission"
-                    && ex.Message.IndexOf("无权按表头自定义项 " + part + " 搜索", StringComparison.Ordinal) >= 0);
-                return;
-            }
-            throw new InvalidOperationException("tax define 403 " + type + " " + key);
+            Dictionary<string, object> defines = new Dictionary<string, object>();
+            defines[key] = "DEMO-001";
+            Refused403("tax define 403 " + type + " " + key, perm, type, VoucherSearchDefines.Field, defines, "defines." + key);
         }
 
         static string SearchDefines(string type, string key, string value, WorkContext ctx, List<object> ps)
@@ -284,7 +285,7 @@ namespace U8Co
             Dictionary<string, object> defines = new Dictionary<string, object>();
             defines[key] = value;
             body["defines"] = defines;
-            return VoucherSearchSql.Build(VoucherSearchArgs.Parse(body, ctx), ps, ctx);
+            return VoucherSearchSql.Build(VoucherSearchArgs.Parse(body), ps, ctx);
         }
 
         static void CheckApplyLines()
@@ -304,7 +305,7 @@ namespace U8Co
             List<object> sps = new List<object>();
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["type"] = "sale_invoice";
-            string sql = VoucherSearchSql.Build(VoucherSearchArgs.Parse(body, ctx), sps, ctx);
+            string sql = VoucherSearchSql.Build(VoucherSearchArgs.Parse(body), sps, ctx);
             Expect("tax apply search", sql.IndexOf("OUTER APPLY", StringComparison.Ordinal) >= 0
                 && sql.IndexOf("b.cInvCode", StringComparison.Ordinal) >= 0 && (int)sps[0] == 51
                 && (string)sps[1] == "M1" && (int)sps[2] == 0 && Count(sql, '?') == sps.Count);

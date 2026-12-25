@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 由桥在调用 U8 之前查的其余写入功能权限：总账凭证、货位调整单、退货申请单、销售报价单、项目档案。
+    // 由桥在调用 U8 之前查的其余写入功能权限：总账凭证、货位调整单、退货申请单、销售报价单、供应商存货调价单、项目档案。
     // 功能 id 按 U8 授权目录（UA_Auth）核对。只查功能权限，没有数据权限对象。处理函数用 PermCheck.Require(ctx, 规则键) 取。
     internal static partial class PermRegistry
     {
@@ -52,6 +52,7 @@ namespace U8Co
             AddDoc(rules, PositionAdjust.KindName, "货位调整单", new string[] { "ST010806", "ST010806", "ST010802", "ST010803" });
             AddDoc(rules, ReturnsApplyRead.KindName, "退货申请单", new string[] { "SA03250101", "SA03250110", "SA03250102", "SA03250103" });
             AddDoc(rules, SaleQuoteRead.KindName, "销售报价单", new string[] { "SA03000102", "SA03000108", "SA03000103", "SA03000111" });
+            AddDoc(rules, PuPriceReq.KindName, "供应商存货调价单", new string[] { "PU061501", "PU061506", "PU061503", "PU061504" });
             rules.Add(R(DocGenKey("sale_return", ReturnsApplyRead.KindName), "退货单参照退货申请单", A("SA03020218")));
             rules.Add(R(DocGenKey("sale_order", SaleQuoteRead.KindName), "销售订单参照报价单", A("SA03010124")));
             // 项目档案维护：「项目目录」AS029、「项目编辑」AS029M。
@@ -59,7 +60,10 @@ namespace U8Co
             for (int i = 0; i < ops.Length; i++)
             {
                 rules.Add(R(ArcGuard.RuleKey("project", ops[i]), "项目档案维护", A("AS029", "AS029M")));
+                rules.Add(R(ArcGuard.RuleKey("project_category", ops[i]), "项目分类维护", A("AS029", "AS029M")));
             }
+            // 批次档案修改：EAI 组件对批次档案的编辑功能号 AS703E。
+            rules.Add(R(ArcGuard.RuleKey("batch_property", "update"), "批次档案修改", A("AS703E")));
             return rules.ToArray();
         }
 

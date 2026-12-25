@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // vouchers/list、stock/current 与 stock/position_moves：只读 SQL，跑在读线程池上，只用 ctx.Conn，不碰 ctx.Session。
+    // vouchers/list、stock/current、stock/position_moves 与序列号路由（ListSn）：只读 SQL，跑在读线程池上，只用 ctx.Conn，不碰 ctx.Session。
     // 分页用主键 keyset（after = 上一页的 next）。watermark 在查询前取，下一轮作为 changed_since 传回。
     internal static class ListRoutes
     {
@@ -28,6 +28,11 @@ namespace U8Co
         public static void Check(string op, Dictionary<string, object> body)
         {
             string name = OpName(op);
+            if (ListSn.Owns(name))
+            {
+                ListSn.Check(name, body);
+                return;
+            }
             if (name == VouchersOp)
             {
                 ListArgs.Vouchers(body);
@@ -50,6 +55,10 @@ namespace U8Co
         {
             string name = OpName(op);
             Dictionary<string, object> body = ctx.Item == null ? null : ctx.Item.Body;
+            if (ListSn.Owns(name))
+            {
+                return ListSn.Handle(ctx, name);
+            }
             if (name == VouchersOp)
             {
                 return Vouchers(ctx, ListArgs.Vouchers(body));

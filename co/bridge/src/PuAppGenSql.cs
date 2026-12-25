@@ -9,8 +9,8 @@ namespace U8Co
     {
         // 事务里重新核对时加在请购单表头、表体上的锁：到提交为止请购单不能被关闭、弃审、修改。
         const string Locked = " with (updlock, holdlock)";
-        const string HeadSql = "select a.cCode, a.cVerifier, a.cCloser, a.cChanger, a.cChangVerifier, a.cBusType, a.cPTCode,"
-            + " a.cDepCode, a.cPersonCode, a.cMemo,"
+        static readonly string HeadSql = "select a.cCode, a.cVerifier, a.cCloser, a.cChanger, a.cChangVerifier, a.cBusType, a.cPTCode,"
+            + " a.cDepCode, a.cPersonCode, a.cMemo" + GenDefines.HeadCols("a") + ","
             + " convert(varchar(5), isnull((select top 1 f.borderrequisitions from pubizflow f"
             + " where f.iflowid=a.iflowid and isnull(f.bFlowProcess,0)=1),1)) as FlowOk"
             + " from PU_AppVouch a{0} where a.ID=?";
@@ -100,10 +100,17 @@ namespace U8Co
             });
             FillCurrency(head, lines, ctx.HomeCurrency, AccOption.Bool(ctx.Conn, "PU", CurrencyOption, false));
             bool price = AccOption.Bool(ctx.Conn, "PU", PriceOption, false);
+            bool lookup = AccOption.Bool(ctx.Conn, "PU", LookupOption, false);
             int at = 0;
             GenSources.Each(ctx.Item, sources, delegate(GenSource one)
             {
-                EachLine(one.Lines, delegate(int i) { FillLine(lines[at++], head, ctx.HomeCurrency, price); });
+                EachLine(one.Lines, delegate(int i)
+                {
+                    PuAppGenLine line = lines[at++];
+                    line.Lookup = lookup && !HasPrice(line.Fields);
+                    line.OwnTax = PuFields.Has(line.Fields, "ipertaxrate");
+                    FillLine(line, head, ctx.HomeCurrency, price);
+                });
             });
             return lines;
         }

@@ -122,6 +122,11 @@ def _has_value(head: object) -> bool:
     return isinstance(head, dict) and any(value is not None for value in head.values())
 
 
+def _structural(row: dict) -> bool:
+    """op 不是 update 的行增删订单行，按整单编号算，不看行上还有没有别的字段。"""
+    return any(value is not None and value != "update" for key, value in row.items() if key.lower() == "op")
+
+
 def _with_parts(route: str, payload: dict) -> list[str]:
     found = _plain(route, payload)
     if payload.get("type") != _MO:
@@ -130,7 +135,8 @@ def _with_parts(route: str, payload: dict) -> list[str]:
     rows = [row for row in lines if isinstance(row, dict)] if isinstance(lines, list) else []
     keys = {key.lower() for row in rows for key, value in row.items() if value is not None}
     named = [_ident(route, kind=f"{_MO}+{name}") for name in _MO_PARTS if name in keys]
-    if named and route == _UPDATE and (keys - _MO_OTHER or _has_value(payload.get("head"))):
+    fields = keys - _MO_OTHER or _has_value(payload.get("head")) or any(_structural(row) for row in rows)
+    if named and route == _UPDATE and fields:
         named = found + named
     # 整行是引用时看不到它带了哪些键。
     return (named or found) + ([_unknown(route)] if _REF in keys else [])

@@ -33,7 +33,7 @@ namespace U8Co
                 }
             }
             AddLines(ctx, co, doms, plan);
-            if (plan.Invoice)
+            if (plan.Invoice && !plan.NoDispatch)
             {
                 PinInvoice(ctx, doms);
             }

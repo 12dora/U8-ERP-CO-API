@@ -123,7 +123,8 @@ namespace U8Co
             Copy(dom, row, schema, "cbmemo", PuGenHead.Pick(line.Raw, "cbmemo", CoRows.Col(src, "cbMemo")));
             GenDefines.StampLine(dom, row, schema, line.Raw, src);
             Put(dom, row, schema, "iquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
-            PutUnit(dom, row, schema, line);
+            line.Aux.Put(dom, row, schema, 1);
+            PuSrcFree.Put(dom, row, schema, src);
             Put(dom, row, schema, "iposid", line.PoLine.ToString(CultureInfo.InvariantCulture));
             Put(dom, row, schema, "cordercode", CoRows.Col(line.Po, "cPOID"));
             Put(dom, row, schema, "corufts", CoRows.Col(line.Po, "PoUfts"));
@@ -132,19 +133,6 @@ namespace U8Co
             Put(dom, row, schema, "binspect", "0");
             Put(dom, row, schema, "irowno", no);
             Put(dom, row, schema, "ivouchrowno", no);
-        }
-
-        // 没有辅计量时 inum 写 0（实测核对）；有时写 cunitid、iinvexchrate 和 inum = round(数量 / 换算率, 6)。
-        static void PutUnit(object dom, object row, List<string> schema, ArrLine line)
-        {
-            if (line.Rate <= 0m)
-            {
-                Put(dom, row, schema, "inum", "0");
-                return;
-            }
-            Put(dom, row, schema, "cunitid", line.Unit);
-            Put(dom, row, schema, "iinvexchrate", StockUnits.Price(line.Rate));
-            Put(dom, row, schema, "inum", StockUnits.Price(line.Qty / line.Rate));
         }
 
         static void PutPairs(object dom, object row, List<string> schema, string[] pairs)

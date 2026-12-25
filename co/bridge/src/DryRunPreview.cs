@@ -10,7 +10,7 @@ namespace U8Co
     // 先是请求本身的 type/id（生单是来源单据），再按登记顺序是 Created / Touched，去重，最多 MaxDocs 张。
     // 表名、列名只来自 VoucherKind 并加方括号；id 走参数。列名转小写，值的写法见 DryRunValue。
     // 每份映像先过同类型 vouchers/load 的读取权限（功能、记录、字段遮蔽，PermRead.Preview）：读不了的只给 type / id。
-    // 生单的来源有一张读不了时，新单据的映像也只给 type / id：新单据的内容由来源带出。
+    // 生单的来源、修改时新增行的来源有一张读不了时，新单据 / 本单的映像也只给 type / id：内容由来源带出。
     internal static class DryRunPreview
     {
         const string GeneratePath = "/u8co/v1/vouchers/generate";
@@ -41,7 +41,7 @@ namespace U8Co
             return docs;
         }
 
-        // 生单的来源（Own 登记的）里有操作员读不了的。
+        // 生单的来源（Own 登记的）、修改时新增行的来源（DocMark.Source）里有操作员读不了的。
         static bool Closed(object conn, DryRunState s, List<VoucherKind> kinds, List<int> ids)
         {
             bool closed = false;
@@ -49,6 +49,10 @@ namespace U8Co
             for (int i = 0; i < sources && !closed; i++)
             {
                 closed = !PermRead.CanRead(conn, s, kinds[i], ids[i]);
+            }
+            for (int i = 0; i < s.SourceIds.Count && !closed; i++)
+            {
+                closed = !PermRead.CanRead(conn, s, s.SourceKinds[i], s.SourceIds[i]);
             }
             return closed;
         }

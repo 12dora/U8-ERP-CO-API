@@ -209,7 +209,7 @@ namespace U8Co
             CaptureExpect(node, row);
         }
 
-        static int FindNewByPlan(SaleEditPlan plan, List<Dictionary<string, object>> now, HashSet<int> taken, SaleEditRow add)
+        internal static int FindNewByPlan(SaleEditPlan plan, List<Dictionary<string, object>> now, HashSet<int> taken, SaleEditRow add)
         {
             string col = plan.Invoice ? "dl" : (plan.Red ? "orig" : "so");
             int wantSrc = plan.Invoice || plan.Red ? add.Src : add.SoLine;
@@ -220,7 +220,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                if (Math.Abs(PuInv.Num(CoRows.Col(now[i], "q")) - add.New) <= Eps)
+                if (StockUnits.QtySame(PuInv.Num(CoRows.Col(now[i], "q")), add.New))
                 {
                     return id;
                 }

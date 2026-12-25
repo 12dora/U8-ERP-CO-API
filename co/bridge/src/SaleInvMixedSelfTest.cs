@@ -327,7 +327,7 @@ namespace U8Co
             Dictionary<string, object> retMeta = MetaGenerate.Of("sale_invoice", "sale_return");
             Dictionary<string, object> flushMeta = MetaGenerate.Of("sale_invoice", "sale_invoice");
             Expect("meta ret extra", HasSpan(retMeta["head"], "chdefine") && HasSpan(retMeta["lines"], "cbdefine"));
-            Expect("meta flush no extra", !HasSpan(flushMeta["head"], "chdefine") && !HasSpan(flushMeta["lines"], "cbdefine"));
+            Expect("meta flush extra", HasSpan(flushMeta["head"], "chdefine") && HasSpan(flushMeta["lines"], "cbdefine"));
             MetaFieldsAsk ask = new MetaFieldsAsk();
             ask.Kind = inv;
             ask.Op = "generate";

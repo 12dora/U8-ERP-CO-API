@@ -79,6 +79,8 @@ ACCESS = {
     "co:fa/changes/create": WRITE,  # 固定资产变动单新增
     "co:stock/current": READ,
     "co:stock/position_moves": READ,
+    "co:stock/serials": READ,
+    "co:stock/serial_history": READ,
     "co:workflow/state": READ,
     "co:workflow/history": READ,
     "co:workflow/tasks": READ,
@@ -218,6 +220,7 @@ ACCESS = {
     "co:idempotency/status": READ,
     # 字段标签、单据查询、批量读取单据和档案；设置指纹与单据画像。
     "co:meta/fields": READ,
+    "co:meta/accounts": READ,
     "co:meta/settings_fingerprint": READ,
     "co:meta/parity_profile": READ,
     "co:vouchers/search": READ,

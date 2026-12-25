@@ -18,6 +18,7 @@ namespace U8Co
         static readonly string OutRowsSql = "select convert(varchar(20), b.ID) as id, convert(varchar(20), b.AutoID) as autoid,"
             + " convert(varchar(20), b.iDLsID) as line, convert(varchar(40), isnull(b.iQuantity,0)) as qty,"
             + " isnull(b.cBatch,'') as batch, isnull(b.cPosition,'') as pos,"
+            + " isnull(convert(varchar(10), b.dMadeDate, 23),'') as made, isnull(convert(varchar(10), b.dVDate, 23),'') as valid,"
             + " (select count(*) from InvPosition p where p.RdID=b.ID and p.RdsID=b.AutoID and p.cvouchtype='32'"
             + " and p.cPosCode=b.cPosition) as binned, " + PropOkExpr() + " as propok from rdrecords32 b where b.ID=?";
 
@@ -31,6 +32,8 @@ namespace U8Co
             public decimal Qty;
             public string Batch;
             public string Pos;
+            public string Made;
+            public string Valid;
             public bool Binned;
             public bool PropOk;
             public string Auto;
@@ -163,7 +166,9 @@ namespace U8Co
                 mark.Sign = job.Sign;
                 mark.Ask = Ask;
                 mark.Lines = lines;
+                mark.Lots = new StockLotEdit(job.Ctx.Conn, job.Kind, job.Sign < 0, loaded.Head, "AutoID");
                 mark.Mark(loaded);
+                mark.Lots.Fill(loaded.Head, loaded.Body);
                 return loaded;
             }
 
@@ -319,6 +324,8 @@ namespace U8Co
                 row.Qty = OutQty(DecOf(CoRows.Col(rows[i], "qty")), sign);
                 row.Batch = CoRows.Col(rows[i], "batch");
                 row.Pos = CoRows.Col(rows[i], "pos");
+                row.Made = CoRows.Col(rows[i], "made");
+                row.Valid = CoRows.Col(rows[i], "valid");
                 row.Binned = DecOf(CoRows.Col(rows[i], "binned")) > 0m;
                 row.PropOk = DecOf(CoRows.Col(rows[i], "propok")) > 0m;
                 list.Add(row);
@@ -365,6 +372,10 @@ namespace U8Co
                 return false;
             }
             if (spec.Batch.Length > 0 && !string.Equals(row.Batch, spec.Batch, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if ((spec.Made.Length > 0 && row.Made != spec.Made) || (spec.Valid.Length > 0 && row.Valid != spec.Valid))
             {
                 return false;
             }

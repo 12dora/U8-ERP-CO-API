@@ -59,7 +59,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", LineCap.Between(1));
             }
-            CheckKeys(head, true, InvHeadKeys, false);
+            CheckKeys(head, true, InvExtraHeadKeys, false);
             BlueJob job = new BlueJob();
             job.Ctx = ctx;
             job.Kind = kind;
@@ -158,11 +158,7 @@ namespace U8Co
         // 红字发票日期早于蓝字发票日期：400。客户停用日期不晚于红字发票日期、该日期所在期间销售管理已结账：409。
         static void BlueBookGate(WorkContext ctx, Dictionary<string, object> blue, string date)
         {
-            string blueDate = CoRows.Col(blue, "d");
-            if (blueDate.Length > 0 && string.CompareOrdinal(date, blueDate) < 0)
-            {
-                throw BridgeException.BadField("head.ddate", "红字发票日期不能早于蓝字发票日期 " + blueDate);
-            }
+            RequireAfterBlue(CoRows.Col(blue, "d"), date);
             Dictionary<string, object> cus = Rows.One(ctx.Conn, BlueCusSql, new object[] { CoRows.Col(blue, "cCusCode") });
             if (cus == null)
             {
@@ -184,6 +180,57 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "销售管理该月已结账");
             }
+        }
+
+        static void RequireAfterBlue(string blueDate, string date)
+        {
+            if (blueDate.Length > 0 && string.CompareOrdinal(date, blueDate) < 0)
+            {
+                throw BridgeException.BadField("head.ddate", "红字发票日期不能早于蓝字发票日期 " + blueDate);
+            }
+        }
+
+        // 修改红冲生成的红字发票日期时用：同生单，不能早于蓝字发票日期。
+        internal static void RequireAfterBlue(object conn, int blueId, string date)
+        {
+            RequireAfterBlue(CoRows.Col(Rows.One(conn, BlueHeadSql, new object[] { blueId }), "d"), date);
+        }
+
+        // 红冲生成的红字发票所冲的蓝字发票 SBVID；没有返回 0。
+        internal static int BlueIdOf(object conn, int redId)
+        {
+            return CoRows.AsId(Rows.Scalar(conn, RedBlueIdSql, new object[] { redId }));
+        }
+
+        // 蓝字行 AutoID → 要增加的红冲数量（正数），逐行不超过剩余，否则 409；locked 为 true 时带 UPDLOCK 重读（事务内）。
+        internal static void RequireBlueRoom(object conn, int blueId, Dictionary<int, decimal> need, bool locked)
+        {
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, locked ? BlueLineLockSql : BlueLineSql,
+                new object[] { blueId });
+            string bad = BlueOver(rows, need);
+            if (bad.Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", bad);
+            }
+        }
+
+        // 纯判断（--selftest 用）：need 里数量大于 0 的蓝字行须在 rows 里且不超过剩余；返回空串为通过，否则原因。
+        internal static string BlueOver(List<Dictionary<string, object>> rows, Dictionary<int, decimal> need)
+        {
+            Dictionary<int, decimal> left = new Dictionary<int, decimal>();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                left[CoRows.AsId(CoRows.Col(rows[i], "AutoID"))] = BlueLeft(rows[i]);
+            }
+            foreach (KeyValuePair<int, decimal> pair in need)
+            {
+                decimal room;
+                if (StockUnits.QtyOver(pair.Value, 0m) && (!left.TryGetValue(pair.Key, out room) || StockUnits.QtyOver(pair.Value, room)))
+                {
+                    return "超过可生单数量";
+                }
+            }
+            return "";
         }
 
         // 来源蓝字发票自己的协议、日期和到期日：红字发票与蓝字发票同一规则（SaleCredit.ForInvoice），没有来源发货单参与，
@@ -231,7 +278,7 @@ namespace U8Co
             Dictionary<int, bool> seen = new Dictionary<int, bool>();
             for (int i = 0; i < lines.Length; i++)
             {
-                plan.Add(ReadBlueLine(lines[i], body, seen));
+                plan.Add(ReadBlueLine(lines[i], body, seen, FieldPath.Item("lines", i)));
             }
             return plan;
         }
@@ -259,14 +306,15 @@ namespace U8Co
             return plan;
         }
 
-        static BlueLine ReadBlueLine(object raw, Dictionary<int, Dictionary<string, object>> body, Dictionary<int, bool> seen)
+        static BlueLine ReadBlueLine(object raw, Dictionary<int, Dictionary<string, object>> body, Dictionary<int, bool> seen,
+            string at)
         {
             Dictionary<string, object> map = raw as Dictionary<string, object>;
             if (map == null)
             {
                 throw new BridgeException(400, "bad_request", "表体行必须是对象");
             }
-            CheckKeys(map, false, InvLineKeys, false);
+            CheckKeys(map, false, InvBlueLineKeys, false);
             int lineId = CoRows.AsId(RawKey(map, "source_line_id"));
             Dictionary<string, object> src;
             if (lineId <= 0 || !body.TryGetValue(lineId, out src))
@@ -284,11 +332,13 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "该行已全部红冲");
             }
-            if (qty > left)
+            if (StockUnits.QtyOver(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
-            return NewBlueLine(src, qty, map);
+            BlueLine line = NewBlueLine(src, qty, map);
+            line.Sum = LineSumOf(map, true, FieldPath.Join(at, "isum"));
+            return line;
         }
 
         static BlueLine NewBlueLine(Dictionary<string, object> src, decimal qty, Dictionary<string, object> fields)
@@ -320,8 +370,8 @@ namespace U8Co
             // 来源蓝字发票与立账有关的列（BlueCreditSource）。
             internal CreditSource Credit;
             internal List<BlueLine> Lines;
-            // 新发票号（取号后填）。
-            internal string Code;
+            // 扩展自定义项的补写和逐行核对；请求没给扩展自定义项、isum 时为 null。
+            internal SalePins Pins;
         }
 
         internal sealed class BlueLine
@@ -331,6 +381,8 @@ namespace U8Co
             internal int DlLine;
             internal int SoLine;
             internal decimal Qty;
+            // 请求的价税合计 isum（负数）；0 为没给。
+            internal decimal Sum;
             internal Dictionary<string, object> Fields;
         }
     }

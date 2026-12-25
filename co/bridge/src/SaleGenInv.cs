@@ -22,35 +22,6 @@ namespace U8Co
             }
         }
 
-        static int FindId(WorkContext ctx, string sql, string column, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { no }, 1);
-                if (rows == null || rows.Count != 1)
-                {
-                    return 0;
-                }
-                return CoRows.AsId(CoRows.Col(rows[0], column));
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "FindId " + ex.Message);
-                return 0;
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
         static void DropAll(object dom)
         {
             for (int guard = 0; guard < 300; guard++)
@@ -122,7 +93,7 @@ namespace U8Co
         static decimal QtyOf(object value)
         {
             decimal qty;
-            if (!TryDec(Text(value), out qty) || qty <= 0m)
+            if (!StockUnits.AskQty(Text(value), out qty) || qty <= 0m)
             {
                 throw new BridgeException(400, "bad_request", "数量必须大于 0");
             }
@@ -233,16 +204,11 @@ namespace U8Co
         }
 
         // CommitSeen 之后回读失败不能再报成普通错误，调用方会重试而生成第二张单。
-        // echo.IdSql 为空时 id、code 是保存时认定的新单（SavedVoucher：Save 给的主键、本类型、库里的单号），不按单号回查。
+        // id、code 是保存时认定的新单（SavedVoucher：Save 给的主键、本类型、库里的单号）。
         static ApiResult AfterSave(WorkContext ctx, VoucherKind kind, int id, string code, SaveEcho echo)
         {
             try
             {
-                int found = string.IsNullOrEmpty(echo.IdSql) ? 0 : FindId(ctx, echo.IdSql, echo.IdColumn, code);
-                if (found > 0)
-                {
-                    id = found;
-                }
                 if (id <= 0)
                 {
                     throw new BridgeException(504, "outcome_unknown", Unknown(code));
@@ -251,13 +217,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
+                throw EditMsg.Lost(ctx, ex, Unknown(code));
             }
         }
 

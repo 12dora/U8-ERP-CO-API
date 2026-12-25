@@ -14,10 +14,15 @@ from u8co_api.co_models_arc_names import ReadArchiveName
 
 _PATH = "/v1/co/archives/resolve"
 _EXCLUDED = {
+    "project_category",
+    "voucher_rd_style",
+    "warehouse_inventory",
+    "inventory_position",
     "batch_property",
     "customer_address",
     "customer_invoice_company",
     "customer_inventory",
+    "vendor_inventory",
     "customer_bank",
     "vendor_bank",
     "customer_contact",

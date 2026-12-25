@@ -31,19 +31,19 @@ namespace U8Co
         static readonly string[] CreateTypes = new string[]
         {
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
-            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "purchase_requisition", "purchase_settle",
+            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "purchase_requisition", "vendor_price_adjust", "purchase_settle",
             "purchase_in", "other_in", "other_out", "sale_out", "material_out", "transfer",
             "shape_change", "assembly", "disassembly", "transfer_request", "material_app",
-            "stock_check", "position_adjust",
+            "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
         static readonly string[] UpdateTypes = new string[]
         {
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
-            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition",
+            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition", "vendor_price_adjust",
             "purchase_in", "other_in", "other_out", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "scrap_record", "scrap_disposal", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -51,18 +51,18 @@ namespace U8Co
         {
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject",
-            "purchase_requisition", "purchase_settle",
+            "purchase_requisition", "vendor_price_adjust", "purchase_settle",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
         static readonly string[] VerifyTypes = new string[]
         {
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
-            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition",
+            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition", "vendor_price_adjust",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "scrap_record", "scrap_disposal", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -80,12 +80,12 @@ namespace U8Co
         static readonly string[] ArcUpdateTypes = new string[]
         {
             "project", "customer_bank", "vendor_bank", "currency", "voucher_sign",
-            "exchange_rate", "vendor_contact", "pay_agreement", "user_define", "customer_inventory", "fa_card"
+            "exchange_rate", "vendor_contact", "pay_agreement", "user_define", "customer_inventory", "vendor_inventory", "fa_card"
         };
         static readonly string[] ArcDeleteTypes = new string[]
         {
             "project", "customer_bank", "vendor_bank", "currency", "voucher_sign",
-            "exchange_rate", "vendor_contact", "pay_agreement"
+            "exchange_rate", "vendor_contact", "pay_agreement", "customer_inventory", "vendor_inventory"
         };
 
         static readonly string[] GlStateRoutes = new string[]

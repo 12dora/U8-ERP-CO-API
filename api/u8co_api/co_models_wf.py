@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from u8co_api.co_models import CoAuth, CoDocState
 from u8co_api.co_models_dry import DryRunFlag
 
 _OUT = ConfigDict(extra="ignore")
+_MASKED_NULL = "；无权查看时为 null（见 masked_fields）"
 _ID_MAX = 2147483647
 _WF_TYPE = "质量单据：来料检验单、产品检验单、来料不良品处理单、产品不良品处理单"
 WfType = Literal[
@@ -80,7 +81,20 @@ class CoPending(BaseModel):
     mobile: bool | None = Field(None, description=_MOBILE)
 
 
-class CoWf(BaseModel):
+class _KeepMasked(BaseModel):
+    """字段权限会置空的响应模型：响应省略空值，但本来必有内容的字段为 null 只能是被遮蔽，保留这个 null。"""
+
+    # 不写返回类型：写了会让 OpenAPI 把整个模型当成无字段的对象。
+    @model_serializer(mode="wrap")
+    def _keep(self, handler: SerializerFunctionWrapHandler):
+        out = handler(self)
+        for name, field in type(self).model_fields.items():
+            if getattr(self, name) is None and (field.is_required() or field.default is not None):
+                out[name] = None
+        return out
+
+
+class CoWf(_KeepMasked):
     model_config = _OUT
     controlled: bool = Field(description="是否受审批流控制")
     status: str = Field(
@@ -90,9 +104,9 @@ class CoWf(BaseModel):
     verify_state: int = Field(description="表头 IVERIFYSTATE")
     verify_state_new: int = Field(description="表头 iVerifyStateNew。0 未提交，1 审批中，2 已通过，-1 不通过")
     return_count: int = Field(0, description="退回次数")
-    current_auditor: str = Field("", description="当前审核人姓名")
-    verifier: str = Field("", description="终审人")
-    verified_at: str = Field("", description="终审日期")
+    current_auditor: str | None = Field("", description="当前审核人姓名" + _MASKED_NULL)
+    verifier: str | None = Field("", description="终审人" + _MASKED_NULL)
+    verified_at: str | None = Field("", description="终审日期" + _MASKED_NULL)
     instance: CoInstance | None = Field(None, description="流程实例；未提交或已撤销时为空")
     pending: list[CoPending] = Field(default_factory=list, description="待办任务")
 
@@ -128,7 +142,9 @@ class CoTaskItem(BaseModel):
     mobile: bool | None = Field(None, description=_MOBILE)
 
 
-class CoLoadState(CoDocState):
+class CoLoadState(_KeepMasked, CoDocState):
+    verifier: str | None = Field(description="审核人" + _MASKED_NULL)
+    verified_at: str | None = Field(description="审核时间" + _MASKED_NULL)
     closed: bool | None = Field(None, description="生产订单是否已整单关闭。其它类型不返回")
     # 采购发票、销售发票的应付 / 应收审核状态（verified 仍是采购复核 / 销售复核）。
     arap_verified: bool | None = Field(None, description="采购发票、销售发票是否已在应付 / 应收款管理审核。其它类型不返回")
@@ -140,11 +156,11 @@ class CoLoadState(CoDocState):
     )
 
 
-class CoLoadSource(BaseModel):
+class CoLoadSource(_KeepMasked):
     model_config = _OUT
     type: str = Field(description="来源单据类型：来料报检单是 arrival，产品报检单是 production_order")
     id: int = Field(description="来源单据主键（到货单 ID / 生产订单 MoId）")
-    code: str = Field(description="来源单据编号")
+    code: str | None = Field(description="来源单据编号" + _MASKED_NULL)
 
 
 MASKED_FIELDS_HELP = "按 U8 字段权限置为 null 的字段名（排序去重）。操作员对本单据没有受限字段时省略"
@@ -170,12 +186,15 @@ class CoMergeSource(BaseModel):
     reject_remaining: float | None = Field(None, description="还没有生成不良品处理单的不良数量，已生成时为 0")
 
 
-class CoLoadOut(BaseModel):
+class CoLoadOut(_KeepMasked):
     model_config = _OUT
     ok: bool = Field(description="是否读到单据")
     type: str = Field(description="单据类型")
     id: int = Field(description="单据主键")
-    code: str = Field(description="单据编号")
+    code: str | None = Field(description="单据编号" + _MASKED_NULL)
+    version: int | None = Field(None, description="物料清单：版本号。替代 BOM 和其它类型省略")
+    bom_type: int | None = Field(None, description="替代 BOM：2。标准 BOM 和其它类型省略")
+    ident_code: str | None = Field(None, description="替代 BOM：替代标识。其它省略")
     # 字段权限：操作员在 U8 里无权查看的字段值为 null，字段名列在 masked_fields。
     head: dict[str, str | None] = Field(
         description="表头。值是 U8 存成的字符串，空值省略；无权查看的字段为 null（见 masked_fields）"
@@ -196,7 +215,7 @@ class CoLoadOut(BaseModel):
     allocations: list[dict] | None = Field(
         None,
         description="生产订单的子件分配。每个子件另带 substitutes（替代料：sequence、inv_code、factor、"
-        "replace_flag、eff_begin、eff_end，自定义项有值时 defines）。其它类型不返回",
+        "replace_flag、eff_begin、eff_end，有值的自由项 free1–free10，自定义项有值时 defines）。其它类型不返回",
     )
     positions: list[dict[str, str | None]] | None = Field(
         None,

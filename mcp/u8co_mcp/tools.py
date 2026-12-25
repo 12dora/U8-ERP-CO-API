@@ -11,7 +11,7 @@ from importlib import resources
 
 from u8co_mcp import report_uap
 
-GET_ROUTES = ("health", "meta", "meta/settings_fingerprint")
+GET_ROUTES = ("health", "meta", "meta/accounts", "meta/settings_fingerprint")
 # 带查询串的 GET 路由：body 的这些键转成查询参数，其他键拒绝。
 GET_QUERY_KEYS = {"meta/settings_fingerprint": ("acc", "detail", "part", "offset", "limit")}
 # POST 但不带账套、操作员、口令的只读路由：本服务不注入登录，body 经本地校验后转给 API。

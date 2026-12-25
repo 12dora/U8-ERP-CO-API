@@ -35,9 +35,15 @@ namespace U8Co
         const string DispatchLinesSql = "SELECT iDLsID, iSOsID, " + QtySel + " FROM DispatchLists WHERE DLID=?";
         // {保存后的行 SQL, 行主键, 来源行列, 行说明, 来源行说明}
         static readonly string[] InvoiceMatch = new string[] { InvoiceLinesSql, "AutoID", "iDLsID", "发票行", "来源发货行" };
+        // 红冲蓝字发票：红字行按 iSBVID 对应蓝字行。
+        const string BlueRedLinesSql = "SELECT AutoID, iSBVID, " + QtySel
+            + ", CONVERT(varchar(40), CONVERT(decimal(38,6), iSum)) AS s FROM SaleBillVouchs WHERE SBVID=?";
+        static readonly string[] BlueRedMatch = new string[] { BlueRedLinesSql, "AutoID", "iSBVID", "红字发票行", "蓝字发票行" };
         static readonly string[] DispatchMatch = new string[] { DispatchLinesSql, "iDLsID", "iSOsID", "发货单行", "来源订单行" };
 
         internal List<InvPinLine> InvLines = new List<InvPinLine>();
+        // 红冲蓝字发票：来源行是蓝字发票行（BlueRedMatch）。
+        internal bool ByBlue;
 
         internal static SalePins ForInvoice(object conn, string date, Dictionary<string, object> head, List<InvPinLine> lines)
         {
@@ -45,6 +51,13 @@ namespace U8Co
             TakeSrcLines(pins, lines);
             pins.Date = date;
             pins.Check(conn);
+            return pins;
+        }
+
+        internal static SalePins ForBlueRed(object conn, string date, Dictionary<string, object> head, List<InvPinLine> lines)
+        {
+            SalePins pins = ForInvoice(conn, date, head, lines);
+            pins.ByBlue = true;
             return pins;
         }
 
@@ -123,7 +136,7 @@ namespace U8Co
         // 销售发票（全部行）、发货单（给了表体扩展自定义项时）：按来源行找本次保存的行，表头核对字段不动（SrcLine 为 0）。
         void AssignBySource(object conn, WorkItem item)
         {
-            string[] m = Kind == Invoice ? InvoiceMatch : DispatchMatch;
+            string[] m = Kind != Invoice ? DispatchMatch : (ByBlue ? BlueRedMatch : InvoiceMatch);
             List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, m[0], new object[] { HeadId });
             Dictionary<int, int> autoBySrc = new Dictionary<int, int>();
             string problem = Match(rows, m, InvLines, autoBySrc);
@@ -132,7 +145,7 @@ namespace U8Co
                 CoRows.Note(item, m[3] + "核对：" + problem);
                 throw new BridgeException(409, "u8_rejected", "U8 保存的明细与请求不一致");
             }
-            string sums = Kind == Invoice ? SumProblem(rows, InvLines) : "";
+            string sums = Kind == Invoice ? SumProblem(rows, m, InvLines) : "";
             if (sums.Length > 0)
             {
                 CoRows.Note(item, "价税合计核对：" + sums);
@@ -166,6 +179,11 @@ namespace U8Co
         // 纯核对（--selftest 用）：rows 是保存后的发票行（iDLsID、s = iSum），请求给了 isum（非 0，红字行为负）的行与 iSum 相差超过 0.005 时返回说明。
         internal static string SumProblem(List<Dictionary<string, object>> rows, List<InvPinLine> want)
         {
+            return SumProblem(rows, InvoiceMatch, want);
+        }
+
+        static string SumProblem(List<Dictionary<string, object>> rows, string[] m, List<InvPinLine> want)
+        {
             for (int i = 0; i < want.Count; i++)
             {
                 if (want[i].Sum == 0m)
@@ -175,7 +193,7 @@ namespace U8Co
                 string got = "";
                 for (int k = 0; k < rows.Count; k++)
                 {
-                    if (CoRows.AsId(CoRows.Col(rows[k], "iDLsID")) == want[i].SrcLine)
+                    if (CoRows.AsId(CoRows.Col(rows[k], m[2])) == want[i].SrcLine)
                     {
                         got = CoRows.Col(rows[k], "s");
                     }
@@ -183,7 +201,7 @@ namespace U8Co
                 decimal sum;
                 if (!SoUnits.Dec(got, out sum) || Math.Abs(sum - want[i].Sum) > 0.005m)
                 {
-                    return "来源发货行 " + want[i].SrcLine.ToString(CultureInfo.InvariantCulture) + " 的价税合计 "
+                    return m[4] + " " + want[i].SrcLine.ToString(CultureInfo.InvariantCulture) + " 的价税合计 "
                         + (got.Length == 0 ? "缺失" : got) + "，请求 " + want[i].Sum.ToString(CultureInfo.InvariantCulture);
                 }
             }

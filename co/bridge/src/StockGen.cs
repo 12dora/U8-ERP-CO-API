@@ -12,7 +12,8 @@ namespace U8Co
         const string DispSql = "select cVouchType, bReturnFlag, cVerifier, cCloser from DispatchList where DLID=?";
         const string RemainSql = "select convert(varchar(40), sum(isnull(iQuantity,0)-isnull(fOutQuantity,0))) from DispatchLists where DLID=?";
         const string PoSql = "select cPOID, cVerifier, cCloser, cVenCode, cDepCode, cPersonCode, cPTCode, cBusType, cexch_name, nflat, iTaxRate from PO_Pomain where POID=?";
-        const string LineSql = "select ID, cInvCode, iQuantity, iReceivedQTY, iUnitPrice, iTaxPrice, iPerTaxRate, bTaxCost, cbCloser from PO_Podetails where ID=? and POID=?";
+        static readonly string LineSql = "select d.ID, d.cInvCode, d.iQuantity, d.iReceivedQTY, d.iUnitPrice, d.iTaxPrice, d.iPerTaxRate,"
+            + " d.bTaxCost, d.cbCloser, " + StockUnits.SourceUnitCols("d") + " from PO_Podetails d where d.ID=? and d.POID=?";
         const string CheckSql = "select bPropertyCheck from Inventory where cInvCode=?";
 
         public static ApiResult PurchaseIn(WorkContext ctx, VoucherKind kind, int sourceId,
@@ -76,17 +77,16 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 SetHeadCode(domH, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 GenSources.Touched(Kinds.Find("purchase_order"), sources);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
                 StockEditSrc.GuardNew(ctx, at, PoInSource, PoLinks(want));
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                int newId = Confirmed(ctx, kind, code, args[6]);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
                 return GenSources.WithIds(ctx.Item,
-                    AfterSaved(ctx, kind, newId, code, Kinds.Find("purchase_order"), sources[0].Id));
+                    AfterSaved(ctx, kind, saved.Id, saved.SavedCode, Kinds.Find("purchase_order"), sources[0].Id));
             }
             finally
             {
@@ -128,64 +128,6 @@ namespace U8Co
             return links;
         }
 
-        static int Confirmed(WorkContext ctx, VoucherKind kind, string code, object raw)
-        {
-            try
-            {
-                int id = StockCall.NewId(ctx, raw);
-                if (id > 0 && Exists(ctx, kind, id))
-                {
-                    return id;
-                }
-                id = IdByCode(ctx, kind, code);
-                if (id > 0)
-                {
-                    return id;
-                }
-            }
-            catch (BridgeException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                CoRows.Note(ctx.Item, "Confirmed " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(code));
-            }
-            throw new BridgeException(504, "outcome_unknown", Unknown(code));
-        }
-
-        static bool Exists(WorkContext ctx, VoucherKind kind, int id)
-        {
-            string sql = "select " + kind.IdColumn + " from " + kind.HeadTable + " where " + kind.IdColumn + "=?";
-            return ReadFresh(ctx, sql, id) > 0;
-        }
-
-        static int IdByCode(WorkContext ctx, VoucherKind kind, string code)
-        {
-            string no = code == null ? "" : code.Trim();
-            if (no.Length == 0)
-            {
-                return 0;
-            }
-            string sql = "select " + kind.IdColumn + " from " + kind.HeadTable + " where " + kind.CodeColumn + "=?";
-            return ReadFresh(ctx, sql, no);
-        }
-
-        static int ReadFresh(WorkContext ctx, string sql, object arg)
-        {
-            object conn = null;
-            try
-            {
-                conn = ctx.OpenFresh();
-                return ReadId(conn, sql, arg);
-            }
-            finally
-            {
-                AdoXml.Close(conn);
-            }
-        }
-
         static int ReadId(object conn, string sql, object arg)
         {
             Dictionary<string, object> row = Rows.One(conn, sql, new object[] { arg });
@@ -198,6 +140,15 @@ namespace U8Co
                 return CoRows.AsId(value);
             }
             return 0;
+        }
+
+        // 来源单据生单的统一执行：提交前认定新单（SavedVoucher.Track），返回认定的主键和库里的单号。
+        static SavedAsk RunNew(WorkContext ctx, object co, VoucherKind kind, StockAt at, object domH)
+        {
+            StockAt full = StockCall.NewLines(ctx, co, kind, at);
+            SavedAsk saved = SavedVoucher.Track(full, ctx.Item, kind, domH);
+            StockCall.RunAt(ctx, co, full);
+            return saved;
         }
 
         static object Blank(object conn, bool head)
@@ -226,13 +177,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+                throw EditMsg.Lost(ctx, ex, Unknown(id, code));
             }
         }
     }

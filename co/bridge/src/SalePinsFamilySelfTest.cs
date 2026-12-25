@@ -65,7 +65,7 @@ namespace U8Co
             Expect("invoice head hdefine bad no", !SaleGen.MetaInvoice("chdefine0", true) && !SaleGen.MetaInvoice("chdefine07", true)
                 && !SaleGen.MetaInvoice("chdefine100", true) && !SaleGen.MetaInvoice("chdefinen", true));
             Expect("invoice head addcode refused", !SaleGen.MetaInvoice("caddcode", true));
-            Expect("red head hdefine refused", !SaleGen.RedInvoiceHead("chdefine1") && SaleGen.RedInvoiceHead("cdefine1"));
+            Expect("red head hdefine", SaleGen.RedInvoiceHead("chdefine1") && SaleGen.RedInvoiceHead("cdefine1"));
         }
 
         // 编号 1 起、不带前导零，cdefine 到 16，扩展自定义项到 99。
@@ -139,17 +139,18 @@ namespace U8Co
             Eq("meta blue head hdefine", SpanOf(blueHead, "chdefine"), "1-99");
         }
 
-        // 红字发票表体不列扩展自定义项。
+        // 红冲蓝字发票：表头、表体扩展自定义项和 isum 同蓝字，不收汇率。
         static void CheckMetaRed()
         {
-            Expect("red line bdefine1 refused", !SaleGen.RedInvoiceLine("cbdefine1"));
-            Expect("red line bdefine4 refused", !SaleGen.RedInvoiceLine("cbdefine4"));
+            Expect("red line bdefine1", SaleGen.RedInvoiceLine("cbdefine1"));
+            Expect("red line bdefine4", SaleGen.RedInvoiceLine("cbdefine4"));
             Expect("red line memo", SaleGen.RedInvoiceLine("cmemo"));
             Dictionary<string, object> red = SaleGen.MetaRedInvoice()["lines"] as Dictionary<string, object>;
-            Eq("meta red line bdefine", SpanOf(red, "cbdefine"), "");
+            Eq("meta red line bdefine", SpanOf(red, "cbdefine"), "1-99");
             Eq("meta red line define", SpanOf(red, "cdefine"), "22-37");
             Dictionary<string, object> redHead = SaleGen.MetaRedInvoice()["head"] as Dictionary<string, object>;
-            Eq("meta red head hdefine", SpanOf(redHead, "chdefine"), "");
+            Eq("meta red head hdefine", SpanOf(redHead, "chdefine"), "1-99");
+            Expect("meta red isum", Array.IndexOf((string[])red["exact"], "isum") >= 0);
             Expect("meta red exact", Array.IndexOf((string[])red["exact"], "cmemo") >= 0);
         }
 

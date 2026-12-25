@@ -123,6 +123,21 @@ def test_substitute_only_for_material_out_from_order() -> None:
             _body(kind, source_type=source, id=1, lines=lines)
 
 
+def test_substitute_free_items() -> None:
+    lines = [_line(1, cinvcode="I0002", Free1="A", free2="")]
+    assert _body("material_out", id=1, lines=lines).lines == lines
+    for more, field in (
+        ({"free1": "A"}, "lines.0.cinvcode"),
+        ({"cinvcode": "I0002", "free1": 1}, "lines.0.free1"),
+        ({"cinvcode": "I0002", "Free10": "A" * 21}, "lines.0.Free10"),
+    ):
+        with pytest.raises(ValidationError) as caught:
+            _body("material_out", id=1, lines=[_line(1, **more)])
+        assert field_error(caught.value.errors()).field == field
+    with pytest.raises(ValidationError, match="不能设置字段 free1"):
+        _body("material_out", source_type="material_app", id=1, lines=[_line(1, free1="A")])
+
+
 def test_free_return_takes_red() -> None:
     line = [{"cinvcode": "I0001", "iquantity": 1}]
     check_srcless_create("material_out", {**_HEAD, "red": True}, line)
@@ -130,3 +145,22 @@ def test_free_return_takes_red() -> None:
         check_srcless_create("material_out", {**_HEAD, "red": "1"}, line)
     with pytest.raises(ValueError, match="不能设置字段 red"):
         check_srcless_create("arrival", {"cvencode": "S900001", "red": True}, line)
+
+
+def test_supplement_only_for_material_out_from_order() -> None:
+    lines = [_line(5)]
+    assert _body("material_out", id=1, lines=lines, head={**_HEAD, "bIsComplement": True}).head["bIsComplement"] is True
+    for kind, source, value in (
+        ("material_out", "material_app", True),
+        ("product_in", "production_order", True),
+        ("material_out", "production_order", 1),
+    ):
+        with pytest.raises(ValidationError):
+            _body(kind, source_type=source, id=1, lines=lines, head={**_HEAD, "bIsComplement": value})
+
+
+def test_product_in_create_without_source() -> None:
+    line = [{"cinvcode": "I0001", "iquantity": 1, "cposition": "P01"}]
+    check_srcless_create("product_in", {**_HEAD, "red": True}, line)
+    with pytest.raises(ValueError):
+        check_srcless_create("product_in", _HEAD, [{**line[0], "impoids": 5}])

@@ -35,11 +35,13 @@ namespace U8Co
             public List<StockPosAdd> PosAdds;
             public StockPosPlan Positions;
             public StockPosEdit PosEdit;
+            public StockLotEdit Lots;
         }
 
         sealed class OpRun
         {
             public StockPosEdit PosEdit;
+            public StockLotEdit Lots;
             public object Conn;
             public StockProject Project;
             public VoucherKind Kind;
@@ -54,6 +56,8 @@ namespace U8Co
             public bool Generated;
             public int Next;
             public List<string> Schema;
+            // 当前行改写之前的数量、件数和换算率（StockUnits.Before）；新增行为 null。
+            public Dictionary<string, string> Before;
             public string TvCode;
             // 表头仓库编码（StockEdit 在入出库单据修改时填入用于货位核对；StockMiscEdit 在盘点单修改时填入用于补账面数量）。
             public string Wh;

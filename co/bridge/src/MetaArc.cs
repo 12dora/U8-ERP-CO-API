@@ -47,7 +47,7 @@ namespace U8Co
             if (k.SqlMap != null && !k.ReadOnly)
             {
                 d["tags"] = new List<string>(k.SqlMap.Tags).ToArray();
-                d["writable"] = new List<string>(k.SqlMap.Tags).ToArray();
+                d["writable"] = MetaFieldsArc.Writable(k);
             }
             return d;
         }
@@ -120,6 +120,8 @@ namespace U8Co
             list.Add(Route(CompatRoute.StatusPath, new string[] { "detail" }));
             // 操作员权限自检（PermCheckOps）：不登录，不带账套登录字段。
             list.Add(Route(PermCheckOps.Path, PermCheckOps.Keys));
+            // 账套清单（MetaAccounts）：不登录，不带账套登录字段。
+            list.Add(Route(MetaAccounts.Path, MetaAccounts.Keys));
             return list;
         }
 

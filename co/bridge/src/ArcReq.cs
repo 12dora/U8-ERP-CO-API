@@ -72,6 +72,10 @@ namespace U8Co
             {
                 ArcProjectWrite.Check(req);
             }
+            if (ArcProjectCat.Is(req.Kind) && req.Op != "get")
+            {
+                ArcProjectCat.Check(req);
+            }
             if (ArcGlKinds.Owns(req.Kind))
             {
                 ArcGlKinds.Check(req);
@@ -83,6 +87,10 @@ namespace U8Co
             if (ArcReason.Is(req.Kind))
             {
                 ArcReason.Check(req);
+            }
+            if (ArcBatch.Is(req.Kind) && req.Op != "get")
+            {
+                ArcBatchWrite.Check(req);
             }
             ArcKindWrites.Check(req);
             // 固定资产卡片新增（FaCardReq）、设备台账新增（ArcEq）。
@@ -163,7 +171,7 @@ namespace U8Co
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, object> pair in map)
             {
-                string tag = Map.Canon(pair.Key);
+                string tag = TagOf(pair.Key);
                 if (tag == null)
                 {
                     throw Bad("未知字段 " + pair.Key, FieldPath.Join("fields", pair.Key)).WithHint(FieldPath.WritableHint);
@@ -173,12 +181,29 @@ namespace U8Co
                     throw Bad("不能设置字段 " + tag, FieldPath.Join("fields", pair.Key));
                 }
                 // 同一列的两个别名标签（如 subscribe_point / SubscribePoint）也算重复。
-                if (!seen.Add(Map.Column(tag)))
+                if (!seen.Add(ColumnOf(tag)))
                 {
                     throw Bad("字段重复 " + pair.Key, FieldPath.Join("fields", pair.Key));
                 }
                 Fields.Put(tag, ValueText(tag, pair.Value));
             }
+        }
+
+        // 字段表里的标签；OpenFields 的档案另收合法的栏目名。认不出返回 null。
+        string TagOf(string key)
+        {
+            return Map.Canon(key) ?? (Kind.OpenFields && ColumnName(key) ? key : null);
+        }
+
+        string ColumnOf(string tag)
+        {
+            return Map.Column(tag) ?? tag;
+        }
+
+        // 栏目名可以是中文：1 到 60 个字符，前后没有空格，不含控制字符。
+        static bool ColumnName(string name)
+        {
+            return name.Length > 0 && name.Length <= 60 && name.Trim().Length == name.Length && !HasControl(name, false);
         }
 
         void ParseList(Dictionary<string, object> body)
@@ -220,9 +245,9 @@ namespace U8Co
             {
                 return;
             }
-            if (!ArcKindRo.IsProject(Kind))
+            if (!ArcKindRo.IsProject(Kind) && !ArcProjectCat.Is(Kind))
             {
-                throw Bad("只有 project 支持 project_class", "project_class");
+                throw Bad("只有 project、project_category 支持 project_class", "project_class");
             }
             ProjectClass = ArcProject.CheckClass(cls);
         }
@@ -252,6 +277,10 @@ namespace U8Co
             if (ArcKindRo.IsProject(Kind))
             {
                 ArcProject.Split(code, label);
+            }
+            if (ArcProjectCat.Is(Kind))
+            {
+                ArcProjectCat.Split(code, label);
             }
             if (ArcBatch.Is(Kind))
             {

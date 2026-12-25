@@ -91,6 +91,7 @@ _ACCEPTS = (
     _qm(),
     _qm(head={"cWhCode": "01", "cMemo": "来料"}, lines=[{"source_line_id": 8, "quantity": 1}]),
     _qm(lines=[{"source_line_id": 8, "quantity": 1, "cPosition": "A01"}]),
+    _qm(lines=[{"source_line_id": 31, "quantity": 1}, {"source_line_id": 32, "quantity": 2}]),
     _qm(lines=[{"source_line_id": 8, "quantity": 1, "citem_class": "00", "citemcode": "DEMO-001"}]),
     _auth(type="purchase_in", id=3, head={"cWhCode": "01"}, lines=[{"source_line_id": 1, "quantity": 1, "cposition": "A01"}]),
     _auth(
@@ -171,7 +172,7 @@ _REJECTS = (
     _auth(type="purchase_in", id=1, source_type="arrival", lines=[{"source_line_id": 1, "quantity": 1}]),
     _qm(head={}),
     _qm(head={"cMemo": "x"}),
-    _qm(lines=[*_QM_LINE, {"source_line_id": 9, "quantity": 1}]),
+    _qm(lines=[{"source_line_id": 100 + n, "quantity": 1} for n in range(21)]),
     _qm(lines=[{"source_line_id": 8, "quantity": 1, "cwhcode": "02"}]),
     _qm(lines=[{"source_line_id": 8, "quantity": 0}]),
     _qm(head={"cWhCode": "01", "cCode": "RK1"}),

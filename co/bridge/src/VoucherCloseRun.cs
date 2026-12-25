@@ -321,7 +321,7 @@ namespace U8Co
 
         // 提交前核对关闭人（纯函数，--selftest 覆盖）：
         // 整单：表头须达目标状态；表体有写关闭列时全部行也须达目标状态（销售报价单无表体关闭列、请购单 CloseApp/OpenApp 只写表头）。
-        // 按行：所选行达目标状态，未选行保持原状。
+        // 按行：所选行达目标状态，未选行保持原状；表头随行的类型，表头须与各行一致。
         internal static void VerifyClosers(VoucherCloseSpec spec, string action, int[] lineIds,
             string headCloser, Dictionary<int, string> before, Dictionary<int, string> after)
         {
@@ -345,6 +345,10 @@ namespace U8Co
             if (!Untouched(lineIds, before, after))
             {
                 throw new BridgeException(409, "state_mismatch", "U8 同时改动了未选的明细行，已撤销");
+            }
+            if (spec.HeadFollowsRows && VoucherClose.Shut(headCloser) != Reached("close", null, after))
+            {
+                throw new BridgeException(409, "state_mismatch", "U8 返回成功但表头关闭状态与各行不符");
             }
         }
 

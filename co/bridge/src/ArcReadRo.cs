@@ -17,6 +17,10 @@ namespace U8Co
             {
                 return ArcProject.Get(ctx, req);
             }
+            if (ArcProjectCat.Is(req.Kind))
+            {
+                return ArcProjectCat.Get(ctx, req);
+            }
             if (ArcPair.Of(req.Kind) != null)
             {
                 return ArcPair.Get(ctx, req);
@@ -53,14 +57,20 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "档案不存在");
             }
             PermHook.Archive(ctx, req.Code);
+            return ApiResult.Ok(Body(req, row, year));
+        }
+
+        static Dictionary<string, object> Body(ArcReq req, Dictionary<string, object> row, int year)
+        {
+            string ts = req.Kind.Ts;
             Dictionary<string, object> body = ArcRead.Head(req);
-            body["fields"] = Fields(row, k.Ts);
-            if (k.Ts != null)
+            body["fields"] = Fields(row, ts);
+            if (ts != null)
             {
                 body["ufts"] = ArcRead.Cell(row, UftsAlias);
             }
             PutYear(body, year);
-            return ApiResult.Ok(body);
+            return body;
         }
 
         public static ApiResult List(WorkContext ctx, ArcReq req)
@@ -68,6 +78,10 @@ namespace U8Co
             if (ArcKindRo.IsProject(req.Kind))
             {
                 return ArcProject.List(ctx, req);
+            }
+            if (ArcProjectCat.Is(req.Kind))
+            {
+                return ArcProjectCat.List(ctx, req);
             }
             if (ArcPair.Of(req.Kind) != null)
             {
@@ -94,17 +108,7 @@ namespace U8Co
             string watermark = Watermark(conn, k);
             List<object> args = new List<object>();
             args.Add(req.Limit + 1);
-            StringBuilder sql = new StringBuilder("SELECT TOP (?) h.");
-            sql.Append(k.Key).Append(" AS code, h.").Append(k.NameCol).Append(" AS name");
-            if (k.ClassCol != null)
-            {
-                sql.Append(", h.").Append(k.ClassCol).Append(" AS class_code");
-            }
-            ArcListExtra.AppendFlags(sql, req);
-            if (k.Ts != null)
-            {
-                sql.Append(", CONVERT(varchar(20), CONVERT(bigint, h.").Append(k.Ts).Append(")) AS ufts");
-            }
+            StringBuilder sql = ListColumns(req);
             sql.Append(" FROM ").Append(k.Table).Append(" h WHERE 1=1");
             int year = AddYear(ctx, k, sql, args);
             ArcRead.AddFilter(sql, args, " AND h." + k.Key + " > ?", req.After);
@@ -121,6 +125,23 @@ namespace U8Co
             Dictionary<string, object> body = Page(req, rows, watermark);
             PutYear(body, year);
             return ApiResult.Ok(body);
+        }
+
+        static StringBuilder ListColumns(ArcReq req)
+        {
+            ArcKind k = req.Kind;
+            StringBuilder sql = new StringBuilder("SELECT TOP (?) h.");
+            sql.Append(k.Key).Append(" AS code, h.").Append(k.NameCol).Append(" AS name");
+            if (k.ClassCol != null)
+            {
+                sql.Append(", h.").Append(k.ClassCol).Append(" AS class_code");
+            }
+            ArcListExtra.AppendFlags(sql, req);
+            if (k.Ts != null)
+            {
+                sql.Append(", CONVERT(varchar(20), CONVERT(bigint, h.").Append(k.Ts).Append(")) AS ufts");
+            }
+            return sql;
         }
 
         // 没有 rowversion 的表没有水位。
@@ -175,6 +196,12 @@ namespace U8Co
             {
                 item["project_class"] = ArcRead.Cell(row, "project_class");
                 item["closed"] = ArcRead.Cell(row, "closed") == "1";
+            }
+            if (ArcProjectCat.Is(kind))
+            {
+                item["class_code"] = ArcRead.Cell(row, "class_code");
+                item["project_class"] = ArcRead.Cell(row, "project_class");
+                item["leaf"] = ArcRead.Cell(row, "leaf") == "1";
             }
             ArcListExtra.PutFlags(item, kind, row);
             item["ufts"] = ArcRead.Cell(row, "ufts");

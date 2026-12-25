@@ -75,7 +75,7 @@ def test_other_update_has_no_mo_fields() -> None:
         _body({"mo_code": "X"}),
         _body({"remark": "X" * 256}),
         _body(lines=[{"op": "add", "qty": 1}]),
-        _body(lines=[{"op": "delete", "line_id": 7}]),
+        _body(lines=[{"op": "delete", "line_id": 7, "qty": 1}]),
         _body(lines=[{"line_id": 7, "qty": 1}]),
         _body(lines=[{"op": "update", "line_id": 7}]),
         _body(lines=[{"op": "update", "line_id": 7, "qty": None}]),
@@ -175,7 +175,7 @@ class _SubsBridge(_MoBridge):
 
 def test_mo_update_forwards_allocations_and_returns_them() -> None:
     fake = _SubsBridge()
-    lines = [_allocs(_SUB), dict(_allocs(seq=20, line_id=8), qty=2)]
+    lines = [_allocs(_SUB, dict(_SUB, free1="A")), dict(_allocs(seq=20, line_id=8), qty=2)]
     done = _client(fake).post(_UPDATE, json=_body(lines=lines))
     assert done.status_code == 200, done.text
     assert fake.calls[-1][1]["lines"] == lines
@@ -193,6 +193,8 @@ def test_mo_update_forwards_allocations_and_returns_them() -> None:
         {"op": "update", "line_id": 7, "allocations": [dict(_allocs()["allocations"][0], allocate_id=1)]},
         {"op": "update", "line_id": 7, "substitutes": []},
         _allocs(_SUB, dict(_SUB)),
+        _allocs(dict(_SUB, free1="A"), dict(_SUB, free1="a")),
+        _allocs(dict(_SUB, free11="A")),
         _allocs(dict(_SUB, factor=0)),
         _allocs(dict(_SUB, sequence=10001)),
         _allocs(dict(_SUB, eff_begin="2026-02-01", eff_end="2026-01-01")),

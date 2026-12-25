@@ -8,8 +8,8 @@ namespace U8Co
     internal static class MfgReq
     {
         const decimal QtyMax = 1000000000000m;
-        // 参照产品检验单的产成品入库最多行数：合并检验一个来源一行（测试账套每张 2 个来源）；非合并检验登录后再限 1 行。
-        internal const int CheckLinesMax = 20;
+        // 参照一张检验单入库的最多行数（产成品入库、采购入库）：合并检验一个来源一行；非合并检验登录后再限 1 行。
+        internal const int CheckLinesMax = QmMergeReq.Max;
 
         public static void CheckGenerate(VoucherKind target, Dictionary<string, object> head, object[] lines)
         {
@@ -31,13 +31,13 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持生单");
             }
-            CheckHead(head, AllowsRed(name, source));
+            CheckHead(head, AllowsRed(name, source), AllowsSupplement(name, source));
             NeedRd(head, name == "product_in");
             for (int i = 0; i < sources.Length; i++)
             {
                 try
                 {
-                    CheckLines(sources[i].Lines, MaxLines(name, source), AllowsSub(name, source));
+                    CheckLines(sources[i].Lines, MaxLines(name, source), MoreKeys(name, source));
                 }
                 catch (BridgeException ex)
                 {
@@ -53,16 +53,59 @@ namespace U8Co
                 || (name == "product_in" && (source == "production_order" || source == "qm_product_check"));
         }
 
-        // 行上可指定替代料（cinvcode）的来源。
+        // 表头 biscomplement（补料）：U8 表头列名，true 补料、false 或没有是领料。
+        internal const string SupplementKey = "biscomplement";
+
+        internal static bool AllowsSupplement(string name, string source)
+        {
+            return name == "material_out" && source == "production_order";
+        }
+
+        internal static bool Supplement(Dictionary<string, object> head)
+        {
+            object value = Raw(head, SupplementKey);
+            if (value != null && !(value is bool))
+            {
+                throw BridgeException.BadField("head." + SupplementKey, SupplementKey + " 必须是布尔");
+            }
+            return value != null && (bool)value;
+        }
+
+        // 行上可指定替代料（cinvcode，可带自由项 free1–free10）的来源。
         internal static bool AllowsSub(string name, string source)
         {
             return name == "material_out" && source == "production_order";
         }
 
+        internal static bool SubKey(string low)
+        {
+            return low == "cinvcode" || BomFree.Owns(low);
+        }
+
+        // 行上给的替代料自由项；一个都没给（字段不存在）时为 null。给了任何一个，其余没给的按空值。
+        internal static string[] SubFree(Dictionary<string, object> line)
+        {
+            if (!Array.Exists(BomFree.Names(), delegate(string name) { return Raw(line, name) != null; }))
+            {
+                return null;
+            }
+            if (Text(line, "cinvcode").Length == 0)
+            {
+                throw BridgeException.BadField("lines.cinvcode", "给出自由项时必须同时给出 cinvcode");
+            }
+            return BomFree.Parse(line);
+        }
+
         // 每张来源的最多行数：合并检验一个来源一行，其余按整单行数上限。
         internal static int MaxLines(string name, string source)
         {
-            return name == "product_in" && source == "qm_product_check" ? CheckLinesMax : LineCap.MaxLines;
+            return name == "product_in" && source == "qm_product_check" ? CheckLinesLimit() : LineCap.MaxLines;
+        }
+
+        // 一张检验单实际能给的行数：合并来源上限和整单行数上限（maxLines）取小。
+        internal static int CheckLinesLimit()
+        {
+            return Math.Min(CheckLinesMax, LineCap.MaxLines);
         }
 
         // 材料出库、产成品入库没有 U8 缺省收发类别（各账套编码不同），调用方必须给。存在、末级、方向在 MfgGen.CheckArchives 查。
@@ -79,10 +122,10 @@ namespace U8Co
 
         internal static void CheckLines(object[] lines, int max)
         {
-            CheckLines(lines, max, false);
+            CheckLines(lines, max, null);
         }
 
-        static void CheckLines(object[] lines, int max, bool sub)
+        static void CheckLines(object[] lines, int max, Predicate<string> more)
         {
             if (lines == null || lines.Length < 1 || lines.Length > max)
             {
@@ -93,12 +136,13 @@ namespace U8Co
             {
                 try
                 {
-                    Dictionary<string, object> line = LineOf(lines[i], true, sub);
+                    Dictionary<string, object> line = LineOf(lines[i], true, more);
                     if (!seen.Add(LineId(line)))
                     {
                         throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
                     }
                     LineQty(line);
+                    SubFree(line);
                 }
                 catch (BridgeException ex)
                 {
@@ -116,7 +160,7 @@ namespace U8Co
             return LineCap.BodyRange(1);
         }
 
-        static void CheckHead(Dictionary<string, object> head, bool red)
+        static void CheckHead(Dictionary<string, object> head, bool red, bool supplement)
         {
             if (head == null)
             {
@@ -125,17 +169,10 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in head)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (!HeadKey(low) && !(red && low == "red"))
-                {
-                    throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "不能设置字段 " + kv.Key)
-                        .WithHint(FieldPath.WritableHint);
-                }
-                if (!Plain(kv.Value))
-                {
-                    throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "字段 " + kv.Key + " 的值只能是字符串、数字或布尔");
-                }
+                CheckHeadCell(kv, HeadKey(low) || (red && low == "red") || (supplement && low == SupplementKey));
             }
             StockCo.RedHead(head);
+            Supplement(head);
             if (Text(head, "cwhcode").Length == 0)
             {
                 throw BridgeException.BadField("head.cwhcode", "必须指定仓库");
@@ -144,6 +181,19 @@ namespace U8Co
             if (date.Length > 0 && !IsDate(date))
             {
                 throw BridgeException.BadField("head.ddate", "单据日期必须是 yyyy-MM-dd");
+            }
+        }
+
+        static void CheckHeadCell(KeyValuePair<string, object> cell, bool allowed)
+        {
+            if (!allowed)
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", cell.Key), "不能设置字段 " + cell.Key)
+                    .WithHint(FieldPath.WritableHint);
+            }
+            if (!Plain(cell.Value))
+            {
+                throw BridgeException.BadField(FieldPath.Join("head", cell.Key), "字段 " + cell.Key + " 的值只能是字符串、数字或布尔");
             }
         }
 
@@ -156,11 +206,27 @@ namespace U8Co
         // pos 为 true 时另收货位 cposition 和项目 citem_class、citemcode（材料出库、产成品入库、参照来料检验单的采购入库生单）。
         internal static Dictionary<string, object> LineOf(object raw, bool pos)
         {
-            return LineOf(raw, pos, false);
+            return LineOf(raw, pos, null);
         }
 
-        // sub 为 true 时另收 cinvcode（参照生产订单的材料出库，指定子件的替代料）。
-        internal static Dictionary<string, object> LineOf(object raw, bool pos, bool sub)
+        // 参照生产订单的材料出库另收的键：替代料 cinvcode、free1–free10，保质期存货的 dmadedate、dvdate。
+        internal static bool MoOutKey(string low)
+        {
+            return SubKey(low) || StockLotDates.StatedKey(low);
+        }
+
+        // 各来源的行在共有键之外另收的键；没有时为 null。
+        internal static Predicate<string> MoreKeys(string name, string source)
+        {
+            if (name != "material_out")
+            {
+                return null;
+            }
+            return AllowsSub(name, source) ? new Predicate<string>(MoOutKey) : StockLotDates.StatedKey;
+        }
+
+        // more 是本来源另收的键（MoreKeys）。
+        internal static Dictionary<string, object> LineOf(object raw, bool pos, Predicate<string> more)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
@@ -170,7 +236,7 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in line)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (!LineKey(low, pos) && !(sub && low == "cinvcode"))
+                if (!LineKey(low, pos) && !(more != null && more(low)))
                 {
                     throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key);
                 }

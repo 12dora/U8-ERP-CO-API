@@ -1,7 +1,7 @@
 """到货单、采购发票的表头与行校验：参照生单（vouchers/generate）与采购发票无来源新增（vouchers/create）共用。
 
 与桥 PuInvReq、PuGenHead、PuArr 一致。没给的表头、表体字段由桥取来源单据；部门、业务员、采购类型、付款条件、开票单位等
-编码是否存在由 U8 保存时核对。采购退货单、到货拒收单只收基本表头，行只收 source_line_id 和 quantity。
+编码是否存在由 U8 保存时核对。采购退货单、到货拒收单只收基本表头，行只收 source_line_id、quantity 和件数 inum。
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 REF_LINE_KEYS = frozenset({"source_line_id", "quantity"})
 PRICE_KEYS = frozenset({"ioricost", "ioritaxcost", "itaxrate"})
 PO_SOURCE = "purchase_order"
+NUM_KEY = "inum"
+_NUM_MAX = 10**12
 _RED_KEY = "red"
 # 文本字段 → 最长字符数（同桥 PuGenHead.Texts）。
 _TEXT_MAX = {
@@ -77,8 +79,8 @@ def check_invoice_basics(head: dict) -> None:
     code = found.get("cpbvcode")
     if type(code) is not str or not code.strip() or len(code) > 30:
         raise ValueError("cPBVCode 必填，最长 30 个字符")
-    if found.get("cpbvbilltype") not in (None, "01", "02"):
-        raise ValueError("cPBVBillType 只能是 01 或 02")
+    if found.get("cpbvbilltype") not in (None, "01", "02", "03"):
+        raise ValueError("cPBVBillType 只能是 01、02 或 03")
     day = found.get("dpbvdate")
     if day is not None and not is_day(str(day)):
         raise ValueError("dPBVDate 必须是 yyyy-MM-dd")
@@ -98,6 +100,8 @@ def _invoice_head(head: dict | None, source: str) -> None:
     )
     if type(found.get(_RED_KEY, False)) is not bool:
         raise ValueError("red 必须是布尔")
+    if found.get("cpbvbilltype") == "03":
+        raise ValueError("运费发票没有来源单据，请用新增 vouchers/create")
     check_invoice_basics(head or {})
 
 
@@ -142,14 +146,15 @@ def check_invoice_sources(
 
 
 def check_arrival(head: dict | None, lines: list[dict]) -> None:
-    """到货单参照采购订单：行另收仓库 cwhcode。"""
+    """到货单参照采购订单：行另收仓库 cwhcode 和件数 inum。"""
     check_arrival_head(head)
     for row in lines:
         check_arrival_line(row)
 
 
 def check_arrival_line(row: dict) -> None:
-    _priced_line(row, frozenset({"cwhcode"}))
+    _priced_line(row, frozenset({"cwhcode", NUM_KEY}))
+    check_num(row)
 
 
 def check_arrival_head(head: dict | None) -> None:
@@ -160,11 +165,32 @@ def check_arrival_head(head: dict | None) -> None:
 
 def check_return(head: dict | None, lines: list[dict]) -> None:
     """采购退货单、到货拒收单。"""
-    _arrival_date(_lowered(head or {}, _RETURN_KEYS, lambda _low: False))
+    check_return_head(head)
     for row in lines:
-        for key in row:
-            if key.lower() not in REF_LINE_KEYS:
-                raise ValueError("不能设置字段 " + key)
+        check_return_line(row)
+
+
+def check_return_head(head: dict | None) -> None:
+    _arrival_date(_lowered(head or {}, _RETURN_KEYS, lambda _low: False))
+
+
+def check_return_line(row: dict) -> None:
+    for key in row:
+        if key.lower() not in REF_LINE_KEYS | {NUM_KEY}:
+            raise RowValueError(key, "不能设置字段 " + key)
+    check_num(row)
+
+
+def check_num(row: dict) -> None:
+    """辅计量件数 inum：给了就要大于 0、不超过 10^12、最多 6 位小数（同桥 PuSrcUnit.CheckNum）。"""
+    for key, value in row.items():
+        if key.lower() != NUM_KEY or value in (None, ""):
+            continue
+        num = number(value)
+        if num is None or not 0 < num <= _NUM_MAX:
+            raise RowValueError(key, "件数必须大于 0 且不超过 1000000000000")
+        if round(num, 6) != num:
+            raise RowValueError(key, "件数最多 6 位小数")
 
 
 def _arrival_date(found: dict[str, object]) -> None:

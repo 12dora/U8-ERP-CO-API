@@ -47,6 +47,8 @@ namespace U8Co
                     continue;
                 }
                 decimal less = Math.Abs(row.Old) - Math.Abs(row.New);
+                // 挂退货申请单行的行：少退多少，申请行 fretqty（负数）加多少（同删除退货单）。
+                AddApp(conn, back.Apps, row.App, less);
                 if (row.Src > 0)
                 {
                     AddOrig(conn, back.Orig, row.Src, less, back.Invoiced);
@@ -70,7 +72,7 @@ namespace U8Co
             }
             if (back.Kind == SaleReturn.KindName)
             {
-                RequireUndone(conn, item, back.Orig, back.So, new Dictionary<int, decimal[]>(), back.Invoiced);
+                RequireUndone(conn, item, back.Orig, back.So, back.Apps, back.Invoiced);
                 RequireSoMoney(conn, item, back.SoMoney);
                 return;
             }
@@ -171,7 +173,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, KpNowSql, new object[] { pair.Key });
                 decimal qty = row == null ? 0m : PuInv.Num(CoRows.Col(row, "kp"));
                 decimal money = row == null ? 0m : PuInv.Num(CoRows.Col(row, "kpm"));
-                if (row != null && Near(qty, slot[0] + slot[1]) && Math.Abs(money - (slot[2] + slot[3])) <= 0.02m)
+                if (row != null && StockUnits.QtySame(qty, slot[0] + slot[1]) && Math.Abs(money - (slot[2] + slot[3])) <= 0.02m)
                 {
                     continue;
                 }
@@ -189,7 +191,7 @@ namespace U8Co
                 Dictionary<string, object> row = Rows.One(conn, SoNowSql, new object[] { pair.Key });
                 decimal ret = row == null ? 0m : PuInv.Num(CoRows.Col(row, "ret"));
                 decimal fh = row == null ? 0m : PuInv.Num(CoRows.Col(row, "fh"));
-                if (row != null && Near(ret, slot[0]) && Near(fh, slot[1] + slot[2]))
+                if (row != null && StockUnits.QtySame(ret, slot[0]) && StockUnits.QtySame(fh, slot[1] + slot[2]))
                 {
                     continue;
                 }
@@ -206,9 +208,10 @@ namespace U8Co
                 decimal[] b = pair.Value;
                 Dictionary<string, object> row = Rows.One(conn, RetNowSql, new object[] { pair.Key });
                 decimal s = row == null ? 0m : RoomNum(row, "s");
-                bool same = row != null && Near(RoomNum(row, "q"), b[0]) && Near(RoomNum(row, "w"), b[2])
-                    && Near(RoomNum(row, "y"), b[3]) && Near(RoomNum(row, "r"), b[4]);
-                if (same && Near(s, b[1] + b[5]))
+                bool same = row != null && StockUnits.QtySame(RoomNum(row, "q"), b[0])
+                    && StockUnits.QtySame(RoomNum(row, "w"), b[2]) && StockUnits.QtySame(RoomNum(row, "y"), b[3])
+                    && StockUnits.QtySame(RoomNum(row, "r"), b[4]);
+                if (same && StockUnits.QtySame(s, b[1] + b[5]))
                 {
                     continue;
                 }
@@ -222,12 +225,14 @@ namespace U8Co
     // Orig：原发货行 → {iRetQuantity 基准, fretqtywkp / fretqtyykp 基准, 应变}；
     // So：订单行 → {fretquantity 基准, iFHQuantity 基准, 应变}；SoMoney：订单行 → {iFHMoney 基准, 金额应变}；
     // Settle：发货行 → {iQuantity, iSettleQuantity, fretqtywkp, fretqtyykp, iRetQuantity 基准, 应变}；
-    // Kp：订单行 → {iKPQuantity 基准, 数量应变, iKPMoney 基准, 金额应变}。
+    // Kp：订单行 → {iKPQuantity 基准, 数量应变, iKPMoney 基准, 金额应变}；
+    // Apps：退货申请单行 → {fretqty 基准, 应变, 行在否}。
     internal sealed class SaleEditBack
     {
         internal string Kind;
         internal bool Invoiced;
         internal Dictionary<int, decimal[]> Orig = new Dictionary<int, decimal[]>();
+        internal Dictionary<int, decimal[]> Apps = new Dictionary<int, decimal[]>();
         internal Dictionary<int, decimal[]> So = new Dictionary<int, decimal[]>();
         internal Dictionary<int, decimal[]> SoMoney = new Dictionary<int, decimal[]>();
         internal Dictionary<int, decimal[]> Settle = new Dictionary<int, decimal[]>();

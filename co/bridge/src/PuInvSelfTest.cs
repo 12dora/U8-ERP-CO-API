@@ -128,7 +128,7 @@ namespace U8Co
         {
             object[] lines = Sources(1, 1)[0].Lines;
             PuArr.CheckGenerate(Map("cPersonCode", "P01", "cDefine16", 1.5m, "iTaxRate", 6), lines);
-            Bad("head.cPersonCode", delegate { PuArr.CheckPlainGenerate(Map("cPersonCode", "P01"), lines); });
+            Bad("head.cPersonCode", delegate { PuArr.CheckPlainGenerate(null, Map("cPersonCode", "P01"), lines); });
             Bad("head.cDefine17", delegate { PuArr.CheckGenerate(Map("cDefine17", "x"), lines); });
         }
 

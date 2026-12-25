@@ -53,7 +53,7 @@ namespace U8Co
             ArapAuditSpec s = Make("purchase_invoice", "AP", "应付", "PBVID", "PU");
             s.Sign = "Sign_PurBill";
             s.CancelSign = "CancelSign_PurBill";
-            s.Types = new string[] { "01", "02" };
+            s.Types = PuBillType.List();
             s.HeadSql = "select convert(varchar(20), h.PBVID) as id, h.cPBVCode as code, h.cPBVBillType as vtype, "
                 + "h.cVerifier as reviewer, h.cPBVVerifier as auditor, "
                 + "case when isnull(h.IsWfControlled,0)<>0 then 1 else 0 end as wf, "

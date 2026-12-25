@@ -79,6 +79,10 @@ namespace U8Co
             {
                 throw State("只支持普通采购的发票结算");
             }
+            if (!PuBillType.Settles(CoRows.Col(head, "cPBVBillType")))
+            {
+                throw State("只支持采购专用发票和普通发票结算，运费发票的费用结算请在 U8 客户端处理");
+            }
             if (CoRows.Col(head, "First") != "0" || CoRows.Col(head, "Orig") != "0")
             {
                 throw State("期初发票不支持结算");
@@ -103,7 +107,6 @@ namespace U8Co
             {
                 throw State("结算日期早于发票日期");
             }
-            PuInv.BillKey(CoRows.Col(head, "cPBVBillType"));
         }
 
         static void GateCount(List<Dictionary<string, object>> lines, int max)

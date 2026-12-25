@@ -29,7 +29,7 @@ namespace U8Co
 
     // arap/transfer在登录前的校验（400）。字段 flag（AR / AP，也是登录子系统）、customer、vendor、currency、
     // ar_lines、ap_lines [{type, id, line_id?, amount}]、digest。转账日期就是登录日期 date（同核销）。处理在 ArapTransfer。
-    // 应收一侧的类型：26 / 27 销售发票、R0 应收单；应付一侧：01 / 02 采购发票、P0 应付单。
+    // 应收一侧的类型：26 / 27 销售发票、R0 应收单；应付一侧：01 / 02 / 03 采购发票、P0 应付单。
     // 收付款单（48 / 49）不收：U8 里它们参与转账会另生成预收 / 预付等单据，本接口不做；收付款单与发票、应收应付单之间用核销。
     internal static class ArapTransferReq
     {
@@ -46,7 +46,7 @@ namespace U8Co
         };
         static readonly string[] LineKeys = new string[] { "type", "id", "line_id", "amount" };
         static readonly string[] ArTypes = new string[] { "26", "27", "R0" };
-        static readonly string[] ApTypes = new string[] { "01", "02", "P0" };
+        static readonly string[] ApTypes = PuBillType.WithApBill();
 
         // meta 的 ops.transfer：参与转账的四种单据（销售、采购发票，应收单、应付单）。
         public static bool Handles(VoucherKind kind)

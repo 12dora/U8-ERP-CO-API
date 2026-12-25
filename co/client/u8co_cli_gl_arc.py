@@ -27,6 +27,8 @@ from co.client.u8co_cli_change import HANDLERS as CHANGE_HANDLERS  # 已审核�
 from co.client.u8co_cli_change import add_commands as add_change_commands
 from co.client.u8co_cli_lock import HANDLERS as LOCK_HANDLERS  # 锁定、解锁
 from co.client.u8co_cli_lock import add_commands as add_lock_commands
+from co.client.u8co_cli_sn import HANDLERS as SN_HANDLERS  # 序列号状态、单据历史
+from co.client.u8co_cli_sn import add_commands as add_sn_commands
 from co.client.u8co_cli_openings import HANDLERS as OPENINGS_HANDLERS  # 期初记账
 from co.client.u8co_cli_openings import add_commands as add_openings_commands
 from co.client.u8co_cli_periods import HANDLERS as PERIODS_HANDLERS  # 月末结账
@@ -51,15 +53,12 @@ from co.client.u8co_cli_gl_net import HANDLERS as GL_NET_HANDLERS  # 凭证整�
 from co.client.u8co_cli_gl_net import add_commands as add_gl_net_commands
 from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_arc_cus import CustomerAddressAdd, CustomerAddressDelete, CustomerAddressEdit  # 客户主数据专用写入
+from co.client.u8co_arc_names import DELETE_ARCHIVES, READ_ARCHIVES, UPDATE_ARCHIVES, WRITE_ARCHIVES
 from co.client.u8co_gl_arc import (
     BOOL_FILTERS,
     INT_FILTERS,
-    DELETE_ARCHIVES,
     GL_OPS,
     GL_STATES,
-    READ_ARCHIVES,
-    UPDATE_ARCHIVES,
-    WRITE_ARCHIVES,
     ArcQuery,
     ArcRecord,
     GlDraft,
@@ -79,6 +78,7 @@ def add_commands(sub: Any) -> None:
     _arc_commands(sub)
     _list_commands(sub)
     add_lock_commands(sub)
+    add_sn_commands(sub)
     add_invoice_commands(sub)
     add_person_sales_commands(sub)
     add_person_operator_commands(sub)
@@ -407,6 +407,7 @@ HANDLERS = {
 }
 HANDLERS.update({f"gl-{op}": _cmd_gl_key for op in GL_OPS})
 HANDLERS.update(LOCK_HANDLERS)
+HANDLERS.update(SN_HANDLERS)
 HANDLERS.update(INVOICE_HANDLERS)
 HANDLERS.update(PERSON_SALES_HANDLERS)
 HANDLERS.update(PERSON_OPERATOR_HANDLERS)

@@ -93,17 +93,17 @@ namespace U8Co
             return isReturn ? value < 0m : value > 0m;
         }
 
-        // 数量按 6 位小数规整（与 QtyText、SalePinsInv 口径一致），避免超过 6 位小数在 Near(1e-6) 比较中出现误差。
+        // 数量按 6 位小数规整（与 QtyText、SalePinsInv 口径一致），避免超过 6 位小数在数量比较中出现误差。
         internal static decimal RoundQty(decimal value)
         {
-            return Math.Round(value, 6, MidpointRounding.AwayFromZero);
+            return StockUnits.Round6(value);
         }
 
         // 纯判断（--selftest 用）：带符号数量符合来源方向，且绝对值不超过带符号余量的绝对值。
         internal static bool WithinRemain(bool isReturn, decimal qty, decimal remain)
         {
             return SignMatches(isReturn, qty) && SignMatches(isReturn, remain)
-                && Math.Abs(qty) <= Math.Abs(remain);
+                && !StockUnits.QtyOver(Math.Abs(qty), Math.Abs(remain));
         }
 
         // 纯计算（--selftest 用）：按来源行数量比例推算行价税合计（2 位小数）；来源数量为 0 时返回 0。
@@ -223,7 +223,7 @@ namespace U8Co
             decimal beforeQty, decimal afterQty, decimal deltaQty,
             decimal beforeNum, decimal afterNum, decimal savedAmt)
         {
-            return Near(RoundQty(afterQty), RoundQty(beforeQty + RoundQty(deltaQty)))
+            return StockUnits.QtySame(RoundQty(afterQty), RoundQty(beforeQty + RoundQty(deltaQty)))
                 && RedSaveNumOk(beforeNum, afterNum, savedAmt);
         }
 
@@ -237,14 +237,14 @@ namespace U8Co
         // 纯判断（--selftest 用）：删除含红字行的蓝字发票后，退货行 iSettleQuantity 回到发票前的值。
         internal static bool RedDeleteRestoredOk(decimal beforeQty, decimal afterQty, decimal lineQty)
         {
-            return Near(RoundQty(afterQty), RoundQty(beforeQty - RoundQty(lineQty)));
+            return StockUnits.QtySame(RoundQty(afterQty), RoundQty(beforeQty - RoundQty(lineQty)));
         }
 
         // 纯判断（--selftest 用）：删除含红字行的蓝字发票后，退货行 iSettleNum 回退检查：
         // 若回退后 iSettleQuantity 已归零，iSettleNum 也须归零；否则允许按 lineAmt 回退或保存时本未写入而保持不变。
         internal static bool RedDeleteNumOk(decimal afterQty, decimal beforeNum, decimal afterNum, decimal lineAmt)
         {
-            if (Near(RoundQty(afterQty), 0m))
+            if (StockUnits.QtySame(RoundQty(afterQty), 0m))
             {
                 return Math.Abs(afterNum) <= 0.005m;
             }
@@ -324,12 +324,11 @@ namespace U8Co
             decimal s = PuInv.Num(CoRows.Col(row, "s"));
             decimal m = PuInv.Num(CoRows.Col(row, "m"));
             decimal w = PuInv.Num(CoRows.Col(row, "w"));
-            decimal qty = RoundQty(line.Qty);
-            if (!WithinRemain(true, qty, InvoiceRemain(true, q, s, w)))
+            if (!WithinRemain(true, line.Qty, InvoiceRemain(true, q, s, w)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
-            settle[line.LineId] = new decimal[] { s, qty, m, 0m };
+            settle[line.LineId] = new decimal[] { s, line.Qty, m, 0m };
         }
 
         // 同单若既有蓝字行又有退货行挂同一订单行 iSOsID，两边共同影响 iKPQuantity，须按净变动累计。
@@ -343,7 +342,7 @@ namespace U8Co
             {
                 if (plan[i].SoLine > 0 && redSoIds.Contains(plan[i].SoLine))
                 {
-                    RedLock(conn, kp, plan[i].SoLine, RInvKpLockSql, RoundQty(plan[i].Qty), "销售订单行不存在");
+                    RedLock(conn, kp, plan[i].SoLine, RInvKpLockSql, plan[i].Qty, "销售订单行不存在");
                 }
             }
         }
@@ -386,7 +385,7 @@ namespace U8Co
                 NoteBack(item, "混开发票 " + no + " 退货单行" + Id(dlLineId) + " 在 SaleBillVouchs 缺失");
                 throw new BridgeException(409, "u8_rejected", "U8 保存的销售发票缺少退货单行");
             }
-            if (!Near(RoundQty(nowQty), RoundQty(v[0] + v[1])))
+            if (!StockUnits.QtySame(RoundQty(nowQty), RoundQty(v[0] + v[1])))
             {
                 NoteBack(item, "混开发票 " + no + " 退货单行" + Id(dlLineId)
                     + " iSettleQuantity " + Num(v[0]) + "→" + Num(nowQty) + " 应变 " + Num(v[1]));

@@ -92,7 +92,7 @@ namespace U8Co
             string kind = item.Type.Name;
             if (item.Path == CreatePath)
             {
-                // 先开票发票另锁 new:dispatch，到货单另锁 new:purchase_return（SrcLess.CreateLocks）。
+                // 退货单另锁 new:dispatch，到货单另锁 new:purchase_return（SrcLess.CreateLocks）。
                 return SrcLess.CreateLocks(kind);
             }
             if (item.Path == GeneratePath)
@@ -124,23 +124,51 @@ namespace U8Co
                 return joint;
             }
             // 来料、产品报检单单独弃审另锁 "new:<kind>"：合并检验只知道报检单行，靠这把键（QmMergeReq.LockKeys）与弃审串行。
+            // 退货单修改、删除另锁 "new:sale_return"：与生单锁同一批发货行、退货申请行，加锁顺序不同，须串行。
             if (LocksNew(item))
             {
                 return new string[] { Key(kind, item.Id), "new:" + kind };
             }
+            // 其他出入库单的写入与生成它们的来源单据弃审另锁 "made:<类型>"（StockMisc.MadeLocks）。
+            string[] made = StockMisc.MadeLocks(item);
+            if (made.Length > 0)
+            {
+                List<string> keys = new List<string>(made);
+                keys.Insert(0, Key(kind, item.Id));
+                return keys.ToArray();
+            }
+            return (item.Path == "/u8co/v1/vouchers/verify" ? VerifyKeys(item, kind) : null)
+                ?? new string[] { Key(kind, item.Id) };
+        }
+
+        // 审核、弃审除本单外另锁的类型；返回 null 表示只锁本单。
+        static string[] VerifyKeys(WorkItem item, string kind)
+        {
             // 收付款单审核、弃审另锁 "note:<AR|AP>"、"arap:writeoff:<AR|AP>"：票据生成的收付款单弃审要查票据未处理，与票据登记删除、票据处理串行。
-            if (item.Path == "/u8co/v1/vouchers/verify" && (kind == "ar_receipt" || kind == "ap_payment"))
+            if (kind == "ar_receipt" || kind == "ap_payment")
             {
                 string flag = kind == "ar_receipt" ? "AR" : "AP";
                 return new string[] { Key(kind, item.Id), "note:" + flag, "arap:writeoff:" + flag };
             }
-            return new string[] { Key(kind, item.Id) };
+            // 供应商存货调价单审核先查价格是否已存在再写价格表，两张单同时审核会重复插入，互相串行。
+            if (PuPriceReq.Is(item.Type))
+            {
+                return new string[] { Key(kind, item.Id), "vendor_price" };
+            }
+            // 销售发票复核、弃复另锁 "new:dispatch"：先开票的发票复核时 U8 生成发货单 / 退货单并取号，弃复时删除，与发货单、退货单新增串行。
+            return kind == "sale_invoice" ? new string[] { Key(kind, item.Id), "new:dispatch" } : null;
         }
 
         static bool LocksNew(WorkItem item)
         {
             return (item.Path == "/u8co/v1/vouchers/delete" && DeleteLocksNew(item.Type))
-                || (item.Path == "/u8co/v1/vouchers/verify" && QmInsUnverify.Handles(item.Type));
+                || (item.Path == "/u8co/v1/vouchers/verify" && QmInsUnverify.Handles(item.Type))
+                || (item.Type.Name == SaleReturn.KindName && ReturnWrite(item.Path));
+        }
+
+        static bool ReturnWrite(string path)
+        {
+            return path == "/u8co/v1/vouchers/update" || path == "/u8co/v1/vouchers/delete";
         }
 
         // 质量单据、采购结算单的删除另锁 "new:<kind>"。销售出库单删除同样：删除会退回来源发货 / 退货行的累计出库数量，
@@ -444,13 +472,6 @@ namespace U8Co
             if (kind == "sale_return")
             {
                 return new string[] { Key(SourceName(item), item.Id), "new:" + kind, "new:dispatch" };
-            }
-            // 采购退货单与到货单同表、共用卡片 26 的编号：两边生单互锁 "new:arrival" / "new:purchase_return"。
-            // 所有采购退货生单都持 "new:purchase_return"，参照到货单与参照订单的退货因此串行；订单行、到货行另在事务里加行锁重读。
-            // 到货拒收单同表同编号，同样持这两把锁；到货单的锁在 GenSourceTargets 声明。
-            if (kind == "purchase_return" || kind == PuRet.RejectKind)
-            {
-                return new string[] { Key(SourceName(item), item.Id), "new:arrival", "new:purchase_return" };
             }
             return new string[] { Key(SourceName(item), item.Id), "new:" + kind };
         }

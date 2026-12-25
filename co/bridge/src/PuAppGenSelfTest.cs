@@ -20,6 +20,7 @@ namespace U8Co
             Relocked();
             PreviewSources();
             Prices();
+            Cost();
         }
 
         static void Declared()
@@ -73,6 +74,10 @@ namespace U8Co
             Dictionary<string, string> head = Map("cvencode", "S900001", "cmemo", "文本A");
             PuAppGen.FillHead(head, App());
             Expect("head", head["cdepcode"] == "D901" && head["cmemo"] == "文本A" && !head.ContainsKey("cpersoncode"));
+            Dictionary<string, object> defined = With(With(With(App(), "cdefine1", "文本A"), "cdefine2", "文本A"), "cdefine3", "文本A");
+            head = Map("cvencode", "S900001", "cdefine2", "", "cdefine3", "文本B");
+            PuAppGen.FillHead(head, defined);
+            Expect("defines", head["cdefine1"] == "文本A" && !head.ContainsKey("cdefine2") && head["cdefine3"] == "文本B");
             Refused("no dept", 400, "head.cdepcode", delegate { PuAppGen.FillHead(Map(), With(App(), "cDepCode", "")); });
         }
 
@@ -190,10 +195,42 @@ namespace U8Co
             Expect("preview other route", DryRunPreview.SourceIds(item).Length == 0);
         }
 
+        // U8 取价：取价的行缺单价不在生单字段阶段拒绝；取到的价替换带来的价，取不到（0）保留原值。
+        static void Cost()
+        {
+            PuAppGenLine line = Priced("1");
+            line.Lookup = true;
+            PuAppGen.FillLine(line, Map("cexch_name", Home), Home, true);
+            Dictionary<string, string> head = Map("cexch_name", Home);
+            PuAppGen.TakeCost(line, head, Map("btaxcost", "False", "iunitprice", "0", "itaxprice", "0", "ipertaxrate", "0"));
+            Expect("cost none", line.Fields["itaxprice"] == "11.3" && line.Fields["ipertaxrate"] == "13");
+            PuAppGen.TakeCost(line, head, Map("btaxcost", "False", "iunitprice", "20.000000", "itaxprice", "22.6", "ipertaxrate", "9"));
+            Expect("cost net", line.Fields["iunitprice"] == "20" && !line.Fields.ContainsKey("itaxprice")
+                && line.Fields["ipertaxrate"] == "9");
+            line.OwnTax = true;
+            PuAppGen.TakeCost(line, head, Map("btaxcost", "True", "iunitprice", "20", "itaxprice", "22.6", "ipertaxrate", "3"));
+            Expect("cost tax", line.Fields["itaxprice"] == "22.6" && !line.Fields.ContainsKey("iunitprice")
+                && line.Fields["ipertaxrate"] == "9");
+            PuAppGenLine bare = Line(1);
+            bare.Lookup = true;
+            PuAppGen.FillLine(bare, head, Home, false);
+            Expect("cost ask", PuAppGen.AskFields(bare)["iunitprice"] == "0" && !bare.Fields.ContainsKey("iunitprice"));
+            Expect("cost wanted", PuAppGen.AnyLookup(Plan(Line(1), bare)) && !PuAppGen.AnyLookup(Plan(Line(1))));
+        }
+
         static void Prices()
         {
             Dictionary<string, string> head = Map("cexch_name", Home);
             Refused("option off", 400, "lines.iunitprice", delegate { PuAppGen.FillLine(Line(1), head, Home, false); });
+            // 没有走 U8 取价时的提示不提取价。
+            try
+            {
+                PuAppGen.FillLine(Line(1), head, Home, false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("option off text", ex.Message.IndexOf("U8 取价", StringComparison.Ordinal) < 0);
+            }
             Refused("no price", 400, "lines.iunitprice", delegate { PuAppGen.FillLine(Line(1), head, Home, true); });
             PuAppGenLine line = Priced("1");
             PuAppGen.FillLine(line, head, Home, true);

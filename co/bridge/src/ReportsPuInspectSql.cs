@@ -5,7 +5,7 @@ namespace U8Co
     // 待报检与报检生单同条件（QmInsSrc）：蓝字已审核到货单的 bGsp=1、未报满（bInspect=0）、未关闭行；
     // 生产订单已审核（Status=3）、未关闭、QcFlag=1 的行。待检验：报检单行 BFLAG=0。
     // 待入库：检验单 BPUINFLAG / BPROINFLAG=0，来料的到货行未关闭、产品的生产订单行仍为审核状态（与检验单生入库单同条件）；
-    // 合并检验的数量只合计还能入库的来源（与按来源生单同条件，MfgGen.MergeLine）。
+    // 合并检验的数量只合计还能入库的来源（与按来源生单同条件，StockGen.LoadQm、MfgGen.MergeLine）。
     internal static class ReportsPuInspectSql
     {
         const string ArrivalLines = "SELECT CONVERT(date, h.dDate) dt, h.ID id, s.Autoid lid, h.cCode code,"
@@ -35,20 +35,26 @@ namespace U8Co
         const string HeadQty = "ISNULL(c.FREGQUANTITY,0)+ISNULL(c.FCONQUANTIY,0)";
         const string HeadDone = "ISNULL(c.FSUMQUANTITY,0)";
 
-        const string IncomingChecks = CheckHead + ", " + HeadQty + " qty, " + HeadDone + " done FROM QMCHECKVOUCHER c"
-            + " WHERE c.CVOUCHTYPE='QM03' AND ISNULL(c.BPUINFLAG,0)=0"
-            + " AND NOT EXISTS (SELECT 1 FROM PU_ArrivalVouchs s WHERE s.Autoid=c.SOURCEAUTOID"
-            + " AND NULLIF(LTRIM(RTRIM(s.cbcloser)), N'') IS NOT NULL)";
-
-        // 产品检验单须有还能入库的来源：普通检验单看表头来源行，合并检验看合并明细（g：还能入库的来源合计）；
-        // 生产订单行须为审核状态（3）。
-        const string ProductChecks = CheckHead + ", CASE WHEN c.BMERGECHECKFLAG=1 THEN g.qty ELSE " + HeadQty + " END qty,"
+        // 检验单待入库的数量列：普通检验单取表头，合并检验取合并明细 m 里还能入库的来源合计 g。
+        const string CheckQty = ", CASE WHEN c.BMERGECHECKFLAG=1 THEN g.qty ELSE " + HeadQty + " END qty,"
             + " CASE WHEN c.BMERGECHECKFLAG=1 THEN g.done ELSE " + HeadDone + " END done FROM QMCHECKVOUCHER c"
             + " OUTER APPLY (SELECT SUM(ISNULL(m.FREGQUANTITY,0)+ISNULL(m.FCONQUANTIY,0)) qty,"
-            + " SUM(ISNULL(m.FSUMQUANTITY,0)) done FROM QMMergeCheckDetail m JOIN mom_orderdetail d"
-            + " ON d.MoDId=m.SOURCEAUTOID WHERE m.ID=c.ID AND d.Status=3 AND d.InvCode=c.CINVCODE"
-            + " AND ISNULL(m.BPROINFLAG,0)=0"
-            + " AND ISNULL(m.FREGQUANTITY,0)+ISNULL(m.FCONQUANTIY,0)>ISNULL(m.FSUMQUANTITY,0)) g"
+            + " SUM(ISNULL(m.FSUMQUANTITY,0)) done FROM QMMergeCheckDetail m";
+        const string MergeLeft = " AND ISNULL(m.FREGQUANTITY,0)+ISNULL(m.FCONQUANTIY,0)>ISNULL(m.FSUMQUANTITY,0)) g";
+
+        // 来料检验单须有还能入库的来源：普通检验单的到货行未关闭；合并检验看合并明细，各来源到货行未关闭。
+        const string IncomingChecks = CheckHead + CheckQty
+            + " JOIN PU_ArrivalVouchs s ON s.Autoid=m.SOURCEAUTOID WHERE m.ID=c.ID"
+            + " AND NULLIF(LTRIM(RTRIM(s.cbcloser)), N'') IS NULL AND ISNULL(m.BPUINFLAG,0)=0" + MergeLeft
+            + " WHERE c.CVOUCHTYPE='QM03' AND ISNULL(c.BPUINFLAG,0)=0"
+            + " AND (ISNULL(c.BMERGECHECKFLAG,0)=0 AND NOT EXISTS (SELECT 1 FROM PU_ArrivalVouchs s"
+            + " WHERE s.Autoid=c.SOURCEAUTOID AND NULLIF(LTRIM(RTRIM(s.cbcloser)), N'') IS NOT NULL)"
+            + " OR c.BMERGECHECKFLAG=1 AND g.qty IS NOT NULL)";
+
+        // 产品检验单须有还能入库的来源：普通检验单看表头来源行，合并检验看合并明细；生产订单行须为审核状态（3）。
+        const string ProductChecks = CheckHead + CheckQty
+            + " JOIN mom_orderdetail d ON d.MoDId=m.SOURCEAUTOID WHERE m.ID=c.ID AND d.Status=3 AND d.InvCode=c.CINVCODE"
+            + " AND ISNULL(m.BPROINFLAG,0)=0" + MergeLeft
             + " WHERE c.CVOUCHTYPE='QM04' AND ISNULL(c.BPROINFLAG,0)=0"
             + " AND (ISNULL(c.BMERGECHECKFLAG,0)=0 AND EXISTS (SELECT 1 FROM mom_orderdetail d"
             + " WHERE d.MoDId=c.SOURCEAUTOID AND d.Status=3) OR c.BMERGECHECKFLAG=1 AND g.qty IS NOT NULL)";

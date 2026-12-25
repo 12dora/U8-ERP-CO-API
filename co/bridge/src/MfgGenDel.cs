@@ -49,8 +49,7 @@ namespace U8Co
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
                 GuardDel(at, kind, id, have);
                 // 有货位记录时事务里先 ClearPosition 再以 bList=true 删除（同 StockCo.Delete，u8-notes §8）。
-                StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
-                StockCall.RunAt(ctx, co, at);
+                StockPosGuard.RunDelete(ctx, co, at, kind, id);
                 if (StillThere(ctx, kind, id))
                 {
                     throw CommitReadback.Mismatch("单据仍在");

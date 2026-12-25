@@ -262,7 +262,7 @@ namespace U8Co
         {
             if (Array.IndexOf(Types(kind), CoRows.Col(head, "vtype")) < 0)
             {
-                throw new BridgeException(400, "bad_request", "只支持销售发票 26 / 27、采购发票 01 / 02、收款单 48、付款单 49、应收单 R0、应付单 P0、"
+                throw new BridgeException(400, "bad_request", "只支持销售发票 26 / 27、采购发票 01 / 02 / 03、收款单 48、付款单 49、应收单 R0、应付单 P0、"
                     + "供应商退款 48、客户退款 49");
             }
             if (Flagged(kind) && CoRows.Col(head, "flag") != flag)

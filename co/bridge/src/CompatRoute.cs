@@ -150,8 +150,7 @@ namespace U8Co
             {
                 throw Busy();
             }
-            List<CompatScope> scopes = ProbeDb(ctx, deadline);
-            if (!CompatState.RecordDb(scopes, watch.ElapsedMilliseconds, deadline))
+            if (!ProbeDb(ctx, watch, deadline))
             {
                 throw Busy();
             }
@@ -177,8 +176,8 @@ namespace U8Co
             return deadline;
         }
 
-        // 取不到库名时不探测、不发布（原因不外传）。认领这个库（与日常探测共用）；UFSystem 正被日常探测占着时这次不探测它。
-        static List<CompatScope> ProbeDb(WorkContext ctx, DateTime deadline)
+        // 探测并发布本次登录的账套库；过了截止时刻返回 false。取不到库名时不探测、不发布（原因不外传）。
+        static bool ProbeDb(WorkContext ctx, Stopwatch watch, DateTime deadline)
         {
             int year;
             int.TryParse(ctx.Item.Year, NumberStyles.Integer, CultureInfo.InvariantCulture, out year);
@@ -188,9 +187,13 @@ namespace U8Co
                 string db = CompatDbProbe.DbName(conn, deadline);
                 if (db == null)
                 {
-                    return new List<CompatScope>();
+                    return DateTime.UtcNow <= deadline;
                 }
-                return Claimed(conn, db, ctx.Item.Acc, year, deadline);
+                return Claimed(db, deadline, delegate(bool system)
+                {
+                    List<CompatScope> scopes = CompatDbProbe.Scopes(conn, db, ctx.Item.Acc, year, system, deadline);
+                    return CompatState.RecordDb(scopes, watch.ElapsedMilliseconds, deadline);
+                });
             }
             catch (CompatTimeoutException)
             {
@@ -198,7 +201,8 @@ namespace U8Co
             }
         }
 
-        static List<CompatScope> Claimed(object conn, string db, string acc, int year, DateTime deadline)
+        // 认领这个库（与日常探测共用），到结果发布后才释放；UFSystem 正被日常探测占着时这次不探测它（system 为 false）。
+        static bool Claimed(string db, DateTime deadline, Predicate<bool> run)
         {
             CompatClaims claims = CompatWorker.Claims;
             DateTime today = DateTime.Now.Date;
@@ -209,7 +213,7 @@ namespace U8Co
             bool system = claims.TryNow(CompatDbProbe.UfSystem, today);
             try
             {
-                return CompatDbProbe.Scopes(conn, db, acc, year, system, deadline);
+                return run(system);
             }
             finally
             {

@@ -20,23 +20,53 @@ namespace U8Co
             Check("sale_out", "发货单", "iDLsID", "发货单行累计出库件数 fOutNum", Read("DispatchLists", "fOutNum", "iDLsID"), true),
             Check("purchase_in", "采购订单", "iPOsID", "采购订单行累计入库数量 iReceivedQTY", Read("PO_Podetails", "iReceivedQTY", "ID"), false),
             Check("purchase_in", "来料检验单", "iCheckIdBaks", "来料检验单累计入库数量 FsumQuantity", Read("QMCHECKVOUCHER", "FsumQuantity", "ID"), false),
+            Check("purchase_in", "来料检验单", "imergecheckautoid", "合并检验来源累计入库数量 FSUMQUANTITY", Read("QMMergeCheckDetail", "FSUMQUANTITY", "AUTOID"), false),
             Check("purchase_in", "来料检验单", "iArrsId", "到货单行合格入库数量 fValidInQuan", Read("PU_ArrivalVouchs", "fValidInQuan", "Autoid"), false),
             Check("purchase_in", "来料检验单", "iPOsID", "采购订单行累计入库数量 freceivedqty", Read("PO_Podetails", "freceivedqty", "ID"), false),
             Check("purchase_in", "采购到货单", "iArrsId", "到货单行合格入库数量 fValidInQuan", Read("PU_ArrivalVouchs", "fValidInQuan", "Autoid"), false),
             Check("purchase_in", "采购到货单", "iPOsID", "采购订单行累计入库数量 freceivedqty", Read("PO_Podetails", "freceivedqty", "ID"), false),
+            Check("purchase_in", RedArrival, "iArrsId", "退货单行合格入库数量 fValidInQuan", Read("PU_ArrivalVouchs", "fValidInQuan", "Autoid"), false),
+            Check("purchase_in", RedArrival, "iPOsID", "采购订单行累计入库数量 freceivedqty", Read("PO_Podetails", "freceivedqty", "ID"), false),
+            Check("purchase_in", "采购订单" + RedMark, "iPOsID", "采购订单行累计入库数量 iReceivedQTY", Read("PO_Podetails", "iReceivedQTY", "ID"), false),
+            // 不良品处理单来源的数量不能改，三项都应保持原值。
+            Check("purchase_in", "来料不良品处理单", "iRejectIds", "来料不良品处理单行已入库标记 BFLAG", Read("QMREJECTVOUCHERS", "BFLAG", "AUTOID"), false),
+            Check("purchase_in", "来料不良品处理单", "iArrsId", "到货单行合格入库数量 fValidInQuan", Read("PU_ArrivalVouchs", "fValidInQuan", "Autoid"), false),
+            Check("purchase_in", "来料不良品处理单", "iPOsID", "采购订单行累计入库数量 freceivedqty", Read("PO_Podetails", "freceivedqty", "ID"), false),
             Check("product_in", "产品检验单", "iMPoIds", "生产订单行合格入库数量 QualifiedInQty", Read("mom_orderdetail", "QualifiedInQty", "MoDId"), false),
             Check("product_in", "产品检验单", "iCheckIdBaks", "产品检验单累计入库数量 FsumQuantity", Read("QMCHECKVOUCHER", "FsumQuantity", "ID"), false),
             Check("product_in", "产品检验单", "imergecheckautoid", "合并检验来源累计入库数量 FSUMQUANTITY", Read("QMMergeCheckDetail", "FSUMQUANTITY", "AUTOID"), false),
             Check("product_in", "生产订单", "iMPoIds", "生产订单行合格入库数量 QualifiedInQty", Read("mom_orderdetail", "QualifiedInQty", "MoDId"), false),
-            Check("material_out", "生产订单", "iMPoIds", "生产订单子件已领数量 IssQty", Read("mom_moallocate", "IssQty", "AllocateId"), false)
+            Check("material_out", "生产订单", "iMPoIds", "生产订单子件已领数量 IssQty", Read("mom_moallocate", "IssQty", "AllocateId"), false),
+            Check("material_out", SupplementChecks, "iMPoIds", "生产订单子件补料数量 ReplenishQty", Read("mom_moallocate", "ReplenishQty", "AllocateId"), false)
         };
         // ===== 核对表结束 =====
 
+        // 红字采购入库单在核对表里的来源：表头 cSource 加这个后缀。
+        const string RedMark = "/红字";
+        // 参照采购退货单的红字采购入库（U8 写的 cSource 是「采购到货单」）。
+        internal const string RedArrival = "采购到货单" + RedMark;
+
+        internal static bool IsRed(string checkSource)
+        {
+            return checkSource.EndsWith(RedMark, StringComparison.Ordinal);
+        }
+
+        // 采购入库单在核对表里的来源：表头 cSource，红字加后缀。
+        internal static string CheckSource(string source, bool red)
+        {
+            return red ? source + RedMark : source;
+        }
+
+        // 补料的材料出库单在来源「生产订单」的核对之外另加的一组。
+        const string SupplementChecks = "生产订单/补料";
         const string CapArrLeftSql = "select convert(varchar(40), isnull(iQuantity,0)-isnull(fRefuseQuantity,0)-isnull(fValidInQuan,0)-isnull(fInValidInQuan,0))"
             + " from PU_ArrivalVouchs with (updlock, holdlock) where Autoid=?";
-        const string CapQmLeftSql = "select convert(varchar(40), isnull(FREGQUANTITY,0)+isnull(FCONQUANTIY,0)-isnull(FsumQuantity,0))"
+        // 退货单行的数量和累计入库都是负数，取绝对值。
+        const string CapRetLeftSql = "select convert(varchar(40), -(isnull(iQuantity,0)-isnull(fValidInQuan,0)-isnull(fInValidInQuan,0)))"
+            + " from PU_ArrivalVouchs with (updlock, holdlock) where Autoid=?";
+        const string CapQmLeftSql = "select convert(varchar(40), " + MfgGen.CheckCap + "-isnull(FsumQuantity,0))"
             + " from QMCHECKVOUCHER with (updlock, holdlock) where ID=?";
-        const string CapMergeLeftSql = "select convert(varchar(40), isnull(FREGQUANTITY,0)+isnull(FCONQUANTIY,0)-isnull(FSUMQUANTITY,0))"
+        const string CapMergeLeftSql = "select convert(varchar(40), " + MfgGen.CheckCap + "-isnull(FSUMQUANTITY,0))"
             + " from QMMergeCheckDetail with (updlock, holdlock) where AUTOID=?";
         const string CapMoLeftSql = "select convert(varchar(40), isnull(Qty,0)-isnull(QualifiedInQty,0))"
             + " from mom_orderdetail with (updlock, holdlock) where MoDId=?";
@@ -68,8 +98,12 @@ namespace U8Co
             guard.Source = req.Source;
             guard.Id = req.Id;
             guard.Plan = plan;
-            guard.Adds = req.Adds ?? new List<SrcAddPlan>();
+            guard.Adds = req.Adds ?? new List<SrcNewLine>();
             guard.Checks = ChecksOf(req.Kind.Name, req.Source);
+            if (req.Source == "生产订单" && MfgGen.IsSupplement(ctx.Conn, req.Kind, req.Id))
+            {
+                guard.Checks.AddRange(ChecksOf(req.Kind.Name, SupplementChecks));
+            }
             guard.RowSql = RowSql(req.Kind, guard.Checks);
             return guard;
         }
@@ -184,7 +218,7 @@ namespace U8Co
             public string Source;
             public int Id;
             public Dictionary<string, decimal> Plan;
-            public List<SrcAddPlan> Adds;
+            public List<SrcNewLine> Adds;
             public List<SrcCheck> Checks;
             public string RowSql;
             Dictionary<string, SrcRow> _rows;
@@ -225,76 +259,27 @@ namespace U8Co
                 {
                     foreach (string key in KeysOf(Checks[c]))
                     {
-                        int table = pur ? LockTable(Checks[c].Link) : MfgSrcLock.TableOf(Kind, Checks[c].Link);
+                        int table = pur ? PuSrcLock.TableOf(Checks[c].Link) : MfgSrcLock.TableOf(Kind, Checks[c].Link);
                         locks.Add(table, int.Parse(key, CultureInfo.InvariantCulture));
                     }
                 }
                 locks.Take(conn);
             }
 
+            // 产成品入库只在不允许超生产订单入库时拦（MfgGen.OverAllowed），否则由 U8 判断。
             void CheckCaps(object conn)
             {
-                if (Kind == "purchase_in")
-                {
-                    CheckPurCaps(conn);
-                }
-                else if (Kind == "product_in")
-                {
-                    CheckProdCaps(conn);
-                }
-            }
-
-            void CheckPurCaps(object conn)
-            {
-                string link;
-                string sql;
-                if (PurCap(Source, out link, out sql))
-                {
-                    CheckCapByLink(conn, link, sql);
-                }
-            }
-
-            void CheckProdCaps(object conn)
-            {
-                if (MfgGen.OverAllowed(conn))
+                if (Kind == "product_in" && MfgGen.OverAllowed(conn))
                 {
                     return;
                 }
-                if (Source == "生产订单")
+                foreach (KeyValuePair<string, string> cap in CapsOf(Kind, Source))
                 {
-                    CheckCapByLink(conn, "iMPoIds", CapMoLeftSql);
-                }
-                else if (Source == "产品检验单")
-                {
-                    CheckCapByLink(conn, "imergecheckautoid", CapMergeLeftSql);
-                    CheckCapNonMerged(conn);
+                    RequireLeft(conn, Magnitude(CollectLinkDelta(cap.Key), Source), cap.Value, OverEdit);
                 }
             }
 
-            void CheckCapNonMerged(object conn)
-            {
-                Dictionary<string, decimal> inc = new Dictionary<string, decimal>(StringComparer.Ordinal);
-                foreach (KeyValuePair<string, decimal> kv in Plan)
-                {
-                    SrcRow row = _rows[kv.Key];
-                    if (PosKey(CoRows.Col(row.Cells, "imergecheckautoid")).Length > 0)
-                    {
-                        continue;
-                    }
-                    string key = PosKey(CoRows.Col(row.Cells, "iCheckIdBaks"));
-                    if (key.Length > 0)
-                    {
-                        AddDelta(inc, key, kv.Value - row.Qty);
-                    }
-                }
-                RequireLeft(conn, inc, CapQmLeftSql, OverEdit);
-            }
-
-            void CheckCapByLink(object conn, string link, string sql)
-            {
-                RequireLeft(conn, CollectLinkDelta(link), sql, OverEdit);
-            }
-
+            // 各来源行上请求的数量净变化：改、删的行按 Plan，新增行按 Adds。
             Dictionary<string, decimal> CollectLinkDelta(string link)
             {
                 Dictionary<string, decimal> inc = new Dictionary<string, decimal>(StringComparer.Ordinal);
@@ -307,12 +292,9 @@ namespace U8Co
                         AddDelta(inc, key, kv.Value - row.Qty);
                     }
                 }
-                for (int i = 0; i < Adds.Count; i++)
+                foreach (KeyValuePair<string, decimal> kv in SumNew(Adds, link))
                 {
-                    if (Adds[i].LinkCol == link && Adds[i].SourceLineId > 0)
-                    {
-                        AddDelta(inc, Adds[i].SourceLineId.ToString(CultureInfo.InvariantCulture), Adds[i].Qty);
-                    }
+                    AddDelta(inc, kv.Key, kv.Value);
                 }
                 return inc;
             }
@@ -343,16 +325,9 @@ namespace U8Co
                 {
                     AddKey(keys, PosKey(CoRows.Col(row.Cells, check.Link)));
                 }
-                for (int i = 0; i < Adds.Count; i++)
+                foreach (string key in SumNew(Adds, check.Link).Keys)
                 {
-                    if (Adds[i].LinkCol == check.Link)
-                    {
-                        AddKey(keys, Adds[i].SourceLineId.ToString(CultureInfo.InvariantCulture));
-                    }
-                    else if (check.Link == "iPOsID" && Adds[i].PoLineId > 0)
-                    {
-                        AddKey(keys, Adds[i].PoLineId.ToString(CultureInfo.InvariantCulture));
-                    }
+                    AddKey(keys, key);
                 }
                 return keys;
             }
@@ -410,26 +385,25 @@ namespace U8Co
                 }
             }
 
+            // 新增行逐行对应 Adds：指向的来源行和数量都相同，不多不少。
             void RequireAddedRows(Dictionary<string, SrcRow> now)
             {
-                int extraCount = 0;
-                decimal extraQty = 0m;
+                List<SrcNewLine> saved = new List<SrcNewLine>();
                 foreach (KeyValuePair<string, SrcRow> kv in now)
                 {
                     if (!_rows.ContainsKey(kv.Key))
                     {
-                        extraCount++;
-                        extraQty = extraQty + kv.Value.Qty;
+                        SrcNewLine line = new SrcNewLine(kv.Value.Qty);
+                        for (int c = 0; c < Checks.Count; c++)
+                        {
+                            line.To(Checks[c].Link, CoRows.AsId(PosKey(CoRows.Col(kv.Value.Cells, Checks[c].Link))));
+                        }
+                        saved.Add(line);
                     }
                 }
-                decimal wantAdd = 0m;
-                for (int i = 0; i < Adds.Count; i++)
+                if (!SameLines(saved, Adds))
                 {
-                    wantAdd = wantAdd + Adds[i].Qty;
-                }
-                if (extraCount != Adds.Count || !StockUnits.QtySame(extraQty, wantAdd))
-                {
-                    throw new BridgeException(409, "u8_rejected", "U8 保存后的明细行数与请求不符");
+                    throw new BridgeException(409, "u8_rejected", "U8 保存后的新增明细与请求不符");
                 }
             }
 
@@ -438,29 +412,23 @@ namespace U8Co
                 return Moved(conn, Item, snap, Delta(snap, now));
             }
 
-            // 引用该来源行的本单各行（含新增行），保存后减保存前（删掉的行保存后按 0，新增行保存前按 0）。
+            // 数量的应变数取自请求；请求里没有件数的计划，件数按 U8 保存的行减保存前（只有销售出库核对件数，它不能新增来源行）。
             decimal Delta(SrcSnap snap, Dictionary<string, SrcRow> now)
             {
-                decimal delta = 0m;
+                decimal delta;
+                if (!snap.Check.Num)
+                {
+                    CollectLinkDelta(snap.Check.Link).TryGetValue(snap.Key, out delta);
+                    return delta;
+                }
+                delta = 0m;
                 foreach (KeyValuePair<string, SrcRow> kv in _rows)
                 {
-                    if (PosKey(CoRows.Col(kv.Value.Cells, snap.Check.Link)) != snap.Key)
+                    if (PosKey(CoRows.Col(kv.Value.Cells, snap.Check.Link)) == snap.Key)
                     {
-                        continue;
+                        SrcRow got;
+                        delta += (now.TryGetValue(kv.Key, out got) ? got.Num : 0m) - kv.Value.Num;
                     }
-                    SrcRow got;
-                    now.TryGetValue(kv.Key, out got);
-                    decimal before = snap.Check.Num ? kv.Value.Num : kv.Value.Qty;
-                    decimal after = got == null ? 0m : (snap.Check.Num ? got.Num : got.Qty);
-                    delta = delta + after - before;
-                }
-                foreach (KeyValuePair<string, SrcRow> kv in now)
-                {
-                    if (_rows.ContainsKey(kv.Key) || PosKey(CoRows.Col(kv.Value.Cells, snap.Check.Link)) != snap.Key)
-                    {
-                        continue;
-                    }
-                    delta = delta + (snap.Check.Num ? kv.Value.Num : kv.Value.Qty);
                 }
                 return delta;
             }

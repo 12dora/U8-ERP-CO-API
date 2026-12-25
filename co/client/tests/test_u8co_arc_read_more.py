@@ -9,12 +9,14 @@ import unittest
 from co.client.tests.test_u8co_update_close_gen import _AUTH, _argv
 from co.client.tests import test_u8co_gl_arc as gl_arc
 from co.client.u8co_cli import _parser
-from co.client.u8co_gl_arc import PAIR_ARCHIVES, READ_ARCHIVES, RO6_ARCHIVES, ArcQuery, ArcRecord
+from co.client.u8co_arc_names import PAIR_ARCHIVES, READ_ARCHIVES, RO6_ARCHIVES
+from co.client.u8co_gl_arc import ArcQuery, ArcRecord
 
 _PAIR_CODE = {
     "customer_address": "C001:01",
     "user_define": "1002:快递",
     "customer_inventory": "C001:INV0010",
+    "vendor_inventory": "S001:INV0010:1",
     "customer_invoice_company": "C001:C002",
 }
 

@@ -76,7 +76,7 @@ namespace U8Co
 
         static MfgLine AppLine(object conn, int appId, object raw, bool over)
         {
-            Dictionary<string, object> line = MfgReq.LineOf(raw, true);
+            Dictionary<string, object> line = MfgReq.LineOf(raw, true, StockLotDates.StatedKey);
             int id = MfgReq.LineId(line);
             decimal qty = MfgReq.LineQty(line);
             Dictionary<string, object> src = Rows.One(conn, AppLineSql, new object[] { id, appId });
@@ -181,6 +181,8 @@ namespace U8Co
                     // U8 用 corufts 核对申请单表头的 ufts（不写报「记录已经被其他人员删除或更新」）。
                     Put(dom, row, schema, "corufts", CoRows.Col(job.App, "AppUfts"));
                     Copy(dom, row, schema, "cbatch", Or(line.Batch, CoRows.Col(line.Src, "cbatch")));
+                    Copy(dom, row, schema, "dmadedate", line.Made);
+                    Copy(dom, row, schema, "dvdate", line.Valid);
                     AppInherit(line, dom, row, schema);
                     Copy(dom, row, schema, "cposition", line.Pos);
                     Copy(dom, row, schema, "cbmemo", line.Memo);

@@ -264,20 +264,23 @@ namespace U8Co
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
-        // 无来源新增：发货单与退货单同表同编号，按 kindName 登记（DocMark）。after 可为 null（见 FreshSpec.After）。
-        public static int SaveFreeDispatch(WorkContext ctx, object co, object[] doms, string kindName, FreshCheck after,
+        // 无来源新增：发货单与退货单同表同编号，按 kindName 登记（DocMark）。after 可为 null（见 FreshSpec.AfterId）。
+        public static int SaveFreeDispatch(WorkContext ctx, object co, object[] doms, string kindName, FreshIdCheck after,
             out string savedCode)
         {
             string empty = kindName == SaleReturn.KindName ? "没有生成退货单号" : "没有生成发货单号";
             FreshSpec spec = Fresh("cDLCode", "DLID", empty, false, kindName);
-            spec.After = after;
+            spec.AfterId = after;
             return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         // 销售发票同样 GetVoucherNO(head, no, err) → cSBVCode，Save 第三参 (short)0。表头必须带空的 sbvid。
-        public static int SaveInvoice(WorkContext ctx, object co, object[] doms, out string savedCode)
+        // 无来源（先开票）发票；after 可为 null（见 FreshSpec.AfterId）。
+        public static int SaveFreeInvoice(WorkContext ctx, object co, object[] doms, FreshIdCheck after, out string savedCode)
         {
-            return SaveInvoice(ctx, co, doms, null, out savedCode);
+            FreshSpec spec = Fresh("cSBVCode", "sbvid", "没有生成发票号", true, "sale_invoice");
+            spec.AfterId = after;
+            return SaveFresh(ctx, co, doms, spec, out savedCode);
         }
 
         // 参照发货单的蓝字发票：保存后同一事务核对发票行并补写表体扩展自定义项（SalePins.ForInvoice）。
@@ -383,11 +386,6 @@ namespace U8Co
         // no 是库里新单的单号（SavedVoucher 按 Save 给的主键读回），不是保存前 GetVoucherNO 给的建议号。
         static void AfterSave(object conn, WorkItem item, FreshSpec spec, int id, string no)
         {
-            FreshCheck after = spec.After;
-            if (after != null)
-            {
-                StockCall.AfterCheck(conn, item, delegate(object c) { after(c, no); }, "单据 " + no);
-            }
             FreshIdCheck afterId = spec.AfterId;
             if (afterId != null)
             {
@@ -522,14 +520,12 @@ namespace U8Co
             internal SalePins Pins;
             // 可选：Save 之前在事务内加锁 / 复核余量。
             internal StockCheck Before;
-            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按库里新单的单号或主键）；不符时抛出，事务回滚。
-            internal FreshCheck After;
+            // 可选：Save 成功后、提交前在同一事务里核对保存结果（按认定的主键）；不符时抛出，事务回滚。
             internal FreshIdCheck AfterId;
         }
     }
 
     // SoSave 提交前的保存核对：conn 是保存所在的连接（事务未提交），code 是库里新单的单号（SavedVoucher 按主键读回）。
-    internal delegate void FreshCheck(object conn, string code);
     internal delegate void FreshIdCheck(object conn, int id, string code);
 
     internal sealed class SoDeleteOpt

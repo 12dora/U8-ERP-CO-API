@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_kinds import PARITY_KINDS, _ALL_KINDS
-from co.client.u8co_gl_arc import READ_ARCHIVES, _arc_code, _common, _int, _put_optional, _text, _ymd
+from co.client.u8co_arc_names import READ_ARCHIVES
+from co.client.u8co_gl_arc import _arc_code, _common, _int, _put_optional, _text, _ymd
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -34,14 +35,18 @@ _DEFINE_LEN = 120
 
 @dataclass(frozen=True)
 class FieldsTarget:
-    """meta/fields 的对象：kind（单据类型）、archive（档案）、gl=True（总账凭证）三选一。
-    op 只给单据：create（缺省）、update、generate；generate 必须带 source（来源单据类型）。"""
+    """meta/fields 的对象：kind（单据类型）、archive（档案）、gl=True（总账凭证）、user_defines=True（自定义项设置）四选一。
+    op 只给单据：create（缺省）、update、generate；generate 必须带 source（来源单据类型）。
+    define_class（U8 的自定义项类别名）、values（带档案值）只给 user_defines。"""
 
     kind: str = ""
     archive: str = ""
     gl: bool = False
     op: str = ""
     source: str = ""
+    user_defines: bool = False
+    define_class: str = ""
+    values: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,11 +89,31 @@ def _bool(value: object, label: str) -> bool:
     return value
 
 
-def fields_body(call: U8Call, target: FieldsTarget) -> dict[str, Any]:
-    chosen = [bool(target.kind), bool(target.archive), target.gl is True]
+def _check_target(target: FieldsTarget) -> None:
+    chosen = [bool(target.kind), bool(target.archive), target.gl is True, target.user_defines is True]
     if chosen.count(True) != 1:
-        raise ValueError("kind、archive、gl 必须恰好给一个")
+        raise ValueError("kind、archive、gl、user_defines 必须恰好给一个")
+    if not target.user_defines and (target.define_class or target.values):
+        raise ValueError("define_class、values 只用于 user_defines")
+
+
+def _define_fields(fields: dict[str, Any], target: FieldsTarget) -> dict[str, Any]:
+    if target.op or target.source:
+        raise ValueError("自定义项设置不带 op、source")
+    if len(target.define_class) > 12:
+        raise ValueError("define_class 最长 12 个字符")
+    fields["user_defines"] = True
+    _put_optional(fields, "class", target.define_class)
+    if target.values:
+        fields["values"] = True
+    return fields
+
+
+def fields_body(call: U8Call, target: FieldsTarget) -> dict[str, Any]:
+    _check_target(target)
     fields = _common(call)
+    if target.user_defines:
+        return _define_fields(fields, target)
     if target.archive:
         if target.op or target.source:
             raise ValueError("档案不带 op、source")

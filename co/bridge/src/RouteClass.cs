@@ -51,6 +51,9 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/list", Any },
             new string[] { "/u8co/v1/stock/current", Any },
             new string[] { "/u8co/v1/stock/position_moves", Any },
+            // 序列号状态与单据历史（ListSn*.cs）：只用 ctx.Conn 和权限快照。
+            new string[] { ListSn.StatePath, Any },
+            new string[] { ListSn.HistoryPath, Any },
             // 只读报表（Reports*.cs）：全是 SQL，只用 ctx.Conn 和登录日期。
             new string[] { "/u8co/v1/reports/close_status", Any },
             new string[] { "/u8co/v1/reports/gl_balance", Any },

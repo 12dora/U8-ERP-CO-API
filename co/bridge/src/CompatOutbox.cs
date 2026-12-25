@@ -4,9 +4,9 @@ using System.Threading;
 
 namespace U8Co
 {
-    // 兼容性自检的 I/O 出口：审计事件与 latest.json 的写入先记在这里（只做内存操作），由 u8co-compat 线程在锁外写出
+    // 兼容性自检的 I/O 出口：审计事件与 state.json 的写入先记在这里（只做内存操作），由 u8co-compat 线程在锁外写出
     // （命令行模式没有这个线程，由 CompatState 在调用线程上、锁外写出）。审计至多积压 64 条，满了丢最早的；
-    // latest.json 只留最新的一份（不可变快照），每次写出时序列化。
+    // state.json 只留最新的一份（不可变快照），写成功才算写出，写不进去的留着下次再写。
     internal static class CompatOutbox
     {
         const int MaxEvents = 64;
@@ -15,7 +15,6 @@ namespace U8Co
         static readonly List<KeyValuePair<string, Dictionary<string, object>>> Events =
             new List<KeyValuePair<string, Dictionary<string, object>>>();
         static CompatInventory _save;
-        static bool _saveClears;
 
         public static void Post(string name, Dictionary<string, object> fields)
         {
@@ -33,41 +32,27 @@ namespace U8Co
             }
         }
 
-        // clears：这份清单来自一轮成功的服务器侧探测，写成功后 latest.json 的读取问题算已恢复。还没写出的那份带着这个标志时，
-        // 取代它的新一份是在它之上改出来的（含修好的那轮），标志沿用。
-        public static void Save(CompatInventory inv, bool clears)
+        public static void Save(CompatInventory state)
         {
             lock (Gate)
             {
-                _saveClears = clears || (_save != null && _saveClears);
-                _save = inv;
+                _save = state;
             }
         }
 
-        // 只给自检用：还没写出的那份是否带恢复标志。
-        internal static bool PendingClears
+        // 还没写出的那份；没有为 null。
+        internal static CompatInventory Unsaved
         {
             get
             {
                 lock (Gate)
                 {
-                    return _save != null && _saveClears;
+                    return _save;
                 }
             }
         }
 
-        internal static int Pending
-        {
-            get
-            {
-                lock (Gate)
-                {
-                    return Events.Count + (_save == null ? 0 : 1);
-                }
-            }
-        }
-
-        // 写出积压的审计与 latest.json。不持有 CompatState 的任何锁；同一时刻只有一个线程在写。
+        // 写出 state.json 与积压的审计。不持有 CompatState 的任何锁；同一时刻只有一个线程在写。
         public static void Flush()
         {
             if (!Monitor.TryEnter(FlushGate))
@@ -76,24 +61,16 @@ namespace U8Co
             }
             try
             {
+                WriteState(delegate(CompatInventory state) { return CompatStore.Write(state, false); });
                 List<KeyValuePair<string, Dictionary<string, object>>> events;
-                CompatInventory save;
-                bool clears;
                 lock (Gate)
                 {
                     events = new List<KeyValuePair<string, Dictionary<string, object>>>(Events);
                     Events.Clear();
-                    save = _save;
-                    clears = _saveClears;
-                    _save = null;
                 }
                 for (int i = 0; i < events.Count; i++)
                 {
                     AuditEvent.Write(events[i].Key, events[i].Value);
-                }
-                if (save != null)
-                {
-                    WriteLatest(save, clears);
                 }
             }
             finally
@@ -102,21 +79,23 @@ namespace U8Co
             }
         }
 
-        static void WriteLatest(CompatInventory inv, bool clears)
+        // write 返回写不进去的原因，成功为 null。
+        internal static void WriteState(Func<CompatInventory, string> write)
         {
-            try
+            CompatInventory save = Unsaved;
+            if (save == null)
             {
-                if (CompatStore.Write(CompatStore.LatestName, inv, false) && clears)
+                return;
+            }
+            string problem = write(save);
+            lock (Gate)
+            {
+                if (problem == null && _save == save)
                 {
-                    CompatState.LatestSaved();
+                    _save = null;
                 }
             }
-            catch (Exception ex)
-            {
-                // 写不进去只影响重启后的快照，不影响本进程的状态。
-                AuditEvent.Write("compat_store_error", CompatState.StoreErrorEvent(
-                    CompatStore.LatestName + " 写入失败（" + ex.GetType().Name + "）"));
-            }
+            CompatState.Written(problem);
         }
 
         // 只给自检用：清空积压。

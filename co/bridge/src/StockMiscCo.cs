@@ -2,10 +2,10 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、领料申请单（64）的新增、审核、弃审、删除（StockMisc 分派）。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）、领料申请单（64）、不合格品记录单（45）和处理单（46）的新增、审核、弃审、删除（StockMisc 分派）。
     // 同调拨单：USERPCO.VoucherCO 的 Insert 13 参、Delete / UnVerify 9 参，都在请求连接的 CoTrans 里（StockCall.RunAt）。
-    // 审核：15、13、14、18 生成其他出入库单，走调拨同款 12 参 Verify + Scripting.Dictionary；
-    // 62 与领料申请单（64）不生单，9 参。
+    // 审核：15、13、14、18、45 生成其他出入库单，走调拨同款 12 参 Verify + Scripting.Dictionary；
+    // 62、46 与领料申请单（64）不生单，9 参。
     internal static partial class StockCo
     {
         internal static ApiResult MiscCreate(WorkContext ctx, VoucherKind kind,
@@ -33,12 +33,11 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, seeds);
+                string code = StockCall.NewCode(ctx, co, kind, seeds, domB);
                 StockDom.SetHeadValue(domH, kind.CodeColumn, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                StockCall.RunCo(ctx, co, "Insert", args, refs, null);
-                return Inserted(ctx, kind, code, args[6]);
+                return InsertNew(ctx, co, kind, StockCall.AtFor("Insert", args, refs, null), domH);
             }
             finally
             {
@@ -74,15 +73,16 @@ namespace U8Co
             }
             Gate(ctx.Conn, kind, before);
             string ufts = StockCall.Ufts(ctx.Conn, kind, id);
-            if (!undo && kind.StType != "62" && !MaterialApp.Handles(kind))
+            string code = StockMsg.Col(before, kind.CodeColumn);
+            if (!undo && StockMisc.MakesVouch(kind.StType))
             {
-                return MiscMake(ctx, kind, id, ufts);
+                return MiscMake(ctx, kind, id, ufts, code);
             }
-            return MiscPlain(ctx, kind, id, action, ufts, StockMsg.Col(before, kind.CodeColumn));
+            return MiscPlain(ctx, kind, id, action, ufts, code);
         }
 
-        // 12 参 Verify：MakeWheres 槽传 DispatchWrapper(null)，字典的键是生成的 09/08 主键（同调拨）。
-        static ApiResult MiscMake(WorkContext ctx, VoucherKind kind, int id, string ufts)
+        // 12 参 Verify：MakeWheres 槽传 DispatchWrapper(null)，字典的键是生成的 09/08 主键（同调拨）；不合格品记录单的生成单在事务里按库认定，响应和预演都用它。
+        static ApiResult MiscMake(WorkContext ctx, VoucherKind kind, int id, string ufts, string code)
         {
             object co = null;
             object msg = null;
@@ -97,10 +97,20 @@ namespace U8Co
                 object[] args = StockCall.TransferVerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 dict = args[11];
                 wheres = args[9];
-                StockCall.RunCo(ctx, co, "Verify", args, refs, ufts);
+                StockAt at = StockCall.AtFor("Verify", args, refs, ufts);
+                if (kind.StType == StockScrap.RecordSt)
+                {
+                    at.After = delegate(object conn)
+                    {
+                        at.Made = StockMisc.Made(conn, kind, code, false);
+                        StockScrap.RequireMade(at.Made);
+                    };
+                }
+                StockCall.RunAt(ctx, co, at);
                 made = args[11];
                 wheres = args[9];
-                List<Dictionary<string, object>> generated = ReadGenerated(ctx, made == null ? dict : made);
+                List<Dictionary<string, object>> generated = at.Made != null ? StockCall.Generated(at.Made)
+                    : ReadGenerated(ctx, made == null ? dict : made);
                 return MiscDone(ctx, kind, id, "verify", generated);
             }
             finally
@@ -127,7 +137,7 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor(action == "verify" ? "Verify" : "UnVerify", args, refs, ufts);
-                if (action == "unverify" && (StockMisc.Assem(kind.StType) || kind.StType == "18"))
+                if (action == "unverify" && StockMisc.MakesVouch(kind.StType))
                 {
                     StockPosGuard.ClearMade(ctx, co, at, kind, code);
                 }
@@ -164,8 +174,8 @@ namespace U8Co
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
             StockMisc.RefuseEdit(kind, before);
-            // 领料申请单删除同修改、审核过审批流闸门（受审批流控制的单据不删）；其余三类保持原样（库存删除通常不查）。
-            if (MaterialApp.Handles(kind))
+            // 领料申请单、不合格品单据删除同修改、审核过审批流闸门（受审批流控制的单据不删）；其余类型不查。
+            if (MaterialApp.Handles(kind) || StockScrap.Is(kind.StType))
             {
                 Gate(ctx.Conn, kind, before);
             }
@@ -179,8 +189,7 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
-                StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
-                StockCall.RunAt(ctx, co, at);
+                StockPosGuard.RunDelete(ctx, co, at, kind, id);
                 if (Reread(ctx, kind, id) != null)
                 {
                     throw CommitReadback.Mismatch("单据仍在");

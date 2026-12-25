@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, StrictInt, StrictStr, field_validator, mo
 from u8co_api.co_models import _ID_MAX, CoAuth
 from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_arap_proc import (
+    AP_BILL_TYPES,
     ProcLineIn,
     _cents,
     _check_lines,
@@ -24,8 +25,6 @@ from u8co_api.co_models_gl import PASS, Scalar
 _AMOUNT_MAX = 1000000000000
 _SERIAL_MAX = 999999999999999
 _LINES_MAX = 50
-# 背书可冲的应付单据类型（与桥 NotesProcReq.ApTypes 同文）；不随并账、红票对冲的类型名单变化。
-_AP_TYPES = ("01", "02", "P0")
 # 各 op 专用的字段（其他 op 给了就 400，同桥的 Absent）。
 _OP_FIELDS = (
     (("settle", "discount"), "结算、贴现", ("bank_code", "bank_name")),
@@ -94,7 +93,7 @@ class CoNoteProcIn(CoAuth):
         None,
         min_length=1,
         max_length=_LINES_MAX,
-        description="背书：要冲的应付单据 1 到 50 项（01 / 02 / P0，写法同 arap/transfer），合计等于背书金额",
+        description="背书：要冲的应付单据 1 到 50 项（01 / 02 / 03 / P0，写法同 arap/transfer），合计等于背书金额",
     )
     digest: str | None = Field(None, max_length=120, description="摘要")
     dry_run: DryRunFlag = False
@@ -174,7 +173,7 @@ class CoNoteProcIn(CoAuth):
             raise ValueError("ap_lines 必须是 1 到 50 项")
         if any(line.type == "49" for line in self.ap_lines):
             raise ValueError("背书不支持冲付款单（49），请在 U8 客户端处理")
-        _check_lines(self.ap_lines, "ap_lines", _AP_TYPES, "背书", fold=True)
+        _check_lines(self.ap_lines, "ap_lines", AP_BILL_TYPES, "背书", fold=True)
         total = _total(self.ap_lines)
         if self.amount is not None and Decimal(str(self.amount)) != total:
             raise ValueError("ap_lines 的金额合计必须等于背书金额 amount")

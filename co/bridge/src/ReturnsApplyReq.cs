@@ -6,7 +6,8 @@ namespace U8Co
 {
     // 退货申请单（sale_return_apply）写入的登录前校验（Requests.CheckKind 调用）：
     // 新增每行参照一条蓝字发货单行（source_line_id = DispatchLists.iDLsID、quantity 正数，桥写负数），不收无来源行；
-    // 修改只改已有行（op=update：iquantity 正数、cmemo、creasoncode、cdefine22–37）和表头 ddate、cmemo、cdefine1–16。
+    // 修改表头 ddate、cmemo、cdefine1–16；表体 op=update 改已有行（iquantity 正数、cmemo、creasoncode、cdefine22–37），
+    // op=add 参照发货单行加行（source_line_id、iquantity，可带字段同新增），op=delete 删行（只给 line_id）。
     internal static class ReturnsApplyReq
     {
         const string V = "/u8co/v1/vouchers/";
@@ -96,24 +97,65 @@ namespace U8Co
             }
             CheckHead(h, false);
             HashSet<int> seen = new HashSet<int>();
+            HashSet<int> added = new HashSet<int>();
             for (int i = 0; i < rows.Length; i++)
             {
-                CheckEditRow(Row(rows[i], i), i, seen);
+                CheckEditRow(Row(rows[i], i), i, seen, added);
             }
         }
 
-        static void CheckEditRow(Dictionary<string, object> map, int i, HashSet<int> seen)
+        static void CheckEditRow(Dictionary<string, object> map, int i, HashSet<int> seen, HashSet<int> added)
         {
-            if (Text(Raw(map, "op")) != "update")
+            string op = Text(Raw(map, "op"));
+            if (op == "add")
             {
-                throw BridgeException.BadField(Field(i, "op"), "退货申请单修改只能改已有行（op=update），不能新增或删除行");
+                CheckAddLine(map, i, added);
+                return;
+            }
+            if (op != "update" && op != "delete")
+            {
+                throw BridgeException.BadField(Field(i, "op"), "op 必须是 add、update 或 delete");
             }
             int lineId = IdOf(map, "line_id", i);
             if (lineId == 0 || !seen.Add(lineId))
             {
                 throw BridgeException.BadField(Field(i, "line_id"), lineId == 0 ? "line_id 无效" : "line_id 重复");
             }
-            CheckEditLine(map, i);
+            if (op == "update")
+            {
+                CheckEditLine(map, i);
+                return;
+            }
+            CheckDeleteLine(map, i);
+        }
+
+        static void CheckDeleteLine(Dictionary<string, object> map, int i)
+        {
+            foreach (string key in map.Keys)
+            {
+                if (!Same(key, "op") && !Same(key, "line_id"))
+                {
+                    throw BridgeException.BadField(Field(i, key), "删除行只带 op 和 line_id");
+                }
+            }
+        }
+
+        static void CheckAddLine(Dictionary<string, object> map, int i, HashSet<int> added)
+        {
+            int source = IdOf(map, "source_line_id", i);
+            if (source == 0 || !added.Add(source))
+            {
+                throw BridgeException.BadField(Field(i, "source_line_id"),
+                    source == 0 ? "新增行要参照蓝字发货单行（source_line_id）" : "明细行重复");
+            }
+            Qty(map, "iquantity", i);
+            foreach (string key in map.Keys)
+            {
+                if (!Same(key, "op") && !Same(key, "source_line_id") && !Same(key, "iquantity") && !LineAllowed(key, true))
+                {
+                    throw BridgeException.BadField(Field(i, key), "不能设置字段 " + key);
+                }
+            }
         }
 
         static void CheckEditLine(Dictionary<string, object> map, int i)

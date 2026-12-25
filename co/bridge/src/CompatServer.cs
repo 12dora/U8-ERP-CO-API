@@ -60,28 +60,24 @@ namespace U8Co
         {
             CompatRound round = new CompatRound();
             round.Id = ++_seq;
-            round.CheckedAt = CompatTime.Now();
-            round.Names = Names(vendors);
             if (_straggler != null && _straggler.IsAlive)
             {
-                round.Error = "上一轮仍未结束";
-                return round;
+                return Failed(round, vendors, "上一轮仍未结束");
             }
             if (limitMs < CompatRun.MinStartMs)
             {
-                return TimedOut(round);
+                return TimedOut(round, vendors);
             }
             Probe probe = new Probe(vendors);
             Thread thread;
             if (!CompatRun.Bounded("u8co-compat-probe", probe.Run, limitMs, out thread))
             {
                 _straggler = thread;
-                return TimedOut(round);
+                return TimedOut(round, vendors);
             }
             if (probe.Error != null)
             {
-                round.Error = probe.Error;
-                return round;
+                return Failed(round, vendors, probe.Error);
             }
             round.SigEntries = probe.SigEntries;
             round.SigError = probe.SigError;
@@ -90,10 +86,18 @@ namespace U8Co
             return round;
         }
 
-        static CompatRound TimedOut(CompatRound round)
+        static CompatRound TimedOut(CompatRound round, string[] vendors)
         {
-            round.Error = "探测超时";
             round.TimedOut = true;
+            return Failed(round, vendors, "探测超时");
+        }
+
+        // 整轮失败：这一轮应有的各节都记失败。
+        static CompatRound Failed(CompatRound round, string[] vendors, string error)
+        {
+            round.Error = error;
+            round.Sections = Names(vendors).ConvertAll<CompatScope>(
+                delegate(string name) { return CompatScope.Failed(name, error); });
             return round;
         }
 
@@ -131,8 +135,7 @@ namespace U8Co
             list.Add(CompatSections.Guard(CompatSections.Eai, CompatAssemblies.EaiItems));
             if (vendors != null && vendors.Length > 0)
             {
-                list.Add(CompatSections.Guard(CompatSections.Patches,
-                    delegate { return CompatPatches.Read(vendors); }));
+                list.Add(CompatSections.Guard(CompatSections.Patches, CompatPatches.Read));
             }
             return list;
         }

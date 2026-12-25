@@ -14,6 +14,16 @@ namespace U8Co
                 PermObj.B(PermObj.Warehouse, "AssemVouchs", "ID", "ID", "cWhCode"));
         }
 
+        // 不合格品记录单、处理单：仓库在表头，存货在行上；客户、供应商、部门、业务员、收发类别可空。
+        static PermRule ScrapRule(string kind, string title, string auth)
+        {
+            return V(PermModuleOptions.ST, kind, title, A(auth), PermObj.H(PermObj.Warehouse, "cOutWhCode"),
+                PermObj.Opt(PermObj.Customer, "cCusCode"), PermObj.Opt(PermObj.Vendor, "cVenCode"),
+                PermObj.Opt(PermObj.Department, "cDepCode"), PermObj.Opt(PermObj.Person, "cPersonCode"),
+                PermObj.Opt(PermObj.RdStyle, "cORdCode"),
+                PermObj.B(PermObj.Inventory, "ScrapVouchs", "ID", "ID", "cInvCode"));
+        }
+
         static PermRule[] StMiscRules()
         {
             const string m = PermModuleOptions.ST;
@@ -35,6 +45,8 @@ namespace U8Co
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.Opt(PermObj.Department, "cDepCode"),
                     PermObj.Opt(PermObj.Person, "cPersonCode"),
                     PermObj.B(PermObj.Inventory, "CheckVouchs", "ID", "ID", "cInvCode")),
+                ScrapRule(StockScrap.RecordName, StockScrap.RecordTitle, "ST01090101"),
+                ScrapRule(StockScrap.DisposalName, StockScrap.DisposalTitle, "ST01090201"),
                 // 货位调整单：查询 ST010807（U8 授权目录 UA_Auth 核对）；写入的功能 id 见
                 // PermRegistryDocWrite。仓库在表头，存货在行上。
                 V(m, "position_adjust", "货位调整单", A("ST010807"),

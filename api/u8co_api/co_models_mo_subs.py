@@ -69,6 +69,24 @@ def _defines(value: object) -> None:
             check_define(value, key, cell, kind, 60 if n < 28 else 120)
 
 
+# 表头自定义项 define1–define16：（类型，文本最大长度），类型同 check_define。
+HEAD_DEFINES = {
+    **{n: ("s", 20) for n in (1, 2, 3)}, 4: ("d", 0), 5: ("i", 0), 6: ("d", 0), 7: ("f", 0), 8: ("s", 4), 9: ("s", 8),
+    10: ("s", 60), **{n: ("s", 120) for n in (11, 12, 13, 14)}, 15: ("i", 0), 16: ("f", 0),
+}
+BODY_DEFINES = {n: (kind, 60 if n < 28 else 120) for n, kind in DEFINE_TYPES.items()}
+
+
+def check_defines(row: dict, defines: dict, *, clear: bool = False) -> None:
+    """登记的自定义项逐个校验；clear（修改用）时空串表示清空。"""
+    for n, (kind, limit) in defines.items():
+        key = f"define{n}"
+        cell = _get(row, key)
+        if cell is None or (clear and isinstance(cell, str) and not cell.strip()):
+            continue
+        check_define(row, key, cell, kind, limit)
+
+
 def check_define(row: dict, key: str, cell: object, kind: str, limit: int) -> None:
     if kind == "s":
         _text(row, key, limit, required=False)

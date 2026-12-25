@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的字段白名单和新增模板。
+    // 形态转换单（15）、组装单（13）、拆卸单（14）、调拨申请单（62）、盘点单（18）的字段白名单和新增模板；不合格品记录单、处理单（45 / 46）的名单在 StockScrap。
     // 空模板同调拨：表头、表体视图 where 1=2（AssemM/AssemD、transrequestm/transrequestd、checkm/checkd）。
     // 备注、批号用各表自己的列名（cavmemo / ctvmemo / ccvmemo，cavbatch / ctvbatch / ccvbatch），不做 cmemo 别名。
     internal static partial class StockDom
@@ -67,8 +67,7 @@ namespace U8Co
             {
                 return MaterialApp.Allowed(head, low);
             }
-            HashSet<string> set = MiscSet(kind.StType, head);
-            if (set.Contains(low))
+            if (MiscNamed(kind.StType, head, low))
             {
                 return true;
             }
@@ -77,6 +76,15 @@ namespace U8Co
                 return Span(low, "cdefine", 1, 16);
             }
             return Span(low, "cfree", 1, 10) || Span(low, "cdefine", 22, 37);
+        }
+
+        static bool MiscNamed(string st, bool head, string low)
+        {
+            if (!StockScrap.Is(st))
+            {
+                return MiscSet(st, head).Contains(low);
+            }
+            return head ? Array.IndexOf(StockScrap.HeadNames, low) >= 0 : StockScrap.BodyField(st, low);
         }
 
         static HashSet<string> MiscSet(string st, bool head)
@@ -107,6 +115,7 @@ namespace U8Co
             all.AddRange(CvBodyNames);
             all.AddRange(MaterialApp.HeadNames);
             all.AddRange(MaterialApp.BodyNames);
+            all.AddRange(StockScrap.MetaNames());
             return all;
         }
 
@@ -121,12 +130,16 @@ namespace U8Co
             return MiscCol(kind, "iAVNum", "iTVNum", "iNum", "iCVCNum");
         }
 
-        // 列名按单据类型 15（组装 13、拆卸 14 同）、62、19、18 的顺序给；领料申请单（64）与货位调整单同名（iQuantity / iNum）。
+        // 列名按单据类型 15（组装 13、拆卸 14 同）、62、19、18 的顺序给；领料申请单（64）、不合格品单据与货位调整单同名（iQuantity / iNum）。
         static string MiscCol(VoucherKind kind, string shape, string request, string adjust, string check)
         {
             if (StockMisc.Assem(kind.StType))
             {
                 return shape;
+            }
+            if (StockScrap.Is(kind.StType))
+            {
+                return adjust;
             }
             switch (kind.StType)
             {
@@ -169,7 +182,7 @@ namespace U8Co
             }
         }
 
-        // vt 是卡片缺省模板（MetaFieldsVt.Stamp）。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0
+        // vt 是卡片缺省模板（MetaFieldsVt.Stamp）。同表的单据写 cVouchType = 单据类型，不合格品记录单另写来源，盘点写 CheckVouchType=0
         // 和盘点类型 cCVType（StockMisc.PlainCheck）。
         static void FillMisc(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker,
             string vt)
@@ -181,9 +194,13 @@ namespace U8Co
             Put(names, row, "cmaker", maker ?? "");
             Put(names, row, "id", "");
             Put(names, row, kind.CodeColumn, "");
-            if (StockMisc.Assem(kind.StType))
+            if (StockMisc.SharesTable(kind.StType))
             {
                 Put(names, row, "cvouchtype", kind.StType);
+                if (kind.StType == StockScrap.RecordSt)
+                {
+                    Put(names, row, "csource", StockScrap.ManualSource);
+                }
             }
             else if (kind.StType == "18")
             {
@@ -214,7 +231,7 @@ namespace U8Co
                 PutMissing(names, row, "dTVDate", billDate);
                 return;
             }
-            if (MaterialApp.Handles(kind))
+            if (MaterialApp.Handles(kind) || StockScrap.Is(kind.StType))
             {
                 PutMissing(names, row, "dDate", billDate);
                 return;
@@ -248,6 +265,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "单据日期必须是 yyyy-MM-dd");
             }
+            StockScrap.RequireWh(kind.StType, CellOf(row, "cOutWhCode"));
             if (kind.StType == "62" && CellOf(row, "cOWhCode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", "必须指定转出仓库");
@@ -273,6 +291,8 @@ namespace U8Co
                 case "62":
                     return "dTVDate";
                 case MaterialApp.StType:
+                case StockScrap.RecordSt:
+                case StockScrap.DisposalSt:
                     return "dDate";
             }
             return "dCVDate";
@@ -325,6 +345,7 @@ namespace U8Co
             {
                 Put(names, row, "igroupno", "1");
             }
+            RefuseBoolQty(kind, line);
             Overlay(names, row, line, kind, "lines");
             Put(names, row, "editprop", "A");
             if (CellOf(row, "cInvCode").Length == 0)
@@ -342,6 +363,10 @@ namespace U8Co
             MiscQtyOk(CellOf(row, MiscQty(kind)), kind.StType == "18");
             StockUnits.Apply(conn, names, row, MiscQty(kind), MiscNum(kind), true);
             MiscSecondQty(conn, names, row, kind);
+            if (StockScrap.Is(kind.StType))
+            {
+                StockUnits.FixPrice(names, row);
+            }
             if (StockMisc.Assem(kind.StType) && CellOf(row, "cWhCode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", kind.Title + "每行都要有仓库 cwhcode");

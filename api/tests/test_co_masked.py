@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import copy
 from decimal import Decimal
+from typing import get_args
+
+import pytest
 
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_mgmt_cash import _cash_fake, _overview_fake
@@ -22,6 +25,7 @@ from tests.test_co_mgmt_reports import (
 )
 from tests.test_co_core_routes import _auth
 from u8co_api.co_mgmt_core import madd, masked_union, mdec
+from u8co_api.co_models import VoucherType
 
 _MASKED = ["iPrice", "iUnitCost"]
 _DOC = {
@@ -63,6 +67,48 @@ def test_load_passes_masked_nulls_and_masked_fields() -> None:
     assert data["head"]["iPrice"] is None and data["head"]["cWhCode"] == "01"
     assert data["lines"][0]["iUnitCost"] is None and data["lines"][0]["iQuantity"] == "2"
     assert data["masked_fields"] == _MASKED
+
+
+# 各类型字段名同形；检验单另带审批状态，报检单另带来源单据。
+_HIDDEN_KEYS = ["code", "current_auditor", "verified_at", "verifier"]
+
+
+class HiddenKeysBridge(FakeBridge):
+    """单号、审核人、审核日期列不可见：通用键名也为 null。"""
+
+    def call(self, path: str, payload: dict) -> dict:
+        wf = {"controlled": True, "status": "approved", "verify_state": 2, "verify_state_new": 2, "current_auditor": None}
+        wf |= {"verifier": None, "verified_at": None}
+        doc = {"ok": True, "type": payload["type"], "id": 7, "code": None, "head": {"cCode": None}, "lines": []}
+        doc |= {"state": {"verified": True, "verifier": None, "verified_at": None}, "masked_fields": _HIDDEN_KEYS}
+        if path == "/v1/vouchers/load":
+            return doc | {"wf": wf, "source": {"type": "arrival", "id": 3, "code": None}}
+        if path == "/v1/vouchers/load_many":
+            return {"ok": True, "type": payload["type"], "items": [doc], "masked_fields": _HIDDEN_KEYS}
+        if path in ("/v1/vouchers/list", "/v1/vouchers/search"):
+            row = {"id": 7, "code": None, "verified": True, "verifier": None, "verified_at": None}
+            return {"ok": True, "type": payload["type"], "items": [row], "masked_fields": _HIDDEN_KEYS}
+        return super().call(path, payload)
+
+
+@pytest.mark.parametrize("kind", get_args(VoucherType))
+def test_load_and_list_keep_nulls_of_masked_generic_keys(kind: str) -> None:
+    client = _client(HiddenKeysBridge())
+    reply = client.post("/v1/co/vouchers/load", json=_auth(type=kind, id=7))
+    assert reply.status_code == 200, reply.text
+    data = reply.json()
+    assert data["id"] == 7 and data["code"] is None and data["head"] == {"cCode": None}
+    assert data["state"] == {"verified": True, "verifier": None, "verified_at": None}
+    assert data["wf"]["verifier"] is None and data["wf"]["current_auditor"] is None and data["wf"]["status"] == "approved"
+    assert data["source"] == {"type": "arrival", "id": 3, "code": None}
+    assert data["masked_fields"] == _HIDDEN_KEYS
+    # 没有返回的可选字段仍省略。
+    assert "allocations" not in data and "closed" not in data["state"]
+    for path, extra in (("load_many", {"ids": [7]}), ("list", {}), ("search", {})):
+        found = client.post(f"/v1/co/vouchers/{path}", json=_auth(type=kind, **extra))
+        assert found.status_code == 200, f"{path}: {found.text}"
+        item = found.json()["items"][0]
+        assert item["id"] == 7 and item["code"] is None and "code" in item, path
 
 
 def test_load_compact_drops_masked_values_but_keeps_the_names() -> None:

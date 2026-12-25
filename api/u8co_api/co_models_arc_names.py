@@ -30,10 +30,12 @@ WriteArchiveName = Literal[
     "inventory_class",
     "bank",
     "project",
+    "project_category",
     "position",
     "unit",
     "user_define",
     "customer_inventory",
+    "vendor_inventory",
     "pay_agreement",
     "unit_group",
     "settle_style",
@@ -43,6 +45,10 @@ WriteArchiveName = Literal[
     "district_class",
     "aa_bank",
     "expense_item",
+    "shipping_choice",
+    "pay_condition",
+    "voucher_rd_style",
+    "inventory_position",
     "currency",
     "voucher_sign",
     "customer_bank",
@@ -55,7 +61,9 @@ WriteArchiveName = Literal[
     "fa_card",
     "equipment",
 ]
-ARCHIVE_UPDATE_DESC = ARCHIVE_WRITE_DESC + " fa_card 只能改 name、spec、location、keeper；equipment 不能修改。"
+ARCHIVE_UPDATE_DESC = ARCHIVE_WRITE_DESC + (
+    " fa_card 只能改 name、spec、location、keeper；batch_property 只能改文本批次属性 cBatchProperty6–9；equipment、voucher_rd_style、inventory_position 不能修改。"
+)
 UpdateArchiveName = Literal[
     "customer",
     "vendor",
@@ -68,10 +76,12 @@ UpdateArchiveName = Literal[
     "inventory_class",
     "bank",
     "project",
+    "project_category",
     "position",
     "unit",
     "user_define",
     "customer_inventory",
+    "vendor_inventory",
     "pay_agreement",
     "unit_group",
     "settle_style",
@@ -81,6 +91,8 @@ UpdateArchiveName = Literal[
     "district_class",
     "aa_bank",
     "expense_item",
+    "shipping_choice",
+    "pay_condition",
     "currency",
     "voucher_sign",
     "customer_bank",
@@ -90,6 +102,8 @@ UpdateArchiveName = Literal[
     "vendor_contact",
     "reason",
     "fa_card",
+    # 批次档案只能修改批次属性
+    "batch_property",
 ]
 DeleteArchiveName = Literal[
     "customer",
@@ -106,8 +120,10 @@ DeleteArchiveName = Literal[
     "unit",
     "user_define",
     "customer_inventory",
+    "vendor_inventory",
     "pay_agreement",
     "project",
+    "project_category",
     "unit_group",
     "settle_style",
     "rd_style",
@@ -116,6 +132,10 @@ DeleteArchiveName = Literal[
     "district_class",
     "aa_bank",
     "expense_item",
+    "shipping_choice",
+    "pay_condition",
+    "voucher_rd_style",
+    "inventory_position",
     "currency",
     "voucher_sign",
     "customer_bank",
@@ -146,6 +166,7 @@ ReadArchiveName = Literal[
     "currency",
     "bank",
     "project",
+    "project_category",
     "position",
     "rd_style",
     "purchase_type",
@@ -153,12 +174,18 @@ ReadArchiveName = Literal[
     "district_class",
     "trade_class",
     "expense_item",
+    "shipping_choice",
+    "pay_condition",
+    "voucher_rd_style",
+    "warehouse_inventory",
+    "inventory_position",
     "aa_bank",
     "customer_address",
     "customer_invoice_company",
     "pay_agreement",
     "user_define",
     "customer_inventory",
+    "vendor_inventory",
     "exchange_rate",
     "fa_card",
     "operator",
@@ -170,6 +197,6 @@ ReadArchiveName = Literal[
     "reason",
     # 设备台账（EQ_EQData）
     "equipment",
-    # 批次档案（AA_BatchProperty），只读
+    # 批次档案（AA_BatchProperty），只能修改批次属性
     "batch_property",
 ]

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from u8co_api.co_models_arc import ArcGetIn, ArcListIn
+from u8co_api.co_models_arc import ArcCreateIn, ArcGetIn, ArcKeyIn, ArcListIn, ArcUpdateIn
 from u8co_api.co_models_list import CoVoucherListIn
 from u8co_api.co_models_lookup import VoucherSearchIn
 from u8co_api.co_models_reports_trace import ReportDocTraceIn
@@ -56,10 +56,20 @@ def test_new_trace_kinds() -> None:
         assert ReportDocTraceIn(**_AUTH, type=kind, id=1).type == kind
 
 
-def test_batch_property_is_read_only() -> None:
+def test_batch_property_reads_and_updates_only() -> None:
     assert ArcGetIn(**_AUTH, archive="batch_property", code="I0001:DEMO-001").code == "I0001:DEMO-001"
     asked = ArcListIn(**_AUTH, archive="batch_property", code_prefix="I0001:", changed_since="5")
     assert asked.changed_since == "5"
+    fields = {"cBatchProperty6": "文本A", "cBatchProperty9": ""}
+    assert ArcUpdateIn(**_AUTH, archive="batch_property", code="I0001:DEMO-001", fields=fields).fields == fields
+    with pytest.raises(ValidationError):
+        ArcUpdateIn(**_AUTH, archive="batch_property", code="I0001:DEMO-001", fields={"cBatch": "DEMO-002"})
+    for readonly in ("cBatchProperty1", "cBatchProperty5", "cBatchProperty10"):
+        with pytest.raises(ValidationError):
+            ArcUpdateIn(**_AUTH, archive="batch_property", code="I0001:DEMO-001", fields={readonly: "1"})
+    for model in (ArcCreateIn, ArcKeyIn):
+        with pytest.raises(ValidationError):
+            model(**_AUTH, archive="batch_property", code="I0001:DEMO-001", fields=fields)
 
 
 def test_batch_property_code_takes_the_escaped_maximum() -> None:

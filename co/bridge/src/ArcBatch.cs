@@ -5,7 +5,7 @@ using System.Text;
 
 namespace U8Co
 {
-    // 批次档案 batch_property（AA_BatchProperty，只读）：一行对应存货、批号和自由项 1..10。
+    // 批次档案 batch_property（AA_BatchProperty，可改批次属性，见 ArcBatchWrite）：一行对应存货、批号和自由项 1..10。
     // 编码写成 "<存货编码>:<批号>[:<自由项1>…:<自由项n>]"，末尾的空自由项省略；段内的冒号写成 \:，反斜杠写成 \\。
     // 批次属性的名称取账套的自定义项设置（UserDef_Base 类别「批次属性」）。
     internal static class ArcBatch
@@ -75,7 +75,7 @@ namespace U8Co
         }
 
         // 按未转义的冒号分段；反斜杠后不是冒号或反斜杠返回 null。
-        static List<string> Segments(string code)
+        internal static List<string> Segments(string code)
         {
             List<string> parts = new List<string>();
             StringBuilder part = new StringBuilder();
@@ -103,6 +103,18 @@ namespace U8Co
             return parts;
         }
 
+        // 一段的转义写法：反斜杠写成 \\，冒号写成 \:。
+        internal static string Escape(string part)
+        {
+            return part.Replace("\\", "\\\\").Replace(":", "\\:");
+        }
+
+        // 与 Escape 一致的 SQL 表达式（列表里拼编码用）。
+        internal static string EscapeSql(string column)
+        {
+            return "REPLACE(REPLACE(" + column + ", N'\\', N'\\\\'), N':', N'\\:')";
+        }
+
         internal static string Join(string[] parts)
         {
             int count = parts.Length;
@@ -113,7 +125,7 @@ namespace U8Co
             StringBuilder code = new StringBuilder();
             for (int i = 0; i < count; i++)
             {
-                code.Append(i == 0 ? "" : ":").Append((parts[i] ?? "").Replace("\\", "\\\\").Replace(":", "\\:"));
+                code.Append(i == 0 ? "" : ":").Append(Escape(parts[i] ?? ""));
             }
             return code.ToString();
         }
@@ -124,11 +136,7 @@ namespace U8Co
             List<object> args = new List<object>();
             StringBuilder sql = new StringBuilder("SELECT TOP 1 h.*, CONVERT(varchar(20), CONVERT(bigint, h.pubufts)) AS ");
             sql.Append(ArcReadRo.UftsAlias).Append(" FROM AA_BatchProperty h WHERE 1=1");
-            for (int i = 0; i < Parts; i++)
-            {
-                sql.Append(" AND ").Append(Columns[i]).Append(" = ?");
-                args.Add(parts[i]);
-            }
+            KeyWhere(sql, args, parts);
             Dictionary<string, object> row = Rows.One(ctx.Conn, sql.ToString(), args.ToArray());
             if (row == null)
             {
@@ -142,6 +150,16 @@ namespace U8Co
             body["fields"] = ArcReadRo.Fields(row, req.Kind.Ts);
             body["ufts"] = ArcRead.Cell(row, ArcReadRo.UftsAlias);
             return ApiResult.Ok(body);
+        }
+
+        // 按编码的 12 段定位行（表别名 h）。
+        internal static void KeyWhere(StringBuilder sql, List<object> args, string[] parts)
+        {
+            for (int i = 0; i < Parts; i++)
+            {
+                sql.Append(" AND ").Append(Columns[i]).Append(" = ?");
+                args.Add(parts[i]);
+            }
         }
 
         public static ApiResult List(WorkContext ctx, ArcReq req)
@@ -261,7 +279,7 @@ namespace U8Co
         static void Codes()
         {
             ArcKind kind = ArcKind.Find(ArcBatch.Name);
-            Expect("kind", kind != null && kind.ReadOnly && kind.Ts == "pubufts" && kind.ClassCol == "cInvCode");
+            Expect("kind", kind != null && !kind.ReadOnly && kind.Ts == "pubufts" && kind.ClassCol == "cInvCode");
             string[] parts = ArcBatch.Split("M1:B1", "code");
             Expect("two", parts.Length == 12 && parts[0] == "M1" && parts[1] == "B1" && parts[11] == "");
             parts[3] = "a:b\\c";
@@ -274,6 +292,49 @@ namespace U8Co
             Refused("long free", "M1:B1:" + new string('x', 21));
             Refused("too many", "M1:B1:1:2:3:4:5:6:7:8:9:10:11");
             LongestCode();
+            Writes();
+        }
+
+        static void Writes()
+        {
+            Expect("tags", ArcBatchWrite.Tags().Length == 20 && ArcBatchWrite.Tags()[19] == "cBatchProperty10");
+            Dictionary<string, object> flags = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            flags["bBatchProperty2"] = "1";
+            Expect("enabled", ArcBatchWrite.Enabled(flags, "cBatchProperty2") && !ArcBatchWrite.Enabled(flags, "cBatchProperty1")
+                && !ArcBatchWrite.Enabled(null, "cBatchProperty2"));
+            Dictionary<string, object> row = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            row["cBatchPropertyGUID"] = "G1";
+            row["cFree1"] = "";
+            row["cBatchProperty6"] = "a";
+            row["pubufts"] = "00";
+            ArcColDef def = new ArcColDef();
+            def.Col = new ArcCusCol();
+            def.Col.Column = "cBatchProperty6";
+            List<ArcProjectCell> cells = new List<ArcProjectCell>();
+            cells.Add(ArcProjectCols.Cell(def, "文本A&<"));
+            Expect("xml", ArcBatchWrite.Xml(row, cells) == "<data><aa_batchproperty><cbatchpropertyguid>G1</cbatchpropertyguid>"
+                + "<cbatchproperty6>文本A&amp;&lt;</cbatchproperty6></aa_batchproperty></data>");
+            Dictionary<string, object> after = new Dictionary<string, object>(row, StringComparer.OrdinalIgnoreCase);
+            after["cBatchProperty6"] = "文本A&<";
+            Expect("readback", ArcBatchWrite.Differs(row, cells, after) == null);
+            after["cBatchProperty7"] = "别处改动";
+            Expect("readback other", ArcBatchWrite.Differs(row, cells, after) == "cBatchProperty7");
+            Expect("readback written", ArcBatchWrite.Differs(row, cells, row) == "cBatchProperty6");
+            ArcKind kind = ArcKind.Find(ArcBatch.Name);
+            Expect("capability", kind.NoDelete && kind.Blocked("cBatchProperty1") && kind.Blocked("cBatchProperty10")
+                && !kind.Blocked("cBatchProperty6") && MetaFieldsArc.Writable(kind).Length == 4);
+            ArcReq req = new ArcReq();
+            req.Op = "delete";
+            try
+            {
+                ArcBatchWrite.Check(req);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("update only", ex.Status == 400);
+                return;
+            }
+            Expect("update only", false);
         }
 
         static void LongestCode()

@@ -105,6 +105,8 @@ namespace U8Co
             map.Add(Requests.ListPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.ListPath)));
             map.Add(Requests.StockPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.StockPath)));
             map.Add(Requests.StockMovesPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.StockMovesPath)));
+            map.Add(ListSn.StatePath, Bind(ListRoutes.Handle, ListSn.StateOp));
+            map.Add(ListSn.HistoryPath, Bind(ListRoutes.Handle, ListSn.HistoryOp));
             // 只读报表：reports/<name>。
             AddOps(map, Requests.ReportRoot, Reports.Names, Reports.Handle);
             // 通用报表（UAP）reports/uap/*（UapCatalog.AddRoutes）。

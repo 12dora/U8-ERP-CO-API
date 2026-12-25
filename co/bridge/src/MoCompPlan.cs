@@ -122,25 +122,40 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "子件存货与请求不符，当前为 " + a.InvCode);
             }
-            if (a.Get("WIPType") == "5")
-            {
-                throw new BridgeException(409, "state_mismatch", Collective);
-            }
+            SupplyGate(a);
             if (op.IsDelete)
             {
                 DeleteGate(a);
                 return;
             }
             Targets(op, e, snap);
-            if (e.HasQty && op.Qty < a.IssQty)
+            MoCompExtra.Plan(op);
+            if (e.HasQty)
             {
-                throw new BridgeException(409, "state_mismatch", "子件数量不能小于已领数量 " + Dec(a.IssQty));
+                IssuedGate(op);
             }
         }
 
-        // 未审核时 U8 卡片不查已领，桥一律查（已领料的子件不删）。
+        internal static void IssuedGate(MoCompOp op)
+        {
+            if (op.Before != null && op.Qty < op.Before.IssQty)
+            {
+                throw new BridgeException(409, "state_mismatch", "子件数量不能小于已领数量 " + Dec(op.Before.IssQty));
+            }
+        }
+
+        static void SupplyGate(MoAllocRow a)
+        {
+            if (a.Get("WIPType") == "5")
+            {
+                throw new BridgeException(409, "state_mismatch", Collective);
+            }
+        }
+
+        // 删子件、连同订单行删子件共用。未审核时 U8 卡片不查已领，桥一律查（已领料的子件不删）。
         internal static void DeleteGate(MoAllocRow a)
         {
+            SupplyGate(a);
             if (a.IssQty != 0m)
             {
                 throw new BridgeException(409, "state_mismatch", Issued);
@@ -199,6 +214,7 @@ namespace U8Co
             op.Remark = Or(e.Remark, "");
             op.StartDem = line.Start;
             op.EndDem = line.Start;
+            MoCompExtra.Plan(op);
         }
 
         // 新增的子件与同一行已有的（或本次另一项新增的）行号、存货都相同时 409：回读按（行、行号、存货）认新子件。
@@ -237,7 +253,7 @@ namespace U8Co
             return max;
         }
 
-        static decimal Digits(decimal value, int digits, string key)
+        internal static decimal Digits(decimal value, int digits, string key)
         {
             if (decimal.Round(value, digits) != value)
             {
@@ -328,9 +344,20 @@ namespace U8Co
         public string Remark = "";
         public string StartDem = "";
         public string EndDem = "";
-        // 新增：存货不带自由项的物料 PartId（MoCompSql，写进 ComponentId）。
+        // 物料 PartId（ComponentId）：新增时先取存货不带自由项的（MoCompSql）；自由项变了由 U8 取（MoOrderBe.Parts）。0 表示不变。
         public int PartId;
         public int NewId;
+        // 改后的自由项 free1–free10，和是否与原值不同。
+        public readonly string[] Frees = new string[10];
+        public bool FreeChanged;
+        // 辅计量要写（AuxUnit 为空表示清空）；QtySet：数量由件数算出。
+        public bool AuxSet;
+        public string AuxUnit = "";
+        public decimal Rate;
+        public decimal AuxBaseN;
+        public bool QtySet;
+        // 数据集里的行（MoCompDs.Apply 填）。
+        public System.Data.DataRow Data;
         // 在本行 components 里的下标（错误的 field 路径）。
         public int Index;
 

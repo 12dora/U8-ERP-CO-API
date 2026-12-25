@@ -22,6 +22,7 @@ def _blue(head: dict | None = None, lines: list | None = None, whole: bool = Fal
 _ACCEPTS = (
     _blue(),
     _blue(whole=True),
+    _blue({"chdefine1": "文本A"}, [{"source_line_id": 21, "quantity": 1, "isum": -11.3, "cbdefine2": 1.5}]),
     _blue({"cVouchType": "27", "dDate": "2026-09-30", "cMemo": "红冲", "cDefine2": "x"}),
 )
 
@@ -32,6 +33,9 @@ _REJECTS = (
     _blue({"dDate": "2026/09/30"}),
     _blue(lines=[{"source_line_id": 1, "quantity": 0}]),
     _blue(lines=[{"source_line_id": 1, "quantity": 1, "cWhCode": "01"}]),
+    _blue(lines=[{"source_line_id": 1, "quantity": 1, "isum": 11.3}]),
+    _blue(lines=[{"source_line_id": 1, "quantity": 1, "isum": -1.005}]),
+    _blue({"iExchRate": 7.1}),
     _blue(lines=[{"source_line_id": 1, "quantity": 1}, {"source_line_id": 1, "quantity": 1}]),
 )
 

@@ -12,14 +12,17 @@ namespace U8Co
     internal static class ReportsPrice
     {
         // 客户价格表：客户调价单卡片的「查询客户价格」（SA0312030101）；存货价格表：存货调价单的「查询存货价格」（SA0312020101）；
-        // 供应商存货价格表：列表 pu_veninvpricelst 的打印 / 输出（PU060105 / PU060106）。
+        // 供应商存货价格表：查询 PU060102，列表 pu_veninvpricelst 的打印 / 输出（PU060105 / PU060106）。
         // 上级菜单 SA031203 / SA031202 / PU0601 不进授权表（核对），不登记。
         internal static readonly string[] CustomerAuths = new string[] { "SA0312030101" };
         internal static readonly string[] InventoryAuths = new string[] { "SA0312020101" };
-        internal static readonly string[] VendorAuths = new string[] { "PU060105", "PU060106" };
+        internal static readonly string[] VendorAuths = new string[] { "PU060102", "PU060105", "PU060106" };
+        // 规则分两条：客户、存货价格表按销售管理的数据权限选项，供应商存货价格表按采购管理的。
+        internal const string SaleRuleKey = "report:price_list";
+        internal const string VendorRuleKey = "report:price_list:vendor";
 
         static readonly Dictionary<string, string> Sources = BuildSources();
-        // 功能权限：路由规则收三种的并集，这里再按 kind 查一次。
+        // 功能权限：客户、存货共用一条路由规则（两组的并集），这里再按 kind 查一次。
         static readonly Dictionary<string, string[]> Auths = BuildAuths();
 
         const string Head = "SELECT TOP (?) p.*, i.cInvName inv_name, i.cInvStd inv_std,"
@@ -30,6 +33,17 @@ namespace U8Co
         // 客户价格表可以按客户分类定价（cCusCode 为空、cCusCCode 为分类）：按客户查时连同它所属分类的行。
         const string CustomerSql = " AND (p.cCusCode=? OR (NULLIF(p.cCusCode, N'') IS NULL"
             + " AND p.cus_class=(SELECT c.cCCCode FROM Customer c WHERE c.cCusCode=?)))";
+
+        internal static bool IsVendor(Dictionary<string, object> body)
+        {
+            return (Requests.Field(body, "kind") as string) == "vendor";
+        }
+
+        // 本报表、查供应商价格时的规则键；其余返回 null（按报表名取 SaleRuleKey）。
+        internal static string RuleKey(string name, Dictionary<string, object> body)
+        {
+            return name == "price_list" && IsVendor(body) ? VendorRuleKey : null;
+        }
 
         static Dictionary<string, string> BuildSources()
         {
@@ -48,7 +62,9 @@ namespace U8Co
             map.Add("vendor", "(SELECT x.Autoid id, CONVERT(nvarchar(20), NULL) cCusCode, x.cVenCode, x.cInvCode,"
                 + " x.dEnableDate d1, x.dDisableDate d2, 0 bad, x.cExch_Name cur, x.iLowerLimit min_q, x.iUpperLimit max_q,"
                 + " x.btaxcost tax_inc, x.iUnitPrice price, x.iTaxUnitPrice tax_price, x.iTaxRate tax_rate,"
-                + " x.bPromotion promo, x.iSupplyType supply, x.cMemo memo FROM Ven_Inv_Price x) p");
+                + " x.bPromotion promo, x.iSupplyType supply, x.cMemo memo, x.cTermCode term, x.cSource src, x.cSourceCode src_code,"
+                + " x.cfree1, x.cfree2, x.cfree3, x.cfree4, x.cfree5, x.cfree6, x.cfree7, x.cfree8, x.cfree9, x.cfree10"
+                + " FROM Ven_Inv_Price x) p");
             return map;
         }
 
@@ -82,6 +98,7 @@ namespace U8Co
             }
             ReportsStockSql.Equal(sql, ps, "p.cVenCode", s.Vendor);
             ReportsStockSql.Equal(sql, ps, "p.cInvCode", s.Inv);
+            ReportsStockSql.Equal(sql, ps, "p.cur", s.Currency);
             // 数据权限：客户、供应商（可空）、存货。
             PermHook.Where(sql, ps, ctx, "p");
             sql.Append(" ORDER BY p.id");
@@ -165,6 +182,14 @@ namespace U8Co
             item["tax_price"] = ReportsStockSql.OptQty(row, "tax_price");
             item["tax_rate"] = ReportsStockSql.OptQty(row, "tax_rate");
             item["supply_type"] = GlSql.Int(row, "supply");
+            item["trade_term"] = Reports.Text(row, "term");
+            item["source"] = Reports.Text(row, "src");
+            item["source_code"] = Reports.Text(row, "src_code");
+            for (int i = 1; i <= 10; i++)
+            {
+                string free = "cfree" + i.ToString(CultureInfo.InvariantCulture);
+                item[free] = Reports.Text(row, free);
+            }
         }
 
         // 存货价格表的 10 级价格：level、price（无税，iUPrice n）、tax_price（含税，ISalePrice n），两者都空的级别不列。

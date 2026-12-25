@@ -15,7 +15,8 @@ namespace U8Co
             new string[] { "arrival", "pu_ArrHead", "pu_arrbody", "id", "autoid" },
             new string[] { "purchase_return", "pu_ArrHead", "pu_arrbody", "id", "autoid" },
             new string[] { PuRet.RejectKind, "pu_ArrHead", "pu_arrbody", "id", "autoid" },
-            new string[] { PuAppRoutes.KindName, "pu_AppHead", "pu_AppBody", "id", "autoid" }
+            new string[] { PuAppRoutes.KindName, "pu_AppHead", "pu_AppBody", "id", "autoid" },
+            new string[] { PuPriceReq.KindName, "v_pu_pricejustmain", "v_pu_pricejustdetail", "id", "autoid" }
         };
 
         // 该类型的 vouchers/load 是否读视图。货位调整单另有自己的读取（PositionAdjust.Load）。

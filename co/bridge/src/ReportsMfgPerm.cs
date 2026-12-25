@@ -25,18 +25,7 @@ namespace U8Co
             {
                 throw new BridgeException(403, "no_permission", "该接口没有登记权限规则");
             }
-            for (int i = 0; i < rule.Objs.Length; i++)
-            {
-                PermObj o = rule.Objs[i];
-                if (o.Mode == PermObj.Body)
-                {
-                    PermSql.AppendObj(sql, ps, p, o.AsRow(), rowAlias);
-                }
-                else
-                {
-                    PermSql.AppendObj(sql, ps, p, o, headAlias);
-                }
-            }
+            PermSql.AppendRows(sql, ps, p, rule, headAlias, rowAlias);
         }
 
         // 只把表体对象改成对行过滤（合计、APPLY 用）：没有存货/仓库权限的行不进合计。

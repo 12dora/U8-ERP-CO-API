@@ -23,6 +23,7 @@ namespace U8Co
             MfgJob job = NewJob(ctx, NeedKind("material_out"), head, source, sourceId);
             TakeSources(job, lines);
             LoadAll(job, LoadMo);
+            job.Supplement = TakeSupplement(ctx.Conn, head);
             Settle(job, false);
             GuardOut(job);
             return Insert(job);
@@ -108,11 +109,12 @@ namespace U8Co
                 domH = Blank(ctx.Conn, job.Kind, true);
                 domB = Blank(ctx.Conn, job.Kind, false);
                 StampAll(job, domH, domB);
+                StockLotDates.Body(ctx.Conn, job.Kind, false, domH, domB);
                 StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, job.Kind, HeadSeeds(domH));
+                string code = StockCall.NewCode(ctx, co, job.Kind, HeadSeeds(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(job.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
@@ -120,7 +122,7 @@ namespace U8Co
                 at.Before = job.Before;
                 at.After = job.After;
                 TouchSources(job);
-                return RunSaved(job, co, StockPosLines.WrapNew(ctx, co, job.Kind, at), domH);
+                return RunSaved(job, co, StockCall.NewLines(ctx, co, job.Kind, at), domH);
             }
             finally
             {
@@ -164,39 +166,24 @@ namespace U8Co
             return rows[0];
         }
 
-        // 执行 Insert。提交前先认定新单（SavedVoucher.Settle：主键只认 U8 给的，单号按主键读回），再做 at 上原有的核对；
+        // 执行 Insert。提交前先认定新单（SavedVoucher.Track：主键只认 U8 给的，单号按主键读回），再做 at 上原有的核对；
         // 核对、预演、幂等登记和响应都用认定的主键和单号。提交后按主键在新连接上回读。
         static ApiResult RunSaved(MfgJob job, object co, StockAt at, object domH)
         {
-            StockCheck before = at.Before;
             StockCheck after = at.After;
-            int max = -1;
-            at.Before = delegate(object conn)
-            {
-                max = SavedVoucher.MaxBefore(conn, job.Kind.Name);
-                if (before != null)
-                {
-                    before(conn);
-                }
-            };
+            SavedAsk saved = null;
             at.After = delegate(object conn)
             {
-                SettleNew(job, conn, SavedVoucher.Ask(job.Kind.Name, at.Args[6], domH, job.Kind.IdColumn, max));
-                at.Args[6] = job.NewId;
+                job.NewId = saved.Id;
+                job.NewCode = saved.SavedCode;
                 if (after != null)
                 {
                     after(conn);
                 }
             };
+            saved = SavedVoucher.Track(at, job.Ctx.Item, job.Kind, domH);
             StockCall.RunAt(job.Ctx, co, at);
             return AfterSaved(job, job.NewId, job.NewCode);
-        }
-
-        static void SettleNew(MfgJob job, object conn, SavedAsk ask)
-        {
-            job.NewId = SavedVoucher.Settle(conn, job.Ctx.Item, ask);
-            job.NewCode = ask.SavedCode;
-            IdemMark.Result(job.Kind.Name, job.NewId, job.NewCode);
         }
 
         static int FreshId(WorkContext ctx, VoucherKind kind, int id)
@@ -237,13 +224,7 @@ namespace U8Co
             }
             catch (Exception ex)
             {
-                BridgeException bridge = ex as BridgeException;
-                if (bridge != null && bridge.Code == "outcome_unknown")
-                {
-                    throw;
-                }
-                CoRows.Note(job.Ctx.Item, "Saved " + ex.Message);
-                throw new BridgeException(504, "outcome_unknown", Unknown(id, code));
+                throw EditMsg.Lost(job.Ctx, ex, Unknown(id, code));
             }
         }
 
@@ -281,7 +262,7 @@ namespace U8Co
             return fallback ?? "";
         }
 
-        sealed class MfgJob
+        internal sealed class MfgJob
         {
             public WorkContext Ctx;
             public VoucherKind Kind;
@@ -298,6 +279,8 @@ namespace U8Co
             public bool Multi;
             // 红字（退料、退回产成品）：请求数量为正，写入时取负。
             public bool Red;
+            // 补料（表头 bIsComplement=1，MfgGenSupplement）。
+            public bool Supplement;
             // 产成品入库按来源剩余拦（MfgGenGuard 的超量规则）。
             public bool Capped;
             // 参照领料申请单的材料出库（MaterialAppOut）：来源申请单的表头。
@@ -320,6 +303,9 @@ namespace U8Co
             public int Id;
             public decimal Qty;
             public string Batch;
+            // 材料出库请求指明的生产、失效日期（保质期存货）。
+            public string Made;
+            public string Valid;
             public string Pos;
             public string Memo;
             // 该行的来源：子件 / 检验单 / 处理单各列，加上该行自己的生产订单（MoId、MoCode）和订单行（MoDId、MoSeq）。
@@ -331,6 +317,8 @@ namespace U8Co
             public bool Merged;
             // 出库存货是替代料时的 mom_moallocatesub 主键。
             public string Sub;
+            // 替代料物料的自由项（free1–free10），写进出库行 cfree1–cfree10。
+            public string[] SubFree;
             // 替代料出库时被替代的子件数量（SubstitutedQty）。
             public decimal Replaced;
         }

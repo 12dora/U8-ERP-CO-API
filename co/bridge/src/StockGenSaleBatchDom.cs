@@ -17,6 +17,7 @@ namespace U8Co
             public int Sign;
             public OutAsk Ask;
             public HashSet<int> Lines;
+            public StockLotEdit Lots;
             object dom;
             List<string> names;
             int next;
@@ -98,9 +99,11 @@ namespace U8Co
             void MarkLine(List<object> rows, List<OutSpec> specs)
             {
                 int n = Math.Min(rows.Count, specs.Count);
+                // 拆出的新行从第一行复制，件数也按第一行改写之前的数量与件数折算。
+                Dictionary<string, string> first = n < specs.Count ? StockUnits.Before(rows[0]) : null;
                 for (int i = 0; i < n; i++)
                 {
-                    Put(rows[i], specs[i], "M");
+                    Put(rows[i], specs[i], "M", StockUnits.Before(rows[i]));
                 }
                 for (int i = n; i < specs.Count; i++)
                 {
@@ -108,7 +111,7 @@ namespace U8Co
                     try
                     {
                         BlankClone(copy);
-                        Put(copy, specs[i], "A");
+                        Put(copy, specs[i], "A", first);
                     }
                     finally
                     {
@@ -121,7 +124,7 @@ namespace U8Co
                 }
             }
 
-            void Put(object row, OutSpec spec, string prop)
+            void Put(object row, OutSpec spec, string prop, Dictionary<string, string> before)
             {
                 decimal have;
                 bool known = StockUnits.Dec(DomRows.Get(row, "iQuantity"), out have);
@@ -132,9 +135,12 @@ namespace U8Co
                     StockDom.SetCell(dom, row, "iQuantity", signed, names);
                     SetKnown(row, "iNQuantity", signed);
                 }
-                if (spec.Batch.Length > 0 && !string.Equals(DomRows.Get(row, "cBatch").Trim(), spec.Batch, StringComparison.OrdinalIgnoreCase))
+                if (spec.Batch.Length > 0 && (spec.Dated
+                    || !string.Equals(DomRows.Get(row, "cBatch").Trim(), spec.Batch, StringComparison.OrdinalIgnoreCase)))
                 {
                     ResetLot(row, spec.Batch);
+                    StateDates(row, spec);
+                    Lots.Mark(row);
                 }
                 if (spec.Pos.Length > 0)
                 {
@@ -143,7 +149,19 @@ namespace U8Co
                 StockDom.SetCell(dom, row, "editprop", prop, names);
                 if (qty)
                 {
-                    Recount(row);
+                    Recount(row, before);
+                }
+            }
+
+            void StateDates(object row, OutSpec spec)
+            {
+                if (spec.Made.Length > 0)
+                {
+                    SetKnown(row, "dMadeDate", spec.Made);
+                }
+                if (spec.Valid.Length > 0)
+                {
+                    SetKnown(row, "dVDate", spec.Valid);
                 }
             }
 
@@ -162,24 +180,25 @@ namespace U8Co
                 StockDom.SetCell(dom, row, "cBatch", batch, names);
             }
 
-            // 改了数量：辅数量 iNum 按换算率重算，应发件数 iNNum 跟着应发数量 iNQuantity，有单位成本时重算金额。
-            void Recount(object row)
+            // 改了数量：辅数量 iNum 重算（浮动换算按 before 折算），应发件数 iNNum 跟着应发数量 iNQuantity，有单位成本时重算金额。
+            void Recount(object row, Dictionary<string, string> before)
             {
-                StockUnits.ApplyDom(Ctx.Conn, dom, row, UnitJobOf("iQuantity", "iNum"));
+                StockUnits.ApplyDom(Ctx.Conn, dom, row, UnitJobOf("iQuantity", "iNum", before));
                 if (Known("iNQuantity") && Known("iNNum"))
                 {
-                    StockUnits.ApplyDom(Ctx.Conn, dom, row, UnitJobOf("iNQuantity", "iNNum"));
+                    StockUnits.ApplyDom(Ctx.Conn, dom, row, UnitJobOf("iNQuantity", "iNNum", before));
                 }
                 StockUnits.FixPriceSent(dom, row, false, false, true, names);
             }
 
-            StockUnits.UnitJob UnitJobOf(string qty, string num)
+            StockUnits.UnitJob UnitJobOf(string qty, string num, Dictionary<string, string> before)
             {
                 StockUnits.UnitJob unit = new StockUnits.UnitJob();
                 unit.QtyName = qty;
                 unit.NumName = num;
                 unit.Force = true;
                 unit.Schema = names;
+                unit.Before = before;
                 return unit;
             }
 

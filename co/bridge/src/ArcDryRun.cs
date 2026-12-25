@@ -40,13 +40,19 @@ namespace U8Co
         // 请求连接上（事务内）读一行档案，读不到或出错都回 null：预演的附加信息，不影响写入。
         public static object Row(object conn, ArcKind kind, string code)
         {
+            return Preview(delegate { return ArcRead.Row(conn, kind, code); });
+        }
+
+        // 预演的附加信息：读失败不影响预演，detail 里不带 after，另记 preview_error。不在预演时不读。
+        internal static object Preview(Func<object> read)
+        {
             if (!DryRun.Active)
             {
                 return null;
             }
             try
             {
-                return ArcRead.Row(conn, kind, code);
+                return read();
             }
             catch (DryRunDone)
             {
@@ -54,37 +60,36 @@ namespace U8Co
             }
             catch (Exception)
             {
-                // 只是预演的附加信息：读失败不影响预演，detail 里不带 after，另记 preview_error。
                 DryRun.Set("preview_error", true);
                 return null;
             }
         }
 
-        // 项目档案（fitemss<大类>）：事务内读到的行交 detail。
-        public static void Project(object conn, ArcReq req, string table, string item)
+        // 项目档案（fitemss<大类>）：事务内读到的行交 detail，cells 是本次写的列（删除时为 null）。
+        public static void Project(object conn, ArcReq req, string table, string item, List<ArcProjectCell> cells)
         {
-            if (!DryRun.Active)
-            {
-                return;
-            }
-            object after = null;
-            if (req.Op != "delete")
-            {
-                try
-                {
-                    after = ArcGl.Texts(ArcProjectSql.Read(conn, table, item));
-                }
-                catch (DryRunDone)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    DryRun.Set("preview_error", true);
-                    after = null;
-                }
-            }
+            object after = req.Op == "delete" ? null : Preview(delegate { return ProjectImage(conn, table, item, cells); });
             Set(req.Kind.Name, req.Code, req.Op, after);
+        }
+
+        // 固定列加上写过的额外栏目（清空的给空串）。
+        static object ProjectImage(object conn, string table, string item, List<ArcProjectCell> cells)
+        {
+            Dictionary<string, string> image = ArcGl.Texts(ArcProjectSql.Read(conn, table, item));
+            if (image == null)
+            {
+                return null;
+            }
+            Dictionary<string, object> written = ArcProjectSql.ReadCells(conn, table, item, cells);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                string column = cells[i].Def.Col.Column;
+                if (!image.ContainsKey(column))
+                {
+                    image[column] = ArcRead.Cell(written, "c" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? "";
+                }
+            }
+            return image;
         }
 
         static Dictionary<string, object> Head(string archive, string code, string op)

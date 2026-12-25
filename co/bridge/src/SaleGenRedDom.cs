@@ -55,7 +55,7 @@ namespace U8Co
                 SaleOutLink.PinHead(doms[0], OneRow(doms[0]), job.Outs);
                 string code;
                 int id = SaveRed(job, co, doms, out code);
-                ApiResult result = AfterSave(ctx, job.Kind, id, code, Echo(InvIdSql, "SBVID", SaleReturn.KindName, job.SourceId));
+                ApiResult result = AfterSave(ctx, job.Kind, id, code, Echo(SaleReturn.KindName, job.SourceId));
                 return GenSources.WithIds(ctx.Item, result);
             }
             finally

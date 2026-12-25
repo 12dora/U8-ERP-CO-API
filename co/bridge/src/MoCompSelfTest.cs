@@ -142,7 +142,7 @@ namespace U8Co
             run.Ops[2].PartId = 9;
             DataSet ds = Ds(snap);
             MoCompDs.Settle(ds, null);
-            MoCompDs.Apply(ds, run, null);
+            MoCompDs.Apply(ds, run, null, delegate { });
             int[] s = MoCompDs.States(ds.Tables[MoCompDs.Allocs]);
             Expect("mo comp ds states", s[0] == 1 && s[1] == 1 && s[2] == 1 && s[3] == 1);
             Expect("mo comp ds subs", MoCompDs.States(ds.Tables[MoCompDs.Subs])[3] == 1);

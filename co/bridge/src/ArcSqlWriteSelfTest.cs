@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // --selftest 的受控 SQL 档案写入部分：列校验（ArcCol）、存货 Inventory_Sub 扩展标签（ArcInvSub）、收付款协议（ArcAgreement）、
-    // 自定义项档案和客户存货对照的修改（ArcPairEdit）。只测纯逻辑，不连库、不读 U8 目录。
+    // 自定义项档案和存货对照的修改、供应商存货对照的删除（ArcPairEdit）。只测纯逻辑，不连库、不读 U8 目录。
     internal static class ArcSqlWriteSelfTest
     {
         public static void Run()
@@ -163,9 +163,76 @@ namespace U8Co
             PairRejects("contra bit empty", Req("customer_inventory", "update", "boutinvdt", ""));
             PairRejects("contra name empty", Req("customer_inventory", "update", "ccusinvname", " "));
             PairRejects("contra short", Req("customer_inventory", "update", "iteststyle", "40000"));
+            // 供应商存货对照：编码三段，最后一段是供应类型 1 到 3。
+            ArcKind supply = ArcKind.Find(ArcPairWrite.VenContra);
+            object[] key = ArcPair.KeyArgs(supply, "S900001:I:1:2");
+            Expect("supply key", key.Length == 3 && (string)key[1] == "I:1" && (string)key[2] == "2"
+                && ArcPair.KeyWhere(supply) == "CVenCode=? AND cInvCode=? AND iSuppProperty=?");
+            foreach (string bad in new string[] { "S900001:I0001", "S900001:I0001:4", "S900001:I0001:0", "S900001::1" })
+            {
+                bool refused = false;
+                try
+                {
+                    ArcPair.KeyArgs(supply, bad);
+                }
+                catch (BridgeException)
+                {
+                    refused = true;
+                }
+                Expect("supply key " + bad, refused);
+            }
+            PairRejects("supply int", Req(ArcPairWrite.VenContra, "update", "fadvdate", "1.5"));
+            CheckEscapedPair();
+            CheckPairDelete(supply);
             ArcPairEdit.Check(Req("user_define", "create", "alias", new string('a', 21)));
             string unique = ArcPairEdit.UniqueSql("Calias");
             Expect("alias unique sql", unique.IndexOf("WITH (UPDLOCK, HOLDLOCK) WHERE cID=? AND Calias=? AND cValue<>?", StringComparison.Ordinal) > 0);
+        }
+
+        // 存货货位、仓库存货对照：段内的冒号、反斜杠转义。
+        static void CheckEscapedPair()
+        {
+            ArcKind kind = ArcKind.Find(ArcKindRwMore.InvPos);
+            object[] key = ArcPair.KeyArgs(kind, "A\\:B\\\\:C");
+            Expect("escaped pair", kind.CodeMax == 161 && (string)key[0] == "A:B\\" && (string)key[1] == "C");
+            ArcReq req = new ArcReq();
+            req.Kind = kind;
+            req.After = "A\\:B:C";
+            List<object> args = new List<object>();
+            string sql = ArcPair.ListSql(null, req, args);
+            Expect("escaped pair sql", sql.Contains(ArcBatch.EscapeSql("h.cInvCode") + " + ':' + " + ArcBatch.EscapeSql("h.cPosCode"))
+                && args.Contains("A:B"));
+            foreach (string bad in new string[] { "A:B:C", "A\\B:C", "A" })
+            {
+                bool refused = false;
+                try
+                {
+                    ArcPair.KeyArgs(kind, bad);
+                }
+                catch (BridgeException ex)
+                {
+                    refused = ex.Status == 400;
+                }
+                Expect("escaped pair " + bad, refused);
+            }
+        }
+
+        // 存货对照按编码删一行；引用的部门、人员带锁读。
+        static void CheckPairDelete(ArcKind supply)
+        {
+            Expect("supply delete kinds", ArcPairEdit.Deletes(supply) && ArcPairEdit.Deletes(ArcKind.Find("customer_inventory"))
+                && !ArcPairEdit.Deletes(ArcKind.Find("user_define")));
+            Expect("supply delete sql", ArcPairEdit.DeleteSql(supply)
+                == "DELETE FROM VenAndInv WHERE CVenCode=? AND cInvCode=? AND iSuppProperty=?");
+            Expect("supply ref locks", ArcPairEdit.DepSql.IndexOf("WITH (HOLDLOCK)", StringComparison.Ordinal) > 0
+                && ArcPairEdit.PersonSql.IndexOf("WITH (HOLDLOCK)", StringComparison.Ordinal) > 0);
+            Expect("supply delete dry", DryRunModes.Lookup("archives/delete", ArcPairWrite.VenContra, "archive_delete", "") == "rollback");
+            Expect("supply delete composable", ComposeRegistry.AdmittedEntries().Exists(delegate(ComposeEntry e)
+            {
+                return e.Route == "archives/delete" && Array.IndexOf(e.Types, ArcPairWrite.VenContra) >= 0;
+            }));
+            Expect("contra delete dry", DryRunModes.Lookup("archives/delete", "customer_inventory", "archive_delete", "") == "rollback");
+            Expect("define delete dry", DryRunModes.Lookup("archives/delete", "user_define", "archive_delete", "") == "validate");
         }
 
         // 写权限登记（AS60202、不读 U8 目录）和预演模式（受控 SQL 回滚，EAI 停在调用前）。

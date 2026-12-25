@@ -31,13 +31,17 @@ namespace U8Co
         // float 列的显示文本别名后缀。
         internal const string ShownSuffix = "_t";
         // 字段权限：子件列被拒绝时替代料的对应键一并置空（PermColumnMap 按生产订单绑定到遮蔽范围）。
-        // 替代存货对应子件存货 InvCode；表体自定义项按同号对应 Define22–37。系数、日期、是否替换在子件上没有同类列，不遮。
+        // 替代存货对应子件存货 InvCode，自由项对应同号的 Free1–10；表体自定义项按同号对应 Define22–37。系数、日期、是否替换在子件上没有同类列，不遮。
         internal static readonly string[][] MaskAliases = BuildAliases();
 
         static string[][] BuildAliases()
         {
             List<string[]> list = new List<string[]>();
             list.Add(new string[] { "InvCode", "inv_code" });
+            for (int i = 1; i <= BomFree.Count; i++)
+            {
+                list.Add(new string[] { "Free" + BomReq.Num(i), "free" + BomReq.Num(i) });
+            }
             for (int i = 0; i < SubstituteRows.Defines.Length; i++)
             {
                 string n = SubstituteRows.Defines[i][0];
@@ -71,7 +75,7 @@ namespace U8Co
         {
             StringBuilder sb = new StringBuilder("select convert(varchar(20), s.AllocateId) as AllocateId,"
                 + " convert(varchar(10), s.[Sequence]) as Seq, convert(varchar(20), s.PartId) as PartId,"
-                + " isnull(p.InvCode, N'') as InvCode");
+                + " isnull(p.InvCode, N'') as InvCode" + BomFree.Cols("p"));
             for (int i = 0; i < Cols.Length; i++)
             {
                 sb.Append(", ").Append(SelectExpr(Cols[i][0], Cols[i][1])).Append(" as ").Append(Cols[i][0]);
@@ -278,6 +282,7 @@ namespace U8Co
             {
                 sub.Cell("Factor"), sub.Cell("ReplaceFlag"), sub.Cell("EffBegDate"), sub.Cell("EffEndDate")
             });
+            BomFree.Out(sub.Free, item);
             SubstituteRows.AddDefines(item, n => sub.Shown("Define" + n));
             return item;
         }
@@ -300,6 +305,8 @@ namespace U8Co
         public int Sequence;
         public int PartId;
         public string InvCode = "";
+        // 物料的自由项（bas_part）。
+        public string[] Free = BomFree.None();
         // 列名 → 原文（NULL 为 MoUpdateCols.NullMark；float 列是 style 3 的 17 位文本，另有 <列>_t 的显示文本）。
         public Dictionary<string, string> Cells = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -310,6 +317,7 @@ namespace U8Co
             sub.Sequence = MoUpdateSql.Int(CoRows.Col(row, "Seq"));
             sub.PartId = CoRows.AsId(CoRows.Col(row, "PartId"));
             sub.InvCode = CoRows.Col(row, "InvCode");
+            sub.Free = BomFree.Of(row);
             string[] names = MoSubs.Names();
             for (int i = 0; i < names.Length; i++)
             {

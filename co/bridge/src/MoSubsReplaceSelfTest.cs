@@ -38,10 +38,21 @@ namespace U8Co
             Expect("mo subs parse fields", s.Seq == 1 && s.Factor == 1.5m && s.Replace == 1 && s.EffBeg.Length == 0);
             Expect("mo subs parse defines", s.Defines["22"] == "文本A" && s.Defines["26"] == "1.5"
                 && s.Defines["36"] == "2026-01-02 00:00:00.000" && !s.Defines.ContainsKey("23"));
+            CheckVariants();
             MoUpdateAsk clear = MoUpdateReq.Parse(null, new object[] { Line(Alloc(10, "C001")) });
             Expect("mo subs parse clear", clear.Edits[0].Allocs[0].Subs.Count == 0);
             Expect("mo subs parse keep", !MoUpdateReq.Parse(null, new object[] { Edit("qty", 2) }).HasAllocs);
             Expect("bom subs no defines", Bad(delegate { SubstituteReq.Parse(new ArrayList { WithDefines() }, "substitutes", false); }));
+        }
+
+        // 同一存货不同自由项是两条替代料，读取时带回自由项。
+        static void CheckVariants()
+        {
+            Dictionary<string, object> variant = SubItem("DEMO-002");
+            variant["free1"] = "A";
+            List<BomSub> two = MoUpdateReq.Parse(null, new object[] { Line(Alloc(10, "C001", SubItem("DEMO-002"), variant)) }).Edits[0].Allocs[0].Subs;
+            Dictionary<string, object> shown = MoSubs.Output(MoUpdateSubsReq.Rows(900, two, new List<int> { 1, 2 })[1]);
+            Expect("mo subs free", two.Count == 2 && two[1].Free[0] == "A" && (string)shown["free1"] == "A" && !shown.ContainsKey("free2"));
         }
 
         static void CheckParseBad()

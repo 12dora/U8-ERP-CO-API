@@ -28,7 +28,7 @@ namespace U8Co
         internal const string PurJoin = "p.cPBVCode=d.cVouchID and p.cPBVBillType=d.cVouchType";
         internal const string PurSql = "select convert(varchar(20), p.PBVID) as i, convert(varchar(10), p.dPBVDate, 23) as d"
             + " from Ap_Detail d join PurBillVouch p on " + PurJoin
-            + " where " + PurWhere + " and d.cVouchType in (N'01',N'02')"
+            + " where " + PurWhere + " and d.cVouchType in (" + PuBillType.SqlIn + ")"
             + " group by p.PBVID, p.dPBVDate order by " + ArapVoucherRedoCheck.FirstEntry + ", p.PBVID";
         internal const string ArBillSql = "select convert(varchar(20), h.Auto_ID) as i, convert(varchar(10), h.dVouchDate, 23) as d"
             + " from Ar_Detail d join Ap_Vouch h on h.cVouchID=d.cVouchID and h.cVouchType=d.cVouchType and h.cFlag=d.cFlag"

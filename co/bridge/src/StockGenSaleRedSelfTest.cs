@@ -20,6 +20,7 @@ namespace U8Co
             RedSignSelfTest();
             RedLinesSelfTest();
             RedNeedSelfTest();
+            CheckSplitExtras();
             RedWholeSelfTest();
             RedLockSelfTest();
         }
@@ -127,6 +128,45 @@ namespace U8Co
             RedNeed(pos, null);
             RedNeed(pos, RedSpec(1, "", ""));
             RedNeed(pos, RedSpec(0, "", "P1"));
+        }
+
+        // 拆行时按日期对应扩展自定义项；按货位展开的预检行带着日期。
+        static void CheckSplitExtras()
+        {
+            OutSpec one = RedSpec(0, "B1", "");
+            one.Made = "2026-01-01";
+            one.Extra = RedMap("cbdefine1", "A");
+            OutSpec two = RedSpec(1, "B1", "");
+            two.Made = "2026-01-02";
+            two.Extra = RedMap("cbdefine1", "B");
+            OutAsk ask = new OutAsk();
+            ask.ByLine[10] = new List<OutSpec>(new OutSpec[] { one, two });
+            OutRow row = new OutRow();
+            row.Qty = 1m;
+            row.Batch = "B1";
+            row.Pos = "";
+            row.Made = "2026-01-02";
+            row.Valid = "";
+            RedExpect("extras by date", MatchOutSpec(ask, 10, row) == two);
+            row.Made = "2026-01-03";
+            bool refused = false;
+            try
+            {
+                MatchOutSpec(ask, 10, row);
+            }
+            catch (BridgeException ex)
+            {
+                refused = ex.Status == 409;
+            }
+            RedExpect("extras ambiguous", refused);
+            StockPosRec bin = new StockPosRec();
+            bin.Pos = "P1";
+            bin.Qty = 1m;
+            two.Bins = new StockPosRec[] { bin };
+            RedExpect("bin dates", PerBin(two)[0].Made == "2026-01-02" && PerBin(two)[0].Dated);
+            OutSpec plain = RedSpec(0, "", "");
+            plain.Bins = two.Bins;
+            RedExpect("bin undated", !PerBin(plain)[0].Dated);
         }
 
         static OutSpec RedSpec(int at, string batch, string pos)

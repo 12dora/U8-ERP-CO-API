@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from pydantic import ValidationError
 from tests.support import write_keys
 from tests.test_co_gate import FakeBridge, _client
 from tests.test_co_core_routes import _auth, _sealed, _Up, _wired
@@ -26,6 +27,11 @@ _FORWARD = (
         _sealed("archive", "code", "fields"),
     ),
     (_ARC + "delete", _auth(archive="project", code="00:9901"), _sealed("archive", "code")),
+    (
+        _ARC + "update",
+        _auth(archive="project", code="00:9901", fields={"cDirection": "文本A", "示例栏目": 1.5}),
+        _sealed("archive", "code", "fields"),
+    ),
 )
 
 
@@ -50,7 +56,6 @@ _REJECTS = (
     (_ARC + "delete", _auth(archive="bank", code="9999")),
     (_ARC + "create", _auth(archive="project", code="9901", fields=_PROJECT)),
     (_ARC + "create", _auth(archive="project", code="00:9901", fields={"name": "x"})),
-    (_ARC + "create", _auth(archive="project", code="00:9901", fields={**_PROJECT, "cDirection": "借"})),
     (_ARC + "create", _auth(archive="project", code="00:9901", fields=_PROJECT, template="00:01")),
     (_ARC + "update", _auth(archive="project", code="00:9901", fields={"bclose": "yes"})),
     (_ARC + "update", _auth(archive="project", code="00:9901", fields={"code": "00:02"})),
@@ -76,3 +81,17 @@ def test_openapi_lists_bank_and_project_for_writes() -> None:
         assert "trade_class" not in _enum(spec, schema, "archive")
     assert "bank" in _enum(spec, "ArcKeyIn", "archive")
     assert "project" in _enum(spec, "ArcKeyIn", "archive")
+
+
+def test_project_category_models() -> None:
+    from u8co_api.co_models_arc import ArcCreateIn, ArcListIn
+
+    auth = {"acc": "801", "operator": "op001", "password": "x"}
+    made = ArcCreateIn(**auth, archive="project_category", code="00:0101", fields={"name": "示例标题"})
+    assert made.code == "00:0101"
+    assert ArcCreateIn(**auth, archive="project_category", code="98:A B", fields={"name": "示例标题"}).code == "98:A B"
+    assert ArcListIn(**auth, archive="project_category", after="98:A B").after == "98:A B"
+    assert ArcListIn(**auth, archive="project_category", project_class="00").project_class == "00"
+    for body in ({"code": "00: 01", "fields": {"name": "x"}}, {"code": "0101", "fields": {"name": "x"}}, {"code": "00:01", "fields": {"name": "x", "bclose": 1}}):
+        with pytest.raises(ValidationError):
+            ArcCreateIn(**auth, archive="project_category", **body)

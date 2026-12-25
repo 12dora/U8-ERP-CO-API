@@ -56,40 +56,70 @@ namespace U8Co
             }
         }
 
-        // 只留请求的行（按原发货行主键），顺序照请求。
+        // 只留请求的行（按原发货行主键）；同一发货行请求多行时复制模板行。
         static void FillReturnLines(RetJob job, object co, object[] doms)
         {
-            Dictionary<int, RetLine> want = new Dictionary<int, RetLine>();
-            for (int i = 0; i < job.Lines.Count; i++)
-            {
-                want[job.Lines[i].LineId] = job.Lines[i];
-            }
-            List<RetLine> order = KeepRequested(doms[1], want);
+            List<RetLine> order = KeepRequested(doms[1], job.Lines);
             for (int i = 0; i < order.Count; i++)
             {
                 FillReturnLine(job, co, doms, order[i], i);
             }
         }
 
-        static List<RetLine> KeepRequested(object body, Dictionary<int, RetLine> want)
+        // 返回值与表体行一一对应。
+        static List<RetLine> KeepRequested(object body, List<RetLine> lines)
         {
+            Dictionary<int, List<RetLine>> want = BySource(lines);
             List<RetLine> order = new List<RetLine>();
+            List<object> kept = new List<object>();
             List<object> rows = DomRows.RowsOf(body);
             for (int i = 0; i < rows.Count; i++)
             {
-                RetLine line = MatchLine(rows[i], want);
-                if (line == null || order.Contains(line))
+                List<RetLine> group = MatchLine(rows[i], want);
+                if (group == null || order.Contains(group[0]))
                 {
                     DomRows.RemoveRow(rows[i]);
                     continue;
                 }
-                order.Add(line);
+                order.Add(group[0]);
+                kept.Add(rows[i]);
             }
             if (order.Count != want.Count)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 生成的红字发货单缺少请求的发货行");
             }
+            CopyRepeated(body, kept, want, order);
             return order;
+        }
+
+        static Dictionary<int, List<RetLine>> BySource(List<RetLine> lines)
+        {
+            Dictionary<int, List<RetLine>> map = new Dictionary<int, List<RetLine>>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                List<RetLine> group;
+                if (!map.TryGetValue(lines[i].LineId, out group))
+                {
+                    group = new List<RetLine>();
+                    map[lines[i].LineId] = group;
+                }
+                group.Add(lines[i]);
+            }
+            return map;
+        }
+
+        // 必须在改写模板行之前复制。
+        static void CopyRepeated(object body, List<object> kept, Dictionary<int, List<RetLine>> want, List<RetLine> order)
+        {
+            for (int i = 0; i < kept.Count; i++)
+            {
+                List<RetLine> group = want[order[i].LineId];
+                for (int k = 1; k < group.Count; k++)
+                {
+                    DomRows.CopyInto(body, DomRows.AddRow(body), kept[i], "");
+                    order.Add(group[k]);
+                }
+            }
         }
 
         static int OrigLineIdOf(object row)
@@ -105,14 +135,14 @@ namespace U8Co
             return 0;
         }
 
-        static RetLine MatchLine(object row, Dictionary<int, RetLine> want)
+        static List<RetLine> MatchLine(object row, Dictionary<int, List<RetLine>> want)
         {
             for (int k = 0; k < RetOrigKeys.Length; k++)
             {
-                RetLine line;
-                if (want.TryGetValue(CoRows.AsId(DomRows.Get(row, RetOrigKeys[k])), out line))
+                List<RetLine> group;
+                if (want.TryGetValue(CoRows.AsId(DomRows.Get(row, RetOrigKeys[k])), out group))
                 {
-                    return line;
+                    return group;
                 }
             }
             return null;

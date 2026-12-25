@@ -30,6 +30,28 @@ namespace U8Co
             }
         }
 
+        // 按单据行汇总或列出时用一条单据规则：表头对象过滤 headAlias 上的同名列，表体对象改为判本行 rowAlias 上的同名列。
+        public static void AppendRows(StringBuilder sb, List<object> ps, PermContext p, PermRule rule, string headAlias,
+            string rowAlias)
+        {
+            if (p == null || rule == null)
+            {
+                return;
+            }
+            for (int i = 0; i < rule.Objs.Length; i++)
+            {
+                PermObj o = rule.Objs[i];
+                if (o.Mode == PermObj.Body)
+                {
+                    AppendObj(sb, ps, p, o.AsRow(), rowAlias);
+                }
+                else
+                {
+                    AppendObj(sb, ps, p, o, headAlias);
+                }
+            }
+        }
+
         public static void AppendObj(StringBuilder sb, List<object> ps, PermContext p, PermObj o, string alias)
         {
             if (p == null || o == null || !p.Controls(o.Obj, o.Module))

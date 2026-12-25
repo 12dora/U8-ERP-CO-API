@@ -79,18 +79,21 @@ RV_ARCHIVES = (
     "customer_class", "vendor_class", "inventory_class",
     "account", "unit", "unit_group", "settle_style", "currency", "bank", "position", "rd_style",
     "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank", "user_define",
-    "customer_inventory", "exchange_rate", "reason", "customer_contact", "vendor_contact", "equipment", "pay_agreement",
+    "customer_inventory", "vendor_inventory", "exchange_rate", "reason", "customer_contact", "vendor_contact", "equipment", "pay_agreement",
     "expense_item", "batch_property",
+    "shipping_choice", "pay_condition", "voucher_rd_style", "warehouse_inventory", "inventory_position",
 )
-# 缺省不开：要在 archives 里写明（批次档案行数随批次增长，且需要批次档案查询权限）。
-OPT_IN_ARCHIVES = ("batch_property",)
+# 缺省不开：要在 archives 里写明（批次档案行数随批次增长；这几类各需要自己的档案查询权限）。
+OPT_IN_ARCHIVES = (
+    "batch_property", "shipping_choice", "pay_condition", "voucher_rd_style", "warehouse_inventory", "inventory_position",
+)
 DEFAULT_ARCHIVES = tuple(name for name in RV_ARCHIVES if name not in OPT_IN_ARCHIVES)
 # 按会计年度存放的档案（列表只给登录年度的行）：操作员凭证文件要写 year，见 bridge.build_lister。
 PER_YEAR_ARCHIVES = ("account", "exchange_rate")
 # 没有时间戳的档案：按删除扫描的节奏整表比对。缺省不开，要在 archives 里写明。
 # fa_card、operator、role 数据量大或只有账套主管能读，尤其要先确认再开。
 PLAIN_ARCHIVES = (
-    "voucher_sign", "project", "customer_address", "customer_invoice_company", "customer_bank", "vendor_bank",
+    "voucher_sign", "project", "project_category", "customer_address", "customer_invoice_company", "customer_bank", "vendor_bank",
     "fa_card", "operator", "role",
 )
 

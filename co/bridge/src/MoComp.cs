@@ -32,7 +32,7 @@ namespace U8Co
             MoCompRun run = MoCompPlan.Locate(ask, before);
             Perms(perm, run);
             MoCompPlan.Gate(run, before);
-            MoCompSql.Check(ctx.Conn, run, ctx.Item.Date ?? "");
+            MoCompSql.Check(ctx.Conn, run, before, ctx.Item.Date ?? "");
             if (ctx.Session == null)
             {
                 throw new BridgeException(500, "internal", "没有 U8 登录");
@@ -43,7 +43,7 @@ namespace U8Co
                 MoOrderU8 bf = MoOrderU8.Bind(u8, ctx.Item);
                 StGates(bf, run);
                 DataSet ds = bf.Load(id, run.Audited);
-                MoCompDs.Apply(ds, run, ctx.Item);
+                MoCompDs.Apply(ds, run, ctx.Item, delegate { bf.Parts(ds, run); });
                 DryInput(run);
                 // 预演（校验模式）：数据集改完就停，不保存。
                 DryRun.Stop(ctx, run.Audited ? "U8 BFMomProcess_AuditdMoSave" : "U8 BFMomProcess_HMOSaveWithDocNoPara");
@@ -122,23 +122,14 @@ namespace U8Co
             return comp;
         }
 
-        // U8 卡片删除子件前的检查：有材料出库（GetSTFlag）或领料申请（GetSTApplyFlag）就不删。
         static void StGates(MoOrderU8 bf, MoCompRun run)
         {
             for (int i = 0; i < run.Ops.Count; i++)
             {
                 MoCompOp op = run.Ops[i];
-                if (!op.IsDelete)
+                if (op.IsDelete)
                 {
-                    continue;
-                }
-                if (bf.StFlag(op.Before.AllocateId))
-                {
-                    throw new BridgeException(409, "state_mismatch", MoCompSql.OutText);
-                }
-                if (bf.StApplyFlag(op.Before.AllocateId))
-                {
-                    throw new BridgeException(409, "state_mismatch", MoCompSql.AppText);
+                    bf.RequireNoIssue(op.Before.AllocateId);
                 }
             }
         }

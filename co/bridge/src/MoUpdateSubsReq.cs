@@ -13,6 +13,10 @@ namespace U8Co
     {
         public const string Key = "allocations";
         public const int AllocsMax = 200;
+        static readonly string CompSql = "select p.InvCode as inv_code" + BomFree.Cols("p")
+            + " from mom_moallocate a join bas_part p on p.PartId=a.ComponentId where a.AllocateId=?";
+        static readonly string ParentSql = "select p.InvCode as inv_code" + BomFree.Cols("p")
+            + " from mom_orderdetail d join bas_part p on p.PartId=d.PartId where d.MoDId=?";
         static readonly string[] AllocKeys = new string[] { "sort_seq", "inv_code", MoSubs.Key };
 
         // 登录前：解析一行的 allocations（1 到 200 项，同一行里（行号、存货）不重复）。
@@ -102,10 +106,25 @@ namespace U8Co
                     MoAllocEdit a = edit.Allocs[k];
                     MoAllocRow row = Find(snap, line, a);
                     string at = At(line.SortSeq, row.InvCode, row.SortSeq);
-                    List<int> ids = SubstituteCheck.Parts(conn, a.Subs, new string[] { row.InvCode, line.InvCode }, today, parts, at);
+                    string[] others = new string[] { PartKey(conn, CompSql, row.AllocateId, row.InvCode), PartKey(conn, ParentSql, line.MoDId, line.InvCode) };
+                    List<int> ids = SubstituteCheck.Parts(conn, a.Subs, others, today, parts, at);
                     ask.Subs[row.AllocateId] = Rows(row.AllocateId, a.Subs, ids);
                 }
             }
+        }
+
+        // 子件物料（物料档案）的自由项。
+        internal static string[] CompFree(object conn, int allocateId)
+        {
+            Dictionary<string, object> part = U8Co.Rows.One(conn, CompSql, new object[] { allocateId });
+            return part == null ? BomFree.None() : BomFree.Of(part);
+        }
+
+        // 子件、母件的物料比较键（BomFree.Key）：自由项取物料档案的，不取单据行上的（行上还有非结构性自由项）。
+        static string PartKey(object conn, string sql, int id, string inv)
+        {
+            Dictionary<string, object> part = U8Co.Rows.One(conn, sql, new object[] { id });
+            return part == null ? BomFree.Key(inv, BomFree.None()) : BomFree.Key(CoRows.Col(part, "inv_code"), BomFree.Of(part));
         }
 
         // （行、行号、存货）对上恰好一个子件；没有或不止一个 409（同 MoUpdateSql.Gate 的说法）。
@@ -151,6 +170,7 @@ namespace U8Co
                 row.Sequence = sub.Seq;
                 row.PartId = parts[k];
                 row.InvCode = sub.InvCode;
+                row.Free = sub.Free;
                 row.Cells["Factor"] = sub.Factor.ToString("0.000000", CultureInfo.InvariantCulture);
                 row.Cells["EffBegDate"] = DateCell(sub.EffBeg);
                 row.Cells["EffEndDate"] = DateCell(sub.EffEnd);

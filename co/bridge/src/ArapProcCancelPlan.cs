@@ -331,7 +331,7 @@ namespace U8Co
             return add;
         }
 
-        // 账上的单据类型 → Kinds 里的类型名：应收 26 / 27、R0、48，应付 01 / 02、P0、49；其余返回 null。
+        // 账上的单据类型 → Kinds 里的类型名：应收 26 / 27、R0、48，应付 01 / 02 / 03、P0、49；其余返回 null。
         internal static string DocName(string ledger, string type)
         {
             if (type == "48" || type == "49")

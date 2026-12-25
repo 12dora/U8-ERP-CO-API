@@ -19,6 +19,7 @@ namespace U8Co
         static readonly HashSet<string> ReadPaths = new HashSet<string>(StringComparer.Ordinal)
         {
             Load, Requests.ListPath, Requests.StockPath, Requests.StockMovesPath, WfRoot + "state", WfRoot + "history", WfRoot + "tasks",
+            ListSn.StatePath, ListSn.HistoryPath,
             Requests.GlRoot + "load", Requests.GlRoot + "list", Requests.ArcRoot + "get", Requests.ArcRoot + "list",
             // 凭证附件（权限同凭证读取 "gl"）、单据附件（同该类型的读取 voucher:<type>）。
             GlAttach.Path, VoucherAttach.Path,
@@ -110,14 +111,10 @@ namespace U8Co
 
         static string OtherKey(WorkItem item, string path)
         {
-            if (path == Requests.StockPath)
+            string stock = StockKey(path);
+            if (stock != null)
             {
-                return "stock";
-            }
-            // 货位流水与货位存量报表同一条规则。
-            if (path == Requests.StockMovesPath)
-            {
-                return "report:position_stock";
+                return stock;
             }
             if (path.StartsWith(Requests.GlRoot, StringComparison.Ordinal))
             {
@@ -145,6 +142,23 @@ namespace U8Co
             }
             // 单张票据读取：按 body.type（NotesReadReq.RuleKey）。
             return NotesReadReq.IsPath(path) ? NotesReadReq.RuleKey(item) : ReportKey(item);
+        }
+
+        static readonly Dictionary<string, string> StockKeys = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { Requests.StockPath, "stock" },
+            // 货位流水与货位存量报表同一条规则。
+            { Requests.StockMovesPath, "report:position_stock" },
+            // 序列号状态同现存量；单据历史另带调拨的调入仓库。
+            { ListSn.StatePath, "stock" },
+            { ListSn.HistoryPath, "stock_serial_history" }
+        };
+
+        // 库存列表路由的规则键；不是库存列表返回 null。
+        static string StockKey(string path)
+        {
+            string key;
+            return StockKeys.TryGetValue(path, out key) ? key : null;
         }
 
         // vouchers/list 的类型在请求体的 type 里（登录前已校验）。
@@ -175,7 +189,7 @@ namespace U8Co
             }
             // 待制单清单按 flag、系统选项按 sys_id 分规则（ReportsWorkReq）。
             return MgmtReportKey(name, item.Body) ?? ReportsWorkReq.RuleKey(name, item.Body)
-                ?? ReportsPuReq.RuleKey(name, item.Body) ?? "report:" + name;
+                ?? ReportsPuReq.RuleKey(name, item.Body) ?? ReportsPrice.RuleKey(name, item.Body) ?? "report:" + name;
         }
 
         // 经营管理往来账期按 side 分应收 / 应付两条，资金存货只要产量时另用产量规则；不是这两张时返回 null。
@@ -408,6 +422,11 @@ namespace U8Co
                     PermObj.Opt(PermObj.PurchaseType, "cPTCode"),
                     PermObj.B(PermObj.Inventory, "PU_AppVouchs", "ID", "ID", "cInvCode"),
                     PermObj.BOpt(PermObj.Vendor, "PU_AppVouchs", "ID", "ID", "cVenCode")),
+                // 供应商存货调价单：查询 PU061502、列表 PU0620。供应商、存货在表体上。
+                V(m, PuPriceReq.KindName, "供应商存货调价单", A("PU061502", "PU0620"),
+                    PermObj.Opt(PermObj.Department, "cdepcode"), PermObj.Opt(PermObj.Person, "cpersoncode"),
+                    PermObj.B(PermObj.Vendor, "PU_PriceJustDetail", "id", "id", "cvencode"),
+                    PermObj.B(PermObj.Inventory, "PU_PriceJustDetail", "id", "id", "cinvcode")),
                 // 采购结算单（只读）：UA_Auth「结算单列表查询」PU040305（结算单没有单独的查询 id，核对）。
                 // 部门、业务员、采购类型在结算单上常为空，按可空列；表体仓库可空。
                 V(m, PuSettleRead.KindName, "采购结算单", A("PU040305"),

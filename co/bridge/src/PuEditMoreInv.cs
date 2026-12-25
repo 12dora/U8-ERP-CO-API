@@ -4,7 +4,7 @@ using System.Globalization;
 namespace U8Co
 {
     // 采购发票修改（PuEditMore 分派）。闸门同删除（GateDelete：复核、应付审核、结算、现付、期初、退货、直运、应付明细、
-    // 采购期间已结账）；改发票日期时新日期所在期间也不能已结账。Init 同删除：vt 4 + purbill / ppurbill。
+    // 采购期间已结账）；改发票日期时新日期所在期间也不能已结账。Init 同删除：vt 4 + PuBillType.Key。
     // 金额按生单公式重算（普通发票按 PriceSrc 税率 0），保存后核对入库行 iSumBillQuantity 与订单行 PO_Podetails.iInvQTY。
     // 红字发票（表头 bNegative=1）与蓝字同一路径：Init 的 bPositive 同删除（PositiveOf），数量按符号 −1 写负数，
     // 请求里的数量仍是正数；红字入库行的 iSumBillQuantity 为负，数量减少时朝 0 移动（与蓝字相反）。
@@ -29,8 +29,9 @@ namespace U8Co
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
             string billType = CoRows.Col(row, "cPBVBillType");
-            string bill = BillKey(billType);
+            string bill = PuBillType.Key(billType);
             CheckPlainEditTax(req, billType);
+            CheckFeeEdit(req, billType);
             if (CoRows.Col(row, "cBusType") != "普通采购")
             {
                 throw new BridgeException(409, "state_mismatch", "只支持修改普通采购的发票");
@@ -66,7 +67,7 @@ namespace U8Co
             return red ? -1 : 1;
         }
 
-        // bills：{ Init 单据键 purbill / ppurbill, 发票类型 01 / 02 }；sign：红字 −1、蓝字 1。
+        // bills：{ Init 单据键（PuBillType.Key）, 发票类型 }；sign：红字 −1、蓝字 1。
         static ApiResult EditSave(WorkContext ctx, VoucherKind kind, int id, PuEditReq req, string[] bills, int sign)
         {
             object info = null;
@@ -120,10 +121,17 @@ namespace U8Co
             shape.Sign = sign;
             shape.Amounts = delegate(object dom, object row, List<string> schema, decimal qty, Dictionary<string, object> raw)
             {
+                if (billType == PuBillType.Freight)
+                {
+                    FeeAsk ask = FeeEdit(FeeRow(row), raw, qty, sign);
+                    ask.Inside = TaxInside(PuEditMore.HeadText(head, TaxKindKey));
+                    PuEditMore.WriteAmounts(dom, row, schema, FeeAmounts(ask, fx), AmountNames);
+                    return;
+                }
                 Dictionary<string, object> src = PriceSrc(PuEditMore.PriceOf(row, raw), billType);
                 Dictionary<string, string> amt = StockGen.PoAmounts(src, qty, fx);
                 PuEditMore.WriteAmounts(dom, row, schema, amt, AmountNames);
-                bool tax = billType != "02" && amt["btaxcost"] == "1";
+                bool tax = billType != PuBillType.Plain && amt["btaxcost"] == "1";
                 StockDom.SetCell(dom, row, "btaxcost", tax ? "True" : "False", schema);
             };
             return shape;

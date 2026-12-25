@@ -16,8 +16,8 @@ namespace U8Co
         const string StSql = "select cSTCode from SaleType where cSTCode=?";
         const string RdSql = "select convert(varchar(5), isnull(bRdFlag,0)) as flag, convert(varchar(5), isnull(bRdEnd,0)) as leaf"
             + " from Rd_Style where cRdCode=?";
-        const string InvSql = "select cInvCode, convert(varchar(5), isnull(bInvBatch,0)) as batch,"
-            + " convert(varchar(5), isnull(bInvQuality,0)) as mass from Inventory where cInvCode=?";
+        const string InvSql = "select cInvCode, convert(varchar(5), isnull(bInvBatch,0)) as batch"
+            + " from Inventory where cInvCode=?";
 
         static readonly string[] HeadRequired = new string[] { "cwhcode", "ccuscode", "cdepcode" };
         static readonly string[] LineRequired = new string[] { "cinvcode", "iquantity" };
@@ -123,7 +123,7 @@ namespace U8Co
             }
         }
 
-        // 同无来源材料出库（MfgGen.FreeLine）：批次管理的必须带批号，非批次管理的不能带；保质期管理的本期不支持。
+        // 同无来源材料出库（MfgGen.FreeLine）：批次管理的必须带批号，非批次管理的不能带；保质期日期按结存带（StockLotDates）。
         static void CheckInventory(object conn, Dictionary<string, object> line)
         {
             string inv = CoRows.Col(line, "cinvcode");
@@ -131,10 +131,6 @@ namespace U8Co
             if (row == null)
             {
                 throw BridgeException.BadField("lines.cinvcode", "存货不存在：" + inv);
-            }
-            if (CoRows.Col(row, "mass") == "1")
-            {
-                throw new BridgeException(409, "state_mismatch", "存货 " + inv + " 启用保质期管理，本期不支持无来源销售出库");
             }
             bool batch = CoRows.Col(row, "batch") == "1";
             string code = CoRows.Col(line, "cbatch");

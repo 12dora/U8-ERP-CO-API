@@ -19,7 +19,7 @@ namespace U8Co
 
     // arap/red_offset在登录前的校验（400）。字段 flag（AR / AP，也是登录子系统）、partner（客户 / 供应商编码）、
     // currency、red、blue [{type, id, line_id?, amount}]、digest。对冲日期就是登录日期 date（同核销、转账）。
-    // 类型：应收 26 / 27 销售发票、R0 应收单；应付 01 / 02 采购发票、P0 应付单。红字一侧是余额为负、审核行 cSign=F 的单据，
+    // 类型：应收 26 / 27 销售发票、R0 应收单；应付 01 / 02 / 03 采购发票、P0 应付单。红字一侧是余额为负、审核行 cSign=F 的单据，
     // 蓝字一侧是余额为正、cSign=Z 的单据（闸门在 ArapRedGate）。red 与 blue 的金额合计必须相等。
     // digest 只做校验、不使用：U8 的 AP_JZ_Red 报文没有摘要，处理行的摘要由 U8 从审核行复制（实测）。处理在 ArapRed。
     internal static class ArapRedReq

@@ -155,8 +155,9 @@ namespace U8Co
                 case "26":
                 case "27":
                     return "sale_invoice";
-                case "01":
-                case "02":
+                case PuBillType.Special:
+                case PuBillType.Plain:
+                case PuBillType.Freight:
                     return "purchase_invoice";
                 case "R0":
                     return "ar_bill";

@@ -24,13 +24,12 @@ namespace U8Co
         }
 
         // 从请求中抽出 op=add 行，接受本单已引用的订单；本单还没引用的订单须与本单表头同供应商、币种、汇率、业务类型（PuGenSame）；汇率与缺省税率取目标到货单表头。
-        static Dictionary<int, decimal> ApplyArrAdds(ArrAddRun run)
+        static void ApplyArrAdds(ArrAddRun run)
         {
-            Dictionary<int, decimal> added = new Dictionary<int, decimal>();
             List<PuEditLine> adds = PuEditMore.AddOpsOf(run.Req.Lines);
             if (adds.Count == 0)
             {
-                return added;
+                return;
             }
             HashSet<int> poIds = FindArrPoIds(run.Ctx.Conn, run.ArrId, run.Head);
             if (poIds.Count == 0)
@@ -50,15 +49,11 @@ namespace U8Co
                 {
                     HeadOf(run.Head).Require(PuGenSame.Of(po), PuGenSame.ThisDoc);
                 }
-                DocMark.Touched("purchase_order", poId);
+                DocMark.Source("purchase_order", poId);
                 ArrLine line = LoadAddLine(run.Ctx.Conn, poId, adds[i], fx, headRate);
                 StampAddedArr(run, po, line, adds[i], rowNo);
                 rowNo++;
-                decimal sum;
-                added.TryGetValue(line.PoLine, out sum);
-                added[line.PoLine] = sum + line.Qty;
             }
-            return added;
         }
 
         static HashSet<int> FindArrPoIds(object conn, int arrId, object head)
@@ -86,7 +81,7 @@ namespace U8Co
             return ids;
         }
 
-        static PuGenSame HeadOf(object head)
+        internal static PuGenSame HeadOf(object head)
         {
             return PuGenSame.Of(PuEditMore.HeadText(head, "cvencode"), PuEditMore.HeadText(head, "cexch_name"),
                 PuEditMore.HeadText(head, "iexchrate"), PuEditMore.HeadText(head, "cbustype"));
@@ -128,9 +123,9 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
-            line.PoQty = PuInv.Num(CoRows.Col(line.Src, "Qty"));
+            line.PoQty = PuInv.Num(CoRows.Col(line.Src, "SrcQty"));
             line.Arrived = PuInv.Num(CoRows.Col(line.Src, "Arrived"));
-            Units(line);
+            line.Aux = PuSrcUnit.OfSource(line.Src, line.Qty, op.Raw);
             Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
             if (!PuPriceOverride.HasEffectivePrice(priced, ""))
             {
@@ -157,49 +152,66 @@ namespace U8Co
             }
         }
 
-        // 合并已有行变化与新增行，事务内加锁检查订单行未关闭与可到货上限（PuPoCap），
-        // 提交前核对 PO_Podetails.iArrQTY、fPoArrQuantity 与 iArrMoney 回写。
-        static PuEditCheck ArrivedCheck(WorkContext ctx, int id, Dictionary<int, decimal> drops,
-            Dictionary<int, decimal> added, object bodyDom)
+        // 修改：订单行未关闭、不超过可到货上限（PuPoCap）。
+        static PuEditCheck EditedCheck(WorkContext ctx, VoucherKind kind, int id, object body)
         {
-            List<Dictionary<string, object>> lines = LineCap.QueryLines(ctx.Conn, EditLinesSql, new object[] { id });
-            Dictionary<int, decimal> delta = PuEditMore.BySource(lines, "Autoid", "PoLine", drops, -1);
-            foreach (KeyValuePair<int, decimal> kv in added)
-            {
-                decimal sum;
-                delta.TryGetValue(kv.Key, out sum);
-                delta[kv.Key] = sum + kv.Value;
-            }
-            Dictionary<int, decimal> moneyDelta = ArrMoneyDelta(lines, bodyDom);
-            string tag = "（到货单 " + id.ToString(CultureInfo.InvariantCulture) + "）";
-            PuEditCheck cQty = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货数量 iArrQTY" + tag, ArrivedLockSql, ArrivedSql, delta);
-            PuEditCheck cPoArr = PuEditMore.SumCheck(ctx.Item, "采购订单行到货数量 fPoArrQuantity" + tag, PoArrQtyLockSql, PoArrQtySql, delta);
-            PuEditCheck cMoney = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货金额 iArrMoney" + tag, PoArrMoneyLockSql, PoArrMoneySql, moneyDelta);
-            return PuEditMore.Chain("采购订单行到货回写" + tag, delegate(object conn)
-            {
-                new PuSrcLock().Add(PuSrcLock.Order, delta.Keys).Add(PuSrcLock.Order, moneyDelta.Keys).Take(conn);
-                CheckArrCaps(conn, delta);
-            }, cQty, cPoArr, cMoney);
+            PuEditCheck check = ArrivedCheck(ctx, kind, PuMoves.Saved(ctx.Conn, id), body, CheckArrCaps);
+            check.Label = DocLabel(id);
+            return check;
         }
 
-        static Dictionary<int, decimal> ArrMoneyDelta(List<Dictionary<string, object>> oldLines, object bodyDom)
+        // 到货单删除（PurchaseEdit.Delete）：各订单行的数量、件数减去本单的。累计到货金额不核对：数量与金额不成比例的行，U8 减回的金额与行上的差一分（实测）。
+        internal static PuEditCheck DeletedCheck(WorkContext ctx, VoucherKind kind, int id)
+        {
+            return PuMoves.Of(kind, PuMoves.Saved(ctx.Conn, id), null).Check(ctx.Item, DocLabel(id), null);
+        }
+
+        static string DocLabel(int id)
+        {
+            return "采购订单行到货回写（到货单 " + id.ToString(CultureInfo.InvariantCulture) + "）";
+        }
+
+        // 生单（saved 为 null）、修改共用：数量、件数按 PuMoves 核对，累计到货金额按行上的价税合计核对。
+        static PuEditCheck ArrivedCheck(WorkContext ctx, VoucherKind kind, List<Dictionary<string, object>> saved, object body,
+            Action<object, Dictionary<int, decimal>> caps)
+        {
+            PuMoves moves = PuMoves.Of(kind, saved, body);
+            Action<object> gate = null;
+            if (caps != null)
+            {
+                gate = delegate(object conn) { caps(conn, moves.NetQty(false)); };
+            }
+            const string read = "select convert(varchar(40), isnull(iArrMoney,0)) from PO_Podetails";
+            return PuEditMore.Chain("采购订单行到货回写", null, moves.Check(ctx.Item, "", gate),
+                PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货金额 iArrMoney", read + " with (updlock, holdlock) where ID=?",
+                    read + " where ID=?", MoneyDelta(saved, body)));
+        }
+
+        // 按订单行合计的价税合计变化：新表体减原表体。
+        static Dictionary<int, decimal> MoneyDelta(List<Dictionary<string, object>> saved, object body)
         {
             Dictionary<int, decimal> map = new Dictionary<int, decimal>();
-            for (int i = 0; oldLines != null && i < oldLines.Count; i++)
+            for (int i = 0; saved != null && i < saved.Count; i++)
             {
-                int poLine = CoRows.AsId(CoRows.Col(oldLines[i], "PoLine"));
+                int poLine = CoRows.AsId(CoRows.Col(saved[i], "PoLine"));
                 if (poLine <= 0)
                 {
                     continue;
                 }
                 decimal cur;
                 map.TryGetValue(poLine, out cur);
-                map[poLine] = cur - PuInv.Num(CoRows.Col(oldLines[i], "OriSum"));
+                map[poLine] = cur - PuInv.Num(CoRows.Col(saved[i], "OriSum"));
             }
+            AddNewRows(map, body, "iorisum");
+            return map;
+        }
+
+        static void AddNewRows(Dictionary<int, decimal> map, object bodyDom, string attr)
+        {
             List<object> rows = DomRows.RowsOf(bodyDom);
             try
             {
-                for (int i = 0; rows != null && i < rows.Count; i++)
+                for (int i = 0; i < rows.Count; i++)
                 {
                     if (DomRows.Get(rows[i], "editprop").Trim() == "D")
                     {
@@ -212,17 +224,16 @@ namespace U8Co
                     }
                     decimal cur;
                     map.TryGetValue(poLine, out cur);
-                    map[poLine] = cur + PuInv.Num(DomRows.Get(rows[i], "iorisum"));
+                    map[poLine] = cur + PuInv.Num(DomRows.Get(rows[i], attr));
                 }
             }
             finally
             {
-                for (int i = 0; rows != null && i < rows.Count; i++)
+                for (int i = 0; i < rows.Count; i++)
                 {
                     ComUtil.ReleaseOne(rows[i]);
                 }
             }
-            return map;
         }
 
         static void CheckArrCaps(object conn, Dictionary<int, decimal> delta)

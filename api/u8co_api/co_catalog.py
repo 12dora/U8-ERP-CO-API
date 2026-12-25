@@ -16,6 +16,7 @@ from u8co_api.co_ic_core import FANOUT_ACTIONS
 from u8co_api.co_meta import META_ACTION
 from u8co_api.co_models_parity_profile import SETTINGS_FP_SUMMARY
 from u8co_api.co_routes import POST_ROUTES
+from u8co_api.co_routes_meta_accounts import META_ACCOUNTS_ACTION, META_ACCOUNTS_SUMMARY
 from u8co_api.co_routes_parity_profile import SETTINGS_FP_ACTION
 
 PREFIX = "/v1/co/"
@@ -23,6 +24,7 @@ PREFIX = "/v1/co/"
 GET_ROUTES = (
     ("health", "co:health", "CO 桥健康检查"),
     ("meta", META_ACTION, "字段元数据"),
+    ("meta/accounts", META_ACCOUNTS_ACTION, META_ACCOUNTS_SUMMARY),
     ("meta/settings_fingerprint", SETTINGS_FP_ACTION, SETTINGS_FP_SUMMARY),
 )
 

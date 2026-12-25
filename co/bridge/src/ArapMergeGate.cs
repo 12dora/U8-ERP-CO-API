@@ -142,8 +142,9 @@ namespace U8Co
                 case "26":
                 case "27":
                     return "销售发票";
-                case "01":
-                case "02":
+                case PuBillType.Special:
+                case PuBillType.Plain:
+                case PuBillType.Freight:
                     return "采购发票";
                 case "R0":
                     return "应收单";

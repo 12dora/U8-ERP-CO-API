@@ -4,38 +4,50 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 生产订单修改（vouchers/update，type=production_order，id=MoId）的登录前校验。字段名不分大小写。
-    // 表头只收 remark：作为本次没单独给备注的各行的备注（U8 的订单表头没有备注）。
-    // 明细按 line_id（MoDId）定位，op 只能是 update：不能新增行、不能删行。
-    // 行上可改 qty、start_date、due_date、remark、mo_type、dept_code、wh_code、文本型自定义项 define22–25、define28–33；
+    // 表头收 remark（作为本次没单独给备注的各行的备注，U8 的订单表头没有备注）和自定义项 define1–define16。
+    // 明细 op：update、delete 按 line_id（MoDId）定位；add 是新增一行，字段同新增生产订单（见 MoUpdateLines）。
+    // 行上可改 qty、start_date、due_date、remark、mo_type、dept_code、wh_code、自定义项 define22–define37；
     // inv_code 只能送当前值（不能换存货）。备注、类别、部门、仓库、自定义项送空串表示清空，能不能清空由 U8 判断。
     // 行上可带 allocations（子件的替代料，MoUpdateSubsReq）；只带 allocations 的行也算修改。
     // 行上可带 components（子件增删改，MoCompReq，见 MoComp）；带了就不能混改其他内容。
     internal static class MoUpdateReq
     {
-        internal static readonly string[] Defines = new string[]
-        {
-            "define22", "define23", "define24", "define25",
-            "define28", "define29", "define30", "define31", "define32", "define33"
-        };
-        static readonly string[] HeadKeys = new string[] { "remark" };
+        static readonly string[] HeadKeys = HeadList();
         static readonly string[] FieldKeys = new string[]
         {
             "qty", "start_date", "due_date", "remark", "mo_type", "dept_code", "wh_code", "inv_code"
         };
-        // mom_orderdetail.Define22–25 是 nvarchar(60)，Define28–33 是 nvarchar(120)（sys.columns 的 max_length 是字节数 120 / 240）。
-        const int DefineShort = 60;
-        const int DefineLong = 120;
+        static string[] HeadList()
+        {
+            List<string> all = new List<string>(new string[] { "remark" });
+            all.AddRange(MoCreateFields.Names(MoCreateFields.Head));
+            return all.ToArray();
+        }
 
-        // meta 用：表头、表体可写字段（不含 op、line_id）。
+        // 表头、改行（op=update）可写字段（不含 op、line_id）。
         internal static string[] HeadNames()
         {
             return (string[])HeadKeys.Clone();
         }
 
+        // meta 用：改行和新增行（op=add）可写字段的并集。
+        internal static string[] MetaLineNames()
+        {
+            List<string> all = new List<string>(LineNames());
+            foreach (string name in MoCreateReq.LineNames())
+            {
+                if (!all.Contains(name))
+                {
+                    all.Add(name);
+                }
+            }
+            return all.ToArray();
+        }
+
         internal static string[] LineNames()
         {
             List<string> all = new List<string>(FieldKeys);
-            all.AddRange(Defines);
+            all.AddRange(MoCreateFields.Names(MoCreateFields.LineDefines));
             all.Add(MoUpdateSubsReq.Key);
             all.Add(MoCompReq.Key);
             return all.ToArray();
@@ -44,18 +56,7 @@ namespace U8Co
         public static MoUpdateAsk Parse(Dictionary<string, object> head, object[] lines)
         {
             MoUpdateAsk ask = new MoUpdateAsk();
-            try
-            {
-                MoCreateReq.Only(head, HeadKeys);
-                if (MfgReq.Raw(head, "remark") != null)
-                {
-                    ask.HeadRemark = MoCreateReq.Str(head, "remark", 255, false);
-                }
-            }
-            catch (BridgeException ex)
-            {
-                throw FieldPath.Under(ex, "head");
-            }
+            Head(ask, head);
             int count = lines == null ? 0 : lines.Length;
             if (count > MoCreateReq.LinesMax)
             {
@@ -67,6 +68,11 @@ namespace U8Co
                 MoEdit edit;
                 try
                 {
+                    if (IsAdd(lines[i]))
+                    {
+                        ask.Adds.Add(Added(lines[i], ask.HeadRemark));
+                        continue;
+                    }
                     edit = Line(lines[i]);
                 }
                 catch (BridgeException ex)
@@ -79,12 +85,53 @@ namespace U8Co
                 }
                 ask.Edits.Add(edit);
             }
-            if (ask.HeadRemark == null && ask.Edits.Count == 0)
+            if (!ask.HasHead && ask.Edits.Count + ask.Adds.Count == 0)
             {
                 throw new BridgeException(400, "bad_request", "没有要修改的内容");
             }
             MoCompReq.CheckMix(ask);
             return ask;
+        }
+
+        static void Head(MoUpdateAsk ask, Dictionary<string, object> head)
+        {
+            try
+            {
+                MoCreateReq.Only(head, HeadKeys);
+                if (MfgReq.Raw(head, "remark") != null)
+                {
+                    ask.HeadRemark = MoCreateReq.Str(head, "remark", 255, false);
+                }
+                ask.HeadDefines = MoCreateFields.Read(head, MoCreateFields.Head, true).Texts();
+            }
+            catch (BridgeException ex)
+            {
+                throw FieldPath.Under(ex, "head");
+            }
+        }
+
+        static bool IsAdd(object raw)
+        {
+            Dictionary<string, object> row = raw as Dictionary<string, object>;
+            return row != null && MfgReq.Raw(row, "op") as string == "add";
+        }
+
+        // 新增行：U8 按物料清单展开子件；要改子件在保存后另提交 components。
+        static MoLine Added(object raw, string headRemark)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, object> kv in (Dictionary<string, object>)raw)
+            {
+                if (!"op".Equals(kv.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    row[kv.Key] = kv.Value;
+                }
+            }
+            if (MfgReq.Raw(row, MoCompReq.Key) != null)
+            {
+                throw BridgeException.BadField(MoCompReq.Key, "新增订单行不收 components，请保存后再修改子件");
+            }
+            return MoCreateReq.Line(row, 0, headRemark ?? "");
         }
 
         static MoEdit Line(object raw)
@@ -95,17 +142,17 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "lines 的每一行必须是对象");
             }
             string op = MfgReq.Raw(row, "op") as string;
-            if (op == "add")
-            {
-                throw BridgeException.BadField("op", "生产订单修改暂不能新增行，请在 U8 客户端修改");
-            }
             if (op == "delete")
             {
-                throw BridgeException.BadField("op", "生产订单修改暂不能删除行，请在 U8 客户端修改");
+                MoCreateReq.Only(row, new string[] { "op", "line_id" });
+                MoEdit gone = new MoEdit();
+                gone.LineId = LineId(MfgReq.Raw(row, "line_id"));
+                gone.Deleted = true;
+                return gone;
             }
             if (op != "update")
             {
-                throw BridgeException.BadField("op", "op 只能是 update");
+                throw BridgeException.BadField("op", "op 只能是 add、update 或 delete");
             }
             if (MfgReq.Raw(row, MoCompReq.Key) != null)
             {
@@ -162,15 +209,7 @@ namespace U8Co
             {
                 edit.InvCode = MoCreateReq.Str(row, "inv_code", 60, true);
             }
-            for (int i = 0; i < Defines.Length; i++)
-            {
-                string key = Defines[i];
-                if (MfgReq.Raw(row, key) != null)
-                {
-                    int max = string.CompareOrdinal(key, "define28") < 0 ? DefineShort : DefineLong;
-                    edit.Defines[key] = MoCreateReq.Str(row, key, max, false);
-                }
-            }
+            edit.Defines = MoCreateFields.Read(row, MoCreateFields.LineDefines, true).Texts();
         }
 
         // null 表示这次没给；空串表示清空。
@@ -207,7 +246,17 @@ namespace U8Co
     {
         // 表头 remark：null 表示没给。
         public string HeadRemark;
+        // 表头给了的自定义项（字段名 → 文本，空串表示清空）。
+        public Dictionary<string, string> HeadDefines = new Dictionary<string, string>(StringComparer.Ordinal);
         public List<MoEdit> Edits = new List<MoEdit>();
+        // 新增的行（行号由 MoUpdateLines.Plan 排）。
+        public List<MoLine> Adds = new List<MoLine>();
+
+        public bool HasHead
+        {
+            get { return HeadRemark != null || HeadDefines.Count > 0; }
+        }
+
         // 调用方给的替代料：快照子件的 AllocateId → 目标替代料（MoUpdateSubsReq.Resolve 登录后填）。
         public Dictionary<int, List<MoSubRow>> Subs = new Dictionary<int, List<MoSubRow>>();
 
@@ -247,6 +296,7 @@ namespace U8Co
     internal sealed class MoEdit
     {
         public int LineId;
+        public bool Deleted;
         public bool HasQty;
         public decimal Qty;
         // 下面几项 null 表示这次没给。

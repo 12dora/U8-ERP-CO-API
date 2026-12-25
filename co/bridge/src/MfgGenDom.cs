@@ -54,6 +54,7 @@ namespace U8Co
             Put(dom, row, schema, "brdflag", "0");
             Put(dom, row, schema, "cbustype", "领料");
             Put(dom, row, schema, "csource", "生产订单");
+            Copy(dom, row, schema, MfgReq.SupplementKey, job.Supplement ? "1" : "");
             Copy(dom, row, schema, "cpspcode", CoRows.Col(job.Src, "ProdCode"));
             Copy(dom, row, schema, "imquantity", CoRows.Col(job.Src, "MoQty"));
             Copy(dom, row, schema, "iproorderid", CoRows.Col(job.Src, "MoId"));
@@ -81,36 +82,44 @@ namespace U8Co
                     MfgLine line = job.Lines[i];
                     Put(dom, row, schema, "editprop", "A");
                     Put(dom, row, schema, "autoid", "");
-                    Put(dom, row, schema, "iquantity", (job.Sign * line.Qty).ToString("0.######", CultureInfo.InvariantCulture));
-                    Put(dom, row, schema, "cmocode", CoRows.Col(line.Src, "MoCode"));
-                    Put(dom, row, schema, "imoseq", CoRows.Col(line.Src, "MoSeq"));
                     Put(dom, row, schema, "bcosting", "1");
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
-                    Copy(dom, row, schema, "cbatch", line.Batch);
-                    Copy(dom, row, schema, "cposition", line.Pos);
-                    Copy(dom, row, schema, "cbmemo", line.Memo);
-                    if (job.Kind.StType == "11")
-                    {
-                        OutLine(job, line, dom, row, schema);
-                    }
-                    else if (job.Source.Name == "qm_product_reject")
-                    {
-                        RejLine(line, dom, row, schema);
-                    }
-                    else if (job.Source.Name == "production_order")
-                    {
-                        MoLine(job, line, dom, row, schema);
-                    }
-                    else
-                    {
-                        InLine(job, line, dom, row, schema);
-                    }
-                    ApplyQty(job.Ctx.Conn, dom, row, schema);
+                    StampLine(job, line, dom, row, schema);
+                    StockUnits.ApplySource(job.Ctx.Conn, dom, row, line.Src, schema);
                 }
                 finally
                 {
                     ComUtil.ReleaseOne(row);
                 }
+            }
+        }
+
+        // 一行的来源列、数量、批号、货位和备注；生单和修改时新增行（MfgGenAdd）共用。
+        static void StampLine(MfgJob job, MfgLine line, object dom, object row, List<string> schema)
+        {
+            Put(dom, row, schema, "iquantity", (job.Sign * line.Qty).ToString("0.######", CultureInfo.InvariantCulture));
+            Put(dom, row, schema, "cmocode", CoRows.Col(line.Src, "MoCode"));
+            Put(dom, row, schema, "imoseq", CoRows.Col(line.Src, "MoSeq"));
+            Copy(dom, row, schema, "cbatch", line.Batch);
+            Copy(dom, row, schema, "dmadedate", line.Made);
+            Copy(dom, row, schema, "dvdate", line.Valid);
+            Copy(dom, row, schema, "cposition", line.Pos);
+            Copy(dom, row, schema, "cbmemo", line.Memo);
+            if (job.Kind.StType == "11")
+            {
+                OutLine(job, line, dom, row, schema);
+            }
+            else if (job.Source.Name == "qm_product_reject")
+            {
+                RejLine(line, dom, row, schema);
+            }
+            else if (job.Source.Name == "production_order")
+            {
+                MoLine(job, line, dom, row, schema);
+            }
+            else
+            {
+                InLine(job, line, dom, row, schema);
             }
         }
 
@@ -130,8 +139,10 @@ namespace U8Co
                 Put(dom, row, schema, "isupersedempoids", alloc);
                 Put(dom, row, schema, "isupersedeqty", Dec(line.Replaced));
                 Put(dom, row, schema, "imoallocatesubid", "{" + line.Sub + "}");
+                Frees(dom, row, schema, line.SubFree);
                 return;
             }
+            Frees(dom, row, schema, BomFree.Of(line.Src));
             Put(dom, row, schema, "impoids", alloc);
             Put(dom, row, schema, "ipesodid", alloc);
             Put(dom, row, schema, "ipesotype", "7");
@@ -139,7 +150,16 @@ namespace U8Co
             Put(dom, row, schema, "ipesoseq", CoRows.Col(line.Src, "MoSeq"));
         }
 
-        // 产成品行：impoids 是订单行 MoDId，icheckidbaks 是检验单 ID；辅计量由 ApplyQty 按存货补。
+        static void Frees(object dom, object row, List<string> schema, string[] free)
+        {
+            string[] names = BomFree.Names();
+            for (int i = 0; i < names.Length; i++)
+            {
+                Copy(dom, row, schema, "c" + names[i], free[i]);
+            }
+        }
+
+        // 产成品行：impoids 是订单行 MoDId，icheckidbaks 是检验单 ID；辅计量带检验单的（StockUnits.ApplySource）。
         // 合并检验：inquantity 是该来源的合格数，impoids 是该来源的订单行，imergecheckautoid 是来源 AUTOID；非合并写 -1。
         static void InLine(MfgJob job, MfgLine line, object dom, object row, List<string> schema)
         {

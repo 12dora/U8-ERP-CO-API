@@ -8,7 +8,7 @@ namespace U8Co
     // ipurarriveid=到货单 ID、carvcode / darvdate，行上 iarrsid=到货行 Autoid、cbarvcode / dbarvdate、订单关联 iposid / cpoid
     // （到货行 iPOsID）。字段按 U8 界面参照到货单生成的入库写：表头 cordercode 只在各行同一订单时写，
     // 行上多数没有 corufts。单价、税率取到货行。U8 在 Insert 里回写到货行 fValidInQuan（累计合格入库）、订单行 freceivedqty；
-    // Insert 前在同一事务里锁来源行并重查剩余数量，提交前核对这两列加了本次数量（StockEditSrc.GuardNew）。删除走 StockCo.Delete + GuardArrUndo。
+    // Insert 前在同一事务里锁来源行并重查剩余数量，提交前核对这两列加了本次数量（StockEditSrc.GuardNew）。删除走 StockCo.Delete + StockEditSrc.GuardUndo。
     // 需要来料检验的（到货行 bGsp=1 或存货 bPropertyCheck=1）拒绝：先报检、检验，再参照来料检验单入库（StockGenQm）。
     // 参照多张到货单时表头 carvcode / darvdate / ipurarriveid 留空，由各行的 cbarvcode / dbarvdate / iarrsid 指明来源。
     // lines 可省（单张）：省略时按到货单各行的剩余可入库数量整单生成。仓库取表头 cwhcode，表头没给时取各行一致的 cwhcode。
@@ -29,22 +29,25 @@ namespace U8Co
             + " h.cPTCode, h.cBusType, h.cexch_name, convert(varchar(40), convert(decimal(28,10), isnull(h.iExchRate,1))) as nflat,"
             + " convert(varchar(40), h.iTaxRate) as iTaxRate, convert(varchar(30), convert(money, h.ufts), 2) as ArrUfts"
             + " from PU_ArrivalVouch h where h.ID=?";
-        const string ArrLineCols = "select convert(varchar(20), s.Autoid) as LineId, s.cInvCode,"
-            + " convert(varchar(40), " + ArrLeftExpr + ") as SrcLeft, s.cbcloser as LineCloser, s.cBatch as SrcBatch,"
-            + " convert(varchar(5), isnull(s.bGsp,0)) as bGsp, convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck,"
-            + " convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost, convert(varchar(40), s.iOriTaxCost) as iTaxPrice,"
-            + " convert(varchar(40), s.iOriCost) as iUnitPrice, convert(varchar(40), s.iTaxRate) as iPerTaxRate,"
-            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID,"
-            + " convert(varchar(10), s.dPDate, 23) as dmadedate, convert(varchar(10), s.dVDate, 23) as dvdate,"
+        // ArrCopyCols 的读取，到货单行和退货单行共用。
+        const string ArrCopySql = " convert(varchar(10), s.dPDate, 23) as dmadedate, convert(varchar(10), s.dVDate, 23) as dvdate,"
             + " convert(varchar(20), s.imassdate) as imassdate, convert(varchar(20), s.cmassunit) as cmassunit,"
             + " s.cExpirationdate as cexpirationdate, convert(varchar(10), s.dExpirationdate, 23) as dexpirationdate,"
             + " convert(varchar(20), s.iExpiratDateCalcu) as iexpiratdatecalcu,"
             + " s.cFree1 as cfree1, s.cFree2 as cfree2, s.cFree3 as cfree3, s.cFree4 as cfree4, s.cFree5 as cfree5,"
-            + " s.cFree6 as cfree6, s.cFree7 as cfree7, s.cFree8 as cfree8, s.cFree9 as cfree9, s.cFree10 as cfree10"
+            + " s.cFree6 as cfree6, s.cFree7 as cfree7, s.cFree8 as cfree8, s.cFree9 as cfree9, s.cFree10 as cfree10";
+        static readonly string ArrLineCols = "select convert(varchar(20), s.Autoid) as LineId, s.cInvCode,"
+            + " convert(varchar(40), " + ArrLeftExpr + ") as SrcLeft, s.cbcloser as LineCloser, s.cBatch as SrcBatch,"
+            + " convert(varchar(5), isnull(s.bGsp,0)) as bGsp, convert(varchar(5), isnull(i.bPropertyCheck,0)) as PropCheck,"
+            + " " + StockUnits.SourceUnitCols("s") + ","
+            + " convert(varchar(5), isnull(s.bTaxCost,0)) as bTaxCost, convert(varchar(40), s.iOriTaxCost) as iTaxPrice,"
+            + " convert(varchar(40), s.iOriCost) as iUnitPrice, convert(varchar(40), s.iTaxRate) as iPerTaxRate,"
+            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID,"
+            + ArrCopySql
             + " from PU_ArrivalVouchs s left join Inventory i on i.cInvCode=s.cInvCode"
             + " left join PO_Podetails d on d.ID=s.iPOsID left join PO_Pomain p on p.POID=d.POID";
-        const string ArrLineSql = ArrLineCols + " where s.Autoid=? and s.ID=?";
-        const string ArrAllSql = ArrLineCols + " where s.ID=? order by s.Autoid";
+        static readonly string ArrLineSql = ArrLineCols + " where s.Autoid=? and s.ID=?";
+        static readonly string ArrAllSql = ArrLineCols + " where s.ID=? order by s.Autoid";
         // 沿用到货行、U8 参照到货单时带入入库行的保质期与自由项（到货行有值才写）。
         static readonly string[] ArrCopyCols = new string[]
         {
@@ -226,17 +229,16 @@ namespace U8Co
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
-                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
+                string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH), domB);
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
                 StockEditSrc.GuardNew(ctx, at, ArrInSource, ArrLinks(job.Lines));
                 GenSources.Touched(Kinds.Find(ArrSourceName), job.Sources);
-                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
-                int newId = Confirmed(ctx, kind, code, args[6]);
+                SavedAsk saved = RunNew(ctx, co, kind, at, domH);
                 return GenSources.WithIds(ctx.Item,
-                    AfterSaved(ctx, kind, newId, code, Kinds.Find(ArrSourceName), job.Sources[0].Id));
+                    AfterSaved(ctx, kind, saved.Id, saved.SavedCode, Kinds.Find(ArrSourceName), job.Sources[0].Id));
             }
             finally
             {
@@ -323,7 +325,7 @@ namespace U8Co
                     PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, fx,
                         CoRows.Col(job.Lines[i].Arr, "iTaxRate")));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
-                    ApplyQty(conn, dom, row, schema);
+                    StockUnits.ApplySource(conn, dom, row, job.Lines[i].Src, schema);
                 }
                 finally
                 {

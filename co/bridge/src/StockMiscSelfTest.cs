@@ -9,6 +9,7 @@ namespace U8Co
         public static void Run()
         {
             CheckKinds();
+            StockLotDatesSelfTest.Run();
             CheckFields();
             CheckGroups();
             CheckMadeBy();
@@ -19,6 +20,8 @@ namespace U8Co
             CheckChkWithin();
             // 组装单、拆卸单（同表 AssemVouch 的套件 / 散件）。
             StockAssemSelfTest.Run();
+            // 不合格品记录单、处理单（同表 ScrapVouch）。
+            StockScrapSelfTest.Run();
             // 货位调整单（同族的 USERPCO 库存单据）。
             PositionAdjustSelfTest.Run();
             // 领料申请单（同走 StockMisc）。

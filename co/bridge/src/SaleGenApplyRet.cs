@@ -25,7 +25,7 @@ namespace U8Co
             + "inner join DispatchLists d on d.DLID=h.DLID where d.iDLsID=?";
         const string ApplyNowSql = "select convert(varchar(40), isnull(fretqty,0)) as f from SA_ReturnsApplyDetail where AutoID=?";
         const string ApplyLinkSql = "select count(*) from DispatchLists x inner join DispatchList xh on xh.DLID=x.DLID "
-            + "where xh.cDLCode=? and xh.bReturnFlag=1 and x.irtnappid=? and x.crtnappcode=?";
+            + "where xh.DLID=? and xh.bReturnFlag=1 and x.irtnappid=? and x.crtnappcode=?";
 
         public static ApiResult ReturnFromApply(WorkContext ctx, VoucherKind kind, int applyId, Dictionary<string, object> head,
             object[] lines)
@@ -118,7 +118,7 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "一次只能参照同一张发货单的退货申请行");
             }
             dlid = rowDl;
-            if (QtyOf(RawKey(map, "quantity")) > ApplyLeft(row))
+            if (StockUnits.QtyOver(QtyOf(RawKey(map, "quantity")), ApplyLeft(row)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过退货申请单的可退数量");
             }
@@ -183,9 +183,9 @@ namespace U8Co
         {
             if (job.EchoKind != null && job.EchoKind.Length > 0)
             {
-                return Echo(IdSql, "DLID", job.EchoKind, job.EchoId);
+                return Echo(job.EchoKind, job.EchoId);
             }
-            return Echo(IdSql, "DLID", "dispatch", job.SourceId);
+            return Echo("dispatch", job.SourceId);
         }
 
         // PinReturnLine 调用：参照退货申请单时挂申请行与申请单号。
@@ -218,11 +218,30 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已关闭");
             }
-            if (line.Qty > ApplyLeft(row))
+            if (StockUnits.QtyOver(line.Qty, ApplyLeft(row)))
             {
                 throw new BridgeException(409, "state_mismatch", "超过退货申请单的可退数量");
             }
             line.AppBefore = RoomNum(row, "f");
+        }
+
+        // 修改退货单增加数量：申请单已审核、未关闭，申请行未关闭且余量够（带 UPDLOCK，事务里调用时锁到提交）。
+        internal static void RequireApplyRoom(object conn, int appLine, decimal grow)
+        {
+            RequireOpenUnder(Rows.One(conn, ApplyHeadLockSql, new object[] { appLine }), "退货申请单不存在");
+            Dictionary<string, object> row = Rows.One(conn, ApplyLockSql, new object[] { appLine });
+            if (row == null)
+            {
+                throw new BridgeException(409, "state_mismatch", "退货申请单行不存在");
+            }
+            if (CoRows.Col(row, "cSCloser").Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", "单据已关闭");
+            }
+            if (StockUnits.QtyOver(grow, ApplyLeft(row)))
+            {
+                throw new BridgeException(409, "state_mismatch", "超过退货申请单的可退数量");
+            }
         }
 
         static void RequireOpenUnder(Dictionary<string, object> row, string missing)
@@ -248,10 +267,10 @@ namespace U8Co
             {
                 return;
             }
-            string linked = Rows.Scalar(conn, ApplyLinkSql, new object[] { job.Code, line.AppLine, line.AppCode ?? "" });
+            string linked = Rows.Scalar(conn, ApplyLinkSql, new object[] { job.NewId, line.AppLine, line.AppCode ?? "" });
             if (PuInv.Num(linked) < 1m)
             {
-                NoteBack(job.Ctx.Item, "退货单 " + job.Code + " 没有行指向申请行" + Id(line.AppLine));
+                NoteBack(job.Ctx.Item, "退货单 " + Id(job.NewId) + " 没有行指向申请行" + Id(line.AppLine));
                 throw new BridgeException(409, "u8_rejected", "U8 没有保存退货单与退货申请单的关联");
             }
             RequireApplyMoved(conn, job.Ctx.Item, line.AppLine, line.AppBefore, -line.Qty);
@@ -290,7 +309,7 @@ namespace U8Co
         {
             Dictionary<string, object> row = Rows.One(conn, ApplyNowSql, new object[] { appLine });
             decimal now = row == null ? 0m : RoomNum(row, "f");
-            if (Near(now, before + delta))
+            if (StockUnits.QtySame(now, before + delta))
             {
                 return;
             }

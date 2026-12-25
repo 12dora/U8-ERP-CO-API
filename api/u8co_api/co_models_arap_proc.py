@@ -20,16 +20,16 @@ _PARTNER_MAX = 20
 _DOC_MAX = 30
 _TEXT_MAX = 120
 
-# 各处理收的 U8 单据类型代码。
-# 霰弹豁免：转账收的单据类型，和票据背书可冲类型是两条规则。
-TRANSFER_TYPES = {"ar_lines": ("26", "27", "R0"), "ap_lines": ("01", "02", "P0")}
+# 各处理收的 U8 单据类型代码。应付一侧同桥 PuBillType.WithApBill：三种采购发票和应付单。
+AP_BILL_TYPES = ("01", "02", "03", "P0")
+_AR_BILL_TYPES = ("26", "27", "R0")
+TRANSFER_TYPES = {"ar_lines": _AR_BILL_TYPES, "ap_lines": AP_BILL_TYPES}
 # 收付款单（48 / 49）不参与转账：桥同样 400。
 _RECEIPTS = frozenset({"48", "49"})
 TRANSFER_NO_RECEIPT = "转账只支持发票和应收单 / 应付单；收付款单请用核销"
-# 霰弹豁免：并账、红票对冲一侧的单据类型，和票据背书可冲类型是两条规则。
-SIDE_TYPES = {"AR": ("26", "27", "R0"), "AP": ("01", "02", "P0")}
+SIDE_TYPES = {"AR": _AR_BILL_TYPES, "AP": AP_BILL_TYPES}
 _BILLS = frozenset({"R0", "P0"})
-_SIDE_NAMES = {"AR": "26、27、R0（销售发票、应收单）", "AP": "01、02、P0（采购发票、应付单）"}
+_SIDE_NAMES = {"AR": "26、27、R0（销售发票、应收单）", "AP": "01、02、03、P0（采购发票、应付单）"}
 
 
 TRANSFER_SUMMARY = "冲抵应收应付"
@@ -70,7 +70,7 @@ class ProcLineIn(BaseModel):
     """一张单据（或它的一行）及本次金额。"""
 
     model_config = _FORBID
-    type: str = Field(..., min_length=2, max_length=2, description="U8 单据类型代码（26 / 27 / R0、01 / 02 / P0）")
+    type: str = Field(..., min_length=2, max_length=2, description="U8 单据类型代码（26 / 27 / R0、01 / 02 / 03 / P0）")
     id: str = Field(..., min_length=1, max_length=_DOC_MAX, description="单据号")
     line_id: int | None = Field(
         None,
@@ -143,7 +143,7 @@ class CoArapTransferIn(CoAuth):
         ...,
         min_length=1,
         max_length=_LINES_MAX,
-        description="应付一侧，1 到 50 项（01 / 02 / P0），合计须等于 ar_lines",
+        description="应付一侧，1 到 50 项（01 / 02 / 03 / P0），合计须等于 ar_lines",
     )
     digest: str | None = Field(None, max_length=_TEXT_MAX, description="摘要；省略用 U8 的缺省摘要")
     dry_run: DryRunFlag = False
@@ -181,7 +181,7 @@ class CoArapMergeIn(CoAuth):
         ...,
         min_length=1,
         max_length=_LINES_MAX,
-        description="并账的单据，1 到 50 项：AR 收 26 / 27 / R0，AP 收 01 / 02 / P0；amount 可省略",
+        description="并账的单据，1 到 50 项：AR 收 26 / 27 / R0，AP 收 01 / 02 / 03 / P0；amount 可省略",
     )
     digest: str | None = Field(None, min_length=1, max_length=_TEXT_MAX, description="摘要；省略为「并账」")
     dry_run: DryRunFlag = False

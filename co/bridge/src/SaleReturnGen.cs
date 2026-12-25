@@ -71,6 +71,7 @@ namespace U8Co
             job.Head = WithoutInvoiced(head);
             job.DlCode = PlanReturnHead(ctx.Conn, sourceId);
             job.Lines = PlanReturn(ctx.Conn, sourceId, lines);
+            RequireDistinct(job.Lines);
             job.Invoiced = DecideInvoiced(job.Lines, RawKey(head, "invoiced"));
             return BuildReturn(job);
         }
@@ -111,7 +112,6 @@ namespace U8Co
         static List<RetLine> PlanReturn(object conn, int sourceId, object[] lines, bool fromSo)
         {
             Dictionary<int, Dictionary<string, object>> body = RetBody(conn, sourceId, fromSo);
-            Dictionary<int, bool> seen = new Dictionary<int, bool>();
             List<RetLine> plan = new List<RetLine>();
             for (int i = 0; i < lines.Length; i++)
             {
@@ -122,11 +122,6 @@ namespace U8Co
                 {
                     throw new BridgeException(400, "bad_request", "明细行不存在");
                 }
-                if (seen.ContainsKey(lineId))
-                {
-                    throw new BridgeException(400, "bad_request", "明细行重复");
-                }
-                seen[lineId] = true;
                 if (CoRows.Col(src, "cSCloser").Length > 0)
                 {
                     throw new BridgeException(409, "state_mismatch", "单据已关闭");
@@ -143,6 +138,33 @@ namespace U8Co
                 plan.Add(line);
             }
             return plan;
+        }
+
+        // 直接参照发货单、销售订单时一行来源只能请求一次；参照退货申请单时多个申请行可以挂同一发货行。
+        static void RequireDistinct(List<RetLine> lines)
+        {
+            Dictionary<int, bool> seen = new Dictionary<int, bool>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (seen.ContainsKey(lines[i].LineId))
+                {
+                    throw new BridgeException(400, "bad_request", "明细行重复");
+                }
+                seen[lines[i].LineId] = true;
+            }
+        }
+
+        // 来源行 → 本次退货数量合计。
+        static Dictionary<int, decimal> TotalsBySource(List<RetLine> lines)
+        {
+            Dictionary<int, decimal> totals = new Dictionary<int, decimal>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                decimal sum;
+                totals.TryGetValue(lines[i].LineId, out sum);
+                totals[lines[i].LineId] = sum + lines[i].Qty;
+            }
+            return totals;
         }
 
         static ApiResult BuildReturn(RetJob job)
@@ -210,7 +232,8 @@ namespace U8Co
             internal Dictionary<string, object> Head;
             internal string DlCode;
             // 新退货单号（取号后填）。
-            internal string Code;
+            // 保存后认定的新单主键（SavedVoucher）。
+            internal int NewId;
             internal List<RetLine> Lines;
             // 已开票退货（表头 bneedbill=1，回写原行 fretqtyykp）；否则未开票退货（bneedbill=0，回写 fretqtywkp）。
             internal bool Invoiced;

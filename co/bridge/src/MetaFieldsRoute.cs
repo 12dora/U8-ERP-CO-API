@@ -5,7 +5,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // POST /u8co/v1/meta/fields：按账套给出单据 / 档案 / 总账凭证可写字段的中文标题、类型、必输、枚举。
+    // POST /u8co/v1/meta/fields：按账套给出单据 / 档案 / 总账凭证可写字段的中文标题、类型、必输、枚举，以及自定义项设置。
     // 读路由：读线程池 + 登录缓存（RouteClass），登录子系统 AS，除有效登录外不要求功能权限（不在 PermRegistry 的读路由表里，
     // PermGate 不拦），不持写闸门。标题一律现查本账套（U8 模板和列表定义各账套可改），只有总账凭证的标题是本项目固定的。
     internal static class MetaFieldsRoute
@@ -60,6 +60,11 @@ namespace U8Co
             {
                 CoRows.Note(ctx.Item, "字段说明 档案 " + ask.Arc.Name);
                 return ApiResult.Ok(MetaFieldsArc.Build(ctx, ask.Arc));
+            }
+            if (ask.UserDefines)
+            {
+                CoRows.Note(ctx.Item, "字段说明 自定义项");
+                return ApiResult.Ok(MetaFieldsUserDef.Build(ctx, ask));
             }
             CoRows.Note(ctx.Item, "字段说明 总账凭证");
             return ApiResult.Ok(Gl());

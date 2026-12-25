@@ -208,7 +208,8 @@ namespace U8Co
             return Text(raw, key).Length > 0;
         }
 
-        static bool Sent(Dictionary<string, object> raw, string key)
+        // 请求里写了这个键，值可以为空。
+        internal static bool Sent(Dictionary<string, object> raw, string key)
         {
             return StockPurIn.Sent(raw, key);
         }

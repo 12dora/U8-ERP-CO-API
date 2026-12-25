@@ -86,6 +86,7 @@ namespace U8Co
                 line["sort_seq"] = one.Row.SortSeq;
                 line["inv_code"] = one.Row.InvCode;
                 line["qty"] = one.Qty;
+                line["deleted"] = one.Deleted;
                 line["qty_changed"] = one.QtyChanged;
                 line["start_date"] = one.Start;
                 line["due_date"] = one.Due;
@@ -99,6 +100,11 @@ namespace U8Co
             input["changed"] = plan.Changed;
             input["substitutes_changed"] = plan.SubsChanged;
             input["lines"] = lines;
+            input["added"] = plan.Added.ConvertAll<object>(delegate(MoLine line) { return line.Seq; });
+            foreach (MoField f in plan.HeadChanges)
+            {
+                input[f.Key] = plan.HeadDefines[f.Key];
+            }
             DryRun.Set("input", input);
         }
     }

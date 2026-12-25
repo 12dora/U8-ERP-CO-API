@@ -9,7 +9,7 @@ namespace U8Co
     // components：SigTable 里每个 ProgID 登记的服务器文件，键 ProgID（.NET 组件没有 CodeBase 时为 {unresolved, assembly}）；
     // assemblies：桥从 u8Home 加载的 .NET 程序集与本机 DLL（CompatAssemblies.Declared），键文件名；
     // eai：ArcMap 读的 EAI\XML\RsXml 报文文件（CompatAssemblies.RsFiles），键文件名；
-    // patches：Windows「卸载程序」里厂商匹配 compatPatchVendors 的条目（CompatPatches），键显示名。
+    // patches：Windows「卸载程序」里的全部条目（CompatPatches），键 <视图>|<注册表子键>。
     internal static class CompatSections
     {
         public const string Signatures = "signatures";
@@ -42,7 +42,6 @@ namespace U8Co
             scope.Name = Signatures;
             scope.CheckedAt = CompatTime.Now();
             scope.Items = SignatureItems(entries);
-            scope.Absolute = SigReport.Summary(entries) != "ok";
             return scope;
         }
 

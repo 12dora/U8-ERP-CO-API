@@ -36,11 +36,6 @@ namespace U8Co
 
         public static VoucherSearchArgs Parse(Dictionary<string, object> body)
         {
-            return Parse(body, null);
-        }
-
-        public static VoucherSearchArgs Parse(Dictionary<string, object> body, WorkContext ctx)
-        {
             if (body == null)
             {
                 throw new BridgeException(400, "bad_request", "请求体为空");
@@ -64,7 +59,7 @@ namespace U8Co
             args.ParseText(body);
             args.ParseDates(body);
             args.ParseFlags(body);
-            args.ParseExtra(body, ctx);
+            args.ParseExtra(body);
             return args;
         }
 
@@ -153,7 +148,7 @@ namespace U8Co
             return Guard(delegate { return Flag(body, key); }, key);
         }
 
-        void ParseExtra(Dictionary<string, object> body, WorkContext ctx)
+        void ParseExtra(Dictionary<string, object> body)
         {
             string code = Text(body, "code_like", CodeLikeMax);
             CodeLike = ArcRead.Like(code, true);
@@ -164,7 +159,7 @@ namespace U8Co
             }
             ParseInventory(body);
             ListSourceFilter.Parse(Kind, body, Filters);
-            Defines = VoucherSearchDefines.Parse(body, Kind, ctx);
+            Defines = VoucherSearchDefines.Parse(body, Kind);
         }
 
         void ParseInventory(Dictionary<string, object> body)

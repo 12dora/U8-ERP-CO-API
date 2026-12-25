@@ -235,6 +235,12 @@ namespace U8Co
                 PermCheckOps.Serve(_cfg, ctx, draft, body);
                 return;
             }
+            // 账套清单：同样不登录 U8、不进 STA 队列（MetaAccounts）。
+            if (draft.Path == MetaAccounts.Path)
+            {
+                MetaAccounts.Serve(_cfg, ctx, draft, body);
+                return;
+            }
             // 账套维护（独立维护类）：复用 AccConnStore 的 U8 数据库连接，不登录 U8 操作员、不进 STA 队列。
             if (AccountOpsRoute.OwnsPost(draft.Path))
             {

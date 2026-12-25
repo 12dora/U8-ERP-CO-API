@@ -84,6 +84,7 @@ namespace U8Co
             + " b.iExpiratDateCalcu,b.cExpirationdate,b.dExpirationdate,b.cinvouchtype,b.cVouchCode,b.AutoID,"
             + " b.iSoType,b.iSodid,b.bLPUseFree,a.dnmaketime,i.bTrack,i.cSRPolicy,i.bSpecialOrder"
             + " FROM rdrecord{T} a INNER JOIN rdrecords{T} b ON a.id=b.id"
+            // SQL 豁免：只取存货档案的跟踪、计划策略属性，单据行仍加锁读；不和正在编辑档案的会话互等。
             + " INNER JOIN Inventory i WITH (NOLOCK) ON i.cInvCode=b.cInvCode"
             + " WHERE (a.dDate BETWEEN @start AND @end OR a.dVeriDate BETWEEN @start AND @end)"
             + " AND ISNULL(a.bomfirst,0)=0 AND ISNULL(a.bpufirst,0)=0 AND ISNULL(a.biafirst,0)=0";
