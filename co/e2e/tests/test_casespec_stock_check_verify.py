@@ -11,6 +11,7 @@ from co.e2e.casespec import stock_check_verify as m
 from co.e2e.casespec.catalog import known_names
 from co.e2e.casespec.stock_plus import _Fail
 from co.e2e.sqlguard import sql_block_reason
+from co.e2e.tests import support
 
 _NAMES = ("stock-check-verify", "stock-check-verify-batch", "stock-check-verify-dry")
 _PICK = SimpleNamespace(items=(("I0001", "B1"), ("I0002", "")))
@@ -18,6 +19,14 @@ _PICK = SimpleNamespace(items=(("I0001", "B1"), ("I0002", "")))
 
 def _run(cells: list[str]) -> SimpleNamespace:
     return SimpleNamespace(cells=lambda _sql: cells)
+
+
+def setUpModule() -> None:
+    support.install()
+
+
+def tearDownModule() -> None:
+    support.reset()
 
 
 class StockCheckVerifyTests(unittest.TestCase):

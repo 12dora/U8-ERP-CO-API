@@ -8,9 +8,17 @@ from unittest import mock
 
 from co.e2e import shard_assign
 from co.e2e.casespec import list_filters
-
 from co.e2e.casespec.list_filters import LIST_FILTER_OPS, list_filter_cases, source_pick_sql
 from co.e2e.sqlguard import sql_block_reason
+from co.e2e.tests import support
+
+
+def setUpModule() -> None:
+    support.install()
+
+
+def tearDownModule() -> None:
+    support.reset()
 
 
 class ListFilterCaseTests(unittest.TestCase):
