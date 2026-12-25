@@ -7,7 +7,7 @@ archives:
 
 基础档案（客户、存货、部门等）共用一组路由 `archives/get`、`list`、`get_many`、`create`、`update`、`delete`、`resolve`，用请求体的 `archive` 区分档案。接口登录 U8 的 `AS` 子系统（币种、凭证类别、汇率的新增按 `GL` 登录，见[财务档案](finance.md)）。`archive` 不在下表时返回 400「未知档案类型 x」。
 
-各档案的编码写法、可写字段和特有规则见各档案页：[客户与供应商](partners.md)、[存货与计量单位](inventory.md)、[部门、人员与操作员](org.md)、[仓库、货位与收发类别](warehouse.md)、[财务档案](finance.md)、[其他档案](other.md)、[固定资产与设备](assets.md)。本页只写所有档案共用的规则；通用请求参数见 [请求约定](../../guide/conventions.md#common-params)。
+各档案的编码写法、可写字段和特有规则见各档案页：[客户与供应商](partners.md)、[存货与计量单位](inventory.md)、[部门、人员与操作员](org.md)、[仓库、货位与收发类别](warehouse.md)、[财务档案](finance.md)、[其他档案](other.md)、[对照表、发运方式与付款条件](contrast.md)、[固定资产与设备](assets.md)。本页只写所有档案共用的规则；通用请求参数见 [请求约定](../../guide/conventions.md#common-params)。
 
 ## 档案总表 {#kinds}
 
@@ -24,7 +24,8 @@ archives:
 | `inventory`、`inventory_class` | 存货、存货分类 | 存货最长 60，分类最长 30 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `unit`、`unit_group` | 计量单位、计量单位组 | 最长 35 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `customer_inventory` | 客户存货对照 | `<客户编码>:<存货编码>`（20、60） | 读 增 改 删 | [存货与计量单位](inventory.md#customer-inventory) |
-| `batch_property` | 批次档案 | `<存货编码>:<批号>[:<自由项>…]`（60、120、20；含转义最长 771） | 读 | [存货与计量单位](inventory.md#batch-property) |
+| `vendor_inventory` | 供应商存货对照 | `<供应商编码>:<存货编码>:<供应类型>`（20、60、1） | 读 增 改 删 | [存货与计量单位](inventory.md#vendor-inventory) |
+| `batch_property` | 批次档案 | `<存货编码>:<批号>[:<自由项>…]`（60、120、20；含转义最长 771） | 读 改 | [存货与计量单位](inventory.md#batch-property) |
 | `department`、`person` | 部门、人员 | 最长 30 | 读 增 改 删 | [部门、人员与操作员](org.md) |
 | `operator`、`role` | U8 操作员、角色 | 最长 20 | 读 | [部门、人员与操作员](org.md#operator-role) |
 | `warehouse` | 仓库 | 最长 30 | 读 增 改 删 | [仓库、货位与收发类别](warehouse.md) |
@@ -40,13 +41,18 @@ archives:
 | `expense_item` | 费用项目 | 最长 50 | 读 增 改 删 | [财务档案](finance.md#expense-item) |
 | `pay_agreement` | 收付款协议 | 最长 10 | 读 增 改 删 | [财务档案](finance.md#pay-agreement) |
 | `project` | 项目 | `<项目大类>:<项目编码>` | 读 增 改 删 | [其他档案](other.md#project) |
+| `project_category` | 项目分类 | `<项目大类>:<分类编码>` | 读 增 改 删 | [其他档案](other.md#project-category) |
 | `reason` | 原因码 | 最长 10 | 读 增 改 删 | [其他档案](other.md#reason) |
 | `user_define` | 自定义项档案 | `<自定义项号>:<档案值>`（10、400） | 读 增 改 删 | [其他档案](other.md#user-define) |
 | `purchase_type`、`sale_type` | 采购类型、销售类型 | 最长 2 | 读 增 改 删 | [其他档案](other.md#purchase-sale-type) |
+| `shipping_choice`、`pay_condition` | 发运方式、付款条件 | 最长 2、3 | 读 增 改 删 | [对照表、发运方式与付款条件](contrast.md) |
+| `voucher_rd_style` | 单据类型与收发类别对照 | 单据业务类型，最长 4 | 读 增 删 | [对照表、发运方式与付款条件](contrast.md) |
+| `warehouse_inventory` | 仓库存货对照 | `<仓库编码>:<存货编码>`（10、60） | 读 | [对照表、发运方式与付款条件](contrast.md) |
+| `inventory_position` | 存货货位对照 | `<存货编码>:<货位编码>`（60、20） | 读 增 删 | [对照表、发运方式与付款条件](contrast.md) |
 | `fa_card` | 固定资产卡片 | 卡片编号，最长 20 | 读 增 改（部分） 删（撤销本期新增） | [固定资产与设备](assets.md#fa-card) |
 | `equipment` | 设备台账 | 设备编码，最长 30 | 读 增 | [固定资产与设备](assets.md#equipment) |
 
-`code` 不含控制字符，前后没有空格（中间可以有空格）。两段编码按第一个冒号拆开：第一段不含冒号，第二段可以含冒号，两段都按表中长度限制。`code_prefix` 最长与该档案的编码相同，`name_like` 1 到 60 个字符，都不含控制字符。
+`code` 不含控制字符，前后没有空格（中间可以有空格）。两段编码按第一个冒号拆开：第一段不含冒号，第二段可以含冒号，两段都按表中长度限制。`vendor_inventory` 是三段：最后一个冒号之后是一位供应类型（`1`、`2`、`3`），之前的部分按两段的规则拆成供应商编码和存货编码。`code_prefix` 最长与该档案的编码相同，`name_like` 1 到 60 个字符，都不含控制字符。
 
 ## 读取 {#get}
 
@@ -94,10 +100,11 @@ POST archives/list
 
 - 翻页：`limit` 1 到 500（缺省 100）；响应的 `next` 原样放进下一次请求的 `after`，最后一页的响应没有 `next` 键（API 丢弃 null；直连桥是 `null`，见[翻页](../../guide/conventions.md#paging)）。
 - 增量：`changed_since` 取上一轮第一页响应的 `watermark`，只返回 `ufts` 更大的档案。
-- 没有 rowversion 的档案（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）：列表不带 `ufts`、`watermark`，带 `changed_since` 400，需要增量时整轮重读。
+- 没有 rowversion 的档案（`voucher_sign`、`project`、`project_category`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）：列表不带 `ufts`、`watermark`，带 `changed_since` 400，需要增量时整轮重读。
 - `keys_only: true`（任何档案都可用）时每项只有 `code`、`ufts`，整轮的编码集合可用来发现被删的档案。
-- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`、`customer_inventory`）和 `project`：`code_prefix` 按整串匹配，例如 `C900001:` 只列这个客户的收货地址；`class_code` 是第一段；按（第一段，第二段）排序，`next` / `after` 是整串编码。
-- 只给特定档案的参数：`project_class`（`project`）、`currency`、`fiscal_year`（`exchange_rate`）、`type_code`、`dept_code`、`include_disposed`（`fa_card`），其余档案传这些参数无效。
+- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`、`customer_inventory`、`warehouse_inventory`、`inventory_position`）、三段编码的 `vendor_inventory`：`code_prefix` 按整串匹配，例如 `C900001:` 只列这个客户的收货地址；`class_code` 是第一段；按（第一段，第二段）排序，`vendor_inventory` 按（供应商编码，存货编码，供应类型）排序；`next` / `after` 是整串编码。
+- `project`、`project_category`：`code_prefix`、`next` / `after` 和排序都按整串编码；`class_code` 分别是所属分类、上级分类。
+- 只给特定档案的参数：`project_class`（`project`、`project_category`）、`currency`、`fiscal_year`（`exchange_rate`）、`type_code`、`dept_code`、`include_disposed`（`fa_card`），其余档案传这些参数返回 400 `bad_request`。
 
 列表项的键：
 
@@ -109,7 +116,7 @@ POST archives/list
 | `leaf` | `position`、`account` | 末级货位、末级科目 |
 | `batch_managed`、`shelf_life_managed` | `inventory` | 批次管理、保质期管理 |
 | `default`、`account_name`、`bank_code` | `customer_bank`、`vendor_bank` | 默认账户、账户名称、所属银行编码；数据库值为 NULL 时 `account_name`、`bank_code` 省略，空字符串原样返回；`name` 是开户银行 |
-| `project_class`、`closed` | `project` | 项目大类、项目已关闭 |
+| `project_class`、`closed` | `project`（`project_class` 另见 `project_category`） | 项目大类、项目已关闭 |
 
 整行的标志（上表中除 `code`、`ufts` 外的键）`keys_only` 时不给；列值为空按 `false`。
 
@@ -164,7 +171,7 @@ POST archives/create
 
 - `fields` 的键是 EAI 标签（不分大小写，发送时换成 U8 对照表的写法），值是字符串、数字或布尔，`null` 表示不发送。各档案可写的标签见各档案页。
 - 未知标签 400「未知字段 x」；编码、建档人、变更人、日期、统计类标签（例如客户的应收余额、最后交易日）400「不能设置字段 x」。
-- 新增必须有 `name`；各档案另有必填项见各档案页（存货必须带 `template`）。编码已存在 409「档案编码已存在」。
+- 必填字段见各档案页（存货必须带 `template`；付款条件的名称由 U8 生成，不能填 `name`）。编码已存在 409「档案编码已存在」。
 - 写入由 U8 自行提交。U8 拒绝时 409 `u8_rejected`，`message` 是 U8 原文；原文含「不可为空」时后面加「（U8 档案设置为必输）」，要在 `fields` 里给出该字段。
 - U8 返回成功但回读不一致，或应答无法解析时返回 504 `outcome_unknown`：先调用 `archives/get` 核对，再决定是否重试。
 - EAI 对照文件读不到或格式不对返回 503 `u8_unavailable`。
@@ -191,7 +198,7 @@ POST archives/update
 
 - 至少改一个字段，不能改编码。桥发整条记录（当前值打底，再用 `fields` 覆盖），因为 U8 修改时按档案设置检查全部必输项。
 - 字段规则、错误同 [新增](#create)。档案不存在 404 `not_found`。
-- 只开放部分字段的档案（`fa_card`、`user_define`、`customer_inventory`、`project` 等）和不能修改的档案（`equipment`）见各档案页。
+- 只开放部分字段的档案（`fa_card`、`user_define`、`customer_inventory`、`vendor_inventory`、`project` 等）和不能修改的档案（`equipment`）见各档案页。
 - 客户的 EAI 修改会清空开户银行与银行账号、改写最后收款日期，只改个别列用 [客户字段](partners.md#customer-fields)。
 - `fa_card` 另收 `expect`，见 [固定资产与设备](assets.md#fa-card-update)。
 
@@ -264,8 +271,8 @@ POST archives/resolve
 | `candidates` | 命中那一档的前 `limit` 个，`none` 时为空数组。每个候选有 `code`、`name`、`match`，有值时另带 `abbr`、`spec`（存货规格 `cInvStd`）、`unit`（存货主计量单位 `cComUnitCode`）、`class_code`（分类）、`disabled` |
 | `more` | 命中那一档超过 `limit` 个 |
 
-- `items[].archive` 只收单段编码、支持 `list` 的档案类型。
-- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`）返回 400。`exchange_rate`、`fa_card`、`equipment`、`batch_property` 也不支持解析，返回 400，请用 `archives/list` 查询。
+- `items[].archive` 只收支持 `list` 的单段编码档案和 `project`。
+- 多段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`vendor_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`、`warehouse_inventory`、`inventory_position`）返回 400。`exchange_rate`、`fa_card`、`equipment`、`project_category`、`batch_property`、`voucher_rd_style` 也不支持解析，返回 400，请用 `archives/list` 查询。
 - 费用项目（`expense_item`）只按编码、名称匹配。
 - `q` 去掉前后空白后 1 到 100 个字符；`include_disabled` 为 `true` 时停用的记录参加匹配，候选标 `disabled: true`。
 - 权限同该档案的 `list`：功能权限按每一项的档案类型查，记录级数据权限照样过滤，越权的记录不会出现在候选里；任何一项的档案没有功能权限，整个请求 403 `no_permission`。
@@ -291,8 +298,12 @@ POST archives/resolve
 | `equipment` | `EQ0020201` | 无 |
 | `expense_item` | `AS024Q` 或 `AS024` | 无 |
 | `customer_inventory` | `AS1204Q` 或 `AS1204E` | 客户和存货（`get` 分别判断两段） |
+| `vendor_inventory` | `AS120102` 或 `AS120101` | 供应商和存货（`get` 分别判断两段） |
 | `customer_invoice_company` | `AS011Q` 或 `AS011` | 客户（开票单位也按客户判断，两段都要有权限） |
 | `batch_property` | `AS703Q` | 存货 |
+| `shipping_choice`、`pay_condition`、`voucher_rd_style` | `AS006Q` / `AS006`、`AS003Q` / `AS003`、`AS1205Q` / `AS1205E` | 无 |
+| `warehouse_inventory` | `AS120202` 或 `AS120201` | 仓库和存货（`get` 分别判断两段） |
+| `inventory_position` | `AS120302` 或 `AS120301` | 存货 |
 | `customer_bank` | `AS011Q` 或 `AS011` | 客户（编码第一段） |
 | `vendor_bank` | `AS005Q` 或 `AS005` | 供应商（编码第一段） |
 | `customer_contact` | `CS020202`、`AS011Q` 或 `AS011` | 客户（编码第一段） |

@@ -80,6 +80,16 @@ U8Login.clsLogin.Login(子系统, 账套, 年度, 操作员, 口令, 日期 yyyy
 - 与类型库不一致、以实测为准的：采购 `Delete` 的头、体在类型库中是 `[in]`，桥仍按 `{0,1}` 传；采购 `GetDefaultVTID` 的连接参数在类型库中是 `[out]`，桥按值传；调拨 `Verify` 第 9 个参数 `MakeWheres` 是 `out` 可选，桥传 `DispatchWrapper(null)` 且不标 by-ref。
 - `ussaserver.dll`、`voucherco_sa.dll`、`U8Login.dll`、`Info_PU.dll` 等未登记可读的类型库，表中这些行不核对可选尾参数个数；U8 API 框架和审批代理是 .NET 组件，一般无类型库，只确认已注册。
 
+### 库结构在正常使用中的变化
+
+兼容性自检按这些事实决定哪些不算差异。以下已实测（桥引用的视图、过程、函数和它们依赖的，共 186 个；库结构改动在测试账套上做）：
+
+- 两个来源不同、对象修改时间不同的账套库，这些定义除换行和首尾空白外完全相同。对象的修改时间在脚本批量重建后都会变，不能用来判断内容。
+- 这些对象里没有加密的定义。
+- 视图列的标识列标志（`sys.columns.is_identity`）是建视图时推出来的，与基表现在的设置可以不同：按原文重建视图后它会变。
+- 直接读取项目大类表（`fitemss%`）的视图由 U8 随大类增减改写，如 `vwNEfitemss`、`GL_AllItemClass`、`GL_AllItemName`。
+- 复制得到的只读库里触发器可能全部停用，不能当作触发器状态的参照。
+
 ### DOM
 
 - 数据是 ADO `Recordset.Save(dom, 1)`（`adPersistXML`）存入 `MSXML2.DOMDocument` 的行集 XML。行为 `//rs:data/z:row`，列为属性。
@@ -149,7 +159,11 @@ CO 的 `Save`、`VoucherSave2`、`Insert`、`Update` 都不重算价税，金额
 
 其他入库、其他出库按调用方本次送来的字段：只送 `iPrice` 时反算 `iUnitCost = round(iPrice / 数量, 6)`；否则行上有单位成本时 `iPrice = round(数量 × iUnitCost, 2)`。调拨单数量变化且行上已有 `iTVACost` / `iTVPCost` 时重算对应金额。
 
-有计量单位组（`Inventory.iGroupType <> 0`）的存货必须带辅计量：辅计量单位（调用方给的，否则存货的库存辅计量，否则主辅计量）、换算率（`ComputationUnit.iChangRate`）、件数 = `round(数量 / 换算率, 6)`。缺失时 U8 返回「固定换算率的存货[x]的辅计量单位不允许为空!」。改了数量而调用方未送件数时按换算率重算件数；换存货或换辅计量单位时，先清掉已加载的单位、换算率和件数再重填。
+有计量单位组（`Inventory.iGroupType <> 0`）的存货必须带辅计量：辅计量单位（调用方给的，否则存货的库存辅计量，否则主辅计量）、换算率（`ComputationUnit.iChangRate`）、件数 = `round(数量 / 换算率, 6)`。缺失时 U8 返回「固定换算率的存货[x]的辅计量单位不允许为空!」。改了数量而调用方未送件数时重算件数：浮动换算按本行原来的数量与件数折算（`StockUnits.Before` / `EditAsk`），固定换算按换算率；换存货或换辅计量单位时，先清掉已加载的单位、换算率和件数再重填。
+
+参照生单的行带来源的辅计量单位，不取库存辅计量；浮动换算另带来源的换算率（来源数量 / 件数），固定换算按单位档案（`StockUnits.SourceUnitCols` / `ApplySource`）：采购入库取采购订单行、到货单行（含修改时新增的来源行）、采购退货单行（红字）或来料检验单（`CUNITID`、`FQUANTITY`、`FNUM`），产成品入库取产品检验单。换算率只存 10 位小数，用它反算件数有尾差（数量 1、件数 3000 得 3000.0003），所以浮动换算的件数按来源的数量与件数折算，最后取 6 位。没有计量单位组的存货不写这几列，来源行上有主计量单位也不带。不带时 `Insert` 不报错，单据记成库存辅计量和它的档案换算率。已实测：固定换算（订单单位换算率 5、库存单位换算率 8）和浮动换算（换算率 2.5，订单链）。参照生产订单的材料出库仍取库存辅计量（客户端是否带子件的辅计量未核实）。
+
+单价为负的红字出入库行（`08` / `09`）只改备注，U8 组件保存时返回「存货…单价不能小于零，请输入单价」（已实测）。
 
 ## 5. 应收应付（UFAPBO）
 
@@ -389,13 +403,15 @@ U8 的退回先 `Ap_Proc_CancelNo`（`CL` / `AR`，处理号 `CLAR` 补零到 17
 | 销售发票 ← 多张发货单（`sources`） | 同上一行，同一组件、同一 `Save`（VT 0 / 卡片 07）：表头照第一张发货单的 `Sales_FHD_T` 抄，表体每行照自己的 `Sales_FHD_W` 抄，`cbdlcode` 写该行所属发货单号。实测（含部分开票）：保存成功，`Save` 留在桥的事务里（调用前后 `@@TRANCOUNT` 0 → 1，由桥提交），两条发票行的 `iDLsID`、数量（含部分开票）、`cbdlcode` 都与请求一致；预演回滚后指向这两条发货行的发票行数和 `iSettleQuantity` 不变；删除照常 | 多来源时 U8 界面写的表头 `cDLCode` / `cSOCode` 未观察，桥写第一张的 |
 | 销售发票表体扩展自定义项 `cbdefineN` | 在 `SaleBillVouchs_extradefine`（按 `AutoID`），不在组件 DOM 的可写列里，桥在 `Save` 之后、提交之前写入并回读 | 销售发票的 `GetVoucherData` 表体 DOM 可能自带发票模板的扩展列，`float` 列的属性值是二进制浮点文本，与库里的十进制值不同。销售发票读取与订单、发货单一样并入扩展表（`SaleExtraRead.MergeLoad`），扩展表的值覆盖 DOM 里的同名列；`float` / `real` 扩展自定义项按数量、单价同一规整（6 位小数、`AwayFromZero`，`StockUnits.Price`）后返回和比较（`SaleExtraRead.Clean`） |
 | 红字销售发票 ← 退货单 | VT 1（26）/ 3（27）。先试 `GetNegaVouchData("26" 或 "27", 头, 体, 退货单 DLID, err, true)`，by-ref `{0,1,2,3,4,5}`；返回 false、没有表头或表体 `idlsid` 不含全部请求行时，改用同蓝字的 `GetDefaultVoucherDom`（卡片 07 / 13）加参照视图 `Sales_FHD_T`、`Sales_FHD_W`（两视图都含退货单，数量为负）。表头 `sbvid=""`、`cvouchtype`、`idisp=1`、`breturnflag=1`、`cdlcode` = 退货单号；表体 `idlsid` = 退货行、`cbdlcode` = 退货单号、`iquantity` 为负。`GetVoucherNO` + `Save(…, 0)` | 红票 `iVTid` 同蓝字。退货行 `iSettleQuantity` 等于发票数量（负）；原蓝字发货行 `fretqtyykp` 在退货单保存时已写，红票不再加；订单行 `iKPQuantity` 为净数（蓝票 − \|红票\|），在保存时回写，复核、弃复不再变 |
-| 红字销售发票 ← 蓝字发票（红冲） | `Init(1 或 3, …)`（26 → VT 1，27 → VT 3），`GetNegaVouchData("26" 或 "27", 头, 体, 蓝字 SBVID, err, true)`，by-ref `{0,1,2,3,4,5}`。传**蓝字发票的 `SBVID`** 返回 true 和整张红字发票 DOM：表头 `sbvid=0`、`csbvcode` 空、`breturnflag=1`、`cvouchtype` 和客户同蓝字；表体为蓝字行取负，`autoid` 是**蓝字行的主键**（需清掉），`idlsid` 为空。传对应发货单 `DLID` 返回 false。桥按请求保留行、改数量，`GetVoucherNO` + `Save(…, 0)` | U8 无可用的红蓝发票关联列（`iSBVID` 通常为 0）：桥在红字行 `SaleBillVouchs.iSBVID` 写蓝字行 `AutoID` 作关联，剩余数量按它算，保存后核对；蓝字发票被红冲后桥拒绝弃复、删除、修改。发货行 `iSettleQuantity`、`fVeriBillQty`，订单行 `iKPQuantity` 只记审计；U8 是否另生成发货单未验证 |
-| 退货申请单新增、修改、删除、审核、弃审 | `Init(34, login, conn, "CS", sys)`；读入 `GetVoucherData(头, 体, ID, true, "", 0)`（表体 `iquantity` 为负，带 `idlsid` / `cdlcode`）；新增取空白模板挂发货行（`idlsid`、`icorid`、`cdlcode`），`GetVoucherNO` + `Save(头, 体, 0, "")`；修改 `Save(…, 1, "")`；删除每行 `editprop=D` 后 `Delete(头, 体)`；审核 `VerifyVouch(头, bool)` | VT 34 的 `Save`、`Delete`、`VerifyVouch` 转给 .NET 的 `SaVoucherService.clsSaVoucherService`，它在传入连接上自行 `BeginTrans` / `Commit`，**不看 `bManualTrans`**；外层包事务时 `Save` 报「SaveVoucher:无法在此会话中启动更多的事务。」。所以该卡片的写入不包事务，按自行提交的组件处理（检查在调用前做完，之后核对失败一律 504）。数量在卡片上为负 |
-| 退货单 ← 退货申请单 | 同退货单 ← 蓝字发货单（VT 10，`GetNegaVouchData("05", …, 申请行所挂的蓝字 DLID, …)`），只保留申请行对应的发货行，表体另写 `irtnappid` = 申请行 `AutoID`、`crtnappcode` = 申请单号，表头 `bneedbill` 取申请行的 | U8 保存时回写申请行已退数量 `fretqty`（负数，更负），在本事务里，桥提交前核对；删除退货单时退回。参照申请单生成的退货行改数量、删行时 U8 如何处理 `fretqty` 未验证，桥拒绝 |
+| 红字销售发票 ← 蓝字发票（红冲） | `Init(1 或 3, …)`（26 → VT 1，27 → VT 3），`GetNegaVouchData("26" 或 "27", 头, 体, 蓝字 SBVID, err, true)`，by-ref `{0,1,2,3,4,5}`。传**蓝字发票的 `SBVID`** 返回 true 和整张红字发票 DOM：表头 `sbvid=0`、`csbvcode` 空、`breturnflag=1`、`cvouchtype` 和客户同蓝字；表体为蓝字行取负，`autoid` 是**蓝字行的主键**（需清掉），`idlsid` 为空。传对应发货单 `DLID` 返回 false。桥按请求保留行、改数量，`GetVoucherNO` + `Save(…, 0)` | U8 无可用的红蓝发票关联列（`iSBVID` 通常为 0）：桥在红字行 `SaleBillVouchs.iSBVID` 写蓝字行 `AutoID` 作关联，剩余数量按它算，保存后核对；蓝字发票被红冲后桥拒绝弃复、删除、修改。发货行 `iSettleQuantity`、`fVeriBillQty`，订单行 `iKPQuantity` 只记审计，实测新增、修改、删除红字发票都不变。复核时 U8 按红字发票生成已审核的红字发货单并写行上的 `iDLsID`，弃复时删除并清空（实测）。未复核时可用状态 1 保存修改（数量、单价、`isum`、删行），`iSBVID` 保留、表头 `idisp` 保持 0（实测） |
+| 退货申请单新增、修改、删除、审核、弃审 | `Init(34, login, conn, "CS", sys)`；读入 `GetVoucherData(头, 体, ID, true, "", 0)`（表体 `iquantity` 为负，带 `idlsid` / `cdlcode`）；新增取空白模板挂发货行（`idlsid`、`icorid`、`cdlcode`），`GetVoucherNO` + `Save(头, 体, 0, "")`；修改 `Save(…, 1, "")`（表体行 `editprop` 为 `M` / `D` / `A`，不动的行清空；加行 `irowno` 取现有最大值加 1）；删除每行 `editprop=D` 后 `Delete(头, 体)`；审核 `VerifyVouch(头, bool)` | VT 34 的 `Save`、`Delete`、`VerifyVouch` 转给 .NET 的 `SaVoucherService.clsSaVoucherService`，它在传入连接上自行 `BeginTrans` / `Commit`，**不看 `bManualTrans`**；外层包事务时 `Save` 报「SaveVoucher:无法在此会话中启动更多的事务。」。所以该卡片的写入不包事务，按自行提交的组件处理（检查在调用前做完，之后核对失败一律 504）。数量在卡片上为负。实测：一次保存里改数量并加行、删行都可行，两行可挂同一发货行 |
+| 退货申请单关闭、打开 | `GetVoucherData` 读入后 `OrderClose(头, 关闭)` / `OrderClose(头, 关闭, AutoID)`，全部 by-ref，返回空串为成功 | 与 `Save` 不同，**不自行提交**：在请求连接的事务里调用，回滚后 `cCloser` / `cSCloser` 还原（实测），同其他销售单据的关闭。整单关闭写表头和各行；行全部关闭时 U8 同时写表头关闭人，打开任一行清掉表头关闭人；已关闭再关返回「当前单据已经关闭！」。组件不检查审核状态（未审核单据也能关），桥同其他销售单据要求已审核。关闭部分行后仍能弃审，已关闭的行能改、能删。U8 保存申请单时，已关闭行的数量仍占发货行的可申请数量（超过时「退货申请数量不能大于可申请数量!」） |
+| 退货单 ← 退货申请单 | 同退货单 ← 蓝字发货单（VT 10，`GetNegaVouchData("05", …, 申请行所挂的蓝字 DLID, …)`），只保留申请行对应的发货行（红字模板每发货行一行，几个申请行挂同一发货行时桥在改写前复制模板行），表体另写 `irtnappid` = 申请行 `AutoID`、`crtnappcode` = 申请单号，表头 `bneedbill` 取申请行的 | U8 保存时回写申请行已退数量 `fretqty`（负数，更负），在本事务里，桥提交前核对；删除退货单、修改退货单（`Save` 改数量、删行）时 U8 同样回写（实测），桥在提交前核对 |
 | 销售发票复核、弃复 | 表头 SQL `SaleBillVouchZT … where sbvid=?`，`VerifyVouch(头, bool)` | 写复核人 `cChecker`；`cVerifier` 属应收审核（见「发票的应付审核、应收审核」）。应收已审的发票弃复时 U8 返回「单据已经在应收系统审核」，需先应收弃审 |
 | 销售发票删除 | `Delete` 前把每行 `editprop` 标为 `D` | 不标 `D` 也能删，但 `iSettleQuantity` 不回退 |
 | 无来源发货单 | VT 9 的 `GetDefaultVoucherDom(conn, "01", 头, 体)` 取模板，调用方字段写进种子行，单行 `BodyCheck` 算价税，`getDefaltVTID` + 制单人，`GetVoucherNO` + `Save(头, 体, 0, vNewID)` by-ref `{3}` | 表头 `cbustype=普通销售`、`cvouchtype=05`、`breturnflag=0`，表体不写 `isosid`。销售选项 `SA.bMustSO_ptxs`（普通销售必有订单）为 TRUE 时桥 409 |
-| 先开票销售发票 | 同上，VT 0 / 卡片 07（26）或 VT 2 / 卡片 13（27）；表头 `idisp=0`、`sbvid=""`，表体不写 `idlsid` | U8 在发票保存时生成发货单（`DispatchList.SBVID` 指回发票），无需复核；删除发票时一并删除该发货单。选项同无来源发货单 |
+| 先开票销售发票 | 同上，VT 0 / 卡片 07（26）或 VT 2 / 卡片 13（27）；表头 `idisp=0`、`sbvid=""`，表体不写 `idlsid` | 保存后没有发货单；复核（`VerifyVouch`）时 U8 生成已审核的发货单（`DispatchList.SBVID`、`cSBVCode` 指回发票，`iSettleQuantity` = 数量），写发票表头 `cDLCode`、表体 `iDLsID`、`cbdlcode`；弃复时删掉发货单并清空这几列。未复核时用 `Save` 状态 1 可改数量、单价、单号，可删行（表头 `idisp` 保持 0）。以上均已实测（修改用专用发票）。选项同无来源发货单 |
+| 红字先开票销售发票 | 同先开票，VT 1（26）/ 3（27），表头 `breturnflag=1`、`idisp=0`，表体数量为负 | 复核、弃复、修改、删除同蓝字，生成的是红字发货单（退货单）。选项：`SA.bMustSO_ptxs` 单独打开时 U8 照常保存；与 `SA.bMustSO_thbydd`（退货必有订单）同时打开时 U8 拒绝「…必有订单没有参照订单或发货单生成。」，无来源退货单同样；只打开后者不拒绝。以上均已实测 |
 | 销售发票修改 | 同发货单修改，VT 按 `cVouchType`（26 → 0，27 → 2） | 参照发货单的发票若 `iDisp=0`，保存时 U8 报「单据[..]第1行 存货[..]的记录不正确，先开票不可以参照发货单！」；修改时写 `idisp=1` 并补表体 `cbdlcode` |
 
 销售出库（`USERPCO.VoucherCO`，登录 `ST`）：`MakeOutVouch(DLID, new DispatchWrapper(null), errMsg, conn, domMsg, true)` 返回布尔，一次生成该发货单剩余的全部行，不能指定部分数量；跨仓库时一张发货单生成多张出库单。`vouchers/generate` 的 `sale_out`（含带 `lines` 按行部分生成与批号 / 货位拆行）在同一个桥事务里完成：`MakeOutVouch` 之后在请求连接上用可更新游标装载视图 DOM（`StockDomLoad`，不调另开连接的 `USERPCO.Load`），再在同一事务里 `Update` / `Delete` 改回应出数量与批号货位，核对后统一提交，失败整笔回滚（见「销售出库按行部分出库」）。新单据按发货单号 `cDLCode` 在 `rdrecord32` 上找：调用前记下 `max(ID)`，调用后在事务连接上取更大的 `ID`，没有则 409 回滚。
@@ -406,7 +422,8 @@ U8 的退回先 `Ap_Proc_CancelNo`（`CL` / `AR`，处理号 `CLAR` 补零到 17
 
 - `GetVoucherNO` 给的是建议号，不保证没被占用：发货单与退货单（红字发货单）同表同编号，实测给出过一张已有退货单正在用的号。`Save` 在号已被占用时不报错，自行改用下一个空号保存。
 - 因此新单只认 `Save(头, 体, 0, vNewID)` by-ref 槽给的新主键（其次表头 DOM 的主键属性），单号按主键从库里读；不能按取号时的号回查主键（会认到那张已有的单据，类型也可能不对）。实测参照销售订单生成发货单时 `Save` 给出了正确的新主键。桥的做法见 `architecture.md` §5（`SavedVoucher`）。
-- 已按上条做的：销售订单新增、参照订单生成发货单、参照发货单生成蓝字发票、采购订单参照请购单，共用同一保存步骤的无来源发货单、退货单、销售发票，以及材料出库、产成品入库、领料申请单的新增和生单（实测：把取号流水退到已占用的号后生成材料出库，U8 改用下一个号保存，主键和单号都是新单的）。已知同类问题、尚未改的（后续处理）：生成退货单（参照发货单、订单、退货申请单）、红字销售发票、红冲蓝字发票、退货申请单新增仍按保存前的单号回查或核对；采购订单的新增，采购到货单、采购退货单、采购发票、请购单的新增 / 生单，其他库存类生单与无来源单据，其他报检单新增，也仍按单号回查或缺少类型 / 下界条件。
+- 全部新增和生单都按上条认定新单：销售、采购、库存、应收应付单据在提交前认定（退货申请单除外：U8 在保存中自行提交，提交后认定，认不出 504 `outcome_unknown`）（`SavedVoucher`），U8 没给主键时只在保存前最大主键之后、本类型、本制单人（表头上没有制单人时不限）里恰好一张才认，否则 409 `u8_rejected` 并回滚；保存后的行数、来源回写核对也按认定的主键取行。实测：把取号流水退到已占用的号后生成材料出库，U8 改用下一个号保存，主键和单号都是新单的。
+- 其他报检单、合并检验由 U8 在自己的连接上提交，提交前认定不了：在新连接上按保存前最大主键之后、本操作员建的单据找，其他报检单的表头表体一次读出，须表体相同且唯一；对不上或有单据读不到表体时 504 `outcome_unknown`。
 
 ### 销售单据的系统时间戳
 
@@ -512,7 +529,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 读出：`GetVoucherData` 和参照视图带不带扩展项取决于 `voucherextendinfo` 的设置，不可靠。`vouchers/load` 和预演的 `docs` 由桥另查上面这些表，把扩展列（小写列名）并进表头、表体；已有非空值时不覆盖。`vouchers/load` 另按落库核对字段的主表列（库里实有的列）查一次表头和表体，补上组件 DOM 没带的值（只并进组件返回的行）。
 - 桥的做法：落库核对字段按「家族」处理，同一家族里账套实有的任何一列都适用——销售订单和发货单表头 `cdefine1`–`16`、`caddcode`，销售订单表体扩展 `cbdefineN`（N 为 1–99，不接受前导零），发货单表头扩展 `chdefineN`、表体扩展 `cbdefineN`（按来源订单行 `iSOsID` 找本次的 `iDLsID`，行数、数量同发票一样核对；请求没有表体扩展项时不核对行），蓝字销售发票表头扩展 `chdefineN`（`SaleBillVouch_extradefine`，按 `SBVID`）、表体扩展 `cbdefineN`；只有请求里给了的字段才校验、写入、回读比较，没给的不读。列须在账套里存在，保存前按 `INFORMATION_SCHEMA.COLUMNS` 检查。扩展自定义项一律不放进 DOM，`Save` 之后、提交之前在同一事务里由桥写入（有行 `UPDATE`，没有行 `INSERT` 主键和该列），不依赖组件。纯标注的主表列（`cAddCode`、`cDefine1`–`16`、表体 `cWhCode`）在模板（行集 schema）里有就交给组件，没有的同样在 `Save` 之后由桥 `UPDATE`。参与 U8 计算的列只走组件：`cUnitID`、`iNum`（数量、换算率、金额）和 `cGatheringPlan`（U8 保存时按协议生成收付款计划和到期日），模板里没有时保存前 400，桥从不用 SQL 补写；`Save` 不重算数量、件数和换算率，所以计量组可能变的行（新增的每一行；修改时带了数量、件数、换算率、单位、单位组或存货的行，只改换算率或单位也算）先走单行 `BodyCheck`（给了数量按 `iquantity`，只给件数按 `inum`）；换单位而没给换算率时按单位档案重填换算率。保存后对这些行逐行核对：请求给了的 `iQuantity` / `iNum` / `iInvExchRate` 原样落库（`BodyCheck` 按一个键算会改掉另一个，不许悄悄替换）；有换算的存货单位属于存货的计量单位组、换算率大于 0，固定换算时等于单位档案的换算率；固定和浮动换算都要 `|iQuantity − iNum × iInvExchRate|`：请求明确给了其中两个或三个时不超过数量小数位（`iStrsQuanDecDgt`）的半个单位（`|iQuantity − iNum × iInvExchRate| ≤ 0.5 × 10^(−数量小数位)`，decimal，无额外容差）；只给了一个、由组件算出另一个时，把算出值按被算字段自己的小数位（件数 `iNumDecDgt` 或数量）用 `AwayFromZero` 舍入后须与落库值相等（不容差）。件数等请求数值与计算路径同一解析，认指数写法（如 `1E+01`）。未实测：浮动换算时 `BodyCheck(iquantity)` 是保留换算率重算件数还是保留件数重算换算率；两种结果都由保存后核对兜住。日期类型的扩展列按列的实际类型写入：`date` 列 `CONVERT(date, ?, 23)`，`datetime` / `smalldatetime` 再包 `CONVERT(datetime, …)`，`datetime2` 用 `CAST(CONVERT(date, ?, 23) AS datetime2)`（不经 `datetime`，否则 1753 年以前的日期溢出）；只收 `yyyy-MM-dd`，不依赖会话的日期格式。之后逐项回读，与请求值不同（数值按数值、日期按日期、文本去首尾空白后不分大小写比较）回滚 409 `u8_rejected`，消息写明字段路径、请求值和保存值。组件已自行结束事务时（`@@TRANCOUNT` 为 0）不再补写，504 `outcome_unknown`。
 - 数值类扩展列（及桥补写的纯标注数值列）的值按 `nvarchar` 参数绑定，SQL Server 只做隐式转换：`'3.0'` / `'1E+01'` 转 `int`、`'1E+01'` / `'1,000'` 转 `decimal` 都报错（Msg 245 / 8114），而那时已在 `Save` 之后。所以桥在保存前按十进制写法解析（不收千分位、括号负数、货币符号，400），按列类型核对范围、精度、小数位，再改写成纯文本：整数类型写整数（`3.000`、`1E+01` → `3`、`10`），其余写不带指数、去尾零的十进制。只走组件的 `cUnitID`、`iNum`、`cGatheringPlan` 不改写。
-- 删除：U8 组件 `Delete` 是否连带删除 `<表>_extradefine` 行**未在 U8 上验证**。发货单和蓝字销售发票的删除（`SaleEdit.RunGone`）由桥在同一事务里处理：`Delete` 之前记下表体行主键，`Delete` 成功之后删表头扩展表（按单据主键）和表体扩展表（按记下的行主键）的行，再提交；U8 已删过时是 0 行，U8 拒绝或预演时随事务回滚，U8 已自行提交（`@@TRANCOUNT` 为 0）时不删、审计记一笔（`SaleExtraDrop`）。销售订单、红字发票、先开票发票、退货单的删除尚未接入。
+- 删除：U8 组件 `Delete` 是否连带删除 `<表>_extradefine` 行**未在 U8 上验证**。发货单、销售发票（蓝字 `SaleEdit.RunGone`，先开票 `SrcLessSaDel`，红字 `SaleGenRedDel`）的删除由桥在同一事务里处理：`Delete` 之前记下表体行主键，`Delete` 成功之后删表头扩展表（按单据主键）和表体扩展表（按记下的行主键）的行，再提交；U8 已删过时是 0 行，U8 拒绝或预演时随事务回滚，U8 已自行提交（`@@TRANCOUNT` 为 0）时不删、审计记一笔（`SaleExtraDrop`）。销售订单、退货单的删除尚未接入。
 - 发货单修改（未审核，`vouchers/update`）与变更（已审核，`vouchers/change`）的表头扩展 `chdefineN`：桥从表头拿出这些键（不进 DOM），保存前按 `INFORMATION_SCHEMA.COLUMNS` 校验 `DispatchList_extradefine`（同生单），销售组件 `Save`（状态 1 或 2）成功之后、提交之前在同一事务里写入（按 `DLID`，有行 `UPDATE`，没有行 `INSERT`）并回读，不符回滚 409；之后才做修改的回写核对。空值同生单等于没给，修改与变更都不能把扩展项清空。`Save` 本身是否读写 `DispatchList_extradefine`、审核（`VerifyDispatch` 路径）是否改动它未在 U8 源码确认，但由桥写在 `Save` 之后并通过 e2e 回读核对。
 - 销售出库单修改（未审核、来源发货单，`vouchers/update` 走 `StockEditSrc`）的表头扩展 `chdefineN` 与表体扩展 `cbdefineN`：表头扩展表 `rdrecord32_extradefine`（主键 `ID`，对应 `rdrecord32.ID`），表体扩展表 `rdrecords32_extradefine`（主键 `AutoID`，对应 `rdrecords32.AutoID`）。两者均使用与发货单同一套 `SalePins` 列目录校验、写入与回读机制：桥从表头与表体 `op=update` 行抽出这些键（不进库存 DOM），库存组件 12 参 `Update` 成功之后、来源累计数核对之前，在同一事务里写入（有行 `UPDATE`，没有行 `INSERT`）并逐项回读，不符回滚 409；空值等于没给。可以只改表头 `chdefineN` 或只改行 `cbdefineN`：此时 DOM 标 `editprop=M`、`Update` 照常调用。实测：库存组件 `Update` 不清掉已写的扩展行；审核、弃审（`USERPCO.VoucherCO.Verify` / `UnVerify`）不动扩展行；删除出库单后扩展行连带删除（e2e 核对无残留）；`vouchers/load` 将两张扩展表的非空值并入表头与表体。来源为库存的销售出库单走 `StockEdit`，表头与表体扩展项均未接入，400。
   - **已有下游销售发票时的表头自定义项修改（实测）**：未审核、来源为发货单的销售出库单被下游销售发票引用（`SaleBillVouchs.isaleoutid` 指向 `rdrecords32.AutoID`，即下游闸门 `StockCo.RefuseShip` 的唯一触发条件，不涉及存货核算表）时，测试账套实测 `USERPCO.VoucherCO.Update("32")` 接受仅改表头 `cdefine1`–`cdefine16` / `chdefineN`（`rdrecord32_extradefine`），无论下游发票未复核或已复核均返回 `true` 且不改动 `fSettleQty` 与 `SaleBillVouchs.isaleoutid`。桥仅对这类表头自定义项修改（`StockEditSrc.HeadCustomOnly`）放过下游发票检查，其余任何表头字段（如 `cmemo`、`ddate`、`cwhcode`、`ccode`）、表体行（含 `cbdefineN`）及复合修改（`dispatch` / `reverify` / `unverify`）保持 409 `state_mismatch`「单据已有下游单据」。
@@ -546,10 +563,26 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 | 采购发票（无来源） | 同一 `Init`、空白 DOM、取号和 `VoucherSave2(…, 2, "")`，表体不写 `rdsid`、`iposid`；价税由桥按采购公式算 | 无回写。组件不核对采购选项 `PU.bPTHavePO`（为 True 时蓝字、红字都保存成功）；桥按选项的含义拒绝蓝字，与到货单一致，红字放行 |
 
 - 到货单、采购发票参照生单时，自定义项、表头备注、行备注由调用方写进 DOM，组件不从来源单据带出；已有的参照单据里这些列与来源相同，桥照此复制。部门、业务员、采购类型、付款条件、发运方式、开票单位的编码由 `VoucherSave2` 核对（「业务员录入不正确，请检查！」等）。
+- 采购管理没有启用日期的账套（`AccInformation` 的 `PU` / `dPUStartDate` 为空）：订单、到货、退货、入库都能保存，采购发票的 `VoucherSave2` 报「类型不匹配」。同一写法在有启用日期的账套上正常；`Info_PU` 读取这个日期，补上日期后是否恢复没有验证。
 - 用视图 `where 1=2` 做采购发票的空白 DOM，`VoucherSave2` 报「类型不匹配」；单据键写错报「列前缀 '' 无效」。
 - U8 有时在 `VoucherSave2` 里自行提交事务（本连接 `@@TRANCOUNT` 回到 0）。回写核对要放在提交之前，并处理这种情况（见 `architecture.md`）。
 - 采购订单模板号 `ivtid` 用 `GetDefaultVTID(conn, "88")` 取。
 - 请购单（卡片 27，`PU_AppVouch` / `PU_AppVouchs`，视图 `pu_AppHead` / `pu_AppBody`，缺省模板 8171）：`Init` 的 VT 为 0，`sBillType` 空串；删除同订单（`GetVoucherDataById`、`Delete`）；审核 `ConfirmApp(头, DomMsg)` by-ref `{1}`，弃审 `CancelconfirmApp(头, 体)`；整单关闭 `CloseApp(头)`、打开 `OpenApp(头)`；新增 `GetVoucherNO(头, "27", err, no)` 后 `VoucherSave2(…, 2, "")`，空白 DOM 同采购发票。表体数量列 `fquantity`；金额列：`ioricost` 原币单价、`ioritaxcost` 原币含税单价、`iorimoney` 原币金额、`ioritaxprice` 原币税额、`iorisum` 原币价税合计、`funitprice` / `ftaxprice` 本币单价、含税单价、`imoney` 本币金额、`itaxprice` 本币税额、`fmoney` 本币价税合计。卡片必输：`ccode`、`ddate`、`fquantity`、`drequirdate`、`cexch_name`、`iexchrate`。
+- 请购单行的需求跟踪列是 `SoType`、`SoDId`、`csocode`、`irowno`。库内过程 `SA_CheckSoUsedByPu` 认两种销售来源：`SoType=1` 时 `SoDId` 是销售订单行 `iSOsID` 的文本，`SoType=5` 时 `SoDId` 是销售订单号；视图 `pu_AppBody`、`copyapplist` 另有 `SoType=4`（`SoDId` 为需求分类号）。桥只写 `SoType=1`。
+- `VoucherSave2` 按行 DOM 上的 `irequiretrackstyle` 放行 `sotype=1`：2（按订单行）才接受，空、0、1、3、4、5 回「第[1]行需求跟踪方式输入错误！」；不读数据库里的存货属性。取值同视图 `pu_AppBody`：`Inventory.bTrackSaleBill` 打开时为 `Inventory_Sub.iRequireTrackStyle`（空、0 按 2），否则 0。新增行由桥按此写属性。保存请购单不回写 `SO_SODetails`；参照生成采购订单时组件带 `sotype=1` 保存成功，不需要该属性。已实测。
+- 请购单 `VoucherSave2` 不核对币种名称：币种档案里没有的名称也保存成功，桥在新增、修改前核对。外币行按所给汇率落 `iExchRate`、原币与本币金额列。已实测。
+- 取价 `VoucherCO_PU.DoGetCost(iGetCostType, 头, 体, sErr)`（`体`、`sErr` 按引用）可无界面调用，取价类型 0、1、2 结果一致，3 不取。取价方式是 `PU.cOtherCostEditMode`：「手工录入」不取；「最新价格」按 `PU.cCostSource` 取最新单据价；「取自供应商存货价格表价格」查 `Ven_Inv_Price`（供应商或通用价、存货、供应类型、生效期、数量下限、币种）。取到时写行上的 `iunitprice`、`itaxprice`、`ipertaxrate`、`btaxcost` 和金额列，会覆盖行上已有单价；价格表没有记录时写 0。订单参照请购单时桥在 `PU.bCopyCGQGDToCGDDReGetCost` 打开且调用方没给单价的行调用它。价格表方式下 `VoucherSave2` 保存订单时要求每行供应商+存货在价格表中有记录（「第[n]行供应商+存货在供应商存货价格表中没有记录!」）。已实测。
+
+### 运费发票（`cPBVBillType=03`）
+
+- 同一组件 `VoucherCO_PU`、vt 4，`Init` 的单据键 `ypurbill`；卡片 2502，表头 `iVTid` 取该卡片的缺省模板。空白单据、`AddNew`、`VoucherSave2`、复核、删除与专用发票相同（实测）。`AddNew` 的缺省：`cPBVBillType=03`、`iDiscountTaxType=1`、税率 7。
+- 金额与组件 `BodyCheck` 逐项一致（实测，本币和外币）。应税内含（`iDiscountTaxType=1`）：税额 = round(价税合计 × 税率)，无税金额 = 价税合计 − 税额，由无税金额反算时价税合计 = round(无税金额 ÷ (1 − 税率))。应税外加（0）：无税金额 = round(价税合计 ÷ (1 + 税率))。外币的本币无税金额、价税合计各乘汇率取两位，本币税额取差。
+- `iCost` 是本币**含税**单价，`bTaxCost=False`；没有数量的行只有金额，三个单价都为空。
+- 行 `bExBill=1`。三种发票的 `bExBill` 都取存货的「应税劳务」属性 `Inventory.bService`（客户端参照存货时由此带出）。
+- 只收应税劳务存货是客户端的规则（U8 帮助）；组件保存修改时不核对存货属性，也不核对供应商的「服务」属性（实测），前者由桥核对。
+- 没有参照生单：窗体 `2502_ypurbillb` / `2502_ypurbillr` 没有「参照生单」按钮，U8 帮助写明只能手工录入或拷贝发票。「普通业务必有订单」在帮助里只列专用、普通发票，桥对运费发票不核对该选项。
+- 应付一侧按往来单据类型 `03` 处理：应付审核、制单、重做、取消制单、核销、转账、并账、红票对冲、汇兑损益、票据背书都与 `01`、`02` 走同一路径（实测）。
+- 参照蓝字采购发票红冲：帮助把采购发票的来源发票称为「拷贝」，拷贝入口没有单独权限；`PurBillVouchs.iSBsID` 是直运业务的销售发票行，`fretquantity` 是累计退税数量，没有指向蓝字采购发票的来源列和累计数，桥因此不提供。依据是帮助、元数据和组件文本，没有在客户端操作核对。
 
 ### 已审核采购订单的变更（`vouchers/change`）
 
@@ -595,6 +628,22 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 列宽 nvarchar(20)：姓名超过 20 个字符时，桥按截断后的值比较锁定人；U8 对超长姓名截断还是报错未验证。
 - 桥在修改、删除、审核、弃审前按 `cLocker` 挡住其他操作员，只允许锁定人本人解锁。U8 的 `VerifyVouch` 不看锁定人（见「与 U8 客户端行为的对照」）；`Save`、`Delete` 是否自行拒绝被锁定的订单、其他操作员能否在 U8 中解锁，未验证。
 
+### 供应商存货调价单（卡片 pu03）
+
+- `VoucherCO_PU.Init` 用 VT 15、`sBillType` 空串。`VoucherSave2`、`GetVoucherDataById` 不支持 VT 15：返回空串但什么都不保存、不读取。保存用 `VoucherSave(头, 体, 状态, curId)`，状态 2 新增、1 修改，`curId` 按引用返回新主键；空白 DOM 用 `GetVoucherData(头, 体, " 1=2 ")`。单号由 `GetVoucherNO(头, "pu03", err, no)` 取，`ccode` 为空时 U8 报「调价单号不能为空」。
+- 表体 `operationtype`：0 新增价格（审核时插入 `Ven_Inv_Price`，`ipriceautoid` 记明细 `autoid`）、1 变价（更新 `Autoid=ipriceid` 的行）、2 删除该行。1、2 所指的价格行不存在时组件照样审核成功、什么都不做，由桥先 409。
+- `VerifyVenAndInvPrice(体, 头)` 检查价格是否已存在，并填 `ipriceid`、`ijusttaxprice`、`ijustprice`。返回文本且有行 `multilineserror=1` 时客户端拒绝；只有文本时客户端问「是否覆盖」，选是才继续。
+- 审核顺序同客户端：`VerifyVenAndInvPrice` → 确认覆盖后 `UpdatePriceJust(头, 体)`（带 `ipriceid` 的新增行改成变价行，库和 DOM 都改）→ `VerifyVenAndInvPriceForUpdate(体, 头)` → `ConfirmVenInvPrice(头, 体)`。都在请求连接的事务里，可回滚。
+- 审核时桥先在事务里锁住本单各行供应商、存货的价格范围和所指价格行（`updlock, holdlock`），别的连接到事务结束前不能改这些价格；再记下由本单明细插入过的价格行，审核后每个新增行须恰好多出一条。
+- 弃审 `CancelConfirmVenInvPrice(头)` 只清审核信息，价格表不变：新增、修改过的价格保留，删除的不恢复。弃审后再审核若不调 `UpdatePriceJust`，价格行会再插入一遍。
+- 新增行 `bendpricelist=1` 时，同供应商、存货、币种、供应类型的未失效价格的失效日期写成新价格的生效日期；选项 `PU.bJustAutoEndPriceListInQty` 打开时还要求数量下限相同。选项 `PU.bNewPriceJustAutoEndPriceList` 只是这个标志的缺省值，审核时不读。
+- `VerifyVenAndInvPriceForUpdate` 没有问题时返回空串，`UpdatePriceJust` 之后也是（已实测），所以非空一律当拒绝。
+- 新增行保存时留下的 `ipriceid` 是当时命中的价格行。审核前桥清空它再调 `VerifyVenAndInvPrice` 重填：命中的价格行已被删除时，审核插入新行（已实测）。
+- 修改时把 `denddate`、`cbodymemo`、`ctermcode` 置空串，`VoucherSave` 存成 NULL，不会变成 1900-01-01。同一次保存可以同时新增、修改、删除行。已实测。
+- 审核日期 `dverifydate` 是登录日期，`cAuditTime` 是服务器时间（已实测）。
+- 行上带自由项时，存货除启用该自由项外还要设为报价自由项（`Inventory_Sub.bPurPriceFree1`–`10`），否则 `VoucherSave` 拒绝：「第[n]行自由项[1]不是报价自由项，不能输入！」。
+- 供应类型 4（进口）的行必须有 `ctermcode`，否则 U8 拒绝：「第[n]行贸易术语不能为空，请检查！」。已审核的单据 `Delete` 由 U8 拒绝，但 `VoucherSave` 不拒绝，由桥 409。
+
 ## 8. 库存
 
 登录 `ST`，`USERPCO.VoucherCO`，`IniLogin` 之后调用。单据类型短码：采购入库 `01`、其他入库 `08`、其他出库 `09`、产成品入库 `10`、材料出库 `11`、调拨 `12`、销售出库 `32`；形态转换 `15`、调拨申请 `62`、盘点 `18`、货位调整 `19`、期初结存 `34`。
@@ -603,14 +652,15 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 | --- | --- | --- |
 | 读取、审核、弃审、删除 | `Load`、`Verify` / `UnVerify` / `Delete`，都只传到 `bList`，共 9 个参数 | 仓库启用货位时 U8 拒绝没有货位的单据；库存不足有专门提示 |
 | 新增 | `Insert`，13 个参数；新主键在下标 6 | 空白 DOM 用各单据的表头表体视图 `where 1=2` |
-| 修改（实测扩展） | `Load` → 改 DOM → 12 参 `Update` | 有来源采购入库（订单 / 到货单 / 来料检验单）支持改单价/税率、加量及订单/到货来源新增行；实测订单来源采购入库（生单 `Insert("01")` 与修改 `Update("01")`）与到货单生单（`VoucherSave2` mode=2）均由 U8 按 `PU.bOverPO` 与存货 `fInExcess`（小数比例，`NULL` 或 `0` 均按不允许超额处理；`ST.bOverOrder` 不影响采购入库）自行校验并透传原文：选项关闭超 `iQuantity` 时 U8 拒「数量不能大于所参照订单的数量」，打开时上限 `iQuantity × (1 + fInExcess)`，超限拒「超过入库上限比例控制」（采购入库）或「累计到货数量大于订货数量」（到货单生单 mode=2）；仅到货单修改（`VoucherSave2` mode=1）U8 不拦截，由桥 `PuPoCap` 管控；无来源红字采购入库（`bredvouch=1`）支持改表头、改价、加量、新增行与换存货且保持 `bredvouch=1`（参照退货单生成的红字入库单仍拒改）；无来源材料出库（`cSource='库存'`）在 `ST.ballowAddnewVouch=True` 时组件实测仍放行已有单据 `Update`，桥按该选项 409 拦截；产成品入库参照生产订单与合并检验支持改数量（实测 `ST.bOverMPIn=True` 时 U8 放行至 `Qty × (1 + fInExcess)`、超限拒「超过入库上限比例控制」，`False` 时拒「入库单数量不能大于所参照订单的数量」；合并检验同步回写 `QMMergeCheckDetail.FSUMQUANTITY`、`QMCHECKVOUCHER.FsumQuantity`、`mom_orderdetail.QualifiedInQty`），参照产品不良品处理单时 U8 实测增减数量均拒「入库数量合计必须等于降级后数量」；来源库存的销售出库换仓库组件实测不查 `ST.bCanModifySaleoutWh`，桥按 `SaleOutWhRule` 跟随该选项并拒绝货位/批次行；组件实测仅对已探单据（`08`/`09`/`12`/`62`/`11`/`01`）的无货位行开放原位换 `cInvCode`（统一校验新存货存在、未停用、非劳务、非序列号与批次/保质期并清空旧批次/日期/辅计量），`13`/`14`/`15`/`19`/`32` 保持拒绝 |
+| 修改（实测扩展） | `Load` → 改 DOM → 12 参 `Update` | 有来源采购入库（订单 / 到货单 / 来料检验单）支持改单价/税率、加量及订单/到货来源新增行；实测订单来源采购入库（生单 `Insert("01")` 与修改 `Update("01")`）与到货单生单（`VoucherSave2` mode=2）均由 U8 按 `PU.bOverPO` 与存货 `fInExcess`（小数比例，`NULL` 或 `0` 均按不允许超额处理；`ST.bOverOrder` 不影响采购入库）自行校验并透传原文：选项关闭超 `iQuantity` 时 U8 拒「数量不能大于所参照订单的数量」，打开时上限 `iQuantity × (1 + fInExcess)`，超限拒「超过入库上限比例控制」（采购入库）或「累计到货数量大于订货数量」（到货单生单 mode=2）；仅到货单修改（`VoucherSave2` mode=1）U8 不拦截，由桥 `PuPoCap` 管控；无来源红字采购入库（`bredvouch=1`）支持改表头、改价、加量、新增行与换存货且保持 `bredvouch=1`；参照退货单的红字和外币采购入库同样走 `Update("01")`（已实测：红字改数量、单价、备注，增删行，退货行 `fValidInQuan` 与订单行 `freceivedqty` 按带符号的差额回写；外币改数量、原币单价、本币单价、税率，U8 保留送入的原币与本币金额）；来料不良品处理单来源的同样走 `Update("01")`（未经实测）；无来源材料出库（`cSource='库存'`）在 `ST.ballowAddnewVouch=True` 时组件实测仍放行已有单据 `Update`，桥按该选项 409 拦截；产成品入库参照生产订单与合并检验支持改数量（实测 `ST.bOverMPIn=True` 时 U8 放行至 `Qty × (1 + fInExcess)`、超限拒「超过入库上限比例控制」，`False` 时拒「入库单数量不能大于所参照订单的数量」；合并检验同步回写 `QMMergeCheckDetail.FSUMQUANTITY`、`QMCHECKVOUCHER.FsumQuantity`、`mom_orderdetail.QualifiedInQty`），参照产品不良品处理单时 U8 实测增减数量均拒「入库数量合计必须等于降级后数量」；来源库存的销售出库换仓库组件实测不查 `ST.bCanModifySaleoutWh`，桥按 `SaleOutWhRule` 跟随该选项并拒绝货位/批次行；组件实测仅对已探单据（`08`/`09`/`12`/`62`/`11`/`01`）的无货位行开放原位换 `cInvCode`（统一校验新存货存在、未停用、非劳务、非序列号与批次/保质期并清空旧批次/日期/辅计量），`13`/`14`/`15`/`19`/`32` 保持拒绝 |
 | 修改 | `Load(type, "id=<id>", 头, 体, pos, err, false, "")`（`pos` 可能为 null，换成空 DOM），`Update(type, 头, 体, pos, err, conn, msg, true, true, false, "", true)` | 返回布尔，错误文本在第 5 个参数。U8 自行写修改人、修改日期 |
 | 销售出库修改 | `IniLogin(login, "")` by-ref `{1}`；`Load("32", "id=<id>", …)` by-ref `{2,3,4,5}`，表头和行 `editprop=M`；`Update("32", …)` 同上 | 返回 true，留在请求连接的事务里；U8 按数量差调整发货行 `fOutQuantity` |
 | 调拨单审核 | `Verify("12", id, err, conn, ufts, msg, true, true, false, new DispatchWrapper(null), "", dict)`，`dict` 为 `Scripting.Dictionary` | `dict.Keys` 是生成的其他出库和其他入库单主键。弃审用 9 参数版本，会删除这两张未审核的生成单 |
 | 采购入库 ← 采购订单 | 视图 `zpurrkdhead`、`zpurrkdtail`，`Insert("01", …)`。表体 `iposid` 为订单行主键 | CO 回写订单行累计入库 `iReceivedQTY` |
 | 采购入库 ← 来料检验单 | 同上，行上带 `icheckidbaks`、`iarrsid`、`ccheckcode`；货位仓库另带 `cPosition`，货位 DOM 传空（参照采购订单、采购退货单同样） | `Insert` 不检查货位：货位仓的行不带 `cPosition` 也照存，`cPosition` 为 NULL、不写 `InvPosition`，所以桥生单前自行核对。U8 回写检验单累计入库、到货行和订单行累计数，并写 `InvPosition`；删除时先清货位再删，全部回退 |
-| 采购入库 ← 来料不良品处理单（QM05） | 同上（`Insert("01", …)`，视图 `zpurrkdhead` / `zpurrkdtail`），表头 `csource=来料不良品处理单`，供应商取处理单，部门、业务类型、币种、税率、到货单号取到货单；表体 `irejectids`（处理单表体 `AUTOID`）、`crejectcode`、`icheckidbaks` / `ccheckcode`（处理单的检验单）、`iarrsid`、`iposid`；存货、数量用处理后存货 `CDIMINVCODE`、处理后数量 `FDIMQUANTITY`，单价取采购订单行 | 处理单没有累计入库数列，已入库数按 `rdrecords01.iRejectIds` 汇总；U8 入库后置 `QMREJECTVOUCHERS.BFLAG=1`。U8 只接受一次入库全部处理后数量。一张入库单可挂同一处理单的多个表体行（U8 也允许一张入库单挂多张处理单）。删除时 `BFLAG` 回退由桥在同一事务里核对 |
-| 红字采购入库 ← 采购退货单 | 同上，`Insert("01", …)`；表头 `bredvouch=1`、`csource=采购到货单`、`carvcode` / `darvdate` / `ipurarriveid` 指向退货单，行 `iarrsid` = 退货单行 `Autoid`、`cbarvcode`、有订单行时 `iposid` / `cpoid`，`corufts` 取退货单表头 `ufts`，`iquantity` / `inquantity` 和金额为负 | U8 待入库视图 `pu_v_preparestockbyarrforst` 对退货行按 `iQuantity - fValidInQuan - fInValidInQuan`（负数）算可入库，U8 回写退货行 `fValidInQuan`（负）；订单行 `iReceivedQTY` 是否减少未验证（桥只记审计）。`ST.VouchSource` 无「采购退货单」，来源写「采购到货单」 |
+| 采购入库 ← 合并检验的来料检验单（`BMERGECHECKFLAG=1`） | 同来料检验单，一个合并来源一行：`imergecheckautoid`=`QMMergeCheckDetail.AUTOID`，`iarrsid` 取该来源的 `SOURCEAUTOID`，`iposid` 取该到货行的订单行，`icheckidbaks` 仍是检验单 `ID`，`corufts` 是检验单表头的（同 U8 参照查询 `arrcheckrefer`） | U8 回写来源 `FSUMQUANTITY`、检验单 `FsumQuantity`（= 来源合计）、到货行 `fValidInQuan`、订单行 `freceivedqty`，来源入完时 `BPUINFLAG=1`；`Update`（改数量、删行）和 `Delete` 按同样的列退回。可只入部分数量、分多张入库 |
+| 采购入库 ← 来料不良品处理单（QM05） | 同上（`Insert("01", …)`，视图 `zpurrkdhead` / `zpurrkdtail`），表头 `csource=来料不良品处理单`，供应商取处理单，部门、业务类型、币种、税率、到货单号取到货单；表体 `irejectids`（处理单表体 `AUTOID`）、`crejectcode`、`icheckidbaks` / `ccheckcode`（处理单的检验单）、`iarrsid`、`iposid`；存货、数量用处理后存货 `CDIMINVCODE`、处理后数量 `FDIMQUANTITY`，单价取采购订单行 | 处理单没有累计入库数列，已入库数按 `rdrecords01.iRejectIds` 汇总；U8 入库后置 `QMREJECTVOUCHERS.BFLAG=1`。U8 只接受一次入库全部处理后数量。一张入库单可挂同一处理单的多个表体行（U8 也允许一张入库单挂多张处理单，此时表头订单号、到货单号、检验单号只在各行相同时写，行上写 `cbarvcode` / `dbarvdate`）。删除时 `BFLAG` 回退由桥在同一事务里核对 |
+| 红字采购入库 ← 采购退货单 | 同上，`Insert("01", …)`；表头 `bredvouch=1`、`csource=采购到货单`、`carvcode` / `darvdate` / `ipurarriveid` 指向退货单，行 `iarrsid` = 退货单行 `Autoid`、`cbarvcode`、有订单行时 `iposid` / `cpoid`，`corufts` 取退货单表头 `ufts`，`iquantity` / `inquantity` 和金额为负 | U8 待入库视图 `pu_v_preparestockbyarrforst` 对退货行按 `iQuantity - fValidInQuan - fInValidInQuan`（负数）算可入库，U8 回写退货行 `fValidInQuan`（负）；订单行 `freceivedqty` 同量减少（退货参照到货单或采购订单都一样），`iReceivedQTY` 不变；删除时两者还原（已实测）。参照多张退货单时表头 `carvcode` / `darvdate` / `ipurarriveid` 为空（已实测）。行上的自由项照抄退货行，保质期列按结存带、没有结存记录时照抄退货行（未经实测）。`ST.VouchSource` 无「采购退货单」，来源写「采购到货单」 |
 | 采购入库 ← 蓝字到货单 | 同上，`Insert("01", …)`；表头 `csource=采购到货单`、`carvcode` / `darvdate` / `ipurarriveid` 指向到货单、`bredvouch=0`，`cordercode` 只在各行属同一张订单时写；行 `iarrsid` = 到货行 `Autoid`、`cbarvcode` / `dbarvdate`、有订单行时 `iposid` / `cpoid`，单价、税率取到货行（`iOriCost` / `iOriTaxCost` / `iTaxRate` / `bTaxCost`），批号缺省为到货行批号，保质期与自由项沿用到货行；不写 `corufts` | 与 U8 界面生成的入库一致（`iarriveid` 为空）。U8 回写到货行 `fValidInQuan`（累计入库），订单行写 `freceivedqty`。剩余可入库 = U8 视图 `pu_arrbody.fininquantity`（`iQuantity - fRefuseQuantity - fValidInQuan - fInValidInQuan`）。「普通业务必有订单」打开且订单已有到货单时，参照订单生成入库 U8 报「该操作会造成订单到货和入库同时存在」。未经完整实测 |
 | 采购入库 ← 多张采购订单 / 到货单 / 来料检验单（`sources`） | 同上各行，同一 `Insert("01", …)`，表体每行写自己的来源。表头：多张订单时 `cordercode` 是第一行的订单（U8 界面生成的单据如此）；多张检验单时 `cordercode`、`carvcode` / `darvdate` 只在各行相同时写，`cchkcode` 为空，行上写 `cbarvcode` / `dbarvdate`（U8 界面如此）；多张到货单照多张检验单的写法，到货单号、日期、`ipurarriveid` 为空（没有界面生成的单据可对照） | 实测三种来源都保存成功：各订单行 `iReceivedQTY`、到货行 `fValidInQuan`、检验单 `FsumQuantity` 按各自数量回写，审核、弃审正常，删除后全部退回。修改新增另一张来源的行同样回写；表头属性写空串时 U8 存为 `NULL` |
 | 采购入库（无来源） | 同上，表头 `csource=库存`、`cbustype=普通采购`、`vt_id=27`，表体不带来源行 id；`Update("01", …)` 同其他入库 | 无回写；价税由桥按采购公式算（见「金额」）。表头 `itaxrate` 可为空；采购选项 `bPTHavePO` 为 True 时 U8 拒绝（「普通采购必有订单，存货[x]不能手工录入」）；货位仓库审核时要求行上 `cPosition`，行上带 `cPosition`、货位 DOM 传空时 U8 在保存时写 `InvPosition`。带生产日期和失效日期时 U8 原样保存，并从档案带出 `iMassDate`、`cMassUnit`；不补「有效期至」`dExpirationdate` / `cExpirationdate` |
@@ -620,6 +670,21 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 订单行与到货的累计数（账套副本只读核对）：直接入库只写 `iReceivedQTY`，不写 `iArrQTY`；经到货入库记 `freceivedqty`，超收时大于 `iArrQTY`。U8 待入库视图对到货行取 `数量 − 合格入库 − 不合格入库 − 质检损耗 − 拒收`（不减 `fRetQuantity`），退货行单独按负数列出，两者相抵。
 
 实测（订货、到货、入库各 100）：采购退货 20 在保存时把 `iArrQTY` 减到 80、`fPoRetQuantity` 记 20；红字入库保存时 `freceivedqty` 减到 80，退货行 `fValidInQuan` 为 -20。到货拒收 20 在保存时把 `iArrQTY` 减到 80、`fPoRefuseQuantity` 与到货行 `fRefuseQuantity` 记 20，`fPoRetQuantity` 不变。
+
+到货、退货、拒收的数量和件数（实测，账套数量小数位 `AA.iStrsQuanDecDgt` 为 2，件数小数位 `AA.iNumDecDgt` 为 4）：
+
+- 单据行 `PU_ArrivalVouchs.iNum` 按 6 位小数存；到货单、退货单的生单和修改：U8 把每行的新数、原数各按账套小数位（件数 `iNumDecDgt`，数量 `iStrsQuanDecDgt`，四舍五入）加、减到来源，再把累计数舍入到同样的位数。件数 2.142857 → `iArrNum` +2.1429；数量 1.004 改 1.005 → +0.01；累计数 5.005 再到货 2 → 7.01。
+- 删除整单按 6 位减回，不舍入：1.03（单据 1.025）删除后剩 0.005，累计件数会留下 -0.000033 这样的零头。没有改动的行、只改表头时来源累计数不变，零头也不动；只改行备注时累计数会舍入。
+- 拒收单的生单、修改、删除都按 6 位加减，不舍入：拒收 1.111111 → `fRefuseQuantity`、`fPoRefuseQuantity` +1.111111，`iArrQTY` 5.005 → 3.893889。固定换算的存货，U8 随后按「累计拒收数量 ÷ 换算率」重算到货行 `fRefuseNum`（不看单据行的件数），订单行 `fPoRefuseNum`、`iArrNum` 仍按单据行件数加减。
+- 单据行的件数 U8 保存时不重算：件数与换算率不符的旧单据只改备注，`iNum` 不变。
+- 桥按以上规则算出每个（累计列，来源行）保存后应有的数，须完全相等（`PuMoves`）。
+- 数量小数位多于账套设置的单据，累计数舍小之后 U8 会拒绝删除（「到货单所对应的订单行的累计到货数量和累计到货件数不能小于零」）；删除退货单后 `fRetQuantity` 剩正的零头时，U8 拒绝删除该到货单的入库单（「入库单所参照的到货单的入库量不能小于退货量!」）。先把数量改成账套小数位以内再删除即可避免。
+- 到货单动 `iArrNum`、`fPoArrNum`；退货单动原到货行 `fRetNum` 和订单行 `fPoRetNum`、`iArrNum`；拒收单动原到货行 `fRefuseNum` 和订单行 `fPoRefuseNum`（加）、`iArrNum`（减）。没有辅计量的行件数都是 0，不变。
+- 参照到货单的退货单：累计退货的数量、件数大于该行 `fValidInQuan`、`fValidInNum` 时 U8 拒绝「本次累计退货数量/件数大于合格入库数量/件数，不能保存！」，`fValidQuantity` 是否有值不影响。参照到货单的入库单未审核时 `fValidInQuan` 已回写，可以退货。
+- 有换算率的存货件数为 0 时 `VoucherSave2` 拒绝「第[1]行件数不能为 0，请检查！」。浮动换算的行，U8 保存修改时按数量 ÷ 件数重写 `iinvexchrate`。
+- 到货单、退货单、拒收单保存时不核对自由项的值；库存单据保存时核对，值不在自定义项档案（`UserDefine`，自由项 1 的 `cID` 是 20）里就拒绝「自由项1非法，请重新输入」，与自由项设置里的 `bArchive`、`bCheckVal`（测试账套都是 0）无关。
+- 一张退货单参照两张到货单或两张订单、一张拒收单参照两张到货单，U8 都接受，保存和删除时各来源分别回写；表头 `cpocode` 写第一张来源的订单号。
+- 自建存货时模板的零售计量单位 `cShopUnit` 若不在新的计量单位组里，EAI 拒绝「零售计量单位不存在！」，须一并给 `cshopunit`。
 
 ### 采购、库存单据的读取
 
@@ -688,10 +753,20 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 `MakeOutVouch` 没有表头表体覆盖参数（第二个参数是输出的单号集合），U8 按发货行带出仓库、批号、货位。因此桥在按数量改回之后、同一个事务里再加一步，走同一事务内改单路径（`StockDomLoad` 在请求连接上构造可更新 DOM，`Update("32")`）：
 
 - 该发货行的第 1 行改为请求的第 1 次：`iQuantity`（有 `iNQuantity` 列时一并改，辅数量按换算率、有单位成本时金额按数量重算）、`cBatch`、`cPosition`，`editprop=M`；请求次数多于行数时 `cloneNode(true)` 这一行追加（保留 `iDLsID` 等来源关联和单价，清掉 `AutoID`、`cbsysbarcode`，`irowno` 顺延，`editprop=A`）；行数多于次数时多出的行 `editprop=D`。表体 `iDLsID` 不唯一，一个发货行对应多行出库是 schema 允许的。
-- 换批号的行（含克隆行）先清 `cBatchProperty1..10`、`dMadeDate`、`dVDate`、`iMassDate`、`cMassUnit`、`cExpirationdate`、`dExpirationdate`、`iExpiratDateCalcu`，再按 `AA_BatchProperty`（`cInvCode`、`cBatch`、`cFree1..10`）填 `cBatchProperty1..10`；日期属性按 `yyyy-mm-ddThh:mi:ss` 写。改数量时 `iNNum` 按 `iNQuantity` 和换算率重算。只带数量的请求行不动。
+- 换批号的行（含克隆行）先清 `cBatchProperty1..10`、`dMadeDate`、`dVDate`、`iMassDate`、`cMassUnit`、`cExpirationdate`、`dExpirationdate`、`iExpiratDateCalcu`，再按 `AA_BatchProperty`（`cInvCode`、`cBatch`、`cFree1..10`）填 `cBatchProperty1..10`，保质期存货的日期列按结存带（见「保质期存货的批次日期列」）；日期属性按 `yyyy-mm-ddThh:mi:ss` 写。改数量时 `iNNum` 按 `iNQuantity` 和换算率重算。只带数量的请求行不动。
 - 货位 DOM 传空，U8 保存时写 `InvPosition`；提交前核对带 `cPosition` 的行在 `InvPosition` 中有同货位记录，否则回滚。
 - 单据已有 `InvPosition`（发货行带了货位）时不改，按 409 回滚；先 `ClearPosition` 再 `Update` 的改法未验证，桥不实现。数量、批号不变只用 `positions` 重新分配货位的，不经 `Update`，用 `SavePositionByTempTable` 整体替换（见「一行多货位」）。
 - 预检的可用量公式见「SQL」一章；货位存量取 `InvPositionSum.iQuantity`（按仓库、货位、存货、批号、自由项）。U8 保存时的库存检查仍可能拒绝（409 带原文，整笔回滚）。
+
+### 保质期存货的批次日期列
+
+- `CurrentStock` 的唯一键是仓库、存货、`ItemId`（自由项）、批号、代管商、销售订单类型和行，不含日期：一个批号在一个仓库只有一条记录、一组日期。销售订单类型和行（`iSoType`、`iSodid`）只对供需政策 LP 且「特殊订单」、行上没有勾 `bLPUseFree` 的存货有值，其余为 0 和空（取自 U8 库存对账的分组条件）。`InvPositionSum` 有代管商、没有销售订单列。
+- 出库方向单据行写齐结存记录的 `dMdate`→`dMadeDate`、`dVDate`、`iMassDate`、`cMassUnit`、`cExpirationdate`、`dExpirationdate`、`iExpiratDateCalcu` 后 `Insert` / `Update` 成功，扣在原记录上（已实测材料出库、其他出库、红字采购入库、调拨、货位调整、销售出库换批号、发货单生单）。列名差异：调拨单批号是 `cTVBatch`、失效日期是 `dDisDate`（货位调整单同），发货单生产日期是 `dMDate`。
+- 单据行上的日期与结存记录不同时 U8 照收，结存记录改成单据上的日期（实测其他出库）；同一批号再入库给另一组日期同样照收并改记录。接口对出库方向这种请求 409。
+- 参照订单生成发货单时，只给批号、不给日期，U8 报「是保质期管理,请输入失效日期」。
+- 订单来源采购入库 `Update("01")` 新增行带档案保质期时，U8 按失效日期和保质期天数重算生产日期（给 01-01 与 12-31、30 天，落库生产日期 12-01）。
+- 结存记录没有保质期天数时（`other_in` 不给 `imassdate` 时 U8 不按档案补，所以接口在其他入库、产成品入库新增时按档案补），出库单换批号保存后原批号记录的生产日期可能被清空（实测一次：发货单行没有保质期天数、销售出库换批号）。
+- 销售出库换批号（`Update("32")`）后删除出库单：发货行批号不变，`CurrentStock.fOutQuantity` 留在换成的批号上（在保质期存货上实测，其他批次存货未核对）。
 
 ### 货位
 
@@ -719,11 +794,21 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 
 - 存储：每类单据一张明细表（采购入库 `ST_SNDetail_PUIN`、其他入库 `ST_SNDetail_OtherIN`、其他出库 `ST_SNDetail_OtherOut`、产成品入库 `ST_SNDetail_PROIN`、材料出库 `ST_SNDetail_MaOut`、销售出库 `ST_SNDetail_SaleOut`、调拨 `ST_SNDetail_Tran`），`iVouchID` 是表头主键、`iVouchsID` 是表体主键，一件一行；`(cInvCode, cInvSN)` 没有唯一索引，唯一性由 U8 组件保证。每个序列号的当前状态在 `ST_SNState`。
 - `ST_SNState.iSNState`：入库单保存后 1，入库单审核后 2（在库）；出库单保存后 3，出库单审核后 4。弃审退回上一状态；删除入库单时状态行删掉，删除出库单时回到 2。调拨单保存后调出的序列号为 3；审核时 U8 生成的其他出入库单带上同样的序列号明细，弃审时随生成单一并删掉（状态回到 3）。这些变化都由 `USERPCO.VoucherCO` 的 `Verify` / `UnVerify` 和下述删除调用自己完成，桥不写这两张表。
+- `ST_SNState` 没有 `ufts` 列；状态值 0 到 15 的名称见 `UFSTSNSet.xml` 的 `statedefines`。同一文件的 `Vouch` 节给出每张 `ST_SNDetail_*` 明细表对应的表头表（`sMTable`）和单据短码，[序列号查询](ref/stock/serials.md#history)按它对应。发货单、发票、生产订单上的序列号在 `SA_SNDetail_Disp`、`SA_SNDetail_Bill`、`mom_SNDetail`，对应关系同 U8 的序列号流水账过程 `SP_ST_SNLSZ`；`KC_SNDetail_Disp` 是拣货单（`KC_SaleOutOrder`）的序列号，按视图 `KC_SNDetail_DispV` 以 `isdid` 对应拣货单行。
 - `USERPCO.VoucherCO.Insert` 不收序列号（参数里只有表头、表体、货位三个 DOM）。不录序列号也能保存；审核时 U8 拒绝「存货[..]的序列号录入个数不等于数量！」。
 - 录入：`UFSTSNCO.clsUFSTSNCO`。`Init(login, cn, err)`（by-ref `{0,1,2}`）后，`Load(cn, 短码, domSN, domSNHead, err, domH, domB, bAddew=true)`（by-ref `{0..7}`；短码与 VoucherCO 相同，如 `08`、`12`）按表体每行数量给出 `editprop=A` 的空行（只给序列号管理的存货，仓库、货位、批次已带好）；表头、表体 DOM 取 U8 的视图 `V_ST_SNRdrecord<短码>` / `V_ST_SNRdrecords<短码>`（材料出库表体 `V_ST_SNRdreCords_MA`，调拨 `V_ST_SNTransVouch` / `V_ST_SNTransVouchs`）。U8 新加的 `z:row` 不带命名空间，XPath 选不到，取 `xml` 重新 `loadXML` 后再填 `cinvsn`。然后 `Save(cn, 短码, 操作, domH, domB, domSN, err, bSelfTran=false)`（by-ref `{0..7}`），在调用方事务里写明细和状态，回滚即撤销；操作串（`add`、`A` 等）不影响结果，按 `editprop` 处理。入库的序列号已在库或已录入、出库的序列号不在库时 `Save` 返回 false，`err` 为「存货[..]序列号[..]不符合当前单据约束条件…该序列号目前状态处于…，当前操作需要处于以下状态：…」。
 - 对照：`USERPCO.SNCO`（`IniLogin` 后）的 `Update("08", domSN, err, "add", cn)` 传同样的序列号 DOM 返回 false、`err` 为空、什么也没写（`List` 传 DOM 可以读），所以录入用 `UFSTSNCO`。
 - 删除：单据有序列号明细时，`VoucherCO.Delete` 以 `bList=false` 调用在服务进程里弹模态界面卡死（同货位）；`bList=true` 返回 false（`msg` 是缺货提示 DOM）。正确做法：同一事务里先 `UFSTSNCO.clsUFSTSNCO.Save_Batch(cn, 短码, "del", "<单据主键>", ufts, err, bSelfTran=false)`（by-ref `{0..6}`，返回 true，明细删掉、状态退回），再照常 `Delete(bList=false)`。`Save_Batch` 的操作串只有 `del` 有效（`delete`、`Delete`、`D` 都返回 false）；以 `editprop=D` 的行调 `Save` 返回 false、不删除。
-- 修改有序列号明细的单据（`VoucherCO.Update`）没有实测，桥拒绝。
+- 红字：`GetsVouchtypeFromBaseType(cn, domH, domB, 短码)`（by-ref `{0..3}`）按表体数量的正负给出序列号单据类型，数量为负的 `01`、`11` 返回 `01R`、`11R`。`Load`、`Save`、`Save_Batch` 仍传基础短码，组件自己换算；`Load(bAddew=true)` 按数量绝对值给空行。实测状态：红字采购入库 2 → 3，审核 4；红字材料出库 4 → 1，审核 2；弃审、删除逐步退回。
+- 参照生成的采购入库、调拨单在 `Insert` 之后同样这样写，来源累计数不受影响。
+- 仓库「序列号管理」（`Warehouse.bControlSerial`）没打开时，`Save` 只写明细，不建 `ST_SNState`，也不检查是否在库。
+- 新单和增行的序列号、多货位（`positions`）写到哪一行：U8 把请求的行号 `irowno` 原样存进表体，但没有依据说明表体主键按请求次序分配，所以桥按 `irowno`、存货和来源行主键（`iPOsID`、`iArrsId`、`iCheckIdBaks`、`imergecheckautoid`、`iRejectIds`、`iMPoIds`、`iMaIDs`、`iTRIds`、`iDLsID` 中该单据类型有的）对应保存后的行，对不上或不唯一时 409 并回滚。
+- `Load(bAddew=true)` 对传入表体的每一行按数量逐件给空行，桥只传要写序列号的明细行。同一张单据另有未带序列号的行时，只传部分表体的 `Load`、`Save` 照常执行，没传的行没有明细。单据已有明细的行 `Load` 返回原有的行而不是空行，此时不改就 `Save` 报「“)”附近有语法错误」，要先清掉。
+- 明细行的 `iInvSNCount` 是已录个数，由 `UFSTSNCO` 在 `Save`、`Save_Batch` 时改；`VoucherCO` 按它判断：删有序列号的行报「已经指定了序列号,请先修改存货的序列号数量」，数量改到比它小报「已经指定序列号，不允许当前行数量小于…」，审核报「序列号录入个数不等于数量」。`Update` 把表体 DOM 上的旧值写回表里，所以清掉序列号之后要把 DOM 各行的 `iInvSNCount` 改为 0；加锁后读到单据已没有序列号时，DOM 上不为 0 的也改为 0。
+- `Save_Batch` 的第 8 个参数 `sVouchSID` 给一个表体主键时只删这一行（给多个返回 false）；桥整单清掉再写回，没有用它。`Save_Batch("del")` 不改表头 `ufts`，靠 `ufts` 看不出别的会话换过序列号，所以桥修改单据时在读原有序列号之前先加更新锁，次序固定为表头、表体、序列号明细，留到事务结束。
+- 修改有序列号明细的单据：桥在同一事务里先 `Save_Batch("del")` 清掉整单，再 `Update`，然后 `Load(bAddew=true)` + `Save` 写回各行最终的序列号。`Save_Batch` 不带 `csnmemo`、`cSNDefine1–10` 等录入的列，写回时由桥填进空行。实测七类单据（采购入库、其他入库、其他出库、产成品入库、材料出库、调拨单、销售出库，含弃审后重新审核）都能这样改；只录了一部分序列号的单据改表头照常保存，审核时 U8 拒绝；一行有多条货位记录时各序列号的货位不变。
+- 发货单上的序列号在 `SA_SNDetail_Disp`，`MakeOutVouch` 把它们写到销售出库单并置 `bused=1`；从出库单清掉后 `bused` 退回 0，写回哪个就只占用哪个。发货单有序列号时，出库单的 `Save` 只收该发货行上的，其他的报「不是来源于上游单据的，请修改为其他序列号」。
+- 红字出库录入不存在的序列号：选项 `bCanInputSNForRedMaterialOut` 关闭时 `Save` 拒绝，打开时保存，状态 1（材料出库实测）。
 
 ### 形态转换单、调拨申请单、盘点单
 
@@ -739,6 +824,21 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 
 调拨单参照调拨申请单：不用 `MakeTransVouchFromTR`（三个 `out` 参数，依赖界面先把选中行写进临时表），改用调拨单新增的 `Insert("12")`，表体写 `itrids`（`TransVouchs.iTRIds` = `ST_AppTransVouchs.autoID`，同采购入库参照订单的 `iposid`）。U8 保存时按 `itrids` 给申请单行累加 `iTvSumQuantity` / `iTVSumNum`，删除调拨单时退回；桥在同一事务里核对。可参照数量 = 核准数量 `iTvChkQuantity` − 累计调拨（U8 参照列表只列核准数量非 0 的行）。超核准由选项 `ST.bOverTransRequestTransfer` 控制。表头 `ctranrequestcode` 由桥写申请单号。U8 是否在行全部调完后自动写 `cBCloser` 未验证。
 
+### 不合格品记录单、不合格品处理单
+
+同一个 `USERPCO.VoucherCO`，短码 `45`（记录单，卡片 0314，模板 8002）、`46`（处理单，卡片 0315，模板 8004），同表 `ScrapVouch` / `ScrapVouchs`，按 `cVouchType` 区分；视图 `KCScrapHead` / `KCScrapBody`、`KCScrapdealHead` / `KCScrapdealBody`；审核人 `cVerifyPerson` / `dVerifyDate`。以下均为实测（无来源单据）：
+
+- 记录单 `Insert`：`cSource` 为空报「使用 Null 无效」，写「库存」可以；`cOutWhCode` 为空报「转出仓库不能为空」；`cInWhCode` 不论传什么，U8 都置成与 `cOutWhCode` 相同。处理单不需要 `cSource`。两种都不收负数量：「…数量不能为负数,请重新输入」；批次存货缺批号：「…有批次管理，请输入批号」。
+- 新增、修改、删除都不动 `CurrentStock`。记录单审核（12 参 `Verify`，字典返回生成单主键）：`fDisableQuantity`、`fOutQuantity` 各加本单数量，生成一张未审核的 `RdRecord09`，`cSource`、`cBusType` 都是「不合格品」，`cBusCode` 为记录单号，`cRdCode` 取记录单 `cORdCode`；批号、生产日期、失效日期、件数带到生成单，货位不带。生成单审核后 `iQuantity`、`fOutQuantity` 减少，`fDisableQuantity` 不变。
+- 记录单 9 参 `UnVerify` 删除未审核的生成单，两列退回。生成单已审核时桥先拒绝（调用前查一次，在事务里锁住生成单后再查一次），U8 自己的处理未测。
+- 处理单审核用 9 参（12 参返回的字典为空）：只减 `fDisableQuantity`，不生成出入库单，弃审加回。数量超过 `fDisableQuantity` 时报「存货…不能超不合格品现存量出库」；记录单的数量已被处理掉再弃审，报同一句。
+- 组件在没有外层事务时，被拒的 `Verify` / `UnVerify` 会留下写了一半的现存量；桥始终在请求连接的事务里调用，被拒后现存量不变。
+- 记录单与处理单之间没有关联列和累计数量，只通过不合格品数量衔接，所以不做参照生单。
+- 处理方式 `cDealMode`、处理地点 `cDealPlace` 是自由文本，处理日期 `dDealDate`，都可空。
+- 选项 `ST.bScrapCheck`（不合格记录审核时改现存）打开与关闭，审核、弃审的结果相同；U8 的组件里没有读这个名字的，只有清现存量的过程 `SP_ClearCurrentStock_ST` 读。`ST.bAutoPriceScrRec`、`ST.bAutoPriceScrPro`（自动带单价）只有界面侧的 `USERPVO.dll` 读。
+- 单号：组件的 `Insert` 不用传入的单号，自己再取下一个，所以每张单据占用两个流水号，单号隔一个（卡片编号规则 `bRepeatReDo=0`，盘点单 0307 相同）；传空单号记录单报「单据号不能为零、空、空串！」。响应的单号是 U8 实际保存的。
+- 未测：由质量单据产生（`cSource` 不是「库存」）的记录单，自由项存货，完全手工编号。
+
 ### 货位调整单
 
 与形态转换单同一组参数：`Insert("19")` 13 参、`Verify` / `UnVerify` / `Delete` 9 参，都在请求连接的事务里。属第一级写入（受写入策略约束），新增、审核、弃审、删除已实测往返：
@@ -747,7 +847,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 行：调出货位 `cBPosCode`、调入货位 `cAPosCode`（两者不同）、数量 `iQuantity`；不用 `RdsID`。带批号、自由项、件数的写法未验证。
 - 货位台账：审核时 U8 往 `InvPosition` 写 `cvouchtype='19'`、`cSource='货位调整'` 的行，每个表体行一出（`bRdFlag=0`，调出货位）一入（`bRdFlag=1`，调入货位），`RdID` = 表头 `Id`、`RdsID` = 表体 `autoID`，`dDate` 取单据日期、`cHandler` 为审核人；并更新 `InvPositionSum`。保存时不写台账。不动现存量 `CurrentStock`，不生成其他出入库单。这几张表上无触发器。
 - 修改：同形态转换单，`Load("19", "id=<id>", …)` 之后表头 `editprop=M`，行改 `M`、删 `D`、新增克隆已装入的行并标 `A`（新行只留表头外键、行号，补表头单号），再调 12 参 `Update("19", …)`；数量改了按换算率补件数。功能权限同录入 `ST010806`（卡片 0313 的「修改」按钮 `tlbModify` 挂在 `ST010806` 上）。
-- 桥在提交前核对：新增、修改后单据与请求一致（修改按改完的整张单据）、无台账、结存未变；审核、弃审后审核人、台账行数（审核 2×行数、弃审 0）和各（货位、存货、批号、自由项）结存变动等于调整单（`UnVerify("19")` 未自行删台账、退结存时回滚 409）；删除后表头、表体已删。保质期管理的存货、代管仓、调出货位有 VMI 结存的请求在调用前拒绝。
+- 桥在提交前核对：新增、修改后单据与请求一致（修改按改完的整张单据）、无台账、结存未变；审核、弃审后审核人、台账行数（审核 2×行数、弃审 0）和各（货位、存货、批号、自由项）结存变动等于调整单（`UnVerify("19")` 未自行删台账、退结存时回滚 409）；删除后表头、表体已删。代管仓、调出货位有 VMI 结存的请求在调用前拒绝。保质期管理存货的日期列按调出货位结存带（`dMadeDate`、`dDisDate`），见「保质期存货的批次日期列」。
 
 ### 单号
 
@@ -762,7 +862,7 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 - 销售发票：`SaleBillVouch` 按（`cSBVCode`, `cVouchType`）唯一，占用只在同一发票类型里查。带着发票号的地方：
   - 应收往来明细 `Ar_Detail` 按（`cVouchType`, `cVouchID`）和对方单据（`cCoVouchType`, `cCoVouchID`）认发票，应收审核时才写入。桥只改应收未审核的发票；往来明细里已有本发票的行 409，新单号已在往来明细里 409 `code_taken`；两个单号在事务里带 `UPDLOCK, HOLDLOCK` 查，保存后再查。总账里引用这两个单号、往来明细却没有回写的应收凭证（上次制单结果不明时留下的）409 `state_mismatch`。
   - 发票在事务里带锁重读：单号、类型与调用前不同，或已被复核、应收审核时 409；现结按重读的值判断，保存后再判断一次。
-  - 发货单行、出库单行与发票用主键关联（`SaleBillVouchs.iDLsID`、`isaleoutid`；`cbdlcode`、`cbsaleout` 记的是发货单号、出库单号），不记发票号。先开票的发货单（`DispatchList.SBVID`）所属的发票不能修改。
+  - 发货单行、出库单行与发票用主键关联（`SaleBillVouchs.iDLsID`、`isaleoutid`；`cbdlcode`、`cbsaleout` 记的是发货单号、出库单号），不记发票号。先开票复核生成的发货单（`DispatchList.SBVID`）另记发票号 `cSBVCode`；它只在发票已复核时存在，弃复即删，所以未复核的先开票发票改单号不涉及发货单（实测）。
   - 现结单 `SalePayVouch` 按 `SBVID` 关联，是否另存发票号未核实，桥拒绝现结发票改单号（有意控制）。红字发票同样拒绝（有意控制，未实测）。
   - 数电 / 金税发票号列（`taxInvoiceNoFields` 配置的表头列）是另一个号码，不随单号改。
 - 残余竞态：U8 客户端里同时手工保存一张同号的销售出库单，不经过桥的锁；桥只能在提交前再查一次，之后的并发写入桥看不到（出库单没有唯一索引兜底）。发货单由 `IX_Code` 兜底，销售发票由（`cSBVCode`, `cVouchType`）的唯一索引兜底。
@@ -834,13 +934,18 @@ U8 销售组件（`VoucherCO_Sa`）保存时：DOM 里带了 `dcreatesystime`，
 | 产成品入库 ← 产品不良品处理单（QM06） | 同上，表头 `csource=产品不良品处理单`；表体 `irejectids`（处理单表体 `AUTOID`）、`crejectcode`、`icheckidbaks` / `ccheckcode`（处理单的检验单）、`impoids`（订单行 `MoDId`，取法同 U8 视图 `QM_RefProReject`）；存货、数量用处理后存货 `CDIMINVCODE`、处理后数量 `FDIMQUANTITY` | 处理单没有累计入库数列，已入库数按 `rdrecords10.iRejectIds` 汇总；U8 入库后置 `QMREJECTVOUCHERS.BFLAG=1`，订单行 `QualifiedInQty` 含不良品入库量。U8 只接受一次入库全部处理后数量（部分入库报「入库数量合计必须等于降级后数量」）。合格入库量达订单数量时 U8 自动关闭订单行（`Status=4`、`CloseUser`、`CloseDate`），之后删除入库单要先打开订单行 |
 | 产成品入库 ← 生产订单 | 同上，表头 `csource=生产订单`，表体 `impoids`=订单行 `MoDId`、`inquantity`=订单数量，不写 `icheckidbaks` / `ccheckcode` | `QualifiedInQty` 等于 `rdrecords10` 按 `iMPoIds` 的合计；`ST.bOverMPIn`=True 时允许超订单数量入库（上限看存货 `fInExcess`）。订单行 `QcFlag=1` 且 `ST.bQuality`=True 时须经产品检验单入库，桥 409。桥在同一事务里核对 `QualifiedInQty` 加 / 减本次数量。表头只写 `cmpocode`、不写 `iproorderid` / `cpspcode` 可以保存 |
 | 材料出库（无来源） | `Insert("11")`，表头 `csource=库存`、`cbustype=领料`、`vt_id=65`，表体不写 `impoids` | 不回写子件。库存选项 `ST.ballowAddnewVouch`（U8 中「领料必有订单」）为 True 时 U8 拒绝无来源领料（USERPBO 资源 00690），桥先 409；为 False 时可无来源新增 |
+| 产成品入库（无来源） | `Insert("10")`，表头 `csource=库存`、`cbustype=成品入库`，表体不写 `impoids` / `icheckidbaks`；部门可空 | 不回写订单和检验单。存货没有「自制」属性时 U8 拒绝：「存货[…]不是自制属性存货，不能录入」。`Update("10")` 可改数量、单价，增删行，换存货；红字行数量为负，`bredvouch` 保持 0 |
+| 补料（材料出库 ← 生产订单） | 同材料出库，表头 `biscomplement=1`，`cbustype` 仍写「领料」 | U8 回写子件 `IssQty` 和 `ReplenishQty`，只看 `biscomplement`：只写 `cbustype=补料` 时 `ReplenishQty` 不变，两者都写与只写 `biscomplement` 结果相同。红字补料两个数都减；U8 拒绝：「退回补料数量不可大于补料量」，补料部分按普通退料退报「退料量不能大于已领料量」。补料可超过子件需用量。可与替代料同用，`ReplenishQty` 记在 U8 新建的替代料子件行上。选项 `ST.bComplementMustApply` 打开时 `Insert("11")` 照样保存，组件不检查，桥按选项 409 |
+| 修改时新增来源行 | `Update("10")` / `Update("11")` 的表体加 `editprop=A` 的行，来源列同生单 | 可指向本单还没有引用的订单、检验单、合并检验来源，蓝字、红字相同；U8 按行回写各来源累计数，删除后回退。表头不跟着变，桥按修改后的各行重算 `cmpocode`、`cpspcode`、`imquantity`、`iproorderid`（取法同「多张来源」），表头订单号为空也能保存 |
 | 两者删除 | 库存通用 9 参数 `Delete` | U8 回退上述累计数 |
 | 多张来源 | 一张材料出库可参照多张生产订单，一张产成品入库可参照多张产品检验单、不良品处理单或生产订单；每行写自己的 `impoids`、`cmocode`、`imoseq` | U8 按行回写各来源累计数；修改、审核、弃审、删除同单张来源，U8 客户端做的多来源单据也一样。表头：材料出库 `iproorderid` 取第一行的订单，`cmpocode` 在各行订单不同时为空，`cpspcode` 只在产品相同时写，`imquantity` 只在产品和订单数量都相同时写；产成品入库参照检验单多张订单时 `cmpocode` 为空，参照不良品处理单时取第一行的订单号 |
 | 红字材料出库、红字产成品入库 | 同蓝字的 `Insert`，行 `iquantity`、`inquantity`、`inum` 为负，`bredvouch` 保持 0（U8 客户端的退料单也是 0） | 来源累计数相应减少。U8 拒绝：「退料量不能大于已领料量」「红字入库数量不可大于已入库数量」「生产订单已弃审或关闭」。`ST.ballowAddnewVouch` 为 True 时，无来源红字材料出库仍可保存，蓝字报「领料必有来源单据,请检查。」 |
 | 超量 | `ST.bOverMPIn` 为 True 时超过检验单合格数量的入库可以保存 | 上限按存货 `fInExcess` 和订单数量算，超过报「超过入库上限比例控制,不能保存」。入库量达到订单数量时订单行自动关闭。`ST.bOverMPOut` 为 True 时超领也有上限，报「领料量超过生产订单计划领料量」 |
-| 替代出库 | 行 `cinvcode` 是替代料，`bsupersede=1`、`isupersedempoids`=原子件 `AllocateId`、`isupersedeqty`=被替代的子件数量、`imoallocatesubid`=`mom_moallocatesub.MoallocateSubId`（须带花括号，否则 U8 存成空值且不报错），不写 `impoids` | U8 经 `Usp_Mo_InsAllocateBySub` 给替代料建子件行（需用量 = 减少数 × `Factor`）、减少原子件 `Qty`，再把出库行 `impoids` 改成新子件行。出库数量大于被替代数量 × `Factor` 时报「领料数量不能超过替代数量!」。减少数：领料含损耗（`ST.bMaterialOutScrapRate`，或订单流程的 `v_mom_docparameter.bRequisiteLoss`）时就是被替代数量；不含时乘 `1 + CompScrap/100` 再按 `iStrsQuanDecDgt` 取整，损耗率为 0 也取整，所以很小的数量可能减 0。实测（精度 2 位，比例 1、2、3，有无损耗率）：被替代 0.333334 减 0.333334 / 0.33，被替代 1、损耗率 5% 减 1 / 1.05。减完不低于已领数量，全部替代或允许超领时原子件 `Qty` 为 0，子件行仍在。出库数量的小数位多于账套精度时 `IssQty` 按取整后的数写。桥不重算减少数，只核对原子件需用量减少（或已到下限、或小到会取整成 0）和新子件行本身。删除出库单只把新子件行 `IssQty` 退回，子件行和原子件 `Qty` 不还原。若把 `impoids` 写成原子件而存货写替代料，U8 也保存，但不按比例折算、不建子件行，桥不用这种写法 |
+| 替代出库 | 行 `cinvcode` 是替代料，`bsupersede=1`、`isupersedempoids`=原子件 `AllocateId`、`isupersedeqty`=被替代的子件数量、`imoallocatesubid`=`mom_moallocatesub.MoallocateSubId`（须带花括号，否则 U8 存成空值且不报错），不写 `impoids`；替代料物料（`bas_part`）的自由项写进 `cfree1`–`cfree10` | U8 经 `Usp_Mo_InsAllocateBySub` 给替代料建子件行（存货和 `Free1`–`Free10` 取自替代料的物料档案，需用量 = 减少数 × `Factor`）、减少原子件 `Qty`，再把出库行 `impoids` 改成新子件行。出库数量大于被替代数量 × `Factor` 时报「领料数量不能超过替代数量!」。减少数：领料含损耗（`ST.bMaterialOutScrapRate`，或订单流程的 `v_mom_docparameter.bRequisiteLoss`）时就是被替代数量；不含时乘 `1 + CompScrap/100` 再按 `iStrsQuanDecDgt` 取整，损耗率为 0 也取整，所以很小的数量可能减 0。实测（精度 2 位，比例 1、2、3，有无损耗率）：被替代 0.333334 减 0.333334 / 0.33，被替代 1、损耗率 5% 减 1 / 1.05。减完不低于已领数量，全部替代或允许超领时原子件 `Qty` 为 0，子件行仍在。出库数量的小数位多于账套精度时 `IssQty` 按取整后的数写。桥不重算减少数，只核对原子件需用量减少（或已到下限、或小到会取整成 0）和新子件行本身。删除出库单只把新子件行 `IssQty` 退回，子件行和原子件 `Qty` 不还原。若把 `impoids` 写成原子件而存货写替代料，U8 也保存，但不按比例折算、不建子件行，桥不用这种写法 |
 | 生产订单审核、弃审 | 登录子系统 `MO`。每次新建 `UFIDA.U8.U8APIFramework.U8EnvContext`（设 `U8Login`）和 `U8ApiComBroker`：`Connect("U8API/MOrder/MOrderAuditing"或"MOrderUnauditing", env)`、`AssignNormalValue("mocode", 订单号)`、`InvokeApi()`、`GetLastError()`、`Disconnect()` | API 自己开事务，不要再包一层。`GetLastError` 取第一行、去掉 .NET 异常类型名。订单行状态看 `mom_orderdetail.Status`（3 审核，1/2 未审，4 关闭）；重复审核 U8 只回「没有资料需要处理」，调用前自己判断 |
 | 生产订单关闭、打开 | 没有 U8API（`IB_AppTag` 只有新增、审核、弃审、读取、修改、删除），与 U8 界面执行的 SQL 一致（实测核对）：在请求连接的 `CoTrans` 里 `CREATE TABLE #tmp_procmodid (MoDId int, Ufts varchar(30), ProcDate datetime, ErrFlag int, Errno int)`，每行插入 `MoDId`、`convert(char, convert(money, Ufts), 2)`（不去前导空格）、登录日期、`1`、`1`，再 `EXEC Usp_MO_Close @ModifyDate, @ModifyUser, '<ALL>', '', '<ALL>', '<ALL>', '<ALL>', @v_closeflag` 或 `Usp_MO_UnClose`（少最后一个参数），然后读每行 `ErrFlag` / `Errno` | 存储过程见到 `@@TRANCOUNT>0` 不自己开事务，回滚有效。`ErrFlag=0` 成功，行 `Status` 3→4、写 `CloseUser` / `CloseDate`；打开 4→3、清空。`Errno`：101 登录日期所在月已做成本计算（`CaF_IsCalculate`，直接返回），102 有在制品（只在 `@v_closeflag=0` 时），0 不在权限串内（打开时恢复子件预留后预留量超过现存量也记 0），1 未处理（`Ufts` 不符）。`@v_closeflag` 缺省 1（允许关在制订单），桥传 0。`@ModifyUser` 是 `varchar(20)`，被拼进动态 SQL 的字符串常量，含单引号的操作员桥直接拒绝。`CloseUser` 记操作员编码（与 `RelsUser` 一样），不是姓名。权限串传 `<ALL>`，权限由桥判断。建临时表那句不带参数（直接批处理），否则建在 `sp_executesql` 作用域里 |
+
+产成品入库、材料出库参照多张生产订单（实测）：表头 `cMPoCode`（材料出库另有 `iMQuantity`）为空，材料出库的 `iproorderid` 是第一行的订单。修改时删到只剩一张订单的行，桥按剩下的行补上这些列，U8 按给的值落库；再加另一张订单的行，`cMPoCode`、`iMQuantity` 清空，`iproorderid` 仍是第一行的订单。补料的材料出库同时加 `mom_moallocate.IssQty` 和 `ReplenishQty`。
 
 生产订单审核需要 U8 的生产制造服务（`U8MPool`）在运行，否则 U8 报「连接到 IPC 端口失败」。`U8MPool`、`U8SCMPool`、`U8TaskService` 在某些管理操作（例如重设数据库 `sa` 口令）之后可能停下，要检查。
 
@@ -882,6 +987,12 @@ U8 API 的行为：
 - 赋值：`UFSoft.U8.MO.BE.MOrder` 的行属性。U8 当场检查数量不少于合格入库量、日期先后；改日期时子件需求日期按工作日历和偏置期重算。替代料、子件直接改数据集的行；替代料主键 `MoallocateSubId` 是文本列，新行写新 GUID 的文本；子件的 `MoallocateSubId` 引用生成它的替代料，所以留下的替代料在原行上改。U8 更新、删除替代料行按 `Ufts` 核对，改之前另比对装载到的整组与请求开始时读的是否相同。
 - 保存：`Pack` 之后 `BFMomProcess_HMOSaveWithDocNoPara(数据集, null, ctx)` / `BFMomProcess_AuditdMoSave(1, 数据集, ctx)`。按行状态写库，没动的行不变。改数量时 `UpdComponentQty` 把变动用量子件按新旧数量的比例重算，随后才查已领量（选项 `MO/bCheckModifyMoQty`）。最后发业务通知并重新生成条码。
 - **事务**：两个保存在桥进程里没有外层事务，中途拒绝会留下已写的部分。桥把 `Pack` 和保存包在 `TransactionCreator.CreateReuiresNewTransactionScope()`（原拼写）里，正常返回才 `Complete`。它只在 `ThreadContext.ServerToken` 有值时给真事务，否则是空事务。实测（测试账套）是本地事务，不升级 MSDTC；检查已领量时拒绝，表头、行、子件、替代料连同时间戳都不变。
+- **表头自定义项、增删行、子件自由项**（已实测，用例 `mo-update-head-defines`、`mo-update-lines`、`mo-components-extras`）：表头自定义项是 `MOrder.UserDefinedItem.SetDefineProperty`，空值清空；`HMOSaveWithDocNoPara` 和 `AuditdMoSave` 都保存 `mom_order` 行，已审核订单也能改。行集合按下标取第 `Count` 个就是新增一行，赋值顺序同 U8 API 的生产订单接口；U8 保存时按物料清单展开子件，写行条码。删行是行对象的 `Delete`，行、日程、子件和替代料一起删除，其他行的 `MoDId`、行号和子件 `AllocateId` 不变。部分审核、部分关闭的订单有未审核行时按未审核保存，已审核、已关闭行的状态不变。
+- 按销售订单（`OrderType=1`）下达的行新增、改数量、删除时，未审核阶段 U8 不回写 `SO_SODetails.iMoQuantity`（实测始终为 0，整单新增、删除也一样）。
+- 标准订单的行，存货没有建过物料清单时业务对象报「该物料…没有BOM资料」，新增整单和新增行相同；非标准行不受限。
+- 子件自由项变了用 `Moallocate.SetPartId`。物料（`bas_part`）只按结构性自由项（`Inventory.bConfigFree1`–`10`）区分：普通自由项改了 `ComponentId` 不变；结构性自由项的组合须已有物料，否则报「物料（物料编码+结构自由项）不存在。」，U8 不在这里建物料。物料变了时 `OpComponentId` 置 0，替代料保留。已领料的子件 U8 也允许改，材料出库行不变。这一步会把数据集的表头行标为已修改。
+- **新增的计划字段**（已实测，用例 `mo-create-plan-fields`）：`DMrpQty`、`DLeadTime`、`DWIPType`（只有 1、2、3、5）、子件 `DLotNo` 照写。行供应类型不是 5 时覆盖展开的子件：1、3 照行；2（工序倒冲）而子件没有工序时 U8 把子件写成 1。
+- `DFactoryCode` 只在账套选项 `AA/MultiFactoryEnabled` 打开时读取。实测打开后，行和给定的子件都写入 `FactoryCode`；测试账套没有做过多工厂初始化，按物料清单展开的订单 U8 报 SQL 错误，未核对。
 - **业务通知**：保存后 U8 加载 `<u8Home>\BusinessNotify\UFIDA.U8.BizNotify.dll`，加载不到就抛 `FileNotFoundException`，条码也不更新，所以 `U8Resolve.SubDirs` 末尾有这个目录。组件初始化时在进程里另装一个程序集解析器；账套配置了生产订单通知时会像 U8 客户端一样发出。
 - 条码 `cSubSysBarCode` 由 U8 每次保存重新生成，没有条码的订单会补上，回读不比这一列。
 - 有意控制：集合订单、受审批流控制的订单、已关闭的行不改；一次请求里要改的行须同为未审核或同为已审核。U8 的变更日志（`SaveVariation`）不写。
@@ -915,7 +1026,8 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 - **登录与连接**：登录子系统 `BO`（卡片 `U870_TRANS_BO11`，`IB_AppType` 是 `BOM`）。env 与 broker 同生产订单，`Connect("U8API/BOM/<动作>", env)`。API 自己提交，不包 `CoTrans`。
 - **新增** `BomAdd`：`Connect` 之后 `ext = GetExtBoEntity("extbo")`、`head = ext.NewItem()`，表头 `BomType`（1）、`InvCode`、`Version`（整数，该母件没用过）、`VersionDesc`、`VersionEffDate`（`yyyy-MM-dd`，不能与其他版本相同）、`ParentScrap`（0）；`head.GetSubEntity("Bom_Component")` 每行 `NewItem` 后填 `DSortSeq`（10、20…）、`DOpSeq`（`"0000"`）、`DInvCode`、`DBaseQtyN`、`DBaseQtyD`、`DCompScrap`（0）、`DWIPType`（3）、`DWhCode`（可省）、`DEffBegDate`（= 版本生效日期）、`DEffEndDate`（`2099-12-31`），**以及**标志 `DFVFlag`（1 变动）、`DOffset`（0）、`DPlanRate`（100）、`DByproductFlag`（0）、`DAccuCostFlag`（1）、`DOptionalFlag`（0）、`DMutexRule`（2）、`DProductType`（1）、`DCompScrapFlag`（0，U8 不读）、`DCostWIPRel`（0）。缺标志时 `SaveBOM` 抛 `BusinessRowItem.CheckStructureIntegrity`，不说是哪个字段。新 `bom_bom` 行 `Status=1`（按 `mom_parameter.BomDefaultStatus`），`bom_parent.ParentId` 是母件的 `bas_part.PartId`，子件在 `bom_opcomponent` / `bom_opcomponentopt`。`BomId` 不写回实体，要在新连接上按（`ParentId`、`Version`、`BomType=1`）查（它是 `UA_Identity_Ex` 计数加 10 亿，不是 IDENTITY）。远期生效日期、6 位小数的用量分子和损耗率都原样写入。
 - **审核、弃审、删除**：`BomAuditing`、`BomUnauditing`、`BomDelete`，参数 `("partid", bas_part.PartId)`（整数）、`("bomtype", 1)`、`("versionoridencode", "40")`（版本号的**字符串**，不是 `BomId`）。审核后 `Status=3`，弃审回 1。已审核的删除失败（「该BOM处于审核状态，不允许被删除…」）；`Status=1` 的删除删掉 `bom_bom`、`bom_parent`、`bom_opcomponent`。删除不查生产订单：`mom_orderdetail.BomId` 会悬空。审核时 U8 顺延同一母件其他版本的失效日期，弃审按删除版本的规则恢复前一版本的失效日期；弃审不查生产订单是否在用。
-- **修改** `BomUpdate`：表头送 `BomType`、`InvCode`、`Version` 和 `UpdateByDiff=true`，行按 `DSortSeq` 对上：送了的行更新，**没送的行删除**（不带 `UpdateByDiff` 时全部重建）。API 不看状态。差异更新时：`DInvCode` 与自由项总是重取物料（带自由项的子件会被换掉）；`DOpSeq`、日期、标志、`DCompScrap`、`DPlanRate` 等只在送了时写；`DAuxUnitCode`、`DDeptCode`、`DWhCode`、`DRemark` 只在非空串时写（**清不掉**）；表体自定义项 `DDefine_22`…`37` 只写送了的；改主用量不重算辅用量；替代料（`Bom_ComponentSubs`）按物料（`DInvCode` + 自由项）对上已有的（对上的只改送了的字段，表体自定义项保留），没送的删掉；定位符（`Bom_ComponentLoc`）按 `DLoc` 对上，没送的删掉；分段损耗不处理（`_AddBomDetails` 不读 `Bom_ComponentScrap`）。表头 `VersionDesc`、`VersionEffDate`、`ParentScrap`、自定义项只在送了时写；只改 `VersionEffDate` 时各行子件生效日期跟到新日期。
+- **修改** `BomUpdate`：表头送 `BomType`、`InvCode`、`Version` 和 `UpdateByDiff=true`，行按 `DSortSeq` 对上：送了的行更新，**没送的行删除**（不带 `UpdateByDiff` 时全部重建）。API 不看状态。差异更新时：`DInvCode` 与自由项总是重取物料（带自由项的子件会被换掉）；`DOpSeq`、日期、标志、`DCompScrap`、`DPlanRate` 等只在送了时写；`DAuxUnitCode`、`DDeptCode`、`DWhCode`、`DRemark` 只在非空串时写（**清不掉**）；表体自定义项 `DDefine_22`…`37` 只写送了的；改主用量时业务对象按计量单位组重算：固定换算、按换算率基准的浮动换算重算辅用量，其他浮动换算重算换算率（固定换算和缺省基准的浮动换算已实测：换算率不变，辅用量重算；按辅量基准的浮动换算未实测）；替代料（`Bom_ComponentSubs`）按物料（`DInvCode` + 自由项）对上已有的（对上的只改送了的字段，表体自定义项保留），没送的删掉；定位符（`Bom_ComponentLoc`）按 `DLoc` 对上，没送的删掉；分段损耗不处理（`_AddBomDetails` 不读 `Bom_ComponentScrap`），保存后原样保留（已实测，两类清单相同）：带分段的行，U8 保存时自动补一条收尾段（终止量 999999999999999999999.999999，损耗率同上一段）；行损耗率 `CompScrap` 可以单独改，不与缺省段联动；删行或删清单时 U8 留下这条收尾段，不随子件行删除（U8 装载时不取它）。固定用量的行不能供应类型为虚拟件，U8 报「"虚拟件"不可为固定用量。」，整次修改不落库（两类清单都已实测）。表头 `VersionDesc`、`VersionEffDate`、`ParentScrap`、自定义项只在送了时写；只改 `VersionEffDate` 时各行子件生效日期跟到新日期。
+- **替代 BOM**（已实测，`BomType=2`，按 `IdentCode` 区分，`Version`、`VersionEffDate` 为空）：`BomAdd` / `BomUpdate` 存不了（未单独实测）——`BOMAPI.SaveBOM` / `ModifyBOM` 固定调 `BFStandardBom_Save`，它要读 `Version` 和 `VersionEffDate`。U8 客户端走业务对象 `BomEntity` 加 `BOMExecutor.BFSubstituteBom_Save`，桥同样（`BomU8`，在 `MoU8Ctx.InTransaction` 里）。`BomAuditing` / `BomUnauditing` / `BomDelete` 按类型分支，可以直接用，`("bomtype", 2)`、`versionoridencode` 是替代标识；不动标准 BOM 的失效日期。生产订单按 `bom_ident` 建单后 `mom_orderdetail.BomType=2`、`BomId` 是这张清单，子件按它展开。子件、替代料带自由项时修改后物料不变。母件没有未停用的标准 BOM 时 U8 不让建（`1011005` / `1020018`）；子件等于母件可以保存（U8 只作提示）；同一子件可以有多行。没给日期的子件行从 2000-01-01 起生效。U8 自己的结构展开（`Usp_BO_ExpandByParent`、`Usp_BO_ExpandByComp`、`Usp_BO_BO02001GetRoot`）只用 `BomType=1`。
 - **读取**：`BomLoad(partid, bomtype, versionoridencode)` 后 `ext.Serialize()` 给出小写属性（`dfvflag`、`dplanrate`、`dwhcode`、`deffbegdate`…）。桥直接查表（`bom_bom`、`bom_parent`、`bom_opcomponent`、`bom_opcomponentopt`），不调 `BomLoad`。
 - **默认仓库**：新子件行不送 `DWhCode` 时 U8 填存货的默认仓库（`Inventory.cDefWareHouse`），已有行不改。
 - **替代料、定位符**（未实测）：每个子件 `NewItem` 上 `GetSubEntity("Bom_ComponentSubs")` 填 `DSequence`、`DInvCode`、`DFactor`、`DReplaceFlag`、`DEffBegDate`、`DEffEndDate`（表体自定义项 `DDefine_22`…`37` 可选）；`GetSubEntity("Bom_ComponentLoc")` 填 `DLoc`（行号由 U8 按 10、20 排）。新增和修改都走 `BomBase._AddBomDetails`。U8 业务实体的检查：优先级 1 到 10000、系数大于 0、起止日期有序、替代存货允许做 BOM 子件且是标准件、同一子件下替代存货不重复（`U8.BOM.1011809`）、不能是子件本身（`1011014`）、不能是母件本身（`1020017`）、母件是 PTO 模型或选项类时不能有替代料（`1011098`，`BaseBom.__CheckComponentSubstitute` 在保存时对全部替代料查）、虚拟件和产出品不能带替代料（`1011016` / `1011017`）、替换标志要求替代存货不是 MPS 件且没有替换日期（`1011094` / `1011095`）。替代料没给生效日期时取子件的生效日期，没给失效日期取系统最大日期。
@@ -923,10 +1035,10 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 
 桥的做法：
 
-- 只做标准 BOM（`BomType=1`），替代 BOM 400。读取、列表走 SQL（登录 `SA`），写路由登录 `BO`。
-- 新增前查库：母件存在、允许 BOM 母件（`bBomMain`，与 U8 `BaseBom.__CheckParent` 相同，不要求自制）、未停用、有不带自由项的 `bas_part` 行；子件存在、允许 BOM 子件（`bBomSub`）、未停用、有 `bas_part` 行、不是母件本身；仓库存在且未停用；版本号不重复（省略时取最大版本加 `VersionIncrement`）；生效日期不与其他版本重复。新行先按默认仓库规则补仓库。
-- 新增后在新连接上按（母件、版本、主 BOM）找：U8 返回成功时认创建时间不早于调用前数据库时间的那一行；调用中途异常或 IPC 错误时另要 `CreateUser` 是本操作员、行号、子件、用量分子逐行相同。有这个版本却认不了 504；一行都没有时 IPC 错误 503、其他 504。
-- 修改：先读出整张清单，把修改叠到现有全部行和标志上，以 `UpdateByDiff=true` 送全部行（每行都送起止日期）。每行把现有的替代料、定位符原样重送（保留）；调用方在行上给了 `substitutes` / `locators` 才换成给的（空数组清空），没给日期的替代料取子件行的起止日期。只收 `Status=1`、`IsWFControlled` 不是 1、没有分段损耗（`bom_opcomponentscrap`）、子件和替代料都不带自由项的清单；辅计量行不能改用量。改后在新连接上逐项比对表头版本说明、生效日期、母件损耗率和每行行号、工序、子件、用量、损耗率、供应类型、仓库、备注、起止日期、全部标志（`DCompScrapFlag` 除外）、替代料（存货、优先级、系数、替换标志、起止日期）和定位符；IPC 错误时只有回读已是全部目标状态才按成功。
+- 做标准 BOM（`BomType=1`）和替代 BOM（`BomType=2`），其他类型 400。读取、列表走 SQL（登录 `SA`），写路由登录 `BO`。
+- 新增前查库：母件存在、允许 BOM 母件（`bBomMain`，与 U8 `BaseBom.__CheckParent` 相同，不要求自制）、未停用、有所给自由项的 `bas_part` 行（没给即不带自由项）；子件存在、允许 BOM 子件（`bBomSub`）、未停用、有 `bas_part` 行、不是母件本身（替代 BOM 不查）；仓库存在且未停用；版本号不重复（省略时取最大版本加 `VersionIncrement`）；生效日期不与其他版本重复。新行先按默认仓库规则补仓库。
+- 新增后在新连接上按（母件、版本或替代标识、类型）找：U8 返回成功时认创建时间不早于调用前数据库时间的那一行；调用中途异常或 IPC 错误时另要 `CreateUser` 是本操作员、行号、子件、用量分子逐行相同。有这个版本却认不了 504；一行都没有时 IPC 错误 503、其他 504。
+- 修改：先读出整张清单，把修改叠到现有全部行和标志上，由 `BomU8` 写全部行，标准和替代 BOM 相同：在一个 U8 事务里 `BFStandardBom_LoadDataByParentId` 装载、改业务对象 `BomEntity`、`BFStandardBom_Save` / `BFSubstituteBom_Save` 保存，写法和次序照 `BomUpdate`（`BOMAPI.ModifyBOM`）的差异更新：删掉目标里没有的行，现有行的起止日期先挪到 2099-12-01 / 2099-12-31（否则 U8 赋值时会拿旧日期检查版本生效日期和起止次序），改表头，再逐行写。不用 `BomUpdate` 是因为它自己装载、自己删没送的行，读清单之后别处刚加的行会被删掉。读清单之前先记下表头、母件、子件、选项、定位符、替代料各行的 `Ufts`，事务内装载后不一致就 409（`BomStamp`）；装载之后的改动由 U8 保存语句的 `Ufts` 条件拒绝。标准 BOM 的这条保存路径未实测。每行把现有的替代料、定位符原样带上（保留）；调用方在行上给了 `substitutes` / `locators` 才换成给的（空数组清空），没给日期的替代料取子件行的起止日期。只收 `Status=1`、`IsWFControlled` 不是 1的清单；母件、子件、替代料的自由项每次一并给，物料才不变；分段损耗不写，原样留着。改后在新连接上逐项比对表头版本说明、生效日期、母件损耗率和每行行号、工序、子件、用量、损耗率、供应类型、仓库、备注、起止日期、全部标志（`DCompScrapFlag` 除外）、替代料（存货、优先级、系数、替换标志、起止日期）和定位符；IPC 错误时只有回读已是全部目标状态才按成功。
 - 新增行和修改时带了 `substitutes` 的行上的替代料按子件同一套规则查存货（400），不能是该行子件本身或母件本身（400），母件是选项类 409；原样保留的替代料不再查（U8 保存时仍会查全部）。新增认出版本后再核对替代料、定位符，不符 409。
 - 删除只收 `Status=1`，并查 `mom_orderdetail`、`OM_MODetails`、`AssemVouch`（组装、拆卸、形态转换）、`MatchVouch` / `MatchVouchs.Bomid`（配比出库）、`TransVouch`（调拨）的 `BomId`，有就 409 并说明是哪类单据（历史表不查）。审核只收 1，弃审只收 3。
 - 功能权限取卡片 `BO_Voucher_BO01001` 的按钮（UFMeta `AA_FormButtonAuths`）：查询 `BO01001Q`、增加 `BO01001N`、修改 `BO01001M`、删除 `BO01001D`、审核 `BO01001A`、弃审 `BO01001UA`；数据权限按母件存货。
@@ -1075,7 +1187,14 @@ U8 API 的行为如下，桥的实现在 `BomCom`、`BomCreate`、`BomEdit`、`B
 ### 货位、计量单位、自定义项、客户存货对照
 
 - 货位（根标签 `position`，`PositionXmlRs.xml`）、计量单位（`unit`，`UnitXmlRs.xml`）、自定义项档案（`define`，`DefineXmlRs.xml`，表 `UserDefine`）、客户存货对照（`cusinvcontrapose`，`CusInvContraposeXmlRs.xml`）都分发到 `U8SrvTrans.IclsCommon`。`UserdefXmlRs.xml`（根 `userdef`）是自定义项设置，不是档案值。
-- 自定义项档案和客户存货对照没有 `code` 标签，编码由 `id` + `value`、`ccuscode` + `cinvcode` 给出，桥按这两个标签发。U8 不支持修改这两类（`edit` 回「自定义项档案不提供修改功能！」「对照表不提供修改功能！」，`diffedit` 回「该修改的记录可能被删除！」「系统忙，稍后再试！」），桥的新增、删除走 EAI，修改走受控 SQL：`UserDefine`（主键 `cID`、`cValue`）只改 `cAlias`（nvarchar 20）、`cBarCode`（nvarchar 30），`CusInvContrapose`（主键是行 GUID `cCIGUID`）改 `cCusInvCode`、`cCusInvName`、检验列（`iTestStyle`、`iDTMethod`、`fDTRate`、`fDTNum`、`cDTUnit`、`iDTStyle`、`iDTLevel`、`cDTAQL`、`bOutInvDT`、`cRuleCode`），`pubufts` 由库推进；不改编码两段。对照表唯一索引是（`cCusCode`、`cInvCode`、`cCusInvCode`），而 API 的编码只有（客户、存货）两段：每一对只能管一条，已有多条的在 U8 客户端维护（`limitations.md`「基础档案」）。
+- 发运方式（`shippingchoice`）、付款条件（`paycondition`）、单据类型与收发类别对照（`vouchrdcontrapose`）、仓库存货对照（`whinvcontrapose`）、存货货位对照（`invposcontrapose`）在 `Distribute.xml` 里都指向 `U8SrvTrans.IclsCommon`。三张对照表没有 `code` 标签，编码按各自的标签发。测试账套实测：
+  - 发运方式增、改、删可用，根标签是 `shippingchoice`（`ShippingChoiceXmlRs.xml` 写的 `code` 不用）。
+  - 付款条件增、改、删可用。`cPayName` 由 U8 按信用天数和优惠条件生成（如 `2/10,n/30`、`n/30`），传入的 `name` 被忽略，所以不开放。
+  - 单据类型与收发类别对照增、删可用；单据业务类型取字典视图 `VouchTypeDic`（`VouchTypeDic_Lang`）的 `cVBTID`，不在字典里回「工业账套不存在[单据业务类型]！」。U8 自己核对收发类别是末级且方向相符（「收类别不存在！」「发类别不存在！」「收类别和发类别不可同时为空！」）。`diffedit` 回「系统忙，稍后再试！」，不开放修改。删除按行 GUID `cVRGUID`。
+  - 存货货位对照增、删可用；不给 `iprior` 回「autoid节点不存在！」，所以新增必填；优先顺序重复回「优先顺序不唯一！」，非末级货位回「货位编码不存在或该存货不是末级存货！或者用户没有录入权限」。`diffedit` 回「该修改的记录可能被删除！」，不开放修改。删除按 `AutoID`，只删指定的一行。
+  - 仓库存货对照新增不可用：只给编码和数量回「无效的过程调用或参数」，给全部字段回「未设置对象变量或 With block 变量」，只读。
+- 自定义项档案和客户存货对照没有 `code` 标签，编码由 `id` + `value`、`ccuscode` + `cinvcode` 给出，桥按这两个标签发。U8 不支持修改这两类（`edit` 回「自定义项档案不提供修改功能！」「对照表不提供修改功能！」，`diffedit` 回「该修改的记录可能被删除！」「系统忙，稍后再试！」），桥的新增走 EAI，修改走受控 SQL：`UserDefine`（主键 `cID`、`cValue`）只改 `cAlias`（nvarchar 20）、`cBarCode`（nvarchar 30），`CusInvContrapose`（主键是行 GUID `cCIGUID`）改 `cCusInvCode`、`cCusInvName`、检验列（`iTestStyle`、`iDTMethod`、`fDTRate`、`fDTNum`、`cDTUnit`、`iDTStyle`、`iDTLevel`、`cDTAQL`、`bOutInvDT`、`cRuleCode`），`pubufts` 由库推进；不改编码两段。对照表唯一索引是（`cCusCode`、`cInvCode`、`cCusInvCode`），而 API 的编码只有（客户、存货）两段：每一对只能管一条，已有多条的在 U8 客户端维护（`limitations.md`「基础档案」）。自定义项档案的删除走 EAI；对照表的 EAI `delete` 只看 `ccuscode`、`cinvcode`，同一对的两条（`cCusInvCode` 不同）一次全部删掉（已实测），所以删除走受控 SQL：带锁数出恰好一行才删，多条 409。表上没有触发器，也没有别的表外键引用它。
+- 供应商存货对照（根标签 `venandinv`，`VenAndInvXmlRs.xml`，表 `VenAndInv`，唯一键 `CVenCode`、`cInvCode`、`iSuppProperty`）：新增必须带 `isuppproperty`，缺了回「可能查询条件出错！」。取值 1 采购、2 委外、3 进口（4 回「供应类型不存在！」），分别要求供应商是货物、委外、国外供应商，不符回「对于…供应商，[供应类型]只能选择…供货！」。`edit` 回「对照表不提供修改功能！」，`diffedit` 回「该修改的记录可能被删除！」，所以修改走受控 SQL。`delete` 不看 `isuppproperty`，把同一供应商、存货的各供应类型全部删掉，所以删除也走受控 SQL：按（`CVenCode`、`cInvCode`、`iSuppProperty`）删一行。表上没有触发器，也没有别的表外键引用它。
 - 货位编码方案在 `GradeDef_Base` 的 `positionclass`，级次 `grade`（`iPosGrade`）、末级 `end_flag`（`bPosEnd`）；新增下级货位后 U8 把上级 `bPosEnd` 改成 0，删掉下级后改回 1。计量单位组 `ComputationGroup.iGroupType`：0 无换算（每个单位 `bMainUnit=1`、`iChangRate` 为空，`iNumber` 从 0 递增），1 固定换算（主计量单位换算率 1、`iNumber` 为空，辅计量单位 `iNumber` 从 1 递增）。自定义项设置在 `UserDef_Base`（视图 `UserDef` 按语言过滤），`bArchive=1` 才有档案值；使用长度按字符计（`cValue` 是 nvarchar）。
 - 未验证：计量单位的主计量单位标志、序号是否由 EAI 自己补（桥先补）；U8 是否允许改已被存货使用的计量单位的换算率（桥先拒绝）。
 - 功能 id：自定义项 `AS025A` / `AS025` / `AS025D`，客户存货对照 `AS1204A` / `AS1204E` / `AS1204D`，计量单位 `AS032M`；货位「货位档案查询」`AS030Q`、「货位档案编辑」`AS030`（读取收两者之一，写入查 `AS030`）；本单位开户银行同理 `AS013Q` / `AS013`。
@@ -1282,7 +1401,7 @@ U8 质量管理没有单独的「合并检验」菜单：在产品检验单参�
 - **规则**（`QMReferNew` / `UFQMBr` 的提示）：至少 2 条（「合并检验需要选择2条以上的表体数据」）；缺省合并依据是检验类型、检验方式、存货、辅计量单位、批号（「…是默认的合并依据」）；合并规则 `MergeCheckRule` 是枚举 `QM.ProMergeCheckRule`（`AA_Enum`）编码的多选：0 自由项、1 生产部门、2 仓库、3 需求跟踪信息、4 合同号、5 生产订单号、6 客户、7 生产批号、8 项目大类+项目，勾选的项各来源须相同；累计检验数量大于 0 的报检行不能再合并（「累计检验数量大于零的单据已生成过检验单」）；分拣后的报检行不能和普通报检行合并。保存时 `UFQMBr.CheckMergeDtlDataCheck` 核对每行合格 + 让步 + 不良 = 该行数量、各行之和等于表头。合并明细的数量可小于报检行数量：保存后报检行累计检验数量加上该数量、`BFLAG` 仍为 0，剩余数量可再按普通检验单检验，不能再合并。经 `AddVoucherWithMergeDetail` 保存时 `MERGECHECKRULE` 写成逗号分隔的多个编码，单据与回写都已写入，但 U8 随后报「获取单据失败，请重试！」；只写一个编码正常。
 - **组件**：`VoucherOperate` 只收表头、检验项目两个 DOM，写不了合并明细。`UFQMCo.clsProCheckCO` 另有 VO（`UFQMVOCom.clsVoucherVO`）接口：`AddVoucherWithMergeDetail(mLogin, VO, detailVO, [oDetailVODic])`（保存带合并明细的检验单）、`AddVoucherByRefMulti(cnn, VO, rst, bmergeCheck, bWithInspectInfo, bAutoDistrDisQty, mergeCheckRule, mergeDetialVO)`（按参照记录集带入，不写库）、`GetMergeDetailVoucher(mLogin, VO, ID)`、`UpdateMergeDetailAlone`、`DelVoucher(mLogin, VO, [IVTID], [detailVO])`；数据层 `UFQMDmo` 的 `AddVoucherMergeDetail` 每次插一行 `QMMergeCheckDetail`：同一个 VO 上用 `HeaditemValue` 取表头的 `ID`（新检验单）、`CINVCODE`、`FCHECKCHANGRATE`，用 `BodyItemValue(字段, 行号)` 取该行的 `INSPECTID`、`INSPECTAUTOID`、`SOURCEID`、`SOURCECODE`、`SOURCEAUTOID`、数量等，即合并明细 VO 的表头是检验单表头、表体是合并明细。来源报检行的回写是 `update QMInspectVouchers set FSUMCHECKQTY=isnull(FSUMCHECKQTY,0)±…, FSUMCHECKNUM=…` 再按数量重算 `BFLAG`。实测：合并明细 VO 用 `InitByXml(检验单表头, 合并明细)`，`AddVoucherWithMergeDetail` 保存后合并明细和各来源回写都正确。删除：`VoucherOperate("delete")` 对合并检验单报「未设置对象变量或 With block 变量」，不能用；VO 接口 `GetTheVoucher` → `GetMergeDetailVoucher(mLogin, detailVO, ID)` → `DelVoucher(mLogin, VO, , detailVO)` 删掉检验单和合并明细，并回退每条来源报检行的 `FSUMCHECKQTY` / `FSUMCHECKNUM` / `BFLAG`。
 - **来料检验单**：同一套接口，组件 `UFQMCo.clsArrCheckCO`，参照视图 `QM_MergeDetail4Rej`，合并规则枚举 `QM.MergeCheckRule`（0 自由项、1 采购部门、2 仓库、3 需求跟踪信息、4 合同编号、5 采购 / 委外订单号、6 项目大类+项目），缺省合并依据是检验类型、供应商、存货、辅计量单位、批号；保存、合并明细和报检行回写、删除回退已实测。
-- **入库**：合并检验的检验单按来源参照生成产成品入库，见上文「产成品入库 ← 合并检验的产品检验单」。
+- **入库**：合并检验的检验单按来源参照生成产成品入库、采购入库，见上文「产成品入库 ← 合并检验的产品检验单」「采购入库 ← 合并检验的来料检验单」。
 
 ### 不良品处理单
 
@@ -1367,6 +1486,7 @@ U8 质量管理没有单独的「合并检验」菜单：在产品检验单参�
 | 采购结算 `VoucherCO_PU.CheckSettle`、`bRdBVAutoSettle`、结算单 `Delete` | 能（`bOutTrans=true`） |
 | 采购手工结算（与 U8 界面执行的 SQL 一致：`INSERT` + `PU_GetID` + `PU_SettleWriteBKRDS`） | 能（都在请求连接的事务里） |
 | 销售 CO 退货申请单（VT 34）的 `Save`、`Delete`、`VerifyVouch` | 不能：转给 .NET 的 `SaVoucherService` 自己开、提交事务，不看 `bManualTrans` |
+| 销售 CO 退货申请单（VT 34）的 `OrderClose` | 能（在请求连接的事务里） |
 | 销售 CO 红冲蓝字发票 `GetNegaVouchData` + `Save` | 能（同其他销售发票） |
 | 总账记账（`BalanceRule.VouchPostAll`，桥外包 `TransactionScope`） | 能（见「记账」） |
 | 总账取消记账（桥按记账公式反做的 SQL） | 能（一个事务，锁同记账） |
@@ -1427,3 +1547,12 @@ U8 质量管理没有单独的「合并检验」菜单：在产品检验单参�
 - **期初结存单修改（`stock_opening` 实测）**：实测 `op=add` 新增第二行与在两行单据上 `op=delete` 删除其中一行均被 U8 接受；删除单据全部明细行被桥拒绝 400「不能删除全部明细」（不留空单）；修改表头 `cwhcode` 换仓库（不论换到货位仓还是非货位仓）均被 U8 `Update` 拒绝并抛 ADO 错误「BOF 或 EOF 中有一个是“真”……」，桥改在调用前以 409 `state_mismatch` 明确拒绝。
 - **费用项目删除（`expense_item` 实测）**：实测在 `ExpenseVouchs` 或 `Ap_Vouchs` 中引用 `cExpCode` 后调用 EAI 删除，U8 `U8SrvTrans.IClsCommon`（`ArchIsUsed`）直接拒绝并返回原文：「此费用项目已经在销售管理(代垫费用单子表)中使用！不可删除！」/「此费用项目已经在应付管理(应付应收单子表)中使用！不可删除！」，桥直接透传 409 `u8_rejected`。
 - **客户主要供应商（`cPrimaryVen`）与固定资产卡片列类型**：实测 U8 EAI `diffedit` 允许将 `Customer.cPrimaryVen` 设为已停用供应商；`fa_Cards.lBuildNum` / `lMachinNum` 为 `int`（非 `smallint`），`dblBuildArea` / `dblMachinW` 为 `float(53)`，桥通过 `CONVERT(decimal(28,6), col)` 回读并按十进制数值比较，避免 `varchar` 6 位有效数字 / 科学计数法误判。
+
+## 项目额外栏目、项目分类与批次属性
+
+- 项目结构 `fitemstructure`：`iSubItem=0` 是主表栏目，`1` 是子表栏目；`itype` 1 整数、2 实数、3 文本、4 日期、5 逻辑；`iSource=1` 表示值来自系统档案（`cTableName`、`cFieldName`）。额外栏目是项目表 `fitemss<大类>` 上的同名列，桥按表列类型写（测试账套实测新增和修改；中文列名、系统档案来源的栏目账套里没有，未实测）。
+- 项目分类 `fitemss<大类>class`（`cItemCcode`、`cItemCname`、`iItemCgrade`、`bItemCend`），级次按 `fitem.crule`。EAI 的项目导入（`U8PzInsert.iFitem`）以整个大类为单位（结构和分类一起），没有单个分类的修改、删除，所以分类用受控 SQL（测试账套实测两级新增、改名、删除和上级末级标志）。
+- 批次属性 `AA_BatchProperty`：U8 的「批次档案」界面（`U8Archive.dll`）经 `U8SrvTrans.IClsCommon`（`TransSrv.dll`）按 `cBatchPropertyGUID` 修改，日志进 `AA_BatchProperty_Log`（账套没启用批次属性修改记录时不写）。EAI 目录里有 `aa_batchproperty` 根标签但没有 RsXml，所以桥用界面同样的 `InitNew` → `Modify`，报文为 `<data><aa_batchproperty>…`，标签是小写列名。
+  - 测试账套实测：文本属性写入、清空（空标签成 NULL）可用，`&<'"` 原样入库，没发的空自由项列不变。
+  - 数值属性（`cBatchProperty1`–`5`）和日期属性（`10`）：存货启用后 `Modify` 仍回成功，但列保持 NULL；同一次请求里的文本属性照常写入。所以只开放文本属性。
+- 单据保存时 U8 用存储过程 `Scm_SaveBatchProperty` 写批次属性行，存货没有启用的属性（`Inventory_Sub.bBatchPropertyN`）置空。

@@ -186,7 +186,7 @@ off: partial
 | --- | --- | --- | --- | --- |
 | `settle` | 托收 / 结算 | `9A` | `PJJAR`（应付 `PJJAP`） | `bank_code`（必填，末级银行科目）、`bank_name`（缺省科目上级名称） |
 | `discount` | 贴现 | `9D` | `PJTAR` | 同上，另有 `expense`（贴现息、手续费）、`interest`（票据利息）、`rate`（贴现率 %，最多六位小数） |
-| `endorse` | 背书冲应付 | `9E` | `PJBAR` | `vendor`（被背书的供应商）、`ap_lines`（1 到 50 项 `{type, id, line_id?, amount}`，`01` / `02` / `P0`，不收付款单 `49`） |
+| `endorse` | 背书冲应付 | `9E` | `PJBAR` | `vendor`（被背书的供应商）、`ap_lines`（1 到 50 项 `{type, id, line_id?, amount}`，`01` / `02` / `03` / `P0`，不收付款单 `49`） |
 | `return` | 退回 | `9C` | `CLAR`（应付 `CLAP`） | 无 |
 
 ```json 请求

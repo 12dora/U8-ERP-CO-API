@@ -204,8 +204,8 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 两类档案读法不同：
 
-- **有时间戳**（`accounts[].archives` 缺省的 31 种）：每轮按水位（`MIN_ACTIVE_ROWVERSION()-1`）取 `changed_since` 之后的整行，指纹 = `ufts`；按 `delete_scan_minutes` 用 `keys_only` 整轮扫编码找删除。水位倒退时整轮重新对比，规则同单据（§6 的「水位倒退」一条）。人员按 `hr_hi_person`、`Person` 两张表较大的 rowversion。批次档案 `batch_property` 也有时间戳，但缺省不开，要在 `archives` 里写明（操作员要有批次档案查询权限）。
-- **没有时间戳**（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`，要写明才开）：
+- **有时间戳**（`accounts[].archives` 缺省的 32 种）：每轮按水位（`MIN_ACTIVE_ROWVERSION()-1`）取 `changed_since` 之后的整行，指纹 = `ufts`；按 `delete_scan_minutes` 用 `keys_only` 整轮扫编码找删除。水位倒退时整轮重新对比，规则同单据（§6 的「水位倒退」一条）。人员按 `hr_hi_person`、`Person` 两张表较大的 rowversion。批次档案 `batch_property`、发运方式 `shipping_choice`、付款条件 `pay_condition`、对照表 `voucher_rd_style` / `warehouse_inventory` / `inventory_position` 也有时间戳，但缺省不开，要在 `archives` 里写明（操作员要有对应的档案查询权限）。
+- **没有时间戳**（`voucher_sign`、`project`、`project_category`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`，要写明才开）：
 
 -   - 没有水位，按 `delete_scan_minutes` 整表读一遍，与快照逐条比内容（同时找出删除），所以变化最多晚一个扫描周期；`delete_scan_minutes=0` 时这些档案不产生事件。
 -   - 指纹 = `sha256(上次指纹|编码|名称|分类|停用日期|停用)` 前 16 位，改回原值也是新指纹，`event_id` 不与先前的事件重复；新出现的编码（含删掉后又建的同一编码）没有上次指纹，用发现时刻代替，「建→删→再建→再删」四个事件的 `event_id` 各不相同。
@@ -367,6 +367,10 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
   - 不要给事件服务的操作员配收窄过的数据权限，调整权限前先停服务。
 - 若用备份或快照把账套库还原到较早状态，rowversion 水位可能不回退：被还原成旧值的单据 rowversion 低于水位，不会产生 `modified`；还原时消失的单据仍会由下一轮主键扫描发出 `deleted`。还原后应删掉状态库并用 `run --init` 重新建立。
 
+### 替代物料清单
+
+`bom` 事件只覆盖标准 BOM，事件服务不轮询替代 BOM。
+
 ### 到货单的执行进度
 
 到货单表体没有 rowversion。报检、入库回写到货行的累计数量（`fInspectQuantity`、`fValidInQuan` 等）时表头行版本不变，不会有到货单事件。镜像数据的消费方按下游事件重读来源到货单：
@@ -514,7 +518,7 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 | `accounts[].operator_file` | 必填 | 操作员凭证 JSON（见下文「操作员凭证文件」），必须 0600 |
 | `accounts[].types` | 全部单据类型 | 要轮询的单据类型（票据不在这里，用 `sources` 的 `notes`） |
 | `accounts[].sources` | `["vouchers"]` | 开哪些数据源：`vouchers`（单据，类型见 `types`）、`arap_process`（应收应付处理，类型 `ar_process`、`ap_process`）、`archives`（基础档案，类型 `archive:<档案>`）、`gl`（总账凭证，类型 `gl_voucher`）、`notes`（应收应付票据，类型 `ar_note`、`ap_note`）、`stock`（现存量，类型 `current_stock`）。<br>不含 `vouchers` 时不能写 `types`。<br>每种类型在 `status` 里各占一行，延迟、扫描、水位倒退照常检查 |
-| `accounts[].archives` | 有时间戳的 31 种档案 | 开了 `archives` 时轮询哪些档案（`archives/list` 的档案名）。<br>缺省是有时间戳、能按水位增量读的那些（`batch_property` 除外，要写明才开）。<br>没有时间戳的（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）按删除扫描的节奏整表比对，要写明才开；其中 `fa_card`、`operator`、`role` 数据量大或只有账套主管能读 |
+| `accounts[].archives` | 有时间戳的 32 种档案 | 开了 `archives` 时轮询哪些档案（`archives/list` 的档案名）。<br>缺省是有时间戳、能按水位增量读的那些（`batch_property`、`shipping_choice`、`pay_condition`、`voucher_rd_style`、`warehouse_inventory`、`inventory_position` 除外，要写明才开）。<br>没有时间戳的（`voucher_sign`、`project`、`project_category`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）按删除扫描的节奏整表比对，要写明才开；其中 `fa_card`、`operator`、`role` 数据量大或只有账套主管能读 |
 | `accounts[].restored_by_tests` | `false` | 该账套是测试账套，会被测试还原（数据库快照或备份）：水位倒退是预期的，健康检查只记警告、不报不健康 |
 | `timezone` | 本机时区 | 登录日期和缺省年度按哪个时区取今天：`+HH:MM` / `-HH:MM` 或 IANA 时区名（按日期取偏移，含夏令时；需要时区数据 tzdata）。无法识别时启动失败。容器的本机时区通常是 UTC，应设为 U8 服务器所在时区 |
 | `poll_interval_seconds` | 30 | 轮询间隔，5–3600 |
@@ -622,5 +626,5 @@ JSON 对象，权限 0600：
     - 每次摘要按期间扫一遍往来明细（`Ar_Detail` / `Ap_Detail`，排除单据审核行的条件用不上索引）、再读一次往来单位和 `GL_mend`；4 个未结账期间时每轮约 20 次明细表扫描，表随年度增长。
   - 总账凭证：每轮把扫描期间的凭证整体重新汇总一遍，翻页时每页都重算剩下的范围。未结账期间少时很轻；全年不结账的账套每轮要汇总全年的凭证和分录。
   - 现存量：一次增量（只读变过的行，按页）；删除扫描整表读一遍。
-  - 基础档案：有时间戳的档案每种每轮一次 `archives/list`（缺省 31 种即 31 次）；没有时间戳的按删除扫描的节奏整表读。
+  - 基础档案：有时间戳的档案每种每轮一次 `archives/list`（缺省 32 种即 32 次）；没有时间戳的按删除扫描的节奏整表读。
   大账套开 `arap_process`、`gl` 前先在测试账套上看一轮的耗时，必要时调大 `poll_interval_seconds`。

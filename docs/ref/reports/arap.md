@@ -133,7 +133,7 @@ POST reports/arap_detail
 | `items[].partner` | 往来单位编码 |
 | `items[].date` | 口径日期 |
 | `items[].reg_date`、`items[].doc_date` | 登记日期；单据日期（组内最早） |
-| `items[].doc_type`、`items[].doc_type_name` | 单据类型代码及名称。应收 `26`/`27` 销售专用 / 普通发票、`R0` 应收单；应付 `01`/`02` 采购专用 / 普通发票、`P0` 应付单；两边 `48` 收款单、`49` 付款单；其他为 null |
+| `items[].doc_type`、`items[].doc_type_name` | 单据类型代码及名称。应收 `26`/`27` 销售专用 / 普通发票、`R0` 应收单；应付 `01`/`02`/`03` 采购专用 / 普通 / 运费发票、`P0` 应付单；两边 `48` 收款单、`49` 付款单；其他为 null |
 | `items[].doc_code` | 单号 |
 | `items[].proc_style` | 处理方式 |
 | `items[].co_doc_type`、`items[].co_doc_code` | 对方单据类型、单号 |
@@ -273,7 +273,7 @@ flag: AR, AP
 | 侧 | 单据类型代码 → `kind` |
 | --- | --- |
 | 应收 | 销售发票 `26` / `27` → `sale_invoice`；应收单 `R0` → `ar_bill`；收款单 `48` → `ar_receipt`；退款 `49` → `ar_refund` |
-| 应付 | 采购发票 `01` / `02` → `purchase_invoice`；应付单 `P0` → `ap_bill`；付款单 `49` → `ap_payment`；退款 `48` → `ap_refund` |
+| 应付 | 采购发票 `01` / `02` / `03` → `purchase_invoice`；应付单 `P0` → `ap_bill`；付款单 `49` → `ap_payment`；退款 `48` → `ap_refund` |
 
 **`amount` 的取法**：
 

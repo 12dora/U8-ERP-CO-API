@@ -79,7 +79,7 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 - `read_only_exceptions` 每项：账套、`operators` 或 `callers`，以及 `open`（操作编号列表）；按类型写的项列 `type`、`op`，另有 `archives` 或 `voucher`。
 - 命中只读例外的写入，审计字段 `read_only_exception` 为 `true`，`read_only_match` 记 `operator` 或 `caller`。
 - `wedged_logins`：`active` 有操作员此刻判为卡住；`count_24h` 近 24 小时判为卡住的次数；`last_at` 最近一次（UTC）；`recycles_24h` 换写线程次数；`restarts_24h` 因此请求重启进程的次数。
-- `compat` 为 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 是与基线不同的条目总数；`compat_checked_at` 是最近一次服务器侧探测完成的时间（UTC）。只是告警，不影响状态码，不含账套信息。
+- `compat` 为 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 是与基线不同的条目总数；`compat_checked_at` 是最近一次各节都成功的服务器侧探测的时间（UTC），没有时为 `null`。只是告警，不影响状态码，不含账套信息。
 
 #### 分流桥 {#routed-bridges}
 

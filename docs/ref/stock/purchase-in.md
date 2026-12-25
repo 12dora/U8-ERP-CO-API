@@ -6,7 +6,7 @@ types: purchase_in
 
 采购入库单记录采购货物入库，登录子系统为库存（`ST`）。新增只做来源为库存的无来源单据，蓝字为缺省，`head.red: true` 为红字退库。参照其他单据入库用[参照生单](#generate)。
 
-可改的内容按来源区分，见[修改](#update)。参照来料不良品处理单生成的单据不能修改，只能删除后重新生成。
+可改的内容按来源区分，见[修改](#update)。
 
 已启用货位管理的仓库，每行必须指定货位（见[新增](#create)）。取消已指定的货位见[取消货位](position-adjust.md#position-clear)。通用规则见[单据通用规则](../../guide/vouchers.md)。
 
@@ -84,7 +84,7 @@ type: purchase_in
 | 采购类型、收发类别 | `cptcode` 缺省取默认采购类型；`crdcode` 缺省取该采购类型的收发类别；都没有则拒绝 | `400` |
 | 供应商 | 必须存在；币种须为本位币 | `400` 必须指定供应商 cvencode；`409 state_mismatch` 外币供应商的采购入库单本期不支持 |
 | 存货 | 必须存在、是外购属性、不需来料检验 | `400`；`409` 该存货需来料检验，不能直接入库；`409` 不是外购属性 |
-| 批号 | 批次管理或保质期管理的存货必填 `cbatch`；保质期管理的另填 `dmadedate`、`dvdate`（`imassdate`、`cmassunit` 缺省取存货档案）；未启用批次管理的存货不能填 `cbatch` | `400` |
+| 批号 | 批次管理或保质期管理的存货必填 `cbatch`；保质期管理的蓝字另填 `dmadedate`、`dvdate`（`imassdate`、`cmassunit` 缺省取存货档案），红字按结存带日期；未启用批次管理的存货不能填 `cbatch` | `400` |
 | 单价 | 含税单价 `ioritaxcost`、无税单价 `ioricost` / `iunitcost`、无税金额 `iprice`（按金额反算单价）四选一（任意两项同给 `400`，包括 `iunitcost` 与 `iprice`）；都不给则不写金额 | `400` |
 | 税率 | `itaxrate` 缺省取存货档案；给了单价又没有税率则拒绝 | `400` |
 | 审批流 | 采购入库单已启用审批流 | `409 workflow_enabled` |
@@ -92,15 +92,15 @@ type: purchase_in
 - 原币、本币的单价、金额、税额、价税合计由接口按采购公式补全，见[金额](../../guide/vouchers.md#amounts)。有计量单位组的存货还要辅计量（`cassunit`），缺了 U8 会拒绝。
 - 修改（[修改](#update)）用同一份字段名单。
 - 行可填项目，见[出入库单的项目](../../guide/vouchers.md#stock-project)。
-- 蓝字单据的行可带序列号 `serials`（个数等于数量），见[序列号](../../guide/vouchers.md#serials)；红字（`red: true`）不收，400。
+- 行可带序列号 `serials`（个数等于数量；红字 `red: true` 的序列号须在库），见[序列号](../../guide/vouchers.md#serials)。
 
 ### 红字退库 {#create-red}
 
 表头 `red` 为 `true`（布尔，别的值 `400` red 必须是布尔；`false` 或省略为蓝字）时新增红字退库单。
 
 - 数量、单价与蓝字一样填正数，上表各项校验同样适用（「普通业务必有订单」除外）。没有来源，不回写。
-- 红字是出库方向，另查库存：批次管理的存货必须填 `cbatch`（`400`），保质期管理的存货 `409`；表头仓库里该存货（按批号、自由项）的可用量不足，或填了货位的行在该货位上的结存不足，`409 stock_shortage`（多行合计）。
-- 未审核的红字退库单可[修改](#update)、删除、审核、弃审。参照采购退货单生成的红字入库单不支持修改（`409`）。
+- 红字是出库方向，另查库存：批次管理的存货必须填 `cbatch`（`400`），保质期管理的存货按结存带日期（[保质期存货](material-out.md#shelf-life)）；表头仓库里该存货（按批号、自由项）的可用量不足，或填了货位的行在该货位上的结存不足，`409 stock_shortage`（多行合计）。
+- 未审核的红字退库单可[修改](#update)、删除、审核、弃审。参照采购退货单生成的红字入库单同样可以。
 
 ## 修改 {#update}
 
@@ -128,31 +128,36 @@ type: purchase_in
 | 来源 | 行操作 | 可写字段 |
 | --- | --- | --- |
 | 库存（蓝字或红字退库） | `add`、`update`、`delete`；无货位记录的行支持原位换存货 | 上方字段表 |
-| 采购订单、采购到货单（蓝字） | `add`、`update`、`delete`；数量可增可减（不超过来源上限），至少留一行 | 表头 `cmemo`、`cdefine1`–`cdefine16`；表体 `iquantity`、`ioritaxcost`、`ioricost`、`iunitcost`、`iprice`、`itaxrate`、`cbmemo`、项目 `citem_class` / `citemcode`、`cdefine22`–`cdefine37`（新增行另收 `cbatch`、`cposition`） |
-| 来料检验单（蓝字） | `update`、`delete`；不能新增行；数量可增可减（不超过检验单剩余），至少留一行 | 同上（不含新增行） |
-| 来料不良品处理单 | 不能修改 | `409 state_mismatch` 只能修改来源为库存的单据 |
+| 采购订单、采购到货单（蓝字） | `add`、`update`、`delete`；数量可增可减（不超过来源上限），至少留一行 | 表头 `cmemo`、`cdefine1`–`cdefine16`；表体 `iquantity`、`ioritaxcost`、`ioricost`、`iunitcost`、`iprice`、`itaxrate`、`cbmemo`、项目 `citem_class` / `citemcode`、`cdefine22`–`cdefine37`（新增行另收 `cbatch`、`cposition`、`dmadedate`、`dvdate`、`imassdate`、`cmassunit`） |
+| 来料检验单（蓝字） | `update`、`delete`；不能新增行；数量可增可减（不超过检验单剩余，合并检验不超过来源剩余），至少留一行 | 同上（不含新增行） |
+| 采购到货单（参照采购退货单的红字） | `add`、`update`、`delete`；数量可增可减（不超过退货行剩余），至少留一行 | 同采购到货单（蓝字） |
+| 来料不良品处理单 | `update`；数量不能改、不能删行（`400` 参照不良品处理单的入库单不能改数量；给与现在相同的数量不算修改） | 同来料检验单，不含 `iquantity`；货位用 `positions` |
 
 来源为库存的单据：
 
 - 原位换存货按存在、未停用、非劳务、非序列号、外购、免检及批次 / 保质期规则校验，并清空旧批次、日期与辅计量。
 - 新增行按[新增](#create)校验。
-- 红字退库单的数量与单价仍填正数，接口取负；提交前确认表头为红字且行数量全负。
+- 红字退库单的数量与单价仍填正数，接口把数量、件数、金额写为负数，单价保持正数；提交前确认表头为红字且行数量全负。
 - 红字修改后的整张单据按生效仓库重查批次规则与库存可用量；新增行不受「普通业务必有订单」限制。
 
 来源为采购订单、采购到货单、来料检验单的蓝字单据：
 
-- 新增行（`op: "add"`，仅采购订单、采购到货单来源）带 `source_line_id` 与 `iquantity`，使用本单表头汇率与税率。来源可以是本单还没有引用的订单或到货单：须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`。
+- 新增行（`op: "add"`，采购订单、采购到货单来源，以及参照采购退货单的红字）带 `source_line_id` 与 `iquantity`，使用本单表头汇率与税率。保质期管理的存货：订单来源须给 `dmadedate`、`dvdate`（`imassdate`、`cmassunit` 缺省取存货档案）；到货单来源沿用到货行，给了用请求的；采购退货单来源按结存带日期（[保质期存货](material-out.md#shelf-life)），请求的 `dmadedate`、`dvdate` 用来在结存里挑。采购退货单不论本单是否已引用，都须已审核、未关闭、不受审批流控制（`409 workflow_enabled`）。订单来源新增行的生产日期与失效日期、档案保质期对不上时，U8 按失效日期重算生产日期。来源可以是本单还没有引用的订单或到货单：须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`。
 - 来源为采购到货单时，新增后各行不再是同一张到货单的，表头到货单号、日期清空；不再是同一张订单的，表头订单号清空（同[参照生单](#generate)）。
 - 参照采购订单时，超订单入库上限由 U8 按 `PU.bOverPO` 与存货档案 `fInExcess` 校验（原文返回），规则见[参照生单](#generate)。
 - 来源为采购到货单、来料检验单时，接口在事务内加锁核对不超过来源剩余。
 - 保存后核对来源累计数（项见 U8 实现），不符回滚并返回 409 `u8_rejected`。
 
+参照采购退货单的红字单据：数量、单价、金额仍填正数，接口把数量、件数、金额写为负数，单价保持正数；保存后另确认表头为红字、每行数量为负。新增行的 `source_line_id` 是退货行 `Autoid`，可以来自本单还没有引用的采购退货单，条件与表头单号的处理同到货单来源（蓝字）；不按来料检验属性拒绝。
+
+外币单据：币种和汇率沿用单据表头，不能修改。`ioritaxcost`、`ioricost` 是原币单价，`iunitcost`、`iprice` 是本币单价和本币无税金额；另一种货币的单价、金额按本币 = 原币 × 汇率计算。只改数量或税率时单价不变：含税计价的行保持含税单价，其余保持无税单价；本次未给单价时，现有本币单价按汇率折回原币（按账套单价小数位舍入）仍等于原币单价的，保留该本币单价，否则按汇率折算。
+
 拒绝条件：
 
-- 参照采购退货单生成的红字入库单：409。
+- 红字单据的来源不是采购到货单、采购订单或库存：409。
 - 期初、已记账、已被采购发票或采购结算引用的单据：409。
-- 外币或汇率不是 1 的单据：409「外币采购入库单不支持修改」。
-- 已录入序列号的单据：409 `state_mismatch`，请在 U8 客户端修改或删除后重建。
+- 行可带 `serials`（保存后的全部序列号，`[]` 为清空），已录入序列号的单据改数量时必填、不能换仓库，见[修改序列号](../../guide/vouchers.md#serials-update)。
+- 外币按除法折算（`foreigncurrency.bcal=0`）时改数量、单价或税率：409；只改备注、自定义项不受限。
 
 金额与批次：
 
@@ -245,7 +250,7 @@ type: purchase_in
 | 来源 | `source_type` | `id` | `lines` | 剩余数量 |
 | --- | --- | --- | --- | --- |
 | 采购订单（缺省） | `purchase_order` | 订单主键 | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是订单行 `PO_Podetails.ID` | 超订单入库上限由 U8 组件按 `PU.bOverPO` 与存货档案 `fInExcess` 校验（关闭时不超 `iQuantity`，打开时上限 `iQuantity × (1 + fInExcess)`），超限透传 U8 原文 |
-| 来料检验单 | `qm_incoming_check` | 检验单 `ID` | 恰好 1 行；`source_line_id` 等于 `id` | 合格 + 让步接收 − 累计入库 |
+| 来料检验单 | `qm_incoming_check` | 检验单 `ID` | 非合并检验恰好 1 行，`source_line_id` 等于 `id`；合并检验 1 到 20 行，每个来源一行，`source_line_id` 是合并来源 `AUTOID`（取自检验单读取响应的 [`merge_sources`](../quality/check.md#load)） | 合格 + 让步接收 − 累计入库；合并检验按来源算 |
 | 来料不良品处理单 | `qm_incoming_reject` | 处理单 `ID` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是处理单表体 `AUTOID` | 处理后数量（`FDIMQUANTITY`，为空取不良品数量）− 已入库数；须一次入库全部 |
 | 采购退货单（红字入库） | `purchase_return` | 退货单 `ID` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是退货行 `Autoid`；`quantity` 填正数 | `−(iQuantity − isnull(fValidInQuan,0) − isnull(fInValidInQuan,0))` |
 | 蓝字到货单 | `arrival` | 到货单 `ID` | 可省略（全部未关闭、有剩余的到货行按剩余数量）；带了时行数上限随桥 `maxLines`（缺省 500），`source_line_id` 是到货行 `Autoid` | `iQuantity − isnull(fRefuseQuantity,0) − isnull(fValidInQuan,0) − isnull(fInValidInQuan,0)` |
@@ -254,15 +259,15 @@ type: purchase_in
 
 ### 参照多张来源 {#generate-sources}
 
-采购订单、蓝字到货单、来料检验单可以多张合成一张入库单，用 `sources` 代替 `id` 和 `lines`，通用规则见[多张来源](../../guide/vouchers.md#generate-sources)。
+采购订单、蓝字到货单、来料检验单、采购退货单、来料不良品处理单都可以多张合成一张入库单（一次只能是同一类来源），用 `sources` 代替 `id` 和 `lines`，通用规则见[多张来源](../../guide/vouchers.md#generate-sources)。
 
 | 项 | 规则 |
 | --- | --- |
-| 格式 | `[{"id": 来源单据主键, "lines": [...]}, ...]`，行形状同上表；到货单的 `lines` 不能省略，来料检验单每张恰好 1 行 |
+| 格式 | `[{"id": 来源单据主键, "lines": [...]}, ...]`，行形状同上表；到货单的 `lines` 不能省略，来料检验单每张 1 行，合并检验的每个来源一行 |
 | 一致性 | 各张来源同供应商、币种、汇率、业务类型，否则 `409 state_mismatch`（`field` 为 `sources.<i>`）；部门、业务员、采购类型、税率可以不同 |
 | 表头 | 部门、业务员、采购类型、税率取第一张来源；仓库只能有一个 |
-| 表头订单号 | 参照采购订单时是第一张订单的；参照到货单、检验单时只在各行同一订单时写 |
-| 表头到货单号 | 参照多张到货单时为空；参照多张检验单时只在各张同一到货单时写。来源以各行的订单行、到货行、检验单为准 |
+| 表头订单号 | 参照采购订单时是第一张订单的；参照其他来源时只在各行同一订单时写 |
+| 表头到货单号 | 参照多张到货单、退货单时为空；参照多张检验单、不良品处理单时只在各张同一到货单时写。来源以各行的订单行、到货行、检验单为准 |
 
 ### 参照采购订单 {#generate-purchase-order}
 
@@ -270,6 +275,7 @@ type: purchase_in
 
 - 需要来料检验的存货 `409` 该存货需来料检验，不能直接入库。
 - 每行可选覆盖单价与税率（`ioritaxcost`、`ioricost`、`iunitcost` 三者互斥；`itaxrate`）；不给时沿用采购订单行价格。
+- 有换算率的存货，入库行带来源（采购订单行、到货单行、来料检验单或采购退货单行）的辅计量单位；浮动换算另带来源的换算率（来源数量 / 件数），件数 = 本次数量 × 来源件数 / 来源数量，保留 6 位小数。修改时新增的来源行相同。
 - 一张入库单只有一个仓库：行上给的 `cwhcode` 须与表头相同，否则 `400` 一张采购入库单只能有一个仓库（`field` 为该行的 `cwhcode`）。
 - 外币订单：表头币种、汇率取订单的 `cexch_name`、`nflat`；本币 = 原币 × 汇率，规则见[金额与计量](../../guide/vouchers.md#amounts)。
 - 账套开启「普通业务必有订单」且订单已有到货单时，参照订单生成入库被 U8 拒绝（该操作会造成订单到货和入库同时存在），改为参照到货单。
@@ -278,7 +284,11 @@ type: purchase_in
 
 <!-- fields generate qm_incoming_check -->
 
-- 检验单须已审核、来源是到货单、不是合并检验（`409` 合并检验的检验单暂不支持生单），到货行未关闭。
+- 检验单须已审核、来源是到货单，到货行未关闭。
+- 到货行须有对应的采购订单行，否则 `409 state_mismatch`（检验单没有对应的采购订单行）。
+- 非合并检验每张检验单只能 1 行（多行 `400` 非合并检验的检验单只能有 1 行）。
+- 合并检验按来源逐行入库（`source_line_id` 是合并明细 `AUTOID`，每张检验单最多 20 行，`maxLines` 更小时以它为准），可以只参照一部分来源、只入一部分数量，分多张入库单。来源不属于该检验单 `400` 明细行不存在；来源已入完 `409` 该合并来源已入库完毕；超过来源剩余 `409` 超过可生单数量。
+- 每行的到货行、订单行、单价和自由项取该来源自己的；各来源须同供应商、币种、汇率、业务类型。
 - 行 `cbatch` 缺省取检验单批号。
 
 ### 参照来料不良品处理单 {#generate-qm-incoming-reject}
@@ -289,14 +299,14 @@ type: purchase_in
 - 只接处理流程为「降级、让步接收、升级」的行，否则 `409` 该不良品处理方式不能入库；已入库完毕 `409` 不良品处理单已入库完毕。
 - `quantity` 必须等于剩余处理后数量，否则 `409` 参照不良品处理单须一次入库全部处理后数量，本行应为 N。同一张处理单的多行生成一张入库单。
 - 入库存货是处理后存货（为空取处理单存货），供应商取处理单；部门、业务类型、币种、税率取到货单，单价取采购订单行。`cbatch` 缺省取处理后批号（处理后存货与检验存货相同时再缺省处理单批号）。
-- 这样生成的入库单不能修改，请删除后重新生成。
+- 这样生成的入库单不能改数量、删行，可以改单价、备注、项目、自定义项和货位（见[修改](#update)）。
 
 ### 参照采购退货单（红字入库） {#generate-purchase-return}
 
 <!-- fields generate purchase_return -->
 
 - 退货单须是红字到货单（`iBillType=1`，否则 `409` 来源须为采购退货单）、已审核、未关闭、普通采购、不受审批流控制，行未关闭。不按来料检验属性拒绝（退的是已到货的货）。
-- 红字入库从货位出库，货位仓须调用方指定货位，接口不按原蓝字入库行带出。`cbatch` 缺省取退货行批号。
+- 红字入库从货位出库，货位仓须调用方指定货位，接口不按原蓝字入库行带出。`cbatch` 缺省取退货行批号，自由项照抄退货行；保质期管理的存货按结存带生产日期、失效日期和保质期，结存没有记录时照抄退货行（换了批号时不抄日期）；结存记录的日期与退货行不同时只用记录的，记录缺一个日期时 `400`。行上给的 `cwhcode` 须与表头相同（400）。
 
 ### 参照蓝字到货单 {#generate-arrival}
 
@@ -312,7 +322,7 @@ type: purchase_in
 - 货位：规则同[新增](#create)的货位项（`field` 为 `lines.<i>.cposition`）。表头仓库不存在 `400` 仓库不存在：编码（`field` 为 `head.cwhcode`）。
 - 项目：各来源的行都可填 `citem_class`、`citemcode`，见[出入库单的项目](../../guide/vouchers.md#stock-project)。
 
-生单后接口在同一事务里核对来源累计数已加上本次数量，不符回滚 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`，单据已落库，需人工核对。生单的行不收序列号；序列号管理的存货须在 U8 客户端补录后才能审核。通用规则见[参照生单](../../guide/vouchers.md#generate)。
+生单后接口在同一事务里核对来源累计数已加上本次数量，不符回滚 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`，单据已落库，需人工核对。生单的行可带序列号 `serials`（个数等于 `quantity`），见[序列号](../../guide/vouchers.md#serials)。通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -329,16 +339,18 @@ type: purchase_in
 | 来源 | 核对 |
 | --- | --- |
 | 采购订单 | 订单行 `iReceivedQTY` |
-| 来料检验单 | 检验单 `FsumQuantity`、到货行 `fValidInQuan`、订单行 `freceivedqty` |
+| 来料检验单 | 检验单 `FsumQuantity`、合并检验来源 `QMMergeCheckDetail.FSUMQUANTITY`、到货行 `fValidInQuan`、订单行 `freceivedqty` |
 | 采购到货单 | 到货行 `fValidInQuan`、订单行 `freceivedqty` |
+| 采购到货单（参照采购退货单的红字） | 退货行 `fValidInQuan`（负数）、订单行 `freceivedqty` |
+| 来料不良品处理单（修改） | 处理单行 `BFLAG`、到货行 `fValidInQuan`、订单行 `freceivedqty` 都不变 |
 
 核对对象按来源行合计的数量变化（6 位小数）比较，不符回滚并 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`。
 
 **删除的回退核对**
 
-- 来源为来料检验单：核对检验单累计入库数已退回。
+- 来源为来料检验单：核对检验单、合并检验来源、到货行、订单行的累计入库数已退回。
 - 来源为来料不良品处理单：核对处理单行已入库标记 `BFLAG` 回到 0。
-- 来源为采购到货单：核对到货、退货行 `fValidInQuan` 已退回（红字加回、蓝字减去本单数量）。
+- 来源为采购到货单：核对到货、退货行 `fValidInQuan` 和订单行 `freceivedqty` 已退回（红字加回、蓝字减去本单数量）。
 - 货位：先 `ClearPosition`，再删除；删除后货位记录或表头仍在则回滚 `409 u8_rejected`。
 - 已记账看表体 `cbaccounter`；期初看 `bpufirst`、`bIsSTQc`、`biafirst` 任一为真。
 
@@ -347,14 +359,15 @@ type: purchase_in
 - 来源行在事务里按固定顺序加 `UPDLOCK`、`HOLDLOCK`，再重读可入库数量（参照采购订单的上限由 U8 核对）。
 - 参照多张来源：每行写自己来源的订单行 `iposid` / `cpoid`、到货行 `iarrsid` 与 `cbarvcode` / `dbarvdate`、检验单 `icheckidbaks` / `ccheckcode`；多张检验单时表头 `cchkcode` 为空。修改新增另一张到货单的行后，表头 `ipurarriveid` / `carvcode` / `darvdate` 清空，订单号不同时 `cordercode` 也清空。
 - 参照到货单：表头 `csource=采购到货单`，`ipurarriveid` / `carvcode` / `darvdate` 指向到货单，`cordercode` 只在各行属于同一张订单时写；行 `iarrsid` 是到货行 `Autoid`，`iposid` / `cpoid` 取到货行的订单行，单价、税率取到货行。
-- 红字入库：表头 `bredvouch=1`、`csource=采购到货单`（U8 库存来源枚举里没有「采购退货单」），`carvcode` / `ipurarriveid` 指向退货单，行 `iarrsid` 是退货行 `Autoid`，数量、金额为负。保存后核对退货行 `fValidInQuan` 减了本次数量（订单行 `iReceivedQTY` 只记审计）。
-- 参照不良品处理单：保存后核对每行已入库数加了本次数量、入库满额时 `BFLAG` 为 1。
+- 红字入库：表头 `bredvouch=1`、`csource=采购到货单`（U8 库存来源枚举里没有「采购退货单」），`carvcode` / `ipurarriveid` 指向退货单，行 `iarrsid` 是退货行 `Autoid`，数量、金额为负。多张退货单时 `carvcode` / `darvdate` / `ipurarriveid` 为空。保存后核对退货行 `fValidInQuan` 和订单行 `freceivedqty` 减了本次数量。
+- 参照不良品处理单：事务里锁住处理单行后重查已入库标记、处理后数量和剩余；保存后核对每行已入库数加了本次数量、入库满额时 `BFLAG` 为 1。
 - 外币订单的原币按采购公式计算，本币按汇率算（`iSum = round(ioriSum × 汇率, 2)`、`iPrice = round(iOriMoney × 汇率, 2)`、`iTaxPrice = iSum − iPrice`；指定 `iunitcost` 时原样写入本币单价）。
 
 **序列号**
 
 - 读取：按单据主键查序列号明细表 `ST_SNDetail_PUIN`（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
-- 新增：`USERPCO.VoucherCO.Insert` 之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
+- 新增、生单：单据保存之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
+- 修改：同一事务里先 `Save_Batch(…, "del", …)` 清掉整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
 - 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
 
 **权限与登录**

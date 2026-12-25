@@ -332,7 +332,7 @@ POST reports/dispatch_match
 - 无需开票的退货行，未开票金额按原发货行含税单价计算。
 - `invoice_date_from`、`invoice_date_to` 只挑选发货行；行上的开票、回款仍是该行全部发票的合计。
 
-**权限**：功能权限 `SA040405_01`；数据权限同发货单查询（客户、部门、业务员、销售类型、存货、仓库），逐行过滤；没有字段遮蔽。
+**权限**：功能权限 `SA040405_01`；数据权限同发货单查询（客户、部门、业务员、销售类型、存货、仓库），逐行过滤；字段权限随发货单，只遮金额（`*_amount`、`open_receipt`），此时 `open_only` 为 true 403，见 [U8 权限](../../guide/permissions.md)。
 
 ## 价格表 {#price_list}
 
@@ -352,7 +352,7 @@ POST reports/price_list
 | `items[].id`、`inv_code`、`inv_name`、`inv_std`、`currency`、`start_date`、`end_date`、`min_qty`、`tax_included`、`promotion`、`memo` | 三种价格表共有：行 id、存货、币种、生效日期、失效日期、数量下限、是否含税、促销、备注 |
 | `items[].customer`、`customer_class`、`invalid`、`quote`、`discount_rate`、`price`、`min_price` | `kind=customer`：客户、客户分类、是否失效、报价、折扣率、现价、最低售价 |
 | `items[].invalid`、`levels` | `kind=inventory`：是否失效；`levels[]` 为 `{level, price, tax_price}`，无税价与含税价，两者都空的级别不列 |
-| `items[].vendor`、`max_qty`、`price`、`tax_price`、`tax_rate`、`supply_type` | `kind=vendor`：供应商、数量上限、无税价、含税价、税率、供货类型 |
+| `items[].vendor`、`max_qty`、`price`、`tax_price`、`tax_rate`、`supply_type`、`trade_term`、`source`、`source_code`、`cfree1` – `cfree10` | `kind=vendor`：供应商、数量上限、无税价、含税价、税率、供应类型（1 采购、2 委外、3 生产、4 进口）、贸易术语、来源、来源单号、自由项。`id` 是[供应商存货调价单](../purchase/vendor-price-adjust.md)变价、删除价格用的 `ipriceid` |
 | `next` | 下一页游标 |
 
 ```json 请求
@@ -376,8 +376,8 @@ POST reports/price_list
 
 **权限**：
 
-- 功能权限：路由接受任一：客户价格 `SA0312030101`、存货价格 `SA0312020101`、供应商存货价格 `PU060105` / `PU060106`；处理时再按 `kind` 要求对应的一组。
-- 数据权限：客户、供应商（可空）、存货。
+- 功能权限：按 `kind` 要求一组中的任一项：客户价格 `SA0312030101`、存货价格 `SA0312020101`、供应商存货价格 `PU060102` / `PU060105` / `PU060106`。
+- 数据权限：`customer`、`inventory` 按销售管理的选项控制客户（可空）、存货；`vendor` 按采购管理的选项控制供应商、存货。
 
 ## 订单执行 {#order_execution}
 
@@ -461,7 +461,7 @@ type: sale_order, purchase_order
 
 ```op
 POST reports/doc_trace
-type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom, arrival_reject, purchase_settle, transfer, transfer_request, material_app, other_in, other_out, shape_change, assembly, disassembly, position_adjust, stock_check
+type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom, arrival_reject, purchase_settle, transfer, transfer_request, material_app, other_in, other_out, shape_change, assembly, disassembly, position_adjust, stock_check, scrap_record, scrap_disposal
 ```
 
 <!-- params -->
@@ -492,9 +492,10 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | 收付款 | 销售发票 → 收款单、采购发票 → 付款单，按核销记录关联。核销应收单 / 应付单、预收预付、红票对冲不在图里 |
 | 到货拒收、结算 | 到货单 → 到货拒收单（没有原到货行时挂订单行）；采购入库单、采购发票 → 采购结算单 |
 | 调拨与转换 | 调拨申请单 → 调拨单；调拨单、形态转换单、组装单、拆卸单、盘点单 → 审核生成的其他入库单、其他出库单 |
+| 不合格品 | 不合格品记录单 → 审核生成的其他出库单 |
 | 领料 | 生产订单 → 领料申请单 → 材料出库单 |
 
-节点类型共 41 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）、`position_adjust`（货位调整单）只能作为起点（没有边）。采购结算单没有审核，`state` 恒为 `unverified`。
+节点类型共 43 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）、`position_adjust`（货位调整单）、`scrap_disposal`（不合格品处理单）只能作为起点（没有边）。采购结算单没有审核，`state` 恒为 `unverified`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123, "depth": 2, "direction": "down"}

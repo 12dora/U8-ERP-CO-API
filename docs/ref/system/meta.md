@@ -3,12 +3,13 @@ title: 元数据与字段标签
 summary: 查询单据类型、可写字段、档案标签，以及本账套单据模板里的标签与显示模板。
 ---
 
-五条只读路由，回答「这个类型能写哪些字段」「账套设置是否变化」「账套手工生单习惯」：
+六条只读路由，查询接口元数据、账套清单、字段标签、显示模板、设置指纹和手工生单的字段复制关系：
 
 | 路由 | 登录 | 内容 |
 | --- | --- | --- |
 | `meta` | 否 | 与账套无关的静态名单：单据类型、可写字段、档案标签、预演模式、桥的路由表 |
-| `meta/fields` | 是 | 本账套单据模板里的中文名、类型、必填、枚举，是 `meta` 可写字段的子集 |
+| `meta/accounts` | 否 | 调用方可用的账套：名称、启用年度、本位币、各年度会计期间、是否只读 |
+| `meta/fields` | 是 | 本账套单据模板里的中文名、类型、必填、枚举，是 `meta` 可写字段的子集；本账套的自定义项设置 |
 | `meta/view` | 是 | 一个单据类型的全部显示模板，以及每张模板上看得见的表头字段和表体列 |
 | `meta/settings_fingerprint` | 否 | 本账套 U8 销售/应收应付设置与参照视图的分块 SHA-256 指纹；`detail=1` 分页拉全列明细（运维读取，需信任项 `stats: true`） |
 | `meta/parity_profile` | 是 | 统计窗口内手工单据各列的复制关系并分类（`copy` / `own` / `mixed` / `unknown`），输出单据画像 |
@@ -34,12 +35,12 @@ GET meta
             "sources": [], "dry_run": {"create": "rollback", "verify": "rollback"},
             "writable": {"create": {"head": {"exact": ["ccuscode", "cdepcode"], "spans": [{"prefix": "cdefine", "from": 1, "to": 16}]},
                                     "lines": {"exact": ["cinvcode", "iquantity"], "spans": []},
-                                    "required": {"head": [], "lines": []}, "lines_min": 1, "lines_max": 200}}}],
+                                    "required": {"head": [], "lines": []}, "lines_min": 1, "lines_max": 500}}}],
  "archives": [], "gl": {}, "list_kinds": ["sale_order"], "routes": [],
  "field_refs": {"ccuscode": "customer", "cinvcode": "inventory"},
  "gl_field_refs": {"account": "account", "dept": "department"},
  "dry_run_routes": {"gl/vouchers/create": "validate", "arap/writeoff": "rollback"},
- "features": {"signatures": "ok"}}
+ "features": {"signatures": {"summary": "ok"}, "compat": {"summary": "ok"}, "max_lines": 500}}
 ```
 
 ### 顶层字段 {#meta-fields}
@@ -53,16 +54,16 @@ GET meta
 | `archives` | 档案类型，每项的字段见[下表](#meta-archives) |
 | `gl` | 总账凭证：`head`、`line`、`cash_flow` 字段名，`required_head`、`required_line`，`lines_min` 2、`lines_max` 200、`cash_flow_max` 50、`post_max`（一次记账最多的凭证张数） |
 | `list_kinds` | `vouchers/list` 支持的类型 |
-| `routes` | 桥的全部路由，按路径排序，见下 |
+| `routes` | 桥的全部路由，见下 |
 | `field_refs` | 写字段名（小写）到档案类型的映射，例如 `ccuscode` → `customer`、`cinvcode` → `inventory`、`cwhcode` / `cowhcode` / `ciwhcode` → `warehouse`。用于把名称解析成编码时选档案 |
 | `field_refs_notes` | `field_refs` 的补充说明（档案取决于单据的字段） |
 | `gl_field_refs` | 总账分录键到档案类型：`account` → `account`、`dept` → `department`、`person` → `person`、`customer` → `customer`、`supplier` → `vendor`、`item` → `project`、`settle` → `settle_style`、`currency` → `currency`、`sign` → `voucher_sign` |
 | `dry_run_routes` | 单据路由以外的写路由的预演模式，例如 `{"gl/vouchers/create": "validate", "archives/create": {"project": "rollback", "*": "validate"}, "arap/writeoff": "rollback"}`；值是模式名，或按档案类型分的对象（`*` 为其余类型）。不在表里的路由不支持预演，见 [写入](../../guide/writes.md#dry-run) |
 | `dry_run_routes_notes` | 依赖账套选项的预演模式补充说明，例如[常规五项核算设置](../period/ia.md#scope)以外的 `ia/post`、`ia/period_end`、`periods/close` 预演返回 `validate` |
-| `features` | 运行时自检结果（例如 COM 签名自检 `signatures`），可能随时变化 |
+| `features` | 运行信息，例如 COM 签名自检 `signatures`（对象）、单据行数上限 `max_lines`（缺省 500，见[配置](../../configuration.md)），可能随时变化。各操作的上限以 `writable` 的 `lines_max` 为准 |
 | `read_only_accounts`、`read_only_exceptions` | 桥的只读账套和只读例外摘要，见 [健康检查](health.md#health-fields) |
 
-`routes` 每项（除分派表里的路由外，另含 `login-check`、`meta`、`compat/status`、`perm/check_operations`）：
+`routes` 每项（分派表里的路由和 `login-check` 按路径排序，之后是 `meta`、`compat/status`、`perm/check_operations`、`meta/accounts`，请按 `path` 查找）：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -115,14 +116,41 @@ GET meta
 - `line_control`：表体控制字段。修改是 `op`、`line_id`（物料清单是 `op`、`sort_seq`，`sort_seq` 也是新增行可写的字段）；生单是 `source_line_id`、`quantity`（必带）。
 - `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在模板外补写），否则 400；按本账套筛过的名单用[字段标签](#fields)。
 
+## 账套清单 {#accounts}
+
+列出调用方可用的账套，用来给用户选账套、按会计期间取日期范围。
+
+```op
+GET meta/accounts
+```
+
+- API：`GET /v1/co/meta/accounts`（读权限）。桥：`POST /u8co/v1/meta/accounts`，照常 HMAC 签名，请求体 `{"accounts": ["801", "802"]}`。
+- **不带** `acc`、`operator`、`password`。桥不登录 U8、不进工作队列，只读系统库 `UA_Account`、`UA_Period`。
+- 只列本服务 `U8CO_ACCOUNTS`、令牌的账套声明、桥的 `allowedAccounts` 都允许且系统库里有记录的账套。
+
+```json 响应
+{"ok": true, "accounts": [{"acc": "801", "name": "示例账套", "first_year": 2025, "currency": "人民币", "read_only": false,
+   "years": [{"year": 2026, "periods": [{"period": 1, "begin": "2026-01-01", "end": "2026-01-31"}]}]}]}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `acc`、`name` | 账套号、账套名称 |
+| `first_year` | 账套启用年度 |
+| `currency` | 本位币名称 |
+| `read_only` | 本服务或桥把这个账套设为只读时为 true |
+| `years` | 有会计期间的各年度，按年度排序；`periods` 每项 `period`（期间号）、`begin`、`end`（`yyyy-MM-dd`） |
+
+系统库读不到时 503 `unavailable`。
+
 ## 字段标签 {#fields}
 
 返回单据、档案或总账凭证的可写字段及其标签。要登录，因为每个账套的单据模板不同。
 
 ```op
 POST meta/fields
-type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app
-archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment, expense_item, batch_property
+type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app, scrap_record, scrap_disposal, vendor_price_adjust
+archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, project_category, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, vendor_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment, expense_item, batch_property, shipping_choice, pay_condition, voucher_rd_style, warehouse_inventory, inventory_position
 ```
 
 <!-- params -->
@@ -144,9 +172,9 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 
 标签、模板号为示意，实际取自账套。
 
-- `type`、`archive`、`gl` 三选一；`gl: true` 表示总账凭证。除能登录外不查功能权限，不进写闸门。
+- `type`、`archive`、`gl`、`user_defines` 只能给一个；`gl: true` 表示总账凭证，`user_defines: true` 表示[自定义项设置](#user-defines)。除能登录外不查功能权限（`values` 例外），不进写闸门。
 - `op` 只配合 `type`：`create`（缺省）、`update`、`generate`。`source` 在 `op` 为 `generate` 时必填，是来源单据类型；其他情况不能给。
-- 错误（400 `bad_request`，带 `field`）：`type` / `archive` / `gl` 都没给或给了不止一个；单据类型、档案类型不认识（`hint` 指向 `/v1/co/meta`）；该类型不支持这个操作（`op`）；`generate` 缺来源、来源不对、非 `generate` 带了来源（`source`）。
+- 错误（400 `bad_request`，带 `field`）：`type` / `archive` / `gl` / `user_defines` 都没给或给了不止一个；单据类型、档案类型不认识（`hint` 指向 `/v1/co/meta`）；该类型不支持这个操作（`op`）；`generate` 缺来源、来源不对、非 `generate` 带了来源（`source`）。
 - 经 API 时这些组合先由请求模型检查，`message` 为「请求参数无效：…」。
 - 客户端命令 `meta-fields`；MCP 的 `u8_describe type=…` / `archive=…` / `gl=true` 一并返回。
 
@@ -187,9 +215,32 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 - 字段名是 `meta` 的 `archives[].writable` 标签；`label` 依次取 EAI 标签、表列、U8 列字典，取不到为 null。
 - `type` 为 null，没有枚举。只读档案 `fields` 为空数组；批次档案除外，见下。
 - 批次档案 `batch_property` 返回账套定义了名称的批次属性：`name` 是列名（`cBatchProperty1`–`10`），`label` 取自定义项设置（`UserDef_Base` 类别「批次属性」及 `UserDef_Lang`），`type` 为 null，`required` 为 false。
-- `required` 是桥新增时要求的标签：名称；开户银行的账号、所属银行、币种；计量单位组的类型；货位的仓库；计量单位的计量单位组；客户和供应商银行账户的开户行；项目的项目大类。
+- `required` 是桥新增时要求的标签：名称（名称由 U8 生成或没有名称的档案除外）；开户银行的账号、所属银行、币种；计量单位组的类型；货位的仓库；计量单位的计量单位组；客户和供应商银行账户的开户行；项目的所属分类 `citemccode`（项目大类写在 `code` 里）；原因码的类型 `Reasontype`；存货货位对照的优先顺序。
 
 单据的标签实时查询，总账凭证的标签固定。
+
+### 自定义项设置 {#user-defines}
+
+`{"user_defines": true}` 返回本账套的自定义项设置。`class` 只列一个类别（U8 的类别名，如 `单据头`、`单据体`、`客户`、`存货`、`批次属性`），省略时列全部；`values: true` 时各项另带自定义项档案里的值，这时要有自定义项档案的查询权限（`AS025Q` 或 `AS025`），没有时 403 `no_permission`。
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "user_defines": true, "class": "单据头", "values": true}
+```
+
+```json 响应
+{"ok": true, "user_defines": [{"id": "01", "class": "单据头", "item": "自定义项1", "field": "cDefine1", "title": "示例标题",
+   "type": "文本", "length": 20, "fixed_length": false, "decimals": null, "required": false, "check": true,
+   "data_source": 0, "rel_archive": "", "rel_field": "", "values": [{"value": "文本A", "alias": ""}]}]}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `id`、`class`、`item`、`field` | 自定义项号（`archives` 的 `user_define` 编码第一段）、类别、项名、单据或档案里的字段名 |
+| `title` | 账套设置的名称（`UserDef_Lang`），没有时为空串 |
+| `type`、`length`、`fixed_length`、`decimals` | U8 设置的类型名、使用长度、是否定长、小数位数 |
+| `required`、`check` | 是否必输、是否要求合法性检查 |
+| `data_source`、`rel_archive`、`rel_field` | 取值来源设置的 U8 原值 |
+| `values` | 只在 `values: true` 时有：自定义项档案的值 `value` 和代码 `alias`。取自其他档案或单据的项按来源设置另查 |
 
 ## 显示模板结构 {#view}
 
@@ -197,7 +248,7 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 
 ```op
 POST meta/view
-type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app
+type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app, scrap_record, scrap_disposal, vendor_price_adjust
 ```
 
 <!-- params -->

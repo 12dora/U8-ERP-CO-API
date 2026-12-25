@@ -32,7 +32,7 @@ CI 的「泄露与中立性扫描」会拒绝自定义项列名后面紧跟业�
 
 ## 3. 代码质量门禁
 
-入口是 `scripts/check-quality.sh`，检查三件事：文件过长、函数过长、圈复杂度过高。风格问题（缩进、引号、import 顺序）不在此检查。Ruff、体积、PowerShell、C# 任一段失败，脚本即以非 0 退出。仓库带有 `api/tools/quality_gates` 时另查生产 Python 的跨文件重复（霰弹段）；公开仓库不含该工具，这一段跳过。
+入口是 `scripts/check-quality.sh`，检查四件事：文件过长、函数过长、圈复杂度过高，以及源码里的 SQL 有没有写错。风格问题（缩进、引号、import 顺序）不在此检查。Ruff、体积、PowerShell、C#、SQL 任一段失败，脚本即以非 0 退出。仓库带有 `api/tools/quality_gates` 时另查生产 Python 的跨文件重复（霰弹段）；公开仓库不含该工具，这一段跳过。
 
 ```bash
 bash scripts/check-quality.sh            # 整个仓库
@@ -60,7 +60,7 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 | PowerShell 函数 | 非空非注释行 | 60 |
 | PowerShell 函数 | 圈复杂度估计 | 10 |
 | PowerShell 文件 | 解析错误 | 0 |
-| C# 文件（`co/**/*.cs`） | 非空非注释行 | 500 |
+| C# 文件（`co/**/*.cs`、`scripts/quality/sql/*.cs`） | 非空非注释行 | 500 |
 | C# 函数 / 方法 | 非空非注释行（lizard NLOC） | 60 |
 | C# 函数 / 方法 | 圈复杂度（lizard CCN） | 10 |
 | C# 函数 / 方法 | 参数个数 | 6 |
@@ -68,7 +68,7 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 - Python 参数上限为 5：新代码用上下文对象收拢参数，不要再加形参。测试文件只放宽**文件**上限到 800，函数长度、圈复杂度和参数个数与源文件相同。
 - shell 比 Python 更严（300），因为部署脚本没有测试兜底。SQL 文件再长就应按主题拆分。Markdown 不参与计数。
 - C# 文件上限为 500：花括号单独成行，同样的逻辑行数更多。参数上限为 6：COM 包装需要传一个上下文对象和若干 COM 句柄，再多须收拢。
-- Ruff 检查 `api/`、`co/`、`events/`、`mcp/` 下的 Python 与 `scripts/` 里的扫描、文档脚本和测试（以 `ruff.toml` 的 `include` 为准）。`api/pyproject.toml` 中另有一套只查风格的 ruff 配置；门禁始终以 `--config` 指向仓库根目录的 `ruff.toml`。
+- Ruff 检查 `api/`、`co/`、`events/`、`mcp/` 下的 Python 与 `scripts/` 里的扫描、文档、SQL 门禁脚本和测试（以 `ruff.toml` 的 `include` 为准）。`api/pyproject.toml` 中另有一套只查风格的 ruff 配置；门禁始终以 `--config` 指向仓库根目录的 `ruff.toml`。
 
 ### 计数规则
 
@@ -81,9 +81,31 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 - PowerShell 的行数和函数行数由 `scripts/quality/ps-metrics.ps1` 用 `[System.Management.Automation.Language.Parser]::ParseFile` 计算，注释 token 和空行不计。圈复杂度从 1 起，每遇到下列一项加 1：`if`、`elseif`、`switch` 的每个子句（含 `default`）、`for`、`foreach`、`while`、`do`、`catch`、`trap`、`-and`、`-or`；`else`、`try`、`finally` 不加。嵌套函数的决策点只计在内层函数。解析错误每条报一行 `ps-parse`。
 - C# 文件行数由 `scripts/quality/cs_metrics.py` 计算：去掉 `//` 和 `/* */` 注释后的空行不计，字符串（`"..."`、`@"..."`）和字符字面量中的注释记号不当作注释。函数的 NLOC、圈复杂度和参数个数用固定版本的 lizard：`uvx --from lizard==1.17.13 lizard -l csharp --csv`。超限报告格式为 `path:line CS-CCN|CS-PARAMS|CS-NLOC metric=N limit=M name=Class::Method`；文件超限为 `file-lines`。
 
+### SQL
+
+`scripts/quality/sql/` 收集 `co/bridge` 的 C#、全部 `.sql` 脚本，以及 `co/e2e`、`co/client`、`api`、`events`、`mcp` 里 Python 的 T-SQL，用微软的 T-SQL 解析库 ScriptDom（MIT 许可，固定版本并核对 sha256，按 SQL Server 2014 语法）解析，再对照库结构快照核对名字。
+
+| 规则 | 报告什么 |
+| --- | --- |
+| `SQL-SYNTAX` | 解析不通过 |
+| `SQL-OBJECT`、`SQL-COLUMN`、`SQL-ALIAS`、`SQL-AMBIGUOUS` | 没有这个表、视图、过程、函数、列或别名；不带别名的列在几个来源里都有 |
+| `SQL-PARAM`、`SQL-COUNT`、`SQL-UNION` | 过程没有这个参数或参数过多；`INSERT` 的列数和值数不同；`UNION` 两边列数不同 |
+| `SQL-VERSION` | 用了 SQL Server 2016 以后才有的函数 |
+| `SQL-WHERE` | 对真实表的 `UPDATE`、`DELETE`、`MERGE` 没有条件 |
+| `SQL-DIRTY` | 有写语句的 C# 类、脚本或 Python 文件里用 `NOLOCK` / `READ UNCOMMITTED` 读 |
+| `SQL-CONCAT` | 请求对象的文本字段直接拼进 SQL；值走参数，标识符取自固定清单 |
+| `SQL-STAR`、`SQL-GUARD` | `INSERT … SELECT *` 写进固定列的表；判断表存在和读这个表写在同一个条件里（表不存在时整条语句仍然编译失败） |
+
+- 只读字符串表达式：常量、拼接、`string.Format`、连续的 `Append`、f 字符串、字符串常量字段、只赋值一次的局部变量，条件表达式的分支各读一遍。其余部分当空位，换几种填法，有一种能解析就算通过。不跟踪分支、循环和方法调用；片段补上外壳单独解析，片段里的别名在同一文件和互相引用的文件里找。
+- 所以看不到：运行时才知道的表名及其列、别名用错成另一个已有的别名、`EXEC(@sql)` 里的文本、数据类型、跨类的脏读、先存进变量再拼接的请求文本。UFSystem 和系统视图不在快照里，不核对。汇总行写明有多少段没有查到，`python3 scripts/quality/sql/check_sql.py --list-unchecked` 列出位置。
+- 先用 `OBJECT_ID`、`COL_LENGTH` 或 `sysobjects` 判断再用的对象和列，快照里没有也不报；扩展自定义列 `chdefineN`、`cbdefineN` 一律放行。
+- 确有理由的地方，在该行或紧邻的上方注释写「SQL 豁免：理由」；连续几行是同一条规则的发现时写在第一行上面。理由写事实（例如「U8 组件运行时建的暂存表」），不写「误报」。
+- 库结构快照只在私有仓库里；没有快照时跳过核对名字的规则，其余照查。
+- 同一段还运行 `scripts/tests/test_gen_compat_refs.py` 里的拼接处检查：表名不在字符串常量里的新拼接处要评审并登记。
+
 ### 没有基线，没有豁免
 
-上述三项检查不保留基线文件，也没有「旧债可留、只许变好」的棘轮：已有文件超限与新增超限一样失败。没有豁免名单，也没有按目录放宽的上限。超限就拆分，或修改上表的数字并说明理由。
+体积和复杂度检查不保留基线文件，也没有「旧债可留、只许变好」的棘轮：已有文件超限与新增超限一样失败。没有豁免名单，也没有按目录放宽的上限。超限就拆分，或修改上表的数字并说明理由。
 
 不要写 `# noqa`、`ruff: noqa`，除非同一行或紧邻的注释写明为何必须豁免、由谁同意。禁止使用 `ruff check --add-noqa`。
 
@@ -91,9 +113,9 @@ git config core.hooksPath .githooks      # 可选：提交时自动运行完整�
 
 脚本先确认 `python3` 和 `uvx` 可用，失败时用中文说明原因。Ruff 固定为 `uvx ruff@0.16.9`，C# 度量固定为 `uvx --from lizard==1.17.13 lizard`，均不装进本仓库，缓存沿用本机 uv 的缓存目录。lizard 不可用时 C# 段说明原因并以非 0 退出。
 
-只有仓库中有 `*.ps1`（或 `--changed` 涉及 ps1）时才需要 `pwsh`。`scripts/quality/pwsh.sh` 依次使用 PATH 中的 `pwsh`、`~/.cache/u8co/pwsh-7.4.6/` 中已校验的副本，或下载官方 `powershell-7.4.6-linux-x64.tar.gz` 并用脚本中固定的 sha256 核对（下载使用环境中的 `https_proxy` / `HTTPS_PROXY`，核对失败即删除压缩包）。
+PowerShell 段和 SQL 段需要 `pwsh`。`scripts/quality/pwsh.sh` 依次使用 PATH 中的 `pwsh`、`~/.cache/u8co/pwsh-7.4.6/` 中已校验的副本，或下载官方 `powershell-7.4.6-linux-x64.tar.gz` 并用脚本中固定的 sha256 核对（下载使用环境中的 `https_proxy` / `HTTPS_PROXY`，核对失败即删除压缩包）。SQL 段的 ScriptDom 由 `scripts/quality/sql/scriptdom.sh` 从 NuGet 下载到同一缓存目录，核对办法相同。
 
-`--changed` 下没有 Python 改动时跳过 Ruff，没有 ps1 改动时跳过 PowerShell，没有 `co/**/*.cs` 改动时跳过 C#；体积与 C# 段只测量本次改动的文件。提交钩子 `.githooks/pre-commit` 运行完整检查；停用：`git config --unset core.hooksPath`。
+`--changed` 下没有 Python 改动时跳过 Ruff，没有 ps1 改动时跳过 PowerShell，没有 C# 改动时跳过 C#；体积与 C# 段只测量本次改动的文件。SQL 段在有带 SQL 的源码改动时查全部文件（别名、常量和临时表会跨文件引用），否则跳过。提交钩子 `.githooks/pre-commit` 运行完整检查；停用：`git config --unset core.hooksPath`。
 
 ## 4. 测试
 

@@ -2,7 +2,7 @@
 title: 其他档案
 summary: 项目、原因码、自定义项档案、采购类型和销售类型。
 types:
-archives: project, reason, user_define, purchase_type, sale_type
+archives: project, project_category, reason, user_define, purchase_type, sale_type
 ---
 
 本页的档案共用 [档案通用操作](overview.md) 的路由和规则。项目走受控 SQL，其余经 U8 EAI 写入；自定义项档案的修改例外，走受控 SQL。
@@ -105,10 +105,13 @@ archive: project
 | `citemccode` | 必填，所属分类，须是该大类的末级分类 |
 | `bclose` | 是否结算，布尔或 0 / 1，新增缺省 0 |
 
-- 其他字段 400，不收 `template`。
-- 大类不存在或不可用（含存货核算）404；编码已存在（按库的排序规则，不分大小写）409「档案编码已存在」。
+- 不收 `template`。
+- 存货核算大类 `ch` 借用存货档案，写入 400 `bad_request`（项目分类同）；其他大类不存在或没有独立项目表 404。编码已存在（按库的排序规则，不分大小写）409「档案编码已存在」。
 - 有子表的大类 409「该项目大类有子表，请在 U8 客户端维护（栏目名）」。
-- 大类的额外栏目不写：栏目允许为空或有缺省值时照常新增、修改；有必填且没有缺省值的栏目时，新增返回 409「项目栏目 x 必填且没有缺省值，接口不写额外栏目，请在 U8 客户端新增」。
+- 大类的额外栏目（项目结构 `fitemstructure` 里的主表栏目）按列名写在 `fields` 里，列名与 `get` 返回的一致，可以是中文：
+  - 类型按表列：文本按列长；整数、`decimal`、`money` 按该列类型的取值范围和小数位（`money` 4 位）；`float`、`real` 最多 8 位小数、15 位有效数字；日期 `yyyy-MM-dd`，不早于 1900-01-01（`smalldatetime` 不晚于 2079-06-06）；布尔或 0 / 1。提交前在事务里回读，值不一致 409 并回滚。空串清空，列不可空时数值、日期、布尔 400。
+  - 大类没有的栏目、固定列和类型不支持的栏目 400。不校验栏目引用的系统档案（栏目来源为系统档案时）。
+  - 必填且没有缺省值的栏目新增时必须给，否则 409「项目栏目 x 必填且没有缺省值，请在 fields 里给出」。
 - 项目编码不按编码规则校验（编码规则只约束项目分类）。
 - 提交后在新连接上回读核对；回读失败或不一致 504 `outcome_unknown`（「已提交」，先 `get` 核对，不要直接重发）。
 
@@ -130,7 +133,7 @@ archive: project
 {"ok": true, "archive": "project", "code": "98:02"}
 ```
 
-- 只能改 `name`、`bclose`、`citemccode`，不能改编码。
+- 可改 `name`、`bclose`、`citemccode` 和额外栏目（规则同新增），不能改编码。
 
 ### 删除 {#project-delete}
 
@@ -156,6 +159,102 @@ archive: project
   - 引用表多于 2000 张时不删，返回 500。
 - 删除后复查，提交后在新连接上回读；还读得到或回读失败 504 `outcome_unknown`。
 - 查完引用到提交之间其他连接新写入的引用查不到；用其他列名引用项目的表（例如对方项目列）不查。
+
+## 项目分类 {#project-category}
+
+`project_category` 是项目大类下的分类（`fitemss<大类>class`）。编码 `<项目大类>:<分类编码>`，分类编码 1 到 22 个字符；可写字段只有 `name`（分类名称，1 到 20 个字符）。
+
+- 读取权限同项目档案（`AS029Q` / `AS029M`），写入权限 `AS029` / `AS029M`；不检查记录级数据权限。预演 `rollback`。
+- 写入走桥的受控 SQL：U8 的 EAI 按整个大类导入结构和分类，没有单个分类的修改、删除。
+- 分类编码按大类的编码规则（`fitem.crule`，每位数字是一级的长度）分级；长度不符合任何一级 400。
+- 列表项另带 `project_class`、`leaf`（末级），`class_code` 是上级分类编码；可选 `project_class` 只列一个大类（省略时列全部大类，超过 100 个大类 400）。没有 rowversion，不支持 `changed_since`。
+- 不能新增项目大类。
+
+读取一个项目分类。
+
+```op
+POST archives/get
+archive: project_category
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "project_category", "code": "98:01"}
+```
+
+```json 响应
+{"ok": true, "archive": "project_category", "code": "98:01", "project_class": "98",
+ "fields": {"cItemCcode": "01", "cItemCname": "示例分类", "iItemCgrade": "1", "bItemCend": "1"}}
+```
+
+分页列出项目分类。
+
+```op
+POST archives/list
+archive: project_category
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "project_category", "project_class": "98"}
+```
+
+```json 响应
+{"ok": true, "archive": "project_category",
+ "items": [{"code": "98:0101", "name": "示例分类", "class_code": "01", "project_class": "98", "leaf": true}]}
+```
+
+新增一个末级分类；上级分类改为非末级。
+
+```op
+POST archives/create
+archive: project_category
+```
+
+<!-- archive-fields project_category -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "project_category", "code": "98:0101",
+ "fields": {"name": "示例下级"}}
+```
+
+```json 响应
+{"ok": true, "archive": "project_category", "code": "98:0101"}
+```
+
+- 编码已存在 409；上级分类不存在 400；上级是末级且其下已有项目 409（项目只能挂末级分类）。
+
+修改分类名称。
+
+```op
+POST archives/update
+archive: project_category
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "project_category", "code": "98:0101",
+ "fields": {"name": "示例下级乙"}}
+```
+
+```json 响应
+{"ok": true, "archive": "project_category", "code": "98:0101"}
+```
+
+删除分类。
+
+```op
+POST archives/delete
+archive: project_category
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "project_category", "code": "98:0101"}
+```
+
+```json 响应
+{"ok": true, "archive": "project_category", "code": "98:0101", "deleted": true}
+```
+
+- 有下级分类、分类下有项目、或被其他表按分类编码引用时 409 `state_mismatch`。
+- 上级没有其他下级后改回末级。
 
 ## 原因码 {#reason}
 

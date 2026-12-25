@@ -685,7 +685,7 @@ POST reports/cost_wip
 | `qm_indicators`、`qm_pass_rate` | 同对应 `kind` 的检验单列表（来料检验单、产品检验单） |
 | `cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | GL |
 
-**bom**：只取主 BOM（`BomType=1`）当天有效的已审核版本；子件取当天有效的。
+**bom**：只取标准 BOM（`BomType=1`，同 U8 的展开算法，不含替代 BOM）当天有效的已审核版本；子件取当天有效的。
 
 **production_daily**：来源是产成品入库单 `rdrecord10` / `rdrecords10`，日期取表头 `dDate`，已审核判断是 `cHandler` 非空。
 

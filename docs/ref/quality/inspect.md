@@ -250,7 +250,7 @@ type: qm_incoming_inspect, qm_product_inspect
 - 读取用 SQL，登录子系统 `SA`；写入走 U8 质量管理组件，登录子系统 `QM`。
 - 其他报检单（QM11，VT 361）新增走 `UFQMCo.clsOtherInspectVoucherCO`（基于 VO 的接口，同不良品处理单）；检验类型写 `OTH`，制单人（报检人）是操作员姓名，单号按 U8 编号规则取（卡片 QM11），取了不退。保存由 U8 自己提交，不在桥的事务里。
 - VO 接口的 `AddVoucher` 不按质量选项 `bOtherInspectAutoVerify` 审核。选项为真时桥在保存后接着 `GetTheVoucher` + `AuditVoucher`（同 U8 客户端保存即审核），只在操作员有 `QM02060105` 时做。
-- 其他报检单保存后在新连接上按单号（U8 换了号时按调用前最大主键之后、本操作员建的唯一一张）找新单，核对制单人和表体（存货、数量）；对不上或读不到 `504 outcome_unknown`。
+- 其他报检单保存后在新连接上，从调用前最大主键之后、本操作员建的单据里找表体（存货、数量）与请求相同的唯一一张，不按单号认定（U8 可能换号）；没有、有多张或读不到 `504 outcome_unknown`。
 - 其他报检单的审核、弃审用同一组件的 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），由 U8 自己提交。调用后在新连接上回读审核人 `CVERIFIER`，回读失败或调用异常且状态未到 `504 outcome_unknown`。
 - 受审批流控制（`IsWfControlled=1`）或已提交审批 409 `workflow_enabled`。U8 本身不拦已审核的其他报检单的修改，该闸门由桥做。
 - 其他报检单修改经 VO 的 `UpdateVoucher`，U8 自行提交，`dry_run` 只做校验（模式 `validate`）。调用后在新连接上回读：`ufts` 已变、请求的每个字段都读到才算成功；`ufts` 未变 `409 u8_rejected`（U8 原文）；`ufts` 已变但有不符，或 U8 报错，`504 outcome_unknown`（已修改，不要重投，先用 `idempotency/get` 或回读核对）。

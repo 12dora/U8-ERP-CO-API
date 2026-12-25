@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
-      # Ruff、文件与函数长度、PowerShell 解析与圈复杂度、C# lizard。
+      # Ruff、文件与函数长度、PowerShell 解析与圈复杂度、C# lizard、SQL（ScriptDom 从 NuGet 下载）。
       # pwsh 优先用 PATH 里的；没有时 scripts/quality/pwsh.sh 会下载固定版本并校验 sha256。
       - name: scripts/check-quality.sh
         run: bash scripts/check-quality.sh

@@ -46,7 +46,7 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 | 键 | 说明 |
 | --- | --- |
-| `source_line_id` | 合并明细 `AUTOID`，参照生成[产成品入库](../stock/product-in.md#generate)、[不良品处理单](reject.md#generate)时用 |
+| `source_line_id` | 合并明细 `AUTOID`，参照生成[采购入库](../stock/purchase-in.md#generate-qm-incoming-check)（来料）、[产成品入库](../stock/product-in.md#generate)（产品）、[不良品处理单](reject.md#generate)时用 |
 | `mo_code`、`mo_seq`、`mo_detail_id` | 产品检验单：生产订单号、行号、`MoDId` |
 | `arrival_code`、`arrival_line_id` | 来料检验单：到货单号、到货行 `Autoid` |
 | `inspect_code` | 来源报检单号 |
@@ -248,7 +248,7 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 ### 合并检验 {#merge-check}
 
-一张来料或产品检验单（`BMERGECHECKFLAG=1`）检验多条同类报检行，每条来源一行合并明细；之后可按明细参照生成[不良品处理单](reject.md#generate)，产品检验单还可按明细生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 是 `qm_incoming_check` 或 `qm_product_check`。
+一张来料或产品检验单（`BMERGECHECKFLAG=1`）检验多条同类报检行，每条来源一行合并明细；之后可按明细参照生成[不良品处理单](reject.md#generate)；来料检验单还可按明细生成[采购入库](../stock/purchase-in.md#generate-qm-incoming-check)，产品检验单可按明细生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 是 `qm_incoming_check` 或 `qm_product_check`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "qm_product_check",

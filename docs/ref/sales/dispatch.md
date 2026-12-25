@@ -246,6 +246,7 @@ type: dispatch
 ```
 
 - `lines` 必填，行数上限随桥 `maxLines`（缺省 500）；剩余数量 = `iQuantity - isnull(iFHQuantity,0)`，超过 409「超过可生单数量」。
+- 批次管理的存货按行给 `cbatch`。保质期管理的存货另按发出仓库的结存带生产日期、失效日期等各列（[保质期存货](../stock/material-out.md#shelf-life)）；有多组日期时行上给 `dmadedate`、`dvdate`。修改发货单时的新增行、改批号不带这些日期。
 - 行上可覆写定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，由接口重算金额；不传时沿用订单行价格。
 - 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
 - 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
@@ -408,7 +409,7 @@ action: close, open
 
 **新增**
 
-`VoucherCO_Sa` VT 9、卡片 01 的 `GetDefaultVoucherDom` 模板，表体不写 `isosid`，`Save(…, 0)`。新增另锁 `new:dispatch`（与退货单、先开票发票共用编号）。
+`VoucherCO_Sa` VT 9、卡片 01 的 `GetDefaultVoucherDom` 模板，表体不写 `isosid`，`Save(…, 0)`。新增另锁 `new:dispatch`（与退货单、先开票发票复核生成的发货单共用编号）。
 
 **关闭与打开**
 

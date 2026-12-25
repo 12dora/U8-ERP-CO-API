@@ -45,10 +45,10 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 | 模块 | 单据类型与报表 |
 | --- | --- |
-| `ST`（库存） | 单据：`purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`、`stock_opening`、`transfer`、`shape_change`、`assembly`、`disassembly`、`transfer_request`、`stock_check`、`position_adjust`、`material_app` |
+| `ST`（库存） | 单据：`purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`、`stock_opening`、`transfer`、`shape_change`、`assembly`、`disassembly`、`transfer_request`、`stock_check`、`position_adjust`、`material_app`、`scrap_record`、`scrap_disposal` |
 | `ST`（库存） | 报表：现存量、库存台账 / 汇总 / 货位 / 批次 / 库龄 / 展望、库存期初、产成品入库日报、经营管理产量段 |
 | `SA`（销售） | `sale_order`、`dispatch`、`sale_invoice`、`sale_return`、`sale_return_apply`、`sale_quote`、`inventory_price_adjust`；销售统计与毛利 / 信用 / 价格表 / 订单执行 / 经营管理销售分析 |
-| `PU`（采购） | `purchase_order`、`arrival`、`purchase_invoice`、`purchase_return`、`arrival_reject`、`purchase_requisition`、`purchase_settle`；采购综合统计、到货时效、价格历史、未开票入库、采购入库日报（后三张的入库行仓库按 `ST` 的仓库选项，同 `purchase_in`） |
+| `PU`（采购） | `purchase_order`、`arrival`、`purchase_invoice`、`purchase_return`、`arrival_reject`、`purchase_requisition`、`purchase_settle`、`vendor_price_adjust`；采购综合统计、到货时效、价格历史、未开票入库、采购入库日报（后三张的入库行仓库按 `ST` 的仓库选项，同 `purchase_in`） |
 | `AR` / `AP`（应收 / 应付） | `ar_receipt`、`ar_bill`、`ar_refund`、`ar_note` / `ap_payment`、`ap_bill`、`ap_refund`、`ap_note`；应收 / 应付余额、账龄、明细、核销记录、收付款、到期票据、待制单清单、经营管理往来账期 |
 | `IA`（存货核算） | `ia_adjust`；存货流水账 / 明细账 / 发出商品汇总 / 存货核算异常、暂估成本录入 |
 | `QM`（质量） | 各类报检单、检验单、不良品处理单、质量统计表及待检队列（按阶段沿用报检单、检验单的规则；客户 / 供应商 / 仓库只按账套开关过滤） |
@@ -74,7 +74,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 读取行为：
 
-| 情形 | 列表（`vouchers/list`、`archives/list`、`stock/current`、`stock/position_moves`、`gl/vouchers/list`、报表） | 读取单张（`vouchers/load`、`archives/get`、`gl/vouchers/load`、`workflow/state`、`history`） |
+| 情形 | 列表（`vouchers/list`、`archives/list`、`stock/current`、`stock/position_moves`、`stock/serials`、`stock/serial_history`、`gl/vouchers/list`、报表） | 读取单张（`vouchers/load`、`archives/get`、`gl/vouchers/load`、`workflow/state`、`history`） |
 | --- | --- | --- |
 | 表头对象不在授权内 | 这一行不出现，200 | 403 `no_permission`「没有该单据的数据权限」（档案是「没有该档案的数据权限」） |
 | 受控列为空 | 这一行不出现（本来可为空的列除外：如采购入库单上的客户，采购、库存单据的业务员，收付款单与应收应付单的部门和业务员） | 403 |
@@ -89,9 +89,10 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
   | --- | --- | --- |
   | 表头部门、业务员、销售类型为空 | 放行 | 必控的表头列拒绝空值 |
   | 卡片表体仓库、存货 | 要求全部非空行都在授权内 | 任一行在授权内即放行 |
-- 两列主键的只读档案按两段过滤：客户收货地址（`customer_address`）按客户段，客户存货对照（`customer_inventory`）按客户段和存货段。自定义项（`user_define`）不按档案值过滤。
+- 客户收货地址（`customer_address`）按客户过滤；客户、供应商存货对照（`customer_inventory`、`vendor_inventory`）按往来单位和存货过滤（供应商存货对照的编码另含供应类型）。自定义项（`user_define`）不按档案值过滤。
 - 列表因数据权限变少或变空时照常 200；游标和 `watermark` 的语义不变。
 - `workflow/tasks` 去掉操作员没有查询功能权限的单据类型的待办，不按档案对象过滤。
+- `stock/serial_history` 里发货单、退货单、发票、拣货单、生产订单上的行按各自单据的查询权限和数据权限过滤，见[序列号查询](../ref/stock/serials.md#history)。
 - 经营管理报表：
   - `reports/mgmt/pnl` 的 `dims` 含 `dept` 时，聚合前按部门数据权限去掉部门不在授权内的分录（没有部门的分录照常计入）。
   - `dims` 含 `item` 时按项目同样过滤（只看账套开关，不看 `GL.bPZFZCtlFZ`）。
@@ -109,12 +110,24 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 各处的表现：
 
-- `vouchers/load` 的 `head`、`lines`、`positions` 的值可以是 `null`，顶层带 `masked_fields`。
-- `load_many` 每个条目带自己的 `masked_fields`，信封上是并集。
+- `vouchers/load` 的 `head`、`lines`、`positions` 的值可以是 `null`，顶层带 `masked_fields`。单号、审核人、审核日期列被拒绝时，顶层 `code`、`state` 和 `wf` 的 `verifier`、`verified_at` 同样是 `null`；发票 `state` 的 `arap_verifier`、`arap_verified_at` 按应收、应付审核人和日期列遮。
+- `load_many` 每个条目带自己的 `masked_fields`，信封上是并集；没读到的条目（带 `error`）不遮。
 - 库存单据的货位列无权查看时，`lines[].positions[].cposcode` 和 `lines[].serials[]` 的 `position`、`in_position` 一并置空。
-- `list`、`search` 和报表的条目同样带 `null`。
+- `list`、`search` 按列表键对应的物理列遮，与 `load` 一致：例如 `cWhCode` 被拒绝时 `load` 的 `cwhcode` 和列表的 `wh_code` 都是 `null`。`id`、`verified`、`closed`、`red`、`ufts` 是主键、状态和行版本，不遮。
+- `vouchers/parity` 的 `code` 按单号列遮；违规项的 `expected`、`actual` 在 `column` 所指的列无权查看时置空。
+- 单据追溯（`reports/doc_trace`）的每个节点是一张单据，`code`、`date` 按节点自己的单据类型遮。
+- 单据类型的字段权限只用于单据。报表和库存流水、序列号查询不是单据（U8 的报表另有自己的字段权限对象），只遮金额和单价，通用键名和累计、相减得到的数量照给。
+- 无权查看的列不能当查询条件，见 [查询条件](#field-permission-query)；其他请求列出的行不因字段权限变化。
 - `fields` 投影时 `items[].masked_fields` 总是保留；`compact=true` 去掉值为 `null` 的键，被遮的字段名仍在 `masked_fields` 里。
-- 预演响应的 `docs` 映像同样按字段权限遮蔽，见 [写入](writes.md#dry-run-response)。
+- 预演响应的 `docs` 映像（含顶层 `code`）同样按字段权限遮蔽，见 [写入](writes.md#dry-run-response)。
+
+### 查询条件 {#field-permission-query}
+
+`vouchers/list`、`vouchers/search` 的筛选、排序落在操作员无权查看的列上时，整个请求 403 `no_permission`，`field` 为该请求字段。看不看得见与遮蔽是同一判断（含金额组）。
+
+- 筛选：单号、来源单号、往来单位、部门、业务员、仓库、制单人、存货、日期、核销状态、表头自定义项。已审核、已关闭、主键（`source_id`）和不按单据列的条件不受限。
+- 排序：`order` 为 `desc`（按单据日期降序，`next` 含日期）时单据日期无权查看即 403，`field` 为 `order`。
+- 报表的条件不受字段权限限制，只有 `reports/dispatch_match` 的 `open_only` 按未收款金额计算，金额无权查看时 403。
 
 **金额组（从严）。** 某对象上拒绝了任一金额列（单价、成本、金额、税额、价税合计等），该范围内响应里的全部金额列一起置空，以免由同行其他金额反推。
 
@@ -176,6 +189,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 - 单据读取先按列表同一套条件在表头表上探一次：越权直接 403，不读单据；读完再核对一次，读取期间被改到权限之外的也是 403，期间被删除的是 404。
 - 审计 `detail` 只记置空的字段个数（`masked=<n>`），不记字段名。
 - 每个读路由可接受的功能 id 登记在桥的 `PermRegistry*.cs`，对应 U8 授权目录（`UA_Auth`、`UA_Menu`）。
+- 物理列与响应键名的对应由列表定义得出（`ListSql.ColumnKeys`、`PermColumnKeys`），新增列表类型或附加列不用另登记。
 - 字段权限遮蔽用 `PermMask`；字段权限会遮金额时由 `PermMask.WillMaskAmounts` 在查询前判断。
 - 超过 100 个编码时快照标 `live`，列表改用 `AA_HoldAuth` 的实时条件。
 
@@ -194,6 +208,8 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 | 采购结算单 | `PU040305` |
 | 出入库调整单（`ia_adjust`） | 入库调整单 `IA1001`、`IA02040201`；出库调整单 `IA1004`、`IA02040301` |
 | 存货调价单 | `SA03120202`、`SA0312020301` |
+| 供应商存货调价单 | 查询 `PU061502`、列表 `PU0620`；录入 `PU061501`、审核 `PU061503`、弃审 `PU061504`、删除 `PU061506` |
+| 供应商存货价格表（`reports/price_list` 的 `kind=vendor`） | `PU060102`、`PU060105`、`PU060106` |
 
 **字段权限对象（`cKey`）按范围。**
 
@@ -204,27 +220,33 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 | `purchase_order`、`purchase_requisition`；`reports/order_execution` 的 `type=purchase_order` | `88`（采购订单列表） |
 | `other_in`、`other_out`、`sale_out`、`product_in`、`material_out` | `0301`、`0302`、`0303`、`0411`、`0412` |
 | `transfer`、`transfer_request`；`shape_change` | `0304`；`0305` |
+| `scrap_record`；`scrap_disposal` | `0314`；`0315` |
 | `dispatch`、`sale_return`、`sale_return_apply` | `01`、`VCH_01`、`dispatchpriceref`、`SARefDispB` |
 | `sale_quote` | `16`（销售报价单列表）、`VCH_16`（销售报价单）、`quotepriceref`（参照报价单） |
 | `stock_opening`、`stock_check`、`ia_adjust`、`inventory_price_adjust`；`reports/opening_balance` 的 `module=stock` | 出入库单列表的并集（`24`、`0301`、`0302`、`0303`、`0411`、`0412`） |
 | `reports/mgmt/sales` | `0303`：遮 `cogs`、`gross`、`gross_pct`，收入、数量照给 |
 | `reports/mgmt/cash_stock` | 只遮 `purchases` 段（`24`）和 `inventory` 段（出入库单并集） |
+| `reports/doc_trace` | 随每个节点的单据类型 |
+| `reports/order_execution` 的 `type=sale_order` | 销售订单的对象（遮金额） |
+| `reports/dispatch_match` | 发货单的对象（`01` 等），遮 `*_amount`、`open_receipt` |
 | `reports/open_orders` | 销售订单 `17`、`VCH_17`、`solist`，加销售订单执行统计表（遮 `open_amount` 等金额） |
 | `reports/sales_price_history` | 销售发票 `07`、`VCH_07`、`VCH_13`、`invoicepriceref`（遮 `amount`、`amount_tax`、`unit_price`、`unit_price_tax`） |
 | `reports/customer_churn` | 销售发票对象加销售统计表（遮 `revenue_current`、`revenue_baseline`） |
 | `reports/receipts_payments` | `side=ar` 为收款单 `VCH_AR48`、`VCH_AR49`，`side=ap` 为付款单 `VCH_AP48`、`VCH_AP49`（遮 `amount`、`refund_amount`、`net_amount`） |
 | `reports/purchase_analysis` | `source=invoice` 为采购发票 `25`，`source=receipt` 为 `24`，另加采购综合统计表 |
-| `reports/ia_anomalies` | 只遮 `unbilled` 段（`est_amount`），对象 `24` |
+| `reports/ia_anomalies` | 只遮 `unbilled` 段（`est_amount`），对象 `24`；`unbooked` 段没有金额 |
 | `reports/purchase_price_history` | 随来源单据：订单 `88`，入库单 `24`，发票 `25`（遮 `amount`、`amount_tax`、`unit_price`、`unit_price_tax`） |
 | `reports/unbilled_receipts` | 对象 `24`（遮 `est_amount`） |
 | `reports/purchase_receipts_daily` | 对象 `24` 加采购综合统计表（遮 `amount`） |
 | `reports/ia_journal`、`ia_ledger`、`ia_en_summary` | 各自的报表视图对象（流水账 `IA[__]流水账`；明细账 `5a981275-…`、`e41f8866-…`；发出商品汇总表 `463aeba9-…`）加出入库单列表的并集（遮 `*_amt`、`amt`、`unit_cost`）；报表对象上的任何拒绝都按金额组处理 |
 | `reports/stock_summary`（`include_amount`）、`reports/stock_age` | 各自的报表对象加出入库单列表的并集（遮 `*_amt`、`unit_cost`、`amount`）；另外没有 `IA3011_01` 时按功能权限遮（`masked_fields: ["amount"]`），两者并集 |
-| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`sales_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip`、`inspection_pending` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
+| `reports/stock_ledger`、`sales_otif`、`arrival_otif`、`inspection_pending`、`stock/position_moves`、`stock/serials`、`stock/serial_history` | 不遮（没有金额） |
+| `reports/qm_*`、`production_daily`、`mo_*`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
 | 其余应收应付、票据、总账、档案、`perm/*`、写路由 | 不遮（U8 没有对应的字段权限对象） |
 | `sale_order` | `17`、`VCH_17`、`solist` |
 | `sale_invoice` | `07`、`VCH_07`、`VCH_13`、`invoicepriceref` |
 | `purchase_invoice` | `25` |
+| `vendor_price_adjust`（表头按部门、业务员过滤，表体按供应商、存货过滤） | `pu03` |
 | `ar_receipt`、`ar_refund`；`ap_payment`、`ap_refund` | `VCH_AR48`、`VCH_AR49`；`VCH_AP48`、`VCH_AP49` |
 | `bom` | `BO26`（物料清单资料查询）。子件存货 `InvCode` 被拒绝时行的 `inv_code` 和替代料的 `inv_code` 一起置空，`Define22`–`37` 对应替代料 `defines` 里的 `define22`–`define37`；物理列名与行键不同的其他列（如 `BaseQtyN` 与 `base_qty_n`）对不上，不遮 |
 | 上表没有的单据类型（如生产、质量单据） | 从严：操作员在任一对象上拒绝的字段名，出现在响应里就置空（不展开金额组） |
@@ -234,7 +256,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 - 这些对象上的任何拒绝都按金额组处理，该范围内的全部金额一起置空。
 - 例如销售订单执行统计表 `SA[__]订单执行统计表`、销售统计表 `SA[__]销售统计表`、采购综合统计表 `PU[__]综合统计表`、收发存汇总表、库龄分析 `STInventoryAge`。
 
-金额组里的金额列举例：`iPrice`、`iUnitCost`、`iSum`、`iOrderAmt`。
+金额组里的金额列举例：`iPrice`、`iUnitCost`、`iSum`、`iOrderAmt`、发货单行的累计开票金额 `iSettleNum`，收付款单的 `iAmount`、`iAmount_f`、`iAmt`、`iRAmt`（列表键 `amount_fc`）。
 
 `reports/mgmt/meta` 的数据水位给 `gl_content_checksum`（不给金额），并带权限指纹 `perm_fingerprint`（同 `perm/snapshot` 的 `fingerprint`）；权限一变，按 meta 定的缓存键随之失效。
 

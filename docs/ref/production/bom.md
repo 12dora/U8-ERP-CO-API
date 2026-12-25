@@ -1,10 +1,17 @@
 ---
 title: 物料清单
-summary: 母件的标准 BOM 版本：新增、修改、审核和删除。
+summary: 母件的标准 BOM 版本和替代 BOM：新增、修改、审核和删除。
 types: bom
 ---
 
-物料清单（`bom`）描述一个母件由哪些子件按什么用量构成。接口只做标准 BOM（`BomType=1`）的版本管理，不收替代 BOM，不做停用。每个版本一张清单，生产订单按母件在开工日期有效的标准 BOM 展开子件，见[生产订单](production-order.md)。
+物料清单（`bom`）描述一个母件由哪些子件按什么用量构成。接口支持两类清单，不做停用：
+
+| 类型 | 区分方式 | 生产订单怎样用 |
+| --- | --- | --- |
+| 标准 BOM（`bom_type` 1，缺省） | 版本号 `version`，带版本生效日期 | 缺省按开工日期有效的版本展开 |
+| 替代 BOM（`bom_type` 2） | 替代标识 `ident_code`，没有版本号和版本生效日期 | 行上给 `bom_ident` 时按它展开 |
+
+见[生产订单](production-order.md)。母件、子件和替代料都按「存货编码 + 自由项 `free1`–`free10`」认物料。
 
 读取和列表登录 U8 子系统 `SA`，新增、修改、审核、弃审和删除登录 `BO`。U8 生产制造服务（`U8MPool`）没在运行时写入返回 503 `u8_unavailable`。
 
@@ -12,7 +19,7 @@ types: bom
 
 ## 读取 {#load}
 
-按 `BomId` 读取一个标准 BOM 版本。替代 BOM 400「只支持标准物料清单」。
+按 `BomId` 读取一张标准 BOM 或替代 BOM。客户、订单等专用清单 400「只支持标准 BOM 和替代 BOM」。
 
 ```op
 POST vouchers/load
@@ -37,18 +44,19 @@ type: bom
 
 | 位置 | 键 |
 | --- | --- |
-| 表头 | `bom_id`、`bom_type`（恒为 `"1"`）、`inv_code`、`inv_name`、`inv_std`、`part_id`（母件物料主键）、`version`、`version_desc`、`eff_date`、`end_date`、`status`（1 未审核、3 已审核、4 停用）、`verifier`、`verified_at`、`parent_scrap`、`wf`、`created_by`、`created_at`、`modified_by`、`modified_at`、`ufts`（十进制） |
-| 每行 | `line_id`（子件行主键）、`sort_seq`、`op_seq`、`inv_code`、`inv_name`、`inv_std`、`base_qty_n`、`base_qty_d`、`comp_scrap`、`wip_type`、`wh_code`、`dept_code`、`eff_beg`、`eff_end`、`remark`、`fv_flag`、`product_type`、`byproduct_flag`、`offset_days`、`plan_rate`、`accu_cost_flag`、`optional_flag`、`mutex_rule`、`cost_wip_rel`、`aux_unit`、`client_only`、`substitutes`、`locators` |
-| `substitutes`（每行，没有为空数组） | `sequence`（优先级，整数）、`inv_code`、`factor`（替代系数，数）、`replace_flag`（布尔）、`eff_begin`、`eff_end`（`yyyy-MM-dd`，库里为空时 null）；表体自定义项 `Define22`…`Define37` 有值的放在 `defines`（键 `define22`…，文本、数或日期） |
+| 表头 | `bom_id`、`bom_type`（`"1"` 标准、`"2"` 替代）、`ident_code`、`ident_desc`（替代 BOM）、`free1`–`free10`（母件自由项，有值才有）、`inv_code`、`inv_name`、`inv_std`、`part_id`（母件物料主键）、`version`、`version_desc`、`eff_date`、`end_date`、`status`（1 未审核、3 已审核、4 停用）、`verifier`、`verified_at`、`parent_scrap`、`wf`、`created_by`、`created_at`、`modified_by`、`modified_at`、`ufts`（十进制） |
+| 每行 | `line_id`（子件行主键）、`sort_seq`、`op_seq`、`inv_code`、`free1`–`free10`（有值才有）、`inv_name`、`inv_std`、`base_qty_n`、`base_qty_d`、`comp_scrap`、`wip_type`、`wh_code`、`dept_code`、`eff_beg`、`eff_end`、`remark`、`fv_flag`、`product_type`、`byproduct_flag`、`offset_days`、`plan_rate`、`accu_cost_flag`、`optional_flag`、`mutex_rule`、`cost_wip_rel`、`aux_unit`、`client_only`、`substitutes`、`locators` |
+| `substitutes`（每行，没有为空数组） | `sequence`（优先级，整数）、`inv_code`、`free1`–`free10`（有值才有）、`factor`（替代系数，数）、`replace_flag`（布尔）、`eff_begin`、`eff_end`（`yyyy-MM-dd`，库里为空时 null）；表体自定义项 `Define22`…`Define37` 有值的放在 `defines`（键 `define22`…，文本、数或日期） |
 | `locators`（每行） | 定位符数组，每项 `sort_seq`、`loc` |
 
 - `state.verified` 是 `status` 为 3，`state.closed` 是 `status` 为 4。
-- `client_only` 为 `"1"` 表示该行带分段损耗，或子件、替代料的物料带自由项：这样的清单接口不能修改。辅计量看 `aux_unit`，见[修改](#update)。
+- 响应顶层：标准 BOM 给 `version`；替代 BOM 给 `bom_type`（2）和 `ident_code`，不给 `version`。
+- `client_only` 为 `"1"` 表示该行带分段损耗：分段只能在 U8 客户端改，其他内容可以经接口改，见[修改](#update)。
 - 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
 
 ## 列表 {#list}
 
-按条件分页列出标准 BOM 版本。
+按条件分页列出标准 BOM 版本或替代 BOM。
 
 ```op
 POST vouchers/list
@@ -71,16 +79,17 @@ type: bom
 | 列 | 说明 |
 | --- | --- |
 | `code` | 母件存货编码；`filter.code` 按母件筛 |
-| `doc_date` | 版本生效日期 |
+| `doc_date` | 版本生效日期；替代 BOM 为 null |
 | `maker` | 制单人编码 |
 | `verified`、`closed`、`closer` | `verified` 是已审核状态，`closed` 是停用状态，`closer` 是停用人 |
-| 附加列 | `version`、`version_desc`、`end_date`、`status`、`wf`、`created_at`、`modified_at` |
+| 附加列 | `bom_type`、`ident_code`、`ident_desc`、`version`、`version_desc`、`end_date`、`status`、`wf`、`created_at`、`modified_at` |
 
-- 只列标准 BOM。过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。
+- `filter.bom_type`：1 只列标准 BOM（缺省），2 只列替代 BOM。替代 BOM 没有日期，不要同时给日期范围。
+- 过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。
 
 ## 新增 {#create}
 
-为一个母件新建一个标准 BOM 版本。
+为一个母件新建一个标准 BOM 版本或一张替代 BOM。
 
 ```op
 POST vouchers/create
@@ -89,22 +98,27 @@ type: bom
 
 <!-- fields create -->
 
-只列有约束的字段；另外 `version_desc`、`remark` 最长 255，`op_seq` 最长 4、缺省 `0000`。
+只列有约束的字段；另外 `version_desc`、`remark` 最长 255，`op_seq` 最长 4、缺省 `0000`；`free1`–`free10` 最长 20。
 
 表头：
 
 | 字段 | 规则 |
 | --- | --- |
-| `inv_code` | 母件存货：存在、允许做 BOM 母件（`bBomMain`；模型、选项类不必是自制件）、在登录日期未停用、有不带自由项的物料（`bas_part`），否则 400 |
+| `inv_code` | 母件存货：存在、允许做 BOM 母件（`bBomMain`；模型、选项类不必是自制件）、在登录日期未停用、有所给自由项的物料（`bas_part`；没给自由项时是不带自由项的物料），否则 400 |
+| `free1`–`free10` | 母件的自由项 |
+| `bom_type` | 1 标准 BOM（缺省），2 替代 BOM |
+| `ident_code` | 替代 BOM 必填，最长 20；该母件已有同标识的替代 BOM 409 `state_mismatch`。标准 BOM 不收（400） |
+| `ident_desc` | 替代标识说明，最长 60，只用于替代 BOM |
 | `version` | 正整数。省略时取该母件现有标准 BOM 的最大版本加版本增量（读不到按 10）；给了且已存在 409 `state_mismatch`「物料清单版本已存在」 |
-| `eff_date` | `yyyy-MM-dd`（不早于 1753-01-01），缺省登录日期；与该母件其他版本的生效日期相同 409 `state_mismatch` |
+| `eff_date` | 只用于标准 BOM（`version`、`version_desc` 相同，替代 BOM 给了 400）。`yyyy-MM-dd`（不早于 1753-01-01），缺省登录日期；与该母件其他版本的生效日期相同 409 `state_mismatch` |
 | `parent_scrap` | 母件损耗率（%），0 到小于 100，最多 3 位小数，缺省 0 |
 
 明细行数上限随桥 `maxLines`（缺省 500）：
 
 | 字段 | 规则 |
 | --- | --- |
-| `inv_code` | 子件：存在、允许做 BOM 子件（`bBomSub`）、未停用、有不带自由项的物料，不能是母件本身（400） |
+| `inv_code` | 子件：存在、允许做 BOM 子件（`bBomSub`）、未停用、有所给自由项的物料。标准 BOM 的子件不能是母件本身（400） |
+| `free1`–`free10` | 子件的自由项；同一存货自由项不同的是不同物料 |
 | `base_qty_n` | 基本用量分子，大于 0、不超过 1000000000000、最多 6 位小数 |
 | `base_qty_d` | 基本用量分母，规则同上，缺省 1 |
 | `comp_scrap` | 子件损耗率（%），规则同 `parent_scrap`，缺省 0 |
@@ -120,7 +134,8 @@ type: bom
 
 | 字段 | 规则 |
 | --- | --- |
-| `inv_code` | 规则同子件；不能是该行子件本身（400「替代料不能是子件本身」）、不能是母件本身（400「替代料不能是母件本身」），同一行里不能重复（400「替代料存货重复」） |
+| `inv_code` | 规则同子件；不能是该行子件本身（400「替代料不能是子件本身」）、不能是母件本身（400「替代料不能是母件本身」），同一行里存货和自由项都相同的不能重复（400「替代料存货重复」） |
+| `free1`–`free10` | 替代料的自由项 |
 | `sequence` | 优先级，1 到 10000 的整数，缺省 1 |
 | `factor` | 替代系数，大于 0、不超过 1000000000000、最多 6 位小数，缺省 1 |
 | `replace_flag` | 布尔，是否替换，缺省 `false`；为 `true` 时替代存货不能是 MPS 件、不能有替换日期（U8 拒绝 409） |
@@ -139,9 +154,18 @@ type: bom
  "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": 2, "base_qty_d": 1}]}
 ```
 
+替代 BOM 的请求：
+
+```json
+{"acc": "801", "operator": "op001", "password": "…", "type": "bom",
+ "head": {"inv_code": "I0100", "bom_type": 2, "ident_code": "ALT1", "ident_desc": "替代配方"},
+ "lines": [{"inv_code": "I0002", "base_qty_n": 2}]}
+```
+
+- 母件要先有未停用的标准 BOM 才能建替代 BOM，否则 409 `state_mismatch`。
 - 母件是选项类或 PTO 模型时子件不能带替代料（409，选项类消息「母件是选项类，子件不能带替代料」）；产出品、虚拟件的行同样不能带（U8 拒绝 409）。替代料的表体自定义项不经接口写入，新加的为空。
 - 新版本状态按 U8 选项「BOM 缺省状态」，一般是 1 未审核。功能权限物料清单卡片「增加」`BO01001N`（403）。
-- 响应另给 `version`、`lines`（子件行数）、`components`（每行 `line_id`、`sort_seq`、`inv_code`、`base_qty_n`、`base_qty_d`）。U8 拒绝 409 `u8_rejected`（原文第一行）。通用规则见[新增](../../guide/vouchers.md#create)。
+- 响应另给 `version`（替代 BOM 是 `bom_type` 和 `ident_code`）、`lines`（子件行数）、`components`（每行 `line_id`、`sort_seq`、`inv_code`、`base_qty_n`、`base_qty_d`）。U8 拒绝 409 `u8_rejected`（原文第一行）。通用规则见[新增](../../guide/vouchers.md#create)。
 
 结果确认失败：
 
@@ -155,7 +179,7 @@ type: bom
 
 ## 修改 {#update}
 
-修改未审核标准 BOM 的表头和明细行，按 `sort_seq` 定位行。
+修改未审核物料清单的表头和明细行，按 `sort_seq` 定位行。
 
 ```op
 POST vouchers/update
@@ -166,9 +190,9 @@ type: bom
 
 | 项 | 规则 |
 | --- | --- |
-| 表头 | 只收 `version_desc`、`eff_date`、`parent_scrap`，规则同新增。改了 `eff_date` 且与该母件其他版本相同 409；子件生效日期等于旧版本日期或早于新日期的，跟到新日期 |
+| 表头 | 标准 BOM 收 `version_desc`、`eff_date`、`parent_scrap`，替代 BOM 收 `ident_desc`、`parent_scrap`，规则同新增；给了另一类的字段 400。`bom_type`、`ident_code`、`version` 和自由项不能改。改了 `eff_date` 且与该母件其他版本相同 409；子件生效日期等于旧版本日期或早于新日期的，跟到新日期 |
 | `update` 行 | 须带 `sort_seq` 并至少再改一个字段，可改 `base_qty_n`、`base_qty_d`、`comp_scrap`、`wip_type`、`wh_code`、`remark`、`op_seq`、`optional`、`mutex_rule`、`substitutes`、`locators`，未送的保持现值 |
-| `update` 行的限制 | 带 `inv_code` 400「不能修改存货编码，请删除该行后新增」；`wh_code`、`remark` 不能改成空（400） |
+| `update` 行的限制 | 带 `inv_code` 400「不能修改存货编码，请删除该行后新增」，自由项同样不能改；`wh_code`、`remark` 不能改成空（400） |
 | `delete` 行 | 只能有 `op` 和 `sort_seq` |
 | `add` 行 | 字段同新增的行；`sort_seq` 不能与现有行重复（400「sort_seq 已存在」），省略时取最大行号加 10 |
 | 通用 | `sort_seq` 重复 400「明细行重复」，不存在 400「明细行不存在」，删光 400「不能删除全部明细」；新增或改过的行按新增规则查存货和仓库 |
@@ -186,15 +210,16 @@ type: bom
  "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": 3, "base_qty_d": 1}]}
 ```
 
-- 只改未审核、未进审批流的标准 BOM：已审核 409 `state_mismatch`「已审核的物料清单不能修改」，停用 409，受审批流控制 409 `workflow_enabled`。功能权限「修改」`BO01001M`。
-- 任何一行带分段损耗或自由项（读取里 `client_only` 为 `"1"`）时 409 `state_mismatch`「第 n 行带分段损耗或自由项（子件或替代料），请在 U8 客户端修改」，不论本次是否改那一行。
-- 行带辅计量（`aux_unit` 非空）时该行不能改 `base_qty_n` / `base_qty_d`，409「第 n 行带辅计量，用量请在 U8 客户端修改」。
+- 只改未审核、未进审批流的物料清单：已审核 409 `state_mismatch`「已审核的物料清单不能修改」，停用 409，受审批流控制 409 `workflow_enabled`。功能权限「修改」`BO01001M`。
+- 处理期间清单被别处改过时 409 `state_mismatch`，不保存，请重新读取后再提交。
+- 行带分段损耗（读取里 `client_only` 为 `"1"`）时，分段原样保留，接口不能改分段；`comp_scrap` 可以改，但不会改变分段里的损耗率。
+- 行带辅计量（`aux_unit` 非空）时改 `base_qty_n`，辅用量或换算率由 U8 按计量单位组重算。
 - 响应同新增。通用规则见[修改](../../guide/vouchers.md#update)。
 - 保存后接口回读比对：调用异常且不一致 504 `outcome_unknown`；U8 返回成功却不一致同样 504；生产制造服务未启动 503 `u8_unavailable`（回读已是目标状态时按成功返回）。
 
 ## 删除 {#delete}
 
-删除一个未审核的标准 BOM 版本。
+删除一张未审核的物料清单。
 
 ```op
 POST vouchers/delete
@@ -225,7 +250,7 @@ type: bom
 
 ## 审核与弃审 {#verify}
 
-审核或弃审标准 BOM 版本。
+审核或弃审物料清单。
 
 ```op
 POST vouchers/verify
@@ -246,29 +271,29 @@ action: verify, unverify
 
 - 审核只收未审核，弃审只收已审核，停用的 409「物料清单已停用」；受审批流控制 409 `workflow_enabled`。
 - 审核需要 `BO01001A`，弃审需要 `BO01001UA`。缺少对应功能权限返回 403 `no_permission`。
-- 审核时 U8 会顺延同一母件其他版本的失效日期；弃审时 U8 不查生产订单是否在用这个版本，接口也不拦。
+- 审核标准 BOM 时 U8 会顺延同一母件其他版本的失效日期，审核替代 BOM 不影响标准 BOM；弃审时 U8 不查生产订单是否在用这个版本，接口也不拦。
 - 接口在新连接上回读 `Status`，没到目标时：调用异常 504，IPC 错误 503，U8 返回成功却不符 504。响应带 `state`（同读取）。成功判定见[审核](../../guide/vouchers.md#verify)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 走 U8 API 框架：新增 `BomAdd`，修改 `BomUpdate`，审核 `BomAuditing`、弃审 `BomUnauditing`（参数是母件 `PartId`、1、版本号字符串），删除 `BomDelete`（参数同审核）。U8 API 自行提交，不在接口的事务里。
+- 走 U8 API 框架：新增 `BomAdd`，审核 `BomAuditing`、弃审 `BomUnauditing`（参数是母件 `PartId`、清单类型、版本号字符串或替代标识），删除 `BomDelete`（参数同审核）。U8 API 自行提交，不在接口的事务里。修改和替代 BOM 的新增走 U8 客户端用的业务对象（标准 `BFStandardBom_Save`、替代 `BFSubstituteBom_Save`），在一个 U8 事务里装载、核对、保存：`BomUpdate` 不能核对清单在处理期间是否变过，`BomAdd` 只处理标准 BOM。
 - 新增每行的其他标志按 U8 缺省送：变动用量、偏置期 0、计划比例 100、非产出品、计成本、非选配、互斥全部、产出类型 1、不带分段损耗、不关联成本在制；选配、互斥按 `optional`、`mutex_rule`。缺了 U8 保存时报 `CheckStructureIntegrity`。
-- 新增的结果确认：U8 不把新 `BomId` 写回实体，接口在新连接上按（母件、版本、主 BOM）找。U8 返回成功时认创建时间不早于调用前数据库时间的那一行；调用中途异常或 IPC 错误时还要制单人是本操作员、行号、子件和用量分子逐行相同。
-- 修改的闸门由接口做（U8 API 本身不查状态）。接口读出现有全部行和每行的标志，叠上本次修改，以差异更新（`UpdateByDiff=true`）送全部行：U8 按行号更新，未送的行号删除（不带差异更新时 U8 整表替换）。差异更新对行上附属内容的处理决定了哪些清单能改：
+- 新增的结果确认：U8 不把新 `BomId` 写回实体，接口在新连接上按（母件、版本）找，替代 BOM 按（母件、替代标识）找。U8 返回成功时认创建时间不早于调用前数据库时间的那一行；调用中途异常或 IPC 错误时还要制单人是本操作员、行号、子件和用量分子逐行相同。
+- 修改的闸门由接口做（U8 保存时不查状态）。接口读出现有全部行和每行的标志，叠上本次修改，按行号写回，目标里没有的行号删除。写入前按行版本（`Ufts`）核对表头、行、替代料和定位符，读取之后被别处改过的不保存。行上附属内容的处理：
 
-| 行上带的内容 | 差异更新时 U8 的处理 | 接口 |
+| 行上带的内容 | 写回时的处理 | 接口 |
 | --- | --- | --- |
-| 替代料（`bom_opcomponentsub`） | 按物料对上已有的，未送的删除 | 每行重送现有的（保留）；行上带了 `substitutes` 时换成给的 |
-| 定位符（`bom_opcomponentloc`） | 按 `DLoc` 对上已有的，未送的删除 | 每行重送现有的（保留）；行上带了 `locators` 时换成给的 |
-| 分段损耗（`bom_opcomponentscrap`） | 接口不能送分段损耗 | 拒绝（409） |
-| 子件、替代料的自由项 | 按送来的 `DInvCode` 和自由项重取物料；接口不送自由项，会变成不带自由项的物料 | 拒绝（409） |
-| 表体自定义项（`Define22`…`Define37`） | 只写送了的，未送保留原值 | 可以改，自定义项不变 |
-| 领料部门（`DrawDeptCode`） | 只在送了 `DDeptCode` 时写 | 可以改，部门不变 |
-| 辅计量（`AuxUnitCode`） | 只在送了辅计量单位时写，未送保留单位、辅用量和换算率；改主用量时辅用量不重算 | 可以改，但该行不能改 `base_qty_n` / `base_qty_d` |
+| 替代料（`bom_opcomponentsub`） | 按物料对上已有的，目标里没有的删除 | 每行带上现有的（保留）；行上带了 `substitutes` 时换成给的 |
+| 定位符（`bom_opcomponentloc`） | 按内容对上已有的，目标里没有的删除 | 每行带上现有的（保留）；行上带了 `locators` 时换成给的 |
+| 分段损耗（`bom_opcomponentscrap`） | 不处理 | 可以改其他内容，分段不变；接口不能改分段 |
+| 子件、替代料的自由项 | 按存货编码和自由项重取物料 | 每行带上现有的自由项（保留） |
+| 表体自定义项（`Define22`…`Define37`） | 不写，保留原值 | 可以改，自定义项不变 |
+| 领料部门（`DrawDeptCode`） | 不写，保留原值 | 可以改，部门不变 |
+| 辅计量（`AuxUnitCode`） | 不写，保留单位；改主用量时按计量单位组重算辅用量或换算率 | 可以改 |
 
 - 删除的引用查询列：`mom_orderdetail.BomId`、`OM_MODetails.BomId`、`AssemVouch.BomId`、`MatchVouch.BomId` 或表体 `MatchVouchs.Bomid`、`TransVouch.BomId`。
 - 状态列 `Status`：1 未审核、3 已审核、4 停用；`IsWFControlled=1` 为审批流控制。母件物料主键 `bas_part.PartId`，子件行主键 `OpComponentId`。
 - U8 修改物料清单时不把替代料的变化带到已有的生产订单。
-- 修改回读比对的项：表头版本说明、生效日期、母件损耗率，行数，每行行号、工序行号、子件、用量分子分母、子件损耗率、供应类型、仓库、备注、生效和失效日期，接口送的全部标志（变动用量、偏置期、计划比例、产出品、计成本、选配、互斥、产出类型、成本在制关联），以及替代料（存货、优先级、系数、替换标志、起止日期）和定位符。按替代料物料对上已有的，保留原有的表体自定义项。
+- 修改回读比对的项：表头版本说明、生效日期（替代 BOM 是标识说明）、母件损耗率，行数，每行行号、工序行号、子件、用量分子分母、子件损耗率、供应类型、仓库、备注、生效和失效日期，接口送的全部标志（变动用量、偏置期、计划比例、产出品、计成本、选配、互斥、产出类型、成本在制关联），以及替代料（存货、自由项、优先级、系数、替换标志、起止日期）和定位符。按替代料物料对上已有的，保留原有的表体自定义项。
 
 </details>

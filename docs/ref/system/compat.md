@@ -6,7 +6,8 @@ summary: 把桥所在的 U8 环境与已接受的基线比较，列出每一项�
 U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时不同。桥把当前环境与已接受的基线比较，两条路由给出每一项差异。
 
 - **只告警，不拦任何读写。**
-- 基线由运维在桥上用命令 `--compat-accept` 接受，步骤见 [配置参考](../../configuration.md)「兼容性自检」。基线不会自动更新，每个部署各建自己的基线。
+- 基线由运维在桥上用命令 `--compat-accept` 接受，步骤见 [配置参考](../../configuration.md)「兼容性自检」。每个部署各建自己的基线。
+- 只比较 U8 的状态：接受基线后才开始监控的条目（升级桥后新增的监控项、新年度库、新账套）第一次见到时自动记录，不算差异，之后照记录比较。没有可比的基线时不自动记录。
 - 比较的范围：COM 签名、组件与程序集文件、EAI 报文文件、已装补丁、账套库结构。
 
 | 路由 | 登录 | 权限 | 作用 |
@@ -20,28 +21,31 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 
 | 字段 | 说明 |
 | --- | --- |
-| `summary` | `pending`（服务器侧探测尚未完成）、`unknown`（探测失败）、`drift`（任一范围或账套库与基线不同，或 COM 签名自检不通过）、`no_baseline`（还没有基线）、`ok`。按这个顺序取第一个成立的 |
-| `checked_at` | 最近一次服务器侧探测完成的时间（UTC）；尚无时为 `null` |
-| `baseline` | `{"accepted_at","note"}`；没有基线时为 `null` |
-| `sections` | 服务器侧五个范围，见下 |
+| `summary` | `pending`（服务器侧探测尚未完成）、`drift`（任一范围或账套库与基线或自动记录不同，或 COM 签名自检不通过）、`unknown`（服务器侧探测失败，或自检的文件读写不了；只有账套库探测失败时不算）、`no_baseline`（还没有可比的基线）、`ok`。按这个顺序取第一个成立的 |
+| `checked_at` | 最近一次各节都成功的服务器侧探测的时间（UTC）；尚无时为 `null` |
+| `baseline` | `{"accepted_at","note"}`；没有基线，或基线的格式与这一版桥不同时为 `null` |
+| `sections` | 服务器侧各范围，见下；`compatPatchVendors` 为 `[]` 时没有 `patches` |
 | `databases` | 已探测过的账套库，每项 `key`（`UFDATA_<账套>_<年度>`、`UFSystem`）、`acc`、`year`、`checked_at`、`status`、`objects`（探测到的表、视图、存储过程、函数个数）、`changes`、`error` |
 | `changes` | 差异明细，见下 |
-| `inventory` | 只在 `detail: true` 时给：`{范围: {键: 当前值}}`；探测失败（如库登录没有 VIEW DEFINITION 权限）或未执行的范围值为 `null` |
+| `recorded` | 接受基线之后自动记录的条目数，重新接受基线后归零 |
+| `inventory` | 只在 `detail: true` 时给：`{范围: {键: 当前值}}`；账套库的键是 `<对象>`、`<对象>.<列>`、`<对象>(params)`、`<对象>#body`、`<对象>#deps`、`<对象>#trigger.<触发器>`，对象名含 `.`、`(`、`#`、`[` 的写成 `[名字]`（其中的 `]` 写两个），`changes` 的 `key` 同样；探测失败（如库登录没有 VIEW DEFINITION 权限）或未执行的范围值为 `null` |
 | `inventory_truncated` | 只在 `detail: true` 且响应超过 8 MiB、省略了清单时给，值为 `true`，见下 |
 
-`sections` 每项含 `name`、`status`、`items`（当前条数）、`changes`（与基线不同的条数）、`error`（探测失败的原因，没有为 `null`）。五个范围：
+`sections` 每项含 `name`、`status`、`items`（当前条数）、`changes`（与基线不同的条数）、`error`（探测失败的原因、自检的文件读写不了的原因，或基线不能比较的原因；没有为 `null`）。账套库的 `checked_at` 是最近一次成功探测的时间，从未成功为 `null`；`error` 含义相同。各范围：
 
 | `name` | 内容 |
 | --- | --- |
-| `signatures` | COM 签名自检，没有基线也会判 `drift` |
-| `components` | 桥用到的 COM 组件所在文件的版本、大小、修改时间、SHA-256 |
+| `signatures` | COM 签名自检：不匹配或缺失的行总是差异，不看基线 |
+| `components` | 桥用到的 COM 组件所在文件的版本、大小、SHA-256（修改时间只供查看，不比较） |
 | `assemblies` | 桥加载的 .NET 程序集和原生 DLL，同样的指纹 |
 | `eai` | 桥读取的 EAI 报文文件 |
-| `patches` | Windows 已装程序里的用友产品及版本，范围由桥配置 `compatPatchVendors` 决定 |
+| `patches` | Windows 已装程序的名称、发行者、版本、安装日期，键是 `<64 或 32>\|<注册表子键>`。清单和 `items` 含全部程序，只有匹配桥配置 `compatPatchVendors` 的才比较 |
 
 `changes`：
 
 - 按范围、键排序，最多 200 条：`scope`（范围名，账套库为 `db:<库名>`）、`key`、`change`（`added`、`removed`、`changed`）、`before`、`after`。
+- 被监控的视图、过程、函数所依赖的对象变了、消失了，列在 `<对象>#deps` 上；`before`、`after` 只含有差异的对象，如 `{"dbo.view_b": "<定义的摘要>"}`。
+- 值为 `not compared` 的定义由 U8 在正常使用中改写，不比较；以后不再是这样的，第一次读到时自动记录，之后照它比较。
 - `changes_truncated` 为 `true` 表示桥还有更多。它是桥的服务器范围标志，与调用方看得到几条无关（收窄后看到的条数可以少于 200）。
 
 清单超限：响应超过 8 MiB（UTF-8）时先省略所有账套库的清单；仍超时服务器范围的清单也省略，`inventory` 为 `{}`；省略清单后仍超限返回 500 `internal`。
@@ -50,22 +54,32 @@ U8 被服务商打补丁或升级后，桥所在的 U8 可能与上次验收时�
 
 | 值 | 含义 |
 | --- | --- |
-| `ok` | 与基线一致 |
-| `drift` | 有差异 |
-| `new` | 基线里没有这个范围或账套库，不算差异，也不使 `summary` 变 `drift` |
-| `unknown` | 探测失败或尚未执行 |
+| `ok` | 与基线一致，基线之后自动记录的部分也没有变化 |
+| `drift` | 有差异。最近一次探测失败时按最近一次成功的结果判断，已有的差异不会因此消失 |
+| `new` | 已接受的基线里没有这个范围或账套库，也没有与自动记录不同的地方；不使 `summary` 变 `drift`。没有可比的基线时，COM 签名不匹配或缺失仍是 `drift`，探测失败仍是 `unknown`，其余都是 `new`，且不自动记录（`recorded` 为 0） |
+| `unknown` | 探测失败或尚未执行，且最近一次成功的结果没有差异 |
 
-基线里有而现在没有的条目是 `removed`。响应不含连接串和口令。
+基线和现在都监控、现在没有的条目是 `removed`；桥不再监控的条目不列。名字不区分大小写。响应不含连接串和口令。
+
+## 监控范围 {#coverage}
+
+桥依赖的内容都在清单里，新增依赖而没有登记时仓库的测试（`scripts/tests`）失败：
+
+- 库对象：桥的 SQL 和登记表引用的表、视图、存储过程、函数；项目大类表、扩展自定义项表按名字模式监控。
+- COM：桥创建的组件和按名字调用的成员（系统组件和组件返回的子对象除外），以及 EAI 分发表转给的组件。
+- `assemblies`：除桥加载的 .NET 程序集和原生 DLL 外，含 U8 应用服务（`U8FAGHttpPool`）、生产制造服务（`U8MPool`）的程序文件和它们自身的程序集。
+- `eai`：档案的字段表（`EAI\XML\RsXml`）、分发表与目录（`EAI\XML\Operation`）、桥用到的根标签的导入样式表（`EAI\XML\StyleSheet`）。
 
 ## 账套授权 {#authorization}
 
-桥的自检是服务器范围的：`sections`、`summary`、`checked_at`、`baseline` 任何有读权限的调用方都能看。账套库的信息按调用方可用的账套（`U8CO_ACCOUNTS` 与令牌的账套声明的交集，与其他路由判定 `acc` 的是同一个集合）收窄。
+桥的自检是服务器范围的：`sections`、`checked_at`、`baseline` 任何有读权限的调用方都能看。账套库的信息按调用方可用的账套（`U8CO_ACCOUNTS` 与令牌的账套声明的交集，与其他路由判定 `acc` 的是同一个集合）收窄。
 
 - `databases`、`scope` 为 `db:<库名>` 的 `changes`、`inventory` 里 `db:<库名>` 的清单，只留 `acc` 在这个集合里的库。每个普通库必须有明确的 `acc` 且在这个集合里，缺 `acc` 的不给。
 - `UFSystem`（键不分大小写）是服务器范围的系统库，只给至少被授权一个账套的调用方。桥附在它上面的 `acc`、`year`（最近一次探测它的登录）在响应里一律为 `null`。
 - 没有任何可用账套的调用方看不到任何账套库。
 - `compat/check` 只含检查的这个账套的库和 `UFSystem`。
-- `summary`、`changes_truncated` 仍是桥的服务器范围的值，与调用方看得到几条无关。
+- `summary` 只按调用方看得到的内容给：桥的 `drift` 全部来自看不到的账套库时，按服务器范围的结果给 `unknown`、`no_baseline` 或 `ok`。
+- `recorded`、`changes_truncated` 仍是桥的服务器范围的值，与调用方看得到几条无关。
 
 ## 状态 {#status}
 
@@ -88,9 +102,9 @@ POST compat/status
               {"name": "components", "status": "drift", "items": 25, "changes": 1, "error": null}],
  "databases": [{"key": "UFDATA_801_2026", "acc": "801", "year": 2026, "checked_at": "2026-01-01T00:00:00Z",
                 "status": "ok", "objects": 1200, "changes": 0, "error": null}],
- "changes": [{"scope": "components", "key": "component-a.dll", "change": "changed",
-              "before": {"version": "18.0.1"}, "after": {"version": "18.0.2"}}],
- "changes_truncated": false}
+ "changes": [{"scope": "components", "key": "Demo.Component", "change": "changed",
+              "before": {"file_version": "18.0.1"}, "after": {"file_version": "18.0.2"}}],
+ "changes_truncated": false, "recorded": 0}
 ```
 
 - 同 `meta`：要签名，**不带** `acc`、`year`、`operator`、`password`（带了 400）。请求体是 `{}` 或 `{"detail": true}`（必须是 JSON 布尔）。
@@ -131,8 +145,8 @@ POST compat/check
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 结构探测只读系统目录：桥引用的对象的列（类型、长度、可空）、存储过程和函数的参数与定义指纹。每个账套库每天在第一次业务登录时探测一次，`compat/check` 立即探测。探测失败的常见原因是库登录没有 VIEW DEFINITION 权限。
+- 结构探测只读系统目录：桥引用的对象的列（类型、长度、可空）、触发器，视图、存储过程和函数的参数与定义指纹，以及它们逐层依赖的视图、过程、函数的定义指纹。每个账套库每天在第一次业务登录时探测一次，`compat/check` 立即探测。探测失败的常见原因是库登录没有 VIEW DEFINITION 权限。
 - `eai` 范围读取的 EAI 报文文件在 U8 安装目录的 `EAI\XML\RsXml`。
-- `signatures` 范围是 COM 签名自检（`--check-signatures`），没有基线也会判 `drift`。
+- `signatures` 范围是 COM 签名自检（`--check-signatures`）。
 
 </details>

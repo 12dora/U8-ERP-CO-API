@@ -2,10 +2,10 @@
 title: 存货与计量单位
 summary: 存货、存货分类、计量单位、计量单位组、客户存货对照和批次档案。
 types:
-archives: inventory, inventory_class, unit, unit_group, customer_inventory, batch_property
+archives: inventory, inventory_class, unit, unit_group, customer_inventory, vendor_inventory, batch_property
 ---
 
-本页的档案共用 [档案通用操作](overview.md) 的路由和规则。存货、存货分类、计量单位、计量单位组、客户存货对照都经 U8 EAI 写入；客户存货对照的修改例外，走受控 SQL。
+本页的档案共用 [档案通用操作](overview.md) 的路由和规则。存货、存货分类、计量单位、计量单位组、客户存货对照都经 U8 EAI 写入；客户存货对照的修改、删除例外，走受控 SQL。
 
 ## 读取与列表 {#read}
 
@@ -16,12 +16,13 @@ archives: inventory, inventory_class, unit, unit_group, customer_inventory, batc
 | `unit` | 计量单位编码 `cComunitCode`，1 到 35 个字符 | 计量单位组 | 支持 | 表列名 |
 | `unit_group` | 计量单位组编码 `cGroupCode`，1 到 35 个字符 | 无 | 支持 | 表列名 |
 | `customer_inventory` | `<客户编码>:<存货编码>`（20、60） | 客户 | 支持 | 表列名；读取权限 `AS1204Q` 或 `AS1204E`，按客户和存货的记录权限（`get` 分别判断两段） |
+| `vendor_inventory` | `<供应商编码>:<存货编码>:<供应类型>`（20、60、1） | 供应商 | 支持 | 表列名；读取权限 `AS120102` 或 `AS120101`，按供应商和存货的记录权限（`get` 分别判断两段） |
 
-按编码读取一条存货、存货分类、计量单位、计量单位组或客户存货对照档案。
+按编码读取一条存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案。
 
 ```op
 POST archives/get
-archive: inventory, inventory_class, unit, unit_group, customer_inventory
+archive: inventory, inventory_class, unit, unit_group, customer_inventory, vendor_inventory
 ```
 
 ```json 请求
@@ -35,11 +36,11 @@ archive: inventory, inventory_class, unit, unit_group, customer_inventory
 
 - 存货的 `fields` 含全部扩展属性（见 [扩展属性](#inventory-sub)），值都是字符串（bit 为 `"0"` / `"1"`），NULL 的列不返回。
 
-按编码排序分页列出存货、存货分类、计量单位、计量单位组或客户存货对照档案，可按前缀、名称、增量过滤。
+按编码排序分页列出存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案，可按前缀、名称、增量过滤。
 
 ```op
 POST archives/list
-archive: inventory, inventory_class, unit, unit_group, customer_inventory
+archive: inventory, inventory_class, unit, unit_group, customer_inventory, vendor_inventory
 ```
 
 ```json 请求
@@ -55,11 +56,11 @@ archive: inventory, inventory_class, unit, unit_group, customer_inventory
 - 列表项的键、翻页和增量见 [列表](overview.md#list)。`customer_inventory` 的 `code_prefix` 按整串匹配，例如 `C900001:` 只列这个客户的对照。
 - 已知限制：U8 的唯一索引是（客户、存货、客户存货编码），同一客户同一存货可以有几条客户存货编码不同的对照，而 API 的编码只有两段。有重复时 `get` 只返回其中一条，`list` 都列出但编码相同，恰好落在页边界时下一页会跳过同编码的另一条。
 
-批量读取同一类存货、存货分类、计量单位、计量单位组或客户存货对照档案的 1 到 20 条。
+批量读取同一类存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案的 1 到 20 条。
 
 ```op
 POST archives/get_many
-archive: inventory, inventory_class, unit, unit_group, customer_inventory
+archive: inventory, inventory_class, unit, unit_group, customer_inventory, vendor_inventory
 ```
 
 ```json 请求
@@ -367,7 +368,7 @@ archive: unit_group
 
 ## 客户存货对照 {#customer-inventory}
 
-客户存货对照 `customer_inventory` 的编码是 `<客户编码>:<存货编码>`（20、60）。新增、删除走 EAI；U8 的 EAI 不提供修改（`edit` 回「…不提供修改功能！」），修改由桥直接改表。不收 `template`。
+客户存货对照 `customer_inventory` 的编码是 `<客户编码>:<存货编码>`（20、60）。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改（`edit` 回「…不提供修改功能！」），它的删除会把同一客户、存货的各条对照一起删掉。不收 `template`。
 
 功能权限（没有 403 `no_permission`）：新增 `AS1204A`，修改 `AS1204E`，删除 `AS1204D`；另按客户、存货的数据权限判断编码的两段。
 
@@ -417,7 +418,7 @@ archive: customer_inventory
   - smallint：`iteststyle`、`idtmethod`、`idtstyle`、`idtlevel`。
   - 小数：`fdtrate`、`fdtnum`；布尔：`boutinvdt`。
 - 文本、数值列可空，传空串清为 NULL；`ccusinvname` 和 `boutinvdt` 不能清。
-- 同一（客户、存货）有几条客户存货编码不同的对照时 409，请在 U8 客户端改。预演 `rollback`。
+- 同一（客户、存货）有几条客户存货编码不同的对照时 409 `state_mismatch`，请在 U8 客户端维护。预演 `rollback`。
 
 ### 删除 {#customer-inventory-delete}
 
@@ -436,7 +437,7 @@ archive: customer_inventory
 {"ok": true, "archive": "customer_inventory", "code": "C900001:I0001", "deleted": true}
 ```
 
-- 已有多条对照的（客户、存货），删除哪一条由 EAI 决定，这类数据请在 U8 客户端维护。
+- 同一（客户、存货）有几条客户存货编码不同的对照时 409 `state_mismatch`，一条也不删，请在 U8 客户端维护。记录不存在 404 `not_found`。预演 `rollback`。
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -446,19 +447,111 @@ archive: customer_inventory
 - EAI 对照文件（RsXml）与根标签：存货 `inventoryxmlrs.xml`（`inventory`，表 `Inventory`、`Inventory_Sub`）、存货分类 `InventoryClassXmlRs.xml`（`inventoryclass`）、计量单位 `UnitXmlRs.xml`（`unit`，表 `ComputationUnit`）、计量单位组 `UnitGroupXmlRs.xml`（`unitgroup`，表 `ComputationGroup`）、客户存货对照 `CusInvContraposeXmlRs.xml`（`cusinvcontrapose`，表 `CusInvContrapose`）。经 `U8SrvTrans.IClsCommon.Transact` 提交，修改发整条记录（`proc=diffedit`）。
 - 可写标签：计量单位 `name`、`group_code`、`main_flag`、`changerate`、`portion`、`SerialNum`、`barcode`、`censingular`、`cenplural`、`cunitrefinvcode`；计量单位组 `name`、`type`、`cgrprelinvcode`；客户存货对照 `ccusinvcode`、`ccusinvname` 和检验相关标签。客户存货对照的编码新增时拆成 `ccuscode`、`cinvcode` 发送。
 - 存货新增、修改成功后，桥在新连接上核对调用方给的每个 `Inventory_Sub` 标签都已落库（数值按数值比，float 列按双精度比）。
-- 客户存货对照的修改是受控 SQL：一个事务里 `UPDLOCK, HOLDLOCK` 数出该编码的行（0 行 404），只 `UPDATE` 调用方给的非主键列，事务内读回核对、提交后新连接再读回核对，不符 504 `outcome_unknown`。`meta` 的 `updatable` 为 true。
+- 客户存货对照的修改、删除是受控 SQL。修改：一个事务里 `UPDLOCK, HOLDLOCK` 数出该编码的行（0 行 404），只 `UPDATE` 调用方给的非主键列，事务内读回核对、提交后新连接再读回核对，不符 504 `outcome_unknown`。`meta` 的 `updatable` 为 true。
 - 引用检查：计量单位组查计量单位、存货档案；计量单位查存货的各计量单位列。
 
 </details>
 
+## 供应商存货对照 {#vendor-inventory}
+
+供应商存货对照 `vendor_inventory` 的编码是 `<供应商编码>:<存货编码>:<供应类型>`（20、60、1）。供应类型：`1` 采购、`2` 委外、`3` 进口；U8 按供应商档案的货物、委外、国外属性限定可用的供应类型。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改，它的删除会把同一供应商、存货的各供应类型一起删掉。不收 `template`。
+
+功能权限（没有 403 `no_permission`）：新增、修改、删除都是 `AS120101`；另按供应商、存货的数据权限判断编码的前两段。
+
+### 新增 {#vendor-inventory-create}
+
+新增供应商存货对照。
+
+```op
+POST archives/create
+archive: vendor_inventory
+```
+
+<!-- archive-fields vendor_inventory -->
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "vendor_inventory", "code": "S900001:I0001:1",
+ "fields": {"cveninvname": "示例供应商存货名称", "cveninvcode": "VI-001", "fmaxsuppnum": 100}}
+```
+
+```json 响应
+{"ok": true, "archive": "vendor_inventory", "code": "S900001:I0001:1"}
+```
+
+- 供应商、存货必须存在（400）。同一供应商、存货、供应类型已有对照 409「档案编码已存在」；供应类型与供应商属性不符时 409 `u8_rejected`，带 U8 原文。
+
+### 修改 {#vendor-inventory-update}
+
+修改供应商存货对照，只改 `fields` 里列出的标签。
+
+```op
+POST archives/update
+archive: vendor_inventory
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "vendor_inventory", "code": "S900001:I0001:1",
+ "fields": {"cveninvname": "示例供应商存货名称乙", "fquota": 40, "cdtaql": ""}}
+```
+
+```json 响应
+{"ok": true, "archive": "vendor_inventory", "code": "S900001:I0001:1"}
+```
+
+- `fields` 只收下列标签，其他标签（含编码三段 `cvencode`、`cinvcode`、`isuppproperty`）400：
+  - 文本：`cveninvcode`（最长 40）、`cveninvname`（最长 100）、`cquanlity`（最长 255）、`cdepcode`（末级部门）、`cpersoncode`、`cdtunit`（最长 35）、`cdtaql`（最长 20）、`crulecode`（最长 20）。
+  - 整数：`fadvdate`、`iqtmethod`、`iteststyle`、`idtmethod`、`idtstyle`、`idtlevel`。
+  - 小数：`fquota`、`ftotalquota`、`ffinishrateup`、`fmaxsuppnum`、`fminsuppnum`、`fsupplybatch`、`ftopcost`、`fdtrate`、`fdtnum`。
+- 各列可空，传空串清为 NULL。预演 `rollback`。
+
+### 删除 {#vendor-inventory-delete}
+
+删除供应商存货对照。
+
+```op
+POST archives/delete
+archive: vendor_inventory
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "vendor_inventory", "code": "S900001:I0001:1"}
+```
+
+```json 响应
+{"ok": true, "archive": "vendor_inventory", "code": "S900001:I0001:1", "deleted": true}
+```
+
+- 只删编码指定的那一条，同一供应商、存货的其他供应类型保留。记录不存在 404 `not_found`。预演 `rollback`。
+
 ## 批次档案 {#batch-property}
 
-`batch_property` 是批次档案（`AA_BatchProperty`），每条对应一个存货、批号和自由项组合，只读。
+`batch_property` 是批次档案（`AA_BatchProperty`），每条对应一个存货、批号和自由项组合。只能修改批次属性，不能新增、删除。
 
 - 编码：`<存货编码>:<批号>[:<自由项1>…:<自由项n>]`，末尾的空自由项省略；段内的冒号写成 `\:`，反斜杠写成 `\\`。
 - `fields` 的键为表列名，值均为字符串。数据库 NULL 不返回，空字符串保留。批次属性 `cBatchProperty1`–`5` 为数值属性，`6`–`9` 为文本属性，`10` 为日期属性；另有 `cInvCode`、`cBatch`、`cFree1`–`10`。属性名称按账套的自定义项设置取，用 `meta/fields`（`archive` 为 `batch_property`）查询。
 - 列表项的 `name` 是批号，`class_code` 是存货编码。`code_prefix` 写 `<存货编码前缀>` 或 `<存货编码>:<批号前缀>`（冒号前的存货编码不能空，冒号后可空），`name_like` 按批号匹配。`changed_since` 按本表的 `pubufts`。
-- 读取权限「批次档案查询」`AS703Q`，按存货的记录权限。
+- 读取权限「批次档案查询」`AS703Q`，修改权限 `AS703E`，都按存货的记录权限。
+
+修改批次属性（经 U8 的档案组件，与 U8「批次档案」界面相同；修改记录按账套的日志设置写）。
+
+```op
+POST archives/update
+archive: batch_property
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "batch_property", "code": "I0001:DEMO-001",
+ "fields": {"cBatchProperty6": "文本B"}}
+```
+
+```json 响应
+{"ok": true, "archive": "batch_property", "code": "I0001:DEMO-001"}
+```
+
+- 只能写文本属性 `cBatchProperty6`–`9`，且存货启用了该属性（否则 400，清空不受限）。长度、必输和合法性检查按账套「批次属性」自定义项设置。空串清空。数值属性 `1`–`5` 和日期属性 `10` 只读：U8 的档案组件回成功但不保存，写这些属性回 400。
+- 行不存在 404（批次属性行由 U8 在单据保存时生成）；同一编码多行 409。
+- U8 组件明确拒绝 409 `u8_rejected`；组件执行出错，或提交后回读十个批次属性与预期不一致，504 `outcome_unknown`（先读取核对）。预演 `validate`。
+- 报文带当前行的批次属性打底，修改执行期间在 U8 客户端对同一行其他批次属性的改动可能被覆盖。
 
 按编码读取一条批次档案。
 

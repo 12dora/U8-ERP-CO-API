@@ -81,8 +81,8 @@ POST vouchers/load_many
 
 - `items` 按请求顺序，成功项与[读取](#load)的响应体相同，失败项是 `{id, error}`。单项的 4xx（`not_found`、`no_permission`、U8 拒绝等）只记在该项的 `error` 里，整个响应仍是 200。
 - 一次最多读几张取决于读取方式：
-  - 经 U8 业务组件读取的类型（销售订单、发货单、退货单、销售发票、应收应付的单据）逐张读、逐张持单据锁，最多 5 张；多了 400「该类型逐张用 COM 读取，一次最多 5 张」（`field` 为 `ids`）。
-  - 按 SQL 读取的类型最多 20 张：采购订单、到货单、采购退货单、到货拒收单、请购单、出入库单和其他库存单据、采购发票、生产订单、物料清单、采购结算单、出入库调整单、存货调价单、退货申请单、报检单、检验单、不良品处理单。
+  - 经 U8 业务组件读取的类型（销售订单、发货单、退货单、销售发票、销售报价单、应收应付的单据）逐张读、逐张持单据锁，最多 5 张；多了 400「该类型逐张用 COM 读取，一次最多 5 张」（`field` 为 `ids`）。
+  - 按 SQL 读取的类型最多 20 张：采购订单、到货单、采购退货单、到货拒收单、请购单、出入库单和其他库存单据、采购发票、生产订单、物料清单、采购结算单、出入库调整单、存货调价单、退货申请单、报检单、检验单、不良品处理单、供应商存货调价单。
 - 请求级错误照常返回：请求体不合法（400，`field` 如 `ids`）、登录失败、许可满、繁忙等。任何一项遇到 5xx（服务不可用、结果未知、内部错误），整个请求按该错误失败，改用单张读取定位。
 - `fields`、`compact` 只作用在每一项的顶层键，`items[].head`、`items[].lines` 不裁剪。每项总会保留 `id`、`code`、`ok`、`error`、`masked_fields`，见[响应裁剪](conventions.md#fields-compact)。
 
@@ -231,6 +231,7 @@ POST vouchers/list
 | `maker` | 制单人（字符串，1 到 60 字） |
 | `inventory` | 存货编码：明细里有这个存货的单据（表头有存货列的类型按表头） |
 | `source_type` 加 `source_id` 或 `source_code` | 来源单据，见[按来源单据筛选](#source-filter) |
+| `bom_type` | 物料清单：1 标准 BOM（缺省）、2 替代 BOM |
 | `verified`、`closed`、`red` | 布尔：已审核、已关闭、红字。材料出库、产成品入库各行数量都是负数时也算红字（U8 做这两种红字单据时不写红字标记） |
 
 - 该类型没有对应列的键 400「该单据类型不支持筛选字段 x」，未知键 400「未知筛选字段 x」。
@@ -262,7 +263,7 @@ POST vouchers/list
 
 - 各类型可用的 `source_type` 是 [`reports/doc_trace`](../ref/reports/sales.md#doc_trace) 链路图里指向它的上游类型；其他值 400 并列出可用值，没有上游的类型 400。
 - 按 U8 记录的来源列判断，隔着中间单据的也算：经到货单入库的采购入库单，按采购订单也能筛到。
-- 调拨、形态转换、组装、拆卸、盘点生成的其他出入库单按来源单号认。
+- 调拨、形态转换、组装、拆卸、盘点、不合格品记录单生成的其他出入库单按来源单号认。
 - 收款单、付款单按核销记录关联到发票。
 - 权限同单据追溯：另需来源单据类型的查询权限（没有返回 403）；记录级权限看不到的来源单据按没有匹配处理。
 
@@ -313,8 +314,8 @@ POST vouchers/search
 - 该类型没有对应列时 400「该单据类型不支持按 <字段> 搜索」，`field` 为该字段；不支持的类型 400，`field` 为 `type`。
 - `settled` 的限制：
   - 只用于销售发票、应收单、应付单，其他类型 400（`field` 为 `settled`）。
-  - 销售发票无权看金额字段时 403「无权按核销状态筛选：缺少金额字段权限」。无权看任何明细行时 `settled` 为 null，true / false 都筛不到。
-  - 应收应付单只受记录权限约束，按 `settled` 筛选不会 403。
+  - 销售发票无权看金额字段时 403「无权按 settled 筛选：缺少字段查看权限」。无权看任何明细行时 `settled` 为 null，true / false 都筛不到。
+  - 应收应付单只受记录权限约束，按 `settled` 筛选不会 403。其他查询条件受字段权限的限制见 [查询条件](permissions.md#field-permission-query)。
 - 响应每项同列表的完整条目，另有：
   - 有往来单位列的类型：`partner_name`。
   - 销售发票：`tax_invoice_no`、`amount`、`open_amount`、`settled`。
@@ -336,7 +337,7 @@ POST vouchers/search
   - 键不认识（须恰好是 `define` 加编号）400「未知的表头自定义项 …」；日期、数字列 400「… 是日期或数字列，不能按文本搜索」。`hint` 列出可用的键。
   - 值不合法 400。
   - `defines` 不是对象、是空对象或多于 4 个键：400，`field` 为 `defines`。
-- 操作员被字段权限拒绝查看 `cDefineN` 时，带该键的筛选 403 `no_permission`「无权按表头自定义项 defineN 搜索」，不会静默忽略；返回的 `defines.defineN` 置为 null 并列入 `masked_fields`。
+- 操作员被字段权限拒绝查看 `cDefineN` 时，带该键的筛选 403 `no_permission`「无权按 defines.defineN 筛选：缺少字段查看权限」，不会静默忽略；响应的 `defines` 只含本次筛选用到的键。
 - 表头没有 `cDefine1`–`16` 的类型返回 400「该单据类型没有表头自定义项 <键>」（`field` 为 `defines`）。
 - 不支持的类型：`production_order`、`bom`、`purchase_settle`、`inventory_price_adjust`；其余单据类型均支持。
 
@@ -381,12 +382,12 @@ POST vouchers/create
   | --- | --- |
   | 采购手工结算 | 账套 U8 选项 `PU.iSettleLoadRowCount`（出厂 400，最多 2000；`meta` 报出厂值） |
   | 生产订单新增与修改 | 50 |
-  | 产成品入库参照产品检验单，每张检验单 | 20（合并检验；非合并检验 1） |
+  | 产成品入库参照产品检验单、采购入库参照来料检验单，每张检验单 | 20（合并检验；非合并检验 1） |
   | 检验单参照报检单 | 普通检验 1 行；来料、产品合并检验用 `source_ids`，每张 2–20 条不重复的报检单表体行 |
   | 总账凭证分录 | 2 到 200 |
   | 多来源生单的 `sources` 张数 | 1 到 200（合计行数随 `maxLines`） |
 - 能新增的类型和字段名单见各接口页（可写字段表由 meta 生成）；不能新增的类型 400「该单据类型不支持新增」。固定资产变动单用 [`fa/changes/create`](../ref/archives/assets.md)。
-- 新单据保持未审核（其他报检单例外：按质量选项自动审核）。成功响应的 `state` 和表体行数 `lines` 因类型而异（销售订单和库存类单据只返回 `state`），以各接口页的响应示例为准；生产订单、物料清单另有专有键。
+- 新单据通常未审核。来料、产品报检单由 U8 按账套选项自动审核；其他报检单开启自动审核时由桥在保存后补审，补审失败仍返回新增成功并带 `auto_verify_error`。以响应的 `state` 为准。供应商存货调价单的顶层字段 `overwrite` 见[价格已存在时](../ref/purchase/vendor-price-adjust.md#overwrite)。成功响应的 `state` 和表体行数 `lines` 因类型而异（销售订单和库存类单据只返回 `state`），以各接口页的响应示例为准；生产订单、物料清单另有专有键。
 - 新增响应只返回单据 `id`，不返回行主键。要用这张单据的行生单（`source_line_id`），先用[读取](#load)或[列表](#list)取来源单据的行主键。
 - 「生单」类型（只能参照来源新增）用 `vouchers/create` 是 400，改用[参照生单](#generate)。`ia_adjust`、`inventory_price_adjust` 只读，写路由一律 400。
 
@@ -396,18 +397,19 @@ POST vouchers/create
   - 主键和来源行 id：`id`、`autoid`、`isosid`、`idlsid`、`iposid`、`poid`、`dlid`、`cbsysbarcode`。
   - 单号、制单人、审核人、`ufts`、`editprop`。
   - 销售订单行的关闭人和累计数量：`cscloser`、`ifhquantity`、`ikpquantity`、`foutquantity`。
-  - 行号 `irowno` 可以填。
+  - 行号 `irowno` 仅在该类型的可写字段表列出时可填；其他入库、其他出库等库存单据由桥按请求顺序编号，传了 400。
 - 不在该类型允许名单里的字段 400「不能设置字段 x」；在名单里但不在 U8 行集 schema 里的 400「未知字段 x」；自定义项和自由项不接受前导零（`cdefine01`、`cfree07`）。
 - 表头自定义项 `cdefine1`–`cdefine16`、表体自定义项 `cdefine22`–`cdefine37`、自由项 `cfree1`–`cfree10` 对多数类型可写，不逐页重复。
 - 金额、价税、辅数量由接口计算，见[金额与计量](#amounts)。必填项、缺省值和类型专有校验见各接口页。
 
 ### 无来源新增 {#sourceless}
 
-发货单、退货单、先开票的销售发票、到货单、采购退货单、采购发票、材料出库单等不挂来源单据的新增，账套选项不允许时一律 409 `state_mismatch`，消息带 U8 选项名。
+发货单、退货单、先开票的销售发票、到货单、采购退货单、采购发票、材料出库单等不挂来源单据的新增，账套选项不允许时 409 `state_mismatch`，消息带 U8 选项名；由 U8 组件拒绝的情况见下。
 
 - 例如「账套设置了普通销售必有订单（SA.bMustSO_ptxs），不能无来源录入发货单」。
 - 各类型对应的选项和字段见各接口页。
-- 退货单、采购退货单、红字采购发票和红字材料出库单（退料）不受该选项限制。
+- 退货单、红字先开票销售发票、采购退货单、红字采购发票和红字材料出库单（退料）不受该选项限制。
+- `SA.bMustSO_ptxs` 与 `SA.bMustSO_thbydd`（退货必有订单）同时打开时，无来源退货单和红字先开票销售发票由 U8 组件拒绝：409 `u8_rejected`，消息是 U8 原文。
 
 ### 扩展自定义项与落库核对 {#extra-defines}
 
@@ -453,7 +455,7 @@ POST vouchers/create
 
 ### 序列号 {#serials}
 
-序列号管理的存货（存货档案「序列号管理」，账套已启用库存选项「启用序列号管理」）一件一个序列号。新增时行上可带 `serials`，由 U8 的序列号组件在同一事务里保存。
+序列号管理的存货（存货档案「序列号管理」，账套已启用库存选项「启用序列号管理」）一件一个序列号。新增、生单、[修改](#serials-update)时行上可带 `serials`，由 U8 的序列号组件在同一事务里保存。
 
 ```json 新增的行
 {"cinvcode": "I0001", "iquantity": 2, "iunitcost": 5, "serials": ["SN0001", "SN0002"]}
@@ -464,16 +466,48 @@ POST vouchers/create
  "serials": [{"sn": "SN0001"}, {"sn": "SN0002", "position": "P01"}]}
 ```
 
-- 只用于 `vouchers/create` 的采购入库（蓝字）、其他入库、其他出库、销售出库、调拨单、材料出库（蓝字）。
-- `serials` 是字符串数组，不符 400（`field` 为 `lines.N.serials`）：
+- 新增（`vouchers/create`）：采购入库、产成品入库、其他入库、其他出库、销售出库、调拨单、材料出库。
+- 生单（`vouchers/generate`，含 `sources`）：采购入库、产成品入库、材料出库、销售出库、调拨单的各种来源。
+- 红字单据同样收：序列号类型由 U8 按单据方向判断。红字入库的序列号须在库，红字出库的序列号须已出库（库存选项 `bCanInputSNForRedMaterialOut`、`bCanInputSNForRedOtherOut`、`bCanInputSNForRedSaleOut` 打开时，对应的红字单据可以录入新序列号）。
+- `serials` 是字符串数组，不符 400（`field` 为 `lines.N.serials`，多来源时 `sources.N.lines.M.serials`）：
   - 每个 1 到 60 个字符，不含控制字符。
-  - 个数等于该行数量（调拨单 `iTVQuantity`，其余 `iQuantity`，1 到 100000 的整数）。
+  - 个数等于该行数量（生单 `quantity`，新增调拨单 `iTVQuantity`，其余 `iQuantity`；1 到 100000 的整数，红字按绝对值）。
   - 同一存货在整张请求里不能重复（不分大小写）。
 - 账套未启用序列号管理 409 `state_mismatch`；存货不是序列号管理 400。这两项在取单号之前检查，不占单号。
-- `meta/fields`（`op=create`）的表体字段列出 `serials`。
-- 入库的序列号已在库或已录入、出库的序列号不在该仓库在库：409 `u8_rejected` 带 U8 原文，整张单据不保存。
-- 不带 `serials` 时仍保存（U8 允许），但审核时 U8 拒绝「序列号录入个数不等于数量」，须在 U8 客户端补录。修改、生单的行不收 `serials`（400）；已录入序列号的单据不能经接口修改（409）。
-- 读取时每行的 `serials` 项：`sn`，另有非空的 `batch`、`position`（调拨单为调出货位，另有调入货位 `in_position`）、`memo`。审核、弃审、删除时序列号状态由 U8 自己改；删除单据时一并删除它的序列号。
+- `meta/fields`（`op=create`、`op=generate`、`op=update`）的表体字段列出 `serials`。
+- U8 只给启用序列号管理的仓库（仓库档案）记录序列号状态并检查是否在库；其他仓库只保存明细。
+- 保存后的明细行按行号（请求次序）、存货和来源行与请求对应，找不到唯一的一行时 409 `state_mismatch`，整张单据不保存。
+- 销售出库生单时，带 `serials` 的请求行须恰好对应一条出库行，否则 409 `u8_rejected`。
+- 发货单已录序列号（在 U8 客户端录入）时，U8 把它们带到销售出库单上，不必再给；要给 `serials`，只能用该发货行上的，否则 409 `u8_rejected`。发货行只出一部分时必须给出，拆成多行（多个批号、货位）时每一行都要给出，否则 409 `state_mismatch`。
+- 增加库存的行序列号已在库或已录入、减少库存的行序列号不在该仓库在库：409 `u8_rejected` 带 U8 原文，整张单据不保存。
+- 不带 `serials` 时仍保存（U8 允许），但审核时 U8 拒绝「序列号录入个数不等于数量」，可以用 `vouchers/update` 或在 U8 客户端补录。
+- 读取时返回每行的全部序列号，不截断；整个响应超过 8 MiB 时按[通用约定](conventions.md)处理。
+- 读取时每行的 `serials` 项：`sn`，另有非空的 `batch`、`position`（调拨单为调出货位，另有调入货位 `in_position`）、`memo`。审核、弃审、删除时序列号状态由 U8 自己改；删除单据时一并删除它的序列号，各序列号恢复到保存这张单据之前的状态。
+
+#### 修改序列号 {#serials-update}
+
+`vouchers/update` 修改未审核的采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库、调拨单时，行上可带 `serials`，给出该行**保存后的全部序列号**：
+
+```json 修改的行
+{"op": "update", "line_id": 1000456, "iquantity": 3, "serials": ["SN0001", "SN0002", "SN0003"]}
+```
+
+| 行 | 结果 |
+| --- | --- |
+| 带 `serials` | 整行替换为给出的序列号，个数等于保存后的数量（可以只给 `serials`，不给数量） |
+| `"serials": []` | 清空该行的序列号 |
+| 不带 `serials` | 序列号、备注和序列号自定义项不变 |
+| 不带 `serials`，但改了已录入序列号的行的数量或存货，或用 `positions` 分到多个货位 | 400，`field` 为 `lines.N.serials` |
+| `op` 为 `add` | 同新增，可不带 |
+| `op` 为 `delete` | 序列号随行删除；带 `serials` 时 400 |
+
+- 同一存货的序列号在整张单据里不能重复，包括没改的行。把序列号换到另一行时，两行都要给出 `serials`。
+- 已有的行不能换成序列号管理的存货（409 `state_mismatch`，带 `serials` 也不行）：删除该行后新增。
+- 替换时原来就在单据上的序列号保留它的备注和序列号自定义项。
+- 已录入序列号的单据不能同时改仓库（409 `state_mismatch`），先清空各行的序列号再改。
+- 由来源单据审核生成的其他出入库单带序列号时不能修改（409 `state_mismatch`），先弃审来源单据。
+- 填 `serials` 的行可以用 `positions` 给一个货位，不能给多个（400）；修改后行上仍有多条货位记录时，不能给非空的 `serials`（409 `state_mismatch`，调拨单除外）。
+- 被拒绝时整张单据和原有的序列号都不变。修改或删除返回 504 `outcome_unknown` 表示 U8 中途结束了事务，须核对单据的序列号。
 
 ### 一行分到多个货位 {#positions}
 
@@ -499,11 +533,12 @@ POST vouchers/create
 - 参照多张来源生单时，写在 `sources[].lines[]` 的行上，`field` 相应为 `sources.<i>.lines.<j>.positions…`。
 - 件数 `inum` 可省，省略时按数量分摊；要填就每项都填，合计等于该行件数。
 - `cbatch`、`cfree1`–`cfree10` 取自明细行，给了必须与明细行一致。一行只有一个批号；不同批号请分成多行。
+- 新增的行保存后按行号（请求次序）、存货和来源行与请求对应，找不到唯一的一行时 409 `state_mismatch`，整张单据不保存。
 - 修改时给出该行保存后的全部货位，原有记录整体替换；`iquantity`、单价等可以同时改。行上已有货位记录时，存货、批号、自由项、计量单位、生产日期、失效日期等货位记录里也有的列不能同时改（409），要先[取消货位](../ref/stock/position-adjust.md#position-clear)才能改；没有货位记录的行可以在一次修改里换存货并指定货位。
 - 行上已有多条货位记录时（包括在 U8 客户端指定的），其他行和表头照常修改；本行可改备注和自定义项，用单个 `cposition` 改货位返回 409，请用 `positions`。
 - 出错返回 400，`field` 指到具体项（如 `lines.0.positions.1.cposcode`）；货位档案在取单号之前检查，不占单号。U8 拒绝（如货位存量不够「不允许零出库」）返回 409 `u8_rejected`，整张单据回滚。
 - 操作员没有该仓库的数据权限，或 U8 打开了货位权限控制（库存选项 `bPostionCheck`）而没有其中某个货位的权限时，返回 403，不查询货位结存。
-- 填 `serials` 的行不能填 `positions`。期初结存单、调拨单、形态转换单、组装拆卸单、盘点单不收。
+- 新增、生单时填 `serials` 的行不能填 `positions`；修改时只能给一个货位。期初结存单、调拨单、形态转换单、组装拆卸单、盘点单、不合格品记录单和处理单不收。
 - `meta/fields` 的表体字段列出 `positions`。
 
 ## 修改 {#update}
@@ -526,18 +561,22 @@ POST vouchers/update
 {"ok": true, "type": "sale_order", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-`head` 与 `lines` 至少一项非空，两项都空 400「没有要修改的内容」；类型不在可修改名单里 400「该单据类型不支持修改」。按行为分四组：
+`head` 与 `lines` 至少一项非空，两项都空 400「没有要修改的内容」；类型不在可修改名单里 400「该单据类型不支持修改」。各类型的行操作如下，具体限制见对应接口页：
 
 | 组 | 类型 | 行操作 |
 | --- | --- | --- |
-| 自由修改 | `sale_order`、`sale_quote`、`purchase_order`、`other_in`、`other_out`、`transfer`、`purchase_requisition`、`shape_change`、`transfer_request`、`position_adjust`、`stock_check`、`stock_opening`（第二级） | `add`、`update`、`delete` |
-| 自由修改（限来源） | `purchase_in`（来源为库存，含蓝红字）、`sale_out`（来源为库存）、`material_out`（来源为库存；打开「领料必有订单」时只限红字） | `add`、`update`、`delete` |
-| 生单来的单据 | `dispatch`、`sale_return`、`sale_invoice`、`sale_out`（来源为发货单）、`product_in`、`material_out`（来源为生产订单）、`purchase_in`（来源为采购订单、采购到货单或来料检验单）、`arrival`、`purchase_return`、`purchase_invoice`、`arrival_reject` | `update`、`delete`；销售单据（`dispatch`、`sale_return`、`sale_invoice`）与采购单据（`arrival`、`purchase_return`、`purchase_invoice`、订单/到货来源 `purchase_in`）另支持同来源 `add` |
+| 自由修改 | `sale_order`、`sale_quote`、`purchase_order`、`other_in`、`other_out`、`transfer`、`purchase_requisition`、`shape_change`、`transfer_request`、`position_adjust`、`stock_check`、`scrap_record`、`scrap_disposal`、`stock_opening`（第二级） | `add`、`update`、`delete` |
+| 自由修改（限来源） | `purchase_in`（来源为库存，含蓝红字）、`sale_out`（来源为库存）、`material_out`（来源为库存；打开「领料必有订单」时只限红字）、`product_in`（来源为库存） | `add`、`update`、`delete` |
+| 生单来的单据 | `dispatch`、`sale_return`、`sale_invoice`、`sale_out`（来源为发货单）、`product_in`、`material_out`（来源为生产订单）、`purchase_in`（来源为采购订单、采购到货单或来料检验单）、`arrival`、`purchase_return`、`purchase_invoice`、`arrival_reject` | `update`、`delete`；销售单据（`dispatch`、`sale_return`、`sale_invoice`）与采购单据（`arrival`、`purchase_return`、`purchase_invoice`、订单/到货来源 `purchase_in`）、`material_out`、来源为生产订单或产品检验单的 `product_in` 另支持同来源 `add` |
 | 应收应付手工单 | `ar_receipt`、`ap_payment`、`ar_bill`、`ap_bill`、`ar_refund`、`ap_refund` | `add`、`update`、`delete` |
-| 退货申请单 | `sale_return_apply` | 只有 `update` |
+| 退货申请单 | `sale_return_apply` | `add`（参照蓝字发货单行）、`update`、`delete` |
+| 组装、拆卸 | `assembly`、`disassembly` | `add`、`update`、`delete`，保存时核对套件和散件 |
+| 领料申请 | `material_app` | `add`、`update`、`delete`，限未关闭、没有材料出库单且不是参照生产订单生成的 |
+| 供应商存货调价 | `vendor_price_adjust` | `add`、`update`、`delete`，已有行不能改 `operationtype`、`ipriceid` |
+| 不良品处理 | `qm_incoming_reject`、`qm_product_reject` | 改表头；处理行 `add`、`update`、`delete` |
 | 质量单据 | `qm_incoming_check`、`qm_product_check`、`qm_other_check`、`qm_other_inspect` | 不收 `lines`，只改表头 |
 
-- 只改未审核、未关闭、没有下游的单据，否则 409 `state_mismatch`；在审批中 409 `workflow_enabled`。各类型的拒绝条件与其删除相同，见各接口页。
+- 通常只改未审核、未关闭、没有下游的单据，否则 409 `state_mismatch`；在审批中 409 `workflow_enabled`。例外：生产订单按行状态判断；来料、产品检验单审批中满足权限和流程条件时可改；未审核的销售出库单已有下游发票时可只改表头自定义项。各类型的拒绝条件见各接口页。
 - 销售订单、采购订单被其他操作员锁定时修改也是 409 `state_mismatch`「单据已被 X 锁定」，见[销售订单锁定](../ref/sales/sale-order.md#lock)。已审核的单据改用[变更](#change)。
 - 来源为发货单的销售出库单另收下面三个键（别的类型带它们 400），见[销售出库单](../ref/stock/sale-out.md#update-joint)：
   - `dispatch`：同一事务里变更来源发货单的日期和行数量。
@@ -558,17 +597,17 @@ POST vouchers/update
 
 - 其他 `op` 400「op 只能是 add、update 或 delete」；同一请求 `line_id` 重复 400「明细行重复」；`line_id` 不属于本单 400「明细行不存在」；删光现有行又不新增 400「不能删除全部明细」。
 - 原位换存货（`cinvcode`）：
-  - 只有其他入库（08）、其他出库（09）、调拨单（12）、调拨申请单（62）、无来源材料出库单（11）与无来源采购入库单（01）的无货位行支持。
+  - 只有其他入库（08）、其他出库（09）、调拨单（12）、调拨申请单（62）、无来源材料出库单（11）、无来源产成品入库单（10）与无来源采购入库单（01）的无货位行支持。
   - 组装单 13、拆卸单 14、形态转换单 15、货位调整单 19、销售出库单 32 及已有货位记录的行返回 400「不能修改存货编码，请删除该行后新增」。
-- 物料清单按 `sort_seq` 定位行，生产订单只能 `update` 已有行，规则见[物料清单](../ref/production/bom.md)、[生产订单](../ref/production/production-order.md)。
+- 物料清单按 `sort_seq` 定位行。生产订单支持 `add`、`update`、`delete`：新增要求订单有未审核的行，删除限未审核、未关闭且没有下游的行，新增行不收 `components`。规则见[物料清单](../ref/production/bom.md)、[生产订单](../ref/production/production-order.md)。
 - 文本字段送空串 `""` 为清空；任何字段送 JSON `null` 都返回 400 `bad_request`。
 
 ### 生单来的单据 {#update-sourced}
 
 这些单据挂着来源行，按类型放行行操作与可写字段：
 
-- **新增行**：销售单据（`dispatch`、`sale_return`、`sale_invoice`）与采购单据（`arrival`、`purchase_return`、`purchase_invoice`、来源为采购订单 / 采购到货单的蓝字 `purchase_in`）允许 `op: add`，参照本单来源单据的行；`arrival` 与 `purchase_in` 另可参照本单还没有引用的来源单据（见各接口页）。
-- **增加数量**：上述单据允许，上限如下。来源为发货单的 `sale_out`、来源为生产订单或产品检验单的 `product_in`、来源为生产订单的 `material_out` 也允许增加（`material_out` 可增加数量，不能 `add`；超领由 U8 判断）。
+- **新增行**：销售单据（`dispatch`、`sale_return`、`sale_invoice`）与采购单据（`arrival`、`purchase_return`、`purchase_invoice`、来源为采购订单 / 采购到货单的 `purchase_in`，含参照采购退货单的红字）允许 `op: add`，参照本单来源单据的行（先开票和红冲蓝字的销售发票不能新增行，400 `bad_request`）；`arrival` 与 `purchase_in` 另可参照本单还没有引用的来源单据（见各接口页）。
+- **增加数量**：上述单据允许，上限如下。来源为发货单的 `sale_out`、来源为生产订单或产品检验单的 `product_in`、来源为生产订单的 `material_out` 也允许增加（超领由 U8 判断）。其中 `product_in`（生产订单、产品检验单来源）和 `material_out`（生产订单来源）可 `add` 来源行，来源可以是本单还没有引用的单据；`sale_out` 不能新增行。
 
   | 单据 | 超过来源剩余时 |
   | --- | --- |
@@ -579,8 +618,8 @@ POST vouchers/update
 - **只能缩减**：到货拒收单 `arrival_reject`。
   - 不能 `add`（400「该单据类型修改不能新增行」）。
   - 大于原数量 400「修改只能减少数量」。
-  - 产品不良品处理单来源的 `product_in` 锁定数量不能改。
-- 可以删行（至少留一行），产品不良品处理单来源的 `product_in` 除外；数量不大于 0 400「数量必须大于 0」。
+  - 不良品处理单来源（产品、来料）的 `product_in`、`purchase_in` 锁定数量不能改。
+- 可以删行（至少留一行），不良品处理单来源的 `product_in`、`purchase_in` 除外；数量不大于 0 400「数量必须大于 0」。
 - 红字单据（退货单、红字销售发票、采购退货单、红字采购发票、红字材料出库、红字产成品入库）按绝对值比较，请求写正数，接口写负数，同生单。
 - **可写字段**：只有各接口页所列，加表头 `cdefine1`–`cdefine16`、表体 `cdefine22`–`cdefine37`。名单外 400「不能修改字段 x」，在名单里但不在 U8 行集 schema 里 400「未知字段 x」。
   - 销售单据（`dispatch`、`sale_return`、`sale_invoice`）可改单价、价税合计、税率、折扣 / 扣率：每行最多给一个驱动价 / 折扣键，逐行重算并在提交前核对金额；已开票发货行不能改价、税率、折扣。
@@ -668,24 +707,24 @@ POST vouchers/close
  "lines": [{"line_id": 1000456, "closed": true}]}
 ```
 
-- 可关闭的类型：`sale_order`、`dispatch`、`sale_return`、`sale_quote`、`purchase_order`、`arrival`、`purchase_return`、`purchase_requisition`、`material_app`、`transfer_request`、`production_order`。
+- 可关闭的类型：`sale_order`、`dispatch`、`sale_return`、`sale_return_apply`、`sale_quote`、`purchase_order`、`arrival`、`purchase_return`、`purchase_requisition`、`material_app`、`transfer_request`、`production_order`。
   - 其他类型（含 U8 没有关闭功能的 `sale_invoice`、`sale_out`、`purchase_in`、`purchase_invoice`）400「该单据类型不支持关闭」。
   - `action` 只能是 `close` 或 `open`，否则 400「action 只能是 close 或 open」。
 - `line_ids` 省略表示整张单据；带上则为不重复的正整数（各类型的行主键），上限随桥 `maxLines` 配置（缺省 500，以 `meta` 为准）。
   - 写成 JSON `null` 是 400，不视为整单。
   - `sale_quote` 与 `transfer_request` 只支持整单，带 `line_ids` 返回 400「该单据类型只支持整单关闭或打开」。
-- 是否要求已审核与 U8 组件一致：
+- 关闭时是否要求已审核按类型区分。`sale_return_apply` 的 U8 组件不检查审核状态，接口按其他销售单据的规则要求已审核（以审核人非空为准）：
 
   | 类型 | 关闭时 |
   | --- | --- |
-  | `dispatch`、`sale_return`、`purchase_order`、`purchase_requisition`、`production_order` | 要求已审核，否则 409「单据未审核」 |
+  | `dispatch`、`sale_return`、`sale_return_apply`、`purchase_order`、`purchase_requisition`、`production_order` | 要求已审核，否则 409「单据未审核」 |
   | `sale_order`、`sale_quote`、`arrival`、`purchase_return`、`material_app`、`transfer_request` | 允许未审核 |
 
   - 未审核单据受审批流控制或审批在途时返回 409 `workflow_enabled`（同修改、删除）。
   - 已审核单据不另加审批流检查（请购单仍检查审批流）。
 - 状态检查（不符 409）：
   - 整单已关闭再关：「单据已关闭」。
-  - 整单打开：销售类（`sale_order`、`dispatch`、`sale_return`、`sale_quote`）与 `purchase_requisition` 要求表头已关闭；`purchase_order`、`arrival`、`purchase_return`、`material_app`、`transfer_request` 在表头与各行均未关闭时拒绝。消息都是「单据未关闭」。
+  - 整单打开：销售类（`sale_order`、`dispatch`、`sale_return`、`sale_return_apply`、`sale_quote`）与 `purchase_requisition` 要求表头已关闭；`purchase_order`、`arrival`、`purchase_return`、`material_app`、`transfer_request` 在表头与各行均未关闭时拒绝。消息都是「单据未关闭」。
   - 按行：逐行检查，已关再关或未关打开均 409。
   - 提交前在同一事务内核对表头与目标行关闭人（`sale_quote` 与请购单整单只核表头），不符回滚 409；U8 已自行提交时 504 `outcome_unknown`。
 - 功能权限：下列类型在调用 U8 之前按功能 id 校验，无权限 403 `no_permission`：
@@ -694,6 +733,7 @@ POST vouchers/close
   | --- | --- |
   | `dispatch` | `SA03020105` / `SA03020106` |
   | `sale_return` | `SA03020205` / `SA03020206` |
+  | `sale_return_apply` | `SA03250105` / `SA03250106` |
   | `sale_quote` | `SA03000104` / `SA03000112` |
   | `purchase_return` | `PU04200203` |
   | `material_app` | `ST011903` |
@@ -724,11 +764,11 @@ POST vouchers/generate
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- `type` 是要生成的单据，`id` 是来源单据主键，可选 `source_type`、`head`、`lines`。来源须已审核、未关闭（采购发票直接参照采购订单不看关闭状态）；新单据为未审核（销售发票为未复核）。
+- `type` 是要生成的单据，`id` 是来源单据主键，可选 `source_type`、`head`、`lines`。来源须已审核、未关闭（采购发票直接参照采购订单不看关闭状态）；新单据通常未审核（销售发票为未复核），例外见[新增](#create)。
 - `source_type` 省略取该目标的缺省来源。
   - 来源不在名单里 400「该单据类型不能参照此来源类型生单」；类型不能生单 400「该单据类型不支持生单」。
   - 各目标的来源、表头和行可写字段见目标单据的接口页。
-  - 表头不收单号，参照发货单生成销售出库单除外（[指定单号](../ref/stock/sale-out.md#generate-code)）。
+  - 单号通常由 U8 生成。采购发票必填 `head.cPBVCode`（最长 30 个字符）；生产订单的 `head.mo_code` 按编号规则填写（完全手工编号必填，完全自动编号不能填）；参照发货单生成销售出库单可指定 `head.ccode`（[指定单号](../ref/stock/sale-out.md#generate-code)）。
 - 来源行主键 `source_line_id` 取自来源单据的[读取](#load)响应（新增来源单据的响应不返回行主键）。
   - 每行必填 `source_line_id`（正整数）和 `quantity`（大于 0，不超过 1000000000000；例外见[多张来源](#generate-sources)）。
   - `source_line_id` 和 `quantity` 使用上述小写键名。其余业务字段按各接口页填写；同一字段以不同大小写重复提交时返回 400「字段重复」。
@@ -745,8 +785,10 @@ POST vouchers/generate
 | 目标 | 来源（`source_type`，第一个是缺省） |
 | --- | --- |
 | [`sale_invoice`](../ref/sales/sale-invoice.md#generate) | `dispatch`、`sale_return`（后者须开启 `allowMixedReturnInvoices`） |
-| [`purchase_in`](../ref/stock/purchase-in.md#generate-sources) | `purchase_order`、`arrival`、`qm_incoming_check` |
+| [`purchase_in`](../ref/stock/purchase-in.md#generate-sources) | `purchase_order`、`arrival`、`qm_incoming_check`、`purchase_return`、`qm_incoming_reject` |
 | [`arrival`](../ref/purchase/arrival.md#generate) | `purchase_order` |
+| [`purchase_return`](../ref/purchase/purchase-return.md#generate) | `arrival`、`purchase_order` |
+| [`arrival_reject`](../ref/purchase/arrival-reject.md#generate) | `arrival` |
 | [`purchase_order`](../ref/purchase/purchase-order.md#generate) | `purchase_requisition` |
 | [`purchase_invoice`](../ref/purchase/purchase-invoice.md#generate) | `purchase_in`、`purchase_order` |
 | [`material_out`](../ref/stock/material-out.md#generate) | `production_order` |
@@ -819,11 +861,15 @@ POST vouchers/change
 - 金额、税额、价税合计和辅数量由接口按单价和数量算好再交给 U8，调用方不必传（U8 业务组件保存时不重算）。
   - 销售单据逐行调用 U8 的 `BodyCheck` 重算，采购、库存按各业务的公式补算（见 [U8 行为说明](../u8-notes.md)「金额」）。
   - 有计量单位组的存货还要辅计量，缺了 U8 会拒绝；多计量单位存货的计量单位组、单位、换算率和件数通常由接口按存货档案补。
+- 小数位：
+  - 销售单据的生单和修改、参照来源生成的出入库单的修改，请求数量超过 6 位小数时先四舍五入到 6 位，再比较剩余、累计和算价；四舍五入后为 0 的按数量不大于 0 拒绝。参照来源的材料出库、产成品入库单修改除外，超过 6 位 400。注明最多 6 位小数的接口不收更长的数量（400），见各接口页。
+  - 采购入库、到货单、采购退货单、采购发票的税率先四舍五入到 4 位小数，再算价和写入。
+- 改已有行的数量时，浮动换算的存货按本行原来的数量与件数之比折算件数，固定换算的按换算率算；同时换存货、辅计量单位或换算率的按新换算率算。
 - 币种：
-  - 本币单据（到货单、采购退货单、请购单等）固定本位币、汇率 1；销售单据可填外币，规则见各接口页。汇率为 1 时本币金额等于原币金额。
+  - 无来源到货单、采购退货单只收本币供应商，汇率 1；参照来源生单用来源的币种和汇率（到货单可用 `head.iexchrate` 指定，本币须为 1）。销售单据、请购单（按行）可填外币，规则见各接口页。汇率为 1 时本币金额等于原币金额。
   - 采购单据、采购入库、税额拆分修正、应收应付单据及其处理的本币，以及总账凭证的原币，按 本币 = 原币 × 汇率 计算。
   - 按除法折算的币种（`caltype` 为 0）不支持，见[已知限制](../limitations.md)。
-- 红字单据（退货单、采购退货单、红字发票、红字入库）：请求的数量、金额填正数，接口写负数；修改时按绝对值比较。
+- 红字单据（退货单、采购退货单、红字发票、红字采购入库、红字材料出库、红字产成品入库）：请求的数量、金额填正数，接口写负数；修改时按绝对值比较。其他入库、其他出库用负数量表示红字。例外：红冲蓝字销售发票生单和修改时，行 `isum`（价税合计）填小于 0 的数，`quantity` 仍填正数，见[销售发票](../ref/sales/sale-invoice.md#generate)。
 - 修改改了数量的行，接口按该类型生单时的算法重算金额（销售按比例缩放后单行重算，采购按含税标志，库存按单价 × 数量），单价不变；只改备注、自定义项的行不动金额。
 - 销售订单新增和修改的计量组校验（数量、件数、换算率、计量单位）见[销售订单](../ref/sales/sale-order.md#measure)。
 

@@ -376,7 +376,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `gl-update` | `--period` `--sign` `--no` `--file`，整张替换 |
 | `gl-list` | `--period-from` `--period-to`，可选 `--sign` `--date-from` `--date-to` `--maker` `--state all\|unaudited\|audited\|posted\|void` `--after` `--limit`（最多 200） |
 | `arc-get` / `arc-delete` | `--archive` `--code`。档案种类、可写性和复合编码的写法见下文 |
-| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。<br>`user_define`、`customer_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），<br>`pay_agreement` 的 `fields` 键是表列名（`cName` 等）。<br>`fa_card` 的修改只收[可直改字段](ref/archives/assets.md#fa-card)（共 12 个，如 `name`、`spec`、`location`、`keeper`），文件可再带 `expect`（要改的字段修改前的值）：`{"fields":{"name":"新名称"},"expect":{"name":"旧名称"}}` |
+| `arc-create` / `arc-update` | `--archive` `--code` `--file`。文件为 `{"fields":{EAI 标签: 值}}`，新增可再带 `template`。<br>`user_define`、`customer_inventory`、`vendor_inventory` 的修改由桥直接改表，只收非主键列（`alias`、`barcode`；对照的客户存货名称、检验设置等），<br>`pay_agreement` 的 `fields` 键是表列名（`cName` 等）。<br>`fa_card` 的修改只收[可直改字段](ref/archives/assets.md#fa-card)（共 12 个，如 `name`、`spec`、`location`、`keeper`），文件可再带 `expect`（要改的字段修改前的值）：`{"fields":{"name":"新名称"},"expect":{"name":"旧名称"}}` |
 | `arc-customer-person` | `--code` `--person`，可选 `--expect`。只改客户专管业务员；条件满足时一并改分管部门并同步 `Customer_Auth`。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-fields` | `--code` `--file`，文件 `{"fields":{"abbrname":"…","contact":"…"},"expect":{...}}`（键为 `customer_fields` 白名单，见 API 参考；`expect` 可选，建议带上）。只改请求里列出的客户列。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-customer-address` | `--code` `--address` `--file`，文件 `{"fields":{"code","name","unit","default"},"expect":{...}}`（改 `name` / `unit` / `default` 时 `expect` 必填）。只改客户已有收货地址。写命令，可加 `--dry-run`、`--idempotency-key` |
@@ -388,7 +388,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false；另支持 `inventory`、`source_type`、`source_id`、`source_code`，来源类型须与来源主键或单号之一同时给出）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
 | `stock` | 可选 `--wh` `--inv` `--batch` `--changed-since` `--after` `--limit`（最多 500） |
 | `stock-moves` | 可选 `--wh` `--position` `--inv` `--batch` `--doc-type` `--doc-id` `--date-from` `--date-to` `--changed-since` `--after` `--limit`。`--doc-id` 须与 `--doc-type` 一起使用 |
-| `meta-fields` | `--type <类型>`（可选 `--op create\|update\|generate`，`generate` 需 `--source <来源类型>`）、`--archive <档案>`、`--gl` 三选一 |
+| `meta-fields` | `--type <类型>`（可选 `--op create\|update\|generate`，`generate` 需 `--source <来源类型>`）、`--archive <档案>`、`--gl`、`--user-defines`（可选 `--class <自定义项类别>` `--values`）四选一 |
 | `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` <br>`--source-type`（与 `--source-id`、`--source-code` 中的一项同时使用）<br>`--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）<br>`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
 | `report-order-exec` | `--type`，可选 `--id`、`--code`、`--date-from`、`--date-to`、`--partner`、`--inv-code` 等。`--inv-code` 只返回指定存货的订单行，不能与 `--id` 同用 |
@@ -408,10 +408,10 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 - 只读：`account`、`trade_class`、`operator`、`role`；`customer_address`、`customer_invoice_company` 经 `archives/*` 只读，写入用专用路由。
 - `fa_card` 可新增、修改可直改字段、撤销本期新增；`equipment` 只能读和新增。
 - 可写（`template` 不适用）：`currency`、`voucher_sign`、`exchange_rate`（`fields` 接受 `rate`、`adjust_rate`）、`reason`（编码最长 10，`fields` 接受 `name`、`Reasontype`、`ReasonMemo`）、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`。
-- 其余档案（客户、供应商、存货、部门、人员、仓库及分类，`position`、`unit`、`unit_group`、`settle_style`、`rd_style`、`purchase_type`、`sale_type`、`district_class`、`bank`、`aa_bank`、`expense_item`、`project`、`user_define`、`customer_inventory`、`pay_agreement` 等）可新增、修改、删除；`project` 被单据、凭证引用时桥拒绝删除。
+- 其余档案（客户、供应商、存货、部门、人员、仓库及分类，`position`、`unit`、`unit_group`、`settle_style`、`rd_style`、`purchase_type`、`sale_type`、`district_class`、`bank`、`aa_bank`、`expense_item`、`project`、`user_define`、`customer_inventory`、`vendor_inventory`、`pay_agreement` 等）可新增、修改、删除；`project` 被单据、凭证引用时桥拒绝删除。
 - 复合编码：
   - `project` 写 `<项目大类>:<项目编码>`；
-  - `customer_address`、`user_define`、`customer_inventory` 写 `<第一段>:<第二段>`；
+  - `customer_address`、`user_define`、`customer_inventory` 写 `<第一段>:<第二段>`，`vendor_inventory` 写 `<供应商编码>:<存货编码>:<供应类型>`；
   - `exchange_rate` 写 `<币种>:<年度>:<期间>[:<日>]`（如 `美元:2026:1`），`arc-get` 另接受 `<币种>:<yyyy-mm-dd>`，返回该日单据会使用的汇率；
   - 银行账户、联系人写 `<客户或供应商编码>:<银行账号或联系人编码>`，新增联系人写 `<客户或供应商编码>:`，由 U8 自动编号。
 

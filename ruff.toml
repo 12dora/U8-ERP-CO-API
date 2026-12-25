@@ -5,7 +5,7 @@
 # 门禁必须带 --config 指向本文件，否则会吃到子项目的配置。
 # 不要跑 `ruff check --add-noqa`：那会改源码。本仓库没有基线文件，违规就改代码。
 
-include = ["api/**/*.py", "co/**/*.py", "events/**/*.py", "mcp/**/*.py", "scripts/scan-public.py", "scripts/docs/**/*.py", "scripts/tests/**/*.py"]
+include = ["api/**/*.py", "co/**/*.py", "events/**/*.py", "mcp/**/*.py", "scripts/scan-public.py", "scripts/docs/**/*.py", "scripts/tests/**/*.py", "scripts/compat_cs.py", "scripts/quality/sql/**/*.py"]
 
 exclude = [".git", ".ruff_cache", "__pycache__", ".venv", "venv", "api/tools/testmap", "api/tools/quality_gates"]
 

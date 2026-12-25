@@ -83,13 +83,13 @@ type: sale_out
 | 账套已启用销售管理（销售管理的启用日期非空） | `409 state_mismatch` 账套已启用销售管理，销售出库单须参照发货单生成 |
 | 库存选项「销售出库单由销售系统生成」打开 | `409 state_mismatch` 库存选项设置了销售出库单由销售系统生成 |
 | 批次管理的存货没有批号，或非批次存货填了批号 | `400` |
-| 保质期管理的存货 | `409` 存货 X 启用保质期管理，本期不支持无来源销售出库 |
+| 保质期管理的存货：有多组日期而行上没指明，或给的日期不在结存里；批号没有带日期的结存记录且缺日期 | `409`；`400`（`field` 为 `lines.dmadedate`），见[保质期存货](material-out.md#shelf-life) |
 | 货位管理的仓库 | 规则同[其他出库单](other-in-out.md#create) |
 
 - 账套已启用销售管理、库存选项两项在调用 U8 之前检查。
 - 修改、删除这类单据的规则见[修改](#update)、[删除](#delete)。
 - 行可用 `positions` 代替 `cposition`，见[一行分到多个货位](../../guide/vouchers.md#positions)。
-- 行可带序列号 `serials`（个数等于数量，须在该仓库在库），见[序列号](../../guide/vouchers.md#serials)。
+- 行可带序列号 `serials`（个数等于数量；出库的序列号须在该仓库在库；未启用序列号管理的仓库不检查），见[序列号](../../guide/vouchers.md#serials)。
 
 ## 修改 {#update}
 
@@ -143,7 +143,7 @@ type: sale_out
 - 有下游销售发票（`SaleBillVouchs.isaleoutid` 指向本单行）且未审核时，只能修改表头自定义项（`cdefine1`–`cdefine16`、`chdefine1`–`chdefine99`）。
 - 上述情形下改其他表头字段、表体行、`ccode`、带 `dispatch` / `reverify` / `unverify`，以及删除，返回 409 `state_mismatch`「单据已有下游单据」。
 - 有货位记录的行只能改备注、项目和自定义项，带 `positions` 时可以同时改数量（[一行分到多个货位](../../guide/vouchers.md#positions)）；其余规则同其他库存单据。
-- 已录入序列号的单据不能修改（409 `state_mismatch`）。
+- 行可带 `serials`（保存后的全部序列号，`[]` 为清空），已录入序列号的行改数量时必填，见[修改序列号](../../guide/vouchers.md#serials-update)。带 `dispatch`、`reverify`、`unverify` 时同样适用。
 
 来源为发货单时的日期与数量：
 
@@ -253,7 +253,7 @@ type: sale_out
 - 只删来源为发货单或库存、且没有发票行指向它的单据；来源为库存的已开票 `409`。
 - 来源为库存的单据没有回写；来源为发货单的，U8 删除时退回发货行累计出库数量，红字销售出库退回退货行累计出库数量。
 - 有货位记录时，接口先让 U8 清除该单据的货位记录再删除，U8 拒绝 `409 u8_rejected`；只清货位见[取消货位](position-adjust.md#position-clear)。
-- 有序列号的单据，接口先让 U8 删除它的序列号（退回在库），再删除单据。
+- 有序列号的单据，接口先让 U8 删除它的序列号，各序列号恢复到保存这张单据之前的状态（出库恢复为在库，红字恢复为已出库），再删除单据。
 - 删除不检查审批流状态，由 U8 判断。
 - 只读账套按操作编号 `vouchers/delete:sale_out` 开放（红字销售出库同样适用），见[只读账套](../../guide/writes.md#read-only)。
 - 通用规则见[删除](../../guide/vouchers.md#delete)。
@@ -314,15 +314,15 @@ type: sale_out
 | 来源 | `source_type` | `id` | `source_line_id` | 剩余数量 |
 | --- | --- | --- | --- | --- |
 | 蓝字发货单（缺省） | `dispatch` 或省略 | 发货单主键 | 发货行 `iDLsID` | 整张：`sum(iQuantity − isnull(fOutQuantity,0)) > 0`；按行：`iQuantity − isnull(fOutQuantity,0)` |
-| 退货单（红字发货单），生成红字出库 | `sale_return` | 退货单 `DLID` | 退货行 `iDLsID` | 整张：`sum(abs(iQuantity) − abs(isnull(fOutQuantity,0))) > 0`；按行：`abs(iQuantity) − abs(isnull(fOutQuantity,0))` |
+| 退货单（红字发货单），生成红字出库 | `sale_return` | 退货单 `DLID` | 退货行 `iDLsID` | 每行 `abs(iQuantity) − abs(isnull(fOutQuantity,0))`；整张只取未关闭且大于 0 的行 |
 
 <!-- fields generate dispatch -->
 
 <!-- fields generate sale_return -->
 
-每行必填 `source_line_id` 和大于 0 的 `quantity`；红字也填正数，接口写负数。`cbatch` 最长 60，`cposition` 最长 20。
+每行必填 `source_line_id` 和大于 0 的 `quantity`；红字也填正数，接口写负数。`cbatch` 最长 60，`cposition` 最长 20。保质期存货指定批号时按结存带日期（[保质期存货](material-out.md#shelf-life)）；该批号有多组日期时另给 `dmadedate`、`dvdate`（须与 `cbatch` 一起给，其他存货给了 `400`）。拆行的扩展自定义项按数量、批号、货位、日期对应到出库行，不能一一对应时 `409 u8_rejected` 并回滚。换过批号的出库单删除后，发货单行仍是原批号，U8 把待出库数量留在换成的批号上。
 
-- 同一 `source_line_id` 可列多次（按批号或货位拆行），各次数量之和是该发货行的应出数量。（行、批号、货位）都相同才算重复，`400` 明细行重复；该判断在读取发货单之后，发货单不存在、未审核先返回 `404` / `409`。
+- 同一 `source_line_id` 可列多次（按批号或货位拆行），各次数量之和是该发货行的应出数量。（行、批号、货位、日期）都相同才算重复，`400` 明细行重复；该判断在读取发货单之后，发货单不存在、未审核先返回 `404` / `409`。
 - 省略 `lines` 一次生成该发货单剩余的全部行，没有剩余 `409` 没有可出库数量。已关闭的发货行（`cSCloser` 非空）整单生成时不出，`lines` 列出它 `409 state_mismatch` 明细行已关闭。行不属于该发货单 `400` 明细行不存在。
 - 仓库不能改，跟发货行；要换仓库请在发货单生单时写行上的 `cwhcode`。
 - 跨仓库时一张发货单生成多张销售出库，响应另有 `ids`（保留下来的全部新主键，升序，`id` 是第一张）。
@@ -330,7 +330,7 @@ type: sale_out
 
 ### 单事务生成与失败
 
-生成在同一个事务里完成：先让 U8 整单生成，再在同一事务里把多出的数量、行改回应出数量并写入批号 / 货位，全部核对通过后统一提交；任一步失败直接回滚，不留半状态。预演同样覆盖修整和批号 / 货位后的最终单据。
+生成在同一个事务里完成：先让 U8 整单生成，再在同一事务里把多出的数量、行改回应出数量并写入批号 / 货位，全部核对通过后统一提交；任一步失败即回滚；U8 自行结束事务的情形见下表。预演同样覆盖修整和批号 / 货位后的最终单据。
 
 整单、按行生成（含红字）都可以作为 `transactions` 的一步，例如生成后用 `$ref` 取 `id` 审核；后面的步骤失败时，出库单、来源累计出库、现存量和货位记录一起回滚。跨仓库生成多张时用 `ids[0]`、`ids[1]` 逐张审核。同一组合里不能再修改刚生成的出库单（`400 not_composable`），表头字段、单号、批号、货位请在生成时给出。见[组合写入](../../guide/writes.md#compose-gates)。
 
@@ -368,7 +368,7 @@ type: sale_out
 
 调用 U8 之前接口先查，不符 `400` / `409`：
 
-- 存货未启用批次管理却填批号 `400` 存货 X 未启用批次管理，不能填批号 cbatch；保质期管理的存货填批号 `409`（暂不支持）。
+- 存货未启用批次管理却填批号 `400` 存货 X 未启用批次管理，不能填批号 cbatch。
 - 仓库未启用货位管理却填货位 `400` 仓库 W 未启用货位管理，不能填货位 cposition；货位不存在、不属于该仓库、非末级 `400`。
 - 不拆行也可以分到多个货位：行上用 `positions` 代替 `cposition`（[一行分到多个货位](../../guide/vouchers.md#positions)）。同一发货行、同一批号只能写一行，全部货位放进它的 `positions`，否则 `400`；保存后找不到唯一对应的出库行时 `409`，整笔回滚。
 - 填 `positions` 时，操作员须有该仓库的数据权限（U8 控制货位权限时还要有各货位的权限），否则 `403`，不查询可用量和货位结存。
@@ -388,7 +388,7 @@ type: sale_out
 - 删除红字出库用 `vouchers/delete`；预演是 `rollback` 模式，覆盖修整与批号 / 货位后的最终结果。
 - 只读账套按操作编号开放：参照发货单 `vouchers/generate:sale_out<-dispatch`，红字出库 `vouchers/generate:sale_out<-sale_return`（请求须写 `source_type: sale_return`），见[只读账套](../../guide/writes.md#read-only)。
 
-生单（含参照发货单、退货单）的行不收序列号，须在 U8 客户端补录后才能审核。通用规则见[参照生单](../../guide/vouchers.md#generate)；发货单见[发货单](../sales/dispatch.md)，退货单见[退货单](../sales/sale-return.md)。
+参照发货单、退货单生单的行可带序列号 `serials`（个数等于 `quantity`），见[序列号](../../guide/vouchers.md#serials)。通用规则见[参照生单](../../guide/vouchers.md#generate)；发货单见[发货单](../sales/dispatch.md)，退货单见[退货单](../sales/sale-return.md)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -432,7 +432,8 @@ type: sale_out
 **序列号**
 
 - 读取：按单据主键查序列号明细表 `ST_SNDetail_SaleOut`（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
-- 新增：`USERPCO.VoucherCO.Insert` 之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
+- 新增、生单：单据保存之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
+- 修改：同一事务里先 `Save_Batch(…, "del", …)` 清掉整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
 - 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。删除与销售出库生单共用 `new:sale_out` 锁。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
 
 </details>

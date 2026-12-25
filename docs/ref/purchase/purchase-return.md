@@ -72,7 +72,7 @@ type: purchase_return
 | 项 | 规则 |
 | --- | --- |
 | 必填 | 表头 `cvencode`；行 `cinvcode`、大于 0 的 `iquantity`（填正数，接口写负数、件数和金额，单价为正） |
-| 名单 | 同[到货单](arrival.md#create)：部门、价税、币种和存货规则相同 |
+| 名单 | 同[到货单](arrival.md#create)：部门、价税、币种、存货、计量单位和自由项规则相同 |
 | 选项 | 不受「普通业务必有订单」（`PU.bPTHavePO`）限制，该选项打开时也可新增 |
 
 ```json 请求
@@ -120,11 +120,13 @@ type: purchase_return
 | 蓝字到货单 | `arrival`（缺省） | 到货单 `ID` | 原到货行 `Autoid` | `iQuantity - isnull(fRetQuantity,0)` |
 | 采购订单 | `purchase_order` | 订单 `POID` | `PO_Podetails.ID` | `isnull(iArrQTY,0)`（U8 退货时已从累计到货中扣减） |
 
-- `lines` 行数上限随桥 `maxLines`（缺省 500），只收 `source_line_id` 和 `quantity`（正数）；表头同到货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
+- `lines` 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`、`quantity`（正数），可选件数 `inum`（正数）；表头同到货单（`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门）。
 - 来源须已审核、未关闭、普通采购；参照到货单时须是蓝字，否则 409「来源须为蓝字到货单」。超过可退数量 409「超过可退货数量」。
-- 浮动换算率或带自由项的来源行、按除法折算的外币来源返回 409 `state_mismatch`。
+- 参照到货单时，U8 要求累计退货的数量和件数不大于该到货行已入库的数量和件数，否则 409 `u8_rejected`「本次累计退货数量/件数大于合格入库数量/件数，不能保存！」；还没入库的到货改用[到货拒收单](arrival-reject.md)。
+- 计量单位、件数和自由项的规则同[到货单](arrival.md#generate)，取自来源行。按除法折算的外币来源返回 409 `state_mismatch`。
+- 多张到货单或多张采购订单用 `sources` 代替 `id` 和 `lines`（一张退货单只能用一种来源）：各张须同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`；表头取第一张，每行缺省税率取自己的来源。格式见[多张来源](../../guide/vouchers.md#generate-sources)。
 - 有订单行时，同一订单行上本单退货合计不能超过订单行 `iArrQTY`，否则 409「超过采购订单行可退货数量」。
-- 保存后核对来源的累计退货数和订单累计到货数已按本次数量回写，不符回滚并 409 `u8_rejected`；删除退货单时回退。
+- 保存后核对来源的累计退货数量、件数和订单累计到货数量、件数已按本次回写，不符回滚并 409 `u8_rejected`；删除退货单时回退。
 - 采购类型、币种取自来源，来源上没有采购类型时取默认采购类型，没有币种时取本位币。通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 修改 {#update}
@@ -151,10 +153,10 @@ type: purchase_return
 
 - 单价 `ioricost` / `ioritaxcost` 互斥；税率字段是 `itaxrate`。
 - 增减数量不超过来源剩余可退数量；删行后至少留一行。
-- 新增行（`op: "add"`）可参照本单已有行引用的任一张到货单或采购订单：带 `source_line_id` 和正数 `iquantity`，按本单表头汇率与税率计算。
+- 新增行（`op: "add"`）参照到货单或采购订单的行，与本单已有来源同一种，可以是本单还没有引用的单据（须与本单同供应商、币种、汇率、业务类型）；本单两种来源都有时只能用已引用的单据。带 `source_line_id` 和正数 `iquantity`，可选 `inum`，按本单表头汇率与税率计算。
 - 数量按绝对值比较，请求写正数，接口写负数。
 - 已报检或已入库返回 409 `state_mismatch`。
-- 改数量或新增行后核对不超过来源剩余可退数量（超限 409）；保存后核对回写：原到货行 `fRetQuantity`，订单行 `fPoRetQuantity`、`iArrQTY`。
+- 改数量或新增行后核对不超过来源剩余可退数量（超限 409）；保存后核对回写：原到货行 `fRetQuantity`，订单行 `fPoRetQuantity`、`iArrQTY`，以及件数 `fRetNum`、`fPoRetNum`、`iArrNum`。
 - 改数量、单价或税率时金额按采购公式重算，保持行原有的含税 / 无税计价方式。
 
 ## 删除 {#delete}
@@ -176,7 +178,7 @@ type: purchase_return
 {"ok": true, "type": "purchase_return", "id": 1000125, "deleted": true}
 ```
 
-- U8 删除时回退来源行累计退货数和订单行累计退货、累计到货；接口在同一事务里核对，未回退则回滚并 409 `u8_rejected`。
+- U8 删除时回退来源行累计退货和订单行累计退货、累计到货的数量与件数；接口在同一事务里核对，未回退则回滚并 409 `u8_rejected`。
 
 ## 审核与弃审 {#verify}
 

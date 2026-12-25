@@ -51,7 +51,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
   - 503 `busy_timeout`、`stopping`、`u8_license_full`、`u8_license_hold`、`ia_timeout`、`ledger_unavailable`、`compose_time_cap`。
   - 写入策略的 503 `write_policy_unavailable`、`write_frozen`、`write_window` 和 429 `write_quota`。
   - 组合写入明确返回 `rolled_back: true` 的失败，状态码是 504 时也一样。
-- 4xx 都发生在 U8 提交之前（提交之后的错误一律是 504 `outcome_unknown` 或 500，销售报价单审核回读不符除外），所以不保存。
+- 4xx 不保留键，但不能据此认定 U8 没有写入：销售报价单审核回读不符、存货核算组件执行中报错等可能已有提交。先核对单据和 `detail.counts`，再决定是否重发。
 - 其余 5xx（含 `com_unavailable`）按结果未知保存。
 - **重放不绕过登录**：返回存下的响应之前，桥用本次的账套、年度、操作员、口令和登录日期确认能登录 U8（登录缓存命中即通过，否则在写线程池上做一次只登录的任务，同 `login-check`）。口令错误照常 422 `login_failed`。
 - 非新建类写入重放时同样原样返回第一次的响应：例如审核成功后用同一个键重发，得到第一次的 200，而不是 409「已审核」。
@@ -85,7 +85,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `gl/transfer/custom` | — | 全部：停在凭证导入之前，分录在 `detail.transfer` |
 | `gl/transfer/fx` | — | 全部：U8 组件算完停在 U8 应用服务保存之前，分录在 `detail.transfer` |
 | `gl/options` | — | 全部 |
-| `archives/create`、`update`、`delete` | 项目（`project`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）：新增、修改、删除。<br>币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）：修改、删除。<br>客户存货对照、固定资产卡片、自定义项（`customer_inventory`、`fa_card`、`user_define`）：修改 | 不在左列的组合，见下面的「档案的 `validate` 清单」 |
+| `archives/create`、`update`、`delete` | 项目、项目分类（`project`、`project_category`）、客户和供应商银行账户（`customer_bank`、`vendor_bank`）、收付款协议（`pay_agreement`）：新增、修改、删除。<br>币种、凭证类别、汇率、供应商联系人（`currency`、`voucher_sign`、`exchange_rate`、`vendor_contact`）：修改、删除。<br>固定资产卡片、自定义项（`fa_card`、`user_define`）：修改。<br>客户、供应商存货对照（`customer_inventory`、`vendor_inventory`）：修改、删除。 | 不在左列的组合，见下面的「档案的 `validate` 清单」 |
 | `archives/customer_*` 专用路由（清单见下） | — | 全部（SQL，不走 EAI） |
 | `vouchers/head_fix`、`vouchers/so_defines`、`vouchers/tax_fix` | — | 全部（SQL，不走单据修改） |
 | `vouchers/position_clear` | 全部（采购入库、其他入出库、产成品入库、材料出库、销售出库） | — |
@@ -97,8 +97,8 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `notes/create`、`notes/delete`、`notes/process` | 全部 | — |
 | `openings/post` | `post`、`unpost` | — |
 | `openings/arap` | `create`、`delete`、`verify`、`unverify` | — |
-| `periods/close` | `close`、`reopen`（含 `through`；预演不调用 U8 应用服务，总账也只在事务里改标志后回滚） | — |
-| `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel` | — |
+| `periods/close` | `close`、`reopen`（含 `through`；预演不调用 U8 应用服务，总账也只在事务里改标志后回滚） | 涉及 U8 存货核算月结组件时（回滚后返回，不调用组件） |
+| `ia/post`、`ia/period_end` | `post`、`unpost`；`run`、`cancel`（走事务脚本时） | 走 U8 存货核算组件时（只做预检） |
 | `ia/voucher`、`ia/voucher/delete` | `ia/voucher/delete` | `ia/voucher`：拼好分录、取到外部业务号后停在凭证导入之前，计划在 `detail.vouchers` |
 | `ia/estimate_cost` | 全部：事务里实际写入、回读，提交前回滚 | — |
 | `fa/changes/create` | — | 全部：核对卡片、期间和变动内容后停在 U8 组件之前，`detail.fa_change` 带卡片、变动类型、期间、日期、变动前版本（有工作量信息时另带 `work_total`、`work_unit`、`work_done`） |
@@ -119,7 +119,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | 期初结存单 `stock_opening` | 新增（EAI 导入） |
 | 生产订单 `production_order` | 新增、修改、删除、审核、弃审、参照销售订单生单 |
 | 物料清单 `bom` | 全部写操作 |
-| 退货申请单 `sale_return_apply` | 新增、修改、删除、审核、弃审 |
+| 退货申请单 `sale_return_apply` | 新增、修改、删除、审核、弃审（关闭、打开为 `rollback`） |
 | 报检单 `qm_incoming_inspect`、`qm_product_inspect` | 删除（含删除前的弃审）、弃审 |
 | 其他报检单 `qm_other_inspect` | 新增、修改、审核、弃审、删除 |
 | 检验单 `qm_incoming_check`、`qm_product_check` | 生单、修改、删除 |
@@ -189,7 +189,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 - 每张的行数上限随桥 `maxLines` 配置（缺省 500），`lines_total` 是实际行数。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true`。
 - 每份映像按同类型 `vouchers/load` 的读取规则处理（账套主管不受限）：
   - 操作员没有该单据类型的读取功能权限，或单据不在其数据权限内：只给 `type`、`id` 和 `state: "no_permission"`。
-  - 参照生单的来源单据有一张读不了时，新单据的映像也只给 `type`、`id` 和 `state: "no_permission"`；正式写入不因此拒绝。
+  - 参照生单的来源单据、修改时新增行参照的来源单据有一张读不了时，新单据或本单的映像也只给 `type`、`id` 和 `state: "no_permission"`；正式写入不因此拒绝。采购入库单修改时新增行参照的来源单据读不了时，批号和生产、失效日期核对的报错不带来源行的存货编码和批号，写「来源行的存货」，状态码、`code`、`field` 不变。
   - 能读的按字段权限遮蔽：被遮的字段为 `null`，映像上另有 `masked_fields`。
 
 `docs` 与模式的关系：
@@ -440,6 +440,7 @@ POST transactions
   - 入队时一次取得全部步骤的单据锁和全局写闸门；带引用的步骤运行时只能用已持有或本组合新建的单据，否则 409 `compose_lock`。
   - 写入限额和 API 频率限制按步骤数计；步骤数超过账套限额或 API 每分钟上限时返回 400。
 - **可组合的路由**：清单见 `meta` 的 `features.compose`（`{max_steps, max_ms, self_block_ms, routes}`）。只支持能在桥的单个事务内完成的路由和类型，下列返回 400 `not_composable`：
+  - 超过 200 行的单据步骤（多来源按各来源行数合计，按行关闭按 `line_ids` 个数），即使 `maxLines` 更大；
   - U8 自行提交的组件（EAI、U8API、质量组件、审批流、总账应用服务等）；总账凭证状态操作仅在 `glStateViaService=false` 时可组合；
   - 多段事务：制单（预演除外）、凭证重做、月末结账；
   - 长时操作 `ia/post`、`ia/period_end`，`openings/post` 的 `module=ia`；

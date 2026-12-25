@@ -82,12 +82,13 @@ type: arrival_reject
 ```
 
 - `source_type` 只能是 `arrival`（缺省）。
-- `lines` 行数上限随桥 `maxLines`（缺省 500），只收 `source_line_id`（原到货行 `Autoid`）和正数 `quantity`。
+- `lines` 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（原到货行 `Autoid`）、正数 `quantity`，可选正数件数 `inum`。
 - 表头同采购退货单：`cWhCode` 缺省原到货行仓库，`cDepCode` 缺省原到货单部门。
 - 来源须是已审核、未关闭的蓝字普通采购到货单，否则 409 `state_mismatch`。
 - 可拒收数量 = 到货数量 − 已拒收 − 已退货 − 已入库（合格、不合格），超过时 409「超过可拒收数量」。
-- 浮动换算率或带自由项的来源行、按除法折算的外币来源返回 409；已发布审批流时 409。
-- 保存后核对原到货行 `fRefuseQuantity` 已加上本次数量，不符回滚并 409 `u8_rejected`；删除拒收单时回退。
+- 计量单位、件数和自由项取自到货行，规则同[到货单](arrival.md#generate)。多张到货单用 `sources` 代替 `id` 和 `lines`：各张须同供应商、币种、汇率、业务类型，表头取第一张，格式见[多张来源](../../guide/vouchers.md#generate-sources)。
+- 按除法折算的外币来源返回 409；已发布审批流时 409。
+- 保存后核对原到货行 `fRefuseQuantity`、件数 `fRefuseNum` 和订单行 `fPoRefuseQuantity`、`fPoRefuseNum` 已加上本次的数，订单行累计到货 `iArrQTY`、`iArrNum` 已减去本次的数（按 6 位小数；固定换算存货的 `fRefuseNum` 是累计拒收数量除以换算率），不符回滚并 409 `u8_rejected`；删除拒收单时回退。
 - 通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
 ## 修改 {#update}
@@ -111,7 +112,7 @@ type: arrival_reject
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
 ```
 
-- 数量按绝对值比较，请求写正数，接口写负数。改数量后核对原到货行 `fRefuseQuantity` 随之减少，不符回滚并 409 `u8_rejected`。
+- 数量按绝对值比较，请求写正数，接口写负数。改数量后核对原到货行 `fRefuseQuantity`、订单行 `fPoRefuseQuantity` 随之减少，订单行 `iArrQTY` 随之增加，不符回滚并 409 `u8_rejected`。
 - 生单来的单据共同的修改规则见[生单来的单据](../../guide/vouchers.md#update-sourced)。
 
 ## 删除 {#delete}
@@ -133,7 +134,7 @@ type: arrival_reject
 {"ok": true, "type": "arrival_reject", "id": 1000126, "deleted": true}
 ```
 
-- U8 删除时回退原到货行的累计拒收数量；接口在同一事务里核对，未回退则回滚并 409 `u8_rejected`。
+- U8 删除时回退原到货行、订单行的累计拒收数量和订单行的累计到货数量；接口在同一事务里核对，未回退则回滚并 409 `u8_rejected`。
 
 ## 审核与弃审 {#verify}
 
@@ -163,7 +164,7 @@ action: verify, unverify
 
 - 表同到货单（`PU_ArrivalVouch` / `PU_ArrivalVouchs`），登录子系统 `PU`，组件 `VoucherCO_PU`，单据模板 VT 2、卡片 26、`iVTid` 取卡片缺省模板（出厂 `8169`）。生单、修改、删除、审核都用红字 `Init`：`bPositive=false`、`sBillType="2"`（采购退货单是 `"1"`）。审核、弃审与到货单是同一组方法（`ConfirmArr` / `CancelconfirmArr`）。
 - 参照生单：表头 `iBillType=2`、`bNegative=1`；新行 `iCorId` 是原行 `Autoid`，`corufts` 是原到货单表头的 `ufts`，原行挂订单时带 `iPOsID`、`cordercode`。单价取原到货行，数量、金额为负。
-- 生单回写核对：原到货行 `fRefuseQuantity` 加本次数量；订单行 `iArrQTY`、`fPoRetQuantity` 只把前后值记进审计。
+- 生单回写核对：原到货行 `fRefuseQuantity`、订单行 `fPoRefuseQuantity` 加本次数量，订单行 `iArrQTY` 减本次数量；订单行的件数 `iArrNum`、`fPoRefuseNum` 只把前后值记进审计。
 - 原到货单有拒收数量（`fRefuseQuantity`）时，到货单弃审、修改、删除被拒（同已报检、已入库、已退货）。
 - 锁键：与到货单、采购退货单共用编号，持 `new:arrival`、`new:purchase_return`。
 

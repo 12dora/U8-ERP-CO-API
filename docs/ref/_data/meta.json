@@ -102,20 +102,43 @@
    ]
   },
   {
-   "block": [],
+   "block": [
+    "cBatchProperty1",
+    "cBatchProperty2",
+    "cBatchProperty3",
+    "cBatchProperty4",
+    "cBatchProperty5",
+    "cBatchProperty10"
+   ],
    "deletable": false,
    "key": "cInvCode",
    "name": "batch_property",
    "name_col": "cBatch",
    "need_template": false,
    "private": [],
-   "read_only": true,
+   "read_only": false,
    "root": "",
    "rs_file": "",
    "table": "AA_BatchProperty",
-   "tags": null,
-   "updatable": false,
-   "writable": []
+   "tags": [
+    "cBatchProperty1",
+    "cBatchProperty2",
+    "cBatchProperty3",
+    "cBatchProperty4",
+    "cBatchProperty5",
+    "cBatchProperty6",
+    "cBatchProperty7",
+    "cBatchProperty8",
+    "cBatchProperty9",
+    "cBatchProperty10"
+   ],
+   "updatable": true,
+   "writable": [
+    "cBatchProperty6",
+    "cBatchProperty7",
+    "cBatchProperty8",
+    "cBatchProperty9"
+   ]
   },
   {
    "block": [
@@ -1677,6 +1700,31 @@
    ]
   },
   {
+   "block": [
+    "cinvcode",
+    "cposcode"
+   ],
+   "deletable": true,
+   "key": "cInvCode",
+   "name": "inventory_position",
+   "name_col": "cPosCode",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "invposcontrapose",
+   "rs_file": "InvPosContraposeXmlRs.xml",
+   "table": "InvPosContrapose",
+   "tags": [
+    "cinvcode",
+    "cposcode",
+    "iprior"
+   ],
+   "updatable": false,
+   "writable": [
+    "iprior"
+   ]
+  },
+  {
    "block": [],
    "deletable": false,
    "key": "cUser_Id",
@@ -1740,6 +1788,48 @@
     "iGDSZR2",
     "iGDSZR3",
     "dEDate"
+   ]
+  },
+  {
+   "block": [
+    "name"
+   ],
+   "deletable": true,
+   "key": "cPayCode",
+   "name": "pay_condition",
+   "name_col": "cPayName",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "paycondition",
+   "rs_file": "PayConditionXmlRs.xml",
+   "table": "PayCondition",
+   "tags": [
+    "code",
+    "name",
+    "creditdays",
+    "discountdays1",
+    "discountrate1",
+    "discountdays2",
+    "discountrate2",
+    "discountdays3",
+    "discountrate3",
+    "discountdays4",
+    "discountrate4",
+    "maxdiscountdays"
+   ],
+   "updatable": true,
+   "writable": [
+    "creditdays",
+    "discountdays1",
+    "discountrate1",
+    "discountdays2",
+    "discountrate2",
+    "discountdays3",
+    "discountrate3",
+    "discountdays4",
+    "discountrate4",
+    "maxdiscountdays"
    ]
   },
   {
@@ -1946,6 +2036,26 @@
   {
    "block": [],
    "deletable": true,
+   "key": "cItemCcode",
+   "name": "project_category",
+   "name_col": "cItemCname",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "",
+   "rs_file": "",
+   "table": "fitem",
+   "tags": [
+    "name"
+   ],
+   "updatable": true,
+   "writable": [
+    "name"
+   ]
+  },
+  {
+   "block": [],
+   "deletable": true,
    "key": "cPTCode",
    "name": "purchase_type",
    "name_col": "cPTName",
@@ -2094,6 +2204,29 @@
     "name",
     "flag",
     "issbilltype"
+   ]
+  },
+  {
+   "block": [],
+   "deletable": true,
+   "key": "cSCCode",
+   "name": "shipping_choice",
+   "name_col": "cSCName",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "shippingchoice",
+   "rs_file": "ShippingChoiceXmlRs.xml",
+   "table": "ShippingChoice",
+   "tags": [
+    "code",
+    "name",
+    "cscenname"
+   ],
+   "updatable": true,
+   "writable": [
+    "name",
+    "cscenname"
    ]
   },
   {
@@ -2589,6 +2722,102 @@
   },
   {
    "block": [
+    "cvencode",
+    "cinvcode",
+    "isuppproperty"
+   ],
+   "deletable": true,
+   "key": "CVenCode",
+   "name": "vendor_inventory",
+   "name_col": "cVenInvName",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "venandinv",
+   "rs_file": "VenAndInvXmlRs.xml",
+   "table": "VenAndInv",
+   "tags": [
+    "cvencode",
+    "cinvcode",
+    "cquanlity",
+    "fquota",
+    "fadvdate",
+    "cdepcode",
+    "cpersoncode",
+    "cveninvcode",
+    "iteststyle",
+    "idtmethod",
+    "fdtrate",
+    "fdtnum",
+    "cdtunit",
+    "idtstyle",
+    "iqtmethod",
+    "isuppproperty",
+    "fmaxsuppnum",
+    "fminsuppnum",
+    "cveninvname",
+    "idtlevel",
+    "cdtaql",
+    "fsupplybatch",
+    "ftotalquota",
+    "ffinishrateup",
+    "ftopcost",
+    "crulecode"
+   ],
+   "updatable": true,
+   "writable": [
+    "cquanlity",
+    "fquota",
+    "fadvdate",
+    "cdepcode",
+    "cpersoncode",
+    "cveninvcode",
+    "iteststyle",
+    "idtmethod",
+    "fdtrate",
+    "fdtnum",
+    "cdtunit",
+    "idtstyle",
+    "iqtmethod",
+    "fmaxsuppnum",
+    "fminsuppnum",
+    "cveninvname",
+    "idtlevel",
+    "cdtaql",
+    "fsupplybatch",
+    "ftotalquota",
+    "ffinishrateup",
+    "ftopcost",
+    "crulecode"
+   ]
+  },
+  {
+   "block": [
+    "cvbtid"
+   ],
+   "deletable": true,
+   "key": "cVBTID",
+   "name": "voucher_rd_style",
+   "name_col": "cVBTID",
+   "need_template": false,
+   "private": [],
+   "read_only": false,
+   "root": "vouchrdcontrapose",
+   "rs_file": "VouchRdContraposeXmlRs.xml",
+   "table": "VouchRdContrapose",
+   "tags": [
+    "cvbtid",
+    "cvrrcode",
+    "cvrscode"
+   ],
+   "updatable": false,
+   "writable": [
+    "cvrrcode",
+    "cvrscode"
+   ]
+  },
+  {
+   "block": [
     "i_id",
     "other_use_flag"
    ],
@@ -2676,6 +2905,22 @@
     "iexconmode",
     "istconmode"
    ]
+  },
+  {
+   "block": [],
+   "deletable": false,
+   "key": "cWhCode",
+   "name": "warehouse_inventory",
+   "name_col": "cInvCode",
+   "need_template": false,
+   "private": [],
+   "read_only": true,
+   "root": "",
+   "rs_file": "",
+   "table": "WhInvContrapose",
+   "tags": null,
+   "updatable": false,
+   "writable": []
   }
  ],
  "complete": true,
@@ -2699,6 +2944,7 @@
    "customer_bank": "rollback",
    "pay_agreement": "rollback",
    "project": "rollback",
+   "project_category": "rollback",
    "vendor_bank": "rollback"
   },
   "archives/customer_address": "validate",
@@ -2713,11 +2959,14 @@
    "*": "validate",
    "currency": "rollback",
    "customer_bank": "rollback",
+   "customer_inventory": "rollback",
    "exchange_rate": "rollback",
    "pay_agreement": "rollback",
    "project": "rollback",
+   "project_category": "rollback",
    "vendor_bank": "rollback",
    "vendor_contact": "rollback",
+   "vendor_inventory": "rollback",
    "voucher_sign": "rollback"
   },
   "archives/person_operator": "rollback",
@@ -2731,9 +2980,11 @@
    "fa_card": "rollback",
    "pay_agreement": "rollback",
    "project": "rollback",
+   "project_category": "rollback",
    "user_define": "rollback",
    "vendor_bank": "rollback",
    "vendor_contact": "rollback",
+   "vendor_inventory": "rollback",
    "voucher_sign": "rollback"
   },
   "fa/changes/create": "validate",
@@ -2828,13 +3079,16 @@
   "ckm": "account",
   "codepcode": "department",
   "cordcode": "rd_style",
+  "coutwhcode": "warehouse",
   "cowhcode": "warehouse",
+  "cpaycode": "pay_condition",
   "cpersoncode": "person",
   "cposcode": "position",
   "cposition": "position",
   "cptcode": "purchase_type",
   "crdcode": "rd_style",
   "creasoncode": "reason",
+  "csccode": "shipping_choice",
   "csign": "voucher_sign",
   "csscode": "settle_style",
   "cstcode": "sale_type",
@@ -3369,6 +3623,8 @@
         "cbatch",
         "cmemo",
         "cwhcode",
+        "dmadedate",
+        "dvdate",
         "idiscount",
         "iquotedprice",
         "isum",
@@ -3565,7 +3821,8 @@
        "cvouchtype",
        "ddate",
        "iexchrate",
-       "itaxrate"
+       "itaxrate",
+       "red"
       ],
       "spans": [
        {
@@ -3685,6 +3942,11 @@
          "from": 1,
          "prefix": "cdefine",
          "to": 16
+        },
+        {
+         "from": 1,
+         "prefix": "chdefine",
+         "to": 99
         }
        ]
       },
@@ -3694,13 +3956,19 @@
       ],
       "lines": {
        "exact": [
-        "cmemo"
+        "cmemo",
+        "isum"
        ],
        "spans": [
         {
          "from": 22,
          "prefix": "cdefine",
          "to": 37
+        },
+        {
+         "from": 1,
+         "prefix": "cbdefine",
+         "to": 99
         }
        ]
       },
@@ -4235,6 +4503,7 @@
     "verifier"
    ],
    "dry_run": {
+    "close": "rollback",
     "create": "validate",
     "delete": "validate",
     "update": "validate",
@@ -4248,7 +4517,7 @@
     "arap_unverify": false,
     "arap_verify": false,
     "arap_voucher": false,
-    "close": false,
+    "close": true,
     "create": true,
     "delete": true,
     "generate": false,
@@ -4850,13 +5119,21 @@
      "lines": {
       "exact": [
        "cinvcode",
+       "cunitid",
        "cwhcode",
+       "inum",
        "ioricost",
        "ioritaxcost",
        "iquantity",
        "itaxrate"
       ],
-      "spans": []
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
      },
      "lines_max": 500,
      "lines_min": 1,
@@ -4901,6 +5178,7 @@
        "exact": [
         "cbmemo",
         "cwhcode",
+        "inum",
         "ioricost",
         "ioritaxcost",
         "itaxrate",
@@ -5061,6 +5339,7 @@
        "cvenbank",
        "cvencode",
        "dpbvdate",
+       "idiscounttaxtype",
        "ipbvtaxrate",
        "red"
       ],
@@ -5078,6 +5357,7 @@
        "cbmemo",
        "cinvcode",
        "ioricost",
+       "iorisum",
        "ioritaxcost",
        "ipbvquantity",
        "itaxrate"
@@ -5098,8 +5378,7 @@
        "cpbvcode"
       ],
       "lines": [
-       "cinvcode",
-       "ipbvquantity"
+       "cinvcode"
       ]
      }
     },
@@ -5244,6 +5523,7 @@
       "exact": [
        "cbmemo",
        "ioricost",
+       "iorisum",
        "ioritaxcost",
        "ipbvquantity",
        "itaxrate"
@@ -5355,13 +5635,21 @@
      "lines": {
       "exact": [
        "cinvcode",
+       "cunitid",
        "cwhcode",
+       "inum",
        "ioricost",
        "ioritaxcost",
        "iquantity",
        "itaxrate"
       ],
-      "spans": []
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
      },
      "lines_max": 500,
      "lines_min": 1,
@@ -5392,6 +5680,7 @@
       ],
       "lines": {
        "exact": [
+        "inum",
         "quantity",
         "source_line_id"
        ],
@@ -5423,6 +5712,7 @@
       ],
       "lines": {
        "exact": [
+        "inum",
         "quantity",
         "source_line_id"
        ],
@@ -5571,6 +5861,7 @@
       ],
       "lines": {
        "exact": [
+        "inum",
         "quantity",
         "source_line_id"
        ],
@@ -5716,14 +6007,18 @@
      "lines": {
       "exact": [
        "cbmemo",
+       "cexch_name",
        "cinvcode",
        "cvencode",
        "darrivedate",
        "drequirdate",
        "fquantity",
+       "iexchrate",
        "ioricost",
        "ioritaxcost",
-       "ipertaxrate"
+       "ipertaxrate",
+       "sodid",
+       "sotype"
       ],
       "spans": [
        {
@@ -5773,14 +6068,18 @@
      "lines": {
       "exact": [
        "cbmemo",
+       "cexch_name",
        "cinvcode",
        "cvencode",
        "darrivedate",
        "drequirdate",
        "fquantity",
+       "iexchrate",
        "ioricost",
        "ioritaxcost",
-       "ipertaxrate"
+       "ipertaxrate",
+       "sodid",
+       "sotype"
       ],
       "spans": [
        {
@@ -5918,6 +6217,192 @@
      }
     },
     "update": null
+   }
+  },
+  {
+   "blocked": [
+    "autoid",
+    "cbsysbarcode",
+    "ccode",
+    "chandler",
+    "cmaker",
+    "code",
+    "cscloser",
+    "cverifier",
+    "dlid",
+    "dverifydate",
+    "editprop",
+    "foutquantity",
+    "id",
+    "idlsid",
+    "ifhquantity",
+    "ikpquantity",
+    "iposid",
+    "isosid",
+    "maker",
+    "poid",
+    "ufts",
+    "verifier"
+   ],
+   "dry_run": {
+    "create": "rollback",
+    "delete": "rollback",
+    "update": "rollback",
+    "verify": "rollback"
+   },
+   "family": "pu",
+   "name": "vendor_price_adjust",
+   "ops": {
+    "arap_merge": false,
+    "arap_transfer": false,
+    "arap_unverify": false,
+    "arap_verify": false,
+    "arap_voucher": false,
+    "close": false,
+    "create": true,
+    "delete": true,
+    "generate": false,
+    "lock": false,
+    "update": true,
+    "verify": true,
+    "workflow": false,
+    "writeoff": false,
+    "writeoff_auto": false,
+    "writeoff_cancel": false
+   },
+   "sources": [],
+   "sub_id": "PU",
+   "tables": {
+    "body": "PU_PriceJustDetail",
+    "body_fk": "id",
+    "code": "ccode",
+    "head": "PU_PriceJustMain",
+    "id": "id",
+    "line_id": "autoid",
+    "verifier": "cverifier",
+    "verify_date": "dverifydate"
+   },
+   "title": "供应商存货调价单",
+   "verify_sub": "",
+   "writable": {
+    "create": {
+     "head": {
+      "exact": [
+       "btaxcost",
+       "cdepcode",
+       "cmainmemo",
+       "cpersoncode",
+       "ddate",
+       "isupplytype"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [],
+     "lines": {
+      "exact": [
+       "bendpricelist",
+       "bsales",
+       "cbodymemo",
+       "cexch_name",
+       "cinvcode",
+       "ctermcode",
+       "cvencode",
+       "denddate",
+       "dstartdate",
+       "fminquantity",
+       "ipriceid",
+       "itaxrate",
+       "itaxunitprice",
+       "iunitprice",
+       "operationtype"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    },
+    "generate": {},
+    "update": {
+     "head": {
+      "exact": [
+       "btaxcost",
+       "cdepcode",
+       "cmainmemo",
+       "cpersoncode",
+       "ddate",
+       "isupplytype"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "bendpricelist",
+       "bsales",
+       "cbodymemo",
+       "cexch_name",
+       "cinvcode",
+       "ctermcode",
+       "cvencode",
+       "denddate",
+       "dstartdate",
+       "fminquantity",
+       "ipriceid",
+       "itaxrate",
+       "itaxunitprice",
+       "iunitprice",
+       "operationtype"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
    }
   },
   {
@@ -6108,6 +6593,7 @@
         "iunitcost",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -6158,6 +6644,7 @@
         "iunitcost",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -6210,6 +6697,7 @@
         "iunitcost",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -6257,11 +6745,12 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
       },
-      "lines_max": 1,
+      "lines_max": 20,
       "lines_min": 1,
       "required": {
        "head": [
@@ -6304,6 +6793,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -6366,6 +6856,7 @@
        "iquantity",
        "itaxrate",
        "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -6591,6 +7082,7 @@
        "iprice",
        "iquantity",
        "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -6818,6 +7310,7 @@
        "iprice",
        "iquantity",
        "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -7058,6 +7551,7 @@
     "verifier"
    ],
    "dry_run": {
+    "create": "rollback",
     "delete": "rollback",
     "generate": {
      "production_order": "rollback",
@@ -7076,7 +7570,7 @@
     "arap_verify": false,
     "arap_voucher": false,
     "close": false,
-    "create": false,
+    "create": true,
     "delete": true,
     "generate": true,
     "lock": false,
@@ -7106,7 +7600,55 @@
    "title": "产成品入库单",
    "verify_sub": "",
    "writable": {
-    "create": null,
+    "create": {
+     "head": {
+      "exact": [
+       "cdepcode",
+       "cmemo",
+       "cpersoncode",
+       "crdcode",
+       "cwhcode",
+       "ddate",
+       "red"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [],
+     "lines": {
+      "exact": [
+       "cbatch",
+       "cbmemo",
+       "cinvcode",
+       "citem_class",
+       "citemcode",
+       "cposition",
+       "dmadedate",
+       "dvdate",
+       "iquantity",
+       "serials",
+       "positions"
+      ],
+      "spans": []
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required": {
+      "head": [
+       "cwhcode",
+       "crdcode"
+      ],
+      "lines": [
+       "cinvcode",
+       "iquantity"
+      ]
+     }
+    },
     "generate": {
      "production_order": {
       "head": {
@@ -7140,6 +7682,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -7189,6 +7732,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -7237,6 +7781,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -7258,7 +7803,14 @@
     "update": {
      "head": {
       "exact": [
-       "cmemo"
+       "ccuscode",
+       "cdepcode",
+       "cmemo",
+       "cpersoncode",
+       "crdcode",
+       "cvencode",
+       "cwhcode",
+       "ddate"
       ],
       "spans": [
        {
@@ -7274,10 +7826,23 @@
      ],
      "lines": {
       "exact": [
+       "cassunit",
+       "cbatch",
        "cbmemo",
+       "cinvcode",
        "citem_class",
        "citemcode",
+       "cmassunit",
+       "cposition",
+       "dmadedate",
+       "dvdate",
+       "iinvexchrate",
+       "imassdate",
+       "inum",
+       "iprice",
        "iquantity",
+       "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -7285,6 +7850,11 @@
         "from": 22,
         "prefix": "cdefine",
         "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
        }
       ]
      },
@@ -7398,6 +7968,8 @@
        "citem_class",
        "citemcode",
        "cposition",
+       "dmadedate",
+       "dvdate",
        "iquantity",
        "serials",
        "positions"
@@ -7449,6 +8021,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -7475,7 +8048,8 @@
         "crdcode",
         "cwhcode",
         "ddate",
-        "red"
+        "red",
+        "biscomplement"
        ],
        "spans": [
         {
@@ -7498,6 +8072,7 @@
         "cposition",
         "quantity",
         "source_line_id",
+        "serials",
         "positions"
        ],
        "spans": []
@@ -7556,6 +8131,7 @@
        "iprice",
        "iquantity",
        "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -7751,6 +8327,9 @@
        "exact": [
         "cbatch",
         "cposition",
+        "dmadedate",
+        "dvdate",
+        "serials",
         "positions"
        ],
        "spans": [
@@ -7795,6 +8374,9 @@
        "exact": [
         "cbatch",
         "cposition",
+        "dmadedate",
+        "dvdate",
+        "serials",
         "positions"
        ],
        "spans": [
@@ -7861,6 +8443,7 @@
        "iprice",
        "iquantity",
        "iunitcost",
+       "serials",
        "positions"
       ],
       "spans": [
@@ -8062,7 +8645,8 @@
         "iexpiratdatecalcu",
         "imassdate",
         "quantity",
-        "source_line_id"
+        "source_line_id",
+        "serials"
        ],
        "spans": []
       },
@@ -8117,7 +8701,8 @@
        "dmadedate",
        "iexpiratdatecalcu",
        "imassdate",
-       "itvquantity"
+       "itvquantity",
+       "serials"
       ],
       "spans": [
        {
@@ -9276,6 +9861,384 @@
     "cmaker",
     "code",
     "cscloser",
+    "cspcode",
+    "cverifier",
+    "cverifyperson",
+    "dlid",
+    "dverifydate",
+    "editprop",
+    "foutquantity",
+    "id",
+    "idlsid",
+    "ifhquantity",
+    "ikpquantity",
+    "iposid",
+    "isosid",
+    "maker",
+    "poid",
+    "ufts",
+    "verifier"
+   ],
+   "dry_run": {
+    "create": "rollback",
+    "delete": "rollback",
+    "update": "rollback",
+    "verify": "rollback"
+   },
+   "family": "st",
+   "name": "scrap_record",
+   "ops": {
+    "arap_merge": false,
+    "arap_transfer": false,
+    "arap_unverify": false,
+    "arap_verify": false,
+    "arap_voucher": false,
+    "close": false,
+    "create": true,
+    "delete": true,
+    "generate": false,
+    "lock": false,
+    "update": true,
+    "verify": true,
+    "workflow": false,
+    "writeoff": false,
+    "writeoff_auto": false,
+    "writeoff_cancel": false
+   },
+   "sources": [],
+   "sub_id": "ST",
+   "tables": {
+    "body": "ScrapVouchs",
+    "body_fk": "ID",
+    "code": "cSpCode",
+    "head": "ScrapVouch",
+    "id": "Id",
+    "line_id": "AutoId",
+    "verifier": "cVerifyPerson",
+    "verify_date": "dVerifyDate"
+   },
+   "title": "不合格品记录单",
+   "verify_sub": "",
+   "writable": {
+    "create": {
+     "head": {
+      "exact": [
+       "ccuscode",
+       "cdepcode",
+       "cmemo",
+       "cordcode",
+       "coutwhcode",
+       "cpersoncode",
+       "cvencode",
+       "ddate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cbvencode",
+       "cinvcode",
+       "dmadedate",
+       "dvdate",
+       "iprice",
+       "iquantity",
+       "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required": {
+      "head": [
+       "coutwhcode"
+      ],
+      "lines": [
+       "cinvcode",
+       "iquantity"
+      ]
+     }
+    },
+    "generate": {},
+    "update": {
+     "head": {
+      "exact": [
+       "ccuscode",
+       "cdepcode",
+       "cmemo",
+       "cordcode",
+       "coutwhcode",
+       "cpersoncode",
+       "cvencode",
+       "ddate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cbvencode",
+       "cinvcode",
+       "dmadedate",
+       "dvdate",
+       "iprice",
+       "iquantity",
+       "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
+   }
+  },
+  {
+   "blocked": [
+    "autoid",
+    "cbsysbarcode",
+    "chandler",
+    "cmaker",
+    "code",
+    "cscloser",
+    "cspcode",
+    "cverifier",
+    "cverifyperson",
+    "dlid",
+    "dverifydate",
+    "editprop",
+    "foutquantity",
+    "id",
+    "idlsid",
+    "ifhquantity",
+    "ikpquantity",
+    "iposid",
+    "isosid",
+    "maker",
+    "poid",
+    "ufts",
+    "verifier"
+   ],
+   "dry_run": {
+    "create": "rollback",
+    "delete": "rollback",
+    "update": "rollback",
+    "verify": "rollback"
+   },
+   "family": "st",
+   "name": "scrap_disposal",
+   "ops": {
+    "arap_merge": false,
+    "arap_transfer": false,
+    "arap_unverify": false,
+    "arap_verify": false,
+    "arap_voucher": false,
+    "close": false,
+    "create": true,
+    "delete": true,
+    "generate": false,
+    "lock": false,
+    "update": true,
+    "verify": true,
+    "workflow": false,
+    "writeoff": false,
+    "writeoff_auto": false,
+    "writeoff_cancel": false
+   },
+   "sources": [],
+   "sub_id": "ST",
+   "tables": {
+    "body": "ScrapVouchs",
+    "body_fk": "ID",
+    "code": "cSpCode",
+    "head": "ScrapVouch",
+    "id": "Id",
+    "line_id": "AutoId",
+    "verifier": "cVerifyPerson",
+    "verify_date": "dVerifyDate"
+   },
+   "title": "不合格品处理单",
+   "verify_sub": "",
+   "writable": {
+    "create": {
+     "head": {
+      "exact": [
+       "ccuscode",
+       "cdepcode",
+       "cmemo",
+       "cordcode",
+       "coutwhcode",
+       "cpersoncode",
+       "cvencode",
+       "ddate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cbvencode",
+       "cdealmode",
+       "cdealplace",
+       "cinvcode",
+       "ddealdate",
+       "dmadedate",
+       "dvdate",
+       "iprice",
+       "iquantity",
+       "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 1,
+     "required": {
+      "head": [
+       "coutwhcode"
+      ],
+      "lines": [
+       "cinvcode",
+       "iquantity"
+      ]
+     }
+    },
+    "generate": {},
+    "update": {
+     "head": {
+      "exact": [
+       "ccuscode",
+       "cdepcode",
+       "cmemo",
+       "cordcode",
+       "coutwhcode",
+       "cpersoncode",
+       "cvencode",
+       "ddate"
+      ],
+      "spans": [
+       {
+        "from": 1,
+        "prefix": "cdefine",
+        "to": 16
+       }
+      ]
+     },
+     "line_control": [
+      "op",
+      "line_id"
+     ],
+     "lines": {
+      "exact": [
+       "cassunit",
+       "cbatch",
+       "cbmemo",
+       "cbvencode",
+       "cdealmode",
+       "cdealplace",
+       "cinvcode",
+       "ddealdate",
+       "dmadedate",
+       "dvdate",
+       "iprice",
+       "iquantity",
+       "iunitcost"
+      ],
+      "spans": [
+       {
+        "from": 22,
+        "prefix": "cdefine",
+        "to": 37
+       },
+       {
+        "from": 1,
+        "prefix": "cfree",
+        "to": 10
+       }
+      ]
+     },
+     "lines_max": 500,
+     "lines_min": 0,
+     "required": {
+      "head": [],
+      "lines": []
+     }
+    }
+   }
+  },
+  {
+   "blocked": [
+    "autoid",
+    "cbsysbarcode",
+    "chandler",
+    "cmaker",
+    "code",
+    "cscloser",
     "cverifier",
     "cvouchcode",
     "dlid",
@@ -9360,6 +10323,8 @@
        "cbmemo",
        "cbposcode",
        "cinvcode",
+       "ddisdate",
+       "dmadedate",
        "iquantity"
       ],
       "spans": [
@@ -9419,6 +10384,8 @@
        "cbmemo",
        "cbposcode",
        "cinvcode",
+       "ddisdate",
+       "dmadedate",
        "iquantity"
       ],
       "spans": [
@@ -9634,6 +10601,7 @@
        "define37",
        "dept_code",
        "due_date",
+       "factory_code",
        "free1",
        "free10",
        "free2",
@@ -9645,9 +10613,11 @@
        "free8",
        "free9",
        "inv_code",
+       "lead_time",
        "mo_class",
        "mo_lot",
        "mo_type",
+       "mrp_qty",
        "order_code",
        "order_line",
        "order_type",
@@ -9656,7 +10626,8 @@
        "remark",
        "start_date",
        "supply_wh_code",
-       "wh_code"
+       "wh_code",
+       "wip_type"
       ],
       "spans": []
      },
@@ -9711,6 +10682,22 @@
     "update": {
      "head": {
       "exact": [
+       "define1",
+       "define10",
+       "define11",
+       "define12",
+       "define13",
+       "define14",
+       "define15",
+       "define16",
+       "define2",
+       "define3",
+       "define4",
+       "define5",
+       "define6",
+       "define7",
+       "define8",
+       "define9",
        "remark"
       ],
       "spans": []
@@ -9722,25 +10709,57 @@
      "lines": {
       "exact": [
        "allocations",
+       "aux_qty",
+       "aux_unit_code",
+       "bom_ident",
+       "bom_version",
+       "change_rate",
        "components",
        "define22",
        "define23",
        "define24",
        "define25",
+       "define26",
+       "define27",
        "define28",
        "define29",
        "define30",
        "define31",
        "define32",
        "define33",
+       "define34",
+       "define35",
+       "define36",
+       "define37",
        "dept_code",
        "due_date",
+       "factory_code",
+       "free1",
+       "free10",
+       "free2",
+       "free3",
+       "free4",
+       "free5",
+       "free6",
+       "free7",
+       "free8",
+       "free9",
        "inv_code",
+       "lead_time",
+       "mo_class",
+       "mo_lot",
        "mo_type",
+       "mrp_qty",
+       "order_code",
+       "order_line",
+       "order_type",
        "qty",
+       "reason_code",
        "remark",
        "start_date",
-       "wh_code"
+       "supply_wh_code",
+       "wh_code",
+       "wip_type"
       ],
       "spans": []
      },
@@ -9823,7 +10842,20 @@
     "create": {
      "head": {
       "exact": [
+       "bom_type",
        "eff_date",
+       "free1",
+       "free10",
+       "free2",
+       "free3",
+       "free4",
+       "free5",
+       "free6",
+       "free7",
+       "free8",
+       "free9",
+       "ident_code",
+       "ident_desc",
        "inv_code",
        "parent_scrap",
        "version",
@@ -9837,6 +10869,16 @@
        "base_qty_d",
        "base_qty_n",
        "comp_scrap",
+       "free1",
+       "free10",
+       "free2",
+       "free3",
+       "free4",
+       "free5",
+       "free6",
+       "free7",
+       "free8",
+       "free9",
        "inv_code",
        "locators",
        "mutex_rule",
@@ -9867,6 +10909,7 @@
      "head": {
       "exact": [
        "eff_date",
+       "ident_desc",
        "parent_scrap",
        "version_desc"
       ],
@@ -9881,6 +10924,16 @@
        "base_qty_d",
        "base_qty_n",
        "comp_scrap",
+       "free1",
+       "free10",
+       "free2",
+       "free3",
+       "free4",
+       "free5",
+       "free6",
+       "free7",
+       "free8",
+       "free9",
        "inv_code",
        "locators",
        "mutex_rule",
@@ -12415,13 +13468,16 @@
   "sale_quote",
   "sale_return",
   "sale_return_apply",
+  "scrap_disposal",
+  "scrap_record",
   "shape_change",
   "stock_check",
   "stock_opening",
   "transfer",
-  "transfer_request"
+  "transfer_request",
+  "vendor_price_adjust"
  ],
- "revision": "792cd9413a0764622be5c658d5cbefe2b42d29c686d618beeb230252449e81a9",
+ "revision": "a404c0925771d9380a1aecaafebe028a5a092515dbd13b7f8ecef254adfbfd5c",
  "routes": [
   {
    "keys": [
@@ -13658,7 +14714,10 @@
     "archive",
     "gl",
     "op",
-    "source"
+    "source",
+    "user_defines",
+    "class",
+    "values"
    ],
    "optional": [],
    "path": "/u8co/v1/meta/fields"
@@ -14837,6 +15896,7 @@
     "customer",
     "vendor",
     "inv",
+    "currency",
     "as_of",
     "all_dates",
     "after",
@@ -15247,6 +16307,41 @@
     "operator",
     "password_enc",
     "date",
+    "sn",
+    "inv",
+    "after",
+    "limit"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/stock/serial_history"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
+    "sn",
+    "sn_prefix",
+    "inv",
+    "wh",
+    "position",
+    "batch",
+    "state",
+    "after",
+    "limit"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/stock/serials"
+  },
+  {
+   "keys": [
+    "acc",
+    "year",
+    "operator",
+    "password_enc",
+    "date",
     "steps"
    ],
    "optional": [
@@ -15317,7 +16412,8 @@
     "date",
     "type",
     "head",
-    "lines"
+    "lines",
+    "overwrite"
    ],
    "optional": [
     "idempotency_key",
@@ -15565,7 +16661,8 @@
     "lines",
     "dispatch",
     "reverify",
-    "unverify"
+    "unverify",
+    "overwrite"
    ],
    "optional": [
     "idempotency_key",
@@ -15583,7 +16680,8 @@
     "date",
     "type",
     "id",
-    "action"
+    "action",
+    "overwrite"
    ],
    "optional": [
     "idempotency_key",
@@ -15787,6 +16885,13 @@
    ],
    "optional": [],
    "path": "/u8co/v1/perm/check_operations"
+  },
+  {
+   "keys": [
+    "accounts"
+   ],
+   "optional": [],
+   "path": "/u8co/v1/meta/accounts"
   }
  ],
  "test_only_sites": [

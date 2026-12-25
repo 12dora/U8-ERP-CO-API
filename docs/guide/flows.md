@@ -16,11 +16,11 @@ summary: 五条常用流程：每一步的路由、单据类型和传给下一�
 3. `vouchers/generate`，`type: arrival`：参照订单生成[到货单](../ref/purchase/arrival.md#generate)，审核。交给下一步：到货单 `id`、行 `Autoid`。
 4. `vouchers/generate`，`type: qm_incoming_inspect`：参照到货单生成[来料报检单](../ref/quality/inspect.md#generate)。报检单由 U8 按质量选项自动审核。交给下一步：报检单 `id`、行 `AUTOID`。
 5. `vouchers/generate`，`type: qm_incoming_check`：生成[来料检验单](../ref/quality/check.md#generate)。再用 `workflow/submit`、`workflow/approve` 经[审批流](../ref/quality/workflow.md#submit)审核。交给下一步：检验单 `id`。
-6. `vouchers/generate`，`type: purchase_in`，`source_type: qm_incoming_check`：生成[采购入库单](../ref/stock/purchase-in.md#generate-qm-incoming-check)，`id` 和 `source_line_id` 都填检验单 `id`，审核。交给下一步：入库单 `id`、行 `AutoID`。
+6. `vouchers/generate`，`type: purchase_in`，`source_type: qm_incoming_check`：生成[采购入库单](../ref/stock/purchase-in.md#generate-qm-incoming-check)，`id` 填检验单 `id`；`source_line_id` 在非合并检验时也填检验单 `id`，合并检验时填合并明细 `AUTOID`（`vouchers/load` 的 `merge_sources[].source_line_id`）。审核后交给下一步：入库单 `id`、行 `AutoID`。
 7. `vouchers/generate`，`type: purchase_invoice`：参照入库单生成[采购发票](../ref/purchase/purchase-invoice.md#generate)，给 `head.cPBVCode`。
 
 - 不需检验的存货跳过第 4、5 步，参照[到货单](../ref/stock/purchase-in.md#generate-arrival)或采购订单入库。
-- [合并检验](../ref/quality/check.md#merge-check)的来料检验单不能参照入库。
+- [合并检验](../ref/quality/check.md#merge-check)的来料检验单按合并来源逐行入库，可以只入一部分来源、一部分数量；每张检验单最多 20 行（`maxLines` 更小时以它为准）。
 - 关闭了自动审核的账套，接口生成的来料报检单是未审核的，不能用来生成检验单。
 
 ## 生产订单到产成品入库 {#production}
@@ -56,7 +56,7 @@ summary: 五条常用流程：每一步的路由、单据类型和传给下一�
 
 ## 单据、现存量与货位的增量同步 {#sync}
 
-1. `vouchers/list`：按 `type` 分别读[单据列表](vouchers.md#list)。第一轮不带 `changed_since`，按 `next` 读完，保存第一页的 `watermark`。下一轮把它作为 `changed_since`。
+1. `vouchers/list`：按 `type` 分别读[单据列表](vouchers.md#list)。第一轮不带 `changed_since`，按 `next` 读完，保存第一页的 `watermark`。下一轮把它作为 `changed_since`。物料清单分两轮读，分别传 `filter.bom_type=1`（标准 BOM）和 `2`（替代 BOM），各自保存游标和水位。
 2. `stock/current`：同样读[现存量](../ref/stock/current.md#changes)，水位单独保存。同步副本时不传 `nonzero`。
 3. `stock/position_moves`：同样读[货位流水](../ref/stock/position-moves.md#changes)，水位单独保存，按记录 `id` 更新。
 4. 对账删除：单据用 `keys_only` 整轮比对主键。现存量定期整表读取。货位流水按 `doc_type`、`doc_id` 重读，或按相同范围整体比对。

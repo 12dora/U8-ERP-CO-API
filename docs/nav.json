@@ -82,6 +82,10 @@
        "title": "其他档案"
       },
       {
+       "path": "ref/archives/contrast.md",
+       "title": "对照表、发运方式与付款条件"
+      },
+      {
        "path": "ref/archives/assets.md",
        "title": "固定资产与设备"
       }
@@ -126,6 +130,10 @@
       {
        "path": "ref/purchase/requisition.md",
        "title": "请购单"
+      },
+      {
+       "path": "ref/purchase/vendor-price-adjust.md",
+       "title": "供应商存货调价单"
       },
       {
        "path": "ref/purchase/purchase-order.md",
@@ -193,6 +201,10 @@
        "title": "盘点单"
       },
       {
+       "path": "ref/stock/scrap.md",
+       "title": "不合格品记录单与处理单"
+      },
+      {
        "path": "ref/stock/position-adjust.md",
        "title": "货位调整"
       },
@@ -211,6 +223,10 @@
       {
        "path": "ref/stock/position-moves.md",
        "title": "货位流水"
+      },
+      {
+       "path": "ref/stock/serials.md",
+       "title": "序列号查询"
       }
      ]
     },

@@ -38,7 +38,7 @@ type: production_order
 | `state` | `verified` 表示全部明细行都已审核；另有 `closed`、`verifier`、`verified_at` |
 | `lines_truncated` | 订单行超过 500 行时为 true |
 | `allocations` | 子件分配；超过 500 个子件时带 `allocations_truncated: true` |
-| `allocations[].substitutes` | 替代料，没有为空数组；每项 `sequence`（优先级）、`inv_code`（替代存货）、`factor`（替代系数）、`replace_flag`、`eff_begin`、`eff_end`（`yyyy-MM-dd`）；表体自定义项有值时另有 `defines`（键 `define22`…`define37`，形状同[物料清单](bom.md#load)的 `substitutes`） |
+| `allocations[].substitutes` | 替代料，没有为空数组；每项 `sequence`（优先级）、`inv_code`（替代存货）、`factor`（替代系数）、`replace_flag`、`eff_begin`、`eff_end`（`yyyy-MM-dd`）；替代物料有自由项时另有 `free1`…`free10`；表体自定义项有值时另有 `defines`（键 `define22`…`define37`，形状同[物料清单](bom.md#load)的 `substitutes`） |
 
 - 字段权限：子件的存货 `InvCode` 无权查看时，替代料的 `inv_code` 一并为 null；`Define22`–`37` 对应 `define22`–`37`；系数、日期、是否替换不遮。
 - 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
@@ -97,6 +97,8 @@ type: production_order
 | 表体 | `mo_lot`、`reason_code`、`supply_wh_code` | 生产批号；原因码（U8 要求是生产制造类原因）；供应仓库（存在且未停用，400），没给 `wh_code` 的子件用它 |
 | 表体 | `bom_version`、`bom_ident` | 指定展开的标准 BOM 版本号，或替代 BOM 的标识，只能给一个；不存在时 U8 拒绝 |
 | 表体 | `order_type`、`order_code`、`order_line` | 来源订单类型（1–8，1 是销售订单）、单号、行号；类型和单号须同时给，行号可省。订单不存在时 U8 拒绝。ATO 模型用[参照生单](#generate) |
+| 表体 | `mrp_qty`、`lead_time`、`wip_type` | 计划数量（规则同 `qty`，缺省等于 `qty`）；提前期（天，0 或正整数）；行的供应类型 1 入库倒冲、2 工序倒冲、3 领用、5 按物料清单（缺省）。给 2 时，没有指定工序的子件可能被 U8 存为 1，以读取结果为准 |
+| 表体 | `factory_code` | 工厂编码，最长 50。账套启用多工厂时才收，编码须在工厂档案里，否则 400 |
 | 表体 | `aux_unit_code`、`change_rate`、`aux_qty` | 辅计量单位、换算率、件数。`change_rate`、`aux_qty` 均须与 `aux_unit_code` 一起使用。固定换算率单位的 `change_rate` 可省略，传入时须等于档案值。给出件数且换算率已知时，件数乘换算率按账套数量小数位四舍五入后须等于 `qty`，否则返回 400 |
 | 表体 | `free1`–`free10` | 存货自由项，存货没有启用该自由项 400 |
 | 表体 | `define22`–`define37` | 表体自定义项，类型同[子件替代料](#allocations)的 `defines` |
@@ -120,7 +122,7 @@ type: production_order
 ```
 
 - 表体 1 到 50 行。ATO 模型存货 U8 拒绝，用[参照生单](#generate)。
-- 标准订单不带 `components` 时，U8 按标准 BOM 展开用料（数量为基本用量分子 / 分母 × `qty`）；存货没有有效的标准 BOM 时照样保存、不展开，该行 `allocates` 为 0，响应带 `warnings`。
+- 标准订单不带 `components` 时，U8 按标准 BOM 展开用料（数量为基本用量分子 / 分母 × `qty`）；存货没有建过物料清单时 U8 拒绝（409）；建过但没有有效的标准 BOM 时照样保存、不展开，该行 `allocates` 为 0，响应带 `warnings`。
 - 非标准订单不带 `components` 时，是否展开由 U8 生产制造选项 `bAbnormalGetBomData` 决定；给了 `bom_version` 就按该版本展开。没有子件可以保存、审核和报检，不提示。
 - 浮动换算率的单位没给 `change_rate` 时由 U8 换算；保存后的数量与请求不同时，响应带 `warnings`。
 - 编码类字段和备注去首尾空白后不能含控制字符（制表符、零宽字符等；全角空格照收）。
@@ -150,6 +152,7 @@ type: production_order
 | `product_type` | 1 普通，2 联产品，3 副产品；2、3 的供应类型须为领用 |
 | `wip_type` | 供应类型 1 入库倒冲、2 工序倒冲（U8 要求设定工序）、3 领用、4 虚拟件 |
 | `wh_code`、`remark`、`start_dem_date` | 仓库；备注；需求日期，缺省取行的开工日期 |
+| `lot_no`、`factory_code` | 批号，最长 60，是否有库存不查；工厂同表体 |
 | `aux_unit_code`、`change_rate`、`aux_qty` | 辅计量。给了单位就不收 `qty`（U8 会重算），须给用量，可另给件数。`change_rate`、`aux_qty` 为大于 0、不超过 1000000000000 的 JSON 数，最多 6 位小数 |
 | `free1`–`free10`、`define22`–`define37` | 同表体 |
 
@@ -210,7 +213,7 @@ type: production_order
 
 ## 修改 {#update}
 
-修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和文本型自定义项。已审核、已领料、已报检、已入库的订单也能改。
+修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和自定义项，表头备注和自定义项；未审核的订单还可新增、删除订单行。已审核、已领料、已报检、已入库的订单也能改。
 
 ```op
 POST vouchers/update
@@ -222,13 +225,15 @@ off: none
 
 | 项 | 规则 |
 | --- | --- |
-| `head` | 只收 `remark`（最长 255）；表头 `remark` 写到本次没有单独给 `remark` 的每一行 |
-| `lines` | 0 到 50 行，`op` 只能是 `update`（`add`、`delete` 400「生产订单修改暂不能新增行 / 删除行」），按 `line_id`（`MoDId`）定位，不是本单的行 400「明细行不存在」 |
+| `head` | `remark`（最长 255，写到本次没有单独给 `remark` 的每一行）和自定义项 `define1`–`define16`（类型、长度同[新增](#create)）。只改自定义项时，订单须有未关闭的行 |
+| `lines` | 0 到 50 行，`op` 为 `update`、`delete` 时按 `line_id`（`MoDId`）定位，不是本单的行 400「明细行不存在」；`delete` 只能带 `line_id` |
+| `op: add` | 字段和检查同[新增](#create)的表体，不收 `components`；U8 按物料清单展开子件，行号接在最大行号之后。订单须有未审核的行，否则 409；订单里有集合生产订单的行或受审批流控制的行时也是 409。新增后订单不能超过 2000 行（400） |
+| `op: delete` | 只删未审核的行，连同子件。有材料出库、产成品入库、报检、序列号、领料申请或其他单据引用，子件已领料、有质检标记或供应类型为 5，或行来自改制、质量处理的 409；不能删光全部行（400） |
 | `qty` | 大于 0、不超过 1000000000000 的 JSON 数，最多 6 位小数，且不得超过账套存货数量小数位 |
 | `start_date`、`due_date` | `yyyy-MM-dd`，完工不早于开工。子件需求日期由 U8 按工作日历和偏置期重算 |
 | `mo_type`、`dept_code`、`wh_code` | 生产订单类别、生产部门、预入仓库的编码；送空串清空 |
-| `remark`、自定义项 | `remark` 最长 255；文本型表体自定义项 `define22`–`define25`（最长 60）和 `define28`–`define33`（最长 120）。送空串清空；只带 `null` 的行、只有 `null` 的表头按无改动 400 |
-| 不可改 | `inv_code` 只能送当前值，换存货 400 |
+| `remark`、自定义项 | `remark` 最长 255；表体自定义项 `define22`–`define37` 类型同[子件替代料](#allocations)的 `defines`。各类型都可送空串清空；只带 `null` 的行、只有 `null` 的表头按无改动 400 |
+| 不可改 | `inv_code` 只能送当前值，换存货 400；要换存货，用 `delete` 加 `add` |
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "production_order", "id": 1000300,
@@ -252,7 +257,7 @@ off: none
 | 数量少于累计合格入库量 | 409 `u8_rejected`，U8 原文 |
 | 改后子件需求少于已领量或已申请量 | 409 `u8_rejected`，U8 原文。只在生产制造选项 `bCheckModifyMoQty` 打开时检查，并计入存货的超额领料比例；选项关闭时 U8 允许 |
 
-- 已审核的订单按 U8 客户端「变更」直接修改，不弃审，改后仍为已审核。仅修改行字段或替代料时，请求值与现值完全相同则不调用 U8，`changed` 为 0。`components` 请求仍执行保存，`changed` 按涉及的订单行数统计。
+- 已审核的订单按 U8 客户端「变更」直接修改，不弃审，改后仍为已审核。仅修改行字段或替代料时，请求值与现值完全相同则不调用 U8，`changed` 为 0；改了表头自定义项时 `changed` 为全部行数。`components` 请求仍执行保存，`changed` 按涉及的订单行数统计。
 - 子件原行保留，`AllocateId`、替代料、材料出库和领料申请的引用都不变。响应 `changed` 是本次改动的行数（含只改了替代料的行）。
 - 功能权限生产订单输入卡片「修改」`MO02001M`，改已审核的行另要「变更」`MO03002M`；每行的存货、部门、仓库须在数据权限内（403）。
 - 保存在一个事务里：U8 中途拒绝时整张订单不变，409 `u8_rejected`（原文第一行）。
@@ -276,8 +281,8 @@ off: none
 | 项 | 规则 |
 | --- | --- |
 | 定位 | 每项 `sort_seq`（子件行号）、`inv_code`（子件存货）定位本行的一个子件。对不上子件，或同一行有行号、存货都相同的两个子件，409 `state_mismatch`；同一行里同一子件列两次 400 |
-| `substitutes` | 该子件的目标替代料：同一替代存货的现有行原地修改（主键不变），没列出的删除，空数组清空；已有子件由某条替代料生成时不能删除该替代料，409 `state_mismatch`；没列出的子件、没带 `allocations` 的行保留现有替代料。只带 `allocations` 的行也算修改 |
-| 替代料字段 | `inv_code` 必填；`sequence` 1 到 10000 缺省 1；`factor` 大于 0、最多 6 位小数，缺省 1；`replace_flag` 缺省 false；`eff_begin` / `eff_end` 为 `yyyy-MM-dd`、不能倒置，没给的写空；每个子件最多 50 项、存货不重复；存货须存在、允许做 BOM 子件、未停用、有不带自由项的物料，不能是该子件本身或行上的母件，否则 400 |
+| `substitutes` | 该子件的目标替代料：同一替代物料（存货加自由项）的现有行原地修改（主键不变），没列出的删除，空数组清空；已有子件由某条替代料生成时不能删除该替代料，409 `state_mismatch`；没列出的子件、没带 `allocations` 的行保留现有替代料。只带 `allocations` 的行也算修改 |
+| 替代料字段 | `inv_code` 必填；`sequence` 1 到 10000 缺省 1；`factor` 大于 0、最多 6 位小数，缺省 1；`replace_flag` 缺省 false；`eff_begin` / `eff_end` 为 `yyyy-MM-dd`、不能倒置，没给的写空；`free1`–`free10` 可省，最长 20；每个子件最多 50 项，物料不重复，存货相同而自由项不同的算两种物料；存货须存在、允许做 BOM 子件、未停用、有所给自由项的物料（没给即不带自由项），不能是该子件本身或行上的母件，否则 400 |
 | `defines` | `define22`–`define37`：22–25 文本最长 60，28–33 文本最长 120，26 / 27 数，34 / 35 整数，36 / 37 为 `yyyy-MM-dd` 或 `yyyy-MM-dd HH:mm:ss`；没给的为空；日期不早于 1753-01-01 |
 
 - 处理期间该子件或其替代料被别处修改时 409 `state_mismatch`，不保存，请重新读取后再提交。
@@ -298,11 +303,11 @@ off: none
 
 | 项 | 规则 |
 | --- | --- |
-| 行形状 | `{"op": "update", "line_id": <MoDId>, "components": [...]}`，只能有这三个键；同一请求里不能再改行字段、表头 `remark` 或替代料 `allocations`（400，分两次提交）。`components` 1 到 200 项，`allocate_id` 不能重复 |
+| 行形状 | `{"op": "update", "line_id": <MoDId>, "components": [...]}`，只能有这三个键；同一请求里不能再改行字段、表头字段或替代料 `allocations`（400，分两次提交）。`components` 1 到 200 项，`allocate_id` 不能重复 |
 | `op: update`：必填与核对 | `allocate_id` 必填；`inv_code` 可作核对值，与子件当前存货不同 409 `state_mismatch`；除这两项外至少再给一项下表的可改字段，没给的保留 |
 | `op: update`：可改字段 | 见表后的「子件修改的可改字段」。改了数量且子件有辅计量时件数按换算率重算，用量不随数量自动重算 |
 | `op: add`：必填 | `inv_code`、`qty` |
-| `op: add`：可选 | `sort_seq`（1–99999，缺省为该行子件最大行号 + 10）、`wh_code`、`comp_scrap`（缺省 0）、`wip_type`（1–4，缺省 3 领用）、`remark`；`base_qty_n` 与 `base_qty_d` 要么都给、要么都不给，缺省为子件数量 / 行数量 |
+| `op: add`：可选 | `sort_seq`（1–99999，缺省为该行子件最大行号 + 10）、`wh_code`、`comp_scrap`（缺省 0）、`wip_type`（1–4，缺省 3 领用）、`remark`、`lot_no`、`free1`–`free10`、`aux_unit_code`、`change_rate`、`aux_qty`；`base_qty_n` 与 `base_qty_d` 要么都给、要么都不给，缺省为子件数量 / 行数量 |
 | `op: add`：默认与校验 | 需求日期取行的开工日期，变动用量、普通件。存货须存在、允许做 BOM 子件、未停用、有不带自由项的物料（400）；仓库须存在、未停用（400）；与同一行已有子件行号、存货都相同 409 |
 | `op: delete` | `allocate_id` 必填，`inv_code` 可作核对值。子件已领料 409「子件已领料，不能删除」；已有材料出库 409「子件已有材料出库，不能删除」；已有领料申请 409「子件已有领料申请，不能删除」；有质检标记、或被其他单据或计划引用 409。子件的替代料随子件删除 |
 
@@ -317,6 +322,11 @@ off: none
 | `base_qty_n`、`base_qty_d` | 大于 0、不超过 1000000000000 的 JSON 数，最多 6 位小数 |
 | `remark` | 最长 255，可为空串 |
 | `start_dem_date`、`end_dem_date` | `yyyy-MM-dd`，开始不晚于结束 |
+| `lot_no` | 批号，最长 60，送空串清空。是否有库存不查 |
+| `free1`–`free10` | 自由项，最长 20，存货须启用该自由项（400），送空串清空。结构性自由项的组合须已有物料，否则 409 `u8_rejected`。已领料的子件也可改，已有材料出库单的自由项不变 |
+| `aux_unit_code` | 辅计量单位，须属于子件存货的计量单位组（400）；送空串时单位、换算率、件数一起清空 |
+| `change_rate` | 换算率。固定换算率的单位可省，传入时须等于档案值；浮动换算率没给时按 `qty` / `aux_qty`，两者没有同时给时用子件原换算率 |
+| `aux_qty` | 件数，小数位不超过账套件数小数位。没给 `qty` 时数量 = 件数 × 换算率，算出的数量须大于 0、不超过 1000000000000（400）；都给时须相等（400） |
 
 闸门顺序：先定位行和子件、查功能和数据权限（403 在任何状态闸门之前），再查状态。
 
