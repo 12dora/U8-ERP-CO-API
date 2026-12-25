@@ -41,6 +41,8 @@ namespace U8Co
             + "convert(varchar(40), isnull(b.iQuantity,0)) as qty from SaleBillVouchs b "
             + "inner join DispatchLists l on l.iDLsID=b.iDLsID where b.SBVID=?";
 
+        const string SourceKindSql = "select convert(varchar(5), isnull(bReturnFlag,0)) as red from DispatchList where DLID=?";
+
         // meta 用的开关值（AppHost 启动时设一次）；请求拦截以 item.Config 为准。
         static volatile bool _mixedReturnEnabled;
 
@@ -57,6 +59,18 @@ namespace U8Co
         internal static bool AllowsMixedReturn(WorkItem item)
         {
             return item != null && item.Config != null && item.Config.AllowMixedReturnInvoices;
+        }
+
+        // 来源单据的实际类型：source_type=dispatch 的来源可以是退货单（同表，bReturnFlag=1），读取权限按退货单判断。
+        internal static VoucherKind SourceKind(object conn, VoucherKind asked, int id)
+        {
+            return asked != null && asked.Name == "dispatch"
+                ? SourceKind(asked, Rows.One(conn, SourceKindSql, new object[] { id })) : asked;
+        }
+
+        internal static VoucherKind SourceKind(VoucherKind asked, Dictionary<string, object> row)
+        {
+            return row != null && CoRows.FlagOf(row, "red") ? Kinds.Find(SaleReturn.KindName) : asked;
         }
 
         // 发货单 / 退货单行可开票余量（唯一属主，带符号）：

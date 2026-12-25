@@ -7,7 +7,8 @@ namespace U8Co
     // 取消货位（vouchers/position_clear {type, id, line_id?}）：撤销库存单据（整张或一行）已指定的货位，单据本身保留。
     // 走 U8 组件，调用放在桥自己的事务里（CoTrans）：
     //   整单 USERPCO.VoucherCO.ClearPosition（StockPosGuard.Clear，与删除前清货位同一调用）；
-    //   一行 同一 VoucherCO 的 Login 交给 USERPDMO.InvPostionPst，ClearPosition 带表体 AutoID。
+    //   一行 SavePositionByTempTable 只带该行要去掉的记录（StockPosLines.ClearLine）；InvPostionPst.ClearPosition 带表体 AutoID 时
+    //        会把本单其他多货位行的货位一起清掉，不用。
     // 实测两种调用都认调用方事务；货位结存不够时返回 false 但已写了一部分（记录删掉、结存为负），所以失败一律回滚。
     // U8 不查会计期间和记账，桥拒绝库存已结账月份的单据（409 period_closed）。读回核对后提交，预演在提交点回滚。
     internal static class StockPosClear
@@ -22,7 +23,6 @@ namespace U8Co
         public const string Mismatch = "U8 取消货位的结果与请求不一致";
         public const string BadKind = "该单据类型不支持取消货位";
         public const string BadLine = "明细行不存在";
-        const string LineProgId = "USERPDMO.InvPostionPst";
         // 登录前字段表（Requests.RouteSpecs）：路径加除公共字段外的顶层键。
         internal static readonly string[] Spec = new string[] { Path, "type", "id", LineKey };
         // 支持的类型：收发记录单据（表头 cWhCode、表体 cPosition、货位台账按 RdID）。
@@ -134,7 +134,7 @@ namespace U8Co
                     }
                     else
                     {
-                        ClearLine(ctx, held, kind, doc);
+                        StockPosLines.ClearLine(ctx, held, kind, doc.Id, doc.Line, LineRefused);
                     }
                     StockPosClearSql.Confirm(conn, kind, doc);
                 }, label);
@@ -142,46 +142,6 @@ namespace U8Co
             finally
             {
                 ComUtil.Final(co);
-            }
-        }
-
-        // USERPDMO.InvPostionPst.ClearPosition("<RdID>", "<类型短码>", conn, "<RdsID>")，by-ref {1,2,3}；Login 用 VoucherCO 的。
-        static void ClearLine(WorkContext ctx, object co, VoucherKind kind, PosClearDoc doc)
-        {
-            object login = null;
-            object pst = null;
-            try
-            {
-                login = ComUtil.Get(co, "Login");
-                pst = ComUtil.Create(LineProgId);
-                if (pst == null)
-                {
-                    throw new BridgeException(503, "com_unavailable", "U8 组件未注册");
-                }
-                ComUtil.Set(pst, "Login", login);
-                object[] args = new object[]
-                {
-                    doc.Id.ToString(CultureInfo.InvariantCulture), kind.StType, ctx.Conn,
-                    doc.Line.ToString(CultureInfo.InvariantCulture)
-                };
-                try
-                {
-                    object ret = ComUtil.CallRef(pst, "ClearPosition", args, new int[] { 1, 2, 3 });
-                    if (!Values.Flag(ret))
-                    {
-                        CoRows.Note(ctx.Item, "InvPostionPst.ClearPosition false");
-                        throw new BridgeException(409, "u8_rejected", LineRefused);
-                    }
-                }
-                finally
-                {
-                    StockCall.SeenConn(ctx, ctx.Conn, args, 2);
-                }
-            }
-            finally
-            {
-                ComUtil.Final(pst);
-                ComUtil.Final(login);
             }
         }
 
@@ -224,5 +184,7 @@ namespace U8Co
         public bool BinWarehouse;
         public List<string> Inventory = new List<string>();
         public int Rows;
+        // 整张单据的货位记录数：按行取消后其余行的记录须原样。
+        public int All;
     }
 }

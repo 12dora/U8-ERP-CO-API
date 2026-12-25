@@ -23,10 +23,11 @@ namespace U8Co
     }
 
     // 生产类报表族：产成品入库日报 production_daily、生产订单完工状况 mo_progress、生产订单用料分析 mo_consumption、
-    // 生产订单明细 mo_lines（参数在 ReportsMfgMoLines）。只读，全是 SQL。
+    // 生产订单明细 mo_lines（参数在 ReportsMfgMoLines）、子件明细 mo_allocations（ReportsMfgAlloc）、
+    // 用料检查 material_check（ReportsMfgMaterial）。只读，全是 SQL。
     // 字段名由 Requests.ReportSpecs（Specs）把关，Check 只校验取值，登录前抛 400；处理函数里再解析一次。
     // 登录子系统：production_daily 用 ST（同只要产量的 mgmt/cash_stock），完工状况和用料分析用 SA（同 vouchers/load
-    // production_order），订单明细用 MO。
+    // production_order），订单明细、子件明细、用料检查用 MO。
     internal static class ReportsMfgReq
     {
         internal const string DailyName = "production_daily";
@@ -34,7 +35,10 @@ namespace U8Co
         internal const string ConsumptionName = "mo_consumption";
         internal const string LinesName = "mo_lines";
 
-        internal static readonly string[] Names = new string[] { DailyName, ProgressName, ConsumptionName, LinesName };
+        internal static readonly string[] Names = new string[]
+        {
+            DailyName, ProgressName, ConsumptionName, LinesName, ReportsMfgAlloc.Name, ReportsMfgMaterial.Name
+        };
 
         // { 路径, 允许的请求字段… }，并入 Requests.ReportSpecs。前三张是聚合结果，不收 after。
         internal static readonly string[][] Specs = new string[][]
@@ -55,7 +59,16 @@ namespace U8Co
             new string[]
             {
                 Requests.ReportRoot + LinesName, "date_from", "date_to", "date_field", "inv", "mo_code", "dept", "status",
-                "include_issued", "after", "limit"
+                "wh", "mo_class", "include_issued", "after", "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + ReportsMfgAlloc.Name, "date_field", "date_from", "date_to", "inv", "comp", "mo_code",
+                "dept", "wh", "mo_class", "status", "only_open", "only_short", "include_stock", "stock_wh", "after", "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + ReportsMfgMaterial.Name, "items", "levels", "as_of", "date_to", "stock_wh"
             }
         };
 
@@ -69,12 +82,21 @@ namespace U8Co
 
         internal static void Check(string name, Dictionary<string, object> body)
         {
-            if (name == LinesName)
+            switch (name)
             {
-                ReportsMfgMoLines.Parse(body);
-                return;
+                case LinesName:
+                    ReportsMfgMoLines.Parse(body);
+                    break;
+                case ReportsMfgAlloc.Name:
+                    ReportsMfgAlloc.Parse(body);
+                    break;
+                case ReportsMfgMaterial.Name:
+                    ReportsMfgMaterial.Parse(body);
+                    break;
+                default:
+                    Parse(name, body);
+                    break;
             }
-            Parse(name, body);
         }
 
         internal static string SubOf(string name, Dictionary<string, object> body)
@@ -83,11 +105,11 @@ namespace U8Co
             {
                 return null;
             }
-            if (name == LinesName)
+            if (name == DailyName)
             {
-                return "MO";
+                return "ST";
             }
-            return name == DailyName ? "ST" : "SA";
+            return name == ProgressName || name == ConsumptionName ? "SA" : "MO";
         }
 
         internal static void AddRunners(Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>> map)
@@ -96,6 +118,8 @@ namespace U8Co
             map.Add(ProgressName, ReportsMfgMo.Progress);
             map.Add(ConsumptionName, ReportsMfgMo.Consumption);
             map.Add(LinesName, ReportsMfgMoLines.Run);
+            map.Add(ReportsMfgAlloc.Name, ReportsMfgAlloc.Run);
+            map.Add(ReportsMfgMaterial.Name, ReportsMfgMaterial.Run);
         }
 
         internal static MfgArgs Parse(string name, Dictionary<string, object> body)

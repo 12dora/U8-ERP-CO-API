@@ -58,7 +58,7 @@ namespace U8Co
             Expect("u8 with case", WriteOperations.Openable("vouchers/create:sale_order"));
             Expect("kept", WriteOperations.Openable("vouchers/head_fix:dispatch"));
             Expect("sql", WriteOperations.ClosedReason("gl/vouchers/unpost").Contains("SQL"));
-            Expect("no case", WriteOperations.ClosedReason("vouchers/position_clear:sale_out").Contains("用例"));
+            Expect("no case", WriteOperations.ClosedReason("vouchers/create:dispatch").Contains("用例"));
             Expect("unknown", WriteOperations.ClosedReason("vouchers/create:?").Contains("没有这个编号")
                 && WriteOperations.ClosedReason(null) != null && !WriteOperations.Listed("vouchers/create"));
             Expect("no parts", WriteOperations.PartsOf("vouchers/load") == null && WriteOperations.PartsOf(null) == null);

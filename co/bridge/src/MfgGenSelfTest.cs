@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+
+namespace U8Co
+{
+    // --selftest 的材料出库、产成品入库生单请求部分（不连库）：多来源、每张来源的行数、红字 red、替代料 cinvcode 与锁键。
+    internal static class MfgGenSelfTest
+    {
+        static readonly VoucherKind Out = Kinds.Find("material_out");
+        static readonly VoucherKind In = Kinds.Find("product_in");
+
+        public static void Run()
+        {
+            CheckSources();
+            CheckRed();
+            CheckSubstitute();
+            CheckLocks();
+            CheckMeta();
+            CheckHeadSource();
+            CheckQtyLimits();
+            CheckRedHead();
+            CheckSubGuard();
+            CheckRedRows();
+        }
+
+        static void CheckSources()
+        {
+            GenSource[] two = new GenSource[] { Source(1, Line(5)), Source(2, Line(5), Line(6)) };
+            MfgReq.CheckSources(Out, Head(), two, true, "production_order");
+            MfgReq.CheckSources(In, Head(), two, true, "production_order");
+            MfgReq.CheckSources(In, Head(), two, true, "qm_product_reject");
+            two[1].Lines = new object[] { Line(5), Line(5) };
+            Refused("dup", "sources.1.lines.1.source_line_id", delegate { MfgReq.CheckSources(Out, Head(), two, true, "production_order"); });
+            object[] many = new object[MfgReq.CheckLinesMax + 1];
+            for (int i = 0; i < many.Length; i++)
+            {
+                many[i] = Line(i + 1);
+            }
+            Refused("check lines", "lines", delegate { MfgReq.CheckGenerate(In, Head(), many, "qm_product_check"); });
+            MfgReq.CheckGenerate(In, Head(), many, "production_order");
+        }
+
+        static void CheckRed()
+        {
+            Dictionary<string, object> head = Head();
+            head["Red"] = true;
+            object[] lines = new object[] { Line(5) };
+            MfgReq.CheckGenerate(Out, head, lines, "production_order");
+            MfgReq.CheckGenerate(In, head, lines, "production_order");
+            MfgReq.CheckGenerate(In, head, lines, "qm_product_check");
+            Refused("red reject", "head.Red", delegate { MfgReq.CheckGenerate(In, head, lines, "qm_product_reject"); });
+            Refused("red app", "head.Red", delegate { MfgReq.CheckGenerate(Out, head, lines, "material_app"); });
+            head["Red"] = "1";
+            Refused("red type", null, delegate { MfgReq.CheckGenerate(Out, head, lines, "production_order"); });
+            head["Red"] = true;
+            head["red"] = false;
+            Refused("red twice", "head.red", delegate { MfgReq.CheckGenerate(Out, head, lines, "production_order"); });
+        }
+
+        static void CheckSubstitute()
+        {
+            Dictionary<string, object> line = Line(5);
+            line["cInvCode"] = "I0002";
+            object[] lines = new object[] { line };
+            MfgReq.CheckGenerate(Out, Head(), lines, "production_order");
+            Refused("sub app", "lines.0.cInvCode", delegate { MfgReq.CheckGenerate(Out, Head(), lines, "material_app"); });
+            Refused("sub in", "lines.0.cInvCode", delegate { MfgReq.CheckGenerate(In, Head(), lines, "production_order"); });
+        }
+
+        static void CheckLocks()
+        {
+            WorkItem item = new WorkItem();
+            item.Type = Out;
+            item.Source = Kinds.Find("production_order");
+            item.GenSources = new GenSource[] { Source(7, Line(1)), Source(8, Line(2)) };
+            Expect("locks", string.Join(",", GenSources.LockKeys(item, GenSources.Find("material_out")))
+                == "production_order:7,production_order:8,new:material_out");
+            item.GenSources = null;
+            item.Id = 9;
+            item.Source = Kinds.Find("material_app");
+            Expect("single app locks", string.Join(",", GenSources.LockKeys(item, GenSources.Find("material_out")))
+                == "material_app:9,new:material_out");
+            string plan = string.Join(",", new MfgSrcLock().Add(MfgSrcLock.Component, new int[] { 9, 3, 9, 0 })
+                .Add(MfgSrcLock.Order, 5).Add(MfgSrcLock.Check, 8).Add(MfgSrcLock.Merge, 7).Add(MfgSrcLock.Check, 2).Plan().ToArray());
+            Expect("row locks " + plan, plan == "3:7,4:2,4:8,5:5,6:3,6:9");
+            Expect("link tables", MfgSrcLock.TableOf("material_out", "iMPoIds") == MfgSrcLock.Component
+                && MfgSrcLock.TableOf("product_in", "iMPoIds") == MfgSrcLock.Order
+                && MfgSrcLock.TableOf("product_in", "imergecheckautoid") == MfgSrcLock.Merge
+                && MfgSrcLock.TableOf("product_in", "iCheckIdBaks") == MfgSrcLock.Check);
+        }
+
+        // 表头 red：字段名不分大小写只能给一次。
+        static void CheckRedHead()
+        {
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            Expect("red none", !StockCo.RedHead(null) && !StockCo.RedHead(head));
+            head["red"] = true;
+            Expect("red one", StockCo.RedHead(head));
+            head["Red"] = false;
+            try
+            {
+                StockCo.RedHead(head);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("red twice", ex.Status == 400 && ex.Field == "head.Red");
+                return;
+            }
+            Expect("red twice refused", false);
+        }
+
+        // 数量按 6 位小数比较；修改与生单同一范围，其他类型不核对。
+        static void CheckQtyLimits()
+        {
+            MfgGen.RequireLeft(true, 1m, 1m);
+            MfgGen.RequireLeft(false, 2m, 1m);
+            try
+            {
+                MfgGen.RequireLeft(true, 1.000001m, 1m);
+                Expect("one step over", false);
+            }
+            catch (BridgeException ex)
+            {
+                Expect("one step over", ex.Status == 409);
+            }
+            MfgReq.RequireEditQty(Out, 1.000001m, "lines.iquantity");
+            MfgReq.RequireEditQty(Kinds.Find("sale_out"), 1.0000001m, "lines.iquantity");
+            Refused("edit six", "lines.iquantity", delegate { MfgReq.RequireEditQty(In, 1.0000001m, "lines.iquantity"); });
+            Refused("edit max", "lines.iquantity", delegate { MfgReq.RequireEditQty(Out, 1000000000001m, "lines.iquantity"); });
+        }
+
+        // 替代料出库：新行须挂到替代料自己的子件行；原子件需用量须减少，已到下限或被取整为 0 的除外。
+        static void CheckSubGuard()
+        {
+            MfgGen.MfgLine line = Row("7", "M7", "P1", "10");
+            line.Id = 11;
+            line.Qty = 2m;
+            line.Src["MoDId"] = "21";
+            line.Src["InvCode"] = "I0002";
+            Dictionary<string, object> row = SubRow();
+            Expect("sub linked", MfgGen.SubLinked(row, line));
+            string[] wrong = new string[] { "Swap", "0", "OwnSub", "0", "AllocateId", "11", "AllocateId", "", "MoDId", "22", "AllocInv", "I0001" };
+            for (int i = 0; i < wrong.Length; i += 2)
+            {
+                row = SubRow();
+                row[wrong[i]] = wrong[i + 1];
+                Expect("sub wrong " + wrong[i], !MfgGen.SubLinked(row, line));
+            }
+            MfgGen.RequireSubQty(SubRow(), line);
+            foreach (string key in new string[] { "Iss", "Qty" })
+            {
+                row = SubRow();
+                row[key] = "1.99";
+                try
+                {
+                    MfgGen.RequireSubQty(row, line);
+                }
+                catch (BridgeException ex)
+                {
+                    row = null;
+                    Expect("sub qty " + key, ex.Status == 409);
+                }
+                Expect("sub qty refused " + key, row == null);
+            }
+            Expect("need cut", MfgGen.NeedCut(10m, 9.666666m, 0m, 0.333334m) && MfgGen.NeedCut(10m, 8.95m, 0m, 1m));
+            Expect("need kept", !MfgGen.NeedCut(10m, 10m, 0m, 1m) && !MfgGen.NeedCut(10m, 11m, 0m, 0.1m) && !MfgGen.NeedCut(10m, 10m, 9m, 1m));
+            Expect("need floor", MfgGen.NeedCut(3m, 3m, 3m, 1m) && MfgGen.NeedCut(0m, 0m, -2m, 1m) && MfgGen.NeedCut(2m, 3m, 3m, 1m));
+            Expect("need rounded", MfgGen.NeedCut(10m, 10m, 0m, 0.004m));
+        }
+
+        static Dictionary<string, object> SubRow()
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            string[] pairs = new string[] { "Swap", "1", "OwnSub", "1", "Inv", "i0002", "Qty", "2.0000", "AllocateId", "12", "MoDId", "21", "AllocInv", "I0002", "Iss", "2" };
+            for (int i = 0; i < pairs.Length; i += 2)
+            {
+                row[pairs[i]] = pairs[i + 1];
+            }
+            return row;
+        }
+
+        // 红字判断：写入核对与列表同一口径；采购入库另看表头。
+        static void CheckRedRows()
+        {
+            Dictionary<string, object> state = new Dictionary<string, object>();
+            state["red"] = "0";
+            state["top_qty"] = "-0.5";
+            Expect("red rows", StockCo.RedOk(Out, state) && !StockCo.RedOk(Kinds.Find("purchase_in"), state));
+            state["top_qty"] = "0";
+            Expect("zero row", !StockCo.RedOk(Out, state));
+            state["top_qty"] = null;
+            Expect("no rows", !StockCo.RedOk(Out, state));
+            foreach (string name in new string[] { "material_out", "product_in" })
+            {
+                ListKind kind = ListKinds.Find(name);
+                Expect("list red " + name, kind[ListKind.Red].Contains("h.bredvouch") && kind[ListKind.Red].Contains("b.top_qty < 0")
+                    && ListSql.ApplyOf(kind).Contains(StockCo.TopQty) && ListSql.ApplyOf(kind).Contains(" AS bu"));
+            }
+            Expect("list red head", ListKinds.Find("purchase_in")[ListKind.Red] == "h.bredvouch");
+        }
+
+        static void CheckMeta()
+        {
+            Expect("red kinds", MfgReq.AllowsRed("product_in", "qm_product_check") && !MfgReq.AllowsRed("product_in", "qm_product_reject"));
+            Expect("sub kinds", MfgReq.AllowsSub("material_out", "production_order") && !MfgReq.AllowsSub("material_out", "material_app"));
+            Expect("substituted qty", MfgGen.SubstitutedQty(10m, 2m) == 5m && MfgGen.SubstitutedQty(1m, 3m) == 0.333334m);
+        }
+
+        // 表头来源信息：订单主键取第一行，订单号、产品、订单数量只在各行相同时有。
+        static void CheckHeadSource()
+        {
+            List<MfgGen.MfgLine> lines = new List<MfgGen.MfgLine>();
+            lines.Add(Row("7", "M7", "P1", "10"));
+            Expect("head one", HeadText(lines, false) == "7|M7|P1|10");
+            lines.Add(Row("8", "M8", "P1", "20"));
+            Expect("head orders", HeadText(lines, false) == "7||P1|");
+            Expect("head rejects", HeadText(lines, true) == "7|M7|P1|");
+            lines[1] = Row("7", "M7", "P2", "10");
+            Expect("head products", HeadText(lines, false) == "7|M7||");
+            lines.RemoveAt(1);
+            lines[0].Merged = true;
+            Expect("head merged", HeadText(lines, false) == "7||P1|10");
+        }
+
+        static string HeadText(List<MfgGen.MfgLine> lines, bool codeOfFirst)
+        {
+            Dictionary<string, object> head = MfgGen.HeadSrc(lines, codeOfFirst);
+            return CoRows.Col(head, "MoId") + "|" + CoRows.Col(head, "MoCode") + "|" + CoRows.Col(head, "ProdCode") + "|" + CoRows.Col(head, "MoQty");
+        }
+
+        static MfgGen.MfgLine Row(string order, string code, string product, string qty)
+        {
+            MfgGen.MfgLine line = new MfgGen.MfgLine();
+            line.Src = new Dictionary<string, object>();
+            line.Src["MoId"] = order;
+            line.Src["MoCode"] = code;
+            line.Src["ProdCode"] = product;
+            line.Src["MoQty"] = qty;
+            return line;
+        }
+
+        static Dictionary<string, object> Head()
+        {
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            head["cwhcode"] = "W01";
+            head["crdcode"] = "101";
+            return head;
+        }
+
+        static Dictionary<string, object> Line(int id)
+        {
+            Dictionary<string, object> line = new Dictionary<string, object>();
+            line["source_line_id"] = id;
+            line["quantity"] = 1;
+            return line;
+        }
+
+        static GenSource Source(int id, params object[] lines)
+        {
+            GenSource source = new GenSource();
+            source.Id = id;
+            source.Lines = lines;
+            return source;
+        }
+
+        delegate void Act();
+
+        static void Refused(string name, string field, Act act)
+        {
+            try
+            {
+                act();
+            }
+            catch (BridgeException ex)
+            {
+                Expect(name + " " + ex.Field, ex.Status == 400 && (field == null || ex.Field == field));
+                return;
+            }
+            throw new InvalidOperationException("mfg gen " + name);
+        }
+
+        static void Expect(string name, bool ok)
+        {
+            if (!ok)
+            {
+                throw new InvalidOperationException("mfg gen " + name);
+            }
+        }
+    }
+}

@@ -3,14 +3,14 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的分族报表接线部分（ReportsFamilies）：18 张报表都登记在名单、字段表、读线程池和权限登记表里，
+    // --selftest 的分族报表接线部分（ReportsFamilies）：各张报表都登记在名单、字段表、读线程池和权限登记表里，
     // 登录子系统、规则后缀、金额遮蔽标记符合约定。只测纯逻辑，不连库。各族自己的取值校验与 SQL 在各族的自检里。
     internal static class ReportsFamiliesSelfTest
     {
         static readonly string[] Expected = new string[]
         {
             "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "stock_age",
-            "mo_lines", "dispatch_match",
+            "mo_lines", "mo_allocations", "material_check", "dispatch_match",
             "purchase_analysis", "arrival_otif", "open_orders", "sales_price_history", "customer_churn", "sales_otif",
             "receipts_payments", "notes_due", "cash_flow", "close_check", "ia_anomalies", "cost_unit", "ca_inputs",
             "arap_pending_vouchers", "options",
@@ -18,7 +18,8 @@ namespace U8Co
             "cash_flow_detail", "cash_flow_vouchers",
             "bank_diary", "cash_diary", "funds_daily",
             "ia_journal", "ia_ledger", "ia_en_summary",
-            "stock_forecast", "sales_margin"
+            "stock_forecast", "sales_margin",
+            "purchase_price_history", "inspection_pending", "unbilled_receipts", "purchase_receipts_daily"
         };
 
         public static void Run()
@@ -31,7 +32,7 @@ namespace U8Co
             CheckColumnPlans();
         }
 
-        // 名单：18 张、不重复，都在 Reports.Names 里，ReportsFamilies 认得。
+        // 名单：张数一致、不重复，都在 Reports.Names 里，ReportsFamilies 认得。
         static void CheckNames()
         {
             Expect("fam count", ReportsFamilies.Names.Length == Expected.Length);
@@ -74,12 +75,15 @@ namespace U8Co
                 new string[] { "purchase_analysis", "PU" }, new string[] { "arrival_otif", "PU" },
                 new string[] { "open_orders", "SA" }, new string[] { "sales_price_history", "SA" },
                 new string[] { "customer_churn", "SA" }, new string[] { "dispatch_match", "SA" }, new string[] { "sales_otif", "SA" },
-                new string[] { "mo_lines", "MO" }, new string[] { "cash_flow", "GL" },
+                new string[] { "mo_lines", "MO" }, new string[] { "mo_allocations", "MO" },
+                new string[] { "material_check", "MO" }, new string[] { "cash_flow", "GL" },
                 new string[] { "close_check", "GL" }, new string[] { "ia_anomalies", "IA" }, new string[] { "cost_unit", "GL" },
                 new string[] { "cost_finished", "GL" }, new string[] { "cost_wip", "GL" },
                 new string[] { "ca_inputs", "GL" }, new string[] { "ia_journal", "IA" },
                 new string[] { "ia_ledger", "IA" }, new string[] { "ia_en_summary", "IA" },
-                new string[] { "stock_forecast", "ST" }, new string[] { "sales_margin", "SA" }
+                new string[] { "stock_forecast", "ST" }, new string[] { "sales_margin", "SA" },
+                new string[] { "purchase_price_history", "PU" }, new string[] { "inspection_pending", "QM" },
+                new string[] { "unbilled_receipts", "PU" }, new string[] { "purchase_receipts_daily", "PU" }
             };
             for (int i = 0; i < fixedSubs.Length; i++)
             {
@@ -109,8 +113,8 @@ namespace U8Co
                     ExpectKey(name, Body(null, null), "report:" + name);
                     continue;
                 }
-                // 待制单清单按 flag（AR / AP）分条，在 WorkSelfTest 里核对。
-                if (name == ReportsArapPendReq.Name)
+                // 待制单清单按 flag（AR / AP）分条，在 WorkSelfTest 里核对；价格历史、待检队列分多条，在 PuListSelfTest 里核对。
+                if (name == ReportsArapPendReq.Name || name == ReportsPuReq.PriceHistory || name == ReportsPuReq.Inspection)
                 {
                     continue;
                 }
@@ -159,16 +163,20 @@ namespace U8Co
             ExpectPlan("receipts_payments", Body("side", "ar"), "", "VCH_AR48");
             ExpectPlan("receipts_payments", Body("side", "ap"), "", "VCH_AP49");
             ExpectPlan("ia_anomalies", Body(null, null), "unbilled", "24");
+            ExpectPlan("purchase_price_history", Body("source", "receipt"), "", "24");
+            ExpectPlan("purchase_price_history", Body(null, null), "", "25");
+            ExpectPlan("unbilled_receipts", Body(null, null), "", "24");
+            ExpectPlan("purchase_receipts_daily", Body(null, null), "", "24");
             ExpectPlan("stock_summary", Body(null, null), "", "0303");
             ExpectPlan("stock_age", Body(null, null), "", "0303");
             ExpectPlan("sales_margin", Body(null, null), "", "0303");
             ExpectPlan("sales_margin", Body(null, null), "", "07");
             string[] plain = new string[]
             {
-                "mo_lines", "dispatch_match",
+                "mo_lines", "mo_allocations", "material_check", "dispatch_match",
                 "qm_indicators", "qm_pass_rate", "production_daily", "mo_progress", "mo_consumption", "arrival_otif", "sales_otif", "notes_due",
                 "cash_flow", "cash_flow_detail", "cash_flow_vouchers", "close_check", "cost_unit", "ca_inputs", "cost_finished", "cost_wip",
-                "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options", "stock_forecast"
+                "bank_diary", "cash_diary", "funds_daily", "arap_pending_vouchers", "options", "stock_forecast", "inspection_pending"
             };
             for (int i = 0; i < plain.Length; i++)
             {

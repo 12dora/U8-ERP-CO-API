@@ -10,7 +10,7 @@ types: arrival
 
 ## 读取 {#load}
 
-按主键读取到货单的表头、表体和审核状态。
+按主键读取到货单的表头、表体和审核状态。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -31,6 +31,7 @@ type: arrival
 ```
 
 - 返回结构、字段裁剪和 `masked_fields` 见[读取](../../guide/vouchers.md#load)。
+- 报检、入库回写到货行累计数量（`finspectquantity`、`fvalidinquan` 等）时到货单的行版本不变，列表增量看不到；见[单据事件](../../events.md)的「到货单的执行进度」。
 
 ## 列表 {#list}
 
@@ -51,7 +52,7 @@ type: arrival
 {"ok": true, "type": "arrival",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-16", "ven_code": "V900001",
             "verified": false, "closed": false, "red": false}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 - 只列蓝字到货单（`iBillType` 为 0 或空）。过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。
@@ -120,7 +121,18 @@ type: arrival
 | `lines` | 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（`PO_Podetails.ID`）、`quantity`，可选覆盖无税单价 `ioricost`、含税单价 `ioritaxcost`（两者互斥）与税率 `itaxrate`；不给时取采购订单行价格 |
 | 剩余数量 | U8 按采购选项 `PU.bOverPO` 校验到货上限：关闭时不超过订单数量 `iQuantity`，打开时上限 `iQuantity × (1 + fInExcess)`（存货档案）；超限返回 409 `u8_rejected`（U8 原文） |
 | 不支持 | 浮动换算率存货、带自由项的订单行、按除法折算的外币订单，返回 409 `state_mismatch` |
-| `head` | 只收 `cWhCode`（缺省存货默认仓库）、`dDate`（缺省登录日期）、`cMemo`、`cDepCode`（缺省订单部门），键名不分大小写 |
+| `head` | `cWhCode`（缺省存货默认仓库）、`dDate`（缺省登录日期）；`cMemo`、`cDepCode`、`cPersonCode`、`cPTCode`、`iTaxRate`、`iExchRate` 和 `cdefine1`–`cdefine16` 不给时取订单。给空串：`cMemo`、`cPersonCode`、`cdefine1`–`cdefine16` 留空，`cPTCode` 取默认采购类型，其余同不给；`cPayCode`（付款条件）、`cSCCode`（发运方式）不给就不写。键名不分大小写 |
+| 行 | 另可带仓库 `cWhCode`、备注 `cbMemo`、`cdefine22`–`cdefine37`；备注和自定义项不给时取订单行（与 U8 客户端参照订单一致），给空串即留空。没有自带税率的行按表头给的 `iTaxRate` |
+| 汇率 | 本位币只能是 1，否则 400 |
+
+- 部门、业务员、采购类型、付款条件、发运方式的编码由 U8 保存时核对，不正确时 409 `u8_rejected`（U8 原文）。
+参照多张采购订单用 `sources` 代替 `id` 和 `lines`：
+
+| 项 | 规则 |
+| --- | --- |
+| 格式 | `[{"id": 订单 POID, "lines": [...]}, ...]`，通用规则见[多张来源](../../guide/vouchers.md#generate-sources) |
+| 一致性 | 各张订单同供应商、币种、汇率、业务类型，否则 `409 state_mismatch`（`field` 为 `sources.<i>`）；部门、业务员、采购类型、税率可以不同 |
+| 表头 | 部门、业务员、采购类型、税率、订单号 `cpocode` 取第一张订单；每行的订单号、缺省税率取自己的订单 |
 
 - 保存后在同一事务里核对订单行的累计到货数 `iArrQTY`、`fPoArrQuantity` 按本次数量回写，累计到货金额 `iArrMoney` 按原币价税合计 `iOriSum` 回写；不符回滚并返回 409 `u8_rejected`。
 - U8 已自行提交而核对不过时返回 504 `outcome_unknown`：单据已落库，需人工核对。
@@ -149,7 +161,7 @@ type: arrival
 ```
 
 - 增减数量不超过采购订单行上限；删行后至少留一行。
-- 新增行（`op: "add"`）只能引用本单已有行所在的采购订单：带 `source_line_id`、`iquantity`，可选 `ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`；按本单表头汇率与税率计算。
+- 新增行（`op: "add"`）参照采购订单行，可以是本单还没有引用的订单（须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`；表头订单号不变）：带 `source_line_id`、`iquantity`，可选 `ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`；按本单表头汇率与税率计算。
 - 已报检、已入库或有拒收数量（[到货拒收单](arrival-reject.md)）时返回 409 `state_mismatch`。
 - 改数量或新增行后复查订单行未关闭（`cbCloser`）且不超过可到货上限：`PU.bOverPO` 关闭时 `iQuantity - iArrQTY`，打开时 `iQuantity × (1 + fInExcess) - iArrQTY`；超限返回 409。
 - 保存后核对订单行 `iArrQTY`、`fPoArrQuantity`、`iArrMoney` 按差额回写；不符回滚并返回 409 `u8_rejected`，U8 已自行提交时返回 504 `outcome_unknown`。

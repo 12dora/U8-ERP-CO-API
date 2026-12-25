@@ -70,9 +70,10 @@ def test_duplicate_across_lines_of_same_inventory() -> None:
     assert all("serials" not in row for row in rest)
 
 
-def test_red_purchase_in_refuses_serials() -> None:
+@pytest.mark.parametrize("kind", ["purchase_in", "material_out"])
+def test_red_create_refuses_serials(kind: str) -> None:
     fake = FakeBridge()
-    body = _auth(type="purchase_in", head={**_HEAD, "red": True}, lines=[_line(["SN1", "SN2"])])
+    body = _auth(type=kind, head={**_HEAD, "red": True}, lines=[_line(["SN1", "SN2"])])
     done = _client(fake).post(_CREATE, json=body)
     assert done.status_code == 400, done.text
     assert done.json()["error"]["field"] == "lines.0.serials"

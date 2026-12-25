@@ -8,9 +8,9 @@ namespace U8Co
     // 核对失败时回滚并 409；U8 已自行提交时由 StockCall.AfterCheck 改报 504。
     internal static partial class StockGen
     {
-        const string TrSumSql = "select convert(varchar(40), isnull(iTvSumQuantity,0)) from ST_AppTransVouchs where autoID=?";
-        const string TrLockSql = "select b.cBCloser as Closer, convert(varchar(40), isnull(b.iTvChkQuantity,0)) as Chk,"
-            + " convert(varchar(40), isnull(b.iTvSumQuantity,0)) as Summed"
+        const string TrSumSql = "select convert(varchar(40), convert(decimal(28,10), isnull(iTvSumQuantity,0))) from ST_AppTransVouchs where autoID=?";
+        const string TrLockSql = "select b.cBCloser as Closer, convert(varchar(40), convert(decimal(28,10), isnull(b.iTvChkQuantity,0))) as Chk,"
+            + " convert(varchar(40), convert(decimal(28,10), isnull(b.iTvSumQuantity,0))) as Summed"
             + " from ST_AppTransVouchs b with (updlock, holdlock) where b.autoID=?";
         const string TrLinkedSql = "select count(*) from TransVouchs where ID=? and iTRIds=?";
         const string TrUsedSql = "select convert(varchar(20), t.iTRIds) as Line, convert(varchar(40), sum(isnull(t.iTVQuantity,0))) as Qty"
@@ -48,7 +48,7 @@ namespace U8Co
 
         static void TrSame(decimal now, decimal expect, string message)
         {
-            if (Math.Abs(now - expect) > 0.000001m)
+            if (!StockUnits.QtySame(now, expect))
             {
                 throw new BridgeException(409, "u8_rejected", message);
             }

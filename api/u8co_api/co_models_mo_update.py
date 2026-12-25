@@ -15,13 +15,13 @@ LINES_MAX = 50
 _ID_MAX = 2147483647
 _HEAD = {"remark": 255}
 # 行上可改的文本字段和最大长度；qty 另查。自定义项只收文本型（Define22–25 是 nvarchar(60)，Define28–33 是 nvarchar(120)）。
-_LINE_TEXT = {"due_date": 10, "remark": 255, "inv_code": 60}
-_NO_START = "暂不支持修改开工日期（U8 重建子件时不重算需求日期）"
+_LINE_TEXT = {
+    "start_date": 10, "due_date": 10, "remark": 255, "mo_type": 20, "dept_code": 12, "wh_code": 10, "inv_code": 60
+}
 _DEFINES = {f"define{n}": 60 for n in (22, 23, 24, 25)} | {f"define{n}": 120 for n in range(28, 34)}
 _LINE_KEYS = {
-    "op": 0, "line_id": 0, "qty": 0, "start_date": 0, "allocations": 0, "components": 0, **_LINE_TEXT, **_DEFINES
+    "op": 0, "line_id": 0, "qty": 0, "allocations": 0, "components": 0, **_LINE_TEXT, **_DEFINES
 }
-_NOT_EMPTY = ("remark", "inv_code", *_DEFINES)
 
 
 def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> bool:
@@ -30,7 +30,6 @@ def check_mo_update(kind: str, head: dict | None, lines: list[dict] | None) -> b
         return False
     head = head or {}
     _only(head, _HEAD)
-    _not_empty(head, "remark")
     _text(head, "remark", 255, required=False)
     rows = lines or []
     if not rows and all(value is None for value in head.values()):
@@ -61,8 +60,8 @@ def _check_line(row: dict, seen: set[int]) -> None:
         raise ValueError("修改行至少再改一个字段")
     for key, limit in {**_LINE_TEXT, **_DEFINES}.items():
         _text(row, key, limit, required=False)
-    for key in _NOT_EMPTY:
-        _not_empty(row, key)
+    # 其余文本字段送空串表示清空；存货只用于核对。
+    _not_empty(row, "inv_code")
     if _get(row, "qty") is not None:
         check_qty(_get(row, "qty"), "qty")
     if _get(row, "allocations") is not None:
@@ -71,11 +70,12 @@ def _check_line(row: dict, seen: set[int]) -> None:
 
 
 def _dates(row: dict) -> None:
-    # 开工日期不开放；完工日期不早于库里的开工日期由桥核对。
-    if _get(row, "start_date") is not None:
-        raise ValueError(_NO_START)
-    if _get(row, "due_date") is not None:
-        _date(_get(row, "due_date"), "due_date")
+    # 只给一个日期时，和库里另一个日期的先后由桥核对。
+    start, due = _get(row, "start_date"), _get(row, "due_date")
+    start = None if start is None else _date(start, "start_date")
+    due = None if due is None else _date(due, "due_date")
+    if start is not None and due is not None and due < start:
+        raise ValueError("due_date 不能早于 start_date")
 
 
 def _line_id(value: object, seen: set[int]) -> None:
@@ -89,7 +89,7 @@ def _line_id(value: object, seen: set[int]) -> None:
 def _not_empty(row: dict, key: str) -> None:
     value = _get(row, key)
     if isinstance(value, str) and not value.strip():
-        raise ValueError(key + " 不能清空（U8 接口不写空值）")
+        raise ValueError(key + " 不能为空")
 
 
 class CoMoSubsChanged(BaseModel):

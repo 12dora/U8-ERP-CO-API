@@ -230,7 +230,7 @@ _FIXED_BEFORE = (
     "20|C2|2|2.000000|1.000000|5.000|0.000|||2.1000||1.000000|1",
 )
 _FIXED_AFTER = (
-    "10|C1|1|1.000000|3.000000|3.000|0.000|||1.0300||3.000000|1",
+    "10|C1|1|1.000000|3.000000|3.000|0.000|||1.0299||3.000000|1",
     "20|C2|2|2.000000|1.000000|5.000|0.000|||2.1000||3.000000|1",
 )
 _AUX_BEFORE = (
@@ -238,7 +238,7 @@ _AUX_BEFORE = (
     "20|C2|1|1.000000|1.000000|0.000|0.000|||1.0000||1.000000|1",
 )
 _AUX_AFTER = (
-    "10|91950007|1|2.345678|1.000000|0.000|0.000|1.000000|2.345678|7.0370|3.00|3.000000|1",
+    "10|91950007|1|2.345678|1.000000|0.000|0.000|1.000000|2.345678|7.0371|3.00|3.000000|1",
     "20|C2|1|1.000000|1.000000|0.000|0.000|||3.0000||3.000000|1",
 )
 
@@ -314,44 +314,12 @@ class MoAllocTests(unittest.TestCase):
         line = client.bodies(_CREATE)[0]["lines"][0]
         self.assertEqual((line["inv_code"], line["base_qty_d"]), ("91950007", 1))
 
-    def test_aux_inconsistent_expects_documented_409(self) -> None:
-        mixed = (_AUX_BEFORE[0].replace("|1.000000|2.345678|", "|0.426319|2.345678|"), _AUX_BEFORE[1])
-        client = _mo_client(5)
-        client.answers[_UPDATE] = [U8CoError(409, "state_mismatch", "第 1 行子件 91950007 辅计量用量与主用量不一致（取决于存货的 BOM 展开单位）", "")]
-        status, detail = _run(mo.mo_allocate_aux, client, _mo_sql(mixed, mixed))
-        self.assertEqual(status, "PASS", detail)
-        self.assertIn("辅用量 0.426319", detail)
-        self.assertIn("按文档 409", detail)
-        self.assertEqual(_routes(client)[-8:-5], ["vouchers/delete", "vouchers/verify", "vouchers/delete"])
-
-    def test_aux_inconsistent_but_changed_or_saved_fails(self) -> None:
-        mixed = (_AUX_BEFORE[0].replace("|1.000000|2.345678|", "|0.426319|2.345678|"), _AUX_BEFORE[1])
-        changed = (mixed[0], _AUX_BEFORE[1].replace("|1.0000|", "|3.0000|"))
-        client = _mo_client(5)
-        client.answers[_UPDATE] = [U8CoError(409, "state_mismatch", "辅计量用量与主用量不一致", "")]
-        status, detail = _run(mo.mo_allocate_aux, client, _mo_sql(mixed, changed))
-        self.assertEqual(status, "FAIL")
-        self.assertIn("409 后子件变了", detail)
-        status, detail = _run(mo.mo_allocate_aux, _mo_client(5), _mo_sql(mixed, _AUX_AFTER))
-        self.assertEqual(status, "FAIL")
-        self.assertIn("应 409", detail)
-
-    def test_aux_mixed_rule(self) -> None:
-        def row(text: str) -> dict[str, str]:
-            return dict(zip(mo.ALLOC_COLS, text.split("|"), strict=True))
-
-        self.assertEqual(mo.aux_mixed([row(_AUX_BEFORE[0]), row(_AUX_BEFORE[1])]), [])
-        empty = row(_AUX_BEFORE[0].replace("|1.000000|2.345678|", "||2.345678|"))
-        self.assertEqual(mo.aux_mixed([empty])[0][1], "有换算率却没有辅计量用量")
-        off = row(_AUX_BEFORE[0].replace("|1.000000|2.345678|", "|0.999990|2.345678|"))
-        self.assertEqual(mo.aux_mixed([off])[0][1], "辅计量用量与主用量不一致")
-
-    def test_formula_mismatch_after_update_fails_after_cleanup(self) -> None:
+    def test_ratio_mismatch_after_update_fails_after_cleanup(self) -> None:
         after = (_FIXED_AFTER[0], _FIXED_AFTER[1].replace("|2.1000|", "|6.3000|"))
         client = _mo_client(1)
         status, detail = _run(mo.mo_allocate_fixed_scrap, client, _mo_sql(_FIXED_BEFORE, after))
         self.assertEqual(status, "FAIL")
-        self.assertIn("算法不符", detail)
+        self.assertIn("按比例重算不符", detail)
         self.assertIn("行 20", detail)
         self.assertEqual(client.answers[_DELETE], [])
         self.assertEqual(client.answers[_ARC_D], [])
@@ -372,7 +340,8 @@ class MoAllocTests(unittest.TestCase):
 
     def test_create_mismatch_is_only_noted(self) -> None:
         before = (_FIXED_BEFORE[0].replace("|0.3433|", "|0.3333|"), _FIXED_BEFORE[1])
-        status, detail = _run(mo.mo_allocate_fixed_scrap, _mo_client(1), _mo_sql(before, _FIXED_AFTER))
+        after = (_FIXED_AFTER[0].replace("|1.0299|", "|0.9999|"), _FIXED_AFTER[1])
+        status, detail = _run(mo.mo_allocate_fixed_scrap, _mo_client(1), _mo_sql(before, after))
         self.assertEqual(status, "PASS", detail)
         self.assertIn("新建时与算法不符", detail)
 
@@ -383,7 +352,7 @@ class MoAllocTests(unittest.TestCase):
         self.assertEqual(status, "N/A")
         self.assertEqual(client.calls, [])
 
-    def test_expected_follows_bridge_formula(self) -> None:
+    def test_expected_follows_u8_formula(self) -> None:
         row = dict(zip(mo.ALLOC_COLS, _AUX_AFTER[0].split("|"), strict=True))
         self.assertEqual(mo.expected(row, (4, 2)), (Decimal("7.0370"), Decimal("3.00")))
         fixed = dict(zip(mo.ALLOC_COLS, _FIXED_AFTER[1].split("|"), strict=True))

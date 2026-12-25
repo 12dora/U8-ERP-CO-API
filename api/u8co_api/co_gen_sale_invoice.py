@@ -1,9 +1,8 @@
-"""销售发票参照发货单或退货单（vouchers/generate，type=sale_invoice）的多来源形状、混开净额校验与扩展自定义项。
+"""销售发票参照发货单或退货单（vouchers/generate，type=sale_invoice）的行与表头校验：多来源、混开净额与扩展自定义项。
 
-与桥 SaleInvSources、SaleGenInvPlan、SaleGenInvRed、SaleGenRed、SalePinsInv 一致。
+与桥 GenSources、SaleGenInvPlan、SaleGenInvRed、SaleGenRed、SalePinsInv 一致。
 
-- sources：[{id: 发货单 / 退货单 DLID, lines: [...]}, ...]，1 到 200 张、DLID 不重复，各张 lines 合计 1 到 VOUCHER_LINES_MAX 行，
-  与 id + lines 互斥；单张的 id + lines 是 n = 1 的同一条路径。用于参照发货单（source_type 省略或 dispatch，
+- sources（形状与通用限制见 co_gen_sources）：单张的 id + lines 是 n = 1 的同一条路径。用于参照发货单（source_type 省略或 dispatch，
   可并入已开票退货单 bReturnFlag=1 且 bneedbill=1）或参照多张退货单单独开红票（source_type=sale_return）；红冲不收。
 - 蓝字发票（source_type 省略或 dispatch）：同一客户、业务类型、币种、汇率、表头税率，每张非期初、已审核、未关闭；
   蓝字行 quantity 为正、红字退货行 quantity 为负（未开票退货 bneedbill=0 返回 400 return_not_billable），
@@ -22,17 +21,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from decimal import Decimal
-
-from pydantic import BaseModel, ConfigDict, Field
+from typing import TYPE_CHECKING
 
 from u8co_api.co_gen_red_sale import check_red_sale_sources
 from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 from u8co_api.co_models import Cell
 from u8co_api.co_sale_pins import check_invoice_head_pins, check_invoice_line_pins, check_invoice_rate
-from u8co_api.config import allow_mixed_return_invoices
 from u8co_api.errors import ApiError
 
-_ID_MAX = 2147483647
+if TYPE_CHECKING:
+    from u8co_api.co_gen_sources import CoGenSource
+
 _MAX_LINES = VOUCHER_LINES_MAX
 
 LINE_PINS_HELP = (
@@ -50,14 +49,6 @@ SOURCES_HELP = (
     "- source_type=sale_return 时全部来源须为已开票退货单（须开启桥 allowMixedReturnInvoices），行 quantity 传正数由桥取负。\n"
     "- " + LINE_PINS_HELP
 )
-
-
-class CoInvSource(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: int = Field(..., gt=0, le=_ID_MAX, description="来源发货单或退货单主键 DLID")
-    lines: list[dict[str, Cell]] = Field(
-        ..., min_length=1, max_length=_MAX_LINES, description="这张来源单要开票的行，形状同 vouchers/generate 的 lines"
-    )
 
 
 def _row_isum(row: dict) -> Decimal | None:
@@ -105,11 +96,16 @@ def check_invoice_net(rows: list[dict]) -> None:
     _check_net_isum(rows)
 
 
-def _check_dispatch_sources(
+def check_sale_sources(
+    source: str,
     head: dict | None,
-    sources: list[CoInvSource],
+    sources: list[CoGenSource],
     row_check: Callable[[dict, set[int]], None],
 ) -> None:
+    """销售发票多来源的行与表头校验（来源类型与张数已由 co_gen_sources 校验）：退货单走红字发票，发货单逐行校验并查混开净额。"""
+    if source == "sale_return":
+        check_red_sale_sources(head, sources)
+        return
     check_invoice_head_pins(head)
     check_invoice_rate(head)
     seen: set[int] = set()
@@ -120,36 +116,6 @@ def _check_dispatch_sources(
             check_invoice_line_pins(row, f"sources.{s_idx}.lines.{l_idx}")
             all_rows.append(row)
     check_invoice_net(all_rows)
-
-
-def check_invoice_sources(
-    kind: str,
-    source: str,
-    plain: tuple[int | None, list | None] | tuple[int | None, list | None, dict | None],
-    sources: list[CoInvSource],
-    row_check: Callable[[dict, set[int]], None],
-) -> None:
-    """多来源给参照发货单（开关开启后可混入已开票退货单，或参照多张退货单）的销售发票；不与 id、lines 同时给；DLID 不重复；合计行数。"""
-    allow_mixed = allow_mixed_return_invoices()
-    if kind != "sale_invoice" or (source != "dispatch" and not (allow_mixed and source == "sale_return")):
-        msg = (
-            "sources 只用于参照发货单或退货单生成销售发票（type=sale_invoice，source_type 省略、dispatch 或 sale_return）"
-            if allow_mixed
-            else "sources 只用于参照发货单生成销售发票（type=sale_invoice，source_type 省略或 dispatch）"
-        )
-        raise ValueError(msg)
-    if plain[0] is not None or plain[1] is not None:
-        raise ValueError("sources 不能与 id、lines 同时给出")
-    ids = {one.id for one in sources}
-    if len(ids) != len(sources):
-        raise ValueError("来源发货单重复")
-    if sum(len(one.lines) for one in sources) > _MAX_LINES:
-        raise ValueError(f"各来源合计的明细必须是 1 到 {_MAX_LINES} 行")
-    head = plain[2] if len(plain) > 2 else None
-    if source == "sale_return":
-        check_red_sale_sources(head, sources)
-        return
-    _check_dispatch_sources(head, sources, row_check)
 
 
 def check_invoice_lines(

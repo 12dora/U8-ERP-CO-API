@@ -433,7 +433,7 @@ namespace U8Co
                 decimal was = before[kv.Key];
                 CoRows.Note(item, "回写 " + label + " " + kv.Key.ToString(CultureInfo.InvariantCulture) + " "
                     + Show(was) + "→" + Show(now) + " 应变 " + Show(kv.Value));
-                if (Math.Abs(now - was - kv.Value) > 0.000001m)
+                if (!StockUnits.QtySame(now - was, kv.Value))
                 {
                     miss = true;
                 }

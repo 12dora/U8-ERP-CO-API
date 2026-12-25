@@ -5,7 +5,7 @@ namespace U8Co
 {
     // 无来源材料出库单（SrcLess）：USERPCO.Insert("11")，csource=库存，表体不写 iMPoIds（AllocateId），U8 不回写 IssQty。
     // 表头同参照生产订单的那组（MfgGenDom.StampHead）去掉生产订单号、产品、订单数量；收发类别必须由调用方给（同生单，MfgReq.NeedRd）。
-    // 编号、Insert、回读（Confirmed / AfterSaved）同 MfgGen.Insert。删除走 MfgGen.Delete（来源库存另放行，见 MfgGenMo）。
+    // 编号、Insert、认定新单和回读（RunSaved）同 MfgGen.Insert。删除走 MfgGen.Delete（来源库存另放行，见 MfgGenMo）。
     // 行上可带货位 cposition，核对同生单（MfgGen.CheckPositions）。
     internal static partial class MfgGen
     {
@@ -23,6 +23,8 @@ namespace U8Co
             job.Lines = new List<MfgLine>();
             string date = MfgReq.Text(head, "ddate");
             job.Date = date.Length > 0 ? date : (ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
+            // 表头 red=true 是退料：请求数量为正，行数量写负数（U8 客户端的退料单不标 bredvouch）。
+            job.Red = StockCo.RedHead(head);
             job.RdCode = MfgReq.NeedRd(head, false);
             job.DeptCode = MfgReq.Text(head, "cdepcode");
             CheckArchives(ctx.Conn, job, false);
@@ -80,6 +82,7 @@ namespace U8Co
                 domB = Blank(ctx.Conn, job.Kind, false);
                 FreeHead(job, domH);
                 FreeBody(job, domB);
+                StockProject.Stamp(ctx, domB, ctx.Item.Lines);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -88,9 +91,8 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.InsertArgs(job.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
-                StockCall.RunAt(ctx, co, StockSnSave.Wrap(ctx, job.Kind, ctx.Item.Lines, at));
-                int newId = Confirmed(ctx, job.Kind, code, args[6]);
-                return AfterSaved(job, newId, code);
+                at = StockSnSave.Wrap(ctx, job.Kind, ctx.Item.Lines, at);
+                return RunSaved(job, co, StockPosLines.WrapNew(ctx, co, job.Kind, at), domH);
             }
             finally
             {
@@ -150,7 +152,7 @@ namespace U8Co
                     Put(dom, row, schema, "editprop", "A");
                     Put(dom, row, schema, "autoid", "");
                     Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "cInvCode"));
-                    Put(dom, row, schema, "iquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
+                    Put(dom, row, schema, "iquantity", (job.Sign * line.Qty).ToString("0.######", CultureInfo.InvariantCulture));
                     Put(dom, row, schema, "bcosting", "1");
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     Copy(dom, row, schema, "cbatch", line.Batch);

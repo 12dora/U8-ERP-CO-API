@@ -48,10 +48,10 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 | `ST`（库存） | 单据：`purchase_in`、`other_in`、`other_out`、`product_in`、`material_out`、`sale_out`、`stock_opening`、`transfer`、`shape_change`、`assembly`、`disassembly`、`transfer_request`、`stock_check`、`position_adjust`、`material_app` |
 | `ST`（库存） | 报表：现存量、库存台账 / 汇总 / 货位 / 批次 / 库龄 / 展望、库存期初、产成品入库日报、经营管理产量段 |
 | `SA`（销售） | `sale_order`、`dispatch`、`sale_invoice`、`sale_return`、`sale_return_apply`、`sale_quote`、`inventory_price_adjust`；销售统计与毛利 / 信用 / 价格表 / 订单执行 / 经营管理销售分析 |
-| `PU`（采购） | `purchase_order`、`arrival`、`purchase_invoice`、`purchase_return`、`arrival_reject`、`purchase_requisition`、`purchase_settle`；采购综合统计、到货时效 |
+| `PU`（采购） | `purchase_order`、`arrival`、`purchase_invoice`、`purchase_return`、`arrival_reject`、`purchase_requisition`、`purchase_settle`；采购综合统计、到货时效、价格历史、未开票入库、采购入库日报（后三张的入库行仓库按 `ST` 的仓库选项，同 `purchase_in`） |
 | `AR` / `AP`（应收 / 应付） | `ar_receipt`、`ar_bill`、`ar_refund`、`ar_note` / `ap_payment`、`ap_bill`、`ap_refund`、`ap_note`；应收 / 应付余额、账龄、明细、核销记录、收付款、到期票据、待制单清单、经营管理往来账期 |
 | `IA`（存货核算） | `ia_adjust`；存货流水账 / 明细账 / 发出商品汇总 / 存货核算异常、暂估成本录入 |
-| `QM`（质量） | 各类报检单、检验单、不良品处理单及质量统计表（客户 / 供应商 / 仓库只按账套开关过滤） |
+| `QM`（质量） | 各类报检单、检验单、不良品处理单、质量统计表及待检队列（按阶段沿用报检单、检验单的规则；客户 / 供应商 / 仓库只按账套开关过滤） |
 | `MO` / `BO`（生产 / 清单） | `production_order` 及生产订单报表（`MO`，存货与仓库只按账套开关过滤）；`bom` 及物料清单展开（`BO`，不控存货） |
 | `FA`（固定资产） | `fa_card`、固定资产变动单与折旧报表（部门只按账套开关过滤） |
 | `GL`（总账） | 总账凭证、科目余额表按 `bQryCtlSubj` 过滤；辅助余额表、明细账、现金流量明细 / 凭证、出纳日记账、经营管理损益、总账结转的辅助项只按账套开关过滤 |
@@ -74,7 +74,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 读取行为：
 
-| 情形 | 列表（`vouchers/list`、`archives/list`、`stock/current`、`gl/vouchers/list`、报表） | 读取单张（`vouchers/load`、`archives/get`、`gl/vouchers/load`、`workflow/state`、`history`） |
+| 情形 | 列表（`vouchers/list`、`archives/list`、`stock/current`、`stock/position_moves`、`gl/vouchers/list`、报表） | 读取单张（`vouchers/load`、`archives/get`、`gl/vouchers/load`、`workflow/state`、`history`） |
 | --- | --- | --- |
 | 表头对象不在授权内 | 这一行不出现，200 | 403 `no_permission`「没有该单据的数据权限」（档案是「没有该档案的数据权限」） |
 | 受控列为空 | 这一行不出现（本来可为空的列除外：如采购入库单上的客户，采购、库存单据的业务员，收付款单与应收应付单的部门和业务员） | 403 |
@@ -111,6 +111,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 
 - `vouchers/load` 的 `head`、`lines`、`positions` 的值可以是 `null`，顶层带 `masked_fields`。
 - `load_many` 每个条目带自己的 `masked_fields`，信封上是并集。
+- 库存单据的货位列无权查看时，`lines[].positions[].cposcode` 和 `lines[].serials[]` 的 `position`、`in_position` 一并置空。
 - `list`、`search` 和报表的条目同样带 `null`。
 - `fields` 投影时 `items[].masked_fields` 总是保留；`compact=true` 去掉值为 `null` 的键，被遮的字段名仍在 `masked_fields` 里。
 - 预演响应的 `docs` 映像同样按字段权限遮蔽，见 [写入](writes.md#dry-run-response)。
@@ -172,7 +173,7 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
   - 本人在同一对象、同一字段上有不含 `N` 的行时角色的拒绝不算；本人已拒绝时角色放不开。
   - 账套主管不受限；对象的数据权限管理员（`iAdmin`，只管记录级）不免遮。
 - 字段名比对时去掉 `B;`、`T;` 这类前缀，报表对象的中文列名（如「原币无税金额」）换成物理列名。
-- 单据读取先按列表同一套条件在表头表上探一次：越权直接 403，不走 COM 读取；按类型条件探不到时照常读取，读到后再核对。
+- 单据读取先按列表同一套条件在表头表上探一次：越权直接 403，不读单据；读完再核对一次，读取期间被改到权限之外的也是 403，期间被删除的是 404。
 - 审计 `detail` 只记置空的字段个数（`masked=<n>`），不记字段名。
 - 每个读路由可接受的功能 id 登记在桥的 `PermRegistry*.cs`，对应 U8 授权目录（`UA_Auth`、`UA_Menu`）。
 - 字段权限遮蔽用 `PermMask`；字段权限会遮金额时由 `PermMask.WillMaskAmounts` 在查询前判断。
@@ -214,9 +215,12 @@ summary: 接口按调用的 U8 操作员检查功能、数据、字段三类权�
 | `reports/receipts_payments` | `side=ar` 为收款单 `VCH_AR48`、`VCH_AR49`，`side=ap` 为付款单 `VCH_AP48`、`VCH_AP49`（遮 `amount`、`refund_amount`、`net_amount`） |
 | `reports/purchase_analysis` | `source=invoice` 为采购发票 `25`，`source=receipt` 为 `24`，另加采购综合统计表 |
 | `reports/ia_anomalies` | 只遮 `unbilled` 段（`est_amount`），对象 `24` |
+| `reports/purchase_price_history` | 随来源单据：订单 `88`，入库单 `24`，发票 `25`（遮 `amount`、`amount_tax`、`unit_price`、`unit_price_tax`） |
+| `reports/unbilled_receipts` | 对象 `24`（遮 `est_amount`） |
+| `reports/purchase_receipts_daily` | 对象 `24` 加采购综合统计表（遮 `amount`） |
 | `reports/ia_journal`、`ia_ledger`、`ia_en_summary` | 各自的报表视图对象（流水账 `IA[__]流水账`；明细账 `5a981275-…`、`e41f8866-…`；发出商品汇总表 `463aeba9-…`）加出入库单列表的并集（遮 `*_amt`、`amt`、`unit_cost`）；报表对象上的任何拒绝都按金额组处理 |
 | `reports/stock_summary`（`include_amount`）、`reports/stock_age` | 各自的报表对象加出入库单列表的并集（遮 `*_amt`、`unit_cost`、`amount`）；另外没有 `IA3011_01` 时按功能权限遮（`masked_fields: ["amount"]`），两者并集 |
-| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`sales_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
+| `reports/qm_*`、`production_daily`、`mo_*`、`arrival_otif`、`sales_otif`、`notes_due`、`cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip`、`inspection_pending` | 不遮（只有数量，或 U8 没有对应的字段权限对象） |
 | 其余应收应付、票据、总账、档案、`perm/*`、写路由 | 不遮（U8 没有对应的字段权限对象） |
 | `sale_order` | `17`、`VCH_17`、`solist` |
 | `sale_invoice` | `07`、`VCH_07`、`VCH_13`、`invoicepriceref` |

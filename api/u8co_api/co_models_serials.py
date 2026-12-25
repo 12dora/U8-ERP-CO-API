@@ -1,6 +1,6 @@
 """vouchers/create 明细行上的序列号 serials（库存单据）：字符串数组，个数等于该行主计量数量。
 
-只有新增这六类收：采购入库（蓝字）、其他入库、其他出库、销售出库、调拨单、材料出库。修改、生单的行不收（值不能嵌套）。
+只有新增这六类收：采购入库（蓝字）、其他入库、其他出库、销售出库、调拨单、材料出库（蓝字）。修改、生单的行不收（值不能嵌套）。
 这里只查形状和个数；账套是否启用序列号管理、存货是否序列号管理、出库的序列号是否在库由桥查（与桥 StockSnReq 一致）。
 """
 
@@ -14,6 +14,8 @@ from u8co_api.errors import FieldValueError
 SERIALS_KEY = "serials"
 # 霰弹豁免：新增可带序列号的库存单据类型，API 与客户端分包发布各存一份。
 SERIAL_CREATE_TYPES = ("purchase_in", "other_in", "other_out", "sale_out", "transfer", "material_out")
+# 红字（表头 red=true）不收 serials 的类型。
+_RED_REFUSED = {"purchase_in": "红字采购入库单", "material_out": "红字材料出库单"}
 SN_MAX = 60
 QTY_MAX = 100000  # 一行序列号个数上限；超过的数量不展开比对，直接按不合法拒绝
 
@@ -84,8 +86,8 @@ def without_serials(kind: str, lines: list[dict] | None, head: dict | None = Non
             rest.append(row)
             continue
         field = f"lines.{index}.serials"
-        if kind == "purchase_in" and _red(head):
-            raise FieldValueError(field, "红字采购入库单不能填 serials")
+        if kind in _RED_REFUSED and _red(head):
+            raise FieldValueError(field, _RED_REFUSED[kind] + "不能填 serials")
         _check_row(kind, row, row[key], field, seen)
         rest.append({k: v for k, v in row.items() if k != key})
     return rest

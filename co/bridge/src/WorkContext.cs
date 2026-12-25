@@ -20,6 +20,8 @@ namespace U8Co
         // 操作员权限：读路由由 PermGate 在处理函数之前填好；写路由按需 PermCheck.Of 取。
         public PermContext Perm;
         public PermRule PermRule;
+        // 本次库存写入新引用的项目；写入事务里复核（StockProject.Recheck）。
+        internal StockProject Projects;
         // 登录复用（LoginCache）：by-ref 把登录交给 U8 组件 Init 的路径调用 DropLogin，本次登录用完即关、不放回缓存。
         public bool KeepLogin = true;
 

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // --selftest 的销售发票多来源部分：sources 的解析与拒绝（SaleInvSources）、锁键、多张来源的同客户等核对
+    // --selftest 的销售发票多来源部分：sources 的解析与拒绝（GenSources）、锁键、多张来源的同客户等核对
     // （SaleGen.SameParty）、表体扩展自定义项 cbdefineN 的白名单（只给蓝字，红字不收）、收集、不进 DOM、
     // 保存后发票行核对（SalePins.MatchInvoice）、补写 SQL 形状。不连库。
     internal static class SaleInvSourcesSelfTest
@@ -61,12 +61,12 @@ namespace U8Co
         {
             VoucherKind inv = Kinds.Find("sale_invoice");
             object raw = Sources(Source(801, Line(11, 2)), Source(802, Line(21, 1), Line(22, 3)));
-            InvSource[] got = SaleInvSources.Parse(raw, inv);
+            GenSource[] got = GenSources.Parse(raw, inv, true);
             Expect("src count", got.Length == 2 && got[0].Id == 801 && got[1].Id == 802);
-            Expect("src lines", got[0].Lines.Length == 1 && got[1].Lines.Length == 2 && SaleInvSources.LineCount(got) == 3);
-            object[] ids = SaleInvSources.Ids(got);
+            Expect("src lines", got[0].Lines.Length == 1 && got[1].Lines.Length == 2 && GenSources.LineCount(got) == 3);
+            object[] ids = GenSources.Ids(got);
             Expect("src ids", ids.Length == 2 && (int)ids[0] == 801 && (int)ids[1] == 802);
-            InvSource[] one = SaleInvSources.Of(new WorkItem(), 7, new object[] { Line(1, 1) });
+            GenSource[] one = GenSources.Of(new WorkItem(), 7, new object[] { Line(1, 1) });
             Expect("src single", one.Length == 1 && one[0].Id == 7 && one[0].Lines.Length == 1);
         }
 
@@ -77,49 +77,49 @@ namespace U8Co
             WorkItem item = new WorkItem();
             item.Type = inv;
             Dictionary<string, object> body = new Dictionary<string, object>();
-            body[SaleInvSources.Field] = raw;
-            SaleInvSources.Apply(body, item, new AuditDraft());
+            body[GenSources.Field] = raw;
+            GenSources.Apply(body, item, new AuditDraft());
             Expect("src apply", item.HasId && item.Id == 801 && item.GenSources.Length == 2
-                && object.ReferenceEquals(SaleInvSources.Of(item, 1, null), item.GenSources));
+                && object.ReferenceEquals(GenSources.Of(item, 1, null), item.GenSources));
         }
 
         static void CheckRejects()
         {
             VoucherKind inv = Kinds.Find("sale_invoice");
-            Bad("src not list", "sources", delegate { SaleInvSources.Parse("x", inv); });
-            Bad("src empty", "sources", delegate { SaleInvSources.Parse(new ArrayList(), inv); });
-            Bad("src dup", "sources.1.id", delegate { SaleInvSources.Parse(Sources(Source(5, Line(1, 1)), Source(5, Line(2, 1))), inv); });
-            Bad("src no id", "sources.0.id", delegate { SaleInvSources.Parse(Sources(Source(0, Line(1, 1))), inv); });
+            Bad("src not list", "sources", delegate { GenSources.Parse("x", inv, true); });
+            Bad("src empty", "sources", delegate { GenSources.Parse(new ArrayList(), inv, true); });
+            Bad("src dup", "sources.1.id", delegate { GenSources.Parse(Sources(Source(5, Line(1, 1)), Source(5, Line(2, 1))), inv, true); });
+            Bad("src no id", "sources.0.id", delegate { GenSources.Parse(Sources(Source(0, Line(1, 1))), inv, true); });
             Dictionary<string, object> extra = Source(5, Line(1, 1));
             extra["head"] = new Dictionary<string, object>();
-            Bad("src extra key", "sources.0.head", delegate { SaleInvSources.Parse(Sources(extra), inv); });
+            Bad("src extra key", "sources.0.head", delegate { GenSources.Parse(Sources(extra), inv, true); });
             Dictionary<string, object> text = Source(5, Line(1, 1));
             text["id"] = "5";
-            Bad("src id text", "sources.0.id", delegate { SaleInvSources.Parse(Sources(text), inv); });
+            Bad("src id text", "sources.0.id", delegate { GenSources.Parse(Sources(text), inv, true); });
             Dictionary<string, object> noLines = Source(5);
-            Bad("src no lines", "sources.0.lines", delegate { SaleInvSources.Parse(Sources(noLines), inv); });
+            Bad("src no lines", "sources.0.lines", delegate { GenSources.Parse(Sources(noLines), inv, true); });
             Dictionary<string, object> noQty = Source(5, Line(1, 1));
             ((Dictionary<string, object>)((ArrayList)noQty["lines"])[0]).Remove("quantity");
-            Bad("src line field", "sources.0.lines.0.quantity", delegate { SaleInvSources.Parse(Sources(noQty), inv); });
+            Bad("src line field", "sources.0.lines.0.quantity", delegate { GenSources.Parse(Sources(noQty), inv, true); });
             CheckCapRejects(inv);
             WorkItem disp = new WorkItem();
             disp.Type = Kinds.Find("dispatch");
             Dictionary<string, object> body = new Dictionary<string, object>();
-            body[SaleInvSources.Field] = Sources(Source(5, Line(1, 1)));
-            Bad("src other kind", "sources", delegate { SaleInvSources.Apply(body, disp, null); });
+            body[GenSources.Field] = Sources(Source(5, Line(1, 1)));
+            Bad("src other kind", "sources", delegate { GenSources.Apply(body, disp, null); });
             WorkItem item = new WorkItem();
             item.Type = Kinds.Find("sale_invoice");
             body["id"] = 5;
-            Bad("src with id", "sources", delegate { SaleInvSources.Apply(body, item, null); });
-            item.GenSources = new InvSource[] { new InvSource() };
+            Bad("src with id", "sources", delegate { GenSources.Apply(body, item, null); });
+            item.GenSources = new GenSource[] { new GenSource() };
             item.Source = Kinds.Find("sale_invoice");
-            Bad("src blue red source", "sources", delegate { SaleInvSources.CheckSource(item); });
+            Bad("src blue red source", "sources", delegate { GenSources.CheckSource(item); });
             item.Config = new BridgeConfig();
             item.Config.AllowMixedReturnInvoices = true;
             item.Source = Kinds.Find("sale_return");
-            SaleInvSources.CheckSource(item);
+            GenSources.CheckSource(item);
             item.Source = Kinds.Find("dispatch");
-            SaleInvSources.CheckSource(item);
+            GenSources.CheckSource(item);
         }
 
         // 202 行（101 张 × 2 行）在默认 LineCap(500) 内放行；超过 200 张（201 张）按来源张数拒绝；超过 LineCap 按合计行数拒绝。
@@ -130,26 +130,26 @@ namespace U8Co
             {
                 mid.Add(Source(1000 + i, Line(2 * i + 1, 1), Line(2 * i + 2, 1)));
             }
-            Expect("src 202 lines ok", SaleInvSources.LineCount(SaleInvSources.Parse(mid, inv)) == 202);
+            Expect("src 202 lines ok", GenSources.LineCount(GenSources.Parse(mid, inv, true)) == 202);
             ArrayList tooManySrc = new ArrayList();
-            for (int i = 0; i < SaleInvSources.MaxSources + 1; i++)
+            for (int i = 0; i < GenSources.MaxSources + 1; i++)
             {
                 tooManySrc.Add(Source(2000 + i, Line(i + 1, 1)));
             }
-            Bad("src over 200 docs", "sources", delegate { SaleInvSources.Parse(tooManySrc, inv); });
+            Bad("src over 200 docs", "sources", delegate { GenSources.Parse(tooManySrc, inv, true); });
             ArrayList tooManyLines = new ArrayList();
             for (int i = 0; i < 167; i++)
             {
                 tooManyLines.Add(Source(3000 + i, Line(3 * i + 1, 1), Line(3 * i + 2, 1), Line(3 * i + 3, 1)));
             }
-            Bad("src over cap lines", "sources", delegate { SaleInvSources.Parse(tooManyLines, inv); });
+            Bad("src over cap lines", "sources", delegate { GenSources.Parse(tooManyLines, inv, true); });
             int savedCap = LineCap.MaxLines;
             try
             {
                 LineCap.SetForTest(5);
                 ArrayList overLow = Sources(Source(4001, Line(1, 1), Line(2, 1), Line(3, 1)),
                     Source(4002, Line(4, 1), Line(5, 1), Line(6, 1)));
-                Bad("src over low cap", "sources", delegate { SaleInvSources.Parse(overLow, inv); });
+                Bad("src over low cap", "sources", delegate { GenSources.Parse(overLow, inv, true); });
             }
             finally
             {
@@ -160,8 +160,8 @@ namespace U8Co
         static void CheckLocks()
         {
             WorkItem item = new WorkItem();
-            item.GenSources = SaleInvSources.Parse(Sources(Source(801, Line(1, 1)), Source(802, Line(2, 1))), Kinds.Find("sale_invoice"));
-            string[] keys = SaleInvSources.LockKeys(item, "sale_invoice");
+            item.GenSources = GenSources.Parse(Sources(Source(801, Line(1, 1)), Source(802, Line(2, 1))), Kinds.Find("sale_invoice"), true);
+            string[] keys = GenSources.LockKeys(item, GenSources.Find("sale_invoice"));
             Expect("src locks", keys.Length == 3 && keys[0] == "dispatch:801" && keys[1] == "dispatch:802" && keys[2] == "new:sale_invoice");
         }
 

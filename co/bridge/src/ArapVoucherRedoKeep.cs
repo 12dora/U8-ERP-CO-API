@@ -130,6 +130,10 @@ namespace U8Co
             bool debitSide = docs.Count > 0 && docs[0].Flag == "AP";
             for (int bill = 0; bill < docs.Count; bill++)
             {
+                if (Untyped(before, docs, bill))
+                {
+                    continue;
+                }
                 List<RedoRow> rows = before.FindAll(delegate(RedoRow r) { return Revenue(r, taxes, debitSide) && Belongs(r, docs, bill); });
                 List<RedoLine> own = lines.FindAll(delegate(RedoLine l) { return l.Bill == bill; });
                 BillCurrent(rows, own, found, debitSide);
@@ -145,11 +149,19 @@ namespace U8Co
 
         static bool Revenue(RedoRow row, HashSet<string> taxes, bool debitSide)
         {
-            bool side = debitSide ? (row.Credit == 0 && row.Debit > 0) : (row.Debit == 0 && row.Credit > 0);
-            return row.Other.Length == 0 && side && !taxes.Contains(row.Account);
+            return RevenueSide(row, taxes, debitSide) && (debitSide ? row.Debit : row.Credit) > 0;
         }
 
-        // 该行分录属于第 bill 张发票：来源单据号是它（U8 客户端改过的是「单号 分录号」）；单张凭证没有来源单据号的行也算。
+        // 同上，金额正负都算（红字单据的收入分录是负数）。
+        static bool RevenueSide(RedoRow row, HashSet<string> taxes, bool debitSide)
+        {
+            decimal amount = debitSide ? row.Debit : row.Credit;
+            decimal across = debitSide ? row.Credit : row.Debit;
+            return row.Other.Length == 0 && across == 0 && amount != 0 && !taxes.Contains(row.Account);
+        }
+
+        // 该行分录属于第 bill 张发票：来源单据号是它（U8 客户端改过的是「单号 分录号」），行上有来源单据类型时类型也相同
+        // （不同类型的单据可以同号；行上没有类型而单号不唯一时不认）；单张凭证没有来源单据号的行也算。
         internal static bool Belongs(RedoRow row, List<VoucherDoc> docs, int bill)
         {
             string code = docs[bill].Code;
@@ -157,7 +169,28 @@ namespace U8Co
             {
                 return docs.Count == 1;
             }
+            if (row.BillType.Length > 0 ? !Same(row.BillType, docs[bill].VType) : !Unique(docs, code))
+            {
+                return false;
+            }
+            return Numbered(row, code);
+        }
+
+        static bool Numbered(RedoRow row, string code)
+        {
             return row.BillCode == code || row.BillCode.StartsWith(code + " ", StringComparison.Ordinal);
+        }
+
+        static bool Unique(List<VoucherDoc> docs, string code)
+        {
+            return docs.FindAll(delegate(VoucherDoc d) { return d.Code == code; }).Count < 2;
+        }
+
+        // 有同号单据、且该单号的分录里有的没有来源单据类型：分不清属于哪一张，整张发票的科目都不认（各行进 reset_lines）。
+        static bool Untyped(List<RedoRow> before, List<VoucherDoc> docs, int bill)
+        {
+            string code = docs[bill].Code;
+            return !Unique(docs, code) && before.Exists(delegate(RedoRow r) { return r.BillType.Length == 0 && Numbered(r, code); });
         }
 
         static void BillCurrent(List<RedoRow> rows, List<RedoLine> own, RedoCurrent found, bool debitSide)

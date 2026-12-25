@@ -1,10 +1,11 @@
-"""无来源新增（/v1/co/vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、材料出库单。
+"""无来源新增（/v1/co/vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、采购发票、材料出库单。
 与桥 SrcLessReq 一致。
 
 账套打开「普通销售必有订单」（SA.bMustSO_ptxs）、「普通业务必有订单」（PU.bPTHavePO）或「领料必有订单」
 （ST.ballowAddnewVouch）时，桥在登录后返回 409 state_mismatch（退货单不受 SA.bMustSO_ptxs 约束），
 这里只做字段名单、必填和数量的校验。
 采购退货单（红字到货单）不受 PU.bPTHavePO 约束，名单同到货单，数量传正数（桥写负数）。
+采购发票表头 red=true 为红字，同样不受 PU.bPTHavePO 约束；字段规则与参照生单共用 co_gen_purchase。
 """
 
 from __future__ import annotations
@@ -13,7 +14,13 @@ import math
 import re
 from decimal import Decimal
 
-SRCLESS_CREATE = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out")
+from u8co_api.co_gen_defines import head_define, line_define
+from u8co_api.co_gen_mfg import check_red
+from u8co_api.co_gen_purchase import check_invoice_basics, check_line_text, invoice_head_key
+from u8co_api.co_gen_source import STOCK_PROJECT_KEYS
+from u8co_api.co_models_mo import check_qty_bounds
+
+SRCLESS_CREATE = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out", "purchase_invoice")
 # 销售名单：发货单、退货单（红字发货单，数量传正数，桥写成负数）、先开票销售发票。
 _SA_KINDS = ("dispatch", "sale_return", "sale_invoice")
 _SA_HEAD = frozenset(
@@ -25,9 +32,13 @@ _SA_LINE = frozenset(
 _PU_KINDS = ("arrival", "purchase_return")
 _PU_HEAD = frozenset("cvencode cdepcode cpersoncode cptcode ddate cmemo".split())
 _PU_LINE = frozenset("cwhcode cinvcode iquantity ioricost ioritaxcost itaxrate".split())
-_ST_HEAD = frozenset("cwhcode crdcode ddate cmemo cdepcode cpersoncode".split())
-# 材料出库行另可带货位 cposition：仓库启用货位管理时必填、须为该仓库的末级货位，未启用时不能填（桥核对）。
-_ST_LINE = frozenset("cinvcode iquantity cbatch cposition cbmemo".split())
+_PI_KIND = "purchase_invoice"
+_PI_LINE = frozenset("cinvcode ipbvquantity ioricost ioritaxcost itaxrate cbmemo".split())
+# red=true 是退料：数量传正数，桥写负数。
+_ST_HEAD = frozenset("cwhcode crdcode ddate cmemo cdepcode cpersoncode red".split())
+# 材料出库行另可带货位 cposition：仓库启用货位管理时必填、须为该仓库的末级货位，未启用时不能填（桥核对）；
+# 另可带项目 STOCK_PROJECT_KEYS。
+_ST_LINE = frozenset("cinvcode iquantity cbatch cposition cbmemo".split()) | STOCK_PROJECT_KEYS
 _REQUIRED_HEAD = {
     "dispatch": ("ccuscode", "cstcode"),
     "sale_return": ("ccuscode", "cstcode"),
@@ -35,9 +46,9 @@ _REQUIRED_HEAD = {
     "arrival": ("cvencode",),
     "purchase_return": ("cvencode",),
     "material_out": ("cwhcode",),
+    _PI_KIND: ("cvencode", "cpbvcode"),
 }
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_QTY_MAX = 10**12
 
 
 def _span(key: str, prefix: str, low: int, high: int) -> bool:
@@ -49,17 +60,21 @@ def _span(key: str, prefix: str, low: int, high: int) -> bool:
 
 def head_allowed(kind: str, key: str) -> bool:
     if kind in _SA_KINDS:
-        return key in _SA_HEAD or _span(key, "cdefine", 1, 16) or (kind == "sale_invoice" and key == "cvouchtype")
+        return key in _SA_HEAD or head_define(key) or (kind == "sale_invoice" and key == "cvouchtype")
     if kind in _PU_KINDS:
         return key in _PU_HEAD
-    return key in _ST_HEAD or _span(key, "cdefine", 1, 16)
+    if kind == _PI_KIND:
+        return key in ("cvencode", "cexch_name", "red") or invoice_head_key(key)
+    return key in _ST_HEAD or head_define(key)
 
 
 def line_allowed(kind: str, key: str) -> bool:
     if kind in _SA_KINDS:
-        return key in _SA_LINE or _span(key, "cfree", 1, 10) or _span(key, "cdefine", 22, 37)
+        return key in _SA_LINE or _span(key, "cfree", 1, 10) or line_define(key)
     if kind in _PU_KINDS:
         return key in _PU_LINE
+    if kind == _PI_KIND:
+        return key in _PI_LINE or line_define(key)
     return key in _ST_LINE
 
 
@@ -81,24 +96,24 @@ def _check_side(kind: str, row: dict, head: bool) -> None:
         seen.add(low)
 
 
-def _quantity(row: dict) -> None:
-    raw = next((value for key, value in row.items() if key.lower() == "iquantity"), None)
+def _qty_key(kind: str) -> str:
+    return "ipbvquantity" if kind == _PI_KIND else "iquantity"
+
+
+def _quantity(row: dict, name: str) -> None:
+    raw = next((value for key, value in row.items() if key.lower() == name), None)
     try:
-        number = float(raw) if type(raw) in (int, float, str) and raw != "" else math.nan
+        number = float(raw) if type(raw) in (int, float, str) and raw != "" else 0.0
     except ValueError:
-        number = math.nan
-    if not math.isfinite(number) or number <= 0 or number > _QTY_MAX:
-        raise ValueError("iquantity 必须大于 0 且不超过 1000000000000")
-    # 与桥 SrcLessReq.Qty 一致：最多 6 位小数。
-    exact = Decimal(str(raw))
-    if exact != exact.quantize(Decimal("0.000001")):
-        raise ValueError("iquantity 最多 6 位小数")
+        number = 0.0
+    # 与桥 SrcLessReq.Qty 一致：可写成数字字符串；不是有限数按超出范围拒绝。
+    check_qty_bounds(Decimal(number if math.isfinite(number) else 0), raw, name)
 
 
 def _required_line(kind: str) -> tuple[str, ...]:
     if kind in _SA_KINDS:
         return ("cwhcode", "cinvcode", "iquantity")
-    return ("cinvcode", "iquantity")
+    return ("cinvcode", _qty_key(kind))
 
 
 def _check_head(kind: str, head: dict) -> None:
@@ -109,8 +124,17 @@ def _check_head(kind: str, head: dict) -> None:
     day = _text(head, "ddate")
     if day and _DATE.fullmatch(day) is None:
         raise ValueError("ddate 必须是 yyyy-MM-dd")
+    check_red(head)
     if kind == "sale_invoice" and _text(head, "cvouchtype") not in ("", "26", "27"):
         raise ValueError("cvouchtype 只能是 26 或 27")
+    if kind == _PI_KIND:
+        _check_invoice_head(head)
+
+
+def _check_invoice_head(head: dict) -> None:
+    if type(next((value for key, value in head.items() if key.lower() == "red"), False)) is not bool:
+        raise ValueError("red 必须是布尔")
+    check_invoice_basics(head)
 
 
 def check_srcless_create(kind: str, head: dict, lines: list[dict]) -> None:
@@ -123,4 +147,6 @@ def check_srcless_create(kind: str, head: dict, lines: list[dict]) -> None:
         for name in _required_line(kind):
             if not _text(row, name):
                 raise ValueError("明细必须填写 " + name)
-        _quantity(row)
+        _quantity(row, _qty_key(kind))
+        if kind == _PI_KIND:
+            check_line_text(row)

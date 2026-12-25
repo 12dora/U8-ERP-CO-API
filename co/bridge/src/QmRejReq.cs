@@ -48,7 +48,7 @@ namespace U8Co
 
     // 不良品处理单生单请求：登录前和处理函数里各校验一次，字段名不分大小写。
     // 表头 ddate、cdefine1–16、chdefine11–16（扩展自定义项，同检验单；QMREJECTVOUCHER 没有备注列）；表体 1 到 LineCap.MaxLines 行
-    // {source_line_id（必须等于检验单 ID）, quantity, cscrapdiscode, creasoncode,
+    // {source_line_id（检验单 ID；合并检验是合并明细 AUTOID，各行相同，由 QmRejSrc 查库核对）, quantity, cscrapdiscode, creasoncode,
     // cdiminvcode?, cbwhcode?}。
     internal static class QmRejReq
     {
@@ -133,9 +133,9 @@ namespace U8Co
                 try
                 {
                     QmRejLine line = ParseLine(lines[i]);
-                    if (line.SourceLineId != ask.CheckId)
+                    if (i > 0 && line.SourceLineId != ask.Lines[0].SourceLineId)
                     {
-                        throw BridgeException.BadField("source_line_id", "source_line_id 必须等于检验单 ID");
+                        throw BridgeException.BadField("source_line_id", "一张处理单的各行 source_line_id 必须相同");
                     }
                     ask.Lines.Add(line);
                 }

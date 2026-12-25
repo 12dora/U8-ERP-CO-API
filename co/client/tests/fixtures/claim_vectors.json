@@ -27,9 +27,11 @@
     [[], []]
   ],
   "account_payloads": [
-    {"payload": {}, "api": [], "mcp": null},
-    {"payload": {"u8co_accounts": null}, "api": [], "mcp": null},
-    {"payload": {"u8co_accounts": 801}, "api": [], "mcp": null},
-    {"payload": {"u8co_accounts": []}, "api": [], "mcp": []}
+    [{}, []],
+    [{"u8co_accounts": null}, []],
+    [{"u8co_accounts": 801}, []],
+    [{"u8co_accounts": []}, []],
+    [{"u8co_accounts": {"801": true}}, []],
+    [{"u8co_accounts": ["801", "802"]}, ["801", "802"]]
   ]
 }

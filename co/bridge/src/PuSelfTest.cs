@@ -24,6 +24,7 @@ namespace U8Co
             ArrivalRows();
             OverdueRows();
             PuPriceOverrideSelfTest.Run();
+            PuListSelfTest.Run();
         }
 
         static void Family()
@@ -32,12 +33,12 @@ namespace U8Co
             Expect("owns other", !ReportsPuReq.Owns("customer_credit") && !ReportsPuReq.Owns(""));
             Expect("sub", ReportsPuReq.SubOf("arrival_otif", null) == "PU" && ReportsPuReq.SubOf("purchase_analysis", null) == "PU");
             Expect("sub other", ReportsPuReq.SubOf("stock_summary", null) == null);
-            Expect("specs", ReportsPuReq.Specs.Length == 2 && ReportsPuReq.Specs[0][0] == Requests.ReportRoot + "purchase_analysis"
+            Expect("specs", ReportsPuReq.Specs.Length == 6 && ReportsPuReq.Specs[0][0] == Requests.ReportRoot + "purchase_analysis"
                 && ReportsPuReq.Specs[1][0] == Requests.ReportRoot + "arrival_otif");
             Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>> map =
                 new Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>>();
             ReportsPuReq.AddRunners(map);
-            Expect("runners", map.Count == 2 && map.ContainsKey("purchase_analysis") && map.ContainsKey("arrival_otif"));
+            Expect("runners", map.Count == 6 && map.ContainsKey("purchase_analysis") && map.ContainsKey("arrival_otif"));
             ReportsPuReq.Check("purchase_analysis", Body("date_from", "2026-09-01"));
             ReportsPuReq.Check("arrival_otif", Body("date_from", "2026-09-01"));
             ReportsPuReq.Check("stock_summary", new Dictionary<string, object>());

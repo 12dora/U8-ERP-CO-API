@@ -4,8 +4,8 @@ using System.Text;
 namespace U8Co
 {
     // 库存展望 stock_forecast 的 SQL（只读）。现存量取 CurrentStock；预计收发取下面六类未结的单据行，按各自的日期落到 dt 上：
-    // 入：po 采购订单未到货（订单行 iQuantity 减累计到货与累计入库中较大的，到货日期 dArriveDate，没有仓库）、
-    // arrival 到货单未入库（iQuantity 减拒收、合格入库、不合格入库）、mo 生产订单未入库（Qty 减 QualifiedInQty，完工日期 DueDate）；
+    // 入：po 采购订单未到货（PoLeft，到货日期 dArriveDate，没有仓库）、
+    // arrival 到货单未入库（ArrivalLeft；采购退货单未做红字入库的部分按负数计）、mo 生产订单未入库（Qty 减 QualifiedInQty，完工日期 DueDate）；
     // 出：so 销售订单未发货（iQuantity 减 iFHQuantity，预发货日期 dPreDate，没有仓库）、dispatch 发货单未出库
     // （iQuantity 减 fOutQuantity，发货日期）、mo_alloc 生产订单子件未领（Qty 减 IssQty，开始需求日期，副产品不算）。
     // 订单行（到货、发货）累计数分别在到货单、发货单上继续往下走，所以每一段数量只落在一类里，不重复计。
@@ -22,45 +22,72 @@ namespace U8Co
             + " MAX(CASE WHEN cName = N'bCheckMoOrderStateForKcView' AND LOWER(cValue) = N'true' THEN 1 ELSE 0 END) AS mo"
             + " FROM AccInformation WHERE cSysID = N'ST'";
 
+        // 生产订单行算未结的条件（未入库、子件未领同一口径）：库存选项要求查状态时只算已审核，否则只排除已关闭。
+        internal static string MoOpen(bool checkState)
+        {
+            return checkState ? "ISNULL(d.Status, 0) = 3" : "ISNULL(d.Status, 0) <> 4";
+        }
+
+        // 子件的需求日期（d、a、m、o 分别是订单行、子件、开工完工日期、订单）。
+        internal const string AllocDate = "COALESCE(a.StartDemDate, m.StartDate, o.CreateDate)";
+
+        // 订单行还没到货的数量 = 订单数量 − 直接入库 iReceivedQTY − 到货净额。直接入库不写 iArrQTY。到货净额取累计到货
+        // iArrQTY（U8 已减去退货）与「经到货入库 freceivedqty − 累计退货」中较大的：超收时入库多于到货。
+        // --selftest 按列名求值这两个表达式，只能用 ISNULL、加减、比较和一层 CASE。
+        internal const string PoLeft = "ISNULL(d.iQuantity, 0) - ISNULL(d.iReceivedQTY, 0)"
+            + " - CASE WHEN ISNULL(d.iArrQTY, 0) > ISNULL(d.freceivedqty, 0) - ISNULL(d.fPoRetQuantity, 0)"
+            + " THEN ISNULL(d.iArrQTY, 0) ELSE ISNULL(d.freceivedqty, 0) - ISNULL(d.fPoRetQuantity, 0) END";
+
+        // 到货单行、采购退货单行还没入库的数量（退货行为负）。两者分别列、正负相抵同 U8 待入库视图
+        // pu_v_preparestockbyarrforst；该视图另扣质检损耗，这里不扣。
+        internal const string ArrivalLeft = "ISNULL(s.iQuantity, 0) - ISNULL(s.fRefuseQuantity, 0)"
+            + " - ISNULL(s.fValidInQuan, 0) - ISNULL(s.fInValidInQuan, 0)";
+
+        const string ArrivalVerified = "NULLIF(LTRIM(RTRIM(h.cverifier)), N'') IS NOT NULL";
+
+        // 蓝字到货单要已审核。采购退货单（iBillType=1）保存时订单行累计到货就已扣减，来自订单的退货行不要求审核；
+        // 到货拒收单（iBillType=2）不计，拒收数量已从到货单行扣除。
+        const string ArrivalCounted = "((ISNULL(h.bNegative, 0) = 0 AND x.q > 0 AND " + ArrivalVerified + ")"
+            + " OR (h.iBillType = 1 AND x.q < 0 AND (ISNULL(s.iPOsID, 0) > 0 OR " + ArrivalVerified + ")))";
+
         const string Verified = " AND NULLIF(LTRIM(RTRIM({C})), N'') IS NOT NULL";
 
-        // cInvCode、cWhCode（没有仓库为空串；列名与数据权限登记一致）、dt、kind、qin（入）、qout（出）；{SO}、{MO} 由库存选项换上。
+        // cInvCode、cWhCode（没有仓库为空串；列名与数据权限登记一致）、dt、kind、qin（入）、qout（出）、rid（子件行 AllocateId，
+        // 其余来源为 0）；{SO}、{MO} 由库存选项换上。
         const string Events = "e0 AS ("
             + "SELECT d.cInvCode AS cInvCode, N'' AS cWhCode, COALESCE(d.dArriveDate, m.dPODate) AS dt, 'po' AS kind,"
-            + " CONVERT(decimal(28,6), x.q) AS qin, CONVERT(decimal(28,6), 0) AS qout"
+            + " CONVERT(decimal(28,6), x.q) AS qin, CONVERT(decimal(28,6), 0) AS qout, 0 AS rid"
             + " FROM PO_Pomain m JOIN PO_Podetails d ON d.POID = m.POID"
-            + " CROSS APPLY (SELECT ISNULL(d.iQuantity, 0) - CASE WHEN ISNULL(d.iArrQTY, 0) > ISNULL(d.iReceivedQTY, 0) + ISNULL(d.freceivedqty, 0)"
-            + " THEN ISNULL(d.iArrQTY, 0) ELSE ISNULL(d.iReceivedQTY, 0) + ISNULL(d.freceivedqty, 0) END AS q) x"
+            + " CROSS APPLY (SELECT " + PoLeft + " AS q) x"
             + " WHERE NULLIF(LTRIM(RTRIM(m.cVerifier)), N'') IS NOT NULL AND NULLIF(LTRIM(RTRIM(m.cCloser)), N'') IS NULL"
             + " AND NULLIF(LTRIM(RTRIM(d.cbCloser)), N'') IS NULL AND x.q > 0"
             + " UNION ALL "
-            + "SELECT s.cInvCode, ISNULL(s.cWhCode, N''), h.dDate, 'arrival', CONVERT(decimal(28,6), x.q), CONVERT(decimal(28,6), 0)"
+            + "SELECT s.cInvCode, ISNULL(s.cWhCode, N''), h.dDate, 'arrival', CONVERT(decimal(28,6), x.q), CONVERT(decimal(28,6), 0), 0"
             + " FROM PU_ArrivalVouch h JOIN PU_ArrivalVouchs s ON s.ID = h.ID"
-            + " CROSS APPLY (SELECT ISNULL(s.iQuantity, 0) - ISNULL(s.fRefuseQuantity, 0) - ISNULL(s.fValidInQuan, 0)"
-            + " - ISNULL(s.fInValidInQuan, 0) AS q) x"
-            + " WHERE NULLIF(LTRIM(RTRIM(h.cverifier)), N'') IS NOT NULL AND NULLIF(LTRIM(RTRIM(h.ccloser)), N'') IS NULL"
-            + " AND NULLIF(LTRIM(RTRIM(s.cbcloser)), N'') IS NULL AND ISNULL(h.bNegative, 0) = 0 AND x.q > 0"
+            + " CROSS APPLY (SELECT " + ArrivalLeft + " AS q) x"
+            + " WHERE NULLIF(LTRIM(RTRIM(h.ccloser)), N'') IS NULL AND NULLIF(LTRIM(RTRIM(s.cbcloser)), N'') IS NULL"
+            + " AND " + ArrivalCounted
             + " UNION ALL "
             + "SELECT d.InvCode, ISNULL(d.WhCode, N''), COALESCE(m.DueDate, m.StartDate, o.CreateDate), 'mo',"
-            + " CONVERT(decimal(28,6), x.q), CONVERT(decimal(28,6), 0)"
+            + " CONVERT(decimal(28,6), x.q), CONVERT(decimal(28,6), 0), 0"
             + " FROM mom_order o JOIN mom_orderdetail d ON d.MoId = o.MoId LEFT JOIN mom_morder m ON m.MoDId = d.MoDId"
             + " CROSS APPLY (SELECT ISNULL(d.Qty, 0) - ISNULL(d.QualifiedInQty, 0) AS q) x"
             + " WHERE {MO} AND x.q > 0"
             + " UNION ALL "
-            + "SELECT d.cInvCode, N'', COALESCE(d.dPreDate, h.dDate), 'so', CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q)"
+            + "SELECT d.cInvCode, N'', COALESCE(d.dPreDate, h.dDate), 'so', CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q), 0"
             + " FROM SO_SOMain h JOIN SO_SODetails d ON d.ID = h.ID"
             + " CROSS APPLY (SELECT ISNULL(d.iQuantity, 0) - ISNULL(d.iFHQuantity, 0) AS q) x"
             + " WHERE NULLIF(LTRIM(RTRIM(h.cCloser)), N'') IS NULL AND NULLIF(LTRIM(RTRIM(d.cSCloser)), N'') IS NULL"
             + " AND ISNULL(h.bReturnFlag, 0) = 0 AND x.q > 0{SO}"
             + " UNION ALL "
-            + "SELECT l.cInvCode, ISNULL(l.cWhCode, N''), h.dDate, 'dispatch', CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q)"
+            + "SELECT l.cInvCode, ISNULL(l.cWhCode, N''), h.dDate, 'dispatch', CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q), 0"
             + " FROM DispatchList h JOIN DispatchLists l ON l.DLID = h.DLID"
             + " CROSS APPLY (SELECT ISNULL(l.iQuantity, 0) - ISNULL(l.fOutQuantity, 0) AS q) x"
             + " WHERE NULLIF(LTRIM(RTRIM(h.cVerifier)), N'') IS NOT NULL AND NULLIF(LTRIM(RTRIM(h.cCloser)), N'') IS NULL"
             + " AND NULLIF(LTRIM(RTRIM(l.cSCloser)), N'') IS NULL AND ISNULL(h.bReturnFlag, 0) = 0 AND x.q > 0"
             + " UNION ALL "
-            + "SELECT a.InvCode, ISNULL(a.WhCode, N''), COALESCE(a.StartDemDate, m.StartDate, o.CreateDate), 'mo_alloc',"
-            + " CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q)"
+            + "SELECT a.InvCode, ISNULL(a.WhCode, N''), " + AllocDate + ", 'mo_alloc',"
+            + " CONVERT(decimal(28,6), 0), CONVERT(decimal(28,6), x.q), a.AllocateId"
             + " FROM mom_order o JOIN mom_orderdetail d ON d.MoId = o.MoId JOIN mom_moallocate a ON a.MoDId = d.MoDId"
             + " LEFT JOIN mom_morder m ON m.MoDId = d.MoDId"
             + " CROSS APPLY (SELECT ISNULL(a.Qty, 0) - ISNULL(a.IssQty, 0) AS q) x"
@@ -108,6 +135,34 @@ namespace U8Co
         const string TimelineSql = ";WITH {EVENTS} SELECT x.cInvCode AS inv, {EWH} AS wh, CONVERT(varchar(10), x.dt, 23) AS d, x.kind AS kind,"
             + " SUM(x.qin) AS qin, SUM(x.qout) AS qout FROM e0 x WHERE x.dt < DATEADD(day, 1, CONVERT(date, ?, 23)){EF}"
             + " GROUP BY x.cInvCode{EWHG}, CONVERT(varchar(10), x.dt, 23), x.kind";
+
+        // 子件供需（ReportsStockSupply 用）：同 Timeline，子件未领另按子件行分开。
+        const string LedgerSql = ";WITH {EVENTS} SELECT x.cInvCode AS inv, x.kind AS kind, CONVERT(varchar(10), x.dt, 23) AS d, x.rid AS rid,"
+            + " SUM(x.qin) AS qin, SUM(x.qout) AS qout FROM e0 x WHERE x.dt < DATEADD(day, 1, CONVERT(date, ?, 23)){EF}"
+            + " GROUP BY x.cInvCode, CONVERT(varchar(10), x.dt, 23), x.kind, x.rid";
+
+        // 现存量按存货合计（不含冻结，同 include_frozen 缺省）。
+        const string OnHandSql = "SELECT c.cInvCode AS inv, CONVERT(decimal(28,6), SUM({QTY})) AS qty FROM CurrentStock c"
+            + " WHERE 1=1{SF} GROUP BY c.cInvCode";
+
+        // 一批存货的现存量。仓库过滤和数据权限同本报表。
+        internal static string OnHand(WorkContext ctx, StockForecastArgs a, List<object> ps)
+        {
+            StringBuilder stock = new StringBuilder();
+            In(stock, ps, "c.cWhCode", a.Wh);
+            In(stock, ps, "c.cInvCode", a.Inv);
+            PermHook.Where(stock, ps, ctx, "c");
+            return OnHandSql.Replace("{QTY}", Frozen).Replace("{SF}", stock.ToString());
+        }
+
+        // 一批存货的预计收发，截至 to。参数顺序：截止日、过滤。
+        internal static string Ledger(WorkContext ctx, StockForecastArgs a, string to, bool[] options, List<object> ps)
+        {
+            ps.Add(to);
+            StringBuilder events = new StringBuilder();
+            Filter(events, ps, ctx, a);
+            return Fill(LedgerSql, a, options, events.ToString());
+        }
 
         // 一页行（limit + 1 行）。options 是 { 销售订单查审核, 生产订单查状态 }。
         internal static string Page(WorkContext ctx, StockForecastArgs a, string to, bool[] options, List<object> ps)
@@ -186,7 +241,7 @@ namespace U8Co
 
         static string Fill(string text, StockForecastArgs a, bool[] options, string eventFilter)
         {
-            string events = Events.Replace("{MO}", options[1] ? "ISNULL(d.Status, 0) = 3" : "ISNULL(d.Status, 0) <> 4")
+            string events = Events.Replace("{MO}", MoOpen(options[1]))
                 .Replace("{SO}", options[0] ? Verified.Replace("{C}", "h.cVerifier") : "");
             return text.Replace("{EVENTS}", events).Replace("{EWH}", a.ByWh ? "x.cWhCode" : "N''")
                 .Replace("{EWHG}", a.ByWh ? ", x.cWhCode" : "").Replace("{EF}", eventFilter);

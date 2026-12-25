@@ -45,7 +45,7 @@ class MgmtCase(unittest.TestCase):
             path.write_text(f"pass-{acc}-secret\n", encoding="utf-8")
             os.chmod(path, 0o600)
             self.passwords[acc] = f"pass-{acc}-secret"
-        self.token(jwt({"u8co_mgmt": True, "sub": "mcp-client"}))
+        self.token(jwt({"u8co_mgmt": True, "sub": "mcp-client", "u8co_accs": list(self.passwords)}))
 
     def token(self, value: str):
         patcher = mock.patch.dict(os.environ, {TOKEN_ENV: value}, clear=False)
@@ -291,7 +291,6 @@ class CallTests(MgmtCase):
         cases = [
             ({"u8co_accs": ["803", "801", "x"]}, {}, ["801", "803"]),
             ({"u8co_accs": "802, 804"}, {}, ["802", "804"]),
-            ({}, {"accs": ("801", "802")}, ["801", "802"]),
             ({"accs": ["802"]}, {"accounts_claim": "accs"}, ["802"]),
             ({"u8co_accs": ["801"]}, {"accounts_claim": "", "accs": ("801", "802")}, ["801", "802"]),
         ]
@@ -304,6 +303,22 @@ class CallTests(MgmtCase):
                 result = self.call(app, "u8_mgmt_overview", {"fiscal_year": 2026, "period_to": 1})
                 self.assertFalse(result["isError"], result)
                 self.assertEqual([login["acc"] for login in send.calls[-1].body()["logins"]], expected)
+
+    def test_no_default_accounts_without_usable_claim(self):
+        # 声明缺失、为 null、类型不对或是空数组：没有缺省账套，不发出请求。
+        app, send = self.app()
+        args = {"fiscal_year": 2026, "period_to": 1}
+        for claims in ({}, {"u8co_accs": None}, {"u8co_accs": 801}, {"u8co_accs": []}):
+            with self.subTest(claims=claims):
+                self.token(jwt(dict(claims, u8co_mgmt=True)))
+                error = self.call(app, "u8_mgmt_overview", args)["structuredContent"]["error"]
+                self.assertEqual((error["code"], error["field"]), ("bad_arguments", "accounts"))
+                self.assertEqual(error["message"], "令牌没有配置里任何账套的权限")
+        self.assertEqual(send.calls, [])
+        # 显式给的账套照样发给 API 判断。
+        send.add("POST", "/v1/co/mgmt/overview")
+        self.assertFalse(self.call(app, "u8_mgmt_overview", dict(args, accounts=["801"]))["isError"])
+        self.assertEqual(len(send.calls), 1)
 
     def test_default_accounts_outside_claim(self):
         self.token(jwt({"u8co_mgmt": True, "u8co_accs": ["909"]}))

@@ -248,7 +248,15 @@
     {"route": "transactions", "body": {"steps": [{"path": "vouchers/nope", "body": {"type": "sale_order"}}]}, "ids": ["transactions:?"]},
     {"route": "transactions", "body": {"steps": []}, "ids": ["transactions:?"]},
     {"route": "transactions", "body": {}, "ids": ["transactions:?"]},
-    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"$ref": "a.lines.0"}]}, "ids": ["vouchers/update:production_order", "vouchers/update:?"]}
+    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"$ref": "a.lines.0"}]}, "ids": ["vouchers/update:production_order", "vouchers/update:?"]},
+    {"route": "vouchers/create", "body": {"type": "production_order", "lines": [{"qty": 1}, {"Components": []}]}, "ids": ["vouchers/create:production_order+components"]},
+    {"route": "vouchers/generate", "body": {"type": "purchase_invoice", "source_type": "purchase_order", "sources": [{"id": 1}]}, "ids": ["vouchers/generate:purchase_invoice<-purchase_order"]},
+    {"route": "vouchers/create", "body": {"type": "purchase_invoice"}, "ids": ["vouchers/create:purchase_invoice"]},
+    {"route": "vouchers/generate", "body": {"type": "purchase_order"}, "ids": ["vouchers/generate:purchase_order<-purchase_requisition"]},
+    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"op": "update", "line_id": 1, "Allocations": [], "qty": 100}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+allocations"]},
+    {"route": "vouchers/update", "body": {"type": "production_order", "lines": [{"op": "update", "allocations": []}, {"op": "update", "line_id": 2, "wh_code": "01"}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+allocations"]},
+    {"route": "vouchers/update", "body": {"type": "production_order", "head": {"remark": ""}, "lines": [{"op": "update", "allocations": []}]}, "ids": ["vouchers/update:production_order", "vouchers/update:production_order+allocations"]},
+    {"route": "vouchers/update", "body": {"type": "production_order", "head": {"remark": null}, "lines": [{"op": "update", "line_id": 1, "inv_code": "I0001", "qty": null, "allocations": []}]}, "ids": ["vouchers/update:production_order+allocations"]}
   ],
   "legacy_rules": [
     {"rule": {"type": "archives", "op": "customer_person"}, "ids": ["archives/customer_person"]},

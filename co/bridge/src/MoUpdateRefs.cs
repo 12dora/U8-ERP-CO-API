@@ -3,12 +3,9 @@ using System.Text;
 
 namespace U8Co
 {
-    // MOrderUpdate 把子件删了重插，AllocateId 全换新：任何按 AllocateId 指向这张订单子件的行都会变成孤儿。
-    // 调用前查下面这些表（表名、列名是常量；账套里没有的表或列先查 sys.columns 跳过），有一行就 409。
-    // rdrecords10.iMPoIds 指的是订单行 MoDId，不在这里（MoUpdateSql 的下游闸门已查）。
-    // rdrecords11.iMPoIds（材料出库）不在这里：桥能按（行、行号、存货）确定新子件，修改后由 MoUpdateRemap 改写；
-    // 替代料 mom_moallocatesub 不在这里：桥按快照写回到新子件（MoUpdateSubs）。
-    // 其余表（领料申请、调拨、计划、历史表、材料出库的序列号明细 ST_SNDetail_MaOut 等）桥改不准，仍一律 409。
+    // 按 AllocateId 指向生产订单子件的表：删除子件（MoComp）前查，有一行就 409，免得留下指向已删子件的引用。
+    // 表名、列名是常量；账套里没有的表或列先查 sys.columns 跳过。rdrecords10.iMPoIds 指的是订单行 MoDId，不在这里；
+    // 材料出库 rdrecords11.iMPoIds 由 MoCompSql 另查；替代料 mom_moallocatesub 随子件一起删，不在这里。
     internal static class MoUpdateRefs
     {
         static readonly string[][] Refs = new string[][]
@@ -30,29 +27,9 @@ namespace U8Co
             new string[] { "RdRecords11History", "iMPoIds" }, new string[] { "qt_modetailses", "impoids" },
             new string[] { "ST_SNDetail_MaOut", "impoids" }
         };
-        const string Allocs = "select a.AllocateId from mom_moallocate a join mom_orderdetail d on d.MoDId=a.MoDId where d.MoId=?";
         public const string Refused = "生产订单子件已被其他单据或计划引用，不能修改";
 
-        public static void Gate(object conn, int id)
-        {
-            List<string[]> found = Existing(conn);
-            if (found.Count == 0)
-            {
-                return;
-            }
-            object[] args = new object[found.Count];
-            for (int i = 0; i < args.Length; i++)
-            {
-                args[i] = id;
-            }
-            string hit = Rows.Scalar(conn, ProbeSql(found), args);
-            if (!string.IsNullOrEmpty(hit))
-            {
-                throw new BridgeException(409, "state_mismatch", Refused + "（" + hit.Trim() + "）");
-            }
-        }
-
-        // 子件删除（MoComp）：同一份名单，只查这一个 AllocateId（每个分支一个 ?）。
+        // 只查这一个 AllocateId（每个分支一个 ?）。
         public static void GateAllocate(object conn, int allocateId)
         {
             List<string[]> found = Existing(conn);
@@ -133,22 +110,6 @@ namespace U8Co
                 }
             }
             return false;
-        }
-
-        // 一条查询：每张表一个 exists 分支，命中返回表名。每个分支一个 ?（MoId）。
-        internal static string ProbeSql(List<string[]> found)
-        {
-            StringBuilder sb = new StringBuilder("select top 1 x.t from (");
-            for (int i = 0; i < found.Count; i++)
-            {
-                if (i > 0)
-                {
-                    sb.Append(" union all ");
-                }
-                sb.Append("select '").Append(found[i][0]).Append("' as t where exists (select 1 from ").Append(found[i][0])
-                    .Append(" r where r.").Append(found[i][1]).Append(" in (").Append(Allocs).Append("))");
-            }
-            return sb.Append(") x").ToString();
         }
     }
 }

@@ -38,6 +38,42 @@ namespace U8Co
             return ops;
         }
 
+        // 各操作的 positions：按请求行下标取，登记到同一个 StockPosEdit。
+        static void TakeBins(EditJob job, List<EditOp> ops)
+        {
+            job.PosEdit = new StockPosEdit(job.Kind, job.Id, job.Bins);
+            for (int i = 0; i < ops.Count; i++)
+            {
+                StockPosEdit.Take(job.Positions, i, out ops[i].Bins, out ops[i].BinsAt);
+            }
+        }
+
+        // 逐个操作执行，顺序同请求的 lines；400 的 field 补上行下标。
+        static void EachOp(OpRun run, List<EditOp> ops, Action<OpRun, EditOp> act)
+        {
+            for (int i = 0; i < ops.Count; i++)
+            {
+                run.At = FieldPath.Item("lines", i);
+                try
+                {
+                    act(run, ops[i]);
+                }
+                catch (BridgeException ex)
+                {
+                    throw FieldPath.Index(ex, "lines", i);
+                }
+            }
+        }
+
+        // 由来源单据审核生成的单据（RefuseSource 只放行货位）：不重算辅数量、单价和金额，免得改到货位以外的列。
+        static bool Generated(VoucherKind kind, object headRow)
+        {
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            head["cSource"] = DomRows.Get(headRow, "cSource");
+            head["cBusType"] = DomRows.Get(headRow, "cBusType");
+            return StockMisc.MadeBy(kind, head).Length > 0;
+        }
+
         static EditOp One(List<object> rows, object raw, string lineCol)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
@@ -131,17 +167,45 @@ namespace U8Co
             }
         }
 
-        static void RefuseSource(Dictionary<string, object> head)
+        static void RefuseSource(VoucherKind kind, Dictionary<string, object> before, Dictionary<string, object> head, object[] lines)
         {
-            if (StockCo.FromTransfer(head))
+            string maker = StockMisc.MadeBy(kind, before);
+            if (maker.Length > 0)
             {
-                throw new BridgeException(409, "state_mismatch", "调拨生成的单据不能修改");
+                if (!OnlyPositions(head, lines))
+                {
+                    throw new BridgeException(409, "state_mismatch", maker + "生成的单据不能修改，只能指定已有行的货位 cposition");
+                }
+                return;
             }
-            string source = StockMsg.Col(head, "cSource");
+            string source = StockMsg.Col(before, "cSource");
             if (source.Length > 0 && source != "库存")
             {
                 throw new BridgeException(409, "state_mismatch", "只能修改来源为库存的单据");
             }
+        }
+
+        // 请求只给已有行指定（或清空）货位：没有表头字段，每行 op=update 且只有 cposition。
+        internal static bool OnlyPositions(Dictionary<string, object> head, object[] lines)
+        {
+            if ((head != null && head.Count > 0) || lines == null || lines.Length == 0)
+            {
+                return false;
+            }
+            for (int i = 0; i < lines.Length; i++)
+            {
+                Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
+                if (line == null || Text(line, "op") != "update")
+                {
+                    return false;
+                }
+                Dictionary<string, object> fields = FieldsOf(line);
+                if (fields.Count != 1 || !Sent(fields, "cposition"))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         static void Require(VoucherKind kind)
@@ -217,6 +281,32 @@ namespace U8Co
                 }
             }
             return null;
+        }
+
+        // 请求给了这个数值，且与行上现有的不同。
+        static bool QtyChanged(object row, Dictionary<string, object> fields, string name)
+        {
+            if (!Sent(fields, name))
+            {
+                return false;
+            }
+            decimal next;
+            if (!StockUnits.Dec(Text(fields, name), out next))
+            {
+                return false;
+            }
+            decimal prev;
+            if (!StockUnits.Dec(DomRows.Get(row, name), out prev))
+            {
+                return true;
+            }
+            return next != prev;
+        }
+
+        // 改了数量、单价或金额（08/09 红字行据此核对单价的正负）。
+        static bool CostChanged(object row, Dictionary<string, object> fields)
+        {
+            return QtyChanged(row, fields, "iquantity") || QtyChanged(row, fields, "iunitcost") || QtyChanged(row, fields, "iprice");
         }
 
         static string Text(Dictionary<string, object> map, string name)
@@ -300,34 +390,37 @@ namespace U8Co
             return !eight && Same(name, "bcosting");
         }
 
-        static void CheckAdd(Dictionary<string, object> fields, bool eight)
+        static void CheckAdd(VoucherKind kind, Dictionary<string, object> fields, bool eight)
         {
             if (Text(fields, "cinvcode").Length == 0)
             {
                 throw new BridgeException(400, "bad_request", "表体行缺少存货");
             }
-            RequirePositive(fields, eight ? "iquantity" : "itvquantity", true);
+            RequireQty(kind, fields, eight ? "iquantity" : "itvquantity", true);
         }
 
-        static void CheckUpdate(Dictionary<string, object> fields, bool eight)
+        static void CheckUpdate(VoucherKind kind, Dictionary<string, object> fields, bool eight)
         {
-            RequirePositive(fields, eight ? "iquantity" : "itvquantity", false);
+            RequireQty(kind, fields, eight ? "iquantity" : "itvquantity", false);
         }
 
-        static void RequirePositive(Dictionary<string, object> fields, string name, bool required)
+        // 其他入库、其他出库的红字就是数量为负的行（表头 bredvouch 仍为 0），数量只要不为 0；其余类型必须大于 0。
+        static void RequireQty(VoucherKind kind, Dictionary<string, object> fields, string name, bool required)
         {
+            bool signed = StockDom.SignedQty(kind);
+            string message = signed ? "数量不能为 0" : "数量必须大于 0";
             if (!Sent(fields, name))
             {
                 if (required)
                 {
-                    throw new BridgeException(400, "bad_request", "数量必须大于 0");
+                    throw new BridgeException(400, "bad_request", message);
                 }
                 return;
             }
             decimal qty;
-            if (!StockUnits.Dec(Text(fields, name), out qty) || qty <= 0m)
+            if (!StockUnits.Dec(Text(fields, name), out qty) || (signed ? qty == 0m : qty <= 0m))
             {
-                throw new BridgeException(400, "bad_request", "数量必须大于 0");
+                throw new BridgeException(400, "bad_request", message);
             }
         }
         static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, object headDom)
@@ -404,58 +497,5 @@ namespace U8Co
             }
             run.PosAdds.Add(add);
         }
-
-        sealed class EditOp
-        {
-            public string Op;
-            public Dictionary<string, object> Fields;
-            public object Target;
-        }
-
-        sealed class EditJob
-        {
-            public object Conn;
-            public VoucherKind Kind;
-            public int Id;
-            public object DomH;
-            public object DomB;
-            public Dictionary<string, object> Head;
-            public object[] Lines;
-            public bool Eight;
-            public bool RedPur;
-            public string Today;
-            public string OldWh;
-            public string Wh;
-            public HashSet<int> Bins;
-            public List<StockPosChange> PosChanges;
-            public List<StockPosAdd> PosAdds;
-            public List<int> CheckEditedIds;
-            public int CheckAddedCount;
-        }
-
-        sealed class OpRun
-        {
-            public object Conn;
-            public VoucherKind Kind;
-            public int Id;
-            public object Dom;
-            public bool Eight;
-            public bool RedPur;
-            public string Today;
-            public object Seed;
-            public int Next;
-            public List<string> Schema;
-            public string TvCode;
-            // 表头仓库编码（StockEdit 在入出库单据修改时填入用于货位核对；StockMiscEdit 在盘点单修改时填入用于补账面数量）。
-            public string Wh;
-            public bool WhPosChecked;
-            public bool WhPos;
-            public HashSet<int> Bins;
-            public List<StockPosChange> PosChanges;
-            public List<StockPosAdd> PosAdds;
-            public List<int> CheckEditedIds;
-            public int CheckAddedCount;
-        }
-
     }
 }

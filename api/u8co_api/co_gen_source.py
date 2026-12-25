@@ -1,10 +1,11 @@
-"""参照生单的来源类型，以及到货单、采购发票、来料检验生成采购入库的专用校验。与桥一致。"""
+"""参照生单的来源类型，以及采购入库、产成品入库生单的专用校验。与桥一致。到货单、采购发票见 co_gen_purchase。"""
 
 from __future__ import annotations
 
-import re
 from typing import Literal
 
+from u8co_api.co_models_gen_row import RowValueError
+from u8co_api.co_gen_purchase import PRICE_KEYS
 from u8co_api.co_gen_qm import QM_SOURCES
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
 
@@ -12,6 +13,8 @@ SourceType = Literal[
     "sale_order",
     "dispatch",
     "purchase_order",
+    # 采购订单参照请购单。
+    "purchase_requisition",
     "qm_incoming_check",
     # 采购入库参照来料不良品处理单（QM05，处理流程为入库的行）。
     "qm_incoming_reject",
@@ -49,6 +52,8 @@ SOURCES = {
     "dispatch": ("sale_order",),
     # 销售出库参照发货单；红字销售出库参照退货单（sale_return，lines 可省）。
     "sale_out": ("dispatch", "sale_return"),
+    # 采购订单参照请购单（id 是 PU_AppVouch.ID，co_gen_order）。
+    "purchase_order": ("purchase_requisition",),
     "arrival": ("purchase_order",),
     # 红字采购入库参照采购退货单（purchase_return）；蓝字采购入库参照到货单（arrival，lines 可省）。
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject", "purchase_return", "arrival"),
@@ -57,8 +62,11 @@ SOURCES = {
     # 材料出库另可参照领料申请单（id 是申请单 ID，source_line_id 是申请单行 AutoID）。
     "material_out": ("production_order", "material_app"),
     # 产成品入库另可参照生产订单（id 是 MoId，source_line_id 是 MoDId）。
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
     "product_in": ("qm_product_check", "qm_product_reject", "production_order"),
-    "purchase_invoice": ("purchase_in",),
+    # 采购发票另可直接参照采购订单（没有入库单的行，表头 red=true 为红字）。
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
+    "purchase_invoice": ("purchase_in", "purchase_order"),
     # 采购退货单参照原蓝字到货单（缺省）或采购订单。
     "purchase_return": ("arrival", "purchase_order"),
     # 到货拒收单只参照已审核的蓝字到货单（数量为正的拒收数量）。
@@ -78,21 +86,13 @@ SOURCES = {
 }
 # 来料报检单参照到货单、产品报检单参照生产订单、检验单参照报检单。
 SOURCES.update(QM_SOURCES)
-_INVOICE_KEYS = frozenset({"cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo"})
-_ARRIVAL_KEYS = frozenset({"cwhcode", "ddate", "cmemo", "cdepcode"})
-# 参照生单行的两个基本键：来源行和数量。
-REF_LINE_KEYS = frozenset({"source_line_id", "quantity"})
-_PRICE_KEYS = frozenset({"ioricost", "ioritaxcost", "itaxrate"})
-_PRICED_LINE = REF_LINE_KEYS | _PRICE_KEYS
-_QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition"})
-# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGenArr.ArrWarehouse 一致）与单价/税率覆盖。
-_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | _PRICE_KEYS
+# 出入库单表体的项目：大类和编码须同时填写（成对、存在、未关闭与权限由桥 StockProject 核对）。
+STOCK_PROJECT_KEYS = frozenset({"citem_class", "citemcode"})
+_QM_LINE = frozenset({"source_line_id", "quantity", "cbatch", "cbmemo", "cposition", "positions"}) | STOCK_PROJECT_KEYS
+# 采购入库参照到货单：行上另可带 cWhCode（表头没给时各行须一致，与桥 StockGen.OneWarehouse 一致）与单价/税率覆盖。
+_ARR_IN_LINE = _QM_LINE | {"cwhcode", "iunitcost"} | PRICE_KEYS
 # 采购入库参照的质量单据：来源类型 → （中文名，最多行数）。与桥 StockGen.CheckQm / CheckRej 一致。
 QM_IN_LINES = {"qm_incoming_check": ("来料检验单", 1), "qm_incoming_reject": ("来料不良品处理单", VOUCHER_LINES_MAX)}
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# 产成品入库参照产品检验单的最多行数（合并检验一个来源一行；非合并检验只能 1 行，由桥按检验单判断）。
-# 与桥 MfgReq.CheckLinesMax 一致。
-PRODUCT_CHECK_LINES = 20
 
 
 def source_of(kind: str, source: str | None) -> str:
@@ -107,61 +107,7 @@ def source_of(kind: str, source: str | None) -> str:
 def _only(row: dict, allowed: frozenset[str]) -> None:
     for key in row:
         if key.lower() not in allowed:
-            raise ValueError("不能设置字段 " + key)
-
-
-def _string_fields(head: dict, allowed: frozenset[str]) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for key, value in head.items():
-        low = key.lower()
-        if low not in allowed:
-            raise ValueError("不能设置字段 " + key)
-        if low in found:
-            raise ValueError("字段重复 " + key)
-        if type(value) is not str:
-            raise ValueError(key + " 必须是字符串")
-        found[low] = value
-    return found
-
-
-def check_invoice(head: dict | None, lines: list[dict]) -> None:
-    """采购发票：表头只收 cPBVCode（必填）、cPBVBillType、dPBVDate、cPBVMemo；明细收 source_line_id、quantity 与单价/税率覆盖。"""
-    found = _string_fields(head or {}, _INVOICE_KEYS)
-    code = found.get("cpbvcode", "")
-    if not code.strip() or len(code) > 30:
-        raise ValueError("cPBVCode 必填，最长 30 个字符")
-    if found.get("cpbvbilltype", "01") not in ("01", "02"):
-        raise ValueError("cPBVBillType 只能是 01 或 02")
-    if "dpbvdate" in found and _DATE.fullmatch(found["dpbvdate"]) is None:
-        raise ValueError("dPBVDate 必须是 yyyy-MM-dd")
-    if len(found.get("cpbvmemo", "")) > 255:
-        raise ValueError("cPBVMemo 最长 255 个字符")
-    for row in lines:
-        _only(row, _PRICED_LINE)
-
-
-def check_arrival(head: dict | None, lines: list[dict], *, allow_price: bool = True) -> None:
-    """到货单、采购退货单、到货拒收单：表头可省略，只收字符串 cWhCode、dDate、cMemo、cDepCode。
-
-    到货单参照采购订单明细另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）；退货单与拒收单只收 source_line_id 和 quantity。
-    """
-    found = _string_fields(head or {}, _ARRIVAL_KEYS)
-    if "ddate" in found and _DATE.fullmatch(found["ddate"]) is None:
-        raise ValueError("dDate 必须是 yyyy-MM-dd")
-    allowed = _PRICED_LINE if allow_price else REF_LINE_KEYS
-    for row in lines:
-        _only(row, allowed)
-
-
-def check_product_in(source: str, lines: list[dict]) -> None:
-    """产成品入库的行数：参照产品检验单最多 PRODUCT_CHECK_LINES 行，其余来源 1 行。
-
-    合并检验一个来源一行；非合并检验只能 1 行，由桥按检验单判断。
-    """
-    if source == "qm_product_check" and len(lines) > PRODUCT_CHECK_LINES:
-        raise ValueError(f"参照产品检验单的产成品入库表体须为 1 到 {PRODUCT_CHECK_LINES} 行")
-    if source != "qm_product_check" and len(lines) != 1:
-        raise ValueError("产成品入库只能有 1 行")
+            raise RowValueError(key, "不能设置字段 " + key)
 
 
 def check_qm_in(head: dict | None, lines: list[dict], source: str = "qm_incoming_check") -> None:
@@ -187,13 +133,38 @@ def _wh(row: dict | None) -> str:
     return ""
 
 
+class OneWarehouse:
+    """一张采购入库单只有一个仓库：表头 cWhCode 优先，否则取各行的；行上给的必须与之相同（与桥 StockGen.OneWarehouse 一致）。"""
+
+    def __init__(self, head: dict | None) -> None:
+        self.code = _wh(head)
+
+    def take(self, row: dict) -> None:
+        own = _wh(row)
+        if own and self.code and own != self.code:
+            raise RowValueError("cwhcode", "一张采购入库单只能有一个仓库")
+        self.code = self.code or own
+
+    def require(self) -> None:
+        if not self.code:
+            raise ValueError("参照到货单时必须指定仓库 cWhCode（表头或表体）")
+
+
+def check_arrival_in_line(row: dict) -> None:
+    _only(row, _ARR_IN_LINE)
+
+
 def check_arrival_in(head: dict | None, lines: list[dict]) -> None:
     """采购入库参照到货单：lines 可省（整单按剩余）；仓库取表头 cWhCode，表头没给时取各行一致的 cWhCode。"""
+    warehouse = OneWarehouse(head)
     for row in lines:
-        _only(row, _ARR_IN_LINE)
-    found = {_wh(head)} | {_wh(row) for row in lines}
-    found.discard("")
-    if not found:
-        raise ValueError("参照到货单时必须指定仓库 cWhCode（表头或表体）")
-    if len(found) > 1:
-        raise ValueError("一张采购入库单只能有一个仓库")
+        check_arrival_in_line(row)
+        warehouse.take(row)
+    warehouse.require()
+
+
+def check_order_in(head: dict | None, lines: list[dict]) -> None:
+    """采购入库参照采购订单：行上给的仓库须与表头相同；表头仓库必填由桥核对。"""
+    warehouse = OneWarehouse(head)
+    for row in lines:
+        warehouse.take(row)

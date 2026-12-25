@@ -81,9 +81,9 @@ namespace U8Co
             }
             text = text.Trim();
             DateTime parsed;
-            if (!DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+            if (!Requests.TryDay(text, out parsed))
             {
-                throw BridgeException.BadField(key, key + " 必须是 yyyy-MM-dd 日期");
+                throw BridgeException.BadField(key, key + " 必须是 yyyy-MM-dd 日期" + Requests.LatestDay);
             }
             return text;
         }

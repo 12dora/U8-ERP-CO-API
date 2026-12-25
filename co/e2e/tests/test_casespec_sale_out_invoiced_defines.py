@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from co.e2e.casespec.catalog import known_names
-from co.e2e.casespec.ops_run import _OPS
+from co.e2e.casespec.ops_run import has_op
 from co.e2e.casespec.sale_out_invoiced_defines_sql import (
     out_extra_cols_sql,
     out_invoice_link_sql,
@@ -32,8 +32,8 @@ class SaleOutInvoicedDefinesSpecTests(unittest.TestCase):
         for case in _NAMES:
             self.assertIn(case, names)
             self.assertIn(case, prod1)
-        self.assertIn("sale_out_invoiced_defines", _OPS)
-        self.assertIn("dry_sale_out_invoiced_defines", _OPS)
+        self.assertTrue(has_op("sale_out_invoiced_defines"))
+        self.assertTrue(has_op("dry_sale_out_invoiced_defines"))
 
     def test_sql_readonly_and_samples_registered(self) -> None:
         # 挑单 SQL 读配置里的账套库名：装示例配置，不依赖本机的 e2e.json。

@@ -55,6 +55,16 @@ namespace U8Co
         // 一张报表可能的规则后缀（自检用）：登记在 Splits 里的取其两个值，其余按应收 / 应付（核销记录、期初余额等）。
         internal static string[] KeySuffixes(string name)
         {
+            // 价格历史按来源单据分三条。
+            if (name == ReportsPuReq.PriceHistory)
+            {
+                return ReportsPuListReq.Sources;
+            }
+            // 待检队列按种类和阶段分六条。
+            if (name == ReportsPuReq.Inspection)
+            {
+                return ReportsPuListReq.Queues();
+            }
             string[] row = SplitRow(name);
             return row == null ? new string[] { "ar", "ap" } : new string[] { row[3], row[2] };
         }
@@ -98,8 +108,8 @@ namespace U8Co
 
         static PermRule[] FamilyReportRules()
         {
-            return JoinRules(MaskRules(), QmReportRules(), MfgStockReportRules(), PuSaReportRules(), FinAcctReportRules(),
-                CashierReportRules(), IaReportRules());
+            return JoinRules(MaskRules(), QmReportRules(), MfgStockReportRules(), PuListRules(), PendingRules(), PuSaReportRules(),
+                FinAcctReportRules(), CashierReportRules(), IaReportRules());
         }
 
         static PermRule[] JoinRules(params PermRule[][] parts)
@@ -141,6 +151,9 @@ namespace U8Co
                 RM(PermModuleOptions.MO, "report:mo_progress", "生产订单完工状况表", A("MO04005_01"), ProductionOrderObjs()),
                 RM(PermModuleOptions.MO, "report:mo_consumption", "生产订单用料分析", A("MO04005_01", "MO03005Q"), ProductionOrderObjs()),
                 RM(PermModuleOptions.MO, "report:mo_lines", "生产订单明细表", A("MO04002_01"), ProductionOrderObjs()),
+                RM(PermModuleOptions.MO, "report:mo_allocations", "生产订单子件明细", A("MO04002_01", "MO03005Q"), ProductionOrderObjs()),
+                RM(PermModuleOptions.BO, "report:material_check", "物料清单查询", A("BO01001Q"),
+                    PermObj.H(PermObj.Inventory, "InvCode")),
                 RM(PermModuleOptions.ST, "report:stock_age", "库龄分析", A("ST020205_01", "ST020204_01"),
                     PermObj.H(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 库存展望：「库存展望查询」ST020303_01（U8 授权目录 UA_Auth）。
@@ -148,6 +161,57 @@ namespace U8Co
                 RM(PermModuleOptions.ST, ReportsStockForecastReq.RuleKey, "库存展望", A("ST020303_01"),
                     PermObj.Opt(PermObj.Warehouse, "cWhCode"), PermObj.H(PermObj.Inventory, "cInvCode"))
             };
+        }
+
+        // 价格历史（按来源单据的查询 id）、未开票入库、采购入库日报。供应商、存货对象与列同采购综合统计；入库行的仓库
+        // 沿用采购入库单查询规则（库存管理的仓库权限选项，采购管理没有）。
+        static PermRule[] PuListRules()
+        {
+            const string m = PermModuleOptions.PU;
+            PermObj vendor = PermObj.Opt(PermObj.Vendor, "cVenCode");
+            PermObj inv = PermObj.H(PermObj.Inventory, "cInvCode");
+            PermObj wh = ObjOf(RuleIn(StRules(), "voucher:purchase_in"), PermObj.Warehouse);
+            const string history = "report:" + ReportsPuReq.PriceHistory + ":";
+            return new PermRule[]
+            {
+                RM(m, history + "order", "采购订单价格历史", A("PU0301", "PU0310"), vendor, inv),
+                RM(m, history + "receipt", "采购入库价格历史", A("ASM0101"), vendor, inv, wh),
+                RM(m, history + "invoice", "采购发票价格历史", A("PU04300108", "PU04300208"), vendor, inv),
+                RM(m, "report:unbilled_receipts", "未开票采购入库", A("PU040305", "PU050307_01"), vendor, inv, wh),
+                RM(m, "report:purchase_receipts_daily", "采购入库日报", A("PU050307_01"), vendor, inv, wh)
+            };
+        }
+
+        // 待检队列每个种类、阶段一条：功能权限和记录权限同所列单据的查询规则。待报检、待检验按报检单，待入库按检验单。
+        static PermRule[] PendingRules()
+        {
+            PermRule[] vouchers = MoQmRules();
+            string[] queues = ReportsPuListReq.Queues();
+            PermRule[] rules = new PermRule[queues.Length];
+            for (int i = 0; i < queues.Length; i++)
+            {
+                string[] q = queues[i].Split(':');
+                string type = "qm_" + q[0] + (q[1] == "receipt" ? "_check" : "_inspect");
+                PermRule voucher = RuleIn(vouchers, "voucher:" + type);
+                rules[i] = RM(voucher.Module, "report:" + ReportsPuReq.Inspection + ":" + queues[i],
+                    q[0] == "product" ? "产品待检队列" : "来料待检队列", voucher.Auths, RowsOf(voucher));
+            }
+            return rules;
+        }
+
+        static PermRule RuleIn(PermRule[] rules, string key)
+        {
+            return Array.Find(rules, delegate(PermRule r) { return r.Key == key; });
+        }
+
+        static PermObj ObjOf(PermRule rule, string obj)
+        {
+            return Array.Find(rule.Objs, delegate(PermObj o) { return o.Obj == obj; });
+        }
+
+        static PermObj[] RowsOf(PermRule rule)
+        {
+            return Array.ConvertAll(rule.Objs, delegate(PermObj o) { return o.AsRow(); });
         }
 
         // 采购两张和销售五张。

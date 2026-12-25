@@ -60,6 +60,7 @@ def _search_command(sub: Any) -> None:
     search.add_argument("--verified", choices=tuple(_BOOL_TEXT))
     search.add_argument("--closed", choices=tuple(_BOOL_TEXT))
     search.add_argument("--settled", choices=tuple(_BOOL_TEXT))
+    search.add_argument("--source-id", type=int, help="来源单据主键，与 --source-type 一起用")
     search.add_argument("--after", type=int)
     search.add_argument("--limit", type=int)
     for op, help_text in (("", "表头自定义项等于"), ("like", "表头自定义项包含"), ("prefix", "表头自定义项开头是")):
@@ -104,7 +105,7 @@ def search_query(parsed: argparse.Namespace) -> SearchQuery:
     texts = {name: getattr(parsed, name) for name in ("code_like", *SEARCH_TEXT, "date_from", "date_to")}
     return SearchQuery(
         parsed.type, **texts, verified=_flag(parsed.verified), closed=_flag(parsed.closed),
-        settled=_flag(parsed.settled),
+        settled=_flag(parsed.settled), source_id=parsed.source_id,
         after=parsed.after, limit=parsed.limit, defines=parse_defines(parsed),
     )
 

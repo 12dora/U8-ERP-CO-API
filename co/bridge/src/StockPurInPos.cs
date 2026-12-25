@@ -8,32 +8,19 @@ namespace U8Co
     // 货位 DOM 传空，U8 在保存时写 InvPosition，已在测试账套核对。
     internal static class StockPurInPos
     {
-        const string HavePoSql = "select cValue from AccInformation where cSysID='PU' and cName='bPTHavePO'";
         const string WhSql = "select cWhCode, convert(varchar(5), isnull(bWhPos,0)) as whpos from Warehouse where cWhCode=?";
         const string PosSql = "select cPosCode, convert(varchar(5), isnull(bPosEnd,0)) as posend from Position"
             + " where cPosCode=? and cWhCode=?";
         const string DocWhSql = "select cWhCode from RdRecord01 where ID=?";
 
         // 采购选项「普通业务必有订单」打开时 U8 保存会拒绝手工录入的存货（蓝字）。
-        // 红字退库不调用本方法：该选项下 U8 客户端仍可手工录入无来源红字采购入库（见 HavePoRefuses）。
+        // 红字退库不调用本方法：该选项下 U8 客户端仍可手工录入无来源红字采购入库。
         public static void RefuseHavePo(object conn)
         {
-            string value = Rows.Scalar(conn, HavePoSql, new object[0]);
-            if (HavePoRefuses(value, false))
+            if (AccOption.Bool(conn, "PU", "bPTHavePO", false))
             {
                 throw new BridgeException(409, "state_mismatch", "账套设置了普通业务必有订单，不能无来源录入采购入库单");
             }
-        }
-
-        // 选项值为 1 / True 且是蓝字时拒绝；红字一律放行（选项打开的账套里有用户在 U8 客户端录入的无来源红字退库）。
-        internal static bool HavePoRefuses(string value, bool red)
-        {
-            if (red)
-            {
-                return false;
-            }
-            string text = value == null ? "" : value.Trim();
-            return text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase);
         }
 
         // 仓库存在并返回是否启用货位管理。
@@ -116,21 +103,23 @@ namespace U8Co
         internal static void CheckLine(object conn, string wh, bool pos, Dictionary<string, object> line, bool required)
         {
             string code = CoRows.Col(line, "cposition");
-            if (!pos)
-            {
-                if (code.Length > 0)
-                {
-                    throw new BridgeException(400, "bad_request", "仓库未启用货位管理，不能填货位 cposition");
-                }
-                return;
-            }
             if (code.Length == 0)
             {
-                if (required)
+                if (pos && required)
                 {
                     throw new BridgeException(400, "bad_request", "仓库有货位管理，必须指定货位 cposition");
                 }
                 return;
+            }
+            CheckCode(conn, wh, pos, code, "cposition");
+        }
+
+        // 填了的货位：仓库须启用货位管理，货位须属于该仓库且是末级。field 是货位列名（调拨单有调出、调入两个，见 StockBins）。
+        internal static void CheckCode(object conn, string wh, bool pos, string code, string field)
+        {
+            if (!pos)
+            {
+                throw new BridgeException(400, "bad_request", "仓库未启用货位管理，不能填货位 " + field);
             }
             Dictionary<string, object> row = Rows.One(conn, PosSql, new object[] { code, wh });
             if (row == null)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from co.client.u8co_gl_arc import _common, _put_optional, _text, _ymd
-from co.client.u8co_reports import _code_prefix, _paging, _put_flag, put_date_range
+from co.client.u8co_reports import _code_prefix, _paging, _position_prefix, _put_flag, put_date_range
 
 if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
@@ -121,7 +121,7 @@ def stock_place_fields(call: U8Call, query: StockPlaceQuery, batch: bool) -> dic
     _word(fields, "wh", query.wh)
     _word(fields, "inv", query.inv)
     _word(fields, "batch", query.batch)
-    _put_optional(fields, "position", query.position and _code_prefix(query.position, "position"))
+    _put_optional(fields, "position", query.position and _position_prefix(query.position))
     _put_optional(fields, "expiring_before", query.expiring_before and _ymd(query.expiring_before, "expiring_before"))
     _put_flag(fields, "nonzero", query.nonzero)
     _paging(fields, query.after, query.limit, 1000)

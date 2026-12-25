@@ -46,6 +46,7 @@ namespace U8Co
                     if (Batch != null)
                     {
                         Batch.ApplyIn(this, kept, co);
+                        SaveBins(this, kept, co);
                     }
                     ApplyOutHeadIn(this, kept, co);
                     SettleOutLineExtras(this, kept);

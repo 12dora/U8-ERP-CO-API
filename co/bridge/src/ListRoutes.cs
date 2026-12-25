@@ -4,12 +4,13 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // vouchers/list 与 stock/current：只读 SQL，跑在读线程池上，只用 ctx.Conn，不碰 ctx.Session。
+    // vouchers/list、stock/current 与 stock/position_moves：只读 SQL，跑在读线程池上，只用 ctx.Conn，不碰 ctx.Session。
     // 分页用主键 keyset（after = 上一页的 next）。watermark 在查询前取，下一轮作为 changed_since 传回。
     internal static class ListRoutes
     {
         public const string VouchersOp = "vouchers/list";
         public const string StockOp = "stock/current";
+        public const string MovesOp = "stock/position_moves";
         const string Prefix = "/u8co/v1/";
         const string WatermarkSql =
             "SELECT CONVERT(varchar(20), CONVERT(bigint, MIN_ACTIVE_ROWVERSION()) - 1) AS watermark";
@@ -37,6 +38,11 @@ namespace U8Co
                 ListArgs.Stock(body);
                 return;
             }
+            if (name == MovesOp)
+            {
+                ListArgs.PositionMoves(body);
+                return;
+            }
             throw new BridgeException(400, "bad_request", "未知的列表接口");
         }
 
@@ -51,6 +57,10 @@ namespace U8Co
             if (name == StockOp)
             {
                 return ListStock.Run(ctx, ListArgs.Stock(body));
+            }
+            if (name == MovesOp)
+            {
+                return ListPositionMoves.Run(ctx, ListArgs.PositionMoves(body));
             }
             throw new BridgeException(400, "bad_request", "未知的列表接口");
         }

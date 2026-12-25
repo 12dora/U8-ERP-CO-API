@@ -31,7 +31,7 @@ namespace U8Co
         static readonly string[] CreateTypes = new string[]
         {
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
-            "purchase_order", "arrival", "purchase_return", "purchase_requisition", "purchase_settle",
+            "purchase_order", "arrival", "purchase_invoice", "purchase_return", "purchase_requisition", "purchase_settle",
             "purchase_in", "other_in", "other_out", "sale_out", "material_out", "transfer",
             "shape_change", "assembly", "disassembly", "transfer_request", "material_app",
             "stock_check", "position_adjust",
@@ -62,7 +62,7 @@ namespace U8Co
             "sale_order", "dispatch", "sale_invoice", "sale_return", "sale_quote",
             "purchase_order", "arrival", "purchase_invoice", "purchase_return", "arrival_reject", "purchase_requisition",
             "purchase_in", "other_in", "other_out", "stock_opening", "product_in", "material_out", "sale_out", "transfer",
-            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "position_adjust",
+            "shape_change", "assembly", "disassembly", "transfer_request", "material_app", "stock_check", "position_adjust",
             "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "ap_refund", "ar_refund"
         };
 
@@ -207,7 +207,6 @@ namespace U8Co
             string[] sraRoutes = new string[] { "vouchers/create", "vouchers/update", "vouchers/delete", "vouchers/verify" };
             AddMany(list, sraRoutes, new string[] { "sale_return_apply" }, "退货申请单经 SaVoucherService 自行提交，不能共享事务");
             Add(list, "vouchers/create", new string[] { "stock_opening" }, null, "", "期初结存单新增走 EAI 自行提交，不能共享事务");
-            Add(list, "vouchers/verify", new string[] { "stock_check" }, null, "", "盘点单不支持审核");
             string[] moRoutes = new string[] { "vouchers/create", "vouchers/update", "vouchers/delete", "vouchers/verify", "vouchers/generate" };
             AddMany(list, moRoutes, new string[] { "production_order" }, "生产订单写入走 U8API 自行提交，不能共享事务");
             AddMany(list, sraRoutes, new string[] { "bom" }, "物料清单写入走 U8API 自行提交，不能共享事务");

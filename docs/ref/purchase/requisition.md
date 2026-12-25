@@ -4,13 +4,13 @@ summary: 登记采购需求，经采购订单参照后下达采购。
 types: purchase_requisition
 ---
 
-请购单（`purchase_requisition`）登记物料需求，由[采购订单](purchase-order.md)参照。只做普通采购，业务类型固定为「普通采购」。
+请购单（`purchase_requisition`）登记物料需求，由[采购订单](purchase-order.md#generate)参照。只做普通采购，业务类型固定为「普通采购」。
 
 修改用的行主键 `line_id` 是 `PU_AppVouchs.AutoID`。新增、修改、删除、审核、关闭的通用规则见[单据通用规则](../../guide/vouchers.md)。
 
 ## 读取 {#load}
 
-按主键读取请购单的表头、表体和审核状态。
+按主键读取请购单的表头、表体和审核状态。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -51,7 +51,7 @@ type: purchase_requisition
 ```json 响应
 {"ok": true, "type": "purchase_requisition",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "dep_code": "D901", "verified": false, "closed": false}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 - 过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。

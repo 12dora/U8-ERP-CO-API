@@ -26,6 +26,8 @@ from co.e2e.casespec.stock_misc_sql import STOCK_MISC_PACKS, has_stock_misc, sto
 from co.e2e.casespec.bom_write import BOMW_BUILDERS
 from co.e2e.casespec.bom_write_sql import BOMW_PACKS, bomw_samples, bomw_sql, has_bomw
 from co.e2e.casespec.mo_create import MOC_BUILDERS
+from co.e2e.casespec.mo_create_nonstd import MON_BUILDERS
+from co.e2e.casespec.mo_create_nonstd_sql import MON_PACKS, has_mon, mon_samples, mon_sql
 from co.e2e.casespec.mo_create_sql import MOC_PACKS, has_moc, moc_samples, moc_sql
 from co.e2e.casespec.qm_write import QMI_BUILDERS
 from co.e2e.casespec.qm_write_sql import QMI_PACKS, has_qmi, qmi_samples, qmi_sql
@@ -63,6 +65,8 @@ from co.e2e.casespec.dry_sql import DRY_AP_PACKS, dry_suite_samples
 EDIT_PACKS = SA_MOD_PACKS + PU_MOD_PACKS + SE_PACKS + STOCK_MISC_PACKS + MISC_PACKS + MO_PACKS
 # 生产订单新增 / 删除（mo_create）的挑单、正文、回读也汇到这里；用例在 catalog 里另列（mo_create.moc_cases）。
 EDIT_PACKS += MOC_PACKS
+# 非标准、带子件的生产订单新增（mo_create_nonstd）；用例在 catalog 里另列（mo_create_nonstd.mon_cases）。
+EDIT_PACKS += MON_PACKS
 # 生产订单修改保留替代料（mo_update_subs）的挑单（BOM 子件带替代料）；用例经 mo_update.mou_cases 登记。
 EDIT_PACKS += MOS_PACKS
 # 物料清单（bom_write）同样汇到这里；用例在 catalog 里另列（bom_write.bomw_cases）。
@@ -97,7 +101,7 @@ EDIT_PACKS += DRY_AP_PACKS
 EDIT_PACKS += QMU_PACKS
 
 _BUILDER_SETS = (SA_MOD_BUILDERS, PU_MOD_BUILDERS, SE_BUILDERS, STOCK_MISC_BUILDERS, EDIT_ARAP_BUILDERS, MISC_BUILDERS, MO_BUILDERS)
-_BUILDER_SETS += (MOC_BUILDERS, BOMW_BUILDERS)
+_BUILDER_SETS += (MOC_BUILDERS, MON_BUILDERS, BOMW_BUILDERS)
 _BUILDER_SETS += (QMI_BUILDERS,)
 _BUILDER_SETS += (REDPUR_BUILDERS,)
 _BUILDER_SETS += (RS_BUILDERS,)
@@ -126,6 +130,7 @@ _READERS = (
     (has_misc, misc_sql),
     (has_mo, mo_sql),
     (has_moc, moc_sql),
+    (has_mon, mon_sql),
     (has_bomw, bomw_sql),
     (has_qmi, qmi_sql),
     (has_redpur, redpur_sql),
@@ -170,7 +175,7 @@ def edit_sql(name: str, doc_id: str, bag: dict[str, str]) -> str:
 
 def edit_samples() -> list[tuple[str, str]]:
     rows = rs_samples() + ro_samples() + sa_mod_samples() + pu_mod_samples() + stock_edit_samples() + stock_misc_samples()
-    rows += edit_arap_samples() + misc_samples() + mo_samples() + moc_samples() + bomw_samples()
+    rows += edit_arap_samples() + misc_samples() + mo_samples() + moc_samples() + mon_samples() + bomw_samples()
     rows += lock_samples()
     rows += sm_samples()
     rows += ar_samples()

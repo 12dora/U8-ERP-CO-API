@@ -87,7 +87,7 @@ namespace U8Co
             // 单据搜索（VoucherSearchArgs）、单据批量读取（LoadManyReq）、档案批量读取（ArcGetMany）。
             new string[]
             {
-                VoucherSearch.Path, "type", "code_like", "partner", "dept", "person", "warehouse", "maker", "inventory",
+                VoucherSearch.Path, "type", "code_like", "partner", "dept", "person", "warehouse", "maker", "inventory", "source_type", "source_id", "source_code",
                 "date_from", "date_to", "verified", "closed", "settled", "after", "limit", "defines", "order"
             },
             new string[] { LoadMany.Path, "type", "ids" },
@@ -97,6 +97,7 @@ namespace U8Co
             new string[] { MetaFieldsReq.Path, "type", "archive", "gl", "op", "source" },
             SaleParityProfileRoute.Spec,
             new string[] { StockPath, "wh", "inv", "batch", "nonzero", "changed_since", "after", "limit" },
+            ListPositionMoves.Spec,
             // 期初记账 / 取消记账（OpeningPostReq）：dry_run、幂等键在字段校验前已取走。
             new string[] { OpeningPostReq.Path, "module", "action" },
             // 应收 / 应付期初单据（OpeningsArapReq）：dry_run、幂等键同上。
@@ -158,7 +159,7 @@ namespace U8Co
             // 取消制单（RequestsArapVoucher）不带 type、id；制单带 type、id，照常解析；凭证重做的 type 由 ArapVoucherRedoReq 自己校验。
             // 幂等结果查询（IdemGet）不带 type、id。
             // 期初记账、月末结账，存货核算、应收应付期初单据（IsLedgerRoute，RequestsIa.cs）同样不带 type、id。
-            return IsGl(path) || IsArc(path) || path == StockPath || IsWriteoff(path) || path == ArapVoucherDropPath
+            return IsGl(path) || IsArc(path) || IsStockList(path) || IsWriteoff(path) || path == ArapVoucherDropPath
                 || path == ArapVoucherRedoPath || MetaReadPath(path) || IsLedgerOrProcList(path);
         }
 
@@ -190,7 +191,7 @@ namespace U8Co
             return path != null && path.StartsWith(ArcRoot, StringComparison.Ordinal);
         }
 
-        // 领域类 Handle / Check 用的 op：总账 load…delete，档案 get…delete，列表 vouchers/list、stock/current。
+        // 领域类 Handle / Check 用的 op：总账 load…delete，档案 get…delete，列表（IsList）。
         internal static string OpOf(string path)
         {
             if (IsGl(path))
@@ -201,14 +202,14 @@ namespace U8Co
             {
                 return path.Substring(ArcRoot.Length);
             }
-            if (path == ListPath || path == StockPath)
+            if (IsList(path))
             {
                 return path.Substring("/u8co/v1/".Length);
             }
             return "";
         }
 
-        // 审计 action：gl_<op>、archive_<op>、list、stock_current；其他路由返回 null，照旧处理。
+        // 审计 action：gl_<op>、archive_<op>、列表（ListAction）；其他路由返回 null，照旧处理。
         static string ActionExtra(string path)
         {
             // 只读报表：report_<name>。
@@ -255,16 +256,12 @@ namespace U8Co
             return IsWriteoff(path) ? WriteoffAction(path) : OpeningAction(path);
         }
 
-        // 单据列表 list、现存量 stock_current、历史发货单表头修正 head_fix、销售订单表头自定义项写入 so_defines、税额拆分修正 tax_fix 的审计 action；其他路由返回 null。
+        // 列表（ListAction）、历史发货单表头修正 head_fix、销售订单表头自定义项写入 so_defines、税额拆分修正 tax_fix 的审计 action；其他路由返回 null。
         static string ListOrFixAction(string path)
         {
-            if (path == ListPath)
+            if (IsList(path))
             {
-                return "list";
-            }
-            if (path == StockPath)
-            {
-                return "stock_current";
+                return ListAction(path);
             }
             if (path == VoucherSoDefines.Path)
             {
@@ -317,7 +314,7 @@ namespace U8Co
                 NoteArc(item, body);
                 return;
             }
-            if (path == ListPath || path == StockPath)
+            if (IsList(path))
             {
                 ListRoutes.Check(op, body);
                 item.SubId = ListSub(path, body);
@@ -432,23 +429,6 @@ namespace U8Co
             ApplyBatchOrKind(body, item, path);
         }
 
-        // 列表按单据类型的登录子系统（与读取一致），现存量用库存 ST。
-        static string ListSub(string path, Dictionary<string, object> body)
-        {
-            if (path == StockPath)
-            {
-                return "ST";
-            }
-            string type = Requests.Field(body, "type") as string;
-            VoucherKind kind = Kinds.Find(type);
-            if (kind == null || string.IsNullOrEmpty(kind.SubId))
-            {
-                // 票据列表（ar_note / ap_note）按应收 / 应付登录，其余缺省 SA。
-                return NotesReadReq.FlagOf(type) ?? "SA";
-            }
-            return kind.SubId;
-        }
-
         // 收付款单、应收应付单新增和修改，各类生单：登录前先校验。生产订单审核改用 MO 登录。
         static void CheckKind(WorkItem item, string path)
         {
@@ -515,28 +495,28 @@ namespace U8Co
             }
             else if (path == "/u8co/v1/vouchers/update")
             {
-                // 生产订单修改（MoUpdate）：登录前校验表头表体；带了 allocations（替代料）的查测试账套名单。
-                MoUpdateSubsReq.RequireTier(item, MoUpdateReq.Parse(item.Head, item.Lines));
+                // 生产订单修改（MoUpdate）：登录前校验表头表体。
+                MoUpdateReq.Parse(item.Head, item.Lines);
                 item.SubId = kind.VerifySub;
             }
         }
 
-        // 材料出库、产成品入库；采购发票参照采购入库；到货单参照采购订单；采购入库参照来料检验单、到货单。其余生单在登录后校验。
+        // 材料出库、产成品入库；采购发票参照采购入库、采购订单；到货单参照采购订单；采购入库参照来料检验单、到货单。其余生单在登录后校验。
         static void CheckGenerate(WorkItem item, VoucherKind kind)
         {
             CheckSaleReturn(item, kind);
             string source = item.Source == null ? "" : item.Source.Name ?? "";
             if (kind.Name == "material_out" || kind.Name == "product_in")
             {
-                MfgReq.CheckGenerate(kind, item.Head, item.Lines, source);
+                MfgReq.CheckSources(kind, item.Head, GenSources.Of(item, item.Id, item.Lines), item.GenSources != null, source);
             }
             else if (kind.Name == "purchase_invoice")
             {
-                PuInvReq.CheckGenerate(item.Head, item.Lines);
+                PuInvReq.CheckGenerate(item.Head, GenSources.Of(item, item.Id, item.Lines), item.GenSources != null, source == PuInvReq.PoSource);
             }
             else if (kind.Name == "arrival")
             {
-                PuArr.CheckGenerate(item.Head, item.Lines);
+                PuArr.CheckGenerate(item, item.Head, item.Lines);
             }
             // 采购退货单（PuRet）：同到货单的表头表体规则。
             else if (PuRet.Red(kind))
@@ -563,6 +543,11 @@ namespace U8Co
             else if (kind.Name == "transfer")
             {
                 StockGen.CheckTrGenerate(item.Head, item.Lines);
+            }
+            // 采购订单参照请购单（PuAppGen）。
+            else if (kind.Name == "purchase_order")
+            {
+                PuAppGen.CheckRequest(item);
             }
             else if (MaterialApp.Handles(kind))
             {

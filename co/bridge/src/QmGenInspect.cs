@@ -7,7 +7,8 @@ namespace U8Co
     // 报检单生单（QM01 参照到货单、QM02 参照生产订单）：UFQMCo VoucherOperate("add")，在请求连接的 CoTrans 里。
     // 实测 QM01：U8 先回写到货行 fInspectQuantity 再校验，没有外层事务时失败也会留下累计 → 任何错误（含非空 error 串）都回滚。
     // 编号：U8 自己按 VoucherHistory 取号覆盖占位值，但保存前单号不能为空 → 送占位值，响应的单号从表里回读；
-    // 卡片允许手工改号（VoucherNumber.bAllowHandWork=1）时改为按编号规则取真号（QmNo）。U8 没换掉占位号时照回读的给，审计记一笔。
+    // 卡片允许手工改号（VoucherNumber.bAllowHandWork=1）时改为按编号规则取真号（QmNo），在事务里核对过可报数量之后、保存之前取，
+    // 数量被拒绝时不占用流水号。U8 没换掉占位号时照回读的给，审计记一笔。
     // 制单人（模板标签「报检人」）是操作员姓名。U8 按 bArrInspectAutoVerify / bProInspectAutoVerify 自动审核，状态从回读取。
     // 提交前在事务里核对来源行累计加上了本次数量；提交后在新连接上核对新单存在、制单人和来源行，读不到 504。
     internal static class QmGenInspect
@@ -28,11 +29,6 @@ namespace U8Co
                 FillHead(job, doms[0]);
                 FillBody(job, doms[1]);
                 QmTplReq.Require(ctx.Conn, spec, doms, "");
-                if (QmNo.HandAllowed(ctx.Conn, spec.VouchType))
-                {
-                    QmNo.Allocate(ctx, spec.VouchType, doms[0], "CINSPECTCODE");
-                    job.Placeholder = "";
-                }
                 int id = AddTran(job, co, doms);
                 return QmSaved.Inspect(ctx, spec, id, job);
             }
@@ -139,7 +135,16 @@ namespace U8Co
             }
         }
 
-        // 在请求连接的事务里：重读来源行累计并再查剩余，add，核对新主键与累计回写，提交。任何错误都回滚。
+        static void Number(QmInsJob job, object headDom)
+        {
+            if (QmNo.HandAllowed(job.Ctx.Conn, job.Spec.VouchType))
+            {
+                QmNo.Allocate(job.Ctx, job.Spec.VouchType, headDom, "CINSPECTCODE");
+                job.Placeholder = "";
+            }
+        }
+
+        // 在请求连接的事务里：重读来源行累计并再查可报数量，取号，add，核对新主键与累计回写，提交。任何错误都回滚。
         static int AddTran(QmInsJob job, QmCo co, object[] doms)
         {
             WorkContext ctx = job.Ctx;
@@ -151,6 +156,8 @@ namespace U8Co
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
                 ReadBase(ctx.Conn, job);
+                RequireProQty(job, co);
+                Number(job, doms[0]);
                 QmOutcome outcome = co.Operate(doms, "add", "");
                 ctx.Item.TranAfter = CoTrans.Count(ctx.Conn);
                 QmGen.Refuse(ctx, outcome);
@@ -171,15 +178,34 @@ namespace U8Co
             }
         }
 
+        static void RequireProQty(QmInsJob job, QmCo co)
+        {
+            for (int i = 0; !job.Spec.Incoming && i < job.Lines.Count; i++)
+            {
+                co.RequireProQty(job.Ctx.Conn, job.Lines[i].Ask.SourceLineId, job.Lines[i].Ask.Qty);
+            }
+        }
+
+        // 来源行的加锁计划：与入库、到货等写入用同一顺序（MfgSrcLock、PuSrcLock），不按请求里的行顺序。
+        internal static SrcLock Locks(bool incoming, List<QmInsLine> lines)
+        {
+            SrcLock locks = incoming ? (SrcLock)new PuSrcLock() : new MfgSrcLock();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                locks.Add(incoming ? PuSrcLock.Arrival : MfgSrcLock.Order, lines[i].Ask.SourceLineId);
+            }
+            return locks;
+        }
+
         static void ReadBase(object conn, QmInsJob job)
         {
+            Locks(job.Spec.Incoming, job.Lines).Take(conn);
             string sql = job.Spec.Incoming ? QmSql.ArrUsedSql : QmSql.MoUsedSql;
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 QmInsLine line = job.Lines[i];
                 line.Base = QmSql.Dec(QmSql.Scalar(conn, sql, line.Ask.SourceLineId));
-                decimal left = QmMath.Remaining(QmSql.Dec(CoRows.Col(line.Src, "Total")), line.Base);
-                QmMath.RequireLeft(line.Ask.Qty, left, "来源行 " + line.Ask.SourceLineId);
+                QmInsSrc.RequireQty(job.Spec, line, line.Base);
             }
         }
 
@@ -199,7 +225,7 @@ namespace U8Co
             {
                 QmInsLine line = job.Lines[i];
                 decimal now = QmSql.Dec(QmSql.Scalar(conn, sql, line.Ask.SourceLineId));
-                if (Math.Abs(now - line.Base - line.Ask.Qty) > 0.000001m)
+                if (!StockUnits.QtySame(now - line.Base, line.Ask.Qty))
                 {
                     throw new BridgeException(409, "u8_rejected",
                         "U8 没有回写" + (job.Spec.Incoming ? "到货单累计报检数量" : "生产订单累计报检数量"));

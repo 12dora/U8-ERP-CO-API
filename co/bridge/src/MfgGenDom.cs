@@ -22,10 +22,8 @@ namespace U8Co
                 Put(dom, row, schema, "crdcode", job.RdCode);
                 Copy(dom, row, schema, "cdepcode", job.DeptCode);
                 Copy(dom, row, schema, "cpersoncode", MfgReq.Text(job.Head, "cpersoncode"));
-                if (!job.Merged)
-                {
-                    Put(dom, row, schema, "cmpocode", CoRows.Col(job.Src, "MoCode"));
-                }
+                // 来源信息只写有值的（HeadSrc）。
+                Copy(dom, row, schema, "cmpocode", CoRows.Col(job.Src, "MoCode"));
                 Put(dom, row, schema, "iverifystate", "0");
                 Put(dom, row, schema, "iswfcontrolled", "0");
                 Put(dom, row, schema, "cmaker", maker);
@@ -56,9 +54,9 @@ namespace U8Co
             Put(dom, row, schema, "brdflag", "0");
             Put(dom, row, schema, "cbustype", "领料");
             Put(dom, row, schema, "csource", "生产订单");
-            Put(dom, row, schema, "cpspcode", CoRows.Col(job.Src, "ProdCode"));
-            Put(dom, row, schema, "imquantity", CoRows.Col(job.Src, "MoQty"));
-            Put(dom, row, schema, "iproorderid", CoRows.Col(job.Src, "MoId"));
+            Copy(dom, row, schema, "cpspcode", CoRows.Col(job.Src, "ProdCode"));
+            Copy(dom, row, schema, "imquantity", CoRows.Col(job.Src, "MoQty"));
+            Copy(dom, row, schema, "iproorderid", CoRows.Col(job.Src, "MoId"));
             Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(job.Ctx.Conn, job.Kind));
         }
 
@@ -83,9 +81,9 @@ namespace U8Co
                     MfgLine line = job.Lines[i];
                     Put(dom, row, schema, "editprop", "A");
                     Put(dom, row, schema, "autoid", "");
-                    Put(dom, row, schema, "iquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
-                    Put(dom, row, schema, "cmocode", CoRows.Col(MoOf(job, line), "MoCode"));
-                    Put(dom, row, schema, "imoseq", CoRows.Col(MoOf(job, line), "MoSeq"));
+                    Put(dom, row, schema, "iquantity", (job.Sign * line.Qty).ToString("0.######", CultureInfo.InvariantCulture));
+                    Put(dom, row, schema, "cmocode", CoRows.Col(line.Src, "MoCode"));
+                    Put(dom, row, schema, "imoseq", CoRows.Col(line.Src, "MoSeq"));
                     Put(dom, row, schema, "bcosting", "1");
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     Copy(dom, row, schema, "cbatch", line.Batch);
@@ -97,7 +95,7 @@ namespace U8Co
                     }
                     else if (job.Source.Name == "qm_product_reject")
                     {
-                        RejLine(job, line, dom, row, schema);
+                        RejLine(line, dom, row, schema);
                     }
                     else if (job.Source.Name == "production_order")
                     {
@@ -120,16 +118,25 @@ namespace U8Co
         static void OutLine(MfgJob job, MfgLine line, object dom, object row, List<string> schema)
         {
             string alloc = line.Id.ToString(CultureInfo.InvariantCulture);
-            string moCode = CoRows.Col(job.Src, "MoCode");
+            string moCode = CoRows.Col(line.Src, "MoCode");
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "InvCode"));
-            Put(dom, row, schema, "inquantity", CoRows.Col(line.Src, "Qty"));
-            Put(dom, row, schema, "impoids", alloc);
+            Put(dom, row, schema, "inquantity", Signed(job, CoRows.Col(line.Src, "Qty")));
             Put(dom, row, schema, "iopseq", CoRows.Col(line.Src, "OpSeq"));
-            Put(dom, row, schema, "invcode", CoRows.Col(job.Src, "ProdCode"));
+            Put(dom, row, schema, "invcode", CoRows.Col(line.Src, "ProdCode"));
+            if (line.Sub != null)
+            {
+                // 替代出库：不写 impoids，U8 保存时建替代料的子件行并回写（同客户端的替代出库）。
+                Put(dom, row, schema, "bsupersede", "1");
+                Put(dom, row, schema, "isupersedempoids", alloc);
+                Put(dom, row, schema, "isupersedeqty", Dec(line.Replaced));
+                Put(dom, row, schema, "imoallocatesubid", "{" + line.Sub + "}");
+                return;
+            }
+            Put(dom, row, schema, "impoids", alloc);
             Put(dom, row, schema, "ipesodid", alloc);
             Put(dom, row, schema, "ipesotype", "7");
             Put(dom, row, schema, "cpesocode", moCode);
-            Put(dom, row, schema, "ipesoseq", CoRows.Col(job.Src, "MoSeq"));
+            Put(dom, row, schema, "ipesoseq", CoRows.Col(line.Src, "MoSeq"));
         }
 
         // 产成品行：impoids 是订单行 MoDId，icheckidbaks 是检验单 ID；辅计量由 ApplyQty 按存货补。
@@ -137,19 +144,20 @@ namespace U8Co
         static void InLine(MfgJob job, MfgLine line, object dom, object row, List<string> schema)
         {
             Put(dom, row, schema, "cinvcode", CoRows.Col(line.Src, "CINVCODE"));
-            Put(dom, row, schema, "inquantity", CoRows.Col(line.Src, "RegQty"));
-            Put(dom, row, schema, "impoids", CoRows.Col(MoOf(job, line), "MoDId"));
+            Put(dom, row, schema, "inquantity", Signed(job, CoRows.Col(line.Src, "RegQty")));
+            Put(dom, row, schema, "impoids", CoRows.Col(line.Src, "MoDId"));
             Put(dom, row, schema, "ccheckcode", CoRows.Col(line.Src, "CCHECKCODE"));
-            Put(dom, row, schema, "icheckidbaks", job.SourceId.ToString(CultureInfo.InvariantCulture));
+            Put(dom, row, schema, "icheckidbaks", line.SourceId.ToString(CultureInfo.InvariantCulture));
             Copy(dom, row, schema, "ccheckpersoncode", CoRows.Col(line.Src, "CCHECKPERSONCODE"));
             Copy(dom, row, schema, "dcheckdate", CoRows.Col(line.Src, "CheckDate"));
-            Put(dom, row, schema, "imergecheckautoid", job.Merged ? line.Id.ToString(CultureInfo.InvariantCulture) : "-1");
+            Put(dom, row, schema, "imergecheckautoid", line.Merged ? line.Id.ToString(CultureInfo.InvariantCulture) : "-1");
         }
 
-        // 表体行的生产订单行：合并检验取该行来源自己的订单行，其余取表头来源。
-        static Dictionary<string, object> MoOf(MfgJob job, MfgLine line)
+        // 应收发数量随本行的符号（U8 客户端的退料行两列都是负数）。
+        static string Signed(MfgJob job, string qty)
         {
-            return job.Merged ? line.Src : job.Src;
+            decimal value;
+            return job.Red && StockUnits.Dec(qty, out value) ? Dec(-value) : qty;
         }
 
         static void ApplyQty(object conn, object dom, object row, List<string> schema)

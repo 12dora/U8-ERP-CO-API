@@ -12,7 +12,7 @@ types: shape_change, assembly, disassembly
 
 ## 读取 {#load}
 
-按主键读取一张形态转换单、组装单或拆卸单。
+按主键读取一张形态转换单、组装单或拆卸单。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -49,7 +49,7 @@ type: shape_change, assembly, disassembly
 ```json 响应
 {"ok": true, "type": "shape_change",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "wh_code": null, "in_rd_code": "R02", "out_rd_code": "R01", "verified": false}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - 各类型只列本类型（按 `cVouchType` 15 / 13 / 14）。`wh_code` 恒为 null；附加列 `in_rd_code`、`out_rd_code`、`source`、`created_at`、`modified_at`，组装单、拆卸单另有 `kit_code`（配套件）。
@@ -102,6 +102,7 @@ type: shape_change, assembly, disassembly
 | 收发类别 | 形态转换缺省按名称取末级类别「转换出库」（`cordcode`）、「转换入库」（`cirdcode`），账套里没有就留空；组装、拆卸不取缺省，需要时自己给 |
 
 - 备注、批号用本表的列名 `cavmemo`、`cavbatch`，没有 `cmemo` 别名。
+- 行上货位 `cposition` 选填：须属于该行仓库且为末级，仓库须启用货位管理，否则 400。审核时 U8 按它给生成的其他出入库单写货位记录；弃审时先清掉这些货位记录再删除生成单，货位存量复原。
 - 组装、拆卸不按产品结构（BOM）展开散件，也不核对散件与套件的结构关系；不收单价字段，也不按库存选项自动带出单价。
 - 金额、辅数量见 [金额](../../guide/vouchers.md#amounts)。
 
@@ -177,8 +178,8 @@ action: verify, unverify
 ```
 
 - 审核生成其他出库单、其他入库单各一张，都未审核：`cSource` 为「形态转换」「组装」「拆卸」，`cBusType` 为「转换出库 / 转换入库」「组装出库 / 组装入库」「拆卸出库 / 拆卸入库」，`cBusCode` 为本单号。
-- 弃审时 U8 删除生成单；生成单已审核时 `409 state_mismatch`「生成的其他出入库单已审核，请先在 U8 里弃审」。
-- 生成的其他出入库单不能单独弃审、修改、删除。通用规则见 [审核](../../guide/vouchers.md#verify)。
+- 弃审时 U8 删除生成单；生成单已审核时 `409 state_mismatch`「生成的其他出入库单已审核，请先弃审」。
+- 生成的其他出入库单可以单独审核、弃审、指定货位，不能改其他内容，也不能单独删除。通用规则见 [审核](../../guide/vouchers.md#verify)。
 
 <details markdown="1"><summary>U8 实现</summary>
 

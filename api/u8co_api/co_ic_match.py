@@ -20,7 +20,7 @@ LEDGER = "/v1/reports/stock_ledger"
 LOAD_MANY = "/v1/vouchers/load_many"
 LEDGER_TYPES = frozenset({"sale_out", "purchase_in"})
 # 按 SQL 读取的类型一次 20 张，U8 组件读取的一次 5 张（同 vouchers/load_many）。
-SQL_LOAD = frozenset({"purchase_invoice"})
+SQL_LOAD = frozenset({"purchase_invoice", "arrival"})
 SEARCH_PAGE, SEARCH_PAGES = 200, 50
 LEDGER_PAGE, LEDGER_PAGES = 1000, 20
 MAX_LOAD_DOCS = 300

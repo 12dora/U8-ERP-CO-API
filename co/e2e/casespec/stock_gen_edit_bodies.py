@@ -100,11 +100,6 @@ def se_mo_upd(env: Env) -> dict:
     return _upd(env, "material_out", "se_mo_rd_line", GEN_QTY - 1)
 
 
-def se_mo_up(env: Env) -> dict:
-    # 加数量：400「修改只能减少数量」。
-    return _upd(env, "material_out", "se_mo_rd_line", GEN_QTY + 1)
-
-
 def se_mo_add(env: Env) -> dict:
     # 新增行：400「该单据类型修改不能新增行」。
     line = {"op": "add", "iQuantity": 1}
@@ -123,6 +118,5 @@ SE_BUILDERS = {
     "se_pinq_upd": se_pinq_upd,
     "se_pq_upd": se_pq_upd,
     "se_mo_upd": se_mo_upd,
-    "se_mo_up": se_mo_up,
     "se_mo_add": se_mo_add,
 }

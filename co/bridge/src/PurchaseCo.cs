@@ -7,30 +7,27 @@ namespace U8Co
     {
         public static ApiResult Load(WorkContext ctx, VoucherKind kind, int id)
         {
-            int vt = Vt(kind);
+            return LoadColumns.Consistent(ctx, kind, id, LoadOnce);
+        }
+
+        static ApiResult LoadOnce(WorkContext ctx, VoucherKind kind, int id)
+        {
+            Vt(kind);
             Dictionary<string, object> snap = CoRows.HeadRow(ctx.Conn, kind, id);
             if (snap == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            object info = null;
-            object co = null;
             object[] doms = new object[2];
             try
             {
-                doms[0] = Rows.NewDom();
-                doms[1] = Rows.NewDom();
-                PuSession.UseStored(ctx, kind, id);
-                OpenFor(ctx, kind, vt, false, out info, out co);
-                ReadPu(co, doms, id, ctx.Item);
-                return CoRows.Pack(kind, id, snap, doms);
+                ViewRead.Load(ctx.Conn, kind, id, doms);
+                return LoadColumns.Merge(ctx.Conn, kind, id, CoRows.Pack(kind, id, snap, doms));
             }
             finally
             {
                 ComUtil.Final(doms[1]);
                 ComUtil.Final(doms[0]);
-                ComUtil.Final(co);
-                ComUtil.Final(info);
             }
         }
 

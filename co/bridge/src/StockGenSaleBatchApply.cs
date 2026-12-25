@@ -328,7 +328,7 @@ namespace U8Co
 
         static bool PlainSpec(List<OutSpec> specs)
         {
-            return specs.Count == 1 && specs[0].Batch.Length == 0 && specs[0].Pos.Length == 0;
+            return specs.Count == 1 && specs[0].Bins == null && specs[0].Batch.Length == 0 && specs[0].Pos.Length == 0;
         }
 
         // 出库行与请求的各次一一对上：行数相同，每一次都有一行数量相等、批号相同（请求给了才比）、货位相同（同上）。

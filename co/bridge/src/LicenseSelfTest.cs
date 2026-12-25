@@ -14,6 +14,7 @@ namespace U8Co
             CheckBadConfig();
             CheckStates();
             CheckRetry();
+            CheckTaskIdClash();
             CheckServer();
             CheckRank();
             CheckPackView();
@@ -92,6 +93,42 @@ namespace U8Co
                 || LicenseRetry.Fits(now, 1, 13000))
             {
                 throw new InvalidOperationException("license retry budget");
+            }
+        }
+
+        // U8 任务登记撞主键：409 改成可重试的 503，组合步骤信息保留；结果未知和其他拒绝不变。
+        static void CheckTaskIdClash()
+        {
+            string text = "任务更新失败！\r违反了 PRIMARY KEY 约束“aaaaaUA_TaskLog_PK”。不能在对象“dbo.UA_TaskLog”中插入重复键。";
+            WorkItem item = new WorkItem();
+            item.Path = "/u8co/v1/vouchers/verify";
+            BridgeException step = TaskIdClash.Map(item, new BridgeException(409, "u8_rejected", text).WithCompose(2, "vouchers/verify", true));
+            if (step.Status != 503 || step.Code != "busy_timeout" || step.ComposeStep != 2 || step.RolledBack != true)
+            {
+                throw new InvalidOperationException("task id clash");
+            }
+            if (TaskIdClash.Map(item, new BridgeException(409, "u8_rejected", text)).Status != 503)
+            {
+                throw new InvalidOperationException("task id clash single");
+            }
+            WorkItem batch = new WorkItem();
+            batch.Path = "/u8co/v1/gl/vouchers/copy";
+            BridgeException partial = new BridgeException(409, "u8_rejected", text);
+            if (!ReferenceEquals(TaskIdClash.Map(batch, partial), partial))
+            {
+                throw new InvalidOperationException("task id clash batch");
+            }
+            BridgeException[] kept = new BridgeException[]
+            {
+                new BridgeException(504, "outcome_unknown", text), new BridgeException(409, "u8_rejected", "违反了 PRIMARY KEY 约束“PK_x”"),
+                new BridgeException(409, "state_mismatch", text)
+            };
+            foreach (BridgeException one in kept)
+            {
+                if (!ReferenceEquals(TaskIdClash.Map(item, one), one))
+                {
+                    throw new InvalidOperationException("task id clash kept");
+                }
             }
         }
 

@@ -16,6 +16,10 @@ _BODIES = {
     "sale_invoice": (dict(_SA_HEAD, cVouchType="27"), _SA_LINE),
     "arrival": ({"cVenCode": "V001", "cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1, "iOriTaxCost": 5}),
     "purchase_return": ({"cVenCode": "V001", "cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1, "iOriTaxCost": 5}),
+    "purchase_invoice": (
+        {"cVenCode": "V001", "cPBVCode": "X1", "red": True, "cexch_name": "美元", "cExchRate": 7.1, "cDefine1": "文本A"},
+        {"cInvCode": "A001", "iPBVQuantity": 1, "iOriCost": 5, "cbMemo": "m", "cDefine22": "文本B"},
+    ),
     "material_out": (
         {"cWhCode": "01", "cRdCode": "103"},
         {"cInvCode": "A001", "iQuantity": 1, "cBatch": "B1", "cPosition": "01"},
@@ -79,6 +83,13 @@ def test_invoice_create_returns_generated_dispatch() -> None:
         ("arrival", {"cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1}),
         ("arrival", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": 1, "iPOsID": 3}),
         ("purchase_return", {"cMemo": "m"}, {"cInvCode": "A001", "iQuantity": 1}),
+        ("purchase_invoice", {"cVenCode": "V001"}, {"cInvCode": "A001", "iPBVQuantity": 1}),
+        ("purchase_invoice", {"cPBVCode": "X1"}, {"cInvCode": "A001", "iPBVQuantity": 1}),
+        ("purchase_invoice", {"cVenCode": "V001", "cPBVCode": "X1"}, {"cInvCode": "A001", "iQuantity": 1}),
+        ("purchase_invoice", {"cVenCode": "V001", "cPBVCode": "X1"}, {"cInvCode": "A001", "iPBVQuantity": -1}),
+        ("purchase_invoice", {"cVenCode": "V001", "cPBVCode": "X1", "red": "1"}, {"cInvCode": "A001", "iPBVQuantity": 1}),
+        ("purchase_invoice", {"cVenCode": "V001", "cPBVCode": "X1", "cPBVBillType": 1}, {"cInvCode": "A001", "iPBVQuantity": 1}),
+        ("purchase_invoice", {"cVenCode": "V001", "cPBVCode": "X1"}, {"cInvCode": "A001", "iPBVQuantity": 1, "iPOsID": 3}),
         ("purchase_return", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": -1}),
         ("purchase_return", {"cVenCode": "V001"}, {"cInvCode": "A001", "iQuantity": 1, "iCorID": 3}),
         ("material_out", {"cRdCode": "103"}, {"cInvCode": "A001", "iQuantity": 1}),
@@ -116,13 +127,13 @@ def test_product_in_generate_forwards_position() -> None:
     assert fake.calls[-1][1]["lines"] == lines
 
 
-def test_product_in_from_production_order_keeps_one_line() -> None:
+def test_product_in_from_production_order_forwards_lines() -> None:
     fake = FakeBridge()
     lines = [{"source_line_id": 1, "quantity": 1}, {"source_line_id": 2, "quantity": 1}]
     body = _auth(type="product_in", id=1, source_type="production_order", head={"cWhCode": "10"}, lines=lines)
-    refused = _client(fake).post(_GEN, json=body)
-    assert refused.status_code == 400, refused.text
-    assert fake.calls == []
+    made = _client(fake).post(_GEN, json=body)
+    assert made.status_code == 200, made.text
+    assert len(fake.calls) == 1
 
 
 def test_srcless_create_rejects_more_than_six_decimals() -> None:
@@ -131,3 +142,23 @@ def test_srcless_create_rejects_more_than_six_decimals() -> None:
     refused = _client(fake).post(_CREATE, json=_auth(type="material_out", head=head, lines=[dict(line, iQuantity=0.1234567)]))
     assert refused.status_code == 400, refused.text
     assert fake.calls == []
+
+
+def test_material_out_create_accepts_project_on_lines_only() -> None:
+    fake = FakeBridge()
+    head, line = _BODIES["material_out"]
+    project = {"cItem_class": "00", "cItemCode": "DEMO-001"}
+    made = _client(fake).post(_CREATE, json=_auth(type="material_out", head=head, lines=[dict(line, **project)]))
+    assert made.status_code == 200, made.text
+    assert fake.calls[-1][1]["lines"] == [dict(line, **project)]
+    refused = _client(fake).post(_CREATE, json=_auth(type="material_out", head=dict(head, **project), lines=[line]))
+    assert refused.status_code == 400, refused.text
+
+
+@pytest.mark.parametrize("kind", ["other_in", "other_out"])
+def test_other_stock_create_forwards_red_quantity_and_project(kind: str) -> None:
+    fake = FakeBridge()
+    lines = [{"cinvcode": "I0001", "iquantity": -2, "iprice": -10, "citem_class": "00", "citemcode": "DEMO-001"}]
+    made = _client(fake).post(_CREATE, json=_auth(type=kind, head={"cwhcode": "W01"}, lines=lines))
+    assert made.status_code == 200, made.text
+    assert fake.calls[-1][1]["lines"] == lines

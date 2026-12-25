@@ -294,6 +294,7 @@ def stock_free_edit_samples() -> list[tuple[str, str]]:
         ("stock-free-binned", binned_pick_sql()),
         ("stock-free-pos-stock", pos_stock_pick_sql()),
         ("stock-free-nosrc-mat", nosrc_mat_pick_sql()),
+        ("stock-free-over-receipt", over_receipt_sql()),
         ("stock-free-mo-nonqc", mo_nonqc_pick_sql()),
         ("stock-free-mo-det", mo_detail_sql(100)),
         ("stock-free-rej-pin", rej_pin_pick_sql()),
@@ -302,3 +303,11 @@ def stock_free_edit_samples() -> list[tuple[str, str]]:
         ("stock-free-qm04-levels", qm04_levels_sql(100, 200)),
         ("stock-free-qm04-merged", qm04_merged_pick_sql()),
     ]
+
+
+def over_receipt_sql() -> str:
+    """库存选项 ST.bOverMPIn（允许超生产订单入库）：1 打开，0 关闭。"""
+    return """SET NOCOUNT ON;
+SELECT N'ROW:' + CASE WHEN EXISTS (SELECT 1 FROM dbo.AccInformation
+  WHERE cSysID = N'ST' AND cName = N'bOverMPIn' AND LOWER(cValue) IN (N'1', N'true')) THEN N'1' ELSE N'0' END AS v;
+"""

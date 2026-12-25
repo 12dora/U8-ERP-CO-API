@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace U8Co
@@ -17,7 +18,8 @@ namespace U8Co
             + " i.cInvStd AS inv_std, u.cComUnitName AS unit, d.MDeptCode AS dept_code, dp.cDepName AS dept_name,"
             + " d.WhCode AS wh_code, w.cWhName AS wh_name, CONVERT(decimal(20, 6), ISNULL(d.Qty, 0)) AS qty,"
             + " CONVERT(decimal(20, 6), ISNULL(d.QualifiedInQty, 0)) AS qualified_in,"
-            + " CONVERT(decimal(20, 6), ISNULL(d.DeclaredQty, 0)) AS declared_qty, ISNULL(d.Status, 0) AS status";
+            + " CONVERT(decimal(20, 6), ISNULL(d.DeclaredQty, 0)) AS declared_qty, ISNULL(d.Status, 0) AS status,"
+            + " d.MoClass AS mo_class";
 
         const string Issued = ", (SELECT CONVERT(decimal(20, 6), SUM(ISNULL(a.IssQty, 0))) FROM mom_moallocate a"
             + " WHERE a.MoDId = d.MoDId AND (a.ByproductFlag IS NULL OR a.ByproductFlag = 0)) AS issued_qty";
@@ -65,7 +67,16 @@ namespace U8Co
             }
             ReportsStockSql.Equal(sql, ps, "o.MoCode", a.MoCode);
             ReportsStockSql.Equal(sql, ps, "d.MDeptCode", a.Dept);
+            ReportsStockSql.Equal(sql, ps, "d.WhCode", a.Wh);
+            sql.Append(ClassFilter(a.MoClass));
             sql.Append(StatusFilter(a.Statuses));
+        }
+
+        // mo_class 过滤；取值都是常量，不用参数。
+        internal static string ClassFilter(string moClass)
+        {
+            int at = Array.IndexOf(ReportsMfgMoLines.MoClasses, moClass);
+            return at < 0 ? "" : " AND d.MoClass = " + (at + 1).ToString(CultureInfo.InvariantCulture);
         }
 
         // 订单行 Status：3 已审核（open）、4 已关闭（closed），其余（0、1、2）为 planned。取值都是常量，不用参数。

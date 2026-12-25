@@ -14,7 +14,7 @@ namespace U8Co
     // 不区分调用方；实测两个账套并发修改各自的生产订单报「指定的生产订单[单号:…]数据不存在」，修改与删除并发时 InvokeApi 永远不返回。
     // 一把锁管全机（不按操作员、账套分）：这些静态状态都不按操作员或账套区分，分开加锁仍会互相串。
     // 锁只包 U8MPool 交互；桥自己的 SQL（闸门、回读、重映射、恢复）在锁外，不让别的请求等我们的 SQL。
-    // 不包：质量管理（QM，不经 U8ApiComBroker）；生产订单参照生单、子件增删改（MoGenU8 / MoCompU8）经 MOMExecutor 在桥进程里执行
+    // 不包：质量管理（QM，不经 U8ApiComBroker）；生产订单参照生单、修改（MoGenU8 / MoOrderU8）经 MOMExecutor 在桥进程里执行
     // （ThreadContext.SetLoginInfo 之后 IsRunAtServer → RealBFHelper），不进 U8MPool，不受这些静态变量影响。
     // 互斥量与线程绑定：取锁和放锁必须在同一条线程（调用方的 STA）上，用法是 using (U8PoolGate.Enter(ctx)) { … }。
     // 等待按请求剩余时间：最多到截止时刻前 WorkItem.MinStartMs（写入开始执行至少要剩的时间），等不到在调 U8 之前

@@ -16,6 +16,7 @@ namespace U8Co
             Expect("head 08 kept", StockDom.BusType("08") == "其他入库" && MetaFieldsVt.Plan(Kinds.Find("other_in"))[1] == "67");
             CheckFields(kind);
             CheckRequests(kind);
+            StockProjectSelfTest.Run();
             // 库存单据的序列号（StockSn*）。
             StockSnSelfTest.Run();
         }

@@ -6,7 +6,7 @@ namespace U8Co
 {
     // 无来源材料出库单（11，cSource=库存）的自由修改：
     // 库存选项「领料必有订单」（ST.ballowAddnewVouch）关闭时，放行给 StockEdit.Update（可改表头部门/备注/日期/仓库等、
-    // 增减数量、增删行、换存货）；选项打开时 409 拒绝。
+    // 增减数量、增删行、换存货）；选项打开时蓝字 409 拒绝，红字（退料）不受该选项限制。
     // 表体没有生产订单子件关联（iMPoIds 为空），不核对、不回写 mom_moallocate.IssQty。
     internal static partial class StockEditSrc
     {
@@ -21,7 +21,7 @@ namespace U8Co
         static ApiResult MaterialOutStock(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> before,
             Dictionary<string, object> head, object[] lines)
         {
-            if (AccOption.Bool(ctx.Conn, "ST", "ballowAddnewVouch", false))
+            if (AccOption.Bool(ctx.Conn, "ST", "ballowAddnewVouch", false) && !StockCo.IsReturnOut(ctx.Conn, kind, id))
             {
                 throw new BridgeException(409, "state_mismatch", "账套设置了领料必有订单，不能自由修改无来源材料出库单");
             }
@@ -92,18 +92,32 @@ namespace U8Co
             for (int i = 0; i < lines.Length; i++)
             {
                 Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
-                if (line == null || CoRows.Col(line, "op") != "add")
+                if (line == null)
                 {
                     continue;
                 }
                 try
                 {
-                    CheckMatAdd(conn, wh, pos, line);
+                    CheckMatQty(line);
+                    if (CoRows.Col(line, "op") == "add")
+                    {
+                        CheckMatAdd(conn, wh, pos, line);
+                    }
                 }
                 catch (BridgeException ex)
                 {
                     throw FieldPath.Index(ex, "lines", i);
                 }
+            }
+        }
+
+        // 送了数量才核对范围和小数位；缺少、不是数的由 StockEdit 拒绝。
+        static void CheckMatQty(Dictionary<string, object> line)
+        {
+            decimal qty;
+            if (StockUnits.Dec(Values.Text(Raw(line, "iquantity")), out qty))
+            {
+                MfgReq.RequireEditQty(Kinds.Find("material_out"), qty, "lines.iquantity");
             }
         }
 

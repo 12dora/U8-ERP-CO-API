@@ -77,6 +77,26 @@ def test_red_purchase_generate_rejects_before_the_bridge(body: dict) -> None:
     assert fake.calls == []
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        _auth(type="purchase_in", head={"cVenCode": "S900001", "red": False, "Red": True}, lines=[{"cInvCode": "I0001", "iQuantity": 1}]),
+        _auth(type="purchase_in", head={"cVenCode": "S900001", "red": "1"}, lines=[{"cInvCode": "I0001", "iQuantity": 1}]),
+        _auth(
+            type="purchase_invoice",
+            head={"cVenCode": "S900001", "cPBVCode": "X1", "red": False, "Red": True},
+            lines=[{"cInvCode": "I0001", "iPBVQuantity": 1}],
+        ),
+    ],
+)
+def test_red_head_is_given_once_on_create(body: dict) -> None:
+    fake = FakeBridge()
+    denied = _client(fake).post("/v1/co/vouchers/create", json=body)
+    assert denied.status_code == 400, denied.text
+    assert denied.json()["error"]["code"] == "bad_request"
+    assert fake.calls == []
+
+
 def test_red_purchase_in_echoes_the_return_source() -> None:
     fake = FakeBridge()
     made = _client(fake).post(_GEN, json=_red_in(_HEAD))

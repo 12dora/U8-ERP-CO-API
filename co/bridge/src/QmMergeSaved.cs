@@ -4,10 +4,10 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 合并检验保存后的确认（新连接）：按本次取的单号找调用前 max(ID) 之后的产品检验单；按单号找不到时（U8 没有保留桥取的单号）
+    // 合并检验保存后的确认（新连接）：按本次取的单号找调用前 max(ID) 之后的同类检验单；按单号找不到时（U8 没有保留桥取的单号）
     // 改按 max(ID) 之后、本类型、BMERGECHECKFLAG=1、本操作员、合并明细的来源行恰好是请求的那几条找。恰好一张、制单人是本操作员、
-    // BMERGECHECKFLAG=1、U8 没报错才算找到；找到后还要合并明细恰好是请求的来源行、各行检验数量等于请求，来源报检单行的
-    // 累计检验数量之和增加了表头数量，否则 504（已保存但不完整，需在 U8 中核对）。没找到：来源累计检验数量变了 504，
+    // BMERGECHECKFLAG=1、U8 没报错才算找到；找到后还要合并明细恰好是请求的来源行、各行检验数量等于请求，每条来源报检单行的
+    // 累计检验数量增加了本来源的数量，否则 504（已保存但不完整，需在 U8 中核对）。没找到：来源累计检验数量变了 504，
     // U8 原文 409，其他异常或「成功却没有单据」504。
     internal static class QmMergeSaved
     {
@@ -31,7 +31,7 @@ namespace U8Co
             public List<Dictionary<string, object>> Found = new List<Dictionary<string, object>>();
             public List<Dictionary<string, object>> Details = new List<Dictionary<string, object>>();
             public int Items;
-            public decimal Used;
+            public decimal[] Used;
             // 按单号、按来源各回读到几张（消息与审计里写明）。
             public int ByCode;
             public int BySource;
@@ -43,7 +43,7 @@ namespace U8Co
             }
         }
 
-        public static ApiResult Confirm(QmChkJob job, QmOutcome outcome, string code, int before, decimal used)
+        public static ApiResult Confirm(QmChkJob job, QmOutcome outcome, string code, int before, decimal[] used)
         {
             Readback back = ReadBack(job, code, before);
             string title = job.Spec.KindOf().Title;
@@ -63,7 +63,7 @@ namespace U8Co
                 throw new BridgeException(504, "outcome_unknown", "U8 可能已保存" + title + "（合并检验，单号 " + code + "）"
                     + back.Counts() + "，结果未知：" + QmGen.Text(outcome));
             }
-            if (back.Used != used)
+            if (Unwritten(job.Merge, used, back.Used, false) > 0)
             {
                 throw new BridgeException(504, "outcome_unknown", "U8 没有生成" + title + "，但报检单累计检验数量已变化，需要人工核对");
             }
@@ -143,8 +143,8 @@ namespace U8Co
             return details.Count == want.Count && got.SetEquals(want);
         }
 
-        // 已保存：合并明细必须恰好是请求的来源行、数量一致，来源累计检验数量之和增加了表头数量。
-        static void Complete(QmChkJob job, Readback back, string code, decimal used)
+        // 已保存：合并明细必须恰好是请求的来源行、数量一致，每条来源的累计检验数量增加了本来源的数量。
+        static void Complete(QmChkJob job, Readback back, string code, decimal[] used)
         {
             string head = "U8 已保存" + job.Spec.KindOf().Title + "（合并检验）" + code + "，但";
             string wrong = Mismatch(job.Merge, back.Details);
@@ -152,10 +152,26 @@ namespace U8Co
             {
                 throw new BridgeException(504, "outcome_unknown", head + wrong + "，需在 U8 中核对");
             }
-            if (back.Used != used + job.LineAsk.Qty)
+            int line = Unwritten(job.Merge, used, back.Used, true);
+            if (line > 0)
             {
-                throw new BridgeException(504, "outcome_unknown", head + "来源报检单行的累计检验数量没有按合并明细回写，需在 U8 中核对");
+                throw new BridgeException(504, "outcome_unknown", head + "来源报检单行 " + line.ToString(CultureInfo.InvariantCulture)
+                    + " 的累计检验数量没有按合并明细回写，需在 U8 中核对");
             }
+        }
+
+        // 第一条累计检验数量不符的来源行，都相符为 0。saved：应增加本来源的数量；否则应没有变化。
+        internal static int Unwritten(QmMergeSet set, decimal[] before, decimal[] now, bool saved)
+        {
+            for (int i = 0; i < set.Sources.Count; i++)
+            {
+                QmLineAsk ask = set.Sources[i].Ask;
+                if (!StockUnits.QtySame(now[i] - before[i], saved ? ask.Qty : 0m))
+                {
+                    return ask.SourceLineId;
+                }
+            }
+            return 0;
         }
 
         internal static string Mismatch(QmMergeSet set, List<Dictionary<string, object>> details)

@@ -61,7 +61,7 @@ def _iss(doc: str, _bag: dict[str, str]) -> str:
 
 
 def _iss0(doc: str, _bag: dict[str, str]) -> str:
-    # 材料出库删掉之后：全部子件已领数量回到 0（U8 按出库行的 iMPoIds 回退，指向新子件才退得回来）。
+    # 材料出库删掉之后：全部子件已领数量回到 0（U8 按出库行的 iMPoIds 回退）。
     expr = "CASE WHEN COUNT(*) > 0 AND SUM(ABS(ISNULL(a.IssQty, 0))) = 0 THEN N'1' ELSE N'0' END"
     return _one(expr, _ALLOC.format(mo=safe_id(doc)))
 
@@ -70,31 +70,6 @@ def _verified(doc: str, _bag: dict[str, str]) -> str:
     # 修改后全部行仍是已审核（Status 3）且有审核人。
     cond = "d.Status = 3 AND NULLIF(LTRIM(RTRIM(d.RelsUser)), N'') IS NOT NULL"
     return _one(_ALL.format(cond=cond), f"FROM dbo.mom_orderdetail AS d WHERE d.MoId = {safe_id(doc)}")
-
-
-def _maxid(doc: str, _bag: dict[str, str]) -> str:
-    return _one("CONVERT(varchar(20), MAX(a.AllocateId))", _ALLOC.format(mo=safe_id(doc)))
-
-
-def _newids(doc: str, bag: dict[str, str]) -> str:
-    # 修改后子件全部是重插的新行：最小 AllocateId 大于修改前的最大值（mou_maxid）。
-    old = _bag_id(bag, "mou_maxid")
-    expr = f"CASE WHEN COUNT(*) > 0 AND MIN(a.AllocateId) > {old} THEN N'1' ELSE N'0' END"
-    return _one(expr, _ALLOC.format(mo=safe_id(doc)))
-
-
-def _link(prefix: str):
-    # 修改后：材料出库单（bag <prefix>out）的每一行都指向本单的新子件（不是领料时的 <prefix>aid）、存货相同。
-    def build(doc: str, bag: dict[str, str]) -> str:
-        mo, out, aid = safe_id(doc), _bag_id(bag, prefix + "out"), _bag_id(bag, prefix + "aid")
-        cond = f"a.AllocateId IS NOT NULL AND a.AllocateId <> {aid} AND a.InvCode = r.cInvCode"
-        frm = (
-            "FROM dbo.rdrecords11 AS r\nLEFT JOIN dbo.mom_moallocate AS a ON a.AllocateId = r.iMPoIds\n"
-            f"  AND a.MoDId IN (SELECT d.MoDId FROM dbo.mom_orderdetail AS d WHERE d.MoId = {mo})\nWHERE r.ID = {out}"
-        )
-        return _one(_ALL.format(cond=cond), frm)
-
-    return build
 
 
 def _keep(prefix: str):
@@ -113,9 +88,5 @@ MOE_READBACK = {
     "mou_iss": _iss,
     "mou_iss0": _iss0,
     "mou_verified": _verified,
-    "mou_maxid": _maxid,
-    "mou_newids": _newids,
-    "moi_link": _link("moi_"),
     "moi_keep": _keep("moi_"),
-    "mob_keep": _keep("mob_"),
 }

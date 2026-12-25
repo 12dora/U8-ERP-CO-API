@@ -29,6 +29,7 @@ namespace U8Co
             List<Dictionary<string, object>> lines = Rows.Query(conn, LinesSql(kind), new object[] { id }, int.MaxValue);
             Pick(doc, lines);
             doc.Rows = Ledger(conn, kind, doc);
+            doc.All = StockPosGuard.Count(conn, kind, id);
             return doc;
         }
 
@@ -91,7 +92,7 @@ namespace U8Co
             return new int[] { day.Year, day.Month };
         }
 
-        // 组件返回之后、提交之前：货位记录已清零，涉及行的 cPosition 已清空。
+        // 组件返回之后、提交之前：涉及行的货位记录已清零、cPosition 已清空，其他行的货位记录还在。
         public static void Confirm(object conn, VoucherKind kind, PosClearDoc doc)
         {
             List<object> args = new List<object>();
@@ -101,7 +102,7 @@ namespace U8Co
                 args.Add(doc.Line);
             }
             string left = Rows.Scalar(conn, FilledSql(kind, doc.Line > 0), args.ToArray());
-            if (Ledger(conn, kind, doc) != 0 || left != "0")
+            if (Ledger(conn, kind, doc) != 0 || left != "0" || StockPosGuard.Count(conn, kind, doc.Id) != doc.All - doc.Rows)
             {
                 throw new BridgeException(409, "u8_rejected", StockPosClear.Mismatch);
             }

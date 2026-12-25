@@ -8,24 +8,12 @@ namespace U8Co
     // 生产订单修改里调用方给的子件替代料（lines[i].allocations）。每项 {sort_seq, inv_code, substitutes}：按（行 line_id、子件行号、
     // 子件存货）定位子件（不收 AllocateId：U8 每次修改都换新）；substitutes 整组替换该子件现有的替代料，空数组清空；
     // 没列出的子件、没带 allocations 的行保留现有替代料。每项替代料的形状和存货规则同物料清单（SubstituteReq / SubstituteCheck），
-    // 另收 defines；没给日期的写 NULL（生产订单子件没有起止日期可取）。这是调用方内容的复现写入，属第二级（TestAccountGate）。
+    // 另收 defines；没给日期的写 NULL（生产订单子件没有起止日期可取）。随 U8 生产订单保存组件写入。
     internal static class MoUpdateSubsReq
     {
         public const string Key = "allocations";
         public const int AllocsMax = 200;
-        public const string TestOnly = "写入生产订单子件的替代料（allocations）只对配置为测试账套的账套开放";
         static readonly string[] AllocKeys = new string[] { "sort_seq", "inv_code", MoSubs.Key };
-
-        // 带了 allocations 的请求只对测试账套开放（含预演）：登录前（RequestsSpecs）和入队后（MoUpdate）各查一次。
-        internal static void RequireTier(WorkItem item, MoUpdateAsk ask)
-        {
-            if (ask.HasAllocs)
-            {
-                TestAccountGate.Require(item, TestOnly);
-            }
-            // 子件增删改（components）同样是第二级（MoCompReq）。
-            MoCompReq.RequireTier(item, ask);
-        }
 
         // 登录前：解析一行的 allocations（1 到 200 项，同一行里（行号、存货）不重复）。
         internal static List<MoAllocEdit> Parse(object value)

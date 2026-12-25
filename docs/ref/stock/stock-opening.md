@@ -19,7 +19,7 @@ types: stock_opening
 
 ## 读取 {#load}
 
-按主键读取一张期初结存单。
+按主键读取一张期初结存单。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -38,6 +38,7 @@ type: stock_opening
 ```
 
 - 响应结构见 [读取](../../guide/vouchers.md#load)。
+- 表头另带总账凭证号 `cpzid`，表体另带行版本 `rowufts`（账套表里有供应商列时另带 `chvencode`），见[读取](../../guide/vouchers.md#load)。
 
 ## 列表 {#list}
 
@@ -55,7 +56,7 @@ type: stock_opening
 ```json 响应
 {"ok": true, "type": "stock_opening",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2025-12-31", "wh_code": "W01", "verified": false}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - 列和附加列同采购入库单（见 [采购入库单](purchase-in.md)）。`vouchers/search` 另支持按存货和表头自定义项查找。

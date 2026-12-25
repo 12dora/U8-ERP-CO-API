@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from u8co_api.co_line_cap import VOUCHER_LINES_MAX
-from u8co_api.co_models import CoAuth
+from u8co_api.co_models import DATE, CoAuth
 from u8co_api.co_models_arap import INVOICE_TYPES, ArapFlag
 from u8co_api.co_models_dry import DryRunFlag
 from u8co_api.errors import FieldValueError
@@ -246,7 +246,7 @@ class CoArapVoucherIn(CoAuth):
     )
     sign: str | None = Field(None, min_length=1, max_length=2, description="凭证类别；省略按规则选（收 / 付 / 转，账套没有时用唯一的类别，有几个时 409）")
     voucher_date: str | None = Field(
-        None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="制单日期；省略取单据日期（请求的 date 是登录日期）"
+        None, pattern=DATE, description="制单日期；省略取单据日期（请求的 date 是登录日期）"
     )
     digest: str | None = Field(None, max_length=120, description="摘要；省略取往来明细上的摘要")
     no: StrictInt | None = Field(

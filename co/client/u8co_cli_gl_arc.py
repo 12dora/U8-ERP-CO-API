@@ -1,4 +1,4 @@
-"""命令行：总账凭证 gl-*、基础档案 arc-*、单据列表 list、现存量 stock。"""
+"""命令行：总账凭证 gl-*、基础档案 arc-*、单据列表 list、现存量 stock、货位流水 stock-moves。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 from co.client.u8co_cli import _add_auth, _file_parts, _json_object
 from co.client.u8co_client import KIND_NAMES, U8Call, U8CoClient
 from co.client.u8co_kinds import NOTE_KINDS  # 票据列表
+from co.client.u8co_stock import StockMovesQuery  # 货位流水
 from co.client.u8co_cli_invoice import HANDLERS as INVOICE_HANDLERS  # 客户开票单位新增、删除、设默认
 from co.client.u8co_cli_invoice import add_commands as add_invoice_commands
 from co.client.u8co_cli_person_sales import HANDLERS as PERSON_SALES_HANDLERS  # 人员设置 / 取消业务员
@@ -52,6 +53,7 @@ from co.client.u8co_idem import add_key_arg, key_kwargs  # 幂等键
 from co.client.u8co_arc_cus import CustomerAddressAdd, CustomerAddressDelete, CustomerAddressEdit  # 客户主数据专用写入
 from co.client.u8co_gl_arc import (
     BOOL_FILTERS,
+    INT_FILTERS,
     DELETE_ARCHIVES,
     GL_OPS,
     GL_STATES,
@@ -191,8 +193,20 @@ def _list_commands(sub: Any) -> None:
     _add_auth(stock)
     for flag in ("--wh", "--inv", "--batch"):
         stock.add_argument(flag, default="")
+    stock.add_argument("--changed-since", default="")
     stock.add_argument("--after")
     stock.add_argument("--limit", type=int)
+    _moves_command(sub)
+
+
+def _moves_command(sub: Any) -> None:
+    moves = sub.add_parser("stock-moves")
+    _add_auth(moves)
+    for flag in ("--wh", "--position", "--inv", "--batch", "--doc-type", "--date-from", "--date-to", "--changed-since"):
+        moves.add_argument(flag, default="")
+    moves.add_argument("--doc-id", type=int)
+    moves.add_argument("--after")
+    moves.add_argument("--limit", type=int)
 
 
 def gl_key(parsed: argparse.Namespace) -> GlKey:
@@ -230,6 +244,10 @@ def parse_filters(items: list[str]) -> dict[str, Any] | None:
 
 
 def _filter_value(key: str, value: str) -> object:
+    if key in INT_FILTERS:
+        if not (value.isascii() and value.isdecimal()):
+            raise SystemExit(f"过滤条件 {key} 必须是正整数")
+        return int(value)
     if key not in BOOL_FILTERS:
         return value
     flag = _BOOL_TEXT.get(value.strip().lower())
@@ -345,8 +363,27 @@ def _cmd_list(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> d
 
 
 def _cmd_stock(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
-    query = StockQuery(parsed.wh, parsed.inv, parsed.batch, keyset_after(parsed.after), parsed.limit)
+    query = StockQuery(
+        parsed.wh, parsed.inv, parsed.batch, keyset_after(parsed.after), parsed.limit, parsed.changed_since
+    )
     return client.stock_current(call, query)
+
+
+def _cmd_stock_moves(client: U8CoClient, call: U8Call, parsed: argparse.Namespace) -> dict[str, Any]:
+    query = StockMovesQuery(
+        wh=parsed.wh,
+        position=parsed.position,
+        inv=parsed.inv,
+        batch=parsed.batch,
+        doc_type=parsed.doc_type,
+        doc_id=parsed.doc_id,
+        date_from=parsed.date_from,
+        date_to=parsed.date_to,
+        changed_since=parsed.changed_since,
+        after=keyset_after(parsed.after),
+        limit=parsed.limit,
+    )
+    return client.stock_position_moves(call, query)
 
 
 HANDLERS = {
@@ -366,6 +403,7 @@ HANDLERS = {
     "arc-list": _cmd_arc_list,
     "list": _cmd_list,
     "stock": _cmd_stock,
+    "stock-moves": _cmd_stock_moves,
 }
 HANDLERS.update({f"gl-{op}": _cmd_gl_key for op in GL_OPS})
 HANDLERS.update(LOCK_HANDLERS)

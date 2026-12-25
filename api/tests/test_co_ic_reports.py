@@ -257,6 +257,7 @@ def test_unconfigured_map_and_group_mismatch(tmp_path) -> None:
     [
         ("stock_current", {"acc": "802"}, "params.acc"),
         ("stock_current", {"after": 3}, "params.after"),
+        ("stock_current", {"changed_since": "1"}, "params.changed_since"),
         ("stock_current", {"nope": 1}, "params.nope"),
         ("gl_balance", {"period_to": 3}, "params.period_from"),
         ("arap_balance", {}, "params.side"),

@@ -1,6 +1,6 @@
 """销售出库参照发货单（或退货单，红字）按行生单的明细校验。与桥 StockGen.ParseOut 一致。
 
-每行只收 source_line_id（发货单行 iDLsID）、quantity，另可带批号 cbatch、货位 cposition（字符串）。
+每行只收 source_line_id（发货单行 iDLsID）、quantity，另可带批号 cbatch、货位 cposition（字符串）或多货位 positions（co_models_positions）。
 同一发货行可以列多次（按批号 / 货位拆行），（行、批号、货位）不能重复；是否批次存货、货位仓库、可用量由桥查。
 表头 ccode（只限参照发货单）的形状同改单号（co_edit_code）；code_to_head 列出接收最终单号的 chdefineN，与桥 StockGenSaleCode 一致。
 """
@@ -21,7 +21,7 @@ CODE_TO_HEAD_MAX = 99
 _ID_MAX = 2147483647
 _QTY_MAX = 10**12
 _TEXT_KEYS = {"cbatch": 60, "cposition": 20}
-_LINE_KEYS = frozenset({"source_line_id", "quantity", *_TEXT_KEYS})
+_LINE_KEYS = frozenset({"source_line_id", "quantity", "positions", *_TEXT_KEYS})
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

@@ -29,7 +29,7 @@ namespace U8Co
             Copy(dom, row, schema, "cexch_name", CoRows.Col(po, "cexch_name"));
             Copy(dom, row, schema, "iexchrate", Or(CoRows.Col(po, "nflat"), "1"));
             Copy(dom, row, schema, "itaxrate", CoRows.Col(po, "iTaxRate"));
-            Put(dom, row, schema, "csource", "采购订单");
+            Put(dom, row, schema, "csource", PoInSource);
             Put(dom, row, schema, "cordercode", CoRows.Col(po, "cPOID"));
             Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
             Put(dom, row, schema, "brdflag", "1");
@@ -43,15 +43,13 @@ namespace U8Co
         static void FillBody(object conn, object dom, Dictionary<string, object> po, List<InLine> want)
         {
             CurrencyCalc fx = FxOf(conn, po);
-            string poid = CoRows.Col(po, "cPOID");
-            string headRate = CoRows.Col(po, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < want.Count; i++)
             {
                 object row = DomRows.AddRow(dom);
                 try
                 {
-                    LineStamp stamp = LineOf(conn, dom, row, want[i], poid, headRate);
+                    LineStamp stamp = LineOf(conn, dom, row, want[i]);
                     stamp.Fx = fx;
                     stamp.RowNo = i + 1;
                     stamp.Schema = schema;
@@ -154,18 +152,19 @@ namespace U8Co
             return po;
         }
 
-        static List<InLine> LoadLines(object conn, int poid, object[] lines)
+        static void LoadLines(WorkContext ctx, GenSource source, Dictionary<string, object> po, List<InLine> list)
         {
+            object[] lines = source.Lines;
             if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
                 throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
-            List<InLine> list = new List<InLine>();
-            for (int i = 0; i < lines.Length; i++)
+            GenSources.EachLine(ctx.Item, lines, delegate(object raw)
             {
-                list.Add(OneLine(conn, poid, lines[i]));
-            }
-            return list;
+                InLine line = OneLine(ctx.Conn, source.Id, raw);
+                line.Po = po;
+                list.Add(line);
+            });
         }
 
         static InLine OneLine(object conn, int poid, object raw)
@@ -219,11 +218,7 @@ namespace U8Co
 
         static void CopyDefines(object dom, object row, Dictionary<string, object> head, List<string> schema)
         {
-            for (int n = 1; n <= 16; n++)
-            {
-                string key = "cdefine" + n.ToString(CultureInfo.InvariantCulture);
-                Copy(dom, row, schema, key, Text(head, key));
-            }
+            GenDefines.StampHead(dom, row, schema, head, null);
         }
 
         static void Copy(object dom, object row, List<string> schema, string name, string value)
@@ -270,14 +265,14 @@ namespace U8Co
             {
                 return true;
             }
-            return Span(low, "cdefine", 1, 16);
+            return GenDefines.HeadKey(low);
         }
 
         // 参照采购订单、到货单、采购退货单的采购入库行（StockGenArr / StockGenRed 共用）；另收单价与税率覆盖。
         static bool LineKey(string low)
         {
             return low == "source_line_id" || low == "quantity" || low == "cwhcode" || low == "cbatch" || low == "cbmemo"
-                || low == "cposition" || PuPriceOverride.IsKey(low, true);
+                || low == "cposition" || StockProject.IsKey(low) || PuPriceOverride.IsKey(low, true);
         }
 
         static bool Span(string low, string prefix, int from, int to)
@@ -306,6 +301,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.quantity", "数量必须大于 0");
             }
+            StockUnits.RequireSix(qty, "lines.quantity", "quantity");
             return qty;
         }
 
@@ -396,15 +392,15 @@ namespace U8Co
             return msg;
         }
 
-        static LineStamp LineOf(object conn, object dom, object row, InLine line, string poid, string headRate)
+        static LineStamp LineOf(object conn, object dom, object row, InLine line)
         {
             LineStamp stamp = new LineStamp();
             stamp.Conn = conn;
             stamp.Dom = dom;
             stamp.Row = row;
             stamp.Line = line;
-            stamp.PoId = poid;
-            stamp.HeadRate = headRate;
+            stamp.PoId = CoRows.Col(line.Po, "cPOID");
+            stamp.HeadRate = CoRows.Col(line.Po, "iTaxRate");
             return stamp;
         }
 
@@ -415,6 +411,7 @@ namespace U8Co
             public string Batch;
             public string Memo;
             public string Pos;
+            public Dictionary<string, object> Po;
             public Dictionary<string, object> Src;
             public Dictionary<string, object> Raw;
         }

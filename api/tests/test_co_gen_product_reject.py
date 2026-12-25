@@ -42,14 +42,14 @@ def test_reject_source_only_for_product_in(kind: str, source: str) -> None:
     assert fake.calls == []
 
 
-def test_product_in_from_reject_keeps_one_line() -> None:
+def test_product_in_from_reject_forwards_lines() -> None:
     fake = FakeBridge()
     lines = [{"source_line_id": 1, "quantity": 1}, {"source_line_id": 2, "quantity": 1}]
-    refused = _client(fake).post(
+    made = _client(fake).post(
         _PATH, json=_auth(type="product_in", id=1, source_type="qm_product_reject", lines=lines)
     )
-    assert refused.status_code == 400, refused.text
-    assert fake.calls == []
+    assert made.status_code == 200, made.text
+    assert len(fake.calls) == 1
 
 
 def test_product_in_from_merged_check_forwards_lines() -> None:

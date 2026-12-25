@@ -327,7 +327,10 @@ namespace U8Co
         {
             for (int i = 0; i < rule.Objs.Length; i++)
             {
-                if (rule.Objs[i].Module != rule.Module)
+                // 采购读报表的入库行沿用采购入库单的仓库权限（库存管理），见 PuListRules。
+                bool receiptWarehouse = rule.Module == PermModuleOptions.PU && rule.Objs[i].Obj == PermObj.Warehouse
+                    && rule.Objs[i].Module == PermModuleOptions.ST;
+                if (rule.Objs[i].Module != rule.Module && !receiptWarehouse)
                 {
                     return false;
                 }

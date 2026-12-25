@@ -62,7 +62,7 @@ _WF = "/v1/workflow/"
 _ACTIONS = ("submit", "return", "resubmit", "approve", "abandon", "disagree", "history", "withdraw")
 _OPINION = "回归"
 _MAX_NODES = 8
-_BIZ = ("QM03", "QM05", "QM06")
+_BIZ = ("QM03", "QM04", "QM05", "QM06")
 # 带终审插件的环节，U8 拒绝不同意时给出的原因。
 _PLUGIN_REFUSAL = "更新审核标志失败"
 # InfoContainer 从 PluginId 起的片段里取值：属性、name / value 对、元素三种写法。

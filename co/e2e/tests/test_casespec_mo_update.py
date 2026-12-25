@@ -41,7 +41,7 @@ class MoUpdateCaseTests(unittest.TestCase):
         self.assertEqual(known_names().count(_NAME), 1)
         self.assertIs(_CLEANUP[_NAME], MOU_CLEANUP[_NAME])
         self.assertIs(MOU_CLEANUP[_NAME], moc_compensate)
-        self.assertIn(_NAME, select_changed(["co/bridge/src/MoUpdateCom.cs"], [_NAME]))
+        self.assertIn(_NAME, select_changed(["co/bridge/src/MoOrderU8.cs"], [_NAME]))
 
     def test_steps_resolve(self) -> None:
         keys = set(pick_keys())
@@ -60,14 +60,14 @@ class MoUpdateCaseTests(unittest.TestCase):
         self.assertEqual(created, ["moc_new"])
         self.assertIs(EDIT_BUILDERS["moc_new"], MOC_BUILDERS["moc_new"])
         applied = [step.sql_name for step in spec.steps if step.kind == "apply"]
-        self.assertEqual(applied, ["mou_start", "mou_memo", "mou_double"])
-        refused = [step.sql_name for step in spec.steps if step.status == 400]
-        self.assertEqual(refused, ["mou_start"])
+        self.assertEqual(applied, ["mou_memo", "mou_double", "mou_start"])
+        self.assertEqual([step.sql_name for step in spec.steps if step.status != 200], [])
 
     def test_sql(self) -> None:
         self.assertIn(MEMO_UPD, mou_sql("mou_memo", "5", {}))
         self.assertIn("iStrsQuanDecDgt", mou_sql("mou_scaled", "5", {}))
         self.assertIn("OpComponentId", mou_sql("mou_digest", "5", {}))
+        self.assertIn("a.AllocateId", mou_sql("mou_digest", "5", {}))
         self.assertIn("a.MoDId = 77", mou_sql("mou_gone", "5", {"mou_line": "77"}))
         self.assertIn("a.MoDId = 0", mou_sql("mou_gone", "5", {}))
         preds = [step.code for step in mou_cases()[0].steps if step.sql_name == "mou_digest" and step.kind == "pred"]

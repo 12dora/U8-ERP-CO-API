@@ -40,6 +40,29 @@ def test_source_type_may_be_omitted() -> None:
     assert done.status_code == 200, done.text
 
 
+def test_generate_forwards_positions_and_expiry() -> None:
+    fake = FakeBridge()
+    line = {"source_line_id": 7, "quantity": 1, "cOutPosCode": "P01", "cInPosCode": "", "dMadeDate": "2026-09-01",
+            "dDisDate": "2027-09-01", "iMassDate": 1, "cMassUnit": 1}
+    done = _client(fake).post(_GEN, json=_gen(lines=[line]))
+    assert done.status_code == 200, done.text
+    assert fake.calls[-1][1]["lines"] == [line]
+
+
+@pytest.mark.parametrize("kind,line", [
+    ("transfer", {"cInvCode": "A001", "iTVQuantity": 1, "cOutPosCode": "P01", "cInPosCode": "P02"}),
+    ("transfer_request", {"cInvCode": "A001", "iTVQuantity": 1, "cOPosCode": "P01", "cIPosCode": "P02"}),
+    ("shape_change", {"cInvCode": "A001", "cWhCode": "01", "bAVType": "转换前", "iAVQuantity": 1, "cPosition": "P01"}),
+    ("stock_check", {"cInvCode": "A001", "iCVCQuantity": 1, "cPosition": "P01"}),
+])
+def test_create_forwards_line_positions(kind: str, line: dict) -> None:
+    fake = FakeBridge()
+    body = _auth(type=kind, head={"cWhCode": "01"}, lines=[line])
+    done = _client(fake).post("/v1/co/vouchers/create", json=body)
+    assert done.status_code == 200, done.text
+    assert fake.calls[-1][1]["lines"] == [line]
+
+
 _REJECTS = (
     _gen(head={"cOWhCode": "01"}),
     _gen(head={"cIWhCode": "01"}),

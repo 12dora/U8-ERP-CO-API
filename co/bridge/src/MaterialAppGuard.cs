@@ -16,7 +16,6 @@ namespace U8Co
         const string AllocLockSql = "select convert(varchar(40), isnull(a.IssQty,0)) as Iss, convert(varchar(10), d.Status) as Status"
             + " from mom_moallocate a with (updlock, holdlock) join mom_orderdetail d on d.MoDId=a.MoDId where a.AllocateId=?";
         const string AllocIssSql = "select convert(varchar(40), isnull(IssQty,0)) from mom_moallocate where AllocateId=?";
-        const string OutIdSql = "select convert(varchar(20), ID) from RdRecord11 where cCode=?";
         const string OutLinkedSql = "select count(*) from rdrecords11 where ID=? and iMaIDs=?";
         const string OutUsedSql = "select convert(varchar(20), iMaIDs) as Line, convert(varchar(40), sum(isnull(iQuantity,0))) as Qty"
             + " from rdrecords11 where ID=? and isnull(iMaIDs,0)<>0 group by iMaIDs";
@@ -45,8 +44,21 @@ namespace U8Co
                 _over = over;
             }
 
+            // 来源行先按固定顺序加锁（MfgSrcLock），再读。
+            void Lock(object conn)
+            {
+                SrcLock locks = new MfgSrcLock().Add(MfgSrcLock.App, _appId);
+                for (int i = 0; i < _job.Lines.Count; i++)
+                {
+                    locks.Add(MfgSrcLock.AppLine, _job.Lines[i].Id)
+                        .Add(MfgSrcLock.Component, CoRows.AsId(CoRows.Col(_job.Lines[i].Src, "AllocateId")));
+                }
+                locks.Take(conn);
+            }
+
             public void Before(object conn)
             {
+                Lock(conn);
                 Dictionary<string, object> head = Rows.One(conn, AppLockHeadSql, new object[] { _appId });
                 if (head == null || CoRows.Col(head, "cHandler").Length == 0)
                 {
@@ -93,7 +105,7 @@ namespace U8Co
 
             public void After(object conn)
             {
-                int rdId = NewOutId(conn);
+                int rdId = _job.NewId;
                 for (int i = 0; i < _job.Lines.Count; i++)
                 {
                     MfgLine line = _job.Lines[i];
@@ -102,7 +114,7 @@ namespace U8Co
                         throw new BridgeException(409, "u8_rejected", "新材料出库单的行没有指向领料申请单行（iMaIDs）");
                     }
                     decimal now = Num(Rows.Scalar(conn, AppOutSql, new object[] { line.Id }));
-                    if (!Same(now, _out[i] + line.Qty))
+                    if (!StockUnits.QtySame(now, _out[i] + line.Qty))
                     {
                         throw Mismatch("U8 没有回写领料申请单累计出库数量", _out[i], now);
                     }
@@ -110,26 +122,11 @@ namespace U8Co
                 foreach (KeyValuePair<int, decimal> kv in _iss)
                 {
                     decimal iss = Num(Rows.Scalar(conn, AllocIssSql, new object[] { kv.Key }));
-                    if (!Same(iss, kv.Value))
+                    if (!StockUnits.QtySame(iss, kv.Value))
                     {
                         throw Mismatch("U8 没有回写生产订单子件已领数量", kv.Value, iss);
                     }
                 }
-            }
-
-            // 新单据主键先认 Insert 回传的 vouchid，没有再按单号在本事务里找。
-            int NewOutId(object conn)
-            {
-                int id = _job.Args == null ? 0 : CoRows.AsId(Values.Text(_job.Args[6]).Trim());
-                if (id <= 0 && _job.Code != null)
-                {
-                    id = CoRows.AsId(Rows.Scalar(conn, OutIdSql, new object[] { _job.Code.Trim() }));
-                }
-                if (id <= 0)
-                {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有返回新材料出库单的主键");
-                }
-                return id;
             }
         }
 
@@ -142,6 +139,12 @@ namespace U8Co
             public void Before(object conn)
             {
                 List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, OutUsedSql, new object[] { RdId });
+                SrcLock locks = new MfgSrcLock();
+                for (int i = 0; rows != null && i < rows.Count; i++)
+                {
+                    locks.Add(MfgSrcLock.AppLine, CoRows.AsId(CoRows.Col(rows[i], "Line")));
+                }
+                locks.Take(conn);
                 for (int i = 0; rows != null && i < rows.Count; i++)
                 {
                     int id = CoRows.AsId(CoRows.Col(rows[i], "Line"));
@@ -160,7 +163,7 @@ namespace U8Co
                 for (int i = 0; i < _ids.Count; i++)
                 {
                     decimal now = Num(Rows.Scalar(conn, AppOutSql, new object[] { _ids[i] }));
-                    if (!Same(now, _expect[i]))
+                    if (!StockUnits.QtySame(now, _expect[i]))
                     {
                         throw Mismatch("U8 没有回退领料申请单累计出库数量", _expect[i], now);
                     }

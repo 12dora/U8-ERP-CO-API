@@ -12,7 +12,7 @@ types: purchase_in
 
 ## 读取 {#load}
 
-读取一张采购入库单的表头、表体和审核状态。
+读取一张采购入库单的表头、表体和审核状态。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -31,6 +31,7 @@ type: purchase_in
 ```
 
 - 响应结构见[读取](../../guide/vouchers.md#load)。该类型没有额外响应键。
+- 表头另带总账凭证号 `cpzid`，表体另带行版本 `rowufts` 和供应商 `chvencode`。
 - 序列号管理的存货每行另带 `serials`，见[序列号](../../guide/vouchers.md#serials)。
 
 ## 列表 {#list}
@@ -79,7 +80,7 @@ type: purchase_in
 | --- | --- | --- |
 | 账套选项 | 采购选项「普通业务必有订单」打开时，蓝字新增、修改里新增行都被拒绝；红字退库不受限 | `409 state_mismatch` 账套设置了普通业务必有订单，不能无来源录入采购入库单 |
 | 仓库 | 必填，且必须存在 | `400` 必须指定仓库；仓库不存在 `400` |
-| 货位 | 仓库启用货位管理（`Warehouse.bWhPos`）时，每行必填本仓库的末级货位 `cposition`；未启用的仓库不能填货位 | `400` 仓库有货位管理，必须指定货位 cposition |
+| 货位 | 仓库启用货位管理（`Warehouse.bWhPos`）时，每行必填本仓库的末级货位 `cposition`，或用 `positions` 分到多个货位（[一行分到多个货位](../../guide/vouchers.md#positions)）；未启用的仓库不能填货位 | `400` 仓库有货位管理，必须指定货位 cposition |
 | 采购类型、收发类别 | `cptcode` 缺省取默认采购类型；`crdcode` 缺省取该采购类型的收发类别；都没有则拒绝 | `400` |
 | 供应商 | 必须存在；币种须为本位币 | `400` 必须指定供应商 cvencode；`409 state_mismatch` 外币供应商的采购入库单本期不支持 |
 | 存货 | 必须存在、是外购属性、不需来料检验 | `400`；`409` 该存货需来料检验，不能直接入库；`409` 不是外购属性 |
@@ -90,6 +91,7 @@ type: purchase_in
 
 - 原币、本币的单价、金额、税额、价税合计由接口按采购公式补全，见[金额](../../guide/vouchers.md#amounts)。有计量单位组的存货还要辅计量（`cassunit`），缺了 U8 会拒绝。
 - 修改（[修改](#update)）用同一份字段名单。
+- 行可填项目，见[出入库单的项目](../../guide/vouchers.md#stock-project)。
 - 蓝字单据的行可带序列号 `serials`（个数等于数量），见[序列号](../../guide/vouchers.md#serials)；红字（`red: true`）不收，400。
 
 ### 红字退库 {#create-red}
@@ -126,7 +128,7 @@ type: purchase_in
 | 来源 | 行操作 | 可写字段 |
 | --- | --- | --- |
 | 库存（蓝字或红字退库） | `add`、`update`、`delete`；无货位记录的行支持原位换存货 | 上方字段表 |
-| 采购订单、采购到货单（蓝字） | `add`、`update`、`delete`；数量可增可减（不超过来源上限），至少留一行 | 表头 `cmemo`、`cdefine1`–`cdefine16`；表体 `iquantity`、`ioritaxcost`、`ioricost`、`iunitcost`、`iprice`、`itaxrate`、`cbmemo`、`cdefine22`–`cdefine37`（新增行另收 `cbatch`、`cposition`） |
+| 采购订单、采购到货单（蓝字） | `add`、`update`、`delete`；数量可增可减（不超过来源上限），至少留一行 | 表头 `cmemo`、`cdefine1`–`cdefine16`；表体 `iquantity`、`ioritaxcost`、`ioricost`、`iunitcost`、`iprice`、`itaxrate`、`cbmemo`、项目 `citem_class` / `citemcode`、`cdefine22`–`cdefine37`（新增行另收 `cbatch`、`cposition`） |
 | 来料检验单（蓝字） | `update`、`delete`；不能新增行；数量可增可减（不超过检验单剩余），至少留一行 | 同上（不含新增行） |
 | 来料不良品处理单 | 不能修改 | `409 state_mismatch` 只能修改来源为库存的单据 |
 
@@ -139,7 +141,8 @@ type: purchase_in
 
 来源为采购订单、采购到货单、来料检验单的蓝字单据：
 
-- 新增行（`op: "add"`，仅采购订单、采购到货单来源）带 `source_line_id` 与 `iquantity`，来源须属于本单已有行引用的来源单据，使用本单表头汇率与税率。
+- 新增行（`op: "add"`，仅采购订单、采购到货单来源）带 `source_line_id` 与 `iquantity`，使用本单表头汇率与税率。来源可以是本单还没有引用的订单或到货单：须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`。
+- 来源为采购到货单时，新增后各行不再是同一张到货单的，表头到货单号、日期清空；不再是同一张订单的，表头订单号清空（同[参照生单](#generate)）。
 - 参照采购订单时，超订单入库上限由 U8 按 `PU.bOverPO` 与存货档案 `fInExcess` 校验（原文返回），规则见[参照生单](#generate)。
 - 来源为采购到货单、来料检验单时，接口在事务内加锁核对不超过来源剩余。
 - 保存后核对来源累计数（项见 U8 实现），不符回滚并返回 409 `u8_rejected`。
@@ -162,8 +165,8 @@ type: purchase_in
 - 已有行可改或重新指定 `cposition`（取消货位后重新指定、用空串 `""` 清空也可以），U8 同步更新货位台账。
 - 非空货位须是本仓库末级货位；非货位仓填货位返回 400。新增行可带货位。
 - 提交前按本单的货位记录回读核对，不符回滚并返回 409 `u8_rejected`。
-- 同一行已拆成多条货位记录时返回 409，请先取消货位再指定。货位管理仓库的单据不能换仓库（409）。
-- 有货位记录的行（货位台账有该行或行上货位非空）不能删、不能换存货，只能改 `cposition`、`cbmemo` 和表体自定义项，其余 409。改数量或单价请先[取消货位](position-adjust.md#position-clear)。
+- 同一行已拆成多条货位记录时只给 `cposition` 返回 409，请用 `positions` 给出全部货位，见[一行分到多个货位](../../guide/vouchers.md#positions)。货位管理仓库的单据不能换仓库（409）。
+- 有货位记录的行（货位台账有该行或行上货位非空）不能删、不能换存货，只能改 `cposition`、项目、`cbmemo` 和表体自定义项，其余 409。改数量或单价时同时给 `positions`，或先[取消货位](position-adjust.md#position-clear)。
 
 ## 删除 {#delete}
 
@@ -249,12 +252,25 @@ type: purchase_in
 
 表头 `cwhcode` 必填（`400` 必须指定仓库），一张入库单一个仓库；参照到货单时表头无 `cwhcode` 取各行一致的 `cwhcode`（不一致 `400` 一张采购入库单只能有一个仓库）。可写字段见各来源下的字段表。
 
+### 参照多张来源 {#generate-sources}
+
+采购订单、蓝字到货单、来料检验单可以多张合成一张入库单，用 `sources` 代替 `id` 和 `lines`，通用规则见[多张来源](../../guide/vouchers.md#generate-sources)。
+
+| 项 | 规则 |
+| --- | --- |
+| 格式 | `[{"id": 来源单据主键, "lines": [...]}, ...]`，行形状同上表；到货单的 `lines` 不能省略，来料检验单每张恰好 1 行 |
+| 一致性 | 各张来源同供应商、币种、汇率、业务类型，否则 `409 state_mismatch`（`field` 为 `sources.<i>`）；部门、业务员、采购类型、税率可以不同 |
+| 表头 | 部门、业务员、采购类型、税率取第一张来源；仓库只能有一个 |
+| 表头订单号 | 参照采购订单时是第一张订单的；参照到货单、检验单时只在各行同一订单时写 |
+| 表头到货单号 | 参照多张到货单时为空；参照多张检验单时只在各张同一到货单时写。来源以各行的订单行、到货行、检验单为准 |
+
 ### 参照采购订单 {#generate-purchase-order}
 
 <!-- fields generate purchase_order -->
 
 - 需要来料检验的存货 `409` 该存货需来料检验，不能直接入库。
 - 每行可选覆盖单价与税率（`ioritaxcost`、`ioricost`、`iunitcost` 三者互斥；`itaxrate`）；不给时沿用采购订单行价格。
+- 一张入库单只有一个仓库：行上给的 `cwhcode` 须与表头相同，否则 `400` 一张采购入库单只能有一个仓库（`field` 为该行的 `cwhcode`）。
 - 外币订单：表头币种、汇率取订单的 `cexch_name`、`nflat`；本币 = 原币 × 汇率，规则见[金额与计量](../../guide/vouchers.md#amounts)。
 - 账套开启「普通业务必有订单」且订单已有到货单时，参照订单生成入库被 U8 拒绝（该操作会造成订单到货和入库同时存在），改为参照到货单。
 
@@ -290,10 +306,11 @@ type: purchase_in
 - 到货行要来料检验（`bGsp=1`）或存货 `bPropertyCheck=1` 时 `409` 到货单的存货需要来料检验，请先报检、检验后参照检验单入库。
 - 到货行的生产日期、失效日期、保质期、自由项照抄，`cbatch` 缺省取到货行批号；每行可选覆盖单价与税率（`ioritaxcost`、`ioricost`、`iunitcost` 三者互斥；`itaxrate`），不给时沿用到货行价格。这样生成的入库单可以再生成采购发票（行上带订单行）。
 
-### 收发类别与货位
+### 收发类别、货位与项目
 
 - 收发类别：`crdcode` 省略时取来源采购类型（`cPTCode`；参照检验单、退货单时取到货单、退货单上的）的收发类别；采购类型没有设置时取默认采购类型的；仍没有 `400` 必须指定收发类别（`field` 为 `head.crdcode`）。
 - 货位：规则同[新增](#create)的货位项（`field` 为 `lines.<i>.cposition`）。表头仓库不存在 `400` 仓库不存在：编码（`field` 为 `head.cwhcode`）。
+- 项目：各来源的行都可填 `citem_class`、`citemcode`，见[出入库单的项目](../../guide/vouchers.md#stock-project)。
 
 生单后接口在同一事务里核对来源累计数已加上本次数量，不符回滚 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`，单据已落库，需人工核对。生单的行不收序列号；序列号管理的存货须在 U8 客户端补录后才能审核。通用规则见[参照生单](../../guide/vouchers.md#generate)。
 
@@ -307,7 +324,7 @@ type: purchase_in
 - 红字退库：写表头 `bredvouch=1`，表体数量、件数和原币、本币的无税金额、税额、价税合计取负（单价不变，同 U8 里手工录的红字退库），`Insert` 的 `bIsRedVouch` 传 true。修改时在同一事务的 `After` 核对中确认 `bredvouch=1` 且每行数量为负（不符则回滚 `409`）；新增保存后在新连接上确认（不符则 `504 outcome_unknown`）。
 - `meta` 的采购入库新增表头列出 `red`。
 
-**修改的来源核对（保存后同一事务内）**
+**生单与修改的来源核对（保存后同一事务内）**
 
 | 来源 | 核对 |
 | --- | --- |
@@ -315,7 +332,7 @@ type: purchase_in
 | 来料检验单 | 检验单 `FsumQuantity`、到货行 `fValidInQuan`、订单行 `freceivedqty` |
 | 采购到货单 | 到货行 `fValidInQuan`、订单行 `freceivedqty` |
 
-核对对象按每行数量差比较，不符回滚并 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`。
+核对对象按来源行合计的数量变化（6 位小数）比较，不符回滚并 `409 u8_rejected`；U8 已自行提交时 `504 outcome_unknown`。
 
 **删除的回退核对**
 
@@ -327,8 +344,9 @@ type: purchase_in
 
 **参照生单的写入与核对**
 
-- 可入库数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读。
-- 参照到货单：表头 `csource=采购到货单`，`ipurarriveid` / `carvcode` / `darvdate` 指向到货单，`cordercode` 只在各行属于同一张订单时写；行 `iarrsid` 是到货行 `Autoid`，`iposid` / `cpoid` 取到货行的订单行，单价、税率取到货行。保存后核对到货行 `fValidInQuan` 加了本次数量（订单行 `iReceivedQTY` 只记审计）。
+- 来源行在事务里按固定顺序加 `UPDLOCK`、`HOLDLOCK`，再重读可入库数量（参照采购订单的上限由 U8 核对）。
+- 参照多张来源：每行写自己来源的订单行 `iposid` / `cpoid`、到货行 `iarrsid` 与 `cbarvcode` / `dbarvdate`、检验单 `icheckidbaks` / `ccheckcode`；多张检验单时表头 `cchkcode` 为空。修改新增另一张到货单的行后，表头 `ipurarriveid` / `carvcode` / `darvdate` 清空，订单号不同时 `cordercode` 也清空。
+- 参照到货单：表头 `csource=采购到货单`，`ipurarriveid` / `carvcode` / `darvdate` 指向到货单，`cordercode` 只在各行属于同一张订单时写；行 `iarrsid` 是到货行 `Autoid`，`iposid` / `cpoid` 取到货行的订单行，单价、税率取到货行。
 - 红字入库：表头 `bredvouch=1`、`csource=采购到货单`（U8 库存来源枚举里没有「采购退货单」），`carvcode` / `ipurarriveid` 指向退货单，行 `iarrsid` 是退货行 `Autoid`，数量、金额为负。保存后核对退货行 `fValidInQuan` 减了本次数量（订单行 `iReceivedQTY` 只记审计）。
 - 参照不良品处理单：保存后核对每行已入库数加了本次数量、入库满额时 `BFLAG` 为 1。
 - 外币订单的原币按采购公式计算，本币按汇率算（`iSum = round(ioriSum × 汇率, 2)`、`iPrice = round(iOriMoney × 汇率, 2)`、`iTaxPrice = iSum − iPrice`；指定 `iunitcost` 时原样写入本币单价）。

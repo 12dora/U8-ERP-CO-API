@@ -74,7 +74,7 @@ type: ar_receipt, ap_payment, ar_refund, ap_refund
 ```json 响应
 {"ok": true, "type": "ar_receipt", "next": 1001, "watermark": "1001",
  "items": [{"id": 1001, "code": "0000000123", "doc_date": "2026-09-24", "cus_code": "C900001",
-            "verified": false, "closed": null, "red": null, "ufts": "00000000000A1B2C"}]}
+            "verified": false, "closed": null, "red": null, "ufts": "998"}]}
 ```
 
 - 参数、增量与续读见 [单据通用规则](../../guide/vouchers.md#list)。

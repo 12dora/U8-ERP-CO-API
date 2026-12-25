@@ -110,7 +110,10 @@ namespace U8Co
             Groups("vouchers/generate:purchase_invoice<-purchase_in", "u8:PU04300102;u8:PU04300202;u8:PU04300113;u8:PU04300213");
             Groups("vouchers/verify#verify:production_order", "u8:MO02001RLS,MO03001RLS");
             const string components = "vouchers/update:production_order+components";
-            Groups(components, "bridge:MO02001M;bridge:MO02001IM,MO03001IM;bridge:MO03002IM;bridge:MO03002M");
+            const string rights = "bridge:MO02001M;bridge:MO02001IM,MO03001IM;bridge:MO03002IM;bridge:MO03002M";
+            Groups(components, rights);
+            Groups("vouchers/update:production_order+allocations", rights);
+            Groups("vouchers/update:production_order", "bridge:MO02001M;bridge:MO03002M");
             string subtypes = string.Join(",", Array.ConvertAll(WritePermCatalog.Of(components), delegate(PermNeed n) { return n.Subtype ?? ""; }));
             Expect("catalog subtypes " + subtypes, subtypes == ",未审核订单,已审核订单,已审核订单");
             Groups("gl/vouchers/copy", "bridge:GL0213;bridge:GL0201");

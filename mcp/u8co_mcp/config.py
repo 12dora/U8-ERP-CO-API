@@ -103,7 +103,7 @@ class MgmtConfig:
     claim: str = MGMT_CLAIM_DEFAULT
     # 可选：令牌的 scope 含这个值时也列出（对应 API 信任项的 mgmt_scope）；空串表示只看 claim。
     scope: str = ""
-    # 令牌的账套声明名（对应 API 信任项的 accounts_claim）：没给 accounts 时只取声明里的账套；空串表示不看。
+    # 令牌的账套声明名（对应 API 信任项的 accounts_claim）：没给 accounts 时只取声明里的账套，没有声明时一个也不取；空串表示不看。
     accounts_claim: str = MGMT_ACCOUNTS_CLAIM_DEFAULT
     # incoming 方式下即顶层 person_proxy（必填），其余方式为 None：经营管理调用一律经它以调用者本人的 U8 操作员执行。
     person_proxy: PersonProxyConfig | None = None

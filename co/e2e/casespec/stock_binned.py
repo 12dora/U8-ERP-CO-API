@@ -17,6 +17,7 @@ binned-product-in-delete：参照不需检验的生产订单行（同 product-in
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
 
@@ -97,14 +98,18 @@ def _pin_body(run: _Run) -> tuple[str, str]:
     parts = run.pick(pin_pick_sql(), 6)
     if parts is None:
         return "N/A", "测试账套挑不到货位仓库里可无来源入库的外购存货"
+    return with_havepo_off(run, lambda: _pin_run(run, parts))
+
+
+def with_havepo_off(run: _Run, work: Callable[[], tuple[str, str]]) -> tuple[str, str]:
+    """在采购选项「普通业务必有订单」关闭时执行 work：打开的先在快照里临时关掉，跑完原样写回（写回失败记 FAIL，快照还原兜底）。"""
     if run.cell(havepo_sql()) != "1":
-        return _pin_run(run, parts)
-    # 「普通业务必有订单」打开：在快照里临时关掉，跑完原样写回（写回失败记 FAIL，快照还原兜底）。
+        return work()
     original = run.cell(havepo_value_sql())
     if original not in ("True", "TRUE", "true", "1") or run.cell(set_havepo_sql("False")) != "1":
-        return "N/A", "采购选项「普通业务必有订单」打开且无法临时关闭，不能无来源录入采购入库单"
+        return "N/A", "采购选项「普通业务必有订单」打开且无法临时关闭，不能无来源录入"
     try:
-        result = _pin_run(run, parts)
+        result = work()
     finally:
         restored = run.cell(set_havepo_sql(original)) == "1"
     if not restored:

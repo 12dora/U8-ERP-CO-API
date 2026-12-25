@@ -19,6 +19,7 @@ def add_commands(sub: Any) -> None:
     execution.add_argument("--date-from", default="")
     execution.add_argument("--date-to", default="")
     execution.add_argument("--partner", default="", help="客户或供应商编码")
+    execution.add_argument("--inv-code", default="", help="存货编码，只列这个存货的订单行")
     execution.add_argument("--only-open", action="store_true", help="只要未执行完且未关闭的行")
     execution.add_argument("--after", default="")
     execution.add_argument("--limit", type=int)
@@ -39,6 +40,7 @@ def order_exec_query(parsed: argparse.Namespace) -> OrderExecQuery:
         date_from=parsed.date_from,
         date_to=parsed.date_to,
         partner=parsed.partner,
+        inv_code=parsed.inv_code,
         only_open=True if parsed.only_open else None,
         after=parsed.after,
         limit=parsed.limit,

@@ -46,12 +46,14 @@ namespace U8Co
         public object[] Lines;
         // vouchers/create 明细行上的序列号（StockSnReq.Strip 从 Lines 里取走），没有为 null。
         public StockSnPlan Serials;
+        // 库存单据明细行上的多货位（StockPosReq.Take 从行里取走），没有为 null。
+        public StockPosPlan Positions;
         public string Detail;
-        // null 表示整单关闭或打开；产品检验单合并检验生单时是来源报检单表体行（QmMergeReq）。生单成功前 Id 是来源单据，Source 是来源类型。
+        // null 表示整单关闭或打开；检验单合并检验生单时是来源报检单表体行（QmMergeReq）。生单成功前 Id 是来源单据，Source 是来源类型。
         public int[] LineIds;
         public VoucherKind Source;
-        // 销售发票参照多张发货单（SaleInvSources，请求体 sources）；单张的 id + lines 时为 null。
-        public InvSource[] GenSources;
+        // 多来源生单（GenSources，请求体 sources）；单张的 id + lines 时为 null。
+        public GenSource[] GenSources;
         // 销售出库生单：接收最终单号的表头扩展自定义项（请求体 code_to_head，StockGenSaleCode）；没给为 null。
         public string[] CodeToHead;
         // 入队时算好的单据锁键。取到任务的线程持有它们，跑完在 finally 里放掉。

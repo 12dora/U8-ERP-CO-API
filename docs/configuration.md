@@ -341,10 +341,10 @@
 | 采购手工结算 | U8 选项 `PU.iSettleLoadRowCount`（出厂 400，最多 2000） |
 | 生产订单新增与修改 | 50 |
 | 产成品入库参照产品检验单合并检验 | 20 |
-| 检验单参照报检单 | 1 |
+| 检验单参照报检单 | 普通检验 1 行；来料、产品合并检验用 `source_ids`，每张 2–20 条不重复的报检单表体行 |
 | 总账手工凭证分录 | 2–200 |
 | 应收应付制单与处理制单的凭证分录 | 1000 |
-| 多来源销售发票 `sources` 来源张数 | 1–200（合计行数随 `maxLines`） |
+| 多来源生单 `sources` 来源张数 | 1–200（合计行数随 `maxLines`） |
 
 超过 200 行的单据：
 
@@ -1642,7 +1642,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 
 - 核销的 `:<类型>` 取 `receipt.type`；处理制单和取消处理取批次号开头的字母。
 - `+mixed`：一次请求含多种单据类型的制单、取消制单，每种类型各一个。
-- `+allocations`、`+components`：生产订单修改带替代料、子件增删改。
+- `+allocations`、`+components`：生产订单修改带替代料、子件增删改；生产订单新增带子件用 `vouchers/create:production_order+components`。修改替代料用 `+allocations`，同时修改行字段或表头备注时还需 `vouchers/update:production_order`。子件增删改用 `+components`，须单独提交。
 - `+through`：逐月结账。
 
 **能开放什么。** 全部编号在写入操作目录 `co/bridge/res/write-operations.json`。能写进 `open` 的只有：
@@ -2286,9 +2286,9 @@ API 的审计行包含 `type`（单据类型或路由族）、`op`、`outcome`�
 
 `accounts_claim`：
 
-- 须与 API 信任项的 `accounts_claim` 一致。写空串 `""` 表示不看。
-- 工具未给 `accounts` 时只取配置中声明里有的账套；令牌没有该声明时取全部，交由 API 判断。
-- 配置的账套都不在声明中时工具报 `bad_arguments`。
+- 须与 API 信任项的 `accounts_claim` 一致；信任项没配 `accounts_claim` 时写空串 `""`，表示不看。
+- 工具未给 `accounts` 时只取配置中声明里有的账套；令牌没有该声明，或声明值不是数组、字符串时一个也不取。
+- 没有可取的账套时工具报 `bad_arguments`，不发出请求。
 
 工具何时列出：`enabled` 为 `true`，且当前令牌（JWT）载荷中 `claim` 声明为 `true`，或配置了 `scope` 而令牌的 `scope` / `scp` 含该值。本服务只解码载荷、不验签，API 仍按信任配置校验。
 

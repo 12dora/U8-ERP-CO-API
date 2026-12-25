@@ -141,6 +141,8 @@ REPORT_DOMAIN = {
     # 发货单开票收款勾对、生产订单明细：顺着单据链读（发货、开票、收款；生产订单、领料、入库）。
     "report_dispatch_match": ("trace",),
     "report_mo_lines": ("trace",),
+    "report_mo_allocations": ("trace", "stock"),
+    "report_material_check": ("trace", "stock"),
     # 通用报表：用例跑发货单开票收款勾对表，同上顺着发货、开票、收款读。
     "report_uap": ("trace",),
     "report_bank_diary": ("gl",),
@@ -149,6 +151,8 @@ REPORT_DOMAIN = {
     "trace_exec": ("trace",),
     "trace_graph": ("trace",),
     "trace_qm_other": ("trace",),
+    "list_source": ("list:purchase_in",),
+    "batch_read": ("arc-read:batch_property",),
     "report_ia_journal": ("stock",),
     "report_ia_ledger": ("stock",),
     "report_ia_en_summary": ("stock", "arap"),
@@ -226,6 +230,8 @@ SIMPLE_STEPS = {"audit": ("audit",), "health": ("meta",), "badsig": ("meta",), "
 CORE_LISTS = frozenset(("list_filter", "list_keys", "list_page", "list_mark", "list_since"))
 CUSTOM_FIXED = {
     "meta": ("meta",),
+    "stock_since": ("stock-read",),
+    "stock_moves": ("stock-read",),
     "arc_more_project": ("arc:project",),
     "idem_ok": ("gl", "new:gl:转"),
     "idem_again": ("gl", "new:gl:转"),

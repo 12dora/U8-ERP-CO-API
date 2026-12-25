@@ -80,7 +80,7 @@ _REJECTS = (
     (_R + "order_execution", _auth(type="sale_order", id=1)),
     (_R + "doc_trace", _auth(type="sale_order")),
     (_R + "doc_trace", _auth(id=1)),
-    (_R + "doc_trace", _auth(type="transfer", id=1)),
+    (_R + "doc_trace", _auth(type="ar_note", id=1)),
     (_R + "doc_trace", _auth(type="sale_order", id=0)),
     (_R + "doc_trace", _auth(type="sale_order", id="1")),
     (_R + "doc_trace", _auth(type="sale_order", id=1, depth=0)),

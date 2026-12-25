@@ -56,8 +56,9 @@ namespace U8Co
                 == "SET NO_BROWSETABLE OFF; select assemd.*, '' as editprop from assemd assemd where assemd.id=? order by assemd.autoid");
             Expect("head ext", StockDomLoad.HeadSql("32", "kcsaleouth", ",chdefine1", "left join t on t.id=kcsaleouth.id")
                 == "SET NO_BROWSETABLE OFF; select kcsaleouth.*, N'' as editprop ,chdefine1 from kcsaleouth kcsaleouth left join t on t.id=kcsaleouth.id where kcsaleouth.id=?");
-            Expect("pos sql", StockDomLoad.PosSql().StartsWith("SET NO_BROWSETABLE OFF; select *, '' as editprop from InvPosition", StringComparison.Ordinal)
-                && StockDomLoad.PosSql().IndexOf("RdId=? and cVouchType=?", StringComparison.Ordinal) > 0);
+            Expect("pos sql", StockDomLoad.PosSql(true).StartsWith("SET NO_BROWSETABLE OFF; select *, '' as editprop from InvPosition", StringComparison.Ordinal)
+                && StockDomLoad.PosSql(true).EndsWith("is null) and RdId=? and cVouchType=?", StringComparison.Ordinal)
+                && StockDomLoad.PosSql(false).EndsWith("from InvPosition where RdId=? and cVouchType=?", StringComparison.Ordinal));
         }
 
         static void CheckSafe()

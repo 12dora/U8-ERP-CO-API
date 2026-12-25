@@ -6,14 +6,14 @@ namespace U8Co
     // 不良品处理单生单（QM05 参照来料检验单、QM06 参照产品检验单）：UFQMCo 不良品处理单 CO 的 AddVoucher。
     // 实测 AddVoucher 在 U8 自己的连接上提交，请求连接的事务回滚不了：不包 CoTrans，调用前查完能查的，
     // 预演（校验模式）在取号和保存之前停；保存后在新连接上按检验单 ID 找新单并核对单号、制单人。
-    // U8 保存后把检验单的 BREJFLAG 置 1；
-    // 单号按 U8 编号规则取（QmNo / BillNo，按 U8 单据编号规则生成，形如 QMRJ202601010001），取了不退。
+    // U8 保存后把来源（检验单，合并检验时是所参照的合并明细）的 BREJFLAG 置 1；
+    // 单号按 U8 编号规则取（QmNo / BillNo，按 U8 单据编号规则生成），取了不退。
     internal static class QmRejGen
     {
         const string FoundSql = "select convert(varchar(20), ID) as ID, CREJECTCODE as code, CMAKER as maker,"
             + " CVERIFIER as verifier, convert(varchar(19), DVERIFYDATE, 120) as verify_date,"
             + " convert(varchar(5), isnull(IsWfControlled,0)) as wf, convert(varchar(10), isnull(iVerifyStateNew,0)) as vs"
-            + " from QMREJECTVOUCHER where CHECKID=? and CVOUCHTYPE=?";
+            + " from QMREJECTVOUCHER where ";
         const string LinesSql = "select count(*) from QMREJECTVOUCHERS where ID=?";
 
         public static ApiResult Run(WorkContext ctx, QmRejSpec spec, int checkId, Dictionary<string, object> head,
@@ -21,8 +21,8 @@ namespace U8Co
         {
             QmRejAsk ask = QmRejReq.Parse(spec, checkId, head, lines);
             PermContext perm = QmRejOps.RequireRule(ctx, spec, "create");
-            QmRejJob job = QmRejSrc.Load(ctx, spec, ask);
-            MoDelete.CheckRows(perm, PermRegistry.ForKey(spec.RuleKey("create")), QmRejSrc.PermRows(job));
+            QmRejJob job = QmRejSrc.Load(ctx, spec, ask, perm);
+            job.CanReadCheck = PermRead.CanRead(ctx.Conn, perm, Kinds.Find(spec.CheckKind), checkId);
             object[] doms = new object[4];
             try
             {
@@ -30,7 +30,7 @@ namespace U8Co
                 {
                     Prepare(job, co, doms);
                     // 预演（校验模式）：保存自己提交，取号也不退；U8 参照带入、必输项核对完就停，detail 带上要送给 U8 的表头、表体。
-                    DryInput(job, doms);
+                    DryInput(job, perm, doms);
                     DryRun.Stop(ctx, "UFQMCo.AddVoucher");
                     string code = QmNo.Allocate(ctx, spec.VouchType, doms[2], "CREJECTCODE");
                     co.Push(doms[2], doms[3]);
@@ -40,7 +40,7 @@ namespace U8Co
                         throw new BridgeException(504, "outcome_unknown",
                             "U8 新增" + spec.Title + "后请求连接上仍有未结束的事务，已回滚，结果未知");
                     }
-                    return Confirm(job, outcome, code);
+                    return Confirm(job, perm, outcome, code);
                 }
             }
             finally
@@ -76,7 +76,7 @@ namespace U8Co
             QmRejTpl.Require(conn, spec.Vt, doms[2], doms[3]);
         }
 
-        static void DryInput(QmRejJob job, object[] doms)
+        static void DryInput(QmRejJob job, PermContext perm, object[] doms)
         {
             if (!DryRun.Active)
             {
@@ -87,35 +87,48 @@ namespace U8Co
             input["source_line_id"] = job.Ask.Lines[0].SourceLineId;
             input["quantity"] = job.Ask.Total();
             input["wf_controlled"] = job.Wf;
-            List<Dictionary<string, object>> heads = Rows.FromDom(doms[2], 1);
+            AddSource(job, perm, input, Rows.FromDom(doms[2], 1), Rows.FromDom(doms[3], QmRejReq.LinesMax));
+            DryRun.Set("input", input);
+        }
+
+        // 表头、表体由检验单带出：不能读取检验单的操作员不给，能读的按检验单的字段权限遮蔽。
+        internal static void AddSource(QmRejJob job, PermContext perm, Dictionary<string, object> input,
+            List<Dictionary<string, object>> heads, List<Dictionary<string, object>> lines)
+        {
+            if (!job.CanReadCheck)
+            {
+                return;
+            }
             if (heads != null && heads.Count > 0)
             {
                 input["head"] = heads[0];
             }
-            input["lines"] = Rows.FromDom(doms[3], QmRejReq.LinesMax);
-            DryRun.Set("input", input);
+            input["lines"] = lines;
+            PermRead.Mask(perm, job.Ctx == null ? null : job.Ctx.Item, Kinds.Find(job.Spec.CheckKind), input);
         }
 
-        // 新连接上按检验单找本类型的不良品处理单：恰好一张、单号与本次取的号相同、制单人是本操作员、
+        // 新连接上按来源（QmRejSrc.DocWhere）找本类型的不良品处理单：恰好一张、单号与本次取的号相同、制单人是本操作员、
         // U8 没报错才算找到；
-        // 找到后还要表体行数等于请求行数、检验单 BREJFLAG 已置 1，否则 504（已保存但不完整，需人工核对）。
+        // 找到后还要表体行数等于请求行数、来源的 BREJFLAG 已置 1，否则 504（已保存但不完整，需人工核对）。
         // 找到了但对不上或 U8 报错：504（可能已保存）；没找到：U8 原文 409，其他异常或「成功却没有单据」504。
-        static ApiResult Confirm(QmRejJob job, QmOutcome outcome, string code)
+        static ApiResult Confirm(QmRejJob job, PermContext perm, QmOutcome outcome, string code)
         {
             WorkContext ctx = job.Ctx;
             object conn = null;
             List<Dictionary<string, object>> found = null;
             int items = 0;
             string flag = "";
+            List<object> sources = null;
             try
             {
                 conn = ctx.OpenFresh();
-                found = QmSql.Many(conn, FoundSql + " order by ID", 3, job.Ask.CheckId, job.Spec.VouchType);
+                found = QmSql.Many(conn, FoundSql + QmRejSrc.DocWhere(job.MergeId) + " order by ID", 3, QmRejSrc.DocArgs(job));
                 if (found.Count == 1)
                 {
                     items = (int)QmSql.Dec(QmSql.Scalar(conn, LinesSql, CoRows.AsId(CoRows.Col(found[0], "ID"))));
-                    flag = QmRejSrc.Flag(conn, job.Ask.CheckId, 0);
+                    flag = QmRejSrc.Flag(conn, job.Ask.CheckId, job.MergeId);
                 }
+                sources = job.MergeId > 0 ? QmMergeRead.Sources(conn, job.Spec.Incoming, job.Ask.CheckId) : null;
             }
             catch (Exception ex)
             {
@@ -128,7 +141,12 @@ namespace U8Co
             }
             Judge(job, outcome, found, code);
             Complete(job, code, items, flag);
-            return Result(job, found[0], items);
+            ApiResult result = Result(job, found[0], items);
+            if (sources != null)
+            {
+                QmMergeRead.Answer(perm, job, sources, result.Body);
+            }
+            return result;
         }
 
         static void Complete(QmRejJob job, string code, int items, string flag)
@@ -141,7 +159,8 @@ namespace U8Co
             }
             if (flag != "1")
             {
-                throw new BridgeException(504, "outcome_unknown", head + "检验单的不良品处理标记（BREJFLAG）没有置 1，需在 U8 中核对");
+                throw new BridgeException(504, "outcome_unknown", head + QmRejSrc.SourceName(job.MergeId)
+                    + "的不良品处理标记（BREJFLAG）没有置 1，需在 U8 中核对");
             }
         }
 

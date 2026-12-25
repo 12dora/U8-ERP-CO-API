@@ -122,7 +122,6 @@ def test_other_create_has_no_mo_fields() -> None:
         _body(lines=[dict(_LINE, qty="2")]),
         _body(lines=[dict(_LINE, qty=0.0000001)]),
         _body(lines=[dict(_LINE, qty=10**12 + 1)]),
-        _body(lines=[{k: v for k, v in _LINE.items() if k != "mo_type"}]),
         _body(lines=[{k: v for k, v in _LINE.items() if k != "dept_code"}]),
         _body(lines=[dict(_LINE, inv_code="  ")]),
         _body(lines=[dict(_LINE, inv_code=1001)]),
@@ -186,6 +185,76 @@ def test_mo_delete_forwards_and_returns_deleted() -> None:
     done = _client(fake).post(_DELETE, json=_auth(type=_KIND, id=9))
     assert done.status_code == 200, done.text
     assert done.json()["deleted"] is True
+
+
+_COMP = {"inv_code": "M001", "qty": 5}
+_NONSTD = dict({k: v for k, v in _LINE.items() if k != "mo_type"}, mo_class=2)
+
+
+@pytest.mark.parametrize(
+    ("head", "line"),
+    [
+        ({}, {k: v for k, v in _LINE.items() if k != "mo_type"}),
+        ({}, _NONSTD),
+        ({}, dict(_NONSTD, components=[_COMP, {"inv_code": "M002", "base_qty_n": 1, "base_qty_d": 3, "comp_scrap": 2.5}])),
+        ({}, dict(_LINE, components=[dict(_COMP, sort_seq=15, wip_type=1, fv_flag=0, product_type=2, wh_code="W01")])),
+        ({}, dict(_LINE, components=[{"inv_code": "M001", "aux_unit_code": "02", "aux_qty": 3, "base_qty_n": 1, "base_qty_d": 2}])),
+        ({}, dict(_LINE, components=[dict(_COMP, define26=1.5, define34=2, define36="2026-01-15", start_dem_date="2026-01-15")])),
+        ({}, dict(_LINE, mo_lot="L1", reason_code="R1", supply_wh_code="W01", free1="A", bom_version=10)),
+        ({}, dict(_LINE, order_type=1, order_code="SO1", order_line=1, aux_unit_code="02", change_rate=2, aux_qty=1)),
+        ({"define1": "a", "define4": "2026-01-15", "define5": 1, "define7": 1.5, "define16": 2}, _LINE),
+    ],
+)
+def test_mo_create_forwards_optional_fields(head: dict, line: dict) -> None:
+    fake = _MoBridge()
+    done = _client(fake).post(_CREATE, json=_body(head, [line]))
+    assert done.status_code == 200, done.text
+    sent = fake.calls[-1][1]
+    assert (sent["head"], sent["lines"]) == (head, [line])
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [dict(_LINE, mo_class=3)],
+        [dict(_LINE, mo_class="2")],
+        [dict(_LINE, order_code="SO1")],
+        [dict(_LINE, order_type=1)],
+        [dict(_LINE, order_line=1)],
+        [dict(_LINE, order_type=9, order_code="SO1")],
+        [dict(_LINE, change_rate=2)],
+        [dict(_LINE, aux_qty=2)],
+        [dict(_LINE, bom_version=10, bom_ident="A")],
+        [dict(_LINE, define26="x")],
+        [dict(_LINE, components=[])],
+        [dict(_LINE, components={"inv_code": "M001"})],
+        [dict(_LINE, components=["M001"])],
+        [dict(_LINE, components=[{"qty": 1}])],
+        [dict(_LINE, components=[{"inv_code": "M001"}])],
+        [dict(_LINE, components=[dict(_COMP, op="add")])],
+        [dict(_LINE, components=[dict(_COMP, base_qty_n=1)])],
+        [dict(_LINE, components=[dict(_COMP, aux_unit_code="02")])],
+        [dict(_LINE, components=[dict(_COMP, comp_scrap=100)])],
+        [dict(_LINE, components=[dict(_COMP, comp_scrap="")])],
+        [dict(_LINE, components=[dict(_COMP, start_dem_date="")])],
+        [dict(_LINE, components=[dict(_COMP, wip_type=5)])],
+        [dict(_LINE, components=[dict(_COMP, product_type=4)])],
+        [dict(_LINE, components=[dict(_COMP, sort_seq=20), _COMP, dict(_COMP, inv_code="M002", sort_seq=20)])],
+        [dict(_LINE, components=[_COMP]), _LINE],
+        [dict(_LINE, components=[_COMP]), dict(_NONSTD, bom_version=10)],
+    ],
+)
+def test_mo_create_rejects_bad_optional_fields(lines: list[dict]) -> None:
+    fake = _MoBridge()
+    denied = _client(fake).post(_CREATE, json=_body(lines=lines))
+    assert denied.status_code in (400, 422), denied.text
+    assert fake.calls == []
+
+
+def test_mo_create_mixes_components_with_nonstandard_lines_only() -> None:
+    fake = _MoBridge()
+    done = _client(fake).post(_CREATE, json=_body(lines=[dict(_LINE, components=[_COMP]), _NONSTD]))
+    assert done.status_code == 200, done.text
 
 
 def test_openapi_lists_production_order_create_and_delete() -> None:

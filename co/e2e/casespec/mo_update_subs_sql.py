@@ -31,9 +31,9 @@ _SUBS = (
     "FROM dbo.mom_moallocatesub AS s JOIN dbo.mom_moallocate AS a ON a.AllocateId = s.AllocateId"
     " JOIN dbo.mom_orderdetail AS d ON d.MoDId = a.MoDId"
 )
-# 修改前后应相同的替代料内容（不含主键 MoallocateSubId 和子件 AllocateId）。
+# 修改前后应相同的替代料内容和主键。
 _SUB_COLS = (
-    "a.SortSeq, a.InvCode, s.[Sequence], s.PartId, s.Factor, s.EffBegDate, s.EffEndDate, s.ReplaceFlag,"
+    "a.SortSeq, a.InvCode, s.MoallocateSubId, s.AllocateId, s.[Sequence], s.PartId, s.Factor, s.EffBegDate, s.EffEndDate, s.ReplaceFlag,"
     " s.Define22, s.Define23, s.Define24, s.Define25, s.Define26, s.Define27, s.Define28, s.Define29, s.Define30,"
     " s.Define31, s.Define32, s.Define33, s.Define34, s.Define35, s.Define36, s.Define37"
 )
@@ -51,20 +51,6 @@ def _scnt(doc: str, _bag: dict[str, str]) -> str:
 def _digest(doc: str, _bag: dict[str, str]) -> str:
     # 替代料内容的校验和（非负整数），改前改后应相同。
     expr = f"CONVERT(varchar(20), CONVERT(bigint, ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM({_SUB_COLS})), 0)) + 2147483648)"
-    return _one(expr, _SUBS + f" WHERE d.MoId = {safe_id(doc)}")
-
-
-def _amax(doc: str, _bag: dict[str, str]) -> str:
-    # 本单子件的最大 AllocateId（修改前记下，修改后的替代料应全在比它大的新子件上）。
-    frm = f"FROM dbo.mom_moallocate AS a JOIN dbo.mom_orderdetail AS d ON d.MoDId = a.MoDId WHERE d.MoId = {safe_id(doc)}"
-    return _one("CONVERT(varchar(20), ISNULL(MAX(a.AllocateId), 0))", frm)
-
-
-def _moved(doc: str, bag: dict[str, str]) -> str:
-    # 修改后：有替代料，且全部挂在 AllocateId 大于修改前最大值的新子件上（U8 重插了子件，桥写回到新行）。
-    raw = bag.get("mos_amax", "") or "0"
-    amax = "0" if raw == "0" else safe_id(raw)
-    expr = f"CASE WHEN COUNT(*) > 0 AND MIN(s.AllocateId) > {amax} THEN N'1' ELSE N'0' END"
     return _one(expr, _SUBS + f" WHERE d.MoId = {safe_id(doc)}")
 
 
@@ -103,8 +89,6 @@ MOS_READBACK = {
     "mos_created": _scnt,
     "mos_seed": _seed,
     "mos_digest": _digest,
-    "mos_amax": _amax,
-    "mos_moved": _moved,
     "mos_bom_match": _bom_match,
 }
 

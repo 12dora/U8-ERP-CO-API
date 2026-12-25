@@ -25,8 +25,11 @@ GENERATE_HEAD_HELP = (
     "检验单的 items 是检验项目列表；各目标可填字段见接口页"
 )
 GENERATE_LINES_HELP = f"来源明细，1 到 {VOUCHER_LINES_MAX} 行；每行要有 source_line_id 和大于 0 的 quantity，其余键随目标类型，见接口页"
-GENERATE_SOURCES_HELP = f"销售发票参照多张发货单，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥，各张须同客户、币种、汇率"
-GENERATE_SOURCE_IDS_HELP = "产品检验单合并检验：2 到 20 个报检单表体行 AUTOID，不重复；代替 id，lines 可省略"
+GENERATE_SOURCES_HELP = (
+    f"参照多张来源单据，每项 {{id, lines}}，1 到 {SOURCES_MAX} 项；与 id、lines 互斥。用于销售发票、采购订单、采购发票、采购入库单、到货单、材料出库单、产成品入库单，"
+    "各张须能合成一张单据，可用的来源和条件见接口页"
+)
+GENERATE_SOURCE_IDS_HELP = "来料、产品检验单合并检验：2 到 20 个报检单表体行 AUTOID，不重复；代替 id，lines 可省略"
 GENERATE_MERGE_RULES_HELP = "合并检验的合并规则编码，一项，只与 source_ids 一起给，缺省 [\"0\"]；各来源这一项须相同"
 GENERATE_CODE_TO_HEAD_HELP = (
     "只用于销售出库单：接收最终单号的表头扩展自定义项（chdefine1–chdefine99，1 到 99 个，不重复，不能同时在 head 里）；"

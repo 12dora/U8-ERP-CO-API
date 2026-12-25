@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 到货单新 z:row 的属性，按测试账套上的实测结果写；另外只多写调用方的 cMemo 和订单上的业务员。
+    // 到货单新 z:row 的属性，按测试账套上的实测结果写；备注、自定义项请求没给时取采购订单，同 U8 参照生单。
     // corufts 不在 pu_arrbody 的 schema 里，照样写成属性：U8 的订单回写读它做并发核对。
     internal static partial class PuArr
     {
@@ -29,6 +29,7 @@ namespace U8Co
         static void StampHead(ArrJob job, object dom)
         {
             Dictionary<string, object> po = job.Po;
+            Dictionary<string, object> head = job.Head;
             string maker = job.Ctx.Session.OperatorName == null ? "" : job.Ctx.Session.OperatorName.Trim();
             object row = DomRows.AddRow(dom);
             try
@@ -39,14 +40,17 @@ namespace U8Co
                 Put(dom, row, schema, "ddate", job.Date);
                 Put(dom, row, schema, "cvencode", CoRows.Col(po, "cVenCode"));
                 Copy(dom, row, schema, "cdepcode", job.Dept);
-                Copy(dom, row, schema, "cpersoncode", CoRows.Col(po, "cPersonCode"));
-                Copy(dom, row, schema, "cptcode", job.Ctx.PurchaseTypeOr(CoRows.Col(po, "cPTCode")));
+                Copy(dom, row, schema, "cpersoncode", PuGenHead.Pick(head, "cpersoncode", CoRows.Col(po, "cPersonCode")));
+                Copy(dom, row, schema, "cpaycode", MfgReq.Text(head, "cpaycode"));
+                Copy(dom, row, schema, "csccode", MfgReq.Text(head, "csccode"));
+                Copy(dom, row, schema, "cptcode", job.Ctx.PurchaseTypeOr(PuGenHead.Pick(head, "cptcode", CoRows.Col(po, "cPTCode"))));
                 Put(dom, row, schema, "cbustype", CoRows.Col(po, "cBusType"));
                 Put(dom, row, schema, "cexch_name", job.Ctx.HomeCurrencyOr(CoRows.Col(po, "cexch_name")));
-                Put(dom, row, schema, "iexchrate", Rate(CoRows.Col(po, "nflat")).ToString("0.##########", CultureInfo.InvariantCulture));
-                Put(dom, row, schema, "itaxrate", PuInv.Num(CoRows.Col(po, "iTaxRate")).ToString("0.####", CultureInfo.InvariantCulture));
+                Put(dom, row, schema, "iexchrate", job.ExchRate.ToString("0.##########", CultureInfo.InvariantCulture));
+                Put(dom, row, schema, "itaxrate", PuInv.Num(Or(MfgReq.Text(head, RateKey), CoRows.Col(po, "iTaxRate"))).ToString("0.####", CultureInfo.InvariantCulture));
                 Put(dom, row, schema, "cpocode", CoRows.Col(po, "cPOID"));
                 Copy(dom, row, schema, "cmemo", job.Memo);
+                GenDefines.StampHead(dom, row, schema, head, po);
                 Put(dom, row, schema, "cmaker", maker);
             }
             finally
@@ -115,12 +119,14 @@ namespace U8Co
                 Put(dom, row, schema, AmountNames[k], line.Amt[AmountNames[k + 1]]);
             }
             Put(dom, row, schema, "cinvcode", CoRows.Col(src, "cInvCode"));
-            Copy(dom, row, schema, "cwhcode", Or(job.Wh, CoRows.Col(src, "cDefWareHouse")));
+            Copy(dom, row, schema, "cwhcode", Or(MfgReq.Text(line.Raw, "cwhcode"), Or(job.Wh, CoRows.Col(src, "cDefWareHouse"))));
+            Copy(dom, row, schema, "cbmemo", PuGenHead.Pick(line.Raw, "cbmemo", CoRows.Col(src, "cbMemo")));
+            GenDefines.StampLine(dom, row, schema, line.Raw, src);
             Put(dom, row, schema, "iquantity", line.Qty.ToString("0.######", CultureInfo.InvariantCulture));
             PutUnit(dom, row, schema, line);
             Put(dom, row, schema, "iposid", line.PoLine.ToString(CultureInfo.InvariantCulture));
-            Put(dom, row, schema, "cordercode", CoRows.Col(job.Po, "cPOID"));
-            Put(dom, row, schema, "corufts", CoRows.Col(job.Po, "PoUfts"));
+            Put(dom, row, schema, "cordercode", CoRows.Col(line.Po, "cPOID"));
+            Put(dom, row, schema, "corufts", CoRows.Col(line.Po, "PoUfts"));
             Put(dom, row, schema, "bgsp", check);
             // binspect 是「已全部报检」：报检满额时 U8 置 1、删掉报检单回 0（实测）。新到货单写 0，否则报检参照（QM_QREFARR）看不到这一行。
             Put(dom, row, schema, "binspect", "0");

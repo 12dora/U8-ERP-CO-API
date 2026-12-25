@@ -28,8 +28,9 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已审核");
             }
-            // 来源核对与事务里的回退核对（产品不良品处理单、生产订单 / 库存来源）在 MfgGenMo.DelSource / GuardDel。
-            string guard = DelSource(kind, CoRows.Col(before, "source"), source);
+            // 来源核对与事务里的回退核对在 MfgGenMo.RequireDelSource / GuardDel。
+            string have = CoRows.Col(before, "source");
+            RequireDelSource(kind, have, source);
             string sql = kind.StType == "11" ? OutMoSql : InMoSql;
             string status = Rows.Scalar(ctx.Conn, sql, new object[] { id });
             if (status != null)
@@ -46,12 +47,7 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
                 StockAt at = StockCall.AtFor("Delete", args, refs, ufts);
-                GuardDel(at, id, guard);
-                if (guard.Length == 0 && kind.Name == "product_in")
-                {
-                    // 参照合并检验的产品检验单生成的：核对来源、检验单、订单行的累计入库都减回去（MfgGenMerge）。
-                    GuardMergeUndo(at, id);
-                }
+                GuardDel(at, kind, id, have);
                 // 有货位记录时事务里先 ClearPosition 再以 bList=true 删除（同 StockCo.Delete，u8-notes §8）。
                 StockPosGuard.ClearOnDelete(ctx, co, at, kind, id);
                 StockCall.RunAt(ctx, co, at);
@@ -105,7 +101,7 @@ namespace U8Co
         {
             try
             {
-                return FreshId(ctx, kind, kind.IdColumn, id) > 0;
+                return FreshId(ctx, kind, id) > 0;
             }
             catch (Exception ex)
             {

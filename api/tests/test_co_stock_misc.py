@@ -100,22 +100,13 @@ def test_stmisc_update_rejects_before_the_bridge(body: dict) -> None:
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("kind", ("shape_change", "transfer_request"))
+@pytest.mark.parametrize("kind", _KINDS)
 @pytest.mark.parametrize("action", ["verify", "unverify"])
 def test_stmisc_verify_is_allowed(kind: str, action: str) -> None:
     fake = FakeBridge()
     done = _client(fake).post("/v1/co/vouchers/verify", json=_auth(type=kind, id=9, action=action))
     assert done.status_code == 200, done.text
     assert fake.calls[-1][1]["type"] == kind
-
-
-@pytest.mark.parametrize("action", ["verify", "unverify"])
-def test_stock_check_verify_refused_before_the_bridge(action: str) -> None:
-    # 实测 U8 生成盘盈盘亏单时报「类型不匹配」，盘点单审核、弃审一律不开。
-    fake = FakeBridge()
-    denied = _client(fake).post("/v1/co/vouchers/verify", json=_auth(type="stock_check", id=9, action=action))
-    assert denied.status_code == 400, denied.text
-    assert fake.calls == []
 
 
 @pytest.mark.parametrize("kind", _KINDS)
@@ -145,7 +136,7 @@ def test_openapi_lists_stmisc() -> None:
         for model in ("CoLoadIn", "CoCreateIn", "CoDeleteIn"):
             assert kind in schemas[model]["properties"]["type"]["enum"], (kind, model)
     verify = schemas["CoVoucherVerifyIn"]["properties"]["type"]["enum"]
-    assert "shape_change" in verify and "transfer_request" in verify and "stock_check" not in verify
+    assert "shape_change" in verify and "transfer_request" in verify and "stock_check" in verify
     update = schemas["CoUpdateIn"]["properties"]["type"]["enum"]
     assert "shape_change" in update and "transfer_request" in update and "stock_check" in update
     assert "Create_shape_change" in schemas  # 文档里的按类型请求体分支

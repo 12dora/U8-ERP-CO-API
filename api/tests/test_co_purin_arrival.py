@@ -24,6 +24,7 @@ _ACCEPTS = (
     _arr_in({"cWhCode": "01", "dDate": "2026-10-03", "cMemo": "到货入库"}, [_LINE]),
     _arr_in(None, [dict(_LINE, cWhCode="01"), {"source_line_id": 12, "quantity": 1, "cwhcode": "01"}]),
     _arr_in({"cWhCode": "01"}, [dict(_LINE, cbatch="B1", cposition="A01", cbmemo="备注")]),
+    _arr_in({"cWhCode": "01"}, [dict(_LINE, cItem_class="00", cItemCode="DEMO-001")]),
     _arr_in({"cWhCode": "01"}, [dict(_LINE, iOriTaxCost=11.3, iTaxRate=13)]),
     _arr_in({"cWhCode": "01"}, [dict(_LINE, iUnitCost=10, iTaxRate=13)]),
     _arr_in({"cWhCode": "01"}, [dict(_LINE, cWhCode="01")]),
@@ -37,6 +38,7 @@ _REJECTS = (
     _arr_in({"cWhCode": "01"}, [{"source_line_id": 11, "quantity": 0}]),
     _arr_in({"cWhCode": "01"}, [_LINE, dict(_LINE)]),
     _arr_in({"cWhCode": "01"}, [dict(_LINE, cInvCode="X1")]),
+    _arr_in({"cWhCode": "01"}, [dict(_LINE, cItemCName="大类")]),
     _arr_in({"cWhCode": "01", "ID": 9}),
 )
 

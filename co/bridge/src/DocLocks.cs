@@ -123,7 +123,8 @@ namespace U8Co
             {
                 return joint;
             }
-            if (item.Path == "/u8co/v1/vouchers/delete" && DeleteLocksNew(item.Type))
+            // 来料、产品报检单单独弃审另锁 "new:<kind>"：合并检验只知道报检单行，靠这把键（QmMergeReq.LockKeys）与弃审串行。
+            if (LocksNew(item))
             {
                 return new string[] { Key(kind, item.Id), "new:" + kind };
             }
@@ -134,6 +135,12 @@ namespace U8Co
                 return new string[] { Key(kind, item.Id), "note:" + flag, "arap:writeoff:" + flag };
             }
             return new string[] { Key(kind, item.Id) };
+        }
+
+        static bool LocksNew(WorkItem item)
+        {
+            return (item.Path == "/u8co/v1/vouchers/delete" && DeleteLocksNew(item.Type))
+                || (item.Path == "/u8co/v1/vouchers/verify" && QmInsUnverify.Handles(item.Type));
         }
 
         // 质量单据、采购结算单的删除另锁 "new:<kind>"。销售出库单删除同样：删除会退回来源发货 / 退货行的累计出库数量，
@@ -148,7 +155,7 @@ namespace U8Co
         // 不加单据锁的只读路由：列表、现存量、单据一致性校验。
         static bool Unlocked(string path)
         {
-            return path == Requests.ListPath || path == Requests.StockPath || path == SaleParityRoute.Path;
+            return Requests.IsList(path) || path == SaleParityRoute.Path;
         }
 
         // 不按单据类型分的路由；返回 null 表示不是这类路由。
@@ -423,15 +430,16 @@ namespace U8Co
         // 退货单与发货单同表、共用 cDLCode 编号：生单时另锁 "new:dispatch"，与发货单生单串行。
         static string[] GenerateKeys(WorkItem item, string kind)
         {
-            // 销售发票参照多张发货单：每张来源都锁（SaleInvSources.LockKeys）。
-            if (item.GenSources != null)
+            // 支持多来源的目标：单张与多张来源都按声明加锁（GenSources.LockKeys）。
+            GenSourceTarget multi = GenSources.Find(kind);
+            if (multi != null)
             {
-                return SaleInvSources.LockKeys(item, kind);
+                return GenSources.LockKeys(item, multi);
             }
-            // 产品检验单合并检验：来源报检单要查库才知道（QmMergeReq.LockKeys）。
+            // 检验单合并检验：来源报检单要查库才知道（QmMergeReq.LockKeys）。
             if (QmMergeReq.Is(item))
             {
-                return QmMergeReq.LockKeys();
+                return QmMergeReq.LockKeys(QmSpec.Of(item.Type));
             }
             if (kind == "sale_return")
             {
@@ -439,23 +447,12 @@ namespace U8Co
             }
             // 采购退货单与到货单同表、共用卡片 26 的编号：两边生单互锁 "new:arrival" / "new:purchase_return"。
             // 所有采购退货生单都持 "new:purchase_return"，参照到货单与参照订单的退货因此串行；订单行、到货行另在事务里加行锁重读。
-            // 到货拒收单同表同编号，同样持这两把锁。
-            if (kind == "purchase_return" || kind == "arrival" || kind == PuRet.RejectKind)
+            // 到货拒收单同表同编号，同样持这两把锁；到货单的锁在 GenSourceTargets 声明。
+            if (kind == "purchase_return" || kind == PuRet.RejectKind)
             {
                 return new string[] { Key(SourceName(item), item.Id), "new:arrival", "new:purchase_return" };
             }
-            // 销售发票参照发货单（单来源）含负数量时可能是退货单：同 VoucherHeadFix.LockKeys 锁两把键。
-            if (MixedSingleReturn(item, kind))
-            {
-                string[] pair = VoucherHeadFix.LockKeys(item.Id);
-                return new string[] { pair[0], pair[1], "new:" + kind };
-            }
             return new string[] { Key(SourceName(item), item.Id), "new:" + kind };
-        }
-
-        static bool MixedSingleReturn(WorkItem item, string kind)
-        {
-            return kind == "sale_invoice" && SourceName(item) == "dispatch" && SaleInvSources.HasNegativeLine(item.Lines);
         }
 
         static string SourceName(WorkItem item)

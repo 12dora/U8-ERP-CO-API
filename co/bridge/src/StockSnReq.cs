@@ -58,9 +58,9 @@ namespace U8Co
                 throw BridgeException.BadField(at, "该单据类型新增时不能填 serials");
             }
             Dictionary<string, object> head = body.ContainsKey("head") ? body["head"] as Dictionary<string, object> : null;
-            if (kind.StType == "01" && head != null && StockCo.RedHead(head))
+            if ((kind.StType == "01" || kind.StType == "11") && head != null && StockCo.RedHead(head))
             {
-                throw BridgeException.BadField(at, "红字采购入库单不能填 serials");
+                throw BridgeException.BadField(at, "红字" + kind.Title + "不能填 serials");
             }
         }
 

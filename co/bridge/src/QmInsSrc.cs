@@ -28,8 +28,8 @@ namespace U8Co
         public decimal Base;
     }
 
-    // 报检单的来源：QM01 参照到货单（已审核、蓝字、行 bGsp=1 未关闭，剩余 = iQuantity − fInspectQuantity），
-    // QM02 参照生产订单（行已审核 Status=3、未关闭，剩余 = Qty − DeclaredQty）。source_line_id 必须是本来源的行。
+    // 报检单的来源：QM01 参照到货单（已审核、蓝字、行 bGsp=1 未关闭、未报检完），
+    // QM02 参照生产订单（行已审核 Status=3、未关闭）。数量见 RequireQty。source_line_id 必须是本来源的行。
     internal static class QmInsSrc
     {
         public static QmInsJob Load(WorkContext ctx, QmSpec spec, int sourceId, QmAsk ask)
@@ -123,7 +123,19 @@ namespace U8Co
             }
         }
 
-        // 行必须属于来源单据、未关闭，且不超过剩余可报检数量；调用方送的仓库必须存在。
+        // 可报数量。到货单行不能超过 iQuantity − fInspectQuantity（U8 保存时同样拒绝：「到货单到货数量必须大于等于累计报检数量」）；
+        // 生产订单行保存前由 U8 组件按「产品报检控制方式」（QM iProInspectControlType）核对（QmCo.RequireProQty），桥不另设上限。
+        internal static void RequireQty(QmSpec spec, QmInsLine line, decimal used)
+        {
+            if (!spec.Incoming)
+            {
+                return;
+            }
+            decimal left = QmMath.Remaining(QmSql.Dec(CoRows.Col(line.Src, "Total")), used);
+            QmMath.RequireLeft(line.Ask.Qty, left, "来源行 " + line.Ask.SourceLineId);
+        }
+
+        // 行必须属于来源单据、未关闭，数量按 RequireQty；调用方送的仓库必须存在。
         static QmInsLine Line(object conn, QmInsJob job, string sql, QmLineAsk ask)
         {
             Dictionary<string, object> src = QmSql.One(conn, sql, ask.SourceLineId, job.SourceId);
@@ -135,8 +147,6 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "来源行已关闭：" + ask.SourceLineId);
             }
-            decimal left = QmMath.Remaining(QmSql.Dec(CoRows.Col(src, "Total")), QmSql.Dec(CoRows.Col(src, "Used")));
-            QmMath.RequireLeft(ask.Qty, left, "来源行 " + ask.SourceLineId);
             if (ask.Wh.Length > 0 && Rows.Scalar(conn, QmSql.WhSql, new object[] { ask.Wh }) == null)
             {
                 throw new BridgeException(400, "bad_request", "仓库不存在 " + ask.Wh);
@@ -144,6 +154,7 @@ namespace U8Co
             QmInsLine line = new QmInsLine();
             line.Ask = ask;
             line.Src = src;
+            RequireQty(job.Spec, line, QmSql.Dec(CoRows.Col(src, "Used")));
             return line;
         }
 

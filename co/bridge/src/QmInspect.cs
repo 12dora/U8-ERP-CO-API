@@ -6,7 +6,8 @@ namespace U8Co
     // 表体 QMINSPECTVOUCHERS 按 ID 挂。来源：QM01 表头 CSOURCEID 是到货单 ID、行 SOURCEAUTOID 是到货单行 Autoid；
     // QM02 表头 CSOURCEID 是生产订单 MoId、行 SOURCEAUTOID 是 MoDId。下游检验单（QM03 / QM04）的 INSPECTID / INSPECTAUTOID
     // 指回本单的 ID / AUTOID。其他报检单（QM11）没有来源，下游是其他检验单（QM15）。列取 U8 单据模板上的名字（报检人是 CMAKER，报检部门是 CINSPECTDEPCODE）。
-    // 自定义项、自由项按表列名原样输出（表头 CDEFINE1–16，表体 CFREE1–10、CDEFINE22–37），同其他走 SQL 读取的类型。
+    // 自定义项、自由项、批次属性按表列名原样输出（表头 CDEFINE1–16，表体 CFREE1–10、CDEFINE22–37、cBatchProperty1–10），同其他走
+    // SQL 读取的类型。表体 CBYPRODUCT 是副产品标志。扩展自定义项由 QmRead 并入。
     internal static class QmInspect
     {
         const int LineCap = 500;
@@ -34,7 +35,10 @@ namespace U8Co
             + " b.CFREE1, b.CFREE2, b.CFREE3, b.CFREE4, b.CFREE5, b.CFREE6, b.CFREE7, b.CFREE8, b.CFREE9, b.CFREE10,"
             + " b.CDEFINE22, b.CDEFINE23, b.CDEFINE24, b.CDEFINE25, b.CDEFINE26, b.CDEFINE27, b.CDEFINE28, b.CDEFINE29,"
             + " b.CDEFINE30, b.CDEFINE31, b.CDEFINE32, b.CDEFINE33, b.CDEFINE34, b.CDEFINE35, b.CDEFINE36, b.CDEFINE37,"
-            + " b.UFTS"
+            + " b.CBYPRODUCT, b.CPOSITION, b.IMASSDATE, b.CMASSUNIT, b.dExpirationdate, b.cExpirationdate, b.CVMIVENCODE,"
+            + " b.CITEMCNAME, b.CITEMNAME, b.cBatchProperty1, b.cBatchProperty2, b.cBatchProperty3, b.cBatchProperty4,"
+            + " b.cBatchProperty5, b.cBatchProperty6, b.cBatchProperty7, b.cBatchProperty8, b.cBatchProperty9,"
+            + " b.cBatchProperty10, b.UFTS"
             + " FROM QMINSPECTVOUCHERS b"
             + " LEFT JOIN Inventory n ON n.cInvCode = b.CINVCODE"
             + " WHERE b.ID=? ORDER BY b.AUTOID";

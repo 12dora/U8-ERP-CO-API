@@ -7,15 +7,15 @@ namespace U8Co
 {
     // 生产订单子件的替代料（mom_moallocatesub，按 AllocateId 挂在 mom_moallocate 下；PartId 指 bas_part）。
     // 只有优先级 Sequence、替代存货 PartId、替代系数 Factor（不是数量）、生效 / 失效日期、是否替换 ReplaceFlag、Define22–37，没有数量列。
-    // vouchers/load 把每个子件的替代料挂在 substitutes 下（Attach）；生产订单修改调用前读快照、修改后写回（MoUpdateSubs）。
-    // 表名、列名是常量；值都走 ADO 参数。读出一律转成文本（NULL 读成 MoUpdateCols.NullMark，文本不去首尾空白），写回时按列的
-    // 类型转回去：日期按 style 121、float 按 style 3 的 17 位有效数字文本（逐位还原），不受会话的语言和日期格式影响。
+    // vouchers/load 把每个子件的替代料挂在 substitutes 下（Attach）；生产订单修改读快照、回读核对（MoUpdateSubs），写入在 U8 的订单数据集上（MoSubsDs）。
+    // 表名、列名是常量；值都走 ADO 参数。读出一律转成文本（NULL 读成 MoUpdateCols.NullMark，文本不去首尾空白），写入时按列的
+    // 类型转回去（ValueOf）：日期是 style 121、float 是 style 3 的 17 位有效数字文本，不受会话的语言和日期格式影响。
     // float 另读一份 style 2 的文本（列名加 _t）只用于对外显示。对外形状由 SubstituteRows 统一（与物料清单替代料相同）。
     internal static class MoSubs
     {
         const int Chunk = 100;
         const int RowsMax = 100000;
-        // 列名、类型：n 数值，d 日期时间，f float，b bit，i int，s 文本。顺序即 InsertSql 里值的顺序。
+        // 列名、类型：n 数值，d 日期时间，f float，b bit，i int，s 文本。
         static readonly string[][] Cols = new string[][]
         {
             new string[] { "Factor", "n" }, new string[] { "EffBegDate", "d" }, new string[] { "EffEndDate", "d" },
@@ -46,8 +46,8 @@ namespace U8Co
             return list.ToArray();
         }
 
-        // 这些子件的全部替代料（每批 Chunk 个 AllocateId）。locked：写回事务里加 UPDLOCK, HOLDLOCK。
-        public static List<MoSubRow> Read(object conn, List<int> allocateIds, bool locked)
+        // 这些子件的全部替代料（每批 Chunk 个 AllocateId）。
+        public static List<MoSubRow> Read(object conn, List<int> allocateIds)
         {
             List<MoSubRow> all = new List<MoSubRow>();
             for (int start = 0; start < allocateIds.Count; start += Chunk)
@@ -58,7 +58,7 @@ namespace U8Co
                 {
                     args[i] = allocateIds[start + i];
                 }
-                List<Dictionary<string, object>> rows = Rows.Query(conn, ReadSql(n, locked), args, RowsMax);
+                List<Dictionary<string, object>> rows = Rows.Query(conn, ReadSql(n), args, RowsMax);
                 for (int i = 0; i < rows.Count; i++)
                 {
                     all.Add(MoSubRow.Of(rows[i]));
@@ -67,7 +67,7 @@ namespace U8Co
             return all;
         }
 
-        internal static string ReadSql(int n, bool locked)
+        internal static string ReadSql(int n)
         {
             StringBuilder sb = new StringBuilder("select convert(varchar(20), s.AllocateId) as AllocateId,"
                 + " convert(varchar(10), s.[Sequence]) as Seq, convert(varchar(20), s.PartId) as PartId,"
@@ -81,8 +81,7 @@ namespace U8Co
                         .Append("') as ").Append(Cols[i][0]).Append(ShownSuffix);
                 }
             }
-            sb.Append(" from mom_moallocatesub s").Append(locked ? " with (updlock, holdlock)" : "")
-                .Append(" left join bas_part p on p.PartId=s.PartId where s.AllocateId in (");
+            sb.Append(" from mom_moallocatesub s left join bas_part p on p.PartId=s.PartId where s.AllocateId in (");
             for (int i = 0; i < n; i++)
             {
                 sb.Append(i == 0 ? "?" : ",?");
@@ -103,56 +102,66 @@ namespace U8Co
             return "isnull(convert(nvarchar(4000), s." + col + "), N'" + MoUpdateCols.NullMark + "')";
         }
 
-        // 插入一行替代料：主键 newid()，参数依次为 AllocateId、Sequence、PartId、Cols 各列（NullMark → NULL）。
-        internal static string InsertSql()
+        // 原文 → 数据集列的值：NullMark 为 null，其余按列类型转换。
+        internal static object ValueOf(string col, string cell)
         {
-            StringBuilder names = new StringBuilder("insert into mom_moallocatesub (MoallocateSubId, AllocateId, [Sequence], PartId");
-            StringBuilder values = new StringBuilder(") values (newid(), ?, ?, ?");
-            for (int i = 0; i < Cols.Length; i++)
+            if (cell == MoUpdateCols.NullMark)
             {
-                names.Append(", ").Append(Cols[i][0]);
-                values.Append(", ").Append(ValueExpr(Cols[i][1]));
+                return null;
             }
-            return names.Append(values).Append(")").ToString();
+            switch (TypeOf(col))
+            {
+                case "n":
+                    return decimal.Parse(cell, NumberStyles.Number, CultureInfo.InvariantCulture);
+                case "d":
+                    return DateTime.Parse(cell, CultureInfo.InvariantCulture);
+                case "f":
+                    return double.Parse(cell, NumberStyles.Float, CultureInfo.InvariantCulture);
+                case "b":
+                    return cell == "1";
+                case "i":
+                    return int.Parse(cell, CultureInfo.InvariantCulture);
+                default:
+                    return cell;
+            }
         }
 
-        static string ValueExpr(string type)
+        // ValueOf 的反向：数据集列的值 → 原文（与 Read 读出的同形，按 KeyOf 比较）。
+        internal static string CellOf(string col, object value)
         {
-            if (type == "d")
+            if (value == null || value is DBNull)
             {
-                return "convert(datetime, ?, 121)";
+                return MoUpdateCols.NullMark;
             }
-            return type == "f" ? "convert(float, ?)" : "?";
+            switch (TypeOf(col))
+            {
+                case "d":
+                    return Convert.ToDateTime(value, CultureInfo.InvariantCulture).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+                case "f":
+                    return Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString("G17", CultureInfo.InvariantCulture);
+                case "b":
+                    return Convert.ToBoolean(value, CultureInfo.InvariantCulture) ? "1" : "0";
+                default:
+                    return Convert.ToString(value, CultureInfo.InvariantCulture);
+            }
         }
 
-        internal static bool IsFloat(string col)
+        static string TypeOf(string col)
         {
             for (int i = 0; i < Cols.Length; i++)
             {
                 if (Cols[i][0] == col)
                 {
-                    return Cols[i][1] == "f";
+                    return Cols[i][1];
                 }
             }
-            return false;
+            return "";
         }
 
-        internal static object[] InsertArgs(MoSubRow sub, int allocateId)
+        internal static bool IsFloat(string col)
         {
-            List<object> args = new List<object>();
-            args.Add(allocateId);
-            args.Add(sub.Sequence);
-            args.Add(sub.PartId);
-            for (int i = 0; i < Cols.Length; i++)
-            {
-                string value = sub.Cell(Cols[i][0]);
-                args.Add(value == MoUpdateCols.NullMark ? null : value);
-            }
-            return args.ToArray();
+            return TypeOf(col) == "f";
         }
-
-        // 删除一个子件的全部替代料（调用方整组替换、清空时）。
-        internal const string DeleteSql = "delete from mom_moallocatesub where AllocateId=?";
 
         // 比较用的键：优先级、替代存货、各列原文（NULL 也算一种值）。数值列按值比（系数的小数位、float 的写法不同不算不同）。
         internal static string KeyOf(MoSubRow sub)
@@ -248,7 +257,7 @@ namespace U8Co
                     ids.Add(id);
                 }
             }
-            Dictionary<int, List<MoSubRow>> map = ByAlloc(ids.Count == 0 ? new List<MoSubRow>() : Read(conn, ids, false));
+            Dictionary<int, List<MoSubRow>> map = ByAlloc(ids.Count == 0 ? new List<MoSubRow>() : Read(conn, ids));
             for (int i = 0; i < allocs.Count; i++)
             {
                 List<MoSubRow> subs;
@@ -270,20 +279,6 @@ namespace U8Co
                 sub.Cell("Factor"), sub.Cell("ReplaceFlag"), sub.Cell("EffBegDate"), sub.Cell("EffEndDate")
             });
             SubstituteRows.AddDefines(item, n => sub.Shown("Define" + n));
-            return item;
-        }
-
-        // 审计事件用：原文（NullMark 原样），写回失败时据此手工恢复。
-        internal static Dictionary<string, object> Raw(MoSubRow sub)
-        {
-            Dictionary<string, object> item = new Dictionary<string, object>();
-            item["sequence"] = sub.Sequence;
-            item["part_id"] = sub.PartId;
-            item["inv_code"] = sub.InvCode;
-            for (int i = 0; i < Cols.Length; i++)
-            {
-                item[Cols[i][0]] = sub.Cell(Cols[i][0]);
-            }
             return item;
         }
 

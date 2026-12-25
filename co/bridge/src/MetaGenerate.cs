@@ -48,6 +48,12 @@ namespace U8Co
             {
                 return Make(StockGen.TrHeadKey, StockGen.TrLineKey, LineCap.MaxLines, None());
             }
+            // 采购订单参照请购单（PuAppGen）：表头同新增，表体不收存货和自由项。
+            if (target == "purchase_order")
+            {
+                return Make(delegate(string low) { return PuFields.Allowed(low, true); }, PuAppGen.LineKey, LineCap.MaxLines,
+                    new string[] { "cvencode" });
+            }
             if (target == MaterialApp.KindName)
             {
                 return Make(MfgReq.HeadKey,
@@ -107,14 +113,13 @@ namespace U8Co
             // 参照来料检验单的采购入库、材料出库、产成品入库表体另收货位 cposition（MfgReq.LineOf 的 pos）。
             Func<string, bool> posLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { MfgReq.LineOf(row, true); });
             Func<string, bool> puLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.LineOf(row); });
-            Func<string, bool> pricedLine = MetaFields.RowCheck(delegate(Dictionary<string, object> row) { PuInvReq.PricedLineOf(row); });
             if (target == "purchase_in")
             {
                 return PurchaseIn(source, posLine);
             }
             if (target == "purchase_invoice")
             {
-                return Make(MetaFields.InList(PuInvReq.HeadKeyList()), pricedLine, LineCap.MaxLines, new string[] { "cpbvcode" });
+                return PurchaseInvoice(source);
             }
             // 采购结算单参照采购发票：表头只收 settle_date，没有表体（PuSettleReq）。
             if (target == PuSettleRead.KindName)
@@ -123,9 +128,9 @@ namespace U8Co
             }
             if (target == "arrival")
             {
-                return Make(MetaFields.InList(PuArr.MetaHeadKeys()), pricedLine, LineCap.MaxLines, None());
+                return Make(PuArr.GenHeadKey, delegate(string low) { return PuInvReq.GenLineKey(low, true); }, LineCap.MaxLines, None());
             }
-            // 采购退货单（PuRet）：两种来源的表头表体规则都同到货单。
+            // 采购退货单（PuRet）：两种来源规则相同，表头只收 PuArr.MetaHeadKeys。
             if (target == "purchase_return" || target == PuRet.RejectKind)
             {
                 return Make(MetaFields.InList(PuArr.MetaHeadKeys()), puLine, LineCap.MaxLines, None());
@@ -138,10 +143,37 @@ namespace U8Co
             }
             if (target == "material_out" || target == "product_in")
             {
-                // 产成品入库参照产品检验单最多 CheckLinesMax 行（合并检验一个来源一行），其余来源 1 行（MfgReq.MaxLines）。
-                return Make(MfgReq.HeadKey, posLine, MfgReq.MaxLines(target, source), new string[] { "cwhcode", "crdcode" });
+                return Mfg(target, source, posLine);
             }
             return null;
+        }
+
+        // 采购发票（PuInvReq）：参照采购订单时表头另收 red。
+        static Dictionary<string, object> PurchaseInvoice(string source)
+        {
+            Dictionary<string, object> spec = Make(
+                delegate(string low) { return PuInvReq.HeadKey(low, false); },
+                delegate(string low) { return PuInvReq.GenLineKey(low, false); },
+                LineCap.MaxLines, new string[] { "cpbvcode" });
+            if (source == PuInvReq.PoSource)
+            {
+                StockCo.RedMeta(spec);
+            }
+            return spec;
+        }
+
+        // 材料出库、产成品入库（MfgReq）：行数上限按每张来源；可退回的来源表头另收 red，参照生产订单的材料出库行另收替代料 cinvcode。
+        static Dictionary<string, object> Mfg(string target, string source, Func<string, bool> posLine)
+        {
+            bool sub = MfgReq.AllowsSub(target, source);
+            Dictionary<string, object> spec = Make(MfgReq.HeadKey,
+                delegate(string low) { return posLine(low) || (sub && low == "cinvcode"); },
+                MfgReq.MaxLines(target, source), new string[] { "cwhcode", "crdcode" });
+            if (MfgReq.AllowsRed(target, source))
+            {
+                StockCo.RedMeta(spec);
+            }
+            return spec;
         }
 
         // 采购入库：参照来料检验单表体 1 行、参照来料不良品处理单 1 到 LineCap.MaxLines 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），

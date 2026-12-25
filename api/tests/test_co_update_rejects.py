@@ -23,6 +23,11 @@ _REJECTS = (
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, lines=[{"op": "add", "line_id": 1, "cInvCode": "A"}])),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, lines=[{"op": "delete", "line_id": 1, "cMemo": "x"}])),
     ("/v1/co/vouchers/update", _auth(type="sale_order", id=1, lines=[{"op": "update", "line_id": 1}])),
+    # 同一字段的两种大小写。
+    (
+        "/v1/co/vouchers/update",
+        _auth(type="other_in", id=1, lines=[{"op": "update", "line_id": 1, "citemcode": "DEMO-001", "cItemCode": "DEMO-002"}]),
+    ),
     (
         "/v1/co/vouchers/update",
         _auth(

@@ -68,7 +68,7 @@ type: ia_adjust
 {"ok": true, "type": "ia_adjust",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-31", "verified": false, "vouch_type": "21",
             "auto": false, "line_count": 1, "posted_lines": 0, "amount": -120.0}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - 不按单据类型过滤；`doc_date` 是 `dJVDate`。没有 `cus_code`、`ven_code`、`closed`、`red`，按它们筛选 `400`。

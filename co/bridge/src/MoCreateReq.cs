@@ -6,24 +6,31 @@ namespace U8Co
 {
     // 生产订单新增（vouchers/create，type=production_order）的登录前校验。字段名不分大小写。
     // 表头只收 mo_code（省略则 U8 按 MO21 规则自动编号）、remark；「code」在全局禁写名单里，所以单号用 mo_code。
-    // 明细 1 到 50 行：inv_code、qty、start_date、due_date、mo_type、dept_code 必填，wh_code、remark 可省。
+    // 明细 1 到 50 行：inv_code、qty、start_date、due_date、dept_code 必填；mo_class（1 标准，缺省；2 非标准）、mo_type、wh_code、
+    // remark、components（子件，MoCreateCompReq）和 MoCreateFields.Line 的字段可省。
     // 表头 remark 是各行备注的缺省（mom_order 没有备注列，备注在行上 DRemark）。行号按下标 +1。
-    // 销售订单关联（DOrderType / DOrderCode / DOrderSeq）本期不收：订单类型取值没有实测过。
     internal static class MoCreateReq
     {
         public const int LinesMax = 50;
         const decimal QtyMax = 1000000000000m;
-        static readonly string[] HeadKeys = new string[] { "mo_code", "remark" };
-        static readonly string[] LineKeys = new string[]
+        static readonly string[] HeadKeys = Join(new string[] { "mo_code", "remark" }, MoCreateFields.Names(MoCreateFields.Head));
+        static readonly string[] LineKeys = Join(new string[]
         {
-            "inv_code", "qty", "start_date", "due_date", "mo_type", "dept_code", "wh_code", "remark"
-        };
+            "inv_code", "qty", "start_date", "due_date", "mo_class", "mo_type", "dept_code", "wh_code", "remark", MoCompReq.Key
+        }, MoCreateFields.Names(MoCreateFields.Line));
 
         // meta 用：表头、表体可写字段和表体必填字段。
         internal static readonly string[] RequiredLine = new string[]
         {
-            "inv_code", "qty", "start_date", "due_date", "mo_type", "dept_code"
+            "inv_code", "qty", "start_date", "due_date", "dept_code"
         };
+
+        static string[] Join(string[] first, string[] rest)
+        {
+            List<string> all = new List<string>(first);
+            all.AddRange(rest);
+            return all.ToArray();
+        }
 
         internal static string[] HeadNames()
         {
@@ -44,6 +51,7 @@ namespace U8Co
                 Only(head, HeadKeys);
                 ask.Code = Str(head, "mo_code", 30, false);
                 remark = Str(head, "remark", 255, false);
+                ask.Cells = MoCreateFields.Read(head, MoCreateFields.Head);
             }
             catch (BridgeException ex)
             {
@@ -64,6 +72,7 @@ namespace U8Co
                     throw FieldPath.Index(ex, "lines", i);
                 }
             }
+            MoCreateCompReq.CheckMix(ask);
             return ask;
         }
 
@@ -85,12 +94,48 @@ namespace U8Co
             {
                 throw BridgeException.BadField("due_date", "due_date 不能早于 start_date");
             }
-            line.MoType = Str(row, "mo_type", 20, true);
+            line.MoType = Str(row, "mo_type", 20, false);
+            object cls = MfgReq.Raw(row, "mo_class");
+            line.MoClass = cls == null ? MoLine.Standard : BomReq.Int(cls, "mo_class", MoLine.Standard, MoLine.NonStandard);
             line.Dept = Str(row, "dept_code", 12, true);
             line.Wh = Str(row, "wh_code", 10, false);
             string own = Str(row, "remark", 255, false);
             line.Remark = own.Length > 0 ? own : remark;
+            line.Cells = MoCreateFields.Read(row, MoCreateFields.Line);
+            CheckGroups(line.Cells);
+            object comps = MfgReq.Raw(row, MoCompReq.Key);
+            if (comps != null)
+            {
+                line.Comps = MoCreateCompReq.Parse(comps, line);
+            }
             return line;
+        }
+
+        // U8 只在同组的主字段给了时才读其余字段，单独给会被忽略，所以在这里拒绝。
+        static void CheckGroups(MoCells cells)
+        {
+            Need(cells, "order_type", "order_code");
+            Need(cells, "order_code", "order_type");
+            Need(cells, "order_line", "order_code");
+            CheckAux(cells);
+            if (cells.Has("bom_version") && cells.Has("bom_ident"))
+            {
+                throw BridgeException.BadField("bom_ident", "bom_version、bom_ident 只能给一个");
+            }
+        }
+
+        internal static void CheckAux(MoCells cells)
+        {
+            Need(cells, "change_rate", "aux_unit_code");
+            Need(cells, "aux_qty", "aux_unit_code");
+        }
+
+        static void Need(MoCells cells, string key, string other)
+        {
+            if (cells.Has(key) && !cells.Has(other))
+            {
+                throw BridgeException.BadField(key, key + " 须与 " + other + " 同时给出");
+            }
         }
 
         internal static void Only(Dictionary<string, object> map, string[] keys)
@@ -193,17 +238,27 @@ namespace U8Co
     internal sealed class MoCreateAsk
     {
         public string Code = "";
+        public MoCells Cells = new MoCells();
         public List<MoLine> Lines = new List<MoLine>();
         // 调用前 mom_order 的最大 MoId 和同一查询取的数据库时间（style 121）：拿不到新 MoId 时按它们找本次新建的订单。
         public int MaxBefore;
         public string Since = "";
         // 账套的存货数量小数位（AccInformation AA iStrsQuanDecDgt），每个请求读一次；读不到按 6。
         public int QtyDigits = 6;
+
+        public bool HasComps
+        {
+            get { return Lines.Exists(delegate(MoLine line) { return line.Comps.Count > 0; }); }
+        }
     }
 
     internal sealed class MoLine
     {
+        // mom_orderdetail.MoClass：1 标准，2 非标准。3 是重复计划，U8 的这个组件不处理。
+        public const int Standard = 1;
+        public const int NonStandard = 2;
         public int Seq;
+        public int MoClass = Standard;
         public string InvCode;
         public decimal Qty;
         public string Start;
@@ -212,10 +267,22 @@ namespace U8Co
         public string Dept;
         public string Wh;
         public string Remark;
+        public MoCells Cells = new MoCells();
+        public List<MoCompLine> Comps = new List<MoCompLine>();
 
         public string QtyText
         {
             get { return Qty.ToString("0.######", CultureInfo.InvariantCulture); }
         }
+    }
+
+    // 新增时一行上的一个子件：Cells 是 MoCreateFields.Comp 里给了的字段。
+    internal sealed class MoCompLine
+    {
+        public int Seq;
+        public string InvCode;
+        // 0 表示没给，由 U8 按用量计算。
+        public decimal Qty;
+        public MoCells Cells = new MoCells();
     }
 }

@@ -21,6 +21,8 @@ _MONEY = "金额为数字（本币，两位小数）"
 _BUCKETS_TEXT = "buckets 必须是 1 到 10 个递增的天数"
 
 CodePrefix = Annotated[str, Field(pattern=r"^[0-9A-Za-z.\-]{1,40}$")]
+# 货位编码是档案里的文本，只限长度、不含控制字符（与桥一致）。
+PositionPrefix = Annotated[str, Field(pattern=r"^[^\x00-\x1f\x7f]{1,40}$")]
 # 与桥一致：去掉首尾空白后不能为空，不含控制字符（含 \x7f–\x9f）。
 Word = Annotated[
     str,

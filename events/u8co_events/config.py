@@ -65,11 +65,12 @@ ENV_SECRET = "U8CO_EVENTS_SECRET_FILE"
 ENV_REDIS_PASSWORD = "U8CO_EVENTS_REDIS_PASSWORD_FILE"
 
 # 数据源。vouchers（单据，类型见 types）和 notes（应收应付票据）走单据轮询；其余各有自己的模块（见 source.py）。
-SOURCE_NAMES = ("vouchers", "arap_process", "archives", "gl", "notes")
+SOURCE_NAMES = ("vouchers", "arap_process", "archives", "gl", "notes", "stock")
 DEFAULT_SOURCES = ("vouchers",)
 # 各数据源在状态与健康检查里的类型名（type_state 一行一种），不能与单据类型重名。
 PROCESS_TYPES = ("ar_process", "ap_process")
 GL_TYPES = ("gl_voucher",)
+STOCK_TYPES = ("current_stock",)
 NOTE_TYPES = NOTE_KINDS  # 与 co/client 的票据列表类型同一名单
 ARCHIVE_PREFIX = "archive:"
 # 有时间戳（rowversion）的档案：按水位增量读，主键扫描找删除。缺省全开。
@@ -79,8 +80,11 @@ RV_ARCHIVES = (
     "account", "unit", "unit_group", "settle_style", "currency", "bank", "position", "rd_style",
     "purchase_type", "sale_type", "district_class", "trade_class", "aa_bank", "user_define",
     "customer_inventory", "exchange_rate", "reason", "customer_contact", "vendor_contact", "equipment", "pay_agreement",
-    "expense_item",
+    "expense_item", "batch_property",
 )
+# 缺省不开：要在 archives 里写明（批次档案行数随批次增长，且需要批次档案查询权限）。
+OPT_IN_ARCHIVES = ("batch_property",)
+DEFAULT_ARCHIVES = tuple(name for name in RV_ARCHIVES if name not in OPT_IN_ARCHIVES)
 # 按会计年度存放的档案（列表只给登录年度的行）：操作员凭证文件要写 year，见 bridge.build_lister。
 PER_YEAR_ARCHIVES = ("account", "exchange_rate")
 # 没有时间戳的档案：按删除扫描的节奏整表比对。缺省不开，要在 archives 里写明。
@@ -105,7 +109,7 @@ class AccountConf:
     # 单据类型；sources 不含 vouchers 时为空。
     types: tuple[str, ...]
     sources: tuple[str, ...] = DEFAULT_SOURCES
-    archives: tuple[str, ...] = RV_ARCHIVES
+    archives: tuple[str, ...] = DEFAULT_ARCHIVES
     # 测试账套：测试会还原它（数据库快照或备份），水位倒退是预期的，只记警告、不报不健康。
     restored_by_tests: bool = False
 
@@ -122,6 +126,8 @@ class AccountConf:
             return PROCESS_TYPES
         if name == "gl":
             return GL_TYPES
+        if name == "stock":
+            return STOCK_TYPES
         if name == "archives":
             return tuple(ARCHIVE_PREFIX + item for item in self.archives)
         return ()
@@ -314,7 +320,7 @@ def _sources(item: Mapping, where: str) -> tuple[tuple[str, ...], tuple[str, ...
         types = ()
     raw_archives = item.get("archives")
     if raw_archives is None:
-        archives = RV_ARCHIVES
+        archives = DEFAULT_ARCHIVES
     elif "archives" not in sources:
         raise ConfigError(f"配置项 {where}.archives 只在 sources 含 archives 时有效")
     else:

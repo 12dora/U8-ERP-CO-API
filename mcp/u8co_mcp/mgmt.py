@@ -5,8 +5,8 @@
 本服务只解码载荷决定列不列（不验签），API 仍会校验签名和权限。
 请求体：stdio 方式下 logins 由配置的各账套登录注入（账套、操作员、口令），工具参数只选账套和期间；
 incoming 方式（person_proxy）下不带任何登录，一次交给身份绑定服务，以调用者本人的 U8 操作员执行（多账套全有或全无）。
-没给 accounts 时取配置的账套；令牌带账套声明（mgmt.accounts_claim，与 API 信任项的 accounts_claim 对应）时
-只取其中令牌授权的账套。
+没给 accounts 时取配置的账套；配了账套声明名（mgmt.accounts_claim，与 API 信任项的 accounts_claim 对应）时
+只取其中令牌授权的账套，令牌没有这个声明时一个也不取。
 """
 
 from __future__ import annotations
@@ -97,15 +97,15 @@ def allowed(token: str, mgmt: MgmtConfig) -> bool:
 
 
 def token_accounts(token: str, mgmt: MgmtConfig) -> frozenset[str] | None:
-    """令牌账套声明里的账套（数组，或逗号、空格分隔的字符串，同 API 的解析）。没配声明名或令牌没有这个声明时
-    返回 None（不收窄，由 API 判断）。不是三位数字的项忽略。"""
+    """令牌账套声明里的账套（数组，或逗号、空格分隔的字符串，同 API 的解析）。没配声明名时返回 None（不收窄，
+    由 API 判断）；令牌没有这个声明，或值不是数组、字符串时返回空集。不是三位数字的项忽略。"""
     if not mgmt.accounts_claim:
         return None
     raw = token_claims(token).get(mgmt.accounts_claim)
     if isinstance(raw, str):
         raw = _ACCS_SPLIT.split(raw.strip())
     if not isinstance(raw, list):
-        return None
+        return frozenset()
     return frozenset(item for item in raw if isinstance(item, str) and _ACC.match(item))
 
 

@@ -91,13 +91,13 @@ namespace U8Co
             {
                 return 0;
             }
+            if (item.GenSources != null)
+            {
+                return GenSources.LineCount(item.GenSources);
+            }
             if (item.Lines != null)
             {
                 return item.Lines.Length;
-            }
-            if (item.GenSources != null)
-            {
-                return SaleInvSources.LineCount(item.GenSources);
             }
             return item.LineIds != null ? item.LineIds.Length : 0;
         }

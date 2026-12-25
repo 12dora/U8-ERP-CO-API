@@ -34,7 +34,7 @@ namespace U8Co
             {
                 return OtherHeadField(kind.StType, low);
             }
-            return BodyField(low);
+            return BodyField(low) || OtherBodyField(kind.StType, low);
         }
 
         static bool OtherHeadField(string st, string low)
@@ -61,6 +61,18 @@ namespace U8Co
             "cinvcode", "itvquantity", "cassunit", "cbatch", "cbmemo"
         };
 
+        // 调拨单行的调出、调入货位与保质期列（失效日期在这张表上叫 ddisdate）；参照调拨申请单生成时也收，不给时取申请单行的。
+        static readonly HashSet<string> TransferLotNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "coutposcode", "cinposcode", "dmadedate", "ddisdate", "imassdate", "cmassunit",
+            "iexpiratdatecalcu", "cexpirationdate", "dexpirationdate"
+        };
+
+        internal static bool TransferLotField(string low)
+        {
+            return TransferLotNames.Contains(low);
+        }
+
         static readonly HashSet<string> HeadNames = new HashSet<string>(StringComparer.Ordinal)
         {
             "cwhcode", "crdcode", "cdepcode", "cpersoncode", "ddate", "cmemo",
@@ -85,6 +97,32 @@ namespace U8Co
             "dmadedate", "dvdate", "imassdate", "cmassunit", "cassunit", "iinvexchrate"
         };
 
+        // 其他入库、其他出库另有的表体列：U8 单据模板可录入且组件会保存的列；客户存货编码 ccusinvcode 只在出库上。
+        static readonly HashSet<string> OtherBodyNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "inquantity", "innum", "cvmivencode", "cinvouchcode", "cciqbookcode"
+        };
+
+        static IEnumerable<string> OtherMetaNames()
+        {
+            List<string> all = new List<string>(OtherBodyNames);
+            all.Add("ccusinvcode");
+            for (int n = 1; n <= 10; n++)
+            {
+                all.Add("cbatchproperty" + n.ToString(CultureInfo.InvariantCulture));
+            }
+            return all;
+        }
+
+        static bool OtherBodyField(string st, string low)
+        {
+            if (st != "08" && st != "09")
+            {
+                return false;
+            }
+            return OtherBodyNames.Contains(low) || Span(low, "cbatchproperty", 1, 10) || (st == "09" && low == "ccusinvcode");
+        }
+
         static bool TransferHeadField(string low)
         {
             if (TransferHeadNames.Contains(low))
@@ -96,7 +134,7 @@ namespace U8Co
 
         static bool TransferBodyField(string low)
         {
-            if (TransferBodyNames.Contains(low))
+            if (TransferBodyNames.Contains(low) || TransferLotField(low))
             {
                 return true;
             }
@@ -136,7 +174,7 @@ namespace U8Co
 
         static bool BodyField(string low)
         {
-            if (BodyNames.Contains(low))
+            if (BodyNames.Contains(low) || StockProject.IsKey(low))
             {
                 return true;
             }
@@ -166,7 +204,7 @@ namespace U8Co
             return tail == n.ToString(CultureInfo.InvariantCulture);
         }
 
-        static string Cell(string key, object value, string at)
+        internal static string Cell(string key, object value, string at)
         {
             if (EmptyCell(value) || BlankCode(key, value))
             {

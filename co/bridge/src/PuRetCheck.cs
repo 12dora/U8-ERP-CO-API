@@ -91,7 +91,7 @@ namespace U8Co
                 CoRows.Note(item, "回写 " + snap.Check.Label + " " + snap.Id.ToString(CultureInfo.InvariantCulture)
                     + " " + Text(snap.Before) + "→" + Text(now));
                 decimal expect = direction * snap.Check.Sign * snap.Qty;
-                if (snap.Check.Sign != 0 && miss == null && Math.Abs(now - snap.Before - expect) > 0.000001m)
+                if (snap.Check.Sign != 0 && miss == null && !StockUnits.QtySame(now - snap.Before, expect))
                 {
                     miss = snap.Check.Label;
                 }

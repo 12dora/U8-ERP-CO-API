@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Data;
 
 namespace U8Co
 {
@@ -13,10 +14,10 @@ namespace U8Co
             CheckParse();
             CheckParseBad();
             CheckRows();
-            CheckStep();
+            CheckDataSet();
+            CheckDataSetRefuse();
             CheckPlan();
             CheckFind();
-            CheckTier();
         }
 
         // 只带 allocations 的行也是修改；defines 按列类型转成写库文本。
@@ -107,51 +108,126 @@ namespace U8Co
             Expect("mo subs canon", MoSubs.Canon("2.000000", "n") == "2" && MoSubs.Canon("<null>", "n") == "<null>");
         }
 
-        // 给定目标：仍是快照的先删再插；没有就插；已等于目标不动；被别人改过的 null。清空：空目标。
-        static void CheckStep()
+        // 换替代料在数据集上做：留下的在原行上改（主键不变），多余的删、新的增，别的子件不动；NULL 写 DBNull，值按列类型转换。
+        static void CheckDataSet()
         {
-            MoAllocTarget t = Given(new List<MoSubRow> { MoSubsSelfTest.Sub(7, 1, 503, "2.000000", MoUpdateCols.NullMark) });
-            List<MoSubRow> snapshot = t.Row.SubRows;
-            MoSubStep swap = MoUpdateSubs.Step(t, snapshot);
-            Expect("mo subs step swap", swap != null && swap.Clear && swap.Add.Count == 1 && swap.Add[0].PartId == 503);
-            MoSubStep fresh = MoUpdateSubs.Step(t, new List<MoSubRow>());
-            Expect("mo subs step fresh", fresh != null && !fresh.Clear && fresh.Add.Count == 1);
-            Expect("mo subs step done", MoUpdateSubs.Step(t, t.Want).Add.Count == 0);
-            Expect("mo subs step other", MoUpdateSubs.Step(t, new List<MoSubRow> { MoSubsSelfTest.Sub(7, 1, 504, "1", "x") }) == null);
-            MoAllocTarget c = Given(new List<MoSubRow>());
-            MoSubStep clear = MoUpdateSubs.Step(c, c.Row.SubRows);
-            Expect("mo subs step clear", clear != null && clear.Clear && clear.Add.Count == 0);
-            Expect("mo subs step cleared", MoUpdateSubs.Step(c, new List<MoSubRow>()).Add.Count == 0);
-            Dictionary<int, MoAllocTarget> pairs = new Dictionary<int, MoAllocTarget>();
-            pairs[900] = t;
-            Dictionary<int, List<MoSubRow>> now = new Dictionary<int, List<MoSubRow>>();
-            now[900] = snapshot;
-            Expect("mo subs verify want", MoUpdateSubs.Mismatch(pairs, now).Length > 0);
-            now[900] = t.Want;
-            Expect("mo subs verify ok", MoUpdateSubs.Mismatch(pairs, now).Length == 0 && MoUpdateSubs.CountOf(t) == 1);
+            DataSet ds = SubsData();
+            DataTable t = ds.Tables[MoCompDs.Subs];
+            object kept = t.Rows[0]["MoallocateSubId"];
+            List<MoSubRow> now = new List<MoSubRow> { Sub(110, 1, 501, "1"), Sub(110, 2, 502, "1") };
+            MoSubsDs.Replace(ds, Target(110, "C001", now, Sub(110, 2, 501, "3"), Sub(110, 1, 503, "2.000000")));
+            int[] n = MoCompDs.States(t);
+            Expect("mo subs ds states", n[0] == 1 && n[1] == 1 && n[2] == 1 && n[3] == 1);
+            Expect("mo subs ds kept", kept.Equals(t.Rows[0]["MoallocateSubId"]) && (int)t.Rows[0]["Sequence"] == 2
+                && (decimal)t.Rows[0]["Factor"] == 3m);
+            CheckMade(t.Rows[3]);
+            MoSubsDs.Replace(ds, Target(120, "C002", new List<MoSubRow> { Sub(120, 1, 501, "1") }));
+            Expect("mo subs ds clear", MoCompDs.States(t)[3] == 2);
         }
 
-        // 只换替代料：行没有改动（不调用 U8），SubsChanged；给的与现有相同时不算改动；回读核对比替代料内容。
+        static void CheckMade(DataRow made)
+        {
+            Expect("mo subs ds row", (int)made["PartId"] == 503 && (decimal)made["Factor"] == 2m && !(bool)made["ReplaceFlag"]
+                && (DateTime)made["EffBegDate"] == new DateTime(2026, 1, 1) && made.IsNull("EffEndDate") && made.IsNull("Define22"));
+        }
+
+        // 装载到的与快照不同、要删的替代料被子件引用：409，不改数据集。
+        static void CheckDataSetRefuse()
+        {
+            DataSet ds = SubsData();
+            Expect("mo subs ds stale", Refused(ds, Target(110, "C001", new List<MoSubRow> { Sub(110, 1, 501, "1") })));
+            List<MoSubRow> now = new List<MoSubRow> { Sub(120, 1, 501, "1") };
+            Expect("mo subs ds other comp", Refused(ds, Target(120, "C009", now)));
+            ds.Tables[MoCompDs.Allocs].Rows[0]["MoallocateSubId"] = ds.Tables[MoCompDs.Subs].Rows[2]["MoallocateSubId"].ToString().ToUpperInvariant();
+            Expect("mo subs ds used", Refused(ds, Target(120, "C002", now)));
+            Expect("mo subs ds refuse clean", ds.Tables[MoCompDs.Subs].GetChanges() == null);
+            MoSubsDs.Replace(ds, Target(120, "C002", now, Sub(120, 1, 501, "2")));
+            Expect("mo subs ds used update", MoCompDs.States(ds.Tables[MoCompDs.Subs])[1] == 1);
+        }
+
+        static bool Refused(DataSet ds, MoAllocTarget target)
+        {
+            try
+            {
+                MoSubsDs.Replace(ds, target);
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status == 409 && ex.Code == "state_mismatch";
+            }
+            return false;
+        }
+
+        static MoSubRow Sub(int allocateId, int seq, int partId, string factor)
+        {
+            return MoSubsSelfTest.Sub(allocateId, seq, partId, factor, MoUpdateCols.NullMark);
+        }
+
+        static MoAllocTarget Target(int allocateId, string inv, List<MoSubRow> now, params MoSubRow[] want)
+        {
+            MoAllocTarget t = new MoAllocTarget();
+            t.Row = new MoAllocRow();
+            t.Row.AllocateId = allocateId;
+            t.Row.SortSeq = 10;
+            t.Row.InvCode = inv;
+            t.Row.SubRows = now;
+            t.Given = true;
+            t.Want = new List<MoSubRow>(want);
+            return t;
+        }
+
+        // 子件 110 有替代料 501、502，子件 120 有 501。
+        static DataSet SubsData()
+        {
+            DataSet ds = new DataSet();
+            DataTable allocs = ds.Tables.Add(MoCompDs.Allocs);
+            allocs.Columns.Add("AllocateId", typeof(int));
+            allocs.Columns.Add("SortSeq", typeof(int));
+            allocs.Columns.Add("InvCode", typeof(string));
+            allocs.Columns.Add("MoallocateSubId", typeof(string));
+            allocs.Rows.Add(new object[] { 110, 10, "C001" });
+            allocs.Rows.Add(new object[] { 120, 10, "C002" });
+            DataTable t = ds.Tables.Add(MoCompDs.Subs);
+            t.Columns.Add("MoallocateSubId", typeof(string));
+            t.Columns.Add("AllocateId", typeof(int));
+            t.Columns.Add("Sequence", typeof(int));
+            t.Columns.Add("PartId", typeof(int));
+            foreach (string col in MoSubs.Names())
+            {
+                t.Columns.Add(col, col == "Factor" ? typeof(decimal) : col.StartsWith("Eff") ? typeof(DateTime)
+                    : col == "ReplaceFlag" ? typeof(bool) : typeof(string));
+            }
+            DateTime begin = new DateTime(2026, 1, 1);
+            t.Rows.Add(new object[] { Guid.NewGuid(), 110, 1, 501, 1m, begin, null, false });
+            t.Rows.Add(new object[] { Guid.NewGuid(), 110, 2, 502, 1m, begin, null, false });
+            t.Rows.Add(new object[] { Guid.NewGuid(), 120, 1, 501, 1m, begin, null, false });
+            ds.AcceptChanges();
+            return ds;
+        }
+
+        // 只换替代料：行字段没有改动，SubsChanged；给的与现有相同时不算改动；回读核对比替代料内容。
         static void CheckPlan()
         {
             MoSnap snap = MoUpdateSelfTest.Snap();
             snap.Allocs[0].SubRows = new List<MoSubRow> { MoSubsSelfTest.Sub(110, 1, 501, "1.000000", MoUpdateCols.NullMark) };
-            snap.Allocs[0].Subs = 1;
             MoUpdateAsk ask = MoUpdateReq.Parse(null, new object[] { Line(Alloc(10, "C001")) });
             ask.Subs[110] = new List<MoSubRow>();
             MoPlan plan = MoUpdatePlan.Build(ask, snap);
             MoAllocTarget t = plan.Allocs[11][0];
             Expect("mo subs plan", !plan.Changed && plan.SubsChanged && t.Given && t.SubsChanged && !plan.Allocs[11][1].Given);
-            Expect("mo subs plan pairs", MoUpdateSubsWrite.Pairs(plan).Count == 1 && MoUpdateSubsWrite.Pairs(plan).ContainsKey(110));
+            Expect("mo subs plan pairs", MoUpdateSubs.Pairs(plan).Count == 1 && MoUpdateSubs.Pairs(plan).ContainsKey(110));
             ask.Subs[110] = snap.Allocs[0].SubRows;
             Expect("mo subs plan same", !MoUpdatePlan.Build(ask, snap).SubsChanged);
             ask.Subs[110] = new List<MoSubRow>();
             MoSnap after = MoUpdateSelfTest.Snap();
             after.Allocs[0].SubRows = new List<MoSubRow>();
             Expect("mo subs diff cleared", MoUpdateCheck.Diff(plan, after).Count == 0);
-            after.Allocs[0].Subs = 1;
             after.Allocs[0].SubRows = snap.Allocs[0].SubRows;
             Expect("mo subs diff kept old", MoUpdateCheck.Diff(plan, after).Count == 1);
+            // 没请求替代料时也比内容：条数相同、内容不同算有变化。
+            after.Allocs[0].SubRows = new List<MoSubRow> { MoSubsSelfTest.Sub(110, 1, 503, "1.000000", MoUpdateCols.NullMark) };
+            Expect("mo subs diff unasked", MoUpdateCheck.Diff(MoUpdatePlan.Build(new MoUpdateAsk(), snap), after).Count == 1);
+            Expect("mo subs comp same", !MoCompCheck.Same(snap, after) && MoCompCheck.Same(snap, snap));
             ApiResult done = MoUpdateCheck.Result(Kinds.Find("production_order"), 1, MoUpdateSelfTest.Snap(), plan);
             Expect("mo subs result", done.Body.ContainsKey("allocations") && (int)done.Body["changed"] == 1);
         }
@@ -170,19 +246,6 @@ namespace U8Co
             Expect("mo subs find twice", Conflict(snap, a));
         }
 
-        // 第二级只拦带 allocations 的请求（含开关关闭）；不带的修改（KEEP）不拦。
-        static void CheckTier()
-        {
-            MoUpdateAsk keep = MoUpdateReq.Parse(null, new object[] { Edit("qty", 2) });
-            WorkItem item = new WorkItem();
-            item.Config = new BridgeConfig();
-            item.Acc = "998";
-            MoUpdateSubsReq.RequireTier(item, keep);
-            MoUpdateAsk allocs = MoUpdateReq.Parse(null, new object[] { Line(Alloc(10, "C001")) });
-            TestAccountGateSelfTest.CheckGate("mo subs tier", MoUpdateSubsReq.TestOnly,
-                delegate(WorkItem w) { MoUpdateSubsReq.RequireTier(w, allocs); });
-        }
-
         static bool Conflict(MoSnap snap, MoAllocEdit a)
         {
             try
@@ -194,15 +257,6 @@ namespace U8Co
                 return ex.Status == 409;
             }
             return false;
-        }
-
-        static MoAllocTarget Given(List<MoSubRow> want)
-        {
-            MoAllocTarget t = new MoAllocTarget();
-            t.Row = MoSubsSelfTest.Old();
-            t.Given = true;
-            t.Want = want;
-            return t;
         }
 
         static Dictionary<string, object> SubItem(string inv)

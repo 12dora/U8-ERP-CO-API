@@ -172,7 +172,7 @@ POST perm/check_operations
   - 只读 `UFSYSTEM` 的 `UA_User`、`UA_AccountDatabase`、`UA_HoldAuth`、`UA_Role` 和名称表 `UA_Auth_lang`。
 - 操作编号与功能权限的对应在 `co/bridge/res/write-perm-catalog.json`：
   - 桥检查的引用 `PermRegistry` 的规则键；交给 U8 组件的写明功能编码及其在 `UFMeta..AA_FormButtonAuths` 里的窗体和按钮。
-  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，缺任一组都列出。
+  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票，采购发票另分红字；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，缺任一组都列出。
 - 审计行 `detail` 只记 `subject`、功能 id 个数、受控对象个数、编码个数、字段权限的对象-字段对数（`columns=`）和指纹，不记编码和字段清单。
 
 - `perm/evaluate` 的 `subject` 不登录 U8，年度窗口同调用方，不进权限缓存。

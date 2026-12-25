@@ -100,6 +100,24 @@ _FORWARD = (
         _sealed("wh", "inv", "batch", "nonzero", "after", "limit"),
     ),
     ("/v1/co/stock/current", "/v1/stock/current", _auth(), _sealed()),
+    (
+        "/v1/co/stock/current",
+        "/v1/stock/current",
+        _auth(changed_since="25131155", nonzero=True),
+        _sealed("changed_since", "nonzero"),
+    ),
+    (
+        "/v1/co/stock/position_moves",
+        "/v1/stock/position_moves",
+        _auth(
+            wh="01", position="A1", inv="INV0001", batch="B1", doc_type="other_out", doc_id=5,
+            date_from="2026-09-01", date_to="2026-09-30", changed_since="25131155", after=20, limit=100,
+        ),
+        _sealed(
+            "wh", "position", "inv", "batch", "doc_type", "doc_id", "date_from", "date_to", "changed_since",
+            "after", "limit",
+        ),
+    ),
     _doc("load", _auth(type="ar_bill", id=5), "id"),
     _doc("create", _auth(type="ar_receipt", head={"cDwCode": "C1"}, lines=[{"iAmt": 1}]), "head", "lines"),
     _doc("verify", _auth(type="ap_payment", id=5, action="verify"), "id", "action"),
@@ -145,6 +163,7 @@ _OPENAPI = {
     "/v1/co/archives/delete": ("删除档案", "coArchiveDelete", "基础档案"),
     "/v1/co/vouchers/list": ("单据列表", "coVoucherList", "单据通用"),
     "/v1/co/stock/current": ("现存量", "coStockCurrent", "库存"),
+    "/v1/co/stock/position_moves": ("货位流水", "coStockPositionMoves", "库存"),
 }
 
 

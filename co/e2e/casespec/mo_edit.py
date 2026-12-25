@@ -1,9 +1,8 @@
 """已审核、已领料的生产订单修改（照 U8 客户端「变更」，不弃审）。
 
 新建一张按标准 BOM 展开的生产订单（moc_new）→ 审核，然后：
-- mo-update-verified-nodown：没下游时数量翻倍，行仍已审核，子件全部重插（新 AllocateId）、按基本用量重算、关联列不变；
-- mo-update-verified-issued：领一个子件（材料出库）后数量翻倍，出库行指向新子件、已领量不变；删掉出库单后已领量回到 0；
-- mo-update-issued-below-409：数量 2 时领满一个子件，再改回 1（需求少于已领）409，出库行不动；
+- mo-update-verified-nodown：没下游时数量翻倍，行仍已审核，子件原行保留（AllocateId 不变）、数量按比例重算、关联列不变；
+- mo-update-verified-issued：领一个子件（材料出库）后数量翻倍，出库行仍指向原子件、已领量不变；删掉出库单后已领量回到 0；
 - mo-update-closed-409：关闭后修改 409，打开后清理。
 各用例最后弃审、删除订单（领了料的先删出库单）。回读 SQL 在 mo_edit_sql，经 mo_update 的 MOU_BUILDERS /
 _READBACK / mou_cases / MOU_CLEANUP 接线。
@@ -32,7 +31,7 @@ MEMO_ISSUE = "u8co e2e 生产订单修改领料"
 _ID = re.compile(r"^[1-9][0-9]{0,9}\Z")
 _NUM = re.compile(r"^[0-9]+(\.[0-9]+)?\Z")
 _WH = re.compile(r"^[0-9A-Za-z._-]{1,20}\Z")
-_NAMES = ("mo-update-verified-nodown", "mo-update-verified-issued", "mo-update-issued-below-409", "mo-update-closed-409")
+_NAMES = ("mo-update-verified-nodown", "mo-update-verified-issued", "mo-update-closed-409")
 
 
 # ---- 正文 ----
@@ -77,16 +76,8 @@ def _close(action: str):
     return build
 
 
-def mou_one(env: Env) -> dict:
-    # 数量改回 1（领料时是 2）：子件需求减半，少于已领。
-    line = {"op": "update", "line_id": _id(env.bag.get("mou_line", ""), "行 id 不合法"), "qty": 1}
-    return {"type": _KIND, "id": _id(env.focus, "单据 id 不合法"), "lines": [line]}
-
-
 MOE_BUILDERS = {
-    "mou_one": mou_one,
     "moi_issue": _issue("moi_"),
-    "mob_issue": _issue("mob_"),
     "mou_close": _close("close"),
     "mou_open": _close("open"),
 }
@@ -142,16 +133,14 @@ def _nodown() -> CaseSpec:
         stash_step("mou_qty", "mou_qty"),
         stash_step("mou_acnt", "mou_acnt"),
         stash_step("mou_digest", "mou_digest"),
-        stash_step("mou_maxid", "mou_maxid"),
         apply_step(_UPDATE, "mou_double", "made", _SAVED),
         pred_step("mou_verified", "eq:1"),
         pred_step("mou_qty", "double:mou_qty"),
         pred_step("mou_acnt", "same:mou_acnt"),
         pred_step("mou_scaled", "eq:1"),
         pred_step("mou_digest", "same:mou_digest"),
-        pred_step("mou_newids", "eq:1"),
     ) + _finish("made")
-    title = "已审核生产订单修改（没下游）：数量翻倍，仍已审核，子件重插并按基本用量重算"
+    title = "已审核生产订单修改（没下游）：数量翻倍，仍已审核，子件原行保留、数量按比例重算"
     return CaseSpec(_NAMES[0], title, _NEEDS, steps, True, optional=True, tags=frozenset(("bom",)))
 
 
@@ -164,31 +153,16 @@ def _issued() -> CaseSpec:
         pred_step("mou_iss", "gt0", mo),
         pred_step("moi_keep", "eq:1", mo),
         apply_step(_UPDATE, "mou_double", mo, _SAVED),
-        pred_step("moi_link", "eq:1", mo),
+        pred_step("moi_keep", "eq:1", mo),
         pred_step("mou_iss", "same:moi_iss", mo),
         pred_step("mou_qty", "double:mou_qty", mo),
         pred_step("mou_verified", "eq:1", mo),
         call_from(_DELETE, out_ref, "bag:moi_out", (("deleted", "true"),)),
         pred_step("mou_iss0", "eq:1", mo),
     ) + _finish(mo)
-    title = "已审核、已领料生产订单修改：数量翻倍后材料出库行指向新子件、已领量不变，删出库单后已领量回 0"
+    title = "已审核、已领料生产订单修改：数量翻倍后材料出库行仍指向原子件、已领量不变，删出库单后已领量回 0"
     tags = frozenset(("bom", "new:material_out", "w:material_out", "stock"))
     return CaseSpec(_NAMES[1], title, _NEEDS, steps, True, optional=True, tags=tags, data=(MATERIAL_OUT_RD,))
-
-
-def _below() -> CaseSpec:
-    mo = "bag:mob_mo"
-    out_ref = (("type", "material_out"), ("id", "$id"))
-    steps = (_start()[0], keep_step("mob_mo")) + _start()[1:]
-    steps += (apply_step(_UPDATE, "mou_double", "made", _SAVED),) + _pick("mob_") + _issue_steps("mob_")
-    steps += (
-        apply_step(_UPDATE, "mou_one", mo, (), (409, "state_mismatch")),
-        pred_step("mob_keep", "eq:1", mo),
-        call_from(_DELETE, out_ref, "bag:mob_out", (("deleted", "true"),)),
-    ) + _finish(mo)
-    title = "已领料生产订单改小数量（需求少于已领）409，材料出库行不动"
-    tags = frozenset(("bom", "new:material_out", "w:material_out", "stock"))
-    return CaseSpec(_NAMES[2], title, _NEEDS, steps, True, optional=True, tags=tags, data=(MATERIAL_OUT_RD,))
 
 
 def _closed() -> CaseSpec:
@@ -198,7 +172,7 @@ def _closed() -> CaseSpec:
         apply_step(_CLOSE, "mou_open", "made", (("action", "open"),)),
     ) + _finish("made")
     title = "已关闭生产订单修改 409（先打开），打开后弃审删除"
-    return CaseSpec(_NAMES[3], title, _NEEDS, steps, True, optional=True, tags=frozenset(("bom",)))
+    return CaseSpec(_NAMES[2], title, _NEEDS, steps, True, optional=True, tags=frozenset(("bom",)))
 
 
 # ---- 补偿 ----
@@ -247,10 +221,9 @@ def _reopen(env: Env, case: str) -> str:
 MOE_CLEANUP = {
     _NAMES[0]: moc_compensate,
     _NAMES[1]: _drop_out("moi_"),
-    _NAMES[2]: _drop_out("mob_"),
-    _NAMES[3]: _reopen,
+    _NAMES[2]: _reopen,
 }
 
 
 def moe_cases() -> list[CaseSpec]:
-    return [_nodown(), _issued(), _below(), _closed()]
+    return [_nodown(), _issued(), _closed()]

@@ -109,6 +109,12 @@ namespace U8Co
             return kind.StType == "08" || kind.StType == "09" || kind.StType == "11" || kind.StType == "32";
         }
 
+        // 其他入库、其他出库的行数量可正可负（负数为红字）。
+        internal static bool SignedQty(VoucherKind kind)
+        {
+            return kind != null && (kind.StType == "08" || kind.StType == "09");
+        }
+
         static void RequireLines(object[] lines)
         {
             if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
@@ -172,6 +178,11 @@ namespace U8Co
                 StockUnits.FixPrice(names, row);
                 StockUnits.Apply(conn, names, row, "iQuantity", "iNum", false);
             }
+            if (SignedQty(kind))
+            {
+                StockUnits.CheckRedSigns(CellOf(row, "iQuantity"), CellOf(row, "iNum"), CellOf(row, "iUnitCost"), CellOf(row, "iPrice"),
+                    FieldPath.Item("lines", rowNo - 1));
+            }
             StockCall.AppendRow(dom, row);
         }
 
@@ -223,7 +234,7 @@ namespace U8Co
                     throw BridgeException.BadField(FieldPath.Join(at, kv.Key), "未知字段 " + kv.Key);
                 }
                 string text = Cell(kv.Key, kv.Value, at);
-                if (text == null)
+                if (text == null || StockProject.IsKey(kv.Key))
                 {
                     continue;
                 }
@@ -374,7 +385,7 @@ namespace U8Co
                 throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(put.Head), key), "未知字段 " + key);
             }
             string text = Cell(key, value, FieldPath.Side(put.Head));
-            if (text == null)
+            if (text == null || StockProject.IsKey(key))
             {
                 return;
             }

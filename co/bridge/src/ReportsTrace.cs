@@ -148,7 +148,7 @@ namespace U8Co
         {
             List<object> args = new List<object>();
             string sql = EdgeSql.Replace("{UP}", e.Up).Replace("{DOWN}", e.Down).Replace("{SRC}", e.Source)
-                .Replace("{KEY}", down ? e.Up : e.Down).Replace("{IN}", Marks(args, ids)).Replace("{COND}", e.Cond);
+                .Replace("{KEY}", down ? e.Up : e.Down).Replace("{IN}", Marks(args, ids)).Replace("{COND}", e.Cond + e.Skip);
             List<Dictionary<string, object>> rows = Rows.Query(w.Ctx.Conn, sql, args.ToArray(), MaxEdgeRows + 1);
             if (rows.Count > MaxEdgeRows)
             {

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购发票修改（PuEditMoreInv）：参照本发票已有来源入库单新增行，以及事务内可开票数量与回写核对。
+    // 采购发票修改（PuEditMoreInv）：参照同供应商、同业务类型、同币种和汇率的采购入库单新增行，以及事务内可开票数量与回写核对。
     internal static partial class PuInv
     {
         const string RdIdsByInvSql = "select distinct convert(varchar(20), r.ID) as RdId from PurBillVouchs b"
@@ -43,7 +43,8 @@ namespace U8Co
             public int StartRowNo;
         }
 
-        // 追加参照本发票已有任一来源入库单的新增行；汇率与缺省税率取目标发票表头。
+        // 可开票数量不在这里核对：同一请求可能删掉或减少了引用同一入库行的旧行，净增加量由 BilledCheck 在事务内核对。
+        // 追加参照采购入库行的新增行：来源可以是本发票已有的入库单，也可以是同供应商的其他入库单（InvAddSource 核对）；汇率与缺省税率取目标发票表头。
         // 返回每个 RdsId 本次新增的（正）开票数量，同时把订单行（iPOsID > 0）的新增数量写入 addedPo。
         static Dictionary<int, decimal> ApplyInvAdds(InvAddRun run, Dictionary<int, decimal> addedPo)
         {
@@ -54,10 +55,6 @@ namespace U8Co
                 return added;
             }
             HashSet<int> rdIds = FindInvRdIds(run.Ctx.Conn, run.InvId, run.Head);
-            if (rdIds.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "发票没有来源入库单，不能新增参照行");
-            }
             CurrencyCalc fx = CurrencyCalc.Of(run.Ctx.Conn, PuEditMore.HeadText(run.Head, "cexch_name"),
                 Rate(PuEditMore.HeadText(run.Head, "cexchrate")));
             string headRate = PuEditMore.HeadText(run.Head, "ipbvtaxrate");
@@ -65,9 +62,13 @@ namespace U8Co
             int rowNo = run.StartRowNo;
             for (int i = 0; i < adds.Count; i++)
             {
-                int rdId = MatchInvRdId(run.Ctx.Conn, adds[i].SourceLineId, rdIds);
-                InvJob job = CachedInvJob(run, rdId, jobs);
-                InvLine line = LoadInvAddLine(run.Ctx.Conn, job, adds[i], fx, headRate, run.Sign);
+                InvJob job = InvAddSource(run, adds[i].SourceLineId, rdIds, jobs);
+                InvLine line = new InvLine();
+                line.RdsId = adds[i].SourceLineId;
+                line.Rd = job.Rd;
+                line.Raw = adds[i].Raw;
+                line.Qty = run.Sign * adds[i].Qty;
+                LoadRdLine(job, line, job.RdId, fx, headRate);
                 StampAddedInv(run, job, line, adds[i], rowNo);
                 rowNo++;
                 AddPos(added, line.RdsId, adds[i].Qty);
@@ -105,63 +106,44 @@ namespace U8Co
             return ids;
         }
 
-        static int MatchInvRdId(object conn, int rdsId, HashSet<int> rdIds)
+        // 新增行的来源入库单（按单缓存）。不是本发票已有来源的，须与发票表头同供应商、业务类型、币种和汇率。
+        static InvJob InvAddSource(InvAddRun run, int rdsId, HashSet<int> known, Dictionary<int, InvJob> cache)
         {
+            object conn = run.Ctx.Conn;
             int rdId = CoRows.AsId(Rows.Scalar(conn, RdIdOfLineSql, new object[] { rdsId }));
-            if (rdId <= 0 || !rdIds.Contains(rdId))
+            if (rdId <= 0)
             {
-                throw BridgeException.BadField("lines.source_line_id", "来源入库行不存在或不属于本发票来源入库单");
+                throw BridgeException.BadField("lines.source_line_id", "来源入库行不存在");
             }
-            return rdId;
-        }
-
-        static InvJob CachedInvJob(InvAddRun run, int rdId, Dictionary<int, InvJob> cache)
-        {
             InvJob job;
-            if (!cache.TryGetValue(rdId, out job))
+            if (cache.TryGetValue(rdId, out job))
             {
-                Dictionary<string, object> rd = run.Sign < 0 ? LoadRedRd(run.Ctx.Conn, rdId) : LoadRd(run.Ctx.Conn, rdId);
-                job = MakeInvAddJob(run.Ctx, rdId, run.BillType, run.Sign < 0, rd);
-                cache[rdId] = job;
+                return job;
             }
-            return job;
-        }
-
-        static InvJob MakeInvAddJob(WorkContext ctx, int rdId, string billType, bool red, Dictionary<string, object> rd)
-        {
-            InvJob job = new InvJob();
-            job.Ctx = ctx;
+            job = new InvJob();
+            job.Ctx = run.Ctx;
             job.RdId = rdId;
-            job.BillType = billType;
-            job.Red = red;
-            job.Rd = rd;
+            job.BillType = run.BillType;
+            job.Red = run.Sign < 0;
+            job.Rd = LoadRd(conn, rdId);
+            if (!known.Contains(rdId))
+            {
+                RequireSame(HeadAsSource(run), job.Rd, "lines.source_line_id", PuGenSame.ThisDoc);
+            }
+            DocMark.Touched("purchase_in", rdId);
+            cache[rdId] = job;
             return job;
         }
 
-        static InvLine LoadInvAddLine(object conn, InvJob job, PuEditLine op, CurrencyCalc fx, string headRate, int sign)
+        // 发票表头按来源表头的列名（RequireSame 比较用）。
+        static Dictionary<string, object> HeadAsSource(InvAddRun run)
         {
-            InvLine line = new InvLine();
-            line.RdsId = op.SourceLineId;
-            line.Qty = sign * op.Qty;
-            line.Src = Rows.One(conn, RdLineSql, new object[] { line.RdsId, job.RdId });
-            if (line.Src == null)
-            {
-                throw BridgeException.BadField("lines.source_line_id", "来源入库行不存在或不属于本发票来源入库单");
-            }
-            line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
-            line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-            Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, op.Raw, fx, false);
-            bool hasOverride = PuPriceOverride.HasPrice(op.Raw, false);
-            if (sign < 0)
-            {
-                RequireRedLine(conn, line, priced, job.BillType, hasOverride);
-            }
-            else
-            {
-                RequireLine(conn, line, priced, job.BillType, hasOverride);
-            }
-            line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, fx, headRate);
-            return line;
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            head["cVenCode"] = PuEditMore.HeadText(run.Head, "cvencode");
+            head["cBusType"] = PuEditMore.HeadText(run.Head, "cbustype");
+            head["cExch_Name"] = PuEditMore.HeadText(run.Head, "cexch_name");
+            head["ExchRate"] = PuEditMore.HeadText(run.Head, "cexchrate");
+            return head;
         }
 
         static void StampAddedInv(InvAddRun run, InvJob job, InvLine line, PuEditLine op, int rowNo)
@@ -201,7 +183,11 @@ namespace U8Co
             PuEditCheck cPo = poDelta.Count > 0
                 ? PuEditMore.SumCheck(ctx.Item, "采购订单行累计开票数量 iInvQTY" + tag, PoInvLockSql, PoInvSql, poDelta)
                 : null;
-            return PuEditMore.Chain("采购发票回写" + tag, delegate(object conn) { CheckInvCaps(conn, rdDelta, sign); }, cRd, cPo);
+            return PuEditMore.Chain("采购发票回写" + tag, delegate(object conn)
+            {
+                new PuSrcLock().Add(PuSrcLock.Receipt, rdDelta.Keys).Add(PuSrcLock.Order, poDelta.Keys).Take(conn);
+                CheckInvCaps(conn, rdDelta, sign);
+            }, cRd, cPo);
         }
 
         static void MergeSigned(Dictionary<int, decimal> target, Dictionary<int, decimal> added, int sign)
@@ -231,7 +217,7 @@ namespace U8Co
                 decimal qty = Num(CoRows.Col(row, "Qty"));
                 decimal billed = Num(CoRows.Col(row, "Billed"));
                 decimal left = sign > 0 ? qty - billed : -(qty - billed);
-                if (inc > left + 0.000001m)
+                if (StockUnits.QtyOver(inc, left))
                 {
                     throw new BridgeException(409, "state_mismatch", "超过可生单数量");
                 }

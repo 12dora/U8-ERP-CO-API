@@ -110,7 +110,7 @@ GET meta
 `writable`：
 
 - `writable.create`、`writable.update`：不支持时为 null。`writable.generate`：按来源类型分的对象，没有来源时为 `{}`。
-- 每个操作 `{"head","lines","required","lines_min","lines_max","line_control"}`。`head` / `lines` 为 null 表示该操作不收表头 / 表体（如 `sale_out` 生单）；否则是 `{"exact":[…],"spans":[{"prefix","from","to"}]}`：`exact` 逐个列出的字段（小写），`spans` 是 `cdefine`、`cfree` 的编号区间，例如 `{"prefix":"cdefine","from":22,"to":37}`。字段名不分大小写。
+- 每个操作 `{"head","lines","required","lines_min","lines_max","line_control"}`。`head` 或 `lines` 为 `null` 表示该操作不接受对应部分；字段表非空表示支持该部分，是否必填由 `required` 和 `lines_min` 决定。字段表是 `{"exact":[…],"spans":[{"prefix","from","to"}]}`：`exact` 逐个列出的字段（小写），`spans` 是 `cdefine`、`cfree` 的编号区间，例如 `{"prefix":"cdefine","from":22,"to":37}`。字段名不分大小写。
 - `required`：`{"head":[…],"lines":[…]}`，登录前检查的必填字段。U8 自己要求的字段（例如销售订单的客户）不在这里，缺了由 U8 拒绝。
 - `line_control`：表体控制字段。修改是 `op`、`line_id`（物料清单是 `op`、`sort_seq`，`sort_seq` 也是新增行可写的字段）；生单是 `source_line_id`、`quantity`（必带）。
 - `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在模板外补写），否则 400；按本账套筛过的名单用[字段标签](#fields)。
@@ -122,7 +122,7 @@ GET meta
 ```op
 POST meta/fields
 type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invoice, purchase_in, other_in, other_out, product_in, material_out, sale_out, transfer, production_order, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, ar_receipt, ap_payment, ar_bill, ap_bill, ap_refund, ar_refund, purchase_return, sale_return, purchase_requisition, qm_incoming_inspect, qm_product_inspect, bom, shape_change, transfer_request, stock_check, stock_opening, qm_other_inspect, qm_other_check, purchase_settle, position_adjust, ia_adjust, inventory_price_adjust, sale_return_apply, sale_quote, arrival_reject, assembly, disassembly, material_app
-archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment, expense_item
+archive: customer, vendor, inventory, department, person, warehouse, customer_class, vendor_class, inventory_class, account, unit, unit_group, settle_style, voucher_sign, currency, bank, project, position, rd_style, purchase_type, sale_type, district_class, trade_class, aa_bank, customer_address, customer_invoice_company, pay_agreement, user_define, customer_inventory, exchange_rate, fa_card, operator, role, customer_bank, vendor_bank, customer_contact, vendor_contact, reason, equipment, expense_item, batch_property
 ```
 
 <!-- params -->
@@ -185,7 +185,8 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 档案字段：
 
 - 字段名是 `meta` 的 `archives[].writable` 标签；`label` 依次取 EAI 标签、表列、U8 列字典，取不到为 null。
-- `type` 为 null，没有枚举。只读档案 `fields` 为空数组。
+- `type` 为 null，没有枚举。只读档案 `fields` 为空数组；批次档案除外，见下。
+- 批次档案 `batch_property` 返回账套定义了名称的批次属性：`name` 是列名（`cBatchProperty1`–`10`），`label` 取自定义项设置（`UserDef_Base` 类别「批次属性」及 `UserDef_Lang`），`type` 为 null，`required` 为 false。
 - `required` 是桥新增时要求的标签：名称；开户银行的账号、所属银行、币种；计量单位组的类型；货位的仓库；计量单位的计量单位组；客户和供应商银行账户的开户行；项目的项目大类。
 
 单据的标签实时查询，总账凭证的标签固定。
@@ -238,7 +239,7 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
   2. `user_default`：经 U8 组件取缺省显示模板的类型（销售类、采购订单、请购单），先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找。
   3. `card_default`：该卡片号的缺省模板 `vouchers.DEF_ID`；卡片没有缺省模板时用 U8 出厂模板号，也报 `fixed`。
 - 桥新增、生单采购和库存单据写入的模板号同此取法，普通采购发票固定 `8165`。
-- `meta/fields` 的档案标签：`label` 取 U8 列字典 `AA_ColumnDic_base.cCaption`；枚举取值来自 `AA_Enum`。
+- `meta/fields` 的档案标签：普通档案的 `label` 取自 `AA_ColumnDic_base.cCaption`，枚举取自 `AA_Enum`。批次档案的 `label` 优先取 `UserDef_Lang` 的简体中文名称，缺失时取 `UserDef_Base.cItem`。
 - `meta/fields` 的标签来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）。
 - `meta/view` 的模板：
   - `vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。

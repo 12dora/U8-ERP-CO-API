@@ -1,8 +1,8 @@
 ---
 title: 存货与计量单位
-summary: 存货、存货分类、计量单位、计量单位组和客户存货对照。
+summary: 存货、存货分类、计量单位、计量单位组、客户存货对照和批次档案。
 types:
-archives: inventory, inventory_class, unit, unit_group, customer_inventory
+archives: inventory, inventory_class, unit, unit_group, customer_inventory, batch_property
 ---
 
 本页的档案共用 [档案通用操作](overview.md) 的路由和规则。存货、存货分类、计量单位、计量单位组、客户存货对照都经 U8 EAI 写入；客户存货对照的修改例外，走受控 SQL。
@@ -450,3 +450,61 @@ archive: customer_inventory
 - 引用检查：计量单位组查计量单位、存货档案；计量单位查存货的各计量单位列。
 
 </details>
+
+## 批次档案 {#batch-property}
+
+`batch_property` 是批次档案（`AA_BatchProperty`），每条对应一个存货、批号和自由项组合，只读。
+
+- 编码：`<存货编码>:<批号>[:<自由项1>…:<自由项n>]`，末尾的空自由项省略；段内的冒号写成 `\:`，反斜杠写成 `\\`。
+- `fields` 的键为表列名，值均为字符串。数据库 NULL 不返回，空字符串保留。批次属性 `cBatchProperty1`–`5` 为数值属性，`6`–`9` 为文本属性，`10` 为日期属性；另有 `cInvCode`、`cBatch`、`cFree1`–`10`。属性名称按账套的自定义项设置取，用 `meta/fields`（`archive` 为 `batch_property`）查询。
+- 列表项的 `name` 是批号，`class_code` 是存货编码。`code_prefix` 写 `<存货编码前缀>` 或 `<存货编码>:<批号前缀>`（冒号前的存货编码不能空，冒号后可空），`name_like` 按批号匹配。`changed_since` 按本表的 `pubufts`。
+- 读取权限「批次档案查询」`AS703Q`，按存货的记录权限。
+
+按编码读取一条批次档案。
+
+```op
+POST archives/get
+archive: batch_property
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "batch_property", "code": "I0001:DEMO-001"}
+```
+
+```json 响应
+{"ok": true, "archive": "batch_property", "code": "I0001:DEMO-001",
+ "fields": {"cInvCode": "I0001", "cBatch": "DEMO-001", "cBatchProperty6": "文本A"}, "ufts": "1234567"}
+```
+
+按存货、批号、自由项排序分页列出批次档案。
+
+```op
+POST archives/list
+archive: batch_property
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "batch_property", "code_prefix": "I0001:", "changed_since": "1234000"}
+```
+
+```json 响应
+{"ok": true, "archive": "batch_property",
+ "items": [{"code": "I0001:DEMO-001", "name": "DEMO-001", "class_code": "I0001", "ufts": "1234567"}],
+ "next": null, "watermark": "1234600"}
+```
+
+批量读取 1 到 20 条批次档案。
+
+```op
+POST archives/get_many
+archive: batch_property
+```
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "archive": "batch_property", "codes": ["I0001:DEMO-001", "I0001:DEMO-002"]}
+```
+
+```json 响应
+{"ok": true, "archive": "batch_property", "items": [{"ok": true, "archive": "batch_property", "code": "I0001:DEMO-001", "fields": {"cBatch": "DEMO-001"}}, {"code": "I0001:DEMO-002", "error": {"code": "not_found", "message": "档案不存在"}}]}
+```
+

@@ -10,7 +10,7 @@
       "acc": "999",
       "operator_file": "/run/secrets/u8co_operator_999",
       "types": ["sale_order", "dispatch", "purchase_order", "purchase_in", "sale_out"],
-      "sources": ["vouchers", "notes", "arap_process", "gl", "archives"],
+      "sources": ["vouchers", "notes", "arap_process", "gl", "archives", "stock"],
       "archives": ["customer", "vendor", "inventory", "department", "person", "warehouse"]
     }
   ],

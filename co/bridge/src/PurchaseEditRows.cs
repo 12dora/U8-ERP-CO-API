@@ -39,29 +39,34 @@ namespace U8Co
             }
         }
 
-        // 换了存货又没指定单位时，丢掉原行的单位、换算率和件数，让新存货自己的档案生效。
-        static void DropStaleUnit(object source, Dictionary<string, string> calc, Dictionary<string, string> fields)
+        // 换了存货又没指定单位时，丢掉原行的单位、换算率和件数，让新存货自己的档案生效；
+        // 换了存货或单位都丢掉原换算率。inv、unit 是原行的存货和单位。
+        internal static void DropStaleUnit(string inv, string unit, Dictionary<string, string> calc, Dictionary<string, string> fields)
         {
-            if (source == null || calc == null || fields == null)
+            if (calc == null || fields == null)
             {
                 return;
             }
-            if (!PuFields.Contains(fields, "cinvcode") || PuFields.Contains(fields, "cunitid"))
+            bool swapped = PuFields.Has(fields, "cinvcode") && !SameCode(fields["cinvcode"], inv);
+            bool given = PuFields.Contains(fields, "cunitid");
+            if (swapped || (given && !SameCode(fields["cunitid"], unit)))
             {
-                return;
+                calc.Remove("iinvexchrate");
             }
-            string next = fields["cinvcode"] == null ? "" : fields["cinvcode"].Trim();
-            string prev = DomRows.Get(source, "cinvcode").Trim();
-            if (next.Length == 0 || string.Equals(next, prev, StringComparison.OrdinalIgnoreCase))
+            if (!swapped || given)
             {
                 return;
             }
             calc.Remove("cunitid");
-            calc.Remove("iinvexchrate");
             if (!PuFields.Contains(fields, "inum"))
             {
                 calc.Remove("inum");
             }
+        }
+
+        static bool SameCode(string next, string prev)
+        {
+            return string.Equals(Clean(next), prev, StringComparison.OrdinalIgnoreCase);
         }
 
         static void ClearUnit(object dom, object row, List<string> schema)

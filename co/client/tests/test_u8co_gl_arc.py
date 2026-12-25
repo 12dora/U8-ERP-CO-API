@@ -182,7 +182,7 @@ class SourceTypeTests(unittest.TestCase):
         lines = [{"source_line_id": 1, "quantity": 1}]
         pairs = (
             ("purchase_in", "sale_order"), ("dispatch", "purchase_order"),
-            ("purchase_invoice", "purchase_order"), ("arrival", "purchase_in"),
+            ("purchase_invoice", "sale_order"), ("arrival", "purchase_in"),
         )
         for kind, source in pairs:
             with self.assertRaises(ValueError) as caught:
@@ -241,13 +241,16 @@ class ValidationTests(unittest.TestCase):
         self._refused(lambda c: c.arc_list(_call(), ArcQuery("customer", changed_since="0x1")), "changed_since")
         self._refused(lambda c: c.arc_list(_call(), ArcQuery("customer", limit=501)), "limit")
 
+    def test_batch_property_code_length(self) -> None:
+        self._refused(lambda c: c.arc_get(_call(), "batch_property", "x" * 772), "code")
+
     def test_list_rules(self) -> None:
         self._refused(lambda c: c.list_vouchers(_call(), VoucherQuery("gl")), "单据类型")
         self._refused(lambda c: c.list_vouchers(_call(), VoucherQuery("sale_order", {"verified": "1"})), "布尔")
         self._refused(lambda c: c.list_vouchers(_call(), VoucherQuery("sale_order", limit=0)), "limit")
         self._refused(lambda c: c.list_vouchers(_call(), VoucherQuery("sale_order", after=-1)), "after")
         self._refused(lambda c: c.stock_current(_call(), StockQuery(after=2**31)), "after")
-        self._refused(lambda c: c.stock_current(_call(), StockQuery(wh="0" * 21)), "wh")
+        self._refused(lambda c: c.stock_current(_call(), StockQuery(wh="0" * 61)), "wh")
 
 
 class CliTests(unittest.TestCase):

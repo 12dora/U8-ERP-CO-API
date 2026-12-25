@@ -8,37 +8,39 @@ namespace U8Co
     {
         public static ApiResult Load(WorkContext ctx, VoucherKind kind, int id)
         {
+            return LoadColumns.Consistent(ctx, kind, id, LoadOnce);
+        }
+
+        static ApiResult LoadOnce(WorkContext ctx, VoucherKind kind, int id)
+        {
             RequireSt(kind);
             if (ReadHead(ctx.Conn, kind, id, false, false) == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            object co = null;
             StockLoaded loaded = new StockLoaded();
             try
             {
-                co = StockCall.OpenCo(ctx);
-                loaded.Head = Rows.NewDom();
-                loaded.Body = Rows.NewDom();
-                loaded.Pos = Rows.NewDom();
-                StockCall.CallLoad(ctx, co, kind, id, loaded);
+                StockDomLoad.Read(ctx.Conn, kind, id, loaded);
                 List<Dictionary<string, object>> heads = Rows.FromDom(loaded.Head, 1);
                 if (heads.Count == 0)
                 {
                     throw new BridgeException(404, "not_found", "单据不存在");
                 }
-                ApiResult result = StockMsg.Loaded(kind, id, heads[0], Rows.FromDom(loaded.Body, 501));
+                List<Dictionary<string, object>> lines = Rows.FromDom(loaded.Body, 501);
+                // 有货位记录的行并入 positions（StockPosRead）。
+                StockPosRead.Attach(lines, Rows.FromDom(loaded.Pos, int.MaxValue), kind.LineIdColumn);
+                ApiResult result = StockMsg.Loaded(kind, id, heads[0], lines);
                 // 销售出库单：并入扩展自定义项（rdrecord32_extradefine 表头 chdefine*、rdrecords32_extradefine 表体 cbdefine*）。
                 result = SaleExtraRead.Find(kind) == null ? result : SaleExtraRead.MergeLoad(ctx.Conn, kind, id, result);
                 // 七类入出库、调拨单：每行并入序列号 serials（StockSnRead）。
-                return StockSnRead.MergeLoad(ctx.Conn, kind, id, result);
+                return StockSnRead.MergeLoad(ctx.Conn, kind, id, LoadColumns.Merge(ctx.Conn, kind, id, result));
             }
             finally
             {
                 ComUtil.Final(loaded.Pos);
                 ComUtil.Final(loaded.Body);
                 ComUtil.Final(loaded.Head);
-                ComUtil.Final(co);
             }
         }
 
@@ -123,6 +125,8 @@ namespace U8Co
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
                 domH = StockDom.BuildHead(ctx, kind, head, maker, billDate);
                 domB = StockDom.BuildBody(ctx.Conn, kind, lines);
+                StockBins.CheckNew(ctx.Conn, kind, domH, domB);
+                StockProject.Stamp(ctx, domB, lines);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -132,7 +136,8 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 // 明细行带 serials 时同一事务里经 U8 序列号组件保存（StockSnSave）。
-                StockCall.RunAt(ctx, co, StockSnSave.Wrap(ctx, kind, lines, StockCall.AtFor("Insert", args, refs, null)));
+                StockAt at = StockSnSave.Wrap(ctx, kind, lines, StockCall.AtFor("Insert", args, refs, null));
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 return Inserted(ctx, kind, code, args[6]);
             }
             finally
@@ -153,7 +158,9 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "该单据类型不支持删除");
             }
             // 采购入库单要带出记账人，删除前拒绝已记账（RefuseBuy）。
-            Dictionary<string, object> before = ReadHead(ctx.Conn, kind, id, true, kind.StType == "01");
+            // 其他入库、其他出库单要带出业务类型，判断是否由来源单据生成（RefuseOwn）。
+            Dictionary<string, object> before = ReadHead(ctx.Conn, kind, id, true,
+                kind.StType == "01" || kind.StType == "08" || kind.StType == "09");
             if (before == null)
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
@@ -223,24 +230,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "单据已记账，不能弃审");
             }
-            // 调拨单、形态转换单、盘点单审核生成的 08/09 随来源单弃审删除，不能单独弃审（StockMisc.MadeBy）。
-            string maker = StockMisc.MadeBy(kind, head);
-            if (maker.Length > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "该单据由" + maker + "生成，不能弃审");
-            }
-        }
-
-        // 08/09 上 cSource=调拨 或 cBusType=调拨入库/调拨出库，成对来自调拨单。
-        internal static bool FromTransfer(Dictionary<string, object> head)
-        {
-            string source = StockMsg.Col(head, "cSource");
-            string bus = StockMsg.Col(head, "cBusType");
-            if (source.IndexOf("调拨", StringComparison.Ordinal) >= 0)
-            {
-                return true;
-            }
-            return bus.IndexOf("调拨", StringComparison.Ordinal) >= 0;
+            // 由来源单据生成的 08/09（StockMisc.MadeBy）可以单独弃审（同 U8 客户端），弃审后来源单据才能弃审。
         }
 
         // 提交后在新连接上回读（StockCo、StockMiscCo、PositionAdjustCo 的审核 / 弃审）：不符是 504（CommitReadback）。
@@ -426,7 +416,7 @@ namespace U8Co
             string st = kind.StType;
             if (Own(st))
             {
-                RefuseOwn(before);
+                RefuseOwn(kind, before);
                 return;
             }
             if (st == "12")
@@ -441,8 +431,13 @@ namespace U8Co
             RefuseShip(conn, kind, id, before, headCustomOnly);
         }
 
-        static void RefuseOwn(Dictionary<string, object> before)
+        internal static void RefuseOwn(VoucherKind kind, Dictionary<string, object> before)
         {
+            string maker = StockMisc.MadeBy(kind, before);
+            if (maker.Length > 0)
+            {
+                throw new BridgeException(409, "state_mismatch", maker + "生成的单据不能直接删除，请弃审来源单据");
+            }
             string source = StockMsg.Col(before, "cSource");
             if (source.Length > 0 && source != "库存")
             {

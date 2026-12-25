@@ -168,6 +168,16 @@ namespace U8Co
             return at;
         }
 
+        // 事务内、调用组件之前：锁定复核行上的项目，再做调用方的准备。
+        static void BeforeCall(WorkContext ctx, StockAt at, object conn)
+        {
+            StockProject.Recheck(ctx, conn);
+            if (at.Before != null)
+            {
+                at.Before(conn);
+            }
+        }
+
         // 调用方 BeginTrans，并把同一连接传入 cnnFrom。0x8004D00E 由 CoTrans.CommitSeen 当成已提交。
         public static void RunAt(WorkContext ctx, object co, StockAt at)
         {
@@ -186,10 +196,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
-                if (at.Before != null)
-                {
-                    at.Before(conn);
-                }
+                BeforeCall(ctx, at, conn);
                 object ret = ComUtil.CallRef(co, method, args, refs);
                 ctx.Item.TranAfter = CoTrans.Count(conn);
                 bool ok = Values.Flag(ret);
@@ -231,6 +238,7 @@ namespace U8Co
         // Insert 不自动编号（空 cCode 时 U8 报「单据号不能为零、空、空串」），按 U8 编号规则取号，见 BillNo。
         public static string NewCode(WorkContext ctx, object co, VoucherKind kind, Dictionary<string, object> head)
         {
+            StockPosCheck.Plan(ctx, CoRows.Col(head, "cwhcode"));
             object usLogin = ComUtil.Get(co, "Login");
             try
             {

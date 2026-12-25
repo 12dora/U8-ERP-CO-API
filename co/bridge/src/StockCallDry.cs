@@ -20,7 +20,7 @@ namespace U8Co
                 DryInsert(ctx, at.Args);
                 return;
             }
-            // 调拨单、形态转换单审核（12 参 Verify）：字典里是审核生成的其他出入库单。
+            // 调拨单、形态转换单、组装拆卸单、盘点单审核（12 参 Verify）：字典里是审核生成的其他出入库单。
             if (at.Method == "Verify" && at.Args.Length == 12)
             {
                 DryGenerated(ctx, at.Args[11]);

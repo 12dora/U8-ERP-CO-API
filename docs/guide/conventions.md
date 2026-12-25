@@ -40,6 +40,7 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 
 - 顶层出现未知字段是 400（桥上 `message` 为「含未知字段」）。读路由带 `dry_run` 同样是 400。
 - 单据主键 `id` 是 1 到 2147483647 的整数。
+- `date` 和各接口的查询日期最晚 `9999-12-30`。
 - 每次请求都用该操作员登录 U8，按它在 U8 里的权限判断能不能做，见 [U8 权限](permissions.md)。桥和 API 不保存操作员和口令。
 - 写路由可带请求头 `Idempotency-Key`，见 [写入](writes.md#idempotency)。
 
@@ -94,9 +95,13 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 2. 把第一页的 `watermark` 存下来，作为下一轮的 `changed_since`。
 3. `watermark` 在查询前取，是数据库的 `MIN_ACTIVE_ROWVERSION() - 1`，十进制字符串。
 
+`watermark` 和 `ufts` 均为十进制字符串。下一轮原样传回第一页的 `watermark`，不要转换为十六进制或浮点数。
+
 - 表体有 rowversion 的类型按表头、表体两者较大的算，下游只回写了表体也能看到。
+- 生产订单另算计划日期表（`mom_morder`）和子件用料表（`mom_moallocate`）：只改开工、完工日期或只回写子件已领数量也能看到。
 - `keys_only` 的整轮主键集合可以用来发现被删的单据。
 - 档案的 `changed_since` 用法相同；人员按两张人员表中较大的 `ufts`。
+- [现存量](../ref/stock/current.md#changes)、[货位流水](../ref/stock/position-moves.md#changes)的 `changed_since` 用法相同；删掉的行不出现在增量结果里。
 
 ## OpenAPI 文档 {#openapi}
 

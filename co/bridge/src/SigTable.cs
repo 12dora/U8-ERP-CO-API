@@ -211,11 +211,12 @@ namespace U8Co
                 Need("st", V + "verify", StCo, "Verify", "callref 12 ref=2,3,4,5,6,7,8,10,11 tail=0 measured"),
                 Need("st", V + "generate", StCo, "MakeOutVouch", "callref 6 ref=1,2,3,4,5 tail=1"),
                 Need("st", V + "generate", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
-                // 取消货位（StockPosClear）：整单走 VoucherCO；一行把 VoucherCO 的 Login 交给 InvPostionPst（测试账套实测）。
+                // 取消货位（StockPosClear）：整单 ClearPosition。
                 Need("st", V + "position_clear", StCo, "IniLogin", "callref 2 ref=1 tail=0"),
                 Need("st", V + "position_clear", StCo, "ClearPosition", "callref 4 ref=1,2,3 measured"),
-                Need("st", V + "position_clear", "USERPDMO.InvPostionPst", "Login", "set 1 measured"),
-                Need("st", V + "position_clear", "USERPDMO.InvPostionPst", "ClearPosition", "callref 4 ref=1,2,3 measured"),
+                // 一行多货位的写入和按行取消（StockPosLines）。
+                Need("st", V + "create," + V + "update," + V + "generate," + V + "position_clear", StCo, "SavePositionByTempTable",
+                    "callref 4 ref=3 measured"),
                 Need("st", StNumber, "USCOMMON.PublicSub", "GetBillRuleXml", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "InitBill", "call 2"),
                 Need("st", StNumber, "UFBillComponent.clsBillComponent", "GetNumber", "call 2"),
@@ -293,20 +294,18 @@ namespace U8Co
             };
         }
 
-        // 生产订单审核、新增、修改、删除（U8 API 框架，.NET 组件，通常没有类型库，只核对注册）。
+        // 生产订单审核、新增、删除（U8 API 框架，.NET 组件，通常没有类型库，只核对注册）。
         // 新增另用 GetExtBoEntity 取扩展实体；实体上的 NewItem / GetSubEntity / SetValue / Serialize 不是按 ProgID 创建的，不在表里。
-        // 修改（MoUpdate）：MOrderLoad 用 AssignNormalValue + GetExtBoEntity 取加载的实体，MOrderUpdate 用 SetExtBoEntity 交回。
+        // 修改走 .NET 组件（MoOrderU8），不经 U8 API 框架，不在表里。
         static SigNeed[] ProductionOrder()
         {
-            string mo = V + "verify," + V + "create," + V + "delete," + V + "update";
+            string mo = V + "verify," + V + "create," + V + "delete";
             return new SigNeed[]
             {
                 Need("mo", mo, "UFIDA.U8.U8APIFramework.U8EnvContext", "U8Login", "set 1"),
                 Need("mo", mo, Broker, "Connect", "call 2"),
-                Need("mo", V + "verify," + V + "delete," + V + "update", Broker, "AssignNormalValue", "call 2"),
-                Need("mo", V + "create," + V + "update", Broker, "GetExtBoEntity", "call 1"),
-                Need("mo", V + "update", Broker, "SetExtBoEntity", "call 2"),
-                Need("mo", V + "update", Broker, "GetResult", "call 1"),
+                Need("mo", V + "verify," + V + "delete", Broker, "AssignNormalValue", "call 2"),
+                Need("mo", V + "create", Broker, "GetExtBoEntity", "call 1"),
                 Need("mo", mo, Broker, "InvokeApi", "call 0"),
                 Need("mo", mo, Broker, "GetLastError", "call 0"),
                 Need("mo", mo, Broker, "Disconnect", "call 0"),
@@ -342,23 +341,43 @@ namespace U8Co
             string gen = inspect + "," + V + "update";
             // 单独弃审（unconfirm，vouchers/verify），同一 VoucherOperate。
             string unverify = inspect + "," + V + "verify";
-            return new SigNeed[]
+            List<SigNeed> list = new List<SigNeed>
             {
                 Need("qm", unverify, "UFQMCo.clsArrInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", unverify, "UFQMCo.clsArrInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
                 Need("qm", unverify, "UFQMCo.clsProInspectCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", unverify, "UFQMCo.clsProInspectCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
+                Need("qm", V + "generate", "UFQMCo.clsProInspectCO", "ProInspectQtyAddCheck", "callref 6 ref=4,5 tail=2 measured"),
                 Need("qm", gen, "UFQMCo.clsArrCheckCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsArrCheckCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsProCheckCO", "Init", "callref 3 ref=0,1,2 tail=0 measured"),
                 Need("qm", gen, "UFQMCo.clsProCheckCO", "VoucherOperate", "callref 5 ref=0,1,3 tail=0 measured"),
                 // 检验单审批中修改（vouchers/update）：载入、bVerifyCanModify、ReEditVoucher 后再 VoucherOperate(update)。
-                Need("qm", V + "update", "UFQMCo.clsArrCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
+                // 合并检验的检验单删除（QmMergeDel）也先载入。
+                Need("qm", V + "update," + V + "delete", "UFQMCo.clsArrCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
                 Need("qm", V + "update", "UFQMCo.clsArrCheckCO", "ReEditVoucher", "callref 2 ref=0,1 tail=0 measured"),
-                Need("qm", V + "update", "UFQMCo.clsProCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
+                Need("qm", V + "update," + V + "delete", "UFQMCo.clsProCheckCO", "GetTheVoucher", "callref 3 ref=0,1 tail=1 measured"),
                 Need("qm", V + "update", "UFQMCo.clsProCheckCO", "ReEditVoucher", "callref 2 ref=0,1 tail=0 measured"),
                 Need("qm", V + "update", "UFQMCo.clsCommon", "bVerifyCanModify", "callref 5 ref=0,2,3 tail=0 measured"),
             };
+            QualityMerge(list, "UFQMCo.clsArrCheckCO");
+            QualityMerge(list, "UFQMCo.clsProCheckCO");
+            return list.ToArray();
+        }
+
+        // 合并检验的检验单（QmMergeCheck / QmMergeDel，经 QmRejCo.OpenCheck）：带合并明细的保存、取合并明细、带合并明细的删除。
+        // detailVO 在类型库里也按引用，桥按值传、实测可用；末尾可选参数 oDetailVODic、sKey 不传。
+        static void QualityMerge(List<SigNeed> list, string co)
+        {
+            string both = V + "generate," + V + "delete";
+            list.Add(Need("qm-merge", both, co, "bOutAuth", "set 1 measured"));
+            list.Add(Need("qm-merge", both, co, "bOutTrans", "set 1 measured"));
+            list.Add(Need("qm-merge", both, co, "LoadTemp", "set 1 measured"));
+            list.Add(Need("qm-merge", both, co, "GetVtidList", "callref 2 ref=0,1 tail=0 measured"));
+            list.Add(Need("qm-merge", both, co, "GetVTID", "callref 5 ref=0,2,3 tail=0 measured"));
+            list.Add(Need("qm-merge", V + "generate", co, "AddVoucherWithMergeDetail", "callref 3 ref=0,1 tail=1 measured"));
+            list.Add(Need("qm-merge", V + "delete", co, "GetMergeDetailVoucher", "callref 3 ref=0,1 tail=1 measured"));
+            list.Add(Need("qm-merge", V + "delete", co, "DelVoucher", "callref 4 ref=0,1 tail=0 measured"));
         }
 
         // 不良品处理单（UFQMCo.clsArrRejectCO / clsProRejectCO，登录子系统 QM，测试账套实测，没有注册类型库）：

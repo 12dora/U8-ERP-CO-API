@@ -124,7 +124,7 @@ namespace U8Co
                 {
                     string msg = StockOpening.Handles(Kind)
                         ? "该行已指定多个货位，U8 拒绝修改多货位行，请在 U8 客户端处理"
-                        : "该行已指定多个货位，请先取消货位（vouchers/position_clear）后再重新指定";
+                        : "该行已指定多个货位，请用 positions 给出全部货位，或先取消货位（vouchers/position_clear）";
                     throw new BridgeException(409, "state_mismatch", msg);
                 }
                 c.OldPos = "";

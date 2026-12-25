@@ -20,6 +20,8 @@ namespace U8Co
             public decimal Qty;
             public string Batch;
             public string Pos;
+            // 本行分到多个货位（positions）；这时 Pos 为空，单据改好之后写货位（StockGenSaleBins）。
+            public StockPosRec[] Bins;
             // 请求行显式指定的扩展自定义项 cbdefine1–99（优先于来源发货行复制的值）。
             public Dictionary<string, object> Extra;
         }
@@ -37,12 +39,18 @@ namespace U8Co
         // 每行只收 source_line_id、quantity、cbatch、cposition；行要属于该发货单、未关闭，合计数量不超过 iQuantity − fOutQuantity。
         static OutAsk ParseOut(Dictionary<int, decimal[]> open, object[] lines)
         {
+            return ParseOut(open, lines, null);
+        }
+
+        static OutAsk ParseOut(Dictionary<int, decimal[]> open, object[] lines, StockPosPlan bins)
+        {
             OutAsk ask = new OutAsk();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < lines.Length; i++)
             {
                 OutSpec spec = OutSpecOf(lines[i]);
                 spec.At = i;
+                TakeBins(spec, bins);
                 decimal[] have;
                 if (!open.TryGetValue(spec.Line, out have))
                 {
@@ -73,11 +81,12 @@ namespace U8Co
                 list = new List<OutSpec>();
                 ask.ByLine[spec.Line] = list;
             }
+            RefuseSameLot(list, spec);
             list.Add(spec);
             decimal sum;
             ask.Want.TryGetValue(spec.Line, out sum);
             ask.Want[spec.Line] = sum + spec.Qty;
-            ask.Any = ask.Any || spec.Batch.Length > 0 || spec.Pos.Length > 0 || list.Count > 1;
+            ask.Any = ask.Any || spec.Batch.Length > 0 || spec.Pos.Length > 0 || spec.Bins != null || list.Count > 1;
         }
 
         static OutSpec OutSpecOf(object raw)

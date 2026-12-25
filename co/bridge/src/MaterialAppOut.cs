@@ -100,7 +100,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "领料申请单行已关闭");
             }
-            if (!over && qty > Num(row, "Qty") - Num(row, "OutQty") + 0.000001m)
+            if (!over && StockUnits.QtyOver(qty, Num(row, "Qty") - Num(row, "OutQty")))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }

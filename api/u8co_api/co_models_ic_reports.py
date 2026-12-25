@@ -19,7 +19,8 @@ from u8co_api.http import validation_field
 _FORBID = ConfigDict(extra="forbid")
 AggReport = Literal["stock_current", "arap_balance", "arap_aging", "gl_balance"]
 # 内层报表的这些字段由本接口填（登录来自 logins，翻页由本接口读完），params 里不能给。
-RESERVED_PARAMS = frozenset(CoAuth.model_fields) | {"after", "limit"}
+# changed_since 是单个账套库的行版本，不能一份参数用于多个账套。
+RESERVED_PARAMS = frozenset(CoAuth.model_fields) | {"after", "limit", "changed_since"}
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ class IcAggregateIn(BaseModel):
     params: dict[str, Any] = Field(
         default_factory=dict,
         description="传给每个账套的内层报表参数，规则同该报表（如 arap_balance 的 side、as_of）。"
-        "不能含 acc、operator、password、year、date、after、limit",
+        "不能含 acc、operator、password、year、date、after、limit、changed_since",
     )
 
     @model_validator(mode="after")

@@ -56,7 +56,7 @@ namespace U8Co
                 string code;
                 int id = SaveRed(job, co, doms, out code);
                 ApiResult result = AfterSave(ctx, job.Kind, id, code, Echo(InvIdSql, "SBVID", SaleReturn.KindName, job.SourceId));
-                return WithSources(ctx.Item, result, job.Sources);
+                return GenSources.WithIds(ctx.Item, result);
             }
             finally
             {

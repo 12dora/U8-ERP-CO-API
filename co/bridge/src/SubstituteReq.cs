@@ -161,7 +161,7 @@ namespace U8Co
             return DateTimeCell(map, key);
         }
 
-        static string Float(object value, string key)
+        internal static string Float(object value, string key)
         {
             double d;
             if (value is int || value is long || value is decimal)
@@ -180,7 +180,7 @@ namespace U8Co
         }
 
         // 日期型自定义项：yyyy-MM-dd 或 yyyy-MM-dd HH:mm:ss（读取时给的两种形状）。
-        static string DateTimeCell(Dictionary<string, object> map, string key)
+        internal static string DateTimeCell(Dictionary<string, object> map, string key)
         {
             string text = BomReq.Str(map, key, 19, true);
             DateTime parsed;

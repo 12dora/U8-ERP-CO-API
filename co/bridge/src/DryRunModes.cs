@@ -122,10 +122,10 @@ namespace U8Co
             "sale_return_apply | create update delete verify",
             // 销售报价单：销售 CO（VT 21）的保存、删除、审核、关闭在请求连接的事务里（同销售订单），回滚。
             "sale_quote create update delete verify",
-            "purchase_order create update delete verify",
+            "purchase_order create update delete verify generate",
             // 到货单关闭 / 打开（VoucherClose）在请求连接的事务里。
             "arrival create update delete verify generate",
-            "purchase_invoice update delete verify generate",
+            "purchase_invoice create update delete verify generate",
             "purchase_return create update delete verify generate",
             "arrival_reject update delete verify generate",
             "purchase_requisition create update delete verify",
@@ -147,7 +147,7 @@ namespace U8Co
             "transfer_request create update delete verify",
             // 领料申请单：USERPCO 在请求连接的事务里，同调拨申请单；参照生产订单生单同材料出库（MfgGen）。
             "material_app create update delete verify generate",
-            "stock_check create update delete",
+            "stock_check create update delete verify",
             // 货位调整单：USERPCO 在请求连接的事务里，同形态转换单。
             "position_adjust create update delete verify",
             // 生产订单参照销售订单生成（MoGen）：U8 生产订单生成组件按行自己提交，闸门查完停；关闭 / 打开由 VoucherCloseSpec 派生为 rollback。

@@ -14,6 +14,9 @@ namespace U8Co
         internal const string KindName = "purchase_settle";
         const int LineCap = 500;
 
+        // 结算行（别名 d）的 iRdsID 指入库单行的条件，读取和单据追溯共用。
+        internal const string ReceiptRef = "isnull(d.cUpSoType, N'01')=N'01'";
+
         const string HeadSql = "select h.*, v.cVenName as ven_name, v.cVenAbbName as ven_abbname"
             + " from PurSettleVouch h left join Vendor v on v.cVenCode=h.cVenCode where h.PSVID=?";
 
@@ -22,7 +25,7 @@ namespace U8Co
             + " r.iPrice as in_price, b.PBVID as invoice_id, bh.cPBVCode as invoice_code, bh.dPBVDate as invoice_date,"
             + " b.iPBVQuantity as invoice_qty, b.iMoney as invoice_money"
             + " from PurSettleVouchs d"
-            + " left join rdrecords01 r on r.AutoID=d.iRdsID and isnull(d.cUpSoType, N'01')=N'01'"
+            + " left join rdrecords01 r on r.AutoID=d.iRdsID and " + ReceiptRef
             + " left join RdRecord01 rh on rh.ID=r.ID"
             + " left join PurBillVouchs b on b.ID=d.iBsID and d.iBsID<>0"
             + " left join PurBillVouch bh on bh.PBVID=b.PBVID"
@@ -33,7 +36,7 @@ namespace U8Co
             + " count(distinct r.ID) as receipts"
             + " from PurSettleVouchs d"
             + " left join PurBillVouchs b on b.ID=d.iBsID"
-            + " left join rdrecords01 r on r.AutoID=d.iRdsID and isnull(d.cUpSoType, N'01')=N'01'"
+            + " left join rdrecords01 r on r.AutoID=d.iRdsID and " + ReceiptRef
             + " where d.PSVID=?";
 
         // 种类登记（Kinds.PuKinds 调用）。可删除、可参照采购发票生单、可新增（手工结算，第一级）；修改、审核、关闭一律 400。

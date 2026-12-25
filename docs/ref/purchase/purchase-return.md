@@ -12,7 +12,7 @@ types: purchase_return
 
 ## 读取 {#load}
 
-按主键读取采购退货单的表头、表体和审核状态。
+按主键读取采购退货单的表头、表体和审核状态。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -53,7 +53,7 @@ type: purchase_return
 {"ok": true, "type": "purchase_return",
  "items": [{"id": 1000125, "code": "0000000125", "doc_date": "2026-01-17", "ven_code": "V900001",
             "verified": false, "red": true}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 - 只列 `iBillType=1` 的到货单，`red` 取 `bNegative`，附加列同到货单。过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。

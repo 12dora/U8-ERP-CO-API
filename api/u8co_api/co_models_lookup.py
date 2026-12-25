@@ -18,6 +18,7 @@ from u8co_api.co_models import CoAuth, VoucherType
 from u8co_api.co_models_arc_names import ReadArchiveName
 from u8co_api.co_models_arc import ReadCode, check_exch_code, check_read_code
 from u8co_api.co_models_gl import DATE, PASS, Scalar
+from u8co_api.co_models_source import SOURCE_TYPE_DESC, SourceId, SourceKind, check_range_source
 
 _ID_MAX = 2147483647
 _BATCH_MAX = 20
@@ -187,11 +188,14 @@ class VoucherSearchIn(CoAuth):
         description="U8 单据编号包含这段文字，销售发票同时匹配数电/金税发票号，1 到 40 个字符",
     )
     partner: Word | None = Field(None, description="客户或供应商编码（收付款单、应收应付单是往来单位）")
-    dept: Word | None = Field(None, description="部门编码")
+    dept: Word | None = Field(None, description="部门编码；生产订单按行上的生产部门")
     person: Word | None = Field(None, description="业务员编码")
-    warehouse: Word | None = Field(None, description="表头仓库编码")
+    warehouse: Word | None = Field(None, description="表头仓库编码；生产订单按行上的预入仓库")
     maker: Word | None = Field(None, description="制单人")
     inventory: Word | None = Field(None, description="存货编码：明细里有这个存货的单据")
+    source_type: SourceKind | None = Field(None, description=SOURCE_TYPE_DESC)
+    source_id: SourceId | None = Field(None, description="来源单据主键")
+    source_code: Word | None = Field(None, description="来源单据编号")
     date_from: str | None = Field(None, pattern=DATE, description="单据日期下限，yyyy-MM-dd，含当天")
     date_to: str | None = Field(None, pattern=DATE, description="单据日期上限，yyyy-MM-dd，含当天")
     verified: StrictBool | None = Field(None, description="true 只要已审核，false 只要未审核")
@@ -218,8 +222,7 @@ class VoucherSearchIn(CoAuth):
 
     @model_validator(mode="after")
     def _range(self) -> VoucherSearchIn:
-        if self.date_from and self.date_to and self.date_from > self.date_to:
-            raise ValueError("date_from 不能晚于 date_to")
+        check_range_source(self)
         return self
 
     def audit_ref(self) -> str:

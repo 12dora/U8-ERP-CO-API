@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from u8co_api.co_models import CoAuth
+from u8co_api.co_models import DATE, CoAuth
 from u8co_api.co_models_arap import ArapFlag
 from u8co_api.co_models_writeoff import ReceiptType, TargetType, WriteoffItemOut, WriteoffReceiptOut
 
@@ -51,7 +51,7 @@ class AutoTargetIn(BaseModel):
 class CoWriteoffAutoIn(CoAuth):
     flag: ArapFlag = Field(..., description="应收 AR 或应付 AP，也是登录子系统")
     partner: str = Field(..., min_length=1, max_length=20, description="客户（AR）或供应商（AP）编码 cDwCode")
-    date_to: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="单据日期上限，缺省登录日期")
+    date_to: str | None = Field(None, pattern=DATE, description="单据日期上限，缺省登录日期")
     receipt: AutoReceiptIn | None = Field(None, description="只用这张收付款单")
     targets: list[AutoTargetIn] | None = Field(
         None, min_length=1, max_length=_MAX_TARGETS, description="只核销这些单据，1 到 200 项"

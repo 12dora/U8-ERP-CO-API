@@ -37,7 +37,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertTrue(issued.data)
 
     def test_bridge_change_selects_the_cases(self) -> None:
-        for path in ("co/bridge/src/MoComp.cs", "co/bridge/src/MoCompU8.cs", "api/u8co_api/co_models_mo_comps.py"):
+        for path in ("co/bridge/src/MoComp.cs", "co/bridge/src/MoOrderU8.cs", "api/u8co_api/co_models_mo_comps.py"):
             chosen = select_changed([path], list(known_names()))
             for name in mc.NAMES:
                 self.assertIn(name, chosen)

@@ -4,7 +4,7 @@
 检验单（QM03 / QM04）参照已审核的报检单，只能 1 行；检验员 ccheckpersoncode 是否必输看账套的单据模板（桥判断）。
 可带检验项目 items（覆盖检验方案的缺省项目）。
 不良品处理单（QM05 / QM06）参照已审核、有不良数量的检验单，每行一种处理方式，
-各行 source_line_id 等于检验单 ID；合并检验的检验单由桥拒绝（409）。表头键不区分大小写，同名只能出现一次。
+各行 source_line_id 相同：检验单 ID，合并检验是合并明细 AUTOID（由桥查库核对）。表头键不区分大小写，同名只能出现一次。
 """
 
 from __future__ import annotations
@@ -219,7 +219,7 @@ def _reject_head(head: dict) -> None:
             raise ValueError("不能设置字段 " + low)
 
 
-def _reject_line(raw: dict, source_id: int | None) -> None:
+def _reject_line(raw: dict) -> int:
     row = lowered_keys(raw)
     for key in row:
         if key not in _REJECT_LINE:
@@ -231,8 +231,7 @@ def _reject_line(raw: dict, source_id: int | None) -> None:
     for key in _REJECT_CODES:
         if key in row:
             _text(key, row[key], True)
-    if source_id is not None and row["source_line_id"] != source_id:
-        raise ValueError("source_line_id 必须等于检验单 ID")
+    return row["source_line_id"]
 
 
 _OTHER_HEAD = frozenset({"ddate", "cinspectdepcode"})
@@ -270,16 +269,16 @@ def check_qm_other_create(kind: str, head: dict | None, lines: list[dict] | None
         _other_line(raw)
 
 
-def check_qm_gen(kind: str, head: dict | None, lines: list[dict] | None, source_id: int | None = None) -> None:
-    """报检单、检验单、不良品处理单生单的表头和明细校验（不良品处理单的 source_line_id 须等于检验单 ID source_id）。
+def check_qm_gen(kind: str, head: dict | None, lines: list[dict] | None) -> None:
+    """报检单、检验单、不良品处理单生单的表头和明细校验（不良品处理单各行的 source_line_id 须相同）。
     head 的值可能含 items 列表，其余值不能嵌套。"""
     if not lines:
         raise ValueError("必须指定明细")
     found = lowered_keys(head or {})
     if kind in REJECT_KINDS:
         _reject_head(found)
-        for raw in lines:
-            _reject_line(raw, source_id)
+        if len({_reject_line(raw) for raw in lines}) > 1:
+            raise ValueError("一张处理单的各行 source_line_id 必须相同")
         return
     if kind in INSPECT_KINDS:
         _inspect_head(found)

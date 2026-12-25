@@ -44,21 +44,14 @@ namespace U8Co
             return sb.ToString();
         }
 
-        // 暂估未回冲：已审核的采购入库单行（不含库存期初），日期在本期末及以前，数量不等于已开票数量。
-        // 估价 = 未开票数量 × 入库单上的无税单价（iUnitCost）；红字入库（数量为负）未开红字发票时未开票数量、估价为负。
+        // 暂估未回冲：采购入库单行的定义见 ReportsPuUnbilledSql（reports/unbilled_receipts 同一口径），这里取本期末及以前的。
         // count、est_total 是全部行的个数和估价合计（不受 TOP 影响）。开票状态是现在（查询时）的，不是期末当天的。
         // 参数：行数, 期末日, 次月 1 日，再接数据权限（别名 x）；ORDER BY 由 UnbilledOrder 补上。
-        internal const string Unbilled = "SELECT TOP (?) COUNT(*) OVER() n, SUM(x.est) OVER() est_total, x.code code,"
+        internal static readonly string Unbilled = "SELECT TOP (?) COUNT(*) OVER() n, SUM(x.est) OVER() est_total, x.code code,"
             + " CONVERT(char(10), x.dt, 23) d, x.vname vname, x.cInvCode inv_code, x.iname iname, x.unit unit, x.qty qty,"
-            + " x.billed billed, x.est est, DATEDIFF(day, x.dt, CONVERT(date, ?, 23)) days"
-            + " FROM (SELECT h.cCode code, h.dDate dt, h.cVenCode cVenCode, h.cWhCode cWhCode, r.cInvCode cInvCode,"
-            + " v.cVenName vname, i.cInvName iname, cu.cComUnitName unit, r.iQuantity qty,"
-            + " ISNULL(r.iSumBillQuantity,0) billed, (r.iQuantity-ISNULL(r.iSumBillQuantity,0))*ISNULL(r.iUnitCost,0) est,"
-            + " r.AutoID aid FROM RdRecord01 h JOIN rdrecords01 r ON r.ID=h.ID"
-            + " LEFT JOIN Vendor v ON v.cVenCode=h.cVenCode LEFT JOIN Inventory i ON i.cInvCode=r.cInvCode"
-            + " LEFT JOIN ComputationUnit cu ON cu.cComUnitCode=i.cComUnitCode"
-            + " WHERE ISNULL(h.cHandler,N'')<>N'' AND ISNULL(h.bIsSTQc,0)=0 AND h.dDate<CONVERT(date, ?, 23)"
-            + " AND r.iQuantity-ISNULL(r.iSumBillQuantity,0)<>0) x WHERE 1=1";
+            + " x.billed billed, x.est est, DATEDIFF(day, x.dt, CONVERT(date, ?, 23)) days FROM ("
+            + ReportsPuUnbilledSql.Lines(ReportsPuUnbilledSql.Audited, ReportsPuUnbilledSql.BilledQty,
+                " AND h.dDate<CONVERT(date, ?, 23)") + ") x WHERE 1=1";
 
         // 估价大的在前，再按日期、单号。
         internal const string UnbilledOrder = " ORDER BY x.est DESC, x.dt, x.code, x.aid";

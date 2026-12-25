@@ -1,11 +1,12 @@
 using System;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Transactions;
 
 namespace U8Co
 {
     // 生产制造 .NET 组件（UFSoft.U8.U8M.BFDispatcher 的 MOMExecutor 等）的线程上下文，生产订单生单（MoGenU8）与
-    // 子件修改（MoCompU8）共用。程序集晚绑定（构建不引用），只在 U8Resolve.Enter 期间按短名加载。
+    // 修改（MoOrderU8）共用。程序集晚绑定（构建不引用），只在 U8Resolve.Enter 期间按短名加载。
     //
     // 线程上下文照 U8 API 框架（UFSoft.U8.U8M.API 的 UAPAPIBase：构造时 TargetProviderFactory.SetCustomBFProvider(
     // new U8MEntranceHelper())，__InitContext 里 ThreadDBConnInfo.SetSingleDBConnectionType(true)、
@@ -102,6 +103,24 @@ namespace U8Co
             Try(delegate { _n.DbType.SetValue(null, _oldDb); });
         }
 
+        // 在 U8 自己的事务里执行（TransactionCreator 的 RequiresNew，ReadCommitted）：step 正常返回才提交，抛异常就整体回滚，异常原样抛出。
+        // U8 客户端里这层事务由业务函数所在的服务进程提供，桥进程里没有，要自己开。Enter 已设 ServerToken，
+        // 否则 TransactionCreator 给的是空事务。范围内 U8 的数据访问共用一条连接，结束时关闭。返回是否升级成了分布式事务。
+        public bool InTransaction(Action step)
+        {
+            using (IDisposable scope = (IDisposable)MoU8Refl.Call(_n.NewScope, null))
+            {
+                if (Transaction.Current == null)
+                {
+                    throw new BridgeException(503, "com_unavailable", "U8 生产制造组件没有开启事务，未保存");
+                }
+                step();
+                bool wide = Transaction.Current.TransactionInformation.DistributedIdentifier != Guid.Empty;
+                MoU8Refl.Unwrap(delegate { return _n.Complete.Invoke(scope, null); });
+                return wide;
+            }
+        }
+
         // UserContextGetter.U8LoginInfo（制单信息）；取不到返回 null。
         public object LoginInfo()
         {
@@ -153,6 +172,8 @@ namespace U8Co
             public PropertyInfo Courier;
             public MethodInfo CloseConn;
             public MethodInfo RemoveTrans;
+            public MethodInfo NewScope;
+            public MethodInfo Complete;
 
             public static Net Build()
             {
@@ -178,6 +199,9 @@ namespace U8Co
                 n.Courier = MoU8Refl.Prop(courier, "Instance");
                 n.CloseConn = MoU8Refl.Instance(courier, "CloseCurrentConnection");
                 n.RemoveTrans = MoU8Refl.Instance(courier, "RemoveCustomTransaction");
+                // 方法名是 U8 的原拼写。
+                n.NewScope = MoU8Refl.Method(MoU8Refl.Need(db, DbConn + ".TransactionCreator"), "CreateReuiresNewTransactionScope", Type.EmptyTypes);
+                n.Complete = MoU8Refl.Instance(MoU8Refl.Need(db, DbConn + ".IU8TransactionScope"), "Complete");
                 if (n.DbType == null || n.Provider == null)
                 {
                     throw MoU8Refl.Missing(n.DbType == null ? "ThreadDBConnInfo.DBConnectionType" : "TargetProviderFactory.m_cstBFProvider");
@@ -187,7 +211,7 @@ namespace U8Co
         }
     }
 
-    // 生产制造组件的反射小工具（MoU8Ctx、MoGenU8、MoCompU8 共用）。缺成员一律 503 com_unavailable。
+    // 生产制造组件的反射小工具（MoU8Ctx、MoGenU8、MoOrderU8 共用）。缺成员一律 503 com_unavailable。
     internal static class MoU8Refl
     {
         // 先用进程里已加载的同名程序集（U8 API 框架可能已从同一目录加载过），否则按短名加载，由 U8Resolve 在 U8 目录里找。
@@ -272,12 +296,12 @@ namespace U8Co
             return new BridgeException(503, "com_unavailable", "U8 生产制造组件不可用：缺少 " + what);
         }
 
-        // 调用静态方法，TargetInvocationException 换成内层异常原样抛（保留堆栈）。
-        internal static object Call(MethodInfo m, object[] args)
+        // 执行一次反射调用，TargetInvocationException 换成内层异常原样抛（保留堆栈）。
+        internal static object Unwrap(Func<object> call)
         {
             try
             {
-                return m.Invoke(null, args);
+                return call();
             }
             catch (TargetInvocationException ex)
             {
@@ -287,6 +311,11 @@ namespace U8Co
                 }
                 throw;
             }
+        }
+
+        internal static object Call(MethodInfo m, object[] args)
+        {
+            return Unwrap(delegate { return m.Invoke(null, args); });
         }
     }
 }

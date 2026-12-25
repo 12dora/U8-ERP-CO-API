@@ -140,6 +140,7 @@ namespace U8Co
             }
             Eq(text, args, "h." + c[1], a.Code);
             Eq(text, args, "h." + c[3], a.Partner);
+            Eq(text, args, "d.cInvCode", a.Inv);
             if (a.DateFrom.Length > 0)
             {
                 text.Append(" AND h.").Append(c[2]).Append(" >= CONVERT(date, ?, 23)");

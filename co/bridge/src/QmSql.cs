@@ -56,7 +56,6 @@ namespace U8Co
         internal const string PersonSql = "select cPersonName from Person where cPersonCode=?";
         internal const string DeptSql = "select cDepName from Department where cDepCode=?";
         internal const string CheckTypeSql = "select top 1 CCHECKTYPENAME from qmchecktype_base where CCHECKTYPECODE=?";
-        internal const string FlowSql = "select count(*) from AuditBizObjectFlows where cBizObjectId=? and nStatus=3";
         internal const string WhSql = "select cWhName from Warehouse where cWhCode=?";
         internal const string HandNoSql = "select convert(varchar(5), isnull(bAllowHandWork,0)) from VoucherNumber where CardNumber=?";
         internal const string RequiredSql = "select distinct FieldName, CardSection from voucheritems where VT_ID=? and IsNull=1";
@@ -113,12 +112,6 @@ namespace U8Co
         internal static string CheckTypeName(object conn, string code)
         {
             return code == null || code.Length == 0 ? "" : Scalar(conn, CheckTypeSql, code);
-        }
-
-        // 该单据类型有已启用的审批流程时，新单据 IsWfControlled=1（列不许为 NULL）。
-        internal static bool FlowOn(object conn, string vouchType)
-        {
-            return Dec(Scalar(conn, FlowSql, vouchType)) > 0m;
         }
 
         // U8 单据模板上设为必输的字段（voucheritems.IsNull=1）：CardSection T 是表头，B 是表体。

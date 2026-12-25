@@ -18,7 +18,7 @@ namespace U8Co
         // 读路由（要做功能权限检查的路由）。写路由、login-check、meta、health 不在这里。报表整组都是读。
         static readonly HashSet<string> ReadPaths = new HashSet<string>(StringComparer.Ordinal)
         {
-            Load, Requests.ListPath, Requests.StockPath, WfRoot + "state", WfRoot + "history", WfRoot + "tasks",
+            Load, Requests.ListPath, Requests.StockPath, Requests.StockMovesPath, WfRoot + "state", WfRoot + "history", WfRoot + "tasks",
             Requests.GlRoot + "load", Requests.GlRoot + "list", Requests.ArcRoot + "get", Requests.ArcRoot + "list",
             // 凭证附件（权限同凭证读取 "gl"）、单据附件（同该类型的读取 voucher:<type>）。
             GlAttach.Path, VoucherAttach.Path,
@@ -114,6 +114,11 @@ namespace U8Co
             {
                 return "stock";
             }
+            // 货位流水与货位存量报表同一条规则。
+            if (path == Requests.StockMovesPath)
+            {
+                return "report:position_stock";
+            }
             if (path.StartsWith(Requests.GlRoot, StringComparison.Ordinal))
             {
                 return "gl";
@@ -169,7 +174,8 @@ namespace U8Co
                 return ReportsArapWriteoffReq.RuleKey(item.Body);
             }
             // 待制单清单按 flag、系统选项按 sys_id 分规则（ReportsWorkReq）。
-            return MgmtReportKey(name, item.Body) ?? ReportsWorkReq.RuleKey(name, item.Body) ?? "report:" + name;
+            return MgmtReportKey(name, item.Body) ?? ReportsWorkReq.RuleKey(name, item.Body)
+                ?? ReportsPuReq.RuleKey(name, item.Body) ?? "report:" + name;
         }
 
         // 经营管理往来账期按 side 分应收 / 应付两条，资金存货只要产量时另用产量规则；不是这两张时返回 null。

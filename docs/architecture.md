@@ -178,7 +178,7 @@ VB6 组件是套间线程模型，登录对象不能跨线程复用。U8 调用�
 | 写线程池 | `staWorkers`（缺省 4，1 到 8） | 需要登录的任务：写路由、`login-check`、需要登录对象的读路由、未命中登录缓存的纯 SQL 读路由；按操作员固定线程 | 每个任务登录一次，结束时注销并释放（开启登录复用时见下文） |
 | 读线程池 | `readWorkers`（缺省 4，1 到 16） | 命中登录缓存的纯 SQL 读路由，不固定线程 | 从不登录，使用缓存的连接串；缓存已失效时转回写线程池 |
 
-- 纯 SQL 读路由包括：采购发票、生产订单、质量单据的 `vouchers/load`，`workflow/state`、`workflow/history`，`gl/vouchers/load`、`list`、`digest`，`archives/get`、`list`，`vouchers/list`，`stock/current` 等。
+- 纯 SQL 读路由包括：采购单据、库存单据、生产订单、质量单据的 `vouchers/load`（及 `load_many`），`workflow/state`、`workflow/history`，`gl/vouchers/load`、`list`、`digest`，`archives/get`、`list`，`vouchers/list`，`stock/current`、`stock/position_moves` 等。
 - 需要登录对象、业务组件或应收应付组件的读取（如收付款单读取）留在写线程池。
 - 两条队列各自最多 `queueCap` 个任务（缺省 32，1 到 256），满时返回 429 `busy`。
 

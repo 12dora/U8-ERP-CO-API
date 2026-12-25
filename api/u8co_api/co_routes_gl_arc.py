@@ -43,7 +43,14 @@ from u8co_api.co_models_gl_digest import GL_DIGEST_HELP, GlDigestIn, GlDigestOut
 from u8co_api.co_models_gl_post import GL_POST_HELP, GlPostIn, GlPostOut
 from u8co_api.co_models_gl_reverse import GL_REVERSE_HELP, GlReverseIn, GlReverseOut  # 红字冲销
 from u8co_api.co_models_gl_unpost import GL_UNPOST_HELP, GlUnpostIn, GlUnpostOut  # 取消记账
-from u8co_api.co_models_list import CoStockIn, CoStockOut, CoVoucherListIn, CoVoucherListOut
+from u8co_api.co_models_list import (
+    CoStockIn,
+    CoStockMovesIn,
+    CoStockMovesOut,
+    CoStockOut,
+    CoVoucherListIn,
+    CoVoucherListOut,
+)
 from u8co_api.co_table import TAG_READ, CoRoute
 
 TAG_GL = "总账凭证"
@@ -251,9 +258,20 @@ _LIST_ROUTES = (
         CoStockIn,
         CoStockOut,
         "现存量",
-        "列出现存量，可按仓库、存货、批号过滤。",
+        "列出现存量，可按仓库、存货、批号过滤，可按 changed_since 增量读取。",
         "coStockCurrent",
         "co:stock/current",
+        TAG_STOCK,
+    ),
+    CoRoute(
+        "/v1/co/stock/position_moves",
+        "/v1/stock/position_moves",
+        CoStockMovesIn,
+        CoStockMovesOut,
+        "货位流水",
+        "列出货位收发记录，可按仓库、货位、存货、批号、来源单据、日期过滤，可按 changed_since 增量读取。",
+        "coStockPositionMoves",
+        "co:stock/position_moves",
         TAG_STOCK,
     ),
 )

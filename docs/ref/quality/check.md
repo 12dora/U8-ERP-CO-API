@@ -9,7 +9,7 @@ types: qm_incoming_check, qm_product_check, qm_other_check
 | 类型 | 单据 | 来源 | 审核 |
 | --- | --- | --- | --- |
 | `qm_incoming_check` | 来料检验单（QM03） | 来料报检单 | 走 [审批流](workflow.md)，`vouchers/verify` 不收 |
-| `qm_product_check` | 产品检验单（QM04） | 产品报检单，可合并检验 | 同来料检验单 |
+| `qm_product_check` | 产品检验单（QM04） | 产品报检单，可[合并检验](#merge-check) | 同来料检验单 |
 | `qm_other_check` | 其他检验单（QM15） | 其他报检单 | 没有审批流（`workflow/*` 返回 400），用[审核与弃审](#verify) |
 
 三种检验单都可以修改表头和检验项目（不收 `lines`）。检验单有下游（入库单、不良品处理单）时不能弃审、修改、删除。合格、让步、不良数量之和必须等于检验数量。
@@ -35,23 +35,28 @@ type: qm_incoming_check, qm_product_check, qm_other_check
  "wf": {"controlled": true, "status": "not_submitted", "verify_state": 0, "verify_state_new": 0}}
 ```
 
-响应的表头是整行，表体是检验项目。另有：
+响应的表头是整行，表体是检验项目。账套建有扩展自定义项时另带表头 `chdefineN`、表体 `cbdefineN`（`<表>_extradefine`，键名小写；没有行时不带）。另有：
 
 | 字段 | 说明 |
 | --- | --- |
 | `wf` | 仅来料、产品检验单：审批状态，结构见 [`wf` 对象](workflow.md#wf)。其他检验单没有 `wf` |
-| `merge_sources` | 仅合并检验（`BMERGECHECKFLAG=1`）的产品检验单，每个合并来源一项，键见下表。非合并检验没有这个键 |
+| `merge_sources` | 仅合并检验（`BMERGECHECKFLAG=1`）的来料、产品检验单，每条合并明细一项，键见下表。非合并检验没有这个键 |
 
 `merge_sources` 每项：
 
 | 键 | 说明 |
 | --- | --- |
-| `source_line_id` | 来源 `AUTOID`，参照生成[产成品入库](../stock/product-in.md#generate)时用 |
-| `mo_code`、`mo_seq`、`mo_detail_id` | 生产订单号、行号、`MoDId` |
+| `source_line_id` | 合并明细 `AUTOID`，参照生成[产成品入库](../stock/product-in.md#generate)、[不良品处理单](reject.md#generate)时用 |
+| `mo_code`、`mo_seq`、`mo_detail_id` | 产品检验单：生产订单号、行号、`MoDId` |
+| `arrival_code`、`arrival_line_id` | 来料检验单：到货单号、到货行 `Autoid` |
 | `inspect_code` | 来源报检单号 |
 | `qualified`、`concession`、`stocked` | 合格、让步接收、累计入库数量 |
 | `remaining` | 合格 + 让步 − 累计入库，不小于 0 |
-| `done` | U8 已标为入库完毕（`BPROINFLAG=1`） |
+| `done` | U8 已标为入库完毕（来料 `BPUINFLAG=1`，产品 `BPROINFLAG=1`） |
+| `unqualified` | 不良数量 |
+| `reject_remaining` | 还没有生成不良品处理单的不良数量，已生成时为 0 |
+
+操作员按 U8 字段权限不能查看检验单的数量、单号列时，`merge_sources` 里对应的键省略，键名列在 `masked_fields`。
 
 ## 列表 {#list}
 
@@ -67,7 +72,7 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 ```
 
 ```json 响应
-{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "0000000000A1B2C3"}], "next": null, "watermark": "0000000000A1B2C4"}
+{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "10597059"}], "next": null, "watermark": "10597060"}
 ```
 
 ## 修改 {#update}
@@ -241,9 +246,9 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 通用规则见 [参照生单](../../guide/vouchers.md#generate)。
 
-### 产品检验单合并检验 {#merge-check}
+### 合并检验 {#merge-check}
 
-一张产品检验单（`BMERGECHECKFLAG=1`）检验多条产品报检行，每条来源一行合并明细；之后可按来源参照生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 仍是 `qm_product_check`。
+一张来料或产品检验单（`BMERGECHECKFLAG=1`）检验多条同类报检行，每条来源一行合并明细；之后可按明细参照生成[不良品处理单](reject.md#generate)，产品检验单还可按明细生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 是 `qm_incoming_check` 或 `qm_product_check`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "qm_product_check",
@@ -259,27 +264,27 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 
 | 参数 | 说明 |
 | --- | --- |
-| `source_ids` | 2 到 20 个产品报检单**表体行 id**（报检单表体行的 `AUTOID`，不是报检单 `ID`），不重复，可来自不同报检单；不带 `id`；`source_type` 省略或为 `qm_product_inspect` |
-| `merge_rules` | 可选，只与 `source_ids` 一起给；U8 合并规则编码的数组，只能一项，整数或数字串，缺省 `["0"]`；可选 `0` 自由项、`1` 生产部门、`2` 仓库、`4` 合同号、`5` 生产订单号、`6` 客户、`7` 生产批号、`8` 项目大类加项目，`3` 需求跟踪不支持。勾选的规则要求各来源对应的项相同，否则 `409 state_mismatch` 合并检验的来源<规则名>不一致 |
+| `source_ids` | 2 到 20 个对应报检单的**表体行 id**（报检单表体行的 `AUTOID`，不是报检单 `ID`），不重复，可来自不同报检单；不带 `id`；`source_type` 省略或为对应的报检单类型 |
+| `merge_rules` | 可选，只与 `source_ids` 一起给；U8 合并规则编码的数组，只能一项，整数或数字串，缺省 `["0"]`；可选编码见下表。勾选的规则要求各来源对应的项相同，否则 `409 state_mismatch` 合并检验的来源<规则名>不一致 |
 | `lines` | 可省略（每条来源检验整行数量、全部合格）；给出时与 `source_ids` 一一对应，每行可带 `quantity`、`fRegQuantity`、`fConQuantiy`、`fDisQuantity`，可带等于对应来源的 `source_line_id` |
 
 合并规则编码：
 
-| 编码 | 要求相同的项 |
-| --- | --- |
-| `0` | 自由项（报检行 `CFREE1`–`CFREE10`） |
-| `1` | 生产部门（报检单 `CDEPCODE`） |
-| `2` | 仓库 |
-| `4` | 合同号 |
-| `5` | 生产订单号 |
-| `6` | 客户（报检单 `CCUSCODE`） |
-| `7` | 生产批号 |
-| `8` | 项目大类 + 项目（其余取报检行） |
+| 编码 | 来料检验单要求相同的项 | 产品检验单要求相同的项 |
+| --- | --- | --- |
+| `0` | 自由项（报检行 `CFREE1`–`CFREE10`） | 同左 |
+| `1` | 采购部门（报检单 `CDEPCODE`） | 生产部门（报检单 `CDEPCODE`） |
+| `2` | 仓库 | 仓库 |
+| `4` | 合同编号 | 合同号 |
+| `5` | 采购 / 委外订单号 | 生产订单号 |
+| `6` | 项目大类 + 项目 | 客户（报检单 `CCUSCODE`） |
+| `7` | — | 生产批号 |
+| `8` | — | 项目大类 + 项目（其余取报检行） |
 
 `3`（需求跟踪）不支持，与未知编码、多于一项一样 400。
 
-- 来源须是已审核产品报检单的表体行，否则 400「产品报检单表体行不存在」或 409「所在的报检单未审核」。已生成过检验单（`FSUMCHECKQTY` 大于 0）409「已生成过检验单，不能合并检验」；分拣后的报检行（行 `BMERGECHECKFLAG=1`）409「不能和普通报检单合并检验」。
-- 各来源的存货、辅计量单位及换算率、批号、检验方式和报检单的检验类型须相同，否则 409「合并检验的来源…不一致」。
+- 来源须是已审核的对应报检单的表体行，否则 400「…报检单表体行不存在」或 409「所在的报检单未审核」。已生成过检验单（`FSUMCHECKQTY` 大于 0）409「已生成过检验单，不能合并检验」；分拣后的报检行（行 `BMERGECHECKFLAG=1`）409「不能和普通报检单合并检验」。
+- 各来源的存货、辅计量单位及换算率、批号和报检单的检验类型须相同，来料另须供应商相同，产品另须检验方式相同，否则 409「合并检验的来源…不一致」。
 - 检验数量可小于来源剩余数量（部分数量检验未在 U8 V18.0 上验证）；剩余数量只能再按普通检验单检验，不能再合并检验。
 - 数量规则同单行：三者之和等于 `quantity`，省略 `quantity` 取整行，省略 `fRegQuantity` 取差额，不超过该行。表头的数量、件数是各行之和，结论、让步接收核准人按合计判断。
 - 表头其余规则同单行检验单。响应 `lines` 是合并来源条数，`source_id` 是表头取用的那条来源的报检单 `ID`，`source_ids` 是请求的报检单表体行 id。
@@ -309,10 +314,10 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 - 其他检验单（`UFQMCo.clsOtherCheckVoucherCO`，基于 VO 的接口）审核、弃审用 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），生单用 `AddVoucher`，删除 `GetTheVoucher` 后 `DelVoucher`；均由 U8 自己提交。
 - 其他检验单没有来源单据：不写 `CSOURCE`、`SOURCEID`、`SOURCEAUTOID`、`SOURCECODE`；检验类型取报检单的（`OTH`）；`ISWFCONTROLLED`、`IVERIFYSTATE`、`IVERIFYSTATENEW` 都写 0。单号按 U8 编号规则取（卡片 QM15），取号不退。保存后在新连接上按报检单行（`INSPECTAUTOID`）查找新单，核对制单人、检验项目行数等于方案行数、报检单行 `BFLAG=1`；不符 `504 outcome_unknown`。
 - 来料、产品检验单生单：单号由桥分配；保存后在新连接上回读新单。新检验单未提交审批，`wf`：`controlled` 是否受审批流控制、`verify_state_new` 为 0。
-- 合并检验保存：U8 组件 `clsProCheckCO` 的 `AddVoucherWithMergeDetail`（检验单 VO + 合并明细 VO），写合并明细 `QMMergeCheckDetail` 并回写来源行 `FSUMCHECKQTY` / `BFLAG`，由 U8 自行提交；`dry_run` 只做校验，`detail.input` 另带 `merge_details`。
-- 合并检验结果确认：按单号回读，找不到时按本操作员本次新建、合并明细与请求一致回读；数量不符 `504 outcome_unknown`（消息写明回读到几张，已保存时需在 U8 中核对）。
-- 合并检验表头：报检单、生产订单信息和自由项取 `AUTOID` 最大的来源；`CPROORDERCODE` 是各来源订单号去重后逗号连接（不超过 255 字）。合并明细不写 `CPROORDERCODE`、`CWHCODE`，`ISOURCEPROORDERID` / `ISOURCEPROORDERAUTOID` 写 0。有辅计量时，整行检验的行件数取报检行件数，否则按换算率折算。`merge_rules` 以字段 `MERGECHECKRULE` 保存。
-- 并发：所有产品检验单生单、删除和产品报检单新增、删除互相串行（锁 `new:qm_product_check`、`new:qm_product_inspect`）。
+- 合并检验保存：U8 组件 `clsArrCheckCO`（来料）/ `clsProCheckCO`（产品）的 `AddVoucherWithMergeDetail`（检验单 VO + 合并明细 VO），写合并明细 `QMMergeCheckDetail` 并回写来源行 `FSUMCHECKQTY` / `BFLAG`，由 U8 自行提交；`dry_run` 只做校验，`detail.input` 另带 `merge_details`。
+- 合并检验结果确认：按单号回读，找不到时按本操作员本次新建、合并明细与请求一致回读；合并明细的数量或任一来源报检行的累计检验数量不符 `504 outcome_unknown`（消息写明回读到几张，已保存时需在 U8 中核对）。
+- 合并检验表头：报检单、生产订单信息和自由项取 `AUTOID` 最大的来源；`CPROORDERCODE` 是各来源订单号去重后逗号连接（不超过 255 字）。合并明细不写 `CPROORDERCODE`，`ISOURCEPROORDERID` / `ISOURCEPROORDERAUTOID` 写 0；产品检验单的明细不写 `CWHCODE`，来料检验单的明细另写供应商 `CVENCODE`、到货日期 `DARRIVALDATE`、仓库 `CWHCODE`（取报检单）。有辅计量时，整行检验的行件数取报检行件数，否则按换算率折算；折算的舍入差额归入数量大于 0 的一类（依次为合格、不良、让步），各类件数不小于 0。`merge_rules` 以字段 `MERGECHECKRULE` 保存。
+- 并发：合并检验锁 `new:<检验单类型>` 和 `new:<报检单类型>`，与同类检验单的生单、删除，以及对应报检单的生单、删除、弃审串行。产品是 `new:qm_product_check`、`new:qm_product_inspect`，来料是 `new:qm_incoming_check`、`new:qm_incoming_inspect`。
 - 删除：检验单、其他检验单由 U8 自行提交（不在桥的事务里），桥先在单据锁下查完条件，调用后在新连接上确认表头已不在（其他检验单另核对检验项目已不在且报检单行 `BFLAG` 已回退，否则 `504 outcome_unknown`）；合并检验的检验单经 VO 接口 `DelVoucher` 带合并明细删除（`VoucherOperate` 不支持删除这类单据），桥删除后核对每条来源报检单行都回退了本单数量。
 - 来料、产品检验单的审核走 `workflow/*`，取决于 U8 里配置的审批流。
 - 列名对照：下游入库引用 `rdrecords01.iCheckIdBaks`、`rdrecords10.iCheckIdBaks`（弃审的下游判断含 `rdrecords08/09`）；报检单表体行主键 `QMINSPECTVOUCHERS.AUTOID`；回写的累计检验数量 `FSUMCHECKQTY`，已检验标记 `BFLAG`；合并检验标记 `BMERGECHECKFLAG`；检验员姓名写 `CCHECKPERSONNAME`，让步接收核准人姓名写 `CYIELDERNAME`。

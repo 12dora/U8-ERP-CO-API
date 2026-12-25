@@ -57,7 +57,7 @@ namespace U8Co
                 codes.Add(want[i].Pos);
             }
             // 红字入库从货位出：货位仓同样每行必须指定货位（不按原蓝字入库行自动带出，调用方给）。
-            CheckGenPositions(ctx.Conn, Text(head, "cwhcode"), codes);
+            CheckGenPositions(ctx, Text(head, "cwhcode"), codes);
             return InsertRed(ctx, kind, retId, head, ret, want);
         }
 
@@ -169,6 +169,7 @@ namespace U8Co
                 domB = Blank(ctx.Conn, false);
                 StampRedHead(ctx, domH, head, ret, retId);
                 FillRedBody(ctx.Conn, domB, ret, want);
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -181,7 +182,7 @@ namespace U8Co
                 at.Before = guard.Before;
                 at.After = guard.After;
                 DryRun.Touched(Kinds.Find("purchase_return"), retId);
-                StockCall.RunAt(ctx, co, at);
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 int newId = Confirmed(ctx, kind, code, args[6]);
                 return AfterSaved(ctx, kind, newId, code, Kinds.Find("purchase_return"), retId);
             }
@@ -320,7 +321,7 @@ namespace U8Co
                     CoRows.Note(_ctx.Item, "退货行 " + line.LineId.ToString(CultureInfo.InvariantCulture)
                         + " iReceivedQTY " + _recv[i].ToString(CultureInfo.InvariantCulture)
                         + "→" + PoRecv(conn, line).ToString(CultureInfo.InvariantCulture));
-                    if (Math.Abs(now - _valid[i] + line.Qty) > 0.000001m)
+                    if (!StockUnits.QtySame(_valid[i] - now, line.Qty))
                     {
                         throw new BridgeException(409, "u8_rejected", "U8 没有回写采购退货单累计入库数量");
                     }
@@ -372,7 +373,7 @@ namespace U8Co
                 for (int i = 0; i < _ids.Count; i++)
                 {
                     decimal now = Num(Rows.Scalar(conn, RetInSql, new object[] { _ids[i] }));
-                    if (Math.Abs(now - _expect[i]) > 0.000001m)
+                    if (!StockUnits.QtySame(now, _expect[i]))
                     {
                         throw new BridgeException(409, "u8_rejected", "U8 没有回退到货单累计入库数量");
                     }

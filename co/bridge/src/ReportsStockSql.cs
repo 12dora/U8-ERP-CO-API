@@ -79,6 +79,17 @@ namespace U8Co
             ps.Add(value);
         }
 
+        // 编码及其下级（编码以 prefix 开头），编码里的通配符按字面匹配；prefix 为空不过滤。
+        internal static void Under(StringBuilder sb, List<object> ps, string column, string prefix)
+        {
+            if (prefix == null || prefix.Length == 0)
+            {
+                return;
+            }
+            sb.Append(" AND ").Append(column).Append(" LIKE ? ESCAPE '\\'");
+            ps.Add(ArcRead.Like(prefix, false));
+        }
+
         // 缺省日期取登录日期（date）。
         internal static string DateOr(WorkContext ctx, string value)
         {

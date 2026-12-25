@@ -127,7 +127,10 @@ namespace U8Co
             if (paint.Units)
             {
                 bool hadUnit = PuFields.Contains(calc, "cunitid") || PuFields.Contains(calc, "inum");
-                DropStaleUnit(paint.Source, calc, paint.Fields);
+                if (paint.Source != null)
+                {
+                    DropStaleUnit(Clean(DomRows.Get(paint.Source, "cinvcode")), Clean(DomRows.Get(paint.Source, "cunitid")), calc, paint.Fields);
+                }
                 PuFields.ApplyUnit(draft.Conn, calc, paint.Fields);
                 if (hadUnit && !PuFields.Contains(calc, "cunitid") && !PuFields.Contains(calc, "inum"))
                 {

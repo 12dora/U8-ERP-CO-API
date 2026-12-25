@@ -67,6 +67,8 @@ def resolve_token(env: Env, spec: CaseSpec, step: Step, value: str):
         return long_opinion()
     if value == "$today":
         return env.today
+    if value in ("$true", "$false"):
+        return value == "$true"
     if value.isdigit() and value != "0":
         return int(value)
     return value

@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 合并检验的一条合并规则（U8 枚举 QM.ProMergeCheckRule 的编码）：勾选后各来源的这些列必须相同。Cols 是 QmMergeSrc.PeekSql 的列别名。
+    // 合并检验的一条合并规则（产品检验单是 U8 枚举 QM.ProMergeCheckRule 的编码，来料检验单是 QM.MergeCheckRule 的）：勾选后各来源的这些列必须相同。Cols 是 QmMergeSrc.PeekSql 的列别名。
     internal sealed class QmMergeRule
     {
         public string Code;
@@ -14,15 +14,27 @@ namespace U8Co
     }
 
     // 请求的 merge_rules：一个 U8 合并规则编码的数组，缺省 ["0"]（自由项，U8 合并检验参照的缺省勾选）。
-    // 支持 0 自由项（报检行 CFREE1–10）、1 生产部门（报检单 CDEPCODE）、2 仓库、4 合同号、5 生产订单号、6 客户（报检单 CCUSCODE）、
-    // 7 生产批号、8 项目大类 + 项目（以上除注明外都取报检单行）。3 需求跟踪（U8 按需求跟踪方式、订单号、行号比较，报检行上对应的列未核实）
+    // 产品检验单支持 0 自由项（报检行 CFREE1–10）、1 生产部门（报检单 CDEPCODE）、2 仓库、4 合同号、5 生产订单号、6 客户（报检单 CCUSCODE）、
+    // 7 生产批号、8 项目大类 + 项目（以上除注明外都取报检单行）；来料检验单支持 0 自由项、1 采购部门、2 仓库、4 合同编号、
+    // 5 采购 / 委外订单号（报检行 CPOCODE）、6 项目大类 + 项目。3 需求跟踪（U8 按需求跟踪方式、订单号、行号比较，报检行上对应的列未核实）
     // 和其他编码 400。只收一个编码：表头 MERGECHECKRULE 写成逗号分隔的多个编码时，U8 保存成功后回读报「获取单据失败」，多选的存法未明。
     internal static class QmMergeRules
     {
         internal const string Field = "merge_rules";
-        static readonly QmMergeRule[] All = new QmMergeRule[]
+        static readonly QmMergeRule Free = Make("0", "自由项", "CFREE1", "CFREE2", "CFREE3", "CFREE4", "CFREE5", "CFREE6", "CFREE7",
+            "CFREE8", "CFREE9", "CFREE10");
+        static readonly QmMergeRule[] Incoming = new QmMergeRule[]
         {
-            Make("0", "自由项", "CFREE1", "CFREE2", "CFREE3", "CFREE4", "CFREE5", "CFREE6", "CFREE7", "CFREE8", "CFREE9", "CFREE10"),
+            Free,
+            Make("1", "采购部门", "RDEP"),
+            Make("2", "仓库", "RWH"),
+            Make("4", "合同编号", "RCONTRACT"),
+            Make("5", "采购/委外订单号", "RPO"),
+            Make("6", "项目大类+项目", "RITEMCLASS", "RITEMCODE")
+        };
+        static readonly QmMergeRule[] Product = new QmMergeRule[]
+        {
+            Free,
             Make("1", "生产部门", "RDEP"),
             Make("2", "仓库", "RWH"),
             Make("4", "合同号", "RCONTRACT"),
@@ -42,12 +54,12 @@ namespace U8Co
         }
 
         // 缺省 ["0"]；给了必须恰好一个编码（整数或数字串）。
-        internal static List<QmMergeRule> Parse(object raw)
+        internal static List<QmMergeRule> Parse(QmSpec spec, object raw)
         {
             List<QmMergeRule> rules = new List<QmMergeRule>();
             if (raw == null)
             {
-                rules.Add(All[0]);
+                rules.Add(Free);
                 return rules;
             }
             IList list = raw as IList;
@@ -57,7 +69,7 @@ namespace U8Co
             }
             for (int i = 0; i < list.Count; i++)
             {
-                QmMergeRule rule = Find(Code(list[i]));
+                QmMergeRule rule = Find(spec.Incoming ? Incoming : Product, Code(list[i]));
                 if (rule == null)
                 {
                     throw BridgeException.BadField(FieldPath.Item(Field, i), "不支持的合并规则 " + Values.Text(list[i]));
@@ -82,13 +94,13 @@ namespace U8Co
             return text == null ? "" : text.Trim();
         }
 
-        static QmMergeRule Find(string code)
+        static QmMergeRule Find(QmMergeRule[] known, string code)
         {
-            for (int i = 0; i < All.Length; i++)
+            for (int i = 0; i < known.Length; i++)
             {
-                if (All[i].Code == code)
+                if (known[i].Code == code)
                 {
-                    return All[i];
+                    return known[i];
                 }
             }
             return null;

@@ -3,6 +3,8 @@
 batch-load-sql：走 SQL 读取的类型（采购发票，没有就产品检验单、生产订单）列表里取至多 2 张，加一个不存在的 id：
   items 按请求顺序，前几项与单张读取相同，不存在的是 {id, error.code=not_found}；21 个 id 400 field=ids。
   三种都没有单据时记 N/A。
+batch-load-view：读 U8 视图的采购、库存单据取 6 张以上（超过 COM 类型的 5 张）加一个不存在的 id，同上；
+  没有哪种类型有 6 张时记 N/A。
 batch-load-com：逐张用 COM 读取的销售订单取 2 张加一个不存在的 id，同上；6 个 id（超过 COM 类型的 5 张）400 field=ids。
 archive-get-many：客户档案取 2 个编码加一个不存在的编码：前两项与 archives/get 相同，不存在的是 {code, error.code=not_found}；
   21 个编码 400 field=codes。
@@ -25,6 +27,8 @@ _GET = "/v1/archives/get"
 _LIST = "/v1/vouchers/list"
 _ARC_LIST = "/v1/archives/list"
 SQL_KINDS = ("purchase_invoice", "qm_product_check", "production_order")
+VIEW_KINDS = ("purchase_in", "sale_out", "purchase_order", "other_out")
+_VIEW_COUNT = 6
 _COM_KIND = "sale_order"
 # 不存在的单据 id：在 int32 之内、远大于测试账套的主键。
 MISSING_ID = 2147480001
@@ -45,8 +49,8 @@ def _refused(env: Env, route: str, body: dict, field: str) -> str:
     return "" if payload.get("field") == field else f"{route} field={payload.get('field')!r}，期望 {field}"
 
 
-def _ids(env: Env, kind: str) -> list[int]:
-    return [doc_id for doc_id in item_ids(_ok(env, _LIST, {"type": kind, "limit": 2})) if isinstance(doc_id, int)]
+def _ids(env: Env, kind: str, limit: int = 2) -> list[int]:
+    return [doc_id for doc_id in item_ids(_ok(env, _LIST, {"type": kind, "limit": limit})) if isinstance(doc_id, int)]
 
 
 def _load_problem(env: Env, kind: str, ids: list[int]) -> str:
@@ -66,6 +70,15 @@ def sql_kind(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
             problem = problem or _refused(env, LOAD_MANY, {"type": kind, "ids": list(range(1, 22))}, "ids")
             return ("FAIL", problem[:240]) if problem else ("PASS", f"{kind} {ids} + 不存在的 id")
     return "N/A", "本账套没有采购发票、产品检验单、生产订单"
+
+
+def view_kind(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
+    for kind in VIEW_KINDS:
+        ids = _ids(env, kind, _VIEW_COUNT)
+        if len(ids) == _VIEW_COUNT:
+            problem = _load_problem(env, kind, ids)
+            return ("FAIL", problem[:240]) if problem else ("PASS", f"{kind} {len(ids)} 张 + 不存在的 id")
+    return "N/A", "本账套没有哪种采购、库存单据有 6 张"
 
 
 def com_kind(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
@@ -93,7 +106,7 @@ def archives(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
     return ("FAIL", problem[:240]) if problem else ("PASS", f"{codes} + 不存在的编码")
 
 
-MB_BATCH_OPS = {"mb_lm_sql": sql_kind, "mb_lm_com": com_kind, "mb_gm_arc": archives}
+MB_BATCH_OPS = {"mb_lm_sql": sql_kind, "mb_lm_view": view_kind, "mb_lm_com": com_kind, "mb_gm_arc": archives}
 
 
 def _one(name: str, route: str, op: str, title: str, tags: tuple[str, ...]) -> CaseSpec:
@@ -107,6 +120,8 @@ def batch_cases() -> list[CaseSpec]:
     return [
         _one("batch-load-sql", LOAD_MANY, "mb_lm_sql", "批量读单（SQL 类型）：逐项与单张读取相同，不存在的 id 单项 not_found，21 个 400",
              sql_tags),
+        _one("batch-load-view", LOAD_MANY, "mb_lm_view", "批量读单（采购、库存单据）：超过 5 张，逐项与单张读取相同",
+             tuple("list:" + kind for kind in VIEW_KINDS)),
         _one("batch-load-com", LOAD_MANY, "mb_lm_com", "批量读单（COM 类型，销售订单）：逐项与单张读取相同，不存在的 id 单项 not_found，6 张 400",
              ("list:" + _COM_KIND,)),
         _one("archive-get-many", GET_MANY, "mb_gm_arc", "批量读档案：客户逐项与 archives/get 相同，不存在的编码单项 not_found，21 个 400",

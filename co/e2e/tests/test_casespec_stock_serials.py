@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from co.e2e.casespec.catalog import build_cases
-from co.e2e.casespec.ops_run import _OPS
+from co.e2e.casespec.ops_run import has_op
 from co.e2e.casespec.stock_serials_sql import safe_prefix, serial_pick_sql, sn_detail_sql, sn_states_sql
 
 
@@ -13,7 +13,7 @@ class StockSerialsTests(unittest.TestCase):
     def test_registered(self) -> None:
         names = [case.name for case in build_cases({})]
         self.assertEqual(names.count("stock-serials"), 1)
-        self.assertIn("stock_serials", _OPS)
+        self.assertTrue(has_op("stock_serials"))
 
     def test_pick_needs_option_and_serial_inventory(self) -> None:
         sql = serial_pick_sql()

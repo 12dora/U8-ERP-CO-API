@@ -28,12 +28,17 @@ namespace U8Co
         // 参照报价单生成的销售订单：订单行 iQuoID 指报价单行，U8 回写报价单累计订货数量。
         const string QuoOfOrder = "select distinct top 10 convert(varchar(20), q.ID) as id from SA_QuoDetails q "
             + "inner join SO_SODetails s on s.iQuoID=q.AutoID where s.ID=?";
+        const string AppOfOrder = "select distinct top 10 convert(varchar(20), a.ID) as id from PU_AppVouchs a "
+            + "inner join PO_Podetails d on d.iAppIds=a.AutoID where d.POID=?";
         const string PoOfArrival = "select distinct top 10 convert(varchar(20), p.POID) as id from PO_Podetails p "
             + "inner join PU_ArrivalVouchs s on s.iPOsID=p.ID where s.ID=?";
         const string ArrOfReturn = "select distinct top 10 convert(varchar(20), a.ID) as id from PU_ArrivalVouchs a "
             + "inner join PU_ArrivalVouchs s on s.iCorId=a.Autoid where s.ID=?";
         const string InOfPuInvoice = "select distinct top 10 convert(varchar(20), r.ID) as id from rdrecords01 r "
             + "inner join PurBillVouchs b on b.RdsId=r.AutoID where b.PBVID=?";
+        // 直接参照采购订单的发票行（没有入库行）。
+        const string PoOfPuInvoice = "select distinct top 10 convert(varchar(20), p.POID) as id from PO_Podetails p "
+            + "inner join PurBillVouchs b on b.iPOsID=p.ID where b.PBVID=? and isnull(b.RdsId,0)=0";
 
         static readonly Dictionary<string, string[]> Map = Build();
 
@@ -46,10 +51,11 @@ namespace U8Co
             map["sale_invoice"] = new string[] { "dispatch", DlOfInvoice, "sale_return", RetOfInvoice,
                 "dispatch", AdvanceDlOfInvoice, "sale_order", SoOfInvoice };
             map["sale_order"] = new string[] { SaleQuoteRead.KindName, QuoOfOrder };
+            map["purchase_order"] = new string[] { "purchase_requisition", AppOfOrder };
             map["arrival"] = new string[] { "purchase_order", PoOfArrival };
             map["purchase_return"] = new string[] { "arrival", ArrOfReturn, "purchase_order", PoOfArrival };
             map["arrival_reject"] = new string[] { "arrival", ArrOfReturn, "purchase_order", PoOfArrival };
-            map["purchase_invoice"] = new string[] { "purchase_in", InOfPuInvoice };
+            map["purchase_invoice"] = new string[] { "purchase_in", InOfPuInvoice, "purchase_order", PoOfPuInvoice };
             return map;
         }
 

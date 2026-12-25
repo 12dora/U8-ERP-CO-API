@@ -78,9 +78,9 @@ namespace U8Co
             {
                 head = new Dictionary<string, object>();
             }
-            // 单张的 id + lines 是一个来源；sources 是多张（SaleInvSources），走同一条路径。
-            InvSource[] sources = SaleInvSources.Of(ctx.Item, sourceId, lines);
-            int total = SaleInvSources.LineCount(sources);
+            // 单张的 id + lines 是一个来源；sources 是多张（GenSources），走同一条路径。
+            GenSource[] sources = GenSources.Of(ctx.Item, sourceId, lines);
+            int total = GenSources.LineCount(sources);
             if (total < 1 || total > LineCap.MaxLines)
             {
                 throw BridgeException.BadField("lines", LineCap.Between(1));

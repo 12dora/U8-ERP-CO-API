@@ -23,6 +23,8 @@ class SourcelessCreateTests(unittest.TestCase):
         self.assertEqual(len(CREATABLE_KINDS), len(set(CREATABLE_KINDS)))
         self.assertEqual(GENERATE_SOURCES["product_in"][-1], "production_order")
         self.assertEqual(GENERATE_SOURCES["product_in"][0], "qm_product_check")
+        self.assertEqual(GENERATE_SOURCES["purchase_order"], ("purchase_requisition",))
+        check_source("purchase_order", "purchase_requisition")
         self.assertEqual(check_source("product_in", "production_order"), "production_order")
 
     def test_create_body(self) -> None:

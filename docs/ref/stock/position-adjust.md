@@ -55,7 +55,7 @@ type: position_adjust
 ```json 响应
 {"ok": true, "type": "position_adjust",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "wh_code": "W01", "verified": true, "memo": null}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - `code` 是 `cVouchCode`，`doc_date` 是 `dDate`，`wh_code` 是表头仓库，`verifier`、`verified_at` 是 `chandler`、`dVeriDate`。
@@ -226,7 +226,7 @@ type: purchase_in, other_in, other_out, product_in, material_out, sale_out
 - 审核时 U8 写货位台账 `InvPosition`（`cvouchtype=19`，每行一出、一入两条）并改货位结存 `InvPositionSum`，弃审退回。结存按 `InvPositionSum` 合计。
 - 删除前如有货位台账，先 `ClearPosition`，再以 `bList=true` 删除。
 - 读取是 SQL：表头、表体照表，`positions` 读自货位台账。
-- 取消货位：在接口自己的事务里调 U8 库存组件，整单 `USERPCO.VoucherCO.ClearPosition`，一行 `USERPDMO.InvPostionPst.ClearPosition`；删除货位台账 `InvPosition`、回写货位结存 `InvPositionSum`、清空表体行 `cPosition`。提交前在同一事务里回读，货位记录和涉及行的 `cPosition` 都清空才提交，否则回滚 `409 u8_rejected`。U8 组件不检查会计期间和记账，会计期间已结账由接口自己拒绝。
+- 取消货位：在接口自己的事务里调 U8 库存组件，整单 `USERPCO.VoucherCO.ClearPosition`，一行 `SavePositionByTempTable`（只带该行要去掉的货位记录）；删除货位台账 `InvPosition`、回写货位结存 `InvPositionSum`、清空表体行 `cPosition`。提交前在同一事务里回读，涉及行的货位记录和 `cPosition` 都清空、其他行的货位记录没有变才提交，否则回滚 `409 u8_rejected`。U8 组件不检查会计期间和记账，会计期间已结账由接口自己拒绝。
 - 客户端函数 `position_clear(call, kind, line_id=None, idempotency_key=None)`，`call.doc_id` 是单据主键。
 
 </details>

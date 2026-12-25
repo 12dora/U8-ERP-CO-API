@@ -39,6 +39,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `wpolicy.py` | 写入策略用例：替换本通道桥的 `writePolicyFile`、等桥重载、用完写回。写回重试后仍失败时把通道标记为阻塞（`lane_blocked`），本次运行之后的用例记 SKIP 并带上原因。阻塞标记只在本进程内存里，不落盘、不跨进程：`multi` 的其他通道进程、下一次 `run_e2e` 或 `session` 命令都看不到它。看到「没有还原」的报错后，先按报错手工恢复桥的 `writePolicyFile`（`/u8co/v1/health` 的 `write_policy.state` 回到 `ok`）再跑这条通道 |
 | `perm_oracle.py` | 权限核对的纯计算：按账套库数据独立算出应有权限 |
 | `perf_reads*.py`、`concurrency_probe.py` | 只读路由性能和并发登录探测（见「只读路由性能」） |
+| `load_compare.py` | 单据读取比对：两份桥的 `vouchers/load` 响应逐字段比较（见「单据读取比对」） |
 | `reconcile*.py` | 对账：报表路由与 U8 报表组件比较、内部核对、只读证明（见「对账」） |
 | `settings_watch*.py`、`settings-watch.example.json`、`ops/u8co-settings-watch.*` | 每日设置监视：读生产设置指纹，变化时同步到测试通道并重跑销售用例，结果推给监控（见「每日设置监视」） |
 | `seed/` | 空账套造数：`python -m co.e2e.seed plan` / `run`，含 `config.py`（可选 `seed` 配置段）和 `preflight.py`（造数前的只读预检） |
@@ -122,6 +123,8 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `list-ar-receipt` | 收款单列表筛选并翻页 |
 | `list-changed-since` | 取水位，新建一张其他入库，按 `changed_since` 只返回之后改过的行，再删除 |
 | `stock-current-filter` | 现存量按仓库和存货筛选，行数与 SQL 计数一致 |
+| `stock-current-since` | 现存量按 `changed_since` 读取：只返回水位之后的行（带 `nonzero` 同样） |
+| `stock-position-moves` | 货位流水：id 升序、水位、增量、按单据过滤；读取该单据时对应行的 `positions` 含同一货位。账套没有货位记录记 N/A |
 | `bridge-concurrency` | 同时发 12 个请求（9 种读取 + 3 张其他入库新建），单号和 id 不重复，再并发删除 |
 | `gl-voucher-red-cycle` / `gl-voucher-red-cash` | 红字凭证：负数金额、合计负数或 0，数量、原币、现金流量同号；新增、修改后核对 `GL_accvouch`、`GL_CashTable`，作废 → 取消作废后行不变，再作废删除。账套没有无辅助核算的数量科目、外币科目时对应分录不做 |
 | `gl-cycle` | 转账凭证新建、修改、审核、已审修改 409、取消审核、无现金行签字 409、作废（制单人仍是本人、审核人为空）、取消作废、作废、删除；删除后凭证行、现金流量、凭证备注（`GL_CodeRemark`）都没有残留（`gl-bank-cashflow`、`gl-list` 同样核对） |
@@ -166,13 +169,18 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `sale-invoice-update` | 销售发票修改：数量 2 改 1，发货行累计开票随之回退，金额重算，删除后还原 |
 | `arrival-update` | 到货单修改：数量 2 改 1，订单行累计到货随之回退，金额重算，删除后还原 |
 | `purchase-return-update` | 采购退货单修改：退货数量 2 改 1，到货行、订单行回写随之回退，删除后还原 |
+| `purchase-invoice-multi` | 三张采购入库单：前两张用 `sources` 合并成一张发票（自定义项按请求）→ 修改时加第三张的行 → 复核、应付审核、弃审 → 自动结算 → 逐步删除，三条入库行的累计开票、已结算数量回到 0。可选 |
+| `purchase-invoice-swap-line` | 两张入库单合并开票（不结算），预演加第三张的行时列出该入库单；同一次修改删一行再参照同一入库行，累计开票不变，删除后回 0。可选 |
+| `purchase-invoice-from-order` | 参照采购订单：蓝字 2 个、红字 1 个，订单行累计开票 2 → 1，删除后回 0。可选 |
+| `purchase-invoice-create-free` | 无来源采购发票：「普通业务必有订单」打开时蓝字 409（消息带选项名）、红字照常新建；选项临时关闭后蓝字本币、外币新建 → 复核 → 取消 → 删除，本币金额 = 原币 × 汇率，选项写回原值。可选 |
+| `arrival-defines` | 参照带自定义项的采购订单生成到货单：缺省复制订单的值，请求给的优先，删除后还原。可选 |
 | `purchase-invoice-update` | 采购发票修改：数量 2 改 1，入库行累计开票随之回退，金额重算，删除后还原 |
 | `purchase-invoice-update-red` | 红字采购发票修改：退货 2 个 → 红字入库 2 个 → 红字发票 2 个，数量 2 改 1 并改备注，入库行累计开票移向 0（2 → 1），金额重算，删除后回 0。可选 |
 | `sale-out-update` | 销售出库单修改：数量减 1，发货单累计出库随之减 1，删除后回退 |
 | `purchase-in-po-update` | 参照采购订单的采购入库单修改：数量减 1，订单行累计入库随之减 1，删除后回退 |
 | `purchase-in-qm-update` | 参照来料检验单的采购入库单修改：检验单、到货单、订单累计数随之减 1，删除后回退 |
 | `product-in-update` | 参照产品检验单的产成品入库单修改：合格入库量、检验单累计入库随之减 1，删除后回退 |
-| `material-out-update` | 材料出库单修改：数量减 1，子件已领量随之减 1，删除后回退；加数量、新增行 400 |
+| `material-out-update` | 材料出库单修改：数量减 1，子件已领量随之减 1，删除后回退；新增行 400 |
 | `sale-out-partial` | 发货单按行部分生成销售出库：只出请求行 1 个，其余行不动，删除后回退 |
 | `binned-other-in-delete` | 有货位记录的其他入库删除：先清货位再删，`InvPosition` 与货位存量回退 |
 | `ar-receipt-edit` / `ap-payment-edit` / `ar-bill-edit` / `ap-bill-edit` | 新建（金额 10）→ 改金额为 7、改摘要 → 回读表头合计、未核销、表体合计与行数、摘要、修改人，往来明细仍为 0 → 删除 → 读取 404 |
@@ -180,14 +188,18 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `production-order-close-cycle` | 生产订单按行关闭（关闭人有值）→ 再关 409 → 打开，行状态回读，其他行前后不变。可选 |
 | `mo-create-delete` | 生产订单新增（不带单号，U8 自动编号；存货、部门、订单类别从账套挑）→ 未审核、子件已按标准 BOM 展开 → 审核 → 删除 409 → 弃审 → 删除 → 读取 404，库里不留行。可选 |
 | `mo-create-bad` | 生产订单新增拒绝：存货不存在、完工日期早于开工日期，都是 400 `bad_request`，不调用 U8。可选 |
-| `mo-update-allocates` | 生产订单修改（`mo_update`）：挑单同 `mo-create-delete`，新建（数量 1，子件按标准 BOM 展开）→ 改表头备注和完工日期（子件行数、数量合计、关联列校验和（`OpComponentId`、条码、需求跟踪、用量、日期、替代料行数）不变，`UpperMoQty` 等于行数量）→ 数量改成 2（行数量翻倍、子件行数和校验和不变、每个子件数量等于基本用量 × 行数量按账套小数位舍入）→ 删除（表头、明细、子件都没了）。可选 |
-| `mo-update-verified-nodown` | 已审核生产订单修改（`mo_edit`）：新建 → 审核 → 数量改成 2（响应仍已审核；行仍 `Status=3`、有审核人，数量翻倍，子件行数、校验和不变，子件按基本用量重算，最小 `AllocateId` 大于修改前最大值）→ 弃审 → 删除。可选 |
-| `mo-update-verified-issued` | 已领料生产订单修改：新建 → 审核 → 挑一个可领料子件（变动用量、现存量够）领满生成材料出库单（出库行指向该子件，已领量大于 0）→ 数量改成 2（出库行全部指向本单同一存货的新子件、已领量合计不变、行仍已审核）→ 删出库单（已领量回到 0）→ 弃审 → 删除。可选，数据 `stock.material_out_rd` |
-| `mo-update-issued-below-409` | 新建 → 审核 → 数量改成 2 → 领满一个子件 → 数量改回 1（需求少于已领）409 `state_mismatch`，出库行仍指原子件 → 删出库单 → 弃审 → 删除。可选 |
+| `mo-create-nonstd` | 非标准生产订单新增（`mo_create_nonstd`）：不带订单类别和子件 → 审核 → 参照生成产品报检单（累计报检 1）→ 删报检单（归零）→ 弃审 → 删除，库里不留行。可选 |
+| `mo-create-components` | 同上，另带两个子件（一个给数量，一个给用量和损耗率），数量、用量、损耗率、供应类型、自定义项、仓库、需求日期逐项回读。可选 |
+| `mo-create-components-std` | 标准生产订单给一个子件：U8 不展开物料清单，子件只有 1 行；同一订单另有不带子件的标准行 400。可选 |
+| `mo-update-allocates` | 未审核生产订单修改（`mo_update`）：新建 → 改备注和完工日期（子件不变）→ 数量改成 2（子件原行保留、数量按比例）→ 改开工日期 → 删除。可选 |
+| `mo-update-verified-nodown` | 已审核生产订单修改（`mo_edit`）：新建 → 审核 → 数量改成 2（仍已审核，`AllocateId` 不变、数量按比例）→ 弃审 → 删除。可选 |
+| `mo-update-verified-issued` | 已领料生产订单修改：新建 → 审核 → 领满一个子件 → 数量改成 2（出库行仍指原子件、已领量不变）→ 删出库单（已领量回到 0）→ 弃审 → 删除。可选，数据 `stock.material_out_rd` |
+| `mo-update-issued-below-409` | 挑一张现有订单，数量减到子件需求少于已领量并同时改备注：U8 保存中途拒绝 409 `u8_rejected`，订单整体回滚（`mo_progress`）。可选 |
+| `mo-update-in-progress` | 挑一张已领料、已入库的现有订单：改备注、数量加 1、低于入库量被拒、改回；子件、出库引用、替代料不变（`mo_progress`）。可选 |
 | `mo-update-closed-409` | 新建 → 审核 → 按行关闭 → 修改 409 `state_mismatch`（请先打开）→ 打开 → 弃审 → 删除。可选 |
 | `mo-update-substitutes` | 生产订单修改保留替代料（`mo_update_subs`）：挑标准 BOM 子件带替代料（`bom_opcomponentsub`）的自制件，新建（数量 1）→ 记下 U8 新增时按 BOM 带出的替代料行数（`mos_created`，只记录）→ 一行都没有时夹具照 BOM 给一个子件插一行替代料（`mos_seed`，只动这张新订单），保证修改路径总被走到 → 每行替代料（`mom_moallocatesub`）都是 BOM 上该子件的替代料 → 改表头备注和完工日期 → 替代料行数、内容校验和不变，全部挂在新子件上（`AllocateId` 大于修改前最大值）→ 数量改成 2（子件按基本用量重算，替代料同样不变）→ 删除。挑不到记 N/A。可选 |
-| `mo-update-substitutes-replace` | 生产订单修改由调用方替换 / 清空替代料（`mo_subs_replace`，第二级写入）：照上一条挑单新建生产订单，另挑一个允许做 BOM 子件、未停用、不是母件和它子件的存货 → 取第一个子件和原有替代料 → 预演替换（替代料不变）→ 只换替代料：200、`changed=1`、响应 `allocations` 即给的、`AllocateId` 不变（不调用 U8），读取等于给的 → 清空，读取为空 → 反例不改单据：子件对不上 409、替代料是子件本身 / 母件 / 不允许做 BOM 子件的存货 400 → 改数量同时替换（调用 U8，`AllocateId` 换新），读取等于给的 → 换回原有的 → 删除。挑不到存货、桥没开第二级写入或账套不在 `testAccounts` 里记 N/A。可选 |
-| `mo-components-add-delete` | 生产订单子件增删改（`mo_comps`，第二级写入，走 U8 生产订单卡片同一套 BF 保存）：新建生产订单（未审核）→ 预演新增子件不改单据 → 新增一个另挑的允许做 BOM 子件的存货：原有子件 `AllocateId`、数量不变，响应 `details[].components` 带新 `allocate_id` → 删除它：子件回到新增前 → 删除订单。挑不到存货、桥没开第二级写入或账套不在 `testAccounts` 里记 N/A。可选 |
+| `mo-update-substitutes-replace` | 生产订单修改由调用方替换 / 清空替代料（`mo_subs_replace`）：照上一条挑单新建生产订单，另挑一个允许做 BOM 子件、未停用、不是母件和它子件的存货 → 取第一个子件和原有替代料 → 预演替换（替代料不变）→ 只换替代料：200、`changed=1`、响应 `allocations` 即给的、`AllocateId` 不变（不调用 U8），读取等于给的 → 清空，读取为空 → 反例不改单据：子件对不上 409、替代料是子件本身 / 母件 / 不允许做 BOM 子件的存货 400 → 改数量同时替换（调用 U8，`AllocateId` 换新），读取等于给的 → 换回原有的 → 删除。挑不到存货记 N/A。可选 |
+| `mo-components-add-delete` | 生产订单子件增删改（`mo_comps`，走 U8 生产订单卡片同一套 BF 保存）：新建生产订单（未审核）→ 预演新增子件不改单据 → 新增一个另挑的允许做 BOM 子件的存货：原有子件 `AllocateId`、数量不变，响应 `details[].components` 带新 `allocate_id` → 删除它：子件回到新增前 → 删除订单。挑不到存货记 N/A。可选 |
 | `mo-components-update-qty` | 同上（未审核）：第一个子件数量翻倍，`AllocateId` 不变、其余子件不变 → 删除订单。可选 |
 | `mo-components-audited-qty` | 同上（已审核）：审核后第一个子件（未领料）数量加 1，仍已审核、`AllocateId` 不变 → 弃审、删除。可选 |
 | `mo-components-delete-issued` | 同上（已审核）：领一个子件（材料出库）后删除它 409 `state_mismatch`，子件仍在 → 删出库单、弃审、删除。没有可领料的子件记 N/A。可选 |
@@ -211,7 +223,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `arrival-reject-cycle` | 到货拒收单（`assem_reject`）：挑本币供应商、外购免检的简单存货、仓库、部门、采购类型（「普通业务必有订单」打开时 N/A），新建无来源蓝字到货单 3 个并审核 → 生成拒收单 2 个（原行 `fRefuseQuantity` 2，拒收单 `iBillType=2`、红字、挂原行）→ 再拒收 2 个 409 → 到货单弃审 409 → 用 `type=arrival` 读拒收单 400 → 拒收单改 1 个（累计 1）→ 审核、弃审 → 删除（累计 0）→ 到货单弃审、删除。可选 |
 | `transfer-request-cycle` | 调拨申请单：两个不同的仓库和一种简单存货，新建 → 改数量并加一行（2 行、合计 3）→ 审核（不生单）→ 已审核删除 409 → 弃审 → 删除。可选 |
 | `transfer-from-request` | 调拨单参照调拨申请单（`transfer_gen`）：挑单同 `transfer-request-cycle`（另要求账套没开「允许超调拨申请调拨」），新建申请单（申请 3、核准 2）→ 审核 → 生单 3 个 409 → 生单 1 个（调拨单行带 `iTRIds`，申请单累计调拨 1）→ 申请单弃审 409 → 删除调拨单（累计调拨回 0）→ 弃审、删除申请单。可选 |
-| `stock-check-create-delete` | 盘点单：挑没有未审核盘点单的仓库和其中一种有现存量的简单存货，新建（只给实盘 1，账面由桥按现存量填，回读核对）→ 同一仓库再建 409 → 删除。审核（生成盘盈 / 盘亏单）不测。可选 |
+| `stock-check-create-delete` | 盘点单：挑没有未审核盘点单的仓库和其中一种有现存量的简单存货，新建（只给实盘 1，账面由桥按现存量填，回读核对）→ 同一仓库再建 409 → 删除。审核见 `stock-check-verify`。可选 |
 | `archive-customer-bank-write` / `archive-vendor-bank-write` | 客户、供应商银行账户（`ArcPartnerBank`，受控 SQL）：挑一个还没有账户的客户（供应商，优先档案上银行账号也为空的），账号现编（`E2E` + 时间）。第一个账户自动成为默认 → 新增非默认的第二个 → 第二个设为默认后第一个变成 0 → 删除默认账户、取消默认都是 409 `state_mismatch` → 换回默认 → 两个都删掉 → 读取 404。桥回读比较该客户全部账户的全部列。挑不到记 N/A；中途失败时先删非默认、后删默认 |
 | `archive-customer-contact-write` | 客户联系人（EAI `customerlinker`，U8 自动编号）：新增 `code` 写成 `<客户编码>:`（姓名、性别、手机）→ 从响应取 U8 编的 `code` → 读取 `cContactName` → 改备注 → 读取 `cMemo`、手机不变 → 删除 → 读取 404 |
 | `archive-vendor-contact-read` | 供应商联系人读取：列表 200；有数据时读一条（不写） |
@@ -222,6 +234,14 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `sale-return-create-free` | 无来源退货单（红字发货单，`vouchers/create` `type=sale_return`）：新建 → 读取 → 删除 → 读取 404，不受 `SA.bMustSO_ptxs` 限制；挑单同 `dispatch-nosrc`。可选 |
 | `sale-return-from-so` | 退货单参照销售订单（`source_type=sale_order`，`sale_return_so`）：挑累计发货数量（`iFHQuantity`）>= 1 的已审核订单行退 1 个，核对新行红字、挂订单行、`iCorID=0`，订单行 `fretquantity` +1、`iFHQuantity` −1，删除后回到原值。挑不到记 N/A。可选 |
 | `purchase-return-create-free` | 无来源采购退货单（红字到货单，`vouchers/create` `type=purchase_return`）：新建 → 读取 → 删除 → 读取 404，不受 `PU.bPTHavePO` 限制；挑单同 `arrival-nosrc`。可选 |
+| `material-out-multi-order` | 两张生产订单各领 2 个生成一张材料出库（`sources`）：表头 `iProOrderId` 是第一行的订单、`cMPoCode` 为空；两行改成 3 个和 1 个，审核、弃审、删除，两个子件的 `IssQty` 逐步同步。可选 |
+| `material-out-multi-project` | 两张生产订单生成一张材料出库，只有第二行带项目：第一行没有项目、第二行写入；项目不存在时 400，`field` 为 `sources.1.lines.0.citemcode`。没有两个可用项目记 N/A。可选 |
+| `material-out-return` | 先领 2 个再参照同一子件红字退 2 个：行数量为负、`IssQty` 减回，列表 `filter.red` 只在 true 时列出；红字改成退 1 个，审核、弃审、删除后回退。可选 |
+| `material-out-return-nosrc` | 无来源红字材料出库新增后删除。可选 |
+| `material-out-substitute` | 给未领料的子件设替代料（比例 2）后出库替代料 2 个：U8 建替代料子件行并记已领，原子件需用量减 1；删除后替代料子件已领量为 0，子件行由快照还原。可选 |
+| `product-in-multi-check` | 两张产品检验单各入 2 个生成一张产成品入库：检验单 `FsumQuantity`、订单行 `QualifiedInQty` 各自同步；两行改成 3 个和 1 个，审核、弃审、删除。可选 |
+| `product-in-over-receipt` | 入库数量比检验单剩余多 1：`ST.bOverMPIn` 关闭时 409，打开时由 U8 判断，保存成功的审核、弃审、删除后回退（U8 关闭了订单行时先打开）。可选 |
+| `product-in-return` | 先入 2 个再参照同一检验单红字退 1 个：累计数减 1，列表 `filter.red` 只在 true 时列出，审核、弃审、删除后回退。可选 |
 | `product-in-from-mo` | 产成品入库参照生产订单：挑不需检验、剩余 >= 2 的已审核订单行入 1 个，`QualifiedInQty` +1，删除后回到原值。订单行几乎都要检验的账套挑不到，记 N/A。可选 |
 | `product-in-mo-inspect` | 产成品入库参照需要检验（`QcFlag=1` 且 `ST.bQuality`）的生产订单行：409「需要检验」。可选 |
 | `qm-incoming-reject-cycle` / `qm-product-reject-cycle` / `qm-reject-bad-request` | 不良品处理单（`qm_reject`，QM05 / QM06）：挑造数 `qmr_*` 建的已审核检验单（合格 1、不良 1，`BREJFLAG=0`）→ 预演生单不留单 → 生单 1 行（来料拒收 `Sys01`；产品降级 `Sys03`，`cdiminvcode` 取检验单存货）→ 回读单号前缀 `LLBL` / `CPBL`、`CHECKID`、`IVTID` 355 / 356，检验单 `BREJFLAG=1` → 再生单 409 → 审核、弃审（受审批流控制时直接审核 409，跳过）→ 删除，`BREJFLAG` 回到 0；降级不给 `cdiminvcode` 预演 400。没有造数检验单、没有质量管理类不良原因（`Reason` `iReasontype=1`；造数步骤 `qm_reason` 经 `archives/create` 建 01）时 N/A |
@@ -254,6 +274,9 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `binned-sale-out-delete` / `sale-out-bin-split` / `sale-out-batch-override` | 有货位记录的销售出库删除（先清货位）；销售出库生单按货位拆行、改批号，删除后回退 |
 | `product-in-merged-check` | 参照合并检验的产品检验单（`BMERGECHECKFLAG=1`）按来源生成产成品入库（`qm_merged_in`）：`vouchers/load` 带 `merge_sources` → 别的检验单的来源 400 / 409 → 只对一个来源入库 1 个，表体 `imergecheckautoid`、`iMPoIds`、`cmocode`、`iCheckIdBaks`，表头无 `cMPoCode`，来源 / 检验单 / 订单行累计数各 +1 → 审核、弃审、删除后全部回退。账套没有合并检验数据时 N/A |
 | `qm04-merge-create-delete` | 产品检验单合并检验（`qm_merge`）：挑两条同存货、同辅计量单位的生产订单行，各生成一张产品报检单（1 个，未自动审核 N/A）→ 只给一条来源 400 → 两条报检行合并检验（`source_ids`）→ `BMERGECHECKFLAG=1`、合并明细 2 行指向这两条报检行、明细合计 = 表头，报检行累计检验各 1、`BFLAG=1` → `vouchers/load` 带 2 条 `merge_sources` → 再合并 409 → 删除检验单后表头、检验项目、合并明细都不在，报检行回到 0 → 删除两张报检单 |
+| `qm-merged-reject-cycle` / `qm03-merge-cycle` | 合并检验的不良品处理单、来料合并检验（`qm_merge_reject`）：产品（两条生产订单行）/ 来料（同一到货行分两张报检单）各报 1 个 → 合并检验，每条不良 1 → 审批通过 → 来源行给检验单 ID 400 → 按两条合并明细各生成一张处理单，`merge_sources` 的 `reject_remaining` 随之变 0，重复 409 → 审核、弃审（受审批流控制时走审批流，没有发布时跳过）→ 删除后明细标记和报检行累计检验回到 0。没有已发布的审批流、挑不到数据时 N/A |
+| `qm02-over-inspect` | 产品报检单超生产订单数量（`qm_over_inspect`）：改「产品报检控制方式」，严格控制 409（U8 原文）→ 提示不控制、不检查时可超量 → 删除后累计报检回到原值 → 还原选项。账套不按生产订单控制时 N/A |
+| `qm02-hand-number` | 产品报检单允许手工改号（`qm_over_inspect`）：打开 `VoucherNumber.bAllowHandWork`（QM02），严格控制下超量 409 且 `VoucherHistory` 流水不变 → 不检查时生成，流水增加、单号按编号规则 → 删除、还原两个选项。账套不按生产订单控制时 N/A |
 | `qm-other-read` | 其他报检单、其他检验单只读（`qm_other_read`）：两种各取一页列表，行不带 `wf` / `wf_state` / `current_auditor`、`check_type=OTH`，其他报检单来源三列为空、其他检验单有 `inspect_id` → `keys_only` 主键同完整列表 → 翻页 → 读取首行（其他检验单的 `INSPECTID` 能读出其他报检单）→ `vouchers/search` 按单号找回。账套没有这两类单据时 N/A |
 | `qm-other-cycle` | 其他报检单新增、其他检验单生单的一整轮（`qm_other_write`）：照最近一张真实的其他检验单挑存货、检验员、检验部门、检验方案，模板（VT 361 / 365）必输的自定义项照抄最近一张同类单据 → 预演新增（最大 ID 不变）→ 新增 1 行，桥按选项补审核（没做时响应带 `auto_verify_error`）→ 其他报检单弃审、审核（没审核的直接审核）→ 预演生单 → 生单（一张检验单挂在报检单行上、行 `BFLAG=1`、`IsWfControlled=0`、未审核）→ 再生单 409（万一 200，第二张也清理）→ 已有检验单的报检单弃审 409 → 审核 → 弃审 → 删除检验单（`BFLAG` 回 NULL / 0）→ 删除报检单（先弃审，`unverified=true`）→ 按两个 ID 计数归零。失败时尽力弃审、删除新单。账套没有真实的其他检验单时 N/A |
 | `qm03-update-split` / `qm04-update-split` | 检验单修改（`qm_update`）：照 `qm01-create-delete` / `qm02-create-delete` 建到检验单（全部合格），预演修改（结论、数量、`ufts` 不变）→ 改成不良 1（来料）/ 让步 1（产品，另带让步接收核准人 `cYielderCode`，挑在职人员）、带原因 → 回读结论和三个数量、修改人是本操作员、报检单行累计不变 → 倒序删除。挑不到质量管理类原因码时 N/A |
@@ -264,7 +287,10 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `stock-position-clear` / `-line` / `-negative-409` / `-closed-409` | 取消货位（`stock_pos_clear`，`vouchers/position_clear`）：带货位的其他出库整单取消（预演不落库、货位存量复原、单据仍在、再取消 409）；其他入库两行按行取消（未知行 400）；取消会让货位结存为负时 409 `u8_rejected` 且数据不变；库存已结账月份 409 `period_closed`（没有这样的单据记 N/A） |
 | `stock-lines-cap-500` / `-over-400` / `-dry` / `stock-body-limit-400` | 单据行数上限与请求体上限（`stock_lines_cap`）：500 行 `other_in` 新增、全量改数量、删除并记录耗时；501 行拒绝 400 且无落库；500 行预演 `rollback` 且 `lines_total=500`；超 `512 KiB` 请求体 400 |
 | `stock-pos-reassign` / `-with-add` / `-after-clear` / `-clear-empty` / `-dry` / `stock-pos-multibin-409` / `stock-pos-qty-binned-409` / `stock-pos-invalid-400` / `stock-pos-outbound` / `stock-pos-outbound-reassign` / `stock-pos-opening-reassign` | 已有行货位修改与台账回读（`stock_positions_edit`）：`other_in` 改货位、同请求改货位并向同货位 `op=add`、取消货位后重指派、`08` / `01` `cposition=""` 清空、预演回滚；多货位行 409、有货位行减数量 409、异仓 / 非末级 / 不存在货位与非货位仓 400；出库单改空货位 409 零出库；出库单（`09` / `32`）与期初结存单（`34`）成功改货位并核对台账 |
-| `stock-check-update` / `-dry` / `-verified-409` | 盘点单修改（`stock_check_update`）：改实盘重算盘盈盘亏并提交前核对、增删行、换仓库 409；预演回滚原值不变；已审核盘点单 409 |
+| `stock-project-cycle` / `stock-red-other-cycle` / `stock-project-sourced` | 出入库单表体项目与其他入出库红字（`stock_project`）：其他入库、其他出库行带项目新增 → 预演、换、空串清空、加行 → 审核弃审 → 删除，不成对、不存在、已关闭 400；负数量行新增、改数量、货位、审核后现存量与货位结存、删除后复原，数量 0 与件数、金额符号不符 400；采购入库（订单、到货单、无来源红字）、材料出库（无来源、生产订单）、产成品入库（产品检验单）、销售出库（发货单）的项目。没有数据的部分略过 |
+| `stock-multibin-in` / `stock-multibin-out` / `stock-multibin-bad-400` / `stock-multibin-kinds` / `stock-multibin-sources` | 一行分到多个货位（`stock_multibin`、`stock_multibin_kinds`、`stock_multibin_sources`）：其他入库新增、改分配和数量、加行、预演、按行取消、改为一个货位、审核弃审、删除，货位存量与货位记录一致；其他出库一行从两个货位出，超过结存 409；合计不符、重复、不存在的货位 400；采购入库（订单、无来源红字）、材料出库（无来源、生产订单）、产成品入库（产品检验单）、销售出库（发货单）各走一遍；到货单、两张采购订单、两张生产订单、自建生产订单、退货单（红字）各走一遍，整单取消、换存货并重新指定。没有数据的部分略过 |
+| `stock-check-update` / `-dry` / `-verified-409` | 盘点单修改（`stock_check_update`）：改实盘（账面、调整数量不变）、增删行、换仓库 409；预演回滚原值不变；已审核盘点单 409 |
+| `stock-check-verify` / `-batch` / `-dry` | 盘点单审核（`stock_check_verify`）：一盈一亏、只盈、只亏、无差异各建一张，审核后核对生成的盘盈其他入库、盘亏其他出库（来源、业务类型、存货、批号、数量）与响应 `generated` 一致，已审核删除 409，弃审后生成单随之删除；批次存货（自建）同样；审核预演回滚不留生成单 |
 | `arc-cus-fields-qualification` / `-400` / `-dry` / `fa-card-edit-more` / `-400` / `arc-expense-item-cycle` / `-in-use-409` / `note-ap-discount-refused` | 档案扩展字段与应付票据拒绝（`archive_fields_more`）：客户主要供应商与 19 项资质字段读写还原、倒置日期 400 / 未知供应商 409、预演；固定资产卡片 8 项扩展字段（含小数与 `>=1e6`，可选）读写还原与 400；费用项目缺分类 409 / 预演 / 增改删与使用中删除 409；应付票据贴现 / 背书 400 统一文案 |
 | `qm11-update-nodown` / `qm11-update-verified-409` | 其他报检单修改（`qm_other_update`）：弃审 → 预演 → 改 `cDefine10` → 回读、`ufts` 变 → 审核 → 删除；已审核时修改 409、单据不变。数据同 `qm-other-cycle`，没有时 N/A |
 | `qm15-update-cycle` / `qm15-update-verified-409` | 其他检验单修改：生单后预演 → 改成不良 1（不带原因：原因是让步接收原因）、结论、`cDefine10`、第一个检验项目的单项判定 → 回读、`ufts` 变、修改人 → 审核、弃审 → 删除；已审核时修改 409、单据不变，弃审后删除 |
@@ -276,7 +302,7 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `purchase-in-gen-position-bad` | 采购入库生单的货位校验（参照来料检验单、采购订单）：货位仓不带货位、货位不存在、普通仓带货位 400 `lines.0.cposition`，仓库不存在 400 `head.cwhcode`，都不调用 U8；意外保存就删掉并记 FAIL |
 | `purchase-in-shelf-made` | 保质期存货的无来源采购入库（`made_inv`）：按挑到的外购简单存货复制一个新存货，SQL 打开批次、保质期管理（30 天），再走 `purchase-in-shelf` 同一套入库和回读，记下 U8 补的有效期至、`cExpirationdate` → 删单 → 删掉该存货结存为 0 的现存量记录 → 删存货（删不掉只记说明，留给快照还原） |
 | `stock-serials` | 序列号（`stock_serials`）：其他入库带 `serials` 新增 → 读取核对 → 审核（`ST_SNState` 1 → 2）→ 其他出库带 `serials` 新增（3）→ 删除出库（回到 2）→ 拒绝路径（出库不在库的序列号 409 `u8_rejected`、个数与数量不符 400、非序列号存货 400）→ 弃审、删除入库（状态行清掉）。不改账套：没启用序列号管理或没有序列号管理的简单存货记 N/A；测试通道在调试会话里打开库存选项「启用序列号管理」并把一个没有现存量的简单存货设为序列号管理（会话结束随快照还原） |
-| `mo-allocate-fixed-scrap` / `mo-allocate-aux` | 生产订单子件（`mo_alloc`）：复制新母件、新建并审核物料清单（固定用量 + 损耗率；或自建固定换算组和挂它的子件、换算率 6 位小数），建生产订单后改数量 1 → 3：子件静态列不变、数量和件数按 U8 算法（`MoUpdateAlloc`）重算；辅计量子件按桥的 `CheckAux`：主用量等于辅用量 × 换算率（或其按数量小数位舍入的值，U8 展开时这样存）且主、辅两条算法的新数量相同时按算法重算，否则改数量应 409（「辅计量用量与主用量不一致」或「按主计量和辅计量算出的新数量不同」）且子件不变；新建时的展开结果只记录（SQL 输出留在报告目录）→ 删订单、弃审删物料清单、删自建档案。这三条是观察型用例（`CaseSpec.observe`），PASS 时报告说明带上实测值 |
+| `mo-allocate-fixed-scrap` / `mo-allocate-aux` | 生产订单子件（`mo_alloc`）：自建母件和物料清单（固定用量 + 损耗率；或辅计量子件），建订单后数量 1 → 3：静态列不变，变动用量子件的数量、件数按比例重算，固定用量不变；然后全部删除。观察型用例，PASS 时说明带实测值 |
 | `mo-generate-ato` / `mo-generate-bad` | ATO 生产订单参照销售订单生成（`mo_gen_ato`、`mo_gen_bad`，用造数步骤 `ato` 的固定数据，测试数据没有 `ato.*` 时 N/A）。ato：两行（不选配 2 个、选配 1 个）预演 200 `validate`、最大 MoId 不变 → 生成：只新增一张订单，响应 `lines` 2、`details` 按请求顺序（`source_line_id`、`cust_bom` false / true）、`allocates` 等于子件行数；订单行存货是普通 ATO 件 / ATO 模型，`OrdFlag` 1、`OrderType` 1、`OrderDId` 是销售订单行、`CustBomId` 0 / `ato.cbom_id`，需求跟踪键按 `Usp_MO_GenMoFromSo`（选配行是这一行销售订单，不选配行照需求跟踪方式）；子件按 U8 的展开：不选配行按普通 ATO 件的标准物料清单（第一层和虚拟件下都只取不选配的子件、虚拟件本身不进子件表），只有必选子件；选配行是选配结果里的末级子件；两行已下达数量（`iMoQuantity`）各加 2、1 → 第 1 行再生成「剩余 + 1」个：账套不许超计划下达（`mom_parameter.RlsOverPlanFlag` = 0）时 409「超过可生单数量」，允许时（U8 和桥都放行）只发预演、应 200 `validate`，回归不改这个参数；两种都核对没有新订单行、已下达数量不变 → 删除订单，记下 U8 是否退回已下达数量（观察型）。bad：缺 `mo_type`、未知字段、来源行重复、来源行不在订单上 400，别的订单里非 ATO 模型的行、未审核订单 409，最大 MoId 不变 |
 | `sale-out-trim-multi` / `sale-out-trim-compensate` / `dry-sale-out-lines` | 销售出库按行部分生单的单事务修整、回滚与预演（`sale_out_trim`）：multi 自建 3 行订单、两个仓库的发货单（A 2、B 1 / C 1）只出 A 1，同一事务内改数量、删行、整张删另一仓库的出库单，只返回保留的一张，累计出库 1 / 0 / 0，删除后回 0；compensate 在货位仓建发货单后用 SQL 给自建发货行写货位，按行出 1 时生成单有货位记录、修整拒绝，整笔事务回滚 → 409 `u8_rejected`「生成的销售出库单有货位记录…」，没有出库单、累计出库和货位存量回到生成前（504 记 FAIL；修整没失败或 MakeOutVouch 即被拒记 N/A）；dry-sale-out-lines 自建 2 行发货单（2、1）对第 1 行发 `dry_run: true` 按行出 1，断言预览含 1 张修整后的 `sale_out`（1 行数量 1）、无 `not_previewed`、库里无出库单且 `fOutQuantity` 保持 0 / 0。挑不到数据记 N/A |
 | `compose-sale-out-lines` / `compose-sale-out-lines-bin` / `compose-sale-out-lines-neg` | 销售出库按行生单参与组合写入（`compose_sale_out`）：自建订单、发货单，「按行出 1 → 审核」一个事务，核对出库单行、审核人、累计出库、现存量（bin 另核对货位记录与货位存量），「弃审 → 删除」一个事务后全部回到生成前；neg 在审核后接 `compose/fail`，两轮核对触及的表无残留，且出库单、累计出库、现存量、货位存量与生成前相同（只在测试通道跑）。挑不到数据记 N/A |
@@ -317,6 +343,9 @@ python -m unittest discover -s co/e2e/tests -t .   # 离线单元测试
 | `sale-invoice-rate` | 蓝字销售发票参照外币发货单指定汇率（`invoice_rate`，表头 `iexchrate`；没有外币时 N/A）：在不管货位、可用量 ≥ 4 的仓库自建外币订单 2（币种取账套可用的外币，含税单价 100、汇率 7.1，审核）→ 参照生成发货单 2（审核，汇率 7.1）→ 汇率 0 被拒 400，累计开票和发票行数不变 → 不给汇率：发票汇率 7.1、本币 = 原币 × 7.1，删除 → 预演汇率 7.1357：两者不变 → 汇率 7.1357：表头是它，原币各列与不给时相同，本币单价、无税金额、税额、价税合计按它折算，删除 → 汇率 7.1357 加 `isum` 200.6：两个都是请求值，本币按它折算，删除 → 累计开票回到原值 → 弃审删除发货单、订单。每张发票自动复查 `vouchers/parity`。发票不复核。第一次失败先看审计「本币核对」 |
 | `dispatch-gen-line-bdefine` | 发货单参照销售订单生单的表体扩展自定义项（`dispatch_line_bdefine`）：按列目录查 `DispatchLists_extradefine` 的 `cbdefine5` / `6` / `7`（账套没有的列跳过并在说明里写明，三列都没有记 N/A），按列类型给两行各编不同的值（文本截到列宽、数值 3 / 4、日期今天 / 昨天）→ 在不管货位、可用量 ≥ 4 的仓库自建 2 行订单（各 2 个，审核）→ 拒绝：账套没有的一列 `cbdefineN`（编号最大的）400「账套没有扩展自定义项」，挂两条订单行的发货单行仍为 0 → 预演：`dry_run=true`，发货单行仍为 0，`docs` 的两条发货单行（按 `iSOsID`）各读回自己的值 → 正式（带幂等键）：`lines`=2，库里（按 `iDLsID`）和 `vouchers/load` 各行读回自己的值、没有串行 → 同一键同一正文重放：同一张发货单，发货单行仍为 2 → 删除发货单、弃审删除订单。清理前按用例自己的订单行对账（响应 504、没给 id、预演误落库的发货单也删），清理后按订单行和记下的 `iDLsID` 核对发货单行、扩展表行都没有。请求明确给出各列，不依赖 U8 从订单行抄 |
 | `purchase-in-from-arrival` | 采购入库参照到货单（`pu_arrival_in`，可选）：订单 2 → 审核 → 到货 2 → 审核 → 入库 3 个 409 → 带 `lines` 入库 1：来源 `采购到货单`、`ipurarriveid` 指回到货单、1 行、到货行 `fValidInQuan` +1 → 审核 → 弃审 → 删除（回 0）→ 整单生成（数量 2、`fValidInQuan` 2）→ 删除回 0，倒序清理。「普通业务必有订单」开关两种状态都能跑 |
+| `purchase-in-multi-order` | 采购入库、到货单各参照两张采购订单（`pu_multi_source`，可选）：预演后累计数不变 → 生成：`source_ids`、表头订单号是第一张、每行指向自己的订单、累计数 1 / 2 → 修改新增第三张订单的行 → 审核、弃审、删除归零；另一家供应商的订单合单 409（`field` 为 `sources.1`） |
+| `purchase-in-multi-arrival` | 采购入库参照两张到货单：表头到货单号、主键、订单号为空，每行指向自己的到货行 → 审核、弃审、删除 → 参照一张生成后修改新增另一张的行，表头改为空 → 删除 |
+| `purchase-in-multi-check` | 采购入库参照两张可入库的来料检验单各 1 个：检验单累计入库各加 1 → 审核、弃审、删除后还原；挑不到 N/A |
 | `arrival-close` | 到货单关闭、打开（`arrival_close`，可选）：订单 2 → 审核 → 到货 2 → 未审核关闭 409 → 审核 → 关闭预演（`mode=rollback`，状态不变）→ 整单关闭：响应 `closed`、`closed_by` 等于表头 `ccloser`，表头 `dclosedate`、各行 `cbcloser` / `dlineclosedate` 都有值 → 再关 409 → 整单打开：全部清空，倒序清理（中途失败先打开） |
 | `arrival-close-lines` | 到货单按行关闭、打开（同上，可选）：两行订单 → 审核 → 参照两行生成到货单 → 审核 → 只关第一行（`line_ids`）：响应和回读都是第一行关闭、第二行和表头未关 → 该行再关 409 → 只打开该行：全部未关闭。关闭请求失败但回读已关闭（如 504）也先整单打开再清理 |
 | `purchase-settle-manual-partial` / `purchase-settle-rd-offset` / `purchase-settle-inv-offset` | 采购手工结算（`pu_settle_manual`，测试账套，可选）。partial：蓝字入库 2 → 审核 → 发票 2 → 采购复核 → 预演结算 1（200，没有结算行）→ 配对结算 1：入库行、发票行各已结算 1，没有结算日期，金额是发票的一半，入库行 `iPrice` / `iUnitCost` 不变 → 结算 2 个 409 → 删除后全部回 0。rd-offset：蓝字 +1、红字 −1 入库对冲，各已结算 ±1、没有发票行。inv-offset：蓝字、红字发票对冲（红票经 `PuInvRed`），各已结算 ±1，行和表头写结算日期，入库行已结算数不变，删除后清掉日期。入库来源随「普通业务必有订单」：开时红字链路走订单 → 到货 → 蓝字入库 → 退货单 → 红字入库。挑不到数据或结算月以前有采购未结账的月份记 N/A |
@@ -899,6 +928,22 @@ python -m co.e2e.reconcile --lane l802=… --pair dispatch_match cost_finished -
 - **输出**：运行目录（缺省通道 `report.dir/reconcile-<时间>/`，`--out` 可改；多条通道时 `--out` 下每条通道一个子目录）里的 `reconcile.json` 和 `reconcile.md`：每个配对的结论、行数、合计、两边计时（含组件的登录等待、GetSql、读取）和只读证明。报告只有期间、日期、计数和合计；行键差异（前 20 个）只在 `reconcile.json`，留在运行目录，不进 git。退出码：0 没有 `fail`、`error`；1 有；2 参数、配置或通道状态不允许运行。
 
 `python -m co.e2e.concurrency_probe --n 6 --rounds 3 [--mode burst|hold]` 验证同一操作员并发登录：只在 `session open` 之后跑（与 `session call` 同一把共享锁、同一条签名调用），只调 `login-check`、小的 `reports/mgmt/cash_stock`、小页 `archives/list`；`burst` 每轮并发 N 个，`hold` 在整份 `cash_stock` 运行期间顺序 3 次 `login-check`。打印表格和 JSON 汇总（另存会话目录 `calls/`），出现 422「登录状态不是 0」退出 1，其他非 200 且非 503 `busy`/`busy_timeout` 退出 2（含 429 `busy`，即队列已满；缺省 `--n` 不会出现）。
+
+### 单据读取比对
+
+改 `vouchers/load` 的读取实现时，证明响应与改动前逐字节相同（键的顺序、取值格式、错误）。在一个调试会话里做，只调 `vouchers/list` 和 `vouchers/load`：
+
+```bash
+$E2E open
+$E2E deploy                                              # 在改动前的源码目录里执行
+python -m co.e2e.load_compare dump --out <目录>/old       # 缺省每个类型按编号均匀取 200 张
+$E2E deploy                                              # 在改动后的源码目录里执行
+python -m co.e2e.load_compare dump --ids <目录>/old --out <目录>/new
+python -m co.e2e.load_compare diff <目录>/old <目录>/new
+$E2E close
+```
+
+`--operator-file` 换权限受限的操作员（列表权限不足时配合 `--ids`）。导出目录是账套里的单据内容，不提交。
 
 ### 每日设置监视
 

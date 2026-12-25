@@ -181,7 +181,7 @@ namespace U8Co
             Fails("open wildcard", Open("vouchers/*"), "没有这个编号");
             Fails("open question mark", Open("vouchers/create:?"), "没有这个编号");
             Fails("open sql", Open(ok, "gl/vouchers/unpost"), "open 不能开放 gl/vouchers/unpost：由受控 SQL 写入");
-            Fails("open no case", Open("vouchers/position_clear:sale_out"), "没有真实执行过的回归用例");
+            Fails("open no case", Open("vouchers/create:dispatch"), "没有真实执行过的回归用例");
             foreach (string key in new string[] { "type", "op", "voucher", "archives" })
             {
                 Dictionary<string, object> mixed = Open(ok);

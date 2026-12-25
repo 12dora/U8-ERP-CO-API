@@ -48,13 +48,25 @@ TRACE_KINDS = (
     "material_out",
     "product_in",
     "bom",
+    "arrival_reject",
+    "purchase_settle",
+    "transfer",
+    "transfer_request",
+    "material_app",
+    "other_in",
+    "other_out",
+    "shape_change",
+    "assembly",
+    "disassembly",
+    "position_adjust",
+    "stock_check",
 )
 _ID_MAX = 2147483647
 
 
 @dataclass(frozen=True)
 class OrderExecQuery:
-    """订单执行。ids 与 code、date_from、date_to、partner 二选一；None / 空串的字段不发送。"""
+    """订单执行。ids 与 code、date_from、date_to、partner、inv_code 二选一；None / 空串的字段不发送。"""
 
     type: str
     ids: tuple[int, ...] | None = None
@@ -65,6 +77,7 @@ class OrderExecQuery:
     only_open: bool | None = None
     after: str = ""
     limit: int | None = None
+    inv_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -93,6 +106,7 @@ def _filters(fields: dict[str, Any], query: OrderExecQuery) -> None:
     if query.date_from and query.date_to and query.date_from > query.date_to:
         raise ValueError("date_from 不能晚于 date_to")
     _put_optional(fields, "partner", query.partner and _text(query.partner, "往来单位 partner", 20))
+    _put_optional(fields, "inv_code", query.inv_code and _text(query.inv_code, "存货编码 inv_code", 60))
 
 
 def order_exec_fields(call: U8Call, query: OrderExecQuery) -> dict[str, Any]:
@@ -102,8 +116,8 @@ def order_exec_fields(call: U8Call, query: OrderExecQuery) -> dict[str, Any]:
     fields["type"] = query.type
     ids = _ids(query.ids)
     if ids is not None:
-        if query.code or query.date_from or query.date_to or query.partner:
-            raise ValueError("ids 不能和 code、date_from、date_to、partner 一起用")
+        if query.code or query.date_from or query.date_to or query.partner or query.inv_code:
+            raise ValueError("ids 不能和 code、date_from、date_to、partner、inv_code 一起用")
         fields["ids"] = ids
     _filters(fields, query)
     _put_flag(fields, "only_open", query.only_open)

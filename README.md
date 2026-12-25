@@ -37,13 +37,15 @@
 | API 服务 | `api/` | FastAPI；OIDC 鉴权、读写分级、账套白名单、写入策略、限流 |
 | 客户端 | `co/client` | Python SDK 与命令行 |
 | MCP 服务 | `mcp/` | 让 Claude Code、Cursor 等 AI 客户端读写 U8 |
-| 单据事件 | `events/` | 单据与档案的变化写入 Redis Streams |
+| 单据事件 | `events/` | 将单据、档案、票据、应收应付处理、总账凭证及现存量变化写入 Redis Streams，按账套选择数据源 |
 
 ## 功能
 
 | 领域 | 能力 |
 | --- | --- |
 | 单据 | 销售、采购、库存、生产、质量、应收应付：读取、新增、修改、删除、审核、关闭、参照生单 |
+| 生产制造 | 生产订单与子件、替代料、领退料、产品检验、产成品入库、用料与缺料查询 |
+| 采购与仓储 | 请购、订货、到货、来料检验、入库、开票、货位调拨与盘点、现存量及货位流水增量读取 |
 | 总账 | 凭证读写、审核、出纳签字、记账、红字冲销 |
 | 应收应付 | 核销、取消核销、制单、票据登记与处理 |
 | 基础档案 | 客户、供应商、存货、部门、人员、仓库等的读写 |
@@ -65,7 +67,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [快速开始](docs/getting-started.md) | 安装、客户端、端到端示例、升级 |
-| [快速调用](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [错误码](docs/guide/errors.md) | 第一次调用、公共参数、错误码 |
+| [快速调用](docs/guide/quickstart.md) · [采购、生产与仓储流程](docs/guide/flows.md) · [请求约定](docs/guide/conventions.md) · [错误码](docs/guide/errors.md) | 第一次调用、公共参数、错误码 |
 | [接口目录](docs/ref/) | 按模块、单据组织的接口页，每个操作一张卡片：路由、参数、字段、示例 |
 | [配置参考](docs/configuration.md) | 各组件配置、只读账套、写入策略 |
 | [架构](docs/architecture.md) | 请求流程、事务、审计、桥协议 |

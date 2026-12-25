@@ -74,6 +74,7 @@ from co.client.u8co_idem import key_fields, with_key  # 幂等键
 from co.client.u8co_qm import qm_head  # 检验单表头的 items
 from co.client.u8co_sale_out_joint import code_fields, joint_fields  # 销售出库单修改的 dispatch、reverify、unverify
 from co.client.u8co_gl_arc import U8CoGlArcMixin
+from co.client.u8co_stock import U8CoStockMixin  # 货位流水
 from co.client.u8co_arc_cus import U8CoArcCusMixin  # 客户主数据专用写入：专管业务员、字段、收货地址（改、增、删）
 from co.client.u8co_arc_invoice import U8CoArcInvoiceMixin  # 客户开票单位新增、删除、设默认
 from co.client.u8co_arc_person_sales import U8CoArcPersonSalesMixin  # 人员设置 / 取消业务员
@@ -81,8 +82,8 @@ from co.client.u8co_head_fix import U8CoHeadFixMixin  # 历史发货单表头修
 from co.client.u8co_doc_ops import U8CoDocOpsMixin  # 已审核单据变更、复合写入、取消货位、税额拆分修正、凭证复制、现金流量录入
 from co.client.u8co_compose import ComposeStep, compose_ref  # noqa: F401
 from co.client.u8co_so_defines import U8CoSoDefinesMixin  # 销售订单表头自定义项写入
-from co.client.u8co_invoice import U8CoInvoiceMixin  # 销售发票参照多张发货单（sources）
-from co.client.u8co_qm_merge import U8CoQmMergeMixin  # 产品检验单合并检验（source_ids）
+from co.client.u8co_invoice import U8CoInvoiceMixin  # 多张来源单据合并成一张发票（sources）
+from co.client.u8co_qm_merge import U8CoQmMergeMixin  # 检验单合并检验（source_ids）
 from co.client.u8co_reports import U8CoReportsMixin  # 只读报表
 from co.client.u8co_reports_uap import U8CoUapReportMixin, uap_timeout  # 通用报表（U8 报表组件，低频）
 from co.client.u8co_meta import U8CoMetaMixin  # 字段元数据
@@ -208,7 +209,7 @@ class U8CoClient(
     U8CoNotesRegMixin, U8CoNotesProcMixin, U8CoArapBadMixin, U8CoGlUnpostMixin, U8CoGlReverseMixin, U8CoMgmtGlMixin,
     U8CoMgmtSaMixin, U8CoForecastMixin, U8CoGlTransferMixin, U8CoArcCusMixin, U8CoArcInvoiceMixin, U8CoArcPersonSalesMixin,
     U8CoCompatMixin, U8CoUapReportMixin, U8CoHeadFixMixin, U8CoSoDefinesMixin,
-    U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin, U8CoDocOpsMixin, U8CoParityProfileMixin,
+    U8CoInvoiceMixin, U8CoQmMergeMixin, U8CoIaVoucherMixin, U8CoDocOpsMixin, U8CoParityProfileMixin, U8CoStockMixin,
 ):
     def __init__(self, base_url: str, secret_hex: str, timeout: float = 90, long_timeout: float = 1000) -> None:
         # long_timeout：存货核算记账、期末处理和经过存货核算的月末结账的超时（u8co_ia.is_long_call），不小于 timeout。

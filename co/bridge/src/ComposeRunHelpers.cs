@@ -136,7 +136,7 @@ namespace U8Co
             return body;
         }
 
-        static void ResetPerStepContext(WorkContext ctx, WorkItem stepItem)
+        internal static void ResetPerStepContext(WorkContext ctx, WorkItem stepItem)
         {
             ctx.Item = stepItem;
             ctx.WfBefore = null;
@@ -146,6 +146,7 @@ namespace U8Co
             ctx.SaleTaxDom = null;
             ctx.SaleTaxSchema = null;
             ctx.ParityWarnings = null;
+            ctx.Projects = null;
         }
 
         static WorkItem MakeTestStepItem(WorkItem outer, ComposeStep step)

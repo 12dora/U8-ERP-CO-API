@@ -50,6 +50,7 @@ namespace U8Co
             new string[] { "/u8co/v1/archives/list", Any },
             new string[] { "/u8co/v1/vouchers/list", Any },
             new string[] { "/u8co/v1/stock/current", Any },
+            new string[] { "/u8co/v1/stock/position_moves", Any },
             // 只读报表（Reports*.cs）：全是 SQL，只用 ctx.Conn 和登录日期。
             new string[] { "/u8co/v1/reports/close_status", Any },
             new string[] { "/u8co/v1/reports/gl_balance", Any },
@@ -87,13 +88,20 @@ namespace U8Co
             new string[] { "/u8co/v1/reports/mo_consumption", Any },
             // 生产订单明细（ReportsMfgMoLines*.cs）：同上。
             new string[] { "/u8co/v1/reports/mo_lines", Any },
+            // 生产订单子件明细、用料检查（ReportsMfgAlloc*.cs、ReportsMfgMaterial.cs）：同上。
+            new string[] { "/u8co/v1/reports/mo_allocations", Any },
+            new string[] { "/u8co/v1/reports/material_check", Any },
             // 库龄分析（ReportsStockAge*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/stock_age", Any },
             // 库存展望（ReportsStockForecast*.cs）：同上。
             new string[] { "/u8co/v1/reports/stock_forecast", Any },
-            // 采购综合统计、采购时效（ReportsPu*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
+            // 采购类报表（ReportsPu*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/purchase_analysis", Any },
             new string[] { "/u8co/v1/reports/arrival_otif", Any },
+            new string[] { "/u8co/v1/reports/purchase_price_history", Any },
+            new string[] { "/u8co/v1/reports/inspection_pending", Any },
+            new string[] { "/u8co/v1/reports/unbilled_receipts", Any },
+            new string[] { "/u8co/v1/reports/purchase_receipts_daily", Any },
             // 销售订单执行、单据历史价格、客户流失（ReportsSa*.cs）：只用 ctx.Conn、账套号、登录日期和权限快照。
             new string[] { "/u8co/v1/reports/open_orders", Any },
             new string[] { "/u8co/v1/reports/sales_price_history", Any },
@@ -191,6 +199,11 @@ namespace U8Co
 
         static bool Listed(string path, string type)
         {
+            // 读 U8 视图的采购、库存单据（ViewRead 登记）。
+            if (path == LoadPath && ViewRead.Has(type))
+            {
+                return true;
+            }
             for (int i = 0; i < SqlReads.Length; i++)
             {
                 string[] row = SqlReads[i];

@@ -131,7 +131,7 @@ namespace U8Co
             s.NonZero = OptBool(body, "nonzero", true);
             if (name == "position_stock")
             {
-                s.Position = OptPrefix(body, "position");
+                s.Position = OptPosition(body);
                 return;
             }
             s.ExpiringBefore = GlReq.OptDate(GlReq.Field(body, "expiring_before"), "expiring_before");
@@ -227,6 +227,22 @@ namespace U8Co
                 throw GlReq.Bad(key + " 格式无效", key);
             }
             return (string)raw;
+        }
+
+        // 货位编码前缀：货位编码是档案里的文本，只限长度、不含控制字符（货位流水、货位存量共用）。缺省为空串。
+        internal static string OptPosition(Dictionary<string, object> body)
+        {
+            object raw = GlReq.Field(body, "position");
+            if (raw == null)
+            {
+                return "";
+            }
+            string text = raw as string;
+            if (text == null || text.Length == 0 || text.Length > 40 || ListArgs.HasControl(text))
+            {
+                throw GlReq.Bad("position 必须是 1 到 40 个字符的字符串", "position");
+            }
+            return text;
         }
 
         static string OptText(Dictionary<string, object> body, string key, int max)

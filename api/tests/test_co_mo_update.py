@@ -73,7 +73,6 @@ def test_other_update_has_no_mo_fields() -> None:
     [
         _body(),
         _body({"mo_code": "X"}),
-        _body({"remark": "  "}),
         _body({"remark": "X" * 256}),
         _body(lines=[{"op": "add", "qty": 1}]),
         _body(lines=[{"op": "delete", "line_id": 7}]),
@@ -88,13 +87,14 @@ def test_other_update_has_no_mo_fields() -> None:
         _body(lines=[dict(_EDIT, qty=0.0000001)]),
         _body(lines=[dict(_EDIT, qty="2")]),
         _body(lines=[dict(_EDIT, start_date="2026-10-03")]),
+        _body(lines=[dict(_EDIT, start_date="2026-9-30")]),
+        _body(lines=[dict(_EDIT, mo_type="X" * 21)]),
+        _body(lines=[dict(_EDIT, wh_code="X" * 11)]),
+        _body(lines=[dict(_EDIT, inv_code="")]),
         _body(lines=[dict(_EDIT, due_date="2026-9-30")]),
-        _body(lines=[dict(_EDIT, remark="")]),
-        _body(lines=[dict(_EDIT, define22="")]),
         _body(lines=[dict(_EDIT, define22="X" * 61)]),
         _body(lines=[dict(_EDIT, define28="X" * 121)]),
         _body(lines=[dict(_EDIT, define26="1")]),
-        _body(lines=[dict(_EDIT, wh_code="01")]),
         _body(lines=[dict(_EDIT, inv_code=" ")]),
         _body(lines=[dict(_EDIT, line_id=n) for n in range(1, 52)]),
     ],
@@ -106,13 +106,32 @@ def test_mo_update_rejects_before_the_bridge(body: dict) -> None:
     assert fake.calls == []
 
 
+def test_mo_update_accepts_plan_fields_and_clearing() -> None:
+    fake = _MoBridge()
+    lines = [
+        {"op": "update", "line_id": 7, "start_date": "2026-10-01", "mo_type": "1", "dept_code": "D01", "wh_code": "01"},
+        {"op": "update", "line_id": 8, "remark": "", "define22": "", "wh_code": ""},
+    ]
+    done = _client(fake).post(_UPDATE, json=_body(lines=lines))
+    assert done.status_code == 200, done.text
+    assert fake.calls[-1][1]["lines"] == lines
+
+
 def test_mo_update_accepts_long_defines_and_head_only() -> None:
     fake = _MoBridge()
     done = _client(fake).post(_UPDATE, json=_body(lines=[dict(_EDIT, define28="X" * 120, define22="X" * 60, inv_code="P001")]))
     assert done.status_code == 200, done.text
+    cleared = _client(fake).post(_UPDATE, json=_body({"remark": ""}))
+    assert cleared.status_code == 200, cleared.text
     head_only = _client(fake).post(_UPDATE, json=_body({"remark": "只改备注"}))
     assert head_only.status_code == 200, head_only.text
     assert fake.calls[-1][1]["head"] == {"remark": "只改备注"}
+
+
+def test_mo_update_compares_parsed_dates() -> None:
+    line = dict(_EDIT, start_date="2026-01-15", due_date=" 2026-01-16")
+    done = _client(_MoBridge()).post(_UPDATE, json=_body(lines=[line]))
+    assert done.status_code == 200, done.text
 
 
 @pytest.mark.parametrize(

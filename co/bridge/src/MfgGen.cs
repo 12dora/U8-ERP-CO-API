@@ -8,47 +8,68 @@ namespace U8Co
     // VoucherCO.Insert（11 / 10），U8 自己回写 mom_moallocate.IssQty、mom_orderdetail.QualifiedInQty、QMCHECKVOUCHER.FsumQuantity。
     internal static partial class MfgGen
     {
-        public static ApiResult MaterialOut(WorkContext ctx, int moId, Dictionary<string, object> head, object[] lines)
+        const string CheckSource = "qm_product_check";
+        const string MoSource = "production_order";
+
+        // 参照生产订单（id 是 MoId）；一张或多张来源（GenSources）同一条路径。
+        public static ApiResult MaterialOut(WorkContext ctx, int sourceId, Dictionary<string, object> head, object[] lines)
         {
+            string source = SourceOf(ctx, MoSource);
             // 参照领料申请单（MaterialAppOut，id 是申请单 ID）。
-            if (ctx.Item != null && ctx.Item.Source != null && ctx.Item.Source.Name == U8Co.MaterialApp.KindName)
+            if (source == U8Co.MaterialApp.KindName)
             {
-                return OutFromApp(ctx, moId, head, lines);
+                return OutFromApp(ctx, sourceId, head, lines);
             }
-            VoucherKind kind = NeedKind("material_out");
-            MfgReq.CheckGenerate(kind, head, lines);
-            MfgJob job = NewJob(ctx, kind, head, "production_order", moId);
-            job.Src = LoadMo(ctx.Conn, moId, lines, job.Lines);
-            job.RdCode = MfgReq.NeedRd(head, false);
-            job.DeptCode = Or(MfgReq.Text(head, "cdepcode"), CoRows.Col(job.Src, "MDeptCode"));
-            CheckArchives(ctx.Conn, job, false);
+            MfgJob job = NewJob(ctx, NeedKind("material_out"), head, source, sourceId);
+            TakeSources(job, lines);
+            LoadAll(job, LoadMo);
+            Settle(job, false);
+            GuardOut(job);
             return Insert(job);
         }
 
-        public static ApiResult ProductIn(WorkContext ctx, int checkId, Dictionary<string, object> head, object[] lines)
+        // 参照产品检验单、产品不良品处理单（MfgGenRej）或生产订单（MfgGenMo）。
+        public static ApiResult ProductIn(WorkContext ctx, int sourceId, Dictionary<string, object> head, object[] lines)
         {
-            if (ctx.Item != null && ctx.Item.Source != null && ctx.Item.Source.Name == "qm_product_reject")
-            {
-                return ProductInReject(ctx, checkId, head, lines);
-            }
-            // 参照生产订单（MfgGenMo，id 是 MoId）。
-            if (ctx.Item != null && ctx.Item.Source != null && ctx.Item.Source.Name == "production_order")
-            {
-                return ProductInMo(ctx, checkId, head, lines);
-            }
-            VoucherKind kind = NeedKind("product_in");
-            MfgReq.CheckGenerate(kind, head, lines, "qm_product_check");
-            MfgJob job = NewJob(ctx, kind, head, "qm_product_check", checkId);
-            job.Src = LoadCheck(ctx.Conn, checkId, lines, job.Lines);
-            job.Merged = CoRows.Col(job.Src, "Merged") == "1";
-            job.RdCode = MfgReq.NeedRd(head, true);
-            job.DeptCode = Or(MfgReq.Text(head, "cdepcode"), CoRows.Col(job.Src, "MDeptCode"));
-            CheckArchives(ctx.Conn, job, true);
-            if (job.Merged)
-            {
-                GuardMerge(job);
-            }
+            string source = SourceOf(ctx, CheckSource);
+            MfgJob job = NewJob(ctx, NeedKind("product_in"), head, source, sourceId);
+            TakeSources(job, lines);
+            job.Capped = !job.Red && !OverAllowed(ctx.Conn);
+            LoadAll(job, InLoader(source));
+            Settle(job, true);
+            GuardIn(job, job.Capped);
             return Insert(job);
+        }
+
+        static LoadSource InLoader(string source)
+        {
+            if (source == RejSrc.Product.Source)
+            {
+                return LoadReject;
+            }
+            return source == MoSource ? new LoadSource(LoadMoLines) : LoadCheck;
+        }
+
+        static string SourceOf(WorkContext ctx, string fallback)
+        {
+            return ctx.Item != null && ctx.Item.Source != null && ctx.Item.Source.Name != null ? ctx.Item.Source.Name : fallback;
+        }
+
+        static void TakeSources(MfgJob job, object[] lines)
+        {
+            WorkItem item = job.Ctx.Item;
+            job.Multi = item != null && item.GenSources != null;
+            job.Sources = GenSources.Of(item, job.SourceId, lines);
+            MfgReq.CheckSources(job.Kind, job.Head, job.Sources, job.Multi, job.Source.Name);
+            job.Red = StockCo.RedHead(job.Head);
+        }
+
+        // 收发类别、部门（缺省取第一行的订单部门）和档案。
+        static void Settle(MfgJob job, bool inbound)
+        {
+            job.RdCode = MfgReq.NeedRd(job.Head, inbound);
+            job.DeptCode = Or(MfgReq.Text(job.Head, "cdepcode"), CoRows.Col(job.Src, "MDeptCode"));
+            CheckArchives(job.Ctx.Conn, job, inbound);
         }
 
         static MfgJob NewJob(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, string source, int sourceId)
@@ -87,6 +108,7 @@ namespace U8Co
                 domH = Blank(ctx.Conn, job.Kind, true);
                 domB = Blank(ctx.Conn, job.Kind, false);
                 StampAll(job, domH, domB);
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -95,14 +117,10 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.InsertArgs(job.Kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
-                job.Args = args;
-                job.Code = code;
                 at.Before = job.Before;
                 at.After = job.After;
-                DryRun.Touched(job.Source, job.SourceId);
-                StockCall.RunAt(ctx, co, at);
-                int newId = Confirmed(ctx, job.Kind, code, args[6]);
-                return AfterSaved(job, newId, code);
+                TouchSources(job);
+                return RunSaved(job, co, StockPosLines.WrapNew(ctx, co, job.Kind, at), domH);
             }
             finally
             {
@@ -111,6 +129,15 @@ namespace U8Co
                 ComUtil.Final(domB);
                 ComUtil.Final(domH);
                 ComUtil.Final(co);
+            }
+        }
+
+        static void TouchSources(MfgJob job)
+        {
+            DryRun.Touched(job.Source, job.SourceId);
+            for (int i = 1; job.Sources != null && i < job.Sources.Length; i++)
+            {
+                DryRun.Touched(job.Source, job.Sources[i].Id);
             }
         }
 
@@ -137,39 +164,50 @@ namespace U8Co
             return rows[0];
         }
 
-        // Insert 已提交。新主键先认 vouchid，再按单号在新连接上找；都读不到就是结果未知。
-        static int Confirmed(WorkContext ctx, VoucherKind kind, string code, object raw)
+        // 执行 Insert。提交前先认定新单（SavedVoucher.Settle：主键只认 U8 给的，单号按主键读回），再做 at 上原有的核对；
+        // 核对、预演、幂等登记和响应都用认定的主键和单号。提交后按主键在新连接上回读。
+        static ApiResult RunSaved(MfgJob job, object co, StockAt at, object domH)
         {
-            try
+            StockCheck before = at.Before;
+            StockCheck after = at.After;
+            int max = -1;
+            at.Before = delegate(object conn)
             {
-                int id = StockCall.NewId(ctx, raw);
-                if (id > 0 && FreshId(ctx, kind, kind.IdColumn, id) > 0)
+                max = SavedVoucher.MaxBefore(conn, job.Kind.Name);
+                if (before != null)
                 {
-                    return id;
+                    before(conn);
                 }
-                string no = code == null ? "" : code.Trim();
-                id = no.Length == 0 ? 0 : FreshId(ctx, kind, kind.CodeColumn, no);
-                if (id > 0)
-                {
-                    return id;
-                }
-            }
-            catch (Exception ex)
+            };
+            at.After = delegate(object conn)
             {
-                CoRows.Note(ctx.Item, "MfgGen " + ex.Message);
-            }
-            throw new BridgeException(504, "outcome_unknown", Unknown(0, code));
+                SettleNew(job, conn, SavedVoucher.Ask(job.Kind.Name, at.Args[6], domH, job.Kind.IdColumn, max));
+                at.Args[6] = job.NewId;
+                if (after != null)
+                {
+                    after(conn);
+                }
+            };
+            StockCall.RunAt(job.Ctx, co, at);
+            return AfterSaved(job, job.NewId, job.NewCode);
         }
 
-        static int FreshId(WorkContext ctx, VoucherKind kind, string column, object arg)
+        static void SettleNew(MfgJob job, object conn, SavedAsk ask)
+        {
+            job.NewId = SavedVoucher.Settle(conn, job.Ctx.Item, ask);
+            job.NewCode = ask.SavedCode;
+            IdemMark.Result(job.Kind.Name, job.NewId, job.NewCode);
+        }
+
+        static int FreshId(WorkContext ctx, VoucherKind kind, int id)
         {
             object conn = null;
             try
             {
                 conn = ctx.OpenFresh();
                 string sql = "select convert(varchar(20), " + kind.IdColumn + ") from " + kind.HeadTable
-                    + " where " + column + "=?";
-                List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { arg }, 2);
+                    + " where " + kind.IdColumn + "=?";
+                List<Dictionary<string, object>> rows = Rows.Query(conn, sql, new object[] { id }, 2);
                 if (rows == null || rows.Count != 1)
                 {
                     return 0;
@@ -190,7 +228,12 @@ namespace U8Co
         {
             try
             {
-                return EditMsg.Saved(job.Ctx, job.Kind, id, job.Source, job.SourceId);
+                ApiResult saved = EditMsg.Saved(job.Ctx, job.Kind, id, job.Source, job.SourceId);
+                if (job.Multi)
+                {
+                    saved.Body["source_ids"] = GenSources.Ids(job.Sources);
+                }
+                return saved;
             }
             catch (Exception ex)
             {
@@ -250,26 +293,46 @@ namespace U8Co
             public string DeptCode;
             public Dictionary<string, object> Src;
             public List<MfgLine> Lines;
-            // 合并检验的产品检验单：表体逐行取来源自己的生产订单行，表头不写 cmpocode（MfgGenMerge）。
-            public bool Merged;
+            // 本次参照的来源；Multi 表示请求用的是 sources。
+            public GenSource[] Sources;
+            public bool Multi;
+            // 红字（退料、退回产成品）：请求数量为正，写入时取负。
+            public bool Red;
+            // 产成品入库按来源剩余拦（MfgGenGuard 的超量规则）。
+            public bool Capped;
             // 参照领料申请单的材料出库（MaterialAppOut）：来源申请单的表头。
             public Dictionary<string, object> App;
-            // 事务里的回写核对（产品不良品处理单来源用），为空则不核对。
+            // 事务里的回写核对，为空则不核对。
             public StockCheck Before;
             public StockCheck After;
-            // Insert 的参数与新单号，事务里的核对（AppGuard.After）用来找新单据。
-            public object[] Args;
-            public string Code;
+            // 提交前认定的新单主键和单号（RunSaved），事务里的核对（AppGuard、SubGuard）按它找新单据。
+            public int NewId;
+            public string NewCode;
+
+            public int Sign
+            {
+                get { return Red ? -1 : 1; }
+            }
         }
 
-        sealed class MfgLine
+        internal sealed class MfgLine
         {
             public int Id;
             public decimal Qty;
             public string Batch;
             public string Pos;
             public string Memo;
+            // 该行的来源：子件 / 检验单 / 处理单各列，加上该行自己的生产订单（MoId、MoCode）和订单行（MoDId、MoSeq）。
             public Dictionary<string, object> Src;
+            public int SourceId;
+            // 请求里的位置（lines.<j> 或 sources.<i>.lines.<j>），报错用。
+            public string At;
+            // 合并检验的来源行（MfgGenMerge）。
+            public bool Merged;
+            // 出库存货是替代料时的 mom_moallocatesub 主键。
+            public string Sub;
+            // 替代料出库时被替代的子件数量（SubstitutedQty）。
+            public decimal Replaced;
         }
     }
 }

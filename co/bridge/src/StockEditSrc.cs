@@ -8,7 +8,7 @@ namespace U8Co
     // 产成品入库（10，产品检验单含合并检验 / 生产订单 / 产品不良品处理单）、
     // 材料出库（11，生产订单；来源库存且未开领料必有订单时转 StockEdit.Update，见 StockEditSrcMat）、
     // 有来源的采购入库（01，采购订单 / 来料检验单 / 采购到货单；来源库存的蓝红字走 StockEdit）。
-    // 只收未审核单据，闸门照该类型的删除。来源生产订单的材料出库仍只减不增、不新增行；不良品处理单来源的产成品入库锁数量；
+    // 只收未审核单据，闸门照该类型的删除。来源生产订单的材料出库可增减数量、不新增行；不良品处理单来源的产成品入库锁数量；
     // 有来源采购入库可改单价与税率、加量，订单与到货来源支持参照本单已有来源新增行；产成品入库与发货单销售出库可加量。
     // 事务里先带 UPDLOCK 读来源累计数和本单各行，保存后按实际变化核对来源累计数（StockEditSrcCheck），不符回滚 409。
     internal static partial class StockEditSrc
@@ -293,7 +293,9 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            if (CoRows.FlagOf(state, "red"))
+            // 材料出库、产成品入库的红字按行上的符号改（StockEditSrcApply.NewQty）。
+            bool signed = kind.Name == "material_out" || kind.Name == "product_in";
+            if (!signed && CoRows.FlagOf(state, "red"))
             {
                 throw new BridgeException(409, "state_mismatch", "红字单据不支持修改");
             }
@@ -332,6 +334,7 @@ namespace U8Co
                 at.Before = CodeKeep.Before(req.Keep, guard.Before);
                 at.After = CodeKeep.After(ctx.Item, req.Keep, AfterOf(ctx, req, guard));
                 SaleOutWhRule.WrapMove(at, ctx.Item, req.Id, req.OldWh, req.NewWh, loaded.Body);
+                at = StockPosLines.WrapEdit(ctx, co, req.PosEdit, at);
                 if (req.Joint != null && req.Joint.Active)
                 {
                     RunJoint(ctx, co, req, at, loaded.Head);
@@ -399,6 +402,8 @@ namespace U8Co
             // 产品不良品处理单来源的产成品入库：U8 只收一次入库全部处理后数量，数量不能改。
             public bool QtyLocked;
             public HashSet<int> Bins;
+            // 带 positions 的行（StockPosLines）。
+            public StockPosEdit PosEdit;
             // 销售出库单表头扩展自定义项；没有时 null。
             public SalePins Pins;
             // 改单号（来源为发货单的销售出库单）；没有时 null。

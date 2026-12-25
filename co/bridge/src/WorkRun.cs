@@ -49,7 +49,12 @@ namespace U8Co
             }
             catch (BridgeException ex)
             {
-                item.Result = ApiResult.From(ex);
+                BridgeException shown = TaskIdClash.Map(item, ex);
+                if (!ReferenceEquals(shown, ex))
+                {
+                    CoRows.Note(item, ex.Message);
+                }
+                item.Result = ApiResult.From(shown);
             }
             catch (Exception ex)
             {

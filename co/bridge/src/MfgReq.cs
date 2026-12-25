@@ -16,26 +16,53 @@ namespace U8Co
             CheckGenerate(target, head, lines, "");
         }
 
-        // source 是来源类型名（WorkItem.Source.Name）；产成品入库参照产品检验单时放宽到 CheckLinesMax 行，其余来源 1 行。
+        // source 是来源类型名（WorkItem.Source.Name）。
         public static void CheckGenerate(VoucherKind target, Dictionary<string, object> head, object[] lines, string source)
+        {
+            CheckSources(target, head, GenSources.Of(null, 0, lines), false, source);
+        }
+
+        // 一张或多张来源；multi 时出错的 field 带 sources.<i>。行主键在一张来源里不能重复。
+        internal static void CheckSources(VoucherKind target, Dictionary<string, object> head, GenSource[] sources,
+            bool multi, string source)
         {
             string name = target == null ? "" : target.Name;
             if (name != "material_out" && name != "product_in")
             {
                 throw new BridgeException(400, "bad_request", "该单据类型不支持生单");
             }
-            CheckHead(head);
+            CheckHead(head, AllowsRed(name, source));
             NeedRd(head, name == "product_in");
-            CheckLines(lines, MaxLines(name, source));
+            for (int i = 0; i < sources.Length; i++)
+            {
+                try
+                {
+                    CheckLines(sources[i].Lines, MaxLines(name, source), AllowsSub(name, source));
+                }
+                catch (BridgeException ex)
+                {
+                    throw multi ? FieldPath.Under(ex, FieldPath.Item(GenSources.Field, i)) : ex;
+                }
+            }
         }
 
+        // 表头 red（红字）只用于参照生产订单或产品检验单；不良品处理单须一次入库全部，领料申请单只累计出库。
+        internal static bool AllowsRed(string name, string source)
+        {
+            return (name == "material_out" && source == "production_order")
+                || (name == "product_in" && (source == "production_order" || source == "qm_product_check"));
+        }
+
+        // 行上可指定替代料（cinvcode）的来源。
+        internal static bool AllowsSub(string name, string source)
+        {
+            return name == "material_out" && source == "production_order";
+        }
+
+        // 每张来源的最多行数：合并检验一个来源一行，其余按整单行数上限。
         internal static int MaxLines(string name, string source)
         {
-            if (name != "product_in")
-            {
-                return LineCap.MaxLines;
-            }
-            return source == "qm_product_check" ? CheckLinesMax : 1;
+            return name == "product_in" && source == "qm_product_check" ? CheckLinesMax : LineCap.MaxLines;
         }
 
         // 材料出库、产成品入库没有 U8 缺省收发类别（各账套编码不同），调用方必须给。存在、末级、方向在 MfgGen.CheckArchives 查。
@@ -52,6 +79,11 @@ namespace U8Co
 
         internal static void CheckLines(object[] lines, int max)
         {
+            CheckLines(lines, max, false);
+        }
+
+        static void CheckLines(object[] lines, int max, bool sub)
+        {
             if (lines == null || lines.Length < 1 || lines.Length > max)
             {
                 throw BridgeException.BadField("lines", LinesMessage(max));
@@ -61,7 +93,7 @@ namespace U8Co
             {
                 try
                 {
-                    Dictionary<string, object> line = LineOf(lines[i], true);
+                    Dictionary<string, object> line = LineOf(lines[i], true, sub);
                     if (!seen.Add(LineId(line)))
                     {
                         throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
@@ -77,10 +109,6 @@ namespace U8Co
 
         static string LinesMessage(int max)
         {
-            if (max == 1)
-            {
-                return "产成品入库只能有 1 行";
-            }
             if (max == CheckLinesMax)
             {
                 return "参照产品检验单的产成品入库表体须为 1 到 " + CheckLinesMax.ToString(CultureInfo.InvariantCulture) + " 行";
@@ -88,7 +116,7 @@ namespace U8Co
             return LineCap.BodyRange(1);
         }
 
-        static void CheckHead(Dictionary<string, object> head)
+        static void CheckHead(Dictionary<string, object> head, bool red)
         {
             if (head == null)
             {
@@ -97,7 +125,7 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in head)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (!HeadKey(low))
+                if (!HeadKey(low) && !(red && low == "red"))
                 {
                     throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "不能设置字段 " + kv.Key)
                         .WithHint(FieldPath.WritableHint);
@@ -107,6 +135,7 @@ namespace U8Co
                     throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "字段 " + kv.Key + " 的值只能是字符串、数字或布尔");
                 }
             }
+            StockCo.RedHead(head);
             if (Text(head, "cwhcode").Length == 0)
             {
                 throw BridgeException.BadField("head.cwhcode", "必须指定仓库");
@@ -124,8 +153,14 @@ namespace U8Co
             return LineOf(raw, false);
         }
 
-        // pos 为 true 时另收货位 cposition（材料出库、产成品入库、参照来料检验单的采购入库生单）。
+        // pos 为 true 时另收货位 cposition 和项目 citem_class、citemcode（材料出库、产成品入库、参照来料检验单的采购入库生单）。
         internal static Dictionary<string, object> LineOf(object raw, bool pos)
+        {
+            return LineOf(raw, pos, false);
+        }
+
+        // sub 为 true 时另收 cinvcode（参照生产订单的材料出库，指定子件的替代料）。
+        internal static Dictionary<string, object> LineOf(object raw, bool pos, bool sub)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
@@ -135,7 +170,7 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in line)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (!LineKey(low, pos))
+                if (!LineKey(low, pos) && !(sub && low == "cinvcode"))
                 {
                     throw BridgeException.BadField(FieldPath.Join("lines", kv.Key), "不能设置字段 " + kv.Key);
                 }
@@ -153,7 +188,7 @@ namespace U8Co
             {
                 return true;
             }
-            return pos && low == "cposition";
+            return pos && (low == "cposition" || StockProject.IsKey(low));
         }
 
         internal static int LineId(Dictionary<string, object> line)
@@ -182,16 +217,31 @@ namespace U8Co
         internal static decimal LineQty(Dictionary<string, object> line)
         {
             decimal qty;
-            if (!TryQty(Raw(line, "quantity"), out qty) || qty <= 0m || qty > QtyMax)
+            if (!TryQty(Raw(line, "quantity"), out qty))
             {
-                throw BridgeException.BadField("lines.quantity", "quantity 必须是大于 0 且不超过 1000000000000 的数");
+                qty = 0m;
             }
-            // 写入 DOM 按 6 位小数格式化；多出的位数先拒绝，免得校验的和写进去的不是同一个数。
-            if (decimal.Round(qty, 6) != qty)
-            {
-                throw BridgeException.BadField("lines.quantity", "quantity 最多 6 位小数");
-            }
+            RequireQty(qty, "lines.quantity", "quantity");
             return qty;
+        }
+
+        // 数量的范围和小数位：生单、修改同一口径。
+        static void RequireQty(decimal qty, string field, string label)
+        {
+            if (qty <= 0m || qty > QtyMax)
+            {
+                throw BridgeException.BadField(field, label + " 必须是大于 0 且不超过 1000000000000 的数");
+            }
+            StockUnits.RequireSix(qty, field, label);
+        }
+
+        // 修改材料出库、产成品入库的行数量（请求里的正数）；其他类型不核对。
+        internal static void RequireEditQty(VoucherKind kind, decimal qty, string field)
+        {
+            if (kind.Name == "material_out" || kind.Name == "product_in")
+            {
+                RequireQty(qty, field, "iquantity");
+            }
         }
 
         static bool TryQty(object value, out decimal qty)

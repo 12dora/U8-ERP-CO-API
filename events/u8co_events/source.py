@@ -79,6 +79,7 @@ SOURCE_MODULES: Mapping[str, str] = {
     "arap_process": "u8co_events.process",
     "archives": "u8co_events.archives",
     "gl": "u8co_events.glsrc",
+    "stock": "u8co_events.stock",
 }
 
 

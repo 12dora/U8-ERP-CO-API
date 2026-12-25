@@ -16,8 +16,8 @@ namespace U8Co
         public decimal Dis;
     }
 
-    // 合并检验（产品检验单 QM04 参照多条产品报检单行）的请求：vouchers/generate type=qm_product_check，
-    // source_ids = 2 到 20 条产品报检单表体 AUTOID（可来自不同报检单，不重复），代替 id；表头同单行生单（QmReq）。
+    // 合并检验（来料检验单 QM03 / 产品检验单 QM04 参照多条同类报检单行）的请求：vouchers/generate type=qm_incoming_check|qm_product_check，
+    // source_ids = 2 到 20 条对应报检单（qm_incoming_inspect / qm_product_inspect）表体 AUTOID（可来自不同报检单，不重复），代替 id；表头同单行生单（QmReq）。
     // lines 可省；给出时与 source_ids 一一对应，每行 {quantity?, fregquantity?, fconquantiy?, fdisquantity?}，
     // 可带 source_line_id（必须等于对应的 source_ids）。登录前解析，source_ids 记在 WorkItem.LineIds，HasId 为假。
     internal static class QmMergeReq
@@ -25,7 +25,6 @@ namespace U8Co
         internal const string Field = "source_ids";
         internal const int Min = 2;
         internal const int Max = 20;
-        internal const string Kind = "qm_product_check";
         const string Path = "/u8co/v1/vouchers/generate";
         static readonly string[] LineKeys = new string[]
         {
@@ -40,15 +39,21 @@ namespace U8Co
         // 本请求是合并检验生单（登录前 Apply 过）。
         internal static bool Is(WorkItem item)
         {
-            return item != null && item.Path == Path && item.LineIds != null && item.Type != null && item.Type.Name == Kind;
+            return item != null && item.Path == Path && item.LineIds != null && IsCheck(item.Type);
         }
 
-        // 登录前（Requests.ApplyId）：只给产品检验单，不能同时给 id。
+        static bool IsCheck(VoucherKind kind)
+        {
+            QmSpec spec = QmSpec.Of(kind);
+            return spec != null && !spec.Inspect;
+        }
+
+        // 登录前（Requests.ApplyId）：只给来料、产品检验单，不能同时给 id。
         internal static void Apply(Dictionary<string, object> body, WorkItem item)
         {
-            if (item.Type == null || item.Type.Name != Kind)
+            if (!IsCheck(item.Type))
             {
-                throw BridgeException.BadField(Field, "只有产品检验单（合并检验）可以给 source_ids");
+                throw BridgeException.BadField(Field, "只有来料、产品检验单（合并检验）可以给 source_ids");
             }
             if (body.ContainsKey("id"))
             {
@@ -64,7 +69,7 @@ namespace U8Co
         {
             if (!Is(item))
             {
-                throw BridgeException.BadField(QmMergeRules.Field, "merge_rules 只能与 source_ids 一起给出（产品检验单合并检验）");
+                throw BridgeException.BadField(QmMergeRules.Field, "merge_rules 只能与 source_ids 一起给出（检验单合并检验）");
             }
             int count = item.LineIds.Length;
             object raw;
@@ -82,11 +87,11 @@ namespace U8Co
             return lines;
         }
 
-        // 每张合并检验都锁同类生单键：所有产品检验单生单、删除互相串行；另锁产品报检单的生单键，与报检单删除、新增串行
-        // （来源报检单要查库才知道，锁不到 "qm_product_inspect:<id>"）。
-        internal static string[] LockKeys()
+        // 每张合并检验都锁同类生单键：同类检验单的生单、删除互相串行；另锁对应报检单的生单键，与报检单删除、弃审、新增串行
+        // （来源报检单要查库才知道，锁不到 "<报检单类型>:<id>"）。
+        internal static string[] LockKeys(QmSpec spec)
         {
-            return new string[] { "new:" + Kind, "new:qm_product_inspect" };
+            return new string[] { "new:" + spec.Kind, "new:" + spec.SourceKind() };
         }
 
         internal static int[] ParseIds(object raw)
@@ -169,6 +174,7 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "表体行不是对象");
             }
+            FieldPath.RequireDistinct(row, "");
             foreach (KeyValuePair<string, object> kv in row)
             {
                 if (Array.IndexOf(LineKeys, kv.Key == null ? "" : kv.Key.ToLowerInvariant()) < 0)

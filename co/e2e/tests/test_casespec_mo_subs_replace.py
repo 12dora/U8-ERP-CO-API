@@ -67,9 +67,9 @@ def _happy() -> _Replay:
     return _Replay({
         "/v1/vouchers/create": [{"ok": True, "id": 501}],
         "/v1/vouchers/load": [_load(_ORIG), _load(_ORIG), _load(_WANT), _load([]), _load([]), _load([]), _load([]),
-                              _load([]), _load(_WANT, 901), _load(_ORIG, 901)],
+                              _load([]), _load(_WANT), _load(_ORIG)],
         "/v1/vouchers/update": [{"ok": True, "dry_run": True}, _done(_WANT), _done([]), _refused(409, "state_mismatch"), bad,
-                                bad, bad, _done(_WANT), _done(_ORIG)],
+                                bad, bad, _done(_WANT), _done([dict(_WANT[0], factor=2)]), _done(_ORIG)],
         "/v1/vouchers/delete": [{"ok": True, "deleted": True}],
     })
 
@@ -94,7 +94,7 @@ class RegistrationTests(unittest.TestCase):
             self.assertIn(need, set(pick_keys()))
 
     def test_bridge_change_selects_the_case(self) -> None:
-        for path in ("co/bridge/src/MoUpdateSubsWrite.cs", "co/bridge/src/SubstituteReq.cs"):
+        for path in ("co/bridge/src/MoCompDs.cs", "co/bridge/src/SubstituteReq.cs"):
             self.assertIn(ms.NAME, select_changed([path], list(known_names())))
 
 
@@ -131,19 +131,20 @@ class CycleTests(unittest.TestCase):
         refused = [u["lines"][0]["allocations"][0]["substitutes"][0]["inv_code"] for u in updates[4:7]]
         self.assertEqual(refused, ["C001", "P001", "NOSUB"])
         self.assertEqual(updates[7]["lines"][0]["qty"], 3)
-        restored = updates[8]["lines"][0]["allocations"][0]["substitutes"]
+        self.assertEqual(updates[8]["lines"][0]["allocations"][0]["substitutes"][0]["factor"], 2)
+        restored = updates[9]["lines"][0]["allocations"][0]["substitutes"]
         self.assertEqual(restored, [{"sequence": 1, "inv_code": "S0", "factor": 1, "replace_flag": False, "eff_begin": "2026-01-01"}])
         self.assertEqual(client.calls[-1][0], "/v1/vouchers/delete")
 
-    def test_tier_disabled_is_na_and_cleans_up(self) -> None:
+    def test_refused_write_fails_and_cleans_up(self) -> None:
         client = _Replay({
             "/v1/vouchers/create": [{"ok": True, "id": 501}],
             "/v1/vouchers/load": [_load(_ORIG)],
-            "/v1/vouchers/update": [_refused(403, "feature_disabled")],
+            "/v1/vouchers/update": [_refused(403, "account_read_only")],
             "/v1/vouchers/delete": [{"ok": True, "deleted": True}],
         })
         status, detail = _run(client)
-        self.assertEqual(status, "N/A", detail)
+        self.assertEqual(status, "FAIL", detail)
         self.assertIn("补偿删除生产订单 501", detail)
 
     def test_allocate_id_changed_on_substitutes_only_fails(self) -> None:

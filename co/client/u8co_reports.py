@@ -244,6 +244,11 @@ def _code_prefix(value: object, label: str) -> str:
     return value
 
 
+def _position_prefix(value: object) -> str:
+    # 货位编码是档案里的文本，只限长度、不含控制字符（与桥一致）。
+    return _text(value, "position", 40)
+
+
 def _periods(fields: dict[str, Any], low: int, high: int) -> None:
     fields["period_from"] = _int(low, "period_from", 1, 12)
     fields["period_to"] = _int(high, "period_to", 1, 12)

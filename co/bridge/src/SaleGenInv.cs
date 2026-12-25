@@ -263,7 +263,7 @@ namespace U8Co
 
         // 表头照第一张蓝字来源发货单的参照视图抄（多张来源已核过同一客户、币种、汇率、税率、业务类型，SaleGenInvPlan）；
         // 表体每行照它自己的发货行参照视图抄，cdlcode / cbdlcode 写该行所属发货单的单号。
-        static ApiResult BuildInvoice(WorkContext ctx, VoucherKind kind, InvSource[] sources, Dictionary<string, object> head,
+        static ApiResult BuildInvoice(WorkContext ctx, VoucherKind kind, GenSource[] sources, Dictionary<string, object> head,
             InvHead want, ShipLine[] plan)
         {
             object srcHead = null;
@@ -289,7 +289,7 @@ namespace U8Co
                 string code;
                 int id = SoSave.SaveInvoice(ctx, co, doms, pins, out code);
                 ApiResult result = AfterSave(ctx, kind, id, code, Echo("dispatch", sourceId));
-                return WithSources(ctx.Item, result, sources);
+                return GenSources.WithIds(ctx.Item, result);
             }
             finally
             {

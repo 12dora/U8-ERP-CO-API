@@ -185,6 +185,12 @@ def _levels(run: _Run, check_id: int, autoid: int, modid: int) -> tuple[str, str
     return tuple(str(_dec(p).normalize()) for p in parts)
 
 
+def _refuse_over(run: _Run, body: dict, what: str) -> None:
+    """超过来源剩余：选项 bOverMPIn 关闭时 409；打开时由 U8 判断（用例 product-in-over-receipt）。"""
+    if run.cell(q.over_receipt_sql()) == "0":
+        _refuse(run, body, 409, what)
+
+
 def _plain_levels(run: _Run, check_id: int, modid: int) -> tuple[str, str]:
     parts = run.cell(q.qm04_levels_sql(check_id, modid)).split("|")
     _expect(len(parts) == 2, f"回读检验单/订单行累计数异常：{parts}")
@@ -206,8 +212,7 @@ def _test_plain_qm04(run: _Run, raw: list[str]) -> str:
     _expect(_plain_levels(run, chk, modid) == tuple(str(_dec(b) + 2) for b in base), "非合并入库预演不应改累计数")
     run.ok(_UPD, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": 4}]}, "产成品入库加量 2→4")
     after_up = _plain_levels(run, chk, modid)
-    _refuse(run, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": int(cap) + 5}]},
-            409, "产成品入库超检验单剩余")
+    _refuse_over(run, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": int(cap) + 5}]}, "产成品入库超检验单剩余")
     run.settle(1)
     back = _plain_levels(run, chk, modid)
     for idx, name in enumerate(("检验单 FsumQuantity", "订单行 QualifiedInQty")):
@@ -235,8 +240,7 @@ def _test_merged_qm04(run: _Run, raw: list[str]) -> str:
     after_down = _levels(run, chk, autoid, modid)
     run.ok(_UPD, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": 3}]}, "合并入库加量")
     after_up = _levels(run, chk, autoid, modid)
-    _refuse(run, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": int(cap) + 5}]},
-            409, "合并入库超量")
+    _refuse_over(run, {"type": "product_in", "id": pin, "lines": [{"op": "update", "line_id": line1, "iquantity": int(cap) + 5}]}, "合并入库超量")
     run.settle(1)
     back = _levels(run, chk, autoid, modid)
     for idx, name in enumerate(("来源 FSUMQUANTITY", "检验单 FsumQuantity", "订单行 QualifiedInQty")):

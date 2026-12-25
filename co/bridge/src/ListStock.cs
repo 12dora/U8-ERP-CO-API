@@ -78,13 +78,14 @@ namespace U8Co
             Equal(sb, "cs.cWhCode", args.Wh, ps);
             Equal(sb, "cs.cInvCode", args.Inv, ps);
             Equal(sb, "cs.cBatch", args.Batch, ps);
+            // 与 changed_since 同时给也过滤：要收到变为 0 的行（镜像现存量）就不带 nonzero。
             if (args.NonZero)
             {
                 sb.Append(" AND cs.iQuantity <> 0");
             }
             if (args.Since != null)
             {
-                sb.Append(" AND cs.ufts > CONVERT(binary(8), CONVERT(bigint, ?))");
+                sb.Append(" AND cs.ufts").Append(ListSql.Newer);
                 ps.Add(args.Since);
             }
             // 数据权限：仓库、存货。
@@ -93,7 +94,7 @@ namespace U8Co
             return sb.ToString();
         }
 
-        static void Equal(StringBuilder sb, string column, string value, List<object> ps)
+        internal static void Equal(StringBuilder sb, string column, string value, List<object> ps)
         {
             if (value == null)
             {

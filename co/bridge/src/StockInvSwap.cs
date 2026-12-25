@@ -22,7 +22,7 @@ namespace U8Co
 
         static readonly string[] InvDropCells = new string[]
         {
-            "cBatch", "dMadeDate", "dVDate", "iMassDate", "cMassUnit",
+            "cBatch", "dMadeDate", "dVDate", "dDisDate", "iMassDate", "cMassUnit",
             "cExpirationdate", "dExpirationdate", "iExpiratDateCalcu",
             "cAssUnit", "iInvExchRate"
         };

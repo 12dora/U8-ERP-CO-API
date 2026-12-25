@@ -24,6 +24,7 @@ archives:
 | `inventory`、`inventory_class` | 存货、存货分类 | 存货最长 60，分类最长 30 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `unit`、`unit_group` | 计量单位、计量单位组 | 最长 35 | 读 增 改 删 | [存货与计量单位](inventory.md) |
 | `customer_inventory` | 客户存货对照 | `<客户编码>:<存货编码>`（20、60） | 读 增 改 删 | [存货与计量单位](inventory.md#customer-inventory) |
+| `batch_property` | 批次档案 | `<存货编码>:<批号>[:<自由项>…]`（60、120、20；含转义最长 771） | 读 | [存货与计量单位](inventory.md#batch-property) |
 | `department`、`person` | 部门、人员 | 最长 30 | 读 增 改 删 | [部门、人员与操作员](org.md) |
 | `operator`、`role` | U8 操作员、角色 | 最长 20 | 读 | [部门、人员与操作员](org.md#operator-role) |
 | `warehouse` | 仓库 | 最长 30 | 读 增 改 删 | [仓库、货位与收发类别](warehouse.md) |
@@ -264,7 +265,7 @@ POST archives/resolve
 | `more` | 命中那一档超过 `limit` 个 |
 
 - `items[].archive` 只收单段编码、支持 `list` 的档案类型。
-- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`）以及 `exchange_rate`、`fa_card`、`equipment` 返回 400。
+- 两段编码的档案（`customer_address`、`customer_invoice_company`、`customer_inventory`、`customer_bank`、`vendor_bank`、`customer_contact`、`vendor_contact`、`user_define`）返回 400。`exchange_rate`、`fa_card`、`equipment`、`batch_property` 也不支持解析，返回 400，请用 `archives/list` 查询。
 - 费用项目（`expense_item`）只按编码、名称匹配。
 - `q` 去掉前后空白后 1 到 100 个字符；`include_disabled` 为 `true` 时停用的记录参加匹配，候选标 `disabled: true`。
 - 权限同该档案的 `list`：功能权限按每一项的档案类型查，记录级数据权限照样过滤，越权的记录不会出现在候选里；任何一项的档案没有功能权限，整个请求 403 `no_permission`。
@@ -291,6 +292,7 @@ POST archives/resolve
 | `expense_item` | `AS024Q` 或 `AS024` | 无 |
 | `customer_inventory` | `AS1204Q` 或 `AS1204E` | 客户和存货（`get` 分别判断两段） |
 | `customer_invoice_company` | `AS011Q` 或 `AS011` | 客户（开票单位也按客户判断，两段都要有权限） |
+| `batch_property` | `AS703Q` | 存货 |
 | `customer_bank` | `AS011Q` 或 `AS011` | 客户（编码第一段） |
 | `vendor_bank` | `AS005Q` 或 `AS005` | 供应商（编码第一段） |
 | `customer_contact` | `CS020202`、`AS011Q` 或 `AS011` | 客户（编码第一段） |

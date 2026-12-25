@@ -354,10 +354,9 @@ namespace U8Co
             }
             string text = value as string;
             DateTime parsed;
-            if (text == null || !DateTime.TryParseExact(text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out parsed))
+            if (text == null || !Requests.TryDay(text.Trim(), out parsed))
             {
-                throw Bad(label + " 必须是 yyyy-MM-dd", Tail(label));
+                throw Bad(label + " 必须是 yyyy-MM-dd" + Requests.LatestDay, Tail(label));
             }
             return text.Trim();
         }

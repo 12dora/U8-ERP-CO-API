@@ -41,7 +41,7 @@ namespace U8Co
             {
                 ArcRoutes.Check(Requests.OpOf(path), body);
             }
-            else if (path == Requests.ListPath || path == Requests.StockPath)
+            else if (Requests.IsList(path))
             {
                 ListRoutes.Check(Requests.OpOf(path), body);
             }

@@ -7,7 +7,7 @@
   "ap_note_types": ["01", "02", "P0"],
   "ap_note_ops": ["settle", "return"],
   "opening_arap_create": ["partner", "amount", "account", "department", "person", "digest", "currency", "exch_rate"],
-  "srcless_create": ["dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out"],
+  "srcless_create": ["dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out", "purchase_invoice"],
   "stats_groups": ["endpoint", "report", "caller", "account"],
   "head_fix_limit": {"addr_code": 30, "person_code": 20}
 }

@@ -4,9 +4,9 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 销售订单、发货单、销售发票、销售出库单的扩展自定义项（<表>_extradefine，表头 chdefine*、表体 cbdefine*）并进 vouchers/load 和预演 docs：
-    // GetVoucherData / 主表 SELECT 不一定带这些列。列名转小写，已有同名键不覆盖；账套没有扩展表时什么也不加。
-    // 表名、列名只来自下表并加方括号，id 走参数。
+    // 单据扩展自定义项表（<表>_extradefine，表头 chdefine*、表体 cbdefine*）的读取：销售订单、发货单、销售发票、销售出库单和
+    // 质量单据并进 vouchers/load 和预演 docs（组件读出的 DOM、主表 SELECT 不带这些列），质量单据修改读表头行（QmEditLoad）。
+    // 列名转小写；账套没有扩展表时什么也不加。表名、列名只来自下表和单据类型定义并加方括号，id 走参数。
     internal static class SaleExtraRead
     {
         // {类型, 表头扩展表, 表头主键, 表体表, 表体扩展表, 表体主键, 表体外键}
@@ -23,7 +23,34 @@ namespace U8Co
 
         internal static string[] Find(VoucherKind kind)
         {
-            return kind == null ? null : FindName(kind.Name);
+            if (kind == null)
+            {
+                return null;
+            }
+            // 质量单据：扩展表是表头、表体表名加后缀，表体行主键都是 AUTOID。
+            if (kind.Family == "qm")
+            {
+                return new string[] { kind.Name, Table(kind.HeadTable), kind.IdColumn, kind.BodyTable,
+                    Table(kind.BodyTable), "AUTOID", kind.BodyFk };
+            }
+            return FindName(kind.Name);
+        }
+
+        static string Table(string baseTable)
+        {
+            return baseTable + "_extradefine";
+        }
+
+        // 一张单据的表头扩展表行（原样，不规整）；账套没有扩展表或没有行时 null。headTable 只来自常量。
+        internal static Dictionary<string, object> HeadRow(object conn, string headTable, string key, int id)
+        {
+            string table = Table(headTable);
+            return Exists(conn, table) ? Row(conn, table, key, id) : null;
+        }
+
+        static Dictionary<string, object> Row(object conn, string table, string key, int id)
+        {
+            return Rows.One(conn, "SELECT * FROM " + Q(table) + " WHERE " + Q(key) + "=?", new object[] { id });
         }
 
         // 按类型名（sale_order / dispatch / sale_invoice / sale_out）；删除销售单据时清理扩展表也用（SaleExtraDrop，不含 sale_out）。
@@ -49,8 +76,7 @@ namespace U8Co
             }
             if (head != null && Exists(conn, t[1]))
             {
-                string sql = "SELECT * FROM " + Q(t[1]) + " WHERE " + Q(t[2]) + "=?";
-                Dictionary<string, object> row = Rows.One(conn, sql, new object[] { id });
+                Dictionary<string, object> row = Row(conn, t[1], t[2], id);
                 CleanFloats(row, Floats(conn, t[1]));
                 MergeRow(head, row, t[2], true);
             }
@@ -105,7 +131,7 @@ namespace U8Co
                 + " WHERE " + Q(fk) + "=?";
         }
 
-        static HashSet<string> Columns(object conn, string table)
+        internal static HashSet<string> Columns(object conn, string table)
         {
             HashSet<string> set = new HashSet<string>(StringComparer.Ordinal);
             List<Dictionary<string, object>> rows = Rows.Query(conn, ColumnsSql, new object[] { table }, 1000);
@@ -145,7 +171,7 @@ namespace U8Co
         }
 
         // 按表体主键把 rows 并进组件返回的 lines；lines 里没有的行不加。
-        static void MergeByLine(IList lines, List<Dictionary<string, object>> rows, string key, bool overwrite)
+        internal static void MergeByLine(IList lines, List<Dictionary<string, object>> rows, string key, bool overwrite)
         {
             Dictionary<int, Dictionary<string, object>> byLine = new Dictionary<int, Dictionary<string, object>>();
             for (int i = 0; i < rows.Count; i++)

@@ -10,7 +10,7 @@ types: material_app
 
 ## 读取 {#load}
 
-按主键读取一张领料申请单。
+按主键读取一张领料申请单。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -47,7 +47,7 @@ type: material_app
 {"ok": true, "type": "material_app",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "dep_code": "D901", "verified": true, "closer": null,
             "rd_code": "202", "memo": "", "source": ""}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - 没有 `wh_code`（仓库在行上）；附加列 `rd_code`、`memo`、`source`、`created_at`、`modified_at`。
@@ -218,7 +218,7 @@ action: close, open
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 读写走库存业务组件 `USERPCO.VoucherCO`，单据类型短码 `64`（卡片 `0413`；传卡片号时 `Load` 返回 false、`Insert` 报「未设置对象变量」）：`Insert` 13 参、`Update` 12 参、`Verify` / `UnVerify` / `Delete` 9 参，都在请求连接的事务里。审核只写 `cHandler` / `dVeriDate`。
+- 读取查视图 `materialappm` / `materialappd`。写入走库存业务组件 `USERPCO.VoucherCO`，单据类型短码 `64`（卡片 `0413`；传卡片号时 `Load` 返回 false、`Insert` 报「未设置对象变量」）：`Insert` 13 参、`Update` 12 参、`Verify` / `UnVerify` / `Delete` 9 参，都在请求连接的事务里。审核只写 `cHandler` / `dVeriDate`。
 - 表 `MaterialAppVouch` / `MaterialAppVouchs`，空白模板取视图 `materialappm` / `materialappd`，`vt_id` 取卡片 0413 的缺省模板（未设置时 30718）。单号按 U8 编号规则取（`USCOMMON.PublicSub.GetBillRuleXml("64")` + `UFBillComponent.GetNumber`）。
 - 参照生产订单：表头 `csource=生产订单`、`imquantity` 为订单行数量；表体 `impoids` / `ipesodid` 为子件 `AllocateId`，`cmocode`、`imoseq`、`iopseq`、`invcode`、`ipesotype=7`。U8 保存时累加 `mom_moallocate.RequisitionQty`，删除时退回。
 - 下游判断：表头 `cCloser`、行 `cBCloser`；行累计出库 `fOutQuantity`；材料出库行 `rdrecords11.iMaIDs` 指向申请单行 `AutoID`。

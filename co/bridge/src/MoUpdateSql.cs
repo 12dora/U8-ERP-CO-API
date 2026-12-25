@@ -15,13 +15,14 @@ namespace U8Co
             + " convert(varchar(10), d.MoClass) as MoClass, d.AuxUnitCode, convert(varchar(40), d.ChangeRate) as ChangeRate,"
             + " convert(varchar(40), d.AuxQty) as AuxQty,"
             + " convert(varchar(10), d.Status) as Status, convert(varchar(10), isnull(d.IsWFControlled,0)) as wf,"
-            + " convert(varchar(10), isnull(d.CollectiveFlag,0)) as cf, convert(varchar(40), isnull(d.DeclaredQty,0)) as declared,"
-            + " d.Remark, d.MDeptCode, d.WhCode, d.RelsUser, convert(varchar(10), d.RelsDate, 23) as RelsDate,"
+            + " convert(varchar(10), isnull(d.CollectiveFlag,0)) as cf,"
+            + " d.Remark, d.MDeptCode, d.WhCode, t.MotypeCode, d.RelsUser, convert(varchar(10), d.RelsDate, 23) as RelsDate,"
             + " convert(varchar(10), m.StartDate, 23) as StartDate, convert(varchar(10), m.DueDate, 23) as DueDate,"
             + " d.Define22, d.Define23, d.Define24, d.Define25, d.Define28, d.Define29, d.Define30, d.Define31, d.Define32, d.Define33"
             + " from mom_order o join mom_orderdetail d on d.MoId=o.MoId left join mom_morder m on m.MoDId=d.MoDId"
+            + " left join mom_motype t on t.MoTypeId=d.MoTypeId"
             + " where o.MoId=? order by d.SortSeq, d.MoDId";
-        // 子件：主键、定位、数量类，加 MoUpdateCols 名单里要守住的列和替代料行数。
+        // 子件：主键、定位、数量类，加 MoUpdateCols 名单里要守住的列。
         static readonly string AllocSql = "select convert(varchar(20), a.AllocateId) as AllocateId,"
             + " convert(varchar(20), a.MoDId) as MoDId, convert(varchar(10), a.SortSeq) as SortSeq, a.InvCode,"
             + " convert(varchar(40), a.Qty) as Qty, convert(varchar(40), a.AuxQty) as AuxQty,"
@@ -29,9 +30,6 @@ namespace U8Co
             + MoUpdateCols.SelectList()
             + " from mom_moallocate a join mom_orderdetail d on d.MoDId=a.MoDId where d.MoId=?"
             + " order by a.MoDId, a.SortSeq, a.AllocateId";
-        // 产成品入库（iMPoIds = 行 MoDId）引用的不改。材料出库（iMPoIds = 子件 AllocateId）由 MoUpdateRemap 在修改后改写到新子件。
-        const string DownSql = "select top 1 'product_in' as kind from rdrecords10 b join mom_orderdetail d on d.MoDId=b.iMPoIds"
-            + " where d.MoId=?";
         // 存货数量小数位（数量）和件数小数位（辅计量数量）；读不到按 6 / 6。
         const string DigitsSql = "select cName, cValue from AccInformation where cSysID='AA'"
             + " and cName in ('iStrsQuanDecDgt','iNumDecDgt')";
@@ -77,48 +75,9 @@ namespace U8Co
             }
         }
 
-        // 只改未关闭（全部行 Status 1 / 2 / 3）、非集合、不受审批流控制、没报检、没被产成品入库引用的订单。
-        // 已审核的照 U8 客户端「变更」直接改（不弃审）；已领料的由 MoUpdateRemap 抓取材料出库引用、修改后改写到新子件。
-        public static void Gate(object conn, int id, MoSnap snap)
-        {
-            for (int i = 0; i < snap.Lines.Count; i++)
-            {
-                LineGate(snap.Lines[i]);
-            }
-            HashSet<string> keys = new HashSet<string>();
-            for (int i = 0; i < snap.Allocs.Count; i++)
-            {
-                MoAllocRow a = snap.Allocs[i];
-                AllocGate(a);
-                // MoUpdateRestore 按（行、行号、存货）对上 U8 重插的子件，这三项重复的订单对不准，不改。
-                if (!keys.Add(a.MoDId.ToString(CultureInfo.InvariantCulture) + "|" + a.SortSeq.ToString(CultureInfo.InvariantCulture)
-                    + "|" + MoAllocRow.Norm(a.InvCode)))
-                {
-                    throw new BridgeException(409, "state_mismatch", "生产订单有行号、存货都相同的子件（" + a.InvCode + "），请在 U8 客户端修改");
-                }
-            }
-            MoUpdateRefs.Gate(conn, id);
-            string down = Rows.Scalar(conn, DownSql, new object[] { id });
-            if (down == "product_in")
-            {
-                throw new BridgeException(409, "state_mismatch", "生产订单已被产成品入库单引用，不能修改");
-            }
-        }
-
-        // 替代料（mom_moallocatesub）不在这里拒绝：MOrderUpdate 会丢掉，桥按快照写回（MoUpdateSubs）。由替代料生成的子件
-        // （MoallocateSubId 非空）在 MoUpdateCols.Guard 里拒绝；用替代料出库（出库存货与子件不同）由 MoUpdateRemap.Capture 拒绝。
-        // 已领料（IssQty > 0）不在这里拒绝：有改动时任何已领料子件改后需求不能少于已领（MoUpdateRemap.CheckIssued，含超额领料），引用由 MoUpdateRemap 改写。
-        static void AllocGate(MoAllocRow a)
-        {
-            List<string> cols = MoUpdateCols.NotDefault(a.Keep);
-            if (cols.Count > 0)
-            {
-                throw new BridgeException(409, "state_mismatch", string.Format(CultureInfo.InvariantCulture, MoUpdateCols.GuardText,
-                    a.InvCode + "：" + string.Join("、", cols.ToArray())));
-            }
-        }
-
-        // Status：1 / 2 未审核，3 已审核（实测 MOrderUpdate 可改，状态保持 3），4 关闭（先打开再改，同 U8 客户端）。
+        // Status：1 / 2 未审核，3 已审核（同 U8 客户端「变更」直接改，状态保持 3），4 关闭（先打开再改，同 U8 客户端）。
+        // 报检、产成品入库、已领料都不在这里拒绝：U8 在赋值和保存时自己检查（合格入库量、超额领料）。
+        // 集合订单（保存时 U8 会连带改父子订单）和受审批流控制的订单不改。
         internal static void LineGate(MoLineRow line)
         {
             if (line.Cf != "0")
@@ -136,10 +95,6 @@ namespace U8Co
             if (line.Wf == "1")
             {
                 throw new BridgeException(409, "workflow_enabled", "生产订单受审批流控制，本期不支持修改");
-            }
-            if (line.Declared > 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", "生产订单已报检，不能修改");
             }
         }
 
@@ -186,6 +141,18 @@ namespace U8Co
             return list;
         }
 
+        public MoAllocRow AllocById(int allocateId)
+        {
+            for (int i = 0; i < Allocs.Count; i++)
+            {
+                if (Allocs[i].AllocateId == allocateId)
+                {
+                    return Allocs[i];
+                }
+            }
+            return null;
+        }
+
         public MoLineRow LineById(int moDId)
         {
             for (int i = 0; i < Lines.Count; i++)
@@ -218,8 +185,10 @@ namespace U8Co
         public string VerifiedAt = "";
         public string Wf;
         public string Cf;
-        public decimal Declared;
         public string Remark;
+        public string MoType = "";
+        public string Dept = "";
+        public string Wh = "";
         public string Start;
         public string Due;
         public Dictionary<string, string> Defines = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -242,7 +211,9 @@ namespace U8Co
             line.VerifiedAt = CoRows.Col(row, "RelsDate");
             line.Wf = CoRows.Col(row, "wf");
             line.Cf = CoRows.Col(row, "cf");
-            line.Declared = MoUpdateSql.Dec(CoRows.Col(row, "declared"));
+            line.MoType = CoRows.Col(row, "MotypeCode");
+            line.Dept = CoRows.Col(row, "MDeptCode");
+            line.Wh = CoRows.Col(row, "WhCode");
             line.Remark = CoRows.Col(row, "Remark");
             line.Start = CoRows.Col(row, "StartDate");
             line.Due = CoRows.Col(row, "DueDate");
@@ -264,11 +235,10 @@ namespace U8Co
         public decimal Qty;
         // 件数的原文（null 时为空串）。
         public string AuxQty = "";
-        // UpperMoQty 的原文（null 时为空串）；U8 重插后变 0，桥按新旧行数量比例写回。
+        // UpperMoQty 的原文（null 时为空串）；U8 改数量时不动它。
         public string UpperMoQty = "";
         public decimal IssQty;
-        // 替代料行数；调用前的快照里另有全部替代料（MoUpdateSubs.Capture，回读时为 null）。
-        public int Subs;
+        // 全部替代料；Load 不读，由 MoUpdateSubs.Capture 填。
         public List<MoSubRow> SubRows;
         // MoUpdateCols 名单里各列的原文；下面的类型化字段取自其中。
         public Dictionary<string, string> Keep = new Dictionary<string, string>();
@@ -296,7 +266,6 @@ namespace U8Co
             a.AuxQty = CoRows.Col(row, "AuxQty");
             a.UpperMoQty = CoRows.Col(row, "UpperMoQty");
             a.IssQty = MoUpdateSql.Dec(CoRows.Col(row, "IssQty"));
-            a.Subs = MoUpdateSql.Int(CoRows.Col(row, MoUpdateCols.Subs));
             a.Keep = MoUpdateCols.Read(row);
             a.BaseN = MoUpdateSql.Dec(a.Get("BaseQtyN"));
             a.BaseD = MoUpdateSql.Dec(a.Get("BaseQtyD"));
@@ -320,37 +289,6 @@ namespace U8Co
                 return "";
             }
             return value;
-        }
-
-        // 子件按（行号、存货、用量分子分母、仓库、自由项）对应；仍相同的多行按 AllocateId 顺序对应。
-        // 回读（库对库）用 6 位；对 U8 加载出的实体用 MoUpdateExt 的小数位（Load 把用量按数量精度 Math.Round 过）。
-        public string Key
-        {
-            get { return KeyAt(6); }
-        }
-
-        public string KeyAt(int digits)
-        {
-            string[] free = new string[10];
-            for (int i = 0; i < 10; i++)
-            {
-                free[i] = Get("Free" + (i + 1).ToString(CultureInfo.InvariantCulture));
-            }
-            return MakeKey(SortSeq, InvCode, new decimal[] { BaseN, BaseD }, Wh, free, digits);
-        }
-
-        // nd：基本用量分子、分母。
-        internal static string MakeKey(int seq, string inv, decimal[] nd, string wh, string[] free, int digits)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.Append(seq.ToString(CultureInfo.InvariantCulture)).Append('|').Append(Norm(inv))
-                .Append('|').Append(MoUpdateAlloc.Num(Math.Round(nd[0], digits))).Append('|').Append(MoUpdateAlloc.Num(Math.Round(nd[1], digits)))
-                .Append('|').Append(Norm(wh));
-            for (int i = 0; i < free.Length; i++)
-            {
-                sb.Append('|').Append(Norm(free[i]));
-            }
-            return sb.ToString();
         }
 
         internal static string Norm(string text)

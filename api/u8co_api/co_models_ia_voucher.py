@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
-from u8co_api.co_models import CoAuth
+from u8co_api.co_models import DATE, CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 
 _OUT = ConfigDict(extra="allow")
@@ -60,7 +60,7 @@ class CoIaVoucherIn(CoAuth):
         None, min_length=1, max_length=120, description="摘要，每行相同；省略取单据备注或单据类型名"
     )
     voucher_date: StrictStr | None = Field(
-        None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="制单日期；省略取登录日期（请求的 date），须在登录年度内"
+        None, pattern=DATE, description="制单日期；省略取登录日期（请求的 date），须在登录年度内"
     )
     dry_run: DryRunFlag = False
 

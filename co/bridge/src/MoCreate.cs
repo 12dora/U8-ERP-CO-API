@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace U8Co
 {
     // 生产订单新增（vouchers/create，type=production_order）：U8API MOrderAdd，登录子系统 MO，与审核同一个 U8ApiComBroker。
-    // Connect 之后 GetExtBoEntity("extbo") 取扩展实体，NewItem 建表头、GetSubEntity("Mom_OrderDetail") 建行，SetValue 填字段；
-    // 不送 Mom_MoAllocate，U8 按标准 BOM 自动展开子件。API 自己开 TransactionScope 提交，不包 CoTrans。
+    // Connect 之后 GetExtBoEntity("extbo") 取扩展实体，由 MoCreateFill 填表头、行和子件；没给子件时 U8 按物料清单展开。
+    // API 自己开 TransactionScope 提交，不包 CoTrans。
     // 新 MoId 不在表头 GetValue("MoId") 上，从 InvokeApi 之后 ext.Serialize() 的 <mom_order moid="…"> 取，
     // 在新连接上确认这张订单存在且制单人是本操作员；拿不到时由 MoCreateLost 严格比对找唯一一张。
     // 之后在新连接上回读单号、行状态和每行子件数。见 docs/u8-notes.md「生产订单新增与删除」。
@@ -42,8 +42,16 @@ namespace U8Co
             PermRule rule = PermRegistry.ForKey(CreateRule);
             PermCheck.RequireRule(perm, rule);
             // 先查编码是否存在（不存在 400），再按数据权限判断（越权 403）。
+            // 给了子件时另要「子件修改」（与修改时增删子件相同）。
+            PermRule compRule = ask.HasComps ? PermRegistry.ForKey(MoComp.CompRule) : null;
+            if (compRule != null)
+            {
+                PermCheck.RequireRule(perm, compRule);
+            }
             MoCreateSql.Validate(ctx.Conn, ask);
-            MoDelete.CheckRows(perm, rule, PermRows(ask));
+            List<Dictionary<string, object>> rows = PermRows(ask);
+            MoDelete.CheckRows(perm, rule, rows);
+            MoDelete.CheckRows(perm, compRule, rows);
             MoCreateSql.Mark(ctx.Conn, ask);
             // 预演（校验模式）：MOrderAdd 自己提交，闸门查完就停。
             MoDry.CreateInput(ask);
@@ -51,7 +59,7 @@ namespace U8Co
             MoAdded done = Invoke(ctx, ask);
             int id = Recover(ctx, ask, user, done);
             List<Dictionary<string, object>> after = Reread(ctx, id);
-            return MoCreateOut.Result(kind, id, after);
+            return MoCreateOut.Result(kind, id, after, ask);
         }
 
         // 生产订单参照销售订单生成（MoGen）共用。
@@ -65,19 +73,32 @@ namespace U8Co
             return user;
         }
 
-        // 数据权限按请求里的存货、部门、仓库判断（列名与 PermRegistry 的生产订单对象一致）。
+        // 数据权限按请求里的存货、部门、仓库判断（列名与 PermRegistry 的生产订单对象一致）；供应仓库、子件的存货和仓库各算一行。
         static List<Dictionary<string, object>> PermRows(MoCreateAsk ask)
         {
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
-            for (int i = 0; i < ask.Lines.Count; i++)
+            foreach (MoLine line in ask.Lines)
             {
-                Dictionary<string, object> row = new Dictionary<string, object>();
-                row["InvCode"] = ask.Lines[i].InvCode;
-                row["MDeptCode"] = ask.Lines[i].Dept;
-                row["WhCode"] = ask.Lines[i].Wh;
-                rows.Add(row);
+                rows.Add(PermRow(line.InvCode, line.Dept, line.Wh));
+                if (line.Cells.Has("supply_wh_code"))
+                {
+                    rows.Add(PermRow(line.InvCode, line.Dept, line.Cells.Text("supply_wh_code")));
+                }
+                foreach (MoCompLine comp in line.Comps)
+                {
+                    rows.Add(PermRow(comp.InvCode, "", comp.Cells.Text("wh_code")));
+                }
             }
             return rows;
+        }
+
+        static Dictionary<string, object> PermRow(string inv, string dept, string wh)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["InvCode"] = inv;
+            row["MDeptCode"] = dept;
+            row["WhCode"] = wh;
+            return row;
         }
 
         // 调用前（建对象、Connect、填实体）出错照常报；InvokeApi 开始后的非桥异常和 IPC 错误交给 Recover 按库确认。
@@ -106,7 +127,7 @@ namespace U8Co
                 ComUtil.Call(com.Broker, "Connect", new object[] { AddUrl, com.Env });
                 com.Connected = true;
                 com.Ext = ComUtil.Call(com.Broker, "GetExtBoEntity", new object[] { "extbo" });
-                Fill(com, ask);
+                MoCreateFill.Fill(com.Ext, ask, com.Items);
                 com.Invoked = true;
                 bool ok = Values.Flag(ComUtil.Call(com.Broker, "InvokeApi", new object[0]));
                 string err = Values.Text(ComUtil.Call(com.Broker, "GetLastError", new object[0])).Trim();
@@ -149,44 +170,6 @@ namespace U8Co
             if (!ok)
             {
                 throw MoApi.Refused(err);
-            }
-        }
-
-        static void Fill(MoCom com, MoCreateAsk ask)
-        {
-            object head = com.Keep(ComUtil.Call(com.Ext, "NewItem", new object[0]));
-            if (ask.Code.Length > 0)
-            {
-                Put(head, "MoCode", ask.Code);
-            }
-            object body = com.Keep(ComUtil.Call(head, "GetSubEntity", new object[] { "Mom_OrderDetail" }));
-            for (int i = 0; i < ask.Lines.Count; i++)
-            {
-                MoLine line = ask.Lines[i];
-                object row = com.Keep(ComUtil.Call(body, "NewItem", new object[0]));
-                Put(row, "DSortSeq", line.Seq);
-                Put(row, "DMoClass", 1);
-                Put(row, "DInvCode", line.InvCode);
-                Put(row, "DQty", line.Qty);
-                Put(row, "DStartDate", line.Start);
-                Put(row, "DDueDate", line.Due);
-                Put(row, "DMoTypeCode", line.MoType);
-                Put(row, "DMDeptCode", line.Dept);
-                PutOptional(row, "DWhCode", line.Wh);
-                PutOptional(row, "DRemark", line.Remark);
-            }
-        }
-
-        static void Put(object item, string name, object value)
-        {
-            ComUtil.Call(item, "SetValue", new object[] { name, value });
-        }
-
-        static void PutOptional(object item, string name, string value)
-        {
-            if (value != null && value.Length > 0)
-            {
-                Put(item, name, value);
             }
         }
 
@@ -292,19 +275,13 @@ namespace U8Co
             public object Ext;
             public bool Connected;
             public bool Invoked;
-            readonly List<object> _items = new List<object>();
-
-            public object Keep(object item)
-            {
-                _items.Add(item);
-                return item;
-            }
+            public readonly List<object> Items = new List<object>();
 
             public void Release()
             {
-                for (int i = _items.Count - 1; i >= 0; i--)
+                for (int i = Items.Count - 1; i >= 0; i--)
                 {
-                    ComUtil.ReleaseOne(_items[i]);
+                    ComUtil.ReleaseOne(Items[i]);
                 }
                 ComUtil.ReleaseOne(Ext);
                 MoApi.Disconnect(Broker, Connected);

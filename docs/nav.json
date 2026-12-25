@@ -40,6 +40,10 @@
      "path": "guide/matrix.md",
      "title": "支持总览",
      "generated": "matrix"
+    },
+    {
+     "path": "guide/flows.md",
+     "title": "采购、生产与仓储流程"
     }
    ]
   },
@@ -203,6 +207,10 @@
       {
        "path": "ref/stock/current.md",
        "title": "现存量"
+      },
+      {
+       "path": "ref/stock/position-moves.md",
+       "title": "货位流水"
       }
      ]
     },

@@ -15,7 +15,13 @@ from co.client.u8co_kinds import SETTLE_LINES_MAX, whole_generate
 # 检验单表头的 items（u8co_qm.qm_head 细查），物料清单明细行的 substitutes、locators（每项只收标量），
 # 生产订单修改行的 allocations（每项可再嵌对象数组、对象）。
 NESTED_HEAD = {kind: ("items",) for kind in ("qm_incoming_check", "qm_product_check", "qm_other_check")}
-NESTED_LINES = {"bom": ("substitutes", "locators"), "production_order": ("allocations", "components")}
+# 霰弹豁免：能带 positions（一行多个货位）的入出库单，API、客户端、桥分包发布，各存一份类型表。
+POSITION_KINDS = ("purchase_in", "other_in", "other_out", "product_in", "material_out", "sale_out")
+NESTED_LINES = {
+    "bom": ("substitutes", "locators"),
+    "production_order": ("allocations", "components"),
+    **{kind: ("positions",) for kind in POSITION_KINDS},
+}
 # 数组项里还能再嵌的层数（allocations → substitutes → defines）；其余登记字段的项只收标量。
 _DEEP = {"allocations": 2}
 
@@ -103,4 +109,4 @@ def _present_lines(lines: object, kind: str = "") -> list[dict[str, Any]] | None
 def _gen_lines(kind: str, lines: object, source: str = "") -> list[dict[str, Any]] | None:
     if lines is None and whole_generate(kind, source):
         return None  # 销售出库、红字销售发票（参照退货单）、采购结算、采购入库（参照到货单）省略 lines 时整单生成
-    return _rows(lines)
+    return _rows(lines, kind=kind)

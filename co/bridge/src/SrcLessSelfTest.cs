@@ -81,16 +81,16 @@ namespace U8Co
         // 「普通业务必有订单」只拦无来源蓝字采购入库，红字退库放行（同 U8 客户端）；选项值 1 / True 不分大小写。
         static void CheckPurInHavePo()
         {
-            Expect("havepo blue 1", StockPurInPos.HavePoRefuses("1", false));
-            Expect("havepo blue true", StockPurInPos.HavePoRefuses(" True ", false));
-            Expect("havepo blue off", !StockPurInPos.HavePoRefuses("False", false) && !StockPurInPos.HavePoRefuses(null, false));
-            Expect("havepo red on", !StockPurInPos.HavePoRefuses("1", true) && !StockPurInPos.HavePoRefuses("true", true));
+            Expect("havepo on", AccOption.ParseBool("1", false) && AccOption.ParseBool(" True ", false));
+            Expect("havepo off", !AccOption.ParseBool("False", false) && !AccOption.ParseBool(null, false));
             Expect("red head", StockCo.RedHead(Map("red", true)) && !StockCo.RedHead(Map("cwhcode", "01")));
             // 选项全开时：蓝字到货单被拦，红字的采购退货单和退货单放行。
             Func<string, string, bool> allOn = delegate(string sys, string name) { return true; };
-            Expect("arrival refused", SrcLess.OptionWhy("arrival", allOn) != null);
-            Expect("purchase_return not refused", SrcLess.OptionWhy("purchase_return", allOn) == null);
-            Expect("sale_return not refused", SrcLess.OptionWhy("sale_return", allOn) == null);
+            Expect("arrival refused", SrcLess.OptionWhy("arrival", false, allOn) != null);
+            Expect("blue purchase_invoice refused", SrcLess.OptionWhy("purchase_invoice", false, allOn) != null);
+            Expect("red purchase_invoice not refused", SrcLess.OptionWhy("purchase_invoice", true, allOn) == null);
+            Expect("purchase_return not refused", SrcLess.OptionWhy("purchase_return", false, allOn) == null);
+            Expect("sale_return not refused", SrcLess.OptionWhy("sale_return", false, allOn) == null);
         }
 
         // 先开票发票表头固定 csource=销售（U8 读单、复核取数都按它过滤），idisp=0；发货单不写 csource。

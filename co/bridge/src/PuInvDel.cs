@@ -23,8 +23,6 @@ namespace U8Co
             + " where b.PBVID=? and isnull(b.fretquantity,0)<>0";
         const string DirectSql = "select top 1 convert(varchar(20), s.AutoID) from SaleBillVouchs s"
             + " where s.iPBVsID in (select b.ID from PurBillVouchs b where b.PBVID=?)";
-        const string RdQtySql = "select convert(varchar(20), RdsId) as RdsId, convert(varchar(40), sum(isnull(iPBVQuantity,0))) as Qty"
-            + " from PurBillVouchs where PBVID=? and isnull(RdsId,0)<>0 group by RdsId";
 
         public static ApiResult Delete(WorkContext ctx, VoucherKind kind, int id)
         {
@@ -142,7 +140,8 @@ namespace U8Co
                 CoTrans.Begin(ctx.Conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(ctx.Conn);
-                List<decimal[]> undo = ReadUndo(ctx.Conn, id);
+                PuEditCheck undo = UndoCheck(ctx, id);
+                undo.Before(ctx.Conn);
                 object[] args = new object[] { doms[0], doms[1] };
                 object ret = ComUtil.CallRef(co, "Delete", args, new int[] { 0, 1 });
                 CoRows.Swap(doms, 0, args[0]);
@@ -154,7 +153,7 @@ namespace U8Co
                 {
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
-                StockCall.AfterCheck(ctx, delegate(object conn) { RequireUndone(conn, undo); },
+                StockCall.AfterCheck(ctx, delegate(object conn) { undo.After(conn); },
                     "PBVID " + id.ToString(CultureInfo.InvariantCulture));
                 CoTrans.CommitSeen(ctx.Conn);
                 open = false;
@@ -166,31 +165,31 @@ namespace U8Co
             }
         }
 
-        // 事务里、Delete 之前：每个入库行 {AutoID, 删除后应有的累计开票数量}（NULL 当 0）。
-        static List<decimal[]> ReadUndo(object conn, int id)
+        // 每个入库行 iSumBillQuantity、订单行 iInvQTY（参照入库单的行也带订单行）按本单数量（有符号）减少；
+        // 累计列与修改相同（PuEditMoreInv 的两组查询），U8 没有退回就回滚。
+        static PuEditCheck UndoCheck(WorkContext ctx, int id)
         {
-            List<decimal[]> list = new List<decimal[]>();
-            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, RdQtySql, new object[] { id });
-            for (int i = 0; rows != null && i < rows.Count; i++)
-            {
-                int rdsId = CoRows.AsId(CoRows.Col(rows[i], "RdsId"));
-                decimal billed = Num(Rows.Scalar(conn, BilledSql, new object[] { rdsId }));
-                list.Add(new decimal[] { rdsId, billed - Num(CoRows.Col(rows[i], "Qty")) });
-            }
-            return list;
+            Dictionary<int, decimal> rd = UndoOf(ctx.Conn, "RdsId", id);
+            Dictionary<int, decimal> po = UndoOf(ctx.Conn, "iPOsID", id);
+            string tag = "（删除发票 " + id.ToString(CultureInfo.InvariantCulture) + "）";
+            return PuEditMore.Chain("采购发票回写" + tag,
+                delegate(object conn) { new PuSrcLock().Add(PuSrcLock.Receipt, rd.Keys).Add(PuSrcLock.Order, po.Keys).Take(conn); },
+                PuEditMore.SumCheck(ctx.Item, "入库单累计开票数量 iSumBillQuantity" + tag, BilledLockSql, BilledSql, rd),
+                PuEditMore.SumCheck(ctx.Item, "采购订单行累计开票数量 iInvQTY" + tag, PoInvLockSql, PoInvSql, po));
         }
 
-        // U8 没把入库行累计开票数量退回去就回滚。
-        static void RequireUndone(object conn, List<decimal[]> undo)
+        // 来源行主键 → 删除后累计数的变化。column 只来自上面的常量。
+        static Dictionary<int, decimal> UndoOf(object conn, string column, int id)
         {
-            for (int i = 0; i < undo.Count; i++)
+            Dictionary<int, decimal> map = new Dictionary<int, decimal>();
+            string sql = "select convert(varchar(20), " + column + ") as Src, convert(varchar(40), sum(isnull(iPBVQuantity,0))) as Qty"
+                + " from PurBillVouchs where PBVID=? and isnull(" + column + ",0)<>0 group by " + column;
+            List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, sql, new object[] { id });
+            for (int i = 0; rows != null && i < rows.Count; i++)
             {
-                decimal now = Num(Rows.Scalar(conn, BilledSql, new object[] { (int)undo[i][0] }));
-                if (Math.Abs(now - undo[i][1]) > 0.000001m)
-                {
-                    throw new BridgeException(409, "u8_rejected", "U8 没有回退入库单累计开票数量");
-                }
+                map[CoRows.AsId(CoRows.Col(rows[i], "Src"))] = -Num(CoRows.Col(rows[i], "Qty"));
             }
+            return map;
         }
 
         // 删除已提交；回读出错是 504，单据仍在是 U8 说成功但没删掉。

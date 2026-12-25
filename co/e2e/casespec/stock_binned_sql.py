@@ -24,7 +24,7 @@ def _no_free(alias: str) -> str:
     return " AND ".join(f"ISNULL({alias}.bFree{i}, 0) = 0" for i in range(1, 11))
 
 
-def _bin_base(extra: str) -> str:
+def bin_base_sql(extra: str) -> str:
     # 货位仓库（bWhPos=1、未冻结）的末级货位上，无批号结存 >= 1 的普通存货（不管批次 / 保质期 / 序列号、不是服务、
     # 无计量单位组和自由项）；现存量（同仓库、无批号）可用量也 >= 1。种子数据的货位仓 01 / 货位 01 提供。
     avail = (
@@ -73,7 +73,7 @@ CROSS APPLY (
     cols = _cols("w.cWhCode", "p.cPosCode", "i.cInvCode", "r.cVenCode", "r.cDepCode", "pt.cPTCode")
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + {cols} AS v
-{_bin_base(extra)}
+{bin_base_sql(extra)}
   AND ISNULL(i.bPurchase, 0) = 1 AND ISNULL(i.bPropertyCheck, 0) = 0
 ORDER BY w.cWhCode, p.cPosCode, i.cInvCode;
 """
@@ -93,7 +93,7 @@ def oout_pick_sql() -> str:
     cols = _cols("w.cWhCode", "p.cPosCode", "i.cInvCode", "r.cRdCode", "r.cDepCode")
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + {cols} AS v
-{_bin_base(extra)}
+{bin_base_sql(extra)}
 ORDER BY w.cWhCode, p.cPosCode, i.cInvCode;
 """
 
@@ -113,7 +113,7 @@ def mout_pick_sql() -> str:
     cols = _cols("w.cWhCode", "p.cPosCode", "i.cInvCode", "r.cDepCode")
     return f"""SET NOCOUNT ON;
 SELECT TOP (1) N'ROW:' + {opt} + N'|' + {cols} AS v
-{_bin_base(extra)}
+{bin_base_sql(extra)}
   AND ISNULL(i.bComsume, 0) = 1
 ORDER BY w.cWhCode, p.cPosCode, i.cInvCode;
 """

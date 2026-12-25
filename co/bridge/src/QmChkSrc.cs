@@ -71,7 +71,8 @@ namespace U8Co
             job.Project = Project(conn, job);
             job.ProjectLines = Indicators(conn, job.Project);
             job.TypeName = QmSql.CheckTypeName(conn, CoRows.Col(job.Head, "CCHECKTYPECODE"));
-            job.Wf = QmSql.FlowOn(conn, job.Spec.VouchType);
+            // 流程已发布时新单据 IsWfControlled=1（列不许为 NULL）。
+            job.Wf = WorkflowGate.ReleasedFor(conn, job.Spec.VouchType);
             job.Dt = ask.Dt > 0m ? ask.Dt : 1m;
             job.Conclusion = Or(ask.Get("cchkconclusion"), QmMath.Conclusion(job.LineAsk.Dis));
             // 有让步数量时是否要给让步接收核准人，见 QmYield.Needed。

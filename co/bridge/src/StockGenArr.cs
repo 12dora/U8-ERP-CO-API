@@ -8,9 +8,10 @@ namespace U8Co
     // ipurarriveid=到货单 ID、carvcode / darvdate，行上 iarrsid=到货行 Autoid、cbarvcode / dbarvdate、订单关联 iposid / cpoid
     // （到货行 iPOsID）。字段按 U8 界面参照到货单生成的入库写：表头 cordercode 只在各行同一订单时写，
     // 行上多数没有 corufts。单价、税率取到货行。U8 在 Insert 里回写到货行 fValidInQuan（累计合格入库）、订单行 freceivedqty；
-    // 提交前在同一事务里核对 fValidInQuan 加了本次数量（ArrGuard）。删除走 StockCo.Delete + GuardArrUndo。
+    // Insert 前在同一事务里锁来源行并重查剩余数量，提交前核对这两列加了本次数量（StockEditSrc.GuardNew）。删除走 StockCo.Delete + GuardArrUndo。
     // 需要来料检验的（到货行 bGsp=1 或存货 bPropertyCheck=1）拒绝：先报检、检验，再参照来料检验单入库（StockGenQm）。
-    // lines 可省：省略时按到货单各行的剩余可入库数量整单生成。仓库取表头 cwhcode，表头没给时取各行一致的 cwhcode。
+    // 参照多张到货单时表头 carvcode / darvdate / ipurarriveid 留空，由各行的 cbarvcode / dbarvdate / iarrsid 指明来源。
+    // lines 可省（单张）：省略时按到货单各行的剩余可入库数量整单生成。仓库取表头 cwhcode，表头没给时取各行一致的 cwhcode。
     internal static partial class StockGen
     {
         // ===== 可调整：参照到货单生成蓝字入库，只改这一块 =====
@@ -44,8 +45,6 @@ namespace U8Co
             + " left join PO_Podetails d on d.ID=s.iPOsID left join PO_Pomain p on p.POID=d.POID";
         const string ArrLineSql = ArrLineCols + " where s.Autoid=? and s.ID=?";
         const string ArrAllSql = ArrLineCols + " where s.ID=? order by s.Autoid";
-        const string ArrInLeftSql = "select convert(varchar(40), " + ArrLeftExpr
-            + ") from PU_ArrivalVouchs s with (updlock, holdlock) where s.Autoid=?";
         // 沿用到货行、U8 参照到货单时带入入库行的保质期与自由项（到货行有值才写）。
         static readonly string[] ArrCopyCols = new string[]
         {
@@ -53,138 +52,41 @@ namespace U8Co
             "cfree1", "cfree2", "cfree3", "cfree4", "cfree5", "cfree6", "cfree7", "cfree8", "cfree9", "cfree10"
         };
 
-        // 采购入库生单按来源分派（从 Dispatch.GeneratePu 移来，圈复杂度上限）：来料检验单（StockGenQm）、来料不良品处理单（StockGenRej）、
-        // 采购退货单生成红字（StockGenRed）、到货单（本文件），其余参照采购订单（StockGen）。
-        internal static ApiResult PurchaseInFrom(WorkContext ctx, VoucherKind kind, int sourceId,
-            Dictionary<string, object> head, object[] lines)
-        {
-            string source = ctx.Item.Source == null ? "" : ctx.Item.Source.Name ?? "";
-            if (source == "qm_incoming_check")
-            {
-                return PurchaseInQm(ctx, kind, sourceId, head, lines);
-            }
-            if (source == RejSrc.Incoming.Source)
-            {
-                return PurchaseInRej(ctx, kind, sourceId, head, lines);
-            }
-            if (source == "purchase_return")
-            {
-                return PurchaseInReturn(ctx, kind, sourceId, head, lines);
-            }
-            if (source == ArrSourceName)
-            {
-                return PurchaseInArrival(ctx, kind, sourceId, head, lines);
-            }
-            return PurchaseIn(ctx, kind, sourceId, head, lines);
-        }
-
-        // 登录前校验采购入库生单：参照来料检验单（CheckQm）、来料不良品处理单（CheckRej）、参照到货单（CheckArr）；其余来源在登录后校验。
-        internal static void CheckGenerateIn(WorkItem item)
-        {
-            string source = item.Source == null ? "" : item.Source.Name ?? "";
-            if (source == "qm_incoming_check")
-            {
-                CheckQm(item.Head, item.Lines);
-            }
-            else if (source == RejSrc.Incoming.Source)
-            {
-                CheckRej(item.Head, item.Lines);
-            }
-            else if (source == ArrSourceName)
-            {
-                CheckArr(item.Head, item.Lines);
-            }
-        }
-
-        internal static bool FromArrival(WorkItem item)
-        {
-            return item != null && item.Type != null && item.Type.Name == "purchase_in"
-                && item.Source != null && item.Source.Name == ArrSourceName;
-        }
-
-        // 登录前校验：表头同参照采购订单的白名单，单据日期 yyyy-MM-dd；表体 0 到 200 行（重复、数量由 Json.OneGenerate 核过）；
-        // 必须能定出唯一的仓库。
-        internal static void CheckArr(Dictionary<string, object> head, object[] lines)
-        {
-            Dictionary<string, object> map = head ?? new Dictionary<string, object>();
-            CheckKeys(map, true);
-            string date = Text(map, "ddate");
-            DateTime day;
-            if (date.Length > 0 && !DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out day))
-            {
-                throw BridgeException.BadField("head.ddate", "单据日期必须是 yyyy-MM-dd");
-            }
-            if (lines != null && lines.Length > LineCap.MaxLines)
-            {
-                throw BridgeException.BadField("lines", LineCap.BodyRange(0));
-            }
-            for (int i = 0; lines != null && i < lines.Length; i++)
-            {
-                Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
-                if (line == null)
-                {
-                    throw FieldPath.Index(BridgeException.BadField("", "表体行不是对象"), "lines", i);
-                }
-                try
-                {
-                    CheckKeys(line, false);
-                    PuPriceOverride.Check(line, true);
-                }
-                catch (BridgeException ex)
-                {
-                    throw FieldPath.Index(ex, "lines", i);
-                }
-            }
-            ArrWarehouse(map, lines);
-        }
-
-        // 一张采购入库单只有一个仓库：表头 cwhcode 优先，否则取各行的 cwhcode；行上给的必须与之相同。
-        static string ArrWarehouse(Dictionary<string, object> head, object[] lines)
-        {
-            string wh = head == null ? "" : Text(head, "cwhcode");
-            for (int i = 0; lines != null && i < lines.Length; i++)
-            {
-                Dictionary<string, object> line = lines[i] as Dictionary<string, object>;
-                string own = line == null ? "" : Text(line, "cwhcode");
-                if (own.Length == 0)
-                {
-                    continue;
-                }
-                if (wh.Length == 0)
-                {
-                    wh = own;
-                }
-                else if (!string.Equals(wh, own, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw FieldPath.Index(BridgeException.BadField("cwhcode", "一张采购入库单只能有一个仓库"), "lines", i);
-                }
-            }
-            if (wh.Length == 0)
-            {
-                throw BridgeException.BadField("head.cwhcode", "必须指定仓库");
-            }
-            return wh;
-        }
-
         public static ApiResult PurchaseInArrival(WorkContext ctx, VoucherKind kind, int arrId,
             Dictionary<string, object> head, object[] lines)
         {
             Dictionary<string, object> map = head ?? new Dictionary<string, object>();
-            CheckArr(map, lines);
             ArrJob job = new ArrJob();
-            job.ArrId = arrId;
+            job.Sources = GenSources.Of(ctx.Item, arrId, lines);
+            CheckArr(ctx.Item, map, job.Sources);
             job.Head = map;
-            job.Wh = ArrWarehouse(map, lines);
-            job.Arr = LoadArr(ctx.Conn, arrId);
-            job.Lines = lines == null || lines.Length == 0 ? ArrAll(ctx.Conn, arrId) : ArrPicked(ctx.Conn, arrId, lines);
+            job.Wh = OneWarehouse(ctx.Item, map, job.Sources);
+            job.Lines = new List<ArrIn>();
+            GenSources.Each(ctx.Item, job.Sources, delegate(GenSource one) { AddArrival(ctx.Conn, job, one); });
             List<string> codes = new List<string>();
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 codes.Add(job.Lines[i].Pos);
             }
-            CheckGenPositions(ctx.Conn, job.Wh, codes);
+            CheckGenPositions(ctx, job.Wh, codes);
             return InsertArr(ctx, kind, job);
+        }
+
+        // 一张来源到货单：须与第一张同供应商、币种、汇率、业务类型（PuGenSame）；不带 lines 时整单（只有单张的请求可省）。
+        static void AddArrival(object conn, ArrJob job, GenSource one)
+        {
+            Dictionary<string, object> arr = LoadArr(conn, one.Id);
+            if (job.Arr == null)
+            {
+                job.Arr = arr;
+            }
+            PuGenSame.Of(job.Arr).Require(PuGenSame.Of(arr), PuGenSame.FirstSource);
+            List<ArrIn> lines = one.Lines.Length == 0 ? ArrAll(conn, one.Id) : ArrPicked(conn, one.Id, one.Lines);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                lines[i].Arr = arr;
+                job.Lines.Add(lines[i]);
+            }
         }
 
         // 来源须是蓝字到货单（iBillType=0）、已审核、未关闭、普通采购。
@@ -261,7 +163,7 @@ namespace U8Co
             List<ArrIn> list = new List<ArrIn>();
             for (int i = 0; rows != null && i < rows.Count; i++)
             {
-                decimal left = Num(CoRows.Col(rows[i], "SrcLeft"));
+                decimal left = StockUnits.Round6(Num(CoRows.Col(rows[i], "SrcLeft")));
                 if (CoRows.Col(rows[i], "LineCloser").Length > 0 || left <= 0m)
                 {
                     continue;
@@ -301,7 +203,7 @@ namespace U8Co
 
         static void RequireArrLeft(decimal qty, decimal left)
         {
-            if (qty > left)
+            if (StockUnits.QtyOver(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -320,6 +222,7 @@ namespace U8Co
                 domB = Blank(ctx.Conn, false);
                 StampArrHead(ctx, domH, job);
                 FillArrBody(ctx.Conn, domB, job);
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -328,13 +231,12 @@ namespace U8Co
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Insert", args, refs, null);
-                ArrGuard guard = new ArrGuard(ctx, job.Lines);
-                at.Before = guard.Before;
-                at.After = guard.After;
-                DryRun.Touched(Kinds.Find(ArrSourceName), job.ArrId);
-                StockCall.RunAt(ctx, co, at);
+                StockEditSrc.GuardNew(ctx, at, ArrInSource, ArrLinks(job.Lines));
+                GenSources.Touched(Kinds.Find(ArrSourceName), job.Sources);
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, Kinds.Find(ArrSourceName), job.ArrId);
+                return GenSources.WithIds(ctx.Item,
+                    AfterSaved(ctx, kind, newId, code, Kinds.Find(ArrSourceName), job.Sources[0].Id));
             }
             finally
             {
@@ -370,10 +272,13 @@ namespace U8Co
                 Put(dom, row, schema, "iexchrate", Rate(CoRows.Col(arr, "nflat")).ToString("0.##########", CultureInfo.InvariantCulture));
                 Copy(dom, row, schema, "itaxrate", CoRows.Col(arr, "iTaxRate"));
                 Put(dom, row, schema, "csource", ArrInSource);
-                Copy(dom, row, schema, "cordercode", OnePo(job.Lines));
-                Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
-                Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
-                Put(dom, row, schema, "ipurarriveid", job.ArrId.ToString(CultureInfo.InvariantCulture));
+                Copy(dom, row, schema, "cordercode", OnePo(job.Lines.ConvertAll(delegate(ArrIn one) { return CoRows.Col(one.Src, "cPOID"); })));
+                if (job.Sources.Length == 1)
+                {
+                    Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
+                    Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
+                    Put(dom, row, schema, "ipurarriveid", job.Sources[0].Id.ToString(CultureInfo.InvariantCulture));
+                }
                 Put(dom, row, schema, "bredvouch", "0");
                 Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
@@ -389,12 +294,12 @@ namespace U8Co
         }
 
         // 各行同一张采购订单时返回订单号，否则空（U8 界面跨订单参照时表头 cOrderCode 为空）。
-        static string OnePo(List<ArrIn> lines)
+        internal static string OnePo(List<string> codes)
         {
             string po = "";
-            for (int i = 0; i < lines.Count; i++)
+            for (int i = 0; i < codes.Count; i++)
             {
-                string own = CoRows.Col(lines[i].Src, "cPOID");
+                string own = codes[i];
                 if (own.Length == 0 || (po.Length > 0 && po != own))
                 {
                     return "";
@@ -407,16 +312,16 @@ namespace U8Co
         static void FillArrBody(object conn, object dom, ArrJob job)
         {
             CurrencyCalc fx = FxOf(conn, job.Arr);
-            string headRate = CoRows.Col(job.Arr, "iTaxRate");
             List<string> schema = DomRows.Schema(dom);
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 object row = DomRows.AddRow(dom);
                 try
                 {
-                    StampArrLine(dom, row, schema, job, job.Lines[i]);
+                    StampArrLine(dom, row, schema, job.Lines[i]);
                     Dictionary<string, object> priced = PuPriceOverride.Apply(job.Lines[i].Src, job.Lines[i].Raw, fx, true);
-                    PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, fx, headRate));
+                    PutAmounts(dom, row, schema, Amounts(priced, job.Lines[i].Qty, fx,
+                        CoRows.Col(job.Lines[i].Arr, "iTaxRate")));
                     Put(dom, row, schema, "irowno", (i + 1).ToString(CultureInfo.InvariantCulture));
                     ApplyQty(conn, dom, row, schema);
                 }
@@ -427,7 +332,7 @@ namespace U8Co
             }
         }
 
-        static void StampArrLine(object dom, object row, List<string> schema, ArrJob job, ArrIn line)
+        static void StampArrLine(object dom, object row, List<string> schema, ArrIn line)
         {
             Dictionary<string, object> src = line.Src;
             string qty = line.Qty.ToString("0.######", CultureInfo.InvariantCulture);
@@ -438,13 +343,13 @@ namespace U8Co
             Put(dom, row, schema, "iquantity", qty);
             Put(dom, row, schema, "inquantity", qty);
             Put(dom, row, schema, "iarrsid", line.LineId.ToString(CultureInfo.InvariantCulture));
-            Put(dom, row, schema, "cbarvcode", CoRows.Col(job.Arr, "ArrCode"));
-            Copy(dom, row, schema, "dbarvdate", CoRows.Col(job.Arr, "ArrDate"));
+            Put(dom, row, schema, "cbarvcode", CoRows.Col(line.Arr, "ArrCode"));
+            Copy(dom, row, schema, "dbarvdate", CoRows.Col(line.Arr, "ArrDate"));
             Copy(dom, row, schema, "iposid", CoRows.Col(src, "PoLine"));
             Copy(dom, row, schema, "cpoid", CoRows.Col(src, "cPOID"));
             if (ArrInCorufts)
             {
-                Copy(dom, row, schema, "corufts", CoRows.Col(job.Arr, "ArrUfts"));
+                Copy(dom, row, schema, "corufts", CoRows.Col(line.Arr, "ArrUfts"));
             }
             for (int i = 0; i < ArrCopyCols.Length; i++)
             {
@@ -455,58 +360,19 @@ namespace U8Co
             Copy(dom, row, schema, "cbmemo", line.Memo);
         }
 
-        // Insert 前在同一事务里加锁重读剩余可入库数量并记下 fValidInQuan、订单行 iReceivedQTY；提交前核对 fValidInQuan 加了本次数量。
-        sealed class ArrGuard
+        static List<SrcNewLine> ArrLinks(List<ArrIn> lines)
         {
-            readonly WorkContext _ctx;
-            readonly List<ArrIn> _lines;
-            readonly List<decimal> _valid = new List<decimal>();
-            readonly List<decimal> _recv = new List<decimal>();
-
-            public ArrGuard(WorkContext ctx, List<ArrIn> lines)
+            List<SrcNewLine> links = new List<SrcNewLine>();
+            for (int i = 0; i < lines.Count; i++)
             {
-                _ctx = ctx;
-                _lines = lines;
+                links.Add(new SrcNewLine(lines[i].Qty).To("iArrsId", lines[i].LineId).To("iPOsID", AsId(CoRows.Col(lines[i].Src, "PoLine"))));
             }
-
-            public void Before(object conn)
-            {
-                for (int i = 0; i < _lines.Count; i++)
-                {
-                    ArrIn line = _lines[i];
-                    RequireArrLeft(line.Qty, Num(Rows.Scalar(conn, ArrInLeftSql, new object[] { line.LineId })));
-                    _valid.Add(Num(Rows.Scalar(conn, RetInSql, new object[] { line.LineId })));
-                    _recv.Add(PoRecvOf(conn, line.Src));
-                }
-            }
-
-            public void After(object conn)
-            {
-                for (int i = 0; i < _lines.Count; i++)
-                {
-                    ArrIn line = _lines[i];
-                    decimal now = Num(Rows.Scalar(conn, RetInSql, new object[] { line.LineId }));
-                    // 订单行累计入库只记审计（U8 界面生成的入库里订单行 freceivedqty 有值、iReceivedQTY 可能为空）。
-                    CoRows.Note(_ctx.Item, "到货行 " + line.LineId.ToString(CultureInfo.InvariantCulture)
-                        + " iReceivedQTY " + _recv[i].ToString(CultureInfo.InvariantCulture)
-                        + "→" + PoRecvOf(conn, line.Src).ToString(CultureInfo.InvariantCulture));
-                    if (Math.Abs(now - _valid[i] - line.Qty) > 0.000001m)
-                    {
-                        throw new BridgeException(409, "u8_rejected", "U8 没有回写到货单累计入库数量");
-                    }
-                }
-            }
-
-            static decimal PoRecvOf(object conn, Dictionary<string, object> src)
-            {
-                int po = AsId(CoRows.Col(src, "PoLine"));
-                return po > 0 ? Num(Rows.Scalar(conn, PoRecvSql, new object[] { po })) : 0m;
-            }
+            return links;
         }
 
         sealed class ArrJob
         {
-            public int ArrId;
+            public GenSource[] Sources;
             public string Wh;
             public Dictionary<string, object> Head;
             public Dictionary<string, object> Arr;
@@ -520,6 +386,7 @@ namespace U8Co
             public string Batch;
             public string Memo;
             public string Pos;
+            public Dictionary<string, object> Arr;
             public Dictionary<string, object> Src;
             public Dictionary<string, object> Raw;
         }

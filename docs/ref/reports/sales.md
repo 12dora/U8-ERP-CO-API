@@ -435,7 +435,8 @@ type: sale_order, purchase_order
 - 收付款列随发票核销回写，可能超过订单金额（如开票金额大于订单金额）；预收款按订单核销时同样回写。
 - `only_open`：订单和该行都未关闭，且销售的累计发货、出库、开票（采购的累计入库、开票）至少一项的绝对值小于订单数量。未审核的订单也算。
 - 采购 `in_qty` 是两路入库之和：直接参照订单入库，加经到货单（及来料检验）入库。
-- `ids` 不能和 `code`、`date_from`、`date_to`、`partner` 一起用。
+- `inv_code` 只列该存货的订单行，销售、采购订单都可用。
+- `ids` 不能和 `code`、`date_from`、`date_to`、`partner`、`inv_code` 一起用。
 
 **排序与游标（`order`）**
 
@@ -460,7 +461,7 @@ type: sale_order, purchase_order
 
 ```op
 POST reports/doc_trace
-type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom
+type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out, sale_invoice, ar_receipt, ar_refund, purchase_requisition, purchase_order, arrival, purchase_return, purchase_in, purchase_invoice, ap_payment, ap_refund, qm_incoming_inspect, qm_product_inspect, qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject, qm_other_inspect, qm_other_check, production_order, material_out, product_in, bom, arrival_reject, purchase_settle, transfer, transfer_request, material_app, other_in, other_out, shape_change, assembly, disassembly, position_adjust, stock_check
 ```
 
 <!-- params -->
@@ -489,8 +490,11 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | 产品质检 | 产品报检单 → 产品检验单 → 产品不良品处理单 → 产成品入库单；产品检验单 → 产成品入库单 |
 | 其他质检 | 其他报检单 → 其他检验单（两者都没有出入库来源） |
 | 收付款 | 销售发票 → 收款单、采购发票 → 付款单，按核销记录关联。核销应收单 / 应付单、预收预付、红票对冲不在图里 |
+| 到货拒收、结算 | 到货单 → 到货拒收单（没有原到货行时挂订单行）；采购入库单、采购发票 → 采购结算单 |
+| 调拨与转换 | 调拨申请单 → 调拨单；调拨单、形态转换单、组装单、拆卸单、盘点单 → 审核生成的其他入库单、其他出库单 |
+| 领料 | 生产订单 → 领料申请单 → 材料出库单 |
 
-节点类型共 29 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）只能作为起点（没有边）。
+节点类型共 41 种，即 `type` 的全部取值。`ar_refund`（客户退款）、`ap_refund`（供应商退款）、`position_adjust`（货位调整单）只能作为起点（没有边）。采购结算单没有审核，`state` 恒为 `unverified`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "id": 1000123, "depth": 2, "direction": "down"}
@@ -584,7 +588,9 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 | 采购分支 | 来料检验单 → 来料不良品处理单（`CHECKID`）→ 采购入库单（`iRejectIds`）；到货单 → 采购退货单（`iCorId`）→ 采购入库单（红字）；没有检验单的入库挂到货单（`iArrsId`） |
 | 生产 | 物料清单 → 生产订单（`BomId`）→ 材料出库单（`iMPoIds` = 子件 `AllocateId`）、产成品入库单（`iMPoIds` = 订单行）、产品报检单（`SOURCEAUTOID`，只认 `CSOURCE=生产订单`） |
 | 产品质检 | 产品报检单 → 产品检验单 → 产品不良品处理单（`CHECKID`）→ 产成品入库单（`iRejectIds`）；产品检验单 → 产成品入库单（`iCheckIdBaks`，不含参照不良品处理单的行） |
-
+| 到货拒收、结算 | 到货单 → 到货拒收单（`iCorId`）；采购入库单 → 采购结算单（`iRdsID`）；采购发票 → 采购结算单（`iBsID`） |
+| 调拨与转换 | 调拨申请单 → 调拨单（`iTRIds`）；生成的其他出入库单按表头 `cSource` / `cBusType` 和 `cBusCode`（来源单号）认 |
+| 领料 | 生产订单 → 领料申请单（`iMPoIds` = 子件 `AllocateId`）→ 材料出库单（`iMaIDs`） |
 | 其他质检 | 其他报检单 → 其他检验单（检验单 `INSPECTAUTOID` = 报检单表体 `AUTOID`） |
 | 收付款 | 核销明细（`Ar_Detail` / `Ap_Detail` 中收款单 48 / 付款单 49 核销发票的行，`cProcStyle=9P`） |
 

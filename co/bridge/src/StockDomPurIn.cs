@@ -32,7 +32,7 @@ namespace U8Co
             {
                 return PurHeadNames.Contains(low) || Span(low, "cdefine", 1, 16);
             }
-            if (PurBodyNames.Contains(low) || Span(low, "cfree", 1, 10))
+            if (PurBodyNames.Contains(low) || StockProject.IsKey(low) || Span(low, "cfree", 1, 10))
             {
                 return true;
             }

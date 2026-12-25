@@ -75,11 +75,27 @@ namespace U8Co
         static bool Released(RowProbe probe, string table, bool committed)
         {
             // 业务对象 ID 不写死，按 AuditBizObjects.srcTable 对到发布表。事件是对象 ID 加 .Submit。
-            string hint = committed ? "" : DirtyRead;
-            string sql = "select top 1 r.cBizObjectId from Table_WorkFlowRelease r" + hint
-                + " inner join AuditBizObjects o" + hint + " on o.cBizObjectId = r.cBizObjectId"
-                + " where r.Status = 0 and o.srcTable = ? and r.cBizEventId = o.cBizObjectId + '.Submit'";
+            string sql = "select top 1 r.cBizObjectId from " + ReleaseFrom(committed ? "" : DirtyRead) + " where o.srcTable = ?";
             return Exists(probe, sql, table);
+        }
+
+        // 「提交流程已发布并启用」的唯一条件：发布表的行属于已登记的业务对象 o、事件是该对象的 .Submit、Status = 0。
+        // 调用方在后面按 o.srcTable 或 o.cBizObjectId 选对象。
+        internal static string ReleaseFrom(string hint)
+        {
+            return "Table_WorkFlowRelease r" + hint + " inner join AuditBizObjects o" + hint
+                + " on o.cBizObjectId = r.cBizObjectId and r.Status = 0 and r.cBizEventId = o.cBizObjectId + '.Submit'";
+        }
+
+        // 几种单据同表时（质量单据）按业务对象 ID 查提交流程是否已发布。AuditBizObjectFlows.nStatus 每种单据出厂都是 3，不能用来判断。
+        internal static bool ReleasedFor(object conn, string objectId)
+        {
+            return ReleasedFor(ProbeOf(conn), objectId);
+        }
+
+        internal static bool ReleasedFor(RowProbe probe, string objectId)
+        {
+            return Exists(probe, "select top 1 r.cBizObjectId from " + ReleaseFrom("") + " where o.cBizObjectId = ?", objectId);
         }
 
         // AuditBizObjects 里登记了这张单据表。

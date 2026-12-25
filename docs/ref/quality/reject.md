@@ -32,6 +32,7 @@ type: qm_incoming_reject, qm_product_reject
 ```
 
 - 响应另有 `wf`：审批状态，结构见 [`wf` 对象](workflow.md#wf)。
+- 账套建有扩展自定义项时另带表头 `chdefineN`、表体 `cbdefineN`（`<表>_extradefine`，键名小写；没有行时不带）。
 
 ## 列表 {#list}
 
@@ -47,7 +48,7 @@ type: qm_incoming_reject, qm_product_reject
 ```
 
 ```json 响应
-{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "0000000000A1B2C3"}], "next": null, "watermark": "0000000000A1B2C4"}
+{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "10597059"}], "next": null, "watermark": "10597060"}
 ```
 
 ## 修改 {#update}
@@ -166,7 +167,7 @@ action: verify, unverify
 
 ## 参照生单 {#generate}
 
-参照已审核的检验单生成处理单，每行一种处理方式。
+参照已审核的检验单生成处理单，每行一种处理方式。合并检验的检验单按合并明细逐条生成，每条明细一张处理单。
 
 ```op
 POST vouchers/generate
@@ -198,8 +199,8 @@ type: qm_incoming_reject, qm_product_reject
 | --- | --- |
 | `source_type` | 省略取对应的检验单类型：`qm_incoming_reject` 取 `qm_incoming_check`，`qm_product_reject` 取 `qm_product_check` |
 | `id` | 检验单 `ID` |
-| `lines` | 行数上限随桥 `maxLines`（缺省 500），每行一种处置；`source_line_id` 等于检验单 ID（否则 400「source_line_id 必须等于检验单 ID」，`field` 为 `lines.<i>.source_line_id`）；各行 `quantity` 之和须等于来源的不良品数量，否则 400（`field` 为 `lines`） |
-| 可处理数量 | 检验单 `FDISQUANTITYS`（不良数量，同 U8 参照视图口径） |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500），每行一种处置；各行 `source_line_id` 相同：检验单 ID，合并检验的检验单是合并明细 `AUTOID`（取自检验单读取响应的 [`merge_sources`](check.md#load)），不符 400（`field` 为 `lines.0.source_line_id`）；各行 `quantity` 之和须等于来源的不良品数量，否则 400（`field` 为 `lines`） |
+| 可处理数量 | 检验单 `FDISQUANTITYS`（不良数量，同 U8 参照视图口径）；合并检验取所选明细的 |
 | 表头可写 | `dDate`、`cDefine1`–`cDefine16`、`chDefine11`–`chDefine16` |
 | 表体可写 | `cScrapDisCode`（处理方式，必填）、`cReasonCode`（不良原因，必填，只收质量管理类）、`cDimInvCode`（处理后存货，降级类必填）、`cbWhCode` |
 
@@ -208,21 +209,21 @@ type: qm_incoming_reject, qm_product_reject
 | 情形 | 消息 |
 | --- | --- |
 | 检验单未审核（受审批流控制的须审批完成）、来源行已关闭（到货行或生产订单行已关闭）、不良品数量为 0 | 按具体原因 |
-| 已有处理单指向它 | 检验单已生成不良品处理单 |
+| 已有处理单指向它（合并检验是指向该明细） | 检验单已生成不良品处理单 / 合并明细已生成不良品处理单 |
 | 检验单已标记生成处理单却找不到处理单 | 检验单已标记生成不良品处理单，但找不到对应单据，需在 U8 中核对 |
-| 合并检验的检验单 | 合并检验的检验单请在 U8 中按合并明细生成不良品处理单 |
 
 - 处理方式、不良原因、处理后存货、仓库不存在 400。处理流程为 2（降级、让步接收、升级）的处理方式须给 `cDimInvCode`，接口把处理后数量写成本行数量；其他处理方式给了 `cDimInvCode` 也 400。
 - 表头、表体都没有备注列，`cMemo`、`cbMemo` 400「不能设置字段」。表体的部门、件数、处理后单位与件数由接口按检验单、报检单和存货补齐。
 - `chDefine11`–`chDefine16` 须是账套已有的扩展自定义项列，否则调用 U8 前 400（`field` 为 `head.chdefineN`）；按 U8 模板字段名的原样大小写。模板设为必输的扩展自定义项缺少时 400「缺少必输字段 chDefine15（示例标题）（U8 单据模板设置为必输）」，括号内是该项在账套里的标题。
+- 参照合并检验时响应另带 `merge_sources`（键同检验单读取），`reject_remaining` 是各明细还没有生成处理单的数量。操作员不能读取该检验单（没有查询权限或不在数据权限内）时只返回所选的一条明细；字段权限同检验单读取。
 - 新单 `IsWfControlled` 按 QM05 / QM06 是否有已启用的审批流程写 1 或 0；受控的新单之后走 `workflow/submit`。
-- 单号按 U8 编号规则取（来料 `QMRJ`、产品 `QMPJ` + 单据日期 + 4 位流水），取号不退。U8 单据模板必输项未填满 400「缺少必输字段 …」。
+- 单号按账套里该单据的 U8 编号规则取（前缀、日期、流水位数由账套设置），取号不退。U8 单据模板必输项未填满 400「缺少必输字段 …」。
 
 保存由 U8 自行提交：找不到新单且 U8 报错 `409 u8_rejected`；回读失败或不符 `504 outcome_unknown`，先用[列表](#list)按检验单核对，不要直接重投。预演在 U8 参照带入、必输项核对之后、取号之前停止。通用规则见 [参照生单](../../guide/vouchers.md#generate)。
 
 ## 权限 {#permissions}
 
-写入时在调用 U8 之前检查功能权限，没有 `403 no_permission`。数据权限按表头供应商、存货、仓库（生单按检验单的供应商、部门、存货、仓库）。其余通用规则见 [U8 权限](../../guide/permissions.md)。
+写入时在调用 U8 之前检查功能权限，没有 `403 no_permission`。数据权限按表头供应商、存货、仓库（生单按检验单的供应商、部门、存货、仓库；合并检验时检验单表头和所选明细的仓库都要有权限）。其余通用规则见 [U8 权限](../../guide/permissions.md)。
 
 | 操作 | 来料不良品处理单 | 产品不良品处理单 |
 | --- | --- | --- |
@@ -234,8 +235,8 @@ type: qm_incoming_reject, qm_product_reject
 <details markdown="1"><summary>U8 实现</summary>
 
 - 生单走 U8 质量管理组件 `clsArrRejectCO`（来料）/ `clsProRejectCO`（产品）的 `AddVoucher`，登录子系统 `QM`；单据模板 VT 355 / 356。
-- 合并检验的检验单不能参照生单：U8 无界面调用不按合并明细登记不良品处理标记。
-- 保存后在新连接上按检验单查找新单，核对单号、制单人、表体行数和检验单 `BREJFLAG=1`（U8 保存后置 1）。
+- 合并检验按视图 `QM_MergeDetail4Rej`（来料）/ `QM_QPROMergeDetail4Rej`（产品）的明细行带入，处理单 `BMERGECHECKFLAG=1`、`MERGECHECKAUTOID` 指向明细，U8 把明细的 `BREJFLAG` 置 1。
+- 保存后在新连接上按检验单查找新单，核对单号、制单人、表体行数和不良品处理标记 `BREJFLAG=1`（U8 保存后置 1）；标记在检验单上，合并检验时在所选的合并明细上。
 - 生单表体字段：处理流程、处理方式（`QMSCRAPDISPOSE`）、不良原因（`Reason`，质量管理类 `iReasontype=1`，U8 按名称核对）、存货；处理流程 2（降级）另写处理后存货与数量。
 - U8 参照生单不带部门和计量列，桥按 U8 客户端的结果补齐：
   - `CDEPCODE` 取检验单所属报检单的部门（读不到用检验单 `CINSPECTDEPCODE`）。

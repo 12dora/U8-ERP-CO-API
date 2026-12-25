@@ -1,17 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Globalization;
 
 namespace U8Co
 {
-    // 生产订单修改（vouchers/update，type=production_order，id=MoId）：U8API MOrderLoad + MOrderUpdate，登录子系统 MO。
-    // 改未关闭的订单（全部行 Status 1 / 2 / 3、非集合、不受审批流控制、没报检、没被产成品入库引用）。已审核的照 U8 客户端
-    // 「变更」直接改、状态保持已审核；已领料的改后需求不能少于已领，材料出库单行的子件关联由 MoUpdateRemap 改写到新子件。
-    // 调用前在请求连接上读快照（行、全部子件及其替代料、材料出库引用）；调用后在新连接上回读，行字段要等于请求，每行子件数不变、
-    // 子件数量等于原值或按新行数量重算的值，否则 504 outcome_unknown（MOrderUpdate 会重写全部子件，不能悄悄丢用料）。
-    // API 自己开 TransactionScope 提交，不包 CoTrans。见 docs/u8-notes.md「生产订单修改」。
-    // 行上带了 allocations（调用方给的替代料）是第二级写入（TestAccountGate）；只改替代料时不调用 U8（MoUpdateSubsWrite）。
-    // 行上带了 components（子件增删改）的请求整个交给 MoComp（BF 保存，保留 AllocateId），也是第二级写入。
+    // 生产订单修改（vouchers/update，type=production_order，id=MoId），登录子系统 MO，与 U8 生产订单卡片同一套组件（MoOrderU8）：
+    // 装载整张订单 → 在 U8 业务对象上赋值（MoOrderBe，U8 当场检查）→ 保存（未审核 HMOSaveWithDocNoPara，已审核 AuditdMoSave，
+    // 状态保持已审核），在 U8 的事务里提交，报错整体回滚。子件保留 AllocateId，数量和需求日期由 U8 重算。
+    // 请求点到的行不能关闭、不是集合订单、不受审批流控制，且同为未审核或同为已审核；报检、入库、领料方面的限制由 U8 判断。
+    // 保存后在新连接上回读核对（MoUpdateCheck），不符 504 outcome_unknown；保存报错且库里没变 409 u8_rejected（IPC 503）。
+    // 行上带了 allocations（子件的替代料）时在同一个数据集上换，与行字段一次保存。
+    // 行上带了 components（子件增删改）的请求交给 MoComp（同一套装载 / 保存）。见 docs/u8-notes.md「生产订单修改」。
     internal static class MoUpdate
     {
         public const string UpdateRule = "write:production_order:update";
@@ -36,10 +36,8 @@ namespace U8Co
                 throw new BridgeException(400, "bad_request", "该单据类型不支持修改");
             }
             MoUpdateAsk ask = MoUpdateReq.Parse(head, lines);
-            MoUpdateSubsReq.RequireTier(ctx.Item, ask);
             if (ask.HasComps)
             {
-                // 子件增删改走 U8 卡片同一套 BF 保存（MoComp），不走 MOrderUpdate。
                 return MoComp.Run(ctx, kind, id, ask);
             }
             PermContext perm = PermCheck.Of(ctx);
@@ -50,98 +48,113 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            MoUpdateSql.Gate(ctx.Conn, id, before);
-            MoUpdateSubs.Capture(ctx.Conn, before);
-            MoDelete.CheckRows(perm, rule, RowsOf(before));
+            MoDelete.CheckRows(perm, rule, RowsOf(before.Lines));
+            Perms(perm, ask, before);
             MoUpdateSql.Digits(ctx.Conn, before);
-            MoRefs refs = MoUpdateRemap.Capture(ctx.Conn, id, before);
+            MoUpdateSubs.Capture(ctx.Conn, before);
             MoUpdateSubsReq.Resolve(ctx.Conn, ask, before, ctx.Item.Date ?? "");
             MoPlan plan = MoUpdatePlan.Build(ask, before);
-            MoUpdateRemap.CheckIssued(plan);
+            bool audited = MoUpdatePlan.Gate(plan);
+            CheckRefs(ctx, perm, rule, plan);
             MoDry.UpdateInput(plan);
-            if (!plan.Changed)
+            if (!plan.Changed && !plan.SubsChanged)
             {
-                // 没有 U8 字段要改：无改动直接返回，只改替代料走 SQL 事务（预演时回滚）。
-                return MoUpdateSubsWrite.Run(ctx, kind, id, before, plan);
+                DryRun.Stop(ctx, "无改动，不调用 U8");
+                return MoUpdateCheck.Result(kind, id, before, plan);
             }
-            // 预演（校验模式）：MOrderUpdate 自己提交，计划算完就停。
-            DryRun.Stop(ctx, "U8API MOrderUpdate");
-            MoUpdateRestore.LogSnapshot(ctx, id, before);
-            MoUpdateRemap.LogRefs(ctx, id, before.Code, refs);
-            Exception lost = MoUpdateCom.Invoke(ctx, before.Code, plan);
+            Exception lost = Write(ctx, id, plan, audited);
             MoSnap after = Reread(ctx, id, before);
-            bool untouched = Untouched(before, after);
-            if (lost != null && untouched)
+            if (lost != null && Untouched(before, after))
             {
-                throw NotApplied(lost);
-            }
-            if (!untouched)
-            {
-                after = Settle(ctx, id, plan, before, refs, after);
+                throw MoApi.Failed(lost);
             }
             Confirm(ctx, plan, before, after, lost);
             return MoUpdateCheck.Result(kind, id, after, plan);
         }
 
-        // U8 已提交并重插了子件：先把材料出库引用改到新子件（MoUpdateRemap），再把 U8 丢掉的关联列按快照写回
-        // （MoUpdateRestore），然后完整回读。两步互不依赖：改写失败也照样写回（写回自带重插、未被改过的核对），
-        // 两步的 504 合并成一条再抛。
-        static MoSnap Settle(WorkContext ctx, int id, MoPlan plan, MoSnap before, MoRefs refs, MoSnap after)
+        // 请求点到的已审核行要「变更」权限；带 allocations 的行按子件修改查，对象另加子件（存货、仓库）和请求的替代存货。
+        static void Perms(PermContext perm, MoUpdateAsk ask, MoSnap before)
         {
-            BridgeException remap = null;
-            try
+            List<MoLineRow> named = before.Lines.FindAll(delegate(MoLineRow line)
             {
-                MoUpdateRemap.Run(ctx, id, before, refs);
-            }
-            catch (BridgeException ex)
+                return ask.HeadRemark != null || ask.Edits.Exists(delegate(MoEdit e) { return e.LineId == line.MoDId; });
+            });
+            MoComp.Require(perm, named, false, RowsOf(named));
+            List<MoLineRow> edited = new List<MoLineRow>();
+            List<Dictionary<string, object>> comps = new List<Dictionary<string, object>>();
+            foreach (MoEdit edit in ask.Edits)
             {
-                if (ex.Status != 504)
+                MoLineRow line = before.LineById(edit.LineId);
+                if (edit.Allocs == null || line == null)
                 {
-                    throw;
+                    continue;
                 }
-                remap = ex;
-            }
-            bool restore = MoUpdateCheck.Diff(plan, after).Count > 0;
-            BridgeException restored = null;
-            if (restore)
-            {
-                try
+                edited.Add(line);
+                foreach (MoAllocEdit a in edit.Allocs)
                 {
-                    MoUpdateRestore.Run(ctx, id, plan, before.Code);
-                }
-                catch (BridgeException ex)
-                {
-                    if (ex.Status != 504)
-                    {
-                        throw;
-                    }
-                    restored = ex;
+                    MoAllocRow row = MoUpdateSubsReq.Find(before, line, a);
+                    comps.Add(MoComp.PermRow(row.InvCode, row.Wh));
+                    a.Subs.ForEach(delegate(BomSub sub) { comps.Add(MoComp.PermRow(sub.InvCode, "")); });
                 }
             }
-            BridgeException failed = Combine(remap, restored);
-            if (failed != null)
-            {
-                throw failed;
-            }
-            return restore ? Reread(ctx, id, before) : after;
+            comps.InsertRange(0, RowsOf(edited));
+            MoComp.Require(perm, edited, true, comps);
         }
 
-        // 改写（MoUpdateRemap）与写回（MoUpdateRestore）的 504 合并：只有一个就原样，两个都有就拼在一起。纯逻辑，--selftest 覆盖。
-        internal static BridgeException Combine(BridgeException remap, BridgeException restore)
+        // 装载 → 赋值、换替代料 → 保存。返回保存开始后的异常（由回读判断结果）。
+        static Exception Write(WorkContext ctx, int id, MoPlan plan, bool audited)
         {
-            if (remap == null || restore == null)
+            if (ctx.Session == null)
             {
-                return remap ?? restore;
+                throw new BridgeException(500, "internal", "没有 U8 登录");
             }
-            return new BridgeException(504, "outcome_unknown", remap.Message + "。另外，子件关联列和替代料也没有写回：" + restore.Message);
+            using (MoU8Ctx u8 = MoU8Ctx.Open(ctx.Session.Token))
+            {
+                MoOrderU8 bf = MoOrderU8.Bind(u8, ctx.Item);
+                DataSet ds = bf.Load(id, audited);
+                bf.Edit(ds, plan);
+                foreach (MoAllocTarget t in MoUpdateSubs.Pairs(plan).Values)
+                {
+                    MoSubsDs.Replace(ds, t);
+                }
+                MoCompDs.ExpectKept(ds);
+                DryRun.Stop(ctx, audited ? "U8 BFMomProcess_AuditdMoSave" : "U8 BFMomProcess_HMOSaveWithDocNoPara");
+                return bf.Save(ds, audited);
+            }
         }
 
-        static List<Dictionary<string, object>> RowsOf(MoSnap snap)
+        // 换了的类别、部门、仓库：档案检查同新增，并查操作员对新部门、新仓库的数据权限。
+        static void CheckRefs(WorkContext ctx, PermContext perm, PermRule rule, MoPlan plan)
         {
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
-            for (int i = 0; i < snap.Lines.Count; i++)
+            for (int i = 0; i < plan.Lines.Count; i++)
             {
-                rows.Add(snap.Lines[i].Row);
+                MoTarget t = plan.Lines[i];
+                MoLine line = new MoLine();
+                line.Seq = t.Row.SortSeq;
+                line.Start = t.Start;
+                line.MoType = t.MoType == t.Row.MoType ? "" : t.MoType;
+                line.Dept = t.Dept == t.Row.Dept ? "" : t.Dept;
+                line.Wh = t.Wh == t.Row.Wh ? "" : t.Wh;
+                if (line.MoType.Length + line.Dept.Length + line.Wh.Length == 0)
+                {
+                    continue;
+                }
+                MoCreateSql.CheckRefs(ctx.Conn, line);
+                Dictionary<string, object> row = new Dictionary<string, object>(t.Row.Row);
+                row["MDeptCode"] = t.Dept;
+                row["WhCode"] = t.Wh;
+                rows.Add(row);
+            }
+            MoDelete.CheckRows(perm, rule, rows);
+        }
+
+        static List<Dictionary<string, object>> RowsOf(List<MoLineRow> lines)
+        {
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                rows.Add(lines[i].Row);
             }
             return rows;
         }
@@ -170,26 +183,16 @@ namespace U8Co
             }
         }
 
-        // 调用失败且回读与修改前完全相同（U8 没改）：IPC 错误 503，其余按 U8 拒绝 409 u8_rejected（原文第一行）。
-        static BridgeException NotApplied(Exception lost)
-        {
-            if (MoApi.IsIpc(lost.Message))
-            {
-                return new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
-            }
-            return MoApi.Refused(lost.Message);
-        }
-
-        // 回读等于目标就算成功（即使调用有异常或 U8 报了错）；否则一律 504，消息带前几项不符，审计 detail 记全部。
+        // U8 正常返回且回读等于目标才算成功；U8 报错而库里有变化、或回读不符一律 504，消息带前几项不符，审计 detail 记全部。
         internal static void Confirm(WorkContext ctx, MoPlan plan, MoSnap before, MoSnap after, Exception lost)
         {
             List<string> bad = MoUpdateCheck.Diff(plan, after);
-            if (bad.Count == 0)
+            if (lost == null && bad.Count == 0)
             {
                 return;
             }
-            CoRows.Note(ctx.Item, "MoUpdate 回读不符：" + string.Join("；", bad.ToArray()));
-            string head = !plan.Changed ? "替代料已提交但回读与请求不符" : lost == null ? "U8 返回成功但回读与请求不符"
+            CoRows.Note(ctx.Item, "MoUpdate 回读" + (bad.Count == 0 ? "一致" : "不符：" + string.Join("；", bad.ToArray())));
+            string head = lost == null ? "U8 返回成功但回读与请求不符"
                 : "U8 修改调用报错但库里已有改动，结果未知";
             if (lost != null)
             {
@@ -198,7 +201,7 @@ namespace U8Co
             }
             int shown = Math.Min(3, bad.Count);
             throw new BridgeException(504, "outcome_unknown",
-                head + "，生产订单 " + before.Code + "：" + string.Join("；", bad.GetRange(0, shown).ToArray())
+                head + "，生产订单 " + before.Code + (bad.Count == 0 ? "" : "：") + string.Join("；", bad.GetRange(0, shown).ToArray())
                 + (bad.Count > shown ? "等 " + bad.Count.ToString(CultureInfo.InvariantCulture) + " 项" : "") + "。请到 U8 客户端核对用料");
         }
 

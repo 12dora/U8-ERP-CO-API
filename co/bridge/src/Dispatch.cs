@@ -104,6 +104,7 @@ namespace U8Co
             map.Add(PermEvaluate.Path, PermEvaluate.Run);
             map.Add(Requests.ListPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.ListPath)));
             map.Add(Requests.StockPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.StockPath)));
+            map.Add(Requests.StockMovesPath, Bind(ListRoutes.Handle, Requests.OpOf(Requests.StockMovesPath)));
             // 只读报表：reports/<name>。
             AddOps(map, Requests.ReportRoot, Reports.Names, Reports.Handle);
             // 通用报表（UAP）reports/uap/*（UapCatalog.AddRoutes）。
@@ -226,6 +227,7 @@ namespace U8Co
         static ApiResult Create(WorkContext ctx)
         {
             VoucherKind kind = NeedKind(ctx);
+            StockPosCheck.Request(ctx, kind);
             ApiResult result = CreateOf(ctx, kind);
             return StampNewId(ctx, result);
         }
@@ -273,6 +275,7 @@ namespace U8Co
         static ApiResult Update(WorkContext ctx)
         {
             VoucherKind kind = NeedKind(ctx);
+            StockPosCheck.Request(ctx, kind);
             Dictionary<string, object> head = ctx.Item.Head ?? new Dictionary<string, object>();
             object[] lines = ctx.Item.Lines ?? new object[0];
             int id = ctx.Item.Id;
@@ -304,7 +307,7 @@ namespace U8Co
 
         static ApiResult UpdateMore(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
         {
-            // 生产订单：U8API MOrderLoad + MOrderUpdate（MoUpdate），不包 CoTrans。
+            // 生产订单：U8 卡片同一套装载 / 保存（MoUpdate、MoOrderU8），自己提交，不包 CoTrans。
             if (kind.Name == "production_order")
             {
                 return MoUpdate.Run(ctx, kind, id, head, lines);
@@ -402,6 +405,7 @@ namespace U8Co
         static ApiResult Generate(WorkContext ctx)
         {
             VoucherKind kind = NeedKind(ctx);
+            StockPosCheck.Request(ctx, kind);
             // 生产订单参照销售订单（ATO）：U8 生产订单生成组件，按行自己提交（MoGen）。
             ApiResult result = kind.Name == "production_order" ? MoGen.Run(ctx, kind) : GenerateOf(ctx, kind);
             return StampNewId(ctx, result);
@@ -493,6 +497,11 @@ namespace U8Co
             if (kind.Name == "purchase_invoice")
             {
                 return PuInv.Generate(ctx, kind, sourceId, head, lines);
+            }
+            // 采购订单参照请购单（PuAppGen）。
+            if (kind.Name == "purchase_order")
+            {
+                return PurchaseEdit.Generate(ctx, kind, sourceId, head, lines);
             }
             if (kind.Name == "arrival")
             {

@@ -21,7 +21,7 @@
    "name": "采购"
   },
   {
-   "description": "采购入库单、销售出库单、材料出库单、领料申请单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、货位调整、库存期初、出入库调整单、现存量。",
+   "description": "采购入库单、销售出库单、材料出库单、领料申请单、产成品入库单、其他入库单与其他出库单、调拨单与调拨申请单、形态转换、组装与拆卸、盘点单、货位调整、库存期初、出入库调整单、现存量、货位流水。",
    "name": "库存"
   },
   {
@@ -2039,6 +2039,21 @@
      ]
     },
     {
+     "anchor": "op-archives-get-batch_property",
+     "example": {
+      "acc": "801",
+      "archive": "batch_property",
+      "code": "I0001:DEMO-001",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "按编码读取一条批次档案。",
+     "values": [
+      "batch_property"
+     ]
+    },
+    {
      "anchor": "op-archives-get-department",
      "anchors": [
       "op-archives-get-department",
@@ -2273,6 +2288,24 @@
      ]
     },
     {
+     "anchor": "op-archives-get_many-batch_property",
+     "example": {
+      "acc": "801",
+      "archive": "batch_property",
+      "codes": [
+       "I0001:DEMO-001",
+       "I0001:DEMO-002"
+      ],
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "批量读取 1 到 20 条批次档案。",
+     "values": [
+      "batch_property"
+     ]
+    },
+    {
      "anchor": "op-archives-get_many-department",
      "anchors": [
       "op-archives-get_many-department",
@@ -2498,6 +2531,22 @@
       "unit",
       "unit_group",
       "customer_inventory"
+     ]
+    },
+    {
+     "anchor": "op-archives-list-batch_property",
+     "example": {
+      "acc": "801",
+      "archive": "batch_property",
+      "changed_since": "1234000",
+      "code_prefix": "I0001:",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/archives/inventory.html",
+     "purpose": "按存货、批号、自由项排序分页列出批次档案。",
+     "values": [
+      "batch_property"
      ]
     },
     {
@@ -4261,7 +4310,8 @@
       "op-meta-fields-vendor_contact",
       "op-meta-fields-reason",
       "op-meta-fields-equipment",
-      "op-meta-fields-expense_item"
+      "op-meta-fields-expense_item",
+      "op-meta-fields-batch_property"
      ],
      "example": {
       "acc": "801",
@@ -4358,7 +4408,8 @@
       "vendor_contact",
       "reason",
       "equipment",
-      "expense_item"
+      "expense_item",
+      "batch_property"
      ]
     }
    ],
@@ -5630,7 +5681,19 @@
       "op-reports-doc_trace-production_order",
       "op-reports-doc_trace-material_out",
       "op-reports-doc_trace-product_in",
-      "op-reports-doc_trace-bom"
+      "op-reports-doc_trace-bom",
+      "op-reports-doc_trace-arrival_reject",
+      "op-reports-doc_trace-purchase_settle",
+      "op-reports-doc_trace-transfer",
+      "op-reports-doc_trace-transfer_request",
+      "op-reports-doc_trace-material_app",
+      "op-reports-doc_trace-other_in",
+      "op-reports-doc_trace-other_out",
+      "op-reports-doc_trace-shape_change",
+      "op-reports-doc_trace-assembly",
+      "op-reports-doc_trace-disassembly",
+      "op-reports-doc_trace-position_adjust",
+      "op-reports-doc_trace-stock_check"
      ],
      "example": {
       "acc": "801",
@@ -5672,7 +5735,19 @@
       "production_order",
       "material_out",
       "product_in",
-      "bom"
+      "bom",
+      "arrival_reject",
+      "purchase_settle",
+      "transfer",
+      "transfer_request",
+      "material_app",
+      "other_in",
+      "other_out",
+      "shape_change",
+      "assembly",
+      "disassembly",
+      "position_adjust",
+      "stock_check"
      ]
     }
    ],
@@ -5894,6 +5969,26 @@
    "module": "报表",
    "page": "ref/reports/stock.html"
   },
+  "reports/inspection_pending": {
+   "anchor": "op-reports-inspection_pending",
+   "cards": [
+    {
+     "anchor": "op-reports-inspection_pending",
+     "example": {
+      "acc": "801",
+      "kind": "incoming",
+      "operator": "op001",
+      "password": "…",
+      "stage": "check"
+     },
+     "page": "ref/reports/purchase.html",
+     "purpose": "来料和产品检验的待办，按单据日期从早到晚，等得最久的在前。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/purchase.html"
+  },
   "reports/intercompany_match": {
    "anchor": "op-reports-intercompany_match",
    "cards": [
@@ -5931,6 +6026,55 @@
    ],
    "module": "报表",
    "page": "ref/reports/group.html"
+  },
+  "reports/material_check": {
+   "anchor": "op-reports-material_check",
+   "cards": [
+    {
+     "anchor": "op-reports-material_check",
+     "example": {
+      "acc": "801",
+      "date_to": "2026-09-30",
+      "items": [
+       {
+        "inv": "I0001",
+        "qty": 500
+       }
+      ],
+      "levels": 3,
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/reports/production.html",
+     "purpose": "给出一组拟生产的产品和数量（还没有下订单），按物料清单算出各子件的需求，并和现存量、在途、已有占用比较。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/production.html"
+  },
+  "reports/mo_allocations": {
+   "anchor": "op-reports-mo_allocations",
+   "cards": [
+    {
+     "anchor": "op-reports-mo_allocations",
+     "example": {
+      "acc": "801",
+      "include_stock": true,
+      "only_short": true,
+      "operator": "op001",
+      "password": "…",
+      "status": [
+       "open"
+      ]
+     },
+     "page": "ref/reports/production.html",
+     "purpose": "按子件行列出生产订单的应领、已领和未领数量，可带现存量、在途和缺料。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/production.html"
   },
   "reports/mo_consumption": {
    "anchor": "op-reports-mo_consumption",
@@ -6198,6 +6342,49 @@
      },
      "page": "ref/reports/purchase.html",
      "purpose": "按物料、供应商、月份汇总采购数量和金额，用于采购额排名、单价走势和同物料多供应商比价。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/purchase.html"
+  },
+  "reports/purchase_price_history": {
+   "anchor": "op-reports-purchase_price_history",
+   "cards": [
+    {
+     "anchor": "op-reports-purchase_price_history",
+     "example": {
+      "acc": "801",
+      "date_from": "2026-01-01",
+      "inv": [
+       "I0001"
+      ],
+      "operator": "op001",
+      "password": "…",
+      "source": "invoice"
+     },
+     "page": "ref/reports/purchase.html",
+     "purpose": "按采购订单、入库单或发票的表体行列出数量、金额和单价，并给出每个存货、供应商最近一次价格，用于询价、比价和核价。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/purchase.html"
+  },
+  "reports/purchase_receipts_daily": {
+   "anchor": "op-reports-purchase_receipts_daily",
+   "cards": [
+    {
+     "anchor": "op-reports-purchase_receipts_daily",
+     "example": {
+      "acc": "801",
+      "by": "vendor",
+      "date_from": "2026-09-01",
+      "operator": "op001",
+      "password": "…"
+     },
+     "page": "ref/reports/purchase.html",
+     "purpose": "按日或按月，按物料、供应商或仓库汇总采购入库。",
      "values": []
     }
    ],
@@ -6505,6 +6692,28 @@
    "module": "报表",
    "page": "ref/reports/uap.html"
   },
+  "reports/unbilled_receipts": {
+   "anchor": "op-reports-unbilled_receipts",
+   "cards": [
+    {
+     "anchor": "op-reports-unbilled_receipts",
+     "example": {
+      "acc": "801",
+      "date_to": "2026-09-30",
+      "operator": "op001",
+      "password": "…",
+      "vendor": [
+       "S900001"
+      ]
+     },
+     "page": "ref/reports/purchase.html",
+     "purpose": "列出入库数量与已开票数量不相等的采购入库行和估价合计，basis=settle 时改与已结算数量比较。",
+     "values": []
+    }
+   ],
+   "module": "报表",
+   "page": "ref/reports/purchase.html"
+  },
   "sale-orders/verify": {
    "anchor": "op-sale-orders-verify",
    "cards": [
@@ -6559,19 +6768,41 @@
      "example": {
       "acc": "801",
       "inv": "I0001",
-      "limit": 100,
+      "limit": 1,
       "nonzero": true,
       "operator": "op001",
       "password": "…",
       "wh": "W01"
      },
      "page": "ref/stock/current.html",
-     "purpose": "按仓库、存货、批号过滤，按主键分页读取现存量。",
+     "purpose": "按仓库、存货、批号过滤，按主键分页读取现存量，可按 changed_since 增量读取。",
      "values": []
     }
    ],
    "module": "库存",
    "page": "ref/stock/current.html"
+  },
+  "stock/position_moves": {
+   "anchor": "op-stock-position_moves",
+   "cards": [
+    {
+     "anchor": "op-stock-position_moves",
+     "example": {
+      "acc": "801",
+      "date_from": "2026-01-01",
+      "limit": 100,
+      "operator": "op001",
+      "password": "…",
+      "position": "A1",
+      "wh": "W01"
+     },
+     "page": "ref/stock/position-moves.html",
+     "purpose": "按主键分页读取货位收发记录。",
+     "values": []
+    }
+   ],
+   "module": "库存",
+   "page": "ref/stock/position-moves.html"
   },
   "transactions": {
    "anchor": "op-transactions",
@@ -7245,6 +7476,35 @@
      ]
     },
     {
+     "anchor": "op-vouchers-create-purchase_invoice",
+     "example": {
+      "acc": "801",
+      "head": {
+       "cdepcode": "D901",
+       "cpbvbilltype": "01",
+       "cpbvcode": "I0000002",
+       "cvencode": "V900001",
+       "dpbvdate": "2026-01-18"
+      },
+      "lines": [
+       {
+        "cinvcode": "I0001",
+        "ioricost": 100,
+        "ipbvquantity": 10,
+        "itaxrate": 13
+       }
+      ],
+      "operator": "op001",
+      "password": "…",
+      "type": "purchase_invoice"
+     },
+     "page": "ref/purchase/purchase-invoice.html",
+     "purpose": "不参照入库单和订单，直接新增一张未复核的采购发票。",
+     "values": [
+      "purchase_invoice"
+     ]
+    },
+    {
      "anchor": "op-vouchers-create-purchase_settle",
      "example": {
       "acc": "801",
@@ -7611,7 +7871,7 @@
       "type": "production_order"
      },
      "page": "ref/production/production-order.html",
-     "purpose": "新增一张未审核的标准生产订单，U8 按存货在开工日期有效的标准 BOM 自动展开子件。",
+     "purpose": "新增一张未审核的生产订单，标准（缺省）或非标准。",
      "values": [
       "production_order"
      ]
@@ -8375,6 +8635,46 @@
      ]
     },
     {
+     "anchor": "op-vouchers-generate-purchase_order",
+     "example": {
+      "acc": "801",
+      "head": {
+       "cvencode": "S900001",
+       "dpodate": "2026-01-16"
+      },
+      "operator": "op001",
+      "password": "…",
+      "sources": [
+       {
+        "id": 1000201,
+        "lines": [
+         {
+          "itaxprice": 113,
+          "quantity": 10,
+          "source_line_id": 1000301
+         }
+        ]
+       },
+       {
+        "id": 1000202,
+        "lines": [
+         {
+          "itaxprice": 56.5,
+          "quantity": 5,
+          "source_line_id": 1000305
+         }
+        ]
+       }
+      ],
+      "type": "purchase_order"
+     },
+     "page": "ref/purchase/purchase-order.html",
+     "purpose": "参照一张或多张已审核的请购单生成一张未审核的采购订单，供应商由调用方给出。",
+     "values": [
+      "purchase_order"
+     ]
+    },
+    {
      "anchor": "op-vouchers-generate-arrival",
      "example": {
       "acc": "801",
@@ -8451,19 +8751,32 @@
        "cPBVCode": "I0000001",
        "dPBVDate": "2026-01-18"
       },
-      "id": 1000140,
-      "lines": [
-       {
-        "quantity": 10,
-        "source_line_id": 1000141
-       }
-      ],
       "operator": "op001",
       "password": "…",
+      "sources": [
+       {
+        "id": 1000140,
+        "lines": [
+         {
+          "quantity": 10,
+          "source_line_id": 1000141
+         }
+        ]
+       },
+       {
+        "id": 1000142,
+        "lines": [
+         {
+          "quantity": 5,
+          "source_line_id": 1000143
+         }
+        ]
+       }
+      ],
       "type": "purchase_invoice"
      },
      "page": "ref/purchase/purchase-invoice.html",
-     "purpose": "参照已审核的采购入库单行，生成一张未复核的采购发票。",
+     "purpose": "参照已审核的采购入库单行（缺省）或采购订单行，生成一张未复核的采购发票。",
      "values": [
       "purchase_invoice"
      ]
@@ -8554,7 +8867,7 @@
       "type": "material_out"
      },
      "page": "ref/stock/material-out.html",
-     "purpose": "参照生产订单，按子件生成未审核的材料出库单。",
+     "purpose": "参照一张或多张生产订单，按子件生成未审核的材料出库单，或红字材料出库单（退料）。",
      "values": [
       "material_out"
      ]
@@ -8630,7 +8943,7 @@
       "type": "product_in"
      },
      "page": "ref/stock/product-in.html",
-     "purpose": "参照产品检验单、产品不良品处理单或生产订单，生成未审核的产成品入库单。",
+     "purpose": "参照一张或多张产品检验单、产品不良品处理单或生产订单，生成未审核的产成品入库单。",
      "values": [
       "product_in"
      ]
@@ -10697,7 +11010,7 @@
       "type": "product_in"
      },
      "page": "ref/stock/product-in.html",
-     "purpose": "修改未审核的产成品入库单，支持改备注、自定义项、增减数量（不超过来源剩余）与删行（至少留一行），不能新增行。",
+     "purpose": "修改未审核的产成品入库单，支持改备注、项目、自定义项、增减数量与删行（至少留一行），不能新增行。",
      "values": [
       "product_in"
      ]
@@ -10907,7 +11220,7 @@
       "type": "production_order"
      },
      "page": "ref/production/production-order.html",
-     "purpose": "修改生产订单行的数量、完工日期、备注和文本型自定义项。",
+     "purpose": "修改生产订单行的数量、开工和完工日期、类别、部门、仓库、备注和文本型自定义项。",
      "values": [
       "production_order"
      ]
@@ -11422,6 +11735,22 @@
       "shape_change",
       "assembly",
       "disassembly"
+     ]
+    },
+    {
+     "anchor": "op-vouchers-verify-stock_check",
+     "example": {
+      "acc": "801",
+      "action": "verify",
+      "id": 1000123,
+      "operator": "op001",
+      "password": "…",
+      "type": "stock_check"
+     },
+     "page": "ref/stock/stock-check.html",
+     "purpose": "审核或弃审一张盘点单。",
+     "values": [
+      "stock_check"
      ]
     },
     {

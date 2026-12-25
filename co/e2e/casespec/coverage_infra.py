@@ -7,6 +7,7 @@ INFRA = (
     "AdoCreds.cs",
     "AdoXml.cs",
     "ApiResult.cs",
+    "TaskIdClash.cs",  # 错误出口把 U8 任务登记撞主键改成可重试
     "AppHost.cs",
     "Auth*.cs",
     "BillNo.cs",
@@ -59,6 +60,7 @@ INFRA = (
     "AsciiIgnoreCase.cs",  # 只读例外的操作员比较规则（与 API 一致）
     "Rows*.cs",
     "SqlRead.cs",
+    "ViewReadSelfTest.cs",  # 视图读取的类型清单与语句自检，只在 --selftest 跑
     "Sta*.cs",
     "OperatorPin*.cs",  # 写线程按操作员固定，每个要登录的任务都经它
     "Tpl*.cs",

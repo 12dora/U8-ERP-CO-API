@@ -42,7 +42,8 @@ namespace U8Co
             PermObj[] bound = new PermObj[objs.Length];
             for (int i = 0; i < objs.Length; i++)
             {
-                bound[i] = objs[i].WithModule(module);
+                // 沿用其他单据规则的对象已带所属模块，保留。
+                bound[i] = objs[i].Module == null ? objs[i].WithModule(module) : objs[i];
             }
             return bound;
         }
@@ -96,6 +97,14 @@ namespace U8Co
         public bool Optional;
         // 所属模块（由 PermRule 绑定或调用方显式指定）；为 null 时不按模块选项门控（档案）。
         public string Module;
+
+        // 按行过滤的报表沿用单据规则时用：表体对象改为判本行的同名列，其余原样（可空、所属模块不变）。
+        public PermObj AsRow()
+        {
+            PermObj copy = (PermObj)MemberwiseClone();
+            copy.Mode = Mode == Body ? Head : Mode;
+            return copy;
+        }
 
         public PermObj WithModule(string module)
         {

@@ -9,6 +9,7 @@ from co.client.u8co_kinds import KIND_NAMES
 from co.client.u8co_gl_arc import READ_ARCHIVES
 from u8co_events.config import (
     ARCHIVE_PREFIX,
+    DEFAULT_ARCHIVES,
     GL_TYPES,
     NOTE_TYPES,
     PLAIN_ARCHIVES,
@@ -157,7 +158,9 @@ def test_source_defaults_keep_voucher_behaviour() -> None:
     cfg = from_dict(_with(), env={})
     account = cfg.accounts[0]
     assert account.sources == ("vouchers",)
-    assert account.archives == RV_ARCHIVES
+    assert account.archives == DEFAULT_ARCHIVES
+    assert "batch_property" in RV_ARCHIVES
+    assert "batch_property" not in DEFAULT_ARCHIVES
     assert account.list_types() == KIND_NAMES
     assert account.all_types() == KIND_NAMES
     assert cfg.auto_id_lag == 500

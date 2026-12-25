@@ -359,7 +359,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `update` | `--type` `--id` `--file`。可修改的类型和限制见 [修改](guide/vouchers.md#update) |
 | `delete` | `--type` `--id` |
 | `close` | `--type` `--id` `--action close\|open`，可选 `--line-ids`（逗号分隔的行主键）。可关闭的类型见[关闭与打开](guide/vouchers.md#close)；`sale_quote`、`transfer_request` 只能整单 |
-| `generate` | `--type` `--id` `--file`，可选 `--source-type`。`--type` 是目标单据，`--id` 是来源单据 |
+| `generate` | `--type`（目标单据）`--file`，可选 `--source-type`。单张来源给 `--id`（来源单据）；[多张来源](guide/vouchers.md#generate-sources)在文件中给 `sources`，合并检验给 `source_ids`，这两种方式均不带 `--id` |
 | `lock` | `--type` `--id` `--action lock\|unlock`。类型只能是 `sale_order` |
 | `voucher-head-fix` | `--type dispatch` `--id`，以及 `--addr-code` / `--person-code`（至少一个），给了哪个就要同时给对应的 `--expect-addr-code` / `--expect-person-code`（当前值，空串表示当前为空；`--addr-code ""` 清空地址）。<br>修正已审核发货单的收货地址编码和业务员，并按规则同步下游出库单、发票和应收明细的业务员；<br>回滚是字段与 expect 对调、并带上正向响应的 `undo`（见 [发货单](ref/sales/dispatch.md#head-fix)）。<br>写命令，可加 `--dry-run`、`--idempotency-key` |
 | `openings-post` | `--module pu\|ia`，可选 `--unpost`。期初记账或取消（`openings/post`）；存货核算的登录日期须在其启用年度。复现写入 |
@@ -385,11 +385,13 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `arc-person-operator` | `--person` `--user`（被对应的操作员，不是登录用的 `--operator`）`--action link\|unlink`。建立或解除人员与操作员的对应（只写账套库的对应表；已有对应要先解除）。写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-person-salesperson` | `--code` `--salesperson true\|false`，可选 `--dept` `--valid-date` `--expect true\|false`（`--dept`、`--valid-date` 只在设为业务员时给）。<br>设置或取消人员的业务员身份（取消时 U8 删除业务员档案，已在总账辅助核算中使用的人员被拒）。<br>写命令，可加 `--dry-run`、`--idempotency-key` |
 | `arc-list` | `--archive`，可选 `--code-prefix` `--name-like` `--changed-since` `--after` `--limit`（最多 500）；<br>`project` 另可 `--project-class`；<br>`exchange_rate` 另可 `--currency`（币种名称）、`--fiscal-year`（省略时取登录日期的年份）；<br>`fa_card` 另可 `--type-code` `--dept-code` `--include-disposed` |
-| `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
-| `stock` | 可选 `--wh` `--inv` `--batch` `--after` `--limit`（最多 500） |
+| `list` | `--type`，可选 `--filter KEY=VALUE`（可重复；`verified`、`closed`、`red` 取 true/false；另支持 `inventory`、`source_type`、`source_id`、`source_code`，来源类型须与来源主键或单号之一同时给出）`--keys-only` `--changed-since` `--after` `--limit`（最多 500） |
+| `stock` | 可选 `--wh` `--inv` `--batch` `--changed-since` `--after` `--limit`（最多 500） |
+| `stock-moves` | 可选 `--wh` `--position` `--inv` `--batch` `--doc-type` `--doc-id` `--date-from` `--date-to` `--changed-since` `--after` `--limit`。`--doc-id` 须与 `--doc-type` 一起使用 |
 | `meta-fields` | `--type <类型>`（可选 `--op create\|update\|generate`，`generate` 需 `--source <来源类型>`）、`--archive <档案>`、`--gl` 三选一 |
-| `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` <br>`--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）<br>`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
+| `search` | `--type`，可选 `--code-like` `--partner` `--dept` `--person` `--warehouse` `--maker` `--inventory` <br>`--source-type`（与 `--source-id`、`--source-code` 中的一项同时使用）<br>`--date-from` `--date-to` `--verified true\|false` `--closed true\|false` `--after` `--limit`（最多 200）<br>`--define defineN=值` `--define-like defineN=值` `--define-prefix defineN=值`（表头文本自定义项，可重复，最多 4 个键） |
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
+| `report-order-exec` | `--type`，可选 `--id`、`--code`、`--date-from`、`--date-to`、`--partner`、`--inv-code` 等。`--inv-code` 只返回指定存货的订单行，不能与 `--id` 同用 |
 | `arc-get-many` | `--archive` `--codes C900001,C900002`（1 到 20 个） |
 | `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（[按显示模板读取](guide/vouchers.md#view)） |
 | `meta-view` | `--type`。不读单据，列出该类型的全部显示模板和每张模板上看得见的表头字段、表体列（[显示模板结构](ref/system/meta.md#view)） |
@@ -418,7 +420,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 `--file` 为 UTF-8 JSON：
 
 - 新增必须同时有 `head` 和 `lines`；修改至少有其中一项，`lines` 每行带 `op`。
-- 生单的 `lines` 是 `{source_line_id, quantity}`；销售出库的 `lines` 可省略（即整张发货单生成）；`head` 可省略（生产订单须带 head.mo_type）。
+- 生单行通常填写 `source_line_id`、`quantity`。`head` 和 `lines` 能否省略取决于目标及来源。采购订单参照请购单须给 `head.cvencode`，采购发票须给 `head.cPBVCode`，材料出库参照生产订单须给 `head.cwhcode`、`head.crdcode`，生产订单参照销售订单须给 `head.mo_type`。见[参照生单](guide/vouchers.md#generate)。
 - `--source-type`：`purchase_in` 可取 `purchase_order`（缺省）或 `qm_incoming_check` 等；`production_order` 只取 `sale_order`（ATO 模型行）。其他目标见 [参照生单](guide/vouchers.md#generate) 和各单据页。
 
 写命令（`create`、`update`、`delete`、`verify`、`close`、`generate`、`lock`、审批动作、凭证写操作、档案写操作、`openings-*`、`periods-close`、`ia-*`）可加 `--dry-run` 做预演：
@@ -428,7 +430,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 
 全部写命令（含两条专用审核命令）可加 `--idempotency-key <键>`（1 到 128 个可见 ASCII 字符）：超时或断线后用同一个键重发，U8 中只执行一次。`--dry-run` 与 `--idempotency-key` 不能同时使用。
 
-`--changed-since` 填上一轮返回的 `watermark`；`--after` 填上一页的 `next`：`list` 和 `stock` 只接受整数，凭证和档案的游标是字符串，原样传入。`fields` 中值为 null 的标签不发给 U8。
+`--changed-since` 填上一轮第一页的 `watermark`，整轮读取完成后再推进水位。`list`、`stock`、`stock-moves` 的 `--after` 填上一页返回的整数 `next`；凭证和档案的游标是字符串，原样传入。`fields` 中值为 null 的标签不发给 U8。
 
 成功时把响应 JSON 打印到标准输出；失败时在标准错误打印错误码和说明（桥给出出错字段和提示时一并打印，如「（字段 lines.0.cinvcode）」「提示：…」），并以非 0 退出。
 
@@ -458,6 +460,8 @@ doc = client.load_voucher(call, "sale_order")
 | `voucher_tax_fix(call, TaxFix(kind, lines))` | 销售发票行税额拆分修正（`call.doc_id` 是发票 id；`kind` 为 `sale_invoice`，`lines` 是 `TaxFixLine(id, imoney, expect)` 的元组：发票行主键、新无税金额、当前无税金额） |
 | `voucher_so_defines(call, SoDefines(kind, fields, expect, empty_values=(), cascade=False, cascade_mode=None, cascade_snapshot=None))` | 销售订单表头自定义项写入（`call.doc_id` 是订单主键；`fields` 为 `cdefine1`–`cdefine16` 的键值，`expect` 的键须与 `fields` 完全一致，`None` 或空串表示当前为空，<br>`empty_values` 给出额外按「空」处理的标记，<br>`cascade=True` 同时写下游单据表头；<br>409 `state_mismatch` 时 `U8CoStateMismatch.current` 是当前原值；`cascade_mode`、`cascade_snapshot` 见[销售订单](ref/sales/sale-order.md)）。<br>命令行 `voucher-so-defines --type sale_order --id N --set cdefine1=文本A --expect cdefine1=`，连带另用 `--cascade`、`--cascade-mode`、`--cascade-snapshot` |
 | `generate_voucher(call, VoucherGen)` | 参照生单 |
+| `generate_from_sources(call, InvoiceSources(sources, head, source_type, kind))` | 多来源生单。`kind` 是目标类型，缺省 `sale_invoice`；来源主键在 `sources` 内 |
+| `generate_merged_check(call, MergedCheck(source_ids, head, lines, rules, kind))` | 合并检验。`kind` 缺省 `qm_product_check`，来料检验填 `qm_incoming_check` |
 | `post_openings(call, module="pu", action="post")` | 期初记账（`action="unpost"` 取消） |
 | `openings_arap(call, side, action, doc_id=None, **create)` | 应收（`side="ar"`）/ 应付（`"ap"`）期初单据：`action="create"` 时以关键字给出 `partner`、`amount`、`account`（可选 `department`、`person`、`digest`、`currency`、`exch_rate`）；<br>`delete`、`verify`、`unverify` 只给 `doc_id`。字段组合不对时本地抛出 `ValueError` |
 | `close_period(call, PeriodClose(module, fiscal_year, period, action="close", through=False))` | 月末结账（`action="reopen"` 取消；`through=True` 时 `module` 写空串）。`PeriodClose` 在 `co.client.u8co_periods` |
@@ -469,9 +473,11 @@ doc = client.load_voucher(call, "sale_order")
 | `gl_load`、`gl_list(GlQuery)`、`gl_create(GlDraft)`、`gl_update(GlKey, GlDraft)`、`gl_op` | 总账凭证。`gl_op` 的动作为 `void`、`unvoid`、`verify`、`unverify`、`sign`、`unsign`、`delete` |
 | `gl_digest(GlDigestQuery)` | 总账凭证摘要：按期间返回每张凭证的指纹 |
 | `arc_get`、`arc_list(ArcQuery)`、`arc_create` / `arc_update(ArcRecord)`、`arc_delete` | 基础档案 |
-| `list_vouchers(VoucherQuery)`、`stock_current(StockQuery)` | 列表、现存量 |
+| `list_vouchers(call, VoucherQuery(...))`、`stock_current(call, StockQuery(...))` | 列表、现存量。列表的来源条件放在 `filter`；`StockQuery.changed_since` 按现存量行版本增量读取 |
+| `stock_position_moves(call, StockMovesQuery(...))` | 货位流水，支持按来源单据筛选和增量读取 |
+| `report_order_execution(call, OrderExecQuery(...))` | 订单执行。`inv_code` 按存货过滤订单行，不能与 `ids` 同用 |
 | `meta_fields(call, FieldsTarget(kind=… \| archive=… \| gl=True, op=…, source=…))` | 字段标签 |
-| `search(call, SearchQuery(kind, …))` | 单据查询；`items` 另有 `partner_name`，有下一页时把 `next` 传给 `after` |
+| `search(call, SearchQuery(kind, …))` | 单据查询，来源条件放在顶层；`items` 另有 `partner_name`，有下一页时把 `next` 传给 `after` |
 | `load_many(call, kind, ids)`、`get_many(call, archive, codes)` | 批量读取，1 到 20 个（经 U8 组件读取的单据类型最多 5 个）；失败项为 `{id 或 code, error}` |
 | `resolve(call, items, limit=None, include_disabled=False)` | 名称 → 编码，`items` 为 `[{"archive": …, "q": …}]`，1 到 20 项 |
 | `idempotency_get(call, route, key, caller=None)` | 按幂等键查询首次请求的结果；`route` 写 `/v1/…` 或 `/u8co/v1/…` 均可，可以是任一写路由（`WRITE_ROUTES`） |

@@ -9,16 +9,13 @@ namespace U8Co
         public static void Run()
         {
             CheckParse();
-            CheckScale();
+            CheckTargets();
+            CheckGate();
             CheckRefuse();
             CheckDiff();
-            CheckFormula();
-            CheckGuards();
-            MoUpdateRemapSelfTest.Run();
+            CheckDiffAllocs();
+            CheckDiffKept();
             MoSubsSelfTest.Run();
-            Expect("mo upd restore sql", MoUpdateCols.RestoreSql() == "update mom_moallocate set OpComponentId=?, VirOpComponentIds=?,"
-                + " cSubSysBarCode=?, SoDId=?, UpperMoQty=convert(decimal(28,6), ?) where AllocateId=?");
-            Expect("mo upd define name", MoExtNames.Define("define28") == "DDefine_28");
         }
 
         static void CheckParse()
@@ -28,25 +25,67 @@ namespace U8Co
             ExpectBad("mo upd add", Head(null), new object[] { Row("add", 0, "qty", 1) });
             ExpectBad("mo upd delete", Head(null), new object[] { Row("delete", 7, null, null) });
             ExpectBad("mo upd dup", Head(null), new object[] { Edit(7, "qty", 1), Edit(7, "remark", "x") });
-            ExpectBad("mo upd empty remark", Head(null), new object[] { Edit(7, "remark", "") });
-            ExpectBad("mo upd unknown", Head(null), new object[] { Edit(7, "wh_code", "01") });
+            MoEdit clear = MoUpdateReq.Parse(Head(null), new object[] { Edit(7, "remark", "") }).Edits[0];
+            Expect("mo upd clear remark", clear.Remark == "" && clear.Wh == null && clear.Start == null);
+            ExpectBad("mo upd unknown", Head(null), new object[] { Edit(7, "bom_id", 1) });
             ExpectBad("mo upd nothing", Head(null), new object[0]);
         }
 
-        // 行 1125 → 2250：子件 115/1000 × 2250 = 258.75（2 位），辅计量换算率 25 → 10.35（4 位）；行件数 2250 / 25 = 90。
-        static void CheckScale()
+        static MoPlan Plan(MoSnap snap, string key, object value)
+        {
+            return MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, key, value) }), snap);
+        }
+
+        // 目标只叠请求给的字段；值没变不算改动；清空也是改动。
+        static void CheckTargets()
         {
             MoSnap snap = Snap();
-            MoPlan plan = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 2250) }), snap);
-            MoAllocTarget a = plan.Allocs[11][0];
-            MoAllocTarget b = plan.Allocs[11][1];
-            Expect("mo upd scaled", plan.Changed && a.Qty == 258.75m && a.AuxQty == 10.35m);
-            Expect("mo upd scaled plain", b.Qty == 2250m && b.AuxQty == -1m);
-            Expect("mo upd line aux", plan.Lines[0].AuxQty == 90m);
-            MoPlan same = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 1125) }), snap);
-            Expect("mo upd same", !same.Changed && same.Allocs[11][0].Qty == 129.38m);
-            MoPlan half = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 1) }), snap);
-            Expect("mo upd round", half.Allocs[11][0].Qty == 0.12m);
+            MoTarget qty = Plan(snap, "qty", 2250).Lines[0];
+            Expect("mo upd qty", qty.Named && qty.Touched && qty.QtyChanged && qty.Qty == 2250m && qty.Start == "2026-09-28");
+            MoPlan same = Plan(snap, "qty", 1125);
+            Expect("mo upd same", !same.Changed && same.Lines[0].Named && !same.Lines[0].Touched);
+            Expect("mo upd start", Plan(snap, "start_date", "2026-09-29").Lines[0].Start == "2026-09-29");
+            Expect("mo upd wh", Plan(snap, "wh_code", "02").Changed && !Plan(snap, "wh_code", "01").Changed);
+            Expect("mo upd wh clear", Plan(snap, "wh_code", "").Lines[0].Wh == "");
+            Expect("mo upd dept", Plan(snap, "dept_code", "D902").Changed);
+            Expect("mo upd type", Plan(snap, "mo_type", "02").Changed);
+            MoPlan head = MoUpdatePlan.Build(MoUpdateReq.Parse(Head("改"), new object[0]), snap);
+            Expect("mo upd head remark", head.Lines[0].Named && head.Lines[0].Remark == "改");
+        }
+
+        // 已审核的走已审核保存；已关闭、集合、审批流控制的不改；没点到的行不过闸门。
+        static void CheckGate()
+        {
+            MoSnap snap = Snap();
+            Expect("mo upd gate open", !MoUpdatePlan.Gate(Plan(snap, "qty", 2)));
+            snap.Lines[0].Status = "3";
+            Expect("mo upd gate audited", MoUpdatePlan.Gate(Plan(snap, "qty", 2)));
+            snap.Lines[0].Status = "4";
+            Expect("mo upd gate closed", Conflict(Plan(snap, "qty", 2), "state_mismatch"));
+            Expect("mo upd gate unnamed", !MoUpdatePlan.Gate(MoUpdatePlan.Build(new MoUpdateAsk(), snap)));
+            snap.Lines[0].Status = "3";
+            snap.Lines[0].Wf = "1";
+            Expect("mo upd gate flow", Conflict(Plan(snap, "qty", 2), "workflow_enabled"));
+            snap.Lines[0].Wf = "0";
+            MoLineRow second = Snap().Lines[0];
+            second.MoDId = 12;
+            second.SortSeq = 2;
+            snap.Lines.Add(second);
+            MoPlan both = MoUpdatePlan.Build(MoUpdateReq.Parse(Head("改"), new object[0]), snap);
+            Expect("mo upd gate mixed", Conflict(both, "state_mismatch"));
+        }
+
+        static bool Conflict(MoPlan plan, string code)
+        {
+            try
+            {
+                MoUpdatePlan.Gate(plan);
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status == 409 && ex.Code == code;
+            }
+            return false;
         }
 
         static void CheckRefuse()
@@ -73,60 +112,46 @@ namespace U8Co
             Expect("mo upd diff wiped", MoUpdateCheck.Diff(plan, wiped).Count == 1);
         }
 
-        // U8 的算法：固定用量不随行数量变；子件损耗 ×(1+c/100)；母件损耗 ÷(1−p/100)，返工订单（MoClass=2）不除。
-        static void CheckFormula()
+        // 子件按 AllocateId 认：换了主键算丢失；改了数量的行子件数量以 U8 为准，没改的必须不变；改了日期的行不比需求日期。
+        static void CheckDiffAllocs()
         {
-            MoSnap snap = Snap();
-            MoAllocRow fixedUse = snap.Allocs[1];
-            fixedUse.FVFlag = "2";
-            fixedUse.CompScrap = 10m;
-            MoPlan plan = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 2250) }), snap);
-            Expect("mo upd fixed", plan.Allocs[11][1].Qty == 1.1m);
-            snap = Snap();
-            snap.Allocs[1].ParentScrap = 20m;
-            plan = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 2000) }), snap);
-            Expect("mo upd parent scrap", plan.Allocs[11][1].Qty == 2500m);
-            snap.Lines[0].MoClass = "2";
-            plan = MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 2000) }), snap);
-            Expect("mo upd rework", plan.Allocs[11][1].Qty == 2000m);
-            snap = Snap();
-            snap.Allocs[0].AuxBaseN = 5m;
-            bool refused = false;
-            try
-            {
-                MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "qty", 2250) }), snap);
-            }
-            catch (BridgeException ex)
-            {
-                refused = ex.Status == 409;
-            }
-            Expect("mo upd aux mismatch", refused);
+            MoSnap after = Snap();
+            after.Allocs[1].AllocateId = 999;
+            Expect("mo upd diff new id", MoUpdateCheck.Diff(Plan(Snap(), "qty", 1125), after).Count == 1);
+            after = Snap();
+            after.Lines[0].Qty = 2250m;
+            after.Allocs[0].Qty = 258.76m;
+            Expect("mo upd diff scaled", MoUpdateCheck.Diff(Plan(Snap(), "qty", 2250), after).Count == 0);
+            after.Lines[0].Qty = 1125m;
+            Expect("mo upd diff unasked", MoUpdateCheck.Diff(Plan(Snap(), "qty", 1125), after).Count == 1);
+            after = Snap();
+            after.Lines[0].Due = "2026-10-05";
+            after.Allocs[1].Keep["StartDemDate"] = "2026-10-05 00:00:00.000";
+            Expect("mo upd diff dates", MoUpdateCheck.Diff(Plan(Snap(), "due_date", "2026-10-05"), after).Count == 0);
+            after.Allocs[1].Keep["WhCode"] = "1";
+            Expect("mo upd diff cols", MoUpdateCheck.Diff(Plan(Snap(), "due_date", "2026-10-05"), after).Count == 1);
         }
 
-        // 保不住的子件设置调用前就拒绝；开工日期不开放；有产出品子件的行不能改完工日期。
-        static void CheckGuards()
+        // 状态、已领数量不变；行数量变了时固定用量子件的数量也不变；数值列按值比，编码按原文比。
+        static void CheckDiffKept()
         {
-            Dictionary<string, string> keep = new Dictionary<string, string>();
-            keep["ParentScrap"] = "5.000";
-            keep["QcFlag"] = "0";
-            keep["SoCode"] = MoUpdateCols.NullMark;
-            keep["StartDemDate"] = "2026-09-28 00:00:00.000";
-            keep["EndDemDate"] = "2026-09-29 00:00:00.000";
-            List<string> bad = MoUpdateCols.NotDefault(keep);
-            Expect("mo upd guard", bad.Count == 2 && bad.Contains("ParentScrap") && bad.Contains("EndDemDate"));
-            ExpectBad("mo upd start", Head(null), new object[] { Edit(11, "start_date", "2026-10-01") });
-            MoSnap snap = Snap();
-            snap.Allocs[1].Keep["ByproductFlag"] = "1";
-            bool refused = false;
-            try
-            {
-                MoUpdatePlan.Build(MoUpdateReq.Parse(Head(null), new object[] { Edit(11, "due_date", "2026-10-05") }), snap);
-            }
-            catch (BridgeException ex)
-            {
-                refused = ex.Status == 409;
-            }
-            Expect("mo upd byproduct due", refused);
+            MoPlan plan = Plan(Snap(), "remark", "改");
+            MoSnap after = Snap();
+            after.Lines[0].Remark = "改";
+            after.Lines[0].Status = "2";
+            Expect("mo upd diff status", MoUpdateCheck.Diff(plan, after).Count == 1);
+            after.Lines[0].Status = "1";
+            after.Allocs[0].IssQty = 1m;
+            Expect("mo upd diff issued", MoUpdateCheck.Diff(plan, after).Count == 1);
+            MoSnap before = Snap();
+            before.Allocs[0].FVFlag = "0";
+            after = Snap();
+            after.Lines[0].Qty = 2250m;
+            after.Allocs[0].Qty += 1m;
+            Expect("mo upd diff fixed", MoUpdateCheck.Diff(Plan(before, "qty", 2250), after).Count == 1);
+            Dictionary<string, string> a = new Dictionary<string, string> { { "WhCode", "01" }, { "BaseQtyN", "1.000000" } };
+            Dictionary<string, string> b = new Dictionary<string, string> { { "WhCode", "1" }, { "BaseQtyN", "1" } };
+            Expect("mo upd cols typed", string.Join(",", MoUpdateCols.Changed(a, b, true).ToArray()) == "WhCode");
         }
 
         internal static MoSnap Snap()
@@ -145,6 +170,11 @@ namespace U8Co
             line.AuxUnit = "02";
             line.ChangeRate = 25m;
             line.Status = "1";
+            line.Cf = "0";
+            line.Wf = "0";
+            line.MoType = "01";
+            line.Dept = "D901";
+            line.Wh = "01";
             line.Remark = "";
             line.Start = "2026-09-28";
             line.Due = "2026-09-30";

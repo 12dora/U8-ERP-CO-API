@@ -64,11 +64,23 @@ namespace U8Co
             return head;
         }
 
+        // 生产订单行另带计划开工、完工日期（mom_morder，一行一条）。
+        internal static string LineSql(VoucherKind kind)
+        {
+            string from = "SELECT * FROM " + CoRows.Ident(kind.BodyTable);
+            if (kind.Name == "production_order")
+            {
+                from = "SELECT d.*, m.StartDate, m.DueDate FROM " + CoRows.Ident(kind.BodyTable)
+                    + " d LEFT JOIN mom_morder m ON m.MoDId = d.MoDId";
+            }
+            string alias = kind.Name == "production_order" ? "d." : "";
+            return from + " WHERE " + alias + CoRows.Ident(kind.BodyFk) + "=? ORDER BY " + alias
+                + CoRows.Ident(kind.LineIdColumn);
+        }
+
         static List<Dictionary<string, object>> ReadLines(WorkContext ctx, VoucherKind kind, int id, out bool truncated)
         {
-            string sql = "SELECT * FROM " + CoRows.Ident(kind.BodyTable)
-                + " WHERE " + CoRows.Ident(kind.BodyFk)
-                + "=? ORDER BY " + CoRows.Ident(kind.LineIdColumn);
+            string sql = LineSql(kind);
             List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn, sql, new object[] { id }, LineCap + 1);
             if (lines == null)
             {

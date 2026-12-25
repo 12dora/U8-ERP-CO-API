@@ -13,6 +13,7 @@ namespace U8Co
     // 目录里不能开放的操作写进 open 时配置无效。
     // WriteClassSelfTest.TestOnlySites 的每一行（取消制单 arap/voucher/delete 除外）都必须在下表里，新增调用点漏登会失败。
     // 取消制单只在登录后、读到处理凭证时才知道是不是第二级写入，登录前无从检查，由 ArapProcVoucherDrop 在事务里拦截。
+    // 另核对生产订单子件增删改、替代料替换是第一级写入：开关关闭的非测试账套放行，只读账套没有写全操作 id 的例外仍拒绝。
     // 不连库、不建 COM、不登录。由 SelfTest.RunWritePolicy 调用。
     internal static class TestAccountRouteSelfTest
     {
@@ -38,18 +39,6 @@ namespace U8Co
             new string[] { "/u8co/v1/vouchers/update", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1,\"head\":{\"cmemo\":\"x\"}" },
             new string[] { "/u8co/v1/vouchers/delete", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1" },
             new string[] { "/u8co/v1/vouchers/verify", StockOpening.TestOnlyText, "\"type\":\"stock_opening\",\"id\":1,\"action\":\"verify\"" },
-            new string[]
-            {
-                "/u8co/v1/vouchers/update", MoUpdateSubsReq.TestOnly,
-                "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
-                + "\"allocations\":[{\"sort_seq\":10,\"inv_code\":\"C001\",\"substitutes\":[]}]}]"
-            },
-            new string[]
-            {
-                "/u8co/v1/vouchers/update", MoCompReq.TestOnly,
-                "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
-                + "\"components\":[{\"op\":\"delete\",\"allocate_id\":101}]}]"
-            },
             new string[] { ArapBadReq.Path, ArapBadReq.TestOnly, "\"action\":\"provision\"" },
             new string[] { ArapExGainReq.Path, ArapExGainReq.TestOnly, "\"flag\":\"AR\",\"currency\":\"美元\"" },
             new string[] { ArapExGainReq.CancelPath, ArapExGainReq.TestOnly, "\"flag\":\"AR\"" },
@@ -94,6 +83,23 @@ namespace U8Co
             }
         };
 
+        // 生产订单里经 U8 保存组件写入的部分：请求字段、它要的操作 id。
+        static readonly string[][] FirstLevel = new string[][]
+        {
+            new string[]
+            {
+                "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
+                + "\"allocations\":[{\"sort_seq\":10,\"inv_code\":\"C001\",\"substitutes\":[]}]}]",
+                "vouchers/update:production_order+allocations"
+            },
+            new string[]
+            {
+                "\"type\":\"production_order\",\"id\":1,\"lines\":[{\"op\":\"update\",\"line_id\":11,"
+                + "\"components\":[{\"op\":\"delete\",\"allocate_id\":101}]}]",
+                "vouchers/update:production_order+components"
+            }
+        };
+
         public static void Run()
         {
             CheckRegistry();
@@ -103,6 +109,10 @@ namespace U8Co
                 for (int i = 0; i < Routes.Length; i++)
                 {
                     CheckRoute(Routes[i]);
+                }
+                for (int i = 0; i < FirstLevel.Length; i++)
+                {
+                    CheckFirstLevel(FirstLevel[i][0], FirstLevel[i][1]);
                 }
             }
             finally
@@ -135,6 +145,31 @@ namespace U8Co
                 }
             }
             return false;
+        }
+
+        static void CheckFirstLevel(string fields, string id)
+        {
+            string[] row = new string[] { "/u8co/v1/vouchers/update", "", fields };
+            Expect(id + " flag off passes", Refusal(row, Other, false) == null);
+            BridgeException closed = Refusal(row, ReadOnly, false);
+            Expect(id + " read-only refuses", closed != null && closed.Code == ReadOnlyGate.Code);
+            // 只写不带后缀的整单修改 id 不够。
+            BridgeException partial = Refusal(Opened("vouchers/update:production_order"), row, ReadOnly);
+            Expect(id + " needs its own id", partial != null && partial.Code == ReadOnlyGate.Code);
+            Expect(id + " opened by id", Refusal(Opened(id), row, ReadOnly) == null);
+        }
+
+        // 测试账套名单为空、开关关闭，只读账套以 open 放行一个操作 id。
+        static BridgeConfig Opened(string id)
+        {
+            BridgeConfig cfg = Cfg(false);
+            cfg.TestAccounts = new string[0];
+            Dictionary<string, object> rule = new Dictionary<string, object>();
+            rule["accounts"] = new object[] { ReadOnly };
+            rule["operators"] = new object[] { "op001" };
+            rule["open"] = new object[] { id };
+            cfg.ReadOnlyExceptions = ConfigRulesReadOnly.ReadOnlyExceptions(ReadOnlyGateSelfTest.ExMap(new object[] { rule }), cfg.ReadOnlyAccounts);
+            return cfg;
         }
 
         static void CheckRoute(string[] row)

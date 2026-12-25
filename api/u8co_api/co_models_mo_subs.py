@@ -17,7 +17,7 @@ ALLOCS_MAX = 200
 _ALLOC_KEYS = dict.fromkeys(("sort_seq", "inv_code", "substitutes"))
 # 替代料表体自定义项的类型（s 文本、f float、i int、d 日期时间），两张替代料表相同。
 # 文本 Define22–25 最长 60，28–33 最长 120。
-_DEFINE_TYPES = {
+DEFINE_TYPES = {
     **{n: "s" for n in (22, 23, 24, 25, 28, 29, 30, 31, 32, 33)},
     26: "f",
     27: "f",
@@ -61,15 +61,15 @@ def check_allocations(value: object) -> None:
 def _defines(value: object) -> None:
     if not isinstance(value, dict):
         raise ValueError("defines 必须是对象")
-    _only(value, {f"define{n}": None for n in _DEFINE_TYPES})
-    for n, kind in _DEFINE_TYPES.items():
+    _only(value, {f"define{n}": None for n in DEFINE_TYPES})
+    for n, kind in DEFINE_TYPES.items():
         key = f"define{n}"
         cell = _get(value, key)
         if cell is not None:
-            _define(value, key, cell, kind, 60 if n < 28 else 120)
+            check_define(value, key, cell, kind, 60 if n < 28 else 120)
 
 
-def _define(row: dict, key: str, cell: object, kind: str, limit: int) -> None:
+def check_define(row: dict, key: str, cell: object, kind: str, limit: int) -> None:
     if kind == "s":
         _text(row, key, limit, required=False)
     elif kind == "i":

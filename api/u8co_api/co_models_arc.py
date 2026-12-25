@@ -72,6 +72,7 @@ _CODE_MAX = {
     "inventory": 60,  # Inventory.cInvCode
     FA_CARD: FA_CODE_MAX,
     "equipment": 30,  # 设备台账（EQ_EQData.cEQCode）
+    "batch_property": 771,  # 批次档案：存货、批号、自由项，含转义（桥 ArcBatch.CodeMax）
     # U8 操作员、角色（桥 ArcUa.CodeMax，UA_User.cUser_Id nvarchar(20)）。
     "operator": 20,
     "role": 20,
@@ -91,7 +92,7 @@ _EXCH = "exchange_rate"
 _EXCH_FORM = "<币种>:<年度>:<期间>[:<日>] 或 <币种>:<yyyy-mm-dd>"
 _EXCH_KEY = re.compile(r"(?:19|[2-9]\d)\d{2}:(?:[1-9]|0[1-9]|1[0-2])(?::(?!\s)[^:]{1,10}(?<!\s))?")
 _EXCH_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_READ_CODE_MAX = 411
+_READ_CODE_MAX = 771
 _CODE_DEFAULT = 30
 Code = Annotated[
     str,

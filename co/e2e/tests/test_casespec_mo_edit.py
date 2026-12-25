@@ -12,26 +12,22 @@ from co.e2e.casespec.mo_create import moc_compensate
 from co.e2e.casespec.mo_update import MOU_BUILDERS, MOU_CLEANUP, mou_cases
 from co.e2e.casespec.mo_update_sql import mou_sql
 from co.e2e.casespec.picks import pick_keys
-from co.e2e.casespec.mo_edit import MEMO_ISSUE, MOE_BUILDERS, MOE_CLEANUP, mou_one, moe_cases, wh_decode
+from co.e2e.casespec.mo_edit import MEMO_ISSUE, MOE_BUILDERS, MOE_CLEANUP, moe_cases, wh_decode
 from co.e2e.casespec.runner import _CLEANUP, _HANDLERS
 from co.e2e.casespec.steps import _make
 from co.e2e.tests import support
 
-_NAMES = ("mo-update-verified-nodown", "mo-update-verified-issued", "mo-update-issued-below-409", "mo-update-closed-409")
+_NAMES = ("mo-update-verified-nodown", "mo-update-verified-issued", "mo-update-closed-409")
 _BAG = {
     "moc_inv": "P001",
     "moc_dept": "D01",
     "moc_type": "1",
     "mou_line": "2000000301",
-    "mou_maxid": "500",
     "moi_mo": "900",
     "moi_out": "2000000302",
     "moi_aid": "2000000304",
     "moi_qty": "0.140000",
     "moi_wh": "048049",
-    "mob_mo": "901",
-    "mob_out": "2000000303",
-    "mob_aid": "2000000305",
 }
 
 
@@ -89,7 +85,7 @@ class MoEditCaseTests(unittest.TestCase):
         self.assertIn(("keep", "", "made"), kinds)
         self.assertIn(("apply", "moi_issue", "bag:moi_mo"), kinds)
         self.assertIn(("apply", "mou_double", "bag:moi_mo"), kinds)
-        self.assertIn(("pred", "moi_link", "bag:moi_mo"), kinds)
+        self.assertEqual(kinds.count(("pred", "moi_keep", "bag:moi_mo")), 2)
         self.assertIn(("pred", "mou_iss0", "bag:moi_mo"), kinds)
         keeps = [step.code for step in steps if step.kind == "keep"]
         self.assertEqual(keeps, ["moi_mo", "moi_out"])
@@ -98,9 +94,7 @@ class MoEditCaseTests(unittest.TestCase):
         self.assertEqual(deletes, ["bag:moi_out", "bag:moi_mo"])
 
     def test_refusals(self) -> None:
-        below = [(step.sql_name, step.status, step.code) for step in _spec(_NAMES[2]).steps if step.status != 200]
-        self.assertEqual(below, [("mou_one", 409, "state_mismatch")])
-        closed = [(step.sql_name, step.status, step.code) for step in _spec(_NAMES[3]).steps if step.status != 200]
+        closed = [(step.sql_name, step.status, step.code) for step in _spec(_NAMES[2]).steps if step.status != 200]
         self.assertEqual(closed, [("mou_double", 409, "state_mismatch")])
         saved = [step.checks for step in _spec(_NAMES[0]).steps if step.sql_name == "mou_double"][0]
         self.assertIn(("state.verified", "true"), saved)
@@ -117,18 +111,13 @@ class MoEditSqlTests(unittest.TestCase):
             mou_sql("mou_pick_qty", "1; DROP", {})
 
     def test_links(self) -> None:
-        link = mou_sql("moi_link", "5", {"moi_out": "9", "moi_aid": "7"})
-        self.assertIn("r.ID = 9", link)
-        self.assertIn("a.AllocateId <> 7", link)
-        self.assertIn("d.MoId = 5", link)
-        self.assertIn("r.iMPoIds = 8", mou_sql("mob_keep", "5", {"mob_out": "9", "mob_aid": "8"}))
+        self.assertIn("r.iMPoIds = 8", mou_sql("moi_keep", "5", {"moi_out": "9", "moi_aid": "8"}))
         self.assertIn("r.ID = 0", mou_sql("moi_keep", "5", {}))
-        self.assertIn("MIN(a.AllocateId) > 42", mou_sql("mou_newids", "5", {"mou_maxid": "42"}))
         with self.assertRaises(ValueError):
-            mou_sql("moi_link", "5", {"moi_out": "9 OR 1=1"})
+            mou_sql("moi_keep", "5", {"moi_out": "9 OR 1=1"})
         names = [name for name, _sql in edit_samples()]
         self.assertIn("more-mou-pick-wh", names)
-        self.assertIn("more-moi-link", names)
+        self.assertIn("more-moi-keep", names)
 
 
 class MoEditBodyTests(unittest.TestCase):
@@ -139,7 +128,7 @@ class MoEditBodyTests(unittest.TestCase):
         self.assertEqual((body["head"]["cWhCode"], body["head"]["dDate"], body["head"]["cMemo"]), ("01", "2026-10-03", MEMO_ISSUE))
         self.assertIn("cRdCode", body["head"])
         with self.assertRaises(ValueError):
-            MOE_BUILDERS["mob_issue"](_env("901"))  # mob_qty / mob_wh 没记下
+            MOE_BUILDERS["moi_issue"](_env("900", moi_qty=""))
 
     def test_wh_decode(self) -> None:
         self.assertEqual(wh_decode("048049"), "01")
@@ -148,14 +137,12 @@ class MoEditBodyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wh_decode(bad)
 
-    def test_qty_and_close(self) -> None:
-        one = mou_one(_env("900"))
-        self.assertEqual(one["lines"], [{"op": "update", "line_id": 2000000301, "qty": 1}])
+    def test_close(self) -> None:
         shut = MOE_BUILDERS["mou_close"](_env("900"))
         self.assertEqual(shut, {"type": "production_order", "id": 900, "action": "close", "line_ids": [2000000301]})
         self.assertEqual(MOE_BUILDERS["mou_open"](_env("900"))["action"], "open")
         with self.assertRaises(ValueError):
-            mou_one(_env("x"))
+            MOE_BUILDERS["mou_close"](_env("x"))
 
 
 class _Client:

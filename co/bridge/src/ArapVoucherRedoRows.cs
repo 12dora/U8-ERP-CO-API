@@ -27,6 +27,8 @@ namespace U8Co
         public bool Cash;
         // 凭证行原始单据号 coutid（U8 客户端改过的是「单号 分录号」，插入的行为空）。
         public string BillCode = "";
+        // 来源单据类型 coutbillsign（认分录属于哪张单据用，不进行摘要和响应；客户端插入的行、来源列待补回的行为空）。
+        public string BillType = "";
         // 只在前像上有：制单系统、外部业务号、科目的受控系统 code.cother、附单据数。
         public string OutSys = "";
         public string OutNo = "";
@@ -48,6 +50,7 @@ namespace U8Co
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nd_s,0))) as nd_s, "
             + "convert(varchar(40), convert(decimal(28,6), isnull(g.nc_s,0))) as nc_s, isnull(g.ccus_id,N'') as ccus_id, "
             + "isnull(g.csup_id,N'') as csup_id, isnull(g.citem_id,N'') as citem_id, isnull(g.coutid,N'') as coutid, isnull(g.coutsysname,N'') as outsys, "
+            + "isnull(g.coutbillsign,N'') as billtype, "
             + "isnull(g.coutno_id,N'') as outno, isnull(c.cother,N'') as cother, convert(varchar(12), isnull(g.idoc,0)) as idoc, "
             + "isnull(g.cdept_id,N'') as cdept_id, isnull(g.cperson_id,N'') as cperson_id, isnull(c.cass_item,N'') as itemcls, "
             + "case when exists (select 1 from fitem f where f.citem_class=c.cass_item and ltrim(rtrim(f.ctable))=N'inventory') "
@@ -86,6 +89,7 @@ namespace U8Co
             row.ItemByStock = CoRows.Col(raw, "bystock") == "1";
             row.Cash = GlSql.Bit(raw, "bcash") || GlSql.Bit(raw, "bbank");
             row.BillCode = CoRows.Col(raw, "coutid");
+            row.BillType = CoRows.Col(raw, "billtype");
             row.OutSys = CoRows.Col(raw, "outsys");
             row.OutNo = CoRows.Col(raw, "outno");
             row.Other = CoRows.Col(raw, "cother").Trim();
@@ -93,7 +97,7 @@ namespace U8Co
             return row;
         }
 
-        // 拼好的分录（分录号 = 下标 + 1）；来源单据号是该行所属单据的单号（回写后凭证上就是它）。
+        // 拼好的分录（分录号 = 下标 + 1）；来源单据号、类型是该行所属单据的单号和类型（回写后凭证上就是它们）。
         public static List<RedoRow> FromPlan(VoucherPlan plan)
         {
             List<RedoRow> rows = new List<RedoRow>();
@@ -102,7 +106,11 @@ namespace U8Co
                 RedoRow row = FromLine(plan.Draft.Lines[i]);
                 row.Entry = i + 1;
                 row.Name = i < plan.Names.Count ? plan.Names[i] ?? "" : "";
-                row.BillCode = i < plan.Bills.Count ? plan.Docs[plan.Bills[i]].Code : "";
+                if (i < plan.Bills.Count)
+                {
+                    row.BillCode = plan.Docs[plan.Bills[i]].Code;
+                    row.BillType = plan.Docs[plan.Bills[i]].VType;
+                }
                 rows.Add(row);
             }
             return rows;

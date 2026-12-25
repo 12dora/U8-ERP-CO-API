@@ -158,6 +158,7 @@ NO_COUNTERPART: tuple[NoCounterpart, ...] = (
 NOT_PAIRED: tuple[str, ...] = (
     "open_orders", "stock_age", "arap_balance", "arap_aging", "arap_detail", "customer_credit", "price_list",
     "sales_price_history", "customer_churn", "purchase_analysis", "arrival_otif", "position_stock", "batch_stock",
+    "purchase_price_history", "inspection_pending", "unbilled_receipts", "purchase_receipts_daily",
 )
 
 ALL_PAIRS: tuple[Pair, ...] = NEW_PAIRS + EXISTING_PAIRS

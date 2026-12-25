@@ -38,12 +38,12 @@ class WireTests(unittest.TestCase):
         self.assertIs(sent["only_open"], False)
         full = OrderExecQuery(
             "sale_order", code="SO1", date_from="2026-01-01", date_to="2026-09-30", partner="C001", only_open=True,
-            after="opaque", limit=1000,
+            inv_code="I0001", after="opaque", limit=1000,
         )
         _path, sent = self._send(lambda client: client.report_order_execution(_call(), full))
         self.assertEqual(
             list(sent),
-            _AUTH + ["type", "code", "date_from", "date_to", "partner", "only_open", "after", "limit"],
+            _AUTH + ["type", "code", "date_from", "date_to", "partner", "inv_code", "only_open", "after", "limit"],
         )
 
     def test_doc_trace(self) -> None:
@@ -80,7 +80,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_trace_rules(self) -> None:
         cases = (
-            (DocTraceQuery("transfer", 1), "type"),
+            (DocTraceQuery("ar_note", 1), "type"),
             (DocTraceQuery("sale_order", 0), "id"),
             (DocTraceQuery("sale_order", 1, depth=4), "depth"),
             (DocTraceQuery("sale_order", 1, direction="left"), "direction"),
@@ -108,7 +108,7 @@ class CliTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 _parser().parse_args(_argv("report-doc-trace", "--type", "arrival"))
             with self.assertRaises(SystemExit):
-                _parser().parse_args(_argv("report-doc-trace", "--type", "transfer", "--id", "1"))
+                _parser().parse_args(_argv("report-doc-trace", "--type", "ar_note", "--id", "1"))
 
     def test_main_wires_trace_reports(self) -> None:
         seen: dict[str, Any] = {}

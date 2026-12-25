@@ -51,11 +51,18 @@ def _memo(doc: str, _bag: dict[str, str]) -> str:
     return _one(expr, frm)
 
 
+def _started(doc: str, _bag: dict[str, str]) -> str:
+    # 改开工日期后：开工比完工早 2 天（第一次修改后是 3 天）。
+    expr = "CASE WHEN COUNT(*) > 0 AND MIN(DATEDIFF(day, m.StartDate, m.DueDate)) = 2 THEN N'1' ELSE N'0' END"
+    frm = f"FROM dbo.mom_orderdetail AS d JOIN dbo.mom_morder AS m ON m.MoDId = d.MoDId WHERE d.MoId = {safe_id(doc)}"
+    return _one(expr, frm)
+
+
 def _scaled(doc: str, _bag: dict[str, str]) -> str:
-    # 第二次修改（数量翻倍）后：每个子件数量 = 基本用量分子 / 分母 × 行数量，按账套存货数量小数位四舍五入。
+    # 数量翻倍后：每个子件数量与基本用量分子 / 分母 × 行数量相差不超过一个最小单位（U8 把已舍入的原数量按比例放大）。
     expr = (
         "CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN ABS(a.Qty - ROUND(a.BaseQtyN / NULLIF(a.BaseQtyD, 0) * d.Qty, g.dg))"
-        " < 0.000001 THEN 1 ELSE 0 END) = COUNT(*) THEN N'1' ELSE N'0' END"
+        " <= POWER(CONVERT(float, 10), -g.dg) + 0.000001 THEN 1 ELSE 0 END) = COUNT(*) THEN N'1' ELSE N'0' END"
     )
     frm = (
         "FROM dbo.mom_moallocate AS a JOIN dbo.mom_orderdetail AS d ON d.MoDId = a.MoDId\n"
@@ -72,7 +79,7 @@ _DIGITS = (
     " ISNULL(MAX(CASE WHEN o.cName = N'iNumDecDgt' THEN CONVERT(int, o.cValue) END), 6) AS nd"
     " FROM dbo.AccInformation AS o WHERE o.cSysID = N'AA' AND o.cName IN (N'iStrsQuanDecDgt', N'iNumDecDgt')) AS g"
 )
-# 子件按 U8 Moallocate.SetQty 算的未舍入数量：变动用量（FVFlag=1）= 行数量 × 单位用量，固定用量 = 单位用量；
+# 子件按 U8 展开算法（Moallocate.SetQty）算的未舍入数量：变动用量（FVFlag=1）= 行数量 × 单位用量，固定用量 = 单位用量；
 # 单位用量 = (有换算率 ? AuxBaseQtyN × 换算率 : BaseQtyN) / BaseQtyD × (1 + 子件损耗率/100)，
 # 变动用量且不是返工订单（MoClass≠2）时再除以 (1 − 母件损耗率/100)。
 _RAW = (
@@ -98,11 +105,11 @@ def _prec(doc: str, _bag: dict[str, str]) -> str:
 
 
 def _formula(doc: str, _bag: dict[str, str]) -> str:
-    # 每个子件数量与未舍入数量相差不超过半个最小单位（与 _prec 一起即「按存货数量小数位四舍五入」）；件数同理按件数小数位。
+    # 数量翻倍后：每个子件数量与按展开算法算出的未舍入数量相差不超过一个最小单位（原数量的舍入误差随比例放大）；件数同理。
     cond = (
-        f"ABS(a.Qty - {_RAW}) <= 0.5 * POWER(CONVERT(float, 10), -g.dg) + 0.000001"
+        f"ABS(a.Qty - {_RAW}) <= POWER(CONVERT(float, 10), -g.dg) + 0.000001"
         f" AND (ISNULL(a.ChangeRate, 0) = 0 OR ABS(ISNULL(a.AuxQty, 0) - {_RAW} / a.ChangeRate)"
-        " <= 0.5 * POWER(CONVERT(float, 10), -g.nd) + 0.000001)"
+        " <= POWER(CONVERT(float, 10), -g.nd) + 0.000001)"
     )
     return _all_rows(cond, doc)
 
@@ -116,9 +123,9 @@ def _mix(cond: str):
 
 
 def _digest(doc: str, _bag: dict[str, str]) -> str:
-    # 子件里 U8 重插会动、桥要写回或守住的列（不含数量；UpperMoQty 写回原值，所以在内）的校验和，改前改后应相同。非负整数。
+    # 子件主键和不随数量变的列的校验和，改前改后应相同（子件原行保留）。非负整数。
     cols = (
-        "a.SortSeq, a.InvCode, a.OpComponentId, a.VirOpComponentIds, a.cSubSysBarCode, a.SoDId, a.WhCode,"
+        "a.AllocateId, a.SortSeq, a.InvCode, a.OpComponentId, a.VirOpComponentIds, a.cSubSysBarCode, a.SoDId, a.WhCode,"
         " a.BaseQtyN, a.BaseQtyD, a.EndDemDate, a.StartDemDate, a.UpperMoQty, a.ChangeRate, a.ParentScrap, a.QcFlag,"
         " a.Offset, a.SoType, a.SoCode, a.DemandCode, a.CostWIPRel, a.TransQty, a.RequisitionQty, a.CostItemCode, s.n"
     )
@@ -150,6 +157,7 @@ _READBACK = {
     "mou_acnt": _acnt,
     "mou_asum": _asum,
     "mou_memo": _memo,
+    "mou_started": _started,
     "mou_scaled": _scaled,
     "mou_gone": _gone,
     "mou_digest": _digest,

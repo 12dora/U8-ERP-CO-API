@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from co.e2e import account_values
 from co.e2e.casespec.mo_gen_ato_sql import mo_gen_samples
+from co.e2e.casespec.po_from_app_sql import po_from_app_samples
 from co.e2e.casespec.wiring import edit_samples
 from co.e2e.casespec.stock_plus_sql import stockplus_samples
 from co.e2e.casespec.gl_post_sql import glpost_samples
 from co.e2e.casespec.gl_unpost_sql import gl_unpost_samples
 from co.e2e.casespec.gl_transfer_sql import gl_transfer_samples
 from co.e2e.casespec.gl_transfer_pnl_aux import pnl_aux_samples
+from co.e2e.casespec.mfg_sources_sql import mfg_sources_samples
 from co.e2e.casespec.mgmt_gl_sql import mgmt_gl_samples
 from co.e2e.casespec.mgmt_sa_sql import mgmt_sa_samples
 from co.e2e.casespec.col_auth_sql import col_auth_samples
@@ -40,6 +42,7 @@ from co.e2e.casespec.openings_arap_sql import openings_arap_samples
 from co.e2e.casespec.openings_live_sql import openings_live_samples
 from co.e2e.casespec.qm_reject_sql import qm_reject_samples
 from co.e2e.casespec.qm_reject_update_sql import qm_reject_update_samples
+from co.e2e.casespec.mo_progress import mo_progress_samples
 from co.e2e.casespec.mo_subs_replace_sql import mo_subs_replace_samples
 from co.e2e.casespec.stock_opening_sql import stock_opening_samples
 from co.e2e.casespec.arap_proc_more_sql import arap_proc_more_samples
@@ -64,15 +67,20 @@ from co.e2e.casespec.position_adjust_sql import position_adjust_samples
 from co.e2e.casespec.pu_settle_read_sql import pu_settle_samples
 from co.e2e.casespec.pu_settle_write_sql import pu_settle_write_samples
 from co.e2e.casespec.pu_arrival_in_sql import pu_arr_in_samples
+from co.e2e.casespec.pu_multi_source_sql import pu_multi_samples
 from co.e2e.casespec.purchase_sourced_edit_sql import purchase_sourced_edit_samples
 from co.e2e.casespec.purchase_edit_extra_sql import purchase_edit_extra_samples
 from co.e2e.casespec.stock_free_edit_sql import stock_free_edit_samples
+from co.e2e.casespec.stock_project_sql import stock_project_samples
 from co.e2e.casespec.arrival_close_sql import arrival_close_samples
 from co.e2e.casespec.close_more_sql import close_more_samples
+from co.e2e.casespec.pu_invoice_more_sql import pu_invoice_more_samples
 from co.e2e.casespec.pu_settle_manual_sql import pu_settle_man_samples
 from co.e2e.casespec.qm_binned_in_sql import qm_bin_samples
 from co.e2e.casespec.qm_merged_in_sql import qm_merged_samples
 from co.e2e.casespec.qm_merge_sql import qm_merge_samples
+from co.e2e.casespec.qm_merge_reject_sql import qm_merge_reject_samples
+from co.e2e.casespec.qm_over_inspect_sql import qm_over_inspect_samples
 from co.e2e.casespec.qm_other_write_sql import qm_other_write_samples
 from co.e2e.casespec.sale_out_trim_sql import sale_out_trim_samples
 from co.e2e.casespec.sale_blue_red_sql import blue_red_samples
@@ -198,7 +206,7 @@ def _round_samples() -> list[tuple[str, str]]:
     rows.extend(arap_more_samples())  # writeoff_prepay_fx
     rows.extend(multi_samples() + red_multi_samples())  # writeoff_multi、red_offset_multi
     # qm_reject、不良品处理单修改 qm_reject_update、生产订单修改替换替代料 mo_subs_replace
-    rows.extend(qm_reject_samples() + qm_reject_update_samples() + mo_subs_replace_samples())
+    rows.extend(qm_reject_samples() + qm_reject_update_samples() + mo_subs_replace_samples() + mo_progress_samples())
     rows.extend(arap_extra_samples())  # arap_extra
     rows.extend(arap_proc_samples() + arap_proc_more_samples())  # arap_proc / arap_proc_more
     rows.extend(notes_samples())  # notes / notes_more
@@ -218,13 +226,14 @@ def _round_samples_more() -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
     rows.extend(qm_bin_samples())  # qm_binned_in
     rows.extend(position_adjust_samples())  # position_adjust
-    rows.extend(qm_merged_samples() + qm_merge_samples())  # qm_merged_in；产品检验单合并检验 qm_merge
+    rows.extend(mfg_sources_samples() + qm_merged_samples() + qm_merge_samples() + qm_merge_reject_samples() + qm_over_inspect_samples())  # qm_merged_in；产品检验单合并检验 qm_merge
     rows.extend(qm_other_write_samples())  # qm_other_write
     rows.extend(pu_settle_samples())  # pu_settle_read
     rows.extend(pu_settle_write_samples())  # pu_settle_write
+    rows.extend(pu_invoice_more_samples())  # pu_invoice_more
     rows.extend(pu_settle_man_samples() + settle_replay_samples() + exgain_replay_samples() + replay_prep_samples())  # pu_settle_manual；重做比对
-    rows.extend(pu_arr_in_samples() + purchase_sourced_edit_samples() + purchase_edit_extra_samples() + stock_free_edit_samples())  # pu_arrival_in / purchase_sourced_edit / purchase_edit_extra / stock_free_edit
-    rows.extend(arrival_close_samples() + close_more_samples())  # arrival_close / close_more
+    rows.extend(pu_arr_in_samples() + pu_multi_samples() + purchase_sourced_edit_samples() + purchase_edit_extra_samples() + stock_free_edit_samples() + stock_project_samples())  # pu_arrival_in / purchase_sourced_edit / purchase_edit_extra / stock_free_edit
+    rows.extend(arrival_close_samples() + close_more_samples() + po_from_app_samples())
     rows.extend(made_samples() + serials_samples())  # made_inv / mo_alloc；stock_serials
     rows.extend(sale_out_trim_samples())  # sale_out_trim
     rows.extend(dispatch_add_samples() + voucher_change_samples() + sale_edit_more_samples() + sale_out_invoiced_defines_samples() + recode_samples() + blue_red_samples() + tax_fix_samples() + invoice_multi_samples() + invoice_red_out_link_samples() + invoice_sum_samples() + invoice_rate_samples() + invoice_credit_samples() + dispatch_credit_samples() + return_credit_samples() + dispatch_bdefine_samples())  # dispatch_add / recode / sale_blue_red；invoice_multi / invoice_red_out_link / invoice_sum / invoice_rate / invoice_credit；dispatch_line_bdefine

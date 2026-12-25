@@ -24,7 +24,6 @@ _BAG = {
     "mos_bom_from": "2026-01-01",
     "mos_bom_to": "2099-12-31",
     "mou_line": "2000000301",
-    "mos_amax": "2000000304",
 }
 
 
@@ -68,8 +67,6 @@ class MoUpdateSubsCaseTests(unittest.TestCase):
         self.assertEqual(applied, ["mou_memo", "mou_double"])
         kept = [step.code for step in spec.steps if step.kind == "pred" and step.sql_name == "mos_digest"]
         self.assertEqual(kept, ["same:mos_digest", "same:mos_digest"])
-        moved = [step.code for step in spec.steps if step.kind == "pred" and step.sql_name == "mos_moved"]
-        self.assertEqual(moved, ["eq:1", "eq:1"])
         order = [step.sql_name for step in spec.steps[:5]]
         self.assertEqual(order, ["mos_new", "mos_created", "mos_seed", "mos_scnt", "mos_bom_match"])
 
@@ -87,10 +84,7 @@ class MoUpdateSubsCaseTests(unittest.TestCase):
         self.assertIn("dbo.bom_opcomponentsub", src)
         self.assertNotIn("bom_opcomponentsub", moc_src_sql())
         self.assertTrue(src.rstrip().endswith("ORDER BY b.BomId DESC;"))
-        moved = edit_sql("mos_moved", "5", dict(_BAG))
-        self.assertIn("MIN(s.AllocateId) > 2000000304", moved)
-        self.assertIn("d.MoId = 5", moved)
-        self.assertIn("MIN(s.AllocateId) > 0", edit_sql("mos_moved", "5", {}))
+        self.assertIn("s.MoallocateSubId, s.AllocateId", edit_sql("mos_digest", "5", {}))
         self.assertIn("s.Define37", edit_sql("mos_digest", "5", {}))
         self.assertIn("x.PartId = s.PartId", edit_sql("mos_bom_match", "5", {}))
         seed = edit_sql("mos_seed", "5", {})
@@ -100,8 +94,6 @@ class MoUpdateSubsCaseTests(unittest.TestCase):
         self.assertEqual(seed.count("d.MoId = 5"), 3)
         with self.assertRaises(ValueError):
             edit_sql("mos_scnt", "1; DROP", {})
-        with self.assertRaises(ValueError):
-            edit_sql("mos_moved", "5", {"mos_amax": "1 OR 1=1"})
         names = [name for name, _sql in edit_samples()]
-        self.assertIn("more-mos-moved", names)
+        self.assertIn("more-mos-digest", names)
         self.assertIn("mos-mos-inv", names)

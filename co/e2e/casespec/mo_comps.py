@@ -1,4 +1,4 @@
-"""生产订单子件增删改（vouchers/update 行上带 components，走 U8 生产订单卡片同一套 BF 保存，第二级写入）。
+"""生产订单子件增删改（vouchers/update 行上带 components，走 U8 生产订单卡片同一套 BF 保存）。
 
 照生产订单新增挑单（moc_*）新建一张按标准 BOM 展开的生产订单，然后：
 - mo-components-add-delete（未审核）：预演新增不改单据 → 新增一个子件（另挑的 bBomSub 存货）：原有子件 AllocateId、数量都不变，
@@ -7,7 +7,7 @@
 - mo-components-audited-qty（已审核）：审核后第一个子件（未领料）数量加 1：仍已审核、AllocateId 不变；
 - mo-components-delete-issued（已审核）：领一个子件（材料出库）后删除它 409，子件仍在；
 - mo-components-update-bad-allocate（未审核）：不存在的 allocate_id 404、核对存货不符 409，子件都不变。
-各用例最后删除订单（审核过的先弃审，领了料的先删出库单）。桥没开第二级写入或账套不在测试账套名单里、挑不到存货记 N/A。
+各用例最后删除订单（审核过的先弃审，领了料的先删出库单）。挑不到存货记 N/A。
 步骤 kind 为 "custom"，sql_name 是操作名（MO_COMPS_OPS 并入 ops_run）；中途失败时尽力清理（快照还原兜底）。
 """
 
@@ -35,7 +35,6 @@ LOAD = "/v1/vouchers/load"
 DELETE = "/v1/vouchers/delete"
 VERIFY = "/v1/vouchers/verify"
 GEN = "/v1/vouchers/generate"
-_TIER = ("feature_disabled", "test_account_only")
 NAMES = (
     "mo-components-add-delete",
     "mo-components-update-qty",
@@ -95,8 +94,6 @@ def _body(run: Run, line: int, items: list[dict], dry: bool = False) -> dict:
 
 def _update(run: Run, line: int, items: list[dict], dry: bool = False) -> dict:
     status, payload = _send(run.env, UPDATE, _body(run, line, items, dry))
-    if status == 403 and payload.get("code") in _TIER:
-        raise _NA("桥没开第二级写入或账套不在测试账套名单里：" + str(payload.get("message"))[:80])
     want_ok = payload.get("dry_run") is True if dry else payload.get("ok") is True and payload.get("changed") == 1
     if status != 200 or not want_ok:
         raise _Fail(("预演" if dry else "子件修改") + "应 200，实际 " + _brief(status, payload))
@@ -105,8 +102,6 @@ def _update(run: Run, line: int, items: list[dict], dry: bool = False) -> dict:
 
 def _refused(run: Run, line: int, items: list[dict], want: tuple[int, str]) -> str:
     status, payload = _send(run.env, UPDATE, _body(run, line, items))
-    if status == 403 and payload.get("code") in _TIER:
-        raise _NA("桥没开第二级写入或账套不在测试账套名单里：" + str(payload.get("message"))[:80])
     if (status, payload.get("code")) != want:
         raise _Fail(f"应 {want[0]} {want[1]}，实际 " + _brief(status, payload))
     return str(status)

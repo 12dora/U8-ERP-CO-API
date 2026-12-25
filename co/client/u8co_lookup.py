@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from co.client.u8co_client import U8Call
 
 FIELD_OPS = ("create", "update", "generate")
-SEARCH_TEXT = ("partner", "dept", "person", "warehouse", "maker", "inventory")
+SEARCH_TEXT = ("partner", "dept", "person", "warehouse", "maker", "inventory", "source_type", "source_code")
 _BATCH_MAX = 20
 _PARITY_MAX = 200
 _SEARCH_MAX = 200
@@ -66,6 +66,10 @@ class SearchQuery:
     limit: int | None = None
     # 表头自定义项条件：{"define1": "DEMO-001"} 或 {"define1": {"like" | "prefix" | "eq": "DEMO-"}}，1 到 4 个键。
     defines: dict[str, Any] | None = None
+    # 来源单据：source_type 加 source_id 或 source_code 之一。
+    source_type: str = ""
+    source_code: str = ""
+    source_id: int | None = None
 
 
 def _kind(kind: object) -> str:
@@ -119,6 +123,8 @@ def search_body(call: U8Call, query: SearchQuery) -> dict[str, Any]:
     for name in SEARCH_TEXT:
         value = getattr(query, name)
         _put_optional(fields, name, value and _text(value, name, _TEXT_MAX))
+    if query.source_id is not None:
+        fields["source_id"] = _int(query.source_id, "source_id", 1, _INT32_MAX)
     _put_optional(fields, "date_from", query.date_from and _ymd(query.date_from, "date_from"))
     _put_optional(fields, "date_to", query.date_to and _ymd(query.date_to, "date_to"))
     if query.date_from and query.date_to and query.date_from > query.date_to:

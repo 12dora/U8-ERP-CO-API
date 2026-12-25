@@ -55,6 +55,9 @@ namespace U8Co
             ExpectDec("qm left", 40m, QmMath.Remaining(100m, 60m));
             ExpectDec("qm left over", -5m, QmMath.Remaining(100m, 105m));
             QmMath.RequireLeft(40m, 40m, "");
+            QmCo.RefuseProQty(0, "", 11);
+            QmCo.RefuseProQty(1, "超过", 11);
+            ExpectStatus("qm mo qty strict", 409, delegate { QmCo.RefuseProQty(2, "", 11); });
             ExpectStatus("qm left 409", 409, delegate { QmMath.RequireLeft(40.000001m, 40m, ""); });
             Expect("qm conclusion ok", QmReq.Qualified, QmMath.Conclusion(0m));
             Expect("qm conclusion bad", QmReq.Unqualified, QmMath.Conclusion(0.5m));

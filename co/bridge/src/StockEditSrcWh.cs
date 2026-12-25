@@ -8,7 +8,7 @@ namespace U8Co
     internal static partial class StockEditSrc
     {
         // 按单据类型返回可写字段判定：各族独立配置。
-        // 通用基线：表头 cmemo + cdefine1–16；表体 iquantity + cbmemo + cdefine22–37。
+        // 通用基线：表头 cmemo + cdefine1–16；表体 iquantity + cbmemo + 项目（StockProject）+ cdefine22–37。
         // 来源为发货单的销售出库单另收表头 cwhcode（受 ST.bCanModifySaleoutWh 控制，运行时由 SaleOutWhRule 把关），存货 cinvcode 不收；
         // 有来源的采购入库单表体另收单价与税率（PuPriceOverride.IsKey）。
         internal static bool SrcField(VoucherKind kind, bool head, string name)
@@ -31,7 +31,7 @@ namespace U8Co
             {
                 return low == "cmemo" || ArapReq.Span(low, "cdefine", 1, 16);
             }
-            return low == "iquantity" || low == "cbmemo" || ArapReq.Span(low, "cdefine", 22, 37);
+            return low == "iquantity" || low == "cbmemo" || StockProject.IsKey(low) || ArapReq.Span(low, "cdefine", 22, 37);
         }
 
         // 来源为发货单的销售出库单改仓库：委托给唯一属主 SaleOutWhRule。

@@ -14,6 +14,7 @@ namespace U8Co
         const string RedInvSql = "select convert(varchar(5), isnull(bInvBatch,0)) as batch,"
             + " convert(varchar(5), isnull(bInvQuality,0)) as quality from Inventory where cInvCode=?";
 
+        // 一行多货位的行表体 cPosition 为空，货位结存由 U8 指定货位时检查（不够整单回滚）。
         // 红字采购入库修改：按修改后的整张表体（所有非 D 行，含原有、改量、换料及新增行）对照生效仓库跑完整 CheckRedIn。
         internal static void CheckRedInDom(object conn, object headDom, object bodyDom)
         {
@@ -48,7 +49,7 @@ namespace U8Co
             }
             Dictionary<string, object> h = new Dictionary<string, object>();
             h["cwhcode"] = wh;
-            CheckRedIn(conn, h, lines.ToArray());
+            CheckRedIn(conn, h, lines.ToArray(), null);
         }
 
         static string DomHeadWh(object headDom)
@@ -87,7 +88,7 @@ namespace U8Co
             return map;
         }
 
-        internal static void CheckRedIn(object conn, Dictionary<string, object> head, object[] lines)
+        internal static void CheckRedIn(object conn, Dictionary<string, object> head, object[] lines, StockPosPlan plan)
         {
             string wh = CoRows.Col(head, "cwhcode");
             if (wh.Length == 0 || lines == null)
@@ -107,7 +108,10 @@ namespace U8Co
                 }
                 RefuseRedInv(conn, line);
                 RedNeed(line, wh, qty, stockNeed, args);
-                RedPosNeed(line, wh, qty, posNeed, args);
+                foreach (StockPosRec rec in RedBins(line, qty, plan == null ? null : plan.At(i)))
+                {
+                    RedPosNeed(line, wh, rec, posNeed, args);
+                }
             }
             EnoughStock(conn, stockNeed, args, CurStockSql, "存货");
             EnoughStock(conn, posNeed, args, PosStockSql, "货位");
@@ -144,23 +148,32 @@ namespace U8Co
         }
 
         // 货位结存：（仓库、货位、存货、批号、批号、自由项），同 PosStockSql 的参数顺序。
-        static void RedPosNeed(Dictionary<string, object> line, string wh, decimal qty,
+        static void RedPosNeed(Dictionary<string, object> line, string wh, StockPosRec rec,
             Dictionary<string, decimal> need, Dictionary<string, object[]> args)
         {
-            string pos = CoRows.Col(line, "cposition");
-            if (pos.Length == 0)
-            {
-                return;
-            }
             string batch = CoRows.Col(line, "cbatch");
             List<object> key = new List<object>();
             key.Add(wh);
-            key.Add(pos);
+            key.Add(rec.Pos);
             key.Add(CoRows.Col(line, "cinvcode"));
             key.Add(batch);
             key.Add(batch);
             AddLineFree(key, line);
-            Accumulate(need, args, "P", key.ToArray(), qty);
+            Accumulate(need, args, "P", key.ToArray(), Math.Abs(rec.Qty));
+        }
+
+        // 该行要出的货位和数量：positions 的各项；没带的是整行出自 cposition，没填货位则没有。
+        static StockPosRec[] RedBins(Dictionary<string, object> line, decimal qty, StockPosRec[] recs)
+        {
+            string pos = CoRows.Col(line, "cposition");
+            if (recs != null || pos.Length == 0)
+            {
+                return recs ?? new StockPosRec[0];
+            }
+            StockPosRec whole = new StockPosRec();
+            whole.Pos = pos;
+            whole.Qty = qty;
+            return new StockPosRec[] { whole };
         }
 
         static void AddLineFree(List<object> key, Dictionary<string, object> line)

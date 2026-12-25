@@ -11,6 +11,7 @@ namespace U8Co
             CheckCutStack();
             CheckQtyDigits();
             CheckStrict();
+            CheckVerifyStatus();
         }
 
         static void CheckCutStack()
@@ -25,6 +26,8 @@ namespace U8Co
                 MoApi.FirstLine("存货 A01 在 仓库 01 没有现存量"));
             Expect("mo plain 在 ascii", "单据 在 U8 客户端已打开",
                 MoApi.FirstLine("单据 在 U8 客户端已打开"));
+            // U8 把原文连写两遍再接程序集名。
+            Expect("mo doubled", "原因码 X 不存在", MoApi.FirstLine("原因码 X 不存在原因码 X 不存在UFSoft.U8.MO.BE"));
         }
 
         static void CheckQtyDigits()
@@ -83,6 +86,24 @@ namespace U8Co
             }
         }
 
+        // 审核、弃审后各行状态互换不算没变。
+        static void CheckVerifyStatus()
+        {
+            List<Dictionary<string, object>> a = Many(Status("11", "3"), Status("12", "2"));
+            if (!MoApi.SameStatus(a, Many(Status("11", "3"), Status("12", "2"))) || MoApi.SameStatus(a, Many(Status("11", "2"), Status("12", "3"))))
+            {
+                throw new InvalidOperationException("mo verify status");
+            }
+        }
+
+        static Dictionary<string, object> Status(string id, string status)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["MoDId"] = id;
+            row["Status"] = status;
+            return row;
+        }
+
         static MoLine Line(decimal qty)
         {
             MoLine line = new MoLine();
@@ -107,6 +128,7 @@ namespace U8Co
             row["SortSeq"] = "1";
             row["InvCode"] = "p001";
             row["Qty"] = qty;
+            row["MoClass"] = "1";
             row["MDeptCode"] = "D01";
             row["MotypeCode"] = "1";
             row["WhCode"] = wh;

@@ -6,7 +6,7 @@ namespace U8Co
 {
     // 只读档案（ArcKindRo）的 get / list：纯 SQL，只用 ctx.Conn。表名列名只来自 ArcKind。
     // get 的 fields 用表列名（没有 RsXml），去掉 NULL 列、口令类列（Rows.Hidden）和原始 rowversion；ufts 另给十进制。
-    // 两列主键的档案（客户收货地址、自定义项、客户存货对照）走 ArcPair，汇率走 ArcExch，固定资产卡片走 ArcFa，操作员、角色走 ArcUa。
+    // 两列主键的档案（客户收货地址、自定义项、客户存货对照）走 ArcPair，批次档案走 ArcBatch，汇率走 ArcExch，固定资产卡片走 ArcFa，操作员、角色走 ArcUa。
     internal static class ArcReadRo
     {
         internal const string UftsAlias = "co_ufts";
@@ -20,6 +20,10 @@ namespace U8Co
             if (ArcPair.Of(req.Kind) != null)
             {
                 return ArcPair.Get(ctx, req);
+            }
+            if (ArcBatch.Is(req.Kind))
+            {
+                return ArcBatch.Get(ctx, req);
             }
             if (ArcExch.Is(req.Kind))
             {
@@ -69,6 +73,10 @@ namespace U8Co
             {
                 return ArcPair.List(ctx, req);
             }
+            if (ArcBatch.Is(req.Kind))
+            {
+                return ArcBatch.List(ctx, req);
+            }
             if (ArcExch.Is(req.Kind))
             {
                 return ArcExch.List(ctx, req);
@@ -83,8 +91,7 @@ namespace U8Co
             }
             ArcKind k = req.Kind;
             object conn = ctx.Conn;
-            // 没有 rowversion 的表没有水位。
-            string watermark = k.Ts == null ? null : Rows.Scalar(conn, ArcRead.WatermarkSql, null);
+            string watermark = Watermark(conn, k);
             List<object> args = new List<object>();
             args.Add(req.Limit + 1);
             StringBuilder sql = new StringBuilder("SELECT TOP (?) h.");
@@ -114,6 +121,12 @@ namespace U8Co
             Dictionary<string, object> body = Page(req, rows, watermark);
             PutYear(body, year);
             return ApiResult.Ok(body);
+        }
+
+        // 没有 rowversion 的表没有水位。
+        static string Watermark(object conn, ArcKind k)
+        {
+            return k.Ts == null ? null : Rows.Scalar(conn, ArcRead.WatermarkSql, null);
         }
 
         // 一页列表：多读的一行只用来判断有没有下一页。项目另带 project_class 和 closed。

@@ -2,10 +2,10 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 产品检验单合并检验（QM04 参照 2 到 20 条产品报检单行，BMERGECHECKFLAG=1）：UFQMCo.clsProCheckCO 的 VO 接口
+    // 检验单合并检验（QM03 / QM04 参照 2 到 20 条同类报检单行，BMERGECHECKFLAG=1）：UFQMCo.clsArrCheckCO / clsProCheckCO 的 VO 接口
     // AddVoucherWithMergeDetail(login, VO, detailVO)——U8 合并检验卡片保存用的方法（VoucherOperate("add") 只收表头、检验项目
     // 两个 DOM，写不了合并明细）。VO = UFQMVOCom.clsVoucherVO（GetVTID 取模板后 InitByXml(表头, 检验项目)），detailVO 是另一个
-    // clsVoucherVO，装合并明细（QM_QProCheckMergeDetailB，每条来源一行）。U8 写 QMMergeCheckDetail 并回写每条来源报检单行的
+    // clsVoucherVO，装合并明细（QmMergeDom.ViewOf，每条来源一行）。U8 写 QMMergeCheckDetail 并回写每条来源报检单行的
     // FSUMCHECKQTY / FSUMCHECKNUM / BFLAG；桥不写这些表。保存在 U8 自己的连接上提交：不包 CoTrans，调用前查完能查的、取号，
     // 调用后在新连接上按单号确认（QmMergeSaved）。表头、检验项目的填法同单行生单（QmChkDom、QmItems），数量是各来源之和。
     internal static class QmMergeCheck
@@ -17,7 +17,7 @@ namespace U8Co
         {
             List<QmMergeLine> merged = new List<QmMergeLine>();
             QmAsk ask = QmMergeReq.Parse(spec, head, ids, lines, merged);
-            List<QmMergeRule> rules = QmMergeRules.Parse(Requests.Field(ctx.Item.Body, QmMergeRules.Field));
+            List<QmMergeRule> rules = QmMergeRules.Parse(spec, Requests.Field(ctx.Item.Body, QmMergeRules.Field));
             PermContext perm = QmGen.RequireRule(ctx, spec, "create");
             QmChkJob job = QmMergeSrc.Load(ctx, spec, ask, merged, rules);
             QmGen.CheckRows(perm, spec, "create", QmMergeSrc.PermRows(job));
@@ -33,10 +33,10 @@ namespace U8Co
                     detail = NewDetail();
                     // 预演（校验模式）：保存自己提交，取号也不退，闸门和模板核对完就停，detail 带上要送给 U8 的三份 DOM。
                     DryInput(job, doms);
-                    DryRun.Stop(ctx, "UFQMCo.clsProCheckCO." + Method);
+                    DryRun.Stop(ctx, spec.ProgId + "." + Method);
                     string code = QmNo.Allocate(ctx, spec.VouchType, doms[0], "CCHECKCODE");
                     int before = QmSql.MaxId(ctx.Conn, "QMCHECKVOUCHER");
-                    decimal used = QmMergeSrc.Used(ctx.Conn, job.Merge);
+                    decimal[] used = QmMergeSrc.Used(ctx.Conn, job.Merge);
                     QmOutcome outcome = Save(co, detail, doms);
                     if (QmGen.TranLeft(ctx))
                     {
@@ -59,7 +59,7 @@ namespace U8Co
             QmSpec spec = job.Spec;
             doms[0] = QmDom.Blank(conn, spec.HeadView);
             doms[1] = QmDom.Blank(conn, spec.BodyView);
-            doms[2] = QmDom.Blank(conn, QmMergeDom.View);
+            doms[2] = QmDom.Blank(conn, QmMergeDom.ViewOf(spec.Incoming));
             QmChkDom.FillHead(job, doms[0]);
             QmItems.Fill(job, doms[1]);
             QmMergeDom.Fill(job, doms[2]);

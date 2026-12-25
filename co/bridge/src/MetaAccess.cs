@@ -19,8 +19,12 @@ namespace U8Co
             all.AddRange(HeadNames);
             all.AddRange(SaleOutHeadNames);
             all.AddRange(BodyNames);
+            all.AddRange(new string[] { StockProject.ClassKey, StockProject.CodeKey });
+            // 其他入库、其他出库另有的表体列。
+            all.AddRange(OtherMetaNames());
             all.AddRange(TransferHeadNames);
             all.AddRange(TransferBodyNames);
+            all.AddRange(TransferLotNames);
             // 无来源采购入库单。
             all.AddRange(PurMetaNames());
             // 形态转换单、调拨申请单、盘点单。

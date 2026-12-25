@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 VOUCHER_TYPE_HELP = "单据类型，取值见枚举；各类型能做的操作见该类型的接口页"
-VERIFY_TYPE_HELP = "可审核、弃审的单据类型；检验单走 workflow/*，盘点单不支持，来料和产品报检单只能弃审"
+VERIFY_TYPE_HELP = "可审核、弃审的单据类型；检验单走 workflow/*，来料和产品报检单只能弃审"
 CREATE_TYPE_HELP = "可新增的单据类型；发货单、退货单等无来源新增受账套选项限制"
 DELETE_TYPE_HELP = "可删除的单据类型；一般只删未审核单据，且不能有下游单据"
 
@@ -96,8 +96,8 @@ VerifyType = Literal[
     "purchase_requisition",
     # 物料清单审核 / 弃审（U8API BomAuditing / BomUnauditing）
     "bom",
-    # 形态转换单、调拨申请单（盘点单审核暂不支持：U8 生成盘盈盘亏单时报类型不匹配）
-    "shape_change", "transfer_request",
+    # 形态转换单、调拨申请单、盘点单（审核生成盘盈、盘亏其他出入库单）
+    "shape_change", "transfer_request", "stock_check",
     # 组装单、拆卸单（审核生成其他出入库单）
     "assembly", "disassembly",
     # 期初结存单只有审核、弃审，没有记账
@@ -149,6 +149,7 @@ CreateType = Literal[
     "sale_invoice",
     "arrival",
     "purchase_return",
+    "purchase_invoice",
     "material_out",
     # 期初结存单（日期由桥固定为库存启用日前一天）
     "stock_opening",

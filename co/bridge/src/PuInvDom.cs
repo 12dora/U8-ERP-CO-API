@@ -71,7 +71,7 @@ namespace U8Co
             object[] doms = new object[2];
             try
             {
-                ctx.PuInitType = CoRows.Col(job.Rd, "cPTCode");
+                ctx.PuInitType = PuGenHead.Pick(job.Head, "cptcode", CoRows.Col(job.Rd, "cPTCode"));
                 Open(ctx, 4, BillKey(job.BillType), job.Red ? RedGenPositive : true, out info, out co);
                 doms[0] = Rows.NewDom();
                 doms[1] = Rows.NewDom();
@@ -148,17 +148,27 @@ namespace U8Co
         {
             job.PoInvBefore = new Dictionary<int, decimal>();
             job.PoInvDelta = new Dictionary<int, decimal>();
+            PuSrcLock locks = new PuSrcLock();
+            for (int i = 0; i < job.Lines.Count; i++)
+            {
+                locks.Add(PuSrcLock.Receipt, job.Lines[i].RdsId)
+                    .Add(PuSrcLock.Order, CoRows.AsId(CoRows.Col(job.Lines[i].Src, "PoLine")));
+            }
+            locks.Take(conn);
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 InvLine line = job.Lines[i];
-                line.Billed = Num(Rows.Scalar(conn, BilledSql, new object[] { line.RdsId }));
-                RequireLeft(line);
+                if (line.RdsId > 0)
+                {
+                    line.Billed = Num(Rows.Scalar(conn, BilledSql, new object[] { line.RdsId }));
+                    RequireLeft(line);
+                }
                 int poLine = CoRows.AsId(CoRows.Col(line.Src, "PoLine"));
                 if (poLine > 0)
                 {
                     if (!job.PoInvBefore.ContainsKey(poLine))
                     {
-                        job.PoInvBefore[poLine] = Num(Rows.Scalar(conn, PoInvLockSql, new object[] { poLine }));
+                        job.PoInvBefore[poLine] = Num(Rows.Scalar(conn, PoInvSql, new object[] { poLine }));
                     }
                     AddPos(job.PoInvDelta, poLine, line.Qty);
                 }
@@ -168,11 +178,20 @@ namespace U8Co
         // U8 没把本次数量加到 iSumBillQuantity / PO_Podetails.iInvQTY 就不提交，免得留下删不回去的发票。
         static void RequireBilled(object conn, InvJob job)
         {
+            if (job.Source == null)
+            {
+                RequireFree(conn, job);
+                return;
+            }
             for (int i = 0; i < job.Lines.Count; i++)
             {
                 InvLine line = job.Lines[i];
+                if (line.RdsId <= 0)
+                {
+                    continue;
+                }
                 decimal now = Num(Rows.Scalar(conn, BilledSql, new object[] { line.RdsId }));
-                if (Math.Abs(now - line.Billed - line.Qty) > 0.000001m)
+                if (!StockUnits.QtySame(now - line.Billed, line.Qty))
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 没有回写入库单累计开票数量");
                 }
@@ -181,7 +200,7 @@ namespace U8Co
             {
                 decimal now = Num(Rows.Scalar(conn, PoInvSql, new object[] { kv.Key }));
                 decimal want = job.PoInvBefore[kv.Key] + kv.Value;
-                if (Math.Abs(now - want) > 0.000001m)
+                if (!StockUnits.QtySame(now, want))
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 没有回写采购订单行累计开票数量");
                 }
@@ -200,7 +219,7 @@ namespace U8Co
                 }
                 if (id > 0)
                 {
-                    return EditMsg.Saved(ctx, job.Kind, id, Kinds.Find("purchase_in"), job.RdId);
+                    return EditMsg.Saved(ctx, job.Kind, id, job.Source, job.RdId);
                 }
             }
             catch (Exception ex)

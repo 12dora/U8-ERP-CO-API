@@ -104,6 +104,19 @@ namespace U8Co
             return string.IsNullOrEmpty(at) ? key : at + "." + key;
         }
 
+        // 参照生单、新增、修改的行在入口核对：字段名不分大小写，同一字段给两次时取哪个不确定，拒绝。
+        public static void RequireDistinct(Dictionary<string, object> row, string at)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in row.Keys)
+            {
+                if (!seen.Add(key))
+                {
+                    throw BridgeException.BadField(Join(at, key), "字段重复 " + key);
+                }
+            }
+        }
+
         // 数组元素里抛出的 400：field 是相对该元素的（没有就用元素本身），补上 at（如 items.2）。
         public static BridgeException Under(BridgeException ex, string at)
         {

@@ -120,17 +120,16 @@ def _product_in() -> CaseSpec:
 
 
 def _material_out() -> CaseSpec:
-    # 另测两条拒绝：加数量 400、新增行 400（都在删除之前，不改单据）。
+    # 另测新增行 400（在删除之前，不改单据）。
     made = (("type", "material_out"), ("code", "$nonempty"))
     gen = apply_step(_GEN, "se_mo_gen", "need", made)
     steps = _cycle(("material_out", "se_mo_rd", "se_mo_upd"), gen, ("se_mo_iss",), "se_line11")
     refuse = (
-        apply_step(_UPD, "se_mo_up", "bag:se_mo_rd", (), (400, "bad_request")),
         apply_step(_UPD, "se_mo_add", "bag:se_mo_rd", (), (400, "bad_request")),
     )
     at = next(i for i, step in enumerate(steps) if step.sql_name == "se_mo_upd")
     steps = steps[:at] + refuse + steps[at:]
-    title = "修改材料出库单：数量减 1，子件已领量随之减 1，删除后回退；加数量、新增行 400"
+    title = "修改材料出库单：数量减 1，子件已领量随之减 1，删除后回退；新增行 400"
     needs = ("se_mo", "se_mo_line", "se_mo_wh")
     return CaseSpec("material-out-update", title, needs, steps, True, data=(MATERIAL_OUT_RD,))
 

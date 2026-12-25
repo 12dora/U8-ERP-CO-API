@@ -4,13 +4,15 @@ using System.Globalization;
 namespace U8Co
 {
     // 生产订单修改后的回读核对（新连接上的 MoSnap 对 MoPlan）：
-    // 行数不变；每行存货不变、数量 / 开工 / 完工 / 备注 / 自定义项等于目标；每行子件数不变，
-    // 每个子件（按 MoAllocRow.Key 对应）数量、件数等于目标（没改数量的行即原值），MoUpdateCols 名单里的列不变，替代料行数等于目标
-    // （调用方给了替代料的子件回读带替代料时再比全部列）。
+    // 行数不变；每行存货、状态不变，请求能改的字段等于目标；子件按 AllocateId 一个不多一个不少，MoUpdateCols 名单里的列不变
+    // （改了开工 / 完工日期的行不比需求日期），已领数量不变，替代料等于目标；没改数量的行子件数量也不变。
+    // 改了数量的行，件数和变动用量子件的数量由 U8 重算，以回读为准，不另算一遍；固定用量子件的数量不变。
     // 列出全部不符项；调用方据此报 504 outcome_unknown，不能让用料悄悄丢掉。
     internal static class MoUpdateCheck
     {
         const decimal Eps = 0.000001m;
+        // mom_moallocate.FVFlag：1 变动用量，其余为固定用量。
+        const string Variable = "1";
 
         public static List<string> Diff(MoPlan plan, MoSnap after)
         {
@@ -37,34 +39,27 @@ namespace U8Co
         static void LineDiff(MoTarget t, MoLineRow row, List<string> bad)
         {
             string at = "第 " + N(t.Row.SortSeq) + " 行";
-            if (!Same(row.InvCode, t.Row.InvCode))
-            {
-                bad.Add(at + "存货变成 " + row.InvCode);
-            }
-            if (!Near(row.Qty, t.Qty))
-            {
-                bad.Add(at + "数量 " + D(row.Qty) + "，应为 " + D(t.Qty));
-            }
-            if (row.Start != t.Start || row.Due != t.Due)
-            {
-                bad.Add(at + "日期 " + row.Start + "～" + row.Due + "，应为 " + t.Start + "～" + t.Due);
-            }
-            if (!AuxSame(row.AuxQty, t.AuxQty, t.Row.AuxQty))
-            {
-                bad.Add(at + "件数 " + row.AuxQty + " 与目标不符");
-            }
-            if (row.Remark != t.Remark)
-            {
-                bad.Add(at + "备注与请求不符");
-            }
+            Check(bad, Same(row.InvCode, t.Row.InvCode), at + "存货变成 " + row.InvCode);
+            Check(bad, row.Status == t.Row.Status, at + "状态 " + t.Row.Status + " → " + row.Status);
+            Check(bad, Near(row.Qty, t.Qty), at + "数量 " + D(row.Qty) + "，应为 " + D(t.Qty));
+            Check(bad, row.Start == t.Start && row.Due == t.Due,
+                at + "日期 " + row.Start + "～" + row.Due + "，应为 " + t.Start + "～" + t.Due);
+            Check(bad, t.QtyChanged || SameNumber(row.AuxQty, t.Row.AuxQty), at + "件数变成 " + row.AuxQty);
+            Check(bad, Same(row.MoType, t.MoType) && Same(row.Dept, t.Dept) && Same(row.Wh, t.Wh), at + "类别、部门或仓库与请求不符");
+            Check(bad, row.Remark == t.Remark, at + "备注与请求不符");
             foreach (KeyValuePair<string, string> kv in t.Defines)
             {
                 string now;
                 row.Defines.TryGetValue(kv.Key, out now);
-                if ((now ?? "") != (kv.Value ?? ""))
-                {
-                    bad.Add(at + kv.Key + " 与请求不符");
-                }
+                Check(bad, (now ?? "") == (kv.Value ?? ""), at + kv.Key + " 与请求不符");
+            }
+        }
+
+        static void Check(List<string> bad, bool ok, string text)
+        {
+            if (!ok)
+            {
+                bad.Add(text);
             }
         }
 
@@ -76,64 +71,46 @@ namespace U8Co
                 bad.Add(at + "子件 " + N(want.Count) + " 行变成 " + N(got.Count) + " 行");
                 return;
             }
-            bool[] used = new bool[got.Count];
+            bool dates = line.Start == line.Row.Start && line.Due == line.Row.Due;
             for (int i = 0; i < want.Count; i++)
             {
-                MoAllocRow a = Take(got, used, want[i].Row.Key);
+                MoAllocRow old = want[i].Row;
+                MoAllocRow a = ById(got, old.AllocateId);
                 if (a == null)
                 {
-                    bad.Add(at + "子件 " + want[i].Row.InvCode + "（行号 " + N(want[i].Row.SortSeq) + "）不见了");
+                    bad.Add(at + "子件 " + old.InvCode + "（行号 " + N(old.SortSeq) + "）不见了");
                     continue;
                 }
-                if (!Near(a.Qty, want[i].Qty))
+                Check(bad, SameAlloc(line, old, a), at + "子件 " + old.InvCode + " 有未请求的变化（数量 " + D(old.Qty) + " → " + D(a.Qty) + "）");
+                List<string> cols = MoUpdateCols.Changed(old.Keep, a.Keep, dates);
+                if (!MoSubs.SameSet(a.SubRows, MoUpdateSubs.WantOf(want[i])))
                 {
-                    bad.Add(at + "子件 " + a.InvCode + " 数量 " + D(a.Qty) + "，应为 " + D(want[i].Qty));
+                    cols.Add("替代料");
                 }
-                if (!AuxSame(a.AuxQty, want[i].AuxQty, want[i].Row.AuxQty))
-                {
-                    bad.Add(at + "子件 " + a.InvCode + " 件数 " + a.AuxQty + " 与目标不符");
-                }
-                if (!AuxSame(a.UpperMoQty, -1m, want[i].Upper))
-                {
-                    bad.Add(at + "子件 " + a.InvCode + " 的 UpperMoQty " + a.UpperMoQty + "，应为 " + want[i].Upper);
-                }
-                List<string> cols = MoUpdateCols.Changed(want[i].Row.Keep, a.Keep);
-                bool subs = !SubsSame(want[i], a);
-                if (cols.Count > 0 || subs)
-                {
-                    bad.Add(at + "子件 " + a.InvCode + " 的 " + string.Join("、", cols.ToArray())
-                        + (subs ? "（替代料）" : "") + " 与目标不符");
-                }
+                Check(bad, cols.Count == 0, at + "子件 " + a.InvCode + " 的 " + string.Join("、", cols.ToArray()) + " 与目标不符");
             }
         }
 
-        // 替代料：行数等于目标；调用方给了的、回读带了替代料时全部列等于目标。
-        static bool SubsSame(MoAllocTarget want, MoAllocRow got)
+        // 行号、存货、已领数量不变；数量、件数只有改了数量的行上的变动用量子件可以变。
+        static bool SameAlloc(MoTarget line, MoAllocRow old, MoAllocRow a)
         {
-            if (got.Subs != MoUpdateSubs.CountOf(want))
-            {
-                return false;
-            }
-            return !want.Given || got.SubRows == null || MoSubs.SameSet(got.SubRows, MoUpdateSubs.WantOf(want));
+            bool scaled = line.QtyChanged && old.FVFlag == Variable;
+            return (scaled || (Near(a.Qty, old.Qty) && SameNumber(a.AuxQty, old.AuxQty))) && Near(a.IssQty, old.IssQty)
+                && a.SortSeq == old.SortSeq && Same(a.InvCode, old.InvCode) && SameNumber(a.UpperMoQty, old.UpperMoQty);
         }
 
-        // 件数：目标为 -1 表示应保持原值（原文比，null 为空串），否则按数比。
-        static bool AuxSame(string now, decimal want, string old)
+        // 件数等可空数值：原文相同，或都有值且数值相等。
+        static bool SameNumber(string now, string old)
         {
-            if (want < 0m)
-            {
-                return now == old || (now.Length > 0 && old.Length > 0 && Near(MoUpdateSql.Dec(now), MoUpdateSql.Dec(old)));
-            }
-            return now.Length > 0 && Near(MoUpdateSql.Dec(now), want);
+            return now == old || (now.Length > 0 && old.Length > 0 && Near(MoUpdateSql.Dec(now), MoUpdateSql.Dec(old)));
         }
 
-        static MoAllocRow Take(List<MoAllocRow> got, bool[] used, string key)
+        static MoAllocRow ById(List<MoAllocRow> got, int allocateId)
         {
             for (int i = 0; i < got.Count; i++)
             {
-                if (!used[i] && got[i].Key == key)
+                if (got[i].AllocateId == allocateId)
                 {
-                    used[i] = true;
                     return got[i];
                 }
             }
@@ -163,7 +140,7 @@ namespace U8Co
 
         // 响应：与生产订单新增相同的 ok、type、id、code、state、lines、allocates、details（每行 line_id、sort_seq、inv_code、
         // qty、status、allocates），另给 changed（本次改动的行数，含只改了替代料的行）；改了替代料时另给 allocations
-        // （这些子件回读的替代料，MoUpdateSubsWrite.Output）。
+        // （这些子件回读的替代料，MoUpdateSubs.Output）。
         public static ApiResult Result(VoucherKind kind, int id, MoSnap after, MoPlan plan)
         {
             List<object> details = new List<object>();
@@ -192,7 +169,7 @@ namespace U8Co
             body["allocates"] = allocates;
             body["details"] = details;
             body["changed"] = Changed(plan);
-            List<object> subs = MoUpdateSubsWrite.Output(plan, after);
+            List<object> subs = MoUpdateSubs.Output(plan, after);
             if (subs != null)
             {
                 body["allocations"] = subs;

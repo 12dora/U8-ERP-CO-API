@@ -10,11 +10,14 @@ namespace U8Co
         public static ApiResult Load(WorkContext ctx, VoucherKind kind, int id)
         {
             Require(kind);
-            // 报检单（QM01 / QM02）只读、没有审批流，列取固定集合（QmInspect）；检验单、不良品处理单照旧。
-            if (QmInspect.Handles(kind))
-            {
-                return QmInspect.Load(ctx, kind, id);
-            }
+            // 报检单（QM01 / QM02）只读、没有审批流，列取固定集合（QmInspect）；检验单、不良品处理单取整行。
+            ApiResult result = QmInspect.Handles(kind) ? QmInspect.Load(ctx, kind, id) : Document(ctx, kind, id);
+            // 扩展自定义项（<表>_extradefine）并进表头、表体。
+            return SaleExtraRead.MergeLoad(ctx.Conn, kind, id, result);
+        }
+
+        static ApiResult Document(WorkContext ctx, VoucherKind kind, int id)
+        {
             Dictionary<string, object> head = ReadHead(ctx, kind, id);
             bool truncated;
             List<Dictionary<string, object>> lines = ReadLines(ctx, kind, id, out truncated);

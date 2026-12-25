@@ -72,7 +72,7 @@ class VoucherUnauditTests(unittest.TestCase):
         for case in cases:
             self.assertEqual(names.count(case.name), 1, case.name)
             for step in case.steps:
-                self.assertIn(step.sql_name, ops_run._OPS)
+                self.assertTrue(ops_run.has_op(step.sql_name))
         samples = voucher_unaudit_samples()
         all_samples = sample_sql()
         self.assertEqual(len(samples), 6)

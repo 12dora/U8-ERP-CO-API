@@ -115,6 +115,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | 想做的事 | 去哪里 |
 | --- | --- |
 | 看哪些单据支持哪些操作 | [支持总览](matrix.md) |
+| 把采购、生产、仓储单据串起来 | [采购、生产与仓储流程](flows.md) |
 | 名称转编码、字段中文名、必填项 | `archives/resolve`、[字段标签](../ref/system/meta.md#fields) |
 | 出错怎么处理、什么时候能重试 | [错误码](errors.md) |
 | 完整的端到端示例（解析、预演、正式新增、读回） | [部署](../getting-started.md) 第 5 节 |

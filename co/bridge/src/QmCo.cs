@@ -97,6 +97,26 @@ namespace U8Co
             return outcome;
         }
 
+        // 产品报检单（clsProInspectCO）新增前核对累计报检数量：ProInspectQtyAddCheck(MoDId, bBPFlag, QcQty, VoucherType, oConn, sErrMsg)
+        // 引用 {4,5}。U8 按质量管理选项「产品报检控制方式」返回 0 不超或不检查、1 超过但只提示、2 超过且严格控制。
+        // VoucherOperate 的 add 自己不核对。只提示的放行；其余非 0 拒绝。
+        public void RequireProQty(object conn, int moLine, decimal qty)
+        {
+            object[] args = new object[] { moLine, false, (double)qty, "QM02", conn, "" };
+            object code = ComUtil.CallRef(_co, "ProInspectQtyAddCheck", args, new int[] { 4, 5 });
+            RefuseProQty(Convert.ToInt32(code, System.Globalization.CultureInfo.InvariantCulture), ListText(Values.Text(args[5])), moLine);
+        }
+
+        internal static void RefuseProQty(int code, string message, int moLine)
+        {
+            if (code == 0 || code == 1)
+            {
+                return;
+            }
+            throw new BridgeException(409, "u8_rejected", message.Length > 0 ? message
+                : "累计报检数量超过生产订单可报检数量（质量管理选项「产品报检控制方式」为严格控制）：来源行 " + moLine);
+        }
+
         public void Dispose()
         {
             object co = _co;

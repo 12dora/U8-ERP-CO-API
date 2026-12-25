@@ -13,6 +13,8 @@ namespace U8Co
             CheckRefuse();
             CheckRules();
             CheckFields();
+            CheckGate();
+            CheckDryInput();
             QmRejEditSelfTest.Run();
         }
 
@@ -41,7 +43,86 @@ namespace U8Co
             object[] args;
             string sql = QmRejSrc.RefSql(job, out args);
             True("rej ref check", sql.Contains(" from QM_QPROCHECKB ") && sql.Contains("PU_CBCLOSER") && args.Length == 2);
+            True("rej doc where", QmRejSrc.DocArgs(job).Length == 2 && !QmRejSrc.DocWhere(0).Contains("MERGECHECKAUTOID"));
+            job.MergeId = 9;
+            sql = QmRejSrc.RefSql(job, out args);
+            True("rej ref merged", sql.Contains(" from QM_QPROMergeDetail4Rej ") && args.Length == 2 && (int)args[1] == 9);
+            True("rej doc where merged", QmRejSrc.DocArgs(job).Length == 3 && QmRejSrc.DocWhere(9).Contains("MERGECHECKAUTOID=?"));
+            True("rej merge sql", QmRejSrc.MergeSql(p).Contains(" from QM_QProCheckMergeDetailB ")
+                && QmRejSrc.MergeSql(QmRejSpec.Find("qm_incoming_reject")).Contains(" from QM_QArrCheckMergeDetailB "));
+            True("rej merge closer", QmRejSrc.MergeSql(p).Contains("d.CloseUser from mom_orderdetail d")
+                && QmRejSrc.MergeSql(QmRejSpec.Find("qm_incoming_reject")).Contains("isnull(PU_CBCLOSER,'') as Closer"));
             True("rej check merged flag", QmRejSrc.CheckSql(p).Contains(" as Merged,"));
+        }
+
+        // 预演的 input：不能读取检验单时没有表头表体，能读取时按检验单的字段权限遮蔽。
+        static void CheckDryInput()
+        {
+            QmRejJob job = new QmRejJob();
+            job.Spec = QmRejSpec.Find("qm_product_reject");
+            PermContext perm = new PermContext();
+            perm.Columns["DEMO"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CVENCODE" };
+            True("rej input hidden", DryInput(job, perm).Count == 0);
+            job.CanReadCheck = true;
+            Dictionary<string, object> input = DryInput(job, perm);
+            Dictionary<string, object> head = (Dictionary<string, object>)input["head"];
+            Dictionary<string, object> line = ((List<Dictionary<string, object>>)input["lines"])[0];
+            True("rej input masked", head["cvencode"] == null && line["cvencode"] == null && (string)head["cinvcode"] == "I0001");
+        }
+
+        static Dictionary<string, object> DryInput(QmRejJob job, PermContext perm)
+        {
+            List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
+            for (int i = 0; i < 2; i++)
+            {
+                rows.Add(new Dictionary<string, object>());
+                rows[i]["cvencode"] = "S900001";
+                rows[i]["cinvcode"] = "I0001";
+            }
+            Dictionary<string, object> input = new Dictionary<string, object>();
+            QmRejGen.AddSource(job, perm, input, rows.GetRange(0, 1), rows.GetRange(1, 1));
+            return input;
+        }
+
+        // 受审批流控制的检验单须审批完成；数据权限的仓库是检验单表头的和合并明细的（非空且不同时）。
+        static void CheckGate()
+        {
+            ExpectVerified("rej check none", "", "0", "0", false);
+            ExpectVerified("rej check plain", "张三", "0", "0", true);
+            ExpectVerified("rej check moving", "张三", "1", "1", false);
+            ExpectVerified("rej check done", "张三", "1", "2", true);
+            QmRejJob job = new QmRejJob();
+            job.Check = new Dictionary<string, object>();
+            job.HeadWh = "W1";
+            Expect("rej perm head", "W1", Whs(job));
+            job.Check["CWHCODE"] = "W2";
+            Expect("rej perm both", "W1,W2", Whs(job));
+            job.HeadWh = "W2";
+            Expect("rej perm same", "W2", Whs(job));
+        }
+
+        static string Whs(QmRejJob job)
+        {
+            return string.Join(",", QmRejSrc.PermRows(job).ConvertAll(
+                delegate(Dictionary<string, object> row) { return (string)row["CWHCODE"]; }).ToArray());
+        }
+
+        static void ExpectVerified(string name, string verifier, string wf, string state, bool ok)
+        {
+            Dictionary<string, object> check = new Dictionary<string, object>();
+            check["CVERIFIER"] = verifier;
+            check["Wf"] = wf;
+            check["WfState"] = state;
+            bool passed = true;
+            try
+            {
+                QmRejSrc.RequireVerified(check);
+            }
+            catch (BridgeException ex)
+            {
+                passed = ex.Code != "state_mismatch";
+            }
+            True(name, passed == ok);
         }
 
         static void CheckParse()
@@ -61,8 +142,8 @@ namespace U8Co
         static void CheckRefuse()
         {
             QmRejSpec spec = QmRejSpec.Find("qm_product_reject");
-            Field("rej other check", "lines.0.source_line_id",
-                delegate { QmRejReq.Parse(spec, 5, null, new object[] { Line(6, 1, "Sys01") }); });
+            Field("rej mixed source", "lines.1.source_line_id",
+                delegate { QmRejReq.Parse(spec, 5, null, new object[] { Line(6, 1, "Sys01"), Line(7, 1, "Sys01") }); });
             Dictionary<string, object> noReason = Line(5, 1, "Sys01");
             noReason.Remove("creasoncode");
             Field("rej no reason", "lines.0.creasoncode", delegate { QmRejReq.Parse(spec, 5, null, new object[] { noReason }); });

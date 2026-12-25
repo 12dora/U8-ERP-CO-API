@@ -308,10 +308,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines." + key, key + " 必须是大于 0 且不超过 1000000000000 的数");
             }
-            if (decimal.Round(qty, 6) != qty)
-            {
-                throw BridgeException.BadField("lines." + key, key + " 最多 6 位小数");
-            }
+            StockUnits.RequireSix(qty, "lines." + key, key);
             return qty;
         }
 

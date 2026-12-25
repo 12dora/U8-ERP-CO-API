@@ -9,29 +9,32 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from u8co_api.co_edit_code import keep_code_rest
 from u8co_api.co_edit_dispatch_add import check_dispatch_adds
 from u8co_api.co_edit_qm import check_qm_update
-from u8co_api.co_gen_source import REF_LINE_KEYS, SourceType, lines_optional, source_of
+from u8co_api.co_gen_purchase import REF_LINE_KEYS
+from u8co_api.co_gen_source import SourceType, lines_optional, source_of
 from u8co_api.co_gen_special import check_special
 from u8co_api.co_gen_pu_settle import SETTLE_KIND, check_settle_gen
-from u8co_api.co_models_gen_row import check_gen_row, check_signed_gen_row
+from u8co_api.co_models_gen_row import check_at, check_gen_row, check_signed_gen_row, distinct_keys
 from u8co_api.co_gen_qm import QM_GEN_KINDS, check_qm_gen
 from u8co_api.co_gen_qm_merge import check_qm_merge
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
-from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
-from u8co_api.config import allow_mixed_return_invoices
+from u8co_api.co_gen_sale_invoice import check_invoice_lines
+from u8co_api.co_gen_sources import CoGenSource, allows_negative, check_gen_sources
 from u8co_api.co_gen_sale_out import CODE_TO_HEAD_MAX, check_code_to_head, check_sale_out_gen
 from u8co_api.co_gen_sale_return import check_apply_update
+from u8co_api.co_gen_mfg import check_mfg_update
 from u8co_api.co_gen_mo import check_mo_gen
 from u8co_api.co_gen_transfer import check_transfer_gen
 from u8co_api.co_line_cap import SOURCES_MAX, VOUCHER_LINES_MAX
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 from u8co_api.co_models_mo import CoMoCreatedLine
 from u8co_api.co_models_bom import CoBomComponent, check_bom_update
-from u8co_api.co_models import Cell, CoAuth, CoDocState, LineCell, nested_cells, nested_head
+from u8co_api.co_models import Cell, CoAuth, CoDocState, LineCell, nested_cells
 from u8co_api.co_models_banned import BANNED as _BANNED
 from u8co_api.co_models_dry import PARITY_WARNINGS_HELP, DryRunFlag, ParityWarning
 from u8co_api import co_models_edit_help as text
+from u8co_api.co_models_positions import without_positions
 from u8co_api.co_models_mo_update import check_mo_update
-from u8co_api.co_models_wf import CoLoadState
+from u8co_api.co_models_wf import MASKED_FIELDS_HELP, CoLoadState, CoMergeSource
 from u8co_api.co_sale_pins import check_dispatch_gen_pins
 from u8co_api.co_sale_quote import check_quote_update
 from u8co_api.co_edit_pins import check_update_pins
@@ -52,7 +55,7 @@ UpdateType = Literal[
     "purchase_return", "purchase_invoice", "ar_receipt", "ap_payment", "ar_bill", "ap_bill", "arrival_reject",
     # 供应商退款、客户退款（同收付款单，ArapEdit）；物料清单
     "ap_refund", "ar_refund", "bom",
-    # 生产订单（U8API MOrderUpdate）
+    # 生产订单（同 U8 生产订单卡片的保存）
     "production_order",
     # 形态转换单、调拨申请单、盘点单、期初结存单；货位调整单（未审核，行可增删改）；退货申请单（只改已有行）；
     # 组装单、拆卸单（同形态转换单，改完按整单复核套件 / 散件）
@@ -84,8 +87,8 @@ GenerateType = Literal[
     "transfer", "purchase_settle",
     # 生产订单参照销售订单（ATO 模型存货）；销售订单参照销售报价单
     "production_order", "sale_order",
-    # 领料申请单参照生产订单（子件 AllocateId）
-    "material_app",
+    # 领料申请单参照生产订单（子件 AllocateId）；采购订单参照请购单
+    "material_app", "purchase_order",
 ]
 # 检验单表头可带 items（检验项目列表），其余值不能嵌套（nested_head 把关）。
 GenHead = dict[str, Cell | list[dict[str, Cell]]]
@@ -162,6 +165,11 @@ def _check_rows(lines: list[dict[str, Cell]], kind: str) -> None:
         _check_update_row(row, seen, kind)
 
 
+def _distinct_rows(lines: list[dict[str, LineCell]] | None) -> None:
+    for at, row in enumerate(lines or []):
+        check_at(f"lines.{at}", distinct_keys, row)
+
+
 def _gen_row(row: dict[str, Cell], kind: str, seen: set[int], signed: bool = False) -> None:
     (check_signed_gen_row if signed else check_gen_row)(row, seen)
     _fields(row, kind, REF_LINE_KEYS)
@@ -171,8 +179,8 @@ def _need_lines(lines: list[dict[str, Cell]] | None, kind: str, signed: bool = F
     if not lines:
         raise ValueError("必须指定明细")
     seen: set[int] = set()
-    for row in lines:
-        _gen_row(row, kind, seen, signed=signed)
+    for at, one in enumerate(lines):
+        check_at(f"lines.{at}", lambda row: _gen_row(row, kind, seen, signed=signed), one)
 
 
 class CoEditBaseIn(CoAuth):
@@ -195,6 +203,8 @@ class CoEditBaseIn(CoAuth):
     def _checked(self) -> CoEditBaseIn:
         if not self.head and not self.lines:
             raise ValueError("没有要修改的内容")
+        _distinct_rows(self.lines)
+        without_positions(self.type, self.lines)
         nested_cells(self.type, self.head, self.lines)  # 检验单 head.items、物料清单行的替代料 / 定位符可以是列表
         if check_qm_update(self.type, self.head, self.lines):  # 质量单据（不良品处理单另收处理行）
             return self
@@ -212,6 +222,7 @@ class CoEditBaseIn(CoAuth):
             _check_rows(self.lines, self.type)
             check_dispatch_adds(self.type, self.lines)  # 发货单新增行
             check_stmisc_lines(self.type, self.lines)
+            check_mfg_update(self.type, self.lines)
         return self
 
 
@@ -274,8 +285,8 @@ _HEAD_LINE_GEN = {
 
 class CoGenerateIn(CoAuth):
     type: GenerateType = Field(..., description=text.GENERATE_TYPE_HELP)
-    # 销售发票参照多张发货单时用 sources 代替 id + lines（co_gen_sale_invoice），
-    # 产品检验单合并检验用 source_ids 代替 id（co_gen_qm_merge）；其余一律必填。
+    # 多来源生单用 sources 代替 id + lines（co_gen_sources），
+    # 检验单合并检验用 source_ids 代替 id（co_gen_qm_merge）；其余一律必填。
     id: int | None = Field(None, gt=0, le=_ID_MAX, description=text.GENERATE_ID_HELP)
     source_type: SourceType | None = Field(
         None,
@@ -285,15 +296,15 @@ class CoGenerateIn(CoAuth):
         None,
         description=text.GENERATE_HEAD_HELP,
     )
-    lines: list[dict[str, Cell]] | None = Field(
+    lines: list[dict[str, LineCell]] | None = Field(
         None,
         max_length=VOUCHER_LINES_MAX,
         description=text.GENERATE_LINES_HELP,
     )
-    sources: list[CoInvSource] | None = Field(
+    sources: list[CoGenSource] | None = Field(
         None, min_length=1, max_length=SOURCES_MAX, description=text.GENERATE_SOURCES_HELP
     )
-    source_ids: list[int] | None = Field(None, min_length=2, max_length=20, description=text.GENERATE_SOURCE_IDS_HELP)
+    source_ids: list[LineId] | None = Field(None, min_length=2, max_length=20, description=text.GENERATE_SOURCE_IDS_HELP)
     merge_rules: list[str | int] | None = Field(
         None, min_length=1, max_length=1, description=text.GENERATE_MERGE_RULES_HELP
     )
@@ -321,13 +332,14 @@ class CoGenerateIn(CoAuth):
     @model_validator(mode="after")
     def _checked(self) -> CoGenerateIn:
         source = source_of(self.type, self.source_type)
-        nested_head(self.type, self.head)
+        nested_cells(self.type, self.head, self.lines)
+        without_positions(self.type, self.lines)
         check_code_to_head(self.type, self.code_to_head, self.head)  # 只限销售出库单（co_gen_sale_out）
         # 多来源 sources、缺 id、红字销售发票（参照退货单 / 红冲）先判（_shape_done）。
         if self._shape_done(source):
             return self
         if self.type in QM_GEN_KINDS:
-            check_qm_gen(self.type, self.head, self.lines, self.id)
+            check_qm_gen(self.type, self.head, self.lines)
             return self
         checker = _HEAD_LINE_GEN.get(self.type)
         if checker:
@@ -339,29 +351,32 @@ class CoGenerateIn(CoAuth):
         if self.type == "sale_out":
             check_sale_out_gen(source, self.head, self.lines)  # 表头另收 ccode；行另收 cbatch、cposition（co_gen_sale_out）
             return self
-        if self.head and self.type not in ("purchase_invoice", "arrival"):
-            _blocked(list(self.head), self.type)
+        self._check_head()
         if self.type == "dispatch":
             check_dispatch_gen_pins(self.head, self.lines)  # 落库核对字段的形状，含表体 cbdefineN（co_sale_pins）
         if self.lines is not None or not lines_optional(self.type, source):  # 参照到货单的采购入库 lines 可省
-            signed = self.type == "sale_invoice" and source == "dispatch" and allow_mixed_return_invoices()
-            _need_lines(self.lines, self.type, signed=signed)
+            _need_lines(self.lines, self.type, signed=allows_negative(self.type, source))
         check_invoice_lines(self.type, source, self.lines, self.head)  # 扩展自定义项、isum、混开净额（co_gen_sale_invoice）
         check_special(self.type, source, self.head, self.lines or [])  # 按目标、来源的专用名单（co_gen_special）
         return self
 
     def _source_row(self, row: dict[str, Cell], seen: set[int]) -> None:
-        _gen_row(row, self.type, seen, signed=allow_mixed_return_invoices())
+        signed = allows_negative(self.type, source_of(self.type, self.source_type), multi=True)
+        _gen_row(row, self.type, seen, signed=signed)
+
+    def _check_head(self) -> None:
+        # 霰弹豁免：这两类的表头不按禁写名单核对，与 co_ic_match 按 SQL 读取的类型是两条规则
+        if self.head and self.type not in ("purchase_invoice", "arrival"):
+            _blocked(list(self.head), self.type)
 
     def _shape_done(self, source: str) -> bool:
-        """销售发票参照多张发货单 / 退货单（sources，co_gen_sale_invoice）或红字销售发票时校验完返回 True；其余要有 id。"""
-        if self.source_ids is not None or self.merge_rules is not None:  # 产品检验单合并检验（co_gen_qm_merge）
+        """多来源生单（sources，co_gen_sources）或红字销售发票时校验完返回 True；其余要有 id。"""
+        if self.source_ids is not None or self.merge_rules is not None:  # 检验单合并检验（co_gen_qm_merge）
             body = (self.head, self.lines, self.merge_rules)
             return check_qm_merge(self.type, source, (self.id, self.sources), self.source_ids, body)
         if self.sources is not None:
-            check_invoice_sources(self.type, source, (self.id, self.lines, self.head), self.sources, self._source_row)
-            if self.head:
-                _blocked(list(self.head), self.type)
+            check_gen_sources(self.type, source, (self.id, self.lines, self.head), self.sources, self._source_row)
+            self._check_head()
             return True
         if self.id is None:
             raise ValueError("缺少 id")
@@ -395,10 +410,15 @@ class CoGenWf(BaseModel):
 
 class CoGenerateOut(CoEditOut):
     source_type: str = Field(description="来源单据类型")
-    source_id: int = Field(description="来源单据主键")
+    source_id: int = Field(description="来源单据主键；多来源时是第一张，合并检验时是主报检单（表头）的主键")
     ids: list[int] | None = Field(None, description="销售出库按仓库拆成多张时，全部新单据主键")
-    source_ids: list[int] | None = Field(None, description="多来源生单时的全部来源主键，按请求顺序；source_id 是第一个")
+    source_ids: list[int] | None = Field(None, description="多来源生单：全部来源单据主键，按请求顺序，source_id 是第一个。合并检验：请求的报检单表体行主键，与 source_id 不是同一种主键")
     wf: CoGenWf | None = Field(None, description="检验单、不良品处理单：新单据的审批流状态（未提交）。其它类型省略")
+    merge_sources: list[CoMergeSource] | None = Field(
+        None,
+        description="不良品处理单参照合并检验的检验单：每条合并明细一项，键同检验单读取。操作员不能读取该检验单时只有所选的一条。其它省略",
+    )
+    masked_fields: list[str] | None = Field(None, description="merge_sources 里" + MASKED_FIELDS_HELP)
     items: int | None = Field(None, description="检验单：保存后的检验项目行数。其它类型省略")
     settle_date: str | None = Field(None, description="采购结算单：结算日期（即本次的 U8 登录日期）。其它类型省略")
     allocates: int | None = Field(None, description="生产订单：U8 按 BOM 展开的子件总行数。其它类型省略")

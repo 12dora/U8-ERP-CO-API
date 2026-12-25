@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 订单执行 order_execution 的请求参数。ids 与 code / date_from / date_to / partner 二选一。
+    // 订单执行 order_execution 的请求参数。ids 与 code / date_from / date_to / partner / inv_code 二选一。
     internal sealed class ExecArgs
     {
         public string Type;
@@ -14,6 +14,7 @@ namespace U8Co
         public string DateFrom;
         public string DateTo;
         public string Partner;
+        public string Inv;
         public bool OnlyOpen;
         public string After;
         public int Limit;
@@ -97,10 +98,11 @@ namespace U8Co
                 throw GlReq.Bad("date_from 不能晚于 date_to", "date_from");
             }
             a.Partner = OptText(body, "partner", 20);
-            bool other = a.Code.Length > 0 || a.DateFrom.Length > 0 || a.DateTo.Length > 0 || a.Partner.Length > 0;
+            a.Inv = OptText(body, "inv_code", 60);
+            bool other = a.Code.Length + a.DateFrom.Length + a.DateTo.Length + a.Partner.Length + a.Inv.Length > 0;
             if (a.Ids != null && other)
             {
-                throw GlReq.Bad("ids 不能和 code、date_from、date_to、partner 一起用", "ids");
+                throw GlReq.Bad("ids 不能和 code、date_from、date_to、partner、inv_code 一起用", "ids");
             }
         }
 

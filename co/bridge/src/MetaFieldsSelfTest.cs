@@ -168,6 +168,8 @@ namespace U8Co
             Expect("tpl name mo line", MetaFieldsDoc.TplName("production_order", "inv_code", true) == "Dinvcode");
             Expect("tpl name mo define", MetaFieldsDoc.TplName("production_order", "define22", true) == "DDefine_22");
             Expect("tpl name mo dept", MetaFieldsDoc.TplName("production_order", "dept_code", true) == "DMDeptCode");
+            Expect("tpl name mo free", MetaFieldsDoc.TplName("production_order", "free2", true) == "DInvFree_2");
+            Expect("tpl name mo lot", MetaFieldsDoc.TplName("production_order", "mo_lot", true) == "DMoLotCode");
             Expect("tpl name mo head", MetaFieldsDoc.TplName("production_order", "mo_code", false) == "mocode");
             Expect("tpl name bom eff", MetaFieldsDoc.TplName(BomRoutes.KindName, "eff_date", false) == "VersionEffDate");
         }
@@ -219,7 +221,7 @@ namespace U8Co
             Expect("gl revision", rev.Length == 64 && rev == (string)MetaFieldsRoute.Gl()["fields_revision"]);
         }
 
-        // 白名单只收单据自己表上的列名：销售订单没有 cShipAddress、发运方式列是 cSCCode；其他出入库单没有 cItemCode。
+        // 白名单只收单据自己表上的列名：销售订单没有 cShipAddress、发运方式列是 cSCCode；其他出入库单表头没有 cItemCode（项目在表体上）。
         static void CheckLists()
         {
             Expect("so no shipaddress", !SoFields.Allowed("cshipaddress", true) && !SoFields.Allowed("cscode", true));

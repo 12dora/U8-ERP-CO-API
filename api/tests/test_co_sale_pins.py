@@ -9,7 +9,8 @@ import pytest
 from tests.test_co_core_routes import _auth
 from tests.test_co_gate import FakeBridge, _client
 from u8co_api.co_gen_red_sale import check_red_sale_invoice
-from u8co_api.co_gen_sale_invoice import CoInvSource, check_invoice_lines, check_invoice_sources
+from u8co_api.co_gen_sale_invoice import check_invoice_lines
+from u8co_api.co_gen_sources import CoGenSource, check_gen_sources
 from u8co_api.co_sale_pins import (
     check_dispatch_gen_pins,
     check_invoice_head_pins,
@@ -298,9 +299,9 @@ def test_blue_invoice_sources_reject_invalid_line_pins(key: str) -> None:
     assert denied.json()["error"]["code"] == "bad_request"
     assert fake.calls == []
     field = f"sources.1.lines.0.{key}"
-    parsed = [CoInvSource.model_validate(one) for one in sources]
+    parsed = [CoGenSource.model_validate(one) for one in sources]
     with pytest.raises(ValueError, match=field.replace(".", r"\.") + " 不是有效的自定义项"):
-        check_invoice_sources("sale_invoice", "dispatch", (None, None), parsed, _no_row)
+        check_gen_sources("sale_invoice", "dispatch", (None, None), parsed, _no_row)
 
 
 # 蓝字发票：表体价税合计 isum、表头扩展自定义项 chdefineN（SaleBillVouch_extradefine）。
@@ -409,9 +410,9 @@ def test_blue_invoice_rejects_bad_head_defines(head: dict, field: str, message: 
     assert fake.calls == []
     with pytest.raises(ValueError, match=message):
         check_invoice_head_pins(head)
-    sources = [CoInvSource.model_validate({"id": 1, "lines": _inv_line()})]
+    sources = [CoGenSource.model_validate({"id": 1, "lines": _inv_line()})]
     with pytest.raises(ValueError, match=field.replace(".", r"\.")):
-        check_invoice_sources("sale_invoice", "dispatch", (None, None, head), sources, _no_row)
+        check_gen_sources("sale_invoice", "dispatch", (None, None, head), sources, _no_row)
 
 
 def test_blue_invoice_rejects_duplicate_isum_keys() -> None:

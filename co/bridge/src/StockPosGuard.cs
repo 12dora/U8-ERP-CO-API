@@ -42,6 +42,31 @@ namespace U8Co
             StockSnDel.Wrap(ctx, at, kind, id);
         }
 
+        // 形态转换单、组装单、拆卸单、盘点单弃审：U8 删除生成的 08/09 前不清货位，有货位记录就报「已经指定了货位」；
+        // 在同一事务里先按删除 08/09 的做法清掉（调拨单弃审由 U8 自己处理）。
+        internal static void ClearMade(WorkContext ctx, object co, StockAt at, VoucherKind kind, string code)
+        {
+            StockCheck inner = at.Before;
+            at.Before = delegate(object conn)
+            {
+                if (inner != null)
+                {
+                    inner(conn);
+                }
+                foreach (string name in new string[] { "other_out", "other_in" })
+                {
+                    VoucherKind made = Kinds.Find(name);
+                    foreach (int id in StockMisc.MadeIds(conn, kind, made, code))
+                    {
+                        if (Count(conn, made, id) > 0)
+                        {
+                            Clear(ctx, co, made, id);
+                        }
+                    }
+                }
+            };
+        }
+
         // USERPCO ClearPosition("<RdID>", err, "<类型短码>", conn)，by-ref {1,2,3}。返回 false 或 err 非空即 409。
         // 删除前清货位与整单取消货位（StockPosClear）共用。
         internal static void Clear(WorkContext ctx, object co, VoucherKind kind, int id)
@@ -95,20 +120,15 @@ namespace U8Co
             }
         }
 
-        // 有货位的行（InvPosition 有该行，或行上 cPosition 非空）：不能删行，只能改货位、备注和自定义项。
+        // 有货位的行（InvPosition 有该行，或行上 cPosition 非空）：不能删行，只能改货位、项目、备注和自定义项。
         // 实测：U8 Update 改已有行货位（01/08/09/32/34，含取消货位后重新指定、或改为空串清空）会同步更新 InvPosition 与 InvPositionSum；
         // 有货位时缩减数量会被 U8 拒绝（"存货(...)数量小于已指定货位的数量(...),请先修改该存货的货位数量."）；
         // 期初结存单不支持 position_clear，提示改为空串清空货位。
-        public static void RefuseBinnedEdit(HashSet<int> bins, object row, string lineCol, string op,
-            Dictionary<string, object> fields)
+        // binned 见 Binned。rebin：本行同时带 positions，货位记录按新数量重写（StockPosLines），数量、件数和金额可以一起改；
+        // 存货、批号、自由项、单位、效期等记录里也有的列仍要先取消货位。
+        public static void RefuseBinnedEdit(VoucherKind kind, bool binned, string op, Dictionary<string, object> fields, bool rebin)
         {
-            RefuseBinnedEdit(null, bins, row, lineCol, op, fields);
-        }
-
-        public static void RefuseBinnedEdit(VoucherKind kind, HashSet<int> bins, object row, string lineCol, string op,
-            Dictionary<string, object> fields)
-        {
-            if (row == null || !Binned(bins, row, lineCol))
+            if (!binned)
             {
                 return;
             }
@@ -119,20 +139,33 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in fields)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (low == "cbmemo" || low == "cposition" || low.StartsWith("cdefine", StringComparison.Ordinal))
+                if (FreeOfBins(low) || rebin && !BinKey(low))
                 {
                     continue;
                 }
                 string msg = StockOpening.Handles(kind)
-                    ? "该行有货位记录，桥暂只能改货位、备注和自定义项，请先将货位 cposition 改为空串清空后再修改，或在 U8 客户端处理"
-                    : "该行有货位记录，桥暂只能改货位、备注和自定义项，请先取消货位（vouchers/position_clear）再修改";
+                    ? "该行有货位记录，桥暂只能改货位、项目、备注和自定义项，请先将货位 cposition 改为空串清空后再修改，或在 U8 客户端处理"
+                    : "该行有货位记录，桥暂只能改货位、项目、备注和自定义项，请先取消货位（vouchers/position_clear）再修改";
                 throw new BridgeException(409, "state_mismatch", msg);
             }
         }
 
-        static bool Binned(HashSet<int> bins, object row, string lineCol)
+        // 与货位记录无关、有货位时也能改的列（货位本身由 CheckLinePosChange 另查）。
+        static bool FreeOfBins(string low)
         {
-            if (bins == null || bins.Count == 0)
+            return low == "cbmemo" || low == "cposition" || StockProject.IsKey(low)
+                || low.StartsWith("cdefine", StringComparison.Ordinal);
+        }
+
+        // 货位记录里取自明细行的列：记录在 Update 之前写，这些列同时改会留下旧值。
+        static bool BinKey(string low)
+        {
+            return low == "cinvcode" || StockPosTemp.CopiesLine(low);
+        }
+
+        internal static bool Binned(HashSet<int> bins, object row, string lineCol)
+        {
+            if (row == null || bins == null || bins.Count == 0)
             {
                 return false;
             }
@@ -140,7 +173,7 @@ namespace U8Co
             {
                 return true;
             }
-            return bins.Contains(CoRows.AsId(DomRows.Get(row, lineCol)));
+            return bins.Contains(DomRows.IntOf(row, lineCol));
         }
 
         const string LinePosCountSql = "select count(*) as n from InvPosition where RdID=? and cvouchtype=? and RdsID=?";
@@ -163,7 +196,7 @@ namespace U8Co
             {
                 string msg = StockOpening.Handles(kind)
                     ? "该行已指定多个货位，U8 拒绝修改多货位行，请在 U8 客户端处理"
-                    : "该行已指定多个货位，请先取消货位（vouchers/position_clear）后再重新指定";
+                    : "该行已指定多个货位，请用 positions 给出全部货位，或先取消货位（vouchers/position_clear）";
                 throw new BridgeException(409, "state_mismatch", msg);
             }
             if (PosUnchanged(next, prev, count))
@@ -179,7 +212,7 @@ namespace U8Co
             {
                 throw new BridgeException(500, "internal", "货位校验缺少连接、单据类型或明细行");
             }
-            int rds = CoRows.AsId(DomRows.Get(row, lineCol));
+            int rds = DomRows.IntOf(row, lineCol);
             if (rds <= 0)
             {
                 throw new BridgeException(500, "internal", "货位校验缺少有效的明细行标识");
@@ -243,7 +276,12 @@ namespace U8Co
                 {
                     return;
                 }
-                Clear(Ctx, Co, Kind, Id);
+                // 调拨单带调出货位时保存就写台账（短码 12），Delete 以 bList=true 调用会自己删台账、退结存；
+                // ClearPosition 不认 12（按 RdRecord12 找表，报对象名无效）。
+                if (Kind.StType != "12")
+                {
+                    Clear(Ctx, Co, Kind, Id);
+                }
                 At.Args[8] = true;
                 binned = true;
             }

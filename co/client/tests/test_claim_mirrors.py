@@ -36,8 +36,7 @@ class ClaimMirrorTests(unittest.TestCase):
             self.assertEqual(mgmt.token_accounts(_token({name: raw}), spec), frozenset(accounts), raw)
 
     def test_account_payloads(self):
-        # 声明缺失或类型不对时 MCP 得 None（不收窄默认账套），API 得空集；两侧现状如此，只记录不改。
+        # 声明缺失或类型不对时两侧都得空集。
         spec = SimpleNamespace(accounts_claim=_TOKENS["accounts_claim"])
-        for case in _TOKENS["account_payloads"]:
-            expected = None if case["mcp"] is None else frozenset(case["mcp"])
-            self.assertEqual(mgmt.token_accounts(_token(case["payload"]), spec), expected, case["payload"])
+        for payload, accounts in _TOKENS["account_payloads"]:
+            self.assertEqual(mgmt.token_accounts(_token(payload), spec), frozenset(accounts), payload)

@@ -55,6 +55,10 @@ class MergedCheckTests(unittest.TestCase):
         self.assertEqual(sent["merge_rules"], [1])
         self.assertEqual(sent["idempotency_key"], "qm-1")
 
+    def test_incoming_kind(self) -> None:
+        body = merged_body(_call(), MergedCheck([11, 12], kind="qm_incoming_check"))
+        self.assertEqual(body["type"], "qm_incoming_check")
+
     def test_local_checks(self) -> None:
         bad = (
             MergedCheck([11]),
@@ -66,6 +70,7 @@ class MergedCheckTests(unittest.TestCase):
             MergedCheck([11, 12], None, [{}]),
             MergedCheck([11, 12], None, None, []),
             MergedCheck([11, 12], None, None, ["a"]),
+            MergedCheck([11, 12], kind="qm_product_inspect"),
         )
         for draft in bad:
             with self.subTest(draft=draft), self.assertRaises(ValueError):
@@ -91,7 +96,8 @@ class MergedCheckTests(unittest.TestCase):
 
         cases = (
             ({"source_ids": [11, 12]}, ("--type", "qm_product_check", "--id", "7")),
-            ({"source_ids": [11, 12]}, ("--type", "qm_incoming_check")),
+            ({"source_ids": [11, 12]}, ("--type", "qm_product_inspect")),
+            ({"source_ids": [11, 12]}, ("--type", "qm_incoming_check", "--source-type", "qm_product_inspect")),
             ({"source_ids": [11, 12], "sources": []}, ("--type", "qm_product_check")),
         )
         for data, extra in cases:

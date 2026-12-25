@@ -111,6 +111,13 @@ namespace U8Co
             return Values.Text(ComUtil.Call(row, "getAttribute", new object[] { actual }));
         }
 
+        // 主键列的整数值（DOM 里可能是 "123" 或 "123.0"）；空的、不是数的为 0。
+        public static int IntOf(object row, string name)
+        {
+            decimal value;
+            return StockUnits.Dec(Get(row, name), out value) && Math.Abs(value) <= int.MaxValue ? (int)decimal.Truncate(value) : 0;
+        }
+
         public static void Set(object dom, object row, string name, string value)
         {
             Set(dom, row, name, value, null);

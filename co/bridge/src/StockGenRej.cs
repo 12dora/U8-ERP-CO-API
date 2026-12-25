@@ -20,7 +20,7 @@ namespace U8Co
             {
                 codes.Add(job.Lines[i].Pos);
             }
-            CheckGenPositions(ctx.Conn, job.Wh, codes);
+            CheckGenPositions(ctx, job.Wh, codes);
             return InsertRej(ctx, kind, job);
         }
 
@@ -106,6 +106,7 @@ namespace U8Co
                 domB = Blank(ctx.Conn, false);
                 StampRejHead(ctx, domH, job);
                 FillRejBody(ctx.Conn, domB, job);
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -118,7 +119,7 @@ namespace U8Co
                 at.Before = guard.Before;
                 at.After = guard.After;
                 DryRun.Touched(source, job.RejectId);
-                StockCall.RunAt(ctx, co, at);
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 int newId = Confirmed(ctx, kind, code, args[6]);
                 return AfterSaved(ctx, kind, newId, code, source, job.RejectId);
             }

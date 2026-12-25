@@ -112,7 +112,7 @@ POST reports/aggregate
 ```
 
 - `report` 限 `stock_current`、`arap_balance`、`arap_aging`、`gl_balance`，`params` 的规则同该报表（见[科目余额表](gl.md#gl_balance)、[往来余额](arap.md#arap_balance)、[账龄分析](arap.md#arap_aging)）。
-- `params` 不能含 `acc`、`operator`、`password`、`year`、`date`、`after`、`limit`。
+- `params` 不能含 `acc`、`operator`、`password`、`year`、`date`、`after`、`limit`、`changed_since`。
 - 接口自动读完全部页，每个账套最多 2 万行，超出 422 `ic_too_many_rows`。
 - 合计只按对照。对照之外的存货、往来单位和末级科目不相加，计数列在 `unmapped`。
 - 部分账套失败时仍返回 200。失败的账套不计入合计，`warnings` 说明。

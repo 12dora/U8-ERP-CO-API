@@ -15,8 +15,8 @@ summary: 所有只读报表共用的登录参数、会计期间、翻页、金�
 | [往来报表](arap.md) | `arap_balance`、`arap_aging`、`arap_detail`、`arap_writeoffs`、`arap_pending_vouchers`、`notes_due`、`customer_credit` |
 | [库存与存货核算报表](stock.md) | `stock_ledger`、`stock_summary`、`position_stock`、`batch_stock`、`stock_age`、`stock_forecast`、`ia_ledger`、`ia_journal`、`ia_en_summary`、`ia_anomalies` |
 | [销售报表](sales.md) | `open_orders`、`sales_price_history`、`customer_churn`、`sales_otif`、`sales_margin`、`dispatch_match`、`price_list`、`order_execution`、`doc_trace` |
-| [采购报表](purchase.md) | `purchase_analysis`、`arrival_otif` |
-| [生产、成本与质量报表](production.md) | `bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`production_daily`、`cost_finished`、`cost_unit`、`cost_wip`、`ca_inputs`、`qm_indicators`、`qm_pass_rate` |
+| [采购报表](purchase.md) | `purchase_analysis`、`arrival_otif`、`purchase_price_history`、`inspection_pending`、`unbilled_receipts`、`purchase_receipts_daily` |
+| [生产、成本与质量报表](production.md) | `bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`mo_allocations`、`material_check`、`production_daily`、`cost_finished`、`cost_unit`、`cost_wip`、`ca_inputs`、`qm_indicators`、`qm_pass_rate` |
 | [固定资产报表](fa.md) | `fa_changes`、`fa_depreciation` |
 | [账套与结账检查](system.md) | `options`、`close_status`、`close_check`、`account_readiness` |
 | [U8 自带报表](uap.md) | `reports/uap/catalog`、`reports/uap/describe`、`reports/uap/run` |
@@ -38,14 +38,14 @@ summary: 所有只读报表共用的登录参数、会计期间、翻页、金�
 | `fiscal_year` | 可选，2000 到 2099。缺省取登录日期 `date` 的年份，与总账凭证相同。响应原样带回。库存与销售类报表不带 `fiscal_year` |
 | `year` | 账套库年度，只用来选库，不参与会计年度判断 |
 | 期间 | `period`、`period_from`、`period_to` 为 1 到 12，`period_from` 不大于 `period_to`。缺省截止期间：会计年度是登录年度时取登录日期的月份，否则取 12 |
-| 日期范围 | `date_from` 与 `date_to` 含两端；`date_to` 缺省为登录日期 `date`，不能早于 `date_from` |
+| 日期范围 | 含起止两日。`date_to` 通常缺省为登录日期 `date`；`arrival_otif`、`inspection_pending`、[`mo_allocations`](production.md#mo_allocations) 缺省不设截止日期，`mo_allocations` 的起始日期也可省略。两个日期均给出时，截止日期不得早于起始日期 |
 | 期间与日期 | 同时支持两种写法的报表二选一，日期须在同一会计年度 |
 
 ## 翻页 {#paging}
 
 - `limit` 控制每页条数，`after` 填上一页响应的 `next`。
-- `next` 是不透明字符串（1 到 512 个可见 ASCII 字符），不要解析；最后一页为 `null`。
-- 翻页时其他条件保持不变；换了条件或排序的游标无效，返回 400。
+- `next` 是不透明游标（1 到 512 个可见 ASCII 字符），翻页时原样传给 `after`。普通报表经 API 返回的末页省略 `next`，直连桥时为 `null`；`reports/uap/*` 经 API 也保留 `next: null`。`next` 缺失或为 `null` 均表示读取结束。
+- 翻页时保持筛选条件和排序不变。改变条件后请从第一页重新读取。`mo_lines`、`mo_allocations` 的游标只校验 `date_field`，`stock_forecast` 的游标不校验筛选条件。`inspection_pending`、`unbilled_receipts` 更换筛选条件后使用原游标返回 400。
 - 带期初、合计或滚动余额的报表（`gl_detail`、`stock_summary`、`stock_ledger`、`arap_detail` 等）每页都重新汇总，不缓存，翻页越多总开销越大。数据量大时缩小范围或加大 `limit`。
 - 滚动余额（`balance`、`carry`）在翻页后由服务按游标重算，接续上一页。
 - `bom` 等聚合类报表不分页，见 [截断](#truncation)。
@@ -102,9 +102,10 @@ summary: 所有只读报表共用的登录参数、会计期间、翻页、金�
 | `qm_indicators`、`qm_pass_rate` | 同 `kind` 对应的检验单列表（来料检验单、产品检验单） |
 | `production_daily`、`stock_age` | ST |
 | `mo_progress`、`mo_consumption` | 同生产订单的 `vouchers/load` |
-| `purchase_analysis`、`arrival_otif` | PU |
+| `purchase_analysis`、`arrival_otif`、`purchase_price_history`、`unbilled_receipts`、`purchase_receipts_daily` | PU |
+| `inspection_pending` | QM |
 | `open_orders`、`sales_price_history`、`customer_churn`、`dispatch_match`、`sales_otif`、`sales_margin` | SA |
-| `mo_lines` | MO |
+| `mo_lines`、`mo_allocations`、`material_check` | MO |
 | `receipts_payments`、`notes_due` | 按 `side`：AR 或 AP |
 | `cash_flow`、`cash_flow_detail`、`cash_flow_vouchers`、`close_check`、`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | GL |
 | `bank_diary`、`cash_diary`、`funds_daily` | GL |

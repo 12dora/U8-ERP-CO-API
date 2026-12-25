@@ -71,8 +71,9 @@ namespace U8Co
             return rej;
         }
 
-        // 未覆盖：审批流单据 iVerifyStateNew=2 视为审批完成。
-        static bool WfDone(Dictionary<string, object> rej)
+        // 审批流单据 iVerifyStateNew=2 是审批完成。单据行带 Wf（IsWfControlled）、WfState（iVerifyStateNew）；
+        // 不良品处理单入库与参照检验单生成处理单（QmRejSrc）共用。
+        internal static bool WfDone(Dictionary<string, object> rej)
         {
             return CoRows.Col(rej, "Wf") != "1" || CoRows.Col(rej, "WfState") == "2";
         }
@@ -110,11 +111,11 @@ namespace U8Co
         internal static void CheckQty(object conn, RejKind kind, Dictionary<string, object> src, int lineId, decimal qty)
         {
             decimal left = MfgGen.Num(CoRows.Col(src, "BaseQty")) - Used(conn, kind, lineId);
-            if (qty > left)
+            if (StockUnits.QtyOver(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
-            if (!MfgGen.Same(qty, left))
+            if (!StockUnits.QtySame(qty, left))
             {
                 throw new BridgeException(409, "state_mismatch",
                     "参照不良品处理单须一次入库全部处理后数量，本行应为 " + MfgGen.Dec(left));
@@ -158,7 +159,7 @@ namespace U8Co
         public decimal CheckUsed(object conn)
         {
             decimal used = RejSrc.Used(conn, _kind, _lineId);
-            if (!MfgGen.Same(used, _used + _qty))
+            if (!StockUnits.QtySame(used, _used + _qty))
             {
                 throw MfgGen.Mismatch("U8 没有把入库行挂到不良品处理单", _used, used);
             }
@@ -167,7 +168,7 @@ namespace U8Co
 
         public void CheckFlag(object conn, decimal used)
         {
-            if (RejSrc.RejCheckFlag && used >= _base && RejSrc.Flag(conn, _lineId) != 1m)
+            if (RejSrc.RejCheckFlag && !StockUnits.QtyOver(_base, used) && RejSrc.Flag(conn, _lineId) != 1m)
             {
                 throw new BridgeException(409, "u8_rejected", "U8 没有把不良品处理单标为已入库");
             }
@@ -185,6 +186,12 @@ namespace U8Co
         readonly RejKind _kind;
         readonly int _rdId;
         readonly List<int> _lines = new List<int>();
+
+        // Before 之后：入库单挂的处理单行。
+        public IEnumerable<int> Lines
+        {
+            get { return _lines; }
+        }
 
         public RejReverse(RejKind kind, int rdId)
         {

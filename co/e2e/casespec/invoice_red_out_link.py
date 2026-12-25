@@ -190,8 +190,17 @@ def _setup(run: _Run, parts: list[str]) -> tuple[_Fixture, _OutRow]:
     return _Fixture(dl_blue, line_blue, blue_out, ret_dl, ret_line, orig_out), red_out
 
 
+def _dry_mixed(run: _Run, fx: _Fixture) -> None:
+    """预演混开发票：来源映像按单据的实际类型给出（发货单、退货单各一份）。"""
+    payload = run.ok(_GEN, {**_mixed_body(fx), "dry_run": True}, "(a) 预演蓝红混开发票")
+    docs = [(doc.get("type"), doc.get("id")) for doc in payload.get("docs") or []]
+    if docs.count(("dispatch", fx.dl_blue)) != 1 or docs.count(("sale_return", fx.ret_dl)) != 1 or ("dispatch", fx.ret_dl) in docs:
+        raise _Fail(f"预演 docs 应有发货单和退货单各一份，实际 {docs}")
+
+
 def _check_mixed_and_delete(run: _Run, fx: _Fixture, red_out: _OutRow) -> int:
     _ensure_client_out(run, fx, "(a)")
+    _dry_mixed(run, fx)
     inv = run.made(_GEN, _mixed_body(fx), "(a) 生成蓝红混开发票")
     run.drop("sale_invoice", inv)
     _assert_row_link(run, inv, fx.line_blue, (fx.blue_out.auto_id, fx.blue_out.code, fx.blue_out.code, f"{_BLUE_QTY:.4f}"))

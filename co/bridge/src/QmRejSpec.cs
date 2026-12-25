@@ -5,6 +5,7 @@ namespace U8Co
 {
     // 不良品处理单的两类单据：QM05 来料（参照来料检验单 QM03）、QM06 产品（参照产品检验单 QM04）。
     // 组件 UFQMCo.clsArrRejectCO / clsProRejectCO，VT 355 / 356，参照视图 QM_QARRCHECKB / QM_QPROCHECKB（U8 参照生单的同一视图）。
+    // 合并检验的检验单按合并明细逐条生成：明细取 MergeView（每条合并明细一行），交给 U8 的来源行取 MergeRefView（U8 参照生单的视图）。
     // 功能 id 取自 UFMeta 的 AA_FormButtonAuths：来料不良品处理单卡片 QM_QM020103_Doc 的 Add / Erase / Sure / UnSure 是
     // QM02010303 / 04 / 05 / 07；产品不良品处理单 QM_QM020203_Doc 是 QM02020303 / 04 / 05 / 07。
     internal sealed class QmRejSpec
@@ -16,6 +17,8 @@ namespace U8Co
         public string CheckKind;
         public string CheckType;
         public string CheckView;
+        public string MergeView;
+        public string MergeRefView;
         public bool Incoming;
         public string AddAuth;
         public string DeleteAuth;
@@ -88,6 +91,8 @@ namespace U8Co
             s.CheckKind = s.Incoming ? "qm_incoming_check" : "qm_product_check";
             s.CheckType = s.Incoming ? "QM03" : "QM04";
             s.CheckView = s.Incoming ? "QM_QARRCHECKB" : "QM_QPROCHECKB";
+            s.MergeView = QmMergeDom.ViewOf(s.Incoming);
+            s.MergeRefView = s.Incoming ? "QM_MergeDetail4Rej" : "QM_QPROMergeDetail4Rej";
             s.AddAuth = auth + "03";
             s.DeleteAuth = auth + "04";
             s.VerifyAuth = auth + "05";

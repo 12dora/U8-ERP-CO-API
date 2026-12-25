@@ -161,7 +161,7 @@ namespace U8Co
             {
                 item.Source = Kinds.Find(src);
             }
-            if (SaleInvSources.Asked(body, fullPath))
+            if (GenSources.Asked(body, fullPath))
             {
                 TryApplyGenSources(body, item);
                 return item;
@@ -179,36 +179,15 @@ namespace U8Co
         {
             try
             {
-                SaleInvSources.Apply(body, item, null);
+                GenSources.Apply(body, item, null);
                 return;
             }
             catch (Exception)
             {
             }
-            if (item.Type == null || item.Type.Name != "sale_invoice")
+            if (GenSources.Find(item) != null)
             {
-                return;
-            }
-            IList list = Requests.Field(body, SaleInvSources.Field) as IList;
-            if (list == null)
-            {
-                return;
-            }
-            List<InvSource> parsed = new List<InvSource>();
-            for (int i = 0; i < list.Count; i++)
-            {
-                int id = CoRows.AsId(Requests.Field(list[i] as Dictionary<string, object>, "id"));
-                if (id > 0)
-                {
-                    InvSource one = new InvSource();
-                    one.Id = id;
-                    one.Lines = new object[0];
-                    parsed.Add(one);
-                }
-            }
-            if (parsed.Count > 0)
-            {
-                item.GenSources = parsed.ToArray();
+                item.GenSources = GenSources.IdsOnly(body);
             }
         }
 

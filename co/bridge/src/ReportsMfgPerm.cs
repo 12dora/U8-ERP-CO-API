@@ -30,7 +30,7 @@ namespace U8Co
                 PermObj o = rule.Objs[i];
                 if (o.Mode == PermObj.Body)
                 {
-                    PermSql.AppendObj(sql, ps, p, RowObj(o), rowAlias);
+                    PermSql.AppendObj(sql, ps, p, o.AsRow(), rowAlias);
                 }
                 else
                 {
@@ -57,16 +57,32 @@ namespace U8Co
                 PermObj o = rule.Objs[i];
                 if (o.Mode == PermObj.Body)
                 {
-                    PermSql.AppendObj(sql, ps, p, RowObj(o), rowAlias);
+                    PermSql.AppendObj(sql, ps, p, o.AsRow(), rowAlias);
                 }
             }
         }
 
-        // 表体对象按行过滤：同一个编码列，登记时可空的仍可空，保留所属模块。
-        static PermObj RowObj(PermObj o)
+        // 子件行的数据权限：只取规则里的存货、仓库对象，过滤子件自己的存货和仓库（InvCode、WhCode）。
+        internal static void ApplyComponent(StringBuilder sql, List<object> ps, WorkContext ctx, string key, string rowAlias)
         {
-            PermObj row = o.Optional ? PermObj.Opt(o.Obj, o.Column) : PermObj.H(o.Obj, o.Column);
-            return o.Module == null ? row : row.WithModule(o.Module);
+            PermContext p = ReadPerm(ctx);
+            if (p == null)
+            {
+                return;
+            }
+            PermRule rule = ctx.PermRule ?? PermRegistry.ForKey(key);
+            if (rule == null)
+            {
+                throw new BridgeException(403, "no_permission", "该接口没有登记权限规则");
+            }
+            for (int i = 0; i < rule.Objs.Length; i++)
+            {
+                PermObj o = rule.Objs[i];
+                if (o.Obj == PermObj.Inventory || o.Obj == PermObj.Warehouse)
+                {
+                    PermSql.AppendObj(sql, ps, p, o.AsRow(), rowAlias);
+                }
+            }
         }
 
         // 读路由上的权限快照；自检（ctx 为 null）或不在读路由上时为 null（不过滤）。

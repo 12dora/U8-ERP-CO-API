@@ -18,10 +18,16 @@ namespace U8Co
         const string Verify = "vouchers/verify";
         const string Generate = "vouchers/generate";
         const string Update = "vouchers/update";
+        const string Create = "vouchers/create";
         const string Make = "arap/voucher";
         const string Drop = "arap/voucher/delete";
         const string Redo = "arap/voucher/redo";
         const string MoKind = "production_order";
+        // 生产订单修改的行上不算写行字段的键。
+        static readonly string[] MoOther = new string[]
+        {
+            "op", "line_id", "inv_code", MoUpdateSubsReq.Key, MoCompReq.Key, ComposeRef.Key
+        };
         static readonly Regex Batch = new Regex("^([A-Z]+)[0-9]+\\z", RegexOptions.CultureInvariant);
         // 类型取自请求体的哪个字段：先看整条路由，再看路由的第一段。
         static readonly Dictionary<string, string> KindFields = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -173,7 +179,7 @@ namespace U8Co
             {
                 Add(kinds, Unknown);
             }
-            return route == Update && kinds[0] == MoKind ? MoKinds(map) : kinds;
+            return (route == Update || route == Create) && kinds[0] == MoKind ? MoKinds(route, map) : kinds;
         }
 
         static IEnumerable RawKinds(string route, Dictionary<string, object> map)
@@ -285,9 +291,10 @@ namespace U8Co
             return marked;
         }
 
-        // 生产订单修改：任一行带 allocations / components（键不分大小写，值不为 null）时按子件编号计，代替整单编号。
+        // 生产订单新增、修改：任一行带 allocations / components（键不分大小写，值不为 null）时按子件编号计；
+        // 新增时它代替整单编号，修改时请求还写行字段或表头（MoFields）就再加整单编号。
         // 整行是引用时看不到它带了哪些键，另记读不懂的编号。
-        static List<string> MoKinds(Dictionary<string, object> map)
+        static List<string> MoKinds(string route, Dictionary<string, object> map)
         {
             List<string> kinds = new List<string>();
             IList lines = Requests.Field(map, "lines") as IList;
@@ -301,9 +308,9 @@ namespace U8Co
                     }
                 }
             }
-            if (kinds.Count == 0)
+            if (kinds.Count == 0 || (route == Update && MoFields(map, lines)))
             {
-                kinds.Add(MoKind);
+                kinds.Insert(0, MoKind);
             }
             for (int i = 0; lines != null && i < lines.Count; i++)
             {
@@ -313,6 +320,39 @@ namespace U8Co
                 }
             }
             return kinds;
+        }
+
+        // 生产订单修改写了表头或行字段：表头、任一行有值不为 null 的键，行上的定位键、子件键和引用键除外。
+        static bool MoFields(Dictionary<string, object> map, IList lines)
+        {
+            if (HasValue(Requests.Field(map, "head") as Dictionary<string, object>, new string[0]))
+            {
+                return true;
+            }
+            for (int i = 0; lines != null && i < lines.Count; i++)
+            {
+                if (HasValue(lines[i] as Dictionary<string, object>, MoOther))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool HasValue(Dictionary<string, object> map, string[] except)
+        {
+            if (map == null)
+            {
+                return false;
+            }
+            foreach (KeyValuePair<string, object> kv in map)
+            {
+                if (kv.Value != null && Array.IndexOf(except, kv.Key.ToLowerInvariant()) < 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 省略 source_type 即该单据类型的缺省来源（Kinds.GenerateFrom）；写了 null 不算省略。

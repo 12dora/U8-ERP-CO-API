@@ -79,11 +79,12 @@ def _made_verified(run: _Run, route: str, body: dict, what: str) -> int:
     return doc
 
 
-def _order(run: _Run, seed: _Seed, qty: int) -> tuple[int, int]:
-    """本币普通采购订单（无税单价 1、账套缺省税率）→ 审核；返回（订单 id, 订单行 ID）。"""
+def _order(run: _Run, seed: _Seed, qty: int, head_more: dict | None = None, line_more: dict | None = None) -> tuple[int, int]:
+    """本币普通采购订单（无税单价 1、账套缺省税率）→ 审核；返回（订单 id, 订单行 ID）。head_more、line_more 追加表头、表体字段。"""
     head = {"cVenCode": seed.ven, "cDepCode": seed.dep, "cPTCode": seed.ptype, "cBusType": "普通采购",
-            "cexch_name": home_currency(run.env.bag), "nflat": 1, "iTaxRate": tax_rate(run.env.bag), "dPODate": run.env.today, "cMemo": _MEMO}
-    line = {"cInvCode": seed.inv, "iQuantity": qty, "iUnitPrice": 1, "iPerTaxRate": tax_rate(run.env.bag)}
+            "cexch_name": home_currency(run.env.bag), "nflat": 1, "iTaxRate": tax_rate(run.env.bag), "dPODate": run.env.today, "cMemo": _MEMO,
+            **(head_more or {})}
+    line = {"cInvCode": seed.inv, "iQuantity": qty, "iUnitPrice": 1, "iPerTaxRate": tax_rate(run.env.bag), **(line_more or {})}
     po = _made_verified(run, _CREATE, {"type": "purchase_order", "head": head, "lines": [line]}, "新建采购订单")
     return po, _line_id(run.cell(po_line_sql(str(po))), "订单行")
 

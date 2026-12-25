@@ -16,22 +16,27 @@ namespace U8Co
             // 保存报错且库里什么都没变：先按 U8 拒绝报（请求值与现值相同时回读也「一致」，不能当成功）。
             if (lost != null && Same(before, after))
             {
-                throw MoApi.IsIpc(lost.Message) ? new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行")
-                    : MoApi.Refused(lost.Message);
+                throw MoApi.Failed(lost);
             }
-            if (bad.Count == 0)
+            if (lost == null && bad.Count == 0)
             {
                 return;
             }
-            string head = lost == null ? "U8 返回成功但回读与请求不符" : "U8 保存报错但库里已有改动，结果未知";
-            if (lost != null && MoApi.FirstLine(lost.Message).Length > 0)
-            {
-                head += "（" + MoApi.FirstLine(lost.Message) + "）";
-            }
+            string head = Head(lost);
             int shown = Math.Min(3, bad.Count);
-            throw new BridgeException(504, "outcome_unknown", head + "，生产订单 " + before.Code + "："
+            throw new BridgeException(504, "outcome_unknown", head + "，生产订单 " + before.Code + (bad.Count == 0 ? "" : "：")
                 + string.Join("；", bad.GetRange(0, shown).ToArray())
                 + (bad.Count > shown ? "等 " + MoCompPlan.Num(bad.Count) + " 项" : "") + "。请到 U8 客户端核对子件");
+        }
+
+        static string Head(Exception lost)
+        {
+            if (lost == null)
+            {
+                return "U8 返回成功但回读与请求不符";
+            }
+            string text = MoApi.FirstLine(lost.Message);
+            return "U8 保存报错但库里已有改动，结果未知" + (text.Length > 0 ? "（" + text + "）" : "");
         }
 
         // 子件全部不变（用于保存报错时判断 U8 是否什么都没写）。
@@ -96,19 +101,7 @@ namespace U8Co
 
         static bool Unchanged(MoAllocRow a, MoAllocRow b)
         {
-            if (!Plain(a, b) || a.Subs != b.Subs || a.Keep.Count != b.Keep.Count)
-            {
-                return false;
-            }
-            foreach (KeyValuePair<string, string> kv in a.Keep)
-            {
-                string v;
-                if (!b.Keep.TryGetValue(kv.Key, out v) || v != kv.Value)
-                {
-                    return false;
-                }
-            }
-            return true;
+            return Plain(a, b) && MoSubs.SameSet(a.SubRows, b.SubRows) && MoUpdateCols.Changed(a.Keep, b.Keep, true).Count == 0;
         }
 
         // 修改的子件：存货、行号、已领不变，目标列等于请求（没给的列等于原值）。

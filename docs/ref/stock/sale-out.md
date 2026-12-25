@@ -12,7 +12,7 @@ types: sale_out
 
 ## 读取 {#load}
 
-读取一张销售出库单的表头、表体和审核状态。
+读取一张销售出库单的表头、表体和审核状态。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -34,6 +34,7 @@ type: sale_out
 - 扩展表的值覆盖组件返回的同名列；浮点列规整后返回（`float` 列读出 `"1234.5"`）。单据还没有扩展行时这些键不出现。
 - 其余结构见[读取](../../guide/vouchers.md#load)。
 - 序列号管理的存货每行另带 `serials`，见[序列号](../../guide/vouchers.md#serials)。
+- 表头另带总账凭证号 `cpzid`，表体另带行版本 `rowufts`（账套表里有供应商列时另带 `chvencode`），见[读取](../../guide/vouchers.md#load)。
 
 ## 列表 {#list}
 
@@ -87,6 +88,7 @@ type: sale_out
 
 - 账套已启用销售管理、库存选项两项在调用 U8 之前检查。
 - 修改、删除这类单据的规则见[修改](#update)、[删除](#delete)。
+- 行可用 `positions` 代替 `cposition`，见[一行分到多个货位](../../guide/vouchers.md#positions)。
 - 行可带序列号 `serials`（个数等于数量，须在该仓库在库），见[序列号](../../guide/vouchers.md#serials)。
 
 ## 修改 {#update}
@@ -121,7 +123,7 @@ type: sale_out
 来源为发货单的单据可写：
 
 - 表头 `ddate`、`cwhcode`、`cmemo`、`ccode`（[改单号](#update-code)）、`chdefine1`–`chdefine99`、`cdefine1`–`cdefine16`。
-- 表体 `iquantity`、`cbmemo`、`cbdefine1`–`cbdefine99`、`cdefine22`–`cdefine37`。
+- 表体 `iquantity`、`cbmemo`、项目 `citem_class` / `citemcode`（见[出入库单的项目](../../guide/vouchers.md#stock-project)）、`cbdefine1`–`cbdefine99`、`cdefine22`–`cdefine37`。
 - 另收 `dispatch`、`reverify`、`unverify`，见[同一事务改发货单、重新审核](#update-joint)。
 
 改表头仓库 `cwhcode`（库存或发货单来源）受库存选项「普通销售类型销售出库单允许修改仓库」（`ST.bCanModifySaleoutWh`）控制：
@@ -140,7 +142,7 @@ type: sale_out
 - 改了数量的行重算金额：来源为库存按单价 × 数量，来源为发货单按生单时的算法。
 - 有下游销售发票（`SaleBillVouchs.isaleoutid` 指向本单行）且未审核时，只能修改表头自定义项（`cdefine1`–`cdefine16`、`chdefine1`–`chdefine99`）。
 - 上述情形下改其他表头字段、表体行、`ccode`、带 `dispatch` / `reverify` / `unverify`，以及删除，返回 409 `state_mismatch`「单据已有下游单据」。
-- 有货位记录的行只能改备注和自定义项；其余规则同其他库存单据。
+- 有货位记录的行只能改备注、项目和自定义项，带 `positions` 时可以同时改数量（[一行分到多个货位](../../guide/vouchers.md#positions)）；其余规则同其他库存单据。
 - 已录入序列号的单据不能修改（409 `state_mismatch`）。
 
 来源为发货单时的日期与数量：
@@ -368,9 +370,11 @@ type: sale_out
 
 - 存货未启用批次管理却填批号 `400` 存货 X 未启用批次管理，不能填批号 cbatch；保质期管理的存货填批号 `409`（暂不支持）。
 - 仓库未启用货位管理却填货位 `400` 仓库 W 未启用货位管理，不能填货位 cposition；货位不存在、不属于该仓库、非末级 `400`。
+- 不拆行也可以分到多个货位：行上用 `positions` 代替 `cposition`（[一行分到多个货位](../../guide/vouchers.md#positions)）。同一发货行、同一批号只能写一行，全部货位放进它的 `positions`，否则 `400`；保存后找不到唯一对应的出库行时 `409`，整笔回滚。
+- 填 `positions` 时，操作员须有该仓库的数据权限（U8 控制货位权限时还要有各货位的权限），否则 `403`，不查询可用量和货位结存。
 - 拆行时批次存货每次都要有批号，货位仓每次都要有货位；两样都不管理的存货不能拆（`400`）。
 - 批号在该仓库的可用量（`iQuantity − fStopQuantity`，冻结行为 0，按自由项匹配）、货位上该存货的结存（批号取请求的或发货行的）不足 `409 stock_shortage`（多行合计）。
-- U8 生成时已带出货位记录的出库单又要改批号或货位时拒绝（409 回滚）。
+- U8 生成时已带出货位记录的出库单又要拆行、改批号或改单个货位时拒绝（409 回滚）；数量和批号不变、只用 `positions` 重新分配货位可以，原货位记录整体替换。
 
 ### 红字销售出库（参照退货单）
 

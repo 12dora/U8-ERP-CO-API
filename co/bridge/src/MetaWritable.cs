@@ -19,14 +19,14 @@ namespace U8Co
         internal static Dictionary<string, object> Of(VoucherKind k)
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
-            d["create"] = k.Creatable ? Create(k) : null;
-            d["update"] = k.Updatable ? Update(k) : null;
+            d["create"] = k.Creatable ? StockPosReq.Meta(k.Name, Create(k), false) : null;
+            d["update"] = k.Updatable ? StockPosReq.Meta(k.Name, Update(k), true) : null;
             Dictionary<string, object> gen = new Dictionary<string, object>();
             if (k.Sources != null)
             {
                 for (int i = 0; i < k.Sources.Length; i++)
                 {
-                    gen[k.Sources[i]] = MetaGenerate.Of(k.Name, k.Sources[i]);
+                    gen[k.Sources[i]] = StockPosReq.Meta(k.Name, MetaGenerate.Of(k.Name, k.Sources[i]), false);
                 }
             }
             d["generate"] = gen;

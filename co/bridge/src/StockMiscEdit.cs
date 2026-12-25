@@ -50,17 +50,14 @@ namespace U8Co
                     loaded.Pos = Rows.NewDom();
                 }
                 msg = Rows.NewDom();
-                EditJob job = JobOf(ctx.Conn, kind, loaded.Head, loaded.Body, head, lines);
-                job.Today = ctx.Item == null ? "" : (ctx.Item.Date ?? "").Trim();
-                MiscApply(job);
+                EditJob job = JobOf(ctx, kind, id, loaded);
+                job.Head = head;
+                job.Lines = lines;
+                StockBins.Around(job.Conn, kind, job.DomH, job.DomB, delegate { MiscApply(job); });
                 int[] refs;
                 object[] args = StockCall.UpdateArgs(kind,
                     StockCall.Forms(loaded.Head, loaded.Body, loaded.Pos, ctx.Conn, msg), out refs);
                 StockAt at = StockCall.AtFor("Update", args, refs, null);
-                if (kind.StType == "18")
-                {
-                    StockDom.WrapCheckVerify(at, id, job.CheckEditedIds, job.CheckAddedCount);
-                }
                 PositionAdjustEdit.Guard(ctx, kind, id, loaded, at);
                 StockCall.RunAt(ctx, co, at);
                 return AfterSaved(ctx, kind, id, loaded.Head);
@@ -101,11 +98,7 @@ namespace U8Co
                 run.Today = job.Today;
                 run.TvCode = DomRows.Get(heads[0], job.Kind.CodeColumn).Trim();
                 run.Wh = DomRows.Get(heads[0], "cWhCode").Trim();
-                for (int i = 0; i < ops.Count; i++)
-                {
-                    MiscOp(run, ops[i]);
-                }
-                CollectCheckTouched(job, run, rows);
+                EachOp(run, ops, MiscOp);
             }
             finally
             {
@@ -147,31 +140,6 @@ namespace U8Co
                 return;
             }
             MiscAddLine(run, op);
-            run.CheckAddedCount = run.CheckAddedCount + 1;
-        }
-
-        // 记录本次盘点单实际修改的已有行（editprop=M）和新增行数量，提交前只核对这些行。
-        static void CollectCheckTouched(EditJob job, OpRun run, List<object> rows)
-        {
-            if (job.Kind.StType != "18")
-            {
-                return;
-            }
-            List<int> edited = new List<int>();
-            string col = LineCol(job.Kind);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                if (DomRows.Get(rows[i], "editprop").Trim() == "M")
-                {
-                    int aid = CoRows.AsId(DomRows.Get(rows[i], col));
-                    if (aid > 0)
-                    {
-                        edited.Add(aid);
-                    }
-                }
-            }
-            job.CheckEditedIds = edited;
-            job.CheckAddedCount = run.CheckAddedCount;
         }
 
         static void MiscUpdateLine(OpRun run, EditOp op)
@@ -189,8 +157,8 @@ namespace U8Co
             StockDom.SetCell(run.Dom, op.Target, "editprop", "M", run.Schema);
             bool changed = AuxChanged(op.Target, op.Fields);
             bool qtyChanged = QtyChanged(op.Target, op.Fields, qtyLow);
-            bool needBook = run.Kind.StType == "18" && CheckKeyChanged(op.Target, op.Fields) && !Sent(op.Fields, "icvquantity");
-            if (needBook)
+            bool moved = run.Kind.StType == "18" && CheckKeyChanged(op.Target, op.Fields);
+            if (moved && Text(op.Fields, "icvquantity").Length == 0)
             {
                 StockDom.SetCell(run.Dom, op.Target, "iCVQuantity", "", run.Schema);
             }
@@ -203,7 +171,7 @@ namespace U8Co
                 MiscClearAux(run, op.Target, op.Fields, changed);
             }
             StockDom.WriteAll(run.Dom, op.Target, run.Kind, false, op.Fields, run.Schema);
-            MiscTouch(run, op.Target, op.Fields, changed, qtyChanged, needBook);
+            MiscTouch(run, op.Target, op.Fields, changed, qtyChanged, moved);
             MiscChk(run, op.Target, op.Fields, false);
         }
 
@@ -224,14 +192,11 @@ namespace U8Co
 
         static bool CheckKeyChanged(object row, Dictionary<string, object> fields)
         {
-            if (Sent(fields, "ccvbatch") && !string.Equals(Text(fields, "ccvbatch"), DomRows.Get(row, "cCVBatch").Trim(), System.StringComparison.OrdinalIgnoreCase))
+            string[] keys = StockDom.CheckLotCols;
+            for (int i = 0; i < keys.Length; i++)
             {
-                return true;
-            }
-            for (int i = 1; i <= 10; i++)
-            {
-                string key = "cfree" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (Sent(fields, key) && !string.Equals(Text(fields, key), DomRows.Get(row, "cFree" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)).Trim(), System.StringComparison.OrdinalIgnoreCase))
+                string key = keys[i].ToLowerInvariant();
+                if (Sent(fields, key) && !string.Equals(Text(fields, key), DomRows.Get(row, keys[i]).Trim(), System.StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -315,6 +280,7 @@ namespace U8Co
             if (run.Kind.StType == "18")
             {
                 StockDom.TouchCheckRow(run.Conn, run.Dom, row, run.Schema, run.Wh, added);
+                ApplyQty(run, row, "iCVQuantity", "iCVNum", added || NeedNum(fields, "icvquantity", "icvnum", changed));
                 return;
             }
             decimal value;

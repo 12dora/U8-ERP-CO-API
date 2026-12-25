@@ -48,7 +48,7 @@ def test_flag_off_rejects_negative_quantity_as_before(monkeypatch: pytest.Monkey
         assert denied.status_code == 400, denied.text
         err = denied.json()["error"]
         assert err["code"] == "bad_request"
-        assert err["message"] == "请求参数无效"  # 与上线前同一响应(开关关闭时负数量在入参校验即拒)
+        assert err["message"].startswith("请求参数无效")  # 开关关闭时负数量在入参校验即拒
     assert fake.calls == []
 
 

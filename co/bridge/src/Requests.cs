@@ -25,7 +25,7 @@ namespace U8Co
                 SaleOutJointReq.UnverifyKey },
             new string[] { "/u8co/v1/vouchers/delete", "type", "id" },
             new string[] { "/u8co/v1/vouchers/close", "type", "id", "action", "line_ids" },
-            new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", SaleInvSources.Field,
+            new string[] { "/u8co/v1/vouchers/generate", "type", "id", "source_type", "head", "lines", GenSources.Field,
                 QmMergeReq.Field, QmMergeRules.Field, StockGen.CodeToHeadField },
             // 历史发货单表头修正（VoucherHeadFix）。
             VoucherHeadFix.Spec,
@@ -296,6 +296,7 @@ namespace U8Co
             draft.Action = item.Action ?? "";
             ApplyOpinion(body, item, path);
             ApplyPayload(body, item, path);
+            item.Positions = StockPosReq.Take(item);
             LineCap.ScaleStart(item);
             // 预演模式按路由、类型（档案）、action、生单来源查表，不支持的组合登录前 400。
             DryRunReq.Apply(item, body, dry);
@@ -314,13 +315,13 @@ namespace U8Co
             {
                 return;
             }
-            // 销售发票参照多张发货单：sources 代替 id + lines（SaleInvSources），id 取第一张来源。
-            if (SaleInvSources.Asked(body, path))
+            // 多来源生单：sources 代替 id + lines（GenSources），id 取第一张来源。
+            if (GenSources.Asked(body, path))
             {
-                SaleInvSources.Apply(body, item, draft);
+                GenSources.Apply(body, item, draft);
                 return;
             }
-            // 产品检验单合并检验：source_ids（报检单表体行）代替 id（QmMergeReq），不带单据 id。
+            // 检验单合并检验：source_ids（报检单表体行）代替 id（QmMergeReq），不带单据 id。
             if (QmMergeReq.Asked(body, path))
             {
                 QmMergeReq.Apply(body, item);
@@ -405,14 +406,13 @@ namespace U8Co
             item.Head = IsKind(item, SalePins.SaleOut) ? Json.UpdateHead(body, item.Type) : Json.OptionalHead(body, invoice ? null : item.Type);
             item.Source = SourceFor(item.Type, body);
             StockGen.ParseOutCode(body, item);
-            SaleInvSources.CheckSource(item);
+            GenSources.CheckSource(item);
             if (QmMergeReq.Is(item) || body.ContainsKey(QmMergeRules.Field))
             {
                 item.Lines = QmMergeReq.Lines(body, item);
                 return;
             }
-            bool signed = SaleGen.AllowsMixedReturn(item)
-                && IsKind(item, "sale_invoice") && item.Source != null && item.Source.Name == "dispatch";
+            bool signed = GenSources.Signed(item);
             item.Lines = item.GenSources != null ? new object[0] : Json.GenerateLines(body, item.Type, WholeGenerate(body, item), signed);
             PuSettleReq.Apply(item); // 采购结算：不收 lines，表头只收 settle_date（替换本次的 U8 登录日期）
         }

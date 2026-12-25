@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 红字销售发票 ← 退货单：vouchers/generate type=sale_invoice、source_type=sale_return。
-    // 单张给 id（退货单 DLID）+ 可选 lines；多张同客户退货单合开给 sources = [{id, lines}, ...]（SaleInvSources）。
+    // 单张给 id（退货单 DLID）+ 可选 lines；多张同客户退货单合开给 sources = [{id, lines}, ...]（GenSources）。
     // 退货单必须 cVouchType 05、bReturnFlag=1、非期初、已审核、未关闭，且 bneedbill=1（已开票退货）：红字发票
     // 来自 bneedbill=1 的退货单；bneedbill=0 的未开票退货冲的是原行未开票数量（fretqtywkp），不开红字发票。
     // lines 可省（单张时全部有剩余的退货行按剩余数量生成）；quantity 传正数，DOM 写负数。剩余经唯一属主 InvoiceRemain 计算。
@@ -38,13 +38,13 @@ namespace U8Co
             {
                 head = new Dictionary<string, object>();
             }
-            InvSource[] sources = SaleInvSources.Of(ctx.Item, sourceId, lines);
+            GenSource[] sources = GenSources.Of(ctx.Item, sourceId, lines);
             bool multi = ctx.Item != null && ctx.Item.GenSources != null;
             if (multi && !AllowsMixedReturn(ctx.Item))
             {
-                throw BridgeException.BadField(SaleInvSources.Field, "sources 只用于参照发货单生成销售发票");
+                throw GenSources.WrongSource(ctx.Item);
             }
-            int total = SaleInvSources.LineCount(sources);
+            int total = GenSources.LineCount(sources);
             if ((multi && total < 1) || total > LineCap.MaxLines)
             {
                 throw new BridgeException(400, "bad_request", LineCap.Between(1));
@@ -92,14 +92,14 @@ namespace U8Co
             throw new BridgeException(400, "bad_request", "该发票类型不支持");
         }
 
-        static List<RedLine> PlanRedSources(object conn, InvSource[] sources, InvHead want, bool multi)
+        static List<RedLine> PlanRedSources(object conn, GenSource[] sources, InvHead want, bool multi)
         {
             List<RedLine> plan = new List<RedLine>();
             Dictionary<int, bool> seen = new Dictionary<int, bool>();
             Dictionary<string, object> first = null;
             for (int s = 0; s < sources.Length; s++)
             {
-                string srcField = multi ? FieldPath.Join(FieldPath.Item(SaleInvSources.Field, s), "id") : "id";
+                string srcField = multi ? GenSources.IdField(s) : "id";
                 Dictionary<string, object> disp = RedDisp(conn, sources[s].Id, srcField);
                 if (first == null)
                 {
@@ -154,7 +154,7 @@ namespace U8Co
         }
 
         static List<RedLine> PlanRedOne(
-            object conn, InvSource source, string dlCode, Dictionary<int, bool> seen, bool multi)
+            object conn, GenSource source, string dlCode, Dictionary<int, bool> seen, bool multi)
         {
             List<Dictionary<string, object>> rows = LineCap.QueryLines(conn, RInvLineSql, new object[] { source.Id });
             Dictionary<int, Dictionary<string, object>> body = new Dictionary<int, Dictionary<string, object>>();
@@ -352,7 +352,7 @@ namespace U8Co
         {
             internal WorkContext Ctx;
             internal VoucherKind Kind;
-            internal InvSource[] Sources;
+            internal GenSource[] Sources;
             internal bool Multi;
             internal int SourceId;
             internal Dictionary<string, object> Head;

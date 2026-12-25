@@ -15,6 +15,8 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from u8co_api.co_fa_write import FA_CARD_EDITABLE
+from u8co_api.co_gen_qm_merge import MERGE_LINE_KEYS, MERGE_MAX, MERGE_MIN
+from u8co_api.co_models_positions import POSITION_ITEM, POSITIONS_MAX
 
 REF = "#/components/schemas/"
 # 路径 → (区分字段, 操作, 组件名前缀)
@@ -46,10 +48,10 @@ GENERATE_HEAD_EXTRAS = {
     "sale_return": {"invoiced": {"type": "boolean", "description": "已开票退货（true 时 bneedbill=1）"}},
 }
 
-# 产品检验单合并检验（co_gen_qm_merge）：source_ids 2 到 20 个，lines 可省，给出时与 source_ids 一一对应，
+# 检验单合并检验（co_gen_qm_merge）：source_ids 2 到 20 个，lines 可省，给出时与 source_ids 一一对应，
 # 每行只收这些键且都可省。
-MERGE_GENERATE = {"qm_product_check": (2, 20, ("source_line_id", "quantity", "fregquantity", "fconquantiy",
-                                              "fdisquantity"))}
+_MERGE = (MERGE_MIN, MERGE_MAX, MERGE_LINE_KEYS)
+MERGE_GENERATE = {"qm_incoming_check": _MERGE, "qm_product_check": _MERGE}
 # 档案修改只收部分字段的（单属主 co_fa_write.FA_CARD_EDITABLE：文字，不收 null，name 不能为空）。
 ARCHIVE_UPDATE_FIELDS = {"fa_card": FA_CARD_EDITABLE}
 
@@ -77,6 +79,8 @@ def field_schema(entry: dict, nullable: bool = False) -> dict:
         out["type"] = "array"
         out["minItems"] = 1
         out["items"] = {"type": "string", "minLength": 1, "maxLength": 60}
+    if entry.get("type") == "positions":  # 一行多个货位（co_models_positions）
+        out |= {"type": "array", "minItems": 1, "maxItems": POSITIONS_MAX, "items": POSITION_ITEM}
     if entry.get("max_length"):
         out["maxLength"] = entry["max_length"]
     if entry.get("enum"):

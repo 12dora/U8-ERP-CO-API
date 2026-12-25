@@ -36,6 +36,8 @@ namespace U8Co
 
         // 数据权限：先在表头表上带类型条件探一次，越权的单据不走 CO 读取，直接 403。
         // 事先没探到（类型条件与读取口径不一时）：单据读到后再按列表同一套条件核对，越权 403。
+        // 读取不持单据锁，探测与读内容之间单据可能被改到权限之外：读完总是再核对一次，内容不会按旧的归属放行。
+        // 不需要过滤时（PermHook 判断）两次都不查库；读完单据已被删除的回 404。
         // 同表分两个类型的单据（发货单 / 退货单，到货单 / 采购退货单）读到另一个类型的单据时 400（VoucherScope），
         // 没有数据权限的操作员先得到 403，不会借类型提示知道单据存在。
         static ApiResult Guarded(WorkContext ctx, VoucherKind kind, int id)
@@ -51,11 +53,23 @@ namespace U8Co
                 throw foreign;
             }
             ApiResult result = Pick(ctx, kind, id);
-            if (!permitted && result != null && result.Body != null && result.Status == 200)
+            if (result != null && result.Body != null && result.Status == 200)
+            {
+                After(ctx, kind, id, permitted);
+            }
+            return result;
+        }
+
+        static void After(WorkContext ctx, VoucherKind kind, int id, bool permitted)
+        {
+            if (!permitted)
             {
                 PermHook.Voucher(ctx, kind, id);
             }
-            return result;
+            else if (!PermHook.VoucherBefore(ctx, kind, id))
+            {
+                throw new BridgeException(404, "not_found", "单据不存在");
+            }
         }
 
         // 请购单走 PuApp.Load，物料清单走 BomRead.Load（纯 SQL）；其余照旧。

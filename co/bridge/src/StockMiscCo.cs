@@ -29,6 +29,7 @@ namespace U8Co
                     StockDom.RefuseOpenCheck(ctx.Conn, wh);
                 }
                 domB = StockDom.MiscBody(ctx.Conn, kind, lines, wh);
+                StockBins.CheckNew(ctx.Conn, kind, domH, domB);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -52,11 +53,6 @@ namespace U8Co
         internal static ApiResult MiscVerify(WorkContext ctx, VoucherKind kind, int id, string action)
         {
             RequireSt(kind);
-            // 盘点单：登录前 Requests.GuardVerify 已拒绝，这里再挡一次，任何 COM 调用之前（StockMisc.NoCheckVerify）。
-            if (kind.StType == "18")
-            {
-                throw new BridgeException(400, "bad_request", StockMisc.NoCheckVerify);
-            }
             if (action != "verify" && action != "unverify")
             {
                 throw new BridgeException(400, "bad_request", "action 只能是 verify 或 unverify");
@@ -72,13 +68,17 @@ namespace U8Co
             {
                 StockMisc.RefuseUndo(ctx.Conn, kind, before);
             }
+            else
+            {
+                StockMisc.RefuseNoCheckType(kind, before);
+            }
             Gate(ctx.Conn, kind, before);
             string ufts = StockCall.Ufts(ctx.Conn, kind, id);
             if (!undo && kind.StType != "62" && !MaterialApp.Handles(kind))
             {
                 return MiscMake(ctx, kind, id, ufts);
             }
-            return MiscPlain(ctx, kind, id, action, ufts);
+            return MiscPlain(ctx, kind, id, action, ufts, StockMsg.Col(before, kind.CodeColumn));
         }
 
         // 12 参 Verify：MakeWheres 槽传 DispatchWrapper(null)，字典的键是生成的 09/08 主键（同调拨）。
@@ -116,7 +116,7 @@ namespace U8Co
             }
         }
 
-        static ApiResult MiscPlain(WorkContext ctx, VoucherKind kind, int id, string action, string ufts)
+        static ApiResult MiscPlain(WorkContext ctx, VoucherKind kind, int id, string action, string ufts, string code)
         {
             object co = null;
             object msg = null;
@@ -126,7 +126,12 @@ namespace U8Co
                 msg = Rows.NewDom();
                 int[] refs;
                 object[] args = StockCall.VerifyArgs(kind, id, ctx.Conn, ufts, msg, out refs);
-                StockCall.RunCo(ctx, co, action == "verify" ? "Verify" : "UnVerify", args, refs, ufts);
+                StockAt at = StockCall.AtFor(action == "verify" ? "Verify" : "UnVerify", args, refs, ufts);
+                if (action == "unverify" && (StockMisc.Assem(kind.StType) || kind.StType == "18"))
+                {
+                    StockPosGuard.ClearMade(ctx, co, at, kind, code);
+                }
+                StockCall.RunAt(ctx, co, at);
                 return MiscDone(ctx, kind, id, action, null);
             }
             finally

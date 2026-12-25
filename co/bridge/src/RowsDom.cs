@@ -5,8 +5,7 @@ namespace U8Co
 {
     internal static class RowsDom
     {
-        const string RowNs = "xmlns:rs='urn:schemas-microsoft-com:rowset' xmlns:z='#RowsetSchema'";
-        const string SelectNs = RowNs + " xmlns:s='uuid:BDC6E3F0-6DA3-11d1-A2A3-00AA00C14882'"
+        const string SelectNs = "xmlns:rs='urn:schemas-microsoft-com:rowset' xmlns:z='#RowsetSchema' xmlns:s='uuid:BDC6E3F0-6DA3-11d1-A2A3-00AA00C14882'"
             + " xmlns:dt='uuid:C2F41010-65B3-11d1-A29F-00AA00C14882'";
 
         public static object NewDom()
@@ -46,7 +45,8 @@ namespace U8Co
             {
                 return new List<Dictionary<string, object>>();
             }
-            ComUtil.Call(dom, "setProperty", new object[] { "SelectionNamespaces", RowNs });
+            // 命名空间与 UseXPath 相同：同一 DOM 之后还会交给 U8，缺 s 时 U8 找不到结构节点，报「未设置对象变量或 With block 变量」。
+            ComUtil.Call(dom, "setProperty", new object[] { "SelectionNamespaces", SelectNs });
             object list = null;
             try
             {

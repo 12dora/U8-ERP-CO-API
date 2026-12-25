@@ -5,17 +5,13 @@
 2. mo-allocate-fixed-scrap：行 10 子件 1 变动用量 1/3、子件损耗率 3%；行 20 子件 2 用量 2、损耗率 5%，新增后用 SQL
    改成固定用量（FVFlag = 2；API 新增只送变动用量）。mo-allocate-aux：新建固定换算的计量单位组、主计量和辅计量单位
    （换算率 2.345678，6 位小数，多于常见的件数小数位），按子件 1 复制一个挂这个组的新子件作行 10（用量 2.345678/1：
-   分母取 1，U8 展开时按分子或按单位用量折算辅用量都得 1），U8 没自动填辅计量时才用 SQL 补辅计量单位、换算率、辅用量 1；行 20 子件 2 用量 1。母件损耗率都是 0（生产订单修改
-   遇到母件损耗率非 0 的子件 409，见 MoUpdateCols）。新增 → SQL 补丁 → 审核物料清单。
+   分母取 1，U8 展开时按分子或按单位用量折算辅用量都得 1），U8 没自动填辅计量时才用 SQL 补辅计量单位、换算率、辅用量 1；行 20 子件 2 用量 1。母件损耗率都是 0。新增 → SQL 补丁 → 审核物料清单。
 3. 建生产订单（数量 1，U8 按新物料清单展开）→ 回读全部子件（alloc_rows_sql，原样留在报告目录的 SQL 输出里）→
    vouchers/update 把数量改成 3 → 再回读。
-4. 断言：展开出 2 个子件；改数量前后行数、行号、存货、用量分子分母、损耗率、FVFlag、换算率、辅用量不变；改后每个子件
-   数量、件数等于 U8 的算法（MoUpdateAlloc：系数 1 + 子件损耗率/100，变动用量再除以 1 − 母件损耗率/100；有换算率时
-   单位用量 = 辅用量 / 分母 × 系数 × 换算率；变动用量 × 行数量、固定用量不乘；数量按存货数量小数位、件数 = 未舍入数量 /
-   换算率按件数小数位四舍五入）。新建时 U8 展开的数量是否符合同一算法、FVFlag / 辅计量是否带到生产订单，只记进说明
-   （以实测为准）。生产订单子件不满足桥的辅计量自洽规则（有换算率时主用量 = 辅用量 × 换算率，
-   MoUpdateAlloc.CheckAux；U8 按存货「BOM 展开单位」折算时会不一致）时，改数量应是文档写明的 409 state_mismatch
-   （原因同 CheckAux）且子件原样不变，用例按这一支判定并把 U8 展开出的主用量、辅用量、换算率写进说明（observe）。
+4. 断言：展开出 2 个子件；改数量前后行数、行号、存货、用量分子分母、损耗率、FVFlag、换算率、辅用量不变；改后变动用量子件的
+   数量、件数 = 原数量、原件数 × 新行数量 / 原行数量，按存货数量小数位、件数小数位四舍五入；固定用量子件不变（U8 保存时按比例
+   重算，不重新按用量展开）。新建时 U8 展开的数量是否符合展开算法（系数 1 + 子件损耗率/100，变动用量再除以
+   1 − 母件损耗率/100；有换算率时按辅用量折算）只记进说明。
 5. 删除生产订单 → 弃审、删除物料清单 → 回读没有残留 → 删除自建的存货、计量单位、计量单位组（made_guard，删不掉只记说明）。
 步骤 kind 为 "custom"，sql_name 是操作名（MO_ALLOC_OPS 并入 ops_run）。
 """
@@ -144,7 +140,7 @@ def _round(value: Decimal, digits: int) -> Decimal:
 
 
 def expected(row: dict[str, str], digits: tuple[int, int]) -> tuple[Decimal, Decimal | None]:
-    """按 MoUpdateAlloc 的算法：（数量, 件数；没有换算率时件数为 None）。"""
+    """按 U8 展开子件的算法：（数量, 件数；没有换算率时件数为 None）。"""
     variety = row["fv"] == "1"
     factor = 1 + dec(row["comp_scrap"]) / 100
     if variety and row["mo_class"] != "2":
@@ -165,6 +161,18 @@ def off_formula(rows: list[dict[str, str]], digits: tuple[int, int]) -> list[str
     return bad
 
 
+def off_ratio(before: list[dict[str, str]], after: list[dict[str, str]], digits: tuple[int, int]) -> list[str]:
+    """改行数量后，数量、件数不等于按比例重算结果的子件说明。"""
+    bad = []
+    for old, new in zip(before, after, strict=True):
+        rate = dec(new["line_qty"]) / dec(old["line_qty"]) if old["fv"] == "1" else Decimal(1)
+        for col, scale in (("qty", digits[0]), ("aux_qty", digits[1])):
+            want = _round(dec(old[col]) * rate, scale) if old["fv"] == "1" else dec(old[col])
+            if dec(new[col]) != want:
+                bad.append(f"行 {new['seq']} {'数量' if col == 'qty' else '件数'} {new[col] or '空'}，按比例应为 {want}")
+    return bad
+
+
 def _brief(rows: list[dict[str, str]]) -> str:
     return "，".join(
         f"{row['seq']}:FV{row['fv']}/损{row['comp_scrap']}/主{row['qty_n']}/辅{row['aux_n'] or '空'}/率{row['rate'] or '空'}"
@@ -180,8 +188,8 @@ def _judge(before: list[dict[str, str]], after: list[dict[str, str]], digits: tu
         return f"改数量后子件的行号、存货、用量、损耗率、FVFlag 或换算率变了：{_brief(before)} → {_brief(after)}"
     if any(dec(row["line_qty"]) != _NEW_QTY for row in after):
         return "改数量后订单行数量不是 " + str(_NEW_QTY)
-    bad = off_formula(after, digits)
-    return "改数量后与 U8 算法不符：" + "；".join(bad) if bad else ""
+    bad = off_ratio(before, after, digits)
+    return "改数量后与按比例重算不符：" + "；".join(bad) if bad else ""
 
 
 def _flow(run: _Run, made: Made, parts: list[str], variant: str) -> tuple[str, str]:
@@ -193,54 +201,18 @@ def _flow(run: _Run, made: Made, parts: list[str], variant: str) -> tuple[str, s
     mo = _mo(run, parent, dept, mo_type)
     before = _rows(run, mo)
     line = run.cell(mo_line_sql(str(mo)))
-    mixed = aux_mixed(before, dg, nd, Decimal(_NEW_QTY))
-    refused = _update(run, mo, int(line or 0), mixed)
+    body = {"type": _MO, "id": mo, "lines": [{"op": "update", "line_id": int(line or 0), "qty": _NEW_QTY}]}
+    run.ok(_UPDATE, body, "改生产订单数量")
     after = _rows(run, mo)
     run.settle(3)
-    if refused:
-        problem = "" if after == before else f"桥 409 后子件变了：{_brief(before)} → {_brief(after)}"
-    else:
-        problem = _judge(before, after, (dg, nd))
+    problem = _judge(before, after, (dg, nd))
     if not problem and run.cell(made_gone_sql(str(mo), str(bom))) != "0":
         problem = f"删除后生产订单 {mo} 或物料清单 {bom} 仍有残留"
     if problem:
         raise _Fail(problem)
     created = off_formula(before, (dg, nd))
     head = f"小数位 {dg}/{nd}；{note}；新建 {_brief(before)}（新建时{'与算法不符：' + created[0] if created else '符合算法'}）"
-    if refused:
-        return "PASS", f"{head}；U8 展开的{mixed[0][0]}，改数量按文档 409「{mixed[0][1]}」、子件不变；已删单"
     return "PASS", f"{head}；改 {_NEW_QTY} 后 {_brief(after)}；已删单"
-
-
-def aux_mixed(rows: list[dict[str, str]], qty_digits: int = 6, aux_digits: int = 6, new_qty: Decimal = Decimal(0)) -> list[tuple[str, str]]:
-    """桥改数量前的辅计量自洽规则（MoUpdateAlloc.CheckAux）：有换算率的子件要有辅用量，且主用量 = 辅用量 × 换算率
-    或其按数量小数位四舍五入的值（U8 展开时这样存，实测）。返回不满足的（子件说明, 桥 409 消息里的原因）。"""
-    bad = []
-    for row in rows:
-        rate, aux_n, base_n = dec(row["rate"]), dec(row["aux_n"]), dec(row["qty_n"])
-        if rate == 0:
-            continue
-        what = f"行 {row['seq']} 主用量 {row['qty_n']}、辅用量 {row['aux_n'] or '空'}、换算率 {row['rate']}"
-        if aux_n == 0:
-            bad.append((what, "有换算率却没有辅计量用量"))
-        elif min(abs(base_n - aux_n * rate), abs(base_n - _round(aux_n * rate, qty_digits))) > _EPS:
-            bad.append((what, "辅计量用量与主用量不一致"))
-        elif abs(base_n - aux_n * rate) > _EPS and _branches_differ(row, base_n, aux_n * rate, (qty_digits, aux_digits), new_qty):
-            bad.append((what, "按主计量和辅计量算出的新数量不同"))
-    return bad
-
-
-def _update(run: _Run, mo: int, line: int, mixed: list[tuple[str, str]]) -> bool:
-    """改数量。子件辅计量不自洽时应 409（返回 True），否则应成功（返回 False）。"""
-    body = {"type": _MO, "id": mo, "lines": [{"op": "update", "line_id": line, "qty": _NEW_QTY}]}
-    if not mixed:
-        run.ok(_UPDATE, body, "改生产订单数量")
-        return False
-    status, payload = run.send(_UPDATE, body)
-    message = str(payload.get("message") or "")
-    if (status, payload.get("code")) != (409, "state_mismatch") or mixed[0][1] not in message:
-        raise _Fail(f"{mixed[0][0]}，改数量应 409「{mixed[0][1]}」，实际 {status} {payload.get('code')} {message[:60]}")
-    return True
 
 
 def _body(variant: str) -> Callable[[_Run, Made], tuple[str, str]]:
@@ -275,20 +247,10 @@ def _case(name: str, title: str, op: str, arcs: tuple[str, ...]) -> CaseSpec:
 def mo_alloc_cases() -> list[CaseSpec]:
     return [
         _case("mo-allocate-fixed-scrap",
-              "生产订单子件固定用量与损耗率：自建母件和物料清单，建订单后改数量，子件数量按 U8 算法重算，随即删除",
+              "生产订单子件固定用量与损耗率：自建母件和物料清单，建订单后改数量，子件数量按比例重算、固定用量不变，随即删除",
               "mo_alloc_fixed", ("inventory",)),
         _case("mo-allocate-aux",
-              "生产订单辅计量子件：自建换算组、子件和物料清单，建订单后改数量；辅用量与主用量自洽时件数按换算率重算，"
-              "不自洽时桥 409 且子件不变（记下 U8 展开的辅用量），随即删除",
+              "生产订单辅计量子件：自建换算组、子件和物料清单，建订单后改数量，"
+              "子件数量和件数各按比例重算（记下 U8 展开的辅用量），随即删除",
               "mo_alloc_aux", ("inventory", "unit", "unit_group")),
     ]
-
-
-def _branches_differ(row: dict[str, str], main_n: Decimal, aux_main: Decimal, digits: tuple[int, int], qty: Decimal) -> bool:
-    """主用量只与舍入后的辅用量 × 换算率相等时，桥要求主、辅两条算法的新数量和件数都相同（MoUpdateAlloc.Scale）。"""
-    rate, base_d = dec(row["rate"]), dec(row.get("qty_d") or "1") or Decimal(1)
-    factor = 1 + dec(row.get("comp_scrap") or "0") / 100
-    variety = (row.get("fv") or "1") == "1"
-    raws = [(qty if variety else 1) * n / base_d * factor for n in (main_n, aux_main)]
-    return len({(_round(r, digits[0]), _round(r / rate, digits[1])) for r in raws}) > 1
-

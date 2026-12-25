@@ -10,6 +10,11 @@ namespace U8Co
             + "h.cIRdCode AS in_rd_code, h.csource AS source, h.dnmaketime AS created_at, "
             + "h.dnmodifytime AS modified_at";
 
+        // 红字材料出库、红字产成品入库的表头不标 bredvouch，每行数量都为负就是红字（StockCo.TopQty）；表头已标的仍是红字。
+        const string RdRed = "CASE WHEN ISNULL(h.bredvouch, 0) = 1 OR b.top_qty < 0 THEN 1 ELSE 0 END";
+        const string RdApply = " OUTER APPLY (SELECT MAX(d.rowufts) AS bu, " + StockCo.TopQty + " AS top_qty FROM ";
+        const string RdApplyEnd = " d WHERE d.ID = h.ID) b";
+
         static string[][] StRows()
         {
             return new string[][]
@@ -28,12 +33,12 @@ namespace U8Co
                     "ufts", "rdrecords09", "ID", "rowufts", null, RdExtra, null },
                 new string[] { "product_in", "rdrecord10", "ID", "h.cCode", "h.dDate",
                     "h.cCusCode", "h.cVenCode", "h.cWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
-                    "h.cHandler", "h.dVeriDate", null, null, null, "h.bredvouch",
-                    "ufts", "rdrecords10", "ID", "rowufts", null, RdExtra, null },
+                    "h.cHandler", "h.dVeriDate", null, null, null, RdRed,
+                    "ufts", "rdrecords10", "ID", "rowufts", null, RdExtra, RdApply + "rdrecords10" + RdApplyEnd },
                 new string[] { "material_out", "rdrecord11", "ID", "h.cCode", "h.dDate",
                     "h.cCusCode", "h.cVenCode", "h.cWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
-                    "h.cHandler", "h.dVeriDate", null, null, null, "h.bredvouch",
-                    "ufts", "rdrecords11", "ID", "rowufts", null, RdExtra, null },
+                    "h.cHandler", "h.dVeriDate", null, null, null, RdRed,
+                    "ufts", "rdrecords11", "ID", "rowufts", null, RdExtra, RdApply + "rdrecords11" + RdApplyEnd },
                 new string[] { "sale_out", "rdrecord32", "ID", "h.cCode", "h.dDate",
                     "h.cCusCode", "h.cVenCode", "h.cWhCode", "h.cDepCode", "h.cPersonCode", "h.cMaker",
                     "h.cHandler", "h.dVeriDate", null, null, null, "h.bredvouch",
@@ -52,6 +57,7 @@ namespace U8Co
         }
 
         // 生产订单的审核、关闭都在行上（同 SqlRead.MoState）：全部行已下达为已审核，全部行 Status=4 为已关闭。
+        // 计划日期、子件用料的行版本在 mom_morder、mom_moallocate（ListSince）。
         const string MoApply = " OUTER APPLY (SELECT COUNT(d.MoDId) AS n, "
             + "SUM(CASE WHEN d.Status IN (3, 4) AND NULLIF(LTRIM(RTRIM(d.RelsUser)), N'') IS NOT NULL "
             + "THEN 1 ELSE 0 END) AS rel, SUM(CASE WHEN d.Status = 4 THEN 1 ELSE 0 END) AS cl, "

@@ -77,6 +77,33 @@ namespace U8Co
             SetIf(dom, row, job.NumName, plan.Num, job.Schema);
         }
 
+        // 红字行（数量为负）：件数、金额也须为负，单价不能为负。只给金额时单价由它算出，所以先查金额；金额按 2 位取整后可能为 0，单价另查。
+        // costSent 为 false（修改没有改数量、单价、金额）时不查单价：行上原有的单价不因改别的字段被拒绝。
+        public static void CheckRedSigns(string qtyText, string numText, string costText, string priceText, string at, bool costSent = true)
+        {
+            decimal qty;
+            if (!Dec(qtyText, out qty) || qty >= 0m)
+            {
+                return;
+            }
+            RequireNotPositive(numText, FieldPath.Join(at, "inum"), "数量为负时件数不能为正");
+            RequireNotPositive(priceText, FieldPath.Join(at, "iprice"), "数量为负时金额不能为正");
+            decimal cost;
+            if (costSent && Dec(costText, out cost) && cost < 0m)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "iunitcost"), "数量为负时单价不能为负");
+            }
+        }
+
+        static void RequireNotPositive(string text, string field, string message)
+        {
+            decimal value;
+            if (Dec(text, out value) && value > 0m)
+            {
+                throw BridgeException.BadField(field, message);
+            }
+        }
+
         public static decimal Round2(decimal value)
         {
             return Math.Round(value, 2, MidpointRounding.AwayFromZero);
@@ -96,6 +123,15 @@ namespace U8Co
         public static bool QtySame(decimal a, decimal b)
         {
             return Round6(a - b) == 0m;
+        }
+
+        // 请求数量的小数位：写入 DOM 按 6 位小数格式化，多出的位数在入口拒绝，免得金额、累计数按另一个数算。
+        public static void RequireSix(decimal qty, string field, string label)
+        {
+            if (decimal.Round(qty, 6) != qty)
+            {
+                throw BridgeException.BadField(field, label + " 最多 6 位小数");
+            }
         }
 
         public static string Money(decimal value)

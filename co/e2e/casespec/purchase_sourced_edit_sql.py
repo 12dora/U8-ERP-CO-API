@@ -18,7 +18,7 @@ def _num(expr: str, scale: int = 4) -> str:
 
 
 def pick_two_invs_sql() -> str:
-    """挑出同一仓库下的 2 个不批次、不保质期、免检外购存货：仓库|供应商|部门|采购类型|存货1|存货2。"""
+    """挑出同一仓库下的 2 个不批次、不保质期、免检外购存货（bas_part 里要有物料行，没有时 U8 拒绝下单）：仓库|供应商|部门|采购类型|存货1|存货2。"""
     return (
         "SET NOCOUNT ON;\n"
         "WITH invs AS (\n"
@@ -27,6 +27,7 @@ def pick_two_invs_sql() -> str:
         "  WHERE ISNULL(i.bPurchase, 0) = 1 AND ISNULL(i.bInvBatch, 0) = 0\n"
         "    AND ISNULL(i.bInvQuality, 0) = 0 AND ISNULL(i.bPropertyCheck, 0) = 0\n"
         "    AND ISNULL(i.fInExcess, 0) = 0 AND (i.dEDate IS NULL OR i.dEDate > GETDATE())\n"
+        "    AND EXISTS (SELECT 1 FROM dbo.bas_part AS p WHERE p.InvCode = i.cInvCode)\n"
         "), wh AS (\n"
         "  SELECT TOP 1 w.cWhCode FROM dbo.Warehouse AS w WHERE ISNULL(w.bWhPos, 0) = 0 ORDER BY w.cWhCode\n"
         "), ven AS (\n"

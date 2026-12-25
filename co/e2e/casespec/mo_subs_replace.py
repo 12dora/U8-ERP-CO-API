@@ -1,10 +1,10 @@
-"""生产订单修改由调用方替换 / 清空子件替代料（mo-update-substitutes-replace，可选，第二级写入）。
+"""生产订单修改由调用方替换 / 清空子件替代料（mo-update-substitutes-replace，可选）。
 
 照生产订单新增挑单（moc_*）新建生产订单（moc_new）→ 读取，取第一个子件（行、行号、存货）和它原有的替代料 → 预演替换 200 dry_run、
 替代料不变 → 只换替代料（另挑的 bBomSub 存货，优先级 2、系数 1.5、替换、起止日期、define22）：200，changed=1，响应 allocations
-即给的，AllocateId 不变（没有调用 U8）→ 读取等于给的 → 清空：读取为空 → 反例都不改单据：子件对不上 409、替代料是子件本身 400、
-是母件 400、不允许做 BOM 子件的存货 400 → 改数量同时替换（调用 U8，子件重插）：读取等于给的、AllocateId 换新 → 按原有的替换
-回去（原来没有就清空）→ 删除。挑不到替代存货的账套、桥没开第二级写入或账套不在测试账套名单里记 N/A。
+即给的，AllocateId 不变→ 读取等于给的 → 清空：读取为空 → 反例都不改单据：子件对不上 409、替代料是子件本身 400、
+是母件 400、不允许做 BOM 子件的存货 400 → 改数量同时替换（一次保存）：读取等于给的、AllocateId 不变 → 只改系数：替代料主键不变 → 按原有的替换
+回去（原来没有就清空）→ 删除。挑不到替代存货的账套记 N/A。
 步骤 kind 为 "custom"，sql_name 是操作名（MO_SUBS_REPLACE_OPS 并入 ops_run）；中途失败时尽力删除新单（快照还原兜底）。
 """
 
@@ -16,7 +16,7 @@ from decimal import Decimal
 
 from co.e2e.casespec.assertutil import first_cell
 from co.e2e.casespec.env import Env
-from co.e2e.casespec.mo_subs_replace_sql import subs_pick_sql
+from co.e2e.casespec.mo_subs_replace_sql import subs_id_sql, subs_pick_sql
 from co.e2e.casespec.model import CaseSpec, Step
 from co.e2e.casespec.mo_create import moc_new
 from co.e2e.casespec.qm_reject import _brief, _Fail, _send
@@ -28,7 +28,6 @@ CREATE = "/v1/vouchers/create"
 UPDATE = "/v1/vouchers/update"
 LOAD = "/v1/vouchers/load"
 DELETE = "/v1/vouchers/delete"
-_TIER = ("feature_disabled", "test_account_only")
 _SUB_KEYS = ("sequence", "inv_code", "factor", "replace_flag", "eff_begin", "eff_end", "defines")
 
 
@@ -101,8 +100,6 @@ def _request(subs: list[dict]) -> list[dict]:
 
 def _replace(run: Run, body: dict, want_subs: list[dict]) -> dict:
     status, payload = _send(run.env, UPDATE, body)
-    if status == 403 and payload.get("code") in _TIER:
-        raise _NA("桥没开第二级写入或账套不在测试账套名单里：" + str(payload.get("message"))[:80])
     if status != 200 or payload.get("ok") is not True or payload.get("changed") != 1:
         raise _Fail("替换替代料应 200 且 changed=1，实际 " + _brief(status, payload))
     changed = payload.get("allocations") or []
@@ -133,8 +130,6 @@ def _negatives(run: Run, doc: int, a: Alloc, parent: str) -> str:
 
 def _dry(run: Run, doc: int, a: Alloc) -> None:
     status, payload = _send(run.env, UPDATE, dict(_body(doc, a, _want(run)), dry_run=True))
-    if status == 403 and payload.get("code") in _TIER:
-        raise _NA("桥没开第二级写入或账套不在测试账套名单里：" + str(payload.get("message"))[:80])
     if status != 200 or payload.get("dry_run") is not True:
         raise _Fail("预演替换应 200 dry_run=true，实际 " + _brief(status, payload))
     _same(_alloc(run, doc, a.sort_seq, a.inv_code).subs, a.subs, "预演后")
@@ -158,7 +153,7 @@ def _cycle(run: Run) -> str:
     now = _alloc(run, doc, a.sort_seq, a.inv_code)
     _same(now.subs, want, "替换后读取")
     if now.allocate_id != a.allocate_id:
-        raise _Fail("只换替代料后子件 AllocateId 变了（不应调用 U8）")
+        raise _Fail("只换替代料后子件 AllocateId 变了")
     _replace(run, _body(doc, a, []), [])
     _same(_alloc(run, doc, a.sort_seq, a.inv_code).subs, [], "清空后读取")
     cleared = Alloc(a.line_id, a.allocate_id, a.sort_seq, a.inv_code, [])
@@ -166,8 +161,14 @@ def _cycle(run: Run) -> str:
     _replace(run, _body(doc, a, want, qty=3), want)
     mixed = _alloc(run, doc, a.sort_seq, a.inv_code)
     _same(mixed.subs, want, "改数量同时替换后读取")
-    if mixed.allocate_id == a.allocate_id:
-        raise _Fail("改数量后子件 AllocateId 应换新（U8 重插子件）")
+    if mixed.allocate_id != a.allocate_id:
+        raise _Fail("改数量后子件 AllocateId 变了")
+    # 只改系数：同一替代存货的行原地修改，主键不变。
+    before = first_cell(run_guarded(run.env, subs_id_sql(a.allocate_id), run.spec.name))
+    edited = [dict(want[0], factor=2)]
+    _replace(run, _body(doc, a, edited), edited)
+    if first_cell(run_guarded(run.env, subs_id_sql(a.allocate_id), run.spec.name)) != before:
+        raise _Fail("改系数后替代料主键变了")
     _replace(run, _body(doc, a, _request(a.subs)), a.subs)
     _same(_alloc(run, doc, a.sort_seq, a.inv_code).subs, a.subs, "换回原有替代料后读取")
     status, payload = _send(run.env, DELETE, {"type": _KIND, "id": doc})
@@ -175,7 +176,7 @@ def _cycle(run: Run) -> str:
         raise _Fail("删除应 200 deleted=true，实际 " + _brief(status, payload))
     run.made.remove(doc)
     return (f"生产订单 {doc} 子件 {a.inv_code}（行号 {a.sort_seq}，原有 {len(a.subs)} 条）：预演、替换、清空、反例 {refused}、"
-            "改数量同时替换、换回、删除")
+            "改数量同时替换、改系数、换回、删除")
 
 
 def _cleanup(run: Run) -> str:
@@ -210,7 +211,7 @@ MO_SUBS_REPLACE_OPS = {"mo_subs_replace": mo_subs_replace}
 
 def mo_subs_replace_cases() -> list[CaseSpec]:
     step = Step("custom", sql_name="mo_subs_replace", id_from="none")
-    title = "生产订单修改替换替代料：预演、只换替代料不调用 U8、清空、反例、改数量同时替换、换回原有、删除"
+    title = "生产订单修改替换替代料：预演、只换替代料、清空、反例、改数量同时替换、改系数、换回原有、删除"
     return [
         CaseSpec(
             NAME,

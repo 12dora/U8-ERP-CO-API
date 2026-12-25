@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace U8Co
 {
@@ -9,10 +10,10 @@ namespace U8Co
     internal static class StockMisc
     {
         const string V = "/u8co/v1/vouchers/";
-        internal const string CheckKind = "stock_check";
-        // 实测（测试账套）：盘点单 9 参、12 参 Verify 都回「类型不匹配生单时出错」（生成盘盈 / 盘亏其他出入库单时失败，
-        // 填了 iAdInQuantity / iAdOutQuantity 也一样），审核、弃审在任何 COM 调用之前拒绝。
-        internal const string NoCheckVerify = "盘点单审核暂不支持（U8 生成盘盈盘亏单时报类型不匹配），请到 U8 客户端审核";
+        // CheckVouch.cCVType。U8 审核生单按它分支：不是这个值就走倒冲盘点分支（要期间和倒冲数据），
+        // 为空时报「类型不匹配生单时出错」。倒冲盘点的值是「倒冲仓库盘点」，接口不新增。
+        internal const string PlainCheck = "普通仓库盘点";
+        const string NoCheckType = "盘点单没有盘点类型，U8 不能审核，请删除后重新新增";
 
         internal static bool Handles(VoucherKind kind)
         {
@@ -131,7 +132,7 @@ namespace U8Co
             }
             else if (kind.StType == "18")
             {
-                sql = sql + ", cWhCode";
+                sql = sql + ", cWhCode, cCVType";
             }
             else if (kind.StType == "62")
             {
@@ -172,8 +173,17 @@ namespace U8Co
             }
         }
 
+        // 审核前：盘点单要有盘点类型（新增时写入；缺了 U8 报「类型不匹配生单时出错」）。
+        internal static void RefuseNoCheckType(VoucherKind kind, Dictionary<string, object> head)
+        {
+            if (kind.StType == "18" && StockMsg.Col(head, "cCVType").Trim().Length == 0)
+            {
+                throw new BridgeException(409, "state_mismatch", NoCheckType);
+            }
+        }
+
         // 弃审前：形态转换单、组装单、拆卸单、盘点单审核生成的其他出入库单若已审核，U8 弃审会失败，先说清楚
-        // （08/09 本身也不能单独弃审）。生成的单据按表头 cBusCode = 来源单号、cSource / cBusType 认；盘点路径以客户端审核为准。
+        // （08/09 本身也不能单独弃审）。生成的单据按表头 cBusCode = 来源单号、cSource / cBusType 认。
         internal static void RefuseUndo(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
             RefuseEdit(kind, head);
@@ -189,23 +199,74 @@ namespace U8Co
                 + " union all select top 1" + string.Format(one, "RdRecord09");
             if (Rows.One(conn, sql, new object[] { code, code }) != null)
             {
-                throw new BridgeException(409, "state_mismatch", "生成的其他出入库单已审核，请先在 U8 里弃审");
+                throw new BridgeException(409, "state_mismatch", "生成的其他出入库单已审核，请先弃审");
             }
         }
 
-        // 生成的 08/09 的来源条件（别名 r）：形态转换 cSource=形态转换；组装、拆卸按 cSource 或 cBusType 的「组装」「拆卸」前缀。
-        static string MadeFilter(string st)
+        // 形态转换单、组装单、拆卸单审核生成的其他出入库单主键（made 是 other_in 或 other_out，code 是来源单号）。
+        internal static List<int> MadeIds(object conn, VoucherKind kind, VoucherKind made, string code)
         {
-            switch (st)
+            List<int> ids = new List<int>();
+            string sql = "select r.ID from " + made.HeadTable + " r where " + MadeFilter(kind.StType) + " and r.cBusCode=?";
+            List<Dictionary<string, object>> rows = LineCap.QueryAll(conn, sql, new object[] { code });
+            for (int i = 0; rows != null && i < rows.Count; i++)
             {
-                case "15":
-                    return "r.cSource=N'形态转换'";
-                case "13":
-                    return "(r.cSource like N'组装%' or r.cBusType like N'组装%')";
-                case "14":
-                    return "(r.cSource like N'拆卸%' or r.cBusType like N'拆卸%')";
+                ids.Add(CoRows.AsId(CoRows.Col(rows[i], "ID")));
             }
-            return "r.cSource like N'%盘点%'";
+            return ids;
+        }
+
+        // 08/09 由哪种单据审核生成的唯一认法，按此顺序判断：{ 来源单据短码, 名称, cSource 模式, cBusType 模式… }。
+        // 模式是 LIKE 写法（「X%」前缀，「%X%」包含）。MadeBy、弃审前检查、单据追溯和来源单据筛选共用。
+        internal const string TransferSt = "12";
+
+        static readonly string[][] Makers = new string[][]
+        {
+            new string[] { TransferSt, "调拨单", "%调拨%", "%调拨%" },
+            new string[] { "15", "形态转换单", "%形态转换%", "%转换%" },
+            new string[] { "13", "组装单", "组装%", "组装%" },
+            new string[] { "14", "拆卸单", "拆卸%", "拆卸%" },
+            new string[] { "18", "盘点单", "%盘点%", "%盘盈%", "%盘亏%" }
+        };
+
+        // 生成的 08/09 的来源条件（别名 r）。
+        internal static string MadeFilter(string st)
+        {
+            string[] maker = Array.Find(Makers, delegate(string[] m) { return m[0] == st; });
+            StringBuilder sql = new StringBuilder("(r.cSource like N'").Append(maker[2]).Append('\'');
+            for (int i = 3; i < maker.Length; i++)
+            {
+                sql.Append(" or r.cBusType like N'").Append(maker[i]).Append('\'');
+            }
+            return sql.Append(')').ToString();
+        }
+
+        static bool Matches(string[] maker, Dictionary<string, object> head)
+        {
+            if (Like(StockMsg.Col(head, "cSource"), maker[2]))
+            {
+                return true;
+            }
+            string bus = StockMsg.Col(head, "cBusType");
+            for (int i = 3; i < maker.Length; i++)
+            {
+                if (Like(bus, maker[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool Like(string text, string pattern)
+        {
+            string part = pattern.Trim('%');
+            if (text == null)
+            {
+                return false;
+            }
+            return pattern[0] == '%' ? text.IndexOf(part, StringComparison.Ordinal) >= 0
+                : text.StartsWith(part, StringComparison.Ordinal);
         }
 
         // 读取前：AssemVouch 里的 id 若不是本类型（形态转换、组装、拆卸互相），按不存在处理（不存在的 id 交给 StockCo.Load 报 404）。
@@ -222,51 +283,15 @@ namespace U8Co
             }
         }
 
-        // 08/09 由哪种单据审核生成：调拨单（StockCo.FromTransfer）、形态转换单（cSource=形态转换，cBusType 转换入库 /
-        // 转换出库）、组装单 / 拆卸单（cSource 或 cBusType 以「组装」「拆卸」开头）、盘点单（cSource 含「盘点」或 cBusType 盘盈 / 盘亏，
-        // 未经实测）。其他单据返回空串。
+        // 本单据（其他入库单、其他出库单）由哪种单据审核生成（Makers）。其他单据返回空串。
         internal static string MadeBy(VoucherKind kind, Dictionary<string, object> head)
         {
             if (kind == null || (kind.StType != "08" && kind.StType != "09"))
             {
                 return "";
             }
-            if (StockCo.FromTransfer(head))
-            {
-                return "调拨单";
-            }
-            return MadeByStock(StockMsg.Col(head, "cSource"), StockMsg.Col(head, "cBusType"));
-        }
-
-        static string MadeByStock(string source, string bus)
-        {
-            if (Has(source, "形态转换") || Has(bus, "转换"))
-            {
-                return "形态转换单";
-            }
-            if (Starts(source, "组装") || Starts(bus, "组装"))
-            {
-                return "组装单";
-            }
-            if (Starts(source, "拆卸") || Starts(bus, "拆卸"))
-            {
-                return "拆卸单";
-            }
-            if (Has(source, "盘点") || Has(bus, "盘盈") || Has(bus, "盘亏"))
-            {
-                return "盘点单";
-            }
-            return "";
-        }
-
-        static bool Has(string text, string part)
-        {
-            return text != null && text.IndexOf(part, StringComparison.Ordinal) >= 0;
-        }
-
-        static bool Starts(string text, string part)
-        {
-            return text != null && text.StartsWith(part, StringComparison.Ordinal);
+            string[] maker = Array.Find(Makers, delegate(string[] m) { return Matches(m, head); });
+            return maker == null ? "" : maker[1];
         }
 
         static int Count(Dictionary<string, object> row, string name)

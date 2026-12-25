@@ -15,6 +15,9 @@ namespace U8Co
         // null 不过滤。
         public string MoCode;
         public string Dept;
+        public string Wh;
+        // standard、nonstandard。
+        public string MoClass;
         // 空数组不限状态；取值 planned、open、closed（同 mo_progress 的 status）。
         public string[] Statuses = new string[0];
         public bool IncludeIssued;
@@ -30,6 +33,8 @@ namespace U8Co
     {
         internal static readonly string[] DateFields = new string[] { "create", "start" };
         internal static readonly string[] StatusNames = new string[] { "planned", "open", "closed" };
+        // 下标 + 1 即订单行 MoClass（1 标准、2 非标准）。
+        internal static readonly string[] MoClasses = new string[] { "standard", "nonstandard" };
 
         internal static MoLinesArgs Parse(Dictionary<string, object> body)
         {
@@ -48,6 +53,8 @@ namespace U8Co
             a.Invs = ReportsMfgParse.Codes(body, "inv");
             a.MoCode = ReportsMfgParse.One(body, "mo_code");
             a.Dept = ReportsMfgParse.One(body, "dept");
+            a.Wh = ReportsMfgParse.One(body, "wh");
+            a.MoClass = ReportsMfgParse.Choice(body, "mo_class", null, MoClasses);
             a.Statuses = ParseStatus(GlReq.Field(body, "status"));
             a.IncludeIssued = ReportsMfgParse.Bool(body, "include_issued", false);
             a.Cursor = ParseCursor(GlReq.Field(body, "after"), a.DateField);
@@ -56,7 +63,7 @@ namespace U8Co
         }
 
         // 状态数组：没给为空数组；给了就是 1 到 3 个取值，重复的只留一个。
-        static string[] ParseStatus(object raw)
+        internal static string[] ParseStatus(object raw)
         {
             if (raw == null)
             {
@@ -108,9 +115,19 @@ namespace U8Co
             return c;
         }
 
+        // 游标里的日期口径标记；demand 只用于 mo_allocations。
         internal static int FieldMark(string dateField)
         {
+            if (dateField == "demand")
+            {
+                return 3;
+            }
             return dateField == "start" ? 2 : 1;
+        }
+
+        internal static string ClassText(int moClass)
+        {
+            return moClass >= 1 && moClass <= MoClasses.Length ? MoClasses[moClass - 1] : null;
         }
 
         internal static ApiResult Run(WorkContext ctx, ReportArgs ignored)
@@ -148,6 +165,7 @@ namespace U8Co
             item["mo_id"] = GlSql.Int(row, "mo_id");
             item["line_id"] = GlSql.Int(row, "line_id");
             item["mo_line"] = GlSql.Int(row, "mo_line");
+            item["mo_class"] = ClassText(GlSql.Int(row, "mo_class"));
             string[] texts = new string[]
             {
                 "mo_code", "create_date", "start_date", "due_date", "inv_code", "inv_name", "inv_std", "unit", "dept_code",

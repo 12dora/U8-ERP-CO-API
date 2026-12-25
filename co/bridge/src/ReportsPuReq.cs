@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 采购类报表（purchase_analysis、arrival_otif）的参数。字段名由 Requests.ReportSpecs（Specs）把关，
+    // purchase_analysis、arrival_otif 的参数（其余采购报表见 ReportsPuListReq）。字段名由 Requests.ReportSpecs（Specs）把关，
     // 这里只校验取值，登录前抛 400；处理函数里再解析一次。
     internal sealed class PuArgs
     {
@@ -30,7 +30,12 @@ namespace U8Co
         internal const string Purchase = "purchase_analysis";
         internal const string Arrival = "arrival_otif";
 
-        internal static readonly string[] Names = new string[] { Purchase, Arrival };
+        internal const string PriceHistory = "purchase_price_history";
+        internal const string Inspection = "inspection_pending";
+        internal const string Unbilled = "unbilled_receipts";
+        internal const string Daily = "purchase_receipts_daily";
+
+        internal static readonly string[] Names = new string[] { Purchase, Arrival, PriceHistory, Inspection, Unbilled, Daily };
         internal static readonly string[][] Specs = new string[][]
         {
             new string[]
@@ -41,6 +46,25 @@ namespace U8Co
             new string[]
             {
                 Requests.ReportRoot + Arrival, "date_from", "date_to", "vendor", "inv", "group_by", "overdue_limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + PriceHistory, "source", "inv", "vendor", "date_from", "date_to", "include_unverified",
+                "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + Inspection, "kind", "stage", "vendor", "inv", "date_from", "date_to", "after", "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + Unbilled, "basis", "include_opening", "vendor", "inv", "wh", "date_from", "date_to", "after",
+                "limit"
+            },
+            new string[]
+            {
+                Requests.ReportRoot + Daily, "date_from", "date_to", "group_by", "by", "vendor", "inv", "wh",
+                "include_unverified", "limit"
             }
         };
         static readonly string[] Dims = new string[] { "material", "vendor", "month" };
@@ -62,18 +86,40 @@ namespace U8Co
             {
                 ParseArrival(body);
             }
+            else
+            {
+                ReportsPuListReq.Check(name, body);
+            }
         }
 
-        // 两张报表都按采购管理（PU）登录。不是这一组的报表返回 null。
+        // 待检队列按质量管理（QM）登录，其余按采购管理（PU）。不是这一组的报表返回 null。
         internal static string SubOf(string name, Dictionary<string, object> body)
         {
+            if (name == Inspection)
+            {
+                return "QM";
+            }
             return Owns(name) ? "PU" : null;
+        }
+
+        // 价格历史按来源单据、待检队列按种类和阶段分权限规则；不是这两张返回 null（其余规则键见 PermRegistry）。
+        internal static string RuleKey(string name, Dictionary<string, object> body)
+        {
+            if (name == PriceHistory)
+            {
+                return "report:" + name + ":" + ReportsPuListReq.SourceOf(body);
+            }
+            return name == Inspection ? "report:" + name + ":" + ReportsPuListReq.QueueOf(body) : null;
         }
 
         internal static void AddRunners(Dictionary<string, Func<WorkContext, ReportArgs, ApiResult>> map)
         {
             map.Add(Purchase, ReportsPuPurchase.Run);
             map.Add(Arrival, ReportsPuArrival.Run);
+            map.Add(PriceHistory, ReportsPuPrice.Run);
+            map.Add(Inspection, ReportsPuInspect.Run);
+            map.Add(Unbilled, ReportsPuUnbilled.Run);
+            map.Add(Daily, ReportsPuDaily.Run);
         }
 
         internal static PuArgs ParsePurchase(Dictionary<string, object> body)

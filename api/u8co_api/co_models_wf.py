@@ -147,18 +147,27 @@ class CoLoadSource(BaseModel):
     code: str = Field(description="来源单据编号")
 
 
+MASKED_FIELDS_HELP = "按 U8 字段权限置为 null 的字段名（排序去重）。操作员对本单据没有受限字段时省略"
+
+
 class CoMergeSource(BaseModel):
+    """合并检验的一条合并明细；检验单读取与参照它生成不良品处理单的响应共用。无权查看的字段省略，字段名见 masked_fields。"""
+
     model_config = _OUT
     source_line_id: int = Field(description="合并来源行主键，即参照生单时的 source_line_id")
-    mo_code: str = Field(description="来源生产订单号")
-    mo_seq: int = Field(description="来源生产订单行号（SortSeq）")
-    mo_detail_id: int = Field(description="来源生产订单行主键 MoDId")
-    inspect_code: str = Field(description="来源产品报检单号")
-    qualified: float = Field(description="该来源的合格数量")
-    concession: float = Field(description="该来源的让步接收数量")
-    stocked: float = Field(description="该来源的累计入库数量")
-    remaining: float = Field(description="剩余可入库数量：合格 + 让步接收 − 累计入库，不小于 0")
-    done: bool = Field(description="U8 是否已把该来源标为入库完毕，为 true 时不能再生单")
+    mo_code: str | None = Field(None, description="产品检验单：来源生产订单号")
+    mo_seq: int | None = Field(None, description="产品检验单：来源生产订单行号（SortSeq）")
+    mo_detail_id: int | None = Field(None, description="产品检验单：来源生产订单行主键 MoDId")
+    arrival_code: str | None = Field(None, description="来料检验单：来源到货单号")
+    arrival_line_id: int | None = Field(None, description="来料检验单：来源到货单行主键 Autoid")
+    inspect_code: str | None = Field(None, description="来源报检单号")
+    qualified: float | None = Field(None, description="该来源的合格数量")
+    concession: float | None = Field(None, description="该来源的让步接收数量")
+    stocked: float | None = Field(None, description="该来源的累计入库数量")
+    remaining: float | None = Field(None, description="剩余可入库数量：合格 + 让步接收 − 累计入库，不小于 0")
+    done: bool | None = Field(None, description="U8 是否已把该来源标为入库完毕，为 true 时不能再生成蓝字入库单，红字退回不受限")
+    unqualified: float | None = Field(None, description="该来源的不良数量")
+    reject_remaining: float | None = Field(None, description="还没有生成不良品处理单的不良数量，已生成时为 0")
 
 
 class CoLoadOut(BaseModel):
@@ -182,7 +191,7 @@ class CoLoadOut(BaseModel):
     lines_truncated: bool | None = Field(None, description="为 true 时明细超过 500 行，只返回前 500 行")
     merge_sources: list[CoMergeSource] | None = Field(
         None,
-        description="合并检验（BMERGECHECKFLAG=1）的产品检验单：每个合并来源一项，参照生成产成品入库时按来源逐行。其它不返回",
+        description="合并检验（BMERGECHECKFLAG=1）的检验单：每条合并明细一项，参照生成产成品入库、不良品处理单时 source_line_id 取它。其它不返回",
     )
     allocations: list[dict] | None = Field(
         None,
@@ -200,7 +209,7 @@ class CoLoadOut(BaseModel):
     )
     masked_fields: list[str] | None = Field(
         None,
-        description="按 U8 字段权限置为 null 的字段名（排序去重）。操作员对本单据没有受限字段时省略",
+        description=MASKED_FIELDS_HELP,
     )
 
 

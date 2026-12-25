@@ -8,7 +8,8 @@ namespace U8Co
     // 有行没展开子件（存货没有有效的标准 BOM）时加 warnings。
     internal static class MoCreateOut
     {
-        public static ApiResult Result(VoucherKind kind, int id, List<Dictionary<string, object>> rows)
+        // ask：新增请求（参照生单没有），用来核对数量。
+        public static ApiResult Result(VoucherKind kind, int id, List<Dictionary<string, object>> rows, MoCreateAsk ask = null)
         {
             List<object> details = new List<object>();
             List<object> warnings = new List<object>();
@@ -23,10 +24,17 @@ namespace U8Co
                 {
                     released++;
                 }
-                if (n == 0)
+                // 非标准订单可以没有子件，不提示。
+                if (n == 0 && CoRows.Col(rows[i], "MoClass") != "2")
                 {
                     warnings.Add("第 " + ((int)line["sort_seq"]).ToString(CultureInfo.InvariantCulture)
                         + " 行没有展开子件（存货没有有效的标准 BOM），allocates 为 0");
+                }
+                // 行按行号回读，与请求同序；浮动换算率的辅计量会让 U8 重算数量。
+                if (ask != null && i < ask.Lines.Count && (decimal)line["qty"] != ask.Lines[i].Qty)
+                {
+                    warnings.Add("第 " + BomReq.Num((int)line["sort_seq"]) + " 行 U8 按辅计量换算后的数量为 "
+                        + MoCompPlan.Dec((decimal)line["qty"]) + "，与请求不同");
                 }
                 details.Add(line);
             }

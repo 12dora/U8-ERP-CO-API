@@ -9,8 +9,6 @@ namespace U8Co
     {
         // VoucherCO_PU 的 vouchertype 枚举：采购订单 1、到货单 2、采购发票 4 已实测；请购单 0 是推断，未经实测。
         internal const int Vt = 0;
-        // true：读取走 CO 的 GetVoucherDataById（同采购订单）；false：只走 SQL。CO 读取不通时改成 false，未经实测。
-        static readonly bool LoadByCo = true;
         const string LineClosedSql = "select top 1 convert(varchar(20), s.AutoID) from PU_AppVouchs s "
             + "where s.ID=? and s.cbcloser is not null and ltrim(rtrim(s.cbcloser))<>''";
         // 已被采购订单参照（PO_Podetails.iAppIds），或已有累计订货、合同、询价数量。
@@ -29,24 +27,16 @@ namespace U8Co
             {
                 throw new BridgeException(404, "not_found", "单据不存在");
             }
-            if (!LoadByCo)
-            {
-                return SqlLoad(ctx, kind, id, snap);
-            }
-            object info = null;
-            object co = null;
             object[] doms = new object[2];
             try
             {
-                doms[0] = Rows.NewDom();
-                doms[1] = Rows.NewDom();
-                PuSession.Open(ctx, Vt, false, out info, out co);
-                PurchaseCo.ReadPu(co, doms, id, ctx.Item);
+                ViewRead.Load(ctx.Conn, kind, id, doms);
                 return CoRows.Pack(kind, id, snap, doms);
             }
             finally
             {
-                Release(info, co, doms);
+                ComUtil.Final(doms[1]);
+                ComUtil.Final(doms[0]);
             }
         }
 
@@ -183,33 +173,6 @@ namespace U8Co
         internal static bool Verified(Dictionary<string, object> row)
         {
             return CoRows.Col(row, "verifier").Length > 0;
-        }
-
-        // LoadByCo=false 时的读取：表头、表体各一条 SELECT，表体最多 500 行。
-        static ApiResult SqlLoad(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> snap)
-        {
-            Dictionary<string, object> head = Rows.One(ctx.Conn, "select * from PU_AppVouch where ID=?", new object[] { id });
-            if (head == null)
-            {
-                throw new BridgeException(404, "not_found", "单据不存在");
-            }
-            List<Dictionary<string, object>> lines = Rows.Query(ctx.Conn,
-                "select * from PU_AppVouchs where ID=? order by AutoID", new object[] { id }, 501)
-                ?? new List<Dictionary<string, object>>();
-            Dictionary<string, object> body = new Dictionary<string, object>();
-            body["ok"] = true;
-            body["type"] = kind.Name;
-            body["id"] = id;
-            body["code"] = CoRows.Col(snap, "code");
-            body["head"] = head;
-            if (lines.Count > 500)
-            {
-                lines.RemoveAt(500);
-                body["lines_truncated"] = true;
-            }
-            body["lines"] = lines;
-            body["state"] = CoRows.StateOf(snap);
-            return ApiResult.Ok(body);
         }
 
         static void Release(object info, object co, object[] doms)

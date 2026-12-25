@@ -38,10 +38,10 @@ BANNED = {
     "sale_invoice": _ban("SBVID", "cSBVCode", "cChecker", "dverifydate"),
     "material_out": _ban("ID", "cCode", "cHandler", "dVeriDate"),
     "product_in": _ban("ID", "cCode", "cHandler", "dVeriDate"),
-    # 采购发票的表头走 co_gen_source 的白名单，这里只管明细；cPBVCode 不能进禁用名单。
+    # 采购发票的表头走 co_gen_purchase 的白名单，这里只管明细；cPBVCode 不能进禁用名单。
     "purchase_invoice": _ban("PBVID", "cVerifier", "cAuditDate"),
     "arrival": _ban("ID", "cCode", "cverifier", "cAuditDate"),
-    # 采购退货单，表头另走到货单白名单（check_arrival）。
+    # 采购退货单，表头另走到货单白名单（co_gen_purchase.check_return）。
     "purchase_return": _ban("ID", "cCode", "cverifier", "cAuditDate"),
     # 退货单，表头表体另走 check_sale_return 白名单。
     "sale_return": _ban("DLID", "cDLCode", "cVerifier", "dverifydate"),

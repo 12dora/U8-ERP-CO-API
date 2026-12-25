@@ -10,6 +10,7 @@ from typing import Any
 
 from co.client.tests.test_u8co_update_close_gen import _AUTH, SECRET, _argv, _assert_signed, make_call, _run_main, _Running
 from co.client.u8co_cli import _parser
+from co.client.u8co_cli_gl_arc import parse_filters
 from co.client.u8co_cli_lookup import parse_codes, parse_ids, search_query
 from co.client.u8co_client import U8Call, U8CoClient
 from co.client.u8co_kinds import PARITY_KINDS
@@ -141,6 +142,25 @@ class SearchDefinesTests(unittest.TestCase):
         for flags in (("--define", "define1"), ("--define", "=x"), twice):
             with self.subTest(flags=flags), self.assertRaises(SystemExit):
                 search_query(_parser().parse_args(_argv("search", "--type", "sale_order", *flags)))
+
+
+class SourceFilterTests(unittest.TestCase):
+    def test_search_source_fields(self) -> None:
+        query = SearchQuery("purchase_in", source_type="purchase_order", source_id=7)
+        body = search_body(make_call(), query)
+        self.assertEqual((body["source_type"], body["source_id"]), ("purchase_order", 7))
+        flags = [*_argv("search"), "--type", "purchase_in", "--source-type", "arrival", "--source-code", "DEMO-001"]
+        parsed = search_query(_parser().parse_args(flags))
+        self.assertEqual((parsed.source_type, parsed.source_code, parsed.source_id), ("arrival", "DEMO-001", None))
+
+    def test_positional_arguments_keep_their_places(self) -> None:
+        query = SearchQuery("purchase_in", "", "", "", "", "", "", "", "2026-01-01")
+        self.assertEqual((query.date_from, query.source_type), ("2026-01-01", ""))
+
+    def test_list_source_id_is_integer(self) -> None:
+        self.assertEqual(parse_filters(["source_type=arrival", "source_id=7"]), {"source_type": "arrival", "source_id": 7})
+        with self.assertRaises(SystemExit):
+            parse_filters(["source_id=a"])
 
 
 class BatchTests(unittest.TestCase):

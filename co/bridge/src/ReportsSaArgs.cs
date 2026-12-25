@@ -138,7 +138,7 @@ namespace U8Co
             return raw == null ? fallback : GlReq.IntIn(raw, key, min, max);
         }
 
-        static bool Bool(Dictionary<string, object> body, string key, bool fallback)
+        internal static bool Bool(Dictionary<string, object> body, string key, bool fallback)
         {
             object raw = GlReq.Field(body, key);
             if (raw == null)

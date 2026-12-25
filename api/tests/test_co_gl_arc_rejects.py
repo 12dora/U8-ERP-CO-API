@@ -138,6 +138,12 @@ _REJECTS = (
     ("/v1/co/stock/current", _auth(inv="")),
     ("/v1/co/stock/current", _auth(limit=1000)),
     ("/v1/co/stock/current", _auth(after=-1)),
+    ("/v1/co/stock/current", _auth(changed_since="abc")),
+    ("/v1/co/stock/position_moves", _auth(doc_id=5)),
+    ("/v1/co/stock/position_moves", _auth(doc_type="nope")),
+    ("/v1/co/stock/position_moves", _auth(position="A\n")),
+    ("/v1/co/stock/position_moves", _auth(date_to="9999-12-31")),
+    ("/v1/co/stock/position_moves", _auth(date_from="2026-09-02", date_to="2026-09-01")),
     ("/v1/co/vouchers/create", _auth(type="material_out", head={"a": "b"}, lines=[{"a": 1}])),
     ("/v1/co/vouchers/delete", _auth(type="qm_incoming_reject", id=0)),
     ("/v1/co/vouchers/verify", _auth(type="purchase_invoice", id=1, action="review")),
@@ -180,4 +186,16 @@ def test_gl_red_amounts_reach_the_bridge(lines: tuple) -> None:
     fake = FakeBridge()
     made = _client(fake).post(_GL + "create", json=_create(*lines))
     assert made.status_code == 200, made.text
+    assert len(fake.calls) == 1
+
+
+def test_latest_request_date_and_position_text_are_forwarded() -> None:
+    """请求日期最晚 9999-12-30；货位前缀按文本收。登录日期超限同样拒绝。"""
+    fake = FakeBridge()
+    client = _client(fake)
+    path = "/v1/co/stock/position_moves"
+    sent = client.post(path, json=_auth(date_to="9999-12-30", position="一区_%"))
+    assert sent.status_code == 200, sent.text
+    assert len(fake.calls) == 1
+    assert client.post(path, json=_auth(date="9999-12-31")).status_code == 400
     assert len(fake.calls) == 1

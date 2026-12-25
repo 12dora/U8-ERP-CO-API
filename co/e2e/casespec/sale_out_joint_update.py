@@ -11,6 +11,7 @@ sale-out-joint-update：挑一个不管货位的仓库里可用量 >= 4 的可�
 （有销售管理已结账的月份时）发货日期改到结账月份 → 409 period_closed（写入策略 sameMonth 为 block 的通道上桥先答
 409 cross_month，detail 是发货单的新日期），快照不变 →
 带 unverify 改发货日期 → 200、出库单未审核、发货日期为登录日期（之后重新审核，供清理弃审）→
+带 reverify 给出库行换项目 → 200、行上是新项目、仍已审核（账套没有两个未关闭项目时不测）→
 清理：弃审、删除出库单，弃审删除发货单、订单。清理前按发货行对账（sale_out_hdefine_update._reconcile）。
 步骤 kind 为 "custom"，sql_name 是操作名（SALE_OUT_JOINT_OPS 并入 ops_run）。挑不到数据记 N/A。
 """
@@ -28,6 +29,7 @@ from co.e2e.casespec.sale_out_hdefine_update import _gone, _reconcile, _State
 from co.e2e.casespec.sale_out_joint_update_sql import closed_month_sql, out_line_sql, snap_sql
 from co.e2e.casespec.stock_plus import _SALE_TAGS, _dispatch, _Fail, _NotApplicable, _Run, _sale_order, _sale_out
 from co.e2e.casespec.stock_plus_sql import safe_lot
+from co.e2e.casespec.stock_project import _projects, _want_project
 
 _GEN = "/v1/vouchers/generate"
 _CREATE = "/v1/vouchers/create"
@@ -177,6 +179,21 @@ def _unverify(run: _Run, doc: _Doc) -> str:
     return f"带 unverify 改完未审核、发货日期 {today}"
 
 
+def _project(run: _Run, doc: _Doc) -> str:
+    """复合修改同时换项目：项目在同一事务的第一次写之前锁定复核。"""
+    try:
+        ref = _projects(run).first
+    except _NotApplicable:
+        return "账套没有可用项目，未测复合修改换项目"
+    body = doc.body(3, None, reverify=True)
+    body["lines"][0].update(ref)
+    run.ok(_UPDATE, body, "带 reverify 换项目")
+    _want_project(run, ("sale_out", doc.out), ref, "复合修改换项目")
+    if not _snap(run, doc)[4]:
+        raise _Fail("带 reverify 换项目后出库单应仍已审核")
+    return "带 reverify 换项目后仍已审核"
+
+
 def _run_body(run: _Run, state: _State) -> tuple[str, str]:
     doc = _make(run, state)
     day = _other_day(run.env.today)
@@ -187,8 +204,9 @@ def _run_body(run: _Run, state: _State) -> tuple[str, str]:
     closed = _reverify(run, doc, fh0, state)
     sa_closed = _dispatch_closed(run, doc)
     off = _unverify(run, doc)
+    project = _project(run, doc)
     return "PASS", (
-        f"出库单 {doc.out}：预演不落库；出库与发货同改 2→3、两张单日期 {day}（幂等重放同一张）；{atomic}；减回 2；已审核不带 reverify 409，带 reverify 改到 3 仍已审核；{closed}；{sa_closed}；{off}"
+        f"出库单 {doc.out}：预演不落库；出库与发货同改 2→3、两张单日期 {day}（幂等重放同一张）；{atomic}；减回 2；已审核不带 reverify 409，带 reverify 改到 3 仍已审核；{closed}；{sa_closed}；{off}；{project}"
     )
 
 
@@ -218,7 +236,7 @@ def sale_out_joint_cases() -> list[CaseSpec]:
     step = Step("custom", sql_name="sale_out_joint_update", id_from="none")
     title = (
         "销售出库单（参照发货单）复合修改：出库单与发货单同改日期、加减数量同一事务（预演不落库、幂等重放），"
-        "后一步被 U8 拒绝时整笔回滚（发货日期、ufts 不变），已审核的带 reverify 先弃审改完再审核、带 unverify 改完不审核，"
+        "后一步被 U8 拒绝时整笔回滚（发货日期、ufts 不变），已审核的带 reverify 先弃审改完再审核、带 unverify 改完不审核，可同时换项目，"
         "库存或销售已结账月份 409"
     )
     return [CaseSpec("sale-out-joint-update", title, (), (step,), True, tags=_SALE_TAGS, routes=_ROUTES)]

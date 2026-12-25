@@ -5,7 +5,7 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 
 本页报表分三组，所有报表只查数据库，不调用 U8 组件，也不写数据：
 
-- 生产类：`bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`production_daily`。
+- 生产类：`bom`、`mo_progress`、`mo_consumption`、`mo_lines`、`mo_allocations`、`material_check`、`production_daily`。
 - 质量统计：`qm_indicators`、`qm_pass_rate`。
 - 成本类：`cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip`。
 
@@ -18,11 +18,12 @@ summary: 物料清单、生产订单、产成品入库、检验统计，以及�
 `production_daily`、`mo_progress`、`mo_consumption` 是聚合结果，没有游标（不收 `after`）。最多返回 `limit` 行，超过时 `truncated` 为 true。响应都有 `ok`、`items`、`count`、`truncated`。
 
 - 数量是六位小数，单位是存货主计量单位（`unit`）。吨、万件等换算以及完工率、单耗、差异都由调用方算。
-- `date_from` 必填，`date_to` 缺省为 `date`，早于 `date_from` 时返回 400 `bad_request`。
+- `production_daily`、`mo_progress`、`mo_consumption`、`mo_lines` 必须提供 `date_from`，`date_to` 缺省为登录日期，早于 `date_from` 时返回 400 `bad_request`。`mo_allocations` 的两个日期均可省略，缺省不限。`material_check` 不收 `date_from`，`as_of` 和 `date_to` 均缺省为登录日期。
 - 数据权限按存货逐行过滤，只统计有权限的行（比单据级「表体有一行放行就保留」更严）。受控而没有授权的对象使结果为空，不报错。
 - 数据权限对象：
   - `production_daily` 同产成品入库单（部门、仓库、存货必需；客户、供应商、业务员、收发类别可空）。
   - `mo_progress`、`mo_consumption`、`mo_lines` 同生产订单（存货必需；部门、仓库可空）。
+  - `mo_allocations`、`material_check` 见各自页面内容。
 
 ### 质量统计报表 {#qm-common}
 
@@ -99,9 +100,8 @@ POST reports/bom
 - 该日期没有已审核的物料清单返回 404 `not_found`。
 - 同一存货有多个物料（自由项不同）时，先取不带自由项的，再取最高版本。
 - 按层级、母件、序号、子件排序。已在路径上的子件不再展开（防环）；每个母件只查一次。
-- 母件存货不在数据授权内返回 403；不在授权内的子件不列出，也不展开。
 
-**权限**：功能权限 `BO01001Q`；数据权限按存货。
+**权限**：需要 `BO01001Q`。清单模块 `BO` 不按存货数据权限过滤母件和子件。
 
 ## 生产订单完工状况 {#mo_progress}
 
@@ -201,6 +201,7 @@ POST reports/mo_lines
 | `items[].mo_code`、`items[].mo_line` | 订单号、行号 |
 | `items[].create_date`、`items[].start_date`、`items[].due_date` | 制单、开工、完工日期 |
 | `items[].inv_code`、`items[].inv_name`、`items[].inv_std`、`items[].unit` | 产品存货 |
+| `items[].mo_class` | 订单类别。`standard` 为标准订单，`nonstandard` 为非标准订单，其他类别或未填写时为 `null` |
 | `items[].dept_code`、`items[].dept_name` | 生产部门 |
 | `items[].wh_code`、`items[].wh_name` | 预入仓库 |
 | `items[].qty` | 订单数量 |
@@ -228,6 +229,109 @@ POST reports/mo_lines
 - U8「生产订单明细表」只列已审核且未关闭的订单行，日期条件是开工日期。`date_field=start`、`status=["open"]` 为同一范围。
 
 **权限**：功能权限 `MO04002_01`；数据权限同生产订单，按订单行过滤。
+
+## 生产订单子件明细 {#mo_allocations}
+
+按子件行列出生产订单的应领、已领和未领数量，可带现存量、在途和缺料。副产品不列。
+
+```op
+POST reports/mo_allocations
+```
+
+<!-- params -->
+
+**输出**
+
+| 列 | 含义 |
+| --- | --- |
+| `date_field` | 回显日期口径 |
+| `items[].mo_id`、`items[].line_id`、`items[].allocate_id` | 生产订单 id、订单行 id、子件行 id |
+| `items[].mo_code`、`items[].mo_line`、`items[].mo_class` | 订单号、行号、类别（`standard`、`nonstandard`，其他类别或未填写时为 `null`） |
+| `items[].status`、`items[].closed` | 订单行状态（同 [`mo_progress`](#mo_progress)）、是否已关闭 |
+| `items[].inv_code`、`items[].inv_name` | 产品 |
+| `items[].dept_code`、`items[].dept_name` | 生产部门 |
+| `items[].seq`、`items[].op_seq` | 子件行号、工序行号 |
+| `items[].comp_code`、`items[].comp_name`、`items[].comp_std`、`items[].unit` | 子件及其主计量单位 |
+| `items[].wh_code`、`items[].wh_name` | 子件领料仓库 |
+| `items[].wip_type` | 供应类型（取值见[物料清单](../production/bom.md)） |
+| `items[].demand_date` | 需求日期：子件开始需求日期，空时取订单行开工日期、再取制单日期 |
+| `items[].required`、`items[].issued`、`items[].remaining` | 应领数量、已领数量（U8 累计）、未领数量（应领减已领，超领为 0） |
+| `items[].has_substitutes` | 是否登记了替代料 |
+| `items[].on_hand`、`items[].on_the_way` | `include_stock` 时给出：现存量（不含冻结）、需求日期及以前的预计入库 |
+| `items[].other_demand` | `include_stock` 时给出：需求日期及以前的销售订单、发货单未出库数量 |
+| `items[].mo_demand` | `include_stock` 时给出：排到本行为止的生产订单子件未领合计 |
+| `items[].shortage` | `include_stock` 时给出：本行缺料数量 |
+| `next` | 下一页游标 |
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "status": ["open"], "include_stock": true, "only_short": true}
+```
+
+```json 响应
+{"ok": true, "date_field": "demand",
+ "items": [{"mo_id": 601, "line_id": 7001, "allocate_id": 9001, "mo_code": "0000000201", "mo_line": 1, "mo_class": "standard",
+   "status": "open", "closed": false, "inv_code": "I0001", "inv_name": "样品物料", "dept_code": "D901", "dept_name": "生产部",
+   "seq": 10, "op_seq": "0000", "comp_code": "I0002", "comp_name": "样品原料", "comp_std": "25kg", "unit": "千克",
+   "wh_code": "W01", "wh_name": "原料库", "wip_type": 3, "demand_date": "2026-09-05", "required": 1000.0, "issued": 200.0,
+   "remaining": 800.0, "has_substitutes": false, "on_hand": 500.0, "on_the_way": 100.0, "other_demand": 0.0,
+   "mo_demand": 800.0, "shortage": 200.0}],
+ "next": null}
+```
+
+- 按 `date_field` 指定的日期、子件行 id 升序。没有该日期的行不在结果里。游标不能跨 `date_field` 使用。
+- `only_open` 只要订单行没有关闭、且应领大于已领的行。
+- 现存量、在途、占用的口径和[库存展望](stock.md)相同：冻结不算现存量；订单是否要求已审核按库存选项；`stock_wh` 只取指定仓库，此时没有仓库的采购订单、销售订单不计入。
+- **多张订单争用同一库存**：同一子件按需求日期先后累计占用，日期相同按子件行 id。占用包括全部未结生产订单子件（不受本次过滤条件限制），以及需求日期及以前的销售订单、发货单未出库数量。`shortage` = `mo_demand + other_demand − on_hand − on_the_way`，小于 0 记 0，大于 `remaining` 记 `remaining`。
+- 本行不计入预计出库（订单状态不计，或领料仓库不在 `stock_wh` 内）时 `mo_demand` 为 null，`shortage` 在未领为 0 时给 0、否则为 null。没有该存货的库存数据权限时库存各列为 null。
+- `only_short` 只返回 `shortage` 大于 0 的行，翻页照常。
+- 查询库存时，每批最多处理 500 个存货。单批未结收发记录达到 200000 行时返回 400 `bad_request`「未结单据过多，请缩小查询范围」。
+
+**权限**：功能权限 `MO04002_01`、`MO03005Q` 任一；数据权限同生产订单，按订单行过滤，子件另按存货、仓库过滤。`include_stock` 另需[库存展望](stock.md)的功能权限，库存数据按库存展望的数据权限过滤。
+
+## 用料检查 {#material_check}
+
+给出一组拟生产的产品和数量（还没有下订单），按物料清单算出各子件的需求，并和现存量、在途、已有占用比较。
+
+```op
+POST reports/material_check
+```
+
+<!-- params -->
+
+**输出**
+
+| 列 | 含义 |
+| --- | --- |
+| `as_of`、`date_to`、`levels` | 回显物料清单日期、供需截止日期、展开层数 |
+| `items[].comp_code`、`items[].comp_name`、`items[].comp_std`、`items[].unit` | 子件 |
+| `items[].level`、`items[].expanded` | 出现的最浅层级、它的下级子件是否已计入本次清单 |
+| `items[].required` | 需求数量，全部产品合计 |
+| `items[].on_hand`、`items[].on_the_way`、`items[].demand` | 现存量、截至 `date_to` 的预计入库、预计出库 |
+| `items[].available` | `on_hand + on_the_way − demand` |
+| `items[].shortage` | 缺料数量：需求超出可用量的部分（可用量为负按 0） |
+| `no_bom` | 在 `as_of` 没有已审核主物料清单的产品 |
+| `truncated` | 为 true 表示结果不全：任一产品展开超过 5000 行、经过的虚拟件超过 5000 个，或单批物料清单查询达到 50000 行 |
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "items": [{"inv": "I0001", "qty": 500}], "levels": 3, "date_to": "2026-09-30"}
+```
+
+```json 响应
+{"ok": true, "as_of": "2026-09-01", "date_to": "2026-09-30", "levels": 3,
+ "items": [{"comp_code": "I0002", "comp_name": "样品原料", "comp_std": "25kg", "unit": "千克", "level": 1, "expanded": false,
+   "required": 1000.0, "on_hand": 500.0, "on_the_way": 100.0, "demand": 0.0, "available": 600.0, "shortage": 400.0}],
+ "no_bom": [], "truncated": false}
+```
+
+- 物料清单版本的取法同 [`bom`](#bom)。`levels` 缺省 1（单层）。
+- 变动用量 = 母件数量 × 基本用量 × (1 + 子件损耗率) ÷ (1 − 母件损耗率)；固定用量不随母件数量变，也不计母件损耗。
+- 副产品不计。有下级清单的虚拟件不列，直接换成它的子件，不占层数（清单里只有副产品时没有子件可列）。替代料不考虑。
+- 多层展开是毛需求：子件自身有库存时不冲减它下级的需求。
+- 现存量、在途、占用的口径同 [`mo_allocations`](#mo_allocations)。没有库存数据权限的子件库存各列为 null。
+- 查询库存时，每批最多处理 500 个存货。单批未结收发记录达到 200000 行时返回 400 `bad_request`「未结单据过多，请缩小查询范围」。
+- 用量分母为 0、变动用量的母件损耗率不小于 100%，或用量计算溢出时，无法计算的子件返回 409 `state_mismatch`。
+
+**权限**：功能权限 `BO01001Q`，另需[库存展望](stock.md)的功能权限。清单模块 `BO` 不控制存货（见 [U8 权限](../../guide/permissions.md)），产品和子件清单不按存货数据权限过滤；库存各列按库存展望的数据权限：没有某子件的库存存货权限时该子件这几列为 null，仓库只计有权限的。
 
 ## 产成品入库日报 {#production_daily}
 
@@ -577,7 +681,7 @@ POST reports/cost_wip
 | `bom` | SA |
 | `production_daily` | ST |
 | `mo_progress`、`mo_consumption` | 同生产订单的 `vouchers/load` |
-| `mo_lines` | MO |
+| `mo_lines`、`mo_allocations`、`material_check` | MO |
 | `qm_indicators`、`qm_pass_rate` | 同对应 `kind` 的检验单列表（来料检验单、产品检验单） |
 | `cost_unit`、`ca_inputs`、`cost_finished`、`cost_wip` | GL |
 

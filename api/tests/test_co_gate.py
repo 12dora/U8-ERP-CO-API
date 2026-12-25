@@ -182,6 +182,11 @@ def _stock(_payload: dict) -> dict:
     return {"ok": True, "items": [row], "next": 20, "watermark": "25131155"}
 
 
+def _moves(_payload: dict) -> dict:
+    row = {"id": 30, "doc_type": "other_out", "doc_id": 5, "direction": "out", "position": "A1", "qty": "2"}
+    return {"ok": True, "items": [row], "next": None, "watermark": "25131155"}
+
+
 def _locked(payload: dict) -> dict:
     locking = payload["action"] == "lock"
     return {
@@ -222,6 +227,7 @@ _BUILDERS = {
     **CUSTOMER_BUILDERS,
     "/v1/vouchers/list": _voucher_listed,
     "/v1/stock/current": _stock,
+    "/v1/stock/position_moves": _moves,
     "/v1/health": lambda _payload: {"ok": True, "version": "test"},
     "/v1/login-check": _login_out,
     "/v1/sale-orders/verify": _verified,

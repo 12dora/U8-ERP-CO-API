@@ -223,7 +223,21 @@ namespace U8Co
             try
             {
                 code = HeadCode(headDom, kind);
-                return EditMsg.Saved(ctx, kind, id, null, 0);
+            }
+            catch (Exception ex)
+            {
+                // 单号只用于回读失败时的消息，读不到不影响结果。
+                CoRows.Note(ctx.Item, "HeadCode " + ex.Message);
+            }
+            return AfterSaved(ctx, kind, id, code, null, 0);
+        }
+
+        // code：已保存单据的单号，回读失败时写进消息。source：参照生单的来源类型与第一张来源的主键；新增、修改是 null、0。
+        static ApiResult AfterSaved(WorkContext ctx, VoucherKind kind, int id, string code, VoucherKind source, int sourceId)
+        {
+            try
+            {
+                return EditMsg.Saved(ctx, kind, id, source, sourceId);
             }
             catch (Exception ex)
             {

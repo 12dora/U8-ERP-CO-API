@@ -29,7 +29,7 @@ namespace U8Co
         // 该报表要遮的范围；不遮（或不是这些报表）返回 null。
         internal static ColScope ScopeOf(WorkItem item, string name)
         {
-            return SaleScope(item, name) ?? StockScope(item, name) ?? PermColumnIa.ScopeOf(name);
+            return SaleScope(item, name) ?? PurchaseScope(item, name) ?? StockScope(item, name) ?? PermColumnIa.ScopeOf(name);
         }
 
         static ColScope SaleScope(WorkItem item, string name)
@@ -52,13 +52,37 @@ namespace U8Co
             }
         }
 
-        static ColScope StockScope(WorkItem item, string name)
+        static ColScope PurchaseScope(WorkItem item, string name)
         {
             switch (name)
             {
                 case "purchase_analysis":
                     bool receipt = PermColumnMap.BodyText(item, "source") == "receipt";
                     return new ColScope("", Join(receipt ? PermColumnMap.PurchaseIn : PuInvoice, PuStat), PuStat);
+                case "purchase_price_history":
+                    return new ColScope("", PriceObjects(PermColumnMap.BodyText(item, "source")));
+                case "unbilled_receipts":
+                    return new ColScope("", PermColumnMap.PurchaseIn);
+                case "purchase_receipts_daily":
+                    return new ColScope("", Join(PermColumnMap.PurchaseIn, PuStat), PuStat);
+                default:
+                    return null;
+            }
+        }
+
+        static string[] PriceObjects(string source)
+        {
+            if (source == "order")
+            {
+                return PermColumnMap.KeysOfType("purchase_order");
+            }
+            return source == "receipt" ? PermColumnMap.PurchaseIn : PuInvoice;
+        }
+
+        static ColScope StockScope(WorkItem item, string name)
+        {
+            switch (name)
+            {
                 case "ia_anomalies":
                     return new ColScope("unbilled", PermColumnMap.PurchaseIn);
                 case "stock_summary":

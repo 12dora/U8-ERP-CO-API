@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
+using System.Globalization;
 using System.Text;
 
 namespace U8Co
@@ -19,6 +21,72 @@ namespace U8Co
             CheckEvents();
             CheckOptions();
             CheckPerm();
+            CheckIncoming();
+        }
+
+        // 在途数量：直接入库、到货、经到货入库、退货、拒收、超收。按列名代入 SQL 里的两个表达式求值。
+        // 订单行 { iQuantity, iReceivedQTY, iArrQTY, freceivedqty, fPoRetQuantity }（空串为 NULL）；
+        // 到货、退货行 { iQuantity, fRefuseQuantity, fValidInQuan }；want 是 { 订单行在途, 各到货、退货行在途 }。
+        static void CheckIncoming()
+        {
+            Incoming("ordered", Po("100,,,,"), "100");
+            Incoming("direct receipt", Po("100,30,,,"), "70");
+            Incoming("arrived", Po("100,,60,,"), "40,60", "60,,");
+            Incoming("direct, arrival, received", Po("100,30,60,20,"), "10,40", "60,,20");
+            Incoming("return before receipt", Po("100,,80,,20"), "20,100,-20", "100,,", "-20,,");
+            Incoming("return after receipt", Po("100,,80,100,20"), "20,0,-20", "100,,100", "-20,,");
+            Incoming("red receipt, order total reduced", Po("100,,80,80,20"), "20,0,0", "100,,100", "-20,,-20");
+            Incoming("red receipt, order total kept", Po("100,,80,100,20"), "20,0,0", "100,,100", "-20,,-20");
+            Incoming("part received, return", Po("100,,80,50,20"), "20,50,-20", "100,,50", "-20,,");
+            Incoming("rejected", Po("100,,100,,"), "0,80", "100,20,");
+            Incoming("rejected, arrival reduced", Po("100,,80,,"), "20,80", "100,20,");
+            Incoming("over receipt", Po("100,,100,101,"), "-1,-1", "100,,101");
+            StockForecastArgs a = ReportsStockForecastReq.Parse(Body("{}"));
+            string sql = ReportsStockForecastSql.Page(null, a, "2026-12-08", Off, new List<object>());
+            Expect("incoming sql", All(sql.Contains(ReportsStockForecastSql.PoLeft), sql.Contains(ReportsStockForecastSql.ArrivalLeft),
+                sql.Contains("h.iBillType = 1 AND x.q < 0"), sql.Contains("ISNULL(h.bNegative, 0) = 0 AND x.q > 0")));
+        }
+
+        static string[] Po(string line)
+        {
+            return line.Split(',');
+        }
+
+        static void Incoming(string name, string[] po, string want, params string[] arrivals)
+        {
+            string[] wants = want.Split(',');
+            Expect(name, wants.Length == arrivals.Length + 1);
+            Expect(name + " po", Eval(ReportsStockForecastSql.PoLeft,
+                new string[] { "iQuantity", "iReceivedQTY", "iArrQTY", "freceivedqty", "fPoRetQuantity" }, po) == Dec(wants[0]));
+            for (int i = 0; i < arrivals.Length; i++)
+            {
+                decimal got = Eval(ReportsStockForecastSql.ArrivalLeft,
+                    new string[] { "iQuantity", "fRefuseQuantity", "fValidInQuan", "fInValidInQuan" }, (arrivals[i] + ",").Split(','));
+                Expect(name + " arrival " + i.ToString(CultureInfo.InvariantCulture), got == Dec(wants[i + 1]));
+            }
+        }
+
+        static decimal Dec(string text)
+        {
+            return decimal.Parse(text, CultureInfo.InvariantCulture);
+        }
+
+        static decimal Eval(string sql, string[] columns, string[] values)
+        {
+            using (DataTable t = new DataTable())
+            {
+                object[] row = new object[columns.Length];
+                for (int i = 0; i < columns.Length; i++)
+                {
+                    t.Columns.Add(columns[i], typeof(decimal));
+                    row[i] = values[i].Length == 0 ? (object)DBNull.Value : Dec(values[i]);
+                }
+                string text = sql.Replace("d.", "").Replace("s.", "").Replace("CASE WHEN ", "IIF(").Replace(" THEN ", ", ")
+                    .Replace(" ELSE ", ", ").Replace(" END", ")");
+                t.Columns.Add("q", typeof(decimal), text);
+                t.Rows.Add(row);
+                return (decimal)t.Rows[0]["q"];
+            }
         }
 
         // 库存选项 bCheckSaleOrderForKcView 是「是否包含未审核销售订单」：缺省（假、没有记录）只算已审核，为真才连未审核的也算。

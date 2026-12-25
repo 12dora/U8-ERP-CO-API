@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 from typing import Any, Callable
 
 from co.client.tests.test_u8co_update_close_gen import (
@@ -17,7 +18,7 @@ from co.client.tests.test_u8co_update_close_gen import (
     _Running,
 )
 from co.client.u8co_client import U8Call, U8CoClient
-from co.client.u8co_invoice import InvoiceSources, invoice_body
+from co.client.u8co_invoice import MULTI_SOURCES, InvoiceSources, invoice_body
 
 _SOURCES = [
     {"id": 801, "lines": [{"source_line_id": 11, "quantity": 2, "cbdefine1": "1.5", "cbdefine4": "文本A"}]},
@@ -55,6 +56,14 @@ class InvoiceSourcesTests(unittest.TestCase):
         self.assertEqual(sent["idempotency_key"], "inv-1")
         self.assertNotIn("head", sent)
 
+    def test_purchase_invoice(self) -> None:
+        draft = InvoiceSources(_SOURCES, {"cPBVCode": "X1"}, "purchase_order", "purchase_invoice")
+        _path, sent = self._send(lambda client: client.generate_from_sources(_call(), draft))
+        self.assertEqual((sent["type"], sent["source_type"], sent["sources"]), ("purchase_invoice", "purchase_order", _SOURCES))
+        for source, kind in (("dispatch", "purchase_invoice"), ("purchase_in", "sale_invoice"), ("", "transfer")):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                invoice_body(_call(), InvoiceSources(_SOURCES, None, source, kind))
+
     def test_local_checks(self) -> None:
         bad = (
             ([], "1 到 200"),
@@ -77,6 +86,24 @@ class InvoiceSourcesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             invoice_body(_call(), InvoiceSources(_SOURCES, None, "sale_invoice"))
 
+    def test_targets_match_the_shared_fixture(self) -> None:
+        path = Path(__file__).parent / "fixtures" / "gen_sources.json"
+        table = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {kind: list(names) for kind, names in MULTI_SOURCES.items()},
+            {kind: one["sources"] + one["gated"] for kind, one in table.items()},
+        )
+
+    def test_purchase_targets(self) -> None:
+        draft = InvoiceSources(_SOURCES, {"cWhCode": "01"}, "arrival", "purchase_in")
+        _path, sent = self._send(lambda client: client.generate_from_sources(_call(), draft))
+        self.assertEqual((sent["type"], sent["source_type"]), ("purchase_in", "arrival"))
+        self.assertEqual(sent["sources"], _SOURCES)
+        self.assertEqual(invoice_body(_call(), InvoiceSources(_SOURCES, kind="arrival"))["type"], "arrival")
+        for kind, source in (("arrival", "dispatch"), ("purchase_in", "purchase_return"), ("dispatch", "")):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                invoice_body(_call(), InvoiceSources(_SOURCES, None, source, kind))
+
     def test_cli_sources_file(self) -> None:
         seen: dict[str, Any] = {}
 
@@ -86,7 +113,7 @@ class InvoiceSourcesTests(unittest.TestCase):
 
         with _JsonFile({"head": {"cMemo": "合开"}, "sources": _SOURCES}) as path:
             code = _run_main(
-                _argv("generate", "--type", "sale_invoice", "--file", path), "generate_invoice_from_dispatches", _fake
+                _argv("generate", "--type", "sale_invoice", "--file", path), "generate_from_sources", _fake
             )
         self.assertEqual(code, 0)
         self.assertIsNone(seen["call"][0])
@@ -100,7 +127,7 @@ class InvoiceSourcesTests(unittest.TestCase):
         with _JsonFile({"sources": _SOURCES}) as path:
             for extra in (("--type", "sale_invoice", "--id", "801"), ("--type", "dispatch")):
                 with self.subTest(extra=extra), self.assertRaises(SystemExit):
-                    _run_main(_argv("generate", *extra, "--file", path), "generate_invoice_from_dispatches", _never)
+                    _run_main(_argv("generate", *extra, "--file", path), "generate_from_sources", _never)
         with _JsonFile({"lines": [{"source_line_id": 1, "quantity": 1}]}) as path, self.assertRaises(SystemExit) as caught:
             _run_main(_argv("generate", "--type", "sale_invoice", "--file", path), "generate_voucher", _never)
         self.assertIn("--id", str(caught.exception))

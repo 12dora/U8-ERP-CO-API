@@ -10,12 +10,9 @@ namespace U8Co
         public static void Run()
         {
             CheckReadSql();
-            CheckInsertSql();
-            CheckInsertArgs();
+            CheckValues();
             CheckOutput();
             CheckDates();
-            CheckRestore();
-            CheckVerify();
             CheckMask();
             MoSubsReplaceSelfTest.Run();
             Expect("mo sub refs", !MoUpdateRefs.Lists("mom_moallocatesub", "AllocateId"));
@@ -23,38 +20,23 @@ namespace U8Co
 
         static void CheckReadSql()
         {
-            string read = MoSubs.ReadSql(2, true);
-            Expect("mo sub read lock", read.Contains("from mom_moallocatesub s with (updlock, holdlock) left join bas_part p"));
+            string read = MoSubs.ReadSql(2);
+            Expect("mo sub read from", read.Contains("from mom_moallocatesub s left join bas_part p"));
             Expect("mo sub read tail", read.EndsWith("where s.AllocateId in (?,?) order by s.AllocateId, s.[Sequence], s.PartId",
                 StringComparison.Ordinal));
-            Expect("mo sub read plain", !MoSubs.ReadSql(1, false).Contains("updlock"));
             Expect("mo sub read date", read.Contains("convert(varchar(23), s.EffBegDate, 121)"));
             Expect("mo sub read float exact", read.Contains("convert(varchar(30), s.Define26, 3)"));
             Expect("mo sub read float shown", read.Contains("convert(varchar(40), s.Define26, 2), '<null>') as Define26_t"));
         }
 
-        static void CheckInsertSql()
+        static void CheckValues()
         {
-            string insert = MoSubs.InsertSql();
-            Expect("mo sub insert cols", insert.StartsWith("insert into mom_moallocatesub (MoallocateSubId, AllocateId, [Sequence],"
-                + " PartId, Factor, EffBegDate, EffEndDate, ReplaceFlag, Define22", StringComparison.Ordinal));
-            Expect("mo sub insert values", insert.Contains(") values (newid(), ?, ?, ?, ?, convert(datetime, ?, 121),"
-                + " convert(datetime, ?, 121), ?"));
-            Expect("mo sub insert float", insert.Contains("convert(float, ?)"));
-            Expect("mo sub insert marks", Count(insert, '?') == 23);
-        }
-
-        static void CheckInsertArgs()
-        {
-            MoSubRow sub = Sub(7, 1, 501, "1.000000", " 文本A ");
-            sub.Cells["Define26"] = "3FD3333333333333";
-            object[] args = MoSubs.InsertArgs(sub, 900);
-            Expect("mo sub args count", args.Length == 23);
-            Expect("mo sub args ids", (int)args[0] == 900 && (int)args[1] == 1 && (int)args[2] == 501);
-            Expect("mo sub args factor", (string)args[3] == "1.000000");
-            Expect("mo sub args null", args[5] == null);
-            Expect("mo sub args text kept", (string)args[7] == " 文本A ");
-            Expect("mo sub args float hex", (string)args[11] == "3FD3333333333333");
+            Expect("mo sub value null", MoSubs.ValueOf("Factor", MoUpdateCols.NullMark) == null);
+            Expect("mo sub value factor", (decimal)MoSubs.ValueOf("Factor", "1.500000") == 1.5m);
+            Expect("mo sub value date", (DateTime)MoSubs.ValueOf("EffBegDate", "2026-01-01 00:00:00.000") == new DateTime(2026, 1, 1));
+            Expect("mo sub value flag", (bool)MoSubs.ValueOf("ReplaceFlag", "1") && !(bool)MoSubs.ValueOf("ReplaceFlag", "0"));
+            Expect("mo sub value float", (double)MoSubs.ValueOf("Define26", "1.5000000000000000e+000") == 1.5);
+            Expect("mo sub value text kept", (string)MoSubs.ValueOf("Define22", " 文本A ") == " 文本A ");
         }
 
         static void CheckOutput()
@@ -82,35 +64,6 @@ namespace U8Co
             Expect("sub datetime time", SubstituteRows.DateTimeText("2026-01-01 08:30:00.000") == "2026-01-01 08:30:00");
             Expect("sub datetime 120", SubstituteRows.DateTimeText("2026-01-01 00:00:00") == "2026-01-01");
             Expect("sub define int", (int)SubstituteRows.DefineValue("5", "i") == 5);
-        }
-
-        // 保留（没给替代料）：新子件上没有就插快照全部，已有相同的不动，已有不同的不覆盖（null，调用方报 504）。
-        static void CheckRestore()
-        {
-            MoAllocTarget t = new MoAllocTarget();
-            t.Row = Old();
-            MoSubStep all = MoUpdateSubs.Step(t, new List<MoSubRow>());
-            Expect("mo sub insert all", all != null && !all.Clear && all.Add.Count == 1);
-            MoSubStep kept = MoUpdateSubs.Step(t, new List<MoSubRow> { Sub(900, 1, 501, "1.000000", MoUpdateCols.NullMark) });
-            Expect("mo sub kept", kept != null && !kept.Clear && kept.Add.Count == 0);
-            Expect("mo sub kept scale", MoUpdateSubs.Step(t, new List<MoSubRow> { Sub(900, 1, 501, "1.0", MoUpdateCols.NullMark) })
-                .Add.Count == 0);
-            Expect("mo sub changed", MoUpdateSubs.Step(t, new List<MoSubRow> { Sub(900, 1, 502, "1.000000", MoUpdateCols.NullMark) }) == null);
-            Expect("mo sub lost text", MoUpdateRestore.Lost("MO-T1", "x").Message.Contains("mo_update_snapshot"));
-        }
-
-        static void CheckVerify()
-        {
-            MoAllocTarget t = new MoAllocTarget();
-            t.Row = Old();
-            Dictionary<int, MoAllocTarget> pairs = new Dictionary<int, MoAllocTarget>();
-            pairs[900] = t;
-            Dictionary<int, List<MoSubRow>> now = new Dictionary<int, List<MoSubRow>>();
-            Expect("mo sub verify none", MoUpdateSubs.Mismatch(pairs, now).Length > 0);
-            now[900] = new List<MoSubRow> { Sub(900, 1, 501, "1.000000", MoUpdateCols.NullMark) };
-            Expect("mo sub verify ok", MoUpdateSubs.Mismatch(pairs, now).Length == 0);
-            now[900][0].Cells["Factor"] = "2.000000";
-            Expect("mo sub verify factor", MoUpdateSubs.Mismatch(pairs, now).Length > 0);
         }
 
         // 拒绝子件的 InvCode、Define22：子件与替代料的对应键都置空，系数照给，masked_fields 列出两边的键。
@@ -151,15 +104,6 @@ namespace U8Co
             return body;
         }
 
-        internal static MoAllocRow Old()
-        {
-            MoAllocRow old = new MoAllocRow();
-            old.InvCode = "DEMO-001";
-            old.SortSeq = 1;
-            old.SubRows = new List<MoSubRow> { Sub(7, 1, 501, "1.000000", MoUpdateCols.NullMark) };
-            return old;
-        }
-
         internal static MoSubRow Sub(int allocateId, int seq, int partId, string factor, string define22)
         {
             MoSubRow sub = new MoSubRow();
@@ -172,19 +116,6 @@ namespace U8Co
             sub.Cells["EffBegDate"] = "2026-01-01 00:00:00.000";
             sub.Cells["Define22"] = define22;
             return sub;
-        }
-
-        static int Count(string text, char c)
-        {
-            int n = 0;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] == c)
-                {
-                    n++;
-                }
-            }
-            return n;
         }
 
         static void Expect(string name, bool ok)

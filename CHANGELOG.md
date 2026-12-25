@@ -12,6 +12,7 @@
 - 新路由按各自的操作词放行，需要时在[写入策略](docs/guide/writes.md#policy)里补 `change`、`position_clear`、`tax_fix`、`voucher_redo`、`copy`、`cash_flow`、`compact`、`options`、`estimate_cost`、`fa_change` 等。
 - 幂等台账库 `idemLedger`（缺省 `U8CoLedger`）首次使用时建立；`sql.json` 的专用登录没有建库权限时由 DBA 先建，见[幂等台账](docs/configuration.md#idem-ledger)。`idempotency/status` 只用于台账启用后首次发出的写请求。
 - `mgmt.person_proxy` 移到顶层 `person_proxy`，不改则启动失败。
+- API 信任项没配 `accounts_claim` 时，MCP 配置要设 `mgmt.accounts_claim` 为 `""`，否则经营管理工具不带 `accounts` 的调用报 `bad_arguments`。
 - 销售单据的写入后一致性校验缺省 `enforce`；只想观察时配 `parity` 的 `warn`。
 - 单据关闭 / 打开统一校验 U8 功能权限（缺少时 403 `no_permission`），升级前核对调用账号的授权：
   - 销售订单 `SA03010102`（关闭）/ `SA03010119`（打开），采购订单 `PU0304` / `PU0330`。
@@ -67,14 +68,27 @@
 - `vouchers/verify` 的 `qm_incoming_inspect` 支持 `unverify`（之后接口不能再审核）。
 - 不良品处理单 `qm_incoming_reject`、`qm_product_reject` 可修改表头和处理行。
 - 来料、产品检验单在审批中可修改（需「审批中修改单据」权限且流程允许）。
-- 产品检验单合并检验：`vouchers/generate` 的 `qm_product_check` 可用 `source_ids`（2 到 20 行）和一个 `merge_rules` 编码。
-- 生产订单参照销售订单生成（ATO）；修改时可增删改子件 `components`（测试账套）和整组替换替代料 `allocations`（测试账套）。
+- 来料、产品合并检验：`vouchers/generate` 用 `source_ids` 指定 2 到 20 条报检行，`merge_rules` 只能给一个编码，缺省 `["0"]`。
+- 生产订单参照销售订单生成（ATO）；修改时可增删改子件 `components` 和整组替换替代料 `allocations`。
 - 生产订单读取带子件替代料，带替代料的订单可修改；物料清单读写带 `substitutes`、`locators`（带这两项的清单可修改），明细行可写 `optional`、`mutex_rule`。
+- 生产订单支持新增标准和非标准订单，可指定子件 `components`、物料清单版本、来源订单、生产批号、自由项和自定义项。新增后可通过修改接口的 `allocations` 设置子件替代料。见[生产订单](docs/ref/production/production-order.md)。
+- 生产订单修改可改开工和完工日期、订单类别、部门、仓库，可清空文本；已审核、已领料、已报检、已入库的订单按 U8 的规则允许修改。
+- 一张单据参照多张来源（`vouchers/generate` 的 `sources`）：采购入库、到货单、采购订单、采购发票、材料出库、产成品入库。见[多张来源](docs/guide/vouchers.md#generate-sources)。
+- 采购订单可参照请购单生成；采购发票可直接参照采购订单，也可无来源新增（蓝字、红字）。
+- 采购发票参照采购入库单时，`sources` 可将红字入库行以负数量并入蓝字发票；全部来源为红字时数量填正数。直接参照采购订单开红字发票用 `head.red=true`。
+- 到货单、采购入库单、采购发票修改时，可新增本单尚未引用的来源单据的行。
+- 材料出库、产成品入库支持红字；材料出库支持无来源退料、替代料出库，参照生产订单的可增加数量。
+- 其他入库、其他出库支持红字（负数量）；出入库单表体可填项目 `citem_class`、`citemcode`。
+- 采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库单的一行可用 `positions` 分到多个货位（新增、修改、生单）。
+- 盘点单 `stock_check` 支持审核、弃审，响应 `generated` 列出生成的其他出入库单；账面数量可按货位取。
+- 调拨单、调拨申请单、形态转换单、组装单、拆卸单、盘点单的行可填货位，调拨单行可填保质期；这些单据生成的其他出入库单可单独审核、弃审和指定货位。
+- 合并检验的检验单可按合并明细生成不良品处理单，`merge_sources` 带不良数量和待处理数量。
 
 #### 应收应付
 
 - 凭证重做 `arap/voucher/redo`：8 类应收应付单据的凭证按原号重做，可改摘要、收入 / 对方科目；`rebuild` 整张重拼，`repair` 补完中断。见[凭证重做](docs/ref/arap/voucher.md#voucher-redo)。
 - 凭证重做响应的 `bills[].digest` 返回各单据现在的整张摘要（含预演和拒绝时的只读视图），无法确定时为 `null`。
+- 凭证重做认分录归属时同时比较来源单据类型和单号，专票、普票同号合并制单也能分清；红字单据沿用不了的按行摘要列进 `reset_digest_lines`；税金分录列在借贷另一方或为红字时，没给 `digest` 也保留原摘要。
 - `arap/voucher` 新增 `no`（手工编号账套指定空号）、`income_accounts`（改写收入 / 对方科目）、`line_digests`（按行摘要）、`opposite_accounts`（对方分录换方向）。
 - `arap/voucher` 预演可带 `with_arap_verify`，预览未审核发票的凭证。见[预览](docs/ref/arap/voucher.md#preview)。
 - 制单支持外币、红字、正负混行销售发票、同侧混合类型合并，以及开启合并选项时经 U8 引擎合并。见[合并制单](docs/ref/arap/voucher.md#merge)。
@@ -106,6 +120,7 @@
 - 固定资产卡片 `archives/update` `fa_card` 可改名称、规格型号、存放地点、保管人等非价值字段。
 - `archives/person_salesperson`（设 / 取消业务员）、`archives/person_operator`（人员对应操作员）。
 - 档案列表：银行账户行带 `account_name`、`bank_code`、`default`，科目行带 `leaf`。
+- 批次档案 `batch_property` 可读取。
 
 #### 报表
 
@@ -113,6 +128,12 @@
 - 总账与资金：`reports/bank_diary`、`cash_diary`、`funds_daily`、`cash_flow_detail`、`cash_flow_vouchers`。
 - 存货与成本：`reports/stock_forecast`、`ia_journal`、`ia_ledger`、`ia_en_summary`、`cost_finished`、`cost_wip`、`ca_inputs`。
 - 业务：`reports/sales_margin`、`sales_otif`、`dispatch_match`、`mo_lines`、`arap_pending_vouchers`、`options`。
+- 生产：`reports/mo_allocations`（缺省查子件明细；`include_stock=true` 时另查现存量、在途和缺料，`only_short=true`、`stock_wh` 须配合它）、`reports/material_check`（按物料清单检查一组产品的缺料）；`mo_lines` 新增 `mo_class`、`wh`。
+- 采购：`reports/purchase_price_history`、`inspection_pending`、`unbilled_receipts`、`purchase_receipts_daily`；`order_execution` 新增 `inv_code`，不与 `ids` 同用。
+- 库存：`stock/current` 支持 `changed_since` 增量读取；货位流水 `stock/position_moves`。见[货位流水](docs/ref/stock/position-moves.md)。
+- `reports/position_stock` 的货位前缀放宽为 1 到 40 个非控制字符，`%`、`_` 按字面匹配。
+- 单据列表和查询可按存货、来源单据筛选，生产订单另可按部门、仓库；单据追溯新增到货拒收、采购结算、调拨、领料申请、形态转换、组装、拆卸、盘点及相关其他出入库单；货位调整单可作为查询起点，没有上下游关联。
+- 单据读取：出入库单带货位 `positions`、凭证号、行版本；生产订单带计划日期；质量单据带扩展自定义项；采购订单行带累计接收、合格、到货数量。
 - 通用报表 `reports/uap/catalog`、`describe`、`run`：运行 U8 自己的报表组件（配置 `uapReports`，缺省关闭）。
 - 经营管理 `mgmt/bs`、`mgmt/ratios`、`mgmt/ops`；`mgmt/pnl`、`mgmt/sales` 支持对比期间 `compare`，`mgmt/sales` 带 `concentration`。
 - 调用统计：`U8CO_STATS_DB`，`GET stats/usage`、`stats/candidates`（需信任项 `stats: true`）。见[调用统计](docs/ref/system/stats.md)。
@@ -126,6 +147,7 @@
 - 写入权限自检 `perm/check_operations`、命令 `perm-check`（桥 `permCheckOperations`，缺省关闭；需 `perm_evaluate`）；每日监视可配 `perm_check`。
 - 测试账套维护 `/v1/co/accounts/*`（复制、刷新、收编、删除、清理；桥 `accountOps` 缺省关闭，需独立密钥和信任项 `account_ops`）。见[测试账套维护](docs/guide/accounts.md)。
 - 单据行数上限可配：桥 `maxLines`（缺省 500，最大 2000）、API `U8CO_MAX_LINES`。
+- 生产订单新增时指定子件使用独立操作编号 `vouchers/create:production_order+components`。
 - 桥配置 `composeMaxSteps`、`composeMaxMs`、`composeSelfBlockMs`、`permCacheSeconds`、`u8AppServiceUrl`、`u8AppServiceSeconds`、`auditLogCompressAfterDays`。
 - API 审计：非 2xx 行带 `reason`；`U8CO_AUDIT_DIR` 按日另写并压缩归档，保留 `U8CO_AUDIT_RETENTION_DAYS`（缺省 180）天。
 - 资产负债表行定义可用 `U8CO_MGMT_BS_LINES_FILE` 覆盖，支持 `unclassified`、`first_level`。
@@ -136,6 +158,9 @@
 - MCP 新增 `u8_mgmt_bs`、`u8_mgmt_ratios`、`u8_mgmt_ops`、`u8_report_uap`，以及经营、财务、运营分析提示模板。
 - `U8CO_TIMEZONE` 接受 IANA 时区名；events、MCP 新增配置 `timezone`；events 凭证文件 `year` 可省略（开启 `account`、`exchange_rate` 档案时必填）。
 - 事件服务新增 `accounts[].restored_by_tests`（测试账套还原只记警告）；档案清单含 `pay_agreement`。
+- 事件服务新增 `stock` 数据源（现存量变化，缺省不开）；`changed_since` 和事件能发现只改子件或计划日期的生产订单。
+- 事件服务可在 `accounts[].archives` 显式启用批次档案 `batch_property`，缺省不开。
+- Python 客户端新增 `generate_from_sources`、`stock_position_moves`，`generate_merged_check` 支持来料检验。命令行新增 `stock-moves`，`stock` 支持 `--changed-since`，`search` 支持来源筛选，`report-order-exec` 支持 `--inv-code`。
 
 #### 工具与文档
 
@@ -147,6 +172,7 @@
 #### 接口与协议
 
 - 提交后回读不一致由 409 `state_mismatch` 改为 504 `outcome_unknown`：先核对，不要直接重试；4xx 都发生在提交之前。
+- U8 登记任务时随机编号重复（`UA_TaskLog` 主键冲突）由 409 `u8_rejected` 改为可重试的 503 `busy_timeout`（单据路由和已回滚的组合写入）；单据没有写入。
 - 预演返回的单据映像 `docs` 按读取权限处理：无权读取的只给 `type`、`id`、`state: "no_permission"`，字段权限同样遮蔽。
 - OpenAPI 说明改短；单据和档案的请求体按类型拆成 `oneOf`，用 `x-u8co-closed`、`x-u8co-required` 标注。按规格生成客户端的需重新生成。
 - 会计期间不是自然月的账套，总账、核算、往来、固定资产等写入 409 `state_mismatch`；查询和其他单据不受影响。
@@ -166,6 +192,13 @@
 
 #### 采购与库存
 
+- 生产订单子件增删改（`components`）和替代料替换（`allocations`）不再限于测试账套，按写入策略和只读例外开放。
+- 采购单据和出入库单的读取改为查 U8 单据视图，不再占用写线程和单据锁；这些类型 `vouchers/load_many` 一次可读 20 张，响应不变。
+- 到货单、采购发票生单时，备注和自定义项不给则从来源单据复制，与 U8 客户端一致；给空串即留空。
+- 产品报检数量按 U8 选项「产品报检控制方式」判断；产成品入库超过来源剩余时，`ST.bOverMPIn` 打开由 U8 判断。
+- 盘点单的调整入库、调整出库数量（`iAdInQuantity` / `iAdOutQuantity`）不再写成盈亏数量；旧版本新增的未审核盘点单须删除后重新新增才能审核。
+- 请求行里同一字段以不同大小写给两次（新增、生单、修改）、数量超过 6 位小数时返回 400。
+- 生产订单修改改用 U8 生产订单卡片同一套保存，子件原行保留、数量按比例重算，中途失败整张回滚；改已审核的行另须「变更」权限。
 - 单价小数位、采购缺省税率、缺省模板按账套设置取值；销售出库按 6 位小数比较数量。
 - `vouchers/close` 支持发货单、退货单、报价单、采购退货单、领料申请单、调拨申请单，请购单支持按行。
 - 销售订单、到货单、报价单、采购退货单、领料申请单、调拨申请单未审核也可关闭（受审批流控制时 409 `workflow_enabled`）。
@@ -213,6 +246,7 @@
 #### 客户端 / MCP / 事件
 
 - `mgmt.person_proxy` 移到顶层 `person_proxy`；MCP 服务版本 0.3.0，接受协议版本 `2025-11-25`。
+- MCP 经营管理工具没给 `accounts` 时，令牌没有账套声明或声明值类型不对即没有缺省账套（与 API 一致）。
 
 ### 修复
 
@@ -237,6 +271,18 @@
 
 #### 采购与库存
 
+- 库存展望 `reports/stock_forecast`：采购订单未到货扣减直接入库，未入库的采购退货冲减到货未入库，不再重复计入在途。
+- 盘点单改批号、货位或自由项时清零原有的调整数量。
+- 按行取消货位时，同一单据其他多货位行的货位不再被一起取消。
+- 到货单来源的采购入库单新增其他订单的行后，表头订单号清空。
+- 红字其他出入库拒绝负单价；来源单据生成的其他出入库单不能直接删除，只改货位时不重算数量和金额。
+- 读取调拨单带调出货位记录。
+- 单据读取后再次核对数据权限；生单来源不可读时，预演只返回新单据的 `type`、`id` 和 `state`。
+- 合并检验的件数舍入不再出现负数；报检单手工改号时，数量被拒绝不再占用单号。
+- 不良品处理单核对检验单表头仓库的权限和审批完成状态；产品合并检验的来源行关闭状态按生产订单行判断。
+- 红字材料出库、红字产成品入库在列表和查询中标为红字。
+- 修改采购订单时保留行上的浮动换算率。
+- 替代料出库在提交前核对新子件行和原子件需用量，不符时整笔回滚。
 - 定长编号规则下，自动编号取不到的单号改单号时不再回 409 `code_unissued`；无前缀规则照常检查。
 - `stock_shortage` 消息改报现存、可用、预计可用数量。
 - 质量单据的权限核对和保存后回读不再截断行数。

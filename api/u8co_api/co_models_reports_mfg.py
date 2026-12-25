@@ -1,19 +1,29 @@
-"""生产类报表 /v1/co/reports/production_daily、mo_progress、mo_consumption、mo_lines 的请求和响应。字段名与桥一致，
-响应放行桥多给的字段。
+"""生产类报表 /v1/co/reports/production_daily、mo_progress、mo_consumption、mo_lines、mo_allocations、material_check
+的请求和响应。字段名与桥一致，响应放行桥多给的字段。
 
 数量是数字（六位小数）。前三张是聚合结果，没有游标：超过 limit 时 truncated 为 true；
-mo_lines 按订单行翻页（after / next）。
+mo_lines 按订单行、mo_allocations 按子件行翻页（after / next）。
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from u8co_api.co_doctext import op_doc
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
+from u8co_api.co_models_mo import check_qty
 from u8co_api.co_models_reports import After, CodePrefix, Word, _check_span, _real_date
 
 _QTY = "数量为数字（存货主计量单位，六位小数）"
@@ -114,6 +124,10 @@ class MoLinesIn(CoAuth):
     inv: list[Word] | None = Field(None, min_length=1, max_length=20, description="产品存货编码，" + _CODES)
     mo_code: Word | None = Field(None, description="生产订单号")
     dept: Word | None = Field(None, description="生产部门编码")
+    wh: Word | None = Field(None, description="预入仓库编码")
+    mo_class: Literal["standard", "nonstandard"] | None = Field(
+        None, description="订单类别：standard 标准、nonstandard 非标准。缺省全部"
+    )
     status: list[Literal["planned", "open", "closed"]] | None = Field(
         None,
         min_length=1,
@@ -143,7 +157,7 @@ class MoLinesOut(BaseModel):
     date_to: Scalar = Field(None, description="截止日期")
     items: list[dict[str, Any]] | None = Field(
         None,
-        description="订单行：mo_code、mo_line、日期、产品、部门、仓库、qty、qualified_in、declared_qty、status；"
+        description="订单行：mo_code、mo_line、mo_class、日期、产品、部门、仓库、qty、qualified_in、declared_qty、status；"
         "include_issued 时另有 issued_qty。" + _QTY,
     )
     next: Scalar = Field(None, description="下一页的 after。最后一页为 null")
@@ -151,3 +165,104 @@ class MoLinesOut(BaseModel):
 
 MO_LINES_SUMMARY = "查询生产订单明细"
 MO_LINES_DOC = op_doc("按订单行列出生产订单的产品、部门、仓库、数量、日期和状态，可翻页；日期区间最多 366 天。")
+
+
+class MoAllocationsIn(CoAuth):
+    date_field: Literal["demand", "create", "start"] | None = Field(
+        None, description="日期区间和排序按哪个日期：demand 子件需求日期（缺省）、create 制单日期、start 开工日期"
+    )
+    date_from: str | None = Field(None, pattern=DATE, description="起始日期 yyyy-MM-dd（含），缺省不限")
+    date_to: str | None = Field(None, pattern=DATE, description="截止日期 yyyy-MM-dd（含），缺省不限")
+    inv: list[Word] | None = Field(None, min_length=1, max_length=20, description="产品存货编码，" + _CODES)
+    comp: list[Word] | None = Field(None, min_length=1, max_length=20, description="子件存货编码，" + _CODES)
+    mo_code: Word | None = Field(None, description="生产订单号")
+    dept: Word | None = Field(None, description="生产部门编码")
+    wh: Word | None = Field(None, description="子件领料仓库编码")
+    mo_class: Literal["standard", "nonstandard"] | None = Field(None, description="订单类别：标准、非标准")
+    status: list[Literal["planned", "open", "closed"]] | None = Field(
+        None, min_length=1, max_length=3, description="订单行状态，取值同 mo_lines。缺省全部"
+    )
+    only_open: StrictBool | None = Field(None, description="为 true 时只要订单行没关闭且子件还没领完的行")
+    include_stock: StrictBool | None = Field(
+        None, description="为 true 时另给现存量、在途和缺料；要有库存展望的查询权限"
+    )
+    only_short: StrictBool | None = Field(None, description="为 true 时只要缺料的行，要和 include_stock 一起用")
+    stock_wh: list[Word] | None = Field(
+        None, min_length=1, max_length=20, description="现存量、在途、占用只取这些仓库，要和 include_stock 一起用"
+    )
+    after: After | None = Field(None, description="上一页响应的 next，原样传回；翻页时其他条件保持不变")
+    limit: StrictInt | None = Field(None, ge=1, le=1000, description="每页子件行数，1 到 1000，缺省 200")
+
+    @field_validator("date_from", "date_to")
+    @classmethod
+    def _dates(cls, value: str | None) -> str | None:
+        return _real_date(value)
+
+    @model_validator(mode="after")
+    def _together(self) -> MoAllocationsIn:
+        if self.date_from and self.date_to and self.date_from > self.date_to:
+            raise ValueError("date_from 不能晚于 date_to")
+        if not self.include_stock and (self.only_short or self.stock_wh):
+            raise ValueError("only_short、stock_wh 要和 include_stock 一起用")
+        return self
+
+
+class MoAllocationsOut(BaseModel):
+    model_config = PASS
+    ok: bool = Field(description="是否读到")
+    date_field: Scalar = Field(None, description="实际使用的日期口径")
+    items: list[dict[str, Any]] | None = Field(
+        None,
+        description="子件行：订单号、行号、类别、产品、部门、子件、仓库、demand_date、required、issued、remaining、"
+        "has_substitutes、状态；include_stock 时另有 on_hand、on_the_way、other_demand、mo_demand、shortage。" + _QTY,
+    )
+    next: Scalar = Field(None, description="下一页的 after。最后一页为 null")
+
+
+class PlanItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inv: Word = Field(..., description="产品存货编码")
+    qty: StrictInt | StrictFloat = Field(..., gt=0, le=10**12, description="计划数量，大于 0，最多 6 位小数")
+
+    @field_validator("qty")
+    @classmethod
+    def _qty(cls, value: int | float) -> int | float:
+        check_qty(value, "qty")
+        return value
+
+
+class MaterialCheckIn(CoAuth):
+    items: list[PlanItem] = Field(..., min_length=1, max_length=50, description="拟生产的产品和数量，1 到 50 项")
+    levels: StrictInt | None = Field(None, ge=1, le=10, description="物料清单展开层数，1 到 10，缺省 1（单层）")
+    as_of: str | None = Field(None, pattern=DATE, description="物料清单版本和子件的生效日期，缺省为 date")
+    date_to: str | None = Field(None, pattern=DATE, description="在途和已有占用算到哪一天（含），缺省为 date")
+    stock_wh: list[Word] | None = Field(
+        None, min_length=1, max_length=20, description="现存量、在途、占用只取这些仓库"
+    )
+
+    @field_validator("as_of", "date_to")
+    @classmethod
+    def _dates(cls, value: str | None) -> str | None:
+        return _real_date(value)
+
+
+class MaterialCheckOut(BaseModel):
+    model_config = PASS
+    ok: bool = Field(description="是否读到")
+    as_of: Scalar = Field(None, description="实际用的物料清单日期")
+    date_to: Scalar = Field(None, description="实际用的供需截止日期")
+    levels: Scalar = Field(None, description="展开层数")
+    items: list[dict[str, Any]] | None = Field(
+        None,
+        description="子件合计：comp_code、comp_name、comp_std、unit、level、expanded、required、on_hand、on_the_way、"
+        "demand、available、shortage。" + _QTY,
+    )
+    no_bom: list[str] | None = Field(None, description="在 as_of 没有已审核主物料清单的产品编码")
+    truncated: Scalar = Field(None, description="有产品展开的子件行超过上限时为 true")
+
+
+MO_ALLOCATIONS_SUMMARY = "查询订单子件明细"
+MO_ALLOCATIONS_DOC = op_doc("按子件行列出生产订单的应领、已领、未领数量和需求日期，可带现存量、在途和缺料，可翻页。")
+
+MATERIAL_CHECK_SUMMARY = "检查用料缺口"
+MATERIAL_CHECK_DOC = op_doc("按物料清单展开一组产品和数量，逐个子件对比现存量、在途和已有占用，给出缺料数量。")

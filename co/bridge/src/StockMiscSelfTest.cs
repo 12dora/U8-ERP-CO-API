@@ -12,7 +12,11 @@ namespace U8Co
             CheckFields();
             CheckGroups();
             CheckMadeBy();
+            CheckVoucherType();
             CheckTransferFromRequest();
+            CheckBins();
+            CheckOnlyPositions();
+            CheckChkWithin();
             // 组装单、拆卸单（同表 AssemVouch 的套件 / 散件）。
             StockAssemSelfTest.Run();
             // 货位调整单（同族的 USERPCO 库存单据）。
@@ -29,6 +33,62 @@ namespace U8Co
             Expect("transfer gen head", StockGen.TrHeadKey("dtvdate") && !StockGen.TrHeadKey("cowhcode"));
             Expect("transfer gen line", StockGen.TrLineKey("quantity") && !StockGen.TrLineKey("cinvcode"));
             Expect("request chk field", StockDom.MetaAllowed(Kinds.Find("transfer_request"), false, "itvchkquantity"));
+        }
+
+        // 行上的货位列与所属仓库；不涉及的类型没有货位列。
+        static void CheckBins()
+        {
+            Expect("bins transfer", BinsOf("transfer") == "coutposcode:cOWhCode:h,cinposcode:cIWhCode:h");
+            Expect("bins request", BinsOf("transfer_request") == "coposcode:cOWhCode:h,ciposcode:cIWhCode:h");
+            Expect("bins assem", BinsOf("shape_change") == "cposition:cWhCode:b" && BinsOf("assembly") == BinsOf("disassembly"));
+            Expect("bins check", BinsOf("stock_check") == "cposition:cWhCode:h");
+            Expect("bins none", BinsOf("other_in") == "" && BinsOf("material_app") == "" && BinsOf("position_adjust") == "");
+            string[] kinds = new string[] { "transfer", "transfer_request", "shape_change", "assembly", "disassembly", "stock_check" };
+            foreach (string name in kinds)
+            {
+                VoucherKind kind = Kinds.Find(name);
+                foreach (StockBins.Side side in StockBins.SidesOf(kind))
+                {
+                    Expect("bins field " + name, StockDom.MetaAllowed(kind, false, side.Field));
+                }
+            }
+            Expect("transfer expiry", StockDom.MetaAllowed(Kinds.Find("transfer"), false, "ddisdate")
+                && !StockDom.MetaAllowed(Kinds.Find("transfer"), false, "dvdate"));
+            Expect("transfer gen bins", StockGen.TrLineKey("coutposcode") && StockGen.TrLineKey("dmadedate"));
+            Dictionary<string, string> row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            row["cInvCode"] = "I0001";
+            string plain = StockDom.CheckKey(row);
+            row["cPosition"] = "P01";
+            Expect("check key bin", plain != StockDom.CheckKey(row));
+        }
+
+        static string BinsOf(string name)
+        {
+            List<string> parts = new List<string>();
+            foreach (StockBins.Side side in StockBins.SidesOf(Kinds.Find(name)))
+            {
+                parts.Add(side.Field + ":" + side.WhColumn + ":" + (side.OnHead ? "h" : "b"));
+            }
+            return string.Join(",", parts.ToArray());
+        }
+
+        // 调拨生成的其他出入库单只能给已有行指定货位。
+        static void CheckOnlyPositions()
+        {
+            Dictionary<string, object> line = new Dictionary<string, object>();
+            line["op"] = "update";
+            line["line_id"] = 7;
+            line["cPosition"] = "P01";
+            object[] lines = new object[] { line };
+            Expect("only position", StockEdit.OnlyPositions(null, lines));
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            head["cmemo"] = "x";
+            Expect("position with head", !StockEdit.OnlyPositions(head, lines) && !StockEdit.OnlyPositions(null, new object[0]));
+            line["iquantity"] = 1;
+            Expect("position with quantity", !StockEdit.OnlyPositions(null, lines));
+            line.Remove("iquantity");
+            line["op"] = "add";
+            Expect("position on new line", !StockEdit.OnlyPositions(null, lines));
         }
 
         static void CheckKinds()
@@ -59,7 +119,7 @@ namespace U8Co
             Expect("misc check view", StockDom.HeadView(check) == "checkm");
             Expect("misc list", ListKinds.Find("shape_change") != null && ListKinds.Find("stock_check") != null);
             Expect("misc perm", PermRegistry.ForKey("voucher:transfer_request") != null);
-            Expect("check not verifiable", !check.Verifiable && shape.Verifiable && req.Verifiable);
+            Expect("misc verifiable", check.Verifiable && shape.Verifiable && req.Verifiable);
         }
 
         static void CheckFields()
@@ -87,14 +147,74 @@ namespace U8Co
             Expect("shape type refused", Refused(bad));
         }
 
+        // 盘点类型：为空不能审核，普通、倒冲盘点都放行给 U8；其余类型不看这一列。
+        static void CheckVoucherType()
+        {
+            VoucherKind check = Kinds.Find("stock_check");
+            Expect("check type empty", TypeRefused(check, "") && TypeRefused(check, null) && TypeRefused(check, " "));
+            Expect("check type kept", !TypeRefused(check, StockMisc.PlainCheck) && !TypeRefused(check, "倒冲仓库盘点"));
+            Expect("check type other kind", !TypeRefused(Kinds.Find("shape_change"), ""));
+        }
+
+        static bool TypeRefused(VoucherKind kind, string type)
+        {
+            Dictionary<string, object> head = new Dictionary<string, object>();
+            head["cCVType"] = type;
+            try
+            {
+                StockMisc.RefuseNoCheckType(kind, head);
+                return false;
+            }
+            catch (BridgeException)
+            {
+                return true;
+            }
+        }
+
         static void CheckMadeBy()
         {
             VoucherKind other = Kinds.Find("other_in");
             Expect("made shape", StockMisc.MadeBy(other, Head("形态转换", "转换入库")) == "形态转换单");
             Expect("made check", StockMisc.MadeBy(other, Head("盘点", "盘盈入库")) == "盘点单");
             Expect("made transfer", StockMisc.MadeBy(other, Head("调拨", "调拨入库")) == "调拨单");
+            Expect("made by bus type", StockMisc.MadeBy(other, Head("", "调拨入库")) == "调拨单"
+                && StockMisc.MadeBy(other, Head("", "盘亏出库")) == "盘点单");
+            Expect("made filter", StockMisc.MadeFilter("18") == "(r.cSource like N'%盘点%' or r.cBusType like N'%盘盈%'"
+                + " or r.cBusType like N'%盘亏%')");
             Expect("made stock", StockMisc.MadeBy(other, Head("库存", "其他入库")) == "");
+            Expect("made delete refused", DeleteRefused(other, Head("", "盘亏出库")) && DeleteRefused(other, Head("盘点", "盘亏出库"))
+                && !DeleteRefused(other, Head("库存", "其他入库")) && !DeleteRefused(other, Head("", "其他入库")));
             Expect("made not rd", StockMisc.MadeBy(Kinds.Find("transfer"), Head("调拨", "")) == "");
+        }
+
+        static bool DeleteRefused(VoucherKind kind, Dictionary<string, object> head)
+        {
+            try
+            {
+                StockCo.RefuseOwn(kind, head);
+                return false;
+            }
+            catch (BridgeException ex)
+            {
+                return ex.Status == 409;
+            }
+        }
+
+        // 核准数量与申请数量差 0.000001 也算超过。
+        static void CheckChkWithin()
+        {
+            StockDom.ChkWithin("1.0", "1");
+            StockDom.ChkWithin("", "1");
+            try
+            {
+                StockDom.ChkWithin("1.000001", "1");
+            }
+            catch (BridgeException ex)
+            {
+                Expect("chk status", ex.Status == 400);
+                return;
+            }
+            Expect("chk within", false);
         }
 
         static bool Refused(List<string[]> pairs)

@@ -170,4 +170,6 @@ ReadArchiveName = Literal[
     "reason",
     # 设备台账（EQ_EQData）
     "equipment",
+    # 批次档案（AA_BatchProperty），只读
+    "batch_property",
 ]

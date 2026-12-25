@@ -13,7 +13,7 @@ namespace U8Co
         public Dictionary<string, object> Line;
         // PeekSql 的整行：审核、分拣标志、件数 Num 和合并规则比较的列（QmMergeRules）。
         public Dictionary<string, object> Peek;
-        // 件数（报检行有辅计量时）：检验、合格、让步、不良。整行检验时检验件数取报检行自己的 FNUM，合格件数 = 检验 − 让步 − 不良。
+        // 件数（报检行有辅计量时）：检验、合格、让步、不良。整行检验时检验件数取报检行自己的 FNUM，各类件数之和等于检验件数（PiecesOf）。
         public decimal Num;
         public decimal RegNum;
         public decimal ConNum;
@@ -31,9 +31,9 @@ namespace U8Co
         public string MoCodes = "";
     }
 
-    // 合并检验的来源校验（同 U8 合并检验的规则，docs/u8-notes.md「合并检验」）：每条来源是已审核产品报检单（QM02）的表体行，
+    // 合并检验的来源校验（同 U8 合并检验的规则，docs/u8-notes.md「合并检验」）：每条来源是已审核的同类报检单（QM01 / QM02）的表体行，
     // 未生成过检验单（累计检验数量为 0，U8「累计检验数量大于零的单据已生成过检验单」）、不是分拣后的报检行（BMERGECHECKFLAG=1，
-    // U8「不能和普通报检单合并检验」）；各来源的存货、辅计量单位（及换算率）、批号、检验方式、检验类型必须相同（U8 缺省合并依据），
+    // U8「不能和普通报检单合并检验」）；各来源的存货、辅计量单位（及换算率）、批号、检验类型必须相同，另来料的供应商、产品的检验方式必须相同（U8 缺省合并依据），
     // 另按请求的合并规则（QmMergeRules，缺省 0 自由项）比较对应的列。
     internal static class QmMergeSrc
     {
@@ -41,10 +41,10 @@ namespace U8Co
         const string PeekSql = "select convert(varchar(20), b.ID) as InspectId, h.CVOUCHTYPE, h.CVERIFIER,"
             + " convert(varchar(5), isnull(b.BMERGECHECKFLAG,0)) as Sorted, convert(varchar(40), isnull(b.FNUM,0)) as Num,"
             + " b.CFREE1, b.CFREE2, b.CFREE3, b.CFREE4, b.CFREE5, b.CFREE6, b.CFREE7, b.CFREE8, b.CFREE9, b.CFREE10,"
-            + " h.CDEPCODE as RDEP, b.CWHCODE as RWH, b.CCONTRACTCODE as RCONTRACT, b.CPROORDERCODE as RMO, h.CCUSCODE as RCUS,"
+            + " h.CDEPCODE as RDEP, b.CWHCODE as RWH, b.CCONTRACTCODE as RCONTRACT, b.CPROORDERCODE as RMO, b.CPOCODE as RPO, h.CCUSCODE as RCUS,"
             + " b.CPROBATCH as RPROBATCH, b.CITEMCLASS as RITEMCLASS, b.CITEMCODE as RITEMCODE"
             + " from QMINSPECTVOUCHERS b join QMINSPECTVOUCHER h on h.ID=b.ID where b.AUTOID=?";
-        static readonly string[] SameLine = new string[] { "CINVCODE", "CUNITID", "Rate", "CBATCH", "TestStyle" };
+        static readonly string[] SameLine = new string[] { "CINVCODE", "CUNITID", "Rate", "CBATCH" };
 
         public static QmChkJob Load(WorkContext ctx, QmSpec spec, QmAsk ask, List<QmMergeLine> lines,
             List<QmMergeRule> rules)
@@ -55,7 +55,7 @@ namespace U8Co
             {
                 set.Sources.Add(Source(ctx.Conn, spec, lines[i]));
             }
-            Same(set);
+            Same(spec, set);
             set.Lead = Lead(set);
             set.MoCodes = MoCodes(set);
             QmChkJob job = QmChkSrc.New(ctx, spec, ask, Total(set), set.Lead.InspectId);
@@ -68,11 +68,12 @@ namespace U8Co
 
         static QmMergeSource Source(object conn, QmSpec spec, QmMergeLine asked)
         {
+            string type = spec.Incoming ? "QM01" : "QM02";
             string at = "报检单行 " + asked.Id.ToString(CultureInfo.InvariantCulture);
             Dictionary<string, object> peek = QmSql.One(conn, PeekSql, asked.Id);
-            if (peek == null || CoRows.Col(peek, "CVOUCHTYPE") != "QM02")
+            if (peek == null || CoRows.Col(peek, "CVOUCHTYPE") != type)
             {
-                throw new BridgeException(400, "bad_request", "产品报检单表体行不存在：" + asked.Id.ToString(CultureInfo.InvariantCulture));
+                throw new BridgeException(400, "bad_request", Kinds.Find(spec.SourceKind()).Title + "表体行不存在：" + asked.Id.ToString(CultureInfo.InvariantCulture));
             }
             if (CoRows.Col(peek, "CVERIFIER").Length == 0)
             {
@@ -85,21 +86,13 @@ namespace U8Co
             QmMergeSource src = new QmMergeSource();
             src.Peek = peek;
             src.InspectId = CoRows.AsId(CoRows.Col(peek, "InspectId"));
-            src.Head = QmSql.One(conn, QmSql.InsHeadSql, src.InspectId, "QM02");
+            src.Head = QmSql.One(conn, QmSql.InsHeadSql, src.InspectId, type);
             src.Line = QmSql.One(conn, QmSql.InsLineSql, asked.Id, src.InspectId);
             if (src.Head == null || src.Line == null)
             {
                 throw new BridgeException(409, "state_mismatch", at + " 读取失败，请重试");
             }
-            decimal total = QmSql.Dec(CoRows.Col(src.Line, "Total"));
-            if (QmSql.Dec(CoRows.Col(src.Line, "Used")) != 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", at + " 已生成过检验单，不能合并检验");
-            }
-            if (total <= 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", at + " 没有可检验数量");
-            }
+            decimal total = Inspectable(src.Line, at);
             decimal qty = asked.Whole ? total : asked.Qty;
             QmMath.RequireLeft(qty, total, at);
             src.Ask = QmMergeReq.Split(asked, qty);
@@ -107,8 +100,23 @@ namespace U8Co
             return src;
         }
 
-        // 存货、辅计量单位、批号、检验方式（行）和检验类型（报检单表头）必须相同。
-        static void Same(QmMergeSet set)
+        // 报检行没有生成过检验单且有数量时返回该数量。
+        static decimal Inspectable(Dictionary<string, object> line, string at)
+        {
+            decimal total = QmSql.Dec(CoRows.Col(line, "Total"));
+            if (QmSql.Dec(CoRows.Col(line, "Used")) != 0m)
+            {
+                throw new BridgeException(409, "state_mismatch", at + " 已生成过检验单，不能合并检验");
+            }
+            if (total <= 0m)
+            {
+                throw new BridgeException(409, "state_mismatch", at + " 没有可检验数量");
+            }
+            return total;
+        }
+
+        // 存货、辅计量单位、批号（行）和检验类型（报检单表头）必须相同；来料另比供应商，产品另比检验方式。
+        static void Same(QmSpec spec, QmMergeSet set)
         {
             QmMergeSource first = set.Sources[0];
             for (int i = 1; i < set.Sources.Count; i++)
@@ -120,6 +128,11 @@ namespace U8Co
                     {
                         throw Mixed(src, SameLine[k]);
                     }
+                }
+                if (spec.Incoming ? Col(src.Head, "CVENCODE") != Col(first.Head, "CVENCODE")
+                    : Col(src.Line, "TestStyle") != Col(first.Line, "TestStyle"))
+                {
+                    throw Mixed(src, spec.Incoming ? "CVENCODE" : "TestStyle");
                 }
                 if (Col(src.Head, "CCHECKTYPECODE") != Col(first.Head, "CCHECKTYPECODE"))
                 {
@@ -133,7 +146,8 @@ namespace U8Co
             }
         }
 
-        // 件数：有辅计量（单位和换算率）时按换算率折算；整行检验取报检行自己的件数，合格件数取差额，各行之和就是表头件数。
+        // 件数：有辅计量（单位和换算率）时按换算率折算；整行检验取报检行自己的件数，各行之和就是表头件数。
+        // 折算的舍入差额归入数量大于 0 的一类（依次为合格、不良、让步），各类件数不小于 0，合计等于检验件数。
         internal static void PiecesOf(QmMergeSource src, decimal total, decimal lineNum, decimal rate)
         {
             if (CoRows.Col(src.Line, "CUNITID").Length == 0 || rate <= 0m)
@@ -142,15 +156,16 @@ namespace U8Co
             }
             QmLineAsk a = src.Ask;
             src.Num = a.Qty == total && lineNum > 0m ? lineNum : QmChkDom.Pieces(a.Qty, rate);
-            src.ConNum = QmChkDom.Pieces(a.Con, rate);
-            src.DisNum = QmChkDom.Pieces(a.Dis, rate);
-            src.RegNum = src.Num - src.ConNum - src.DisNum;
+            src.ConNum = a.Reg + a.Dis > 0m ? Math.Min(QmChkDom.Pieces(a.Con, rate), src.Num) : src.Num;
+            decimal left = src.Num - src.ConNum;
+            src.DisNum = a.Reg > 0m ? Math.Min(QmChkDom.Pieces(a.Dis, rate), left) : left;
+            src.RegNum = left - src.DisNum;
         }
 
         static BridgeException Mixed(QmMergeSource src, string col)
         {
             string name = col == "CINVCODE" ? "存货" : col == "CUNITID" ? "辅计量单位" : col == "Rate" ? "换算率"
-                : col == "CBATCH" ? "批号" : col == "TestStyle" ? "检验方式" : "检验类型";
+                : col == "CBATCH" ? "批号" : col == "TestStyle" ? "检验方式" : col == "CVENCODE" ? "供应商" : "检验类型";
             return MixedName(src, name);
         }
 
@@ -238,15 +253,15 @@ namespace U8Co
             return rows;
         }
 
-        // 各来源行的累计检验数量之和（保存前后对比，判断 U8 是否已回写）。
-        internal static decimal Used(object conn, QmMergeSet set)
+        // 各来源行的累计检验数量，顺序同 Sources（保存前后逐行对比，判断 U8 是否已回写）。
+        internal static decimal[] Used(object conn, QmMergeSet set)
         {
-            decimal sum = 0m;
-            for (int i = 0; i < set.Sources.Count; i++)
+            decimal[] used = new decimal[set.Sources.Count];
+            for (int i = 0; i < used.Length; i++)
             {
-                sum += QmSql.Dec(QmSql.Scalar(conn, QmSql.InsUsedSql, set.Sources[i].Ask.SourceLineId));
+                used[i] = QmSql.Dec(QmSql.Scalar(conn, QmSql.InsUsedSql, set.Sources[i].Ask.SourceLineId));
             }
-            return sum;
+            return used;
         }
     }
 }

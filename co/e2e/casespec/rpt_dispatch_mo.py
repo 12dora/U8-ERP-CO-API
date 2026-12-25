@@ -1,9 +1,11 @@
-"""发货单开票收款勾对（dispatch_match）和生产订单明细（mo_lines）只读用例。不改库。
+"""发货单开票收款勾对（dispatch_match）、生产订单明细（mo_lines）、子件明细（mo_allocations）和用料检查（material_check）只读用例。
+不改库。
 
 步骤 kind 为 "custom"，sql_name 是操作名（RPT_DM_OPS 并入 ops_run）。区间取登录日期往前 365 天。
 勾对：翻两页，行按（发货日期、id、line_id）递增且合计不变；取首行那一天读全，各行之和等于 totals；open_only 的行确有未开票数量或
 未回款金额。订单明细：两种日期口径各翻两页、排序正确；status 过滤只出该状态；include_issued 才有 issued_qty；换日期口径用旧游标 400。
 区间内没有数据记 N/A。超过 366 天的区间另用一步核对 400。
+子件明细：翻两页按（需求日期、子件行）递增；only_short 只出缺料行。用料检查：取一个有子件行的产品，缺料不超过需求。
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from co.e2e.casespec.steps import auth_fields, invoke
 LIMIT = 5
 _MATCH = "/v1/reports/dispatch_match"
 _LINES = "/v1/reports/mo_lines"
+_ALLOCS = "/v1/reports/mo_allocations"
+_CHECK = "/v1/reports/material_check"
 # 合计键 → 每行允许的舍入误差。
 _SUMS = (
     ("shipped_qty", Decimal("0.000001")),
@@ -128,16 +132,50 @@ def mo_lines(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
     return "PASS", f"按制单日期 {len(rows)} 行、按开工日期 {len(start_rows)} 行（前两页）"
 
 
+def mo_allocations(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
+    body = dict(_window(env))
+    rows, _first, problem = _pages(env, _ALLOCS, body, ("demand_date", "allocate_id"))
+    if problem:
+        return "FAIL", problem
+    stocked = dict(body, include_stock=True, only_short=True, limit=LIMIT)
+    short = _rows(_ask(env, _ALLOCS, stocked))
+    if any(_dec(row["shortage"]) <= 0 or _dec(row["shortage"]) > _dec(row["remaining"]) for row in short):
+        return "FAIL", "only_short 返回了不缺料或缺料超过未领的行"
+    if not rows:
+        return "N/A", "本账套近一年没有生产订单子件"
+    return "PASS", f"{len(rows)} 行（前两页），缺料 {len(short)} 行（首页）"
+
+
+def material_check(env: Env, _spec: CaseSpec, _step: Step) -> tuple[str, str]:
+    found = _rows(_ask(env, _ALLOCS, dict(_window(env), limit=1)))
+    if not found:
+        return "N/A", "本账套近一年没有生产订单子件"
+    body = {"items": [{"inv": found[0]["inv_code"], "qty": 100}], "levels": 3}
+    answer = _ask(env, _CHECK, body)
+    rows = _rows(answer)
+    if any(row["shortage"] is not None and not 0 <= _dec(row["shortage"]) <= _dec(row["required"]) for row in rows):
+        return "FAIL", "缺料数量超出需求范围"
+    if not rows and not answer.get("no_bom"):
+        return "FAIL", "有物料清单的产品没有子件"
+    return "PASS", f"子件 {len(rows)} 个，无清单产品 {len(answer.get('no_bom') or [])} 个"
+
+
 RPT_DM_OPS = {
     "report_dispatch_match": dispatch_match,
     "report_mo_lines": mo_lines,
+    "report_mo_allocations": mo_allocations,
+    "report_material_check": material_check,
 }
 
 # （操作名、标题、路由）
 _CASES = (
     ("report_dispatch_match", "报表：发货单开票收款勾对（翻页、合计等于各行之和、未结过滤）", _MATCH),
     ("report_mo_lines", "报表：生产订单明细（两种日期口径翻页、状态过滤、已领数量）", _LINES),
+    ("report_mo_allocations", "报表：生产订单子件明细（翻页、缺料过滤）", _ALLOCS),
+    ("report_material_check", "报表：用料检查（多层展开、缺料）", _CHECK),
 )
+# 超过 366 天要拒绝的路由。
+_SPANNED = (_MATCH, _LINES)
 # 超过 366 天的区间。
 _WIDE = (("date_from", "2025-01-01"), ("date_to", "2026-01-02"))
 
@@ -145,10 +183,9 @@ _WIDE = (("date_from", "2025-01-01"), ("date_to", "2026-01-02"))
 def rpt_dispatch_mo_cases() -> list[CaseSpec]:
     rows = []
     for op, title, route in _CASES:
-        steps = (
-            call(route, _WIDE, status=400, code="bad_request"),
-            Step("custom", sql_name=op, id_from="none"),
-        )
+        steps = (Step("custom", sql_name=op, id_from="none"),)
+        if route in _SPANNED:
+            steps = (call(route, _WIDE, status=400, code="bad_request"), *steps)
         rows.append(
             CaseSpec(
                 op.replace("_", "-"),

@@ -361,7 +361,7 @@ namespace U8Co
                 string why = Conflict(d, other);
                 if (why.Length > 0)
                 {
-                    throw BridgeException.BadField(FieldPath.Join(FieldPath.Item(SaleInvSources.Field, i), "id"),
+                    throw BridgeException.BadField(GenSources.IdField(i),
                         "参照的发货单开出的发票立账结果冲突：" + why);
                 }
             }

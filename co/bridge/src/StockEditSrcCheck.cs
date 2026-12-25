@@ -69,14 +69,7 @@ namespace U8Co
             guard.Id = req.Id;
             guard.Plan = plan;
             guard.Adds = req.Adds ?? new List<SrcAddPlan>();
-            guard.Checks = new List<SrcCheck>();
-            for (int i = 0; i < Checks.Length; i++)
-            {
-                if (Checks[i].Kind == req.Kind.Name && Checks[i].Source == req.Source)
-                {
-                    guard.Checks.Add(Checks[i]);
-                }
-            }
+            guard.Checks = ChecksOf(req.Kind.Name, req.Source);
             guard.RowSql = RowSql(req.Kind, guard.Checks);
             return guard;
         }
@@ -112,6 +105,29 @@ namespace U8Co
                 map[IdText(CoRows.Col(rows[i], "AutoID"))] = row;
             }
             return map;
+        }
+
+        const string OverEdit = "超过来源单据可修改剩余数量";
+
+        // 来源行的一项累计在保存前的值。
+        static SrcSnap Snap(object conn, SrcCheck check, string key)
+        {
+            SrcSnap snap = new SrcSnap();
+            snap.Check = check;
+            snap.Key = key;
+            string raw = Rows.Scalar(conn, check.Sql, new object[] { int.Parse(key, CultureInfo.InvariantCulture) });
+            snap.Null = raw == null;
+            snap.Before = Dec(raw);
+            return snap;
+        }
+
+        // 重读该项累计，变化是否等于 delta；前后值记进审计。
+        static bool Moved(object conn, WorkItem item, SrcSnap snap, decimal delta)
+        {
+            decimal after = Dec(Rows.Scalar(conn, snap.Check.Sql, new object[] { int.Parse(snap.Key, CultureInfo.InvariantCulture) }));
+            CoRows.Note(item, "回写 " + snap.Check.Label + " " + snap.Key + " " + Show(snap.Before) + "→" + Show(after)
+                + " 期望变化 " + Show(delta));
+            return (snap.Check.Num && snap.Null) || StockUnits.QtySame(after - snap.Before, delta);
         }
 
         static decimal Dec(string text)
@@ -184,11 +200,36 @@ namespace U8Co
                         throw new BridgeException(409, "state_mismatch", "明细行已被修改，请重新读取");
                     }
                 }
+                LockSources(conn);
                 CheckCaps(conn);
                 for (int c = 0; c < Checks.Count; c++)
                 {
-                    SnapAll(conn, Checks[c]);
+                    List<string> keys = KeysOf(Checks[c]);
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        _snaps.Add(Snap(conn, Checks[c], keys[i]));
+                    }
                 }
+            }
+
+            // 采购入库（PuSrcLock）、产成品入库和材料出库（MfgSrcLock）的来源行按固定顺序先锁，再核对上限、读基准。
+            void LockSources(object conn)
+            {
+                bool pur = Kind == "purchase_in";
+                if (!pur && Kind != "product_in" && Kind != "material_out")
+                {
+                    return;
+                }
+                SrcLock locks = pur ? (SrcLock)new PuSrcLock() : new MfgSrcLock();
+                for (int c = 0; c < Checks.Count; c++)
+                {
+                    foreach (string key in KeysOf(Checks[c]))
+                    {
+                        int table = pur ? LockTable(Checks[c].Link) : MfgSrcLock.TableOf(Kind, Checks[c].Link);
+                        locks.Add(table, int.Parse(key, CultureInfo.InvariantCulture));
+                    }
+                }
+                locks.Take(conn);
             }
 
             void CheckCaps(object conn)
@@ -205,19 +246,21 @@ namespace U8Co
 
             void CheckPurCaps(object conn)
             {
-                if (Source == "采购到货单")
+                string link;
+                string sql;
+                if (PurCap(Source, out link, out sql))
                 {
-                    CheckCapByLink(conn, "iArrsId", CapArrLeftSql);
-                }
-                else if (Source == "来料检验单")
-                {
-                    CheckCapByLink(conn, "iCheckIdBaks", CapQmLeftSql);
+                    CheckCapByLink(conn, link, sql);
                 }
             }
 
             void CheckProdCaps(object conn)
             {
-                if (Source == "生产订单" && !AccOption.Bool(conn, "ST", "bOverMPIn", false))
+                if (MfgGen.OverAllowed(conn))
+                {
+                    return;
+                }
+                if (Source == "生产订单")
                 {
                     CheckCapByLink(conn, "iMPoIds", CapMoLeftSql);
                 }
@@ -244,12 +287,12 @@ namespace U8Co
                         AddDelta(inc, key, kv.Value - row.Qty);
                     }
                 }
-                RequireLeft(conn, inc, CapQmLeftSql);
+                RequireLeft(conn, inc, CapQmLeftSql, OverEdit);
             }
 
             void CheckCapByLink(object conn, string link, string sql)
             {
-                RequireLeft(conn, CollectLinkDelta(link), sql);
+                RequireLeft(conn, CollectLinkDelta(link), sql, OverEdit);
             }
 
             Dictionary<string, decimal> CollectLinkDelta(string link)
@@ -281,22 +324,6 @@ namespace U8Co
                 map[key] = cur + delta;
             }
 
-            static void RequireLeft(object conn, Dictionary<string, decimal> inc, string sql)
-            {
-                foreach (KeyValuePair<string, decimal> kv in inc)
-                {
-                    if (kv.Value <= 0m)
-                    {
-                        continue;
-                    }
-                    decimal left = Dec(Rows.Scalar(conn, sql, new object[] { int.Parse(kv.Key, CultureInfo.InvariantCulture) }));
-                    if (kv.Value > left + 0.000001m)
-                    {
-                        throw new BridgeException(409, "state_mismatch", "超过来源单据可修改剩余数量");
-                    }
-                }
-            }
-
             static string PosKey(string raw)
             {
                 string key = IdText(raw);
@@ -308,40 +335,34 @@ namespace U8Co
                 return key;
             }
 
-            void SnapAll(object conn, SrcCheck check)
+            // 本单各行和新增行指向的来源行，每个一次。
+            List<string> KeysOf(SrcCheck check)
             {
                 List<string> keys = new List<string>();
                 foreach (SrcRow row in _rows.Values)
                 {
-                    SnapKey(conn, check, keys, PosKey(CoRows.Col(row.Cells, check.Link)));
+                    AddKey(keys, PosKey(CoRows.Col(row.Cells, check.Link)));
                 }
                 for (int i = 0; i < Adds.Count; i++)
                 {
                     if (Adds[i].LinkCol == check.Link)
                     {
-                        SnapKey(conn, check, keys, Adds[i].SourceLineId.ToString(CultureInfo.InvariantCulture));
+                        AddKey(keys, Adds[i].SourceLineId.ToString(CultureInfo.InvariantCulture));
                     }
                     else if (check.Link == "iPOsID" && Adds[i].PoLineId > 0)
                     {
-                        SnapKey(conn, check, keys, Adds[i].PoLineId.ToString(CultureInfo.InvariantCulture));
+                        AddKey(keys, Adds[i].PoLineId.ToString(CultureInfo.InvariantCulture));
                     }
                 }
+                return keys;
             }
 
-            void SnapKey(object conn, SrcCheck check, List<string> keys, string key)
+            static void AddKey(List<string> keys, string key)
             {
-                if (key.Length == 0 || keys.Contains(key))
+                if (key.Length > 0 && !keys.Contains(key))
                 {
-                    return;
+                    keys.Add(key);
                 }
-                keys.Add(key);
-                SrcSnap snap = new SrcSnap();
-                snap.Check = check;
-                snap.Key = key;
-                string raw = Rows.Scalar(conn, check.Sql, new object[] { int.Parse(key, CultureInfo.InvariantCulture) });
-                snap.Null = raw == null;
-                snap.Before = Dec(raw);
-                _snaps.Add(snap);
             }
 
             public void After(object conn)
@@ -381,7 +402,7 @@ namespace U8Co
                     SrcRow got;
                     decimal have = now.TryGetValue(kv.Key, out got) ? got.Qty : 0m;
                     bool gone = want == 0m && got == null;
-                    if (!gone && (got == null || Math.Abs(have - want) > 0.000001m))
+                    if (!gone && (got == null || !StockUnits.QtySame(have, want)))
                     {
                         CoRows.Note(Item, "行 " + kv.Key + " 数量 " + Show(kv.Value.Qty) + "→" + Show(have) + " 应为 " + Show(want));
                         throw new BridgeException(409, "u8_rejected", "U8 保存后的明细数量与请求不符");
@@ -406,7 +427,7 @@ namespace U8Co
                 {
                     wantAdd = wantAdd + Adds[i].Qty;
                 }
-                if (extraCount != Adds.Count || Math.Abs(extraQty - wantAdd) > 0.000001m)
+                if (extraCount != Adds.Count || !StockUnits.QtySame(extraQty, wantAdd))
                 {
                     throw new BridgeException(409, "u8_rejected", "U8 保存后的明细行数与请求不符");
                 }
@@ -414,16 +435,7 @@ namespace U8Co
 
             bool Written(object conn, SrcSnap snap, Dictionary<string, SrcRow> now)
             {
-                decimal delta = Delta(snap, now);
-                string raw = Rows.Scalar(conn, snap.Check.Sql, new object[] { int.Parse(snap.Key, CultureInfo.InvariantCulture) });
-                decimal after = Dec(raw);
-                CoRows.Note(Item, "回写 " + snap.Check.Label + " " + snap.Key + " " + Show(snap.Before) + "→" + Show(after)
-                    + " 期望变化 " + Show(delta));
-                if (snap.Check.Num && snap.Null)
-                {
-                    return true;
-                }
-                return Math.Abs(after - snap.Before - delta) <= 0.000001m;
+                return Moved(conn, Item, snap, Delta(snap, now));
             }
 
             // 引用该来源行的本单各行（含新增行），保存后减保存前（删掉的行保存后按 0，新增行保存前按 0）。

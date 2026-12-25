@@ -12,7 +12,7 @@ types: transfer, transfer_request
 
 ## 读取 {#load}
 
-按主键读取一张调拨单或调拨申请单。
+按主键读取一张调拨单或调拨申请单。读取直接查 U8 单据视图，不调用业务组件。
 
 ```op
 POST vouchers/load
@@ -49,7 +49,7 @@ type: transfer, transfer_request
 ```json 响应
 {"ok": true, "type": "transfer_request",
  "items": [{"id": 1000123, "code": "0000000123", "doc_date": "2026-01-15", "wh_code": "W01", "verified": true, "closer": null}],
- "next": 1000123, "watermark": "0000000000a1b2c3"}
+ "next": 1000123, "watermark": "10597060"}
 ```
 
 - 调拨申请单的 `wh_code`、`dep_code` 是调出方，`closer` 是表头关闭人，其余附加列同调拨单。
@@ -85,6 +85,8 @@ type: transfer, transfer_request
 
 - 核准数量 `itvchkquantity`：0 或以上，最多 6 位小数，不能大于申请数量（400「核准数量不能大于申请数量」）。新增时不给取申请数量；核准件数按换算率补。
 - 备注、批号用各表自己的列名：申请单是 `ctvmemo`、`ctvbatch`，没有 `cmemo` 别名。
+- 货位（选填）：调拨单行是调出货位 `coutposcode`、调入货位 `cinposcode`，申请单行是 `coposcode`、`ciposcode`。填了须属于对应的转出、转入仓库且为末级，仓库须启用货位管理，否则 400。填了调出货位的调拨单保存时就扣减该货位的存量，货位存量不够时 U8 拒绝（409）。调拨单审核时 U8 按这两个货位给生成的其他出入库单写货位记录；没填的可在审核后到生成单上[指定货位](other-in-out.md#update)。
+- 保质期管理的存货：调拨单行给生产日期 `dmadedate`、失效日期 `ddisdate`、保质期 `imassdate`、保质期单位 `cmassunit`，有效期另有 `iexpiratdatecalcu`、`cexpirationdate`、`dexpirationdate`。接口原样写入，是否与库存一致由 U8 核对。
 - 金额、辅数量见 [金额](../../guide/vouchers.md#amounts)。
 - 调拨单的行可带序列号 `serials`（个数等于 `iTVQuantity`，须在调出仓库在库）。审核时 U8 把序列号带到生成的其他出入库单；弃审时随生成单一并删除。见[序列号](../../guide/vouchers.md#serials)。
 
@@ -120,6 +122,7 @@ type: transfer, transfer_request
 
 - 修改申请单时只调小申请数量，也按整行复核核准数量；修改已有行时核准数量只在送了才改。
 - 已录入序列号的调拨单不能修改（`409 state_mismatch`）。
+- 货位可改，空串 `""` 清空。改了货位或仓库的行按新增规则核对，其余行不重新核对。
 - 行操作见 [行操作](../../guide/vouchers.md#lines)。
 
 ## 删除 {#delete}
@@ -166,7 +169,7 @@ action: verify, unverify
 ```
 
 - 调拨单审核后响应带 `generated`：生成的其他出库单和其他入库单，都未审核。
-- 调拨单弃审删除这两张生成单；生成单已审核时 U8 拒绝。
+- 调拨单弃审删除这两张生成单，它们的货位记录一并回退；生成单已审核时 U8 拒绝，先[弃审生成单](other-in-out.md#verify)。
 - 调拨申请单弃审前，表头或任一行已关闭、已有调拨单参照或累计调拨数量不为 0 时 `409 state_mismatch`。
 - 已处于目标状态 `409 state_mismatch`。通用规则见 [审核](../../guide/vouchers.md#verify)。
 
@@ -196,7 +199,8 @@ type: transfer
 | 项 | 规则 |
 | --- | --- |
 | 来源 | 调拨申请单（`id` 是申请单 `ID`），须已审核、未关闭、不受审批流控制 |
-| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是申请单行 `autoID`，只收 `source_line_id`、`quantity`、`cbmemo` |
+| `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是申请单行 `autoID`，只收 `source_line_id`、`quantity`、`cbmemo` 和新增调拨单时的货位、保质期字段 |
+| 货位、保质期 | 不给时取申请单行的，给了用请求的，空串 `""` 表示不带 |
 | 可生单数量 | 核准数量减累计调拨数量；件数不单独查 |
 | 表头 | 仓库取自申请单，不能填 |
 

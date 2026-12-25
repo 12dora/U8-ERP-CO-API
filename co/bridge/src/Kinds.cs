@@ -168,6 +168,7 @@ namespace U8Co
             order.Deletable = true;
             order.Updatable = true;
             order.LineIdColumn = "ID";
+            Source(order, "purchase_requisition");
             VoucherKind arrival = Blank("arrival", "到货单", "pu", "PU");
             Fill(arrival, "PU_ArrivalVouch", "ID", "cCode", "PU_ArrivalVouchs", "ID");
             Mark(arrival, "cverifier", "cAuditDate");
@@ -237,7 +238,9 @@ namespace U8Co
             kind.Verifiable = true;
             kind.Deletable = true;
             kind.Updatable = true;
-            Source(kind, "purchase_in");
+            // 参照采购入库单（缺省）或采购订单（没有入库单的行）；无来源新增（SrcLess）。
+            Source(kind, "purchase_in", PuInvReq.PoSource);
+            kind.Creatable = true;
             return kind;
         }
 
@@ -314,8 +317,7 @@ namespace U8Co
             kind.Creatable = true;
             kind.Deletable = true;
             kind.Updatable = true;
-            // 盘点单审核暂不支持：实测 USERPCO.Verify("18") 9 参、12 参都回「类型不匹配生单时出错」（StockMisc.NoCheckVerify）。
-            kind.Verifiable = stType != "18";
+            kind.Verifiable = true;
             return kind;
         }
 
@@ -334,7 +336,7 @@ namespace U8Co
             kind.VerifySub = "MO";
             // 关闭 / 打开走 Usp_MO_Close / Usp_MO_UnClose（MoClose），纯 SQL，登录子系统仍是 SA；Closable 由 Blank 从 VoucherCloseSpec 派生。
             // 新增 / 删除走 U8API MOrderAdd / MOrderDelete（MoCreate / MoDelete），登录子系统同审核用 MO（RequestsSpecs.CheckKind）。
-            // 修改走 MOrderLoad + MOrderUpdate（MoUpdate）：MOrderUpdate 会清空并重写全部子件，桥把加载出的子件全部重送并回读核对。
+            // 修改走 U8 生产订单卡片同一套装载 / 保存（MoUpdate、MoOrderU8），没动的行和子件不变。
             kind.Creatable = true;
             kind.Deletable = true;
             kind.Updatable = true;

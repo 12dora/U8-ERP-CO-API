@@ -16,6 +16,7 @@ from u8co_api.co_models_reports import _AFTER, _NEXT, After, _real_date
 _TEXT = r"^[^\x00-\x1f\x7f-\x9f]*[^\s\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$"
 Code30 = Annotated[str, Field(max_length=30, pattern=_TEXT)]
 Code20 = Annotated[str, Field(max_length=20, pattern=_TEXT)]
+Code60 = Annotated[str, Field(max_length=60, pattern=_TEXT)]
 DocId = Annotated[StrictInt, Field(ge=1, le=2147483647)]
 OrderType = Literal["sale_order", "purchase_order"]
 _ORDER = (
@@ -53,6 +54,18 @@ TraceKind = Literal[
     "material_out",
     "product_in",
     "bom",
+    "arrival_reject",
+    "purchase_settle",
+    "transfer",
+    "transfer_request",
+    "material_app",
+    "other_in",
+    "other_out",
+    "shape_change",
+    "assembly",
+    "disassembly",
+    "position_adjust",
+    "stock_check",
 ]
 TRACE_KINDS = get_args(TraceKind)
 
@@ -63,12 +76,13 @@ class ReportOrderExecIn(CoAuth):
         None,
         min_length=1,
         max_length=100,
-        description="订单 id，1 到 100 个。不能和 code、date_from、date_to、partner 一起用",
+        description="订单 id，1 到 100 个。不能和 code、date_from、date_to、partner、inv_code 一起用",
     )
     code: Code30 | None = Field(None, description="订单号等于，1 到 30 个字符")
     date_from: str | None = Field(None, pattern=DATE, description="订单日期起 yyyy-MM-dd（含）")
     date_to: str | None = Field(None, pattern=DATE, description="订单日期止 yyyy-MM-dd（含）")
     partner: Code20 | None = Field(None, description="客户（销售）或供应商（采购）编码等于")
+    inv_code: Code60 | None = Field(None, description="存货编码等于，只列这个存货的订单行")
     only_open: StrictBool | None = Field(
         None,
         description="为 true 时只要未执行完且未关闭的行：订单和行都没关闭，且销售的发货、出库、开票（采购的入库、开票）"
@@ -87,9 +101,9 @@ class ReportOrderExecIn(CoAuth):
     def _filters(self) -> ReportOrderExecIn:
         if self.date_from is not None and self.date_to is not None and self.date_from > self.date_to:
             raise ValueError("date_from 不能晚于 date_to")
-        others = (self.code, self.date_from, self.date_to, self.partner)
+        others = (self.code, self.date_from, self.date_to, self.partner, self.inv_code)
         if self.ids is not None and any(value is not None for value in others):
-            raise ValueError("ids 不能和 code、date_from、date_to、partner 一起用")
+            raise ValueError("ids 不能和 code、date_from、date_to、partner、inv_code 一起用")
         return self
 
     def audit_ref(self) -> str:

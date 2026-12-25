@@ -6,7 +6,7 @@ namespace U8Co
 {
     // vouchers/search 的请求。登录前（Requests.ApplyExtra）和读线程上（VoucherSearch.Run）各解析一次，规则相同。
     // 部门、业务员、仓库、制单人、日期、已审核、已关闭换成 vouchers/list 的筛选键，交给 ListSql.AppendFilters；
-    // code_like、partner、inventory、defines 是本路由另加的条件（VoucherSearchSql、VoucherSearchDefines）。
+    // 存货、来源单据同 vouchers/list（ListLineFilters、ListSourceFilter）；code_like、partner、defines 是本路由另加的条件。
     internal sealed class VoucherSearchArgs
     {
         public const int DefaultLimit = 50;
@@ -29,7 +29,6 @@ namespace U8Co
         // 已转成 LIKE 模式（含两端 %、已转义）；null 表示不按单号筛选。
         public string CodeLike;
         public string Partner;
-        public string Inventory;
         // 表头自定义项条件（VoucherSearchDefines）；null 表示没给 defines。
         public List<DefineMatch> Defines;
         // 核销状态（sale_invoice / ar_bill / ap_bill）；null 表示不按核销筛选。
@@ -110,7 +109,7 @@ namespace U8Co
                 {
                     continue;
                 }
-                Require(Kind.Has(TextCols[i]), TextFields[i]);
+                Require(Kind.Has(TextCols[i]) || ListLineFilters.Column(Kind, TextKeys[i]) != null, TextFields[i]);
                 Filters[TextKeys[i]] = value;
             }
         }
@@ -163,12 +162,19 @@ namespace U8Co
             {
                 Require(Kind.Has(ListKind.Cus) || Kind.Has(ListKind.Ven), "partner");
             }
-            Inventory = Text(body, "inventory", 60);
-            if (Inventory != null)
-            {
-                Require(VoucherSearchSql.HasInventory(Kind), "inventory");
-            }
+            ParseInventory(body);
+            ListSourceFilter.Parse(Kind, body, Filters);
             Defines = VoucherSearchDefines.Parse(body, Kind, ctx);
+        }
+
+        void ParseInventory(Dictionary<string, object> body)
+        {
+            string inventory = Text(body, ListLineFilters.InventoryKey, 60);
+            if (inventory != null)
+            {
+                Require(ListLineFilters.HasInventory(Kind), ListLineFilters.InventoryKey);
+                Filters[ListLineFilters.InventoryKey] = inventory;
+            }
         }
 
         static void Require(bool present, string field)

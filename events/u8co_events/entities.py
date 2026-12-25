@@ -90,6 +90,10 @@ class EntityStoreMixin:
             found.update((row[0], _snap(row)) for row in rows)
         return found
 
+    def entity_keys(self, acc: str, type_: str) -> set[str]:
+        rows = self._db.execute("SELECT key FROM entity_snap WHERE account = ? AND type = ?", (acc, type_)).fetchall()
+        return {row[0] for row in rows}
+
     def all_entity_snaps(self, acc: str, type_: str) -> dict[str, EntitySnap]:
         rows = self._db.execute(
             f"SELECT {_COLS} FROM entity_snap WHERE account = ? AND type = ?", (acc, type_)

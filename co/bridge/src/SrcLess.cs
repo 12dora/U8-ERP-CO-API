@@ -4,11 +4,11 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 无来源新增（vouchers/create）的入口：发货单（SA VT 9 卡片 01，不挂订单）、先开票销售发票（idisp=0，不挂发货单，
-    // U8 自己生成发货单）、到货单与采购退货单（PU vt 2，不挂订单；退货单用红字 Init）、材料出库单（USERPCO.Insert("11")，csource=库存）。
+    // U8 自己生成发货单）、到货单与采购退货单（PU vt 2，不挂订单；退货单用红字 Init）、采购发票（PU vt 4，不挂入库单和订单）、材料出库单（USERPCO.Insert("11")，csource=库存）。
     // 顺序：字段校验 → 账套选项（打开「必有订单」一类选项时 409，同无来源采购入库 StockPurInPos.RefuseHavePo）→ 调用 U8。
     internal static class SrcLess
     {
-        // Dispatch.CreateOf 的钩子：不是这四类（及无来源销售出库单）返回 null。
+        // Dispatch.CreateOf 的钩子：不是这几类（及无来源销售出库单）返回 null。
         public static ApiResult TryCreate(WorkContext ctx, VoucherKind kind)
         {
             // 无来源销售出库单：StockSaleOut 自己做名单、选项和档案预检，再走其他出库的 StockCo.Create。
@@ -23,10 +23,14 @@ namespace U8Co
             Dictionary<string, object> head = ctx.Item.Head;
             object[] lines = ctx.Item.Lines;
             SrcLessReq.Check(kind, head, lines);
-            RefuseOption(ctx.Conn, kind);
+            RefuseOption(ctx.Conn, kind, head);
             if (kind.Name == "arrival" || kind.Name == "purchase_return")
             {
                 return PuArr.CreateFree(ctx, kind, head, lines);
+            }
+            if (kind.Name == "purchase_invoice")
+            {
+                return PuInv.CreateFree(ctx, kind, head, lines);
             }
             if (kind.Name == "material_out")
             {
@@ -53,27 +57,36 @@ namespace U8Co
         // 选项口径同 StockPurInPos.RefuseHavePo：409 state_mismatch，消息带 U8 选项名。
         // 无来源退货单（红字）不受 SA.bMustSO_ptxs 约束：账套打开该选项时 U8 仍有无来源红字发货单。
         // ST.ballowAddnewVouch 的选项名是「领料必有订单」：为 true 时 U8 拒绝无来源领料（USERPBO 资源 00690，实测）。
-        internal static void RefuseOption(object conn, VoucherKind kind)
+        static void RefuseOption(object conn, VoucherKind kind, Dictionary<string, object> head)
         {
-            string why = OptionWhy(kind.Name, delegate(string sys, string name) { return IsOn(conn, sys, name, false); });
+            // red 只有采购发票、材料出库的名单收；其余类型的红字单据是另一种 type。
+            bool red = (kind.Name == "purchase_invoice" || kind.Name == "material_out") && StockCo.RedHead(head);
+            string why = OptionWhy(kind.Name, red, delegate(string sys, string name) { return IsOn(conn, sys, name, false); });
             if (why != null)
             {
                 throw Refused(why, kind);
             }
         }
 
-        // 单据类型对应的禁止原因（没有则 null）；on(系统, 选项名) 读账套选项，只读该类型相关的选项。
-        internal static string OptionWhy(string name, Func<string, string, bool> on)
+        // 单据类型对应的禁止原因（没有则 null）；red 是红字采购发票、红字材料出库；on(系统, 选项名) 读账套选项，只读该类型相关的选项。
+        internal static string OptionWhy(string name, bool red, Func<string, string, bool> on)
         {
-            if ((name == "dispatch" || name == "sale_invoice") && on("SA", "bMustSO_ptxs"))
+            if (name == "dispatch" || name == "sale_invoice")
             {
-                return "账套设置了普通销售必有订单（SA.bMustSO_ptxs）";
+                return on("SA", "bMustSO_ptxs") ? "账套设置了普通销售必有订单（SA.bMustSO_ptxs）" : null;
             }
-            // 只限蓝字到货单：红字（采购退货单）U8 不受该选项约束（同红字采购入库 StockPurInRed）。
-            if (name == "arrival" && on("PU", "bPTHavePO"))
+            return red ? null : BlueWhy(name, on);
+        }
+
+        static string BlueWhy(string name, Func<string, string, bool> on)
+        {
+            // 只限蓝字到货单和蓝字采购发票：红字（采购退货单）U8 不受该选项约束（同红字采购入库 StockPurInRed）。
+            // 采购发票的保存组件不核对该选项（实测），由桥按选项的含义拒绝。
+            if (name == "arrival" || name == "purchase_invoice")
             {
-                return "账套设置了普通业务必有订单（PU.bPTHavePO）";
+                return on("PU", "bPTHavePO") ? "账套设置了普通业务必有订单（PU.bPTHavePO）" : null;
             }
+            // 「领料必有订单」只拦蓝字：选项打开时 U8 仍保存无来源的红字材料出库（实测）。
             if (name == "material_out" && on("ST", "ballowAddnewVouch"))
             {
                 return "账套设置了领料必有订单（ST.ballowAddnewVouch）";

@@ -1,4 +1,5 @@
-"""采购类报表 /v1/co/reports/purchase_analysis、arrival_otif 的请求和响应。字段名与桥一致，响应放行桥多给的字段。
+"""采购类报表 /v1/co/reports/purchase_analysis、arrival_otif 的请求和响应（其余见 co_models_reports_pu_lists）。
+字段名与桥一致，响应放行桥多给的字段。
 
 金额是数字（本币，两位小数），数量是数字（六位小数）。两张报表都不分页：purchase_analysis 用 limit 截断，
 arrival_otif 的分组和逾期明细各有上限。

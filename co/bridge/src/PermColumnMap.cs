@@ -328,10 +328,36 @@ namespace U8Co
             }
         }
 
+        // 库存单据读取里货位的响应键：{物理列, 响应键}。positions[] 是 cposcode，serials[] 是 position / in_position
+        // （调拨单分调出、调入货位）。
+        // 调拨单的 positions[] 是调出货位的台账记录，数量、件数、批号对应行上的 iTVQuantity、iTVNum、cTVBatch。
+        static readonly string[][] PositionKeys = new string[][]
+        {
+            new string[] { "cPosition", "cposcode" }, new string[] { "cPosition", "position" },
+            new string[] { "cPosCode", "position" }, new string[] { "cOutPosCode", "position" },
+            new string[] { "cOutPosition", "position" }, new string[] { "cInPosCode", "in_position" },
+            new string[] { "cInPosition", "in_position" }, new string[] { "cOutPosCode", "cposcode" },
+            new string[] { "iTVQuantity", "iquantity" }, new string[] { "iTVNum", "inum" }, new string[] { "cTVBatch", "cbatch" }
+        };
+
+        static void BindPosition(ColScope scope, string type)
+        {
+            VoucherKind kind = Kinds.Find(type);
+            if (kind == null || kind.Family != "st")
+            {
+                return;
+            }
+            for (int i = 0; i < PositionKeys.Length; i++)
+            {
+                scope.Alias(PositionKeys[i][0], PositionKeys[i][1]);
+            }
+        }
+
         static ColScope ScopeOfType(WorkItem item, string type)
         {
             ColScope scope = new ColScope("", KeysOfType(type));
             BindTax(scope, item, type);
+            BindPosition(scope, type);
             if (type == "production_order" || type == BomRoutes.KindName)
             {
                 // 生产订单子件、物料清单子件行的替代料用通用键名（形状同 SubstituteRows），按对应的子件列遮（MoSubs.MaskAliases）：
@@ -341,7 +367,18 @@ namespace U8Co
                     scope.Alias(MoSubs.MaskAliases[i][0], MoSubs.MaskAliases[i][1]);
                 }
             }
+            BindMerge(scope, type);
             return scope;
+        }
+
+        // 来料、产品检验单的合并明细 merge_sources 用通用键名，按对应的检验单列遮（QmMergeRead.MaskAliases）。
+        static void BindMerge(ColScope scope, string type)
+        {
+            QmSpec spec = QmSpec.Find(type);
+            for (int i = 0; spec != null && !spec.Inspect && i < QmMergeRead.MaskAliases.Length; i++)
+            {
+                scope.Alias(QmMergeRead.MaskAliases[i][0], QmMergeRead.MaskAliases[i][1]);
+            }
         }
 
         static void BindTax(ColScope scope, WorkItem item, string type)

@@ -10,7 +10,7 @@ namespace U8Co
     // 照 U8 的持久化规则（DACMOrder.Save 按行状态：Added 先取号再插入，Modified 按原 AllocateId 更新，Deleted 删除）：
     // 修改 = 只给请求里给了的列赋值（行变 Modified，AllocateId 不变）；删除 = 先删该子件的替代料行，再 DataRow.Delete；
     // 新增 = NewRow 填列后 Add（AllocateId 先给临时负数，保存时 U8 取号替换）。没动的子件一律保持 Unchanged：
-    // 改完核对各表的行状态数与计划完全一致，否则不保存（MOrderUpdate 的问题正是把没动的子件也删了重插）。
+    // 改完核对各表的行状态数与计划完全一致，否则不保存。
     internal static class MoCompDs
     {
         public const string Order = "Order";
@@ -102,7 +102,7 @@ namespace U8Co
             CoRows.Note(item, "MoComp 改动后 " + Counts(ds));
         }
 
-        static DataRow Find(DataTable t, int allocateId)
+        internal static DataRow Find(DataTable t, int allocateId)
         {
             for (int i = 0; i < t.Rows.Count; i++)
             {
@@ -113,6 +113,17 @@ namespace U8Co
                 }
             }
             throw new BridgeException(409, "u8_rejected", "U8 装载的生产订单里没有子件 " + Num(allocateId) + "，未保存");
+        }
+
+        // 行字段修改后、保存前：行和子件一行不多一行不少，否则不保存。
+        internal static void ExpectKept(DataSet ds)
+        {
+            int[] lines = States(ds.Tables[Lines]);
+            int[] allocs = States(ds.Tables[Allocs]);
+            if (lines[2] + lines[3] + allocs[2] + allocs[3] > 0)
+            {
+                throw new BridgeException(500, "internal", "生产订单数据集的改动与计划不符，未保存（" + Counts(ds) + "）");
+            }
         }
 
         static int DropSubs(DataSet ds, int allocateId)

@@ -61,6 +61,8 @@ namespace U8Co
                 FaCardReq.Kind(Ro(ArcFa.Name, "fa_Cards", "sCardNum", "sAssetName", null, ArcFa.CodeMax)),
                 // 设备台账（equipment，EQ_EQData）：按表列名读取；只能新增，走 EAI eqdata（ArcEq）。
                 ArcEq.Kind(Ro(ArcEq.Name, "EQ_EQData", "cEQCode", "cEQName", "ufts", ArcEq.CodeMax)),
+                // 批次档案（AA_BatchProperty，ArcBatch）：编码由存货、批号、自由项组成，只读；分类列是存货编码。
+                Cls(Ro(ArcBatch.Name, "AA_BatchProperty", "cInvCode", "cBatch", "pubufts", ArcBatch.CodeMax), "cInvCode"),
                 // U8 操作员、角色（系统库 UFSYSTEM，三段名）：只列本账套有授权的，没有 rowversion，读取都在 ArcUa。
                 Ro(ArcUa.Operator, "UFSYSTEM..UA_User", "cUser_Id", "cUser_Name", null, ArcUa.CodeMax),
                 Ro(ArcUa.Role, "UFSYSTEM..UA_Group", "cGroup_Id", "cGroup_Name", null, ArcUa.CodeMax)

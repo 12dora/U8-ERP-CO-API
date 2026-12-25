@@ -17,6 +17,8 @@ namespace U8Co
             CheckLoose();
             CheckSplitReceivable();
             CheckRowDigests();
+            CheckRed();
+            CheckOppositeTax();
             CheckTwelve();
         }
 
@@ -196,6 +198,67 @@ namespace U8Co
             plan.Controlled.Add(1);
             ArapVoucherRedoKeep.KeepRowDigests(work, plan);
             Expect("rdd rows", plan.Draft.Lines[0].Digest == "旧往来" && plan.Draft.Lines[1].Digest == "新" && plan.Draft.Lines[2].Digest == "旧税");
+        }
+
+        // 红字发票的收入分录是负数：按行摘要认不出，带不同于整张摘要的摘要时各行进 reset_digest_lines。
+        static void CheckRed()
+        {
+            RedoWork work = Work();
+            work.Before.Add(Signed(1, "1122", "整张", -339m, 0m, "AR"));
+            work.Before.Add(Signed(2, "6001", "甲A", 0m, -100m, ""));
+            work.Before.Add(Signed(3, "6001", "乙B", 0m, -200m, ""));
+            work.Before.Add(Signed(4, "222101", "整张", 0m, -39m, ""));
+            work.Lines.Add(Line(101, "I1", -100m));
+            work.Lines.Add(Line(102, "I2", -200m));
+            Current(work);
+            Dictionary<int, string> lines = Plan(work);
+            Expect("rdd red", lines.Count == 0 && work.ResetDigests.Count == 2 && work.ResetDigests[0] == 101 && work.ResetDigests[1] == 102);
+        }
+
+        // 税金科目列在借贷另一方（opposite_accounts）、没给 digest：保留原税金分录的摘要；红字（负数）税金分录同样保留。
+        static void CheckOppositeTax()
+        {
+            Expect("rdd opposite tax", KeptTaxDigest(-39m, 0m) == "旧税");
+            Expect("rdd income kept", KeptTaxDigest(0m, 39m, true) == "新" && KeptTaxDigest(0m, 39m) == "旧税");
+            Expect("rdd red tax", KeptTaxDigest(0m, -39m) == "旧税" && KeptTaxDigest(39m, 0m) == "旧税");
+        }
+
+        // 原凭证与拼出的税金分录借贷相同时，拼出分录最后的摘要。
+        static string KeptTaxDigest(decimal debit, decimal credit)
+        {
+            return KeptTaxDigest(debit, credit, false);
+        }
+
+        // income：这条分录是改写到税金科目上的收入。
+        static string KeptTaxDigest(decimal debit, decimal credit, bool income)
+        {
+            RedoWork work = Work();
+            work.Before.Add(Signed(1, "222101", "旧税", debit, credit, ""));
+            VoucherPlan plan = new VoucherPlan();
+            plan.Docs = work.Docs;
+            GlLine line = new GlLine();
+            line.Account = "222101";
+            line.Debit = debit;
+            line.Credit = credit;
+            line.Digest = "新";
+            plan.Draft.Lines.Add(line);
+            plan.Bills.Add(0);
+            if (income)
+            {
+                IncomeLine one = new IncomeLine();
+                one.Entry = 1;
+                plan.Income.Add(one);
+            }
+            ArapVoucherRedoKeep.KeepRowDigests(work, plan);
+            return plan.Draft.Lines[0].Digest;
+        }
+
+        static RedoRow Signed(int entry, string account, string digest, decimal debit, decimal credit, string other)
+        {
+            RedoRow row = Redo(entry, account, digest, 0m, "", other);
+            row.Debit = debit;
+            row.Credit = credit;
+            return row;
         }
 
         static Dictionary<int, string> Plan(RedoWork work)

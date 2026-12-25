@@ -24,6 +24,7 @@ namespace U8Co
                 CoTrans.Begin(conn);
                 open = true;
                 ctx.Item.TranBefore = CoTrans.Count(conn);
+                StockProject.Recheck(ctx, conn);
                 DocMark.Upstream(conn, req.Kind, req.Id);
                 if (req.Audited)
                 {

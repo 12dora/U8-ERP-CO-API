@@ -24,6 +24,7 @@ namespace U8Co
             CheckPooledItem();
             CheckMixedFill();
             CheckMerged();
+            CheckSameNumber();
             CheckDigests();
             CheckOverrides();
             CheckStripped();
@@ -255,6 +256,43 @@ namespace U8Co
             RedoRow loose = Row(6, "600101", 0m, 1m, "A", "");
             Expect("rk belongs", !ArapVoucherRedoKeep.Belongs(loose, docs, 0) && ArapVoucherRedoKeep.Belongs(loose, Docs("SV001"), 0)
                 && ArapVoucherRedoKeep.Belongs(before[3], docs, 1) && !ArapVoucherRedoKeep.Belongs(before[3], docs, 0));
+        }
+
+        // 类型 26、27 的两张发票同号合并：分录按来源单据号和类型归属，红字行不认成蓝字发票的科目（进 reset）；
+        // 类型相同、单号不同的合并照旧；行上没有类型时只看单号，单号不唯一就不认；类型不进行摘要。
+        static void CheckSameNumber()
+        {
+            List<VoucherDoc> docs = Docs("SV001", "SV001");
+            docs[0].VType = "26";
+            docs[1].VType = "27";
+            List<RedoRow> before = new List<RedoRow>
+            {
+                Row(1, "600101", 0m, 100m, "", "SV001"), Row(2, "600109", 0m, -30m, "", "SV001")
+            };
+            before[0].BillType = "26";
+            before[1].BillType = "27";
+            List<RedoLine> lines = new List<RedoLine> { Line(0, 11, "A", 100m), Line(1, 21, "A", -30m) };
+            Dictionary<int, string> map = ArapVoucherRedoKeep.Current(before, docs, lines, Taxes());
+            List<int> reset = new List<int>();
+            ArapVoucherRedoKeep.Overrides(new Dictionary<int, string>(), map, new List<int[]>(), lines, reset);
+            Expect("rk same number", map.Count == 1 && map[11] == "600101" && reset.Count == 1 && reset[0] == 21);
+            string hash = ArapVoucherRedoRows.Hash(before, 2);
+            before[1].BillType = "";
+            Expect("rk untyped", !ArapVoucherRedoKeep.Belongs(before[1], docs, 0) && !ArapVoucherRedoKeep.Belongs(before[1], docs, 1)
+                && ArapVoucherRedoKeep.Belongs(before[1], Docs("SV001", "SV002"), 0) && ArapVoucherRedoRows.Hash(before, 2) == hash);
+            Expect("rk untyped none", ArapVoucherRedoKeep.Current(before, docs, lines, Taxes()).Count == 0);
+            docs = Docs("SV001", "SV002");
+            docs[0].VType = "26";
+            docs[1].VType = "26";
+            before = new List<RedoRow>
+            {
+                Row(1, "600101", 0m, 100m, "A", "SV001"), Row(2, "600109", 0m, 200m, "A", "SV002")
+            };
+            before[0].BillType = "26";
+            before[1].BillType = "26";
+            lines = new List<RedoLine> { Line(0, 11, "A", 100m), Line(1, 21, "A", 200m) };
+            map = ArapVoucherRedoKeep.Current(before, docs, lines, Taxes());
+            Expect("rk one type", map.Count == 2 && map[11] == "600101" && map[21] == "600109");
         }
 
         // 没给摘要：每张发票沿用自己往来行的摘要。

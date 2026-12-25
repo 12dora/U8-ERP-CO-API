@@ -23,7 +23,9 @@ namespace U8Co
             " = ?", " >= ?", " <= ?", " = ?", " = ?", " = ?", " = ?", " = ?", " = ?"
         };
         static readonly string[] DateKeys = new string[] { "date_from", "date_to" };
-        static readonly string[] DateOps = new string[]
+        // changed_since 的行版本比较，列表、现存量、货位流水共用。
+        internal const string Newer = " > CONVERT(binary(8), CONVERT(bigint, ?))";
+        internal static readonly string[] DateOps = new string[]
         {
             " >= CONVERT(date, ?, 23)", " < DATEADD(day, 1, CONVERT(date, ?, 23))"
         };
@@ -70,8 +72,12 @@ namespace U8Co
                 {
                     continue;
                 }
-                clean[pair.Key] = CheckOne(kind, pair.Key, filter);
+                if (!ListSourceFilter.Owns(pair.Key))
+                {
+                    clean[pair.Key] = CheckOne(kind, pair.Key, filter);
+                }
             }
+            ListSourceFilter.Parse(kind, filter, clean);
             return clean;
         }
 
@@ -79,9 +85,9 @@ namespace U8Co
         {
             string label = "filter." + key;
             int at = Array.IndexOf(TextKeys, key);
-            if (at >= 0)
+            if (at >= 0 || key == ListLineFilters.InventoryKey)
             {
-                RequireColumn(kind.Has(TextCols[at]), key);
+                RequireColumn((at >= 0 && kind.Has(TextCols[at])) || ListLineFilters.Column(kind, key) != null, key);
                 return ListArgs.OptText(filter, key, label);
             }
             if (Array.IndexOf(DateKeys, key) >= 0)
@@ -107,10 +113,9 @@ namespace U8Co
         internal static string CheckDate(string text, string label)
         {
             DateTime day;
-            if (text == null || text.Length != 10 || !DateTime.TryParseExact(text, "yyyy-MM-dd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out day))
+            if (text == null || text.Length != 10 || !Requests.TryDay(text, out day))
             {
-                throw new BridgeException(400, "bad_request", label + " 必须是 yyyy-MM-dd 日期");
+                throw new BridgeException(400, "bad_request", label + " 必须是 yyyy-MM-dd 日期" + Requests.LatestDay);
             }
             return text;
         }
@@ -144,7 +149,7 @@ namespace U8Co
             }
             sb.Append(id).Append(" > ?");
             ps.Add(args.After);
-            AppendFilters(sb, kind, args.Filters, ps);
+            AppendFilters(sb, kind, args.Filters, ps, ctx);
             AppendSince(sb, kind, args.Since, ps);
             // 数据权限：受控对象的条件，表体对象按「表体为空或有一行放行」。
             PermHook.Where(sb, ps, ctx, "h");
@@ -182,16 +187,12 @@ namespace U8Co
             return sb.ToString();
         }
 
-        // 表体有 rowversion 的类型取 max(表头, 表体)，下游只回写表体时也能看到变化。
+        // 表体有 rowversion 的类型取 max(表头, 表体)，下游只回写表体时也能看到变化；另有行版本表的类型（ListSince）一并取大。
         static string UftsSql(ListKind kind)
         {
             string head = "h." + kind[ListKind.Ufts];
-            if (!kind.HasBodyUfts)
-            {
-                return "CONVERT(varchar(20), CONVERT(bigint, " + head + "))";
-            }
-            return "CONVERT(varchar(20), CONVERT(bigint, CASE WHEN b.bu > " + head + " THEN b.bu ELSE "
-                + head + " END))";
+            string own = !kind.HasBodyUfts ? head : "CASE WHEN b.bu > " + head + " THEN b.bu ELSE " + head + " END";
+            return "CONVERT(varchar(20), CONVERT(bigint, " + ListSince.Max(kind, own) + "))";
         }
 
         internal static string ApplyOf(ListKind kind)
@@ -238,12 +239,13 @@ namespace U8Co
             return sb.ToString();
         }
 
-        internal static void AppendFilters(StringBuilder sb, ListKind kind, Dictionary<string, object> filters, List<object> ps)
+        internal static void AppendFilters(StringBuilder sb, ListKind kind, Dictionary<string, object> filters, List<object> ps,
+            WorkContext ctx)
         {
             for (int i = 0; i < TextKeys.Length; i++)
             {
                 object value;
-                if (filters.TryGetValue(TextKeys[i], out value))
+                if (filters.TryGetValue(TextKeys[i], out value) && kind.Has(TextCols[i]))
                 {
                     sb.Append(" AND ").Append(kind[TextCols[i]]).Append(TextOps[i]);
                     ps.Add(value);
@@ -266,6 +268,8 @@ namespace U8Co
                     sb.Append(" AND ").Append(FlagWhere(FlagSql(kind, FlagKeys[i]), (bool)value));
                 }
             }
+            ListLineFilters.Append(sb, kind, filters, ps);
+            ListSourceFilter.Append(sb, kind, filters, ps, ctx);
         }
 
         // 红字列可能为 NULL，按 0 算。
@@ -284,16 +288,16 @@ namespace U8Co
             {
                 return;
             }
-            const string Bin = " > CONVERT(binary(8), CONVERT(bigint, ?))";
-            sb.Append(" AND (h.").Append(kind[ListKind.Ufts]).Append(Bin);
+            sb.Append(" AND (h.").Append(kind[ListKind.Ufts]).Append(Newer);
             ps.Add(since);
             if (kind.HasBodyUfts)
             {
                 sb.Append(" OR EXISTS (SELECT 1 FROM ").Append(kind[ListKind.Body]).Append(" d2 WHERE d2.")
                     .Append(kind[ListKind.BodyFk]).Append(" = h.").Append(kind[ListKind.Id]).Append(" AND d2.")
-                    .Append(kind[ListKind.BodyUfts]).Append(Bin).Append(")");
+                    .Append(kind[ListKind.BodyUfts]).Append(Newer).Append(")");
                 ps.Add(since);
             }
+            ListSince.AppendOthers(sb, kind, since, ps);
             sb.Append(")");
         }
     }

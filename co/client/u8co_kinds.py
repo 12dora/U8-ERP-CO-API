@@ -43,7 +43,8 @@ GENERATABLE_KINDS = (
 # 生单可选 source_type：目标类型 → 允许的来源类型。不给时桥用默认来源。
 GENERATE_SOURCES = {
     "purchase_in": ("purchase_order", "qm_incoming_check", "qm_incoming_reject"),
-    "purchase_invoice": ("purchase_in",),
+    # 霰弹豁免：单张生单的可选来源；多来源生单只收实现了多张合并的来源（co_gen_sources），两张表分别开放
+    "purchase_invoice": ("purchase_in", "purchase_order"),
     "arrival": ("purchase_order",),
     # 产成品入库参照产品检验单（缺省）或产品不良品处理单。
     "product_in": ("qm_product_check", "qm_product_reject"),
@@ -66,6 +67,10 @@ GENERATABLE_KINDS += ("purchase_return",)
 VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("purchase_return",) + ARAP_KINDS
 GENERATE_SOURCES["purchase_return"] = ("arrival", "purchase_order")
 SOURCE_TYPES += ("arrival",)
+# 采购订单参照请购单。
+GENERATABLE_KINDS += ("purchase_order",)
+GENERATE_SOURCES["purchase_order"] = ("purchase_requisition",)
+SOURCE_TYPES += ("purchase_requisition",)
 # 退货单（红字发货单）可读、审核、删除，参照原蓝字发货单生单。
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + ("sale_return",) + ARAP_KINDS  # 应收应付仍在最后
 DELETABLE_KINDS += ("sale_return",)
@@ -120,25 +125,25 @@ SOURCE_TYPES += ("purchase_return",)
 # 红字销售发票参照退货单（lines 可省略，整张退货单按剩余数量生成）。
 GENERATE_SOURCES["sale_invoice"] = ("dispatch", "sale_return")
 SOURCE_TYPES += ("sale_return",)
-# 形态转换单、调拨申请单、盘点单可读、新增、删除；形态转换单、调拨申请单可审核、修改；调拨申请单支持整单关闭 / 打开，其余不能关闭、生单。
+# 形态转换单、调拨申请单、盘点单可读、新增、修改、删除、审核；调拨申请单支持整单关闭 / 打开，其余不能关闭、生单。
 STOCK_MISC_KINDS = ("shape_change", "transfer_request", "stock_check")
 KIND_NAMES = KIND_NAMES[: -len(ARAP_KINDS)] + STOCK_MISC_KINDS + ARAP_KINDS  # 应收应付仍在最后
 CREATABLE_KINDS += STOCK_MISC_KINDS
 DELETABLE_KINDS += STOCK_MISC_KINDS
 UPDATABLE_KINDS += ("shape_change", "transfer_request", "stock_check")
-# 盘点单审核暂不支持（U8 生成盘盈盘亏单时报类型不匹配），请到 U8 客户端审核。
-VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + ("shape_change", "transfer_request") + ARAP_KINDS
+VERIFIABLE_KINDS = VERIFIABLE_KINDS[: -len(ARAP_KINDS)] + STOCK_MISC_KINDS + ARAP_KINDS
 # 无来源新增——发货单、退货单（红字发货单，数量传正数）、先开票销售发票（U8 另生成发货单）、到货单、采购退货单（红字到货单，不受「普通业务必有订单」限制）、
-# 材料出库单（账套打开「必有订单」一类选项时桥 409）；
+# 采购发票（表头 red=True 为红字，红字不受同一选项限制）、材料出库单（账套打开「必有订单」一类选项时桥 409）；
 # 产成品入库另可参照生产订单（id 是 MoId，source_line_id 是 MoDId）。
-SRCLESS_CREATE_KINDS = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out")
+SRCLESS_CREATE_KINDS = ("dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return", "material_out",
+                        "purchase_invoice")
 CREATABLE_KINDS += SRCLESS_CREATE_KINDS
 GENERATE_SOURCES["product_in"] = GENERATE_SOURCES["product_in"] + ("production_order",)
 # 调拨单参照已审核的调拨申请单生单（申请单行要有核准数量 iTvChkQuantity）。
 GENERATABLE_KINDS += ("transfer",)
 GENERATE_SOURCES["transfer"] = ("transfer_request",)
 SOURCE_TYPES += ("transfer_request",)
-# 生产订单可修改（U8API MOrderLoad + MOrderUpdate；id 是 MoId，行按 line_id 定位，改未关闭的订单；已审核、已领料的也可改，材料出库引用由桥改写）。
+# 生产订单可修改（同 U8 生产订单卡片；id 是 MoId，行按 line_id 定位，改未关闭的订单，已审核、已领料、已入库的也可改）。
 UPDATABLE_KINDS += ("production_order",)
 # 生产订单参照销售订单生单（ATO 模型存货，id 是 SO_SOMain.ID，source_line_id 是 iSOsID）。
 GENERATABLE_KINDS += ("production_order",)

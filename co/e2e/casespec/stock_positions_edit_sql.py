@@ -73,6 +73,8 @@ _BODY_TABLES = {
     "01": "rdrecords01",
     "08": "rdrecords08",
     "09": "rdrecords09",
+    "10": "rdrecords10",
+    "11": "rdrecords11",
     "32": "rdrecords32",
     "34": "rdrecords34",
 }

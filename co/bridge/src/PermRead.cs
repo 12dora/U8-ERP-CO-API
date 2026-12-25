@@ -28,18 +28,28 @@ namespace U8Co
             }
         }
 
+        // 操作员能否读取这张单据（同 vouchers/load）：功能权限和记录级数据权限都满足；规则或权限快照缺失按读不了。
+        internal static bool CanRead(object conn, PermContext p, VoucherKind kind, int id)
+        {
+            PermRule rule = RuleOf(kind);
+            return p != null && rule != null && p.HasAny(rule.Auths) && PermHook.Readable(conn, p, rule, kind, id);
+        }
+
+        internal static bool CanRead(object conn, DryRunState s, VoucherKind kind, int id)
+        {
+            WorkContext ctx = s == null ? null : s.Ctx;
+            return CanRead(conn, ctx == null || ctx.Item == null ? null : PermCheck.Of(ctx), kind, id);
+        }
+
         // 预演映像：读不了的只给 type / id / state=no_permission；读得了的按该类型的字段权限遮蔽后给出。
         public static Dictionary<string, object> Preview(object conn, DryRunState s, VoucherKind kind, int id)
         {
-            WorkContext ctx = s == null ? null : s.Ctx;
-            PermContext p = ctx == null || ctx.Item == null ? null : PermCheck.Of(ctx);
-            PermRule rule = RuleOf(kind);
-            if (p == null || rule == null || !p.HasAny(rule.Auths) || !PermHook.Readable(conn, p, rule, kind, id))
+            if (!CanRead(conn, s, kind, id))
             {
                 return Hidden(kind, id);
             }
             Dictionary<string, object> doc = DryRunPreview.Doc(conn, kind, id);
-            Mask(p, ctx.Item, kind, doc);
+            Mask(PermCheck.Of(s.Ctx), s.Ctx.Item, kind, doc);
             return doc;
         }
 
@@ -52,7 +62,7 @@ namespace U8Co
             return doc;
         }
 
-        // 表头、表体按 vouchers/load 同一范围遮字段，masked_fields 标在单据映像上。
+        // 表头、表体、合并检验的 merge_sources 按 vouchers/load 同一范围遮字段，masked_fields 标在单据映像上。
         internal static int Mask(PermContext p, WorkItem request, VoucherKind kind, Dictionary<string, object> doc)
         {
             WorkItem asLoad = new WorkItem();
@@ -62,13 +72,12 @@ namespace U8Co
             asLoad.Config = request == null ? null : request.Config;
             Dictionary<string, object> body = new Dictionary<string, object>();
             object part;
-            if (doc.TryGetValue("head", out part))
+            foreach (string name in new string[] { "head", "lines", QmMergeRead.Key })
             {
-                body["head"] = part;
-            }
-            if (doc.TryGetValue("lines", out part))
-            {
-                body["lines"] = part;
+                if (doc.TryGetValue(name, out part))
+                {
+                    body[name] = part;
+                }
             }
             int n = PermMask.Mask(p, LoadPath, PermColumnMap.Plan(asLoad), body);
             if (n > 0 && body.TryGetValue(PermMask.Key, out part))

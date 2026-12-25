@@ -14,12 +14,11 @@ namespace U8Co
     // delete：allocate_id 必填，inv_code 可作核对值。
     // 带 components 的行只能有 op（update）、line_id、components；同一请求里不能再改行字段、表头备注或替代料（分两次提交）。
     // wip_type 只收 1–4：5 在 U8 保存时会生成 / 删除集合生产订单，不在本接口范围。
-    // 替代料不在这里（allocations 仍按原路径）。这是新写入路径，属第二级（TestAccountGate），只对测试账套开放。
+    // 替代料不在这里（allocations 仍按原路径）。
     internal static class MoCompReq
     {
         public const string Key = "components";
         public const int CompsMax = 200;
-        public const string TestOnly = "生产订单子件增删改（components）只对配置为测试账套的账套开放";
         public const string MixText = "子件增删改（components）不能与行字段、表头备注、替代料在同一请求中修改，请分两次提交";
         const int SeqMax = 99999;
         static readonly string[] LineKeys = new string[] { "op", "line_id", Key };
@@ -286,15 +285,6 @@ namespace U8Co
                 return false;
             }
             return false;
-        }
-
-        // 带 components 的请求只对测试账套开放（含预演）：登录前（RequestsSpecs 经 MoUpdateSubsReq.RequireTier）和入队后各查一次。
-        internal static void RequireTier(WorkItem item, MoUpdateAsk ask)
-        {
-            if (ask.HasComps)
-            {
-                TestAccountGate.Require(item, TestOnly);
-            }
         }
     }
 

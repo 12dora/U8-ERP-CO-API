@@ -20,11 +20,14 @@ namespace U8Co
         };
 
         // 生产订单、物料清单的请求字段名是桥自己起的（MoCreateReq、BomReq），模板字段名要换算：
-        // 去下划线；表体加 D 前缀；defineNN → Define_NN；下面几个不按规则。
+        // 去下划线；表体加 D 前缀；defineNN → Define_NN；生产订单表体 freeN → DInvFree_N；下面几个不按规则。
         static readonly string[][] Alias = new string[][]
         {
             new string[] { "production_order", "B", "mo_type", "DMoTypeCode" },
             new string[] { "production_order", "B", "dept_code", "DMDeptCode" },
+            new string[] { "production_order", "B", "mo_lot", "DMoLotCode" },
+            new string[] { "production_order", "B", "order_line", "DOrderSeq" },
+            new string[] { "production_order", "B", "bom_ident", "DBomIdentCode" },
             new string[] { "bom", "T", "eff_date", "VersionEffDate" }
         };
 
@@ -71,7 +74,7 @@ namespace U8Co
             Dictionary<string, object> spec;
             if (ask.Op == "generate")
             {
-                spec = MetaGenerate.Of(ask.Kind.Name, ask.Source.Name);
+                spec = StockPosReq.Meta(ask.Kind.Name, MetaGenerate.Of(ask.Kind.Name, ask.Source.Name), false);
             }
             else
             {
@@ -181,14 +184,28 @@ namespace U8Co
                     enums.TryGetValue(row.EnumType, out values);
                 }
                 Dictionary<string, object> entry = MetaFieldsTpl.Entry(names[i], row, must, values);
-                if (row == null && body && names[i] == StockSn.Key)
+                if (row == null && body)
                 {
-                    entry["label"] = "序列号";  // 库存单据行的 serials（StockSnReq.Meta），不在 U8 模板里
-                    entry["type"] = "array";
+                    LabelNested(entry, names[i]);
                 }
                 list.Add(entry);
             }
             return list;
+        }
+
+        // 明细行里的数组字段，不在 U8 模板里：serials（StockSnReq.Meta）、positions（StockPosReq）。
+        static void LabelNested(Dictionary<string, object> entry, string name)
+        {
+            if (name == StockSn.Key)
+            {
+                entry["label"] = "序列号";
+                entry["type"] = "array";
+            }
+            else if (name == StockPosRead.Key)
+            {
+                entry["label"] = "货位明细";
+                entry["type"] = "positions";
+            }
         }
 
         // line_control 的条目：固定标题和类型（没登记的列 label、type 为 null）；required 照该操作的 required.lines。
@@ -238,10 +255,20 @@ namespace U8Co
             {
                 return alias;
             }
-            string flat = name.StartsWith("define", StringComparison.Ordinal) && name.Length > 6 && char.IsDigit(name[6])
+            if (body && kind == "production_order" && name.StartsWith("free", StringComparison.Ordinal))
+            {
+                return "DInvFree_" + name.Substring(4);
+            }
+            string flat = Flat(name);
+            return body ? "D" + flat : flat;
+        }
+
+        // define<N> 在模板里是 Define_<N>，其余去掉下划线。
+        static string Flat(string name)
+        {
+            return name.StartsWith("define", StringComparison.Ordinal) && name.Length > 6 && char.IsDigit(name[6])
                 ? "Define_" + name.Substring(6)
                 : name.Replace("_", "");
-            return body ? "D" + flat : flat;
         }
 
         static string AliasOf(string kind, string section, string name)

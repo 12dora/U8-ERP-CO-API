@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from u8co_api.co_clock import login_defaults
-from u8co_api.co_models import CoAuth
+from u8co_api.co_models import DATE, CoAuth
 from u8co_api.co_models_dry import DryRunFlag
 
 PASS = ConfigDict(extra="allow")
@@ -16,7 +16,6 @@ _FORBID = ConfigDict(extra="forbid")
 # GL_accvouch.ino_id 是 smallint。
 _NO_MAX = 32767
 _AMOUNT_MAX = 10**12
-DATE = r"^\d{4}-\d{2}-\d{2}$"
 Scalar = str | int | float | bool | None
 Amount = Annotated[float, Field(strict=True, allow_inf_nan=False, ge=-_AMOUNT_MAX, le=_AMOUNT_MAX)]
 Sign = Annotated[str, Field(pattern=r"^\S{1,2}$", description="凭证类别字（csign），1 到 2 个字符，例如 转")]

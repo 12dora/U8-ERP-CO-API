@@ -10,7 +10,7 @@ namespace U8Co
     // 表体 1 到 LineCap.MaxLines 行 {source_line_id, quantity, cwhcode?}。
     // 检验单（QM03 / QM04 参照报检单）：表头 ccheckpersoncode（模板设为必输时必填）、cdepcode、project_code、cchkconclusion、fdtquantity、
     // ddate、cdefine1–16、chdefine11–16、items，另收 cyieldercode、dyielddate（让步接收核准人，QmYield）；表体恰好 1 行 {source_line_id, quantity, fregquantity?, fconquantiy?, fdisquantity?}。
-    // 产品检验单合并检验：source_ids 代替 id，表体见 QmMergeReq。
+    // 检验单合并检验：source_ids 代替 id，表体见 QmMergeReq。
     internal static class QmReq
     {
         public const int ItemsMax = 50;
@@ -60,7 +60,7 @@ namespace U8Co
                 if (QmMergeReq.Is(item))
                 {
                     QmMergeReq.Parse(spec, item.Head, item.LineIds, item.Lines, new List<QmMergeLine>());
-                    QmMergeRules.Parse(Requests.Field(item.Body, QmMergeRules.Field));
+                    QmMergeRules.Parse(spec, Requests.Field(item.Body, QmMergeRules.Field));
                 }
                 else
                 {

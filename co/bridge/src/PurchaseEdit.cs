@@ -25,12 +25,7 @@ namespace U8Co
             {
                 ctx.PuInitType = PuFields.Get(headFields, "cptcode").Trim();
                 PuSession.Open(ctx, 1, false, out info, out co);
-                doms[0] = DomRows.Blank(ctx.Conn, HeadBlank);
-                doms[1] = DomRows.Blank(ctx.Conn, BodyBlank);
-                RequireSchema(doms);
-                object headRow = EnsureRow(doms[0]);
-                FillHead(ctx, doms[0], headRow, headFields, TemplateId(co, ctx.Conn, ctx.Item));
-                FillNewLines(doms[1], body, DraftOf(headFields, ctx));
+                BlankDoms(ctx, co, doms, headFields, body);
                 int id = CreateTran(ctx, kind, co, doms);
                 return AfterSaved(ctx, kind, id, doms[0]);
             }
@@ -38,6 +33,18 @@ namespace U8Co
             {
                 Release(info, co, doms);
             }
+        }
+
+        // 新单的空白 DOM：表头、表体各行按字段填好并算价税（新增、参照请购单生成共用）。
+        static void BlankDoms(WorkContext ctx, object co, object[] doms, Dictionary<string, string> head,
+            List<Dictionary<string, string>> body)
+        {
+            doms[0] = DomRows.Blank(ctx.Conn, HeadBlank);
+            doms[1] = DomRows.Blank(ctx.Conn, BodyBlank);
+            RequireSchema(doms);
+            object headRow = EnsureRow(doms[0]);
+            FillHead(ctx, doms[0], headRow, head, TemplateId(co, ctx.Conn, ctx.Item));
+            FillNewLines(doms[1], body, DraftOf(head, ctx));
         }
 
         public static ApiResult Update(WorkContext ctx, VoucherKind kind, int id, Dictionary<string, object> head, object[] lines)
@@ -82,6 +89,8 @@ namespace U8Co
             {
                 GateMutable(ctx, kind, id);
             }
+            // 预演：改行会改变所参照请购单的累计订货数量，登记请购单。
+            DocMark.Upstream(ctx.Conn, kind, id);
             object info = null;
             object co = null;
             object[] doms = new object[2];
@@ -112,13 +121,13 @@ namespace U8Co
             if (kind.Name == "arrival")
             {
                 GateArrival(ctx, kind, id);
-                // 预演：到货单删除回退采购订单的累计到货，登记该订单。
-                DocMark.Upstream(ctx.Conn, kind, id);
             }
             else
             {
                 GateMutable(ctx, kind, id);
             }
+            // 预演：删除回退上游的累计数量（到货单退采购订单，采购订单退请购单），登记上游单据。
+            DocMark.Upstream(ctx.Conn, kind, id);
             object info = null;
             object co = null;
             object[] doms = new object[2];

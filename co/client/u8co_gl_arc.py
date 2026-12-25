@@ -55,12 +55,13 @@ READ_ARCHIVES = (
     *UA_ARCHIVES,
     *RO6_ARCHIVES, *PARTNER_ARCHIVES,
     EQ_ARCHIVE,
+    "batch_property",  # 批次档案，只读，编码 <存货编码>:<批号>[:<自由项>…]
 )
 # 编码（含 after、code_prefix）的最大长度，其余 60。细的校验（每类长度、两段各自长度）在 API 和桥。
 _CODE_LIMIT = {
     "project": 63, "customer_address": 51, "user_define": 411, "customer_inventory": 81, EXCH_ARCHIVE: 27,
     FA_ARCHIVE: 20, "customer_invoice_company": 41, "pay_agreement": 10,
-    "operator": 20, "role": 20, **PARTNER_CODE_LIMIT, EQ_ARCHIVE: EQ_CODE_LIMIT,
+    "operator": 20, "role": 20, **PARTNER_CODE_LIMIT, EQ_ARCHIVE: EQ_CODE_LIMIT, "batch_property": 771,
 }
 # 开户银行可新增、修改、删除；项目走受控 SQL，可新增、修改，没有被引用的项目可以删除。
 # 货位、计量单位、自定义项档案、客户存货对照走 EAI 新增、删除（两列主键的不收 template）；
@@ -73,16 +74,15 @@ EAI_CLASS_ARCHIVES = ("unit_group", "settle_style", "rd_style", "purchase_type",
 # 币种（fields 的 code 是币种符号）、凭证类别（新增要 type_name，修改只收 type_name）。会计科目仍只读。
 GL_ARCHIVES = ("currency", "voucher_sign")
 # 新增走 EAI、修改删除由桥直接改表的几类：币种、凭证类别，子档案，汇率。
-_SQL_RW = (*GL_ARCHIVES, *PARTNER_WRITE_ARCHIVES, EXCH_ARCHIVE)
-_SQL_ARCHIVES = (*_SQL_RW, *SA_WRITE_ARCHIVES)
-WRITE_ARCHIVES = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_WRITE_ARCHIVES)
-UPDATE_ARCHIVES = (
-    *ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_UPDATE_ARCHIVES
-)
-DELETE_ARCHIVES = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE, *FA_DELETE_ARCHIVES)
+_SQL_ARCHIVES = (*GL_ARCHIVES, *PARTNER_WRITE_ARCHIVES, EXCH_ARCHIVE, *SA_WRITE_ARCHIVES)
+_WRITABLE = (*ARCHIVES, "bank", "project", *EAI_ITEM_ARCHIVES, *EAI_CLASS_ARCHIVES, *_SQL_ARCHIVES, REASON_ARCHIVE)
+WRITE_ARCHIVES = (*_WRITABLE, *FA_WRITE_ARCHIVES)
+UPDATE_ARCHIVES = (*_WRITABLE, *FA_UPDATE_ARCHIVES)
+DELETE_ARCHIVES = (*_WRITABLE, *FA_DELETE_ARCHIVES)
 _PROJECT_CLASS = re.compile(r"^[0-9A-Za-z]{1,2}\Z")
-# 单据列表里取布尔值的过滤键，其余都是字符串。
+# 单据列表里取布尔值、整数值的过滤键。
 BOOL_FILTERS = ("verified", "closed", "red")
+INT_FILTERS = ("source_id",)  # 其余过滤键都是字符串
 
 _INT32_MAX = 2147483647
 _YMD = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
@@ -169,6 +169,7 @@ class StockQuery:
     batch: str = ""
     after: int | None = None
     limit: int | None = None
+    changed_since: str = ""
 
 
 class U8CoGlArcMixin:
@@ -475,6 +476,8 @@ def _filter_value(key: str, value: object) -> object:
         if type(value) is not bool:
             raise ValueError(f"过滤条件 {key} 必须是布尔")
         return value
+    if key in INT_FILTERS:
+        return _int(value, f"过滤条件 {key}", 1, _INT32_MAX)
     return _text(value, f"过滤条件 {key}", 60)
 
 
@@ -507,9 +510,10 @@ def _list_fields(call: U8Call, query: VoucherQuery) -> dict[str, Any]:
 
 def _stock_fields(call: U8Call, query: StockQuery) -> dict[str, Any]:
     fields = _common(call)
-    _put_optional(fields, "wh", query.wh and _text(query.wh, "wh", 20))
+    _put_optional(fields, "wh", query.wh and _text(query.wh, "wh", 60))
     _put_optional(fields, "inv", query.inv and _text(query.inv, "inv", 60))
     _put_optional(fields, "batch", query.batch and _text(query.batch, "batch", 60))
+    _put_optional(fields, "changed_since", query.changed_since and _ufts(query.changed_since))
     _put_optional(fields, "after", None if query.after is None else _after(query.after))
     _put_optional(fields, "limit", _limit(query.limit, 500))
     return fields

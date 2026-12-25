@@ -2,9 +2,8 @@ using System.Collections.Generic;
 
 namespace U8Co
 {
-    // 生产订单写预演（校验模式）：U8API 自己开 TransactionScope 提交，桥查完闸门后在调用前停（DryRun.Stop），
+    // 生产订单写预演（校验模式）：U8 的组件自己提交，桥查完闸门、U8 检查完赋值后在保存前停（DryRun.Stop），
     // detail.input 带上规整后的请求（新增：行；修改：要改的行、是否有改动、替代料是否要换）。
-    // 只改替代料的修改不在这里停：在请求连接的事务里真写，提交钩子回滚（MoUpdateSubsWrite）。
     internal static class MoDry
     {
         public static void CreateInput(MoCreateAsk ask)
@@ -23,16 +22,49 @@ namespace U8Co
                 line["qty"] = one.Qty;
                 line["start_date"] = one.Start;
                 line["due_date"] = one.Due;
+                line["mo_class"] = one.MoClass;
                 line["mo_type"] = one.MoType;
                 line["dept_code"] = one.Dept;
                 line["wh_code"] = one.Wh;
                 line["remark"] = one.Remark;
+                Cells(line, one.Cells);
+                if (one.Comps.Count > 0)
+                {
+                    line[MoCompReq.Key] = Comps(one.Comps);
+                }
                 lines.Add(line);
             }
             Dictionary<string, object> input = new Dictionary<string, object>();
             input["code"] = ask.Code;
+            Cells(input, ask.Cells);
             input["lines"] = lines;
             DryRun.Set("input", input);
+        }
+
+        static List<object> Comps(List<MoCompLine> comps)
+        {
+            List<object> items = new List<object>();
+            foreach (MoCompLine comp in comps)
+            {
+                Dictionary<string, object> item = new Dictionary<string, object>();
+                item["sort_seq"] = comp.Seq;
+                item["inv_code"] = comp.InvCode;
+                if (comp.Qty > 0m)
+                {
+                    item["qty"] = comp.Qty;
+                }
+                Cells(item, comp.Cells);
+                items.Add(item);
+            }
+            return items;
+        }
+
+        static void Cells(Dictionary<string, object> into, MoCells cells)
+        {
+            foreach (KeyValuePair<MoField, object> cell in cells.Items)
+            {
+                into[cell.Key.Key] = cell.Value;
+            }
         }
 
         public static void UpdateInput(MoPlan plan)
@@ -55,7 +87,11 @@ namespace U8Co
                 line["inv_code"] = one.Row.InvCode;
                 line["qty"] = one.Qty;
                 line["qty_changed"] = one.QtyChanged;
+                line["start_date"] = one.Start;
                 line["due_date"] = one.Due;
+                line["mo_type"] = one.MoType;
+                line["dept_code"] = one.Dept;
+                line["wh_code"] = one.Wh;
                 line["remark"] = one.Remark;
                 lines.Add(line);
             }

@@ -41,11 +41,7 @@ namespace U8Co
             ReportsStockSql.Equal(sql, ps, "p.cWhCode", s.Wh);
             ReportsStockSql.Equal(sql, ps, "p.cInvCode", s.Inv);
             ReportsStockSql.Equal(sql, ps, "p.cBatch", s.Batch);
-            if (s.Position.Length > 0)
-            {
-                sql.Append(" AND p.cPosCode LIKE ?");
-                ps.Add(s.Position + "%");
-            }
+            ReportsStockSql.Under(sql, ps, "p.cPosCode", s.Position);
             if (s.NonZero)
             {
                 sql.Append(" AND ISNULL(p.iQuantity, 0)<>0");

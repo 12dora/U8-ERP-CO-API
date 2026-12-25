@@ -1,0 +1,44 @@
+{
+  "sale_invoice": {
+    "sources": ["dispatch"],
+    "gated": ["sale_return"],
+    "signed": ["dispatch"],
+    "signed_single": true
+  },
+  "purchase_invoice": {
+    "sources": ["purchase_in", "purchase_order"],
+    "gated": [],
+    "signed": ["purchase_in"],
+    "signed_single": false
+  },
+  "purchase_order": {
+    "sources": ["purchase_requisition"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "purchase_in": {
+    "sources": ["purchase_order", "arrival", "qm_incoming_check"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "arrival": {
+    "sources": ["purchase_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "material_out": {
+    "sources": ["production_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  },
+  "product_in": {
+    "sources": ["qm_product_check", "qm_product_reject", "production_order"],
+    "gated": [],
+    "signed": [],
+    "signed_single": true
+  }
+}

@@ -73,7 +73,7 @@ def test_token_claims() -> None:
 
 
 def test_token_account_payloads() -> None:
-    # 配了 accounts_claim、信任项没写 accounts：声明缺失或类型不对时 API 得空集（MCP 得 None，见客户端侧用例）。
+    # 配了 accounts_claim、信任项没写 accounts：声明缺失或类型不对时得空集。
     spec = SimpleNamespace(accounts_claim=_TOKENS["accounts_claim"], accounts=None)
-    for case in _TOKENS["account_payloads"]:
-        assert auth._allowed_accounts(case["payload"], spec) == frozenset(case["api"]), case["payload"]
+    for payload, accounts in _TOKENS["account_payloads"]:
+        assert auth._allowed_accounts(payload, spec) == frozenset(accounts), payload

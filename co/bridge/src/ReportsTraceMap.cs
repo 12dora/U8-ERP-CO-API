@@ -17,6 +17,8 @@ namespace U8Co
 
     // 单据追溯的一条边：上游 From → 下游 To。Source 是 FROM 子句，Up / Down 是两端表头 id 的表达式，Cond 以 " AND " 开头。
     // 下游方向按 Up IN (…) 查，上游方向按 Down IN (…) 查；每对（上游、下游）的行数是 COUNT(*)（关联的明细行数）。
+    // Cond 限定两端的单据类型；Skip 只给追溯用：下游行已经挂在更近的上游单据上时不再连这条边。
+    // vouchers/list 的来源单据筛选（ListSourceFilter）用同一张边表，套 Cond，来源端另套节点的类型条件和数据权限。
     internal sealed class TraceEdge
     {
         public string From;
@@ -25,6 +27,7 @@ namespace U8Co
         public string Down;
         public string Source;
         public string Cond;
+        public string Skip = "";
     }
 
     // 单据追溯的节点表和边表（唯一的一份）。关联列都已在测试账套核对：发货、出库、开票、到货、入库、发票的来源行 id，
@@ -144,7 +147,22 @@ namespace U8Co
             all.Add(N("material_out", "rdrecord11.ID", "h.cCode", "h.dDate", State(null, "h.cHandler"), ""));
             all.Add(N("product_in", "rdrecord10.ID", "h.cCode", "h.dDate", State(null, "h.cHandler"), ""));
             all.Add(N("bom", "bom_bom.BomId", BomCode, "h.VersionEffDate", BomState, " AND h.BomType=1"));
+            for (int i = 0; i < ReportsTraceMapStock.ListNodes.Length; i++)
+            {
+                all.Add(FromList(ReportsTraceMapStock.ListNodes[i]));
+            }
             return all.ToArray();
+        }
+
+        // 表、列、类型条件与列表相同的节点，直接取 ListKinds；没有审核人列的类型恒为未审核。
+        static TraceNode FromList(string kind)
+        {
+            ListKind list = ListKinds.Find(kind);
+            string state = list.Has(ListKind.Verifier)
+                ? State(list[ListKind.Closer], list[ListKind.Verifier]) : "N'unverified'";
+            string cond = list.Has(ListKind.Cond) ? " AND " + list[ListKind.Cond] : "";
+            return N(kind, list[ListKind.Head] + "." + list[ListKind.Id], list[ListKind.Code], list[ListKind.Date],
+                state, cond);
         }
 
         static void AddQm(List<TraceNode> all)
@@ -168,7 +186,13 @@ namespace U8Co
             }
         }
 
-        static TraceEdge E(string from, string to, string up, string down, string source, string cond)
+        static TraceEdge Skipping(TraceEdge edge, string skip)
+        {
+            edge.Skip = skip;
+            return edge;
+        }
+
+        internal static TraceEdge E(string from, string to, string up, string down, string source, string cond)
         {
             TraceEdge edge = new TraceEdge();
             edge.From = from;
@@ -187,6 +211,7 @@ namespace U8Co
             AddPurchase(all);
             AddMfg(all);
             AddOtherQm(all);
+            ReportsTraceMapStock.AddEdges(all);
             return all.ToArray();
         }
 
@@ -207,8 +232,8 @@ namespace U8Co
                 "SA_QuoDetails u JOIN SO_SODetails d ON d.iQuoID=u.AutoID", ""));
             all.Add(E("sale_order", "dispatch", "u.ID", "d.DLID", so,
                 " AND x.cVouchType=N'05' AND ISNULL(x.bReturnFlag,0)=0"));
-            all.Add(E("sale_order", "sale_return", "u.ID", "d.DLID", so,
-                " AND x.cVouchType=N'05' AND x.bReturnFlag=1 AND ISNULL(d.iCorID,0)=0"));
+            all.Add(Skipping(E("sale_order", "sale_return", "u.ID", "d.DLID", so,
+                " AND x.cVouchType=N'05' AND x.bReturnFlag=1"), " AND ISNULL(d.iCorID,0)=0"));
             all.Add(E("dispatch", "sale_return", "u.DLID", "d.DLID",
                 Dl + " JOIN DispatchLists d ON d.iCorID=u.iDLsID JOIN DispatchList x ON x.DLID=d.DLID",
                 Blue + " AND x.cVouchType=N'05' AND x.bReturnFlag=1"));
@@ -225,8 +250,8 @@ namespace U8Co
                 Dl + " JOIN SaleBillVouchs d ON d.iDLsID=u.iDLsID", Blue));
             all.Add(E("sale_return", "sale_invoice", "u.DLID", "d.SBVID",
                 Dl + " JOIN SaleBillVouchs d ON d.iDLsID=u.iDLsID", Red));
-            all.Add(E("sale_order", "sale_invoice", "u.ID", "d.SBVID",
-                "SO_SODetails u JOIN SaleBillVouchs d ON d.iSOsID=u.iSOsID", " AND ISNULL(d.iDLsID,0)=0"));
+            all.Add(Skipping(E("sale_order", "sale_invoice", "u.ID", "d.SBVID",
+                "SO_SODetails u JOIN SaleBillVouchs d ON d.iSOsID=u.iSOsID", ""), " AND ISNULL(d.iDLsID,0)=0"));
             all.Add(E("sale_invoice", "ar_receipt", "u.SBVID", "d.iID",
                 "Ar_Detail a JOIN SaleBillVouch u ON u.cSBVCode=a.cCoVouchID AND u.cVouchType=a.cCoVouchType"
                 + " JOIN Ap_CloseBill d ON d.cVouchID=a.cVouchID",
@@ -242,11 +267,8 @@ namespace U8Co
             all.Add(E("purchase_requisition", "purchase_order", "u.ID", "d.POID",
                 "PU_AppVouchs u JOIN PO_Podetails d ON d.iAppIds=u.AutoID", ""));
             all.Add(E("purchase_order", "arrival", "u.POID", "d.ID", po, " AND ISNULL(x.iBillType,0)=0"));
-            all.Add(E("purchase_order", "purchase_return", "u.POID", "d.ID", po,
-                " AND x.iBillType=1 AND ISNULL(d.iCorId,0)=0"));
-            all.Add(E("arrival", "purchase_return", "u.ID", "d.ID",
-                Arr + " JOIN PU_ArrivalVouchs d ON d.iCorId=u.Autoid JOIN PU_ArrivalVouch x ON x.ID=d.ID",
-                ArrBlue + " AND x.iBillType=1"));
+            AddArrivalReturn(all, po, "purchase_return", "1");
+            AddArrivalReturn(all, po, "arrival_reject", "2");
             all.Add(E("arrival", "qm_incoming_inspect", "u.ID", "d.ID",
                 Arr + " JOIN QMINSPECTVOUCHERS d ON d.SOURCEAUTOID=u.Autoid JOIN QMINSPECTVOUCHER x ON x.ID=d.ID",
                 ArrBlue + " AND x.CVOUCHTYPE=N'QM01' AND x.CSOURCE=N'到货单'"));
@@ -255,26 +277,36 @@ namespace U8Co
             all.Add(E("qm_incoming_check", "qm_incoming_reject", "u.ID", "d.ID",
                 "QMCHECKVOUCHER u JOIN QMREJECTVOUCHER d ON d.CHECKID=u.ID",
                 " AND u.CVOUCHTYPE=N'QM03' AND d.CVOUCHTYPE=N'QM05'"));
-            all.Add(E("qm_incoming_check", "purchase_in", "u.ID", "d.ID",
+            all.Add(Skipping(E("qm_incoming_check", "purchase_in", "u.ID", "d.ID",
                 "QMCHECKVOUCHER u JOIN rdrecords01 d ON d.iCheckIdBaks=u.ID",
-                " AND u.CVOUCHTYPE=N'QM03' AND ISNULL(d.iRejectIds,0)=0"));
+                " AND u.CVOUCHTYPE=N'QM03'"), " AND ISNULL(d.iRejectIds,0)=0"));
             all.Add(E("qm_incoming_reject", "purchase_in", "u.ID", "d.ID",
                 "QMREJECTVOUCHERS u JOIN rdrecords01 d ON d.iRejectIds=u.AUTOID", ""));
-            all.Add(E("arrival", "purchase_in", "u.ID", "d.ID", Arr + " JOIN rdrecords01 d ON d.iArrsId=u.Autoid",
-                ArrBlue + " AND ISNULL(d.iCheckIdBaks,0)=0"));
+            all.Add(Skipping(E("arrival", "purchase_in", "u.ID", "d.ID", Arr + " JOIN rdrecords01 d ON d.iArrsId=u.Autoid",
+                ArrBlue), " AND ISNULL(d.iCheckIdBaks,0)=0"));
             all.Add(E("purchase_return", "purchase_in", "u.ID", "d.ID", Arr + " JOIN rdrecords01 d ON d.iArrsId=u.Autoid",
                 " AND y.iBillType=1"));
-            all.Add(E("purchase_order", "purchase_in", "u.POID", "d.ID", "PO_Podetails u JOIN rdrecords01 d ON d.iPOsID=u.ID",
-                " AND ISNULL(d.iArrsId,0)=0"));
+            all.Add(Skipping(E("purchase_order", "purchase_in", "u.POID", "d.ID", "PO_Podetails u JOIN rdrecords01 d ON d.iPOsID=u.ID",
+                ""), " AND ISNULL(d.iArrsId,0)=0"));
             all.Add(E("purchase_in", "purchase_invoice", "u.ID", "d.PBVID",
                 "rdrecords01 u JOIN PurBillVouchs d ON d.RdsId=u.AutoID", ""));
-            all.Add(E("purchase_order", "purchase_invoice", "u.POID", "d.PBVID",
-                "PO_Podetails u JOIN PurBillVouchs d ON d.iPOsID=u.ID", " AND ISNULL(d.RdsId,0)=0"));
+            all.Add(Skipping(E("purchase_order", "purchase_invoice", "u.POID", "d.PBVID",
+                "PO_Podetails u JOIN PurBillVouchs d ON d.iPOsID=u.ID", ""), " AND ISNULL(d.RdsId,0)=0"));
             all.Add(E("purchase_invoice", "ap_payment", "u.PBVID", "d.iID",
                 "Ap_Detail a JOIN PurBillVouch u ON u.cPBVCode=a.cCoVouchID AND u.cPBVBillType=a.cCoVouchType"
                 + " JOIN Ap_CloseBill d ON d.cVouchID=a.cVouchID",
                 " AND a.cVouchType=N'49' AND a.cCoVouchType IN (N'01', N'02') AND a.cProcStyle=N'9P'"
                 + " AND d.cFlag=N'AP' AND d.cVouchType=N'49'"));
+        }
+
+        // 采购退货单（iBillType=1）、到货拒收单（2）：挂原到货行（iCorId），没有原到货行时挂订单行。
+        static void AddArrivalReturn(List<TraceEdge> all, string po, string kind, string billType)
+        {
+            all.Add(Skipping(E("purchase_order", kind, "u.POID", "d.ID", po, " AND x.iBillType=" + billType),
+                " AND ISNULL(d.iCorId,0)=0"));
+            all.Add(E("arrival", kind, "u.ID", "d.ID",
+                Arr + " JOIN PU_ArrivalVouchs d ON d.iCorId=u.Autoid JOIN PU_ArrivalVouch x ON x.ID=d.ID",
+                ArrBlue + " AND x.iBillType=" + billType));
         }
 
         // 生产：物料清单 → 生产订单 → 材料出库（子件 AllocateId）/ 产成品入库（行 MoDId）/ 产品报检 → 产品检验 →
@@ -295,9 +327,9 @@ namespace U8Co
             all.Add(E("qm_product_check", "qm_product_reject", "u.ID", "d.ID",
                 "QMCHECKVOUCHER u JOIN QMREJECTVOUCHER d ON d.CHECKID=u.ID",
                 " AND u.CVOUCHTYPE=N'QM04' AND d.CVOUCHTYPE=N'QM06'"));
-            all.Add(E("qm_product_check", "product_in", "u.ID", "d.ID",
+            all.Add(Skipping(E("qm_product_check", "product_in", "u.ID", "d.ID",
                 "QMCHECKVOUCHER u JOIN rdrecords10 d ON d.iCheckIdBaks=u.ID",
-                " AND u.CVOUCHTYPE=N'QM04' AND ISNULL(d.iRejectIds,0)=0"));
+                " AND u.CVOUCHTYPE=N'QM04'"), " AND ISNULL(d.iRejectIds,0)=0"));
             all.Add(E("qm_product_reject", "product_in", "u.ID", "d.ID",
                 "QMREJECTVOUCHERS u JOIN rdrecords10 d ON d.iRejectIds=u.AUTOID", ""));
         }

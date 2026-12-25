@@ -200,7 +200,7 @@ namespace U8Co
             bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
             foreach (RedoRow row in work.Ruled)
             {
-                if (Revenue(row, work.Taxes, debitSide) && Belongs(row, work.Docs, bill) && row.Digest != whole)
+                if (RevenueSide(row, work.Taxes, debitSide) && Belongs(row, work.Docs, bill) && row.Digest != whole)
                 {
                     return true;
                 }
@@ -208,14 +208,20 @@ namespace U8Co
             return false;
         }
 
-        // 没给 digest 时：往来分录保留原来那一行的摘要；税金分录保留同一张单据、同科目、同金额的原分录的摘要。
+        // 没给 digest 时：往来分录保留原来那一行的摘要；税金分录保留同一张单据、同科目、同金额的原分录的摘要；
+        // 收入分录（可能改写到税金科目上）的摘要已由 LineDigests 定下，不动。
         public static void KeepRowDigests(RedoWork work, VoucherPlan plan)
         {
             bool debitSide = work.Docs.Count > 0 && work.Docs[0].Flag == "AP";
             List<RedoRow> before = work.Ruled;
-            List<RedoRow> after = ArapVoucherRedoRows.FromPlan(plan);
+            // 与前像同按规则方向比较（列在借贷另一方的对方分录换回）。
+            List<RedoRow> after = ArapVoucherOpposite.Ruled(ArapVoucherRedoRows.FromPlan(plan), work.Kind);
             for (int i = 0; i < plan.Draft.Lines.Count; i++)
             {
+                if (plan.Income.Exists(delegate(IncomeLine one) { return one.Entry == i + 1; }))
+                {
+                    continue;
+                }
                 string kept = plan.Controlled.Contains(i + 1)
                     ? Common(before.FindAll(delegate(RedoRow r) { return r.Entry == i + 1 && r.Other.Length > 0; }))
                     : KeptTax(work, before, after[i], plan.Bills[i], debitSide);
@@ -229,7 +235,7 @@ namespace U8Co
         static string KeptTax(RedoWork work, List<RedoRow> before, RedoRow line, int bill, bool debitSide)
         {
             decimal amount = debitSide ? line.Debit : line.Credit;
-            if (amount <= 0 || !work.Taxes.Contains(line.Account))
+            if (amount == 0 || !work.Taxes.Contains(line.Account))
             {
                 return null;
             }

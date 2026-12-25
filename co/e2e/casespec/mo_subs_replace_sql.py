@@ -34,5 +34,13 @@ ORDER BY i.cInvCode;
 """
 
 
+def subs_id_sql(allocate_id: int) -> str:
+    """一行：该子件最小的替代料主键。"""
+    return f"""SET NOCOUNT ON;
+SELECT N'ROW:' + CONVERT(nvarchar(36), MIN(CONVERT(nvarchar(36), s.MoallocateSubId))) AS v
+FROM dbo.mom_moallocatesub AS s WHERE s.AllocateId = {int(allocate_id)};
+"""
+
+
 def mo_subs_replace_samples() -> list[tuple[str, str]]:
-    return [("mo-subs-replace-pick", subs_pick_sql("DEMO-001"))]
+    return [("mo-subs-replace-pick", subs_pick_sql("DEMO-001")), ("mo-subs-replace-id", subs_id_sql(1))]

@@ -16,6 +16,7 @@ namespace U8Co
             CheckRemain();
             CheckSignAndRoom();
             CheckNet();
+            CheckSourceKind();
             CheckRedSum();
             CheckWriteback();
             CheckReturnHead();
@@ -100,6 +101,16 @@ namespace U8Co
             });
         }
 
+        // 预演按来源单据的实际类型核对读取权限。
+        static void CheckSourceKind()
+        {
+            VoucherKind blue = Kinds.Find("dispatch");
+            Expect("source return", SaleGen.SourceKind(blue, Map("red", "1")).Name == "sale_return");
+            Expect("source blue", SaleGen.SourceKind(blue, Map("red", "0")) == blue && SaleGen.SourceKind(blue, null) == blue);
+            VoucherKind other = Kinds.Find("sale_order");
+            Expect("source other", SaleGen.SourceKind(null, other, 1) == other);
+        }
+
         static void CheckRedSum()
         {
             Expect("red sum ok", SaleGen.LineSum(-173.5m, true, "sources.1.lines.0.isum") == -173.5m);
@@ -182,20 +193,20 @@ namespace U8Co
         {
             VoucherKind inv = Kinds.Find("sale_invoice");
             ArrayList mixed = Sources(Source(801, Line(11, 33)), Source(802, Line(21, -15)));
-            InvSource[] got = SaleInvSources.Parse(mixed, inv, true);
+            GenSource[] got = GenSources.Parse(mixed, inv, true);
             Expect("mixed parse", got.Length == 2 && got[1].Id == 802);
-            BadField("red sources neg", "sources.1.lines.0.quantity", delegate { SaleInvSources.Parse(mixed, inv, false); });
+            BadField("red sources neg", "sources.1.lines.0.quantity", delegate { GenSources.Parse(mixed, inv, false); });
             CheckDualLocks(inv, got);
             CheckConfigFlag(inv);
         }
 
-        static void CheckDualLocks(VoucherKind inv, InvSource[] mixedSources)
+        static void CheckDualLocks(VoucherKind inv, GenSource[] mixedSources)
         {
             WorkItem mixedItem = new WorkItem();
             mixedItem.Type = inv;
             mixedItem.Source = Kinds.Find("dispatch");
             mixedItem.GenSources = mixedSources;
-            Expect("mixed dual locks", string.Join(",", SaleInvSources.LockKeys(mixedItem, "sale_invoice"))
+            Expect("mixed dual locks", string.Join(",", GenSources.LockKeys(mixedItem, GenSources.Find("sale_invoice")))
                 == "dispatch:801,dispatch:802,sale_return:802,new:sale_invoice");
             WorkItem single = new WorkItem();
             single.Config = new BridgeConfig();
@@ -212,9 +223,9 @@ namespace U8Co
             redItem.Config = FlagCfg(true);
             redItem.Type = inv;
             redItem.Source = Kinds.Find("sale_return");
-            redItem.GenSources = SaleInvSources.Parse(Sources(Source(901, Line(31, 5)), Source(902, Line(32, 3))), inv, false);
-            SaleInvSources.CheckSource(redItem);
-            Expect("red src locks", string.Join(",", SaleInvSources.LockKeys(redItem, "sale_invoice"))
+            redItem.GenSources = GenSources.Parse(Sources(Source(901, Line(31, 5)), Source(902, Line(32, 3))), inv, false);
+            GenSources.CheckSource(redItem);
+            Expect("red src locks", string.Join(",", GenSources.LockKeys(redItem, GenSources.Find("sale_invoice")))
                 == "sale_return:901,sale_return:902,new:sale_invoice");
         }
 
@@ -255,16 +266,16 @@ namespace U8Co
             ArrayList mixed = Sources(Source(801, Line(11, 33)), Source(802, Line(21, -15)));
             BadMsg("flag off neg sources", 400, "bad_request", oldQtyMsg, delegate
             {
-                SaleInvSources.Apply(Map("sources", mixed), offItem, null);
+                GenSources.Apply(Map("sources", mixed), offItem, null);
             });
             WorkItem redOff = new WorkItem();
             redOff.Config = FlagCfg(false);
             redOff.Type = inv;
             redOff.Source = Kinds.Find("sale_return");
-            redOff.GenSources = SaleInvSources.Parse(Sources(Source(901, Line(31, 5))), inv, false);
+            redOff.GenSources = GenSources.Parse(Sources(Source(901, Line(31, 5))), inv, false);
             BadMsg("flag off red sources", 400, "bad_request", "sources 只用于参照发货单生成销售发票", delegate
             {
-                SaleInvSources.CheckSource(redOff);
+                GenSources.CheckSource(redOff);
             });
         }
 
@@ -275,7 +286,7 @@ namespace U8Co
             onItem.Type = inv;
             onItem.Source = Kinds.Find("dispatch");
             ArrayList mixed = Sources(Source(801, Line(11, 33)), Source(802, Line(21, -15)));
-            SaleInvSources.Apply(Map("sources", mixed), onItem, null);
+            GenSources.Apply(Map("sources", mixed), onItem, null);
             Expect("flag on neg sources ok", onItem.GenSources != null && onItem.GenSources.Length == 2);
             Dictionary<string, object> billable = Map(
                 "cVouchType", "05", "bReturnFlag", "1", "bneedbill", "1", "bFirst", "0", "cVerifier", "op001", "cCloser", "");

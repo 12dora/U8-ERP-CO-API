@@ -2,8 +2,8 @@
 
 挑一个标准 BOM 子件带替代料的自制件（mo_update_subs_sql.MOS_PACKS），新建生产订单（数量 1，U8 按 BOM 展开子件和替代料）
 → 记下新增时 U8 带出的替代料行数（mos_created，只记录）→ 一行都没有时夹具照 BOM 给一个子件插一行（mos_seed），
-保证修改路径总被走到 → 核对每行替代料都是 BOM 上该子件的替代料 → 记下替代料行数、内容校验和、子件最大 AllocateId → 只改备注和完工日期
-（mou_memo）→ 替代料行数、校验和不变，全部挂在新子件上 → 数量改成 2（mou_double）→ 同样核对（替代系数不随数量缩放）
+保证修改路径总被走到 → 核对每行替代料都是 BOM 上该子件的替代料 → 记下替代料行数、内容校验和（含两级主键） → 只改备注和完工日期
+（mou_memo）→ 替代料行数、校验和不变 → 数量改成 2（mou_double）→ 同样核对（替代系数不随数量缩放）
 → 删除，回读已删。挑不到这类 BOM 的通道记 N/A。
 接线：MOS_BUILDERS / MOS_CLEANUP / mos_cases 经 mo_update 汇总，MOS_PACKS 进 wiring 挑单，回读并进 mo_update_sql。
 """
@@ -47,12 +47,10 @@ MOS_BUILDERS = {"mos_new": mos_new}
 
 
 def _kept() -> tuple[Step, ...]:
-    # 修改后：替代料行数、内容不变，全部在新子件上；再记下新的最大 AllocateId 给下一次修改比。
+    # 修改后：替代料行数、内容和主键不变。
     return (
         pred_step("mos_scnt", "same:mos_scnt"),
         pred_step("mos_digest", "same:mos_digest"),
-        pred_step("mos_moved", "eq:1"),
-        stash_step("mos_amax", "mos_amax"),
     )
 
 
@@ -69,7 +67,6 @@ def _case() -> CaseSpec:
         stash_step("mou_line", "mou_line"),
         stash_step("mos_scnt", "mos_scnt"),
         stash_step("mos_digest", "mos_digest"),
-        stash_step("mos_amax", "mos_amax"),
         apply_step(_UPDATE, "mou_memo", "made", saved),
         *_kept(),
         apply_step(_UPDATE, "mou_double", "made", saved),
@@ -78,7 +75,7 @@ def _case() -> CaseSpec:
         call_made(_DELETE, ref, (("deleted", "true"),)),
         pred_step("mou_gone", "eq:0"),
     )
-    title = "生产订单修改保留替代料：改备注、改数量后替代料原样挂在新子件上，然后删除"
+    title = "生产订单修改保留替代料：改备注、改数量后替代料原样保留，然后删除"
     return CaseSpec(NAME, title, _NEEDS, steps, True, optional=True, tags=frozenset(("bom",)))
 
 

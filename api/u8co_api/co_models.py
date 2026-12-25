@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 from u8co_api.co_models_arap import VERIFY_ACTION_HELP, VoucherVerifyAction, check_verify_action
 from u8co_api.co_models_bom import CoBomComponent, check_bom_create
 from u8co_api.co_models_nested import LineCell, nested_lines
+from u8co_api.co_models_positions import without_positions
 from u8co_api.co_models_serials import without_serials
 from u8co_api.co_models_nested import nested_cells as nested_cells  # co_models_edit 经这里引用
 from u8co_api.co_models_nested import nested_head as nested_head
@@ -17,7 +18,10 @@ from u8co_api.co_models_error import ErrorBody as ErrorBody  # 错误体模型�
 from u8co_api.co_models_error import ErrorDetail as ErrorDetail
 from u8co_api.co_models_health import CoHealthOut as CoHealthOut  # 健康检查出参移到 co_models_health，这里再导出
 from u8co_api.co_models_health import license_detail as license_detail
-from u8co_api.co_models_mo import CoMoCreatedLine, check_mo_create
+from u8co_api.co_gen_mfg import check_red
+from u8co_api.co_models_gen_row import check_at, distinct_keys
+from u8co_api.co_models_mo import CoMoCreatedLine
+from u8co_api.co_models_mo_create import check_mo_create
 from u8co_api.co_gen_qm import check_qm_other_create
 from u8co_api.co_edit_qm import check_qm_verify
 from u8co_api.co_models_stock_opening import CoOpeningDoc
@@ -51,6 +55,13 @@ def _operator_ok(value: str) -> str:
 OperatorCode = Annotated[str, StringConstraints(min_length=1, max_length=20), AfterValidator(_operator_ok)]
 
 
+# 请求日期 yyyy-MM-dd，最晚 9999-12-30（与桥一致：区间上界按次日比较，9999-12-31 超出范围）。
+DATE = (
+    r"^(?:(?:[0-8]\d{3}|9[0-8]\d\d|99[0-8]\d|999[0-8])-\d\d-\d\d"
+    r"|9999-(?:[02-9]\d-\d\d|1[013-9]-\d\d|12-(?:[0-24-9]\d|3[02-9])))$"
+)
+
+
 class CoAuth(BaseModel):
     """账套、操作员和口令。日期与年度的缺省值在服务里填，不在模型里。"""
 
@@ -79,7 +90,7 @@ class CoAuth(BaseModel):
     )
     date: str | None = Field(
         None,
-        pattern=r"^\d{4}-\d{2}-\d{2}$",
+        pattern=DATE,
         description="登录日期，yyyy-MM-dd。缺省为 U8CO_TIMEZONE 时区的今天",
     )
 
@@ -125,21 +136,26 @@ class CoCreateIn(CoAuth):
         max_length=max(SETTLE_LINES_MAX, VOUCHER_LINES_MAX),
         description=(
             f"明细，1 到 {VOUCHER_LINES_MAX} 行（可配置；生产订单 1 到 50 行，采购手工结算按 U8 选项，出厂 400 行、最多 {SETTLE_LINES_MAX} 行）；"
-            "行值为字符串、数字或布尔（serials 是字符串数组），各类型的行字段见接口页"
+            "行值为字符串、数字或布尔（serials 是字符串数组，positions 是货位对象数组），各类型的行字段见接口页"
         ),
     )
     dry_run: DryRunFlag = False
 
     @model_validator(mode="after")
     def _mo_checked(self) -> CoCreateIn:
+        for at, row in enumerate(self.lines):
+            check_at(f"lines.{at}", distinct_keys, row)
         if self.type == "production_order":
             check_mo_create(self.head, self.lines)
-        plain = without_serials(self.type, self.lines, self.head)  # 库存单据行的 serials（co_models_serials）查过后不参与下面的检查
+        rows = without_positions(self.type, self.lines)  # 入出库单行的 positions（一行多个货位），查过后不参与下面的检查
+        plain = without_serials(self.type, rows, self.head)  # 库存单据行的 serials（co_models_serials）查过后不参与下面的检查
         nested_lines(self.type, plain)  # 只有物料清单行的 substitutes、locators 可以是数组
         if self.type == "bom":
             check_bom_create(self.head, self.lines)
         check_settle_create(self.type, self.head, self.lines)  # 采购手工结算 1..SETTLE_LINES_MAX 行，其余类型 1..VOUCHER_LINES_MAX 行
         check_srcless_create(self.type, self.head, plain)
+        if self.type == "purchase_in":
+            check_red(self.head)  # 红字退库的表头 red（co_gen_mfg）
         check_stmisc_lines(self.type, plain)
         check_qm_other_create(self.type, self.head, self.lines)
         check_return_apply_create(self.type, self.head, self.lines)  # 退货申请单参照蓝字发货单行
@@ -231,12 +247,12 @@ class CoCreateOut(BaseModel):
     code: str = Field(description="新单据编号。期初结存单是第一张（docs[0]）")
     state: CoDocState | None = Field(None, description="审核状态。收付款单和应收应付单可能不返回")
     lines: int | None = Field(None, description="保存后的明细行数。没有则省略")
-    allocates: int | None = Field(None, description="生产订单：U8 按标准 BOM 展开的子件总行数。其它类型省略")
+    allocates: int | None = Field(None, description="生产订单：子件总行数（U8 展开的或请求给的）。其它类型省略")
     details: list[CoMoCreatedLine] | None = Field(
         None, description="生产订单：每行的主键、行号、存货、数量、状态和子件行数。其它类型省略"
     )
     warnings: list[str] | None = Field(
-        None, description="生产订单：有行没有展开子件时的提示；期初结存单：传入的日期未采用时的提示。没有则省略"
+        None, description="生产订单：有行没有展开子件、或 U8 换算后的数量与请求不同时的提示；期初结存单：传入的日期未采用时的提示。没有则省略"
     )
     parity_warnings: list[ParityWarning] | None = Field(None, description=PARITY_WARNINGS_HELP)
     version: int | None = Field(None, description="物料清单：新版本号。其它类型省略")

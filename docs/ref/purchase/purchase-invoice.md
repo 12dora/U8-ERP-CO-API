@@ -1,10 +1,16 @@
 ---
 title: 采购发票
-summary: 供应商开具的发票，参照采购入库单生成；复核后可在应付款管理审核。
+summary: 供应商开具的发票，参照采购入库单或采购订单生成，也可无来源新增；复核后可在应付款管理审核。
 types: purchase_invoice
 ---
 
-采购发票（`purchase_invoice`）只能参照[采购入库单](../stock/purchase-in.md)生成，没有 `vouchers/create`。蓝字入库单生成蓝字发票，红字入库单生成红字发票。发票再用于[采购结算](purchase-settle.md)。
+采购发票（`purchase_invoice`）有三种建法，都分蓝字和红字，只做普通采购的专用发票和普通发票：
+
+- 参照[采购入库单](../stock/purchase-in.md)：一张或多张入库单合并成一张发票，见[参照生单](#generate)。
+- 直接参照[采购订单](purchase-order.md)：没有入库单时开票，见[参照生单](#generate)。
+- 无来源：见[新增](#create)。
+
+发票再用于[采购结算](purchase-settle.md)。
 
 修改用的行主键 `line_id` 是发票行 `ID`。发票有两级审核：采购复核（`verify`、`unverify`）和应付款管理的应付审核（`arap_verify`、`arap_unverify`），见[审核与弃审](#verify)。
 
@@ -59,14 +65,49 @@ type: purchase_invoice
 {"ok": true, "type": "purchase_invoice",
  "items": [{"id": 1000130, "code": "I0000001", "doc_date": "2026-01-18", "ven_code": "V900001",
             "verified": false, "reviewer": null, "reviewed_at": null, "ap_verifier": null}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 - 附加列 `reviewer`、`reviewed_at`（采购复核，与 `verifier`、`verified_at` 相同）和 `ap_verifier`（应付款管理的审核人）。过滤、增量和续读规则见[列表](../../guide/vouchers.md#list)。
 
-## 参照生单（来源：采购入库单） {#generate}
+## 新增（无来源） {#create}
 
-参照已审核的采购入库单行，生成一张未复核的采购发票。
+不参照入库单和订单，直接新增一张未复核的采购发票。表头 `red` 为 `true` 时是红字发票。
+
+```op
+POST vouchers/create
+type: purchase_invoice
+```
+
+<!-- fields create -->
+
+| 项 | 规则 |
+| --- | --- |
+| 必填 | 表头 `cvencode`、`cpbvcode`；行 `cinvcode`、大于 0 的 `ipbvquantity`，以及 `ioricost`（无税单价）与 `ioritaxcost`（含税单价）中的一个 |
+| 红字 | 数量仍填正数，接口写负的数量和金额，单价为正 |
+| 缺省 | 部门、业务员、币种取供应商档案；行税率依次取行 `itaxrate`、表头 `ipbvtaxrate`、存货档案；普通发票（`02`）税率为 0 |
+| 币种 | `cexch_name` 是币种名称；外币必须给汇率 `cexchrate`，本位币汇率只能是 1；按除法折算的外币 409 |
+| 存货 | 须是外购或应税劳务属性，否则 409 |
+
+```json 请求
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_invoice",
+ "head": {"cvencode": "V900001", "cpbvcode": "I0000002", "cpbvbilltype": "01", "dpbvdate": "2026-01-18", "cdepcode": "D901"},
+ "lines": [{"cinvcode": "I0001", "ipbvquantity": 10, "ioricost": 100, "itaxrate": 13}]}
+```
+
+```json 响应
+{"ok": true, "type": "purchase_invoice", "id": 1000131, "code": "I0000002",
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+```
+
+- 账套打开采购选项「普通业务必有订单」（`PU.bPTHavePO`）时，蓝字发票 409 `state_mismatch`「账套设置了普通业务必有订单（PU.bPTHavePO），不能无来源录入采购发票」；红字发票不受限制。
+- 没有来源，不回写入库单和订单的累计开票数。
+- 保存后核对红蓝字标志、数量方向和行上没有来源，不符回滚并 409 `u8_rejected`。
+- 通用规则见[新增](../../guide/vouchers.md#create)和[无来源新增](../../guide/vouchers.md#sourceless)。
+
+## 参照生单（来源：采购入库单、采购订单） {#generate}
+
+参照已审核的采购入库单行（缺省）或采购订单行，生成一张未复核的采购发票。
 
 ```op
 POST vouchers/generate
@@ -75,31 +116,47 @@ type: purchase_invoice
 
 <!-- params -->
 
+来源是采购入库单时的可写字段：
+
 <!-- fields generate purchase_in -->
 
+来源是采购订单时的可写字段：
+
+<!-- fields generate purchase_order -->
+
 ```json 请求
-{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_invoice", "id": 1000140,
+{"acc": "801", "operator": "op001", "password": "…", "type": "purchase_invoice",
  "head": {"cPBVCode": "I0000001", "cPBVBillType": "01", "dPBVDate": "2026-01-18"},
- "lines": [{"source_line_id": 1000141, "quantity": 10}]}
+ "sources": [{"id": 1000140, "lines": [{"source_line_id": 1000141, "quantity": 10}]},
+             {"id": 1000142, "lines": [{"source_line_id": 1000143, "quantity": 5}]}]}
 ```
 
 ```json 响应
 {"ok": true, "type": "purchase_invoice", "id": 1000130, "code": "I0000001", "source_type": "purchase_in", "source_id": 1000140,
- "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1}
+ "source_ids": [1000140, 1000142],
+ "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 2}
 ```
+
+| `source_type` | 来源 | `source_line_id` | 数量 |
+| --- | --- | --- | --- |
+| `purchase_in`（缺省） | 已审核、普通采购、行未结算且有单价的采购入库单，蓝字或红字，参照订单或无来源的都可以 | 入库行 `AutoID` | 不超过入库数量 − 已开票数量（红字取绝对值），超过 409「超过可生单数量」 |
+| `purchase_order` | 已审核、普通采购、行有单价的采购订单 | 订单行 `ID` | U8 不按订单数量和关闭状态限制，接口也不限制 |
 
 | 项 | 规则 |
 | --- | --- |
-| 来源 | `source_type` 只能是 `purchase_in`；入库单须已审核、普通采购、行未结算 |
-| `head` | 只收字符串：`cPBVCode`（发票号，必填，最长 30）、`cPBVBillType`（`01` 专用 / `02` 普通，缺省 `01`）、`dPBVDate`（缺省登录日期）、`cPBVMemo`（最长 255） |
-| `lines` | 行数上限随桥 `maxLines`（缺省 500），收 `source_line_id`（入库行 `AutoID`）、`quantity`（正数），可选覆盖无税单价 `ioricost`、含税单价 `ioritaxcost`（两者互斥）与税率 `itaxrate`；普通发票（`02`）税率必须为 0（非 0 时 400），传 `ioricost` 或 `ioritaxcost` 均按无税 0 税率生效 |
-| 剩余数量 | 入库行数量 − 已开票数量；红字入库行取两者绝对值之差；超过 409「超过可生单数量」 |
-| 蓝字发票 | 来源入库单是蓝字，来源为采购订单、来料检验单或采购到货单，行有订单行和单价 |
-| 红字发票 | 来源入库单是红字，来源为库存、采购订单、来料检验单或采购到货单；行数量为负、有单价，不要求订单行 |
-| 其他条件 | 发票日期所在期间采购未结账；同一发票号加类型已存在 409「发票号已存在」；按除法折算的外币来源返回 409 `state_mismatch` |
+| 单张、多张 | 一张来源用 `id` + `lines`，多张用 `sources`（1 到 200 张，`id` 不重复，与 `id`、`lines` 互斥）。行数合计上限随桥 `maxLines`（缺省 500） |
+| 多张的一致性 | 须同一供应商、业务类型、币种、汇率，否则 409（`field` 为 `sources.<i>.id`）；部门、业务员、采购类型、税率可以不同，表头取第一张蓝字来源，没有蓝字来源时取第一张 |
+| 红字发票 | 参照入库单：来源全部是红字入库单，`quantity` 填正数。参照订单：表头 `red` 为 `true`，`quantity` 填正数。接口写负的数量和金额，单价为正 |
+| 红字行并入蓝字发票 | 红字入库单与蓝字入库单一起参照时，红字行 `quantity` 填负数，发票仍是蓝字；至少要有一行蓝字。只能用 `sources`，单张来源的 `quantity` 必须大于 0 |
+| 表头 | `cPBVCode`（发票号）必填，最长 30；`cPBVBillType` 为 `01` 专用（缺省）或 `02` 普通；`dPBVDate` 缺省登录日期 |
+| 表头缺省 | 部门、业务员、采购类型、税率、汇率、备注和 `cdefine1`–`cdefine16` 不给时取来源；开票单位 `cUnitCode` 缺省为供应商；付款条件、开户银行和账号不给就不写。给空串：部门、业务员、备注和 `cdefine1`–`cdefine16` 留空，`cPTCode` 取默认采购类型，其余同不给；`cPBVBillType`、`dPBVDate` 给空串 400 |
+| 行 | `quantity` 之外可带无税单价 `ioricost` 或含税单价 `ioritaxcost`（互斥）、税率 `itaxrate`、备注 `cbmemo`、`cdefine22`–`cdefine37`，不给时取来源行；备注和自定义项给空串即留空；没有自带税率的行按表头给的 `iPBVTaxRate` |
+| 普通发票 | `02` 的税率必须为 0（非 0 时 400），`ioricost`、`ioritaxcost` 都按无税单价生效 |
+| 其他条件 | 发票日期所在期间采购未结账；同一发票号加类型已存在 409「发票号已存在」；本位币汇率只能是 1；按除法折算的外币来源 409 `state_mismatch` |
 
-- 红字发票：`quantity` 填正数，接口写负的数量和金额（单价为正），表头标红字。
-- 采购类型取来源，来源上没有时取默认采购类型，也没有则不写，由 U8 判断；币种没有时取本位币。
+- 部门、业务员、采购类型、付款条件、开票单位的编码由 U8 保存时核对，不正确时 409 `u8_rejected`（U8 原文，如「业务员录入不正确，请检查！」）。
+- 采购类型来源上没有时取默认采购类型，也没有则不写，由 U8 判断；币种没有时取本位币。
+- 参照入库单的行另复制批号和辅计量。备注、自定义项、批号和辅计量从来源复制，与 U8 客户端参照生单一致。
 - 保存后核对累计开票数按本次数量回写：入库行 `rdrecords01.iSumBillQuantity`，有订单行时另核对订单行 `PO_Podetails.iInvQTY`。
 - 核对不符回滚并返回 409 `u8_rejected`；U8 已自行提交时返回 504 `outcome_unknown`：单据已落库，需人工核对。
 - 通用规则见[参照生单](../../guide/vouchers.md#generate)。
@@ -127,10 +184,10 @@ type: purchase_invoice
 
 - 单价 `ioricost` / `ioritaxcost` 互斥；普通发票（`02`）两者均生效，税率 `itaxrate` 须为 0。
 - 增减数量不超过来源入库行的可开票剩余；删行后至少留一行。
-- 新增行（`op: "add"`）可参照本单已有行引用的任一张已审核入库单：带 `source_line_id` 和正数 `ipbvquantity`，按本单表头汇率与税率计算。
+- 新增行（`op: "add"`）可参照任一张同供应商、业务类型、币种、汇率、红蓝字的已审核入库单，直接参照订单或无来源的发票也可以：带 `source_line_id` 和正数 `ipbvquantity`，按本单表头汇率与税率计算。
 - 已复核、已应付审核、已结算、已现付、期初、有应付明细、采购期间已结账，都返回 409 `state_mismatch`。
 - 红蓝字行混合的发票返回 409。红字发票的数量仍填正数。
-- 改数量或新增行后核对不超过入库行剩余可开票数量（超限 409）；保存后核对入库行 `iSumBillQuantity` 与采购订单行 `PO_Podetails.iInvQTY`。订单行直开、没有入库行的红字行不核对。
+- 改数量或新增行后按整次修改的净增加量核对，不超过入库行剩余可开票数量（超限 409）；同一请求可以删掉一行再参照同一入库行新增；保存后核对入库行 `iSumBillQuantity` 与采购订单行 `PO_Podetails.iInvQTY`。没有入库行的红字行不核对。
 - 采购发票表体无折扣列。
 
 ## 删除 {#delete}
@@ -153,7 +210,7 @@ type: purchase_invoice
 ```
 
 - 只删未复核、未应付审核、未结算、未现付、非期初、没有应付明细、采购期间未结账的发票，否则 409 `state_mismatch`。
-- 红字发票同样可删，U8 退回入库行的累计开票数，接口核对。
+- 红字发票同样可删。U8 退回入库行 `iSumBillQuantity` 和订单行 `iInvQTY`（直接参照订单的发票只有后者），接口在同一事务里核对，不符回滚 409 `u8_rejected`。
 
 ## 审核与弃审 {#verify}
 

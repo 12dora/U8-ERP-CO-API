@@ -14,18 +14,18 @@ namespace U8Co
         static readonly HashSet<string> KitHeadNames = Names("davdate", "cdepcode", "cpersoncode", "cirdcode", "cordcode", "cavmemo",
             "caccpcode");
         static readonly HashSet<string> AvBodyNames = Names("cinvcode", "cwhcode", "bavtype", "igroupno", "iavquantity",
-            "cassunit", "cavbatch", "cbmemo");
+            "cassunit", "cavbatch", "cbmemo", "cposition");
         // 组装单、拆卸单的行没有组号（U8 的视图 groupvouchd / sepvouchd 不带 igroupno，一张单据一个套件）。
         static readonly HashSet<string> KitBodyNames = Names("cinvcode", "cwhcode", "bavtype", "iavquantity",
-            "cassunit", "cavbatch", "cbmemo");
+            "cassunit", "cavbatch", "cbmemo", "cposition");
         static readonly HashSet<string> TrHeadNames = Names("dtvdate", "cowhcode", "ciwhcode", "codepcode", "cidepcode",
             "cordcode", "cirdcode", "cpersoncode", "ctvmemo");
         static readonly HashSet<string> TrBodyNames = Names("cinvcode", "itvquantity", "itvchkquantity", "cassunit",
-            "ctvbatch", "cbmemo");
+            "ctvbatch", "cbmemo", "coposcode", "ciposcode");
         static readonly HashSet<string> CvHeadNames = Names("cwhcode", "dcvdate", "dacdate", "cdepcode", "cpersoncode",
             "cirdcode", "cordcode", "ccvmemo");
         static readonly HashSet<string> CvBodyNames = Names("cinvcode", "icvquantity", "icvcquantity", "cassunit",
-            "ccvbatch", "ccvreason", "cbmemo");
+            "ccvbatch", "ccvreason", "cbmemo", "cposition");
 
         internal const string AvBefore = "转换前";
         internal const string AvAfter = "转换后";
@@ -169,7 +169,8 @@ namespace U8Co
             }
         }
 
-        // vt 是卡片缺省模板（MetaFieldsVt.Stamp）。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0。
+        // vt 是卡片缺省模板（MetaFieldsVt.Stamp）。AssemVouch 的三种单据写 cVouchType = 单据类型，盘点写 CheckVouchType=0
+        // 和盘点类型 cCVType（StockMisc.PlainCheck）。
         static void FillMisc(VoucherKind kind, List<string> names, Dictionary<string, string> row, string maker,
             string vt)
         {
@@ -187,6 +188,7 @@ namespace U8Co
             else if (kind.StType == "18")
             {
                 Put(names, row, "checkvouchtype", "0");
+                Put(names, row, "ccvtype", StockMisc.PlainCheck);
             }
         }
 
@@ -354,8 +356,7 @@ namespace U8Co
             if (kind.StType == "18")
             {
                 StockUnits.Apply(conn, names, row, "iCVQuantity", "iCVNum", true);
-                FillGainLoss(names, row, "iCVCQuantity", "iCVQuantity", "iAdInQuantity", "iAdOutQuantity");
-                FillGainLoss(names, row, "iCVCNum", "iCVNum", "iAdInNum", "iAdOutNum");
+                ZeroAdjust(names, row);
                 return;
             }
             if (kind.StType != "62")
@@ -380,7 +381,7 @@ namespace U8Co
         {
             decimal chk;
             decimal qty;
-            if (StockUnits.Dec(chkText, out chk) && StockUnits.Dec(qtyText, out qty) && chk > qty + 0.000001m)
+            if (StockUnits.Dec(chkText, out chk) && StockUnits.Dec(qtyText, out qty) && StockUnits.QtyOver(chk, qty))
             {
                 throw new BridgeException(400, "bad_request", "核准数量不能大于申请数量");
             }

@@ -1,6 +1,6 @@
 """盘点单修改（stock_check update）回归用例（stock_check_update）。
 
-stock-check-update：新建盘点单 → 改实盘数量核对 iAdIn/iAdOut=实盘-账面 → 新增行补账面 → 删除行 → 换仓库拒绝 409 → 删除盘点单。
+stock-check-update：新建盘点单 → 改实盘数量（账面、调整入库 / 出库不变）→ 新增行补账面 → 删除行 → 换仓库拒绝 409 → 删除盘点单。
 stock-check-update-dry：预演修改 → rollback，原值不变。
 stock-check-update-verified-409：已审核盘点单修改 → 409「单据已审核」。
 """
@@ -90,12 +90,12 @@ def _check_update(run: _Run) -> tuple[str, str]:
     new_act = book + Decimal("7")
     run.ok(_UPDATE, {"type": "stock_check", "id": doc, "lines": [{"op": "update", "line_id": lid, "icvcquantity": float(new_act)}]}, "改实盘数量")
     r1 = _rows(run, doc)[0]
-    if r1[4] - r1[5] != new_act - book or r1[4] != Decimal("7") or r1[5] != Decimal("0"):
-        raise _Fail(f"改实盘后盘盈盘亏不符：{r1}")
+    if r1[2:] != (book, new_act, Decimal(0), Decimal(0)):
+        raise _Fail(f"改实盘后账面、实盘或调整数量不符：{r1}")
     run.ok(_UPDATE, {"type": "stock_check", "id": doc, "lines": [{"op": "add", "cinvcode": inv2, "icvcquantity": 5}]}, "新增盘点行")
     r2 = _rows(run, doc)
-    if len(r2) != 2 or r2[1][4] - r2[1][5] != r2[1][3] - r2[1][2]:
-        raise _Fail(f"新增行后盘盈盘亏或行数不符：{r2}")
+    if len(r2) != 2 or r2[1][3:] != (Decimal(5), Decimal(0), Decimal(0)):
+        raise _Fail(f"新增行后行数、实盘或调整数量不符：{r2}")
     run.ok(_UPDATE, {"type": "stock_check", "id": doc, "lines": [{"op": "delete", "line_id": r2[1][0]}]}, "删除盘点行")
     if len(_rows(run, doc)) != 1:
         raise _Fail("删行后应剩 1 行")
@@ -104,7 +104,7 @@ def _check_update(run: _Run) -> tuple[str, str]:
         if st != 409 or "更换仓库" not in str(pl.get("message") or ""):
             raise _Fail(f"换仓库应 409，实际 {st} {pl.get('message')}")
     run.settle(1)
-    return "PASS", f"盘点单({doc}) 改实盘重算盘盈盘亏、增删行、换仓 409 全部通过"
+    return "PASS", f"盘点单({doc}) 改实盘、增删行、换仓 409 全部通过"
 
 
 def _check_dry(run: _Run) -> tuple[str, str]:
@@ -149,7 +149,7 @@ STOCK_CHECK_UPDATE_OPS = {
 def stock_check_update_cases() -> list[CaseSpec]:
     tags = frozenset(("new:stock_check", "w:stock_check", "stock"))
     return [
-        CaseSpec("stock-check-update", "盘点单修改：改实盘重算盘盈盘亏、增删行、换仓 409", (),
+        CaseSpec("stock-check-update", "盘点单修改：改实盘、增删行、换仓 409", (),
                  (Step("custom", sql_name="stock_check_update", id_from="none"),), True, tags=tags, routes=(_CREATE, _UPDATE, _DELETE)),
         CaseSpec("stock-check-update-dry", "盘点单修改预演 rollback，原值不变", (),
                  (Step("custom", sql_name="stock_check_update_dry", id_from="none"),), True, tags=tags, routes=(_CREATE, _UPDATE, _DELETE)),

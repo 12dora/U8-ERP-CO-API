@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 到货单修改（PuEditMoreArr）：参照本单已有来源采购订单新增行，以及事务内上限、关闭状态与回写核对。
+    // 到货单修改（PuEditMoreArr）：参照采购订单新增行（可以是本单还没有引用的订单），以及事务内上限、关闭状态与回写核对。
     internal static partial class PuArr
     {
         const string PoIdByCodeSql = "select convert(varchar(20), POID) from PO_Pomain where cPOID=?";
@@ -23,7 +23,7 @@ namespace U8Co
             public int StartRowNo;
         }
 
-        // 从请求中抽出 op=add 行，接受本单已有行引用的任一张采购订单；汇率与缺省税率取目标到货单表头。
+        // 从请求中抽出 op=add 行，接受本单已引用的订单；本单还没引用的订单须与本单表头同供应商、币种、汇率、业务类型（PuGenSame）；汇率与缺省税率取目标到货单表头。
         static Dictionary<int, decimal> ApplyArrAdds(ArrAddRun run)
         {
             Dictionary<int, decimal> added = new Dictionary<int, decimal>();
@@ -44,8 +44,13 @@ namespace U8Co
             int rowNo = run.StartRowNo;
             for (int i = 0; i < adds.Count; i++)
             {
-                int poId = MatchPoId(run.Ctx.Conn, adds[i].SourceLineId, poIds);
+                int poId = PoIdOf(run.Ctx.Conn, adds[i].SourceLineId);
                 Dictionary<string, object> po = CachedPo(run.Ctx.Conn, poId, poCache);
+                if (!poIds.Contains(poId))
+                {
+                    HeadOf(run.Head).Require(PuGenSame.Of(po), PuGenSame.ThisDoc);
+                }
+                DocMark.Touched("purchase_order", poId);
                 ArrLine line = LoadAddLine(run.Ctx.Conn, poId, adds[i], fx, headRate);
                 StampAddedArr(run, po, line, adds[i], rowNo);
                 rowNo++;
@@ -81,12 +86,18 @@ namespace U8Co
             return ids;
         }
 
-        static int MatchPoId(object conn, int poLineId, HashSet<int> poIds)
+        static PuGenSame HeadOf(object head)
+        {
+            return PuGenSame.Of(PuEditMore.HeadText(head, "cvencode"), PuEditMore.HeadText(head, "cexch_name"),
+                PuEditMore.HeadText(head, "iexchrate"), PuEditMore.HeadText(head, "cbustype"));
+        }
+
+        static int PoIdOf(object conn, int poLineId)
         {
             int poId = CoRows.AsId(Rows.Scalar(conn, PoIdOfLineSql, new object[] { poLineId }));
-            if (poId <= 0 || !poIds.Contains(poId))
+            if (poId <= 0)
             {
-                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在或不属于本单采购订单");
+                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在");
             }
             return poId;
         }
@@ -107,10 +118,11 @@ namespace U8Co
             ArrLine line = new ArrLine();
             line.PoLine = op.SourceLineId;
             line.Qty = op.Qty;
+            line.Raw = op.Raw;
             line.Src = Rows.One(conn, LineSql, new object[] { line.PoLine, poId });
             if (line.Src == null)
             {
-                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在或不属于本单采购订单");
+                throw BridgeException.BadField("lines.source_line_id", "来源订单行不存在");
             }
             if (CoRows.Col(line.Src, "cbCloser").Length > 0)
             {
@@ -131,9 +143,7 @@ namespace U8Co
         static void StampAddedArr(ArrAddRun run, Dictionary<string, object> po, ArrLine line, PuEditLine op, int rowNo)
         {
             ArrJob job = new ArrJob();
-            job.Po = po;
-            string wh;
-            job.Wh = op.Fields.TryGetValue("cwhcode", out wh) ? wh : "";
+            line.Po = po;
             object row = DomRows.AddRow(run.Body);
             try
             {
@@ -165,7 +175,11 @@ namespace U8Co
             PuEditCheck cQty = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货数量 iArrQTY" + tag, ArrivedLockSql, ArrivedSql, delta);
             PuEditCheck cPoArr = PuEditMore.SumCheck(ctx.Item, "采购订单行到货数量 fPoArrQuantity" + tag, PoArrQtyLockSql, PoArrQtySql, delta);
             PuEditCheck cMoney = PuEditMore.SumCheck(ctx.Item, "采购订单行累计到货金额 iArrMoney" + tag, PoArrMoneyLockSql, PoArrMoneySql, moneyDelta);
-            return PuEditMore.Chain("采购订单行到货回写" + tag, delegate(object conn) { CheckArrCaps(conn, delta); }, cQty, cPoArr, cMoney);
+            return PuEditMore.Chain("采购订单行到货回写" + tag, delegate(object conn)
+            {
+                new PuSrcLock().Add(PuSrcLock.Order, delta.Keys).Add(PuSrcLock.Order, moneyDelta.Keys).Take(conn);
+                CheckArrCaps(conn, delta);
+            }, cQty, cPoArr, cMoney);
         }
 
         static Dictionary<int, decimal> ArrMoneyDelta(List<Dictionary<string, object>> oldLines, object bodyDom)

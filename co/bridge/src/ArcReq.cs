@@ -253,6 +253,10 @@ namespace U8Co
             {
                 ArcProject.Split(code, label);
             }
+            if (ArcBatch.Is(Kind))
+            {
+                ArcBatch.Split(code, label);
+            }
             ArcPair pair = ArcPair.Of(Kind);
             if (pair != null)
             {

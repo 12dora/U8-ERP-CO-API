@@ -37,8 +37,6 @@ namespace U8Co
                 {
                     throw new BridgeException(400, "bad_request", "明细行不存在：" + Num(edit.LineId));
                 }
-                run.AnyAudited |= line.Status == "3";
-                run.AnyOpen |= line.Status != "3";
                 List<MoAllocRow> rows = snap.AllocsOf(line.MoDId);
                 for (int k = 0; k < edit.Comps.Count; k++)
                 {
@@ -270,9 +268,6 @@ namespace U8Co
     internal sealed class MoCompRun
     {
         public bool Audited;
-        // 定位后：涉及的行里有已审核的 / 有未审核的（权限按它们取规则，混合由 Gate 拒绝）。
-        public bool AnyAudited;
-        public bool AnyOpen;
         public List<MoCompOp> Ops = new List<MoCompOp>();
 
         public int CountOf(string op)

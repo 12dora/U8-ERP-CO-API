@@ -5,14 +5,11 @@ using System.Globalization;
 namespace U8Co
 {
     // 有来源的采购入库单（采购订单、采购到货单）修改时新增参照来源的行（op=add）。
-    // source_line_id 接受本单已有行引用的任一张采购订单行（PO_Podetails.ID）或到货单行（PU_ArrivalVouchs.Autoid）；
+    // source_line_id 是采购订单行（PO_Podetails.ID）或到货单行（PU_ArrivalVouchs.Autoid），来源单据的核对见 StockEditSrcPurHead；
     // iquantity 必填大于 0，可带单价/税率覆盖（PuPriceOverride）、批号、货位、备注与自定义项 22–37。
     // 新增行的汇率与缺省税率取目标采购入库单表头。
     internal static partial class StockEditSrc
     {
-        const string PurAddPoOfLineSql = "select convert(varchar(20), d.POID) as POID, p.cPOID"
-            + " from PO_Podetails d join PO_Pomain p on p.POID=d.POID where d.ID=?";
-        const string PurAddPoByCodeSql = "select convert(varchar(20), POID) as POID, cPOID from PO_Pomain where cPOID=?";
         const string PurAddPoLineSql = "select d.ID, d.cInvCode, convert(varchar(40), isnull(d.iQuantity,0)) as iQuantity,"
             + " convert(varchar(40), isnull(d.iReceivedQTY,0)) as iReceivedQTY,"
             + " convert(varchar(40), d.iUnitPrice) as iUnitPrice, convert(varchar(40), d.iTaxPrice) as iTaxPrice,"
@@ -23,8 +20,6 @@ namespace U8Co
             + " d.cFree1 as cfree1, d.cFree2 as cfree2, d.cFree3 as cfree3, d.cFree4 as cfree4, d.cFree5 as cfree5,"
             + " d.cFree6 as cfree6, d.cFree7 as cfree7, d.cFree8 as cfree8, d.cFree9 as cfree9, d.cFree10 as cfree10"
             + " from PO_Podetails d left join Inventory i on i.cInvCode=d.cInvCode where d.ID=? and d.POID=?";
-        const string PurAddArrOfLineSql = "select convert(varchar(20), h.ID) as ArrId, h.cCode as ArrCode,"
-            + " convert(varchar(10), h.dDate, 23) as ArrDate from PU_ArrivalVouchs s join PU_ArrivalVouch h on h.ID=s.ID where s.Autoid=?";
         const string PurAddArrLineSql = "select convert(varchar(20), s.Autoid) as LineId, s.cInvCode,"
             + " convert(varchar(40), isnull(s.iQuantity,0) - isnull(s.fRefuseQuantity,0) - isnull(s.fValidInQuan,0) - isnull(s.fInValidInQuan,0)) as SrcLeft,"
             + " s.cbcloser as LineCloser, s.cBatch as SrcBatch,"
@@ -92,6 +87,7 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
+            StockUnits.RequireSix(qty, "lines.iquantity", "iquantity");
             string wh = DomRows.Get(run.HeadRow, "cWhCode").Trim();
             bool pos = wh.Length > 0 && StockPurInPos.WhPos(run.Conn, wh);
             StockPurInPos.CheckLine(run.Conn, wh, pos, line, true);
@@ -125,7 +121,7 @@ namespace U8Co
             Dictionary<string, object> src = Rows.One(run.Conn, PurAddPoLineSql, new object[] { poLineId, poid });
             if (src == null)
             {
-                throw BridgeException.BadField("lines.source_line_id", "明细行不存在或不属于本单来源采购订单");
+                throw BridgeException.BadField("lines.source_line_id", "来源采购订单行不存在");
             }
             if (CoRows.Col(src, "cbCloser").Length > 0)
             {
@@ -150,52 +146,6 @@ namespace U8Co
             plan.SourceLineId = poLineId;
             plan.Qty = qty;
             run.Adds.Add(plan);
-        }
-
-        static Dictionary<string, object> MatchPoHead(LineRun run, List<object> rows, int poLineId)
-        {
-            HashSet<int> refs = CollectPoRefs(run, rows);
-            if (refs.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "无法确定本单来源采购订单");
-            }
-            Dictionary<string, object> po = Rows.One(run.Conn, PurAddPoOfLineSql, new object[] { poLineId });
-            int poid = po == null ? 0 : CoRows.AsId(CoRows.Col(po, "POID"));
-            if (poid <= 0 || !refs.Contains(poid))
-            {
-                throw BridgeException.BadField("lines.source_line_id", "明细行不存在或不属于本单来源采购订单");
-            }
-            return po;
-        }
-
-        static HashSet<int> CollectPoRefs(LineRun run, List<object> rows)
-        {
-            HashSet<int> refs = new HashSet<int>();
-            for (int i = 0; i < rows.Count; i++)
-            {
-                int id = CoRows.AsId(DomRows.Get(rows[i], "iPOsID"));
-                if (id <= 0)
-                {
-                    continue;
-                }
-                Dictionary<string, object> found = Rows.One(run.Conn, PurAddPoOfLineSql, new object[] { id });
-                int poid = found == null ? 0 : CoRows.AsId(CoRows.Col(found, "POID"));
-                if (poid > 0)
-                {
-                    refs.Add(poid);
-                }
-            }
-            string code = DomRows.Get(run.HeadRow, "cOrderCode").Trim();
-            if (code.Length > 0)
-            {
-                Dictionary<string, object> byCode = Rows.One(run.Conn, PurAddPoByCodeSql, new object[] { code });
-                int poid = byCode == null ? 0 : CoRows.AsId(CoRows.Col(byCode, "POID"));
-                if (poid > 0)
-                {
-                    refs.Add(poid);
-                }
-            }
-            return refs;
         }
 
         static void CheckAddBatch(Dictionary<string, object> src, string effectiveBatch, bool refuseQuality)
@@ -233,7 +183,7 @@ namespace U8Co
             Dictionary<string, object> src = Rows.One(run.Conn, PurAddArrLineSql, new object[] { arrLineId, arrId });
             if (src == null)
             {
-                throw BridgeException.BadField("lines.source_line_id", "明细行不存在或不属于本单来源到货单");
+                throw BridgeException.BadField("lines.source_line_id", "来源到货单行不存在");
             }
             if (CoRows.Col(src, "LineCloser").Length > 0)
             {
@@ -264,47 +214,6 @@ namespace U8Co
             plan.PoLineId = CoRows.AsId(CoRows.Col(src, "PoLine"));
             plan.Qty = qty;
             run.Adds.Add(plan);
-        }
-
-        static Dictionary<string, object> MatchArrHead(LineRun run, List<object> rows, int arrLineId)
-        {
-            HashSet<int> refs = CollectArrRefs(run, rows);
-            if (refs.Count == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "无法确定本单来源到货单");
-            }
-            Dictionary<string, object> arr = Rows.One(run.Conn, PurAddArrOfLineSql, new object[] { arrLineId });
-            int arrId = arr == null ? 0 : CoRows.AsId(CoRows.Col(arr, "ArrId"));
-            if (arrId <= 0 || !refs.Contains(arrId))
-            {
-                throw BridgeException.BadField("lines.source_line_id", "明细行不存在或不属于本单来源到货单");
-            }
-            return arr;
-        }
-
-        static HashSet<int> CollectArrRefs(LineRun run, List<object> rows)
-        {
-            HashSet<int> refs = new HashSet<int>();
-            int headArrId = CoRows.AsId(DomRows.Get(run.HeadRow, "iPurArriveId"));
-            if (headArrId > 0)
-            {
-                refs.Add(headArrId);
-            }
-            for (int i = 0; i < rows.Count; i++)
-            {
-                int id = CoRows.AsId(DomRows.Get(rows[i], "iArrsId"));
-                if (id <= 0)
-                {
-                    continue;
-                }
-                Dictionary<string, object> found = Rows.One(run.Conn, PurAddArrOfLineSql, new object[] { id });
-                int arrId = found == null ? 0 : CoRows.AsId(CoRows.Col(found, "ArrId"));
-                if (arrId > 0)
-                {
-                    refs.Add(arrId);
-                }
-            }
-            return refs;
         }
 
         static void StampArrAdd(LineRun run, PurAddArg arg)
@@ -387,6 +296,7 @@ namespace U8Co
             SetNonEmpty(run.Dom, row, "cBatch", batch.Length > 0 ? batch : fallbackBatch, run.Schema);
             SetNonEmpty(run.Dom, row, "cPosition", CoRows.Col(line, "cposition"), run.Schema);
             SetNonEmpty(run.Dom, row, "cbMemo", CoRows.Col(line, "cbmemo"), run.Schema);
+            StockProject.Put(run.Dom, row, run.Project.Resolve(line, row, run.At), run.Schema);
             for (int n = 22; n <= 37; n++)
             {
                 string key = "cdefine" + n.ToString(CultureInfo.InvariantCulture);
@@ -405,6 +315,7 @@ namespace U8Co
             job.Force = true;
             job.Schema = run.Schema;
             StockUnits.ApplyDom(run.Conn, run.Dom, row, job);
+            run.Req.PosEdit.Add(run.Dom, row, run.Schema, run.Bins, run.BinsAt);
         }
 
         static object ClonePurRow(LineRun run, object seed)

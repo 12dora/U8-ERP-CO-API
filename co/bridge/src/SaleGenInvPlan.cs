@@ -24,14 +24,14 @@ namespace U8Co
             new string[] { "iTaxRate", "n", "表头税率" }
         };
 
-        static ShipLine[] PlanInvoices(object conn, WorkItem item, InvSource[] sources, InvHead want, bool multi)
+        static ShipLine[] PlanInvoices(object conn, WorkItem item, GenSource[] sources, InvHead want, bool multi)
         {
             List<ShipLine> plan = new List<ShipLine>();
             Dictionary<int, bool> seen = new Dictionary<int, bool>();
             Dictionary<string, object> first = null;
             for (int s = 0; s < sources.Length; s++)
             {
-                string srcField = multi ? FieldPath.Join(FieldPath.Item(SaleInvSources.Field, s), "id") : "id";
+                string srcField = multi ? GenSources.IdField(s) : "id";
                 Dictionary<string, object> disp = InvDisp(conn, item, sources[s].Id, srcField);
                 bool isReturn = CoRows.FlagOf(disp, "bReturnFlag");
                 if (first == null)
@@ -56,7 +56,7 @@ namespace U8Co
                 for (int i = 0; i < lines.Length; i++)
                 {
                     string at = multi
-                        ? FieldPath.Join(FieldPath.Item(SaleInvSources.Field, s), FieldPath.Item("lines", i))
+                        ? GenSources.LineField(s, i)
                         : FieldPath.Item("lines", i);
                     ShipLine line = ReadInvLine(lines[i], body, seen, isReturn, allowMixed, at);
                     line.DlId = sources[s].Id;
@@ -154,7 +154,7 @@ namespace U8Co
                 bool same = InvParty[i][1] == "n" ? Dec(a) == Dec(b) : string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
                 if (!same)
                 {
-                    throw BridgeException.BadField(FieldPath.Join(FieldPath.Item(SaleInvSources.Field, index), "id"),
+                    throw BridgeException.BadField(GenSources.IdField(index),
                         "参照的发货单必须是同一" + InvParty[i][2] + "：第 1 张 " + Shown(a) + "，这一张 " + Shown(b));
                 }
             }
@@ -253,16 +253,6 @@ namespace U8Co
                 lines.Add(one);
             }
             return lines;
-        }
-
-        // 请求用 sources 时响应另带 source_ids（按请求顺序）；source_id 是第一张。
-        static ApiResult WithSources(WorkItem item, ApiResult result, InvSource[] sources)
-        {
-            if (item != null && item.GenSources != null && result != null && result.Body != null)
-            {
-                result.Body["source_ids"] = SaleInvSources.Ids(sources);
-            }
-            return result;
         }
     }
 }

@@ -70,7 +70,7 @@ type: purchase_settle
 {"ok": true, "type": "purchase_settle",
  "items": [{"id": 1000150, "code": "000000000000001", "doc_date": "2026-01-31", "ven_code": "V900001",
             "verified": false, "line_count": 1, "quantity": "10", "amount": "1000"}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 | 列 | 说明 |

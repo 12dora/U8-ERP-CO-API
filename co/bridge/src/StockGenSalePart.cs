@@ -55,14 +55,14 @@ namespace U8Co
             job.Whole = lines == null || lines.Length == 0;
             job.Before = OpenLines(ctx.Conn, sourceId, job.Sign);
             // 行可带批号 cbatch、货位 cposition、表体扩展自定义项 cbdefine1–99，同一发货行可拆成多次（StockGenSaleBatch*），预检在生成之前。
-            OutAsk ask = job.Whole ? null : ParseOut(job.Before, lines);
+            OutAsk ask = job.Whole ? null : ParseOut(job.Before, lines, ctx.Item.Positions);
             job.Ask = ask;
             CheckGenOutExtras(ctx.Conn, ask);
             job.Want = job.Whole ? Remaining(job.Before) : ask.Want;
             RefuseRed(ctx.Conn, job, ask);
             if (ask != null && ask.Any)
             {
-                CheckOutStock(ctx.Conn, sourceId, ask, job.Sign);
+                CheckOutStock(ctx, sourceId, ask, job.Sign);
                 job.Batch = new OutBatch();
                 job.Batch.Ask = ask;
             }

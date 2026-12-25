@@ -186,14 +186,15 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
   - 列名小写，去掉空值和二进制列（`ufts` 等）。
   - 数字是 JSON 数字；日期时间为 0 点时写成 `yyyy-MM-dd`，否则 `yyyy-MM-ddTHH:mm:ss`；字符串去掉右侧空格。
   - 写法与 `vouchers/load`（U8 行集、值为字符串）不同。
-- 每张最多 200 行，`lines_total` 是实际行数。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true`。
+- 每张的行数上限随桥 `maxLines` 配置（缺省 500），`lines_total` 是实际行数。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true`。
 - 每份映像按同类型 `vouchers/load` 的读取规则处理（账套主管不受限）：
   - 操作员没有该单据类型的读取功能权限，或单据不在其数据权限内：只给 `type`、`id` 和 `state: "no_permission"`。
+  - 参照生单的来源单据有一张读不了时，新单据的映像也只给 `type`、`id` 和 `state: "no_permission"`；正式写入不因此拒绝。
   - 能读的按字段权限遮蔽：被遮的字段为 `null`，映像上另有 `masked_fields`。
 
 `docs` 与模式的关系：
 
-- `validate` 模式不产生新单据：新增、生单的 `docs` 是空数组；对已有单据的操作，`docs` 可能带它当前已提交的样子（`state: "exists"`）。
+- `validate` 模式不产生新单据：新增的 `docs` 是空数组；生单的 `docs` 可能带来源单据、对已有单据的操作可能带该单据，都是当前已提交的样子（`state: "exists"`）。
 - `rollback` 模式下没有需要写入的改动（如锁定一张已由本人锁定的销售订单）：`detail.no_change` 为 `true`，`docs` 是单据当前的样子。
 
 预演中途失败是正常的错误响应，与正式写入时相同（例如 409 `u8_rejected` 带 U8 原文、400 带 `field`），事务照常回滚。
@@ -216,7 +217,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 | `vouchers`、`skipped` | `ia/voucher` | 将要生成的凭证（同正式写入响应的 `vouchers`，没有 `no`、`num`；分录带 `bill_type`、`bill_code`）和按月份选时跳过的单据；另有 `sign`、`voucher_date` |
 | `ia_counts` | `periods/close`（存货核算有数据的月份） | 存货核算月末结账（取消结账）脚本的诊断计数 |
 | `workflow` | 审批流写操作 | `action`、`code`（单号）、`state_before`（调用前的审批状态） |
-| `input` | 生产订单、物料清单、检验单生单的 `validate` | 桥规范化后的输入 |
+| `input` | 生产订单、物料清单、检验单、不良品处理单生单的 `validate` | 桥规范化后的输入。不良品处理单的 `head`、`lines` 由检验单带出：操作员不能读取该检验单时没有这两项，能读取时按检验单的字段权限遮蔽 |
 | `unverify_first` | 质量单据删除 | `true`：已审核的报检单，正式写入时先弃审再删（两步都由 U8 提交） |
 | `no_change` | 任意 | 没有需要写入的改动 |
 | `truncated` | 任意 | 映像太大，去掉了 `lines` |
@@ -289,7 +290,6 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 - `arap/voucher`：现结发票（`XJ`）制单。
 - `arap/voucher/delete`：删汇兑损益、坏账、应付票据处理和现结发票（`XJ`）生成的凭证。
 - `stock_opening`（库存期初结存单）的新增、修改、审核、删除。
-- `production_order`（生产订单）的修改：只有带 `allocations`（替代料）或 `components`（子件增删改）的部分；不带的修改是常规写入。
 
 采购手工结算是常规写入，不在此列。
 

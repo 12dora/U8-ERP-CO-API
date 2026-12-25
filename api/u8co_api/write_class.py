@@ -194,7 +194,7 @@ def _str(value: object) -> str:
 def _lines(op: str, payload: dict) -> int:
     """明细行数；销售发票参照多张发货单（sources）是各张来源 lines 的合计，与桥 WriteClass.LinesOf 一致。
 
-    产品检验单合并检验（source_ids）省略 lines 时，每条来源报检单行算一行。
+    检验单合并检验（source_ids）省略 lines 时，每条来源报检单行算一行。
     """
     if op not in LINE_OPS:
         return 0

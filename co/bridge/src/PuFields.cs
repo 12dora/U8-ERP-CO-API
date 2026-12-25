@@ -45,6 +45,12 @@ namespace U8Co
             return list;
         }
 
+        // 一行（不带 op）；字段名按表体白名单校验。
+        internal static Dictionary<string, string> Line(Dictionary<string, object> raw)
+        {
+            return Map(raw, false, "表体行必须是对象");
+        }
+
         public static void RequireCreate(Dictionary<string, string> head, List<Dictionary<string, string>> lines)
         {
             if (!Has(head, "cvencode"))
@@ -136,19 +142,12 @@ namespace U8Co
             CheckRate(head, "itaxrate", false, "head");
         }
 
-        // 多计量存货补采购单位、换算率和件数。caller 只含调用方传入的字段。无单位组时不能带 cunitid / inum。
+        // 多计量存货补采购单位、换算率和件数。caller 只含调用方传入的字段。line 上已有浮动换算率
+        // iinvexchrate（参照请购单带来，或已有行的存货、单位没变）时按 FloatRate 取，不取单位档案的换算率。无单位组时不能带 cunitid / inum。
         public static void ApplyUnit(object conn, Dictionary<string, string> line, Dictionary<string, string> caller)
         {
-            if (line == null)
-            {
-                return;
-            }
-            string inv = Get(line, "cinvcode").Trim();
-            if (inv.Length == 0)
-            {
-                return;
-            }
-            Dictionary<string, object> row = Rows.One(conn, InvSql, new object[] { inv });
+            string inv = line == null ? "" : Get(line, "cinvcode").Trim();
+            Dictionary<string, object> row = inv.Length == 0 ? null : Rows.One(conn, InvSql, new object[] { inv });
             if (row == null)
             {
                 return;
@@ -168,8 +167,18 @@ namespace U8Co
                 return;
             }
             line["cunitid"] = unit;
-            decimal rate = RateOf(conn, unit, CoRows.Col(row, "cComUnitCode"));
+            decimal rate = FloatRate(group, line, caller);
+            if (rate <= 0m)
+            {
+                rate = RateOf(conn, unit, CoRows.Col(row, "cComUnitCode"));
+            }
             line["iinvexchrate"] = PuCalc.Qty6(rate);
+            FillNum(line, caller, rate);
+        }
+
+        // 件数：调用方给了的不动，否则按数量除以换算率。
+        static void FillNum(Dictionary<string, string> line, Dictionary<string, string> caller, decimal rate)
+        {
             if (Contains(caller, "inum") && Has(caller, "inum"))
             {
                 return;
@@ -189,6 +198,24 @@ namespace U8Co
         public static bool Contains(Dictionary<string, string> map, string key)
         {
             return map != null && map.ContainsKey(key);
+        }
+
+        // 浮动换算（2）时行上已有的换算率；没有时 0，固定换算不看它。调用方给了件数、与换算率对不上时，按数量 ÷ 件数重算。
+        internal static decimal FloatRate(decimal group, Dictionary<string, string> line, Dictionary<string, string> caller)
+        {
+            decimal rate;
+            if (group != 2m || !PuCalc.TryDec(Get(line, "iinvexchrate"), out rate) || rate <= 0m)
+            {
+                return 0m;
+            }
+            decimal num;
+            decimal qty;
+            if (!Has(caller, "inum") || !PuCalc.TryDec(Get(line, "inum"), out num) || !PuCalc.TryDec(Get(line, "iquantity"), out qty)
+                || num <= 0m || qty <= 0m || StockUnits.QtySame(qty / rate, num))
+            {
+                return rate;
+            }
+            return qty / num;
         }
 
         static void RefusePlain(Dictionary<string, string> caller)

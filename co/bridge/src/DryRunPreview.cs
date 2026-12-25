@@ -10,8 +10,10 @@ namespace U8Co
     // 先是请求本身的 type/id（生单是来源单据），再按登记顺序是 Created / Touched，去重，最多 MaxDocs 张。
     // 表名、列名只来自 VoucherKind 并加方括号；id 走参数。列名转小写，值的写法见 DryRunValue。
     // 每份映像先过同类型 vouchers/load 的读取权限（功能、记录、字段遮蔽，PermRead.Preview）：读不了的只给 type / id。
+    // 生单的来源有一张读不了时，新单据的映像也只给 type / id：新单据的内容由来源带出。
     internal static class DryRunPreview
     {
+        const string GeneratePath = "/u8co/v1/vouchers/generate";
         public const int MaxDocs = 10;
         public static int MaxLines
         {
@@ -23,33 +25,62 @@ namespace U8Co
         {
             List<VoucherKind> kinds = new List<VoucherKind>();
             List<int> ids = new List<int>();
-            Own(s, kinds, ids);
+            Own(conn, s, kinds, ids);
+            bool closed = Closed(conn, s, kinds, ids);
             for (int i = 0; i < s.RefKinds.Count; i++)
             {
                 AddRef(kinds, ids, s.RefKinds[i], s.RefIds[i]);
             }
+            WorkItem item = s.Ctx == null ? null : s.Ctx.Item;
             List<object> docs = new List<object>();
             for (int i = 0; i < kinds.Count && i < MaxDocs; i++)
             {
-                docs.Add(PermRead.Preview(conn, s, kinds[i], ids[i]));
+                bool hide = closed && item.Type != null && kinds[i].Name == item.Type.Name;
+                docs.Add(hide ? PermRead.Hidden(kinds[i], ids[i]) : PermRead.Preview(conn, s, kinds[i], ids[i]));
             }
             return docs;
         }
 
-        // 请求本身的单据：带 id 的路由按 type/id；生单的 id 是来源单据，类型取 Source。新增没有。
-        static void Own(DryRunState s, List<VoucherKind> kinds, List<int> ids)
+        // 生单的来源（Own 登记的）里有操作员读不了的。
+        static bool Closed(object conn, DryRunState s, List<VoucherKind> kinds, List<int> ids)
+        {
+            bool closed = false;
+            int sources = SourceIds(s.Ctx == null ? null : s.Ctx.Item).Length == 0 ? 0 : kinds.Count;
+            for (int i = 0; i < sources && !closed; i++)
+            {
+                closed = !PermRead.CanRead(conn, s, kinds[i], ids[i]);
+            }
+            return closed;
+        }
+
+        // 生单请求的全部来源主键；不是生单、没有来源单据时为空。
+        internal static int[] SourceIds(WorkItem item)
+        {
+            if (item == null || item.Path != GeneratePath || item.Source == null || !item.HasId || item.Id <= 0)
+            {
+                return new int[0];
+            }
+            return item.GenSources == null ? new int[] { item.Id }
+                : Array.ConvertAll(item.GenSources, delegate(GenSource one) { return one.Id; });
+        }
+
+        // 请求本身的单据：带 id 的路由按 type/id；生单的 id 是来源单据，类型取来源单据的实际类型（SaleGen.SourceKind）。新增没有。
+        static void Own(object conn, DryRunState s, List<VoucherKind> kinds, List<int> ids)
         {
             WorkItem item = s.Ctx == null ? null : s.Ctx.Item;
             if (item == null || !item.HasId || item.Id <= 0)
             {
                 return;
             }
-            bool generate = item.Path == "/u8co/v1/vouchers/generate";
-            AddRef(kinds, ids, generate ? item.Source : item.Type, item.Id);
-            // 销售发票参照多张发货单：每张来源发货单都列进 docs。
-            for (int i = 0; generate && item.GenSources != null && i < item.GenSources.Length; i++)
+            if (item.Path != GeneratePath)
             {
-                AddRef(kinds, ids, item.Source, item.GenSources[i].Id);
+                AddRef(kinds, ids, item.Type, item.Id);
+                return;
+            }
+            // 参照多张来源时每张都列进 docs。
+            foreach (int id in SourceIds(item))
+            {
+                AddRef(kinds, ids, SaleGen.SourceKind(conn, item.Source, id), id);
             }
         }
 

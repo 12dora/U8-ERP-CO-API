@@ -8,6 +8,16 @@ namespace U8Co
     // 调用方负责事务（ArcProjectWrite）；带锁的读都用 UPDLOCK, HOLDLOCK，锁到提交；删除时项目行用 XLOCK（见 Count）。
     internal static class ArcProjectSql
     {
+        // 单据引用项目用：大类对应的档案表（fitem.ctable）及其列。存货核算这类大类直接借用存货档案；其余按表里有没有
+        // citemcode、citemname 判断，fitemss<大类> 之外的表也可用。
+        const string RefClassSql = "SELECT f.citem_class AS cls, f.citem_name AS name, LTRIM(RTRIM(f.ctable)) AS tbl,"
+            + " CASE WHEN COL_LENGTH(N'dbo.' + LTRIM(RTRIM(f.ctable)), N'citemcode') IS NOT NULL"
+            + " AND COL_LENGTH(N'dbo.' + LTRIM(RTRIM(f.ctable)), N'citemname') IS NOT NULL THEN '1' ELSE '0' END AS own,"
+            + " CASE WHEN COL_LENGTH(N'dbo.' + LTRIM(RTRIM(f.ctable)), N'bclose') IS NOT NULL THEN '1' ELSE '0' END AS closable"
+            + " FROM fitem f WHERE f.citem_class=?";
+        const string RefInvSql = "SELECT cInvCode AS code, cInvName AS name, 0 AS closed FROM Inventory WHERE cInvCode=?";
+        const string InvTable = "inventory";
+
         // 与 ArcProject 的可用大类同一条件，另要求分类表 fitemss<大类>class 存在。
         const string ClassSql = "SELECT f.citem_class AS cls FROM fitem f WITH (UPDLOCK, HOLDLOCK)"
             + " WHERE f.citem_class=? AND f.ctable = N'fitemss' + f.citem_class"
@@ -20,6 +30,10 @@ namespace U8Co
         const string RequiredSql = "SELECT TOP 1 c.name AS col FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, N'U')"
             + " AND c.is_nullable = 0 AND c.is_identity = 0 AND c.is_computed = 0 AND c.default_object_id = 0"
             + " AND c.system_type_id <> 189 AND c.name NOT IN (N'citemcode', N'citemname', N'bclose', N'citemccode')";
+        // 项目行的锁：档案修改、单据引用（Find）共用。
+        const string RowLock = " WITH (UPDLOCK, HOLDLOCK)";
+        // 单据引用项目时的共享锁：引用之间兼容，挡住项目档案的修改、删除直到提交。
+        const string RefLock = " WITH (HOLDLOCK, ROWLOCK)";
         const string RowCols = "SELECT citemcode AS citemcode, citemname AS citemname, bclose AS bclose, citemccode AS citemccode FROM ";
 
         // 锁住大类（fitem 行）并返回项目表名；大类不存在或不可用 404。
@@ -68,7 +82,7 @@ namespace U8Co
         // 带锁读一行；编码比较按库的排序规则（不分大小写）。
         internal static Dictionary<string, object> Lock(object conn, string table, string item)
         {
-            return Rows.One(conn, RowCols + table + " WITH (UPDLOCK, HOLDLOCK) WHERE citemcode=?", new object[] { item });
+            return Rows.One(conn, RowCols + table + RowLock + " WHERE citemcode=?", new object[] { item });
         }
 
         internal static Dictionary<string, object> Read(object conn, string table, string item)
@@ -123,5 +137,58 @@ namespace U8Co
         {
             return value == "1" ? 1 : 0;
         }
+
+        // 按大类 + 项目编码取项目（单据行引用）；大类或项目不存在 400。at 是错误字段的前缀。
+        // locked 时在调用方的事务里给项目行加共享锁直到提交（借用存货档案的大类不锁）。
+        internal static ArcProjectRef Find(object conn, string cls, string item, string at, bool locked)
+        {
+            Dictionary<string, object> head = Rows.One(conn, RefClassSql, new object[] { cls });
+            if (head == null)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "citem_class"), "项目大类不存在：" + cls);
+            }
+            string sql = RefSql(CoRows.Col(head, "tbl"), CoRows.FlagOf(head, "own"), CoRows.FlagOf(head, "closable"), locked);
+            if (sql == null)
+            {
+                throw new BridgeException(409, "state_mismatch", "项目大类 " + cls + " 没有可用的项目档案表");
+            }
+            Dictionary<string, object> row = Rows.One(conn, sql, new object[] { item });
+            if (row == null)
+            {
+                throw BridgeException.BadField(FieldPath.Join(at, "citemcode"), "项目不存在：" + cls + ":" + item);
+            }
+            ArcProjectRef found = new ArcProjectRef();
+            found.Class = CoRows.Col(head, "cls");
+            found.ClassName = CoRows.Col(head, "name");
+            found.Code = CoRows.Col(row, "code");
+            found.Name = CoRows.Col(row, "name");
+            found.Closed = CoRows.FlagOf(row, "closed");
+            return found;
+        }
+
+        // 没有可用档案表时返回 null。
+        internal static string RefSql(string table, bool own, bool closable, bool locked)
+        {
+            if (string.Equals(table, InvTable, StringComparison.OrdinalIgnoreCase))
+            {
+                return RefInvSql;
+            }
+            if (!own)
+            {
+                return null;
+            }
+            return "SELECT citemcode AS code, citemname AS name, " + (closable ? "ISNULL(bclose, 0)" : "0") + " AS closed FROM dbo."
+                + CoRows.Ident(table) + (locked ? RefLock : "") + " WHERE citemcode=?";
+        }
+    }
+
+    // 单据行引用的一个项目：编码按档案里的写法。
+    internal sealed class ArcProjectRef
+    {
+        public string Class;
+        public string ClassName;
+        public string Code;
+        public string Name;
+        public bool Closed;
     }
 }

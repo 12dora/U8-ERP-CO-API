@@ -4,12 +4,21 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购发票参照采购入库生单的登录前校验。字段名不分大小写。
-    // 表头只收 cPBVCode（税务发票号，必填）、cPBVBillType（01 专用 / 02 普通，缺省 01）、dPBVDate、cPBVMemo；
-    // 表体 1 到 LineCap.MaxLines 行，只收 source_line_id（rdrecords01.AutoID）和 quantity（可选单价 / 税率覆盖）。
+    // 采购发票参照采购入库单、采购订单生单的登录前校验。字段名不分大小写。
+    // 表头：cPBVCode（税务发票号，必填）、cPBVBillType（01 专用 / 02 普通，缺省 01）、dPBVDate、cPBVMemo，部门、业务员等 U8 界面可填的
+    // 字段（HeadKeys）和 cdefine1–16；参照采购订单另收 red（红字发票）。
+    // 表体各来源合计 1 到 LineCap.MaxLines 行：source_line_id、quantity，可选单价 / 税率覆盖、cbmemo、cdefine22–37。
     internal static class PuInvReq
     {
-        static readonly string[] HeadKeys = new string[] { "cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo" };
+        static readonly string[] HeadKeys = new string[]
+        {
+            "cpbvcode", "cpbvbilltype", "dpbvdate", "cpbvmemo", "cptcode", "cdepcode", "cpersoncode", "cunitcode", "cpaycode",
+            "cvenbank", "cvenaccount", RateKey, ExchKey
+        };
+        internal const string RateKey = "ipbvtaxrate";
+        internal const string ExchKey = "cexchrate";
+        internal const string PoSource = "purchase_order";
+        internal const string RedKey = "red";
 
         // 给 meta 路由用。
         internal static string[] HeadKeyList()
@@ -17,13 +26,37 @@ namespace U8Co
             return (string[])HeadKeys.Clone();
         }
 
-        public static void CheckGenerate(Dictionary<string, object> head, object[] lines)
+        // fromPo：参照采购订单，另收 red。
+        internal static bool HeadKey(string low, bool fromPo)
         {
-            CheckHead(head);
-            CheckLines(lines);
+            return Array.IndexOf(HeadKeys, low) >= 0 || GenDefines.HeadKey(low) || (fromPo && low == RedKey);
         }
 
-        static void CheckHead(Dictionary<string, object> head)
+        // 无来源新增：另收供应商、币种和 red。
+        internal static bool FreeHeadKey(string low)
+        {
+            return low == "cvencode" || low == "cexch_name" || HeadKey(low, true);
+        }
+
+        // 单张的 id + lines 是一个来源；multi 为 true 时出错字段写成 sources.<i>.lines.<j>.x。
+        public static void CheckGenerate(Dictionary<string, object> head, GenSource[] sources, bool multi, bool fromPo)
+        {
+            CheckHead(head, fromPo);
+            HashSet<int> seen = new HashSet<int>();
+            for (int i = 0; i < sources.Length; i++)
+            {
+                try
+                {
+                    CheckLines(sources[i].Lines, seen);
+                }
+                catch (BridgeException ex)
+                {
+                    throw multi ? FieldPath.Under(ex, FieldPath.Item(GenSources.Field, i)) : ex;
+                }
+            }
+        }
+
+        static void CheckHead(Dictionary<string, object> head, bool fromPo)
         {
             if (head == null)
             {
@@ -32,16 +65,28 @@ namespace U8Co
             foreach (KeyValuePair<string, object> kv in head)
             {
                 string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
-                if (Array.IndexOf(HeadKeys, low) < 0)
+                if (!HeadKey(low, fromPo))
                 {
                     throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "不能设置字段 " + kv.Key)
                         .WithHint(FieldPath.WritableHint);
                 }
-                if (!(kv.Value is string))
+                if (!(kv.Value is string) && !AnyValue(low))
                 {
                     throw BridgeException.BadField(FieldPath.Join("head", kv.Key), "字段 " + kv.Key + " 必须是字符串");
                 }
             }
+            CheckBasics(head);
+        }
+
+        // 税率、汇率、自定义项也收数字，red 是布尔（StockCo.RedHead 核对）。
+        static bool AnyValue(string low)
+        {
+            return low == RateKey || low == ExchKey || low == RedKey || GenDefines.HeadKey(low);
+        }
+
+        // 发票号、发票类型、日期、备注和其余可填字段的取值；新增（SrcLessReq）共用。
+        internal static void CheckBasics(Dictionary<string, object> head)
+        {
             string code = Text(head, "cpbvcode");
             if (code.Length == 0)
             {
@@ -63,25 +108,30 @@ namespace U8Co
             {
                 throw BridgeException.BadField("head.cpbvmemo", "备注不能超过 255 个字符");
             }
+            PuGenHead.Check(head, RateKey, ExchKey);
+            decimal rate;
+            if (BillType(head) == "02" && StockUnits.Dec(Text(head, RateKey), out rate) && rate != 0m)
+            {
+                throw BridgeException.BadField("head." + RateKey, "普通发票税率必须为 0");
+            }
         }
 
-        static void CheckLines(object[] lines)
+        static void CheckLines(object[] lines, HashSet<int> seen)
         {
             if (lines == null || lines.Length < 1 || lines.Length > LineCap.MaxLines)
             {
                 throw BridgeException.BadField("lines", LineCap.BodyRange(1));
             }
-            HashSet<int> seen = new HashSet<int>();
             for (int i = 0; i < lines.Length; i++)
             {
                 try
                 {
-                    Dictionary<string, object> line = PricedLineOf(lines[i]);
+                    Dictionary<string, object> line = GenLineOf(lines[i], false);
                     if (!seen.Add(MfgReq.LineId(line)))
                     {
                         throw BridgeException.BadField("lines.source_line_id", "来源明细重复");
                     }
-                    MfgReq.LineQty(line);
+                    LineQty(line);
                 }
                 catch (BridgeException ex)
                 {
@@ -92,18 +142,42 @@ namespace U8Co
 
         internal static Dictionary<string, object> LineOf(object raw)
         {
-            return LineOf(raw, false);
+            return LineOf(raw, null);
         }
 
-        // 到货单、采购发票生单表体行：在 source_line_id、quantity 之外另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）。
-        internal static Dictionary<string, object> PricedLineOf(object raw)
+        // 到货单、采购发票生单表体行：在 source_line_id、quantity 之外另收单价与税率覆盖（ioricost、ioritaxcost、itaxrate）、
+        // cbmemo、cdefine22–37；到货单（warehouse）另收仓库 cwhcode。
+        internal static Dictionary<string, object> GenLineOf(object raw, bool warehouse)
         {
-            Dictionary<string, object> line = LineOf(raw, true);
+            Dictionary<string, object> line = LineOf(raw, delegate(string low) { return GenLineKey(low, warehouse); });
             PuPriceOverride.Check(line, false);
+            if (Text(line, "cbmemo").Length > 255)
+            {
+                throw BridgeException.BadField("lines.cbmemo", "备注不能超过 255 个字符");
+            }
+            GenDefines.Check(line, "lines");
             return line;
         }
 
-        static Dictionary<string, object> LineOf(object raw, bool priced)
+        internal static bool GenLineKey(string low, bool warehouse)
+        {
+            return low == "source_line_id" || low == "quantity" || PuPriceOverride.IsKey(low, false) || low == "cbmemo"
+                || GenDefines.LineKey(low) || (warehouse && low == "cwhcode");
+        }
+
+        // 数量；负数只用于红字入库单并入蓝字发票（是否允许按 GenSourceTargets 的声明在解析时已核对），其余规则同 MfgReq.LineQty。
+        internal static decimal LineQty(Dictionary<string, object> line)
+        {
+            decimal qty;
+            if (!Json.TryQty(MfgReq.Raw(line, "quantity"), out qty) || qty >= 0m)
+            {
+                return MfgReq.LineQty(line);
+            }
+            StockUnits.RequireSix(qty, "lines.quantity", "quantity");
+            return qty;
+        }
+
+        static Dictionary<string, object> LineOf(object raw, Func<string, bool> extra)
         {
             Dictionary<string, object> line = raw as Dictionary<string, object>;
             if (line == null)
@@ -113,7 +187,7 @@ namespace U8Co
             foreach (string key in line.Keys)
             {
                 string low = key == null ? "" : key.ToLowerInvariant();
-                if (low == "source_line_id" || low == "quantity" || (priced && PuPriceOverride.IsKey(low, false)))
+                if (low == "source_line_id" || low == "quantity" || (extra != null && extra(low)))
                 {
                     continue;
                 }

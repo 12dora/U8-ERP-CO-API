@@ -26,6 +26,23 @@ namespace U8Co
             Expect("require no table", Required(Fake(true, false, true), false) == Unknown + " " + NoTable);
             Expect("require flagged", Required(Fake(true, false, true), true).StartsWith(Enabled, StringComparison.Ordinal));
             CheckHints();
+            CheckObject();
+        }
+
+        // 按业务对象查：须有已登记的业务对象、该对象的提交事件、Status = 0；体检用同一条件。
+        static void CheckObject()
+        {
+            string seen = "";
+            WorkflowGate.RowProbe probe = delegate(string sql, string id)
+            {
+                seen = id + " " + sql;
+                return true;
+            };
+            Expect("object on", WorkflowGate.ReleasedFor(probe, "QM03"));
+            Expect("object sql", seen.StartsWith("QM03 ", StringComparison.Ordinal) && seen.Contains(WorkflowGate.ReleaseFrom(""))
+                && seen.EndsWith("where o.cBizObjectId = ?", StringComparison.Ordinal));
+            Expect("object off", !WorkflowGate.ReleasedFor(Fake(true, false, false), "QM05"));
+            Expect("readiness sql", ReportsReadinessSql.WorkflowSql.Contains(WorkflowGate.ReleaseFrom("")));
         }
 
         // 采购单据只读已提交的数据，其余加 nolock。

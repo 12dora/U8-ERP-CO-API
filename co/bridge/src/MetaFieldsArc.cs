@@ -73,6 +73,11 @@ namespace U8Co
 
         internal static Dictionary<string, object> Build(WorkContext ctx, ArcKind kind)
         {
+            // 批次档案只读，字段是账套定义的批次属性。
+            if (ArcBatch.Is(kind))
+            {
+                return Result(kind, ArcBatch.PropertyFields(ctx.Conn));
+            }
             string[] names = Writable(kind);
             ArcMap map = names.Length == 0 ? null : ArcMap.Of(kind);
             string[] keys = KeysOf(kind.Name);
@@ -88,6 +93,11 @@ namespace U8Co
                 d["required"] = Required(kind, names[i]);
                 fields.Add(d);
             }
+            return Result(kind, fields);
+        }
+
+        static Dictionary<string, object> Result(ArcKind kind, List<object> fields)
+        {
             Dictionary<string, object> result = new Dictionary<string, object>();
             result["ok"] = true;
             result["archive"] = kind.Name;

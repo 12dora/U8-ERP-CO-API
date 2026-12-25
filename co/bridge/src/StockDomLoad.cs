@@ -2,7 +2,7 @@ using System;
 
 namespace U8Co
 {
-    // 事务内库存单据 DOM 装载（唯一入口）：不走 USERPCO.Load（它另开 U8 自己的连接，在请求连接的未提交事务里
+    // 库存单据 DOM 装载（唯一入口：事务内装载 Load、vouchers/load 的 Read）：不走 USERPCO.Load（它另开 U8 自己的连接，在请求连接的未提交事务里
     // 读不到刚写的行或互相等锁），而是在请求连接上以 SET NO_BROWSETABLE OFF + 客户端静态游标 + adLockBatchOptimistic
     // 打开视图并持久化为 MSXML DOM（带 rs:updatable="true" 且不含 ADO 浏览模式附加的隐藏键 / 时间戳列），
     // 按各单据类型补齐 USERPCO.Load 附加的计算列（ava* / taskguid / parentscrp / 盘点仓库等），同时按 voucherextendinfo
@@ -29,24 +29,39 @@ namespace U8Co
 
         public static void Load(object conn, VoucherKind kind, int id, StockLoaded loaded)
         {
-            if (kind == null || loaded == null)
-            {
-                throw new BridgeException(500, "internal", "缺少库存单据类型或装载容器");
-            }
+            Require(kind, loaded);
             if (!Proven(kind.StType))
             {
                 throw new BridgeException(409, "state_mismatch", "该库存单据类型的事务内装载尚未实测，暂不支持");
             }
-            string headView = StockDom.ViewName(kind.StType, true);
-            string bodyView = StockDom.ViewName(kind.StType, false);
+            Fill(conn, kind, id, loaded, true);
+        }
+
+        // vouchers/load：同一组视图和计算列，只读游标；写回用不到，扩展关联定义不全时只是不并扩展列，不拒绝。
+        internal static void Read(object conn, VoucherKind kind, int id, StockLoaded loaded)
+        {
+            Require(kind, loaded);
+            Fill(conn, kind, id, loaded, false);
+        }
+
+        static void Require(VoucherKind kind, StockLoaded loaded)
+        {
+            if (kind == null || loaded == null)
+            {
+                throw new BridgeException(500, "internal", "缺少库存单据类型或装载容器");
+            }
+        }
+
+        static void Fill(object conn, VoucherKind kind, int id, StockLoaded loaded, bool forUpdate)
+        {
             object head = null;
             object body = null;
             object pos = null;
             try
             {
-                head = LoadSide(conn, kind, headView, true, id);
-                body = LoadSide(conn, kind, bodyView, false, id);
-                pos = LoadPos(conn, kind.StType, id);
+                head = LoadSide(conn, kind, true, id, forUpdate);
+                body = LoadSide(conn, kind, false, id, forUpdate);
+                pos = LoadPos(conn, kind.StType, id, forUpdate);
                 loaded.Head = Swap(loaded.Head, head);
                 head = null;
                 loaded.Body = Swap(loaded.Body, body);
@@ -112,11 +127,12 @@ namespace U8Co
                 + " where " + view + ".id=? order by " + view + ".autoid";
         }
 
-        internal static string PosSql()
+        // 写回用的装载（forUpdate）与 U8 组件一致，只取 cSource 为空的记录；读取另含调拨单保存时按调出货位写的记录（cSource=货位调出）。
+        internal static string PosSql(bool forUpdate)
         {
-            return NoBrowse + "select *, '' as editprop from InvPosition"
-                + " where (InvPosition.cSource = N'' or InvPosition.cSource is null)"
-                + " and RdId=? and cVouchType=?";
+            return NoBrowse + "select *, '' as editprop from InvPosition where "
+                + (forUpdate ? "(InvPosition.cSource = N'' or InvPosition.cSource is null) and " : "")
+                + "RdId=? and cVouchType=?";
         }
 
         // fail-closed：*_extradefine 表存在时必须能构造出完整的扩展列与关联，否则拒绝事务内装载（409），避免 Update 清空扩展列。
@@ -140,8 +156,9 @@ namespace U8Co
             }
         }
 
-        static object LoadSide(object conn, VoucherKind kind, string view, bool head, int id)
+        static object LoadSide(object conn, VoucherKind kind, bool head, int id, bool forUpdate)
         {
+            string view = StockDom.ViewName(kind.StType, head);
             string baseTable = head ? kind.HeadTable : kind.BodyTable;
             string extTable = string.IsNullOrEmpty(baseTable) ? "" : baseTable + "_extradefine";
             bool hasExtra = extTable.Length > 0 && HasExtraTable(conn, extTable);
@@ -152,10 +169,23 @@ namespace U8Co
             {
                 AdoXml.ReadExtend(conn, card, head ? "T" : "B", out fields, out join);
             }
-            CheckExtend(extTable, hasExtra, card, fields, join);
+            if (forUpdate)
+            {
+                CheckExtend(extTable, hasExtra, card, fields, join);
+            }
+            else if (string.IsNullOrEmpty(fields) || string.IsNullOrEmpty(join))
+            {
+                fields = "";
+                join = "";
+            }
             string sql = head ? HeadSql(kind.StType, view, fields, join) : BodySql(kind.StType, view, fields, join);
             AdoXml.QueryArg[] args = new AdoXml.QueryArg[] { AdoXml.QueryArg.Int("id", id) };
-            return AdoXml.LoadDom(conn, sql, args, AdoXml.AdLockBatchOptimistic, head);
+            return AdoXml.LoadDom(conn, sql, args, Lock(forUpdate), head);
+        }
+
+        static int Lock(bool forUpdate)
+        {
+            return forUpdate ? AdoXml.AdLockBatchOptimistic : AdoXml.AdLockReadOnly;
         }
 
         static bool HasExtraTable(object conn, string extTable)
@@ -163,14 +193,14 @@ namespace U8Co
             return Rows.Scalar(conn, ExtraTableSql, new object[] { extTable }) == "1";
         }
 
-        static object LoadPos(object conn, string stType, int id)
+        static object LoadPos(object conn, string stType, int id, bool forUpdate)
         {
             AdoXml.QueryArg[] args = new AdoXml.QueryArg[]
             {
                 AdoXml.QueryArg.Int("id", id),
                 AdoXml.QueryArg.Text("vt", stType, 10)
             };
-            return AdoXml.LoadDom(conn, PosSql(), args, AdoXml.AdLockBatchOptimistic, false);
+            return AdoXml.LoadDom(conn, PosSql(forUpdate), args, Lock(forUpdate), false);
         }
 
         static string JoinPart(string text)

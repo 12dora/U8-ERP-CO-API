@@ -23,6 +23,12 @@ namespace U8Co
         public string Inv;
         public string Batch;
         public bool NonZero;
+        // 货位流水的筛选。
+        public string Position;
+        public string VouchType;
+        public int DocId;
+        public string DateFrom;
+        public string DateTo;
 
         public static ListArgs Vouchers(Dictionary<string, object> body)
         {
@@ -52,6 +58,47 @@ namespace U8Co
             args.Batch = OptText(body, "batch", "batch");
             args.NonZero = OptBool(body, "nonzero", "nonzero");
             return args;
+        }
+
+        public static ListArgs PositionMoves(Dictionary<string, object> body)
+        {
+            ListArgs args = Stock(body);
+            args.Position = ReportsStockReq.OptPosition(body);
+            args.VouchType = OptStockType(body);
+            args.DocId = OptInt(body, "doc_id", 0, 1, int.MaxValue);
+            if (args.DocId > 0 && args.VouchType == null)
+            {
+                throw new BridgeException(400, "bad_request", "doc_id 要和 doc_type 一起使用");
+            }
+            args.DateFrom = OptDate(body, "date_from");
+            args.DateTo = OptDate(body, "date_to");
+            if (args.DateFrom != null && args.DateTo != null && string.CompareOrdinal(args.DateFrom, args.DateTo) > 0)
+            {
+                throw new BridgeException(400, "bad_request", "date_from 不能晚于 date_to");
+            }
+            return args;
+        }
+
+        // doc_type 是库存单据类型名，返回它在 InvPosition.cvouchtype 里的短码。
+        static string OptStockType(Dictionary<string, object> body)
+        {
+            string name = OptText(body, "doc_type", "doc_type");
+            if (name == null)
+            {
+                return null;
+            }
+            VoucherKind kind = Kinds.Find(name);
+            if (kind == null || kind.Family != "st")
+            {
+                throw new BridgeException(400, "bad_request", "doc_type 必须是库存单据类型");
+            }
+            return kind.StType;
+        }
+
+        static string OptDate(Dictionary<string, object> body, string key)
+        {
+            string text = OptText(body, key, key);
+            return text == null ? null : ListSql.CheckDate(text, key);
         }
 
         static ListArgs Paging(Dictionary<string, object> body)
@@ -175,7 +222,7 @@ namespace U8Co
             return text;
         }
 
-        static bool HasControl(string text)
+        internal static bool HasControl(string text)
         {
             for (int i = 0; i < text.Length; i++)
             {

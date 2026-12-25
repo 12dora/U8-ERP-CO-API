@@ -3,7 +3,7 @@
 列表走桥的只读连接池，不登录 U8，但请求仍要带公共字段（账套、年度、操作员、口令、日期）。
 vouchers/load 只在主键扫描（或水位倒退后的整轮读取）一张都没读到、快照里却有单据时逐张确认用（见 poller._confirm_empty）。
 票据（notes 数据源的 ar_note / ap_note）同样走 vouchers/list，确认改走 notes/get（SQL 只读，不登录 U8）。
-附加数据源（应收应付处理、基础档案、总账凭证）走 SourceLister 的四个方法，都是桥的只读 SQL 路由，不登录 U8。
+附加数据源（应收应付处理、基础档案、总账凭证、现存量）走 SourceLister 的方法，都是桥的只读 SQL 路由，不登录 U8。
 「单据不存在」只认桥自己的错误体：确认用的读取路由（_PROOF_PATHS）、HTTP 404、
 JSON 里显式写着 code=not_found、且不是「未知路径」。
 没带 code 的 404（反向代理、别的网关）、未知路径的 404 都不算删除的证据（见 DocumentNotFound）。
@@ -25,7 +25,7 @@ from co.client.u8co_arap_proc_list import ProcDigestQuery, ProcListQuery
 from co.client.u8co_client import U8Call, U8CoClient
 from co.client.u8co_errors import U8CoError, U8CoNotFound
 from co.client.u8co_gl_digest import GlDigestQuery
-from co.client.u8co_gl_arc import ArcQuery, VoucherQuery
+from co.client.u8co_gl_arc import ArcQuery, StockQuery, VoucherQuery
 
 from u8co_events.config import (
     NOTE_TYPES,
@@ -78,6 +78,10 @@ class SourceLister(Lister, Protocol):
 
     def list_gl_digest(self, acc: str, fields: Mapping[str, Any]) -> dict[str, Any]:
         """POST /v1/gl/vouchers/digest：总账凭证逐张的指纹摘要。"""
+        ...
+
+    def list_stock(self, acc: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+        """POST /v1/stock/current：现存量一页（changed_since / after / limit）。"""
         ...
 
     def load_sql(self, acc: str, route: str, fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -262,6 +266,9 @@ class BridgeLister:
         # 字段按 GlDigestQuery 的名字给（fiscal_year、periods、closed_periods、after、limit、keys_only），
         # 由客户端校验后发出。
         return self._client.gl_digest(self._call(acc), GlDigestQuery(**fields))
+
+    def list_stock(self, acc: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+        return self._client.stock_current(self._call(acc), StockQuery(**fields))
 
     def load_sql(self, acc: str, route: str, fields: Mapping[str, Any]) -> dict[str, Any]:
         # 只发能证明「不存在」的读取路由；公共字段在前，路由字段在后（键顺序参与签名）。

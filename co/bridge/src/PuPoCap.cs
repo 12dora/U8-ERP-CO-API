@@ -48,7 +48,7 @@ namespace U8Co
             decimal done = PuInv.Num(CoRows.Col(row, "Done"));
             decimal excess = PuInv.Num(CoRows.Col(row, "Excess"));
             decimal cap = Limit(qty, excess, OverAllowed(conn));
-            if (done + inc > cap + 0.000001m)
+            if (StockUnits.QtyOver(done + inc, cap))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }

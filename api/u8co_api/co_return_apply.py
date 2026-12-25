@@ -12,7 +12,7 @@ import math
 import re
 
 from u8co_api.co_doctext import section
-from u8co_api.co_gen_source import REF_LINE_KEYS
+from u8co_api.co_gen_purchase import REF_LINE_KEYS
 from u8co_api.co_line_ops import LINE_CONTROL_KEYS
 
 KIND = "sale_return_apply"

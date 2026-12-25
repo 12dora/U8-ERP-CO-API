@@ -125,7 +125,8 @@ def test_catalog_rows_name_their_source() -> None:
 
 def test_invoice_types_with_their_own_rights_are_separate_groups() -> None:
     rows = json.loads(_CATALOG.read_text(encoding="utf-8"))["operations"]
-    prefixes = {"SA0303020": "专用发票", "SA0303030": "普通发票", "PU043001": "专用发票", "PU043002": "普通发票"}
+    prefixes = {"SA0303020": "专用发票", "SA0303030": "普通发票", "PU043001": "专用发票", "PU043002": "普通发票",
+                "PU043004": "红字专用发票", "PU043005": "红字普通发票"}
     seen = 0
     for row in rows:
         for group in row.get("u8", []):
@@ -134,17 +135,21 @@ def test_invoice_types_with_their_own_rights_are_separate_groups() -> None:
             seen += group.get("subtype") is not None
         named = [group.get("subtype") for group in row.get("u8", []) if group.get("subtype")]
         assert named.count("专用发票") == named.count("普通发票"), row["id"]
+        assert named.count("红字专用发票") == named.count("红字普通发票"), row["id"]
     assert seen > 0
 
 
 def test_component_rights_are_separate_groups_by_audit_state() -> None:
     rows = {row["id"]: row for row in json.loads(_CATALOG.read_text(encoding="utf-8"))["operations"]}
-    groups = rows["vouchers/update:production_order+components"]["bridge"][1:]
-    assert [(group["subtype"], group["any"]) for group in groups] == [
+    change = ("已审核订单", ["write:production_order:change_audited"])
+    parts = [
         ("未审核订单", ["write:production_order:components"]),
         ("已审核订单", ["write:production_order:components_audited"]),
-        ("已审核订单", ["write:production_order:change_audited"]),
+        change,
     ]
+    for suffix, expected in (("", [change]), ("+allocations", parts), ("+components", parts)):
+        groups = rows["vouchers/update:production_order" + suffix]["bridge"][1:]
+        assert [(group["subtype"], group["any"]) for group in groups] == expected
 
 
 def test_defaults_follow_the_exceptions_and_each_operator_keeps_its_own_operations() -> None:

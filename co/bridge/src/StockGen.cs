@@ -4,9 +4,11 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购入库参照采购订单行手工 Insert（行上可带货位 cposition，生单前 CheckGenPositions）；销售出库参照发货单见 StockGenSalePart。
+    // 采购入库参照采购订单行手工 Insert（行上可带货位 cposition，生单前 CheckGenPositions）；可参照多张订单（GenSources），
+    // 表头照第一张抄，各行的 cpoid、缺省税率取自己的订单；销售出库参照发货单见 StockGenSalePart。
     internal static partial class StockGen
     {
+        const string PoInSource = "采购订单";
         const string DispSql = "select cVouchType, bReturnFlag, cVerifier, cCloser from DispatchList where DLID=?";
         const string RemainSql = "select convert(varchar(40), sum(isnull(iQuantity,0)-isnull(fOutQuantity,0))) from DispatchLists where DLID=?";
         const string PoSql = "select cPOID, cVerifier, cCloser, cVenCode, cDepCode, cPersonCode, cPTCode, cBusType, cexch_name, nflat, iTaxRate from PO_Pomain where POID=?";
@@ -25,18 +27,30 @@ namespace U8Co
             {
                 throw new BridgeException(400, "bad_request", "必须指定仓库");
             }
-            Dictionary<string, object> po = LoadPo(ctx.Conn, sourceId);
-            List<InLine> want = LoadLines(ctx.Conn, sourceId, lines);
+            GenSource[] sources = GenSources.Of(ctx.Item, sourceId, lines);
+            OneWarehouse(ctx.Item, head, sources);
+            Dictionary<string, object> po = null;
+            List<InLine> want = new List<InLine>();
+            GenSources.Each(ctx.Item, sources, delegate(GenSource one)
+            {
+                Dictionary<string, object> own = LoadPo(ctx.Conn, one.Id);
+                if (po == null)
+                {
+                    po = own;
+                }
+                PuGenSame.Of(po).Require(PuGenSame.Of(own), PuGenSame.FirstSource);
+                LoadLines(ctx, one, own, want);
+            });
             List<string> codes = new List<string>();
             for (int i = 0; i < want.Count; i++)
             {
                 codes.Add(want[i].Pos);
             }
-            CheckGenPositions(ctx.Conn, Text(head, "cwhcode"), codes);
-            return InsertIn(ctx, kind, sourceId, head, po, want);
+            CheckGenPositions(ctx, Text(head, "cwhcode"), codes);
+            return InsertIn(ctx, kind, sources, head, po, want);
         }
 
-        static ApiResult InsertIn(WorkContext ctx, VoucherKind kind, int sourceId,
+        static ApiResult InsertIn(WorkContext ctx, VoucherKind kind, GenSource[] sources,
             Dictionary<string, object> head, Dictionary<string, object> po, List<InLine> want)
         {
             object co = null;
@@ -58,32 +72,21 @@ namespace U8Co
                     ComUtil.ReleaseOne(row);
                 }
                 FillBody(ctx.Conn, domB, po, want);
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
                 string code = StockCall.NewCode(ctx, co, kind, HeadMap(domH));
-                List<object> heads = DomRows.RowsOf(domH);
-                try
-                {
-                    if (heads.Count == 0)
-                    {
-                        throw new BridgeException(500, "internal", "表头模板没有行");
-                    }
-                    StockDom.SetCell(domH, heads[0], "cCode", code);
-                }
-                finally
-                {
-                    for (int i = 0; i < heads.Count; i++)
-                    {
-                        ComUtil.ReleaseOne(heads[i]);
-                    }
-                }
+                SetHeadCode(domH, code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                DryRun.Touched(Kinds.Find("purchase_order"), sourceId);
-                StockCall.RunCo(ctx, co, "Insert", args, refs, null);
+                GenSources.Touched(Kinds.Find("purchase_order"), sources);
+                StockAt at = StockCall.AtFor("Insert", args, refs, null);
+                StockEditSrc.GuardNew(ctx, at, PoInSource, PoLinks(want));
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, Kinds.Find("purchase_order"), sourceId);
+                return GenSources.WithIds(ctx.Item,
+                    AfterSaved(ctx, kind, newId, code, Kinds.Find("purchase_order"), sources[0].Id));
             }
             finally
             {
@@ -93,6 +96,36 @@ namespace U8Co
                 ComUtil.Final(domH);
                 ComUtil.Final(co);
             }
+        }
+
+        static void SetHeadCode(object domH, string code)
+        {
+            List<object> heads = DomRows.RowsOf(domH);
+            try
+            {
+                if (heads.Count == 0)
+                {
+                    throw new BridgeException(500, "internal", "表头模板没有行");
+                }
+                StockDom.SetCell(domH, heads[0], "cCode", code);
+            }
+            finally
+            {
+                for (int i = 0; i < heads.Count; i++)
+                {
+                    ComUtil.ReleaseOne(heads[i]);
+                }
+            }
+        }
+
+        static List<SrcNewLine> PoLinks(List<InLine> want)
+        {
+            List<SrcNewLine> links = new List<SrcNewLine>();
+            for (int i = 0; i < want.Count; i++)
+            {
+                links.Add(new SrcNewLine(want[i].Qty).To("iPOsID", want[i].LineId));
+            }
+            return links;
         }
 
         static int Confirmed(WorkContext ctx, VoucherKind kind, string code, object raw)

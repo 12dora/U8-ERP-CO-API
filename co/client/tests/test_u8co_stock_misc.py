@@ -49,7 +49,7 @@ class StockMiscTests(unittest.TestCase):
         # 盘点单审核暂不支持（U8 生成盘盈盘亏单时报类型不匹配）。
         self.assertIn("shape_change", VERIFIABLE_KINDS)
         self.assertIn("transfer_request", VERIFIABLE_KINDS)
-        self.assertNotIn("stock_check", VERIFIABLE_KINDS)
+        self.assertIn("stock_check", VERIFIABLE_KINDS)
         self.assertEqual(VERIFIABLE_KINDS, tuple(name for name in KIND_NAMES if name in VERIFIABLE_KINDS))
 
     def test_create_body(self) -> None:

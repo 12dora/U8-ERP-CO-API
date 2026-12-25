@@ -8,9 +8,13 @@ namespace U8Co
     // 表名、列名都是固定的 U8 表；调用方的值只进 ADO 参数。
     internal static class MoCreateSql
     {
-        const string InvSql = "select convert(varchar(10), isnull(bSelf,0)) as self, convert(varchar(10), dEDate, 23) as ended"
+        const string InvSql = "select convert(varchar(10), isnull(bSelf,0)) as self, convert(varchar(10), dEDate, 23) as ended,"
+            + " isnull(bFree1,0)+0 as f1, isnull(bFree2,0)+0 as f2, isnull(bFree3,0)+0 as f3, isnull(bFree4,0)+0 as f4, isnull(bFree5,0)+0 as f5,"
+            + " isnull(bFree6,0)+0 as f6, isnull(bFree7,0)+0 as f7, isnull(bFree8,0)+0 as f8, isnull(bFree9,0)+0 as f9, isnull(bFree10,0)+0 as f10"
             + " from Inventory where cInvCode=?";
         const string MoTypeSql = "select count(*) as n from mom_motype where MotypeCode=?";
+        const string UnitSql = "select convert(varchar(40), isnull(u.iChangRate,0)) as rate, convert(varchar(10), g.iGroupType) as kind"
+            + " from ComputationUnit u join ComputationGroup g on g.cGroupCode=u.cGroupCode where u.cComunitCode=?";
         const string DeptSql = "select convert(varchar(10), isnull(bDepEnd,0)) as leaf from Department where cDepCode=?";
         const string WhSql = "select convert(varchar(10), dWhEndDate, 23) as ended from Warehouse where cWhCode=?";
         const string CodeSql = "select count(*) as n from mom_order where MoCode=?";
@@ -25,7 +29,7 @@ namespace U8Co
         // 回读：每行的状态和 U8 展开的子件行数（没有有效标准 BOM 时为 0）。
         internal const string LinesSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId,"
             + " convert(varchar(10), d.SortSeq) as SortSeq, d.InvCode, convert(varchar(40), d.Qty) as Qty,"
-            + " convert(varchar(10), d.Status) as Status,"
+            + " convert(varchar(10), d.Status) as Status, convert(varchar(10), d.MoClass) as MoClass,"
             + " convert(varchar(10), (select count(*) from mom_moallocate a where a.MoDId=d.MoDId)) as allocates"
             + " from mom_order o join mom_orderdetail d on d.MoId=o.MoId where o.MoId=? order by d.SortSeq, d.MoDId";
         public static void Validate(object conn, MoCreateAsk ask)
@@ -40,13 +44,81 @@ namespace U8Co
                 MoLine line = ask.Lines[i];
                 CheckQty(line, ask.QtyDigits);
                 CheckInv(conn, line);
-                if (Count(conn, MoTypeSql, line.MoType) == 0)
-                {
-                    throw Bad(line, "生产订单类别不存在：" + line.MoType);
-                }
-                CheckDept(conn, line);
-                CheckWh(conn, line);
+                CheckRefs(conn, line);
+                CheckAux(conn, line, ask.QtyDigits);
+                CheckWh(conn, line, line.Cells.Text("supply_wh_code"));
+                CheckComps(conn, line, ask.QtyDigits);
             }
+        }
+
+        // 行的辅计量：U8 按 aux_qty × 换算率重算数量，对不上时会悄悄改掉 qty，所以先核对。
+        // 固定换算率的计量单位只能用档案里的换算率（U8 会接受别的值并改掉数量）；浮动换算率没给 change_rate 时由 U8 反算。
+        static void CheckAux(object conn, MoLine line, int digits)
+        {
+            if (!line.Cells.Has("aux_unit_code"))
+            {
+                return;
+            }
+            string unit = line.Cells.Text("aux_unit_code");
+            Dictionary<string, object> row = Rows.One(conn, UnitSql, new object[] { unit });
+            if (row == null)
+            {
+                throw Bad(line, "计量单位不存在：" + unit);
+            }
+            AuxFits(line, CoRows.Col(row, "kind") == "2", MoCreateSql.Dec(CoRows.Col(row, "rate")), digits);
+        }
+
+        internal static void AuxFits(MoLine line, bool floating, decimal unitRate, int digits)
+        {
+            object given = line.Cells.Get("change_rate");
+            if (given != null && !floating && (decimal)given != unitRate)
+            {
+                throw Bad(line, "固定换算率的计量单位不能另给 change_rate");
+            }
+            object aux = line.Cells.Get("aux_qty");
+            if (aux == null || (floating && given == null))
+            {
+                return;
+            }
+            decimal rate = given == null ? unitRate : (decimal)given;
+            if (Math.Round((decimal)aux * rate, digits, MidpointRounding.AwayFromZero) != line.Qty)
+            {
+                throw Bad(line, "qty 与 aux_qty × 换算率不相等");
+            }
+        }
+
+        // 子件存货是否能做子件、与母件相同、供应方式等由 U8 判断；这里只查编码存在、未停用和数量小数位。
+        static void CheckComps(object conn, MoLine line, int digits)
+        {
+            foreach (MoCompLine comp in line.Comps)
+            {
+                if (decimal.Round(comp.Qty, digits) != comp.Qty)
+                {
+                    throw Bad(line, "子件 " + comp.InvCode + " 的 qty 最多 " + BomReq.Num(digits) + " 位小数（U8 存货数量小数位）");
+                }
+                Dictionary<string, object> row = Rows.One(conn, InvSql, new object[] { comp.InvCode });
+                if (row == null)
+                {
+                    throw Bad(line, "子件存货不存在：" + comp.InvCode);
+                }
+                NotEnded(line, row, "存货 " + comp.InvCode);
+                Frees(line, row, comp.InvCode, comp.Cells);
+                CheckWh(conn, line, comp.Cells.Text("wh_code"));
+            }
+        }
+
+        // 类别、部门、仓库（新增、修改共用）；空的不查（新增时类别、部门必填，修改时空表示清空或没改）。
+        internal static void CheckRefs(object conn, MoLine line)
+        {
+            if (line.MoType.Length > 0 && Count(conn, MoTypeSql, line.MoType) == 0)
+            {
+                throw Bad(line, "生产订单类别不存在：" + line.MoType);
+            }
+            if (line.Dept.Length > 0)
+            {
+                CheckDept(conn, line);
+            }
+            CheckWh(conn, line, line.Wh);
         }
 
         // 存货数量小数位：U8 界面按它限制录入，多出的小数不送给 U8，400。
@@ -77,14 +149,34 @@ namespace U8Co
             {
                 throw Bad(line, "存货不存在：" + line.InvCode);
             }
-            if (CoRows.Col(row, "self") != "1")
+            // 非标准订单可以生产非自制件（U8 只要求存货「允许生产订单」）。
+            if (line.MoClass == MoLine.Standard && CoRows.Col(row, "self") != "1")
             {
                 throw Bad(line, "存货 " + line.InvCode + " 不是自制件");
             }
+            NotEnded(line, row, "存货 " + line.InvCode);
+            Frees(line, row, line.InvCode, line.Cells);
+        }
+
+        // 存货没启用的自由项 U8 也会存进订单，物料却是不带自由项的那个，两边对不上，所以拒绝。
+        static void Frees(MoLine line, Dictionary<string, object> row, string inv, MoCells cells)
+        {
+            for (int i = 1; i <= 10; i++)
+            {
+                string n = BomReq.Num(i);
+                if (cells.Has("free" + n) && CoRows.Col(row, "f" + n) != "1")
+                {
+                    throw Bad(line, "存货 " + inv + " 没有启用自由项 free" + n);
+                }
+            }
+        }
+
+        static void NotEnded(MoLine line, Dictionary<string, object> row, string what)
+        {
             string ended = CoRows.Col(row, "ended");
             if (ended.Length > 0 && string.CompareOrdinal(ended, line.Start) <= 0)
             {
-                throw Bad(line, "存货 " + line.InvCode + " 已停用");
+                throw Bad(line, what + " 已停用");
             }
         }
 
@@ -101,22 +193,18 @@ namespace U8Co
             }
         }
 
-        static void CheckWh(object conn, MoLine line)
+        static void CheckWh(object conn, MoLine line, string wh)
         {
-            if (line.Wh.Length == 0)
+            if (wh.Length == 0)
             {
                 return;
             }
-            Dictionary<string, object> row = Rows.One(conn, WhSql, new object[] { line.Wh });
+            Dictionary<string, object> row = Rows.One(conn, WhSql, new object[] { wh });
             if (row == null)
             {
-                throw Bad(line, "仓库不存在：" + line.Wh);
+                throw Bad(line, "仓库不存在：" + wh);
             }
-            string ended = CoRows.Col(row, "ended");
-            if (ended.Length > 0 && string.CompareOrdinal(ended, line.Start) <= 0)
-            {
-                throw Bad(line, "仓库 " + line.Wh + " 已停用");
-            }
+            NotEnded(line, row, "仓库 " + wh);
         }
 
         public static void Mark(object conn, MoCreateAsk ask)

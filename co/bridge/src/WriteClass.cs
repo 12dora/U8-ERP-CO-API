@@ -283,7 +283,7 @@ namespace U8Co
             return "other";
         }
 
-        // 新增、修改、生单、变更的表体行数（请求体 lines 数组；销售发票参照多张发货单是 sources 各张 lines 的合计）；其余为 0。
+        // 新增、修改、生单、变更的表体行数（请求体 lines 数组；多来源生单是 sources 各张 lines 的合计）；其余为 0。
         static int LinesOf(string op, Dictionary<string, object> body)
         {
             if (op != "create" && op != "update" && op != "generate" && op != VoucherChange.Op)
@@ -291,31 +291,12 @@ namespace U8Co
                 return 0;
             }
             ICollection lines = Requests.Field(body, "lines") as ICollection;
-            // 产品检验单合并检验（QmMergeReq）可省 lines：每条来源报检单行算一行。
+            // 检验单合并检验（QmMergeReq）可省 lines：每条来源报检单行算一行。
             ICollection merged = lines == null ? Requests.Field(body, QmMergeReq.Field) as ICollection : null;
             int own = lines != null ? lines.Count : (merged == null ? 0 : merged.Count);
             // 销售出库单复合修改的 dispatch.lines 也算行（SaleOutJointReq.LineCount）。
-            return own + SourceLines(Requests.Field(body, SaleInvSources.Field) as ICollection)
+            return own + GenSources.BodyLineCount(body)
                 + (op == "update" ? SaleOutJointReq.LineCount(body) : 0);
-        }
-
-        static int SourceLines(ICollection sources)
-        {
-            int n = 0;
-            if (sources == null)
-            {
-                return 0;
-            }
-            foreach (object raw in sources)
-            {
-                Dictionary<string, object> one = raw as Dictionary<string, object>;
-                object lines;
-                if (one != null && one.TryGetValue("lines", out lines) && lines is ICollection)
-                {
-                    n += ((ICollection)lines).Count;
-                }
-            }
-            return n;
         }
 
         // 按金额设上限的单据（WritePolicyEval.AmountTypes：收款单、付款单、客户退款、供应商退款）新增 / 修改的金额：

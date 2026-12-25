@@ -78,6 +78,7 @@ namespace U8Co
             // 账套维护：范围解析、配置校验、结构性保护、计划构造、UFSystem SQL 过滤断言、指纹比对、任务中断恢复（AccountOpsSelfTest）。
             AccountOpsSelfTest.Run();
             MoCreateSelfTest.Run();
+            MoCreateReqSelfTest.Run();
             MoGenSelfTest.Run();
             MoUpdateSelfTest.Run();
             // 生产订单子件增删改（MoCompSelfTest）。
@@ -121,6 +122,15 @@ namespace U8Co
             SalePinsSelfTest.Run();
             // 销售发票参照多张发货单（sources）与蓝字发票表体扩展自定义项 cbdefineN（SaleInvSourcesSelfTest）。
             SaleInvSourcesSelfTest.Run();
+            // 多来源生单的通用声明（GenSourcesSelfTest）。
+            GenSourcesSelfTest.Run();
+            // 采购发票、到货单生单（PuInvSelfTest）。
+            PuInvSelfTest.Run();
+            // 采购订单参照请购单（PuAppGenSelfTest）。
+            PuAppGenSelfTest.Run();
+            // 采购入库单、到货单参照多张来源（PuGenSourcesSelfTest）。
+            PuGenSourcesSelfTest.Run();
+            MfgGenSelfTest.Run();
             // 蓝字发票表体价税合计 isum 与表头扩展自定义项 chdefineN（SaleInvSumSelfTest）。
             SaleInvSumSelfTest.Run();
             // 蓝字发票表头汇率 iexchrate 与保存后本币核对（SaleInvRate）。
@@ -158,8 +168,12 @@ namespace U8Co
             ArcResolveSelfTest.Run();
             // 单据搜索、批量读取（VoucherSearchSelfTest、LoadManySelfTest）。
             VoucherSearchSelfTest.Run();
+            ListFilterSelfTest.Run();
+            ArcBatchSelfTest.Run();
             // order 为 desc 的降序分页（vouchers/search、order_execution）、stock/current 的 inv_unit（DescPagingSelfTest）。
             DescPagingSelfTest.Run();
+            // 货位流水 stock/position_moves、现存量增量与读取的 positions（PositionMovesSelfTest）。
+            PositionMovesSelfTest.Run();
             // 账龄分析 {INNER} 的 ? 顺序、default_credit_days（ReportsAgingSelfTest）。
             ReportsAgingSelfTest.Run();
             LoadManySelfTest.Run();
@@ -281,6 +295,7 @@ namespace U8Co
             VoucherChangeSelfTest.Run();
             // 取消货位 vouchers/position_clear（StockPosClearSelfTest）。
             StockPosClearSelfTest.Run();
+            StockPosLinesSelfTest.Run();
             // 审批流闸门（WorkflowGateSelfTest）。
             WorkflowGateSelfTest.Run();
             // 第二级写入路由矩阵：每条路由经 Requests.ForPath 的开关、测试账套、只读账套顺序（TestAccountRouteSelfTest）。
@@ -298,6 +313,10 @@ namespace U8Co
         // 单据（采购结算、调整单、退货申请、红冲、到货单关闭、固定资产）与经营管理报表的自检（从 Run 拆出，控制函数长度）。
         static void RunVouchersAndReports()
         {
+            // 读取字段与生产订单水位（ReadColumnsSelfTest）。
+            ReadColumnsSelfTest.Run();
+            // 读 U8 视图的采购、库存单据（ViewReadSelfTest）。
+            ViewReadSelfTest.Run();
             // 采购结算单只读（PuSettleSelfTest）。
             PuSettleSelfTest.Run();
             // 出入库调整单、存货调价单只读，固定资产变动单与折旧报表（IaSaFaSelfTest）。
@@ -332,6 +351,7 @@ namespace U8Co
             ReportsQmSelfTest.Run();
             MfgSelfTest.Run();
             ReportsMoLinesSelfTest.Run();
+            ReportsMfgPlanSelfTest.Run();
             StockAgeSelfTest.Run();
             ReportsStockForecastSelfTest.Run();
             ReportsSalesMarginSelfTest.Run();

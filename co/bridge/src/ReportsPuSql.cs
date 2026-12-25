@@ -15,11 +15,15 @@ namespace U8Co
             + " WHERE ISNULL(h.bFirst, 0)=0 AND h.dPBVDate>=CONVERT(date, ?, 23)"
             + " AND h.dPBVDate<DATEADD(day, 1, CONVERT(date, ?, 23)){FILTER})";
 
+        // 采购入库单「非期初」「已审核」的条件（表头别名 h），综合统计、价格历史、入库日报共用。
+        internal const string NotOpening = "ISNULL(h.bpufirst, 0)=0";
+        internal const string Handled = "NULLIF(LTRIM(RTRIM(h.cHandler)), N'') IS NOT NULL";
+
         // 采购入库单：只含已审核（经手人 cHandler 非空）、非期初的入库行，金额取无税的 iPrice；红字入库数量为负，照实相加。
         const string Receipt = ";WITH l AS (SELECT h.ID id, CONVERT(date, h.dDate) dt, h.cVenCode cVenCode,"
             + " d.cInvCode cInvCode, d.iQuantity qty, d.iPrice amount, CONVERT(decimal(28, 6), NULL) amount_tax"
             + " FROM RdRecord01 h JOIN rdrecords01 d ON d.ID=h.ID"
-            + " WHERE ISNULL(h.bpufirst, 0)=0 AND NULLIF(LTRIM(RTRIM(h.cHandler)), N'') IS NOT NULL AND h.dDate>=CONVERT(date, ?, 23)"
+            + " WHERE " + NotOpening + " AND " + Handled + " AND h.dDate>=CONVERT(date, ?, 23)"
             + " AND h.dDate<DATEADD(day, 1, CONVERT(date, ?, 23)){FILTER})";
 
         // 参数：（CTE 的）…| limit+1 | 数据权限。

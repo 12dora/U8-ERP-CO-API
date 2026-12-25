@@ -39,7 +39,7 @@ namespace U8Co
             Refused("inventory", Body("ar_bill", "inventory", "M1"), "inventory");
             Refused("closed", Body("sale_invoice", "closed", true), "closed");
             Refused("settled", Body("sale_order", "settled", false), "settled");
-            Refused("dept", Body("production_order", "dept", "01"), "dept");
+            Refused("dept", Body("bom", "dept", "01"), "dept");
             Refused("limit", Body("sale_order", "limit", VoucherSearchArgs.MaxLimit + 1), "limit");
             Refused("after", Body("sale_order", "after", -1), "after");
             Refused("code_like", Body("sale_order", "code_like", new string('x', 41)), "code_like");

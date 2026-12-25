@@ -4,13 +4,14 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 采购入库参照来料检验单（QM03）：id 与唯一一行的 source_line_id 都是检验单 ID。表头取到货单，单价取采购订单行，
+    // 采购入库参照来料检验单（QM03），可多张（GenSources）：每张检验单 1 行，id 与该行的 source_line_id 都是检验单 ID。表头取到货单，单价取采购订单行，
     // 行上带检验单关联（icheckidbaks、iarrsid、ccheckcode、corufts）。U8 在 Insert("01") 里回写
-    // QMCHECKVOUCHER.FsumQuantity、到货行 fValidInQuan、订单行 freceivedqty。属性按测试账套上的实测结果写。
+    // QMCHECKVOUCHER.FsumQuantity、到货行 fValidInQuan、订单行 freceivedqty，提交前核对（StockEditSrc.GuardNew）。属性按测试账套上的实测结果写。
     // 行上可带货位 cposition，生单前核对（CheckGenPositions）：只写表体 cPosition，货位 DOM 传空，
     // InvPosition 由 U8 写（同无来源采购入库，StockPurInPos；写入时点已在测试账套核对）。
     internal static partial class StockGen
     {
+        const string QmInSource = "来料检验单";
         const string QmSql = "select q.CCHECKCODE, q.CVERIFIER, q.CSOURCE, q.CINVCODE, q.CBATCH, q.CCHECKPERSONCODE,"
             + " convert(varchar(10), q.DDATE, 23) as CheckDate, convert(varchar(20), q.SOURCEAUTOID) as ArrLine,"
             + " convert(varchar(40), isnull(q.FREGQUANTITY,0)) as RegQty, convert(varchar(40), isnull(q.FCONQUANTIY,0)) as ConQty,"
@@ -29,23 +30,19 @@ namespace U8Co
         public static ApiResult PurchaseInQm(WorkContext ctx, VoucherKind kind, int checkId,
             Dictionary<string, object> head, object[] lines)
         {
-            CheckQm(head, lines);
-            QmIn job = LoadQm(ctx.Conn, checkId, lines[0]);
-            CheckGenPositions(ctx.Conn, Text(head, "cwhcode"), new string[] { job.Pos });
-            return InsertQm(ctx, kind, checkId, head, job);
-        }
-
-        // 登录前校验：表头见 CheckInHead；表体恰好 1 行，只收 source_line_id、quantity、cbatch、cbmemo、cposition。
-        internal static void CheckQm(Dictionary<string, object> head, object[] lines)
-        {
-            CheckInHead(head);
-            if (lines == null || lines.Length != 1)
+            GenSource[] sources = GenSources.Of(ctx.Item, checkId, lines);
+            CheckQm(ctx.Item, head, sources);
+            List<QmIn> jobs = new List<QmIn>();
+            List<string> codes = new List<string>();
+            GenSources.Each(ctx.Item, sources, delegate(GenSource one)
             {
-                throw new BridgeException(400, "bad_request", "参照来料检验单只能有 1 行");
-            }
-            Dictionary<string, object> line = MfgReq.LineOf(lines[0], true);
-            MfgReq.LineId(line);
-            MfgReq.LineQty(line);
+                QmIn job = LoadQm(ctx.Conn, one.Id, one.Lines[0]);
+                PuGenSame.Of((jobs.Count == 0 ? job : jobs[0]).Arr).Require(PuGenSame.Of(job.Arr), PuGenSame.FirstSource);
+                jobs.Add(job);
+                codes.Add(job.Pos);
+            });
+            CheckGenPositions(ctx, Text(head, "cwhcode"), codes);
+            return InsertQm(ctx, kind, head, jobs);
         }
 
         // 参照来料检验单、来料不良品处理单的采购入库表头：同参照采购订单的白名单，必须有仓库，单据日期 yyyy-MM-dd。
@@ -100,7 +97,7 @@ namespace U8Co
             RequireQm(job.Qm);
             decimal left = Num(CoRows.Col(job.Qm, "RegQty")) + Num(CoRows.Col(job.Qm, "ConQty"))
                 - Num(CoRows.Col(job.Qm, "SumQty"));
-            if (job.Qty > left)
+            if (StockUnits.QtyOver(job.Qty, left))
             {
                 throw new BridgeException(409, "state_mismatch", "超过可生单数量");
             }
@@ -141,7 +138,7 @@ namespace U8Co
             }
         }
 
-        static ApiResult InsertQm(WorkContext ctx, VoucherKind kind, int checkId, Dictionary<string, object> head, QmIn job)
+        static ApiResult InsertQm(WorkContext ctx, VoucherKind kind, Dictionary<string, object> head, List<QmIn> jobs)
         {
             object co = null;
             object domH = null;
@@ -152,8 +149,12 @@ namespace U8Co
             {
                 domH = Blank(ctx.Conn, true);
                 domB = Blank(ctx.Conn, false);
-                StampQmHead(ctx, domH, head, job);
-                FillQmBody(ctx.Conn, domB, job);
+                StampQmHead(ctx, domH, head, jobs);
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    FillQmBody(ctx.Conn, domB, jobs, i);
+                }
+                StockProject.Stamp(ctx, domB, GenSources.AllLines(ctx.Item));
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -161,10 +162,16 @@ namespace U8Co
                 StockDom.SetHeadValue(domH, "cCode", code);
                 int[] refs;
                 object[] args = StockCall.InsertArgs(kind, StockCall.Forms(domH, domB, pos, ctx.Conn, msg), out refs);
-                DryRun.Touched(Kinds.Find("qm_incoming_check"), checkId);
-                StockCall.RunCo(ctx, co, "Insert", args, refs, null);
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    DryRun.Touched(Kinds.Find("qm_incoming_check"), jobs[i].Id);
+                }
+                StockAt at = StockCall.AtFor("Insert", args, refs, null);
+                StockEditSrc.GuardNew(ctx, at, QmInSource, QmLinks(jobs));
+                StockCall.RunAt(ctx, co, StockPosLines.WrapNew(ctx, co, kind, at));
                 int newId = Confirmed(ctx, kind, code, args[6]);
-                return AfterSaved(ctx, kind, newId, code, Kinds.Find("qm_incoming_check"), checkId);
+                return GenSources.WithIds(ctx.Item,
+                    AfterSaved(ctx, kind, newId, code, Kinds.Find("qm_incoming_check"), jobs[0].Id));
             }
             finally
             {
@@ -176,11 +183,22 @@ namespace U8Co
             }
         }
 
-        static void StampQmHead(WorkContext ctx, object dom, Dictionary<string, object> head, QmIn job)
+        static List<SrcNewLine> QmLinks(List<QmIn> jobs)
+        {
+            List<SrcNewLine> links = new List<SrcNewLine>();
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                links.Add(new SrcNewLine(jobs[i].Qty).To("iCheckIdBaks", jobs[i].Id)
+                    .To("iArrsId", AsId(CoRows.Col(jobs[i].Qm, "ArrLine"))).To("iPOsID", AsId(CoRows.Col(jobs[i].Arr, "PoLine"))));
+            }
+            return links;
+        }
+
+        static void StampQmHead(WorkContext ctx, object dom, Dictionary<string, object> head, List<QmIn> jobs)
         {
             string date = Or(Text(head, "ddate"), ctx.Item.Date == null ? "" : ctx.Item.Date.Trim());
             string maker = ctx.Session.OperatorName == null ? "" : ctx.Session.OperatorName.Trim();
-            Dictionary<string, object> arr = job.Arr;
+            Dictionary<string, object> arr = jobs[0].Arr;
             object row = DomRows.AddRow(dom);
             try
             {
@@ -198,11 +216,12 @@ namespace U8Co
                 Copy(dom, row, schema, "cexch_name", CoRows.Col(arr, "cexch_name"));
                 Put(dom, row, schema, "iexchrate", Rate(CoRows.Col(arr, "nflat")).ToString("0.##########", CultureInfo.InvariantCulture));
                 Copy(dom, row, schema, "itaxrate", CoRows.Col(arr, "iTaxRate"));
-                Put(dom, row, schema, "csource", "来料检验单");
-                Put(dom, row, schema, "cordercode", CoRows.Col(arr, "cPOID"));
-                Put(dom, row, schema, "carvcode", CoRows.Col(arr, "ArrCode"));
-                Copy(dom, row, schema, "darvdate", CoRows.Col(arr, "ArrDate"));
-                Put(dom, row, schema, "cchkcode", CoRows.Col(job.Qm, "CCHECKCODE"));
+                Put(dom, row, schema, "csource", QmInSource);
+                Copy(dom, row, schema, "cordercode", SameArr(jobs, "cPOID"));
+                string arrCode = SameArr(jobs, "ArrCode");
+                Copy(dom, row, schema, "carvcode", arrCode);
+                Copy(dom, row, schema, "darvdate", arrCode.Length == 0 ? "" : CoRows.Col(arr, "ArrDate"));
+                Copy(dom, row, schema, "cchkcode", jobs.Count == 1 ? CoRows.Col(jobs[0].Qm, "CCHECKCODE") : "");
                 Put(dom, row, schema, "vt_id", MetaFieldsVt.Stamp(ctx.Conn, "purchase_in"));
                 Put(dom, row, schema, "brdflag", "1");
                 Put(dom, row, schema, "cvouchtype", "01");
@@ -216,8 +235,24 @@ namespace U8Co
             }
         }
 
-        static void FillQmBody(object conn, object dom, QmIn job)
+        // 各张检验单同一订单 / 同一到货单时返回该号，否则空：U8 界面合并多张检验单入库时，表头订单号、到货单号只在各行相同时写，
+        // 检验单号留空，由各行的 ccheckcode 等指明来源。
+        static string SameArr(List<QmIn> jobs, string col)
         {
+            string code = CoRows.Col(jobs[0].Arr, col);
+            for (int i = 1; i < jobs.Count; i++)
+            {
+                if (CoRows.Col(jobs[i].Arr, col) != code)
+                {
+                    return "";
+                }
+            }
+            return code;
+        }
+
+        static void FillQmBody(object conn, object dom, List<QmIn> jobs, int index)
+        {
+            QmIn job = jobs[index];
             Dictionary<string, object> qm = job.Qm;
             Dictionary<string, string> amt = Amounts(job.Po, job.Qty, FxOf(conn, job.Arr),
                 CoRows.Col(job.Arr, "iTaxRate"));
@@ -235,13 +270,19 @@ namespace U8Co
                 Put(dom, row, schema, "iposid", CoRows.Col(job.Arr, "PoLine"));
                 Put(dom, row, schema, "cpoid", CoRows.Col(job.Arr, "cPOID"));
                 Put(dom, row, schema, "iarrsid", CoRows.Col(qm, "ArrLine"));
+                if (jobs.Count > 1)
+                {
+                    // 表头到货单号可能为空，行上写明各自的到货单（U8 界面合并多张检验单时的写法）。
+                    Put(dom, row, schema, "cbarvcode", CoRows.Col(job.Arr, "ArrCode"));
+                    Copy(dom, row, schema, "dbarvdate", CoRows.Col(job.Arr, "ArrDate"));
+                }
                 Put(dom, row, schema, "icheckidbaks", job.Id.ToString(CultureInfo.InvariantCulture));
                 Put(dom, row, schema, "ccheckcode", CoRows.Col(qm, "CCHECKCODE"));
                 Put(dom, row, schema, "corufts", CoRows.Col(qm, "QmUfts"));
                 Copy(dom, row, schema, "dcheckdate", CoRows.Col(qm, "CheckDate"));
                 Copy(dom, row, schema, "ccheckpersoncode", CoRows.Col(qm, "CCHECKPERSONCODE"));
                 Put(dom, row, schema, "imergecheckautoid", "-1");
-                Put(dom, row, schema, "irowno", "1");
+                Put(dom, row, schema, "irowno", (index + 1).ToString(CultureInfo.InvariantCulture));
                 PutAmounts(dom, row, schema, amt);
                 Copy(dom, row, schema, "cbatch", job.Batch);
                 Copy(dom, row, schema, "cposition", job.Pos);
@@ -304,7 +345,7 @@ namespace U8Co
                 for (int i = 0; i < _ids.Count; i++)
                 {
                     decimal now = Num(Rows.Scalar(conn, SumSql, new object[] { _ids[i] }));
-                    if (Math.Abs(now - _expect[i]) > 0.000001m)
+                    if (!StockUnits.QtySame(now, _expect[i]))
                     {
                         throw new BridgeException(409, "u8_rejected", "U8 没有回退来料检验单累计入库数量");
                     }

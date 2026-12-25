@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 namespace U8Co
@@ -14,19 +13,9 @@ namespace U8Co
         internal const bool RedGenPositive = false;
         // 红字发票（bNegative=1）删除、复核、取消复核的 Init bPositive。
         internal const bool RedOpPositive = false;
-        // 可参照的红字入库单来源：无来源（库存，账套里现有的红字入库都是这种）、采购订单、来料检验单、采购到货单（参照采购退货单生成）。
-        static readonly string[] RedSources = new string[] { "库存", "采购订单", "来料检验单", "采购到货单" };
         // ===== 可调整块结束 =====
 
-        const string RedRdSql = "select convert(varchar(5), isnull(bredvouch,0)) from RdRecord01 where ID=?";
         const string RedBillSql = "select convert(varchar(5), isnull(bNegative,0)) from PurBillVouch where PBVID=?";
-
-        // 来源入库单是否红字。不存在时返回 false，交给蓝字路径报 404。
-        static bool IsRedRd(object conn, int rdId)
-        {
-            string flag = Rows.Scalar(conn, RedRdSql, new object[] { rdId });
-            return flag != null && flag.Trim() == "1";
-        }
 
         // 删除、复核用的 Init bPositive：红字发票（bNegative=1）用 RedOpPositive，其余 true。
         // 表头 bNegative=0 而行数量为负的混合发票仍按蓝字打开。
@@ -38,87 +27,6 @@ namespace U8Co
                 return RedOpPositive;
             }
             return true;
-        }
-
-        // Generate 在登录后按来源入库单的 bredvouch 分到这里。job 的表头字段已填好。
-        static ApiResult GenerateRed(InvJob job, object[] lines)
-        {
-            WorkContext ctx = job.Ctx;
-            job.Red = true;
-            job.Rd = LoadRedRd(ctx.Conn, job.RdId);
-            job.Lines = LoadRedLines(ctx.Conn, job, lines);
-            if (Rows.Scalar(ctx.Conn, CodeSql, new object[] { job.Code, job.BillType }) != null)
-            {
-                throw new BridgeException(409, "state_mismatch", "发票号已存在");
-            }
-            RequireOpen(ctx, job.Date);
-            return Save(job);
-        }
-
-        // 红字入库单：已审核、普通采购、来源在 RedSources 里。
-        static Dictionary<string, object> LoadRedRd(object conn, int rdId)
-        {
-            Dictionary<string, object> rd = Rows.One(conn, RdSql, new object[] { rdId });
-            if (rd == null)
-            {
-                throw new BridgeException(404, "not_found", "单据不存在");
-            }
-            if (CoRows.Col(rd, "cHandler").Length == 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "单据未审核");
-            }
-            if (Array.IndexOf(RedSources, CoRows.Col(rd, "cSource")) < 0)
-            {
-                throw new BridgeException(409, "state_mismatch", "只能参照来源为库存、采购订单、来料检验单或采购到货单的红字入库单");
-            }
-            if (CoRows.Col(rd, "cBusType") != "普通采购")
-            {
-                throw new BridgeException(409, "state_mismatch", "只支持普通采购的入库单");
-            }
-            return rd;
-        }
-
-        // 请求数量是正数，桥写负数：InvLine.Qty 为负，金额随之为负，单价仍为正。
-        static List<InvLine> LoadRedLines(object conn, InvJob job, object[] lines)
-        {
-            CurrencyCalc fx = CurrencyCalc.Of(conn, CoRows.Col(job.Rd, "cExch_Name"), Rate(CoRows.Col(job.Rd, "ExchRate")));
-            List<InvLine> list = new List<InvLine>();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                Dictionary<string, object> raw = PuInvReq.PricedLineOf(lines[i]);
-                PuPriceOverride.RequirePlainTax(raw, job.BillType);
-                InvLine line = new InvLine();
-                line.RdsId = MfgReq.LineId(raw);
-                line.Qty = -MfgReq.LineQty(raw);
-                line.Src = Rows.One(conn, RdLineSql, new object[] { line.RdsId, job.RdId });
-                if (line.Src == null)
-                {
-                    throw new BridgeException(400, "bad_request", "明细行不存在");
-                }
-                line.RdQty = Num(CoRows.Col(line.Src, "Qty"));
-                line.Billed = Num(CoRows.Col(line.Src, "Billed"));
-                Dictionary<string, object> priced = PuPriceOverride.Apply(line.Src, raw, fx, false);
-                RequireRedLine(conn, line, priced, job.BillType, PuPriceOverride.HasPrice(raw, false));
-                line.Amt = StockGen.PoAmounts(PriceSrc(priced, job.BillType), line.Qty, fx);
-                list.Add(line);
-            }
-            return list;
-        }
-
-        // 同蓝字 RequireLine，但入库行数量必须为负，也不要求采购订单行（无来源的红字入库没有 iPOsID）。
-        static void RequireRedLine(object conn, InvLine line, Dictionary<string, object> priced, string billType, bool hasOverride)
-        {
-            Dictionary<string, object> src = line.Src;
-            if (line.RdQty >= 0m)
-            {
-                throw new BridgeException(409, "state_mismatch", "红字入库单行数量不是负数");
-            }
-            RequireLeft(line);
-            RequireLinePrice(src, priced, billType, hasOverride);
-            if (Rows.Scalar(conn, SettledSql, new object[] { line.RdsId }) != null)
-            {
-                throw new BridgeException(409, "state_mismatch", "入库单行已结算");
-            }
         }
 
         // 红字发票表头：bNegative=True（布尔按 U8 格式）。其余表头同蓝字 StampHead。

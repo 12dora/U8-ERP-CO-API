@@ -22,6 +22,7 @@ from co.e2e.casespec.arap_gen_run import step_core
 from co.e2e.casespec.ops_run import step_custom
 from co.e2e.casespec.bom_write import BOMW_CLEANUP
 from co.e2e.casespec.mo_create import MOC_CLEANUP
+from co.e2e.casespec.mo_create_nonstd import MON_CLEANUP
 from co.e2e.casespec.so_lock import LOCK_CLEANUP
 from co.e2e.casespec.qm_write import QMI_CLEANUP
 from co.e2e.casespec.pu_red_chain import REDPUR_CLEANUP
@@ -65,7 +66,7 @@ from co.e2e.casespec.steps_sql import (
 SPARSE_NA = "本通道账套没有这类单据（sparse_samples）"
 
 # 用例中途失败时的补偿：用例名 → 补偿函数。
-_CLEANUP = {**MOC_CLEANUP, **BOMW_CLEANUP, **QMI_CLEANUP, **RS_CLEANUP, **RO_CLEANUP, **REDPUR_CLEANUP, **LOCK_CLEANUP}
+_CLEANUP = {**MOC_CLEANUP, **MON_CLEANUP, **BOMW_CLEANUP, **QMI_CLEANUP, **RS_CLEANUP, **RO_CLEANUP, **REDPUR_CLEANUP, **LOCK_CLEANUP}
 _CLEANUP.update(SM_CLEANUP)  # 形态转换单、调拨申请单、盘点单
 _CLEANUP.update(AR_CLEANUP)  # 组装单、拆卸单、到货拒收单
 _CLEANUP.update(TG_CLEANUP)  # 调拨单参照调拨申请单

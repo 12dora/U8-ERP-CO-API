@@ -124,6 +124,7 @@ namespace U8Co
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i), "lines 的每一行必须是对象");
                 }
+                FieldPath.RequireDistinct(row, FieldPath.Item("lines", i));
                 CheckMap(kind, row, FieldPath.Item("lines", i));
                 lines[i] = row;
             }
@@ -239,6 +240,7 @@ namespace U8Co
         static Dictionary<string, object> OneUpdate(object raw, VoucherKind kind, HashSet<int> seen, string at)
         {
             Dictionary<string, object> row = AsRow(raw, at);
+            FieldPath.RequireDistinct(row, at);
             string op = OpOf(row, at);
             // 物料清单按 sort_seq 定位行（BomReq 在登录前细查），不用 line_id。
             if (kind != null && kind.Name == BomRoutes.KindName)
@@ -274,6 +276,7 @@ namespace U8Co
             object raw, VoucherKind kind, HashSet<int> seen, string at, bool allowNegative)
         {
             Dictionary<string, object> row = AsRow(raw, at);
+            FieldPath.RequireDistinct(row, at);
             if (!row.ContainsKey("source_line_id"))
             {
                 throw BridgeException.BadField(FieldPath.Join(at, "source_line_id"), "缺少 source_line_id");

@@ -45,8 +45,8 @@ namespace U8Co
             },
             new string[]
             {
-                ReportRoot + "order_execution", "type", "ids", "code", "date_from", "date_to", "partner", "only_open",
-                "after", "limit", "order"
+                ReportRoot + "order_execution", "type", "ids", "code", "date_from", "date_to", "partner", "inv_code",
+                "only_open", "after", "limit", "order"
             },
             new string[] { ReportRoot + "doc_trace", "type", "id", "depth", "direction", "max_nodes" },
             new string[]

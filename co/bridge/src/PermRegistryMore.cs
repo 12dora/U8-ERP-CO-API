@@ -261,6 +261,9 @@ namespace U8Co
                 Arc("user_define", "自定义项档案", A("AS025Q", "AS025")),
                 Arc("customer_inventory", "客户存货对照", A("AS1204Q", "AS1204E"),
                     PermObj.H(PermObj.Customer, "cCusCode"), PermObj.H(PermObj.Inventory, "cInvCode")),
+                // 批次档案（ArcBatch）：「批次档案查询」AS703Q；按存货记录权限。上级 AS703 是权限树的目录节点，
+                // U8 按功能码逐个判断、不沿父节点展开，持有它不带查询。
+                Arc(ArcBatch.Name, "批次档案", A("AS703Q"), PermObj.H(PermObj.Inventory, "cInvCode")),
                 // 汇率在 U8 外币设置里维护，与币种同一表单，用「外币编辑」AS028M（按 U8 授权目录核对）；不受记录级控制。
                 Arc("exchange_rate", "汇率", A("AS028M")),
                 // 固定资产卡片：卡片管理列表 FA_Cards 的「打开」（K106）是 FA1501，「修改」（K122）是 FA1505（UFMeta AA_FormButtonAuths），

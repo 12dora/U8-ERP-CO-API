@@ -7,9 +7,11 @@ namespace U8Co
     // 货位仓的行 cPosition 为空、也不写 InvPosition（实测），所以生单前一律在桥里拦住。
     internal static partial class StockGen
     {
-        // 仓库不存在 400（field 为 head.cwhcode）；货位不对 400（field 为 lines.<i>.cposition）。positions 按请求行的顺序。
-        internal static void CheckGenPositions(object conn, string wh, IList<string> positions)
+        // 仓库不存在 400（field 为 head.cwhcode）；货位不对 400（field 为 lines.<i>.cposition，多张来源时 sources.<i>.lines.<j>.cposition）。
+        // positions 按请求行的顺序，多张来源时逐张接续。
+        internal static void CheckGenPositions(WorkContext ctx, string wh, IList<string> positions)
         {
+            object conn = ctx.Conn;
             bool pos;
             try
             {
@@ -29,7 +31,7 @@ namespace U8Co
                 }
                 catch (BridgeException ex)
                 {
-                    throw FieldPath.Index(ex.WithField("cposition"), "lines", i);
+                    throw GenSources.AtRow(ctx.Item, ex.WithField("cposition"), i);
                 }
             }
         }

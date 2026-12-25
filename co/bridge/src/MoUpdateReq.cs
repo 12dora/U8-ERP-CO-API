@@ -4,13 +4,12 @@ using System.Collections.Generic;
 namespace U8Co
 {
     // 生产订单修改（vouchers/update，type=production_order，id=MoId）的登录前校验。字段名不分大小写。
-    // 表头只收 remark：MOrderUpdate 不读表头的任何字段（只按 MoCode 找单），表头 remark 作为本次没单独给备注的各行的备注。
-    // 明细按 line_id（MoDId）定位，op 只能是 update：本期不能新增行、不能删行（U8 按 DSortSeq 对行，没有删行的接口）。
-    // 行上可改 qty、due_date、remark、文本型自定义项 define22–25、define28–33；inv_code 只能送当前值（不能换存货）。
-    // start_date 一律 400：U8 改开工日期时会按工作日历 + 偏置期重算子件需求日期，MOrderUpdate 重建子件却沿用 Load 带出的旧日期（实测）。
-    // U8 对空串不写（IsValidString），所以 remark 和自定义项不能清空。
+    // 表头只收 remark：作为本次没单独给备注的各行的备注（U8 的订单表头没有备注）。
+    // 明细按 line_id（MoDId）定位，op 只能是 update：不能新增行、不能删行。
+    // 行上可改 qty、start_date、due_date、remark、mo_type、dept_code、wh_code、文本型自定义项 define22–25、define28–33；
+    // inv_code 只能送当前值（不能换存货）。备注、类别、部门、仓库、自定义项送空串表示清空，能不能清空由 U8 判断。
     // 行上可带 allocations（子件的替代料，MoUpdateSubsReq）；只带 allocations 的行也算修改。
-    // 行上可带 components（子件增删改，MoCompReq，走 U8 生产订单卡片同一套 BF 保存，见 MoComp）；带了就不能混改其他内容。
+    // 行上可带 components（子件增删改，MoCompReq，见 MoComp）；带了就不能混改其他内容。
     internal static class MoUpdateReq
     {
         internal static readonly string[] Defines = new string[]
@@ -19,8 +18,10 @@ namespace U8Co
             "define28", "define29", "define30", "define31", "define32", "define33"
         };
         static readonly string[] HeadKeys = new string[] { "remark" };
-        static readonly string[] FieldKeys = new string[] { "qty", "due_date", "remark", "inv_code" };
-        public const string NoStart = "暂不支持修改开工日期（U8 重建子件时不重算需求日期）";
+        static readonly string[] FieldKeys = new string[]
+        {
+            "qty", "start_date", "due_date", "remark", "mo_type", "dept_code", "wh_code", "inv_code"
+        };
         // mom_orderdetail.Define22–25 是 nvarchar(60)，Define28–33 是 nvarchar(120)（sys.columns 的 max_length 是字节数 120 / 240）。
         const int DefineShort = 60;
         const int DefineLong = 120;
@@ -48,7 +49,7 @@ namespace U8Co
                 MoCreateReq.Only(head, HeadKeys);
                 if (MfgReq.Raw(head, "remark") != null)
                 {
-                    ask.HeadRemark = NotEmpty(MoCreateReq.Str(head, "remark", 255, false), "remark");
+                    ask.HeadRemark = MoCreateReq.Str(head, "remark", 255, false);
                 }
             }
             catch (BridgeException ex)
@@ -127,7 +128,6 @@ namespace U8Co
             List<string> allowed = new List<string>(LineNames());
             allowed.Add("op");
             allowed.Add("line_id");
-            allowed.Add("start_date");
             MoCreateReq.Only(row, allowed.ToArray());
             // 只数值不为 null 的字段：{"qty": null} 不算改动。
             int fields = 0;
@@ -152,18 +152,12 @@ namespace U8Co
                 edit.HasQty = true;
                 edit.Qty = MoCreateReq.Qty(MfgReq.Raw(row, "qty"));
             }
-            if (MfgReq.Raw(row, "start_date") != null)
-            {
-                throw BridgeException.BadField("start_date", NoStart);
-            }
-            if (MfgReq.Raw(row, "due_date") != null)
-            {
-                edit.Due = MoCreateReq.Date(row, "due_date");
-            }
-            if (MfgReq.Raw(row, "remark") != null)
-            {
-                edit.Remark = NotEmpty(MoCreateReq.Str(row, "remark", 255, false), "remark");
-            }
+            edit.Start = MfgReq.Raw(row, "start_date") == null ? null : MoCreateReq.Date(row, "start_date");
+            edit.Due = MfgReq.Raw(row, "due_date") == null ? null : MoCreateReq.Date(row, "due_date");
+            edit.Remark = Text(row, "remark", 255);
+            edit.MoType = Text(row, "mo_type", 20);
+            edit.Dept = Text(row, "dept_code", 12);
+            edit.Wh = Text(row, "wh_code", 10);
             if (MfgReq.Raw(row, "inv_code") != null)
             {
                 edit.InvCode = MoCreateReq.Str(row, "inv_code", 60, true);
@@ -174,18 +168,15 @@ namespace U8Co
                 if (MfgReq.Raw(row, key) != null)
                 {
                     int max = string.CompareOrdinal(key, "define28") < 0 ? DefineShort : DefineLong;
-                    edit.Defines[key] = NotEmpty(MoCreateReq.Str(row, key, max, false), key);
+                    edit.Defines[key] = MoCreateReq.Str(row, key, max, false);
                 }
             }
         }
 
-        static string NotEmpty(string text, string key)
+        // null 表示这次没给；空串表示清空。
+        static string Text(Dictionary<string, object> row, string key, int max)
         {
-            if (text.Length == 0)
-            {
-                throw BridgeException.BadField(key, key + " 不能清空（U8 接口不写空值）");
-            }
-            return text;
+            return MfgReq.Raw(row, key) == null ? null : MoCreateReq.Str(row, key, max, false);
         }
 
         // line_id 是严格整数 1 到 2147483647（Json 解析出的 int / long，不收布尔、字符串、浮点）。
@@ -210,12 +201,6 @@ namespace U8Co
             }
             return (int)n;
         }
-
-        internal static string Define(MoEdit edit, string key)
-        {
-            string value;
-            return edit.Defines.TryGetValue(key, out value) ? value : null;
-        }
     }
 
     internal sealed class MoUpdateAsk
@@ -226,7 +211,7 @@ namespace U8Co
         // 调用方给的替代料：快照子件的 AllocateId → 目标替代料（MoUpdateSubsReq.Resolve 登录后填）。
         public Dictionary<int, List<MoSubRow>> Subs = new Dictionary<int, List<MoSubRow>>();
 
-        // 有行带了 components（子件增删改，第二级写入，走 MoComp）。
+        // 有行带了 components（子件增删改，走 MoComp）。
         public bool HasComps
         {
             get
@@ -242,7 +227,7 @@ namespace U8Co
             }
         }
 
-        // 有行带了 allocations（第二级写入）。
+        // 有行带了 allocations（替代料）。
         public bool HasAllocs
         {
             get
@@ -265,8 +250,12 @@ namespace U8Co
         public bool HasQty;
         public decimal Qty;
         // 下面几项 null 表示这次没给。
+        public string Start;
         public string Due;
         public string Remark;
+        public string MoType;
+        public string Dept;
+        public string Wh;
         public string InvCode;
         public Dictionary<string, string> Defines = new Dictionary<string, string>(StringComparer.Ordinal);
         // 子件的替代料；null 表示这次没给（全部子件保留现有替代料）。

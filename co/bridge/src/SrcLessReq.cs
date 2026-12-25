@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace U8Co
 {
-    // 无来源新增（vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、材料出库单的字段名单和登录后、调用 U8 之前的校验。
+    // 无来源新增（vouchers/create）：发货单、退货单、先开票销售发票、到货单、采购退货单、采购发票、材料出库单的字段名单和登录后、调用 U8 之前的校验。
     // 名单同时给 meta（MetaWritable 的钩子）。字段名不分大小写；值只能是字符串、数字或布尔。
     internal static class SrcLessReq
     {
@@ -17,10 +17,12 @@ namespace U8Co
             + "kl,kl2,cbatch,cmemo";
         const string PuHead = "cvencode,cdepcode,cpersoncode,cptcode,ddate,cmemo";
         const string PuLine = "cwhcode,cinvcode,iquantity,ioricost,ioritaxcost,itaxrate";
+        const string InvLine = "cinvcode,ipbvquantity,ioricost,ioritaxcost,itaxrate,cbmemo";
         const string StLine = "cinvcode,iquantity,cbatch,cposition,cbmemo";
 
         static readonly string[] FreeKinds = new string[] { "dispatch", "sale_return", "sale_invoice", "arrival", "purchase_return",
-            "material_out" };
+            "material_out", PuInvoice };
+        const string PuInvoice = "purchase_invoice";
 
         public static bool Handles(VoucherKind kind)
         {
@@ -50,7 +52,11 @@ namespace U8Co
             {
                 return Listed(low, PuHead);
             }
-            return name == "material_out" && MfgReq.HeadKey(low);
+            if (name == PuInvoice)
+            {
+                return PuInvReq.FreeHeadKey(low);
+            }
+            return name == "material_out" && (MfgReq.HeadKey(low) || low == "red");
         }
 
         public static bool LineAllowed(VoucherKind kind, string low)
@@ -64,7 +70,11 @@ namespace U8Co
             {
                 return Listed(low, PuLine);
             }
-            return name == "material_out" && Listed(low, StLine);
+            if (name == PuInvoice)
+            {
+                return Listed(low, InvLine) || GenDefines.LineKey(low);
+            }
+            return name == "material_out" && (Listed(low, StLine) || StockProject.IsKey(low));
         }
 
         // 必填：销售要客户、销售类型，行要仓库；到货单、采购退货单要供应商；材料出库要仓库和收发类别（缺收发类别先由 Check 报「必须指定收发类别」）。行一律要存货和数量。
@@ -79,6 +89,10 @@ namespace U8Co
             {
                 return new string[] { "cvencode" };
             }
+            if (name == PuInvoice)
+            {
+                return new string[] { "cvencode", "cpbvcode" };
+            }
             return name == "material_out" ? new string[] { "cwhcode", "crdcode" } : null;
         }
 
@@ -92,7 +106,7 @@ namespace U8Co
             {
                 return new string[] { "cwhcode", "cinvcode", "iquantity" };
             }
-            return new string[] { "cinvcode", "iquantity" };
+            return new string[] { "cinvcode", QtyKey(kind) };
         }
 
         public static Func<string, bool>[] MetaRule(VoucherKind kind)
@@ -109,7 +123,7 @@ namespace U8Co
         public static string[] MetaNames()
         {
             List<string> all = new List<string>();
-            all.AddRange(MetaFields.Csv(SaHead + ",cvouchtype," + SaLine + "," + PuHead + "," + PuLine + "," + StLine));
+            all.AddRange(MetaFields.Csv(SaHead + ",cvouchtype," + SaLine + "," + PuHead + "," + PuLine + "," + StLine + "," + InvLine));
             all.AddRange(new string[] { "cwhcode", "crdcode", "cbmemo" });
             return all.ToArray();
         }
@@ -147,9 +161,15 @@ namespace U8Co
                 }
             }
             CheckDate(MfgReq.Text(head, "ddate"));
+            StockCo.RedHead(head);
             if (kind.Name == "sale_invoice")
             {
                 InvoiceType(head);
+            }
+            if (kind.Name == PuInvoice)
+            {
+                StockCo.RedHead(head);
+                PuInvReq.CheckBasics(head);
             }
         }
 
@@ -162,7 +182,12 @@ namespace U8Co
             }
             CheckSide(kind, line, false);
             RequireAll(line, RequiredLine(kind));
-            Qty(line);
+            Qty(kind, line);
+            if (kind.Name == PuInvoice)
+            {
+                PuPriceOverride.Check(line, false);
+                GenDefines.Check(line, "lines");
+            }
         }
 
         // 发票类型：26 专用发票（缺省）、27 普通发票。
@@ -208,15 +233,27 @@ namespace U8Co
 
         public static decimal Qty(Dictionary<string, object> line)
         {
+            return Qty(null, line);
+        }
+
+        // 数量列名随类型：采购发票是 ipbvquantity，其余 iquantity。
+        static string QtyKey(VoucherKind kind)
+        {
+            return PuEditMore.QtyName(kind == null ? null : kind.Name);
+        }
+
+        public static decimal Qty(VoucherKind kind, Dictionary<string, object> line)
+        {
             decimal qty;
-            string text = MfgReq.Text(line, "iquantity");
+            string key = QtyKey(kind);
+            string text = MfgReq.Text(line, key);
             if (!StockUnits.Dec(text, out qty) || qty <= 0m || qty > QtyMax)
             {
-                throw BridgeException.BadField("lines.iquantity", "数量必须大于 0 且不超过 1000000000000");
+                throw BridgeException.BadField("lines." + key, "数量必须大于 0 且不超过 1000000000000");
             }
             if (decimal.Round(qty, 6) != qty)
             {
-                throw BridgeException.BadField("lines.iquantity", "数量最多 6 位小数");
+                throw BridgeException.BadField("lines." + key, "数量最多 6 位小数");
             }
             return qty;
         }

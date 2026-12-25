@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, m
 
 from u8co_api.co_models import CoAuth
 from u8co_api.co_models_gl import DATE, PASS, Scalar
-from u8co_api.co_models_reports import _AFTER, _NEXT, After, CodePrefix, Word, _real_date
+from u8co_api.co_models_reports import _AFTER, _NEXT, After, CodePrefix, PositionPrefix, Word, _real_date
 
 _LIMIT = "每页条数，1 到 1000，缺省 200"
 _QTY = "数量为数字（六位小数）"
@@ -72,7 +72,7 @@ class _Stock(CoAuth):
 
 
 class ReportPositionStockIn(_Stock):
-    position: CodePrefix | None = Field(None, description="货位编码前缀（含下级货位）")
+    position: PositionPrefix | None = Field(None, description="货位编码前缀（含下级货位）")
 
 
 class ReportBatchStockIn(_Stock):

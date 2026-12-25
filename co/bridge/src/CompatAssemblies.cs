@@ -36,8 +36,9 @@ namespace U8Co
             Many(MoGenU8.DbConn, U8Resolve.SubDirs),
             // 通用报表（UapEngine.Load）：u8Home\UAP。
             Asm("UFIDA.U8.UAP.Services.ReportFilterService", "UAP"),
-            // 生产订单子件增删改（MoCompU8）：合并子件数据集的 DataObjectReBuilder。
-            Many(MoCompU8.Common, U8Resolve.SubDirs),
+            // 生产订单修改（MoOrderU8）：合并子件数据集的 DataObjectReBuilder。
+            Many(MoOrderU8.Common, U8Resolve.SubDirs),
+            Many(MoOrderBe.Be, U8Resolve.SubDirs),
             // 许可租约（LicenseUfpa）：先按短名加载，找不到再试 u8Home、u8Home\U8Framework。
             Native("UFPAClient.dll"),
             Native("UMiscell.dll")

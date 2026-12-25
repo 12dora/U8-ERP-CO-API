@@ -11,6 +11,7 @@
 | `arap_process` | `ar_process`、`ap_process` | `arap/process/list` | 应收应付处理批次（核销、转账、并账、红票对冲、汇兑损益、票据处理等）的处理、取消、制单 |
 | `gl` | `gl_voucher` | `gl/vouchers/digest` | 总账凭证的新增、修改、审核、出纳签字、记账、作废、删除 |
 | `archives` | `archive:<档案>` | `archives/list` | 基础档案的新增、修改、停用、启用、删除 |
+| `stock` | `current_stock` | `stock/current` | 现存量行的新增、数量变化、删除，见 §2「现存量」 |
 
 所有数据源进同一个 stream（`<stream_prefix><账套>`），按 `type` 区分；投递语义（§1）、出箱、健康检查都相同。
 
@@ -133,7 +134,7 @@ stream：`<stream_prefix><账套>`，缺省 `u8co:events:999`。每条消息的�
 }
 ```
 
-- `ufts`：单据的 rowversion（表头和表体取大），十进制字符串。
+- `ufts`：单据的 rowversion（表头和表体取大；生产订单另含计划日期、子件用料的行版本），十进制字符串。
 - `detected_at`：服务发现变化的时间（UTC），不是 U8 里操作的时间。
 - `created` 的 `prev` 是 `null`；`deleted` 的 `curr` 是 `null`，`code`、`ufts` 取最后一次看到的值。
 - 事件只带状态摘要，要单据内容就按 `type` + `id` 调 `vouchers/load`（或 API 的对应路由）。
@@ -203,7 +204,7 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 两类档案读法不同：
 
-- **有时间戳**（`accounts[].archives` 缺省的 31 种）：每轮按水位（`MIN_ACTIVE_ROWVERSION()-1`）取 `changed_since` 之后的整行，指纹 = `ufts`；按 `delete_scan_minutes` 用 `keys_only` 整轮扫编码找删除。水位倒退时整轮重新对比，规则同单据（§6 的「水位倒退」一条）。人员按 `hr_hi_person`、`Person` 两张表较大的 rowversion。
+- **有时间戳**（`accounts[].archives` 缺省的 31 种）：每轮按水位（`MIN_ACTIVE_ROWVERSION()-1`）取 `changed_since` 之后的整行，指纹 = `ufts`；按 `delete_scan_minutes` 用 `keys_only` 整轮扫编码找删除。水位倒退时整轮重新对比，规则同单据（§6 的「水位倒退」一条）。人员按 `hr_hi_person`、`Person` 两张表较大的 rowversion。批次档案 `batch_property` 也有时间戳，但缺省不开，要在 `archives` 里写明（操作员要有批次档案查询权限）。
 - **没有时间戳**（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`，要写明才开）：
 
 -   - 没有水位，按 `delete_scan_minutes` 整表读一遍，与快照逐条比内容（同时找出删除），所以变化最多晚一个扫描周期；`delete_scan_minutes=0` 时这些档案不产生事件。
@@ -316,11 +317,34 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
   - 换年度时同时改凭证文件里的 `year`，或不写 `year`（与总账凭证相同）。
 - 看不到：同一轮之间来回变只见最终状态（如制单后又取消制单）；只改了凭证的总账字段（`cGLSign`、`iGLno_id`）而 `cPZid` 没变；未结账期间以外（更早期间）的原地修改。
 
+### 现存量
+
+`sources` 含 `stock` 时多一个类型 `current_stock`，读桥的 `stock/current`（只跑 SQL，不登录 U8、不占点数）。缺省不开，按账套配置。
+
+| `kind` | 什么时候 |
+| --- | --- |
+| `created` | 出现新的现存量行（新的仓库、存货、批号、自由项组合）；`prev` 为 `null` |
+| `modified` | 数量、可用量或冻结状态变了。数量减到 0 也是 `modified`，`curr.qty` 为 0 |
+| `deleted` | 行不在现存量里了；`curr` 为 `null` |
+
+- `id` 是现存量行主键，`code` 是存货编码，`ufts` 是行版本。
+- `prev` / `curr`：`wh_code`、`inv_code`，非空时另有 `batch`、`free1`–`free10`、`vmi_ven_code`、`so_type`、`so_line`；`qty`、`qty_aux`、`qty_frozen`、`qty_pending_in`、`qty_trans_in`、`qty_pending_out`、`qty_trans_out`、`qty_available`、`stopped`。数量是字符串。
+- **合并。** 每轮仅比较现存量行的最新状态。两轮之间的多次变化可能合并，状态未变化时不发事件。货位收发明细可查询[货位流水](ref/stock/position-moves.md)，单据变化可订阅单据事件。两者均不保证保留完整的历史收发记录。
+- 删除靠按 `delete_scan_minutes` 整表读一遍发现。整表一行都读不到而快照非空时记扫描错误，不发 `deleted`。
+- 只改库存选项（影响 `qty_available`）不改行版本，要到该行下一次变化时才反映在事件里。
+- 水位倒退（库被还原）时整表重读，与快照全部比对并记告警。
+
+**事件量。** 事件数大致等于每轮内变过的现存量行数：一张单据的每个（仓库、存货、批号、自由项）组合一条，审核、生单也可能改待入、待出数量。
+
+- `poll_interval_seconds` 越长合并得越多。
+- 删除扫描每次读整张现存量表（每页 `page_limit` 行），行数多的账套调大 `delete_scan_minutes`。
+- 状态库为每个现存量行存一条快照。
+
 ### 首次运行
 
 `backfill_events=false`（缺省）时，第一次运行只记下现有单据的快照和水位，不为已有单据发 `created`。之后的变化才发事件。设为 `true` 会把现有单据全部当作 `created` 发一遍。
 
-对附加数据源（`arap_process`、`archives`、`gl`），`backfill_events` 只对状态库全新时就开着的类型生效：状态库已经有数据之后再开的数据源或档案，即使 `backfill_events=true`，首轮也只记快照，不会把已有的客户、存货、凭证、处理批次整批当作新事件发出。
+对附加数据源（`arap_process`、`archives`、`gl`、`stock`），`backfill_events` 只对状态库全新时就开着的类型生效：状态库已经有数据之后再开的数据源或档案，即使 `backfill_events=true`，首轮也只记快照，不会把已有的客户、存货、凭证、处理批次整批当作新事件发出。
 
 单据类型和票据（`vouchers`、`notes`）仍按各类型自己的首轮判断。
 
@@ -337,10 +361,23 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 - 只动了表体、而表头 rowversion 没变的修改：表体有 rowversion 的类型按表头、表体较大的算，能看到；表体没有 rowversion 的类型看不到，直到表头再被改动。
   - 有的状态是由表体推出来的（例如生产订单的审核状态取自明细行），只改表体行时同理可能漏掉，上线前请在测试账套上对要订阅的类型各试一次。
 - 删除只靠定期主键扫描发现，最长延迟一个 `delete_scan_minutes`；扫描失败期间不会有 `deleted`。
-- 数据权限：事件服务的操作员必须有应收应付处理（`arap_process`）、基础档案（`archives`）、票据（`notes`）、总账凭证（`gl`）所涉及的**全部**数据权限（往来单位、部门、业务员、存货、科目等）。
+- 下游回写不改来源单据任何行版本的进度，见下面[到货单的执行进度](#到货单的执行进度)。
+- 数据权限：事件服务的操作员必须有应收应付处理（`arap_process`）、基础档案（`archives`）、票据（`notes`）、总账凭证（`gl`）、现存量（`stock`）所涉及的**全部**数据权限（往来单位、部门、业务员、仓库、存货、科目等）。
   - 这些读取都按操作员的数据权限过滤，看不到的行和不存在的行在列表里没有区别：权限被收窄后，原来看得到的会被当作 `cancelled` / `deleted` 发出，之后放开权限又会当作新出现的发出。
   - 不要给事件服务的操作员配收窄过的数据权限，调整权限前先停服务。
 - 若用备份或快照把账套库还原到较早状态，rowversion 水位可能不回退：被还原成旧值的单据 rowversion 低于水位，不会产生 `modified`；还原时消失的单据仍会由下一轮主键扫描发出 `deleted`。还原后应删掉状态库并用 `run --init` 重新建立。
+
+### 到货单的执行进度
+
+到货单表体没有 rowversion。报检、入库回写到货行的累计数量（`fInspectQuantity`、`fValidInQuan` 等）时表头行版本不变，不会有到货单事件。镜像数据的消费方按下游事件重读来源到货单：
+
+- `qm_incoming_inspect` 事件：`vouchers/load` 该报检单，响应的 `source`（`type=arrival`、`id`）是到货单。
+- `purchase_in` 事件：`vouchers/load` 该入库单，参照到货单或来料检验单的行有 `iarrsid`（到货行 `Autoid`），按它找到货单。
+- `deleted` 事件读不到单据：消费方要在镜像里存下游单据到到货单的对应关系，删除时按它重读。
+
+### 生产订单行版本的范围
+
+生产订单的 `ufts` 取订单头、订单行、计划日期（`mom_morder`）和子件用料（`mom_moallocate`）的最大行版本。增量读取不补发已有水位之前的变化。水位倒退时重新读取全部订单，按快照差异生成事件。需要补齐历史数据时，按 `type` 和 `id` 重读订单。
 
 ## 3. 消费示例
 
@@ -445,7 +482,7 @@ uv run u8co-events run
 
 健康检查用只读连接（`mode=ro`）读状态库，不建库、不写库；状态库不存在时返回 503。只看配置里的（账套, 类型），配置里去掉的类型留下的旧记录不算。
 
-`types[]` 每个（账套, 类型）一行，附加数据源也一样：开了哪些数据源，就多出哪些行——票据 `ar_note`、`ap_note`，应收应付处理 `ar_process`、`ap_process`，总账凭证 `gl_voucher`，档案每种一行 `archive:<档案>`（如 `archive:customer`）。
+`types[]` 每个（账套, 类型）一行，附加数据源也一样：开了哪些数据源，就多出哪些行——票据 `ar_note`、`ap_note`，应收应付处理 `ar_process`、`ap_process`，总账凭证 `gl_voucher`，现存量 `current_stock`，档案每种一行 `archive:<档案>`（如 `archive:customer`；批次档案须显式订阅，才有 `archive:batch_property`）。
 
 下面「某种单据」的各项检查对这些行同样适用。
 
@@ -476,8 +513,8 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 | `accounts[].acc` | 必填 | 账套号，3 位数字 |
 | `accounts[].operator_file` | 必填 | 操作员凭证 JSON（见下文「操作员凭证文件」），必须 0600 |
 | `accounts[].types` | 全部单据类型 | 要轮询的单据类型（票据不在这里，用 `sources` 的 `notes`） |
-| `accounts[].sources` | `["vouchers"]` | 开哪些数据源：`vouchers`（单据，类型见 `types`）、`arap_process`（应收应付处理，类型 `ar_process`、`ap_process`）、`archives`（基础档案，类型 `archive:<档案>`）、`gl`（总账凭证，类型 `gl_voucher`）、`notes`（应收应付票据，类型 `ar_note`、`ap_note`）。<br>不含 `vouchers` 时不能写 `types`。<br>每种类型在 `status` 里各占一行，延迟、扫描、水位倒退照常检查 |
-| `accounts[].archives` | 有时间戳的 31 种档案 | 开了 `archives` 时轮询哪些档案（`archives/list` 的档案名）。<br>缺省是有时间戳、能按水位增量读的那些。<br>没有时间戳的（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）按删除扫描的节奏整表比对，要写明才开；其中 `fa_card`、`operator`、`role` 数据量大或只有账套主管能读 |
+| `accounts[].sources` | `["vouchers"]` | 开哪些数据源：`vouchers`（单据，类型见 `types`）、`arap_process`（应收应付处理，类型 `ar_process`、`ap_process`）、`archives`（基础档案，类型 `archive:<档案>`）、`gl`（总账凭证，类型 `gl_voucher`）、`notes`（应收应付票据，类型 `ar_note`、`ap_note`）、`stock`（现存量，类型 `current_stock`）。<br>不含 `vouchers` 时不能写 `types`。<br>每种类型在 `status` 里各占一行，延迟、扫描、水位倒退照常检查 |
+| `accounts[].archives` | 有时间戳的 31 种档案 | 开了 `archives` 时轮询哪些档案（`archives/list` 的档案名）。<br>缺省是有时间戳、能按水位增量读的那些（`batch_property` 除外，要写明才开）。<br>没有时间戳的（`voucher_sign`、`project`、`customer_address`、`customer_invoice_company`、`customer_bank`、`vendor_bank`、`fa_card`、`operator`、`role`）按删除扫描的节奏整表比对，要写明才开；其中 `fa_card`、`operator`、`role` 数据量大或只有账套主管能读 |
 | `accounts[].restored_by_tests` | `false` | 该账套是测试账套，会被测试还原（数据库快照或备份）：水位倒退是预期的，健康检查只记警告、不报不健康 |
 | `timezone` | 本机时区 | 登录日期和缺省年度按哪个时区取今天：`+HH:MM` / `-HH:MM` 或 IANA 时区名（按日期取偏移，含夏令时；需要时区数据 tzdata）。无法识别时启动失败。容器的本机时区通常是 UTC，应设为 U8 服务器所在时区 |
 | `poll_interval_seconds` | 30 | 轮询间隔，5–3600 |
@@ -570,7 +607,9 @@ JSON 对象，权限 0600：
   | `sale_return_apply` | `SA03250104` 或列表 `SA03250201` |
   | `sale_quote` | `SA03000101` 或列表 `SA03000201` |
   | `archives` 中的货位、收发类别、本单位开户银行、行业分类 | `AS030Q`、`AS016Q`、`AS013Q`、`AS050Q` |
+  | `archives` 中的批次档案 `batch_property` | 批次档案查询 `AS703Q`，另受存货数据权限限制 |
   | `arap_process`（`arap/process/list`） | `AR0807`、`AR060107`、`AR0503` 之一（应付同理）；读不到时看不到的批次可能被当作已取消 |
+  | `stock`（`stock/current`） | `ST020107_01` |
 
 - **部分类型的增量规则。** 来料、产品、其他报检单和其他检验单没有审批流，不发 `workflow`。
   - 采购结算单（`purchase_settle`）没有审核，只发新增、修改、删除；增量按表头 `psufts`、表体 `psdufts` 较大者，存货核算处理结算成本（表体 `bAccount` 回写）也算修改。
@@ -582,5 +621,6 @@ JSON 对象，权限 0600：
   - 应收应付处理：每侧一次增量（取水位、`IDENT_CURRENT`、读 `GL_mend`、列明细），再每个摘要期间一次摘要（未结账期间数 + 1）。
     - 每次摘要按期间扫一遍往来明细（`Ar_Detail` / `Ap_Detail`，排除单据审核行的条件用不上索引）、再读一次往来单位和 `GL_mend`；4 个未结账期间时每轮约 20 次明细表扫描，表随年度增长。
   - 总账凭证：每轮把扫描期间的凭证整体重新汇总一遍，翻页时每页都重算剩下的范围。未结账期间少时很轻；全年不结账的账套每轮要汇总全年的凭证和分录。
+  - 现存量：一次增量（只读变过的行，按页）；删除扫描整表读一遍。
   - 基础档案：有时间戳的档案每种每轮一次 `archives/list`（缺省 31 种即 31 次）；没有时间戳的按删除扫描的节奏整表读。
   大账套开 `arap_process`、`gl` 前先在测试账套上看一轮的耗时，必要时调大 `poll_interval_seconds`。

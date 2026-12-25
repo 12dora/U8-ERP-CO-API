@@ -213,7 +213,7 @@ namespace U8Co
                     continue;
                 }
                 decimal left = PuInv.Num(Rows.Scalar(conn, sql, new object[] { kv.Key }));
-                if (kv.Value > left + 0.000001m)
+                if (StockUnits.QtyOver(kv.Value, left))
                 {
                     throw new BridgeException(409, "state_mismatch", msg);
                 }

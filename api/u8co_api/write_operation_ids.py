@@ -28,9 +28,12 @@ _VERIFY = "vouchers/verify"
 _GENERATE = "vouchers/generate"
 _VOUCHER = "arap/voucher"
 _MO = "production_order"
-# 生产订单修改：任一行带这些键时按子件编号计，代替整单编号。
+_UPDATE = "vouchers/update"
+# 生产订单新增、修改：任一行带这些键时按子件编号计，代替整单编号。
 _MO_PARTS = ("allocations", "components")
 _REF = "$ref"
+# 生产订单修改的行上不算写行字段的键。
+_MO_OTHER = frozenset(("op", "line_id", "inv_code", *_MO_PARTS, _REF))
 _FLAGS = frozenset(get_args(ArapFlag))
 _BATCH = re.compile(r"([A-Z]+)[0-9]+")
 # 单据类型（档案、侧、模块）取自请求体的哪个字段：先按路由，再按路由的第一段。
@@ -115,7 +118,11 @@ def _generate_buyer(_route: str, payload: dict) -> list[str]:
     return _generate(_GENERATE, {"type": payload.get("type"), "source_type": "purchase_order"})
 
 
-def _update(route: str, payload: dict) -> list[str]:
+def _has_value(head: object) -> bool:
+    return isinstance(head, dict) and any(value is not None for value in head.values())
+
+
+def _with_parts(route: str, payload: dict) -> list[str]:
     found = _plain(route, payload)
     if payload.get("type") != _MO:
         return found
@@ -123,6 +130,8 @@ def _update(route: str, payload: dict) -> list[str]:
     rows = [row for row in lines if isinstance(row, dict)] if isinstance(lines, list) else []
     keys = {key.lower() for row in rows for key, value in row.items() if value is not None}
     named = [_ident(route, kind=f"{_MO}+{name}") for name in _MO_PARTS if name in keys]
+    if named and route == _UPDATE and (keys - _MO_OTHER or _has_value(payload.get("head"))):
+        named = found + named
     # 整行是引用时看不到它带了哪些键。
     return (named or found) + ([_unknown(route)] if _REF in keys else [])
 
@@ -220,7 +229,8 @@ _READERS: dict[str, Callable[[str, dict], list[str]]] = {
     **dict.fromkeys(_OLD_VERIFY, _old_verify),
     "intercompany/generate_buyer": _generate_buyer,
     _GENERATE: _generate,
-    "vouchers/update": _update,
+    "vouchers/create": _with_parts,
+    _UPDATE: _with_parts,
     _VOUCHER: _voucher,
     "arap/voucher/delete": _voucher_delete,
     "arap/voucher/redo": _voucher_redo,

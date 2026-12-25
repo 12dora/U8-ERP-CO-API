@@ -19,7 +19,7 @@ namespace U8Co
         static readonly string[] BodyFixed = new string[]
         {
             "editprop", "A", "id", "", "pbvid", "", "cbaccounter", "", "ioritotal", "0", "itotal", "0",
-            "bexbill", "False", "upsotype", "rd", "isPayment", "0", "isSettle", "0", "bcosting", "False",
+            "bexbill", "False", "isPayment", "0", "isSettle", "0", "bcosting", "False",
             "brettax", "0", "bgift", "0"
         };
 
@@ -34,6 +34,7 @@ namespace U8Co
         {
             Dictionary<string, object> rd = job.Rd;
             bool plain = job.BillType == "02";
+            Dictionary<string, object> head = job.Head;
             string maker = job.Ctx.Session.OperatorName == null ? "" : job.Ctx.Session.OperatorName.Trim();
             object row = DomRows.AddRow(dom);
             try
@@ -46,19 +47,29 @@ namespace U8Co
                 Put(dom, row, schema, "cpbvcode", job.Code);
                 Put(dom, row, schema, "dpbvdate", job.Date);
                 Put(dom, row, schema, "dgatheringdate", job.Date);
-                Copy(dom, row, schema, "cptcode", job.Ctx.PurchaseTypeOr(CoRows.Col(rd, "cPTCode")));
-                Copy(dom, row, schema, "cptname", CoRows.Col(rd, "cPTName"));
+                Copy(dom, row, schema, "cptcode", job.Ctx.PurchaseTypeOr(PuGenHead.Pick(head, "cptcode", CoRows.Col(rd, "cPTCode"))));
+                if (MfgReq.Raw(head, "cptcode") == null)
+                {
+                    Copy(dom, row, schema, "cptname", CoRows.Col(rd, "cPTName"));
+                }
                 Put(dom, row, schema, "cvencode", CoRows.Col(rd, "cVenCode"));
-                Put(dom, row, schema, "cunitcode", CoRows.Col(rd, "cVenCode"));
-                Copy(dom, row, schema, "cdepcode", CoRows.Col(rd, "cDepCode"));
-                Copy(dom, row, schema, "cpersoncode", CoRows.Col(rd, "cPersonCode"));
+                Put(dom, row, schema, "cunitcode", Or(PuInvReq.Text(head, "cunitcode"), CoRows.Col(rd, "cVenCode")));
+                Copy(dom, row, schema, "cdepcode", PuGenHead.Pick(head, "cdepcode", CoRows.Col(rd, "cDepCode")));
+                Copy(dom, row, schema, "cpersoncode", PuGenHead.Pick(head, "cpersoncode", CoRows.Col(rd, "cPersonCode")));
+                Copy(dom, row, schema, "cpaycode", PuInvReq.Text(head, "cpaycode"));
+                Copy(dom, row, schema, "cvenbank", PuInvReq.Text(head, "cvenbank"));
+                Copy(dom, row, schema, "cvenaccount", PuInvReq.Text(head, "cvenaccount"));
                 Put(dom, row, schema, "cexch_name", job.Ctx.HomeCurrencyOr(CoRows.Col(rd, "cExch_Name")));
                 Copy(dom, row, schema, "cexch_code", CoRows.Col(rd, "cexch_code"));
-                Put(dom, row, schema, "cexchrate", Rate(CoRows.Col(rd, "ExchRate")).ToString("0.##########", CultureInfo.InvariantCulture));
-                Put(dom, row, schema, "ipbvtaxrate", plain ? "0" : job.Lines[0].Amt["itaxrate"]);
+                Put(dom, row, schema, "cexchrate", job.ExchRate.ToString("0.##########", CultureInfo.InvariantCulture));
+                Put(dom, row, schema, "ipbvtaxrate", plain ? "0" : Or(PuInvReq.Text(head, PuInvReq.RateKey), job.HeadLine().Amt["itaxrate"]));
                 Put(dom, row, schema, "cbustype", CoRows.Col(rd, "cBusType"));
-                Put(dom, row, schema, "cincode", CoRows.Col(rd, "cCode"));
-                Copy(dom, row, schema, "cpbvmemo", job.Memo);
+                if (job.Lines[0].RdsId > 0)
+                {
+                    Put(dom, row, schema, "cincode", CoRows.Col(rd, "cCode"));
+                }
+                Copy(dom, row, schema, "cpbvmemo", PuGenHead.Pick(head, "cpbvmemo", CoRows.Col(rd, "cMemo")));
+                GenDefines.StampHead(dom, row, schema, head, rd);
                 Put(dom, row, schema, "cpbvmaker", maker);
             }
             finally
@@ -105,12 +116,20 @@ namespace U8Co
             Put(dom, row, schema, "bservice", Bool(CoRows.Col(src, "Service")));
             Put(dom, row, schema, "binvbatch", Bool(CoRows.Col(src, "InvBatch")));
             Put(dom, row, schema, "binvtype", Bool(CoRows.Col(src, "InvType")));
-            // 蓝字必有订单行；无来源的红字入库行没有，不写这两列（PuInvRed）。
+            Copy(dom, row, schema, "cunitid", CoRows.Col(src, "Unit"));
+            Copy(dom, row, schema, "cbatch", CoRows.Col(src, "cBatch"));
+            Copy(dom, row, schema, "cbmemo", PuGenHead.Pick(line.Raw, "cbmemo", CoRows.Col(src, "cbMemo")));
+            GenDefines.StampLine(dom, row, schema, line.Raw, src);
+            // 无来源的入库行和新增的行没有订单行，不写这两列。
             Copy(dom, row, schema, "iposid", CoRows.Col(src, "PoLine"));
-            Put(dom, row, schema, "rdsid", line.RdsId.ToString(CultureInfo.InvariantCulture));
             Copy(dom, row, schema, "cordercode", CoRows.Col(src, "cPOID"));
-            Put(dom, row, schema, "ccode", CoRows.Col(job.Rd, "cCode"));
-            Copy(dom, row, schema, "dindate", CoRows.Col(job.Rd, "RdDate"));
+            if (line.RdsId > 0)
+            {
+                Put(dom, row, schema, "upsotype", "rd");
+                Put(dom, row, schema, "rdsid", line.RdsId.ToString(CultureInfo.InvariantCulture));
+                Put(dom, row, schema, "ccode", CoRows.Col(line.Rd, "cCode"));
+                Copy(dom, row, schema, "dindate", CoRows.Col(line.Rd, "RdDate"));
+            }
             Put(dom, row, schema, "ivouchrowno", rowNo.ToString(CultureInfo.InvariantCulture));
         }
 

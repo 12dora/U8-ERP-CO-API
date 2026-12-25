@@ -33,12 +33,16 @@ namespace U8Co
                 rows = DomRows.RowsOf(loaded.Body);
                 LineRun run = new LineRun();
                 run.Conn = conn;
+                run.Project = new StockProject(ctx);
                 run.Req = req;
+                run.Head = loaded.Head;
                 run.HeadRow = heads[0];
                 run.Dom = loaded.Body;
                 run.Schema = DomRows.Schema(loaded.Body);
                 run.Plan = new Dictionary<string, decimal>(StringComparer.Ordinal);
                 run.Adds = req.Adds ?? new List<SrcAddPlan>();
+                run.Positions = ctx.Item.Positions;
+                req.PosEdit = new StockPosEdit(req.Kind, req.Id, req.Bins);
                 run.NextRow = StockEdit.MaxRowNo(rows, "irowno");
                 for (int i = 0; i < rows.Count; i++)
                 {
@@ -66,8 +70,10 @@ namespace U8Co
                 {
                     throw BridgeException.BadField(FieldPath.Item("lines", i), "表体行不是对象");
                 }
+                run.At = FieldPath.Item("lines", i);
                 try
                 {
+                    StockPosEdit.Take(run.Positions, i, out run.Bins, out run.BinsAt);
                     deletes += ApplyLine(run, rows, line, seen, seenAdd);
                 }
                 catch (BridgeException ex)
@@ -80,6 +86,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines", "不能删除全部明细");
             }
             LineCap.RequireMerged(rows.Count - deletes + run.Adds.Count, rows.Count, LineCap.Max);
+            SyncOrderCode(run);
         }
 
         // 一行：删除返回 1，修改或新增返回 0。行内 400 的 field 由调用方补下标。
@@ -102,7 +109,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines.line_id", "明细行重复");
             }
             Dictionary<string, object> fields = FieldsOf(line);
-            StockPosGuard.RefuseBinnedEdit(run.Req.Bins, row, LineCol, op, fields);
+            StockPosGuard.RefuseBinnedEdit(run.Req.Kind, StockPosGuard.Binned(run.Req.Bins, row, LineCol), op, fields, run.Bins != null);
             if (op == "delete")
             {
                 RefuseLocked(run.Req);
@@ -111,6 +118,7 @@ namespace U8Co
                 return 1;
             }
             UpdateLine(run, row, fields);
+            run.Req.PosEdit.Change(run.Dom, row, run.Schema, run.Bins, run.BinsAt);
             return 0;
         }
 
@@ -154,9 +162,12 @@ namespace U8Co
             if (qty)
             {
                 next = NewQty(run.Req, row, fields);
+                fields = WithQty(fields, next);
             }
             StockDom.SetCell(run.Dom, row, "editprop", "M", run.Schema);
+            Dictionary<string, string> project = run.Project.Resolve(fields, row, run.At);
             WriteFields(run.Req.Kind, run.Dom, row, false, fields, run.Schema);
+            StockProject.Put(run.Dom, row, project, run.Schema);
             if (qty)
             {
                 run.Plan[RowKey(row)] = next;
@@ -169,7 +180,17 @@ namespace U8Co
             }
         }
 
-        // 数量必须大于 0。参照生产订单的材料出库单仍只减不增；采购入库、产成品入库、销售出库允许增加数量（不超过来源剩余）。
+        static Dictionary<string, object> WithQty(Dictionary<string, object> fields, decimal qty)
+        {
+            Dictionary<string, object> all = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, object> kv in fields)
+            {
+                all[kv.Key] = Same(kv.Key, "iquantity") ? qty : kv.Value;
+            }
+            return all;
+        }
+
+        // 请求的数量必须大于 0；原数量为负的行（红字）写成负数，请求按绝对值。可以增加数量：有来源剩余上限的类型按剩余核对，材料出库的超领由 U8 判断。
         // 不良品处理单来源的产成品入库单不能改数量。
         static decimal NewQty(EditReq req, object row, Dictionary<string, object> fields)
         {
@@ -179,16 +200,13 @@ namespace U8Co
             {
                 throw BridgeException.BadField("lines.iquantity", "数量必须大于 0");
             }
+            MfgReq.RequireEditQty(req.Kind, next, "lines.iquantity");
             decimal prev;
             if (!StockUnits.Dec(DomRows.Get(row, "iQuantity"), out prev))
             {
                 throw new BridgeException(409, "state_mismatch", "明细行数量无法读取");
             }
-            if (next > prev && req.Kind.Name == "material_out")
-            {
-                throw BridgeException.BadField("lines.iquantity", "修改只能减少数量");
-            }
-            return next;
+            return prev < 0m ? -next : next;
         }
 
         // 数量变了：辅数量按换算率重算；采购入库按行上单价口径重算税价（StockDom.PurTouch），
@@ -223,7 +241,11 @@ namespace U8Co
                 {
                     throw BridgeException.BadField(FieldPath.Join(FieldPath.Side(head), kv.Key), "未知字段 " + kv.Key);
                 }
-                StockDom.SetCell(dom, row, name, CellOf(kv.Key, kv.Value, FieldPath.Side(head)), schema);
+                string text = CellOf(kv.Key, kv.Value, FieldPath.Side(head));
+                if (!StockProject.IsKey(kv.Key))
+                {
+                    StockDom.SetCell(dom, row, name, text, schema);
+                }
             }
         }
 
@@ -291,15 +313,11 @@ namespace U8Co
             return null;
         }
 
-        // 行主键统一成整数文本（DOM 里可能是 "123" 或 "123.0"），与回写核对读出的 AutoID 对齐。
+        // 行主键统一成整数文本，与回写核对读出的 AutoID 对齐；读不出为空串。
         static string RowKey(object row)
         {
-            decimal num;
-            if (!StockUnits.Dec(DomRows.Get(row, LineCol), out num))
-            {
-                return "";
-            }
-            return decimal.Truncate(num).ToString(CultureInfo.InvariantCulture);
+            int id = DomRows.IntOf(row, LineCol);
+            return id == 0 ? "" : id.ToString(CultureInfo.InvariantCulture);
         }
 
         static Dictionary<string, object> FieldsOf(Dictionary<string, object> line)
@@ -356,13 +374,21 @@ namespace U8Co
         sealed class LineRun
         {
             public object Conn;
+            public StockProject Project;
+            // 当前行的字段前缀 lines.<i>。
+            public string At;
             public EditReq Req;
+            public object Head;
             public object HeadRow;
             public object Dom;
             public List<string> Schema;
             public Dictionary<string, decimal> Plan;
             public List<SrcAddPlan> Adds;
             public int NextRow;
+            public StockPosPlan Positions;
+            // 当前行的 positions 和它的字段路径。
+            public StockPosRec[] Bins;
+            public string BinsAt;
         }
     }
 }

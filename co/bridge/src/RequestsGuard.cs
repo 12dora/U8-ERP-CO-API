@@ -39,11 +39,6 @@ namespace U8Co
 
         static void GuardVerify(VoucherKind kind)
         {
-            // 盘点单审核暂不支持（StockMisc.NoCheckVerify，U8 生成盘盈盘亏单时报类型不匹配）。
-            if (kind.Name == StockMisc.CheckKind)
-            {
-                throw new BridgeException(400, "bad_request", StockMisc.NoCheckVerify);
-            }
             if (!kind.Verifiable)
             {
                 // 消息见 QmVerify.RefuseText。

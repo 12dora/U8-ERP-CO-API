@@ -78,10 +78,19 @@ namespace U8Co
         internal static void CheckDate(string date)
         {
             DateTime parsed;
-            if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+            if (!TryDay(date, out parsed))
             {
-                throw BridgeException.BadField("date", "日期必须是 yyyy-MM-dd");
+                throw BridgeException.BadField("date", "日期必须是 yyyy-MM-dd" + LatestDay);
             }
+        }
+
+        // 请求日期的共用规则：yyyy-MM-dd，最晚 9999-12-30（区间上界按次日比较，9999-12-31 会超出 SQL 的 date 范围）。
+        internal const string LatestDay = "（最晚 9999-12-30）";
+
+        internal static bool TryDay(string text, out DateTime day)
+        {
+            return DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day)
+                && day < DateTime.MaxValue.Date;
         }
 
         internal static bool Digits(string text, int size)

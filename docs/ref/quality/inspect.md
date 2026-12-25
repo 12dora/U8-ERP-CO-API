@@ -37,12 +37,13 @@ type: qm_incoming_inspect, qm_product_inspect, qm_other_inspect
  "source": {"type": "arrival", "id": 1000321, "code": "0000000045"}}
 ```
 
-报检单只取固定的一组列（列名同 U8 单据模板）：
+报检单只取固定的一组列（列名同 U8 单据模板），另并入扩展自定义项：
 
 | 位置 | 列 |
 | --- | --- |
 | 表头 | 单号 `CINSPECTCODE`、报检日期 `DDATE`、报检人 `CMAKER`、报检部门 `CINSPECTDEPCODE`（名称 `CINSPECTDEPNAME`）、业务部门 `CDEPCODE`、供应商或客户（带名称）、来源 `CSOURCE` / `CSOURCECODE` / `CSOURCEID`、到货日期、检验类型、审核人和审核日期、自定义项 `CDEFINE1`–`CDEFINE16` |
-| 表体 | `AUTOID`、来源行 `SOURCEAUTOID`（到货单行 `Autoid` 或生产订单行 `MoDId`）、存货（带名称、规格、主计量单位）、仓库、批号、报检数量 `FQUANTITY` / 件数 `FNUM`、累计检验数量 `FSUMCHECKQTY` / 件数 `FSUMCHECKNUM`、生产订单号和行、自由项 `CFREE1`–`CFREE10`、自定义项 `CDEFINE22`–`CDEFINE37` |
+| 表体 | `AUTOID`、来源行 `SOURCEAUTOID`（到货单行 `Autoid` 或生产订单行 `MoDId`）、存货（带名称、规格、主计量单位）、仓库、批号、报检数量 `FQUANTITY` / 件数 `FNUM`、累计检验数量 `FSUMCHECKQTY` / 件数 `FSUMCHECKNUM`、生产订单号和行、自由项 `CFREE1`–`CFREE10`、自定义项 `CDEFINE22`–`CDEFINE37`、副产品标志 `CBYPRODUCT`、货位 `CPOSITION`、保质期 `IMASSDATE` / `CMASSUNIT`、失效日期 `dExpirationdate` / 有效期至 `cExpirationdate`、代管商 `CVMIVENCODE`、项目名称 `CITEMCNAME` / `CITEMNAME`、批次属性 `cBatchProperty1`–`cBatchProperty10` |
+| 扩展自定义项 | 表头 `chdefineN`、表体 `cbdefineN`（`<表>_extradefine`，键名小写；账套没有扩展表或没有行时不带） |
 
 响应另有：
 
@@ -67,7 +68,7 @@ type: qm_incoming_inspect, qm_product_inspect, qm_other_inspect
 ```
 
 ```json 响应
-{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "0000000000A1B2C3"}], "next": null, "watermark": "0000000000A1B2C4"}
+{"ok": true, "items": [{"id": 1000123, "code": "0000000123", "ufts": "10597059"}], "next": null, "watermark": "10597060"}
 ```
 
 ## 新增 {#create}
@@ -221,12 +222,13 @@ type: qm_incoming_inspect, qm_product_inspect
 | --- | --- | --- |
 | 来源（`id`） | 蓝字到货单（`ID`），见 [到货单](../purchase/arrival.md)；采购退货单 400 | 生产订单（`MoId`），见 [生产订单](../production/production-order.md) |
 | `source_line_id` | 到货行 `Autoid`；行须要检验（`bGsp=1`）、未关闭、未报检（`bInspect=0`） | `MoDId`；行须已审核（`Status=3`）、未关闭、要质检（`QcFlag=1`，否则 409） |
-| 可报数量 | `iQuantity - isnull(fInspectQuantity,0)`，已全部报检的行 409 | `Qty - isnull(DeclaredQty,0)` |
+| 报检数量 | 不超过 `iQuantity - isnull(fInspectQuantity,0)`，否则 409「超过可生单数量」（U8 也不接受累计报检超过到货）；已全部报检的行 409 | 由 U8 按质量管理选项「产品报检控制方式」判断：严格控制时超过可报检数量 `409 u8_rejected`（U8 原文）；提示不控制、不检查时可超过 |
 | 表头 | `dDate`（缺省登录日期）、`cDepCode`（缺省到货单部门）、`cInspectDepCode`（报检部门，缺省同 `cDepCode`）、`cDefine1`–`cDefine16` | 同来料；`cDepCode` 缺省订单行生产部门 |
 | 表体 | `cWhCode` | `cWhCode` |
 
-- 请求规则：`lines` 行数上限随桥 `maxLines`（缺省 500），每行 `source_line_id` 和大于 0 的 `quantity`；来源行重复 400「来源明细重复」；数量超过可报数量 409「超过可生单数量」。报检人 `CMAKER` 是登录操作员姓名；单号按账套单据编号设置取。
+- 请求规则：`lines` 行数上限随桥 `maxLines`（缺省 500），每行 `source_line_id` 和大于 0 的 `quantity`；来源行重复 400「来源明细重复」。报检人 `CMAKER` 是登录操作员姓名；单号按账套单据编号设置取。
 - U8 在保存中回写来源累计报检数（到货行 `fInspectQuantity`，满额时 `bInspect=1`；生产订单行 `DeclaredQty`），并按质量选项自动审核，响应 `state` 是回读结果。
+- 产品报检的可报检数量由 U8 组件计算，含存货的允许超额比例；依据是选项「按生产订单控制」「按最终工序控制」「按领料套数控制」。
 - 模板必输项未填：`400 bad_request` 缺少必输字段 x（U8 单据模板设置为必输）；U8 拒绝 `409 u8_rejected`，`message` 是 U8 原文。
 - 产品报检单新增、删除与产品检验单生单、删除互相串行。通用规则见 [参照生单](../../guide/vouchers.md#generate)。
 
@@ -256,7 +258,7 @@ type: qm_incoming_inspect, qm_product_inspect
 - 来料、产品报检单弃审走 `VoucherOperate(…, "unconfirm", …)`（同删除前的弃审，U8 自己提交，预演只做校验）；U8 不拒绝重复弃审，由桥在调用前核对。回读同删除。
 - 来料、产品报检单的删除走 `VoucherOperate` 的 `delete`，传入从视图读出的整张单据（空白 DOM 会被 U8 拒绝）；其他报检单 `GetTheVoucher` 载入后 `DelVoucher`，已审核的先 `UnAuditVoucher`。桥先在单据锁下查完条件，调用后在新连接上确认表头已不在。
 - 报检单生单在桥的事务里：U8 先回写来源累计数再校验，校验失败时已加上的来源累计数随事务回滚。
-- 并发锁：`new:qm_product_check`、`new:qm_product_inspect`。
+- 并发锁：来料、产品报检单的生单、删除、弃审都锁 `new:<类型>`（`new:qm_incoming_inspect` / `new:qm_product_inspect`），与合并检验串行。
 - 来料、产品报检单的表头、表体按固定列取，列名同 U8 单据模板。
 - 列名对照：来料报检单的来源 `id` 是 `PU_ArrivalVouch.ID`；换算后的件数写 `FNUM`。
 

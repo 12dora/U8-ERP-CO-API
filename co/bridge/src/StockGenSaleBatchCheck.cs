@@ -52,8 +52,9 @@ namespace U8Co
         }
 
         // 预检入口：ask.Any 为假时不调用。红字（sign −1）入库不查可用量、货位结存。
-        static void CheckOutStock(object conn, int dlid, OutAsk ask, int sign)
+        static void CheckOutStock(WorkContext ctx, int dlid, OutAsk ask, int sign)
         {
+            object conn = ctx.Conn;
             Dictionary<int, Dictionary<string, object>> info = OutLineInfo(conn, dlid);
             Dictionary<string, decimal> batchNeed = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, decimal> posNeed = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
@@ -69,9 +70,18 @@ namespace U8Co
                 for (int i = 0; i < kv.Value.Count; i++)
                 {
                     OutSpec spec = kv.Value[i];
-                    RefuseSpec(conn, row, spec, split);
                     NeedBatch(row, spec, batchNeed, args);
-                    NeedPos(row, spec, posNeed, args);
+                    List<OutSpec> bins = PerBin(spec);
+                    // 只核对 positions；行上的 cBatch、cPosition 由 U8 保存组件判断。
+                    if (spec.Bins != null)
+                    {
+                        StockPosCheck.Permit(ctx, CoRows.Col(row, "wh"), bins.ConvertAll(delegate(OutSpec s) { return s.Pos; }));
+                    }
+                    for (int k = 0; k < bins.Count; k++)
+                    {
+                        RefuseBin(ctx, row, bins[k], split, k);
+                        NeedPos(row, bins[k], posNeed, args);
+                    }
                 }
             }
             if (sign > 0)
@@ -90,6 +100,20 @@ namespace U8Co
                 map[CoRows.AsId(CoRows.Col(rows[i], "line"))] = rows[i];
             }
             return map;
+        }
+
+        // 带 positions 的行，400 的 field 指到第 k 个货位。
+        static void RefuseBin(WorkContext ctx, Dictionary<string, object> row, OutSpec spec, bool split, int k)
+        {
+            try
+            {
+                RefuseSpec(ctx.Conn, row, spec, split);
+            }
+            catch (BridgeException ex)
+            {
+                string at = ctx.Item.Positions == null ? null : ctx.Item.Positions.Paths[spec.At];
+                throw at == null ? ex : StockPosCheck.AtBin(ex, at, k);
+            }
         }
 
         static void RefuseSpec(object conn, Dictionary<string, object> row, OutSpec spec, bool split)

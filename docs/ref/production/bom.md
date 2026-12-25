@@ -8,7 +8,7 @@ types: bom
 
 读取和列表登录 U8 子系统 `SA`，新增、修改、审核、弃审和删除登录 `BO`。U8 生产制造服务（`U8MPool`）没在运行时写入返回 503 `u8_unavailable`。
 
-清单没有单号，`code` 是母件存货编码，`id` 是 `bom_bom.BomId`。修改、删除时行按 `sort_seq` 定位，不用 `line_id`。数据权限按母件存货（403）。
+清单没有单号，`code` 是母件存货编码，`id` 是 `bom_bom.BomId`。修改、删除时行按 `sort_seq` 定位，不用 `line_id`。清单模块 `BO` 不按存货数据权限过滤。
 
 ## 读取 {#load}
 
@@ -65,7 +65,7 @@ type: bom
 {"ok": true, "type": "bom",
  "items": [{"id": 1000200, "code": "I0100", "doc_date": "2026-01-15", "verified": false, "closed": false,
             "version": "10", "status": "1"}],
- "next": null, "watermark": "0000000000a1b2c3"}
+ "next": null, "watermark": "10597060"}
 ```
 
 | 列 | 说明 |
@@ -136,7 +136,7 @@ type: bom
 ```json 响应
 {"ok": true, "type": "bom", "id": 1000200, "code": "I0100",
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1, "version": 10,
- "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": "2", "base_qty_d": "1"}]}
+ "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": 2, "base_qty_d": 1}]}
 ```
 
 - 母件是选项类或 PTO 模型时子件不能带替代料（409，选项类消息「母件是选项类，子件不能带替代料」）；产出品、虚拟件的行同样不能带（U8 拒绝 409）。替代料的表体自定义项不经接口写入，新加的为空。
@@ -147,7 +147,7 @@ type: bom
 
 | 情形 | 错误 |
 | --- | --- |
-| 新版本已建成，但替代料或定位符与请求不同 | 409 `state_mismatch`，消息带新版本主键 |
+| 新版本已建成，但替代料或定位符与请求不符 | 504 `outcome_unknown`，消息带 `BomId`。请先读取该版本核对，不要直接重发 |
 | 存在该版本但无法确认是否本次新建 | 504 `outcome_unknown` |
 | 一行都没有 | IPC 错误 503，其他 504 |
 
@@ -183,7 +183,7 @@ type: bom
 ```json 响应
 {"ok": true, "type": "bom", "id": 1000200, "code": "I0100",
  "state": {"verified": false, "verifier": "", "verified_at": ""}, "lines": 1, "version": 10,
- "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": "3", "base_qty_d": "1"}]}
+ "components": [{"line_id": 1000201, "sort_seq": 10, "inv_code": "I0001", "base_qty_n": 3, "base_qty_d": 1}]}
 ```
 
 - 只改未审核、未进审批流的标准 BOM：已审核 409 `state_mismatch`「已审核的物料清单不能修改」，停用 409，受审批流控制 409 `workflow_enabled`。功能权限「修改」`BO01001M`。
@@ -213,7 +213,8 @@ type: bom
 
 | 拒绝 | 错误 |
 | --- | --- |
-| 已审核或停用 | 409「已审核的物料清单不能删除」 |
+| 已审核 | 409 `state_mismatch`「已审核的物料清单不能删除」 |
+| 已停用 | 409 `state_mismatch`「已停用的物料清单不能删除」 |
 | 受审批流控制 | 409 `workflow_enabled` |
 | 被单据引用 | 409「X已引用该物料清单，不能删除」 |
 | 是该母件最后一个标准 BOM 且还有替代 BOM 或共享 BOM | 409 `u8_rejected`（U8 拒绝） |
@@ -244,7 +245,7 @@ action: verify, unverify
 ```
 
 - 审核只收未审核，弃审只收已审核，停用的 409「物料清单已停用」；受审批流控制 409 `workflow_enabled`。
-- 功能权限要有物料清单卡片的「审核」`BO01001A` 或「弃审」`BO01001UA`；母件存货须在数据权限内（403）。
+- 审核需要 `BO01001A`，弃审需要 `BO01001UA`。缺少对应功能权限返回 403 `no_permission`。
 - 审核时 U8 会顺延同一母件其他版本的失效日期；弃审时 U8 不查生产订单是否在用这个版本，接口也不拦。
 - 接口在新连接上回读 `Status`，没到目标时：调用异常 504，IPC 错误 503，U8 返回成功却不符 504。响应带 `state`（同读取）。成功判定见[审核](../../guide/vouchers.md#verify)。
 

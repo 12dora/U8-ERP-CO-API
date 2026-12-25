@@ -37,7 +37,7 @@ namespace U8Co
             }
         }
 
-        // vouchers/load 在读单据（CO 读取）之前调用：带类型条件探一次。放行或不需过滤返回 true；
+        // vouchers/load 在读单据之前调用，读完再调用一次（VoucherRead.Guarded）：带类型条件探一次。放行或不需过滤返回 true；
         // 单据（该类型）存在但越权 403；按表头表查不到时返回 false，由读取自己回 404，读到后调用方再用 Voucher 核对。
         public static bool VoucherBefore(WorkContext ctx, VoucherKind kind, int id)
         {
@@ -144,7 +144,7 @@ namespace U8Co
                         return false;
                     }
                 }
-                else if (!CodeOk(ctx, p, o.Obj, text, module))
+                else if (!AllowsCode(ctx, p, o.Obj, text, module))
                 {
                     return false;
                 }
@@ -157,11 +157,11 @@ namespace U8Co
         {
             PermRule rule;
             PermContext p = Scope(ctx, out rule);
-            return p == null || CodeOk(ctx, p, obj, code, rule.Module);
+            return p == null || AllowsCode(ctx, p, obj, code, rule.Module);
         }
 
         // 授权不超过 PermSql.MaxInline 个时按快照判断；更多时列表走 AA_HoldAuth 实时条件，这里也实时查，两边一致。
-        static bool CodeOk(WorkContext ctx, PermContext p, string obj, string code, string module)
+        internal static bool AllowsCode(WorkContext ctx, PermContext p, string obj, string code, string module)
         {
             string text = code == null ? "" : code.Trim();
             if (!p.Controls(obj, module) || ctx == null || text.Length == 0 || p.CodesOf(obj).Count <= PermSql.MaxInline)
@@ -171,6 +171,12 @@ namespace U8Co
             List<object> ps = new List<object>();
             string sql = PermSql.LiveCodeSql(ps, p, obj, text);
             return Rows.One(ctx.Conn, sql, ps.ToArray()) != null;
+        }
+
+        // 写入单据时引用的项目：不属于某个读取规则，按档案口径（不看模块选项）判断。
+        internal static bool AllowsItem(WorkContext ctx, PermContext p, string cls, string code)
+        {
+            return ItemOk(ctx, p, cls, code, null);
         }
 
         static bool ItemOk(WorkContext ctx, PermContext p, string cls, string code, string module)

@@ -1,7 +1,8 @@
 """调拨单参照调拨申请单（vouchers/generate，type=transfer，source_type=transfer_request）的请求校验，与桥 StockGenTr 一致。
 
 表头只收 dTVDate（yyyy-MM-dd）、cMemo、cODepCode、cIDepCode、cPersonCode、cORdCode、cIRdCode、cDefine1–16，可省略；
-仓库取自申请单，不能填。表体 1 到 VOUCHER_LINES_MAX 行，只收 source_line_id（申请单行 autoID）、quantity（大于 0、最多 6 位小数）、cbMemo。
+仓库取自申请单，不能填。表体 1 到 VOUCHER_LINES_MAX 行，只收 source_line_id（申请单行 autoID）、quantity（大于 0、最多 6 位小数）、cbMemo，
+以及调出、调入货位 cOutPosCode、cInPosCode 和保质期列（_LOT_KEYS）；货位、日期是否成立由桥和 U8 核对。
 """
 
 from __future__ import annotations
@@ -13,7 +14,12 @@ from u8co_api.co_line_ops import lowered_keys
 from u8co_api.co_stmisc import check_stmisc_qty
 
 _HEAD_KEYS = frozenset({"dtvdate", "cmemo", "codepcode", "cidepcode", "cpersoncode", "cordcode", "cirdcode"})
-_LINE_KEYS = frozenset({"source_line_id", "quantity", "cbmemo"})
+# 与桥 StockDom.TransferLotField 相同。
+_LOT_KEYS = frozenset({
+    "coutposcode", "cinposcode", "dmadedate", "ddisdate", "imassdate", "cmassunit",
+    "iexpiratdatecalcu", "cexpirationdate", "dexpirationdate",
+})
+_LINE_KEYS = frozenset({"source_line_id", "quantity", "cbmemo"}) | _LOT_KEYS
 _DEFINE = re.compile(r"cdefine([1-9]|1[0-6])")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _ID_MAX = 2147483647

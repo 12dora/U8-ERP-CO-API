@@ -22,11 +22,12 @@ namespace U8Co
             + " convert(varchar(20), b.iMassDate) as imassdate, convert(varchar(20), b.cMassUnit) as cmassunit,"
             + " convert(varchar(20), b.iExpiratDateCalcu) as iexpiratdatecalcu, b.cExpirationdate as cexpirationdate,"
             + " convert(varchar(10), b.dExpirationdate, 23) as dexpirationdate, b.cItemCode as citemcode, b.cItem_class as citem_class,"
+            + " b.cOPosCode as coutposcode, b.cIPosCode as cinposcode,"
             + " b.cFree1 as cfree1, b.cFree2 as cfree2, b.cFree3 as cfree3, b.cFree4 as cfree4, b.cFree5 as cfree5,"
             + " b.cFree6 as cfree6, b.cFree7 as cfree7, b.cFree8 as cfree8, b.cFree9 as cfree9, b.cFree10 as cfree10"
             + " from ST_AppTransVouchs b where b.autoID=? and b.ID=?";
-        const string TrLeftSql = "select b.cBCloser as Closer, convert(varchar(40), isnull(b.iTvChkQuantity,0)) as Chk,"
-            + " convert(varchar(40), isnull(b.iTvSumQuantity,0)) as Summed from ST_AppTransVouchs b";
+        const string TrLeftSql = "select b.cBCloser as Closer, convert(varchar(40), convert(decimal(28,10), isnull(b.iTvChkQuantity,0))) as Chk,"
+            + " convert(varchar(40), convert(decimal(28,10), isnull(b.iTvSumQuantity,0))) as Summed from ST_AppTransVouchs b";
         const string TrOverSql = "select cValue from AccInformation where cSysID='ST' and cName='bOverTransRequestTransfer'";
 
         public static ApiResult TransferFromRequest(WorkContext ctx, VoucherKind kind, int reqId,
@@ -111,6 +112,7 @@ namespace U8Co
                 throw BridgeException.BadField("lines.source_line_id", "明细行不存在");
             }
             item.Memo = Text(line, "cbmemo");
+            item.Lot = LotOf(line);
             return item;
         }
 
@@ -131,7 +133,7 @@ namespace U8Co
             {
                 throw new BridgeException(409, "state_mismatch", "调拨申请行没有核准数量");
             }
-            if (!item.Over && item.Qty > chk - sum + 0.000001m)
+            if (!item.Over && StockUnits.QtyOver(item.Qty, chk - sum))
             {
                 throw new BridgeException(409, "state_mismatch", "超过调拨申请行的可调拨数量");
             }
@@ -152,6 +154,7 @@ namespace U8Co
                 string billDate = ctx.Item == null || ctx.Item.Date == null ? "" : ctx.Item.Date.Trim();
                 domH = StockDom.TrGenHead(ctx.Conn, kind, req, head, maker, billDate);
                 domB = StockDom.TrGenBody(ctx.Conn, CellsOf(want));
+                StockBins.CheckNew(ctx.Conn, kind, domH, domB);
                 pos = Rows.NewDom();
                 msg = Rows.NewDom();
                 co = StockCall.OpenCo(ctx);
@@ -197,9 +200,28 @@ namespace U8Co
                 {
                     row["cbmemo"] = want[i].Memo;
                 }
+                foreach (KeyValuePair<string, string> kv in want[i].Lot)
+                {
+                    row[kv.Key] = kv.Value;
+                }
                 rows.Add(row);
             }
             return rows;
+        }
+
+        // 调用方给的货位与保质期（StockDom.TransferLotField），覆盖申请单行带来的；空值表示不带。
+        static Dictionary<string, string> LotOf(Dictionary<string, object> line)
+        {
+            Dictionary<string, string> lot = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, object> kv in line)
+            {
+                string low = kv.Key == null ? "" : kv.Key.ToLowerInvariant();
+                if (StockDom.TransferLotField(low))
+                {
+                    lot[low] = (StockDom.Cell(kv.Key, kv.Value, "lines") ?? "").Trim();
+                }
+            }
+            return lot;
         }
 
         // 登录前（RequestsSpecs.CheckGenerate）：表头表体字段、行数、每行的 source_line_id 和数量（大于 0、最多 6 位小数）。
@@ -226,7 +248,8 @@ namespace U8Co
             }
         }
 
-        // 表头只收日期、备注、部门、业务员、收发类别和表头自定义项；仓库取自申请单，不能改。表体只收 source_line_id、quantity、cbmemo。
+        // 表头只收日期、备注、部门、业务员、收发类别和表头自定义项；仓库取自申请单，不能改。表体只收 source_line_id、quantity、cbmemo
+        // 和 StockDom.TransferLotField（货位与保质期）。
         static void CheckTrKeys(Dictionary<string, object> map, bool head)
         {
             foreach (KeyValuePair<string, object> kv in map)
@@ -258,7 +281,7 @@ namespace U8Co
 
         internal static bool TrLineKey(string low)
         {
-            return low == "source_line_id" || low == "quantity" || low == "cbmemo";
+            return low == "source_line_id" || low == "quantity" || low == "cbmemo" || StockDom.TransferLotField(low);
         }
 
         sealed class TrLine
@@ -267,6 +290,7 @@ namespace U8Co
             public decimal Qty;
             public bool Over;
             public string Memo;
+            public Dictionary<string, string> Lot;
             public Dictionary<string, object> Src;
         }
     }

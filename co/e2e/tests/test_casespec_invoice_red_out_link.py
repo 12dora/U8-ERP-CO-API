@@ -51,6 +51,9 @@ class _Replay:
         return {"ok": True, "features": {"sale_invoice_mixed_return": self.mixed}}
 
     def call(self, route: str, fields: dict) -> dict:
+        if fields.get("dry_run"):
+            blue, back = (one["id"] for one in fields["sources"])
+            return {"ok": True, "dry_run": True, "docs": [{"type": "dispatch", "id": blue}, {"type": "sale_return", "id": back}]}
         self.calls.append((route, dict(fields)))
         got = self.answers[route].pop(0)
         if isinstance(got, U8CoError):

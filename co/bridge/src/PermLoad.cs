@@ -170,12 +170,18 @@ namespace U8Co
             PermClass.Load(conn, p);
             foreach (string obj in p.On)
             {
-                if (p.DataAdmin.Contains(obj) || PermObj.NotForRead(obj) || !p.Controls(obj))
+                if (p.DataAdmin.Contains(obj) || Skip(p, obj) || !p.Controls(obj))
                 {
                     continue;
                 }
                 LoadCodes(conn, p, obj);
             }
+        }
+
+        // user、gzauth 不取编码；货位只在库存选项打开了货位权限时取（StockPosCheck.Permit 用）。
+        static bool Skip(PermContext p, string obj)
+        {
+            return obj == PermObj.Position ? !p.Controls(obj, PermModuleOptions.ST) : PermObj.NotForRead(obj);
         }
 
         // 人员的开关是 person，授权行常挂在 hr_hi_person 上：person 下没有行时改取 hr_hi_person。

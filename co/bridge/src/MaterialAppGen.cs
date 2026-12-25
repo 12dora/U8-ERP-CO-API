@@ -16,7 +16,9 @@ namespace U8Co
             VoucherKind kind = NeedKind(MaterialApp.KindName);
             CheckAppRequest(head, lines);
             MfgJob job = NewJob(ctx, kind, head, "production_order", moId);
-            job.Src = LoadMo(ctx.Conn, moId, lines, job.Lines);
+            job.Sources = GenSources.Of(null, moId, lines);
+            LoadAll(job, LoadMo);
+            job.Src = OneDetail(job.Lines);
             job.RdCode = MfgReq.Text(head, "crdcode");
             job.DeptCode = Or(MfgReq.Text(head, "cdepcode"), CoRows.Col(job.Src, "MDeptCode"));
             AppArchives(ctx.Conn, job);
@@ -48,6 +50,19 @@ namespace U8Co
                 throw BridgeException.BadField("head.ddate", "单据日期必须是 yyyy-MM-dd");
             }
             CheckAppLines(lines);
+        }
+
+        // 领料申请单的所有子件须同一订单行（表头写该行的订单数量）。
+        static Dictionary<string, object> OneDetail(List<MfgLine> lines)
+        {
+            for (int i = 1; i < lines.Count; i++)
+            {
+                if (CoRows.Col(lines[i].Src, "MoDId") != CoRows.Col(lines[0].Src, "MoDId"))
+                {
+                    throw new BridgeException(400, "bad_request", "明细须属于同一生产订单行");
+                }
+            }
+            return lines[0].Src;
         }
 
         static void CheckAppLines(object[] lines)

@@ -13,7 +13,7 @@ namespace U8Co
         internal const string BrokerProgId = "UFIDA.U8.U8APIFramework.U8ApiComBroker";
         const string AuditUrl = "U8API/MOrder/MOrderAuditing";
         const string UnauditUrl = "U8API/MOrder/MOrderUnauditing";
-        const string RowsSql = "select o.MoCode, convert(varchar(10), d.Status) as Status,"
+        const string RowsSql = "select o.MoCode, convert(varchar(20), d.MoDId) as MoDId, convert(varchar(10), d.Status) as Status,"
             + " convert(varchar(10), isnull(d.IsWFControlled,0)) as wf, d.RelsUser,"
             + " convert(varchar(10), d.RelsDate, 23) as RelsDate"
             + " from mom_order o join mom_orderdetail d on d.MoId=o.MoId where o.MoId=? order by d.SortSeq, d.MoDId";
@@ -21,6 +21,7 @@ namespace U8Co
         // 堆栈帧：空白 +「在 」+ 至少两段、以 ASCII 标识符组成的带点类型名。
         static readonly Regex StackFrame = new Regex(@"\s+(?:在|at)\s+[A-Za-z_][A-Za-z0-9_`]*(?:\.[A-Za-z_][A-Za-z0-9_`<>]*)+",
             RegexOptions.CultureInvariant);
+        static readonly Regex Doubled = new Regex(@"^(.+?)\1UFSoft\.[A-Za-z0-9_.]+$", RegexOptions.CultureInvariant);
 
         public static ApiResult Verify(WorkContext ctx, VoucherKind kind, int id, string action)
         {
@@ -56,13 +57,14 @@ namespace U8Co
             DryRun.Stop(ctx, action == "verify" ? "U8API MOrderAuditing" : "U8API MOrderUnauditing");
             Exception lost = Invoke(ctx, action == "verify" ? AuditUrl : UnauditUrl, code);
             List<Dictionary<string, object>> after = Reread(ctx, id, action, code);
-            Confirm(after, action, code, lost);
+            Confirm(after, rows, action, code, lost);
             return Result(kind, id, code, action, after);
         }
 
         // InvokeApi 期间或之后出了异常或 IPC 错误（lost 非空）：回读已到目标状态就算成功；
         // 否则 IPC 错误报 503（生产制造服务未运行），其他异常结果未知（504），不能当成 U8 拒绝。
-        static void Confirm(List<Dictionary<string, object>> after, string action, string code, Exception lost)
+        // U8 正常返回而各行状态与调用前相同，就是没有执行（例如弃审已报检的订单，U8 返回成功但不改状态）：409。
+        static void Confirm(List<Dictionary<string, object>> after, List<Dictionary<string, object>> before, string action, string code, Exception lost)
         {
             MoCount seen = Count(after);
             bool reached = action == "verify" ? seen.Open == 0 : seen.Released == 0;
@@ -70,18 +72,46 @@ namespace U8Co
             {
                 return;
             }
-            if (lost != null && IsIpc(lost.Message))
-            {
-                throw new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
-            }
             if (lost != null)
             {
-                string what = action == "verify" ? "审核" : "弃审";
-                string text = FirstLine(lost.Message);
-                throw new BridgeException(504, "outcome_unknown",
-                    "U8 " + what + "调用异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
+                throw Lost(lost, action, code);
+            }
+            if (SameStatus(before, after))
+            {
+                throw new BridgeException(409, "u8_rejected", action == "verify" ? "U8 没有审核该生产订单"
+                    : "U8 没有弃审该生产订单，请检查是否已有报检、领料或入库");
             }
             throw CommitReadback.Mismatch("状态不符");
+        }
+
+        static BridgeException Lost(Exception lost, string action, string code)
+        {
+            if (IsIpc(lost.Message))
+            {
+                return new BridgeException(503, "u8_unavailable", "U8 生产制造服务未运行");
+            }
+            string what = action == "verify" ? "审核" : "弃审";
+            string text = FirstLine(lost.Message);
+            return new BridgeException(504, "outcome_unknown",
+                "U8 " + what + "调用异常，结果未知，生产订单 " + code + (text.Length > 0 ? "：" + text : ""));
+        }
+
+        // 两次读到的行（MoDId）和每行状态都相同；两次都按行号、MoDId 排序。
+        internal static bool SameStatus(List<Dictionary<string, object>> before, List<Dictionary<string, object>> after)
+        {
+            if (before.Count != after.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < before.Count; i++)
+            {
+                if (CoRows.Col(before[i], "MoDId") != CoRows.Col(after[i], "MoDId")
+                    || CoRows.Col(before[i], "Status") != CoRows.Col(after[i], "Status"))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         // 先按行状态挡住，免得 U8 报「没有资料需要处理」。审批流控制的订单 API 会改走提交，暂不支持。
@@ -219,6 +249,7 @@ namespace U8Co
         // U8 的原文有时把堆栈接在同一行：「审核或关闭的生产订单不可删除!   在 UFSoft.…」。
         // 只在内层异常（「 ---> 」）或堆栈帧（空白 +「在 」+ 带点的类型名，如「 在 UFSoft.U8.X.Y(…)」）处截断，
         // 消息里普通的「 在 」（如「存货 A 在 仓库 01 没有现存量」）不截。
+        // 数据检查的原文是同一句话重复两遍，后面接程序集名（「子件与母件不可相同子件与母件不可相同UFSoft.U8.MO.BE」），只留一遍。
         static string CutStack(string line)
         {
             int at = line.IndexOf(" ---> ", StringComparison.Ordinal);
@@ -230,6 +261,11 @@ namespace U8Co
             if (m.Success && m.Index > 0)
             {
                 line = line.Substring(0, m.Index).Trim();
+            }
+            Match twice = Doubled.Match(line);
+            if (twice.Success)
+            {
+                return twice.Groups[1].Value.Trim();
             }
             return line;
         }
