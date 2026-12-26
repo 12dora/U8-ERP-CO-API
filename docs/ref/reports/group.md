@@ -23,7 +23,7 @@ summary: 同一公司组内多个账套之间的对账、汇总、合并试算�
 
 ## 公司间对账 {#intercompany_match}
 
-把卖方账套的销售单据与买方账套的采购单据逐笔配对，找出单边存在的记录。
+将卖方账套的销售单据与买方账套的采购单据逐笔配对，找出单边存在的记录。
 
 ```op
 POST reports/intercompany_match
@@ -38,7 +38,7 @@ POST reports/intercompany_match
 | `group` | 公司组 id |
 | `mode` | `line` 逐行配对，`month` 按月比较金额 |
 | `seller`、`buyer` | `acc`、`type`、`partner`（卖方侧为买方公司在卖方账套里的客户编码，买方侧为卖方公司在买方账套里的供应商编码） |
-| `clip_date` | 只比对到这一天（两边最后一笔日期中较早的）。有一边没有数据时为 null |
+| `clip_date` | 仅比对至该日（双方最后一笔日期中较早的）。有一方无数据时为 null |
 | `window_days` | 第二轮配对的日期差 |
 | `matched`（逐行） | 配上的：`seller`、`buyer`（`acc`、`type`、`id`、`code`、`date`、`line_id`、`inv_code`、`qty`、`amount`，数量和金额为字符串）、`inv_id`、`qty`（字符串）、`pass`（`exact` 或 `window`）、`days`（买方日期减卖方日期） |
 | `matched`（按月） | `month`、`seller_amount`、`buyer_amount`、`diff`、`seller_docs`、`buyer_docs` |
@@ -63,9 +63,9 @@ POST reports/intercompany_match
 ```
 
 - 卖方取客户为买方公司（对照的 `as_customer`）的单据，买方取供应商为卖方公司（`as_vendor`）的单据。对照缺这两个编码时 409 `ic_party_unmapped`。
-- 逐行：存货按对照的 `inventory` 换成同一 id。先按（存货、日期、数量）完全相同一对一配对，再对 `match: code` 的存货在 `window_days` 天内找日期最近的。`qty_date` 的存货只认同一天。
+- 逐行：存货按对照的 `inventory` 转换为同一 id。先按（存货、日期、数量）完全相同一对一配对，再对 `match: code` 的存货在 `window_days` 天内找日期最近的。`qty_date` 的存货只认同一天。
 - 没有对照的存货不配对，列为未配对（`reason: unmapped`）。有对照但未配上的是 `no_counterpart`。
-- 按月：两边每月价税合计相差不超过 0.05 算配上，否则 `amount_differs`。发票只能与发票配对。`invoice_mode` 只在两边都是发票时可给。
+- 按月：双方每月价税合计相差不超过 0.05 算配上，否则 `amount_differs`。发票只能与发票配对。`invoice_mode` 仅在双方均为发票时可传。
 - 截断：`clip_date` 之后的行不参与（计入 `clipped`），避免一边未录完时误报。任一方读取失败即整个请求失败，用该账套的状态码和错误码报告（消息带账套号）。
 
 **权限**：经营管理令牌；账套授权见[通用规则](#common)。
@@ -116,7 +116,7 @@ POST reports/aggregate
 - 接口自动读完全部页，每个账套最多 2 万行，超出 422 `ic_too_many_rows`。
 - 合计只按对照。对照之外的存货、往来单位和末级科目不相加，计数列在 `unmapped`。
 - 部分账套失败时仍返回 200。失败的账套不计入合计，`warnings` 说明。
-- 全部账套失败时 503 `unavailable`。全部账套都是功能权限不足时 403 `no_permission`。
+- 全部账套失败时 503 `unavailable`。全部账套均为功能权限不足时 403 `no_permission`。
 
 **权限**：经营管理令牌；各账套按内层报表的功能权限和数据权限。
 
@@ -161,7 +161,7 @@ POST reports/consolidation
 - 抵销对按对照中 `rule: ar_ap` 的配置。应收方按客户、应付方按供应商取辅助核算余额表。科目取逻辑科目在该账套的编码。
 - 同号时抵销绝对值较小的一方（借应付、贷应收），`difference` 为应收减应付。方向相反的不抵销（`skipped: "opposite_sign"`），并提醒。
 - 科目余额表只取已记账凭证、非零行。只做往来抵销，不抵销内部收入成本和未实现利润（经营管理利润表的合并见[经营分析](mgmt.md#mgmt-pnl)）。
-- 有账套失败时 `complete` 为 false、`consolidated` 为 null，涉及失败账套的抵销对跳过。全部失败 503；全部账套都是功能权限不足时 403 `no_permission`。
+- 有账套失败时 `complete` 为 false、`consolidated` 为 null，涉及失败账套的抵销对跳过。全部失败 503；全部账套均为功能权限不足时 403 `no_permission`。
 
 **权限**：经营管理令牌；各账套需科目余额表的功能权限（见[科目余额表](gl.md#gl_balance)）。
 
@@ -202,9 +202,9 @@ type: purchase_in, arrival
 - `dry_run` 缺省为 `true`，与其他写接口不同：只出计划和预演。见[预演](../../guide/writes.md#dry-run)。
 - 正式生成须写 `false`，并必须带 `Idempotency-Key`，否则 400 `idempotency_required`（见[幂等键](../../guide/writes.md#idempotency)）。
 
-- 供应商取对照的 `as_vendor[买方][卖方]`，缺失时 409 `ic_party_unmapped`。卖方存货换成买方编码，缺对照时 409 `ic_inventory_unmapped`（`detail.codes`）。`other_in` 返回 400：公司间采购须参照订单。
+- 供应商取对照的 `as_vendor[买方][卖方]`，缺失时 409 `ic_party_unmapped`。卖方存货转换为买方编码，缺对照时 409 `ic_inventory_unmapped`（`detail.codes`）。`other_in` 返回 400：公司间采购须参照订单。
 - 选订单：买方账套中该供应商、未关闭、剩余数量足够的公司间采购订单（入库看已入库，到货看已到货）。给了 `po_id` 只看这一张，否则取能覆盖全部存货和数量的 id 最小的一张，数量按订单行顺序分配。选不到时 409 `ic_no_open_po`。
-- 预演和正式生成各自选订单：不给 `po_id` 时两次之间订单余量变化可能选到不同订单。要锁定，把预演响应的 `plan.po_id` 作为正式请求的 `po_id`。
+- 预演和正式生成各自选订单：不给 `po_id` 时两次之间订单余量变化可能选到不同订单。要锁定，将预演响应的 `plan.po_id` 作为正式请求的 `po_id`。
 - 同一个键重发时先查买方桥上 `vouchers/generate` 的幂等记录：已成功的原样重放（响应没有 `plan`）。单据类型、来源或给定的 `po_id` 与第一次不一致 409 `idempotency_mismatch`，第一次结果未知 504 `outcome_unknown`。
 
 **权限**：写令牌；写入策略按买方账套的 `vouchers/generate` 判定（预演也判定），类型为 `type`、操作为 `generate`，见[写入开关](../../guide/writes.md#enable-writes)。

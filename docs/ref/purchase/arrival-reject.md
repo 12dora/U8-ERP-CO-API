@@ -164,7 +164,7 @@ action: verify, unverify
 
 - 表同到货单（`PU_ArrivalVouch` / `PU_ArrivalVouchs`），登录子系统 `PU`，组件 `VoucherCO_PU`，单据模板 VT 2、卡片 26、`iVTid` 取卡片缺省模板（出厂 `8169`）。生单、修改、删除、审核都用红字 `Init`：`bPositive=false`、`sBillType="2"`（采购退货单是 `"1"`）。审核、弃审与到货单是同一组方法（`ConfirmArr` / `CancelconfirmArr`）。
 - 参照生单：表头 `iBillType=2`、`bNegative=1`；新行 `iCorId` 是原行 `Autoid`，`corufts` 是原到货单表头的 `ufts`，原行挂订单时带 `iPOsID`、`cordercode`。单价取原到货行，数量、金额为负。
-- 生单回写核对：原到货行 `fRefuseQuantity`、订单行 `fPoRefuseQuantity` 加本次数量，订单行 `iArrQTY` 减本次数量；订单行的件数 `iArrNum`、`fPoRefuseNum` 只把前后值记进审计。
+- 生单回写核对：原到货行 `fRefuseQuantity`、订单行 `fPoRefuseQuantity` 加本次数量，订单行 `iArrQTY` 减本次数量；订单行的件数 `iArrNum`、`fPoRefuseNum` 仅将前后值记入审计。
 - 原到货单有拒收数量（`fRefuseQuantity`）时，到货单弃审、修改、删除被拒（同已报检、已入库、已退货）。
 - 锁键：与到货单、采购退货单共用编号，持 `new:arrival`、`new:purchase_return`。
 

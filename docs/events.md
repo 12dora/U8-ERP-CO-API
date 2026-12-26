@@ -1,6 +1,6 @@
 # 单据事件
 
-`events/`（`u8co-events`，Python 3.12 以上）是一个独立的小服务：定时轮询桥的只读列表，和上一轮的状态对比，把变化写成事件，发到 Redis Streams，或用 HTTP 逐个推送到你的接收地址（[§7](#7-http-推送)，不需要 Redis）。下游程序订阅 stream 或接收推送，就能知道 U8 里哪些单据变了，不用自己轮询，也不用在 U8 里装插件。
+`events/`（`u8co-events`，Python 3.12 以上）是一个独立服务：定时轮询桥的只读列表，与上一轮状态对比，将变化写入事件并发布至 Redis Streams，或以 HTTP 逐条推送至接收地址（[§7](#7-http-推送)，无需 Redis）。下游程序订阅 stream 或接收推送，即可获知 U8 中的单据变化，无需自行轮询，亦无需在 U8 中安装插件。
 
 能订阅的数据源（`accounts[].sources`，缺省只开 `vouchers`）：
 
@@ -23,7 +23,7 @@
 
 它只读 U8：平时只调上表的列表 / 摘要路由（都走桥的只读 SQL 线程池，不登录 U8 业务组件），
 
-只有删除扫描（或水位倒退后的整轮读取）为空时才逐条确认（单据调 `vouchers/load`，要登录 U8；票据调 `notes/get`、档案调 `archives/get`、总账凭证调 `gl/vouchers/load`，都只跑 SQL；见 §2「删除」），不改任何数据。
+只有删除扫描（或水位倒退后的整轮读取）为空时才逐条确认（单据调用 `vouchers/load`，需登录 U8；票据调用 `notes/get`、档案调用 `archives/get`、总账凭证调用 `gl/vouchers/load`，均仅执行 SQL；见 §2「删除」），不修改任何数据。
 
 ## 1. 投递语义
 
@@ -45,7 +45,7 @@
 | `no-appendfsync-on-rewrite` | Redis 7.2 以下必须是 `no`（否则 AOF 重写期间不 fsync） |
 | `maxmemory-policy` | 设了 `maxmemory` 时必须是 `noeviction`（否则内存满时 stream 会被淘汰） |
 
-托管 Redis 常禁用 `CONFIG`，这时也拒绝启动。确认能接受丢数据时才设 `redis.allow_nondurable_redis=true`（只打警告，照常启动）。启动时连不上 Redis 是另一回事：退出码 3，稍后重启即可。
+托管 Redis 常禁用 `CONFIG`，此时同样拒绝启动。确认可接受丢数据时方可设置 `redis.allow_nondurable_redis=true`（仅记录警告，照常启动）。启动时无法连接 Redis 属另一情形：退出码 3，稍后重启即可。
 
 **落盘证明和写入在同一条连接上。** Redis 7.2 以上，一批 `XADD` 和末尾的 `WAITAOF 1 0 10000` 放在同一个 pipeline 里发出，`WAITAOF` 回复本机已 fsync 才算这批成功；`appendfsync always` 时它立即返回，运行中有人把 `appendonly` 关掉时它会报错，事件留在出箱里。
 
@@ -59,7 +59,7 @@ Redis 客户端关闭了自动重试：重连后在新连接上单独补发的 `
 
 ### 种类
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `created` | 出现了以前没见过的 `id` |
 | `modified` | `ufts` 变了，且审核、关闭状态都没变 |
@@ -74,7 +74,7 @@ Redis 客户端关闭了自动重试：重连后在新连接上单独补发的 `
 
 质量单据走 U8 审批流时，审批可能在 U8 客户端、U8 移动端，或经本项目的 `workflow/*` 接口完成。
 
-上层应用（例如消息平台的待办）订阅 `workflow` 事件，就能及时知道哪张单据进入审批、换了审核人、审批结束，再按 `type` + `id` 调 `workflow/state` 取待办人（`pending`）去建或撤自己的待办（见 [审批流](ref/quality/workflow.md#integration)）。
+上层应用（例如消息平台的待办）订阅 `workflow` 事件，即可获知单据进入审批、变更审核人或审批结束，再按 `type` + `id` 调用 `workflow/state` 获取待办人（`pending`）以创建或撤销对应待办（见 [审批流](ref/quality/workflow.md#integration)）。
 
 | 字段 | 内容 |
 | --- | --- |
@@ -88,7 +88,7 @@ Redis 客户端关闭了自动重试：重连后在新连接上单独补发的 `
 - 终审通过 `1→2`（同时 `verified`）；
 - 不同意结束 `1→-1`；
 - 撤销提交或退回提交人回到 `0`。
-- 同一轮之间来回变只能看到最终状态。
+- 同一轮之间来回变更仅可见最终状态。
 
 示例（提交后）：
 
@@ -139,16 +139,16 @@ stream：`<stream_prefix><账套>`，缺省 `u8co:events:999`。每条消息的�
 - `ufts`：单据的 rowversion（表头和表体取大；生产订单另含计划日期、子件用料的行版本），十进制字符串。
 - `detected_at`：服务发现变化的时间（UTC），不是 U8 里操作的时间。
 - `created` 的 `prev` 是 `null`；`deleted` 的 `curr` 是 `null`，`code`、`ufts` 取最后一次看到的值。
-- 事件只带状态摘要，要单据内容就按 `type` + `id` 调 `vouchers/load`（或 API 的对应路由）。
+- 事件仅含状态摘要，获取单据内容须按 `type` + `id` 调用 `vouchers/load`（或 API 的对应路由）。
 
 ### 删除
 
-rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minutes` 用 `keys_only` 把每种单据的主键整轮扫一遍，快照里有、扫描里没有的就发 `deleted`。扫描中途任何一页出错，这一轮就作废，不发删除事件，下一轮再扫。
+rowversion 无法感知删除（行已不存在）。服务每隔 `delete_scan_minutes` 使用 `keys_only` 将每种单据的主键整轮扫描一遍，快照中有而扫描中无的即发送 `deleted`。扫描中途任一页出错时，本轮作废，不发删除事件，待下一轮重扫。
 
-**空扫描要逐张确认。** 一张都没扫到而快照里有单据时，可能真的都删了（比如某种单据本来就只有几张，被全部删除），也可能是账套或权限出了问题。服务按快照里的 `id` 逐张调 `vouchers/load` 确认（最多 `empty_scan_confirm_max` 张，缺省 50）：
+**空扫描须逐张确认。** 未扫到任何单据而快照非空时，可能确已全部删除，也可能是账套或权限异常。服务按快照中的 `id` 逐张调用 `vouchers/load` 确认（最多 `empty_scan_confirm_max` 张，缺省 50）：
 
-- 每一张都是桥明确回答的「单据不存在」（HTTP 404，错误体 JSON 里显式带 `"code": "not_found"`，且不是「未知路径」），或「单据改属了另一个类型」（见下文）：当作都不在这个类型里了，不存在的照常发 `deleted`，改属的不发；快照都删掉，日志（INFO）记一条「主键扫描为空，逐张确认都已不存在」；
-- 读到第一张还在的，或读取返回别的错误（403、503、连不上、没带 `code` 的 404——比如反向代理挡掉了 `vouchers/load`、桥的「未知路径」404……）：立即停下，当作列表或权限出了问题，这一轮作废，`scan_error` 写明「至少 1 张（id=…）仍能读取」或读取出的错，不发删除事件；
+- 每一张均得到桥明确返回的「单据不存在」（HTTP 404，错误体 JSON 中显式带 `"code": "not_found"`，且非「未知路径」），或「单据改属了另一个类型」（见下文）：视为均已不在该类型下，不存在的照常发送 `deleted`，改属的不发；清除快照，日志（INFO）记一条「主键扫描为空，逐张确认都已不存在」；
+- 读到第一张仍存在的，或读取返回其他错误（403、503、无法连接、未带 `code` 的 404——例如反向代理拦截了 `vouchers/load`、桥的「未知路径」404 等）：立即停止，视为列表或权限异常，本轮作废，`scan_error` 写明「至少 1 张（id=…）仍能读取」或读取错误，不发删除事件；
 - 快照多于 `empty_scan_confirm_max` 张，或它设为 0：不确认，这一轮作废（0 即不做逐张确认）；
 - 确认途中服务收到停止信号：立即停下，这一轮作废，不记错误。
 
@@ -169,13 +169,13 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 确认删除后快照清空，之后不再重复；确认失败（列表或权限问题没解决）时，每次扫描最多读到第一张还在的那张为止。
 
-票据（`ar_note`、`ap_note`）规则相同，只是逐张确认改调 `notes/get`（只跑 SQL，不登录 U8、不占点数）。
+票据（`ar_note`、`ap_note`）规则相同，仅逐张确认改调 `notes/get`（仅执行 SQL，不登录 U8、不占点数）。
 
 ### 票据
 
 `sources` 含 `notes` 时，应收票据 `ar_note`、应付票据 `ap_note`（`AP_Note`，按 `cFlag` 分）跟单据走同一套轮询：按表头 `Ufts` 增量、`keys_only` 主键扫描找删除，字段、`event_id`、首次运行的规则都同上。`id` 是 `Auto_ID`，`code` 是票据号 `cVouchID`。
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `created` / `deleted` | 登记新票据 / 票据被删除 |
 | `closed` / `opened` | 余额 `iRAmount` 变为 0（结算、贴现、背书、退回完）/ 由 0 恢复（取消处理） |
@@ -188,11 +188,11 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 ### 基础档案
 
-`sources` 含 `archives` 时，`accounts[].archives` 里的每种档案各是一个类型 `archive:<档案>`（如 `archive:customer`），读桥的 `archives/list`（只跑 SQL，不登录 U8、不占点数）。
+`sources` 含 `archives` 时，`accounts[].archives` 中的每种档案各为一个类型 `archive:<档案>`（如 `archive:customer`），读取桥的 `archives/list`（仅执行 SQL，不登录 U8、不占点数）。
 
 `id` 恒为 `0`，`code` 是档案编码（两段主键的档案写成 `<第一段>:<第二段>`，与 `archives/get` 相同），`ufts` 是指纹，当不透明值用。
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `created` | 出现了以前没见过的编码 |
 | `modified` | 有时间戳的档案：`ufts` 变了；没有时间戳的：名称、分类编码变了。停用状态没变 |
@@ -216,8 +216,8 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 其他规则：
 
 - 首次运行：有时间戳的档案按水位、没有时间戳的按第一次整表比对，只记快照，不发 `created`（`backfill_events=true` 时发，只限状态库全新时就开着的档案，见「首次运行」）。
-- 编码扫描或整表比对一条都没读到、快照里却有档案时，按编码逐条调 `archives/get` 确认，规则同上文「删除」（同一个 `empty_scan_confirm_max` 上限，只认「档案不存在」的 404）；`archives/get` 只跑 SQL，不占点数。
-- 有时间戳的档案之间改名、改分类等任何列变了都会改 `ufts`，事件只带上面四项，要全部字段就按 `code` 调 `archives/get`。
+- 编码扫描或整表比对未读到任何记录、而快照非空时，按编码逐条调用 `archives/get` 确认，规则同上文「删除」（同一个 `empty_scan_confirm_max` 上限，仅认「档案不存在」的 404）；`archives/get` 仅执行 SQL，不占点数。
+- 有时间戳的档案中任何列变更均会更新 `ufts`，事件仅含上述四项，获取全部字段须按 `code` 调用 `archives/get`。
   - 只改了 `ufts` 以外看不出差别的列也发 `modified`。
   - 若夜间任务或其他程序重写档案行，时间戳会变而事件字段不变，产生 `prev` 与 `curr` 相同的 `modified`；消费方应比较 `prev` / `curr`，勿把无字段变化的 `modified` 当作业务变更，或像档案缓存那样把同一批事件合成一次增量同步。
 - `account`、`exchange_rate` 按会计年度存放，列表只给登录年度的行（见 §5「操作员凭证文件」）。开了这两个档案之一（不写 `archives` 时缺省包含），凭证文件必须写 `year`，否则启动时按配置错误退出：
@@ -228,16 +228,16 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 ### 总账凭证
 
-`sources` 含 `gl` 时多一个类型 `gl_voucher`，读桥的 `gl/vouchers/digest`（只跑 SQL，不登录 U8、不占点数）。
+`sources` 含 `gl` 时增加一个类型 `gl_voucher`，读取桥的 `gl/vouchers/digest`（仅执行 SQL，不登录 U8、不占点数）。
 
-`GL_accvouch` 没有 rowversion，所以**每一轮**（`poll_interval_seconds`）都把扫描范围内的凭证摘要整轮读完，与快照逐张比对；每轮都是完整扫描，删除不必等 `delete_scan_minutes`。
+`GL_accvouch` 无 rowversion，因此**每一轮**（`poll_interval_seconds`）均将扫描范围内的凭证摘要完整读取，与快照逐张比对；每轮均为完整扫描，删除无需等待 `delete_scan_minutes`。
 
 - 扫描范围：操作员凭证年度（见 §5「操作员凭证文件」）的未结账期间（`GL_mend`），再加最近 `gl_closed_periods` 个已结账期间（缺省 1，看得到结账前一刻的改动）。期间 0（期初）不看。
 - `id` 恒为 `0`；`code` 是 `<凭证类别字>-<凭证号>`（如 `记-12`）；
   - 年度、期间在 `prev` / `curr` 里。
   - `ufts` 是链式指纹（上一次的指纹加这一次的状态取 sha256），当不透明值用：审核后弃审再审核，第二次 `audited` 的 `event_id` 也与第一次不同。
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `created` / `deleted` | 扫描范围内出现新凭证 / 凭证不见了 |
 | `audited` / `unaudited` | 审核人空→有 / 有→空 |
@@ -258,7 +258,7 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 ### 应收应付处理
 
-`sources` 含 `arap_process` 时多两个类型 `ar_process`、`ap_process`，读桥的 `arap/process/list`（只跑 SQL，不登录 U8、不占点数）。
+`sources` 含 `arap_process` 时增加两个类型 `ar_process`、`ap_process`，读取桥的 `arap/process/list`（仅执行 SQL，不登录 U8、不占点数）。
 
 一个事件对应**一批处理**：同一侧往来明细（`Ar_Detail` / `Ap_Detail`）里处理方式 `cProcStyle` + 处理号 `cCancelNo` 相同的那些行，不含单据自身的审核行。
 
@@ -266,7 +266,7 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 `id` 是这批的最小 `Auto_ID`，`code` 是处理号，`ufts` 是指纹（当不透明值用）。
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `processed` | 出现新批次（核销、转账、并账、红票对冲、汇兑损益、票据处理等）；`prev` 为 `null` |
 | `cancelled` | 批次被取消（行被删）；`curr` 为 `null`，`prev` 是最后一次看到的样子 |
@@ -317,13 +317,13 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 - 跨年：桥只看操作员凭证年度及以前的期间（`GL_mend`）。
   - 凭证文件写了 `year`、日历进入新年度而它没改时，新年度的批次仍按 `Auto_ID` 发 `processed`，但不在摘要期间里，`vouchered`、`unvouchered`、`cancelled` 都看不到，滑出回看窗口后被静默去掉。
   - 换年度时同时改凭证文件里的 `year`，或不写 `year`（与总账凭证相同）。
-- 看不到：同一轮之间来回变只见最终状态（如制单后又取消制单）；只改了凭证的总账字段（`cGLSign`、`iGLno_id`）而 `cPZid` 没变；未结账期间以外（更早期间）的原地修改。
+- 不可见的变化：同一轮之间来回变更仅可见最终状态（如制单后又取消制单）；仅修改凭证总账字段（`cGLSign`、`iGLno_id`）而 `cPZid` 未变；未结账期间以外（更早期间）的原地修改。
 
 ### 现存量
 
-`sources` 含 `stock` 时多一个类型 `current_stock`，读桥的 `stock/current`（只跑 SQL，不登录 U8、不占点数）。缺省不开，按账套配置。
+`sources` 含 `stock` 时增加一个类型 `current_stock`，读取桥的 `stock/current`（仅执行 SQL，不登录 U8、不占点数）。缺省关闭，按账套配置。
 
-| `kind` | 什么时候 |
+| `kind` | 触发条件 |
 | --- | --- |
 | `created` | 出现新的现存量行（新的仓库、存货、批号、自由项组合）；`prev` 为 `null` |
 | `modified` | 数量、可用量或冻结状态变了。数量减到 0 也是 `modified`，`curr.qty` 为 0 |
@@ -344,11 +344,11 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 
 ### 首次运行
 
-`backfill_events=false`（缺省）时，第一次运行只记下现有单据的快照和水位，不为已有单据发 `created`。之后的变化才发事件。设为 `true` 会把现有单据全部当作 `created` 发一遍。
+`backfill_events=false`（缺省）时，首次运行仅记录现有单据的快照与水位，不为已有单据发送 `created`，后续变更方才触发事件。设为 `true` 时将现有单据全部作为 `created` 发送。
 
-对附加数据源（`arap_process`、`archives`、`gl`、`stock`），`backfill_events` 只对状态库全新时就开着的类型生效：状态库已经有数据之后再开的数据源或档案，即使 `backfill_events=true`，首轮也只记快照，不会把已有的客户、存货、凭证、处理批次整批当作新事件发出。
+对附加数据源（`arap_process`、`archives`、`gl`、`stock`），`backfill_events` 仅对状态库全新时已启用的类型生效：状态库已有数据后新增启用的数据源或档案，即使 `backfill_events=true`，首轮亦仅记录快照，不将已有的客户、存货、凭证、处理批次整批当作新事件发出。
 
-单据类型和票据（`vouchers`、`notes`）仍按各类型自己的首轮判断。
+单据类型和票据（`vouchers`、`notes`）仍按各类型自身的首轮判断。
 
 ### 看不到的变化
 
@@ -356,8 +356,8 @@ rowversion 看不到删除（行已经没了）。服务每隔 `delete_scan_minu
 - 只落在审批流自己的表里、单据表头没变的变化：待办表（`Table_Task`）新增或作废而 `iVerifyStateNew`、`cCurrentAuditor` 都没变（例如同一节点多人审批时有人先办了、代理人变化），不会有 `workflow`。
   - 需要逐条待办时用 `workflow/state` 的 `pending` 对账。
   - 会签或多审批人时 `cCurrentAuditor` 的取值因节点而异，消费方不要假设只有一个审批人。
-- 被拦下没有保存的操作（什么都没写进库）。
-- 同一轮轮询之间来回改（比如审核后又弃审）只能看到最终状态；中间状态不会补发。
+- 被拦截未保存的操作（未写入数据库）。
+- 同一轮轮询之间来回修改（如审核后又弃审）仅可见最终状态；中间状态不会补发。
 - 总账凭证、应收应付处理不在单据类型里，要开对应数据源才看得到（`gl`、`arap_process`，见开头的数据源表）；它们没有 rowversion，靠按期间比对和自增号增量发现变化，各自的局限见对应小节。
 - 票据只改了处理记录（`AP_Note_Sub`）而表头 `Ufts` 没变：看不到，直到表头再被改动（处理回写余额时表头会变，能看到）。
 - 只动了表体、而表头 rowversion 没变的修改：表体有 rowversion 的类型按表头、表体较大的算，能看到；表体没有 rowversion 的类型看不到，直到表头再被改动。
@@ -432,7 +432,7 @@ redis-cli XINFO GROUPS u8co:events:999
 - 有消费组：取每个消费组还需要的最小 ID（有待确认的取其中最小的，否则取 `last-delivered-id`），再取所有消费组里最小的，`XTRIM MINID ~` 只删比它小的。未读、未确认的一条不删。裁完仍超长，说明有消费组落后，`/status` 的 `warnings` 里会写出来，日志也有警告。
 - 没有任何消费组：无从知道谁读过，按 `MAXLEN ~ maxlen` 裁，并记警告日志。**要可靠地消费，请用消费组**（`XREADGROUP` + `XACK`），不要只用 `XREAD`。
 
-不再使用的消费组要删掉（`XGROUP DESTROY`），否则它会让 stream 一直增长。Redis 内存要按「最慢的消费者可能积压多少」来留。
+不再使用的消费组须删除（`XGROUP DESTROY`），否则将导致 stream 持续增长。Redis 内存应按最慢消费者的最大可能积压量预留。
 
 ## 4. 部署
 
@@ -459,7 +459,7 @@ docker compose exec u8co-events u8co-events status
 - 基础镜像按摘要固定；升级 Python 时用 `docker buildx imagetools inspect python:3.12-slim` 查新摘要改 `events/Dockerfile` 和 `api/Dockerfile`（两处相同）。
 - 构建上下文是仓库根目录（要带上 `co/client`），排除规则在 `events/Dockerfile.dockerignore`。
 - 本机 IP 要写进桥的 `allowedClients`。操作员用一个只有查询权限的 U8 账号即可。
-- 用自己的 Redis 时，按 §1 配好持久化。
+- 使用独立 Redis 时，按 §1 配置持久化。
 - HTTP 推送不需要 Redis，容器要能访问接收地址（[§7](#7-http-推送)）。
 
 ### Windows 服务
@@ -490,11 +490,11 @@ uv run u8co-events run
 
 从源码运行时也可以写成 `python -m u8co_events <命令>`。
 
-退出码：0 正常；1 运行中某个线程异常退出（交给容器重启），状态库建不了或打不开，`health.listen` 监听不了（如端口被占用），或 `push-test` 未送达；2 配置错误（含 Redis 持久化不合格）；3 启动时连不上 Redis；4 状态库为空而 Redis 里已有 stream，拒绝启动；7 `push-test` 的结果未知（[§7](#7-http-推送)）。
+退出码：0 正常；1 运行中某个线程异常退出（交由容器重启），状态库无法创建或打开，`health.listen` 无法监听（如端口被占用），或 `push-test` 未送达；2 配置错误（含 Redis 持久化不合格）；3 启动时无法连接 Redis；4 状态库为空而 Redis 中已有 stream，拒绝启动；7 `push-test` 的结果未知（[§7](#7-http-推送)）。
 
 ### Windows 宿主程序
 
-`u8co-events-service.exe` 在 Windows 上把事件服务作为 Windows 服务运行，和 API 服务的宿主程序共用一套代码和一个离线包。运行目录 `<root>` 缺省 `%ProgramData%\U8Co\events`，配置固定为 `<root>\config\config.json`，其中的路径必须是带盘符的绝对路径。系统环境里的 `U8CO_*` 和 `PYTHON*` 不生效。
+`u8co-events-service.exe` 在 Windows 上将事件服务作为 Windows 服务运行，与 API 服务的宿主程序共用一套代码和一个离线包。运行目录 `<root>` 缺省为 `%ProgramData%\U8Co\events`，配置固定为 `<root>\config\config.json`，其中的路径必须是带盘符的绝对路径。系统环境中的 `U8CO_*` 和 `PYTHON*` 不生效。
 
 | 命令 | 作用 | 退出码 |
 | --- | --- | --- |
@@ -516,18 +516,18 @@ uv run u8co-events run
 
 同一监听上另有 `GET /metrics`（Prometheus 文本格式，指标见[监控指标](configuration.md#metrics)），访问规则与 `/status` 相同。
 
-健康检查用只读连接（`mode=ro`）读状态库，不建库、不写库；状态库不存在时返回 503。只看配置里的（账套, 类型），配置里去掉的类型留下的旧记录不算。监听不了这个地址（如端口被占用）时服务不启动，轮询和发布都不开始。
+健康检查使用只读连接（`mode=ro`）读取状态库，不建库、不写库；状态库不存在时返回 503。仅检查配置中的（账套, 类型），配置中移除的类型所留旧记录不计入。无法监听该地址（如端口被占用）时服务不启动，轮询和发布均不开始。
 
-`types[]` 每个（账套, 类型）一行，附加数据源也一样：开了哪些数据源，就多出哪些行——票据 `ar_note`、`ap_note`，应收应付处理 `ar_process`、`ap_process`，总账凭证 `gl_voucher`，现存量 `current_stock`，档案每种一行 `archive:<档案>`（如 `archive:customer`；批次档案须显式订阅，才有 `archive:batch_property`）。
+`types[]` 每个（账套, 类型）占一行，附加数据源亦然：启用对应数据源后即增加对应行——票据 `ar_note`、`ap_note`，应收应付处理 `ar_process`、`ap_process`，总账凭证 `gl_voucher`，现存量 `current_stock`，档案每种一行 `archive:<档案>`（如 `archive:customer`；批次档案须显式订阅，方有 `archive:batch_property`）。
 
 下面「某种单据」的各项检查对这些行同样适用。
 
 不健康（`problems`）的情况：
 
-- 轮询或发布线程退出；发布线程超过 5 分钟没有成功一轮（比如 Redis 或接收地址连不上）；
+- 轮询或发布线程退出；发布线程超过 5 分钟未成功完成一轮（如无法连接 Redis 或接收地址）；
 - 出箱首条事件连续发布失败 5 次以上（报出它的 `event_id`，见 §6 的「发不出去的事件」一条）；
-- 某种单据（或数据源类型）超过 max(10 分钟, 10 个轮询周期) 没有成功轮询；
-- 删除扫描失败（`scan_error`），或超过 max(10 分钟, 3 × `delete_scan_minutes`) 没有完成一次扫描；
+- 某种单据（或数据源类型）超过 max(10 分钟, 10 个轮询周期) 未成功轮询；
+- 删除扫描失败（`scan_error`），或超过 max(10 分钟, 3 × `delete_scan_minutes`) 未完成一次扫描；
 - 24 小时内发现过水位倒退。
 
 启动后的前 max(10 分钟, 10 个轮询周期) 不检查「多久没成功」。
@@ -577,7 +577,7 @@ JSON 文件，未知键直接报错。路径取 `--config`，其次环境变量 
 | `backfill_events` | `false` | 首次运行是否为已有单据发 `created`；附加数据源只对状态库全新时就开着的类型生效（见 §2「首次运行」） |
 | `outbox_high_water` | 100000 | 出箱积压达到这个数就暂停轮询（水位不前移，不丢变化），等发布追上 |
 | `redis.url` | `redis://redis:6379/0` | `redis.*` 只用于 `publisher.kind=redis`。`redis://`、`rediss://` 或 `unix://`；不能带口令（`user:口令@` 或 `?password=` 直接报错） |
-| `redis.password_file` | 空 | Redis 口令文件（0600），口令只能放这里 |
+| `redis.password_file` | 空 | Redis 口令文件（0600），口令仅可存放于此 |
 | `redis.stream_prefix` | `u8co:events:` | stream 名 = 前缀 + 账套 |
 | `redis.maxlen` | 1000000 | stream 超过这个长度才裁剪，且只裁所有消费组都已确认的（见 §3） |
 | `redis.allow_nondurable_redis` | `false` | 见 §1 |
@@ -613,7 +613,7 @@ JSON 对象，权限 0600：
   - `scan_error` 是「主键扫描没有返回任何单据」时看后半句：「仍能读取」或读取出错，查操作员的查询权限和账套；「超过逐张确认上限」，确认该类型单据确实都删了之后，临时调大 `empty_scan_confirm_max`（最大 500）让下一次扫描确认。
 - **水位倒退。** 桥返回的水位比已存的小，说明 U8 库被还原到较早的备份，或凭证指向了别的库。
   - 服务整轮读取全部单据，与快照重新对比（含删除），按对比结果发事件，再用新水位继续。
-  - 整轮读取一张都没有而快照里有单据时（如还原到这类单据还没有的时候），按上面「删除」一节逐张确认（同一个 `empty_scan_confirm_max` 上限和规则）：都不存在才提交删除和新水位；否则这一轮作废、水位不动，`last_error` 写明「水位倒退后的整轮读取没有返回任何单据」和原因。
+  - 整轮读取未返回任何单据而快照非空时（如还原至该类单据尚未创建的时刻），按上文「删除」一节逐张确认（同一个 `empty_scan_confirm_max` 上限和规则）：均不存在方提交删除和新水位；否则本轮作废、水位不动，`last_error` 写明「水位倒退后的整轮读取没有返回任何单据」和原因。
   - 这种确认每个账套、类型每 `delete_scan_minutes` 分钟最多一次（为 0 时每 30 分钟一次；时刻只记在内存里，服务重启后先确认一次）。两次确认之间的轮询照旧整轮读取、报同一个原因（注明上次确认时间），但不调 `vouchers/load`。
   - `status` 记 `watermark_reset_at` 和「旧水位->新水位」，24 小时内健康检查报警。
   - 还原后单据的 `ufts` 可能与还原前用过的值重复，按 `event_id` 去重的消费方可能把个别事件当成重复，请人工核对该时段。
@@ -660,7 +660,7 @@ JSON 对象，权限 0600：
   Start-Service u8co-events
   ```
 
-- **重建。** 想从头来（比如换了账套）：停服务，删状态库文件（连同 `-wal`、`-shm`），再启动。会按 `backfill_events` 重新回填；此前未发出的事件会丢，删除前先用 `status` 确认 `outbox_size` 为 0，且 `warnings` 里没有去掉的账套留下的事件：`outbox_size` 不含它们。要发出它们，把账套加回 `accounts`，发完再重建。
+- **重建。** 需从头开始（例如更换账套）时：停止服务，删除状态库文件（连同 `-wal`、`-shm`），再重新启动。服务将按 `backfill_events` 重新回填；此前未发出的事件会丢失，删除前须先使用 `status` 确认 `outbox_size` 为 0，且 `warnings` 中无已移除账套留下的事件：`outbox_size` 不含它们。如需发出这些事件，须将账套加回 `accounts`，发完再重建。
 - **操作员权限。** 事件服务的操作员须对要轮询的每种类型有查询功能权限，否则该类型每轮 403（`status` 的 `last_error`），水位不前移，其他类型不受影响。
   - 不需要的类型在 `accounts[].types` 中不写即可。
   - 部分类型要求的功能 id（满足其一即可；账套主管不受限）：
@@ -699,7 +699,7 @@ JSON 对象，权限 0600：
 
 ## 7. HTTP 推送
 
-`publisher.kind` 设为 `http` 时，事件服务把每个事件用一次 `POST` 发到你的接收地址，不需要 Redis。请求按 [Standard Webhooks](https://www.standardwebhooks.com/)（对称签名 `v1`）签名，接收方可以用它的现成库，也可以按下面的示例自己验签。
+`publisher.kind` 设为 `http` 时，事件服务将每个事件通过 `POST` 发送至接收地址，无需 Redis。请求按 [Standard Webhooks](https://www.standardwebhooks.com/)（对称签名 `v1`）签名，接收方可使用其现成库，亦可按以下示例自行验签。
 
 轮询、事件内容、`event_id`、出箱和投递语义（§1）与 Redis 发布相同：至少一次，按出箱顺序逐个发送。
 
@@ -719,13 +719,13 @@ JSON 对象，权限 0600：
 
 | 键 | 缺省 | 说明 |
 | --- | --- | --- |
-| `push.url` | 必填 | 接收地址，`http` 或 `https`，可以带路径和查询串；只用 ASCII 字符，不能带账号口令和片段。一个服务只有一个地址；要发给多个接收方时在自己这边分发，或改用 Redis |
+| `push.url` | 必填 | 接收地址，`http` 或 `https`，可带路径和查询串；仅限 ASCII 字符，不得包含账号口令和片段。一个服务仅对应一个地址；需发往多个接收方时由接收侧自行分发，或改用 Redis |
 | `push.secret_file` | 必填 | 签名密钥文件，权限要求同桥密钥文件（0600 或 0400）。内容是 `whsec_` 加 24 到 64 个随机字节的 base64 |
 | `push.ca_file` | 空 | 私有证书机构的 PEM 文件。给出时只信任其中的根证书，空串用系统的根证书 |
 | `push.timeout_seconds` | 10 | 连接和每次收发的超时，1–60 |
 
 - `publisher.batch` 不能与 `kind=http` 同时写：固定每次一个事件，成功一个记一个。
-- `redis` 节用不到。
+- 无需配置 `redis` 节。
 - `https` 地址始终校验证书和主机名。不使用系统代理环境变量。
 - `http` 不加密，签名只保证来源和完整性；跨主机时用 `https`。
 
@@ -748,7 +748,7 @@ chmod 0600 secrets/push.secret          # 容器部署时另需 chown 10001
 | 退出码 | 含义 |
 | --- | --- |
 | 0 | 已送达：接收方应答 2xx |
-| 1 | 未送达：连不上、没有发完，或接收方应答其他状态码 |
+| 1 | 未送达：无法连接、未发完，或接收方应答其他状态码 |
 | 2 | 配置错误 |
 | 7 | 结果未知：请求已发出，连接中断、超时或应答无效，接收方可能已经收到 |
 
@@ -772,9 +772,9 @@ chmod 0600 secrets/push.secret          # 容器部署时另需 chown 10001
 
 ### 接收方
 
-1. 用收到的原始字节验签（不要先解析再序列化），比较用常数时间函数。
-2. `webhook-timestamp` 与本机时间相差超过 5 分钟的拒绝，两边时钟要同步。
-3. **事件落盘后立即应答 `2xx`，之后再处理。** 处理慢或处理失败不要让发送方等：后面的事件都排在这一条之后。
+1. 使用收到的原始字节验签（切勿先解析再序列化），比较使用常数时间函数。
+2. `webhook-timestamp` 与本机时间偏差超过 5 分钟时拒绝，双方时钟须保持同步。
+3. **事件落盘后立即应答 `2xx`，再异步处理。** 处理缓慢或处理失败不应阻塞发送方：后续事件均排在该条之后。
 4. 按 `webhook-id` 去重：同一个事件可能收到不止一次，重复的也应答 `2xx`。
 
 Python（只用标准库，收件箱是一个 SQLite 表，`webhook_id` 为主键）：
@@ -913,13 +913,13 @@ void Store(string id, byte[] body)
 }
 ```
 
-两个示例只演示验签、落盘和去重；正式使用时换成自己的数据库（`webhook-id` 做唯一键），并放在 HTTPS 之后。
+两个示例仅演示验签、落盘和去重；正式使用时应替换为生产数据库（以 `webhook-id` 作为唯一键），并部署在 HTTPS 之后。
 
 ### 发不出去的事件
 
-接收方一直不应答 `2xx` 时（停机、验签失败、时钟偏差超过 5 分钟、证书不受信任等）：
+接收方持续不应答 `2xx` 时（停机、验签失败、时钟偏差超过 5 分钟、证书不受信任等）：
 
-- 首条事件按 1 秒起、每次加倍、最长 60 秒的间隔一直重发；后面的事件排队，不跳过、不丢弃，也没有手工跳过的命令。
+- 首条事件按 1 秒起、每次加倍、最长 60 秒的间隔持续重试；后续事件排队等待，不跳过、不丢弃，亦无手工跳过命令。
 - 连续失败 3 次后日志（ERROR）写出它的 `event_id`、账套、类型和单据 ID；连续 5 次后 `/healthz` 返回 503。日志和 `problems` 里只有状态码或错误类别，不含地址、密钥和应答正文。
 - 出箱达到 `outbox_high_water` 后暂停轮询。
 - 修好接收方（或改正配置并重启）后自动接着发。

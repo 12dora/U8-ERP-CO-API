@@ -12,7 +12,7 @@ types: qm_incoming_check, qm_product_check, qm_other_check
 | `qm_product_check` | 产品检验单（QM04） | 产品报检单，可[合并检验](#merge-check) | 同来料检验单 |
 | `qm_other_check` | 其他检验单（QM15） | 其他报检单 | 没有审批流（`workflow/*` 返回 400），用[审核与弃审](#verify) |
 
-三种检验单都可以修改表头和检验项目（不收 `lines`）。检验单有下游（入库单、不良品处理单）时不能弃审、修改、删除。合格、让步、不良数量之和必须等于检验数量。
+三种检验单均可修改表头和检验项目（不收 `lines`）。检验单有下游（入库单、不良品处理单）时不能弃审、修改、删除。合格、让步、不良数量之和必须等于检验数量。
 
 ## 读取 {#load}
 
@@ -54,7 +54,7 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 | `remaining` | 合格 + 让步 − 累计入库，不小于 0 |
 | `done` | U8 已标为入库完毕（来料 `BPUINFLAG=1`，产品 `BPROINFLAG=1`） |
 | `unqualified` | 不良数量 |
-| `reject_remaining` | 还没有生成不良品处理单的不良数量，已生成时为 0 |
+| `reject_remaining` | 尚未生成不良品处理单的不良数量，已生成时为 0 |
 
 操作员按 U8 字段权限不能查看检验单的数量、单号列时，`merge_sources` 里对应的键省略，键名列在 `masked_fields`。
 
@@ -113,9 +113,9 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 ### 数量 {#update-quantity}
 
 - 送了三个数量中任一个，就按单据已有检验数量 `FQUANTITY` 核对：未送的让步、不良取 0，未送的合格 = 检验数量 − 让步 − 不良，三者之和须等于检验数量，否则 400。
-- 改了数量又未送结论时，结论按不良数量取「合格」或「不合格」。有辅计量单位的单据按单据换算率同时改件数。
-- 单据模板把让步接收原因设为必输时，让步数量大于 0 须有 `creasoncode`（请求带或单据已有，400）；只有不良数量不要求原因。其他检验单修改后没有让步数量时不能填原因，400。
-- 修改后让步数量大于 0 时，产品检验单须有让步接收核准人（请求带 `cyieldercode` 或单据已有），来料检验单在单据模板把它设为必输时须有，否则 400。让步数量改回 0 时接口不清核准人。
+- 修改数量又未送结论时，结论按不良数量取「合格」或「不合格」。有辅计量单位的单据按单据换算率同时改件数。
+- 单据模板将让步接收原因设为必输时，让步数量大于 0 须有 `creasoncode`（请求带或单据已有，400）；只有不良数量不要求原因。其他检验单修改后没有让步数量时不能填原因，400。
+- 修改后让步数量大于 0 时，产品检验单须有让步接收核准人（请求带 `cyieldercode` 或单据已有），来料检验单在单据模板将其设为必输时须有，否则 400。让步数量改回 0 时接口不清核准人。
 - 单据已有的 `chdefine11`–`chdefine16` 原样写回。
 
 ### 检验项目 {#update-items}
@@ -236,19 +236,19 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 | 审批流 | 响应带 `wf`，新单未提交审批，之后走 `workflow/submit` | 没有审批流，响应没有 `wf`；新单未审核，可用[审核](#verify) |
 | 响应另有 | `wf` | `items`（检验项目行数） |
 
-表头缺省：`cChkConclusion` 不良数为 0 时「合格」，否则「不合格」；`fDtQuantity`（抽检量）缺省 1，大于 0；`dYieldDate` 缺省检验日期。有让步数量时，产品检验单必须有 `cYielderCode`，来料检验单在单据模板把它设为必输时必须有，否则 400。
+表头缺省：`cChkConclusion` 不良数为 0 时「合格」，否则「不合格」；`fDtQuantity`（抽检量）缺省 1，大于 0；`dYieldDate` 缺省检验日期。有让步数量时，产品检验单必须有 `cYielderCode`，来料检验单在单据模板将其设为必输时必须有，否则 400。
 
-- 一张检验单一个存货，只能 1 行。三个数量都不小于 0，三者之和须等于 `quantity`（400）；省略 `fRegQuantity` 时取 `quantity` 减另外两项。给了 `cCheckPersonCode` 须是存在的人员编码，否则 400。
+- 一张检验单一个存货，只能 1 行。三个数量均不小于 0，三者之和须等于 `quantity`（400）；省略 `fRegQuantity` 时取 `quantity` 减另外两项。给了 `cCheckPersonCode` 须是存在的人员编码，否则 400。
 - `items`：1 到 50 项，每项 `cChkItemCode`、`cChkGuideCode` 必填，可带 `cCheckValue`（检验值）、`cTargetQJug`（只能是「合格」或「不合格」），字符串最长 60，同一项目加指标重复 400。带 `items` 时整组替换；缺省为方案里的全部项目，检验值取标准值、判定「合格」。
 - 来料、产品检验单的单号由接口按单据编号规则分配。U8 回写报检单行的累计检验数量，检完时标记已检验；其他检验单只回写已检验标记，累计检验数量不变。
-- U8 单据模板必输而请求未给、接口也推不出的字段一次列出全部：`400 bad_request` 缺少必输字段 x（U8 单据模板设置为必输）。账套模板常把扩展自定义项（如 `chDefine11`–`chDefine13`）设为必输，须由调用方传入。U8 拒绝 `409 u8_rejected`，`message` 是 U8 原文。
+- U8 单据模板必输而请求未给、接口也推不出的字段一次列出全部：`400 bad_request` 缺少必输字段 x（U8 单据模板设置为必输）。账套模板常将扩展自定义项（如 `chDefine11`–`chDefine13`）设为必输，须由调用方传入。U8 拒绝 `409 u8_rejected`，`message` 是 U8 原文。
 - 保存由 U8 自行提交：调用异常且回读不到新单 `504 outcome_unknown`，先按报检单核对再决定是否重发。预演在必输项核对之后、取号之前停止。
 
 通用规则见 [参照生单](../../guide/vouchers.md#generate)。
 
 ### 合并检验 {#merge-check}
 
-一张来料或产品检验单（`BMERGECHECKFLAG=1`）检验多条同类报检行，每条来源一行合并明细；之后可按明细参照生成[不良品处理单](reject.md#generate)；来料检验单还可按明细生成[采购入库](../stock/purchase-in.md#generate-qm-incoming-check)，产品检验单可按明细生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 是 `qm_incoming_check` 或 `qm_product_check`。
+一张来料或产品检验单（`BMERGECHECKFLAG=1`）检验多条同类报检行，每条来源一行合并明细；之后可按明细参照生成[不良品处理单](reject.md#generate)；来料检验单另可按明细生成[采购入库](../stock/purchase-in.md#generate-qm-incoming-check)，产品检验单可按明细生成[产成品入库](../stock/product-in.md#generate)。请求用 `source_ids` 代替 `id`，`type` 是 `qm_incoming_check` 或 `qm_product_check`。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "qm_product_check",
@@ -309,9 +309,9 @@ type: qm_incoming_check, qm_product_check, qm_other_check
 - 质量单据读取登录子系统 `SA`，写入走 U8 质量管理组件，登录子系统 `QM`。表头、表体的字段按 U8 模板字段名大写。
 - 来料、产品检验单模板为 VT 353 / 354，其他检验单 365。必输项由模板设置。
 - 来料、产品检验单的修改经 `VoucherOperate(…, "update", …)`，其他检验单经 VO 的 `UpdateVoucher`，均由 U8 自行提交；`dry_run` 只做校验（模式 `validate`）。
-- 修改结果确认：`ufts` 已变、请求的字段都读到、对应报检单行的累计检验数量和检验标记未变才算成功。`ufts` 未变 `409 u8_rejected`（U8 原文）；`ufts` 已变但有不符或 U8 报错 `504 outcome_unknown`（已修改，不要重投，先用 `idempotency/get` 或回读核对）。检验单的修改人由 U8 写。
+- 修改结果确认：`ufts` 已变、请求的字段都读到、对应报检单行的累计检验数量和检验标记未变才算成功。`ufts` 未变 `409 u8_rejected`（U8 原文）；`ufts` 已变但有不符或 U8 报错 `504 outcome_unknown`（已修改，请勿重试，先用 `idempotency/get` 或回读核对）。检验单的修改人由 U8 写。
 - 审批中修改：通过四项检查后，桥先让 U8 载入单据并核对审批中修改权限（U8 拒绝 `409 u8_rejected`，原文），再按「重新编辑」打开单据，保存仍走 `update`。保存后在新连接上回读，审批状态或待办任务有变化按 `504 outcome_unknown` 处理。U8 本身不拦已审核的其他检验单，这些闸门由桥做。
-- 其他检验单（`UFQMCo.clsOtherCheckVoucherCO`，基于 VO 的接口）审核、弃审用 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），生单用 `AddVoucher`，删除 `GetTheVoucher` 后 `DelVoucher`；均由 U8 自己提交。
+- 其他检验单（`UFQMCo.clsOtherCheckVoucherCO`，基于 VO 的接口）审核、弃审用 `AuditVoucher` / `UnAuditVoucher`（先 `GetTheVoucher` 载入），生单用 `AddVoucher`，删除 `GetTheVoucher` 后 `DelVoucher`；均由 U8 自行提交。
 - 其他检验单没有来源单据：不写 `CSOURCE`、`SOURCEID`、`SOURCEAUTOID`、`SOURCECODE`；检验类型取报检单的（`OTH`）；`ISWFCONTROLLED`、`IVERIFYSTATE`、`IVERIFYSTATENEW` 都写 0。单号按 U8 编号规则取（卡片 QM15），取号不退。保存后在新连接上按报检单行（`INSPECTAUTOID`）查找新单，核对制单人、检验项目行数等于方案行数、报检单行 `BFLAG=1`；不符 `504 outcome_unknown`。
 - 来料、产品检验单生单：单号由桥分配；保存后在新连接上回读新单。新检验单未提交审批，`wf`：`controlled` 是否受审批流控制、`verify_state_new` 为 0。
 - 合并检验保存：U8 组件 `clsArrCheckCO`（来料）/ `clsProCheckCO`（产品）的 `AddVoucherWithMergeDetail`（检验单 VO + 合并明细 VO），写合并明细 `QMMergeCheckDetail` 并回写来源行 `FSUMCHECKQTY` / `BFLAG`，由 U8 自行提交；`dry_run` 只做校验，`detail.input` 另带 `merge_details`。

@@ -6,7 +6,7 @@
 
 U8+ 的保存、审核、生单等业务逻辑封装在一组 32 位 COM 业务组件中，U8 客户端即通过它们处理单据。组件名多含 `CO`（如销售 `VoucherCO_Sa`、采购 `VoucherCO_PU`、库存 `USERPCO.VoucherCO`），二次开发中通称「CO 接口」。
 
-CO 接口只能在装有 U8 的 Windows 主机上以 COM 方式调用。本项目将其封装为 REST API，跨语言、跨平台的系统均可直接接入。
+CO 接口仅可在安装了 U8 的 Windows 主机上以 COM 方式调用。本项目将其封装为 REST API，跨语言、跨平台的系统均可直接接入。
 
 **一次写入的执行过程**
 

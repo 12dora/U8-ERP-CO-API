@@ -33,9 +33,9 @@ POST idempotency/get
 | `state` | `ok`（第一次成功）、`outcome_unknown`（结果未知，要按业务内容核对）、`in_flight`（第一次还在执行） |
 | `status` | 第一次请求的 HTTP 状态。经 API 时是 API 会返回的状态（桥的 500 对应 502 等） |
 | `created_utc` | 第一次请求到达的时间（UTC） |
-| `response` | 第一次的响应体，`in_flight` 时没有。经 API 时非 2xx 的响应换成 API 错误体 `{"error":{…}}`，见 [错误码](../../guide/errors.md) |
+| `response` | 第一次的响应体，`in_flight` 时没有。经 API 时非 2xx 的响应转换为 API 错误体 `{"error":{…}}`，见 [错误码](../../guide/errors.md) |
 
-- 读路由；登录照常校验，不调用业务组件、不进写闸门、不加单据锁。只读账套上写路由一律被拒绝，但仍可用本接口查询以前的结果。
+- 读路由；登录正常校验，不调用业务组件、不进写闸门、不加单据锁。只读账套上写路由一律被拒绝，但仍可用本接口查询以前的结果。
 - 记录绑定操作员和调用方：只有第一次请求的 U8 操作员（去空格、不分大小写）和同一信任项、同一客户端查得到，其他人（即使同一令牌、同一账套）得到 `found: false`。
 - `found: false` 不等于「没有写入」：第一次请求没带幂等键、或以不占用键的结果结束时也查不到。`state` 为 `outcome_unknown` 时仍要按业务内容核对。
 - 成功的记录保留 24 小时，结果未知的保留 72 小时，见 [写入](../../guide/writes.md#idempotency)。
@@ -56,7 +56,7 @@ POST idempotency/get
 <details markdown="1"><summary>U8 实现</summary>
 
 - 登录子系统跟原路由走：`/u8co/v1/gl/` 下的路由按 `GL`，其余按 `AS`。
-- API 把 `path` 转成桥路径 `route`，加上 `idempotency_key` 和 `caller` 转给桥。
+- API 将 `path` 转换为桥路径 `route`，加上 `idempotency_key` 和 `caller` 转给桥。
 
 </details>
 
@@ -96,7 +96,7 @@ POST idempotency/status
 | `fenced` | `not_executed` 时为 `true` |
 | `atomic` | `executed` 时：`true` 表示台账行与单据在同一事务里提交 |
 | `doc_kind`、`doc_id`、`doc_code` | `executed` 时的单据种类、主键、编号（知道时） |
-| `doc_exists` | 单据现在是否还在；种类不认识或查不了时省略 |
+| `doc_exists` | 单据当前是否仍存在；种类不认识或无法查询时省略 |
 | `body_sha` | 原请求业务内容的摘要 |
 | `route` | 执行时的路径（如 `/v1/co/vouchers/create`） |
 | `created_at` | 台账行的写入时间（UTC） |
@@ -106,7 +106,7 @@ POST idempotency/status
 | --- | --- |
 | `nonatomic` | 开始执行过、结果不明（如 U8 组件自行提交的路由） |
 | `ledger_unavailable` | 台账不可用 |
-| `store_unavailable` | 幂等记录读不了 |
+| `store_unavailable` | 无法读取幂等记录 |
 | `outcome_unknown` | 当时结果未知 |
 | `orphaned` | 执行中服务中断 |
 | `fence_broken` | 已封存又出现执行记录，需人工核对 |

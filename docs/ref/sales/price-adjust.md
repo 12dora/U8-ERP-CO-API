@@ -4,7 +4,7 @@ summary: 销售管理的存货调价记录，只读。
 types: inventory_price_adjust
 ---
 
-存货调价单（`inventory_price_adjust`，销售管理卡片 SA18）记录存货销售价格的调整，审核后 U8 把新价写进存货价格表，可用 [`reports/price_list`](../reports/sales.md)（`kind=inventory`）查询。
+存货调价单（`inventory_price_adjust`，销售管理卡片 SA18）记录存货销售价格的调整，审核后 U8 将新价写入存货价格表，可用 [`reports/price_list`](../reports/sales.md)（`kind=inventory`）查询。
 
 本类型只读：读取、列表、查询可用，所有写路由（新增、修改、删除、审核、关闭、生单）一律 400。行主键是 `SA_InvPriceJustDetail.autoid`，主键是 `SA_InvPriceJustMain.id`。通用规则见[单据通用规则](../../guide/vouchers.md)。
 

@@ -1,10 +1,10 @@
 ---
 title: 货位调整
-summary: 在同一仓库内把存货从一个货位挪到另一个货位；另可取消库存单据已指定的货位。
+summary: 在同一仓库内将存货从一个货位调整至另一个货位；另可取消库存单据已指定的货位。
 types: position_adjust
 ---
 
-货位调整单（`position_adjust`，U8 单据类型 19）在同一仓库内把存货从调出货位挪到调入货位，不改变仓库现存量。新增、修改、审核、弃审、删除都是普通写入。
+货位调整单（`position_adjust`，U8 单据类型 19）在同一仓库内将存货从调出货位调整至调入货位，不改变仓库现存量。新增、修改、审核、弃审、删除均为普通写入。
 
 保存时 U8 不写货位台账，审核时才写；弃审退回。货位调整单只用于货位管理仓库。
 
@@ -128,7 +128,7 @@ type: position_adjust
 
 - 只改未审核的单据：已审核 `409`「单据已审核」，审批流在途 `409 workflow_enabled`。
 - 表头可改 `cwhcode`、`ddate`、`cdepcode`、`cpersoncode`、`cmemo`、`cdefine1`–`cdefine16`；行的字段名单同新增，`line_id` 是 `autoID`，不能修改已有行的存货编码（`400`「不能修改存货编码，请删除该行后新增」）。
-- 接口按改完的整张单据做与新增相同的核对，对每一行做，不只是改动的行。本来就不符合新增规则的单据（有代管结存的调出货位、不在本仓库的货位等），连只改备注也 `400` / `409`，请在 U8 客户端修改。
+- 接口按改完的整张单据做与新增相同的核对，对每一行做，不只是改动的行。原本即不符合新增规则的单据（有代管结存的调出货位、不在本仓库的货位等），连只改备注也 `400` / `409`，请在 U8 客户端修改。
 - `400` 的 `field` 里 `lines.N` 的 N 是改完之后的行序（按行号排序，从 0 起），不是请求 `lines` 的下标。
 - 行操作见 [行操作](../../guide/vouchers.md#lines)。
 
@@ -206,13 +206,13 @@ type: purchase_in, other_in, other_out, product_in, material_out, sale_out
 
 - 成功响应 `cleared` 是删除的货位记录行数；整单取消时没有 `line_id`。
 - 已审核、已记账的单据可以取消。期初结存单、货位调整单、调拨单、形态转换单、调拨申请单、盘点单不支持。
-- 预演（`dry_run`）照常执行后回滚。支持 [幂等键](../../guide/writes.md#idempotency)；单据锁与修改该单据相同。
+- 预演（`dry_run`）正常执行后回滚。支持 [幂等键](../../guide/writes.md#idempotency)；单据锁与修改该单据相同。
 
 | 错误 | 说明 |
 | --- | --- |
 | `400 bad_request` | 类型不支持（经 API 时请求校验就失败）；`line_id` 不是本单据的行，「明细行不存在」，`field` 为 `line_id` |
 | `404 not_found` | 单据不存在 |
-| `409 state_mismatch` | 「单据没有指定货位」：仓库未启用货位管理，或本单（本行）没有货位记录 |
+| `409 state_mismatch` | 「单据未指定货位」：仓库未启用货位管理，或本单（本行）没有货位记录 |
 | `409 period_closed` | 「库存已结账的月份不能取消货位」：单据日期所在会计期间库存已结账 |
 | `409 u8_rejected` | 货位结存会变为负数，整笔回滚：整单带 U8 原文，按行为「U8 拒绝取消该行货位（货位结存不允许为负）」；回读不一致「U8 取消货位的结果与请求不一致」 |
 | `504 outcome_unknown` | U8 结束了事务且结果无法核对，先读取单据核对 |
@@ -225,11 +225,11 @@ type: purchase_in, other_in, other_out, product_in, material_out, sale_out
 
 - 命令行 `position-clear --type other_out --id N [--line-id M]`，可加 `--dry-run`、`--idempotency-key`。
 - 货位调整单（表 `AdjustPVouch` / `AdjustPVouchs`，卡片 0313）新增走 `USERPCO.VoucherCO.Insert("19")`，空白模板取视图 `AdjustPM` / `AdjustPD`，`VT_ID` 取卡片 0313 的缺省模板（未设置时 113），单号按卡片 0313 的编号规则取。审核、弃审用 9 参 `Verify` / `UnVerify`，不生单。
-- 保存后、提交前在同一事务里回读：新主键能读到，表头仓库、表体行数和逐行的存货、调出货位、调入货位、批号、数量与请求一致，还没有货位台账，涉及的货位结存没有变；不符回滚 `409 u8_rejected`。修改同样回读整张单据（逐行不看行号，另核对自由项）。
+- 保存后、提交前在同一事务里回读：新主键能读到，表头仓库、表体行数和逐行的存货、调出货位、调入货位、批号、数量与请求一致，尚无货位台账，涉及的货位结存没有变；不符回滚 `409 u8_rejected`。修改同样回读整张单据（逐行不看行号，另核对自由项）。
 - 审核时 U8 写货位台账 `InvPosition`（`cvouchtype=19`，每行一出、一入两条）并改货位结存 `InvPositionSum`，弃审退回。结存按 `InvPositionSum` 合计。
 - 删除前如有货位台账，先 `ClearPosition`，再以 `bList=true` 删除。
 - 读取是 SQL：表头、表体照表，`positions` 读自货位台账。
-- 取消货位：在接口自己的事务里调 U8 库存组件，整单 `USERPCO.VoucherCO.ClearPosition`，一行 `SavePositionByTempTable`（只带该行要去掉的货位记录）；删除货位台账 `InvPosition`、回写货位结存 `InvPositionSum`、清空表体行 `cPosition`。提交前在同一事务里回读，涉及行的货位记录和 `cPosition` 都清空、其他行的货位记录没有变才提交，否则回滚 `409 u8_rejected`。U8 组件不检查会计期间和记账，会计期间已结账由接口自己拒绝。
+- 取消货位：在接口自身的事务内调 U8 库存组件，整单 `USERPCO.VoucherCO.ClearPosition`，一行 `SavePositionByTempTable`（只带该行需清除的货位记录）；删除货位台账 `InvPosition`、回写货位结存 `InvPositionSum`、清空表体行 `cPosition`。提交前在同一事务里回读，涉及行的货位记录和 `cPosition` 都清空、其他行的货位记录没有变才提交，否则回滚 `409 u8_rejected`。U8 组件不检查会计期间和记账，会计期间已结账由接口自行拒绝。
 - 客户端函数 `position_clear(call, kind, line_id=None, idempotency_key=None)`，`call.doc_id` 是单据主键。
 
 </details>

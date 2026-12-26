@@ -66,13 +66,13 @@ types: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_rejec
 | `409 already_submitted` | 已经提交 |
 | `409 not_submitted` | 未提交或没有在途实例 |
 | `409 not_current_approver` | 当前操作员不是待办人；操作员未关联人员时 `message` 为「操作员未关联人员」 |
-| `504 outcome_unknown` | U8 的审批服务自行提交，返回成功（或调用异常）后在新连接上回读审批状态，既不是目标状态也不是原状态。先用 [`workflow/state`](#state) 核对，不要直接重试 |
+| `504 outcome_unknown` | U8 的审批服务自行提交，返回成功（或调用异常）后在新连接上回读审批状态，既不是目标状态也不是原状态。先用 [`workflow/state`](#state) 核对，请勿直接重试 |
 
 回读仍是原状态且调用异常时，按 U8 拒绝 `409` 处理。
 
 ## 对接待办系统 {#integration}
 
-给即时通讯或待办系统建待办：订阅事件服务的 `workflow` 事件（见 [事件](../../events.md)）得知哪张单据的审批状态或当前审核人变了，再用 `workflow/state` 的 `pending`（每个待办人的 `person`、`operator`、`task_id`）决定给谁建、撤哪条。某个操作员自己的待办清单用 [`workflow/tasks`](#tasks)。
+给即时通讯或待办系统建待办：订阅事件服务的 `workflow` 事件（见 [事件](../../events.md)）得知哪张单据的审批状态或当前审核人变了，再用 `workflow/state` 的 `pending`（每个待办人的 `person`、`operator`、`task_id`）决定给谁建、撤哪条。某个操作员自身的待办清单用 [`workflow/tasks`](#tasks)。
 
 审批引擎会尝试向 U8 移动端推送消息：缺省不推送，桥配置 `config.json` 设 `"mobilePush": true` 时推送（见 [配置](../../configuration.md)）。这个开关只管经本接口审批时是否推送，与待办上的 `mobile`（节点在 U8 里是否配了移动审批）无关。
 
@@ -146,7 +146,7 @@ type: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject
 
 ## 提交审批 {#submit}
 
-把质量单据提交到审批流。不能带 `opinion`。
+将质量单据提交至审批流。不能带 `opinion`。
 
 ```op
 POST workflow/submit
@@ -235,7 +235,7 @@ type: qm_incoming_check, qm_product_check, qm_incoming_reject, qm_product_reject
 
 ## 退回提交人 {#return}
 
-把单据退回提交人。`opinion` 必填，最长 500 字。
+将单据退回提交人。`opinion` 必填，最长 500 字。
 
 ```op
 POST workflow/return

@@ -11,13 +11,13 @@ summary: 完成第一次调用：准备令牌、健康检查、登录检查、�
 
 - 请求为 `POST https://u8co.example.com/v1/co/<路由>`，带 `Authorization: Bearer <令牌>` 和 `Content-Type: application/json`。
 - 请求体都带 `acc`、`operator`、`password`，`year`、`date` 可省，见 [请求约定](conventions.md#common-params)。
-- 口令不要写在命令行里。下面把请求体放在文件里，用 `curl -d @文件` 发送。
+- 口令切勿写在命令行中。下文将请求体保存为文件，使用 `curl -d @文件` 发送。
 
 ## 1. 准备令牌
 
-令牌是 API 服务的管理员给你的调用方密钥（`u8co_` 开头），或身份提供方签发的 OIDC 访问令牌。它要有读权限（只读调用）或写权限，见 [认证与令牌](auth.md)。
+令牌为 API 服务管理员签发的调用方密钥（`u8co_` 开头），或身份提供方签发的 OIDC 访问令牌。令牌须具备读权限（只读调用）或写权限，见 [认证与令牌](auth.md)。
 
-调用方密钥存成只有自己可读的文件：
+将调用方密钥保存为仅当前用户可读的文件：
 
 ```bash
 TOKEN=$(cat ~/.config/u8co/api-token)
@@ -42,7 +42,7 @@ curl -s -H "Authorization: Bearer $TOKEN" https://u8co.example.com/v1/co/health
 {"ok": true, "version": "1", "license": "ok", "replicated_writes": false}
 ```
 
-返回 503 `unavailable` 说明桥没配置、连不上，或两端密钥不一致。字段说明见 [健康检查](../ref/system/health.md)。
+返回 503 `unavailable` 说明桥未配置、无法连接，或双方密钥不一致。字段说明见 [健康检查](../ref/system/health.md)。
 
 ## 3. 登录检查
 
@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 {"ok": true, "operator": "op001", "operator_name": "示例操作员"}
 ```
 
-失败时看 [错误码](errors.md)：422 `login_failed` 是账套、年度、操作员或口令不对，403 `account_not_allowed` 是账套不在白名单。
+失败时查阅 [错误码](errors.md)：422 `login_failed` 表示账套、年度、操作员或口令无效，403 `account_not_allowed` 表示账套不在白名单。
 
 ## 4. 读一张单据
 
@@ -89,7 +89,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d
 
 为客户「甲公司」新增一张销售订单，存货为「示例存货」（规格 X1）。从这一步起，请求体省略 `acc`、`operator`、`password`。
 
-`archives/resolve`（读权限）把名称换成编码：
+`archives/resolve`（读权限）将名称转换为编码：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…", "date": "2026-01-15",
@@ -113,10 +113,10 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d
 ```
 
 - `exact` 可直接使用。
-- `partial`（这里是名称「示例存货」+ 规格「X1」的包含匹配）须先由用户确认。
-- `ambiguous` 时把 `candidates` 交给用户选择，不要自行决定；`more: true` 表示候选未列全。
+- `partial`（本例为名称「示例存货」+ 规格「X1」的包含匹配）须先由用户确认。
+- `ambiguous` 时将 `candidates` 交由用户选择，切勿自行决定；`more: true` 表示候选未列全。
 
-`GET /v1/co/meta` 给出每种单据可写的字段、行数上限、字段到档案的对照（`field_refs`）和各操作的预演模式。要给人看中文名、必填项和枚举值，调用 `meta/fields`（按本账套的单据模板）：
+`GET /v1/co/meta` 返回每种单据可写的字段、行数上限、字段与档案的对照（`field_refs`）及各操作的预演模式。需展示中文名、必填项和枚举值时，调用 `meta/fields`（按当前账套的单据模板）：
 
 ```json
 {"type": "sale_order", "op": "create"}
@@ -135,7 +135,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d
 
 ## 6. 预演新增
 
-加 `dry_run: true`：桥照常登录、检查、加锁，走到写库为止，不写入，回滚后返回「正式写入会是什么结果」。需要令牌带写权限。`create.json`：
+附加 `dry_run: true`：桥照常登录、检查、加锁，至写库步骤前中止，回滚后返回预期写入结果。需要令牌具备写权限。`create.json`：
 
 ```json
 {"acc": "801", "operator": "op001", "password": "…", "type": "sale_order", "dry_run": true,
@@ -155,7 +155,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
            "lines": [{"cinvcode": "A01", "iquantity": 10.0, "itaxunitprice": 1.13, "isum": 11.3}],
            "lines_total": 1}],
  "warnings": ["number_may_skip", "locks_held"],
- "message": "预演完成，已回滚，没有写入"}
+ "message": "预演完成，已回滚，未写入"}
 ```
 
 核对 `docs` 里的客户、存货、数量和价税合计。
@@ -190,18 +190,18 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | `retryable: true`（如 429 `busy`、`rate_limited`，503 `busy_timeout`、`u8_license_full`） | 请求未执行。按 `Retry-After` 等待后原样重发，写请求沿用同一个幂等键；设置重试上限 |
 | 504 `outcome_unknown`、网络中断 | 写入可能已生效，不要直接重发。用 `idempotency/get`（`{"path": "/v1/co/vouchers/create", "key": "<原键>"}`）查询首次结果：`state: "ok"` 即已成功；`in_flight` 稍后再查；`found: false` 先按业务内容核对，确认未生效后用同一个键重发 |
 | 400 | 按 `field` 和 `message` 修正请求后重发（4xx 不占用幂等键） |
-| 409 | 业务状态不符（`state_mismatch`、`u8_rejected`、`workflow_enabled`、`stock_shortage` 等）。先读取现状，把 `message` 交给用户，不要原样重发 |
+| 409 | 业务状态不符（`state_mismatch`、`u8_rejected`、`workflow_enabled`、`stock_shortage` 等）。先读取现状，将 `message` 反馈给用户，切勿原样重发 |
 | 同一个键、请求内容不同 | 409 `idempotency_mismatch`：恢复原内容，或确认首次未生效后换新键 |
 
 `idempotency/get` 须使用与首次请求相同的调用方和 U8 操作员。完整的错误码与重试规则见 [错误码](errors.md#retry)、[幂等键](writes.md#idempotency)。
 
-## 接着做什么
+## 后续参考
 
-| 想做的事 | 去哪里 |
+| 目标 | 文档 |
 | --- | --- |
-| 看哪些单据支持哪些操作 | [支持总览](matrix.md) |
-| 把采购、生产、仓储单据串起来 | [采购、生产与仓储流程](flows.md) |
+| 查询各单据支持的操作 | [支持总览](matrix.md) |
+| 串联采购、生产、仓储单据流程 | [采购、生产与仓储流程](flows.md) |
 | 名称转编码、字段中文名、必填项 | `archives/resolve`、[字段标签](../ref/system/meta.md#fields) |
-| 出错怎么处理、什么时候能重试 | [错误码](errors.md) |
+| 错误处理与重试规则 | [错误码](errors.md) |
 | 从命令行或 Python 直接调用桥 | [Python 客户端](../client.md) |
-| 让 AI 代理使用 | [MCP 服务](../mcp.md) |
+| 供 AI 代理调用 | [MCP 服务](../mcp.md) |

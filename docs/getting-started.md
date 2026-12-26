@@ -1,6 +1,6 @@
 # 部署
 
-系统由两个服务组成：桥（安装程序和管理工具中称「U8 连接服务」）装在 U8 应用服务器上，登录 U8 并执行读写；API 服务对外发布 `/v1/co/*`，可以与桥同机，也可以装在另一台 Windows 或 Linux 计算机上。
+系统由两个服务组成：桥（安装程序和管理工具中称「U8 连接服务」）安装于 U8 应用服务器，负责登录 U8 并执行读写；API 服务对外发布 `/v1/co/*`，可与桥同机部署，也可安装于其他 Windows 或 Linux 计算机。
 
 本文说明部署方式的选择、环境要求、部署后的核对和账套准备。**先只开放测试账套，不要在正式账套上试验写入。**
 
@@ -18,9 +18,9 @@
 
 | 项 | 要求 |
 | --- | --- |
-| U8 | 已授权的 U8+ 安装。本项目在 U8+ V18.0 上开发和测试，其他版本未经验证；环境检查认出其他版本或认不出版本时只给提示，不阻止安装、启动和写入。使用前核对你的 U8 许可是否允许此类集成（[常见问题](faq.md)） |
+| U8 | 已授权的 U8+ 安装。本项目在 U8+ V18.0 上开发和测试，其他版本未经验证；环境检查识别出其他版本或无法识别版本时仅作提示，不阻止安装、启动和写入。使用前请核对 U8 许可是否允许此类集成（[常见问题](faq.md)） |
 | 测试账套 | 一个专用测试账套，与正式账套隔离 |
-| 桥所在主机 | 装有 U8 应用服务器组件的 Windows Server（或装有同版本 U8、能创建 U8 业务 COM 组件的 Windows 主机） |
+| 桥所在主机 | 安装了 U8 应用服务器组件的 Windows Server（或安装了同版本 U8、可创建 U8 业务 COM 组件的 Windows 主机） |
 | .NET Framework | 4.8（注册表 `Release` ≥ 528040）。编译使用系统自带的 `C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe`，无需安装 SDK |
 | 位数 | 桥为 32 位（`/platform:x86`），因为 U8 业务组件是 32 位进程内 COM |
 | PowerShell | 64 位的 Windows PowerShell 5.1 或 PowerShell 7 |
@@ -31,7 +31,7 @@
 | API 服务主机 | Windows 服务方式（自带 Python）、Docker，或 Python 3.12 以上（使用 [uv](https://docs.astral.sh/uv/)）；能访问桥的端口 |
 | 身份提供方 | 可选，见 [调用方认证](authentication.md)。使用时须是支持 client credentials 的 OIDC 提供方，API 主机能访问它的 JWKS |
 
-不要把安装包放在 U8 安装目录或 U8 所在的非系统盘上，安装脚本拒绝在那里写文件。
+切勿将安装包放置于 U8 安装目录或 U8 所在的非系统盘，安装脚本会拒绝在该位置写入文件。
 
 ## 调用方认证 {#auth}
 
@@ -52,11 +52,11 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/v1/co/health
 
 | 结果 | 原因 |
 | --- | --- |
-| 401 `unauthorized` | 调用方密钥未知、不对、已停用、已到期或来源地址不符，原因见 API 审计行的 `auth_reason`；OIDC 令牌的 `iss` / `aud` 不在信任配置中，或签名、`kid`、算法、有效期不对 |
-| 403 `forbidden` | 密钥或令牌没有权限，或只有只读权限却调用了写路由 |
+| 401 `unauthorized` | 调用方密钥未知、无效、已停用、已到期或来源地址不符，原因见 API 审计行的 `auth_reason`；OIDC 令牌的 `iss` / `aud` 不在信任配置中，或签名、`kid`、算法、有效期无效 |
+| 403 `forbidden` | 密钥或令牌无权限，或仅具只读权限却调用了写路由 |
 | 403 `account_not_allowed` | 账套不在 `U8CO_ACCOUNTS`、密钥的 `accounts` 或令牌的 `accounts_claim` 中；由桥返回时，账套不在桥的 `allowedAccounts` 中 |
 | 403 `account_read_only` | 账套在只读账套名单中，却调用了写路由 |
-| 503 `unavailable` | 桥地址或密钥未配置、连不上桥，或两端密钥不一致 |
+| 503 `unavailable` | 桥地址或密钥未配置、无法连接桥，或双方密钥不一致 |
 | 422 `login_failed` | 登录检查时 U8 拒绝了登录，`message` 为 U8 原文 |
 
 核对通过后，按 [快速开始](guide/quickstart.md) 在测试账套上完成登录检查、读取、预演和第一次写入。
@@ -100,7 +100,7 @@ python3 -m co.client.u8co_client report-account-readiness --acc 801 --year 2026 
 
 `status` 为 `ok`、`warn`、`fail`、`unknown` 之一；`overall` 取最差的一项（`fail` > `unknown` > `warn` > `ok`）。
 
-`unknown` 多半是桥使用的 SQL 登录读不了 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [账套体检](ref/reports/system.md#account_readiness)。
+`unknown` 通常是因为桥使用的 SQL 登录无法读取 `UFSystem`：授予其 `UFSystem` 的 `SELECT` 权限。字段说明见 [账套体检](ref/reports/system.md#account_readiness)。
 
 | 检查项（按响应 `checks` 的顺序） | 小节 |
 | --- | --- |
@@ -120,7 +120,7 @@ python3 -m co.client.u8co_client report-account-readiness --acc 801 --year 2026 
 
 在 U8 打过补丁之后才新建或引入的账套，没有经过补丁的数据库升级：缺 `UA_PatchList`，也缺补丁增加的列（如 `WFAudit.signatureid`），业务组件会报「列名无效」。
 
-**处理：** 在数据库服务器上以 32 位运行 `<U8 安装目录>\Admin\UFDBTMP\DBEnginSys.exe -all`，在「获取账套」中先全部取消，只勾选该账套的数据库。它同时会重跑 UFSystem 和工作流库的补丁脚本（可重复执行）。
+**处理：** 在数据库服务器上以 32 位运行 `<U8 安装目录>\Admin\UFDBTMP\DBEnginSys.exe -all`，在「获取账套」中先全部取消，仅勾选该账套的数据库。该工具同时会重新执行 UFSystem 和工作流库的补丁脚本（可重复执行）。
 
 **判定：** 账套库没有 `UA_PatchList`，或系统库有记录而账套库一条都没有时 `fail`；缺 `signatureid` 列只 `warn`（旁证）；账套库条数少于系统库也只 `warn`（系统库还记录了只改系统库的补丁）。
 
@@ -138,7 +138,7 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 
 建立新年度后，之前年度的总账月份如果没有结账，今年的凭证不能记账（`gl/vouchers/post` 拒绝）。只有启用年度且各月都未结时为 `ok`；有后续年度而之前年度仍有未结月份时为 `fail`。
 
-**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）把之前的月份逐月结账。
+**处理：** 在 U8 中按顺序（采购、销售 → 库存 → 存货核算 → 应收、应付 → 总账）将之前的月份逐月结账。
 
 测试账套开启复现写入后也可以用 `periods/close`（`{"action":"close","through":true,"fiscal_year":<本年>,"period":<上月>}`）一次结到上月；条件和限制见 [月末结账](ref/period/close.md#close)。
 
@@ -170,7 +170,7 @@ U8 登录按日期查找 `UFSystem..UA_Period`。账套只有启用年度时，�
 
 质量单据的审批要求来料检验单（QM03）和产品检验单（QM04）的审批流已发布并启用，且调用所用的操作员已关联到一个人员。
 
-**处理：** 在 U8 审批流设计器中为两种检验单设计并发布审批流；在 U8 中把操作员关联到人员档案。
+**处理：** 在 U8 审批流设计器中为两种检验单设计并发布审批流；在 U8 中将操作员关联至人员档案。
 
 <a id="pu_opening"></a>
 ### 采购期初（`pu_opening`）

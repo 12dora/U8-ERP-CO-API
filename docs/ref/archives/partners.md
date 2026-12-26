@@ -5,7 +5,7 @@ types:
 archives: customer, vendor, customer_class, vendor_class, district_class, trade_class, customer_bank, vendor_bank, customer_contact, vendor_contact, customer_address, customer_invoice_company
 ---
 
-本页的档案共用 [档案通用操作](overview.md) 的路由和规则：读取、列表、批量读取、新增、修改、删除。客户的银行账户、联系人、收货地址、开票单位是客户的子档案，编码都是 `<客户编码>:<子编码>`。
+本页的档案共用 [档案通用操作](overview.md) 的路由和规则：读取、列表、批量读取、新增、修改、删除。客户的银行账户、联系人、收货地址、开票单位是客户的子档案，编码均为 `<客户编码>:<子编码>`。
 
 客户档案另有几条专用写入路由（专管业务员、按白名单改字段、收货地址、开票单位）：它们不走 U8 客户 EAI，只改请求里列出的列，因为 EAI 的客户修改会清空开户银行与银行账号、改写最后收款日期并拒绝未填所属行业的客户。专用路由默认不随 `archives/update` 放行，见 [写入策略](overview.md#write-policy)。
 
@@ -41,7 +41,7 @@ archive: customer, vendor, customer_class, vendor_class, district_class, trade_c
  "fields": {"cCusCode": "C900001", "cAddCode": "01", "cDeliverAdd": "示例车间", "cDeliverUnit": "示例收货单位", "bDefault": "1"}}
 ```
 
-- 银行账户、联系人、收货地址、开票单位的数据权限按编码第一段（客户或供应商）：`get` 403，`list` 去掉不在授权内的行。权限见 [读取权限](overview.md#read-permissions)。
+- 银行账户、联系人、收货地址、开票单位的数据权限按编码第一段（客户或供应商）：`get` 403，`list` 过滤不在授权内的行。权限见 [读取权限](overview.md#read-permissions)。
 - 地区分类、行业分类不受记录级控制。
 
 按编码排序分页列出客户、供应商、分类、银行账户、联系人、收货地址或开票单位档案，可按前缀、名称、增量过滤。
@@ -339,7 +339,7 @@ archive: customer_bank, vendor_bank
 {"ok": true, "archive": "customer_bank", "code": "C900001:0000000000000001"}
 ```
 
-- 默认账户不能取消默认（409），要换默认就把另一个账户设为默认。账户不存在 404。
+- 默认账户不能取消默认（409），变更默认须将另一个账户设为默认。账户不存在 404。
 
 ### 删除 {#bank-account-delete}
 
@@ -358,7 +358,7 @@ archive: customer_bank, vendor_bank
 {"ok": true, "archive": "customer_bank", "code": "C900001:0000000000000002", "deleted": true}
 ```
 
-- 默认账户在还有其他账户时不能删除（409，先把另一个设为默认），只剩它一个时可以删除。
+- 默认账户在存在其他账户时不能删除（409，须先将另一个设为默认），仅剩该账户时可以删除。
 - 单据里的账号是文字副本，删除账户不查单据。
 - 超时或回读不一致 504 `outcome_unknown`，先 `get` 或 `list`（`code_prefix` 为 `C900001:`）核对。
 
@@ -414,10 +414,10 @@ archive: customer_contact, vendor_contact
 | `memo` | 240 |
 | 其余 | 100 到 255 |
 
-- 客户联系人没给性别、婚姻状况按「不详」；供应商联系人没给就不发。供应商联系人没有 `position`、`favorite`，列宽相同，字段见上方字段表。
-- 主要联系人 `be_main_linker`：供应商每家至多一个，已有其他主要联系人时新增或改成主要 409（先把原来的改掉）。
+- 客户联系人没给性别、婚姻状况按「不详」；供应商联系人未传则不发。供应商联系人没有 `position`、`favorite`，列宽相同，字段见上方字段表。
+- 主要联系人 `be_main_linker`：供应商每家至多一个，已有其他主要联系人时新增或改成主要 409（须先修改原主要联系人）。
 - 调用后回读新行：恰好一行且字段一致才成功。
-- 有新行但不唯一或字段不符返回 504 `outcome_unknown`，消息带新行编码；不要重发，以免重复。
+- 有新行但不唯一或字段不符返回 504 `outcome_unknown`，消息带新行编码；请勿重发，以免重复。
 - 未读到新行时按 U8 应答处理：U8 拒绝返回 409，U8 返回成功但未写入返回 504。
 
 ### 修改 {#contact-update}
@@ -439,7 +439,7 @@ archive: customer_contact, vendor_contact
 ```
 
 - 第二段为空 400。客户联系人当前的性别、婚姻状况在 U8 基础编码里找不到又没在 `fields` 里给时 409。
-- 供应商联系人：性别、婚姻状况换成 U8 基础编码，换不出 409；空串写成空值；供应商档案上登记的主要联系人不能取消主要（409），桥不改供应商档案。
+- 供应商联系人：性别、婚姻状况转换为 U8 基础编码，无法转换时 409；空串写成空值；供应商档案上登记的主要联系人不能取消主要（409），桥不改供应商档案。
 
 ### 删除 {#contact-delete}
 
@@ -462,7 +462,7 @@ archive: customer_contact, vendor_contact
 
 ## 客户收货地址 {#customer-address}
 
-客户收货地址 `customer_address` 通用路由只读，读取见 [读取与列表](#read)。改已有地址、新增、删除用下面三条专用路由，都不走 EAI（U8 没有收货地址组件），不改客户档案的修改人和修改日期。
+客户收货地址 `customer_address` 通用路由只读，读取见 [读取与列表](#read)。改已有地址、新增、删除使用下面三条专用路由，均不走 EAI（U8 没有收货地址组件），不改客户档案的修改人和修改日期。
 
 收货地址行没有行版本，**`expect` 是并发核对的依据**：改地址和删地址必填，不符 409 `state_mismatch`。
 
@@ -557,7 +557,7 @@ POST archives/customer_address_delete
 - 拒绝条件按顺序：
   1. 404 `address_not_found`。
   2. 409 `state_mismatch`：`expect` 不符，消息列出字段。
-  3. 409 `address_is_default`：这一行是默认且客户还有其它地址，先用[修改收货地址](#customer-address-edit)把默认移到别处；只剩这一行时允许删除。
+  3. 409 `address_is_default`：该行为默认且客户存在其他地址，先用[修改收货地址](#customer-address-edit)将默认移至其他地址；仅剩该行时允许删除。
   4. 409 `address_in_use`：任何单据或档案引用了该客户的这个编码。
 - 其它错误：404 `not_found`；400 缺少或多出 `expect` 的键；504 `outcome_unknown`。
 
@@ -580,8 +580,8 @@ POST archives/customer_address_delete
 
 共同规则：
 
-- 默认开票单位变化时，同事务把客户档案的默认开票单位改成新默认，写修改人、修改日期，并按版本乐观锁（并发修改 409 `state_mismatch`）；不改任何单据（单据上的开票单位是当时的副本）。
-- 两个编码都要有客户记录级权限；功能权限 `AS011`（`AS011Q` 只能读）。预演 `validate`：事务里跑完全部检查后回滚。
+- 默认开票单位变化时，同事务将客户档案的默认开票单位改为新默认，写修改人、修改日期，并按版本乐观锁（并发修改 409 `state_mismatch`）；不改任何单据（单据上的开票单位是当时的副本）。
+- 两个编码均须有客户记录级权限；功能权限 `AS011`（`AS011Q` 只能读）。预演 `validate`：事务里跑完全部检查后回滚。
 - 响应 `{"ok", "code", "changed", "before", "after"}`，行是 `{"code", "bdefault"}`，`before`、`after` 是该客户全部开票单位行，可直接留作写入前后的存档。
 - 客户不存在 404 `not_found`；写后回读不一致 504 `outcome_unknown`，先 `archives/list`（`code_prefix` 为 `C900001:`）核对再决定是否重试。
 
@@ -605,7 +605,7 @@ POST archives/customer_invoice_company_add
  "after": [{"code": "C900001", "bdefault": false}, {"code": "C900002", "bdefault": true}]}
 ```
 
-- 客户还没有默认（含第一行）或 `default: true` 时，新行成为唯一默认，其余行取消默认。
+- 客户尚无默认（含第一行）或 `default: true` 时，新行成为唯一默认，其余行取消默认。
 - 同一对已存在时按重放处理，成功返回 `changed: false`，不写库；仅当要求 `default: true` 而该行不是默认时 409 `invoice_company_taken`（改默认用设默认）。
 - 回滚新增用 [删除开票单位](#invoice-company-delete)（非默认行）。
 
@@ -633,7 +633,7 @@ POST archives/customer_invoice_company_delete
 
 ### 设默认开票单位 {#invoice-company-default}
 
-把客户的一个开票单位设为默认，同客户其余行取消默认。
+将客户的一个开票单位设为默认，同客户其余行取消默认。
 
 ```op
 POST archives/customer_invoice_company
@@ -674,7 +674,7 @@ POST archives/customer_person
 ```
 
 - `person` 是目标业务员编码，1 到 20 个字符，首尾不能有空白，不含控制字符。`expect` 可选，是调用方认为的当前专管业务员，空串表示当前为空，省略则不校验。
-- 当前专管业务员对应的人员部门与客户分管部门一致、或分管部门为空时，一并把分管部门改成目标业务员的部门；已经不一致则只改专管业务员。新部门须是末级且未停用，否则不改分管部门，`dept_note` 说明原因（`dept_after` 等于 `dept_before`）。
+- 当前专管业务员对应的人员部门与客户分管部门一致、或分管部门为空时，一并将分管部门改为目标业务员的部门；已经不一致则仅修改专管业务员。新部门须是末级且未停用，否则不改分管部门，`dept_note` 说明原因（`dept_after` 等于 `dept_before`）。
 - 当前值已是 `person` 时成功返回（`before` 等于 `after`），不写库。预演 `validate`：`{"ok": true, "dry_run": true, "mode": "validate", "code", "before", "dept_before", "dept_note"}`。
 - 功能权限 `AS011`；记录级客户权限同档案读取。
 - 错误：404 `not_found` 客户不存在；409 `state_mismatch`（`expect` 不符，`detail.current = {"person": 当前编码}`，当前为空时是空串；或并发修改「已被他人修改」，无 `detail`）；409 `u8_rejected` 业务员不存在；504 `outcome_unknown`，先 `archives/get` 核对再决定是否重试。
@@ -710,7 +710,7 @@ POST archives/customer_fields
 
 | 类型 | 规则 |
 | --- | --- |
-| 文本 | 去掉首尾空白后不超过列宽，不含控制字符；带「必填」的不能为空，其余写空串清为 `NULL` |
+| 文本 | 去除首尾空白后不超过列宽，不含控制字符；带「必填」的不能为空，其余写空串清为 `NULL` |
 | 档案编码 | 首尾不能有空白，不超过列宽，不分大小写，写入档案里存的编码；写空串清空（必填的除外）。档案里找不到、不是末级、已停用（停用日期非空且不晚于登录日期）或不符合协议用途时 409 `<键>_invalid`；请求值已等于当前值时不检查（旧数据里不是末级的分类、已停用的协议原样保留） |
 | 日期、0/1、数值 | 日期 `yyyy-MM-dd`，年份不早于 1900，空串清空；0/1 只收 `"0"`、`"1"`，不能清空；数值是十进制小数（不带指数、最多 8 位小数），空串清空，范围见表 |
 
@@ -754,7 +754,7 @@ POST archives/customer_fields
 | `en_name` | 文本 100（英文名称） |
 | `en_addr1`…`en_addr4` | 文本 255（英文地址） |
 | `commission_rate`、`insure_rate` | 数值 0–100（含 0，不含 100）：佣金率、保险费率 |
-| `home_branch` | 0/1：国内分公司。为 0 时分公司地址、电话必须为空：请求造成「`home_branch` 为 0 且地址或电话非空」的新状态时 409 `home_branch_off`（先清空地址、电话，或同时把 `home_branch` 设为 1；库里已有的组合原样保留） |
+| `home_branch` | 0/1：国内分公司。为 0 时分公司地址、电话必须为空：请求造成「`home_branch` 为 0 且地址或电话非空」的新状态时 409 `home_branch_off`（先清空地址、电话，或同时将 `home_branch` 设为 1；库里已有的组合原样保留） |
 | `branch_addr`、`branch_phone`、`branch_person` | 文本 255、100、50（分公司地址、电话、联系人） |
 | `cprimaryven` | 编码 20，供应商 `vendor`（只查存在，不拦截已停用供应商）；不存在 409 `cprimaryven_invalid` |
 | `licence_date`、`business_date` | 0/1：是否管理营业执照有效期、经营许可证有效期 |
@@ -799,11 +799,11 @@ POST archives/customer_fields
 
 <details markdown="1"><summary>U8 实现</summary>
 
-- 读取：客户、供应商、两类分类的 EAI 标签来自 U8 的 RsXml 对照文件；`get` 读表后按对照表换成标签。EAI 档案的 RsXml 与根标签：客户 `CustomerXmlRs.xml`（`customer`）、供应商 `VendorXmlRs.xml`（`vendor`）、客户分类 `CustomerClassXmlRs.xml`、供应商分类 `VendorClassXmlRs.xml`、地区分类 `DistrictClassXmlRs.xml`（`districtclass`）。表：`Customer`、`Vendor`、`CustomerClass`、`VendorClass`、`DistrictClass`、`TradeClass`、`CustomerBank`、`VendorBank`、`Crm_Contact`、`Ven_Contact`、`CusDeliverAdd`、`sa_invoicecustomers`。
-- 银行账户写入是桥的受控 SQL：一个事务里锁住上级行和它的全部账户，只改目标行，目标设为默认时清其他默认，并把上级档案的开户银行、银行账号、所属银行编码改成它的值（同 U8）；删掉最后一个账户时，若上级档案上的账号就是它则清空这三列。提交后在新连接上回读该上级的全部账户，与预期有任何不同 504。
+- 读取：客户、供应商、两类分类的 EAI 标签来自 U8 的 RsXml 对照文件；`get` 读表后按对照表转换为标签。EAI 档案的 RsXml 与根标签：客户 `CustomerXmlRs.xml`（`customer`）、供应商 `VendorXmlRs.xml`（`vendor`）、客户分类 `CustomerClassXmlRs.xml`、供应商分类 `VendorClassXmlRs.xml`、地区分类 `DistrictClassXmlRs.xml`（`districtclass`）。表：`Customer`、`Vendor`、`CustomerClass`、`VendorClass`、`DistrictClass`、`TradeClass`、`CustomerBank`、`VendorBank`、`Crm_Contact`、`Ven_Contact`、`CusDeliverAdd`、`sa_invoicecustomers`。
+- 银行账户写入是桥的受控 SQL：一个事务里锁住上级行和它的全部账户，只改目标行，目标设为默认时清其他默认，并将上级档案的开户银行、银行账号、所属银行编码改为该账户的值（同 U8）；删除最后一个账户时，若上级档案上的账号即该账户则清空这三列。提交后在新连接上回读该上级的全部账户，与预期有任何不同 504。
 - 客户联系人写入走 EAI（`customerlinker`，`proc` 为 `add`、`edit`、`Delete`）；修改发整条当前记录再叠 `fields`，修改后回读比较整行，调用方没改的列（变更人、变更日期、rowversion 除外）有变化 504。
 - 供应商联系人新增经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`，根标签 `vendorcontact`），U8 编号为供应商编码加 8 位流水，回读另要求与应答的 `u8key` 一致；修改、删除走受控 SQL（EAI 不支持）：一个事务里锁住该行，修改只写给出的标签，变更人、变更日期按本操作员、当前时间补上，事务内和提交后各回读一次。
-- `customer_person`：只写 `Customer.cCusPPerson`（EAI 的客户修改会改动银行账号、最后收款日等无关列）。部门对比 `Person.cDepCode` 与客户分管部门 `cCusDepart`；新部门须在 `Department` 中、末级（`bDepEnd=1`）且 `dDepEndDate` 为空或晚于登录日期。分管部门实际改动时，同一事务同步 `Customer_Auth`：`Account_ID` 为客户编码且 `Privilege_Type=0` 的行把 `Privilege_ID` 写成新部门，没有则插入（`autoId` 是 IDENTITY，插入不写该列）。U8 自维护列（修改人、修改日期、行版本）照常更新。
+- `customer_person`：只写 `Customer.cCusPPerson`（EAI 的客户修改会改动银行账号、最后收款日等无关列）。部门对比 `Person.cDepCode` 与客户分管部门 `cCusDepart`；新部门须在 `Department` 中、末级（`bDepEnd=1`）且 `dDepEndDate` 为空或晚于登录日期。分管部门实际改动时，同一事务同步 `Customer_Auth`：`Account_ID` 为客户编码且 `Privilege_Type=0` 的行将 `Privilege_ID` 写成新部门，没有则插入（`autoId` 是 IDENTITY，插入不写该列）。U8 自维护列（修改人、修改日期、行版本）正常更新。
 - `customer_fields`：一个事务内 `UPDLOCK` 读出请求的列和校验要用的列，核对 `expect`，只 `UPDATE` 请求里列出的列，加修改人（操作员姓名）和修改日期，乐观锁 `pubufts`，写后同事务回读，不符回滚并返回 504。列对应见下表。建档日期列 `dCusCreateDatetime`。账套开启客户名称唯一指 `AccInformation` 的 AA `RptCusName=1`；唯一索引冲突码 2627、2601。
 
     | 请求字段 | U8 列 | 说明 |
@@ -834,7 +834,7 @@ POST archives/customer_fields
     | `sort_code` | `cCCCode` | 参照 `CustomerClass` |
     | `ccustradeccode` | `cCusTradeCCode`、`cTrade` | 取 `cTradeCName` |
     | `head_corp_code` | `cCusHeadCode` |  |
-    | `crelvendor` | `cRelVendor` | `Vendor.cRelCustomer` 反向关联：先清掉本客户原来关联的供应商，再指向新的 |
+    | `crelvendor` | `cRelVendor` | `Vendor.cRelCustomer` 反向关联：先清除本客户原关联的供应商，再指向新的 |
     | `sa_protocol` | `cCusSAProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
     | `ccusexprotocol` | `cCusExProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
     | `ccusotherprotocol` | `cCusOtherProtocol` | 参照 `AA_Agreement`，协议用途列 `iLZYJ` |
@@ -885,9 +885,9 @@ POST archives/customer_fields
     | `gsp_sdate`、`gsp_edate` | `dCusGSPSDate`、`dCusGSPEDate` |  |
     | `gsp_adays` | `iCusGSPADays` |  |
 
-- `customer_address`：`CusDeliverAdd` 没有行版本，事务内先 `UPDLOCK, ROWLOCK` 锁住该客户的全部地址行，校验后 `UPDATE`，写后回读该客户全部地址行，不符回滚并返回 504。引用检查：桥在运行时从 `INFORMATION_SCHEMA.COLUMNS` 找出所有带 `cAddCode` 列（不分大小写）的基表（`CusDeliverAdd` 自己除外），表有客户列（`cCusCode`）时按「客户 + 旧编码」查，没有客户列时只按旧编码查（保守）；表名和列名只取自 `INFORMATION_SCHEMA`，加方括号引用，值走参数。
+- `customer_address`：`CusDeliverAdd` 没有行版本，事务内先 `UPDLOCK, ROWLOCK` 锁住该客户的全部地址行，校验后 `UPDATE`，写后回读该客户全部地址行，不符回滚并返回 504。引用检查：桥在运行时从 `INFORMATION_SCHEMA.COLUMNS` 找出所有带 `cAddCode` 列（不分大小写）的基表（`CusDeliverAdd` 自身除外），表有客户列（`cCusCode`）时按「客户 + 旧编码」查，没有客户列时只按旧编码查（保守）；表名和列名只取自 `INFORMATION_SCHEMA`，加方括号引用，值走参数。
 - `customer_address_add`：锁 `UPDLOCK, HOLDLOCK, ROWLOCK`；新行只写 `cAddCode`、`cDeliverAdd`、`cDeliverUnit`、`bDefault` 并生成行 GUID（`cCusAddressGUID` 取 `NEWID()`，`id` 自增），英文地址、联系人等其余列留 NULL。
-- `customer_invoice_company*`：表 `sa_invoicecustomers` 只有自增列作主键，没有行版本，也没有（客户，开票单位）唯一约束。事务内先 `UPDLOCK` 锁客户行，再锁住该客户的全部开票单位行，判重、核对 `expect`、写入，同事务回读整个客户的开票单位行，不符回滚并返回 504。U8 客户 EAI 的修改会按单据重写整张开票单位表（缺子表时只留一条自身默认行并删掉其余），所以不经 `archives/update`。
+- `customer_invoice_company*`：表 `sa_invoicecustomers` 只有自增列作主键，没有行版本，也没有（客户，开票单位）唯一约束。事务内先 `UPDLOCK` 锁客户行，再锁住该客户的全部开票单位行，判重、核对 `expect`、写入，同事务回读整个客户的开票单位行，不符回滚并返回 504。U8 客户 EAI 的修改会按单据重写整张开票单位表（缺子表时仅保留一条自身默认行并删除其余），所以不经 `archives/update`。
 - 锁键：客户专用路由 `arc:customer:<客户编码>`（开票单位取编码第一段）、`arc:write`。
 - 写入分类：`(archives, <路由名>)`。
 
@@ -903,6 +903,6 @@ POST archives/customer_fields
 | `customer_invoice_company_add` | `arc_customer_invoice_company_add(call, CustomerInvoiceAdd(code, default, customer_ufts))` | `arc-customer-invoice-company-add --code C:D [--default]` |
 | `customer_invoice_company_delete`、`customer_invoice_company` | `arc_customer_invoice_company_delete(call, CustomerInvoiceRow(code, bdefault, customer_ufts))`、`arc_customer_invoice_company(call, CustomerInvoiceRow(...))` | `arc-customer-invoice-company-delete`、`arc-customer-invoice-company`，`--code C:D --expect-bdefault true|false`，可选 `--customer-ufts` |
 
-以上命令都可带 `--dry-run`、`--idempotency-key`，Python 客户端的预演用 `client.dry()`。
+以上命令均可带 `--dry-run`、`--idempotency-key`，Python 客户端的预演用 `client.dry()`。
 
 </details>

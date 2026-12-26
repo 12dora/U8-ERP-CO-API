@@ -118,8 +118,8 @@ type: sale_order
 - 保存后、提交前逐行核对，不符回滚并 409 `u8_rejected`「U8 保存后 lines.0 的计量不一致：…」。
 - 请求给了的数量、件数、换算率必须原样落库。例如固定换算率 10 时同时传 `iquantity: 100`、`inum: 7`，U8 按数量算出件数 10，返回 409「件数请求 7，保存 10」。
 - 有换算的存货，单位须属于存货的计量单位组、换算率大于 0；固定换算（`iGroupType=1`）时换算率等于单位档案的换算率。
-- 固定和浮动（2）换算都要 数量 = 件数 × 换算率。请求明确给了其中两个或三个时，容差只取数量小数位数的半个单位。
-- 只给了其中一个、由组件算出另一个时，把算出值按被算字段自己的小数位四舍五入（远离零）后须与落库值相等，不容差。
+- 固定和浮动（2）换算均须满足 数量 = 件数 × 换算率。请求明确给了其中两个或三个时，容差只取数量小数位数的半个单位。
+- 只给了其中一个、由组件算出另一个时，将算出值按被算字段自身的小数位四舍五入（远离零）后须与落库值相等，不容差。
 
 ## 修改 {#update}
 
@@ -147,7 +147,7 @@ type: sale_order
 - 审批中的订单 409 `workflow_enabled`；被其他操作员锁定 409 `state_mismatch`「单据已被 X 锁定」。
 - 字段名单同新增，字段校验和计量校验同新增；只核对请求里列出的字段，编码类字段送空串表示清空。
 - 行操作规则见[行操作](../../guide/vouchers.md#lines)。
-- 修改已有行的 `cinvcode` 时，接口按新存货档案写该行的 `cinvname`。行上项目编码 `citemcode` 原与旧存货编码相同（「存货核算」项目）时，`citemcode`、`citemname` 一并换成新存货；其他项目保持不变。
+- 修改已有行的 `cinvcode` 时，接口按新存货档案写该行的 `cinvname`。行上项目编码 `citemcode` 原与旧存货编码相同（「存货核算」项目）时，`citemcode`、`citemname` 一并替换为新存货；其他项目保持不变。
 - 修改后的表体行数（原有 − 删除 + 新增）超过 2000 行时，保存前返回 400（`field` 为 `lines`）。
 
 ## 删除 {#delete}
@@ -214,7 +214,7 @@ POST sale-orders/verify
 
 - `id` 是 `SO_SOMain.ID`，`action` 是 `verify` 或 `unverify`。不支持预演，需要预演请用 `vouchers/verify`。
 - `verified_by` 取审核人 `cVerifier`，`verified_at` 优先取审核系统时间 `dverifysystime`，否则取审核日期 `dverifydate`。
-- 审批流：U8 审批流表里没有该单据，或审批流表不可用，409 `workflow_unknown`（查不到不当成「没有启用」）；单据已发布审批流或自己的 `iswfcontrolled` 为真，409 `workflow_enabled`。
+- 审批流：U8 审批流表里没有该单据，或审批流表不可用，409 `workflow_unknown`（查不到不当成「没有启用」）；单据已发布审批流或自身的 `iswfcontrolled` 为真，409 `workflow_enabled`。
 
 ## 关闭与打开 {#close}
 
@@ -355,7 +355,7 @@ type: sale_order
 
 U8 不允许修改已审核且已有下游单据的订单。本路由只更新请求的表头自定义项列，不改金额、数量、日期、部门、业务员、审核人和关闭状态。
 
-列的含义、哪些值算「空」、是否连带下游都由调用方决定。未指定 `cascade` 时不动发货单、销售出库单和销售发票。
+列的含义、视为空的值集合、是否连带下游均由调用方决定。未指定 `cascade` 时不动发货单、销售出库单和销售发票。
 
 参数规则：
 
@@ -378,7 +378,7 @@ U8 不允许修改已审核且已有下游单据的订单。本路由只更新�
 1. 订单不存在 404 `not_found`；没有功能权限或数据权限 403 `no_permission`；被别的用户锁定 409 `state_mismatch`（`detail.reason` 为 `locked`，`detail.locker` 是锁定人）。
 2. 所请求的列须是订单表上的文本列，值不超过自定义项档案的最大长度和列宽，否则 400 `bad_request`，`field` 为 `fields.cdefineN`。
 3. `expect` 与当前值比较，不符 409 `state_mismatch`，`error.detail.current` 是当前原值。
-4. 所请求的列当前都已等于目标值：成功返回 `changed: false`，不写订单；`cascade` 照常执行。
+4. 所请求的列当前都已等于目标值：成功返回 `changed: false`，不写订单；`cascade` 正常执行。
 5. 否则只写有差异的列，并写修改人、修改日期、修改时间。写入按行版本（`ufts`）做乐观锁，写后在同一事务内回读：
    - 与请求不符且行版本未变：回滚并 409；行版本已变：504 `outcome_unknown`，先[读取](#load)核对。
    - 写入期间该行被他人修改：409 `state_mismatch`，不带 `detail`。
@@ -393,7 +393,7 @@ U8 不允许修改已审核且已有下游单据的订单。本路由只更新�
 | `updated` | 其余情况：按行版本更新所请求的列，写后回读 |
 
 - 下游只改所请求的列，不写修改人、审核人等其他列，不碰表体、金额、数量、日期、状态、变更历史表和总账。
-- 下游单据缺少所请求的列、列不是文本类型或列宽放不下将写入的值时，400 `bad_request`（消息带单号）；下游合计超过 200 张，或一张单据超过 5000 行表体、200 张来源订单时 409 `too_many_downstream`。两种情况都在任何写入之前判定（预演同样），什么都不写。
+- 下游单据缺少所请求的列、列不是文本类型或列宽放不下将写入的值时，400 `bad_request`（消息带单号）；下游合计超过 200 张，或一张单据超过 5000 行表体、200 张来源订单时 409 `too_many_downstream`。两种情况均在任何写入之前判定（预演同样），不写入任何数据。
 - 响应：`changed` 表示订单表头是否改动；`current` 是所请求各列的当前值（写入时为写后值），空为 `null`；`ufts` 是订单行版本。
 - `cascade` 只在请求了 `cascade` 时出现，`before` 是该单据写前所请求各列的原值。
 - 预演响应与正式响应同形，另带 `dry_run: true`、`mode: "validate"`。
@@ -401,11 +401,11 @@ U8 不允许修改已审核且已有下游单据的订单。本路由只更新�
 - 功能权限是销售订单卡片的修改、变更按钮，数据权限按客户、部门、业务员、销售类型。
 - 只读账套须配只读例外 `{"type":"vouchers","op":"so_defines"}`（或 `open` 写 `vouchers/so_defines:sale_order`），见[只读账套](../../guide/writes.md#read-only)。
 - 建议带 `Idempotency-Key`：同一个键重试，原样返回第一次的结果。
-- 命令行见[命令行](../../guide/cli.md)的 `voucher-so-defines`（每个 `--set` 键都要有对应的 `--expect`，`--expect key=` 表示当前为空；`--cascade` 可配 `--cascade-mode all_or_nothing` 及可选 `--cascade-snapshot <SHA256>`）；Python 客户端用 `voucher_so_defines(...)`。
+- 命令行见[命令行](../../guide/cli.md)的 `voucher-so-defines`（每个 `--set` 键均须有对应的 `--expect`，`--expect key=` 表示当前为空；`--cascade` 可配 `--cascade-mode all_or_nothing` 及可选 `--cascade-snapshot <SHA256>`）；Python 客户端用 `voucher_so_defines(...)`。
 
 ### 全量一致（all_or_nothing） {#so-defines-all}
 
-订单与全部下游在同一事务、同一套行锁下检查，全部通过才一起写入并提交。任一项不通过时整笔回滚，什么都不写：
+订单与全部下游在同一事务、同一套行锁下检查，全部通过才一起写入并提交。任一项不通过时整笔回滚，不写入任何数据：
 
 | 检查 | 不通过时 |
 | --- | --- |
@@ -423,7 +423,7 @@ U8 不允许修改已审核且已有下游单据的订单。本路由只更新�
 
 **读取**
 
-读取另查扩展表 `SO_SOMain_extradefine`、`SO_SODetails_extradefine`，把其中的列（小写）并进 `head` 和对应的 `lines` 行（按 `iSOsID`）；U8 已返回非空同名值的不覆盖。「落库核对字段」里的主表列（表头 `cgatheringplan`、`caddcode`、`cdefine1`–`cdefine16`，表体 `cunitid`、`inum`、`cwhcode`）按库里实有的列另查，补进组件没带或为空的键，只并进 U8 已返回的行。
+读取另查扩展表 `SO_SOMain_extradefine`、`SO_SODetails_extradefine`，将其中的列（小写）并入 `head` 和对应的 `lines` 行（按 `iSOsID`）；U8 已返回非空同名值的不覆盖。「落库核对字段」里的主表列（表头 `cgatheringplan`、`caddcode`、`cdefine1`–`cdefine16`，表体 `cunitid`、`inum`、`cwhcode`）按库里实有的列另查，补进组件没带或为空的键，只并进 U8 已返回的行。
 
 **计量校验**
 
@@ -434,11 +434,11 @@ U8 不允许修改已审核且已有下游单据的订单。本路由只更新�
 
 **专用审核路由**
 
-审批流检查：`AuditBizObjects` 里没有该表的行，或审批流表不可用，是 `workflow_unknown`；有行并且 `Table_WorkFlowRelease` 里该业务对象有 `Status = 0`、事件为 `<对象ID>.Submit` 的发布，或单据自己的 `iswfcontrolled` 为真，是 `workflow_enabled`。
+审批流检查：`AuditBizObjects` 里没有该表的行，或审批流表不可用，是 `workflow_unknown`；有行并且 `Table_WorkFlowRelease` 里该业务对象有 `Status = 0`、事件为 `<对象ID>.Submit` 的发布，或单据自身的 `iswfcontrolled` 为真，是 `workflow_enabled`。
 
 **锁定与解锁**
 
-走 `VoucherCO_Sa.LockVouch`，在接口的事务里。提交前在同一连接上核对 `cLocker` 已到目标状态，否则 409 `u8_rejected`「U8 没有锁定单据」「U8 没有解锁单据」。姓名按 U8 写入 `cLocker` 的方式比较：两边去空格，操作员姓名截到列宽 20 个字符。响应的 `locked` 是回读的 `cLocker` 是否非空，`locker` 是锁定人姓名，解锁后为空串。
+走 `VoucherCO_Sa.LockVouch`，在接口的事务里。提交前在同一连接上核对 `cLocker` 已到目标状态，否则 409 `u8_rejected`「U8 未锁定单据」「U8 未解锁单据」。姓名按 U8 写入 `cLocker` 的方式比较：去除首尾空格，操作员姓名截到列宽 20 个字符。响应的 `locked` 是回读的 `cLocker` 是否非空，`locker` 是锁定人姓名，解锁后为空串。
 
 **回写表头自定义项**
 

@@ -106,9 +106,9 @@ type: product_in
 | --- | --- |
 | 产品检验单（普通或合并检验） | 可增减数量（`ST.bOverMPIn` 关闭时不超过检验单 / 合并来源剩余，超限 `409`）、删行（至少留一行）；保存后核对检验单 `FsumQuantity`、合并来源 `FSUMQUANTITY`（如有）与订单行 `QualifiedInQty` |
 | 生产订单 | 可增减数量（`ST.bOverMPIn` 关闭时不超过订单行剩余，超限 `409`）、删行（至少留一行）；保存后核对订单行 `QualifiedInQty` |
-| 产品不良品处理单 | 可改备注、项目、自定义项和序列号；改数量或删行 `400` 参照不良品处理单的入库单不能改数量（给与现在相同的数量不算修改） |
+| 产品不良品处理单 | 可改备注、项目、自定义项和序列号；改数量或删行 `400` 参照不良品处理单的入库单不能改数量（给与当前相同的数量不算修改） |
 
-- 新增行：行 `{"op": "add", "source_line_id": …, "iquantity": 5}`，另可带 `cbatch`、`cposition`（或 `positions`）、`cbmemo`、项目和 `cdefine22`–`cdefine37`。来源可以是本单还没有引用的单据，校验同[参照生单](#generate)。
+- 新增行：行 `{"op": "add", "source_line_id": …, "iquantity": 5}`，另可带 `cbatch`、`cposition`（或 `positions`）、`cbmemo`、项目和 `cdefine22`–`cdefine37`。来源可以是本单尚未引用的单据，校验同[参照生单](#generate)。
   - 来源为生产订单：`source_line_id` 是订单行 `MoDId`。
   - 来源为产品检验单：非合并检验填检验单 `ID`；合并检验填合并来源 `AUTOID`，并用 `source_id` 填检验单 `ID`（没填或不是有效主键时 `400`，`field` 为 `lines.<i>.source_id`）。同一来源行只能新增一次。
   - 新增或删除行后，表头订单号按修改后的行重算：各行不再是同一张订单时清空，只剩一张订单时补上。
@@ -116,7 +116,7 @@ type: product_in
 - 库存选项「允许超生产订单入库」（`ST.bOverMPIn`）关闭时，合并检验的行同时核对该来源和整张检验单的剩余可入库数量，与参照生单相同，超过时 `409`。
 - 数量必须大于 0（`400`）。存货、来源行关联、仓库、单价不能改。
 - 已记账、期初 `409`。红字行按绝对值修改，请求填正数。有货位记录的行只能改备注、项目和自定义项，带 `positions` 时可以同时改数量（[一行分到多个货位](../../guide/vouchers.md#positions)）。各行对应的生产订单行都须仍为审核状态。
-- 改了数量的行，金额按单价 × 数量重算。行可带 `serials`（保存后的全部序列号，`[]` 为清空），已录入序列号的行改数量时必填，见[修改序列号](../../guide/vouchers.md#serials-update)。
+- 修改数量的行，金额按单价 × 数量重算。行可带 `serials`（保存后的全部序列号，`[]` 为清空），已录入序列号的行改数量时必填，见[修改序列号](../../guide/vouchers.md#serials-update)。
 - 保存后接口核对上述来源累计数按每行数量差变化；不符回滚 `409 u8_rejected`。
 
 ## 删除 {#delete}
@@ -209,7 +209,7 @@ type: product_in
 <!-- fields generate qm_product_check -->
 
 - 有换算率的存货，入库行带检验单的辅计量单位；浮动换算另带检验单的换算率（检验数量 / 件数），件数 = 本次数量 × 检验单件数 / 检验数量，保留 6 位小数。
-- 检验单须已审核、来源是生产订单。蓝字还要求未入库完毕（否则 `409` 检验单已入库完毕），红字不要求。
+- 检验单须已审核、来源是生产订单。蓝字另要求未入库完毕（否则 `409` 检验单已入库完毕），红字不要求。
 - 非合并检验每张检验单只能 1 行（多行 `400` 非合并检验的检验单只能有 1 行）。
 - 合并检验每个来源一行，生成一张入库单。合并来源见[检验单读取](../quality/check.md#load)的 `merge_sources`。
 - `source_line_id` 不是该检验单的合并来源 `400` 明细行不存在（`field` 为 `lines.<i>.source_line_id`）；蓝字的来源已入库完毕 `409` 该合并来源已入库完毕，红字不要求。
@@ -233,7 +233,7 @@ type: product_in
 
 ### 收发类别、货位与项目
 
-- 收发类别：U8 没有缺省，须给入库类的末级收发类别；缺少 `400` 必须指定收发类别（`field` 为 `head.crdcode`），不存在、非末级或方向不对 `400` 收发类别无效。接口不写死任何收发类别编码。
+- 收发类别：U8 没有缺省，须给入库类的末级收发类别；缺少 `400` 必须指定收发类别（`field` 为 `head.crdcode`），不存在、非末级或方向无效 `400` 收发类别无效。接口不写死任何收发类别编码。
 - 货位：仓库启用货位管理时每行须填该仓库的末级货位 `cposition`，或用 `positions` 分到多个货位（[一行分到多个货位](../../guide/vouchers.md#positions)），否则 `400` 仓库有货位管理，必须指定货位 cposition；未启用的仓库填了 `400` 仓库未启用货位管理，不能填货位 cposition。`field` 为 `lines.<i>.cposition`。
 - 项目：行可填 `citem_class`、`citemcode`，见[出入库单的项目](../../guide/vouchers.md#stock-project)。
 
@@ -266,7 +266,7 @@ type: product_in
 
 - 读取：按单据主键查序列号明细表 `ST_SNDetail_PROIN`（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
 - 生单：单据保存之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再逐行回读明细行数。
-- 修改：同一事务里先 `Save_Batch(…, "del", …)` 清掉整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
+- 修改：同一事务内先 `Save_Batch(…, "del", …)` 清除整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
 - 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
 
 </details>

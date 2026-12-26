@@ -17,7 +17,7 @@ GET health
 
 - 不带请求体，不需要账套。
 - API 的 `/v1/co/health` 需要令牌（读权限）；桥的 `GET /u8co/v1/health` 可以不签名，另有[运行状态字段](#bridge-fields)。
-- 桥有任务超过时限（缺省 3 分钟，长任务另行放宽）仍未结束，或工作线程退出时返回 503 `{"ok":false,"code":"unhealthy"}`。经 API 时桥回了这个错误的，原样是 503 `unhealthy`；桥连不上或应答不对的是 503 `unavailable`。都不计入调用方的每分钟次数。
+- 桥有任务超过时限（缺省 3 分钟，长任务另行放宽）仍未结束，或工作线程退出时返回 503 `{"ok":false,"code":"unhealthy"}`。经 API 时桥回了这个错误的，原样是 503 `unhealthy`；桥无法连接或应答无效的是 503 `unavailable`。均不计入调用方的每分钟次数。
 
 ```json 响应
 {"ok": true, "version": "1", "bridge": "ok", "license": "ok",
@@ -37,7 +37,7 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 | 字段 | 说明 |
 | --- | --- |
 | `version` | 桥协议版本，当前为 `1`。产品版本号见[桥直连另有的字段](#bridge-fields)的 `release` |
-| `bridge` | 仅 API。与缺省桥的连接状态，取值同 [`/healthz`](#healthz)：`ok`，或 `refused`（桥可达但拒绝本服务的请求，其他接口都会失败；状态码仍为 200）。桥不可达或不健康时本接口返回 503，没有这个字段 |
+| `bridge` | 仅 API。与缺省桥的连接状态，取值同 [`/healthz`](#healthz)：`ok`，或 `refused`（桥可达但拒绝本服务的请求，其他接口均会失败；状态码仍为 200）。桥不可达或不健康时本接口返回 503，没有这个字段 |
 | `simulated` | 桥是[模拟桥](../../development.md#simbridge)（开发用，不连 U8）时为 `true`；真实桥省略 |
 | `license` | U8 许可点数：`ok`、`near`（将满）、`full`（已满）、`unknown`（读不到或未采到） |
 | `license_detail` | 按子系统两位码给出点数，如 `{"SA":{"used":3,"limit":10,"full_24h":0}}`：`used` 已用、`limit` 总数、`full_24h` 近 24 小时出现「已满」的次数 |
@@ -60,11 +60,11 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 
 | `license_source` | 含义 |
 | --- | --- |
-| `leases` | 加密服务器上实时的点数租约，按产品包计数，与 U8「许可管理」一致。`license_detail` 里某子系统的数字是它所在产品包的数（U8 报「加密点数已饱和」即该包已满），独立模块给自己的数 |
+| `leases` | 加密服务器上实时的点数租约，按产品包计数，与 U8「许可管理」一致。`license_detail` 里某子系统的数字是它所在产品包的数（U8 报「加密点数已饱和」即该包已满），独立模块给自身的数 |
 | `tasklog` | 读不到租约时使用。`used` 是登记的工作站数（偏少，只是下限），`limit` 是 U8 许可总数或配置的 `licenseLimits` |
 
 - `license_packs` 形如 `{"XX":{"used":3,"limit":10,"modules":["PU","SA","ST"]}}`：包码、占点的租约数、总数（桥不知道时省略）和包内模块，最多 32 个包、每包 16 个模块。
-- `license`、`license_detail` 只统计桥自己会登录的子系统（桥用不到的包满了不影响 `license`），`license_packs` 列出全部产品包。
+- `license`、`license_detail` 仅统计桥自身会登录的子系统（桥未使用的包满了不影响 `license`），`license_packs` 列出全部产品包。
 - `leases` 时 `near`、`full` 按包的数字算，已用 ≥ 总数也算 `full`。只有数字和子系统码，不含授权方信息。
 
 #### 写入策略状态 {#write-policy-state}
@@ -81,7 +81,7 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 
 - `read_only_exceptions` 每项：账套、`operators` 或 `callers`，以及 `open`（操作编号列表）；按类型写的项列 `type`、`op`，另有 `archives` 或 `voucher`。
 - 命中只读例外的写入，审计字段 `read_only_exception` 为 `true`，`read_only_match` 记 `operator` 或 `caller`。
-- `wedged_logins`：`active` 有操作员此刻判为卡住；`count_24h` 近 24 小时判为卡住的次数；`last_at` 最近一次（UTC）；`recycles_24h` 换写线程次数；`restarts_24h` 因此请求重启进程的次数。
+- `wedged_logins`：`active` 有操作员此刻判为阻塞；`count_24h` 近 24 小时判为阻塞的次数；`last_at` 最近一次（UTC）；`recycles_24h` 换写线程次数；`restarts_24h` 因此请求重启进程的次数。
 - `compat` 为 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 是与基线不同的条目总数；`compat_checked_at` 是最近一次各节都成功的服务器侧探测的时间（UTC），没有时为 `null`。只是告警，不影响状态码，不含账套信息。
 
 #### 分流桥 {#routed-bridges}
@@ -100,7 +100,7 @@ API 返回 `ok`、`version`，以及桥报告的下列字段；桥未报告或�
 | `workers`、`read_workers` | 写、读线程数 |
 | `queued`、`read_queued` | 写、读队列里的任务数 |
 | `running` | 正在执行的任务数 |
-| `pinning` | 是否把需要登录的任务按操作员固定写线程 |
+| `pinning` | 是否将需要登录的任务按操作员固定写线程 |
 | `worker_queued` | 按写线程序号列出排给各线程的任务数 |
 | `signatures` | COM 签名自检摘要：`pending`、`ok`、`mismatch:<n>`、`unknown`，细节见 [`meta`](meta.md) 的 `features.signatures` 和 [签名自检](../../manual-install.md#签名自检) |
 
@@ -154,13 +154,13 @@ POST login-check
 | `pending` | 第一次探测未完成，`bridge_checked_at` 为 `null` |
 | `ok` | 桥回 200 并接受签名；旧版桥不报告签名检查的结果，回 200 即为 `ok` |
 | `refused` | 桥回 200 但拒绝签名：本机地址不在桥的 `allowedClients`、共享密钥不一致，或时间相差超过 120 秒 |
-| `unhealthy` | 桥回 503，自己报不健康 |
-| `unreachable` | 其他状态、连不上、超时，或应答不完整 |
+| `unhealthy` | 桥返回 503，自行报告不健康 |
+| `unreachable` | 其他状态、无法连接、超时，或应答不完整 |
 
 - 不论桥状态如何，本端点都回 HTTP 200，不列账套号。
 - 分流桥不探测，见 `/v1/co/health` 的 `routes`。
 - 不含兼容性自检摘要，那在已认证的 `/v1/co/health` 里。
-- `/docs`、`/redoc`、`/openapi.json` 都是 404；OpenAPI 文档在 `GET /v1/openapi.json`，见 [请求约定](../../guide/conventions.md#openapi)。
+- `/docs`、`/redoc`、`/openapi.json` 均为 404；OpenAPI 文档在 `GET /v1/openapi.json`，见 [请求约定](../../guide/conventions.md#openapi)。
 
 <details markdown="1"><summary>U8 实现</summary>
 
@@ -170,7 +170,7 @@ POST login-check
 - `license_detail` 只收两位大写字母的子系统码和三个非负整数。
 - `license_source` 只收 `leases`、`tasklog`。
 - `license_packs` 的包码和模块码只收两位大写字母或数字；`used`、`limit` 须为非负整数、`modules` 须为列表；最多 32 个包、每包 16 个子系统。
-- `write_policy`、`wedged_logins` 形状不对整项丢掉。
+- `write_policy`、`wedged_logins` 格式无效时整项丢弃。
 - `compat` 只收 `pending`、`ok`、`drift`、`no_baseline`、`unknown`；`compat_changes` 须为非负整数。
 
 **`pinning` 与 `worker_queued`**

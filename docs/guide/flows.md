@@ -49,17 +49,17 @@ summary: 五条常用流程：每一步的路由、单据类型和传给下一�
 
 1. `vouchers/create`，`type: stock_check`：[盘点单](../ref/stock/stock-check.md#create)行填货位 `cposition` 和实盘数量 `icvcquantity`。不给 `icvquantity` 时，账面数量取该货位结存。
 2. `vouchers/verify`，`type: stock_check`：[审核](../ref/stock/stock-check.md#verify)。有盘盈生成其他入库单，有盘亏生成其他出库单。交给下一步：`generated` 的 `type`、`id`。
-3. `vouchers/load`、`vouchers/update`：在生成单上按行主键重新[指定货位](../ref/stock/other-in-out.md#update)，填同一个货位。U8 只把货位写在行上，没有写货位记录。
+3. `vouchers/load`、`vouchers/update`：在生成单上按行主键重新[指定货位](../ref/stock/other-in-out.md#update)，填写同一货位。U8 仅将货位写入行，未写入货位记录。
 4. `vouchers/verify`，`type: other_in`、`other_out`：审核生成单。
 
 撤销：先弃审生成单，再弃审盘点单。
 
 ## 单据、现存量与货位的增量同步 {#sync}
 
-1. `vouchers/list`：按 `type` 分别读[单据列表](vouchers.md#list)。第一轮不带 `changed_since`，按 `next` 读完，保存第一页的 `watermark`。下一轮把它作为 `changed_since`。物料清单分两轮读，分别传 `filter.bom_type=1`（标准 BOM）和 `2`（替代 BOM），各自保存游标和水位。
+1. `vouchers/list`：按 `type` 分别读取[单据列表](vouchers.md#list)。第一轮不带 `changed_since`，按 `next` 读完，保存第一页的 `watermark`，下一轮将其作为 `changed_since`。物料清单分两轮读取，分别传 `filter.bom_type=1`（标准 BOM）和 `2`（替代 BOM），各自保存游标和水位。
 2. `stock/current`：同样读[现存量](../ref/stock/current.md#changes)，水位单独保存。同步副本时不传 `nonzero`。
 3. `stock/position_moves`：同样读[货位流水](../ref/stock/position-moves.md#changes)，水位单独保存，按记录 `id` 更新。
 4. 对账删除：单据用 `keys_only` 整轮比对主键。现存量定期整表读取。货位流水按 `doc_type`、`doc_id` 重读，或按相同范围整体比对。
 5. `reports/position_stock`：用[货位存量](../ref/reports/stock.md#position_stock)核对货位结存。
 
-- 不自己轮询时，用[事件服务](../events.md)订阅单据（`vouchers`）和现存量（`stock`）变化。事件服务不提供货位流水。
+- 无需自行轮询时，可使用[事件服务](../events.md)订阅单据（`vouchers`）和现存量（`stock`）变化。事件服务不提供货位流水。

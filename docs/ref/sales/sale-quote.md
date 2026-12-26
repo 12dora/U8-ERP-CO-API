@@ -114,9 +114,9 @@ type: sale_quote
 
 - 只改未审核、未关闭、没有销售订单参照的报价单：已审核 409 `state_mismatch`「单据已审核」，有订单参照 409「销售报价单已有销售订单参照，请先删除销售订单」，在审批中 409 `workflow_enabled`。
 - 不支持变更（`vouchers/change` 返回 400）；已审核的报价单须先弃审再修改。
-- 字段名单同新增；`add` 行必填 `cinvcode`、`iquantity`（大于 0）。改了数量、件数、换算率、单价或税率的行由接口调用 U8 重算金额；只给 `inum` 时按件数重算数量。不能删光明细（400）。
+- 字段名单同新增；`add` 行必填 `cinvcode`、`iquantity`（大于 0）。修改数量、件数、换算率、单价或税率的行由接口调用 U8 重算金额；只给 `inum` 时按件数重算数量。不能删光明细（400）。
 - 已有行不能换存货、计量单位或单位组（`cinvcode`、`cunitid`、`cgroupcode`、`igrouptype`、`ccomunitcode` 与原行不同时 400），请删除该行后新增。
-- 表头改了币种 `cexch_name` 或汇率 `iexchrate`：各行按原数量和单价由接口调用 U8 重算本币金额。
+- 表头修改币种 `cexch_name` 或汇率 `iexchrate`：各行按原数量和单价由接口调用 U8 重算本币金额。
 - 行操作规则见[行操作](../../guide/vouchers.md#lines)；功能权限同录入 `SA03000102`。
 
 ## 删除 {#delete}
@@ -165,7 +165,7 @@ action: verify, unverify
 - 弃审要求未关闭、没有销售订单参照（409「销售报价单已有销售订单参照，请先删除销售订单」）。
 - 功能权限：审核 `SA03000103`，弃审 `SA03000111`。审核后可用[销售订单参照生单](sale-order.md#generate-quote)。
 - 新增、修改、删除、审核在同一事务里完成，U8 拒绝时回滚并 409 `u8_rejected`；预演见[预演](../../guide/writes.md#dry-run)。
-- 审核、弃审提交后回读审核人不符：409 `state_mismatch`。事务已经提交，先读取单据核对，不要直接重发。
+- 审核、弃审提交后回读审核人不符：409 `state_mismatch`。事务已经提交，先读取单据核对，请勿直接重发。
 
 ## 关闭与打开 {#close}
 
@@ -196,7 +196,7 @@ action: close, open
 **组件**
 
 - 销售 CO `VoucherCO_Sa.ClsVoucherCO_SA`，`Init` 单据类型 `VoucherTypeSA.SAQuo`（21），卡片 16；各操作遵从 `bManualTrans`，在请求连接的事务里。
-- 新增：`GetDefaultVoucherDom` 取模板，逐行 `BodyCheck` 重算价税，`GetVoucherNO` 取号写入 `cCode`（取不到号时 409「没有生成报价单号」），`Save`。
+- 新增：`GetDefaultVoucherDom` 取模板，逐行 `BodyCheck` 重算价税，`GetVoucherNO` 取号写入 `cCode`（取不到号时 409「未生成报价单号」），`Save`。
 - 修改：`GetVoucherData` 读入，`Save` 状态 1。删除：每行 `editprop=D` 后 `Delete`。审核、弃审：`VerifyVouch`。
 
 **关闭与打开**

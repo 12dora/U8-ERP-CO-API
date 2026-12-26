@@ -179,7 +179,7 @@ POST accounts/cleanup
 
 执行时：
 
-- 先写入带来源证明的标记表，再在 `UFSystem` 事务内按 `nameTemplate` 把账套名改成以 `accountOps.namePrefix` 开头，提交前校验。
+- 先写入带来源证明的标记表，再在 `UFSystem` 事务内按 `nameTemplate` 将账套名修改为以 `accountOps.namePrefix` 开头，提交前校验。
 - 改名失败时撤回标记。
 
 ```op

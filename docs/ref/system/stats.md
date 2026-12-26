@@ -1,13 +1,13 @@
 ---
 title: 调用统计
-summary: 按小时汇总的接口调用次数、错误和耗时，用来决定哪些接口要优化、哪些通用报表要改做专用接口。
+summary: 按小时汇总的接口调用次数、错误和耗时，用于识别需优化的接口及需改为专用接口的通用报表。
 ---
 
-仅 API。API 服务把每个 `/v1/co/*` 请求按小时汇总进本地 SQLite 库（`U8CO_STATS_DB`，见 [配置参考](../../configuration.md)「调用统计」）。不设库路径时停用。
+仅 API。API 服务将每个 `/v1/co/*` 请求按小时汇总至本地 SQLite 库（`U8CO_STATS_DB`，见 [配置参考](../../configuration.md)「调用统计」）。不设库路径时停用。
 
 - 只有计数和耗时，不记过滤条件、请求体、响应内容、操作员和终端用户。
 - `/healthz`、`/v1/openapi.json` 不计。
-- 两条路由都是 GET，不带账套和口令，不访问桥；计入调用方的频率限制。
+- 两条路由均为 GET，不带账套和口令，不访问桥；计入调用方的频率限制。
 
 权限：只给信任项写了 `stats: true` 且令牌有读或写权限的调用方（否则 403 `forbidden`），能看到全部调用方和账套的计数，见 [认证与令牌](../../guide/auth.md#access-levels)。未启用统计返回 404 `stats_not_configured`，统计库读不出返回 503 `unavailable`。
 
@@ -96,7 +96,7 @@ GET /v1/co/stats/candidates?days=30&min_daily_calls=20&min_p95_ms=2000
 - 响应：`ok`、`from`、`to`、`days`、`min_daily_calls`、`min_p95_ms`、`items`、`writer`。
 - 命令行：`stats candidates [--days …] [--min-daily-calls …] [--min-p95-ms …]`。
 
-## 记什么 {#recorded}
+## 记录内容 {#recorded}
 
 一行是一个 UTC 小时内同一组合的汇总：
 

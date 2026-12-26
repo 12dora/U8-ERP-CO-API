@@ -49,7 +49,7 @@ POST reports/purchase_analysis
 - 同一期间发票额与入库额不同是正常的（开票滞后、暂估）。只做库存没有采购发票的账套用 `source=receipt`。
 - 单价由调用方用 `amount ÷ qty`、`amount_tax ÷ qty` 算；比价用 `group_by=["material","vendor"]`。
 
-**权限**：功能权限 `PU050307_01`；数据权限：供应商（可空，没有供应商的单据放行）、存货，条件加在明细行上，列表变少照常 200；字段权限见 [U8 权限](../../guide/permissions.md)。
+**权限**：功能权限 `PU050307_01`；数据权限：供应商（可空，没有供应商的单据放行）、存货，条件加在明细行上，列表变少正常返回 200；字段权限见 [U8 权限](../../guide/permissions.md)。
 
 ## 采购到货及时率 {#arrival_otif}
 
@@ -100,7 +100,7 @@ POST reports/arrival_otif
  "overdue_total": 1}
 ```
 
-- 订单范围：已审核订单的行。已关闭且从未到货的行视为作废，不统计；关闭但到过货的行照常统计。
+- 订单范围：已审核订单的行。已关闭且从未到货的行视为作废，不统计；关闭但到过货的行正常统计。
 - 首次到货取已审核到货单与已审核采购入库单里最早的日期（订单行可以不开到货单直接入库）。准时与延迟只比日期。
 - `overdue[].arrived_qty` 是订单行上记录的到货累计，含未审核单据，仅供参考：大于 0 说明有单据未审核。
 - `groups` 按订单行数从多到少；`overdue` 按计划日从早到晚。
@@ -182,7 +182,7 @@ POST reports/inspection_pending
 | --- | --- |
 | `kind`、`stage`、`as_of` | 回显；`as_of` 是登录日期 |
 | `total` | 本阶段符合过滤条件的总行数 |
-| `items[].id`、`line_id`、`code`、`date` | 本阶段单据的 id、行 id、单号、单据日期（生产订单行取下达日期）。`declare`、`check` 的 `id`、`line_id` 可直接作下一步生单的来源；`receipt` 两者都是检验单 id |
+| `items[].id`、`line_id`、`code`、`date` | 本阶段单据的 id、行 id、单号、单据日期（生产订单行取下达日期）。`declare`、`check` 的 `id`、`line_id` 可直接作下一步生单的来源；`receipt` 两者均为检验单 id |
 | `items[].vendor_code`、`vendor_name` | 供应商；产品检验为 null |
 | `items[].inv_code`、`inv_name`、`unit`、`wh_code` | 存货、仓库 |
 | `items[].qty`、`done_qty`、`pending_qty` | 本行应处理、已处理（已报检 / 已检验 / 已入库）、待处理数量 |
@@ -201,7 +201,7 @@ POST reports/inspection_pending
             "qty": 100.000000, "done_qty": 0.000000, "pending_qty": 100.000000, "verified": true, "days": 2}]}
 ```
 
-- 合并检验单在 `receipt` 阶段的数量只合计还能入库的来源，没有这样的来源时不列出。
+- 合并检验单在 `receipt` 阶段的数量仅合计仍可入库的来源，无此类来源时不列出。
 - `date_from`、`date_to` 按本阶段单据日期过滤；`vendor` 只用于来料。
 - 不良品处理单待入库不在本队列。
 - 游标绑定本报表和 `kind`、`stage`、`vendor`、`inv`、`date_from`、`date_to`，换了任一项返回 400；`limit` 可以换。
@@ -317,7 +317,7 @@ POST reports/purchase_receipts_daily
 
 - 待报检：到货行 `bGsp=1`、`bInspect=0`，数量 − `fInspectQuantity`；生产订单行 `QcFlag=1`、`Status=3`，`Qty` − `DeclaredQty`。
 - 待检验：`QMINSPECTVOUCHERS.BFLAG=0`，`FQUANTITY` − `FSUMCHECKQTY`。
-- 待入库：`QMCHECKVOUCHER` 的 `FREGQUANTITY + FCONQUANTIY − FSUMQUANTITY`，`BPUINFLAG` / `BPROINFLAG` 为 0；合并检验的数量按 `QMMergeCheckDetail` 合计还能入库的来源（`BPROINFLAG=0`、未入完、生产订单行审核状态、存货与检验单一致）。
+- 待入库：`QMCHECKVOUCHER` 的 `FREGQUANTITY + FCONQUANTIY − FSUMQUANTITY`，`BPUINFLAG` / `BPROINFLAG` 为 0；合并检验的数量按 `QMMergeCheckDetail` 合计仍可入库的来源（`BPROINFLAG=0`、未入完、生产订单行审核状态、存货与检验单一致）。
 
 **unbilled_receipts**
 

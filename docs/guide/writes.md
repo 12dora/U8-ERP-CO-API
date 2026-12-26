@@ -3,7 +3,7 @@ title: 写入：幂等、预演与开关
 summary: 写路由共用的幂等键、预演、默认关闭的写入、只读账套与写入策略。
 ---
 
-写入会修改 U8 的业务数据，先在测试账套上验证。一次写入依次过这几道关：账套白名单、只读账套、令牌写权限、写入策略、默认关闭的写入开关、U8 自己的权限与校验。
+写入会修改 U8 的业务数据，须先在测试账套上验证。一次写入依次经过以下校验：账套白名单、只读账套、令牌写权限、写入策略、默认关闭的写入开关、U8 自身的权限与校验。
 
 - 标「写」的路由都可以带[幂等键](#idempotency)和[预演](#dry-run)。
 - 预演和幂等键不能同时用。
@@ -20,7 +20,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 | 层 | 写法 |
 | --- | --- |
-| API | 请求头 `Idempotency-Key`，只能出现一次。API 把它转成桥请求体的 `idempotency_key`，并加上 `caller` = `<信任项名>:<客户端>`（令牌有 `sub` 且与客户端不同时再加 `:<sub>`；超过 200 字符或含控制字符时换成 `sha256:<摘要>`） |
+| API | 请求头 `Idempotency-Key`，仅可出现一次。API 将其转为桥请求体的 `idempotency_key`，并附加 `caller` = `<信任项名>:<客户端>`（令牌有 `sub` 且与客户端不同时追加 `:<sub>`；超过 200 字符或含控制字符时替换为 `sha256:<摘要>`） |
 | 桥 | 请求体字段 `idempotency_key`，可选 `caller`（1 到 200 个字符，不含控制字符），都在签名的请求体里。API 在写路由上另带 `caller_trust`（信任项 `name`，只给只读例外的 `callers` 项用），它不参与幂等的摘要和存储键 |
 | 客户端 | `client.keyed(键)` 返回带键的副本；`create_voucher`、`generate_voucher`、`gl_create`、`arc_create` 另有 `idempotency_key` 参数；命令行全部写命令都有 `--idempotency-key`（见 [Python 客户端](../client.md)） |
 
@@ -65,14 +65,14 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 ## 预演 {#dry-run}
 
-写路由的请求体可以带 `dry_run: true`：桥照常登录、检查、加锁，走到写库那一步为止，不写入，返回「正式写入会是什么结果」。不带或 `false` 是正常写入（API 只在 `true` 时才把这个键转给桥）。用于在真正写入前核对字段、编码和金额，尤其适合 AI 代理。
+写路由的请求体可携带 `dry_run: true`：桥照常登录、检查、加锁，至写库步骤前中止，不写入并返回预期结果。省略或 `false` 为正常写入（API 仅在 `true` 时将该键转发至桥）。用于在正式写入前核对字段、编码和金额，尤其适用于 AI 代理。
 
 ### 模式 {#dry-run-modes}
 
-| 模式 | 做法 | 能说明什么 |
+| 模式 | 实现方式 | 覆盖程度 |
 | --- | --- | --- |
-| `rollback` | 桥在自己的事务里真的调用 U8 业务组件或执行 SQL，在同一连接上读出事务里的新单据（或改后的单据），然后回滚 | 高：U8 自己的校验、编号、金额计算都跑过了，返回的 `docs` 就是 U8 会存下的样子 |
-| `validate` | U8 组件自己提交、桥的事务管不住（凭证导入、档案导入、U8 API 框架、审批服务等）。桥把调用组件之前的全部检查照做，停在调用之前 | 中：桥的检查都过了，但 U8 组件保存时自己的检查（必输项、结构完整性等）没有跑，正式写入时仍可能被拒绝 |
+| `rollback` | 桥在事务内实际调用 U8 业务组件或执行 SQL，在同一连接上读取事务内的新增或修改后单据，随后回滚 | 高：U8 的校验、编号、金额计算均已执行，返回的 `docs` 即为 U8 将保存的结果 |
+| `validate` | U8 组件自行提交、桥的事务无法控制（凭证导入、档案导入、U8 API 框架、审批服务等）。桥执行调用组件前的全部检查，停在调用之前 | 中：桥的检查已通过，但 U8 组件保存时的校验（必输项、结构完整性等）未执行，正式写入时仍可能被拒绝 |
 | `plan` | 只出配对计划。仅 `arap/writeoff/auto` | 响应带 `mode: "plan"` |
 
 ### 各路由的模式 {#dry-run-routes}
@@ -150,7 +150,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
      "lines_total": 1}
   ],
   "warnings": ["number_may_skip", "locks_held"],
-  "message": "预演完成，已回滚，没有写入"
+  "message": "预演完成，已回滚，未写入"
 }
 ```
 
@@ -167,21 +167,21 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 `warnings` 的取值：
 
 - `number_may_skip`：`rollback` 的新增、生单。U8 在预演中取过的单号可能不退回，正式写入时号码可能跳一个。
-- `validate_only`：`validate` 模式，U8 保存时自己的检查没有跑。
+- `validate_only`：`validate` 模式，U8 保存时的校验未执行。
 - `locks_held`：`rollback` 总有，预演期间持有与正式写入相同的锁。
 
 `message` 的取值：
 
 | 情况 | `message` |
 | --- | --- |
-| `rollback` | 「预演完成，已回滚，没有写入」 |
-| 停在组件之前的 `validate` | 「预演完成：只做了提交前的校验，没有调用 U8 组件，没有写入」 |
-| 在桥事务里算完再停的 `validate`（如 `arap/voucher`） | 「预演完成（校验模式），已回滚，没有写入」 |
+| `rollback` | 「预演完成，已回滚，未写入」 |
+| 停在组件之前的 `validate` | 「预演完成：仅执行提交前校验，未调用 U8 组件，未写入」 |
+| 在桥事务里算完再停的 `validate`（如 `arap/voucher`） | 「预演完成（校验模式），已回滚，未写入」 |
 | 没有改动 | 「预演完成：没有需要写入的改动」 |
 
 `docs` 的每一项：
 
-- `state` 是 `exists`（新建、修改、审核后的样子）、`deleted`（事务里已删，没有 `head`、`lines`）或 `no_permission`（操作员读不了这张单据，只有 `type`、`id`、`state`）。
+- `state` 为 `exists`（新建、修改、审核后的状态）、`deleted`（事务内已删除，不含 `head`、`lines`）或 `no_permission`（操作员无权读取该单据，仅含 `type`、`id`、`state`）。
 - `head`、`lines` 是表头表、表体表的整行（`SELECT *`）：
   - 列名小写，去掉空值和二进制列（`ufts` 等）。
   - 数字是 JSON 数字；日期时间为 0 点时写成 `yyyy-MM-dd`，否则 `yyyy-MM-ddTHH:mm:ss`；字符串去掉右侧空格。
@@ -189,7 +189,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 - 每张的行数上限随桥 `maxLines` 配置（缺省 500），`lines_total` 是实际行数。全部映像超过约 4 MiB 时去掉各单的 `lines`（保留 `lines_total`），`detail.truncated` 为 `true`。
 - 每份映像按同类型 `vouchers/load` 的读取规则处理（账套主管不受限）：
   - 操作员没有该单据类型的读取功能权限，或单据不在其数据权限内：只给 `type`、`id` 和 `state: "no_permission"`。
-  - 参照生单的来源单据、修改时新增行参照的来源单据有一张读不了时，新单据或本单的映像也只给 `type`、`id` 和 `state: "no_permission"`；正式写入不因此拒绝。采购入库单修改时新增行参照的来源单据读不了时，批号和生产、失效日期核对的报错不带来源行的存货编码和批号，写「来源行的存货」，状态码、`code`、`field` 不变。
+  - 参照生单的来源单据、修改时新增行参照的来源单据若存在无权读取的单据，新单据或本单的映像亦仅返回 `type`、`id` 和 `state: "no_permission"`；正式写入不因此拒绝。采购入库单修改时新增行参照的来源单据无权读取时，批号和生产、失效日期核对的报错不带来源行的存货编码和批号，改写为「来源行的存货」，状态码、`code`、`field` 不变。
   - 能读的按字段权限遮蔽：被遮的字段为 `null`，映像上另有 `masked_fields`。
 
 `docs` 与模式的关系：
@@ -231,7 +231,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 ### 规则 {#dry-run-rules}
 
 - **不提交。** `rollback` 模式在提交点检查本连接上的事务还在；U8 组件已自行提交时返回 504 `outcome_unknown`「预演时 U8 组件已自行提交，写入可能已生效，请核对」，审计记 `dry_run_self_commit`。
-- 处理函数开了事务却既没走到提交点、也没停在组件之前就返回时，504 `outcome_unknown`「预演没有走到提交点，无法确认没有写入，请核对」，审计记 `dry_run_no_commit`。两者都按正式写入的 504 先核对。
+- 处理函数开了事务却既没走到提交点、也没停在组件之前就返回时，504 `outcome_unknown`「预演未到达提交点，无法确认未写入，请核对」，审计记 `dry_run_no_commit`。两者都按正式写入的 504 先核对。
 - **主映像读不出。** 提交点读 `docs` 失败时回滚，返回 500 `internal`（经 API 是 502「内部错误」），审计记 `dry_run_preview_failed`。没有写入，可以重发。
 - 附加信息读不出不算失败（见 `generated_unknown`、`preview_error`）。
 - **锁、写闸门、登录与正式写入相同。**
@@ -304,7 +304,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 **只读例外**逐个放行写入，账套仍留在只读名单里。
 
 - 匹配条件：账套、调用身份和操作编号。调用身份是操作员（`operators`），或已验签令牌的信任项 `name`（`callers`）。
-- API 用 `U8CO_READONLY_EXCEPTIONS`，桥用 `readOnlyExceptions`，两边同一份内容：
+- API 使用 `U8CO_READONLY_EXCEPTIONS`，桥使用 `readOnlyExceptions`，双方配置须一致：
 
 ```json
 [{"accounts": ["801"], "callers": ["app-a"], "open": ["vouchers/create:sale_order", "vouchers/generate:dispatch<-sale_order"]}]
@@ -370,7 +370,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 
 - 不要重发写请求。
 - 按 `expected`、`actual` 核对单据和来源单据；需要更正时在 U8 客户端处理或另行修改单据。
-- `profile_error` 只说明画像检查没有完成。
+- `profile_error` 仅表明画像检查未完成。
 
 配置见[配置参考](../configuration.md)的「写后一致性校验」「单据画像」。
 
@@ -380,7 +380,7 @@ summary: 写路由共用的幂等键、预演、默认关闭的写入、只读�
 POST transactions
 ```
 
-桥路由 `POST /u8co/v1/transactions`（API 对应 `POST /v1/co/transactions`）允许把多步已登记的写路由放进同一个数据库事务里顺序执行：全部成功则一次提交，任一步失败则整笔回滚。各写路由仍可单独调用。
+桥路由 `POST /u8co/v1/transactions`（API 对应 `POST /v1/co/transactions`）允许将多步已登记的写路由置于同一数据库事务中顺序执行：全部成功则一次提交，任一步失败则整笔回滚。各写路由仍可单独调用。
 
 ### 请求与步骤引用 {#compose-request}
 
@@ -403,7 +403,7 @@ POST transactions
 ```
 
 - `path`：写路由短路径（不带 `/u8co/v1/` 或 `/v1/co/` 前缀），不能为 `transactions`（禁止嵌套）。测试账套探针步骤 `compose/probe` 与 `compose/fail` 仅在桥侧可用，API 不对外开放。
-- `body`：该步骤自己的请求体，不能再包含信封字段（`acc`、`year`、`operator`、`date`、`password`、`password_enc`、`idempotency_key`、`caller`、`caller_trust`）或 `dry_run`，否则 400。
+- `body`：该步骤自身的请求体，不可包含信封字段（`acc`、`year`、`operator`、`date`、`password`、`password_enc`、`idempotency_key`、`caller`、`caller_trust`）或 `dry_run`，否则返回 400。
 - `as`：可选步骤名，匹配 `[a-z][a-z0-9_]{0,31}` 且在同一请求内唯一。
 - **引用 `{"$ref": "<as>.<path>"}`**：执行该步之前，从前面名为 `<as>` 的步骤响应体中取值替换（与该步单独调用时的响应相同）。
   - 路径用点分字段、数组下标 `[n]` 和元素选择器 `[field=value]`，例如 `disp.lines[source_line_id=101].line_id`。

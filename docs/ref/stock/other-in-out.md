@@ -85,7 +85,7 @@ type: other_in, other_out
 ```
 
 - 字段表没有必填标记：接口只核对字段名单和行数上限（随桥 `maxLines`，缺省 500）。缺少 U8 要求的内容（如仓库、存货、数量）时由 U8 拒绝，`409 u8_rejected` 带 U8 原文。
-- 金额、辅数量由接口计算；有计量单位组的存货还要带辅计量，缺了 U8 拒绝。见 [金额](../../guide/vouchers.md#amounts)。
+- 金额、辅数量由接口计算；有计量单位组的存货须另带辅计量，缺了 U8 拒绝。见 [金额](../../guide/vouchers.md#amounts)。
 - 新增、修改用同一份字段名单；不在名单内的字段 400「不能设置字段 x」。
 - 表头、表体的写入规则见 [新增](../../guide/vouchers.md#create)。
 - 行可用 `positions` 代替 `cposition`，见[一行分到多个货位](../../guide/vouchers.md#positions)。
@@ -104,7 +104,7 @@ type: other_in, other_out
 
 - `iquantity` 不能为 0。数量为负时，件数 `inum`、金额 `iprice` 不能为正，单价 `iunitcost` 不能为负（`400`；修改时没有改数量、单价、金额的行不核对单价）；没有给的件数、金额由接口按负数算出。
 - 批号、货位、项目的规则与正数行相同。可用量不足时 U8 拒绝，`409 stock_shortage`。
-- 修改可把数量改成负数或改回正数。
+- 修改可将数量改为负数或改回正数。
 
 ## 修改 {#update}
 
@@ -170,7 +170,7 @@ type: other_in, other_out
 - 只删来源为库存的单据；已审核、有下游的 `409 state_mismatch`。
 - 调拨单、形态转换单、组装单、拆卸单、盘点单、不合格品记录单生成的单据（按来源或业务类型判断）`409 state_mismatch`，请弃审来源单据，生成的单据随之删除。
 - 单据有序列号、货位记录时，接口先删序列号明细，再清除货位记录，U8 回退货位存量，再删除。U8 拒绝清货位 `409 u8_rejected`（带 U8 原文）；删除后货位记录或表头仍在则回滚并 `409 u8_rejected`。
-- 只想去掉货位、保留单据，用 [取消货位](position-adjust.md#position-clear)。
+- 仅需清除货位、保留单据，使用 [取消货位](position-adjust.md#position-clear)。
 - 有序列号的单据，接口先让 U8 删除它的序列号，各序列号恢复到保存这张单据之前的状态，再删除单据。
 
 ## 审核与弃审 {#verify}
@@ -209,7 +209,7 @@ action: verify, unverify
 
 - 读取：按单据主键查序列号明细表 `ST_SNDetail_OtherIN`（其他入库）、`ST_SNDetail_OtherOut`（其他出库）（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
 - 新增：`USERPCO.VoucherCO.Insert` 之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
-- 修改：同一事务里先 `Save_Batch(…, "del", …)` 清掉整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
+- 修改：同一事务内先 `Save_Batch(…, "del", …)` 清除整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
 - 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
 
 </details>

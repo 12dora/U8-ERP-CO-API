@@ -1,6 +1,6 @@
 # U8-ERP-CO-API
 
-> 把用友 U8+ 的业务组件发布为 HTTP API（`/v1/co/*`，OpenAPI 3.1）：单据读写、审核、参照生单、审批流、总账凭证、应收应付核销与制单、基础档案、列表、现存量、只读报表，以及跨账套的经营管理与公司间查询。两层：U8 应用服务器上的 32 位桥（`co/bridge`）和对外的 FastAPI 服务（`api/u8co_api`）；另有 Python 客户端与命令行（`co/client`）、本地 MCP 服务（`mcp/`）和单据事件服务（`events/`）。权限由 U8 按调用方给出的操作员判断。文档为中文。
+> 将用友 U8+ 的业务组件发布为 HTTP API（`/v1/co/*`，OpenAPI 3.1）：单据读写、审核、参照生单、审批流、总账凭证、应收应付核销与制单、基础档案、列表、现存量、只读报表，以及跨账套的经营管理与公司间查询。两层：U8 应用服务器上的 32 位桥（`co/bridge`）和对外的 FastAPI 服务（`api/u8co_api`）；另有 Python 客户端与命令行（`co/client`）、本地 MCP 服务（`mcp/`）和事件推送服务（`events/`）。权限由 U8 按调用方提供的操作员判定。文档为中文。
 
 非官方项目，与用友网络科技股份有限公司无关联。会直接修改 U8 业务数据：先在测试账套上验证。
 
@@ -8,12 +8,12 @@
 
 给 AI 代理的要点：
 
-- 写入前：名称用 `archives/resolve` 换成编码；可写字段看 `meta`（`kinds[].writable`、`field_refs`），中文名、必填、枚举看 `meta/fields`（按本账套模板；销售订单、销售类无来源新增和生单表头只列本账套写得成的字段，以它为准）；先带 `dry_run: true` 预演，交给用户确认，再正式执行。
+- 写入前：名称经 `archives/resolve` 转换为编码；可写字段查看 `meta`（`kinds[].writable`、`field_refs`），中文名、必填、枚举查看 `meta/fields`（按当前账套模板；销售订单、销售类无来源新增和生单表头仅列出当前账套可写入的字段，以此为准）；先携带 `dry_run: true` 预演并交由用户确认，再正式执行。
 - 每个写路由都接受 `Idempotency-Key`：每次写入一个新键，重试沿用同一个键。
 - 错误体 `{"error":{"code","message","retryable","field","hint"}}`：`retryable` 为 true 才按 `Retry-After` 重试；504 `outcome_unknown` 不要重发，先 `idempotency/get` 或读路由核对；400 按 `field` 修正。
 - 403 `account_read_only`：账套只开放读取。403 `feature_disabled` / `test_account_only`：第二级（复现）写入缺省关闭、只对测试账套开放，正式账套上应在 U8 客户端中操作。
 - 读取按登录操作员的权限过滤，被遮蔽的字段为 `null` 并列在 `masked_fields`；`perm/snapshot` 查看当前操作员的有效权限。
-- 新账套写入大面积失败时先调 `reports/account_readiness`（账套体检，只读），看 `checks` 中 `fail` 的项和 `fix_hint`。
+- 新账套写入大面积失败时先调用 `reports/account_readiness`（账套体检，只读），查看 `checks` 中 `fail` 的项和 `fix_hint`。
 - 找单据用 `vouchers/search`，一次读多张用 `vouchers/load_many`（最多 20，经 U8 组件读取的类型最多 5）、`archives/get_many`；读路由可用查询参数 `fields`、`compact` 缩小响应。
 
 ## 入门

@@ -3,7 +3,7 @@ title: 请求约定
 summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻页与增量。
 ---
 
-本页是全部接口共用的请求与响应规则。各接口页只写自己独有的内容，不重复这里。
+本页说明全部接口共用的请求与响应规则。各接口页仅列出其独有内容，不再重复。
 
 ## 两个入口 {#entrypoints}
 
@@ -20,7 +20,7 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 
 - API 收明文 `password`，加密成 `password_enc` 后转给桥；直接调桥时由调用方加密。
 - API 的 `date`、`year` 可省略；桥要求必填。
-- API 先用自己的模型校验。不合法是 400 `bad_request`「请求参数无效：<字段>」，`error.field` 是出错字段的路径，不访问桥；桥上同样的错误带更具体的中文 `message`。
+- API 先以自身模型校验。不合法时返回 400 `bad_request`「请求参数无效：<字段>」，`error.field` 为出错字段的路径，不访问桥；桥上同类错误返回更具体的中文 `message`。
 - API 的每个 POST 路由另收查询参数 `fields`、`compact`，用于[裁剪响应](#fields-compact)。
 - API 另有令牌权限、账套白名单、只读账套、频率和并发限制。
 
@@ -41,7 +41,7 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 - 顶层出现未知字段是 400（桥上 `message` 为「含未知字段」）。读路由带 `dry_run` 同样是 400。
 - 单据主键 `id` 是 1 到 2147483647 的整数。
 - `date` 和各接口的查询日期最晚 `9999-12-30`。
-- 每次请求都用该操作员登录 U8，按它在 U8 里的权限判断能不能做，见 [U8 权限](permissions.md)。桥和 API 不保存操作员和口令。
+- 每次请求均使用该操作员登录 U8，按其在 U8 中的权限判定是否允许执行，见 [U8 权限](permissions.md)。桥和 API 不保存操作员和口令。
 - 写路由可带请求头 `Idempotency-Key`，见 [写入](writes.md#idempotency)。
 
 ## 请求与响应 {#json}
@@ -68,7 +68,7 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 - 不带前缀的名字作用于所有容器；带前缀的只作用于对应容器（`head.` 只管顶层 `head`，`docs.head.` 只管预演的 `docs[].head`）。例：`fields=head.ccuscode,lines.cinvcode,lines.iquantity`。
 - 容器没有适用的名字时原样保留：`fields=lines.cinvcode` 只裁 `lines`，`head` 不动。
 - 有适用的名字但一个都不在容器里时：对象容器变成 `{}`；数组容器每行变成 `{}`，行数不变。容器不会被删掉。
-- `fields` 语法不对（超过 100 项、名字含其他字符、前缀不认识）：400 `bad_request`，`field` 为 `fields`。
+- `fields` 语法无效（超过 100 项、名称含非法字符、前缀无法识别）：返回 400 `bad_request`，`field` 为 `fields`。
 - 先裁剪，再按响应模型校验，必填的信封字段不受影响。
 - `vouchers/close`、`arap/writeoff`、`arap/writeoff/cancel`、`arap/voucher`、`ia/estimate_cost` 的响应是固定结构：带 `fields` 是 400「该接口不支持 fields」（`field` 为 `fields`），带 `compact=true` 是 400「该接口不支持 compact」（`field` 为 `compact`）。这些路由的预演响应可以裁剪。
 - `vouchers/load_many`、`archives/get_many` 只裁每一项的顶层键。
@@ -92,7 +92,7 @@ summary: 两个入口、公共参数、JSON 与大小限制、响应裁剪、翻
 增量同步：
 
 1. 一轮从缺省 `after` 开始，按 `next` 读到没有下一页。
-2. 把第一页的 `watermark` 存下来，作为下一轮的 `changed_since`。
+2. 保存第一页的 `watermark`，作为下一轮的 `changed_since`。
 3. `watermark` 在查询前取，是数据库的 `MIN_ACTIVE_ROWVERSION() - 1`，十进制字符串。
 
 `watermark` 和 `ufts` 均为十进制字符串。下一轮原样传回第一页的 `watermark`，不要转换为十六进制或浮点数。

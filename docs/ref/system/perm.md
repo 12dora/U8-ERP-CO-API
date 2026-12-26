@@ -13,7 +13,7 @@ summary: 返回某个 U8 操作员的有效权限快照，供下游按人员过�
 
 ## 当前操作员 {#snapshot}
 
-返回登录操作员自己在该账套、年度的有效权限。登录成功即可。
+返回登录操作员自身在该账套、年度的有效权限。登录成功即可。
 
 ```op
 POST perm/snapshot
@@ -44,7 +44,7 @@ POST perm/snapshot
 ```
 
 - 请求体只有公共字段（`acc`、`year`、`operator`、`password`、`date`）。桥上是 `POST /u8co/v1/perm/snapshot`。
-- API：读权限，使用调用方自己提交的操作员和口令，原样转给桥。
+- API：读权限，使用调用方自行提交的操作员和口令，原样转给桥。
 - `perm/snapshot` 在 MCP 路由目录里。
 
 ## 指定操作员 {#evaluate}
@@ -105,7 +105,7 @@ POST perm/check_operations
 }
 ```
 
-- 请求字段都可省略，`{}` 检查只读例外（`U8CO_READONLY_EXCEPTIONS`）已开放的全部操作：
+- 请求字段均可省略，`{}` 检查只读例外（`U8CO_READONLY_EXCEPTIONS`）已开放的全部操作：
 
 | 字段 | 省略时 |
 | --- | --- |
@@ -115,16 +115,16 @@ POST perm/check_operations
 | `operations` | 例外放行的操作。与 `operators` 同时给出时直接检查，不要求已开放 |
 
 - 操作编号的写法是 `<路由>[#<action>][:<单据类型或档案>][<-<来源>]`，例如 `vouchers/create:sale_order`、`vouchers/verify#unverify:dispatch`、`vouchers/generate:sale_out<-sale_return`、`archives/create:customer`、`arap/writeoff/cancel:AR`。生单必须写来源。
-- `operations`：该操作员缺功能权限的操作。`missing` 的每一项都要补（分子类型的见下一条），`any_of` 里有其一即可。
+- `operations`：该操作员缺功能权限的操作。`missing` 的每一项均须补齐（分子类型的见下一条），`any_of` 里有其一即可。
 - 发票的权限按专用、普通分开，操作编号不分类型：有一种的完整权限即不列出；两种都缺时都列出，类型写在 `title` 前面，补齐其中一种即可。
-- `undeclared`：没有登记依据的操作，每个账套列一次，须人工确认，不代表可用。写错的编号也在这里。没有时省略。
+- `undeclared`：没有登记依据的操作，每个账套列一次，须人工确认，不代表可用。写错的编号也列在此处。没有时省略。
 - `source`：`bridge` 由桥在写入前检查；`u8` 按 U8 客户端的按钮权限登记，由桥的 [`writePermission`](../../configuration.md#write-permission) 决定是否检查：`enforce` 时缺权限的写入返回 403，`off`、`log` 时不拒绝。
 - `user`：`active`、`disabled`（已停用）、`missing`（不存在）。停用、不存在的操作员和账套主管（`supervisor`）不列操作。
 - `unscoped`：没有操作员可查的操作。带 `caller` 的是该信任项没有配 `operators.allow`（或全部被 `deny` 排除），不带的是没有例外开放它；在请求里给 `operators` 再查。
 - 权限齐全不代表单据一定能写：数据权限、字段权限、单据状态和审批人不在检查范围。
-- 不要操作员口令，不登录 U8，不占许可点数。桥需要已有的数据库连接（`sql.json`，或启动后至少有过一次 U8 登录），否则 503 `unavailable`。
+- 无须操作员口令，不登录 U8，不占许可点数。桥需要已有的数据库连接（`sql.json`，或启动后至少有过一次 U8 登录），否则 503 `unavailable`。
 - 访问级别与 `perm/evaluate` 相同（`perm_evaluate`），不看桥的 `permEvaluateOperators`。
-- 桥须把 `permCheckOperations` 设为 `true`，缺省关闭，关闭时 403 `feature_disabled`。账套不在调用方可用范围时 403 `account_not_allowed`。
+- 桥须将 `permCheckOperations` 设为 `true`，缺省关闭，关闭时 403 `feature_disabled`。账套不在调用方可用范围时 403 `account_not_allowed`。
 - 不在 MCP 路由目录里。
 - 命令行：`perm-check [--acc …] [--operator …] [--operation …] [--year …]`，地址和令牌同 `stats`。
 - 命令行输出另带 `problems`：不存在、已停用、缺权限的操作员，或一个操作员都没有检查；不为空时退出码为 1。每日巡检见 [测试](../../testing.md)「每日设置监视」。
@@ -139,7 +139,7 @@ POST perm/check_operations
 | `gl_subj_ctl` | 总账选项「明细账查询权限控制到科目」是否打开（等同 `module_options.GL.code`；账套主管同样返回真实选项值） |
 | `module_options` | 各模块参与过滤的记录级数据权限选项 `{模块: {对象: bool}}`，模块和对象均按序数排序，见下 |
 | `acct_year` | 账套的建账年度，只供参考，不参与权限判断 |
-| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、账套级数据权限开关已打开的对象、数据权限管理员的对象，都按序数排序。`objects_on` 含读取不用的 `user`、`gzauth`，不随模块选项关闭而移除 |
+| `roles`、`functions`、`objects_on`、`data_admin` | 角色、功能权限编码、账套级数据权限开关已打开的对象、数据权限管理员的对象，都按序数排序。`objects_on` 含读取不使用的 `user`、`gzauth`，不随模块选项关闭而移除 |
 | `data` | 账套级口径下每个读取会用到的对象一项：客户、供应商、部门、人员、仓库、存货、会计科目 `code`、项目 `fitem`、销售类型、采购类型、收发类别、凭证类别 `dsign`（`user`、`gzauth`、货位不给） |
 | `columns` | 字段权限：`{对象 id: [拒绝查看的字段]}`，字段名照 U8 字段权限里的写法原样给出（去空格），只列至少有一个字段的对象，对象和字段都按序数排序；账套主管、没有字段权限时为 `{}` |
 | `ttl_s` | 缓存有效秒数 |
@@ -153,8 +153,8 @@ POST perm/check_operations
 `data` 的每一项：
 
 - 不受控（开关没开、账套主管、该对象的数据权限管理员；科目另要总账选项打开）：`{"all": true}`。
-- 受控：`{"codes": [...]}`；项目是 `{"pairs": [{"class": "00", "code": "P1"}]}`。受控而数组为空表示一条都不能看。
-- 编码超过 100 个时照样全部给出，另带 `"live": true`（读路由此时改用实时条件）。
+- 受控：`{"codes": [...]}`；项目是 `{"pairs": [{"class": "00", "code": "P1"}]}`。受控而数组为空表示一条均不可见。
+- 编码超过 100 个时仍全部给出，另带 `"live": true`（读路由此时改用实时条件）。
 - 按分类授权的对象（存货分类、客户分类、供应商分类等）的 `codes` 是展开后的档案编码，如授了分类 `01`，列出分类为 `01` 的全部存货编码。
 
 - `objects_on` 与 `data` 保持账套级口径（与基础档案过滤一致，不受各模块选项开关影响）；下游若需按单据 / 报表所属模块实现与桥一致的过滤，须结合目标模块在 `module_options` 中的开关判断。
@@ -175,7 +175,7 @@ POST perm/check_operations
   - 只读 `UFSYSTEM` 的 `UA_User`、`UA_AccountDatabase`、`UA_HoldAuth`、`UA_Role` 和名称表 `UA_Auth_lang`。
 - 操作编号与功能权限的对应在 `co/bridge/res/write-perm-catalog.json`：
   - 桥检查的引用 `PermRegistry` 的规则键；交给 U8 组件的写明功能编码及其在 `UFMeta..AA_FormButtonAuths` 里的窗体和按钮。
-  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票，采购发票另分红字；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，有一种子类型的权限齐全就不列出，否则各种都列出。
+  - 只对一种子类型需要的写 `subtype`（专用发票与普通发票，采购发票另分红字；生产订单子件修改的未审核订单与已审核订单，后者含「变更」权限）。编号不分子类型，有一种子类型的权限齐全则不列出，否则各种均列出。
 - 审计行 `detail` 只记 `subject`、功能 id 个数、受控对象个数、编码个数、字段权限的对象-字段对数（`columns=`）和指纹，不记编码和字段清单。
 
 - `perm/evaluate` 的 `subject` 不登录 U8，年度窗口同调用方，不进权限缓存。

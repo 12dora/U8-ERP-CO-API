@@ -45,7 +45,7 @@ POST reports/gl_balance
 ```
 
 - 期初是 `period_from` 月初，期末是 `period_to` 月末（期末 = 期初 + 本期借 − 本期贷），累计是 1 月到 `period_to`。
-- 上级科目已含下级，不要跨级相加。
+- 上级科目已含下级，请勿跨级相加。
 
 **权限**：功能权限 `GL030301`、`GL0305`、`GL030101` 任一；数据权限按科目，仅在总账选项「明细账查询权限控制到科目」打开时生效。
 
@@ -136,7 +136,7 @@ POST reports/gl_detail
    "dir": "借", "balance": 62000.00}], "next": null}
 ```
 
-- 期间（`period_from`、`period_to`）与日期（`date_from`、`date_to`）二选一；用日期时两个都要给，且在同一年度。
+- 期间（`period_from`、`period_to`）与日期（`date_from`、`date_to`）二选一；用日期时两者均须传入，且在同一年度。
 - 期初规则同 `gl_balance`：按末级科目合计，不带辅助核算的取科目总账，带辅助核算的取辅助总账，所以辅助项条件对期初同样生效。
 - 按日期查询时，起始期间里 `date_from` 之前的凭证也计入期初。
 - 不带辅助项条件、按期间查询时，期初、合计、期末与同期 `gl_balance` 的该科目一致。
@@ -207,10 +207,10 @@ POST reports/bank_diary
 - 只返回分录，不返回日小计、月计、累计行。
 - `cashier_signed_only` 为 true 时合计和余额按列出的分录累计，期初不受影响。
 - `include_adjust` 为 true 时期间大于 12 的记录计入合计和余额，期末余额会与总账余额不同。
-- 期初规则同 [`gl_detail`](#gl_detail)。同一末级科目、同一区间和记账范围下（不用 `cashier_signed_only`、`include_adjust`），期初、合计、期末和分录与 `gl_detail` 一致。
-- 科目受控时，以下情形返回 `403 no_permission`，科目是否存在、名称和属性都不返回：
-  - 操作员对 `code` 没有权限；且
-  - `include_sub` 为 true 时，对其下带该属性的末级科目也都没有权限。
+- 期初规则同 [`gl_detail`](#gl_detail)。同一末级科目、同一区间和记账范围下（不使用 `cashier_signed_only`、`include_adjust`），期初、合计、期末和分录与 `gl_detail` 一致。
+- 科目受控时，以下情形返回 `403 no_permission`，科目是否存在、名称和属性均不返回：
+  - 操作员对 `code` 无权限；且
+  - `include_sub` 为 true 时，对其下带该属性的末级科目均无权限。
 
 **权限**：功能权限 `GL040301`；数据权限同 [`gl_detail`](#gl_detail)；字段权限不遮蔽。
 
@@ -333,7 +333,7 @@ POST reports/receipts_payments
  "totals": {"docs": 2, "amount": 12000.00, "refund_amount": 500.00, "net_amount": 11500.00}}
 ```
 
-- 金额取本币，日期取单据日期；期初单据不算。名称取各自档案：编码没填时编码和名称都是 `null`，档案已删时只有名称为 `null`。
+- 金额取本币，日期取单据日期；期初单据不算。名称取各自档案：编码留空时编码和名称均为 `null`，档案已删时只有名称为 `null`。
 - 只有退款的分组 `amount` 为 0。
 - 排序：先按 `amount` 从大到小（同额按分组键）截断到 `limit`，再排输出顺序。
   - `group_by` 含 `day` 或 `month` 时按日期（按 `group_by` 里的先后），同日期按 `amount` 从大到小。
@@ -378,7 +378,7 @@ POST reports/cash_flow
  "unassigned": {"vouchers": 0, "amount": 0}}
 ```
 
-- 项目挂在对方科目分录上：流入类金额 = 贷方 − 借方，流出类 = 借方 − 贷方；项目不在档案里时按贷方 − 借方。正常收入、支出都是正数，冲销、红字和汇兑调整为负。
+- 项目挂在对方科目分录上：流入类金额 = 贷方 − 借方，流出类 = 借方 − 贷方；项目不在档案里时按贷方 − 借方。正常收入、支出均为正数，冲销、红字和汇兑调整为负。
 - 只汇总凭证上已指定的项目，不推算「现金及现金等价物净增加额」，也不按流入、流出分类小计；需要时按 `class_code`、`direction` 自行相加。
 - `unassigned`：范围内现金和银行科目分录借贷净额不为 0、却没指定任何现金流量项目的凭证。
   - `vouchers` 是张数，`amount` 是每张凭证净额的绝对值之和；这些科目之间互转（净额为 0）的不计。

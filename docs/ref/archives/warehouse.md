@@ -140,7 +140,7 @@ archive: warehouse
 - 上级是末级且已被使用时 409。
 - 级次、末级标志按编码计算；新增下级后上级的末级标志由 U8 维护。
 - 功能权限 `AS030`（新增、修改、删除），没有 403 `no_permission`。
-- 校验在调用 U8 之前做：请求不对 400，库里的状态不允许 409 `state_mismatch`。
+- 校验在调用 U8 之前做：请求无效 400，库里的状态不允许 409 `state_mismatch`。
 
 ### 新增 {#position-create}
 
@@ -229,7 +229,7 @@ archive: rd_style
 {"ok": true, "archive": "rd_style", "code": "1"}
 ```
 
-- 编码最长 5，按编码方案分级。必填 `name`；一级还要 `rsflag`（1 收、0 发）。`sort`、`end_flag` 不能写。
+- 编码最长 5，按编码方案分级。必填 `name`；一级须另传 `rsflag`（1 收、0 发）。`sort`、`end_flag` 不能写。
 - `rsflag` 下级没给时取上级的，给了必须与上级相同（400）；一级必须给（400）。
 
 ### 修改 {#rd-style-update}
@@ -269,7 +269,7 @@ archive: rd_style
 {"ok": true, "archive": "rd_style", "code": "1", "deleted": true}
 ```
 
-- 有下级时不能删除（409）。被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」：采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库单，发货单、销售发票、领料申请单，采购类型、销售类型。U8 自己还会拒绝更多引用（409 `u8_rejected`）。
+- 有下级时不能删除（409）。被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」：采购入库、其他入库、其他出库、产成品入库、材料出库、销售出库单，发货单、销售发票、领料申请单，采购类型、销售类型。U8 自身亦可能拒绝更多引用（409 `u8_rejected`）。
 
 <details markdown="1"><summary>U8 实现</summary>
 

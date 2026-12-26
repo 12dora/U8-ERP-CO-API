@@ -31,7 +31,7 @@ action: occur, recover, provision
 | 项 | 说明 |
 | --- | --- |
 | 字段 | 某个 `action` 不收的字段给了就 400。三种处理共用 U8 的处理号 `HZAR` + 13 位数字，在事务里取号；`currency` 省略为本位币。`digest` 为空串或全空白同省略。 |
-| 期间 | 处理日期就是登录日期 `date`。会计年度、期间按 U8 会计期间表定：不在任何会计期间里 409「日期 … 不在 U8 的会计期间里」，早于应收启用日期 409；该月应收已结账 409「应收 YYYY 年 M 月已结账」。 |
+| 期间 | 处理日期即登录日期 `date`。会计年度、期间按 U8 会计期间表定：不在任何会计期间里 409「日期 … 不在 U8 的会计期间里」，早于应收启用日期 409；该月应收已结账 409「应收 YYYY 年 M 月已结账」。 |
 | 参数行 | 坏账准备参数（应收款管理 › 设置 › 坏账准备）：发生、收回更新最后一行（`autoid` 最大），该行须为登录年度；不为新年度插行，缺行时 409 |
 | 计提方法 | `iJtStyle` 1、2、3。直接转销法（`iJtStyle=4`）不支持本接口（409）；已有的 `9G` / `9H` 批次仍可[制单](voucher.md#process-voucher) |
 | 响应 | `acc`、`action`、`cancel_no`、`style`、`style_name`（坏账发生、坏账收回、计提坏账）、`amount`、`remain_before`、`remain_after`（坏账准备余额）、`rows` |
@@ -40,7 +40,7 @@ action: occur, recover, provision
 | 计提另有 | `base`、`rate`、`target`、`method_name`（应收余额百分比法、账龄分析法、销售收入百分比法） |
 | 预演 | `dry_run` 为 `rollback` 模式 |
 | 权限 | 发生 `AR050602`、收回 `AR050603`、计提 `AR050601`（上级「坏账处理」`AR0506` 也放行）；取消 `AR0807`，制单 `AR0508`。数据权限按客户、部门、业务员。 |
-| 错误 | 公共条件的错误都是 409 `state_mismatch`，除注明外。 |
+| 错误 | 公共条件的错误均为 409 `state_mismatch`，除注明外。 |
 
 ### 坏账发生 {#bad-debt-occur}
 
@@ -64,7 +64,7 @@ action: occur, recover, provision
 | `amount` | 原币，大于 0、最多两位小数、不超过该单据（行）的正余额 |
 | 响应 `rows` | 每项 `type`、`id`、`doc_id`（单据主键）、`line_id`、`amount`、`amount_native`（本币）、`remaining` |
 | 校验 | 同一单据行不能重复，同一单据不能既整单又按行。单据须已审核、属于 `customer`、币种与 `currency` 相同。外币各单据的汇率须相同（否则 400），坏账行用单据的汇率折本币。 |
-| `dept`、`person` | `dept`（最多 12 位）须是存在的末级部门、`person` 须是存在的业务员，登记日期当天或之前已停用的也不行（都是 400，同应收单据新增）。 |
+| `dept`、`person` | `dept`（最多 12 位）须是存在的末级部门、`person` 须是存在的业务员，登记日期当天或之前已停用的不予通过（均为 400，同应收单据新增）。 |
 | 写入 | 一个处理号，每个单据行一行 `9G` 贷方往来明细（`cVouchType = cCoVouchType` 为原单据，`cCode` 是原单据的应收科目），冲减单据余额，坏账准备余额减去本币合计。 |
 
 ### 坏账收回 {#bad-debt-recover}
@@ -149,7 +149,7 @@ flag: AR, AP
 
 | 项 | 说明 |
 | --- | --- |
-| 处理号 | 每个（往来单位、单据）一个处理号 `SYRAR…` / `SYPAP…`，写往来明细，发票累计核销经 U8 的回写组件。登记日期就是登录日期 `date`，须在本系统未结账的期间内。 |
+| 处理号 | 每个（往来单位、单据）一个处理号 `SYRAR…` / `SYPAP…`，写往来明细，发票累计核销经 U8 的回写组件。登记日期即登录日期 `date`，须在本系统未结账的期间内。 |
 | 响应 | `rate`（使用的调整汇率）、`rows`（写入的明细行数）、`total`（本币差额合计）、`batches`（每个处理号的 `cancel_no`、`partner`、`type`、`id`、`lines`、`diff`；`diff` 是本币差额，借正贷负）。 |
 | 错误 | 409 `state_mismatch`：币种不存在或是本位币、日期不在会计期间或早于启用日期、期间已结账、批次过多。核对不符回滚 409 `u8_rejected`。预演（`dry_run`）为 `rollback` 模式。 |
 | 制单 | 用 [`arap/process/voucher`](voucher.md#process-voucher)，须给 `pl_code`（汇兑损益科目，本币末级未封存科目；U8 在制单界面选，接口不代选） |
@@ -178,8 +178,8 @@ flag: AR, AP
 | 项 | 说明 |
 | --- | --- |
 | 参数 | `flag` 必填；`cancel_nos` 可选，1 到 200 个处理号（`SYRAR…` 用 `AR`、`SYPAP…` 用 `AP`），不能重复。省略时取消登记日期为登录日期 `date` 的全部未制单汇兑损益；这时响应带 `by_date`（按处理号取消时省略）。 |
-| 执行与响应 | 在一个事务里加回余额、删掉明细行并核对。响应：`rows`（删掉的行数）、`batches`、`total`。 |
-| 错误 | 404 `not_found`：处理号不存在或该日没有汇兑损益。409 `state_mismatch`：已制单（先用 [`arap/voucher/delete`](voucher.md#voucher-delete) 删凭证）、期间已结账、之后还有其他处理。核对不符回滚 409 `u8_rejected`。预演为 `rollback` 模式。 |
+| 执行与响应 | 在一个事务内加回余额、删除明细行并核对。响应：`rows`（删除的行数）、`batches`、`total`。 |
+| 错误 | 404 `not_found`：处理号不存在或该日没有汇兑损益。409 `state_mismatch`：已制单（先用 [`arap/voucher/delete`](voucher.md#voucher-delete) 删凭证）、期间已结账、之后存在其他处理。核对不符回滚 409 `u8_rejected`。预演为 `rollback` 模式。 |
 | 权限 | 「取消操作」`AR0807` / `AP0807`；数据权限按往来单位。 |
 
 <details markdown="1"><summary>U8 实现</summary>

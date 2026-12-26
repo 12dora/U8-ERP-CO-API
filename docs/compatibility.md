@@ -10,24 +10,24 @@
 
 环境检查认出其他版本或认不出版本时只给提示，不阻止安装、启动和写入。其他版本的业务组件方法、参数和行为可能不同，使用前：
 
-1. 运行[签名自检](manual-install.md#签名自检)核对类型库签名。它只能发现方法名、参数个数和按引用方式的差异，发现不了行为变化；没有类型库的 .NET 组件只确认已注册。
-2. 在[测试账套上](testing.md#3-在你自己的-u8-测试账套上验证)把要用的操作逐一验证。
+1. 运行[签名自检](manual-install.md#签名自检)核对类型库签名。该检查仅可发现方法名、参数个数和按引用方式的差异，无法发现行为变化；无类型库的 .NET 组件仅确认已注册。
+2. 在[测试账套上](testing.md#3-在你自己的-u8-测试账套上验证)将所需操作逐一验证。
 
 ## 发送兼容报告 {#report}
 
-任何版本的结果都欢迎反馈，包括「全部正常」。
+任何版本的结果均欢迎反馈，包括「全部正常」。
 
-1. 在 U8 应用服务器上生成报告，任选一种：
-   - [管理工具](guide/manager.md)：「诊断」→「工具」→「兼容报告」→「导出…」。
+1. 在 U8 应用服务器上生成报告，任选其一：
+   - [管理工具](guide/manager.md)：「诊断」→「工具」→「兼容报告」→「导出」。
    - 命令行（管理员身份）：
 
      ```powershell
      & "$env:ProgramData\U8Co\u8co\bin\u8co-bridge.exe" --compat-report --out "$env:USERPROFILE\Desktop\u8co-compat-report.json" --root "$env:ProgramData\U8Co\u8co"
      ```
 
-     还没有安装时可以只复制 `u8co-bridge.exe` 到服务器上运行，不带 `--root`，不需要管理员身份。
-2. 用记事本打开报告，确认内容可以公开。
-3. 在公开仓库新建议题，选择「[兼容性报告](https://github.com/12dora/U8-ERP-CO-API/issues/new?template=compatibility_report.yml)」，附上报告文件，并回答：在测试账套上试过哪些功能、结论、有没有异常。
+     尚未安装时可仅复制 `u8co-bridge.exe` 至服务器运行，不带 `--root`，无需管理员身份。
+2. 使用记事本打开报告，确认内容可公开。
+3. 在公开仓库新建议题，选择「[兼容性报告](https://github.com/12dora/U8-ERP-CO-API/issues/new?template=compatibility_report.yml)」，附上报告文件，并说明：在测试账套上验证的功能、结论及是否存在异常。
 
 报告不会自动发送。
 
@@ -38,7 +38,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | `format`、`generated_utc` | 报告格式和生成时间 |
-| `programs` | 桥、API 服务、管理工具的版本号；没有的为 `null`，写法不对的为 `unrecognized` |
+| `programs` | 桥、API 服务、管理工具的版本号；缺失的为 `null`，格式无效的为 `unrecognized` |
 | `windows` | Windows 版本号、是否 64 位、.NET Framework 的 `Release` 值、Windows PowerShell 版本 |
 | `u8` | U8 版本、登录组件文件版本、是否找到安装目录、应用服务器是否在本机；`patches` 为名称符合官方写法（`CP-U8V…`、`KB-U8V…`、`U8ERP-…`）的安装记录（名称、版本、安装日期），其余记录只给条数 `other_patches` |
 | `checks` | 环境检查各项的 `id` 和 `state` |

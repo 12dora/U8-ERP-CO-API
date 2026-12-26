@@ -190,7 +190,7 @@ type: sale_return
 
 | `source_type` | 来源 | `source_line_id` | 可退数量 |
 | --- | --- | --- | --- |
-| `dispatch`（缺省） | 已审核、未关闭、非期初的蓝字发货单，行未关闭 | 原发货行 `iDLsID` | 未开票退货 `iQuantity - iSettleQuantity - fretqtywkp`；已开票退货 `(iSettleQuantity - (iQuantity - fretqtywkp) > 0 ? iQuantity - fretqtywkp : iSettleQuantity) - fretqtyykp`；都不超过原发货行 `iQuantity - iRetQuantity` |
+| `dispatch`（缺省） | 已审核、未关闭、非期初的蓝字发货单，行未关闭 | 原发货行 `iDLsID` | 未开票退货 `iQuantity - iSettleQuantity - fretqtywkp`；已开票退货 `(iSettleQuantity - (iQuantity - fretqtywkp) > 0 ? iQuantity - fretqtywkp : iSettleQuantity) - fretqtyykp`；均不超过原发货行 `iQuantity - iRetQuantity` |
 | `sale_order` | 已审核、未关闭的销售订单，行未关闭；只挂订单行 | 订单行 `iSOsID` | `isnull(iFHQuantity,0)`（订单行累计发货数量，已扣过以前的退货），超过 409「超过可退货数量（订单行累计发货数量）」 |
 | `sale_return_apply` | 已审核、未关闭的[退货申请单](sale-return-apply.md)，所选申请行未关闭、都挂着同一张蓝字发货单 | 申请行 `AutoID` | 申请行 `iQuantity` 绝对值 − 已退数量 `fretqty` 绝对值 |
 
@@ -202,7 +202,7 @@ type: sale_return
   - 开票标志 `bneedbill` 取申请行的，几行不一致 400；表头给了 `invoiced` 须与之一致。行 `cwhcode` 缺省取申请行仓库。功能权限 `SA03020218`。
   - 几个申请行挂同一发货行时可以在一次请求里一起生成：退货单按申请行各写一行，原发货行的可退数量与回写按合计核对。
   - 退货行写 `irtnappid`（申请行 `AutoID`）、`crtnappcode`（申请单号），U8 回写申请行的已退数量 `fretqty`；接口在提交前核对关联和回写，不符回滚并 409。预演是 `rollback` 模式。
-- `invoiced`：为 false 时每行不超过未开票可退，为 true 时不超过已开票可退，否则 409「超过未开票可退数量」「超过已开票可退数量」。省略时全部行都在未开票可退内则按未开票，否则全部在已开票可退内则按已开票，都不行 409 `state_mismatch`，请按 `invoiced` 拆成两张。
+- `invoiced`：为 false 时每行不超过未开票可退，为 true 时不超过已开票可退，否则 409「超过未开票可退数量」「超过已开票可退数量」。省略时全部行都在未开票可退内则按未开票，否则全部在已开票可退内则按已开票，均不满足时 409 `state_mismatch`，请按 `invoiced` 拆成两张。
 - 保存后在同一事务里核对：新单行数、每行负数量与合计；参照发货单时原发货行 `iRetQuantity` 与 `fretqtywkp`（未开票）或 `fretqtyykp`（已开票）加了本次数量；挂订单的销售订单行 `fretquantity` 加、`iFHQuantity` 减了本次数量（同一订单行按合计）。不符回滚并 409 `u8_rejected`，审计 `detail` 记基准值和实际值。删除、修改红字数量时反向核对。
 - 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
 
@@ -243,12 +243,12 @@ action: close, open
 
 **修改参照退货申请单的行**
 
-改数量、删行时申请行 `fretqty` 由 U8 的 `Save` 回写，接口只核对、不自己写表。
+改数量、删行时申请行 `fretqty` 由 U8 的 `Save` 回写，接口仅核对、不自行写表。
 
 **参照生单**
 
 - 参照发货单：让 U8 按原发货单生成整张红字单（`GetNegaVouchData`），只留请求的行，改为新增，数量改为负的本次退货数，金额按比例缩放后由 U8 按数量和单价重算；`iCorID`、`cCorCode` 指回原发货行和原单号，原行有订单关联时挂上 `iSOsID`、`csocode`、`cordercode`、`iorderrowno`。
-- 参照销售订单：`GetNegaVouchData` 只能从已有发货单做，这里改用发货单参照订单的构造（VT 10、卡片 03 模板，参照视图 `sale_RefSOVouch_T` / `sale_RefSOVouch_B`）。
+- 参照销售订单：`GetNegaVouchData` 只能从已有发货单做，此处改用发货单参照订单的构造（VT 10、卡片 03 模板，参照视图 `sale_RefSOVouch_T` / `sale_RefSOVouch_B`）。
   - 表头 `breturnflag=1`、`cvouchtype=05`、`bneedbill` 按 `invoiced`。
   - 表体价格、税率取订单行，数量写负的本次数量、金额按比例，挂 `iSOsID`、`csocode`、`cordercode`、`iorderrowno`，不挂 `iCorID`、`cCorCode`。
   - 可退数量在事务里加 `UPDLOCK`、`HOLDLOCK` 重读。

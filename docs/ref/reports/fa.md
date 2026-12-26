@@ -100,9 +100,9 @@ POST reports/fa_depreciation
 
 部门受控、操作员不是账套主管也不是部门的数据权限管理员时，按卡片使用部门过滤：
 
-- 卡片全部版本的全部使用部门都在授权内、且至少有一个使用部门，卡片的行才出现。部门转移过的卡片，转出、转入两边都要有权限。
+- 卡片全部版本的全部使用部门都在授权内、且至少有一个使用部门，卡片的行才出现。部门转移过的卡片，转出、转入双方均须有权限。
 - 变动单另要求部门明细上的非空部门都在授权内。
-- 越权的行不出现，照常返回 200。
+- 越权的行不出现，正常返回 200。
 - 卡片档案 `fa_card` 的 `archives/list` 同样过滤；`archives/get`、`get_many` 对越权卡片返回 `403`「没有该档案的数据权限」（卡片不存在仍为 `404`）。
 
 <details markdown="1"><summary>U8 实现</summary>
@@ -117,7 +117,7 @@ POST reports/fa_depreciation
 
 **fa_depreciation**
 
-- U8 折旧表 `fa_DeprTransactions` 一张卡片一年一行、十二个月各一列，这里按该年度已计提的期间（`fa_DeprList`）展开。
+- U8 折旧表 `fa_DeprTransactions` 一张卡片一年一行、十二个月各一列，此处按该年度已计提的期间（`fa_DeprList`）展开。
 - `fiscal_year` 对应折旧表的 `iyear`，`amount` 取 `dblDepr<期间>`，`accumulated` 取 `dblDeprT<期间>`，`asset_num` 取 `sDeprAssetNum`。
 - 登录子系统 SA。
 

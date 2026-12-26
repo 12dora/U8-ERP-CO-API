@@ -44,7 +44,7 @@ POST reports/arap_balance
 
 ## 账龄分析 {#arap_aging}
 
-按客户、业务员或两者，把截至 `as_of` 的余额分到账龄区间。
+按客户、业务员或两者，将截至 `as_of` 的余额分入账龄区间。
 
 ```op
 POST reports/arap_aging
@@ -60,7 +60,7 @@ POST reports/arap_aging
 | `basis`、`group_by`、`buckets` | 回显口径。`buckets[]` 为 `{key, from, to}`：第一项 `not_due`（账龄 ≤ 0），其后每个区间一项（`key` 形如 `1-30`、`31-60`），最后一项没有上限（`91+`）；项数 = 请求的区间数 + 2 |
 | `default_credit_days` | 请求给了才回显 |
 | `items[].partner`、`items[].name` | `group_by=partner` 或 `partner_person` 的分组键 |
-| `items[].person_code`、`items[].person_name`、`items[].person_source` | `group_by=person` 或 `partner_person` 的分组键。`person_source`：`document` 全部取自单据，`customer` / `vendor` 全部取自档案，`mixed` 两者都有。业务员为空的一组三项都是 null |
+| `items[].person_code`、`items[].person_name`、`items[].person_source` | `group_by=person` 或 `partner_person` 的分组键。`person_source`：`document` 全部取自单据，`customer` / `vendor` 全部取自档案，`mixed` 两者都有。业务员为空的一组三项均为 null |
 | `items[].balance` | 余额 = `aging` 合计 − `prepaid` |
 | `items[].aging` | 与 `buckets` 一一对应的金额 |
 | `items[].prepaid` | 未核销的预收或预付，正数 |
@@ -90,14 +90,14 @@ POST reports/arap_aging
 | 到期日（`basis=due`） | 取明细行的收款（付款）日期 |
 | 到期日的推算 | 没有收款日期时：信用期不为 0 的取信用起算日（没有则单据日期）加信用期，不加 `default_credit_days`；信用期为 0 或空的取起算日加 `default_credit_days`，该值为 0 与不给相同 |
 | 无信用期的客户（供应商） | 信用期为 0 且未填收款日期时，到期日落在单据日期，`overdue` 等于全部余额。此时用 `default_credit_days`（如 30）按统一账期算逾期 |
-| 业务员 | 取原单据明细上的业务员（只看原单自己的行，核销行不用）；原单没有时取客户（供应商）档案的专管业务员；都没有时归入业务员为空的一组。未核销的收付款单本身就是原单，按自己的业务员归组 |
+| 业务员 | 取原单据明细上的业务员（仅看原单自身的行，不使用核销行）；原单没有时取客户（供应商）档案的专管业务员；都没有时归入业务员为空的一组。未核销的收付款单本身即原单，按自身的业务员归组 |
 | 最长逾期 | 只算核销后净余额仍大于 0 的原单，按往来单位、原单类型、原单号合计，同号不同类型分开；不给单据号。若有 `others` / `totals`，这两项取成员最大值及该成员的 `oldest_overdue_date` |
 
 - 排序按分组键，业务员为空的一组在最前。`after` 只能用同一 `group_by` 的上一页 `next`，混用 400。
-- 账龄天数 = `as_of` − 起算日期。应收先把核销分摊回原单据再算账龄，应付按明细行算。坏账收回等处理行与其他行一样计入余额和账龄。
+- 账龄天数 = `as_of` − 起算日期。应收先将核销分摊回原单据再算账龄，应付按明细行算。坏账收回等处理行与其他行一样计入余额和账龄。
 - 逾期是毛额：`overdue` 只合计单据逾期的部分，未核销收付款不冲抵，单列在 `prepaid`。一个单位可能 `overdue` 大于 0 而 `balance` 小于等于 0。
 - 按业务员分组时，单据有业务员而收付款单没有的单位会拆成两行（业务员一行正的逾期，空业务员一行负的余额）。
-- 不带 `overdue_only` 时各分组方式的 `balance`、`prepaid` 合计相同。`nonzero` 去掉余额和预收付都为 0 的行（区间内可能正负相抵），所以各区间和 `overdue` 的合计在不同分组下可能略有出入。
+- 不带 `overdue_only` 时各分组方式的 `balance`、`prepaid` 合计相同。`nonzero` 过滤余额和预收付均为 0 的行（区间内可能正负相抵），因此各区间和 `overdue` 的合计在不同分组下可能略有出入。
 - 以下情形未在 U8 V18.0 上与客户端账龄表逐项核对：坏账收回行、下述业务员权限选项关闭时。
 
 **权限**（功能权限，任一）：
@@ -133,7 +133,7 @@ POST reports/arap_detail
 | `items[].partner` | 往来单位编码 |
 | `items[].date` | 口径日期 |
 | `items[].reg_date`、`items[].doc_date` | 登记日期；单据日期（组内最早） |
-| `items[].doc_type`、`items[].doc_type_name` | 单据类型代码及名称。应收 `26`/`27` 销售专用 / 普通发票、`R0` 应收单；应付 `01`/`02`/`03` 采购专用 / 普通 / 运费发票、`P0` 应付单；两边 `48` 收款单、`49` 付款单；其他为 null |
+| `items[].doc_type`、`items[].doc_type_name` | 单据类型代码及名称。应收 `26`/`27` 销售专用 / 普通发票、`R0` 应收单；应付 `01`/`02`/`03` 采购专用 / 普通 / 运费发票、`P0` 应付单；双方 `48` 收款单、`49` 付款单；其他为 null |
 | `items[].doc_code` | 单号 |
 | `items[].proc_style` | 处理方式 |
 | `items[].co_doc_type`、`items[].co_doc_code` | 对方单据类型、单号 |
@@ -165,11 +165,11 @@ POST reports/arap_detail
 - 不列核销行时，相邻两行的余额差可能不等于后一行的借贷。游标到本页最后一行之间被隐去的核销行多于 20000 行时 400，请缩小范围或设 `include_writeoff` 为 true。
 - `basis` 只收 `register`，其他值 400。
 
-**权限**：功能权限应收明细账 `AR060202_01`、对账单 `AR060203_01`、总账表 `AR060201_01` 任一（应付同理）；数据权限按客户（供应商），期初、合计和明细一致，没有权限的单位不出现。
+**权限**：功能权限应收明细账 `AR060202_01`、对账单 `AR060203_01`、总账表 `AR060201_01` 任一（应付同理）；数据权限按客户（供应商），期初、合计和明细一致，无权限的单位不出现。
 
 ## 核销记录 {#arap_writeoffs}
 
-按核销号列出应收或应付的核销批次，用于查核销号、核对一次核销冲了哪些单据行，以及预判能否取消。
+按核销号列出应收或应付的核销批次，用于查询核销号、核对单次核销冲抵的单据行，以及预判能否取消。
 
 ```op
 POST reports/arap_writeoffs
@@ -228,7 +228,7 @@ flag: AR, AP
 
 ## 待制单清单 {#arap_pending_vouchers}
 
-列出应收或应付已审核登记、还没有生成凭证的单据和处理批次，每行直接给出制单接口的入参。
+列出应收或应付已审核登记、尚未生成凭证的单据和处理批次，每行直接给出制单接口的入参。
 
 ```op
 POST reports/arap_pending_vouchers
@@ -308,7 +308,7 @@ flag: AR, AP
 
 ## 到期票据 {#notes_due}
 
-列出到期日落在一段日期内的应收票据或应付票据，用于看哪天有多少票据到期。
+列出到期日落在指定日期范围内的应收票据或应付票据，用于统计各日到期的票据。
 
 ```op
 POST reports/notes_due
@@ -345,7 +345,7 @@ POST reports/notes_due
 ```
 
 - 按到期日、票据号排序。
-- `status`：余额不为 0 是 `open`（部分背书、贴现后还有余额的也是）。余额为 0 时按最近一次处理定：贴现 `discounted`、背书 `endorsed`、退回 `returned`，其余（结算或没有处理记录）`settled`。
+- `status`：余额不为 0 是 `open`（部分背书、贴现后仍有余额的也是）。余额为 0 时按最近一次处理定：贴现 `discounted`、背书 `endorsed`、退回 `returned`，其余（结算或没有处理记录）`settled`。
 - 往来单位编码为空的票据不会匹配 `partner` 过滤。
 - 票据没有审核状态，期初票据照列。
 

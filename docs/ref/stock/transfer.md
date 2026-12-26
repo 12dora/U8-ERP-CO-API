@@ -4,7 +4,7 @@ summary: 在仓库之间调拨存货；调拨申请单先申请、核准，再�
 types: transfer, transfer_request
 ---
 
-调拨单（`transfer`）把存货从转出仓调到转入仓。审核时 U8 生成一张其他出库单和一张其他入库单，弃审时删除这两张单据。
+调拨单（`transfer`）将存货从转出仓调至转入仓。审核时 U8 生成一张其他出库单和一张其他入库单，弃审时删除这两张单据。
 
 调拨申请单（`transfer_request`）是调拨前的申请和核准，审核只写审核人，不生成调拨单。已审核的申请单可用 [参照生单](#generate) 生成调拨单。
 
@@ -84,11 +84,11 @@ type: transfer, transfer_request
 | 调拨申请单 | 转出仓、转入仓（同调拨单的 400）；每行存货和大于 0 的 `itvquantity` | 核准数量 `itvchkquantity` 见下 |
 
 - 核准数量 `itvchkquantity`：0 或以上，最多 6 位小数，不能大于申请数量（400「核准数量不能大于申请数量」）。新增时不给取申请数量；核准件数按换算率补。
-- 备注、批号用各表自己的列名：申请单是 `ctvmemo`、`ctvbatch`，没有 `cmemo` 别名。
+- 备注、批号使用各表自身的列名：申请单是 `ctvmemo`、`ctvbatch`，没有 `cmemo` 别名。
 - 货位（选填）：调拨单行是调出货位 `coutposcode`、调入货位 `cinposcode`，申请单行是 `coposcode`、`ciposcode`。填了须属于对应的转出、转入仓库且为末级，仓库须启用货位管理，否则 400。填了调出货位的调拨单保存时就扣减该货位的存量，货位存量不够时 U8 拒绝（409）。调拨单审核时 U8 按这两个货位给生成的其他出入库单写货位记录；没填的可在审核后到生成单上[指定货位](other-in-out.md#update)。
 - 保质期管理的存货：调拨单行给生产日期 `dmadedate`、失效日期 `ddisdate`、保质期 `imassdate`、保质期单位 `cmassunit`，有效期另有 `iexpiratdatecalcu`、`cexpirationdate`、`dexpirationdate`。不给时按调出仓库的结存带（[保质期存货](material-out.md#shelf-life)）；给了生产日期或失效日期时按它在结存里挑；结存记录带日期而给的日期不在其中时 `409`。
 - 金额、辅数量见 [金额](../../guide/vouchers.md#amounts)。
-- 调拨单的行可带序列号 `serials`（个数等于 `iTVQuantity`，须在调出仓库在库；未启用序列号管理的仓库不检查）。审核时 U8 把序列号带到生成的其他出入库单；弃审时随生成单一并删除。见[序列号](../../guide/vouchers.md#serials)。
+- 调拨单的行可带序列号 `serials`（个数等于 `iTVQuantity`，须在调出仓库在库；未启用序列号管理的仓库不检查）。审核时 U8 将序列号带入生成的其他出入库单；弃审时随生成单一并删除。见[序列号](../../guide/vouchers.md#serials)。
 
 ## 修改 {#update}
 
@@ -122,7 +122,7 @@ type: transfer, transfer_request
 
 - 修改申请单时只调小申请数量，也按整行复核核准数量；修改已有行时核准数量只在送了才改。
 - 行可带 `serials`（保存后的全部序列号，`[]` 为清空），已录入序列号的调拨单改数量时必填、不能换调出或调入仓库，见[修改序列号](../../guide/vouchers.md#serials-update)。
-- 货位可改，空串 `""` 清空。改了货位或仓库的行按新增规则核对，其余行不重新核对。
+- 货位可改，空串 `""` 清空。修改货位或仓库的行按新增规则核对，其余行不重新核对。
 - 行操作见 [行操作](../../guide/vouchers.md#lines)。
 
 ## 删除 {#delete}
@@ -254,7 +254,7 @@ action: close, open
 
 - 读取：按单据主键查序列号明细表 `ST_SNDetail_Tran`（调拨单；调拨申请单没有序列号）（`iVouchID` 表头主键、`iVouchsID` 表体主键），按 `iVouchsID` 并到各行。
 - 新增、生单：单据保存之后、提交之前，同一连接同一事务调序列号组件 `UFSTSNCO.clsUFSTSNCO`：`Init`，`Load(bAddew=true)` 取 U8 按数量排好的空行，填 `cinvsn`，`Save(bSelfTran=false)`；再回读明细行数。不直接写 `ST_SNDetail_*` / `ST_SNState`。
-- 修改：同一事务里先 `Save_Batch(…, "del", …)` 清掉整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
+- 修改：同一事务内先 `Save_Batch(…, "del", …)` 清除整单的序列号，再 `USERPCO.VoucherCO.Update`，然后按新增的办法写回各行最终的序列号（没改的行连同备注、序列号自定义项原样写回），核对各行个数和总数。
 - 删除：单据有序列号明细时，先 `Save_Batch(…, "del", …)` 再 `Delete`（否则 `Delete` 卡在模态界面）。详见 [U8 行为说明](../../u8-notes.md)「序列号」。
 
 </details>

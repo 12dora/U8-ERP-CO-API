@@ -38,16 +38,16 @@ POST gl/options
 | 不在总账可编辑的选项里（必须是账套里启用的总账选项，且在 U8 的选项字典里） | 「选项不存在或不允许修改：X」 |
 | 口令、密钥类的项（名字含 `pwd`、`password`、`passwd`、`psw`、`secret`、`key`） | 同上，按不允许修改处理 |
 | `bcdefineass*` 类选项在登录年度没有年度选项记录 | 同上 |
-| 多币种核算 `IsUseMultiCurrency` | 「多币种核算不能经接口修改」（关掉会改写科目、凭证和总账的币种列） |
+| 多币种核算 `IsUseMultiCurrency` | 「多币种核算不能经接口修改」（关闭会改写科目、凭证和总账的币种列） |
 | 总账启用日期 / 期间（名字含 `StartDate`、`StartPeriod`、`FirstDate`，如 `dGLStartDatePeriod`）；编码结构、级次类（名字含 `grade`、`codelen`、`struct`，或标题含启用日期、启用期间、编码方案、级次、结构） | 「该选项不能经接口修改：X」 |
 
-失败：U8 抛错时回读请求的各项，都还是原值则 409 `u8_rejected`，否则 504 `outcome_unknown`。成功后在新连接上回读请求的各项（年度项读登录年度），与请求不符也是 504，先用 `reports/options` 核对。
+失败：U8 抛错时回读请求的各项，均仍为原值则 409 `u8_rejected`，否则 504 `outcome_unknown`。成功后在新连接上回读请求的各项（年度项读登录年度），与请求不符也是 504，先用 `reports/options` 核对。
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - 选项来自 `AccInformation`（`cSysID=GL`，`bEnable=1` 的行）；`bcdefineass*` 存在 `AccInformation_Year`，登录年度必须有这一行；选项名是 `AccInformation.cName`。
-- 写入方式同 U8 界面：总账 .NET 组件 `UFIDA.U8.GL.Dal.AccInformationDao` 取当前的整份选项字典（`GetVoucherControlsParameters`），改请求里的项，整份交给 `SaveOptions`（它自己提交）。
-- U8 的组件把值拼进 SQL、也不看 `bEnable`，所以桥在调用前检查选项名和值。
+- 写入方式同 U8 界面：总账 .NET 组件 `UFIDA.U8.GL.Dal.AccInformationDao` 取当前的整份选项字典（`GetVoucherControlsParameters`），改请求里的项，整份交给 `SaveOptions`（由其自行提交）。
+- U8 组件将值拼接进 SQL、也不看 `bEnable`，所以桥在调用前检查选项名和值。
 - 账套打开「打印设置按客户端保存」（`bPrnSaveInClient`）时，U8 按工作站另存打印设置；桥以本机名作工作站，效果同在桥所在机器上运行的 U8 客户端保存。
 - 锁 `gl:options`（两次修改串行）。写入策略里归 (`gl`, `options`)。
 

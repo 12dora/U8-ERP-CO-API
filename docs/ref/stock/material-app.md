@@ -74,9 +74,9 @@ type: material_app
 {"ok": true, "type": "material_app", "id": 1000123, "code": "0000000123", "state": {"verified": false, "verifier": "", "verified_at": ""}}
 ```
 
-- 每行 `cinvcode` 和大于 0 的 `iquantity`（最多 6 位小数）必填；表头字段都可省，但请求里必须有 `head` 键（可为 `{}`），缺少 400；日期缺省取登录日期。
+- 每行 `cinvcode` 和大于 0 的 `iquantity`（最多 6 位小数）必填；表头字段均可省略，但请求中必须有 `head` 键（可为 `{}`），缺少 400；日期缺省取登录日期。
 - 表头 `ddate`、行上 `dduedate` 须是 `yyyy-MM-dd`，否则 `400`。
-- 部门、收发类别、仓库只用调用方给的，接口不补缺省；U8 拒绝时 `409 u8_rejected` 带原文（如部门不存在或没有权限）。
+- 部门、收发类别、仓库只用调用方给的，接口不补缺省；U8 拒绝时 `409 u8_rejected` 带原文（如部门不存在或无权限）。
 - 单号按 U8 编号规则取。辅数量见[金额与计量](../../guide/vouchers.md#amounts)。
 
 ## 修改 {#update}
@@ -183,11 +183,11 @@ type: material_app
 | 来源 | 生产订单（`id` 是 `MoId`）；订单行须已审核、未关闭，否则 `409` 生产订单未审核 / 生产订单已关闭 |
 | `lines` | 行数上限随桥 `maxLines`（缺省 500）；`source_line_id` 是子件 `AllocateId`，须属于同一订单行；只收 `source_line_id`、`quantity`、`cbatch`、`cbmemo` |
 | 子件 | 须是领料方式，否则 `409` 该子件不是领料方式，不能参照生成 |
-| 表头 | 都可省：`cwhcode` 写到每一行，不给取子件的仓库；`cdepcode` 缺省取订单部门；`crdcode` 给了须是出库类末级收发类别；`ddate` 须是 `yyyy-MM-dd` |
+| 表头 | 均可省略：`cwhcode` 写入每一行，不给取子件的仓库；`cdepcode` 缺省取订单部门；`crdcode` 给了须是出库类末级收发类别；`ddate` 须是 `yyyy-MM-dd` |
 
 - 申请数量不限，U8 保存时累加子件的已申请数量；删除申请单时退回。生成的申请单不能修改，要改请删除后重新生成。
-- 仓库、部门不存在 `400`；收发类别不存在、非末级或方向不对 `400` 收发类别无效。
-- 来源行重复 `400` 来源明细重复；字段、日期不对在登录前 `400`。通用规则见[参照生单](../../guide/vouchers.md#generate)；生产订单见[生产订单](../production/production-order.md)。
+- 仓库、部门不存在 `400`；收发类别不存在、非末级或方向无效 `400` 收发类别无效。
+- 来源行重复 `400` 来源明细重复；字段、日期无效在登录前 `400`。通用规则见[参照生单](../../guide/vouchers.md#generate)；生产订单见[生产订单](../production/production-order.md)。
 
 ## 关闭与打开 {#close}
 

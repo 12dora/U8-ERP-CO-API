@@ -34,7 +34,7 @@ archive: inventory, inventory_class, unit, unit_group, customer_inventory, vendo
  "fields": {"name": "示例存货", "fbuyexcess": "5", "bbatchcreate": "0"}}
 ```
 
-- 存货的 `fields` 含全部扩展属性（见 [扩展属性](#inventory-sub)），值都是字符串（bit 为 `"0"` / `"1"`），NULL 的列不返回。
+- 存货的 `fields` 含全部扩展属性（见 [扩展属性](#inventory-sub)），值均为字符串（bit 为 `"0"` / `"1"`），NULL 的列不返回。
 
 按编码排序分页列出存货、存货分类、计量单位、计量单位组、客户存货对照或供应商存货对照档案，可按前缀、名称、增量过滤。
 
@@ -98,7 +98,7 @@ archive: inventory
 - 功能权限「存货档案编辑」`AS009`（U8 里新增和修改是同一个权限），没有 403 `no_permission`「没有存货档案新增权限」；预演同样检查。
 - 存货编码和 `template` 最长 60 个字符。
 - `template` 是已有存货编码：桥先按它读出全部表头，再用 `code`、`name`、`start_date` 和 `fields` 覆盖。必须有 `name`。
-- 成功后桥在新连接上核对调用方给的每个扩展标签都已落库；没写进去的返回 502 `u8_fields_ignored`，见 [扩展属性](#inventory-sub)。
+- 成功后桥在新连接上核对调用方给的每个扩展标签都已落库；未写入的返回 502 `u8_fields_ignored`，见 [扩展属性](#inventory-sub)。
 - 编码已存在 409「档案编码已存在」。
 
 ### 修改 {#inventory-update}
@@ -145,7 +145,7 @@ archive: inventory
 
 存货的采购、批次、质量、定价自由项、标准成本等属性是扩展属性，标签与 U8 列名相同（不分大小写，桥按小写发送和返回）。
 
-- `get` 的 `fields` 返回全部 113 个扩展属性（其中 78 个可写，35 个只读），值都是字符串，值为 NULL 的不返回。
+- `get` 的 `fields` 返回全部 113 个扩展属性（其中 78 个可写，35 个只读），值均为字符串，值为 NULL 的不返回。
 - 可写的扩展标签就在 [新增](#inventory-create) 的字段表里，含成组的批次属性（`bbatchproperty1`–`10`）、可控自由项范围（`bcontrolfreerange1`–`10`）和各类价格自由项（`bpurpricefree1`–`10` 等）。
 - 扩展标签只发调用方给出的，不从 `template`、不从当前值带。
 - 值按列类型校验，不收空串，不符返回 400：
@@ -157,14 +157,14 @@ archive: inventory
 
 只读的扩展属性共 35 个（含 8 个标准成本列和部分 U8 内部控制列），写入 400「不能设置字段 x」；完整名单见页末「U8 实现」或 `meta` 的 `archives`。
 
-没写进去的字段返回 502 `u8_fields_ignored`「档案已保存，但 U8 未写入以下字段：…」，`error.detail.fields` 是 `{标签: {"sent": 请求值, "stored": 库里的值}}`：
+未写入的字段返回 502 `u8_fields_ignored`「档案已保存，但 U8 未写入以下字段：…」，`error.detail.fields` 是 `{标签: {"sent": 请求值, "stored": 库里的值}}`：
 
 ```json
 {"error": {"code": "u8_fields_ignored", "message": "档案已保存，但 U8 未写入以下字段：bbatchproperty1", "retryable": false,
  "detail": {"fields": {"bbatchproperty1": {"sent": 1, "stored": 0}}}}}
 ```
 
-此时存货已经保存：新增请求不要重发，用 `get` 核对；需要撤销时调用 `archives/delete`。
+此时存货已经保存：新增请求请勿重发，用 `get` 核对；需要撤销时调用 `archives/delete`。
 
 ## 存货分类 {#inventory-class}
 
@@ -233,7 +233,7 @@ archive: inventory_class
 
 ## 计量单位 {#unit}
 
-计量单位 `unit` 属于某个计量单位组。写入的校验都在调用 U8 之前做：请求不对 400，库里的状态不允许 409 `state_mismatch`；U8 自己拒绝 409 `u8_rejected` 带原文。功能权限 `AS032M`（新增、修改、删除），没有 403 `no_permission`。
+计量单位 `unit` 属于某个计量单位组。写入的校验都在调用 U8 之前做：请求无效 400，库里的状态不允许 409 `state_mismatch`；U8 自身拒绝 409 `u8_rejected` 带原文。功能权限 `AS032M`（新增、修改、删除），没有 403 `no_permission`。
 
 ### 新增 {#unit-create}
 
@@ -256,8 +256,8 @@ archive: unit
 ```
 
 - 编码 `cComunitCode`，最长 35；必填 `name`、`group_code`（计量单位组必须存在）。`SerialNum` 缺省取组里最大序号 + 1。
-- 无换算组的单位都是主计量单位，不能给 `changerate`、`main_flag=0`（400），桥补 `main_flag=1`。
-- 固定 / 浮动换算组，组里还没有主计量单位：新单位即主计量单位（`main_flag=1`、`changerate=1`，给了别的值 400）。
+- 无换算组的单位均为主计量单位，不能给 `changerate`、`main_flag=0`（400），桥补 `main_flag=1`。
+- 固定 / 浮动换算组，组内尚无主计量单位：新单位即主计量单位（`main_flag=1`、`changerate=1`，给了别的值 400）。
 - 固定 / 浮动换算组，组里已有主计量单位：新单位只能是辅计量单位，`changerate` 必填且大于 0；给 `main_flag=1` 返回 400。
 - 可选 `template`（已有计量单位编码），不复制主计量单位标志、序号、条码、对应存货。
 
@@ -298,7 +298,7 @@ archive: unit
 {"ok": true, "archive": "unit", "code": "02", "deleted": true}
 ```
 
-- 被存货的任一计量单位列（主计量、辅计量、采购、销售、库存、成本、生产、零售）引用时 409；换算组的主计量单位在组里还有其他单位时 409。
+- 被存货的任一计量单位列（主计量、辅计量、采购、销售、库存、成本、生产、零售）引用时 409；换算组的主计量单位在组内存在其他单位时 409。
 
 ## 计量单位组 {#unit-group}
 
@@ -368,7 +368,7 @@ archive: unit_group
 
 ## 客户存货对照 {#customer-inventory}
 
-客户存货对照 `customer_inventory` 的编码是 `<客户编码>:<存货编码>`（20、60）。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改（`edit` 回「…不提供修改功能！」），它的删除会把同一客户、存货的各条对照一起删掉。不收 `template`。
+客户存货对照 `customer_inventory` 的编码是 `<客户编码>:<存货编码>`（20、60）。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改（`edit` 回「…不提供修改功能！」），其删除会将同一客户、存货的各条对照一并删除。不收 `template`。
 
 功能权限（没有 403 `no_permission`）：新增 `AS1204A`，修改 `AS1204E`，删除 `AS1204D`；另按客户、存货的数据权限判断编码的两段。
 
@@ -454,9 +454,9 @@ archive: customer_inventory
 
 ## 供应商存货对照 {#vendor-inventory}
 
-供应商存货对照 `vendor_inventory` 的编码是 `<供应商编码>:<存货编码>:<供应类型>`（20、60、1）。供应类型：`1` 采购、`2` 委外、`3` 进口；U8 按供应商档案的货物、委外、国外属性限定可用的供应类型。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改，它的删除会把同一供应商、存货的各供应类型一起删掉。不收 `template`。
+供应商存货对照 `vendor_inventory` 的编码是 `<供应商编码>:<存货编码>:<供应类型>`（20、60、1）。供应类型：`1` 采购、`2` 委外、`3` 进口；U8 按供应商档案的货物、委外、国外属性限定可用的供应类型。新增走 EAI；修改、删除由桥直接写表：U8 的 EAI 不提供修改，其删除会将同一供应商、存货的各供应类型一并删除。不收 `template`。
 
-功能权限（没有 403 `no_permission`）：新增、修改、删除都是 `AS120101`；另按供应商、存货的数据权限判断编码的前两段。
+功能权限（没有 403 `no_permission`）：新增、修改、删除均为 `AS120101`；另按供应商、存货的数据权限判断编码的前两段。
 
 ### 新增 {#vendor-inventory-create}
 

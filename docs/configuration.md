@@ -48,7 +48,7 @@
 ### config.json
 
 - 只在服务启动时读取，修改后须重启服务（`writePolicyFile` 指向的策略文件除外，见第 3 节）。
-- 未知键（值为空对象 `{}` 也算）、类型不对或超出范围的值都导致启动失败。缺少的键按缺省处理。
+- 未知键（值为空对象 `{}` 也算）、类型不正确或超出范围的值均导致启动失败。缺少的键按缺省处理。
 - 升级时先升级桥二进制，再写入新键；回滚到不支持某个键的版本前先删除它。
 - 示例见 `co/bridge/config.example.json`。
 - `--check-config` 打印账套名单、写入开关和各功能的实际取值，并列出警告。
@@ -103,7 +103,7 @@
 | `readWorkers` | 否 | 4 | 读线程数，1 到 16 |
 | `queueCap` | 否 | 32 | 写队列、读队列各自的上限，1 到 256 |
 | `authCacheSeconds` | 否 | 600 | 登录缓存有效秒数，0 到 3600，0 关闭 |
-| `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后须重启桥。当前值见健康检查 `perm_cache_s`。0 表示不缓存：每个读请求都重新读取操作员权限，用于测试中改了 U8 权限须立即生效的场合 |
+| `permCacheSeconds` | 否 | 60 | 权限快照缓存有效秒数，0 到 3600，改后须重启桥。当前值见健康检查 `perm_cache_s`。0 表示不缓存：每个读请求均重新读取操作员权限，用于测试中修改 U8 权限后须立即生效的场合 |
 | `iaCommandSeconds` | 否 | 900 | 长时操作的请求级时间预算（秒），300 到 7200，从任务开始执行时起算。见下文「长时操作」 |
 | `maxLines` | 否 | 500 | 单据表体行数上限，1 到 2000。见下文「单据行数上限」 |
 | `composeMaxSteps` | 否 | 10 | 组合写入（`transactions`）单次请求的最多步骤数，1 到 20；超出返回 400 |
@@ -148,7 +148,7 @@
 | `idemLedger` | 否 | `U8CoLedger` | 幂等台账的库名，与账套库在同一个 SQL Server 实例上。字母开头，只含字母、数字、下划线，至多 64 个字符；空串关闭台账。见下文「幂等台账」 |
 | `idemLedgerKeepDays` | 否 | 180 | 台账行保留天数，90 到 3650 |
 
-最小示例（地址用文档保留段；`999` 是 U8 的演示账套号，换成你的测试账套）：
+最小示例（地址使用文档保留段；`999` 是 U8 的演示账套号，请替换为测试账套）：
 
 ```json
 {
@@ -167,7 +167,7 @@
 
 - 执行时机：服务启动 60 秒后一次，之后每 6 小时一次；同一轮先压缩，再按保留天数删除。
 - 保留（`auditLogRetentionDays`）：清理超过天数的 `u8co-yyyyMMdd.log` 和 `u8co-yyyyMMdd.log.gz`（文件名不区分大小写）。
-- 压缩（`auditLogCompressAfterDays`）：把早于 N 天的 `u8co-yyyyMMdd.log` 压成同名 `.log.gz`（gzip）。
+- 压缩（`auditLogCompressAfterDays`）：将早于 N 天的 `u8co-yyyyMMdd.log` 压缩为同名 `.log.gz`（gzip）。
 - 解压后长度和 SHA-256 与原文件一致才替换原文件。
 - 同一天已有 `.log.gz` 且内容不同时两份都保留，记 `audit_log_compress_conflict`。
 - 回滚到不支持 `auditLogCompressAfterDays` 的版本后，`.log.gz` 不会被清理，须手工处理。
@@ -384,7 +384,7 @@ API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条
 组合写入的当前步骤可能在等一个被它自己的事务阻塞的会话。看门狗约每秒检查一次，同时满足下列条件才中止一个会话（每轮至多一个）：
 
 - 当前步骤耗时超过 `composeSelfBlockMs`。
-- 组合自身的 SQL 会话没有运行中的请求，且空闲超过该阈值（正在执行 SQL 的慢步骤不会中止）。
+- 组合自身的 SQL 会话未运行任何请求，且空闲超过该阈值（正在执行 SQL 的慢步骤不会中止）。
 - 本机本桥进程有会话被组合会话阻塞超过该阈值。
 
 中止哪一个：
@@ -503,10 +503,10 @@ API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条
 
 对许可和操作员的影响：
 
-- 保留的登录在作废前占用本机该子系统的 1 个许可点数，`UA_TaskLog` 中的登记行也一直存在；许可紧张时人工用户可能因此无法登录。
+- 保留的登录在作废前占用本机该子系统的 1 个许可点数，`UA_TaskLog` 中的登记行亦持续存在；许可紧张时人工用户可能因此无法登录。
 - 同一操作员不能在同一台机器上同时保持两个登录（第二个回「登录状态不是 0」）。
-- 因此不论是否开启复用，桥都把需要登录的请求按操作员固定在一个写线程上，同一操作员的请求逐笔执行。见 [架构](architecture.md)「按操作员固定写线程」。
-- U8 客户端或另一台机器上的程序以同一操作员登录时仍会冲突。
+- 因此不论是否开启复用，桥均将需要登录的请求按操作员固定在一个写线程上，同一操作员的请求逐笔执行。见 [架构](architecture.md)「按操作员固定写线程」。
+- U8 客户端或其他计算机上的程序以同一操作员登录时仍会冲突。
 - 每个操作员在本机只留一个复用登录：换账套、子系统或登录日期时先关掉旧的闲置登录（计入 `logins_closed`）。
 - 因此复用主要对同一账套的连续请求有效。
 
@@ -576,7 +576,7 @@ API 的 `U8CO_MAX_LINES` 与桥 `maxLines` 不一致时，API 启动时记一条
 采样（`licenseSampleMinutes` 不为 0 时）：
 
 - 后台经 U8 自带的本机许可客户端库向加密服务器读取实时点数，按产品包计算已用和总数（许可总数和产品包每小时读一次），与 U8「许可管理」一致。
-- 读不到（库不在、服务器不通、回复不对、产品包为空、超时）时，本轮回落为按子系统统计 `UFSYSTEM..UA_TaskLog` 中登记的工作站数。
+- 无法读取（库不在、服务器不通、回复无效、产品包为空、超时）时，本轮回落为按子系统统计 `UFSYSTEM..UA_TaskLog` 中登记的工作站数。
 - 回落时许可总数每 6 小时经 U8 客户端库读取一次（最多等 20 秒）；读不到时保留上一次的总数，从未读到时用 `licenseLimits`。
 - 回落后尚无人登录时，第一次登录后约 15 秒即采样。
 - `UA_TaskLog` 统计会少算，见 [已知限制](limitations.md)。
@@ -674,7 +674,7 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 4. 配了 `sql.json` 时对新表重新授权：`GRANT SELECT, INSERT, UPDATE, DELETE, VIEW DEFINITION ON dbo.co_idem_mark TO [<login>];`。
 5. 确认两个行数一致后启动桥。`co_idem_mark_old` 和备份至少保留 `idemLedgerKeepDays` 天。
 
-**库不可用时**（不存在且建不了、连不上、权限不足、表结构不符）：
+**库不可用时**（不存在且无法创建、无法连接、权限不足、表结构不符）：
 
 - 带幂等键的写请求返回 503 `ledger_unavailable`，没有执行。
 - `idempotency/status` 回答 `indeterminate`（`reason` 为 `ledger_unavailable`）。
@@ -690,7 +690,7 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 
 | 键 | 必填 | 缺省 | 说明 |
 | --- | --- | --- | --- |
-| `compatIntervalMinutes` | 否 | 60 | 服务器侧探测间隔（分钟），0 到 1440。服务启动时总跑一轮；0 表示只在启动时跑 |
+| `compatIntervalMinutes` | 否 | 60 | 服务器侧探测间隔（分钟），0 到 1440。服务启动时均运行一轮；0 表示仅在启动时运行 |
 | `compatDailyDb` | 否 | `true` | 每个账套库每天第一次业务登录之后，在后台探测一次库结构（不另外登录、不占许可点数，与 `authCacheSeconds` 无关）。`false` 时只有 `compat/check` 探测库结构 |
 | `compatPatchVendors` | 否 | `["用友", "yonyou", "ufida"]` | 「已装补丁」一节只比较发行者或显示名含其中之一（不区分大小写）的程序；改这个配置不影响已接受的基线。至多 20 项，每项 1 到 64 个字符，不能重复；`[]` 关掉这一节 |
 
@@ -704,7 +704,7 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 | `eai` | `<u8Home>\EAI\XML\RsXml` 下档案读写用到的报文字段表 |
 | `patches` | Windows「卸载程序」（64 位与 32 位视图）中有显示名的全部条目：显示名、发行者、版本、安装日期，按注册表子键识别。只比较匹配 `compatPatchVendors` 的。不记安装路径 |
 
-**账套库探测**（用调用方已有的数据库连接，只跑 `SELECT`；当前库和 `UFSystem` 各一份）：
+**账套库探测**（使用调用方已有的数据库连接，仅执行 `SELECT`；当前库和 `UFSystem` 各一份）：
 
 - 范围是桥的 SQL 引用到且库里真实存在的表、视图、存储过程和函数。
 - 其中的视图、过程、函数另记它们逐层依赖的同库 `dbo` 视图、过程、函数的定义（`<对象>#deps`），依赖的对象变了、消失了都算差异。依赖的表不记（U8 的过程会删除并重建工作表）。
@@ -732,12 +732,12 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 | `baseline.json` | 已接受的基线：服务器侧各节，以及每个账套库的快照（键为库名，如 `UFDATA_801_2024`，另记账套号、年度、探测时间；`UFSystem` 的账套号和年度为 `null`），另有 `id`、`accepted_at`、`note`、`bridge_version`。只由 `--compat-accept` 写 |
 | `state.json` | 最近一次成功的同样的清单，以及自动记录（`recorded`）：接受基线之后才开始监控的部分，第一次见到时记下，之后照它比较，包括新增的监控项、新年度库、新账套、正常使用中新增的表和列。记录属于 `id` 相同的基线，重新接受后作废。只由服务写，两部分一次替换 |
 
-- 只比较两边都监控的条目：监控的对象、签名表变了不算差异。文件的修改时间不比较，名字不区分大小写。
-- 某一范围探测失败时记原因，保留最近一次成功的清单和它的时间，差异按它计算。单个文件一时读不了、类型库打不开时，没读到的部分沿用上次的内容。
-- 基线的格式与这一版桥不同（桥升级后自检格式有变）时不能比较：`compat` 为 `no_baseline`，各范围的 `error` 写明原因，核对后重新接受一次基线。`state.json` 格式不同按没有处理，各账套库在下一次业务登录时重探。
-- 文件缺失或损坏不影响启动。没有访问权限算读不了，不算缺失。内容为 `{}` 的 `baseline.json` 按不存在处理（记审计）。
-- 文件读不了或格式不对（包括有自动记录却没写明属于哪份基线）时，记 `compat_store_error`，没有已知差异时 `compat` 为 `unknown`，各范围的 `error` 写明原因；每分钟重读一次。
-- `state.json` 读不了时保留原文件，恢复之前不写它、也不自动记录。一直读不了的，重新接受基线：原文件改名为 `state-<时间>.bad`，服务从空的开始。
+- 仅比较双方均监控的条目：监控的对象、签名表变化不计为差异。文件的修改时间不比较，名称不区分大小写。
+- 某一范围探测失败时记录原因，保留最近一次成功的清单及其时间，差异按其计算。单个文件一时无法读取、类型库无法打开时，未读到的部分沿用上次内容。
+- 基线的格式与当前版本桥不同（桥升级后自检格式有变）时不能比较：`compat` 为 `no_baseline`，各范围的 `error` 写明原因，核对后重新接受一次基线。`state.json` 格式不同按不存在处理，各账套库在下一次业务登录时重探。
+- 文件缺失或损坏不影响启动。无访问权限按无法读取处理，不按缺失处理。内容为 `{}` 的 `baseline.json` 按不存在处理（记审计）。
+- 文件无法读取或格式不正确（含存在自动记录但未标明所属基线）时，记 `compat_store_error`，无已知差异时 `compat` 为 `unknown`，各范围的 `error` 写明原因；每分钟重读一次。
+- `state.json` 无法读取时保留原文件，恢复前不写入、亦不自动记录。持续无法读取时，须重新接受基线：原文件改名为 `state-<时间>.bad`，服务从空白状态开始。
 - `state.json` 写不进去时同样记审计和原因，留着至多每分钟重写一次；写成功之前重启会丢失这期间的自动记录。
 - 服务每分钟检查 `baseline.json` 的修改时间，换了就用已有清单重新比较，不重新探测。
 
@@ -747,10 +747,10 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 
 | 值 | 条件 |
 | --- | --- |
-| `pending` | 本进程还没跑完一轮服务器侧探测 |
+| `pending` | 本进程尚未完成一轮服务器侧探测 |
 | `drift` | 任一处 `drift` |
-| `unknown` | 服务器侧探测失败、某一节整体失败、`state.json` 或 `baseline.json` 读写不了，或后台线程没能启动（桥照常启动） |
-| `no_baseline` | 还没有可比的基线 |
+| `unknown` | 服务器侧探测失败、某一节整体失败、`state.json` 或 `baseline.json` 无法读写，或后台线程未能启动（桥照常启动） |
+| `no_baseline` | 暂无可比基线 |
 | `ok` | 其余情况。基线里没有的账套库是 `new`，不算 `drift` |
 
 **查看结果。**
@@ -772,7 +772,7 @@ SELECT (SELECT COUNT_BIG(*) FROM dbo.co_idem_mark) AS new_rows, (SELECT COUNT_BI
 **U8 打补丁或升级之后：**
 
 1. 告警：健康检查 `compat` 变成 `drift`（或审计出现 `compat_drift`），用 `compat/status` 或 `--check-compat` 看差异。
-2. 在测试账套的桥上跑回归（与验收时同一套用例），不通过的先修正桥或请服务商处理。
+2. 在测试账套的桥上运行回归（与验收时同一套用例），未通过项须先修正桥或请服务商处理。
 3. 在与正式账套同源的测试账套通道上对账：`python -m co.e2e.reconcile --lane <通道名>=<通道配置> --all`（每条通道一个 `--lane`）。它用 U8 自己的报表组件核对报表路由的行数和合计，见 [co/e2e/README.md](../co/e2e/README.md)「对账」。
 4. 结论为 `fail` 或 `error` 的先查明并修正，再接受基线。
 5. 回归和对账通过后，在每台桥的服务器上执行 `u8co-bridge.exe --compat-accept --root <root> --note "<补丁说明>"`。
@@ -874,7 +874,7 @@ U8 系统表清单（6 张核心表、删除顺序、6 张运行期清理表、`
 
 - 复用桥经 U8 登录组件拿到的数据库连接，默认库切为 `master`。连接串只存内存，不写日志、审计或响应。
 - 没有 `sql.json` 时，连接按此顺序取：相关账套最近登录 → 进程内任一已登录账套。
-- 未配置 `sql.json` 且桥重启后还没有过任何 U8 登录时，返回 503 `unavailable`，提示「需先有一次 U8 登录」。
+- 未配置 `sql.json` 且桥重启后尚未有过任何 U8 登录时，返回 503 `unavailable`，提示「需先有一次 U8 登录」。
 - 需要 `sysadmin`（执行 `BACKUP` / `RESTORE` / `CREATE` / `DROP DATABASE`、`xp_create_subdir` 和 `UFSystem` 跨库注册）。
 - 配置了 `sql.json` 时，U8 登录给出的连接也换成这个专用登录，账套维护只能用它：它不是 `sysadmin` 时返回 503 `unavailable`。要用账套维护就不要配置 `sql.json`（不要为此给专用登录授予 `sysadmin`）。
 
@@ -935,8 +935,8 @@ U8 系统表清单（6 张核心表、删除顺序、6 张运行期清理表、`
 
 - 可写账套的权限是已知的最小范围，不保证完整：写入时 U8 组件在同一连接上运行，还可能访问别的对象，权限不足时由 U8 组件报错。启用前先在测试账套上验证要用的写入。
 - SQL Server 每次启动都重建 `tempdb`，其中的授权随之消失：重启 SQL Server 后须再执行一次脚本，或由 DBA 设为启动时执行。
-- 改了账套名单、只读名单、例外、`testAccounts`、`enableReplicatedWrites` 或表中的配置键，或 U8 新建年度库后，重新生成并执行脚本。
-- 脚本先核对各库的用户，出现下面的情况时什么都不改：登录已对应到另一个名字的用户；同名的用户或角色不是失去登录的用户（例如它属于另一个有效的登录）。失去登录的同名用户（还原账套留下的）重新对应到这个登录。执行中任何错误都会停止脚本，后面的授权不再执行。
+- 修改账套名单、只读名单、例外、`testAccounts`、`enableReplicatedWrites` 或表中的配置键，或 U8 新建年度库后，须重新生成并执行脚本。
+- 脚本先核对各库的用户，出现以下情况时不作任何修改：登录已对应到另一个名字的用户；同名的用户或角色不是失去登录的用户（例如其属于另一个有效的登录）。失去登录的同名用户（还原账套留下的）重新对应到该登录。执行中任何错误均会停止脚本，后续授权不再执行。
 - 账套维护（`accounts/*`）需要 `sysadmin`，不使用这个登录，见「账套维护」。不要给专用登录授予 `sysadmin`。
 
 ### u8co-bridge.exe.config
@@ -965,6 +965,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 | `--compat-report --out <文件.json>` | 生成可公开提交的兼容报告，见下文「管理命令」 |
 | `--errors --last <条数>` | 最近的失败请求和启动错误 |
 | `--peers` | 最近 24 小时各台计算机与桥的连接情况 |
+| `--accounts` | 查看已缓存的账套名称清单 |
 | `--write-policy show\|check\|set\|draft` | 查看、校验和修改写入策略，见下文「修改策略」 |
 | `--database show\|test\|set\|clear\|script` | 查看、核对和切换桥连接数据库用的登录，生成授权脚本，见下文「管理命令」 |
 | `--json` | 只用于 `--check-config` 和上面的管理命令：标准输出一行纯 ASCII JSON |
@@ -975,22 +976,22 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 `--check-compat`：
 
 - 只探测服务器侧（不探测账套库），与 `<root>\compat\baseline.json` 加 `state.json` 里自动记录的服务器侧各节比较（两份文件的账套库部分不读、不校验）。
-- 这次没读到的条目用 `state.json` 里上次读到的内容；`state.json` 读不了时，没有差异的 `compat` 为 `unknown`，有差异的仍为 `drift`。
+- 本次未读到的条目沿用 `state.json` 中上次读到的内容；`state.json` 无法读取时，无差异的 `compat` 为 `unknown`，有差异的仍为 `drift`。
 - 第一次见到的条目不算差异，不写进 `state.json`，也不计入 `recorded`，由服务记录。
 - 打印与 `compat/status` 相同形状的 JSON（纯 ASCII），不写文件。
 - 必须给 `--root`。加 `--strict` 时总体状态不是 `ok` 即以退出码 2 结束。
 
 `--compat-accept`：
 
-- 跑一轮服务器侧探测，连同 `state.json` 里的账套库快照写成新的 `baseline.json`。
-- 打印各范围条数和 `kept`、`unread`，记审计 `compat_accepted`。读不了的 `state.json` 改名留存。
+- 执行一轮服务器侧探测，连同 `state.json` 中的账套库快照写入新的 `baseline.json`。
+- 输出各范围条数和 `kept`、`unread`，记审计 `compat_accepted`。无法读取的 `state.json` 改名留存。
 - 必须给 `--root`。备注至多 200 字。服务器侧探测失败时拒绝，退出码 1。
 
 `--dump-meta` 供文档生成用：不登录 U8、不连库、不读配置。不给 `--out` 时写标准输出；读不到 U8 的档案字段表时输出 `complete: false`，退出码仍为 0。
 
 #### 管理命令
 
-供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--write-policy`、`--database` 需要管理员身份；除 `--probe-host`、`--compat-report` 外都必须给 `--root`。标准输入按 UTF-8 读。
+供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--accounts`、`--write-policy`、`--database` 需要管理员身份；除 `--probe-host`、`--compat-report` 外都必须给 `--root`。标准输入按 UTF-8 读。
 
 `--probe-host`：
 
@@ -1009,7 +1010,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 - `write_permission` 写入 `writePermission`，取值 `off`、`log`、`enforce`。
 - 原来只读、改后可写的账套必须同时列在 `make_writable`，否则拒绝（`confirm_writable`）。
 - 用服务启动的解析器校验；`config.json` 其余内容逐字保留，原访问权限，原子替换；输出新旧值，记审计 `access_changed`。
-- 不改防火墙、不重启服务：改来源地址后重跑 `install.ps1`，其他改动重启服务后生效。
+- 不修改防火墙、不重启服务：修改来源地址后重新执行 `install.ps1`，其他改动重启服务后生效。
 
 `--database`（不登录 U8，不重启服务；密码不进输出、报错和审计）：
 
@@ -1017,8 +1018,8 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 - `test`：标准输入 `{"user":"…","password":"…","server":"…"}`（`server` 可省略，省略时用 `u8Server`），为空时核对已保存的 `sql.json`。用专用登录连接该地址上的各个库，按「[sql.json](#sql-json)」的权限表核对，每个连接至多等 10 秒。连不上时 `message` 写明地址。启用 `idemLedger` 且台账表已存在时，还核对主键列的排序规则（与启用台账时的核对相同），不符时按「[幂等台账](#idem-ledger)」迁移。
   - `databases` 每项有 `name`、`required`、`state`（`ok` / `missing` / `unreachable`）、`missing`（缺少的必需权限）、`optional_missing`。以前年度的账套库不是必需的；服务器级权限列在 `master`。
   - 不通过时退出码 2，`error` 为 `login_refused`、`server_unreachable`、`database_unreachable`、`right_missing` 或 `ledger_schema`（台账表须迁移），`code` 同值。
-  - 命令没有做核对就拒绝时（输入不对、没有配置专用登录 `not_configured` 等），只有 `ok`、`code` 和 `message`，没有 `error` 和 `databases`。
-- `set`：标准输入同 `test`。先做同样的核对，通过才写 `sql.json`；`server` 与 `u8Server` 不同时才写入。`--force` 在缺少权限或有库无法访问时仍保存；登录被拒绝、连不上服务器或台账表须迁移时不保存。
+  - 命令未作核对即拒绝时（输入无效、未配置专用登录 `not_configured` 等），仅返回 `ok`、`code` 和 `message`，不含 `error` 和 `databases`。
+- `set`：标准输入同 `test`。先执行相同核对，通过后方写入 `sql.json`；`server` 与 `u8Server` 不同时才写入。`--force` 在缺少权限或有库无法访问时仍保存；登录被拒绝、无法连接服务器或台账表须迁移时不保存。
 - `clear`：删除 `sql.json`，不留副本。
 - `set`、`clear` 可带 `--expect <revision>`，现有文件与它不符时不改，返回 `conflict`（退出码 1）。成功时带 `restart_required`，记审计 `database_login_changed`。
 - `script [--user <登录名>]`：输出 `script` 和 `file_name`。脚本可以重复执行：登录名不存在时用脚本里填写的密码建立，在需要的各库建用户并授权；启用 `idemLedger` 时建台账库和表。不给 `--user` 时用 `sql.json` 的登录名。脚本的说明里写明专用登录连接的数据库服务器。
@@ -1037,6 +1038,12 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 - `peers` 每个来源地址一项。先是 `allowedClients` 中的地址，没有请求的也列出；其后是名单以外、带过签名头的地址，最多 20 个。
 - 字段：`address`、`allowed`、`last_contact`（最近的请求）、`last_accepted`（最近通过检查的请求）、`last_probe`（`u8co-api` 最近一次带签名的健康检查）、`client`、`problem`（最近一次没有通过：`kind`、`time`、`skew`）。时间为 UTC，没有时为 `null`；`kind` 的取值见 [架构](architecture.md) 审计字段 `auth`。
 - 账套维护接口（`accounts/*`）使用另一把密钥，不计入。
+
+`--accounts`：
+
+- 只读，取自运行目录下的缓存文件 `account-names.json`（不连接数据库，不登录 U8），需要管理员身份并指定 `--root`。
+- 缓存文件由 U8 连接服务在真实登录后后台读取并按日刷新，也可在 `--login-check` 成功后立即更新；文件缺失或损坏时返回空列表。
+- `--json` 时输出 `{"ok":true,"accounts":[{"acc":"801","name":"…"}]}`，按账套号升序排列；不加 `--json` 时每行输出一项（`801 示例账套`），为空时输出「暂无账套名称，U8 连接服务登录 U8 后自动读取」。
 
 `--compat-report`：
 
@@ -1059,7 +1066,7 @@ u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--stric
   |--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]]
   [--root <目录>] [--service-name <名字>] [--u8-home <目录>]
 u8co-bridge.exe [--probe-host|--login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>]
-  |--set-access|--diagnose --out <文件.zip>|--errors --last <条数>|--peers] [--json] [--root <目录>] [--u8-home <目录>]
+  |--set-access|--diagnose --out <文件.zip>|--errors --last <条数>|--peers|--accounts] [--json] [--root <目录>] [--u8-home <目录>]
 u8co-bridge.exe --compat-report --out <文件.json> [--api-version <版本>] [--manager-version <版本>]
   [--json] [--root <目录>] [--u8-home <目录>]
 u8co-bridge.exe --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] [--json] --root <目录>
@@ -1091,10 +1098,10 @@ u8co-bridge.exe --database script [--user <登录名>] [--json] --root <目录>
 
 - 脚本把服务的失败动作设为「60 秒后重启、60 秒后重启、无操作」，一天后重置计数（`sc failure <服务名> reset= 86400 actions= restart/60000/restart/60000//`）。
 - 看门狗和「登录状态不是 0 自愈」的第二步靠前两条重新拉起服务。
-- 除 `-Root`、`-ServiceName`、`-U8Home` 外，参数只在 `config.json` 尚不存在时生效。已有时脚本不覆盖，并逐个提示未生效的参数；修改配置请直接编辑 `config.json` 后重跑脚本。
+- 除 `-Root`、`-ServiceName`、`-U8Home` 外，参数仅在 `config.json` 尚不存在时生效。已有时脚本不覆盖，并逐个提示未生效的参数；修改配置请直接编辑 `config.json` 后重新执行脚本。
 - 新建的 `config.json` 写 `"writePermission": "enforce"`；已有的 `config.json` 不改。
 - `allowedClients` 为空或只有回环地址时脚本不建防火墙规则，端口不开放。
-- 脚本拒绝写 `u8Home` 之下的路径；U8 装在非系统盘上时，整块盘都拒绝写入。
+- 脚本拒绝写入 `u8Home` 之下的路径；U8 安装于非系统盘上时，整块盘均拒绝写入。
 
 `uninstall.ps1`：
 
@@ -1107,7 +1114,7 @@ u8co-bridge.exe --database script [--user <登录名>] [--json] --root <目录>
 
 全部配置从环境变量读取，样例在 `api/.env.example`。共享密钥只从文件读取。
 
-格式不对的变量使进程启动失败。下列情况例外：进程照常启动，`/v1/co/*` 返回 503 `unavailable`，`/healthz` 报告 `"configured": false`。
+格式不正确的变量使进程启动失败。下列情况例外：进程照常启动，`/v1/co/*` 返回 503 `unavailable`，`/healthz` 报告 `"configured": false`。
 
 - 桥地址、密钥缺失或不合法。
 - `U8CO_BRIDGE_TIMEOUT`、`U8CO_BRIDGE_LONG_TIMEOUT`、`U8CO_CONCURRENCY`、`U8CO_CALLER_CONCURRENCY`、`U8CO_RPM` 不是整数（按 0 处理）或超出范围。
@@ -1279,7 +1286,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 - `python -m u8co_api.healthcheck` 访问监听地址（监听全部地址时为本机回环）；设置了 `U8CO_TLS_CERT_FILE` 时用 HTTPS，不校验证书。
 - 手上是 PFX（`.pfx` / `.p12`）时转换一次：`u8co-api tls import-pfx server.pfx --cert server.crt --key server.key --password-file pfx.pass`。
   - `--cert`、`--key` 缺省取上面两个变量；`--password-file -` 从标准输入读口令；口令不能写在命令行上。
-  - 覆盖已有文件，输出的私钥不加密。POSIX 上两个文件权限 0600；用 root 执行时属主沿用原文件（新文件沿用目录）的，原文件属于别人而当前用户改不了属主时失败。
+  - 覆盖已有文件，输出的私钥不加密。POSIX 上两个文件权限 0600；使用 root 执行时属主沿用原文件（新文件沿用目录），原文件属于其他用户而当前用户无法更改属主时失败。
   - Windows 上关闭继承，只给 SYSTEM、Administrators（非管理员运行时另加当前账户）；服务账户用 `--read-account "NT SERVICE\u8co-api"` 授读权限。
 
 ### Windows 服务方式
@@ -1332,28 +1339,28 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 | `-Root`、`-ServiceName`、`-Port` | 见上、`u8co-api`、18090 | 同一台计算机装第二套时三个都要不同 |
 | `-Payload` | `api\windows\out\payload` | 离线包目录，逐个文件核对 SHA-256 |
 | `-BridgeRoot` | `%ProgramData%\U8Co\u8co` | 本机桥的运行目录 |
-| `-BridgeUrl`、`-BridgeSecretFile` | 取自本机桥 | 桥在另一台计算机时必填。`-BridgeSecretFile:-` 从标准输入读一行 |
+| `-BridgeUrl`、`-BridgeSecretFile` | 取自本机桥 | 桥位于其他计算机时必填。`-BridgeSecretFile:-` 从标准输入读一行 |
 | `-AllowedAccounts`、`-ReadOnlyAccounts` | 取自本机桥 | 写入 `U8CO_ACCOUNTS`、`U8CO_READONLY_ACCOUNTS` |
 | `-ListenAddress` | `127.0.0.1` | `0.0.0.0` 必须同时配置 HTTPS 证书 |
-| `-AllowedClients` | 无 | 防火墙放行的来源 IP。没有 HTTPS 证书时拒绝；重跑时不给则保留现有规则 |
+| `-AllowedClients` | 无 | 防火墙放行的来源 IP。没有 HTTPS 证书时拒绝；重新执行时未指定则保留现有规则 |
 | `-TlsCertFile`、`-TlsKeyFile`、`-TlsKeyPasswordFile` | 无 | PEM 证书和私钥，复制到 `config\` |
 | `-TlsPfx`、`-TlsPfxPasswordFile` | 无 | PFX 证书，转换为 PEM。`-TlsPfxPasswordFile:-` 从标准输入读口令 |
-| `-KeyName`、`-KeyAccounts`、`-KeyPermissions` | 无、无、`read` | 还没有调用方密钥时创建第一个；账套为 `all` 或名单，权限取自 `read`、`write`、`mgmt` |
+| `-KeyName`、`-KeyAccounts`、`-KeyPermissions` | 无、无、`read` | 尚未配置调用方密钥时创建首个密钥；账套为 `all` 或名单，权限取自 `read`、`write`、`mgmt` |
 | `-U8Home` | 取自本机桥 | 脚本拒绝写入的 U8 目录 |
 | `-ValidateOnly` | 不给 | 开关参数。只做与安装相同的核对，不改任何东西，不记日志。已安装时也核对现有的 `api.env`；同时更换证书时只跳过现有的证书 |
-| `-BridgeLater` | 不给 | 开关参数，只和 `-ValidateOnly` 一起用：本机的桥随后才安装，现在不读它的地址、账套和密钥 |
+| `-BridgeLater` | 不给 | 开关参数，仅与 `-ValidateOnly` 配合使用：本机桥随后安装，当前不读取其地址、账套和密钥 |
 
-- `api.env` 已存在时不覆盖，只提示未生效的参数；证书参数每次都生效（续期就是重跑）。
-- 更新、`rotate-secret.ps1` 和 `restore-config.ps1` 都按 `api.env` 的 `U8CO_BRIDGE_SECRET_FILE` 找共享密钥文件；没有写这一项时，在停止服务之前拒绝。
-- 任何一步失败时，换回原来的程序、设置和证书；首次安装则撤掉刚登记的服务和写入的设置。
+- `api.env` 已存在时不覆盖，仅提示未生效的参数；证书参数每次均生效（续期即重新执行）。
+- 更新、`rotate-secret.ps1` 和 `restore-config.ps1` 均按 `api.env` 的 `U8CO_BRIDGE_SECRET_FILE` 查找共享密钥文件；未设置该项时，在停止服务前拒绝。
+- 任一步失败时，恢复原程序、设置和证书；首次安装则撤回刚登记的服务和写入的设置。
 
 其他脚本：
 
 - `set-access.ps1`、`set-policy.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1` 的 `-Root`、`-BridgeRoot`（后三个另有事件推送服务的 `-EventsRoot`）写 `none` 表示本机没有安装这一侧，脚本不到缺省目录查找，也不改那里的服务。
 - `uninstall-api.ps1`：删除服务、防火墙规则和 `app\`，其余目录保留。服务没能删除时程序放回原处，可以重新执行。
-- `rotate-secret.ps1`：更换桥与 API 之间的共享密钥；本机的事件推送服务用同一个密钥时一起换，桥在另一台而本机只有它时用 `-Target Events -SecretFile <文件>`。两者在同一台时一次换好；分开安装时先在桥那台执行 `-Target Bridge`，再在 API 那台执行 `-Target Api -SecretFile <文件>`。失败时放回原密钥。其他直接调用桥的客户端也要换成新密钥。
-- `set-access.ps1`：一次改好账套（`-Accounts`、`-ReadOnlyAccounts`，只读改为可写的要写进 `-MakeWritable`）、桥的调用方（`-BridgeClients`）、写入前的功能权限检查（`-WritePermission off|log|enforce`）、API 的监听范围（`-ListenScope Local|Network`）和调用方（`-ApiClients`），同步两边的配置和防火墙并重启服务。没给的不改，`none` 为清空，失败时全部放回。新账套名单与保留的分流路由、只读例外冲突时拒绝，不写入。
-- `set-policy.ps1`：把一份写入策略应用到桥和 API 服务，以及冻结、解除、回退。见第 3 节「修改策略」。
+- `rotate-secret.ps1`：更换桥与 API 之间的共享密钥；本机事件推送服务使用同一密钥时一并更换，桥位于其他计算机而本机仅有事件推送服务时使用 `-Target Events -SecretFile <文件>`。两者位于同一计算机时一次完成；分开安装时须先在桥所在计算机执行 `-Target Bridge`，再在 API 所在计算机执行 `-Target Api -SecretFile <文件>`。失败时恢复原密钥。其他直接调用桥的客户端亦须更新为新密钥。
+- `set-access.ps1`：一次性修改账套（`-Accounts`、`-ReadOnlyAccounts`，只读改为可写须写入 `-MakeWritable`）、桥的调用方（`-BridgeClients`）、写入前的功能权限检查（`-WritePermission off|log|enforce`）、API 的监听范围（`-ListenScope Local|Network`）和调用方（`-ApiClients`），同步双方配置和防火墙并重启服务。未指定的项不作修改，`none` 为清空，失败时全部恢复。新账套名单与保留的分流路由、只读例外冲突时拒绝，不写入。
+- `set-policy.ps1`：将写入策略应用于桥和 API 服务，以及冻结、解除、回退。见第 3 节「修改策略」。
 
 脚本输出：加 `-Json` 时标准输出的最后一行是一个纯 ASCII 的 JSON 对象。成功为 `{"ok":true,"action":…,"service":…,"warnings":[…],…}`，失败为 `{"ok":false,"error":{"code":…,"message":…},…}`。退出码 0 成功，1 失败，3 表示服务已装好但没有创建调用方密钥。
 
@@ -1393,7 +1400,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 
 校验与授权：
 
-- 有不认识的键、缺必填键、账套号格式不对或重复、地址不合法、密钥文件读不到 / 内容不对 / 权限过宽、`timeout` 不合法时，进程启动失败。
+- 存在未识别的键、缺必填键、账套号格式不正确或重复、地址不合法、密钥文件无法读取 / 内容无效 / 权限过宽、`timeout` 不合法时，进程启动失败。
 - 错误信息指出路由序号（`routes[序号]`，从 0 起），不含密钥内容。不会退回缺省桥。文件不超过 64 KiB。
 - 分流不放宽授权：路由中的账套必须同时在 `U8CO_ACCOUNTS` 中（否则启动失败）。
 - 令牌配置了账套声明时声明中也须有该账套；分流桥自己的 `allowedAccounts` 同样须包含它。
@@ -1493,7 +1500,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 
 校验与生效：
 
-- 任何一层有不认识的键、缺必填键、编码格式不对或重复，进程启动失败（`U8CO_IC_MAP_FILE: <原因>`）。
+- 任何一层存在未识别的键、缺必填键、编码格式不正确或重复，进程启动失败（`U8CO_IC_MAP_FILE: <原因>`）。
 - 文件不超过 256 KiB，UTF-8。不与 `U8CO_ACCOUNTS` 交叉校验：对照中有、白名单中没有的账套照样不能调用。
 - 对照不放宽授权：公司间和经营管理接口要求请求中的每个账套都通过账套白名单和令牌的账套声明，有一个不通过即整体 403。
 - 修改后须重启 API。
@@ -1714,7 +1721,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 ```
 
 - 库放在本地磁盘上，不要放网络文件系统；一个库只给一个 API 进程写。
-- 库打不开或写不进去时请求照常处理，健康检查 `stats.state` 为 `degraded`，`/healthz` 的 `stats` 同样为 `degraded`。启动时不因此失败。
+- 库无法打开或无法写入时请求照常处理，健康检查 `stats.state` 为 `degraded`，`/healthz` 的 `stats` 同样为 `degraded`。启动时不因此失败。
 - 修好后下一次落库自动补写内存里暂存的数据。
 - 备份用 `sqlite3` 的 `.backup`，或停服务后复制库文件。删掉库文件只丢统计历史。
 - 信任项要查询统计时另设 `stats: true`（[授权键](authentication.md#授权键)）。不支持该键的版本会启动失败：先升级服务，再改信任文件；回退版本前先删掉它。
@@ -1740,7 +1747,7 @@ Windows 服务方式经宿主程序执行：`u8co-api-service.exe --root <目录
 
 - `--days N`（缺省 7）、`--caller <名称>`；`recent` 另有 `--limit N`（缺省 50）。时间为 UTC，`callers`、`usage` 按小时汇总。
 - 没启用统计时 `callers`、`usage` 返回 `stats_not_configured`，没启用按日审计时 `recent` 返回 `audit_not_configured`。Windows 安装脚本和 Linux 的 `setup`（新部署）缺省两项都启用；已有部署在 `.env` 里写 `U8CO_STATS_DB`、`U8CO_AUDIT_DIR`（容器部署为 `/data/stats.db`、`/data/audit`）后重建容器或重启服务。
-- 退出码：0 成功，1 失败，2 用法不对。
+- 退出码：0 成功，1 失败，2 用法不正确。
 
 ### 监控指标 {#metrics}
 
@@ -1812,6 +1819,21 @@ groups:
         for: 3m
 ```
 
+### 账套名称查询 {#api-accounts}
+
+按当前 API 服务的环境变量（含分流桥配置）向 U8 连接服务查询 `U8CO_ACCOUNTS` 中各账套的名称。只读，不登录 U8，不输出密钥，单次请求超时 10 秒。
+
+```bash
+u8co-api accounts --json
+docker compose exec u8co-api u8co-api accounts
+```
+
+Windows 服务方式经宿主程序执行：`u8co-api-service.exe --root <目录> --run accounts --json`。
+
+- 带 `--json` 时输出一行纯 ASCII JSON：`{"ok":true,"accounts":[{"acc":"801","name":"示例账套A"}]}`，按账套号排序；失败时输出 `{"ok":false,"error":{"code":…,"message":…}}`。
+- 不带 `--json` 时每行输出一个账套（`801 示例账套A`）。
+- 退出码：0 成功，1 失败，2 用法错误。
+
 ### 调用方认证 {#caller-keys}
 
 `U8CO_KEYS_FILE`（调用方密钥）、`U8CO_TRUST_FILE` 和 `U8CO_OIDC_*`（OIDC）的文件格式、命令和规则见 [调用方认证](authentication.md)。
@@ -1825,19 +1847,19 @@ groups:
 | Windows | `backup-config.ps1 -Out <文件> -PasswordFile <文件>`、`restore-config.ps1 -In <文件> -PasswordFile <文件>`（从标准输入读口令写 `-PasswordFile:-`） | 桥：`config.json`、`secret.hex`、`sql.json`、账套维护密钥、写入策略。API：`config\`、`keys\` 目录和 `api.env` 引用的文件，API 防火墙规则的来源名单。事件推送服务：`config\` 目录和 `config.json` 引用的文件 |
 | Linux | `u8co-api backup --dir <目录> --out <文件> --password-file <文件或->`、`u8co-api restore --dir <目录> --in <文件> --password-file <文件或->` | `setup` 生成的部署目录的 `.env`、`compose.yml`、`secrets/`、`keys/`、`config/`、`events/` |
 
-- 先看再还原：`-Inspect` / `--inspect` 列出备份时间、计算机、版本、文件，以及与本机不同的机器相关值，什么都不改。
-- 备份只能在同一种系统上还原：Windows 的备份还原到 Windows，Linux 的备份还原到 Linux，且部署方式（容器或直接部署）相同。
-- 还原后就是备份时的配置：备份里没有的配置文件删掉（先在还原前备份里保留），没有的设置和防火墙来源名单也去掉。统计库、日志等运行数据不动。
-- Linux 上目录里有配置文件而 `.env` 缺失或是空的时，还原在改动之前拒绝（现有配置没法先备份）：找回 `.env`，或把这些文件移到别处再还原。备份里没有调用方密钥文件而设置用到它时，还原成空名单。
-- Linux 只认 `setup` 管理的部署目录：引用配置文件的设置（含分流桥路由和事件服务配置里引用的文件）要指向该目录的 `secrets/`、`keys/`、`config/`、`events/`，两个密钥在标准位置 `secrets/bridge.secret`、`keys/u8co-keys.json`。指向别处时备份和还原都拒绝，并列出这些设置。引用的文件或 `.env`、`compose.yml` 缺失、是链接或读不了时备份失败。
-- 机器相关的值：桥的 `u8Server`、`u8Home`、`listenPrefix`；API 的 `U8CO_BRIDGE_URL` 和监听地址、端口；Windows 事件推送服务的 `bridge.base_url` 和 `health.listen`。缺省按备份还原，`-KeepMachineSettings` / `--keep-machine-settings` 保留本机的。Linux 上另列出因分流桥文件不同而改变桥地址的账套，分流桥文件总是按备份还原。
-- Windows 要求本机已装同版本或更高版本的服务；`-Part Bridge|Api|Events` 只还原一部分。还原后检查各份配置、启动原来在运行的服务并做健康检查，任一步失败全部放回；放回文件、防火墙规则和启动服务各自进行，没成功的在错误里列出。分流文件引用的密钥一起备份；换了运行目录或原来在 `config\`、`keys\` 之外的，还原后改指新位置。
-- Windows 事件推送服务的状态库（已处理到哪里、还没送达的事件）不备份，还原时保留本机的。换了服务器时状态库是新的：从还原后的状态开始推送，这之前的变化和没送达的事件不会再发；要让现有数据重新发一遍，见[状态库丢失](events.md#状态库丢失)。
-- Windows 上还原后，本机某个服务的共享密钥与本机桥的不同时（如还原了更换密钥之前的备份），脚本在 `warnings` 里写明要执行的 `rotate-secret.ps1` 命令（含这一套安装的运行目录和服务名），不自动更换。
-- 第二套安装要用 `-EventsRoot` 给出事件推送服务的运行目录（没有装写 `none`）：省略时，只有桥和 API 服务都在缺省目录才处理缺省目录的事件推送服务。
-- Linux 还原后执行一次 `setup --check`；已有部署上的镜像版本保持不变。`--keep-machine-settings` 保留的桥地址同时写进 `events/config.json`。还原后 `docker compose up -d --force-recreate`。
-- 还原前现有配置用同一口令备份到运行目录（或部署目录）的 `backup/`。
-- 还原后的限制比现在宽时，逐项列出（`[放宽]`），并要求加 `-ConfirmWidening` / `--confirm-widening`，否则什么都不改。放宽指：调用方密钥或信任项变为可用、权限变多或换回旧密钥，账套增加或由只读变为可写，只读例外或环境变量定义的信任项改变（包括去掉账套声明等变量），写入策略放宽或不再启用，监听地址改为非本机地址（`U8CO_API_HOST` 没设时按缺省 `0.0.0.0`），`U8CO_ENABLED` 由停用变为启用，不再使用 HTTPS，防火墙放行地址增加，桥的账套维护接口启用（已启用时：可覆盖和删除的账套、允许调用的地址增加，受保护的账套减少），第二级写入启用，测试账套增加，权限自检启用，可查询其他操作员权限的操作员增加，事件推送地址新增或改变，`compose.yml` 改变。`-Inspect` / `--inspect` 只列出，不需要确认；空的部署目录上还原没有可比较的限制。
+- 先检查再还原：`-Inspect` / `--inspect` 列出备份时间、计算机、版本、文件，以及与本机不同的机器相关值，不作任何修改。
+- 备份仅可在同一种系统上还原：Windows 备份还原至 Windows，Linux 备份还原至 Linux，且部署方式（容器或直接部署）相同。
+- 还原后即恢复为备份时的配置：备份中不含的配置文件将被删除（先在还原前备份中保留），多余的设置和防火墙来源名单亦会移除。统计库、日志等运行数据保持不变。
+- Linux 上目录中存在配置文件而 `.env` 缺失或为空时，还原在改动前拒绝（现有配置无法先行备份）：须找回 `.env`，或将这些文件移至其他目录后再还原。备份中无调用方密钥文件而设置引用它时，还原为空名单。
+- Linux 仅识别 `setup` 管理的部署目录：引用配置文件的设置（含分流桥路由和事件服务配置中引用的文件）须指向该目录的 `secrets/`、`keys/`、`config/`、`events/`，两份密钥位于标准位置 `secrets/bridge.secret`、`keys/u8co-keys.json`。指向其他位置时备份和还原均拒绝，并列出相关设置。引用的文件或 `.env`、`compose.yml` 缺失、为符号链接或无法读取时备份失败。
+- 机器相关的值：桥的 `u8Server`、`u8Home`、`listenPrefix`；API 的 `U8CO_BRIDGE_URL` 和监听地址、端口；Windows 事件推送服务的 `bridge.base_url` 和 `health.listen`。缺省按备份还原，`-KeepMachineSettings` / `--keep-machine-settings` 保留本机配置。Linux 上另列出因分流桥文件不同而改变桥地址的账套，分流桥文件始终按备份还原。
+- Windows 要求本机已安装同版本或更高版本的服务；`-Part Bridge|Api|Events` 仅还原指定部分。还原后检查各份配置、启动原处于运行状态的服务并执行健康检查，任一步失败则全部恢复；恢复文件、防火墙规则和启动服务各自进行，失败项在错误中列出。分流文件引用的密钥一并备份；更换运行目录或原位于 `config\`、`keys\` 之外的，还原后改指新位置。
+- Windows 事件推送服务的状态库（已处理进度、未送达事件）不备份，还原时保留本机文件。更换服务器时状态库为空：从还原后的状态开始推送，此前的变化和未送达事件不再发送；如需将现有数据重新发送，见[状态库丢失](events.md#状态库丢失)。
+- Windows 上还原后，本机某个服务的共享密钥与本机桥不一致时（如还原了更换密钥前的备份），脚本在 `warnings` 中写明待执行的 `rotate-secret.ps1` 命令（含该套安装的运行目录和服务名），不自动更换。
+- 第二套安装须使用 `-EventsRoot` 指定事件推送服务的运行目录（未安装时写 `none`）：省略时，仅当桥和 API 服务均位于缺省目录时方处理缺省目录的事件推送服务。
+- Linux 还原后执行一次 `setup --check`；已有部署上的镜像版本保持不变。`--keep-machine-settings` 保留的桥地址同时写入 `events/config.json`。还原后 `docker compose up -d --force-recreate`。
+- 还原前现有配置使用同一口令备份至运行目录（或部署目录）的 `backup/`。
+- 还原后的限制宽于当前配置时，逐项列出（`[放宽]`），并要求附加 `-ConfirmWidening` / `--confirm-widening`，否则不作任何修改。放宽指：调用方密钥或信任项变为可用、权限增多或恢复旧密钥，账套增加或由只读变为可写，只读例外或环境变量定义的信任项变更（含移除账套声明等变量），写入策略放宽或停用，监听地址改为非本机地址（`U8CO_API_HOST` 未设置时按缺省 `0.0.0.0`），`U8CO_ENABLED` 由停用变为启用，停用 HTTPS，防火墙放行地址增加，桥的账套维护接口启用（已启用时：可覆盖和删除的账套、允许调用的地址增加，受保护的账套减少），第二级写入启用，测试账套增加，权限自检启用，可查询其他操作员权限的操作员增加，事件推送地址新增或变更，`compose.yml` 变更。`-Inspect` / `--inspect` 仅列出，无需确认；空部署目录上还原无可比较的限制。
 - 密钥、口令、私钥等私密文件按只给服务账户读的权限写回（证书和私钥在同一个文件里时按私钥）；信任配置和写入策略归服务账户；现有文件权限更严时保留。
 - 全部文件内容合计至多 1 MiB。
 
@@ -1863,7 +1885,7 @@ groups:
 | 桥只读例外 | `readOnlyExceptions` | 同上 | 同 API 只读例外 | 重启桥 |
 | 写入分级 | `enableReplicatedWrites`、`testAccounts` | 第二级写入默认关闭；开启后也只对测试账套开放。只读例外的 `open` 写明的操作除外 | 403 `feature_disabled` / `test_account_only` | 重启桥 |
 | 桥写入策略 | `writePolicyFile` 指向的文件 | 同 API，另加写入限额和许可点数保护 | 见「写入策略」的判定顺序 | 自动重载 |
-| 桥功能权限检查 | `writePermission` | 操作员有没有这项操作的 U8 功能权限，见[写入前的功能权限检查](#write-permission) | 403 `no_permission`（`enforce`） | 重启桥 |
+| 桥功能权限检查 | `writePermission` | 操作员是否具备该项操作的 U8 功能权限，见[写入前的功能权限检查](#write-permission) | 403 `no_permission`（`enforce`） | 重启桥 |
 | U8 权限 | U8 系统管理 | 操作员的功能权限、数据权限、字段权限 | 桥或 U8 拒绝（403 `no_permission`、409 `u8_rejected`） | 立即生效（读路由的权限快照缓存 60 秒） |
 
 API 和桥配置同一份策略。API 一侧在调桥之前即拒绝，省一次往返、不占桥的队列。桥一侧是最后一道，直接调桥的客户端（`co/client`）也无法绕过。
@@ -1918,12 +1940,12 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 - `+allocations`、`+components`：生产订单修改带替代料、子件增删改；生产订单新增带子件用 `vouchers/create:production_order+components`。修改替代料用 `+allocations`，同时修改行字段或表头备注时还需 `vouchers/update:production_order`。子件增删改用 `+components`，须单独提交。
 - `+through`：逐月结账。
 
-**能开放什么。** 全部编号在写入操作目录 `co/bridge/res/write-operations.json`。能写进 `open` 的只有：
+**可开放范围。** 全部编号在写入操作目录 `co/bridge/res/write-operations.json`。可写入 `open` 的仅限：
 
 - 由 U8 自己的组件完成（`by` 为 `u8`）且有真实执行的回归用例（`cases` 不为空）的操作。
 - 标了 `kept` 的操作（`type` / `op` 写法可开放的受控 SQL 等）。
 
-目录里没有的编号、受控 SQL 写入（`by` 为 `sql`）、没有用例的操作写进配置，桥和 API 都**起不来**，并说明是哪个编号、什么原因。标了 `switch` 的操作依赖桥的同名开关：开关为 `false` 时它改由受控 SQL 写入，写进 `open` 桥起不来。
+目录中不存在的编号、受控 SQL 写入（`by` 为 `sql`）及无用例的操作写入配置时，桥和 API 均**无法启动**，并输出对应编号与原因。标有 `switch` 的操作依赖桥的同名开关：开关为 `false` 时该操作改由受控 SQL 写入，写入 `open` 将导致桥无法启动。
 
 **怎样判定。** 一个请求执行的全部操作都要有规则命中，少一个就整笔 403。各个操作可以由不同的规则命中（一个按操作员、一个按调用系统也可以）。除主操作外还要算上：
 
@@ -1940,7 +1962,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 - 组合写入 `transactions`：每一步的操作。
 - `intercompany/generate_buyer` 按买方账套上的 `vouchers/generate:<类型><-purchase_order` 判定。
 - 旧版审核路由 `sale-orders/verify`、`dispatches/verify` 按 `vouchers/verify` 判定。
-- 类型、`action`、来源不认得，或请求体写法不对时，不命中任何规则。
+- 类型、`action`、来源无法识别，或请求体格式不正确时，不命中任何规则。
 - 预演和带幂等键的重发同样判定。
 
 编号按路由和类型开放，不分字段：
@@ -1998,7 +2020,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 
 **修改配置。**
 
-- 改配置前先在桥的机器上运行 `u8co-bridge.exe --check-config --root <运行目录>`：无效时打印出错的项和原因并以非 0 退出（这样的配置会让桥和 API 都起不来）；通过后再重启服务。
+- 修改配置前须先在桥所在计算机上运行 `u8co-bridge.exe --check-config --root <运行目录>`：无效时输出出错项及原因并以非 0 退出（此类配置会导致桥和 API 均无法启动）；通过后再重启服务。
 - 升级顺序：先升桥，再升 API，最后改配置（先在写入策略补操作词，再写只读例外）；回滚按相反顺序。不支持 `open` 或 `callers` 的版本读到它们会启动失败。
 - 撤回：去掉对应的项（或整个 `U8CO_READONLY_EXCEPTIONS` 和 `readOnlyExceptions`）并重启。
 
@@ -2026,7 +2048,7 @@ API 环境变量 `U8CO_READONLY_EXCEPTIONS` 与桥 `config.json` 的 `readOnlyEx
 例外：只读账套的 `open` 逐个写明了请求的全部操作时放行，两项都不看（能写进 `open` 的范围见「只读例外」）。
 
 - 条件一般在登录 U8 之前判定，任务出队后再判一次。
-- `arap/voucher/delete` 要读出凭证才知道是不是汇兑损益、坏账、应付票据的处理凭证，在登录 U8 之后、事务里任何写入之前判定。
+- `arap/voucher/delete` 须读出凭证方能判断是否为汇兑损益、坏账或应付票据的处理凭证，在登录 U8 之后、事务中任何写入之前判定。
 - 这两项只在桥上配置，API 不另设开关。健康检查和 `meta` 的 `replicated_writes` 报告开关状态，`/v1/co/health` 透传缺省桥和各分流桥的值。
 - 第二级写入面向测试账套。其他账套不要加入 `testAccounts`；这类操作在其他账套上请在 U8 客户端完成。
 - 写入策略与写入分级是「与」的关系：策略放行全部（`"type": "*", "ops": ["*"]`）也不能打开第二级写入。
@@ -2230,7 +2252,7 @@ U8 的应收、存货期间按审核、记账时的登录日期取：登录日�
 - 没给或为空时 U8 用登录日期，不检查。
 - 给了但不是日期（如 `2026/11/30`）且该行不是 `off` 时 400 `bad_request`，`field` 为 `head.<键>`。
 - 新增、生单只看 `head`。其余操作（修改、删除、审核、弃审、应收审核 `arap_verify`、关闭、变更、表头修正、税额修正、取消货位、锁定等）由桥在登录后按单据主键读表头里存的日期。
-- 请求体另带了新日期（修改、变更）时两个日期都要与登录日期同月，把单据改到别的月同样拦下；确需改月份时由管理员临时把该行改为 `warn` 或 `off`。
+- 请求体另带新日期（修改、变更）时，两个日期均须与登录日期同月，将单据改至其他月份同样拦截；确需跨月修改时，由管理员临时将该行改为 `warn` 或 `off`。
 
 | 单据 | 表头日期字段 |
 | --- | --- |
@@ -2310,7 +2332,7 @@ API 在调桥之前、桥在解密口令之前（登录前）各判定一次；�
 
 配置了 `maxAmount` 时，下列情况一律按超限返回 400：
 
-- 金额或汇率无法解析、类型不对，或超出数值范围。
+- 金额或汇率无法解析、类型不正确，或超出数值范围。
 - 同一字段有只差大小写的两个键。
 - 修改时某行只给 `iamt_f` 而未给 `iamt`（外币修改须连同本币一起给）。
 
@@ -2336,7 +2358,7 @@ API 在调桥之前、桥在解密口令之前（登录前）各判定一次；�
 | 内容有效 | 整份换为新策略 | `write_policy_loaded` | `ok` |
 | 内容无效 | 保留上一份有效策略；启动时即无效则写入全部拒绝 | `write_policy_invalid`（带原因） | `invalid` |
 | 文件被删除 | 写入全部拒绝 | `write_policy_missing` | `missing` |
-| 读取出错（权限、占用） | 状态不变，下一轮再读 | 无 | 启动时即读不了显示 `missing` |
+| 读取出错（权限、占用） | 状态不变，下一轮再读 | 无 | 启动时即无法读取显示 `missing` |
 
 - API 没有后台线程：判定或健康检查时距上次读取已过 `reloadSeconds` 即重读，规则相同，日志写入 `u8co.api`。
 - 修改文件时先写临时文件再改名替换，不要在原文件上就地编辑。
@@ -2357,11 +2379,11 @@ API 在调桥之前、桥在解密口令之前（登录前）各判定一次；�
 
 用 `powershell.exe -File` 调用脚本并从标准输入给出内容时，参数写成 `-Policy:-`、`-PasswordFile:-`，中间不留空格：Windows PowerShell 5.1 不接受单独的 `-`。
 
-- 同一台机器上桥和 API 都装了时两份文件内容相同（API 的在它的 `config\write-policy.json`）；只装一个时只改装了的那个。
-- 原来没有启用策略时，脚本先写出策略文件，再写入 `writePolicyFile` / `U8CO_WRITE_POLICY_FILE` 并重启一次服务；之后修改不重启。
+- 同一台计算机上同时安装了桥和 API 时，两份文件内容相同（API 位于其 `config\write-policy.json`）；仅安装其一时仅修改已安装的服务。
+- 原未启用策略时，脚本先写出策略文件，再写入 `writePolicyFile` / `U8CO_WRITE_POLICY_FILE` 并重启一次服务；后续修改无需重启。
 - `-Policy` 的相对路径按执行脚本时的目录解析。
-- `-Freeze` 在没有启用过策略时也可用：建最小策略 `{"version": 1, "unlisted": "allow"}` 加冻结段，除冻结外不改变任何写入。
-- 任何一步失败时两边都放回原样，只放回本次写入的内容：一侧在写入之后又被别处修改时，保留那一侧现在的内容并在错误里说明。查看差异之后、写入之前策略被别处修改时，不写入，错误码 `conflict`；事先查看过的，用 `-Expect <show --json 的 revision>` 从查看时算起，桥和 API 服务都装了时依次写两个，逗号分隔。加 `-Json` 时结果带 `sides`、`changed`、`activated`、`differences`。
+- `-Freeze` 在未启用策略时亦可使用：创建最小策略 `{"version": 1, "unlisted": "allow"}` 并附加冻结段，除冻结外不改变任何写入。
+- 任一步失败时双方均恢复原状，仅恢复本次写入的内容：一侧在写入后又被其他会话修改时，保留该侧当前内容并在错误中说明。查看差异后、写入前策略被其他会话修改时，不写入，错误码 `conflict`；事先查看过的，使用 `-Expect <show --json 的 revision>` 从查看时起校验，桥和 API 服务均已安装时依次写两个，以逗号分隔。加 `-Json` 时结果带 `sides`、`changed`、`activated`、`differences`。
 
 **Docker / Linux**：文件取环境变量 `U8CO_WRITE_POLICY_FILE`。要用命令修改时，挂载可写的目录（不要只挂载单个文件），容器内的运行账户要能写。
 
@@ -2378,7 +2400,7 @@ u8co-api policy undo
 
 **差异和确认。** 每项差异有编号、是否放宽和一句说明。下列情况算放宽，写入时要在 `-Confirm` / `--confirm` 里写出编号：解除冻结、可写时间变多、去掉禁写日期、上限变大或取消、未列出账套由 `deny` 改 `allow`、新增放行的类型或操作、原来不能写的操作员变为能写、跨月检查由拒绝改为提示或不检查、登录上限或许可暂停条件放松。现有文件缺失或无效时写入本来全部拒绝，换成任何有效内容记一项放宽 `policy.unavailable`（全局冻结的内容也算：之后解除冻结只列出冻结这一项）。解除冻结命令视为已确认解除项。
 
-**上一版。** 写入是原子替换，沿用原访问权限，上一版保留为 `<文件>.prev`，只退一步；回退同样按放宽项确认。`.prev` 只保存有效的内容：现有文件缺失或无效时应用新策略，原来的 `.prev` 不变。现有文件缺失或无效时不能冻结、解除冻结或生成草稿（写入已全部拒绝），先用回退或应用一份有效策略。
+**上一版。** 写入采用原子替换，沿用原访问权限，上一版保留为 `<文件>.prev`，仅支持回退一步；回退同样按放宽项确认。`.prev` 仅保存有效内容：现有文件缺失或无效时应用新策略，原 `.prev` 保持不变。现有文件缺失或无效时不能冻结、解除冻结或生成草稿（写入已全部拒绝），须先回退或应用一份有效策略。
 
 **同时修改。** 应用、冻结、解除和回退先读完输入，再在 `<文件>.lock` 上加锁、重读现有文件、比较并替换；另一个命令占着锁超过 10 秒返回 `locked`。`set` 可带 `--expect`（桥的 `--write-policy set` 相同）：值是核对时那份文件原始字节的 SHA-256（十六进制，`show --json` 的 `revision`），没有文件时是 `none`；写入前现有文件与它不符时不写，返回 `conflict`。
 
@@ -2468,7 +2490,7 @@ API 的审计行包含 `type`（单据类型或路由族）、`op`、`outcome`�
 - [ ] 调用方的实际业务流程用预演（`dry_run`）走一遍，确认每一步都被放行、未列出的写入返回 403；第二级写入返回 403 `feature_disabled`。
 - [ ] 冻结演练：写 `freeze.accounts`，确认写入返回 503 `write_frozen`、读路由正常、在途写入照常完成；解冻后恢复。
 - [ ] 无效文件演练：写入带未知键的文件，确认 `state` 变为 `invalid`、旧策略照常生效、审计有 `write_policy_invalid`；改回后 `state` 回到 `ok`。
-- [ ] 限额演练：把 `writesPerMinute` 调小，确认 429 带 `Retry-After`，同一幂等键等待后重发能成功。
+- [ ] 限额演练：将 `writesPerMinute` 调小，确认 429 带 `Retry-After`，同一幂等键等待后重发可成功。
 - [ ] 审计：写入行有 `caller`、`operator`、`acc`、`type`、`op`、`policy`、`outcome`；监控能收到上一节的告警。
 - [ ] 若开启 `serializeWrites: "account"`，在多个测试账套上并行写入（含审批流终审），确认没有卡住、没有孤儿任务残留。
 - [ ] 预演结束后，测试账套的策略恢复为测试用配置，或按需保留。
@@ -2485,7 +2507,7 @@ API 的审计行包含 `type`（单据类型或路由族）、`op`、`outcome`�
 - [ ] 若用只读例外做窄开放：`U8CO_READONLY_EXCEPTIONS` 与桥 `readOnlyExceptions` 内容相同；撤回为去掉该配置并重启。
 - [ ] 桥：`allowedAccounts` 加入该账套（重启桥），`writePolicyFile` 已配置且健康检查 `write_policy.state` 为 `ok`。
 - [ ] API：`U8CO_ACCOUNTS`、令牌的账套声明、信任项的 `accounts`、按账套分流的桥配置（如有）加入该账套，API 的策略文件同步。
-- [ ] 先把该账套写入 `freeze.accounts`，确认读路由和健康检查正常，再在约定时间解冻。
+- [ ] 先将该账套写入 `freeze.accounts`，确认读路由和健康检查正常，再在约定时间解冻。
 - [ ] 指定冻结的负责人和操作步骤（修改策略文件的 `freeze`，不必重启）；月末结账、盘点等时段提前写入 `denyDates` 或 `freeze`。
 - [ ] 监控和告警指向桥和 API。
 - [ ] 开放后设观察窗口，到期冻结写入，逐行核对审计：每个 `outcome_unknown` 都要有结论，检查 `write_not_allowed` 中是否有应放行而未放行的写入。
@@ -2520,9 +2542,9 @@ API 的审计行包含 `type`（单据类型或路由族）、`op`、`outcome`�
 
 ## 5. 本地 MCP 服务 `mcp.json`
 
-`mcp/` 中的 `u8co-mcp` 运行在使用者自己的计算机上，由 AI 客户端（Claude Code、Claude Desktop、Cursor 等）以子进程启动，经 HTTPS 调用 API 服务（`/v1/co/*`）。安装和各客户端的接入见 [MCP](mcp.md)。
+`mcp/` 中的 `u8co-mcp` 运行在使用者本机，由 AI 客户端（Claude Code、Claude Desktop、Cursor 等）以子进程启动，经 HTTPS 调用 API 服务（`/v1/co/*`）。安装和各客户端的接入见 [MCP](mcp.md)。
 
-配置文件缺省为 `~/.config/u8co/mcp.json`，可用环境变量 `U8CO_MCP_CONFIG` 更换位置，样例在 `mcp/mcp.example.json`。配置文件中不放任何密钥，只写密钥文件的路径；不要把真实配置提交到仓库。
+配置文件缺省为 `~/.config/u8co/mcp.json`，可用环境变量 `U8CO_MCP_CONFIG` 更换位置，样例在 `mcp/mcp.example.json`。配置文件中不存放任何密钥，仅填写密钥文件路径；切勿将真实配置提交到仓库。
 
 ```json
 {"base_url": "https://u8co.example.com",

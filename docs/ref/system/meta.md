@@ -24,8 +24,8 @@ summary: 查询单据类型、可写字段、档案标签，以及本账套单�
 GET meta
 ```
 
-- API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，照常 HMAC 签名，请求体为空或 `{}`，其他字段 400「含未知字段」。客户端命令：`meta`（不读口令）。
-- **不带** `acc`、`year`、`operator`、`password`、`password_enc`、`date`。桥不登录 U8、不进工作队列；内容由桥按自己的校验表生成。
+- API：`GET /v1/co/meta`（读权限）。桥：`POST /u8co/v1/meta`，正常 HMAC 签名，请求体为空或 `{}`，其他字段 400「含未知字段」。客户端命令：`meta`（不读口令）。
+- **不带** `acc`、`year`、`operator`、`password`、`password_enc`、`date`。桥不登录 U8、不进工作队列；内容由桥按自身的校验表生成。
 - 缓存：桥在所有档案标签都读到后缓存到进程结束；API 在进程内缓存成功结果 60 秒，失败不缓存。缓存过期时同时到达的请求只调一次桥，其余等待（最多 100 秒，超时 503 `unavailable`）。
 - 桥返回 504 `outcome_unknown` 时 API 改报 503 `unavailable`（只读，可直接重试）。
 
@@ -55,7 +55,7 @@ GET meta
 | `gl` | 总账凭证：`head`、`line`、`cash_flow` 字段名，`required_head`、`required_line`，`lines_min` 2、`lines_max` 200、`cash_flow_max` 50、`post_max`（一次记账最多的凭证张数） |
 | `list_kinds` | `vouchers/list` 支持的类型 |
 | `routes` | 桥的全部路由，见下 |
-| `field_refs` | 写字段名（小写）到档案类型的映射，例如 `ccuscode` → `customer`、`cinvcode` → `inventory`、`cwhcode` / `cowhcode` / `ciwhcode` → `warehouse`。用于把名称解析成编码时选档案 |
+| `field_refs` | 写字段名（小写）到档案类型的映射，例如 `ccuscode` → `customer`、`cinvcode` → `inventory`、`cwhcode` / `cowhcode` / `ciwhcode` → `warehouse`。用于将名称解析为编码时选档案 |
 | `field_refs_notes` | `field_refs` 的补充说明（档案取决于单据的字段） |
 | `gl_field_refs` | 总账分录键到档案类型：`account` → `account`、`dept` → `department`、`person` → `person`、`customer` → `customer`、`supplier` → `vendor`、`item` → `project`、`settle` → `settle_style`、`currency` → `currency`、`sign` → `voucher_sign` |
 | `dry_run_routes` | 单据路由以外的写路由的预演模式，例如 `{"gl/vouchers/create": "validate", "archives/create": {"project": "rollback", "*": "validate"}, "arap/writeoff": "rollback"}`；值是模式名，或按档案类型分的对象（`*` 为其余类型）。不在表里的路由不支持预演，见 [写入](../../guide/writes.md#dry-run) |
@@ -80,9 +80,9 @@ GET meta
 | `read_only` | 为 true 只能 get、list，`writable` 为空数组 |
 | `deletable`、`updatable` | 是否支持 `archives/delete`、`archives/update`；只读档案和个别不支持的档案为 false |
 | `tags` | EAI 字段定义里的全部标签。没有字段定义的只读档案为 null，不带 `tags_error`；`project` 固定为 `name`、`bclose`、`citemccode`（不走 EAI） |
-| `writable` | `tags` 去掉不能写的；`project` 同 `tags` |
+| `writable` | `tags` 排除不可写的项；`project` 同 `tags` |
 | `block` | 不能写的标签，另有公共的 `code`、`CreatePerson`、`ModifyPerson`、`ModifyDate` |
-| `private` | get 照常返回，但不从模板复制的标签 |
+| `private` | get 正常返回，但不从模板复制的标签 |
 
 ### kinds 每项 {#meta-kinds}
 
@@ -92,7 +92,7 @@ GET meta
 | `tables` | `head`、`id`、`code`、`body`、`body_fk`、`line_id`、`verifier`、`verify_date` |
 | `ops` | 各操作是否支持（布尔值），见下 |
 | `sources` | 生单来源，第一个是缺省 |
-| `blocked` | 任何写操作都不能填的字段（小写）：全局名单加该类型的主键、单号、审核人、审核日期列 |
+| `blocked` | 任何写操作均不可填的字段（小写）：全局名单加该类型的主键、单号、审核人、审核日期列 |
 | `dry_run` | 该类型各写操作的预演模式，如 `{"create": "rollback", "verify": "rollback", "generate": {"sale_order": "rollback"}}`（`generate` 按来源类型分）；不支持预演的组合不出现 |
 | `writable` | 可写字段，见下 |
 
@@ -112,7 +112,7 @@ GET meta
 
 - `writable.create`、`writable.update`：不支持时为 null。`writable.generate`：按来源类型分的对象，没有来源时为 `{}`。
 - 每个操作 `{"head","lines","required","lines_min","lines_max","line_control"}`。`head` 或 `lines` 为 `null` 表示该操作不接受对应部分；字段表非空表示支持该部分，是否必填由 `required` 和 `lines_min` 决定。字段表是 `{"exact":[…],"spans":[{"prefix","from","to"}]}`：`exact` 逐个列出的字段（小写），`spans` 是 `cdefine`、`cfree` 的编号区间，例如 `{"prefix":"cdefine","from":22,"to":37}`。字段名不分大小写。
-- `required`：`{"head":[…],"lines":[…]}`，登录前检查的必填字段。U8 自己要求的字段（例如销售订单的客户）不在这里，缺了由 U8 拒绝。
+- `required`：`{"head":[…],"lines":[…]}`，登录前检查的必填字段。U8 自身要求的字段（例如销售订单的客户）不在此列，缺了由 U8 拒绝。
 - `line_control`：表体控制字段。修改是 `op`、`line_id`（物料清单是 `op`、`sort_seq`，`sort_seq` 也是新增行可写的字段）；生单是 `source_line_id`、`quantity`（必带）。
 - `writable` 是与账套无关的静态名单。销售订单新增 / 修改、销售类无来源新增和生单的表头，字段还须出现在本账套的 U8 单据模板里（或由桥在模板外补写），否则 400；按本账套筛过的名单用[字段标签](#fields)。
 
@@ -124,7 +124,7 @@ GET meta
 GET meta/accounts
 ```
 
-- API：`GET /v1/co/meta/accounts`（读权限）。桥：`POST /u8co/v1/meta/accounts`，照常 HMAC 签名，请求体 `{"accounts": ["801", "802"]}`。
+- API：`GET /v1/co/meta/accounts`（读权限）。桥：`POST /u8co/v1/meta/accounts`，正常 HMAC 签名，请求体 `{"accounts": ["801", "802"]}`。
 - **不带** `acc`、`operator`、`password`。桥不登录 U8、不进工作队列，只读系统库 `UA_Account`、`UA_Period`。
 - 只列本服务 `U8CO_ACCOUNTS`、令牌的账套声明、桥的 `allowedAccounts` 都允许且系统库里有记录的账套。
 
@@ -138,7 +138,7 @@ GET meta/accounts
 | `acc`、`name` | 账套号、账套名称 |
 | `first_year` | 账套启用年度 |
 | `currency` | 本位币名称 |
-| `read_only` | 本服务或桥把这个账套设为只读时为 true |
+| `read_only` | 本服务或桥将该账套设为只读时为 true |
 | `years` | 有会计期间的各年度，按年度排序；`periods` 每项 `period`（期间号）、`begin`、`end`（`yyyy-MM-dd`） |
 
 系统库读不到时 503 `unavailable`。
@@ -174,7 +174,7 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 
 - `type`、`archive`、`gl`、`user_defines` 只能给一个；`gl: true` 表示总账凭证，`user_defines: true` 表示[自定义项设置](#user-defines)。除能登录外不查功能权限（`values` 例外），不进写闸门。
 - `op` 只配合 `type`：`create`（缺省）、`update`、`generate`。`source` 在 `op` 为 `generate` 时必填，是来源单据类型；其他情况不能给。
-- 错误（400 `bad_request`，带 `field`）：`type` / `archive` / `gl` / `user_defines` 都没给或给了不止一个；单据类型、档案类型不认识（`hint` 指向 `/v1/co/meta`）；该类型不支持这个操作（`op`）；`generate` 缺来源、来源不对、非 `generate` 带了来源（`source`）。
+- 错误（400 `bad_request`，带 `field`）：`type` / `archive` / `gl` / `user_defines` 都没给或给了不止一个；单据类型、档案类型不认识（`hint` 指向 `/v1/co/meta`）；该类型不支持这个操作（`op`）；`generate` 缺来源、来源无效、非 `generate` 带了来源（`source`）。
 - 经 API 时这些组合先由请求模型检查，`message` 为「请求参数无效：…」。
 - 客户端命令 `meta-fields`；MCP 的 `u8_describe type=…` / `archive=…` / `gl=true` 一并返回。
 
@@ -183,23 +183,23 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 | 响应键 | 说明 |
 | --- | --- |
 | `head`、`lines` 每项的 `name` | 桥对该类型、该操作接受的可写字段，与 `meta` 的 `kinds[].writable` 同源（自定义项、自由项区间已展开成 `cdefine1`…`cdefine16` 等） |
-| `label`、`type` | 标签和类型。类型为 `bool`、`string`、`int`、`decimal`、`date`，模板标为枚举的字符串字段是 `enum`；其他类型按 `string`。模板里没有但仍列出的字段（不筛的操作、桥在模板外补写的字段、桥自己处理的请求键）两者为 null |
+| `label`、`type` | 标签和类型。类型为 `bool`、`string`、`int`、`decimal`、`date`，模板标为枚举的字符串字段是 `enum`；其他类型按 `string`。模板里没有但仍列出的字段（不筛的操作、桥在模板外补写的字段、桥自身处理的请求键）两者为 null |
 | `enum` | 模板标为枚举、账套枚举定义里有取值的字段都带（`code`、`name`，按顺序）；非字符串的枚举字段 `type` 保留原类型 |
-| `required`、`max_length` | `required`：模板设为必输，或桥自己要求（`meta` 的 `required`）；`max_length` 有才给 |
+| `required`、`max_length` | `required`：模板设为必输，或桥自身要求（`meta` 的 `required`）；`max_length` 有才给 |
 | `line_control` | 修改、生单时表体的控制字段（`op`、`line_id`、`sort_seq`、`source_line_id`、`quantity`），与 `lines` 分开列出，结构相同、标签固定；新增时为空数组 |
-| `fields_revision` | 返回的字段列表的 SHA-256，模板改了就变 |
+| `fields_revision` | 返回的字段列表的 SHA-256，模板变更时随之变化 |
 | `vt_source`、`vt_id`、`card` | 用的是哪种模板：`fixed`（桥固定的模板号）、`user_default`（操作员的缺省模板）、`card_default`（系统缺省模板）、`none`（没有模板；此时 `vt_id` 为 null、标签全为 null）。`card` 是 U8 的卡片号 |
 
 本账套不能写入的字段不列出，因此按本账套筛过的名单是 `writable` 的子集：
 
-1. 写入时把字段放进 U8 单据模板、模板里没有就 400 的操作：销售订单新增和修改、销售类（发货单、退货单、销售发票）无来源新增的表头和表体、销售类生单的表头。本账套模板里没有、桥也不在模板外补写的字段不列出。
+1. 写入时将字段放入 U8 单据模板、模板里没有就 400 的操作：销售订单新增和修改、销售类（发货单、退货单、销售发票）无来源新增的表头和表体、销售类生单的表头。本账套模板里没有、桥也不在模板外补写的字段不列出。
 2. 落库核对字段（桥按列目录校验、在模板外补写）在本账套有该列时才列出：
     - 销售订单：表头 `caddcode`、`cdefine1`–`16`，表体 `cwhcode`、`cbdefineN`；
     - 发货单参照订单生单：表头 `caddcode`、`cdefine1`–`16`、`chdefineN`，表体 `cbdefineN`；
     - 蓝字销售发票参照发货单生单：表体 `cbdefineN`。
 
     生单表体也按此筛（与模板无关，取不到模板行时同样筛）；参与计算的 `cgatheringplan`、`cunitid`、`inum` 还须在模板里。
-3. 桥自己处理、不进模板的请求键（无来源销售发票的 `cvouchtype`，生单表头的 `cwhcode`、`invoiced`）照常列出；生单的 `cvouchtype` 会写进表头，须在模板里。
+3. 桥自身处理、不进模板的请求键（无来源销售发票的 `cvouchtype`，生单表头的 `cwhcode`、`invoiced`）正常列出；生单的 `cvouchtype` 会写入表头，须在模板里。
 
 其余操作列出全部 `writable`；取不到模板行（`vt_source` 为 `none`）时不做第 1 项。个别模板里没有的字段（如销售订单表体 `ccomunitcode`）不列出，仍可按 `writable` 提交。
 
@@ -244,7 +244,7 @@ archive: customer, vendor, inventory, department, person, warehouse, customer_cl
 
 ## 显示模板结构 {#view}
 
-不读单据，给出一个单据类型（U8 卡片）的全部显示模板，以及每张模板上看得见的表头字段和表体列，取法、顺序和标签与 `vouchers/view` 相同。调用方可以据此得知 `vouchers/view` 在各张模板下返回哪些字段，或按模板做界面。
+不读单据，给出一个单据类型（U8 卡片）的全部显示模板，以及每张模板上看得见的表头字段和表体列，取法、顺序和标签与 `vouchers/view` 相同。调用方可以据此得知 `vouchers/view` 在各张模板下返回的字段，或按模板做界面。
 
 ```op
 POST meta/view
@@ -275,16 +275,16 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
 | 项 | 说明 |
 | --- | --- |
 | 模板 | 卡片的显示模板（不含打印模板）。卡片缺省显示模板总在第一张（`default_vt`），其余按模板号升序。`vt_name` 是模板名（简体中文），没有时为 null |
-| 字段 | 模板上可见、且卡片显示视图里有这一列的项。表头按版面行列排序，表体按网格列序，`name` 一律小写。卡片显示视图里没有的项和口令类列名跳过，个数在该模板的 `skipped`。标签取自模板；自定义项的默认标题换成账套自定义项设置的名称（改过的模板标题优先） |
+| 字段 | 模板上可见、且卡片显示视图里有这一列的项。表头按版面行列排序，表体按网格列序，`name` 一律小写。卡片显示视图里没有的项和口令类列名跳过，个数在该模板的 `skipped`。标签取自模板；自定义项的默认标题替换为账套自定义项设置的名称（已修改的模板标题优先） |
 | `enum` | 为 `true` 时 `vouchers/view` 会给该字段枚举名（表头项的 `display`，表体行直接给名） |
-| 字段权限 | 全部模板的字段并在一起，按 `vouchers/load` 的同一遮蔽范围判断一次，被拒绝的字段从每张模板里去掉，名字列在 `masked_fields`，见 [U8 权限](../../guide/permissions.md#field-permission) |
-| 缓存 | 卡片元数据、模板清单、模板项和枚举取值按账套和年度缓存 10 分钟（与 `vouchers/view` 共用），改了显示模板最迟 10 分钟后生效 |
+| 字段权限 | 全部模板的字段并在一起，按 `vouchers/load` 的同一遮蔽范围判断一次，被拒绝的字段从每张模板中移除，名字列在 `masked_fields`，见 [U8 权限](../../guide/permissions.md#field-permission) |
+| 缓存 | 卡片元数据、模板清单、模板项和枚举取值按账套和年度缓存 10 分钟（与 `vouchers/view` 共用），修改显示模板最迟 10 分钟后生效 |
 
 <details markdown="1"><summary>U8 实现</summary>
 
 - `meta` 的 `archives` 里，`rs_file` 是 U8 安装目录下 EAI 字段定义文件（RsXml）的文件名；没有 RsXml 的只读档案 `tags` 为 null。
 - `meta` 只读进程内的表和 U8 安装目录下的 RsXml，不调用 COM；RsXml 按文件缓存，U8 安装变更后要重启桥。
-- `u8co-bridge.exe --dump-meta` 把 `meta` 里与账套无关的静态部分输出成确定的 JSON（供文档生成器使用）。不登录 U8、不读运行目录，档案字段表读 `--u8-home` 指向的 U8 安装目录的 RsXml。
+- `u8co-bridge.exe --dump-meta` 将 `meta` 中与账套无关的静态部分输出为确定的 JSON（供文档生成器使用）。不登录 U8、不读运行目录，档案字段表读 `--u8-home` 指向的 U8 安装目录的 RsXml。
 - `meta/fields` 的**模板（VT）**：取桥写这类单据时用的模板，按顺序取第一张在本账套有模板行的：
   1. `fixed`：桥固定的模板号，只有质量单据。
   2. `user_default`：经 U8 组件取缺省显示模板的类型（销售类、采购订单、请购单），先看操作员自选的模板 `Voucher_UserDefaultTemplate`，按操作员姓名、再按编码找。
@@ -294,8 +294,8 @@ type: sale_order, dispatch, sale_invoice, purchase_order, arrival, purchase_invo
 - `meta/fields` 的标签来自模板行（`voucheritems` + `voucheritems_lang`，简体中文，按字段名和表头 / 表体匹配，不分大小写）。
 - `meta/view` 的模板：
   - `vouchertemplates_base` 里 `VT_CardNumber` 为本卡片、`VT_TemplateMode=0` 的模板（`0` 显示模板，`1` 打印模板；打印模板在 `voucheritems` 里没有可见项）。
-  - 不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时就是缺省打印模板。
-  - 卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（即使它的模式不是 0，`vouchers/view` 也用它兜底）。
+  - 不按 `vouchers.DEF_ID_PRN` 排除：不少卡片的缺省显示模板同时即缺省打印模板。
+  - 卡片缺省显示模板 `vouchers.DEF_ID` 总在第一张（即使它的模式不是 0，`vouchers/view` 也以其作为保底）。
   - `vt_name` 取 `vouchertemplates_lang`（简体中文）。
 - `meta/view` 的字段：`ShowIt=1` 的项，表头 `CardSection='T'`、表体 `'B'`；标签取 `voucheritems_lang`（简体中文）、`voucheritems.carditemname`。
 - `enum`：模板标为枚举且 `AA_Enum`（zh-CN）有取值。`meta/view` 只查数据库，不调用 U8 组件。
@@ -332,9 +332,9 @@ GET meta/settings_fingerprint
 | `table`、`db`、`identity` | 底层表名（结构分块为空串）、所在库（`data` 为账套库）、标识列名（没有为空串，复制时需要 `IDENTITY_INSERT`） |
 | `hash`、`items`、`total`、`offset`、`limit`、`has_more` | 该分块全量行的 SHA-256、总行数、分页信息 |
 
-- 哈希覆盖的列：表分块为底层表的全部可读列（模板排版、公式等任一列变化都会被发现）；`bank` 只含 `cBCode`、`bBFlag`（`SaleBank` 取第一个未停用银行只看这两列，账号等列不读、不外传）；结构分块为列名、类型、长度、精度、小数位和可空。
-- 读取使用桥自己的数据库登录（不是某个操作员），只涉及设置类配置表（单据模板、参照与回填配置、字段对照、系统选项、收付款协议、银行编码），不含业务单据。
-- 连接解析：优先用 `sql.json` 配置的桥专用登录，其次本账套最近一次登录、任一已登录账套的连接；每次经 `UFSystem..UA_AccountDatabase` 取当前年度库（结果缓存 5 分钟），桥重启后只要配了 `sql.json` 就能读。读不到连接返回 503 `unavailable`，响应只有固定中文说明，错误号只进审计。
+- 哈希覆盖的列：表分块为底层表的全部可读列（模板排版、公式等任一列变化均会被发现）；`bank` 只含 `cBCode`、`bBFlag`（`SaleBank` 取第一个未停用银行只看这两列，账号等列不读、不外传）；结构分块为列名、类型、长度、精度、小数位和可空。
+- 读取使用桥自身的数据库登录（不是某个操作员），只涉及设置类配置表（单据模板、参照与回填配置、字段对照、系统选项、收付款协议、银行编码），不含业务单据。
+- 连接解析：优先用 `sql.json` 配置的桥专用登录，其次本账套最近一次登录、任一已登录账套的连接；每次经 `UFSystem..UA_AccountDatabase` 取当前年度库（结果缓存 5 分钟），桥重启后只要配置了 `sql.json` 即可读取。读不到连接返回 503 `unavailable`，响应只有固定中文说明，错误号只进审计。
 
 ```json 响应
 {"ok": true, "acc": "801",

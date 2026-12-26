@@ -13,7 +13,7 @@ archives: project, project_category, reason, user_define, purchase_type, sale_ty
 | --- | --- | --- | --- | --- |
 | `project` | `<项目大类>:<项目编码>`，例如 `98:01` | 项目分类 `citemccode` | 不支持（400） | 表列名；没有 rowversion；见 [项目](#project) |
 | `reason` | 原因码 `cReasonCode`，1 到 10 个字符 | 无 | 支持 | EAI 标签（`code`、`name`、`Reasontype`、`ReasonMemo`），读取走 SQL；登录即可读，不按记录过滤 |
-| `user_define` | `<自定义项号>:<档案值>`（`cID` 10、`cValue` 400），例如 `1002:示例值` | 自定义项号 | 支持 | 表列名；`name` 就是档案值 `cValue`，别名、上级值等在 `fields` 里；不受记录级控制 |
+| `user_define` | `<自定义项号>:<档案值>`（`cID` 10、`cValue` 400），例如 `1002:示例值` | 自定义项号 | 支持 | 表列名；`name` 即档案值 `cValue`，别名、上级值等在 `fields` 里；不受记录级控制 |
 | `purchase_type` | `cPTCode`，1 到 2 个字符 | 无 | 支持 | 表列名；按采购类型的记录权限 |
 | `sale_type` | `cSTCode`，1 到 2 个字符 | 无 | 支持 | 表列名；按销售类型的记录权限 |
 
@@ -109,11 +109,11 @@ archive: project
 - 存货核算大类 `ch` 借用存货档案，写入 400 `bad_request`（项目分类同）；其他大类不存在或没有独立项目表 404。编码已存在（按库的排序规则，不分大小写）409「档案编码已存在」。
 - 有子表的大类 409「该项目大类有子表，请在 U8 客户端维护（栏目名）」。
 - 大类的额外栏目（项目结构 `fitemstructure` 里的主表栏目）按列名写在 `fields` 里，列名与 `get` 返回的一致，可以是中文：
-  - 类型按表列：文本按列长；整数、`decimal`、`money` 按该列类型的取值范围和小数位（`money` 4 位）；`float`、`real` 最多 8 位小数、15 位有效数字；整数和定点数按原数字写入，小数最多 28 位、去掉小数点后的整数不超过 `79228162514264337593543950335`（28 位有效数字都可写，29 位的只有不超过该值的可写），超出的 400。要求精确的值必须用字符串传：带小数点或指数的 JSON 数字在接口层按双精度浮点读取（约 15 位有效数字），超出的部分在校验之前已经丢失；日期 `yyyy-MM-dd`，不早于 1900-01-01（`smalldatetime` 不晚于 2079-06-06）；布尔或 0 / 1。提交前在事务里回读，值不一致 409 并回滚。空串清空，列不可空时数值、日期、布尔 400。
+  - 类型按表列：文本按列长；整数、`decimal`、`money` 按该列类型的取值范围和小数位（`money` 4 位）；`float`、`real` 最多 8 位小数、15 位有效数字；整数和定点数按原数字写入，小数最多 28 位、去除小数点后的整数不超过 `79228162514264337593543950335`（28 位有效数字均可写，29 位的只有不超过该值的可写），超出的 400。要求精确的值必须用字符串传：带小数点或指数的 JSON 数字在接口层按双精度浮点读取（约 15 位有效数字），超出的部分在校验之前已经丢失；日期 `yyyy-MM-dd`，不早于 1900-01-01（`smalldatetime` 不晚于 2079-06-06）；布尔或 0 / 1。提交前在事务里回读，值不一致 409 并回滚。空串清空，列不可空时数值、日期、布尔 400。
   - 大类没有的栏目、固定列和类型不支持的栏目 400。不校验栏目引用的系统档案（栏目来源为系统档案时）。
   - 必填且没有缺省值的栏目新增时必须给，否则 409「项目栏目 x 必填且没有缺省值，请在 fields 里给出」。
 - 项目编码不按编码规则校验（编码规则只约束项目分类）。
-- 提交后在新连接上回读核对；回读失败或不一致 504 `outcome_unknown`（「已提交」，先 `get` 核对，不要直接重发）。
+- 提交后在新连接上回读核对；回读失败或不一致 504 `outcome_unknown`（「已提交」，先 `get` 核对，请勿直接重发）。
 
 ### 修改 {#project-update}
 
@@ -258,7 +258,7 @@ archive: project_category
 
 ## 原因码 {#reason}
 
-原因码 `reason` 经 U8 EAI 写入（按 `AS` 登录），`get`、`list` 走 SQL。U8 没有为原因码档案设功能 id：读取登录即可，写入由 U8 判断。预演 `validate`。`meta` 的 `field_refs` 把 `creasoncode` 指向 `reason`，`archives/resolve` 可按名称解析原因码。
+原因码 `reason` 经 U8 EAI 写入（按 `AS` 登录），`get`、`list` 走 SQL。U8 没有为原因码档案设功能 id：读取登录即可，写入由 U8 判断。预演 `validate`。`meta` 的 `field_refs` 将 `creasoncode` 指向 `reason`，`archives/resolve` 可按名称解析原因码。
 
 | 标签 | 说明 |
 | --- | --- |
@@ -326,7 +326,7 @@ archive: reason
 {"ok": true, "archive": "reason", "code": "R01", "deleted": true}
 ```
 
-- 被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」：不良品处理单（表头退货原因、表体不良原因）、检验单（不良原因、退货原因）、报检单（退货原因）、发货单、销售发票、退货申请单、销售结算。生产、车间单据的原因列不查；U8 自己拒绝时 409 `u8_rejected`。
+- 被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」：不良品处理单（表头退货原因、表体不良原因）、检验单（不良原因、退货原因）、报检单（退货原因）、发货单、销售发票、退货申请单、销售结算。生产、车间单据的原因列不查；U8 自身拒绝时 409 `u8_rejected`。
 
 ## 自定义项档案 {#user-define}
 
@@ -353,7 +353,7 @@ archive: user_define
 ```
 
 - 自定义项号必须在自定义项设置里、设为「需要建档」、不取自其他档案；档案值不超过使用长度（按字符计；定长时必须等长），否则 400。`fields` 里给 `id`、`value` 400。
-- 没有必填标签（名称就是档案值）。
+- 没有必填标签（名称即档案值）。
 
 ### 修改 {#user-define-update}
 
@@ -374,7 +374,7 @@ archive: user_define
 ```
 
 - `fields` 只收 `alias`（最长 20）、`barcode`（最长 30），传空串清为 NULL；编码两段不能改。
-- 同一自定义项下代码 `alias`、条码 `barcode` 不能与别的档案值重复（U8 自己的唯一性规则），重复 409 `state_mismatch`「代码已被档案值 x 使用」（条码同）。预演 `rollback`。
+- 同一自定义项下代码 `alias`、条码 `barcode` 不能与别的档案值重复（U8 自身的唯一性规则），重复 409 `state_mismatch`「代码已被档案值 x 使用」（条码同）。预演 `rollback`。
 
 ### 删除 {#user-define-delete}
 
@@ -425,9 +425,9 @@ archive: purchase_type, sale_type
 {"ok": true, "archive": "sale_type", "code": "9"}
 ```
 
-- 必填 `name`。`rstype_code` 新增时给了或修改时改了，必须是存在的末级收发类别（400）。
-- 档案设置把入库 / 出库类别设为必输时，不给 `rstype_code` 由 U8 拒绝（如「入库类别不可为空！」），409 `u8_rejected` 加「（U8 档案设置为必输）」。
-- `bdefau` 置 1 时 U8 把其他类型的默认标志清成 0；之后删掉这个类型，原默认不会恢复，需要把原类型改回 `bdefau=1`。
+- 必填 `name`。`rstype_code` 新增时给了或修改时变更了，必须是存在的末级收发类别（400）。
+- 档案设置将入库 / 出库类别设为必输时，不给 `rstype_code` 由 U8 拒绝（如「入库类别不可为空！」），409 `u8_rejected` 加「（U8 档案设置为必输）」。
+- `bdefau` 置 1 时 U8 将其他类型的默认标志清为 0；之后删除该类型，原默认不会恢复，须将原类型改回 `bdefau=1`。
 
 ### 修改 {#purchase-sale-type-update}
 
@@ -466,7 +466,7 @@ archive: purchase_type, sale_type
 {"ok": true, "archive": "sale_type", "code": "9", "deleted": true}
 ```
 
-- 被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」，引用见上表。U8 自己还会拒绝更多引用（409 `u8_rejected`）。
+- 被引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」，引用见上表。U8 自身亦可能拒绝更多引用（409 `u8_rejected`）。
 
 <details markdown="1"><summary>U8 实现</summary>
 

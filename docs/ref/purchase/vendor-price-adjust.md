@@ -92,7 +92,7 @@ type: vendor_price_adjust
 | 字段 | 规则 |
 | --- | --- |
 | `head.ddate` | `yyyy-MM-dd`，缺省登录日期 |
-| `head.isupplytype` | 供应类型：1 采购、2 委外、3 生产、4 进口。审核时写到本单全部价格上。缺省取第一条所指价格的值，没有时为 1 |
+| `head.isupplytype` | 供应类型：1 采购、2 委外、3 生产、4 进口。审核时写入本单全部价格。缺省取第一条所指价格的值，没有时为 1 |
 | `head.btaxcost` | 价格标识：1 含税价、0 无税价。缺省同上 |
 | `lines[].iunitprice`、`itaxunitprice` | 无税单价、含税单价，只能给一个，另一个按税率换算 |
 | `lines[].itaxrate` | 税率（百分数）。新增价格缺省取存货档案税率，没有时取账套采购缺省税率 |
@@ -145,7 +145,7 @@ type: vendor_price_adjust
 
 ## 审核与弃审 {#verify}
 
-审核把各行写进供应商存货价格表；弃审只把单据退回未审核，**价格表不变**。
+审核将各行写入供应商存货价格表；弃审仅将单据退回未审核，**价格表不变**。
 
 ```op
 POST vouchers/verify

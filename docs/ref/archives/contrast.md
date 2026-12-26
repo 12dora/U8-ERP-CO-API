@@ -5,7 +5,7 @@ types:
 archives: shipping_choice, pay_condition, voucher_rd_style, warehouse_inventory, inventory_position
 ---
 
-本页的档案共用 [档案通用操作](overview.md) 的路由和规则，写入经 U8 EAI（预演为 `validate` 模式）。开放哪些操作取决于 U8 档案接口：
+本页的档案共用 [档案通用操作](overview.md) 的路由和规则，写入经 U8 EAI（预演为 `validate` 模式）。开放的操作取决于 U8 档案接口：
 
 | `archive` | 新增 | 修改 | 删除 |
 | --- | --- | --- | --- |

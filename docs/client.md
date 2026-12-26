@@ -65,8 +65,8 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 | `load-many` | `--type` `--ids 101,102`（1 到 20 个；经 U8 组件读取的类型最多 5 个） |
 | `report-order-exec` | `--type`，可选 `--id`、`--code`、`--date-from`、`--date-to`、`--partner`、`--inv-code` 等。`--inv-code` 只返回指定存货的订单行，不能与 `--id` 同用 |
 | `arc-get-many` | `--archive` `--codes C900001,C900002`（1 到 20 个） |
-| `voucher-view` | `--type` `--id`。按 U8 显示模板读一张单据：模板上看得见的表头字段、表体列与行，标签取自账套模板（[按显示模板读取](guide/vouchers.md#view)） |
-| `meta-view` | `--type`。不读单据，列出该类型的全部显示模板和每张模板上看得见的表头字段、表体列（[显示模板结构](ref/system/meta.md#view)） |
+| `voucher-view` | `--type` `--id`。按 U8 显示模板读取单据：模板上可见的表头字段、表体列与行，标签取自账套模板（[按显示模板读取](guide/vouchers.md#view)） |
+| `meta-view` | `--type`。不读取单据，列出该类型的全部显示模板及每张模板上可见的表头字段、表体列（[显示模板结构](ref/system/meta.md#view)） |
 | `resolve` | `--item ARCHIVE=Q`（可重复，1 到 20 项，如 `--item customer=甲公司 --item inventory=示例存货X1`），可选 `--limit`（1 到 20）`--include-disabled` |
 | `idem-get` | `--route`（任一写路由的桥路径，如 `/v1/vouchers/create`）`--key`，可选 `--caller`（缺省按 `direct` 查询） |
 | `report-account-readiness` | 可选 `--as-of yyyy-MM-dd`。账套体检（[账套准备](getting-started.md#account-setup)） |
@@ -104,7 +104,7 @@ uv run --no-project --python 3.12 --with cryptography python -m co.client.u8co_c
 
 `--changed-since` 填上一轮第一页的 `watermark`，整轮读取完成后再推进水位。`list`、`stock`、`stock-moves` 的 `--after` 填上一页返回的整数 `next`；凭证和档案的游标是字符串，原样传入。`fields` 中值为 null 的标签不发给 U8。
 
-成功时把响应 JSON 打印到标准输出；失败时在标准错误打印错误码和说明（桥给出出错字段和提示时一并打印，如「（字段 lines.0.cinvcode）」「提示：…」），并以非 0 退出。
+成功时将响应 JSON 打印至标准输出；失败时在标准错误输出错误码和说明（桥返回出错字段和提示时一并输出，如「（字段 lines.0.cinvcode）」「提示：…」），并以非 0 退出。
 
 ## 库
 
@@ -135,7 +135,7 @@ doc = client.load_voucher(call, "sale_order")
 | `generate_from_sources(call, InvoiceSources(sources, head, source_type, kind))` | 多来源生单。`kind` 是目标类型，缺省 `sale_invoice`；来源主键在 `sources` 内 |
 | `generate_merged_check(call, MergedCheck(source_ids, head, lines, rules, kind))` | 合并检验。`kind` 缺省 `qm_product_check`，来料检验填 `qm_incoming_check` |
 | `post_openings(call, module="pu", action="post")` | 期初记账（`action="unpost"` 取消） |
-| `openings_arap(call, side, action, doc_id=None, **create)` | 应收（`side="ar"`）/ 应付（`"ap"`）期初单据：`action="create"` 时以关键字给出 `partner`、`amount`、`account`（可选 `department`、`person`、`digest`、`currency`、`exch_rate`）；<br>`delete`、`verify`、`unverify` 只给 `doc_id`。字段组合不对时本地抛出 `ValueError` |
+| `openings_arap(call, side, action, doc_id=None, **create)` | 应收（`side="ar"`）/ 应付（`"ap"`）期初单据：`action="create"` 时以关键字提供 `partner`、`amount`、`account`（可选 `department`、`person`、`digest`、`currency`、`exch_rate`）；<br>`delete`、`verify`、`unverify` 仅需 `doc_id`。字段组合无效时本地抛出 `ValueError` |
 | `close_period(call, PeriodClose(module, fiscal_year, period, action="close", through=False))` | 月末结账（`action="reopen"` 取消；`through=True` 时 `module` 写空串）。`PeriodClose` 在 `co.client.u8co_periods` |
 | `ia_post(call, IaMonth(fiscal_year, period, action, on_uncosted=""))`、`ia_period_end(call, IaMonth(fiscal_year, period, action))` | 存货核算记账（`post` / `unpost`，`on_uncosted` 为 `refuse` / `skip` 或空串）、期末处理（`run` / `cancel`）。`IaMonth` 在 `co.client.u8co_ia` |
 | `ia_voucher(call, IaVoucherAsk(ids=((type, id), …) 或 month=M, types=(), merge="", sign="", digest="", voucher_date=""))`、`ia_voucher_delete(call, pz_id)` | 存货核算制单（`merge` 为 `per_bill` / `all` 或空串）、取消制单。`IaVoucherAsk` 在 `co.client.u8co_ia_voucher` |
@@ -149,7 +149,7 @@ doc = client.load_voucher(call, "sale_order")
 | `stock_position_moves(call, StockMovesQuery(...))` | 货位流水，支持按来源单据筛选和增量读取 |
 | `report_order_execution(call, OrderExecQuery(...))` | 订单执行。`inv_code` 按存货过滤订单行，不能与 `ids` 同用 |
 | `meta_fields(call, FieldsTarget(kind=… \| archive=… \| gl=True, op=…, source=…))` | 字段标签 |
-| `search(call, SearchQuery(kind, …))` | 单据查询，来源条件放在顶层；`items` 另有 `partner_name`，有下一页时把 `next` 传给 `after` |
+| `search(call, SearchQuery(kind, …))` | 单据查询，来源条件放在顶层；`items` 另有 `partner_name`，有下一页时将 `next` 传入 `after` |
 | `load_many(call, kind, ids)`、`get_many(call, archive, codes)` | 批量读取，1 到 20 个（经 U8 组件读取的单据类型最多 5 个）；失败项为 `{id 或 code, error}` |
 | `resolve(call, items, limit=None, include_disabled=False)` | 名称 → 编码，`items` 为 `[{"archive": …, "q": …}]`，1 到 20 项 |
 | `idempotency_get(call, route, key, caller=None)` | 按幂等键查询首次请求的结果；`route` 写 `/v1/…` 或 `/u8co/v1/…` 均可，可以是任一写路由（`WRITE_ROUTES`） |
@@ -163,7 +163,7 @@ doc = client.load_voucher(call, "sale_order")
 
 ## 错误
 
-所有错误都是 `U8CoError`（`co/client/u8co_errors.py`），`describe()` 把各属性拼成一段可读文字：
+所有错误均为 `U8CoError`（`co/client/u8co_errors.py`），`describe()` 将各属性拼接为可读文本：
 
 | 属性 | 说明 |
 | --- | --- |
@@ -183,7 +183,7 @@ doc = client.load_voucher(call, "sale_order")
 
 | code | 含义 | 能否重试 |
 | --- | --- | --- |
-| `connect_failed` | 连不上桥，请求未送出 | 可以 |
+| `connect_failed` | 无法连接桥，请求未送出 | 可以 |
 | `outcome_unknown` | 请求已送出，但没有读到响应 | 写操作不要直接重试，先核对 |
 | `bad_response` | 响应不是可解析的 JSON 或超过上限 | 视情况；写操作先核对 |
 

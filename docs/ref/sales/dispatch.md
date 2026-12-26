@@ -84,8 +84,8 @@ type: dispatch
 
 - 账套选项「普通销售必有订单」（`SA.bMustSO_ptxs`）为真时 409 `state_mismatch`「账套设置了普通销售必有订单（SA.bMustSO_ptxs），不能无来源录入发货单」。
 - 业务类型固定「普通销售」，蓝字，制单人是登录操作员姓名。价税按单行重算（同销售订单），见[金额与计量](../../guide/vouchers.md#amounts)。
-- 币种：`cexch_name` 不填或填本位币时写本位币、汇率 1，另给的 `iexchrate` 必须是 1，否则 400；填外币时必须给大于 0 的 `iexchrate`（400「外币 x 必须填写汇率 iexchrate」）。
-- 部门：不填 `cdepcode` 时取客户档案的分管部门；都没有时调用 U8 之前 400「无来源发货单需要部门 cDepCode」（`field` 为 `head.cdepcode`）。
+- 币种：`cexch_name` 留空或填本位币时写本位币、汇率 1，另给的 `iexchrate` 必须是 1，否则 400；填外币时必须给大于 0 的 `iexchrate`（400「外币 x 必须填写汇率 iexchrate」）。
+- 部门：留空 `cdepcode` 时取客户档案的分管部门；都没有时调用 U8 之前 400「无来源发货单需要部门 cDepCode」（`field` 为 `head.cdepcode`）。
 - 字段不在名单里 400「不能设置字段 x」，不在 U8 模板里 400「未知字段 x」；缺必填 400「必须填写 x」；数量要大于 0。表头加 `cdefine1`–`cdefine16`，表体加 `cfree1`–`cfree10`、`cdefine22`–`cdefine37`。
 
 ## 修改 {#update}
@@ -139,7 +139,7 @@ type: dispatch
 
 ### 改单号 {#update-code}
 
-表头可带 `cdlcode`，把未审核发货单的单号改成给定的值。用于删掉旧发货单、重新生成之后沿用旧单号。
+表头可带 `cdlcode`，将未审核发货单的单号改为给定的值。用于删除旧发货单、重新生成之后沿用旧单号。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000322,
@@ -147,7 +147,7 @@ type: dispatch
 ```
 
 - 值是字符串，去首尾空白后 1 到 30 个字符，不含空白和「|」，否则 400（`field` 为 `head.cdlcode`）。可以只改单号，也可以与其他表头字段、行一起改。
-- 等于现在的单号时不改。只给了这个、没有别的修改时不调用 U8，直接返回单据（已审核的单据也是 200）。
+- 等于当前单号时不改。只给了这个、没有别的修改时不调用 U8，直接返回单据（已审核的单据也是 200）。
 - 编号规则为完全自动编号：409 `code_auto_only`。完全手工编号和「手工改动，重号时自动重取」可以改。
 - 单号已被其他发货单或退货单使用：409 `code_taken`。保存前在事务里加锁再查一次。
 - 单号末尾的流水号大于该日期（种子）在编号历史里已取到的流水号，或找不到对应的编号历史：409 `code_unissued`。末尾不是流水号位数数字，或总长与定长编号规则不同的单号（自动编号不会取到）不按流水号检查。
@@ -175,7 +175,7 @@ type: dispatch
 ```
 
 - 已被销售出库或销售发票引用的不删；非蓝字、期初同审核一样拒绝。其余条件 409 `state_mismatch`。
-- 同一删除事务里一并删掉它的扩展自定义项行，见[删除](../../guide/vouchers.md#delete)。
+- 同一删除事务内一并删除其扩展自定义项行，见[删除](../../guide/vouchers.md#delete)。
 
 ## 审核与弃审 {#verify}
 
@@ -221,7 +221,7 @@ POST dispatches/verify
 
 - `id` 是 `DispatchList.DLID`；不支持预演，需要预演请用 `vouchers/verify`。限制同 `vouchers/verify` 的发货单：只收蓝字，已有退货单行指向的发货单不能弃审。
 - `verified_by` 取审核人 `cVerifier`，`verified_at` 优先取审核系统时间 `dverifysystime`，否则取审核日期 `dverifydate`。
-- 审批流：U8 审批流表里没有该单据，或审批流表不可用，409 `workflow_unknown`（查不到不当成「没有启用」）；单据已发布审批流或自己的 `iswfcontrolled` 为真，409 `workflow_enabled`。
+- 审批流：U8 审批流表里没有该单据，或审批流表不可用，409 `workflow_unknown`（查不到不当成「没有启用」）；单据已发布审批流或自身的 `iswfcontrolled` 为真，409 `workflow_enabled`。
 
 ## 参照生单 {#generate}
 
@@ -250,7 +250,7 @@ type: dispatch
 - 行上可覆写定价字段：每行最多一个驱动键 `itaxunitprice` / `iunitprice` / `isum` / `kl` / `kl2` / `idiscount`，另可配 `iquotedprice`、`itaxrate`，由接口重算金额；不传时沿用订单行价格。
 - 仓库必填：行上的 `cwhcode`，否则表头，否则来源行；都没有 400「必须指定仓库」。
 - 表头 `caddcode` 缺省照抄订单；给了就覆盖，须是订单客户的收货地址编码，否则 400「收货地址编码 X 不是客户 C 的收货地址」（`field` 为 `head.caddcode`）。发货单的地址文本 `cshipaddress` 不随之改变，需要时在同一请求的表头一并送。
-- 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于没给，`null` 不接受，形状不对 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
+- 表头 `cdefine1`–`16`、扩展自定义项 `chdefine1`–`99`，表体扩展自定义项 `cbdefine1`–`99`，规则同[扩展自定义项与落库核对](../../guide/vouchers.md#extra-defines)（空串等于未传，`null` 不接受，格式无效 400，`field` 为 `lines.<i>.cbdefineN`）。请求没有任何表体扩展自定义项时不做行核对。
 - 表体扩展自定义项由接口按来源订单行 `iSOsID` 找到本次保存的发货单行后写入并逐项回读。保存的行与请求不一致（行数不等、某个请求行不是恰有一条数量相同的发货单行）时回滚并 409 `u8_rejected`「U8 保存的明细与请求不一致」。
 - 接口不保证订单行的 `cbdefineN` 带到发货单行，需要时在请求里给出。
 - 新单主键和单号的取法、类型不符的处理见[参照生单](../../guide/vouchers.md#generate)。
@@ -320,11 +320,11 @@ U8 客户端不允许修改这类发货单的收货地址和业务员（`voucher
 
 | 参数 | 说明 |
 | --- | --- |
-| `type` | 目前只收 `dispatch`（蓝字、红字发货单都可），其他值 400 |
+| `type` | 目前仅接受 `dispatch`（蓝字、红字发货单均可），其他值 400 |
 | `id` | 发货单主键 `DispatchList.DLID` |
 | `fields` | 至少一项，键只收 `addr_code`（收货地址编码，0 到 30 个字符）、`person_code`（业务员编码，1 到 20 个字符），其他键 400。值首尾不能有空白，不含控制字符。`addr_code` 写空串表示清空，用来回滚「原来为空、后来补填」的编码；`person_code` 不能为空 |
-| `expect` | 必填，`fields` 里每一项都要给出表头当前值，空串表示当前为空；多出的键 400。不符 409 `state_mismatch`，消息列出字段、期望值、实际值 |
-| `undo` | 可选，回滚用：必须是正向响应里的 `undo` 原样。带了就是回滚模式，下游只恢复它列出的行。键须在 `fields` 里，表只收 `rdrecord32`、`SaleBillVouch`（`person_code` 另收 `Ar_Detail`），每个列表最多 500 个主键 |
+| `expect` | 必填，`fields` 中每一项均须给出表头当前值，空串表示当前为空；多出的键 400。不符 409 `state_mismatch`，消息列出字段、期望值、实际值 |
+| `undo` | 可选，回滚用：必须是正向响应里的 `undo` 原样。传入即为回滚模式，下游仅恢复其中列出的行。键须在 `fields` 里，表只收 `rdrecord32`、`SaleBillVouch`（`person_code` 另收 `Ar_Detail`），每个列表最多 500 个主键 |
 | `dry_run` | `true` 为 `validate` 模式：在事务里跑完全部检查与下游计划后不写库，返回与正式响应同形的结果，另带 `dry_run: true`、`mode: "validate"`；请求值全都已是当前值时同样返回（`changed: false`）；不能同时带 `Idempotency-Key` |
 
 校验顺序（先 400，再按下面顺序）：
@@ -334,7 +334,7 @@ U8 客户端不允许修改这类发货单的收货地址和业务员（`voucher
 | 1 | 发货单不存在 404 `not_found` |
 | 2 | 发货单未审核 409 `not_audited`（预演也一样；未审核的发货单用修改） |
 | 3 | `expect` 与当前值不符 409 `state_mismatch` |
-| 4 | 要改业务员而表头当前业务员为空 409 `person_empty`（改了之后无法回滚） |
+| 4 | 要改业务员而表头当前业务员为空 409 `person_empty`（修改后无法回滚） |
 | 5 | `addr_code` 非空时不在该发货单客户的收货地址里 409 `address_not_found`（清空不检查） |
 | 6 | `person_code` 不在人员档案，或在发货单日期已失效 409 `person_invalid`；所属部门不等于发货单部门 409 `person_department_mismatch` |
 | 7 | 要改的那一项原值本身写不回去 409 `not_reversible`（原收货地址非空却不在该客户的收货地址档案里；原业务员不存在、在发货日期无效、部门不是发货单部门，或不在操作员的数据权限内） |
@@ -347,16 +347,16 @@ U8 客户端不允许修改这类发货单的收货地址和业务员（`voucher
 2. 下游销售出库单：从这张发货单的行找到的每张出库单表头。出库单里有任一行不是这张发货单供货的，跳过（`reason=shared`）；当前值已经等于新值，跳过（`already_new`，不是错误）；当前值不等于发货单旧值，跳过（`differs`，响应带它的当前值）；否则更新。按字段分开判断，响应的 `fields` 列出实际更新的字段，`skipped_fields` 给出跳过的字段和原因。
 3. 下游销售发票：同样逐张判断，取它全部来源发货单。同时满足才更新：没有外来行（行上 `iDLsID` 为空）；发票当前值等于发货单旧值；发票的其他来源发货单都已经是新值。
    - 发票本身已是新值记 `already_new`，其余记 `shared` 或 `differs`；来源发货单多到查询放不下时报 `too_many`，不会静默截断。
-   - 改业务员时再更新这张发票自己的往来明细行；收款单、核销行是别的单据，永远不碰。
+   - 改业务员时再更新该发票自身的往来明细行；收款单、核销行是别的单据，永远不碰。
 4. 永远不碰：销售订单、各变更历史表、总账凭证、应收汇总、应收应付结算单据、调用方系统里的数据。
 
 - 比较时去首尾空白、不分大小写，NULL 与空串视为相同；写入的是档案里的规范写法，所以库里原来带多余空白或大小写不同的值，经正向加反向调用后会变成规范写法。
-- 响应 `changed` 为 true 表示发货单表头改了；`before`、`after` 只含请求里带的键；`downstream` 逐条记录处理结果；`undo` 记录实际写了哪些行（字段 → 表 → 主键，出库单、发票是表头主键，`Ar_Detail` 是 `Auto_ID`），没有下游被改时为 `{}`。调用方必须存档 `undo` 作回滚依据。正向时某个 `undo` 列表会超过 500 个主键 409 `too_many`，不会只处理一部分。
+- 响应 `changed` 为 true 表示发货单表头已修改；`before`、`after` 只含请求里带的键；`downstream` 逐条记录处理结果；`undo` 记录实际写入的行（字段 → 表 → 主键，出库单、发票是表头主键，`Ar_Detail` 是 `Auto_ID`），没有下游被改时为 `{}`。调用方必须存档 `undo` 作回滚依据。正向时某个 `undo` 列表会超过 500 个主键 409 `too_many`，不会只处理一部分。
 - 写后在同一事务内回读，与请求不符 504 `outcome_unknown`（已回滚，先[读取](#load)核对再决定是否重试）。
 
 ### 回滚 {#head-fix-undo}
 
-把 `fields` 与 `expect` 对调，并把正向响应的 `undo` 原样放进请求的 `undo`，再调一次。
+将 `fields` 与 `expect` 对调，并将正向响应的 `undo` 原样放入请求的 `undo`，再次调用。
 
 ```json 请求
 {"acc": "801", "operator": "op001", "password": "…", "type": "dispatch", "id": 1000321,
@@ -366,15 +366,15 @@ U8 客户端不允许修改这类发货单的收货地址和业务员（`voucher
           "person_code": {"rdrecord32": [900000002], "Ar_Detail": [501, 502, 503, 504]}}}
 ```
 
-- 带 `undo` 时发货单表头照常（核对 `expect`、写、回读），下游只恢复 `undo` 列出的行和字段，不再做 shared / differs / already_new 判断，也不碰别的行。`undo` 里每一行当前必须等于本次 `expect` 里该字段的值，否则 409 `state_mismatch`，消息写表名和主键，整笔回滚；列出的行必须属于这张发货单，否则 409 `undo_foreign`。
+- 带 `undo` 时发货单表头正常处理（核对 `expect`、写、回读），下游只恢复 `undo` 列出的行和字段，不再做 shared / differs / already_new 判断，也不碰别的行。`undo` 里每一行当前必须等于本次 `expect` 里该字段的值，否则 409 `state_mismatch`，消息写表名和主键，整笔回滚；列出的行必须属于这张发货单，否则 409 `undo_foreign`。
 - 不带 `undo` 的反向调用按规则重新匹配下游，不能保证精确还原：例如合并发票的另一张来源发货单已是新值时，反向调用会跳过该发票；正向为 `already_new` 的出库单也可能被改掉。只有带 `undo` 才保证每一行回到原值。
-- 回滚调用在审计日志里有标记。响应的 `downstream` 列出实际恢复了什么，响应的 `undo` 是再次回滚用的。
+- 回滚调用在审计日志里有标记。响应的 `downstream` 列出实际恢复的记录，响应的 `undo` 用于再次回滚。
 
 ### 权限与策略 {#head-fix-policy}
 
 - 功能权限「发货单变更」`SA03020113`；数据权限按发货单表头的客户、部门、原业务员、销售类型，新业务员另按人员权限。
 - 写入策略的操作名 `head_fix`，放行 `vouchers/update` 不连带放行本路由。只读账套上须配只读例外 `{"type":"vouchers","op":"head_fix"}`（路径必须恰好是 `vouchers/head_fix`），该例外只放行本路由，见[只读账套](../../guide/writes.md#read-only)。同一单据锁与修改发货单相同（红字发货单另加退货单锁）。
-- 命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（给了哪个字段就要同时给它的 `--expect-…`，空串表示当前为空），可加 `--dry-run`、`--idempotency-key`；Python 客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`。
+- 命令行 `voucher-head-fix --type dispatch --id N --addr-code X --person-code Y --expect-addr-code A --expect-person-code B`（传入字段时须同时传入对应的 `--expect-…`，空串表示当前为空），可加 `--dry-run`、`--idempotency-key`；Python 客户端 `voucher_head_fix(call, HeadFix(kind, fields, expect), idempotency_key=None)`。
 
 ## 关闭与打开 {#close}
 
@@ -405,7 +405,7 @@ action: close, open
 
 **读取**
 
-读取另查扩展表 `DispatchList_extradefine`（表头）、`DispatchLists_extradefine`（表体，按 `iDLsID`），把其中的列（小写）并进 `head` 和对应的 `lines` 行；U8 已返回非空同名值的不覆盖。「落库核对字段」里的主表列（表头 `caddcode`、`cdefine1`–`cdefine16`）按库里实有的列另查，补进组件没带或为空的键。
+读取另查扩展表 `DispatchList_extradefine`（表头）、`DispatchLists_extradefine`（表体，按 `iDLsID`），将其中的列（小写）并入 `head` 和对应的 `lines` 行；U8 已返回非空同名值的不覆盖。「落库核对字段」里的主表列（表头 `caddcode`、`cdefine1`–`cdefine16`）按库里实有的列另查，补进组件没带或为空的键。
 
 **新增**
 
@@ -420,7 +420,7 @@ action: close, open
 受控 SQL，不走单据修改。
 
 - 写入顺序：`DispatchList` 按 `DLID` 更新（行上 `UPDLOCK, ROWLOCK`）；下游 `rdrecord32`（销售出库单）、`SaleBillVouch`（销售发票）。
-- 改业务员时另更新发票自己的 `Ar_Detail` 行：`cVouchType` 等于发票的 `cVouchType`、`cVouchID` 等于发票号（`cSBVCode`）、`cPerson` 等于旧值（含发票行本身和 `9M`、`9N`、`BZ`、`9J` 等调整行）。
+- 改业务员时另更新发票自身的 `Ar_Detail` 行：`cVouchType` 等于发票的 `cVouchType`、`cVouchID` 等于发票号（`cSBVCode`）、`cPerson` 等于旧值（含发票行本身和 `9M`、`9N`、`BZ`、`9J` 等调整行）。
 - 收货地址存在性检查带 `UPDLOCK, HOLDLOCK`，校验到写入之间地址不会被删。
 - 从不写 `cShipAddress`、`SO_SOMain`、各 `…History` 表、`GL_accvouch`、`Ar_Sum`、`Ap_CloseBill*`。
 

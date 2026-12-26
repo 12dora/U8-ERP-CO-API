@@ -71,8 +71,8 @@ type: arrival
 | 项 | 规则 |
 | --- | --- |
 | 必填 | 表头 `cvencode`；行 `cinvcode`、大于 0 的 `iquantity`；缺必填 400「必须填写 x」 |
-| 部门 | 不填 `cdepcode` 取供应商档案的分管部门；都没有时在调用 U8 之前 400「无来源到货单需要部门 cDepCode」，`field` 为 `head.cdepcode` |
-| 价税 | `ioricost`（无税单价）与 `ioritaxcost`（含税单价）只能给一个，都不给按 0；税率 `itaxrate` 缺省取存货档案；`cptcode` 缺省取默认采购类型，没有就不写 |
+| 部门 | 留空 `cdepcode` 时取供应商档案的分管部门；都没有时在调用 U8 之前 400「无来源到货单需要部门 cDepCode」，`field` 为 `head.cdepcode` |
+| 价税 | `ioricost`（无税单价）与 `ioritaxcost`（含税单价）只能给一个，均不传按 0；税率 `itaxrate` 缺省取存货档案；`cptcode` 缺省取默认采购类型，无默认时不写 |
 | 币种 | 固定本位币、汇率 1；外币供应商 409「外币供应商的到货单本期不支持」 |
 | 存货 | 不是外购属性 409 |
 | 计量单位 | 有换算率的存货可带辅计量单位 `cunitid`、件数 `inum`（正数，最多 6 位小数）；不给单位取存货的采购默认单位。固定换算不给件数时按换算率折算；浮动换算须给件数或由单位档案的换算率折算，换算率 = 数量 ÷ 件数 |
@@ -125,7 +125,7 @@ type: arrival
 | 计量单位 | 单位取订单行。不给 `inum` 时，固定换算按换算率、浮动换算按订单行的数量与件数之比折算；浮动换算给 `inum` 时，换算率 = 数量 ÷ 件数。订单行没有辅计量单位时不能给 `inum`（400） |
 | 自由项 | `cfree1`–`cfree10` 照抄订单行 |
 | 不支持 | 按除法折算的外币订单，返回 409 `state_mismatch` |
-| `head` | `cWhCode`（缺省存货默认仓库）、`dDate`（缺省登录日期）；`cMemo`、`cDepCode`、`cPersonCode`、`cPTCode`、`iTaxRate`、`iExchRate` 和 `cdefine1`–`cdefine16` 不给时取订单。给空串：`cMemo`、`cPersonCode`、`cdefine1`–`cdefine16` 留空，`cPTCode` 取默认采购类型，其余同不给；`cPayCode`（付款条件）、`cSCCode`（发运方式）不给就不写。键名不分大小写 |
+| `head` | `cWhCode`（缺省存货默认仓库）、`dDate`（缺省登录日期）；`cMemo`、`cDepCode`、`cPersonCode`、`cPTCode`、`iTaxRate`、`iExchRate` 和 `cdefine1`–`cdefine16` 不给时取订单。给空串：`cMemo`、`cPersonCode`、`cdefine1`–`cdefine16` 留空，`cPTCode` 取默认采购类型，其余同不给；`cPayCode`（付款条件）、`cSCCode`（发运方式）未传时不写。键名不分大小写 |
 | 行 | 另可带仓库 `cWhCode`、备注 `cbMemo`、`cdefine22`–`cdefine37`；备注和自定义项不给时取订单行（与 U8 客户端参照订单一致），给空串即留空。没有自带税率的行按表头给的 `iTaxRate` |
 | 汇率 | 本位币只能是 1，否则 400 |
 
@@ -136,7 +136,7 @@ type: arrival
 | --- | --- |
 | 格式 | `[{"id": 订单 POID, "lines": [...]}, ...]`，通用规则见[多张来源](../../guide/vouchers.md#generate-sources) |
 | 一致性 | 各张订单同供应商、币种、汇率、业务类型，否则 `409 state_mismatch`（`field` 为 `sources.<i>`）；部门、业务员、采购类型、税率可以不同 |
-| 表头 | 部门、业务员、采购类型、税率、订单号 `cpocode` 取第一张订单；每行的订单号、缺省税率取自己的订单 |
+| 表头 | 部门、业务员、采购类型、税率、订单号 `cpocode` 取第一张订单；每行的订单号、缺省税率取其所属订单 |
 
 - 保存后在同一事务里核对订单行的累计到货数 `iArrQTY`、`fPoArrQuantity` 按本次数量回写，累计到货金额 `iArrMoney` 按原币价税合计 `iOriSum` 回写，累计件数 `iArrNum`、`fPoArrNum` 按本单件数回写（U8 逐行按账套的数量、件数小数位舍入后累加，累计数也舍入到该位数，核对时同样计算）；不符回滚并返回 409 `u8_rejected`。
 - U8 已自行提交而核对不过时返回 504 `outcome_unknown`：单据已落库，需人工核对。
@@ -165,7 +165,7 @@ type: arrival
 ```
 
 - 增减数量不超过采购订单行上限；删行后至少留一行。
-- 新增行（`op: "add"`）参照采购订单行，可以是本单还没有引用的订单（须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`；表头订单号不变）：带 `source_line_id`、`iquantity`，可选 `inum`、`ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`；按本单表头汇率与税率计算。
+- 新增行（`op: "add"`）参照采购订单行，可以是本单尚未引用的订单（须已审核、未关闭，与本单同供应商、币种、汇率、业务类型，否则 409 `state_mismatch`；表头订单号不变）：带 `source_line_id`、`iquantity`，可选 `inum`、`ioricost` / `ioritaxcost` / `itaxrate` / `cwhcode` / `cbmemo` / `cdefine22`–`cdefine37`；按本单表头汇率与税率计算。
 - 已报检、已入库或有拒收数量（[到货拒收单](arrival-reject.md)）时返回 409 `state_mismatch`。
 - 改数量或新增行后复查订单行未关闭（`cbCloser`）且不超过可到货上限：`PU.bOverPO` 关闭时 `iQuantity - iArrQTY`，打开时 `iQuantity × (1 + fInExcess) - iArrQTY`；超限返回 409。增量按 U8 回写口径（各行数量先按账套数量小数位舍入）核对。
 - 保存后核对订单行 `iArrQTY`、`fPoArrQuantity`、`iArrMoney` 和件数 `iArrNum`、`fPoArrNum` 按差额回写；不符回滚并返回 409 `u8_rejected`，U8 已自行提交时返回 504 `outcome_unknown`。
@@ -275,8 +275,8 @@ action: close, open
 | 响应 | `closed_by` 取表头 `ccloser`（操作员姓名），`closed_at` 取表头 `dclosedate`（只有日期），`lines` 是全部表体行 |
 
 - 关闭只表示不再参照生单，采购入库、来料报检参照时拒绝已关闭的行，不要求已全部入库。
-- 所选行没有变成目标状态：409「U8 没有处理任何行」；未选的行被改动：409「U8 同时改动了未选的明细行，已撤销」。
-- U8 拒绝：409 `u8_rejected`（原文）；提交后回读失败：504 `outcome_unknown`，不要重发。
+- 所选行没有变成目标状态：409「U8 未处理任何行」；未选的行被改动：409「U8 同时改动了未选的明细行，已撤销」。
+- U8 拒绝：409 `u8_rejected`（原文）；提交后回读失败：504 `outcome_unknown`，请勿重发。
 - 可预演（`dry_run`）。通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>

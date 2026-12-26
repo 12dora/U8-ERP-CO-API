@@ -54,7 +54,7 @@ POST stock/position_moves
 
 `changed_since`、`after`、`watermark` 的用法与单据列表相同，见[翻页与增量](../../guide/conventions.md#paging)。
 
-U8 删除单据、清除货位或改货位时删掉原记录，删掉的记录不出现在增量结果里。要发现这类变化，按 `doc_type`、`doc_id` 重读该单据的记录，或结合单据事件处理。
+U8 删除单据、清除货位或改货位时删除原记录，已删除的记录不出现在增量结果里。要发现这类变化，按 `doc_type`、`doc_id` 重读该单据的记录，或结合单据事件处理。
 
 维护货位流水副本时，按记录 `id` 更新。已知受影响单据时，按 `doc_type`、`doc_id` 重读并替换该单据的全部流水；需要完整对账时，定期不带 `changed_since` 按相同范围分页读取，比对记录主键。当前货位结存用[货位存量](../reports/stock.md#position_stock)核对。事件服务的 `stock` 数据源只提供现存量变化。
 
@@ -62,6 +62,6 @@ U8 删除单据、清除货位或改货位时删掉原记录，删掉的记录�
 
 - 数据来自 `InvPosition`，按 `AutoID` 排序分页；增量按 `InvPosition.ufts`。
 - `doc_type` 由 `cvouchtype` 换算；`doc_id` 是 `RdID`，`line_id` 是 `RdsID`。
-- `InvPosition` 的 `ufts` 上没有索引，带 `changed_since` 的查询从 `after` 起扫描到表尾；记录很多的账套不要用很短的轮询间隔。
+- `InvPosition` 的 `ufts` 上没有索引，带 `changed_since` 的查询从 `after` 起扫描到表尾；记录很多的账套请勿使用过短的轮询间隔。
 
 </details>

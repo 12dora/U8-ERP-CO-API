@@ -3,7 +3,7 @@ title: 账套与结账检查
 summary: 读取系统选项、各模块月结状态、月末结账前检查和账套体检。
 ---
 
-本页报表说明账套的设置与状态：系统选项、各期间各模块是否已结账、哪些单据还挡着结账，以及新账套能否用于写操作。通用规则见 [报表通用参数](overview.md)。
+本页报表说明账套的设置与状态：系统选项、各期间各模块是否已结账、阻塞结账的单据，以及新账套能否用于写操作。通用规则见 [报表通用参数](overview.md)。
 
 结账动作本身用 `periods/close`，见 [月末结账](../period/close.md)；本页只读。
 
@@ -83,7 +83,7 @@ POST reports/close_status
 
 ## 月末结账检查 {#close_check}
 
-查某个会计期间各模块是否已结账，以及没结账的模块还有多少单据挡着结账，每项最多给 5 个示例单号。
+查询指定会计期间各模块是否已结账，以及未结账模块阻塞结账的单据数量，每项最多返回 5 个示例单号。
 
 ```op
 POST reports/close_check
@@ -95,7 +95,7 @@ POST reports/close_check
 
 | 列 | 含义 |
 | --- | --- |
-| `closed` | `{SA, PU, ST, IA, GL, AR, AP, CA, FA}` 布尔；该期间没有结账记录时都是 `false` |
+| `closed` | `{SA, PU, ST, IA, GL, AR, AP, CA, FA}` 布尔；该期间没有结账记录时均为 `false` |
 | `checks[].module`、`checks[].item` | 模块与检查项，见下表 |
 | `checks[].count` | 挡着结账的单据张数（0 也列出） |
 | `checks[].samples` | 最多 5 个示例单号，按单号排序 |
@@ -109,7 +109,7 @@ POST reports/close_check
 | PU | `unaudited_purchase_invoice` | 日期在本期末及以前、未复核的采购发票 |
 | ST | `unverified_purchase_in`、`unverified_product_in`、`unverified_material_out`、`unverified_sale_out`、`unverified_other_in`、`unverified_other_out` | 本期未审核的采购入库、产成品入库、材料出库、销售出库、其他入库、其他出库单 |
 | GL | `unposted_vouchers` | 本期未记账的凭证（作废的不算，`samples` 如「记-0001」） |
-| GL | `pl_not_transferred` | 本期没有期间损益结转凭证时，借贷还不平的损益类末级科目个数（`samples` 是科目编码）；已有结转凭证时为 0 |
+| GL | `pl_not_transferred` | 本期没有期间损益结转凭证时，借贷尚未结平的损益类末级科目个数（`samples` 是科目编码）；已有结转凭证时为 0 |
 | IA | `unbooked_ia` | 本期已审核、存货核算未记账的库存单据（口径同 [`ia_anomalies`](stock.md#ia_anomalies) 的 `unbooked`，不含不参与成本核算的仓库，按单据算） |
 | AR、AP | `unvouchered_ar`、`unvouchered_ap` | 本期审核登记、未制单的应收、应付单据（单据类型加单号算一张；`samples` 是单号） |
 
@@ -125,7 +125,7 @@ POST reports/close_check
   {"module": "GL", "item": "unposted_vouchers", "count": 0, "samples": []}]}
 ```
 
-- 检查条件与月末结账（`periods/close`）的结账前检查共用，这里数个数。
+- 检查条件与月末结账（`periods/close`）的结账前检查共用，此处统计数量。
 - 库存单据按单据日期在本期数，采购发票按日期在本期末及以前数。
 - 应收、应付的未制单只有往来选项要求月末结账前全部制单时才挡结账，本报表一律列出个数。
 - 盘点单、调拨单、组装拆卸单、货位调整单、报废单和库存期初单据也会挡库存结账，本报表不列。
@@ -134,7 +134,7 @@ POST reports/close_check
 
 ## 账套体检 {#account_readiness}
 
-检查新建或引入的账套能否用于写操作、缺什么、怎么补。
+检查新建或引入的账套能否用于写操作、缺失项及补救方式。
 
 ```op
 POST reports/account_readiness
@@ -179,7 +179,7 @@ POST reports/account_readiness
 
 示例只列三项；实际 `checks` 总是十项，顺序同下表。
 
-| `id` | 查什么 |
+| `id` | 检查项 |
 | --- | --- |
 | [`patches`](../../getting-started.md#patches) | 账套库有补丁记录表，审批流表有补丁加的 `signatureid` 列；补丁记录条数与系统库比较 |
 | [`years`](../../getting-started.md#years) | 本账套未删除的年度覆盖 `as_of` 和服务器当天；`detail` 给出已建年度范围 |
@@ -203,7 +203,7 @@ POST reports/account_readiness
 | `pu_opening` | `fail`：没有启用日期，或期初未记账 | `openings/post`，参数 `{"module":"pu","action":"post"}`，见 [期初记账](../period/openings.md) |
 | `vendor_extradefine` | `fail`：没有这张表时供应商档案写入失败 | 建空表 `Vendor_extradefine`（主键 `cVenCode`，先备份） |
 | `modules` | `fail`：必需的子系统没启用。<br>`warn`：只缺 IA | 在系统管理或企业应用平台启用子系统（没有 API） |
-| `prior_gl_close` | `fail`：第一个未结账期间早于上月（`detail` 如「本年 1–9 期总账未结账，本月凭证不能记账」）、本月已结账，或本月是 1 月而上年度有未结账月份。<br>`warn`：只差上月没结账（月初的正常时间差），或本月能记账但更早年度还有未结账月份，或没有该年度记录 | 见表后 |
+| `prior_gl_close` | `fail`：第一个未结账期间早于上月（`detail` 如「本年 1–9 期总账未结账，本月凭证不能记账」）、本月已结账，或本月是 1 月而上年度有未结账月份。<br>`warn`：只差上月没结账（月初的正常时间差），或本月能记账但更早年度仍存在未结账月份，或没有该年度记录 | 见表后 |
 | `workflow` | `fail`：缺任一项 | 在 U8 审批流设计器发布；在 U8 中为操作员关联人员 |
 | `defaults` | `fail`：没有本位币。<br>`warn`：缺其余任一项 | 用档案接口 `currency`、`purchase_type`、`rd_style` 补；编号规则用 U8 单据编号设置 |
 
@@ -211,7 +211,7 @@ POST reports/account_readiness
 - `yearly_config` 的修法：建立年度账会拷贝科目编码、级次和年度选项；应收应付科目、现金流量取数、结算方式科目在 U8 对应设置中补齐。
 - `date` 不在任何已建年度内时 U8 登录失败（`422 login_failed`「不存在的年度」），到不了体检。
   - 此时用已有年度中的一天登录（例如起始年度的最后一天），体检仍按服务器当天检查缺的年度。
-- `ok` 只说明这十项条件具备，不保证所有写操作都能成功。
+- `ok` 只说明这十项条件具备，不保证所有写操作均可成功。
 - 读系统库的三项（`patches` 的系统库条数、`years`、`modules`）读不到时该项为 `unknown`，`fix_hint` 提示给桥的 SQL 登录授予系统库的 `SELECT`。
 - 其他项查询出错同样只让该项 `unknown`。
 
@@ -223,7 +223,7 @@ POST reports/account_readiness
 
 **close_status**：登录子系统 SA。结账状态取 `GL_mend`。
 
-**close_check**：登录子系统 GL。发货单、销售发票、采购发票、总账、往来的条件在 `PeriodCloseSql`；库存单据取自库存结账逐条查的那份（`PeriodStockSql.Unaudited`）。`closed` 该期间在 `GL_mend` 里没有记录时都是 `false`。
+**close_check**：登录子系统 GL。发货单、销售发票、采购发票、总账、往来的条件在 `PeriodCloseSql`；库存单据取自库存结账逐条查的那份（`PeriodStockSql.Unaudited`）。`closed` 该期间在 `GL_mend` 里没有记录时均为 `false`。
 
 **account_readiness**：登录子系统 SA。
 

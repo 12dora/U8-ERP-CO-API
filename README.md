@@ -1,24 +1,29 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/u8-api-mark-dark.svg">
+    <img src="docs/images/brand/u8-api-mark.svg" alt="U8 API" width="300">
+  </picture>
+</p>
+
 # U8-ERP-CO-API
 
-用友 U8+ ERP 的 REST API（OpenAPI 3.1），附 Windows 安装程序与管理工具、Python SDK / CLI、MCP 服务和单据事件流。
+用友 U8+ ERP 的 REST API（OpenAPI 3.1），附 Windows 安装程序与客户端、Python SDK / CLI、MCP 服务和单据事件流。
 *An unofficial REST API for Yonyou U8+ ERP, with a Python SDK/CLI, an MCP server for AI agents and a document event stream.*
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/guide/conventions.md#openapi) [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)](docs/getting-started.md)
 
-**[📖 接口文档 / API docs](https://12dora.github.io/U8-ERP-CO-API/)** · [部署](docs/getting-started.md) · [快速开始](docs/guide/quickstart.md) · [接口目录](docs/ref/) · [English](#english)
+**[📖 接口文档 / API docs](https://12dora.github.io/U8-ERP-CO-API/)** · [Windows 客户端](#windows-客户端) · [部署](docs/getting-started.md) · [快速开始](docs/guide/quickstart.md) · [接口目录](docs/ref/) · [English](#english)
 
-本项目把 U8 的业务组件（COM）封装为 HTTP 接口 `/v1/co/*`，供业务系统、集成平台和 AI 代理读写 U8 单据、凭证、档案和报表。
+本项目将 U8 的业务组件（COM）封装为 HTTP 接口 `/v1/co/*`，供业务系统、集成平台和 AI 代理读写 U8 单据、凭证、档案和报表。
 
 - 写入经 U8 自身的组件完成，由 U8 校验，并核对写入结果。
 - 每次调用以指定的 U8 操作员登录，沿用该操作员的功能权限和数据权限。
 - 支持预演（`dry_run`）、幂等键、只读账套和按单据、操作放行的写入策略。
-- 部署在内网，不需要外网。
+- 部署于内网，无需访问外网。
 
 适合需要与 U8 实时交换数据的 WMS、MES、CRM 和自建系统。CO 接口的原理以及与官方 OpenAPI、EAI、直写 SQL 的比较见 [CO 接口与集成方式](docs/overview.md)。
 
-![管理工具的概览页：U8 连接服务和 API 服务的状态、访问地址和最近的错误](docs/images/manager-overview.png)
-
-> **适用范围**：只在用友 U8+ V18.0 上开发和验证。其他版本的使用方法和反馈见[版本兼容性](docs/compatibility.md)。
+> **适用范围**：仅在用友 U8+ V18.0 上开发和验证。其他版本的使用方法和反馈见[版本兼容性](docs/compatibility.md)。
 >
 > **本项目会修改 U8 中的业务数据。** 先在测试账套上验证，再按 [配置参考](docs/configuration.md) 逐步开放正式账套。
 
@@ -40,6 +45,25 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 **没有 U8**：安装 [uv](https://docs.astral.sh/uv/) 后运行 `./dev.sh run`（Windows 为 `dev.ps1`），启动 API 和模拟桥，见 [开发](docs/development.md)。
 
+## Windows 客户端
+
+<img src="docs/images/brand/u8-api-icon.svg" alt="Windows 客户端图标" width="72" align="right">
+
+「U8 接口管理工具」是随安装程序提供的 Windows 图形客户端，用于部署后的配置、授权和运维，无需编辑配置文件或使用命令行。
+
+- **服务管理**：查看各服务的状态、连接和近期错误，启动、停止和重新启动服务。
+- **访问控制**：管理开放账套、调用方密钥、统一登录和允许访问的计算机。
+- **写入控制**：按账套指定允许的单据、操作、上限和时段，支持暂停写入。
+- **运维**：查看调用记录和事件推送状态，执行诊断检查，备份和恢复配置。
+
+| 概览 | 账套与访问 |
+| --- | --- |
+| ![概览页：各服务的状态、连接和访问地址](docs/images/manager-overview.png) | ![账套与访问页：开放账套、监听范围和证书](docs/images/manager-access.png) |
+| **写入控制** | **事件推送** |
+| ![写入控制页：各账套允许的写入和上限](docs/images/manager-policy.png) | ![事件推送页：推送状态、推送地址和签名密钥](docs/images/manager-events.png) |
+
+各页面的功能和操作说明见 **[Windows 客户端](https://12dora.github.io/U8-ERP-CO-API/guide/manager.html)**，安装步骤见 [Windows 安装与运维](docs/windows.md)。
+
 ## 组成
 
 ```
@@ -50,7 +74,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 | --- | --- | --- |
 | 桥（U8 连接服务） | `co/bridge` | 32 位 Windows 服务，登录 U8 并调用业务组件 |
 | API 服务 | `api/` | 调用方密钥或 OIDC 鉴权、读写分级、账套白名单、写入策略、限流 |
-| 安装程序、管理工具 | `installer/`、`co/manager` | Windows 安装向导和图形管理界面 |
+| 安装程序、[Windows 客户端](docs/guide/manager.md) | `installer/`、`co/manager` | Windows 安装向导和图形管理界面 |
 | 客户端 | `co/client` | Python SDK 与命令行 |
 | MCP 服务 | `mcp/` | 供 Claude Code、Cursor 等 AI 客户端读写 U8 |
 | 单据事件 | `events/` | 把单据、档案、凭证和现存量的变化写入 Redis Streams 或以 HTTP 推送 |
@@ -75,7 +99,7 @@ curl -H "Authorization: Bearer <调用方密钥>" http://127.0.0.1:18090/v1/co/h
 
 | 主题 | 文档 |
 | --- | --- |
-| 部署与运维 | [部署](docs/getting-started.md) · [Windows 安装与运维](docs/windows.md) · [Linux 部署](docs/linux.md) · [用脚本安装](docs/manual-install.md) · [管理工具](docs/guide/manager.md) |
+| 部署与运维 | [Windows 客户端](docs/guide/manager.md) · [部署](docs/getting-started.md) · [Windows 安装与运维](docs/windows.md) · [Linux 部署](docs/linux.md) · [用脚本安装](docs/manual-install.md) |
 | 配置与安全 | [配置参考](docs/configuration.md) · [调用方认证](docs/authentication.md) · [U8 权限](docs/guide/permissions.md) · [安全](SECURITY.md) |
 | 调用接口 | [快速开始](docs/guide/quickstart.md) · [请求约定](docs/guide/conventions.md) · [写入](docs/guide/writes.md) · [错误码](docs/guide/errors.md) · [业务流程](docs/guide/flows.md) · [接口目录](docs/ref/) |
 | 集成 | [用编码代理对接](docs/guide/agents.md) · [Python 客户端](docs/client.md) · [MCP 服务](docs/mcp.md) · [单据事件](docs/events.md) |

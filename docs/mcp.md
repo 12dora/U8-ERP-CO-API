@@ -1,6 +1,6 @@
 # MCP 服务
 
-`mcp/` 是一个 MCP（Model Context Protocol）服务 `u8co-mcp`：AI 客户端（Claude Code、Claude Desktop、Cursor 等）把它作为子进程启动，经标准输入输出说 MCP；它再经 HTTPS 调 API 服务的 `/v1/co/*`。AI 代理因此能用几个通用工具读写 U8，而不用自己拼 HTTP 请求、管令牌和口令。
+`mcp/` 为 MCP（Model Context Protocol）服务 `u8co-mcp`：AI 客户端（Claude Code、Claude Desktop、Cursor 等）将其作为子进程启动，经标准输入输出通信；该服务再经 HTTPS 调用 API 服务的 `/v1/co/*`。AI 代理因此可通过若干通用工具读写 U8，无需自行拼接 HTTP 请求或管理令牌与口令。
 
 ```
 AI 客户端 --stdio (MCP)--> u8co-mcp（本机） --HTTPS + Bearer--> API 服务 --> 桥 --> U8
@@ -8,7 +8,7 @@ AI 客户端 --stdio (MCP)--> u8co-mcp（本机） --HTTPS + Bearer--> API 服�
 
 - 只用 Python 标准库（3.10 及以上），没有第三方依赖。
 - 不直接连桥，不需要桥的共享密钥；API 服务的全部检查（令牌读写分级、账套白名单、限流、审计）照常生效。
-- 账套、操作员、口令来自本机配置，注入每个请求；AI 代理看不到口令，只能在配置列出的身份中选（「多个 U8 身份」），不能换成别的操作员。
+- 账套、操作员、口令来自本机配置并注入每个请求；AI 代理无法查看口令，仅可在配置列出的身份中选择（「多个 U8 身份」），不可切换为其他操作员。
 
 ## 1. 安装
 
@@ -19,7 +19,7 @@ uv tool install ./mcp          # 或 pipx install ./mcp
 which u8co-mcp
 ```
 
-装好后命令是 `u8co-mcp`。不想安装时也可以 `python3 -m u8co_mcp`（在 `mcp/` 目录下或把它加进 `PYTHONPATH`）。
+安装完成后命令为 `u8co-mcp`。未安装时也可通过 `python3 -m u8co_mcp` 运行（在 `mcp/` 目录下或将其加入 `PYTHONPATH`）。
 
 ## 2. 配置
 
@@ -35,7 +35,7 @@ printf '%s' '<U8 口令>'   > ~/.config/u8co/mcp-u8-password
 chmod 600 ~/.config/u8co/mcp-client-secret ~/.config/u8co/mcp-u8-password
 ```
 
-键的含义、令牌的三种来源（`client_credentials`、`file`、`env`）和权限要求见 [配置参考](configuration.md) 的 MCP 一节。使用 API 服务签发的调用方密钥时，把密钥存成文件，写 `"token": {"type": "file", "path": "~/.config/u8co/api-token"}`；不需要身份提供方。密钥的权限由 API 判断：配置了 `mgmt` 段就列出 `u8_mgmt_*` 工具，密钥没有经营管理权限时调用返回 403。口令也可以放在环境变量 `U8CO_MCP_PASSWORD` 里（只用于 `u8` 段的缺省身份）。只读场景在配置里写 `"read_only": true`，写工具就不出现。存货核算记账、期末处理和经过存货核算的月末结账要跑几分钟，按 `long_timeout_s`（缺省 1000 秒）等，见配置参考。
+键的含义、令牌的三种来源（`client_credentials`、`file`、`env`）和权限要求见 [配置参考](configuration.md) 的 MCP 一节。使用 API 服务签发的调用方密钥时，将密钥存为文件，配置 `"token": {"type": "file", "path": "~/.config/u8co/api-token"}`，无需身份提供方。密钥权限由 API 判定：配置了 `mgmt` 段即列出 `u8_mgmt_*` 工具，密钥无经营管理权限时调用返回 403。口令也可置于环境变量 `U8CO_MCP_PASSWORD`（仅用于 `u8` 段的缺省身份）。只读场景在配置中设 `"read_only": true`，写工具即不出现。存货核算记账、期末处理和经过存货核算的月末结账耗时数分钟，按 `long_timeout_s`（缺省 1000 秒）等待，见配置参考。
 
 4. 自检：
 
@@ -65,7 +65,7 @@ u8co-mcp --check
 - 只读：每个身份各有 `read_only`。`u8_write` 的 `as` 只列可写的身份；用只读身份调写路由返回 `read_only`（「身份 audit 只读，不能调用写路由」）。全部身份只读（或顶层 `read_only` 为 `true`）时不提供 `u8_write`。
 - 结果：配了两个及以上身份时，这些工具的成功和失败结果都带顶层 `as`，对话记录里能看到是哪个身份执行的。
 - 不需要切换会话：每个调用自带身份，登录信息随请求体发出，没有「当前身份」这种会话状态，交替使用多个身份互不影响。
-- 审计：本服务不另写审计文件，以 API 的审计为准：每条记录有 `operators`（`账套=操作员`）、调用方和用户（[架构](architecture.md)「审计」）。建议把该调用方信任项的 `operators.allow` 写成配置的这几个操作员，改动过的客户端也不能用其他操作员（[授权键](authentication.md#授权键)）。
+- 审计：本服务不另写审计文件，以 API 审计为准：每条记录含 `operators`（`账套=操作员`）、调用方和用户（[架构](architecture.md)「审计」）。建议将该调用方信任项的 `operators.allow` 限定为已配置的上述操作员，即使客户端被修改也无法使用其他操作员（[授权键](authentication.md#授权键)）。
 
 ## 3. 接入 AI 客户端
 
@@ -105,11 +105,11 @@ claude mcp add u8co --scope user --env U8CO_MCP_CONFIG=$HOME/.config/u8co/mcp.js
 
 ### 托管（HTTP 方式，多人共用）
 
-AI 平台在服务端替多个用户调工具时，不在各人计算机上起子进程，而是把 `u8co-mcp` 部署成一个 HTTP 服务：
+AI 平台在服务端代多用户调用工具时，不在各终端启动子进程，而是将 `u8co-mcp` 部署为 HTTP 服务：
 
 ```
 AI 平台 --HTTP (MCP Streamable HTTP) + 用户的 Bearer--> u8co-mcp（托管）
-        --HTTPS + 服务令牌 + X-U8co-Caller-Token: 用户的 Bearer--> 身份绑定服务（你自己运行）
+        --HTTPS + 服务令牌 + X-U8co-Caller-Token: 用户的 Bearer--> 身份绑定服务（部署方自行运行）
         --HTTPS + 用户的 Bearer + 该用户本人绑定的 U8 登录--> API 服务
 ```
 
@@ -189,14 +189,14 @@ Content-Type: application/json; charset=utf-8
 
 | code | 含义 |
 | --- | --- |
-| `bad_arguments` | 工具参数不对（`as` 不是已配置的身份，`acc` 不在 `person_proxy.accounts` 里，`body` 里有账套、操作员、口令，`dry_run` 不是布尔值，预演带了幂等键，`u8_describe` 的选择参数组合不对等），`field` 可能指出参数 |
+| `bad_arguments` | 工具参数无效（`as` 非已配置身份，`acc` 不在 `person_proxy.accounts` 中，`body` 含账套、操作员、口令，`dry_run` 非布尔值，预演携带幂等键，`u8_describe` 的选择参数组合无效等），`field` 可能指明参数 |
 | `config_error` | 配置文件或密钥文件不可用（见 `--check`） |
-| `token_failed` | 拿不到令牌（令牌端点不可达、拒绝） |
-| `read_only` | 配置了 `read_only`，或所用身份只读（`身份 <名称> 只读，不能调用写路由`），却调了写路由 |
-| `mgmt_forbidden` | 调了 `u8_mgmt_*`，但配置里没有启用 `mgmt`，或令牌没有经营管理声明 |
-| `unavailable` | 连不上 API，请求没有发出，`retryable: true` |
-| `outcome_unknown` | 写请求可能已送达却没收到响应；或者写请求在 API 前面的网关（反向代理）上得到不是 API 错误格式的 502、503、504。按结果未知处理：先核对，不要直接重试 |
-| `internal_error` | 服务自身出错，细节在标准错误的日志里 |
+| `token_failed` | 无法获取令牌（令牌端点不可达或拒绝） |
+| `read_only` | 配置了 `read_only`，或所用身份只读（`身份 <名称> 只读，不能调用写路由`），却调用了写路由 |
+| `mgmt_forbidden` | 调用了 `u8_mgmt_*`，但配置未启用 `mgmt`，或令牌无经营管理声明 |
+| `unavailable` | 无法连接 API，请求未发出，`retryable: true` |
+| `outcome_unknown` | 写请求可能已送达但未收到响应；或写请求在 API 前置网关（反向代理）上收到非 API 错误格式的 502、503、504。按结果未知处理：先核对，切勿直接重试 |
+| `internal_error` | 服务自身出错，详情见标准错误日志 |
 
 托管方式经身份绑定服务执行的调用另有这些来自它的 `code`（`status` 为它的 HTTP 状态）：`binding_missing`（409，调用者在该账套没有绑定 U8 操作员）、`mgmt_forbidden`（403，没有该账套的经营管理权限；经营管理查询里未知的 403 也归为它）、`read_forbidden`（403，没有该账套的读取权限，只用于通用读取）、`no_permission`（403，绑定的操作员缺这项查询的功能权限）、`forbidden_field`（400，请求体带了登录字段）、`proxy_unauthorized`（401，身份绑定服务不认本服务的令牌，检查配置）、`incomplete`（经营管理查询的 API 部分账套失败，整体不返回，`retryable: true`）；连不上时 `status` 为 0、`code` 为 `unavailable`。通用读取里 API 自己的错误（如 400 `field`、403、404、409、429）带 API 的 `code`、`message`、`retryable` 和 `field` 原样转述，规则见「身份绑定服务」。
 
@@ -220,14 +220,14 @@ Content-Type: application/json; charset=utf-8
 
 ## 5. 推荐的调用顺序
 
-让代理按这个顺序做写入（指南里也是这么写的，完整示例见 [快速开始](guide/quickstart.md)）：
+建议代理按以下顺序执行写入（与指南一致，完整示例见 [快速开始](guide/quickstart.md)）：
 
-1. **解析。** 用户说的是名称（「甲公司」「示例存货 X1」），用 `u8_resolve` 换成编码；`ambiguous`、`partial` 要让用户确认，不要自己挑。
-2. **查字段。** `u8_describe type=<类型>`（修改加 `op=update`，生单加 `op=generate source=<来源>`）看能写哪些字段、中文名、哪些必填、枚举值、字段对应哪个档案。要找已有单据用 `u8_read vouchers/search`（销售发票可用数电号、`settled` 筛核销；账龄与往来账期看最长逾期天数），一次读几张用 `vouchers/load_many` / `archives/get_many`。
-3. **预演。** `u8_write dry_run=true`，把 `docs` 里的客户、存货、数量、金额给用户看。`validate_only` 表示 U8 自己的保存检查没有跑。
-4. **写入。** 用户确认后同样的 `body` 去掉 `dry_run` 再调一次；记下结果里的 `idempotency_key`（没给就自动生成），重试时带上同一个。
-5. **核对。** 用 `u8_read vouchers/load` 等读回结果。
-6. **出错。** `retryable: true` 的按 `Retry-After` 稍后重试；504 `outcome_unknown` 不要直接重试，先 `u8_idempotency_get`（带过键的）或 `u8_read` 核对；400 看 `field` 改正再发。
+1. **解析。** 用户提供名称（「甲公司」「示例存货 X1」）时，使用 `u8_resolve` 转换为编码；`ambiguous`、`partial` 须交由用户确认，切勿自行选择。
+2. **查字段。** 调用 `u8_describe type=<类型>`（修改附加 `op=update`，生单附加 `op=generate source=<来源>`）查看可写字段、中文名、必填项、枚举值及字段对应的档案。查找已有单据使用 `u8_read vouchers/search`（销售发票可按数电号、`settled` 筛选核销；账龄与往来账期查看最长逾期天数），批量读取使用 `vouchers/load_many` / `archives/get_many`。
+3. **预演。** 调用 `u8_write dry_run=true`，将 `docs` 中的客户、存货、数量、金额展示给用户确认。`validate_only` 表示 U8 自身的保存校验未执行。
+4. **写入。** 用户确认后以相同 `body` 去掉 `dry_run` 再次调用；记录结果中的 `idempotency_key`（未提供时自动生成），重试时沿用原键。
+5. **核对。** 使用 `u8_read vouchers/load` 等回读结果。
+6. **出错。** `retryable: true` 按 `Retry-After` 稍后重试；504 `outcome_unknown` 切勿直接重试，先经 `u8_idempotency_get`（已带键时）或 `u8_read` 核对；400 按 `field` 修正后重发。
 
 ## 6. 安全
 

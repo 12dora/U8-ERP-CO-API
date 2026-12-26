@@ -137,7 +137,7 @@ type: purchase_order
 | 剩余数量 | U8 按采购选项「是否允许超请购订货」`PU.bOverAPP` 校验：关闭时累计订货数量不超过请购数量 `fQuantity`，打开时上限 `fQuantity × (1 + fBuyExcess)`（存货档案）；超限返回 409 `u8_rejected`（U8 原文） |
 | `head` | 字段同[新增](#create)，`cvencode` 必填。`cdepcode`、`cpersoncode`、`cptcode`、`cmemo`、表头自定义项 `cdefine1`–`cdefine16` 缺省取第一张请购单（自定义项给空串即留空），请购单也没有部门时 400「必须填写部门」 |
 | 币种 | `cexch_name` 缺省取请购单行的币种。订单币种与请购单行不同时，采购选项「订单拷贝请购单允许币种不一致」`PU.bCopyVouchCanUseDiffCurrency` 须打开，否则 409 `state_mismatch`。外币的 `nflat` 缺省取请购单行的汇率，没有时 400 |
-| 单价 | 行上给 `itaxprice` 或 `iunitprice`，给了的不改。都不给时：采购选项「订单参照请购生单重新取价」`PU.bCopyCGQGDToCGDDReGetCost` 打开，由 U8 按「其它单据单价录入方式」`PU.cOtherCostEditMode` 取价（取自供应商存货价格表价格、最新价格；手工录入时 U8 不取），取到时连同税率写入订单行（调用方给了行税率或表头税率时税率不改）；没取到，且「订单参照请购生单携带价格」`PU.bCopyCGQGDToCGDDUseQGDPirce` 打开且币种相同，取请购单行的原币单价；仍没有单价 400「必须填写单价或含税单价」 |
+| 单价 | 行上给 `itaxprice` 或 `iunitprice`，给了的不改。均不传时：采购选项「订单参照请购生单重新取价」`PU.bCopyCGQGDToCGDDReGetCost` 打开，由 U8 按「其它单据单价录入方式」`PU.cOtherCostEditMode` 取价（取自供应商存货价格表价格、最新价格；手工录入时 U8 不取），取到时连同税率写入订单行（调用方给了行税率或表头税率时税率不改）；没取到，且「订单参照请购生单携带价格」`PU.bCopyCGQGDToCGDDUseQGDPirce` 打开且币种相同，取请购单行的原币单价；仍没有单价 400「必须填写单价或含税单价」 |
 | 价格表方式 | 单价录入方式为价格表时，U8 保存订单要求每行的供应商和存货在供应商存货价格表中有记录，否则 409 `u8_rejected`（带单价的行也一样） |
 | 行字段 | `ipertaxrate` 依次取行、表头 `itaxrate`、请购单行税率；`darrivedate` 依次取行、表头、请购单行需求日期；`cunitid`、`inum`、`cbmemo`、`cdefine22`–`cdefine37` 不给时取请购单行。浮动换算的存货按请购单行的数量与件数之比换算（给了 `inum` 时按本次数量与 `inum` 之比）。存货、自由项、项目、需求跟踪和预测批号取请购单行，不能覆盖（400「不能设置字段 x」） |
 | 不带入 | 请购单的扩展自定义项，需要时生成后修改 |
@@ -277,7 +277,7 @@ action: close, open
 - `line_ids` 是 `PO_Podetails.ID`，省略为整单。
 - 关闭要求订单已审核，未审核返回 409「单据未审核」。
 - 只关部分行时表头关闭人为空；全部行关闭后 U8 才写表头。
-- 提交前核对表头与目标行达到目标关闭状态、未选行保持原状，否则回滚并返回 409：表头不符「U8 返回成功但表头关闭状态不符」，行未处理「U8 没有处理任何行」。
+- 提交前核对表头与目标行达到目标关闭状态、未选行保持原状，否则回滚并返回 409：表头不符「U8 返回成功但表头关闭状态不符」，行未处理「U8 未处理任何行」。
 - 关闭只表示不再参照生单，不要求已全部到货。通用规则见[关闭与打开](../../guide/vouchers.md#close)。
 
 <details markdown="1"><summary>U8 实现</summary>
@@ -285,6 +285,6 @@ action: close, open
 - 登录子系统 `PU`。关闭、打开、变更都走 U8 采购组件，在请求连接的事务里；变更的预演是 `rollback` 模式，销售、采购组件都留在事务里，最后回滚。
 - 变更的数据权限对象同读取。
 - U8 采购组件的 `DoLock` 一律回「本张已经被修改,不能锁定.」，所以接口不开放锁定（见[已知限制](../../limitations.md)）。
-- 锁定人在表头 `cLocker`，值是操作员姓名；比较姓名时两边去空格。
+- 锁定人在表头 `cLocker`，值是操作员姓名；比较姓名时去除首尾空格。
 
 </details>

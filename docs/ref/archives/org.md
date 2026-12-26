@@ -138,7 +138,7 @@ archive: department
 
 ## 人员 {#person}
 
-人员经 U8 EAI 写入。设为业务员、对应操作员用下面两条专用路由，不要用通用修改。
+人员经 U8 EAI 写入。设为业务员、对应操作员用下面两条专用路由，请勿使用通用修改。
 
 ### 新增 {#person-create}
 
@@ -226,7 +226,7 @@ archive: person
 
 ## 人员设置、取消业务员 {#person-salesperson}
 
-把人员设为业务员，或取消（U8 人员档案的「设置业务员」按钮）。
+将人员设为业务员，或取消（U8 人员档案的「设置业务员」按钮）。
 
 ```op
 POST archives/person_salesperson
@@ -260,15 +260,15 @@ POST archives/person_salesperson
 | 状态码 | 含义 |
 | --- | --- |
 | 404 `not_found` | 人员不存在 |
-| 400 | `salesperson`、`expect` 不是布尔值，`dept`、`valid_date` 写法不对，或 `salesperson` 为 `false` 时给了 `dept`、`valid_date` |
+| 400 | `salesperson`、`expect` 不是布尔值，`dept`、`valid_date` 格式无效，或 `salesperson` 为 `false` 时给了 `dept`、`valid_date` |
 | 409 `state_mismatch` | `expect` 与当前不符，`detail.current.salesperson` 是当前值 |
 | 409 `dept_required`、`dept_invalid` | 业务部门缺失、不存在或不是末级 |
 | 409 `u8_rejected` | U8 拒绝（消息为 U8 原文） |
-| 504 `outcome_unknown` | 回读与请求不符；EAI 自己提交，先 `archives/get` 核对再决定是否重试 |
+| 504 `outcome_unknown` | 回读与请求不符；由 EAI 自行提交，先 `archives/get` 核对再决定是否重试 |
 
 ## 人员对应操作员 {#person-operator}
 
-把人员与一个 U8 操作员建立对应，或解除（U8 人员档案的「对应操作员」）。
+将人员与一个 U8 操作员建立对应，或解除（U8 人员档案的「对应操作员」）。
 
 ```op
 POST archives/person_operator
@@ -296,7 +296,7 @@ POST archives/person_operator
 | 状态码 | 含义 |
 | --- | --- |
 | 404 `not_found` | 人员不存在，或 `link` 时操作员不存在 |
-| 400 | `action` 不是 `link` / `unlink`，或 `person`、`user` 写法不对 |
+| 400 | `action` 不是 `link` / `unlink`，或 `person`、`user` 格式无效 |
 | 409 | 已有对应（`state_mismatch`）、操作员已停用、`unlink` 的对不上 |
 | 504 `outcome_unknown` | 事务已提交但回读与请求不符，先查人员或操作员档案核对再决定是否重试 |
 
@@ -304,10 +304,10 @@ POST archives/person_operator
 
 - EAI 对照文件与根标签：部门 `DepartmentXmlRs.xml`（`department`，表 `Department`），人员 `V_AA_Hr_Hi_PersonXmlRs.xml`（`v_aa_hr_hi_person`，主表 `hr_hi_person`，子表 `Person`）。
 - `operator`、`role`：桥用三段名 `UFSYSTEM..UA_User`、`UA_Group`、`UA_Role`、`UA_HoldAuth` 读取，比较编码时按账套库的排序规则。
-- `person_salesperson`：走人员档案的 EAI 修改（`hr_hi_person` 的 `bpsnperson`，设为业务员时另带业务部门 `cdepcode` 和有效日期 `dpvaliddate`），人员的其他字段不动。取消业务员时 U8 把 `hr_hi_person.bPsnPerson` 置 0 并删除 `Person` 行；设为业务员时 U8 重建 `Person` 行。调用 U8 之后桥在新连接上回读 `hr_hi_person.bPsnPerson` 与 `Person` 行是否存在（设为业务员时部门也核对）。
+- `person_salesperson`：走人员档案的 EAI 修改（`hr_hi_person` 的 `bpsnperson`，设为业务员时另带业务部门 `cdepcode` 和有效日期 `dpvaliddate`），人员的其他字段不动。取消业务员时 U8 将 `hr_hi_person.bPsnPerson` 置 0 并删除 `Person` 行；设为业务员时 U8 重建 `Person` 行。调用 U8 之后桥在新连接上回读 `hr_hi_person.bPsnPerson` 与 `Person` 行是否存在（设为业务员时部门也核对）。
 - 人事参数 `HM_IsLogoutCpsnNum` 即「离职人员停用操作员」。
-- `person_operator`：受控 SQL 在一个事务里只写账套库 `UserHrPersonContro`（`cPsn_Num` ↔ `cUser_Id`）的一行，系统库 `UFSYSTEM` 只读；不走人员档案组件（人员档案修改会整卡重写，勾「是操作员」还可能新增系统库里的操作员）。事务内用 `UPDLOCK, HOLDLOCK` 锁人员行和两个方向的对应记录（系统库的操作员行普通读取，不加锁：这些行管着 U8 登录），写一行（`INSERT` 只带 `cPsn_Num`、`cUser_Id`，`cGUID` 取列缺省值）或删一行，同一事务内回读；提交后在新连接上再核对。该表没有行版本列，并发检查靠锁和事务内重读。
+- `person_operator`：受控 SQL 在一个事务里只写账套库 `UserHrPersonContro`（`cPsn_Num` ↔ `cUser_Id`）的一行，系统库 `UFSYSTEM` 只读；不走人员档案组件（人员档案修改会整卡重写，勾「是操作员」可能新增系统库中的操作员）。事务内用 `UPDLOCK, HOLDLOCK` 锁人员行和两个方向的对应记录（系统库的操作员行普通读取，不加锁：这些行管着 U8 登录），写一行（`INSERT` 只带 `cPsn_Num`、`cUser_Id`，`cGUID` 取列缺省值）或删一行，同一事务内回读；提交后在新连接上再核对。该表没有行版本列，并发检查靠锁和事务内重读。
 - 锁键 `arc:person:<人员编码>`、`arc:write`。写入分类 `(archives, person_salesperson)`、`(archives, person_operator)`；写入策略 `allow` 要单独加 `{"type":"archives","ops":["person_salesperson"]}`。
-- 客户端与命令行：`arc_person_salesperson(call, PersonSalesperson(code, salesperson, dept=None, valid_date=None, expect=None), idempotency_key=None)`，命令行 `arc-person-salesperson --code P901 --salesperson true|false`，可选 `--dept`、`--valid-date`、`--expect true|false`；`arc_person_operator(call, PersonOperator(person, user, link=True), idempotency_key=None)`，命令行 `arc-person-operator --person P901 --user op002 --action link|unlink`。都可带 `--dry-run`、`--idempotency-key`。
+- 客户端与命令行：`arc_person_salesperson(call, PersonSalesperson(code, salesperson, dept=None, valid_date=None, expect=None), idempotency_key=None)`，命令行 `arc-person-salesperson --code P901 --salesperson true|false`，可选 `--dept`、`--valid-date`、`--expect true|false`；`arc_person_operator(call, PersonOperator(person, user, link=True), idempotency_key=None)`，命令行 `arc-person-operator --person P901 --user op002 --action link|unlink`。均可带 `--dry-run`、`--idempotency-key`。
 
 </details>

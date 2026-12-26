@@ -1,6 +1,6 @@
 # Linux 部署
 
-在 Linux 主机上用 Docker 启动 API 服务（和可选的单据事件服务）。桥装在 U8 应用服务器上（[Windows 安装](windows.md#split)），`u8co-api setup` 生成部署目录并核对连通，之后只用 `docker compose`。
+在 Linux 主机上使用 Docker 启动 API 服务（及可选的事件推送服务）。桥安装于 U8 应用服务器（[Windows 安装](windows.md#split)），通过 `u8co-api setup` 生成部署目录并核对连通，此后仅需使用 `docker compose`。
 
 需要：Docker 和 Docker Compose 插件（2.20.2 或更高版本，生成的 `compose.yml` 用到了 `depends_on` 的 `required: false`）；本机能访问桥的端口（缺省 18089）。下文 `<所有者>` 是发布镜像的 GitHub 所有者（小写），`<版本>` 是发布版本号。地址和账套是占位。
 
@@ -15,10 +15,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\api\windows\export-con
 
 连接文件（`*.u8co-connect`）里有桥地址、共享密钥和账套名单。
 
-- 拿到文件和口令就能以服务身份调用桥：经安全渠道传到 Linux 主机，导入后两边都删除。
+- 持有文件和口令即可以服务身份调用桥：经安全渠道传输至 Linux 主机，导入后双方均须删除。
 - `-AskPassword` 或 `-PasswordFile` 用口令保护文件（PBKDF2-SHA256、AES-256-CBC、HMAC-SHA256）。不给时内容是明文。
 - 导入时给了口令而文件没有口令保护会被拒绝：文件可能在传递中被换过。
-- `-ClientAddress` 经 `set-access.ps1` 把地址加进桥的 `allowedClients` 和防火墙规则，会重启桥服务。不给时不改。
+- `-ClientAddress` 经 `set-access.ps1` 将地址加入桥的 `allowedClients` 和防火墙规则，并重启桥服务。未提供时不修改。
 - 其他参数：`-BridgeHost`（本机对外的地址，缺省按到目标计算机的路由取）、`-Accounts`（只导出部分账套）、`-BridgeRoot`、`-Force`。
 
 不导出连接文件时，准备桥地址和 `<root>\secret.hex` 里的共享密钥，下一步会问。
@@ -34,7 +34,7 @@ curl -s http://127.0.0.1:8080/healthz
 
 `setup` 只问缺的项：连接文件口令、监听地址（缺省 `127.0.0.1:8080`）、第一把调用方密钥的名称和权限（缺省只读），可选做一次登录测试。最后核对桥可达、两台计算机的时钟差、账套是否放行，并给出接口地址和调用方密钥（只显示一次）。
 
-`--user 0` 让 `setup` 能把密钥文件交给服务账户（服务本身以非 root 账户运行）。
+`--user 0` 使 `setup` 可将密钥文件属主设为服务账户（服务本身以非 root 账户运行）。
 
 新部署缺省开启[调用统计](configuration.md#调用统计)和按日审计（`data/`），并写好不加限制的写入策略文件，需要时直接用 `policy freeze` 等命令。没要第一把调用方密钥时写出空的密钥文件，以后用 `keys create` 添加。
 
@@ -65,7 +65,7 @@ docker run --rm -i --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-
 | 路径 | 内容 |
 | --- | --- |
 | `compose.yml` | 服务定义，生成后不再改写，可按需修改 |
-| `.env` | 版本、监听地址、桥地址、账套。其他环境变量（[配置参考](configuration.md)）直接追加在这里 |
+| `.env` | 版本、监听地址、桥地址、账套。其他环境变量（[配置参考](configuration.md)）直接追加至此文件 |
 | `secrets/bridge.secret` | 桥的共享密钥，只有服务账户能读 |
 | `keys/` | 调用方密钥文件 |
 | `config/` | 可选文件（信任配置、写入策略等），`.env` 里写 `/config/...` 路径。归服务账户，其他账户只读 |
@@ -74,11 +74,11 @@ docker run --rm -i --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co-
 
 再次运行 `setup` 不带参数时不改任何设置；带参数时只改对应的项，`.env` 里的其他行和 `events/config.json` 的其他设置保留。`.env` 里 `setup` 管理的项如果写法在 Compose、systemd 和 shell 里读出来不一样（值里有空格而没加引号、带行尾注释），会改成加引号的写法，注释移到上一行；同名的行以最后一行为准。去掉账套时，只读例外和分流桥路由里还有它会被拒绝，先改那两处。
 
-`setup` 只管理标准位置：两个密钥固定为 `secrets/bridge.secret`、`keys/u8co-keys.json`，其他引用文件的设置要指向 `secrets/`、`keys/`、`config/`、`events/`。现有部署用了别的路径时 `setup` 不做任何改动：用 `--check` 排查（按服务实际用的文件核对），或把文件移到标准位置、改好设置后再运行。
+`setup` 仅管理标准位置：两个密钥固定为 `secrets/bridge.secret`、`keys/u8co-keys.json`，其他引用文件的设置须指向 `secrets/`、`keys/`、`config/`、`events/`。现有部署使用其他路径时 `setup` 不作任何改动：可使用 `--check` 排查（按服务实际使用的文件核对），或将文件移至标准位置并更新设置后再运行。
 
-手工放进 `config/` 的写入策略和信任配置文件要归服务账户（容器部署是 uid 10001），否则 `policy`、`oidc` 命令改不了它们。原有部署的 `compose.yml` 把 `./config` 挂成只读时，要在容器里用这些命令，去掉 `:ro` 并执行 `sudo chown 10001 config`。
+手工放入 `config/` 的写入策略和信任配置文件须归属服务账户（容器部署为 uid 10001），否则 `policy`、`oidc` 命令无法修改。原有部署的 `compose.yml` 将 `./config` 挂载为只读时，如需在容器内执行这些命令，须移除 `:ro` 并执行 `sudo chown 10001 config`。
 
-容器里 `config/` 可写，因此能控制接口服务进程的人也能改信任配置、写入策略和分流桥路由；不在容器里用 `policy`、`oidc` 命令时，可以在 `compose.yml` 里把它挂成只读（`./config:/config:ro`）。
+容器内 `config/` 可写，因此控制接口服务进程的主体亦可修改信任配置、写入策略和分流桥路由；无需在容器内使用 `policy`、`oidc` 命令时，可在 `compose.yml` 中将其挂载为只读（`./config:/config:ro`）。
 
 调用方密钥的管理：
 
@@ -99,17 +99,17 @@ docker run --rm -it --user 0 -v "$PWD/u8co:/setup" ghcr.io/<所有者>/u8-erp-co
 curl -s http://127.0.0.1:8080/healthz
 ```
 
-`ok` 为正常；`refused` 是桥拒绝了本机的请求；`unreachable` 是连不上；`unhealthy` 是桥自身异常。状态改变时服务日志记一行处理办法（`docker compose logs u8co-api`）。具体原因用上面的 `setup --check` 逐项核对，也可以在装有桥的 Windows 计算机上打开管理工具的「概览」。
+`ok` 为正常；`refused` 表示桥拒绝了本机请求；`unreachable` 表示无法连接；`unhealthy` 表示桥自身异常。状态变化时服务日志会记录处理建议（`docker compose logs u8co-api`）。具体原因可通过上述 `setup --check` 逐项核对，或在安装了桥的 Windows 计算机上打开管理工具的「概览」页查看。
 
 `--check` 只读不写，缺省桥和每个分流桥都核对，没有账套走缺省桥时也核对它的密钥。设置指向的写入策略、信任配置和分流桥文件缺失或无效时检查不通过；分流桥文件要在部署目录的 `config/` 里。加 `--login-test 801:op001` 时另做登录测试。
 
 | 提示 | 处理 |
 | --- | --- |
-| 连不上桥 | 核对地址和端口；桥服务是否在运行；Windows 防火墙是否放行本机 |
+| 无法连接桥 | 核对地址和端口；桥服务是否正在运行；Windows 防火墙是否放行本机 |
 | 桥拒绝了请求 | 桥的 `allowedClients` 要有本机地址（`set-access.ps1 -BridgeClients`，给完整名单）；两端密钥一致 |
 | 时钟相差超过 120 秒 | 两台计算机都校对时间，否则桥拒绝全部请求 |
 | 账套不在 allowedAccounts 里 | 在桥上用 `set-access.ps1 -Accounts` 开放 |
-| 桥地址是本机回环地址 | 容器里的 `127.0.0.1` 是容器自己，改用桥所在计算机的网络地址 |
+| 桥地址为本机回环地址 | 容器内的 `127.0.0.1` 指向容器自身，须改用桥所在计算机的网络地址 |
 
 ## 5. 单据事件服务
 
@@ -127,7 +127,7 @@ docker compose exec u8co-events u8co-events status
 
 ### HTTP 推送（不用 Redis）
 
-事件服务可以把每个事件直接 POST 到一个地址，请求格式和接收方的写法见 [单据事件](events.md)。
+事件推送服务可将每条事件直接 POST 至指定地址，请求格式和接收方实现见 [单据事件](events.md)。
 
 需要 0.3.0 或更高版本的镜像，0.2.0 的事件服务不认这项配置。已有部署先按[升级](#8-升级与备份)换到新版本：`setup` 不改 `.env` 里已有的 `U8CO_VERSION`。
 
@@ -141,11 +141,11 @@ docker compose exec u8co-events u8co-events push-test
 ```
 
 - `--events-push-url` 包含 `--events`。交互运行 `setup --events` 时会问推送地址，回车为 Redis（已在推送时为保持现有地址）。
-- 地址是 `http://` 或 `https://`，带主机名，只用 ASCII 字符，不带账号口令和锚点。容器里的 `127.0.0.1` 是容器自己。明文 `http://` 时单据内容在网络上不加密。`events/config.json` 本机其他账户可读，不要把口令或令牌放进地址，接收方用签名核对来源。
-- `setup` 在 `events/config.json` 里写 `publisher.kind`、`push.url`、`push.secret_file`，删掉 `publisher.batch`，`.env` 的 `COMPOSE_PROFILES` 只要 `events`（自己另加的 profile 保留）。
+- 地址须为 `http://` 或 `https://`，包含主机名，仅使用 ASCII 字符，不含账号口令和锚点。容器内的 `127.0.0.1` 指向容器自身。明文 `http://` 下单据内容在网络上不加密。`events/config.json` 本机其他账户可读，切勿将口令或令牌写入地址，接收方应使用签名核验来源。
+- `setup` 在 `events/config.json` 中写入 `publisher.kind`、`push.url`、`push.secret_file`，移除 `publisher.batch`，`.env` 的 `COMPOSE_PROFILES` 仅保留 `events`（用户另加的 profile 保留）。
 - 验签密钥生成在 `events/push.secret`（只有服务账户能读），已有时保留原值。`setup` 不显示它：在部署目录里用 `sudo cat events/push.secret` 取出交给接收方。
 - `setup --check` 核对地址写法和密钥文件，不发请求；`push-test` 发一条测试事件。
-- 从 Redis 改过来时，原来的 Redis 容器不会自行停止：`docker compose --profile events-redis rm -sf redis`。数据卷 `redis-data` 保留。
+- 从 Redis 切换时，原 Redis 容器不会自动停止：`docker compose --profile events-redis rm -sf redis`。数据卷 `redis-data` 保留。
 - 0.2.0 生成的 `compose.yml` 照常可用，只是 Redis 仍会一起启动；不需要时删掉其中的 `redis` 服务、`redis-data` 卷和事件服务的 `depends_on`。
 - 改回 Redis 改两处：`events/config.json` 的 `publisher.kind` 改为 `redis`，`.env` 的 `COMPOSE_PROFILES` 改为 `events,events-redis`；然后 `docker compose up -d && docker compose restart u8co-events`。直接部署没有第二处，但要确认 `redis.url` 指向实际的 Redis。
 
@@ -209,7 +209,7 @@ sudo -u u8co /opt/u8co/api/.venv/bin/u8co-api policy set --file /etc/u8co/config
 
 ## 8. 升级与备份
 
-升级：把 `.env` 的 `U8CO_VERSION` 改成新版本号，然后：
+升级：将 `.env` 中的 `U8CO_VERSION` 更新为新版本号，然后执行：
 
 ```bash
 docker compose pull && docker compose up -d
@@ -226,13 +226,13 @@ docker run --rm --user 0 -v "$PWD/u8co:/setup" -v "$PWD:/out" ghcr.io/<所有者
   restore --in /out/site.u8co-backup --password-file /out/backup.password --inspect   # 去掉 --inspect 才写入
 ```
 
-备份里有共享密钥和调用方密钥，和口令分开妥善保管。能备份和还原什么见[配置备份](configuration.md#config-backup)。统计库和审计文件在 `data/`，需要保留时另行复制。
+备份包含连接密钥和调用方密钥，须与口令分开妥善保管。备份与还原范围见[配置备份](configuration.md#config-backup)。统计库和审计文件位于 `data/`，如需保留须另行复制。
 
 事件服务的状态和 Redis 数据在命名卷 `events-state`、`redis-data` 里，丢失后事件服务要重新回填（[单据事件](events.md)）。
 
 ## 9. 用 compose 样例手工部署
 
-不用 `setup`、自己维护 compose 文件时从 `api/compose.example.yml` 和 `api/.env.example` 开始：
+不使用 `setup`、自行维护 compose 文件时，可从 `api/compose.example.yml` 和 `api/.env.example` 开始：
 
 ```bash
 cd api
@@ -251,7 +251,7 @@ docker compose up -d
   - 普通文件的权限宽于 0600（属组或其他用户有任何权限）时，服务拒绝使用该文件，按未配置处理并记一条警告，`/v1/co/*` 全部 503。
   - 挂在 `/run/secrets/` 下的 docker secrets（或同一路径下的 Kubernetes Secret 卷）不检查权限。
   - 启动后看 `/healthz` 的 `configured` 是否为 `true`。
-- 样例只把端口绑定在本机，根文件系统只读，去掉全部 capability。
+- 样例仅将端口绑定于本机，根文件系统只读，移除全部 capability。
 - 镜像带健康检查（`python -m u8co_api.healthcheck`，请求 `/healthz`）。
-- 构建需要代理时，使用 Docker 的代理设置或临时的 `--build-arg HTTP_PROXY=…`，不要把代理写进 Dockerfile 或镜像。
-- 不要把密钥写进 compose 文件、`.env`、镜像或仓库。
+- 构建需要代理时，使用 Docker 代理设置或临时的 `--build-arg HTTP_PROXY=…`，切勿将代理写入 Dockerfile 或镜像。
+- 切勿将密钥写入 compose 文件、`.env`、镜像或仓库。

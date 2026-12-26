@@ -7,7 +7,7 @@ summary: 在手订单、价格历史、客户变动、准时交付、销售毛�
 
 多数报表不翻页：
 
-- `open_orders`、`sales_price_history` 用 `limit` 截断，`count` 是返回行数，`truncated` 为 true 表示还有没返回的行。
+- `open_orders`、`sales_price_history` 用 `limit` 截断，`count` 是返回行数，`truncated` 为 true 表示存在未返回的行。
 - `customer_churn` 每张名单各取前 `limit` 个，`counts` 是全部个数。
 - `sales_otif` 的分组和逾期明细各有上限。
 - `dispatch_match`、`price_list`、`order_execution` 翻页。
@@ -41,7 +41,7 @@ POST reports/open_orders
 | `items[].open_amount` | 余额 = 每行余量 × 本币价税合计 ÷ 订单数量 |
 | `items[].overdue_lines` | 预发货日期早于 `as_of` 的行数 |
 | `items[].earliest_due` | 最早的预发货日期，可为 null |
-| `count`、`truncated` | 返回行数；还有没返回的行时 `truncated` 为 true |
+| `count`、`truncated` | 返回行数；存在未返回的行时 `truncated` 为 true |
 | `totals` | `{lines, open_amount, customers}`，覆盖全部符合条件的行，不受 `limit`、`group_by` 影响 |
 
 ```json 请求
@@ -202,7 +202,7 @@ POST reports/sales_otif
  "overdue_total": 3}
 ```
 
-- 订单范围：已审核订单里数量大于 0 的行。已关闭（表头或订单行有关闭人）且从未发货的行视为作废，不统计；关闭但发过货的行照常统计。
+- 订单范围：已审核订单里数量大于 0 的行。已关闭（表头或订单行有关闭人）且从未发货的行视为作废，不统计；关闭但发过货的行正常统计。
 - 首次发货日是符合条件的单据里最早的日期，只比日期。红字、退货行不算发货。
 - `overdue[].shipped_qty` 含未审核单据，仅供参考：大于 0 说明有单据未审核。
 - `groups` 按订单行数从多到少；`overdue` 按预发货日期从早到晚。
@@ -271,7 +271,7 @@ POST reports/sales_margin
   - 取数链：发票行 → 发货单行 → 该发货单行生成的销售出库单行 → 存货核算明细账的销售成本行（单据类型 32、3201，销售成本标志）。金额取明细账的出库金额，数量取出库数量。
   - 发票行成本 = 开票数量 × 该发货单行全部出库行的成本合计 ÷ 数量合计。同一发货单行开几张发票、分几次出库都按单价分摊。
 - 取不到成本的发票行：没有发货单、没有出库单、出库行未记账（没有核算明细行）、出库数量合计为 0。这些行的收入计入 `amount`、`uncosted_amount`，不进毛利。
-- 不用发票行自己的 `icostsum`、`icostquantity`。成本结转方式为销售发票、成本行不挂在出库单行上的账套，成本取不到。
+- 不使用发票行自身的 `icostsum`、`icostquantity`。成本结转方式为销售发票、成本行不挂在出库单行上的账套，成本取不到。
 - 与 [经营管理销售分析](mgmt.md#mgmt-sales) 的成本口径不同：它按存货核算会计期间取销售成本，本报表按发票日期取，同一区间两者一般不相等。
 
 **权限**：
@@ -372,7 +372,7 @@ POST reports/price_list
 - `all_dates` 不能和 `as_of` 一起用。
 - `customer` 同时列出该客户所属客户分类的价格行。
 - 按表主键排序。
-- 查哪种价格表，操作员就要有对应的一组功能权限，缺了 403（如「没有客户价格表查询权限」）。
+- 查询价格表须具备对应的一组功能权限，缺少时 403（如「没有客户价格表查询权限」）。
 
 **权限**：
 
@@ -435,7 +435,7 @@ type: sale_order, purchase_order
 - 收付款列随发票核销回写，可能超过订单金额（如开票金额大于订单金额）；预收款按订单核销时同样回写。
 - `only_open`：订单和该行都未关闭，且销售的累计发货、出库、开票（采购的累计入库、开票）至少一项的绝对值小于订单数量。未审核的订单也算。
 - 采购 `in_qty` 是两路入库之和：直接参照订单入库，加经到货单（及来料检验）入库。
-- `inv_code` 只列该存货的订单行，销售、采购订单都可用。
+- `inv_code` 只列该存货的订单行，销售、采购订单均可用。
 - `ids` 不能和 `code`、`date_from`、`date_to`、`partner`、`inv_code` 一起用。
 
 **排序与游标（`order`）**
@@ -446,7 +446,7 @@ type: sale_order, purchase_order
 | `next` / `after` | `{订单 id, 行 id}` 游标 | `{订单日期, 订单 id, 行 id}` 的不透明游标，原样放回 `after`；下一页严格接在上一页最后一行之后，不重读前面的页 |
 | 游标有效范围 | 只对产生它的 `order` 有效，换了 `order` 要从头读 | 同左 |
 | 错误 | 游标错误 400，`field` 为 `after` | 同左；游标里的日期须在 1753-01-01 到 9999-12-31 23:59:59.997 内，否则也是 400 |
-| `order_applied` | 总是 `true`（`asc` 不转给桥） | `true` 按请求排序；`false` 表示桥版本不支持 `desc`：列表是最旧在前，`next` 是 `asc` 游标，继续读时不要带 `order` |
+| `order_applied` | 总是 `true`（`asc` 不转给桥） | `true` 按请求排序；`false` 表示桥版本不支持 `desc`：列表是最旧在前，`next` 是 `asc` 游标，继续读时请勿带 `order` |
 
 `order` 不是 `asc` / `desc`：400，`field` 为 `order`。没给 `order` 时响应没有 `order_applied`。
 
@@ -575,8 +575,8 @@ type: sale_order, dispatch, sale_return, sale_return_apply, sale_quote, sale_out
 - 采购订单表头 `cState=2` 也算关闭。销售 `due_date` 为 `dPreDate`，采购为计划到货日期。
 - `desc` 续读条件（游标：日期 D、订单 id H、行 id L）：`(日期 <= D AND (日期 < D OR 订单 id < H OR (订单 id = H AND 行 id < L))) OR 日期 IS NULL`。
 - 游标里的日期文本是 `CONVERT(varchar(23), CONVERT(datetime, 日期), 121)`，按 datetime 全精度比较。
-- keyset 翻页，不用 OFFSET。没有日期索引时每页要扫描筛选后的全部行再取前 N 行。
-- 请求 `order=desc` 而桥返回 400 且 `field` 为 `order` 时，API 去掉 `order` 重试一次，响应带 `order_applied: false`。
+- keyset 翻页，不使用 OFFSET。没有日期索引时每页要扫描筛选后的全部行再取前 N 行。
+- 请求 `order=desc` 而桥返回 400 且 `field` 为 `order` 时，API 移除 `order` 重试一次，响应带 `order_applied: false`。
 
 
 **doc_trace 关联列**

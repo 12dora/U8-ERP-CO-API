@@ -9,7 +9,7 @@ archives: fa_card, equipment
 
 账套任一年度的会计期间不是自然月时，固定资产卡片和变动单的写入返回 409 `state_mismatch`「账套的会计期间不是自然月，接口不支持该写入」。
 
-写入策略里卡片的新增、修改、撤销归 `fa_card` 类（`create`、`update`、`delete`），变动单归 `(fa_card, fa_change)`，都不归 `archives`；放行 `archives` 不连带放行。设备台账归 `archives`。
+写入策略里卡片的新增、修改、撤销归 `fa_card` 类（`create`、`update`、`delete`），变动单归 `(fa_card, fa_change)`，均不归 `archives`；放行 `archives` 不连带放行。设备台账归 `archives`。
 
 ## 读取与列表 {#read}
 
@@ -80,11 +80,11 @@ archive: fa_card, equipment
 | `build_area`、`build_num`、`machin_num`、`machin_w` | 建筑面积、间（座）数、电机数量、电机功率 |
 | `depts` | 使用部门 `[{"code", "name", "ratio"}]`，单部门卡片 `ratio` 是 1 |
 
-- `list` 按卡片编号排序，缺省只列在役卡片，`include_disposed: true` 连已减少的一起列；`type_code`（1 到 20 个字符）按类别编码前缀匹配，含下级类别；`dept_code`（1 到 12 个字符）是使用部门之一；`name_like` 按资产名称匹配。`get` 对已减少的卡片照常返回（`disposed` 为 `true`）。
-- 读取口径：U8 每次变动、减少都新增一个卡片版本。桥取截至日（登录日期所在月的月末）当时的版本，即录入、变动、减少日期都不晚于截至日的最后一个版本，同 U8 卡片查询；截至日还没录入的卡片 404。响应另带 `fiscal_year`、`as_of`（截至日）和 `depr_period`（所取的已计提期间，本年还没计提为 `null`）。
-- 累计折旧取登录年度「已计提期间」期末的累计值（已计提期间是该年度不晚于登录月份的最大计提期间）；本年还没计提时取年初数（本年录入的卡片取录入时的累计折旧）；已减少的卡片取减少时的累计折旧；登录年度固定资产还没建账时为 `null`。
+- `list` 按卡片编号排序，缺省只列在役卡片，`include_disposed: true` 连已减少的一起列；`type_code`（1 到 20 个字符）按类别编码前缀匹配，含下级类别；`dept_code`（1 到 12 个字符）是使用部门之一；`name_like` 按资产名称匹配。`get` 对已减少的卡片正常返回（`disposed` 为 `true`）。
+- 读取口径：U8 每次变动、减少都新增一个卡片版本。桥取截至日（登录日期所在月的月末）当时的版本，即录入、变动、减少日期均不晚于截至日的最后一个版本，同 U8 卡片查询；截至日尚未录入的卡片 404。响应另带 `fiscal_year`、`as_of`（截至日）和 `depr_period`（所取的已计提期间，本年尚未计提为 `null`）。
+- 累计折旧取登录年度「已计提期间」期末的累计值（已计提期间是该年度不晚于登录月份的最大计提期间）；本年尚未计提时取年初数（本年录入的卡片取录入时的累计折旧）；已减少的卡片取减少时的累计折旧；登录年度固定资产尚未建账时为 `null`。
 - 会计期间不是自然月的账套的读取结果、多部门卡片 `ratio` 的口径未在 U8 V18.0 上验证。
-- 读取功能权限 `FA1501`（卡片管理「打开」）或 `FA1505`（「修改」）。部门开了数据权限控制时按使用部门：全部版本的全部使用部门都在授权内才给（同固定资产报表），`list` 去掉越权卡片，`get`、`get_many` 403；不按类别过滤。
+- 读取功能权限 `FA1501`（卡片管理「打开」）或 `FA1505`（「修改」）。部门开了数据权限控制时按使用部门：全部版本的全部使用部门都在授权内才给（同固定资产报表），`list` 过滤越权卡片，`get`、`get_many` 403；不按类别过滤。
 
 批量读取同一类固定资产卡片、设备台账的 1 到 20 条。
 
@@ -105,7 +105,7 @@ archive: fa_card, equipment
 
 ## 固定资产卡片 {#fa-card}
 
-卡片新增经 U8 EAI 导入，由 U8 自己提交；卡片修改走受控 SQL。
+卡片新增经 U8 EAI 导入，由 U8 自行提交；卡片修改走受控 SQL。
 
 - U8 拒绝时 409 `u8_rejected`；回读不一致或应答无法解析 504 `outcome_unknown`。
 - 功能权限：新增 `FA1502`、撤销 `FA1506`、修改 `FA1505`（互不连带），另按使用部门查数据权限（403）。
@@ -189,7 +189,7 @@ archive: fa_card
 | `machin_w` | 非负小数，输入最长 20 个字符，按 6 位小数规整（电机功率） | 清空 |
 
 - `expect`（可选，建议带）：键必须是 `fields` 里的字段，值是修改前的值（当前为空写空串；数值字段按十进制数值比较）。卡片表没有行版本，`expect` 是并发修改的核对依据；与当前值不符 409 `state_mismatch`，`error.detail.current` 给当前值。
-- 响应的 `fields` 是写入后的值，`previous` 是修改前的值（空值是空串）；把 `previous` 作为下一次 `update` 的 `fields` 即可撤销。值没有变化时不写库，返回 200。
+- 响应的 `fields` 是写入后的值，`previous` 是修改前的值（空值是空串）；将 `previous` 作为下一次 `update` 的 `fields` 即可撤销。值没有变化时不写库，返回 200。
 - 登录日期不必在固定资产当前期间内。
 - 不新增版本、不产生变动单，卡片的全部版本行一起改；变动单、盘点单、年终备份里的历史快照不改。
 - `keeper` 按请求文本原样写入，校验时接受人员档案中的编码或姓名。
@@ -289,7 +289,7 @@ POST fa/changes/create
 | 1 | 原值增加 | 增加的金额，大于 0 | `original_value` |
 | 2 | 原值减少 | 减少的金额，大于 0 | `original_value` |
 | 4 | 使用状况调整 | 变动后的使用状况编码（末级） | `status_code` |
-| 5 | 累计折旧调整 | 变动后的累计折旧（不是增减额），不小于 0；是否超过上限由 U8 判断，与现值相同 U8 也照样生成变动单 | `accumulated_depreciation` |
+| 5 | 累计折旧调整 | 变动后的累计折旧（不是增减额），不小于 0；是否超过上限由 U8 判断，与现值相同 U8 仍会生成变动单 | `accumulated_depreciation` |
 | 6 | 使用年限调整 | 变动后的使用年限（月），1 到 999 的整数 | `useful_life_months` |
 | 7 | 折旧方法调整 | 变动后的折旧方法编码；改为工作量法时另给 `work_total`、`work_unit`（`work_done`） | `depreciation_method_code` |
 | 8 | 工作总量调整 | 变动后的工作总量，大于 0；工作量单位、累计工作量沿用卡片现值 | 工作总量 |
@@ -327,7 +327,7 @@ POST fa/changes/create
 响应 `{ok, card, asset_no, change_no, change_type, period, version}`：`change_no` 是新变动单号，`version` 是卡片新版本号。
 
 - 变动前后的值用 `reports/fa_changes` 查（`before_value`、`after_value`；净残值调整记的是净残值率）。
-- 调用后在新连接上回读新变动单和新版本，回读不到 504 `outcome_unknown`：先用 `reports/fa_changes` 核对，不要直接重发。
+- 调用后在新连接上回读新变动单和新版本，回读不到 504 `outcome_unknown`：先用 `reports/fa_changes` 核对，请勿直接重发。
 
 | 状态码 | 含义 |
 | --- | --- |
@@ -346,9 +346,9 @@ POST fa/changes/create
 <details markdown="1"><summary>U8 实现</summary>
 
 - 卡片新增、设备新增经 U8 EAI 分发器（`U8Distribute.iDistribute.ProcessEx`；卡片根标签 `capitalasserts`，设备 `eqdata`）；表：`fa_Cards`（卡片，每次变动、减少新增一个版本）、`EQ_EQData`（设备台账）。
-- 卡片修改：U8 的 EAI 不提供卡片修改（`proc=edit` 回 710），所以桥用受控 SQL：一个事务里 `UPDLOCK, HOLDLOCK` 锁住该卡片的全部版本行，只写请求列出的可直改列，写后事务内回读并核对其余列没变，预演回滚，提交后在新连接上再回读（不符 504 `outcome_unknown`）。U8 自己的批量修改也按卡片编号写全部版本。
+- 卡片修改：U8 的 EAI 不提供卡片修改（`proc=edit` 回 710），所以桥用受控 SQL：一个事务里 `UPDLOCK, HOLDLOCK` 锁住该卡片的全部版本行，只写请求列出的可直改列，写后事务内回读并核对其余列没变，预演回滚，提交后在新连接上再回读（不符 504 `outcome_unknown`）。U8 自身的批量修改也按卡片编号写全部版本。
 - 卡片撤销：EAI `proc=delete`。
-- 变动单经 U8 官方 EAI 组件 `EAIFaCards.clsFaVouchers.Transact` 直接调用（分发器 `ProcessEx` 对变动单不可用），由 U8 自己提交；变动类型 1 到 13 对应的表和列：`fa_Cards`（`original_value` 等）、`fa_Status.sID`（使用状况）、`fa_Depreciations.sID`（折旧方法，`bNeedWorkInfo=1` 为按工作量计提）、`fa_AssetTypes.sNum`（类别）、`fa_Cards.dblCanWork`（工作总量）、`fa_Vouchers.sNum`（变动单号）、`fa_Cards.lOptID`（卡片版本号）。工作总量调整的报文：工作总量取 `value`，工作量单位取卡片的 `sWorkUnit`，累计工作量取卡片现有的累计工作量（`fa_WorkLoad` 当前年度 `iyear` 行的 `dblWorkT<固定资产当前期间>`，没有为 0），只改总量。EAI `proc=delete` 对变动单回 710「固定资产模块暂不提供delete功能」。
+- 变动单经 U8 官方 EAI 组件 `EAIFaCards.clsFaVouchers.Transact` 直接调用（分发器 `ProcessEx` 对变动单不可用），由 U8 自行提交；变动类型 1 到 13 对应的表和列：`fa_Cards`（`original_value` 等）、`fa_Status.sID`（使用状况）、`fa_Depreciations.sID`（折旧方法，`bNeedWorkInfo=1` 为按工作量计提）、`fa_AssetTypes.sNum`（类别）、`fa_Cards.dblCanWork`（工作总量）、`fa_Vouchers.sNum`（变动单号）、`fa_Cards.lOptID`（卡片版本号）。工作总量调整的报文：工作总量取 `value`，工作量单位取卡片的 `sWorkUnit`，累计工作量取卡片现有的累计工作量（`fa_WorkLoad` 当前年度 `iyear` 行的 `dblWorkT<固定资产当前期间>`，没有为 0），只改总量。EAI `proc=delete` 对变动单回 710「固定资产模块暂不提供delete功能」。
 - 锁键：卡片 `arc:fa_card:<编码>`。
 
 </details>

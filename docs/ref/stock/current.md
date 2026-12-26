@@ -3,7 +3,7 @@ title: 现存量
 summary: 按仓库、存货、批号读取库存现存量及三种可用量，可按行版本增量读取。
 ---
 
-`stock/current` 读取库存现存量，一行是一个仓库、存货、批号、自由项的组合。数量单位是存货的主计量单位（`inv_unit`），不同存货的数量要先看单位再比较。
+`stock/current` 读取库存现存量，一行是一个仓库、存货、批号、自由项的组合。数量单位是存货的主计量单位（`inv_unit`），不同存货的数量须先核对单位再比较。
 
 数据权限按仓库和存货。按存货分类、期间的库存汇总见 [库存与存货核算报表](../reports/stock.md)。
 
@@ -60,13 +60,13 @@ POST stock/current
 ### 增量读取 {#changes}
 
 1. 第一轮不带 `changed_since`，按 `next` 读完，保存第一页的 `watermark`。
-2. 下一轮把它作为 `changed_since`，只返回之后变过的行（按现存量行的 `ufts`），翻页方法不变。规则见[翻页与增量](../../guide/conventions.md#paging)。
+2. 下一轮将其作为 `changed_since`，只返回之后变过的行（按现存量行的 `ufts`），翻页方法不变。规则见[翻页与增量](../../guide/conventions.md#paging)。
 
-- 数量减到 0 的行仍在现存量里，会作为变化返回。要同步一份现存量副本时不要传 `nonzero`，否则收不到变为 0 的行。
-- 被删掉的行不出现在增量结果里。需要时不带 `changed_since` 整表读一遍对账。
+- 数量减到 0 的行仍在现存量里，会作为变化返回。要同步一份现存量副本时请勿传 `nonzero`，否则收不到变为 0 的行。
+- 被删除的行不出现在增量结果里。需要时不带 `changed_since` 整表读一遍对账。
 - `qty_available` 还取决于库存选项；只改选项、名称档案（仓库名、存货名）不改现存量行的 `ufts`。
 - 货位层面的收发记录见[货位流水](position-moves.md)。
-- 不想自己轮询时用[单据事件](../../events.md)的 `stock` 数据源。
+- 不希望自行轮询时使用[单据事件](../../events.md)的 `stock` 数据源。
 
 <details markdown="1"><summary>U8 实现</summary>
 

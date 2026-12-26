@@ -16,7 +16,7 @@ archives: account, currency, exchange_rate, settle_style, voucher_sign, bank, aa
 
 费用项目（`expense_item`）走 U8 EAI `expenseitem` 读写，写入权限 `AS024`；不做费用项目分类档案。
 
-经 EAI 的写入，校验都在调用 U8 之前做：请求不对 400，库里的状态不允许 409 `state_mismatch`；U8 自己拒绝 409 `u8_rejected` 带原文。预演：EAI 停在调用之前（`validate`），受控 SQL 回滚（`rollback`）。
+经 EAI 的写入，校验都在调用 U8 之前做：请求无效 400，库里的状态不允许 409 `state_mismatch`；U8 自身拒绝 409 `u8_rejected` 带原文。预演：EAI 停在调用之前（`validate`），受控 SQL 回滚（`rollback`）。
 
 ## 读取与列表 {#read}
 
@@ -230,7 +230,7 @@ archive: currency
 
 ## 汇率 {#exchange-rate}
 
-汇率分三种：记账汇率（固定汇率，按月）、调整汇率（按月，期末调汇用）、浮动汇率（按日）。桥把同一（币种、年度、期间、日）的行并成一项。
+汇率分三种：记账汇率（固定汇率，按月）、调整汇率（按月，期末调汇用）、浮动汇率（按日）。桥将同一（币种、年度、期间、日）的行合并为一项。
 
 | 编码 | 含义 |
 | --- | --- |
@@ -263,7 +263,7 @@ archive: exchange_rate
 - 按日期读取固定汇率：取日期所在年月的记账汇率，期间按自然月换算。会计期间不是自然月的账套，月初月末可能落到相邻期间，以 U8 单据带出的汇率为准。
 - 按日期读取浮动汇率：取当日汇率，当日没有返回 404「该日期没有汇率」，不向前查找。
 - 按日期读取的响应另带 `rate_mode`，`fields.code` 是命中项的编码。
-- 单据上的汇率可能从来源单据带出或被手工修改，以单据为准。外币付款先用本接口取汇率，再把 `rate` 作为单据的汇率。
+- 单据上的汇率可能从来源单据带出或被手工修改，以单据为准。外币付款先用本接口取汇率，再将 `rate` 作为单据的汇率。
 
 ### 列表 {#exchange-rate-list}
 
@@ -353,8 +353,8 @@ archive: exchange_rate
 {"ok": true, "archive": "exchange_rate", "code": "美元:2026:9", "deleted": true}
 ```
 
-- 删掉该编码下的全部汇率（固定汇率是该期间的记账和调整汇率），一行都没有 404。已有单据、凭证存的是各自的汇率，不受影响。
-- 新增、修改、删除都要过门槛：币种必须存在（400）；本位币没有汇率（409）；总账该年度该期间已结账 409 `state_mismatch`。
+- 删除该编码下的全部汇率（固定汇率是该期间的记账和调整汇率），一行都没有 404。已有单据、凭证存的是各自的汇率，不受影响。
+- 新增、修改、删除均须通过门槛：币种必须存在（400）；本位币没有汇率（409）；总账该年度该期间已结账 409 `state_mismatch`。
 
 ## 结算方式 {#settle-style}
 
@@ -446,7 +446,7 @@ archive: voucher_sign
 ```
 
 - 必填 `type_name`（类别名称 `ctext`，最长 30，唯一）；另收 `order_code`（排序号 1 到 255，缺省最大加一，不能与其他类别重复）。`i_id`、`other_use_flag` 不能写。
-- 新类别的限制类型一律「无限制」，不收限制科目。组件自己提交，回读不一致 504 `outcome_unknown`。
+- 新类别的限制类型一律「无限制」，不收限制科目。组件自行提交，回读不一致 504 `outcome_unknown`。
 
 ### 修改 {#voucher-sign-update}
 
@@ -534,7 +534,7 @@ archive: bank
 {"ok": true, "archive": "bank", "code": "1"}
 ```
 
-- 修改时币种只在改了 `ccurrencyname`、所属银行和账号定长只在改了 `account` 或 `cbankcode` 时检查。
+- 修改时币种仅在修改 `ccurrencyname` 时检查，所属银行和账号定长仅在修改 `account` 或 `cbankcode` 时检查。
 
 ### 删除 {#bank-delete}
 
@@ -618,11 +618,11 @@ archive: aa_bank
 {"ok": true, "archive": "aa_bank", "code": "001", "deleted": true}
 ```
 
-- 被本单位开户银行、客户和供应商档案、客户和供应商银行账户、人员档案引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」。U8 自己还会拒绝更多引用（409 `u8_rejected`）。
+- 被本单位开户银行、客户和供应商档案、客户和供应商银行账户、人员档案引用时 409 `state_mismatch`「档案 X 已被…使用，不能删除」。U8 自身亦可能拒绝更多引用（409 `u8_rejected`）。
 
 ## 收付款协议 {#pay-agreement}
 
-收付款协议 `pay_agreement`（表 `AA_Agreement`）没有子表，`get` 的 `fields` 就是表列（立账依据、结算方式、账期、月结日、信用期等），`name` 是协议名称 `cName`。
+收付款协议 `pay_agreement`（表 `AA_Agreement`）没有子表，`get` 的 `fields` 即表列（立账依据、结算方式、账期、月结日、信用期等），`name` 是协议名称 `cName`。
 
 - 同一份协议既用于客户（应收）也用于供应商（应付），没有销售 / 采购标志。
 - `dEDate`（停用日期）不空且不晚于登录日期表示已停用，`archives/resolve` 缺省不返回已停用的协议。
@@ -648,18 +648,18 @@ archive: pay_agreement
 {"ok": true, "archive": "pay_agreement", "code": "Z01"}
 ```
 
-- `fields` 的键就是表列名（不分大小写），可写列见上方字段表。
+- `fields` 的键即表列名（不分大小写），可写列见上方字段表。
 
 | 列 | 规则 |
 | --- | --- |
 | `cName` | 新增必填，1 到 60 个字符，不能全是空白 |
-| `cMemo` | 最长 255；没给或清空都是空串 |
+| `cMemo` | 最长 255；未传或清空均为空串 |
 | `dEDate` | `yyyy-mm-dd`，空串清除 |
 | `iLZYJ` 等条款列 | 32 位整数；新增时没给写 0，不能清为 NULL |
 | `dblZQNum` | 整数，最多 18 位 |
 
 - 条款列的含义以 U8 收付款协议档案界面为准；接口只校验类型，不校验条款之间的组合。
-- 其他键 400。制单日期 `dtDate`、制单人 `cMaker` 按登录日期和操作员写入，`ufts` 由库维护，都不能写。
+- 其他键 400。制单日期 `dtDate`、制单人 `cMaker` 按登录日期和操作员写入，`ufts` 由库维护，均不可写。
 - 编码最长 10；已存在 409「档案编码已存在」（按库的排序规则，不分大小写）。撤销新增用 `archives/delete`。
 
 ### 修改 {#pay-agreement-update}
@@ -713,7 +713,7 @@ archive: pay_agreement
 - 汇率行 `exch`：`itype` 2 是记账汇率，3 是调整汇率，1 是浮动汇率，浮动汇率的日期在 `cdate`。
 - 读取表的主键列：科目 `ccode`、币种 `cexch_name`、结算方式 `cSSCode`、凭证类别 `csign`、开户银行 `cBCode`、银行档案 `cBankCode`、收付款协议 `cCode`。
 - 开户银行修改发整条记录（`proc=diffedit`）。
-- 收付款协议写入：一个事务里 `UPDLOCK, HOLDLOCK` 锁住编码，写完在事务内读回核对，提交后在新连接上再读回核对，不符 504 `outcome_unknown`（先 `get` 核对，不要直接重发）。
+- 收付款协议写入：一个事务里 `UPDLOCK, HOLDLOCK` 锁住编码，写完在事务内读回核对，提交后在新连接上再读回核对，不符 504 `outcome_unknown`（先 `get` 核对，请勿直接重发）。
 - 收付款协议删除先查引用：账套库里带协议栏的 `dbo` 表从数据库目录现取（目录查询在事务之前，逐表探一行在事务里）。协议栏名：
   - 客户：`cCusSAProtocol`、`cCusExProtocol`、`cCusOtherProtocol`、`cCusCMProtocol`、`cCusImAgentProtocol`。
   - 供应商：`cVenPUOMProtocol`、`cVenIMProtocol`、`cVenCMProtocol`、`cVenOtherProtocol`。
