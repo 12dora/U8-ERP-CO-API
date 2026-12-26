@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # 配置备份（*.u8co-backup）的格式和收集，backup-config.ps1、restore-config.ps1 共用。
-# 依次 dot-source SafePath.ps1、InstallCommon.ps1、ApiCommon.ps1、ConnectionFile.ps1 之后再加载。
+# 依次 dot-source SafePath.ps1、InstallCommon.ps1、ApiCommon.ps1、EventsCommon.ps1、ConnectionFile.ps1 之后再加载。
 # 读方和 Linux 侧写方是 api/u8co_api/backup_file.py；引用文件的设置和机器相关的值两边一致（api/tests/connection_vectors.json 的 backup_layout）。
 
 $script:BackupFormat = "u8co-backup"
@@ -17,13 +17,14 @@ $script:FileSettings = @(
 $script:MachineValues = @{
     bridge = @("u8Server", "u8Home", "listenPrefix")
     api    = @("U8CO_BRIDGE_URL", "U8CO_PUBLISH", "U8CO_API_HOST", "U8CO_API_PORT")
+    events = @("bridge.base_url", "health.listen")
 }
 
 # ---- 口令、路径、版本 ----
 
 # 备份和还原都要口令。
 function Get-BackupPassword([string]$Source) {
-    if ($Source -eq "") { Stop-Script "invalid" "要用 -PasswordFile 给出口令文件（- 为标准输入）" }
+    if ($Source -eq "") { Stop-Script "invalid" "要用 -PasswordFile 给出口令文件（从标准输入读时写 -PasswordFile:-）" }
     return (Read-PasswordLine $Source)
 }
 
@@ -39,13 +40,6 @@ function Test-BackupPath([string]$Path) {
     foreach ($part in $parts) { if (-not (Test-BackupSegment $part)) { return $false } }
     if ($parts.Count -gt 1 -and @("bin", "app", "app.new", "app.old", "logs", "data", "backup", "results") -contains $parts[0]) { return $false }
     return ($parts[$parts.Count - 1] -notmatch '\.(exe|dll|ps1|psm1|bat|cmd|vbs|js|config|com|msi|py)$')
-}
-
-# 目录下的相对路径（/ 分隔）；不在目录下为空串。
-function Get-RelativeName([string]$Root, [string]$Full) {
-    $prefix = $Root.TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $Full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return "" }
-    return $Full.Substring($prefix.Length).Replace("\", "/")
 }
 
 function Get-NumberedVersion([string]$Text) {
@@ -69,8 +63,9 @@ function Get-BridgeVersion {
     return [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
 }
 
-function Get-ApiVersion {
-    $path = Get-RuntimePath "app\version.json"
+# API 服务、事件推送服务的版本，$Root 是运行目录。
+function Get-AppVersion([string]$Root) {
+    $path = Assert-UnderRoot $Root (Join-Path $Root "app\version.json")
     if (-not [System.IO.File]::Exists($path)) { return "" }
     return [string](Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json).version
 }
@@ -141,14 +136,14 @@ function ConvertTo-SettingMap($Settings) {
     return $map
 }
 
-# config、keys 下的全部文件：相对名 = 全路径。临时文件和锁文件除外。
-function Get-ApiOwnFiles {
+# $Tops 各目录下的全部文件：相对名 = 全路径。临时文件和锁文件除外。
+function Get-OwnFiles([string]$Root, [string[]]$Tops) {
     $found = [ordered]@{}
-    foreach ($top in "config", "keys") {
-        $dir = Get-RuntimePath $top
+    foreach ($top in $Tops) {
+        $dir = Assert-UnderRoot $Root (Join-Path $Root $top)
         if (-not [System.IO.Directory]::Exists($dir)) { continue }
         foreach ($full in [System.IO.Directory]::GetFiles($dir, "*", [System.IO.SearchOption]::AllDirectories)) {
-            $name = Get-RelativeName $script:RuntimeRoot $full
+            $name = Get-RelativeName $Root $full
             if ($name -match '\.(tmp|lock)$' -or $name -match '/\.u8co-stage-') { continue }
             if (-not (Test-BackupPath $name)) {
                 Write-Warn ($name + " 不是配置文件，没有备份")
@@ -191,7 +186,7 @@ function Add-RouteSecrets($Own, [string]$RoutesFile) {
 
 function Get-ApiBackupPart([string]$ServiceName) {
     $settings = ConvertTo-SettingMap (Get-ApiSettings)
-    $own = Get-ApiOwnFiles
+    $own = Get-OwnFiles $script:RuntimeRoot @("config", "keys")
     Add-RouteSecrets $own ([string]$settings["U8CO_BRIDGE_ROUTES_FILE"])
     $names = @{}
     $outside = Add-SettingFiles $own $settings $names
@@ -199,16 +194,40 @@ function Get-ApiBackupPart([string]$ServiceName) {
     foreach ($name in @($own.Keys)) { $files.Add((New-BackupEntry $name $own[$name] ([string]$names[$name]))) }
     foreach ($entry in $outside) { $files.Add($entry) }
     $clients = [string[]]@(Get-RuleSources $ServiceName | ForEach-Object { $_ })
-    return [ordered]@{ name = "api"; version = (Get-ApiVersion); root = $script:RuntimeRoot; settings = $settings; clients = $clients; files = [object[]]$files.ToArray() }
+    return [ordered]@{ name = "api"; version = (Get-AppVersion $script:RuntimeRoot); root = $script:RuntimeRoot; settings = $settings; clients = $clients; files = [object[]]$files.ToArray() }
+}
+
+# config 目录和 config.json 引用的文件。状态库不备份：还原旧的水位会重发或漏掉事件。
+function Get-EventsBackupPart {
+    $config = Read-EventsConfig
+    $own = Get-OwnFiles $script:EventsRoot @("config")
+    $names = @{}
+    $files = New-Object System.Collections.Generic.List[object]
+    foreach ($item in (Get-EventsReferences $config)) {
+        if (-not [System.IO.File]::Exists($item.Path)) {
+            Write-Warn ("事件推送服务的 " + $item.Id + " 引用的文件不存在，没有备份：" + $item.Path)
+            continue
+        }
+        $name = Get-RelativeName $script:EventsRoot ([System.IO.Path]::GetFullPath($item.Path))
+        if ($name -ne "" -and $own.Contains($name)) { $names[$name] = $item.Id }
+        else { $files.Add((New-BackupEntry ("config/external/" + $item.Id) $item.Path $item.Id)) }
+    }
+    foreach ($name in @($own.Keys)) { $files.Add((New-BackupEntry $name $own[$name] ([string]$names[$name]))) }
+    $settings = [ordered]@{ "bridge.base_url" = [string]$config.bridge.base_url; "health.listen" = (Get-EventsListen $config) }
+    return [ordered]@{ name = "events"; version = (Get-AppVersion $script:EventsRoot); root = $script:EventsRoot; settings = $settings; clients = @(); files = [object[]]$files.ToArray() }
 }
 
 # 本机装了的部分。
-function Get-PresentParts([string]$ServiceName) {
+function Get-PresentParts([string]$ServiceName, [string]$EventsName) {
     $parts = New-Object System.Collections.Generic.List[object]
     if ($script:BridgeRoot -ne "") { $parts.Add((Get-BridgeBackupPart)) }
     if (Test-ApiInstalled) {
         Assert-ApiTree $ServiceName
         $parts.Add((Get-ApiBackupPart $ServiceName))
+    }
+    if (Test-EventsInstalled) {
+        Assert-EventsTree $EventsName
+        $parts.Add((Get-EventsBackupPart))
     }
     return , $parts.ToArray()
 }
@@ -254,7 +273,7 @@ function Assert-BackupDocument($Document) {
     if (@("windows", "linux") -cnotcontains [string]$Document.platform) { Stop-Script "invalid" "备份文件内容不对" }
     $seen = @{}
     foreach ($part in @($Document.parts)) {
-        if (@("bridge", "api") -cnotcontains [string]$part.name -or $seen.Contains([string]$part.name)) { Stop-Script "invalid" "备份文件内容不对" }
+        if (@("bridge", "api", "events") -cnotcontains [string]$part.name -or $seen.Contains([string]$part.name)) { Stop-Script "invalid" "备份文件内容不对" }
         $seen[[string]$part.name] = $true
         foreach ($file in @($part.files)) {
             if (-not (Test-BackupPath ([string]$file.path))) { Stop-Script "invalid" ("备份里的文件路径不允许：" + $file.path) }

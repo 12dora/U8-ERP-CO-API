@@ -290,12 +290,19 @@ function Get-ServiceExe([string]$PathName) {
     return $text.Substring(0, $space)
 }
 
-# 返回服务是否已存在。调用方先校验过服务名的字符集，拼进 WQL 是安全的。
-function Assert-ServiceExe([string]$Name, [string]$Want, [string]$Label) {
+# 服务命令行里 --root 的值；没有时为空串。
+function Get-ServiceRootArg([string]$PathName) {
+    $match = [regex]::Match($PathName, '\s--root\s+(?:"([^"]*)"|(\S+))')
+    return ($match.Groups[1].Value + $match.Groups[2].Value)
+}
+
+# 返回服务是否已存在。调用方先校验过服务名的字符集，拼进 WQL 是安全的。$Root 不为空时还核对命令行的 --root。
+function Assert-ServiceExe([string]$Name, [string]$Want, [string]$Label, [string]$Root = "") {
     $svc = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'")
     if ($null -eq $svc) { return $false }
     $exe = Get-ServiceExe ([string]$svc.PathName)
-    if ($exe.Equals($Want, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $same = $Root -eq "" -or (Get-ServiceRootArg ([string]$svc.PathName)).TrimEnd("\") -eq $Root
+    if ($same -and $exe.Equals($Want, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
     $script:FailureCode = "foreign_service"
     throw ("服务 " + $Name + " 已存在但不是这个运行目录的" + $Label + "（" + $svc.PathName + "），拒绝停止、改配置或删除。核对 -ServiceName 和 -Root")
 }

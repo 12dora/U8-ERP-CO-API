@@ -1,14 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
-    // 启动 API 进程、收它的输出、等它结束、按宽限时间停它。服务方式和 --console 共用。
-    internal sealed class ApiRunner : IDisposable
+    // 启动服务的 Python 进程、收它的输出、等它结束、按宽限时间停它。服务方式和 --console 共用。
+    internal sealed class PythonRunner : IDisposable
     {
-        // 比 API 自己的停机宽限多留的时间：收尾、关闭监听。
+        // 比服务自己的停机时限多留的时间：收尾、关闭监听。
         const int ExtraSeconds = 10;
 
         readonly HostConfig _config;
@@ -18,7 +19,7 @@ namespace U8Co.ApiHost
         Thread _reader;
         volatile bool _stopping;
 
-        public ApiRunner(HostConfig config, DailyLog log)
+        public PythonRunner(HostConfig config, DailyLog log)
         {
             _config = config;
             _log = log;
@@ -32,6 +33,14 @@ namespace U8Co.ApiHost
             get { return _exited; }
         }
 
+        string Title
+        {
+            get { return _config.Spec.ProcessTitle; }
+        }
+
+        // 由管理员在前台运行时给出服务的 SID：私密文件允许它读。服务方式不设。
+        public string ServiceSid { get; set; }
+
         public int StopSeconds
         {
             get { return _config.GraceSeconds + ExtraSeconds; }
@@ -39,10 +48,15 @@ namespace U8Co.ApiHost
 
         public void Start()
         {
-            string[] args = HostConfig.PythonArgs("u8co_api", new string[0]);
+            string[] args = HostConfig.PythonArgs(HostConfig.ModuleCommand(_config.Spec.Module, _config.Spec.StartArgs));
             // 工作目录用程序目录：服务账户读不了运行目录本身，用它会启动失败（错误 267）。
-            _child = ChildProcess.Start(_config.PythonExe, args, _config.AppDir, _config.ChildEnvironment(Environment.GetEnvironmentVariables()));
-            _log.Host("API 进程已启动，进程号 " + _child.Id);
+            SortedDictionary<string, string> env = _config.ChildEnvironment(Environment.GetEnvironmentVariables());
+            if (ServiceSid != null)
+            {
+                env[HostConfig.ServiceSidName] = ServiceSid;
+            }
+            _child = ChildProcess.Start(_config.PythonExe, args, _config.AppDir, env);
+            _log.Host(Title + "已启动，进程号 " + _child.Id);
             _reader = Background(Pump, "output");
             Background(Watch, "watch");
         }
@@ -82,7 +96,7 @@ namespace U8Co.ApiHost
             int code = _child.ExitCode();
             _reader.Join(2000);
             bool asked = _stopping;
-            _log.Host((asked ? "API 进程已停止，退出码 " : "API 进程自行结束，退出码 ") + code);
+            _log.Host(Title + (asked ? "已停止，退出码 " : "自行结束，退出码 ") + code);
             _exited.Set();
             Action<int> died = Died;
             if (!asked && died != null)
@@ -107,7 +121,7 @@ namespace U8Co.ApiHost
             }
             _child.CloseJob();
             _exited.WaitOne(5000);
-            _log.Host("API 进程未在期限内停止，已强制结束");
+            _log.Host(Title + "未在期限内停止，已强制结束");
             return false;
         }
 

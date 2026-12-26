@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
-# 生成 API 服务的离线包：python-build-standalone 的 Python（固定版本和 SHA-256，去掉用不到的部分）、构建机 Windows SDK 的
-# Universal CRT、api/uv.lock 锁定的依赖（核对哈希，只用现成的 wheel）、接口服务本身、宿主程序、各部分的许可文件、
+# 生成 API 服务和事件推送服务共用的离线包：python-build-standalone 的 Python（固定版本和 SHA-256，去掉用不到的部分）、构建机 Windows SDK 的
+# Universal CRT、api/uv.lock 和 events/uv.lock 锁定的依赖（核对哈希，只用现成的 wheel）、两个服务本身和各自的宿主程序、各部分的许可文件、
 # version.json 和 SHA256SUMS。需要联网、uv 和 Windows SDK；安装时不再下载。
 # 在 Windows 10 1803 / Server 2019 以上运行（用系统自带的 tar）。在其他系统上只能用 -SkipHost 检查依赖和许可部分，那样的包不能安装。
 param(
@@ -18,6 +18,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 $here = $PSScriptRoot
 $apiDir = Split-Path -Parent $here
 $repo = Split-Path -Parent $apiDir
+$eventsDir = Join-Path $repo "events"
 . (Join-Path $repo "co/SafePath.ps1")
 . (Join-Path $repo "co/InstallCommon.ps1")
 . (Join-Path $here "ApiCommon.ps1")
@@ -94,14 +95,19 @@ function Invoke-Uv([string[]]$Arguments) {
 # 依赖按 uv.lock 的哈希安装到指定目录，只取 win_amd64 和纯 Python 的 wheel，不在本机编译。
 function Install-Wheels {
     $list = Join-Path $work "requirements.txt"
-    Invoke-Uv @("export", "--quiet", "--project", $apiDir, "--frozen", "--no-dev", "--no-emit-project", "--format", "requirements-txt", "--output-file", $list)
+    $texts = @(foreach ($project in @($apiDir, $eventsDir)) {
+        Invoke-Uv @("export", "--quiet", "--project", $project, "--frozen", "--no-dev", "--no-emit-project", "--format", "requirements-txt", "--output-file", $list) | Out-Host
+        [System.IO.File]::ReadAllText($list)
+    })
+    Write-Utf8 $list (Merge-Requirements $texts)
     $target = @("--target", $site, "--python-platform", "x86_64-pc-windows-msvc", "--python-version", "3.12", "--only-binary", ":all:", "--no-deps", "--link-mode", "copy", "--python", "3.12")
     Invoke-Uv (@("pip", "install", "--require-hashes", "--requirement", $list) + $target)
     $wheels = Join-Path $work "wheels"
-    Invoke-Uv @("build", "--wheel", "--out-dir", $wheels, $apiDir)
-    $own = @([System.IO.Directory]::GetFiles($wheels, "u8co_api-*.whl"))
-    if ($own.Count -ne 1) { throw "没有生成接口服务的 wheel" }
-    Invoke-Uv (@("pip", "install", $own[0]) + $target)
+    foreach ($project in @($apiDir, $eventsDir)) { Invoke-Uv @("build", "--wheel", "--out-dir", $wheels, $project) }
+    $own = @([System.IO.Directory]::GetFiles($wheels, "*.whl"))
+    if ($own.Count -ne 2) { throw "没有生成两个服务的 wheel" }
+    Invoke-Uv (@("pip", "install") + $own + $target)
+    Copy-ClientModules $repo $site
     # 命令行入口是按构建机生成的程序，离线包用不到。
     foreach ($name in @("bin", "Scripts", "__pycache__")) {
         $dir = Join-Path $site $name
@@ -113,18 +119,22 @@ function Install-Wheels {
     if ([System.IO.File]::Exists($lock)) { [System.IO.File]::Delete($lock) }
 }
 
+# 两个宿主程序用同一套源码，只有入口（ServiceSpec 的子类）不同。
 function Build-ServiceHost {
     if ($SkipHost) { return }
     $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     if (-not [System.IO.File]::Exists($csc)) { throw ("找不到 64 位 csc：" + $csc) }
-    $exe = Join-Path $OutDir $script:ApiExeName
     $sources = @(Get-ChildItem -LiteralPath (Join-Path $here "src") -File | Where-Object { $_.Extension -ceq ".cs" } | Sort-Object Name | ForEach-Object { $_.FullName })
-    $arguments = @("/nologo", "/utf8output", "/platform:x64", "/target:exe", "/optimize+", "/codepage:65001", ("/out:" + $exe),
+    $arguments = @("/nologo", "/utf8output", "/platform:x64", "/target:exe", "/optimize+", "/codepage:65001",
         "/reference:System.dll", "/reference:System.Core.dll", "/reference:System.ServiceProcess.dll", "/reference:System.Web.Extensions.dll")
-    & $csc @arguments @sources
-    if ($LASTEXITCODE -ne 0) { throw ("宿主程序编译失败，退出码 " + $LASTEXITCODE) }
-    & $exe --selftest
-    if ($LASTEXITCODE -ne 0) { throw "宿主程序自检失败" }
+    $entries = [ordered]@{ "u8co-api-service.exe" = "ApiSpec"; "u8co-events-service.exe" = "EventsSpec" }
+    foreach ($name in $entries.Keys) {
+        $exe = Join-Path $OutDir $name
+        & $csc @arguments ("/out:" + $exe) ("/main:U8Co.ServiceHost." + $entries[$name]) @sources
+        if ($LASTEXITCODE -ne 0) { throw ($name + " 编译失败，退出码 " + $LASTEXITCODE) }
+        & $exe --selftest
+        if ($LASTEXITCODE -ne 0) { throw ($name + " 自检失败") }
+    }
 }
 
 function Write-PythonLicense($Lines) {
@@ -165,9 +175,9 @@ function Write-Licenses($Ucrt) {
     $own = Join-Path $licenses "u8co-api"
     [void][System.IO.Directory]::CreateDirectory($own)
     foreach ($name in @("LICENSE", "NOTICE")) { [System.IO.File]::Copy((Join-Path $repo $name), (Join-Path $own $name), $true) }
-    $lines.Add("u8co-api、u8co-api-service.exe  Apache-2.0  licenses/u8co-api/")
+    $lines.Add("u8co-api、u8co-events 及其宿主程序  Apache-2.0  licenses/u8co-api/")
     foreach ($dir in (Get-DistInfoDirs $site)) {
-        if ([System.IO.Path]::GetFileName($dir) -like "u8co_api-*") { continue }
+        if ([System.IO.Path]::GetFileName($dir) -like "u8co_*") { continue }
         $lines.Add((Copy-WheelLicense $dir $licenses))
     }
     Write-Utf8 (Join-Path $OutDir "THIRD-PARTY-LICENSES.txt") (($lines -join "`r`n") + "`r`n")
@@ -186,7 +196,7 @@ function Build-Bytecode {
     $python = Join-Path $OutDir "runtime\python.exe"
     & $python -X utf8 -m compileall -q --invalidation-mode unchecked-hash (Join-Path $runtime "Lib")
     if ($LASTEXITCODE -ne 0) { throw "预编译失败" }
-    & $python -X utf8 -c "import u8co_api.main, cryptography.hazmat.bindings._rust, pydantic_core, sqlite3, ssl"
+    & $python -X utf8 -c "import u8co_api.main, u8co_events.main, redis, cryptography.hazmat.bindings._rust, pydantic_core, sqlite3, ssl"
     if ($LASTEXITCODE -ne 0) { throw "离线包里的模块不能全部载入" }
 }
 
@@ -200,6 +210,7 @@ try {
     Test-SystemImports $ucrt
     Build-Bytecode
     $version = Get-PackageVersion $site "u8co-api"
+    if ((Get-PackageVersion $site "u8co-events") -cne $version) { throw "两个服务的版本号不同" }
     $info = [ordered]@{ name = "u8co-api"; version = $version; python = $pin.version; platform = "win_amd64" }
     if ($null -ne $ucrt) { $info["ucrt"] = $ucrt }
     Write-Utf8 (Join-Path $OutDir "version.json") ((ConvertTo-Json $info -Depth 4 -Compress) + "`n")

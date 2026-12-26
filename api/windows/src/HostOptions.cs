@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     internal enum HostMode
     {
@@ -12,6 +12,7 @@ namespace U8Co.ApiHost
         GetSettings,
         SetSettings,
         Run,
+        Version,
         SelfTest
     }
 
@@ -33,13 +34,17 @@ namespace U8Co.ApiHost
         }
     }
 
-    // 命令行。--run 之后的参数原样交给 python -m u8co_api。
+    // 命令行。--run 之后的参数原样交给 python -m <服务的模块>。
     internal sealed class HostOptions
     {
-        public const string Usage =
-            "u8co-api-service.exe --root <目录> [--service-name <名字>]\r\n" +
-            "  [--console [--stop-event <名字>]|--check-config [--json] [--skip-tls]|--health|--get-settings|--set-settings|--run <参数...>]\r\n" +
-            "u8co-api-service.exe --selftest";
+        public static string Usage(ServiceSpec spec)
+        {
+            string check = spec.HasSettings ? "--check-config [--json] [--skip-tls]" : "--check-config [--json]";
+            string settings = spec.HasSettings ? "|--get-settings|--set-settings" : "";
+            return spec.ExeName + " --root <目录> [--service-name <名字>]\r\n" +
+                "  [--console [--stop-event <名字>]|" + check + "|--health" + settings + "|--run <参数...>]\r\n" +
+                spec.ExeName + " --version|--selftest";
+        }
 
         static readonly Dictionary<string, HostMode> Modes = new Dictionary<string, HostMode>(StringComparer.Ordinal)
         {
@@ -49,12 +54,14 @@ namespace U8Co.ApiHost
             { "--get-settings", HostMode.GetSettings },
             { "--set-settings", HostMode.SetSettings },
             { "--run", HostMode.Run },
+            { "--version", HostMode.Version },
             { "--selftest", HostMode.SelfTest }
         };
 
         public HostMode Mode = HostMode.Service;
         public string Root = "";
-        public string ServiceName = "u8co-api";
+        public readonly ServiceSpec Spec;
+        public string ServiceName;
         public string StopEvent = "";
         public string[] RunArgs = new string[0];
         // --check-config 的 --json
@@ -63,9 +70,15 @@ namespace U8Co.ApiHost
         public bool SkipTls;
         bool _modeSet;
 
-        public static HostOptions Parse(string[] args)
+        HostOptions(ServiceSpec spec)
         {
-            HostOptions found = new HostOptions();
+            Spec = spec;
+            ServiceName = spec.ServiceName;
+        }
+
+        public static HostOptions Parse(string[] args, ServiceSpec spec)
+        {
+            HostOptions found = new HostOptions(spec);
             int i = 0;
             while (i < args.Length)
             {
@@ -137,10 +150,24 @@ namespace U8Co.ApiHost
 
         void Validate()
         {
-            if (Mode == HostMode.SelfTest)
+            if (Mode == HostMode.SelfTest || Mode == HostMode.Version)
             {
                 return;
             }
+            RequireSettingsSupport();
+            ValidateCombination();
+        }
+
+        void RequireSettingsSupport()
+        {
+            if (!Spec.HasSettings && (SkipTls || Mode == HostMode.GetSettings || Mode == HostMode.SetSettings))
+            {
+                throw new UsageException("参数不认识：" + Spec.ExeName + " 没有 --get-settings、--set-settings、--skip-tls");
+            }
+        }
+
+        void ValidateCombination()
+        {
             if (Root.Length == 0)
             {
                 throw new UsageException("必须给 --root");

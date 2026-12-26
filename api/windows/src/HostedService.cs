@@ -1,20 +1,22 @@
 using System;
 using System.ServiceProcess;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
-    internal sealed class ApiService : ServiceBase
+    internal sealed class HostedService : ServiceBase
     {
         // 关机时系统只给很短的时间。
         const int ShutdownSeconds = 15;
 
+        readonly ServiceSpec _spec;
         readonly string _root;
         DailyLog _log;
-        ApiRunner _runner;
+        PythonRunner _runner;
 
-        public ApiService(string name, string root)
+        public HostedService(ServiceSpec spec, string name, string root)
         {
             ServiceName = name;
+            _spec = spec;
             _root = root;
             CanStop = true;
             CanShutdown = true;
@@ -24,10 +26,10 @@ namespace U8Co.ApiHost
         // 抛出的错误由 ServiceBase 写进应用程序事件日志，服务启动失败。
         protected override void OnStart(string[] args)
         {
-            HostConfig config = HostConfig.Load(_root);
+            HostConfig config = HostConfig.Load(_spec, _root);
             Program.RequireValid(config);
             _log = new DailyLog(config.LogDir, config.LogDays, false);
-            _runner = new ApiRunner(config, _log);
+            _runner = new PythonRunner(config, _log);
             _runner.Died += ExitForRecovery;
             try
             {
@@ -36,7 +38,7 @@ namespace U8Co.ApiHost
             catch (Exception ex)
             {
                 // 服务账户不一定能写事件日志，原因同时记入服务日志。
-                _log.Host("API 进程没有启动：" + ex.Message);
+                _log.Host(_spec.ProcessTitle + "没有启动：" + ex.Message);
                 _log.Dispose();
                 throw;
             }

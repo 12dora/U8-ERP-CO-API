@@ -31,7 +31,7 @@ function Test-BackupVectors($Data) {
     }
     $layout = $Data.backup_layout
     Assert-Equal "file_settings" (@($layout.file_settings) -join ",") ($script:FileSettings -join ",")
-    foreach ($name in "bridge", "api") { Assert-Equal ("machine " + $name) (@($layout.machine.$name) -join ",") (@($script:MachineValues[$name]) -join ",") }
+    foreach ($name in "bridge", "api", "events") { Assert-Equal ("machine " + $name) (@($layout.machine.$name) -join ",") (@($script:MachineValues[$name]) -join ",") }
 }
 
 $data = Get-Content -LiteralPath $Vectors -Raw -Encoding UTF8 | ConvertFrom-Json

@@ -2,33 +2,20 @@
 # API 服务的安装、卸载、改密钥、改访问范围脚本共用的函数。dot-source SafePath.ps1 和 InstallCommon.ps1 之后再加载。
 # $script:RuntimeRoot 是 API 的运行目录；$script:BridgeRoot 是本机桥的运行目录，没有桥时为空串。
 
+. (Join-Path $PSScriptRoot "ServiceCommon.ps1")
+
 $script:ApiExeName = "u8co-api-service.exe"
-$script:SumsName = "SHA256SUMS"
-# -Root、-BridgeRoot 写 none：本机没有装这一侧，不按缺省目录去找（那里可能是另一套安装）。
-$script:NotInstalled = "none"
 $script:ApiAbsent = $false
 
 function Get-DefaultApiRoot {
     return (Join-Path (Split-Path -Parent (Get-DefaultRuntimeRoot)) "api")
 }
 
-# 有本机桥时先按它的 config.json 决定保护哪个 U8 目录和盘（与桥的脚本同一套检查），再定 API 的运行目录。
+# -Root、-BridgeRoot 写 none：本机没有装这一侧。
 function Initialize-ApiRoot([string]$ScriptDir, [string]$Root, [string]$BridgeRoot, [string]$U8Home, [bool]$Explicit) {
     $script:ApiAbsent = ($Root -eq $script:NotInstalled)
-    $noBridge = ($BridgeRoot -eq $script:NotInstalled)
     if ([string]::IsNullOrWhiteSpace($Root) -or $script:ApiAbsent) { $Root = Get-DefaultApiRoot }
-    if ([string]::IsNullOrWhiteSpace($BridgeRoot) -or $noBridge) { $BridgeRoot = Get-DefaultRuntimeRoot }
-    $bridge = Resolve-DriveDir $BridgeRoot "桥的运行目录"
-    $api = Resolve-DriveDir $Root "运行目录"
-    if ((Test-PathWithin $api $bridge) -or (Test-PathWithin $bridge $api)) { Stop-Script "invalid" "API 与桥的运行目录不能相同或互相包含" }
-    $script:BridgeRoot = ""
-    if (-not $noBridge -and [System.IO.File]::Exists((Join-Path $bridge "config.json"))) {
-        Initialize-BridgeStaging $ScriptDir $bridge $U8Home $Explicit
-        $script:BridgeRoot = $bridge
-        Set-RuntimeRoot $api
-    } else {
-        Initialize-Staging $ScriptDir $api $U8Home
-    }
+    Initialize-ServiceRoot $ScriptDir $Root $BridgeRoot @{ Label = "API"; Home = $U8Home; Explicit = $Explicit }
 }
 
 function Test-ApiInstalled {
@@ -44,116 +31,8 @@ function Assert-LocalBridgeService([string]$Name) {
     return (Assert-ServiceExe $Name (Join-Path $script:BridgeRoot "bin\u8co-bridge.exe") "桥")
 }
 
-# 服务 SID 由服务名算出：S-1-5-80 加「大写服务名的 UTF-16LE 的 SHA-1」按小端分成的五个数。不依赖服务已登记，也不依赖系统语言。
-function Get-ServiceSid([string]$Name) {
-    $sha = [System.Security.Cryptography.SHA1]::Create()
-    try { $hash = $sha.ComputeHash([System.Text.Encoding]::Unicode.GetBytes($Name.ToUpperInvariant())) } finally { $sha.Dispose() }
-    $parts = @(0, 4, 8, 12, 16 | ForEach-Object { [System.BitConverter]::ToUInt32($hash, $_) })
-    return ("S-1-5-80-" + ($parts -join "-"))
-}
-
-# ---- 目录与权限 ----
-
-# 只给 SYSTEM、Administrators 完全控制，服务账户 $Right（RX、R 或 M）；子项继承。
-function Set-DirAccess([string]$Dir, [string]$ServiceSid, [string]$Right) {
-    [void][System.IO.Directory]::CreateDirectory($Dir)
-    # 不用 icacls：服务登记之前，Windows Server 2012 R2 的 icacls 认不出它的 SID（No mapping between account names and security IDs）。
-    $names = @{ R = "Read"; RX = "ReadAndExecute"; M = "Modify" }
-    $grants = @{ "S-1-5-18" = "FullControl"; "S-1-5-32-544" = "FullControl"; $ServiceSid = $names[$Right] }
-    Set-Acl -LiteralPath $Dir -AclObject (New-ClosedAcl $grants $true)
-}
-
-# 目录里的文件一律改为继承目录的权限（移动进来的文件会带着原来的权限），所有者改为 Administrators。
-function Reset-FileAccess([string]$Dir) {
-    foreach ($file in [System.IO.Directory]::GetFiles($Dir)) {
-        & icacls.exe $file /reset | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw ("icacls 授权失败 " + $file) }
-    }
-    Set-AdminOwner $Dir
-}
-
-# 只删运行目录下的程序目录这几个名字；里面有重解析点时拒绝。
-function Remove-AppDir([string]$Name) {
-    if (@("app", "app.new", "app.old") -cnotcontains $Name) { throw ("拒绝删除 " + $Name) }
-    $dir = Get-RuntimePath $Name
-    if (-not [System.IO.Directory]::Exists($dir)) { return }
-    Assert-NoReparse $dir
-    foreach ($entry in [System.IO.Directory]::GetFileSystemEntries($dir, "*", [System.IO.SearchOption]::AllDirectories)) { Assert-NoReparse $entry }
-    [System.IO.Directory]::Delete($dir, $true)
-}
-
-# 服务停止后程序文件可能还被占用片刻（进程收尾、杀毒软件），重试 20 秒。
-function Move-AppDir([string]$From, [string]$To) {
-    $source = Get-RuntimePath $From
-    $target = Get-RuntimePath $To
-    for ($i = 0; ; $i++) {
-        try {
-            [System.IO.Directory]::Move($source, $target)
-            return
-        } catch [System.IO.IOException] {
-            if ($i -ge 20) { throw }
-            Start-Sleep -Seconds 1
-        }
-    }
-}
-
-# 执行运行目录里的程序、按其中的内容改服务之前，先核对它的上级和其中对象的所有者。
 function Assert-ApiTree([string]$ServiceName) {
-    Assert-SafeAncestors $script:RuntimeRoot
-    Assert-ExistingOwners $script:RuntimeRoot @(Get-ServiceSid $ServiceName)
-}
-
-# ---- 离线包 ----
-
-function Get-FileSha256([string]$Path) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $stream = [System.IO.File]::OpenRead($Path)
-    try { return [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant() }
-    finally {
-        $stream.Dispose()
-        $sha.Dispose()
-    }
-}
-
-# 每行「SHA-256、两个空格、用 / 分隔的相对路径」，按路径排序；不含清单自己。
-function Get-PayloadSums([string]$Dir) {
-    $base = [System.IO.Path]::GetFullPath($Dir).TrimEnd("\", "/")
-    $names = New-Object System.Collections.Generic.List[string]
-    foreach ($file in [System.IO.Directory]::GetFiles($base, "*", [System.IO.SearchOption]::AllDirectories)) {
-        $name = $file.Substring($base.Length + 1).Replace("\", "/")
-        if ($name -cne $script:SumsName) { $names.Add($name) }
-    }
-    $names.Sort([System.StringComparer]::Ordinal)
-    return @($names | ForEach-Object { (Get-FileSha256 (Join-Path $base $_)) + "  " + $_ })
-}
-
-function Read-PayloadSums([string]$Dir) {
-    $path = Join-Path $Dir $script:SumsName
-    if (-not [System.IO.File]::Exists($path)) { Stop-Script "invalid" ("离线包不完整，缺少 " + $path) }
-    foreach ($line in [System.IO.File]::ReadAllLines($path)) {
-        if ($line.Length -eq 0) { continue }
-        $match = [regex]::Match($line, '^([0-9a-f]{64})  ([^\\:]+)$')
-        $name = $match.Groups[2].Value
-        if (-not $match.Success -or $name.StartsWith("/") -or @($name.Split("/")) -contains "..") { Stop-Script "invalid" "离线包的 SHA256SUMS 格式不对" }
-        [pscustomobject]@{ Name = $name; Sum = $match.Groups[1].Value }
-    }
-}
-
-# 只复制清单里的文件，逐个核对复制后的内容。
-function Copy-Payload([string]$From, [string]$To) {
-    $items = @(Read-PayloadSums $From)
-    if ($items.Count -eq 0) { Stop-Script "invalid" "离线包是空的" }
-    foreach ($item in $items) {
-        $source = Join-Path $From $item.Name
-        $target = Assert-UnderRoot $To (Join-Path $To $item.Name)
-        if (-not [System.IO.File]::Exists($source)) { Stop-Script "invalid" ("离线包缺少 " + $item.Name) }
-        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target))
-        [System.IO.File]::Copy($source, $target, $true)
-        [System.IO.File]::SetAttributes($target, [System.IO.FileAttributes]::Normal)
-        if ((Get-FileSha256 $target) -cne $item.Sum) { Stop-Script "invalid" ("离线包的文件校验不符：" + $item.Name) }
-    }
-    [System.IO.File]::Copy((Join-Path $From $script:SumsName), (Join-Path $To $script:SumsName), $true)
-    Write-Host ("已复制程序文件 " + $items.Count + " 个")
+    Assert-ServiceTree $script:RuntimeRoot $ServiceName
 }
 
 # ---- 宿主程序与设置（api.env 只经宿主程序读写）----
@@ -163,17 +42,27 @@ function Invoke-ApiHost([string]$AppName, [string[]]$Arguments, [string]$InputTe
     return (Invoke-Captured $exe (@("--root", $script:RuntimeRoot) + $Arguments) $InputText -Utf8:$Utf8)
 }
 
-function Assert-HostOk($Run, [string]$What) {
-    if ($Run.Code -eq 0) { return }
-    $detail = $Run.Err
-    if ($detail.Length -eq 0) { $detail = "退出码 " + $Run.Code }
-    throw ($What + "失败：" + $detail)
-}
-
 function Get-ApiSettings([string]$AppName = "app") {
     $run = Invoke-ApiHost $AppName @("--get-settings")
     Assert-HostOk $run "读 api.env "
     return (ConvertFrom-LastLine $run.Out)
+}
+
+# api.env 的文字里的设置：程序还没装好、内容还没写到磁盘时用。
+function ConvertFrom-EnvText([string]$Text) {
+    $map = [ordered]@{}
+    foreach ($line in ($Text -split "\r?\n")) {
+        $match = [regex]::Match($line, '^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
+        if ($match.Success) { $map[$match.Groups[1].Value] = ($match.Groups[2].Value -replace '^"(.*)"$', '$1') }
+    }
+    return $map
+}
+
+# API 服务读共享密钥的文件。$Settings 是 api.env 的设置。没写时服务当作没有配置密钥，没有缺省位置，所以拒绝。
+function Get-ApiSecretPath($Settings) {
+    $path = ([string]$Settings.U8CO_BRIDGE_SECRET_FILE).Trim()
+    if ($path -eq "") { Stop-Script "invalid" "api.env 没有写 U8CO_BRIDGE_SECRET_FILE（共享密钥文件的路径），什么都没改" }
+    return [System.IO.Path]::GetFullPath($path)
 }
 
 # 核对设置时按服务账户的权限看私密文件，要告诉宿主程序服务名（调用脚本的 $ServiceName）。
@@ -227,24 +116,8 @@ function Stop-ApiService([string]$Name) {
     return (Stop-ServiceIfRunning $Name $seconds)
 }
 
-function Write-ServiceLogTail {
-    $path = Get-RuntimePath ("logs\service-" + (Get-Date -Format "yyyyMMdd") + ".log")
-    if (-not [System.IO.File]::Exists($path)) { return }
-    Write-Host ("服务日志最后 20 行（" + $path + "）：")
-    Get-Content -LiteralPath $path -Encoding UTF8 -Tail 20 | ForEach-Object { Write-Host ("  " + $_) }
-}
-
 function Wait-ApiHealth([string]$Name) {
-    for ($i = 0; $i -lt 30; $i++) {
-        if ((Get-Service -Name $Name).Status -ne "Running") { break }
-        if ((Invoke-ApiHost "app" @("--health")).Code -eq 0) {
-            Write-Host "API 健康检查通过"
-            return
-        }
-        Start-Sleep -Seconds 1
-    }
-    Write-ServiceLogTail
-    throw "API 健康检查失败，原因见服务日志"
+    Wait-HostHealth $Name "API" { (Invoke-ApiHost "app" @("--health")).Code -eq 0 } (Get-RuntimePath "logs")
 }
 
 # ---- 防火墙 ----
@@ -275,14 +148,17 @@ function Assert-ClientIps([string[]]$Clients, [string]$Name) {
     }
 }
 
-# ---- 桥与 API 一起改（换密钥、改访问范围）----
+# ---- 桥与 API 一起改（换密钥、改访问范围、还原）----
 
-# 确认要改的服务都是自己的，记下各自是否在运行。先停 API 再停桥，先启动桥再启动 API。
-function New-ServicePair([bool]$Bridge, [bool]$Api, [string]$BridgeName, [string]$ApiName) {
-    Assert-ServicePair $Bridge $Api $BridgeName $ApiName
+# 确认要改的服务都是自己的，记下各自是否在运行。先停调用桥的服务再停桥，启动时反过来。
+# 换密钥和还原可能带上事件推送服务（$Events），那些脚本另外加载 EventsCommon.ps1。
+function New-ServicePair([bool]$Bridge, [bool]$Api, [string]$BridgeName, [string]$ApiName, [bool]$Events = $false, [string]$EventsName = "") {
+    if ($Events) { Assert-EventsPart $EventsName }
+    if ($Bridge -or $Api -or -not $Events) { Assert-ServicePair $Bridge $Api $BridgeName $ApiName }
     return [pscustomobject]@{
         Bridge = $Bridge; BridgeName = $BridgeName; BridgeRuns = ($Bridge -and (Get-Service -Name $BridgeName).Status -eq "Running")
         Api = $Api; ApiName = $ApiName; ApiRuns = ($Api -and (Get-Service -Name $ApiName).Status -eq "Running")
+        Events = $Events; EventsName = $EventsName; EventsRuns = ($Events -and (Get-Service -Name $EventsName).Status -eq "Running")
     }
 }
 
@@ -304,10 +180,23 @@ function Assert-PairRules($Pair) {
     if ($Pair.Api) { [void](Find-OwnRule $Pair.ApiName $true) }
 }
 
-function Stop-ServicePair($Pair) {
+function Stop-PairEvents($Pair) {
+    if ($Pair.Events) { [void](Stop-EventsService $Pair.EventsName) }
+}
+
+function Stop-PairApi($Pair) {
     if ($Pair.Api) { [void](Stop-ApiService $Pair.ApiName) }
-    # 桥停止时最多等在途的 U8 调用约 90 秒。
+}
+
+# 桥停止时最多等在途的 U8 调用约 90 秒。
+function Stop-PairBridge($Pair) {
     if ($Pair.Bridge) { [void](Stop-ServiceIfRunning $Pair.BridgeName 130) }
+}
+
+function Stop-ServicePair($Pair) {
+    Stop-PairEvents $Pair
+    Stop-PairApi $Pair
+    Stop-PairBridge $Pair
 }
 
 # 只启动原来在运行的。
@@ -323,26 +212,26 @@ function Start-PairApi($Pair) {
     Wait-ApiHealth $Pair.ApiName
 }
 
+function Start-PairEvents($Pair) {
+    if ($Pair.EventsRuns) { Start-EventsService $Pair.EventsName }
+}
+
 function Start-ServicePair($Pair) {
     Start-PairBridge $Pair
     Start-PairApi $Pair
+    Start-PairEvents $Pair
 }
 
-# 放回原样的一步：出错时记下来，其余各步照做。
-function Invoke-RecoveryStep([string]$What, [scriptblock]$Step) {
-    try { & $Step } catch {
-        $script:Unrecovered += ($What + "：" + $_.Exception.Message)
-        Write-Host ("警告: " + $What + "没有成功：" + $_.Exception.Message)
-    }
-}
-
-# 失败后放回原样，再重启。放回文件、放回防火墙规则、启动服务互不影响，原来的错误仍由调用方抛出。
+# 失败后放回原样，再重启。放回文件、放回防火墙规则、每个服务的停止和启动互不影响，原来的错误仍由调用方抛出。
 # 设置只在启动时读，先放回再停，停止超时也不影响放回。
 function Undo-PairChange($Pair, [scriptblock]$RestoreFiles, [scriptblock]$RestoreNetwork = {}) {
     Invoke-RecoveryStep "放回文件" $RestoreFiles
     Invoke-RecoveryStep "放回防火墙规则" $RestoreNetwork
-    Invoke-RecoveryStep "停止服务" { Stop-ServicePair $Pair }
+    Invoke-RecoveryStep "停止事件推送服务" { Stop-PairEvents $Pair }
+    Invoke-RecoveryStep "停止 API 服务" { Stop-PairApi $Pair }
+    Invoke-RecoveryStep "停止桥" { Stop-PairBridge $Pair }
     Invoke-RecoveryStep "启动桥" { Start-PairBridge $Pair }
     Invoke-RecoveryStep "启动 API 服务" { Start-PairApi $Pair }
+    Invoke-RecoveryStep "启动事件推送服务" { Start-PairEvents $Pair }
     if ($script:Unrecovered.Count -eq 0) { Write-Host "已放回原来的设置" }
 }

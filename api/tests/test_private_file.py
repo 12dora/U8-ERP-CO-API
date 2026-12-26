@@ -29,19 +29,13 @@ def _exposed(path: Path, rule) -> bool:
 def test_dacl_vectors(case: dict) -> None:
     aces = None if case["aces"] is None else [tuple(item) for item in case["aces"]]
     for key, rule in RULES:
-        assert dacl_exposed(aces, case["owner"], case["process"], rule.windows) is case[key]
+        assert dacl_exposed(aces, case["owner"], case["process"], rule.windows, case.get("service", "")) is case[key]
 
 
-def test_the_service_account_may_read_when_checking_offline(monkeypatch) -> None:
-    service, other = "S-1-5-80-1-2-3-4-5", "S-1-5-80-1-2-3-4-6"
-    aces = [(0, 0x120089, "S-1-5-18"), (0, 0x120089, service)]
-    monkeypatch.setenv("U8CO_SERVICE_SID", service)
-    assert dacl_exposed(aces, "S-1-5-18", "S-1-5-32-544", SECRET.windows)
-    assert not dacl_exposed(aces, "S-1-5-18", "S-1-5-32-544", SECRET.windows, service_sid())
-    assert dacl_exposed([*aces, (0, 0x120089, other)], "S-1-5-18", "S-1-5-32-544", SECRET.windows, service_sid())
-    for value in ("", "S-1-1-0", "S-1-5-80-0", "S-1-5-32-545", f"{service};{other}", service + "\n"):
-        monkeypatch.setenv("U8CO_SERVICE_SID", value)
-        assert service_sid() == ""
+@pytest.mark.parametrize("case", VECTORS["service_sid"], ids=lambda c: repr(c["value"]))
+def test_service_sid_vectors(case: dict, monkeypatch) -> None:
+    monkeypatch.setenv("U8CO_SERVICE_SID", case["value"])
+    assert service_sid() == (case["value"] if case["accepted"] else "")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="权限位只在 POSIX 上有意义")

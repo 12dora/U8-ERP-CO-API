@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # build-payload.ps1 用的函数。只处理文件，不依赖 Windows，可在 Linux 的 PowerShell 上测试。
 
-# python-build-standalone 里运行接口服务用不到的部分（相对 runtime/，末级可用通配符）：tcl/tk、IDLE、测试、编译用文件、pip。
+# python-build-standalone 里运行两个服务用不到的部分（相对 runtime/，末级可用通配符）：tcl/tk、IDLE、测试、编译用文件、pip。
 $script:PythonExtras = @(
     "include", "libs", "Scripts", "tcl", "pythonw.exe",
     "Lib/ensurepip", "Lib/idlelib", "Lib/test", "Lib/tkinter", "Lib/turtledemo", "Lib/turtle.py", "Lib/venv",
@@ -57,6 +57,47 @@ function Get-PthText {
     return "DLLs`nLib`nLib/site-packages`n"
 }
 
+# uv export 的 requirements.txt 文本：每个包一段（名称==版本，后面是哈希）。返回名称、版本和整段文本。
+function Read-Requirements([string]$Text) {
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($line in ($Text -split "\r?\n")) {
+        if ($line -match '^\s*(#|$)') { continue }
+        if ($line -match '^([A-Za-z0-9._-]+)==([^\s;\\]+)') {
+            $found.Add([pscustomobject]@{ Name = $Matches[1].ToLowerInvariant(); Version = $Matches[2]; Text = $line })
+        } elseif ($line -match '^\s+--hash=' -and $found.Count -gt 0) {
+            $found[$found.Count - 1].Text += "`n" + $line
+        } else { throw ("requirements.txt 里有不认识的行：" + $line) }
+    }
+    return $found.ToArray()
+}
+
+# 几个服务的依赖装在同一个目录里，同一个包只能有一个版本；不同时报错，列出全部冲突。
+function Merge-Requirements([string[]]$Texts) {
+    $versions = @{}
+    $kept = New-Object System.Collections.Generic.List[string]
+    $conflicts = New-Object System.Collections.Generic.List[string]
+    foreach ($item in @($Texts | ForEach-Object { Read-Requirements $_ })) {
+        if (-not $versions.ContainsKey($item.Name)) {
+            $versions[$item.Name] = $item.Version
+            $kept.Add($item.Text)
+        } elseif ($versions[$item.Name] -cne $item.Version) {
+            $conflicts.Add($item.Name + " " + $versions[$item.Name] + " / " + $item.Version)
+        }
+    }
+    if ($conflicts.Count -gt 0) { throw ("两份 uv.lock 锁定的版本不同，先统一再生成离线包：" + ($conflicts -join "，")) }
+    return (($kept -join "`n") + "`n")
+}
+
+# 事件服务运行时引用的 co/client（签名、口令加密和各读取接口），不含它的测试。
+function Copy-ClientModules([string]$Repo, [string]$SitePackages) {
+    $target = Join-Path $SitePackages "co/client"
+    [void][System.IO.Directory]::CreateDirectory($target)
+    [System.IO.File]::Copy((Join-Path $Repo "co/__init__.py"), (Join-Path $SitePackages "co/__init__.py"), $true)
+    foreach ($file in [System.IO.Directory]::GetFiles((Join-Path $Repo "co/client"), "*.py")) {
+        [System.IO.File]::Copy($file, (Join-Path $target ([System.IO.Path]::GetFileName($file))), $true)
+    }
+}
+
 # dist-info 的 METADATA 头部（第一个空行之前）。License 可能是整篇许可全文，只取一行的写法。
 function Read-WheelMetadata([string]$Text) {
     $found = @{ Name = ""; Version = ""; "License-Expression" = ""; License = ""; Classifier = "" }
@@ -96,7 +137,7 @@ function Get-DistInfoDirs([string]$SitePackages) {
     return @([System.IO.Directory]::GetDirectories($SitePackages, "*.dist-info") | Sort-Object)
 }
 
-# 接口服务自己的版本号（离线包的版本）。
+# 目录里某个包的版本号。
 function Get-PackageVersion([string]$SitePackages, [string]$Name) {
     foreach ($dir in (Get-DistInfoDirs $SitePackages)) {
         $meta = Read-WheelMetadata ([System.IO.File]::ReadAllText((Join-Path $dir "METADATA")))

@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
-# 从备份文件还原桥和 API 服务的配置。本机要先装好同版本或更高版本的服务。
+# 从备份文件还原桥、API 服务和事件推送服务的配置。本机要先装好同版本或更高版本的服务。
 # 只接受 Windows 上做的备份。还原后就是备份时的配置：备份里没有的配置文件删掉。
 # -Inspect 只列出备份内容、与本机的差异和会放宽的限制。还原前现有配置用同一口令备份到运行目录的 backup\；任一步失败全部放回。
 [CmdletBinding()]
 param(
     # 备份文件（*.u8co-backup），由 backup-config.ps1 或 u8co-api backup 写出。
     [string]$In = "",
-    # 口令所在文件（第一行），- 为标准输入。
+    # 口令所在文件（第一行），从标准输入读时写 -PasswordFile:-。
     [string]$PasswordFile = "",
     # 只查看，不改任何东西。
     [switch]$Inspect,
@@ -15,10 +15,13 @@ param(
     # 确认还原会放宽的限制（先用 -Inspect 查看）。
     [switch]$ConfirmWidening,
     # 只还原其中一部分。
-    [ValidateSet("All", "Bridge", "Api")][string]$Part = "All",
+    [ValidateSet("All", "Bridge", "Api", "Events")][string]$Part = "All",
     # API 服务和桥的运行目录，缺省 %ProgramData%\U8Co 下的 api、u8co。写 none 表示本机没有装这一侧。
     [string]$Root = "",
     [string]$ServiceName = "u8co-api",
+    # 事件推送服务的运行目录和服务名。省略目录时，桥和 API 都在缺省目录才用缺省的 %ProgramData%\U8Co\events；none 表示没有装。
+    [string]$EventsRoot = "",
+    [string]$EventsServiceName = "u8co-events",
     [string]$BridgeRoot = "",
     [string]$BridgeServiceName = "u8co",
     [string]$U8Home = "C:\U8SOFT",
@@ -34,9 +37,11 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 . (Join-Path $common "SafePath.ps1")
 . (Join-Path $common "InstallCommon.ps1")
 . (Join-Path $here "ApiCommon.ps1")
+. (Join-Path $here "EventsCommon.ps1")
 . (Join-Path $here "ConnectionFile.ps1")
 . (Join-Path $here "BackupCommon.ps1")
 . (Join-Path $here "RestoreWidening.ps1")
+. (Join-Path $here "RestoreEvents.ps1")
 
 function Get-PartByName($Parts, [string]$Name) {
     return (@($Parts) | Where-Object { $_.name -eq $Name } | Select-Object -First 1)
@@ -71,9 +76,12 @@ function Assert-RestoreTarget($Item) {
     if ($Item.name -eq "bridge") {
         if ($script:BridgeRoot -eq "" -or -not (Assert-LocalBridgeService $BridgeServiceName)) { Stop-Script "invalid" "备份里有桥的部分，本机没有装桥：先安装，或用 -Part Api" }
         $installed = Get-BridgeVersion
+    } elseif ($Item.name -eq "events") {
+        if (-not (Test-EventsService $EventsServiceName)) { Stop-Script "invalid" "备份里有事件推送服务的部分，本机没有装：先安装，或用 -Part 只还原其他部分" }
+        $installed = Get-AppVersion $script:EventsRoot
     } else {
         if (-not (Test-ApiInstalled)) { Stop-Script "invalid" "备份里有 API 服务的部分，本机没有装 API 服务：先安装，或用 -Part Bridge" }
-        $installed = Get-ApiVersion
+        $installed = Get-AppVersion $script:RuntimeRoot
     }
     if (Test-NewerVersion $Item.version $installed) { Stop-Script "invalid" ("备份来自更高版本 " + $Item.version + "，本机是 " + $installed + "，先升级") }
 }
@@ -200,13 +208,20 @@ function Get-Removals([string]$Base, $Local, $Writes) {
 }
 
 function New-RestorePlan($Selected, $Present) {
-    $plan = [pscustomobject]@{ Bridge = $false; Api = $false; Writes = @(); Settings = [ordered]@{}; Clients = [string[]]@() }
+    $plan = [pscustomobject]@{ Bridge = $false; Api = $false; Events = $false; Writes = @(); Settings = [ordered]@{}; Clients = [string[]]@() }
     $bridge = Get-PartByName $Selected "bridge"
     if ($null -ne $bridge) {
         $local = Get-PartByName $Present "bridge"
         $writes = @(Get-BridgeWrites $bridge $local)
         $plan.Bridge = $true
         $plan.Writes += $writes + @(Get-Removals $script:BridgeRoot $local $writes)
+    }
+    $events = Get-PartByName $Selected "events"
+    if ($null -ne $events) {
+        $local = Get-PartByName $Present "events"
+        $writes = @(Get-EventsWrites $events $local)
+        $plan.Events = $true
+        $plan.Writes += $writes + @(Get-Removals $script:EventsRoot $local $writes)
     }
     $api = Get-PartByName $Selected "api"
     if ($null -eq $api) { return $plan }
@@ -219,17 +234,39 @@ function New-RestorePlan($Selected, $Present) {
     return $plan
 }
 
-# 只还原 API 部分而本机有桥时，备份里的共享密钥可能已经换过。
+# 给一侧换上桥的密钥的命令。写明这一套安装的目录和服务名，省略时会改到缺省目录的那一套。
+function Get-RotateCommand([string]$Side, [string]$SecretPath) {
+    $api = $script:NotInstalled
+    $events = $script:NotInstalled
+    if (Test-ApiInstalled) { $api = $script:RuntimeRoot }
+    if (Test-EventsInstalled) { $events = $script:EventsRoot }
+    return ("rotate-secret.ps1 -Target {0} -BridgeRoot `"{1}`" -BridgeServiceName {2} -Root `"{3}`" -ServiceName {4} -EventsRoot `"{5}`" -EventsServiceName {6} -SecretFile `"{7}`"" -f
+        $Side, $script:BridgeRoot, $BridgeServiceName, $api, $ServiceName, $events, $EventsServiceName, $SecretPath)
+}
+
+# 还原后本机各服务的密钥与本机桥的是不是相同：备份之后可能换过密钥，备份里也可能没有某个服务的部分。
 function Test-SecretMatch($Plan) {
-    if ($Plan.Bridge -or $script:BridgeRoot -eq "") { return }
-    $restored = Get-PlannedText $Plan.Writes ([string](Get-PlannedSettings $Plan)["U8CO_BRIDGE_SECRET_FILE"])
+    $files = [ordered]@{}
+    if (Test-ApiInstalled) {
+        $settings = Get-PlannedSettings $Plan
+        # 要还原的 api.env 没写密钥文件时在这里拒绝；不还原 API 服务时，它原有的问题不妨碍还原其他部分。
+        if ($Plan.Api -or $settings["U8CO_BRIDGE_SECRET_FILE"]) { $files["Api"] = Get-ApiSecretPath $settings }
+    }
+    if ($script:BridgeRoot -eq "") { return }
     $path = Join-Path $script:BridgeRoot "secret.hex"
-    if ($null -eq $restored -or -not [System.IO.File]::Exists($path)) { return }
-    if ($restored.Trim() -cne [System.IO.File]::ReadAllText($path).Trim()) { Write-Warn "备份里的桥共享密钥与本机桥的不同，还原后用 rotate-secret.ps1 -Target Api -SecretFile 换成本机桥的 secret.hex" }
+    $bridge = Get-PlannedText $Plan.Writes $path
+    if ($null -eq $bridge) { return }
+    if (Test-EventsInstalled) { $files["Events"] = [string](Get-PlannedEventsConfig $Plan).bridge.secret_file }
+    $labels = @{ Api = "API 服务"; Events = "事件推送服务" }
+    foreach ($side in @($files.Keys)) {
+        $secret = Get-PlannedText $Plan.Writes $files[$side]
+        if ($null -eq $secret -or $secret.Trim() -ceq $bridge.Trim()) { continue }
+        Write-Warn ("还原后" + $labels[$side] + "的共享密钥与本机桥的不同，调不通桥。还原后执行 " + (Get-RotateCommand $side $path))
+    }
 }
 
 function Save-PresentBackup($Present, [string]$Password) {
-    $base = $script:BridgeRoot
+    $base = @($Present | ForEach-Object { $_.root })[0]
     if (Test-ApiInstalled) { $base = $script:RuntimeRoot }
     $dir = Assert-UnderRoot $base (Join-Path $base "backup")
     [void][System.IO.Directory]::CreateDirectory($dir)
@@ -244,12 +281,14 @@ function Get-OriginalStates($Writes) {
     foreach ($item in @($Writes)) { Save-FileState $item.Root @(Get-RelativeName $item.Root $item.Path) }
 }
 
-# 写文件（原子替换，所有者 Administrators），权限改为继承所在目录的。
+# 写文件（原子替换，所有者 Administrators），权限改为继承所在目录的：替换会沿用原文件的权限，所以先收紧再写。
 function Write-Restored($Writes) {
     $dirs = @($Writes | ForEach-Object { [System.IO.Path]::GetDirectoryName($_.Path) } | Sort-Object -Unique)
-    foreach ($dir in $dirs) { [void][System.IO.Directory]::CreateDirectory($dir) }
+    foreach ($dir in $dirs) {
+        [void][System.IO.Directory]::CreateDirectory($dir)
+        Reset-FileAccess $dir
+    }
     Restore-FileState $Writes
-    foreach ($dir in $dirs) { Reset-FileAccess $dir }
 }
 
 function Assert-RestoredConfig($Pair) {
@@ -259,6 +298,7 @@ function Assert-RestoredConfig($Pair) {
         if ($run.Code -ne 0) { throw ("桥的配置检查不通过：" + $run.Out + " " + $run.Err) }
     }
     if ($Pair.Api) { Assert-ApiConfig "API 配置检查" }
+    if ($Pair.Events) { Assert-StoppedEventsConfig $EventsServiceName "事件推送服务的配置检查" }
 }
 
 # urlacl 和两条防火墙规则对齐当前配置；来源名单为空时删掉 API 的规则。
@@ -278,7 +318,7 @@ function Sync-RestoredNetwork($Pair, [string[]]$Clients) {
 }
 
 function Invoke-Restore($Plan) {
-    $pair = New-ServicePair $Plan.Bridge $Plan.Api $BridgeServiceName $ServiceName
+    $pair = New-ServicePair $Plan.Bridge $Plan.Api $BridgeServiceName $ServiceName $Plan.Events $EventsServiceName
     Assert-PairRules $pair
     $saved = @(Get-OriginalStates $Plan.Writes)
     $oldClients = [string[]]@()
@@ -300,9 +340,10 @@ function Invoke-Restore($Plan) {
 function Restore-Config([string]$Source) {
     if ($Source -eq "") { Stop-Script "invalid" "要用 -In 给出备份文件" }
     Assert-ServiceName $BridgeServiceName
+    Assert-ServiceName $EventsServiceName
     $password = Get-BackupPassword $PasswordFile
     $document = Read-BackupFile $Source $password
-    $present = Get-PresentParts $ServiceName
+    $present = Get-PresentParts $ServiceName $EventsServiceName
     Write-BackupSummary $document @(Get-Differences $document $present)
     # 只能和本机装了的部分比较。
     $local = @((Get-WantedParts $document) | Where-Object { $null -ne (Get-PartByName $present $_.name) })
@@ -330,6 +371,7 @@ try {
     if ($In -ne "") { $source = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($In) }
     if ($PasswordFile -ne "" -and $PasswordFile -ne "-") { $PasswordFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PasswordFile) }
     Initialize-ApiRoot $here $Root $BridgeRoot $U8Home $PSBoundParameters.ContainsKey("U8Home")
+    Initialize-EventsRoot $EventsRoot
 } catch {
     if (-not $Json) { throw }
     Complete-Failure $_ $Json

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     // 按 CommandLineToArgvW 的规则拼命令行，以及 CreateProcessW 的环境块。
     internal static class CommandLine

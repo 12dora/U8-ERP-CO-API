@@ -5,24 +5,24 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
-    // --get-settings / --set-settings / --check-config：脚本和管理工具读写、核对 api.env 只经这里。
+    // --get-settings / --set-settings / --check-config：脚本和管理工具读写 api.env、核对配置只经这里。
     internal static class SettingsCommands
     {
         public static int Get(HostOptions options)
         {
-            EnvFile file = EnvFile.Load(HostConfig.EnvPath(Path.GetFullPath(options.Root)));
+            EnvFile file = EnvFile.Load(ApiSpec.EnvPath(Path.GetFullPath(options.Root)));
             Console.Out.WriteLine(AsciiJson(file.Values));
             return ExitCodes.Ok;
         }
 
         public static int Set(HostOptions options, TextReader input)
         {
-            string path = HostConfig.EnvPath(Path.GetFullPath(options.Root));
+            string path = ApiSpec.EnvPath(Path.GetFullPath(options.Root));
             EnvFile file = EnvFile.Load(path);
             Apply(file, input.ReadToEnd());
-            Program.RequireStartable(new HostConfig(Path.GetFullPath(options.Root), AppDomain.CurrentDomain.BaseDirectory, file), options.ServiceName);
+            Program.RequireStartable(new HostConfig(options.Spec, Path.GetFullPath(options.Root), AppDomain.CurrentDomain.BaseDirectory, file), options.ServiceName);
             file.Save(path);
             Console.Out.WriteLine(AsciiJson(file.Values));
             return ExitCodes.Ok;
@@ -33,7 +33,7 @@ namespace U8Co.ApiHost
         {
             try
             {
-                HostConfig config = HostConfig.Load(options.Root);
+                HostConfig config = HostConfig.Load(options.Spec, options.Root);
                 if (options.SkipTls)
                 {
                     config.Settings.RemoveTls();
@@ -46,14 +46,14 @@ namespace U8Co.ApiHost
                 {
                     throw;
                 }
-                Console.Out.WriteLine(CheckJson(ex.Message));
+                Console.Out.WriteLine(CheckJson(ex.Message, ex.Code));
                 return ExitCodes.Config;
             }
-            Console.Out.WriteLine(options.Json ? CheckJson(null) : "配置检查通过");
+            Console.Out.WriteLine(options.Json ? CheckJson(null, null) : "配置检查通过");
             return ExitCodes.Ok;
         }
 
-        public static string CheckJson(string problem)
+        public static string CheckJson(string problem, string code)
         {
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["ok"] = problem == null;
@@ -63,10 +63,47 @@ namespace U8Co.ApiHost
             }
             else
             {
-                body["code"] = "config_invalid";
+                body["code"] = code;
                 body["message"] = problem;
             }
             return Ascii(new JavaScriptSerializer().Serialize(body));
+        }
+
+        // 离线包的版本号，取自程序目录的 version.json。
+        public static int Version()
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "version.json");
+            Console.Out.WriteLine(ReadVersion(path));
+            return ExitCodes.Ok;
+        }
+
+        public static string ReadVersion(string path)
+        {
+            string version = null;
+            try
+            {
+                version = VersionOf(File.ReadAllText(path));
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException))
+                {
+                    throw;
+                }
+            }
+            if (version == null)
+            {
+                throw new SettingsException("读不到版本号：" + path);
+            }
+            return version;
+        }
+
+        // 内容不对时为 null。
+        public static string VersionOf(string json)
+        {
+            object version;
+            Dictionary<string, object> info = EventsSpec.ParseObject(json);
+            return info != null && info.TryGetValue("version", out version) ? version as string : null;
         }
 
         public static void Apply(EnvFile file, string json)

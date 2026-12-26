@@ -15,7 +15,7 @@ param(
     [string]$BridgeRoot = "",
     # 桥在另一台计算机时给出，形如 http://192.0.2.10:18089/u8co。
     [string]$BridgeUrl = "",
-    # 桥的共享密钥所在文件；- 为标准输入的第一行。
+    # 桥的共享密钥所在文件；从标准输入读第一行时写 -BridgeSecretFile:-。
     [string]$BridgeSecretFile = "",
     # 允许的账套和其中只读的账套（3 位数字），逗号分隔。
     [string[]]$AllowedAccounts = @(),
@@ -29,7 +29,7 @@ param(
     [string]$TlsKeyFile = "",
     [string]$TlsKeyPasswordFile = "",
     [string]$TlsPfx = "",
-    # PFX 口令所在文件；- 为标准输入的第一行。
+    # PFX 口令所在文件；从标准输入读第一行时写 -TlsPfxPasswordFile:-。
     [string]$TlsPfxPasswordFile = "",
     # 第一个调用方密钥，只在还没有任何密钥时创建。账套为 all 或名单；权限取自 read、write、mgmt。
     [string]$KeyName = "",
@@ -57,15 +57,8 @@ $common = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) "co"
 $script:Bound = @($PSBoundParameters.Keys)
 # 只在写新 api.env 时用到的参数。
 $SettingParams = @("Port", "BridgeUrl", "BridgeSecretFile", "AllowedAccounts", "ReadOnlyAccounts", "ListenAddress")
-$script:AppMoved = $false
+$PortAdvice = "首次安装换一个 -Port；已安装的改 api.env 的 U8CO_API_PORT"
 $script:Installed = $false
-
-function Assert-WindowsVersion {
-    $os = Get-CimInstance -ClassName Win32_OperatingSystem
-    $version = [version]$os.Version
-    if ([Environment]::Is64BitOperatingSystem -and $version -ge [version]"6.3") { return }
-    Stop-Script "unsupported_windows" ("API 服务需要 64 位 Windows Server 2012 R2、Windows 8.1 或更新的系统，本机版本 " + $os.Version)
-}
 
 function Assert-TlsParams {
     if (($TlsCertFile -ne "") -ne ($TlsKeyFile -ne "")) { Stop-Script "invalid" "-TlsCertFile 和 -TlsKeyFile 要一起给" }
@@ -138,14 +131,6 @@ function Get-EnvText($New) {
     return (($lines -join "`r`n") + "`r`n")
 }
 
-function Write-NewFile([string]$Name, [string]$Text) {
-    $path = Get-RuntimePath $Name
-    if ([System.IO.File]::Exists($path)) { return $false }
-    [System.IO.File]::WriteAllText($path, $Text, (New-Object System.Text.UTF8Encoding $false))
-    Write-Host ("已写入 " + $Name)
-    return $true
-}
-
 function Write-Settings($New) {
     if ($null -eq $New) {
         Write-Host "api.env 已存在，未覆盖"
@@ -155,25 +140,6 @@ function Write-Settings($New) {
         return
     }
     [void](Write-NewFile "config\api.env" (Get-EnvText $New))
-}
-
-function Copy-BridgeSecret([string]$Secret) {
-    $path = Get-RuntimePath "config\bridge-secret.hex"
-    if (-not [System.IO.File]::Exists($path)) {
-        if ($Secret -eq "") { Stop-Script "invalid" "没有保存过桥的共享密钥，要给 -BridgeSecretFile" }
-        Write-SecretFile $script:RuntimeRoot $path $Secret
-        Write-Host "已保存桥的共享密钥"
-        return
-    }
-    if ($Secret -ne "" -and [System.IO.File]::ReadAllText($path).Trim() -cne $Secret) { Write-Warn "桥的共享密钥与 API 保存的不同，未覆盖。用 rotate-secret.ps1 统一更换" }
-}
-
-# 首次安装必须取得密钥；重跑时有本机桥就顺带比对。
-function Read-BridgeSecret([bool]$First) {
-    if ($BridgeSecretFile -ne "") { return (Read-SecretInput $BridgeSecretFile) }
-    if ($BridgeUrl -eq "" -and $script:BridgeRoot -ne "") { return (Read-SecretInput (Assert-UnderRoot $script:BridgeRoot (Join-Path $script:BridgeRoot "secret.hex"))) }
-    if ($First) { Stop-Script "invalid" "桥在另一台计算机时要给 -BridgeSecretFile" }
-    return ""
 }
 
 function Set-Layout([string]$Sid) {
@@ -213,22 +179,6 @@ function Install-Tls {
     Write-Host "已安装 HTTPS 证书"
 }
 
-function Assert-PortFree([string]$ApiPort) {
-    $used = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$ApiPort) -ErrorAction SilentlyContinue)
-    if ($used.Count -eq 0) { return }
-    throw ("端口 " + $ApiPort + " 已被进程 " + $used[0].OwningProcess + " 占用。首次安装换一个 -Port；已安装的改 api.env 的 U8CO_API_PORT")
-}
-
-# 换上新程序。旧程序留到新版本健康检查通过，失败时换回来。
-function Switch-App {
-    Remove-AppDir "app.old"
-    if ([System.IO.Directory]::Exists((Get-RuntimePath "app"))) {
-        Move-AppDir "app" "app.old"
-        $script:AppMoved = $true
-    }
-    Move-AppDir "app.new" "app"
-}
-
 # 装到一半失败：设置、密钥副本和证书放回原样（首次安装就是删掉，可以换参数重跑），
 # 原来有服务的换回原程序和运行状态，原来没有的撤掉刚登记的服务和防火墙规则。
 function Restore-App([bool]$Own) {
@@ -240,48 +190,30 @@ function Restore-App([bool]$Own) {
         }
         return
     }
-    if ($script:AppMoved -and [System.IO.Directory]::Exists((Get-RuntimePath "app.old"))) {
-        [void](Stop-ServiceIfRunning $ServiceName $script:StopSeconds)
-        Remove-AppDir "app"
-        Move-AppDir "app.old" "app"
-        Write-Host "已换回原来的程序"
-    }
+    Restore-AppDir $ServiceName $script:StopSeconds
     if ($script:WasRunning) { Start-ServiceAndWait $ServiceName 30 }
     else { [void](Stop-ServiceIfRunning $ServiceName $script:StopSeconds) }
-}
-
-function Register-ApiService {
-    $exe = Get-RuntimePath ("app\" + $script:ApiExeName)
-    $binPath = '"' + $exe + '" --root "' + $script:RuntimeRoot + '" --service-name ' + $ServiceName
-    $text = @{ Display = "U8 CO API (" + $ServiceName + ")"; Description = "U8 CO 接口服务：校验调用方，转发给桥。" }
-    # 再核对一次：前面各步之间服务可能被别人登记或改过。
-    Set-ServiceEntry $ServiceName $binPath ("NT SERVICE\" + $ServiceName) $text (Assert-ApiService $ServiceName)
-    & sc.exe sidtype $ServiceName unrestricted
-    if ($LASTEXITCODE -ne 0) { throw "sc sidtype 失败" }
-    Set-ServiceFailure $ServiceName
-    Write-Host ("服务 " + $ServiceName + " 已登记")
 }
 
 function Update-Api([string]$Source, $New, [string]$Secret, [bool]$Own) {
     $sid = Get-ServiceSid $ServiceName
     Set-Layout $sid
-    Remove-AppDir "app.new"
-    Set-DirAccess (Get-RuntimePath "app.new") $sid "RX"
-    Copy-Payload $Source (Get-RuntimePath "app.new")
-    Set-AdminOwner (Get-RuntimePath "app.new")
+    Expand-App $Source $sid
     Write-Settings $New
-    Copy-BridgeSecret $Secret
+    Copy-BridgeSecret $script:SecretPath $Secret " API "
     [void](Write-NewFile "config\u8co-trust.json" "[]`r`n")
     [void](Write-NewFile "keys\caller-keys.json" "{`"version`": 1, `"keys`": []}`r`n")
-    Switch-App
+    Switch-App $Own
     Install-Tls
     Reset-FileAccess (Get-RuntimePath "config")
     Reset-FileAccess (Get-RuntimePath "keys")
     Assert-ApiConfig "配置检查"
     $settings = Get-ApiSettings
     if (-not (Test-LoopbackListen $settings) -and -not (Test-ApiTls $settings)) { Write-Warn "监听网络地址但没有 HTTPS 证书，密钥会明文传输；不开放防火墙端口" }
-    Assert-PortFree (Get-ApiPort $settings)
-    Register-ApiService
+    Assert-PortFree (Get-ApiPort $settings) $PortAdvice
+    $text = @{ Display = "U8 CO API (" + $ServiceName + ")"; Description = "U8 CO 接口服务：校验调用方，转发给桥。" }
+    # 再核对一次：前面各步之间服务可能被别人登记或改过。
+    Register-HostService $ServiceName $script:ApiExeName $text (Assert-ApiService $ServiceName)
     Sync-ApiFirewall $ServiceName $settings ($script:Bound -contains "AllowedClients") (Split-List $AllowedClients) $Own
     Start-ServiceAndWait $ServiceName 30
     Wait-ApiHealth $ServiceName
@@ -301,36 +233,26 @@ function Write-Rollback {
 
 function Assert-InstallParams([bool]$First) {
     if ($BridgeLater -and -not $ValidateOnly) { Stop-Script "invalid" "-BridgeLater 只和 -ValidateOnly 一起用" }
-    Assert-WindowsVersion
+    Assert-WindowsVersion "API 服务"
     Assert-TlsParams
     Assert-KeyParams
     Assert-NetworkParams $First
 }
 
-function Get-PayloadDir {
-    $source = $Payload
-    if ($source -eq "") { $source = Join-Path $here "out\payload" }
-    return [System.IO.Path]::GetFullPath($source)
-}
-
-# 安装程序在复制程序文件之前核对设置，那时还没有离线包。
-function Test-PayloadPresent {
-    $source = Get-PayloadDir
-    if ($Payload -eq "" -and -not [System.IO.Directory]::Exists($source)) {
-        Write-Warn "没有离线包，安装前先运行 build-payload.ps1"
-        return
-    }
-    [void]@(Read-PayloadSums $source)
+# 保存共享密钥的文件：首次安装是要写进 api.env 的，之后是 api.env 里写的。
+function Get-InstallSecretPath([bool]$First) {
+    if ($First) { return (Get-RuntimePath "config\bridge-secret.hex") }
+    return (Get-ApiSecretPath (ConvertFrom-EnvText ([System.IO.File]::ReadAllText((Get-RuntimePath "config\api.env")))))
 }
 
 # 重跑时沿用的设置要能让服务启动，在停服务之前就核对；同时换证书时只不核对现有的证书。程序不完整、没有日志目录，
 # 或缺少安装会补上的文件时，补好之后再检查，这里不作判断。
-function Assert-KeptSettings([string]$Secret) {
+function Assert-KeptSettings([string]$SecretPath, [string]$Secret) {
     foreach ($name in @("app\$($script:ApiExeName)", "app\runtime\python.exe")) { if (-not [System.IO.File]::Exists((Get-RuntimePath $name))) { return } }
     if (-not [System.IO.Directory]::Exists((Get-RuntimePath "logs"))) { return }
     $made = @("config\u8co-trust.json", "keys\caller-keys.json")
-    if ($Secret -ne "") { $made += "config\bridge-secret.hex" }
     foreach ($name in $made) { if (-not [System.IO.File]::Exists((Get-RuntimePath $name))) { return } }
+    if ($Secret -ne "" -and -not [System.IO.File]::Exists($SecretPath)) { return }
     $options = @()
     if (Test-TlsGiven) { $options = @("--skip-tls") }
     Assert-ApiConfig "现有配置检查" $options
@@ -341,22 +263,26 @@ function Test-InstallParams {
     $own = Assert-ApiService $ServiceName
     $first = -not (Test-ApiInstalled)
     Assert-InstallParams $first
-    Test-PayloadPresent
+    Test-PayloadPresent $Payload
     Assert-ApiTree $ServiceName
     [void](Find-OwnRule $ServiceName $own)
     if (-not $first) {
+        $path = Get-InstallSecretPath $false
         $secret = ""
-        if (-not $BridgeLater -or $BridgeSecretFile -ne "") { $secret = Read-BridgeSecret $false }
-        Assert-KeptSettings $secret
+        if (-not $BridgeLater -or $BridgeSecretFile -ne "") {
+            $secret = Read-BridgeSecret $false $BridgeSecretFile $BridgeUrl
+            Assert-SecretSource $path $secret
+        }
+        Assert-KeptSettings $path $secret
         return
     }
     if ($BridgeLater) {
         Assert-NewAccounts (Split-List $AllowedAccounts) (Split-List $ReadOnlyAccounts)
     } else {
         [void](Get-NewSettings)
-        [void](Read-BridgeSecret $true)
+        [void](Read-BridgeSecret $true $BridgeSecretFile $BridgeUrl)
     }
-    if (-not $own) { Assert-PortFree ([string]$Port) }
+    if (-not $own) { Assert-PortFree ([string]$Port) $PortAdvice }
 }
 
 function Install-Api {
@@ -364,16 +290,22 @@ function Install-Api {
     $own = Assert-ApiService $ServiceName
     $first = -not (Test-ApiInstalled)
     Assert-InstallParams $first
-    $source = Get-PayloadDir
+    $source = Get-PayloadDir $Payload
+    $version = Read-PayloadVersion $source
     $new = $null
     if ($first) { $new = Get-NewSettings }
-    $secret = Read-BridgeSecret $first
+    $secret = Read-BridgeSecret $first $BridgeSecretFile $BridgeUrl
     if ($TlsPfxPasswordFile -eq "-") { $script:PfxPassword = Read-PasswordLine "-" }
     $script:StopSeconds = 130
     Assert-ApiTree $ServiceName
     [void](Find-OwnRule $ServiceName $own)
-    if (-not $first) { Assert-KeptSettings $secret }
-    $script:SavedFiles = @(Save-FileState $script:RuntimeRoot @("config\api.env", "config\bridge-secret.hex", "config\server.crt", "config\server.key", "config\server.key.pass"))
+    $script:SecretPath = Get-InstallSecretPath $first
+    Assert-SecretSource $script:SecretPath $secret
+    if (-not $first) { Assert-KeptSettings $script:SecretPath $secret }
+    $names = @("config\api.env", "config\server.crt", "config\server.key", "config\server.key.pass")
+    # 运行目录之外的密钥文件只读不写。
+    $names += @(Get-RelativeName $script:RuntimeRoot $script:SecretPath | Where-Object { $_ })
+    $script:SavedFiles = @(Save-FileState $script:RuntimeRoot $names)
     $script:WasRunning = $false
     if ($own) { $script:WasRunning = Stop-ApiService $ServiceName }
     try {
@@ -383,20 +315,19 @@ function Install-Api {
         Invoke-RecoveryStep "换回原来的程序" { Restore-App $own }
         throw $problem
     }
-    Remove-AppDir "app.old"
+    Clear-OldApp
     $script:Installed = $true
-    Write-InstallResult $own
+    Write-InstallResult $own $version
 }
 
-function Write-InstallResult([bool]$Upgraded) {
+function Write-InstallResult([bool]$Upgraded, [string]$Version) {
     $settings = Get-ApiSettings
-    $version = (Get-Content -LiteralPath (Get-RuntimePath "app\version.json") -Encoding UTF8 -Raw | ConvertFrom-Json).version
     $script:Result["root"] = $script:RuntimeRoot
-    $script:Result["version"] = $version
+    $script:Result["version"] = $Version
     $script:Result["url"] = Get-ApiUrl $settings
     $script:Result["bridge_url"] = [string]$settings.U8CO_BRIDGE_URL
     $script:Result["upgraded"] = $Upgraded
-    Write-Host ("完成。版本 " + $version + "，运行目录 " + $script:RuntimeRoot + "，服务 " + $ServiceName + "，地址 " + $script:Result["url"])
+    Write-Host ("完成。版本 " + $Version + "，运行目录 " + $script:RuntimeRoot + "，服务 " + $ServiceName + "，地址 " + $script:Result["url"])
 }
 
 # 日志关闭之后执行：密钥只在这里显示一次，不进日志。

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     // logs\service-yyyyMMdd.log：Python 的输出和本程序自己的记录，每行前加时刻。换日时删掉过期文件。
     // 写不进去（磁盘满、目录没有权限）只丢日志，不影响服务。

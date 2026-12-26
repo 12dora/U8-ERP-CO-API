@@ -212,11 +212,11 @@ def test_widening_of_the_event_push_address() -> None:
 
     one, two = "https://app.example.com/a", "https://app.example.com/b"
     for before in (None, events(one, "redis"), events(two), "{"):
-        assert found(before, events(one)) == [f"事件推送地址与现在的不同，单据内容将发往 {one}"]
+        assert found(before, events(one)) == ["事件推送地址与现在的不同，单据内容将发往 https://app.example.com"]
     for before, after in ((events(one), events(one)), (events(one), events(one, "redis")), (events(one), None)):
         assert found(before, after) == []
-    hidden = found(None, events("https://u:p@app.example.com/a?token=t"))
-    assert hidden == [f"事件推送地址与现在的不同，单据内容将发往 {one}"]
+    hidden = found(None, events("https://u:p@app.example.com:8443/hooks/DEMO-001?token=t"))
+    assert hidden == ["事件推送地址与现在的不同，单据内容将发往 https://app.example.com:8443"]
     assert "写法不对" in found(None, events("http://["))[0]
 
 
@@ -225,7 +225,7 @@ def test_the_push_address_is_read_like_the_event_service_reads_it() -> None:
     new = json.dumps(document)
     assert managed_dir.push_settings(new.encode("utf-8")) == {"url": "https://app.example.com/a"}
     assert backup_widening.widening(_state(), _state(events=new)) == [
-        "事件推送地址与现在的不同，单据内容将发往 https://app.example.com/a"
+        "事件推送地址与现在的不同，单据内容将发往 https://app.example.com"
     ]
 
 

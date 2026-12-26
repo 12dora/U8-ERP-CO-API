@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # 还原前核对哪些限制会变宽，restore-config.ps1 用（在 BackupCommon.ps1 之后加载）。
-# API 服务的规则在 u8co-api restore-review，这里只取两份配置传给它；桥的 config.json 在本文件比较，写入策略由 u8co-bridge.exe 比较。
+# API 服务和事件推送地址的规则在 u8co-api restore-review，这里和 RestoreEvents.ps1 只取两份配置传给它；桥的 config.json 在本文件比较，写入策略由 u8co-bridge.exe 比较。
 
 function Get-CurrentText([string]$Path) {
     if ($Path -eq "" -or -not [System.IO.File]::Exists($Path)) { return $null }
@@ -16,15 +16,6 @@ function Get-PlannedText($Writes, [string]$Path) {
     if ($null -eq $write) { return (Get-CurrentText $Path) }
     if ($null -eq $write.Bytes) { return $null }
     return [System.Text.Encoding]::UTF8.GetString($write.Bytes).TrimStart([char]0xFEFF)
-}
-
-function ConvertFrom-EnvText([string]$Text) {
-    $map = [ordered]@{}
-    foreach ($line in ($Text -split "\r?\n")) {
-        $match = [regex]::Match($line, '^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
-        if ($match.Success) { $map[$match.Groups[1].Value] = ($match.Groups[2].Value -replace '^"(.*)"$', '$1') }
-    }
-    return $map
 }
 
 # 还原后 api.env 的全部设置。
@@ -147,4 +138,5 @@ function Get-Widening($Plan) {
         Get-BridgePolicyWidening $old $new $Plan.Writes
     }
     if ($Plan.Api) { Get-ApiWidening $Plan }
+    if ($Plan.Events) { Get-EventsWidening $Plan }
 }

@@ -1,7 +1,7 @@
 """配置备份文件（*.u8co-backup）：一份口令保护的容器（sealed_file），里面是配置文件和它们的相对路径。
 
 明文：{"format":"u8co-backup","version":1,"created_at","computer","platform":"windows|linux",
-"parts":[{"name":"bridge|api","version","root","settings","clients","files":[{"path","setting","content"}]}]}。
+"parts":[{"name":"bridge|api|events","version","root","settings","clients","files":[{"path","setting","content"}]}]}。
 Windows 侧是 api/windows/BackupCommon.ps1，引用文件的设置和机器相关的值两边一致（connection_vectors.json 的 backup_layout）。
 备份只能在同一种系统上还原（Windows 到 Windows，Linux 到 Linux）。
 """
@@ -23,7 +23,7 @@ MIN_PASSWORD = 10
 MAX_CONTENT = 1024 * 1024
 MAX_BYTES = 4 * 1024 * 1024
 WINDOWS, LINUX = "windows", "linux"
-BRIDGE, API = "bridge", "api"
+BRIDGE, API, EVENTS = "bridge", "api", "events"
 
 # 引用配置文件的设置，备份时连同文件一起带走。
 FILE_SETTINGS = (
@@ -44,6 +44,8 @@ FILE_SETTINGS = (
 MACHINE = {
     BRIDGE: ("u8Server", "u8Home", "listenPrefix"),
     API: ("U8CO_BRIDGE_URL", "U8CO_PUBLISH", "U8CO_API_HOST", "U8CO_API_PORT"),
+    # Windows 的事件推送服务；Linux 的事件服务配置在接口服务的部分里。
+    EVENTS: ("bridge.base_url", "health.listen"),
 }
 _NOT_DIRS = frozenset(("bin", "app", "app.new", "app.old", "logs", "data", "backup", "results"))
 _NOT_SUFFIXES = (".exe", ".dll", ".ps1", ".psm1", ".bat", ".cmd", ".vbs", ".js", ".config", ".com", ".msi", ".py")
@@ -154,7 +156,7 @@ def _backup(document: dict) -> Backup:
     except (KeyError, TypeError, AttributeError):
         raise BackupError("备份文件内容不完整") from None
     names = [part.name for part in parts]
-    if platform not in (WINDOWS, LINUX) or len(set(names)) != len(names) or set(names) - {BRIDGE, API}:
+    if platform not in (WINDOWS, LINUX) or len(set(names)) != len(names) or set(names) - {BRIDGE, API, EVENTS}:
         raise BackupError("备份文件内容不对")
     return found
 

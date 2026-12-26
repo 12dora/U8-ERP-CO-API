@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     // 一个子进程：自成进程组（Ctrl+Break 只发给它），放进「句柄关闭即结束」的作业对象
     // （本程序以任何方式结束，它都不会留下），标准输出和标准错误合成一条管道。

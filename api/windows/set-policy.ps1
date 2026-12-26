@@ -5,7 +5,7 @@
 # 查看之后被别处改过的策略不覆盖，写入之后又被别处改过的不放回。
 [CmdletBinding()]
 param(
-    # 新的策略文件（UTF-8）；- 为从标准输入读。
+    # 新的策略文件（UTF-8）；从标准输入读时写 -Policy:-。
     [string]$Policy = "",
     # 冻结写入：all，或逗号分隔的账套号。
     [string[]]$Freeze = @(),

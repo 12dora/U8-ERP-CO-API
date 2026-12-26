@@ -134,6 +134,10 @@
         "U8CO_PUBLISH",
         "U8CO_API_HOST",
         "U8CO_API_PORT"
+      ],
+      "events": [
+        "bridge.base_url",
+        "health.listen"
       ]
     }
   },

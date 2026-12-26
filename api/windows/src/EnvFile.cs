@@ -4,12 +4,20 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     internal sealed class SettingsException : Exception
     {
-        public SettingsException(string message) : base(message)
+        // --check-config --json 的 code。
+        public readonly string Code;
+
+        public SettingsException(string message) : this(message, CheckProblem.ConfigInvalid)
         {
+        }
+
+        public SettingsException(string message, string code) : base(message)
+        {
+            Code = code;
         }
     }
 

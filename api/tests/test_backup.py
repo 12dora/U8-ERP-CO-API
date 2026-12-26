@@ -364,7 +364,7 @@ def test_push_files_are_backed_up_and_a_new_address_needs_the_flag(tmp_path, bri
     (root / "events/push.secret").unlink()
     assert _run("restore", root, password_file, "--in", out) == 1
     printed = capsys.readouterr()
-    assert "[放宽] 事件推送地址" in printed.out and "https://app.example.com/u8co" in printed.out
+    assert "[放宽] 事件推送地址" in printed.out and "将发往 https://app.example.com\n" in printed.out
     assert "token=" not in printed.out and "--confirm-widening" in printed.err
     assert _run("restore", root, password_file, "--in", out, "--confirm-widening") == 0
     assert _read(root, "events/push.secret") == signed

@@ -11,7 +11,7 @@ param(
     [string]$BridgeHost = "",
     # 写进文件的账套，缺省为桥允许的全部账套。
     [string[]]$Accounts = @(),
-    # 口令保护：-AskPassword 现场输入两次，-PasswordFile 读文件第一行（- 为标准输入）。
+    # 口令保护：-AskPassword 现场输入两次，-PasswordFile 读文件第一行（从标准输入读时写 -PasswordFile:-）。
     [switch]$AskPassword,
     [string]$PasswordFile = "",
     # 覆盖已有的文件。

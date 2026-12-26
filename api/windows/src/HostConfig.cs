@@ -6,24 +6,28 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
-    // 运行目录里的各个位置、由 api.env 得出的几项宿主设置，以及启动前的检查。
+    // 运行目录里的各个位置、由设置得出的几项宿主设置，以及启动前的检查。
     internal sealed class HostConfig
     {
         public const string LogDaysName = "U8CO_SERVICE_LOG_DAYS";
-        const int GraceDefault = 100;
         const int LogDaysDefault = 30;
 
         public readonly string Root;
         public readonly string AppDir;
         public readonly EnvFile Settings;
+        public readonly ServiceSpec Spec;
+        // 服务自己停机最多用的秒数，启动时读一次。
+        public readonly int GraceSeconds;
 
-        public HostConfig(string root, string appDir, EnvFile settings)
+        public HostConfig(ServiceSpec spec, string root, string appDir, EnvFile settings)
         {
             Root = root;
             AppDir = appDir;
             Settings = settings;
+            Spec = spec;
+            GraceSeconds = spec.GraceSeconds(root, settings);
         }
 
         public string PythonExe
@@ -36,32 +40,21 @@ namespace U8Co.ApiHost
             get { return Path.Combine(Root, "logs"); }
         }
 
-        // 与 API 服务的 shutdown_grace 相同：不是正整数时用缺省值。
-        public int GraceSeconds
-        {
-            get { return Positive(Settings.Get("U8CO_SHUTDOWN_GRACE"), GraceDefault); }
-        }
-
         public int LogDays
         {
             get { return Positive(Settings.Get(LogDaysName), LogDaysDefault); }
         }
 
-        static int Positive(string raw, int fallback)
+        public static int Positive(string raw, int fallback)
         {
             int value;
             return int.TryParse(raw, out value) && value >= 1 ? value : fallback;
         }
 
-        public static string EnvPath(string root)
-        {
-            return Path.Combine(Path.Combine(root, "config"), "api.env");
-        }
-
-        public static HostConfig Load(string root)
+        public static HostConfig Load(ServiceSpec spec, string root)
         {
             string full = Path.GetFullPath(root);
-            return new HostConfig(full, AppDomain.CurrentDomain.BaseDirectory, EnvFile.Load(EnvPath(full)));
+            return new HostConfig(spec, full, AppDomain.CurrentDomain.BaseDirectory, spec.LoadSettings(full));
         }
 
         public List<string> Problems()
@@ -75,23 +68,13 @@ namespace U8Co.ApiHost
             {
                 found.Add("缺少日志目录 " + LogDir);
             }
-            AddPort(found);
+            Spec.AddProblems(this, found);
             AddDays(found);
             foreach (KeyValuePair<string, string> pair in Settings.Values)
             {
                 AddPath(found, pair.Key, pair.Value);
             }
             return found;
-        }
-
-        void AddPort(List<string> found)
-        {
-            string raw = Settings.Get("U8CO_API_PORT");
-            int port;
-            if (raw.Length > 0 && (!int.TryParse(raw, out port) || port < 1 || port > 65535))
-            {
-                found.Add("U8CO_API_PORT 必须是 1 到 65535");
-            }
         }
 
         void AddDays(List<string> found)
@@ -132,10 +115,10 @@ namespace U8Co.ApiHost
         // 配置文件内容里的相对路径以它为准（子进程的工作目录是程序目录）。
         public const string RootName = "U8CO_RUNTIME_ROOT";
 
-        // 由管理员代服务核对设置时给出服务的 SID：私密文件允许它读。服务运行时不设，api.env 里写了也不用。
+        // 由管理员代服务核对设置、执行命令或在前台运行时给出服务的 SID：私密文件允许它读。服务运行时不设，设置里写了也不用。
         public const string ServiceSidName = "U8CO_SERVICE_SID";
 
-        // 子进程的环境：本进程的环境去掉 U8CO_* 和 PYTHON*（配置只有 api.env 一处），再加 api.env 和运行目录。
+        // 子进程的环境：本进程的环境去掉 U8CO_* 和 PYTHON*（配置只有运行目录里的一处），再加设置和运行目录。
         public SortedDictionary<string, string> ChildEnvironment(IDictionary inherited)
         {
             SortedDictionary<string, string> env = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -159,9 +142,17 @@ namespace U8Co.ApiHost
         // -X utf8：输出和缺省编码为 UTF-8；-u：不缓冲；-B：程序目录对服务账户只读，不写 .pyc。
         static readonly string[] PythonSwitches = { "-X", "utf8", "-u", "-B" };
 
-        public static string[] PythonArgs(string module, string[] rest)
+        // command：开关之后的参数。
+        public static string[] PythonArgs(string[] command)
         {
-            List<string> args = new List<string>(PythonSwitches) { "-m", module };
+            List<string> args = new List<string>(PythonSwitches);
+            args.AddRange(command);
+            return args.ToArray();
+        }
+
+        public static string[] ModuleCommand(string module, string[] rest)
+        {
+            List<string> args = new List<string> { "-m", module };
             args.AddRange(rest);
             return args.ToArray();
         }
@@ -179,21 +170,26 @@ namespace U8Co.ApiHost
             return info;
         }
 
-        // 用 API 服务自己的代码读一遍全部设置，和它启动时一样；返回它拒绝启动的原因，能启动为空串。
-        // 各项设置之间的约束（分流路由、只读例外与账套名单等）只在 API 服务里有一份。
-        public string StartProblem(string serviceName)
+        // 用服务自己的代码按启动时的规则核对全部设置；返回它拒绝启动的原因，能启动时为 null。
+        public CheckProblem StartProblem(string serviceName)
         {
-            List<string> args = new List<string>(PythonSwitches) { "-c", "from u8co_api.config import load_settings; load_settings()" };
-            ProcessStartInfo info = PythonStart(args.ToArray());
+            ProcessStartInfo info = PythonStart(PythonArgs(Spec.CheckCommand));
             info.EnvironmentVariables[ServiceSidName] = ServiceSid(serviceName);
             info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true;
             info.RedirectStandardError = true;
+            info.StandardOutputEncoding = new UTF8Encoding(false);
             info.StandardErrorEncoding = new UTF8Encoding(false);
-            using (Process process = Process.Start(info))
+            StringBuilder errors = new StringBuilder();
+            using (Process process = new Process())
             {
-                string errors = process.StandardError.ReadToEnd();
+                process.StartInfo = info;
+                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { errors.Append(e.Data).Append('\n'); };
+                process.Start();
+                process.BeginErrorReadLine();
+                string output = process.StandardOutput.ReadToEnd();
                 process.WaitForExit();
-                return process.ExitCode == 0 ? "" : LastLine(errors);
+                return Spec.ReadProblem(process.ExitCode, output, errors.ToString());
             }
         }
 
@@ -210,14 +206,6 @@ namespace U8Co.ApiHost
                 }
                 return text.ToString();
             }
-        }
-
-        // 前面的行可能是警告或调用栈，原因在最后一行。
-        public static string LastLine(string text)
-        {
-            string[] lines = text.Trim().Split('\n');
-            string last = lines[lines.Length - 1].Trim();
-            return last.Length == 0 ? "API 服务读不了这些设置" : last;
         }
     }
 }

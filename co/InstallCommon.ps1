@@ -246,9 +246,9 @@ function Set-ServiceEntry([string]$Name, [string]$BinPath, [string]$Account, $Te
     if ($LASTEXITCODE -ne 0) { throw "sc description 失败" }
 }
 
-# 前两次失败 60 秒后重启，一天内第三次起不再拉起（防止反复崩溃）。
-function Set-ServiceFailure([string]$Name) {
-    & sc.exe failure $Name reset= 86400 actions= "restart/60000/restart/60000//"
+# 缺省：前两次失败 60 秒后重启，一天内第三次起不再拉起（防止反复崩溃）。
+function Set-ServiceFailure([string]$Name, [string]$Actions = "restart/60000/restart/60000//") {
+    & sc.exe failure $Name reset= 86400 actions= $Actions
     if ($LASTEXITCODE -ne 0) { throw "sc failure 失败" }
 }
 

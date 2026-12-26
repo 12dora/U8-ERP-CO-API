@@ -962,6 +962,7 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 | `--login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>]` | 用 U8 操作员登录一次，口令从标准输入读 |
 | `--set-access` | 改账套名单、只读名单和来源地址，JSON 从标准输入读 |
 | `--diagnose --out <文件.zip>` | 生成脱敏的诊断包 |
+| `--compat-report --out <文件.json>` | 生成可公开提交的兼容报告，见下文「管理命令」 |
 | `--errors --last <条数>` | 最近的失败请求和启动错误 |
 | `--peers` | 最近 24 小时各台计算机与桥的连接情况 |
 | `--write-policy show\|check\|set\|draft` | 查看、校验和修改写入策略，见下文「修改策略」 |
@@ -989,12 +990,12 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 
 #### 管理命令
 
-供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--write-policy`、`--database` 需要管理员身份；除 `--probe-host` 外都必须给 `--root`。标准输入按 UTF-8 读。
+供安装程序和管理工具调用。不加 `--json` 时输出简短中文。退出码：0 成功；1 命令行写法错误或意外错误；2 执行了但结果为否（探测有 `fail`、登录失败、输入被拒绝等，JSON 里有 `code`）；3 需要管理员身份或无权读写。`--login-check`、`--set-access`、`--diagnose`、`--write-policy`、`--database` 需要管理员身份；除 `--probe-host`、`--compat-report` 外都必须给 `--root`。标准输入按 UTF-8 读。
 
 `--probe-host`：
 
 - 不要配置和运行目录，没装 .NET Framework 4.8 的机器也能运行（exe 可单独复制出来执行）。
-- 检查项 `id`：`windows`、`os64`、`dotnet`、`powershell`、`u8_home`、`u8_version`、`u8_server`、`license_server`、`u8_products`、`signatures`、`port`、`existing`，各有 `state`（`ok` / `warn` / `fail`）和中文 `text`。
+- 检查项 `id`：`windows`、`os64`、`dotnet`、`powershell`、`u8_home`、`u8_version`、`u8_server`、`license_server`、`u8_products`、`signatures`、`port`、`existing`，注册表读不出时另有 `u8_registration`、`u8_install_records`（`warn`），各有 `state`（`ok` / `warn` / `fail`）和中文 `text`。
 - `u8_version`（`"18.0"` 或 `null`）取 U8 安装目录下 `Framework\UFSoft.U8.Framework.Login.BO.dll` 的文件版本，读不到时取安装记录中补丁的名称（`CP-U8V18.0-…`、`KB-U8V18.0-…`，版本不一致时不认）。检查项 `u8_version` 在版本为 18.0 时是 `ok`，其他版本或认不出时是 `warn`，不会是 `fail`；没有找到安装目录时不列。
 - `signature_problems` 列出 COM 签名自检中不匹配或缺失的功能（至多 50 项，没有为空数组）：`feature`、名称 `title`、组件成员 `components`、受影响的路由 `routes`。
 - `api_service` 表示本机能否运行 API 服务（64 位 Windows 6.3 及以上，即 Server 2012 R2、Windows 8.1 起）。
@@ -1037,9 +1038,16 @@ CLR 在进程启动时读取 exe 旁的这份文件（不是 `config.json`）。
 - 字段：`address`、`allowed`、`last_contact`（最近的请求）、`last_accepted`（最近通过检查的请求）、`last_probe`（`u8co-api` 最近一次带签名的健康检查）、`client`、`problem`（最近一次没有通过：`kind`、`time`、`skew`）。时间为 UTC，没有时为 `null`；`kind` 的取值见 [架构](architecture.md) 审计字段 `auth`。
 - 账套维护接口（`accounts/*`）使用另一把密钥，不计入。
 
+`--compat-report`：
+
+- 生成[版本兼容性](compatibility.md#report)反馈用的 JSON 文件（UTF-8 带 BOM，不超过 60 KB），`--out` 须以 `.json` 结尾，已有同名文件时覆盖。内容见[报告内容](compatibility.md#报告内容)；不连接数据库，不登录 U8。
+- 可带 `--root <运行目录>`：按其中 `config.json` 的 `u8Home` 查找 U8（`--u8-home` 优先），并做一轮与 `--check-compat` 相同的服务器侧探测写入 `compat_sections`。运行目录只对管理员开放，带 `--root` 时须以管理员身份运行。
+- 可带 `--api-version <版本>`、`--manager-version <版本>`：记入报告的 `programs`，不是版本号写法的值记为 `null`。
+- `--json` 时输出 `{"ok":true,"file":…}`。
+
 `--u8-home`：
 
-- 只用于 `--selftest`、`--check-signatures`、`--check-compat`、`--compat-accept`、`--dump-meta`、`--probe-host`。
+- 只用于 `--selftest`、`--check-signatures`、`--check-compat`、`--compat-accept`、`--dump-meta`、`--probe-host`、`--compat-report`。
 - 服务和 `--check-config` 用 `config.json` 的 `u8Home`。
 - `--selftest` 给了 `--root` 时，自检的临时目录建在该目录下，不用缺省运行目录。
 - 两个兼容性自检命令不给时按 `<root>\config.json` 的 `u8Home`、`compatPatchVendors`。
@@ -1052,6 +1060,8 @@ u8co-bridge.exe [--console|--selftest|--check-config|--check-signatures [--stric
   [--root <目录>] [--service-name <名字>] [--u8-home <目录>]
 u8co-bridge.exe [--probe-host|--login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>]
   |--set-access|--diagnose --out <文件.zip>|--errors --last <条数>|--peers] [--json] [--root <目录>] [--u8-home <目录>]
+u8co-bridge.exe --compat-report --out <文件.json> [--api-version <版本>] [--manager-version <版本>]
+  [--json] [--root <目录>] [--u8-home <目录>]
 u8co-bridge.exe --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] [--json] --root <目录>
 u8co-bridge.exe --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>] [--json] --root <目录>
 u8co-bridge.exe --database show|test|clear [--expect <SHA-256>|none] [--json] --root <目录>
@@ -1280,7 +1290,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 
 - Python：[python-build-standalone](https://github.com/astral-sh/python-build-standalone) 的固定版本（`api/windows/payload.lock.json`，按 SHA-256 核对），去掉 tcl/tk、IDLE、测试、编译用文件和 pip。
 - Universal CRT：`ucrtbase.dll`、`api-ms-win-crt-*.dll`，取自构建机 Windows SDK 的可再发行目录；`version.json` 列出版本和每个文件的 SHA-256。Windows 10 起系统用自己的那份。
-- `api/uv.lock` 锁定的依赖、宿主程序和各部分的许可文件。
+- `api/uv.lock` 和 `events/uv.lock` 锁定的依赖、API 服务和事件推送服务、两个宿主程序和各部分的许可文件。
 - 生成时检查包内程序引入的系统函数在 Server 2012 R2 上都有。升级 Python 或依赖后按检查结果重新生成 `system-imports.txt`。
 
 运行目录 `<root>` 缺省 `%ProgramData%\U8Co\api`，除下表外只有 SYSTEM 和 Administrators 能访问。服务以虚拟账户 `NT SERVICE\<服务名>` 登录：
@@ -1310,6 +1320,7 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 | `--root <目录> [--service-name <服务名>] --set-settings` | 从标准输入读 JSON 对象（值为 `null` 是删除），按 `--check-config` 检查通过后写入，注释保留 | 0；3 |
 | `--root <目录> --run <参数...>` | 用 `api.env` 的设置执行 `u8co-api <参数...>`，例如 `--run keys list` | 该命令的退出码 |
 | `--root <目录> --console [--stop-event <名字>]` | 前台运行，Ctrl+C 或指定的事件停止 | 0；5 进程自行结束；6 超时强制结束 |
+| `--version` | 离线包的版本号 | 0；3 |
 | `--selftest` | 自检 | 0；1 |
 
 另有退出码 2（参数错误）和 4（Python 启动失败）。停止服务时先等在途请求，最多 `U8CO_SHUTDOWN_GRACE` 加 10 秒，之后强制结束。Python 自行结束时服务按失败处理，60 秒后重启，一天内最多两次。
@@ -1321,25 +1332,26 @@ Windows 上的文件权限：`st_mode` 不反映 NTFS 权限，服务读文件�
 | `-Root`、`-ServiceName`、`-Port` | 见上、`u8co-api`、18090 | 同一台计算机装第二套时三个都要不同 |
 | `-Payload` | `api\windows\out\payload` | 离线包目录，逐个文件核对 SHA-256 |
 | `-BridgeRoot` | `%ProgramData%\U8Co\u8co` | 本机桥的运行目录 |
-| `-BridgeUrl`、`-BridgeSecretFile` | 取自本机桥 | 桥在另一台计算机时必填。密钥文件写 `-` 时从标准输入读一行 |
+| `-BridgeUrl`、`-BridgeSecretFile` | 取自本机桥 | 桥在另一台计算机时必填。`-BridgeSecretFile:-` 从标准输入读一行 |
 | `-AllowedAccounts`、`-ReadOnlyAccounts` | 取自本机桥 | 写入 `U8CO_ACCOUNTS`、`U8CO_READONLY_ACCOUNTS` |
 | `-ListenAddress` | `127.0.0.1` | `0.0.0.0` 必须同时配置 HTTPS 证书 |
 | `-AllowedClients` | 无 | 防火墙放行的来源 IP。没有 HTTPS 证书时拒绝；重跑时不给则保留现有规则 |
 | `-TlsCertFile`、`-TlsKeyFile`、`-TlsKeyPasswordFile` | 无 | PEM 证书和私钥，复制到 `config\` |
-| `-TlsPfx`、`-TlsPfxPasswordFile` | 无 | PFX 证书，转换为 PEM。口令文件写 `-` 时从标准输入读 |
+| `-TlsPfx`、`-TlsPfxPasswordFile` | 无 | PFX 证书，转换为 PEM。`-TlsPfxPasswordFile:-` 从标准输入读口令 |
 | `-KeyName`、`-KeyAccounts`、`-KeyPermissions` | 无、无、`read` | 还没有调用方密钥时创建第一个；账套为 `all` 或名单，权限取自 `read`、`write`、`mgmt` |
 | `-U8Home` | 取自本机桥 | 脚本拒绝写入的 U8 目录 |
 | `-ValidateOnly` | 不给 | 开关参数。只做与安装相同的核对，不改任何东西，不记日志。已安装时也核对现有的 `api.env`；同时更换证书时只跳过现有的证书 |
 | `-BridgeLater` | 不给 | 开关参数，只和 `-ValidateOnly` 一起用：本机的桥随后才安装，现在不读它的地址、账套和密钥 |
 
 - `api.env` 已存在时不覆盖，只提示未生效的参数；证书参数每次都生效（续期就是重跑）。
+- 更新、`rotate-secret.ps1` 和 `restore-config.ps1` 都按 `api.env` 的 `U8CO_BRIDGE_SECRET_FILE` 找共享密钥文件；没有写这一项时，在停止服务之前拒绝。
 - 任何一步失败时，换回原来的程序、设置和证书；首次安装则撤掉刚登记的服务和写入的设置。
 
 其他脚本：
 
-- `set-access.ps1`、`set-policy.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1` 的 `-Root`、`-BridgeRoot` 写 `none` 表示本机没有安装这一侧，脚本不到缺省目录查找，也不改那里的服务。
-- `uninstall-api.ps1`：删除服务、防火墙规则和 `app\`，其余目录保留。
-- `rotate-secret.ps1`：更换桥与 API 之间的共享密钥。两者在同一台时一次换好；分开安装时先在桥那台执行 `-Target Bridge`，再在 API 那台执行 `-Target Api -SecretFile <文件>`。失败时放回原密钥。其他直接调用桥的客户端也要换成新密钥。
+- `set-access.ps1`、`set-policy.ps1`、`rotate-secret.ps1`、`backup-config.ps1`、`restore-config.ps1` 的 `-Root`、`-BridgeRoot`（后三个另有事件推送服务的 `-EventsRoot`）写 `none` 表示本机没有安装这一侧，脚本不到缺省目录查找，也不改那里的服务。
+- `uninstall-api.ps1`：删除服务、防火墙规则和 `app\`，其余目录保留。服务没能删除时程序放回原处，可以重新执行。
+- `rotate-secret.ps1`：更换桥与 API 之间的共享密钥；本机的事件推送服务用同一个密钥时一起换，桥在另一台而本机只有它时用 `-Target Events -SecretFile <文件>`。两者在同一台时一次换好；分开安装时先在桥那台执行 `-Target Bridge`，再在 API 那台执行 `-Target Api -SecretFile <文件>`。失败时放回原密钥。其他直接调用桥的客户端也要换成新密钥。
 - `set-access.ps1`：一次改好账套（`-Accounts`、`-ReadOnlyAccounts`，只读改为可写的要写进 `-MakeWritable`）、桥的调用方（`-BridgeClients`）、写入前的功能权限检查（`-WritePermission off|log|enforce`）、API 的监听范围（`-ListenScope Local|Network`）和调用方（`-ApiClients`），同步两边的配置和防火墙并重启服务。没给的不改，`none` 为清空，失败时全部放回。新账套名单与保留的分流路由、只读例外冲突时拒绝，不写入。
 - `set-policy.ps1`：把一份写入策略应用到桥和 API 服务，以及冻结、解除、回退。见第 3 节「修改策略」。
 
@@ -1743,7 +1755,7 @@ API 服务和事件服务各有一个 `GET /metrics`，输出 Prometheus 文本�
 | `u8co_api_build_info` | gauge | `version` | 恒为 1 |
 | `u8co_events_published_total` | counter | 无 | 已发布的事件数 |
 | `u8co_events_publish_failures_total` | counter | 无 | 发布失败次数 |
-| `u8co_events_outbox_events` | gauge | 无 | 出箱里还没发出的事件数 |
+| `u8co_events_outbox_events` | gauge | 无 | 出箱里配置里各账套还没发出的事件数 |
 | `u8co_events_outbox_blocked` | gauge | 无 | 发布卡住为 1，判定同[健康检查](events.md#健康检查)里的发布线程和出箱首条 |
 | `u8co_events_poll_age_seconds` | gauge | `account`、`type` | 距上次成功轮询的秒数；还没成功过的类型没有样本 |
 
@@ -1806,11 +1818,11 @@ groups:
 
 ### 配置备份和还原 {#config-backup}
 
-换服务器或重装时用。备份是一个口令保护的文件（`*.u8co-backup`），里面有共享密钥、调用方密钥、证书私钥和各项设置；不含日志、调用统计、兼容基线和程序文件。口令至少 10 个字符，丢失后无法还原。
+换服务器或重装时用。备份是一个口令保护的文件（`*.u8co-backup`），里面有共享密钥、调用方密钥、证书私钥和各项设置；不含日志、调用统计、事件推送服务的状态库、兼容基线和程序文件。口令至少 10 个字符，丢失后无法还原。
 
 | | 命令 | 内容 |
 | --- | --- | --- |
-| Windows | `backup-config.ps1 -Out <文件> -PasswordFile <文件或->`、`restore-config.ps1 -In <文件> -PasswordFile <文件或->` | 桥：`config.json`、`secret.hex`、`sql.json`、账套维护密钥、写入策略。API：`config\`、`keys\` 目录和 `api.env` 引用的文件，API 防火墙规则的来源名单 |
+| Windows | `backup-config.ps1 -Out <文件> -PasswordFile <文件>`、`restore-config.ps1 -In <文件> -PasswordFile <文件>`（从标准输入读口令写 `-PasswordFile:-`） | 桥：`config.json`、`secret.hex`、`sql.json`、账套维护密钥、写入策略。API：`config\`、`keys\` 目录和 `api.env` 引用的文件，API 防火墙规则的来源名单。事件推送服务：`config\` 目录和 `config.json` 引用的文件 |
 | Linux | `u8co-api backup --dir <目录> --out <文件> --password-file <文件或->`、`u8co-api restore --dir <目录> --in <文件> --password-file <文件或->` | `setup` 生成的部署目录的 `.env`、`compose.yml`、`secrets/`、`keys/`、`config/`、`events/` |
 
 - 先看再还原：`-Inspect` / `--inspect` 列出备份时间、计算机、版本、文件，以及与本机不同的机器相关值，什么都不改。
@@ -1818,8 +1830,11 @@ groups:
 - 还原后就是备份时的配置：备份里没有的配置文件删掉（先在还原前备份里保留），没有的设置和防火墙来源名单也去掉。统计库、日志等运行数据不动。
 - Linux 上目录里有配置文件而 `.env` 缺失或是空的时，还原在改动之前拒绝（现有配置没法先备份）：找回 `.env`，或把这些文件移到别处再还原。备份里没有调用方密钥文件而设置用到它时，还原成空名单。
 - Linux 只认 `setup` 管理的部署目录：引用配置文件的设置（含分流桥路由和事件服务配置里引用的文件）要指向该目录的 `secrets/`、`keys/`、`config/`、`events/`，两个密钥在标准位置 `secrets/bridge.secret`、`keys/u8co-keys.json`。指向别处时备份和还原都拒绝，并列出这些设置。引用的文件或 `.env`、`compose.yml` 缺失、是链接或读不了时备份失败。
-- 机器相关的值：桥的 `u8Server`、`u8Home`、`listenPrefix`；API 的 `U8CO_BRIDGE_URL` 和监听地址、端口。缺省按备份还原，`-KeepMachineSettings` / `--keep-machine-settings` 保留本机的。Linux 上另列出因分流桥文件不同而改变桥地址的账套，分流桥文件总是按备份还原。
-- Windows 要求本机已装同版本或更高版本的服务；`-Part Bridge|Api` 只还原一部分。还原后检查两份配置、启动原来在运行的服务并做健康检查，任一步失败全部放回；放回文件、防火墙规则和启动服务各自进行，没成功的在错误里列出。分流文件引用的密钥一起备份；换了运行目录或原来在 `config\`、`keys\` 之外的，还原后改指新位置。
+- 机器相关的值：桥的 `u8Server`、`u8Home`、`listenPrefix`；API 的 `U8CO_BRIDGE_URL` 和监听地址、端口；Windows 事件推送服务的 `bridge.base_url` 和 `health.listen`。缺省按备份还原，`-KeepMachineSettings` / `--keep-machine-settings` 保留本机的。Linux 上另列出因分流桥文件不同而改变桥地址的账套，分流桥文件总是按备份还原。
+- Windows 要求本机已装同版本或更高版本的服务；`-Part Bridge|Api|Events` 只还原一部分。还原后检查各份配置、启动原来在运行的服务并做健康检查，任一步失败全部放回；放回文件、防火墙规则和启动服务各自进行，没成功的在错误里列出。分流文件引用的密钥一起备份；换了运行目录或原来在 `config\`、`keys\` 之外的，还原后改指新位置。
+- Windows 事件推送服务的状态库（已处理到哪里、还没送达的事件）不备份，还原时保留本机的。换了服务器时状态库是新的：从还原后的状态开始推送，这之前的变化和没送达的事件不会再发；要让现有数据重新发一遍，见[状态库丢失](events.md#状态库丢失)。
+- Windows 上还原后，本机某个服务的共享密钥与本机桥的不同时（如还原了更换密钥之前的备份），脚本在 `warnings` 里写明要执行的 `rotate-secret.ps1` 命令（含这一套安装的运行目录和服务名），不自动更换。
+- 第二套安装要用 `-EventsRoot` 给出事件推送服务的运行目录（没有装写 `none`）：省略时，只有桥和 API 服务都在缺省目录才处理缺省目录的事件推送服务。
 - Linux 还原后执行一次 `setup --check`；已有部署上的镜像版本保持不变。`--keep-machine-settings` 保留的桥地址同时写进 `events/config.json`。还原后 `docker compose up -d --force-recreate`。
 - 还原前现有配置用同一口令备份到运行目录（或部署目录）的 `backup/`。
 - 还原后的限制比现在宽时，逐项列出（`[放宽]`），并要求加 `-ConfirmWidening` / `--confirm-widening`，否则什么都不改。放宽指：调用方密钥或信任项变为可用、权限变多或换回旧密钥，账套增加或由只读变为可写，只读例外或环境变量定义的信任项改变（包括去掉账套声明等变量），写入策略放宽或不再启用，监听地址改为非本机地址（`U8CO_API_HOST` 没设时按缺省 `0.0.0.0`），`U8CO_ENABLED` 由停用变为启用，不再使用 HTTPS，防火墙放行地址增加，桥的账套维护接口启用（已启用时：可覆盖和删除的账套、允许调用的地址增加，受保护的账套减少），第二级写入启用，测试账套增加，权限自检启用，可查询其他操作员权限的操作员增加，事件推送地址新增或改变，`compose.yml` 改变。`-Inspect` / `--inspect` 只列出，不需要确认；空的部署目录上还原没有可比较的限制。
@@ -2333,7 +2348,7 @@ API 在调桥之前、桥在解密口令之前（登录前）各判定一次；�
 **Windows**（以管理员身份运行，管理工具调用同一脚本）：
 
 ```powershell
-.\set-policy.ps1 -Policy .\write-policy.json                        # 应用一份策略；- 为从标准输入读
+.\set-policy.ps1 -Policy .\write-policy.json                        # 应用一份策略；从标准输入读写 -Policy:-
 .\set-policy.ps1 -Policy .\write-policy.json -Confirm 801.add.sale_order.verify
 .\set-policy.ps1 -Freeze all -Reason "月末结账"                      # 或 -Freeze 801,802
 .\set-policy.ps1 -Unfreeze
@@ -2666,7 +2681,7 @@ API 的审计行包含 `type`（单据类型或路由族）、`op`、`outcome`�
 
 | 变量 | 覆盖 | 说明 |
 | --- | --- | --- |
-| `U8CO_EVENTS_CONFIG` | 配置文件路径 | 命令行 `--config` 优先；缺省 `/etc/u8co-events/config.json`（Windows：`%ProgramData%\U8Co\events\config.json`） |
+| `U8CO_EVENTS_CONFIG` | 配置文件路径 | 命令行 `--config` 优先；缺省 `/etc/u8co-events/config.json`（Windows：`%ProgramData%\U8Co\events\config\config.json`） |
 | `U8CO_EVENTS_STATE` | `state_path` | SQLite 状态库路径 |
 | `U8CO_EVENTS_SECRET_FILE` | `bridge.secret_file` | 桥的共享密钥文件 |
 | `U8CO_EVENTS_REDIS_PASSWORD_FILE` | `redis.password_file` | Redis 口令文件，只用于 `publisher.kind=redis` |

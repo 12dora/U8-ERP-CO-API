@@ -27,18 +27,13 @@ function Uninstall-Api {
     Assert-ApiTree $ServiceName
     if ($own) {
         [void](Stop-ApiService $ServiceName)
-        Remove-ServiceEntry $ServiceName 30
+        Remove-HostService $ServiceName
     } else {
         Write-Host "服务不存在"
+        Move-AppAside
     }
     Remove-RuleOnUninstall $ServiceName $own
-    foreach ($name in @("app.new", "app.old")) { Remove-AppDir $name }
-    if ([System.IO.Directory]::Exists((Get-RuntimePath "app"))) {
-        # 先改名再删：文件仍被占用时停在这里，不会只删掉一半。
-        Move-AppDir "app" "app.old"
-        Remove-AppDir "app.old"
-        Write-Host "已删除程序"
-    }
+    Clear-OldApp
     $script:Result["kept"] = $script:RuntimeRoot
     Write-Host ("保留 " + $script:RuntimeRoot + "（config、keys、data、logs）。确认不再使用后可手工删除")
     Write-Host "完成"

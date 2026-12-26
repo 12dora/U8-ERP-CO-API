@@ -214,12 +214,12 @@ def _push_url(text: str | None) -> str:
 
 
 def _shown(url: str) -> str:
-    """提示里的地址：查询串和账号部分可能带令牌，不显示。"""
+    """提示里的地址只到主机和端口：路径、查询串和账号部分可能带令牌。"""
     try:
         parts = urlsplit(url)
     except ValueError:
         return "（写法不对的地址）"
-    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
 def _push(old_text: str | None, new_text: str | None) -> list[str]:

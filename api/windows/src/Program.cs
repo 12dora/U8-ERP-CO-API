@@ -5,23 +5,23 @@ using System.Diagnostics;
 using System.ServiceProcess;
 using System.Threading;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     internal static class Program
     {
         // 委托要一直被引用，否则会被回收。
         static Native.ConsoleHandler _handler;
 
-        static int Main(string[] args)
+        public static int Run(string[] args, ServiceSpec spec)
         {
             try
             {
-                return Dispatch(HostOptions.Parse(args));
+                return Dispatch(HostOptions.Parse(args, spec));
             }
             catch (UsageException ex)
             {
                 Console.Error.WriteLine(ex.Message);
-                Console.Error.WriteLine(HostOptions.Usage);
+                Console.Error.WriteLine(HostOptions.Usage(spec));
                 return ExitCodes.Usage;
             }
             catch (SettingsException ex)
@@ -42,6 +42,8 @@ namespace U8Co.ApiHost
             {
                 case HostMode.SelfTest:
                     return SelfTest.RunAll();
+                case HostMode.Version:
+                    return SettingsCommands.Version();
                 case HostMode.GetSettings:
                     return SettingsCommands.Get(options);
                 case HostMode.SetSettings:
@@ -49,9 +51,9 @@ namespace U8Co.ApiHost
                 case HostMode.CheckConfig:
                     return SettingsCommands.Check(options);
                 case HostMode.Health:
-                    return RunPython(options, "u8co_api.healthcheck", new string[0]);
+                    return RunPython(options, options.Spec.HealthCommand);
                 case HostMode.Run:
-                    return RunPython(options, "u8co_api", options.RunArgs);
+                    return RunPython(options, HostConfig.ModuleCommand(options.Spec.Module, options.RunArgs));
                 case HostMode.Console:
                     return RunConsole(options);
                 default:
@@ -68,14 +70,14 @@ namespace U8Co.ApiHost
             }
         }
 
-        // 改设置和核对设置时用：除宿主自己的检查外，确认 API 服务能用这些设置启动。
+        // 改设置和核对设置时用：除宿主自己的检查外，确认服务能用这些设置启动。
         public static void RequireStartable(HostConfig config, string serviceName)
         {
             RequireValid(config);
-            string problem = config.StartProblem(serviceName);
-            if (problem.Length > 0)
+            CheckProblem problem = config.StartProblem(serviceName);
+            if (problem != null)
             {
-                throw new SettingsException("配置检查没有通过：" + problem);
+                throw new SettingsException("配置检查没有通过：" + problem.Text, problem.Code);
             }
         }
 
@@ -85,15 +87,20 @@ namespace U8Co.ApiHost
             {
                 throw new UsageException("服务方式只能由服务管理器启动；前台运行用 --console");
             }
-            ServiceBase.Run(new ApiService(options.ServiceName, options.Root));
+            ServiceBase.Run(new HostedService(options.Spec, options.ServiceName, options.Root));
             return ExitCodes.Ok;
         }
 
-        // 用 api.env 的设置运行一条命令，直接使用当前的标准输入输出。
-        static int RunPython(HostOptions options, string module, string[] rest)
+        // 用服务的设置运行一条命令，直接使用当前的标准输入输出。
+        static int RunPython(HostOptions options, string[] command)
         {
-            HostConfig config = HostConfig.Load(options.Root);
-            using (Process process = Process.Start(config.PythonStart(HostConfig.PythonArgs(module, rest))))
+            HostConfig config = HostConfig.Load(options.Spec, options.Root);
+            ProcessStartInfo info = config.PythonStart(HostConfig.PythonArgs(command));
+            if (options.Spec.CommandsReadSecrets)
+            {
+                info.EnvironmentVariables[HostConfig.ServiceSidName] = HostConfig.ServiceSid(options.ServiceName);
+            }
+            using (Process process = Process.Start(info))
             {
                 process.WaitForExit();
                 return process.ExitCode;
@@ -102,11 +109,11 @@ namespace U8Co.ApiHost
 
         static int RunConsole(HostOptions options)
         {
-            HostConfig config = HostConfig.Load(options.Root);
+            HostConfig config = HostConfig.Load(options.Spec, options.Root);
             RequireValid(config);
             using (EventWaitHandle stop = StopSignal(options.StopEvent))
             using (DailyLog log = new DailyLog(config.LogDir, config.LogDays, true))
-            using (ApiRunner runner = new ApiRunner(config, log))
+            using (PythonRunner runner = new PythonRunner(config, log))
             {
                 _handler = delegate
                 {
@@ -114,6 +121,7 @@ namespace U8Co.ApiHost
                     return true;
                 };
                 Native.SetConsoleCtrlHandler(_handler, true);
+                runner.ServiceSid = HostConfig.ServiceSid(options.ServiceName);
                 runner.Start();
                 if (WaitHandle.WaitAny(new[] { stop, runner.Exited }) == 1)
                 {

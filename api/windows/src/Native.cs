@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace U8Co.ApiHost
+namespace U8Co.ServiceHost
 {
     // 只用 Windows 8.1 起就有的函数。
     internal static class Native
