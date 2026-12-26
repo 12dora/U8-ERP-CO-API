@@ -24,6 +24,8 @@ namespace U8Co
             Errors();
             // 签名检查的结论、健康检查的 auth、按计算机汇总的连接情况（PeersSelfTest）。
             PeersSelfTest.Run();
+            // 主机探测里的 U8 版本、目录说明和签名问题清单。
+            ProbeU8SelfTest.Run();
         }
 
         static void Expect(string name, bool ok)
@@ -95,6 +97,7 @@ namespace U8Co
             facts.DotNetRelease = 533320;
             facts.PowerShell = "5.1.1";
             facts.U8Home = @"C:\U8SOFT";
+            facts.LoginFileVersion = "18.0.0.1";
             facts.U8Server = "APPHOST";
             facts.LicenseServer = "APPHOST";
             facts.Products.Add(new Dictionary<string, object>());

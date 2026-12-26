@@ -204,6 +204,13 @@ namespace U8Co
             plan.Memo = first != null && CoRows.Col(src, "cPBVMemo").Length > 0 ? CoRows.Col(src, "cPBVMemo") : null;
         }
 
+        // 事务里锁住后按重读的授权复查：功能权限（同入口的规则）和数据权限。
+        internal static void Recheck(PermContext perm, ManPlan plan)
+        {
+            PermCheck.RequireRule(perm, PermRegistry.ForKey(PuSettleManReq.CreateRule));
+            RequireData(perm, plan);
+        }
+
         // 数据权限：按算好的结算行逐行查。事务前的预算和事务里锁住后重算的结果都要过。
         internal static void RequireData(PermContext perm, ManPlan plan)
         {

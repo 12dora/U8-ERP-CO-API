@@ -21,6 +21,10 @@ namespace U8Co
         public int DotNetRelease;
         public string PowerShell;
         public string U8Home;
+        // --u8-home 指定的目录不能用的原因。
+        public string HomeProblem;
+        // U8 登录组件的文件版本。
+        public string LoginFileVersion;
         // 另一处也像 U8 安装目录（登记位置与缺省位置不同）。
         public string OtherHome;
         public string U8Server;
@@ -67,6 +71,7 @@ namespace U8Co
                 bool app = File.Exists(Path.Combine(facts.U8Home, @"AppServer\UFSoft.U8.Framework.Login.BO.config"));
                 facts.U8Server = app ? Environment.MachineName : null;
                 facts.LicenseServer = LicenseServer.TryFromBoConfig(facts.U8Home);
+                facts.LoginFileVersion = U8Version.LoginFileVersion(facts.U8Home);
             }
             facts.Products = Products();
             facts.Signatures = SigCheck.RunReport();
@@ -106,6 +111,7 @@ namespace U8Co
             if (homeGiven)
             {
                 facts.U8Home = IsHome(Paths.U8Home) ? Paths.U8Home : null;
+                facts.HomeProblem = facts.U8Home == null ? HomeProblem(Paths.U8Home) : null;
                 return;
             }
             string registered = RegisteredHome();
@@ -120,6 +126,11 @@ namespace U8Co
         static bool IsHome(string dir)
         {
             return Directory.Exists(Path.Combine(dir, @"EAI\XML\RsXml"));
+        }
+
+        static string HomeProblem(string dir)
+        {
+            return Directory.Exists(dir) ? dir + " 下没有 EAI\\XML\\RsXml，不是 U8 安装目录" : "目录不存在：" + dir;
         }
 
         static string RegisteredHome()

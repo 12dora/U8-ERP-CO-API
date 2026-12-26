@@ -120,12 +120,8 @@ namespace U8Co
             return rd;
         }
 
-        internal static void CheckLines(object[] lines, int max)
-        {
-            CheckLines(lines, max, null);
-        }
-
-        static void CheckLines(object[] lines, int max, Predicate<string> more)
+        // more 是本来源在共有键之外另收的键，没有时为 null。
+        internal static void CheckLines(object[] lines, int max, Predicate<string> more)
         {
             if (lines == null || lines.Length < 1 || lines.Length > max)
             {

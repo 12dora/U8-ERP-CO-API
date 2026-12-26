@@ -30,7 +30,7 @@ namespace U8Co
         // 发货单上生产日期列叫 dMDate，其余单据叫 dMadeDate。
         const string ShipMade = "dMDate";
 
-        // 蓝字来源（采购订单、到货单）生成入库行时请求可给的批次列：仓库收货时录入。
+        // 蓝字来源（采购订单、到货单、来料检验单、来料不良品处理单）生成入库行时请求可给的批次列：仓库收货时录入。
         static readonly string[] ReceivedCols = new string[] { "dmadedate", "dvdate", "imassdate", "cmassunit" };
 
         // 结存记录依次是 c0..c6，单据行上的列名同序。

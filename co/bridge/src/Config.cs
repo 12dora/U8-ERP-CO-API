@@ -44,6 +44,14 @@ namespace U8Co
         public byte[] EncKey;
         public string SqlUser;
         public string SqlPassword;
+        // sql.json 的 server，没写时为 null；取地址用 SqlAddress。
+        public string SqlServer;
+
+        // 专用登录连接的 SQL Server 地址，只有这一处取值。带 U8 登录的请求沿用登录对象连接串里的地址。
+        public string SqlAddress
+        {
+            get { return SqlServer ?? U8Server; }
+        }
         // 线程和队列。缺省即可，config.json 不必写这些键。
         public int StaWorkers = 4;
         public int ReadWorkers = 4;
@@ -164,7 +172,7 @@ namespace U8Co
             LineCap.ConfigKey
         };
 
-        static readonly string[] SqlKeys = new string[] { "user", "password" };
+        static readonly string[] SqlKeys = new string[] { "user", "password", "server" };
 
         // 只在进程启动时读。请求中途换文件不会半新半旧，重启才生效。
         public static BridgeConfig Load()

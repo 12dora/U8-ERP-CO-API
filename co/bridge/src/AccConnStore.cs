@@ -9,18 +9,22 @@ namespace U8Co
     // 账套 SQL 连接串缓存（仅存内存，绝不写日志、审计和响应）：
     // 1) 供无操作员登录的只读元信息路由（如 GET meta/settings_fingerprint?acc=…）获取目标账套库的 SqlClient 连接串；
     // 2) 供账套维护（accounts/*）经 ResolveServerConn 获取指向 master 库的维护用 SqlClient 连接串（与 U8 系统管理同源）。
-    // 种子连接串优先级：① sql.json 配置的桥专用登录 + u8Server；② 本账套最近一次成功登录记录的连接串；
+    // 种子连接串优先级：① sql.json 配置的桥专用登录 + BridgeConfig.SqlAddress；② 本账套最近一次成功登录记录的连接串；
     // ③ 进程内任一已登录账套（或 LicenseState）的连接串。ResolveSqlClient 每次经 UFSYSTEM..UA_AccountDatabase 解析当前年度库
     // （带时限缓存）并替换库名；ResolveServerConn 始终将库名切换为 master（SQL 内显式写 UFSystem / 目标库名）。
     internal static class AccConnStore
     {
         public const string NoMaintenanceSeedHint = "需先有一次 U8 登录";
         public const string NoSysAdminSeedHint = "请确认 U8 应用服务器数据库登录具备 sysadmin 权限";
-        public const string NeedLoginForSysAdminHint = "当前 sql.json 登录无 sysadmin 权限，需先有一次 U8 登录或调整数据库权限";
-        const int ProbeTimeoutSeconds = 10;
+        public const string NeedLoginForSysAdminHint = "账套维护需要 sysadmin，配置了 sql.json 时只能用它的登录；要用账套维护就删去 sql.json";
+        internal const int ProbeTimeoutSeconds = 10;
         const int MaintenanceConnectTimeoutSeconds = 15;
+        // 同一账套的年度库里排在最前的是当前年度库。
+        const string YearOrder = "CASE WHEN d.iEndYear IS NULL THEN 1 ELSE 0 END DESC, d.iBeginYear DESC";
         const string DbYearSql = "SELECT TOP 1 CONVERT(varchar(10), d.iBeginYear) FROM UFSYSTEM..UA_AccountDatabase d "
-            + "WHERE d.cAcc_Id=@acc ORDER BY CASE WHEN d.iEndYear IS NULL THEN 1 ELSE 0 END DESC, d.iBeginYear DESC";
+            + "WHERE d.cAcc_Id=@acc ORDER BY " + YearOrder;
+        const string AllYearsSql = "SELECT RTRIM(d.cAcc_Id), CONVERT(varchar(10), d.iBeginYear) FROM UFSYSTEM..UA_AccountDatabase d "
+            + "ORDER BY d.cAcc_Id, " + YearOrder;
 
         static readonly object Gate = new object();
         static readonly Dictionary<string, string> ByAcc = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -274,6 +278,29 @@ namespace U8Co
             }
         }
 
+        // 全部账套的年度库：每项是账套号和库名，同一账套的当前年度库在前。登记不完整的行跳过。
+        internal static List<string[]> YearDatabases(SqlConnection conn)
+        {
+            List<string[]> found = new List<string[]>();
+            using (SqlCommand cmd = new SqlCommand(AllYearsSql, conn))
+            {
+                cmd.CommandTimeout = ProbeTimeoutSeconds;
+                using (SqlDataReader reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        string acc = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                        string year = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
+                        if (acc.Length == 3 && AllDigits(acc) && year.Length == 4 && AllDigits(year))
+                        {
+                            found.Add(new string[] { acc, AccountCopyData.Current.FormatDataDb(acc, year) });
+                        }
+                    }
+                }
+            }
+            return found;
+        }
+
         static string QueryBeginYear(string sqlConn, string acc)
         {
             StaWorker.BeginBgSql();
@@ -304,11 +331,11 @@ namespace U8Co
 
         internal static string SqlFallbackSeed(BridgeConfig cfg)
         {
-            if (cfg == null || string.IsNullOrEmpty(cfg.SqlUser) || string.IsNullOrEmpty(cfg.U8Server))
+            if (cfg == null || string.IsNullOrEmpty(cfg.SqlUser) || string.IsNullOrEmpty(cfg.SqlAddress))
             {
                 return null;
             }
-            return "Provider=SQLOLEDB;Data Source=" + cfg.U8Server + ";Initial Catalog=UFSystem;User ID="
+            return "Provider=SQLOLEDB;Data Source=" + cfg.SqlAddress + ";Initial Catalog=UFSystem;User ID="
                 + cfg.SqlUser + ";Password=" + (cfg.SqlPassword ?? "");
         }
 

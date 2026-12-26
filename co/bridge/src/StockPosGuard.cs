@@ -24,11 +24,15 @@ namespace U8Co
             return row == null ? 0 : CoRows.AsId(CoRows.Col(row, "n"));
         }
 
-        // 在自己的事务里删除一张库存单据：清货位、清序列号、Delete、核对，一起提交或回滚。
+        // 在自己的事务里删除一张库存单据：清序列号、清货位、Delete、核对，一起提交或回滚。
+        // 次序不能反：行上还有序列号时 U8 拒绝清货位（「已经指定序列号!不能清除货位!」）。
         public static void RunDelete(WorkContext ctx, object co, StockAt at, VoucherKind kind, int id)
         {
-            ClearBins(ctx, co, at, kind, id);
-            StockSnDel.Run(ctx, at, kind, id, delegate { StockCall.RunAt(ctx, co, at); });
+            StockSnDel.Run(ctx, at, kind, id, delegate
+            {
+                ClearBins(ctx, co, at, kind, id);
+                StockCall.RunAt(ctx, co, at);
+            });
         }
 
         // 库存删除（StockCo.Delete）：Before 里有货位记录就 ClearPosition 并把 Delete 的 bList 改成 true，

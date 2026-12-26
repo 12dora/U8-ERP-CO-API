@@ -58,7 +58,8 @@ namespace U8Co
             job.Before = OpenLines(conn, job);
             if (job.Sign < 0)
             {
-                // 开始事务之前查过一次；部门、客户、仓库等可能在那之后改过，按锁住的单据再查，然后才带出来源信息。
+                // 开始事务之前查过一次；单据和授权在等锁期间都可能改过：重读授权，按锁住的单据再查，然后才带出来源信息。
+                PermCheck.Reload(ctx);
                 PermRead.Require(ctx, job.Src, job.DlId);
             }
             RefuseDispatch(header, job.Sign);

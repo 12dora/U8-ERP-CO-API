@@ -15,6 +15,28 @@ namespace U8Co
             CheckRules();
             CheckSql();
             CheckWiring();
+            CheckRecheck();
+        }
+
+        // 锁后复查：功能权限已收回时 403，即使数据权限不受限。
+        static void CheckRecheck()
+        {
+            ManRow row = new ManRow();
+            row.Rd = Rd(11, 1m, 0m, 9m, 9m, "A");
+            ManPlan plan = Plan(new List<ManRow> { row });
+            PermContext perm = new PermContext();
+            string refused = "";
+            try
+            {
+                PuSettleManGate.Recheck(perm, plan);
+            }
+            catch (BridgeException ex)
+            {
+                refused = ex.Status + " " + ex.Message;
+            }
+            Expect("man recheck function", refused == "403 没有采购手工结算权限");
+            perm.Funcs.Add("PU040302");
+            PuSettleManGate.Recheck(perm, plan);
         }
 
         static void CheckParse()

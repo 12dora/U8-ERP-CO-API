@@ -14,6 +14,8 @@ namespace U8Co
         static readonly Regex PrefixPattern = new Regex(
             @"^http://(\+|\*|[A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})/u8co/$", RegexOptions.CultureInvariant);
 
+        const int MaxAddress = 255;
+
         public static void CheckPrefix(string prefix)
         {
             Match m = prefix == null ? Match.Empty : PrefixPattern.Match(prefix);
@@ -37,18 +39,37 @@ namespace U8Co
         // U8 应用服务器：原样交给 U8Login.Login 的服务器参数。只挡明显写错的值。
         public static void CheckServer(string server)
         {
-            if (server == null || server.Length == 0 || server.Length > 255)
+            if (server == null || server.Length == 0 || server.Length > MaxAddress)
             {
                 throw new InvalidOperationException("u8Server 不能为空：填 U8 应用服务器的计算机名或 IP");
             }
+            if (!PlainAddress(server))
+            {
+                throw new InvalidOperationException("u8Server 无效：不能含空白、引号、分号等字符");
+            }
+        }
+
+        // sql.json 的 server（SQL Server 地址）：地址会拼进连接串，字符限制与 u8Server 相同。
+        public static void CheckSqlServer(string server)
+        {
+            if (server.Length > MaxAddress || !PlainAddress(server))
+            {
+                throw new InvalidOperationException(
+                    "sql.json 的 server 无效：写成 地址、地址,端口 或 地址\\实例，不能含空白、引号、分号等字符，至多 255 个字符");
+            }
+        }
+
+        static bool PlainAddress(string server)
+        {
             for (int i = 0; i < server.Length; i++)
             {
                 char c = server[i];
                 if (char.IsWhiteSpace(c) || char.IsControl(c) || "\"';<>&|".IndexOf(c) >= 0)
                 {
-                    throw new InvalidOperationException("u8Server 无效：不能含空白、引号、分号等字符");
+                    return false;
                 }
             }
+            return true;
         }
 
         // 账套白名单。空数组表示一个账套都不放行。

@@ -24,11 +24,11 @@ namespace U8Co
             return InsertRej(ctx, kind, job);
         }
 
-        // 登录前校验：表头同参照来料检验单（必须有仓库），表体 1 到 LineCap.MaxLines 行，只收 source_line_id、quantity、cbatch、cbmemo、cposition。
+        // 登录前校验：表头同参照来料检验单（必须有仓库），表体 1 到 LineCap.MaxLines 行，收 source_line_id、quantity、cbatch、cbmemo、cposition、项目，以及批次日期（StockLotDates.ReceivedKey）。
         internal static void CheckRej(WorkItem item, Dictionary<string, object> head, GenSource[] sources)
         {
             CheckInHead(head);
-            GenSources.Each(item, sources, delegate(GenSource one) { MfgReq.CheckLines(one.Lines, LineCap.MaxLines); });
+            GenSources.Each(item, sources, delegate(GenSource one) { MfgReq.CheckLines(one.Lines, LineCap.MaxLines, StockLotDates.ReceivedKey); });
         }
 
         static RejInJob LoadRej(WorkContext ctx, Dictionary<string, object> head, GenSource[] sources)
@@ -96,7 +96,7 @@ namespace U8Co
         static RejInLine RejInLineOf(object conn, RejInDoc doc, int rejectId, object raw)
         {
             Dictionary<string, object> rej = doc.Rej;
-            Dictionary<string, object> line = MfgReq.LineOf(raw, true);
+            Dictionary<string, object> line = MfgReq.LineOf(raw, true, StockLotDates.ReceivedKey);
             RejInLine item = new RejInLine();
             item.Doc = doc;
             item.Id = MfgReq.LineId(line);
@@ -106,14 +106,19 @@ namespace U8Co
             item.Batch = Or(Text(line, "cbatch"), Or(CoRows.Col(item.Src, "DimBatch"), RejHeadBatch(rej, item.Src)));
             item.Memo = Text(line, "cbmemo");
             item.Pos = Text(line, "cposition");
+            item.Raw = line;
             return item;
         }
 
         // 处理单表头批号只属于检验时的存货；降级到别的存货时不沿用。
         static string RejHeadBatch(Dictionary<string, object> rej, Dictionary<string, object> src)
         {
-            bool same = string.Compare(CoRows.Col(src, "InvCode"), CoRows.Col(rej, "CINVCODE"), true, CultureInfo.InvariantCulture) == 0;
-            return same ? CoRows.Col(rej, "CBATCH") : "";
+            return SameInv(rej, src) ? CoRows.Col(rej, "CBATCH") : "";
+        }
+
+        static bool SameInv(Dictionary<string, object> rej, Dictionary<string, object> src)
+        {
+            return string.Compare(CoRows.Col(src, "InvCode"), CoRows.Col(rej, "CINVCODE"), true, CultureInfo.InvariantCulture) == 0;
         }
 
         static ApiResult InsertRej(WorkContext ctx, VoucherKind kind, RejInJob job)
@@ -212,6 +217,7 @@ namespace U8Co
                 {
                     RejInDoc doc = job.Lines[i].Doc;
                     StampRejLine(dom, row, schema, job.Lines[i]);
+                    CarryShelf(conn, dom, row, schema, SameInv(doc.Rej, job.Lines[i].Src) ? doc.Arr : null, job.Lines[i].Raw);
                     if (job.Sources.Length > 1)
                     {
                         // 表头到货单号可能为空，行上写明各自的到货单。
@@ -326,6 +332,7 @@ namespace U8Co
             public string Batch;
             public string Memo;
             public string Pos;
+            public Dictionary<string, object> Raw;
             public Dictionary<string, object> Src;
         }
     }

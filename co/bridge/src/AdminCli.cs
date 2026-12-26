@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace U8Co
 {
-    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--errors、--peers、--write-policy。
+    // 安装程序和管理工具用的命令行：--probe-host、--login-check、--set-access、--diagnose、--errors、--peers、--write-policy、--database。
     // --json 时标准输出恰好一行纯 ASCII JSON，否则是简短中文。
     // 退出码：0 成功，1 意外错误（命令行写法错误也是 1），2 执行了但结果为否，3 需要管理员身份或无权读写。
     internal static class AdminCli
@@ -20,7 +20,7 @@ namespace U8Co
 
         public static readonly string[] Modes = new string[]
         {
-            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, WritePolicyCli.Mode
+            "--probe-host", "--login-check", "--set-access", "--diagnose", "--errors", Peers.Mode, WritePolicyCli.Mode, DatabaseCli.Mode
         };
 
         public static bool Owns(string mode)
@@ -28,9 +28,15 @@ namespace U8Co
             return Array.IndexOf(Modes, mode) >= 0;
         }
 
+        // 带子命令的管理命令的子命令；其他开关返回 null。
+        internal static string[] Verbs(string mode)
+        {
+            return mode == WritePolicyCli.Mode ? WritePolicyCli.Verbs : mode == DatabaseCli.Mode ? DatabaseCli.Verbs : null;
+        }
+
         internal static bool NeedsAdmin(string mode)
         {
-            return mode == "--login-check" || mode == "--set-access" || mode == "--diagnose" || mode == WritePolicyCli.Mode;
+            return mode == "--login-check" || mode == "--set-access" || mode == "--diagnose" || Verbs(mode) != null;
         }
 
         public static int Run(BridgeArgs opts)
@@ -91,6 +97,8 @@ namespace U8Co
                     return Peers.Run(opts);
                 case WritePolicyCli.Mode:
                     return WritePolicyCli.Run(opts);
+                case DatabaseCli.Mode:
+                    return DatabaseCli.Run(opts);
                 default:
                     return RecentErrors.Run(opts);
             }

@@ -58,7 +58,7 @@ namespace U8Co
                     throw new BridgeException(409, "u8_rejected", msg);
                 }
                 ManPlan plan = PuSettleManGate.Build(ctx.Conn, lines, date, true);
-                PuSettleManGate.RequireData(PermCheck.Of(ctx), plan);
+                PuSettleManGate.Recheck(PermCheck.Reload(ctx), plan);
                 int psvid = Write(ctx, kind, plan);
                 StockCall.AfterCheck(ctx, delegate(object conn) { Verify(conn, plan, psvid, before); },
                     "PSVID " + psvid.ToString(CultureInfo.InvariantCulture));

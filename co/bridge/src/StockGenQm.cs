@@ -24,7 +24,7 @@ namespace U8Co
             + " h.cPersonCode, h.cPTCode, h.cBusType, h.cexch_name,"
             + " convert(varchar(40), convert(decimal(28,10), isnull(h.iExchRate,1))) as nflat,"
             + " convert(varchar(40), h.iTaxRate) as iTaxRate, s.cbCloser as ArrCloser,"
-            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID"
+            + " convert(varchar(20), s.iPOsID) as PoLine, p.cPOID," + ArrCopySql
             + " from PU_ArrivalVouchs s join PU_ArrivalVouch h on h.ID=s.ID"
             + " left join PO_Podetails d on d.ID=s.iPOsID left join PO_Pomain p on p.POID=d.POID where s.Autoid=?";
         const string PoLineSql = "select ID, cInvCode, iUnitPrice, iTaxPrice, iPerTaxRate, bTaxCost from PO_Podetails where ID=?";
@@ -112,7 +112,7 @@ namespace U8Co
 
         static QmIn AskQm(GenSource source, object raw, Dictionary<string, object> qm, bool merged)
         {
-            Dictionary<string, object> line = MfgReq.LineOf(raw, true);
+            Dictionary<string, object> line = MfgReq.LineOf(raw, true, StockLotDates.ReceivedKey);
             int lineId = MfgReq.LineId(line);
             QmIn job = new QmIn();
             job.Id = source.Id;
@@ -122,6 +122,7 @@ namespace U8Co
             job.Batch = Or(Text(line, "cbatch"), CoRows.Col(qm, "CBATCH"));
             job.Memo = Text(line, "cbmemo");
             job.Pos = Text(line, "cposition");
+            job.Raw = line;
             return job;
         }
 
@@ -170,7 +171,7 @@ namespace U8Co
                 {
                     throw BridgeException.BadField("lines", "非合并检验的检验单只能有 1 行");
                 }
-                if (MfgReq.LineId(MfgReq.LineOf(source.Lines[0], true)) != source.Id)
+                if (MfgReq.LineId(MfgReq.LineOf(source.Lines[0], true, StockLotDates.ReceivedKey)) != source.Id)
                 {
                     throw new BridgeException(400, "bad_request", "明细行不存在");
                 }
@@ -348,6 +349,7 @@ namespace U8Co
                 Copy(dom, row, schema, "cbatch", job.Batch);
                 Copy(dom, row, schema, "cposition", job.Pos);
                 Copy(dom, row, schema, "cbmemo", job.Memo);
+                CarryShelf(conn, dom, row, schema, job.Arr, job.Raw);
                 StockUnits.ApplySource(conn, dom, row, qm, schema);
             }
             finally
@@ -387,6 +389,7 @@ namespace U8Co
             public string Batch;
             public string Memo;
             public string Pos;
+            public Dictionary<string, object> Raw;
             public Dictionary<string, object> Qm;
             public Dictionary<string, object> Arr;
             public Dictionary<string, object> Po;

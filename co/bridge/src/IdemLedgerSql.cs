@@ -59,8 +59,8 @@ namespace U8Co
             + " doc_id nvarchar(64) NULL, doc_code nvarchar(64) NULL, created_utc datetime2 NOT NULL,"
             + " CONSTRAINT pk_co_idem_mark PRIMARY KEY (caller, acc, idem_key))";
 
-        const string CreateIndexSql = "IF NOT EXISTS (SELECT 1 FROM [{D}].sys.indexes"
-            + " WHERE object_id = OBJECT_ID(N'{T}') AND name = N'ix_co_idem_mark_created')"
+        const string IndexFrom = " FROM [{D}].sys.indexes WHERE object_id = OBJECT_ID(N'{T}') AND name = N'ix_co_idem_mark_created'";
+        const string CreateIndexSql = "IF NOT EXISTS (SELECT 1" + IndexFrom + ")"
             + " CREATE INDEX ix_co_idem_mark_created ON {T} (created_utc)";
 
         // 主键三列都是二进制排序规则才算建好；不符的旧表按 docs/configuration.md「幂等台账」迁移，保留原有的行。
@@ -78,23 +78,47 @@ namespace U8Co
             return CreateTableSql + "\n" + CreateIndexSql + "\n" + PruneSql;
         }
 
+        // 由 DBA 建库建表时依次执行的语句（--database script）：建库、建表、建索引，都可以重复执行。
+        internal static string[] SetupStatements()
+        {
+            return new string[] { Sql(CreateDbSql), Sql(CreateTableSql), Sql(CreateIndexSql) };
+        }
+
         internal static string Sql(string text)
         {
             return text.Replace("{T}", IdemLedger.QualifiedTable).Replace("{D}", IdemLedger.Name);
         }
 
         // 建库要求登录有 CREATE DATABASE 权限（U8 登录对象给的连接通常是 sa）；没有时抛出，按台账不可用处理。
-        // 低权限登录（sql.json）由 DBA 先按 docs/configuration.md「幂等台账」的脚本建好库表并授权，这里只核对。
+        // 低权限登录（sql.json）由 DBA 先用 --database script 生成的脚本建好库表并授权，这里只核对。
         public void Ensure(object conn)
         {
             GlSql.Exec(conn, Sql(CreateDbSql), new object[0]);
             GlSql.Exec(conn, Sql(CreateTableSql), new object[0]);
             GlSql.Exec(conn, Sql(CreateIndexSql), new object[0]);
-            string n = Rows.Scalar(conn, Sql(CollationSql), new object[0]);
-            if (n == null || n.Trim() != "3")
+            string problem = SchemaProblem(Rows.Scalar(conn, SchemaQuery(), new object[0]));
+            if (problem != null)
             {
-                throw new IdemLedgerSchemaException("幂等台账表的主键列不是 " + KeyCollation + " 排序规则，请按配置说明「幂等台账」迁移，不要删除旧表");
+                throw new IdemLedgerSchemaException(problem);
             }
+        }
+
+        // 台账表结构的只读核对（Ensure 和 --database test 共用）：查询结果交给 SchemaProblem，表结构可用时返回 null。
+        internal static string SchemaQuery()
+        {
+            return Sql(CollationSql);
+        }
+
+        // --database test 用：低权限登录建不了索引，缺了第一次写入就失败（Ensure），要由 DBA 再执行授权脚本。结果为 "0" 时缺。
+        internal static string IndexQuery()
+        {
+            return Sql("SELECT COUNT(*) AS n" + IndexFrom);
+        }
+
+        internal static string SchemaProblem(string keyColumns)
+        {
+            return keyColumns != null && keyColumns.Trim() == "3" ? null
+                : "幂等台账表的主键列不是 " + KeyCollation + " 排序规则，请按配置说明「幂等台账」迁移，不要删除旧表";
         }
 
         // 一批：删掉 keepDays 天前的行，返回删了几行。

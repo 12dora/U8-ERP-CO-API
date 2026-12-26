@@ -10,7 +10,9 @@ namespace U8Co
             "用法: u8co-bridge.exe [--console|--selftest|--check-config [--json]|--check-signatures [--strict]|--check-compat [--strict]|--compat-accept [--note <备注>]|--dump-meta [--out <文件>]] [--root <运行目录>] [--service-name <服务名>] [--u8-home <U8 安装目录>]\r\n"
             + "管理命令（均可加 --json）: --probe-host | --login-check --acc <账套> --year <年度> --operator <操作员> [--date <日期>] | "
             + "--set-access | --diagnose --out <文件.zip> | --errors --last <条数> | --peers\r\n"
-            + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]";
+            + "  | --write-policy show|check|set [--confirm <项,项>] [--expect <SHA-256>|none] | --write-policy draft --freeze all|<账套,账套>|none [--reason <原因>]\r\n"
+            + "  | --database show|test | --database clear [--expect <SHA-256>|none] | --database set [--force] [--expect <SHA-256>|none]"
+            + "  | --database script [--user <登录名>]";
 
         static int Main(string[] args)
         {
@@ -143,15 +145,20 @@ namespace U8Co
         public string Out;
         // 管理命令的 --json
         public bool Json;
+        // --database set 的 --force
+        public bool Force;
         readonly Dictionary<string, string> _values = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // 只跟一个模式的取值开关。
+        // 取值开关跟哪个模式。
         static readonly Dictionary<string, string> ValueOwners = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "--acc", "--login-check" }, { "--year", "--login-check" }, { "--operator", "--login-check" },
             { "--date", "--login-check" }, { "--last", "--errors" },
             { WritePolicyCli.Mode, WritePolicyCli.Mode }, { "--confirm", WritePolicyCli.Mode },
-            { "--expect", WritePolicyCli.Mode }, { "--freeze", WritePolicyCli.Mode }, { "--reason", WritePolicyCli.Mode }
+            { "--freeze", WritePolicyCli.Mode }, { "--reason", WritePolicyCli.Mode },
+            { DatabaseCli.Mode, DatabaseCli.Mode }, { "--user", DatabaseCli.Mode },
+            // 带子命令的管理命令共用
+            { "--expect", null }
         };
 
         // 上面这些开关的值；没给返回 null。
@@ -191,10 +198,15 @@ namespace U8Co
         {
             foreach (string flag in _values.Keys)
             {
-                if (ValueOwners[flag] != Mode)
+                string owner = ValueOwners[flag];
+                if (owner == null ? AdminCli.Verbs(Mode) == null : owner != Mode)
                 {
                     return false;
                 }
+            }
+            if (Force && Mode != DatabaseCli.Mode)
+            {
+                return false;
             }
             return !Json || Mode == ConfigCheckCli.Mode || AdminCli.Owns(Mode);
         }
@@ -203,9 +215,9 @@ namespace U8Co
         int Take(string[] args, int i)
         {
             string flag = args[i].ToLowerInvariant();
-            if (flag == WritePolicyCli.Mode)
+            if (AdminCli.Verbs(flag) != null)
             {
-                return TakeVerb(args, i);
+                return TakeVerb(args, i, flag);
             }
             if (IsMode(flag))
             {
@@ -226,6 +238,11 @@ namespace U8Co
                 Json = true;
                 return 1;
             }
+            if (flag == "--force")
+            {
+                Force = true;
+                return 1;
+            }
             if (i + 1 >= args.Length)
             {
                 return 0;
@@ -233,15 +250,15 @@ namespace U8Co
             return TakeValue(flag, args[i + 1]);
         }
 
-        // --write-policy 后面跟子命令。
-        int TakeVerb(string[] args, int i)
+        // --write-policy、--database 后面跟子命令。
+        int TakeVerb(string[] args, int i, string mode)
         {
             string verb = i + 1 < args.Length ? args[i + 1].ToLowerInvariant() : null;
-            if (Mode.Length > 0 || Array.IndexOf(WritePolicyCli.Verbs, verb) < 0)
+            if (Mode.Length > 0 || Array.IndexOf(AdminCli.Verbs(mode), verb) < 0)
             {
                 return 0;
             }
-            Mode = WritePolicyCli.Mode;
+            Mode = mode;
             _values[Mode] = verb;
             return 2;
         }

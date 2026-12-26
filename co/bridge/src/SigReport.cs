@@ -11,6 +11,7 @@ namespace U8Co
     internal static class SigReport
     {
         const int AuditProblems = 30;
+        const int BrokenRows = 50;
 
         public static string Summary(List<SigEntry> entries)
         {
@@ -18,7 +19,7 @@ namespace U8Co
             int bad = 0;
             foreach (string status in features.Values)
             {
-                if (status == "mismatch" || status == "missing")
+                if (IsBroken(status))
                 {
                     bad++;
                 }
@@ -34,6 +35,53 @@ namespace U8Co
             body["counts"] = Counts(entries);
             body["features"] = Features(entries);
             return body;
+        }
+
+        static bool IsBroken(string status)
+        {
+            return status == "mismatch" || status == "missing";
+        }
+
+        // Build 的结果里不匹配或缺失的功能（unknown 不算），至多 50 项：功能、名称、组件成员、受影响的路由。
+        public static List<object> Broken(Dictionary<string, object> report)
+        {
+            List<object> rows = new List<object>();
+            object value;
+            Dictionary<string, object> features = report != null && report.TryGetValue("features", out value)
+                ? value as Dictionary<string, object> : null;
+            if (features == null)
+            {
+                return rows;
+            }
+            foreach (KeyValuePair<string, object> pair in features)
+            {
+                Dictionary<string, object> one = (Dictionary<string, object>)pair.Value;
+                if (rows.Count < BrokenRows && IsBroken((string)one["status"]))
+                {
+                    rows.Add(BrokenRow(pair.Key, one));
+                }
+            }
+            return rows;
+        }
+
+        static Dictionary<string, object> BrokenRow(string feature, Dictionary<string, object> one)
+        {
+            List<object> components = new List<object>();
+            foreach (Dictionary<string, object> entry in (List<object>)one["entries"])
+            {
+                string member = (string)entry["member"];
+                string name = (string)entry["progid"] + (member.Length == 0 ? "" : "." + member);
+                if (IsBroken((string)entry["status"]) && !components.Contains(name))
+                {
+                    components.Add(name);
+                }
+            }
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["feature"] = feature;
+            row["title"] = one["title"];
+            row["components"] = components;
+            row["routes"] = one["routes"];
+            return row;
         }
 
         static Dictionary<string, string> FeatureStatus(List<SigEntry> entries)
@@ -81,7 +129,7 @@ namespace U8Co
             return counts;
         }
 
-        // 每个功能：status、受影响的路由（只列非 ok 的行涉及的）、非 ok 或带提示的行。
+        // 每个功能：名称 title、status、受影响的路由（只列非 ok 的行涉及的）、非 ok 或带提示的行。
         static Dictionary<string, object> Features(List<SigEntry> entries)
         {
             Dictionary<string, string> status = FeatureStatus(entries);
@@ -89,6 +137,7 @@ namespace U8Co
             foreach (KeyValuePair<string, string> pair in status)
             {
                 Dictionary<string, object> one = new Dictionary<string, object>();
+                one["title"] = SigTitles.Of(pair.Key);
                 one["status"] = pair.Value;
                 one["routes"] = AffectedRoutes(entries, pair.Key);
                 one["entries"] = Interesting(entries, pair.Key);

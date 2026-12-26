@@ -64,6 +64,11 @@ namespace U8Co
             head["cdefine1"] = "DEMO-001";
             object[] many = Many(LineCap.Default);
             Check(head, many);
+            foreach (string name in StockLotDates.ReceivedColumns())
+            {
+                Check(Head("01"), new object[] { With(Line(11, 3m), name, "1") });
+                StockGen.CheckQm(null, Head("01"), GenSources.Of(null, 7, new object[] { With(Line(7, 3m), name, "1") }));
+            }
         }
 
         static void CheckRefused()
@@ -81,6 +86,7 @@ namespace U8Co
             Refused("rej zero qty", Head("01"), new object[] { Line(1, 0m) });
             Refused("rej negative qty", Head("01"), new object[] { Line(1, -1m) });
             Refused("rej line wh", Head("01"), new object[] { With(Line(1, 1m), "cwhcode", "02") });
+            Refused("rej line expiry", Head("01"), new object[] { With(Line(1, 1m), "cexpirationdate", "2026-10-02") });
             Refused("rej line po", Head("01"), new object[] { With(Line(1, 1m), "iposid", 5) });
         }
 

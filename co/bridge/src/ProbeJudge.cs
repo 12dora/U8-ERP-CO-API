@@ -61,17 +61,10 @@ namespace U8Co
 
         static void AddU8(HostFacts facts, List<object> list)
         {
-            if (facts.U8Home == null)
+            list.Add(Home(facts));
+            if (facts.U8Home != null)
             {
-                list.Add(Check("u8_home", "fail", "没有找到 U8 安装目录（目录下应有 EAI\\XML\\RsXml），可用 --u8-home 指定"));
-            }
-            else if (facts.OtherHome != null)
-            {
-                list.Add(Check("u8_home", "warn", "取 U8 组件登记的安装目录 " + facts.U8Home + "；" + facts.OtherHome + " 也像安装目录"));
-            }
-            else
-            {
-                list.Add(Check("u8_home", "ok", "U8 安装目录 " + facts.U8Home));
+                list.Add(Release(Recognized(facts)));
             }
             list.Add(facts.U8Server != null
                 ? Check("u8_server", "ok", "本机有 U8 应用服务器配置，u8Server 建议填 " + facts.U8Server)
@@ -82,9 +75,49 @@ namespace U8Co
             list.Add(facts.Products.Count > 0
                 ? Check("u8_products", "ok", "U8 产品和补丁安装记录 " + facts.Products.Count + " 项")
                 : Check("u8_products", "warn", "没有找到 U8 产品或补丁的安装记录"));
-            string summary = Summary(facts);
-            list.Add(Check("signatures", summary == "ok" ? "ok" : "warn",
-                summary == "ok" ? "COM 签名自检通过" : "COM 签名自检结果 " + summary + "，部分功能可能不可用"));
+            list.Add(Signatures(facts));
+        }
+
+        static Dictionary<string, object> Home(HostFacts facts)
+        {
+            if (facts.U8Home == null)
+            {
+                return Check("u8_home", "fail",
+                    facts.HomeProblem ?? "没有找到 U8 安装目录（目录下应有 EAI\\XML\\RsXml），可用 --u8-home 指定");
+            }
+            if (facts.OtherHome != null)
+            {
+                return Check("u8_home", "warn", "取 U8 组件登记的安装目录 " + facts.U8Home + "；" + facts.OtherHome + " 也像安装目录");
+            }
+            return Check("u8_home", "ok", "U8 安装目录 " + facts.U8Home);
+        }
+
+        static string Recognized(HostFacts facts)
+        {
+            return facts.U8Home == null ? null : U8Version.Recognize(facts.LoginFileVersion, facts.Products);
+        }
+
+        // 版本只提示，不阻止安装。
+        static Dictionary<string, object> Release(string release)
+        {
+            if (release == U8Version.Verified)
+            {
+                return Check("u8_version", "ok", "U8 V" + release);
+            }
+            string found = release == null ? "未能识别 U8 版本" : "U8 V" + release + " 未经验证";
+            return Check("u8_version", "warn", found + "，本项目在 U8 V" + U8Version.Verified + " 上开发和测试；请先在测试账套上复核");
+        }
+
+        static Dictionary<string, object> Signatures(HostFacts facts)
+        {
+            if (Summary(facts) == "ok")
+            {
+                return Check("signatures", "ok", "COM 签名自检通过");
+            }
+            int broken = SigReport.Broken(facts.Signatures).Count;
+            return Check("signatures", "warn", broken > 0
+                ? broken + " 个功能的 COM 组件与接口程序不匹配，相关接口可能不可用"
+                : "COM 签名自检没有得出结果，部分功能可能不可用");
         }
 
         static string Summary(HostFacts facts)
@@ -153,10 +186,12 @@ namespace U8Co
             body["dotnet_release"] = facts.DotNetRelease;
             body["powershell"] = facts.PowerShell;
             body["u8_home"] = facts.U8Home;
+            body["u8_version"] = Recognized(facts);
             body["u8_server"] = facts.U8Server;
             body["license_server"] = facts.LicenseServer;
             body["port"] = facts.Port == 0 ? null : (object)facts.Port;
             body["signatures"] = Summary(facts);
+            body["signature_problems"] = SigReport.Broken(facts.Signatures);
             body["products"] = facts.Products;
             body["installations"] = Installations(facts.Bridges);
             body["checks"] = checks;

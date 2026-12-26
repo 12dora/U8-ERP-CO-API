@@ -28,7 +28,9 @@ namespace U8Co
             {
                 at.Before = delegate(object conn)
                 {
-                    StockLimit.RequireRoundDone(StockLimit.Outs(conn, id, StockLimit.LockSource(conn, id), true), delegate(Dictionary<string, object> row) { return StockLimit.SeenCode(ctx, row); });
+                    List<Dictionary<string, object>> open = StockLimit.Outs(conn, id, StockLimit.LockSource(conn, id), true);
+                    PermCheck.Reload(ctx);
+                    StockLimit.RequireRoundDone(open, delegate(Dictionary<string, object> row) { return StockLimit.SeenCode(ctx, row); });
                 };
                 at.After = delegate(object conn)
                 {
@@ -61,6 +63,7 @@ namespace U8Co
                 {
                     code = StockLimit.LockSource(conn, id);
                     outs = StockLimit.Outs(conn, id, code, false);
+                    PermCheck.Reload(ctx);
                     StockLimit.RefuseVerified(outs);
                     DocMonthGate.Locked(ctx, "material_out", "delete", outs.ConvertAll<int>(StockLimit.IdOf));
                     docs = StockLimit.Docs(outs, delegate(Dictionary<string, object> row) { return StockLimit.SeenCode(ctx, row); });

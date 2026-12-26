@@ -158,7 +158,9 @@ namespace U8Co
             bool ended = StockLimit.RoundOpen(round.Head);
             if (ended)
             {
-                StockLimit.RequireRoundDone(StockLimit.Outs(round.Ctx.Conn, round.Id, round.Code, true),
+                List<Dictionary<string, object>> open = StockLimit.Outs(round.Ctx.Conn, round.Id, round.Code, true);
+                PermCheck.Reload(round.Ctx);
+                StockLimit.RequireRoundDone(open,
                     delegate(Dictionary<string, object> row) { return StockLimit.SeenCode(round.Ctx, row); });
                 Call(round, "VouchCheck");
             }
@@ -186,6 +188,7 @@ namespace U8Co
             WorkContext ctx = round.Ctx;
             object conn = ctx.Conn;
             List<Dictionary<string, object>> outs = StockLimit.Outs(conn, round.Id, round.Code, false);
+            PermCheck.Reload(ctx);
             RequireOnly(outs, round.Lines, outId);
             StockLimit.ClearOuts(ctx, round.Co, outs, delegate { round.Wrote = true; });
             Call(round, "UnVerify");

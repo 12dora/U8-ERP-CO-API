@@ -15,19 +15,70 @@ namespace U8Co
             {
                 return;
             }
-            Dictionary<string, object> map = ReadObject(Paths.SqlFile);
+            UseSql(cfg, SqlObject(File.ReadAllText(Paths.SqlFile, Encoding.UTF8)));
+        }
+
+        // JSON 解析器的报错带原文（含密码），这里不带出来。
+        static Dictionary<string, object> SqlObject(string text)
+        {
+            try
+            {
+                return AdminRoot.JsonObject(text, "config_invalid", "sql.json");
+            }
+            catch (AdminRefusal ex)
+            {
+                throw new InvalidOperationException(ex.Message);
+            }
+        }
+
+        // 专用登录的唯一校验：sql.json 和 --database 的标准输入都走这里，通过后记进 cfg。报错不含密码。
+        internal static void UseSql(BridgeConfig cfg, Dictionary<string, object> map)
+        {
             RejectUnknown(map, SqlKeys, "sql.json");
             cfg.SqlUser = NeedString(map, "user");
             cfg.SqlPassword = NeedString(map, "password");
+            CheckSqlUser(cfg.SqlUser);
+            if (cfg.SqlPassword.IndexOf(';') >= 0)
+            {
+                throw new InvalidOperationException("sql.json 的密码不能含分号");
+            }
+            cfg.SqlServer = OptionalString(map, "server", null);
+            if (cfg.SqlServer != null)
+            {
+                ConfigRules.CheckSqlServer(cfg.SqlServer);
+            }
+        }
+
+        // 登录名的唯一校验（sql.json、--database 的标准输入和 --user）。连接串解析器会去掉首尾空白、把开头的引号当引用符，
+        // 这类写法一律拒绝，之后才能按字面比较 sa。
+        internal static void CheckSqlUser(string user)
+        {
+            if (!PlainLogin(user))
+            {
+                throw new InvalidOperationException(
+                    "登录名无效：写 SQL Server 登录名，1 到 128 个字符，首尾不能有空白，不能以引号开头，不能含分号、反斜杠和控制字符");
+            }
             // 拒绝 sa，避免误把特权登录写进配置。
-            if (string.Equals(cfg.SqlUser, "sa", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(user, "sa", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("sql.json 禁止使用 sa");
             }
-            if (cfg.SqlUser.IndexOf(';') >= 0 || cfg.SqlPassword.IndexOf(';') >= 0)
+        }
+
+        static bool PlainLogin(string user)
+        {
+            if (user.Length == 0 || user.Length > 128 || user != user.Trim() || user[0] == '"' || user[0] == '\'')
             {
-                throw new InvalidOperationException("sql.json 的用户或口令含分号");
+                return false;
             }
+            foreach (char c in user)
+            {
+                if (c == ';' || c == '\\' || char.IsControl(c))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         static byte[] ReadSecret(string path)

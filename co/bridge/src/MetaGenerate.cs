@@ -180,7 +180,7 @@ namespace U8Co
         {
             Predicate<string> more = MfgReq.MoreKeys(target, source);
             Dictionary<string, object> spec = Make(MfgReq.HeadKey,
-                delegate(string low) { return posLine(low) || (more != null && more(low)); },
+                delegate(string low) { return (more != null && more(low)) || posLine(low); },
                 MfgReq.MaxLines(target, source), new string[] { "cwhcode", "crdcode" });
             if (MfgReq.AllowsRed(target, source))
             {
@@ -193,17 +193,19 @@ namespace U8Co
             return spec;
         }
 
-        // 采购入库：参照来料检验单表体 1 到 MfgReq.CheckLinesLimit() 行（合并检验一个来源一行）、参照来料不良品处理单 1 到 LineCap.MaxLines 行（另收货位）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
+        // 采购入库：参照来料检验单表体 1 到 MfgReq.CheckLinesLimit() 行（合并检验一个来源一行）、参照来料不良品处理单 1 到 LineCap.MaxLines 行（两者另收货位和收货时录入的批次日期）；参照到货单字段同参照采购订单，lines 可省（整单按剩余），
         // 仓库取表头或各行一致的 cwhcode（StockGenArr）；参照采购退货单的红字入库（StockGenRed）与参照采购订单同一套字段。
         static Dictionary<string, object> PurchaseIn(string source, Func<string, bool> posLine)
         {
+            // posLine 对不认识的键抛错，另收的键要先判断。
+            Func<string, bool> qmLine = delegate(string low) { return StockLotDates.ReceivedKey(low) || posLine(low); };
             if (source == "qm_incoming_check")
             {
-                return Make(StockGen.MetaHeadKey, posLine, MfgReq.CheckLinesLimit(), Warehouse());
+                return Make(StockGen.MetaHeadKey, qmLine, MfgReq.CheckLinesLimit(), Warehouse());
             }
             if (source == RejSrc.Incoming.Source)
             {
-                return Make(StockGen.MetaHeadKey, posLine, LineCap.MaxLines, Warehouse());
+                return Make(StockGen.MetaHeadKey, qmLine, LineCap.MaxLines, Warehouse());
             }
             if (source == StockGen.ArrSourceName)
             {

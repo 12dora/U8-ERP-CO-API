@@ -181,11 +181,12 @@ namespace U8Co
                 {
                     inner(conn);
                 }
+                PermCheck.Reload(ctx);
                 RequireData(ctx, conn, kind, saved());
             };
         }
 
-        // 记录级数据权限，在 conn 上查。
+        // 记录级数据权限，在 conn 上查。拿到锁之后的调用方先 PermCheck.Reload，等锁期间收回的权限同样生效。
         static void RequireData(WorkContext ctx, object conn, VoucherKind kind, int id)
         {
             if (!PermHook.Readable(conn, PermCheck.Of(ctx), PermRegistry.ForKey("voucher:" + kind.Name), kind, id))
@@ -259,7 +260,7 @@ namespace U8Co
                 + (round ? " and exists (select 1 from MatchVouchs b where b.ID=? and b.cCode=r.cCode)" : "") + " order by r.ID";
         }
 
-        // U8 删除本单生成的材料出库单之前（撤回分单、删除限额领料单）：在同一事务里清掉它们的货位和序列号。outs 是 Outs 锁住的清单。
+        // U8 删除本单生成的材料出库单之前（撤回分单、删除限额领料单）：在同一事务里清掉它们的序列号和货位（次序同 StockPosGuard.RunDelete）。outs 是 Outs 锁住的清单。
         // 不清货位 U8 拒绝；有序列号明细时 U8 的删除会停在界面上（StockSnDel）。材料出库单和其中的货位不在操作员的数据权限内时 403。
         // writing 在每次清除之前调用。
         internal static void ClearOuts(WorkContext ctx, object co, List<Dictionary<string, object>> outs, Action writing)
@@ -271,16 +272,16 @@ namespace U8Co
             {
                 RequireData(ctx, conn, made, outId);
                 DryRun.Touched(made, outId);
-                if (StockPosGuard.Count(conn, made, outId) > 0)
-                {
-                    PermitBins(ctx, conn, made, outId);
-                    writing();
-                    StockPosGuard.Clear(ctx, co, made, outId);
-                }
+                PermitBins(ctx, conn, made, outId);
                 if (StockSnRead.Count(conn, spec, outId) > 0)
                 {
                     writing();
                     StockSnSave.DropAll(ctx, conn, spec, outId, StockCall.Ufts(conn, made, outId));
+                }
+                if (StockPosGuard.Count(conn, made, outId) > 0)
+                {
+                    writing();
+                    StockPosGuard.Clear(ctx, co, made, outId);
                 }
             }
         }

@@ -311,7 +311,7 @@ namespace U8Co
                 return "accountOps（账套维护）: 未启用";
             }
             string sqlSource = (cfg != null && !string.IsNullOrEmpty(cfg.SqlUser))
-                ? ("sql.json (" + cfg.SqlUser + ") 优先，否则沿用 U8 登录连接")
+                ? ("sql.json 的专用登录 " + cfg.SqlUser + "（须为 sysadmin）")
                 : "U8 登录连接（需先有一次 U8 登录）";
             string keyInfo = "独立密钥";
             return "accountOps（账套维护）: enabled=true, targets=" + AccountRange.FormatTargets(ops.Targets)
@@ -340,7 +340,8 @@ namespace U8Co
             }
             if (!string.IsNullOrEmpty(cfg.SqlUser))
             {
-                warnings.Add("已配置 sql.json（" + cfg.SqlUser + "），若该登录缺少 sysadmin，账套维护会自动跳过它并沿用 U8 登录连接");
+                warnings.Add("已配置 sql.json（" + cfg.SqlUser + "）：U8 登录给出的连接也换成这个登录，账套维护没有别的连接可用，"
+                    + "该登录不是 sysadmin 时账套维护返回 503");
             }
             WarnLocalDirs(cfg.U8Server, ops, warnings);
         }

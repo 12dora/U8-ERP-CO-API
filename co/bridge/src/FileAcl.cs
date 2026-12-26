@@ -7,6 +7,9 @@ namespace U8Co
 {
     internal static class FileAcl
     {
+        // SYSTEM、Administrators
+        static readonly string[] TrustedSids = new string[] { "S-1-5-18", "S-1-5-32-544" };
+
         public static void RefuseExtraReaders(string path)
         {
             if (!File.Exists(path))
@@ -27,6 +30,18 @@ namespace U8Co
                     throw new InvalidOperationException(Path.GetFileName(path) + " 对其他账户可读");
                 }
             }
+        }
+
+        // 含口令的文件的权限：只有 SYSTEM 和 Administrators，不继承目录（与 install.ps1 的 Lock-RuntimeFile 相同）。
+        public static FileSecurity Private()
+        {
+            FileSecurity acl = new FileSecurity();
+            acl.SetAccessRuleProtection(true, false);
+            foreach (string sid in TrustedSids)
+            {
+                acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.FullControl, AccessControlType.Allow));
+            }
+            return acl;
         }
 
         static bool AllowsRead(FileSystemAccessRule rule)
@@ -50,12 +65,7 @@ namespace U8Co
 
         static bool Trusted(SecurityIdentifier sid)
         {
-            string value = sid.Value;
-            if (value == "S-1-5-18")
-            {
-                return true;
-            }
-            return value == "S-1-5-32-544";
+            return Array.IndexOf(TrustedSids, sid.Value) >= 0;
         }
     }
 }

@@ -29,7 +29,7 @@ namespace U8Co
             + " h.cPTCode, h.cBusType, h.cexch_name, convert(varchar(40), convert(decimal(28,10), isnull(h.iExchRate,1))) as nflat,"
             + " convert(varchar(40), h.iTaxRate) as iTaxRate, convert(varchar(30), convert(money, h.ufts), 2) as ArrUfts"
             + " from PU_ArrivalVouch h where h.ID=?";
-        // ArrCopyCols 的读取，到货单行和退货单行共用。
+        // ArrCopyCols 的读取，参照到货单、退货单、来料检验单、来料不良品处理单共用。
         const string ArrCopySql = " convert(varchar(10), s.dPDate, 23) as dmadedate, convert(varchar(10), s.dVDate, 23) as dvdate,"
             + " convert(varchar(20), s.imassdate) as imassdate, convert(varchar(20), s.cmassunit) as cmassunit,"
             + " s.cExpirationdate as cexpirationdate, convert(varchar(10), s.dExpirationdate, 23) as dexpirationdate,"
@@ -333,6 +333,18 @@ namespace U8Co
                     ComUtil.ReleaseOne(row);
                 }
             }
+        }
+
+        // 参照来料检验单、来料不良品处理单的入库行：保质期各列照抄到货行，请求给的和存货档案缺省同参照到货单。
+        // arr 为 null 表示入库存货不是到货行的存货，到货行的日期不沿用。
+        static void CarryShelf(object conn, object dom, object row, List<string> schema, Dictionary<string, object> arr,
+            Dictionary<string, object> fields)
+        {
+            foreach (string name in StockLotDates.Columns())
+            {
+                Copy(dom, row, schema, name, CoRows.Col(arr, name));
+            }
+            StockLotDates.Received(conn, dom, row, schema, fields);
         }
 
         static void StampArrLine(object dom, object row, List<string> schema, ArrIn line)

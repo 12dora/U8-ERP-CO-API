@@ -42,6 +42,17 @@ namespace U8Co
             return ctx.Perm;
         }
 
+        // 写路由在事务里等到锁之后复查权限用：丢掉本请求的快照重读授权，等锁期间收回的权限同样生效；
+        // 之后本请求都用新快照。读不到时抛错，不沿用旧快照。
+        public static PermContext Reload(WorkContext ctx)
+        {
+            if (ctx != null)
+            {
+                ctx.Perm = null;
+            }
+            return Of(ctx);
+        }
+
         // 写路由用：按规则键（PermRegistry）要求功能权限；没有登记的键一律 403。
         public static void Require(WorkContext ctx, string key)
         {

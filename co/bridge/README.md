@@ -34,6 +34,7 @@
 | `Program`、`AppHost`、`HttpServer`、`Auth`、`Crypto`、`Config*`、`Paths`、`FileAcl`、`AuditLog`、`SelfTest` | 进程、HTTP、鉴权、配置、审计、自检 |
 | `StaPool`、`StaWorker`、`StaExec`、`WorkItem`、`WorkRun`、`WorkContext`、`DocLocks`、`RouteClass`、`WriteGate`、`AuthCache`、`LoginCache`、`Watchdog`、`Wedged*` | 线程池、队列、锁、写闸门、登录缓存与复用、看门狗、「登录状态不是 0」自愈 |
 | `License*` | 许可点数采样、登录重试和保护 |
+| `AdminCli`、`AdminFile`、`Database*`、`SqlGrant*` | 管理命令；专用 SQL 登录的核对、保存和授权脚本，权限清单的唯一属主是 `SqlGrants.cs` |
 | `ReadOnlyGate`、`TestAccountGate`、`WritePolicy*`、`WriteClass` | 只读账套、第二级写入开关、写入策略 |
 | `Perm*` | 操作员的功能、记录和字段权限 |
 | `Idem*`、`DryRun*` | 幂等键、写预演 |

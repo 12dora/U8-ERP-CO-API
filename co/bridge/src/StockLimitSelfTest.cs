@@ -17,6 +17,34 @@ namespace U8Co
             CheckRound();
             CheckPreLogin(kind);
             CheckClose();
+            CheckSavedReload(kind);
+        }
+
+        // 保存后的数据权限核对按重读的授权：没有数据库时读不到，不能沿用本请求原来的快照。
+        static void CheckSavedReload(VoucherKind kind)
+        {
+            using (WorkContext ctx = new WorkContext())
+            {
+                WorkItem item = new WorkItem();
+                item.Path = "/u8co/v1/vouchers/update";
+                item.Acc = "998";
+                item.Year = "2024";
+                item.Operator = "op1";
+                ctx.Item = item;
+                ctx.Perm = new PermContext();
+                StockAt at = new StockAt();
+                StockLimit.GuardSaved(ctx, kind, at, delegate { return 7; });
+                bool failed = false;
+                try
+                {
+                    at.After(null);
+                }
+                catch (Exception)
+                {
+                    failed = true;
+                }
+                Expect("saved reload", failed && ctx.Perm == null);
+            }
         }
 
         static void CheckKind(VoucherKind kind)

@@ -79,7 +79,7 @@ namespace U8Co
         {
             try
             {
-                Dictionary<string, object> line = MfgReq.LineOf(raw, true);
+                Dictionary<string, object> line = MfgReq.LineOf(raw, true, StockLotDates.ReceivedKey);
                 MfgReq.LineId(line);
                 MfgReq.LineQty(line);
             }

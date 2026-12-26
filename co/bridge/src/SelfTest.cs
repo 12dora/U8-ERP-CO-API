@@ -333,6 +333,8 @@ namespace U8Co
             WritePolicyMonthSelfTest.Run();
             // 写入策略管理命令 --write-policy（WritePolicyCliSelfTest）。
             WritePolicyCliSelfTest.Run();
+            // 数据库连接管理命令 --database：权限清单、授权脚本、错误归类（DatabaseCliSelfTest）。
+            DatabaseCliSelfTest.Run();
             // 写入限额与许可保护（WriteQuotaSelfTest）。
             WriteQuotaSelfTest.Run();
             // 组合写入：环境钩子、非组合路径不变性、引用解析、配置上限、登记表不变量、请求校验、配额（ComposeSelfTest）。

@@ -15,6 +15,34 @@ namespace U8Co
             p.Columns["0303"] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "iPrice" };
             CheckMask(p, kind);
             CheckRules(p, kind);
+            CheckReload();
+        }
+
+        // 锁后复查：Of 沿用本请求的快照；Reload 丢掉它重读，这里没有数据库，读不到时不能沿用旧快照。
+        static void CheckReload()
+        {
+            using (WorkContext ctx = new WorkContext())
+            {
+                WorkItem item = new WorkItem();
+                item.Path = "/u8co/v1/vouchers/generate";
+                item.Acc = "998";
+                item.Year = "2024";
+                item.Operator = "op1";
+                ctx.Item = item;
+                PermContext held = Context();
+                ctx.Perm = held;
+                Expect("memo", PermCheck.Of(ctx) == held);
+                bool failed = false;
+                try
+                {
+                    PermCheck.Reload(ctx);
+                }
+                catch (Exception)
+                {
+                    failed = true;
+                }
+                Expect("reload drops memo", failed && ctx.Perm == null);
+            }
         }
 
         static void CheckHidden(VoucherKind kind)
